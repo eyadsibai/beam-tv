@@ -1,14 +1,15 @@
 //go:build linux || darwin
 
-// Package simtest plays the same traffic to a simulated TV and to the Python simulator it
-// replaces, and writes down all each one says, so that the two can be compared.
+// Package simtest plays recorded traffic to a Go simulator and compares its replies with
+// the independent transcript captured from the simulator it replaced.
 //
 // A scenario is a list of steps, a JSON object each. Its transcript is what came back, in
 // order: every HTTP reply (status and its text, headers, body), every WebSocket reply to a
-// handshake and every frame, every SSDP answer, how each connection ended, and a request that
-// got nothing: hung up on, or only silence. What can't be the same twice is given a name (see
-// player.name): the address and the ids made from it, and random ids and tokens, each by its
-// number, so that two that are the same, or aren't, show.
+// handshake and every frame, every line a connection of lines answers with, every SSDP
+// answer, how each connection ended, and a request that got nothing: hung up on, or only
+// silence. What can't be the same twice is given a name (see player.name): the address and the
+// ids made from it, and random ids and tokens, each by its number, so that two that are the
+// same, or aren't, show.
 //
 // Not compared, so each simulator's own Go tests must look at what matters of it:
 //   - times, but that they never go back; how long anything takes, up to the second an HTTP
@@ -17,16 +18,16 @@
 //   - the form of random ids and tokens, past what TV.Random's regexps say;
 //   - the Date and Server headers, and the order of an HTTP reply's;
 //   - how a frame, or a reply, is cut into packets, and a hang-up from a reset;
+//   - what came of a reply before the second it has ran out;
+//   - a reply or a line past 64 KiB or 1500 bytes, but for its length and hash;
 //   - the certificate, but for the name on it.
 //
-// testdata/<scenario>.txt is the Python simulator's transcript (go test -args -update writes
-// it, with BEAM_PYTHON_SIM set). Check compares the Go simulator with it, always, and the
-// Python one too when BEAM_PYTHON_SIM says how to start it.
+// testdata/<scenario>.txt is the retired simulator's transcript. Check always compares the
+// Go simulator with it. The captured oracle is frozen; the test cannot regenerate it.
 package simtest
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"crypto/tls"
@@ -57,7 +58,7 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/shared/netdial"
 )
 
-var update = flag.Bool("update", false, "write testdata's transcripts again, from the Python simulator")
+var update = flag.Bool("update", false, "unsupported: simulator transcripts are frozen")
 
 // Step is one thing a client does. In Path, Body and Text, {host} is the TV's address,
 // {media} a web server with a video, and {token:N} the Nth token the TV has issued, from 1 (or
@@ -79,8 +80,11 @@ type Step struct {
 	//	udp     a datagram to 1900
 	//	reset   POST /_sim/set with the TV's Reset
 	//	until   wait till /_sim/state matches Text
+	//	line    Text on a TCP connection of lines (HEOS's CLI, say), which is ID from now on; then
+	//	        the lines it answers, up to the one TV.Answered says ends the answer
+	//	lineend it hangs up on that connection
 	Op      string            `json:"op"`
-	ID      int               `json:"id,omitempty"` // the WebSocket, of those open
+	ID      int               `json:"id,omitempty"` // the WebSocket or connection of lines, of those open
 	Port    int               `json:"port,omitempty"`
 	Method  string            `json:"method,omitempty"`
 	Path    string            `json:"path,omitempty"`
@@ -99,16 +103,21 @@ type Sim interface {
 // TV is the simulator under test: how to start one, what it makes up, and its ports.
 type TV struct {
 	Start   func() (Sim, error)
-	Python  []string                      // the Python simulator's options
-	Script  string                        // and its name in tests/sim
 	TLS     int                           // the port that speaks TLS
 	Control int                           // the port of /_sim/
-	Reset   string                        // what the Python suite sends /_sim/set before each test
+	Reset   string                        // the recorded /_sim/set body before each test
 	Names   func(host string) [][2]string // what to call ids made from its address
+	// LiteralLoopback keeps a recorded literal 127.0.0.1 distinct from {host}
+	// in a scenario where the simulator itself has that address.
+	LiteralLoopback bool
 	// Random finds what it makes up as it goes, by what to call it: a token, say. Each is a
 	// regexp whose group 1 is one, in a frame or a reply. The first is then {token:1} in a step,
 	// and TOKEN1 in the transcript.
 	Random map[string]*regexp.Regexp
+	// Answered says whether a line a TV sent on a connection of lines ends its answer: lines
+	// before it are events and the like (nil: every line ends one). With none that does, the
+	// step waits a second.
+	Answered func(line string) bool
 }
 
 // StopIfRunning kills cmd and waits for it, unless it has ended: a test's cleanup, for when it
@@ -144,31 +153,23 @@ func Load(t *testing.T, path string) []Step {
 	}
 }
 
-// Check plays the steps to the Go simulator, and fails unless it says what testdata/<name>.txt
-// has the Python one saying. With BEAM_PYTHON_SIM set it holds the Python one to that as well.
+// Check plays the steps to the Go simulator, and fails unless it matches the captured
+// testdata/<name>.txt transcript.
 func (tv TV) Check(t *testing.T, name string, steps []Step) {
 	t.Helper()
 	golden := filepath.Join("testdata", name+".txt")
-	if python := strings.Fields(os.Getenv("BEAM_PYTHON_SIM")); len(python) > 0 {
-		got := tv.python(t, python, steps)
-		if *update {
-			if err := os.WriteFile(golden, []byte(got), 0o644); err != nil {
-				t.Fatal(err)
-			}
-		}
-		compare(t, "the Python simulator", golden, got)
-	} else if *update {
-		t.Fatal("-update needs BEAM_PYTHON_SIM: the transcripts are the Python simulator's")
+	if *update {
+		t.Fatal("-update cannot regenerate a retired simulator's transcript")
 	}
 	sim, err := tv.Start()
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer sim.Close()
-	compare(t, "the Go simulator", golden, tv.play(t, sim.Host(), steps))
+	compare(t, golden, tv.play(t, sim.Host(), steps))
 }
 
-func compare(t *testing.T, who, golden, got string) {
+func compare(t *testing.T, golden, got string) {
 	t.Helper()
 	b, err := os.ReadFile(golden)
 	if err != nil {
@@ -190,44 +191,10 @@ func compare(t *testing.T, who, golden, got string) {
 					step = have[j]
 				}
 			}
-			t.Errorf("%s isn't as %s:%d has it, after %.300s\n got %s\nwant %s", who, golden, i+1, step, h, w)
+			t.Errorf("the Go simulator isn't as %s:%d has it, after %.300s\n got %s\nwant %s", golden, i+1, step, h, w)
 			return
 		}
 	}
-}
-
-// python plays the steps to the Python simulator, on an address of its own: argv is how to run
-// a Python script with what the simulator needs ("python3 -B", "uv run -q --script").
-func (tv TV) python(t *testing.T, argv []string, steps []Step) string {
-	t.Helper()
-	sim, err := tv.Start() // for an address whose ports are free
-	if err != nil {
-		t.Fatal(err)
-	}
-	host := sim.Host()
-	sim.Close()
-	argv = append(append(argv, filepath.Join("..", "..", "..", "..", "tests", "sim", tv.Script), "--host", host), tv.Python...)
-	cmd := exec.Command(argv[0], argv[1:]...)
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	out, err := cmd.StdoutPipe()
-	if err == nil {
-		err = cmd.Start()
-	}
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() {
-		cmd.Process.Signal(os.Interrupt)
-		time.AfterFunc(10*time.Second, func() { cmd.Process.Kill() })
-		cmd.Wait()
-	}()
-	r := bufio.NewReader(out)
-	if line, err := r.ReadString('\n'); err != nil {
-		t.Fatalf("%s didn't start: %q %s", tv.Script, line, stderr.String())
-	}
-	go io.Copy(io.Discard, r)
-	return tv.play(t, host, steps)
 }
 
 // player is a scenario being played to one simulator.
@@ -240,9 +207,13 @@ type player struct {
 	out   strings.Builder
 	conns map[int]*conn
 	order []int
+	lines map[int]*lineConn
 	names *strings.Replacer
-	said  map[string]int // long replies, by the line each was first written on
-	last  *py.Object     // the state, when it was last asked
+	// When a fixed loopback literal and the simulator's host have identical
+	// spellings, the fixture uses a distinct wire address for the literal.
+	literalAlias string
+	said         map[string]int // long replies, by the line each was first written on
+	last         *py.Object     // the state, when it was last asked
 
 	mu     sync.Mutex
 	random map[string][]string // all of each of TV.Random there has been
@@ -266,7 +237,8 @@ func (tv TV) play(t *testing.T, host string, steps []Step) string {
 	})}
 	go srv.Serve(media)
 	defer srv.Close()
-	p := &player{tv: tv, t: t, host: host, media: media.Addr().String(), conns: map[int]*conn{}, said: map[string]int{},
+	p := &player{tv: tv, t: t, host: host, media: media.Addr().String(), conns: map[int]*conn{}, lines: map[int]*lineConn{},
+		said:   map[string]int{},
 		random: map[string][]string{},
 		http: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}, DisableCompression: true,
 			DialContext: netdial.Dialer{}.DialContext}}
@@ -275,10 +247,19 @@ func (tv TV) play(t *testing.T, host string, steps []Step) string {
 	for _, n := range tv.Names(host) {
 		names = append(names, n[0], n[1])
 	}
-	p.names = strings.NewReplacer(append(names, host, "HOST")...)
+	if tv.LiteralLoopback && host == "127.0.0.1" {
+		p.literalAlias = unusedLoopback(t, steps, tv.Reset)
+	}
+	if p.literalAlias == "" {
+		names = append(names, host, "HOST")
+	}
+	p.names = strings.NewReplacer(names...)
 	for _, s := range steps {
 		s.Path, s.Body, s.Text = p.fill(s.Path), p.fill(s.Body), p.fill(s.Text)
 		p.step(s)
+	}
+	for _, c := range p.lines {
+		c.conn.Close()
 	}
 	for _, id := range p.order {
 		p.conns[id].close()
@@ -295,7 +276,7 @@ func (tv TV) play(t *testing.T, host string, steps []Step) string {
 			} else if len(f) > 1500 {
 				p.said[f] = strings.Count(p.out.String(), "\n") + 1
 			}
-			p.say("%s", f)
+			p.sayNamed(f)
 		}
 	}
 	return p.out.String()
@@ -303,7 +284,51 @@ func (tv TV) play(t *testing.T, host string, steps []Step) string {
 
 var randomName = regexp.MustCompile(`\{([a-z]+):(\d+)\}`)
 
+// ipv4Text finds a whole dotted address rather than a prefix of another
+// address (127.0.0.1 and 127.0.0.10 must remain distinct).
+var ipv4Text = regexp.MustCompile(`[0-9]+(?:\.[0-9]+){3}`)
+
+// unusedLoopback chooses a wire address for the recorded literal that cannot
+// be confused with another address used by this scenario. Only fixtures whose
+// literal is data or a deliberately unreachable local target request it.
+func unusedLoopback(t *testing.T, steps []Step, reset string) string {
+	t.Helper()
+	used := map[string]bool{}
+	remember := func(text string) {
+		for _, address := range ipv4Text.FindAllString(text, -1) {
+			used[address] = true
+		}
+	}
+	remember(reset)
+	for _, step := range steps {
+		remember(step.Path)
+		remember(step.Body)
+		remember(step.Text)
+		for _, value := range step.Headers {
+			remember(value)
+		}
+	}
+	for i := 2; i < 255; i++ {
+		address := fmt.Sprintf("127.0.0.%d", i)
+		if !used[address] {
+			return address
+		}
+	}
+	t.Fatal("the scenario has no unused loopback address for its literal")
+	return ""
+}
+
 func (p *player) fill(s string) string {
+	if p.literalAlias != "" {
+		// Change only the fixed literal, before filling the genuine dynamic
+		// host and media placeholders.
+		s = ipv4Text.ReplaceAllStringFunc(s, func(address string) string {
+			if address == p.host {
+				return p.literalAlias
+			}
+			return address
+		})
+	}
 	s = strings.NewReplacer("{host}", p.host, "{media}", p.media).Replace(s)
 	return randomName.ReplaceAllStringFunc(s, func(m string) string {
 		p.mu.Lock()
@@ -342,6 +367,20 @@ var (
 // name gives what is never the same twice a name of its own.
 func (p *player) name(s string) string {
 	s = p.names.Replace(s)
+	if p.literalAlias != "" {
+		// Name the dynamic host and restore the recorded literal in one
+		// pass, so the restored literal cannot be renamed HOST.
+		s = ipv4Text.ReplaceAllStringFunc(s, func(address string) string {
+			switch address {
+			case p.host:
+				return "HOST"
+			case p.literalAlias:
+				return p.host
+			default:
+				return address
+			}
+		})
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	for _, r := range p.named {
@@ -353,8 +392,11 @@ func (p *player) name(s string) string {
 }
 
 func (p *player) say(format string, args ...any) {
-	p.out.WriteString(p.name(fmt.Sprintf(format, args...)) + "\n")
+	p.sayNamed(p.name(fmt.Sprintf(format, args...)))
 }
+
+// sayNamed writes text whose dynamic values have already been named.
+func (p *player) sayNamed(text string) { p.out.WriteString(text + "\n") }
 
 func (p *player) step(s Step) {
 	p.t.Helper()
@@ -417,6 +459,13 @@ func (p *player) step(s Step) {
 		p.search(s.Text)
 	case "until":
 		p.until(regexp.MustCompile(s.Text))
+	case "line":
+		p.line(s)
+	case "lineend":
+		if c := p.lines[s.ID]; c != nil {
+			c.conn.Close()
+			delete(p.lines, s.ID)
+		}
 	default:
 		p.t.Fatalf("no such step as %q", s.Op)
 	}
@@ -469,6 +518,11 @@ func (p *player) request(s Step) {
 	for k, v := range s.Headers {
 		req.Header.Set(k, v)
 	}
+	if !slices.Contains([]string{"GET", "HEAD", "OPTIONS", "TRACE"}, s.Method) {
+		// On a new connection: the transport sends a GET again when a kept one has gone, but not
+		// a POST, and a simulator may hang up after a reply that didn't say it would
+		p.http.CloseIdleConnections()
+	}
 	resp, err := p.http.RoundTrip(req)
 	if err != nil {
 		p.say("%s", noReply(err))
@@ -480,6 +534,11 @@ func (p *player) request(s Step) {
 	p.say("%s", resp.Status)
 	p.headers(resp.Header)
 	switch {
+	case errors.Is(err, context.DeadlineExceeded) || isTimeout(err): // what came in the second depends on the machine
+		p.say("cut short by the deadline")
+		return
+	case err != nil && resp.ContentLength >= 0:
+		p.say("cut short, at %d of the %d bytes it said", len(body), resp.ContentLength)
 	case err != nil:
 		p.say("cut short")
 	case resp.Close:
@@ -493,7 +552,7 @@ func (p *player) request(s Step) {
 	}
 	// A long reply that came before is only named, by where it was
 	text := p.name(string(body))
-	if !utf8.ValidString(text) {
+	if !utf8.ValidString(text) || len(text) > 64<<10 {
 		text = fmt.Sprintf("(%d bytes, SHA-256 %x)", len(body), sha256.Sum256(body))
 	}
 	if line, ok := p.said[text]; ok {
@@ -503,7 +562,7 @@ func (p *player) request(s Step) {
 	if len(text) > 100 {
 		p.said[text] = strings.Count(p.out.String(), "\n") + 1
 	}
-	p.say("%s", text)
+	p.sayNamed(text)
 }
 
 // state says what changed in the TV's state since it was last asked, or all of it the first
@@ -517,12 +576,12 @@ func (p *player) state(body string) {
 	now := py.AsObject(v)
 	if now == nil || py.Dumps(now, true) != body || p.last == nil || !slices.Equal(p.last.Keys, now.Keys) {
 		p.last = now
-		p.say("%s", body)
+		p.sayNamed(body)
 		return
 	}
 	for _, k := range now.Keys {
 		if v := py.Dumps(now.Get(k), true); v != py.Dumps(p.last.Get(k), true) {
-			p.say("now %s: %s", k, v)
+			p.sayNamed("now " + k + ": " + v)
 		}
 	}
 	p.last = now
@@ -861,4 +920,64 @@ func readFrame(br *bufio.Reader) (op byte, payload []byte, err error) {
 		_, err = io.ReadFull(br, payload)
 	}
 	return
+}
+
+// lineConn is a TCP connection of lines: a request a line, and an answer of one or more.
+type lineConn struct {
+	conn net.Conn
+	br   *bufio.Reader
+	gone bool // it hung up
+}
+
+// line sends a request on a connection of lines (opening it, the first time), and says the
+// lines that answer it, each quoted; one that's very long, by its length.
+func (p *player) line(s Step) {
+	p.t.Helper()
+	p.say("> %d #%d %s", s.Port, s.ID, strconv.Quote(s.Text))
+	c := p.lines[s.ID]
+	if c == nil {
+		conn := p.dial(s.Port)
+		c = &lineConn{conn: conn, br: bufio.NewReader(conn)}
+		p.lines[s.ID] = c
+	}
+	if c.gone {
+		p.say("(it had hung up)")
+		return
+	}
+	io.WriteString(c.conn, s.Text)
+	for heard := false; ; heard = true {
+		c.conn.SetReadDeadline(time.Now().Add(time.Second))
+		line, err := c.br.ReadString('\n')
+		if line != "" {
+			p.learn(line)
+			if text := p.name(line); !utf8.ValidString(text) { // not text: its bytes
+				p.say("(%d bytes, SHA-256 %x)", len(line), sha256.Sum256([]byte(line)))
+			} else if len(text) > 1500 { // named, as what changes from run to run is
+				p.say("(%d bytes, SHA-256 %x)", len(text), sha256.Sum256([]byte(text)))
+			} else {
+				p.sayNamed(strconv.Quote(text))
+			}
+		}
+		var ne net.Error
+		switch {
+		case errors.As(err, &ne) && ne.Timeout():
+			if !heard && line == "" {
+				p.say("silence")
+			} else {
+				p.say("(and then silence)")
+			}
+			return
+		case err != nil:
+			p.say("hung up on")
+			c.gone = true
+			return
+		case p.tv.Answered == nil || p.tv.Answered(line):
+			return
+		}
+	}
+}
+
+func isTimeout(err error) bool {
+	var ne net.Error
+	return errors.As(err, &ne) && ne.Timeout()
 }

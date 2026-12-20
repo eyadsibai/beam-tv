@@ -1,5 +1,5 @@
-__pycache__/
-.ruff_cache/
 # nix build
 /result
-/.local/bin/beam-core
+/.local/bin/beam
+/.local/bin/beam.new
+/.local/bin/.beam-installer-v1/

@@ -22,7 +22,7 @@ import (
 const ms = time.Millisecond
 
 func TestNetwork_ASecondNetworkIsSearchedAndVirtualOnesNever(t *testing.T) {
-	h := newHome(t, goDoes)
+	h := newHome(t)
 	// docker's, a tailnet's, VPNs', virtual machines' and a port with no cable in it: not a packet
 	var away []contract.Device
 	for _, ip := range []string{"192.0.2.50", "192.0.2.66", "192.0.2.82", "192.0.2.98", "192.0.2.114", "192.0.2.130", "192.0.2.146", "192.0.2.162"} {
@@ -57,7 +57,7 @@ func untouched(t *testing.T, ip string, heard contract.Heard, ports ...int) {
 func (h *home) logged() []string { return h.lines(logFile) }
 
 func TestNetwork_NothingFound(t *testing.T) {
-	h := newHome(t, goDoes)
+	h := newHome(t)
 	h.beam(nil, "discover").Want(0, "nothing found (see: beam setup --help)\n", searching)
 	h.beam(nil, "discover", "--json").Want(0, "[]\n", searching)
 	// In beam's log, the second time left out as the same
@@ -68,7 +68,7 @@ func TestNetwork_NothingFound(t *testing.T) {
 }
 
 func TestNetwork_NowhereToWriteTheList(t *testing.T) {
-	h := newHome(t, goDoes)
+	h := newHome(t)
 	for _, args := range [][]string{{"discover"}, {"discover", "--json"}} {
 		r := h.lab.Run(h.on(), []contract.Device{bravia}, append([]string{"bash", "-c", `"$@" >/dev/full`, "bash", h.Path("install/bin/beam")}, args...)...)
 		if r.Code != 1 || !strings.Contains(strings.ToLower(r.Err), "no space left on device") {
@@ -78,7 +78,7 @@ func TestNetwork_NowhereToWriteTheList(t *testing.T) {
 }
 
 func TestNetwork_Stopped(t *testing.T) {
-	h := newHome(t, goDoes)
+	h := newHome(t)
 	h.Install("stopped")
 	for _, sig := range []syscall.Signal{syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP} {
 		os.Remove(h.Path(logFile))
@@ -94,7 +94,7 @@ func TestNetwork_Stopped(t *testing.T) {
 }
 
 func TestNetwork_TheSwitchKeepsEveryPacketHome(t *testing.T) {
-	h := newHome(t, goDoes)
+	h := newHome(t)
 	for _, devices := range [][]contract.Device{nil, house} {
 		r := h.lab.Beam(h.Home, devices, "discover", "--json") // BEAM_NO_DISCOVERY=1, as every home has it
 		r.Want(0, "[]\n", searching+"discover: not searching the network (BEAM_NO_DISCOVERY is set)\n")
@@ -119,7 +119,7 @@ func askedFrom(heard map[string]contract.Heard) map[int]bool {
 }
 
 func TestNetwork_TheSearchComesFromTheCastingPort(t *testing.T) {
-	h := newHome(t, goDoes)
+	h := newHome(t)
 	// The port `beam firewall` opens for the TV: a firewall lets an answer to it in
 	for _, c := range []struct {
 		env, conf string
@@ -175,7 +175,7 @@ func (h *home) beside(when string, ports []int, beams int, devices []contract.De
 func both() []found { return []found{braviaFound, castFound} }
 
 func TestNetwork_AnotherProgramHasTheCastingPort(t *testing.T) {
-	h := newHome(t, goDoes)
+	h := newHome(t)
 	// The search goes out from another port, and what's meant for either stays its own
 	b := h.beside("before", []int{8765}, 1, answerLate, h.on())
 	if !slices.EqualFunc(b.found, [][]found{both()}, slices.Equal) || !maps.EqualFunc(b.sent, map[string][]string{"8765": {}}, slices.Equal) {
@@ -193,7 +193,7 @@ func TestNetwork_AnotherProgramHasTheCastingPort(t *testing.T) {
 }
 
 func TestNetwork_NothingFoundWhileAnotherProgramHasTheCastingPort(t *testing.T) {
-	h := newHome(t, goDoes)
+	h := newHome(t)
 	// A firewall lets an LG TV answer there only, so it's said, and kept with the log's DEBUG lines
 	b := h.beside("before", []int{8765}, 1, nil, h.on("BEAM_LOG_DEBUG=1"))
 	if !slices.EqualFunc(b.found, [][]found{{}}, slices.Equal) {
@@ -209,7 +209,7 @@ func TestNetwork_NothingFoundWhileAnotherProgramHasTheCastingPort(t *testing.T) 
 }
 
 func TestNetwork_BeamCastIsServingAVideo(t *testing.T) {
-	h := newHome(t, goDoes)
+	h := newHome(t)
 	b := h.beside("casting", nil, 1, answerLate, h.on())
 	if !slices.EqualFunc(b.found, [][]found{both()}, slices.Equal) || !maps.Equal(b.from, map[int]bool{8765: true}) {
 		t.Errorf("found %+v, searched from %v", b.found, b.from)
@@ -217,7 +217,7 @@ func TestNetwork_BeamCastIsServingAVideo(t *testing.T) {
 }
 
 func TestNetwork_AnotherProgramTakesTheCastingPortMeanwhile(t *testing.T) {
-	h := newHome(t, goDoes)
+	h := newHome(t)
 	b := h.beside("after", []int{8765}, 1, answerLate, h.on())
 	if !slices.EqualFunc(b.found, [][]found{both()}, slices.Equal) || !maps.EqualFunc(b.sent, map[string][]string{"8765": {}}, slices.Equal) ||
 		!maps.Equal(b.from, map[int]bool{8765: true}) {
@@ -225,8 +225,22 @@ func TestNetwork_AnotherProgramTakesTheCastingPortMeanwhile(t *testing.T) {
 	}
 }
 
+// A search takes the casting port in two steps: it binds it, then lets others share it (claim,
+// in shared/discover). Another program that comes between the two, as it may on a busy
+// computer, waits until it can share the port (#436). claims takes it as a search does, with
+// a long moment between the steps.
+func TestNetwork_AnotherProgramComesBeforeTheSearchSharesThePort(t *testing.T) {
+	h := newHome(t)
+	h.Install("neighbour")
+	h.Install("claims")
+	r := h.lab.Run(h.Home, nil, "neighbour", "after", "[8765]", "1", h.Path("bin/claims"))
+	if r.Code != 0 || r.Out != "{\"found\":[[]],\"sent\":{\"8765\":[]}}\n" {
+		t.Errorf("the neighbour: exit %d, %q, %q", r.Code, r.Out, r.Err)
+	}
+}
+
 func TestNetwork_BesideAMediaServerAndABrowser(t *testing.T) {
-	h := newHome(t, goDoes)
+	h := newHome(t)
 	own := map[string]bool{} // this computer's addresses
 	for _, n := range contract.LabNets {
 		own[netip.MustParsePrefix(n.Addr).Addr().String()] = true
@@ -248,7 +262,7 @@ func TestNetwork_BesideAMediaServerAndABrowser(t *testing.T) {
 }
 
 func TestNetwork_TwoSearchesAtOnce(t *testing.T) {
-	h := newHome(t, goDoes)
+	h := newHome(t)
 	b := h.beside("before", nil, 2, answerLate, h.on())
 	if !slices.EqualFunc(b.found, [][]found{both(), both()}, slices.Equal) {
 		t.Errorf("found %+v", b.found)
@@ -259,14 +273,14 @@ func TestNetwork_TwoSearchesAtOnce(t *testing.T) {
 }
 
 func TestNetwork_AnswersThatComeLate(t *testing.T) {
-	h := newHome(t, goDoes)
+	h := newHome(t)
 	// A search gives a device a second to answer (MX: 1), and some take a little longer
 	got, _ := h.discover(with(bravia, late(1.5)), with(chromecast, late(1.5)))
 	want(t, got, both())
 }
 
 func TestNetwork_ADeviceHeardOnlyOneWay(t *testing.T) {
-	h := newHome(t, goDoes)
+	h := newHome(t)
 	// A router that drops multicast, and a device that answers nothing else
 	for _, way := range []string{"multicast", "unicast"} {
 		deaf := func(d *contract.Device) { d.NoMulticast, d.NoUnicast = way == "multicast", way == "unicast" }
@@ -281,7 +295,7 @@ func TestNetwork_ADeviceHeardOnlyOneWay(t *testing.T) {
 }
 
 func TestNetwork_ACurrentTVThatsGoneStopsIt(t *testing.T) {
-	h := newHome(t, goDoes)
+	h := newHome(t)
 	// Like every command but setup, use and forget
 	h.write("BEAM_TV=garage\n" + `BEAM_TV_living="lg 192.0.2.10"` + "\n")
 	r := h.beam([]contract.Device{bravia}, "discover")

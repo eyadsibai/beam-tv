@@ -13,7 +13,6 @@ import (
 	"strings"
 	"sync/atomic"
 	"syscall"
-	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
 	"github.com/eyadsibai/beam-tv/core/internal/screen"
@@ -21,14 +20,8 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 )
 
-// beam screen, the TV as a wireless second screen, and beam headless, its virtual monitor
-// alone. internal/screen does it; here are the ways in, the settings, the signals, and an LG
-// or Android TV's end of it. Both ways in do the same:
-//
-//	beam screen ...   through Main, as any command of the Go beam's
-//	tv-screen ...     its own name (the bar's, the menu's, scripts'): .local/bin/tv-screen runs
-//	                  beam-core tv-screen (Screen), and so does the bash beam for a setup Go
-//	                  leaves to it, or with BEAM_NO_CORE
+// beam screen, beam headless and the compatibility tv-screen command share the screen
+// implementation in internal/screen, settings, signals and the TV's end of the connection.
 
 // screenForm says whether the words are beam screen or beam headless.
 func screenForm(words []string) bool {
@@ -38,6 +31,12 @@ func screenForm(words []string) bool {
 // screenOn is beam screen <args>, or beam headless <args>: the settings are exported.
 func (b *beam) screenOn(ctx context.Context, words []string, tv *config.Dict) int {
 	args := words[1:]
+	if len(args) == 2 && args[0] == "status" {
+		switch args[1] {
+		case "--active", "--active=extend", "--active=mirror":
+			b.logAs = "-" // a false menu predicate is not a command failure
+		}
+	}
 	if words[0] == "headless" {
 		args = append([]string{"headless"}, args...)
 	}
@@ -46,15 +45,12 @@ func (b *beam) screenOn(ctx context.Context, words []string, tv *config.Dict) in
 
 func screenHere() bool { return runtime.GOOS == "linux" }
 
-// Screen is tv-screen <args>. What it says why it failed goes to the bash beam's line when
-// that ran it (BEAM_ERRFILE).
+// Screen runs the tv-screen compatibility command.
 func Screen(args []string) int {
-	b := &beam{argv: args, env: os.Environ(), script: os.Getenv("BEAM_SCRIPT"), stdout: os.Stdout, stderr: os.Stderr,
-		pythonExe: os.Getenv("BEAM_PYTHON"), start: time.Now(), half: true}
-	os.Unsetenv("BEAM_SCRIPT")
-	code := b.screenHalf(context.Background(), args)
+	b := &beam{executable: executablePath(), startedAs: invocationPath(), stdout: os.Stdout, stderr: os.Stderr}
+	code := b.screenCommand(context.Background(), args)
 	if errfile := os.Getenv("BEAM_ERRFILE"); code != 0 && errfile != "" && b.logErr != "" {
-		_ = config.WritePrivate(errfile, []byte(b.logErr+"\n")) // (beam redacts it as it reads it)
+		_ = config.WritePrivate(errfile, []byte(b.logErr+"\n"))
 	}
 	if b.endBy != 0 {
 		endBySignal(b.endBy)
@@ -62,15 +58,15 @@ func Screen(args []string) int {
 	return code
 }
 
-func (b *beam) screenHalf(ctx context.Context, args []string) int {
-	underBeam := os.Getenv("BEAM_ERRFILE") != ""
-	if !underBeam && (expands() || config.NeedsMigration()) {
-		// Settings only bash can read: the bash beam does, and runs this again
-		if st, err := os.Stat(b.script); err == nil && !st.IsDir() {
-			err := handOver(b.script, append([]string{"screen"}, args...), b.env)
-			fmt.Fprintf(b.stderr, "tv-screen: can't run %s: %v\n", b.script, err)
-			return 127
+func (b *beam) screenCommand(ctx context.Context, args []string) int {
+	if err := b.settingsReady(); err != nil {
+		var notPlain config.NotPlain
+		if errors.As(err, &notPlain) {
+			fmt.Fprintf(b.stderr, "tv-screen: %s\n", err)
+			b.logErr = notPlain.ForLog()
+			return 2
 		}
+		return b.failed(err)
 	}
 	s, err := config.Settings()
 	if err != nil {
@@ -85,6 +81,11 @@ func (b *beam) screenHalf(ctx context.Context, args []string) int {
 		name = tv.Value("name")
 	}
 	os.Setenv("BEAM_TV", name) // for the programs it runs
+	// Drivers read this switch from the environment. Keep the screen alias's
+	// environment-over-settings precedence, including an explicit caller guard.
+	if guard := s.Value("BEAM_NO_DISCOVERY"); guard != "" && os.Getenv("BEAM_NO_DISCOVERY") == "" {
+		os.Setenv("BEAM_NO_DISCOVERY", guard)
+	}
 	return b.screen(ctx, args, tv, func(name string) string { return or(os.Getenv(name), s.Value(name)) })
 }
 
@@ -162,13 +163,9 @@ func (b *beam) screenSetup(ctx context.Context, what, dir string, tv *config.Dic
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
 	var inner syscall.Signal // one that ended beam screen on or off
-	share := (&command{beam: b}).share()
-	if real, err := filepath.EvalSymlinks(share); err == nil {
-		share = real
-	}
 	s := &screensetup.Setup{
 		TV: tv, Sunshine: filepath.Join(filepath.Dir(config.ConfigDir()), "sunshine"),
-		Units: filepath.Join(share, "..", "..", "..", "examples", "systemd"), // in a checkout
+		Units: filepath.Join(filepath.Dir(b.beamPath()), "..", "..", "examples", "systemd"), // in a checkout
 		In:    os.Stdin, Out: b.stdout, DevMode: b.devModeStatus, Apps: b.appIDs,
 		Screen: func(ctx context.Context, word string) bool {
 			if word == "off" {
@@ -394,19 +391,32 @@ func (androidScreen) App() string { return "com.limelight" }
 // com.google.android.apps.tv.launcherx).
 func (androidScreen) AtHome(app string) bool { return strings.Contains(app, "launcher") }
 
+// BackgroundCloseTarget identifies the TV whose configured ADB close may need a retry.
+// An explicit host override pointing elsewhere has no claim on this saved TV's notes.
+func (t androidScreen) BackgroundCloseTarget() (string, bool) {
+	if t.cfg.Host == "" || (os.Getenv("ANDROIDTV_HOST") != "" && os.Getenv("ANDROIDTV_HOST") != t.cfg.Host) {
+		return "", false
+	}
+	return t.cfg.Name + "\x00" + t.cfg.Host, config.FlagOn(t.cfg.Field("adb"))
+}
+
 // Close needs network debugging. Without it Moonlight stays, behind the app or the Home
-// screen that's opened next (Open says how to set it up); one that's set up and fails is told.
-// The TV's remote is another way to it, so that one says nothing of what's asked next.
+// screen that's opened next. With it, report the actual close result: screen persists the
+// independent retry even when the foreground can be restored using the remote.
 func (t androidScreen) Close(ctx context.Context) error {
-	t.adbFailed(asked(ctx, t.drivenTV, func(c *command) error {
+	err := t.done(ctx, func(c *command) error {
 		a, adb := c.drv.(interface{ UsesADB() bool })
 		if !adb || !a.UsesADB() {
 			return nil
 		}
 		_, err := c.drv.(device.AppCloser).CloseApp(ctx, []string{t.App()})
 		return err
-	}))
-	return nil
+	})
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	t.adbFailed(err)
+	return err
 }
 
 func (t androidScreen) adbFailed(err error) {

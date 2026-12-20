@@ -8,11 +8,15 @@ on:
     branches: [main]
     paths:
       - "packaging/aur/**"
+      - "core/cmd/beam/**"
+      - ".local/bin/**"
       - ".github/workflows/aur.yml"
       - ".github/workflows/release.yml"
   pull_request:
     paths:
       - "packaging/aur/**"
+      - "core/cmd/beam/**"
+      - ".local/bin/**"
       - ".github/workflows/aur.yml"
       - ".github/workflows/release.yml"
   workflow_dispatch:
@@ -32,10 +36,11 @@ jobs:
       image: archlinux:base-devel
       # An init as process 1, as a real system has: the caster's service leaves its client, and
       # its tests wait for it to be gone, which it isn't while nothing collects it
-      options: --init
+      # This container cannot unshare the network for the screen contracts.
+      options: --init --sysctl net.ipv4.ip_local_reserved_ports=47984,47989,47990,48010
     steps:
-      - name: Install git and Go # git first, so the checkout is a git repository (for git archive)
-        run: pacman -Syu --noconfirm --needed git go
+      - name: Install build, test and FFmpeg tools # git first, so the checkout is a git repository (for git archive)
+        run: pacman -Syu --noconfirm --needed git go jq iproute2 openssl dbus ffmpeg nodejs fish zsh procps-ng
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
@@ -44,15 +49,15 @@ jobs:
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           useradd -m builder
           # beam-tv and beam-tv-bin as a release of this checkout: its source as GitHub's tag
-          # tarball has it, and beam-core built as the release workflow builds it
+          # tarball has it, and beam built as the release workflow builds it
           v=0.0.1
           git archive --prefix=beam-tv-$v/ -o /home/builder/beam-tv-$v.tar.gz HEAD
-          (cd core && CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o /home/builder/beam-core-$v-x86_64 ./cmd/beam-core)
+          (cd core && CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o /home/builder/beam-$v-x86_64 ./cmd/beam)
           for p in beam-tv beam-tv-bin; do
             cp -RL packaging/aur/$p /home/builder/$p
-            cp /home/builder/beam-tv-$v.tar.gz /home/builder/beam-core-$v-x86_64 /home/builder/$p/
+            cp /home/builder/beam-tv-$v.tar.gz /home/builder/beam-$v-x86_64 /home/builder/$p/
             sed -i -e "s/^pkgver=.*/pkgver=$v/" -e "s|^source=.*|source=(beam-tv-$v.tar.gz)|" \
-              -e "s|^source_x86_64=.*|source_x86_64=(beam-core-$v-x86_64)|" /home/builder/$p/PKGBUILD
+              -e "s|^source_x86_64=.*|source_x86_64=(beam-$v-x86_64)|" /home/builder/$p/PKGBUILD
           done
           chown -R builder: /home/builder
       - name: Build the packages
@@ -60,7 +65,11 @@ jobs:
           su builder -c 'set -e
             for p in beam-tv beam-tv-bin; do
               cd ~/$p && makepkg --nodeps --noconfirm && makepkg --printsrcinfo >/dev/null
-              tar -tf "$p"-[0-9]*.pkg.tar.zst | grep -qx usr/lib/beam-tv/bin/beam-core
+              tar -tf "$p"-[0-9]*.pkg.tar.zst | grep -qx usr/lib/beam-tv/bin/beam
+              stage=$(mktemp -d)
+              tar -xf "$p"-[0-9]*.pkg.tar.zst -C "$stage"
+              bash "$GITHUB_WORKSPACE/packaging/aur/check-files.sh" "$stage"
+              rm -rf "$stage"
               tar -tf "$p"-[0-9]*.pkg.tar.zst | grep -qx usr/bin/beam
               echo "$p: $(ls "$p"-[0-9]*.pkg.tar.zst)"
             done'

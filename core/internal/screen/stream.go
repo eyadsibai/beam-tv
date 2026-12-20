@@ -30,7 +30,7 @@ func (s *Screen) on(ctx context.Context, args []string) error {
 // begin is the undo every change to a running or starting stream begins with. What's put on
 // it later runs first: our Sunshine, then the monitor; then, here, the sound, the files, and
 // last the user's own services, which need the ports (and the monitors) as they were.
-func (s *Screen) begin(ctx context.Context) *undoList {
+func (s *Screen) begin(before soundState) *undoList {
 	undo, noted := &undoList{}, s.users()
 	undo.add(unitsLimit+soundLimit+monitorLimit, func() string {
 		if len(s.stopped) > 0 {
@@ -53,7 +53,7 @@ func (s *Screen) begin(ctx context.Context) *undoList {
 			return theSound
 		}
 		return ""
-	}, s.keepSound(ctx))
+	}, s.keepSound(before))
 	return undo
 }
 
@@ -68,8 +68,12 @@ func (s *Screen) start(ctx context.Context, o Options, letGo func()) error {
 		return failf("sunshine isn't installed. %s", installhint.SunshineHint())
 	}
 	s.stale = !exists(s.streamFile()) && s.waitsForMoonlight()
-	undo := s.begin(ctx)
-	out, err := s.desktop(ctx, o, undo)
+	before, err := s.readSound(ctx)
+	if err != nil {
+		return err
+	}
+	undo := s.begin(before)
+	out, err := s.desktop(ctx, o, undo, before)
 	if err == nil {
 		err = ctx.Err()
 	}
@@ -99,8 +103,8 @@ func (s *Screen) start(ctx context.Context, o Options, letGo func()) error {
 }
 
 // desktop does this computer's part of on: the monitor, the sound and Sunshine.
-func (s *Screen) desktop(ctx context.Context, o Options, undo *undoList) (out string, err error) {
-	if err := s.noteSink(ctx); err != nil {
+func (s *Screen) desktop(ctx context.Context, o Options, undo *undoList, before soundState) (out string, err error) {
+	if err := s.noteSink(before); err != nil {
 		return "", err
 	}
 	if o.Layout == "mirror" {
@@ -120,7 +124,9 @@ func (s *Screen) desktop(ctx context.Context, o Options, undo *undoList) (out st
 		return "", err
 	}
 	if o.Audio == "local" {
-		s.soundBack(ctx)
+		if _, err := s.soundBack(ctx, before); err != nil {
+			return "", err
+		}
 	}
 	// Starting one that's streaming again would drop the stream for nothing
 	conf, _ := os.ReadFile(s.confFile())
@@ -399,15 +405,29 @@ func (s *Screen) writeConf(out, audio string) error {
 func (s *Screen) stopSunshine(ctx context.Context, users bool) error {
 	// It takes some 10 s to stop while Moonlight is connected; closing that first, none. (After
 	// a signal the TV, which may take longer to answer, is let be.)
-	if s.TV != nil && !late(ctx) && s.connected(ctx) {
+	if s.TV != nil && !late(ctx) && !s.backgroundCloseHandled && s.connected(ctx) {
 		fg := s.onScreen(ctx, offPatience)
-		s.closed = s.closed || fg == "" || fg == s.TV.App()
-		if users && s.closed && exists(s.appFile()) && ctx.Err() == nil { // (to be opened again)
+		closed := s.closed || fg == "" || fg == s.TV.App()
+		canClose := true
+		_, configured := s.backgroundClose()
+		if closed && !configured && exists(s.appFile()) && ctx.Err() == nil {
 			if err := note(s.closedFile(), "yes"); err != nil {
-				return err
+				if users { // a switch cannot safely close Moonlight before its note
+					return err
+				}
+				canClose = false // off must still stop Sunshine, without closing the TV's app
 			}
 		}
-		s.did(ctx, offPatience, s.TV.Close)
+		if canClose {
+			if err, safe := s.closeMoonlight(ctx, configured && closed); !safe {
+				if users {
+					return err
+				}
+				s.warn("couldn't close Moonlight: %v (beam screen off tries again)", err)
+			} else {
+				s.closed = closed
+			}
+		}
 	}
 	if users {
 		for _, u := range userUnits {
@@ -494,6 +514,7 @@ func (s *Screen) startUsers(ctx context.Context, units []string) (failed []strin
 // a while to answer, is let be then.
 func (s *Screen) off(ctx context.Context) error {
 	if s.leaveMoonlight(ctx) {
+		s.clearCompletedBackgroundClose()
 		os.Remove(s.appFile())
 		os.Remove(s.closedFile())
 	}
@@ -527,15 +548,19 @@ func (s *Screen) tearDown(ctx context.Context) {
 		os.Remove(f)
 	}
 	did := true
+	var routeErr error
 	back := s.within(ctx, soundLimit, theSound, func(ctx context.Context) {
-		did = s.soundBack(ctx)
-		s.dropSinks(ctx)
+		did, routeErr = s.restoreSound(ctx)
 	})
 	if ctx.Err() != nil {
 		return
 	}
-	if back && !did && exists(s.sinkFile()) {
-		s.notBack(theSound)
+	if back && !did {
+		if routeErr != nil {
+			s.warn("couldn't put back the sound: %v (beam screen off tries again)", routeErr)
+		} else if exists(s.sinkFile()) {
+			s.notBack(theSound)
+		}
 		back = false
 	}
 	if back {

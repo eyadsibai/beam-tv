@@ -1,12 +1,12 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"math/rand"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"testing"
 )
@@ -83,63 +83,41 @@ func TestPlainLinesAsBash(t *testing.T) {
 	}
 }
 
-// TestShellNamesHasTheBashBeams: a variable the bash beam sets before it runs the config isn't
-// a setting there, so a config that sets one is bash's.
-func TestShellNamesHasTheBashBeams(t *testing.T) {
-	b, err := os.ReadFile("../../../../.local/bin/beam")
-	if err != nil {
-		t.Skip("no bash beam beside core/")
-	}
-	before, _, found := strings.Cut(string(b), `source "$LEARNED"`)
-	if !found {
-		t.Fatal("the bash beam has changed: where does it run the settings?")
-	}
-	names := regexp.MustCompile(`(?m)(?:^|[ ;])([A-Z][A-Z0-9_]+)=`).FindAllStringSubmatch(before, -1)
-	if len(names) < 10 {
-		t.Fatalf("only %d variables found", len(names))
-	}
-	for _, n := range names {
-		switch n[1] {
-		case "BEAM_TV", "BEAM_SPEAKER", "BEAM_SONOS", "BEAM_LOG_DEBUG", "BEAM_VIDEO_DIRS", "BEAM_APPS", "BEAM_DEBUG", "BEAM_NO_CORE":
-			continue // settings: its comments say so
-		}
-		if !shellNames.MatchString(n[1]) {
-			t.Errorf("%s= in a config would change the bash beam's own", n[1])
+// Environment and internal launcher variables must never become settings.
+func TestEnvironmentNamesAreNotSettings(t *testing.T) {
+	for _, name := range []string{"HOME", "PATH", "IFS", "BASH_ENV", "LD_PRELOAD", "DYLD_INSERT_LIBRARIES", "XDG_CONFIG_HOME", "BEAM_ERRFILE", "BEAM_CORE_API", "BEAM_SCRIPT", "BEAM_STARTED_AS", "BEAM_LOG_START"} {
+		if _, _, ok := plainLine(name + "=x"); ok {
+			t.Errorf("accepted environment variable %s as a setting", name)
 		}
 	}
 }
 
-// TestSource: which files Go reads, by the variables in them, and what it puts in the environment.
-func TestSource(t *testing.T) {
+// TestPlain: the learned file, then the config; the first line that isn't plain, by its file
+// and line. A setting of the learned file's is there for the config's lines.
+func TestPlain(t *testing.T) {
 	sandbox(t)
-	t.Setenv("XDG_DATA_HOME", "") // back as it was afterwards
-	t.Setenv("ELSEWHERE", "x")    // in the environment, but not one of those a config may go by here
-	t.Setenv("R", "")
-	t.Setenv("BEAM_TV_a", "")
-	for _, c := range []struct {
-		learned, conf string
-		plain         bool
-		tv            string
-	}{
-		{"", "R=den\nBEAM_TV_a=\"lg $R  x\"\n", true, "lg den  x"},
-		{"R=den\n", "BEAM_TV_a=lg-$R\n", true, "lg-den"},
-		{"R=$(x)\n", "BEAM_TV_a=lg\n", false, ""},
-		{"", "BEAM_TV_a=$HOME\n", true, os.Getenv("HOME")},
-		{"", "BEAM_TV_a=$ELSEWHERE\n", false, ""},
-		{"", "BEAM_TV_a=$XDG_DATA_HOME\n", false, ""},      // isn't set
-		{"", "BEAM_TV_a=lg\n", true, ""},                   // with no $ there's no need
-		{"", "R=den\nBEAM_TV_a=lg-$R\nR=kit\n", false, ""}, // den to bash
-		{"", "R=den\nR=kit\nBEAM_TV_a=lg-$R\n", true, "lg-kit"},
-		{"R=den\nBEAM_TV_a=lg-$R\n", "R=kit\n", false, ""},
-		{"R=den\n", "R=\"$R x\"\nBEAM_TV_a=$R\n", false, ""},
+	for _, c := range []struct{ learned, conf, path, why string }{
+		{"", "", "", ""},
+		{"BEAM_TV_a=lg\n", "# mine\r\nBEAM_TV=a\r\n", "", ""},
+		{"R=den\n", "BEAM_TV=a\nBEAM_TV_a=lg-$R\n", "config:2", "write it as BEAM_TV_a=lg-den"},
+		{"R=$R\n", "BEAM_TV_a=lg\n", "learned:1", "write the value out, as R=value"},
+		{"", "\r\n\r\nexport R=\"$(x)\"\n", "config:3", "write the value out, as R=value"},
 	} {
-		os.Unsetenv("XDG_DATA_HOME")
-		os.Setenv("BEAM_TV_a", "")
 		write(t, LearnedFile(), c.learned)
 		write(t, ConfigFile(), c.conf)
-		plain, err := Source()
-		if err != nil || plain != c.plain || os.Getenv("BEAM_TV_a") != c.tv {
-			t.Errorf("%q, %q: %v %v, BEAM_TV_a=%q", c.learned, c.conf, plain, err, os.Getenv("BEAM_TV_a"))
+		err := Plain()
+		var e NotPlain
+		switch {
+		case c.why == "" && err != nil:
+			t.Errorf("%q, %q: %v", c.learned, c.conf, err)
+		case c.why == "":
+		case !errors.As(err, &e):
+			t.Errorf("%q, %q: %v", c.learned, c.conf, err)
+		default:
+			path := map[string]string{"config": ConfigFile(), "learned": LearnedFile()}[strings.Split(c.path, ":")[0]]
+			if want := path + ":" + strings.Split(c.path, ":")[1] + ": " + notRun + ": " + c.why; err.Error() != want {
+				t.Errorf("%q, %q:\n got %v\nwant %s", c.learned, c.conf, err, want)
+			}
 		}
 	}
 }

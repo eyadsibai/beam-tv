@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -38,7 +39,10 @@ func neighbour(args []string) int {
 	}
 	var socks map[int]int
 	if when == "before" {
-		socks = take(ports)
+		var err error
+		if socks, err = take(ports); err != nil {
+			return failTaking(err)
+		}
 	}
 	outs := make([]*bytes.Buffer, beams)
 	ended := make([]chan struct{}, beams)
@@ -62,8 +66,21 @@ func neighbour(args []string) int {
 		case <-time.After(5 * time.Millisecond):
 		}
 	}
-	if socks == nil {
-		socks = take(ports)
+	// A search binds the casting port before it lets others share it (claim, in shared/discover):
+	// in between, the port is taken, so it's tried again until the search's own end (#436)
+	for socks == nil {
+		var err error
+		if socks, err = take(ports); err == nil {
+			break
+		}
+		if when != "after" || !errors.Is(err, syscall.EADDRINUSE) {
+			return failTaking(err)
+		}
+		select {
+		case <-ended[0]:
+			return failTaking(fmt.Errorf("%w, until the search ended without sharing it", err))
+		case <-time.After(5 * time.Millisecond):
+		}
 	}
 	var got struct {
 		Found []json.RawMessage   `json:"found"`
@@ -94,8 +111,9 @@ func neighbour(args []string) int {
 
 // take holds these UDP ports, shared: the lab's devices, which have the others too, share
 // them by SO_REUSEADDR, and beam the casting port (8765) by SO_REUSEPORT. One where searches go
-// hears their group on lan0, as a media server and a browser do.
-func take(ports []int) map[int]int {
+// hears their group on lan0, as a media server and a browser do. When one can't be had, none
+// is held.
+func take(ports []int) (map[int]int, error) {
 	socks := map[int]int{}
 	for _, port := range ports {
 		fd, err := syscall.Socket(syscall.AF_INET, syscall.SOCK_DGRAM|syscall.SOCK_NONBLOCK|syscall.SOCK_CLOEXEC, 0)
@@ -116,12 +134,23 @@ func take(ports []int) map[int]int {
 			}
 		}
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "neighbour: port %d: %v\n", port, err)
-			os.Exit(1)
+			if fd >= 0 {
+				syscall.Close(fd)
+			}
+			for _, fd := range socks {
+				syscall.Close(fd)
+			}
+			return nil, fmt.Errorf("port %d: %w", port, err)
 		}
 		socks[port] = fd
 	}
-	return socks
+	return socks, nil
+}
+
+// failTaking is the neighbour's end when it couldn't take its ports.
+func failTaking(err error) int {
+	fmt.Fprintf(os.Stderr, "neighbour: %v\n", err)
+	return 1
 }
 
 // stopped runs a search, sends it a signal and prints how it ended, as Python's
@@ -233,4 +262,24 @@ func alone(args []string) int {
 func fail(err error) int {
 	fmt.Fprintln(os.Stderr, err)
 	return 1
+}
+
+// claims takes the casting port as a search does (claim, in shared/discover): bound first, and
+// shared with others only a moment later. It holds it a while, then prints that it found nothing.
+func claims([]string) int {
+	fd, err := syscall.Socket(syscall.AF_INET, syscall.SOCK_DGRAM|syscall.SOCK_CLOEXEC, 0)
+	if err != nil {
+		return fail(err)
+	}
+	defer syscall.Close(fd)
+	if err := syscall.Bind(fd, &syscall.SockaddrInet4{Port: 8765}); err != nil {
+		return fail(err)
+	}
+	time.Sleep(300 * time.Millisecond)
+	if err := syscall.SetsockoptInt(fd, syscall.SOL_SOCKET, 15 /* SO_REUSEPORT */, 1); err != nil {
+		return fail(err)
+	}
+	time.Sleep(time.Second)
+	fmt.Println("[]")
+	return 0
 }

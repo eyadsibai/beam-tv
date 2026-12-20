@@ -2,24 +2,26 @@
 // in the config and a token in a file of its own), what's on them, and what the caster needs
 // to play an item. beam library is in the cli package; it and the caster share this.
 //
-// It answers as library.py does: tests/contract/test_beam_library.py holds the command to
+// It answers as the Python library.py did: internal/contract/library holds the command to
 // that, and tests/library_corpus.json what the caster asks.
 //
-// The libraries are read from the settings' text, where a $NAME is the environment's, as
-// library.py read them. A program that asks for them has the config's own variables there first:
-// from the beam that ran it, or with config.Source (beam library does that).
+// The libraries are read from the settings' text. The beam library command validates the
+// plain settings and exports them before calling this package, including proxy settings.
 //
 // A token goes to the address it was saved for and nowhere else. It's in no error: an error
 // names the server's scheme and host only.
 package library
 
 import (
+	"context"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/eyadsibai/beam-tv/core/internal/py"
@@ -52,6 +54,10 @@ func LogText(err error) string {
 	if errors.As(err, &unsafe) {
 		return "the settings aren't changed: " + unsafe.ForLog()
 	}
+	var notPlain config.NotPlain
+	if errors.As(err, &notPlain) {
+		return notPlain.ForLog()
+	}
 	return err.Error()
 }
 
@@ -71,6 +77,10 @@ func All() ([]Library, error) {
 	if err != nil {
 		return nil, err
 	}
+	return fromSettings(s), nil
+}
+
+func fromSettings(s *config.Dict) []Library {
 	var libs []Library
 	for _, key := range s.Keys() {
 		name, ok := strings.CutPrefix(key, config.LibraryPrefix)
@@ -88,7 +98,7 @@ func All() ([]Library, error) {
 		}
 		libs = append(libs, l)
 	}
-	return libs, nil
+	return libs
 }
 
 // Setting is the library's line in the config, without its name.
@@ -182,6 +192,10 @@ func readToken(name string) *py.Object {
 	if err != nil {
 		return nil
 	}
+	return parseToken(data)
+}
+
+func parseToken(data []byte) *py.Object {
 	v, err := py.Load(data)
 	if err != nil {
 		return nil
@@ -189,27 +203,64 @@ func readToken(name string) *py.Object {
 	return py.AsObject(v)
 }
 
-// Token is the library's token, "" when none was saved for its address.
-func (l Library) Token() string {
-	o := readToken(l.Name)
-	if url, _ := o.Get("url").(string); url != l.URL || !py.Truthy(o.Get("token")) {
-		return ""
+// tokenForCleanup distinguishes a missing credential from one we cannot reliably read.
+// Signing out a token that might still be in use is worse than leaving an old session.
+func tokenForCleanup(name string) (*py.Object, error) {
+	path := TokenFile(name)
+	data, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		if _, statErr := os.Lstat(path); os.IsNotExist(statErr) {
+			return nil, nil
+		}
 	}
-	t := py.Str(o.Get("token"))
-	beamlog.NoteSecret(t)
-	return t
+	if err != nil {
+		return nil, fail("couldn't check the saved library tokens")
+	}
+	record := parseToken(data)
+	url, _ := record.Get("url").(string)
+	token, _ := record.Get("token").(string)
+	if record == nil || url == "" || token == "" {
+		return nil, fail("couldn't check the saved library tokens")
+	}
+	return record, nil
 }
 
-// SignedIn says whether Beam's own password sign-in made the library's token: an API key or a
-// pasted token is the user's, and Beam never revokes it.
-func (l Library) SignedIn() bool { return readToken(l.Name).Get("session") == true }
+// Token is the library's token, "" when none was saved for its address.
+func (l Library) Token() string {
+	token, _ := l.savedCredentials(readToken(l.Name))
+	return token
+}
+
+// savedCredentials reads the identity together with its token, from the same URL-bound
+// record. Legacy sessions and user-provided API keys use the original machine identity.
+func (l Library) savedCredentials(o *py.Object) (token, deviceID string) {
+	if url, _ := o.Get("url").(string); url != l.URL || !py.Truthy(o.Get("token")) {
+		return "", ""
+	}
+	token = py.Str(o.Get("token"))
+	beamlog.NoteSecret(token)
+	if l.Kind == "jellyfin" && o.Get("session") == true {
+		id, _ := o.Get("device_id").(string)
+		if decoded, err := hex.DecodeString(id); len(decoded) == 16 && err == nil {
+			deviceID = id
+		}
+	}
+	return token, deviceID
+}
 
 // SaveToken saves a token with the address it's for, in one file, so a reader never pairs one
 // server's address with another's token while a library is replaced.
 func (l Library) SaveToken(token string, session bool) error {
+	return l.saveToken(token, session, "")
+}
+
+func (l Library) saveToken(token string, session bool, deviceID string) error {
 	o := py.NewObject().Set("url", l.URL).Set("token", token)
 	if session {
 		o.Set("session", true)
+		if deviceID != "" {
+			o.Set("device_id", deviceID)
+		}
 	}
 	return config.WritePrivate(TokenFile(l.Name), []byte(py.Dumps(o, true)+"\n"))
 }
@@ -321,47 +372,84 @@ func remembered(all *py.Object, src string) any {
 
 // ---------- setting one up, and forgetting it ----------
 
-// Save sets the library up, in place of one of that name: its token, then its line in the
-// config; where is the file that's in. When the line can't be saved the token goes back to what
-// it was. session: Beam signed in with a password to get the token.
-func (s *Server) Save(session bool) (where string, err error) {
-	libs, err := All()
+// LockMutation serializes edits and session cleanup across all library names in this home.
+// Hold it before reading a library that will be replaced or removed, until cleanup is done.
+// The settings lock can then be taken by SaveLibrary or DropLibrary.
+func LockMutation(ctx context.Context) (func(), error) {
+	wait, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	unlock, err := config.LockState(wait, "libraries.lock")
 	if err != nil {
-		return "", err
+		return nil, unsaved("couldn't lock the libraries: ", err)
 	}
+	return unlock, nil
+}
+
+// SaveHeld sets the library up, in place of one of that name: its token, then its line in the
+// config; where is the file that's in. When the line can't be saved the token goes back to what
+// it was. session: Beam signed in with a password to get the token. An old password session
+// is returned for cleanup only after both the token and the settings have been saved.
+// The caller holds LockMutation.
+func (s *Server) SaveHeld(session bool) (where string, replaced *Server, err error) {
+	snapshot, err := config.ReadDispatchSettings()
+	if err != nil {
+		return "", nil, err
+	}
+	libs := fromSettings(snapshot.Values)
 	before, readErr := os.ReadFile(TokenFile(s.Name))
-	if err := s.SaveToken(s.token, session); err != nil {
-		return "", unsaved("couldn't save the library: ", err)
+	if readErr != nil && !os.IsNotExist(readErr) {
+		return "", nil, unsaved("couldn't save the library: ", readErr)
+	}
+	if err := s.saveToken(s.token, session, s.deviceID); err != nil {
+		return "", nil, unsaved("couldn't save the library: ", err)
 	}
 	if where, err = config.SaveLibrary(s.Name, s.Setting()); err != nil {
+		var rollback error
 		if readErr == nil {
-			config.WritePrivate(TokenFile(s.Name), before)
+			rollback = config.WritePrivate(TokenFile(s.Name), before)
 		} else {
-			os.Remove(TokenFile(s.Name))
+			rollback = os.Remove(TokenFile(s.Name))
+			if errors.Is(rollback, os.ErrNotExist) {
+				rollback = nil
+			}
 		}
-		return "", unsaved("couldn't save the library: ", err)
+		return "", nil, unsavedRollback("couldn't save the library: ", err, rollback)
 	}
 	for _, old := range libs {
-		if old.Name == s.Name && !s.SameServer(old.Identity()) {
+		if old.Name != s.Name {
+			continue
+		}
+		if old.Kind == "jellyfin" && readErr == nil {
+			record := parseToken(before)
+			if record.Get("session") == true {
+				replaced = old.withSavedToken(record)
+			}
+		}
+		if !s.SameServer(old.Identity()) {
 			// The library is set up: a place kept for another server's video is no reason to say it isn't
 			s.ForgetPositions()
 		}
 	}
-	return where, nil
+	return where, replaced, nil
 }
 
-// Forget removes the library's token, then its line. A token that can't go leaves the library
+// ForgetHeld removes the library's token, then its line. A token that can't go leaves the library
 // set up, and a line that can't go puts the token back, so it can be tried again.
-func (l Library) Forget() error {
+// The caller holds LockMutation.
+func (l Library) ForgetHeld() error {
 	before, readErr := os.ReadFile(TokenFile(l.Name))
+	if readErr != nil && !os.IsNotExist(readErr) {
+		return fail("couldn't remove its token (%s): %s", TokenFile(l.Name), describeOS(readErr))
+	}
 	if err := os.Remove(TokenFile(l.Name)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fail("couldn't remove its token (%s): %s", TokenFile(l.Name), describeOS(err))
 	}
 	if err := config.DropLibrary(l.Name); err != nil {
+		var rollback error
 		if readErr == nil {
-			config.WritePrivate(TokenFile(l.Name), before)
+			rollback = config.WritePrivate(TokenFile(l.Name), before)
 		}
-		return unsaved("couldn't remove the library: ", err)
+		return unsavedRollback("couldn't remove the library: ", err, rollback)
 	}
 	return nil
 }
@@ -379,11 +467,24 @@ func describeOS(err error) string {
 }
 
 // unsaved is a change of the settings or the token that failed; the log's text names no setting.
-func unsaved(what string, err error) error {
+func unsaved(what string, err error) *Error {
 	e := &Error{Msg: what + describeOS(err)}
 	var unsafe config.Unsafe
 	if errors.As(err, &unsafe) {
 		e.ForLog = what + unsafe.ForLog()
+	}
+	var notPlain config.NotPlain
+	if errors.As(err, &notPlain) {
+		e.ForLog = what + notPlain.ForLog()
+	}
+	return e
+}
+
+func unsavedRollback(what string, err, rollback error) error {
+	e := unsaved(what, err)
+	if rollback != nil {
+		e.Msg += " (and couldn't restore the library token)"
+		e.ForLog = what + "couldn't restore the library token"
 	}
 	return e
 }

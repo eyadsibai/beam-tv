@@ -79,7 +79,7 @@ func hasSecret(r *http.Request) bool {
 	return strings.Contains(fmt.Sprint(r.Header, r.URL), secret)
 }
 
-// ---------- the corpus library.py is held to as well ----------
+// ---------- the corpus (tests/library_corpus.json), which library.py was held to as well ----------
 
 type corpus struct {
 	URL, Token string
@@ -122,7 +122,7 @@ func headersOf(h http.Header) map[string]any {
 	return m
 }
 
-// asPython is a Playable as library.py gives it, through JSON.
+// asPython is a Playable as library.py gave it, through JSON: the corpus's form.
 func asPython(t *testing.T, p *Playable) any {
 	orNil := func(v any) any {
 		if reflect.ValueOf(v).IsZero() {
@@ -260,7 +260,7 @@ func TestAPasswordIsSentOnce(t *testing.T) {
 		url, seen := serve(t, func(w http.ResponseWriter, r *http.Request) {
 			http.Redirect(w, r, "/again", code)
 		})
-		_, _, err := SignIn(context.Background(), url, "alice", "pw-correct-horse")
+		_, err := (Library{Kind: "jellyfin", URL: url}).SignIn(context.Background(), "alice", "pw-correct-horse")
 		if want := fmt.Sprintf("%s answered HTTP %d", url, code); err == nil || err.Error() != want {
 			t.Errorf("%v, want %s", err, want)
 		}
@@ -394,22 +394,29 @@ func TestATokenForAnotherAddress(t *testing.T) {
 func TestAChangeThatFailsLeavesTheTokenAsItWas(t *testing.T) {
 	old := Library{Name: "a", Kind: "plex", URL: "http://h"}
 	home(t, old)
-	if err := os.RemoveAll(config.StateDir()); err != nil { // the settings' lock is kept there
+	unlock, err := LockMutation(context.Background())
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(config.StateDir(), nil, 0o600); err != nil {
+	defer unlock()
+	// The separate configuration lock fails after the library lock has been obtained.
+	path := filepath.Join(config.StateDir(), "settings.lock")
+	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := (Library{Name: "a", Kind: "plex", URL: "http://new"}).With("new-token").Save(false); err == nil {
+	if err := os.Mkdir(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := (Library{Name: "a", Kind: "plex", URL: "http://new"}).With("new-token").SaveHeld(false); err == nil {
 		t.Error("saved")
 	}
-	if _, err := (Library{Name: "b", Kind: "plex", URL: "http://new"}).With("new-token").Save(false); err == nil {
+	if _, _, err := (Library{Name: "b", Kind: "plex", URL: "http://new"}).With("new-token").SaveHeld(false); err == nil {
 		t.Error("saved")
 	}
 	if _, err := os.Stat(TokenFile("b")); err == nil {
 		t.Error("the token of a library that wasn't set up is kept")
 	}
-	if err := old.Forget(); err == nil {
+	if err := old.ForgetHeld(); err == nil {
 		t.Error("removed")
 	}
 	if old.Token() != secret {
@@ -494,7 +501,7 @@ func TestParseSrc(t *testing.T) {
 func TestFetchSubtitles(t *testing.T) {
 	url, _ := jellyfinServer(t)
 	dir := t.TempDir()
-	h := jellyfinAuth(secret)
+	h := jellyfinAuth(secret, "")
 	for _, k := range []struct {
 		sub  *Subtitles
 		want string
@@ -538,7 +545,7 @@ func TestOddReplies(t *testing.T) {
 				s.Check(ctx, "alice")
 				Describe(ctx, []string{"x:1"}, true)
 				Play(ctx, "x:1")
-				SignIn(ctx, url, "a", "pw-correct-horse")
+				(Library{Kind: "jellyfin", URL: url}).SignIn(ctx, "a", "pw-correct-horse")
 			}
 		}
 	}
@@ -575,7 +582,7 @@ func TestRepliesOfAnotherShape(t *testing.T) {
 		if strings.HasPrefix(k.body, "{") { // an object, at least
 			want = "the server didn't hand out a token"
 		}
-		if _, _, err := SignIn(ctx, url, "a", "pw-correct-horse"); err == nil || err.Error() != want {
+		if _, err := (Library{Kind: "jellyfin", URL: url}).SignIn(ctx, "a", "pw-correct-horse"); err == nil || err.Error() != want {
 			t.Errorf("%s signs in: %v", k.body, err)
 		}
 	}
@@ -635,8 +642,8 @@ func TestAServersIdStaysOneWord(t *testing.T) {
 		if s.Server != want {
 			t.Errorf("%q: server %q", id, s.Server)
 		}
-		if _, user, err := SignIn(context.Background(), url, "al", "pw-correct-horse"); user != want || err != nil {
-			t.Errorf("%q: signed in as %q, %v", id, user, err)
+		if signed, err := (Library{Kind: "jellyfin", URL: url}).SignIn(context.Background(), "al", "pw-correct-horse"); err != nil || signed.User != want {
+			t.Errorf("%q: wrong signed-in user or sign-in failure: %v", id, err)
 		}
 	}
 }

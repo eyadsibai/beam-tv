@@ -76,9 +76,32 @@ func TestStopped_AtWhichTV(t *testing.T) {
 	}
 }
 
+// Answer.After matches raw PTY output. Let the harness capture the complete
+// search line, including its CRLF, before Ctrl-C can flush pending output.
+func interruptSearch() contract.Answer {
+	return asked(strings.ReplaceAll(search, "\n", "\r\n"), "\x03")
+}
+
+// Emit the search text and its line ending separately on a private terminal,
+// then wait to be interrupted. The same answer is used by the setup contract.
+func TestStopped_SearchPromptIncludesNewline(t *testing.T) {
+	t.Parallel()
+	h := contract.New(t).With("BEAM_CONTRACT_QUESTION_WAIT=5s")
+	h.File("install/bin/beam", `#!/bin/sh
+printf '%s' "$1"
+sleep 1 || exit $?
+printf '\n'
+exec sleep 30
+`, 0o755)
+	r := h.OnATerminal([]contract.Answer{interruptSearch()}, strings.TrimSuffix(search, "\n"))
+	if r.Code != 130 || strings.ReplaceAll(r.Out, "^C", "") != search {
+		t.Errorf("exit %d; the terminal shows %q, want %q before Ctrl-C (stderr %q)", r.Code, r.Out, search, r.Err)
+	}
+}
+
 func TestStopped_WhileItSearches(t *testing.T) {
 	h := newHome(t)
-	r := h.setup([]contract.Device{bravia}, []contract.Answer{asked("searching", "\x03")})
+	r := h.setup([]contract.Device{bravia}, []contract.Answer{interruptSearch()})
 	if r.Code != 130 || strings.ReplaceAll(r.Out, "^C", "") != search {
 		t.Errorf("exit %d; the terminal shows %q", r.Code, r.Out)
 	}
@@ -176,29 +199,20 @@ func TestHostile_TwoTVsWithOneName(t *testing.T) {
 	}
 }
 
-// A config only a shell reads: changed where that can't lose anything, or the line to add is shown.
-
-func TestShellConfig_AddedTo(t *testing.T) {
-	h := newHome(t)
-	text := "if [ -n \"$HOME\" ]; then\n  BEAM_TV_box=\"dlna 192.0.2.40\"\nfi\nBEAM_TV=box\n"
-	h.write(text)
-	ended(t, h.setup([]contract.Device{bravia}, nil))
-	if got := h.conf(); got != strings.Replace(text, "BEAM_TV=box", "BEAM_TV=dlna", 1)+"BEAM_TV_dlna='dlna 192.0.2.9'\n" {
-		t.Errorf("the config is %q", got)
-	}
-}
-
+// A setup that can't read the config safely leaves it intact and sends nothing.
 func TestShellConfig_LeftAlone(t *testing.T) {
 	h := newHome(t)
-	text := "BEAM_TV=box\nBEAM_TV_box=\"dlna 192.0.2.40\"\nreturn 0\n"
-	h.write(text)
-	r := h.setup([]contract.Device{bravia}, nil)
-	if got := h.conf(); r.Code != 2 || got != text {
-		t.Errorf("exit %d, the config %q; stderr %q", r.Code, got, r.Err)
-	}
-	if !regexp.MustCompile(`beam: ` + regexp.QuoteMeta(h.Path(config)) + ` isn't changed: [^\n]+\n` +
-		`Add this to ` + regexp.QuoteMeta(h.Path(config)) + ` yourself, then run beam setup again:\n` +
-		`  BEAM_TV_dlna='dlna 192\.0\.2\.9'\n\z`).MatchString(r.Err) {
-		t.Errorf("stderr %q", r.Err)
+	for _, text := range []string{
+		"if [ -n \"$HOME\" ]; then\n  BEAM_TV_box=\"dlna 192.0.2.40\"\nfi\nBEAM_TV=box\n",
+		"BEAM_TV=box\nBEAM_TV_box=\"dlna 192.0.2.40\"\nreturn 0\n",
+	} {
+		h.write(text)
+		r := h.setup([]contract.Device{bravia}, nil)
+		if got := h.conf(); r.Code != 2 || r.Out != "" || got != text || !strings.Contains(r.Err, "settings are plain") {
+			t.Errorf("exit %d, config %q, stdout %q, stderr %q", r.Code, got, r.Out, r.Err)
+		}
+		if len(r.Heard["192.0.2.9"].SSDP) != 0 || len(r.Heard["192.0.2.9"].MDNS) != 0 {
+			t.Error("setup searched before refusing the config")
+		}
 	}
 }

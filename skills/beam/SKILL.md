@@ -5,7 +5,7 @@ description: Control the user's TVs (LG webOS, Samsung Tizen, Android TV / Googl
 
 # Beam: drive the user's TVs
 
-Beam is a set of command-line tools on the user's machine. `beam` is the front door; it hands TV commands to the tool for that TV's kind (Beam's Go core for an LG, Samsung or Android TV, a Google Cast device or a TV over HDMI-CEC, or `dlna`). Run everything through `beam`, so it works whichever TV is picked.
+Beam is a single Go command-line program on the user's machine, with drivers for its supported TVs and speakers. Run everything through `beam`, so it works whichever TV is picked. Settings are plain values; if Beam reports a line that needs shell evaluation, tell the user which line to change and the suggested value.
 
 If `beam` isn't on `PATH`, Beam isn't installed: say so and point to https://github.com/eyadsibai/beam-tv#install. Don't install it yourself.
 
@@ -51,10 +51,10 @@ When a command fails, run `beam doctor --json` before trying anything else. It's
 | Type in Plex's, Prime Video's or Shahid's search on LG (their own letter grid, which `beam type` can't reach) | `beam gridtype "the query"` with the app's search open (`--replace` clears the box first) |
 | Open a web page on the TV | `beam open <url>` (the TV's browser; `--stdin` takes the link on stdin) |
 | Play a YouTube video | `beam youtube <url-or-id>` |
-| Find a YouTube video | `beam youtube search "query"`: one JSON line per result (needs `yt-dlp`, not the TV); pick one, then `beam youtube <id>` |
+| Find a YouTube video | `beam youtube search "query"`: one JSON line per result (optional `yt-dlp`); pick one, then `beam youtube <id>`. On LG, use `beam youtube search --on-tv "query"` to search directly in the TV app |
 | Something failed earlier (in the bar, a remote, `beam web`) | `beam logs` (`-n 200`, `--level ERROR`, `--component cast`); `BEAM_DEBUG=1 beam <command>` for detail. Links and searches are never in it. For a bug report: `beam logs --bundle` (home, user name, addresses and names taken out; `--keep-ips` keeps IPv4 addresses) |
-| Show YouTube's results on the TV itself, for the user to pick with the remote | `beam youtube search --on-tv "query"` (LG only; other kinds exit 2 saying so). The TV's YouTube app opens its results page; `beam tv key DOWN`, `RIGHT`, `ENTER` move and pick |
-| Play a file, folder or link | `beam cast FILE-DIR-OR-URL...` (links go through yt-dlp) |
+| Show YouTube's results on the TV itself, for the user to pick with the remote | `beam youtube search --on-tv "query"` (LG only; other kinds exit 2 saying so). The search can wake the TV from Quick Start+ standby when its MAC address is saved. The TV's YouTube app opens its results page. Use `beam tv key DOWN`, `RIGHT`, and `ENTER` to move and pick |
+| Play a file, folder or link | `beam cast FILE-DIR-OR-URL...` (web links use optional yt-dlp) |
 | A link with a token in it (`?token=`, `?sig=`, a signed address) | Pipe it instead, so it stays out of the process list: `printf '%s\n' "$URL" \| beam cast --stdin`; `beam youtube --stdin` and `beam youtube search [--on-tv] --stdin` read one line the same way |
 | A YouTube link to play | `beam youtube` (a watch, youtu.be, shorts, live or embed link, or a bare id; its `t=` start time is kept on LG and Android TV). A playlist or channel link, YouTube's home page or a link cut short has no video: it says which; ask for one video's link. `beam youtube search` refuses a link (it's for words) |
 | Play a movie or show from Jellyfin or Plex | `beam library search "title" --json`, pick an item, then `beam cast --library ID` (`--folder` too: the rest of that season). `beam library recent --json` lists what's new; `beam library list --json` the servers set up |
@@ -105,5 +105,5 @@ They open a window or a terminal UI, or never return, so they're for the user, n
 - Casting serves the file from this machine on port 8765. If the TV can't reach it, the fix is `beam firewall` (ask first).
 - After Beam is upgraded or moved, `cast` restarts its background service by itself (at the next cast, if one is playing; until then it warns "the background service is out of date"). Don't kill it by hand; `beam cast quit` stops it if the user wants.
 - On LG, `beam input` without a number lists the inputs; "(nothing connected)" marks one with nothing plugged in.
-- The settings file is `~/.config/beam/config` (shell syntax). Pairing keys and media-server tokens are in `~/.config/beam/keys/`: never print or copy them, and never ask the user for their Jellyfin password or Plex token yourself.
+- The settings file is `~/.config/beam/config`: plain `NAME=value` lines, never run as shell (a `$VAR` or `$(...)` in a value stops every command, which says the line to write instead). Pairing keys and media-server tokens are in `~/.config/beam/keys/`: never print or copy them, and never ask the user for their Jellyfin password or Plex token yourself.
 - A scene is a text file in `~/.config/beam/scenes/`, one `beam` command per line (`tv on`, `wait-tv`, `vol 28`, `tv app plex`). If the user asks for a new scene, show them the file before you write it.

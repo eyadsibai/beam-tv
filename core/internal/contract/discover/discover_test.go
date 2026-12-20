@@ -1,10 +1,7 @@
 //go:build linux || darwin
 
 // Package discover is beam's contract on `beam discover`, against devices on a network of
-// its own (contract.Lab, Linux only). The search is beam-core's alone. Under BEAM_IMPL=go
-// beam-core does the rest of the command too, and the bash beam must not run (its runs are
-// noted, as its first line after its hand-over to beam-core writes them down); under
-// BEAM_IMPL=python the bash beam does, with beam-core searching for it.
+// its own (contract.Lab, Linux only).
 //
 // These are the only contract tests that turn Beam's searches on (BEAM_NO_DISCOVERY empty),
 // and only in a lab: loopback and dummy interfaces on TEST-NET-1, which can't reach anything.
@@ -35,7 +32,7 @@ import (
 )
 
 func TestMain(m *testing.M) {
-	contract.Main(m, contract.Programs{"neighbour": neighbour, "stopped": stopped, "ask": ask, "alone": alone})
+	contract.Main(m, contract.Programs{"neighbour": neighbour, "stopped": stopped, "ask": ask, "alone": alone, "claims": claims, "wake-listener": wakeListener})
 }
 
 const (
@@ -48,9 +45,6 @@ const (
 	castID    = "01234567-89ab-cdef-0123-456789abcdef"
 	config    = "config/beam/config"
 	logFile   = "state/beam/beam.log"
-	// handOverEnd is the bash beam's first line after its hand-over to beam-core: what runs
-	// from there is bash's
-	handOverEnd = "# ---------- the log: ~/.local/state/beam/beam.log (beam logs) ----------\n"
 )
 
 // deviceTools are what a TV or a speaker is reached with: beam discover runs none (the
@@ -64,37 +58,22 @@ type home struct {
 	lab *contract.Network
 }
 
-// The kinds of test, as to who may run a command.
-const (
-	goDoes   = iota // under BEAM_IMPL=go, the Go beam does every command: the bash beam never runs
-	bashRuns        // the test has the bash beam run on purpose
-)
-
 // newHome is a home with nothing set up, in a lab of its own.
-func newHome(t *testing.T, who int) *home {
+func newHome(t *testing.T) *home {
 	t.Helper()
 	t.Parallel()
-	return newHomeIn(t, who, contract.Lab(t))
+	return newHomeIn(t, contract.Lab(t))
 }
 
-func newHomeIn(t *testing.T, who int, lab *contract.Network) *home {
+func newHomeIn(t *testing.T, lab *contract.Network) *home {
 	t.Helper()
 	h := &home{Home: contract.New(t).With("TZ=UTC", "LC_ALL=C.UTF-8"), t: t, lab: lab}
-	beam := h.read("install/bin/beam")
-	if strings.Count(beam, handOverEnd) != 1 {
-		t.Fatalf("beam has changed: no single %q line after the hand-over to beam-core", handOverEnd)
-	}
-	mark := `printf "%s\n" "$*" >> '` + h.Path("bash-runs") + "'\n"
-	h.File("install/bin/beam", strings.Replace(beam, handOverEnd, mark+handOverEnd, 1), 0o755)
 	for _, tool := range deviceTools {
 		h.Stub(tool, `echo "`+tool+` $*" >>'`+h.Path("device-runs")+`'; exit 99`)
 	}
 	t.Cleanup(func() {
 		if ran := h.lines("device-runs"); len(ran) > 0 {
 			t.Errorf("beam discover ran a device's tool: %q", ran)
-		}
-		if ran := h.lines("bash-runs"); contract.InGo() && who == goDoes && len(ran) > 0 {
-			t.Errorf("the bash beam did %q (handed back, or never sent to beam-core)", ran)
 		}
 	})
 	return h

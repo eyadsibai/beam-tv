@@ -6,17 +6,15 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"os/signal"
-	"path/filepath"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"syscall"
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
 	"github.com/eyadsibai/beam-tv/core/internal/dlna"
+	"github.com/eyadsibai/beam-tv/core/internal/drivers/cec"
 	"github.com/eyadsibai/beam-tv/core/internal/drivers/lg"
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
@@ -90,19 +88,20 @@ func (c *command) failed(cmd string, err error) int { return c.report(c.stderr, 
 
 // connect opens a session, saying why when it can't: then code is the exit code.
 func (c *command) connect(ctx context.Context, stderr io.Writer) (s device.Session, code int) {
-	return c.connectBy(ctx, stderr, func(ctx context.Context) (device.Session, error) { return c.drv.Connect(ctx, device.PairIfNeeded) })
-}
-
-// connectBy is connect, the session opened by open.
-func (c *command) connectBy(ctx context.Context, stderr io.Writer, open func(context.Context) (device.Session, error)) (device.Session, int) {
-	if w, ok := c.drv.(device.Prompter); ok {
-		w.PromptTo(stderr)
-	}
-	s, err := open(ctx)
+	s, err := c.openBy(ctx, stderr, func(ctx context.Context) (device.Session, error) { return c.drv.Connect(ctx, device.PairIfNeeded) })
 	if err != nil {
 		return nil, c.report(stderr, "", err, false)
 	}
 	return s, 0
+}
+
+// openBy opens the selected session and gives its pairing prompts the command's
+// writer. The caller reports its error, retaining the original cause.
+func (c *command) openBy(ctx context.Context, stderr io.Writer, open func(context.Context) (device.Session, error)) (device.Session, error) {
+	if w, ok := c.drv.(device.Prompter); ok {
+		w.PromptTo(stderr)
+	}
+	return open(ctx)
 }
 
 // statusLines is the TV's part of beam status: what it answered, as lgtv status (and
@@ -160,6 +159,13 @@ func or(s, def string) string {
 // tvStatus asks the TV, and prints its lines to out and what went wrong to stderr; ok is
 // false when it didn't answer it all.
 func (c *command) tvStatus(ctx context.Context, out, stderr io.Writer) (device.Status, bool) {
+	st, err := c.tvStatusResult(ctx, out, stderr)
+	return st, err == nil
+}
+
+// tvStatusResult retains the error after reporting it so aggregate status can
+// distinguish an unavailable adapter from a TV that did not answer.
+func (c *command) tvStatusResult(ctx context.Context, out, stderr io.Writer) (device.Status, error) {
 	if c.voice().quietStatus {
 		stderr = io.Discard
 	}
@@ -167,9 +173,10 @@ func (c *command) tvStatus(ctx context.Context, out, stderr io.Writer) (device.S
 	if d, ok := c.drv.(device.StatusConnector); ok {
 		open = d.ConnectForStatus
 	}
-	s, code := c.connectBy(ctx, stderr, open)
-	if code != 0 {
-		return device.Status{}, false
+	s, err := c.openBy(ctx, stderr, open)
+	if err != nil {
+		c.report(stderr, "", err, false)
+		return device.Status{}, err
 	}
 	defer s.Close()
 	st, err := s.Status(ctx)
@@ -180,16 +187,16 @@ func (c *command) tvStatus(ctx context.Context, out, stderr io.Writer) (device.S
 		if !errors.Is(err, device.ErrOff) || !st.Answered.Power {
 			c.report(stderr, "status", err, true)
 		}
-		return st, false
 	}
-	return st, true
+	return st, err
 }
 
 // status is beam status: the TV, then its sleep timer, then the speaker, asked while the TV
-// is. It exits 0 whatever they say.
+// is. A busy or stalled HDMI-CEC adapter is an error after the rest is said;
+// ordinary TV and speaker failures remain informational.
 func (c *command) status(ctx context.Context) int {
 	said := c.askSpeaker(ctx)
-	c.tvStatus(ctx, c.stdout, c.stderr)
+	_, err := c.tvStatusResult(ctx, c.stdout, c.stderr)
 	for _, s := range c.timers(ctx) {
 		if s.TV == c.tv {
 			fmt.Fprintf(c.stdout, "sleep:   off in %s\n", sleeptimer.Human(s.In))
@@ -197,6 +204,9 @@ func (c *command) status(ctx context.Context) int {
 	}
 	if spk, ok := speakerOf(c.spk); ok {
 		fmt.Fprintln(c.stdout, speakerLine(spk.Kind, <-said))
+	}
+	if c.kind == "cec" && (errors.Is(err, device.ErrBusy) || errors.Is(err, cec.ErrAdapterTimeout)) {
+		return 1
 	}
 	return 0
 }
@@ -510,8 +520,11 @@ var cleanUpGrace = 5 * time.Second
 func untilSignalThen(ctx context.Context, first func(reset func()), sigs ...os.Signal) (context.Context, *catching) {
 	ctx, cancel := context.WithCancelCause(ctx)
 	c := &catching{ch: make(chan os.Signal, 1), cancel: cancel, ended: make(chan struct{}), read: make(chan struct{})}
-	catchers.Add(1)
+	catchers.Lock()
+	registering()
 	notify(c.ch, sigs...)
+	catchers.in[c] = true
+	catchers.Unlock()
 	go func() {
 		defer close(c.read)
 		select {
@@ -530,9 +543,33 @@ func untilSignalThen(ctx context.Context, first func(reset func()), sigs ...os.S
 	return ctx, c
 }
 
-// catchers counts the untilSignals in force: while there's one, the command catches its signals
-// itself (signalled leaves them to it).
-var catchers atomic.Int32
+// registering runs while untilSignal takes its signals: tests hold it there, as a loaded
+// machine may, to send a signal at that moment.
+var registering = func() {}
+
+// catchers are the untilSignals in force: while there's one, the command catches its signals
+// itself, and signalled hands the first it gets to them, and leaves them the next. Taking
+// signals, giving them back and signalled's choice are made under its lock, so a signal that
+// comes meanwhile is either before the catcher (beam ends by it) or the catcher's (it has it,
+// sent or handed on), never left to a catcher that didn't get it (#386). A catcher stays in
+// until last, its grace for a clean-up over or not: signalled hands on only its first signal,
+// which every catcher, taking the same ones, got too, so none is past its grace by then.
+var catchers = struct {
+	sync.Mutex
+	in map[*catching]bool
+}{in: map[*catching]bool{}}
+
+// handTo sends sig to each catcher in force, unless it has one waiting already (this very
+// signal, which came to it too); held under catchers' lock. Whether any was there.
+func handTo(sig os.Signal) bool {
+	for c := range catchers.in {
+		select {
+		case c.ch <- sig:
+		default:
+		}
+	}
+	return len(catchers.in) > 0
+}
 
 // catching is untilSignal's hold on its signals.
 type catching struct {
@@ -545,9 +582,11 @@ type catching struct {
 // last stops catching the signals. One caught by now has ended the context when it returns.
 func (c *catching) last() {
 	c.once.Do(func() {
-		signal.Stop(c.ch) // nothing is sent to ch once this returns
+		catchers.Lock()
+		signal.Stop(c.ch) // nothing is sent to ch once this returns, nor handed on
+		delete(catchers.in, c)
+		catchers.Unlock()
 		close(c.ended)
-		catchers.Add(-1)
 	})
 	<-c.read
 }
@@ -604,34 +643,4 @@ func (c *command) cantDoTo(w io.Writer, what string) int {
 	info := c.drv.Info()
 	fmt.Fprintf(w, "beam: the %s (%s) can't %s\n", or(info.Name, "TV"), info.Kind, what)
 	return 2
-}
-
-// ---------- the bash beam's helpers, in .local/share/beam ----------
-
-// share is the bash beam's ../share/beam.
-func (c *command) share() string {
-	if c.script != "" {
-		return filepath.Join(filepath.Dir(c.script), "..", "share", "beam")
-	}
-	exe, err := os.Executable()
-	if err == nil {
-		exe, err = filepath.EvalSymlinks(exe)
-	}
-	if err != nil {
-		return ""
-	}
-	return filepath.Join(filepath.Dir(exe), "..", "share", "beam")
-}
-
-// python runs one of the helpers, as `$PYTHON -B $SHARE/<script> args...`, its stderr to
-// stderr: its output, and whether it ran and exited 0.
-func (c *command) python(stderr io.Writer, script string, args ...string) (string, bool) {
-	exe := c.pythonExe
-	if exe == "" {
-		exe = "python3"
-	}
-	cmd := exec.Command(exe, append([]string{"-B", filepath.Join(c.share(), script)}, args...)...)
-	cmd.Stderr = stderr
-	out, err := cmd.Output()
-	return string(out), err == nil
 }

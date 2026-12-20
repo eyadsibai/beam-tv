@@ -40,8 +40,8 @@
 // (github.com/supersaiyanmode/PyWebOSTV) and LGWebOSRemote (github.com/klattimer/LGWebOSRemote),
 // and were checked against a real webOS TV's replies (#91; the values here are generic). This
 // tests Beam's side of the protocol; it isn't LG's firmware. It was Python first
-// (tests/sim/lgtv_sim.py), and answers as that did: testdata has the Python one's replies, and
-// parity_test.go says where this one differs on purpose.
+// and answers as that did: testdata retains the recorded Python replies, and parity_test.go
+// says where this one differs on purpose.
 package lg
 
 import (
@@ -243,11 +243,12 @@ type Sim struct {
 	// though in its place, and changes nothing (timers due close together fire in any order)
 	muteDue time.Time
 	// muteLanded, for tests, hears each delayed setMute land (or be dropped), after it has
-	muteLanded func()
-	captures   []capture
-	actions    []string // the SOAP actions of both DLNA services
-	sockets    map[*simkit.WS]bool
-	subs       []subscription
+	muteLanded     func()
+	captures       []capture
+	actions        []string // the SOAP actions of both DLNA services
+	sockets        map[*simkit.WS]string
+	subs           []subscription
+	lastUnanswered string // the last SSAP request it intentionally left without an answer
 }
 
 // settings are what only /_sim/set sees.
@@ -257,6 +258,10 @@ type settings struct {
 	name, model string
 	devToken    string
 	devEcho     bool
+	buttonDelay Seconds // how long a button on the pointer socket takes to be pressed
+	// how long an ask for the app on screen takes to be answered
+	foregroundDelay Seconds
+	leaveOnceSeen   [2]string // once an answer names [0] on screen, [1] comes on ("": none)
 }
 
 type capture struct{ path, image string }
@@ -309,7 +314,7 @@ func start(opts Options) (*Sim, error) {
 // newSim is the TV as it starts, not listening yet.
 func newSim(opts Options) *Sim {
 	s := &Sim{opts: opts, pointer: "/resources/" + randomHex(20) + "/netinput.pointer.sock", player: simkit.NewPlayer(opts.Host),
-		done: make(chan struct{}), running: map[string]bool{}, keys: map[string]bool{}, sockets: map[*simkit.WS]bool{},
+		done: make(chan struct{}), running: map[string]bool{}, keys: map[string]bool{}, sockets: map[*simkit.WS]string{},
 		more: settings{errors: py.NewObject(), screen: solidJPEG(24, 32, 48), name: opts.Name, model: opts.Model},
 		st: State{Power: active, Volume: 12, App: liveTV, Pairing: opts.Pairing, MAC: opts.MAC, Inputs: map[string]Input{},
 			SoundOutput: "tv_speaker", DIAL: DIALState{Reattach: true, Screens: true, Standby: true}}}
@@ -409,6 +414,21 @@ func (s *Sim) Host() string { return s.opts.Host }
 // ControlPort is the port of /_sim/state and /_sim/set.
 func (s *Sim) ControlPort() int { return controlPort }
 
+// ClosePointerSockets closes only the button/pointer sockets, leaving SSAP and its
+// subscriptions active. It returns the number of connections asked to close.
+func (s *Sim) ClosePointerSockets() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := 0
+	for ws, path := range s.sockets {
+		if path == s.pointer {
+			ws.Close()
+			n++
+		}
+	}
+	return n
+}
+
 // Close ends every connection, and returns once its ports are free.
 func (s *Sim) Close() error {
 	s.close.Do(func() {
@@ -433,6 +453,14 @@ func (s *Sim) State() State {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.state()
+}
+
+// LastUnansweredRequest is the URI of the last deliberately unanswered SSAP request
+// since clearing the simulator's observations. It's for in-process test synchronization.
+func (s *Sim) LastUnansweredRequest() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.lastUnanswered
 }
 
 // state is State, with s.mu held.
@@ -481,10 +509,12 @@ func (s *Sim) stateJSON() any {
 func (s *Sim) clear() {
 	s.st.Keys, s.st.Pointer, s.st.Toasts = []string{}, []Pointer{}, []string{}
 	s.st.Launches, s.st.Media = []Launch{}, []string{}
+	s.lastUnanswered = ""
 	s.st.Shots, s.st.Fetches, s.st.Stalled = 0, 0, 0
 	clear(s.running)
 	s.running[s.st.App] = true
-	s.st.LaunchDelay = 0
+	s.st.LaunchDelay, s.more.buttonDelay, s.more.foregroundDelay = 0, 0, 0
+	s.more.leaveOnceSeen = [2]string{}
 	s.st.DIAL.Log = []string{}
 	s.forgetYouTube()
 	s.st.DevMode, s.more.devEcho = DevModeState{}, false
@@ -520,6 +550,12 @@ func checkPairing(v string) error {
 //     taken but never answered, as a real TV now and then drops one;
 //   - "launch_delay": secs: an app that isn't running comes on screen that long after its launch
 //     is answered, as a slow-starting app does;
+//   - "button_delay": secs: a button on the pointer socket is pressed that long after it comes,
+//     so what's sent over SSAP after it may land first;
+//   - "foreground_delay": secs: an ask for the app on screen is answered that long after it
+//     comes, with the app on screen then;
+//   - "leave_once_seen": {"<app>": "<other app>"}: once an answer to that ask has named the
+//     first app on screen, the other comes on, as a viewer switching apps would (once);
 //   - "mute_delay": secs, or {"on": secs, "off": secs}: setMute answers at once but takes effect
 //     later, as a busy TV may: a mute held longer than the unmute sent after it lands last
 //     (#132). Setting "muted" drops the changes still on their way;
@@ -588,6 +624,12 @@ func (s *Sim) set(changes *py.Object) error {
 			err = count(k, v, &st.StallHandshakes)
 		case "launch_delay":
 			err = seconds(v, &st.LaunchDelay, "launch_delay: seconds")
+		case "button_delay":
+			err = seconds(v, &more.buttonDelay, "button_delay: seconds")
+		case "foreground_delay":
+			err = seconds(v, &more.foregroundDelay, "foreground_delay: seconds")
+		case "leave_once_seen":
+			more.leaveOnceSeen, err = appToApp(v)
 		case "mute_delay":
 			st.MuteDelay, err = muteDelay(v)
 		case "dial_reattach":
@@ -669,6 +711,19 @@ func seconds(v any, to *Seconds, usage string) error {
 		return nil
 	}
 	return errors.New(usage)
+}
+
+// appToApp is leave_once_seen's {"<app>": "<other app>"}.
+func appToApp(v any) (pair [2]string, err error) {
+	o := py.AsObject(v)
+	if o == nil || len(o.Keys) != 1 {
+		return pair, errors.New(`leave_once_seen: {"<app>": "<other app>"}`)
+	}
+	to, ok := o.Get(o.Keys[0]).(string)
+	if o.Keys[0] == "" || !ok || to == "" {
+		return pair, errors.New(`leave_once_seen: {"<app>": "<other app>"}`)
+	}
+	return [2]string{o.Keys[0], to}, nil
 }
 
 func muteDelay(v any) (d MuteDelay, err error) {

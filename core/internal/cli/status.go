@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/apps"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 )
 
@@ -192,31 +193,8 @@ func (c *command) screenStatus() any {
 	return v
 }
 
-// screenName is what to call the app on screen, the same in every remote (tvapps.py name).
-func (c *command) screenName(app string) (name, builtin string) {
-	if s := py.Strip(app); s == "" || s == "?" {
-		return "", ""
-	}
-	out, ok := c.python(io.Discard, "tvapps.py", "name", app)
-	if !ok {
-		return "", ""
-	}
-	o := py.AsObject(must(py.Load([]byte(out))))
-	str := func(k string) string {
-		if v, ok := o.Get(k).(string); ok {
-			return v
-		}
-		return ""
-	}
-	return str("name"), str("builtin")
-}
-
-func must(v any, err error) any {
-	if err != nil {
-		return nil
-	}
-	return v
-}
+// screenName is what to call the app on screen, the same in every remote (shared/apps).
+func (c *command) screenName(app string) (name, builtin string) { return apps.ScreenName(app) }
 
 // scenes are ~/.config/beam/scenes/*, each with its first comment line.
 func scenes() []any {

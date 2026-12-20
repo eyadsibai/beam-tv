@@ -151,6 +151,7 @@ func TestTheLabsRules_OnlyItsOwnRuns(t *testing.T) {
 	t.Parallel()
 	Lab(t)
 	h := New(t)
+	h.File("install/bin/beam", "#!/bin/sh\ntouch \"$HOME/beam-was-run\"\n", 0o755)
 	for what, try := range map[string]func(h *Home){
 		"the search":   func(h *Home) { h.With("BEAM_NO_DISCOVERY=").Beam("discover") },
 		"an address":   func(h *Home) { h.Beam("setup", "192.0.2.50") },
@@ -165,7 +166,7 @@ func TestTheLabsRules_OnlyItsOwnRuns(t *testing.T) {
 			t.Errorf("%s, in an ordinary home after a lab: %q", what, said)
 		}
 	}
-	if _, err := os.Stat(h.Path("core-runs")); err == nil {
+	if _, err := os.Stat(h.Path("beam-was-run")); err == nil {
 		t.Error("beam ran")
 	}
 }

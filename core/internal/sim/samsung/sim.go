@@ -28,7 +28,7 @@
 // The message shapes follow samsungtvws (github.com/xchwarze/samsung-tv-ws-api), the client
 // library Beam used before its Go driver, and the captured responses in its tests. This tests
 // Beam's side of the protocol; it isn't Samsung's firmware. It was Python first
-// (tests/sim/samsungtv_sim.py), and answers as that did: testdata has the Python one's
+// (formerly tests/sim/samsungtv_sim.py), and answers as that did: testdata has the Python one's
 // replies, and parity_test.go says where this one differs on purpose.
 package samsung
 

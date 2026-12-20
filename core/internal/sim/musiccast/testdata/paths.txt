@@ -1,0 +1,87 @@
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+{"host": "HOST", "zones": {"main": {"min": 0, "max": 161, "step": 1, "volume": 80, "mute": false}, "zone2": {"min": 0, "max": 60, "step": 2, "volume": 30, "mute": false}}, "mode": "ok", "code": 0, "no_range": false, "requests": [], "redirected": 0}
+> GET 8080 /_sim/state?x=1 
+404 Not Found
+Content-Type: application/json
+{}
+> GET 8080 /_sim/state/ 
+404 Not Found
+Content-Type: application/json
+{}
+> GET 8080 //_sim/state 
+200 OK
+Content-Type: application/json
+{"host": "HOST", "zones": {"main": {"min": 0, "max": 161, "step": 1, "volume": 80, "mute": false}, "zone2": {"min": 0, "max": 60, "step": 2, "volume": 30, "mute": false}}, "mode": "ok", "code": 0, "no_range": false, "requests": [], "redirected": 0}
+> GET 8080 ///_sim/state 
+200 OK
+Content-Type: application/json
+(the reply at line 16)
+> GET 8080 /_sim/set 
+404 Not Found
+Content-Type: application/json
+{}
+> GET 8080 / 
+404 Not Found
+Content-Type: application/json
+{}
+> GET 8080 /_sim/ 
+404 Not Found
+Content-Type: application/json
+{}
+> GET 8080 /_SIM/STATE 
+404 Not Found
+Content-Type: application/json
+{}
+> GET 8080 /_sim/st%61te 
+404 Not Found
+Content-Type: application/json
+{}
+> GET 8080 /_sim/redirected/ 
+404 Not Found
+Content-Type: application/json
+{}
+> POST 8080 /_sim/state {"mode": "drip"}
+404 Not Found
+Content-Type: application/json
+{}
+> POST 8080 / 
+404 Not Found
+Content-Type: application/json
+{}
+> POST 8080 /_sim/set/ {"mode": "drip"}
+404 Not Found
+Content-Type: application/json
+{}
+> POST 8080 //_sim/set {"code": 1}
+200 OK
+Content-Type: application/json
+{"host": "HOST", "zones": {"main": {"min": 0, "max": 161, "step": 1, "volume": 80, "mute": false}, "zone2": {"min": 0, "max": 60, "step": 2, "volume": 30, "mute": false}}, "mode": "ok", "code": 1, "no_range": false, "requests": [], "redirected": 0}
+> POST 8080 /_sim/set?x=1 {"mode": "drip"}
+404 Not Found
+Content-Type: application/json
+{}
+> POST 8080 /YamahaExtendedControl/v1/main/getStatus 
+404 Not Found
+Content-Type: application/json
+{}
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+now code: 1
+> again 8080 /YamahaExtendedControl/v1/main/getStatus
+200 OK, all of it true
+200 OK, all of it true
+> 8080 "GET /YamahaExtendedControl/v1/main/getStatus HTTP/1.1\r\nHost: s\r\nConnection: close\r\n\r\n"
+200
+> 8080 "GET /_sim/state HTTP/1.0\r\n\r\n"
+200
+> 8080 "POST /_sim/set HTTP/1.1\r\nHost: s\r\nContent-Length: 11\r\nConnection: close\r\n\r\n{\"code\": 2}"
+200
+> 8080 "GET /_sim/sta"
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+now code: 2
+now requests: [{"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": ""}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": ""}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": ""}]

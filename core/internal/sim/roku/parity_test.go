@@ -8,7 +8,7 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/sim/simtest"
 )
 
-// This simulator answers as the Python one did (tests/sim/roku_sim.py): testdata has what that
+// This simulator answers as the Python one did (formerly tests/sim/roku_sim.py): testdata has what that
 // said to the same traffic. Beyond what simtest leaves out, the two differ in this:
 //
 //   - A /_sim/set body that JSON doesn't read is refused with "send a JSON object", as one that
@@ -32,7 +32,6 @@ import (
 // A method that http.server had no handler for (PATCH, OPTIONS) gets its 501, as Python 3.14
 // writes it; sim_test.go has it, since the page differs between Python versions.
 var tv = simtest.TV{
-	Script:  "roku_sim.py",
 	Start:   func() (simtest.Sim, error) { return Start(Options{}) },
 	Control: DefaultPort,
 	Reset:   `{"clear": true, "kind": "tv", "power": "PowerOn", "control": "enabled", "app": "", "text": "", "muted": false, "volume": 20, "screensaver": false, "apps": null, "name": null, "ssdp": true, "limited_allow": ["/", "/query/device-info"]}`,
@@ -40,7 +39,7 @@ var tv = simtest.TV{
 }
 
 // The traffic of the Python simulator's own tests (tests/test_roku_sim.py), as it got it: the
-// Roku contract suite (tests/contract/test_roku.py) skips until Beam has a Roku driver. Less one
+// Roku contract (docs/design/roku.md) has no suite until Beam has a Roku driver. Less one
 // request whose answer is Python's JSON parser's words ("{bad json").
 func TestParity_Recorded(t *testing.T) {
 	simtest.Turn(t)

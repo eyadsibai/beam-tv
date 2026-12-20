@@ -5,8 +5,8 @@ PartOf=graphical-session.target
 After=graphical-session.target
 
 [Service]
-# The keys run beam tv, beam vol and cast, which need python3 and jq on this PATH (and
-# omarchy-shell, for Raise); add your folder if one of them is elsewhere.
+# The keys run beam tv, beam vol and cast (and omarchy-shell, for Raise).
+# Add your folder here if one of them is elsewhere.
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin
 ExecStart=%h/.local/bin/beam mpris
 Restart=on-failure

@@ -1,0 +1,203 @@
+name: Installer acceptance
+
+on:
+  pull_request:
+    paths:
+      - 'install.sh'
+      - 'core/internal/installer/**'
+      - 'core/cmd/beam/installer_entry*.go'
+      - 'core/cmd/beam/main.go'
+      - 'core/internal/ci/installer_workflow_test.go'
+      - '.github/workflows/installer.yml'
+      - 'core/go.mod'
+      - 'core/go.sum'
+      - '.local/bin/**'
+      - '.config/omarchy/plugins/**'
+      - 'flake.nix'
+      - 'flake.lock'
+      - 'nix/**'
+      - 'packaging/**'
+  push:
+    branches: [main]
+    paths:
+      - 'install.sh'
+      - 'core/internal/installer/**'
+      - 'core/cmd/beam/installer_entry*.go'
+      - 'core/cmd/beam/main.go'
+      - 'core/internal/ci/installer_workflow_test.go'
+      - '.github/workflows/installer.yml'
+      - 'core/go.mod'
+      - 'core/go.sum'
+      - '.local/bin/**'
+      - '.config/omarchy/plugins/**'
+      - 'flake.nix'
+      - 'flake.lock'
+      - 'nix/**'
+      - 'packaging/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  BEAM_NO_DISCOVERY: "1"
+
+jobs:
+  checkout:
+    name: installer (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        if: runner.os != 'macOS'
+        with:
+          go-version-file: core/go.mod
+          cache: false
+      - uses: actions/setup-go@v5
+        if: runner.os == 'macOS'
+        with:
+          go-version: stable
+          cache: false
+      - name: Bash 4+ on macOS
+        if: runner.os == 'macOS'
+        run: brew install bash
+      - name: Actual Bash
+        run: bash --version
+      - name: Build release-style Beam
+        working-directory: core
+        run: CGO_ENABLED=0 go build -trimpath -o ../.local/bin/beam ./cmd/beam
+      - name: Native checkout installer Go round trips
+        shell: bash
+        working-directory: core
+        env:
+          BEAM_INSTALLER_HOSTED: "1"
+          BEAM_INSTALLER_TEST_BEAM: ${{ github.workspace }}/.local/bin/beam
+        run: |
+          set -o pipefail
+          log="$RUNNER_TEMP/installer-go.log"
+          go test -count=1 -v ./internal/installer -run '^TestHostedCheckoutInstaller$' 2>&1 | tee "$log"
+          if grep -Eq '^[[:space:]]*--- SKIP: TestHostedCheckoutInstaller([ /]|$)' "$log"; then
+            echo "::error::Native installer acceptance unexpectedly skipped"
+            exit 1
+          fi
+          grep -Eq '^--- PASS: TestHostedCheckoutInstaller \(' "$log"
+          for scenario in \
+            install_and_uninstall_prune_our_folders \
+            install_removes_the_links_of_a_tool_that_is_gone \
+            build_only_touches_nothing_in_home \
+            install_without_omarchy_adds_no_menu_and_restarts_nothing \
+            install_on_omarchy_adds_the_menu_and_restarts_the_bar \
+            widget_hint_only_when_known_disabled; do
+            grep -Eq "^[[:space:]]+--- PASS: TestHostedCheckoutInstaller/$scenario \(" "$log"
+          done
+      - name: Retain native installer witness log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: installer-go-${{ matrix.os }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/installer-go.log
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Native installer process-group regressions
+        shell: bash
+        working-directory: core
+        run: |
+          set -o pipefail
+          log="$RUNNER_TEMP/installer-processes.log"
+          if ! command -v ps >/dev/null; then
+            echo "::error::Native process regression witness requires real ps" | tee "$log"
+            exit 1
+          fi
+          roots=(
+            TestBootstrapParentSignalWaitsForChild
+            TestBootstrapCancellationBeforeGroupLaunch
+            TestBootstrapLeavesDetachedGroupsAlone
+            TestBootstrapRefusesUnverifiedProcessGroup
+            TestOSCommandsStopsOutputHoldingWorkerAfterLeaderExit
+            TestOSCommandsCancelsLeaderThatLeavesItsGroup
+            TestOSCommandsPreservesCombinedAndDirectOutput
+          )
+          pattern=$(IFS='|'; printf '%s' "${roots[*]}")
+          go test -race -count=1 -v ./internal/installer -run "^($pattern)$" 2>&1 | tee "$log"
+          if grep -Eq '^[[:space:]]*--- SKIP:' "$log"; then
+            echo "::error::Native installer process regression unexpectedly skipped"
+            exit 1
+          fi
+          for root in "${roots[@]}"; do
+            grep -Eq "^--- PASS: $root \(" "$log"
+          done
+      - name: Retain native installer process witness log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: installer-processes-${{ matrix.os }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/installer-processes.log
+          if-no-files-found: ignore
+          retention-days: 7
+
+  nix:
+    name: installer (Nix packaged binary)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: cachix/install-nix-action@v31
+      - uses: DeterminateSystems/magic-nix-cache-action@v15
+        with:
+          use-flakehub: false
+          diagnostic-endpoint: ""
+      # The Nix package tests use their own sealed user/network namespaces.
+      - name: User namespaces
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Build the Nix package
+        shell: bash
+        run: |
+          nix build .#checks.x86_64-linux.beam-tv
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: core/go.mod
+          cache: false
+      - name: Actual Bash
+        run: bash --version
+      - name: Native checkout installer Go round trips
+        shell: bash
+        working-directory: core
+        env:
+          BEAM_INSTALLER_HOSTED: "1"
+          BEAM_INSTALLER_TEST_BEAM: ${{ github.workspace }}/result/lib/beam-tv/bin/beam
+        run: |
+          set -o pipefail
+          log="$RUNNER_TEMP/installer-go.log"
+          go test -count=1 -v ./internal/installer -run '^TestHostedCheckoutInstaller$' 2>&1 | tee "$log"
+          if grep -Eq '^[[:space:]]*--- SKIP: TestHostedCheckoutInstaller([ /]|$)' "$log"; then
+            echo "::error::Native installer acceptance unexpectedly skipped"
+            exit 1
+          fi
+          grep -Eq '^--- PASS: TestHostedCheckoutInstaller \(' "$log"
+          for scenario in \
+            install_and_uninstall_prune_our_folders \
+            install_removes_the_links_of_a_tool_that_is_gone \
+            build_only_touches_nothing_in_home \
+            install_without_omarchy_adds_no_menu_and_restarts_nothing \
+            install_on_omarchy_adds_the_menu_and_restarts_the_bar \
+            widget_hint_only_when_known_disabled; do
+            grep -Eq "^[[:space:]]+--- PASS: TestHostedCheckoutInstaller/$scenario \(" "$log"
+          done
+      - name: Retain native installer witness log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: installer-go-nix-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/installer-go.log
+          if-no-files-found: ignore
+          retention-days: 7

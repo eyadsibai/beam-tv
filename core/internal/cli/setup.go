@@ -14,6 +14,8 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
@@ -67,12 +69,7 @@ func (b *beam) setup(ctx context.Context, args []string) int {
 			return b.die(err.Error())
 		}
 	}
-	b.undo = &undoable{}
-	return b.stoppablyThen(ctx, func(reset func()) {
-		if b.undo.stop(reset) {
-			fmt.Fprintln(b.stderr, "\nstopping, and putting your settings back...")
-		}
-	}, func(ctx context.Context) int {
+	return b.withSetupUndo(ctx, func(ctx context.Context) int {
 		err := b.setUp(ctx, want)
 		var quit exitCode
 		switch {
@@ -85,10 +82,26 @@ func (b *beam) setup(ctx context.Context, args []string) int {
 	})
 }
 
+func (b *beam) withSetupUndo(ctx context.Context, do func(context.Context) int) int {
+	b.undo = &undoable{}
+	return b.stoppablyThen(ctx, func(reset func()) {
+		if b.undo.stop(reset) {
+			b.announceSetupRollback()
+		}
+	}, do)
+}
+
+func (b *beam) announceSetupRollback() {
+	if b.undo.announced.CompareAndSwap(false, true) {
+		fmt.Fprintln(b.stderr, "\nstopping, and putting your settings back...")
+	}
+}
+
 // undoable is the time beam setup has a TV half set up, from saving it until it's paired or
 // everything is back as it was. A signal in it stops setup all the same, but further ones
 // wait until it's over: closing a terminal can send two, and a second Ctrl-C comes easily.
 type undoable struct {
+	announced     atomic.Bool
 	mu            sync.Mutex
 	half, stopped bool
 	reset         func() // what lets the next signal end beam outright, when that's still to do
@@ -359,6 +372,11 @@ func (b *beam) setUpTV(ctx context.Context, d discover.Device, as string, taken 
 	fmt.Fprintf(b.stderr, "setting up %s (%s) as %s\n", d.Name, d.IP, name)
 	if err := b.pairNew(ctx, d, name); err != nil {
 		b.putBack(before.Restore, name, d.IP, isNew)
+		// Pairing can finish restoring the settings before the watcher runs its callback.
+		if stopped, ok := context.Cause(ctx).(gotSignal); ok && stopped.sig != syscall.SIGPIPE {
+			b.undo.end()
+			b.announceSetupRollback()
+		}
 		return "", err
 	}
 	b.undo.end()
@@ -558,7 +576,7 @@ func (b *beam) pairNew(ctx context.Context, d discover.Device, name string) erro
 		case ctx.Err() != nil:
 			return ctx.Err()
 		case errors.Is(err, samsung.ErrPairPromptTimeout):
-			return b.quit("pairing prompt on %s timed out; run beam setup again and accept it on the TV", d.Name)
+			return b.quit("pairing prompt on %s timed out; run beam setup again and accept it on the TV\n%s", d.Name, samsung.PairingHelp)
 		case errors.Is(err, device.ErrNotPaired):
 			fmt.Fprintln(b.stderr, prompt)
 			return pairTV()
@@ -911,17 +929,20 @@ func (b *beam) offerFirewall(ctx context.Context, names []string) error {
 
 const pluginRepo = "https://github.com/eyadsibai/omarchy-beam-plugin"
 
-// offerWidget offers to put Beam's widget on Omarchy's bar, where it isn't yet (Beam installed
-// first, from the AUR say). Only in a terminal (in and out: omarchy plugin add and enable ask
-// their own questions there) and only on a yes, so the bar's config is never changed unasked;
-// nothing at all when Omarchy's shell can't be asked.
-func (b *beam) offerWidget(ctx context.Context) error {
-	if !onTerminal(os.Stdin) || !onTerminal(os.Stdout) {
-		return nil
-	}
-	if _, err := exec.LookPath("omarchy"); err != nil {
-		return nil
-	}
+type widgetState uint8
+
+const (
+	widgetUnknown widgetState = iota
+	widgetMissing
+	widgetDisabled
+	widgetEnabled
+)
+
+// omarchyWidget asks only for the plugin list. An unavailable or malformed list
+// cannot establish whether the widget needs installation or enabling.
+func omarchyWidget(ctx context.Context) widgetState {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
 	list := exec.CommandContext(ctx, "omarchy", "plugin", "list", "--json")
 	list.WaitDelay = time.Second
 	out, err := list.Output()
@@ -931,17 +952,48 @@ func (b *beam) offerWidget(ctx context.Context) error {
 		State   any `json:"state"`
 	}
 	if err != nil || json.Unmarshal(out, &plugins) != nil || plugins == nil {
-		return ctx.Err()
+		return widgetUnknown
 	}
-	args := []string{"plugin", "add", pluginRepo, "--enable"}
-	question := "add Beam's widget to the Omarchy bar?"
+	state := widgetMissing
 	for _, p := range plugins {
 		if p.ID != "eyad.beam" {
 			continue
 		}
 		if p.Enabled == true || p.State == "enabled" {
-			return nil
+			return widgetEnabled
 		}
+		state = widgetDisabled
+	}
+	return state
+}
+
+// widgetStatus is the installer's silent widget predicate, independent of TV settings.
+func (b *beam) widgetStatus(ctx context.Context) int {
+	b.logAs = "-"
+	switch omarchyWidget(ctx) {
+	case widgetEnabled:
+		return 0
+	case widgetMissing, widgetDisabled:
+		return 1
+	default:
+		return 2
+	}
+}
+
+// offerWidget offers to put Beam's widget on Omarchy's bar, where it isn't yet (Beam installed
+// first, from the AUR say). Only in a terminal (in and out: omarchy plugin add and enable ask
+// their own questions there) and only on a yes, so the bar's config is never changed unasked;
+// nothing at all when Omarchy's shell can't be asked.
+func (b *beam) offerWidget(ctx context.Context) error {
+	if !onTerminal(os.Stdin) || !onTerminal(os.Stdout) {
+		return nil
+	}
+	args := []string{"plugin", "add", pluginRepo, "--enable"}
+	question := "add Beam's widget to the Omarchy bar?"
+	switch omarchyWidget(ctx) {
+	case widgetUnknown, widgetEnabled:
+		return ctx.Err()
+	case widgetDisabled:
 		args, question = []string{"plugin", "enable", "eyad.beam"}, "put Beam's widget on the Omarchy bar?"
 	}
 	cmd := "omarchy " + strings.Join(args, " ")

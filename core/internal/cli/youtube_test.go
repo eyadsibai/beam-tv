@@ -44,7 +44,7 @@ type ytTV struct {
 	hang chan struct{} // set: the search waits on it, deaf to ctx (a TV that doesn't answer)
 }
 
-func (t ytTV) SearchYouTube(ctx context.Context, query string) (string, error) {
+func (t ytTV) SearchYouTube(ctx context.Context, query string, say func(string)) (string, error) {
 	*t.did = append(*t.did, "search "+query)
 	if t.hang != nil {
 		<-t.hang
@@ -258,7 +258,7 @@ type interruptedTV struct {
 	t *testing.T
 }
 
-func (i interruptedTV) SearchYouTube(ctx context.Context, query string) (string, error) {
+func (i interruptedTV) SearchYouTube(ctx context.Context, query string, say func(string)) (string, error) {
 	signalled(i.t)
 	<-ctx.Done()
 	return "found", nil
@@ -297,6 +297,7 @@ func TestYoutubeSearchInterruptedBeforeIt(t *testing.T) {
 	var out, errOut bytes.Buffer
 	c := &command{beam: &beam{stdout: &out, stderr: &errOut}, kind: "lg"}
 	ctx, catching := untilSignal(context.Background())
+	t.Cleanup(catching.stop)
 	catching.ch <- os.Interrupt
 	<-ctx.Done()
 	code := c.searchOn(ctx, catching, ytTV{did: &did, line: "found"}, "rain")

@@ -1,135 +1,20 @@
 package chromecast
 
 import (
-	"bufio"
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"math"
 	"math/big"
-	"os"
-	"os/signal"
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
-	"unicode/utf8"
 
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/castv2"
 )
-
-const pipeUsage = `usage: beam-core chromecast-pipe <host>
-
-One connection to a Google Cast device, driven by JSON lines on stdin, for cast (the queue's
-player). It prints {"ready": true, "name": ..., "model": ...} once connected, then one reply a
-line, and exits when stdin closes. Not a command to run by hand: beam cast runs it.
-`
-
-// PipeMain is beam-core chromecast-pipe <host>, chromecast.py pipe in Go: what cast sends
-// videos to a Google Cast device through. One JSON object a line in:
-//
-//	{"id": 1, "cmd": "load", "url": ..., "mime": ..., "title": ..., "subs": <vtt url>, "start": secs, "live": bool}
-//	{"id": 2, "cmd": "status"}  -> {"id": 2, "ok": true, "state": "PLAYING", "position": ..., ...}
-//	play, pause, stop; seek {"t": secs}; volume {"level": 0-100}; mute {"on": bool}; youtube {"video": id}
-//
-// and one out for each, in order, written as Python's json.dumps writes it.
-func PipeMain(args []string) int {
-	if len(args) != 1 || args[0] == "-h" || args[0] == "--help" {
-		if len(args) == 1 {
-			fmt.Print(pipeUsage)
-			return 0
-		}
-		fmt.Fprint(os.Stderr, pipeUsage)
-		return 2
-	}
-	beamlog.LogSafe("chromecast", "DEBUG", "started: pipe", "")
-	// Whoever reads stdout went away: the write fails, and the device gets its goodbye
-	signal.Ignore(syscall.SIGPIPE)
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
-	defer stop()
-	return pipe(ctx, args[0], os.Stdin, os.Stdout)
-}
-
-// pipe serves requests from in until it ends (or ctx does, on Ctrl-C).
-func pipe(ctx context.Context, host string, in io.Reader, out io.Writer) int {
-	say := func(o *py.Object) bool {
-		_, err := io.WriteString(out, py.Dumps(o, true)+"\n")
-		return err == nil
-	}
-	info := make(chan castv2.Info, 1)
-	asking, enough := context.WithCancel(ctx)
-	defer enough()
-	go func() {
-		i, _ := castv2.DeviceInfo(asking, host)
-		if i.Model == "Unknown model name" {
-			i.Model = ""
-		}
-		info <- i
-	}()
-	l, err := connectLink(ctx, host)
-	if err != nil {
-		enough()
-		<-info
-		if ctx.Err() != nil {
-			return 130
-		}
-		// chromecast.py's words, whatever went wrong (refused, silent, dropped)
-		say(py.NewObject().Set("ready", false).Set("error", "can't reach the Cast device at "+host))
-		return 1
-	}
-	defer l.close()
-	who := <-info
-	s := &caster{link: l, name: who.Name}
-	if !say(py.NewObject().Set("ready", true).Set("name", who.Name).Set("model", who.Model)) {
-		return 0
-	}
-	lines := make(chan []byte)
-	go func() {
-		defer close(lines)
-		r := bufio.NewReader(in)
-		for {
-			line, err := r.ReadBytes('\n')
-			if len(line) > 0 {
-				select {
-				case lines <- line:
-				case <-ctx.Done():
-					return
-				}
-			}
-			if err != nil {
-				return
-			}
-		}
-	}()
-	for {
-		var line []byte
-		var more bool
-		select {
-		case line, more = <-lines:
-		case <-ctx.Done():
-		}
-		if !more {
-			return 0
-		}
-		if py.Strip(string(line)) == "" {
-			continue
-		}
-		reply := make(chan *py.Object, 1)
-		go func() { reply <- s.reply(ctx, line) }()
-		select {
-		case r := <-reply:
-			if !say(r) {
-				return 0
-			}
-		case <-ctx.Done():
-			return 0
-		}
-	}
-}
 
 // goodbye is how long leaving the device may take (chromecast.py's disconnect(timeout=2);
 // tests change it).
@@ -269,32 +154,6 @@ type caster struct {
 	expected string    // what we loaded, "" for nothing: another sender's media isn't ours to follow
 	app      string    // the app we started (the receiver, or YouTube)
 	asked    time.Time // when status last asked the app
-}
-
-// reply is the answer to one line.
-func (s *caster) reply(ctx context.Context, line []byte) *py.Object {
-	var req *py.Object
-	if utf8.Valid(line) {
-		v, err := py.Load(line)
-		if err == nil {
-			req = py.AsObject(v)
-		}
-	}
-	if req == nil {
-		return py.NewObject().Set("error", "bad request")
-	}
-	out := py.NewObject().Set("id", req.Get("id"))
-	fields, err := s.do(ctx, req)
-	if err != nil {
-		return out.Set("error", err.Error())
-	}
-	out.Set("ok", true)
-	if fields != nil {
-		for _, k := range fields.Keys {
-			out.Set(k, fields.Vals[k])
-		}
-	}
-	return out
 }
 
 // do runs one request: the fields of its reply, if any.
@@ -460,7 +319,7 @@ var reasons = map[string]bool{"INVALID_COMMAND": true, "INVALID_PARAMS": true, "
 	"CONCURRENT_STREAM_LIMIT": true, "PARENTAL_CONTROL_RESTRICTED": true, "NOT_AVAILABLE_IN_REGION": true,
 	"CONTENT_ALREADY_PLAYING": true, "INVALID_REQUEST": true, "GENERIC_LOAD_ERROR": true}
 
-// refusal is why a load was refused: the reason given when it's one we know, else the
+// refusal is why a media request was refused: the reason given when it's one we know, else the
 // answer's type (LOAD_FAILED, ...: one of castv2's own four).
 func refusal(re castv2.RefusedError) string {
 	if reasons[re.Reason] {
@@ -471,7 +330,7 @@ func refusal(re castv2.RefusedError) string {
 
 // media sends a command for the media session of the app on the device, once it has one
 // (waiting mediaWait for it). build says what pychromecast called the request, and its
-// extra fields. An app's refusal passes, as it did.
+// extra fields. App refusals report a safe reason.
 func media(ctx context.Context, c *castv2.Conn, cmd string, build func() (string, castv2.Payload, error)) error {
 	st := c.Receiver()
 	if ms, _ := c.Media(st.TransportID); !ms.HasSession && plays(st) {
@@ -485,8 +344,8 @@ func media(ctx context.Context, c *castv2.Conn, cmd string, build func() (string
 	if errors.Is(err, castv2.ErrNoSession) && c.Err() != nil { // it can't know of one
 		err = castv2.ErrClosed
 	}
-	if err != nil && !errors.As(err, new(castv2.RefusedError)) {
-		return failed(cmd, request, err)
+	if err != nil {
+		return mediaFailed(c, st.TransportID, cmd, request, err)
 	}
 	return nil
 }
@@ -496,7 +355,7 @@ func (s *caster) volume(ctx context.Context, c *castv2.Conn, want any) (*py.Obje
 	if want != nil {
 		n, err := toLevel(want)
 		if err != nil {
-			return nil, fmt.Errorf("the Cast device didn't change its volume (%w)", err)
+			return nil, badRequest{err.Error()}
 		}
 		if err := setVolume(ctx, c, n); err != nil {
 			return nil, err

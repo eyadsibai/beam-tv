@@ -4,6 +4,7 @@ package contract
 
 import (
 	"os"
+	"runtime"
 	"strings"
 	"sync"
 	"syscall"
@@ -25,6 +26,8 @@ type Terminal struct {
 	gone   chan struct{} // closed to have the reading stop
 	read   chan struct{} // closed once it has, or the program has ended and all it wrote is in screen
 	hangUp sync.Once
+
+	leaderChecksSettings bool // the script's leader reports changes before its terminal can disappear
 }
 
 // Terminal starts beam with these arguments in a new terminal.
@@ -45,6 +48,18 @@ func (h *Home) KeysTerminal(args ...string) *Terminal {
 	return h.terminal(true, false, beamArgv(h, args))
 }
 
+// LeadTerminal is Terminal, with beam the leader of the terminal's session, as a program run
+// in a new terminal window is: a Ctrl-C typed reaches it and what it runs, as does
+// SignalGroup. Linux only: on macOS a terminal goes when its session's leader ends, with what's
+// still unread, and its settings can't be looked at.
+func (h *Home) LeadTerminal(args ...string) *Terminal {
+	h.t.Helper()
+	Need(h.t, runtime.GOOS == "linux", "a terminal beam leads is Linux only")
+	cmd := beamArgv(h, args)
+	cmd.ctty = true
+	return h.terminal(true, true, cmd)
+}
+
 // ScriptInTerminal is Script, in a new terminal that's its controlling one, as a loop typed
 // at a prompt is: Type("\x03") is a Ctrl-C, which reaches the script and what it runs. Once
 // the script has ended, the terminal shows "ended <exit code>" or "ended -<signal>", and Wait
@@ -53,18 +68,29 @@ func (h *Home) ScriptInTerminal(script string) *Terminal {
 	h.t.Helper()
 	os.Remove(h.Path("bin", leaderName))
 	h.must(os.Symlink(run.self, h.Path("bin", leaderName)))
-	return h.terminal(true, true, argv{"the script in a terminal", []string{h.Path("bin", leaderName), h.Path("bin/bash"), "-c", script}, true})
+	tm := h.terminal(true, true, argv{what: "the script in a terminal", args: []string{h.Path("bin", leaderName), h.Path("bin/bash"), "-c", script}, ctty: true})
+	tm.leaderChecksSettings = true
+	return tm
+}
+
+// OutputTerminal runs a program with stdout on a terminal and stderr in its own pipe.
+// Its real exit code is available through End, and Screen holds only its terminal output.
+func (h *Home) OutputTerminal(name string, args ...string) *Terminal {
+	h.t.Helper()
+	cmd := argv{what: strings.Join(append([]string{name}, args...), " "), args: append([]string{h.Path("bin", name)}, args...), separateErr: true}
+	return h.terminal(true, true, cmd)
 }
 
 // argv is what a terminal runs, and what a test calls it.
 type argv struct {
-	what string
-	args []string
-	ctty bool // the terminal is to be its controlling one
+	what        string
+	args        []string
+	ctty        bool // the terminal is to be its controlling one
+	separateErr bool // stderr stays in its own pipe
 }
 
 func beamArgv(h *Home, args []string) argv {
-	return argv{"beam " + strings.Join(args, " "), append([]string{h.Path("install/bin/beam")}, args...), false}
+	return argv{what: "beam " + strings.Join(args, " "), args: append([]string{h.Path("install/bin/beam")}, args...)}
 }
 
 // terminal starts beam in a terminal: reads is whether what's written there is read, and
@@ -86,9 +112,13 @@ func (h *Home) terminal(reads, writes bool, cmd argv) *Terminal {
 	}
 	on := files{in: tty, ctty: cmd.ctty}
 	if writes {
-		on.out, on.err = tty, tty
+		on.out = tty
+		if !cmd.separateErr {
+			on.err = tty
+		}
 	}
 	tm.Process = h.start(cmd.what, cmd.args, on)
+	tm.Process.terminalScreen = tm.Screen
 	return tm
 }
 
@@ -129,8 +159,12 @@ func settings(t testing.TB, tty *os.File) syscall.Termios {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return unpended(*s)
+}
+
+func unpended(s syscall.Termios) syscall.Termios {
 	s.Lflag &^= syscall.PENDIN
-	return *s
+	return s
 }
 
 // Screen is all it has written so far.
@@ -179,14 +213,19 @@ func (tm *Terminal) End() *Result {
 }
 
 // WantEnd waits for the program to end, and fails the test unless it ended with this exit
-// code and left the terminal as it found it.
+// code and left the terminal as it found it. A script's terminal (ScriptInTerminal) is gone
+// by then on macOS, so its leader says that.
 func (tm *Terminal) WantEnd(code int) {
 	tm.t.Helper()
 	r := tm.End()
 	if r.Code != code {
 		tm.t.Errorf("%s: exit %d, want %d; the terminal shows %q", tm.what, r.Code, code, tm.Screen())
 	}
-	if now := settings(tm.t, tm.tty); now != tm.before {
+	if tm.leaderChecksSettings {
+		if strings.Contains(tm.Screen(), leftChanged) {
+			tm.t.Errorf("%s didn't put the terminal back; the terminal shows %q", tm.what, tm.Screen())
+		}
+	} else if now := settings(tm.t, tm.tty); now != tm.before {
 		tm.t.Errorf("%s didn't put the terminal back: %+v, was %+v", tm.what, now, tm.before)
 	}
 }

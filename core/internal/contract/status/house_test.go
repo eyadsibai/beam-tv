@@ -60,15 +60,13 @@ const nothingSetUp = `{
 
 func TestStatus_NothingSetUp(t *testing.T) {
 	// What the bar shows its Set up button for: it still answers, and exits 0
-	inBashOnly(t)
-	h := newHome(t, goDoes)
+	h := newHome(t)
 	h.Stub("tv-screen", "exit 1")
 	h.Beam("status", "--json").Want(0, nothingSetUp, "")
 }
 
 func TestStatusOfAHouse_EverythingAtOnce(t *testing.T) {
-	inBashOnly(t)
-	h := newTV(t, goDoes)
+	h := newTV(t)
 	h.config(strings.Replace(others, "127.0.0.50", "127.0.0.1", 1), " sonos=arc")
 	h.scene("movie", "# Lights down\\, sound up\n# and more\ntv on\n")
 	h.scene("plain", "tv on\n")

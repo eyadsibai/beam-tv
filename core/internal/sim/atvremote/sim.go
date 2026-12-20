@@ -58,6 +58,9 @@ type Options struct {
 	NamesCAs bool
 	// Paired: client certificates it knows from the start, as a TV paired long ago does
 	Paired []*x509.Certificate
+	// AfterKey, if set, runs after recording a key, before reading the next frame.
+	// A test can hold the receiver there while the client writes its next key.
+	AfterKey func(code, direction int)
 }
 
 // Defaults for Options' empty fields.
@@ -108,10 +111,11 @@ type State struct {
 	// RefuseGap seconds apart
 	RefuseLink   int      `json:"refuse_link"`
 	RefuseGap    float64  `json:"refuse_gap"`
-	RefuseText   bool     `json:"refuse_text"`   // text (remote_ime_batch_edit) gets a remote_error
-	RefuseKeys   bool     `json:"refuse_keys"`   // keys (remote_key_inject) get a remote_error, and do nothing
-	Silent       []string `json:"silent"`        // "api", "pair": connections are taken, nothing is said
-	ClosePairing bool     `json:"close_pairing"` // the TV closes the pairing when the secret comes
+	RefuseText   bool     `json:"refuse_text"`          // text (remote_ime_batch_edit) gets a remote_error
+	RefuseKeys   bool     `json:"refuse_keys"`          // keys (remote_key_inject) get a remote_error, and do nothing
+	Silent       []string `json:"silent"`               // "api", "pair": connections are taken, nothing is said
+	APIBudget    *int     `json:"api_budget,omitempty"` // nil: unlimited; admit this many answering API connections
+	ClosePairing bool     `json:"close_pairing"`        // the TV closes the pairing when the secret comes
 	// RefusePairing: the status (400, 401) the TV answers the first pairing message with
 	// (0: it takes it)
 	RefusePairing int `json:"refuse_pairing"`
@@ -275,6 +279,10 @@ func (s *Sim) snapshot() State {
 	if st.Volume != nil {
 		v := *st.Volume
 		st.Volume = &v
+	}
+	if st.APIBudget != nil {
+		v := *st.APIBudget
+		st.APIBudget = &v
 	}
 	st.Silent = slices.Clone(st.Silent)
 	st.Keys = slices.Clone(st.Keys)
@@ -539,13 +547,24 @@ func (s *Sim) serveRemote(c net.Conn) {
 		return
 	}
 	s.remotes[t] = true
+	// Reserve an answering connection at admission, before sending any frame. This lets
+	// a test silence the connection after a foreground query without polling between them.
+	silent := slices.Contains(s.st.Silent, "api")
+	if !silent && s.st.APIBudget != nil {
+		if *s.st.APIBudget == 0 {
+			silent = true
+		} else {
+			remaining := *s.st.APIBudget - 1
+			s.st.APIBudget = &remaining
+		}
+	}
 	s.mu.Unlock()
 	defer func() {
 		s.mu.Lock()
 		delete(s.remotes, t)
 		s.mu.Unlock()
 	}()
-	if s.silent("api") {
+	if silent {
 		io.Copy(io.Discard, t)
 		return
 	}
@@ -581,8 +600,12 @@ func (s *Sim) serveRemote(c net.Conn) {
 			s.mu.Unlock()
 		case m.has(rmKeyInject):
 			k, _ := m.msg(rmKeyInject)
-			if s.key(Key{Code: int(k.uint(1)), Direction: int(k.uint(2))}) {
+			key := Key{Code: int(k.uint(1)), Direction: int(k.uint(2))}
+			if s.key(key) {
 				rc.send(refusal(raw))
+			}
+			if s.opts.AfterKey != nil {
+				s.opts.AfterKey(key.Code, key.Direction)
 			}
 		case m.has(rmAppLinkLaunch):
 			l, _ := m.msg(rmAppLinkLaunch)
@@ -835,6 +858,11 @@ func (s *Sim) Set(changes map[string]json.RawMessage) error {
 			err = decode(raw, &st.Silent)
 			if st.Silent == nil {
 				st.Silent = []string{}
+			}
+		case "api_budget":
+			err = decode(raw, &st.APIBudget)
+			if err == nil && st.APIBudget != nil && *st.APIBudget < 0 {
+				err = errors.New("must be nonnegative or null")
 			}
 		case "close_pairing":
 			err = decode(raw, &st.ClosePairing)

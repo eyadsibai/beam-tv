@@ -48,7 +48,7 @@ var folders = []string{"HOME", "PATH", "TMPDIR", "XDG_CONFIG_HOME", "XDG_STATE_H
 	"XDG_RUNTIME_DIR"}
 
 // leadsOut are variables that lead to a desktop session, or have a program run code of its own.
-var leadsOut = []string{"DISPLAY", "WAYLAND_DISPLAY", "WAYLAND_SOCKET", "HYPRLAND_INSTANCE_SIGNATURE", "SWAYSOCK",
+var leadsOut = []string{"DISPLAY", "WAYLAND_DISPLAY", "WAYLAND_SOCKET", "SWAYSOCK",
 	"PULSE_SERVER", "PIPEWIRE_REMOTE", "PIPEWIRE_RUNTIME_DIR", "PULSE_RUNTIME_PATH", "SSH_AUTH_SOCK", "BASH_ENV", "ENV",
 	"LD_PRELOAD", "DYLD_INSERT_LIBRARIES", "PYTHONPATH", "PYTHONSTARTUP"}
 
@@ -58,7 +58,14 @@ var buses = []string{"DBUS_SESSION_BUS_ADDRESS", "DBUS_SYSTEM_BUS_ADDRESS"}
 // unseals is a script that changes what is checked here, for what it runs.
 var unseals = regexp.MustCompile(`\b(?:` + sealedNames + `)\+?=`)
 
-var sealedNames = strings.Join(slices.Concat(folders, buses, leadsOut, []string{"BEAM_NO_DISCOVERY"}), "|")
+var sealedNames = strings.Join(slices.Concat(folders, buses, leadsOut, []string{"BEAM_NO_DISCOVERY", hyprland, pretendDesktop}), "|")
+
+// The wireless screen's tests run on a pretend desktop (contract/desktop): a Hyprland whose
+// instance is named sim-<n>, and the folder its state is in, which is the home's.
+const (
+	hyprland       = "HYPRLAND_INSTANCE_SIGNATURE"
+	pretendDesktop = "SCREEN_DESKTOP"
+)
 
 // changes is a line of settings that sets, unsets or exports one of those.
 var changes = regexp.MustCompile(unseals.String() + `|\b(?:unset|export|declare|typeset|readonly)\b[^\n;]*\b(?:` + sealedNames + `)\b`)
@@ -67,9 +74,9 @@ var changes = regexp.MustCompile(unseals.String() + `|\b(?:unset|export|declare|
 // with Beam's searches of the network off. A run in a lab whose check passed (lab_linux.go)
 // may search, and may be given TEST-NET-1's addresses (192.0.2.0/24) and IPv6 link-local
 // ones, which are all the lab's network has. Nothing else changes for it. Only sealed makes
-// rules for a lab, and only from the *Network that Lab(t) gives the test that asked for it:
-// no variable, file or argument can.
-type rules struct{ lab bool }
+// those rules: from the checked *Network that Lab(t) gives its test, or after EmulatorMain
+// checks the external emulator namespace. The environment alone cannot grant network access.
+type rules struct{ lab, localFixture bool }
 
 var ordinary rules
 
@@ -96,6 +103,16 @@ var realTools = sync.OnceValue(func() map[string]string {
 // environment can reach only the home and loopback.
 func sealed(home string, args []string, input string, env map[string]string, lab *Network) error {
 	r := rules{lab: lab != nil && lab.checked}
+	if emulatorMode {
+		if err := CheckEmulatorNetwork(); err != nil {
+			return fmt.Errorf("emulator network: %w", err)
+		}
+		r.lab = true
+	}
+	// Only a single fixture name is allowed, and only with a verified isolated network,
+	// exactly the in-home resolver script, and the expected environment for it.
+	r.localFixture = lab == nil && env["HOME"] == home && env["PATH"] == filepath.Join(home, "bin") &&
+		hasFixtureResolver(home) && resolverNetwork() == nil
 	for _, name := range folders {
 		if !inside(home, env[name]) || strings.Contains(env[name], ":") {
 			return fmt.Errorf("%s is %q, outside the scratch home", name, env[name])
@@ -111,6 +128,12 @@ func sealed(home string, args []string, input string, env map[string]string, lab
 		if _, ok := env[name]; ok {
 			return fmt.Errorf("%s is set: it leads out of the scratch home", name)
 		}
+	}
+	if sig, ok := env[hyprland]; ok && !strings.HasPrefix(sig, "sim-") {
+		return fmt.Errorf("%s is %q, not a stand-in's: it may lead to the real one", hyprland, sig)
+	}
+	if dir, ok := env[pretendDesktop]; ok && !inside(home, dir) {
+		return fmt.Errorf("%s is %q, outside the scratch home", pretendDesktop, dir)
 	}
 	if off := env["BEAM_NO_DISCOVERY"]; off != "1" && !(r.lab && off == "") {
 		return fmt.Errorf("BEAM_NO_DISCOVERY is %q: beam would search the network", env["BEAM_NO_DISCOVERY"])
@@ -572,6 +595,12 @@ func (r rules) safeAdapter(host string) error {
 // safeHost is an error unless host is a loopback address, with a port or not: written as
 // Go writes one, or as the C library reads numbers (inetAton: 127.1, 2130706433).
 func (r rules) safeHost(host string) error {
+	if r.localFixture {
+		name, port, present := strings.Cut(host, ":")
+		if n, err := strconv.ParseUint(port, 10, 16); name == localFixtureName && (!present || err == nil && n > 0 && port[0] != '0') {
+			return nil
+		}
+	}
 	ip, err := netip.ParseAddr(strings.TrimSuffix(strings.TrimPrefix(host, "["), "]"))
 	if err != nil {
 		var with netip.AddrPort
@@ -697,6 +726,11 @@ func numeric(text string) (netip.Addr, bool) {
 // localNames are the endings of names that a local network's own name service answers for.
 var localNames = []string{".local", ".lan", ".home", ".internal", ".localdomain", ".home.arpa", ".box"}
 
+// lgHomeScreen is an LG TV's Home screen, an app, which Beam notes as what a TV showed
+// (~/.local/state/beam/lg-previous.json): its name ends as a local one's does, but nothing
+// looks it up.
+const lgHomeScreen = "com.webos.app.home"
+
 func words(text string) []string {
 	return strings.FieldsFunc(text, func(r rune) bool {
 		return unicode.IsSpace(r) || unicode.IsControl(r) || strings.ContainsRune("\"'=/@,;()<>[]", r)
@@ -710,9 +744,12 @@ func (r rules) onlyLoopback(text string) error {
 	found := ipv4.FindAllString(text, -1)
 	for _, word := range words(text) {
 		for _, part := range strings.Split(word, ":") {
+			if r.localFixture && part == localFixtureName {
+				continue
+			}
 			name := strings.ToLower(strings.TrimSuffix(part, "."))
 			for _, ending := range localNames {
-				if strings.HasSuffix(name, ending) && name != ending {
+				if strings.HasSuffix(name, ending) && name != ending && name != lgHomeScreen {
 					return fmt.Errorf("%s would be looked up on the local network", part)
 				}
 			}

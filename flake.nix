@@ -14,107 +14,122 @@
       forAllSystems = f: nixpkgs.lib.genAttrs systems (system: f (nixpkgsFor system).legacyPackages.${system});
       version = "0-unstable-${nixpkgs.lib.substring 0 8 (self.lastModifiedDate or "19700101")}";
 
-      # The Go core (core/): one program, beam-core, that dlna and beam run. Standard library only,
+      # The Go program (core/): one program, beam, with compatibility names. Standard library only,
       # so there's nothing to vendor.
-      beamCore = { lib, stdenv, buildGoModule, python3, jq, dbus, iproute2, ffmpeg-headless }:
-        buildGoModule {
-          pname = "beam-core";
+      beamCore = { lib, stdenv, buildGoModule, bashInteractive, jq, dbus, iproute2, ffmpeg-headless, openssl, gitMinimal, lsof, procps, nodejs, fish, zsh }:
+        buildGoModule ({
+          pname = "beam";
           inherit version;
           src = lib.cleanSource ./.;
           modRoot = "core";
           vendorHash = null;
           ldflags = [ "-s" "-w" ];
+          # Match release builds and their Linux getent resolver fallback.
+          env.CGO_ENABLED = "0";
           # The tests' simulated TVs (core/cmd/*-sim): built and tested, not shipped
           postInstall = ''
-            rm $out/bin/atv-sim $out/bin/lg-sim $out/bin/roku-sim $out/bin/samsung-sim $out/bin/sonos-sim
+            ln -s beam $out/bin/beam-core
+            rm $out/bin/*-sim $out/bin/contract-shards
           '';
-          # go test compares the Python-compatible helpers with python3 itself, and runs the
-          # bash beam (core/internal/contract), which needs jq; on Linux the D-Bus client's tests
+          # The Go tests replay frozen compatibility fixtures and run the native contracts.
+          # The D-Bus client's strict tests on Linux and Darwin
           # start a session bus of their own (dbus-daemon); the caster's link rules are tried
-          # against the real ffmpeg; the contract tests' lab (contract.Lab) makes its network with ip
-          nativeCheckInputs = [ python3 jq ffmpeg-headless ] ++ lib.optionals stdenv.hostPlatform.isLinux [ dbus iproute2 ];
+          # against the real ffmpeg; the Cast simulator makes a TLS key with openssl
+          # and the discovery lab (contract.Lab) makes its network with ip
+          # The release gate's historical-tag fixture creates local Git history.
+          # The Darwin caster tests inspect their own socket holders and processes.
+          # bashInteractive: the native completion checks need complete and compgen.
+          nativeCheckInputs = [ bashInteractive jq ffmpeg-headless openssl gitMinimal nodejs fish zsh ]
+            ++ lib.optionals stdenv.hostPlatform.isLinux [ dbus iproute2 ]
+            ++ lib.optionals stdenv.hostPlatform.isDarwin [ lsof procps dbus ];
           # Without one of them its tests fail, rather than skip and leave the build green
           env.BEAM_CONTRACT_STRICT = "1";
           # They need a network of their own; a builder that can't give one (macOS) runs none of them
           env.BEAM_TEST_OWN_NETWORK = "0";
           __darwinAllowLocalNetworking = true;
           meta = {
-            description = "Beam's Go core (dlna)";
+            description = "Beam's Go program";
             homepage = "https://github.com/eyadsibai/beam-tv";
             license = lib.licenses.mit;
-            mainProgram = "beam-core";
+            mainProgram = "beam";
             platforms = systems;
           };
-        };
+        } // lib.optionalAttrs stdenv.hostPlatform.isDarwin (darwinCoreChecks procps));
 
       # ffmpeg-headless: every encoder and filter cast uses (VA-API, NVENC, x264, x265,
-      # subtitles) without ffplay's GUI libraries, and the build yt-dlp already pulls in.
-      package = { lib, stdenvNoCC, makeWrapper, bash, python3, jq, ffmpeg-headless, yt-dlp
-                , coreutils, findutils, gnugrep, gnused, gawk, iproute2, openssl, procps, util-linux, beam-core }:
+      # subtitles) without ffplay's GUI libraries. yt-dlp is optional and found on the user's PATH.
+      package = { lib, stdenvNoCC, makeBinaryWrapper, bashInteractive, jq, ffmpeg-headless, gitMinimal, nodejs, fish, zsh
+                , coreutils, iproute2, openssl, procps, util-linux, beam-core
+                , go, dbus }:
         stdenvNoCC.mkDerivation {
           pname = "beam-tv";
           inherit version;
           src = lib.cleanSource ./.;
 
-          nativeBuildInputs = [ makeWrapper ];
-          # patchShebangs points the scripts at these
-          buildInputs = [ bash python3 ];
-
-          postPatch = ''
-            patchShebangs --host .local/bin
-          '';
-
+          nativeBuildInputs = [ makeBinaryWrapper ];
           doCheck = true;
           # The tests start HTTP servers on 127.0.0.1, which the macOS sandbox blocks otherwise
           __darwinAllowLocalNetworking = true;
-          # openssl: test_screen_setup makes the stand-in Sunshine's certificates with it;
-          # procps: test_beam_web looks for the pipes left running with pgrep
-          nativeCheckInputs = [ python3 jq openssl procps ];
+          # procps: native emulator launcher tests inspect their own process arguments with ps
+          # bashInteractive: the completion tests require Bash's complete and compgen builtins.
+          # gitMinimal: the checkout installer and CI plan tests use local Git operations.
+          # Node, Fish and Zsh run the actual frontend and shell completion fixtures.
+          nativeCheckInputs = [ bashInteractive jq ffmpeg-headless gitMinimal openssl procps go nodejs fish zsh ];
           # On Linux the tests run in a network of their own, where no connection out is given
           # one of the ports Sunshine needs (beam screen refuses to start while one is taken):
           # the sandbox's own network can't be told so. unshare and ip by path, so the tests'
           # PATH stays as it was.
           checkPhase = let
             ownNetwork = lib.optionalString stdenvNoCC.hostPlatform.isLinux
-              "UNSHARE=${util-linux}/bin/unshare IP=${iproute2}/bin/ip sh tests/own-network.sh";
+              "BEAM_TEST_OWN_NETWORK=1 UNSHARE=${util-linux}/bin/unshare IP=${iproute2}/bin/ip sh tests/own-network.sh";
           in ''
             runHook preCheck
-            export BEAM_NO_DISCOVERY=1   # no test looks for devices on a network (CONTRIBUTING.md)
-            ${ownNetwork} python3 -B -m unittest discover -s tests
-            # The same contract tests, against the Go beam-core
-            BEAM_IMPL=go BEAM_CORE=${beam-core}/bin/beam-core ${ownNetwork} python3 -B -m unittest discover -s tests/contract
+            ln -s ${beam-core}/bin/beam .local/bin/beam
+            export BEAM_BIN=${beam-core}/bin/beam
+            export GOCACHE="$TMPDIR/beam-go-cache"
+            # The wrapper has no C compiler. Native checks are offline.
+            export CGO_ENABLED=0 GOPROXY=off GOTOOLCHAIN=local
+            export BEAM_NO_DISCOVERY=1 BEAM_CONTRACT_STRICT=1
+            command -v node >/dev/null
+            command -v fish >/dev/null
+            command -v zsh >/dev/null
+            command -v ffmpeg >/dev/null
+            command -v ffprobe >/dev/null
+            bash -c 'type complete compgen >/dev/null'
+            # The previous wrapper unit witnesses now run natively.
+            ${ownNetwork} ${go}/bin/go -C core test -count=1 -v ./internal/ci ./internal/installer
+            ${ownNetwork} ${go}/bin/go -C core test -count=1 -v ./internal/cli -run '^(TestRetiredLog(CorpusCLI|StoredSecretsCLI|WriteThenReadCLI|BundleCLI)|TestStandaloneDebugSwitchAppliesToLogAndQuietCommands|TestExampleScenesUseBeamCommands)$'
+            ${ownNetwork} ${go}/bin/go -C core test -count=1 -v ./internal/web -run '^TestPage_(ThePagePlaysALinkFromEitherButton|ListsAreRebuiltOnlyWhenTheyChange)$'
+            ${ownNetwork} ${go}/bin/go -C core test -count=1 -v ./internal/shared/castv2 -run '^(TestGoldenFrameCoverage|TestGoldenFrames|TestCodecRandomRoundTrips|TestCodecTruncatedAndFixedWidthFields|TestBadFrames|TestUnknownFieldsSkipped)$'
+            ${ownNetwork} ${go}/bin/go -C core test -count=1 -v ./internal/sim/heos -run '^(TestRemovedPlayerIsRefusedAndLosesState|TestAddedPlayerAnswers|TestStateForAbsentPlayerIsRefused)$'
+            ${ownNetwork} ${go}/bin/go -C core test -count=1 -v ./internal/sim/roku -run '^(TestParity_Recorded|TestECP|TestSet_WhatTheOtherTook)$'
+            ${ownNetwork} ${go}/bin/go -C core test -count=1 -v ./internal/shared/youtube -run '^TestLinkCases$'
+            # The Go suites require a private network namespace, which they create on Linux.
+            # Keep the Go suites' dbus-daemon and ip scoped to this command.
+            ${lib.optionalString stdenvNoCC.hostPlatform.isLinux ''
+              BEAM_BIN=${beam-core}/bin/beam BEAM_CONTRACT_STRICT=1 BEAM_TEST_OWN_NETWORK=1 \
+                PATH="${lib.makeBinPath [ dbus iproute2 ]}:$PATH" \
+                CGO_ENABLED=0 GOCACHE="$TMPDIR/beam-go-cache" GOPROXY=off GOTOOLCHAIN=local \
+                ${go}/bin/go -C core test -count=1 -v ./internal/contract/...
+            ''}
             runHook postCheck
           '';
 
           installPhase = ''
             runHook preInstall
 
-            # The scripts find their shared modules at ../share/beam next to their
-            # real path, so they live together and $out/bin holds wrappers for them.
+            # The actual program and its compatibility paths. Each wrapper executes
+            # the corresponding name, so the Go program sees the right basename.
             lib=$out/lib/beam-tv
-            install -Dm755 -t $lib/bin .local/bin/*
-            # Every shared file (modules, and data), not caches
-            find .local/share/beam -maxdepth 1 -type f ! -name '*.pyc' \
-              -exec install -Dm644 -t $lib/share/beam {} +
-            ${lib.optionalString stdenvNoCC.hostPlatform.isDarwin ''
-              rm $lib/bin/tv-screen # Linux only (Hyprland, Sunshine)
-            ''}
-
-            # beam runs its sibling tools (beam-core, cast, ...) by name, so this package's
-            # bin comes first. The basic tools come last on PATH, so they're there for
-            # the systemd units (whose PATH has no Nix profile) without replacing the user's.
-            tools=$(cd $lib/bin && ls)
-            for t in $tools; do
-              f=$lib/bin/$t
-              makeWrapper "$f" "$out/bin/''${f##*/}" \
-                --prefix PATH : $out/bin:${lib.makeBinPath [ bash python3 jq ffmpeg-headless yt-dlp ]} \
-                --suffix PATH : ${lib.makeBinPath ([ coreutils findutils gnugrep gnused gawk ]
-                  ++ lib.optional stdenvNoCC.hostPlatform.isLinux iproute2)}
+            mkdir -p $lib/bin
+            ln -s ${beam-core}/bin/beam $lib/bin/beam
+            tools="beam cast dlna${lib.optionalString stdenvNoCC.hostPlatform.isLinux " tv-screen"}"
+            for t in beam-core $tools; do
+              [ "$t" = beam ] || ln -s beam $lib/bin/$t
+              makeWrapper "$lib/bin/$t" "$out/bin/$t" \
+                --prefix PATH : $out/bin:${lib.makeBinPath [ ffmpeg-headless ]} \
+                --suffix PATH : ${lib.makeBinPath [ coreutils ]}
             done
-            # dlna, cast and beam run beam-core when it's beside them (not a command of its own: $tools was listed before)
-            ln -s ${beam-core}/bin/beam-core $lib/bin/beam-core
-            # The bash and zsh completions read ../share/beam/tvcommon.py next to beam
-            mkdir -p $out/share && ln -s $lib/share/beam $out/share/beam
 
             # Tab completion (bash-completion loads a file per command, so each links to beam's)
             bashc=$out/share/bash-completion/completions
@@ -153,6 +168,70 @@
             platforms = systems;
           };
         };
+
+      # Let Go select every applicable package: the standard directory walker
+      # also sees Linux-only emulator tests and stops at the first actual test
+      # failure. Keep native Mac package tests serial.
+      # The directed E2E fixture needs a ps executable visible to Nix builders.
+      darwinCoreChecks = procps: {
+        checkPhase = ''
+          runHook preCheck
+          export GOFLAGS="''${GOFLAGS//-trimpath/}"
+          export BEAM_TEST_PS="${procps}/bin/ps"
+          go test -count=1 -vet=off -p 1 -ldflags="''${ldflags[*]}" ./...
+          runHook postCheck
+        '';
+      };
+
+      # macOS cannot create the private network used by Linux's Go contracts.
+      # Check the actual Nix-built executable in a dedicated local-only sandbox.
+      # It is an explicit flake check (`nix flake check --option sandbox relaxed`)
+      # and mandatory in the native Mac package CI. Ordinary wrapper builds can
+      # use the default Nix settings, without requiring a custom sandbox profile.
+      darwinDlnaCheck = { stdenvNoCC, lib, go, bashInteractive, jq, procps, beam-core, writeText }:
+        let sandboxWitness = writeText "beam-darwin-dlna-sandbox-witness" "the sandbox must deny a new read";
+        in stdenvNoCC.mkDerivation {
+          pname = "beam-darwin-dlna-check";
+          inherit version;
+          src = lib.cleanSource ./.;
+          dontConfigure = true;
+          dontBuild = true;
+          doCheck = true;
+          nativeCheckInputs = [ go bashInteractive jq procps ];
+          __darwinAllowLocalNetworking = true;
+          # The contract runner checks the denied read and denied no-data UDP
+          # connect before executing Beam. With sandboxing disabled it fails
+          # closed: a Darwin builder must enable the custom profile with
+          # sandbox = relaxed (Nix rejects custom profiles in strict mode).
+          sandboxProfile = ''
+            (deny file-read-data (literal "${sandboxWitness}"))
+            (deny network-outbound)
+            (allow network-outbound (remote ip "localhost:*"))
+            (deny network-bind)
+            (allow network-bind (local ip "localhost:*"))
+            (deny network-inbound)
+            ; Nix's Darwin sandbox requires this rule for listen(). The
+            ; separate bind rule restricts listeners to local sockets.
+            (allow network-inbound (local ip "*:*"))
+            (deny mach-lookup (global-name "com.apple.mDNSResponder"))
+            ; Terminal timeout diagnostics can still use the system ps.
+            (allow file-read* process-exec (literal "/bin/ps"))
+          '';
+          checkPhase = ''
+            runHook preCheck
+            export BEAM_NO_DISCOVERY=1 CGO_ENABLED=0 GOPROXY=off GOTOOLCHAIN=local GOCACHE="$TMPDIR/beam-go-cache"
+            export BEAM_TEST_PS="${procps}/bin/ps"
+            echo "Darwin DLNA artifact: ${beam-core}/bin/beam"
+            BEAM_BIN=${beam-core}/bin/beam BEAM_CONTRACT_STRICT=1 BEAM_NIX_DARWIN_WITNESS=${sandboxWitness} \
+              ${go}/bin/go -C core test -count=1 -v ./internal/contract/dlna
+            runHook postCheck
+          '';
+          installPhase = ''
+            mkdir -p "$out"
+            touch "$out/passed"
+          '';
+        };
+
     in
     {
       overlays.default = final: _prev: {
@@ -176,6 +255,10 @@
 
       checks = forAllSystems (pkgs: {
         beam-tv = self.packages.${pkgs.stdenv.hostPlatform.system}.default;
+      } // pkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isDarwin {
+        beam-darwin-dlna = pkgs.callPackage darwinDlnaCheck {
+          beam-core = self.packages.${pkgs.stdenv.hostPlatform.system}.beam-core;
+        };
       });
 
       formatter = forAllSystems (pkgs: pkgs.nixpkgs-fmt);

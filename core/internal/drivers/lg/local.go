@@ -32,11 +32,15 @@ func sendWOL(mac, host string) error { return wol.Send(mac, host) }
 
 const wakeSent = "wake packet sent (needs TV setting: General > Devices > TV Management/Mobile TV On > Turn on via Wi-Fi)"
 
+func wakeOverrideError(host string) error {
+	return device.Errorf(device.ErrCantDo, fmt.Sprintf("Wake-on-LAN needs the MAC address of the TV at %s, which is only "+
+		"saved for the configured TV (LGTV_HOST points elsewhere)", host))
+}
+
 // wake sends the TV the Wake-on-LAN packet saved for it, and says so.
 func (c tvConf) wake() (string, error) {
 	if c.elsewhere() {
-		return "", device.Errorf(device.ErrCantDo, fmt.Sprintf("Wake-on-LAN needs the MAC address of the TV at %s, which is only "+
-			"saved for the configured TV (LGTV_HOST points elsewhere)", override()))
+		return "", wakeOverrideError(override())
 	}
 	if c.mac == "" {
 		return "", device.Errorf(device.ErrCantDo, "no MAC address saved yet; run any beam command once while the TV is on")
@@ -153,6 +157,14 @@ func devmodeCall(u, tok string) (string, error) {
 // fetchDevmodeToken reads /var/luna/preferences/devmode_enabled over SSH, with webOS Dev
 // Manager's saved device entry (~/.webos/ose/novacom-devices.json), and keeps it.
 func (c tvConf) fetchDevmodeToken() error {
+	selected := c.host
+	if host := override(); host != "" {
+		if selected != "" && selected != host {
+			return errors.New("LGTV_HOST points at a different TV than the configured LG TV; " +
+				"unset LGTV_HOST or select the matching TV with `beam -t <tv> tv devmode fetch`")
+		}
+		selected = host
+	}
 	home := py.PathStr(os.Getenv("HOME"))
 	nova := filepath.Join(home, ".webos", "ose", "novacom-devices.json")
 	data, err := os.ReadFile(nova)
@@ -168,11 +180,23 @@ func (c tvConf) fetchDevmodeToken() error {
 	if !ok || len(devices) == 0 {
 		return fmt.Errorf("%s has no devices", nova)
 	}
-	dev := py.AsObject(devices[0])
-	for _, d := range devices {
-		if h, ok := py.AsObject(d).Get("host").(string); ok && h == c.host {
-			dev = py.AsObject(d)
-			break
+	var dev *py.Object
+	if selected == "" {
+		dev = py.AsObject(devices[0])
+	} else {
+		// SSH host names can be aliases. Require the saved address itself, without
+		// resolving names or assuming different spellings refer to the same TV.
+		for _, d := range devices {
+			entry := py.AsObject(d)
+			if h, ok := entry.Get("host").(string); ok && h == selected {
+				dev = entry
+				break
+			}
+		}
+		if dev == nil {
+			return fmt.Errorf("no webOS Dev Manager device for %s in %s; "+
+				"add the selected TV in `beam tv devmode gui` first, or pass its token directly with `beam tv devmode set <token>`",
+				py.Repr(selected), nova)
 		}
 	}
 	if dev == nil {

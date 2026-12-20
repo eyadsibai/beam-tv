@@ -30,23 +30,23 @@ func soco(t *testing.T, body string) {
 func TestSoco(t *testing.T) {
 	sandbox(t, "BEAM_SONOS_arc=127.0.0.1\n")
 	soco(t, `printf '%s|' "$@" "$PYTHONUNBUFFERED"; printf 'a\tb\033[31m\rc\177\n\303\251'; printf 'oh\007 no\n' >&2; exit 3`)
-	code, out, errs, b, handed := runBeam(t, "sonos", "play_uri", "a b", "")
-	if code != 3 || out != "127.0.0.1|play_uri|a b||1|a\tb[31mc\n\u00e9" || errs != "oh no\n" || handed {
-		t.Errorf("exit %d %q %q, handed back %v", code, out, errs, handed)
+	code, out, errs, b := runBeam(t, "sonos", "play_uri", "a b", "")
+	if code != 3 || out != "127.0.0.1|play_uri|a b||1|a\tb[31mc\n\u00e9" || errs != "oh no\n" {
+		t.Errorf("exit %d %q %q", code, out, errs)
 	}
 	if b.logErr == "" || strings.Contains(b.logErr, "oh") {
 		t.Errorf("logged %q", b.logErr)
 	}
 	soco(t, "exit 0\n")
-	if code, _, _, b, _ := runBeam(t, "sonos", "pause"); code != 0 || b.logErr != "" {
+	if code, _, _, b := runBeam(t, "sonos", "pause"); code != 0 || b.logErr != "" {
 		t.Errorf("exit %d, logged %q", code, b.logErr)
 	}
 	soco(t, "kill -TERM $$\n")
-	if code, _, _, _, _ := runBeam(t, "sonos", "pause"); code != 143 {
+	if code, _, _, _ := runBeam(t, "sonos", "pause"); code != 143 {
 		t.Errorf("ended by a signal: exit %d", code)
 	}
 	t.Setenv("PATH", t.TempDir())
-	code, _, errs, _, _ = runBeam(t, "sonos", "pause")
+	code, _, errs, _ = runBeam(t, "sonos", "pause")
 	if want := "beam: beam sonos knows volume, relative_volume, mute and playback; for 'pause', install soco-cli\n"; code != 1 || errs != want {
 		t.Errorf("without soco-cli: exit %d %q", code, errs)
 	}
@@ -87,7 +87,7 @@ i=0; while [ $i -lt 100 ]; do [ -e "$READY.end" ] && echo untold && exit 0; slee
 				time.Sleep(50 * time.Millisecond)
 			}
 		}()
-		code, out, errs, b, _ := runBeam(t, "sonos", "track_follow")
+		code, out, errs, b := runBeam(t, "sonos", "track_follow")
 		<-sent // its last file is written: it isn't the next signal's
 		if code != 128+int(c.sig) || b.endBy != c.sig || b.logErr != "stopped by a signal" || out != c.out {
 			t.Errorf("%v, foreground %v: exit %d, to end by %v, logged %q; %q %q", c.sig, c.foreground, code, b.endBy, b.logErr, out, errs)
@@ -95,7 +95,7 @@ i=0; while [ $i -lt 100 ]; do [ -e "$READY.end" ] && echo untold && exit 0; slee
 	}
 	// and none is left over for the next command
 	soco(t, "exit 4\n")
-	if code, _, _, b, _ := runBeam(t, "sonos", "pause"); code != 4 || b.endBy != 0 {
+	if code, _, _, b := runBeam(t, "sonos", "pause"); code != 4 || b.endBy != 0 {
 		t.Errorf("with no signal: exit %d, to end by %v", code, b.endBy)
 	}
 }
@@ -110,7 +110,7 @@ func TestSocoLeavesIgnoredSignals(t *testing.T) {
 		signal.Stop(ch)
 	}()
 	soco(t, "kill -HUP $PPID; kill -INT $PPID; kill -HUP $$; kill -INT $$; sleep 0.2; echo on\n")
-	if code, out, errs, b, _ := runBeam(t, "sonos", "track_follow"); code != 0 || out != "on\n" || b.endBy != 0 {
+	if code, out, errs, b := runBeam(t, "sonos", "track_follow"); code != 0 || out != "on\n" || b.endBy != 0 {
 		t.Errorf("exit %d, to end by %v; %q %q", code, b.endBy, out, errs)
 	}
 }
@@ -136,9 +136,9 @@ func TestSonosWithNoAddress(t *testing.T) {
 	sandbox(t, "BEAM_SPEAKER_den=\"sonos\"\n")
 	soco(t, "echo ran\n")
 	for _, cmd := range []string{"pause", "volume"} {
-		code, out, errs, _, handed := runBeam(t, "sonos", cmd)
-		if want := "beam: the Sonos has no address; give its BEAM_SPEAKER_ line one (\"sonos <address>\")\n"; code != 1 || out != "" || errs != want || handed {
-			t.Errorf("%s: exit %d %q %q, handed back %v", cmd, code, out, errs, handed)
+		code, out, errs, _ := runBeam(t, "sonos", cmd)
+		if want := "beam: the Sonos has no address; give its BEAM_SPEAKER_ line one (\"sonos <address>\")\n"; code != 1 || out != "" || errs != want {
+			t.Errorf("%s: exit %d %q %q", cmd, code, out, errs)
 		}
 	}
 }
@@ -151,7 +151,7 @@ func TestSocoThatCannotRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir)
-	code, _, errs, b, _ := runBeam(t, "sonos", "pause")
+	code, _, errs, b := runBeam(t, "sonos", "pause")
 	if want := "beam: can't run soco-cli's sonos: [Errno 2] No such file or directory"; code != 1 || !strings.HasPrefix(errs, want) || b.logErr != "" {
 		t.Errorf("exit %d %q, logged %q", code, errs, b.logErr)
 	}
@@ -215,9 +215,9 @@ func TestStatusWithASpeaker(t *testing.T) {
 	} {
 		f.refuse = map[string]string{c.refuse: "501"}
 		log()
-		code, out, errs, b, handed := runBeam(t, "-s", c.speaker, "status")
-		if code != 0 || out != c.out || handed || b.logErr != "" || strings.Contains(errs, "speaker:") {
-			t.Errorf("%s: exit %d %q %q, handed back %v, logged %q", c.speaker, code, out, errs, handed, b.logErr)
+		code, out, errs, b := runBeam(t, "-s", c.speaker, "status")
+		if code != 0 || out != c.out || b.logErr != "" || strings.Contains(errs, "speaker:") {
+			t.Errorf("%s: exit %d %q %q, logged %q", c.speaker, code, out, errs, b.logErr)
 		}
 		if got := log(); !strings.Contains(got, c.logged) || (c.logged == "") != !strings.Contains(got, "failed") || strings.Contains(got, "on stderr") {
 			t.Errorf("%s: the log has %q", c.speaker, got)

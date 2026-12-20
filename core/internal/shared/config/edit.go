@@ -79,17 +79,13 @@ func pathErr(err error) error {
 	return err
 }
 
-// Readable says whether the settings files can be read: nil, or an Unreadable.
+// Readable says whether the settings files can be read: nil, or an Unreadable. Each is read,
+// not only opened: a folder where one should be opens, but can't be read (#387).
 func Readable() error {
 	for _, p := range []string{LearnedFile(), ConfigFile()} {
-		f, err := os.Open(p)
-		if err != nil {
-			if errors.Is(err, fs.ErrNotExist) {
-				continue
-			}
+		if _, err := os.ReadFile(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return Unreadable{p, err}
 		}
-		f.Close()
 	}
 	return nil
 }
@@ -249,7 +245,10 @@ func ForgetTV(want string) (string, error) {
 		return "", err
 	}
 	defer unlock()
-	c := &change{}
+	c, err := beginChange()
+	if err != nil {
+		return "", err
+	}
 	s, err := c.settings()
 	if err != nil {
 		return "", err

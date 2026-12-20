@@ -1,0 +1,811 @@
+{
+  "Android 9": [
+    {
+      "code": 0,
+      "stdout": "\"\"",
+      "stderr": "\"Unknown command: dispatch\\n\"",
+      "files": {
+        "devstate": "\"-rw------- device\"",
+        "dispatch_err": "\"-rw------- Unknown command: dispatch\\n\"",
+        "env": "\"-rw-r--r-- ADB_MDNS=-\\n\"",
+        "log": "\"-rw-r--r-- [\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cmd media_session dispatch pause\\\"]\\n\""
+      }
+    }
+  ],
+  "CR LF": [
+    {
+      "code": 0,
+      "stdout": "\"com.a/.Main\\ncom.b/.Main\\n\"",
+      "stderr": "\"\"",
+      "files": {
+        "components": "\"-rw------- com.a/.Main\\r\\ncom.b/.Main\\r\"",
+        "devstate": "\"-rw------- device\"",
+        "dump": "\"-rw------- 81725.45 160532.10\\r\\nno sessions\\r\\n\"",
+        "env": "\"-rw-r--r-- ADB_MDNS=-\\n\"",
+        "log": "\"-rw-r--r-- [\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cmd package query-activities --components -a x\\\"]\\n\"",
+        "mdns": "\"-rw------- adb-1\\r\\nadb-2\\r\""
+      }
+    },
+    {
+      "code": 0,
+      "stdout": "\"81725.45 160532.10\\nno sessions\\n\"",
+      "stderr": "\"\"",
+      "files": {
+        "components": "\"-rw------- com.a/.Main\\r\\ncom.b/.Main\\r\"",
+        "devstate": "\"-rw------- device\"",
+        "dump": "\"-rw------- 81725.45 160532.10\\r\\nno sessions\\r\\n\"",
+        "env": "\"-rw-r--r-- ADB_MDNS=-\\nADB_MDNS=-\\n\"",
+        "log": "\"-rw-r--r-- [\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cmd package query-activities --components -a x\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cat /proc/uptime; dumpsys media_session\\\"]\\n\"",
+        "mdns": "\"-rw------- adb-1\\r\\nadb-2\\r\""
+      }
+    },
+    {
+      "code": 0,
+      "stdout": "\"List of discovered mdns services\\nadb-1\\nadb-2\\n\"",
+      "stderr": "\"\"",
+      "files": {
+        "components": "\"-rw------- com.a/.Main\\r\\ncom.b/.Main\\r\"",
+        "devstate": "\"-rw------- device\"",
+        "dump": "\"-rw------- 81725.45 160532.10\\r\\nno sessions\\r\\n\"",
+        "env": "\"-rw-r--r-- ADB_MDNS=-\\nADB_MDNS=-\\nADB_MDNS=-\\n\"",
+        "log": "\"-rw-r--r-- [\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cmd package query-activities --components -a x\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cat /proc/uptime; dumpsys media_session\\\"]\\n[\\\"mdns\\\", \\\"services\\\"]\\n\"",
+        "mdns": "\"-rw------- adb-1\\r\\nadb-2\\r\""
+      }
+    }
+  ],
+  "a big position": [
+    {
+      "code": 0,
+      "stdout": "\"\"",
+      "stderr": "\"\"",
+      "files": {
+        "devstate": "\"-rw------- device\"",
+        "env": "\"-rw-r--r-- ADB_MDNS=-\\n\"",
+        "log": "\"-rw-r--r-- [\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cmd media_session dispatch fast-forward\\\"]\\n\"",
+        "position": "\"-rw------- 1.000000000000001e+16\"",
+        "step": "\"-rw------- 10\""
+      }
+    },
+    {
+      "code": 0,
+      "stdout": "\"81725.45 160532.10\\n      active=true\\n      state=PlaybackState {state=PAUSED(2), position=10000000000000010240, buffered position=0, speed=0.0, updated=81725450, actions=3669, custom actions=[], active item id=-1, error=null}\\n      metadata: size=3, description=A Film, null, null\\n\"",
+      "stderr": "\"\"",
+      "files": {
+        "devstate": "\"-rw------- device\"",
+        "env": "\"-rw-r--r-- ADB_MDNS=-\\nADB_MDNS=-\\n\"",
+        "log": "\"-rw-r--r-- [\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cmd media_session dispatch fast-forward\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cat /proc/uptime; dumpsys media_session\\\"]\\n\"",
+        "position": "\"-rw------- 1.000000000000001e+16\"",
+        "step": "\"-rw------- 10\""
+      }
+    }
+  ],
+  "a dump": [
+    {
+      "code": 0,
+      "stdout": "\"81725.45 160532.10\\nno sessions\"",
+      "stderr": "\"\"",
+      "files": {
+        "devstate": "\"-rw------- device\"",
+        "dump": "\"-rw------- 81725.45 160532.10\\nno sessions\"",
+        "env": "\"-rw-r--r-- ADB_MDNS=-\\n\"",
+        "log": "\"-rw-r--r-- [\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cat /proc/uptime; dumpsys media_session\\\"]\\n\""
+      }
+    }
+  ],
+  "a player": [
+    {
+      "code": 0,
+      "stdout": "\"81725.45 160532.10\\n  Sessions Stack - have 1 sessions:\\n      active=true\\n      state=PlaybackState {state=PAUSED(2), position=100000, buffered position=0, speed=0.0, updated=81725450, actions=3669, custom actions=[], active item id=-1, error=null}\\n      metadata: size=3, description=A Film, null, null\\n\"",
+      "stderr": "\"\"",
+      "files": {
+        "devstate": "\"-rw------- device\"",
+        "dump_head": "\"-rw-------   Sessions Stack - have 1 sessions:\\n\"",
+        "env": "\"-rw-r--r-- ADB_MDNS=0\\n\"",
+        "log": "\"-rw-r--r-- [\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cat /proc/uptime; dumpsys media_session\\\"]\\n\"",
+        "position": "\"-rw------- 100\"",
+        "step": "\"-rw------- 15\"",
+        "title": "\"-rw------- A Film\""
+      }
+    },
+    {
+      "code": 0,
+      "stdout": "\"\"",
+      "stderr": "\"\"",
+      "files": {
+        "devstate": "\"-rw------- device\"",
+        "dump_head": "\"-rw-------   Sessions Stack - have 1 sessions:\\n\"",
+        "env": "\"-rw-r--r-- ADB_MDNS=0\\nADB_MDNS=0\\n\"",
+        "log": "\"-rw-r--r-- [\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cat /proc/uptime; dumpsys media_session\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cmd media_session dispatch fast-forward\\\"]\\n\"",
+        "position": "\"-rw------- 115.0\"",
+        "step": "\"-rw------- 15\"",
+        "title": "\"-rw------- A Film\""
+      }
+    },
+    {
+      "code": 0,
+      "stdout": "\"\"",
+      "stderr": "\"\"",
+      "files": {
+        "devstate": "\"-rw------- device\"",
+        "dump_head": "\"-rw-------   Sessions Stack - have 1 sessions:\\n\"",
+        "env": "\"-rw-r--r-- ADB_MDNS=0\\nADB_MDNS=0\\nADB_MDNS=0\\n\"",
+        "log": "\"-rw-r--r-- [\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cat /proc/uptime; dumpsys media_session\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cmd media_session dispatch fast-forward\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cmd media_session dispatch rewind\\\"]\\n\"",
+        "position": "\"-rw------- 100.0\"",
+        "step": "\"-rw------- 15\"",
+        "title": "\"-rw------- A Film\""
+      }
+    },
+    {
+      "code": 0,
+      "stdout": "\"\"",
+      "stderr": "\"\"",
+      "files": {
+        "devstate": "\"-rw------- device\"",
+        "dump_head": "\"-rw-------   Sessions Stack - have 1 sessions:\\n\"",
+        "env": "\"-rw-r--r-- ADB_MDNS=0\\nADB_MDNS=0\\nADB_MDNS=0\\nADB_MDNS=0\\n\"",
+        "log": "\"-rw-r--r-- [\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cat /proc/uptime; dumpsys media_session\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cmd media_session dispatch fast-forward\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cmd media_session dispatch rewind\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cmd media_session dispatch rewind\\\"]\\n\"",
+        "position": "\"-rw------- 85.0\"",
+        "step": "\"-rw------- 15\"",
+        "title": "\"-rw------- A Film\""
+      }
+    },
+    {
+      "code": 0,
+      "stdout": "\"\"",
+      "stderr": "\"\"",
+      "files": {
+        "devstate": "\"-rw------- device\"",
+        "dump_head": "\"-rw-------   Sessions Stack - have 1 sessions:\\n\"",
+        "env": "\"-rw-r--r-- ADB_MDNS=0\\nADB_MDNS=0\\nADB_MDNS=0\\nADB_MDNS=0\\nADB_MDNS=0\\n\"",
+        "log": "\"-rw-r--r-- [\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cat /proc/uptime; dumpsys media_session\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cmd media_session dispatch fast-forward\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cmd media_session dispatch rewind\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cmd media_session dispatch rewind\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cmd media_session dispatch rewind\\\"]\\n\"",
+        "position": "\"-rw------- 70.0\"",
+        "step": "\"-rw------- 15\"",
+        "title": "\"-rw------- A Film\""
+      }
+    },
+    {
+      "code": 0,
+      "stdout": "\"\"",
+      "stderr": "\"\"",
+      "files": {
+        "devstate": "\"-rw------- device\"",
+        "dump_head": "\"-rw-------   Sessions Stack - have 1 sessions:\\n\"",
+        "env": "\"-rw-r--r-- ADB_MDNS=0\\nADB_MDNS=0\\nADB_MDNS=0\\nADB_MDNS=0\\nADB_MDNS=0\\nADB_MDNS=0\\n\"",
+        "log": "\"-rw-r--r-- [\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cat /proc/uptime; dumpsys media_session\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cmd media_session dispatch fast-forward\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cmd media_session dispatch rewind\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cmd media_session dispatch rewind\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cmd media_session dispatch rewind\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cmd media_session dispatch rewind\\\"]\\n\"",
+        "position": "\"-rw------- 55.0\"",
+        "step": "\"-rw------- 15\"",
+        "title": "\"-rw------- A Film\""
+      }
+    },
+    {
+      "code": 0,
+      "stdout": "\"\"",
+      "stderr": "\"\"",
+      "files": {
+        "devstate": "\"-rw------- device\"",
+        "dump_head": "\"-rw-------   Sessions Stack - have 1 sessions:\\n\"",
+        "env": "\"-rw-r--r-- ADB_MDNS=0\\nADB_MDNS=0\\nADB_MDNS=0\\nADB_MDNS=0\\nADB_MDNS=0\\nADB_MDNS=0\\nADB_MDNS=0\\n\"",
+        "log": "\"-rw-r--r-- [\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cat /proc/uptime; dumpsys media_session\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cmd media_session dispatch fast-forward\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cmd media_session dispatch rewind\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cmd media_session dispatch rewind\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cmd media_session dispatch rewind\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cmd media_session dispatch rewind\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cmd media_session dispatch rewind\\\"]\\n\"",
+        "position": "\"-rw------- 40.0\"",
+        "step": "\"-rw------- 15\"",
+        "title": "\"-rw------- A Film\""
+      }
+    },
+    {
+      "code": 0,
+      "stdout": "\"\"",
+      "stderr": "\"\"",
+      "files": {
+        "devstate": "\"-rw------- device\"",
+        "dump_head": "\"-rw-------   Sessions Stack - have 1 sessions:\\n\"",
+        "env": "\"-rw-r--r-- ADB_MDNS=0\\nADB_MDNS=0\\nADB_MDNS=0\\nADB_MDNS=0\\nADB_MDNS=0\\nADB_MDNS=0\\nADB_MDNS=0\\nADB_MDNS=0\\n\"",
+        "log": "\"-rw-r--r-- [\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cat /proc/uptime; dumpsys media_session\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cmd media_session dispatch fast-forward\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cmd media_session dispatch rewind\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cmd media_session dispatch rewind\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cmd media_session dispatch rewind\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cmd media_session dispatch rewind\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cmd media_session dispatch rewind\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cmd media_session dispatch rewind\\\"]\\n\"",
+        "position": "\"-rw------- 25.0\"",
+        "step": "\"-rw------- 15\"",
+        "title": "\"-rw------- A Film\""
+      }
+    },
+    {
+      "code": 0,
+      "stdout": "\"\"",
+      "stderr": "\"\"",
+      "files": {
+        "devstate": "\"-rw------- device\"",
+        "dump_head": "\"-rw-------   Sessions Stack - have 1 sessions:\\n\"",
+        "env": "\"-rw-r--r-- ADB_MDNS=0\\nADB_MDNS=0\\nADB_MDNS=0\\nADB_MDNS=0\\nADB_MDNS=0\\nADB_MDNS=0\\nADB_MDNS=0\\nADB_MDNS=0\\nADB_MDNS=0\\n\"",
+        "log": "\"-rw-r--r-- [\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cat /proc/uptime; dumpsys media_session\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cmd media_session dispatch fast-forward\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cmd media_session dispatch rewind\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cmd media_session dispatch rewind\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cmd media_session dispatch rewind\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cmd media_session dispatch rewind\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cmd media_session dispatch rewind\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cmd media_session dispatch rewind\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cmd media_session dispatch rewind\\\"]\\n\"",
+        "position": "\"-rw------- 10.0\"",
+        "step": "\"-rw------- 15\"",
+        "title": "\"-rw------- A Film\""
+      }
+    },
+    {
+      "code": 0,
+      "stdout": "\"\"",
+      "stderr": "\"\"",
+      "files": {
+        "devstate": "\"-rw------- device\"",
+        "dump_head": "\"-rw-------   Sessions Stack - have 1 sessions:\\n\"",
+        "env": "\"-rw-r--r-- ADB_MDNS=0\\nADB_MDNS=0\\nADB_MDNS=0\\nADB_MDNS=0\\nADB_MDNS=0\\nADB_MDNS=0\\nADB_MDNS=0\\nADB_MDNS=0\\nADB_MDNS=0\\nADB_MDNS=0\\n\"",
+        "log": "\"-rw-r--r-- [\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cat /proc/uptime; dumpsys media_session\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cmd media_session dispatch fast-forward\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cmd media_session dispatch rewind\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cmd media_session dispatch rewind\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cmd media_session dispatch rewind\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cmd media_session dispatch rewind\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cmd media_session dispatch rewind\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cmd media_session dispatch rewind\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cmd media_session dispatch rewind\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cmd media_session dispatch rewind\\\"]\\n\"",
+        "position": "\"-rw------- 0.0\"",
+        "step": "\"-rw------- 15\"",
+        "title": "\"-rw------- A Film\""
+      }
+    },
+    {
+      "code": 0,
+      "stdout": "\"\"",
+      "stderr": "\"\"",
+      "files": {
+        "devstate": "\"-rw------- device\"",
+        "dump_head": "\"-rw-------   Sessions Stack - have 1 sessions:\\n\"",
+        "env": "\"-rw-r--r-- ADB_MDNS=0\\nADB_MDNS=0\\nADB_MDNS=0\\nADB_MDNS=0\\nADB_MDNS=0\\nADB_MDNS=0\\nADB_MDNS=0\\nADB_MDNS=0\\nADB_MDNS=0\\nADB_MDNS=0\\nADB_MDNS=0\\n\"",
+        "log": "\"-rw-r--r-- [\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cat /proc/uptime; dumpsys media_session\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cmd media_session dispatch fast-forward\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cmd media_session dispatch rewind\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cmd media_session dispatch rewind\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cmd media_session dispatch rewind\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cmd media_session dispatch rewind\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cmd media_session dispatch rewind\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cmd media_session dispatch rewind\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cmd media_session dispatch rewind\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cmd media_session dispatch rewind\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cmd media_session dispatch play\\\"]\\n\"",
+        "position": "\"-rw------- 0.0\"",
+        "step": "\"-rw------- 15\"",
+        "title": "\"-rw------- A Film\""
+      }
+    },
+    {
+      "code": 0,
+      "stdout": "\"81725.45 160532.10\\n  Sessions Stack - have 1 sessions:\\n      active=true\\n      state=PlaybackState {state=PAUSED(2), position=0, buffered position=0, speed=0.0, updated=81725450, actions=3669, custom actions=[], active item id=-1, error=null}\\n      metadata: size=3, description=A Film, null, null\\n\"",
+      "stderr": "\"\"",
+      "files": {
+        "devstate": "\"-rw------- device\"",
+        "dump_head": "\"-rw-------   Sessions Stack - have 1 sessions:\\n\"",
+        "env": "\"-rw-r--r-- ADB_MDNS=0\\nADB_MDNS=0\\nADB_MDNS=0\\nADB_MDNS=0\\nADB_MDNS=0\\nADB_MDNS=0\\nADB_MDNS=0\\nADB_MDNS=0\\nADB_MDNS=0\\nADB_MDNS=0\\nADB_MDNS=0\\nADB_MDNS=0\\n\"",
+        "log": "\"-rw-r--r-- [\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cat /proc/uptime; dumpsys media_session\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cmd media_session dispatch fast-forward\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cmd media_session dispatch rewind\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cmd media_session dispatch rewind\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cmd media_session dispatch rewind\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cmd media_session dispatch rewind\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cmd media_session dispatch rewind\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cmd media_session dispatch rewind\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cmd media_session dispatch rewind\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cmd media_session dispatch rewind\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cmd media_session dispatch play\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cat /proc/uptime; dumpsys media_session\\\"]\\n\"",
+        "position": "\"-rw------- 0.0\"",
+        "step": "\"-rw------- 15\"",
+        "title": "\"-rw------- A Film\""
+      }
+    }
+  ],
+  "a tiny position": [
+    {
+      "code": 0,
+      "stdout": "\"\"",
+      "stderr": "\"\"",
+      "files": {
+        "devstate": "\"-rw------- device\"",
+        "env": "\"-rw-r--r-- ADB_MDNS=-\\n\"",
+        "log": "\"-rw-r--r-- [\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cmd media_session dispatch fast-forward\\\"]\\n\"",
+        "position": "\"-rw------- 6e-05\"",
+        "step": "\"-rw------- 0.00001\""
+      }
+    },
+    {
+      "code": 0,
+      "stdout": "\"81725.45 160532.10\\n      active=true\\n      state=PlaybackState {state=PAUSED(2), position=0, buffered position=0, speed=0.0, updated=81725450, actions=3669, custom actions=[], active item id=-1, error=null}\\n      metadata: size=3, description=A Film, null, null\\n\"",
+      "stderr": "\"\"",
+      "files": {
+        "devstate": "\"-rw------- device\"",
+        "env": "\"-rw-r--r-- ADB_MDNS=-\\nADB_MDNS=-\\n\"",
+        "log": "\"-rw-r--r-- [\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cmd media_session dispatch fast-forward\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cat /proc/uptime; dumpsys media_session\\\"]\\n\"",
+        "position": "\"-rw------- 6e-05\"",
+        "step": "\"-rw------- 0.00001\""
+      }
+    },
+    {
+      "code": 0,
+      "stdout": "\"\"",
+      "stderr": "\"\"",
+      "files": {
+        "devstate": "\"-rw------- device\"",
+        "env": "\"-rw-r--r-- ADB_MDNS=-\\nADB_MDNS=-\\nADB_MDNS=-\\n\"",
+        "log": "\"-rw-r--r-- [\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cmd media_session dispatch fast-forward\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cat /proc/uptime; dumpsys media_session\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cmd media_session dispatch rewind\\\"]\\n\"",
+        "position": "\"-rw------- 5e-05\"",
+        "step": "\"-rw------- 0.00001\""
+      }
+    },
+    {
+      "code": 0,
+      "stdout": "\"\"",
+      "stderr": "\"\"",
+      "files": {
+        "devstate": "\"-rw------- device\"",
+        "env": "\"-rw-r--r-- ADB_MDNS=-\\nADB_MDNS=-\\nADB_MDNS=-\\nADB_MDNS=-\\n\"",
+        "log": "\"-rw-r--r-- [\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cmd media_session dispatch fast-forward\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cat /proc/uptime; dumpsys media_session\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cmd media_session dispatch rewind\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cmd media_session dispatch rewind\\\"]\\n\"",
+        "position": "\"-rw------- 4e-05\"",
+        "step": "\"-rw------- 0.00001\""
+      }
+    },
+    {
+      "code": 0,
+      "stdout": "\"\"",
+      "stderr": "\"\"",
+      "files": {
+        "devstate": "\"-rw------- device\"",
+        "env": "\"-rw-r--r-- ADB_MDNS=-\\nADB_MDNS=-\\nADB_MDNS=-\\nADB_MDNS=-\\nADB_MDNS=-\\n\"",
+        "log": "\"-rw-r--r-- [\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cmd media_session dispatch fast-forward\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cat /proc/uptime; dumpsys media_session\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cmd media_session dispatch rewind\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cmd media_session dispatch rewind\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cmd media_session dispatch rewind\\\"]\\n\"",
+        "position": "\"-rw------- 3.0000000000000004e-05\"",
+        "step": "\"-rw------- 0.00001\""
+      }
+    },
+    {
+      "code": 0,
+      "stdout": "\"81725.45 160532.10\\n      active=true\\n      state=PlaybackState {state=PAUSED(2), position=0, buffered position=0, speed=0.0, updated=81725450, actions=3669, custom actions=[], active item id=-1, error=null}\\n      metadata: size=3, description=A Film, null, null\\n\"",
+      "stderr": "\"\"",
+      "files": {
+        "devstate": "\"-rw------- device\"",
+        "env": "\"-rw-r--r-- ADB_MDNS=-\\nADB_MDNS=-\\nADB_MDNS=-\\nADB_MDNS=-\\nADB_MDNS=-\\nADB_MDNS=-\\n\"",
+        "log": "\"-rw-r--r-- [\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cmd media_session dispatch fast-forward\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cat /proc/uptime; dumpsys media_session\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cmd media_session dispatch rewind\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cmd media_session dispatch rewind\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cmd media_session dispatch rewind\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cat /proc/uptime; dumpsys media_session\\\"]\\n\"",
+        "position": "\"-rw------- 3.0000000000000004e-05\"",
+        "step": "\"-rw------- 0.00001\""
+      }
+    }
+  ],
+  "apps": [
+    {
+      "code": 0,
+      "stdout": "\"com.a/.Main\\n\"",
+      "stderr": "\"\"",
+      "files": {
+        "am_start_err": "\"-rw------- Error: Activity not started\\n\"",
+        "components": "\"-rw------- com.a/.Main\\n\"",
+        "devstate": "\"-rw------- device\"",
+        "env": "\"-rw-r--r-- ADB_MDNS=-\\n\"",
+        "installed": "\"-rw------- 1\"",
+        "log": "\"-rw-r--r-- [\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cmd package query-activities --components -a x\\\"]\\n\"",
+        "monkey": "\"-rw------- ** No activities found to run, monkey aborted.\"",
+        "packages": "\"-rw------- package:com.a\\n\"",
+        "screen.png": "\"-rw------- \\x89PNG\\r\\n\\x00\\xff\""
+      }
+    },
+    {
+      "code": 0,
+      "stdout": "\"package:com.a\\n\"",
+      "stderr": "\"\"",
+      "files": {
+        "am_start_err": "\"-rw------- Error: Activity not started\\n\"",
+        "components": "\"-rw------- com.a/.Main\\n\"",
+        "devstate": "\"-rw------- device\"",
+        "env": "\"-rw-r--r-- ADB_MDNS=-\\nADB_MDNS=-\\n\"",
+        "installed": "\"-rw------- 1\"",
+        "log": "\"-rw-r--r-- [\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cmd package query-activities --components -a x\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"pm list packages -3\\\"]\\n\"",
+        "monkey": "\"-rw------- ** No activities found to run, monkey aborted.\"",
+        "packages": "\"-rw------- package:com.a\\n\"",
+        "screen.png": "\"-rw------- \\x89PNG\\r\\n\\x00\\xff\""
+      }
+    },
+    {
+      "code": 0,
+      "stdout": "\"\"",
+      "stderr": "\"Error: Activity not started\\n\"",
+      "files": {
+        "am_start_err": "\"-rw------- Error: Activity not started\\n\"",
+        "components": "\"-rw------- com.a/.Main\\n\"",
+        "devstate": "\"-rw------- device\"",
+        "env": "\"-rw-r--r-- ADB_MDNS=-\\nADB_MDNS=-\\nADB_MDNS=-\\n\"",
+        "installed": "\"-rw------- 1\"",
+        "log": "\"-rw-r--r-- [\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cmd package query-activities --components -a x\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"pm list packages -3\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"am start -n com.a/.Main\\\"]\\n\"",
+        "monkey": "\"-rw------- ** No activities found to run, monkey aborted.\"",
+        "packages": "\"-rw------- package:com.a\\n\"",
+        "screen.png": "\"-rw------- \\x89PNG\\r\\n\\x00\\xff\""
+      }
+    },
+    {
+      "code": 0,
+      "stdout": "\"** No activities found to run, monkey aborted.\\n\"",
+      "stderr": "\"\"",
+      "files": {
+        "am_start_err": "\"-rw------- Error: Activity not started\\n\"",
+        "components": "\"-rw------- com.a/.Main\\n\"",
+        "devstate": "\"-rw------- device\"",
+        "env": "\"-rw-r--r-- ADB_MDNS=-\\nADB_MDNS=-\\nADB_MDNS=-\\nADB_MDNS=-\\n\"",
+        "installed": "\"-rw------- 1\"",
+        "log": "\"-rw-r--r-- [\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cmd package query-activities --components -a x\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"pm list packages -3\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"am start -n com.a/.Main\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"monkey -p com.a 1\\\"]\\n\"",
+        "monkey": "\"-rw------- ** No activities found to run, monkey aborted.\"",
+        "packages": "\"-rw------- package:com.a\\n\"",
+        "screen.png": "\"-rw------- \\x89PNG\\r\\n\\x00\\xff\""
+      }
+    },
+    {
+      "code": 0,
+      "stdout": "\"package:/data/app/com.limelight-1/base.apk\\n\"",
+      "stderr": "\"\"",
+      "files": {
+        "am_start_err": "\"-rw------- Error: Activity not started\\n\"",
+        "components": "\"-rw------- com.a/.Main\\n\"",
+        "devstate": "\"-rw------- device\"",
+        "env": "\"-rw-r--r-- ADB_MDNS=-\\nADB_MDNS=-\\nADB_MDNS=-\\nADB_MDNS=-\\nADB_MDNS=-\\n\"",
+        "installed": "\"-rw------- 1\"",
+        "log": "\"-rw-r--r-- [\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cmd package query-activities --components -a x\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"pm list packages -3\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"am start -n com.a/.Main\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"monkey -p com.a 1\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"pm path com.a\\\"]\\n\"",
+        "monkey": "\"-rw------- ** No activities found to run, monkey aborted.\"",
+        "packages": "\"-rw------- package:com.a\\n\"",
+        "screen.png": "\"-rw------- \\x89PNG\\r\\n\\x00\\xff\""
+      }
+    },
+    {
+      "code": 0,
+      "stdout": "\"\"",
+      "stderr": "\"\"",
+      "files": {
+        "am_start_err": "\"-rw------- Error: Activity not started\\n\"",
+        "components": "\"-rw------- com.a/.Main\\n\"",
+        "devstate": "\"-rw------- device\"",
+        "env": "\"-rw-r--r-- ADB_MDNS=-\\nADB_MDNS=-\\nADB_MDNS=-\\nADB_MDNS=-\\nADB_MDNS=-\\nADB_MDNS=-\\n\"",
+        "installed": "\"-rw------- 1\"",
+        "log": "\"-rw-r--r-- [\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cmd package query-activities --components -a x\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"pm list packages -3\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"am start -n com.a/.Main\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"monkey -p com.a 1\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"pm path com.a\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"input text a%sb\\\"]\\n\"",
+        "monkey": "\"-rw------- ** No activities found to run, monkey aborted.\"",
+        "packages": "\"-rw------- package:com.a\\n\"",
+        "screen.png": "\"-rw------- \\x89PNG\\r\\n\\x00\\xff\""
+      }
+    },
+    {
+      "code": 0,
+      "stdout": "\"\\x89PNG\\r\\n\\x00\\xff\"",
+      "stderr": "\"\"",
+      "files": {
+        "am_start_err": "\"-rw------- Error: Activity not started\\n\"",
+        "components": "\"-rw------- com.a/.Main\\n\"",
+        "devstate": "\"-rw------- device\"",
+        "env": "\"-rw-r--r-- ADB_MDNS=-\\nADB_MDNS=-\\nADB_MDNS=-\\nADB_MDNS=-\\nADB_MDNS=-\\nADB_MDNS=-\\nADB_MDNS=-\\n\"",
+        "installed": "\"-rw------- 1\"",
+        "log": "\"-rw-r--r-- [\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"cmd package query-activities --components -a x\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"pm list packages -3\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"am start -n com.a/.Main\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"monkey -p com.a 1\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"pm path com.a\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"input text a%sb\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"exec-out\\\", \\\"screencap -p\\\"]\\n\"",
+        "monkey": "\"-rw------- ** No activities found to run, monkey aborted.\"",
+        "packages": "\"-rw------- package:com.a\\n\"",
+        "screen.png": "\"-rw------- \\x89PNG\\r\\n\\x00\\xff\""
+      }
+    }
+  ],
+  "connect": [
+    {
+      "code": 0,
+      "stdout": "\"connected to 127.0.0.31:5555\\n\"",
+      "stderr": "\"\"",
+      "files": {
+        "after_connect": "\"-rw------- unauthorized\"",
+        "devstate": "\"-rw-r--r-- unauthorized\"",
+        "env": "\"-rw-r--r-- ADB_MDNS=0\\n\"",
+        "log": "\"-rw-r--r-- [\\\"connect\\\", \\\"127.0.0.31:5555\\\"]\\n\"",
+        "serial": "\"-rw-r--r-- 127.0.0.31:5555\""
+      }
+    },
+    {
+      "code": 0,
+      "stdout": "\"List of devices attached\\n127.0.0.31:5555\\tunauthorized\\n\"",
+      "stderr": "\"\"",
+      "files": {
+        "after_connect": "\"-rw------- unauthorized\"",
+        "devstate": "\"-rw-r--r-- unauthorized\"",
+        "env": "\"-rw-r--r-- ADB_MDNS=0\\nADB_MDNS=0\\n\"",
+        "log": "\"-rw-r--r-- [\\\"connect\\\", \\\"127.0.0.31:5555\\\"]\\n[\\\"devices\\\"]\\n\"",
+        "serial": "\"-rw-r--r-- 127.0.0.31:5555\""
+      }
+    },
+    {
+      "code": 1,
+      "stdout": "\"\"",
+      "stderr": "\"error: device unauthorized.\\n\"",
+      "files": {
+        "after_connect": "\"-rw------- unauthorized\"",
+        "devstate": "\"-rw-r--r-- unauthorized\"",
+        "env": "\"-rw-r--r-- ADB_MDNS=0\\nADB_MDNS=0\\nADB_MDNS=0\\n\"",
+        "log": "\"-rw-r--r-- [\\\"connect\\\", \\\"127.0.0.31:5555\\\"]\\n[\\\"devices\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"pm list packages -3\\\"]\\n\"",
+        "serial": "\"-rw-r--r-- 127.0.0.31:5555\""
+      }
+    }
+  ],
+  "connect refused": [
+    {
+      "code": 0,
+      "stdout": "\"failed to connect to '127.0.0.31:5555': Connection refused\\n\"",
+      "stderr": "\"\"",
+      "files": {
+        "connect": "\"-rw------- failed to connect to '127.0.0.31:5555': Connection refused\\n\"",
+        "env": "\"-rw-r--r-- ADB_MDNS=-\\n\"",
+        "log": "\"-rw-r--r-- [\\\"connect\\\", \\\"127.0.0.31:5555\\\"]\\n\""
+      }
+    },
+    {
+      "code": 0,
+      "stdout": "\"List of devices attached\\n\"",
+      "stderr": "\"\"",
+      "files": {
+        "connect": "\"-rw------- failed to connect to '127.0.0.31:5555': Connection refused\\n\"",
+        "env": "\"-rw-r--r-- ADB_MDNS=-\\nADB_MDNS=-\\n\"",
+        "log": "\"-rw-r--r-- [\\\"connect\\\", \\\"127.0.0.31:5555\\\"]\\n[\\\"devices\\\"]\\n\""
+      }
+    }
+  ],
+  "devices": [
+    {
+      "code": 0,
+      "stdout": "\"List of devices attached\\n192.0.2.31:5555\\toffline\\n\"",
+      "stderr": "\"\"",
+      "files": {
+        "devstate": "\"-rw------- device\"",
+        "env": "\"-rw-r--r-- ADB_MDNS=-\\n\"",
+        "log": "\"-rw-r--r-- [\\\"devices\\\"]\\n\""
+      }
+    },
+    {
+      "code": 0,
+      "stdout": "\"List of devices attached\\n192.0.2.31:5555\\tdevice\\n\"",
+      "stderr": "\"\"",
+      "files": {
+        "devstate": "\"-rw------- device\"",
+        "env": "\"-rw-r--r-- ADB_MDNS=-\\nADB_MDNS=-\\n\"",
+        "log": "\"-rw-r--r-- [\\\"devices\\\"]\\n[\\\"devices\\\"]\\n\""
+      }
+    },
+    {
+      "code": 0,
+      "stdout": "\"List of devices attached\\n192.0.2.31:5555\\tdevice\\n\"",
+      "stderr": "\"\"",
+      "files": {
+        "devstate": "\"-rw------- device\"",
+        "env": "\"-rw-r--r-- ADB_MDNS=-\\nADB_MDNS=-\\nADB_MDNS=-\\n\"",
+        "log": "\"-rw-r--r-- [\\\"devices\\\"]\\n[\\\"devices\\\"]\\n[\\\"devices\\\"]\\n\""
+      }
+    }
+  ],
+  "mdns": [
+    {
+      "code": 0,
+      "stdout": "\"List of discovered mdns services\\nadb-1\\t_adb-tls-connect._tcp\\t127.0.0.31:37000\\n\"",
+      "stderr": "\"\"",
+      "files": {
+        "env": "\"-rw-r--r-- ADB_MDNS=-\\n\"",
+        "log": "\"-rw-r--r-- [\\\"mdns\\\", \\\"services\\\"]\\n\"",
+        "mdns": "\"-rw------- adb-1\\t_adb-tls-connect._tcp\\t127.0.0.31:37000\\n\\n\""
+      }
+    },
+    {
+      "code": 0,
+      "stdout": "\"\"",
+      "stderr": "\"\"",
+      "files": {
+        "env": "\"-rw-r--r-- ADB_MDNS=-\\nADB_MDNS=-\\n\"",
+        "log": "\"-rw-r--r-- [\\\"mdns\\\", \\\"services\\\"]\\n[\\\"disconnect\\\", \\\"127.0.0.31:5555\\\"]\\n\"",
+        "mdns": "\"-rw------- adb-1\\t_adb-tls-connect._tcp\\t127.0.0.31:37000\\n\\n\""
+      }
+    }
+  ],
+  "mdns, unicode spaces after": [
+    {
+      "code": 0,
+      "stdout": "\"List of discovered mdns services\\nadb-1\\t_adb-tls-connect._tcp\\t127.0.0.31:37000\\n\"",
+      "stderr": "\"\"",
+      "files": {
+        "env": "\"-rw-r--r-- ADB_MDNS=-\\n\"",
+        "log": "\"-rw-r--r-- [\\\"mdns\\\", \\\"services\\\"]\\n\"",
+        "mdns": "\"-rw------- adb-1\\t_adb-tls-connect._tcp\\t127.0.0.31:37000\\u00a0\\x1c\\u3000\\n\""
+      }
+    }
+  ],
+  "no device": [
+    {
+      "code": 0,
+      "stdout": "\"List of devices attached\\n\"",
+      "stderr": "\"\"",
+      "files": {
+        "env": "\"-rw-r--r-- ADB_MDNS=0\\n\"",
+        "log": "\"-rw-r--r-- [\\\"devices\\\"]\\n\""
+      }
+    },
+    {
+      "code": 1,
+      "stdout": "\"\"",
+      "stderr": "\"error: device '127.0.0.31:5555' not found\\n\"",
+      "files": {
+        "env": "\"-rw-r--r-- ADB_MDNS=0\\nADB_MDNS=0\\n\"",
+        "log": "\"-rw-r--r-- [\\\"devices\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"pm list packages -3\\\"]\\n\""
+      }
+    }
+  ],
+  "not installed": [
+    {
+      "code": 0,
+      "stdout": "\"\"",
+      "stderr": "\"\"",
+      "files": {
+        "devstate": "\"-rw------- device\"",
+        "env": "\"-rw-r--r-- ADB_MDNS=-\\n\"",
+        "log": "\"-rw-r--r-- [\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"pm path com.a\\\"]\\n\""
+      }
+    },
+    {
+      "code": 0,
+      "stdout": "\"Events injected: 1\\n\"",
+      "stderr": "\"\"",
+      "files": {
+        "devstate": "\"-rw------- device\"",
+        "env": "\"-rw-r--r-- ADB_MDNS=-\\nADB_MDNS=-\\n\"",
+        "log": "\"-rw-r--r-- [\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"pm path com.a\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"monkey -p com.a 1\\\"]\\n\""
+      }
+    }
+  ],
+  "not on": [
+    {
+      "code": 1,
+      "stdout": "\"\"",
+      "stderr": "\"adb: error: failed to get feature set: device offline\\n\"",
+      "files": {
+        "devstate": "\"-rw------- gone\"",
+        "env": "\"-rw-r--r-- ADB_MDNS=-\\n\"",
+        "log": "\"-rw-r--r-- [\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"x\\\"]\\n\""
+      }
+    }
+  ],
+  "offline": [
+    {
+      "code": 1,
+      "stdout": "\"\"",
+      "stderr": "\"error: device offline\\n\"",
+      "files": {
+        "devstate": "\"-rw------- offline\"",
+        "env": "\"-rw-r--r-- ADB_MDNS=-\\n\"",
+        "log": "\"-rw-r--r-- [\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"x\\\"]\\n\""
+      }
+    }
+  ],
+  "pair": [
+    {
+      "code": 0,
+      "stdout": "\"Successfully paired to 127.0.0.31:5555 [guid=adb-ABC]\\n\"",
+      "stderr": "\"\"",
+      "files": {
+        "env": "\"-rw-r--r-- ADB_MDNS=-\\n\"",
+        "log": "\"-rw-r--r-- [\\\"pair\\\", \\\"127.0.0.31:5555\\\", \\\"123456\\\"]\\n\""
+      }
+    },
+    {
+      "code": 0,
+      "stdout": "\"Failed: Wrong password or connection was dropped.\\n\"",
+      "stderr": "\"\"",
+      "files": {
+        "env": "\"-rw-r--r-- ADB_MDNS=-\\nADB_MDNS=-\\n\"",
+        "log": "\"-rw-r--r-- [\\\"pair\\\", \\\"127.0.0.31:5555\\\", \\\"123456\\\"]\\n[\\\"pair\\\", \\\"127.0.0.31:5555\\\", \\\"654321\\\"]\\n\""
+      }
+    }
+  ],
+  "too few words": [
+    {
+      "code": 0,
+      "stdout": "\"\"",
+      "stderr": "\"\"",
+      "files": {
+        "devstate": "\"-rw------- device\"",
+        "env": "\"-rw-r--r-- ADB_MDNS=-\\n\"",
+        "log": "\"-rw-r--r-- []\\n\""
+      }
+    },
+    {
+      "code": 1,
+      "stdout": "\"\"",
+      "stderr": "\"IndexError: list index out of range\"",
+      "traceback": true,
+      "files": {
+        "devstate": "\"-rw------- device\"",
+        "env": "\"-rw-r--r-- ADB_MDNS=-\\nADB_MDNS=-\\n\"",
+        "log": "\"-rw-r--r-- []\\n[\\\"-s\\\"]\\n\""
+      }
+    },
+    {
+      "code": 1,
+      "stdout": "\"\"",
+      "stderr": "\"IndexError: list index out of range\"",
+      "traceback": true,
+      "files": {
+        "devstate": "\"-rw------- device\"",
+        "env": "\"-rw-r--r-- ADB_MDNS=-\\nADB_MDNS=-\\nADB_MDNS=-\\n\"",
+        "log": "\"-rw-r--r-- []\\n[\\\"-s\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\"]\\n\""
+      }
+    },
+    {
+      "code": 1,
+      "stdout": "\"\"",
+      "stderr": "\"IndexError: list index out of range\"",
+      "traceback": true,
+      "files": {
+        "devstate": "\"-rw------- device\"",
+        "env": "\"-rw-r--r-- ADB_MDNS=-\\nADB_MDNS=-\\nADB_MDNS=-\\nADB_MDNS=-\\n\"",
+        "log": "\"-rw-r--r-- []\\n[\\\"-s\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\"]\\n\""
+      }
+    },
+    {
+      "code": 1,
+      "stdout": "\"\"",
+      "stderr": "\"IndexError: list index out of range\"",
+      "traceback": true,
+      "files": {
+        "devstate": "\"-rw------- device\"",
+        "env": "\"-rw-r--r-- ADB_MDNS=-\\nADB_MDNS=-\\nADB_MDNS=-\\nADB_MDNS=-\\nADB_MDNS=-\\n\"",
+        "log": "\"-rw-r--r-- []\\n[\\\"-s\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\"]\\n[\\\"connect\\\"]\\n\""
+      }
+    },
+    {
+      "code": 1,
+      "stdout": "\"\"",
+      "stderr": "\"IndexError: list index out of range\"",
+      "traceback": true,
+      "files": {
+        "devstate": "\"-rw------- device\"",
+        "env": "\"-rw-r--r-- ADB_MDNS=-\\nADB_MDNS=-\\nADB_MDNS=-\\nADB_MDNS=-\\nADB_MDNS=-\\nADB_MDNS=-\\n\"",
+        "log": "\"-rw-r--r-- []\\n[\\\"-s\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\"]\\n[\\\"connect\\\"]\\n[\\\"pair\\\", \\\"127.0.0.31:5555\\\"]\\n\""
+      }
+    },
+    {
+      "code": 0,
+      "stdout": "\"\"",
+      "stderr": "\"\"",
+      "files": {
+        "devstate": "\"-rw------- device\"",
+        "env": "\"-rw-r--r-- ADB_MDNS=-\\nADB_MDNS=-\\nADB_MDNS=-\\nADB_MDNS=-\\nADB_MDNS=-\\nADB_MDNS=-\\nADB_MDNS=-\\n\"",
+        "log": "\"-rw-r--r-- []\\n[\\\"-s\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\"]\\n[\\\"connect\\\"]\\n[\\\"pair\\\", \\\"127.0.0.31:5555\\\"]\\n[\\\"mdns\\\"]\\n\""
+      }
+    }
+  ],
+  "too few words, no device": [
+    {
+      "code": 1,
+      "stdout": "\"\"",
+      "stderr": "\"IndexError: list index out of range\"",
+      "traceback": true,
+      "files": {
+        "env": "\"-rw-r--r-- ADB_MDNS=-\\n\"",
+        "log": "\"-rw-r--r-- [\\\"-s\\\"]\\n\""
+      }
+    }
+  ],
+  "too few words, offline": [
+    {
+      "code": 1,
+      "stdout": "\"\"",
+      "stderr": "\"IndexError: list index out of range\"",
+      "traceback": true,
+      "files": {
+        "devstate": "\"-rw------- offline\"",
+        "env": "\"-rw-r--r-- ADB_MDNS=-\\n\"",
+        "log": "\"-rw-r--r-- [\\\"-s\\\"]\\n\""
+      }
+    }
+  ],
+  "unauthorized": [
+    {
+      "code": 1,
+      "stdout": "\"\"",
+      "stderr": "\"error: device unauthorized.\\n\"",
+      "files": {
+        "devstate": "\"-rw------- unauthorized\"",
+        "env": "\"-rw-r--r-- ADB_MDNS=-\\n\"",
+        "log": "\"-rw-r--r-- [\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"x\\\"]\\n\""
+      }
+    }
+  ],
+  "words of every kind": [
+    {
+      "code": 0,
+      "stdout": "\"\"",
+      "stderr": "\"\"",
+      "files": {
+        "devstate": "\"-rw------- device\"",
+        "env": "\"-rw-r--r-- ADB_MDNS=1\\n\"",
+        "log": "\"-rw-r--r-- [\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"input text \\\\\\\"h\\\\u00e9llo\\\\\\\" \u003ca\u003e \u0026 \\\\\\\\b 'c'\\\\t\\\\u0001 \\\\ud83d\\\\ude42 /\\\"]\\n\""
+      }
+    },
+    {
+      "code": 0,
+      "stdout": "\"\"",
+      "stderr": "\"\"",
+      "files": {
+        "devstate": "\"-rw------- device\"",
+        "env": "\"-rw-r--r-- ADB_MDNS=1\\nADB_MDNS=1\\n\"",
+        "log": "\"-rw-r--r-- [\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"input text \\\\\\\"h\\\\u00e9llo\\\\\\\" \u003ca\u003e \u0026 \\\\\\\\b 'c'\\\\t\\\\u0001 \\\\ud83d\\\\ude42 /\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"\\\\udcff\\\\udcfe x\\\"]\\n\""
+      }
+    },
+    {
+      "code": 0,
+      "stdout": "\"\"",
+      "stderr": "\"\"",
+      "files": {
+        "devstate": "\"-rw------- device\"",
+        "env": "\"-rw-r--r-- ADB_MDNS=1\\nADB_MDNS=1\\nADB_MDNS=1\\n\"",
+        "log": "\"-rw-r--r-- [\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"input text \\\\\\\"h\\\\u00e9llo\\\\\\\" \u003ca\u003e \u0026 \\\\\\\\b 'c'\\\\t\\\\u0001 \\\\ud83d\\\\ude42 /\\\"]\\n[\\\"-s\\\", \\\"127.0.0.31:5555\\\", \\\"shell\\\", \\\"\\\\udcff\\\\udcfe x\\\"]\\n[\\\"version\\\"]\\n\""
+      }
+    }
+  ]
+}

@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"image/color"
 	"image/jpeg"
 	"image/png"
 	"io"
@@ -64,7 +65,17 @@ func Decode(data []byte) (*Shot, error) {
 	default:
 		for y := b.Min.Y; y < b.Max.Y; y++ {
 			for x := b.Min.X; x < b.Max.X; x++ {
-				r, g, bl, a := img.At(x, y).RGBA()
+				pixel := img.At(x, y)
+				// Non-premultiplied colors still have RGB when alpha is zero.
+				switch c := pixel.(type) {
+				case color.NRGBA:
+					s.RGB = append(s.RGB, c.R, c.G, c.B)
+					continue
+				case color.NRGBA64:
+					s.RGB = append(s.RGB, byte(c.R>>8), byte(c.G>>8), byte(c.B>>8))
+					continue
+				}
+				r, g, bl, a := pixel.RGBA()
 				// Pillow's convert("RGB") drops alpha without blending
 				if a != 0 && a != 0xffff {
 					r, g, bl = r*0xffff/a, g*0xffff/a, bl*0xffff/a

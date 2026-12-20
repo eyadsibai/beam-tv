@@ -18,6 +18,7 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -41,15 +42,16 @@ type Server struct {
 	Log   func(level, line string)
 	Debug bool // log what the TVs ask for (CAST_DEBUG=1), to see why one won't play something
 
-	headerTime time.Duration // a TV has to send its request's headers in; 10 s when it's 0
-	quietTime  time.Duration // a conversion may say nothing once its TV may have hung up; 30 s when it's 0
+	headerTime time.Duration    // a TV has to send its request's headers in; 10 s when it's 0
+	quietTime  time.Duration    // a conversion may say nothing once its TV may have hung up; 30 s when it's 0
+	now        func() time.Time // the clock what a TV fetched is timed by (the tests'); time.Now when nil
 
 	mu     sync.Mutex
 	doors  map[string]*door // by the address they listen on
 	tvs    map[string]int   // the addresses that may connect, and how many TVs have each
 	sent   map[string]*Sent // by token
 	relays []*relay         // the oldest first
-	inside func()           // closes the door the relays are behind
+	inside func() *door     // releases the door the relays are behind
 }
 
 // door is one listener, shared by those that need its address.
@@ -58,6 +60,15 @@ type door struct {
 	server   *http.Server
 	users    int
 	close    context.CancelFunc // ends doorClosed
+}
+
+// shutdown waits for Accept to end. It must run outside Server.mu, which Accept
+// can need to check whether the connecting TV is admitted.
+func (d *door) shutdown() {
+	if d != nil {
+		d.server.Close()
+		d.close()
+	}
 }
 
 // doorClosed is, in a request's context, the one that's done when the request's door closes. The
@@ -166,22 +177,31 @@ func (s *Server) letTV(facing string, tv []string) (base string, done func(), er
 	}
 	return "http://" + net.JoinHostPort(facing, strconv.Itoa(s.Port)), sync.OnceFunc(func() {
 		s.mu.Lock()
-		defer s.mu.Unlock()
 		for _, ip := range tv {
 			if s.tvs[ip]--; s.tvs[ip] == 0 {
 				delete(s.tvs, ip)
 			}
 		}
-		closeDoor()
+		last := closeDoor()
+		s.mu.Unlock()
+		last.shutdown()
 	}), nil
 }
 
-// open listens on an address, or counts one more user of it. close is called with s.mu held.
-func (s *Server) open(address string) (close func(), err error) {
+// open listens on an address, or counts one more user of it. The release
+// callback runs under s.mu and returns the last user's door for shutdown.
+func (s *Server) open(address string) (release func() *door, err error) {
 	d := s.doors[address]
 	if d == nil {
 		// This address alone, never every one of them
-		l, err := net.Listen("tcp", net.JoinHostPort(address, strconv.Itoa(s.Port)))
+		var l net.Listener
+		var err error
+		if everyAddressToo {
+			err = heldOnEveryAddress(address, s.Port)
+		}
+		if err == nil {
+			l, err = net.Listen("tcp", net.JoinHostPort(address, strconv.Itoa(s.Port)))
+		}
 		if err != nil {
 			return nil, &CannotListen{Address: address, Port: s.Port, Err: err}
 		}
@@ -198,14 +218,64 @@ func (s *Server) open(address string) (close func(), err error) {
 		go d.server.Serve(guarded{l, s})
 	}
 	d.users++
-	return func() {
+	return func() *door {
 		if d.users--; d.users == 0 {
 			delete(s.doors, address)
-			d.listener.Close() // here, and not only when Serve has got as far as knowing it
-			d.server.Close()
-			d.close()
+			// Free the port before another caller can try to open the same address.
+			d.listener.Close()
+			return d
 		}
+		return nil
 	}, nil
+}
+
+// everyAddressToo is whether a door looks first for another program that listens on every
+// address with its port. macOS lets a listener with SO_REUSEADDR, as Go's always are, have one
+// address while another program has them all: the TV's connections there would come here, and
+// neither would say a word. Linux refuses it itself, and there the look would find a door of
+// this server's on another address.
+var everyAddressToo = runtime.GOOS == "darwin"
+
+// lookAgainAfter is how long a look that found the port taken waits to look once more: another
+// program's look holds it for a moment too, and a listener is still there.
+var lookAgainAfter = 20 * time.Millisecond
+
+// heldOnEveryAddress is EADDRINUSE when another program listens on every address of address's
+// kind (IPv4 or IPv6) with the port: what binding a socket there says, with
+// SO_REUSEADDR as the listener would have it, so that a connection that's still closing isn't in
+// the way. Nothing is listened on. An error that doesn't tell is none: listening says it then.
+func heldOnEveryAddress(address string, port int) error {
+	ip, err := netip.ParseAddr(address)
+	if err != nil {
+		return nil
+	}
+	family, all := syscall.AF_INET, syscall.Sockaddr(&syscall.SockaddrInet4{Port: port})
+	if ip = ip.Unmap(); ip.Is6() {
+		family, all = syscall.AF_INET6, &syscall.SockaddrInet6{Port: port}
+	}
+	syscall.ForkLock.RLock() // as the net package does: not to be passed to a program started meanwhile
+	fd, err := syscall.Socket(family, syscall.SOCK_STREAM, 0)
+	if err == nil {
+		syscall.CloseOnExec(fd)
+	}
+	syscall.ForkLock.RUnlock()
+	if err != nil {
+		return nil
+	}
+	defer syscall.Close(fd)
+	if syscall.SetsockoptInt(fd, syscall.SOL_SOCKET, syscall.SO_REUSEADDR, 1) != nil ||
+		family == syscall.AF_INET6 && syscall.SetsockoptInt(fd, syscall.IPPROTO_IPV6, syscall.IPV6_V6ONLY, 1) != nil {
+		return nil
+	}
+	err = syscall.Bind(fd, all)
+	if errors.Is(err, syscall.EADDRINUSE) {
+		time.Sleep(lookAgainAfter)
+		err = syscall.Bind(fd, all) // a failed bind leaves the socket as it was
+	}
+	if errors.Is(err, syscall.EADDRINUSE) {
+		return os.NewSyscallError("bind", err)
+	}
+	return nil
 }
 
 // plainIP is an address as a connection's is written: an IPv4 one never as IPv6, and no zone.
@@ -238,6 +308,74 @@ type Sent struct {
 	end    context.CancelFunc
 	done   atomic.Bool
 	failed atomic.Bool
+
+	mu      sync.Mutex
+	fetches map[string]*Fetch // of a conversion, by the address of the TV that fetched it
+}
+
+// Fetch counts all bytes received and tracks the most recent continuous run of reads.
+type Fetch struct {
+	Bytes       int64
+	First, Last time.Time // first and last parts of that run
+}
+
+// Fetched counts bytes across the requested addresses (all, when none are given).
+// For timing, it takes the newest sustained run from one address.
+func (v *Sent) Fetched(ips ...string) (f Fetch) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	for ip, one := range v.fetches {
+		if len(ips) > 0 && !slices.Contains(ips, ip) {
+			continue
+		}
+		f.Bytes += one.Bytes
+		if one.Last.Sub(one.First) >= flowFor && one.Last.After(f.Last) {
+			f.First, f.Last = one.First, one.Last
+		}
+	}
+	return f
+}
+
+// took notes that the TV at this address has taken n more bytes of it.
+func (v *Sent) took(from string, n int) {
+	if n <= 0 {
+		return
+	}
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	now := v.server.clock()
+	if v.fetches == nil {
+		v.fetches = map[string]*Fetch{}
+	}
+	f := v.fetches[from]
+	if f == nil {
+		f = &Fetch{First: now}
+		v.fetches[from] = f
+	} else if now.Sub(f.Last) > flowGap {
+		f.First = now
+	}
+	f.Bytes, f.Last = f.Bytes+int64(n), now
+}
+
+// flowing: a TV that has taken the conversion for a while, and still takes more, plays it, as a
+// TV only takes what it has room for. (One that fills its buffer and plays nothing stops taking
+// any.) For a TV that never says that it plays (an LG, given a 4K one).
+func (f Fetch) flowing(now time.Time) bool {
+	return f.Last.Sub(f.First) >= flowFor && now.Sub(f.Last) <= flowGap
+}
+
+// How long a TV takes a conversion for before that says it plays it, and the longest it may take
+// nothing in between
+const (
+	flowFor = 15 * time.Second
+	flowGap = 3 * time.Second
+)
+
+func (s *Server) clock() time.Time {
+	if s.now != nil {
+		return s.now()
+	}
+	return time.Now()
 }
 
 // Send makes something fetchable, at an address of its own.
@@ -344,12 +482,14 @@ func (s *Server) addRelays(media []Media, page *Page) ([]string, error) {
 // them closes.
 func (s *Server) ForgetRelays() {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	s.relays = nil
+	var last *door
 	if s.inside != nil {
-		s.inside()
+		last = s.inside()
 		s.inside = nil
 	}
+	s.mu.Unlock()
+	last.shutdown()
 }
 
 // Refused is why some of the link's media wasn't fetched, nil when nothing was refused.
@@ -617,7 +757,7 @@ func (v *Sent) serveStream(w http.ResponseWriter, r *http.Request, from string, 
 		defer context.AfterFunc(closed, end)()
 	}
 	log := v.server.log
-	to := &watched{ResponseWriter: w}
+	to := &watched{ResponseWriter: w, took: func(n int) { v.took(from, n) }}
 	// Once the TV has shut its side it may have hung up, which shows only when something is sent
 	// to it. ffmpeg may have nothing to send for as long as it likes (a server that doesn't
 	// answer), so then it has some time to say something
@@ -625,17 +765,17 @@ func (v *Sent) serveStream(w http.ResponseWriter, r *http.Request, from string, 
 		shut := time.Now().UnixNano()
 		quiet := cmp.Or(v.server.quietTime, 30*time.Second)
 		for ctx.Err() == nil {
-			since := time.Duration(0)
-			if last := to.last.Load(); last != sending {
-				since = time.Since(time.Unix(0, max(last, shut)))
-			}
-			if since >= quiet {
+			wait, expired := to.quietDelay(to.last.Load(), shut, quiet)
+			if expired {
 				end()
 				return
 			}
+			if wait == 0 { // a newer write won; observe it before waiting
+				continue
+			}
 			select {
 			case <-ctx.Done():
-			case <-time.After(quiet - since):
+			case <-time.After(wait):
 			}
 		}
 	})()
@@ -672,19 +812,46 @@ func (v *Sent) serveStream(w http.ResponseWriter, r *http.Request, from string, 
 // watched notes when something was last sent to a TV.
 type watched struct {
 	http.ResponseWriter
-	last atomic.Int64 // or sending
+	last atomic.Int64 // a Unix timestamp, sending or quietExpired
+	took func(n int)  // for each part the TV has taken
 }
 
 // sending is while the TV takes what it's sent, which can be long when it's paused. One that has
 // gone makes the sending fail, so it needs no time limit.
-const sending = math.MaxInt64
+const (
+	sending      = math.MaxInt64
+	quietExpired = math.MinInt64
+)
+
+func (w *watched) quietDelay(last, shut int64, quiet time.Duration) (time.Duration, bool) {
+	if last == sending {
+		return quiet, false
+	}
+	if since := time.Since(time.Unix(0, max(last, shut))); since < quiet {
+		return quiet - since, false
+	}
+	// Claim expiration only for the observed idle period, before the
+	// converter can begin another write. Otherwise observe its newer state.
+	return 0, w.last.CompareAndSwap(last, quietExpired)
+}
 
 func (w *watched) Write(p []byte) (int, error) {
-	w.last.Store(sending)
+	for {
+		last := w.last.Load()
+		if last == quietExpired {
+			return 0, errHungUp
+		}
+		if w.last.CompareAndSwap(last, sending) {
+			break
+		}
+	}
 	defer func() { w.last.Store(time.Now().UnixNano()) }()
 	n, err := w.ResponseWriter.Write(p)
 	if err == nil {
 		err = http.NewResponseController(w.ResponseWriter).Flush()
+	}
+	if err == nil && w.took != nil {
+		w.took(n)
 	}
 	return n, err
 }

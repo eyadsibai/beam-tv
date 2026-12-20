@@ -27,11 +27,11 @@ func TestSearchErrorsKeepTheSearchOut(t *testing.T) {
 	}
 	t.Setenv("PATH", dir)
 	var out strings.Builder
-	err := Search("  rain   s3cret ", 15, &out)
+	err := Search(t.Context(), "  rain   s3cret ", 15, &out)
 	if err == nil || err.Error() != `ERROR: query "the search" via the link` || out.Len() != 0 {
 		t.Errorf("%v %q", err, out.String())
 	}
-	if err := Search("https://youtu.be/x?s3cret", 15, &out); err != ErrLink {
+	if err := Search(t.Context(), "https://youtu.be/x?s3cret", 15, &out); err != ErrLink {
 		t.Errorf("a link: %v", err)
 	}
 }
@@ -103,6 +103,61 @@ func TestSearchError(t *testing.T) {
 	}
 }
 
+// İ (U+0130) and ı (U+0131) are cases of i, as Python's re.IGNORECASE has them: in the
+// search, in the text, in its URL-encoded forms, and in a link's scheme (#345's review).
+func TestSearchErrorDottedAndDotlessI(t *testing.T) {
+	for _, c := range []struct{ err, query, want string }{
+		{"ERROR: İSTANBUL failed", "istanbul", "ERROR: the search failed"},
+		{"ERROR: ıstanbul failed", "ISTANBUL", "ERROR: the search failed"},
+		{"ERROR: x İSTANBUL://y", "istanbul", "ERROR: x the link"},
+		{"ERROR: istanbul and ISTANBUL", "İstanbul", "ERROR: the search and the search"},
+		{"a+İ a%20ı", "a i", "the search the search"},
+		{"ERROR: x İSTANBUL://y", "cats", "ERROR: x the link"},
+		{"ERROR: aİb://y", "cats", "ERROR: the link"},
+	} {
+		if got := searchError(c.err, c.query); got != c.want {
+			t.Errorf("searchError(%q, %q) = %q, want %q", c.err, c.query, got, c.want)
+		}
+	}
+}
+
+// A line about the search is left out whatever case its i's are in. Python's str.lower made
+// İ two letters (i and a dot), so it kept such lines; Go leaves them out.
+func TestHideSearchDottedAndDotlessI(t *testing.T) {
+	for _, c := range []struct{ text, query, want string }{
+		{"ERROR: İSTANBUL failed\nok", "istanbul", "(a line about the search, left out)\nok"},
+		{"ERROR: ıstanbul failed", "ISTANBUL", "(a line about the search, left out)"},
+		{"ERROR: istanbul failed", "İstanbul", "(a line about the search, left out)"},
+		{"ERROR: x İSTANBUL://y", "cats", "ERROR: x the link"},
+		{"ERROR: kept", "istanbul", "ERROR: kept"},
+	} {
+		if got := hideSearch(c.text, c.query); got != c.want {
+			t.Errorf("hideSearch(%q, %q) = %q, want %q", c.text, c.query, got, c.want)
+		}
+	}
+}
+
+// The search is written out only as a whole word, and for that İ, ı, ſ and K (the Kelvin
+// sign) are letters, as Python's [A-Za-z0-9] has them under re.IGNORECASE: otherwise a match
+// that starts after one takes the place of the one Python makes, and leaves another form of
+// the search in the text (#345's review fuzz).
+func TestNameNoSearchWordEdges(t *testing.T) {
+	for _, c := range []struct{ text, query, want string }{
+		{"İkILO+kilo%20KİLO kılo", "kILO kilo", "İkILO+the search kılo"},
+		{"İstanbul", "stanbul", "İstanbul"},
+		{"ſcats ıcats catsK catsİ écats", "cats", "ſcats ıcats catsK catsİ éthe search"},
+		// Whether an edge is checked at all goes by the search's own letter there, an ASCII
+		// letter or digit only, as tvcommon's _search_pattern has it
+		{"éi- İi i", "ı", "éthe search- the searchthe search the search"},
+		{"1ı.y/z", "İ", "1the search.y/z"},
+		{" İI+ı%20SİGMa%20iI+I SıGMA", "ıI+I SIGMa", " the search%20the search"},
+	} {
+		if got := nameNoSearch(c.text, c.query); got != c.want {
+			t.Errorf("nameNoSearch(%q, %q) = %q, want %q", c.text, c.query, got, c.want)
+		}
+	}
+}
+
 func TestHideSearch(t *testing.T) {
 	for _, c := range []struct{ text, query string }{
 		{"ERROR: no results for ŞAHİD+cats\nERROR: done", "ŞAHİD cats"},
@@ -115,5 +170,30 @@ func TestHideSearch(t *testing.T) {
 		if want := "(a line about the search, left out)\nERROR: done"; got != want {
 			t.Errorf("hideSearch(%q, %q) = %q, want %q", c.text, c.query, got, want)
 		}
+	}
+}
+
+// These original log cases combine the search, encoded queries, and a different
+// private link in one multiline tool failure.
+func TestRetiredLogSearchFixtures(t *testing.T) {
+	const link = "https://www.youtube.com/watch?v=dQw4w9WgXcQ&token=s3cretT0ken"
+	text := "[youtube:search] Downloading page 1\n" +
+		"ERROR: [youtube] 'Cats  And Dogs' query failed\n" +
+		"ERROR: no results for cats%20and%20dogs\n" +
+		"WARNING: ytsearch15 took long\n" +
+		"ERROR: Unsupported URL: " + link + "\nERROR: unable to download"
+	const hidden = "(a line about the search, left out)"
+	want := strings.Repeat(hidden+"\n", 4) + "ERROR: Unsupported URL: the link\nERROR: unable to download"
+	if got := hideSearch(text, " cats and   dogs "); got != want {
+		t.Errorf("hideSearch returned %q, want %q", got, want)
+	}
+	text = "ERROR: no results for cats https://example.test/x\nERROR: done"
+	if got := hideSearch(text, "cats https://example.test/x"); got != hidden+"\nERROR: done" {
+		t.Errorf("hideSearch with link in query = %q", got)
+	}
+	const original = "no results for CATS  and Dogs at cats%20and%20dogs, cats+and+dogs"
+	const redacted = "no results for the search at the search, the search"
+	if got := nameNoSearch(original, " cats and dogs "); got != redacted {
+		t.Errorf("nameNoSearch = %q, want %q", got, redacted)
 	}
 }

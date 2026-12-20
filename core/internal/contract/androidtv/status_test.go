@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/eyadsibai/beam-tv/core/internal/contract"
 	"github.com/eyadsibai/beam-tv/core/internal/sim/atvremote"
 )
 
@@ -194,7 +195,7 @@ func (h *home) statusJSON(host string, tv ...field) string {
 	for _, f := range tv {
 		want = want.set(f.k, f.v)
 	}
-	return jq(obj{{"tv", want}, {"speaker", noSpeaker()}, {"screen", obj{}}, {"setup", obj{{"configured", true}}},
+	return jq(obj{{"tv", want}, {"speaker", noSpeaker()}, {"screen", contract.InactiveScreenJSON()}, {"setup", obj{{"configured", true}}},
 		{"tvs", []obj{{{"id", "living"}, {"kind", "androidtv"}, {"host", cmpOr(host, h.host)}, {"speaker", ""},
 			{"sonos", ""}, {"current", true}, {"sleep_at", nil}, {"sleep_in", nil}}}},
 		{"speakers", []any{}}, {"scenes", []any{}}, {"sonos", noSpeaker()}})

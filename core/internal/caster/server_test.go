@@ -2,6 +2,7 @@ package caster
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -36,6 +37,116 @@ func listens(address string) bool {
 		c.Close()
 	}
 	return err == nil
+}
+
+type doorListener struct {
+	accept func() (net.Conn, error)
+	close  func()
+}
+
+func (l doorListener) Accept() (net.Conn, error) { return l.accept() }
+func (l doorListener) Close() error              { l.close(); return nil }
+func (l doorListener) Addr() net.Addr            { return &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)} }
+
+// Close waits for Accept to return. An admission check in Accept must be able to
+// take the caster lock while the HTTP server is closing.
+func TestClosingADoorLetsAdmissionFinish(t *testing.T) {
+	for _, name := range []string{"tv", "relay"} {
+		t.Run(name, func(t *testing.T) {
+			const facing, tv = "127.0.0.1", "127.0.0.2"
+			s := &Server{}
+			accepting := make(chan struct{})
+			closingHTTP := make(chan struct{})
+			rawClosed := make(chan struct{})
+			unlocked := make(chan bool, 1)
+			closeRaw := sync.OnceFunc(func() { close(rawClosed) })
+			closeHTTP := sync.OnceFunc(func() { close(closingHTTP) })
+			t.Cleanup(closeHTTP)
+			ended, cancel := context.WithCancel(context.Background())
+			t.Cleanup(cancel)
+			d := &door{listener: doorListener{close: closeRaw}, server: &http.Server{Handler: s}, close: cancel}
+			s.doors = map[string]*door{facing: d}
+			var done func()
+			var err error
+			if name == "tv" {
+				_, done, err = s.Open(facing, []string{tv})
+				if !s.admits(tv) {
+					t.Fatal("the TV was not admitted")
+				}
+			} else {
+				_, err = s.Relay(nil, nil)
+				done = s.ForgetRelays
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			l := doorListener{close: closeHTTP, accept: func() (net.Conn, error) {
+				close(accepting)
+				<-closingHTTP
+				// Probe without getting the test stuck on the old lock cycle.
+				available := s.mu.TryLock()
+				if available {
+					s.mu.Unlock()
+					s.admits(tv)
+				}
+				unlocked <- available
+				return nil, net.ErrClosed
+			}}
+			go d.server.Serve(guarded{l, s})
+			select {
+			case <-accepting:
+			case <-time.After(5 * time.Second):
+				t.Fatal("the HTTP server did not enter Accept")
+			}
+			done()
+			select {
+			case available := <-unlocked:
+				if !available {
+					t.Error("the caster lock was held while the HTTP server waited for Accept")
+				}
+			default:
+				t.Error("shutdown did not wait for the HTTP server")
+			}
+			select {
+			case <-rawClosed:
+			default:
+				t.Error("the listener was left open")
+			}
+			if ended.Err() == nil || len(s.doors) != 0 || s.admits(tv) {
+				t.Error("the door or admission was left active")
+			}
+		})
+	}
+}
+
+func TestStreamReadsAfterAStallNeedANewFlowWindow(t *testing.T) {
+	const tv = "127.0.0.1"
+	now := time.Unix(1, 0)
+	video := Sent{server: &Server{now: func() time.Time { return now }}}
+	video.took(tv, 128)
+
+	now = now.Add(flowFor + flowGap)
+	video.took(tv, 128)
+	if video.Fetched(tv).flowing(now) {
+		t.Error("one read after a stall counted as continuous playback")
+	}
+
+	wantBytes := int64(256)
+	for elapsed := time.Second; elapsed <= flowFor; elapsed += time.Second {
+		now = now.Add(time.Second)
+		video.took(tv, 128)
+		wantBytes += 128
+	}
+	fetched := video.Fetched(tv)
+	if !fetched.flowing(now) {
+		t.Error("sustained reads after the stall did not count as playback")
+	}
+	if elapsed := now.Sub(fetched.First); elapsed != flowFor {
+		t.Errorf("playback clock includes the stall: got %v, want %v", elapsed, flowFor)
+	}
+	if fetched.Bytes != wantBytes {
+		t.Errorf("fetched %d bytes, want %d including the read before the stall", fetched.Bytes, wantBytes)
+	}
 }
 
 // The server listens at the address it's given, and no other, until the last TV there is done.
@@ -131,6 +242,134 @@ func TestAnAddressItCantListenOn(t *testing.T) {
 	}
 	if _, err := s.Relay([]Media{{URL: "http://x/"}}, nil); !errors.As(err, &cant) || len(s.relays) != 0 {
 		t.Error("the relay: ", err)
+	}
+}
+
+// Another program that listens on every address with the port, as Python's servers do. macOS
+// lets Go's listener (SO_REUSEADDR) have one of them all the same, and the TV's connections there
+// with it: on a Mac, test_its_port_is_taken saw the video play.
+func TestAPortHeldOnEveryAddress(t *testing.T) {
+	look(t, true)
+	for _, n := range []struct{ network, all, one string }{{"tcp4", "0.0.0.0", "127.0.0.1"}, {"tcp6", "::", "::1"}} {
+		l, err := net.Listen(n.network, net.JoinHostPort(n.all, "0"))
+		if err != nil {
+			t.Log(n.network, err) // no IPv6 here
+			continue
+		}
+		port := l.Addr().(*net.TCPAddr).Port
+		if err := heldOnEveryAddress(n.one, port); !errors.Is(err, syscall.EADDRINUSE) {
+			t.Errorf("%s: %v", n.all, err)
+		}
+		s := &Server{Port: port}
+		_, _, err = s.Open(n.one, []string{"192.0.2.7"})
+		var cant *CannotListen
+		if !errors.As(err, &cant) || !errors.Is(err, syscall.EADDRINUSE) || cant.Address != n.one || len(s.doors) != 0 {
+			t.Errorf("%s: %v", n.one, err)
+		}
+		// A connection this end closed first: it stays a while, in the way of a socket without
+		// SO_REUSEADDR
+		c, err := net.Dial(n.network, net.JoinHostPort(n.one, strconv.Itoa(port)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		ours, err := l.Accept()
+		if err != nil {
+			t.Fatal(err)
+		}
+		ours.Close()
+		io.Copy(io.Discard, c)
+		c.Close()
+		l.Close()
+		if err := heldOnEveryAddress(n.one, port); err != nil {
+			t.Errorf("%s once it's free: %v", n.one, err)
+		}
+	}
+	// Nothing to tell from
+	if err := heldOnEveryAddress("not an address", 1); err != nil {
+		t.Error(err)
+	}
+}
+
+// look has a door look at every address first, or not, for the test.
+func look(t *testing.T, does bool) {
+	was := everyAddressToo
+	everyAddressToo = does
+	t.Cleanup(func() { everyAddressToo = was })
+}
+
+// What another's look holds for a moment, bound and not listening: it isn't in the way.
+func TestAnotherLookAtEveryAddress(t *testing.T) {
+	was := lookAgainAfter
+	defer func() { lookAgainAfter = was }()
+	// Ask the kernel for a port on the wildcard socket itself. A port that
+	// was free on 127.0.0.1 can already be in use on another interface, or
+	// another test can take it between closing a listener and this bind.
+	syscall.ForkLock.RLock()
+	fd, err := syscall.Socket(syscall.AF_INET, syscall.SOCK_STREAM, 0)
+	if err == nil {
+		syscall.CloseOnExec(fd)
+	}
+	syscall.ForkLock.RUnlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	release := sync.OnceFunc(func() { syscall.Close(fd) })
+	defer release()
+	if err := syscall.Bind(fd, &syscall.SockaddrInet4{Port: 0}); err != nil { // no SO_REUSEADDR: in the way on Linux too
+		t.Fatal(err)
+	}
+	at, err := syscall.Getsockname(fd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := at.(*syscall.SockaddrInet4).Port
+	// Check that the chosen port is actually held before relinquishing it.
+	lookAgainAfter = 0
+	if err := heldOnEveryAddress("127.0.0.1", port); !errors.Is(err, syscall.EADDRINUSE) {
+		t.Fatalf("the other look wasn't in the way: %v", err)
+	}
+	lookAgainAfter = 500 * time.Millisecond // ten times what the other holds it for
+	closed := make(chan struct{})
+	go func() {
+		defer close(closed)
+		time.Sleep(50 * time.Millisecond)
+		release()
+	}()
+	err = heldOnEveryAddress("127.0.0.1", port)
+	<-closed
+	if err != nil {
+		t.Error(err)
+	}
+}
+
+// A TV on this computer and one on the network: two doors with one port, on 127.0.0.1 and the
+// computer's own address. A look at every address that found its own doors would refuse every
+// cast but the first.
+func TestTwoDoorsOnOnePort(t *testing.T) {
+	var lan string
+	if addrs, err := net.InterfaceAddrs(); err == nil {
+		for _, a := range addrs {
+			if ip, ok := a.(*net.IPNet); ok && ip.IP.To4() != nil && !ip.IP.IsLoopback() && !ip.IP.IsLinkLocalUnicast() {
+				lan = ip.IP.String()
+				break
+			}
+		}
+	}
+	if lan == "" && runtime.GOOS == "linux" {
+		lan = "127.0.0.2" // another address all the same: all of 127/8 is the loopback's there
+	} else if lan == "" {
+		t.Skip("no address but the loopback one")
+	}
+	s := &Server{Port: freePort(t)}
+	for _, a := range []string{"127.0.0.1", lan} {
+		_, done, err := s.Open(a, []string{"192.0.2.7"})
+		if err != nil {
+			t.Fatal(a, ": ", err)
+		}
+		defer done()
+		if !listens(net.JoinHostPort(a, strconv.Itoa(s.Port))) {
+			t.Error(a, ": it doesn't listen")
+		}
 	}
 }
 
@@ -398,20 +637,46 @@ func TestAConversionForATVThatShutItsSide(t *testing.T) {
 
 // Nor one that shut its side and is paused: what it's sent waits, for as long as it likes.
 func TestAPausedTVThatShutItsSide(t *testing.T) {
-	tools(t, map[string]string{"ffmpeg": `printf %030000000d 0; echo end`})
+	dir, _ := tools(t, map[string]string{"ffmpeg": `printf %026000000d 0
+while [ ! -e "${0%/*}/resume" ]; do read -r -t 0.02 x <> <(:) || :; done
+printf %04000000d 0; echo end`})
 	v := &Sent{Convert: conversion(false)}
+	// Exercise the production quiet budget with a real conversion. The
+	// short quiet-expiry and active-write decisions are tested separately.
 	s, _, _ := serving(t, v)
-	s.quietTime = 200 * time.Millisecond
-	conn, err := net.Dial("tcp", "127.0.0.1:"+strconv.Itoa(s.Port))
+	conn, err := net.DialTimeout("tcp", "127.0.0.1:"+strconv.Itoa(s.Port), 5*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer conn.Close()
-	io.WriteString(conn, "GET "+v.StreamPath(0, 1)+" HTTP/1.1\r\nHost: x\r\n\r\n")
-	conn.(*net.TCPConn).CloseWrite()
+	if err := conn.SetDeadline(time.Now().Add(20 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.WriteString(conn, "GET "+v.StreamPath(0, 1)+" HTTP/1.1\r\nHost: x\r\n\r\n"); err != nil {
+		t.Fatal(err)
+	}
+	if err := conn.(*net.TCPConn).CloseWrite(); err != nil {
+		t.Fatal(err)
+	}
 	time.Sleep(time.Second)
-	if got, err := io.ReadAll(conn); err != nil || len(got) < 30000000 || !strings.HasSuffix(string(got), "end\n") {
-		t.Errorf("%d bytes, %v", len(got), err)
+	r := bufio.NewReader(conn)
+	for line := ""; line != "\r\n"; { // past the headers, to the video's first byte
+		if line, err = r.ReadString('\n'); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n, err := io.CopyN(io.Discard, r, 26000000); err != nil {
+		t.Fatalf("first part: %d bytes, %v", n, err)
+	}
+	// A healthy conversion can temporarily produce nothing between chunks,
+	// e.g. if descheduled on a busy runner. Hold a real producer gap before
+	// allowing the remaining bytes, independently of TCP backpressure.
+	time.Sleep(350 * time.Millisecond)
+	if err := os.WriteFile(filepath.Join(dir, "resume"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := io.ReadAll(r); err != nil || len(got) != 4000004 || !strings.HasSuffix(string(got), "end\n") || !v.Done() {
+		t.Errorf("%d resumed bytes, %v, conversion done %v", len(got), err, v.Done())
 	}
 }
 
@@ -589,5 +854,90 @@ func TestTheEndOfWhatFFmpegSaid(t *testing.T) {
 func TestSecretsAreRandom(t *testing.T) {
 	if a, b := secret(12), secret(12); a == b || len(a) != 16 {
 		t.Error(a, b)
+	}
+}
+
+// A watcher can observe an expired idle timestamp just before the converter
+// starts another write. Hold the actual ResponseWriter at a barrier, so the
+// stale observation is used while a new write is in flight or has completed.
+type pausedStreamWriter struct {
+	*httptest.ResponseRecorder
+	entered, resume chan struct{}
+}
+
+func (w pausedStreamWriter) Write(p []byte) (int, error) {
+	close(w.entered)
+	<-w.resume
+	return w.ResponseRecorder.Write(p)
+}
+
+func TestAQuietExpiryCannotCancelAResumedWrite(t *testing.T) {
+	const quiet = time.Hour
+	shut := time.Now().Add(-2 * quiet).UnixNano()
+	for _, completed := range []bool{false, true} {
+		name := "while sending"
+		if completed {
+			name = "after another write"
+		}
+		t.Run(name, func(t *testing.T) {
+			writer := pausedStreamWriter{httptest.NewRecorder(), make(chan struct{}), make(chan struct{})}
+			to := &watched{ResponseWriter: writer}
+			to.last.Store(shut)
+			observed := to.last.Load() // what the watcher saw before the converter resumed
+			finished := make(chan error, 1)
+			resumed := sync.OnceFunc(func() { close(writer.resume) })
+			defer resumed()
+			go func() {
+				_, err := to.Write([]byte("video"))
+				finished <- err
+			}()
+			select {
+			case <-writer.entered:
+			case <-time.After(5 * time.Second):
+				t.Fatal("the converter did not start writing")
+			}
+			waitForWrite := func() {
+				t.Helper()
+				select {
+				case err := <-finished:
+					if err != nil {
+						t.Fatal(err)
+					}
+				case <-time.After(5 * time.Second):
+					t.Fatal("the converter did not finish writing")
+				}
+			}
+			if completed {
+				resumed()
+				waitForWrite()
+			}
+			if _, expired := to.quietDelay(observed, shut, quiet); expired {
+				t.Error("the stale idle observation would cancel a resumed stream")
+			}
+			if wait, expired := to.quietDelay(to.last.Load(), shut, quiet); expired || wait <= 0 || (!completed && wait != quiet) {
+				t.Errorf("the new observation should wait, got %s, expired %v", wait, expired)
+			}
+			if !completed {
+				resumed()
+				waitForWrite()
+			}
+			if got := writer.Body.String(); got != "video" {
+				t.Errorf("converter wrote %q", got)
+			}
+		})
+	}
+}
+
+func TestAQuietExpiryPreventsANewWrite(t *testing.T) {
+	const quiet = time.Hour
+	shut := time.Now().Add(-2 * quiet).UnixNano()
+	writer := httptest.NewRecorder()
+	to := &watched{ResponseWriter: writer}
+	to.last.Store(shut)
+	if _, expired := to.quietDelay(to.last.Load(), shut, quiet); !expired {
+		t.Fatal("an abandoned stream never expires")
+	}
+	if n, err := to.Write([]byte("video")); n != 0 || !errors.Is(err, errHungUp) || writer.Body.Len() != 0 {
+		t.Errorf("expired stream started another write: %d bytes, %v, body %q", n, err, writer.Body.String())
 	}
 }

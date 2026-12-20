@@ -12,7 +12,7 @@ import (
 //
 //   - every search and the mDNS question go out at least twice, by multicast and to each
 //     address, the second more than deaf after the first and within a second of it;
-//   - it reads the answers from its first request on, while it still sends;
+//   - an answer to the first request counts, even if later requests go unanswered;
 //   - it goes on listening for at least 3 s after its first request, and 1.7 s after its last.
 //
 // What the lab can't show is internal/shared/discover's own tests' (the package's comment).
@@ -28,7 +28,7 @@ func deafTo(way string) func(*contract.Device) {
 }
 
 func TestAsksAgain_EveryRequestIsSentAgain(t *testing.T) {
-	h := newHome(t, goDoes)
+	h := newHome(t)
 	_, heard := h.discover(bravia, chromecast)
 	for _, how := range []string{"multicast", "unicast"} {
 		for _, st := range []string{renderer, webos, samsung, heos} {
@@ -55,7 +55,7 @@ func TestAsksAgain_EveryRequestIsSentAgain(t *testing.T) {
 }
 
 func TestAsksAgain_TheFirstOfEachRequestLost(t *testing.T) {
-	h := newHome(t, goDoes)
+	h := newHome(t)
 	got, heard := h.discover(with(bravia, deafTo("")), with(chromecast, deafTo("")))
 	want(t, got, both())
 	if !hows(heard["192.0.2.9"].SSDP)["lost multicast"] { // the first was lost
@@ -71,7 +71,7 @@ func TestAsksAgain_TheFirstOfEachRequestLost(t *testing.T) {
 }
 
 func TestAsksAgain_TheFirstLostByADeviceThatHearsOneWayOnly(t *testing.T) {
-	h := newHome(t, goDoes)
+	h := newHome(t)
 	// Behind a firewall on this computer, only what's sent to a device's own address is answered
 	for _, way := range []string{"unicast", "multicast"} {
 		got, _ := h.discover(with(bravia, deafTo(way)), with(chromecast, deafTo(way)))
@@ -80,25 +80,22 @@ func TestAsksAgain_TheFirstLostByADeviceThatHearsOneWayOnly(t *testing.T) {
 }
 
 func TestAsksAgain_TheFirstLostAndTheNextAnsweredLate(t *testing.T) {
-	h := newHome(t, goDoes)
+	h := newHome(t)
 	got, _ := h.discover(with(with(bravia, deafTo("")), late(1.5)), with(with(chromecast, deafTo("")), late(1.5)))
 	want(t, got, both())
 }
 
 func TestAsksAgain_AnAnswerThatComesVeryLate(t *testing.T) {
-	h := newHome(t, goDoes)
+	h := newHome(t)
 	got, _ := h.discover(with(bravia, late(2.8)), with(chromecast, late(2.8)))
 	want(t, got, both())
 }
 
-func TestAsksAgain_ItReadsWhileItStillSends(t *testing.T) {
-	h := newHome(t, goDoes)
-	// Another device's answers fill the socket's buffer at once, and these two answer just
-	// after, only the first time they're asked: read after the last request, both are lost
-	busy := upnp("192.0.2.20", renderer, page(""), func(d *contract.Device) {
-		d.MDNS, d.Fill, d.Once = [][]byte{cast{caps: "2052"}.answer()}, true, true
-	})
+func TestAsksAgain_TheFirstAnswerCounts(t *testing.T) {
+	h := newHome(t)
+	// The sweep's own test checks when Beam reads, against the next request.
+	// Here the devices answer early and don't answer retries.
 	once := func(d *contract.Device) { d.Late, d.Once = 150*ms, true }
-	got, _ := h.discover(busy, with(bravia, once), with(chromecast, once))
+	got, _ := h.discover(with(bravia, once), with(chromecast, once))
 	want(t, got, both())
 }

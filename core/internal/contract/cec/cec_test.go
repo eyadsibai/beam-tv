@@ -43,12 +43,14 @@ const (
 		"use vol up and vol down\n"
 	cantOpen = ". Is it plugged in, and can you use it? (your user needs to be in the group that owns /dev/cec* or " +
 		"the USB adapter, often video, uucp or dialout); is another program (Kodi, say) using it? See: beam adapters\n"
-	noAdapter = "cectv: no HDMI-CEC adapter found" + cantOpen
-	busy      = "cectv: the adapter is busy (another Beam command is using it); try again\n"
-	turnedOn  = "asked the TV to turn on\n"
-	turnedOff = "asked the TV to go to standby\n"
-	usb       = "/dev/ttyACM0     Pulse-Eight USB-CEC Adapter\n"
-	usbJSON   = `[{"com_port": "/dev/ttyACM0", "vendor_id": "2548", "product_id": "1002", ` +
+	noAdapter       = "cectv: no HDMI-CEC adapter found" + cantOpen
+	detectedAdapter = "cectv: couldn't open the detected HDMI-CEC adapter" + cantOpen
+	unknownAdapter  = "cectv: couldn't open an HDMI-CEC adapter" + cantOpen
+	busy            = "cectv: the adapter is busy (another Beam command is using it); try again\n"
+	turnedOn        = "asked the TV to turn on\n"
+	turnedOff       = "asked the TV to go to standby\n"
+	usb             = "/dev/ttyACM0     Pulse-Eight USB-CEC Adapter\n"
+	usbJSON         = `[{"com_port": "/dev/ttyACM0", "vendor_id": "2548", "product_id": "1002", ` +
 		`"firmware_version": "12", "type": "Pulse-Eight USB-CEC Adapter"}]` + "\n"
 	noneFound = "no HDMI-CEC adapter found (beam adapters lists /dev/cec* and USB-CEC adapters)\n"
 
@@ -67,8 +69,7 @@ var (
 // home is a home whose TV is the stand-in's.
 type home struct {
 	*contract.Home
-	t    *testing.T
-	bash bool // a test of the bash beam, whatever BEAM_IMPL says
+	t *testing.T
 }
 
 // newTV is a home whose only TV is HDMI-CEC, on this adapter ("auto", and any options).
@@ -189,15 +190,6 @@ func (h *home) wantUntouched() {
 	}
 }
 
-// wantCoreRuns checks what beam-core was run with. In Go it's the Go beam, then whatever the
-// bash beam has it do of what's handed back; otherwise only the latter.
-func (h *home) wantCoreRuns(runs ...string) {
-	h.t.Helper()
-	if got := h.CoreRuns(); !slices.Equal(got, runs) {
-		h.t.Errorf("beam-core ran as %q, want %q", got, runs)
-	}
-}
-
 // forget empties cec-client's log: what comes is checked on its own.
 func (h *home) forget() {
 	h.t.Helper()
@@ -214,14 +206,6 @@ func (h *home) holdAdapter() (release func()) {
 	must(h.t, syscall.Flock(int(f.Fd()), syscall.LOCK_EX))
 	h.t.Cleanup(func() { f.Close() })
 	return func() { f.Close() }
-}
-
-// withoutCore takes beam-core away from beside beam, and back.
-func (h *home) withoutCore() (back func()) {
-	h.t.Helper()
-	core, away := h.Path("install/bin/beam-core"), h.Path("install/bin/away")
-	must(h.t, os.Rename(core, away))
-	return func() { must(h.t, os.Rename(away, core)) }
 }
 
 func must(t *testing.T, err error) {

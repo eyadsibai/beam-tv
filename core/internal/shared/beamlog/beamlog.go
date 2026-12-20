@@ -46,8 +46,7 @@ func Path() string {
 	return filepath.Join(base, "beam", "beam.log")
 }
 
-// The redactor's rules, in order: tvcommon.redact's, rule for rule (see there), held to
-// tests/redact_corpus.json as the bash, Python and Swift ones are.
+// The redactor's rules, in order, held to tests/redact_corpus.json as the Swift ones are.
 const exts = "m3u8|m3u|mkv|mka|mp4|m4v|m4a|m2v|mov|avi|webm|webp|wmv|wma|flv|flac|f4v|mpeg|mpg|m2ts|mts|ts|" +
 	"3gp|ogv|ogg|ogm|opus|vob|iso|rmvb|divx|xvid|asf|mxf|mp3|aac|ac3|eac3|dts|ape|aiff|aif|wav|" +
 	"srt|ass|ssa|vtt|sub|sup|idx|jpeg|jpg|png|gif|heic|pls|cue|nfo|txt|pdf|zip|rar|7z|part|torrent"
@@ -65,6 +64,7 @@ var (
 	// a token's value after "token:", when it looks like one (6+ of [A-Za-z0-9_-] with a
 	// digit): RE2 has no look-ahead, so tokenField checks that
 	tokenFieldRe = regexp.MustCompile(`(?i)(token["']?:[ \t]*)([A-Za-z0-9_-]+)`)
+	protocolRe   = regexp.MustCompile(`[ (](?:net/http|(?:HTTP|RTSP)/[0-9](?:\.[0-9x])?)[,;:.)]? `)
 	pathExtRe    = regexp.MustCompile(`(?i)(?:~/|/|[^ '"/]+/)[^'"]*\.(?:` + exts + `)`)
 	fileExtRe    = regexp.MustCompile(`(?i)[^ '"/():,]+\.(?:` + exts + `)`)
 	pathRe       = regexp.MustCompile(`[^ '"/]*/[^ '"]+|[^ '"/]+/`)
@@ -116,9 +116,21 @@ func Redact(s string) string {
 	s = out.String() + s
 	s = linkRe.ReplaceAllString(s, "the link")
 	s = videoIDRe.ReplaceAllString(s, "${1}v=an id")
+	// Keep these standalone protocol words through the path rules. Control characters
+	// are already gone, so the temporary slash marker cannot occur in the input.
+	const protectedSlash = "\x01"
+	s = " " + s + " "
+	// Two passes: the space at the end of a match can start the next word.
+	for range 2 {
+		s = protocolRe.ReplaceAllStringFunc(s, func(w string) string {
+			return strings.ReplaceAll(w, "/", protectedSlash)
+		})
+	}
+	s = s[1 : len(s)-1]
 	s = pathExtRe.ReplaceAllString(s, "a file")
 	s = fileExtRe.ReplaceAllString(s, "a file")
 	s = pathRe.ReplaceAllString(s, "a file")
+	s = strings.ReplaceAll(s, protectedSlash, "/")
 	s = macRe.ReplaceAllString(s, "the MAC")
 	s = keyRe.ReplaceAllStringFunc(s, func(k string) string {
 		kinds := 0
@@ -176,7 +188,7 @@ func readSecret(path string) string {
 // storedSecrets is the pairing keys and tokens Beam keeps (config.KeysDir: a Samsung TV's
 // token, an LG TV's client key, a token file being paired into; a link to a file elsewhere,
 // as sops-nix and agenix make, is followed), longest first, as tvcommon._stored_secrets.
-// Library tokens (keys/library, JSON) aren't looked at: library.py scrubs them, and rule 1b.
+// Library tokens (keys/library, JSON) aren't looked at: the library code scrubs them, and rule 1b.
 func storedSecrets() []string {
 	secretsMu.Lock()
 	defer secretsMu.Unlock()
@@ -338,6 +350,12 @@ func logMax() int64 {
 	return Max
 }
 
+// privateLog repairs an older or manually created regular log's permissions on the open
+// file. Other targets (such as /dev/full) keep their mode, and a failed repair skips the write.
+func privateLog(f *os.File, st os.FileInfo) bool {
+	return !st.Mode().IsRegular() || st.Mode() == 0o600 || f.Chmod(0o600) == nil
+}
+
 // rotate moves a full log to beam.log.1 under the lock every writer takes, beam.log.lock (a
 // folder: see tvcommon._rotate), looking at the size again under it.
 func rotate(path string) {
@@ -373,7 +391,16 @@ func rotate(path string) {
 		}
 	}
 	defer os.Remove(lock)
-	if st, err := os.Stat(path); err == nil && st.Size() >= logMax() {
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if os.IsPermission(err) {
+		// The owner may have made the existing log write-only.
+		f, err = os.OpenFile(path, os.O_WRONLY|syscall.O_NONBLOCK, 0)
+	}
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	if st, err := f.Stat(); err == nil && st.Size() >= logMax() && privateLog(f, st) {
 		os.Rename(path, path+".1")
 	}
 }
@@ -382,15 +409,16 @@ var lineRe = regexp.MustCompile(`^(\S+) (\S+ \S+) \[\d+\] (.*)$`)
 var tookRe = regexp.MustCompile(` in \d+\.\d+s`)
 
 // sameAsLast says whether the entry (its lines) is the log's last entry again, but for time, pid and a
-// duration, written less than a minute ago (tvcommon._same_as_last).
+// duration, written less than a minute ago (tvcommon._same_as_last). Repair the existing log
+// here too, since a repeated entry will not open it for writing.
 func sameAsLast(path string, lines []string, now time.Time) bool {
-	f, err := os.Open(path)
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return false
 	}
 	defer f.Close()
 	st, err := f.Stat()
-	if err != nil {
+	if err != nil || !st.Mode().IsRegular() || !privateLog(f, st) {
 		return false
 	}
 	want := int64(4096)
@@ -438,11 +466,26 @@ func Write(lines ...string) {
 		b.WriteString(l)
 		b.WriteByte('\n')
 	}
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o600)
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND|os.O_CREATE|syscall.O_NONBLOCK, 0o600)
 	if err != nil {
 		return
 	}
 	defer f.Close()
+	st, err := f.Stat()
+	if err != nil || !privateLog(f, st) {
+		return
+	}
+	if !st.Mode().IsRegular() {
+		// os.File.Write may wait for a full FIFO to be drained despite O_NONBLOCK.
+		// Make one best-effort write on such targets, without waiting in Go's poller.
+		if raw, err := f.SyscallConn(); err == nil {
+			_ = raw.Write(func(fd uintptr) bool {
+				_, _ = syscall.Write(int(fd), b.Bytes())
+				return true // done even on EAGAIN; never wait for the reader
+			})
+		}
+		return
+	}
 	f.Write(b.Bytes()) // one write: lines from two programs at once don't interleave
 }
 

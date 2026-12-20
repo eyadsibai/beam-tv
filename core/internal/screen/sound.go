@@ -8,9 +8,34 @@ import (
 
 func ours(sink string) bool { return strings.HasPrefix(sink, sunPrefix) }
 
+// soundState is a complete, successful inventory read before a routing change. An
+// unavailable sound server is distinct from a failed read and from an empty inventory.
+type soundState struct {
+	up      bool
+	def     string
+	sinks   []Sink
+	streams []Stream
+}
+
+func (s *Screen) readSound(ctx context.Context) (state soundState, err error) {
+	if state.up, err = s.Sound.Up(ctx); err != nil || !state.up {
+		return state, err
+	}
+	if state.sinks, err = s.Sound.Sinks(ctx); err != nil {
+		return state, err
+	}
+	if state.streams, err = s.Sound.Streams(ctx); err != nil {
+		return state, err
+	}
+	if len(state.sinks) != 0 || len(state.streams) != 0 {
+		state.def, err = s.Sound.DefaultSink(ctx)
+	}
+	return state, err
+}
+
 // sink is the first one that's Sunshine's, or the first that isn't; "" when there's none.
-func (s *Screen) sink(ctx context.Context, sunshines bool) string {
-	for _, k := range s.Sound.Sinks(ctx) {
+func (state soundState) sink(sunshines bool) string {
+	for _, k := range state.sinks {
 		if ours(k.Name) == sunshines {
 			return k.Name
 		}
@@ -18,8 +43,8 @@ func (s *Screen) sink(ctx context.Context, sunshines bool) string {
 	return ""
 }
 
-func (s *Screen) hasSink(ctx context.Context, name string) bool {
-	for _, k := range s.Sound.Sinks(ctx) {
+func (state soundState) hasSink(name string) bool {
+	for _, k := range state.sinks {
 		if k.Name == name {
 			return true
 		}
@@ -29,16 +54,13 @@ func (s *Screen) hasSink(ctx context.Context, name string) bool {
 
 // noteSink notes where the sound goes now, before Sunshine makes a sink of its own the
 // default, so that off never leaves it on one that's gone.
-func (s *Screen) noteSink(ctx context.Context) error {
-	if !s.Sound.Up(ctx) {
-		return nil
-	}
-	cur := s.Sound.DefaultSink(ctx)
+func (s *Screen) noteSink(state soundState) error {
+	cur := state.def
 	if cur == "" || ours(cur) {
 		if exists(s.sinkFile()) {
 			return nil
 		}
-		cur = s.sink(ctx, false)
+		cur = state.sink(false)
 	}
 	if cur == "" { // no output at all: nothing to go back to
 		return nil
@@ -46,82 +68,126 @@ func (s *Screen) noteSink(ctx context.Context) error {
 	return note(s.sinkFile(), cur)
 }
 
-// moveTo makes a sink the default, and moves what's playing to it.
-func (s *Screen) moveTo(ctx context.Context, sink string) {
+// moveTo makes a sink the default and moves the streams from the verified snapshot.
+func (s *Screen) moveTo(ctx context.Context, sink string, streams []Stream) error {
 	s.moved = true
-	s.Sound.SetDefault(ctx, sink)
-	for _, p := range s.Sound.Streams(ctx) {
-		s.Sound.Move(ctx, p.ID, sink)
+	if err := s.Sound.SetDefault(ctx, sink); err != nil {
+		return failure("couldn't set the default sound sink (pactl)")
 	}
+	for _, p := range streams {
+		if err := s.Sound.Move(ctx, p.ID, sink); err != nil {
+			return failure("couldn't move the sound stream (pactl)")
+		}
+	}
+	return ctx.Err()
 }
 
 // soundBack gives the sound back to this computer: to the sink noted, or the first there is.
-// It's false when the sound server doesn't answer.
-func (s *Screen) soundBack(ctx context.Context) bool {
-	if !s.Sound.Up(ctx) {
-		return false
+func (s *Screen) soundBack(ctx context.Context, state soundState) (bool, error) {
+	if !state.up {
+		return false, nil
 	}
 	to := noted(s.sinkFile())
-	if to == "" || !s.hasSink(ctx, to) {
-		to = s.sink(ctx, false)
+	if to == "" || !state.hasSink(to) {
+		to = state.sink(false)
 	}
 	if to != "" {
-		s.moveTo(ctx, to)
+		err := s.moveTo(ctx, to, state.streams)
+		return err == nil, err
 	}
-	return true
+	return true, nil
 }
 
-// dropSinks removes the sinks Sunshine left.
-func (s *Screen) dropSinks(ctx context.Context) {
-	for _, m := range s.Sound.NullSinks(ctx) {
+// restoreSound reads everything needed for off before moving anything, then removes the
+// sinks Sunshine left. A failed read or write keeps the recovery note for the next off.
+func (s *Screen) restoreSound(ctx context.Context) (bool, error) {
+	state, err := s.readSound(ctx)
+	if err != nil || !state.up {
+		return false, err
+	}
+	mods, err := s.Sound.NullSinks(ctx)
+	if err != nil {
+		return false, err
+	}
+	if back, err := s.soundBack(ctx, state); !back {
+		return false, err
+	}
+	for _, m := range mods {
 		if ours(m.Sink) {
-			s.Sound.Unload(ctx, m.ID)
+			if err := s.Sound.Unload(ctx, m.ID); err != nil {
+				return false, failure("couldn't remove Sunshine's sound sink (pactl)")
+			}
 		}
 	}
+	return true, ctx.Err()
 }
 
-// keepSound is an undo that puts the default sink, and what plays, back where they are now.
-func (s *Screen) keepSound(ctx context.Context) func(context.Context) {
-	if !s.Sound.Up(ctx) {
+// keepSound is an undo that puts the default sink and what plays back where they were.
+func (s *Screen) keepSound(before soundState) func(context.Context) {
+	if !before.up {
 		return func(context.Context) {}
 	}
-	was, streams := s.Sound.DefaultSink(ctx), map[string]string{}
-	for _, p := range s.Sound.Streams(ctx) {
+	streams := map[string]string{}
+	for _, p := range before.streams {
 		streams[p.ID] = p.Sink
 	}
 	return func(ctx context.Context) {
-		up := s.Sound.Up(ctx)
-		defer func() { s.mute = !up || ctx.Err() != nil }()
-		if !up {
-			if ctx.Err() == nil {
-				s.notBack(theSound)
+		current, routeErr := s.readSound(ctx)
+		back := routeErr == nil && current.up
+		defer func() {
+			s.mute = !back || ctx.Err() != nil
+			if !back && ctx.Err() == nil {
+				if routeErr != nil {
+					s.warn("couldn't put back the sound: pactl couldn't restore routing (beam screen off tries again)")
+				} else {
+					s.notBack(theSound)
+				}
 			}
+		}()
+		if !back {
 			return
 		}
-		if ours(was) && !s.connected(ctx) { // nobody hears that one any more
-			s.soundBack(ctx)
+		if ours(before.def) && !s.connected(ctx) { // nobody hears that one any more
+			back, routeErr = s.soundBack(ctx, current)
 			return
 		}
-		if was != "" && s.Sound.DefaultSink(ctx) != was && s.hasSink(ctx, was) {
-			s.Sound.SetDefault(ctx, was)
+		if before.def != "" && current.def != before.def {
+			if current.hasSink(before.def) {
+				routeErr = s.Sound.SetDefault(ctx, before.def)
+			} else {
+				routeErr = failure("the previous sound sink is gone")
+			}
+			back = routeErr == nil
 		}
-		for _, p := range s.Sound.Streams(ctx) {
+		for _, p := range current.streams {
 			if sink, ok := streams[p.ID]; ok && sink != p.Sink {
-				s.Sound.Move(ctx, p.ID, sink)
+				if err := s.Sound.Move(ctx, p.ID, sink); err != nil {
+					routeErr = err
+					back = false
+				}
 			}
 		}
 	}
 }
 
-// audioNow is where the sound goes: tv or local.
-func (s *Screen) audioNow(ctx context.Context) string {
-	if s.Sound.Up(ctx) && ours(s.Sound.DefaultSink(ctx)) {
+func (s *Screen) audioPreference(def string) string {
+	if ours(def) {
 		return "tv"
 	}
 	if exists(s.audioFile()) {
 		return noted(s.audioFile())
 	}
 	return s.Defaults.Audio
+}
+
+// audioNow is a best-effort status observation, not the snapshot used to change routing.
+func (s *Screen) audioNow(ctx context.Context) string {
+	if up, err := s.Sound.Up(ctx); err == nil && up {
+		if def, err := s.Sound.DefaultSink(ctx); err == nil {
+			return s.audioPreference(def)
+		}
+	}
+	return s.audioPreference("")
 }
 
 // audio switches the sound between the TV and this computer; while the screen is off, for
@@ -141,9 +207,13 @@ func (s *Screen) audio(ctx context.Context, args []string) error {
 		return failure("usage: tv-screen audio [tv|local|toggle]")
 	}
 	return s.locked(ctx, func(letGo func()) error {
+		before, err := s.readSound(ctx)
+		if err != nil {
+			return err
+		}
 		if to == "toggle" {
 			to = "tv"
-			if s.audioNow(ctx) == "tv" {
+			if s.audioPreference(before.def) == "tv" {
 				to = "local"
 			}
 		}
@@ -151,33 +221,50 @@ func (s *Screen) audio(ctx context.Context, args []string) error {
 			return ctx.Err()
 		}
 		if to == "local" {
+			undo := s.begin(before)
 			if err := note(s.audioFile(), to); err != nil {
 				return err
 			}
-			s.soundBack(ctx)
-			if ctx.Err() == nil {
-				s.say("audio routed to local speakers")
+			_, err := s.soundBack(ctx, before)
+			if err == nil {
+				err = ctx.Err()
 			}
-			return ctx.Err()
+			if err != nil {
+				s.tell(ctx, err)
+				s.undo(ctx, "couldn't send the sound to local speakers", undo)
+				return errSaid
+			}
+			s.say("audio routed to local speakers")
+			return nil
 		}
-		return s.audioToTV(ctx, letGo)
+		return s.audioToTV(ctx, letGo, before)
 	})
 }
 
-func (s *Screen) audioToTV(ctx context.Context, letGo func()) error {
-	undo := s.begin(ctx)
+func (s *Screen) audioToTV(ctx context.Context, letGo func(), before soundState) error {
+	undo := s.begin(before)
+	putNotesBack := s.keepNotes(s.audioFile(), s.sinkFile())
 	if err := note(s.audioFile(), "tv"); err != nil {
+		putNotesBack(ctx)
 		return err
 	}
-	if err := s.noteSink(ctx); err != nil {
+	if err := s.noteSink(before); err != nil {
+		putNotesBack(ctx)
 		return err
 	}
-	if sink := s.sink(ctx, true); sink != "" {
-		s.moveTo(ctx, sink)
-		if ctx.Err() == nil {
-			s.say("audio routed to TV (%s)", sink)
+	sink := before.sink(true)
+	if err := ctx.Err(); err != nil {
+		putNotesBack(ctx)
+		return err
+	}
+	if sink != "" {
+		if err := s.moveTo(ctx, sink, before.streams); err != nil {
+			s.tell(ctx, err)
+			s.undo(ctx, "couldn't send the sound to the TV", undo)
+			return errSaid
 		}
-		return ctx.Err()
+		s.say("audio routed to TV (%s)", sink)
+		return nil
 	}
 	out := noted(s.streamFile())
 	if out == "" {
@@ -200,6 +287,9 @@ func (s *Screen) audioToTV(ctx context.Context, letGo func()) error {
 			s.reopen(ctx, letGo)
 			return errSaid
 		}
+	} else if err := ctx.Err(); err != nil {
+		putNotesBack(ctx)
+		return err
 	}
 	s.handOver(letGo)
 	if restart {

@@ -105,66 +105,6 @@ func TestAnUpgrade(t *testing.T) {
 	h.until("its end once its install is gone", func() bool { return h.pid() == 0 })
 }
 
-// TestPython is this client with a Python service, and the Python client with this service.
-func TestPython(t *testing.T) {
-	t.Parallel()
-	h := newHome(t)
-	a, b := h.path("a.mp4"), h.path("b.mp4")
-	python := func(want string, args ...string) {
-		t.Helper()
-		if got := h.says(h.pythonCommand(args...)); got != want {
-			t.Fatalf("the Python cast %q said %q, not %q\ndaemon.log:\n%s", args, got, want, h.log())
-		}
-	}
-	playing := func(name string) string { return "playing  3:20 / 10:00\n▶  1. " + name + "\n" }
-
-	// A Python service that plays stays, and does as this client says
-	python("", "play", a)
-	old := h.pid()
-	h.ok(outOfDate(newer)+playing("a.mp4"), "status")
-	h.ok(outOfDate(newer), "pause")
-	if h.pid() != old {
-		t.Fatal("it was stopped in the middle of a video")
-	}
-	// ... until there's another video
-	h.ok("cast: restarting the background service ("+newer+")\n", "play", b)
-	h.until("the Python service to end", func() bool { return syscall.Kill(old, 0) != nil })
-	h.ok(playing("b.mp4"), "status")
-
-	// And the other way round
-	mine := h.pid()
-	python(outOfDate(newer)+playing("b.mp4"), "status")
-	python(outOfDate(newer), "pause")
-	if h.pid() != mine {
-		t.Fatal("it was stopped in the middle of a video")
-	}
-	python("cast: restarting the background service ("+newer+")\n", "add", a)
-	h.until("this service to end", func() bool { return syscall.Kill(mine, 0) != nil })
-	if !strings.Contains(h.log(), "the player ended") {
-		t.Error("the player wasn't told")
-	}
-	h.ok("", "quit") // whichever it is
-	h.until("the Python service to end", func() bool { return h.pid() == 0 })
-
-	// stop reaches a Python service too: one that plays, and then stays
-	python("", "play", a)
-	old = h.pid()
-	h.ok(outOfDate(newer), "stop")
-	if h.pid() != old {
-		t.Error("it's another")
-	}
-	python("stopped\n▶  1. a.mp4\n", "status")
-	python("", "quit")
-	h.until("the Python service to end", func() bool { return h.pid() == 0 })
-
-	// Idle ones replace each other without a word
-	python("", "stop")
-	h.ok("", "resync")
-	h.ok("nothing queued\n", "status")
-	python("idle\n▶  1. a.mp4\n", "status") // its own queue, which it keeps
-	python("", "quit")
-}
-
 // fake is a service of another kind on the socket: what it was asked, and what it answers.
 type fake struct {
 	asked chan string
@@ -257,6 +197,37 @@ func TestTheOtherServices(t *testing.T) {
 	}
 }
 
+// Status replaces an idle previous install. With no daemon it starts none.
+func TestStatusReplacesAnIdlePreviousInstall(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	old := h.fake(func(string) string {
+		return `{"ok": true, "script": "/nonexistent/cast", "build": "0", "state": "idle"}` + "\n"
+	})
+	oldPID := h.pid()
+	if oldPID == 0 {
+		t.Fatal("the old fixture is not listening")
+	}
+	h.ok("nothing queued\n", "status")
+	if pid := h.pid(); pid == 0 || pid == oldPID {
+		t.Errorf("status left service PID %d, want a replacement for %d", pid, oldPID)
+	}
+	const quit = `{"cmd": "quit", "args": [], "opts": {}}`
+	select {
+	case got := <-old.asked:
+		if got != quit {
+			t.Errorf("old service was asked %s, want %s", got, quit)
+		}
+	default:
+		t.Error("status did not ask the old service to quit")
+	}
+	select {
+	case got := <-old.asked:
+		t.Errorf("old service received an extra request %s", got)
+	default:
+	}
+}
+
 // TestGoingOnWithTheVideo: what the new service is asked when add replaces one that was playing.
 func TestGoingOnWithTheVideo(t *testing.T) {
 	t.Parallel()
@@ -270,7 +241,10 @@ func TestGoingOnWithTheVideo(t *testing.T) {
 		`"host": "192.0.2.9", "tv": "", "via": "dlna", "new": true`: `{"host": "192.0.2.9"}`,
 	} {
 		h := newHome(t)
-		h.fake(func(string) string {
+		h.fake(func(cmd string) string {
+			if cmd == "status" {
+				return takeoverReply(takeoverState("playing"))
+			}
 			return `{"ok": true, "script": "/nonexistent/cast", "build": "0", "state": "playing", ` + hello + "}\n"
 		})
 		var said bytes.Buffer
@@ -279,9 +253,9 @@ func TestGoingOnWithTheVideo(t *testing.T) {
 		c.start = func(*os.File) *exec.Cmd {
 			new = h.fake(func(cmd string) string {
 				if cmd == "hello" {
-					return py.Dumps(py.NewObject().Set("build", c.self.Build).Set("script", c.self.Script).Set("state", "idle"), true) + "\n"
+					return takeoverHello(c)
 				}
-				return `{"ok": true}` + "\n"
+				return takeoverReply(takeoverState("playing"))
 			})
 			return exec.Command("true")
 		}
@@ -295,11 +269,38 @@ func TestGoingOnWithTheVideo(t *testing.T) {
 		if _, err := c.send("add", []any{"/v/b.mp4"}, py.NewObject().Set("host", "192.0.2.7"), via); err != nil {
 			t.Fatal(err)
 		}
-		if got := <-new.asked; got != `{"cmd": "resume", "args": [], "opts": `+want+`}` {
-			t.Errorf("%s:\n%s\nnot %s", hello, got, want)
-		}
-		if got := <-new.asked; got != `{"cmd": "add", "args": ["/v/b.mp4"], "opts": {"host": "192.0.2.7"}}` {
-			t.Error(got)
+		var token string
+		for i, expected := range []struct{ cmd, args, opts string }{
+			{resumeForAdd, "[]", want},
+			{addAfterResume, `["/v/b.mp4"]`, `{"host": "192.0.2.7"}`},
+		} {
+			var data string
+			select {
+			case data = <-new.asked:
+			default:
+				t.Fatalf("%s: no %s request", hello, expected.cmd)
+			}
+			v, err := py.LoadText([]byte(data))
+			if err != nil {
+				t.Fatal(err)
+			}
+			req := py.AsObject(v)
+			opts := py.AsObject(req.Get("opts"))
+			if i == 0 {
+				token = text(opts.Get("takeover"))
+			}
+			if token == "" || opts.Get("takeover") != token || opts.Get("instance") != "replacement-fixture" || opts.Get("queue_key") != queueKey(takeoverState("playing")) {
+				t.Errorf("missing or wrong recovery guard: %v", opts)
+			}
+			plain := py.NewObject()
+			for _, k := range opts.Keys {
+				if k != "takeover" && k != "instance" && k != "queue_key" {
+					plain.Set(k, opts.Get(k))
+				}
+			}
+			if req.Get("cmd") != expected.cmd || py.Dumps(req.Get("args"), true) != expected.args || py.Dumps(plain, true) != expected.opts {
+				t.Errorf("%s: got %s, %s, %s; want %v", hello, req.Get("cmd"), py.Dumps(req.Get("args"), true), py.Dumps(plain, true), expected)
+			}
 		}
 		if want := "cast: restarting the background service (" + gone + ")\n"; said.String() != want {
 			t.Errorf("%q", said.String())
@@ -463,6 +464,8 @@ func TestProgramName(t *testing.T) {
 	for line, want := range map[string]string{
 		"/usr/bin/cast daemon": "cast", "python3 -B /home/x/.local/bin/cast daemon": "cast", "/usr/bin/python3.12 -I -c print(1)": "python3.12",
 		"python3 -m http.server": "python3", "/bin/bash": "bash", "/opt/dlna cast 192.0.2.1 /v/secret.mp4": "dlna", "shred x": "shred", "": "",
+		"/Library/Frameworks/Python.framework/Versions/3.13/Resources/Python.app/Contents/MacOS/Python -I /path/bin/cast daemon": "cast",
+		"/usr/local/bin/Python /path/bin/cast daemon": "Python",
 	} {
 		var args []string
 		if line != "" {
@@ -478,20 +481,16 @@ func TestProgramName(t *testing.T) {
 func TestStopSaysWhatItCantReach(t *testing.T) {
 	t.Parallel()
 	h := newHome(t)
-	if out := h.says(h.pythonCommand("stop")); out != "" {
-		t.Fatal(out)
-	}
-	pid := h.pid()
-	if err := os.Rename(socketIn(h.run), socketIn(h.run)+".away"); err != nil {
+	cmd := &exec.Cmd{Path: h.exe, Args: []string{"cast", "daemon"}, Env: append(slices.Clone(h.env), "CASTER_TEST_CAST=elsewhere")}
+	out, _ := cmd.StdoutPipe()
+	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	h.ok(fmt.Sprintf("cast: can't reach the background service that's running (process %d), so it goes on as it is\nexit 1", pid), "stop")
-	if err := os.Rename(socketIn(h.run)+".away", socketIn(h.run)); err != nil {
-		t.Fatal(err)
+	t.Cleanup(func() { cmd.Process.Kill(); cmd.Wait() })
+	if n, _ := out.Read(make([]byte, 1)); n != 1 {
+		t.Fatal("it didn't start")
 	}
-	if out := h.says(h.pythonCommand("quit")); out != "" {
-		t.Error(out)
-	}
+	h.ok(fmt.Sprintf("cast: can't reach the background service that's running (process %d), so it goes on as it is\nexit 1", cmd.Process.Pid), "stop")
 }
 
 // TestStopStartsNothing: with no service there's nothing to stop.

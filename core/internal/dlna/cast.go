@@ -246,8 +246,10 @@ func cast(ctx context.Context, host, path, subs string, port int) error {
 	tty := isatty(os.Stdout.Fd())
 
 	done := make(chan struct{})
+	followCtx, stopFollow := context.WithCancel(ctx)
+	defer stopFollow()
 	go func() {
-		follow(ctx, o, ctrl, host, srv, tty, port)
+		follow(followCtx, o, ctrl, host, srv, tty, port)
 		close(done)
 	}()
 	select {
@@ -260,6 +262,10 @@ func cast(ctx context.Context, host, path, subs string, port int) error {
 	o.mu.Lock()
 	o.stopped = true
 	o.mu.Unlock()
+	// Finish the polling goroutine before telling the TV to stop, so a
+	// delayed transport or position request cannot follow the Stop action.
+	stopFollow()
+	<-done
 	soap(ctx, ctrl, AVT, "Stop", []arg{{"InstanceID", "0"}}, 10*time.Second)
 	io.WriteString(stdout, "\nstopped.\n")
 	return nil
@@ -268,13 +274,18 @@ func cast(ctx context.Context, host, path, subs string, port int) error {
 // follow waits for the TV to play the file, then prints its position until it stops.
 func follow(ctx context.Context, o *out, ctrl, host string, srv *server, tty bool, port int) {
 	playing := false
-	for i := 0; i < 60; i++ {
+	for i := 0; i < 60 && ctx.Err() == nil; i++ {
 		if srv.fetched.Load() && transportState(ctx, ctrl) == "PLAYING" {
 			o.print("playing on the TV.\n")
 			playing = true
 			break
 		}
-		time.Sleep(time.Second)
+		if !waitPoll(ctx, time.Second) {
+			return
+		}
+	}
+	if ctx.Err() != nil {
+		return
 	}
 	if !srv.fetched.Load() {
 		o.print(fmt.Sprintf("\nThe TV hasn't fetched the file after 60s. The firewall is probably blocking it.\n"+
@@ -284,7 +295,7 @@ func follow(ctx context.Context, o *out, ctrl, host string, srv *server, tty boo
 	// Follow playback; once the TV has stopped (the video ended, or another app took over)
 	// for a few seconds in a row, we're done.
 	idle := 0
-	for {
+	for ctx.Err() == nil {
 		state := transportState(ctx, ctrl)
 		switch {
 		case state == "PLAYING" || state == "PAUSED_PLAYBACK" || state == "TRANSITIONING":
@@ -316,6 +327,17 @@ func follow(ctx context.Context, o *out, ctrl, host string, srv *server, tty boo
 				return
 			}
 		}
-		time.Sleep(2 * time.Second)
+		if !waitPoll(ctx, 2*time.Second) {
+			return
+		}
+	}
+}
+
+func waitPoll(ctx context.Context, delay time.Duration) bool {
+	select {
+	case <-ctx.Done():
+		return false
+	case <-time.After(delay):
+		return true
 	}
 }

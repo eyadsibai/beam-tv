@@ -7,8 +7,6 @@ import (
 	"regexp"
 	"strings"
 	"testing"
-
-	"github.com/eyadsibai/beam-tv/core/internal/contract"
 )
 
 // The line each command leaves in beam's log (beam logs).
@@ -63,9 +61,6 @@ func TestInTheLog_ARefusalSaysWhyWithoutTheWordGiven(t *testing.T) {
 	h.Beam("use", "garage")
 	h.Beam("use")
 	gone := "beam ERROR use: exit 2 in T: no TV called '…'"
-	if !contract.InGo() {
-		gone += " (" + known + ")"
-	}
 	h.wantLog(gone, "beam ERROR use: exit 1 in T: usage: beam use <tv>   (see: beam tvs)")
 }
 

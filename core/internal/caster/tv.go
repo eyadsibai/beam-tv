@@ -46,6 +46,65 @@ type looked struct {
 	gone  bool   // it can't be reached again on this connection
 }
 
+// clockWatch tells a TV that plays from one still getting ready by its clock, while starting:
+// one fed a stream slower than it plays (a 4K60 link converted) may say TRANSITIONING all
+// along, never PLAYING. The first position it gives only sets where it starts from; one that
+// goes back (a TV fetching from the start again) starts it over.
+type clockWatch struct {
+	from, moved float64
+	have, asked bool   // asked: where it is, this look
+	said        string // what it last said, as logged (CAST_DEBUG)
+}
+
+// movesOn is whether the screen's clock has gone on 2 s since the start, asked only of a TV
+// that says it's neither playing nor stopped.
+// loading: what a TV says may be while it gets ready to play, or while it plays without saying so
+// (an LG's TRANSITIONING, then LG_TRANSITIONING, with a 4K conversion).
+func loading(state string) bool {
+	switch state {
+	case "PLAYING", "STOPPED", "NO_MEDIA_PRESENT", "PAUSED_PLAYBACK", "?":
+		return false
+	}
+	return true
+}
+
+func (c *clockWatch) movesOn(s screen, l looked) bool {
+	if !loading(l.state) {
+		return false
+	}
+	at, known, _ := s.place()
+	c.asked = known
+	switch {
+	case !known:
+		return false
+	case !c.have || at < c.from:
+		c.moved = 0
+	default:
+		c.moved += at - c.from
+	}
+	c.from, c.have = at, true
+	return c.moved >= 2
+}
+
+// note logs recognized playback states while the TV starts. DLNA can return
+// arbitrary words, so an unknown state gets a fixed label in the log.
+func (c *clockWatch) note(l looked, log func(level, line string)) {
+	state := l.state
+	switch state {
+	case "PLAYING", "PAUSED_PLAYBACK", "TRANSITIONING", "LG_TRANSITIONING", "STOPPED", "NO_MEDIA_PRESENT", "?":
+	default:
+		state = "an unrecognized playback state"
+	}
+	said := "starting: the TV says " + state
+	if c.asked {
+		said += ", at " + clock(c.from)
+	}
+	if c.asked = false; said != c.said {
+		c.said = said
+		log("DEBUG", said)
+	}
+}
+
 // ---------- DLNA ----------
 
 type dlnaScreen struct {

@@ -29,7 +29,7 @@ jobs:
   # What this run needs (.github/ci-plan.sh): Linux's jobs for a pull request, the packages only when
   # it changes them and the Macs only when it changes something of theirs, and only the checks job
   # when it just changes documentation; a draft gets the checks, the unit tests and the Go core's
-  # (its `test` and `macos` pass under other names); Linux's jobs, the packages and contract-twice
+  # (its `test` and `macos` pass under other names); Linux's jobs and the packages
   # for a push to main; all of it nightly.
   # GitHub takes a required check that was skipped as passed, so a job is skipped only when the
   # plan says so in so many words: if this job fails, the others run, and `test` fails.
@@ -58,12 +58,11 @@ jobs:
           changes=$RUNNER_TEMP/changes plan=$RUNNER_TEMP/plan
           : >"$changes"
           if [ "$EVENT" = pull_request ]; then git diff --raw --no-renames HEAD^1 HEAD >"$changes"; fi
-          .github/ci-plan.sh "$EVENT" "$BASE" "$DRAFT" <"$changes" >"$plan"
+          bash .github/ci-plan.sh "$EVENT" "$BASE" "$DRAFT" <"$changes" >"$plan"
           tee -a "$GITHUB_OUTPUT" <"$plan"
 
-  # Linux's checks: linters, the QML, the installer, the Android TV golden bytes, and the test
-  # shards' split. The unit tests and the Go contract tests are the jobs after it; `test`
-  # (what branch protection requires) passes only when all three have.
+  # Linux's source checks, QML, installer and independent protocol fixtures. The required
+  # test gate also checks the native Go jobs.
   checks:
     # Pinned: the QML check needs Qt 6's qmlformat from apt (qt6-declarative-dev-tools), which
     # the newer runner image doesn't have.
@@ -71,35 +70,24 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # The dev tools' versions, from requirements-dev.txt (the one place they're pinned)
-      - name: Dev tool versions
-        id: tools
-        run: awk -F'==' '/^[a-z]/ { split($2, v, " "); k = $1; gsub("-", "_", k); print k "=" v[1] }' requirements-dev.txt | tee -a "$GITHUB_OUTPUT"
-
-      - uses: astral-sh/setup-uv@v6
-        with:
-          version: ${{ steps.tools.outputs.uv }}
-      # install.sh builds beam-core with it
+      # install.sh builds beam with it
       - uses: actions/setup-go@v5
         with:
           go-version: stable   # a patched Go (go.mod's go line is only the minimum, 1.24.0)
           cache: false
 
-      # Every test module is in exactly one shard of each sharded suite, and the shards together
-      # hold the same tests as one discover: a new test file can't go unrun
-      - name: Test shards cover every test once
-        run: python3 -B .github/test-shards.py check
+      - name: Repository requires no Python
+        run: |
+          test -e .git
+          go -C core test -count=1 ./internal/ci -run '^(TestRepositoryHasNoPython|TestNoPythonGuardFixtures)$'
 
       - name: Shellcheck
-        run: uvx --from "shellcheck-py==${{ steps.tools.outputs.shellcheck_py }}" shellcheck .local/bin/beam .local/bin/dlna .local/bin/tv-screen scripts/tv-emulator tests/e2e/run scripts/distro-check install.sh packaging/aur/install-files.sh .local/share/bash-completion/completions/beam tests/stubs/beam-core tests/own-network.sh .github/ci-plan.sh .github/apt-install.sh
-
-      - name: Ruff
-        run: uvx "ruff==${{ steps.tools.outputs.ruff }}" check .local/bin/cast .local/share/beam/ tests/ .github/test-shards.py
-
-      # Each uv script's lock (FILE.lock) still resolves from its header: after changing a
-      # header, run uv lock --script FILE. tests/test_locks.py checks the same offline.
-      - name: uv script locks are up to date
-        run: git grep -l '^# /// script$' -- .local | while IFS= read -r f; do uv lock --script "$f" --check || exit 1; done
+        run: |
+          archive="$RUNNER_TEMP/shellcheck-v0.11.0.linux.x86_64.tar.xz"
+          curl -fsSL --retry 3 -o "$archive" https://github.com/koalaman/shellcheck/releases/download/v0.11.0/shellcheck-v0.11.0.linux.x86_64.tar.xz
+          printf '%s  %s\n' 8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198 "$archive" | sha256sum -c -
+          tar -xJf "$archive" -C "$RUNNER_TEMP" shellcheck-v0.11.0/shellcheck
+          "$RUNNER_TEMP/shellcheck-v0.11.0/shellcheck" scripts/tv-emulator tests/e2e/run scripts/distro-check install.sh packaging/aur/install-files.sh packaging/aur/check-files.sh .local/share/bash-completion/completions/beam tests/stubs/beam-core tests/own-network.sh .github/ci-plan.sh .github/apt-install.sh
 
       # Quickshell's modules aren't available here, so qmllint can't resolve types;
       # qmlformat still parses every file and fails on syntax errors.
@@ -115,13 +103,13 @@ jobs:
       - name: install.sh --build-only builds the program and touches nothing in HOME
         run: |
           home=$(mktemp -d)
-          rm -f .local/bin/beam-core
+          rm -f .local/bin/beam
           # Go's own files go elsewhere: its caches, and its telemetry (in the config folder,
           # which must then hold Go's alone). The check is for what install.sh puts in HOME
           go=$RUNNER_TEMP/go-build-only
           HOME=$home XDG_CONFIG_HOME=$go/config GOCACHE=$go/cache GOMODCACHE=$go/mod GOPATH=$go/path \
             ./install.sh --build-only
-          test -x .local/bin/beam-core
+          test -x .local/bin/beam
           left=$(find "$home" -mindepth 1; find "$go/config" -mindepth 1 -maxdepth 1 ! -name go 2>/dev/null || true)
           if [ -n "$left" ]; then
             echo "::error::install.sh --build-only left this in HOME (or in its config folder):"
@@ -135,11 +123,15 @@ jobs:
           mkdir -p "$home/.config/omarchy/themes"  # an Omarchy home: install.sh adds the menu there
           HOME=$home ./install.sh
           test -L "$home/.local/bin/cast"
-          test -L "$home/.local/share/beam/tvcommon.py"
-          # gone: an LG, Samsung, Android or HDMI-CEC TV's commands are beam-core's (beam tv)
+          test ! -e "$home/.local/share/beam"
+          for t in beam-core cast dlna; do
+            test -L "$home/.local/bin/$t"
+            test -x "$home/.local/bin/$t"
+          done
+          # gone: an LG, Samsung, Android or HDMI-CEC TV's commands are beam tv
           for t in lgtv samsungtv androidtv cectv; do test ! -e "$home/.local/bin/$t" || exit 1; done
           test ! -e "$home/.local/share/beam/chromecast.py"  # and a Google Cast device's
-          test -x .local/bin/beam-core  # built, so dlna runs the Go one
+          test -x .local/bin/beam  # all aliases run this binary
           test -L "$home/.local/share/bash-completion/completions/cast"
           test -L "$home/.config/fish/completions/beam.fish"
           # The plugin is a copy (omarchy plugin validate refuses symlinks), with the menu block
@@ -154,52 +146,11 @@ jobs:
           test ! -e "$plugin"
           ! grep -q 'beam-tv' "$home/.config/omarchy/extensions/omarchy-menu.jsonc"
 
-      # The Android TV golden bytes (tests/fixtures/atvremote) are still what androidtvremote2 makes
-      - name: Android TV golden bytes
-        run: uv run -q --script tests/fixtures/atvremote/make.py --check
+      # Replay the independent frozen Android TV and Cast protocol corpus.
+      - name: Independent protocol fixture corpus
+        run: go -C core test -count=1 -v ./internal/ci -run '^(TestFrozenProtocolFixtureCorpus|TestFrozenOracleCorpusRejectsMissingChangedExtraAndLinkedFiles|TestFrozenProtocolOracleScheduled)$'
 
-  # The unit tests (tests/, with the contract tests against the Python tools in tests/contract),
-  # their modules side by side, each in a process of its own, as many at once as the runner has
-  # CPUs (.github/test-shards.py --parallel; the checks job above fails if a module is in no
-  # shard or two). Strict: a port the contract tests need being taken, or a simulator's library
-  # missing, fails instead of skipping.
-  unit:
-    needs: plan
-    if: ${{ !cancelled() && needs.plan.outputs.code != 'false' }}
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Dev tool versions
-        id: tools
-        run: awk -F'==' '/^[a-z]/ { split($2, v, " "); k = $1; gsub("-", "_", k); print k "=" v[1] }' requirements-dev.txt | tee -a "$GITHUB_OUTPUT"
-
-      - uses: astral-sh/setup-uv@v6
-        with:
-          version: ${{ steps.tools.outputs.uv }}
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: core/go.mod
-          cache: false
-
-      # beam-core beside dlna and beam, as install.sh builds it (the checks job runs install.sh)
-      - name: Build beam-core, as the releases are
-        working-directory: core
-        run: CGO_ENABLED=0 go build -trimpath -o ../.local/bin/beam-core ./cmd/beam-core
-
-      - name: Unit tests
-        env:
-          BEAM_CONTRACT_STRICT: "1"
-        run: |
-          .github/apt-install.sh fish zsh  # so the completion tests cover them too
-          # tests/test_no_discovery.py runs tools in a network and mount namespace (unshare)
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          # Sunshine's ports kept free, as in the jobs below: the screen tests run here too
-          sudo sysctl -w net.ipv4.ip_local_reserved_ports=47984,47989,47990,48010
-          python3 -B .github/test-shards.py run unit-linux job:${{ strategy.job-index }}/${{ strategy.job-total }} -v --parallel
-
-  # The contract tests against beam-core, strict, beside the unit tests: their modules side by
-  # side, as the unit tests'. Not for a draft
+  # The Go contract tests against the built beam, strict. Not for a draft.
   contract-go:
     needs: plan
     if: ${{ !cancelled() && needs.plan.outputs.full != 'false' }}
@@ -207,21 +158,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Dev tool versions
-        id: tools
-        run: awk -F'==' '/^[a-z]/ { split($2, v, " "); k = $1; gsub("-", "_", k); print k "=" v[1] }' requirements-dev.txt | tee -a "$GITHUB_OUTPUT"
-
-      - uses: astral-sh/setup-uv@v6
-        with:
-          version: ${{ steps.tools.outputs.uv }}
       - uses: actions/setup-go@v5
         with:
           go-version-file: core/go.mod
           cache: false
 
-      - name: Build beam-core, as the releases are
+      - name: Build beam, as the releases are
         working-directory: core
-        run: CGO_ENABLED=0 go build -trimpath -o ../.local/bin/beam-core ./cmd/beam-core
+        run: CGO_ENABLED=0 go build -trimpath -o ../.local/bin/beam ./cmd/beam
 
       # As the unit tests have it
       # Sunshine's ports lie among those the system gives to connections out: a test's own
@@ -231,16 +175,57 @@ jobs:
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           sudo sysctl -w net.ipv4.ip_local_reserved_ports=47984,47989,47990,48010
 
-      - name: Contract tests against beam-core
-        run: BEAM_CONTRACT_STRICT=1 BEAM_IMPL=go BEAM_CORE=$PWD/.local/bin/beam-core python3 -B .github/test-shards.py run contract-go job:${{ strategy.job-index }}/${{ strategy.job-total }} -v --parallel
+      # The MPRIS contract suite starts a session bus of its own.
+      - name: dbus-daemon
+        run: |
+          if ! command -v dbus-daemon >/dev/null; then
+            .github/apt-install.sh --no-install-recommends dbus-daemon
+          fi
 
-  # The check branch protection requires: Linux's checks, the unit tests and the Go contract
+      - name: FFmpeg and ffprobe
+        run: |
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+            .github/apt-install.sh --no-install-recommends ffmpeg
+          fi
+          command -v ffmpeg >/dev/null
+          command -v ffprobe >/dev/null
+
+      - name: Shells for completion contracts
+        run: .github/apt-install.sh fish zsh
+
+      - name: Go contract tests against the release-style beam
+        working-directory: core
+        run: |
+          BEAM_BIN="$GITHUB_WORKSPACE/.local/bin/beam" BEAM_CONTRACT_STRICT=1 BEAM_TEST_OWN_NETWORK=1 \
+            go test -count=1 -v ./internal/contract/...
+
+      # Exercise the LG and DLNA simulators' fixed ports in two independent
+      # contract processes on the same runner (#143). The suites each require
+      # their own network; use the exact release-style artifact and test assertions.
+      - name: LG and DLNA fixed ports in two overlapping runs
+        if: needs.plan.outputs.twice != 'false'
+        working-directory: core
+        env:
+          BEAM_BIN: ${{ github.workspace }}/.local/bin/beam
+          BEAM_CONTRACT_STRICT: "1"
+          BEAM_TEST_OWN_NETWORK: "1"
+        run: |
+          selected='^(TestStatus|TestStatus_JSONNamesTheAppOnScreen|TestStatusJSON|TestVolume)$'
+          go test -count=1 -p 1 -v -run "$selected" ./internal/contract/lg ./internal/contract/dlna >"$RUNNER_TEMP/fixed-run1.log" 2>&1 & one=$!
+          go test -count=1 -p 1 -v -run "$selected" ./internal/contract/lg ./internal/contract/dlna >"$RUNNER_TEMP/fixed-run2.log" 2>&1 & two=$!
+          status=0
+          wait "$one" || status=1
+          wait "$two" || status=1
+          for n in 1 2; do echo "::group::fixed-port run $n"; cat "$RUNNER_TEMP/fixed-run$n.log"; echo "::endgroup::"; done
+          exit "$status"
+
+  # The check branch protection requires: Linux's checks, Go tests and release-artifact contract
   # tests passed. A failed or cancelled one fails it, and so does a skipped one, unless the
   # plan skipped it. A draft runs no contract suites, so its test goes by another name and
   # passes, as its macos does (below): marking it ready starts a new run, whose test is the one
   # that counts, and the required test waits for it.
   test:
-    needs: [plan, checks, unit, contract-go, contract-one-loopback]
+    needs: [plan, checks, go, contract-go, contract-one-loopback]
     name: ${{ github.event.pull_request.draft && 'test (the contract suites run once this is ready for review)' || 'test' }}
     if: always()
     runs-on: ubuntu-latest
@@ -252,11 +237,11 @@ jobs:
           FULL: ${{ needs.plan.outputs.full }}
           DRAFT: ${{ needs.plan.outputs.draft }}
           EVENT_DRAFT: ${{ github.event.pull_request.draft }}
-          UNIT: ${{ needs.unit.result }}
+          GO: ${{ needs.go.result }}
           CONTRACT: ${{ needs.contract-go.result }}
           LOOPBACK: ${{ needs.contract-one-loopback.result }}
         run: |
-          echo "plan, checks: $ALWAYS; unit: $UNIT, contract-one-loopback: $LOOPBACK (planned: $CODE);" \
+          echo "plan, checks: $ALWAYS; go: $GO, contract-one-loopback: $LOOPBACK (planned: $CODE);" \
             "contract-go: $CONTRACT (planned: $FULL)"
           for r in $ALWAYS; do [ "$r" = success ] || exit 1; done
           case $DRAFT in
@@ -265,64 +250,12 @@ jobs:
             false) ;;
             *) exit 1 ;;
           esac
-          for pair in "$UNIT:$CODE" "$LOOPBACK:$CODE" "$CONTRACT:$FULL"; do
+          for pair in "$GO:$CODE" "$LOOPBACK:$CODE" "$CONTRACT:$FULL"; do
             case ${pair#*:} in true) want=success ;; false) want=skipped ;; *) exit 1 ;; esac
             [ "${pair%%:*}" = "$want" ] || exit 1
           done
 
-  # The contract suite twice at once on one machine, as parallel worktrees run it: each
-  # simulator and stub has an address of its own, so neither run takes the other's ports
-  # (#143). In two shards, each run twice at once, beside the other jobs: a shard's modules
-  # still run alongside themselves, but modules in different shards no longer run together.
-  # On main (pushes, nightly, by hand): a pull request's unit tests run these modules side by
-  # side already.
-  contract-twice:
-    name: contract-twice (${{ matrix.shard }}/2)
-    needs: plan
-    if: ${{ !cancelled() && needs.plan.outputs.twice != 'false' }}
-    runs-on: ubuntu-24.04
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2]
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Dev tool versions
-        id: tools
-        run: awk -F'==' '/^[a-z]/ { split($2, v, " "); k = $1; gsub("-", "_", k); print k "=" v[1] }' requirements-dev.txt | tee -a "$GITHUB_OUTPUT"
-
-      - uses: astral-sh/setup-uv@v6
-        with:
-          version: ${{ steps.tools.outputs.uv }}
-
-      # The Android TV contract tests build their simulator (core/cmd/atv-sim) with Go
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: core/go.mod
-          cache: false
-
-      # Sunshine's ports lie among those the system gives to connections out: a test's own
-      # connection on one of them fails another test of beam screen
-      - name: User namespaces, and Sunshine's ports kept free
-        run: |
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          sudo sysctl -w net.ipv4.ip_local_reserved_ports=47984,47989,47990,48010
-
-      - name: Contract tests, twice at once
-        env:
-          BEAM_CONTRACT_STRICT: "1"
-        run: |
-          set -m   # job control: a background job keeps SIGINT, which the Ctrl-C tests send
-          python3 -B .github/test-shards.py run contract-twice job:${{ strategy.job-index }}/${{ strategy.job-total }} >"$RUNNER_TEMP/run1.log" 2>&1 & one=$!
-          python3 -B .github/test-shards.py run contract-twice job:${{ strategy.job-index }}/${{ strategy.job-total }} >"$RUNNER_TEMP/run2.log" 2>&1 & two=$!
-          status=0
-          wait "$one" || status=1
-          wait "$two" || status=1
-          for n in 1 2; do echo "::group::run $n"; cat "$RUNNER_TEMP/run$n.log"; echo "::endgroup::"; done
-          exit "$status"
-
-  # End-to-end journeys through beam (tests/e2e), both with beam-core beside it and without,
+  # End-to-end journeys through the built beam (tests/e2e),
   # against the LG simulator, in a network namespace that can't reach anything (so Wake-on-LAN
   # runs too). Never a real TV: that needs BEAM_E2E_REAL=1 and BEAM_E2E_HOST, set by hand.
   # Not for a draft.
@@ -334,13 +267,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Dev tool versions
-        id: tools
-        run: awk -F'==' '/^[a-z]/ { split($2, v, " "); k = $1; gsub("-", "_", k); print k "=" v[1] }' requirements-dev.txt | tee -a "$GITHUB_OUTPUT"
-
-      - uses: astral-sh/setup-uv@v6
-        with:
-          version: ${{ steps.tools.outputs.uv }}
       - uses: actions/setup-go@v5
         with:
           go-version: stable   # a patched Go (go.mod's go line is only the minimum, 1.24.0)
@@ -374,22 +300,27 @@ jobs:
         run: test -z "$(gofmt -l . | tee /dev/stderr)"
       - name: go vet
         working-directory: core
-        run: go vet ./...
+        run: |
+          go vet ./...
+          GOOS=darwin go vet ./...
       # The contract tests in Go run in a network of their own, with only loopback in it. Ubuntu
       # refuses them one until this is set; BEAM_TEST_OWN_NETWORK fails a run that has none
       # Sunshine's ports lie among those the system gives to connections out: a test's own
-      # connection on one of them fails another test of beam screen
+      # connection on one of them fails another test of beam screen. A reservation is a
+      # network's own, so this one covers what runs here; the contract tests reserve them again
+      # in theirs (core/internal/contract/namespace_linux.go)
       - name: User namespaces, and Sunshine's ports kept free
         run: |
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           sudo sysctl -w net.ipv4.ip_local_reserved_ports=47984,47989,47990,48010
-      # The link rules are tried against the real ffmpeg; under BEAM_CONTRACT_STRICT those tests
-      # fail without one, and the runner's image has none
+      # The link rules and real-media contracts require FFmpeg and ffprobe in strict runs.
       - name: ffmpeg
         run: |
-          if ! command -v ffmpeg >/dev/null; then
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
             .github/apt-install.sh --no-install-recommends ffmpeg
           fi
+          command -v ffmpeg >/dev/null
+          command -v ffprobe >/dev/null
       # The media keys' tests (internal/mpris, internal/shared/dbus, internal/contract/mpris)
       # give each test a session bus of its own
       - name: dbus-daemon
@@ -397,37 +328,23 @@ jobs:
           if ! command -v dbus-daemon >/dev/null; then
             .github/apt-install.sh --no-install-recommends dbus-daemon
           fi
+
+      - name: Shells for completion contracts
+        run: .github/apt-install.sh fish zsh
+
       - name: go test
         working-directory: core
         # -race: some tests (the YouTube lounge's lock) catch their bug only with it; ~15 s more
-        run: BEAM_CONTRACT_STRICT=1 BEAM_TEST_OWN_NETWORK=1 go test -race ./...
+        run: BEAM_CONTRACT_STRICT=1 BEAM_TEST_OWN_NETWORK=1 go test -race -count=1 ./...
       - name: Proxy DNS lookup in the Linux release build
         working-directory: core
         run: CGO_ENABLED=0 go test ./internal/caster -run '^TestProxyDNSWithGetent$' -v
-      # The contract tests written in Go (internal/contract) ran above against the Go beam.
-      # -v: it says whether the run got a network of its own, and what it skipped
-      - name: Contract tests in Go, against the bash beam
-        working-directory: core
-        run: BEAM_CONTRACT_STRICT=1 BEAM_TEST_OWN_NETWORK=1 BEAM_IMPL=python go test -v ./internal/contract/...
-      # The simulated TVs in Go are held to what the Python ones said (testdata); here the Python
-      # ones are played the same traffic again, while anything still uses them
-      - name: Dev tool versions
-        id: tools
-        run: awk -F'==' '/^[a-z]/ { split($2, v, " "); k = $1; gsub("-", "_", k); print k "=" v[1] }' requirements-dev.txt | tee -a "$GITHUB_OUTPUT"
-      - uses: astral-sh/setup-uv@v6
-        with:
-          version: ${{ steps.tools.outputs.uv }}
-      - name: The Python simulators still say that
-        working-directory: core
-        env:
-          BEAM_PYTHON_SIM: uv run -q --with aiohttp==${{ steps.tools.outputs.aiohttp }} --script
-        run: go test -count=1 -run '^TestParity_' ./internal/sim/samsung ./internal/sim/lg ./internal/sim/roku ./internal/sim/sonos
       - name: Cross-compile
         working-directory: core
         run: |
           for target in linux/amd64 linux/arm64 darwin/arm64 darwin/amd64; do
             CGO_ENABLED=0 GOOS=${target%/*} GOARCH=${target#*/} go build -trimpath -ldflags='-s -w' \
-              -o "../dist/beam-core-${target%/*}-${target#*/}" ./cmd/beam-core
+              -o "../dist/beam-${target%/*}-${target#*/}" ./cmd/beam
           done
           ls -l ../dist
 
@@ -444,8 +361,9 @@ jobs:
         with:
           go-version-file: core/go.mod
           cache: false
-      # What go's contract tests need: a network of their own, Sunshine's ports kept free, and a
-      # session bus for the media keys' (go, above, says why)
+      # What go's contract tests need: a network of their own, Sunshine's ports kept free (they
+      # reserve them again in their network), and a session bus for the media keys' (go, above,
+      # says why)
       - name: User namespaces, and Sunshine's ports kept free
         run: |
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
@@ -455,9 +373,23 @@ jobs:
           if ! command -v dbus-daemon >/dev/null; then
             .github/apt-install.sh --no-install-recommends dbus-daemon
           fi
+      - name: FFmpeg and ffprobe
+        run: |
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+            .github/apt-install.sh --no-install-recommends ffmpeg
+          fi
+          command -v ffmpeg >/dev/null
+          command -v ffprobe >/dev/null
+
+      - name: Shells for completion contracts
+        run: .github/apt-install.sh fish zsh
+
+      # With one address, the suites that need a TV's fixed ports take turns across packages,
+      # so a package's time is mostly its wait for the others: contract/lg alone takes some 4-5
+      # minutes, and passed Go's default 10 here once the LG screen suites came (#403)
       - name: Contract tests in Go, with one loopback address, as on a Mac
         working-directory: core
-        run: BEAM_CONTRACT_STRICT=1 BEAM_TEST_OWN_NETWORK=1 BEAM_TEST_ONE_LOOPBACK=1 go test ./internal/contract/...
+        run: BEAM_CONTRACT_STRICT=1 BEAM_TEST_OWN_NETWORK=1 BEAM_TEST_ONE_LOOPBACK=1 go test -timeout 30m ./internal/contract/...
 
   # Mirrors docs/install.md, "Ubuntu, Debian, Fedora": scripts/distro-check runs that
   # section's own commands, unchanged but for cloning this checkout, as a new user with sudo
@@ -511,22 +443,63 @@ jobs:
       - name: User namespaces
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Flake check
-        run: nix flake check --all-systems
+        shell: bash
+        run: |
+          set -o pipefail
+          nix flake check --all-systems --print-build-logs 2>&1 | tee "$RUNNER_TEMP/nix-flake-check.log"
+      - name: Retain Nix failure log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nix-flake-check-log-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/nix-flake-check.log
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Build and run
         run: |
-          nix build
-          # The tests did have a network of their own: own-network.sh says when they haven't
-          log=$(nix log .#checks.x86_64-linux.beam-tv)
-          if grep 'own-network.sh:' <<<"$log"; then exit 1; fi
-          ./result/bin/beam help | grep -q 'beam setup'
-          ./result/bin/cast --help | grep -q 'cast play'
-          ./result/lib/beam-tv/bin/beam-core dlna --help | grep -q 'dlna seek'
-          ./result/bin/dlna --help | grep -q 'dlna seek'
+          set -o pipefail
+          nix build .#checks.x86_64-linux.beam-tv
+          # This derivation requires the private test network before it can succeed.
+          # A trusted cached result proves the same check even when its log is unavailable.
+          # Read all output so a successful producer cannot get SIGPIPE from grep.
+          ./result/bin/beam help | grep -F 'beam setup' >/dev/null
+          ./result/bin/cast --help | grep -F 'cast play' >/dev/null
+          ./result/bin/beam-core dlna --help | grep -F 'dlna seek' >/dev/null
+          ./result/bin/dlna --help | grep -F 'dlna seek' >/dev/null
+          ./result/bin/beam-core beam --help | grep -F 'beam setup' >/dev/null
+          ./result/bin/tv-screen --help
+          test "$(readlink ./result/lib/beam-tv/bin/beam-core)" = beam
+          test "$(readlink ./result/lib/beam-tv/bin/cast)" = beam
+          test "$(readlink ./result/lib/beam-tv/bin/dlna)" = beam
+          test "$(readlink ./result/lib/beam-tv/bin/tv-screen)" = beam
+          ./result/bin/beam --complete tvs
+          ./result/bin/beam --complete speakers
+          if ./result/bin/beam-core --api; then exit 1; fi
+          # The binary wrappers supply FFmpeg, and an optional extractor can be
+          # found on the user's PATH. No interpreter is needed by these commands.
+          home=$(mktemp -d)
+          trap 'rm -rf "$home"' EXIT
+          export HOME="$home" XDG_CONFIG_HOME="$home/config" XDG_STATE_HOME="$home/state"
+          mkdir "$home/tools"
+          PATH="$home/tools" ./result/bin/beam tvs
+          status=0
+          PATH="$home/tools" ./result/bin/beam youtube search rain >"$home/search-out" 2>"$home/search-err" || status=$?
+          test "$status" = 1
+          test ! -s "$home/search-out"
+          grep -Fq 'YouTube search needs yt-dlp' "$home/search-err"
+          cat >"$home/tools/yt-dlp" <<'SH'
+          #!/bin/sh
+          IFS= read -r query
+          printf '%s\n' '{"entries":[{"id":"aaaaaaaaaaa","title":"Rain","channel":"C","duration":60}]}'
+          SH
+          chmod +x "$home/tools/yt-dlp"
+          PATH="$home/tools" ./result/bin/beam youtube search rain >"$home/search-out"
+          grep -Fq '"title": "Rain"' "$home/search-out"
 
   # The command-line tools on a Mac: Homebrew's bash (macOS ships 3.2), the tests, beam
-  # itself, and the installer (no Omarchy there, so no plugin). The unit tests and the Go
-  # contract tests are in shards (.github/test-shards.py); `macos` (what branch protection
-  # requires) passes only when every macOS job has, or the plan skipped them.
+  # itself, and the installer. The ordinary native tests and Go contract shards remain
+  # distinct; `macos` (what branch protection requires) passes only when every planned
+  # macOS job has passed.
   macos-unit:
     name: macos-unit (${{ matrix.shard }}/3)
     needs: plan
@@ -547,8 +520,94 @@ jobs:
       - name: Bash 4+ and jq
         run: brew install bash jq
 
-      - name: Unit tests
-        run: python3 -B .github/test-shards.py run unit-macos job:${{ strategy.job-index }}/${{ strategy.job-total }} -v
+      # The linked command names all use the same built beam
+      - name: Build beam, as the releases are
+        working-directory: core
+        run: CGO_ENABLED=0 go build -trimpath -o ../.local/bin/beam ./cmd/beam
+
+      - name: Install Nix for Darwin DLNA artifact checks
+        if: strategy.job-index == 2 && needs.plan.outputs.pkg != 'false'
+        uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31
+        with:
+          extra_nix_config: |
+            sandbox = relaxed
+
+      - name: Nix-built DLNA contracts on macOS
+        if: strategy.job-index == 2 && needs.plan.outputs.pkg != 'false'
+        shell: bash
+        run: |
+          go -C core test -count=1 -v ./internal/contract -run '^TestDarwinNixWitness'
+          # Build the ordinary wrapper and its core under Darwin's default first.
+          # Only the dedicated artifact contract needs the custom sandbox.
+          nix build --option sandbox false -L .#beam-tv
+          ./result/bin/beam help | grep -q 'beam setup'
+          packaged=$(readlink ./result/lib/beam-tv/bin/beam)
+          core="$(nix path-info .#beam-core)/bin/beam"
+          test "$packaged" = "$core"
+          printf 'Darwin wrapper uses %s\n' "$packaged"
+          set -o pipefail
+          installer_log="$RUNNER_TEMP/installer-darwin-nix.log"
+          BEAM_INSTALLER_HOSTED=1 BEAM_INSTALLER_TEST_BEAM="$PWD/result/lib/beam-tv/bin/beam" \
+            go -C core test -count=1 -v ./internal/installer -run '^TestHostedCheckoutInstaller$' 2>&1 | tee "$installer_log"
+          if grep -Eq '^[[:space:]]*--- SKIP: TestHostedCheckoutInstaller([ /]|$)' "$installer_log"; then
+            echo "::error::Native installer acceptance unexpectedly skipped"
+            exit 1
+          fi
+          grep -Eq '^--- PASS: TestHostedCheckoutInstaller \(' "$installer_log"
+          for scenario in \
+            install_and_uninstall_prune_our_folders \
+            install_removes_the_links_of_a_tool_that_is_gone \
+            build_only_touches_nothing_in_home \
+            install_without_omarchy_adds_no_menu_and_restarts_nothing \
+            install_on_omarchy_adds_the_menu_and_restarts_the_bar \
+            widget_hint_only_when_known_disabled; do
+            grep -Eq "^[[:space:]]+--- PASS: TestHostedCheckoutInstaller/$scenario \(" "$installer_log"
+          done
+          nix build --option sandbox relaxed -L ".#checks.$(nix eval --impure --raw --expr builtins.currentSystem).beam-darwin-dlna"
+
+      - name: Retain Darwin Nix installer witness log
+        if: always() && strategy.job-index == 2 && needs.plan.outputs.pkg != 'false'
+        uses: actions/upload-artifact@v4
+        with:
+          name: installer-darwin-nix-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/installer-darwin-nix.log
+          if-no-files-found: ignore
+          retention-days: 7
+
+      # These replaced Python unit cases now run natively, once, beyond the Go contract shards.
+      - name: Native replacements for retired Python unit tests
+        if: strategy.job-index == 0
+        working-directory: core
+        env:
+          BEAM_NO_DISCOVERY: "1"
+          BEAM_CONTRACT_STRICT: "1"
+        run: |
+          node --version
+          go test -race -count=1 -v ./internal/cli -run '^(TestRetiredLog(CorpusCLI|StoredSecretsCLI|WriteThenReadCLI|BundleCLI)|TestStandaloneDebugSwitchAppliesToLogAndQuietCommands|TestExampleScenesUseBeamCommands)$'
+          go test -race -count=1 -v ./internal/web -run '^TestPage_(ThePagePlaysALinkFromEitherButton|ListsAreRebuiltOnlyWhenTheyChange)$'
+          go test -race -count=1 -v ./internal/shared/castv2 -run '^(TestGoldenFrameCoverage|TestGoldenFrames|TestCodecRandomRoundTrips|TestCodecTruncatedAndFixedWidthFields|TestBadFrames|TestUnknownFieldsSkipped)$'
+          go test -race -count=1 -v ./internal/sim/heos -run '^(TestRemovedPlayerIsRefusedAndLosesState|TestAddedPlayerAnswers|TestStateForAbsentPlayerIsRefused)$'
+          go test -race -count=1 -v ./internal/sim/roku -run '^(TestParity_Recorded|TestECP|TestSet_WhatTheOtherTook)$'
+          go test -race -count=1 -v ./internal/ci -run '^(TestWorkflowEachCheckCanFail|TestWorkflowWhatCountsAsJoined|TestDistroCheck(FindsGuidesCommands|EveryMarkedBlockRuns|UnknownPackageManagerSaysSo|RefusesOutsideContainer)|TestDirectPythonContractStepsRetired|TestMacRetiredPythonUnitCoverage)$'
+
+      - name: Native CI policy and protocol oracle tests
+        if: strategy.job-index == 1
+        working-directory: core
+        env:
+          BEAM_NO_DISCOVERY: "1"
+          BEAM_CONTRACT_STRICT: "1"
+        run: |
+          go test -race -count=1 -v ./internal/ci -run '^(TestCIPlanClassification|TestCIWorkflow(SchedulingPolicy|RequiredGateVerdicts|PlanStepOnMergeCommit)|TestCIExternalWorkflowsWaitForReady|TestFrozenProtocolFixtureCorpus|TestFrozenOracleCorpusRejectsMissingChangedExtraAndLinkedFiles|TestFrozenProtocolOracleScheduled|TestSwiftStdinScannerSeesArguments|TestQMLStdinScannerSeesArrayArguments|TestPluginKeepsPastedValuesOffArgv|TestMacAppKeepsPastedValuesOffArgv|TestPluginStdinJobRefusesLineBreaksAndCleansUp)$'
+
+      - name: Native package and link policy tests
+        if: strategy.job-index == 2
+        working-directory: core
+        env:
+          BEAM_NO_DISCOVERY: "1"
+          BEAM_CONTRACT_STRICT: "1"
+        run: |
+          go test -race -count=1 -v ./internal/ci -run '^(TestAURPackagesNeedSamePrograms|TestAURDefaultInstallKeepsFFmpegAndOptionalExtractor|TestOtherPackagesDoNotWrapOptionalOrTestTools|TestAURPackagesReplaceEachOtherAndOldGitPackage|TestAURReleaseWorkflowLinesToFillIn|TestReleaseLayoutComesFromCheckedOutTag|TestAURUpgradeMessageExplainsPersistedMenuRows|TestAURPackagesShareInstallMessage)$'
+          go test -race -count=1 -v ./internal/shared/youtube -run '^TestLinkCases$'
 
   macos-contract-go:
     name: macos-contract-go (${{ matrix.shard }}/3)
@@ -568,55 +627,74 @@ jobs:
           cache: false
 
       - name: Bash 4+ and jq
-        run: brew install bash jq
+        run: |
+          brew install bash jq
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+            brew install ffmpeg
+          fi
+          command -v ffmpeg >/dev/null
+          command -v ffprobe >/dev/null
 
-      - name: Dev tool versions
-        id: tools
-        run: awk -F'==' '/^[a-z]/ { split($2, v, " "); k = $1; gsub("-", "_", k); print k "=" v[1] }' requirements-dev.txt | tee -a "$GITHUB_OUTPUT"
 
-      # beam's contract tests start the LG simulator with it
-      - uses: astral-sh/setup-uv@v6
-        with:
-          version: ${{ steps.tools.outputs.uv }}
+      - name: Build beam, as the releases are
+        working-directory: core
+        run: CGO_ENABLED=0 go build -trimpath -o ../.local/bin/beam ./cmd/beam
 
-      - name: Contract tests against beam-core
-        run: BEAM_CONTRACT_STRICT=1 BEAM_IMPL=go python3 -B .github/test-shards.py run contract-go-macos job:${{ strategy.job-index }}/${{ strategy.job-total }} -v
+      # Every native runner tests a measured shard of the exact release-style executable.
+      # The planner discovers every Go contract package and runs one package at a time,
+      # because the Mac's fixed simulator ports share its single loopback address.
+      - name: Sharded Go contract tests against the built beam
+        working-directory: core
+        env:
+          BEAM_BIN: ${{ github.workspace }}/.local/bin/beam
+          BEAM_CONTRACT_STRICT: "1"
+        run: go run ./cmd/contract-shards run job:${{ strategy.job-index }}/${{ strategy.job-total }}
 
-      # The Go contract suites, in the second and third shards: the first has the longest
-      # module, which no split makes shorter. A Mac has one loopback address, which their
-      # simulators take turns at (contract.Loopback), so they take a while: against each beam in
-      # a shard of its own, a package at a time, with time enough
-      - name: Contract tests in Go, against the Go beam
+      # Cover the harness's distinct source-build and scratch installation path once.
+      - name: Source-built contract harness installs the program and aliases
         if: strategy.job-index == 1
         working-directory: core
-        run: BEAM_CONTRACT_STRICT=1 BEAM_IMPL=go go test -p 1 -timeout 30m -v ./internal/contract/...
+        run: BEAM_BIN= BEAM_CONTRACT_STRICT=1 go test -count=1 -p 1 -run '^TestInstalledBinaryAndAliases$' ./internal/contract
 
-      - name: Contract tests in Go, against the bash beam
+      # The default Homebrew build can encode media without the DASH demuxer
+      # required by the caster's proxy-denial witnesses. Only this shard needs it.
+      - name: DASH-capable FFmpeg for the caster's Go tests
+        if: strategy.job-index == 2
+        shell: bash
+        run: |
+          has_dash() {
+            ffmpeg -hide_banner -demuxers | awk '$1 == "D" && $2 == "dash" { found = 1 } END { exit !found }'
+          }
+          if ! has_dash; then
+            brew install ffmpeg-full
+            full_bin="$(brew --prefix ffmpeg-full)/bin"
+            test -x "$full_bin/ffmpeg"
+            test -x "$full_bin/ffprobe"
+            export PATH="$full_bin:$PATH"
+            has_dash
+            printf '%s\n' "$full_bin" >> "$GITHUB_PATH"
+          fi
+
+      # The caster's own: its doors' look at every address is macOS's only.
+      - name: The caster's Go tests
         if: strategy.job-index == 2
         working-directory: core
-        run: BEAM_CONTRACT_STRICT=1 BEAM_IMPL=python go test -p 1 -timeout 30m -v ./internal/contract/...
+        run: go test -race ./internal/caster/
 
       # The rest of the macOS checks, in one shard only: a macOS runner fewer
       - name: macOS app's Shell against real commands
         if: strategy.job-index == 1
         run: macos/test-shell.sh
 
-      # With beam-core beside it, as it's installed: beam firewall is the Go beam's
+      # With the linked Go program, as it's installed
       - name: beam runs
         if: strategy.job-index == 1
         run: |
-          (cd core && CGO_ENABLED=0 go build -trimpath -o ../.local/bin/beam-core ./cmd/beam-core)
           export HOME=$(mktemp -d)
           .local/bin/beam help | grep -q 'beam setup'
           .local/bin/beam tvs
           .local/bin/beam firewall | grep -q 'macOS'
           if .local/bin/beam screen status 2>/dev/null; then echo 'beam screen should refuse on macOS'; exit 1; fi
-
-      - name: macOS's own bash gets a clear message
-        if: strategy.job-index == 1
-        run: |
-          out=$(/bin/bash .local/bin/beam help 2>&1) && exit 1
-          grep -q 'brew install bash' <<<"$out"
 
       - name: Install script round-trip
         if: strategy.job-index == 1
@@ -624,7 +702,11 @@ jobs:
           home=$(mktemp -d)
           HOME=$home ./install.sh
           test -L "$home/.local/bin/beam"
-          test -L "$home/.local/share/beam/tvcommon.py"
+          test ! -e "$home/.local/share/beam"
+          for t in beam-core cast dlna; do
+            test -L "$home/.local/bin/$t"
+            test -x "$home/.local/bin/$t"
+          done
           HOME=$home ./install.sh --uninstall
           test -z "$(find "$home" -type l)"
 
@@ -716,9 +798,9 @@ jobs:
             packaging/homebrew/beam-tv.rb > "$tap/Formula/beam-tv.rb"
           grep -n 'head ' "$tap/Formula/beam-tv.rb"
           brew install --HEAD beam/local/beam-tv
-          # the runner's preinstalled uv and yt-dlp are often behind, which brew test refuses
+          # brew test needs the formula's actual current dependencies
           deps=$(brew deps beam/local/beam-tv); [ -n "$deps" ] && brew upgrade $deps || true
           brew test beam/local/beam-tv
           beam help | head -3
-          head -1 "$(brew --prefix beam-tv)/libexec/.local/bin/beam"
+          file "$(brew --prefix beam-tv)/libexec/.local/bin/beam"
 

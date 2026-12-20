@@ -46,8 +46,14 @@ func (d *Driver) PromptTo(w io.Writer) { d.Stderr = w }
 // A TV in Screen Off answers, and the packet wouldn't light its panel (#131), so Wake
 // first turns such a TV's screen on, and then sends no packet, as lgtv on does.
 func (d *Driver) Wake(ctx context.Context) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
 	if !d.conf.elsewhere() && d.conf.mac != "" && d.lightScreen(ctx) {
 		return screenLit, nil
+	}
+	if err := ctx.Err(); err != nil {
+		return "", err // cancellation during the screen probe must not wake the TV
 	}
 	return d.conf.wake()
 }
@@ -124,16 +130,19 @@ func (d *Driver) Off(ctx context.Context) bool { return d.conf.off(d.port) }
 
 // Connect finds the TV, connects and pairs (PairIfNeeded may prompt on the TV).
 func (d *Driver) Connect(ctx context.Context, mode device.PairMode) (device.Session, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	host, err := d.conf.findHost()
 	if err != nil {
 		return nil, err
 	}
 	tv := &TV{conf: d.conf, host: host, port: d.port, forcePair: mode == device.PairAgain, say: d.Stderr}
 	if mode == device.PairNever {
-		if err := tv.connect(14 * time.Second); err != nil {
+		if err := tv.connectWithin(ctx, 14*time.Second); err != nil {
 			return nil, device.Wrap(device.ErrUnreachable, "", err)
 		}
-		if err := tv.register(true); err != nil {
+		if err := tv.registerWithin(ctx, true); err != nil {
 			tv.close()
 			if errors.Is(err, errNotPaired) {
 				return nil, device.Wrap(device.ErrNotPaired, "", err)
@@ -142,7 +151,7 @@ func (d *Driver) Connect(ctx context.Context, mode device.PairMode) (device.Sess
 		}
 		return &session{tv: tv}, nil
 	}
-	if err := tv.dial(); err != nil {
+	if err := tv.dial(ctx); err != nil {
 		return nil, err
 	}
 	return &session{tv: tv}, nil
@@ -217,6 +226,9 @@ func (s *session) Screen(ctx context.Context, on bool) error { return typed(setS
 // Power turns the TV off, or on: a TV that answers is on already, but its screen may be
 // off, so on sends the wake packet as lgtv on does.
 func (s *session) Power(ctx context.Context, on bool) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if on {
 		_, err := s.tv.conf.wake()
 		return err
@@ -355,7 +367,7 @@ func (s *session) Key(ctx context.Context, key device.Key) error {
 
 // Apps are the TV's launch points, by title.
 func (s *session) Apps(ctx context.Context) ([]device.App, error) {
-	apps, err := listApps(s.tv)
+	apps, err := listApps(ctx, s.tv)
 	if err != nil {
 		return nil, typed(err)
 	}
@@ -510,6 +522,9 @@ func (s *session) Type(ctx context.Context, text string, enter bool) error {
 // GridType types on the letter grid of Plex, Prime Video or Shahid (grid.go), when one
 // of them is on screen: with replace, the search box is cleared first.
 func (s *session) GridType(ctx context.Context, text string, replace bool) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	fg, err := foregroundApp(s.tv)
 	if err != nil {
 		return typed(err)

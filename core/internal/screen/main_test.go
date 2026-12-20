@@ -192,7 +192,14 @@ func TestWhatPactlSays(t *testing.T) {
 		`pactl list short modules=1 libpipewire-module-rt\n9 module-null-sink sink_name=mine\n10 module-null-sink media.class=Audio/Sink sink_name="sink-sunshine-stereo" rate=48000\n11 module-null-sink rate=44100`,
 		"pactl get-default-sink=alsa_output.x")
 	ctx, p := context.Background(), Pactl{}
-	if got := fmt.Sprintln(p.Streams(ctx), p.NullSinks(ctx), p.DefaultSink(ctx), p.Up(ctx)); got !=
+	streams, streamsErr := p.Streams(ctx)
+	mods, modsErr := p.NullSinks(ctx)
+	def, defErr := p.DefaultSink(ctx)
+	up, upErr := p.Up(ctx)
+	if streamsErr != nil || modsErr != nil || defErr != nil || upErr != nil {
+		t.Fatalf("inventory: %v, %v, %v, %v", streamsErr, modsErr, defErr, upErr)
+	}
+	if got := fmt.Sprintln(streams, mods, def, up); got !=
 		"[{41 50}] [{9 mine} {10 sink-sunshine-stereo}] alsa_output.x true\n" {
 		t.Error(got)
 	}
@@ -242,6 +249,11 @@ func TestRuntimeDirWithoutXDG(t *testing.T) {
 			t.Errorf("%s: %v", d, st.Mode())
 		}
 	}
+	t.Cleanup(func() {
+		if err := os.Chmod(filepath.Dir(dir), 0o700); err != nil {
+			t.Error(err)
+		}
+	})
 	if err := os.Chmod(filepath.Dir(dir), 0o777); err != nil {
 		t.Fatal(err)
 	}

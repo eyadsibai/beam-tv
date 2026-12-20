@@ -173,20 +173,18 @@ func TestPairing_ASIGTERMOrSIGHUPAtThePrompt(t *testing.T) {
 
 func TestPairing_CtrlCStopsAScriptToo(t *testing.T) {
 	// A Ctrl-C typed in the terminal where a script pairs in a loop: the pairing ends by the
-	// signal, not only with exit 130, so the script ends as well. Both beams
+	// signal, not only with exit 130, so the script ends as well.
 	eachPairing(t, func(t *testing.T, h *home, args []string) {
-		for impl, h := range map[string]*home{"go": h.inGo(), "bash": h.inBash()} {
-			tm := h.ScriptInTerminal(`for i in 1 2 3; do beam ` + strings.Join(args, " ") + `; echo "went on: $?"; done`)
-			tm.WaitFor("code: ")
-			tm.Type("\x03")
-			if r := tm.End(); r.Code != 0 {
-				t.Errorf("%s: exit %d", impl, r.Code)
-			}
-			if s := tm.Screen(); strings.Contains(s, "went on") || !strings.Contains(s, "ended -2\r\n") {
-				t.Errorf("%s: the terminal shows %q, want the script ended by SIGINT (ended -2)", impl, s)
-			}
-			h.wantPairings()
+		tm := h.ScriptInTerminal(`for i in 1 2 3; do beam ` + strings.Join(args, " ") + `; echo "went on: $?"; done`)
+		tm.WaitFor("code: ")
+		tm.Type("\x03")
+		if r := tm.End(); r.Code != 0 {
+			t.Errorf("exit %d", r.Code)
 		}
+		if s := tm.Screen(); strings.Contains(s, "went on") || !strings.Contains(s, "ended -2\r\n") {
+			t.Errorf("the terminal shows %q, want the script ended by SIGINT (ended -2)", s)
+		}
+		h.wantPairings()
 	})
 }
 

@@ -19,7 +19,7 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 )
 
-// What a contract test (tests/contract/test_screen_setup.py) can't have: each Linux, Sunshine's
+// What a contract test (core/internal/contract/screensetup) can't have: each Linux, Sunshine's
 // files elsewhere, and waits too long to wait for.
 
 func setupIn(t *testing.T, conf string) *Setup {

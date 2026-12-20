@@ -11,8 +11,10 @@ import (
 	"reflect"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/castv2"
@@ -179,10 +181,10 @@ func TestPipeBadRequests(t *testing.T) {
 		`{"id": 1, "cmd": "seek", "t": "12.5"}`:                        `{"id": 1, "error": "the Cast device didn't seek (Failed to execute seek 12.5.)"}`,
 		`{"id": 1, "cmd": "seek", "t": true}`:                          `{"id": 1, "error": "the Cast device didn't seek (Failed to execute seek 1.0.)"}`,
 		`{"id": 1, "cmd": "seek", "t": -3}`:                            `{"id": 1, "error": "the Cast device didn't seek (Failed to execute seek 0.0.)"}`,
-		`{"id": 1, "cmd": "volume", "level": "x"}`:                     `{"id": 1, "error": "the Cast device didn't change its volume (invalid literal for int() with base 10: 'x')"}`,
-		`{"id": 1, "cmd": "volume", "level": {}}`:                      `{"id": 1, "error": "the Cast device didn't change its volume (int() argument must be a string, a bytes-like object or a real number, not 'dict')"}`,
-		`{"id": 1, "cmd": "volume", "level": [1]}`:                     `{"id": 1, "error": "the Cast device didn't change its volume (int() argument must be a string, a bytes-like object or a real number, not 'list')"}`,
-		`{"id": 1, "cmd": "volume", "level": 1e999}`:                   `{"id": 1, "error": "the Cast device didn't change its volume (cannot convert float infinity to integer)"}`,
+		`{"id": 1, "cmd": "volume", "level": "x"}`:                     `{"id": 1, "error": "bad request (invalid literal for int() with base 10: 'x')"}`,
+		`{"id": 1, "cmd": "volume", "level": {}}`:                      `{"id": 1, "error": "bad request (int() argument must be a string, a bytes-like object or a real number, not 'dict')"}`,
+		`{"id": 1, "cmd": "volume", "level": [1]}`:                     `{"id": 1, "error": "bad request (int() argument must be a string, a bytes-like object or a real number, not 'list')"}`,
+		`{"id": 1, "cmd": "volume", "level": 1e999}`:                   `{"id": 1, "error": "bad request (cannot convert float infinity to integer)"}`,
 		`{"id": 1, "cmd": "load", "url": "https://h/a"}`:               `{"id": 1, "error": "only http:// links from this machine are sent"}`,
 		`{"id": 1, "cmd": "load", "url": null}`:                        `{"id": 1, "error": "only http:// links from this machine are sent"}`,
 		`{"id": 1, "cmd": "load", "url": "http://h", "subs": 5}`:       `{"id": 1, "error": "bad request ('subs' isn't text)"}`,
@@ -298,6 +300,20 @@ func TestPipeStatus(t *testing.T) {
 	old := refresh
 	refresh = time.Hour // it asks once; the rest is pushed
 	t.Cleanup(func() { refresh = old })
+	// Stop the second media status request after recording it, before the
+	// device prepares its response. Seeing a request doesn't mean it replied.
+	gate, release := context.WithCancel(t.Context())
+	defer release()
+	blocked := make(chan struct{})
+	var mediaRequests atomic.Int32
+	set(d, func() {
+		d.BeforeHandle = func(got casttest.Got) {
+			if got.NS == "media" && got.Type == "GET_STATUS" && mediaRequests.Add(1) == 2 {
+				close(blocked)
+				<-gate.Done()
+			}
+		}
+	})
 	h := start(t, d).ready()
 	idle := `{"id": 1, "ok": true, "connected": true, "app": "", "app_id": "", "volume": 30, "muted": false, "name": "", "state": "STOPPED", "position": 0, "duration": 0, "idle_reason": null, "content": "", "other_app": false}`
 	h.says(`{"id": 1, "cmd": "status"}`, idle)
@@ -307,11 +323,18 @@ func TestPipeStatus(t *testing.T) {
 	}
 	h.ask(`{"id": 1, "cmd": "load", "url": "http://h/a"}`)
 	h.ask(`{"id": 1, "cmd": "status"}`)
-	for end := time.Now().Add(5 * time.Second); len(d.Payloads("media", "GET_STATUS")) < 2; time.Sleep(5 * time.Millisecond) {
-		if time.Now().After(end) {
-			t.Fatal("never asked")
-		}
+	select {
+	case <-blocked:
+	case <-time.After(5 * time.Second):
+		t.Fatal("never asked the app for its second media status")
 	}
+	if n := len(d.Payloads("media", "GET_STATUS")); n != 2 {
+		t.Fatalf("asked for %d media statuses, want two", n)
+	}
+	// Drain both outstanding responses before injecting pushed status
+	// messages. SET_VOLUME's reply follows them on the same connection.
+	release()
+	h.says(`{"id": 1, "cmd": "volume", "level": 30}`, `{"id": 1, "ok": true, "volume": 30, "muted": false}`)
 	tid := d.Transport
 	media := func(status string) {
 		d.Say(tid, castv2.NSMedia, `{"type": "MEDIA_STATUS", "requestId": 0, "status": [`+status+`]}`)
@@ -393,7 +416,7 @@ func TestPipeMedia(t *testing.T) {
 	h := start(t, d).ready()
 	// nothing on it: said at once, with nothing sent
 	begun := time.Now()
-	h.says(`{"id": 1, "cmd": "play"}`, `{"id": 1, "error": "the Cast device didn't play (Failed to execute play.)"}`)
+	h.says(`{"id": 1, "cmd": "play"}`, `{"id": 1, "error": "nothing is playing on the Cast device"}`)
 	h.says(`{"id": 1, "cmd": "stop"}`, `{"id": 1, "ok": true}`)
 	if len(d.Types("media")) != 0 || time.Since(begun) > 3*time.Second {
 		t.Errorf("sent %v in %v", d.Received(), time.Since(begun))
@@ -420,9 +443,21 @@ func TestPipeMedia(t *testing.T) {
 	if p := d.Payloads("media", "SEEK"); p[1]["currentTime"] != 0.0 {
 		t.Errorf("SEEK before the start %v", p[1])
 	}
-	set(d, func() { d.Refuse = true }) // a refusal passes, as pychromecast took any answer
 	asked := len(d.Payloads("media", "GET_STATUS"))
-	h.says(`{"id": 1, "cmd": "play"}`, `{"id": 1, "ok": true}`)
+	for _, refusal := range []struct{ reason, want string }{
+		{"NOT_SUPPORTED", "NOT_SUPPORTED"},
+		{"private provider note", "INVALID_PLAYER_STATE"},
+		{"", "INVALID_PLAYER_STATE"},
+	} {
+		set(d, func() { d.Refuse, d.RefuseReason = true, refusal.reason })
+		for _, cmd := range []string{"play", "pause", "stop", "seek"} {
+			request := `{"id": 1, "cmd": "` + cmd + `"`
+			if cmd == "seek" {
+				request += `, "t": 12.5`
+			}
+			h.says(request+"}", `{"id": 1, "error": "the Cast device's app refused to `+cmd+` (`+refusal.want+`)"}`)
+		}
+	}
 	if n := len(d.Payloads("media", "GET_STATUS")); n != asked { // it knew the session
 		t.Errorf("asked for the status %d times more", n-asked)
 	}
@@ -431,7 +466,23 @@ func TestPipeMedia(t *testing.T) {
 	d.Launch(castv2.MediaReceiver)
 	d.SayStatus()
 	h.until(`"state": "STOPPED"`)
+	h.says(`{"id": 1, "cmd": "pause"}`, `{"id": 1, "error": "nothing is playing on the Cast device"}`)
+}
+
+func TestPipeMediaUnansweredStatus(t *testing.T) {
+	d, _ := fakeDevice(t)
+	old := mediaWait
+	mediaWait = 100 * time.Millisecond
+	t.Cleanup(func() { mediaWait = old })
+	h := start(t, d).ready()
+	d.Launch(castv2.MediaReceiver)
+	set(d, func() { d.Silent = true })
+	d.SayStatus()
+	h.until(`"app_id": "CC1AD845"`)
 	h.says(`{"id": 1, "cmd": "pause"}`, `{"id": 1, "error": "the Cast device didn't pause (Failed to execute pause.)"}`)
+	if p := d.Payloads("media", "PAUSE"); len(p) != 0 {
+		t.Errorf("unanswered status led to a PAUSE: %v", p)
+	}
 }
 
 func TestPipeYouTube(t *testing.T) {
@@ -784,17 +835,6 @@ func TestPipeLines(t *testing.T) {
 	}
 }
 
-func TestPipeUsage(t *testing.T) {
-	for _, c := range []struct {
-		args []string
-		code int
-	}{{nil, 2}, {[]string{"a", "b"}, 2}, {[]string{"--help"}, 0}, {[]string{"-h"}, 0}} {
-		if got := PipeMain(c.args); got != c.code {
-			t.Errorf("%q: exit %d", c.args, got)
-		}
-	}
-}
-
 func TestTenths(t *testing.T) {
 	for n, want := range map[castv2.Number]string{{Value: 0}: "0", {Value: 0, Whole: true}: "0", {Value: 600, Whole: true}: "600",
 		{Value: 600}: "600.0", {Value: 0.25}: "0.2", {Value: 0.35}: "0.3", {Value: 5400.06}: "5400.1", {Value: 0.04}: "0.0"} {
@@ -802,4 +842,110 @@ func TestTenths(t *testing.T) {
 			t.Errorf("%+v: %s, want %s", n, got, want)
 		}
 	}
+}
+
+// ---------- the line protocol the tests drive the caster by ----------
+
+// pipe serves requests from in, JSON lines (Session.Do's), until it ends or ctx does: what
+// beam-core chromecast-pipe was, for the Python cast. The tests drive the caster through it.
+func pipe(ctx context.Context, host string, in io.Reader, out io.Writer) int {
+	say := func(o *py.Object) bool {
+		_, err := io.WriteString(out, py.Dumps(o, true)+"\n")
+		return err == nil
+	}
+	info := make(chan castv2.Info, 1)
+	asking, enough := context.WithCancel(ctx)
+	defer enough()
+	go func() {
+		i, _ := castv2.DeviceInfo(asking, host)
+		if i.Model == "Unknown model name" {
+			i.Model = ""
+		}
+		info <- i
+	}()
+	l, err := connectLink(ctx, host)
+	if err != nil {
+		enough()
+		<-info
+		if ctx.Err() != nil {
+			return 130
+		}
+		// chromecast.py's words, whatever went wrong (refused, silent, dropped)
+		say(py.NewObject().Set("ready", false).Set("error", "can't reach the Cast device at "+host))
+		return 1
+	}
+	defer l.close()
+	who := <-info
+	s := &caster{link: l, name: who.Name}
+	if !say(py.NewObject().Set("ready", true).Set("name", who.Name).Set("model", who.Model)) {
+		return 0
+	}
+	lines := make(chan []byte)
+	go func() {
+		defer close(lines)
+		r := bufio.NewReader(in)
+		for {
+			line, err := r.ReadBytes('\n')
+			if len(line) > 0 {
+				select {
+				case lines <- line:
+				case <-ctx.Done():
+					return
+				}
+			}
+			if err != nil {
+				return
+			}
+		}
+	}()
+	for {
+		var line []byte
+		var more bool
+		select {
+		case line, more = <-lines:
+		case <-ctx.Done():
+		}
+		if !more {
+			return 0
+		}
+		if py.Strip(string(line)) == "" {
+			continue
+		}
+		reply := make(chan *py.Object, 1)
+		go func() { reply <- s.reply(ctx, line) }()
+		select {
+		case r := <-reply:
+			if !say(r) {
+				return 0
+			}
+		case <-ctx.Done():
+			return 0
+		}
+	}
+}
+
+// reply is the answer to one line.
+func (s *caster) reply(ctx context.Context, line []byte) *py.Object {
+	var req *py.Object
+	if utf8.Valid(line) {
+		v, err := py.Load(line)
+		if err == nil {
+			req = py.AsObject(v)
+		}
+	}
+	if req == nil {
+		return py.NewObject().Set("error", "bad request")
+	}
+	out := py.NewObject().Set("id", req.Get("id"))
+	fields, err := s.do(ctx, req)
+	if err != nil {
+		return out.Set("error", err.Error())
+	}
+	out.Set("ok", true)
+	if fields != nil {
+		for _, k := range fields.Keys {
+			out.Set(k, fields.Vals[k])
+		}
+	}
+	return out
 }

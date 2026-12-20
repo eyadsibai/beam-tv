@@ -1,7 +1,6 @@
 package beam
 
 import (
-	"os"
 	"regexp"
 	"testing"
 
@@ -13,7 +12,6 @@ func TestScreen_MissingSunshine(t *testing.T) {
 	t.Parallel()
 	h := contract.New(t)
 	h.Config("BEAM_TV=living", `BEAM_TV_living="androidtv 127.0.0.1"`)
-	installScreen(t, h)
 	h.Stub("hyprctl", "exit 99")
 	h.Stub("systemctl", "exit 1")
 	want := regexp.MustCompile(`(?i)^tv-screen: sunshine isn't installed\. [^\n]*sunshine[^\n]*\n$`)
@@ -28,7 +26,6 @@ func TestScreenSetup_MissingDesktopTools(t *testing.T) {
 	t.Parallel()
 	h := contract.New(t)
 	h.Config("BEAM_TV=living", `BEAM_TV_living="androidtv 127.0.0.1"`)
-	installScreen(t, h)
 	r := h.Beam("screen", "setup")
 	sunshine := regexp.MustCompile(`(?im)^  ✗ sunshine: not installed  → .*sunshine.*$`)
 	if !sunshine.MatchString(r.Out) {
@@ -42,12 +39,4 @@ func TestScreenSetup_MissingDesktopTools(t *testing.T) {
 		"2 to fix; then run beam screen setup again\n"
 	r.Out = sunshine.ReplaceAllString(r.Out, "  ✗ sunshine: not installed")
 	r.Want(1, want, "")
-}
-
-func installScreen(t *testing.T, h *contract.Home) {
-	t.Helper()
-	wrapper, err := os.ReadFile(contract.Repo(".local", "bin", "tv-screen"))
-	must(t, err)
-	h.File("install/bin/tv-screen", string(wrapper), 0o755)
-	must(t, os.Symlink(h.Path("install/bin/tv-screen"), h.Path("bin/tv-screen")))
 }

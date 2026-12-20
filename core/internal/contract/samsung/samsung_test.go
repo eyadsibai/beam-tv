@@ -6,12 +6,8 @@
 // Beam ran a Python tool, samsungtv, for these once. It's gone, and what it said is kept here
 // byte for byte, but for the differences docs/go-redesign.md lists.
 //
-// The bash beam has beam-core do the TV's part (beam-core tv), and says and does the same:
-// BEAM_IMPL=python holds it to every test here. The tests that compare the two beams, or say
-// what each does itself, run both whatever BEAM_IMPL is (beams, bothWays).
-//
 // This file is what the tests share. The commands are in commands_test.go and apps_test.go;
-// beam tv <command>, what's handed back to the bash beam and beam's own commands in
+// beam tv <command> and beam's own commands in
 // tv_test.go; pairing, setup and keeping the token secret in pairing_test.go.
 package samsung
 
@@ -52,7 +48,6 @@ type home struct {
 	sim  *contract.Sim
 	host string
 	t    *testing.T
-	bash bool // the bash beam does it all (BEAM_NO_CORE=1)
 }
 
 // newTV is a home whose only TV is a simulator of its own, on, and paired with it.
@@ -72,7 +67,7 @@ func newUnpaired(t *testing.T) *home {
 	sim := contract.NewSim(t, func() (contract.Simulator, error) {
 		return samsung.Start(samsung.Options{Host: contract.Loopback(t, samsung.Ports...)})
 	})
-	h := &home{Home: contract.New(t), sim: sim, host: sim.Host(), t: t, bash: !contract.InGo()}
+	h := &home{Home: contract.New(t), sim: sim, host: sim.Host(), t: t}
 	h.Stub("avahi-resolve", "exit 1") // mDNS finds no TV
 	h.tv(h.host)
 	return h
@@ -96,59 +91,17 @@ func (h *home) speaker() {
 	h.Config("BEAM_TV=living", `BEAM_TV_living="samsung `+h.host+" mac="+mac+` speaker=den"`, `BEAM_SPEAKER_den="heos `+nowhere+`"`)
 }
 
-// with is the home with these variables set too, inGo with the Go beam doing what it can,
-// inBash with the bash beam doing it all, and input with this to read on stdin.
+// with is the home with these variables set too, and input with this to read on stdin.
 func (h *home) with(env ...string) *home {
 	with := *h
 	with.Home = h.With(env...)
 	return &with
 }
 
-func (h *home) inGo() *home {
-	with := h.with("BEAM_NO_CORE=")
-	with.bash = false
-	return with
-}
-
-func (h *home) inBash() *home {
-	with := h.with("BEAM_NO_CORE=1")
-	with.bash = true
-	return with
-}
-
 func (h *home) input(text string) *home {
 	with := *h
 	with.Home = h.Input(text)
 	return &with
-}
-
-// beams are both beams, for what each must do the same.
-func (h *home) beams() map[string]*home { return map[string]*home{"go": h.inGo(), "bash": h.inBash()} }
-
-// Beam runs beam with these arguments, and fails the test unless the Go beam did it itself
-// (or, inBash, the bash beam with no more of beam-core than the TV's part). Use
-// h.Home.Beam for what the Go beam hands back.
-func (h *home) Beam(args ...string) *contract.Result {
-	h.t.Helper()
-	before := len(h.coreRuns())
-	r := h.Home.Beam(args...)
-	ran := h.coreRuns()[before:]
-	if h.bash {
-		if slices.ContainsFunc(ran, func(s string) bool { return !strings.HasPrefix(s, "tv") }) {
-			h.t.Errorf("beam %s, in bash: beam-core ran as %q", name(args), ran)
-		}
-	} else if len(ran) != 1 || !strings.HasPrefix(ran[0], "beam ") {
-		h.t.Errorf("beam %s: beam-core ran as %q, want once, as beam", name(args), ran)
-	}
-	return r
-}
-
-// coreRuns is what beam-core has been run with (Home.CoreRuns), but the sleep timers, which
-// the bash beam's status asks beam-core for besides the TV's half.
-func (h *home) coreRuns() []string {
-	return slices.DeleteFunc(h.CoreRuns(), func(s string) bool {
-		return s == "beam --sleep-timer status" || s == "beam --sleep-timer status --json"
-	})
 }
 
 // state is what the TV shows, and what it was sent.

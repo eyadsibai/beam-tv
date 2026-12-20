@@ -43,7 +43,11 @@ type Server struct {
 type Conn struct {
 	conn net.Conn
 	mu   sync.Mutex
+	done chan struct{}
 }
+
+// Done closes when the server has finished this connection, including its close handshake.
+func (c *Conn) Done() <-chan struct{} { return c.done }
 
 // Frame sends one frame (unmasked, as a server does).
 func (c *Conn) Frame(op byte, fin bool, payload []byte) {
@@ -132,7 +136,8 @@ func (s *Server) handler() http.Handler {
 			<-s.quit // until the test ends
 			return
 		}
-		c := &Conn{conn: conn}
+		c := &Conn{conn: conn, done: make(chan struct{})}
+		defer close(c.done)
 		if s.onOpen != nil {
 			s.onOpen(c, r)
 		}
@@ -152,6 +157,10 @@ func (s *Server) handler() http.Handler {
 			case OpClose:
 				c.Frame(OpClose, true, payload)
 				return
+			case OpPing:
+				s.mu.Lock()
+				s.got = append(s.got, "ping:"+string(payload))
+				s.mu.Unlock()
 			case OpPong:
 				s.mu.Lock()
 				s.got = append(s.got, "pong:"+string(payload))
@@ -196,7 +205,7 @@ func Handler(t testing.TB, open func(c *Conn, r *http.Request), onText func(c *C
 // WSURL is the server's ws:// or wss:// address.
 func (s *Server) WSURL() string { return "ws" + strings.TrimPrefix(s.URL, "http") + "/" }
 
-// Messages is every text message received so far (and "pong:<data>" for each pong).
+// Messages is every text message received so far (and "ping:<data>" or "pong:<data>" for control frames).
 func (s *Server) Messages() []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()

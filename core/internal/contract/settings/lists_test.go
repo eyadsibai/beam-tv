@@ -5,8 +5,6 @@ package settings
 import (
 	"strings"
 	"testing"
-
-	"github.com/eyadsibai/beam-tv/core/internal/contract"
 )
 
 func TestLists_TheTVsAndTheSpeakers(t *testing.T) {
@@ -84,12 +82,7 @@ func TestLists_AnythingAfterThemIsRefused(t *testing.T) {
 func TestLists_AConfigThatIsntTextIsSaid(t *testing.T) {
 	h := newHome(t)
 	h.File(configFile, "BEAM_TV=\xff\n", 0o600)
-	// The bash beam says what Python does, without its first quote; beam-core, which file it is
-	// and where in it (docs/go-redesign.md, "The settings and the log")
-	why := "utf-8' codec can't decode byte 0xff in position 8: invalid start byte"
-	if contract.InGo() {
-		why = "can't read " + h.Path(configFile) + ": it isn't UTF-8 text (byte 0xff on line 1)"
-	}
+	why := "can't read " + h.Path(configFile) + ": it isn't UTF-8 text (byte 0xff on line 1)"
 	for _, args := range [][]string{{"tvs"}, {"tvs", "--json"}, {"speakers", "--json"}} {
 		h.Beam(args...).Want(2, "", "beam: "+why+"\n")
 	}

@@ -4,15 +4,19 @@ package roku
 
 import (
 	"bufio"
+	"context"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"io"
 	"math"
 	"net"
 	"net/http"
+	"os"
 	"reflect"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -36,7 +40,7 @@ func ask(t *testing.T, s *Sim, method, path, body string) (int, string, string) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	resp, err := (&http.Client{Timeout: 10 * time.Second}).Do(req)
+	resp, err := (&http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{DisableKeepAlives: true}}).Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,6 +50,68 @@ func ask(t *testing.T, s *Sim, method, path, body string) (int, string, string) 
 		t.Fatal(err)
 	}
 	return resp.StatusCode, resp.Header.Get("Content-Type"), string(b)
+}
+
+// ask models a single HTTP request. An idle connection from a retired
+// simulator must not be used for its replacement's non-idempotent POST.
+func TestAskUsesFreshConnection(t *testing.T) {
+	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	type connKey struct{}
+	var mu sync.Mutex
+	var seen []net.Conn
+	const response = `{"error": "owned test"}`
+	server := &http.Server{
+		ConnContext: func(ctx context.Context, conn net.Conn) context.Context {
+			return context.WithValue(ctx, connKey{}, conn)
+		},
+		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			conn := r.Context().Value(connKey{}).(net.Conn)
+			mu.Lock()
+			reused := len(seen) > 0 && conn == seen[len(seen)-1]
+			seen = append(seen, conn)
+			mu.Unlock()
+			io.Copy(io.Discard, r.Body)
+			if reused {
+				// The prior simulator may close its idle connection just as
+				// the client's next POST arrives. End that connection here
+				// so the old helper reproduces a real transport failure.
+				stale, _, err := http.NewResponseController(w).Hijack()
+				if err != nil {
+					http.Error(w, err.Error(), http.StatusInternalServerError)
+					return
+				}
+				if tcp, ok := stale.(*net.TCPConn); ok {
+					tcp.SetLinger(0)
+				}
+				stale.Close()
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusBadRequest)
+			io.WriteString(w, response)
+		}),
+	}
+	done := make(chan struct{})
+	go func() { server.Serve(listener); close(done) }()
+	t.Cleanup(func() {
+		server.Close()
+		listener.Close()
+		<-done
+	})
+	s := &Sim{opts: Options{Host: "127.0.0.1"}, port: listener.Addr().(*net.TCPAddr).Port}
+	for range 2 {
+		if status, ctype, body := ask(t, s, "POST", "/_sim/set", "{bad json"); status != http.StatusBadRequest || ctype != "application/json" || body != response {
+			t.Fatalf("response: %d %s %s", status, ctype, body)
+		}
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(seen) != 2 || seen[0] == seen[1] {
+		t.Errorf("two POST requests should use exactly two TCP connections, got %v", seen)
+	}
 }
 
 func info(t *testing.T, s *Sim) map[string]string {
@@ -105,7 +171,7 @@ func TestFromGo(t *testing.T) {
 	}
 }
 
-// What the Python one's own tests (tests/test_roku_sim.py) looked at, through ECP.
+// What the retired Python simulator's own tests looked at, through ECP.
 func TestECP(t *testing.T) {
 	simtest.Turn(t)
 	s := rokuOn(t, Options{})
@@ -216,13 +282,52 @@ func TestFreePorts(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.Close()
-	c.WriteTo([]byte("M-SEARCH * HTTP/1.1\r\nST: roku:ecp\r\n\r\n"), &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: s.SSDPPort()})
-	c.SetReadDeadline(time.Now().Add(5 * time.Second))
-	buf := make([]byte, 2048)
-	n, _, err := c.ReadFrom(buf)
-	if want := fmt.Sprintf("LOCATION: http://127.0.0.1:%d/\r\n", s.Port()); err != nil || !strings.Contains(string(buf[:n]), want) {
-		t.Errorf("%q, %v; want %s", buf[:n], err, want)
+	search := func(st string, wait time.Duration) (string, *net.UDPAddr, error) {
+		t.Helper()
+		if _, err := c.WriteToUDP([]byte("M-SEARCH * HTTP/1.1\r\nST: "+st+"\r\n\r\n"),
+			&net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: s.SSDPPort()}); err != nil {
+			t.Fatal(err)
+		}
+		if err := c.SetReadDeadline(time.Now().Add(wait)); err != nil {
+			t.Fatal(err)
+		}
+		buf := make([]byte, 2048)
+		n, from, err := c.ReadFromUDP(buf)
+		return string(buf[:n]), from, err
 	}
+	for _, service := range []string{"roku:ecp", "ssdp:all"} {
+		body, from, err := search(service, 5*time.Second)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !from.IP.Equal(net.IPv4(127, 0, 0, 1)) || from.Port != s.SSDPPort() {
+			t.Errorf("SSDP answer came from %s; want 127.0.0.1:%d", from, s.SSDPPort())
+		}
+		if !strings.HasPrefix(body, "HTTP/1.1 200 OK\r\n") {
+			t.Errorf("%s: invalid SSDP response status: %q", service, body)
+		}
+		for _, want := range []string{
+			fmt.Sprintf("LOCATION: http://127.0.0.1:%d/\r\n", s.Port()),
+			"USN: uuid:roku:ecp:X00000SIM001\r\n",
+			"ST: roku:ecp\r\n",
+			"SERVER: Roku/",
+		} {
+			if !strings.Contains(body, want) {
+				t.Errorf("%s: missing %q in %q", service, want, body)
+			}
+		}
+	}
+	noAnswer := func(service string) {
+		t.Helper()
+		if body, _, err := search(service, time.Second); err == nil || !errors.Is(err, os.ErrDeadlineExceeded) {
+			t.Errorf("%s: reply %q, error %v; want no answer", service, body, err)
+		}
+	}
+	noAnswer("urn:schemas-upnp-org:device:MediaRenderer:1")
+	if err := s.Set(map[string]any{"ssdp": false}); err != nil {
+		t.Fatal(err)
+	}
+	noAnswer("roku:ecp")
 	if st := s.State(); st.Kind != "stick" || st.Control != "limited" {
 		t.Errorf("%+v", st)
 	}

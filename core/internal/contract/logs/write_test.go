@@ -5,6 +5,7 @@ package logs
 // beam log: a line for the log, from the bar or the Mac app.
 
 import (
+	"os"
 	"os/exec"
 	"strings"
 	"testing"
@@ -25,6 +26,16 @@ func TestWrite_ALineFromTheBarOrTheMacApp(t *testing.T) {
 	if m := h.mode(state); m != 0o700 {
 		t.Errorf("its folder's mode is %o, want 700", m)
 	}
+}
+
+// A log that cannot be opened must not break a command with readable settings.
+func TestWrite_AnUnwritableLogBreaksNoCommand(t *testing.T) {
+	h := newHome(t)
+	if err := os.MkdirAll(h.Path(log), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	h.Home.Beam("frobnicate").Want(1, "", "beam: unknown command or scene 'frobnicate' (beam --help, beam scenes)\n")
+	h.Home.Beam("tvs").Want(0, "", "")
 }
 
 func TestWrite_WhatIsPrivateStaysOut(t *testing.T) {

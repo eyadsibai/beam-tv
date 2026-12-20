@@ -26,8 +26,7 @@ import (
 )
 
 // The service and its client are tried as the programs they are: this test binary is cast when
-// CASTER_TEST_CAST is set, with a player that has no TV. Beside it there's the Python cast
-// (testdata/service.py), as either may meet the other while an upgrade is going on.
+// CASTER_TEST_CAST is set, with a player that has no TV.
 
 func TestMain(m *testing.M) {
 	if os.Getenv("CASTER_TEST_CAST") != "" {
@@ -44,6 +43,16 @@ func TestMain(m *testing.M) {
 			}
 			fmt.Print("x")
 			time.Sleep(time.Minute)
+			os.Exit(0)
+		}
+		if os.Getenv("CASTER_TEST_CAST") == "elsewhere" { // one that serves a TV, at a socket this test's clients don't know of (client_test.go)
+			l, err := net.Listen("tcp4", net.JoinHostPort("127.0.0.1", os.Getenv("DLNA_PORT")))
+			if err != nil {
+				os.Exit(3)
+			}
+			fmt.Print("x")
+			time.Sleep(time.Minute)
+			l.Close()
 			os.Exit(0)
 		}
 		if ms, _ := strconv.Atoi(os.Getenv("CASTER_TEST_LATE")); ms > 0 && len(os.Args) > 1 && os.Args[1] == "daemon" {
@@ -66,7 +75,7 @@ func TestMain(m *testing.M) {
 	os.Exit(offTheNetwork(m.Run))
 }
 
-// pretend is a player whose videos play at once, at 3:20 of 10:00, as service.py's.
+// pretend is a player whose videos play at once, at 3:20 of 10:00.
 type pretend struct {
 	state, host, tv, via string
 	srcs                 []string
@@ -192,37 +201,8 @@ func (h *home) write(name, text string, mode os.FileMode) {
 	}
 }
 
-// python makes the cast of a command the Python one; a skip where there's none.
-func (h *home) python() string {
-	h.Helper()
-	cast, err := filepath.Abs("../../../.local/bin/cast")
-	if err != nil {
-		h.Fatal(err)
-	}
-	if _, err := os.Stat(cast); err != nil {
-		h.Skip("the Python cast is gone")
-	}
-	if _, err := exec.LookPath("python3"); err != nil {
-		h.Skip("no python3 to try it with")
-	}
-	return cast
-}
-
 func (h *home) command(args ...string) *exec.Cmd {
 	cmd := exec.Command(h.exe, args...)
-	cmd.Env = h.env
-	return cmd
-}
-
-func (h *home) pythonCommand(args ...string) *exec.Cmd {
-	h.Helper()
-	script := h.path("python/cast") // by the name it has when it's installed
-	if !exists(script) {
-		os.Mkdir(h.path("python"), 0o700)
-		text, _ := os.ReadFile("testdata/service.py")
-		h.write("python/cast", string(text), 0o600)
-	}
-	cmd := exec.Command("python3", append([]string{"-I", "-B", script, h.python()}, args...)...)
 	cmd.Env = h.env
 	return cmd
 }
@@ -565,7 +545,7 @@ func TestTheSocket(t *testing.T) {
 	t.Parallel()
 	h := newHome(t)
 	h.ok("", "resync")
-	// What a client says, and what both services answer but for who they are
+	// What a client says, and what both services answered but for who they are
 	lines := []string{"not json", `{"args": []}`, `{"cmd": "hello"}`, `{"cmd": "status"}`, `{"cmd": "dance"}`, `{"cmd": "it's"}`,
 		`{"cmd": "dance", "args": [1], "opts": {"new": true}, "since": "2030"}`, `{"cmd": "status", "since": 2030}`,
 		`{"cmd": "play", "args": ["/v/a.mp4"], "opts": {"host": "192.0.2.7", "tv": "living", "new": [1]}}`, `{"cmd": "hello", "new": 1}`,
@@ -592,6 +572,10 @@ func TestTheSocket(t *testing.T) {
 				delete(o, "script")
 				delete(o, "pid")
 				delete(o, "build")
+				if instance, _ := o["instance"].(string); instance == "" {
+					t.Errorf("%s: missing instance: %v", l, o)
+				}
+				delete(o, "instance") // the Python socket fixture did not have this field
 			}
 			out = append(out, o)
 		}
@@ -617,11 +601,12 @@ func TestTheSocket(t *testing.T) {
 	io.WriteString(two, `{"cmd": "sta`)
 	h.tell(`{"cmd": "stop"}`)
 
-	p := newHome(t)
-	if s := p.says(p.pythonCommand("stop")); s != "" {
-		t.Fatal(s, p.log())
+	// The Python service's, taken from it while it was here
+	var theirs []map[string]any
+	if data, err := os.ReadFile("testdata/python-socket.json"); err != nil || json.Unmarshal(data, &theirs) != nil || len(theirs) != len(lines) {
+		t.Fatal("testdata/python-socket.json:", err)
 	}
-	for i, want := range answers(p) {
+	for i, want := range theirs {
 		if !reflect.DeepEqual(got[i], want) {
 			t.Errorf("%s:\nGo     %v\nPython %v", lines[i], got[i], want)
 		}

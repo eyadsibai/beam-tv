@@ -4,43 +4,42 @@ package androidtv
 
 import (
 	"bytes"
+	"context"
+	"encoding/json"
 	"errors"
-	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
+	"reflect"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/contract"
 )
 
-// The stand-in adb (adb_test.go) and tests/stubs/adb.py, which the Python suites still run,
-// do the same: for each run, the same stdout, stderr and exit code, and the same files after
-// it (mode and bytes), the log and env lines among them. Where Python ends in a traceback,
-// only its last line, the exception, is compared.
+// These are the original differential cases for the Go stand-in adb. The
+// golden snapshots were recorded from the independent Python stub, after its
+// 64 invocations matched the Go stub byte for byte, before Python was retired.
+// Exit status, stdout/stderr and the mode/bytes of every file remain checked
+// after each invocation, including the command and ADB_MDNS logs.
 //
-// Known differences, which no test writes: a position, step or slow file that isn't a
-// number, or a file that isn't UTF-8, is a traceback in Python; the stand-in reads 0, or the
-// bytes as they are.
-func TestADB_SameAsThePythonStub(t *testing.T) {
-	t.Parallel()
-	python, err := exec.LookPath("python3")
-	contract.Need(t, err == nil, "the Python stub needs python3")
-	h := contract.New(t)
-	h.Install("adb")
-	goADB := []string{h.Path("bin", "adb")}
-	pyADB := []string{python, "-B", contract.Repo("tests/stubs/adb.py")}
+// Known differences, which no case writes: a position, step or slow file that
+// is not a number or a file that is not UTF-8 caused a Python traceback; the
+// Go stand-in reads zero or the original bytes.
+type adbCase struct {
+	files map[string]string
+	env   []string // besides ADB_STUB
+	runs  [][]string
+}
+
+func adbCases() map[string]adbCase {
 	tv := "127.0.0.31:5555"
 	shell := func(cmd string) []string { return []string{"-s", tv, "shell", cmd} }
 	player := map[string]string{"position": "100", "step": "15", "devstate": "device", "title": "A Film",
 		"dump_head": "  Sessions Stack - have 1 sessions:\n"}
-	for name, c := range map[string]struct {
-		files map[string]string
-		env   []string // besides ADB_STUB
-		runs  [][]string
-	}{
+	return map[string]adbCase{
 		"devices": {map[string]string{"devstate": "offline>device"}, nil,
 			[][]string{{"devices"}, {"devices"}, {"devices"}}},
 		"no device": {nil, []string{"ADB_MDNS=0"}, [][]string{{"devices"}, shell("pm list packages -3")}},
@@ -90,30 +89,58 @@ func TestADB_SameAsThePythonStub(t *testing.T) {
 		"too few words, offline":   {map[string]string{"devstate": "offline"}, nil, [][]string{{"-s"}}},
 		"words of every kind": {map[string]string{"devstate": "device"}, []string{"ADB_MDNS=1"},
 			[][]string{shell(`input text "héllo" <a> & \b 'c'` + "\t\x01 🙂 /"), shell("\xff\xfe x"), {"version"}}},
-	} {
+	}
+}
+
+// adbSnapshot encodes strings as Go-quoted literals byte for byte, including
+// the binary screenshot and intentionally invalid UTF-8 arguments.
+type adbSnapshot struct {
+	Code      int               `json:"code"`
+	Out       string            `json:"stdout"`
+	Err       string            `json:"stderr"`
+	Traceback bool              `json:"traceback,omitempty"`
+	Files     map[string]string `json:"files"`
+}
+
+func freezeADB(t *testing.T, r adbRun, dir string, traceback bool) adbSnapshot {
+	t.Helper()
+	if traceback {
+		r.err = lastIfTraceback(r.err)
+	}
+	f := files(t, dir)
+	for name, value := range f {
+		f[name] = strconv.Quote(value)
+	}
+	return adbSnapshot{r.code, strconv.Quote(r.out), strconv.Quote(r.err), traceback, f}
+}
+
+func TestADB_FrozenStubContract(t *testing.T) {
+	t.Parallel()
+	var golden map[string][]adbSnapshot
+	must(t, json.Unmarshal([]byte(contract.Golden(t, "adb-stub.json")), &golden))
+	cases := adbCases()
+	if len(golden) != len(cases) {
+		t.Fatalf("got %d golden cases, want %d", len(golden), len(cases))
+	}
+	h := contract.New(t)
+	h.Install("adb")
+	argv := []string{h.Path("bin", "adb")}
+	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
-			dirs := map[string]string{}
-			for _, which := range []string{"go", "python"} {
-				dirs[which] = filepath.Join(t.TempDir(), "adb")
-				must(t, os.Mkdir(dirs[which], 0o700))
-				for f, text := range c.files {
-					must(t, os.WriteFile(filepath.Join(dirs[which], f), []byte(text), 0o600))
-				}
+			want, ok := golden[name]
+			if !ok || len(want) != len(c.runs) {
+				t.Fatalf("golden has %d snapshots for %q, want %d", len(want), name, len(c.runs))
+			}
+			dir := filepath.Join(t.TempDir(), "adb")
+			must(t, os.Mkdir(dir, 0o700))
+			for f, text := range c.files {
+				must(t, os.WriteFile(filepath.Join(dir, f), []byte(text), 0o600))
 			}
 			for i, args := range c.runs {
-				g := runADB(t, goADB, dirs["go"], c.env, args)
-				p := runADB(t, pyADB, dirs["python"], c.env, args)
-				g.err, p.err = lastIfTraceback(g.err, p.err), lastIfTraceback(p.err, p.err)
-				if g != p {
-					t.Errorf("run %d, adb %q:\n    go: %+v\npython: %+v", i, args, g, p)
-				}
-				gf, pf := files(t, dirs["go"]), files(t, dirs["python"])
-				both := maps.Clone(gf)
-				maps.Copy(both, pf)
-				for _, f := range slices.Sorted(maps.Keys(both)) {
-					if gf[f] != pf[f] {
-						t.Errorf("after run %d, adb %q, %s:\n    go: %q\npython: %q", i, args, f, gf[f], pf[f])
-					}
+				r := runADB(t, argv, dir, c.env, args)
+				got := freezeADB(t, r, dir, want[i].Traceback)
+				if !reflect.DeepEqual(got, want[i]) {
+					t.Errorf("run %d, adb %q:\n    got: %+v\n   want: %+v", i, args, got, want[i])
 				}
 			}
 		})
@@ -127,11 +154,18 @@ type adbRun struct {
 
 func runADB(t *testing.T, argv []string, dir string, env, args []string) adbRun {
 	t.Helper()
-	cmd := exec.Command(argv[0], append(slices.Clone(argv[1:]), args...)...)
-	cmd.Env = append([]string{"ADB_STUB=" + dir, "PATH=/usr/bin:/bin", "LANG=C.UTF-8", "PYTHONIOENCODING=utf-8"}, env...)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	// Freeze file creation modes independently of the developer's umask.
+	wrapped := append([]string{"-c", `umask 022; exec "$@"`, "sh"}, argv...)
+	cmd := exec.CommandContext(ctx, "/bin/sh", append(wrapped, args...)...)
+	cmd.Env = append([]string{"ADB_STUB=" + dir, "PATH=/usr/bin:/bin", "LANG=C.UTF-8", "GORACE=atexit_sleep_ms=0"}, env...)
 	var out, errs bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errs
 	err := cmd.Run()
+	if ctx.Err() != nil {
+		t.Fatalf("adb fixture timed out: %v", ctx.Err())
+	}
 	var exit *exec.ExitError
 	if err != nil && !errors.As(err, &exit) {
 		t.Fatal(err)
@@ -141,10 +175,7 @@ func runADB(t *testing.T, argv []string, dir string, env, args []string) adbRun 
 
 // lastIfTraceback is stderr's last line when Python's stderr (py) is a traceback, whose
 // file names and line numbers the Go stand-in can't say: what's left is the exception.
-func lastIfTraceback(stderr, py string) string {
-	if !strings.HasPrefix(py, "Traceback (most recent call last):\n") {
-		return stderr
-	}
+func lastIfTraceback(stderr string) string {
 	lines := strings.Split(strings.TrimSuffix(stderr, "\n"), "\n")
 	return lines[len(lines)-1]
 }

@@ -90,7 +90,10 @@ func watch(root string, pipe io.Reader) {
 		}
 	}
 	for pid, since := range groups {
-		if startTime(pid) == since {
+		if since == "" || startTime(pid) != since {
+			continue
+		}
+		if pgid, err := syscall.Getpgid(pid); err == nil && pgid == pid {
 			syscall.Kill(-pid, syscall.SIGKILL)
 		}
 	}
@@ -98,10 +101,10 @@ func watch(root string, pipe io.Reader) {
 	removeAll(root)
 }
 
-// startTime is when pid started, "" if it isn't running (macOS).
+// startTime is empty when a process's identity cannot be established.
 func startTime(pid int) string {
-	out, _ := exec.Command("/bin/ps", "-o", "lstart=", "-p", strconv.Itoa(pid)).Output()
-	return strings.TrimSpace(string(out))
+	since, _ := ProcessStartTime(pid)
+	return since
 }
 
 // kill is SIGKILL, unless a test has it otherwise.
@@ -243,21 +246,42 @@ var age = sinceStart
 // sinceStart is how long ago pid started: its start in /proc/pid/stat (clock ticks since boot,
 // USER_HZ: 100 on Linux) against /proc/uptime; 0 if either can't be read.
 func sinceStart(pid int) time.Duration {
-	stat, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
+	ticks, ok := startTicks(pid)
 	up, upErr := os.ReadFile("/proc/uptime")
-	i := bytes.LastIndexByte(stat, ')')
-	if err != nil || upErr != nil || i < 0 {
+	if !ok || upErr != nil {
 		return 0
 	}
-	f, u := strings.Fields(string(stat[i+1:])), strings.Fields(string(up)) // f[19] is its start
-	if len(f) < 20 || len(u) < 1 {
+	return ageFromUptime(ticks, up)
+}
+
+func ageFromUptime(ticks uint64, up []byte) time.Duration {
+	u := strings.Fields(string(up))
+	// /proc/uptime reports decimal seconds, not a duration with units.
+	if len(u) == 0 || strings.Trim(u[0], "0123456789.") != "" {
 		return 0
+	}
+	uptime, err := time.ParseDuration(u[0] + "s")
+	const tick = time.Second / 100 // Linux USER_HZ
+	if err != nil || ticks > uint64((1<<63-1)/tick) {
+		return 0
+	}
+	// Both clocks have centisecond resolution. Parse the uptime directly as a
+	// duration and multiply by the tick duration to avoid rounding and overflow.
+	return uptime - time.Duration(ticks)*tick
+}
+
+// startTicks is field 22 of /proc/pid/stat. The command name may contain spaces and
+// parentheses, so only fields after its closing parenthesis can be split safely.
+func startTicks(pid int) (uint64, bool) {
+	stat, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
+	i := bytes.LastIndexByte(stat, ')')
+	if err != nil || i < 0 {
+		return 0, false
+	}
+	f := strings.Fields(string(stat[i+1:]))
+	if len(f) < 20 {
+		return 0, false
 	}
 	ticks, err := strconv.ParseUint(f[19], 10, 64)
-	secs, upErr := strconv.ParseFloat(u[0], 64)
-	if err != nil || upErr != nil {
-		return 0
-	}
-	const userHZ = 100
-	return time.Duration(secs*float64(time.Second)) - time.Duration(ticks)*time.Second/userHZ
+	return ticks, err == nil
 }

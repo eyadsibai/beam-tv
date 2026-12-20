@@ -3,8 +3,12 @@ package caster
 import (
 	"bytes"
 	"context"
+	"crypto/sha1"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -14,12 +18,25 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 )
 
+// The Go caster's help differs where it describes when the service starts.
+const (
+	helpNow = "owns the TV. If no service is running, `status`, `stop`,\n" +
+		"`quit`, `videos` and `thumbs` leave it that way. `status` can replace an idle service from\n" +
+		"another install, including the Python caster. A command that starts\nplaying moves it"
+	helpWas = "owns the TV; any command starts it, and one that\nstarts playing moves it"
+)
+
 // TestWordsAsThePythonCast: what cast says by itself, with no service to ask, is the Python one's
-// to the letter.
+// to the letter, but for that paragraph of the help. Its words are in testdata/python-words.json,
+// one for each check below in turn, the test's folder written <dir>: they were taken from it while
+// it was here.
 func TestWordsAsThePythonCast(t *testing.T) {
 	t.Parallel()
 	h := newHome(t)
-	h.python()
+	var said []string
+	if data, err := os.ReadFile("testdata/python-words.json"); err != nil || json.Unmarshal(data, &said) != nil {
+		t.Fatal("testdata/python-words.json:", err)
+	}
 	for _, d := range []string{"show", "empty", "odd ones"} {
 		if err := os.Mkdir(h.path(d), 0o700); err != nil {
 			t.Fatal(err)
@@ -40,11 +57,20 @@ func TestWordsAsThePythonCast(t *testing.T) {
 	a, b := h.path("a.mp4"), h.path("b.mp4")
 	check := func(env []string, stdin string, args ...string) string {
 		t.Helper()
-		goCmd, pyCmd := h.command(args...), h.pythonCommand(args...)
-		goCmd.Env, pyCmd.Env = append(slices.Clone(h.env), env...), append(slices.Clone(h.env), env...)
-		goCmd.Stdin, pyCmd.Stdin = strings.NewReader(stdin), strings.NewReader(stdin)
-		goCmd.Dir, pyCmd.Dir = h.dir, h.dir
-		got, want := h.says(goCmd), h.says(pyCmd)
+		goCmd := h.command(args...)
+		goCmd.Env, goCmd.Stdin, goCmd.Dir = append(slices.Clone(h.env), env...), strings.NewReader(stdin), h.dir
+		got := h.says(goCmd)
+		if len(said) == 0 {
+			t.Fatal("testdata/python-words.json has fewer than the checks")
+		}
+		want := strings.NewReplacer("<dir>", h.dir, "<thumb of a.mp4>", thumbOf(t, h.path("a.mp4"), h.path("cache"))).Replace(said[0])
+		said = said[1:]
+		if len(args) == 0 || args[0] == "-h" || args[0] == "--help" || args[0] == "help" {
+			if !strings.Contains(got, helpNow) {
+				t.Errorf("cast %q: the help doesn't describe when the service starts:\n%s", args, got)
+			}
+			got = strings.Replace(got, helpNow, helpWas, 1)
+		}
 		if got != want {
 			t.Errorf("cast %q %q %q\nGo:     %s\nPython: %s", args, env, stdin, got, want)
 		}
@@ -72,8 +98,8 @@ func TestWordsAsThePythonCast(t *testing.T) {
 		t.Error("the videos: ", got)
 	}
 	data, _ := os.ReadFile(h.path("ffmpeg-ran"))
-	// Go made a's picture, and found none for b; then Python, and Go again, tried b once more each
-	if lines := strings.Split(strings.TrimSpace(string(data)), "\n"); len(lines) != 2+3*4 || lines[2] != lines[5] || lines[2] != lines[11] {
+	// It made a's picture, and found none for b; then tried b once more
+	if lines := strings.Split(strings.TrimSpace(string(data)), "\n"); len(lines) != 2+3*2 || lines[2] != lines[5] {
 		t.Errorf("ffmpeg ran %d times:\n%s", len(lines), data)
 	}
 	h.write("config/beam/config", "", 0o600)
@@ -81,6 +107,118 @@ func TestWordsAsThePythonCast(t *testing.T) {
 	if h.pid() != 0 {
 		t.Error("one of these started the service")
 	}
+}
+
+// The library can be unavailable, as when beam cannot invoke a compatible
+// core. Its successful empty answer has a different meaning to the UI.
+func TestVideoListingErrors(t *testing.T) {
+	const private = "Private Film Title"
+	for _, tc := range []struct {
+		name, listing, why string
+		exit               int
+		withVideo          bool
+	}{
+		{name: "unavailable", exit: 2, why: "beam videos failed"},
+		{name: "with valid JSON", exit: 7, withVideo: true, why: "beam videos failed"},
+		{name: "empty library", listing: "[]\n"},
+		{name: "empty stdout"},
+		{name: "invalid JSON", listing: "unexpected listing\n", why: "beam videos didn't give a list"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHome(t)
+			listing := tc.listing
+			if tc.withVideo {
+				b, err := json.Marshal([]map[string]string{{"path": h.path("a.mp4"), "name": private}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				listing = string(b)
+			}
+			h.write("listing.out", listing, 0o600)
+			h.write("listing.exit", strconv.Itoa(tc.exit), 0o600)
+			h.write("bin/beam", `#!/bin/sh
+[ "$*" = "videos" ] || exit 99
+cat "$HOME/listing.out"
+echo "can't list `+private+`" >&2
+exit "$(cat "$HOME/listing.exit")"
+`, 0o755)
+			h.write("bin/ffmpeg", `#!/bin/sh
+echo ran >> "$HOME/ffmpeg-ran"
+for out; do :; done
+echo picture > "$out"
+`, 0o755)
+
+			for _, word := range []string{"videos", "thumbs"} {
+				cmd := h.command(word)
+				errFile := h.path(word + "-why")
+				cmd.Env = append(slices.Clone(h.env), "BEAM_DEBUG=1", "BEAM_ERRFILE="+errFile)
+				var stdout, stderr bytes.Buffer
+				cmd.Stdout, cmd.Stderr = &stdout, &stderr
+				code := 0
+				if err := cmd.Run(); err != nil {
+					var failed *exec.ExitError
+					if !errors.As(err, &failed) {
+						t.Fatal(err)
+					}
+					code = failed.ExitCode()
+				}
+				wantCode, wantOut, wantErr := 0, "", ""
+				if tc.why != "" {
+					wantCode, wantErr = 1, "cast: "+tc.why+"\n"
+				} else if word == "videos" {
+					wantOut = "[]\n"
+				}
+				if code != wantCode || stdout.String() != wantOut || stderr.String() != wantErr {
+					t.Errorf("cast %s: exit %d, stdout %q, stderr %q; want %d, %q, %q", word, code, stdout.String(), stderr.String(), wantCode, wantOut, wantErr)
+				}
+				if tc.why != "" {
+					b, err := os.ReadFile(errFile)
+					if err != nil || string(b) != tc.why+"\n" {
+						t.Errorf("cast %s error file: %q, %v; want %q", word, b, err, tc.why+"\n")
+					}
+				} else if _, err := os.Stat(errFile); !os.IsNotExist(err) {
+					t.Errorf("cast %s created an error file on success: %v", word, err)
+				}
+			}
+			log, err := os.ReadFile(h.path("state/beam/beam.log"))
+			if err != nil || strings.Contains(string(log), private) {
+				t.Errorf("listing diagnostics in beam.log: %q, %v", log, err)
+			}
+			if _, err := os.Stat(h.path("ffmpeg-ran")); !os.IsNotExist(err) {
+				t.Errorf("thumbnail maker ran: %v", err)
+			}
+			if _, err := os.Stat(thumbOf(t, h.path("a.mp4"), h.path("cache"))); !os.IsNotExist(err) {
+				t.Errorf("a thumbnail was saved: %v", err)
+			}
+			if h.pid() != 0 {
+				t.Error("listing or thumbnails started the background service")
+			}
+		})
+	}
+}
+
+func TestThumbsWithoutFFmpeg(t *testing.T) {
+	h := newHome(t)
+	h.write("bin/beam", "#!/bin/sh\necho called > \"$HOME/listing-ran\"\nexit 1\n", 0o755)
+	cmd := h.command("thumbs")
+	// Only the test's bin directory is on PATH; ffmpeg is absent.
+	cmd.Env = append(slices.DeleteFunc(slices.Clone(h.env), func(e string) bool { return strings.HasPrefix(e, "PATH=") }), "PATH="+h.path("bin"))
+	if got := h.says(cmd); got != "" {
+		t.Errorf("cast thumbs without ffmpeg: %q", got)
+	}
+	if _, err := os.Stat(h.path("listing-ran")); !os.IsNotExist(err) {
+		t.Errorf("looked for videos without ffmpeg: %v", err)
+	}
+}
+
+// thumbOf is where the Python cast kept a video's picture: by its path, size and time.
+func thumbOf(t *testing.T, path, cache string) string {
+	st, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha1.Sum([]byte(path + "\x00" + strconv.FormatInt(st.Size(), 10) + "\x00" + strconv.FormatInt(st.ModTime().UnixNano(), 10)))
+	return filepath.Join(cache, "beam", "thumbs", hex.EncodeToString(sum[:])+".jpg")
 }
 
 // shelf is a library with one season in it.

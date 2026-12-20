@@ -81,9 +81,9 @@ func TestSetup(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			setupBox(t, c.conf, c.found...)
-			code, out, errs, _, handed := runBeam(t, append([]string{"setup"}, c.args...)...)
-			if code != c.code || handed || !strings.Contains(out, c.stdout) || !strings.Contains(errs, c.says) {
-				t.Errorf("exit %d, handed back %v\n%s\n%s", code, handed, out, errs)
+			code, out, errs, _ := runBeam(t, append([]string{"setup"}, c.args...)...)
+			if code != c.code || !strings.Contains(out, c.stdout) || !strings.Contains(errs, c.says) {
+				t.Errorf("exit %d\n%s\n%s", code, out, errs)
 			}
 			if got := configNow(t); got != c.after {
 				t.Errorf("the config:\n%s", got)
@@ -97,7 +97,7 @@ func TestSetupOfOneThatDoesntAnswer(t *testing.T) {
 	for _, kind := range []string{"lg", "samsung", "androidtv"} {
 		for _, conf := range []string{"", "BEAM_TV_box='dlna 192.0.2.40'\n", "BEAM_TV_old='" + kind + " 127.0.0.9 speaker=den'\n"} {
 			setupBox(t, conf, discover.Device{IP: "127.0.0.9", Kind: kind, Name: "TV"})
-			code, _, errs, _, _ := runBeam(t, "setup")
+			code, _, errs, _ := runBeam(t, "setup")
 			if got := configNow(t); code != 1 || got != conf || !strings.Contains(errs, "run beam setup again\n") {
 				t.Errorf("%s: exit %d, %q\n%s", kind, code, got, errs)
 			}
@@ -157,7 +157,7 @@ func TestSetupOfASlowAndroidTV(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	code, _, errs, _, _ := runBeam(t, "setup")
+	code, _, errs, _ := runBeam(t, "setup")
 	// Setup may read which TV is there at the pair port (#252); it asks no pairing
 	if got := configNow(t); code != 0 || got != conf || strings.Contains(errs, "pairing") || tv.State().PairRequests != 0 {
 		t.Errorf("exit %d, %d pairing requests\n%s\n%s", code, tv.State().PairRequests, errs, got)
@@ -171,7 +171,7 @@ func TestSetupOfAnotherTVAtTheAddress(t *testing.T) {
 	tv := discover.Device{IP: "127.0.0.9", Kind: "samsung", Name: "TV"}
 	setupBox(t, old, tv)
 	// Nobody answers there, so it isn't paired
-	if code, _, errs, _, _ := runBeam(t, "setup"); code != 1 || !strings.Contains(errs, "setting up TV (127.0.0.9) as samsung\n") || configNow(t) != old {
+	if code, _, errs, _ := runBeam(t, "setup"); code != 1 || !strings.Contains(errs, "setting up TV (127.0.0.9) as samsung\n") || configNow(t) != old {
 		t.Errorf("exit %d\n%s\n%s", code, errs, configNow(t))
 	}
 	s := config.ParseSettings(old + "BEAM_TV_samsung='samsung 127.0.0.9'\n")
@@ -249,7 +249,8 @@ func TestFirewallWithoutUfw(t *testing.T) {
 	setupBox(t, "BEAM_TV=box\nBEAM_TV_box='dlna 192.0.2.40'\nBEAM_TV_desk='cec auto'\n")
 	want := "ufw isn't running, so nothing is blocked.\n"
 	if runtime.GOOS == "darwin" {
-		want = "On a Mac there's nothing to add: the first time cast serves a video, macOS asks\nwhether python3 may accept incoming connections. Allow it.\n"
+		want = "On a Mac there's nothing to add. When macOS asks about incoming connections,\n" +
+			"allow beam-core for casting.\n"
 	}
 	for _, c := range []struct {
 		args       []string
@@ -262,7 +263,7 @@ func TestFirewallWithoutUfw(t *testing.T) {
 		{[]string{"wait-tv", "-1"}, 1, "", "beam: usage: beam wait-tv [seconds]\n"},
 		{[]string{"wait-tv", "1.5"}, 1, "", "beam: usage: beam wait-tv [seconds]\n"}, // the contract tests' seal reads 1.5 as 1.0.0.5
 	} {
-		if code, out, errs, _, handed := runBeam(t, c.args...); code != c.code || out != c.want || errs != c.says || handed {
+		if code, out, errs, _ := runBeam(t, c.args...); code != c.code || out != c.want || errs != c.says {
 			t.Errorf("%v: exit %d, %q %q", c.args, code, out, errs)
 		}
 	}
@@ -288,7 +289,7 @@ func TestFirewallOnlyAnAddressInNumbers(t *testing.T) {
 		if err := os.WriteFile(config.ConfigFile(), []byte("BEAM_TV_box='dlna "+host+"'\nBEAM_TV=box\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		code, out, errs, _, _ := runBeam(t, "firewall")
+		code, out, errs, _ := runBeam(t, "firewall")
 		if want := "beam: box is set up as " + host + "; a firewall rule needs its address, in numbers (or run: beam setup)\n"; code != 1 || out != "" || errs != want {
 			t.Errorf("%s: exit %d, %q %q", host, code, out, errs)
 		}

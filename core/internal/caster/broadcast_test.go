@@ -151,6 +151,7 @@ func newWall(t *testing.T, tvs ...string) (*wall, *py.Object) {
 		return ok
 	}
 	w.queuePlayer.now = func() (at time.Time) { w.put(func() { at = w.at }); return at }
+	w.server.now = w.queuePlayer.now
 	w.queuePlayer.log = func(_, line string) { w.put(func() { w.log = append(w.log, line) }) }
 	// What's posted is done by whoever waits for something: the test
 	posts := make(chan func(), 100000)
@@ -819,7 +820,8 @@ func TestAJumpWhileADeviceFetches(t *testing.T) {
 func TestJoiningDuringAJump(t *testing.T) {
 	w, to := newWall(t, "a dlna", "b dlna")
 	a, b := w.tvs["a"], w.tvs["b"]
-	b.late, a.slow = make(chan bool), make(chan bool)
+	b.late, a.slow = make(chan bool), make(chan bool, 2)
+	t.Cleanup(func() { close(a.slow) })
 	w.do("play", to, w.film("a.mp4"))
 	w.states("a playing", "b connecting")
 	w.pass(graceLoad + time.Second)
@@ -848,7 +850,8 @@ func TestCommandsDuringTheLeadersJump(t *testing.T) {
 	w.put(func() { a.at = 500 })
 	w.until("its place", func() bool { return w.place("a") == 500 })
 	w.group.pace.command = 20 * time.Millisecond
-	a.slow = make(chan bool)
+	a.slow = make(chan bool, 2)
+	t.Cleanup(func() { close(a.slow) })
 	w.do("seek", nil, "100")
 	w.do("seek", nil, "200")
 	w.do("resync", nil)
@@ -861,7 +864,6 @@ func TestCommandsDuringTheLeadersJump(t *testing.T) {
 	if at := w.positions.Saved(src); at != 300 {
 		t.Error("it goes on from", at)
 	}
-	a.slow <- true
 }
 
 // A TV that was paused from its own remote stays so when all are taken elsewhere.
@@ -1276,12 +1278,30 @@ func (hangsUp) Write([]byte) (int, error) { return 0, errHungUp }
 // One that no TV reads any more ends, after a while for one to come back.
 func TestAConversionNoTVReads(t *testing.T) {
 	s, _ := sharingOf(t, "head -c 8000000 /dev/zero", "a")
-	s.join, s.window, s.stuck = 0, 1<<20, 300*time.Millisecond
+	const grace = 300 * time.Millisecond
+	s.join, s.window, s.stuck = 0, 1<<20, grace
+	type retirement struct{ unread, at time.Time }
+	retired := make(chan retirement, 1)
+	s.log = func(_, line string) {
+		if line == "no TV in the broadcast reads the stream any more; ending its conversion" {
+			// room logs this under s.mu immediately before retiring. Use its
+			// actual timer and decision time; read returns after setting unread,
+			// and the test may be rescheduled after either event.
+			retired <- retirement{s.unread, time.Now()}
+		}
+	}
 	s.read(context.Background(), s.attach("a", func() {}), hangsUp{})
-	left := time.Now()
 	soon(t, "it to end", func() bool { return s.is(func() bool { return s.killed && s.buf == nil }) })
-	if took := time.Since(left); took < s.stuck {
-		t.Error("it ended without waiting:", took)
+	select {
+	case end := <-retired:
+		if end.unread.IsZero() {
+			t.Error("the no-reader timer never started")
+		}
+		if took := end.at.Sub(end.unread); took < grace {
+			t.Error("it ended without waiting:", took)
+		}
+	default:
+		t.Error("the conversion ended without a no-reader retirement decision")
 	}
 	if s.attach("a", func() {}) != nil {
 		t.Error("one that comes back reads what ended")
@@ -1368,5 +1388,67 @@ func TestASharedConversionOverTheServer(t *testing.T) {
 	v.Back()
 	if !s.is(func() bool { return s.killed }) {
 		t.Error("it goes on once it's taken back")
+	}
+}
+
+// A TV in a broadcast that plays but says TRANSITIONING all along (fed a stream slower than it
+// plays) is playing once its clock moves; one whose clock stands still is still starting.
+func TestATVInABroadcastThatSaysTransitioning(t *testing.T) {
+	w, to := newWall(t, "a dlna", "b dlna")
+	w.tvs["a"].stays, w.tvs["b"].stays = true, true
+	w.do("play", to, w.film("a.mp4"))
+	w.states("a starting", "b starting")
+	w.put(func() { w.tvs["a"].say.state, w.tvs["b"].say.state = "TRANSITIONING", "TRANSITIONING" })
+	w.until("a playing", func() bool {
+		w.put(func() { w.tvs["a"].at += 0.25 })
+		return text(w.row("a").Get("state")) == "playing"
+	})
+	if s := text(w.row("b").Get("state")); s != "starting" {
+		t.Error("b is", s)
+	}
+	var said []string
+	w.put(func() {
+		for _, l := range w.log {
+			if strings.HasPrefix(l, "broadcast: a: starting: ") {
+				said = append(said, l)
+			}
+		}
+	})
+	if len(said) != 0 { // CAST_DEBUG isn't on
+		t.Errorf("%q", said)
+	}
+}
+
+// With CAST_DEBUG=1, what each TV says while it starts is logged as it changes.
+func TestWhatATVInABroadcastSaysWhileItStarts(t *testing.T) {
+	w, to := newWall(t, "a dlna")
+	w.server.Debug = true
+	w.tvs["a"].stays = true
+	w.do("play", to, w.film("a.mp4"))
+	w.states("a starting")
+	said := func() (lines []string) {
+		w.put(func() {
+			for _, l := range w.log {
+				if strings.HasPrefix(l, "broadcast: a: starting: the TV says TRANSITIONING") {
+					lines = append(lines, l)
+				}
+			}
+		})
+		return lines
+	}
+	// Its clock moves a second at a time, each once the TV has been looked at: however often
+	// that is, each second is said once, and the third look (2 s on) has it playing
+	w.put(func() { w.tvs["a"].say.state = "TRANSITIONING" })
+	for n := 1; n <= 3; n++ {
+		w.until(fmt.Sprintf("line %d", n), func() bool { return len(said()) >= n })
+		if n < 3 {
+			w.put(func() { w.tvs["a"].at++ })
+		}
+	}
+	w.states("a playing")
+	want := []string{"broadcast: a: starting: the TV says TRANSITIONING, at 0:00", "broadcast: a: starting: the TV says TRANSITIONING, at 0:01",
+		"broadcast: a: starting: the TV says TRANSITIONING, at 0:02"}
+	if got := said(); !slices.Equal(got, want) {
+		t.Errorf("%q", got)
 	}
 }

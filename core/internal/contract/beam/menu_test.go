@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"syscall"
 	"testing"
 
@@ -45,7 +46,7 @@ func TestMenu_Print(t *testing.T) {
 	h := contract.New(t)
 	h.Beam("menu", "print").Want(0, rows(t), "")
 	h.Beam("menu", "print", "more").Want(0, rows(t), "") // the rest is never looked at
-	goDid(t, h, "beam menu print", "beam menu print more")
+
 	if _, err := os.Stat(h.Path(".config/omarchy")); !os.IsNotExist(err) {
 		t.Errorf("print made the menu's folder: %v", err)
 	}
@@ -70,7 +71,7 @@ func TestMenu_InstallIntoNothing(t *testing.T) {
 	if got := menu(t, h); got != want {
 		t.Errorf("installed with an empty word, the menu is\n%s\nwant\n%s", got, want)
 	}
-	goDid(t, h, "beam menu", "beam menu install", "beam menu ")
+
 	// An empty file is as none
 	withMenu(t, h, "")
 	h.Beam("menu").Want(0, added, "")
@@ -98,7 +99,7 @@ func TestMenu_InstallBesideOthers(t *testing.T) {
 		t.Errorf("removed, the menu is\n%q\nwant\n%q", got, want)
 	}
 	h.Beam("menu", "remove").Want(0, noRows, "")
-	goDid(t, h, "beam menu", "beam menu remove", "beam menu remove")
+
 }
 
 // A file with no newline at its end, and a brace on a line with more
@@ -124,7 +125,7 @@ func TestMenu_RemoveWithNothingThere(t *testing.T) {
 	if got := menu(t, h); got != "{\n  \"music\": {}\n}\n" {
 		t.Errorf("the menu is now %q", got)
 	}
-	goDid(t, h, "beam menu remove", "beam menu remove")
+
 }
 
 func TestMenu_Refused(t *testing.T) {
@@ -133,13 +134,14 @@ func TestMenu_Refused(t *testing.T) {
 	h.Beam("menu", "add").Want(1, "", "beam: usage: beam menu [install|remove]\n")
 	// No line ends with a brace: nothing is written. (Only that's looked at: a file whose last
 	// brace is inside isn't refused, and the rows go before that line.)
-	text := "{\n  \"music\": 1\n"
-	withMenu(t, h, text)
-	h.Beam("menu").Want(1, "", "beam: "+h.Path(menuFile)+" doesn't end with a closing } — fix it, then try again\n")
-	if got := menu(t, h); got != text {
-		t.Errorf("the menu is now %q", got)
+	for _, text := range []string{"{\n  \"music\": 1\n", "{\n  \"x\": {},\n"} {
+		withMenu(t, h, text)
+		h.Beam("menu").Want(1, "", "beam: "+h.Path(menuFile)+" doesn't end with a closing } — fix it, then try again\n")
+		if got := menu(t, h); got != text {
+			t.Errorf("the menu is now %q", got)
+		}
 	}
-	goDid(t, h, "beam menu add", "beam menu")
+
 }
 
 // One another tool keeps, read-only: its rows to add by hand
@@ -154,7 +156,10 @@ func TestMenu_ReadOnly(t *testing.T) {
 	h.Beam("menu").Want(1, "", "beam: "+h.Path(menuFile)+" isn't writable (managed by another tool?); add the rows from: "+
 		"beam menu print\n")
 	h.Beam("menu", "remove").Want(0, noRows, "") // (nothing to take out comes first)
-	goDid(t, h, "beam menu", "beam menu remove")
+	if got := menu(t, h); got != "{\n}\n" {
+		t.Errorf("read-only menu changed: %q", got)
+	}
+
 }
 
 // A menu file that's a link (to a dotfiles checkout, say) stays one: what it points at
@@ -182,6 +187,55 @@ func TestMenu_ThroughALink(t *testing.T) {
 	must(t, err)
 	if len(left) > 0 {
 		t.Errorf("left behind: %v", left)
+	}
+}
+
+// The original scene suite also checked repeated install/remove in the same file,
+// including a second closing brace at the end of a hand-written menu.
+func TestMenu_InstallRemoveRoundtrip(t *testing.T) {
+	t.Parallel()
+	mine := "{\n  // mine\n  \"x\": {\"label\": \"X\"},\n}\n"
+	for _, c := range []struct {
+		name          string
+		present       bool
+		before, after string
+	}{
+		{"missing", false, "", "{\n}\n"},
+		{"empty", true, "", "{\n}\n"},
+		{"existing", true, mine, mine},
+		{"last brace", true, mine + "\n// the end\n}\n", mine + "\n// the end\n}\n"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			h := contract.New(t)
+			if c.present {
+				withMenu(t, h, c.before)
+			}
+			r := h.Beam("menu", "print")
+			r.Want(0, rows(t), "")
+			index := strings.LastIndex(c.after, "}")
+			want := c.after[:index] + begin + rows(t) + end + c.after[index:]
+			for range 2 {
+				h.Beam("menu").Want(0, added, "")
+				if got := menu(t, h); got != want {
+					t.Errorf("menu = %q, want %q", got, want)
+				}
+			}
+			h.Beam("menu", "remove").Want(0, removed, "")
+			if got := menu(t, h); got != c.after {
+				t.Errorf("menu = %q, want %q", got, c.after)
+			}
+			h.Beam("menu", "remove").Want(0, noRows, "")
+		})
+	}
+}
+
+func TestMenu_OnlyTheOldBlock(t *testing.T) {
+	t.Parallel()
+	h := contract.New(t)
+	withMenu(t, h, "{\n  // >>> omarchy-tv-remote\n  \"tv\": {},\n  // <<< omarchy-tv-remote\n  \"x\": {},\n}\n")
+	h.Beam("menu", "install").Want(0, added, "")
+	if got, want := menu(t, h), "{\n  \"x\": {},\n"+begin+rows(t)+end+"}\n"; got != want {
+		t.Errorf("menu = %q, want %q", got, want)
 	}
 }
 

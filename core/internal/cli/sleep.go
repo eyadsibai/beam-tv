@@ -135,14 +135,14 @@ func (b *beam) sleeping(ctx context.Context) *py.Object {
 	return all
 }
 
-// launcher is the beam a sleep timer runs when its time comes: the bash beam that ran this, or
-// the one beside this program; "" when there's neither.
+// launcher is the stable executable a sleep timer runs when its time comes.
 func (b *beam) launcher() string {
-	script := b.bashBeam()
-	if st, err := os.Stat(script); err != nil || st.IsDir() || !filepath.IsAbs(script) {
-		return ""
+	for _, path := range []string{b.startedAs, b.beamPath()} {
+		if st, err := os.Stat(path); err == nil && !st.IsDir() && filepath.IsAbs(path) {
+			return path
+		}
 	}
-	return script
+	return ""
 }
 
 // named is the TV that has exactly this name now, as a sleep timer knows it; nil when none has.
@@ -164,17 +164,24 @@ func named(name string) *sleeptimer.TV {
 // only knew the name.
 func (b *beam) sleepOff(ctx context.Context, name, token string) int {
 	b.words, b.logAs = []string{"tv", "off"}, ""
-	plain, err := b.readSettings()
-	if err != nil {
-		return b.failed(err)
+	// The worker's stderr goes to the service manager's journal, where setting values
+	// don't belong. Restore the previous environment for a caller that continues.
+	if previous, set := os.LookupEnv(config.RedactSettingValuesEnv); set {
+		defer os.Setenv(config.RedactSettingValuesEnv, previous)
+	} else {
+		defer os.Unsetenv(config.RedactSettingValuesEnv)
 	}
-	if !plain && !config.ReadAsBash(b.stdout, b.stderr) {
-		fmt.Fprintln(b.stderr, "beam: the settings can't be read, so the sleep timer can't turn the TV off")
+	os.Setenv(config.RedactSettingValuesEnv, "1")
+	if err := b.readSettings(); err != nil {
+		// Until the settings can be read, we cannot tell whether the TV was replaced. A
+		// repairable configuration error gets the timer's ordinary retries, not exit 2.
+		b.failed(err)
 		return 1
 	}
 	s, err := config.Settings()
 	if err != nil {
-		return b.failed(err)
+		b.failed(err)
+		return 1
 	}
 	_, all := config.TVs(s)
 	tv := all[name]
@@ -198,10 +205,9 @@ func (b *beam) sleepOff(ctx context.Context, name, token string) int {
 		return 2
 	}
 	is := sleeptimer.TVOf(tv)
-	if plain { // else ReadAsBash has
-		if err := b.export(tv); err != nil {
-			return b.failed(err)
-		}
+	if err := b.export(tv); err != nil {
+		b.failed(err)
+		return 1
 	}
 	// This TV, not the settings' current one: what the driver learns is saved for it
 	os.Setenv("BEAM_TV", name)

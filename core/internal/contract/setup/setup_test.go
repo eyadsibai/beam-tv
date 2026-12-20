@@ -10,10 +10,7 @@
 // least of people, and never waits. The menu and the bar run it in a terminal, and people run
 // it from scripts with an address.
 //
-// Under BEAM_IMPL=go beam-core does all of it, and the bash beam must not run (its runs are
-// noted, as its first line after its hand-over to beam-core writes them down); under
-// BEAM_IMPL=python the bash beam does, with beam-core searching and pairing for it. No
-// command here runs a device's tool (adb, for the one test that sets it up, is a stand-in).
+// No command here runs a device's tool (adb, for the one test that sets it up, is a stand-in).
 //
 // OnThisComputer and WaitTV need no lab: the LG simulator is on a loopback address, which
 // setup asks even with BEAM_NO_DISCOVERY=1, so they run on macOS too.
@@ -62,9 +59,6 @@ const (
 	lgName      = "LG webOS TV OLED55C1PVA"
 	braviaRow   = "  1) Bravia — 192.0.2.9  (casting only)"
 	firewallAsk = "your firewall (ufw) would block casting; allow the TV to reach this machine? (asks for sudo) [Y/n] "
-	// handOverEnd is the bash beam's first line after its hand-over to beam-core: what runs
-	// from there is bash's
-	handOverEnd = "# ---------- the log: ~/.local/state/beam/beam.log (beam logs) ----------\n"
 )
 
 // deviceTools are what a TV or a speaker is reached with: setup runs none (the harness's own
@@ -131,21 +125,12 @@ func newHome(t *testing.T) *home {
 func newHomeOnly(t *testing.T) *home {
 	t.Helper()
 	h := &home{Home: contract.New(t).With("TZ=UTC", "LC_ALL=C.UTF-8"), t: t, etc: t.TempDir()}
-	beam := h.read("install/bin/beam")
-	if strings.Count(beam, handOverEnd) != 1 {
-		t.Fatalf("beam has changed: no single %q line after the hand-over to beam-core", handOverEnd)
-	}
-	mark := `printf "%s\n" "$*" >> '` + h.Path("bash-runs") + "'\n"
-	h.File("install/bin/beam", strings.Replace(beam, handOverEnd, mark+handOverEnd, 1), 0o755)
 	for _, tool := range deviceTools {
 		h.Stub(tool, `echo "`+tool+` $*" >>'`+h.Path("device-runs")+`'; exit 99`)
 	}
 	t.Cleanup(func() {
 		if ran := h.lines("device-runs"); len(ran) > 0 {
 			t.Errorf("setup ran a device's tool: %q", ran)
-		}
-		if ran := h.lines("bash-runs"); contract.InGo() && len(ran) > 0 {
-			t.Errorf("the bash beam did %q (handed back, or never sent to beam-core)", ran)
 		}
 	})
 	return h

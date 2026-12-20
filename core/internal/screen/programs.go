@@ -61,16 +61,32 @@ func installed(name string) bool {
 
 // Hyprctl is Hyprland through hyprctl, also from outside its session (over SSH).
 type Hyprctl struct {
-	once sync.Once
-	env  []string
+	mu    sync.Mutex
+	ready bool
+	env   []string
 }
 
 func (*Hyprctl) Installed() bool { return installed("hyprctl") }
 
 func (h *Hyprctl) run(ctx context.Context, args ...string) result {
-	// Found once, so a signal just then mustn't settle it: each look has a limit of its own
-	h.once.Do(func() { h.env = sessionEnv(context.WithoutCancel(ctx)) })
-	return run(ctx, limit, h.env, "hyprctl", args...)
+	// Cache a completed lookup, but let a cancelled search be tried again during recovery.
+	// Never make a concurrent caller wait for another caller's session probes.
+	h.mu.Lock()
+	env, ready := h.env, h.ready
+	h.mu.Unlock()
+	if !ready {
+		env = sessionEnv(ctx)
+		if err := ctx.Err(); err != nil {
+			return result{failed: err}
+		}
+		h.mu.Lock()
+		if !h.ready {
+			h.env, h.ready = env, true
+		}
+		env = h.env
+		h.mu.Unlock()
+	}
+	return run(ctx, limit, env, "hyprctl", args...)
 }
 
 func (h *Hyprctl) Answers(ctx context.Context) bool { return h.run(ctx, "monitors").ok() }
@@ -115,6 +131,9 @@ func sessionEnv(ctx context.Context) []string {
 	if os.Getenv("HYPRLAND_INSTANCE_SIGNATURE") == "" {
 		best := ""
 		for _, sig := range instances(filepath.Join(dir, "hypr")) {
+			if ctx.Err() != nil {
+				return nil
+			}
 			set := "HYPRLAND_INSTANCE_SIGNATURE=" + sig
 			if best == "" {
 				best = set
@@ -167,13 +186,17 @@ func instances(dir string) []string {
 }
 
 // OpenPage opens Sunshine's own page in the browser, and doesn't wait for it.
-func OpenPage() {
+func OpenPage(ctx context.Context) error {
 	c := exec.Command("xdg-open", "https://localhost:47990")
-	c.Env = append(os.Environ(), sessionEnv(context.Background())...)
-	c.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	if c.Start() == nil {
-		c.Process.Release()
+	c.Env = append(os.Environ(), sessionEnv(ctx)...)
+	if err := ctx.Err(); err != nil {
+		return err
 	}
+	c.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	if err := c.Start(); err != nil {
+		return failf("couldn't open Sunshine's page with xdg-open: %v", err)
+	}
+	return c.Process.Release()
 }
 
 // ---------- systemd and Sunshine ----------
@@ -252,53 +275,117 @@ func (SunshineUnit) Busy(ctx context.Context, base int) string {
 type Pactl struct{}
 
 func (Pactl) run(ctx context.Context, args ...string) result {
-	return run(ctx, limit, nil, "pactl", args...)
+	return run(ctx, limit, []string{"LC_ALL=C"}, "pactl", args...)
 }
 
-// rows are the lines of pactl list short <what>, each with at least min fields.
-func (p Pactl) rows(ctx context.Context, what string, min int) [][]string {
-	var rows [][]string
-	for _, l := range strings.Split(p.run(ctx, "list", "short", what).out, "\n") {
-		if f := strings.Fields(l); len(f) >= min {
-			rows = append(rows, f)
-		}
+// rows are the lines of a successful pactl list short <what>, each with at least min fields.
+func (p Pactl) rows(ctx context.Context, what string, min int) ([][]string, error) {
+	r := p.run(ctx, "list", "short", what)
+	if !r.ok() {
+		return nil, failf("couldn't read the sound server's %s (pactl)", what)
 	}
-	return rows
+	var rows [][]string
+	for _, l := range strings.Split(r.out, "\n") {
+		f := strings.Fields(l)
+		if len(f) == 0 {
+			continue
+		}
+		if len(f) < min {
+			return nil, failf("couldn't read the sound server's %s (pactl)", what)
+		}
+		rows = append(rows, f)
+	}
+	return rows, nil
 }
 
-func (p Pactl) Up(ctx context.Context) bool { return p.run(ctx, "info").ok() }
+// Up distinguishes a missing pactl or unavailable sound server from a failed query to it.
+func (p Pactl) Up(ctx context.Context) (bool, error) {
+	r := p.run(ctx, "info")
+	if r.ok() {
+		return true, nil
+	}
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	if errors.Is(r.failed, exec.ErrNotFound) || strings.Contains(r.err, "Connection failure: Connection refused") ||
+		strings.Contains(r.err, "Connection failure: No such file or directory") {
+		return false, nil
+	}
+	return false, failure("couldn't query the sound server (pactl info)")
+}
 
-func (p Pactl) DefaultSink(ctx context.Context) string { return p.run(ctx, "get-default-sink").out }
+func (p Pactl) DefaultSink(ctx context.Context) (string, error) {
+	r := p.run(ctx, "get-default-sink")
+	if !r.ok() || len(strings.Fields(r.out)) > 1 {
+		return "", failure("couldn't read the default sound sink (pactl)")
+	}
+	return strings.TrimSpace(r.out), nil
+}
 
-func (p Pactl) Sinks(ctx context.Context) (sinks []Sink) {
-	for _, f := range p.rows(ctx, "sinks", 2) {
+func (p Pactl) Sinks(ctx context.Context) (sinks []Sink, err error) {
+	rows, err := p.rows(ctx, "sinks", 2)
+	for _, f := range rows {
 		sinks = append(sinks, Sink{f[0], f[1]})
 	}
-	return sinks
+	return sinks, err
 }
 
-func (p Pactl) Streams(ctx context.Context) (streams []Stream) {
-	for _, f := range p.rows(ctx, "sink-inputs", 2) {
+func (p Pactl) Streams(ctx context.Context) (streams []Stream, err error) {
+	rows, err := p.rows(ctx, "sink-inputs", 2)
+	for _, f := range rows {
 		streams = append(streams, Stream{f[0], f[1]})
 	}
-	return streams
+	return streams, err
 }
 
 var sinkName = regexp.MustCompile(`\bsink_name="?([^\s"]+)`)
 
-func (p Pactl) NullSinks(ctx context.Context) (mods []Module) {
-	for _, f := range p.rows(ctx, "modules", 3) {
+func (p Pactl) NullSinks(ctx context.Context) (mods []Module, err error) {
+	rows, err := p.rows(ctx, "modules", 2)
+	for _, f := range rows {
 		if m := sinkName.FindStringSubmatch(strings.Join(f[2:], " ")); f[1] == "module-null-sink" && m != nil {
 			mods = append(mods, Module{f[0], m[1]})
 		}
 	}
-	return mods
+	return mods, err
 }
 
-func (p Pactl) SetDefault(ctx context.Context, sink string) { p.run(ctx, "set-default-sink", sink) }
-func (p Pactl) Move(ctx context.Context, stream, sink string) {
-	p.run(ctx, "move-sink-input", stream, sink)
+func (p Pactl) SetDefault(ctx context.Context, sink string) error {
+	return p.run(ctx, "set-default-sink", sink).failed
 }
-func (p Pactl) Unload(ctx context.Context, module string) { p.run(ctx, "unload-module", module) }
+func (p Pactl) Move(ctx context.Context, stream, sink string) error {
+	err := p.run(ctx, "move-sink-input", stream, sink).failed
+	if err == nil || ctx.Err() != nil {
+		return err
+	}
+	// An input may have stopped playing since Streams found it. Moving it is then
+	// unnecessary, but a failed lookup cannot establish that it went away.
+	streams, readErr := p.Streams(ctx)
+	if readErr != nil {
+		return err
+	}
+	for _, input := range streams {
+		if input.ID == stream {
+			return err
+		}
+	}
+	return nil
+}
+func (p Pactl) Unload(ctx context.Context, module string) error {
+	err := p.run(ctx, "unload-module", module).failed
+	if err == nil || ctx.Err() != nil {
+		return err
+	}
+	mods, readErr := p.NullSinks(ctx)
+	if readErr != nil {
+		return err
+	}
+	for _, m := range mods {
+		if m.ID == module {
+			return err
+		}
+	}
+	return nil // it has gone since the inventory was read
+}
 
 // ---------- an Android TV ----------

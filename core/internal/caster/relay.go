@@ -357,10 +357,14 @@ func (r *relay) fetch(ctx context.Context, method, address string, own bool, byt
 			if port, _ := strconv.Atoi(portOf(u)); ok && !mine {
 				ans, err := leadsHome(ctx, name, port)
 				if err != nil {
-					if ctx.Err() != nil {
+					if ctx.Err() != nil { // the cast's own end, not the DNS's (#419)
 						return nil, ctx.Err()
 					}
-					return nil, r.refuse(errProxyDNS(u.Hostname()))
+					// No answer at all: as for no such name, the proxy alone may know it (#434)
+					if !proxyLooksUp() {
+						return nil, r.refuse(errProxyDNS(u.Hostname()))
+					}
+					ans = lookedUp{}
 				}
 				if ans.home.IsValid() {
 					return nil, r.refuse(r.page.whyKept(u, ans.home))

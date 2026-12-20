@@ -3,7 +3,6 @@ package doctor
 import (
 	"context"
 	"errors"
-	"fmt"
 	"os"
 	"os/user"
 	"path/filepath"
@@ -18,15 +17,7 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/shared/installhint"
 )
 
-const rebuildCore = "./install.sh in Beam's checkout (it needs Go), or update Beam's package"
-
-// needPython is what of Beam is still Python. Its line goes as each does, and Python's check
-// with the last (docs/go-redesign.md).
-const needPython = "casting, a casting-only TV's commands, scenes, beam apps " +
-	"and beam videos need it"
-
-func (d *Doctor) checkTools(ctx context.Context, r *Report) {
-	d.checkPython(ctx, r)
+func (d *Doctor) checkTools(r *Report) {
 	tool := func(name, why string, without Status, install installhint.Commands) {
 		if d.which(name) {
 			r.add("tools", OK, name, "", "")
@@ -34,52 +25,8 @@ func (d *Doctor) checkTools(ctx context.Context, r *Report) {
 			r.add("tools", without, name, "not installed; "+why, install.Hint())
 		}
 	}
-	tool("jq", "scenes, beam menu and the status of a casting-only TV need it", Fail, installhint.JQ)
 	tool("ffmpeg", "casting needs it", Warn, installhint.FFmpeg)
-	tool("yt-dlp", "casting web links and YouTube search need it", Warn, installhint.YTDLP)
-}
-
-var versionOf = regexp.MustCompile(`^([0-9]+)\.([0-9]+)$`)
-
-func (d *Doctor) checkPython(ctx context.Context, r *Report) {
-	const fix = "install a newer python3"
-	if !d.which(d.Python) {
-		r.add("tools", Fail, "python", "not installed; "+needPython, installhint.Python.Hint()+". Use Python 3.11 or newer")
-		return
-	}
-	const ask = "import sys; print('%d.%d' % sys.version_info[:2])"
-	out, err := d.run(ctx, d.Python, "-I", "-S", "-c", ask)
-	if errors.Is(err, context.DeadlineExceeded) {
-		r.add("tools", Fail, "python", d.Python+" didn't answer; "+needPython, "see why it hangs: "+d.Python+" --version")
-		return
-	}
-	v := versionOf.FindStringSubmatch(out)
-	if err != nil || v == nil {
-		why := "it didn't say which version it is"
-		if err != nil {
-			why = err.Error()
-		}
-		r.add("tools", Fail, "python", fmt.Sprintf("%s doesn't run (%s); %s", d.Python, why, needPython), fix)
-		return
-	}
-	major, _ := strconv.Atoi(v[1])
-	minor, _ := strconv.Atoi(v[2])
-	if major < 3 || major == 3 && minor < 11 {
-		r.add("tools", Fail, "python "+out, "Beam needs Python 3.11 or newer: "+needPython, fix)
-		return
-	}
-	r.add("tools", OK, "python "+out, "", "")
-}
-
-// checkCore says whether this program, beam-core, is from the same Beam as the bash beam.
-// (Without it there's no beam doctor: the bash beam says so.)
-func (d *Doctor) checkCore(r *Report) {
-	if d.Want != 0 && d.API != d.Want {
-		r.add("tools", Warn, "beam-core", fmt.Sprintf("from a different Beam than beam (it offers %d, beam needs %d): "+
-			"what it lacks fails", d.API, d.Want), rebuildCore)
-		return
-	}
-	r.add("tools", OK, "beam-core", "", "")
+	tool("yt-dlp", "optional for casting web links and listing YouTube search results", Warn, installhint.YTDLP)
 }
 
 // checkOldUnits is about systemd units of the user's own that still run a command Beam no

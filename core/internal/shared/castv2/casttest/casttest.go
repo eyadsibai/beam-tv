@@ -1,6 +1,6 @@
 // Package casttest is a Google Cast device for tests, in process: a TLS listener on
 // 127.0.0.1 (with a certificate made here) that answers the connection, heartbeat,
-// receiver, media and YouTube MDX namespaces the way tests/sim/cast_sim.py does, and
+// receiver, media and YouTube MDX namespaces with extra fault controls for unit tests, and
 // records what it's sent. Point castv2.CastPort at Port.
 package casttest
 
@@ -53,6 +53,10 @@ type Device struct {
 	NoPong    bool   // PINGs go unanswered
 	Refuse    bool   // the media app refuses PLAY, PAUSE, SEEK and STOP (INVALID_PLAYER_STATE)
 	Content   string // what it plays (the last LOAD's link)
+
+	RefuseReason string    // optional reason for a refused media command
+	BeforeHandle func(Got) // test barrier after recording, called without Mu held
+
 	// The type and reason LOAD is refused with, "" for a LOAD that plays
 	LoadType, LoadReason string
 	Cancels              int  // how many LAUNCHes to refuse first (LAUNCH_ERROR, CANCELLED)
@@ -299,12 +303,16 @@ func (d *Device) serve(c *conn) {
 		json.Unmarshal([]byte(m.Payload), &p)
 		typ, _ := p["type"].(string)
 		rid, _ := p["requestId"].(float64)
+		got := Got{short(m.Namespace), typ, m.Dest}
 		d.Mu.Lock()
-		d.Got = append(d.Got, Got{short(m.Namespace), typ, m.Dest})
+		d.Got = append(d.Got, got)
 		d.Sent = append(d.Sent, p)
-		silent := d.Silent
+		silent, before := d.Silent, d.BeforeHandle
 		d.Mu.Unlock()
 		if !silent {
+			if before != nil {
+				before(got)
+			}
 			d.handle(c, m, typ, int(rid), p)
 		}
 	}
@@ -398,7 +406,11 @@ func (d *Device) handle(c *conn, m castv2.Message, typ string, rid int, p map[st
 			d.next++
 		case "PLAY", "PAUSE", "STOP", "SEEK":
 			if d.Refuse {
-				c.send(tid, castv2.NSMedia, map[string]any{"type": "INVALID_PLAYER_STATE", "requestId": rid})
+				reply := map[string]any{"type": "INVALID_PLAYER_STATE", "requestId": rid}
+				if d.RefuseReason != "" {
+					reply["reason"] = d.RefuseReason
+				}
+				c.send(tid, castv2.NSMedia, reply)
 				return
 			}
 			if id, _ := p["mediaSessionId"].(float64); d.Session == 0 || int(id) != d.Session {

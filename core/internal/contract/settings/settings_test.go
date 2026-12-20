@@ -6,10 +6,6 @@
 // --json) before every call that names a TV, the Omarchy bar and beam web run beam use, and
 // the shells' completions list the TVs and speakers. How the files are read is shared/config's.
 //
-// Under BEAM_IMPL=python the bash beam does every command (BEAM_NO_CORE=1, with tvcommon.py);
-// otherwise the Go beam does them, and the bash beam must not run (its runs are noted, as the
-// bash beam's first line after its hand-over to beam-core writes them down).
-//
 // It was tests/contract/test_beam_settings.py. Its hosts were 192.0.2.x; the seal has them on
 // loopback, and the text past ASCII that was a host is a field.
 package settings
@@ -29,9 +25,6 @@ const (
 	learnedFile = "state/beam/learned"
 	logFile     = "state/beam/beam.log"
 	keys        = "config/beam/keys"
-	// handOverEnd is the bash beam's first line after its hand-over to beam-core: what runs
-	// from there is bash's
-	handOverEnd = "# ---------- the log: ~/.local/state/beam/beam.log (beam logs) ----------\n"
 )
 
 const usual = `# The TVs at home
@@ -63,24 +56,17 @@ const (
 var deviceTools = []string{"lgtv", "samsungtv", "androidtv", "cectv", "cast", "dlna", "tv-screen", "sonos", "uv",
 	"cec-client", "adb", "avahi-resolve"}
 
-// home is a scratch home with beam installed, its bash beam's runs noted in bash-runs.
+// home is a scratch home with beam installed, with the device tools replaced by tripwires.
 type home struct {
 	*contract.Home
 	t *testing.T
 }
 
-// newHome is a home with an empty config, in UTC. Under BEAM_IMPL=go the bash beam must
-// never run, nor a device's tool under either.
+// newHome is a home with an empty config in UTC and tripwires for device tools.
 func newHome(t *testing.T) *home {
 	t.Helper()
 	t.Parallel()
 	h := &home{Home: contract.New(t).With("TZ=UTC", "LC_ALL=C.UTF-8"), t: t}
-	beam := h.read("install/bin/beam")
-	if strings.Count(beam, handOverEnd) != 1 {
-		t.Fatalf("beam has changed: no single %q line after the hand-over to beam-core", handOverEnd)
-	}
-	mark := `printf "%s\n" "$*" >> '` + h.Path("bash-runs") + "'\n"
-	h.File("install/bin/beam", strings.Replace(beam, handOverEnd, mark+handOverEnd, 1), 0o755)
 	for _, tool := range deviceTools {
 		h.Stub(tool, `echo "`+tool+` $*" >>'`+h.Path("device-runs")+`'; exit 99`)
 	}
@@ -88,9 +74,6 @@ func newHome(t *testing.T) *home {
 	t.Cleanup(func() {
 		if ran := h.lines("device-runs"); len(ran) > 0 {
 			t.Errorf("a command ran a device's tool: %q", ran)
-		}
-		if ran := h.lines("bash-runs"); contract.InGo() && len(ran) > 0 {
-			t.Errorf("the bash beam did %q (handed back, or never sent to beam-core)", ran)
 		}
 	})
 	return h

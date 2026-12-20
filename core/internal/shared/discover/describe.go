@@ -163,6 +163,17 @@ func describe(body []byte) description {
 	}
 }
 
+// udns are the device ids (UDN) a description gives: its root device's and those of the devices in it.
+func udns(xml string) []string {
+	var ids []string
+	for _, part := range strings.Split(xml, "<UDN>")[1:] {
+		if id, _, closed := strings.Cut(part, "</UDN>"); closed {
+			ids = append(ids, strings.TrimSpace(id))
+		}
+	}
+	return ids
+}
+
 // tag is the text of the first <name> element.
 func tag(xml, name string) string {
 	_, rest, _ := strings.Cut(xml, "<"+name+">")

@@ -25,6 +25,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -1429,16 +1430,108 @@ func needFFmpeg(t *testing.T) {
 	}
 }
 
+// openRelayFixture chooses the port on which the test's relay will listen.
+func openRelayFixture(avoid []int, nextPort func() int, open func(int) error) error {
+	for range 64 {
+		port := nextPort()
+		if slices.Contains(avoid, port) {
+			continue
+		}
+		if err := open(port); !errors.Is(err, syscall.EADDRINUSE) {
+			return err
+		}
+	}
+	return errors.New("no free relay port apart from the test's upstream servers")
+}
+
+// An origin/CDN on the pretend web can occupy a port on a different loopback
+// address, yet the real relay must refuse its own numeric port on any local
+// IP. Also, a port can be taken between selection and the actual relay bind.
+func TestFFmpegRelayFixtureAvoidsUpstreamAndBusyPorts(t *testing.T) {
+	candidates := []int{40001, 40002, 40003, 40004}
+	var attempted []int
+	err := openRelayFixture([]int{40001, 40002}, func() int {
+		p := candidates[0]
+		candidates = candidates[1:]
+		return p
+	}, func(port int) error {
+		attempted = append(attempted, port)
+		if port == 40003 {
+			return syscall.EADDRINUSE
+		}
+		return nil
+	})
+	if err != nil || !slices.Equal(attempted, []int{40003, 40004}) {
+		t.Fatalf("attempted %v; want [40003 40004], error %v", attempted, err)
+	}
+	// The pretend web's address really is on this computer, even though
+	// onTheWeb makes it count as public. The guard must still refuse its own
+	// port there. Do not loosen that policy to accommodate the test fixture.
+	web := onTheWeb(t)
+	ctx := context.WithValue(context.Background(), stepKey{}, &step{port: 40001})
+	if err := guard(ctx, "tcp", net.JoinHostPort(web, "40001"), nil); !errors.Is(err, errKept) {
+		t.Fatalf("own port on the pretend web: %v", err)
+	}
+	if err := guard(ctx, "tcp", net.JoinHostPort(web, "40004"), nil); err != nil {
+		t.Fatalf("another port on the pretend web: %v", err)
+	}
+}
+
+func TestFFmpegRelayFixtureRetriesOnlyPortConflicts(t *testing.T) {
+	failure := errors.New("not a port collision")
+	calls := 0
+	if err := openRelayFixture(nil, func() int { return 40001 }, func(int) error {
+		calls++
+		return failure
+	}); !errors.Is(err, failure) || calls != 1 {
+		t.Fatalf("retried an unrelated failure: %d calls, %v", calls, err)
+	}
+	calls = 0
+	if err := openRelayFixture(nil, func() int { return 40001 }, func(int) error {
+		calls++
+		return syscall.EADDRINUSE
+	}); err == nil || calls != 64 {
+		t.Fatalf("unbounded port selection: %d calls, %v", calls, err)
+	}
+}
+
 // runFFmpeg converts a link with the real ffmpeg, as a TV would have it done, until it ends.
 func runFFmpeg(t *testing.T, page *Page, media ...Media) (s *Server, made []byte, failed bool) {
 	t.Helper()
+	return runFFmpegWithUpstreams(t, page, nil, media...)
+}
+
+// Additional upstreams can be named by a playlist, rather than by Media.
+func runFFmpegWithUpstreams(t *testing.T, page *Page, upstreams []*host, media ...Media) (s *Server, made []byte, failed bool) {
+	t.Helper()
 	needFFmpeg(t)
-	s = &Server{Port: freePort(t), Log: ffmpegLog, Debug: ffmpegLog != nil}
-	t.Cleanup(s.ForgetRelays)
-	at, err := s.Relay(media, page)
+	var avoid []int
+	remember := func(address string) {
+		if u, err := url.Parse(address); err == nil {
+			if port, err := strconv.Atoi(portOf(u)); err == nil {
+				avoid = append(avoid, port)
+			}
+		}
+	}
+	if page != nil {
+		remember(page.URL)
+	}
+	for _, m := range media {
+		remember(m.URL)
+	}
+	for _, h := range upstreams {
+		remember(h.url)
+	}
+	var at []string
+	err := openRelayFixture(avoid, func() int { return freePort(t) }, func(port int) (err error) {
+		s = &Server{Port: port, Log: ffmpegLog, Debug: ffmpegLog != nil}
+		at, err = s.Relay(media, page)
+		return err
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(s.ForgetRelays)
 	v := &Sent{Convert: &Conversion{Inputs: at, Video: []string{"-c:v", "copy"}, Audio: []string{"-c:a", "copy"}}}
 	s.Send(v)
 	ctx, stop := context.WithTimeout(context.Background(), 60*time.Second)
@@ -1500,7 +1593,7 @@ func TestTheRealFFmpegPlaysLinks(t *testing.T) {
 			h := hosting(t, ip, "0", pages)
 			page := visit(context.Background(), h.url)
 			for _, media := range [][]Media{{{URL: h.url + "/v.mp4"}}, {{URL: h.url + "/to"}}, {{URL: h.url + "/all.m3u8"}}, {{URL: h.url + "/live.m3u8"}}, {{URL: h.url + "/v.mp4"}, {URL: h.url + "/v.ts"}}} {
-				s, made, failed := runFFmpeg(t, page, media...)
+				s, made, failed := runFFmpegWithUpstreams(t, page, []*host{cdn}, media...)
 				out := filepath.Join(t.TempDir(), "out.mkv")
 				os.WriteFile(out, made, 0o600)
 				info, err := Probe(context.Background(), out)

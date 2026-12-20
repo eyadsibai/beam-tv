@@ -32,10 +32,9 @@ var player = map[string]string{"dump_head": "  Sessions Stack - have 1 sessions:
 // pipe is beam with these arguments (a pipe), running: what it says is a JSON object a line.
 type pipe struct {
 	*contract.Process
-	h      *home
-	args   []string
-	before int // beam-core's runs before it
-	seen   int // the lines expect has looked at
+	h    *home
+	args []string
+	seen int // the lines expect has looked at
 }
 
 func (h *home) pipe(args ...string) *pipe {
@@ -43,7 +42,7 @@ func (h *home) pipe(args ...string) *pipe {
 	if args == nil {
 		args = []string{"tv", "pipe"}
 	}
-	return &pipe{h: h, args: args, before: len(h.coreRuns()), Process: h.Start(args...)}
+	return &pipe{h: h, args: args, Process: h.Start(args...)}
 }
 
 // started is h.pipe() once it has said it's ready, and what the TV shows.
@@ -107,7 +106,6 @@ func (p *pipe) finish() string {
 	if more := p.lines()[p.seen:]; len(more) > 0 {
 		p.h.t.Errorf("%s said what nobody expected: %q", strings.Join(p.args, " "), more)
 	}
-	p.h.wantCore(p.args, p.h.coreRuns()[p.before:])
 	return r.Err
 }
 
@@ -130,29 +128,27 @@ func (h *home) wantTexts(texts ...string) {
 
 func TestPipe_CtrlCStopsAScriptToo(t *testing.T) {
 	// A Ctrl-C in the terminal where a script runs beam pipe in a loop (its terminal is its
-	// stdin: nothing is typed there but the Ctrl-C). Both beams
+	// stdin: nothing is typed there but the Ctrl-C).
 	h := newTV(t)
-	for impl, h := range map[string]*home{"go": h.inGo(), "bash": h.inBash()} {
-		tm := h.ScriptInTerminal(`for i in 1 2 3; do beam pipe; echo "went on: $?"; done`)
-		tm.WaitFor(launcher)
-		tm.Type("\x03")
-		if r := tm.End(); r.Code != 0 {
-			t.Errorf("%s: exit %d", impl, r.Code)
-		}
-		if s := tm.Screen(); strings.Contains(s, "went on") || !strings.Contains(s, "ended -2\r\n") {
-			t.Errorf("%s: the terminal shows %q, want the script ended by SIGINT (ended -2)", impl, s)
-		}
-		logged := regexp.MustCompile(` ERROR \[\d+\] pipe: exit 130 in \S+ .*stopped by a signal\n\z`)
-		if log := h.read("state/beam/beam.log"); !logged.MatchString(log) {
-			t.Errorf("%s: beam.log ends %q", impl, log[max(0, len(log)-200):])
-		}
+	tm := h.ScriptInTerminal(`for i in 1 2 3; do beam pipe; echo "went on: $?"; done`)
+	tm.WaitFor(launcher)
+	tm.Type("\x03")
+	if r := tm.End(); r.Code != 0 {
+		t.Errorf("exit %d", r.Code)
+	}
+	if s := tm.Screen(); strings.Contains(s, "went on") || !strings.Contains(s, "ended -2\r\n") {
+		t.Errorf("the terminal shows %q, want the script ended by SIGINT (ended -2)", s)
+	}
+	logged := regexp.MustCompile(` ERROR \[\d+\] pipe: exit 130 in \S+ .*stopped by a signal\n\z`)
+	if log := h.read("state/beam/beam.log"); !logged.MatchString(log) {
+		t.Errorf("beam.log ends %q", log[max(0, len(log)-200):])
 	}
 }
 
 func TestPipe_AnIgnoredCtrlC(t *testing.T) {
 	// as a script's `beam pipe &` ignores it
 	h := newTV(t)
-	p := &pipe{h: h, args: []string{"pipe"}, before: len(h.coreRuns()), Process: h.Script(`trap '' INT; exec beam pipe`)}
+	p := &pipe{h: h, args: []string{"pipe"}, Process: h.Script(`trap '' INT; exec beam pipe`)}
 	p.expect(ready, active, onLauncher)
 	p.CtrlC()
 	time.Sleep(700 * time.Millisecond) // (what doesn't happen has no moment to wait for)

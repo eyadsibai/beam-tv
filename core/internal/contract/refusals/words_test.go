@@ -4,8 +4,6 @@ import (
 	"os"
 	"strings"
 	"testing"
-
-	"github.com/eyadsibai/beam-tv/core/internal/contract"
 )
 
 const unknownKind = "TV 'odd' has an unknown kind 'toaster' (lg, samsung, androidtv, chromecast, dlna or cec)"
@@ -25,9 +23,6 @@ func TestATVThatIsntThere(t *testing.T) {
 	said := "beam: no TV called 'nosuch' (" + known + ")\n"
 	// Go's line doesn't list the TVs there are, as for any name that's nobody's
 	why := "no TV called '…'"
-	if !contract.InGo() {
-		why += " (" + known + ")"
-	}
 	for _, c := range []struct {
 		cmd  string
 		args []string
@@ -52,9 +47,6 @@ func TestASpeakerThatIsntThere(t *testing.T) {
 	h := newHome(t)
 	said := "beam: no speaker called 'nosuch' (known: arc)\n"
 	why := "no speaker called '…'"
-	if !contract.InGo() {
-		why += " (known: arc)"
-	}
 	for _, c := range []struct {
 		cmd  string
 		args []string
@@ -72,9 +64,6 @@ func TestAKindThereIsnt(t *testing.T) {
 	h := newHome(t)
 	h.scene()
 	why := "TV '…' has an unknown kind '…' (lg, samsung, androidtv, chromecast, dlna or cec)"
-	if !contract.InGo() {
-		why = "" // the bash beam's line has no reason
-	}
 	for _, c := range []struct {
 		cmd  string
 		args []string

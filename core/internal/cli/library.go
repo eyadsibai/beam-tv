@@ -20,7 +20,7 @@ import (
 )
 
 // beam library: media servers set up, searched and forgotten, as library.py did it but for
-// what docs/go-redesign.md lists; tests/contract/test_beam_library.py holds both to it.
+// what docs/go-redesign.md lists; internal/contract/library holds Beam to that behavior.
 
 const libraryHelp = `  beam library add jellyfin URL [--name NAME] [--user USER] [--api-key]
                                  sign in once (the password is asked without echo and never
@@ -36,9 +36,6 @@ const libraryHelp = `  beam library add jellyfin URL [--name NAME] [--user USER]
                                  query is all words, even ones that start with -
 `
 
-// errHandBack is a config only a shell can read, which it doesn't: the bash beam says why.
-var errHandBack = errors.New("the bash beam does it")
-
 func (b *beam) library(args []string) int {
 	cmd := ""
 	if len(args) > 0 {
@@ -48,10 +45,7 @@ func (b *beam) library(args []string) int {
 	var err error
 	switch cmd {
 	case "add", "remove", "forget", "list", "search", "recent":
-		change := cmd == "add" || cmd == "remove" || cmd == "forget"
-		if err := b.librarySettings(change); errors.Is(err, errHandBack) {
-			return b.declined()
-		} else if err != nil {
+		if err := b.librarySettings(); err != nil {
 			return b.failed(err)
 		}
 	}
@@ -100,21 +94,16 @@ func (b *beam) untilStopped(ctx context.Context, do func(context.Context) error)
 	return err
 }
 
-// librarySettings readies the settings before anything else is read: a library's line may use a
-// variable the config sets, and a proxy, a certificate's file or the cache's place set there
-// counts, as when the bash beam ran the config. change: the command changes them, as beam use does.
-func (b *beam) librarySettings(change bool) error {
-	if err := config.Readable(); err != nil {
+// librarySettings readies the settings before anything else is read: a proxy or a certificate's
+// file set there counts, as when the bash beam ran the config.
+func (b *beam) librarySettings() error {
+	if err := b.readSettings(); err != nil {
 		return err
 	}
-	plain, err := config.Source()
-	if err != nil {
+	if err := config.Migrate(b.stderr); err != nil {
 		return err
 	}
-	if !plain && !(change && config.ReadAsBash(b.stdout, b.stderr)) {
-		return errHandBack
-	}
-	if err := config.Migrate(b.stderr); err != nil || !plain { // ReadAsBash has put them in the environment
+	if err := config.Plain(); err != nil { // what was moved over from the old layout, too
 		return err
 	}
 	return b.export(nil)
@@ -210,12 +199,11 @@ func unknownOption(o string) error {
 	return fmt.Errorf("unknown option %s (beam library --help)", py.Repr(o))
 }
 
-func (b *beam) libraryAdd(ctx context.Context, args []string) error {
+func (b *beam) libraryAdd(ctx context.Context, args []string) (err error) {
 	if len(args) < 2 || !slices.Contains(library.Kinds, args[0]) {
 		return errors.New("usage: beam library add jellyfin|plex URL [--name NAME] [--user USER] [--api-key]")
 	}
 	l := library.Library{Kind: args[0], Name: args[0]}
-	var err error
 	if l.URL, err = library.CheckURL(args[1]); err != nil {
 		return err
 	}
@@ -239,7 +227,6 @@ func (b *beam) libraryAdd(ctx context.Context, args []string) error {
 		return err
 	}
 	var s *library.Server
-	called := ""
 	switch {
 	case l.Kind == "plex":
 		fmt.Fprintln(b.stderr, "Plex token (Plex Web: a video's ... menu, Get Info, View XML; the X-Plex-Token= part of the address).")
@@ -252,20 +239,57 @@ func (b *beam) libraryAdd(ctx context.Context, args []string) error {
 		s, err = b.signIn(ctx, l, user)
 		user = ""
 	}
-	if err == nil {
-		called, err = s.Check(ctx, user)
+	session := l.Kind == "jellyfin" && !apiKey
+	if err != nil && (!session || s == nil) {
+		return err
 	}
+	// Questions and password sign-in are outside the lock. Check a pasted token inside
+	// it, so an earlier library operation cannot revoke it between validation and saving.
+	// Even a failed check may have a password session to clean up.
+	const cleanupWarning = "beam: couldn't clean up the Jellyfin sign-in; check Dashboard > Devices"
+	lockCtx := ctx
+	if session && s != nil {
+		lockCtx = context.WithoutCancel(ctx)
+	}
+	unlock, lockErr := library.LockMutation(lockCtx)
+	if lockErr != nil {
+		if session && s != nil {
+			fmt.Fprintln(b.stderr, cleanupWarning)
+		}
+		if err != nil {
+			return err
+		}
+		return lockErr
+	}
+	defer unlock()
+	if session && s != nil {
+		defer func() {
+			if err != nil && s.SignOutIfUnusedHeld(context.WithoutCancel(ctx)) != nil {
+				fmt.Fprintln(b.stderr, cleanupWarning)
+			}
+		}()
+	}
+	if err == nil {
+		err = ctx.Err()
+	}
+	if err != nil {
+		return err
+	}
+	called, err := s.Check(ctx, user)
 	if err == nil { // past here it's set up, whole, and then beam stops
 		err = ctx.Err()
 	}
 	if err != nil {
 		return err
 	}
-	where, err := s.Save(l.Kind == "jellyfin" && !apiKey)
+	where, previous, err := s.SaveHeld(session)
 	if err != nil {
 		return err
 	}
 	fmt.Fprintf(b.stdout, "added %s as the library %s (saved in %s); try: beam library recent\n", called, l.Name, where)
+	if previous != nil && previous.SignOutIfUnusedHeld(context.WithoutCancel(ctx)) != nil {
+		fmt.Fprintln(b.stderr, "beam: couldn't clean up the previous Jellyfin sign-in; check Dashboard > Devices")
+	}
 	return nil
 }
 
@@ -294,12 +318,7 @@ func (b *beam) signIn(ctx context.Context, l library.Library, user string) (*lib
 	if err != nil {
 		return nil, err
 	}
-	token, id, err := library.SignIn(ctx, l.URL, user, password)
-	if err != nil {
-		return nil, err
-	}
-	l.User = id
-	return l.With(token), nil
+	return l.SignIn(ctx, user, password)
 }
 
 func (b *beam) libraryList(args []string) error {
@@ -336,6 +355,14 @@ func (b *beam) libraryRemove(ctx context.Context, args []string) error {
 	if len(args) != 1 {
 		return errors.New("usage: beam library remove NAME")
 	}
+	unlock, err := library.LockMutation(ctx)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	l, err := library.Pick(args[0])
 	if err != nil {
 		return err
@@ -345,19 +372,13 @@ func (b *beam) libraryRemove(ctx context.Context, args []string) error {
 	}
 	// A password sign-in made this token: the session ends on the server too, once the token is
 	// forgotten here. Never an API key's: that's the user's, and other apps may use it
-	var s *library.Server
-	var left error // why the session can't be ended
-	if l.Kind == "jellyfin" && l.SignedIn() {
-		if s, err = l.Open(); err != nil {
-			left = errors.New("its token is for another address")
-		}
-	}
-	if err := l.Forget(); err != nil {
+	s, left := l.PasswordSession() // why the session can't be ended, if it has one
+	if err := l.ForgetHeld(); err != nil {
 		return err
 	}
 	fmt.Fprintf(b.stdout, "removed the library %s\n", l.Name)
 	if s != nil {
-		left = s.SignOut(ctx)
+		left = s.SignOutIfUnusedHeld(ctx)
 	}
 	if left != nil {
 		fmt.Fprintf(b.stderr, "beam: couldn't sign Beam out of %s (%v); its session stays until you end it there: "+

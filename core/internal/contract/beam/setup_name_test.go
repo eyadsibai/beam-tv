@@ -4,34 +4,27 @@ package beam
 
 import (
 	"os"
-	"os/exec"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/contract"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 	"github.com/eyadsibai/beam-tv/core/internal/sim/lg"
 )
 
-func runSlug(t *testing.T, h *contract.Home, args ...string) string {
-	t.Helper()
-	var cmd *exec.Cmd
-	if contract.InGo() {
-		cmd = exec.Command(h.Path("install/bin/beam-core"), append([]string{"tvcommon", "slug"}, args...)...)
-	} else {
-		cmd = exec.Command(h.Path("bin/python3"), append([]string{"-B", h.Path("install/share/beam/tvcommon.py"), "slug"}, args...)...)
+// The former tvcommon slug command was an internal entry point. Keep its test
+// vectors against the implementation now used by beam setup.
+func slug(args ...string) string {
+	fallback := "tv"
+	if len(args) > 1 {
+		fallback = args[1]
 	}
-	cmd.Env = []string{"HOME=" + h.Dir, "PATH=" + h.Path("bin"), "PYTHONDONTWRITEBYTECODE=1"}
-	out, err := cmd.Output()
-	if err != nil {
-		t.Fatalf("slug %q failed: %v", args, err)
-	}
-	return string(out)
+	return config.Slug(args[0], fallback) + "\n"
 }
 
 func TestSlug(t *testing.T) {
 	t.Parallel()
-	h := contract.New(t)
 
 	t.Run("Baseline", func(t *testing.T) {
 		for _, c := range []struct {
@@ -44,7 +37,7 @@ func TestSlug(t *testing.T) {
 			{[]string{"__x__"}, "x"},
 			{[]string{strings.Repeat("x", 23) + " y"}, strings.Repeat("x", 23)},
 		} {
-			if got := runSlug(t, h, c.args...); got != c.want+"\n" {
+			if got := slug(c.args...); got != c.want+"\n" {
 				t.Errorf("slug(%q) = %q, want %q", c.args, got, c.want+"\n")
 			}
 		}
@@ -63,7 +56,7 @@ func TestSlug(t *testing.T) {
 			{[]string{"Ǿ ŀ ŋ ǽ ſ ƒ Ǳ ǉ ǌ"}, "o_l_n_ae_s_f_dz_lj_nj"},
 			{[]string{"📺 tv"}, "tv"},
 		} {
-			if got := runSlug(t, h, c.args...); got != c.want+"\n" {
+			if got := slug(c.args...); got != c.want+"\n" {
 				t.Errorf("slug(%q) = %q, want %q", c.args, got, c.want+"\n")
 			}
 		}

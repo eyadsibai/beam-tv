@@ -1,6 +1,7 @@
 package ws
 
 import (
+	"bufio"
 	"context"
 	"crypto/tls"
 	"errors"
@@ -141,5 +142,22 @@ func TestBadURLNeverQuotesIt(t *testing.T) {
 		if !errors.Is(err, ErrBadURL) || strings.Contains(err.Error(), "31415926") {
 			t.Errorf("%s: %v", u, err)
 		}
+	}
+}
+
+func TestDrainWithKeepaliveBoundsBlockedPing(t *testing.T) {
+	client, peer := net.Pipe() // the peer neither reads the Ping nor sends anything
+	defer client.Close()
+	defer peer.Close()
+	conn := &Conn{conn: client, br: bufio.NewReader(client)}
+	ended := make(chan error, 1)
+	go func() { ended <- conn.DrainWithKeepalive(10*time.Millisecond, 100*time.Millisecond, nil) }()
+	select {
+	case err := <-ended:
+		if !errors.Is(err, ErrKeepaliveTimeout) {
+			t.Fatalf("blocked Ping: %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("a blocked Ping write outlasted the keepalive timeout")
 	}
 }

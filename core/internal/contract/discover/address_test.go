@@ -3,9 +3,7 @@
 package discover
 
 import (
-	"encoding/json"
 	"os"
-	"slices"
 	"strings"
 	"testing"
 
@@ -13,24 +11,6 @@ import (
 )
 
 // beam setup <address> asks that address alone, and one behind a router too.
-
-// look is the addresses beam-core discover <ip> finds, and what each device heard.
-func (h *home) look(ip string, devices ...contract.Device) ([]string, map[string]contract.Heard) {
-	h.t.Helper()
-	r := h.lab.Run(h.on(), devices, h.Path("install/bin/beam-core"), "discover", ip)
-	if r.Code != 0 || r.Err != "" {
-		h.t.Fatalf("beam-core discover %s: exit %d, %q", ip, r.Code, r.Err)
-	}
-	var got []found
-	if err := json.Unmarshal([]byte(r.Out), &got); err != nil {
-		h.t.Fatalf("beam-core discover %s: %v: %q", ip, err, r.Out)
-	}
-	ips := []string{}
-	for _, d := range got {
-		ips = append(ips, d.IP)
-	}
-	return ips, r.Heard
-}
 
 func hows(searches []contract.Search) map[string]bool {
 	got := map[string]bool{}
@@ -43,11 +23,8 @@ func hows(searches []contract.Search) map[string]bool {
 var far = with(bravia, func(d *contract.Device) { d.IP = "192.0.2.50" })
 
 func TestOneAddress_BehindARouter(t *testing.T) {
-	h := newHome(t, bashRuns)
-	got, heard := h.look("192.0.2.50", far, bravia)
-	if !slices.Equal(got, []string{"192.0.2.50"}) {
-		t.Errorf("found %q", got)
-	}
+	h := newHome(t)
+	heard := h.setUp("192.0.2.50", "192.0.2.50", far, bravia).Heard
 	if h := hows(heard["192.0.2.50"].SSDP); len(h) != 1 || !h["unicast"] {
 		t.Errorf("192.0.2.50 was searched by %v", h)
 	}
@@ -57,27 +34,33 @@ func TestOneAddress_BehindARouter(t *testing.T) {
 }
 
 // setUp has beam setup set the TV up, and fails unless it was set up as dlna at ip.
-func (h *home) setUp(given, ip string, devices ...contract.Device) {
+func (h *home) setUp(given, ip string, devices ...contract.Device) *contract.LabResult {
 	h.t.Helper()
 	os.Remove(h.Path("bin/cec-client")) // setup looks for a TV on HDMI-CEC too
 	r := h.beam(devices, "setup", given)
 	conf, _ := os.ReadFile(h.Path(config))
-	if !strings.Contains(string(conf), "='dlna "+ip+"'\n") {
+	// The single-address discovery used to return exactly that one device, even
+	// when other devices answered. Its public entry point now saves the result.
+	var tvs int
+	for _, line := range strings.Split(string(conf), "\n") {
+		if strings.HasPrefix(line, "BEAM_TV_") {
+			tvs++
+		}
+	}
+	if r.Code != 0 || tvs != 1 || !strings.Contains(string(conf), "='dlna "+ip+"'\n") {
 		h.t.Errorf("beam setup %q: exit %d, %q, %q; the config: %q", given, r.Code, r.Out, r.Err, conf)
 	}
+	return r
 }
 
 func TestOneAddress_SetUpBehindARouter(t *testing.T) {
-	newHome(t, bashRuns).setUp("192.0.2.50", "192.0.2.50", far)
+	newHome(t).setUp("192.0.2.50", "192.0.2.50", far)
 }
 
 func TestOneAddress_OnThisNetwork(t *testing.T) {
-	h := newHome(t, bashRuns)
+	h := newHome(t)
 	// By multicast too, for a TV that answers only that; what else answers it isn't asked for
-	got, heard := h.look("192.0.2.9", with(bravia, func(d *contract.Device) { d.NoUnicast = true }), chromecast)
-	if !slices.Equal(got, []string{"192.0.2.9"}) {
-		t.Errorf("found %q", got)
-	}
+	heard := h.setUp("192.0.2.9", "192.0.2.9", with(bravia, func(d *contract.Device) { d.NoUnicast = true }), chromecast).Heard
 	asked := map[string]bool{}
 	for _, q := range heard["192.0.2.14"].MDNS {
 		asked[q.How] = true
@@ -88,17 +71,25 @@ func TestOneAddress_OnThisNetwork(t *testing.T) {
 }
 
 func TestOneAddress_NobodyToAsk(t *testing.T) {
-	h := newHome(t, bashRuns)
+	h := newHome(t)
+	// Setup also lists local HDMI-CEC adapters; these fixtures have none.
+	if err := os.Remove(h.Path("bin/cec-client")); err != nil {
+		t.Fatal(err)
+	}
 	// This computer's own, and ones no TV has (a public address is internal/shared/discover's TestAt)
 	for _, ip := range []string{contract.LabOwn, "192.0.2.30", "192.0.2.255"} {
-		if got, _ := h.look(ip, bravia); len(got) > 0 {
-			t.Errorf("%s: found %q", ip, got)
+		r := h.beam([]contract.Device{bravia}, "setup", ip)
+		if r.Code != 1 || !strings.Contains(r.Err, ip+" didn't answer as a TV or speaker") {
+			t.Errorf("setup %s: exit %d, %q, %q", ip, r.Code, r.Out, r.Err)
+		}
+		if _, err := os.Stat(h.Path(config)); !os.IsNotExist(err) {
+			t.Errorf("setup %s wrote a config: %v", ip, err)
 		}
 	}
 }
 
 func TestOneAddress_NotAnAddress(t *testing.T) {
-	h := newHome(t, bashRuns)
+	h := newHome(t)
 	// Said at once, and nobody's asked. (A .local name is refused just the same: internal/cli's
 	// TestWanted. The seal won't give one to a run.)
 	for _, given := range []string{"tv.example", "192.0.2.070", "192.0.2.9 192.0.2.14"} {
@@ -112,5 +103,5 @@ func TestOneAddress_NotAnAddress(t *testing.T) {
 }
 
 func TestOneAddress_SpacesAroundIt(t *testing.T) {
-	newHome(t, bashRuns).setUp(" 192.0.2.9 ", "192.0.2.9", bravia)
+	newHome(t).setUp(" 192.0.2.9 ", "192.0.2.9", bravia)
 }

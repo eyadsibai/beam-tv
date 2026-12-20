@@ -56,7 +56,7 @@ func runDoctor(t *testing.T, h *contract.Home) map[[2]string]doctorCheck {
 	if r.Code != wantCode {
 		t.Errorf("doctor exit = %d, want %d", r.Code, wantCode)
 	}
-	goDid(t, h, "beam doctor --json")
+
 	return checks
 }
 
@@ -105,6 +105,7 @@ func (s *lgDevModeServer) requests() []string {
 func newDoctorScreenHome(t *testing.T) *contract.Home {
 	t.Helper()
 	h := contract.New(t)
+	doctorTripwires(t, h)
 	for _, tool := range []string{"ffmpeg", "yt-dlp"} {
 		h.Stub(tool, "exit 99")
 	}

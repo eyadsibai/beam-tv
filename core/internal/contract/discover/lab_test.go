@@ -6,7 +6,6 @@ import (
 	"bytes"
 	"encoding/hex"
 	"encoding/json"
-	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -15,34 +14,11 @@ import (
 )
 
 func TestNoNetwork_ItSaysSo(t *testing.T) {
-	h := newHome(t, goDoes)
+	h := newHome(t)
 	h.Install("alone")
 	// In the lab's network, in one of its own without even loopback
 	r := h.lab.Run(h.on(), nil, "alone", h.Path("install/bin/beam"), "discover", "--json")
 	r.Want(0, "[]\n", searching+"beam: this computer isn't on a home network now (no Wi-Fi or cable with a private address)\n")
-}
-
-func TestWithoutTheCore_ItSaysHowToGetIt(t *testing.T) {
-	t.Parallel()
-	h := newHomeIn(t, bashRuns, nil)
-	// Before anything is asked or written
-	if err := os.Remove(h.Path("install/bin/beam-core")); err != nil {
-		t.Fatal(err)
-	}
-	why := "in beam-core, which isn't installed beside " + h.Path("install/bin/beam") + "; install Go " +
-		"and run ./install.sh in the checkout, or install Beam's package\n"
-	search := "beam: the searches of the network are "
-	for _, c := range []struct {
-		args []string
-		err  string
-	}{{[]string{"discover"}, searching + search}, {[]string{"discover", "--json"}, searching + search},
-		{[]string{"setup"}, "beam: beam setup is "}, {[]string{"firewall"}, "beam: beam firewall is "},
-		{[]string{"wait-tv"}, "beam: beam wait-tv is "}} {
-		h.Input(strings.Repeat("y\n", 9)).Beam(c.args...).Want(1, "", c.err+why)
-		if _, err := os.Stat(h.Path(config)); err == nil {
-			t.Errorf("beam %s wrote a config", strings.Join(c.args, " "))
-		}
-	}
 }
 
 func TestNobody_EveryAddressOfANetworkWhereNobodyAnswers(t *testing.T) {
@@ -53,7 +29,7 @@ func TestNobody_EveryAddressOfANetworkWhereNobodyAnswers(t *testing.T) {
 	// addresses: enough to fill one socket, and few of the system's list of neighbours, which
 	// it counts for all networks together, this computer's real one too
 	lab := contract.BareLab(t)
-	h := newHomeIn(t, goDoes, lab)
+	h := newHomeIn(t, lab)
 	r := lab.Beam(h.on(), nil, "discover", "--json")
 	r.Want(0, "[]\n", searching)
 	// Three times, every address but this computer's own, and the multicast: four searches and a question
@@ -120,7 +96,7 @@ func (h *home) ask(a asks, devices ...contract.Device) ([]answered, [][2]string)
 }
 
 func TestTheLab_AFirstRoundLostAndTheNextAnswered(t *testing.T) {
-	h := newHome(t, goDoes)
+	h := newHome(t)
 	deaf := with(bravia, func(d *contract.Device) { d.Deaf = 400 * ms })
 	got, heard := h.ask(asks{times: []float64{0, 0.02, 0.9}}, deaf)
 	if !slices.Equal(heard, [][2]string{{"lost multicast", renderer}, {"lost multicast", renderer}, {"multicast", renderer}}) {
@@ -135,7 +111,7 @@ func TestTheLab_AFirstRoundLostAndTheNextAnswered(t *testing.T) {
 }
 
 func TestTheLab_ALateAnswer(t *testing.T) {
-	h := newHome(t, goDoes)
+	h := newHome(t)
 	got, _ := h.ask(asks{}, with(bravia, late(1)))
 	if len(got) != 1 || got[0].when <= 0.99 {
 		t.Errorf("answered %+v", got)
@@ -143,7 +119,7 @@ func TestTheLab_ALateAnswer(t *testing.T) {
 }
 
 func TestTheLab_AnAnswerLostToAFullBuffer(t *testing.T) {
-	h := newHome(t, goDoes)
+	h := newHome(t)
 	busy := with(bravia, func(d *contract.Device) { d.IP, d.Fill = "192.0.2.20", true })
 	first := with(bravia, func(d *contract.Device) { d.Late, d.Once = 150*ms, true })
 	from := func(got []answered) (n int) {
@@ -163,7 +139,7 @@ func TestTheLab_AnAnswerLostToAFullBuffer(t *testing.T) {
 }
 
 func TestTheLab_WhatADeviceIgnores(t *testing.T) {
-	h := newHome(t, goDoes)
+	h := newHome(t)
 	for _, without := range []string{"HOST: 239.255.255.250:1900\r\n", `"`, "MX: 1\r\n", "ST: ", "\r\n\r\n"} {
 		got, heard := h.ask(asks{text: bytes.ReplaceAll(search, []byte(without), nil)}, bravia)
 		if len(got) > 0 || len(heard) != 1 || !strings.HasPrefix(heard[0][1], "not a search:") {

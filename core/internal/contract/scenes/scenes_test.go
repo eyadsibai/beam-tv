@@ -2,13 +2,7 @@
 
 // Package scenes is beam's contract on scenes: beam <scene> runs ~/.config/beam/scenes/<scene>,
 // a beam command a line, and beam scenes lists them. What each prints, its exit code, and what
-// its lines ran.
-//
-// A scene's lines here are beam cast's, which the bash beam does (cast is a stand-in that notes
-// how it was run, and with which TV), and beam tvs and beam use, which the Go beam does.
-//
-// They pass on the bash beam as it is (BEAM_IMPL=python), and on the Go beam, which must say
-// and do the same; with BEAM_IMPL=go, each test checks too that beam-core ran the scene (goRan).
+// its lines ran, checked by a stand-in for cast.
 package scenes
 
 import (
@@ -62,21 +56,6 @@ func wantRan(t *testing.T, h *contract.Home, want ...string) {
 	t.Helper()
 	if got := ran(t, h); !slices.Equal(got, want) {
 		t.Errorf("cast ran as %q, want %q", got, want)
-	}
-}
-
-// goRan fails the test, with BEAM_IMPL=go, unless beam handed each of these to beam-core
-// (beam-core beam <args>).
-func goRan(t *testing.T, h *contract.Home, runs ...string) {
-	t.Helper()
-	if !contract.InGo() {
-		return
-	}
-	got := h.CoreRuns()
-	for _, r := range runs {
-		if !slices.Contains(got, r) {
-			t.Errorf("beam-core ran as %q, not as %q", got, r)
-		}
 	}
 }
 

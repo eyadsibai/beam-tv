@@ -3,23 +3,15 @@
 // Package lg is beam's contract on an LG TV: what each command prints, its exit code, and
 // what the TV got. Each test has a simulated TV of its own (internal/sim/lg).
 //
-// Beam ran a Python tool, lgtv, for an LG TV once. It's gone, and what it said is kept here
-// byte for byte (its "lgtv: " included); the home's lgtv is a tripwire (contract.New).
-//
-// The bash beam has beam-core do the TV's part (beam-core tv), and says and does the same:
-// BEAM_IMPL=python holds it to every test here. The tests that compare the two beams run
-// both whatever BEAM_IMPL is (bothWays).
-//
 // This file is what the tests share. beam status and the sleep timer are in
 // status_test.go; on and off in power_test.go; the volume in sound_test.go; which TV a
 // command goes to in whichtv_test.go; beam youtube in youtube_test.go; beam tv <command>,
-// a speaker linked, and what's handed back to the bash beam in tv_test.go.
+// and a speaker linked in tv_test.go.
 package lg
 
 import (
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
@@ -27,7 +19,7 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/sim/lg"
 )
 
-func TestMain(m *testing.M) { contract.Main(m, contract.Programs{"mpv": fakeMPV}) }
+func TestMain(m *testing.M) { contract.Main(m, contract.Programs{"mpv": screenMPV}) }
 
 const (
 	mac     = lg.DefaultMAC
@@ -52,7 +44,6 @@ type home struct {
 	sim  *contract.Sim
 	host string
 	t    *testing.T
-	bash bool // the bash beam does it all (BEAM_NO_CORE=1)
 	// afterKill, when set, runs in signal between the kill and what it checks after: a test's
 	// stand-in for a loaded machine, where the test can be held there while the process goes on
 	afterKill func()
@@ -63,7 +54,7 @@ type home struct {
 func newTV(t *testing.T) *home {
 	t.Helper()
 	t.Parallel()
-	h := &home{Home: contract.New(t), t: t, bash: !contract.InGo()}
+	h := &home{Home: contract.New(t), t: t}
 	h.sim = h.newSim()
 	h.host = h.sim.Host()
 	h.Stub("avahi-resolve", "exit 1") // mDNS finds no TV
@@ -114,24 +105,11 @@ func (h *home) appendConfig(lines ...string) {
 	h.File(config, h.read(config)+strings.Join(lines, "\n")+"\n", 0o600)
 }
 
-// with is the home with these variables set too, inGo with the Go beam doing what it can,
-// inBash with the bash beam doing it all, and input with this to read on stdin.
+// with is the home with these variables set too, and input with this to read on stdin.
 func (h *home) with(env ...string) *home {
 	with := *h
 	with.Home = h.With(env...)
 	return &with
-}
-
-func (h *home) inGo() *home {
-	with := h.with("BEAM_NO_CORE=")
-	with.bash = false
-	return with
-}
-
-func (h *home) inBash() *home {
-	with := h.with("BEAM_NO_CORE=1")
-	with.bash = true
-	return with
 }
 
 func (h *home) input(text string) *home {
@@ -140,38 +118,12 @@ func (h *home) input(text string) *home {
 	return &with
 }
 
-// Beam runs beam with these arguments, and fails the test unless the Go beam did it itself
-// (beam-core ran once, as beam), or, inBash, the bash beam had beam-core do no more than the
-// TV's part and a speaker's. Use h.Home.Beam for what the Go beam hands back.
-func (h *home) Beam(args ...string) *contract.Result {
-	h.t.Helper()
-	before := len(h.coreRuns())
-	r := h.Home.Beam(args...)
-	ran := h.coreRuns()[before:]
-	if h.bash {
-		if slices.ContainsFunc(ran, func(s string) bool { return !strings.HasPrefix(s, "tv ") && !strings.HasPrefix(s, "speaker ") }) {
-			h.t.Errorf("beam %s, in bash: beam-core ran as %q", name(args), ran)
-		}
-	} else if len(ran) != 1 || !strings.HasPrefix(ran[0], "beam ") {
-		h.t.Errorf("beam %s: beam-core ran as %q, want once, as beam", name(args), ran)
-	}
-	return r
-}
-
-// start starts beam with these arguments, its stdin closed: the bash beam's, inBash.
+// start starts beam with these arguments, its stdin closed.
 func (h *home) start(args ...string) *contract.Process {
 	h.t.Helper()
 	p := h.Start(args...)
 	p.CloseInput()
 	return p
-}
-
-// coreRuns is what beam-core has been run with (Home.CoreRuns), but the sleep timers, which
-// the bash beam's status asks beam-core for besides the TV's half.
-func (h *home) coreRuns() []string {
-	return slices.DeleteFunc(h.CoreRuns(), func(s string) bool {
-		return s == "beam --sleep-timer status" || s == "beam --sleep-timer status --json"
-	})
 }
 
 // state is what the TV shows, and what it was sent.
@@ -260,7 +212,7 @@ func name(args []string) string { return strings.Join(args, " ") }
 // statusJSON is beam status --json for living, on, with each old text (there once) as new.
 func (h *home) statusJSON(oldnew ...string) string {
 	h.t.Helper()
-	return replaced(h.t, contract.Golden(h.t, "status.json"), append(oldnew, "HOST", h.host)...)
+	return replaced(h.t, contract.StatusGolden(h.t, "status.json"), append(oldnew, "HOST", h.host)...)
 }
 
 func replaced(t *testing.T, s string, oldnew ...string) string {

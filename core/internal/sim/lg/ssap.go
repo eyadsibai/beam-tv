@@ -133,7 +133,7 @@ func (s *Sim) socket(max int, client func() func(ws *simkit.WS, msg string) bool
 			s.mu.Unlock()
 			return
 		}
-		s.sockets[ws] = true
+		s.sockets[ws] = r.URL.Path
 		s.mu.Unlock()
 		defer func() {
 			s.mu.Lock()
@@ -186,6 +186,14 @@ func (s *Sim) ssap() func(ws *simkit.WS, msg string) bool {
 		if !registered {
 			ws.SendJSON(failure(id, "401 insufficient permissions (not registered)"))
 			return true
+		}
+		if kind == "request" && uri == foregroundApp {
+			s.mu.Lock()
+			delay := s.more.foregroundDelay
+			s.mu.Unlock()
+			if !s.wait(delay) { // a slow answer, with what's on screen by then
+				return true
+			}
 		}
 		s.mu.Lock()
 		defer s.mu.Unlock()
@@ -241,7 +249,7 @@ func (s *Sim) register(ws *simkit.WS, id any, payload *py.Object, isObject bool)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !s.sockets[ws] { // the TV went off meanwhile, and the prompt with it
+	if _, connected := s.sockets[ws]; !connected { // the TV went off meanwhile, and the prompt with it
 		return false, false
 	}
 	if s.st.Pairing != "accept" {
@@ -309,6 +317,7 @@ func (s *Sim) request(ws *simkit.WS, id any, uri string, p *py.Object, isObject 
 		return true
 	}
 	if slices.Contains(s.st.Unanswered, uri) {
+		s.lastUnanswered = uri
 		return true
 	}
 	if s.more.errors.Has(uri) {
@@ -318,8 +327,15 @@ func (s *Sim) request(ws *simkit.WS, id any, uri string, p *py.Object, isObject 
 		return false
 	}
 	switch uri {
-	case getVolume, getStatus, getSoundOutput, powerState, foregroundApp:
+	case getVolume, getStatus, getSoundOutput, powerState:
 		return ok(s.says(uri)...)
+	case foregroundApp:
+		ok(s.says(uri)...)
+		if seen := s.more.leaveOnceSeen; seen[0] != "" && seen[0] == s.st.App { // the viewer switches
+			s.more.leaveOnceSeen = [2]string{}
+			s.foreground(seen[1])
+		}
+		return true
 	case "ssap://audio/setVolume":
 		volume := s.st.Volume
 		if p.Has("volume") {
@@ -678,6 +694,18 @@ func (s *Sim) setMute(mute bool) {
 	s.notifyVolume()
 }
 
+// wait waits this long, unless the simulator closes first: whether it didn't.
+func (s *Sim) wait(d Seconds) bool {
+	t := time.NewTimer(d.Duration())
+	defer t.Stop()
+	select {
+	case <-t.C:
+		return true
+	case <-s.done:
+		return false
+	}
+}
+
 // ----- the pointer input socket -----
 
 // pointerInput takes "type:button\nname:UP\n\n", "type:move\ndx:3\ndy:0\ndown:0\n\n", "type:click\n\n", ...
@@ -685,6 +713,12 @@ func (s *Sim) pointerInput() func(ws *simkit.WS, msg string) bool {
 	return func(_ *simkit.WS, msg string) bool {
 		fields := pointerFields(msg)
 		field := func(name string) string { v, _ := fields.Get(name).(string); return v }
+		s.mu.Lock()
+		delay := s.more.buttonDelay
+		s.mu.Unlock()
+		if field("type") == "button" && delay > 0 && !s.wait(delay) { // a slow socket: what's on others goes first
+			return true
+		}
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		if field("type") != "button" {

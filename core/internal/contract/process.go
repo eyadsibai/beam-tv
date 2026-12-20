@@ -4,11 +4,13 @@ package contract
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -32,6 +34,8 @@ type Process struct {
 	failed   error         // why it has no exit code, then
 	// when it started, and when it ended (once ended is closed)
 	began, endedAt time.Time
+
+	terminalScreen func() string // the transcript for a terminal, needed if the process hangs
 }
 
 // Start starts beam with these arguments. Its stdin stays open: Write to it, or CloseInput.
@@ -45,6 +49,36 @@ func (h *Home) Start(args ...string) *Process {
 func (h *Home) Script(script string) *Process {
 	h.t.Helper()
 	return h.start("the script", []string{h.Path("bin/bash"), "-c", script}, files{})
+}
+
+// Program starts one of the home's programs, by its name on the PATH: tv-screen, say, or a
+// stand-in. It reads what Input says, and nothing more.
+func (h *Home) Program(name string, args ...string) *Process {
+	h.t.Helper()
+	p := h.start(strings.Join(append([]string{name}, args...), " "), append([]string{h.Path("bin", name)}, args...), files{})
+	p.Write(h.input)
+	p.CloseInput()
+	return p
+}
+
+// Run runs one of the home's programs to its end (Program).
+func (h *Home) Run(name string, args ...string) *Result {
+	h.t.Helper()
+	return h.Program(name, args...).Wait()
+}
+
+// UnreadProgram is Program, but nobody reads what it writes, to stdout or stderr: as once a
+// terminal has gone, or `| head` has its line.
+func (h *Home) UnreadProgram(name string, args ...string) *Process {
+	h.t.Helper()
+	r, w, err := os.Pipe()
+	h.must(err)
+	defer w.Close()
+	h.must(r.Close())
+	p := h.start(strings.Join(append([]string{name}, args...), " ")+", unread", append([]string{h.Path("bin", name)}, args...),
+		files{out: w, err: w})
+	p.CloseInput()
+	return p
 }
 
 // Unread is Start, but nobody reads what beam writes to stdout, as once `| head -1` has its
@@ -166,6 +200,15 @@ func (p *Process) CtrlC() {
 	}
 }
 
+// SignalGroup sends a signal to its process group: all it has started, as a terminal that
+// closes does (SIGHUP), or `kill -- -<pid>`.
+func (p *Process) SignalGroup(s syscall.Signal) {
+	p.t.Helper()
+	if err := p.signalGroup(s); err != nil {
+		p.t.Fatalf("%s: %v to its group: %v", p.what, s, err)
+	}
+}
+
 func (p *Process) signalGroup(s syscall.Signal) error {
 	if p.hasEnded() { // its number may be another's by now
 		return os.ErrProcessDone
@@ -199,6 +242,7 @@ func (p *Process) Wait() *Result {
 	select {
 	case <-p.ended:
 	case <-time.After(limit):
+		p.logTerminalTimeout()
 		p.stop()
 		p.t.Fatalf("%s: still running after %v; stdout %q, stderr %q", p.what, limit, p.Out(), p.Err())
 	}
@@ -210,6 +254,31 @@ func (p *Process) Wait() *Result {
 		r.Code = -int(ws.Signal())
 	}
 	return r
+}
+
+func (p *Process) logTerminalTimeout() {
+	if p.terminalScreen == nil {
+		return
+	}
+	p.t.Logf("the terminal shows %q", p.terminalScreen())
+	group := strconv.Itoa(p.PID())
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "/bin/ps", "-ax", "-o", "pid=,ppid=,pgid=,stat=,comm=")
+	cmd.WaitDelay = time.Second
+	data, err := cmd.Output()
+	if err != nil {
+		p.t.Logf("couldn't look at the process group %s: %v", group, err)
+		return
+	}
+	var members []string
+	for line := range strings.Lines(string(data)) {
+		fields := strings.Fields(line)
+		if len(fields) >= 5 && fields[2] == group {
+			members = append(members, strings.Join(fields, " "))
+		}
+	}
+	p.t.Logf("processes in group %s (PID PPID PGID STAT COMMAND): %q", group, members)
 }
 
 // stop ends it, if it hasn't.

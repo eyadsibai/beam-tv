@@ -4,25 +4,24 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 	"syscall"
-	"time"
+	"unicode/utf8"
 
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 )
 
 // A change is what one command does to the settings: the lines it sets and drops in the
-// config and the learned file. They're worked out on the files' text, checked (check, in
-// shell.go), and only then moved into place, all of them or none. Its caller holds the
-// settings lock until commit returns.
+// config and the learned file. It validates a snapshot of both plain settings files under
+// the settings lock, works out the changes and moves the checked files into place.
 type change struct {
-	files []*changed
-	done  []*changed // files commit moved into place, for rollback
+	files   []*changed
+	sources map[string]*changed // logical paths, kept to detect a replaced symlink
+	done    []*changed          // files commit moved into place, for rollback
 }
 
 // changed is a settings file in a change.
@@ -32,7 +31,7 @@ type changed struct {
 	mode  fs.FileMode
 	there bool
 	lines []line
-	want  map[string]*string // the settings changed: what each is then, nil for none
+	dirty bool
 }
 
 // Unsafe is why a settings file isn't changed: the change could break it, or lose what it says.
@@ -49,21 +48,61 @@ func (e Unsafe) ForLog() string {
 	return strings.ReplaceAll(e.Why, e.Setting, "a setting")
 }
 
+// beginChange captures and validates both source files, even when a command changes only
+// one. The caller holds the settings lock.
+func beginChange() (*change, error) {
+	c := &change{sources: map[string]*changed{}}
+	for _, path := range []string{LearnedFile(), ConfigFile()} {
+		if _, err := c.file(path); err != nil {
+			return nil, err
+		}
+	}
+	if err := c.validate(); err != nil {
+		return nil, err
+	}
+	return c, nil
+}
+
 // file is the settings file at path as this change has it so far.
 func (c *change) file(path string) (*changed, error) {
-	path = resolve(path)
+	if f := c.sources[path]; f != nil {
+		return f, nil
+	}
+	real := resolve(path)
 	for _, f := range c.files {
-		if f.path == path {
+		if f.path == real {
+			c.sources[path] = f
 			return f, nil
 		}
 	}
-	text, mode, there, err := readFileText(path)
+	text, mode, there, err := readFileText(real)
 	if err != nil {
-		return nil, err // unreadable: never written over
+		var notText NotUTF8
+		if errors.As(err, &notText) {
+			return nil, err
+		}
+		return nil, Unreadable{path, err}
 	}
-	f := &changed{path: path, old: text, mode: mode, there: there, lines: textLines(text), want: map[string]*string{}}
+	f := &changed{path: real, old: text, mode: mode, there: there, lines: textLines(text)}
 	c.files = append(c.files, f)
+	c.sources[path] = f
 	return f, nil
+}
+
+// validate uses the same strict parser and learned/config order as ReadDispatchSettings.
+// It checks the original snapshot on entry and the proposed contents before any write.
+func (c *change) validate() error {
+	values := map[string]string{}
+	for _, path := range []string{LearnedFile(), ConfigFile()} {
+		text := c.sources[path].text()
+		if !utf8.ValidString(text) {
+			return NotUTF8{path, []byte(text)}
+		}
+		if i, why := firstNotPlain(text, values); why != "" {
+			return NotPlain{path, i + 1, why}
+		}
+	}
+	return nil
 }
 
 // settings are the settings with this change made.
@@ -87,35 +126,31 @@ func target() string {
 	return LearnedFile()
 }
 
-// save sets KEY=value in the target, unless it's already there. In a file only a shell reads,
-// a line that says so may not be run: there it's bash's reading that counts.
+// save sets KEY=value in the target, unless it is already there.
 func (c *change) save(key, value string) error {
 	f, err := c.file(target())
 	if err != nil {
 		return err
 	}
-	if v, ok := ParseSettings(f.text()).Get(key); !ok || v != value || !f.plain() && !f.bashHas(key, value) {
+	if v, ok := ParseSettings(f.text()).Get(key); !ok || v != value {
 		f.set(key, value)
 	}
 	return nil
 }
 
-// line is a line of a settings file in a change: its text, and which line of the file as it
-// was it is, or takes the place of (-1: a new one, at the end).
-type line struct {
-	text string
-	was  int
-}
+// line is one settings file line, without its line ending.
+type line struct{ text string }
 
-// textLines are a settings file's lines, whatever its line ends.
+// textLines are a settings file's lines, whatever its line ends: split as they're read
+// (linesAsRead), so that a change sees the lines the check for plain ones saw.
 func textLines(text string) []line {
-	text = strings.TrimSuffix(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
-	if text == "" {
-		return nil
+	all := linesAsRead(text)
+	if all[len(all)-1] == "" { // the last line's end
+		all = all[:len(all)-1]
 	}
 	var lines []line
-	for i, l := range strings.Split(text, "\n") {
-		lines = append(lines, line{l, i})
+	for _, l := range all {
+		lines = append(lines, line{l})
 	}
 	return lines
 }
@@ -135,17 +170,17 @@ func (f *changed) set(key, value string) {
 	}
 	if at < 0 {
 		at = len(f.lines)
-		f.lines = append(f.lines, line{was: -1})
+		f.lines = append(f.lines, line{})
 	}
 	f.lines[at].text = key + "=" + py.ShellQuote(value)
 	f.keep(key, at)
-	f.want[key] = &value
+	f.dirty = true
 }
 
 // unset drops every assignment of key, as tvcommon._write_setting does for None.
 func (f *changed) unset(key string) {
 	f.keep(key, -1)
-	f.want[key] = nil
+	f.dirty = true
 }
 
 // keep drops the lines that set key, but for the one at.
@@ -162,7 +197,7 @@ func (f *changed) keep(key string, at int) {
 
 // text is the file with the change made.
 func (f *changed) text() string {
-	if len(f.want) == 0 {
+	if !f.dirty {
 		return f.old
 	}
 	var b strings.Builder
@@ -177,6 +212,9 @@ func (f *changed) text() string {
 
 // commit checks every file that changes and moves them into place.
 func (c *change) commit() error {
+	if err := c.validate(); err != nil {
+		return err
+	}
 	var temps []string
 	defer func() {
 		for _, t := range temps {
@@ -185,13 +223,10 @@ func (c *change) commit() error {
 	}()
 	var todo []*changed
 	for _, f := range c.files {
-		if len(f.want) == 0 || f.text() == f.old && f.plain() {
-			continue // nothing to do; of a shell's file that's bash's to say
+		if !f.dirty || f.text() == f.old {
+			continue
 		}
 		if err := os.MkdirAll(filepath.Dir(f.path), 0o777); err != nil {
-			return err
-		}
-		if err := c.usedBelow(f); err != nil {
 			return err
 		}
 		tmp, err := beside(f.path, f.text(), f.mode)
@@ -200,30 +235,18 @@ func (c *change) commit() error {
 		}
 		todo, temps = append(todo, f), append(temps, tmp)
 	}
-	for i := range todo {
-		err := todo[i].check(temps[i])
-		if err == nil && i == len(todo)-1 {
-			err = c.usedUnseen(todo, temps)
-		}
-		if err != nil {
-			if sig := interrupted(0); errors.As(err, &sig) {
-				for _, t := range temps {
-					os.Remove(t)
-				}
-				_ = syscall.Kill(os.Getpid(), syscall.Signal(sig))
-				time.Sleep(time.Second) // it comes meanwhile
-			}
-			return err
-		}
-	}
-	for _, f := range todo { // an editor doesn't take Beam's lock
-		if now, _, err := readText(f.path); err != nil || now != f.old {
-			return Unsafe{Path: f.path, Why: "something else changed it meanwhile; try again"}
+	// An editor does not take Beam's lock. Both sources matter to the result, including
+	// the source that is left alone and a symbolic link that has been retargeted.
+	for _, path := range []string{LearnedFile(), ConfigFile()} {
+		f := c.sources[path]
+		now, mode, there, err := readFileText(path)
+		if err != nil || now != f.old || mode != f.mode || there != f.there || resolve(path) != f.path {
+			return Unsafe{Path: path, Why: "something else changed it meanwhile; try again"}
 		}
 	}
 	// The config first: when it can't be moved into place, nothing has changed; when the learned
 	// file then can't, what's still in it is there for the same command to take out again
-	if i := slices.IndexFunc(todo, func(f *changed) bool { return f.path == resolve(ConfigFile()) }); i > 0 {
+	if i := slices.IndexFunc(todo, func(f *changed) bool { return f == c.sources[ConfigFile()] }); i > 0 {
 		todo[0], todo[i], temps[0], temps[i] = todo[i], todo[0], temps[i], temps[0]
 	}
 	for i, f := range todo {
@@ -290,46 +313,6 @@ func (e rollbackErr) Unwrap() []error { return e }
 // rename is os.Rename, but in the tests of one that fails.
 var rename = os.Rename
 
-// usedBelow is an Unsafe when f is the learned file and a line of the config, which is read
-// after it, uses a setting that changes in it: but for one that follows the current TV.
-func (c *change) usedBelow(f *changed) error {
-	if f.path != resolve(LearnedFile()) {
-		return nil
-	}
-	conf, err := c.file(ConfigFile())
-	if err != nil {
-		return err
-	}
-	want := maps.Clone(f.want)
-	if want["BEAM_TV"] != nil && !slices.ContainsFunc(conf.lines, func(l line) bool {
-		_, _, plain := plainLine(l.text)
-		return !plain && usesOf("BEAM_TV").MatchString(l.text)
-	}) {
-		delete(want, "BEAM_TV")
-	}
-	if i, k := conf.user(want); i >= 0 {
-		return conf.unsafeAt(conf.lines[i].was, "uses ", k)
-	}
-	return nil
-}
-
-// user is the first of the lines that uses one of these settings, and which: -1 for none.
-func (f *changed) user(settings map[string]*string) (int, string) {
-	for i, l := range f.lines {
-		for k := range settings {
-			if usesOf(k).MatchString(l.text) && !strings.HasPrefix(strings.TrimLeft(l.text, " \t"), "#") {
-				return i, k
-			}
-		}
-	}
-	return -1, ""
-}
-
-// usesOf matches a line with $key or ${key...} in it.
-func usesOf(key string) *regexp.Regexp {
-	return regexp.MustCompile(`\$(?:\{[#!]?)?` + key + `(?:[^A-Za-z0-9_]|$)`)
-}
-
 // beside writes text to a new file next to path: its name. Moved to path, a reader never sees
 // half a file.
 func beside(path, text string, mode fs.FileMode) (string, error) {
@@ -368,7 +351,10 @@ func changeSettings(do func(*change) error) error {
 
 // changeHeld is changeSettings for a caller that holds the settings lock.
 func changeHeld(do func(*change) error) error {
-	c := &change{}
+	c, err := beginChange()
+	if err != nil {
+		return err
+	}
 	if err := do(c); err != nil {
 		return err
 	}
@@ -398,10 +384,4 @@ func readFileText(path string) (string, fs.FileMode, bool, error) {
 		return "", 0, true, err
 	}
 	return string(data), st.Mode().Perm(), true, nil
-}
-
-// unsafeAt is an Unsafe about a line (counted from 0) of the file as it was; setting is what
-// why ends with, "" for nothing.
-func (f *changed) unsafeAt(line int, why, setting string) error {
-	return Unsafe{f.path, fmt.Sprintf("line %d %s%s; edit it there", line+1, why, setting), setting}
 }

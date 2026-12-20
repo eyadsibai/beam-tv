@@ -9,6 +9,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -63,6 +64,7 @@ type world struct {
 	bases  []int    // the ports asked about
 	deaf   bool     // the sound server doesn't run
 	asleep bool     // the TV is, and it never answers once it was woken
+	lua    bool     // Hyprland runs from a Lua config: it takes a rule only as Lua
 }
 
 // hangs waits for the end of what never answers, if this is that.
@@ -173,6 +175,14 @@ func (w *world) Remove(ctx context.Context, name string) {
 	})
 }
 func (w *world) Rule(ctx context.Context, name, mode, pos, scale string) (said string) {
+	if w.lua {
+		return ""
+	}
+	return w.rule(ctx, name, mode, pos, scale)
+}
+
+// rule sets the monitor's mode, position and scale, from a rule as either config has it.
+func (w *world) rule(ctx context.Context, name, mode, pos, scale string) (said string) {
 	if name != "HEADLESS-2" {
 		w.strange = "changed " + name
 	}
@@ -192,7 +202,12 @@ func (w *world) Rule(ctx context.Context, name, mode, pos, scale string) (said s
 	})
 	return said
 }
-func (w *world) RuleLua(context.Context, string, string, string, string) string { return "" }
+func (w *world) RuleLua(ctx context.Context, name, mode, pos, scale string) string {
+	if !w.lua {
+		return ""
+	}
+	return w.rule(ctx, name, mode, pos, scale)
+}
 
 type services struct{ *world }
 
@@ -253,39 +268,49 @@ func (w sunshine) Listening(ctx context.Context) bool {
 
 type sound struct{ *world }
 
-func (w sound) Up(ctx context.Context) bool {
-	return !w.deaf && !w.hangs(ctx, "sound") && ctx.Err() == nil
+func (w sound) Up(ctx context.Context) (bool, error) {
+	up := !w.deaf && !w.hangs(ctx, "sound") && ctx.Err() == nil
+	return up, ctx.Err()
 }
-func (w sound) DefaultSink(context.Context) string { return w.def }
-func (w sound) Sinks(context.Context) (l []Sink) {
+func (w sound) DefaultSink(ctx context.Context) (string, error) { return w.def, ctx.Err() }
+func (w sound) Sinks(ctx context.Context) (l []Sink, err error) {
 	for i, s := range w.sinks {
 		l = append(l, Sink{strconv.Itoa(50 + i), s})
 	}
-	return l
+	return l, ctx.Err()
 }
-func (w sound) Streams(context.Context) (l []Stream) {
+func (w sound) Streams(ctx context.Context) (l []Stream, err error) {
 	for _, id := range slices.Sorted(maps.Keys(w.streams)) {
 		l = append(l, Stream{id, w.streams[id]})
 	}
-	return l
+	return l, ctx.Err()
 }
-func (w sound) NullSinks(context.Context) (l []Module) {
+func (w sound) NullSinks(ctx context.Context) (l []Module, err error) {
 	for id, s := range w.mods {
 		l = append(l, Module{id, s})
 	}
-	return l
+	return l, ctx.Err()
 }
-func (w sound) SetDefault(ctx context.Context, sink string) {
-	w.act(ctx, "default", func() { w.def = sink })
+func (w sound) SetDefault(ctx context.Context, sink string) error {
+	if !w.act(ctx, "default", func() { w.def = sink }) {
+		return errors.New("it won't")
+	}
+	return nil
 }
-func (w sound) Move(ctx context.Context, stream, sink string) {
-	w.act(ctx, "move", func() { w.streams[stream] = sink })
+func (w sound) Move(ctx context.Context, stream, sink string) error {
+	if !w.act(ctx, "move", func() { w.streams[stream] = sink }) {
+		return errors.New("it won't")
+	}
+	return nil
 }
-func (w sound) Unload(ctx context.Context, module string) {
-	w.act(ctx, "unload", func() {
+func (w sound) Unload(ctx context.Context, module string) error {
+	if !w.act(ctx, "unload", func() {
 		w.sinks = slices.DeleteFunc(w.sinks, func(s string) bool { return s == w.mods[module] })
 		delete(w.mods, module)
-	})
+	}) {
+		return errors.New("it won't")
+	}
+	return nil
 }
 
 type pretendTV struct{ *world }
@@ -491,7 +516,9 @@ func TestEndedAtEveryStep(t *testing.T) {
 				}
 				clean, cs, _ := newWorld(t)
 				os.Remove(s.confFile())
-				w.streams = clean.streams // (off moves all that plays to the default sink)
+				for id := range clean.streams { // off moves all that plays to the restored sink
+					clean.streams[id] = clean.def
+				}
 				if got, want := look(w, s), look(clean, cs); got != want {
 					t.Errorf("%s, then off:\n%s\n--- want\n%s", what, got, want)
 				}
@@ -974,16 +1001,23 @@ func TestAPortInUse(t *testing.T) {
 	}
 }
 
-// What ss lists counts only when the port can't be had.
-func TestBusy(t *testing.T) {
-	l, err := net.Listen("tcp4", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
+func busyOutgoingFixture(goos string) bool { return goos == "linux" }
+
+func TestBusyOutgoingFixtureIsLinuxSpecific(t *testing.T) {
+	for _, tc := range []struct {
+		goos string
+		want bool
+	}{{"linux", true}, {"darwin", false}} {
+		if got := busyOutgoingFixture(tc.goos); got != tc.want {
+			t.Errorf("%s outgoing source-port fixture: %v, want %v", tc.goos, got, tc.want)
+		}
 	}
-	defer l.Close()
-	// A program's connection out, from a port that it and Busy's others (-5, +1, +21) are free
-	// on. Below the range connections out are given ports from, so no other program's can be
-	// there, also when it has just ended (TIME-WAIT holds a port for a minute)
+}
+
+// Choose a base whose four Sunshine ports can all be had. Below the
+// ephemeral range, connections out don't normally claim these ports.
+func freeBusyPort(t *testing.T) int {
+	t.Helper()
 	port := 0
 	for p := 20005; p < 32000 && port == 0; p += 30 {
 		port = p
@@ -998,6 +1032,61 @@ func TestBusy(t *testing.T) {
 	if port == 0 {
 		t.Skip("no free ports for it")
 	}
+	return port
+}
+
+// What ss lists counts only when the port can't be had. An occupied
+// listener on the same wildcard address conflicts with the probe on both platforms.
+func TestBusy(t *testing.T) {
+	port := freeBusyPort(t)
+	l, err := net.Listen("tcp4", ":"+strconv.Itoa(port))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	for _, tc := range []struct {
+		name, response, who string
+	}{
+		{"named program", `LISTEN 0 0 127.0.0.1:1 0.0.0.0:* users:(("fire fox",pid=7,fd=4),("other",pid=8,fd=4))`, "fire fox"},
+		{"unknown program", `LISTEN 0 0 127.0.0.1:1 0.0.0.0:*`, "another program"},
+		{"ss fails", "FAIL", "another program"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ran := says(t, "ss -tanpH="+tc.response)
+			want := "port " + strconv.Itoa(port) + ", which Sunshine needs, is in use by " + tc.who
+			if got := (SunshineUnit{}).Busy(context.Background(), port); got != want {
+				t.Errorf("says %q, want %q", got, want)
+			}
+			if got := ran(); !slices.Equal(got, []string{"ss -tanpH sport = :" + strconv.Itoa(port) + " [ ]"}) {
+				t.Errorf("ss ran with %v", got)
+			}
+		})
+	}
+	if err := l.Close(); err != nil {
+		t.Fatal(err)
+	}
+	ran := says(t, "ss -tanpH=LISTEN")
+	if got := (SunshineUnit{}).Busy(context.Background(), port); got != "" {
+		t.Errorf("a closed listener: %q", got)
+	}
+	if got := ran(); !slices.Equal(got, []string{""}) {
+		t.Errorf("ss ran for a free port: %v", got)
+	}
+}
+
+// Linux's outgoing connection also occupies its source port for the
+// bind probe. Darwin can bind a listener to that port while connected.
+func TestBusyOutgoingConnection(t *testing.T) {
+	if !busyOutgoingFixture(runtime.GOOS) {
+		t.Skip("outgoing source-port bind conflict is Linux-specific")
+	}
+	l, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	// Keep the established-connection and TIME-WAIT checks on Linux.
+	port := freeBusyPort(t)
 	d := net.Dialer{LocalAddr: &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: port}}
 	c, err := d.Dial("tcp4", l.Addr().String())
 	if err != nil {
@@ -1496,6 +1585,25 @@ func TestMoonlightBehindTheApp(t *testing.T) {
 	again(s).Run(context.Background(), []string{"on"})
 	if c, o := slices.Index(w.steps, "close moonlight"), slices.Index(w.steps, "open moonlight"); c < 0 || o < c {
 		t.Errorf("the next on: %v", w.steps)
+	}
+}
+
+// A scale that isn't whole (1.25, 1.5 and 1.6 are common) is the monitor's as it's given,
+// with either config Hyprland runs from.
+func TestAFractionalScale(t *testing.T) {
+	for _, lua := range []bool{false, true} {
+		w, s, out := newWorld(t)
+		w.lua = lua
+		if code := s.Run(context.Background(), []string{"on", "--scale", "1.5"}); code != 0 {
+			t.Fatalf("lua %v: exit %d: %s", lua, code, out)
+		}
+		i := slices.IndexFunc(w.mons, func(m Monitor) bool { return m.Name == "HEADLESS-2" })
+		if i < 0 || w.mons[i].Scale != 1.5 {
+			t.Errorf("lua %v: the monitors are %+v", lua, w.mons)
+		}
+		if !strings.Contains(out.String(), ", scale 1.5) beside your display") {
+			t.Errorf("lua %v: it said %q", lua, out)
+		}
 	}
 }
 

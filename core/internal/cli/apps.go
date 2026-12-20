@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -79,7 +80,7 @@ func (c *command) listApps(ctx context.Context, s device.Session, name string, g
 }
 
 // allApps says whether beam apps' arguments ask for every app on the TV: --all, with
-// --json or not, and nothing else (the bash beam says what's wrong with anything else).
+// --json or not, and nothing else. The dispatcher reports invalid combinations.
 func allApps(args []string) bool {
 	all := false
 	for _, a := range args {
@@ -410,16 +411,20 @@ func (c *command) input(ctx context.Context, args []string) int {
 	if py.IsDigits(q) {
 		want = "HDMI_" + q
 	}
-	for _, in := range inputs {
-		if py.Lower(in.ID) == py.Lower(want) || strings.Contains(py.Lower(in.Label), py.Lower(q)) {
-			if err := s.SetInput(ctx, in); err != nil {
-				return c.gone("input", err)
-			}
-			fmt.Fprintf(c.stdout, "switched to %s (%s)\n", in.ID, in.Label)
-			return 0
-		}
+	// An exact input ID wins even if an earlier input's label contains the query.
+	index := slices.IndexFunc(inputs, func(in device.Input) bool { return py.Lower(in.ID) == py.Lower(want) })
+	if index < 0 {
+		index = slices.IndexFunc(inputs, func(in device.Input) bool { return strings.Contains(py.Lower(in.Label), py.Lower(q)) })
 	}
-	return c.usage(fmt.Sprintf("no input matching %s; see: %s input", py.Repr(q), c.voice().named()))
+	if index < 0 {
+		return c.usage(fmt.Sprintf("no input matching %s; see: %s input", py.Repr(q), c.voice().named()))
+	}
+	in := inputs[index]
+	if err := s.SetInput(ctx, in); err != nil {
+		return c.gone("input", err)
+	}
+	fmt.Fprintf(c.stdout, "switched to %s (%s)\n", in.ID, in.Label)
+	return 0
 }
 
 // inputUnlisted is beam input on a TV that can't list its inputs (cant says so): with no

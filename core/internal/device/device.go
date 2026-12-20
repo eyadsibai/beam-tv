@@ -407,24 +407,25 @@ type Opener interface {
 // session, as a phone's cast button does (LG: DIAL and YouTube's lounge), waking the TV
 // first when it's off. link is a YouTube link or a video's id; say hears how it's going,
 // a line at a time. It returns once the app says the video plays. Its errors are said
-// as they are. ctx isn't honoured yet (LG: the DIAL wait, the wake and the lounge
-// loop run to their own deadlines); beam leaves Ctrl-C to end the process, as lgtv did.
+// as they are. ctx stops the initial power check and wake. Once those finish, playback
+// runs to its own deadlines (LG: the DIAL launch and the lounge loop).
 type YouTubePlayer interface {
 	PlayYouTube(ctx context.Context, link string, say func(string)) error
 }
 
-// AwaitOner is a Driver that, before a session, turns on a TV that doesn't answer and
-// waits until it does (saying so with say first); nil at once for a TV that answers. Its
-// errors are said as they are; ctx's end stops the wait.
+// AwaitOner is a Driver that, before a session, turns on a TV that is off and waits for
+// it to wake (saying so with say first). Its errors are said as they are; ctx's end
+// stops the wait.
 type AwaitOner interface {
 	AwaitOn(ctx context.Context, say func(string)) error
 }
 
 // YouTubeSearcher is a Session that shows a YouTube search's results on the TV's own
 // screen (the TV's YouTube app). It returns the line to tell the user: the results are
-// on screen, or the TV didn't say. ctx's end stops its waits.
+// on screen, or the TV didn't say. A TV it finds off is woken first (LG: Quick Start+
+// standby), saying so with say. ctx's end stops its waits.
 type YouTubeSearcher interface {
-	SearchYouTube(ctx context.Context, query string) (string, error)
+	SearchYouTube(ctx context.Context, query string, say func(string)) (string, error)
 }
 
 // MediaKeys is a Session with media controls apart from its remote keys: play, pause,

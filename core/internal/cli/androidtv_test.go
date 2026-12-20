@@ -153,18 +153,8 @@ func TestPairWithCode(t *testing.T) {
 	}
 }
 
-// Go does everything but youtube search and devmode, and what Android TV can't do is said by
-// name; beam tv <command> is Go's too.
-func TestAndroidTVOpsInGo(t *testing.T) {
-	for o := opStatus; o <= opYoutubeSearch; o++ {
-		want := o != opDevmode && o != opYoutubeSearch && o != opNotify && o != opGridType
-		if inGo("androidtv", o) != want {
-			t.Errorf("op %d in Go: %v, want %v", o, !want, want)
-		}
-	}
-	if !toolKinds["androidtv"] {
-		t.Error("beam tv <command> on an Android TV isn't Go's")
-	}
+// Every Android TV tool word maps to a supported operation or a named refusal.
+func TestAndroidTVToolCommands(t *testing.T) {
 	v := voiceOf("androidtv")
 	for _, verb := range v.verbs { // every command androidtv had is one Go does
 		words := []string{verb}
@@ -175,7 +165,7 @@ func TestAndroidTVOpsInGo(t *testing.T) {
 			words = nil
 		}
 		o, _ := parseTool("androidtv", words)
-		if o == opNone || o == opTVUnknown || !inGo("androidtv", o) {
+		if o == opNone || o == opTVUnknown {
 			t.Errorf("beam tv %s: op %d isn't Go's", verb, o)
 		}
 		if _, _, no := v.refuses(verb); no {

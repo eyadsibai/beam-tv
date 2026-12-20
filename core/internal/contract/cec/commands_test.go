@@ -68,7 +68,7 @@ func TestStatus_ABusyBus(t *testing.T) {
 // statusJSON is beam status --json for a TV that's on, with each old text (there once) as new.
 func statusJSON(t *testing.T, oldnew ...string) string {
 	t.Helper()
-	s := contract.Golden(t, "status.json")
+	s := contract.StatusGolden(t, "status.json")
 	for i := 0; i < len(oldnew); i += 2 {
 		if !strings.Contains(s, oldnew[i]) {
 			t.Fatalf("status.json has no %q", oldnew[i])
@@ -432,18 +432,29 @@ func TestAdapters_ACecClientThatWontStart(t *testing.T) {
 }
 
 func TestAdapters_AnAdapterThatCantBeOpened(t *testing.T) {
-	// "auto" says no adapter was found even when one was; a named one says which
+	// Autodetect selected a concrete port; the named configuration still says which.
 	h := newTV(t, "auto")
-	h.With("CEC_STUB_OPEN=fail").Beam("on").Want(1, "", noAdapter)
-	h.With("CEC_STUB_OPEN=fail").Beam("key", "up").Want(1, "", noAdapter)
+	h.With("CEC_STUB_OPEN=fail").Beam("on").Want(1, "", detectedAdapter)
+	h.With("CEC_STUB_OPEN=fail").Beam("key", "up").Want(1, "", detectedAdapter)
+	h.With("CEC_STUB_OPEN=fail").Beam("status").Want(0, "", detectedAdapter)
+	h.With("CEC_STUB_OPEN=fail").Beam("tv", "status").Want(1, "", detectedAdapter)
 	h.With("CEC_STUB_OPEN=fail", "CECTV_ADAPTER=/dev/cec1").Beam("on").Want(1, "", "cectv: couldn't open the adapter /dev/cec1"+cantOpen)
 	h.wantSent()
+}
+
+func TestAdapters_OpenFailureOnStderr(t *testing.T) {
+	h := newTV(t, "auto")
+	h.Stub("cec-client", "echo 'unable to open the device on port /dev/cec0' >&2\nexit 1")
+	for _, args := range [][]string{{"on"}, {"key", "up"}} {
+		h.Beam(args...).Want(1, "", detectedAdapter)
+	}
+	h.wantUntouched()
 }
 
 func TestAdapters_AnAdapterThatNeverOpens(t *testing.T) {
 	h := newTV(t, "auto")
 	began := time.Now()
-	h.With(impatient, "CEC_STUB_HANG=open").Beam("status").Want(0, "", "cectv: cec-client didn't answer (opening the adapter) within 2s\n")
+	h.With(impatient, "CEC_STUB_HANG=open").Beam("status").Want(1, "", "cectv: cec-client didn't answer (opening the adapter) within 2s\n")
 	if took := time.Since(began); took > 10*time.Second {
 		t.Errorf("it took %v", took)
 	}
@@ -453,7 +464,7 @@ func TestAdapters_AnAdapterThatNeverOpens(t *testing.T) {
 
 func TestAdapters_ACommandThatNeverAnswers(t *testing.T) {
 	h := newTV(t, "auto")
-	h.With(impatient, "CEC_STUB_HANG=pow").Beam("status").Want(0, "", "cectv: cec-client didn't answer (pow) within 2s\n")
+	h.With(impatient, "CEC_STUB_HANG=pow").Beam("status").Want(1, "", "cectv: cec-client didn't answer (pow) within 2s\n")
 	h.wantSent("pow 0")
 	h.wantStopped(1)
 	h.forget()
@@ -481,7 +492,7 @@ func TestAdapters_Busy(t *testing.T) {
 		args []string
 		code int
 	}{
-		{[]string{"status"}, 0}, // kept as it is: exit 0 while the adapter is busy (#180)
+		{[]string{"status"}, 1}, // a busy adapter is a failure of aggregate status too (#180)
 		{[]string{"on"}, 1}, {[]string{"off"}, 1}, {[]string{"input"}, 1}, {[]string{"vol"}, 1}, {[]string{"mute"}, 1},
 		{[]string{"key", "up"}, 1}, {[]string{"play"}, 1},
 	} {
@@ -494,6 +505,16 @@ func TestAdapters_Busy(t *testing.T) {
 			h.Beam("on").Want(0, turnedOn, "") // let go, it works
 		})
 	}
+}
+
+func TestStatus_JSONWhenTheAdapterIsBusy(t *testing.T) {
+	h := newTV(t, "auto")
+	release := h.holdAdapter()
+	defer release()
+	h.With(impatient).Beam("status", "--json").Want(0,
+		statusJSON(t, `"reachable": true`, `"reachable": false`, `"power": "on"`, `"power": ""`,
+			`"name": "TV (HDMI-CEC, auto)"`, `"name": ""`, `"on": true`, `"on": false`), "")
+	h.wantUntouched()
 }
 
 func TestAdapters_Find(t *testing.T) {
