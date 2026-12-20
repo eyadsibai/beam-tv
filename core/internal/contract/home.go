@@ -22,7 +22,7 @@ import (
 // tools are this computer's programs that a home's PATH has: they read and write files and
 // text, no more. Anything else a test needs there is a stand-in (Stub, Install).
 var tools = []string{"awk", "bash", "cat", "chmod", "cmp", "column", "comm", "cp", "cut", "date", "dirname", "env",
-	"find", "grep", "head", "jq", "ln", "ls", "mkdir", "mktemp", "mv", "python3", "readlink", "rm", "rmdir", "sed", "seq", "sh",
+	"find", "grep", "head", "jq", "ln", "ls", "mkdir", "mktemp", "mv", "readlink", "rm", "rmdir", "sed", "seq", "sh",
 	"sleep", "sort", "stat", "tail", "timeout", "touch", "tr", "uname", "uniq", "wc"}
 
 // gone are Beam's tools that beam-core replaced: a test in which anything runs one fails.
@@ -57,7 +57,7 @@ func New(t testing.TB) *Home {
 		"HOME": dir, "PATH": h.Path("bin"), "TMPDIR": h.Path("tmp"), "LANG": "C.UTF-8",
 		"XDG_CONFIG_HOME": h.Path("config"), "XDG_STATE_HOME": h.Path("state"), "XDG_DATA_HOME": h.Path("share"),
 		"XDG_CACHE_HOME": h.Path("cache"), "XDG_RUNTIME_DIR": h.Path("run"),
-		"BEAM_NO_DISCOVERY": "1", "PYTHONDONTWRITEBYTECODE": "1",
+		"BEAM_NO_DISCOVERY": "1",
 		// The stand-ins are this test binary: built with -race, each run would wait a second as
 		// it ends (GORACE's atexit_sleep_ms), and a test that runs adb ten times, ten seconds
 		"GORACE": "atexit_sleep_ms=0",

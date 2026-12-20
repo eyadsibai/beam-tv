@@ -20,7 +20,7 @@ func TestAndroidWorkflowStartsLocalADBFirst(t *testing.T) {
 		t.Fatal(err)
 	}
 	job := nativeJob(t, string(workflow), "emulator")
-	step := proofStep(t, job, "Android emulator parity in sealed loopback")
+	step := proofStep(t, job, "Android emulator in sealed loopback")
 	_, payload, ok := strings.Cut(step, "<<'SEALED'\n")
 	if !ok {
 		t.Fatal("missing sealed payload")
@@ -143,14 +143,14 @@ esac
 
 // The outer shell must reject a silent successful child that consumed or
 // otherwise skipped the rest of its payload. Read the exact workflow check.
-func TestAndroidProofRequiresFourClientCompletions(t *testing.T) {
+func TestAndroidProofRequiresPairAndReuseCompletions(t *testing.T) {
 	workflow, err := os.ReadFile("../../../.github/workflows/android-tv-emulator.yml")
 	if err != nil {
 		t.Fatal(err)
 	}
 	job := nativeJob(t, string(workflow), "emulator")
-	step := proofStep(t, job, "Android emulator parity in sealed loopback")
-	_, check, ok := strings.Cut(step, "          # A successful child exit cannot substitute for four completed tests.\n")
+	step := proofStep(t, job, "Android emulator in sealed loopback")
+	_, check, ok := strings.Cut(step, "          # A successful child exit cannot substitute for both completed tests.\n")
 	if !ok {
 		t.Fatal("the outer shell does not verify client completions")
 	}
@@ -158,14 +158,15 @@ func TestAndroidProofRequiresFourClientCompletions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const complete = "python-pair\npython-saved-home\ngo-pair\ngo-reuse\ncomplete\n"
+	const complete = "go-pair\ngo-reuse\ncomplete\n"
 	for _, tc := range []struct {
 		name, proof string
 		success     bool
 	}{
-		{"all_four", complete, true},
+		{"both_runs", complete, true},
 		{"empty", "", false},
-		{"missing_python", strings.Replace(complete, "python-pair\n", "", 1), false},
+		{"missing_pair", strings.Replace(complete, "go-pair\n", "", 1), false},
+		{"legacy_extra_marker", "python-pair\n" + complete, false},
 		{"missing_go_reuse", strings.Replace(complete, "go-reuse\n", "", 1), false},
 		{"missing_complete", strings.Replace(complete, "complete\n", "", 1), false},
 		{"duplicate", strings.Replace(complete, "go-pair\n", "go-pair\ngo-pair\n", 1), false},
@@ -198,7 +199,7 @@ func TestAndroidWorkflowValidatesPrivateConsoleHome(t *testing.T) {
 		t.Fatal(err)
 	}
 	job := nativeJob(t, string(workflow), "emulator")
-	step := proofStep(t, job, "Android emulator parity in sealed loopback")
+	step := proofStep(t, job, "Android emulator in sealed loopback")
 	_, body, ok := strings.Cut(step, "          emulator_home=\"$BEAM_ATV_CACHE/android-home\"\n")
 	if !ok {
 		t.Fatal("missing private SDK home metadata guard")
