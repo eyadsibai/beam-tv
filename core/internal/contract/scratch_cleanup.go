@@ -43,7 +43,7 @@ func StartScratchWatchdog(self, name, root string, env []string) (*ScratchWatchd
 	}
 	cmd := exec.Command(current)
 	cmd.Args = []string{name, root}
-	cmd.Env = env
+	cmd.Env = append(env, psOverride+"="+os.Getenv(psOverride))
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	pipe, err := cmd.StdinPipe()
 	if err != nil {
@@ -80,7 +80,13 @@ func StartScratchWatchdog(self, name, root string, env []string) (*ScratchWatchd
 	return &ScratchWatchdog{w: &watchdog{pipe: pipe, cmd: cmd}}, nil
 }
 
-func (w *ScratchWatchdog) Started(pid int) { w.w.started(pid) }
+// Started registers the identity already verified by the journey supervisor.
+// Looking it up again could lose the registration on a transient ps failure.
+func (w *ScratchWatchdog) Started(pid int, since string) {
+	if since != "" {
+		w.w.tell("+ %d %s", pid, since)
+	}
+}
 func (w *ScratchWatchdog) Stopped(pid int) { w.w.stopped(pid) }
 
 func (w *ScratchWatchdog) Finish() error {

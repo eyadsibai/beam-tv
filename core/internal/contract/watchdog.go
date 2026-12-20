@@ -90,7 +90,10 @@ func watch(root string, pipe io.Reader) {
 		}
 	}
 	for pid, since := range groups {
-		if startTime(pid) == since {
+		if since == "" || startTime(pid) != since {
+			continue
+		}
+		if pgid, err := syscall.Getpgid(pid); err == nil && pgid == pid {
 			syscall.Kill(-pid, syscall.SIGKILL)
 		}
 	}
@@ -98,17 +101,10 @@ func watch(root string, pipe io.Reader) {
 	removeAll(root)
 }
 
-// startTime identifies when pid started, or "" if it isn't running. Linux can exercise
-// the group watchdog's protocol without /bin/ps, which the Nix sandbox doesn't provide.
+// startTime is empty when a process's identity cannot be established.
 func startTime(pid int) string {
-	if runtime.GOOS == "linux" {
-		if ticks, ok := startTicks(pid); ok {
-			return strconv.FormatUint(ticks, 10)
-		}
-		return ""
-	}
-	out, _ := exec.Command("/bin/ps", "-o", "lstart=", "-p", strconv.Itoa(pid)).Output()
-	return strings.TrimSpace(string(out))
+	since, _ := ProcessStartTime(pid)
+	return since
 }
 
 // kill is SIGKILL, unless a test has it otherwise.
