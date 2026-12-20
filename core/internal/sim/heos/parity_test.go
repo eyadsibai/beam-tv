@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/eyadsibai/beam-tv/core/internal/contract"
 	"github.com/eyadsibai/beam-tv/core/internal/sim/simtest"
 )
 
@@ -56,7 +57,12 @@ func ends(line string) bool {
 // (tests/test_log.py's SpeakerTextStaysOut) and its own (ported to sim_test.go).
 func TestParity_Recorded(t *testing.T) {
 	simtest.Turn(t)
-	tv.Check(t, "recorded", simtest.Load(t, "testdata/recorded.jsonl"))
+	replay := tv
+	replay.LiteralLoopback = true
+	if contract.OneLoopback() {
+		replay.Start = func() (simtest.Sim, error) { return Start(Options{Host: "127.0.0.1"}) }
+	}
+	replay.Check(t, "recorded", simtest.Load(t, "testdata/recorded.jsonl"))
 }
 
 func get(path string) simtest.Step {
