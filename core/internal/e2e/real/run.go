@@ -36,6 +36,9 @@ func runJourneys(ctx context.Context, intent Intent, sources Sources, parent str
 		return err
 	}
 	defer func() { err = errors.Join(err, r.close()) }()
+	if r.hostDefaulted {
+		fmt.Fprintf(diagnostic, "e2e: BEAM_E2E_HOST isn't set: testing the first LG TV in the config, %s\n", r.selection.TV.Host)
+	}
 	restorer := acceptance.NewRestorer(r, acceptance.RestoreOptions{
 		HasSpeaker: r.selection.Speaker != nil, AllowWake: intent.wake && r.selection.Speaker == nil, MAC: r.selection.TV.MAC, LateBoot: intent.lateBoot,
 	})

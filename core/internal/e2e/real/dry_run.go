@@ -140,15 +140,12 @@ func dryRun(ctx context.Context, get Lookup, sources Sources, parent string, out
 	}
 	host := strings.TrimSpace(get("BEAM_E2E_HOST"))
 	if host == "" {
-		for _, name := range profiles.TVOrder {
-			tv := profiles.TVs[name]
-			if tv.Kind == "lg" {
-				host = tv.Host
-				break
-			}
-		}
-		if host == "" {
+		host, err = firstLG(profiles, get("BEAM_E2E_WOL") == "1")
+		if errors.Is(err, errNoLG) {
 			return fmt.Errorf("no LG TV in %s", filepath.Join(sources.ConfigDir, "config"))
+		}
+		if err != nil {
+			return err
 		}
 		fmt.Fprintf(out, "(BEAM_E2E_HOST isn't set: using the first LG TV in the config, %s)\n", host)
 	}

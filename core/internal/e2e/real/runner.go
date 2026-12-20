@@ -46,6 +46,8 @@ type runner struct {
 	// profile has no MAC, and savedMAC is the one the real profile had.
 	withholdMAC bool
 	savedMAC    string
+	// hostDefaulted: BEAM_E2E_HOST was unset, so this is the first saved LG.
+	hostDefaulted bool
 }
 
 func prepare(ctx context.Context, intent Intent, sources Sources, parent string) (r *runner, err error) {
@@ -100,6 +102,12 @@ func prepare(ctx context.Context, intent Intent, sources Sources, parent string)
 		})
 	if err != nil {
 		return r, err
+	}
+	if intent.host == "" {
+		if intent.host, err = firstLG(profiles, intent.wake); err != nil {
+			return r, err
+		}
+		r.intent.host, r.hostDefaulted = intent.host, true
 	}
 	if err = os.Mkdir(filepath.Join(root, "config"), 0o700); err != nil {
 		return r, err

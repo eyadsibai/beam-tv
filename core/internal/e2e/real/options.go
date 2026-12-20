@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	acceptance "github.com/eyadsibai/beam-tv/core/internal/e2e"
 )
 
 type Lookup func(string) string
@@ -104,12 +106,17 @@ func ParseIntent(get Lookup) (Intent, error) {
 	if speaker != "" || generic == "1" {
 		host = strings.TrimSpace(host)
 	}
-	address, err := netip.ParseAddr(host)
-	if err != nil {
-		return Intent{}, errors.New("set BEAM_E2E_HOST to the selected LG's literal address")
+	// Unset, the run tests the first saved LG (firstLG), checked as this is
+	// once the saved profiles have been read.
+	var address netip.Addr
+	if host != "" {
+		var err error
+		if address, err = netip.ParseAddr(host); err != nil {
+			return Intent{}, errors.New("set BEAM_E2E_HOST to the selected LG's literal address, or leave it unset for the first LG in the config")
+		}
 	}
 	artifact := get("BEAM_E2E_BEAM")
-	if !filepath.IsAbs(artifact) || (wake == "1" && !address.Is4()) {
+	if !filepath.IsAbs(artifact) || (wake == "1" && host != "" && !address.Is4()) {
 		if speaker != "" {
 			return Intent{}, errors.New("set an absolute BEAM_E2E_BEAM path for the selected LG and Sonos")
 		}
@@ -118,7 +125,7 @@ func ParseIntent(get Lookup) (Intent, error) {
 		}
 		return Intent{}, errors.New("set the selected LG's IPv4 address and an absolute BEAM_E2E_BEAM path")
 	}
-	if _, ok := literalUnicast(host); !ok {
+	if _, ok := literalUnicast(host); host != "" && !ok {
 		if wake == "1" {
 			return Intent{}, errors.New("the selected LG must have a literal unicast IPv4 address")
 		}
@@ -163,4 +170,27 @@ func SourcePaths(get Lookup) (Sources, error) {
 		return Sources{}, errors.New("the saved settings directories must be absolute")
 	}
 	return Sources{ConfigDir: filepath.Join(config, "beam"), LearnedFile: filepath.Join(state, "beam", "learned")}, nil
+}
+
+var errNoLG = errors.New("no LG TV in the config")
+
+// firstLG is the address of the first saved LG, in the order beam tvs lists
+// them: what a run without BEAM_E2E_HOST tests. It is the literal address in
+// the saved profile, never one looked for on the network.
+func firstLG(profiles acceptance.Profiles, wake bool) (string, error) {
+	for _, name := range profiles.TVOrder {
+		tv := profiles.TVs[name]
+		if tv.Kind != "lg" {
+			continue
+		}
+		address, ok := literalUnicast(tv.Host)
+		switch {
+		case !ok:
+			return "", errors.New("the first LG TV in the config must have a literal unicast address; set BEAM_E2E_HOST")
+		case wake && !address.Is4():
+			return "", errors.New("the first LG TV in the config has no IPv4 address, which Wake-on-LAN needs; set BEAM_E2E_HOST")
+		}
+		return tv.Host, nil
+	}
+	return "", errNoLG
 }

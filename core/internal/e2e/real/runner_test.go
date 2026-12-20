@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/contract"
+	acceptance "github.com/eyadsibai/beam-tv/core/internal/e2e"
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 	"github.com/eyadsibai/beam-tv/core/internal/sim/lg"
@@ -103,7 +104,7 @@ func TestDirectedIntentGates(t *testing.T) {
 	delete(valid, "BEAM_E2E_LATE_BOOT")
 	for _, tc := range []struct{ key, value string }{
 		{"BEAM_E2E_REAL", "0"}, {"BEAM_E2E_WOL", "0"}, {"BEAM_E2E_SPEAKER", "den"}, {"BEAM_E2E_NETNS", "1"},
-		{"BEAM_E2E_SIM", "1"}, {"CI", "true"}, {"GITHUB_ACTIONS", "true"}, {"BEAM_E2E_HOST", ""},
+		{"BEAM_E2E_SIM", "1"}, {"CI", "true"}, {"GITHUB_ACTIONS", "true"}, {"BEAM_E2E_HOST", " "},
 		{"BEAM_E2E_HOST", "LGwebOSTV.local"}, {"BEAM_E2E_HOST", "::1"}, {"BEAM_E2E_HOST", "0.0.0.0"},
 		{"BEAM_E2E_HOST", "224.0.0.1"}, {"BEAM_E2E_HOST", "255.255.255.255"}, {"BEAM_E2E_BEAM", "beam"},
 		{"BEAM_E2E_LATE_BOOT", "bad"}, {"BEAM_E2E_LATE_BOOT", "0"},
@@ -920,4 +921,72 @@ func TestLinkInterpreterRefusesUnsupportedEnvShebang(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A real run without BEAM_E2E_HOST tests the first saved LG, as the dry
+// run does: the literal address in the saved profile, never a discovery.
+func TestDirectedHostDefaultsToTheFirstSavedLG(t *testing.T) {
+	values := fakeIntentEnv("", "/staged/beam")
+	delete(values, "BEAM_E2E_HOST")
+	intent, err := ParseIntent(lookup(values))
+	check(t, err)
+	same(t, intent.host, "")
+	same(t, intent.valid, true)
+	profiles := func(hosts ...string) acceptance.Profiles {
+		p := acceptance.Profiles{TVs: map[string]acceptance.Profile{}}
+		for i, host := range hosts {
+			name := fmt.Sprintf("tv%d", i)
+			kind := "lg"
+			if strings.HasPrefix(host, "samsung ") {
+				kind, host = "samsung", strings.TrimPrefix(host, "samsung ")
+			}
+			p.TVs[name] = acceptance.Profile{Name: name, Kind: kind, Host: host}
+			p.TVOrder = append(p.TVOrder, name)
+		}
+		return p
+	}
+	for _, tc := range []struct {
+		name  string
+		saved acceptance.Profiles
+		wake  bool
+		host  string
+		error string
+	}{
+		{"first LG", profiles("samsung 192.0.2.9", "192.0.2.20", "192.0.2.22"), true, "192.0.2.20", ""},
+		{"IPv6 without wake", profiles("2001:db8::20"), false, "2001:db8::20", ""},
+		{"IPv6 with wake", profiles("2001:db8::20"), true, "", "IPv4"},
+		{"host name", profiles("LGwebOSTV.local"), false, "", "literal"},
+		{"no address", profiles(""), false, "", "literal"},
+		{"broadcast", profiles("255.255.255.255"), false, "", "unicast"},
+		{"no LG", profiles("samsung 192.0.2.9"), false, "", "no LG TV"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			host, err := firstLG(tc.saved, tc.wake)
+			if tc.error == "" {
+				check(t, err)
+			} else if err == nil || !strings.Contains(err.Error(), tc.error) {
+				t.Fatalf("got %q, %v; want a refusal with %q", host, err, tc.error)
+			}
+			same(t, host, tc.host)
+		})
+	}
+}
+
+func TestDirectedRunWithoutHostTestsTheFirstSavedLG(t *testing.T) {
+	f := setupFake(t)
+	before := f.tv.State()
+	values := genericIntentEnv("", f.intent.artifact)
+	delete(values, "BEAM_E2E_HOST")
+	intent, err := ParseIntent(lookup(values))
+	check(t, err)
+	var out, diag bytes.Buffer
+	cases := []journey{{"selected", func(ctx context.Context, r *runner, _ io.Writer) error {
+		return expect(r.selection.TV.Host == f.tv.Host() && r.intent.host == f.tv.Host(), "the run didn't select the first saved LG")
+	}}}
+	if err := runJourneys(context.Background(), intent, f.sources, f.parent, &out, &diag, cases); err != nil {
+		t.Fatalf("%v\n%s\n%s", err, out.String(), diag.String())
+	}
+	includes(t, out.String(), "PASS selected")
+	includes(t, diag.String(), "e2e: BEAM_E2E_HOST isn't set: testing the first LG TV in the config, "+f.tv.Host())
+	f.verify(t, before)
 }
