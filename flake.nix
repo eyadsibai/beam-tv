@@ -53,7 +53,7 @@
             mainProgram = "beam";
             platforms = systems;
           };
-        } // lib.optionalAttrs stdenv.hostPlatform.isDarwin darwinCoreChecks);
+        } // lib.optionalAttrs stdenv.hostPlatform.isDarwin (darwinCoreChecks procps));
 
       # ffmpeg-headless: every encoder and filter cast uses (VA-API, NVENC, x264, x265,
       # subtitles) without ffplay's GUI libraries. yt-dlp is optional and found on the user's PATH.
@@ -158,10 +158,12 @@
       # Let Go select every applicable package: the standard directory walker
       # also sees Linux-only emulator tests and stops at the first actual test
       # failure. Keep native Mac package tests serial.
-      darwinCoreChecks = {
+      # The directed E2E fixture needs a ps executable visible to Nix builders.
+      darwinCoreChecks = procps: {
         checkPhase = ''
           runHook preCheck
           export GOFLAGS="''${GOFLAGS//-trimpath/}"
+          export BEAM_TEST_PS="${procps}/bin/ps"
           go test -count=1 -vet=off -p 1 -ldflags="''${ldflags[*]}" ./...
           runHook postCheck
         '';

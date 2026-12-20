@@ -26,6 +26,9 @@ func TestDarwinNixDLNAArtifactCoverage(t *testing.T) {
 		if !found || !end {
 			t.Fatal("missing artifact-specific Darwin Nix DLNA check derivation")
 		}
+		if strings.Contains(check, "BEAM_TEST_PS") {
+			t.Error("the dedicated Darwin DLNA check uses its sandbox-approved /bin/ps")
+		}
 		for _, want := range []string{
 			`__darwinAllowLocalNetworking = true;`,
 			`BEAM_BIN=${beam-core}/bin/beam BEAM_CONTRACT_STRICT=1 BEAM_NIX_DARWIN_WITNESS=${sandboxWitness}`,
@@ -137,16 +140,17 @@ func TestDarwinNixCoreChecksCollectAllPackages(t *testing.T) {
 	if !found || !end {
 		t.Fatal("Nix's beamCore derivation is missing")
 	}
-	const darwinOnly = "} // lib.optionalAttrs stdenv.hostPlatform.isDarwin darwinCoreChecks);"
+	const darwinOnly = "} // lib.optionalAttrs stdenv.hostPlatform.isDarwin (darwinCoreChecks procps));"
 	if strings.Count(core, darwinOnly) != 1 || strings.Contains(core, "checkPhase = ") {
 		t.Fatal("only the Darwin core may override the standard Go package check phase")
 	}
-	_, attrs, found := strings.Cut(string(data), "\n      darwinCoreChecks = {\n")
+	_, attrs, found := strings.Cut(string(data), "\n      darwinCoreChecks = procps: {\n")
 	attrs, _, end = strings.Cut(attrs, "\n      };\n")
 	_, phase, ok := strings.Cut(attrs, "checkPhase = ''\n")
 	phase, _, closed := strings.Cut(phase, "\n        '';")
 	const want = `runHook preCheck
           export GOFLAGS="''${GOFLAGS//-trimpath/}"
+          export BEAM_TEST_PS="${procps}/bin/ps"
           go test -count=1 -vet=off -p 1 -ldflags="''${ldflags[*]}" ./...
           runHook postCheck`
 	if !found || !end || !ok || !closed || strings.TrimSpace(phase) != want {
