@@ -12,7 +12,24 @@ Build the runner from a source checkout. It is a test tool, not part of Beam:
 go -C core build -tags beam_e2e_real -o "$HOME/beam-e2e-real" ./cmd/beam-e2e-real
 ```
 
-It tests a Beam program you name with its full path: the installed one, or one you built with `go -C core build -o "$HOME/beam-under-test" ./cmd/beam`.
+It tests a Beam program you name with its full path, and it must be the program itself, not a script that starts it. Either one you built:
+
+```sh
+go -C core build -o "$HOME/beam-under-test" ./cmd/beam
+BEAM="$HOME/beam-under-test"
+```
+
+or the installed one:
+
+```sh
+BEAM="$(readlink -f "$(command -v beam)")"
+```
+
+Installed with Nix, that is a wrapper script, which the runner refuses; the program is next to it:
+
+```sh
+BEAM="$(readlink -f "$(dirname "$BEAM")/../lib/beam-tv/bin/beam")"
+```
 
 First, a dry run. It reads your config, prints which TV it would test and which checks it would run, and contacts nothing:
 
@@ -23,8 +40,7 @@ BEAM_E2E_GENERIC=1 "$HOME/beam-e2e-real" --dry-run-real-config
 Then the real run, with the TV on:
 
 ```sh
-BEAM_E2E_REAL=1 BEAM_E2E_GENERIC=1 \
-BEAM_E2E_BEAM="$(readlink -f "$(command -v beam)")" \
+BEAM_E2E_REAL=1 BEAM_E2E_GENERIC=1 BEAM_E2E_BEAM="$BEAM" \
 "$HOME/beam-e2e-real"
 ```
 
@@ -35,24 +51,24 @@ What you can add:
 | Setting | What it does |
 |---|---|
 | `BEAM_E2E_HOST=<address>` | The TV to test, by its IP address as saved in your config. Without it, the first LG in your config. |
-| `BEAM_E2E_WOL=1` | Lets it turn the TV off and wake it again (Wake-on-LAN). Needs the TV's MAC saved and an IPv4 address. |
+| `BEAM_E2E_WOL=1` | Lets it turn the TV off and wake it again (Wake-on-LAN), and set a real sleep timer. Needs the TV's MAC saved and an IPv4 address. |
 | `BEAM_E2E_SCREENSHOT=1` | Lets it take screenshots of the TV, and run `beam peek`. They stay in its scratch folder, which it removes at the end. |
 | `BEAM_E2E_PUBLIC_YOUTUBE=1` | Lets it play a public YouTube video on the TV, and cast one. These reach YouTube over the internet, and play with sound. |
 | `BEAM_E2E_4K=1` | Also casts a 4K60 YouTube video, which Beam converts. It is heavy on this computer. Needs `BEAM_E2E_PUBLIC_YOUTUBE=1`. |
-| `BEAM_E2E_DEVMODE=1` | Reads LG Developer Mode's time left, without changing it. |
-| `BEAM_E2E_RUN=<pattern>` | Only the checks whose names match, as `go test -run` does: `BEAM_E2E_RUN='cast|notify'`. The dry run lists the names. |
+| `BEAM_E2E_DEVMODE=1` | Reads LG Developer Mode's time left, without changing it. Needs the TV's Developer Mode token saved (`beam devmode fetch` or `beam devmode set`). |
+| `BEAM_E2E_RUN=<pattern>` | Only the checks whose names match, as `go test -run` does: `BEAM_E2E_RUN='cast\|notify'`. The dry run lists the names. |
 | `BEAM_E2E_SPEAKER=<name>` | Instead of the TV checks, the Sonos checks, with that saved Sonos. Use it instead of `BEAM_E2E_GENERIC`. Ask whoever owns the speaker first. |
 
 The full run, everything allowed:
 
 ```sh
 BEAM_E2E_REAL=1 BEAM_E2E_GENERIC=1 BEAM_E2E_WOL=1 \
-BEAM_E2E_SCREENSHOT=1 BEAM_E2E_PUBLIC_YOUTUBE=1 BEAM_E2E_4K=1 \
-BEAM_E2E_BEAM="$(readlink -f "$(command -v beam)")" \
+BEAM_E2E_SCREENSHOT=1 BEAM_E2E_PUBLIC_YOUTUBE=1 BEAM_E2E_4K=1 BEAM_E2E_DEVMODE=1 \
+BEAM_E2E_BEAM="$BEAM" \
 "$HOME/beam-e2e-real"
 ```
 
-Its checks: volume, mute, the sleep timer (set for 2 minutes and cancelled), apps, inputs (by number and by id, such as `hdmi_2`), keys, the terminal remote, notices in English and Arabic, `-t` and `beam use`, `beam web`'s token, YouTube search on the TV, that a search given on stdin stays out of the log, casting a file (with seeking) and a link, a queue of two files (`cast next`, `jump 1` and `prev`, with `cast status` following the TV's clock), power off (with `beam status` and `beam tv vol` failing fast, and `beam pipe` saying off) and Wake-on-LAN, volume and mute right after a wake, a cast right after a wake, a public video (`beam youtube` and `beam tv youtube`, with pause and play), a public link cast to its end, the 4K60 conversion, screenshots, `beam peek` with Ctrl-C, and Developer Mode. [The runner's guide](../core/cmd/beam-e2e-real/README.md) has the details.
+Its checks: volume, mute, the sleep timer (set for 2 minutes and cancelled, only with `BEAM_E2E_WOL=1`: if the run stalled, it would turn the TV off), apps, inputs (by number and by id, such as `hdmi_2`), keys, the terminal remote, notices in English and Arabic, `-t` and `beam use`, `beam web`'s token, YouTube search on the TV, that a search given on stdin stays out of the log, casting a file (with seeking) and a link, a queue of two files (`cast next`, `jump 1` and `prev`, with `cast status` following the TV's clock), power off (with `beam status` and `beam tv vol` failing fast, and `beam pipe` saying off) and Wake-on-LAN, volume and mute right after a wake, a cast right after a wake, a public video (`beam youtube` and `beam tv youtube`, with pause and play), a public link cast to its end, the 4K60 conversion, screenshots, `beam peek` with Ctrl-C, and Developer Mode (with its token saved; without it, that check skips). [The runner's guide](../core/cmd/beam-e2e-real/README.md) has the details.
 
 The YouTube searches (`nature documentary`, and a made-up word such as `zqx123456789`) go into the TV's YouTube search history. The Arabic notice and the screenshot checks prove Beam sent them, not that they look right: see below.
 
@@ -132,7 +148,7 @@ Linux only, with an LG or Android TV. [The wireless screen guide](wireless-scree
 | Do | You should see or hear | Put back |
 |---|---|---|
 | `beam screen setup` | Each check says it's fine or what to do. It changes nothing without your yes | Nothing |
-| `beam screen on` | Moonlight opens straight into the stream. The TV is an extra screen: a window dragged there shows on the TV, and the mouse moves smoothly. `beam screen status` says `extra screen TV, streaming` | `beam screen off` |
+| `beam screen extend` | Moonlight opens straight into the stream. The TV is an extra screen: a window dragged there shows on the TV, and the mouse moves smoothly. `beam screen status` says `extra screen TV, streaming` | `beam screen off` |
 | `beam screen mirror` | The TV shows this computer's screen. `beam screen status` says `mirroring ...` | `beam screen extend` |
 | `beam screen audio tv`, then `beam screen audio local` | The sound moves to the TV, then back to this computer | `beam screen audio local` |
 | `beam screen off` | The stream ends, the extra screen goes, the sound comes back here, and the TV shows what it did before | Nothing |

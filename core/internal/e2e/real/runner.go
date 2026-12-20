@@ -51,6 +51,8 @@ type runner struct {
 	// castQuit stands in for beam cast quit after each journey; the tests
 	// make it fail.
 	castQuit func(context.Context) error
+	// identityRefused is errDifferentMAC once seen: no TV command after it.
+	identityRefused error
 }
 
 func prepare(ctx context.Context, intent Intent, sources Sources, parent string) (r *runner, err error) {
@@ -402,7 +404,8 @@ func (r *runner) withholdLearnedMAC(ctx context.Context, env map[string]string, 
 		return profiles, nil
 	}
 	if r.savedMAC != "" && config.NormMAC(got.MAC) != config.NormMAC(r.savedMAC) {
-		return profiles, errors.New("the selected LG's address answered with a different MAC from the saved one")
+		r.identityRefused = errDifferentMAC
+		return profiles, errDifferentMAC
 	}
 	if err := r.setSpeakerLink(r.speakerLink); err != nil {
 		return profiles, err
@@ -410,11 +413,21 @@ func (r *runner) withholdLearnedMAC(ctx context.Context, env map[string]string, 
 	return r.readProfiles(ctx, r.beam, env)
 }
 
+// errDifferentMAC ends the run: another device may now have the selected
+// LG's address. It is kept in identityRefused, as the clean-up rewrites the
+// scratch profile that showed it, and no command goes to the TV after it, a
+// restoration's included. Only cast quit is still sent, to the run's own
+// caster, which would otherwise go on driving that address.
+var errDifferentMAC = errors.New("the selected LG's address answered with a different MAC from the saved one: stopping, as it may be another device")
+
 // start is the only path for a journey or restore command. Its allowlist
 // prevents a new test from accidentally running an unrelated command. The
 // selected exact profile is read back before each device command. Only an
 // explicit on command can receive WakeCommand's separate wake environment.
 func (r *runner) start(ctx context.Context, args []string, overrides map[string]string, streams childIO) (*child, error) {
+	if r.identityRefused != nil && !slices.Equal(args, []string{"cast", "quit"}) {
+		return nil, r.identityRefused
+	}
 	if !allowedArgs(r, args) {
 		return nil, fmt.Errorf("command outside the directed LG journey allowlist: %s", commandLabel(args))
 	}
@@ -723,6 +736,13 @@ func (r *runner) UnlinkSpeaker() error { return r.setSpeakerLink("") }
 func (r *runner) resetForRestore(ctx context.Context) error {
 	if err := r.StopRuns(); err != nil {
 		return err
+	}
+	// A MAC the journey's last command learned is read before the profile
+	// is rewritten. A profile that can't be read now is verifySelection's.
+	if profiles, err := r.readProfiles(ctx, r.beam, r.env); err == nil {
+		if _, err = r.withholdLearnedMAC(ctx, r.env, profiles); errors.Is(err, errDifferentMAC) {
+			return err
+		}
 	}
 	if err := r.UnlinkSpeaker(); err != nil {
 		return err

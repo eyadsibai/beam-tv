@@ -305,3 +305,21 @@ func TestReadmeJourneyCounts(t *testing.T) {
 		includes(t, string(text), fmt.Sprintf("| %s, %d journeys |", mode, len(list)))
 	}
 }
+
+// A real sleep timer turns the TV off when it fires, even if the run stalls
+// before cancelling it: a generic run sets one only when it may wake the TV.
+func TestSleepTimerNeedsWakeToSet(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("the journey sets a timer on Linux only")
+	}
+	f := setupFake(t)
+	before := f.tv.State()
+	intent, err := ParseIntent(lookup(genericIntentEnv(f.tv.Host(), f.intent.artifact)))
+	check(t, err)
+	var out, diag bytes.Buffer
+	if err := runJourneys(context.Background(), intent, f.sources, f.parent, &out, &diag, journeysNamed(t, genericJourneys, "sleep_timer_set_and_cancel")); err != nil {
+		t.Fatalf("%v\n%s\n%s", err, out.String(), diag.String())
+	}
+	includes(t, out.String(), "SKIP sleep_timer_set_and_cancel: no timer was set before; setting one needs BEAM_E2E_WOL=1")
+	f.verify(t, before)
+}

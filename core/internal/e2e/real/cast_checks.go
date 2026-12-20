@@ -45,8 +45,12 @@ func pollCast(ctx context.Context, tv castTV, limit time.Duration, what string, 
 		}
 		last = status
 		ok, err := condition(status)
-		if err != nil || ok {
+		if err != nil {
 			return status, err
+		}
+		// What is seen only after the deadline is too late.
+		if ok && !tv.now().After(deadline) {
+			return status, nil
 		}
 		if !tv.now().Before(deadline) {
 			return last, fmt.Errorf("timed out after %v waiting for %s (cast status: %s %q at %ds)", limit, what, last.State, last.Message, last.Position)
@@ -226,7 +230,10 @@ func castToTheEnd(ctx context.Context, tv castTV, link string) error {
 		if s.State == "error" {
 			return false, fmt.Errorf("the cast reported an error: %q", s.Message)
 		}
-		return s.State == "idle" || s.State == "stopped", nil
+		if s.State == "stopped" {
+			return false, fmt.Errorf("the cast stopped before its end, at %ds of %ds (%q)", s.Position, status.Duration, s.Message)
+		}
+		return s.State == "idle" && s.Message == "Finished", nil
 	}); err != nil {
 		return err
 	}
@@ -242,8 +249,13 @@ func castAdvances(ctx context.Context, tv castTV, link string, span time.Duratio
 	if _, err := tv.okWithin(ctx, 120*time.Second, "cast", link); err != nil {
 		return err
 	}
-	if _, err := waitPlaying(ctx, tv, 180*time.Second); err != nil {
+	status, err := waitPlaying(ctx, tv, 180*time.Second)
+	if err != nil {
 		return err
+	}
+	// A 4K60 link the TV can't take is converted: streamed, not played as it is.
+	if status.Mode != "stream" {
+		return fmt.Errorf("the 4K60 link wasn't converted: cast status says mode %q, not stream", status.Mode)
 	}
 	// The first seconds of a conversion may still be settling.
 	if err := tv.pause(ctx, 5*time.Second); err != nil {

@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -125,9 +126,13 @@ func TestGenericAllAlreadyOnJourneysOnFakeDevices(t *testing.T) {
 	check(t, err)
 	var out, diag bytes.Buffer
 	onlyIssue606(t, RunDirected(context.Background(), intent, f.sources, f.parent, &out, &diag), out.String(), diag.String())
-	same(t, strings.Count(out.String(), "PASS "), 19)
-	same(t, strings.Count(out.String(), "SKIP "), 12)
-	includes(t, out.String(), "summary: 18 passed, 1 failed, 12 skipped\n")
+	passed, skipped := 18, 12
+	if runtime.GOOS == "linux" { // without wake, no real sleep timer
+		passed, skipped = 17, 13
+	}
+	same(t, strings.Count(out.String(), "PASS "), passed+1)
+	same(t, strings.Count(out.String(), "SKIP "), skipped)
+	includes(t, out.String(), fmt.Sprintf("summary: %d passed, 1 failed, %d skipped\n", passed, skipped))
 	includes(t, out.String(), "SKIP sound_right_after_wake_on_lan: real LG power journeys require BEAM_E2E_WOL=1 to wake the exact saved TV")
 	includes(t, out.String(), "SKIP cast_right_after_wake_on_lan: real LG power journeys require BEAM_E2E_WOL=1 to wake the exact saved TV")
 	includes(t, out.String(), "SKIP cast_a_public_link_to_the_end: set BEAM_E2E_PUBLIC_YOUTUBE=1")
@@ -301,30 +306,40 @@ func TestGenericExternalProxyExceptionIsCommandLocal(t *testing.T) {
 // without wake permission withholds the MAC, so it must take that learned
 // MAC out again rather than refuse every command after the first (#611).
 func TestGenericWithoutWakeWithholdsTheLearnedMAC(t *testing.T) {
-	for _, tc := range []struct{ name, learned, refusal string }{
-		{"saved MAC", lg.DefaultMAC, ""},
-		{"saved MAC in capitals", strings.ToUpper(lg.DefaultMAC), ""},
-		{"another device's MAC", "02:00:00:00:00:99", "a different MAC"},
+	for _, tc := range []struct {
+		name, learned, refusal string
+		quiet                  bool // no command after it: only the clean-up reads it
+	}{
+		{"saved MAC", lg.DefaultMAC, "", false},
+		{"saved MAC in capitals", strings.ToUpper(lg.DefaultMAC), "", false},
+		{"another device's MAC", "02:00:00:00:00:99", "a different MAC", false},
+		{"another device's MAC, seen at clean-up", "02:00:00:00:00:99", "a different MAC", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := setupFake(t)
 			before := f.tv.State()
 			intent, err := ParseIntent(lookup(genericIntentEnv(f.tv.Host(), f.intent.artifact)))
 			check(t, err)
-			profile := ""
+			profile, refusedAt, later := "", -1, false
 			cases := []journey{{"learned_mac", func(ctx context.Context, r *runner, _ io.Writer) error {
 				path := filepath.Join(r.root, "config", "beam", "config")
 				learned := "BEAM_TV=living\nBEAM_TV_living=" + py.ShellQuote("lg "+f.tv.Host()+" mac="+tc.learned) + "\n"
 				if err := config.WritePrivate(path, []byte(learned)); err != nil {
 					return err
 				}
-				if err := r.Run(ctx, "vol", "42"); err != nil {
+				refusedAt = f.tv.State().Registrations
+				if tc.quiet {
+					return nil
+				}
+				err := r.Run(ctx, "vol", "42")
+				refusedAt = f.tv.State().Registrations
+				if err != nil {
 					return err
 				}
 				data, err := os.ReadFile(path)
 				profile = string(data)
 				return err
-			}}}
+			}}, {"must_not_run", func(context.Context, *runner, io.Writer) error { later = true; return nil }}}
 			var out, diag bytes.Buffer
 			err = runJourneys(context.Background(), intent, f.sources, f.parent, &out, &diag, cases)
 			if tc.refusal == "" {
@@ -341,6 +356,14 @@ func TestGenericWithoutWakeWithholdsTheLearnedMAC(t *testing.T) {
 				}
 				includes(t, err.Error(), tc.refusal)
 				same(t, f.tv.State().Volume, before.Volume)
+				// Terminal: no next journey, and no command at all to that address,
+				// restoration's included.
+				same(t, later, false)
+				if strings.Contains(out.String(), "RUN must_not_run") {
+					t.Fatal("a journey ran after the different MAC")
+				}
+				same(t, f.tv.State().Registrations, refusedAt)
+				includes(t, diag.String(), "e2e: NOT PUTTING THE TV BACK")
 			}
 			f.verify(t, before)
 		})
@@ -365,4 +388,90 @@ func TestYouTubeSearchStartsOffYouTube(t *testing.T) {
 	}
 	includes(t, strings.Join(launched, " "), browserApp+" "+youtubeApp)
 	f.verify(t, before)
+}
+
+// The Web Browser a YouTube journey opened to start from is closed however
+// the journey ends.
+func TestOffYouTubeClosesTheBrowserOnEveryPath(t *testing.T) {
+	ctx := context.Background()
+	const closing = "1m30s tv close com.webos.app.browser"
+	failure := errors.New("fixture journey failed")
+	f := &publicVideoFixture{initial: youtubeApp}
+	if err := offYouTube(ctx, f, youtubeApp, func(string) error { return failure }); !errors.Is(err, failure) {
+		t.Fatalf("lost the journey's failure: %v", err)
+	}
+	same(t, f.events[len(f.events)-1], closing)
+	// It didn't come up: closed too.
+	f = &publicVideoFixture{initial: youtubeApp, waitErr: errors.New("fixture: not on screen")}
+	if err := offYouTube(ctx, f, youtubeApp, func(string) error { t.Fatal("the journey ran"); return nil }); !errors.Is(err, f.waitErr) {
+		t.Fatalf("lost the wait's failure: %v", err)
+	}
+	same(t, f.events, []string{"1m30s tv app com.webos.app.browser", "20s wait com.webos.app.browser", closing})
+	// A failed close is said too.
+	f = &publicVideoFixture{initial: youtubeApp, failArgs: "tv close com.webos.app.browser"}
+	if err := offYouTube(ctx, f, youtubeApp, func(string) error { return nil }); err == nil {
+		t.Fatal("a failed close of the Web Browser passed")
+	}
+	// Not on YouTube: nothing opened, nothing closed.
+	f = &publicVideoFixture{initial: "com.webos.app.livetv"}
+	check(t, offYouTube(ctx, f, "com.webos.app.livetv", func(start string) error {
+		return expect(start == "com.webos.app.livetv", "started elsewhere")
+	}))
+	same(t, len(f.events), 0)
+	// The public video journey, failing on YouTube, closes it.
+	f = &publicVideoFixture{initial: youtubeApp, failArgs: "tv pause"}
+	if err := playPublicVideo(ctx, f); err == nil {
+		t.Fatal("a failed tv pause passed")
+	}
+	same(t, f.events[len(f.events)-1], closing)
+}
+
+// keysFixture records the keys sent, and can fail a screenshot.
+type keysFixture struct {
+	keys    []string
+	failKey string
+	shotErr map[string]error
+	dir     string
+}
+
+func (k *keysFixture) Run(_ context.Context, args ...string) error {
+	command := strings.Join(args, " ")
+	k.keys = append(k.keys, command)
+	if command == k.failKey {
+		return errors.New("fixture key failed")
+	}
+	return nil
+}
+
+func (k *keysFixture) shot(_ context.Context, name string) (string, error) {
+	if err := k.shotErr[name]; err != nil {
+		return "", err
+	}
+	path := filepath.Join(k.dir, name+".png")
+	return path, os.WriteFile(path, []byte(name), 0o600)
+}
+
+// After RIGHT RIGHT, LEFT LEFT puts the focus back however the journey ends.
+func TestKeyFocusPutsTheFocusBack(t *testing.T) {
+	ctx := context.Background()
+	const right, left = "tv key RIGHT RIGHT", "tv key LEFT LEFT"
+	k := &keysFixture{dir: t.TempDir()}
+	check(t, keyFocus(ctx, k, true, io.Discard))
+	same(t, k.keys, []string{right, left})
+	shotFailed := errors.New("fixture screenshot failed")
+	k = &keysFixture{dir: t.TempDir(), shotErr: map[string]error{"keys-after": shotFailed}}
+	if err := keyFocus(ctx, k, true, io.Discard); !errors.Is(err, shotFailed) {
+		t.Fatalf("lost the screenshot's failure: %v", err)
+	}
+	same(t, k.keys, []string{right, left})
+	k = &keysFixture{dir: t.TempDir(), shotErr: map[string]error{"keys-after": shotFailed}, failKey: left}
+	if err := keyFocus(ctx, k, true, io.Discard); !errors.Is(err, shotFailed) || !strings.Contains(err.Error(), "fixture key failed") {
+		t.Fatalf("want both failures: %v", err)
+	}
+	// RIGHT RIGHT failing: nothing to put back.
+	k = &keysFixture{dir: t.TempDir(), failKey: right}
+	if err := keyFocus(ctx, k, false, io.Discard); err == nil {
+		t.Fatal("a failed RIGHT RIGHT passed")
+	}
+	same(t, k.keys, []string{right})
 }

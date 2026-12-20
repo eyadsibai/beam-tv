@@ -124,6 +124,7 @@ type castSnapshot struct {
 	Message  string `json:"message"`
 	Title    string `json:"title"`
 	Index    int    `json:"index"`
+	Mode     string `json:"mode"`
 	Position int    `json:"position"` // seconds
 	Duration int    `json:"duration"`
 	Queue    []struct {

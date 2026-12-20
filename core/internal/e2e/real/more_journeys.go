@@ -63,32 +63,44 @@ func notifyArabic(ctx context.Context, r *runner, diagnostic io.Writer) error {
 // keyFocus presses RIGHT twice, with screenshots before and after when
 // they're on, then LEFT twice to put the focus back.
 func (r *runner) keyFocus(ctx context.Context, diagnostic io.Writer) error {
+	return keyFocus(ctx, r, r.intent.optional.screenshot, diagnostic)
+}
+
+type keysTV interface {
+	Run(context.Context, ...string) error
+	shot(context.Context, string) (string, error)
+}
+
+// keyFocus sends RIGHT RIGHT, then LEFT LEFT to put the focus back, which
+// the run's restoration doesn't check, however the screenshots go.
+func keyFocus(ctx context.Context, tv keysTV, screenshots bool, diagnostic io.Writer) (err error) {
 	var before string
-	var err error
-	if r.intent.optional.screenshot {
-		if before, err = r.shot(ctx, "keys-before"); err != nil {
+	if screenshots {
+		if before, err = tv.shot(ctx, "keys-before"); err != nil {
 			return err
 		}
 	}
-	if err = r.Run(ctx, "tv", "key", "RIGHT", "RIGHT"); err != nil {
+	if err = tv.Run(ctx, "tv", "key", "RIGHT", "RIGHT"); err != nil {
 		return err
 	}
-	if before != "" {
-		after, err := r.shot(ctx, "keys-after")
-		if err != nil {
-			return err
-		}
-		changed, err := differ(before, after)
-		if err != nil {
-			return err
-		}
-		if changed {
-			fmt.Fprintln(diagnostic, "e2e: tv key RIGHT RIGHT: the screen changed")
-		} else {
-			fmt.Fprintln(diagnostic, "e2e: tv key RIGHT RIGHT: the screen didn't change (nothing to move to, or a still picture)")
-		}
+	defer func() { err = errors.Join(err, tv.Run(ctx, "tv", "key", "LEFT", "LEFT")) }()
+	if before == "" {
+		return nil
 	}
-	return r.Run(ctx, "tv", "key", "LEFT", "LEFT")
+	after, err := tv.shot(ctx, "keys-after")
+	if err != nil {
+		return err
+	}
+	changed, err := differ(before, after)
+	if err != nil {
+		return err
+	}
+	if changed {
+		fmt.Fprintln(diagnostic, "e2e: tv key RIGHT RIGHT: the screen changed")
+	} else {
+		fmt.Fprintln(diagnostic, "e2e: tv key RIGHT RIGHT: the screen didn't change (nothing to move to, or a still picture)")
+	}
+	return nil
 }
 
 func differ(a, b string) (bool, error) {
@@ -150,27 +162,23 @@ func privateInputStaysOut(ctx context.Context, r *runner, marker string) error {
 	if err != nil {
 		return err
 	}
-	start, err := startOffYouTube(ctx, r, tv.App)
+	err = offYouTube(ctx, r, tv.App, func(start string) error {
+		result, err := r.withInput(ctx, 120*time.Second, marker+"\n", "youtube", "search", "--on-tv", "--stdin")
+		if err != nil {
+			return err
+		}
+		if result.Code != 0 || result.Out != "the results are on the TV: pick one with the arrows\n" {
+			return fmt.Errorf("the YouTube search from stdin did not report results on the TV (exit %d)", result.Code)
+		}
+		if err = r.waitApp(ctx, 30*time.Second, youtubeApp); err != nil {
+			return err
+		}
+		if err = r.Run(ctx, "tv", "close", "youtube"); err != nil {
+			return err
+		}
+		return r.waitApp(ctx, 30*time.Second, start)
+	})
 	if err != nil {
-		return err
-	}
-	result, err := r.withInput(ctx, 120*time.Second, marker+"\n", "youtube", "search", "--on-tv", "--stdin")
-	if err != nil {
-		return err
-	}
-	if result.Code != 0 || result.Out != "the results are on the TV: pick one with the arrows\n" {
-		return fmt.Errorf("the YouTube search from stdin did not report results on the TV (exit %d)", result.Code)
-	}
-	if err = r.waitApp(ctx, 30*time.Second, youtubeApp); err != nil {
-		return err
-	}
-	if err = r.Run(ctx, "tv", "close", "youtube"); err != nil {
-		return err
-	}
-	if err = r.waitApp(ctx, 30*time.Second, start); err != nil {
-		return err
-	}
-	if err = leaveStart(ctx, r, tv.App, start); err != nil {
 		return err
 	}
 	return logHasNo(filepath.Join(r.root, "state", "beam", "beam.log"), marker)

@@ -112,6 +112,11 @@ func runJourneys(ctx context.Context, intent Intent, sources Sources, parent str
 	// journey groups before any restore command.
 	defer func() {
 		restoreCtx := context.Background()
+		if r.identityRefused != nil {
+			fmt.Fprintln(diagnostic, "e2e: NOT PUTTING THE TV BACK: the selected LG's address answered with another MAC, so nothing more was sent to it; check which device has that address, and put the TV back by hand")
+			err = errors.Join(err, r.quitCaster(restoreCtx), r.assertNoLegacy())
+			return
+		}
 		var restoreErr error
 		if saved, _ := restorer.Saved(); saved != nil {
 			restoreErr = r.resetForRestore(restoreCtx)
@@ -186,6 +191,18 @@ func runJourneys(ctx context.Context, intent Intent, sources Sources, parent str
 		}
 		if cleanupErr == nil {
 			cleanupErr = r.verifySavedSpeaker(restoreCtx)
+		}
+		// Another device at the TV's address ends the run, however the
+		// clean-up went: the next journey would drive it.
+		if r.identityRefused != nil {
+			fmt.Fprintf(out, "FAIL %s\n", j.name)
+			if !errors.Is(journeyErr, r.identityRefused) {
+				journeyErr = errors.Join(journeyErr, r.identityRefused)
+			}
+			results.fail(j.name, journeyErr)
+			results.stoppedAfter = j.name
+			results.print(out)
+			return errors.Join(results.failures...)
 		}
 		// A journey that failed is put right and the next one runs. One
 		// whose clean-up failed stops the run: the TV may not be as it

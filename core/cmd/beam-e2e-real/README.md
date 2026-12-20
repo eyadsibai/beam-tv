@@ -27,21 +27,23 @@ separately authorized journeys. Each requires its own flag:
 - `BEAM_E2E_SCREENSHOT=1` saves PNG screenshots exclusively inside the scratch:
   the `screenshot` journey, a screenshot of the Arabic notice, one before and
   one after `tv key RIGHT RIGHT` (the runner says whether the screen changed;
-  it isn't a pass condition), and `peek_then_ctrl_c`. That journey runs
+  it isn't a pass condition; `tv key LEFT LEFT` follows however that goes), and `peek_then_ctrl_c`. That journey runs
   `beam peek 1` with a stand-in `mpv` from the scratch tools, which shows
   nothing and counts the frames Beam gives it, then sends Ctrl-C (SIGINT) to
   Beam's process group and requires Beam to end by that signal.
 - `BEAM_E2E_PUBLIC_YOUTUBE=1` authorizes the public video via DIAL and
   YouTube's servers: `beam youtube <id>`, then `tv pause` and `tv play` with
   YouTube still on screen (LG status has no playback state to check), then
-  `tv close youtube`, back to the app before; then the same with
-  `tv youtube <id>`. It also authorizes `cast_a_public_link_to_the_end`, which
-  casts the same short video through yt-dlp and waits for it to finish by
-  itself and for the earlier app to come back.
+  `tv close youtube`, back to the app before; then `tv youtube <id>` and
+  `tv close youtube` again, without pause or play this time. It also
+  authorizes `cast_a_public_link_to_the_end`, which casts the same short
+  video through yt-dlp and waits for it to finish by itself (cast status
+  `idle`, "Finished"; stopped on the TV before its end fails) and for the
+  earlier app to come back.
 - `BEAM_E2E_4K=1`, with `BEAM_E2E_PUBLIC_YOUTUBE=1`, authorizes
   `cast_a_converted_4k60_link`: a public 4K60 YouTube video that Beam
-  converts. It must reach playing within 3 minutes, and its position must
-  follow the clock (#606). This loads this computer heavily.
+  converts. It must reach playing within 3 minutes as a conversion (cast
+  status mode `stream`), and its position must follow the clock (#606). This loads this computer heavily.
 - `BEAM_E2E_DEVMODE=1` authorizes a read-only Developer Mode session check.
   It copies the saved token into scratch if present. The old opt-out
   `BEAM_E2E_SKIP_DEVMODE=1` suppresses this case.
@@ -50,8 +52,10 @@ Without `BEAM_E2E_WOL=1`, the generic runner refuses power cycles and removes
 the saved MAC from its scratch profile. Beam learns the MAC again from the
 neighbour table on each connection and saves it, so before each command the
 runner takes a learned MAC back out of the scratch profile; if it isn't the
-MAC the real profile had, the address now answers as another TV and the run
-stops. The optional `BEAM_E2E_LATE_BOOT` sets a positive late-boot restoration wait in seconds (default 60).
+MAC the real profile had, the address now answers as another TV, and the
+run stops there: no next journey, and no command at all to that address,
+restoration included (only `cast quit`, to the run's own caster). The
+runner says it didn't put the TV back. The optional `BEAM_E2E_LATE_BOOT` sets a positive late-boot restoration wait in seconds (default 60).
 The Sonos journeys also refuse
 power cycles, limit speaker volume movements to two points and restore
 volume and mute; playback-changing cases skip. The runner verifies
@@ -85,7 +89,9 @@ check always runs first.
 
 In order, so that each one starts from the state the last restored: volume,
 mute, `sleep_timer_set_and_cancel` (the old no-timer check, then on Linux
-`tv off --in 2m`, `status` showing about 120 s left, and `tv off --cancel`),
+`tv off --in 2m`, `status` showing about 120 s left, and `tv off --cancel`;
+a generic run sets that timer only with `BEAM_E2E_WOL=1`, as a run that
+stalled before cancelling it would leave the TV off),
 apps, inputs (switched by number, then by the id as typed, `hdmi_2`),
 `key_presses`, the terminal remote, `notify` and
 `notify_in_arabic`, `-t` and `beam use`, `beam web`'s `/tvs`,
@@ -97,8 +103,8 @@ come before the power journeys, because a cast right after a wake can fail
 
 - The YouTube journeys must start somewhere they can come back to. When
   YouTube is already on screen, they first open the Web Browser
-  (`tv app com.webos.app.browser`) and close it again at the end; if it
-  doesn't open, the journey skips.
+  (`tv app com.webos.app.browser`) and close it again however the journey
+  ends; if it doesn't open, the journey skips.
 - `private_input_stays_out_of_the_log` gives `youtube search --on-tv --stdin`
   a random word on standard input, checks the results are on the TV, closes
   YouTube, and requires the scratch `beam.log` to exist and have no line with

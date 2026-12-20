@@ -237,6 +237,11 @@ func sleepTimerCancel(ctx context.Context, r *runner, diagnostic io.Writer) erro
 		fmt.Fprintln(diagnostic, "e2e: not setting a sleep timer: only on Linux is it sure to be stopped if this run is killed")
 		return nil
 	}
+	// The timer's own process turns the TV off when it fires, even if this
+	// run stalls before cancelling it: only with leave to wake the TV again.
+	if r.canPowerCycle() != nil {
+		return skipped{"no timer was set before; setting one needs BEAM_E2E_WOL=1, as a stalled run would leave the TV off"}
+	}
 	result, err = r.ok(ctx, "tv", "off", "--in", "2m")
 	if err != nil {
 		return err
@@ -490,27 +495,22 @@ func youtubeSearch(ctx context.Context, r *runner, _ io.Writer) error {
 	if err != nil {
 		return err
 	}
-	start, err := startOffYouTube(ctx, r, tv.App)
-	if err != nil {
-		return err
-	}
-	result, err := r.beamResult(ctx, 120*time.Second, nil, "youtube", "search", "--on-tv", searchText)
-	if err != nil {
-		return err
-	}
-	if result.Code != 0 || result.Out != "the results are on the TV: pick one with the arrows\n" {
-		return errors.New("the native YouTube search did not report results on the TV")
-	}
-	if err = r.waitApp(ctx, 30*time.Second, youtubeApp); err != nil {
-		return err
-	}
-	if err = r.Run(ctx, "tv", "close", "youtube"); err != nil {
-		return err
-	}
-	if err = r.waitApp(ctx, 30*time.Second, start); err != nil {
-		return err
-	}
-	return leaveStart(ctx, r, tv.App, start)
+	return offYouTube(ctx, r, tv.App, func(start string) error {
+		result, err := r.beamResult(ctx, 120*time.Second, nil, "youtube", "search", "--on-tv", searchText)
+		if err != nil {
+			return err
+		}
+		if result.Code != 0 || result.Out != "the results are on the TV: pick one with the arrows\n" {
+			return errors.New("the native YouTube search did not report results on the TV")
+		}
+		if err = r.waitApp(ctx, 30*time.Second, youtubeApp); err != nil {
+			return err
+		}
+		if err = r.Run(ctx, "tv", "close", "youtube"); err != nil {
+			return err
+		}
+		return r.waitApp(ctx, 30*time.Second, start)
+	})
 }
 
 func standbyPower(power string) bool {

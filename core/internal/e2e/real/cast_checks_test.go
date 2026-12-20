@@ -40,6 +40,9 @@ type castFixture struct {
 	seekTook time.Duration // and the TV takes this long to do it, playing on from the target
 	landOff  int           // the seek lands this far off its target
 	seekHold time.Duration // after the seek, cast status holds its bare target this long (the caster's graceSeek)
+	mode     string        // cast status's mode: stream for a conversion
+	stopAt   int           // playback stops on the TV at this position (0: never)
+	castTook time.Duration // beam cast takes this long to return
 	heldAt   int
 	heldTill time.Time
 }
@@ -72,10 +75,14 @@ func (f *castFixture) castStatus(context.Context) (castSnapshot, error) {
 			f.state, f.base, f.since = "playing", 0, f.clock
 		}
 	}
+	if f.state == "playing" && f.stopAt > 0 && f.position() >= f.stopAt {
+		f.state, f.message, f.base = "stopped", "Stopped on the TV", 0
+	}
 	if f.state == "playing" && f.ends && f.position() >= f.length {
 		f.state, f.message, f.base = "idle", "Finished", 0
 	}
 	s := castSnapshot{State: f.state, Message: f.message, Position: f.position(), Title: "beam-e2e-long", Duration: f.length}
+	s.Mode = f.mode
 	s.Index = f.index
 	for _, src := range f.queue {
 		s.Queue = append(s.Queue, struct {
@@ -125,6 +132,9 @@ func (f *castFixture) okWithin(_ context.Context, _ time.Duration, args ...strin
 		if !f.noMove && to >= 0 && to < len(f.queue) {
 			f.index, f.state, f.castAt = to, "starting", f.clock
 		}
+	case args[0] == "cast" && len(args) == 2 && f.castTook > 0:
+		f.clock = f.clock.Add(f.castTook)
+		f.state, f.src, f.castAt = "starting", args[1], f.clock
 	case args[0] == "cast" && len(args) > 2:
 		f.queue, f.index = args[1:], 0
 		f.state, f.src, f.castAt = "starting", args[1], f.clock
@@ -210,6 +220,12 @@ func TestCastToTheEnd(t *testing.T) {
 	if err := castToTheEnd(ctx, f2, publicShortLink); err == nil || !strings.Contains(err.Error(), "didn't come back") {
 		t.Fatalf("the earlier app not coming back passed: %v", err)
 	}
+	// A cast that stops on the TV before its end is no natural end, though the app comes back.
+	f = newCastFixture()
+	f.length, f.ends, f.stopAt = 19, true, 7
+	if err := castToTheEnd(ctx, f, publicShortLink); err == nil || !strings.Contains(err.Error(), "stopped before its end") {
+		t.Fatalf("a cast stopped early passed: %v", err)
+	}
 	f = newCastFixture()
 	f.length = 0
 	if err := castToTheEnd(ctx, f, publicShortLink); err == nil || !strings.Contains(err.Error(), "length") {
@@ -231,11 +247,17 @@ func (e *endsOnPlayer) castStatus(ctx context.Context) (castSnapshot, error) {
 func TestCastAdvances(t *testing.T) {
 	ctx := context.Background()
 	f := newCastFixture()
-	f.length = 314
+	f.length, f.mode = 314, "stream"
 	check(t, castAdvances(ctx, f, public4KLink, 15*time.Second))
 	same(t, f.events, []string{"cast " + public4KLink, "cast stop"})
+	// Played as it is, not converted.
 	f = newCastFixture()
-	f.length, f.frozen = 314, true
+	f.length, f.mode = 314, "direct"
+	if err := castAdvances(ctx, f, public4KLink, 15*time.Second); err == nil || !strings.Contains(err.Error(), "converted") {
+		t.Fatalf("a 4K60 link played without conversion passed: %v", err)
+	}
+	f = newCastFixture()
+	f.length, f.frozen, f.mode = 314, true, "stream"
 	if err := castAdvances(ctx, f, public4KLink, 15*time.Second); err == nil || !strings.Contains(err.Error(), "position stood at") {
 		t.Fatalf("a frozen 4K60 position passed: %v", err)
 	}
@@ -252,6 +274,12 @@ func TestCastAfterWake(t *testing.T) {
 	f.playIn, f.errorOut = 15*time.Second, true
 	if err := castAfterWake(ctx, f, "/scratch/Videos/beam-e2e-long.mp4"); err == nil || !strings.Contains(err.Error(), "#606") {
 		t.Fatalf("a cast that failed after the wake passed: %v", err)
+	}
+	// beam cast itself returning after the 90 s: playing then is too late.
+	f = newCastFixture()
+	f.castTook = 100 * time.Second
+	if err := castAfterWake(ctx, f, "/scratch/Videos/beam-e2e-long.mp4"); err == nil || !strings.Contains(err.Error(), "within 90s") {
+		t.Fatalf("a cast that returned 100 s after the wake passed: %v", err)
 	}
 	f = newCastFixture()
 	f.playIn = 100 * time.Second
