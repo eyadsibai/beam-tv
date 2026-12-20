@@ -348,11 +348,9 @@ func TestDirectedAcceptanceAllJourneysOnFakeDevices(t *testing.T) {
 	before := f.tv.State()
 	var out, diagnostic bytes.Buffer
 	err := RunDirected(context.Background(), f.intent, f.sources, f.parent, &out, &diagnostic)
-	if err != nil {
-		t.Fatalf("directed fake journeys: %v\n%s\n%s", err, out.String(), diagnostic.String())
-	}
+	onlyIssue606(t, err, out.String(), diagnostic.String())
 	same(t, strings.Count(out.String(), "PASS "), 20)
-	includes(t, out.String(), "summary: 19 passed, 0 failed, 0 skipped\n")
+	includes(t, out.String(), "summary: 19 passed, 1 failed, 0 skipped\n")
 	if strings.Contains(out.String(), "SKIP ") {
 		t.Fatalf("unexpected fake-device skip: %s", out.String())
 	}
@@ -1049,7 +1047,7 @@ func TestDirectedRunSelectsJourneysByName(t *testing.T) {
 	for _, j := range selectJourneys(directedJourneys, intent.run) {
 		names = append(names, j.name)
 	}
-	same(t, names, []string{"mute_and_unmute", "cast_a_file_and_stop", "cast_a_link_and_stop", "web_cast_with_the_token", "cast_right_after_wake_on_lan"})
+	same(t, names, []string{"mute_and_unmute", "cast_a_file_and_stop", "cast_a_queue_next_jump_and_prev", "cast_a_link_and_stop", "web_cast_with_the_token", "cast_right_after_wake_on_lan"})
 	same(t, len(selectJourneys(directedJourneys, nil)), len(directedJourneys))
 	for _, bad := range []string{"(", "[a", `\`} {
 		values["BEAM_E2E_RUN"] = bad
@@ -1089,4 +1087,16 @@ func TestDirectedRunSelectionOnFakeDevices(t *testing.T) {
 	same(t, ran, []string{"b1", "b2"})
 	includes(t, out.String(), "summary: 2 passed, 0 failed, 0 skipped (BEAM_E2E_RUN chose 2 of 4)\n")
 	f.verify(t, before)
+}
+
+// onlyIssue606 requires a full fake-device run to fail by the queue
+// journey alone, which the simulator shows as a real TV does (#606, see
+// TestCastQueueOnFakeDevicesShowsIssue606).
+func onlyIssue606(t *testing.T, err error, out, diagnostic string) {
+	t.Helper()
+	if err == nil || !strings.Contains(err.Error(), "#606") {
+		t.Fatalf("want the queue journey's #606 failure, got %v\n%s\n%s", err, out, diagnostic)
+	}
+	includes(t, out, "\nfailed: cast_a_queue_next_jump_and_prev\n")
+	same(t, strings.Count(out, "FAIL "), 1)
 }

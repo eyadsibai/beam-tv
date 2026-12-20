@@ -18,7 +18,9 @@ const (
 	hdmiApp      = "com.webos.app.hdmi"
 	clipName     = "beam-e2e-clip.mp4"
 	longClipName = "beam-e2e-long.mp4"
-	searchText   = "nature documentary"
+	// secondClipName follows it in the queue journey.
+	secondClipName = "beam-e2e-long-b.mp4"
+	searchText     = "nature documentary"
 )
 
 var appID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$`)
@@ -95,6 +97,7 @@ func allowedArgs(r *runner, args []string) bool {
 		{"youtube", "search", "--on-tv", searchText}, {"youtube", "search", "--on-tv", "--stdin"},
 		{"seek", "30"}, {"seek", "+10"}, {"seek", "-5"},
 		{"cast", "status", "--json"}, {"cast", "stop"}, {"cast", "quit"},
+		{"cast", "next"}, {"cast", "prev"}, {"cast", "jump", "1"},
 		{"-t", r.selection.TV.Name, "status"}, {"use", r.selection.TV.Name},
 	} {
 		if slices.Equal(args, fixed) {
@@ -112,6 +115,8 @@ func allowedArgs(r *runner, args []string) bool {
 		return args[1] != "" && strings.HasPrefix(r.selection.TV.Name, args[1]) && volumeArg(args[3])
 	case len(args) == 2 && args[0] == "cast":
 		return args[1] == filepath.Join(r.root, "Videos", clipName) || args[1] == filepath.Join(r.root, "Videos", longClipName) || clipURL(args[1])
+	case len(args) == 3 && args[0] == "cast":
+		return args[1] == filepath.Join(r.root, "Videos", longClipName) && args[2] == filepath.Join(r.root, "Videos", secondClipName)
 	case len(args) == 5 && slices.Equal(args[:4], []string{"web", "--host", "127.0.0.1", "--port"}):
 		return validPort(args[4])
 	}

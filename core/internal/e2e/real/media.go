@@ -123,6 +123,7 @@ type castSnapshot struct {
 	State    string `json:"state"`
 	Message  string `json:"message"`
 	Title    string `json:"title"`
+	Index    int    `json:"index"`
 	Position int    `json:"position"` // seconds
 	Duration int    `json:"duration"`
 	Queue    []struct {
@@ -176,6 +177,21 @@ func (r *runner) cast(ctx context.Context, source string) error {
 		return err
 	}
 	return expect(result.Code == 0, "beam cast did not start")
+}
+
+// castQueue casts two local clips and moves through the queue with
+// next, jump 1 and prev (castQueueMoves).
+func castQueue(ctx context.Context, r *runner, _ io.Writer) (err error) {
+	first, err := r.longVideo(ctx)
+	if err != nil {
+		return err
+	}
+	second, err := r.clip(ctx, secondClipName, 75)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, r.castCleanup(ctx)) }()
+	return castQueueMoves(ctx, r, first, second)
 }
 
 func castFile(ctx context.Context, r *runner, _ io.Writer) (err error) {

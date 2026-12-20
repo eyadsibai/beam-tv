@@ -38,6 +38,7 @@ var directedJourneys = []journey{
 	// LG's DLNA renderer takes 30-40 s to answer (#606), which the one
 	// cast after them is for.
 	{"cast_a_file_and_stop", castFile},
+	{"cast_a_queue_next_jump_and_prev", castQueue},
 	{"cast_a_link_and_stop", castLink},
 	{"web_cast_with_the_token", webCast},
 	{"power_off_then_status_and_pipe_say_off", powerOffAndWake},

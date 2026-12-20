@@ -32,6 +32,10 @@ type castFixture struct {
 	castAt   time.Time
 	onAt     time.Time
 	stopApp  string // the app on screen after cast stop, if not the one before
+	queue    []string
+	index    int
+	moveLag  time.Duration // after a load, cast status stands this long (#606's item 4)
+	noMove   bool          // cast next, prev and jump don't move the queue
 }
 
 func newCastFixture() *castFixture {
@@ -45,7 +49,7 @@ func (f *castFixture) pause(_ context.Context, d time.Duration) error {
 }
 
 func (f *castFixture) position() int {
-	if f.state != "playing" || f.frozen {
+	if f.state != "playing" || f.frozen || f.clock.Before(f.since.Add(f.moveLag)) {
 		return f.base
 	}
 	return min(f.base+int(f.clock.Sub(f.since)/time.Second), f.length)
@@ -63,7 +67,13 @@ func (f *castFixture) castStatus(context.Context) (castSnapshot, error) {
 		f.state, f.message, f.base = "idle", "Finished", 0
 	}
 	s := castSnapshot{State: f.state, Message: f.message, Position: f.position(), Title: "beam-e2e-long", Duration: f.length}
-	if f.src != "" {
+	s.Index = f.index
+	for _, src := range f.queue {
+		s.Queue = append(s.Queue, struct {
+			Src string `json:"src"`
+		}{src})
+	}
+	if f.src != "" && f.queue == nil {
 		s.Queue = append(s.Queue, struct {
 			Src string `json:"src"`
 		}{f.src})
@@ -97,6 +107,18 @@ func (f *castFixture) okWithin(_ context.Context, _ time.Duration, args ...strin
 		if f.stopApp != "" {
 			f.app = f.stopApp
 		}
+	case command == "cast next" || command == "cast prev" || command == "cast jump 1":
+		to := map[string]int{"cast next": f.index + 1, "cast prev": f.index - 1, "cast jump 1": 0}[command]
+		if command == "cast prev" && f.position() > 10 {
+			f.base, f.since = 0, f.clock // prev starts a video again after its first 10 s
+			break
+		}
+		if !f.noMove && to >= 0 && to < len(f.queue) {
+			f.index, f.state, f.castAt = to, "starting", f.clock
+		}
+	case args[0] == "cast" && len(args) > 2:
+		f.queue, f.index = args[1:], 0
+		f.state, f.src, f.castAt = "starting", args[1], f.clock
 	case args[0] == "cast":
 		f.state, f.src, f.castAt = "starting", args[1], f.clock
 	case args[0] == "seek":
@@ -223,5 +245,44 @@ func TestCastAfterWake(t *testing.T) {
 	f.playIn = 100 * time.Second
 	if err := castAfterWake(ctx, f, "/scratch/Videos/beam-e2e-long.mp4"); err == nil || !strings.Contains(err.Error(), "within 90s") {
 		t.Fatalf("a cast that played 100 s after the wake passed: %v", err)
+	}
+}
+
+func TestCastQueueMoves(t *testing.T) {
+	ctx := context.Background()
+	first, second := "/scratch/Videos/beam-e2e-long.mp4", "/scratch/Videos/beam-e2e-long-b.mp4"
+	f := newCastFixture()
+	f.playIn = 2 * time.Second
+	check(t, castQueueMoves(ctx, f, first, second))
+	same(t, f.events, []string{"cast " + first + " " + second, "cast next", "cast jump 1", "cast next", "cast prev", "cast stop"})
+	// v0.10.0: cast status stands at 0:00 for 8 s after each move.
+	f = newCastFixture()
+	f.playIn, f.moveLag = 2*time.Second, 8*time.Second
+	err := castQueueMoves(ctx, f, first, second)
+	if err == nil {
+		t.Fatal("cast status standing still after the queue moves passed")
+	}
+	for _, want := range []string{"after beam cast next", "after beam cast jump 1", "after beam cast prev", "0s at 3s", "#606"} {
+		includes(t, err.Error(), want)
+	}
+	same(t, f.events[len(f.events)-1], "cast stop")
+	for _, tc := range []struct {
+		name  string
+		spoil func(*castFixture)
+		want  string
+	}{
+		{"the queue doesn't move", func(f *castFixture) { f.noMove = true }, "video 2 of the queue playing"},
+		{"the earlier app doesn't come back", func(f *castFixture) { f.stopApp = "com.webos.app.mediaplayer" }, "didn't bring back the app"},
+		{"the cast fails", func(f *castFixture) { f.errorOut = true }, "error before playback"},
+		{"the position stands still", func(f *castFixture) { f.frozen = true }, "didn't follow the TV's clock"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newCastFixture()
+			tc.spoil(f)
+			err := castQueueMoves(ctx, f, first, second)
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("got %v, want a failure with %q", err, tc.want)
+			}
+		})
 	}
 }

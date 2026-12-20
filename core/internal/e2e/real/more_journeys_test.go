@@ -173,6 +173,8 @@ func TestNewJourneysAllowlist(t *testing.T) {
 		{"seek", "30"}, {"seek", "+10"}, {"seek", "-5"}, {"tv", "notify", arabicNotice},
 		{"tv", "key", "RIGHT", "RIGHT"}, {"tv", "key", "LEFT", "LEFT"}, {"youtube", "search", "--on-tv", "--stdin"},
 		{"cast", "/private/scratch/Videos/beam-e2e-long.mp4"},
+		{"cast", "/private/scratch/Videos/beam-e2e-long.mp4", "/private/scratch/Videos/beam-e2e-long-b.mp4"},
+		{"cast", "next"}, {"cast", "prev"}, {"cast", "jump", "1"},
 	} {
 		if !allowedArgs(r, args) {
 			t.Fatalf("refused journey command %q", args)
@@ -183,7 +185,9 @@ func TestNewJourneysAllowlist(t *testing.T) {
 		{"seek", "100"}, {"tv", "off", "--in", "1m"}, {"peek", "1"}, {"peek"}, {"tv", "pause"}, {"tv", "play"},
 		{"cast", publicShortLink}, {"cast", public4KLink}, {"youtube", publicYouTubeID},
 		{"tv", "shot", "/private/scratch/shots/notify-arabic.png"}, {"tv", "notify", "another notice"},
-		{"youtube", "search", "--stdin"}, {"type", "--stdin"},
+		{"youtube", "search", "--stdin"}, {"type", "--stdin"}, {"cast", "jump", "2"},
+		{"cast", "/private/scratch/Videos/beam-e2e-long-b.mp4", "/private/scratch/Videos/beam-e2e-long.mp4"},
+		{"cast", "/private/scratch/Videos/beam-e2e-long.mp4", "/elsewhere/beam-e2e-long-b.mp4"},
 	} {
 		if allowedArgs(r, args) {
 			t.Fatalf("accepted %q without its opt-in", args)
@@ -217,4 +221,24 @@ func TestNewJourneysAllowlist(t *testing.T) {
 	if _, err = ParseIntent(lookup(values)); err == nil || !strings.Contains(err.Error(), "BEAM_E2E_PUBLIC_YOUTUBE") {
 		t.Fatalf("BEAM_E2E_4K without the public opt-in: %v", err)
 	}
+}
+
+// The caster takes no position from the TV for 8 s after it loads a video
+// (graceLoad), so on the simulator too cast status stands still after each
+// queue move: #606. When that is fixed, this journey passes; so must this
+// test, and the full-run counts change.
+func TestCastQueueOnFakeDevicesShowsIssue606(t *testing.T) {
+	f := setupFake(t)
+	before := f.tv.State()
+	var out, diag bytes.Buffer
+	err := runJourneys(context.Background(), f.intent, f.sources, f.parent, &out, &diag, journeysNamed(t, directedJourneys, "cast_a_queue_next_jump_and_prev"))
+	if err == nil {
+		t.Fatalf("the queue moves passed; is #606 fixed?\n%s\n%s", out.String(), diag.String())
+	}
+	t.Log(err)
+	includes(t, out.String(), "FAIL cast_a_queue_next_jump_and_prev\n")
+	for _, want := range []string{"after beam cast next: cast status didn't follow the TV's clock", "after beam cast jump 1", "after beam cast prev", "#606"} {
+		includes(t, err.Error(), want)
+	}
+	f.verify(t, before)
 }

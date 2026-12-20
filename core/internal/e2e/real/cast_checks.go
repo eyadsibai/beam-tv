@@ -263,3 +263,116 @@ func castAfterWake(ctx context.Context, tv castTV, video string) error {
 	}
 	return stopCast(ctx, tv)
 }
+
+// castQueueMoves casts two files, then moves through the queue: next to
+// the second, jump 1 back to the first, then next and at once prev (prev
+// starts a video again instead, once it has played 10 s). After each of
+// next, jump 1 and prev, cast status must follow the TV's clock, read each
+// second for 12 s. v0.10.0 stood at 0:00 for about 8 s after a move
+// (#606), so this is expected to fail there; it tries every move first.
+func castQueueMoves(ctx context.Context, tv castTV, first, second string) error {
+	before, err := tv.status(ctx)
+	if err != nil {
+		return err
+	}
+	if _, err = tv.okWithin(ctx, 120*time.Second, "cast", first, second); err != nil {
+		return err
+	}
+	queued, err := waitVideo(ctx, tv, 0)
+	if err != nil {
+		return err
+	}
+	if err = expect(len(queued.Queue) == 2 && queued.Queue[0].Src == first && queued.Queue[1].Src == second,
+		"cast queue did not keep both files, in order"); err != nil {
+		return err
+	}
+	var lags []error
+	for _, move := range []struct {
+		words   []string
+		to      int
+		checked bool
+	}{
+		{[]string{"next"}, 1, true}, {[]string{"jump", "1"}, 0, true}, {[]string{"next"}, 1, false}, {[]string{"prev"}, 0, true},
+	} {
+		what := "after beam cast " + strings.Join(move.words, " ")
+		if _, err = tv.okWithin(ctx, 60*time.Second, append([]string{"cast"}, move.words...)...); err != nil {
+			return fmt.Errorf("%s: %w", what, err)
+		}
+		start, err := waitVideo(ctx, tv, move.to)
+		if err != nil {
+			return fmt.Errorf("%s: %w", what, err)
+		}
+		if !move.checked {
+			continue
+		}
+		if err = followsAfterMove(ctx, tv, start, move.to); err != nil {
+			if !errors.As(err, new(*lagError)) {
+				return fmt.Errorf("%s: %w", what, err)
+			}
+			lags = append(lags, fmt.Errorf("%s: %w", what, err))
+		}
+	}
+	if err = stopCast(ctx, tv); err != nil {
+		return errors.Join(append(lags, err)...)
+	}
+	if err = tv.waitApp(ctx, 30*time.Second, before.App); err != nil {
+		return errors.Join(append(lags, errors.New("beam cast stop didn't bring back the app that was on before"))...)
+	}
+	if len(lags) > 0 {
+		return fmt.Errorf("%w\n(#606: cast status stands still for a while after a queue move)", errors.Join(lags...))
+	}
+	return nil
+}
+
+// waitVideo waits for cast status to play the queue's video at index.
+func waitVideo(ctx context.Context, tv castTV, index int) (castSnapshot, error) {
+	return pollCast(ctx, tv, 60*time.Second, fmt.Sprintf("video %d of the queue playing", index+1), func(s castSnapshot) (bool, error) {
+		if s.State == "error" {
+			return false, fmt.Errorf("the cast reported an error before playback: %q", s.Message)
+		}
+		return s.State == "playing" && s.Index == index, nil
+	})
+}
+
+// lagError is cast status playing the right video, but not following the
+// TV's clock.
+type lagError struct {
+	from int
+	read []string
+}
+
+func (e *lagError) Error() string {
+	return fmt.Sprintf("cast status didn't follow the TV's clock within 2 s: from %ds, it read %s", e.from, strings.Join(e.read, ", "))
+}
+
+// followsAfterMove reads cast status each second for 12 s from start,
+// when it first played the video: its position must stay within 2 s of
+// start's plus the time since (and 1 s more for whole seconds).
+func followsAfterMove(ctx context.Context, tv castTV, start castSnapshot, index int) error {
+	began := tv.now()
+	lag := &lagError{from: start.Position}
+	off := false
+	for second := 1; second <= 12; second++ {
+		if wait := began.Add(time.Duration(second) * time.Second).Sub(tv.now()); wait > 0 {
+			if err := tv.pause(ctx, wait); err != nil {
+				return err
+			}
+		}
+		s, err := tv.castStatus(ctx)
+		if err != nil {
+			return err
+		}
+		elapsed := tv.now().Sub(began).Seconds()
+		if s.State != "playing" || s.Index != index {
+			return fmt.Errorf("cast status left video %d after %.0fs: %s, video %d", index+1, elapsed, s.State, s.Index+1)
+		}
+		lag.read = append(lag.read, fmt.Sprintf("%ds at %.0fs", s.Position, elapsed))
+		if drift := float64(s.Position) - (float64(start.Position) + elapsed); drift > castSlack || drift < -castSlack {
+			off = true
+		}
+	}
+	if off {
+		return lag
+	}
+	return nil
+}
