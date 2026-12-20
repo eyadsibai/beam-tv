@@ -141,11 +141,18 @@ func TestMoonlightRestartDoesNotCloseWithoutRestoreNote(t *testing.T) {
 // First-use lookup started under a short monitor deadline has to stop with it. A later
 // command can find the running session, even though the first search was interrupted.
 func TestHyprlandDiscoveryHonorsDeadlineAndRetries(t *testing.T) {
-	dir, err := os.MkdirTemp(filepath.Join(scratch, "run"), "hypr-")
+	// Nix's TMPDIR (and the package's scratch home below it) can be too
+	// long for Unix socket addresses. Only the fake runtime sockets need
+	// a short path, in a new private directory owned by this test.
+	dir, err := os.MkdirTemp("/tmp", "beam-hypr-")
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer os.RemoveAll(dir)
+	t.Cleanup(func() {
+		if err := os.RemoveAll(dir); err != nil {
+			t.Error(err)
+		}
+	})
 	t.Setenv("XDG_RUNTIME_DIR", dir)
 	for _, name := range []string{"first", "second"} {
 		path := filepath.Join(dir, "hypr", name, ".socket.sock")

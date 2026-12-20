@@ -9,6 +9,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -1000,16 +1001,23 @@ func TestAPortInUse(t *testing.T) {
 	}
 }
 
-// What ss lists counts only when the port can't be had.
-func TestBusy(t *testing.T) {
-	l, err := net.Listen("tcp4", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
+func busyOutgoingFixture(goos string) bool { return goos == "linux" }
+
+func TestBusyOutgoingFixtureIsLinuxSpecific(t *testing.T) {
+	for _, tc := range []struct {
+		goos string
+		want bool
+	}{{"linux", true}, {"darwin", false}} {
+		if got := busyOutgoingFixture(tc.goos); got != tc.want {
+			t.Errorf("%s outgoing source-port fixture: %v, want %v", tc.goos, got, tc.want)
+		}
 	}
-	defer l.Close()
-	// A program's connection out, from a port that it and Busy's others (-5, +1, +21) are free
-	// on. Below the range connections out are given ports from, so no other program's can be
-	// there, also when it has just ended (TIME-WAIT holds a port for a minute)
+}
+
+// Choose a base whose four Sunshine ports can all be had. Below the
+// ephemeral range, connections out don't normally claim these ports.
+func freeBusyPort(t *testing.T) int {
+	t.Helper()
 	port := 0
 	for p := 20005; p < 32000 && port == 0; p += 30 {
 		port = p
@@ -1024,6 +1032,61 @@ func TestBusy(t *testing.T) {
 	if port == 0 {
 		t.Skip("no free ports for it")
 	}
+	return port
+}
+
+// What ss lists counts only when the port can't be had. An occupied
+// loopback listener conflicts with the probe on both Linux and Darwin.
+func TestBusy(t *testing.T) {
+	port := freeBusyPort(t)
+	l, err := net.Listen("tcp4", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	for _, tc := range []struct {
+		name, response, who string
+	}{
+		{"named program", `LISTEN 0 0 127.0.0.1:1 0.0.0.0:* users:(("fire fox",pid=7,fd=4),("other",pid=8,fd=4))`, "fire fox"},
+		{"unknown program", `LISTEN 0 0 127.0.0.1:1 0.0.0.0:*`, "another program"},
+		{"ss fails", "FAIL", "another program"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ran := says(t, "ss -tanpH="+tc.response)
+			want := "port " + strconv.Itoa(port) + ", which Sunshine needs, is in use by " + tc.who
+			if got := (SunshineUnit{}).Busy(context.Background(), port); got != want {
+				t.Errorf("says %q, want %q", got, want)
+			}
+			if got := ran(); !slices.Equal(got, []string{"ss -tanpH sport = :" + strconv.Itoa(port) + " [ ]"}) {
+				t.Errorf("ss ran with %v", got)
+			}
+		})
+	}
+	if err := l.Close(); err != nil {
+		t.Fatal(err)
+	}
+	ran := says(t, "ss -tanpH=LISTEN")
+	if got := (SunshineUnit{}).Busy(context.Background(), port); got != "" {
+		t.Errorf("a closed listener: %q", got)
+	}
+	if got := ran(); !slices.Equal(got, []string{""}) {
+		t.Errorf("ss ran for a free port: %v", got)
+	}
+}
+
+// Linux's outgoing connection also occupies its source port for the
+// bind probe. Darwin can bind a listener to that port while connected.
+func TestBusyOutgoingConnection(t *testing.T) {
+	if !busyOutgoingFixture(runtime.GOOS) {
+		t.Skip("outgoing source-port bind conflict is Linux-specific")
+	}
+	l, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	// Keep the established-connection and TIME-WAIT checks on Linux.
+	port := freeBusyPort(t)
 	d := net.Dialer{LocalAddr: &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: port}}
 	c, err := d.Dial("tcp4", l.Addr().String())
 	if err != nil {
