@@ -88,8 +88,8 @@ run_child() {
   local directory=$1 child='' pending=0 interrupted=0 status=0 monitor=0 control group
   shift
   control=$(mktemp -d "$bootstrap/child.XXXXXX") || return 1
-  if ! command -v ps >/dev/null || ! command -v sleep >/dev/null; then
-    echo "install.sh: supervising the compiler requires ps and sleep" >&2
+  if ! command -v sleep >/dev/null; then
+    echo "install.sh: supervising the compiler requires sleep" >&2
     return 1
   fi
   mkfifo "$control/events" || return 1
@@ -140,6 +140,13 @@ run_child() {
         done
         [[ -e $control/ready ]] || exit 0
         kill -s "$event" 0
+        # Minimal installations may not have ps. Without a snapshot, give
+        # workers the full bounded grace period before stopping our own group.
+        if ! command -v ps >/dev/null; then
+          remaining=$((deadline - SECONDS))
+          if (( remaining > 0 )); then sleep "$remaining" || :; fi
+          kill -KILL 0
+        fi
         read -r watcher < "$control/watcher" || kill -KILL 0
         while (( SECONDS < deadline )); do
           # Keep ps itself bounded by the same deadline, including a stalled

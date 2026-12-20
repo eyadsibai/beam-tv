@@ -369,6 +369,8 @@ func TestBootstrapParentSignalWaitsForChild(t *testing.T) {
 		{name: "ps-failure-bounded", mode: "leader", sig: syscall.SIGTERM, ignore: true, psMode: "fail"},
 		{name: "ps-hang-bounded", mode: "leader", sig: syscall.SIGTERM, ignore: true, psMode: "hang"},
 		{name: "ps-malformed-keeps-grace", mode: "leader", sig: syscall.SIGTERM, psMode: "malformed"},
+		{name: "ps-absent-keeps-grace", mode: "leader", sig: syscall.SIGTERM, psMode: "absent"},
+		{name: "ps-absent-bounded", mode: "leader", sig: syscall.SIGTERM, ignore: true, psMode: "absent"},
 		{name: "non-notifying-compiler-and-worker", sig: syscall.SIGINT, defaultWorker: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -377,15 +379,17 @@ func TestBootstrapParentSignalWaitsForChild(t *testing.T) {
 			tools := bootstrapFixtureTools(t, root, "mktemp", "mkfifo", "ps", "sleep")
 			realPS := ""
 			if tc.psMode != "" {
+				if err := os.Remove(filepath.Join(tools, "ps")); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tc.psMode != "" && tc.psMode != "absent" {
 				realPS, err = exec.LookPath("ps")
 				if err != nil {
 					t.Fatal(err)
 				}
 				sh, err := exec.LookPath("sh")
 				if err != nil {
-					t.Fatal(err)
-				}
-				if err := os.Remove(filepath.Join(tools, "ps")); err != nil {
 					t.Fatal(err)
 				}
 				writeFile(t, filepath.Join(tools, "ps"), "#!"+sh+"\n"+`if [ "$1" = -ax ]; then
@@ -517,6 +521,15 @@ exec "$REAL_PS" "$@"
 					t.Errorf("wrapper dumped its supervisor job: %q", data)
 				}
 			}
+			if tc.psMode == "absent" {
+				data, err := os.ReadFile(diagnostic.Name())
+				if err != nil {
+					t.Fatal(err)
+				}
+				if strings.Contains(string(data), "ps: command not found") {
+					t.Errorf("missing snapshot tool was invoked: %q", data)
+				}
+			}
 			if tc.psMode == "hang" {
 				data, err := os.ReadFile(filepath.Join(root, "ps.receipt"))
 				if err != nil {
@@ -614,10 +627,24 @@ func TestBootstrapLeavesDetachedGroupsAlone(t *testing.T) {
 		t.Fatal(err)
 	}
 	script := bootstrapFunction(t, bootstrapSource(t), "run_child") + "\nrun_child \"$directory\" \"$child_tool\" '-test.run=^TestBootstrapSignalFixture$'"
-	for _, mode := range []string{"leader-detached", "leader-detached-normal"} {
-		t.Run(mode, func(t *testing.T) {
+	for _, tc := range []struct {
+		name, mode string
+		noPS       bool
+	}{
+		{name: "leader-detached", mode: "leader-detached"},
+		{name: "leader-detached-normal", mode: "leader-detached-normal"},
+		{name: "leader-detached-no-ps", mode: "leader-detached", noPS: true},
+		{name: "leader-detached-normal-no-ps", mode: "leader-detached-normal", noPS: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			mode := tc.mode
 			root := t.TempDir()
 			tools := bootstrapFixtureTools(t, root, "mktemp", "mkfifo", "ps", "sleep")
+			if tc.noPS {
+				if err := os.Remove(filepath.Join(tools, "ps")); err != nil {
+					t.Fatal(err)
+				}
+			}
 			pid := 0
 			defer func() {
 				writeFile(t, filepath.Join(root, "release"), "release\n", 0o600)
