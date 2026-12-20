@@ -165,6 +165,44 @@ func peekReapFixture(t *testing.T, role, dir string) {
 	}
 }
 
+// Wait4 with WUNTRACED and without WCONTINUED reports a stop as 0x7f
+// with its signal in the next byte. Go's BSD WaitStatus.Stopped rejects
+// the SIGSTOP encoding because Darwin also uses it for continuation.
+// The fixture has not continued the child and did not request those
+// events, so require the exact SIGSTOP status on both platforms.
+func peekViewerStopStatus(status syscall.WaitStatus, signal syscall.Signal) bool {
+	return status == (syscall.WaitStatus(signal)<<8 | 0x7f)
+}
+
+func TestPeekViewerStopStatus(t *testing.T) {
+	// Wait4 requests WUNTRACED only, never WCONTINUED. The Darwin
+	// continuation encoding aliases the stop status, so this test only
+	// classifies statuses within that wait protocol.
+	for _, tc := range []struct {
+		name   string
+		status syscall.WaitStatus
+		signal syscall.Signal
+		want   bool
+	}{
+		{"Darwin observed SIGSTOP", 0x117f, 17, true},
+		{"Linux SIGSTOP", 0x137f, 19, true},
+		{"Darwin different stop signal", 0x127f, 17, false},
+		{"Linux different stop signal", 0x147f, 19, false},
+		{"Linux continued", 0xffff, 19, false},
+		{"normal exit", 0, 19, false},
+		{"nonzero exit", 0x0500, 19, false},
+		{"terminated by signal", 15, 19, false},
+		{"core dump", 0x8b, 19, false},
+		{"different extended status", 0x0100137f, 19, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := peekViewerStopStatus(tc.status, tc.signal); got != tc.want {
+				t.Errorf("raw status %#x with SIGSTOP %d: got %t, want %t", tc.status, tc.signal, got, tc.want)
+			}
+		})
+	}
+}
+
 // Observe both an immediate exit and a stopped child. On Darwin waitid can
 // report a stop as an exit, so the observer uses NOTE_EXIT instead.
 func TestPeekViewerObserverOnlyReportsExit(t *testing.T) {
@@ -201,7 +239,7 @@ func TestPeekViewerObserverOnlyReportsExit(t *testing.T) {
 						break
 					}
 				}
-				if err != nil || pid != viewer.Process.Pid || !status.Stopped() {
+				if err != nil || pid != viewer.Process.Pid || !peekViewerStopStatus(status, syscall.SIGSTOP) {
 					// An unexpected exit event could already have reaped the
 					// subprocess here. Never signal that number afterward.
 					if pid == viewer.Process.Pid && (status.Exited() || status.Signaled()) {
