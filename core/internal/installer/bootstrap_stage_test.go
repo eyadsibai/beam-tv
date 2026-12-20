@@ -208,7 +208,7 @@ func TestBootstrapSelectsMatchingPendingCapability(t *testing.T) {
 func fixtureBootstrapHandoff(t *testing.T, f *fixture, caller, tmp, fail string) (stage, build, launch string, code int, diagnostic string) {
 	t.Helper()
 	tools := filepath.Join(filepath.Dir(f.src), "tools")
-	for _, name := range []string{"mkdir", "mktemp", "rm", "chmod", "cat", "find", "mkfifo", "ps", "sleep"} {
+	for _, name := range []string{"mkdir", "mktemp", "rm", "chmod", "cat", "find", "mkfifo", "sleep"} {
 		path, err := exec.LookPath(name)
 		if err != nil {
 			t.Fatal(err)

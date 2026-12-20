@@ -213,6 +213,9 @@ func TestNativeInstallerProcessWitnessRejectsIncompleteOutput(t *testing.T) {
 		"TestOSCommandsPreservesCombinedAndDirectOutput",
 	}
 	tools := packagingTools(t, "bash", "tee", "grep")
+	// The hosted process witness must use real ps. Simulate its presence for
+	// the source guard tests without depending on the Nix build environment.
+	testFile(t, filepath.Join(tools, "ps"), "#!"+filepath.Join(tools, "bash")+"\nexit 0\n", 0o700)
 	selector := "^(" + strings.Join(roots, "|") + ")$"
 	testFile(t, filepath.Join(tools, "go"), "#!"+filepath.Join(tools, "bash")+"\n"+
 		"[ \"$*\" = 'test -race -count=1 -v ./internal/installer -run "+selector+"' ] || exit 64\n"+`
@@ -255,4 +258,18 @@ fi
 			}
 		})
 	}
+	t.Run("missing-ps", func(t *testing.T) {
+		if err := os.Remove(filepath.Join(tools, "ps")); err != nil {
+			t.Fatal(err)
+		}
+		root := t.TempDir()
+		got := runPackaging(t, root, tools, []string{"RUNNER_TEMP=" + root, "FIXTURE_RESULT=ok"}, false, "-e", "-c", script)
+		if got.code != 1 || !strings.Contains(got.out+got.err, "requires real ps") {
+			t.Errorf("missing ps: exit %d, stdout %q; stderr %q", got.code, got.out, got.err)
+		}
+		log, err := os.ReadFile(filepath.Join(root, "installer-processes.log"))
+		if err != nil || !strings.Contains(string(log), "requires real ps") || strings.Contains(string(log), "--- PASS:") {
+			t.Errorf("missing ps retained log %q, %v", log, err)
+		}
+	})
 }

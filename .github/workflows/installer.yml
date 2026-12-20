@@ -114,6 +114,10 @@ jobs:
         run: |
           set -o pipefail
           log="$RUNNER_TEMP/installer-processes.log"
+          if ! command -v ps >/dev/null; then
+            echo "::error::Native process regression witness requires real ps" | tee "$log"
+            exit 1
+          fi
           roots=(
             TestBootstrapParentSignalWaitsForChild
             TestBootstrapCancellationBeforeGroupLaunch

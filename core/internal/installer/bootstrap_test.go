@@ -174,7 +174,7 @@ func TestBootstrapCompilerFailureAndAtomicOldBinary(t *testing.T) {
 printf 'dummy bootstrap\n' > "$4"
 if [ "$FAIL_BUILD" = 1 ]; then printf 'dummy compiler failure\n' >&2; exit 7; fi
 `, 0o755)
-	bootstrapFixtureTools(t, filepath.Dir(f.src), "mktemp", "mkfifo", "ps", "sleep")
+	bootstrapFixtureTools(t, filepath.Dir(f.src), "mktemp", "mkfifo", "sleep")
 	source := bootstrapSource(t)
 	script := bootstrapFunction(t, source, "build_failed") + bootstrapFunction(t, source, "run_child") + bootstrapFunction(t, source, "build_installer") + "\nbuild_installer"
 	beam := f.srcPath(beamRel)
@@ -323,6 +323,11 @@ func bootstrapFixtureTools(t *testing.T, root string, names ...string) string {
 	tools := filepath.Join(root, "tools")
 	for _, name := range names {
 		path, err := exec.LookPath(name)
+		// The real snapshot utility is optional at runtime. Hermetic package
+		// checks without ps exercise the bounded no-snapshot fallback.
+		if name == "ps" && errors.Is(err, exec.ErrNotFound) {
+			continue
+		}
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -377,30 +382,23 @@ func TestBootstrapParentSignalWaitsForChild(t *testing.T) {
 			root := t.TempDir()
 			ready, cleaned, release := filepath.Join(root, "ready"), filepath.Join(root, "cleaned"), filepath.Join(root, "release")
 			tools := bootstrapFixtureTools(t, root, "mktemp", "mkfifo", "ps", "sleep")
-			realPS := ""
 			if tc.psMode != "" {
-				if err := os.Remove(filepath.Join(tools, "ps")); err != nil {
+				if err := os.Remove(filepath.Join(tools, "ps")); err != nil && !os.IsNotExist(err) {
 					t.Fatal(err)
 				}
 			}
 			if tc.psMode != "" && tc.psMode != "absent" {
-				realPS, err = exec.LookPath("ps")
-				if err != nil {
-					t.Fatal(err)
-				}
 				sh, err := exec.LookPath("sh")
 				if err != nil {
 					t.Fatal(err)
 				}
-				writeFile(t, filepath.Join(tools, "ps"), "#!"+sh+"\n"+`if [ "$1" = -ax ]; then
-  [ "$PS_MODE" != fail ] || exit 7
-  if [ "$PS_MODE" = malformed ]; then printf '1 0 S\n'; exit 0; fi
-  printf '%s\n' "$$" > "$PS_RECEIPT"
-  n=0
-  while [ "$n" -lt 120 ]; do sleep 0.1; n=$((n + 1)); done
-  exit 7
-fi
-exec "$REAL_PS" "$@"
+				writeFile(t, filepath.Join(tools, "ps"), "#!"+sh+"\n"+`[ "$*" = '-ax -o pid= -o pgid= -o stat=' ] || exit 64
+[ "$PS_MODE" != fail ] || exit 7
+if [ "$PS_MODE" = malformed ]; then printf '1 0 S\n'; exit 0; fi
+printf '%s\n' "$$" > "$PS_RECEIPT"
+n=0
+while [ "$n" -lt 120 ]; do sleep 0.1; n=$((n + 1)); done
+exit 7
 `, 0o755)
 			}
 			workerPID := 0
@@ -416,7 +414,7 @@ exec "$REAL_PS" "$@"
 			cmd.Env = []string{"PATH=" + tools, "HOME=" + root, "bootstrap=" + root, "directory=" + root, "child_tool=" + testExecutable(t),
 				bootstrapSignalFixture + "=" + tc.mode, "BEAM_BOOTSTRAP_SIGNAL_ROOT=" + root,
 				"BEAM_INSTALLER_EXIT_ZERO=" + tc.returnZero, "BEAM_INSTALLER_RECEIPT=" + ready, "BEAM_INSTALLER_CLEANED=" + cleaned, "BEAM_INSTALLER_RELEASE=" + release,
-				"REAL_PS=" + realPS, "PS_MODE=" + tc.psMode, "PS_RECEIPT=" + filepath.Join(root, "ps.receipt")}
+				"PS_MODE=" + tc.psMode, "PS_RECEIPT=" + filepath.Join(root, "ps.receipt")}
 			if tc.defaultWorker {
 				cmd.Env = append(cmd.Env, helperMode+"=group-parent")
 			}
@@ -641,7 +639,7 @@ func TestBootstrapLeavesDetachedGroupsAlone(t *testing.T) {
 			root := t.TempDir()
 			tools := bootstrapFixtureTools(t, root, "mktemp", "mkfifo", "ps", "sleep")
 			if tc.noPS {
-				if err := os.Remove(filepath.Join(tools, "ps")); err != nil {
+				if err := os.Remove(filepath.Join(tools, "ps")); err != nil && !os.IsNotExist(err) {
 					t.Fatal(err)
 				}
 			}
