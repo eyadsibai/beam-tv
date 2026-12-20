@@ -20,13 +20,39 @@ permissions:
   contents: write
 
 jobs:
+  # Require the Linux CI jobs on this tag before attaching anything.
+  linux-ci:
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+          fetch-depth: 0
+      - name: Require successful Linux CI on the tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          target=$(git rev-parse HEAD)
+          if ! git cat-file -e "$GITHUB_WORKFLOW_SHA^{commit}"; then
+            git fetch --no-tags origin "$GITHUB_WORKFLOW_SHA"
+          fi
+          checker=$(mktemp "$RUNNER_TEMP/beam-linux-check.XXXXXX")
+          trap 'rm -f -- "$checker"' EXIT
+          git show "$GITHUB_WORKFLOW_SHA:.github/linux-check.sh" > "$checker"
+          bash "$checker" "$target" "$TAG"
+
   # Each tag's release runs on its own: a later tag never cancels or replaces it.
-  release:
+  macos:
     runs-on: macos-latest
     permissions:
       actions: read
-      contents: write
-    concurrency: release-${{ inputs.tag || github.ref_name }}
+      contents: read
+    concurrency: macos-release-${{ inputs.tag || github.ref_name }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -53,33 +79,47 @@ jobs:
           macos/build-app.sh
           cd macos/build && ditto -c -k --keepParent Beam.app Beam-macOS.zip
 
-      - name: Release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ inputs.tag || github.ref_name }}
-        run: |
-          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "Beam ${TAG#v}" --generate-notes
-          gh release upload "$TAG" macos/build/Beam-macOS.zip --clobber
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-macos
+          path: macos/build/Beam-macOS.zip
+          if-no-files-found: error
 
-  # beam for Linux, built once here and attached, so beam-tv-bin installs it as is
+  # Both architectures test their actual release binary on a native runner.
   linux:
-    needs: release
-    runs-on: ubuntu-latest
-    concurrency: linux-${{ inputs.tag || github.ref_name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+    concurrency: linux-${{ matrix.arch }}-${{ inputs.tag || github.ref_name }}
+    env:
+      ARCH: ${{ matrix.arch }}
+      BEAM_NO_DISCOVERY: "1"
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.tag || github.ref }}
       - uses: actions/setup-go@v5
         with:
-          go-version: stable   # a patched Go (go.mod's go line is only the minimum, 1.24.0)
+          go-version: '1.27.5'
           cache: false
-      - name: Build and attach beam
+      - name: Prepare sealed native contract tools
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          sudo sysctl -w net.ipv4.ip_local_reserved_ports=47984,47989,47990,48010
+          .github/apt-install.sh --no-install-recommends dbus-daemon ffmpeg fish zsh iproute2 jq openssl lsof
+      - name: Build, test and smoke-test the release binary
         env:
-          GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag || github.ref_name }}
         run: |
-          # A manual rerun of an older tag still uses that tag's layout and asset names.
+          # A manual rerun of an older tag uses that tag's layout and asset name.
           if [ -d core/cmd/beam ]; then
             program=beam
           elif [ -d core/cmd/beam-core ]; then
@@ -89,16 +129,65 @@ jobs:
             exit 1
           fi
           mkdir dist
-          for arch in amd64 arm64; do
-            (cd core && CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath -ldflags='-s -w' \
-              -o "../dist/$program-linux-$arch" "./cmd/$program")
-          done
-          (cd dist && sha256sum "$program"-linux-* > SHA256SUMS && cat SHA256SUMS)
-          gh release upload "$TAG" dist/* --clobber
+          (cd core && CGO_ENABLED=0 GOOS=linux GOARCH=$ARCH go build -trimpath              -ldflags="-s -w -X github.com/eyadsibai/beam-tv/core/internal/version.release=${TAG#v}"              -o "../dist/$program-linux-$ARCH" "./cmd/$program")
+          if [ "$program" = beam ]; then
+            stage=$(mktemp -d "$RUNNER_TEMP/beam-release.XXXXXX")
+            trap 'rm -rf -- "$stage"' EXIT
+            bash packaging/aur/install-files.sh "$stage" "$PWD/dist/$program-linux-$ARCH" beam-tv-bin
+            testbin="$stage/usr/lib/beam-tv/bin/beam"
+            cmp "$testbin" "dist/$program-linux-$ARCH"
+            BEAM_BIN="$testbin" BEAM_CONTRACT_STRICT=1 BEAM_TEST_OWN_NETWORK=1               go -C core test -timeout 25m -count=1 -v ./internal/contract/...
+            bash packaging/aur/check-files.sh "$stage"
+            cmp "$testbin" "dist/$program-linux-$ARCH"
+          else
+            # The historical beam-core has its own invocation name.
+            ln -s "$PWD/dist/$program-linux-$ARCH" "$RUNNER_TEMP/beam-core"
+            "$RUNNER_TEMP/beam-core" --help
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-linux-${{ matrix.arch }}
+          path: dist/*
+          if-no-files-found: error
+
+  # Only create a draft release after the verified binaries and app have been
+  # uploaded as workflow artifacts. Publish once all assets are attached.
+  release:
+    needs: [linux-ci, linux, macos]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency: release-${{ inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          path: dist
+          merge-multiple: true
+      - name: Publish verified release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          cd dist
+          if [ -f beam-linux-amd64 ]; then program=beam; else program=beam-core; fi
+          test -s "$program-linux-amd64"
+          test -s "$program-linux-arm64"
+          test -s Beam-macOS.zip
+          sha256sum "$program-linux-amd64" "$program-linux-arm64" Beam-macOS.zip > SHA256SUMS
+          sha256sum -c SHA256SUMS
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --verify-tag --draft --title "Beam ${TAG#v}" --generate-notes
+          fi
+          gh release upload "$TAG" "$program-linux-amd64" "$program-linux-arm64" Beam-macOS.zip SHA256SUMS --clobber
+          if [ "$(gh release view "$TAG" --json isDraft --jq '.isDraft')" = true ]; then
+            gh release edit "$TAG" --draft=false
+          fi
 
   # The AUR's beam-tv and beam-tv-bin follow the latest release, as the tap does
   aur:
-    needs: linux
+    needs: release
     runs-on: ubuntu-latest
     container:
       image: archlinux:base-devel

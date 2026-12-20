@@ -3,6 +3,7 @@ name: CI
 on:
   push:
     branches: [main]
+    tags: ["v*"]
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]  # a draft runs no macOS jobs until it's ready
   schedule:
@@ -73,7 +74,7 @@ jobs:
       # install.sh builds beam with it
       - uses: actions/setup-go@v5
         with:
-          go-version: stable   # a patched Go (go.mod's go line is only the minimum, 1.24.0)
+          go-version: '1.27.5'
           cache: false
 
       - name: Repository requires no Python
@@ -81,13 +82,16 @@ jobs:
           test -e .git
           go -C core test -count=1 ./internal/ci -run '^(TestRepositoryHasNoPython|TestNoPythonGuardFixtures)$'
 
+      - name: Go test discovery guard
+        run: go -C core test -count=1 ./internal/ci -run '^(TestEveryGoTestPackageDisablesDiscovery|TestDiscoveryGuardFixtures)$'
+
       - name: Shellcheck
         run: |
           archive="$RUNNER_TEMP/shellcheck-v0.11.0.linux.x86_64.tar.xz"
           curl -fsSL --retry 3 -o "$archive" https://github.com/koalaman/shellcheck/releases/download/v0.11.0/shellcheck-v0.11.0.linux.x86_64.tar.xz
           printf '%s  %s\n' 8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198 "$archive" | sha256sum -c -
           tar -xJf "$archive" -C "$RUNNER_TEMP" shellcheck-v0.11.0/shellcheck
-          "$RUNNER_TEMP/shellcheck-v0.11.0/shellcheck" scripts/tv-emulator tests/e2e/run scripts/distro-check install.sh packaging/aur/install-files.sh packaging/aur/check-files.sh .local/share/bash-completion/completions/beam tests/stubs/beam-core tests/own-network.sh .github/ci-plan.sh .github/apt-install.sh
+          "$RUNNER_TEMP/shellcheck-v0.11.0/shellcheck" scripts/tv-emulator tests/e2e/run scripts/distro-check install.sh packaging/aur/install-files.sh packaging/aur/check-files.sh .local/share/bash-completion/completions/beam tests/stubs/beam-core tests/own-network.sh .github/ci-plan.sh .github/apt-install.sh .github/linux-check.sh
 
       # Quickshell's modules aren't available here, so qmllint can't resolve types;
       # qmlformat still parses every file and fails on syntax errors.
@@ -160,7 +164,7 @@ jobs:
 
       - uses: actions/setup-go@v5
         with:
-          go-version-file: core/go.mod
+          go-version: '1.27.5'
           cache: false
 
       - name: Build beam, as the releases are
@@ -225,7 +229,7 @@ jobs:
   # passes, as its macos does (below): marking it ready starts a new run, whose test is the one
   # that counts, and the required test waits for it.
   test:
-    needs: [plan, checks, go, contract-go, contract-one-loopback]
+    needs: [plan, checks, go, contract-go, contract-one-loopback, e2e, distros]
     name: ${{ github.event.pull_request.draft && 'test (the contract suites run once this is ready for review)' || 'test' }}
     if: always()
     runs-on: ubuntu-latest
@@ -235,6 +239,9 @@ jobs:
           ALWAYS: ${{ needs.plan.result }} ${{ needs.checks.result }}
           CODE: ${{ needs.plan.outputs.code }}
           FULL: ${{ needs.plan.outputs.full }}
+          PKG: ${{ needs.plan.outputs.pkg }}
+          END_TO_END: ${{ needs.e2e.result }}
+          DISTROS: ${{ needs.distros.result }}
           DRAFT: ${{ needs.plan.outputs.draft }}
           EVENT_DRAFT: ${{ github.event.pull_request.draft }}
           GO: ${{ needs.go.result }}
@@ -242,7 +249,7 @@ jobs:
           LOOPBACK: ${{ needs.contract-one-loopback.result }}
         run: |
           echo "plan, checks: $ALWAYS; go: $GO, contract-one-loopback: $LOOPBACK (planned: $CODE);" \
-            "contract-go: $CONTRACT (planned: $FULL)"
+            "contract-go: $CONTRACT, e2e: $END_TO_END (planned: $FULL); distros: $DISTROS (planned: $PKG)"
           for r in $ALWAYS; do [ "$r" = success ] || exit 1; done
           case $DRAFT in
             true) [ "$EVENT_DRAFT" = true ] || exit 1
@@ -250,7 +257,7 @@ jobs:
             false) ;;
             *) exit 1 ;;
           esac
-          for pair in "$GO:$CODE" "$LOOPBACK:$CODE" "$CONTRACT:$FULL"; do
+          for pair in "$GO:$CODE" "$LOOPBACK:$CODE" "$CONTRACT:$FULL" "$END_TO_END:$FULL" "$DISTROS:$PKG"; do
             case ${pair#*:} in true) want=success ;; false) want=skipped ;; *) exit 1 ;; esac
             [ "${pair%%:*}" = "$want" ] || exit 1
           done
@@ -269,7 +276,7 @@ jobs:
 
       - uses: actions/setup-go@v5
         with:
-          go-version: stable   # a patched Go (go.mod's go line is only the minimum, 1.24.0)
+          go-version: '1.27.5'
           cache: false
 
       # ffmpeg makes the clip that's cast, yt-dlp reads the link; unprivileged namespaces for tests/e2e/run
@@ -293,7 +300,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version-file: core/go.mod   # go.mod's minimum: the Go Beam says it builds with
+          go-version: '1.27.5'
           cache: false
       - name: gofmt
         working-directory: core
@@ -335,7 +342,7 @@ jobs:
       - name: go test
         working-directory: core
         # -race: some tests (the YouTube lounge's lock) catch their bug only with it; ~15 s more
-        run: BEAM_CONTRACT_STRICT=1 BEAM_TEST_OWN_NETWORK=1 go test -race -count=1 ./...
+        run: BEAM_CONTRACT_STRICT=1 BEAM_TEST_OWN_NETWORK=1 go test -timeout 25m -race -count=1 ./...
       - name: Proxy DNS lookup in the Linux release build
         working-directory: core
         run: CGO_ENABLED=0 go test ./internal/caster -run '^TestProxyDNSWithGetent$' -v
@@ -359,7 +366,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version-file: core/go.mod
+          go-version: '1.27.5'
           cache: false
       # What go's contract tests need: a network of their own, Sunshine's ports kept free (they
       # reserve them again in their network), and a session bus for the media keys' (go, above,
@@ -514,7 +521,7 @@ jobs:
 
       - uses: actions/setup-go@v5
         with:
-          go-version: stable   # a patched Go (go.mod's go line is only the minimum, 1.24.0)
+          go-version: '1.27.5'
           cache: false
 
       - name: Bash 4+ and jq
@@ -623,7 +630,7 @@ jobs:
 
       - uses: actions/setup-go@v5
         with:
-          go-version-file: core/go.mod
+          go-version: '1.27.5'
           cache: false
 
       - name: Bash 4+ and jq

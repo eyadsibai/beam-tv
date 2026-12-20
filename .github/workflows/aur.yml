@@ -1,24 +1,14 @@
 name: AUR
 
 # Checks that the AUR packages (beam-tv-bin and beam-tv) build from this checkout, as if it
-# were a release. The release workflow (release.yml) builds and pushes them for each tag.
+# were a release. The full core tests and package installer read across the tree;
+# all changes trigger this check so new inputs cannot silently escape it.
+# The release workflow (release.yml) builds and pushes them for each tag.
 
 on:
   push:
     branches: [main]
-    paths:
-      - "packaging/aur/**"
-      - "core/cmd/beam/**"
-      - ".local/bin/**"
-      - ".github/workflows/aur.yml"
-      - ".github/workflows/release.yml"
   pull_request:
-    paths:
-      - "packaging/aur/**"
-      - "core/cmd/beam/**"
-      - ".local/bin/**"
-      - ".github/workflows/aur.yml"
-      - ".github/workflows/release.yml"
   workflow_dispatch:
 
 permissions:

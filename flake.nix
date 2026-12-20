@@ -60,7 +60,7 @@
       # subtitles) without ffplay's GUI libraries. yt-dlp is optional and found on the user's PATH.
       package = { lib, stdenvNoCC, makeBinaryWrapper, bashInteractive, jq, ffmpeg-headless, gitMinimal, nodejs, fish, zsh
                 , coreutils, iproute2, openssl, procps, util-linux, beam-core
-                , go, dbus }:
+                , go, dbus, glibc ? null }:
         stdenvNoCC.mkDerivation {
           pname = "beam-tv";
           inherit version;
@@ -128,7 +128,7 @@
               [ "$t" = beam ] || ln -s beam $lib/bin/$t
               makeWrapper "$lib/bin/$t" "$out/bin/$t" \
                 --prefix PATH : $out/bin:${lib.makeBinPath [ ffmpeg-headless ]} \
-                --suffix PATH : ${lib.makeBinPath [ coreutils ]}
+                --suffix PATH : ${lib.makeBinPath ([ coreutils ] ++ lib.optionals stdenvNoCC.hostPlatform.isLinux [ glibc.bin ])}
             done
 
             # Tab completion (bash-completion loads a file per command, so each links to beam's)
@@ -158,6 +158,17 @@
             ''}
 
             runHook postInstall
+          '';
+
+          doInstallCheck = stdenvNoCC.hostPlatform.isLinux;
+          installCheckPhase = lib.optionalString stdenvNoCC.hostPlatform.isLinux ''
+            runHook preInstallCheck
+            test -x ${glibc.bin}/bin/getent
+            # makeBinaryWrapper embeds the actual suffix in the executable.
+            grep -aFq ${glibc.bin}/bin "$out/bin/beam"
+            # Exercise the libc NSS lookup without discovering anything on the LAN.
+            ${glibc.bin}/bin/getent hosts localhost >/dev/null
+            runHook postInstallCheck
           '';
 
           meta = {
