@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	acceptance "github.com/eyadsibai/beam-tv/core/internal/e2e"
 )
 
 type Lookup func(string) string
@@ -30,12 +32,14 @@ type Intent struct {
 	generic  bool
 	optional genericOptions
 	lateBoot time.Duration
+	run      *regexp.Regexp // BEAM_E2E_RUN: the journeys to run, by name (nil: all)
 }
 
 type genericOptions struct {
 	screenshot    bool
 	publicYouTube bool
 	devmode       bool
+	fourK         bool // BEAM_E2E_4K: the heavy converted 4K60 cast, of a public video
 }
 
 var speakerName = regexp.MustCompile(`^[a-z0-9_]+$`)
@@ -79,6 +83,7 @@ func ParseIntent(get Lookup) (Intent, error) {
 		{"BEAM_E2E_SCREENSHOT", &optional.screenshot},
 		{"BEAM_E2E_PUBLIC_YOUTUBE", &optional.publicYouTube},
 		{"BEAM_E2E_DEVMODE", &optional.devmode},
+		{"BEAM_E2E_4K", &optional.fourK},
 	} {
 		switch get(flag.name) {
 		case "", "0":
@@ -94,6 +99,9 @@ func ParseIntent(get Lookup) (Intent, error) {
 	if get("BEAM_E2E_SKIP_DEVMODE") == "1" {
 		optional.devmode = false
 	}
+	if optional.fourK && !optional.publicYouTube {
+		return Intent{}, errors.New("BEAM_E2E_4K requires BEAM_E2E_PUBLIC_YOUTUBE=1: it casts a public YouTube video")
+	}
 	if get("BEAM_E2E_NETNS") != "" || get("BEAM_E2E_SIM") != "" {
 		return Intent{}, errors.New("the directed hardware run requires no simulator namespace")
 	}
@@ -104,12 +112,17 @@ func ParseIntent(get Lookup) (Intent, error) {
 	if speaker != "" || generic == "1" {
 		host = strings.TrimSpace(host)
 	}
-	address, err := netip.ParseAddr(host)
-	if err != nil {
-		return Intent{}, errors.New("set BEAM_E2E_HOST to the selected LG's literal address")
+	// Unset, the run tests the first saved LG (firstLG), checked as this is
+	// once the saved profiles have been read.
+	var address netip.Addr
+	if host != "" {
+		var err error
+		if address, err = netip.ParseAddr(host); err != nil {
+			return Intent{}, errors.New("set BEAM_E2E_HOST to the selected LG's literal address, or leave it unset for the first LG in the config")
+		}
 	}
 	artifact := get("BEAM_E2E_BEAM")
-	if !filepath.IsAbs(artifact) || (wake == "1" && !address.Is4()) {
+	if !filepath.IsAbs(artifact) || (wake == "1" && host != "" && !address.Is4()) {
 		if speaker != "" {
 			return Intent{}, errors.New("set an absolute BEAM_E2E_BEAM path for the selected LG and Sonos")
 		}
@@ -118,7 +131,7 @@ func ParseIntent(get Lookup) (Intent, error) {
 		}
 		return Intent{}, errors.New("set the selected LG's IPv4 address and an absolute BEAM_E2E_BEAM path")
 	}
-	if _, ok := literalUnicast(host); !ok {
+	if _, ok := literalUnicast(host); host != "" && !ok {
 		if wake == "1" {
 			return Intent{}, errors.New("the selected LG must have a literal unicast IPv4 address")
 		}
@@ -132,8 +145,12 @@ func ParseIntent(get Lookup) (Intent, error) {
 		}
 		lateBoot = time.Duration(seconds) * time.Second
 	}
+	run, err := journeyPattern(get("BEAM_E2E_RUN"))
+	if err != nil {
+		return Intent{}, err
+	}
 	return Intent{host: host, speaker: speaker, artifact: artifact, valid: true, strict: get("BEAM_CONTRACT_STRICT") != "",
-		wake: wake == "1", generic: generic == "1", optional: optional, lateBoot: lateBoot}, nil
+		wake: wake == "1", generic: generic == "1", optional: optional, lateBoot: lateBoot, run: run}, nil
 }
 
 // Sources are explicit paths to the saved configuration and learned file.
@@ -163,4 +180,40 @@ func SourcePaths(get Lookup) (Sources, error) {
 		return Sources{}, errors.New("the saved settings directories must be absolute")
 	}
 	return Sources{ConfigDir: filepath.Join(config, "beam"), LearnedFile: filepath.Join(state, "beam", "learned")}, nil
+}
+
+var errNoLG = errors.New("no LG TV in the config")
+
+// firstLG is the address of the first saved LG, in the order beam tvs lists
+// them: what a run without BEAM_E2E_HOST tests. It is the literal address in
+// the saved profile, never one looked for on the network.
+func firstLG(profiles acceptance.Profiles, wake bool) (string, error) {
+	for _, name := range profiles.TVOrder {
+		tv := profiles.TVs[name]
+		if tv.Kind != "lg" {
+			continue
+		}
+		address, ok := literalUnicast(tv.Host)
+		switch {
+		case !ok:
+			return "", errors.New("the first LG TV in the config must have a literal unicast address; set BEAM_E2E_HOST")
+		case wake && !address.Is4():
+			return "", errors.New("the first LG TV in the config has no IPv4 address, which Wake-on-LAN needs; set BEAM_E2E_HOST")
+		}
+		return tv.Host, nil
+	}
+	return "", errNoLG
+}
+
+// journeyPattern is BEAM_E2E_RUN, a Go regular expression matched against
+// the journeys' names, as go test -run is (nil: run them all).
+func journeyPattern(text string) (*regexp.Regexp, error) {
+	if text == "" {
+		return nil, nil
+	}
+	pattern, err := regexp.Compile(text)
+	if err != nil {
+		return nil, errors.New("BEAM_E2E_RUN must be a Go regular expression matching journey names: " + err.Error())
+	}
+	return pattern, nil
 }

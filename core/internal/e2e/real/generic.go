@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"image/png"
 	"io"
 	"os"
@@ -21,9 +22,10 @@ func simulatorOnly(reason string) func(context.Context, *runner, io.Writer) erro
 	return func(context.Context, *runner, io.Writer) error { return skipped{reason} }
 }
 
-// The generic real-TV suite retains all 23 legacy journeys. Its power
-// journeys require the same wake opt-in. The three additionally sensitive
-// cases are individually authorized; the four simulator-only cases skip.
+// The generic real-TV suite is the directed journeys and ten more. Its
+// power journeys require the same wake opt-in. The screenshot, public
+// YouTube, 4K, peek and Developer Mode cases are individually authorized;
+// the four simulator-only cases skip.
 var genericJourneys = append(append([]journey{}, directedJourneys...),
 	journey{"power_off_with_quick_start_is_standby", simulatorOnly("whether a real TV has Quick Start+ on is its own setting")},
 	journey{"sleep_timer_turns_the_tv_off", simulatorOnly("this one lets the timer fire")},
@@ -31,6 +33,9 @@ var genericJourneys = append(append([]journey{}, directedJourneys...),
 	journey{"close_youtube_a_phone_cast_to", simulatorOnly("the phone's cast is the test sending DIAL's launch to the simulator")},
 	journey{"screenshot", screenshotJourney},
 	journey{"youtube", publicYouTubeJourney},
+	journey{"cast_a_public_link_to_the_end", castPublicLinkToTheEnd},
+	journey{"cast_a_converted_4k60_link", castConverted4K},
+	journey{"peek_then_ctrl_c", peekThenInterrupt},
 	journey{"devmode_status_is_read_only", developerModeJourney},
 )
 
@@ -95,19 +100,71 @@ func playPublicVideo(ctx context.Context, tv publicVideoTV) error {
 	if err != nil {
 		return err
 	}
-	if before.App == youtubeApp {
-		return skipped{"YouTube is already on screen; closing it cannot restore the previous app"}
+	return offYouTube(ctx, tv, before.App, func(start string) error {
+		if _, err := tv.okWithin(ctx, 120*time.Second, "youtube", publicYouTubeID); err != nil {
+			return err
+		}
+		if err := tv.waitApp(ctx, 30*time.Second, youtubeApp); err != nil {
+			return err
+		}
+		// Beam can't read YouTube's playback state on an LG (status has no
+		// playing for it), so this checks the media keys work and leave
+		// YouTube on screen.
+		for _, key := range []string{"pause", "play"} {
+			if _, err := tv.okWithin(ctx, 90*time.Second, "tv", key); err != nil {
+				return err
+			}
+			now, err := tv.status(ctx)
+			if err != nil {
+				return err
+			}
+			if now.App != youtubeApp {
+				return errors.New("YouTube wasn't on screen after beam tv " + key)
+			}
+		}
+		if _, err := tv.okWithin(ctx, 90*time.Second, "tv", "close", "youtube"); err != nil {
+			return err
+		}
+		if err := tv.waitApp(ctx, 30*time.Second, start); err != nil {
+			return err
+		}
+		// The same through the TV's own command, which plays on the TV only.
+		if _, err := tv.okWithin(ctx, 120*time.Second, "tv", "youtube", publicYouTubeID); err != nil {
+			return err
+		}
+		if err := tv.waitApp(ctx, 30*time.Second, youtubeApp); err != nil {
+			return err
+		}
+		if _, err := tv.okWithin(ctx, 90*time.Second, "tv", "close", "youtube"); err != nil {
+			return err
+		}
+		return tv.waitApp(ctx, 30*time.Second, start)
+	})
+}
+
+// offYouTube runs a journey that opens YouTube from the app it starts on.
+// Closing YouTube goes back to the app Beam opened it over, which the journey
+// checks, so with YouTube already on screen it opens the TV's Web Browser
+// first, and closes it however the journey ends, which goes back to YouTube;
+// the run's restoration checks that. Not the Home screen, which on webOS lies
+// over the app on screen rather than becoming one, nor Live TV or an input,
+// which may show nothing.
+func offYouTube(ctx context.Context, tv publicVideoTV, app string, run func(start string) error) (err error) {
+	if app != youtubeApp {
+		return run(app)
 	}
-	if _, err = tv.okWithin(ctx, 120*time.Second, "tv", "youtube", publicYouTubeID); err != nil {
+	if _, err := tv.okWithin(ctx, 90*time.Second, "tv", "app", browserApp); err != nil {
+		return skipped{"YouTube is on screen and the Web Browser, where this journey would start instead, didn't open"}
+	}
+	defer func() {
+		if _, closeErr := tv.okWithin(ctx, 90*time.Second, "tv", "close", browserApp); closeErr != nil {
+			err = errors.Join(err, fmt.Errorf("closing the Web Browser this journey opened: %w", closeErr))
+		}
+	}()
+	if err = tv.waitApp(ctx, 20*time.Second, browserApp); err != nil {
 		return err
 	}
-	if err = tv.waitApp(ctx, 30*time.Second, youtubeApp); err != nil {
-		return err
-	}
-	if _, err = tv.okWithin(ctx, 90*time.Second, "tv", "close", "youtube"); err != nil {
-		return err
-	}
-	return tv.waitApp(ctx, 30*time.Second, before.App)
+	return run(browserApp)
 }
 
 var devmodeStatus = regexp.MustCompile(`^Developer Mode session: .* remaining\n$`)
