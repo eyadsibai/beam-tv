@@ -21,6 +21,7 @@ func TestMain(m *testing.M) {
 	if name := filepath.Base(os.Args[0]); slices.Contains(Names, name) {
 		os.Exit(Main(name, os.Args[1:]))
 	}
+	os.Setenv("BEAM_NO_DISCOVERY", "1")
 	os.Exit(m.Run())
 }
 

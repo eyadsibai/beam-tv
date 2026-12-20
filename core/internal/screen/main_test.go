@@ -52,6 +52,7 @@ func TestMain(m *testing.M) {
 	if os.Getenv("BEAM_SCREEN_STANDIN") == "1" {
 		os.Exit(standIn(filepath.Base(os.Args[0]), os.Args[1:]))
 	}
+	os.Setenv("BEAM_NO_DISCOVERY", "1")
 	os.Exit(sealedRun(m))
 }
 

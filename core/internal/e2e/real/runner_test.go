@@ -44,6 +44,7 @@ func TestMain(m *testing.M) {
 	if filepath.Base(os.Args[0]) == signalChildName {
 		os.Exit(signalFixtureChild())
 	}
+	os.Setenv("BEAM_NO_DISCOVERY", "1")
 	if os.Getenv(syntheticOptIn) == "1" {
 		os.Setenv("BEAM_E2E_SIM", "1")
 		contract.Main(m, nil)
