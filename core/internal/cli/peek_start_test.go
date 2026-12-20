@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -72,7 +73,21 @@ func TestPeekReportsWhenMpvExitsWithoutListening(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	code, out, errOut := runOn(t, &screenTV{}, func(c *command) int { return c.peek(ctx, nil) })
-	if code != 1 || out != "" || errOut != "lgtv: mpv didn't start\n" {
+	if code != 1 || out != "" || errOut != "lgtv: mpv didn't start; beam peek needs mpv with --input-ipc-client support\n" {
 		t.Errorf("exit %d, stdout %q, stderr %q", code, out, errOut)
+	}
+}
+
+func TestPeekExplainsUnsupportedLifetimeIPC(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "mpv"), []byte("#!/bin/sh\necho 'Error parsing option input-ipc-client (option not found)' >&2\nexit 1\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	code, _, errOut := runOn(t, &screenTV{}, func(c *command) int { return c.peek(ctx, nil) })
+	if code != 1 || !strings.Contains(errOut, "beam peek needs mpv with --input-ipc-client support") {
+		t.Errorf("exit %d, stderr %q", code, errOut)
 	}
 }

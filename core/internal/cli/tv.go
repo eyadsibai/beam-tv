@@ -180,7 +180,10 @@ func parseDLNA(args []string) (op, []string) {
 // tvStatusOnly is beam tv status: the TV's lines only (no sleep timer), exit 1 when it
 // didn't answer them all, as lgtv status.
 func (c *command) tvStatusOnly(ctx context.Context) int {
-	if _, ok := c.tvStatus(ctx, c.stdout, c.stderr); !ok {
+	if _, err := c.tvStatusResult(ctx, c.stdout, c.stderr); err != nil {
+		if c.kind == "dlna" {
+			c.report(c.stderr, "status", err, true)
+		}
 		return 1
 	}
 	return 0

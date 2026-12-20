@@ -12,7 +12,7 @@
       systems = [ "x86_64-linux" "aarch64-linux" "x86_64-darwin" "aarch64-darwin" ];
       nixpkgsFor = system: if system == "x86_64-darwin" then nixpkgs-x86_64-darwin else nixpkgs;
       forAllSystems = f: nixpkgs.lib.genAttrs systems (system: f (nixpkgsFor system).legacyPackages.${system});
-      version = "0-unstable-${nixpkgs.lib.substring 0 8 (self.lastModifiedDate or "19700101")}";
+      version = self.shortRev or (self.dirtyShortRev or "devel");
 
       # The Go program (core/): one program, beam, with compatibility names. Standard library only,
       # so there's nothing to vendor.
@@ -23,7 +23,7 @@
           src = lib.cleanSource ./.;
           modRoot = "core";
           vendorHash = null;
-          ldflags = [ "-s" "-w" ];
+          ldflags = [ "-s" "-w" "-X" "github.com/eyadsibai/beam-tv/core/internal/version.release=${version}" ];
           # Match release builds and their Linux getent resolver fallback.
           env.CGO_ENABLED = "0";
           # The tests' simulated TVs (core/cmd/*-sim): built and tested, not shipped

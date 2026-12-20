@@ -13,10 +13,11 @@ import (
 	"testing"
 )
 
-// head is the bundle's first three lines. The second names the system and what made the
+// head is the bundle's first four lines. The second names the system and what made the
 // bundle; the third, what was replaced (%s: which addresses, and a note when IPv4 ones are kept).
 const head = `# Beam log bundle, \d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}\+0000\n` +
-	`# (Linux|Darwin) \S+, (Python|Go|Beam) \S+\n` +
+	`# (Linux|Darwin) \S+, Go \S+\n` +
+	`# Beam version: \S+\n` +
 	`# Messages redacted again; the home folder is ~; your user name, %s, host names and TV and speaker ` +
 	`names are replaced%s\.\n`
 
@@ -57,7 +58,7 @@ func TestBundle_NamesAndAddressesAreReplaced(t *testing.T) {
 	want := entry(1, "beam", "INFO", "speaker1 at ip1") + entry(2, "beam", "ERROR", "tv1 at ip2 doesn't answer") +
 		entry(3, "cast", "INFO", "crashed in a file at 12:30:45") + entry(4, "web", "INFO", "POST /api/key 200 in 0.01s from ip3") +
 		entry(5, "cast", "WARN", "host1 and ipv6-1; the MAC")
-	if got := past(text, 3); got != want {
+	if got := past(text, 4); got != want {
 		t.Errorf("the bundle's lines are\n%s\nwant\n%s", got, want)
 	}
 }
@@ -132,7 +133,7 @@ func TestBundle_YourNameAndNamesInOtherWords(t *testing.T) {
 	h.with("LOGNAME=pat", "USER=pat").Beam("logs", "--bundle", out).WantMatch(0, `^wrote .*\n$`, "")
 	want := entry(1, "cast", "INFO", "user and patio") + entry(2, "cast", "INFO", "tv2, identity, garden and den-2") +
 		entry(3, "cast", "INFO", "Den in speaker1's search") + "Traceback: the link\n"
-	if got := past(h.read("b.txt"), 4); got != want { // past the head and beam.log.1's line
+	if got := past(h.read("b.txt"), 5); got != want { // past the head and beam.log.1's line
 		t.Errorf("the bundle's lines are\n%s\nwant\n%s", got, want)
 	}
 }

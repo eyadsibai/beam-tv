@@ -177,7 +177,7 @@ func TestBeamSonos(t *testing.T) {
 		{[]string{"-s", "heos:127.0.0.7", "sonos"}, 1, "", "", "beam: 127.0.0.7 is a heos speaker, not a Sonos; beam vol and beam mute work on it\n"},
 		{[]string{"-s", "attic", "sonos", "volume"}, 2, "", "", "beam: no speaker called 'attic' (known: arc, den)\n"},
 		{[]string{"-s", "attic", "status"}, 2, "", "", "beam: no speaker called 'attic' (known: arc, den)\n"},
-		{[]string{"-s", "heos:bad..host", "vol"}, 2, "", "", "beam: not a host name or IP address: 'bad..host\n"},
+		{[]string{"-s", "heos:bad..host", "vol"}, 2, "", "", "beam: not a host name or IP address: 'bad..host'\n"},
 	} {
 		code, out, errs, _ := runBeam(t, c.args...)
 		sent := strings.Join(f.take(), ",")

@@ -706,3 +706,33 @@ func TestTokenField(t *testing.T) {
 		}
 	}
 }
+
+func TestDiagnosticRedaction(t *testing.T) {
+	sandbox(t)
+	for _, tc := range []struct{ input, want string }{
+		{"your config (/home/alice/.config/beam/config) is read-only", "your config is read-only"},
+		{"hardware encoder: h264_vaapi /dev/dri/renderD128", "hardware encoder: h264_vaapi /dev/dri/renderD128"},
+		{"hardware encoder: h264_vaapi /dev/dri/private", "hardware encoder: h264_vaapi a file"},
+		{"hardware encoder: h264_vaapi /dev/dri/renderD128/private", "hardware encoder: h264_vaapi a file"},
+		{"hardware encoder: h264_vaapi /home/alice/renderD128", "hardware encoder: h264_vaapi a file"},
+	} {
+		if got := Redact(tc.input); got != tc.want {
+			t.Errorf("Redact(%q) = %q; want %q", tc.input, got, tc.want)
+		}
+	}
+}
+
+func TestBundleReportsBeamVersion(t *testing.T) {
+	dir := sandbox(t)
+	path, err := Bundle(filepath.Join(dir, "bundle.txt"), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), "# Beam version: ") {
+		t.Errorf("bundle missing Beam version: %s", data)
+	}
+}

@@ -290,3 +290,38 @@ func TestAURInstallFilesLaysOutBeam(t *testing.T) {
 	unit := packagingRead(t, filepath.Join(pkgdir, "usr", "lib", "systemd", "user", "beam-mpris.service"))
 	packagingRequireContains(t, unit, "\nExecStart=/usr/bin/beam mpris\n")
 }
+
+func TestNativeContributorAndAURDocumentation(t *testing.T) {
+	readme := packagingRead(t, filepath.Join(packagingRoot(t), "README.md"))
+	if strings.Contains(readme, "uvx ruff") || !strings.Contains(readme, "go vet") {
+		t.Error("contributor checks should name Go checks")
+	}
+	aur := packagingRead(t, aurFile(t, "README.md"))
+	if !strings.Contains(aur, "beam-linux-") || strings.Contains(aur, "the `beam-core` the release attached") {
+		t.Error("AUR documentation still names the legacy artifact")
+	}
+}
+
+func TestReleaseBuildsEmbedBeamVersion(t *testing.T) {
+	for _, path := range []string{".github/workflows/release.yml", "flake.nix", "packaging/aur/beam-tv/PKGBUILD", "packaging/homebrew/beam-tv.rb"} {
+		if source := packagingRead(t, filepath.Join(packagingRoot(t), path)); !strings.Contains(source, "internal/version.release=") {
+			t.Errorf("%s does not set the Beam version at build time", path)
+		}
+	}
+}
+
+func TestVersionIsDocumented(t *testing.T) {
+	for _, path := range []string{"README.md", "docs/using-beam.md", "skills/beam/SKILL.md", "site/index.html"} {
+		if text := packagingRead(t, filepath.Join(packagingRoot(t), path)); !strings.Contains(text, "beam version") {
+			t.Errorf("%s omits the installed version command", path)
+		}
+	}
+}
+
+func TestNixVersionNamesRevision(t *testing.T) {
+	flake := packagingRead(t, filepath.Join(packagingRoot(t), "flake.nix"))
+	declaration := regexp.MustCompile(`(?m)^\s*version = [^;]+;`).FindString(flake)
+	if !strings.Contains(declaration, "self.shortRev") || !strings.Contains(declaration, "self.dirtyShortRev") || strings.Contains(declaration, "lastModifiedDate") {
+		t.Errorf("Nix version does not identify its commit: %q", declaration)
+	}
+}
