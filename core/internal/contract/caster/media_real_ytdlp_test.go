@@ -23,15 +23,18 @@ func TestMediaRealYtDlpLink(t *testing.T) {
 	f.realMediaTools("ffmpeg", "ffprobe")
 	path, err := exec.LookPath("yt-dlp")
 	contract.Need(t, err == nil, fmt.Sprintf("no yt-dlp here: %v", err))
-	// Its interpreter too, which its first line may look for on PATH
-	python, err := exec.LookPath("python3")
-	contract.Need(t, err == nil, fmt.Sprintf("no python3 for yt-dlp here: %v", err))
+	// Its interpreter's folder too, when there is one on PATH: its first line may look for it
+	// there (Nix's yt-dlp names its own)
+	interpreter := ""
+	if python, err := exec.LookPath("python3"); err == nil {
+		interpreter = ":" + py.ShellQuote(filepath.Dir(python))
+	}
 	film := f.makeMedia(dir, "a.mp4", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-movflags", "+faststart")
 	site := newMediaSite(t, map[string]mediaPage{"/a.mp4": {kind: "video/mp4", data: mediaFileBytes(t, film)}})
 	// Its arguments, as Beam gave them, beside the real one's run. The site is loopback, past
 	// the home's dead proxy; yt-dlp's cache is the scratch home's.
 	f.Stub("yt-dlp", `printf '%s\n' "$*" >>"$HOME/yt-dlp-args"
-PATH="$PATH":`+py.ShellQuote(filepath.Dir(python))+` NO_PROXY=127.0.0.1 no_proxy=127.0.0.1 exec `+py.ShellQuote(path)+` "$@"`)
+PATH="$PATH"`+interpreter+` NO_PROXY=127.0.0.1 no_proxy=127.0.0.1 exec `+py.ShellQuote(path)+` "$@"`)
 	f.ok("play", site.URL+"/a.mp4")
 	st := f.untilFor(120*time.Second, object{"state": func(v any) bool { return v == "playing" || v == "error" }})
 	mediaEqual(t, []any{st["state"], st["message"], st["mode"], st["title"]}, []any{"playing", "", "stream", "a"})

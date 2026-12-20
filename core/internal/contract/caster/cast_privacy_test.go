@@ -58,10 +58,16 @@ func TestCastDeviceLogKeepsItsSecrets(t *testing.T) {
 	if !strings.Contains(beamLog, " DEBUG ") {
 		t.Fatalf("no DEBUG lines in beam.log, so this checks nothing:\n%s", beamLog)
 	}
+	secrets := map[string]string{"token": token, "subtitle address": subs, "video id": video}
+	// The TV's own address is logged on purpose ("switching to the TV at ..."); with one
+	// loopback address the media server is on it too, and only its port is the server's
+	if address.Hostname() != device.Host() {
+		secrets["media server's address"] = address.Hostname()
+	} else {
+		secrets["media server's address"] = address.Host
+	}
 	for name, log := range map[string]string{"beam.log": beamLog, "daemon.log": daemonLog, "stderr": stderr.String()} {
-		// (the TV's own address is logged on purpose: "switching to the TV at ...")
-		for what, secret := range map[string]string{"token": token, "subtitle address": subs, "video id": video,
-			"media server's address": address.Hostname()} {
+		for what, secret := range secrets {
 			if strings.Contains(log, secret) {
 				t.Errorf("%s has the %s %q:\n%s", name, what, secret, log)
 			}

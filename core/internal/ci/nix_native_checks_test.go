@@ -75,7 +75,7 @@ func TestNixNativeChecks(t *testing.T) {
 		"env.BEAM_CONTRACT_STRICT = \"1\";", "env.BEAM_TEST_OWN_NETWORK = \"0\";")
 	ciWorkflowExcludes(t, "Nix wrapper", packageBlock, "python3", "doCheck = false", "BEAM_TEST_PS")
 	ciWorkflowContains(t, "Nix wrapper", packageBlock,
-		"nativeCheckInputs = [ bashInteractive jq ffmpeg-headless gitMinimal openssl procps go nodejs fish zsh ]",
+		"nativeCheckInputs = [ bashInteractive jq ffmpeg-headless gitMinimal openssl procps go nodejs fish zsh yt-dlp ]",
 		"nativeBuildInputs = [ makeBinaryWrapper ];", "doCheck = true;",
 		"UNSHARE=${util-linux}/bin/unshare IP=${iproute2}/bin/ip sh tests/own-network.sh",
 		"command -v node >/dev/null", "command -v fish >/dev/null", "command -v zsh >/dev/null",

@@ -17,12 +17,14 @@ func TestSearchesShareThePort(t *testing.T) {
 	free.Close()
 	hosts := []string{"127.0.0.2", "127.0.0.3", "127.0.0.4"}
 	from := make(chan int, len(hosts))
+	var tvs []*net.UDPConn
 	for _, host := range hosts {
 		tv, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.ParseIP(host), Port: 1900})
 		if err != nil {
 			t.Skip("can't stand in for a TV here: ", err)
 		}
 		defer tv.Close()
+		tvs = append(tvs, tv)
 		go func() {
 			b := make([]byte, 2000)
 			if _, src, err := tv.ReadFromUDP(b); err == nil {
@@ -53,8 +55,19 @@ func TestSearchesShareThePort(t *testing.T) {
 	// One that's given up doesn't ask
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := search(ctx, hosts[0], "x", port, nil); err != context.Canceled {
+	if _, err := search(ctx, hosts[0], "x", port, map[string]bool{hosts[0]: true}); err != context.Canceled {
 		t.Error(err)
+	}
+	asked := make(chan bool, 1)
+	go func() {
+		b := make([]byte, 2000)
+		_, _, err := tvs[0].ReadFromUDP(b)
+		asked <- err == nil
+	}()
+	time.Sleep(200 * time.Millisecond)
+	tvs[0].Close() // ends that read
+	if <-asked {
+		t.Error("a search that had given up asked the TV")
 	}
 }
 

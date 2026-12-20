@@ -88,6 +88,9 @@ func TestBroadcastWakesAnLGThatsOff(t *testing.T) {
 // TestBroadcastToACastDevice: an Android TV whose line has cast= joins over Google Cast, and
 // a resync seeks it to the leader.
 func TestBroadcastToACastDevice(t *testing.T) {
+	if contract.OneLoopback() {
+		t.Skip(contract.TwoSimulators)
+	}
 	f := newFixture(t, "living")
 	host := contract.Loopback(t, castsim.CastPort, castsim.HTTPSPort, castsim.HTTPPort)
 	device := contract.NewSim(t, func() (contract.Simulator, error) { return castsim.Start(castsim.Options{Host: host}) })

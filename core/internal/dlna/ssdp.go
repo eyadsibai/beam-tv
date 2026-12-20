@@ -1,6 +1,7 @@
 package dlna
 
 import (
+	"errors"
 	"net"
 	"strings"
 	"sync"
@@ -64,11 +65,11 @@ func (r *replies) read() {
 	buf := make([]byte, 4096)
 	for {
 		n, src, err := r.conn.ReadFromUDP(buf)
-		if err != nil {
-			if ne, ok := err.(net.Error); ok && ne.Timeout() {
-				continue
-			}
-			return // closed: the last search is done
+		if errors.Is(err, net.ErrClosed) {
+			return // the last search is done
+		}
+		if err != nil { // e.g. an ICMP error from an earlier send: the others' replies still come
+			continue
 		}
 		reply := append([]byte(nil), buf[:n]...)
 		repliesMu.Lock()

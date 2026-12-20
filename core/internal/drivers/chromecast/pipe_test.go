@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -151,7 +152,11 @@ func TestPipeReady(t *testing.T) {
 func TestPipeUnreachable(t *testing.T) {
 	d, _ := fakeDevice(t)
 	// the device refusing, and a loopback address nothing answers on: each in its own words
-	for _, host := range []string{"127.0.0.1", "127.0.0.9"} {
+	hosts := []string{"127.0.0.1", "127.0.0.9"}
+	if runtime.GOOS != "linux" { // macOS has only 127.0.0.1: 127.0.0.9 would wait the timeout out
+		hosts = hosts[:1]
+	}
+	for _, host := range hosts {
 		if host == "127.0.0.1" {
 			d.Close()
 		}
