@@ -178,9 +178,10 @@ func TestGenericDeveloperModeReadsLocalTokenOnly(t *testing.T) {
 }
 
 type publicVideoFixture struct {
-	initial string
-	events  []string
-	waitErr error
+	initial  string
+	events   []string
+	waitErr  error
+	failArgs string // the command that fails
 }
 
 func (f *publicVideoFixture) status(context.Context) (statusSnapshot, error) {
@@ -191,6 +192,9 @@ func (f *publicVideoFixture) status(context.Context) (statusSnapshot, error) {
 }
 func (f *publicVideoFixture) okWithin(_ context.Context, limit time.Duration, args ...string) (Result, error) {
 	f.events = append(f.events, fmt.Sprintf("%s %s", limit, strings.Join(args, " ")))
+	if strings.Join(args, " ") == f.failArgs {
+		return Result{Code: 1}, errors.New("fixture command failed")
+	}
 	return Result{}, nil
 }
 func (f *publicVideoFixture) waitApp(_ context.Context, limit time.Duration, app string) error {
@@ -204,12 +208,19 @@ func TestGenericPublicVideoExactCommandsAndRestorableApp(t *testing.T) {
 	check(t, playPublicVideo(ctx, f))
 	same(t, f.events, []string{"status", "2m0s tv youtube jNQXAC9IVRw", "30s wait youtube.leanback.v4",
 		"1m30s tv close youtube", "30s wait com.webos.app.livetv"})
+	// Already on YouTube, it starts from the Web Browser, which it then
+	// closes, back to YouTube.
 	f = &publicVideoFixture{initial: youtubeApp}
+	check(t, playPublicVideo(ctx, f))
+	same(t, f.events, []string{"status", "1m30s tv app com.webos.app.browser", "20s wait com.webos.app.browser",
+		"2m0s tv youtube jNQXAC9IVRw", "30s wait youtube.leanback.v4",
+		"1m30s tv close youtube", "30s wait com.webos.app.browser", "1m30s tv close com.webos.app.browser"})
+	f = &publicVideoFixture{initial: youtubeApp, failArgs: "tv app com.webos.app.browser"}
 	var skip skipped
 	if err := playPublicVideo(ctx, f); !errors.As(err, &skip) {
-		t.Fatalf("playing on already-open YouTube cannot restore its earlier app: %v", err)
+		t.Fatalf("with no browser to start from, YouTube on screen must skip: %v", err)
 	}
-	same(t, f.events, []string{"status"})
+	same(t, f.events, []string{"status", "1m30s tv app com.webos.app.browser"})
 	f = &publicVideoFixture{initial: "com.webos.app.livetv", waitErr: errors.New("fixture foreground read failed")}
 	if err := playPublicVideo(ctx, f); !errors.Is(err, f.waitErr) {
 		t.Fatalf("lost foreground failure: %v", err)
@@ -293,4 +304,24 @@ func TestGenericWithoutWakeWithholdsTheLearnedMAC(t *testing.T) {
 			f.verify(t, before)
 		})
 	}
+}
+
+// With YouTube already on screen, the YouTube journeys start from the Web
+// Browser instead of skipping, and the run puts YouTube back (#611).
+func TestYouTubeSearchStartsOffYouTube(t *testing.T) {
+	f := setupFake(t)
+	check(t, f.tv.Set(map[string]any{"app": youtubeApp}))
+	before := f.tv.State()
+	var out, diag bytes.Buffer
+	err := runJourneys(context.Background(), f.intent, f.sources, f.parent, &out, &diag, []journey{{"youtube_search_on_tv", youtubeSearch}})
+	if err != nil {
+		t.Fatalf("%v\n%s\n%s", err, out.String(), diag.String())
+	}
+	includes(t, out.String(), "PASS youtube_search_on_tv")
+	var launched []string
+	for _, l := range f.tv.State().Launches {
+		launched = append(launched, l.ID)
+	}
+	includes(t, strings.Join(launched, " "), browserApp+" "+youtubeApp)
+	f.verify(t, before)
 }

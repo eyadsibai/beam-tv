@@ -428,9 +428,9 @@ func youtubeSearch(ctx context.Context, r *runner, _ io.Writer) error {
 	if err != nil {
 		return err
 	}
-	before := tv.App
-	if before == youtubeApp {
-		return skipped{"YouTube is already on screen; closing it cannot restore the previous app"}
+	start, err := startOffYouTube(ctx, r, tv.App)
+	if err != nil {
+		return err
 	}
 	result, err := r.beamResult(ctx, 120*time.Second, nil, "youtube", "search", "--on-tv", searchText)
 	if err != nil {
@@ -445,7 +445,10 @@ func youtubeSearch(ctx context.Context, r *runner, _ io.Writer) error {
 	if err = r.Run(ctx, "tv", "close", "youtube"); err != nil {
 		return err
 	}
-	return r.waitApp(ctx, 30*time.Second, before)
+	if err = r.waitApp(ctx, 30*time.Second, start); err != nil {
+		return err
+	}
+	return leaveStart(ctx, r, tv.App, start)
 }
 
 func standbyPower(power string) bool {

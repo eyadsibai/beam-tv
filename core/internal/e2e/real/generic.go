@@ -95,8 +95,9 @@ func playPublicVideo(ctx context.Context, tv publicVideoTV) error {
 	if err != nil {
 		return err
 	}
-	if before.App == youtubeApp {
-		return skipped{"YouTube is already on screen; closing it cannot restore the previous app"}
+	start, err := startOffYouTube(ctx, tv, before.App)
+	if err != nil {
+		return err
 	}
 	if _, err = tv.okWithin(ctx, 120*time.Second, "tv", "youtube", publicYouTubeID); err != nil {
 		return err
@@ -107,7 +108,39 @@ func playPublicVideo(ctx context.Context, tv publicVideoTV) error {
 	if _, err = tv.okWithin(ctx, 90*time.Second, "tv", "close", "youtube"); err != nil {
 		return err
 	}
-	return tv.waitApp(ctx, 30*time.Second, before.App)
+	if err = tv.waitApp(ctx, 30*time.Second, start); err != nil {
+		return err
+	}
+	return leaveStart(ctx, tv, before.App, start)
+}
+
+// startOffYouTube is the app a journey that opens YouTube starts from. Closing
+// YouTube goes back to the app Beam opened it over, which the journey checks,
+// so with YouTube already on screen it opens the TV's Web Browser first. Not
+// the Home screen, which on webOS lies over the app on screen rather than
+// becoming one, nor Live TV or an input, which may show nothing. The run puts
+// YouTube back afterwards.
+func startOffYouTube(ctx context.Context, tv publicVideoTV, app string) (string, error) {
+	if app != youtubeApp {
+		return app, nil
+	}
+	if _, err := tv.okWithin(ctx, 90*time.Second, "tv", "app", browserApp); err != nil {
+		return "", skipped{"YouTube is on screen and the Web Browser, where this journey would start instead, didn't open"}
+	}
+	if err := tv.waitApp(ctx, 20*time.Second, browserApp); err != nil {
+		return "", err
+	}
+	return browserApp, nil
+}
+
+// leaveStart closes the Web Browser startOffYouTube opened, which goes back
+// to YouTube. The run's restoration checks that.
+func leaveStart(ctx context.Context, tv publicVideoTV, before, start string) error {
+	if start == before {
+		return nil
+	}
+	_, err := tv.okWithin(ctx, 90*time.Second, "tv", "close", start)
+	return err
 }
 
 var devmodeStatus = regexp.MustCompile(`^Developer Mode session: .* remaining\n$`)
