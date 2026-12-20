@@ -37,6 +37,8 @@ var (
 	statusWait   = 20 * time.Second        // for beam tv status
 	commandWait  = 30 * time.Second        // for a key, a seek, beam vol
 	castLineMax  = 4 << 20
+	micLook      = 2 * time.Second // between looks at who's using a microphone
+	micWait      = 5 * time.Second // for pactl
 )
 
 const (
@@ -94,6 +96,10 @@ func Run(args []string, o Options) int {
 		b.work.Add(1)
 		go b.watchTV()
 	}
+	if !o.Calls.Off {
+		b.work.Add(1)
+		go b.watchCalls()
+	}
 	select {
 	case <-signals:
 	case <-conn.Done():
@@ -125,6 +131,7 @@ type bridge struct {
 	posAt   time.Time         // when the view was made: the cast's position counts on from then
 	moving  bool              // and whether it does: the caster said playing, then
 	last    map[string]string // what each property was last said to be
+	call    callPause         // what a call on this computer paused
 }
 
 // log is a note on stderr, and in beam's log (the note redacted).
@@ -432,9 +439,17 @@ func (b *bridge) properties(m *dbus.Message) {
 	}
 }
 
-// act sends a key: to the caster while it plays, else to the TV.
+// act sends a key from the bus: to the caster while it plays, else to the TV. A key pressed
+// during a call is the last word: the call's end doesn't undo it.
 func (b *bridge) act(action string) {
 	b.mu.Lock()
+	b.call = callPause{}
+	b.press(action)
+	b.mu.Unlock()
+}
+
+// press sends a key. With mu held.
+func (b *bridge) press(action string) {
 	v := b.view
 	switch {
 	case v == nil:
@@ -447,7 +462,6 @@ func (b *bridge) act(action string) {
 		b.update()
 		b.poke()
 	}
-	b.mu.Unlock()
 }
 
 func (b *bridge) seek(offset int64) {
@@ -637,6 +651,76 @@ func (b *bridge) watchTV() {
 			b.sleep(settleWait) // let a key or a cast settle before asking
 		case <-time.After(wait):
 		case <-b.ctx.Done():
+		}
+	}
+}
+
+// watchCalls looks at who's using a microphone every micLook, and pauses what's playing on
+// the TV while this computer is on a call (Teams, Zoom, Meet, ...), resuming it after. Without
+// pactl (PipeWire's or PulseAudio's) it says so once and stops looking.
+func (b *bridge) watchCalls() {
+	defer b.work.Done()
+	pactl, err := exec.LookPath("pactl")
+	if err != nil {
+		beamlog.LogSafe("mpris", "INFO", "no pactl: the TV isn't paused for calls", "")
+		return
+	}
+	var w callWatch
+	failed := false
+	for b.ctx.Err() == nil {
+		users, err := b.micUsers(pactl)
+		switch {
+		case b.ctx.Err() != nil:
+			return
+		case err != nil:
+			if !failed { // once, not every 2 s
+				b.logSafe("can't see who's using the microphone: "+err.Error(), "pactl: failed", err.Error())
+			}
+			failed = true
+		default:
+			failed = false
+			b.onCall(w.look(b.o.Calls.onCall(users)))
+		}
+		b.sleep(micLook)
+	}
+}
+
+// micUsers asks pactl which apps are recording from a microphone.
+func (b *bridge) micUsers(pactl string) ([]micUser, error) {
+	var outs, srcs strings.Builder
+	if code, err := b.command(micWait, &outs, io.Discard, pactl, "-f", "json", "list", "source-outputs"); err != nil || code != 0 {
+		return nil, fmt.Errorf("pactl list source-outputs: exit %d %v", code, err)
+	}
+	if strings.TrimSpace(outs.String()) == "[]" {
+		return nil, nil
+	}
+	if code, err := b.command(micWait, &srcs, io.Discard, pactl, "-f", "json", "list", "sources"); err != nil || code != 0 {
+		return nil, fmt.Errorf("pactl list sources: exit %d %v", code, err)
+	}
+	return micUsers([]byte(outs.String()), []byte(srcs.String()))
+}
+
+// onCall acts on a call's start or end: a start pauses what's playing; an end resumes it, if
+// the call paused it, it's still what's there, and it's still paused.
+func (b *bridge) onCall(event string) {
+	if event == "" {
+		return
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	switch event {
+	case "start":
+		if b.view != nil && b.view.status == "Playing" {
+			b.call = callPause{paused: true, what: playing(b.view, b.app)}
+			beamlog.LogSafe("mpris", "INFO", "a call started: pausing the TV", "")
+			b.press("Pause")
+		}
+	case "end":
+		was := b.call
+		b.call = callPause{}
+		if was.paused && b.view != nil && b.view.status == "Paused" && playing(b.view, b.app) == was.what {
+			beamlog.LogSafe("mpris", "INFO", "the call ended: resuming the TV", "")
+			b.press("Play")
 		}
 	}
 }
