@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -140,7 +141,7 @@ func (k *table) begin() {
 		post: func(_ string, do func()) { k.posted <- do }, positions: positions,
 		log:    func(_, line string) { k.lines = append(k.lines, line) },
 		crash:  func(what string, why any, stack []byte) { k.t.Errorf("%s crashed: %v\n%s", what, why, stack) },
-		server: &Server{Port: freePort(k.t), now: func() time.Time { return time.Unix(0, k.shown.Load()) }},
+		server: &Server{now: func() time.Time { return time.Unix(0, k.shown.Load()) }},
 		finder: &finder{
 			dlna: func(_ context.Context, host string, _ int) (screen, error) { return open(host) },
 			cast: func(_ context.Context, host string) (screen, string, error) {
@@ -251,6 +252,22 @@ func (k *table) stopsBy(tv *stage, why string) {
 }
 
 func cast(o *py.Object) *py.Object { return o.Set("via", "chromecast") }
+
+// A competitor can claim the table's candidate before the asynchronous player opens it.
+func TestTablePlayerDoesNotSelectAndReleaseAPort(t *testing.T) {
+	k := newTable(t)
+	if k.server.Port != 0 {
+		other, err := net.Listen("tcp4", net.JoinHostPort("127.0.0.1", strconv.Itoa(k.server.Port)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer other.Close()
+	}
+	k.plays(on("192.0.2.1"), k.film("a.mp4"))
+	if k.server.Port != 0 {
+		t.Fatal("the table selected a port before opening its listener")
+	}
+}
 
 func TestWhereItGoesOnFrom(t *testing.T) {
 	k := newTable(t)
