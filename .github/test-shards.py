@@ -43,7 +43,6 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 UNIT_LINUX = {
     "test_ci_plan": 5,
     "test_completions": 21,
-    "test_dlna_wrapper": 1,
     "test_no_discovery": 3,
 }
 # macOS's are medians of the runs 49118506740, 49118571661, 49119684366 and 49122516858.
