@@ -65,6 +65,8 @@ On the Omarchy bar, the panel shows a switcher once there's more than one TV. Sc
 
 After a Beam upgrade, `beam cast add` waits for the previous queued video to resume on its TV before adding the next one. If resuming fails, the add is refused. Use `beam cast status` to see what is playing. If an add goes unanswered, check the queue with `beam cast status` before retrying. An older service with a broadcast still playing keeps playing when you try to add. Use `beam cast stop` or explicitly start another video with `beam cast play` to replace it.
 
+On an LG TV that has just woken, casting may take up to a minute to find its renderer even when the TV already answers normal controls. A converted stream keeps showing its estimated playback position while the TV reports a frozen clock and continues fetching the stream. When its own clock moves again, Beam follows that clock. Use `beam seek 0:30` to jump to thirty seconds; seeking, pausing or advancing an empty queue reports that nothing is playing.
+
 ### One video on several TVs
 
 A broadcast plays one video, a file or a link, on several TVs at once, whatever their make:
@@ -419,7 +421,7 @@ beam cast --library <id>... play from a Jellyfin or Plex library (ids from beam 
 beam cast <file|url> --to A,B | --all
                             one video on several TVs at once, or on every TV, of any make;
                             pause, seek, stop then go to all of them, and resync lines them up
-beam seek <secs|H:MM:SS>    jump to a point in what's being cast
+beam seek <secs|M:SS|H:MM:SS>    jump to a point in what's being cast
 beam videos                 recent videos to cast, as JSON (for the bar widget)
 beam gui                    open the caster window (library, queue, links)
 beam library add <jellyfin|plex> <url>
