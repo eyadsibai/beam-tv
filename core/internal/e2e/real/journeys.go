@@ -43,6 +43,7 @@ var directedJourneys = []journey{
 	{"web_cast_with_the_token", webCast},
 	{"power_off_then_status_and_pipe_say_off", powerOffAndWake},
 	{"power_on_with_wake_on_lan", powerOffAndWake},
+	{"sound_right_after_wake_on_lan", soundRightAfterWake},
 	{"cast_right_after_wake_on_lan", castRightAfterWake},
 }
 
@@ -382,12 +383,15 @@ func inputsListSwitchBack(ctx context.Context, r *runner, _ io.Writer) error {
 	}
 	number := strings.TrimPrefix(target, "HDMI_")
 	app := hdmiApp + number
-	result, err = r.ok(ctx, "tv", "input", number)
-	if err != nil {
-		return err
-	}
-	if !strings.HasPrefix(result.Out, "switched to "+target) {
-		return errors.New("beam did not report switching input")
+	// By number, then by its id as typed (hdmi_2), which must say the same.
+	for _, name := range []string{number, strings.ToLower(target)} {
+		result, err = r.ok(ctx, "tv", "input", name)
+		if err != nil {
+			return err
+		}
+		if !strings.HasPrefix(result.Out, "switched to "+target) {
+			return errors.New("beam tv input " + name + " did not report switching to " + target)
+		}
 	}
 	if err = r.waitApp(ctx, 20*time.Second, app); err != nil {
 		return err
@@ -560,6 +564,9 @@ func powerOffAndWake(ctx context.Context, r *runner, _ io.Writer) error {
 	if err = r.pipeOff(ctx, tv.Reachable); err != nil {
 		return err
 	}
+	if err = volFailsFast(ctx, r, tv.Reachable); err != nil {
+		return err
+	}
 	result, err = r.ok(ctx, "on")
 	if err != nil {
 		return err
@@ -625,4 +632,104 @@ func (r *runner) pipeOff(ctx context.Context, reachable bool) (err error) {
 		return false, nil
 	})
 	return err
+}
+
+// standbyWait is how long sound_right_after_wake_on_lan leaves the TV off,
+// for it to reach its deeper standby; the tests shorten it.
+var standbyWait = 60 * time.Second
+
+// soundRightAfterWake: off for a minute, beam on, beam wait-tv, then at
+// once vol (at the level it had), mute, unmute and status. An LG can say
+// Active and still refuse audio calls just after it wakes (#479: error
+// 19). One refusal may happen, said in a line; none may take more than
+// 30 s (no retry loop), and the TV must end on, unmuted, at its level.
+func soundRightAfterWake(ctx context.Context, r *runner, diagnostic io.Writer) error {
+	return soundRightAfterWakeWith(ctx, r, diagnostic, nil, nil)
+}
+
+// soundRightAfterWakeWith runs whileOff once the TV is off, and woken once
+// the commands after the wake are done: the tests make the simulator refuse
+// audio calls in between.
+func soundRightAfterWakeWith(ctx context.Context, r *runner, diagnostic io.Writer, whileOff, woken func() error) error {
+	if err := r.canPowerCycle(); err != nil {
+		return err
+	}
+	tv, err := r.status(ctx)
+	if err != nil {
+		return err
+	}
+	if tv.Volume == nil {
+		return skipped{"the TV didn't say its volume"}
+	}
+	level := *tv.Volume
+	if err = r.Run(ctx, "off"); err != nil {
+		return err
+	}
+	if err = r.waitTV(ctx, 30*time.Second, "the TV to turn off", func(tv statusSnapshot) bool { return !tv.IsOn() }); err != nil {
+		return err
+	}
+	if whileOff != nil {
+		if err = whileOff(); err != nil {
+			return err
+		}
+	}
+	if err = r.pause(ctx, standbyWait); err != nil {
+		return err
+	}
+	if _, err = r.ok(ctx, "on"); err != nil {
+		return err
+	}
+	if _, err = r.okWithin(ctx, 60*time.Second, "wait-tv", "40"); err != nil {
+		return err
+	}
+	var failed []string
+	for _, args := range [][]string{{"vol", strconv.Itoa(level)}, {"mute"}, {"unmute"}, {"status"}} {
+		started := time.Now()
+		result, err := r.beamResult(ctx, 45*time.Second, nil, args...)
+		if err != nil {
+			return fmt.Errorf("beam %s right after the wake: %w (#479)", commandLabel(args), err)
+		}
+		if took := time.Since(started); took > 30*time.Second {
+			return fmt.Errorf("beam %s took %v right after the wake: does it retry? (#479)", commandLabel(args), took.Round(time.Second))
+		}
+		if result.Code == 0 {
+			continue
+		}
+		said := strings.TrimSpace(r.diagnostic(result))
+		if said == "" || strings.Contains(said, "\n") {
+			return fmt.Errorf("beam %s failed right after the wake without a one-line error: %q (#479)", commandLabel(args), said)
+		}
+		failed = append(failed, fmt.Sprintf("beam %s exited %d: %s", commandLabel(args), result.Code, said))
+	}
+	if woken != nil {
+		if err = woken(); err != nil {
+			return err
+		}
+	}
+	if len(failed) > 1 {
+		return fmt.Errorf("right after the wake, %d commands failed (#479):\n%s", len(failed), strings.Join(failed, "\n"))
+	}
+	if len(failed) == 1 {
+		fmt.Fprintln(diagnostic, "e2e: one command failed right after the wake: "+failed[0])
+	}
+	return r.waitTV(ctx, 20*time.Second, fmt.Sprintf("the TV on and unmuted at volume %d", level), func(tv statusSnapshot) bool {
+		return tv.IsOn() && tv.Muted != nil && !*tv.Muted && tv.Volume != nil && *tv.Volume == level
+	})
+}
+
+// volFailsFast: a TV that's off and doesn't answer makes beam tv vol fail
+// within 10 s, saying what to do (a TV in standby that answers may answer).
+func volFailsFast(ctx context.Context, r *runner, reachable bool) error {
+	if reachable {
+		return nil
+	}
+	started := time.Now()
+	result, err := r.beamResult(ctx, 30*time.Second, nil, "tv", "vol")
+	if err != nil {
+		return err
+	}
+	if took := time.Since(started); took > 10*time.Second {
+		return fmt.Errorf("beam tv vol took %v to fail with the TV off", took.Round(time.Second))
+	}
+	return expect(result.Code != 0 && strings.Contains(result.Err, "Is it on? Try: beam on"), "beam tv vol didn't say the TV is off: Is it on? Try: beam on")
 }

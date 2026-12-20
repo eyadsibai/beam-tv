@@ -349,8 +349,8 @@ func TestDirectedAcceptanceAllJourneysOnFakeDevices(t *testing.T) {
 	var out, diagnostic bytes.Buffer
 	err := RunDirected(context.Background(), f.intent, f.sources, f.parent, &out, &diagnostic)
 	onlyIssue606(t, err, out.String(), diagnostic.String())
-	same(t, strings.Count(out.String(), "PASS "), 20)
-	includes(t, out.String(), "summary: 19 passed, 1 failed, 0 skipped\n")
+	same(t, strings.Count(out.String(), "PASS "), 21)
+	includes(t, out.String(), "summary: 20 passed, 1 failed, 0 skipped\n")
 	if strings.Contains(out.String(), "SKIP ") {
 		t.Fatalf("unexpected fake-device skip: %s", out.String())
 	}

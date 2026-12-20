@@ -24,7 +24,7 @@ const (
 )
 
 var appID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$`)
-var hdmiInput = regexp.MustCompile(`^(HDMI_)?[1-9]$`)
+var hdmiInput = regexp.MustCompile(`^((HDMI|hdmi)_)?[1-9]$`)
 
 // The restorer turns an HDMI app ID into the exact "tv input HDMI_N"
 // command. Check the suffix here before a snapshot can be saved.
@@ -98,6 +98,7 @@ func allowedArgs(r *runner, args []string) bool {
 		{"seek", "30"}, {"seek", "+10"}, {"seek", "-5"},
 		{"cast", "status", "--json"}, {"cast", "stop"}, {"cast", "quit"},
 		{"cast", "next"}, {"cast", "prev"}, {"cast", "jump", "1"},
+		{"tv", "vol"},
 		{"-t", r.selection.TV.Name, "status"}, {"use", r.selection.TV.Name},
 	} {
 		if slices.Equal(args, fixed) {

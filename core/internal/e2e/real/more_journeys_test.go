@@ -15,6 +15,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 )
 
 func journeysNamed(t *testing.T, list []journey, names ...string) []journey {
@@ -175,6 +176,7 @@ func TestNewJourneysAllowlist(t *testing.T) {
 		{"cast", "/private/scratch/Videos/beam-e2e-long.mp4"},
 		{"cast", "/private/scratch/Videos/beam-e2e-long.mp4", "/private/scratch/Videos/beam-e2e-long-b.mp4"},
 		{"cast", "next"}, {"cast", "prev"}, {"cast", "jump", "1"},
+		{"tv", "vol"}, {"tv", "input", "hdmi_2"}, {"tv", "input", "HDMI_2"},
 	} {
 		if !allowedArgs(r, args) {
 			t.Fatalf("refused journey command %q", args)
@@ -182,7 +184,7 @@ func TestNewJourneysAllowlist(t *testing.T) {
 	}
 	same(t, allowedArgs(r, []string{"tv", "off", "--in", "2m"}), runtime.GOOS == "linux")
 	for _, args := range [][]string{
-		{"seek", "100"}, {"tv", "off", "--in", "1m"}, {"peek", "1"}, {"peek"}, {"tv", "pause"}, {"tv", "play"},
+		{"seek", "100"}, {"tv", "off", "--in", "1m"}, {"peek", "1"}, {"peek"}, {"tv", "pause"}, {"tv", "play"}, {"tv", "youtube", publicYouTubeID}, {"tv", "input", "hdmi_0"}, {"tv", "vol", "20"},
 		{"cast", publicShortLink}, {"cast", public4KLink}, {"youtube", publicYouTubeID},
 		{"tv", "shot", "/private/scratch/shots/notify-arabic.png"}, {"tv", "notify", "another notice"},
 		{"youtube", "search", "--stdin"}, {"type", "--stdin"}, {"cast", "jump", "2"},
@@ -200,7 +202,7 @@ func TestNewJourneysAllowlist(t *testing.T) {
 	r.intent = intent
 	for _, args := range [][]string{
 		{"peek", "1"}, {"tv", "shot", "/private/scratch/shots/notify-arabic.png"}, {"tv", "shot", "/private/scratch/shots/keys-after.png"},
-		{"cast", publicShortLink}, {"youtube", publicYouTubeID}, {"tv", "pause"}, {"tv", "play"},
+		{"cast", publicShortLink}, {"youtube", publicYouTubeID}, {"tv", "youtube", publicYouTubeID}, {"tv", "pause"}, {"tv", "play"},
 	} {
 		if !allowedArgs(r, args) {
 			t.Fatalf("refused opted-in command %q", args)
@@ -241,4 +243,54 @@ func TestCastQueueOnFakeDevicesShowsIssue606(t *testing.T) {
 		includes(t, err.Error(), want)
 	}
 	f.verify(t, before)
+}
+
+func TestSoundRightAfterWakeOnFakeDevices(t *testing.T) {
+	defer func(wait time.Duration) { standbyWait = wait }(standbyWait)
+	standbyWait = time.Second
+	f := setupFake(t)
+	before := f.tv.State()
+	var out, diag bytes.Buffer
+	cases := journeysNamed(t, directedJourneys, "sound_right_after_wake_on_lan")
+	if err := runJourneys(context.Background(), f.intent, f.sources, f.parent, &out, &diag, cases); err != nil {
+		t.Fatalf("%v\n%s\n%s", err, out.String(), diag.String())
+	}
+	includes(t, out.String(), "PASS sound_right_after_wake_on_lan\n")
+	f.verify(t, before)
+}
+
+// #479: an LG that refuses volume and mute just after it wakes (error 19).
+// One refusal is allowed, as long as it's said in a line; two fail.
+func TestSoundRightAfterWakeRefused(t *testing.T) {
+	defer func(wait time.Duration) { standbyWait = wait }(standbyWait)
+	standbyWait = time.Second
+	for _, tc := range []struct {
+		name    string
+		refused map[string]any
+		pass    bool
+	}{
+		{"volume refused", map[string]any{"ssap://audio/setVolume": "19 fixture: invalid parameters"}, true},
+		{"volume and mute refused", map[string]any{"ssap://audio/setVolume": "19 fixture: invalid parameters", "ssap://audio/setMute": "19 fixture: invalid parameters"}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := setupFake(t)
+			before := f.tv.State()
+			var out, diag bytes.Buffer
+			refuse := journey{"sound_right_after_wake_on_lan", func(ctx context.Context, r *runner, w io.Writer) error {
+				// Only once the TV is off, so that the run's restoration isn't refused too.
+				return soundRightAfterWakeWith(ctx, r, w, func() error { return f.tv.Set(map[string]any{"errors": tc.refused}) },
+					func() error { return f.tv.Set(map[string]any{"errors": map[string]any{}}) })
+			}}
+			err := runJourneys(context.Background(), f.intent, f.sources, f.parent, &out, &diag, []journey{refuse})
+			if tc.pass {
+				if err != nil {
+					t.Fatalf("one refusal failed the journey: %v\n%s", err, diag.String())
+				}
+				includes(t, diag.String(), "e2e: one command failed right after the wake: beam vol ")
+			} else if err == nil || !strings.Contains(err.Error(), "#479") {
+				t.Fatalf("two refusals: %v\n%s", err, out.String())
+			}
+			f.verify(t, before)
+		})
+	}
 }

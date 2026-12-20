@@ -126,8 +126,9 @@ func TestGenericAllAlreadyOnJourneysOnFakeDevices(t *testing.T) {
 	var out, diag bytes.Buffer
 	onlyIssue606(t, RunDirected(context.Background(), intent, f.sources, f.parent, &out, &diag), out.String(), diag.String())
 	same(t, strings.Count(out.String(), "PASS "), 19)
-	same(t, strings.Count(out.String(), "SKIP "), 11)
-	includes(t, out.String(), "summary: 18 passed, 1 failed, 11 skipped\n")
+	same(t, strings.Count(out.String(), "SKIP "), 12)
+	includes(t, out.String(), "summary: 18 passed, 1 failed, 12 skipped\n")
+	includes(t, out.String(), "SKIP sound_right_after_wake_on_lan: real LG power journeys require BEAM_E2E_WOL=1 to wake the exact saved TV")
 	includes(t, out.String(), "SKIP cast_right_after_wake_on_lan: real LG power journeys require BEAM_E2E_WOL=1 to wake the exact saved TV")
 	includes(t, out.String(), "SKIP cast_a_public_link_to_the_end: set BEAM_E2E_PUBLIC_YOUTUBE=1")
 	includes(t, out.String(), "SKIP cast_a_converted_4k60_link: set BEAM_E2E_PUBLIC_YOUTUBE=1")
@@ -210,6 +211,8 @@ func (f *publicVideoFixture) okWithin(_ context.Context, limit time.Duration, ar
 	switch {
 	case f.appAfter[command] != "":
 		f.app = f.appAfter[command]
+	case len(args) == 3 && args[0] == "tv" && args[1] == "youtube":
+		f.app = youtubeApp
 	case len(args) == 2 && args[0] == "youtube":
 		f.app = youtubeApp
 	case len(args) == 3 && args[0] == "tv" && args[1] == "app":
@@ -228,7 +231,8 @@ func TestGenericPublicVideoExactCommandsAndRestorableApp(t *testing.T) {
 	check(t, playPublicVideo(ctx, f))
 	same(t, f.events, []string{"status", "2m0s youtube jNQXAC9IVRw", "30s wait youtube.leanback.v4",
 		"1m30s tv pause", "status", "1m30s tv play", "status",
-		"1m30s tv close youtube", "30s wait com.webos.app.livetv"})
+		"1m30s tv close youtube", "30s wait com.webos.app.livetv",
+		"2m0s tv youtube jNQXAC9IVRw", "30s wait youtube.leanback.v4", "1m30s tv close youtube", "30s wait com.webos.app.livetv"})
 	// Already on YouTube, it starts from the Web Browser, which it then
 	// closes, back to YouTube.
 	f = &publicVideoFixture{initial: youtubeApp}
@@ -236,7 +240,9 @@ func TestGenericPublicVideoExactCommandsAndRestorableApp(t *testing.T) {
 	same(t, f.events, []string{"status", "1m30s tv app com.webos.app.browser", "20s wait com.webos.app.browser",
 		"2m0s youtube jNQXAC9IVRw", "30s wait youtube.leanback.v4",
 		"1m30s tv pause", "status", "1m30s tv play", "status",
-		"1m30s tv close youtube", "30s wait com.webos.app.browser", "1m30s tv close com.webos.app.browser"})
+		"1m30s tv close youtube", "30s wait com.webos.app.browser",
+		"2m0s tv youtube jNQXAC9IVRw", "30s wait youtube.leanback.v4", "1m30s tv close youtube", "30s wait com.webos.app.browser",
+		"1m30s tv close com.webos.app.browser"})
 	f = &publicVideoFixture{initial: youtubeApp, failArgs: "tv app com.webos.app.browser"}
 	var skip skipped
 	if err := playPublicVideo(ctx, f); !errors.As(err, &skip) {
@@ -256,6 +262,10 @@ func TestGenericPublicVideoExactCommandsAndRestorableApp(t *testing.T) {
 	f = &publicVideoFixture{initial: "com.webos.app.livetv", failArgs: "tv play"}
 	if err := playPublicVideo(ctx, f); err == nil {
 		t.Fatal("a failed tv play wasn't a failure")
+	}
+	f = &publicVideoFixture{initial: "com.webos.app.livetv", failArgs: "tv youtube jNQXAC9IVRw"}
+	if err := playPublicVideo(ctx, f); err == nil {
+		t.Fatal("a failed beam tv youtube wasn't a failure")
 	}
 }
 

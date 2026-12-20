@@ -130,6 +130,19 @@ func playPublicVideo(ctx context.Context, tv publicVideoTV) error {
 	if err = tv.waitApp(ctx, 30*time.Second, start); err != nil {
 		return err
 	}
+	// The same through the TV's own command, which plays on the TV only.
+	if _, err = tv.okWithin(ctx, 120*time.Second, "tv", "youtube", publicYouTubeID); err != nil {
+		return err
+	}
+	if err = tv.waitApp(ctx, 30*time.Second, youtubeApp); err != nil {
+		return err
+	}
+	if _, err = tv.okWithin(ctx, 90*time.Second, "tv", "close", "youtube"); err != nil {
+		return err
+	}
+	if err = tv.waitApp(ctx, 30*time.Second, start); err != nil {
+		return err
+	}
 	return leaveStart(ctx, tv, before.App, start)
 }
 
