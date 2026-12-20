@@ -347,14 +347,18 @@ func (e *lagError) Error() string {
 	return fmt.Sprintf("cast status didn't follow the TV's clock within 2 s: from %ds, it read %s", e.from, strings.Join(e.read, ", "))
 }
 
-// followsAfterMove reads cast status each second for 12 s from start,
+// followFor is how long followsAfterMove reads cast status: 12 s on a real
+// TV; the simulator tests shorten it.
+var followFor = 12 * time.Second
+
+// followsAfterMove reads cast status each second for followFor from start,
 // when it first played the video: its position must stay within 2 s of
 // start's plus the time since (and 1 s more for whole seconds).
 func followsAfterMove(ctx context.Context, tv castTV, start castSnapshot, index int) error {
 	began := tv.now()
 	lag := &lagError{from: start.Position}
 	off := false
-	for second := 1; second <= 12; second++ {
+	for second := 1; second <= int(followFor/time.Second); second++ {
 		if wait := began.Add(time.Duration(second) * time.Second).Sub(tv.now()); wait > 0 {
 			if err := tv.pause(ctx, wait); err != nil {
 				return err

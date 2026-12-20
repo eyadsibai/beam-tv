@@ -226,29 +226,7 @@ func TestNewJourneysAllowlist(t *testing.T) {
 	}
 }
 
-// The caster takes no position from the TV for 8 s after it loads a video
-// (graceLoad), so on the simulator too cast status stands still after each
-// queue move: #606. When that is fixed, this journey passes; so must this
-// test, and the full-run counts change.
-func TestCastQueueOnFakeDevicesShowsIssue606(t *testing.T) {
-	f := setupFake(t)
-	before := f.tv.State()
-	var out, diag bytes.Buffer
-	err := runJourneys(context.Background(), f.intent, f.sources, f.parent, &out, &diag, journeysNamed(t, directedJourneys, "cast_a_queue_next_jump_and_prev"))
-	if err == nil {
-		t.Fatalf("the queue moves passed; is #606 fixed?\n%s\n%s", out.String(), diag.String())
-	}
-	t.Log(err)
-	includes(t, out.String(), "FAIL cast_a_queue_next_jump_and_prev\n")
-	for _, want := range []string{"after beam cast next: cast status didn't follow the TV's clock", "after beam cast jump 1", "after beam cast prev", "#606"} {
-		includes(t, err.Error(), want)
-	}
-	f.verify(t, before)
-}
-
 func TestSoundRightAfterWakeOnFakeDevices(t *testing.T) {
-	defer func(wait time.Duration) { standbyWait = wait }(standbyWait)
-	standbyWait = time.Second
 	f := setupFake(t)
 	before := f.tv.State()
 	var out, diag bytes.Buffer
@@ -263,8 +241,6 @@ func TestSoundRightAfterWakeOnFakeDevices(t *testing.T) {
 // #479: an LG that refuses volume and mute just after it wakes (error 19).
 // One refusal is allowed, as long as it's said in a line; two fail.
 func TestSoundRightAfterWakeRefused(t *testing.T) {
-	defer func(wait time.Duration) { standbyWait = wait }(standbyWait)
-	standbyWait = time.Second
 	for _, tc := range []struct {
 		name    string
 		refused map[string]any

@@ -48,6 +48,10 @@ func TestMain(m *testing.M) {
 	if filepath.Base(os.Args[0]) == signalChildName {
 		os.Exit(signalFixtureChild())
 	}
+	// The simulator journeys wait less than a real TV needs: CI runs them
+	// all, twice, under -race in 10 minutes. The fixture tests keep their own
+	// clock.
+	standbyWait, followFor = time.Second, 5*time.Second
 	if os.Getenv(syntheticOptIn) == "1" {
 		os.Setenv("BEAM_E2E_SIM", "1")
 		contract.Main(m, nil)
@@ -1094,12 +1098,17 @@ func TestDirectedRunSelectionOnFakeDevices(t *testing.T) {
 }
 
 // onlyIssue606 requires a full fake-device run to fail by the queue
-// journey alone, which the simulator shows as a real TV does (#606, see
-// TestCastQueueOnFakeDevicesShowsIssue606).
+// journey alone. The caster takes no position from the TV for 8 s after it
+// loads a video (graceLoad), so on the simulator too cast status stands
+// still after each queue move: #606. When that is fixed, the journey
+// passes, and the full-run counts change.
 func onlyIssue606(t *testing.T, err error, out, diagnostic string) {
 	t.Helper()
 	if err == nil || !strings.Contains(err.Error(), "#606") {
 		t.Fatalf("want the queue journey's #606 failure, got %v\n%s\n%s", err, out, diagnostic)
+	}
+	for _, want := range []string{"after beam cast next: cast status didn't follow the TV's clock", "after beam cast jump 1: cast status", "after beam cast prev: cast status"} {
+		includes(t, err.Error(), want)
 	}
 	includes(t, out, "\nfailed: cast_a_queue_next_jump_and_prev\n")
 	same(t, strings.Count(out, "FAIL "), 1)
