@@ -37,13 +37,20 @@ func installerWithInterrupts(interrupts <-chan os.Signal, run func(context.Conte
 	observed := make(chan syscall.Signal, 1)
 	go func() {
 		defer close(observed)
+		var received os.Signal
 		select {
-		case received := <-interrupts:
-			if sig, ok := received.(syscall.Signal); ok {
-				observed <- sig
-				cancel()
-			}
+		case received = <-interrupts:
 		case <-finished:
+			// A signal already queued when dispatch finishes still wins.
+			select {
+			case received = <-interrupts:
+			default:
+				return
+			}
+		}
+		if sig, ok := received.(syscall.Signal); ok {
+			observed <- sig
+			cancel()
 		}
 	}()
 	code := run(ctx)

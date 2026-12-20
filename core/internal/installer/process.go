@@ -90,23 +90,27 @@ func (p *OSCommands) Run(ctx context.Context, command Command) error {
 	if !filepath.IsAbs(dir) {
 		return fmt.Errorf("an absolute command directory is required: %q", dir)
 	}
-	cmd := exec.CommandContext(ctx, command.Path, command.Args...)
+	cmd := exec.Command(command.Path, command.Args...)
 	cmd.Dir = dir
 	cmd.Env = append(append([]string{}, p.environment...), "PWD="+dir)
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = p.stdin, command.Stdout, command.Stderr
-	// The compiler and other installer commands may start their own workers.
-	// Cancel the command's private process group so an interrupted install
-	// cannot leave those workers modifying the build or keeping output open.
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error {
-		err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-		if errors.Is(err, syscall.ESRCH) {
-			return os.ErrProcessDone
-		}
+	// Own the copied streams explicitly so their completion can be observed
+	// before Wait releases the group's leader PID. Files remain direct.
+	var streams commandStreams
+	defer func() { streams.closeAll() }()
+	var err error
+	if cmd.Stdin, err = streams.input(p.stdin); err != nil {
 		return err
 	}
-	cmd.WaitDelay = 2 * time.Second
-	err := cmd.Run()
+	if cmd.Stdout, err = streams.output(command.Stdout); err != nil {
+		return err
+	}
+	if command.Stdout != nil && sameCommandWriter(command.Stdout, command.Stderr) {
+		cmd.Stderr = cmd.Stdout
+	} else if cmd.Stderr, err = streams.output(command.Stderr); err != nil {
+		return err
+	}
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	err = runInstallerCommand(ctx, cmd, streams)
 	if err == nil {
 		return nil
 	}
@@ -120,4 +124,214 @@ func (p *OSCommands) Run(ctx context.Context, command Command) error {
 		}
 	}
 	return err
+}
+
+const commandDrainDelay = 2 * time.Second
+
+// commandStreams holds only the extra pipes needed for non-file streams. The
+// child endpoints close after Start, and the other endpoints close when their
+// copies finish or a bounded drain expires.
+type commandStream struct {
+	child, parent *os.File
+	transfer      func() error
+}
+
+type commandStreams []commandStream
+
+func (s *commandStreams) input(reader io.Reader) (io.Reader, error) {
+	if _, direct := reader.(*os.File); reader == nil || direct {
+		return reader, nil
+	}
+	child, parent, err := os.Pipe()
+	if err != nil {
+		return nil, err
+	}
+	*s = append(*s, commandStream{child, parent, func() error {
+		_, err := io.Copy(parent, reader)
+		// An exited child can close stdin before all the input is sent.
+		if e, ok := err.(*os.PathError); ok && e.Op == "write" && e.Path == parent.Name() && e.Err == syscall.EPIPE {
+			return nil
+		}
+		return err
+	}})
+	return child, nil
+}
+
+func (s *commandStreams) output(writer io.Writer) (io.Writer, error) {
+	if _, direct := writer.(*os.File); writer == nil || direct {
+		return writer, nil
+	}
+	parent, child, err := os.Pipe()
+	if err != nil {
+		return nil, err
+	}
+	*s = append(*s, commandStream{child, parent, func() error {
+		_, err := io.Copy(writer, parent)
+		return err
+	}})
+	return child, nil
+}
+
+// Compare the writers as os/exec does, including non-comparable values.
+// Identical writers share a single pipe and do not race or reorder output.
+func sameCommandWriter(a, b io.Writer) bool {
+	defer func() { _ = recover() }()
+	return a == b
+}
+
+func (s commandStreams) closeChildren() {
+	for _, stream := range s {
+		stream.child.Close()
+	}
+}
+
+func (s commandStreams) closeParents() {
+	for _, stream := range s {
+		stream.parent.Close()
+	}
+}
+
+func (s commandStreams) closeAll() {
+	s.closeChildren()
+	s.closeParents()
+}
+
+func (s commandStreams) copy() <-chan error {
+	done := make(chan error, 1)
+	if len(s) == 0 {
+		done <- nil
+		return done
+	}
+	results := make(chan error, len(s))
+	for _, stream := range s {
+		go func() {
+			err := stream.transfer()
+			stream.parent.Close()
+			results <- err
+		}()
+	}
+	go func() {
+		var first error
+		for range s {
+			if err := <-results; first == nil {
+				first = err
+			}
+		}
+		done <- first
+	}()
+	return done
+}
+
+// runInstallerCommand never reaps the private group leader before it has
+// finished signalling the group. A group number cannot be reused while the
+// leader remains unreaped, even if an escaped worker retains copied output.
+func runInstallerCommand(ctx context.Context, cmd *exec.Cmd, streams commandStreams) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	streams.closeChildren()
+	copied := streams.copy()
+	exited := make(chan error, 1)
+	go func() { exited <- waitInstallerExit(cmd.Process.Pid) }()
+	var killed bool
+	var killErr error
+	killGroup := func() {
+		if killed {
+			return
+		}
+		killed = true
+		if err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL); err != nil && !errors.Is(err, syscall.ESRCH) {
+			killErr = err
+			cmd.Process.Kill()
+		}
+	}
+	var observeErr error
+	select {
+	case observeErr = <-exited:
+	case <-ctx.Done():
+		// If exit observation has already failed, ownership is uncertain.
+		select {
+		case observeErr = <-exited:
+		default:
+			killGroup()
+			observeErr = <-exited
+		}
+	}
+	if observeErr != nil {
+		// No numeric group signal after a failed observation. ECHILD means
+		// ownership is lost even for the leader itself.
+		if !errors.Is(observeErr, syscall.ECHILD) {
+			cmd.Process.Kill()
+		}
+		streams.closeParents()
+		<-copied
+		cmd.Wait()
+		return fmt.Errorf("watching command exit: %w", observeErr)
+	}
+	interrupted := killed
+	cancelled := ctx.Done()
+	if interrupted {
+		cancelled = nil
+	}
+	copyErr := drainInstallerStreams(cancelled, copied, streams, killGroup)
+	// Every group signal has now happened. Wait can release the leader PID.
+	if err := cmd.Wait(); err != nil {
+		if killErr != nil {
+			return errors.Join(err, killErr)
+		}
+		return err
+	}
+	if killErr != nil {
+		return errors.Join(copyErr, killErr)
+	}
+	if copyErr != nil {
+		return copyErr
+	}
+	if interrupted {
+		return ctx.Err()
+	}
+	return nil
+}
+
+// The old WaitDelay allowed two seconds for inherited pipes to be closed.
+// Preserve the bound and failure, but stop the owned group before Wait.
+func drainInstallerStreams(cancelled <-chan struct{}, copied <-chan error, streams commandStreams, killGroup func()) error {
+	select {
+	case err := <-copied:
+		return err
+	default:
+	}
+	deadline := time.NewTimer(commandDrainDelay)
+	defer deadline.Stop()
+	select {
+	case err := <-copied:
+		return err
+	case <-cancelled:
+		select {
+		case err := <-copied:
+			return err
+		default:
+		}
+		killGroup()
+		select {
+		case <-copied:
+			return exec.ErrWaitDelay
+		case <-deadline.C:
+		}
+	case <-deadline.C:
+		select {
+		case err := <-copied:
+			return err
+		default:
+		}
+		killGroup()
+	}
+	// Even a detached child may retain one of the pipes. Closing only our
+	// endpoints bounds the inherited-pipe wait without signalling another group.
+	streams.closeParents()
+	<-copied
+	return exec.ErrWaitDelay
 }
