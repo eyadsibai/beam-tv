@@ -49,6 +49,12 @@ func (s *session) ensureCapabilityDir() (string, error) {
 	if !info.IsDir() {
 		return "", fmt.Errorf("installer capability folder %s is not a directory", dir)
 	}
+	// The bootstrap and hardlink slots must be private to this user. A
+	// group- or other-writable parent could let another user replace them.
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	if !ok || stat.Uid != uint32(os.Geteuid()) || info.Mode().Perm()&0o022 != 0 {
+		return "", fmt.Errorf("installer capability folder %s must be owned by this user and not writable by others", dir)
+	}
 	return dir, nil
 }
 

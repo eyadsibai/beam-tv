@@ -378,3 +378,31 @@ func TestInstallerBuildLockRefusesForeignEntries(t *testing.T) {
 		})
 	}
 }
+
+func TestInstallerBuildRefusesWritableCapabilityDirectory(t *testing.T) {
+	for _, mode := range []os.FileMode{0o770, 0o707} {
+		t.Run(mode.String(), func(t *testing.T) {
+			f := newFixture(t)
+			f.wantCode(0, "--build-only")
+			dir := f.srcPath(capabilityDir)
+			if err := os.Chmod(dir, mode); err != nil {
+				t.Fatal(err)
+			}
+			f.commands.buildOutput = "unwanted beam\n"
+			f.wantCode(1, "--build-only")
+			if len(f.commands.commands) != 0 {
+				t.Error("unsafe capability directory reached compiler")
+			}
+			wantFile(t, f.srcPath(beamRel), "new beam\n")
+			wantBothCompanions(t, f)
+			if info, err := os.Stat(dir); err != nil || info.Mode().Perm() != mode {
+				t.Errorf("foreign directory changed: %v (%v)", info, err)
+			}
+			if err := os.Chmod(dir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			f.wantCode(0, "--build-only")
+			wantFile(t, f.srcPath(beamRel), "unwanted beam\n")
+		})
+	}
+}

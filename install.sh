@@ -34,13 +34,21 @@ parse_options() {
   done
 }
 
+# Only the invoking user may replace generated executables in this directory.
+secure_installer_dir() {
+  local unsafe
+  [[ -d $installer_dir && ! -L $installer_dir && -O $installer_dir ]] || return 1
+  unsafe=$(find "$installer_dir" -prune \( -perm -020 -o -perm -002 \) -print 2>/dev/null) || return 1
+  [[ -z $unsafe ]]
+}
+
 # A successful native build leaves a companion hardlink. Do not probe an old
 # Beam with an unknown flag: it could read settings or run a scene. Require the
 # generated regular executable to be the same inode as the current binary.
 native_installer() {
   local candidate=$1
-  [[ -d $installer_dir && ! -L $installer_dir &&
-     -f $candidate && ! -L $candidate && -x $candidate &&
+  secure_installer_dir &&
+  [[ -f $candidate && ! -L $candidate && -x $candidate &&
      -f $BEAM && ! -L $BEAM && -x $BEAM && $candidate -ef $BEAM ]]
 }
 
@@ -133,7 +141,7 @@ if [[ -L $src/.local || -L $src/.local/bin || ! -d $src/.local/bin || -L $instal
   exit 1
 fi
 if ! (umask 077; mkdir -p "$installer_dir") ||
-   [[ -L $installer_dir || ! -d $installer_dir ]] ||
+   ! secure_installer_dir ||
    ! bootstrap=$(mktemp -d "$installer_dir/bootstrap.XXXXXX"); then
   build_failed
   exit 1

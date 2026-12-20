@@ -102,8 +102,13 @@ func TestBootstrapChoosesOnlyTheGeneratedNativeCapability(t *testing.T) {
 	if err := os.Mkdir(tools, 0o700); err != nil {
 		t.Fatal(err)
 	}
+	find, err := exec.LookPath("find")
+	if err != nil {
+		t.Fatal(err)
+	}
+	symlink(t, find, filepath.Join(tools, "find"))
 	source := bootstrapSource(t)
-	script := bootstrapFunction(t, source, "native_installer") + bootstrapFunction(t, source, "installer_route") + "\ninstaller_route"
+	script := bootstrapFunction(t, source, "secure_installer_dir") + bootstrapFunction(t, source, "native_installer") + bootstrapFunction(t, source, "installer_route") + "\ninstaller_route"
 	check := func(mode, want string) {
 		t.Helper()
 		env := []string{"PATH=" + tools, "BEAM=" + beam, "INSTALLER=" + marker, "installer_dir=" + filepath.Dir(marker), "mode=" + mode}
@@ -111,6 +116,16 @@ func TestBootstrapChoosesOnlyTheGeneratedNativeCapability(t *testing.T) {
 		if code != 0 || out != want+"\n" || diagnostic != "" {
 			t.Errorf("route %s: %d, %q, %q, want %q", mode, code, out, diagnostic, want)
 		}
+	}
+	check("uninstall", "native")
+	for _, perm := range []os.FileMode{0o770, 0o707} {
+		if err := os.Chmod(filepath.Dir(marker), perm); err != nil {
+			t.Fatal(err)
+		}
+		check("uninstall", "missing-go")
+	}
+	if err := os.Chmod(filepath.Dir(marker), 0o755); err != nil {
+		t.Fatal(err)
 	}
 	check("uninstall", "native")
 	check("build", "missing-go")

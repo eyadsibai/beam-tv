@@ -93,7 +93,7 @@ func TestBootstrapStagesExecutableInCheckout(t *testing.T) {
 }
 
 func TestBootstrapRefusesForeignStagingDirectory(t *testing.T) {
-	for _, kind := range []string{"symlink", "file"} {
+	for _, kind := range []string{"symlink", "file", "group-writable", "other-writable"} {
 		t.Run(kind, func(t *testing.T) {
 			f := newFixture(t)
 			caller := filepath.Dir(f.src)
@@ -104,19 +104,32 @@ func TestBootstrapRefusesForeignStagingDirectory(t *testing.T) {
 			outside := filepath.Join(caller, "foreign")
 			writeFile(t, filepath.Join(outside, "keep"), "foreign\n", 0o600)
 			dir := f.srcPath(capabilityDir)
-			if kind == "symlink" {
+			switch kind {
+			case "symlink":
 				symlink(t, outside, dir)
-			} else {
+			case "file":
 				writeFile(t, dir, "foreign directory entry\n", 0o600)
+			default:
+				writeFile(t, filepath.Join(dir, "keep"), "foreign directory entry\n", 0o600)
+				mode := os.FileMode(0o770)
+				if kind == "other-writable" {
+					mode = 0o707
+				}
+				if err := os.Chmod(dir, mode); err != nil {
+					t.Fatal(err)
+				}
 			}
 			_, build, launch, code, diagnostic := fixtureBootstrapHandoff(t, f, caller, tmp, "")
 			if code != 1 || build != "" || launch != "" || !strings.Contains(diagnostic, "couldn't build Beam") {
 				t.Errorf("unsafe staging wasn't refused before compile: %d, build %q, launch %q, diagnostic %q", code, build, launch, diagnostic)
 			}
-			if kind == "symlink" {
+			switch kind {
+			case "symlink":
 				wantLink(t, dir, outside)
-			} else {
+			case "file":
 				wantFile(t, dir, "foreign directory entry\n")
+			default:
+				wantFile(t, filepath.Join(dir, "keep"), "foreign directory entry\n")
 			}
 			entries, err := os.ReadDir(outside)
 			if err != nil || len(entries) != 1 || entries[0].Name() != "keep" {
@@ -137,15 +150,31 @@ func TestBootstrapSelectsMatchingPendingCapability(t *testing.T) {
 	if err := os.Link(beam, next); err != nil {
 		t.Fatal(err)
 	}
+	tools := t.TempDir()
+	find, err := exec.LookPath("find")
+	if err != nil {
+		t.Fatal(err)
+	}
+	symlink(t, find, filepath.Join(tools, "find"))
 	source := bootstrapSource(t)
-	script := bootstrapFunction(t, source, "native_installer") + bootstrapFunction(t, source, "installer_route") + "\ninstaller_route"
+	script := bootstrapFunction(t, source, "secure_installer_dir") + bootstrapFunction(t, source, "native_installer") + bootstrapFunction(t, source, "installer_route") + "\ninstaller_route"
 	check := func(mode, want string) {
 		t.Helper()
-		code, out, diagnostic := bootstrapCall(t, script, []string{"PATH=", "BEAM=" + beam, "INSTALLER=" + marker,
+		code, out, diagnostic := bootstrapCall(t, script, []string{"PATH=" + tools, "BEAM=" + beam, "INSTALLER=" + marker,
 			"installer_dir=" + filepath.Dir(marker), "mode=" + mode}, nil)
 		if code != 0 || out != want+"\n" || diagnostic != "" {
 			t.Errorf("route %s: %d, %q, %q, want %q", mode, code, out, diagnostic, want)
 		}
+	}
+	check("uninstall", "native-next")
+	for _, mode := range []os.FileMode{0o770, 0o707} {
+		if err := os.Chmod(filepath.Dir(marker), mode); err != nil {
+			t.Fatal(err)
+		}
+		check("uninstall", "missing-go")
+	}
+	if err := os.Chmod(filepath.Dir(marker), 0o755); err != nil {
+		t.Fatal(err)
 	}
 	check("uninstall", "native-next")
 	check("build", "missing-go")
@@ -179,7 +208,7 @@ func TestBootstrapSelectsMatchingPendingCapability(t *testing.T) {
 func fixtureBootstrapHandoff(t *testing.T, f *fixture, caller, tmp, fail string) (stage, build, launch string, code int, diagnostic string) {
 	t.Helper()
 	tools := filepath.Join(filepath.Dir(f.src), "tools")
-	for _, name := range []string{"mkdir", "mktemp", "rm", "chmod", "cat"} {
+	for _, name := range []string{"mkdir", "mktemp", "rm", "chmod", "cat", "find"} {
 		path, err := exec.LookPath(name)
 		if err != nil {
 			t.Fatal(err)
@@ -208,7 +237,7 @@ if [ "$FAIL_STAGE" = build ]; then exit 7; fi
 	if start < 0 {
 		t.Fatal("missing bootstrap build/handoff stanza")
 	}
-	script := bootstrapFunction(t, source, "build_failed") + bootstrapFunction(t, source, "run_child") + bootstrapFunction(t, source, "build_installer") + source[start:]
+	script := bootstrapFunction(t, source, "secure_installer_dir") + bootstrapFunction(t, source, "build_failed") + bootstrapFunction(t, source, "run_child") + bootstrapFunction(t, source, "build_installer") + source[start:]
 	bash, err := exec.LookPath("bash")
 	if err != nil {
 		t.Fatal(err)
