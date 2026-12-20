@@ -52,7 +52,7 @@ BEAM_E2E_BEAM="$(readlink -f "$(command -v beam)")" \
 "$HOME/beam-e2e-real"
 ```
 
-Its checks: volume, mute, the sleep timer (set for 2 minutes and cancelled), apps, inputs, keys, the terminal remote, notices in English and Arabic, `-t` and `beam use`, `beam web`'s token, YouTube search on the TV, that a search given on stdin stays out of the log, casting a file (with seeking) and a link, power off and Wake-on-LAN, a cast right after a wake, a public video (with pause and play), a public link cast to its end, the 4K60 conversion, screenshots, `beam peek` with Ctrl-C, and Developer Mode. [The runner's guide](../core/cmd/beam-e2e-real/README.md) has the details.
+Its checks: volume, mute, the sleep timer (set for 2 minutes and cancelled), apps, inputs (by number and by id, such as `hdmi_2`), keys, the terminal remote, notices in English and Arabic, `-t` and `beam use`, `beam web`'s token, YouTube search on the TV, that a search given on stdin stays out of the log, casting a file (with seeking) and a link, a queue of two files (`cast next`, `jump 1` and `prev`, with `cast status` following the TV's clock), power off (with `beam status` and `beam tv vol` failing fast, and `beam pipe` saying off) and Wake-on-LAN, volume and mute right after a wake, a cast right after a wake, a public video (`beam youtube` and `beam tv youtube`, with pause and play), a public link cast to its end, the 4K60 conversion, screenshots, `beam peek` with Ctrl-C, and Developer Mode. [The runner's guide](../core/cmd/beam-e2e-real/README.md) has the details.
 
 The YouTube searches (`nature documentary`, and a made-up word such as `zqx123456789`) go into the TV's YouTube search history. The Arabic notice and the screenshot checks prove Beam sent them, not that they look right: see below.
 
@@ -69,8 +69,35 @@ These need a person. For each: the command, what you should see or hear, and how
 | `beam vol up`, then `beam vol down` | The TV's volume bar, and the sound one step louder, then back | `beam vol <what it was>` |
 | `beam notify 'تجربة بيم ١٢٣'` | The notice reads right to left, with the digits ١٢٣, and no boxes | Nothing: it goes by itself |
 | `beam key right right`, on the Home screen | The focus moves two places right | `beam key left left` |
-| `beam peek 1` | A window with the TV's screen, a new picture every second | Ctrl-C: the window closes and the prompt comes back |
-| Open a search box on the TV (YouTube's, say), then `echo hello | beam type --stdin` | `hello` in the box; `beam logs -n 5` doesn't show it | `beam key back` |
+| With Netflix, then an HDMI input, on screen: `beam vol up`, `beam vol down`, `beam mute`, `beam unmute` | Each works there too: the volume bar, then the sound goes and comes back | `beam vol <what it was>` |
+| `beam shot` | A picture in `~/Pictures` that matches the TV's screen | Delete the picture |
+| Play something in Netflix, then `beam shot` | The picture is black: the TV hides protected video | Delete the picture; `beam tv close netflix` |
+| `beam peek 2; echo went-on` | A window with the TV's screen, a new picture every 2 seconds. Ctrl-C closes it, and `went-on` isn't printed | Nothing |
+| Open a search box on the TV (YouTube's, say), then `echo hello \| beam type --stdin` | `hello` in the box; `beam logs -n 5` doesn't show it | `beam key back` |
+
+### Power, apps and inputs
+
+| Do | You should see | Put back |
+|---|---|---|
+| Turn Quick Start+ on in the TV's settings (under General; where depends on the model). Run the automated power checks: `BEAM_E2E_RUN='power_\|after_wake'` with `BEAM_E2E_WOL=1`. Then turn Quick Start+ off and run them again | They pass both ways. With Quick Start+ on, the TV wakes in a few seconds; with it off, it takes longer | Set Quick Start+ back as it was |
+| `beam tv app netflix`, then `beam tv close netflix` | Netflix opens (it may play a trailer, with sound), then the app from before comes back | Nothing |
+| Rename an input on the TV (in its list of inputs) to a name with another input's id in it, such as `my hdmi_2 box` for HDMI 3. Then `beam tv input hdmi_2`, then `beam tv input box` | `hdmi_2` goes to HDMI 2, not to the renamed input: an exact id wins over a name that contains it. `box` goes to the renamed one | Rename it back; `beam tv input <the one before>` |
+| With `beam tv pipe` running in a terminal, press volume up, then mute, on the TV's own remote | The TV's volume bar. The pipe prints nothing for these: it reports power, the app on screen and the keyboard, not the volume. `beam status`, and the bar a few seconds later, show the new volume and muted | Unmute and set the volume back with the TV's remote; Ctrl-C ends the pipe |
+
+### The remote and the pointer
+
+On an LG TV. `beam remote` runs in a terminal (`q` quits); the bar's remote is `omarchy-shell eyad.beam remote`.
+
+| Do | You should see or feel | Put back |
+|---|---|---|
+| `beam remote`: move the mouse over it, click, and scroll | The TV's pointer follows smoothly; a click selects what's under it; scrolling scrolls the list on screen | `q` |
+| `beam remote`, then leave it alone for more than a minute; then the arrows and OK | They work at once, with no reconnecting: the remote keeps the connection alive | `q` |
+| Open YouTube's search box on the TV, then `printf 'key RIGHT\ntext abc\nkey ENTER\nmove 40 0\nclick\n' \| beam tv pipe` | In this order: the focus moves right, `abc` is typed, Enter, then the pointer moves right and clicks | `beam tv close youtube` |
+| In the bar's remote, with no text box open on the TV, type a few letters in its box, then press an arrow | The arrow may wait up to about 10 s; then the remote reconnects by itself within about 3 s, and keys work again | Nothing |
+| In Plex's or Prime Video's search: `beam tv gridtype --replace "star"` | The box is cleared, then `star` is typed on the app's letter grid | `beam tv close <the app>` |
+| The same, and press Home on the TV's remote while it types | The typing stops, and Beam says so | `beam tv close <the app>` |
+| Play a YouTube video, open the bar's remote and drag its seek bar back and forth quickly, then let go | The TV ends where you let go | `beam tv close youtube` |
+| With the bar's remote open: `beam tv screen off`, then `beam tv screen on` | The remote's pointer and keys work again within a few seconds | Nothing |
 
 ### The TV's own prompts
 

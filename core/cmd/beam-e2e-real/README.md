@@ -17,9 +17,9 @@ restoration after each journey and after signals.
 
 | Mode | Additional environment flags |
 | --- | --- |
-| Directed LG, 19 journeys | `BEAM_E2E_WOL=1` (IPv4 and saved unicast MAC required) |
+| Directed LG, 21 journeys | `BEAM_E2E_WOL=1` (IPv4 and saved unicast MAC required) |
 | Directed Sonos, 8 journeys | `BEAM_E2E_SPEAKER=<saved Sonos name>` with an already-on LG |
-| Generic LG, 29 journeys | `BEAM_E2E_GENERIC=1`; LG must already be on if WOL is not authorized |
+| Generic LG, 30 journeys | `BEAM_E2E_GENERIC=1`; LG must already be on if WOL is not authorized |
 
 The generic mode retains the simulator-only skips and additionally supports
 separately authorized journeys. Each requires its own flag:
@@ -34,7 +34,8 @@ separately authorized journeys. Each requires its own flag:
 - `BEAM_E2E_PUBLIC_YOUTUBE=1` authorizes the public video via DIAL and
   YouTube's servers: `beam youtube <id>`, then `tv pause` and `tv play` with
   YouTube still on screen (LG status has no playback state to check), then
-  `tv close youtube`. It also authorizes `cast_a_public_link_to_the_end`, which
+  `tv close youtube`, back to the app before; then the same with
+  `tv youtube <id>`. It also authorizes `cast_a_public_link_to_the_end`, which
   casts the same short video through yt-dlp and waits for it to finish by
   itself and for the earlier app to come back.
 - `BEAM_E2E_4K=1`, with `BEAM_E2E_PUBLIC_YOUTUBE=1`, authorizes
@@ -85,10 +86,12 @@ check always runs first.
 In order, so that each one starts from the state the last restored: volume,
 mute, `sleep_timer_set_and_cancel` (the old no-timer check, then on Linux
 `tv off --in 2m`, `status` showing about 120 s left, and `tv off --cancel`),
-apps, inputs, `key_presses`, the terminal remote, `notify` and
+apps, inputs (switched by number, then by the id as typed, `hdmi_2`),
+`key_presses`, the terminal remote, `notify` and
 `notify_in_arabic`, `-t` and `beam use`, `beam web`'s `/tvs`,
 `youtube_search_on_tv`, `private_input_stays_out_of_the_log`, the casts, then
-power off and Wake-on-LAN, and `cast_right_after_wake_on_lan` last. The casts
+power off and Wake-on-LAN, `sound_right_after_wake_on_lan`, and
+`cast_right_after_wake_on_lan` last. The casts
 come before the power journeys, because a cast right after a wake can fail
 (#606).
 
@@ -103,8 +106,25 @@ come before the power journeys, because a cast right after a wake can fail
   not run: it types into whatever text field is open on the TV.
 - `cast_a_file_and_stop` casts a 75-second clip from the scratch `Videos`,
   requires `cast status` to reach playing, keep the file in its queue, and its
-  position to follow the clock; then `seek 30`, `seek +10` and `seek -5` must
+  position to follow the clock once it first moves (it may stand for up to
+  15 s first, the same #606 standstill, which this journey allows); then `seek 30`, `seek +10` and `seek -5` must
   land within 3 s, and `cast stop` must bring back the app from before.
+- `cast_a_queue_next_jump_and_prev` casts two such clips, then runs `cast next`,
+  `cast jump 1`, and `cast next` then at once `cast prev` (which restarts a
+  video it has played 10 s of, instead of going back). After each of next,
+  jump 1 and prev it reads `cast status --json` each second for 12 s, and the
+  position must stay within 2 s of the TV's clock (and 1 s for whole
+  seconds). It tries every move and lists the readings. It is expected to
+  fail until #606 is fixed: the caster takes no position from the TV for 8 s
+  after a load, so it reads 0 s for about 7 s; the simulator shows the same,
+  and the fake-device runs expect that one failure.
+- The power-off journey also requires `tv vol` to fail within 10 s with "Is it
+  on? Try: beam on" while the TV doesn't answer.
+- `sound_right_after_wake_on_lan` (wake required) leaves the TV off for a
+  minute, runs `beam on` and `wait-tv 40`, then at once `vol` (at the level it
+  had), `mute`, `unmute` and `status`. At most one may fail, with a one-line
+  error; none may take more than 30 s; and the TV must end on, unmuted, at its
+  level (#479).
 - `cast_right_after_wake_on_lan` (wake required) turns the TV off, waits for
   it to be off, runs `beam on` and casts at once; the cast must play within
   90 s of the wake. It is expected to fail until #606 is fixed.
