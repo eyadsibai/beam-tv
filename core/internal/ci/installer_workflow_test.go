@@ -184,3 +184,75 @@ fi
 		})
 	}
 }
+
+// Run the process-group regressions on native Linux and Darwin, with the
+// selected root receipts present and no skipped subcase. Exercise the actual
+// workflow's status/completeness guard with synthetic Go output only.
+func TestNativeInstallerProcessWitnessRejectsIncompleteOutput(t *testing.T) {
+	job := nativeJob(t, installerWorkflow(t), "checkout")
+	const name = "      - name: Native installer process-group regressions\n"
+	if strings.Count(job, name) != 1 {
+		t.Fatal("missing mandatory native installer process-group regressions")
+	}
+	before, after, _ := strings.Cut(job, name)
+	step, upload, _ := strings.Cut(after, "\n      - ")
+	if !strings.Contains(before, "os: [ubuntu-latest, macos-latest]") || !strings.Contains(before, "brew install bash") ||
+		!strings.Contains(step, "        shell: bash\n") || !strings.Contains(step, "        working-directory: core\n") ||
+		strings.Contains(step, "        if:") || strings.Contains(step, "continue-on-error:") {
+		t.Error("process regressions must run on both native checkout hosts after Bash setup")
+	}
+	for _, want := range []string{"uses: actions/upload-artifact@v4", "if: always()", "installer-processes-${{ matrix.os }}-attempt-${{ github.run_attempt }}", "path: ${{ runner.temp }}/installer-processes.log"} {
+		if !strings.Contains(upload, want) {
+			t.Errorf("native process witness log retention missing %q", want)
+		}
+	}
+	roots := []string{
+		"TestBootstrapParentSignalWaitsForChild", "TestBootstrapCancellationBeforeGroupLaunch",
+		"TestBootstrapLeavesDetachedGroupsAlone", "TestBootstrapRefusesUnverifiedProcessGroup",
+		"TestOSCommandsStopsOutputHoldingWorkerAfterLeaderExit", "TestOSCommandsCancelsLeaderThatLeavesItsGroup",
+		"TestOSCommandsPreservesCombinedAndDirectOutput",
+	}
+	tools := packagingTools(t, "bash", "tee", "grep")
+	selector := "^(" + strings.Join(roots, "|") + ")$"
+	testFile(t, filepath.Join(tools, "go"), "#!"+filepath.Join(tools, "bash")+"\n"+
+		"[ \"$*\" = 'test -race -count=1 -v ./internal/installer -run "+selector+"' ] || exit 64\n"+`
+case "$FIXTURE_RESULT" in
+  failure) printf '%s\n' 'native process failure'; exit 7 ;;
+  no-match) printf '%s\n' 'testing: warning: no tests to run'; exit 0 ;;
+esac
+for root in `+strings.Join(roots, " ")+`; do
+  if [ "$root" = TestOSCommandsPreservesCombinedAndDirectOutput ]; then
+    case "$FIXTURE_RESULT" in
+      missing-root) continue ;;
+      root-skip) printf '%s\n' "--- SKIP: $root (0.00s)"; continue ;;
+    esac
+  fi
+  printf '%s\n' "--- PASS: $root (0.01s)"
+done
+if [ "$FIXTURE_RESULT" = nested-skip ]; then
+  printf '%s\n' '    --- SKIP: TestBootstrapParentSignalWaitsForChild/term (0.00s)'
+fi
+`, 0o700)
+	script := installerWitnessScript(t, step)
+	for _, tc := range []struct {
+		name, wantLog string
+		want          int
+	}{
+		{"ok", "--- PASS: TestOSCommandsPreservesCombinedAndDirectOutput", 0},
+		{"missing-root", "--- PASS: TestBootstrapParentSignalWaitsForChild", 1},
+		{"root-skip", "--- SKIP:", 1}, {"nested-skip", "--- SKIP:", 1},
+		{"no-match", "no tests to run", 1}, {"failure", "native process failure", 7},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			got := runPackaging(t, root, tools, []string{"RUNNER_TEMP=" + root, "FIXTURE_RESULT=" + tc.name}, false, "-e", "-c", script)
+			if got.code != tc.want {
+				t.Errorf("exit %d, want %d; stdout %q; stderr %q", got.code, tc.want, got.out, got.err)
+			}
+			log, err := os.ReadFile(filepath.Join(root, "installer-processes.log"))
+			if err != nil || !strings.Contains(string(log), tc.wantLog) {
+				t.Errorf("retained log %q, %v; want %q", log, err, tc.wantLog)
+			}
+		})
+	}
+}

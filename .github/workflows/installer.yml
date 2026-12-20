@@ -108,6 +108,39 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+      - name: Native installer process-group regressions
+        shell: bash
+        working-directory: core
+        run: |
+          set -o pipefail
+          log="$RUNNER_TEMP/installer-processes.log"
+          roots=(
+            TestBootstrapParentSignalWaitsForChild
+            TestBootstrapCancellationBeforeGroupLaunch
+            TestBootstrapLeavesDetachedGroupsAlone
+            TestBootstrapRefusesUnverifiedProcessGroup
+            TestOSCommandsStopsOutputHoldingWorkerAfterLeaderExit
+            TestOSCommandsCancelsLeaderThatLeavesItsGroup
+            TestOSCommandsPreservesCombinedAndDirectOutput
+          )
+          pattern=$(IFS='|'; printf '%s' "${roots[*]}")
+          go test -race -count=1 -v ./internal/installer -run "^($pattern)$" 2>&1 | tee "$log"
+          if grep -Eq '^[[:space:]]*--- SKIP:' "$log"; then
+            echo "::error::Native installer process regression unexpectedly skipped"
+            exit 1
+          fi
+          for root in "${roots[@]}"; do
+            grep -Eq "^--- PASS: $root \(" "$log"
+          done
+      - name: Retain native installer process witness log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: installer-processes-${{ matrix.os }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/installer-processes.log
+          if-no-files-found: ignore
+          retention-days: 7
+
   nix:
     name: installer (Nix packaged binary)
     runs-on: ubuntu-latest
