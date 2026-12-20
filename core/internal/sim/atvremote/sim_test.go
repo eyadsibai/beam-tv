@@ -19,8 +19,11 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
+
+	"github.com/eyadsibai/beam-tv/core/internal/contract"
 )
 
 // The golden bytes, made with androidtvremote2 (tests/fixtures/atvremote/make.py)
@@ -542,34 +545,82 @@ func TestItListensOnlyWhereItsTold(t *testing.T) {
 	}
 	boundTo(t, s, "127.0.0.1")
 
-	// On another loopback address, it's there and nowhere else: not on 127.0.0.1, not on
-	// any other address of this machine's loopback
-	other, err := Start(Options{Host: "127.77.0.1"})
-	if err != nil {
-		t.Fatal(err)
+	// Also recognize the default simulator by its certificate or control
+	// state, and check it cannot answer on the other IP family.
+	for _, port := range []int{s.APIPort(), s.PairPort(), s.ControlPort()} {
+		if !answersAs(t, s, net.JoinHostPort("127.0.0.1", fmt.Sprint(port))) {
+			t.Errorf("default simulator does not answer on port %d", port)
+		}
+		if answersAs(t, s, net.JoinHostPort("::1", fmt.Sprint(port))) {
+			t.Errorf("default simulator also answers on IPv6 port %d", port)
+		}
 	}
-	defer other.Close()
-	boundTo(t, other, "127.77.0.1")
-	// Another program on the same port at another address, as tests beside this one have: it
-	// isn't taken for the simulator (#388)
-	if l, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", other.APIPort())); err == nil {
-		defer l.Close()
+
+	t.Run("explicit loopback", func(t *testing.T) {
+		host := "127.77.0.1"
+		elsewhere := []string{"127.0.0.1", "127.77.0.2", "::1"}
+		if contract.OneLoopback() {
+			// Darwin has only one IPv4 loopback address. An explicit
+			// IPv6 loopback listener gives the same isolation witness.
+			host = "::1"
+			elsewhere = []string{"127.0.0.1"}
+			probe, err := net.Listen("tcp6", "[::1]:0")
+			if err != nil {
+				if errors.Is(err, syscall.EADDRNOTAVAIL) || errors.Is(err, syscall.EAFNOSUPPORT) ||
+					errors.Is(err, syscall.EPROTONOSUPPORT) {
+					t.Skipf("IPv6 loopback unavailable for the second-address witness: %v", err)
+				}
+				t.Fatal(err)
+			}
+			if err := probe.Close(); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		// Another program really owns the same port on IPv4 loopback
+		// (#388). Reserve it first, then require the simulator to bind
+		// that port on its explicit, different address.
+		competing, err := net.Listen("tcp4", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		done := make(chan struct{})
 		go func() {
-			for c, err := l.Accept(); err == nil; c, err = l.Accept() {
+			defer close(done)
+			for c, err := competing.Accept(); err == nil; c, err = competing.Accept() {
 				c.Close()
 			}
 		}()
-	}
-	for _, port := range []int{other.APIPort(), other.PairPort(), other.ControlPort()} {
-		if !answersAs(t, other, fmt.Sprintf("127.77.0.1:%d", port)) {
-			t.Errorf("not listening on 127.77.0.1:%d", port)
+		defer func() {
+			competing.Close()
+			<-done
+		}()
+		port := competing.Addr().(*net.TCPAddr).Port
+		other, err := Start(Options{Host: host, APIPort: port})
+		if err != nil {
+			t.Fatal(err)
 		}
-		for _, elsewhere := range []string{"127.0.0.1", "127.77.0.2", "[::1]"} {
-			if answersAs(t, other, fmt.Sprintf("%s:%d", elsewhere, port)) {
-				t.Errorf("listening on %s:%d too", elsewhere, port)
+		defer other.Close()
+		if contract.OneLoopback() && other.Host() != "::1" {
+			t.Fatalf("one-loopback fixture used %q; want the IPv6 loopback ::1", other.Host())
+		}
+		boundTo(t, other, host)
+		if other.APIPort() != port {
+			t.Fatalf("simulator API port %d, want competing port %d", other.APIPort(), port)
+		}
+		for _, port := range []int{other.APIPort(), other.PairPort(), other.ControlPort()} {
+			addr := net.JoinHostPort(host, fmt.Sprint(port))
+			if !answersAs(t, other, addr) {
+				t.Errorf("not listening on %s", addr)
+			}
+			for _, elsewhere := range elsewhere {
+				addr := net.JoinHostPort(elsewhere, fmt.Sprint(port))
+				if answersAs(t, other, addr) {
+					t.Errorf("listening on %s too", addr)
+				}
 			}
 		}
-	}
+	})
 }
 
 // answersAs says whether s answers at addr. Something else may: a port of this machine's is

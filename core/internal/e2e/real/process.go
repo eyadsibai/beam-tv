@@ -10,9 +10,6 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"runtime"
-	"strconv"
-	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -118,16 +115,17 @@ func (s *processSet) start(ctx context.Context, argv, env []string, streams chil
 		}
 		return nil, err
 	}
-	p.identity = processIdentity(cmd.Process.Pid)
+	var identityErr error
+	p.identity, identityErr = contract.ProcessStartTime(cmd.Process.Pid)
 	if p.identity == "" && cmd.Process.Signal(syscall.Signal(0)) == nil {
 		// A child whose identity cannot be established is not allowed to
 		// enter a journey. The cleanup watcher also knows its scratch HOME.
 		cmd.Process.Kill()
 		cmd.Wait()
-		return nil, errors.New("could not identify the new journey process")
+		return nil, fmt.Errorf("could not identify the new journey process: %w", identityErr)
 	}
 	s.active[p] = struct{}{}
-	s.watcher.Started(cmd.Process.Pid)
+	s.watcher.Started(cmd.Process.Pid, p.identity)
 	go func() {
 		err := cmd.Wait()
 		s.mu.Lock()
@@ -138,31 +136,6 @@ func (s *processSet) start(ctx context.Context, argv, env []string, streams chil
 		s.mu.Unlock()
 	}()
 	return p, nil
-}
-
-// processIdentity distinguishes the leader from a later process reusing its
-// number. Linux's start tick is precise; Darwin has the same ps start-time
-// check as the existing cleanup harness.
-func processIdentity(pid int) string {
-	if runtime.GOOS == "linux" {
-		stat, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
-		i := bytes.LastIndexByte(stat, ')')
-		if err != nil || i < 0 {
-			return ""
-		}
-		fields := strings.Fields(string(stat[i+1:]))
-		if len(fields) < 20 {
-			return ""
-		}
-		return fields[19]
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-	defer cancel()
-	out, err := exec.CommandContext(ctx, "/bin/ps", "-o", "lstart=", "-p", strconv.Itoa(pid)).Output()
-	if err != nil {
-		return ""
-	}
-	return strings.TrimSpace(string(out))
 }
 
 func (p *child) isEnded() bool {
@@ -199,7 +172,8 @@ func (p *child) killGroup() error {
 	if p.cmd.Process.Signal(syscall.Signal(0)) != nil {
 		return nil
 	}
-	if p.identity == "" || processIdentity(pid) != p.identity {
+	since, err := contract.ProcessStartTime(pid)
+	if p.identity == "" || err != nil || since != p.identity {
 		return errors.New("refused to signal a journey group whose identity changed")
 	}
 	pgid, err := syscall.Getpgid(pid)
