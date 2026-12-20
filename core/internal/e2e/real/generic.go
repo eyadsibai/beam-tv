@@ -21,9 +21,10 @@ func simulatorOnly(reason string) func(context.Context, *runner, io.Writer) erro
 	return func(context.Context, *runner, io.Writer) error { return skipped{reason} }
 }
 
-// The generic real-TV suite retains all 23 legacy journeys. Its power
-// journeys require the same wake opt-in. The three additionally sensitive
-// cases are individually authorized; the four simulator-only cases skip.
+// The generic real-TV suite is the directed journeys and ten more. Its
+// power journeys require the same wake opt-in. The screenshot, public
+// YouTube, 4K, peek and Developer Mode cases are individually authorized;
+// the four simulator-only cases skip.
 var genericJourneys = append(append([]journey{}, directedJourneys...),
 	journey{"power_off_with_quick_start_is_standby", simulatorOnly("whether a real TV has Quick Start+ on is its own setting")},
 	journey{"sleep_timer_turns_the_tv_off", simulatorOnly("this one lets the timer fire")},

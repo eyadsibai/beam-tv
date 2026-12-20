@@ -208,7 +208,7 @@ func castRightAfterWake(ctx context.Context, r *runner, _ io.Writer) (err error)
 }
 
 // The public links are YouTube's: the 19-second public video the YouTube
-// journey plays, and #606's 4K60 one (5 minutes), which Beam converts.
+// journey plays, and #606's 4K60 one, which Beam converts.
 const (
 	publicShortLink = "https://www.youtube.com/watch?v=" + publicYouTubeID
 	public4KLink    = "https://www.youtube.com/watch?v=LXb3EKWsInQ"
