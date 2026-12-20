@@ -357,7 +357,9 @@ func TestDirectedAcceptanceAllJourneysOnFakeDevices(t *testing.T) {
 	f.verify(t, before)
 }
 
-func TestDirectedJourneyFailureRestoresAndStops(t *testing.T) {
+// A failed journey is put right, then the rest run, as go test does: the
+// summary lists the failures and the run fails (#611).
+func TestDirectedJourneyFailureRestoresAndGoesOn(t *testing.T) {
 	f := setupFake(t)
 	before := f.tv.State()
 	var out, diag bytes.Buffer
@@ -373,13 +375,56 @@ func TestDirectedJourneyFailureRestoresAndStops(t *testing.T) {
 			}
 			return failure
 		}},
-		{"must_not_run", func(context.Context, *runner, io.Writer) error { later = true; return nil }},
+		{"runs_after_the_failure", func(ctx context.Context, r *runner, _ io.Writer) error {
+			later = true
+			// The failed journey's changes were put back before this one.
+			tv, err := r.status(ctx)
+			if err != nil {
+				return err
+			}
+			return expect(*tv.Volume == before.Volume && *tv.Muted == before.Muted, "the failed journey's volume and mute weren't put back")
+		}},
+		{"skips", func(context.Context, *runner, io.Writer) error { return skipped{"fixture skip"} }},
+		{"fails_too", func(context.Context, *runner, io.Writer) error { return errors.New("second fixture failure") }},
 	}
 	err := runJourneys(context.Background(), f.intent, f.sources, f.parent, &out, &diag, cases)
 	if !errors.Is(err, failure) {
-		t.Fatalf("expected journey failure and successful restoration: %v, %s", err, diag.String())
+		t.Fatalf("expected the journey failure, after restoration: %v, %s", err, diag.String())
 	}
+	includes(t, err.Error(), "fails_too: second fixture failure")
+	same(t, later, true)
+	for _, line := range []string{"FAIL fails\n", "PASS runs_after_the_failure\n", "SKIP skips: fixture skip\n", "FAIL fails_too\n",
+		"summary: 1 passed, 2 failed, 1 skipped\nfailed: fails, fails_too\n"} {
+		includes(t, out.String(), line)
+	}
+	includes(t, diag.String(), "e2e: fails: fixture journey failed")
+	f.verify(t, before)
+}
+
+// A journey whose clean-up fails, here by running the removed lgtv
+// tool, stops the run: the TV may not be as it was.
+func TestDirectedFailedCleanupStops(t *testing.T) {
+	f := setupFake(t)
+	before := f.tv.State()
+	var out, diag bytes.Buffer
+	later := false
+	cases := []journey{
+		{"breaks_cleanup", func(_ context.Context, r *runner, _ io.Writer) error {
+			return os.WriteFile(filepath.Join(r.root, "legacy-lgtv-ran"), nil, 0o600)
+		}},
+		{"must_not_run", func(context.Context, *runner, io.Writer) error { later = true; return nil }},
+	}
+	err := runJourneys(context.Background(), f.intent, f.sources, f.parent, &out, &diag, cases)
+	if err == nil {
+		t.Fatal("a failed clean-up didn't stop the run")
+	}
+	includes(t, err.Error(), "breaks_cleanup cleanup")
 	same(t, later, false)
+	includes(t, out.String(), "FAIL breaks_cleanup\n")
+	includes(t, out.String(), "summary: 0 passed, 1 failed, 0 skipped, 1 not run: stopped, as the TV couldn't be checked or put back after breaks_cleanup\n")
+	if strings.Contains(out.String(), "RUN must_not_run") {
+		t.Fatal("a journey ran after a failed clean-up")
+	}
 	f.verify(t, before)
 }
 
@@ -988,5 +1033,56 @@ func TestDirectedRunWithoutHostTestsTheFirstSavedLG(t *testing.T) {
 	}
 	includes(t, out.String(), "PASS selected")
 	includes(t, diag.String(), "e2e: BEAM_E2E_HOST isn't set: testing the first LG TV in the config, "+f.tv.Host())
+	f.verify(t, before)
+}
+
+func TestDirectedRunSelectsJourneysByName(t *testing.T) {
+	values := fakeIntentEnv("192.0.2.20", "/staged/beam")
+	values["BEAM_E2E_RUN"] = "cast|^mute_"
+	intent, err := ParseIntent(lookup(values))
+	check(t, err)
+	var names []string
+	for _, j := range selectJourneys(directedJourneys, intent.run) {
+		names = append(names, j.name)
+	}
+	same(t, names, []string{"mute_and_unmute", "cast_a_file_and_stop", "cast_a_link_and_stop", "web_cast_with_the_token"})
+	same(t, len(selectJourneys(directedJourneys, nil)), len(directedJourneys))
+	for _, bad := range []string{"(", "[a", `\`} {
+		values["BEAM_E2E_RUN"] = bad
+		if _, err := ParseIntent(lookup(values)); err == nil || !strings.Contains(err.Error(), "BEAM_E2E_RUN") {
+			t.Fatalf("accepted the invalid BEAM_E2E_RUN %q: %v", bad, err)
+		}
+	}
+	// A pattern that selects nothing stops before the run reads anything.
+	values["BEAM_E2E_RUN"] = "no_such_journey"
+	intent, err = ParseIntent(lookup(values))
+	check(t, err)
+	parent := t.TempDir()
+	var out, diag bytes.Buffer
+	err = runJourneys(context.Background(), intent, Sources{filepath.Join(parent, "missing"), filepath.Join(parent, "learned")}, parent, &out, &diag, directedJourneys)
+	if err == nil || !strings.Contains(err.Error(), "BEAM_E2E_RUN matches none of the journeys") {
+		t.Fatalf("an empty selection didn't stop the run: %v", err)
+	}
+	same(t, out.String(), "")
+	entries, err := os.ReadDir(parent)
+	check(t, err)
+	same(t, len(entries), 0)
+}
+
+func TestDirectedRunSelectionOnFakeDevices(t *testing.T) {
+	f := setupFake(t)
+	before := f.tv.State()
+	values := fakeIntentEnv(f.tv.Host(), f.intent.artifact)
+	values["BEAM_E2E_RUN"] = "^b"
+	intent, err := ParseIntent(lookup(values))
+	check(t, err)
+	var ran []string
+	record := func(name string) journey {
+		return journey{name, func(context.Context, *runner, io.Writer) error { ran = append(ran, name); return nil }}
+	}
+	var out, diag bytes.Buffer
+	check(t, runJourneys(context.Background(), intent, f.sources, f.parent, &out, &diag, []journey{record("a"), record("b1"), record("cb"), record("b2")}))
+	same(t, ran, []string{"b1", "b2"})
+	includes(t, out.String(), "summary: 2 passed, 0 failed, 0 skipped (BEAM_E2E_RUN chose 2 of 4)\n")
 	f.verify(t, before)
 }

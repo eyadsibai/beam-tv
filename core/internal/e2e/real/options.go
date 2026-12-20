@@ -32,6 +32,7 @@ type Intent struct {
 	generic  bool
 	optional genericOptions
 	lateBoot time.Duration
+	run      *regexp.Regexp // BEAM_E2E_RUN: the journeys to run, by name (nil: all)
 }
 
 type genericOptions struct {
@@ -139,8 +140,12 @@ func ParseIntent(get Lookup) (Intent, error) {
 		}
 		lateBoot = time.Duration(seconds) * time.Second
 	}
+	run, err := journeyPattern(get("BEAM_E2E_RUN"))
+	if err != nil {
+		return Intent{}, err
+	}
 	return Intent{host: host, speaker: speaker, artifact: artifact, valid: true, strict: get("BEAM_CONTRACT_STRICT") != "",
-		wake: wake == "1", generic: generic == "1", optional: optional, lateBoot: lateBoot}, nil
+		wake: wake == "1", generic: generic == "1", optional: optional, lateBoot: lateBoot, run: run}, nil
 }
 
 // Sources are explicit paths to the saved configuration and learned file.
@@ -193,4 +198,17 @@ func firstLG(profiles acceptance.Profiles, wake bool) (string, error) {
 		return tv.Host, nil
 	}
 	return "", errNoLG
+}
+
+// journeyPattern is BEAM_E2E_RUN, a Go regular expression matched against
+// the journeys' names, as go test -run is (nil: run them all).
+func journeyPattern(text string) (*regexp.Regexp, error) {
+	if text == "" {
+		return nil, nil
+	}
+	pattern, err := regexp.Compile(text)
+	if err != nil {
+		return nil, errors.New("BEAM_E2E_RUN must be a Go regular expression matching journey names: " + err.Error())
+	}
+	return pattern, nil
 }

@@ -5,9 +5,11 @@ package real
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -129,4 +131,43 @@ func TestDryRunRealConfigUsesStagedArtifact(t *testing.T) {
 	includes(t, output.String(), "nothing was contacted")
 	same(t, f.tv.State(), before)
 	f.verify(t, before)
+}
+
+func TestDryRunRealConfigListsTheChosenJourneys(t *testing.T) {
+	home := t.TempDir()
+	confDir := filepath.Join(home, "config", "beam")
+	check(t, os.MkdirAll(filepath.Join(confDir, "keys"), 0o700))
+	check(t, os.WriteFile(filepath.Join(confDir, "config"), []byte("BEAM_TV_living='lg 192.0.2.20 mac=02:00:00:00:00:01'\n"), 0o600))
+	check(t, os.WriteFile(filepath.Join(confDir, "keys", "living.lg-client-key"), []byte("fixtureKey\n"), 0o600))
+	settings := map[string]string{"HOME": home, "XDG_CONFIG_HOME": filepath.Dir(confDir), "XDG_STATE_HOME": filepath.Join(home, "state"),
+		"BEAM_E2E_GENERIC": "1", "BEAM_E2E_RUN": "^mute|notify"}
+	var out, diag bytes.Buffer
+	run := func() int {
+		out.Reset()
+		diag.Reset()
+		return mainWithRun([]string{"beam-e2e-real", "--dry-run-real-config"}, lookup(settings), strings.NewReader(""), &out, &diag,
+			func(context.Context, Intent, Sources, string, io.Writer, io.Writer) error {
+				t.Fatal("dry-run entered the hardware journeys")
+				return nil
+			})
+	}
+	if code := run(); code != 0 {
+		t.Fatalf("dry run: %d %s", code, diag.String())
+	}
+	var names []string
+	for _, j := range selectJourneys(genericJourneys, regexp.MustCompile("^mute|notify")) {
+		names = append(names, j.name)
+	}
+	includes(t, out.String(), fmt.Sprintf("would run %d of the %d generic LG journeys (BEAM_E2E_RUN=^mute|notify): %s\n",
+		len(names), len(genericJourneys), strings.Join(names, ", ")))
+	delete(settings, "BEAM_E2E_RUN")
+	same(t, run(), 0)
+	includes(t, out.String(), fmt.Sprintf("would run all %d generic LG journeys: ", len(genericJourneys)))
+	for _, bad := range []string{"(", "no_such_journey"} {
+		settings["BEAM_E2E_RUN"] = bad
+		if run() == 0 {
+			t.Fatalf("dry run accepted BEAM_E2E_RUN=%s", bad)
+		}
+		includes(t, diag.String(), "BEAM_E2E_RUN")
+	}
 }

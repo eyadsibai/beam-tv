@@ -9,6 +9,8 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"regexp"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -21,16 +23,69 @@ import (
 // profiles in a sealed namespace instead. The legacy physical runner remains
 // available until this program can be exercised on explicitly authorized hardware.
 func RunDirected(ctx context.Context, intent Intent, sources Sources, parent string, out, diagnostic io.Writer) (err error) {
-	journeys := directedJourneys
-	if intent.speaker != "" {
-		journeys = directedSpeakerJourneys
-	} else if intent.generic {
-		journeys = genericJourneys
-	}
+	journeys, _ := modeJourneys(intent.speaker != "", intent.generic)
 	return runJourneys(ctx, intent, sources, parent, out, diagnostic, journeys)
 }
 
+// modeJourneys are a mode's journeys and what to call them.
+func modeJourneys(speaker, generic bool) ([]journey, string) {
+	switch {
+	case speaker:
+		return directedSpeakerJourneys, "directed Sonos"
+	case generic:
+		return genericJourneys, "generic LG"
+	}
+	return directedJourneys, "directed LG"
+}
+
+// selectJourneys are the journeys whose names BEAM_E2E_RUN matches.
+func selectJourneys(journeys []journey, pattern *regexp.Regexp) []journey {
+	if pattern == nil {
+		return journeys
+	}
+	var chosen []journey
+	for _, j := range journeys {
+		if pattern.MatchString(j.name) {
+			chosen = append(chosen, j)
+		}
+	}
+	return chosen
+}
+
+// tally is what the journeys came to, printed at the end as go test does.
+type tally struct {
+	passed, skipped int
+	failed          []string
+	failures        []error
+	chosen, all     int
+	stoppedAfter    string
+}
+
+func (t *tally) fail(name string, err error) {
+	t.failed = append(t.failed, name)
+	t.failures = append(t.failures, fmt.Errorf("%s: %w", name, err))
+}
+
+func (t *tally) print(out io.Writer) {
+	fmt.Fprintf(out, "summary: %d passed, %d failed, %d skipped", t.passed, len(t.failed), t.skipped)
+	if t.stoppedAfter != "" {
+		notRun := t.chosen - t.passed - len(t.failed) - t.skipped
+		fmt.Fprintf(out, ", %d not run: stopped, as the TV couldn't be checked or put back after %s", notRun, t.stoppedAfter)
+	}
+	if t.chosen != t.all {
+		fmt.Fprintf(out, " (BEAM_E2E_RUN chose %d of %d)", t.chosen, t.all)
+	}
+	fmt.Fprintln(out)
+	if len(t.failed) > 0 {
+		fmt.Fprintln(out, "failed: "+strings.Join(t.failed, ", "))
+	}
+}
+
 func runJourneys(ctx context.Context, intent Intent, sources Sources, parent string, out, diagnostic io.Writer, journeys []journey) (err error) {
+	all := len(journeys)
+	if journeys = selectJourneys(journeys, intent.run); len(journeys) == 0 {
+		return errors.New("BEAM_E2E_RUN matches none of the journeys")
+	}
 	r, err := prepare(ctx, intent, sources, parent)
 	if err != nil {
 		return err
@@ -85,6 +140,7 @@ func runJourneys(ctx context.Context, intent Intent, sources Sources, parent str
 	} else {
 		fmt.Fprintln(out, "PASS real_tv_mode")
 	}
+	results := tally{chosen: len(journeys), all: all}
 	for _, j := range journeys {
 		if err = ctx.Err(); err != nil {
 			return err
@@ -115,9 +171,15 @@ func runJourneys(ctx context.Context, intent Intent, sources Sources, parent str
 		if cleanupErr == nil {
 			cleanupErr = r.verifySavedSpeaker(restoreCtx)
 		}
+		// A journey that failed is put right and the next one runs. One
+		// whose clean-up failed stops the run: the TV may not be as it
+		// was, or may not answer.
 		if cleanupErr != nil {
 			fmt.Fprintf(out, "FAIL %s\n", j.name)
-			return errors.Join(journeyErr, fmt.Errorf("%s cleanup: %w", j.name, cleanupErr))
+			results.fail(j.name, errors.Join(journeyErr, fmt.Errorf("%s cleanup: %w", j.name, cleanupErr)))
+			results.stoppedAfter = j.name
+			results.print(out)
+			return errors.Join(results.failures...)
 		}
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -126,14 +188,18 @@ func runJourneys(ctx context.Context, intent Intent, sources Sources, parent str
 		switch {
 		case errors.As(journeyErr, &skip):
 			fmt.Fprintf(out, "SKIP %s: %s\n", j.name, skip.reason)
+			results.skipped++
 		case journeyErr != nil:
 			fmt.Fprintf(out, "FAIL %s\n", j.name)
-			return fmt.Errorf("%s: %w", j.name, journeyErr)
+			fmt.Fprintf(diagnostic, "e2e: %s: %v\n", j.name, journeyErr)
+			results.fail(j.name, journeyErr)
 		default:
 			fmt.Fprintf(out, "PASS %s\n", j.name)
+			results.passed++
 		}
 	}
-	return nil
+	results.print(out)
+	return errors.Join(results.failures...)
 }
 
 // Main is the test-only executable's entry point. A first signal cancels
