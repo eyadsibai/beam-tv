@@ -32,6 +32,7 @@ type fakeCommands struct {
 	buildOutput    string
 	afterBuild     func()
 	afterInventory func()
+	afterCommand   func(Command)
 }
 
 func (f *fakeCommands) LookPath(name string) (string, error) {
@@ -41,9 +42,15 @@ func (f *fakeCommands) LookPath(name string) (string, error) {
 	return "", errors.New("tool is absent")
 }
 
-func (f *fakeCommands) Run(_ context.Context, c Command) error {
+func (f *fakeCommands) Run(ctx context.Context, c Command) error {
 	f.t.Helper()
 	f.commands = append(f.commands, c)
+	if f.afterCommand != nil {
+		f.afterCommand(c)
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+	}
 	switch c.Path {
 	case "/fixture-tools/go":
 		want := []string{"build", "-trimpath", "-o", filepath.Join(f.src, ".local/bin/beam.new"), "./cmd/beam"}
@@ -304,7 +311,19 @@ func TestInstallUpdateUninstall(t *testing.T) {
 	wantLink(t, foreign, f.homePath("nowhere"))
 	wantFile(t, f.homePath(plugin+"/.installed-from"), f.src+"\n")
 	wantFile(t, f.homePath(plugin+"/Service.qml"), "plugin\n")
-	for rel, mode := range map[string]os.FileMode{plugin: 0o755, plugin + "/Service.qml": 0o644, plugin + "/tools/run": 0o755} {
+	// The directory is chmod'd explicitly, while copied files retain their
+	// source mode subject to the current process umask. Probe that mask
+	// without changing process-wide state or assuming a runner's default.
+	modeProbe := filepath.Join(t.TempDir(), "umask-probe")
+	if err := os.WriteFile(modeProbe, nil, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	probeInfo, err := os.Stat(modeProbe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	allowed := probeInfo.Mode().Perm()
+	for rel, mode := range map[string]os.FileMode{plugin: 0o755, plugin + "/Service.qml": 0o644 & allowed, plugin + "/tools/run": 0o755 & allowed} {
 		info, err := os.Lstat(f.homePath(rel))
 		if err != nil || info.Mode().Perm() != mode || info.Mode()&os.ModeSymlink != 0 {
 			t.Errorf("plugin mode %s: %v, %v", rel, info, err)
@@ -587,5 +606,81 @@ func TestInventoryCanceledBeforeHomeMutation(t *testing.T) {
 				t.Error("canceled inventory reached menu removal")
 			}
 		})
+	}
+}
+
+func TestCancellationDuringFinalCommandsDoesNotReportSuccess(t *testing.T) {
+	for _, tc := range []struct {
+		name, command string
+		args          []string
+	}{
+		{"uninstall-menu", "beam menu remove", []string{"--uninstall"}},
+		{"install-menu", "beam menu install", nil},
+		{"install-widget", "beam --widget-status", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFixture(t)
+			f.commands.tools["omarchy"] = true
+			if len(tc.args) != 0 {
+				f.wantCode(0)
+			}
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			f.commands.afterCommand = func(c Command) {
+				if filepath.Base(c.Path)+" "+strings.Join(c.Args, " ") == tc.command {
+					cancel()
+				}
+			}
+			f.out.Reset()
+			f.err.Reset()
+			f.commands.commands = nil
+			got := Run(ctx, f.env, tc.args)
+			if got != 1 || !strings.Contains(f.err.String(), "context canceled") || strings.Contains(f.out.String(), "Installed Beam") || strings.Contains(f.out.String(), "Uninstalled Beam") {
+				t.Errorf("canceled %s: exit %d, stdout %q, stderr %q", tc.command, got, f.out.String(), f.err.String())
+			}
+			if tc.name == "install-menu" && slices.Contains(f.commandNames(), "beam --widget-status") {
+				t.Error("canceled menu install reached widget probe")
+			}
+		})
+	}
+}
+
+// Observe the actual temporary stage or replacement at a context checkpoint.
+// This models cancellation while a copy is complete but not yet published,
+// without a clock race or a large file copy in the fixture.
+type pluginCopyCancellation struct {
+	context.Context
+	cancel      context.CancelFunc
+	destination string
+}
+
+func (c pluginCopyCancellation) Err() error {
+	stages, _ := filepath.Glob(c.destination + ".new.*")
+	for _, stage := range stages {
+		if _, err := os.Stat(filepath.Join(stage, marker)); err == nil {
+			c.cancel()
+		}
+	}
+	if body, err := os.ReadFile(filepath.Join(c.destination, "Service.qml")); err == nil && string(body) == "updated\n" {
+		c.cancel()
+	}
+	return c.Context.Err()
+}
+
+func TestCancellationDuringPluginCopyPreservesInstalledPlugin(t *testing.T) {
+	f := newFixture(t)
+	f.wantCode(0)
+	writeFile(t, f.srcPath(plugin+"/Service.qml"), "updated\n", 0o644)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	f.out.Reset()
+	f.err.Reset()
+	got := Run(pluginCopyCancellation{Context: ctx, cancel: cancel, destination: f.homePath(plugin)}, f.env, nil)
+	if got != 1 || !strings.Contains(f.err.String(), "context canceled") {
+		t.Errorf("cancel copy: exit %d, stderr %q", got, f.err.String())
+	}
+	wantFile(t, f.homePath(plugin+"/Service.qml"), "plugin\n")
+	if stages, err := filepath.Glob(f.homePath(plugin) + ".new.*"); err != nil || len(stages) != 0 {
+		t.Errorf("partial plugin stages remain: %v (%v)", stages, err)
 	}
 }

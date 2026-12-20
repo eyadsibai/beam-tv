@@ -132,6 +132,15 @@ func ownsLink(source, path string) bool {
 	if err != nil || info.Mode()&os.ModeSymlink == 0 || !filepath.IsAbs(path) {
 		return false
 	}
+	physical, err := resolvePath(path, false)
+	return err == nil && strings.HasPrefix(physical, source+string(os.PathSeparator))
+}
+
+// resolvePath walks symlinks before interpreting later components, while
+// permitting a missing suffix. For a destination home, existing components
+// must be directories. Stale link ownership also needs to recognize paths
+// below a former directory that has since become a regular file.
+func resolvePath(path string, requireDir bool) (string, error) {
 	sep := string(os.PathSeparator)
 	remaining := strings.Split(path, sep)
 	var resolved []string
@@ -150,30 +159,47 @@ func ownsLink(source, path string) bool {
 		}
 		candidate := filepath.Join(sep+strings.Join(resolved, sep), component)
 		info, err := os.Lstat(candidate)
-		if err != nil && !missing(err) {
-			return false
+		if err != nil {
+			if !os.IsNotExist(err) && (requireDir || !missing(err)) {
+				return "", err
+			}
+			resolved = append(resolved, component)
+			continue
 		}
-		if err != nil || info.Mode()&os.ModeSymlink == 0 {
+		if info.Mode()&os.ModeSymlink == 0 {
+			if requireDir && !info.IsDir() {
+				return "", fmt.Errorf("%s is not a directory", candidate)
+			}
 			resolved = append(resolved, component)
 			continue
 		}
 		hops++
 		if hops > 40 {
-			return false
+			return "", fmt.Errorf("%s: %w", path, syscall.ELOOP)
 		}
 		target, err := os.Readlink(candidate)
 		if err != nil {
-			return false
+			return "", err
 		}
 		if filepath.IsAbs(target) {
 			resolved = nil
 		}
 		remaining = append(strings.Split(target, sep), remaining...)
 	}
-	return strings.HasPrefix(sep+strings.Join(resolved, sep), source+sep)
+	return sep + strings.Join(resolved, sep), nil
 }
 
 func missing(err error) bool { return os.IsNotExist(err) || errors.Is(err, syscall.ENOTDIR) }
+
+// An unresolvable foreign link is not a directory to enumerate or prune.
+// Errors reading actual directories remain failures.
+func unresolvableLink(path string, err error) bool {
+	if err == nil {
+		return false
+	}
+	info, statErr := os.Lstat(path)
+	return statErr == nil && info.Mode()&os.ModeSymlink != 0
+}
 
 func present(path string) (bool, error) {
 	_, err := os.Lstat(path)
@@ -318,8 +344,9 @@ func (s *session) pluginParentConflict(rel string) (string, error) {
 // pluginDirs lists visible plugin folders, including directory symlinks. The
 // pruning code never descends through a directory symlink.
 func (s *session) pluginDirs() ([]string, error) {
-	entries, err := os.ReadDir(s.home(pluginsRoot))
-	if os.IsNotExist(err) {
+	root := s.home(pluginsRoot)
+	entries, err := os.ReadDir(root)
+	if missing(err) || unresolvableLink(root, err) {
 		return nil, nil
 	}
 	if err != nil {
@@ -371,6 +398,16 @@ func (s *session) prune(files fileInventory, all bool) error {
 }
 
 func (s *session) pruneDir(rel string, all bool) error {
+	if strings.HasPrefix(rel, pluginsRoot+"/") {
+		root := s.home(pluginsRoot)
+		info, err := os.Stat(root)
+		if missing(err) || unresolvableLink(root, err) || (err == nil && !info.IsDir()) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+	}
 	// A nested folder named by the inventory may be below a user-provided
 	// plugin directory symlink. Do not follow that link while pruning.
 	if conflict, err := s.pluginParentConflict(rel); err != nil {
@@ -380,7 +417,7 @@ func (s *session) pruneDir(rel string, all bool) error {
 	}
 	dir := s.home(rel)
 	info, err := os.Stat(dir)
-	if missing(err) || (err == nil && !info.IsDir()) {
+	if missing(err) || unresolvableLink(dir, err) || (err == nil && !info.IsDir()) {
 		return nil
 	}
 	if err != nil {

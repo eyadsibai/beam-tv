@@ -117,3 +117,96 @@ func TestForeignLoopingPluginSymlinkIsPreserved(t *testing.T) {
 	wantLink(t, loop, "loop")
 	wantAbsent(t, f.homePath(beamRel))
 }
+
+func TestUninstallLeavesForeignPluginRootFile(t *testing.T) {
+	f := newFixture(t)
+	f.wantCode(0)
+	root := f.homePath(pluginsRoot)
+	if err := os.RemoveAll(root); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, root, "foreign\n", 0o600)
+	f.wantCode(0, "--uninstall")
+	wantFile(t, root, "foreign\n")
+	wantAbsent(t, f.homePath(beamRel))
+}
+
+func TestUninstallLeavesUnresolvableDirectoryLinks(t *testing.T) {
+	for _, rel := range []string{".local/share/media", pluginsRoot} {
+		t.Run(rel, func(t *testing.T) {
+			f := newFixture(t)
+			f.wantCode(0)
+			path := f.homePath(rel)
+			if err := os.RemoveAll(path); err != nil {
+				t.Fatal(err)
+			}
+			symlink(t, filepath.Base(path), path)
+			f.wantCode(0, "--uninstall")
+			wantLink(t, path, filepath.Base(path))
+			wantAbsent(t, f.homePath(beamRel))
+		})
+	}
+}
+
+func TestHomeResolvesSymlinksBeforeDotDot(t *testing.T) {
+	for _, exists := range []bool{false, true} {
+		t.Run(map[bool]string{false: "new-home", true: "existing-home"}[exists], func(t *testing.T) {
+			f := newFixture(t)
+			root := filepath.Dir(f.src)
+			a, b := filepath.Join(root, "a"), filepath.Join(root, "b")
+			if err := os.MkdirAll(filepath.Join(b, "child"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			symlink(t, filepath.Join(b, "child"), filepath.Join(a, "alias"))
+			actual := filepath.Join(b, "home")
+			if exists {
+				if err := os.MkdirAll(actual, 0o700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			f.env.Home = a + "/alias/../home"
+			f.wantCode(0)
+			wantLink(t, filepath.Join(actual, beamRel), f.srcPath(beamRel))
+			wantAbsent(t, filepath.Join(a, "home", beamRel))
+		})
+	}
+	t.Run("alias-then-parent-is-checkout", func(t *testing.T) {
+		f := newFixture(t)
+		alias := filepath.Join(filepath.Dir(f.src), "other", "alias")
+		symlink(t, f.srcPath("core"), alias)
+		f.env.Home = alias + "/.."
+		f.wantCode(1)
+		wantAbsent(t, f.srcPath(beamRel))
+		wantAbsent(t, filepath.Join(filepath.Dir(alias), beamRel))
+	})
+}
+
+func TestCanonicalHomeReachesInstallerChild(t *testing.T) {
+	f := newFixture(t)
+	root := filepath.Dir(f.src)
+	a, b := filepath.Join(root, "a"), filepath.Join(root, "b")
+	if err := os.MkdirAll(filepath.Join(b, "child"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	symlink(t, filepath.Join(b, "child"), filepath.Join(a, "alias"))
+	rawHome := a + "/alias/../home"
+	actual := filepath.Join(b, "home")
+	tools := filepath.Join(root, "tools")
+	writeFile(t, filepath.Join(tools, "omarchy"), "#!/bin/sh\nexit 0\n", 0o755)
+	artifact := filepath.Join(root, "dummy-beam")
+	writeFile(t, artifact, "#!/bin/sh\nprintf '%s\n' \"$HOME\" > \"$RECEIPT\"\n", 0o755)
+	receipt := filepath.Join(root, "receipt")
+	commands, err := NewOSCommands(root, []string{"PATH=" + tools, "HOME=" + rawHome, "RECEIPT=" + receipt, "BEAM_NO_DISCOVERY=1"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.env.Home = rawHome
+	f.env.Commands = commands
+	f.env.BuiltExecutable = artifact
+	f.wantCode(0)
+	wantFile(t, receipt, actual+"\n")
+	wantLink(t, filepath.Join(actual, beamRel), f.srcPath(beamRel))
+	if !strings.Contains(f.out.String(), "Installed Beam into "+rawHome+"\n") {
+		t.Errorf("changed supplied HOME display: %q", f.out.String())
+	}
+}

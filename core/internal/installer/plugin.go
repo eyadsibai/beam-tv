@@ -1,6 +1,7 @@
 package installer
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -47,7 +48,7 @@ func (s *session) markedPlugin(dir string) bool {
 	return err == nil && info.Mode().IsRegular() && s.pluginOwned(dir)
 }
 
-func (s *session) installPlugin(rel string, files []string) error {
+func (s *session) installPlugin(ctx context.Context, rel string, files []string) error {
 	dest := s.home(rel)
 	if err := s.checkDestinationParent(dest); err != nil {
 		return err
@@ -66,10 +67,10 @@ func (s *session) installPlugin(rel string, files []string) error {
 			return err
 		}
 	}
-	return s.copyPlugin(rel, files)
+	return s.copyPlugin(ctx, rel, files)
 }
 
-func (s *session) copyPlugin(rel string, files []string) (err error) {
+func (s *session) copyPlugin(ctx context.Context, rel string, files []string) (err error) {
 	dest := s.home(rel)
 	parent := filepath.Dir(dest)
 	if err := os.MkdirAll(parent, 0o755); err != nil {
@@ -85,6 +86,9 @@ func (s *session) copyPlugin(rel string, files []string) (err error) {
 		if !ok {
 			continue
 		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		file := filepath.Join(stage, filepath.FromSlash(name))
 		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
 			return err
@@ -97,6 +101,9 @@ func (s *session) copyPlugin(rel string, files []string) (err error) {
 		return err
 	}
 	if err := os.Chmod(stage, 0o755); err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
 		return err
 	}
 	return s.replacePlugin(stage, dest)

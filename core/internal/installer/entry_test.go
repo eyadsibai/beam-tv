@@ -2,11 +2,14 @@ package installer
 
 import (
 	"bytes"
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 )
 
 func TestInstallerPrivateProtocolAndRefusals(t *testing.T) {
@@ -141,12 +144,14 @@ func TestInstallerCapabilityReplacesMarkerSymlinkWithoutFollowingIt(t *testing.T
 
 func TestInstallerCapabilityAndPartialOutputNeverEnterInventory(t *testing.T) {
 	f := newFixture(t)
-	writeFile(t, f.srcPath(expectedCapability), "marker\n", 0o755)
+	for _, rel := range []string{expectedCapability, expectedCapability + ".next", capabilityDir + "/build.lock", capabilityDir + "/bootstrap.x/beam"} {
+		writeFile(t, f.srcPath(rel), "generated\n", 0o755)
+	}
 	writeFile(t, f.srcPath(beamRel+".new"), "partial\n", 0o600)
 	for _, tracked := range []bool{false, true} {
 		f.commands.tools["git"] = tracked
 		f.commands.gitRoot = f.src
-		f.commands.tracked = []string{expectedCapability, beamRel + ".new", ".local/bin/dlna"}
+		f.commands.tracked = []string{expectedCapability, expectedCapability + ".next", capabilityDir + "/build.lock", capabilityDir + "/bootstrap.x/beam", beamRel + ".new", ".local/bin/dlna"}
 		files, err := (&session{Environment: f.env}).inventory(t.Context())
 		if err != nil {
 			t.Fatal(err)
@@ -206,4 +211,170 @@ func TestInstallerBuiltArtifactInsideArchiveIsNotLinked(t *testing.T) {
 	wantLink(t, f.homePath(beamRel), f.srcPath(beamRel))
 	wantAbsent(t, f.homePath(".local/bin/beam-installer.temporary"))
 	wantCapability(t, f)
+}
+
+// The shell can trust either of the two fixed companion slots only when it is
+// a regular hardlink to the current checkout executable. Check the exact
+// interrupted publication boundaries without killing or launching Beam.
+func wantUsableCompanion(t *testing.T, f *fixture) {
+	t.Helper()
+	beam, err := os.Lstat(f.srcPath(beamRel))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, rel := range []string{expectedCapability, expectedCapability + ".next"} {
+		marker, err := os.Lstat(f.srcPath(rel))
+		if err == nil && marker.Mode().IsRegular() && os.SameFile(beam, marker) {
+			return
+		}
+	}
+	t.Error("neither installer capability slot matches the published Beam")
+}
+
+func wantBothCompanions(t *testing.T, f *fixture) {
+	t.Helper()
+	beam, err := os.Lstat(f.srcPath(beamRel))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, rel := range []string{expectedCapability, expectedCapability + ".next"} {
+		info, err := os.Lstat(f.srcPath(rel))
+		if err != nil || !info.Mode().IsRegular() || !os.SameFile(beam, info) {
+			t.Errorf("companion %s does not match current Beam: %v (%v)", rel, info, err)
+		}
+	}
+}
+
+func TestInstallerCapabilitySurvivesInterruptedPublication(t *testing.T) {
+	f := newFixture(t)
+	f.wantCode(0, "--build-only")
+	stage, beam := f.srcPath(beamRel+".new"), f.srcPath(beamRel)
+	state := &session{Environment: f.env}
+	writeFile(t, stage, "next beam\n", 0o755)
+	update, err := state.publishCapability(stage)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A crash before the binary rename must leave the old companion usable.
+	wantFile(t, beam, "new beam\n")
+	wantUsableCompanion(t, f)
+	if err := os.Rename(stage, beam); err != nil {
+		t.Fatal(err)
+	}
+	// A crash just after the binary rename must leave the new companion usable.
+	wantFile(t, beam, "next beam\n")
+	wantUsableCompanion(t, f)
+	_ = update // Model abrupt process exit: no finish/rollback runs.
+	// Start the next update from the interrupted publication. It must preserve
+	// the current binary's verified companion while preparing a third one.
+	writeFile(t, stage, "third beam\n", 0o755)
+	third, err := state.publishCapability(stage)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantUsableCompanion(t, f)
+	if err := third.finish(false); err != nil {
+		t.Fatal(err)
+	}
+	wantUsableCompanion(t, f)
+	wantBothCompanions(t, f)
+	wantFile(t, beam, "next beam\n")
+	f.commands.buildOutput = "recovered beam\n"
+	f.wantCode(0, "--build-only")
+	wantBothCompanions(t, f)
+	wantFile(t, beam, "recovered beam\n")
+}
+
+func TestConcurrentInstallerBuildCannotReplaceActiveStage(t *testing.T) {
+	f := newFixture(t)
+	f.wantCode(0, "--build-only")
+	ready, release, done := make(chan struct{}), make(chan struct{}), make(chan int, 1)
+	releaseFirst := func() {
+		select {
+		case <-release:
+		default:
+			close(release)
+		}
+	}
+	defer releaseFirst()
+	f.commands.buildOutput = "first updated beam\n"
+	f.commands.afterBuild = func() { close(ready); <-release }
+	f.out.Reset()
+	f.err.Reset()
+	go func() { done <- Run(t.Context(), f.env, []string{"--build-only"}) }()
+	select {
+	case <-ready:
+	case <-time.After(5 * time.Second):
+		t.Fatal("first build did not reach the active stage")
+	}
+	// Independent producer and output buffers, but the same checkout.
+	second := *f.commands
+	second.commands = nil
+	second.buildOutput = "second competing beam\n"
+	enteredSecond := false
+	second.afterBuild = func() { enteredSecond = true }
+	var out, diagnostic bytes.Buffer
+	environment := f.env
+	environment.Commands = &second
+	environment.Out = &out
+	environment.Err = &diagnostic
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+	if got := Run(ctx, environment, []string{"--build-only"}); got != 1 || enteredSecond || !strings.Contains(diagnostic.String(), "context deadline exceeded") {
+		t.Errorf("competing canceled build: exit %d, producer entered=%v, stderr %q", got, enteredSecond, diagnostic.String())
+	}
+	wantFile(t, f.srcPath(beamRel+".new"), "first updated beam\n")
+	releaseFirst()
+	select {
+	case got := <-done:
+		if got != 0 {
+			t.Errorf("first build: exit %d, stderr %q", got, f.err.String())
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("first build did not complete")
+	}
+	wantFile(t, f.srcPath(beamRel), "first updated beam\n")
+	wantCapability(t, f)
+	wantAbsent(t, f.srcPath(beamRel+".new"))
+	// After the lock is released another build can publish normally.
+	out.Reset()
+	diagnostic.Reset()
+	if got := Run(t.Context(), environment, []string{"--build-only"}); got != 0 || !enteredSecond {
+		t.Errorf("second retry: %d producer entered=%v stderr %q", got, enteredSecond, diagnostic.String())
+	}
+	wantFile(t, f.srcPath(beamRel), "second competing beam\n")
+	wantCapability(t, f)
+}
+
+func TestInstallerBuildLockRefusesForeignEntries(t *testing.T) {
+	for _, kind := range []string{"symlink", "pipe"} {
+		t.Run(kind, func(t *testing.T) {
+			f := newFixture(t)
+			f.wantCode(0, "--build-only")
+			lock := f.srcPath(capabilityDir + "/build.lock")
+			if err := os.Remove(lock); err != nil {
+				t.Fatal(err)
+			}
+			outside := filepath.Join(filepath.Dir(f.src), "outside-lock")
+			if kind == "symlink" {
+				writeFile(t, outside, "foreign\n", 0o600)
+				symlink(t, outside, lock)
+			} else if err := syscall.Mkfifo(lock, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			f.commands.buildOutput = "unwanted\n"
+			f.wantCode(1, "--build-only")
+			wantFile(t, f.srcPath(beamRel), "new beam\n")
+			wantBothCompanions(t, f)
+			if len(f.commands.commands) != 0 {
+				t.Error("unsafe lock reached compiler")
+			}
+			if kind == "symlink" {
+				wantLink(t, lock, outside)
+				wantFile(t, outside, "foreign\n")
+			} else if info, err := os.Lstat(lock); err != nil || info.Mode()&os.ModeNamedPipe == 0 {
+				t.Errorf("pipe changed: %v (%v)", info, err)
+			}
+		})
+	}
 }

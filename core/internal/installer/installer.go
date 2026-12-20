@@ -110,11 +110,10 @@ func Run(ctx context.Context, env Environment, args []string) int {
 		fmt.Fprintln(env.Err, "install.sh: the source checkout must be a directory")
 		return 1
 	}
+	displayHome := env.Home
 	if opts.mode != buildOnly {
-		home := filepath.Clean(env.Home)
-		if physical, err := filepath.EvalSymlinks(home); err == nil {
-			home = physical
-		} else if !os.IsNotExist(err) {
+		home, err := resolvePath(env.Home, true)
+		if err != nil {
 			fmt.Fprintf(env.Err, "install.sh: %v\n", err)
 			return 1
 		}
@@ -122,9 +121,18 @@ func Run(ctx context.Context, env Environment, args []string) int {
 			fmt.Fprintln(env.Err, "install.sh: the checkout and the destination home must be distinct folders")
 			return 1
 		}
+		env.Home = home
+		// The actual adapter also supplies HOME to Beam's menu and widget
+		// commands. Use the same physical destination, without mutating the
+		// caller's runner or the shell-facing display path.
+		if commands, ok := env.Commands.(*OSCommands); ok {
+			resolved := *commands
+			resolved.environment = append(append([]string{}, commands.environment...), "HOME="+home)
+			env.Commands = &resolved
+		}
 	}
 	env.Source = source
-	s := session{Environment: env, options: opts}
+	s := session{Environment: env, options: opts, displayHome: displayHome}
 	code, err := s.run(ctx)
 	if err != nil {
 		fmt.Fprintf(s.Err, "install.sh: %v\n", err)
@@ -136,7 +144,8 @@ func Run(ctx context.Context, env Environment, args []string) int {
 type session struct {
 	Environment
 	options
-	skipped bool
+	skipped     bool
+	displayHome string
 }
 
 func (s *session) source(rel string) string { return filepath.Join(s.Source, filepath.FromSlash(rel)) }
@@ -175,7 +184,10 @@ func (s *session) run(ctx context.Context) (int, error) {
 			return 1, err
 		}
 		s.menu(ctx, "remove")
-		fmt.Fprintf(s.Out, "Uninstalled Beam from %s (your settings in ~/.config/beam are kept)\n", s.Home)
+		if err := ctx.Err(); err != nil {
+			return 1, err
+		}
+		fmt.Fprintf(s.Out, "Uninstalled Beam from %s (your settings in ~/.config/beam are kept)\n", s.displayHome)
 		return 0, nil
 	}
 	if s.dev {
@@ -206,7 +218,7 @@ func (s *session) run(ctx context.Context) (int, error) {
 			if err := ctx.Err(); err != nil {
 				return 1, err
 			}
-			if err := s.installPlugin(rel, files.paths); err != nil {
+			if err := s.installPlugin(ctx, rel, files.paths); err != nil {
 				return 1, err
 			}
 		}
@@ -227,17 +239,29 @@ func (s *session) run(ctx context.Context) (int, error) {
 		return 1, err
 	}
 	s.menu(ctx, "install")
+	if err := ctx.Err(); err != nil {
+		return 1, err
+	}
 	if path, err := s.Commands.LookPath("omarchy-restart-shell"); err == nil {
-		if err := s.exec(ctx, path, "", nil, s.Out, s.Err); err != nil {
+		err := s.exec(ctx, path, "", nil, s.Out, s.Err)
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return 1, ctxErr
+		}
+		if err != nil {
 			return exitCode(err), nil
 		}
 	}
-	fmt.Fprintf(s.Out, "Installed Beam into %s\n", s.Home)
+	showHint := false
 	if _, err := s.Commands.LookPath("omarchy"); err == nil {
 		err := s.exec(ctx, s.source(beamRel), "", []string{"--widget-status"}, io.Discard, io.Discard)
-		if commandStatus(err) == 1 {
-			fmt.Fprintln(s.Out, "Put the remote on the bar: omarchy plugin enable eyad.beam")
-		}
+		showHint = commandStatus(err) == 1
+	}
+	if err := ctx.Err(); err != nil {
+		return 1, err
+	}
+	fmt.Fprintf(s.Out, "Installed Beam into %s\n", s.displayHome)
+	if showHint {
+		fmt.Fprintln(s.Out, "Put the remote on the bar: omarchy plugin enable eyad.beam")
 	}
 	if !s.dev {
 		fmt.Fprintln(s.Out, "After a git pull, run ./install.sh again to update the bar plugin.")
@@ -287,6 +311,13 @@ func (s *session) build(ctx context.Context) bool {
 		}
 	}
 	beam := s.source(beamRel)
+	lock, err := s.lockBuild(ctx)
+	if err != nil {
+		fmt.Fprintln(s.Err, err)
+		s.reportBuildFailure(beam)
+		return false
+	}
+	defer lock.Close()
 	stage := beam + ".new"
 	// A leftover stage is generated output. In particular do not let a stale
 	// symlink redirect the builder's output into another file.
@@ -344,12 +375,16 @@ func (s *session) build(ctx context.Context) bool {
 			fmt.Fprintln(s.Err, cleanupErr)
 		}
 	}
+	s.reportBuildFailure(beam)
+	return false
+}
+
+func (s *session) reportBuildFailure(beam string) {
 	if info, statErr := os.Stat(beam); statErr == nil && info.Mode().Perm()&0o111 != 0 {
 		fmt.Fprintln(s.Err, "install.sh: couldn't build Beam (go's errors are above), so this update wasn't applied: the binary and the install from before stay; Beam needs Go 1.24 or newer")
 	} else {
 		fmt.Fprintln(s.Err, "install.sh: couldn't build Beam (go's errors are above), so nothing was installed; Beam needs Go 1.24 or newer")
 	}
-	return false
 }
 
 func (s *session) isOmarchy() bool {
