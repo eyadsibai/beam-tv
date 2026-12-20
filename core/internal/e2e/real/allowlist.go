@@ -6,21 +6,25 @@ import (
 	"net/url"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
 )
 
 const (
-	browserApp = "com.webos.app.browser"
-	youtubeApp = "youtube.leanback.v4"
-	hdmiApp    = "com.webos.app.hdmi"
-	clipName   = "beam-e2e-clip.mp4"
-	searchText = "nature documentary"
+	browserApp   = "com.webos.app.browser"
+	youtubeApp   = "youtube.leanback.v4"
+	hdmiApp      = "com.webos.app.hdmi"
+	clipName     = "beam-e2e-clip.mp4"
+	longClipName = "beam-e2e-long.mp4"
+	// secondClipName follows it in the queue journey.
+	secondClipName = "beam-e2e-long-b.mp4"
+	searchText     = "nature documentary"
 )
 
 var appID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$`)
-var hdmiInput = regexp.MustCompile(`^(HDMI_)?[1-9]$`)
+var hdmiInput = regexp.MustCompile(`^((HDMI|hdmi)_)?[1-9]$`)
 
 // The restorer turns an HDMI app ID into the exact "tv input HDMI_N"
 // command. Check the suffix here before a snapshot can be saved.
@@ -64,22 +68,37 @@ func allowedArgs(r *runner, args []string) bool {
 			}
 		}
 		if r.intent.optional.screenshot && (slices.Equal(args, []string{"tv", "shot"}) ||
-			slices.Equal(args, []string{"tv", "shot", filepath.Join(r.root, "shot.png")})) {
+			slices.Equal(args, []string{"tv", "shot", filepath.Join(r.root, "shot.png")}) ||
+			len(args) == 3 && slices.Equal(args[:2], []string{"tv", "shot"}) && allowedShot(r, args[2]) ||
+			slices.Equal(args, []string{"peek", "1"})) {
 			return true
 		}
 		if optionalPublicDomain(r, args) != "" {
 			return true
 		}
+		// The public video's pause and play, while YouTube plays it.
+		if r.intent.optional.publicYouTube && (slices.Equal(args, []string{"tv", "pause"}) || slices.Equal(args, []string{"tv", "play"})) {
+			return true
+		}
+	}
+	// A sleep timer on Linux is a process in the scratch, which its watchdog
+	// stops even if this run is killed. Elsewhere it could outlive the run.
+	if runtime.GOOS == "linux" && slices.Equal(args, []string{"tv", "off", "--in", "2m"}) {
+		return true
 	}
 	for _, fixed := range [][]string{
 		{"status"}, {"status", "--json"}, {"tvs"}, {"apps"}, {"vol"}, {"mute"}, {"unmute"},
 		{"off"}, {"on"}, {"tv", "on"}, {"wait-tv", "40"}, {"tv", "off", "--cancel"},
 		{"tv", "input"}, {"tv", "apps"}, {"tv", "apps", "--json"}, {"tv", "remote"}, {"tv", "pipe"},
 		{"tv", "key", "RIGHT", "LEFT", "UP", "DOWN"}, {"tv", "key", "HOME"}, {"tv", "key", "BACK"},
-		{"tv", "notify", "beam e2e test"}, {"tv", "close", browserApp}, {"tv", "close", "youtube"},
+		{"tv", "notify", "beam e2e test"}, {"tv", "notify", arabicNotice},
+		{"tv", "key", "RIGHT", "RIGHT"}, {"tv", "key", "LEFT", "LEFT"}, {"tv", "close", browserApp}, {"tv", "close", "youtube"},
 		{"tv", "screen", "on"}, {"tv", "screen", "off"},
-		{"youtube", "search", "--on-tv", searchText},
+		{"youtube", "search", "--on-tv", searchText}, {"youtube", "search", "--on-tv", "--stdin"},
+		{"seek", "30"}, {"seek", "+10"}, {"seek", "-5"},
 		{"cast", "status", "--json"}, {"cast", "stop"}, {"cast", "quit"},
+		{"cast", "next"}, {"cast", "prev"}, {"cast", "jump", "1"},
+		{"tv", "vol"},
 		{"-t", r.selection.TV.Name, "status"}, {"use", r.selection.TV.Name},
 	} {
 		if slices.Equal(args, fixed) {
@@ -96,7 +115,9 @@ func allowedArgs(r *runner, args []string) bool {
 	case len(args) == 4 && args[0] == "-t" && args[2] == "vol":
 		return args[1] != "" && strings.HasPrefix(r.selection.TV.Name, args[1]) && volumeArg(args[3])
 	case len(args) == 2 && args[0] == "cast":
-		return args[1] == filepath.Join(r.root, "Videos", clipName) || clipURL(args[1])
+		return args[1] == filepath.Join(r.root, "Videos", clipName) || args[1] == filepath.Join(r.root, "Videos", longClipName) || clipURL(args[1])
+	case len(args) == 3 && args[0] == "cast":
+		return args[1] == filepath.Join(r.root, "Videos", longClipName) && args[2] == filepath.Join(r.root, "Videos", secondClipName)
 	case len(args) == 5 && slices.Equal(args[:4], []string{"web", "--host", "127.0.0.1", "--port"}):
 		return validPort(args[4])
 	}
@@ -192,8 +213,13 @@ func allowedSpeakerJourneyArgs(r *runner, args []string) bool {
 // the dead proxy, even in a run with these optional journeys enabled.
 func optionalPublicDomain(r *runner, args []string) string {
 	if r.intent.generic && r.selection.Speaker == nil {
-		if r.intent.optional.publicYouTube && slices.Equal(args, []string{"tv", "youtube", publicYouTubeID}) {
+		if r.intent.optional.publicYouTube && (slices.Equal(args, []string{"tv", "youtube", publicYouTubeID}) ||
+			slices.Equal(args, []string{"youtube", publicYouTubeID})) {
 			return "www.youtube.com"
+		}
+		if r.intent.optional.publicYouTube && slices.Equal(args, []string{"cast", publicShortLink}) ||
+			r.intent.optional.fourK && slices.Equal(args, []string{"cast", public4KLink}) {
+			return publicLinkDomains
 		}
 		if r.intent.optional.devmode && slices.Equal(args, []string{"devmode", "status"}) {
 			return "developer.lge.com"

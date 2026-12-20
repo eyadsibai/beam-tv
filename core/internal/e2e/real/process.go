@@ -158,10 +158,12 @@ func (p *child) output() string {
 	return out
 }
 
-// killGroup checks the tracked leader's identity immediately before
+func (p *child) killGroup() error { return p.signalGroup(syscall.SIGKILL) }
+
+// signalGroup checks the tracked leader's identity immediately before
 // signaling its own session group. Do not signal an unidentifiable or
 // different process.
-func (p *child) killGroup() error {
+func (p *child) signalGroup(sig syscall.Signal) error {
 	s := p.set
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -186,7 +188,7 @@ func (p *child) killGroup() error {
 	if pgid != pid {
 		return errors.New("refused to signal a journey which no longer leads its group")
 	}
-	if err = syscall.Kill(-pid, syscall.SIGKILL); errors.Is(err, syscall.ESRCH) {
+	if err = syscall.Kill(-pid, sig); errors.Is(err, syscall.ESRCH) {
 		return nil
 	}
 	return err

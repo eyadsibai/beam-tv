@@ -4,6 +4,8 @@ Start with `beam doctor`: it checks everything once, without touching the TV, an
 
 When something failed in the bar, a remote, `beam web` or an AI app and its message is gone, `beam logs` shows what happened: every command, how it ended and why it failed. `BEAM_DEBUG=1 beam ...` (one command) or `beam logs --debug-on` (kept until `--debug-off`) adds detail, such as yt-dlp's errors. For a bug report, `beam logs --bundle` writes the log to a file with your home folder, user name, addresses, host names and TV names taken out (`--keep-ips` keeps the IPv4 addresses); look it over and attach it. More in [the log](using-beam.md#the-log).
 
+To check that everything works on your own TV, after an update say, see [Testing on a real TV](testing-on-a-real-tv.md).
+
 | Problem | Try |
 |---|---|
 | `beam setup` finds no TV | The TV must be on (not in standby) and on the same network as this machine: not a guest network, and some mesh/"client isolation" settings hide devices from each other. Try `beam setup <tv ip>` (the IP is in the TV's network settings). That also works for a TV on another network of your home, such as one for TVs and gadgets, if your router lets this machine reach it: `beam discover` and plain `beam setup` only look on the networks this machine is on |

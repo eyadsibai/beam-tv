@@ -6,30 +6,56 @@ The test-only `beam-e2e-real` executable is built explicitly with
 It is separate from the shipped Beam program.
 
 Run hardware journeys only after authorizing the specific device and
-operations. Set `BEAM_E2E_REAL=1`, `BEAM_E2E_HOST` to the selected LG's
-literal unicast address and `BEAM_E2E_BEAM` to the absolute path of the staged
-native Beam artifact. The runner refuses hardware journeys in CI or a
+operations. Set `BEAM_E2E_REAL=1` and `BEAM_E2E_BEAM` to the absolute path of
+the staged native Beam artifact. `BEAM_E2E_HOST` selects the LG by the literal
+unicast address saved for it; unset, the run tests the first LG in the config,
+as Beam lists it, and says so before the first journey. The first LG must then
+have a literal unicast address (and an IPv4 one with `BEAM_E2E_WOL=1`). The runner refuses hardware journeys in CI or a
 simulator namespace. It copies only the selected profile and pairing key
 into a private scratch, saves and reads back the device state, and attempts
 restoration after each journey and after signals.
 
 | Mode | Additional environment flags |
 | --- | --- |
-| Directed LG, 16 journeys | `BEAM_E2E_WOL=1` (IPv4 and saved unicast MAC required) |
+| Directed LG, 21 journeys | `BEAM_E2E_WOL=1` (IPv4 and saved unicast MAC required) |
 | Directed Sonos, 8 journeys | `BEAM_E2E_SPEAKER=<saved Sonos name>` with an already-on LG |
-| Generic LG, 23 journeys | `BEAM_E2E_GENERIC=1`; LG must already be on if WOL is not authorized |
+| Generic LG, 31 journeys | `BEAM_E2E_GENERIC=1`; LG must already be on if WOL is not authorized |
 
 The generic mode retains the simulator-only skips and additionally supports
-three separately authorized journeys. Each requires its own flag:
+separately authorized journeys. Each requires its own flag:
 
-- `BEAM_E2E_SCREENSHOT=1` saves PNG screenshots exclusively inside the scratch.
-- `BEAM_E2E_PUBLIC_YOUTUBE=1` authorizes the original public video playback via DIAL and YouTube's servers.
+- `BEAM_E2E_SCREENSHOT=1` saves PNG screenshots exclusively inside the scratch:
+  the `screenshot` journey, a screenshot of the Arabic notice, one before and
+  one after `tv key RIGHT RIGHT` (the runner says whether the screen changed;
+  it isn't a pass condition; `tv key LEFT LEFT` follows however that goes), and `peek_then_ctrl_c`. That journey runs
+  `beam peek 1` with a stand-in `mpv` from the scratch tools, which shows
+  nothing and counts the frames Beam gives it, then sends Ctrl-C (SIGINT) to
+  Beam's process group and requires Beam to end by that signal.
+- `BEAM_E2E_PUBLIC_YOUTUBE=1` authorizes the public video via DIAL and
+  YouTube's servers: `beam youtube <id>`, then `tv pause` and `tv play` with
+  YouTube still on screen (LG status has no playback state to check), then
+  `tv close youtube`, back to the app before; then `tv youtube <id>` and
+  `tv close youtube` again, without pause or play this time. It also
+  authorizes `cast_a_public_link_to_the_end`, which casts the same short
+  video through yt-dlp and waits for it to finish by itself (cast status
+  `idle`, "Finished"; stopped on the TV before its end fails) and for the
+  earlier app to come back.
+- `BEAM_E2E_4K=1`, with `BEAM_E2E_PUBLIC_YOUTUBE=1`, authorizes
+  `cast_a_converted_4k60_link`: a public 4K60 YouTube video that Beam
+  converts. It must reach playing within 3 minutes as a conversion (cast
+  status mode `stream`), and its position must follow the clock (#606). This loads this computer heavily.
 - `BEAM_E2E_DEVMODE=1` authorizes a read-only Developer Mode session check.
   It copies the saved token into scratch if present. The old opt-out
   `BEAM_E2E_SKIP_DEVMODE=1` suppresses this case.
 
 Without `BEAM_E2E_WOL=1`, the generic runner refuses power cycles and removes
-the saved MAC from its scratch profile. The optional `BEAM_E2E_LATE_BOOT` sets a positive late-boot restoration wait in seconds (default 60).
+the saved MAC from its scratch profile. Beam learns the MAC again from the
+neighbour table on each connection and saves it, so before each command the
+runner takes a learned MAC back out of the scratch profile; if it isn't the
+MAC the real profile had, the address now answers as another TV, and the
+run stops there: no next journey, and no command at all to that address,
+restoration included (only `cast quit`, to the run's own caster). The
+runner says it didn't put the TV back. The optional `BEAM_E2E_LATE_BOOT` sets a positive late-boot restoration wait in seconds (default 60).
 The Sonos journeys also refuse
 power cycles, limit speaker volume movements to two points and restore
 volume and mute; playback-changing cases skip. The runner verifies
@@ -37,12 +63,97 @@ cleanup of detached scratch processes on Linux. On Darwin it can stop
 registered process groups, but cannot verify independently detached
 descendants through the Linux HOME process scan.
 
+## Results and failures
+
+Each journey prints `RUN <name>`, then `PASS`, `FAIL` or `SKIP <reason>`. A
+failed journey's error goes to standard error, the runner restores the device
+and goes on with the next journey. The run stops at once only when it can't
+check or restore the device after a journey (the TV stopped answering, or a
+restoration step failed); the summary then counts the journeys not run. At the
+end it prints
+
+```text
+summary: 25 passed, 1 failed, 3 skipped
+failed: cast_right_after_wake_on_lan
+```
+
+and exits 1 if any journey failed, 0 otherwise.
+
+`BEAM_E2E_RUN=<Go regexp>` runs only the journeys whose names it matches, as
+`go test -run` does: `BEAM_E2E_RUN='cast|^notify'`. The runner refuses a
+pattern that doesn't compile or matches none of the mode's journeys before it
+contacts the device, and the summary says how many it chose. The real-TV mode
+check always runs first.
+
+## Journeys
+
+In order, so that each one starts from the state the last restored: volume,
+mute, `sleep_timer_set_and_cancel` (the old no-timer check, then on Linux
+`tv off --in 2m`, `status` showing about 120 s left, and `tv off --cancel`;
+a generic run sets that timer only when it may wake the TV, with
+`BEAM_E2E_WOL=1` and the MAC saved, as a run that stalled before
+cancelling it would leave the TV off),
+apps, inputs (switched by number, then by the id as typed, `hdmi_2`),
+`key_presses`, the terminal remote, `notify` and
+`notify_in_arabic`, `-t` and `beam use`, `beam web`'s `/tvs`,
+`youtube_search_on_tv`, `private_input_stays_out_of_the_log`, the casts, then
+power off and Wake-on-LAN, `sound_right_after_wake_on_lan`, and
+`cast_right_after_wake_on_lan` last. The casts
+come before the power journeys, because a cast right after a wake can fail
+(#606).
+
+- The YouTube journeys must start somewhere they can come back to. When
+  YouTube is already on screen, they first open the Web Browser
+  (`tv app com.webos.app.browser`) and close it again however the journey
+  ends; if it doesn't open, the journey skips.
+- `private_input_stays_out_of_the_log` gives `youtube search --on-tv --stdin`
+  a random word on standard input, checks the results are on the TV, closes
+  YouTube, and requires the scratch `beam.log` to exist and have no line with
+  that word. The search goes into the TV's YouTube history. `type --stdin` is
+  not run: it types into whatever text field is open on the TV.
+- `cast_a_file_and_stop` casts a 75-second clip from the scratch `Videos`,
+  requires `cast status` to reach playing, keep the file in its queue, and its
+  position to follow the clock once it first moves (it may stand for up to
+  15 s first, the same #606 standstill, which this journey allows); then after each of `seek 30`, `seek +10` and
+  `seek -5`, the first `cast status` that plays, within 5 s, must read from
+  the target less 1 s to the target plus the time since the position was read
+  before the seek plus 3 s. The caster shows the landing at once, and holds the
+  bare target for 4 s while the TV plays on. Then `cast stop` must bring back
+  the app from before.
+- `cast_a_queue_next_jump_and_prev` casts two such clips, then runs `cast next`,
+  `cast jump 1`, and `cast next` then at once `cast prev` (which restarts a
+  video it has played 10 s of, instead of going back). After each of next,
+  jump 1 and prev it reads `cast status --json` each second for 12 s, and the
+  position must stay within 2 s of the TV's clock (and 1 s for whole
+  seconds). It tries every move and lists the readings. It is expected to
+  fail until #606 is fixed: the caster takes no position from the TV for 8 s
+  after a load, so it reads 0 s for about 7 s; the simulator shows the same,
+  and the fake-device runs expect that one failure.
+- The power-off journey also requires `tv vol` to fail, while the TV doesn't
+  answer, within 25 s (the LG driver waits 14 s for a connection) and with
+  "Is it on? Try: beam on" said once: no retry loop.
+- `sound_right_after_wake_on_lan` (wake required) leaves the TV off for a
+  minute, runs `beam on` and `wait-tv 40`, then at once `vol` (at the level it
+  had), `mute`, `unmute` and `status`. At most one may fail, with a one-line
+  error; none may take more than 30 s; and the TV must end on, unmuted, at its
+  level (#479).
+- `cast_right_after_wake_on_lan` (wake required) turns the TV off, waits for
+  it to be off, runs `beam on` and casts at once; the cast must play within
+  90 s of the wake. It is expected to fail until #606 is fixed.
+
+## Preview
+
 For a configuration-only preview, use `beam-e2e-real --dry-run-real-config`.
 `BEAM_E2E_HOST` may be omitted to select the first saved LG as Beam lists it.
 `BEAM_E2E_SPEAKER` optionally selects one saved Sonos. With no staged artifact
 and no explicitly selected real run, the test executable uses its own
 native profile-list commands in a private config copy. The preview prints
-the scratch profile and files copied and makes no device calls.
+the scratch profile and files copied, and the journeys the mode would run
+(those `BEAM_E2E_RUN` chooses, when it is set), and makes no device calls.
+
+The short guide for running this on your own TV, and the checks only a person
+can make (picture and sound, the TV's prompts, the bar, the Mac app, the
+wireless screen and speakers), is [Testing on a real TV](../../../docs/testing-on-a-real-tv.md).
 
 ## Native simulator suite
 
