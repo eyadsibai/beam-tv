@@ -59,7 +59,8 @@ jobs:
         id: start
         run: scripts/tv-emulator all start
 
-      # All four must answer here: a device that died fails its tests instead of skipping them
+      # All four must answer here, including the native external renderer contracts:
+      # a device that died fails its tests instead of skipping them.
       - name: Beam against the simulated LG, Samsung and Roku
         env:
           BEAM_EMU_REQUIRE: "1"
@@ -70,6 +71,7 @@ jobs:
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         env:
           BEAM_EMU_REQUIRE: "1"
+          BEAM_BIN: ${{ github.workspace }}/.local/bin/beam
         run: scripts/tv-emulator run python3 -B -m unittest -v tests/emulator/test_dlna_renderer.py
 
       - name: Logs
@@ -99,36 +101,112 @@ jobs:
         id: vivid
         run: |
           .github/apt-install.sh   # only the lists
-          # Skip only when the archive has no such package; any other install failure fails
-          pkg="linux-modules-extra-$(uname -r)"
-          if ! apt-cache show "$pkg" >/dev/null 2>&1; then
-            echo "::notice::no $pkg in the archive; skipping the HDMI-CEC tests"
-            exit 0
+          # Kernel 7 includes the former modules-extra in linux-modules. Check
+          # the running kernel first: an absent package need not mean absent vivid.
+          # https://github.com/actions/runner-images/issues/15026
+          command -v modinfo >/dev/null
+          kernel="$(uname -r)"
+          if ! modinfo vivid >/dev/null 2>&1; then
+            if (( ${kernel%%.*} >= 7 )); then
+              pkg="linux-modules-$kernel"
+            else
+              pkg="linux-modules-extra-$kernel"
+            fi
+            if ! apt-cache show "$pkg" >/dev/null 2>&1; then
+              echo "::notice::vivid unavailable for $kernel and no $pkg in the archive; skipping the HDMI-CEC tests"
+              exit 0
+            fi
+            .github/apt-install.sh "$pkg"
+            if ! modinfo vivid >/dev/null 2>&1; then
+              echo "::notice::vivid unavailable after installing $pkg; skipping the HDMI-CEC tests"
+              exit 0
+            fi
           fi
-          .github/apt-install.sh "$pkg" v4l-utils
+          .github/apt-install.sh v4l-utils
           # one HDMI input (the TV's side) and one HDMI output (this computer's)
           sudo modprobe vivid n_devs=1 num_inputs=1 input_types=0x03 num_outputs=1 output_types=0x01
-          sudo chmod a+rw /dev/cec*
-          ls -l /dev/cec*
-          for d in /dev/cec*; do cec-ctl -d "$d" | sed -n '1,12p'; done
+          snapshot="$(bash .github/vivid-devices.sh cec)"
+          read -ra pins <<< "$snapshot"
+          adapters=("${pins[0]%%=*}" "${pins[1]%%=*}")
+          sudo chmod a+rw "${adapters[@]}"
+          ls -l "${adapters[@]}"
+          for d in "${adapters[@]}"; do cec-ctl -d "$d" | sed -n '1,12p'; done
+          echo "BEAM_CEC_VIVID_IDENTITIES=$snapshot" >> "$GITHUB_ENV"
           echo "loaded=1" >> "$GITHUB_OUTPUT"
 
       - name: A TV on the bus
         if: steps.vivid.outputs.loaded == '1'
         run: |
           tv="" player=""
-          for d in /dev/cec*; do
+          snapshot="$(bash .github/vivid-devices.sh cec)"
+          if [[ $snapshot != "$BEAM_CEC_VIVID_IDENTITIES" ]]; then
+            echo "vivid CEC adapter identity changed"
+            exit 1
+          fi
+          read -ra pins <<< "$snapshot"
+          adapters=("${pins[0]%%=*}" "${pins[1]%%=*}")
+          video_snapshot="$(bash .github/vivid-devices.sh video)"
+          for d in "${adapters[@]}"; do
             if cec-ctl -d "$d" | grep -q 'vid-cap'; then tv=$d; else player=$d; fi
           done
           [ -n "$tv" ] && [ -n "$player" ] || { echo "couldn't tell the adapters apart"; exit 1; }
-          # newer kernels connect the output to the input with a control
-          v4l2-ctl -d /dev/video0 --list-ctrls | grep -q hdmi_000_0_is_connected_to \
-            && v4l2-ctl -d /dev/video0 --set-ctrl hdmi_000_0_is_connected_to=2 || true
+          # newer kernels connect the output to the input with a control.
+          # Only the previously verified vivid video0 is accessed as root.
+          verify_video() {
+            if [[ $(bash .github/vivid-devices.sh video) != "$video_snapshot" ]]; then
+              echo "vivid video device identity changed"
+              exit 1
+            fi
+          }
+          verify_video
+          controls="$(sudo v4l2-ctl -d /dev/video0 --list-ctrls-menus)"
+          if grep -q 'hdmi_000_0_is_connected_to' <<< "$controls"; then
+            # vivid reserves menu values 0 (test pattern) and 1 (none).
+            # With our one virtual output, value 2 must be Output HDMI 000-0.
+            if ! awk '
+              $1 == "hdmi_000_0_is_connected_to" {menu=1; next}
+              menu && $1 ~ /^[0-9]+:$/ {
+                if ($1 == "2:" && $2 == "Output" && $3 == "HDMI" && $4 == "000-0" && NF == 4) found=1
+                next
+              }
+              {menu=0}
+              END {exit !found}
+            ' <<< "$controls"; then
+              echo "unexpected vivid HDMI output menu"
+              exit 1
+            fi
+            verify_video
+            sudo v4l2-ctl -d /dev/video0 --set-ctrl hdmi_000_0_is_connected_to=2
+          fi
+          if [[ $(bash .github/vivid-devices.sh cec) != "$snapshot" ]]; then
+            echo "vivid CEC adapter identity changed"
+            exit 1
+          fi
           cec-ctl -d "$tv" --tv --osd-name "Vivid TV"
           nohup cec-follower -d "$tv" > cec-follower.log 2>&1 &
           sleep 1
           cec-ctl -d "$player" --playback --osd-name Beam
-          cec-ctl -d "$player" --to 0 --give-device-power-status
+          # A cec-ctl exit code alone does not prove HDMI is connected or
+          # that the follower answered. Wait for a real playback address and
+          # a report from logical address 0 before enabling either suite.
+          ready=0
+          for ((attempt=1; attempt<=10; attempt++)); do
+            if probe="$(timeout 5s cec-ctl -d "$player" --to 0 --give-device-power-status)"; then
+              if grep -Eq 'Physical Address[[:space:]]*:[[:space:]]*[1-9a-e]\.[0-9a-f]\.[0-9a-f]\.[0-9a-f][[:space:]]*$' <<< "$probe" &&
+                 grep -Eq 'Logical Address Mask[[:space:]]*:[[:space:]]*0x(0010|0100|0800)[[:space:]]*$' <<< "$probe" &&
+                 grep -Fq 'Received from TV (0):' <<< "$probe" &&
+                 grep -Fq 'REPORT_POWER_STATUS (0x90)' <<< "$probe"; then
+                ready=1
+                break
+              fi
+            fi
+            sleep 1
+          done
+          printf '%s\n' "$probe"
+          if (( !ready )); then
+            echo "vivid HDMI-CEC bus did not become ready"
+            exit 1
+          fi
           echo "CECTV_ADAPTER=$player" >> "$GITHUB_ENV"
 
       - uses: actions/setup-go@v5
@@ -137,15 +215,29 @@ jobs:
           go-version: stable
           cache: false
 
-      - name: beam against it
+      - name: Prepare Beam and libCEC
+        id: cec_tools
         if: steps.vivid.outputs.loaded == '1'
         run: |
           (cd core && go build -o ../.local/bin/beam ./cmd/beam)
           # cec-client from nixpkgs: Ubuntu's libcec is built without the Linux CEC framework
           libcec=$(nix build --no-link --print-out-paths --inputs-from . "nixpkgs#libcec^bin")
-          export PATH="$libcec/bin:$PATH" BEAM_CEC_VIVID=1
+          export PATH="$libcec/bin:$PATH"
           cec-client -l || true
-          python3 -B -m unittest discover -s tests/emulator -p 'test_cec*.py' -v
+          echo "$libcec/bin" >> "$GITHUB_PATH"
+          echo "BEAM_BIN=$GITHUB_WORKSPACE/.local/bin/beam" >> "$GITHUB_ENV"
+
+      - name: beam against it
+        if: ${{ !cancelled() && steps.cec_tools.outcome == 'success' }}
+        env:
+          BEAM_CEC_VIVID: "1"
+        run: python3 -B -m unittest discover -s tests/emulator -p 'test_cec*.py' -v
+
+      - name: Native vivid CEC contracts
+        if: ${{ !cancelled() && steps.cec_tools.outcome == 'success' }}
+        env:
+          BEAM_CEC_VIVID: "1"
+        run: cd core && go test -race -count=1 -v ./internal/contract/cecvivid
 
       - name: Logs
         if: failure()
