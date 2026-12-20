@@ -108,9 +108,11 @@ come before the power journeys, because a cast right after a wake can fail
   requires `cast status` to reach playing, keep the file in its queue, and its
   position to follow the clock once it first moves (it may stand for up to
   15 s first, the same #606 standstill, which this journey allows); then after each of `seek 30`, `seek +10` and
-  `seek -5`, the first `cast status` that plays, within 5 s, must be within
-  3 s of the target plus the time since the position was read before it (the
-  caster shows the landing at once), and `cast stop` must bring back the app from before.
+  `seek -5`, the first `cast status` that plays, within 5 s, must read from
+  the target less 1 s to the target plus the time since the position was read
+  before the seek plus 3 s. The caster shows the landing at once, and holds the
+  bare target for 4 s while the TV plays on. Then `cast stop` must bring back
+  the app from before.
 - `cast_a_queue_next_jump_and_prev` casts two such clips, then runs `cast next`,
   `cast jump 1`, and `cast next` then at once `cast prev` (which restarts a
   video it has played 10 s of, instead of going back). After each of next,

@@ -118,13 +118,15 @@ func followsTheClock(ctx context.Context, tv castTV, span time.Duration) error {
 const seekLandsWithin = 5 * time.Second
 
 // seekLands runs beam seek, and checks the first cast status that plays
-// after it, within seekLandsWithin: it must be at want, within castSlack,
-// where want is the target from the position read before the seek plus the
-// time since that read. The clock starts before the read: the seek takes
-// time (about 3 s on a real LG), and the video plays on from its target
-// meanwhile. The caster shows the landing at once (0.10.0 on a real LG:
-// +10 from 0:05 read 0:15 straight after), so there's no waiting for a
-// window that widens, into which a seek that didn't move would drift.
+// after it, within seekLandsWithin. The caster shows the landing at once
+// (0.10.0 on a real LG: +10 from 0:05 read 0:15 straight after): it takes
+// the target as its position when the TV's seek returns, and holds it for
+// graceSeek (4 s) while the TV plays on. So the reading must be from the
+// target, less 1 s for whole seconds, to the target plus the time since the
+// position was read before the seek, plus castSlack. The clock starts before
+// that read, as the seek itself takes time (more on a slower TV). There's
+// no waiting for a window that widens, into which a seek that didn't move
+// would drift: such a +10 reads about 10 s short.
 func seekLands(ctx context.Context, tv castTV, where string, target func(position int) int) error {
 	before := tv.now()
 	at, err := tv.castStatus(ctx)
@@ -142,9 +144,9 @@ func seekLands(ctx context.Context, tv castTV, where string, target func(positio
 			return err
 		}
 		if s.State == "playing" {
-			want := float64(to) + tv.now().Sub(before).Seconds()
-			if drift := float64(s.Position) - want; drift > castSlack || drift < -castSlack {
-				return fmt.Errorf("beam seek %s from %ds: cast status read %ds after it, not %.0fs (within %ds)", where, at.Position, s.Position, want, castSlack)
+			low, high := to-1, float64(to)+tv.now().Sub(before).Seconds()+castSlack
+			if s.Position < low || float64(s.Position) > high {
+				return fmt.Errorf("beam seek %s from %ds: cast status read %ds after it, not %d-%.0fs", where, at.Position, s.Position, low, high)
 			}
 			return nil
 		}

@@ -39,6 +39,9 @@ type castFixture struct {
 	seekLag  time.Duration // beam seek starts the seek this long after it's run
 	seekTook time.Duration // and the TV takes this long to do it, playing on from the target
 	landOff  int           // the seek lands this far off its target
+	seekHold time.Duration // after the seek, cast status holds its bare target this long (the caster's graceSeek)
+	heldAt   int
+	heldTill time.Time
 }
 
 func newCastFixture() *castFixture {
@@ -52,6 +55,9 @@ func (f *castFixture) pause(_ context.Context, d time.Duration) error {
 }
 
 func (f *castFixture) position() int {
+	if f.clock.Before(f.heldTill) {
+		return f.heldAt
+	}
 	if f.state != "playing" || f.frozen || f.clock.Before(f.since.Add(f.moveLag)) {
 		return f.base
 	}
@@ -141,6 +147,7 @@ func (f *castFixture) okWithin(_ context.Context, _ time.Duration, args ...strin
 		}
 		f.base, f.since = at+f.landOff, f.clock
 		f.clock = f.clock.Add(f.seekTook)
+		f.heldAt, f.heldTill = at+f.landOff, f.clock.Add(f.seekHold)
 	}
 	return Result{}, nil
 }
@@ -362,4 +369,38 @@ func (s *startingAfterSeek) castStatus(ctx context.Context) (castSnapshot, error
 		status.State = "starting"
 	}
 	return status, err
+}
+
+// The caster takes a seek's target as its position once the TV's seek
+// returns, and holds it for graceSeek (4 s): on a TV whose seek takes 3 s or
+// more, the first reading is the bare target, behind target plus the time
+// since. That passes; a +10 that doesn't move, and a landing 15 s off, don't.
+func TestSeekLandsWhileTheCasterHoldsTheTarget(t *testing.T) {
+	ctx := context.Background()
+	held := func(took time.Duration) *castFixture {
+		f := newCastFixture()
+		f.state, f.base, f.since = "playing", 5, f.clock
+		f.seekTook, f.seekHold = took, 4*time.Second
+		return f
+	}
+	for _, took := range []time.Duration{3 * time.Second, 3500 * time.Millisecond, 4 * time.Second} {
+		for _, seek := range []struct {
+			where  string
+			target func(int) int
+		}{{"30", func(int) int { return 30 }}, {"+10", func(at int) int { return at + 10 }}, {"-5", func(at int) int { return at - 5 }}} {
+			if err := seekLands(ctx, held(took), seek.where, seek.target); err != nil {
+				t.Fatalf("a %v seek %s held at its target failed: %v", took, seek.where, err)
+			}
+			f := held(took)
+			f.landOff = 15
+			if err := seekLands(ctx, f, seek.where, seek.target); err == nil {
+				t.Fatalf("a %v seek %s landing 15 s off passed", took, seek.where)
+			}
+		}
+		f := held(took)
+		f.noSeek = true
+		if err := seekLands(ctx, f, "+10", func(at int) int { return at + 10 }); err == nil {
+			t.Fatalf("a +10 that didn't move passed (%v)", took)
+		}
+	}
 }
