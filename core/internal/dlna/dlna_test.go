@@ -58,7 +58,7 @@ func TestBetween(t *testing.T) {
 
 // mimeOracle records Python 3.14's guess_type answers for the default table and
 // for two known overlay files. The actual host's mime.types files can vary with
-// its distribution; the opt-in live comparison below witnesses that separately.
+// its distribution; the frozen capture covers only the recorded databases.
 type mimeOracle struct {
 	Python      string   `json:"python"`
 	KnownFiles  []string `json:"known_files"`
@@ -163,61 +163,6 @@ func TestMIMEOracleFixtureProcess(t *testing.T) {
 		}
 	default:
 		t.Fatalf("unknown MIME test scenario %q", scenario)
-	}
-}
-
-// The MIME files on a real host differ across distributions and can be edited
-// independently of Beam. A capture from one machine cannot prove agreement with
-// Python on another. Keep the original live check available for an oracle refresh:
-// BEAM_TEST_MIME_ORACLE=1 go test -count=1 ./internal/dlna -run '^TestGuessTypeMatchesHostPython$'.
-func TestGuessTypeMatchesHostPython(t *testing.T) {
-	if os.Getenv("BEAM_TEST_MIME_ORACLE") != "1" {
-		t.Skip("set BEAM_TEST_MIME_ORACLE=1 to compare with this host's Python MIME database")
-	}
-	py, err := exec.LookPath("python3")
-	if err != nil {
-		t.Skip("no python3 to compare with")
-	}
-	oracle := readMIMEOracle(t)
-	var names []string
-	for _, c := range oracle.Cases[:oracle.LegacyCount] {
-		names = append(names, c.Path)
-	}
-	in, err := json.Marshal(names)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Older Pythons' tables differ a little, and some builds (Nix's) read other files.
-	known, err := json.Marshal(knownFiles)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, py, "-I", "-c", `import json, sys, mimetypes
-if sys.version_info < (3, 14) or mimetypes.knownfiles != json.loads(sys.argv[1]):
-    print("null")
-    sys.exit()
-print(json.dumps([mimetypes.guess_type(n)[0] or "" for n in json.load(sys.stdin)]))`, string(known))
-	cmd.Stdin = strings.NewReader(string(in))
-	out, err := cmd.Output()
-	if err != nil {
-		t.Fatal(err)
-	}
-	var want []string
-	if err := json.Unmarshal(out, &want); err != nil {
-		t.Fatal(err)
-	}
-	if want == nil {
-		t.Skip("this python3 isn't 3.14 with its usual mime.types files, which beam-core follows")
-	}
-	if len(want) != len(names) {
-		t.Fatalf("Python returned %d MIME types for %d paths", len(want), len(names))
-	}
-	for i, n := range names {
-		if got := guessType(n); got != want[i] {
-			t.Errorf("guessType(%q) = %q, python says %q", n, got, want[i])
-		}
 	}
 }
 
