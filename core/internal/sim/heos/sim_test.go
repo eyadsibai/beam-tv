@@ -5,15 +5,19 @@ package heos
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math"
 	"net"
 	"net/http"
+	"os"
 	"reflect"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -171,7 +175,7 @@ func TestClose(t *testing.T) {
 	}
 	for _, c := range []net.Conn{quiet, idle} {
 		c.SetReadDeadline(time.Now().Add(5 * time.Second))
-		if n, err := c.Read(make([]byte, 1)); n != 0 || err != io.EOF {
+		if n, err := c.Read(make([]byte, 1)); !closedCLIRead(n, err) {
 			t.Errorf("after Close: %d %v", n, err)
 		}
 	}
@@ -183,6 +187,74 @@ func TestClose(t *testing.T) {
 		return c != "heos://player/get_players"
 	}) {
 		t.Errorf("%d calls: %.200v", len(st.Calls), st.Calls)
+	}
+}
+
+// A closed idle or silent client must receive no bytes and a terminal read.
+func closedCLIRead(n int, err error) bool {
+	return n == 0 && (err == io.EOF || errors.Is(err, syscall.ECONNRESET))
+}
+
+func TestCloseReadTerminalErrors(t *testing.T) {
+	reset := &net.OpError{Op: "read", Err: &os.SyscallError{Syscall: "read", Err: syscall.ECONNRESET}}
+	for _, tc := range []struct {
+		name string
+		n    int
+		err  error
+		want bool
+	}{
+		{"EOF", 0, io.EOF, true},
+		{"wrapped reset", 0, reset, true},
+		{"data then EOF", 1, io.EOF, false},
+		{"data then reset", 1, reset, false},
+		{"nil", 0, nil, false},
+		{"timeout", 0, os.ErrDeadlineExceeded, false},
+		{"unrelated errno", 0, syscall.ECONNREFUSED, false},
+		{"unrelated error", 0, errors.New("connection reset by peer"), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := closedCLIRead(tc.n, tc.err); got != tc.want {
+				t.Errorf("read %d, %v: terminal = %v, want %v", tc.n, tc.err, got, tc.want)
+			}
+		})
+	}
+
+	// Linux's abortive SO_LINGER close supplies an actual owned TCP reset,
+	// independent of when the simulator's goroutines accept or close clients.
+	if runtime.GOOS == "linux" {
+		t.Run("owned TCP reset", func(t *testing.T) {
+			listener, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer listener.Close()
+			client, err := net.DialTCP("tcp4", nil, listener.Addr().(*net.TCPAddr))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer client.Close()
+			server, err := listener.AcceptTCP()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer server.Close()
+			if err := server.SetLinger(0); err != nil {
+				t.Fatal(err)
+			}
+			if err := server.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if err := client.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
+				t.Fatal(err)
+			}
+			n, err := client.Read(make([]byte, 1))
+			if n != 0 || !errors.Is(err, syscall.ECONNRESET) {
+				t.Fatalf("abortive close did not reset: %d, %v", n, err)
+			}
+			if !closedCLIRead(n, err) {
+				t.Errorf("actual reset should be a terminal zero-byte read: %d, %v", n, err)
+			}
+		})
 	}
 }
 

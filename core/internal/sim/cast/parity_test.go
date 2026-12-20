@@ -15,7 +15,6 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -24,12 +23,11 @@ import (
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/contract"
-	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/castv2"
 	"github.com/eyadsibai/beam-tv/core/internal/sim/cast"
 )
 
-var update = flag.Bool("update", false, "record the old Python simulator's transcript")
+var update = flag.Bool("update", false, "unsupported: the Cast transcript is frozen")
 
 func TestMain(m *testing.M) { contract.Main(m, nil) }
 
@@ -576,37 +574,11 @@ func compare(t *testing.T, want, got []byte) {
 }
 
 func TestParity_Cast(t *testing.T) {
+	if *update {
+		t.Fatal("-update cannot regenerate a retired simulator's transcript")
+	}
 	host := contract.Loopback(t, cast.CastPort, cast.HTTPSPort, cast.HTTPPort)
 	path := filepath.Join("testdata", "cast.json")
-	if source := os.Getenv("BEAM_PYTHON_CAST_SIM"); source != "" {
-		h := contract.New(t)
-		openssl, err := exec.LookPath("openssl")
-		contract.Need(t, err == nil, "the old Cast simulator needs openssl")
-		h.Stub("openssl", "exec "+py.ShellQuote(openssl)+` "$@"`)
-		p := h.Script("exec python3 -B " + py.ShellQuote(source) + " --host " + host)
-		p.CloseInput()
-		h.Within(60*time.Second, "the Python Cast simulator to start", func() bool { return strings.Contains(p.Out(), "Cast simulator on "+host) || p.Ended() })
-		if p.Ended() {
-			t.Fatalf("Python Cast simulator: %s", p.Wait().Err)
-		}
-		old := scenario(t, host)
-		got := encode(t, old.run())
-		old.close()
-		p.Signal(syscall.SIGTERM)
-		p.Wait()
-		if *update {
-			if err := os.WriteFile(path, got, 0o644); err != nil {
-				t.Fatal(err)
-			}
-		}
-		want, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		compare(t, want, got)
-	} else if *update {
-		t.Fatal("-update needs BEAM_PYTHON_CAST_SIM")
-	}
 	want, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)

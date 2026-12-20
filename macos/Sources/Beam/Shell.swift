@@ -776,8 +776,8 @@ enum BeamLog {
 enum PastedLink: Equatable {
     case notLink, web, youtube, youtubeNoVideo
 
-    // core/internal/shared/youtube's rules: the test in tests/test_links.py checks this copy
-    // against the others on the same links.
+    // core/internal/shared/youtube's rules: macos/test-shell.sh checks this copy on
+    // the shared links (tests/link_cases.json).
     // The key is matched in any case, as the host is; the id keeps its case
     private static let ytKey = #"(?:[?&][vV]=|[yY][oO][uU][tT][uU]\.[bB][eE]/|/[sS][hH][oO][rR][tT][sS]/|/[eE][mM][bB][eE][dD]/|/[lL][iI][vV][eE]/)"#
     private static let ytHost = #"^\s*https?://([a-z0-9-]+\.)*(youtube\.com|youtu\.be|youtube-nocookie\.com)(:[0-9]+)?([/?#]|\s*$)"#

@@ -13,15 +13,19 @@ import (
 
 const checkFixture = "BEAM_SIMTEST_CHECK_FIXTURE"
 
+type checkProbe struct{}
+
+func (checkProbe) Host() string { return "127.0.0.1" }
+func (checkProbe) Close() error { return nil }
+
 // The child lets the test examine Check's fatal errors without changing its
 // callers or collecting them in a different path from the real parity suites.
 func TestCheckRetiredSimulator(t *testing.T) {
-	if script, child := os.LookupEnv(checkFixture); child {
+	if os.Getenv(checkFixture) == "1" {
 		tv := TV{
-			Script: script,
 			Start: func() (Sim, error) {
 				fmt.Println("Go simulator started")
-				return startupProbe{host: "127.0.0.1", free: func() error { return nil }}, nil
+				return checkProbe{}, nil
 			},
 			Names: func(string) [][2]string { return nil },
 		}
@@ -34,7 +38,7 @@ func TestCheckRetiredSimulator(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct {
-		name, script, golden, failure  string
+		name, golden, failure          string
 		missing, update, withoutPython bool
 	}{
 		{name: "go only"},
@@ -42,8 +46,6 @@ func TestCheckRetiredSimulator(t *testing.T) {
 		{name: "changed transcript", golden: "previous transcript\n", failure: "the Go simulator isn't as"},
 		{name: "update with launcher", update: true, golden: "keep me\n", failure: "-update cannot regenerate a retired simulator's transcript"},
 		{name: "update without launcher", update: true, withoutPython: true, golden: "keep me\n", failure: "-update cannot regenerate a retired simulator's transcript"},
-		{name: "Python still required", script: "not-retired.py", failure: "missing-launcher"},
-		{name: "Python update needs launcher", script: "not-retired.py", update: true, withoutPython: true, failure: "-update needs BEAM_PYTHON_SIM"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -66,7 +68,7 @@ func TestCheckRetiredSimulator(t *testing.T) {
 			if tc.withoutPython {
 				launcher = ""
 			}
-			cmd.Env = append(os.Environ(), checkFixture+"="+tc.script, "BEAM_PYTHON_SIM="+launcher)
+			cmd.Env = append(os.Environ(), checkFixture+"=1", "BEAM_PYTHON_SIM="+launcher)
 			out, err := cmd.CombinedOutput()
 			if tc.failure == "" {
 				if err != nil || !strings.Contains(string(out), "Go simulator started") {

@@ -16,7 +16,7 @@ func TestNixBeamCoreBuildsWithoutCGO(t *testing.T) {
 	}
 	_, rest, found := strings.Cut(string(flake), "\n      beamCore = ")
 	core, _, end := strings.Cut(rest, "\n      package = ")
-	if !found || !end || !strings.Contains(core, "buildGoModule {") {
+	if !found || !end || !(strings.Contains(core, "buildGoModule {") || strings.Contains(core, "buildGoModule ({")) {
 		t.Fatal("Nix's beamCore buildGoModule derivation is missing")
 	}
 	for _, line := range strings.Split(core, "\n") {

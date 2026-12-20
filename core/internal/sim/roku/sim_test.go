@@ -4,6 +4,7 @@ package roku
 
 import (
 	"bufio"
+	"context"
 	"encoding/xml"
 	"errors"
 	"fmt"
@@ -15,6 +16,7 @@ import (
 	"reflect"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -38,7 +40,7 @@ func ask(t *testing.T, s *Sim, method, path, body string) (int, string, string) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	resp, err := (&http.Client{Timeout: 10 * time.Second}).Do(req)
+	resp, err := (&http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{DisableKeepAlives: true}}).Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,6 +50,68 @@ func ask(t *testing.T, s *Sim, method, path, body string) (int, string, string) 
 		t.Fatal(err)
 	}
 	return resp.StatusCode, resp.Header.Get("Content-Type"), string(b)
+}
+
+// ask models a single HTTP request. An idle connection from a retired
+// simulator must not be used for its replacement's non-idempotent POST.
+func TestAskUsesFreshConnection(t *testing.T) {
+	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	type connKey struct{}
+	var mu sync.Mutex
+	var seen []net.Conn
+	const response = `{"error": "owned test"}`
+	server := &http.Server{
+		ConnContext: func(ctx context.Context, conn net.Conn) context.Context {
+			return context.WithValue(ctx, connKey{}, conn)
+		},
+		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			conn := r.Context().Value(connKey{}).(net.Conn)
+			mu.Lock()
+			reused := len(seen) > 0 && conn == seen[len(seen)-1]
+			seen = append(seen, conn)
+			mu.Unlock()
+			io.Copy(io.Discard, r.Body)
+			if reused {
+				// The prior simulator may close its idle connection just as
+				// the client's next POST arrives. End that connection here
+				// so the old helper reproduces a real transport failure.
+				stale, _, err := http.NewResponseController(w).Hijack()
+				if err != nil {
+					http.Error(w, err.Error(), http.StatusInternalServerError)
+					return
+				}
+				if tcp, ok := stale.(*net.TCPConn); ok {
+					tcp.SetLinger(0)
+				}
+				stale.Close()
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusBadRequest)
+			io.WriteString(w, response)
+		}),
+	}
+	done := make(chan struct{})
+	go func() { server.Serve(listener); close(done) }()
+	t.Cleanup(func() {
+		server.Close()
+		listener.Close()
+		<-done
+	})
+	s := &Sim{opts: Options{Host: "127.0.0.1"}, port: listener.Addr().(*net.TCPAddr).Port}
+	for range 2 {
+		if status, ctype, body := ask(t, s, "POST", "/_sim/set", "{bad json"); status != http.StatusBadRequest || ctype != "application/json" || body != response {
+			t.Fatalf("response: %d %s %s", status, ctype, body)
+		}
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(seen) != 2 || seen[0] == seen[1] {
+		t.Errorf("two POST requests should use exactly two TCP connections, got %v", seen)
+	}
 }
 
 func info(t *testing.T, s *Sim) map[string]string {

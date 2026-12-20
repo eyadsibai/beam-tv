@@ -52,6 +52,17 @@ func BareLab(t testing.TB) *Network {
 	return newLab(t, "bare")
 }
 
+// LoopbackLab has only loopback and allows unprivileged listeners on the wake
+// packet's two ports, in that lab's verified private network alone.
+func LoopbackLab(t testing.TB) *Network {
+	t.Helper()
+	return newLab(t, "loopback")
+}
+
+// ExtraFiles start at fd 3 in the child. This descriptor pins the actual parent
+// network namespace, rather than relying on an environment-supplied identity.
+const loopbackParentFD = 3
+
 func newLab(t testing.TB, layout string) *Network {
 	t.Helper()
 	ip, err := exec.LookPath("ip")
@@ -75,6 +86,14 @@ func startLab(t testing.TB, layout, ip string, ready time.Duration) *Network {
 	n.cmd.Args[0] = labName
 	n.cmd.Dir = "/"
 	n.cmd.Env = []string{"HOME=" + home, "PATH=/usr/bin:/bin", "BEAM_NO_DISCOVERY=1", "GORACE=atexit_sleep_ms=0"}
+	if layout == "loopback" {
+		parent, err := os.Open("/proc/self/ns/net")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer parent.Close()
+		n.cmd.ExtraFiles = []*os.File{parent}
+	}
 	n.cmd.SysProcAttr = &syscall.SysProcAttr{
 		Cloneflags:  syscall.CLONE_NEWUSER | syscall.CLONE_NEWNET | syscall.CLONE_NEWNS,
 		UidMappings: []syscall.SysProcIDMap{{ContainerID: os.Getuid(), HostID: os.Getuid(), Size: 1}},
@@ -156,7 +175,7 @@ func lab(args []string) int {
 		links, routes, err = labRead(ip)
 	}
 	if err == nil {
-		err = whyNotSealed(links, routes, answers)
+		err = whyNotLabLayout(layout, links, routes, answers)
 	}
 	if err != nil {
 		fmt.Println("not sealed:", err)
@@ -168,6 +187,7 @@ func lab(args []string) int {
 
 // labLayouts are the lab's networks, as ip -batch has them.
 var labLayouts = map[string]func() string{
+	"loopback": func() string { return "link set lo up\n" },
 	"house": func() string {
 		var b strings.Builder
 		b.WriteString("link set lo up\n")
@@ -203,6 +223,14 @@ func labSetUp(layout, ip string) error {
 	// execs, or the lab's last stage would start with them (and could uncover the host's
 	// sockets). That stage checks they're gone, too (powersLeft).
 	runtime.LockOSThread()
+	if layout == "loopback" {
+		if err := verifyLoopbackLabParent(loopbackParentFD); err != nil {
+			return err
+		}
+		if err := syscall.Close(loopbackParentFD); err != nil {
+			return fmt.Errorf("closing the parent network namespace: %w", err)
+		}
+	}
 	if err := syscall.Mount("none", "/", "", syscall.MS_REC|syscall.MS_PRIVATE, ""); err != nil {
 		return fmt.Errorf("mount: %w", err)
 	}
@@ -225,6 +253,20 @@ func labSetUp(layout, ip string) error {
 			return fmt.Errorf("covering %s: %w", path, err)
 		}
 	}
+	if layout == "loopback" {
+		links, routes, err := labRead(ip)
+		if err != nil {
+			return err
+		}
+		if err := whyNotLabLayout(layout, links, routes, answers); err != nil {
+			return err
+		}
+		// This sysctl belongs to the verified new network namespace. Allow the
+		// unprivileged receiver to listen on the real Wake-on-LAN ports.
+		if err := os.WriteFile("/proc/sys/net/ipv4/ip_unprivileged_port_start", []byte("0"), 0); err != nil {
+			return fmt.Errorf("allowing low ports in the loopback lab: %w", err)
+		}
+	}
 	// What runs here is an ordinary user's, as beam is, and can't become more (a real sudo,
 	// run by mistake, gets nothing)
 	if _, _, e := syscall.RawSyscall6(syscall.SYS_PRCTL, noNewPrivs, 1, 0, 0, 0, 0); e != 0 {
@@ -244,6 +286,32 @@ func labSetUp(layout, ip string) error {
 		return err
 	}
 	return syscall.Exec(self, []string{labName, layout, ip, "in"}, os.Environ())
+}
+
+// verifyLoopbackLabParent proves we are in a different network from the parent
+// before any network setup or namespace-local sysctl write is attempted.
+func verifyLoopbackLabParent(fd int) error {
+	parent, err := os.Readlink(fmt.Sprintf("/proc/self/fd/%d", fd))
+	if err != nil {
+		return fmt.Errorf("reading the parent network namespace: %w", err)
+	}
+	own, err := os.Readlink("/proc/self/ns/net")
+	if err != nil {
+		return fmt.Errorf("reading the loopback lab's network namespace: %w", err)
+	}
+	if !strings.HasPrefix(parent, "net:[") || parent == own {
+		return fmt.Errorf("the loopback lab has no proven network of its own: parent %q, own %q", parent, own)
+	}
+	return nil
+}
+
+// The ordinary lab's seal still applies. The loopback layout additionally
+// refuses any other interface, both before granting low ports and after exec.
+func whyNotLabLayout(layout string, links []labLink, routes []labRoute, answers func(string) bool) error {
+	if layout == "loopback" && (len(links) != 1 || links[0].Type != "loopback") {
+		return errors.New("the loopback lab has an unexpected network interface")
+	}
+	return whyNotSealed(links, routes, answers)
 }
 
 // capabilityV3 is _LINUX_CAPABILITY_VERSION_3, capset's: two words of each set.
