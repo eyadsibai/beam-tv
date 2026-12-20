@@ -31,6 +31,10 @@ import (
 const syntheticOptIn = "BEAM_E2E_REAL_TEST_SIM"
 const signalChildName = "beam-e2e-real-signal-child"
 
+// realWaits are standbyWait and followFor as a real run has them, before
+// TestMain shortens them.
+var realWaits [2]time.Duration
+
 func TestMain(m *testing.M) {
 	if isMPVStandIn(os.Args) {
 		os.Exit(mpvStandIn(os.Args, os.Getenv))
@@ -49,8 +53,9 @@ func TestMain(m *testing.M) {
 		os.Exit(signalFixtureChild())
 	}
 	// The simulator journeys wait less than a real TV needs: CI runs them
-	// all, twice, under -race in 10 minutes. The fixture tests keep their own
-	// clock.
+	// all, twice, under -race, in the e2e job's 15 minutes. The fixture
+	// tests keep their own clock. TestRealRunWaits checks the real ones.
+	realWaits = [2]time.Duration{standbyWait, followFor}
 	standbyWait, followFor = time.Second, 5*time.Second
 	if os.Getenv(syntheticOptIn) == "1" {
 		os.Setenv("BEAM_E2E_SIM", "1")
@@ -1165,4 +1170,44 @@ func TestDirectedInterruptedRunSummarises(t *testing.T) {
 	}
 	includes(t, out.String(), "summary: 0 passed, 1 failed, 0 skipped, 2 not run: interrupted during interrupted\nfailed: fails\n")
 	f.verify(t, before)
+}
+
+// Each journey's clean-up quits the caster a journey left playing, with
+// the scratch environment: the next journey finds none running.
+func TestEachJourneyQuitsTheCaster(t *testing.T) {
+	f := setupFake(t)
+	before := f.tv.State()
+	var out, diag bytes.Buffer
+	cases := []journey{
+		{"leaves_a_cast_playing", func(ctx context.Context, r *runner, _ io.Writer) error {
+			video, err := r.longVideo(ctx)
+			if err != nil {
+				return err
+			}
+			if err = r.Run(ctx, "cast", video); err != nil {
+				return err
+			}
+			_, err = waitPlaying(ctx, r, 60*time.Second)
+			return err
+		}},
+		{"finds_no_caster", func(ctx context.Context, r *runner, _ io.Writer) error {
+			status, err := r.castStatus(ctx)
+			if err != nil {
+				return err
+			}
+			return expect(status.Index == -1 && len(status.Queue) == 0 && status.State == "idle",
+				fmt.Sprintf("the caster from the journey before still runs: %s, %d queued", status.State, len(status.Queue)))
+		}},
+	}
+	if err := runJourneys(context.Background(), f.intent, f.sources, f.parent, &out, &diag, cases); err != nil {
+		t.Fatalf("%v\n%s\n%s", err, out.String(), diag.String())
+	}
+	includes(t, out.String(), "PASS leaves_a_cast_playing\nRUN finds_no_caster\nPASS finds_no_caster\n")
+	f.verify(t, before)
+}
+
+// The simulator tests shorten the waits a real TV needs (TestMain); the
+// real run must keep them.
+func TestRealRunWaits(t *testing.T) {
+	same(t, realWaits, [2]time.Duration{60 * time.Second, 12 * time.Second})
 }
