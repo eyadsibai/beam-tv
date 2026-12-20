@@ -83,7 +83,8 @@ func pythonPathProblems(paths []string) []string {
 // before a child starts. Do not exempt compound commands or assignments.
 var envUnsetOnly = regexp.MustCompile(`^(?:unset(?:[[:blank:]]+[A-Z_][A-Z_0-9]*)+|(?:-u[[:blank:]]+[A-Z_][A-Z_0-9]*[[:blank:]]*)+)$`)
 
-var oldPythonToken = regexp.MustCompile(`(?:^|[[:space:]"'=(:/\[,.!])` +
+// Shell operators can abut commands, and env -S accepts an attached argument.
+var oldPythonToken = regexp.MustCompile(`(?:^|[[:space:]"'=(:/\[,.!;&|<>])(?:-S)?` +
 	`(?:python(?:[0-9]+(?:\.[0-9]+)?)?(?:Packages\.[A-Za-z0-9_.+-]+|[-_][A-Za-z0-9_.+-]+)?` +
 	`|pypy[0-9]*|uvx?|pytest(?:[-_][A-Za-z0-9_.+-]+)?|py\.test|ruff|pip(?:[0-9]+(?:\.[0-9]+)?|x|env)?|virtualenv|poetry)` +
 	`(?:[[:space:]"';&|)\],:=<>]|$)`)
@@ -320,7 +321,15 @@ unset BEAM_SIM_DIR; export BEAM_PYTHON_SIM=1
 			"pypy3 old-script",
 			"uses: actions/setup-python@v5",
 			"#!/usr/bin/env -S python3 -I",
+			"#!/usr/bin/env -Spython3 -I",
+			"#!/usr/bin/env -i -Spython3",
 			"#!/usr/bin/python3.12",
+			"run: true; python3 -V",
+			"run: true;python3 -V",
+			"run: true&&python3 -V",
+			"run: false||python3 -V",
+			"run: echo hello|python3 -V",
+			"run: true&python3 -V",
 		} {
 			if got := pythonSourceProblems(source); !slices.Equal(got, []int{1}) {
 				t.Errorf("Python token not detected in %q: %v", source, got)
@@ -330,6 +339,8 @@ unset BEAM_SIM_DIR; export BEAM_PYTHON_SIM=1
 			"set -euo pipefail",
 			"# use python only in the archived oracle",
 			"test ! -e $home/.local/share/beam/chromecast.py",
+			"run: true;python3ish -V",
+			"#!/usr/bin/env -Sbash",
 			"optdepends=('yt-dlp: optional extractor' 'soco-cli: optional speaker')",
 			`pacman -S --needed -- "${deps[@]}"`,
 		} {
@@ -348,6 +359,7 @@ unset BEAM_SIM_DIR; export BEAM_PYTHON_SIM=1
 			mode           os.FileMode
 		}{
 			{".github/workflows/pages.yml", "run: pipx install tool\n", 0600},
+			{".github/workflows/no-space.yml", "run: true;python3 -V\n", 0600},
 			{".github/workflows/plugin-mirror.yml", "uses: actions/setup-python@v5\n", 0600},
 			{".github/workflows/macos-nightly-notice.yml", "run: python3 old-script\n", 0600},
 			{".github/workflows/new.yaml", "run: python312 old-script\n", 0600},
@@ -361,6 +373,7 @@ unset BEAM_SIM_DIR; export BEAM_PYTHON_SIM=1
 			{"scripts/generated-helper", "#!/bin/sh\ncat > helper <<'EOF'\n#!/usr/bin/python3\nprint('hello')\nEOF\nchmod +x helper\n./helper\n", 0700},
 			{"tests/new-helper", "pip3 install tool\n", 0600},
 			{"tools/extensionless", "#!/usr/bin/env -S python3 -I\n", 0700},
+			{"tools/attached-env", "#!/usr/bin/env -Spython3\n", 0700},
 			{"tools/nonexec", "#!/bin/sh\npython3 old-script\n", 0600},
 			{"docs/history.md", "run: python3 old-script\n", 0600},
 			{"tests/frozen/python-words.json", "run: python3 old-script\n", 0600},
@@ -407,8 +420,8 @@ unset BEAM_SIM_DIR; export BEAM_PYTHON_SIM=1
 		}
 		want := []string{
 			".github/actions/new/action.yml", ".github/new-helper", ".github/unexpected.sh",
-			".github/workflows/generated-helper.yml", ".github/workflows/macos-nightly-notice.yml", ".github/workflows/new.yaml", ".github/workflows/pages.yml", ".github/workflows/plugin-mirror.yml",
-			"nix/new.nix", "packaging/aur/check-files.sh", "packaging/aur/install-files.sh", "scripts/generated-helper", "tests/new-helper", "tools/extensionless", "tools/nonexec",
+			".github/workflows/generated-helper.yml", ".github/workflows/macos-nightly-notice.yml", ".github/workflows/new.yaml", ".github/workflows/no-space.yml", ".github/workflows/pages.yml", ".github/workflows/plugin-mirror.yml",
+			"nix/new.nix", "packaging/aur/check-files.sh", "packaging/aur/install-files.sh", "scripts/generated-helper", "tests/new-helper", "tools/attached-env", "tools/extensionless", "tools/nonexec",
 		}
 		if !slices.Equal(got, want) || !slices.Contains(problems, ".github/unexpected.sh has an unexpected active source symlink") {
 			t.Errorf("active source problems = %v, want paths %v and a symlink refusal", problems, want)
