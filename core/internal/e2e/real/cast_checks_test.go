@@ -310,8 +310,56 @@ func TestSeekLandsAfterASlowSeek(t *testing.T) {
 		check(t, seekLands(ctx, slow(), seek.where, seek.target))
 		f := slow()
 		f.landOff = 15
-		if err := seekLands(ctx, f, seek.where, seek.target); err == nil || !strings.Contains(err.Error(), "to land") {
+		if err := seekLands(ctx, f, seek.where, seek.target); err == nil || !strings.Contains(err.Error(), "after it, not") {
 			t.Fatalf("beam seek %s landing 15 s off passed: %v", seek.where, err)
 		}
 	}
+}
+
+// The caster shows a seek's landing at once (on 0.10.0's real LG, +10 from
+// 0:05 read 0:15 straight after): a seek that doesn't move mustn't pass by
+// drifting into a window that widens.
+func TestSeekLandsAtOnce(t *testing.T) {
+	ctx := context.Background()
+	for _, slowness := range []time.Duration{0, time.Second} {
+		f := newCastFixture()
+		f.state, f.base, f.since = "playing", 5, f.clock
+		f.noSeek, f.seekLag = true, slowness
+		if err := seekLands(ctx, f, "+10", func(at int) int { return at + 10 }); err == nil {
+			t.Fatalf("a +10 that didn't move passed (seek starting %v late)", slowness)
+		}
+	}
+	// It may take a moment to say it plays again.
+	f := newCastFixture()
+	f.state, f.base, f.since = "playing", 5, f.clock
+	starting := &startingAfterSeek{castFixture: f, reads: 2}
+	check(t, seekLands(ctx, starting, "+10", func(at int) int { return at + 10 }))
+	// But not more than 5 s.
+	f = newCastFixture()
+	f.state, f.base, f.since = "playing", 5, f.clock
+	starting = &startingAfterSeek{castFixture: f, reads: 20}
+	if err := seekLands(ctx, starting, "+10", func(at int) int { return at + 10 }); err == nil || !strings.Contains(err.Error(), "within 5s") {
+		t.Fatalf("a seek still starting 10 s later passed: %v", err)
+	}
+}
+
+// startingAfterSeek says starting for reads cast status reads after a seek.
+type startingAfterSeek struct {
+	*castFixture
+	reads  int
+	sought bool
+}
+
+func (s *startingAfterSeek) okWithin(ctx context.Context, limit time.Duration, args ...string) (Result, error) {
+	s.sought = s.sought || args[0] == "seek"
+	return s.castFixture.okWithin(ctx, limit, args...)
+}
+
+func (s *startingAfterSeek) castStatus(ctx context.Context) (castSnapshot, error) {
+	status, err := s.castFixture.castStatus(ctx)
+	if s.sought && s.reads > 0 {
+		s.reads--
+		status.State = "starting"
+	}
+	return status, err
 }

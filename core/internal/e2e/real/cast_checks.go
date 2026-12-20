@@ -113,28 +113,48 @@ func followsTheClock(ctx context.Context, tv castTV, span time.Duration) error {
 	return nil
 }
 
-// seekLands runs beam seek and checks where cast status says it is: at
-// target, plus the time since it was read before the seek, within
-// castSlack. The clock starts before that read: the seek itself takes time
-// (about 3 s on a real LG), and the video plays on from its target meanwhile.
+// seekLandsWithin is how soon after beam seek returns cast status must
+// play again.
+const seekLandsWithin = 5 * time.Second
+
+// seekLands runs beam seek, and checks the first cast status that plays
+// after it, within seekLandsWithin: it must be at want, within castSlack,
+// where want is the target from the position read before the seek plus the
+// time since that read. The clock starts before the read: the seek takes
+// time (about 3 s on a real LG), and the video plays on from its target
+// meanwhile. The caster shows the landing at once (0.10.0 on a real LG:
+// +10 from 0:05 read 0:15 straight after), so there's no waiting for a
+// window that widens, into which a seek that didn't move would drift.
 func seekLands(ctx context.Context, tv castTV, where string, target func(position int) int) error {
-	sought := tv.now()
+	before := tv.now()
 	at, err := tv.castStatus(ctx)
 	if err != nil {
 		return err
 	}
-	want := target(at.Position)
+	to := target(at.Position)
 	if _, err = tv.okWithin(ctx, 60*time.Second, "seek", where); err != nil {
 		return err
 	}
-	_, err = pollCast(ctx, tv, 20*time.Second, "beam seek "+where+" to land", func(s castSnapshot) (bool, error) {
-		since := int(tv.now().Sub(sought) / time.Second)
-		return s.State == "playing" && s.Position >= want-castSlack && s.Position <= want+since+castSlack, nil
-	})
-	if err != nil {
-		return fmt.Errorf("beam seek %s from %ds, to %ds: %w", where, at.Position, want, err)
+	returned := tv.now()
+	for {
+		s, err := tv.castStatus(ctx)
+		if err != nil {
+			return err
+		}
+		if s.State == "playing" {
+			want := float64(to) + tv.now().Sub(before).Seconds()
+			if drift := float64(s.Position) - want; drift > castSlack || drift < -castSlack {
+				return fmt.Errorf("beam seek %s from %ds: cast status read %ds after it, not %.0fs (within %ds)", where, at.Position, s.Position, want, castSlack)
+			}
+			return nil
+		}
+		if tv.now().Sub(returned) >= seekLandsWithin {
+			return fmt.Errorf("beam seek %s from %ds: cast status didn't play again within %v of it (%s %q)", where, at.Position, seekLandsWithin, s.State, s.Message)
+		}
+		if err = tv.pause(ctx, 500*time.Millisecond); err != nil {
+			return err
+		}
 	}
-	return nil
 }
 
 // castFileChecks: the file plays, cast status's position follows the
