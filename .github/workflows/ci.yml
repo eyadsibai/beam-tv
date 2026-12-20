@@ -300,7 +300,11 @@ jobs:
       - uses: actions/checkout@v4
       - name: Build beam, as the releases are
         working-directory: core
-        run: CGO_ENABLED=0 go build -trimpath -o ../.local/bin/beam ./cmd/beam
+        run: |
+          # The Arch container's checkout can have a different owner. Trust only
+          # the checkout path, as the AUR job does, keeping Go's VCS metadata.
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          CGO_ENABLED=0 go build -trimpath -o ../.local/bin/beam ./cmd/beam
       - name: Load the app offscreen, and lint it
         working-directory: core
         env:

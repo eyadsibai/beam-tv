@@ -3,6 +3,7 @@ package ci
 import (
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -36,6 +37,72 @@ func TestLinuxAppWorkflowRunsNativeTests(t *testing.T) {
 		if !strings.Contains(checks, want) {
 			t.Errorf("QML syntax check does not include %q", want)
 		}
+	}
+}
+
+// The hosted Arch container builds the trusted checkout under a different
+// owner than the checkout action used. Reproduce Git's ownership refusal in a
+// scratch repo without requiring another user or changing the host's config.
+func TestLinuxAppWorkflowBuildsTrustedCheckout(t *testing.T) {
+	job := nativeJob(t, ciPlanRead(t, ".github/workflows/ci.yml"), "linux-app")
+	_, tail, ok := strings.Cut(job, "      - name: Build beam, as the releases are\n")
+	if !ok {
+		t.Fatal("missing native Linux app build")
+	}
+	step, _, _ := strings.Cut(tail, "\n      - ")
+	var script string
+	if strings.Contains(step, "        run: |\n") {
+		script = ciWorkflowScript(t, step)
+	} else {
+		_, run, found := strings.Cut(step, "        run: ")
+		if !found {
+			t.Fatal("missing build command")
+		}
+		script, _, _ = strings.Cut(run, "\n")
+	}
+
+	root := t.TempDir()
+	home := t.TempDir()
+	module := filepath.Join(root, "core")
+	ciWorkflowWrite(t, root, "core/go.mod", "module example.invalid/beam-fixture\n\ngo 1.24.0\n")
+	ciWorkflowWrite(t, root, "core/cmd/beam/main.go", "package main\nfunc main() {}\n")
+	packagingMkdir(t, filepath.Join(root, ".local", "bin"))
+	ciWorkflowGit(t, home, root, "init", "-q")
+	ciWorkflowGit(t, home, root, "add", "core")
+	ciWorkflowGit(t, home, root, "commit", "-q", "-m", "fixture")
+	git := exec.Command("git", "-C", root, "rev-parse", "HEAD")
+	git.Env = ciPlanEnv(home)
+	revision, err := git.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cache, err := exec.Command("go", "env", "GOCACHE").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	tools := packagingTools(t, "bash", "git", "go")
+	config := filepath.Join(home, "fixture-gitconfig")
+	env := []string{"GITHUB_WORKSPACE=" + root, "GIT_CONFIG_GLOBAL=" + config, "TMPDIR=" + home,
+		"GIT_CONFIG_NOSYSTEM=1", "GIT_TEST_ASSUME_DIFFERENT_OWNER=1", "GIT_ALLOW_PROTOCOL=file",
+		"GOENV=off", "GOTOOLCHAIN=local", "GOCACHE=" + strings.TrimSpace(string(cache)), "GOPROXY=off", "GOSUMDB=off"}
+	// Verify the same Git ownership failure is actually active before the
+	// workflow runs. Otherwise a fixture on an ordinary owned checkout would
+	// pass even if the workflow omitted its trust step entirely.
+	denied := runPackaging(t, module, tools, env, false, "-e", "-c", "git status --porcelain")
+	if denied.code != 128 || !strings.Contains(denied.err, "dubious ownership") {
+		t.Fatalf("ownership guard not reproduced: %+v", denied)
+	}
+	built := runPackaging(t, module, tools, env, false, "-e", "-c", script)
+	if built.code != 0 {
+		t.Fatalf("Arch Linux app build with a differently owned checkout: %+v", built)
+	}
+	trust := runPackaging(t, module, tools, env, false, "-e", "-c", "git config --global --get-all safe.directory")
+	if trust.code != 0 || trust.out != root+"\n" {
+		t.Errorf("workflow must trust only its exact checkout: %+v", trust)
+	}
+	info := runPackaging(t, module, tools, env, false, "-e", "-c", "go version -m ../.local/bin/beam")
+	if info.code != 0 || !strings.Contains(info.out, "vcs.revision="+strings.TrimSpace(string(revision))) || !strings.Contains(info.out, "CGO_ENABLED=0") {
+		t.Errorf("release-style fixture lost its actual revision or static build setting: %+v", info)
 	}
 }
 
