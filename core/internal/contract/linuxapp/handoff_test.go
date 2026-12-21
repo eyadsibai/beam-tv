@@ -147,6 +147,13 @@ func TestHandoffSameTVRaisesTheWindow(t *testing.T) {
 		t.Errorf("a switch no longer asked was answered: %q (%v)", out, err)
 	}
 	s.pressReaches("LEFT", "den", "bedroom")
+	// The default changed from a terminal (beam use bedroom): the running remote stays on den
+	s.write("config/beam/config.toml", "default = 'bedroom'\n[tv.den]\nkind = 'lg'\nhost = '127.250.250.250'\n[tv.bedroom]\nkind = 'lg'\nhost = '127.250.250.251'\n", 0600)
+	s.wantBeam(beam, []string{"remote", "--window"}, 0, "", "")
+	if state = s.waitFor("still den", func(state appState) bool { return state.Connected }); state.Target != "den" || state.Pending != "" {
+		t.Errorf("a new default moved the running remote: %#v", state)
+	}
+	s.pressReaches("RIGHT", "den", "bedroom")
 	if strings.Contains(s.calls(), "-t bedroom") {
 		t.Errorf("asked about den, something went to bedroom:\n%s", s.calls())
 	}
