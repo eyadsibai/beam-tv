@@ -84,6 +84,9 @@ jobs:
           omarchy plugin add https://github.com/eyadsibai/omarchy-beam-plugin --enable
           ```
 
+          See the [v0.12 design preview](https://github.com/eyadsibai/beam-tv/blob/main/docs/design/remote-controls.md)
+          for the planned panel, Remote and Cast. The usage below describes the current plugin.
+
           ## Usage
 
           - Click the TV icon for the panel: power, volume, TVs, the TV as a screen, and the remote.

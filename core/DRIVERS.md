@@ -4,6 +4,8 @@ A driver is one kind of TV or speaker (`lg`, `samsung`, `androidtv`, `cec`, `cas
 
 All current TV and speaker drivers are Go. Preserve the existing CLI contract when changing a driver. One wording for every TV comes after that, in its own PR.
 
+The [v0.12 remote design](../docs/design/remote-controls.md#a-small-shared-contract-before-a-daemon) explains how clients should distinguish unsupported controls from temporarily unavailable ones. Document what the driver can report, especially when it can step the volume but cannot read the level.
+
 ## 1. The package
 
 `internal/drivers/<kind>/`, registered from `init`:

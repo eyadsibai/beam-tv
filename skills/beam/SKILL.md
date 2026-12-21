@@ -106,6 +106,7 @@ They open a window or a terminal UI, or never return, so they're for the user, n
 
 ## Good to know
 
+- For questions about the planned panel, Remote or Cast, see the [v0.12 design reference](https://github.com/eyadsibai/beam-tv/blob/main/docs/design/remote-controls.md). The examples use simulated devices. Check the installed version before describing available controls.
 - `beam tv on` needs Wake-on-LAN for LG and Samsung (CEC switched on in the TV's settings, for an HDMI-CEC TV). If the TV doesn't wake, it may be fully off or on another network; `beam wait-tv` tells you when it answers.
 - Casting serves the file from this machine on `cast.dlna_port` (8765 by default). For a configured network TV, if ufw is running and this is 0, `beam doctor` asks for a fixed port. Once the port is fixed, use `beam firewall` if the TV cannot reach it (ask first).
 - After Beam is upgraded or moved, `cast` restarts its background service by itself (at the next cast, if one is playing; until then it warns "the background service is out of date"). Don't kill it by hand; `beam cast quit` stops it if the user wants.
