@@ -27,7 +27,7 @@ func Group(coordinator *Sim, members ...*Sim) {
 }
 
 // Track supplies a fixture's position and media metadata as Sonos returns it.
-// Metadata and MediaMetadata are decoded DIDL-Lite XML (or an empty string).
+// The three metadata fields hold decoded DIDL-Lite XML (or an empty string).
 type Track struct {
 	Number, Duration, URI, Position, Metadata string
 	MediaURI, MediaMetadata, EventMetadata    string

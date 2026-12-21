@@ -192,7 +192,8 @@ var sonosOwn = map[string]bool{"volume": true, "relative_volume": true, "mute": 
 	"state": true, "play": true, "pause": true, "stop": true, "track": true}
 
 // sonos is beam sonos: the speaker picked, linked, or the only one set up, which must be a
-// Sonos; then Beam's own volume, relative_volume, mute and playback. Anything else is
+// Sonos; then Beam's own volume, relative_volume, mute, playback and native group
+// transport commands. Anything else is
 // soco-cli's.
 func (b *beam) sonos(ctx context.Context, args []string, spk *config.Dict) int {
 	name, host, kind := "", "", ""
@@ -261,7 +262,9 @@ func (c *speakerCommand) sonosCommand(ctx context.Context, cmd device.SonosComma
 			c.logErr = c.logged(err, " (its message is on stderr)")
 			return 1
 		}
-		fmt.Fprint(withoutControls{c.stdout}, out)
+		if _, err := fmt.Fprint(withoutControls{c.stdout}, out); err != nil {
+			return 1
+		}
 		return 0
 	case name == "volume" && len(args) == 0:
 		var v device.Volume

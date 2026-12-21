@@ -14,6 +14,7 @@ import (
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
 	"github.com/eyadsibai/beam-tv/core/internal/drivers/speakerutil"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/netdial"
 )
 
 // transportFault retains the protocol code that soco-cli displays. The older
@@ -213,11 +214,12 @@ func (s *Speaker) coordinatorAt(location string) (*Speaker, error) {
 		return nil, device.Errorf(device.ErrBadReply, "invalid Sonos coordinator location")
 	}
 	ip := net.ParseIP(uri.Hostname())
-	selected := net.ParseIP(strings.Trim(s.info.Host, "[]"))
+	selected, isLiteral := netdial.Literal(s.info.Host)
+	local := isLiteral && selected.Unmap().IsLoopback() || strings.EqualFold(strings.TrimSuffix(s.info.Host, "."), "localhost")
 	port, err := strconv.Atoi(uri.Port())
 	if ip == nil || ip.IsUnspecified() || ip.IsMulticast() || err != nil || port < 1 || port > 65535 ||
-		(port != s.port && !(selected != nil && selected.IsLoopback() && ip.IsLoopback())) ||
-		((selected != nil && selected.IsLoopback() || strings.EqualFold(s.info.Host, "localhost")) && !ip.IsLoopback()) {
+		(port != s.port && !(local && ip.IsLoopback())) ||
+		(local && !ip.IsLoopback()) {
 		return nil, device.Errorf(device.ErrBadReply, "invalid Sonos coordinator address")
 	}
 	return (&Speaker{info: device.Info{Kind: "sonos", Host: uri.Hostname()}, addr: uri.Hostname(), port: port}).withURLHost(), nil
