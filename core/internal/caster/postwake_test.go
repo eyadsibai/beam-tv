@@ -140,12 +140,38 @@ func TestPostWakeDeadlinePreservesSavedDiscoveryError(t *testing.T) {
 			return nil, dlna.ErrDiscoveryTimeout
 		}
 		<-ctx.Done()
-		// The hostname lookup reports its error as a diagnostic, losing identity.
-		return nil, fmt.Errorf("can't find fixture.local: %s", ctx.Err())
+		// The hostname lookup words its error for people, and keeps what caused it
+		// (dlna's TestALookupCutShortIsStillTheDeadline)
+		return nil, fmt.Errorf("can't find fixture.local: %w", ctx.Err())
 	}
 	k.finder.beam = func(context.Context, string, string, time.Duration, ...string) bool { return true }
 	got, err := k.finder.find(t.Context(), tv{name: "living", host: "fixture.local", via: "dlna"}, func(string) {})
 	if got != nil || !errors.Is(err, dlna.ErrDiscoveryTimeout) || calls != 2 {
+		t.Errorf("discovery: %v, %v, probes %d", got, err, calls)
+	}
+}
+
+// At the readiness deadline, an answer that isn't a timeout says more than the
+// discovery timeout saved before it: a renderer that answered with a broken
+// description, say (#625).
+func TestPostWakeDeadlineKeepsANewerError(t *testing.T) {
+	k := newTable(t)
+	var calls int
+	broken := errors.New("the TV's description isn't XML")
+	k.finder.kind = func(string) string { return "lg" }
+	k.finder.wakeWait = 50 * time.Millisecond
+	k.finder.settle = 0
+	k.finder.dlna = func(ctx context.Context, _ string, _ int) (screen, error) {
+		calls++
+		if calls == 1 {
+			return nil, dlna.ErrDiscoveryTimeout
+		}
+		<-ctx.Done()
+		return nil, broken
+	}
+	k.finder.beam = func(context.Context, string, string, time.Duration, ...string) bool { return true }
+	got, err := k.finder.find(t.Context(), tv{name: "living", host: "192.0.2.1", via: "dlna"}, func(string) {})
+	if got != nil || !errors.Is(err, broken) || calls != 2 {
 		t.Errorf("discovery: %v, %v, probes %d", got, err, calls)
 	}
 }

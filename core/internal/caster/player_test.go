@@ -137,11 +137,12 @@ func (k *table) begin() {
 		}
 		return nil, errors.New(host + " didn't answer")
 	}
+	server := &Server{now: func() time.Time { return time.Unix(0, k.shown.Load()) }}
 	k.queuePlayer = newPlayer(&queuePlayer{
 		post: func(_ string, do func()) { k.posted <- do }, positions: positions,
 		log:    func(_, line string) { k.lines = append(k.lines, line) },
 		crash:  func(what string, why any, stack []byte) { k.t.Errorf("%s crashed: %v\n%s", what, why, stack) },
-		server: &Server{now: func() time.Time { return time.Unix(0, k.shown.Load()) }},
+		server: server,
 		finder: &finder{
 			dlna: func(_ context.Context, host string, _ int) (screen, error) { return open(host) },
 			cast: func(_ context.Context, host string) (screen, string, error) {
@@ -156,7 +157,8 @@ func (k *table) begin() {
 			facing: func(context.Context, string) (string, error) { return "127.0.0.1", nil },
 			stands: func(_ context.Context, host string) []string { return []string{host} },
 		},
-		prep:      &preparer{positions: positions, runtime: k.dir, encoders: &Encoders{}, kind: func(string) string { return "androidtv" }, visit: nowhere, resolve: ResolveLink},
+		prep: &preparer{positions: positions, runtime: k.dir, encoders: &Encoders{}, kind: func(string) string { return "androidtv" }, visit: nowhere, resolve: ResolveLink,
+			port: server.port},
 		queueFile: filepath.Join(k.dir, "queue.json"), now: func() time.Time { return k.clock },
 		nap: func(d time.Duration) { k.clock = k.clock.Add(d); k.shown.Store(k.clock.UnixNano()) },
 	})

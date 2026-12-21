@@ -238,8 +238,10 @@ func TestPostWakeAudioRetryHonorsCancellationAndLatestMute(t *testing.T) {
 		}
 		s, srv := postWakeAudioSession(t, p)
 		noteTestWake(t, s)
-		if err := s.Mute(t.Context(), true); err != nil {
-			t.Errorf("superseded request: %v", err)
+		// The TV refused this one (code 19) and a later request replaced it before a
+		// retry: it wasn't taken, so it isn't a success (#625)
+		if err := s.Mute(t.Context(), true); !errors.Is(err, ErrSuperseded) || err.Error() != "superseded by a later mute/unmute" {
+			t.Errorf("superseded request: %v, want ErrSuperseded", err)
 		}
 		postWakeURIs(t, srv, 0, "ssap://audio/setMute")
 		p.mu.Lock()
@@ -273,9 +275,9 @@ func TestPostWakeAudioDeadlineKeepsSupersessionAndUncertainty(t *testing.T) {
 		want                 error
 	}{
 		{"expiry between writes", false, false, device.ErrRefused},
-		{"superseded during last sleep", false, true, errAudioSuperseded},
+		{"superseded during last sleep", false, true, ErrSuperseded},
 		{"applied retry loses reply", true, false, device.ErrNoAnswer},
-		{"superseded during in-flight retry", true, true, errAudioSuperseded},
+		{"superseded during in-flight retry", true, true, ErrSuperseded},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p := &postWakeAudioPeer{volume: 12}

@@ -17,6 +17,7 @@ import (
 type sharing struct {
 	convert *Conversion
 	env     []string // ffmpeg's (ffmpegEnv)
+	server  *Server  // whose relays ffmpeg reads (nil: none)
 	at      float64
 	expect  [][]string // each TV that will fetch it, by its addresses
 	log     func(level, line string)
@@ -54,8 +55,12 @@ type reader struct {
 
 const sharedStep = 4 << 20 // the start goes in steps: each copies the rest
 
-func share(c *Conversion, env []string, at float64, expect [][]string, log func(level, line string)) *sharing {
-	s := &sharing{convert: c, env: env, at: at, expect: expect, log: log, join: 30 * time.Second, stuck: 20 * time.Second,
+func share(c *Conversion, from *Server, at float64, expect [][]string, log func(level, line string)) *sharing {
+	var env []string
+	if from != nil {
+		env = from.ffmpegEnv(c)
+	}
+	s := &sharing{convert: c, env: env, server: from, at: at, expect: expect, log: log, join: 30 * time.Second, stuck: 20 * time.Second,
 		window: 64 << 20, tick: time.Second, came: map[string]bool{}, finished: map[string]bool{}, alone: map[string]bool{}, lost: map[string]bool{}}
 	s.changed = sync.NewCond(&s.mu)
 	return s
@@ -95,7 +100,9 @@ func (s *sharing) run(ctx context.Context) {
 			}
 		}
 	}()
+	read := s.server.readRelays(s.convert)
 	_, err := s.convert.run(ctx, s.env, s, s.at, s.log)
+	read() // ffmpeg has ended
 	close(beat)
 	s.mu.Lock()
 	defer s.mu.Unlock()

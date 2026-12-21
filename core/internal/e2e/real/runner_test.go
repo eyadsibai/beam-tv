@@ -285,7 +285,9 @@ type fakeSetup struct {
 
 func fakeTV(t *testing.T, wol bool) *lg.Sim {
 	t.Helper()
-	s, err := lg.Start(lg.Options{Host: contract.Loopback(t, lg.Ports...), DLNA: true, WOL: wol})
+	// As a real LG, its renderer says TRANSITIONING for a few seconds after each load, its
+	// clock running: the queue journeys then catch a cast that stands still after a move (#625)
+	s, err := lg.Start(lg.Options{Host: contract.Loopback(t, lg.Ports...), DLNA: true, WOL: wol, LoadTransition: 10 * time.Second})
 	check(t, err)
 	t.Cleanup(func() { check(t, s.Close()) })
 	return s
@@ -804,6 +806,20 @@ func TestLinkInterpreterOnlyForEnvPython(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The queue journey on a TV that says TRANSITIONING after each load: cast status
+// follows its clock after each move, cast prev too (#606, #625).
+func TestDirectedCastQueueOnFakeDevices(t *testing.T) {
+	f := setupFake(t)
+	before := f.tv.State()
+	var out, diag bytes.Buffer
+	err := runJourneys(context.Background(), f.intent, f.sources, f.parent, &out, &diag, []journey{{"cast_a_queue_next_jump_and_prev", castQueue}})
+	if err != nil {
+		t.Fatalf("directed queue: %v\n%s\n%s", err, out.String(), diag.String())
+	}
+	includes(t, out.String(), "PASS cast_a_queue_next_jump_and_prev\n")
+	f.verify(t, before)
 }
 
 func TestDirectedCastLocalLinksOnFakeDevices(t *testing.T) {

@@ -71,6 +71,43 @@ func TestRendererAppearsAfterWake(t *testing.T) {
 	})
 }
 
+// With LoadTransition, the renderer says TRANSITIONING for a while after a video starts,
+// its clock running all the same, then PLAYING; a resume isn't a start (#625).
+func TestARendererTransitionsAfterALoad(t *testing.T) {
+	s, err := Start(Options{DLNA: true, LoadTransition: 1500 * time.Millisecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	ctx := t.Context()
+	p, err := dlna.FindPlayer(ctx, s.Host(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Load(ctx, dlna.Video{Title: "v", URL: "http://" + s.Host() + ":9/v.mp4", MIME: "video/mp4"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Play(ctx, 5*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if got := p.State(ctx); got != "TRANSITIONING" {
+		t.Errorf("straight after the load: %s, want TRANSITIONING", got)
+	}
+	eventually(t, "PLAYING after the transition", func() bool { return p.State(ctx) == "PLAYING" })
+	if at, known, _ := p.Position(ctx); !known || at < 1 {
+		t.Errorf("its clock stood still while it said TRANSITIONING: %d %v", at, known)
+	}
+	if err := p.Pause(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Play(ctx, 5*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if got := p.State(ctx); got != "PLAYING" {
+		t.Errorf("after a resume: %s, want PLAYING", got)
+	}
+}
+
 // dial is Beam's own WebSocket client on SSAP, over TLS, let in.
 func dial(t *testing.T, s *Sim) *ws.Conn {
 	t.Helper()

@@ -69,6 +69,19 @@ func TestFirewall_LettingTheTVInAndOut(t *testing.T) {
 	h.firewall(fw, 0, "the firewall already allows everything from 192.0.2.9\n", asksFor())
 }
 
+// DLNA_PORT=0 has the caster take any free port each time it starts, which no rule can
+// follow: beam firewall says so before sudo asks for a password (#625).
+func TestFirewall_APortChosenEachTime(t *testing.T) {
+	h := newFirewall(t)
+	refused := "beam: DLNA_PORT=0 has the caster take any free port each time it starts, which a firewall rule can't follow: set DLNA_PORT to a port of its own (8765 by default) first\n"
+	h.ufw("", false)
+	h.with("DLNA_PORT=0").firewall([]string{"firewall"}, 1, "", refused)
+	h.ufw(rule, false)
+	h.with("DLNA_PORT=0").firewall([]string{"firewall", "remove"}, 1, "", refused)
+	h.Stub("systemctl", "exit 3")
+	h.with("DLNA_PORT=0").firewall([]string{"firewall"}, 0, "ufw isn't running, so nothing is blocked.\n", "")
+}
+
 func TestFirewall_AnotherTVsRuleIsntThisOnes(t *testing.T) {
 	h := newFirewall(t)
 	h.ufw(strings.Replace(rule, "192.0.2.9 ", "192.0.2.99 ", 1), false)

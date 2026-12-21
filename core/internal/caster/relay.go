@@ -47,6 +47,10 @@ type relay struct {
 	port    int
 	log     func(level, line string)
 	login   string // of the ffmpeg that reads it, for the relay as its proxy
+	// Under the server's lock: the ffmpegs reading it, and whether it's to go once they've
+	// ended (ForgetRelays)
+	readers   int
+	forgotten bool
 
 	mu       sync.Mutex
 	why      *Error // why some of its media wasn't fetched

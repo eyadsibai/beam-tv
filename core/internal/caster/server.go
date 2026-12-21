@@ -496,24 +496,75 @@ func (s *Server) addRelays(media []Media, page *Page) ([]string, error) {
 }
 
 // ForgetRelays is for when no link plays, or waits to: their addresses go, and the door to
-// them closes.
+// them closes. One an ffmpeg still reads goes when that ffmpeg has ended (#625): asking to stop
+// it isn't its end.
 func (s *Server) ForgetRelays() {
 	s.mu.Lock()
-	s.relays = nil
-	var last *door
-	if s.inside != nil {
-		last = s.inside()
-		s.inside = nil
+	for _, r := range s.relays {
+		r.forgotten = true
 	}
+	last := s.dropRelays()
 	s.mu.Unlock()
 	last.shutdown()
 }
 
-// Refused is why some of the link's media wasn't fetched, nil when nothing was refused.
+// dropRelays lets go of the forgotten relays that no ffmpeg reads, and the door with the last
+// relay, which the caller shuts. The lock is held.
+func (s *Server) dropRelays() (last *door) {
+	s.relays = slices.DeleteFunc(s.relays, func(r *relay) bool { return r.forgotten && r.readers == 0 })
+	if len(s.relays) == 0 && s.inside != nil {
+		last = s.inside()
+		s.inside = nil
+	}
+	return last
+}
+
+// readRelays is for an ffmpeg that's about to read c: the relays it reads stay until done, after
+// it has ended, even once they're forgotten.
+func (s *Server) readRelays(c *Conversion) (done func()) {
+	if s == nil || c == nil {
+		return func() {}
+	}
+	s.mu.Lock()
+	var held []*relay
+	for _, in := range c.Inputs {
+		u, err := url.Parse(in)
+		if !IsURL(in) || err != nil {
+			continue
+		}
+		if parts := strings.Split(u.Path, "/"); len(parts) > 2 && parts[1] == "relay" {
+			for _, r := range s.relays {
+				if subtle.ConstantTimeCompare([]byte(r.key), []byte(parts[2])) == 1 && !slices.Contains(held, r) {
+					r.readers++
+					held = append(held, r)
+				}
+			}
+		}
+	}
+	s.mu.Unlock()
+	return sync.OnceFunc(func() {
+		if len(held) == 0 {
+			return
+		}
+		s.mu.Lock()
+		for _, r := range held {
+			r.readers--
+		}
+		last := s.dropRelays()
+		s.mu.Unlock()
+		last.shutdown()
+	})
+}
+
+// Refused is why some of the link's media wasn't fetched, nil when nothing was refused. A
+// forgotten relay's reasons are an earlier link's.
 func (s *Server) Refused() (why *Error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, r := range s.relays {
+		if r.forgotten {
+			continue
+		}
 		if w := r.refused(); w != nil && (why == nil || why == errAround) {
 			why = w
 		}
@@ -805,7 +856,9 @@ func (v *Sent) serveStream(w http.ResponseWriter, r *http.Request, from string, 
 		v.Shared.goesAlone(from)
 		at = v.Shared.at
 	}
+	read := v.server.readRelays(v.Convert)
 	wrote, err := v.Convert.run(ctx, v.server.ffmpegEnv(v.Convert), to, at, log)
+	read() // ffmpeg has ended
 	var failed *exec.ExitError
 	if v.Shared != nil {
 		v.Shared.endsAlone(from, errors.As(err, &failed)) // that TV's, and no other's
