@@ -118,11 +118,45 @@ magick -size 1024x1024 xc:none /tmp/logo-824.png -geometry +100+100 -composite -
 
 ## The README
 
-GitHub strips CSS from a README. Use the logo and badges to carry the brand colours.
+The [README](../README.md) opens with the same illustrated TV, wordmark and headline as the website. Its banner links to the demo. Keep the install choices and the short device guide near the top. Put the complete comparison and optional walkthroughs under descriptive summaries. Keep planned controls in Roadmap, separate from screenshots of the released apps.
 
+- Use the [wide banner](../assets/readme.png) by default and the [stacked version](../assets/readme-mobile.png) at 600px and below. GitHub strips inline CSS. Use a `picture` element and keep the name and tagline in the image’s alternative text.
 - Badges use `labelColor=15120F` (`--wall`) and the accent `FCBA43` as their colour. shields.io sets dark text on the amber by itself.
 - A badge that reports a state keeps the state's own colour. The CI badge sets only `labelColor`, so it is still green when the tests pass and red when they don't.
-- Screenshots keep the colours of the app they show.
+- Screenshots keep the colours of the app they show. Give the three remotes proportional widths so they fit in one row on phones. Link each picture to its full-size image and put the setup links in the caption.
+
+<details>
+<summary>Refresh the README banners from the site</summary>
+
+Open the locally assembled page described [below](#checking-a-change). With a fresh page and the TV in its initial state, run this snippet in the browser console. It rearranges the existing opening for a still capture.
+
+```js
+const pitch = document.querySelector('.pitch')
+pitch.replaceChildren(document.querySelector('.brand'), document.querySelector('h1'), document.querySelector('.readout'))
+document.querySelector('.invite').hidden = true
+const style = document.createElement('style')
+style.textContent = `
+  .hero { width:1120px; padding:40px 46px 36px 66px; gap:24px; grid-template-columns:46fr 54fr; background:var(--room) }
+  .pitch { display:grid; justify-items:start; gap:31px }
+  .brand img:first-child { width:48px }
+  .brand img:last-child { width:90px }
+  h1 { font-size:64px }
+  .readout { position:static; border:none; background:none; padding:6px 0; gap:12px; font-size:21px }
+  @media (max-width:600px) {
+    .hero { width:420px; padding:28px 24px 20px; grid-template-columns:1fr }
+    .pitch { justify-items:center; gap:18px; text-align:center }
+    .brand img:first-child { width:38px }
+    .brand img:last-child { width:68px }
+    h1 { font-size:48px }
+    .readout { display:none }
+  }
+`
+document.head.append(style)
+```
+
+In Chromium’s device toolbar, use a device pixel ratio of 2. At viewport widths of 1280px and 480px, select the `.hero` element in the inspector and use **Capture node screenshot**. Save the two images to `assets/readme.png` and `assets/readme-mobile.png` respectively. Reload the page to restore the tour. Check both layouts in the rendered README on a light and a dark background.
+
+</details>
 
 ## Checking a change
 
