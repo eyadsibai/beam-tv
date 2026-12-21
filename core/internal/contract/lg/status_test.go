@@ -24,7 +24,11 @@ func TestStatus_ThePowerStateTheTVReports(t *testing.T) {
 	h := newTV(t)
 	for _, state := range []string{"Screen Off", "Active Standby"} {
 		h.sim.Set(to{"power": state})
-		h.Beam("status").Want(0, strings.Replace(status, "Active", state, 1), "")
+		want := strings.Replace(status, "Active", state, 1)
+		if state == "Active Standby" {
+			want = strings.Replace(want, liveTV, "?", 1) // no app on screen in standby, as a real LG (#628)
+		}
+		h.Beam("status").Want(0, want, "")
 	}
 }
 
@@ -108,7 +112,8 @@ func TestStatus_JSONInStandbyIsntOn(t *testing.T) {
 	h := newTV(t)
 	h.sim.Set(to{"power": "Active Standby", "muted": true})
 	h.Beam("status", "--json").Want(0, h.statusJSON(`"power": "Active"`, `"power": "Active Standby"`,
-		`"on": true`, `"on": false`, `"muted": false`, `"muted": true`), "")
+		`"on": true`, `"on": false`, `"muted": false`, `"muted": true`,
+		`"app": "`+liveTV+`"`, `"app": "?"`, `"app_name": "Live TV"`, `"app_name": ""`, `"app_builtin": "liveTv"`, `"app_builtin": ""`), "")
 }
 
 func TestStatus_JSONInScreenOffIsOn(t *testing.T) {

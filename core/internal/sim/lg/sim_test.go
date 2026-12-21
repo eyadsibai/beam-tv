@@ -878,3 +878,31 @@ func TestAudioWritesRefusedUntilReadyAfterWake(t *testing.T) {
 		})
 	}
 }
+
+// #628: an LG in Quick Start+'s Active Standby answers getForegroundAppInfo with no app,
+// which beam status says as "?"; woken, the app it had is on screen again.
+func TestActiveStandbyHasNoForegroundApp(t *testing.T) {
+	simtest.Turn(t)
+	s := tvOn(t)
+	first := s.State().App
+	if err := s.Set(map[string]any{"quick_start": true, "power": "off"}); err != nil {
+		t.Fatal(err)
+	}
+	if power := s.State().Power; power != activeStandby {
+		t.Fatalf("off with Quick Start+: %q", power)
+	}
+	c := dial(t, s)
+	ask := request("com.webos.applicationManager/getForegroundAppInfo", "{}")
+	c.Send(ask)
+	if got := hear(t, c, `"appId"`); !regexp.MustCompile(`"appId": ?""`).MatchString(got) {
+		t.Errorf("in Active Standby: %s", got)
+	}
+	if app := s.State().App; app != first {
+		t.Errorf("standby forgot the app: %q", app)
+	}
+	if err := s.Set(map[string]any{"power": "on"}); err != nil {
+		t.Fatal(err)
+	}
+	c.Send(ask)
+	hear(t, c, `"appId": "`+first+`"`)
+}
