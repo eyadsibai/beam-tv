@@ -1253,28 +1253,40 @@ func TestTypingWaitsForTheFocusedEditor(t *testing.T) {
 	sim, d := aTV(t, nil)
 	settleWait = 2 * time.Second
 	set(t, sim, map[string]any{"app": "com.example.search", "ime_field": false})
-	connections := sim.State().Connections
+	// Signal after two absent-editor observations, proving the sender
+	// entered the wait loop. One observation could be an immediate send.
+	observed := make(chan struct{})
+	absent := 0
+	previous := editorReady
+	t.Cleanup(func() { editorReady = previous })
+	editorReady = func(st remotev2.State) bool {
+		ready := previous(st)
+		if !ready {
+			absent++
+			if absent == 2 {
+				close(observed)
+			}
+		}
+		return ready
+	}
 	ctx, cancel := context.WithTimeout(bg, 5*time.Second)
 	defer cancel()
 	done := make(chan error, 1)
 	go func() { done <- d.TypeText(ctx, "beam test", false, false) }()
 	defer func() {
 		cancel()
-		// Wait for the command even if an assertion fails.
 		if done != nil {
 			<-done
 		}
 	}()
-	limit := time.Now().Add(time.Second)
-	for sim.State().Connections == connections && time.Now().Before(limit) {
-		time.Sleep(time.Millisecond)
+	select {
+	case <-observed:
+	case err := <-done:
+		done = nil
+		t.Fatalf("typing returned before observing an absent editor: %v", err)
+	case <-ctx.Done():
+		t.Fatal("typing never observed an absent editor")
 	}
-	if sim.State().Connections == connections {
-		t.Fatal("remote did not connect")
-	}
-	// The keyboard has not connected yet; give the sender more than its
-	// initial connection pause. A premature edit contains the old counters.
-	time.Sleep(100 * time.Millisecond)
 	if got := sim.State().Edits; len(got) != 0 {
 		t.Fatalf("edit sent before editor handover: %+v", got)
 	}

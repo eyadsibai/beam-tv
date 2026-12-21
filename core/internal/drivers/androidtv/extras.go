@@ -348,6 +348,9 @@ func adbWhy(err error) string {
 // enterGap is the pause before Enter, for the text to land.
 var enterGap = 200 * time.Millisecond
 
+// editorReady is the readiness predicate for sending an IME edit.
+var editorReady = func(st remotev2.State) bool { return st.FieldSeen }
+
 // TypeText types into the field with focus (device.TextTyper), through the remote's
 // keyboard; or with asKeys, as key presses through adb, which reach any field. Those are
 // used as well when the TV hasn't reported a field, which the keyboard then can't reach:
@@ -366,7 +369,7 @@ func (d *Driver) TypeText(ctx context.Context, text string, enter, asKeys bool) 
 		// remote_start can precede Android's IME handover. Wait for the editor's
 		// counters before sending one edit, including when adb isn't available.
 		// Older receivers that never advertise a field keep the existing fallback.
-		fieldSeen := s.settle(ctx, func(st remotev2.State) bool { return st.FieldSeen })
+		fieldSeen := s.settle(ctx, editorReady)
 		if err := ctx.Err(); err != nil {
 			return err
 		}

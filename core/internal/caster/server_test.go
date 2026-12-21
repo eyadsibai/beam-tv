@@ -151,6 +151,38 @@ func TestStreamReadsAfterAStallNeedANewFlowWindow(t *testing.T) {
 }
 
 func TestEphemeralPortAdvertisedByEveryDoor(t *testing.T) {
+	for _, collide := range []bool{false, true} {
+		t.Run(fmt.Sprint("collision=", collide), func(t *testing.T) {
+			claim := func(addr string) (net.Listener, error) {
+				if collide {
+					collide = false
+					// Deliberately take the freshly closed port before the
+					// assertion's listener can claim it.
+					hold, err := net.Listen("tcp", addr)
+					if err != nil {
+						return nil, err
+					}
+					t.Cleanup(func() { hold.Close() })
+				}
+				return net.Listen("tcp", addr)
+			}
+			var err error
+			for range 8 {
+				err = checkEphemeralPortAdvertisedByEveryDoor(t, claim)
+				if err == nil {
+					return
+				}
+				if !errors.Is(err, syscall.EADDRINUSE) {
+					t.Fatal(err)
+				}
+			}
+			t.Fatalf("could not claim a newly closed ephemeral port: %v", err)
+		})
+	}
+}
+
+func checkEphemeralPortAdvertisedByEveryDoor(t *testing.T, claim func(string) (net.Listener, error)) error {
+	t.Helper()
 	s := &Server{}
 	base, done, err := s.Open("127.0.0.1", nil)
 	if err != nil {
@@ -173,9 +205,9 @@ func TestEphemeralPortAdvertisedByEveryDoor(t *testing.T) {
 	// even when another process has claimed the old one.
 	s.ForgetRelays()
 	done()
-	other, err := net.Listen("tcp", addr)
+	other, err := claim(addr)
 	if err != nil {
-		t.Fatal(err)
+		return err
 	}
 	defer other.Close()
 	fresh, closeFresh, err := s.Open("127.0.0.1", nil)
@@ -186,6 +218,7 @@ func TestEphemeralPortAdvertisedByEveryDoor(t *testing.T) {
 	if fresh == base || fresh != "http://"+s.doors["127.0.0.1"].listener.Addr().String() {
 		t.Fatalf("new door advertised %s after %s", fresh, base)
 	}
+	return nil
 }
 
 // The server listens at the address it's given, and no other, until the last TV there is done.
