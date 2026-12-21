@@ -94,11 +94,13 @@ const (
 func NewPlayer(library Library) func(s *Service, stateDir string) player {
 	return func(s *Service, stateDir string) player {
 		positions := &Positions{Path: filepath.Join(stateDir, "positions.json")}
+		// With DLNA_PORT=0 the server takes a port as it opens; the rest ask it which
+		server := &Server{Port: s.port, Log: s.log.line, Debug: os.Getenv("CAST_DEBUG") == "1"}
 		return newPlayer(&queuePlayer{
 			post: s.Post, log: s.log.line, crash: s.log.crash, positions: positions, library: library,
-			server: &Server{Port: s.port, Log: s.log.line, Debug: os.Getenv("CAST_DEBUG") == "1"},
-			finder: newFinder(s.port, s.log.line),
-			prep: &preparer{library: library, positions: positions, runtime: s.dir, port: s.port, kind: kindOf, visit: visit, resolve: ResolveLink,
+			server: server,
+			finder: newFinder(server.port, s.log.line),
+			prep: &preparer{library: library, positions: positions, runtime: s.dir, port: server.port, kind: kindOf, visit: visit, resolve: ResolveLink,
 				encoders: &Encoders{Log: func(line string) { s.log.line("INFO", line) }}},
 			queueFile: filepath.Join(stateDir, "queue.json"), now: time.Now, nap: time.Sleep,
 			pace: pace{look: time.Second, command: 15 * time.Second, models: time.Minute},

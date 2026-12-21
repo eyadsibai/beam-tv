@@ -79,7 +79,7 @@ The following table maps the former setting names to TOML keys. Existing environ
 | `BEAM_APPS` | `apps` | array of strings | Netflix, YouTube, Prime Video, Plex when absent; app names are case-insensitive and shown in your order |
 | `BEAM_VIDEO_DIRS` | `video_dirs` | array of strings | Videos, Downloads and Movies under your home folder when absent |
 | `CAST_HWENC` | `cast.hwenc` | string | `auto` (default), `vaapi`, `nvenc`, `videotoolbox` (Mac), or `off` (CPU libx264) |
-| `DLNA_PORT` | `cast.dlna_port` | integer | 8765; a value of 0 requests a kernel-selected port |
+| `DLNA_PORT` | `cast.dlna_port` | integer | 8765; a value of 0 requests a kernel-selected port when casting starts. `beam firewall` refuses to open a rule for a changing port |
 | `CAST_PROXY_DNS` | `cast.proxy_dns` | boolean | false; see the proxy and debugging notes below |
 | `CAST_DEBUG` | `cast.debug` | boolean | false; logs the TV’s requests and playback states while a video starts |
 | `TV_SCREEN_LAYOUT` | `screen.layout` | string | `extend` (default) or `mirror` |

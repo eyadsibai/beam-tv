@@ -243,7 +243,7 @@ func (t *tv) cast() bool { return t.via == "chromecast" }
 
 // finder finds a TV's player, and wakes a TV that's off.
 type finder struct {
-	port  int
+	port  func() int // the casting port, which a search goes out from too (nil: any)
 	turns turns
 	// the world, but for the tests
 	dlna     func(ctx context.Context, host string, port int) (screen, error)
@@ -256,7 +256,16 @@ type finder struct {
 	wakeWait time.Duration // maximum time for the LG renderer after a wake (zero: one minute)
 }
 
-func newFinder(port int, log func(level, line string)) *finder {
+// searchPort is the UDP port a search goes out from: the casting port, which the firewall
+// lets the reply in to; 0, any, while DLNA_PORT=0 has the server take none yet.
+func (f *finder) searchPort() int {
+	if f.port == nil {
+		return 0
+	}
+	return f.port()
+}
+
+func newFinder(port func() int, log func(level, line string)) *finder {
 	return &finder{port: port, settle: 3 * time.Second, facing: dlna.Facing, stands: dlna.Addresses, beam: runBeam,
 		dlna: func(ctx context.Context, host string, port int) (screen, error) {
 			p, err := dlna.FindPlayer(ctx, host, port)
@@ -273,6 +282,12 @@ func newFinder(port int, log func(level, line string)) *finder {
 			return &castScreen{s: s, log: log}, s.Model, nil
 		},
 		kind: kindOf}
+}
+
+// timedOut is whether err is a TV that hadn't answered yet: no reply to discovery, or a step
+// its deadline cut short.
+func timedOut(err error) bool {
+	return errors.Is(err, dlna.ErrDiscoveryTimeout) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled)
 }
 
 func kindOf(name string) string {
@@ -303,7 +318,7 @@ func (f *finder) find(ctx context.Context, was tv, note func(string)) (*tv, erro
 			if t.cast() {
 				t.screen, t.model, err = f.cast(ctx, t.host)
 			} else {
-				t.screen, err = f.dlna(ctx, t.host, f.port)
+				t.screen, err = f.dlna(ctx, t.host, f.searchPort())
 			}
 			if err == nil {
 				t.screen = f.turns.screen(t.host, t.screen)
@@ -348,7 +363,9 @@ func (f *finder) find(ctx context.Context, was tv, note func(string)) (*tv, erro
 				if ctx.Err() != nil {
 					return nil, ctx.Err()
 				}
-				if lg && ready.Err() != nil {
+				// At the deadline, what was cut short by it says less than the timeout before;
+				// an answer of another kind says more (#625)
+				if lg && ready.Err() != nil && timedOut(err) {
 					return nil, last
 				}
 				if !lg || !errors.Is(err, dlna.ErrDiscoveryTimeout) {

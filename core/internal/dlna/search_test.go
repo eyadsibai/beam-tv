@@ -2,7 +2,10 @@ package dlna
 
 import (
 	"context"
+	"errors"
 	"net"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -116,5 +119,146 @@ func TestASilentTVDoesntHoldUpTheOthers(t *testing.T) {
 	cancel()
 	if err := <-gone; err != context.Canceled {
 		t.Error(err)
+	}
+}
+
+// A name looked up when the search's time is up says so in words, and is still
+// the deadline for errors.Is: the caster tells a renderer that wasn't there yet
+// from one that answered wrong by it (#625).
+func TestALookupCutShortIsStillTheDeadline(t *testing.T) {
+	for _, cut := range []func() (context.Context, context.CancelFunc){
+		func() (context.Context, context.CancelFunc) { return context.WithTimeout(context.Background(), 0) },
+		func() (context.Context, context.CancelFunc) {
+			ctx, cancel := context.WithCancel(context.Background())
+			cancel()
+			return ctx, cancel
+		},
+	} {
+		ctx, cancel := cut()
+		_, err := search(ctx, "tv.invalid", "x", 0, map[string]bool{})
+		cancel()
+		if err == nil || !strings.HasPrefix(err.Error(), "can't find tv.invalid: ") || !errors.Is(err, ctx.Err()) {
+			t.Errorf("a lookup cut short: %v, want it worded and still %v", err, ctx.Err())
+		}
+	}
+}
+
+// When another program had the port as the first search began, the searches share a random one.
+// One that begins once the port is free again tries it again, and has it; the searches already
+// under way keep theirs, and get their replies there (#610, #625).
+func TestASearchTriesThePortAgain(t *testing.T) {
+	taken, err := net.ListenUDP("udp4", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := taken.LocalAddr().(*net.UDPAddr).Port
+	tv, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tv.Close()
+	at := func(c *net.UDPConn) int { return c.LocalAddr().(*net.UDPAddr).Port }
+	early := &asking{addrs: map[string]bool{"127.0.0.1": true}, st: "x", got: make(chan []byte, 1)}
+	first, doneFirst, err := share(port, early)
+	if err != nil || at(first) == port {
+		t.Fatalf("with the port taken: %v, port %d", err, at(first))
+	}
+	taken.Close()
+	late := &asking{addrs: map[string]bool{"127.0.0.1": true}, st: "x", got: make(chan []byte, 1)}
+	second, doneSecond, err := share(port, late)
+	if err != nil || at(second) != port {
+		t.Fatalf("once the port is free: %v, port %d, want %d", err, at(second), port)
+	}
+	third, doneThird, err := share(port, &asking{got: make(chan []byte, 1)})
+	if err != nil || third != second {
+		t.Errorf("a search while one is on the port doesn't share its socket: %v", err)
+	}
+	doneThird()
+	if _, err := tv.WriteToUDP([]byte("to the early one"), &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: at(first)}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case got := <-early.got:
+		if string(got) != "to the early one" {
+			t.Errorf("the early search heard %q", got)
+		}
+	case <-time.After(5 * time.Second):
+		t.Error("the early search's reply didn't come on its random port")
+	}
+	doneFirst()
+	if _, err := first.WriteToUDP([]byte("x"), tv.LocalAddr().(*net.UDPAddr)); err == nil {
+		t.Error("the random port is still open once its last search is done")
+	}
+	repliesMu.Lock()
+	still := sockets[port] == nil
+	repliesMu.Unlock()
+	if still {
+		t.Error("the early search's end let go of the late one's socket")
+	}
+	doneSecond()
+	repliesMu.Lock()
+	left := len(sockets)
+	repliesMu.Unlock()
+	if left != 0 {
+		t.Errorf("%d sockets left after the last search", left)
+	}
+}
+
+// flaky is a socket whose reads fail, as an unconnected UDP socket's can over and over, then
+// gives a reply, then is closed.
+type flaky struct {
+	mu     sync.Mutex
+	reads  int
+	failed int // the reads that fail before the reply
+	closed chan struct{}
+}
+
+func (f *flaky) ReadFromUDP(b []byte) (int, *net.UDPAddr, error) {
+	f.mu.Lock()
+	f.reads++
+	n, failed := f.reads, f.failed
+	f.mu.Unlock()
+	switch {
+	case n <= failed:
+		return 0, nil, errors.New("connection refused")
+	case n == failed+1:
+		return copy(b, "a reply"), &net.UDPAddr{IP: net.IPv4(127, 0, 0, 2), Port: 1900}, nil
+	}
+	<-f.closed
+	return 0, nil, net.ErrClosed
+}
+
+// A read error that keeps coming back doesn't have the loop spin: it backs off, and a reply
+// after it still gets to its search (#610, #625).
+func TestRepliesBackOffAnErrorThatKeepsComing(t *testing.T) {
+	f := &flaky{failed: 1 << 30, closed: make(chan struct{})}
+	r := &replies{waiting: map[*asking]struct{}{}}
+	ended := make(chan struct{})
+	go func() { r.read(f); close(ended) }()
+	a := &asking{addrs: map[string]bool{"127.0.0.2": true}, st: "x", got: make(chan []byte, 1)}
+	repliesMu.Lock()
+	r.waiting[a] = struct{}{}
+	repliesMu.Unlock()
+	time.Sleep(300 * time.Millisecond)
+	f.mu.Lock()
+	reads := f.reads
+	f.failed = reads // the next read is the reply
+	f.mu.Unlock()
+	if reads > 30 {
+		t.Errorf("%d reads in 300 ms of errors", reads)
+	}
+	select {
+	case got := <-a.got:
+		if string(got) != "a reply" {
+			t.Errorf("heard %q", got)
+		}
+	case <-time.After(5 * time.Second):
+		t.Error("the reply after the errors didn't come")
+	}
+	close(f.closed)
+	select {
+	case <-ended:
+	case <-time.After(5 * time.Second):
+		t.Error("the loop didn't end with its socket")
 	}
 }

@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/shared/netdial"
@@ -179,7 +180,9 @@ func (s *Sim) dmrControl(w http.ResponseWriter, r *http.Request, service string)
 	s.actions = append(s.actions, action)
 	status, reply := 0, ""
 	if service == "AVTransport" {
+		from := s.player.State().State
 		status, reply = s.player.Do(action, body)
+		s.transition(action, from, status, &reply)
 	} else {
 		status, reply = s.renderingControl(action, body)
 	}
@@ -187,6 +190,23 @@ func (s *Sim) dmrControl(w http.ResponseWriter, r *http.Request, service string)
 		w.Header()["EXT"] = []string{""}
 	}
 	simkit.Reply(w, status, "text/xml", reply)
+}
+
+// transition has the renderer say TRANSITIONING for Options.LoadTransition after a video
+// starts from its beginning, though it plays. from is the state before the action (s.mu held).
+func (s *Sim) transition(action, from string, status int, reply *string) {
+	if s.opts.LoadTransition <= 0 || status != 200 {
+		return
+	}
+	switch {
+	case action == "Play" && from != "PAUSED_PLAYBACK" && from != "PLAYING":
+		s.loadedUntil = time.Now().Add(s.opts.LoadTransition)
+	case action == "SetAVTransportURI" || action == "Stop":
+		s.loadedUntil = time.Time{}
+	case action == "GetTransportInfo" && time.Now().Before(s.loadedUntil):
+		*reply = strings.Replace(*reply, "<CurrentTransportState>PLAYING</CurrentTransportState>",
+			"<CurrentTransportState>TRANSITIONING</CurrentTransportState>", 1)
+	}
 }
 
 var (
