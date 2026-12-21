@@ -59,10 +59,6 @@ func Screen(args []string) int {
 }
 
 func (b *beam) screenCommand(ctx context.Context, args []string) int {
-	if len(args) > 0 && (args[0] == "-h" || args[0] == "--help" || args[0] == "help") && config.LegacyPending() != nil {
-		(&screen.Screen{Out: b.stdout}).Help()
-		return 0
-	}
 	snapshot, err := config.ReadDispatchSettings()
 	if err != nil {
 		var notPlain config.NotPlain

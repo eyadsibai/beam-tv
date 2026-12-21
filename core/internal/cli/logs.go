@@ -227,9 +227,6 @@ func (b *beam) logs(args []string) int {
 // the config only, so the learned file (where a read-only config's settings go) would change
 // nothing: it says which file to edit instead.
 func (b *beam) logDebug(on bool) int {
-	if err := config.LegacyPending(); err != nil {
-		return b.failed(err)
-	}
 	state := "off"
 	if on {
 		state = "on"

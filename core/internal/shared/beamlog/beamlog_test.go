@@ -737,7 +737,7 @@ func TestBundleReportsBeamVersion(t *testing.T) {
 	}
 }
 
-func TestDebugEnvironmentWorksBeforeLegacyConversion(t *testing.T) {
+func TestDebugEnvironmentIgnoresRetiredConfig(t *testing.T) {
 	home := sandbox(t)
 	dir := filepath.Join(home, "config", "beam")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -750,6 +750,6 @@ func TestDebugEnvironmentWorksBeforeLegacyConversion(t *testing.T) {
 	t.Setenv("BEAM_DEBUG", "")
 	t.Setenv("BEAM_LOG_DEBUG", "1")
 	if !Debugging() {
-		t.Fatal("explicit process debugging was lost during the migration boundary")
+		t.Fatal("explicit process debugging was lost with a retired file")
 	}
 }

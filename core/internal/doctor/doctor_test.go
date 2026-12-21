@@ -139,19 +139,32 @@ func TestInvalidTOMLSettingsDiagnostic(t *testing.T) {
 	}
 }
 
-func TestLegacyUserConfigDiagnostic(t *testing.T) {
-	l := newLab(t, "")
-	if err := os.Remove(config.ConfigFile()); err != nil {
-		t.Fatal(err)
-	}
-	l.write(filepath.Join(config.ConfigDir(), "config"), "BEAM_TV_a='lg 192.0.2.1'\n")
-	want := Check{Group: "config", Title: "config", Status: Fail,
-		Detail: "the old settings format is no longer read; run: beam settings migrate (or: beam settings migrate --print)"}
-	if got := l.check(want.Group, want.Title); got != want {
-		t.Errorf("got %+v, want %+v", got, want)
-	}
-	if len(l.tried) != 0 {
-		t.Errorf("knocked on %v", l.tried)
+func TestRetiredConfigDiagnostic(t *testing.T) {
+	for _, withTOML := range []bool{false, true} {
+		t.Run(strconv.FormatBool(withTOML), func(t *testing.T) {
+			l := newLab(t, "")
+			if !withTOML {
+				if err := os.Remove(config.ConfigFile()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			old := filepath.Join(config.ConfigDir(), "config")
+			l.write(old, "BEAM_TV_a='lg 192.0.2.1'\nSECRET=fixture-private-value\n")
+			var warnings []Check
+			for _, c := range l.Run(context.Background()).Checks {
+				if c.Title == "old settings" {
+					warnings = append(warnings, c)
+				}
+			}
+			want := Check{Group: "config", Title: "old settings", Status: Warn,
+				Detail: old + " is ignored", Fix: "use Beam 0.11.x to convert it if needed"}
+			if !slices.Equal(warnings, []Check{want}) {
+				t.Errorf("got %+v, want %+v", warnings, want)
+			}
+			if len(l.tried) != 0 {
+				t.Errorf("knocked on %v", l.tried)
+			}
+		})
 	}
 }
 

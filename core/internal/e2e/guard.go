@@ -283,11 +283,6 @@ func ReadProfileFiles(parent, userConfig, learned string, register func(string) 
 	if err = register(root); err != nil {
 		return Profiles{}, err
 	}
-	if userConfig != "" {
-		if err := config.LegacyPendingAt(userConfig); err != nil {
-			return Profiles{}, err
-		}
-	}
 	for _, file := range []struct{ src, dst string }{{userConfig, "config/beam/config.toml"}, {learned, "state/beam/learned"}} {
 		if file.src == "" {
 			continue
@@ -295,17 +290,11 @@ func ReadProfileFiles(parent, userConfig, learned string, register func(string) 
 		data, _, readErr := readRegular(file.src)
 		if errors.Is(readErr, fs.ErrNotExist) {
 			// A present but dangling source link is unreadable, not an
-			// empty profile. If the active config disappeared, check the
-			// conversion boundary again before using learned settings alone.
+			// empty profile. Missing user TOML leaves learned settings alone.
 			if _, statErr := os.Lstat(file.src); statErr == nil {
 				return Profiles{}, readErr
 			} else if !errors.Is(statErr, fs.ErrNotExist) {
 				return Profiles{}, statErr
-			}
-			if file.src == userConfig {
-				if err := config.LegacyPendingAt(userConfig); err != nil {
-					return Profiles{}, err
-				}
 			}
 			continue
 		}

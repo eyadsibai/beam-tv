@@ -30,7 +30,7 @@ import (
 )
 
 // commandWords contains every public command, so a command is never taken for a TV name.
-var commandWords = []string{"", "-h", "--help", "help", "version", "--version", "settings", "setup", "discover", "tvs", "speakers", "scenes",
+var commandWords = []string{"", "-h", "--help", "help", "version", "--version", "setup", "discover", "tvs", "speakers", "scenes",
 	"use", "link", "forget", "status", "tv", "on", "off", "apps", "sonos", "vol", "volume", "mute", "unmute",
 	"pipe", "remote", "app", "close", "input", "key", "notify", "open", "type", "gridtype", "shot", "peek",
 	"play", "pause", "stop", "ff", "rew", "pair", "cast", "seek", "videos", "library", "gui", "screen", "headless", "devmode", "wait-tv", "firewall",
@@ -431,36 +431,8 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	if code, done := b.commandHelp(words); done {
 		return code
 	}
-	if ownCommand(words) == "help" && config.LegacyPending() != nil {
-		return b.help()
-	}
-	// Help does not need the former settings. Preserve the kind-specific help
-	// when a native config is available; with only legacy settings use defaults.
-	if len(words) == 2 && config.LegacyPending() != nil {
-		if slices.Contains([]string{"-h", "--help", "help"}, words[1]) {
-			switch words[0] {
-			case "tv":
-				fmt.Fprint(b.stdout, tvHelpText)
-				return 0
-			case "cast":
-				return b.casterWords(ctx, words)
-			case "wait-tv":
-				return b.waitTV(ctx, "", words[1:])
-			default:
-				if !strings.HasPrefix(words[0], "-") && !isCommand(words[0]) && !isScene(words[0]) {
-					return b.help()
-				}
-			}
-		}
-		if words[0] == "cast" && words[1] == "quit" {
-			return b.casterWords(ctx, words)
-		}
-	}
 	if b.devmodeHelp(words) {
 		return 0
-	}
-	if len(words) == 1 && words[0] == "cast" && config.LegacyPending() != nil {
-		return b.casterWords(ctx, words)
 	}
 	if len(words) == 1 && words[0] == "--widget-status" {
 		return b.widgetStatus(ctx)
@@ -491,13 +463,6 @@ func (b *beam) run(ctx context.Context, args []string) int {
 		}
 		if ownCommand(words) == "help" {
 			return b.help()
-		}
-		// Upgrades and uninstalls update the menu even if migration is pending.
-		// With native settings, retain the usual TV and speaker validation.
-		var legacy config.LegacyConfig
-		if ownCommand(words) == "menu" && errors.As(err, &legacy) {
-			b.logAs = "beam"
-			return b.menu(words[1:])
 		}
 		return b.failed(err)
 	}

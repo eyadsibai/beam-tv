@@ -24,8 +24,6 @@ Item {
   property string actionStatus: ""
   // The `beam` command isn't on PATH (the plugin was installed without the CLI tools).
   property bool missingCli: false
-  // Probe status at the normal backed-off interval to notice explicit conversion.
-  property bool migrationPending: false
   // No TV has been set up yet (`beam setup` never ran).
   readonly property bool needsSetup: loaded && setup.configured === false
   property var setup: ({})
@@ -133,17 +131,10 @@ Item {
   Process {
     id: mprisProcess
     command: ["beam", "mpris"]
-    running: root.mediaKeys && !root.missingCli && !root.migrationPending && !root.mprisWaiting && root.mprisFailures < 6
+    running: root.mediaKeys && !root.missingCli && !root.mprisWaiting && root.mprisFailures < 6
     stderr: SplitParser { onRead: function(line) { console.log("eyad.beam: " + line) } }
     onExited: function(code) {
       if (code !== 0) root.logFailure(command, code, "")
-      if (code === 78) {
-        root.migrationPending = true
-        mprisRetry.stop()
-        root.mprisWaiting = false
-        return
-      }
-      if (root.migrationPending) return
       // 0: another copy already runs it, or it was told to stop. Otherwise try again,
       // waiting longer each time, and give up after 6 failures.
       if (code === 0) return
@@ -213,14 +204,9 @@ Item {
     appsProcess.running = true
   }
 
-  // Migration requires user action; ordinary status errors retain the polling cadence.
   // Display localized messages without copying private stderr.
-  function statusFailure(code) {
-    if (code === 78) {
-      migrationPending = true
-      missedPolls = Math.min(missedPolls + 1, 5)
-    }
-    lastError = code === 78 ? strings.t("service.migrationRequired") : strings.t("service.statusFailed")
+  function statusFailure() {
+    lastError = strings.t("service.statusFailed")
   }
 
   function applyStatus(text) {
@@ -229,11 +215,6 @@ Item {
       lastError = strings.t("service.statusUnreadable")
       log("ERROR", "beam status --json: an answer that isn't JSON (" + e + ")")
       return
-    }
-    // A successful status means the active settings are usable again.
-    if (migrationPending) {
-      migrationPending = false
-      if (watchCast) castWatchRestart.restart()
     }
     tv = parsed.tv || {}
     setup = parsed.setup || {}
@@ -539,8 +520,8 @@ Item {
   property int missedPolls: 0
   // Every refreshIntervalSec while something answers; while nothing does (the TV is
   // unplugged, or this laptop is away from home), twice as long after each miss, up
-  // to 5 minutes. Opening the panel or the remote polls every 5s unless conversion is needed.
-  readonly property int pollIntervalSec: fastPolling && !migrationPending ? 5
+  // to 5 minutes. Opening the panel or the remote polls every 5s.
+  readonly property int pollIntervalSec: fastPolling ? 5
       : Math.min(Math.max(refreshIntervalSec, 300), refreshIntervalSec * Math.pow(2, missedPolls))
 
   Timer {
@@ -588,7 +569,7 @@ Item {
   Process {
     id: castWatch
     command: ["cast", "watch"]
-    running: root.watchCast && !root.migrationPending
+    running: root.watchCast
     stdout: SplitParser {
       onRead: function(line) {
         try { root.cs = JSON.parse(line) } catch (e) {}
@@ -602,18 +583,12 @@ Item {
     onStarted: startedAt = Date.now()
     onExited: function(code) {
       if (code !== 0) root.logFailure(command, code, "")
-      if (code === 78) {
-        root.migrationPending = true
-        castWatchRestart.stop()
-        return
-      }
-      if (root.migrationPending) return
       castWatchRestart.interval = code !== 0 && Date.now() - startedAt < 10000
         ? Math.min(castWatchRestart.interval * 2, 60000) : 2000
       if (root.watchCast) castWatchRestart.restart()
     }
   }
-  Timer { id: castWatchRestart; interval: 2000; onTriggered: castWatch.running = Qt.binding(function() { return root.watchCast && !root.migrationPending }) }
+  Timer { id: castWatchRestart; interval: 2000; onTriggered: castWatch.running = Qt.binding(function() { return root.watchCast }) }
 
   // One castInput command: it writes its input, closes stdin and goes once it has exited,
   // or once it has failed to start (cast missing), which never emits exited.
@@ -682,7 +657,7 @@ Item {
       exited = true
       root.missingCli = false
       if (code === 0) root.applyStatus(statusOut.text)
-      else root.statusFailure(code)
+      else root.statusFailure()
     }
   }
 

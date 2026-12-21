@@ -139,26 +139,33 @@ func TestRealConfigCopiesOnlyTheSelectedProfileAndNonemptyKey(t *testing.T) {
 	same(t, stat.Mode().Perm(), os.FileMode(0o600))
 }
 
-func TestProfileCopyRefusesLegacyOnlyConfig(t *testing.T) {
+func TestProfileCopyIgnoresRetiredConfig(t *testing.T) {
 	root := t.TempDir()
-	legacy := filepath.Join(root, "config")
+	old := filepath.Join(root, "config")
 	original := []byte("BEAM_TV_living='lg 192.0.2.20'\n")
-	check(t, os.WriteFile(legacy, original, 0o600))
+	check(t, os.WriteFile(old, original, 0o600))
 	active := filepath.Join(root, "config.toml")
-	_, err := ReadProfileFiles(root, active, "", func(string) error { return nil },
-		func(string) (Profiles, error) {
-			t.Error("the profile reader was called for an old-only source")
+	learned := filepath.Join(root, "learned")
+	check(t, os.WriteFile(learned, []byte("BEAM_TV_room='cec auto'\n"), 0o600))
+	called := false
+	_, err := ReadProfileFiles(root, active, learned, func(string) error { return nil },
+		func(home string) (Profiles, error) {
+			called = true
+			if _, err := os.Stat(filepath.Join(home, "config/beam/config.toml")); !os.IsNotExist(err) {
+				t.Errorf("unexpected native profile: %v", err)
+			}
+			got, err := os.ReadFile(filepath.Join(home, "state/beam/learned"))
+			check(t, err)
+			same(t, string(got), "BEAM_TV_room='cec auto'\n")
 			return Profiles{}, nil
 		})
-	if err == nil || !strings.Contains(err.Error(), "beam settings migrate (or: beam settings migrate --print)") {
-		t.Fatalf("want the migration instructions: %v", err)
+	check(t, err)
+	if !called {
+		t.Fatal("the profile reader was not called")
 	}
-	got, err := os.ReadFile(legacy)
+	got, err := os.ReadFile(old)
 	check(t, err)
 	same(t, got, original)
-	if _, err := os.Stat(active); !os.IsNotExist(err) {
-		t.Errorf("converter was entered implicitly: %v", err)
-	}
 }
 
 func TestProfileCopyRefusesDanglingConfigLink(t *testing.T) {

@@ -11,7 +11,7 @@ import (
 
 // Direct parser corpus from tests/contract/test_config.py. The strict command boundary
 // refuses shell constructs; this low-level parser retains its interpretation for diagnostics
-// and old settings migration, without executing any code.
+// without executing any code.
 func TestPortedConfigParser(t *testing.T) {
 	sandbox(t)
 	t.Setenv("HOME_X", "/home/x y")

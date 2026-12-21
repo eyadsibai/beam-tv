@@ -98,10 +98,14 @@ func count(n int, what string) string {
 // checkConfig is about the config, the TV commands go to, and who can read the keys.
 func (d *Doctor) checkConfig(r *Report) house {
 	conf := config.ConfigFile()
+	// Report the retired path once without opening or following it.
+	old := filepath.Join(filepath.Dir(conf), "config")
+	if _, err := os.Lstat(old); err == nil {
+		r.add("config", Warn, "old settings", old+" is ignored", "use Beam 0.11.x to convert it if needed")
+	}
 	h, err := readHouse()
 	if err != nil {
 		var unreadable config.Unreadable
-		var legacy config.LegacyConfig
 		var notPlain config.NotPlain
 		var odd config.NotUTF8
 		switch {
@@ -111,8 +115,6 @@ func (d *Doctor) checkConfig(r *Report) house {
 				detail, fix = unreadable.Error(), "make "+unreadable.Path+" a file you can read"
 			}
 			r.add("config", Fail, "config", detail, fix)
-		case errors.As(err, &legacy):
-			r.add("config", Fail, "config", err.Error(), "")
 		case errors.As(err, &notPlain):
 			if notPlain.Path == conf {
 				r.add("config", Fail, "TOML settings", fmt.Sprintf("line %d of %s: %s", notPlain.Line, conf, notPlain.Why), "edit config.toml")

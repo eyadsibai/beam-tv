@@ -79,7 +79,7 @@ func (b *beam) commandHelp(words []string) (int, bool) {
 		fmt.Fprint(b.stdout, mcpHelp)
 	case "mpris":
 		fmt.Fprint(b.stdout, mpris.Help)
-	case "logs", "log", "settings", "devmode", "menu", "wait-tv":
+	case "logs", "log", "devmode", "menu", "wait-tv":
 		return b.helpWithUsage(topic), true
 	case "cast":
 		fmt.Fprint(b.stdout, caster.Help())
@@ -105,9 +105,6 @@ func (b *beam) helpWithUsage(topic string) int {
 	case "log":
 		b.logAs = "-"
 		fmt.Fprintln(b.stdout, logUsage)
-	case "settings":
-		b.logAs = "-"
-		code = b.settingsMigration([]string{"--help"})
 	case "devmode":
 		fmt.Fprintln(b.stdout, devmodeUsage)
 	case "menu":

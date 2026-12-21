@@ -15,9 +15,6 @@ type DispatchSettings struct {
 }
 
 func ReadDispatchSettings() (DispatchSettings, error) {
-	if err := requireTOML(); err != nil {
-		return DispatchSettings{}, err
-	}
 	var files [2]*Dict
 	values := map[string]string{}
 	for i, path := range []string{LearnedFile(), ConfigFile()} {
