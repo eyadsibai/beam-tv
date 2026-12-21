@@ -370,7 +370,9 @@ jobs:
         run: |
           su builder -c 'set -e
             for p in beam-tv beam-tv-bin; do
-              cd ~/$p && makepkg --nodeps --noconfirm && makepkg --printsrcinfo > .SRCINFO
+              cd ~/$p
+              makepkg --nodeps --noconfirm
+              makepkg --printsrcinfo > .SRCINFO
               if [ "$RELEASE_PROGRAM" = beam ]; then
                 tar -tf "$p"-[0-9]*.pkg.tar.zst | grep -qx "usr/lib/beam-tv/bin/beam"
                 stage=$(mktemp -d)

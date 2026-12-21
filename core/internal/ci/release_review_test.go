@@ -157,7 +157,7 @@ func TestReleaseShellMaskFixtures(t *testing.T) {
 	for _, masked := range []string{
 		"go test ./... || true", "go test||true", "check-files.sh || :", "go vet || /bin/true", "(go test || true)", "go test || true; echo",
 		"set +e", "set -u +e", "set +eu", "  set +o errexit", "set +o pipefail", "set -u +o errexit", "shell: bash {0}", "        shell: 'sh -e {0}'",
-		"go test || exit 0", "check-files.sh || echo skipped", "go test || builtin true", "go test || command :", "git commit -m x || exit 0 # but go test ran", "git commit -m x; go test || exit 0", "git commit -m x && go test ./... || exit 0",
+		"go test || exit 0", "check-files.sh || echo skipped", "go test || builtin true", "go test || command :", "git commit -m x || exit 0 # but go test ran", "git commit -m x; go test || exit 0", "git commit -m x && go test ./... || exit 0", "git commit -m x && git push || exit 0",
 		"set -o nounset +o errexit", "set -o errexit +o pipefail", "go test || { true; }", "go test || return 0",
 	} {
 		if got := releaseShellMasks(masked); len(got) != 1 {
@@ -171,6 +171,44 @@ func TestReleaseShellMaskFixtures(t *testing.T) {
 	} {
 		if got := releaseShellMasks(kept); len(got) != 0 {
 			t.Errorf("%q: masks %q, want none", kept, got)
+		}
+	}
+}
+
+// releaseSubshellCd is the one AND-list a test or check step may have: a
+// subshell that starts in a directory, "(cd core && go build ...)". Its
+// status is the subshell's, so a failed cd or build still fails the step.
+var releaseSubshellCd = regexp.MustCompile(`^\s*\(cd [^\s&|;]+ && `)
+
+// releaseStepMask says how a line of a test or check step could hide a
+// failure: a "||" fallback, or an "&&" list, whose failed left side bash -e
+// lets pass unless it's the step's last command.
+func releaseStepMask(line string) string {
+	if strings.HasPrefix(strings.TrimSpace(line), "#") {
+		return ""
+	}
+	if strings.Contains(line, "||") {
+		return "a test or check step has a fallback"
+	}
+	if strings.Contains(releaseSubshellCd.ReplaceAllString(line, ""), "&&") {
+		return "a test or check step has an && list, which bash -e lets fail"
+	}
+	return ""
+}
+
+func TestReleaseStepMaskFixtures(t *testing.T) {
+	for _, masked := range []string{
+		"go test ./... && echo passed", "cd ~/$p && makepkg --nodeps --noconfirm", "go test || true", "(cd core && go test) && echo ok", "  check-files.sh \"$stage\" && touch ok",
+	} {
+		if releaseStepMask(masked) == "" {
+			t.Errorf("%q: no mask found", masked)
+		}
+	}
+	for _, kept := range []string{
+		"(cd core && CGO_ENABLED=0 GOOS=linux GOARCH=$ARCH go build -trimpath \\", "  (cd core && go build ./cmd/beam)", "# go test && echo", "go test ./...", "if ! git cat-file -e x; then",
+	} {
+		if m := releaseStepMask(kept); m != "" {
+			t.Errorf("%q: %s", kept, m)
 		}
 	}
 }
@@ -194,8 +232,8 @@ func TestReleaseTestStepsCannotMaskFailures(t *testing.T) {
 		script := ciWorkflowScript(t, proofStep(t, w.jobs[step.job], step.name))
 		checked[step.job+"/"+step.name] = true
 		for i, line := range strings.Split(script, "\n") {
-			if !strings.HasPrefix(strings.TrimSpace(line), "#") && strings.Contains(line, "||") {
-				t.Errorf("%s, %q line %d: a test or check step has a fallback: %q", step.job, step.name, i+1, strings.TrimSpace(line))
+			if m := releaseStepMask(line); m != "" {
+				t.Errorf("%s, %q line %d: %s: %q", step.job, step.name, i+1, m, strings.TrimSpace(line))
 			}
 		}
 	}
