@@ -107,7 +107,9 @@ type Options struct {
 // says what it did when it was asked.
 //
 // A video it has played before (by its file name, the last part of its address's path: the
-// caster gives each load an address of its own) loads another way, when Again or Still is set:
+// caster gives each load an address of its own, and names each conversion video.mkv or
+// video.mp4, so a conversion after another counts as one) loads another way, when Again or
+// Still is set:
 //   - Again: STOPPED, with the video before's;
 //   - Still: then PLAYING, the clock running from then, though GetPositionInfo says 0:00;
 //     then the clock as it is. Its replies aren't slow.
