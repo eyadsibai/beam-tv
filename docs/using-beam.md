@@ -283,6 +283,8 @@ When the TV can play the file as it is, it fetches it from the server itself, so
 - `beam -t bedroom web` keeps the page on one TV; otherwise it follows the current TV and can switch.
 - Typing and YouTube search need an LG or Android TV; **Search on TV**, which shows the results on the TV itself, an LG TV. A TV over HDMI-CEC gets the D-pad, power, volume and play/pause, without the app buttons.
 
+The [v0.12 design reference](design/remote-controls.md#try-the-design) includes a [phone preview](https://eyadsibai.github.io/beam-tv/remote-study.html?platform=phone) with sample devices. It works without your private link.
+
 ### From the browser
 
 The **Send to TV** extension, for Firefox and Chrome (and Edge, Brave and other Chromium browsers), sends the page you're on to the TV in a click: a YouTube video, any site yt-dlp plays, or a plain video file. Its button picks the TV and plays now or adds to the queue, and on a YouTube video it can start where you are. Right-click a link or a video for **Send to TV** or **Add to the TV's queue**.
