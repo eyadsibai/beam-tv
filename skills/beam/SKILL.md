@@ -107,7 +107,7 @@ They open a window or a terminal UI, or never return, so they're for the user, n
 ## Good to know
 
 - `beam tv on` needs Wake-on-LAN for LG and Samsung (CEC switched on in the TV's settings, for an HDMI-CEC TV). If the TV doesn't wake, it may be fully off or on another network; `beam wait-tv` tells you when it answers.
-- Casting serves the file from this machine on port 8765. If the TV can't reach it, the fix is `beam firewall` (ask first).
+- Casting serves the file from this machine on `cast.dlna_port` (8765 by default). If ufw is running and this is 0, `beam doctor` asks for a fixed port. Once the port is fixed, use `beam firewall` if the TV cannot reach it (ask first).
 - After Beam is upgraded or moved, `cast` restarts its background service by itself (at the next cast, if one is playing; until then it warns "the background service is out of date"). Don't kill it by hand; `beam cast quit` stops it if the user wants.
 - On LG, `beam input` without a number lists the inputs; "(nothing connected)" marks one with nothing plugged in.
 - The settings file is `~/.config/beam/config.toml`: typed TOML values; Beam never runs shell code from settings. For an old plain config, use `beam settings migrate` or `beam settings migrate --print` (available in v0.11.0 until removal in v0.12.0). Pairing keys and media-server tokens are in `~/.config/beam/keys/`: never print or copy them, and never ask the user for their Jellyfin password or Plex token yourself.
