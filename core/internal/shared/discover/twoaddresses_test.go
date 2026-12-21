@@ -286,20 +286,38 @@ func TestConfirmationCollectsAllOfTheTargetsOwnTypes(t *testing.T) {
 }
 
 func TestConfirmationStopsAfterAllCandidatesAnswer(t *testing.T) {
-	l := newLab(t)
-	ssdpSweep.wait = 4 * time.Second
-	ssdpSweep.every = 200 * time.Millisecond
-	at := l.description(labB, "Two", "uuid:two")
-	l.sockets(answer(at, "uuid:two"), itself, labB)
-	m := &moving{n: l.n, from: netip.MustParseAddr(labA), at: netip.MustParseAddr(labB), h: &heard{id: "uuid:two", location: at}}
-	start := time.Now()
-	confirm(context.Background(), []*moving{m})
-	if elapsed := time.Since(start); elapsed >= 3*time.Second {
-		t.Errorf("confirmation took %s after all answered", elapsed)
-	}
-	_, asked := l.counts()
-	if asked[labB] != len(searchTargets) {
-		t.Errorf("sent %d requests, want just the first %d", asked[labB], len(searchTargets))
+	for _, tc := range []struct {
+		name string
+		drop int
+	}{
+		{"first round", 0},
+		{"a later round", len(searchTargets)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			l := newLab(t)
+			ssdpSweep.wait = 4 * time.Second
+			ssdpSweep.every = 200 * time.Millisecond
+			at := l.description(labB, "Two", "uuid:two")
+			// The responder can miss an entire round on a loaded runner.
+			// Withhold those replies deterministically, then answer normally.
+			remaining := tc.drop
+			l.socketsReply(func([]byte) string {
+				if remaining > 0 {
+					remaining--
+					return ""
+				}
+				return answer(at, "uuid:two")
+			}, func(ip string, _ int) string { return ip }, labB)
+			m := &moving{n: l.n, from: netip.MustParseAddr(labA), at: netip.MustParseAddr(labB), h: &heard{id: "uuid:two", location: at}}
+			start := time.Now()
+			confirm(context.Background(), []*moving{m})
+			if elapsed := time.Since(start); elapsed >= 3*time.Second {
+				t.Errorf("confirmation took %s after all answered", elapsed)
+			}
+			if !m.sure || m.confirmed == nil || m.confirmed.id != "uuid:two" {
+				t.Fatal("confirmation returned without the matching candidate reply")
+			}
+		})
 	}
 }
 

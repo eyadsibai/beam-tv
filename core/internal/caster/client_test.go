@@ -1,6 +1,7 @@
 package caster
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"fmt"
@@ -444,7 +445,7 @@ func TestThePortIsForCastingOnly(t *testing.T) {
 	t.Parallel()
 	h := newHome(t)
 	i := slices.IndexFunc(h.env, func(e string) bool { return strings.HasPrefix(e, "DLNA_PORT=") })
-	// A port this test has, and then the home's: the one newHome picked may be another test's by now
+	// A port this test holds while the service starts.
 	l, err := net.Listen("tcp", "0.0.0.0:0")
 	if err != nil {
 		t.Fatal(err)
@@ -533,9 +534,13 @@ func TestStopSaysWhatItCantReach(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { cmd.Process.Kill(); cmd.Wait() })
-	if n, _ := out.Read(make([]byte, 1)); n != 1 {
-		t.Fatal("it didn't start")
+	// The child binds :0 and reports the port while its listener is still open.
+	line, err := bufio.NewReader(out).ReadString('\n')
+	port, parseErr := strconv.Atoi(strings.TrimSpace(line))
+	if err != nil || parseErr != nil || port <= 0 {
+		t.Fatalf("it didn't start: %q (%v, %v)", line, err, parseErr)
 	}
+	h.env = append(h.env, "DLNA_PORT="+strconv.Itoa(port))
 	h.ok(fmt.Sprintf("cast: can't reach the background service that's running (process %d), so it goes on as it is\nexit 1", cmd.Process.Pid), "stop")
 }
 
