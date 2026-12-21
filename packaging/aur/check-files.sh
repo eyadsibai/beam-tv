@@ -27,7 +27,7 @@ for t in ffmpeg ffprobe; do
 done
 run_beam() { PATH="$lib:$home/tools" "$@"; }
 run_beam "$lib/beam" --help >"$home/beam-help"
-grep -q 'beam setup' "$home/beam-help"
+grep -q 'beam help <command>' "$home/beam-help"
 run_beam "$lib/beam-core" beam --help >"$home/compat-help"
 cmp "$home/beam-help" "$home/compat-help"
 for t in cast dlna tv-screen; do

@@ -69,7 +69,7 @@ Use `beam version` to identify the installed build when reporting a bug. When a 
 | Movie night (a scene) | `beam <scene>` (names from `beam scenes`; read it first, see below) |
 | Use the TV as a second screen | `beam screen on` (Linux with Hyprland, an LG or Android TV; see below) |
 
-For more on any tool: `beam --help`, `beam tv --help`, `beam cast --help`, `tv-screen --help`. The `--help` text is the reference; read it rather than guessing a flag.
+Use `beam --help` for the short, grouped guide, `beam help all` for every command, `beam help <command>` or `beam <command> --help` for its full options, and `beam help config` for TOML settings. For the selected TV’s own commands use `beam tv --help`; for the screen compatibility command use `tv-screen --help`. Read the relevant help before using an unfamiliar option.
 
 ## What each kind of TV can do
 
