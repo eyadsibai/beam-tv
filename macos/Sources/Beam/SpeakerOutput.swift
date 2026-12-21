@@ -10,7 +10,7 @@ struct SpeakerEntry: Identifiable, Hashable {
     }
 
     init(_ row: [String: Any]) {
-        id = row.str("id")
+        id = row.str("id").isEmpty ? row.str("name") : row.str("id")
         kind = row.str("kind")
     }
 }
@@ -33,7 +33,7 @@ struct SpeakerOutput {
         canPlayPause = row.bool("can_play_pause") && entry.kind == "sonos"
     }
 
-    func args(_ words: [String]) -> [String] { ["-s", entry.id] + words }
+    func args(_ words: [String]) -> [String] { ["-s", "=" + entry.id] + words }
 
     func transportArgs(_ action: String) -> [String]? {
         guard canPlayPause, ["play", "pause"].contains(action) else { return nil }
@@ -41,12 +41,12 @@ struct SpeakerOutput {
     }
 
     static func statusArgs(_ selected: String?) -> [String] {
-        (selected.map { ["-s", $0] } ?? []) + ["status", "--json"]
+        (selected.map { ["-s", "=" + $0] } ?? []) + ["status", "--json"]
     }
 
     static func initialSelection(_ selected: String?, hasTVs: Bool,
                                  speakers: [SpeakerEntry], reported: SpeakerOutput) -> String? {
-        if let selected, speakers.contains(where: { $0.id == selected }) { return selected }
+        if let selected { return selected }
         guard !hasTVs else { return nil }
         return speakers.first(where: { $0.id == reported.entry.id })?.id ?? speakers.first?.id
     }

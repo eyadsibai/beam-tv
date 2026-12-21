@@ -88,7 +88,55 @@ func TestSpeakerOnlyStatusRespectsLGHostOverride(t *testing.T) {
 	}
 	var got statusJSON
 	must(t, json.Unmarshal([]byte(r.Out), &got))
-	if !got.TV.Reachable || !got.TV.On || !got.Setup.Configured {
-		t.Errorf("explicit TV override: %+v, setup %+v", got.TV, got.Setup)
+	if !got.TV.Reachable || !got.TV.On || !got.Setup.Configured || got.Speaker.ID != "" {
+		t.Errorf("explicit TV override: %+v, setup %+v, speaker %s", got.TV, got.Setup, got.Speaker.ID)
 	}
+	h.with("LGTV_HOST="+h.tvHost).ok("volume:  12 \n", "vol")
+	// A user-file override takes the same precedence as it does for TV commands.
+	h.ConfigTOML(strings.Join(append(h.speakerLines(), "[environment]\nLGTV_HOST = '"+h.tvHost+"'\n"), "\n"))
+	h.ok("volume:  12 \n", "vol")
+	want(t, "unlinked speaker volume", h.sonos.State().Volume, 25)
+}
+
+// The existing Omarchy panel sends unqualified audio commands. In a home
+// without a TV, they must reach the same speaker as the default status.
+func TestSpeakerOnlyDefaultAudio(t *testing.T) {
+	h := newSpeakers(t)
+	h.ConfigTOML(strings.Join(h.speakerLines(), "\n"))
+	h.ok("25\n", "vol")
+	h.ok("", "vol", "31")
+	h.ok("", "mute")
+	want(t, "first speaker volume", h.sonos.State().Volume, 31)
+	want(t, "first speaker mute", h.sonos.State().Muted, true)
+	want(t, "other speaker volume", h.heos.State().Volume[pid], 30)
+	h.ok("", "unmute")
+	want(t, "unmuted", h.sonos.State().Muted, false)
+}
+
+// A saved selection is an exact target, even if another room has a matching prefix.
+func TestExactSpeakerSelectionDoesNotRetarget(t *testing.T) {
+	h := newSpeakers(t)
+	h.ConfigTOML(speakerTable("arc2", "sonos", loopback))
+	h.ok("25\n", "-s", "=arc2", "vol")
+	h.failsWith(2, "beam: no speaker called 'arc' (known: arc2)\n", "-s", "=arc", "mute")
+	h.failsWith(2, "beam: no speaker called 'arc' (known: arc2)\n", "-s", "=arc", "status", "--json")
+	want(t, "remaining speaker was not muted", h.sonos.State().Muted, false)
+	h.ok("", "-s", "arc", "mute") // ordinary CLI prefixes still work
+	want(t, "ordinary prefix", h.sonos.State().Muted, true)
+}
+
+func TestExactTVSelectionDoesNotRetarget(t *testing.T) {
+	h := newHome(t)
+	h.ConfigTOML("default = 'living2'\n[tv.living2]\nkind = 'lg'\nhost = '" + h.tvHost + "'\n")
+	h.failsWith(2, "beam: no TV called 'living' (known: living2)\n", "-t", "=living", "tv", "mute")
+	h.tvUntouched()
+}
+
+func TestExactSpeakerWithoutHostDoesNotFallBackToTV(t *testing.T) {
+	h := newHome(t)
+	h.configured("", []string{"[speaker.arc]\nkind = 'sonos'\n"})
+	h.fails("beam: speaker 'arc' has no address; set host in its [speaker.arc] table\n", "-s", "=arc", "mute")
+	h.tvUntouched()
+	h.ConfigTOML("[speaker.arc]\nkind = 'sonos'\n")
+	h.fails("beam: speaker 'arc' has no address; set host in its [speaker.arc] table\n", "mute")
 }

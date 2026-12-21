@@ -12,10 +12,14 @@ struct DevicePicker: View {
     }
 
     var body: some View {
-        if store.speakers.count + (store.currentTV == nil ? 0 : 1) > 1 {
+        let unavailable = store.speakerMode && !store.speakers.contains(where: { $0.id == store.selectedSpeakerID })
+        if store.speakers.count + (store.currentTV == nil ? 0 : 1) + (unavailable ? 1 : 0) > 1 {
             Picker("Device", selection: Binding(get: { store.deviceSelection }, set: choose)) {
                 if let tv = store.currentTV {
                     Label(tv.title, systemImage: "tv").tag("tv:" + tv.id)
+                }
+                if unavailable, let id = store.selectedSpeakerID {
+                    Text("\(store.speakerTitle) · unavailable").tag("speaker:" + id)
                 }
                 ForEach(store.speakers) { speaker in
                     Label("\(speaker.title) · \(speaker.brand)", systemImage: "speaker.wave.2")

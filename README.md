@@ -46,7 +46,7 @@ beam tvs       # see which TV is selected
 beam status    # check its power, app and volume
 ```
 
-You can also set up speakers without a TV. Choose one in the Mac app’s device picker for its volume, mute and supported playback controls, or use `beam -s <speaker> vol 20` at the command line.
+You can also set up speakers without a TV. Choose one in the Mac app’s device picker for its volume, mute and supported playback controls, or use `beam -s <speaker> vol 20` at the command line. In a home with only speakers, ordinary volume and mute commands go to the first configured speaker.
 
 If setup missed your TV, try its address directly with `beam setup <TV IP>`. Run `beam version` to identify your installed build, `beam doctor` to check your setup or [`beam logs`](docs/using-beam.md#the-log) to see what failed.
 

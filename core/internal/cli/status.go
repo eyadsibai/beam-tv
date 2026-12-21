@@ -32,10 +32,6 @@ func (c *command) statusJSON(ctx context.Context, tv *config.Dict) int {
 	)
 	snames, sall := config.Speakers(c.settings)
 	speakerOnly := tv == nil && len(snames) > 0
-	if speakerOnly && c.spk == nil {
-		// The first configured speaker is the initial output when there is no TV.
-		c.spk = sall[snames[0]]
-	}
 	said, canPlayPause := c.askSpeaker(ctx)
 	wg.Add(1)
 	screen = py.NewObject()

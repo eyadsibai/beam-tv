@@ -37,7 +37,7 @@ struct BeamApp: App {
 
         Window("Cast", id: "cast") {
             Group {
-                if !store.loaded {
+                if !store.loaded && store.tvs.isEmpty {
                     Text(store.statusLine)
                 } else if store.speakerMode && store.tvs.isEmpty {
                     Text("Set up a TV to cast video")

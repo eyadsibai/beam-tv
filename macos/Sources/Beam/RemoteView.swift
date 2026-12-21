@@ -32,10 +32,13 @@ struct RemoteView: View {
         } else if store.loaded && store.configured {
             TVRemoteView()
         } else {
-            Text(store.configured ? store.statusLine : "Set up a TV or speaker first")
-                .padding(18)
-                .onAppear { store.watching += 1 }
-                .onDisappear { store.watching -= 1 }
+            VStack(alignment: .leading, spacing: 14) {
+                DevicePicker(confirmSwitch: true)
+                Text(store.configured ? store.statusLine : "Set up a TV or speaker first")
+            }
+            .padding(18)
+            .onAppear { store.watching += 1 }
+            .onDisappear { store.watching -= 1 }
         }
     }
 }
@@ -119,7 +122,7 @@ private struct TVRemoteView: View {
             if !cec {
                 Button {
                     store.newAction()
-                    Shell.fire("beam", ["tv", "peek"], timeout: nil)
+                    Shell.fire("beam", store.tvArgs(["tv", "peek"]), timeout: nil)
                 } label: { Image(systemName: "eye") }
                     .buttonStyle(.borderless).help("See the TV's screen")
             }
