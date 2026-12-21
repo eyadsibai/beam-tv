@@ -979,3 +979,35 @@ func TestActiveStandbyHasNoForegroundApp(t *testing.T) {
 	c.Send(ask)
 	hear(t, c, `"appId": "`+first+`"`)
 }
+
+// Volume or mute changed at the TV (its own remote: /_sim/set) reaches getVolume's
+// subscribers, as webOS tells them; setting what it already is tells nobody (#617).
+func TestSetVolumeTellsVolumeSubscribers(t *testing.T) {
+	simtest.Turn(t)
+	s := tvOn(t)
+	if err := s.Set(map[string]any{"volume": 12, "muted": false}); err != nil {
+		t.Fatal(err)
+	}
+	c := dial(t, s)
+	c.Send(`{"id": "v", "type": "subscribe", "uri": "ssap://audio/getVolume"}`)
+	hear(t, c, `"muteStatus": false, "volume": 12`)
+	for _, step := range []struct {
+		set  map[string]any
+		hear string
+	}{
+		{map[string]any{"volume": 30}, `"muteStatus": false, "volume": 30`},
+		{map[string]any{"muted": true}, `"muteStatus": true, "volume": 30`},
+		{map[string]any{"volume": 30, "muted": true}, ""}, // nothing changed
+		{map[string]any{"volume": 31, "muted": false}, `"muteStatus": false, "volume": 31`},
+	} {
+		if err := s.Set(step.set); err != nil {
+			t.Fatal(err)
+		}
+		if step.hear != "" {
+			msg := hear(t, c, step.hear)
+			if !strings.Contains(msg, `"id": "v"`) {
+				t.Errorf("%v told %q, not to the subscription", step.set, msg)
+			}
+		}
+	}
+}

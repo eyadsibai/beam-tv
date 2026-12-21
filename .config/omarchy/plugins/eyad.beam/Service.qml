@@ -332,6 +332,14 @@ Item {
     else tv = Object.assign({}, tv, { muted: !muted })
     runVolume([muted ? "mute" : "unmute"])
   }
+  // The TV's own volume and mute, from the remote's pipe the moment they change on the TV
+  // (#617). Only the TV's: with a speaker linked, the level shown stays the speaker's; a
+  // level being set (_volume) shows until the next status, and a mute on its way stays.
+  function applyTvVolume(level, isMuted) {
+    var change = { volume: level }
+    if (!volumeProcess.running) change.muted = isMuted
+    tv = Object.assign({}, tv, change)
+  }
   function runVolume(args) {
     lastError = ""   // the next action clears an earlier one's failure
     errorHold.stop()

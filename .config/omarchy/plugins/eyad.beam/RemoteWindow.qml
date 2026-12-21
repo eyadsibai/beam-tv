@@ -480,6 +480,8 @@ FloatingWindow {
             if (wasDark && !win.tvOff && !win.screenOff) { win.waking = false; wakeGiveUp.stop(); win.restarting = true; pipe.running = false }
           }
           if (m.keyboard !== undefined) win.tvKeyboard = m.keyboard === true
+          // The TV's own volume, changed on the TV: never a linked speaker's
+          if (m.volume !== undefined) svc.applyTvVolume(m.volume, m.muted === true)
           if (m.grid !== undefined) { win.tvGrid = m.grid || ""; win.gridError = "" }
           if (m.grid_error !== undefined) win.gridError = m.grid_error || ""
           if (m.grid_left !== undefined) win.gridLeft = m.grid_left

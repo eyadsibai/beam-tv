@@ -250,6 +250,12 @@ func (s *session) volume(wait time.Duration) (device.Volume, error) {
 	if err != nil {
 		return device.Volume{}, err
 	}
+	return volumeOf(v)
+}
+
+// volumeOf reads getVolume's answer, a reply or what its subscribers hear: the level and
+// whether it's muted, in volumeStatus (webOS 5 and later) or at the top (before).
+func volumeOf(v *py.Object) (device.Volume, error) {
 	st := v
 	if v.Has("volumeStatus") {
 		if st = py.AsObject(v.Get("volumeStatus")); st == nil {
