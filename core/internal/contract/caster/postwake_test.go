@@ -103,7 +103,10 @@ func TestLGCastStatusFollowsTheNewVideoAfterAQueueMove(t *testing.T) {
 		}
 		// Each second, for 4 s (8 s for a video it has played, its clock standing for 7 s from
 		// PLAYING): where the new video is, as the TV's own clock has it (not as status's run-on
-		// from the TV's last answer would), and as the time since says
+		// from the TV's last answer would), and as the time since says. For a video it has
+		// played, the time since only while its clock says 0:00: status counts on then, a little
+		// ahead of the TV's clock, and then goes by the TV's whole seconds as for any load, up
+		// to a second behind its clock (under load, 2 s behind the count: #638's aur job)
 		// And each quarter second in between: never more than 1 s back from the most it said
 		from, began := float64(num(st["position"])), time.Now()
 		var read, back []string
@@ -116,6 +119,7 @@ func TestLGCastStatusFollowsTheNewVideoAfterAQueueMove(t *testing.T) {
 			time.Sleep(time.Until(began.Add(time.Duration(quarter) * time.Second / 4)))
 			st = obj(f.ask(object{"cmd": "status"})["state"])
 			played, elapsed := float64(sim.Played()), time.Since(began).Seconds()
+			counts := !move.again || sim.Loading() == "still"
 			at := float64(num(st["position"]))
 			if at < most-1 {
 				back = append(back, fmt.Sprintf("%v at %.2fs, after %v", st["position"], elapsed, most))
@@ -125,7 +129,7 @@ func TestLGCastStatusFollowsTheNewVideoAfterAQueueMove(t *testing.T) {
 				continue
 			}
 			read = append(read, fmt.Sprintf("%v at %.1fs (the TV: %v)", st["position"], elapsed, played))
-			if st["state"] != "playing" || math.Abs(at-from-elapsed) > 1.5 || math.Abs(at-played) > 1.5 {
+			if st["state"] != "playing" || counts && math.Abs(at-from-elapsed) > 1.5 || math.Abs(at-played) > 1.5 {
 				off = true
 			}
 		}

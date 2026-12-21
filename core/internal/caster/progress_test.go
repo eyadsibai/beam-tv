@@ -409,6 +409,11 @@ func TestAnLGsStandingClockAfterALoadRunsOn(t *testing.T) {
 				if got := position(); k.state != "playing" || got != want {
 					t.Errorf("%g s after the TV first said PLAYING, at 0:00 (%g): %s at %g, want %g", s, tv.at, k.state, got, want)
 				}
+				if tc == "its clock moves" && s == 7 { // the hand-over runs on from that look, too
+					if st := k.Status(); number(st.as(k.clock.Add(1500*time.Millisecond)).Get("position")) != 5 {
+						t.Errorf("1.5 s after the TV's clock said 4: %v", st.as(k.clock.Add(1500*time.Millisecond)).Get("position"))
+					}
+				}
 				if (tc == "a look with no answer" || tc == "a look that doesn't say where") && s == 6 {
 					return
 				}
