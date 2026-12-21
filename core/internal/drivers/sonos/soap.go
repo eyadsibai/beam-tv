@@ -25,8 +25,9 @@ import (
 type service struct{ name, urn string }
 
 var (
-	renderingControl = service{"RenderingControl", "urn:schemas-upnp-org:service:RenderingControl:1"}
-	avTransport      = service{"AVTransport", "urn:schemas-upnp-org:service:AVTransport:1"}
+	renderingControl  = service{"RenderingControl", "urn:schemas-upnp-org:service:RenderingControl:1"}
+	avTransport       = service{"AVTransport", "urn:schemas-upnp-org:service:AVTransport:1"}
+	zoneGroupTopology = service{"ZoneGroupTopology", "urn:schemas-upnp-org:service:ZoneGroupTopology:1"}
 )
 
 // callTimeout is each action's time, from connecting to the reply's end, as sonos.py's
@@ -83,7 +84,11 @@ func (s *Speaker) call(ctx context.Context, svc service, action string, args []a
 	if strings.HasPrefix(host, "[") { // a link-local address's %eth0, as a URL writes it (RFC 6874)
 		host = strings.Replace(host, "%", "%25", 1)
 	}
-	url := fmt.Sprintf("http://%s:%d/MediaRenderer/%s/Control", host, s.port, svc.name)
+	path := "/MediaRenderer/" + svc.name + "/Control"
+	if svc == zoneGroupTopology {
+		path = "/ZoneGroupTopology/Control"
+	}
+	url := fmt.Sprintf("http://%s:%d%s", host, s.port, path)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(envelope(svc, action, args)))
 	if err != nil { // an address no URL can hold
 		return "", s.noAnswer("<urlopen error "+err.Error()+">", err)
@@ -109,10 +114,16 @@ func (s *Speaker) call(ctx context.Context, svc service, action string, args []a
 		why := fmt.Sprintf("HTTP %d", resp.StatusCode)
 		if m := faultCode.FindStringSubmatch(py.DecodeReplace(body)); m != nil {
 			why = "UPnP error " + m[1]
+			return "", device.Wrap(device.ErrRefused, fmt.Sprintf("the speaker refused %s (%s)", action, why),
+				&transportFault{code: m[1], host: s.info.Host, service: svc})
 		}
 		return "", device.Errorf(device.ErrRefused, fmt.Sprintf("the speaker refused %s (%s)", action, why))
 	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, replyLimit))
+	limit := int64(replyLimit)
+	if svc == zoneGroupTopology || svc == avTransport && (action == "GetPositionInfo" || action == "GetMediaInfo") {
+		limit = 1024 * 1024 // a household topology or current item's metadata can be much larger
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, limit))
 	if err != nil {
 		return "", s.noAnswer(oserror(err), err)
 	}

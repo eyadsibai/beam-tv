@@ -72,6 +72,8 @@ type SpeakerReader interface {
 type SonosCommander interface {
 	SpeakerReader
 	RelativeVolume(ctx context.Context, step int) error
+	// TransportCommand runs the coordinator-aware soco-cli compatibility subset.
+	TransportCommand(ctx context.Context, command string) (string, error)
 }
 
 // SpeakerFactory makes a kind's speaker as set up. Its error is a setup the driver can't

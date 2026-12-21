@@ -18,8 +18,7 @@
 //   - POST /MediaRenderer/AVTransport/Control: Play, Pause, Stop, GetTransportInfo,
 //     GetPositionInfo, GetMediaInfo (one track, always loaded). Pause when nothing plays is
 //     refused with UPnP error 701, as a Sonos does;
-//   - POST /ZoneGroupTopology/Control: GetZoneGroupState (this speaker alone, its own group's
-//     coordinator) and GetZoneGroupAttributes;
+//   - POST /ZoneGroupTopology/Control: GetZoneGroupState (alone by default, or a group fixture) and GetZoneGroupAttributes;
 //   - POST /DeviceProperties/Control: GetHouseholdID, GetZoneAttributes, GetZoneInfo;
 //   - GET /xml/<Service>1.xml: each service's SCPD, the actions above and their arguments.
 //
@@ -155,6 +154,8 @@ type Sim struct {
 	volume   int
 	muted    bool
 	playback string
+	group    []groupMember
+	track    *Track
 	errors   *py.Object // action: its code (py.Number), in the order given
 	silent   []string
 	garbled  *py.Object // action: how (a string), in the order given

@@ -12,6 +12,7 @@ import (
 
 	"github.com/eyadsibai/beam-tv/core/internal/contract"
 	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/beam-tv/core/internal/sim/sonos"
 )
 
 // The external SoCo command is an optional dependency, even for development.
@@ -49,41 +50,57 @@ func TestOptionalActualSocoCLI(t *testing.T) {
 		t.Fatalf("the optional SoCo witness requires pinned 0.4.82: exit %d %q %q", version.Code, version.Out, version.Err)
 	}
 
-	h.ok("sonos", "pause")
-	want(t, h.den.State().Playback, "PAUSED_PLAYBACK")
-	// The original external witness pins stdout and successful exit; its
-	// interpreter can independently emit a warning on stderr.
-	want(t, h.ok("sonos", "state").Out, "PAUSED_PLAYBACK\n")
-	want(t, h.ok("sonos", "playback").Out, "PAUSED_PLAYBACK\n")
-	h.ok("sonos", "play")
-	want(t, h.den.State().Playback, "PLAYING")
-	h.ok("sonos", "stop")
-	want(t, h.den.State().Playback, "STOPPED")
-	contains(t, h.ok("sonos", "track").Out, "Beam test tone")
-	r := h.Beam("sonos", "pause")
-	want(t, r.Code, 1)
-	contains(t, r.Err, "UPnP Error 701")
-	h.ok("-s", "kitchen", "sonos", "pause")
-	want(t, []string{h.den.State().Playback, h.kitchen.State().Playback}, []string{"STOPPED", "PAUSED_PLAYBACK"})
-
-	// The optional external program must be the actual SoCo library, not
-	// simply the stand-in used by the mandatory native journey.
-	seen := map[string]bool{}
-	for _, a := range h.den.State().Actions {
-		switch a.Action {
-		case "Play", "Pause", "Stop", "GetPositionInfo":
-			agent, _, _ := strings.Cut(a.Agent, "/")
-			want(t, agent, "python-requests")
-			seen[a.Action] = true
+	// Compare the real optional program directly with the native commands.
+	// The selected room is a member and all actions must reach the coordinator.
+	sonos.Group(h.kitchen, h.den)
+	external := func(args ...string) *contract.Result {
+		t.Helper()
+		return h.Run("sonos", append([]string{h.den.Host()}, args...)...)
+	}
+	for _, command := range []string{"state", "track", "pause", "state", "play", "stop", "track", "pause"} {
+		initial := h.kitchen.State().Playback
+		ref := external(command)
+		must(t, h.kitchen.Set(map[string]any{"playback": initial}))
+		got := h.Beam("sonos", command)
+		want(t, got.Code, ref.Code)
+		want(t, got.Out, ref.Out)
+		if ref.Code != 0 {
+			// The cached interpreter may independently warn about its GIL.
+			contains(t, ref.Err, strings.TrimSpace(got.Err))
 		}
 	}
-	want(t, seen, map[string]bool{"Play": true, "Pause": true, "Stop": true, "GetPositionInfo": true})
+	want(t, h.den.State().Playback, "PLAYING") // unchanged member
+	want(t, h.kitchen.State().Playback, "STOPPED")
+	for _, track := range []sonos.Track{
+		{Number: "0", Duration: "0:00:00", URI: "x-rincon-mp3radio:station", Position: "NOT_IMPLEMENTED",
+			Metadata: `<DIDL-Lite xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:r="urn:schemas-rinconnetworks-com:metadata-1-0/"><item><r:streamContent>Radio Artist - Radio Title</r:streamContent><dc:title>Station</dc:title></item></DIDL-Lite>`,
+			MediaURI: "x-rincon-mp3radio:station", MediaMetadata: `<DIDL-Lite xmlns:dc="http://purl.org/dc/elements/1.1/"><item><dc:title>Station</dc:title></item></DIDL-Lite>`},
+		{Number: "0", Duration: "0:00:00", URI: "x-rincon-stream:input", Position: "NOT_IMPLEMENTED", Metadata: "NOT_IMPLEMENTED"},
+	} {
+		h.kitchen.SetTrack(track)
+		ref, got := external("track"), h.Beam("sonos", "track")
+		want(t, ref.Code, 0)
+		want(t, got.Code, 0)
+		want(t, got.Out, ref.Out)
+	}
+	// A remaining alias still delegates to actual SoCo, which contacts the coordinator.
+	h.ok("sonos", "start")
+	want(t, h.kitchen.State().Playback, "PLAYING")
+	seen := map[string]bool{}
+	for _, a := range h.kitchen.State().Actions {
+		agent, _, _ := strings.Cut(a.Agent, "/")
+		seen[agent] = true
+	}
+	want(t, seen["python-requests"], true)
+	want(t, seen[goAgent], true)
 	want(t, len(h.den.State().Unknown), 0)
+	want(t, len(h.kitchen.State().Unknown), 0)
 	tvUntouched(h, before)
 
 	must(t, os.Remove(h.Path("bin/sonos")))
-	r = h.Beam("sonos", "play")
+	r := h.Beam("sonos", "start")
 	want(t, r.Code, 1)
-	contains(t, r.Err, "beam sonos knows volume, relative_volume, mute and playback; for 'play', install soco-cli")
-	want(t, h.den.State().Playback, "STOPPED")
+	contains(t, r.Err, "for 'start', install soco-cli")
+	h.ok("sonos", "stop")
+	want(t, h.kitchen.State().Playback, "STOPPED")
 }

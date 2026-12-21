@@ -169,8 +169,8 @@ func TestBeamSonos(t *testing.T) {
 			"sonos: usage: beam sonos relative_volume N\n"},
 		{[]string{"-s", "arc", "sonos", "mute", "maybe"}, 1, "", "", "sonos: usage: beam sonos mute [on|off]\n"},
 		{[]string{"-s", "arc", "sonos", "volume", "1", "2"}, 1, "", "", "sonos: usage: beam sonos volume [N]\n"},
-		{[]string{"-s", "arc", "sonos"}, 1, "", "", "beam: usage: beam sonos volume [N] | relative_volume N | mute [on|off] | playback\n"},
-		{[]string{"-s", "arc", "sonos", ""}, 1, "", "", "beam: usage: beam sonos volume [N] | relative_volume N | mute [on|off] | playback\n"},
+		{[]string{"-s", "arc", "sonos"}, 1, "", "", "beam: usage: beam sonos volume [N] | relative_volume N | mute [on|off] | playback | state | play | pause | stop | track\n"},
+		{[]string{"-s", "arc", "sonos", ""}, 1, "", "", "beam: usage: beam sonos volume [N] | relative_volume N | mute [on|off] | playback | state | play | pause | stop | track\n"},
 		// which speaker
 		{[]string{"sonos", "volume"}, 1, "", "", "beam: which speaker? beam -s <name> ... (arc, den)\n"},
 		{[]string{"-s", "den", "sonos", "play"}, 1, "", "", "beam: den is a heos speaker, not a Sonos; beam vol and beam mute work on it\n"},
