@@ -70,7 +70,9 @@ const stillPlaying = 2 * time.Second
 // standsFor is how long after an LG first says PLAYING after a load, its clock standing at 0:00,
 // cast status counts on from then while the clock stands. An LG that has played the video before
 // says STOPPED, then PLAYING at once, and plays; but its clock said 0:00 for about 7 s from
-// that PLAYING (#636).
+// that PLAYING (#636). Only such a load, one it hasn't said it's loading since: on a first load
+// it says TRANSITIONING, and a PLAYING at 0:00 after that is where it is, as for a TV that
+// buffers.
 const standsFor = stillPlaying + 8*time.Second
 
 // news is whether a TV that says PLAYING while it starts, since seconds after the load, is
@@ -110,10 +112,10 @@ func (c *clockWatch) news(l looked, at float64, known, stale bool, now time.Time
 }
 
 // stands is when it first said PLAYING, for a PLAYING it plays from whose clock says 0:00 and
-// hasn't been seen to run (zero for any other): where status counts on from while the clock
-// stands, for an LG (standsFor).
+// hasn't been seen to run, with no word of loading since the load (zero for any other): where
+// status counts on from while the clock stands, for an LG (standsFor).
 func (c *clockWatch) stands() time.Time {
-	if !c.known || c.at >= 1 || c.ran {
+	if !c.known || c.at >= 1 || c.ran || c.loaded {
 		return time.Time{}
 	}
 	return c.playing

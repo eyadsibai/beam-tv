@@ -538,6 +538,7 @@ type member struct {
 	offset         float64   // where in the video its conversion starts
 	seen           time.Time // when it was at `at`
 	stand          time.Time // when an LG first said PLAYING after the load, its clock at 0:00 since: seen, then (standsFor)
+	held           bool      // paused in such a stand: a TV clock behind at isn't where it is
 	flow           flowClock // zero when position comes from the TV clock
 	model          string
 	ips            []string
@@ -645,7 +646,7 @@ func (m *member) do(change func()) {
 func (m *member) set(state, message string) { m.do(func() { m.state, m.message = state, message }) }
 func (m *member) note(message string)       { m.do(func() { m.message = message }) }
 func (m *member) moved(at float64) {
-	m.do(func() { m.at, m.seen, m.stand = at, m.g.now(), time.Time{} })
+	m.do(func() { m.at, m.seen, m.stand, m.held = at, m.g.now(), time.Time{}, false })
 }
 
 // fail ends it here with an error: the status has why. The log has the TV and what kind of
@@ -836,7 +837,7 @@ func (m *member) starting() {
 	m.idles, m.unknowns = 0, 0
 	m.deadline, m.graceEnd, m.clock, m.stuck = m.g.now().Add(startWait), m.g.now().Add(graceLoad), clockWatch{}, false
 	m.do(func() {
-		m.flow, m.stand = flowClock{}, time.Time{}
+		m.flow, m.stand, m.held = flowClock{}, time.Time{}, false
 		m.state, m.message = "starting", "Starting on the TV…"
 	})
 }
@@ -938,7 +939,10 @@ func (m *member) catchUp() error {
 			m.tv.screen.pause()
 			m.graceEnd = g.now().Add(graceSeek)
 			m.clock.sameSince = time.Time{}
-			m.moved(m.where())
+			m.do(func() {
+				standing := !m.stand.IsZero()
+				m.at, m.seen, m.stand, m.held = m.where(), g.now(), time.Time{}, standing
+			})
 			m.set("paused", "")
 		} else if !paused && m.state == "paused" {
 			m.tv.screen.play(30 * time.Second)
@@ -946,6 +950,9 @@ func (m *member) catchUp() error {
 			m.do(func() {
 				now := g.now()
 				m.seen, m.graceEnd = now, now.Add(graceSeek)
+				if m.held { // it goes on from where it was said to be, while the LG's clock stands
+					m.stand, m.held = now, false
+				}
 				if m.stuck {
 					m.flow.resumeUntil = now.Add(flowGap)
 				}
@@ -1064,9 +1071,12 @@ func (m *member) look() {
 		var estimate time.Duration
 		var fetched Fetch
 		var stalled bool
+		// while its clock stands at 0:00 after the load, as it plays, it counts on from its first
+		// PLAYING; once that moves, or it says otherwise, or that's past, it goes by the TV's again
+		standing := !m.stand.IsZero() && l.state == "PLAYING" && known && at < 1 && !m.stuck && now.Sub(m.stand) <= standsFor
 		if known && !m.stuck {
 			m.clock.observe(at, now)
-			if l.state == "PLAYING" && m.state == "playing" && m.mode == "stream" {
+			if l.state == "PLAYING" && m.state == "playing" && m.mode == "stream" && !standing { // (a stand counts on by itself)
 				fetched = m.fetched()
 				estimate, stalled = m.clock.stalled(now, fetched)
 			}
@@ -1077,12 +1087,12 @@ func (m *member) look() {
 		if stalled {
 			m.stuck = true
 		}
-		// while its clock stands at 0:00 after the load, as it plays, it counts on from its first
-		// PLAYING; once that moves, or it says otherwise, or that's past, it goes by the TV's again
-		standing := !m.stand.IsZero() && l.state == "PLAYING" && known && at < 1 && !m.stuck && now.Sub(m.stand) <= standsFor
 		m.do(func() {
 			if !standing {
 				m.stand = time.Time{}
+			}
+			if m.held && known && m.offset+at >= m.at-1 {
+				m.held = false // the TV's clock has come on to where it was said to be
 			}
 			if l.state == "PLAYING" { // or from its own remote
 				m.state = "playing"
@@ -1095,7 +1105,7 @@ func (m *member) look() {
 					m.at = min(m.at, m.length)
 				}
 				m.flow = flowClock{until: fetched.Last.Add(flowGap)}
-			} else if known && !m.stuck && !standing {
+			} else if known && !m.stuck && !standing && !m.held { // (paused in a stand, a TV clock still at 0:00 isn't where it is)
 				m.at, m.seen = m.offset+at, now
 				m.flow = flowClock{}
 			}

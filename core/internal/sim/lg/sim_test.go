@@ -258,6 +258,15 @@ func TestARendererLoadsAVideoItHasPlayedAgainAsARealLG(t *testing.T) {
 			if behind < time.Second {
 				t.Errorf("its clock never ran while it said 0:00 (%s behind at most)", behind)
 			}
+			// a conversion's address names every video alike: each is a first load
+			stream := func(token string, n int) string {
+				return fmt.Sprintf("http://%s:9/stream/%s/video.mkv?t=0&n=%d", s.Host(), token, n)
+			}
+			for i, uri := range []string{stream("s1", 1), stream("s2", 2)} {
+				if states, _, _ := follow(uri, 2500*time.Millisecond, false); !slices.Contains(states, "TRANSITIONING") {
+					t.Errorf("conversion %d (another video) said %q, not as a first load", i+1, states)
+				}
+			}
 			give(video("t4", "a.mp4"))
 			time.Sleep(load.Again + 100*time.Millisecond)
 			if reply, _ := askDMR(t, s, "GetPositionInfo", ""); s.Loading() != "still" || replyField(reply, "RelTime") != "0:00:00" ||

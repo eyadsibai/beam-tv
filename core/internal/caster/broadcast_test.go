@@ -1523,3 +1523,68 @@ func TestABroadcastLGsStandingClockRunsOn(t *testing.T) {
 		}
 	}
 }
+
+// A broadcast LG's stand in a conversion it had been fetching for a while (after a jump, say)
+// counts on by itself: the stream's reads don't take over once its clock has stood still for
+// 5 s, which would set it back (#636).
+func TestABroadcastLGsStandInAStream(t *testing.T) {
+	stand := time.Unix(1_800_000_000, 0)
+	now := stand
+	fetch := &Fetch{First: stand.Add(-20 * time.Second), Last: stand, Bytes: 1}
+	sent := &Sent{fetches: map[string]*Fetch{flowFixtureIP: fetch}}
+	g := &broadcast{now: func() time.Time { return now }, ctx: context.Background(),
+		formats: map[bool]*format{false: {sent: sent}}, changed: func() {}}
+	m := &member{g: g, tv: tv{screen: &stage{say: looked{state: "PLAYING"}}}, kind: "lg", via: "dlna", state: "playing",
+		mode: "stream", seen: stand, stand: stand, length: 600, ips: []string{flowFixtureIP}}
+	m.clock.observe(0, stand.Add(stillPlaying)) // as it was taken to play, its clock at 0:00
+	for s := 1; s <= 9; s++ {
+		now = stand.Add(time.Duration(s) * time.Second)
+		fetch.Last, fetch.Bytes = now, fetch.Bytes+1024
+		m.look()
+		if got := m.shown(); got != float64(s) {
+			t.Errorf("%d s after the LG said PLAYING, at 0:00 as it fetches: at %g", s, got)
+		}
+	}
+}
+
+// A broadcast paused while an LG's clock stands at 0:00 after the load stays where it was said
+// to be, though the TV says 0:00 as it's paused, and goes on from there (#636).
+func TestABroadcastPausedInAStand(t *testing.T) {
+	w, to := newWall(t, "a lg")
+	w.tvs["a"].stays = true
+	w.tvs["a"].say.state = "STOPPED"
+	w.do("play", to, w.film("a.mp4"))
+	w.states("a starting")
+	w.put(func() { w.tvs["a"].say.state = "PLAYING" })
+	looks := func() {
+		for end := time.Now().Add(50 * time.Millisecond); time.Now().Before(end); time.Sleep(time.Millisecond) {
+			w.Poll()
+		}
+	}
+	looks() // it has said PLAYING: 0 s
+	for range 5 {
+		w.pass(time.Second)
+		looks()
+	}
+	if got := w.place("a"); got != 5 {
+		t.Fatalf("5 s after the LG said PLAYING, at 0:00: at %d", got)
+	}
+	w.do("pause", nil)
+	w.states("a paused")
+	for range 3 {
+		w.pass(graceSeek)
+		looks()
+		if got := w.place("a"); got != 5 {
+			t.Errorf("paused, the TV at 0:00: at %d", got)
+		}
+	}
+	w.do("resume", nil)
+	w.states("a playing")
+	for want := 6; want <= 7; want++ {
+		w.pass(time.Second)
+		looks()
+		if got := w.place("a"); got != want {
+			t.Errorf("resumed, the TV at 0:00: at %d, want %d", got, want)
+		}
+	}
+}

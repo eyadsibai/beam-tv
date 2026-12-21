@@ -106,10 +106,10 @@ type Options struct {
 // From STOPPED until Settle after it says PLAYING, each AVTransport reply takes Slow, though it
 // says what it did when it was asked.
 //
-// A video it has played before (by its file name, the last part of its address's path: the
-// caster gives each load an address of its own, and names each conversion video.mkv or
-// video.mp4, so a conversion after another counts as one) loads another way, when Again or
-// Still is set:
+// A video it has played before loads another way, when Again or Still is set. A file goes by its
+// name, the last part of its /file/<token>/<name> address, as the caster gives each load a token
+// of its own; any other address (a conversion's, which names every video video.mkv, with where
+// it starts and when) goes by all of it:
 //   - Again: STOPPED, with the video before's;
 //   - Still: then PLAYING, the clock running from then, though GetPositionInfo says 0:00;
 //     then the clock as it is. Its replies aren't slow.

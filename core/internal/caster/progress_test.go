@@ -328,7 +328,7 @@ func TestNavigationGoesFromWhereStatusSays(t *testing.T) {
 // PLAYING at once, and its clock says 0:00 for some 7 s as it plays. Cast status counts on from
 // when it first said PLAYING, up to stillPlaying+8 s, until its clock moves: then it goes by the
 // TV's again. A look it doesn't answer doesn't stop it; a seek by so much goes from there, and a
-// pause stands where status said.
+// pause stands where status said, though the TV says 0:00 as it's paused, and goes on from there.
 func TestAnLGsStandingClockAfterALoadRunsOn(t *testing.T) {
 	for _, tc := range []string{"its clock moves", "its clock stands too long", "a seek", "a pause", "a look with no answer"} {
 		t.Run(tc, func(t *testing.T) {
@@ -371,6 +371,28 @@ func TestAnLGsStandingClockAfterALoadRunsOn(t *testing.T) {
 					if got := position(); k.state != "paused" || got != 5 {
 						t.Errorf("paused at 5 s: %s at %g", k.state, got)
 					}
+					// its clock still says 0:00, paused, past the time a TV still says what
+					// it did before: that isn't where it is
+					tv.say = looked{state: "PAUSED_PLAYBACK"}
+					for range 3 {
+						k.after(graceSeek)
+						if got := position(); k.state != "paused" || got != 5 {
+							t.Errorf("paused, the TV at 0:00: %s at %g", k.state, got)
+						}
+					}
+					k.do("resume", nil)
+					tv.say = looked{state: "PLAYING"}
+					for at := 6.0; at <= 7; at++ { // it goes on from there, its clock standing
+						k.after(time.Second)
+						if got := position(); k.state != "playing" || got != at {
+							t.Errorf("resumed, the TV at 0:00: %s at %g, want %g", k.state, got, at)
+						}
+					}
+					tv.at = 9 // what it says goes again, once it has taken the resume
+					k.after(3 * time.Second)
+					if got := position(); got != 9 {
+						t.Errorf("resumed, the TV at 9: %g", got)
+					}
 					return
 				}
 				want := s
@@ -406,6 +428,57 @@ func TestAnotherTVsStandingClockStands(t *testing.T) {
 		k.after(time.Second)
 		if st := k.Status(); number(st.as(k.clock).Get("position")) != 0 {
 			t.Fatalf("a DLNA TV at 0:00 went on to %v", st.as(k.clock).Get("position"))
+		}
+	}
+}
+
+// A conversion loaded on an LG that has played it before (a seek in it, say) stands at 0:00 too:
+// status counts on from its first PLAYING, not from where the stream's reads say once its clock
+// has stood still for 5 s (#636).
+func TestAnLGsStandingClockRunsOnInAStream(t *testing.T) {
+	k := newTable(t)
+	k.finder.kind = func(string) string { return "lg" }
+	streaming(k, 0)
+	tv := k.tvs["192.0.2.1"]
+	k.do("play", on("192.0.2.1"), k.film("old.mp4"))
+	k.settle()
+	if k.mode != "stream" {
+		t.Fatal("it's", k.mode)
+	}
+	read := pulling(t, tv.last.url)
+	tv.say, tv.at = looked{state: "STOPPED"}, 0
+	k.second(read)
+	tv.say = looked{state: "PLAYING"}
+	k.second(read) // it first says PLAYING: 0 s
+	for s := 1.0; s <= 10; s++ {
+		k.second(read)
+		if s < 2 {
+			continue
+		}
+		st := k.Status()
+		if got := number(st.as(k.clock).Get("position")); k.state != "playing" || got != s {
+			t.Errorf("%g s after the TV first said PLAYING, at 0:00: %s at %g", s, k.state, got)
+		}
+	}
+}
+
+// An LG's first load says TRANSITIONING, then PLAYING: one at 0:00 then is where it is, as a TV
+// that buffers is, and status doesn't count on from it (#636).
+func TestAnLGsFirstLoadAtZeroStands(t *testing.T) {
+	k := newTable(t)
+	k.finder.kind = func(string) string { return "lg" }
+	k.do("play", on("192.0.2.1"), k.film("a.mp4"))
+	k.settle()
+	tv := k.tvs["192.0.2.1"]
+	tv.say = looked{state: "TRANSITIONING"}
+	k.after(time.Second)
+	tv.say = looked{state: "PLAYING"}
+	k.after(time.Second)
+	k.is("playing", "")
+	for range 4 {
+		k.after(time.Second)
+		if st := k.Status(); number(st.as(k.clock).Get("position")) != 0 {
+			t.Fatalf("an LG's first load at 0:00 went on to %v", st.as(k.clock).Get("position"))
 		}
 	}
 }

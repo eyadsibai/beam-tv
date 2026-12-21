@@ -259,12 +259,17 @@ func (l *loading) slow(load Load, now time.Time) time.Duration {
 	return load.Slow
 }
 
-// named is what a video it was given goes by, for Load.Again: its address's file name.
+// named is what a video it was given goes by, for Load.Again: a file's name, from a /file/
+// address (/file/<token>/<name>); any other address, a conversion's say, as a whole.
 func named(uri string) string {
-	if u, err := url.Parse(uri); err == nil {
-		uri = u.Path
+	u, err := url.Parse(uri)
+	if err != nil {
+		return uri
 	}
-	return uri[strings.LastIndexByte(uri, '/')+1:]
+	if dir, name, ok := strings.Cut(strings.TrimPrefix(u.Path, "/"), "/"); ok && dir == "file" && strings.Contains(name, "/") {
+		return name[strings.LastIndexByte(name, '/')+1:]
+	}
+	return uri
 }
 
 // transition has the renderer answer as Options.LoadTransition says while it loads a video it
