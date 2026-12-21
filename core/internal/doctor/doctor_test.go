@@ -334,8 +334,9 @@ func TestTheFirewallsLine(t *testing.T) {
 
 func TestRandomCastingPortFirewallGuidance(t *testing.T) {
 	const tv = "tv.tv.kind = 'lg'\ntv.tv.host = '192.0.2.10'\n"
+	const cec = "tv.desk.kind = 'cec'\ntv.desk.host = 'auto'\n"
 	want := Check{Group: "casting", Status: Warn, Title: "firewall",
-		Detail: "ufw is running. A firewall rule can't follow a randomly selected casting port",
+		Detail: "ufw is running. A firewall rule can't follow a randomly selected casting port. Firewall reachability was not assessed",
 		Fix:    "set cast.dlna_port in config.toml (or DLNA_PORT if it is unset there) to a fixed port such as 8765"}
 	for _, tc := range []struct {
 		name, config, env string
@@ -344,6 +345,7 @@ func TestRandomCastingPortFirewallGuidance(t *testing.T) {
 		{"saved zero wins", tv + "cast.dlna_port = 0\n", "8765", true},
 		{"environment zero", tv, "0", false},
 		{"environment numeric zero", tv, "+00", true},
+		{"LG and CEC", tv + cec + "cast.dlna_port = 0\n", "", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			l := newLab(t, tc.config)
@@ -358,6 +360,19 @@ func TestRandomCastingPortFirewallGuidance(t *testing.T) {
 			}
 			if got := l.check("casting", "firewall lets tv in"); got != (Check{}) {
 				t.Errorf("random port evaluated as a fixed port: %+v", got)
+			}
+		})
+	}
+	for _, tc := range []struct{ name, config string }{
+		{"CEC only", cec},
+		{"hostless LG", "tv.tv.kind = 'lg'\n"},
+		{"no TVs", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			l := newLab(t, tc.config+"cast.dlna_port = 0\n")
+			l.tools["ufw"] = true
+			if got := l.check("casting", "firewall"); got != (Check{}) {
+				t.Errorf("unexpected firewall warning: %+v", got)
 			}
 		})
 	}

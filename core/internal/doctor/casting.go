@@ -41,8 +41,14 @@ func (d *Doctor) checkCasting(ctx context.Context, r *Report, h house) {
 	}
 	port := cmp.Or(h.settings.Value("DLNA_PORT"), os.Getenv("DLNA_PORT"), "8765") // the config wins, as for every command
 	if n, ok := py.Int(port); ok && n.Sign() == 0 {
-		r.add("casting", Warn, "firewall", "ufw is running. A firewall rule can't follow a randomly selected casting port",
-			"set cast.dlna_port in config.toml (or DLNA_PORT if it is unset there) to a fixed port such as 8765")
+		for _, tv := range h.tvs {
+			if tv.Value("host") == "" || tv.Value("kind") == "cec" {
+				continue
+			}
+			r.add("casting", Warn, "firewall", "ufw is running. A firewall rule can't follow a randomly selected casting port. Firewall reachability was not assessed",
+				"set cast.dlna_port in config.toml (or DLNA_PORT if it is unset there) to a fixed port such as 8765")
+			break
+		}
 		return
 	}
 	// ufw keeps the rules for IPv6 apart
