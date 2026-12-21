@@ -5717,7 +5717,7 @@ Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
 Upgrade: websocket
 {"type": "registered", "id": "register", "payload": {"client-key": "KEY21"}}
 {"type": "response", "id": "req1", "payload": {"returnValue": true, "state": "Active Standby"}}
-{"type": "response", "id": "req2", "payload": {"returnValue": true, "appId": "com.webos.app.livetv", "processId": "", "windowId": ""}}
+{"type": "response", "id": "req2", "payload": {"returnValue": true, "appId": "", "processId": "", "windowId": ""}}
 {"type": "response", "id": "req3", "payload": {"returnValue": true, "callerId": "secondscreen.client", "volumeStatus": {"activeStatus": true, "adjustVolume": true, "maxVolume": 100, "muteStatus": true, "volume": 12, "mode": "normal", "soundOutput": "tv_speaker"}}}
 goodbye
 close 03e8
@@ -5765,7 +5765,7 @@ Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
 Upgrade: websocket
 {"type": "registered", "id": "register", "payload": {"client-key": "KEY21"}}
 {"type": "response", "id": "req1", "payload": {"returnValue": true, "state": "Active Standby"}}
-{"type": "response", "id": "req2", "payload": {"returnValue": true, "appId": "com.webos.app.livetv", "processId": "", "windowId": ""}}
+{"type": "response", "id": "req2", "payload": {"returnValue": true, "appId": "", "processId": "", "windowId": ""}}
 {"type": "response", "id": "req3", "payload": {"returnValue": true, "callerId": "secondscreen.client", "volumeStatus": {"activeStatus": true, "adjustVolume": true, "maxVolume": 100, "muteStatus": false, "volume": 12, "mode": "normal", "soundOutput": "tv_speaker"}}}
 goodbye
 close 03e8
@@ -7271,7 +7271,7 @@ Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
 Upgrade: websocket
 {"type": "registered", "id": "register", "payload": {"client-key": "KEY47"}}
 {"type": "response", "id": "req1", "payload": {"returnValue": true, "state": "Active Standby"}}
-{"type": "response", "id": "req2", "payload": {"returnValue": true, "appId": "com.webos.app.livetv", "processId": "", "windowId": ""}}
+{"type": "response", "id": "req2", "payload": {"returnValue": true, "appId": "", "processId": "", "windowId": ""}}
 goodbye
 close 03e8
 the end
@@ -8623,7 +8623,7 @@ Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
 Upgrade: websocket
 {"type": "registered", "id": "register", "payload": {"client-key": "KEY76"}}
 {"type": "response", "id": "req1", "payload": {"returnValue": true, "state": "Active Standby"}}
-{"type": "response", "id": "req2", "payload": {"returnValue": true, "appId": "netflix", "processId": "", "windowId": ""}}
+{"type": "response", "id": "req2", "payload": {"returnValue": true, "appId": "", "processId": "", "windowId": ""}}
 {"type": "response", "id": "req3", "payload": {"returnValue": true, "callerId": "secondscreen.client", "volumeStatus": {"activeStatus": true, "adjustVolume": true, "maxVolume": 100, "muteStatus": false, "volume": 12, "mode": "normal", "soundOutput": "tv_speaker"}}}
 goodbye
 close 03e8
@@ -8681,7 +8681,7 @@ Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
 Upgrade: websocket
 {"type": "registered", "id": "register", "payload": {"client-key": "KEY76"}}
 {"type": "response", "id": "req1", "payload": {"returnValue": true, "state": "Active Standby"}}
-{"type": "response", "id": "req2", "payload": {"returnValue": true, "appId": "netflix", "processId": "", "windowId": ""}}
+{"type": "response", "id": "req2", "payload": {"returnValue": true, "appId": "", "processId": "", "windowId": ""}}
 {"type": "response", "id": "req3", "payload": {"returnValue": true, "callerId": "secondscreen.client", "volumeStatus": {"activeStatus": true, "adjustVolume": true, "maxVolume": 100, "muteStatus": false, "volume": 12, "mode": "normal", "soundOutput": "tv_speaker"}}}
 goodbye
 close 03e8
