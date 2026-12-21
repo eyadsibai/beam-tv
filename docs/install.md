@@ -68,21 +68,23 @@ On a Mac, allow incoming connections for `beam` when macOS asks so the TV can fe
 
 ## Ubuntu, Debian, Fedora
 
-Install the `.deb` or `.rpm` from the [release page](https://github.com/eyadsibai/beam-tv/releases/latest). Download the file for your machine (`beam-linux-amd64` for x86-64, `beam-linux-arm64` for 64-bit ARM, with the corresponding package suffix). Check the file against the release's `SHA256SUMS`. Then, from the download directory:
+Install the `.deb` or `.rpm` from the [release page](https://github.com/eyadsibai/beam-tv/releases/latest). Download the file for your machine (`beam-linux-amd64` for x86-64, `beam-linux-arm64` for 64-bit ARM, with the corresponding package suffix) and the release's `SHA256SUMS`. From the download directory, verify the file before installing:
 
 **Ubuntu or Debian:**
 
 ```sh
-sudo apt install ./beam-linux-amd64.deb
+sha256sum --check --ignore-missing SHA256SUMS && sudo apt install ./beam-linux-amd64.deb
 beam setup
 ```
 
 **Fedora:**
 
 ```sh
-sudo dnf install ./beam-linux-amd64.rpm
+sha256sum --check --ignore-missing SHA256SUMS && sudo dnf install ./beam-linux-amd64.rpm
 beam setup
 ```
+
+The release RPM is unsigned. If Fedora refuses it under its [RPM signature policy](https://fedoraproject.org/wiki/Changes/Enforcing_signature_checking_by_default), verify the checksum again and use `sha256sum --check --ignore-missing SHA256SUMS && sudo rpm -U --nosignature ./beam-linux-amd64.rpm`. This installs or updates that file with RPM's digest and dependency checks still enabled. Install any optional media tools separately using DNF.
 
 Use the arm64 filename on an ARM machine. The packages install the standalone Go binary to `/usr/bin`, its command aliases, shell completions and agent skill. They list FFmpeg and yt-dlp in package recommends. FFmpeg is required for casting, and yt-dlp is optional for web links and listed YouTube search. They can be omitted from installation on a machine used only as a remote (use `apt install --no-install-recommends` or `dnf install --setopt=install_weak_deps=False`). Ubuntu and Debian frequently offer an older yt-dlp; install a current [standalone yt-dlp release binary](https://github.com/yt-dlp/yt-dlp/releases/latest) for your architecture (the `yt-dlp_linux` or `yt-dlp_linux_aarch64` file) as executable `~/.local/bin/yt-dlp`, and keep it on your PATH. Reinstall the newer binary or update it using `yt-dlp -U` when needed. Beam itself doesn't require Python or jq, including on older Ubuntu or Debian.
 

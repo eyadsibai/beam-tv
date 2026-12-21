@@ -44,6 +44,7 @@ for format in deb rpm; do
         --target "$dist/beam-linux-$arch.$format"
     test -s "$dist/beam-linux-$arch.$format"
 done
+(cd "$dist" && sha256sum "beam-linux-$arch.deb" "beam-linux-$arch.rpm") > "$scratch/verify/SHA256SUMS"
 
 # Run the package manager and the installed application in the same clean
 # container. No network, user config, daemon sockets or release token enter it.

@@ -3,10 +3,24 @@ package ci
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 )
+
+func linuxPackageMockShebang(t *testing.T) string {
+	t.Helper()
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bash, err = filepath.Abs(bash)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return "#!" + bash + "\n"
+}
 
 func TestLinuxReleasePackagesAreVerifiedBeforeUpload(t *testing.T) {
 	w := ciWorkflowRead(t, ".github/workflows/release.yml")
@@ -22,6 +36,7 @@ func TestLinuxReleasePackagesAreVerifiedBeforeUpload(t *testing.T) {
 }
 
 func TestNativePackageEligibilityFailsClosed(t *testing.T) {
+	shebang := linuxPackageMockShebang(t)
 	w := ciWorkflowRead(t, ".github/workflows/release.yml")
 	script := ciWorkflowScript(t, proofStep(t, w.jobs["linux-ci"], "Require successful Linux CI on the tag"))
 	paths := []string{"nfpm.yaml", "build-and-check.sh", "check-installed.sh"}
@@ -42,8 +57,7 @@ func TestNativePackageEligibilityFailsClosed(t *testing.T) {
 	} {
 		t.Run(fmt.Sprintf("%s/%d-inputs", tc.tag, tc.files), func(t *testing.T) {
 			dir := t.TempDir()
-			testFile(t, filepath.Join(dir, "git"), `#!/bin/bash
-case $1 in
+			testFile(t, filepath.Join(dir, "git"), shebang+`case $1 in
   rev-parse) echo approved-commit ;;
   cat-file) exit 0 ;;
   show) echo 'exit 0' ;;
@@ -87,15 +101,20 @@ func TestLinuxPackageContentsAndIsolatedChecks(t *testing.T) {
 	ciWorkflowContains(t, "package spec", spec, "name: beam-tv", "arch: ${ARCH}", "version: ${VERSION}", "recommends:", "  - ffmpeg", "  - yt-dlp", "dst: /usr/bin/beam", "dst: /usr/bin/cast", "dst: /usr/bin/dlna", "dst: /usr/bin/tv-screen", "/usr/share/bash-completion/completions/beam", "/usr/share/fish/vendor_completions.d/", "/usr/share/zsh/site-functions/_beam")
 	ciWorkflowExcludes(t, "package spec", spec, "depends:", "python", "beam-core")
 	build := ciPlanRead(t, "packaging/linux/build-and-check.sh")
-	ciWorkflowContains(t, "package build and checks", build, "github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.48.0", "SOURCE_DATE_EPOCH", "ubuntu:24.04", "debian:stable", "fedora:latest", "--network none", "dst=/packages,readonly", "dst=/verify,readonly", "lg-sim")
+	ciWorkflowContains(t, "package build and checks", build, "github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.48.0", "SOURCE_DATE_EPOCH", "ubuntu:24.04", "debian:stable", "fedora:latest", "--network none", "dst=/packages,readonly", "dst=/verify,readonly", "lg-sim", `sha256sum "beam-linux-$arch.deb" "beam-linux-$arch.rpm"`)
 	check := ciPlanRead(t, "packaging/linux/check-installed.sh")
-	ciWorkflowContains(t, "installed package smoke", check, "dpkg -i", "rpm -i", "BEAM_NO_DISCOVERY=1", "/usr/bin/beam", "beam --help", "beam version", "beam tv vol 21", "beam tv status", `sha256sum < "/packages/beam-linux-$arch"`, "sha256sum < /usr/bin/beam", `[[ $release_sum == "$installed_sum" ]]`)
-	ciWorkflowExcludes(t, "package checks", check, "beam setup", "install.sh", "sudo")
+	ciWorkflowContains(t, "installed package smoke", check, "dpkg -i", "rpm -U --nosignature", "BEAM_NO_DISCOVERY=1", "/usr/bin/beam", "beam --help", "beam version", "beam tv vol 21", "beam tv status", `sha256sum < "/packages/beam-linux-$arch"`, "sha256sum < /usr/bin/beam", `[[ $release_sum == "$installed_sum" ]]`)
+	verify := strings.Index(check, "sha256sum -c /verify/SHA256SUMS")
+	if verify < 0 || verify > strings.Index(check, "rpm -U") || verify > strings.Index(check, "dpkg -i") {
+		t.Error("check both package digests before installing either package")
+	}
+	ciWorkflowExcludes(t, "package checks", check, "beam setup", "install.sh", "sudo", "--nodigest", "--nodeps", "--nogpgcheck")
 }
 
 // This exercises the actual release build/check script without downloading a
 // packager, running Docker or installing anything on the test host.
 func TestLinuxPackageBuildRefusesFailedChecks(t *testing.T) {
+	shebang := linuxPackageMockShebang(t)
 	const all = "deb\nrpm\nubuntu:24.04\ndebian:stable\nfedora:latest\n"
 	for _, tc := range []struct {
 		failure, calls string
@@ -110,17 +129,19 @@ func TestLinuxPackageBuildRefusesFailedChecks(t *testing.T) {
 		t.Run(tc.failure, func(t *testing.T) {
 			dir := t.TempDir()
 			write := func(name, body string) {
-				testFile(t, filepath.Join(dir, name), "#!/bin/bash\nset -eu\n"+body, 0700)
+				testFile(t, filepath.Join(dir, name), shebang+"set -eu\n"+body, 0700)
 			}
 			write("beam-linux-amd64", `[[ $1 == version && $BEAM_NO_DISCOVERY == 1 ]]
 [[ ${0##*/} == beam ]]
 echo 'Beam v0.13.0'`)
 			write("uname", "echo x86_64")
 			write("git", "echo 1700000000")
+			if _, err := exec.LookPath("sha256sum"); err != nil {
+				write("sha256sum", `exec shasum -a 256 "$@"`)
+			}
 			write("go", `if [[ $1 == install ]]; then
     cat > "$GOBIN/nfpm" <<'NFPM'
-#!/bin/bash
-set -eu
+`+shebang+`set -eu
 [[ $1 == package && $2 == --config && $4 == --packager && $6 == --target ]]
 echo "$5" >> "$FIXTURE/calls"
 [[ $5 != "$FAILURE" ]]
@@ -133,6 +154,9 @@ else
 fi`)
 			write("docker", `[[ $1 == run && $2 == --rm && $3 == --init && $4 == --network && $5 == none ]]
 [[ $7 == *,dst=/packages,readonly && $9 == *,dst=/verify,readonly ]]
+verify=${9#*,src=}
+verify=${verify%,dst=/verify,readonly}
+[[ -s $verify/SHA256SUMS ]]
 echo "${10}" >> "$FIXTURE/calls"
 [[ ${10} != "$FAILURE" ]]`)
 			env := append(os.Environ(), "PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"), "RUNNER_TEMP="+dir, "FIXTURE="+dir, "FAILURE="+tc.failure)

@@ -4,6 +4,7 @@ set -euo pipefail
 [[ -e /.dockerenv || -e /run/.containerenv ]]
 tag=$1 arch=$2 format=$3
 package="/packages/beam-linux-$arch.$format"
+(cd /packages && sha256sum -c /verify/SHA256SUMS)
 case "$format" in
     deb)
         dpkg -i "$package"
@@ -13,7 +14,10 @@ case "$format" in
         [[ -z $(dpkg-query -W -f='${Depends}' beam-tv) ]]
         ;;
     rpm)
-        rpm -i "$package"
+        # The release package is unsigned. RPM 6 requires a signature by
+        # default; check the artifact SHA-256 above and keep RPM digest and
+        # dependency checks enabled for this one package.
+        rpm -U --nosignature "$package"
         case "$arch" in amd64) rpm_arch=x86_64 ;; arm64) rpm_arch=aarch64 ;; *) exit 1 ;; esac
         [[ $(rpm -q --qf '%{ARCH}' beam-tv) == "$rpm_arch" ]]
         recommends=$(rpm -q --recommends beam-tv)
