@@ -1131,6 +1131,49 @@ func TestActiveStandbyTellsForegroundAppSubscribers(t *testing.T) {
 		}
 		heard(t, c, "app "+first, "power Active")
 	})
+	// A repeat changes nothing, and says nothing
+	t.Run("set Active Standby again", func(t *testing.T) {
+		s := tvOn(t)
+		c := dial(t, s)
+		if err := s.Set(map[string]any{"power": activeStandby}); err != nil {
+			t.Fatal(err)
+		}
+		subscribeTo(t, c, "app", foregroundApp)
+		subscribeTo(t, c, "power", powerState)
+		if err := s.Set(map[string]any{"power": activeStandby}); err != nil {
+			t.Fatal(err)
+		}
+		heard(t, c)
+		if power := s.State().Power; power != activeStandby {
+			t.Errorf("power %q", power)
+		}
+	})
+	// The screen requests out of standby name the app again too, before the power, as a wake
+	// does; no real TV was captured doing this.
+	t.Run("screen requests", func(t *testing.T) {
+		s := tvOn(t)
+		first := s.State().App
+		c := dial(t, s)
+		subscribeTo(t, c, "app", foregroundApp)
+		subscribeTo(t, c, "power", powerState)
+		for verb, power := range map[string]string{"turnOnScreen": active, "turnOffScreen": screenOff} {
+			if err := s.Set(map[string]any{"power": activeStandby}); err != nil {
+				t.Fatal(err)
+			}
+			heard(t, c, "power Active Standby", "app ")
+			c.Send(request("com.webos.service.tvpower/power/"+verb, `{"standbyMode": "active"}`))
+			heard(t, c, "app "+first, "power "+power, "reply")
+			if err := s.Set(map[string]any{"power": active}); err != nil {
+				t.Fatal(err)
+			}
+			if power == screenOff {
+				heard(t, c, "power Active")
+			}
+		}
+		// Out of standby, they say the power only, as before
+		c.Send(request("com.webos.service.tvpower/power/turnOffScreen", `{"standbyMode": "active"}`))
+		heard(t, c, "power Screen Off", "reply")
+	})
 }
 
 func subscribeTo(t *testing.T, c *ws.Conn, id, uri string) {
@@ -1139,11 +1182,15 @@ func subscribeTo(t *testing.T, c *ws.Conn, id, uri string) {
 	hear(t, c, `"subscribed"`)
 }
 
-// heard reads what subscribers were told, in order, as "app <appId>" or "power <state>".
+// heard reads what subscribers were told, in order, as "app <appId>" or "power <state>", or
+// "reply" for the answer to a request; and then that nothing more was said, by a request
+// whose answer comes after all that was.
 func heard(t *testing.T, c *ws.Conn, want ...string) {
 	t.Helper()
+	c.Send(`{"id": "nothing more", "type": "request", "uri": "` + powerState + `"}`)
+	want = append(want, "nothing more")
 	var got []string
-	for range want {
+	for len(got) == 0 || got[len(got)-1] != "nothing more" {
 		msg, err := c.Recv()
 		if err != nil {
 			t.Fatalf("after %q: %v; want %q", got, err, want)
@@ -1160,6 +1207,10 @@ func heard(t *testing.T, c *ws.Conn, want ...string) {
 			t.Fatalf("%q: %v", msg, err)
 		}
 		switch p := m.Payload; {
+		case m.ID == "r":
+			got = append(got, "reply")
+		case m.ID == "nothing more":
+			got = append(got, m.ID)
 		case m.ID == "app" && p.AppID != nil:
 			got = append(got, "app "+*p.AppID)
 		case m.ID == "power" && p.Processing != "":

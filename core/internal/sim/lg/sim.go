@@ -776,19 +776,15 @@ func (s *Sim) set(changes *py.Object) error {
 	if app != "" {
 		s.foreground(app)
 	}
-	switch power {
-	case "":
-	case off:
+	switch {
+	case power == "" || power == s.st.Power: // a repeat changes nothing, and says nothing
+	case power == off:
 		s.turnOff()
 	default:
 		s.wake()
 		// A wake that couldn't listen (a port in use) leaves it off, so a later one tries again
 		if power != "on" && s.st.Power != off && s.st.Power != power {
-			s.st.Power = power
-			s.notify(powerState)
-			if power == activeStandby {
-				s.standby()
-			}
+			s.setPower(power)
 		}
 	}
 	if forget {
@@ -960,14 +956,27 @@ func (s *Sim) standby() {
 	s.notify(foregroundApp)
 }
 
+// setPower moves it between Active, Screen Off and Active Standby, and tells subscribers.
+// Into Active Standby, appId "" comes after the power. Out of it, the app it had comes
+// before the power: a real LG's wake was captured doing that (#632). The screen requests
+// out of standby weren't captured; they do as a wake does.
+func (s *Sim) setPower(power string) {
+	was := s.st.Power
+	s.st.Power = power
+	if was == activeStandby && power != activeStandby {
+		s.notify(foregroundApp)
+	}
+	s.notify(powerState)
+	if power == activeStandby && was != activeStandby {
+		s.notify(foregroundApp)
+	}
+}
+
 // wake turns it on, if it's off or in standby.
 func (s *Sim) wake() {
 	if s.st.Power == activeStandby {
-		s.st.Power = active
 		s.audioReadyAt = time.Now().Add(s.opts.AudioWakeDelay)
-		// A real LG names the app it had again before it says it's Active (#632)
-		s.notify(foregroundApp)
-		s.notify(powerState)
+		s.setPower(active)
 	}
 	if s.st.Power != off || s.closed {
 		return
