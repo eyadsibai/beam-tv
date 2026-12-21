@@ -18,12 +18,32 @@ Choose [Two rooms](https://eyadsibai.github.io/beam-tv/remote-study.html?setup=s
 | [macOS](https://eyadsibai.github.io/beam-tv/remote-study.html?platform=mac) | Open either window from the menu bar. Keep power and volume within reach. | [Menu and windows](remote/macos.png) |
 | [TV app and a separate cast](https://eyadsibai.github.io/beam-tv/remote-study.html?platform=mac&setup=tv) | Use Previous, Play/Pause and Next on the Bedroom TV. Living room keeps playing its own film. | [Plex and Cast](remote/tv-playback.png) |
 | [Standalone Linux](https://eyadsibai.github.io/beam-tv/remote-study.html?platform=linux&setup=switch) | Control Bedroom while Cast stays in Living room, without a bar widget. | [Two windows](remote/linux.png) |
+| [Beam Cast queue](https://eyadsibai.github.io/beam-tv/remote-study.html#cast) and [Mac library](https://eyadsibai.github.io/beam-tv/remote-study.html?platform=mac&view=library#cast) | Add a title from Library. Check that the destination, playback position and previous queue entries stay intact. | [Queue](remote/cast-queue.png) · [Library](remote/cast-library.png) |
+| [Phone Remote](https://eyadsibai.github.io/beam-tv/remote-study.html?platform=phone) and [phone Cast](https://eyadsibai.github.io/beam-tv/remote-study.html?platform=phone&view=cast) | Switch tabs, pause the film, then check the playback strip on Remote. | [Remote](remote/phone-remote.png) · [Cast](remote/phone-cast.png) |
+| [Send to TV](https://eyadsibai.github.io/beam-tv/send-study.html) | Toggle the YouTube start time. In the two-room example, cancel a change of destination without disturbing the cast. | [Toolbar popup](remote/send.png) · [Two rooms](remote/send-switch.png) |
 | [Windows in light mode](https://eyadsibai.github.io/beam-tv/remote-study.html?platform=windows&theme=light) and [dark mode](https://eyadsibai.github.io/beam-tv/remote-study.html?platform=windows&theme=dark&setup=tv) | Minimize Remote and close Cast. Restore both without interrupting playback. | [Windows tray](remote/windows.png) · [Two rooms in dark mode](remote/windows-dark.png) |
 | [Arabic on Omarchy](https://eyadsibai.github.io/beam-tv/remote-study.html?lang=ar) and [on a phone](https://eyadsibai.github.io/beam-tv/remote-study.html?platform=phone&lang=ar) | Reading order changes. Left still moves left. | [Desktop](remote/omarchy-ar.png) · [Phone](remote/phone-ar.png) |
 
 Also try [a speaker with no TV](https://eyadsibai.github.io/beam-tv/remote-study.html?setup=kitchen), [HDMI-CEC](https://eyadsibai.github.io/beam-tv/remote-study.html?setup=desk), [standby](https://eyadsibai.github.io/beam-tv/remote-study.html?setup=bed), [no reply](https://eyadsibai.github.io/beam-tv/remote-study.html?setup=den) and [a lost typing connection](https://eyadsibai.github.io/beam-tv/remote-study.html?setup=edit).
 
 For offline review, download [the single HTML file](../../site/remote-study.html) and open it in a browser. It uses simulated devices, sample artwork and a fixed clock. Some actions only show feedback. The review controls stay in English. The live examples update when the site deploys from main.
+
+## Send to TV in the browser
+
+The [popup study](../../site/send-study.html) revisits [#112](https://github.com/eyadsibai/beam-tv/issues/112) for Chromium and Firefox. Open the HTML file directly or [try the preview online](https://eyadsibai.github.io/beam-tv/send-study.html). It uses invented tabs, local artwork and sample devices. It accepts no credentials. The [installed extension](../../extension/README.md) still has its current interface.
+
+<p align="center">
+  <img src="remote/send.png" width="46%" alt="YouTube video ready to play on Living room at 1:23">
+  <img src="remote/send-switch.png" width="46%" alt="A warning identifies the Living room queue when Bedroom is selected">
+</p>
+
+- **Source.** Show the title and hostname. Keep query parameters, pairing keys and private links out of the UI. Use a local placeholder when artwork is unavailable. Offer the timestamp only when the active YouTube video has a positive position. Preserve the current page, direct link and video context-menu paths.
+- **Destination.** Show the selected room even when only one TV is available. A pinned connection names its TV without a picker. Changing the popup selection alone must leave playback and the system default alone.
+- **Actions.** Play now starts the selected video. Add to queue keeps the current film playing. In [the two-room example](https://eyadsibai.github.io/beam-tv/send-study.html?example=other), the queue belongs to Living room. Select Living room to append, or explicitly confirm replacing that cast in Bedroom. Cancel returns to the chosen video, timestamp and room.
+- **Implementation dependency.** The current [TV list](../../extension/README.md#the-api-it-uses) identifies configured and pinned TVs. It cannot establish which session owns the queue. Require authoritative session information and a server-side check at send time before offering cross-room actions. If ownership changes, ask again. Keep this rule for one-click, context-menu and bookmarklet entry points too.
+- **Recovery.** Show a pairing action when the key is missing or expired. If Beam is offline, explain where to start `beam web`. Block unsupported tabs before sending. Never replay an earlier request automatically after reconnecting. The preview simulates recovery without making a request.
+
+Keep the popup limited to sending media. Queue editing, library search and playback controls stay in [Beam Cast](#what-goes-where). Preserve the existing extension permissions and authenticated request body. Do not add background tab access, remote artwork requests or tab mirroring.
 
 ## Which device gets the command?
 

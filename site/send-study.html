@@ -1,0 +1,274 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<title>Beam · Send to TV design preview</title>
+<style>
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+:root{color-scheme:dark;--ink:#f4f0e7;--muted:#c6c0b7;--line:#39342c;--gold:#fcba43;--wall:#15120f;--raised:#25221e;--mono:ui-monospace,"JetBrains Mono",monospace}
+body{background:#0e0c09;color:var(--ink);margin:0;font:16px/1.5 system-ui,sans-serif}
+body>header,main,footer{width:min(940px,92%);margin:auto}
+header,footer,.row,.button,.source,.pair{display:flex;align-items:center;gap:10px}
+header,footer{justify-content:space-between;flex-wrap:wrap;padding:22px 0}
+header{border-bottom:1px solid var(--line);font:600 20px var(--mono)}
+footer{border-top:1px solid var(--line)}
+main{display:grid;grid-template-columns:1fr 1fr;gap:6%;align-items:center;padding:66px 0;min-height:min(740px,82vh)}
+h1,h2,h3,p{margin:0}
+h1{font-size:clamp(36px,5vw,58px);line-height:1.04;letter-spacing:-.05em;max-width:13ch;text-wrap:balance}
+h1 span,.kicker{color:var(--gold)}
+p,footer,small{color:var(--muted)}
+footer,small,.kicker{font-size:13px}
+.kicker{font:600 12px var(--mono);letter-spacing:.08em;text-transform:uppercase}
+.intro{display:grid;gap:20px;max-width:40ch}
+.intro label{display:grid;gap:7px;font-size:14px;font-weight:600}
+.intro select{background:var(--wall);padding:12px}
+a{color:var(--ink);text-underline-offset:4px;text-decoration-color:var(--gold)}
+button,select{font:inherit;color:inherit;cursor:pointer;background:none;border:none;border-radius:8px}
+select{width:100%;max-width:100%;min-width:0;border:1px solid #625d54}
+button{padding:0}
+button:hover,a:hover{color:var(--gold)}
+:focus-visible{outline:3px solid var(--gold);outline-offset:3px}
+svg{display:block;flex:none}
+.icon{width:19px;height:19px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round}
+#popup{background:var(--wall);border:1px solid #544c42;border-radius:18px;width:min(100%,374px);min-width:0;justify-self:center;padding:19px;font-size:14px}
+.top{justify-content:space-between;margin-bottom:14px}
+h2{font-size:18px;letter-spacing:-.03em}
+.top .icon{color:var(--gold)}
+#options{padding:7px;color:var(--muted)}
+#options:hover{color:var(--ink);background:var(--raised)}
+#options .icon{color:inherit}
+.source{gap:13px;border-bottom:1px solid var(--line);padding-bottom:17px}
+.source strong{display:block;line-height:1.3;font-size:16px;letter-spacing:-.025em;overflow-wrap:anywhere}
+.source small{display:block;margin-top:4px}
+.poster{width:30%;height:61px;border-radius:7px}
+#roomLabel{display:block;margin:17px 0 7px;font-size:13px;color:var(--muted)}
+.destination{background:var(--raised);border-radius:9px;position:relative}
+.destination svg{position:absolute;left:14px;pointer-events:none;color:var(--gold)}
+.destination select{padding:12px 12px 12px 43px;font-weight:600;border-color:#544c42;font-size:15px}
+.destination select:disabled{opacity:1;color:var(--ink);appearance:none}
+option{background:var(--wall)}
+#stamp{justify-content:space-between;cursor:pointer;padding:14px 0 0}
+#stamp b{color:var(--gold);font:600 14px var(--mono)}
+input{appearance:none;cursor:pointer;background:#595247;border-radius:20px;margin:0;width:38px;height:22px;padding:3px}
+input:checked{background:var(--gold)}
+input:before{content:"";display:block;background:white;border-radius:50%;width:16px;height:16px}
+input:checked:before{background:#211910;margin-left:16px}
+.note{font-size:13px;line-height:1.5;margin-top:12px}
+#notice:empty{display:none}
+.pair{margin-top:18px;flex-wrap:wrap}
+.button{justify-content:center;min-height:44px;font-weight:620;gap:7px;background:var(--raised);flex:auto;padding:11px 12px}
+.button:disabled{color:var(--muted);opacity:.5;cursor:default}
+.primary{background:var(--gold);color:#15120f}
+.primary:hover{background:#fbe6b3;color:#0e0c09}
+#response{margin-top:4px}
+#response h3{font-size:19px;margin-bottom:6px;letter-spacing:-.03em}
+#response p{overflow-wrap:anywhere}
+#response .pair{justify-content:center}
+#response button{min-width:110px}
+#secondary{flex:0 1 auto}
+@media(max-width:750px){
+ main{grid-template-columns:minmax(0,1fr);gap:25px;padding:24px 0 36px;min-height:auto}
+ .intro{width:min(100%,374px);justify-self:center;gap:12px}
+ h1{font-size:32px;max-width:none}
+ .intro>p:not(.kicker){font-size:14px}
+ header,footer{padding:14px 0}
+ .intro label{display:flex;align-items:center;white-space:nowrap}
+ .intro select{font-size:13px;padding:10px 6px}
+}
+@media(max-width:360px){#popup{padding:15px}.pair{gap:7px}.button{padding-inline:7px;font-size:13px}}
+</style>
+</head>
+<body>
+<header>
+ <div class="row"><svg aria-hidden="true" width="34" height="34" viewBox="0 0 512 512">
+<rect width="512" height="512" rx="112" fill="#15120F"/>
+  <rect x="4" y="4" width="504" height="504" rx="108" fill="none" stroke="#F4F0E7" stroke-opacity=".1" stroke-width="8"/>
+  <defs>
+    <g id="set">
+      <rect x="152" y="72" width="304" height="188" rx="24"/>
+      <path d="M290 260H318V271H338V284H270V271H290Z"/>
+    </g>
+    <path id="light" d="M104 396 169 94 436 239Z"/>
+    <clipPath id="beam"><use href="#light"/></clipPath>
+  </defs>
+  <use href="#set" fill="#646059"/>
+  <use href="#light" fill="#FCBA43"/>
+  <use href="#set" fill="#634617" clip-path="url(#beam)"/>
+  <rect x="168" y="88" width="272" height="153" rx="8" fill="#FBE6B3"/>
+  <circle cx="304" cy="250" r="4" fill="#FBE6B3"/>
+  <circle cx="104" cy="396" r="64" fill="#15120F"/>
+  <circle cx="104" cy="396" r="44" fill="#F4F0E7"/>
+ </svg>Beam</div>
+ <small>Design preview</small>
+</header>
+<main>
+ <div class="intro">
+  <p class="kicker">Browser extension</p>
+  <h1>From your tab<br>to <span>your TV.</span></h1>
+  <p>Choose a room and play from the current position, or add the video to the queue. Try a different example to see what happens when another TV is playing.</p>
+  <label>Example
+   <select id="example">
+    <option value="youtube">YouTube video</option>
+    <option value="file">Direct video link</option>
+    <option value="pinned">Pinned TV</option>
+    <option value="other">Queue in another room</option>
+    <option value="unpaired">First pairing</option>
+    <option value="expired">Pairing expired</option>
+    <option value="offline">Beam offline</option>
+    <option value="invalid">Unsupported tab</option>
+   </select>
+  </label>
+  <small>Sample data only. This page cannot read your tabs, pair with Beam or contact a TV.</small>
+ </div>
+ <section id="popup" aria-label="Send to TV popup">
+  <div class="row top">
+   <h2 class="row"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 8V4h18v15h-5M3 11a9 9 0 0 1 9 9M3 15a5 5 0 0 1 5 5M3 19h1v1H3z"/></svg>Send to TV</h2>
+   <button id="options" title="Options" aria-label="Options"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 7h4m5 0h9M3 17h9m5 0h4"/><circle cx="9.5" cy="7" r="2.5"/><circle cx="14.5" cy="17" r="2.5"/></svg></button>
+  </div>
+  <div id="ready">
+   <div class="source">
+    <svg class="poster" viewBox="0 0 360 150" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+ <path fill="#f8b75a" d="M0 0h360v150H0z"/><path fill="#ffdc84" d="M0 84Q164 58 360 69V110H0Z"/>
+ <circle cx="216" cy="60" r="34" fill="#fff2c8"/>
+ <path fill="#d98237" d="M0 62l71-12 36 14 22 4 26 16 22-4 15 6 38-11 16 2 27-12 50-6 37-10v58H0Z"/>
+ <path fill="#944326" d="M0 30l54 15 14 20 19 4 30 24 34 7H0ZM360 24l-45 17-8 18-36 13-17 17-26 8h132Z"/>
+ <path fill="#ffce72" d="M0 98h360v52H0z"/><path fill="#fff2c8" d="M183 101h62l-28 3 30 3-44 2 38 3-33 2 56 5h-91l44-4-33-4 37-4z"/>
+ <path fill="#331f1c" d="M0 56l41 22 34 9 15 17 55 13-43 6 31 9 90 14 137-23v27H0ZM360 57l-18 12-17 27-46 10 32 2-33 11-32 3 114 9Z"/>
+ <g stroke="#331f1c" fill="none" stroke-linecap="round" stroke-width="1.7"><path d="M114 36q6 0 9 5 3-6 10-7M141 22q4 0 6 3 2-4 7-5M149 46q4 0 6 3 2-4 7-5"/></g>
+ <g fill="#331f1c"><path d="M174 115h20l-4 3h-12zM183 114v-13l-8 13zM185 105v9h6z"/></g></svg>
+    <div><strong id="title">The Last Crossing</strong><small id="site">youtube.com</small></div>
+   </div>
+   <label id="roomLabel" for="room">Send to</label>
+   <div class="row destination">
+    <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18v13H3zM8 21h8m-4-4v4"/></svg>
+    <select id="room"><option>Living room</option><option>Bedroom</option><option>Studio</option></select>
+   </div>
+   <label class="row" id="stamp"><span>Start at <b>1:23</b></span><input id="from" type="checkbox" role="switch" checked></label>
+   <p class="note" id="notice" role="status"></p>
+   <div class="pair">
+    <button class="button primary" id="now"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path fill="currentColor" d="m6 4 13 8-13 8z"/></svg>Play now</button>
+    <button class="button" id="queue"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6h13M3 12h9M3 18h6m8-5v8m-4-4h8"/></svg>Add to queue</button>
+   </div>
+  </div>
+  <div id="response" hidden>
+   <h3 id="result" tabindex="-1"></h3>
+   <p id="detail"></p>
+   <div class="pair">
+    <button class="button primary" id="primary"></button>
+    <button class="button" id="secondary">Cancel</button>
+   </div>
+  </div>
+ </section>
+</main>
+<footer>
+ <span>Chrome · Edge · Brave · Firefox</span>
+ <a href="https://github.com/eyadsibai/beam-tv/issues/112">Send to TV · #112</a>
+</footer>
+<script>
+'use strict'
+// Isolated sample state. Never accept a real link or pairing key in a preview.
+const byId = id => document.getElementById(id)
+const example = byId('example')
+const room = byId('room')
+const from = byId('from')
+let queueRoom = ''
+let returnFocus
+
+function message(title, detail, action, handler, cancel = false) {
+  byId('ready').hidden = true
+  byId('options').hidden = true
+  byId('result').textContent = title
+  byId('detail').textContent = detail
+  byId('primary').textContent = action
+  byId('primary').onclick = handler
+  byId('secondary').hidden = !cancel
+  byId('response').hidden = false
+  byId('result').focus({preventScroll:true})
+}
+
+function updateTarget() {
+  const elsewhere = queueRoom && queueRoom !== room.value
+  byId('queue').disabled = !!elsewhere
+  byId('notice').textContent = elsewhere
+    ? 'The queue is in ' + queueRoom + '. Select it to add a video. Playing here would stop that cast.'
+    : queueRoom ? 'Active queue · ' + queueRoom : ''
+}
+
+function compose() {
+  byId('response').hidden = true
+  byId('options').hidden = false
+  byId('ready').hidden = false
+  updateTarget()
+  if (returnFocus) returnFocus.focus({preventScroll:true})
+  returnFocus = null
+}
+
+function loadExample() {
+  const key = example.value
+  returnFocus = null
+  queueRoom = key === 'other' ? 'Living room' : ''
+  room.value = key === 'other' || key === 'pinned' ? 'Bedroom' : 'Living room'
+  room.disabled = key === 'pinned'
+  byId('roomLabel').textContent = room.disabled ? 'Pinned by Beam' : 'Send to'
+  byId('stamp').hidden = key === 'file'
+  byId('title').textContent = key === 'file' ? 'crossing.mp4' : 'The Last Crossing'
+  byId('site').textContent = key === 'file' ? 'video.example' : 'youtube.com'
+  from.checked = true
+  if (key === 'unpaired' || key === 'expired') {
+    message(key === 'expired' ? 'Pairing expired' : 'Pair with Beam',
+      'Run beam web and pair in Options with the private link it prints. This preview uses a sample connection.',
+      'Use sample pairing', openSample)
+  } else if (key === 'offline') {
+    message('Beam is offline', 'Start beam web on the paired computer, then try again. Nothing was sent.',
+      'Simulate reconnect', openSample)
+  } else if (key === 'invalid') {
+    message('Choose a video page', 'This browser page cannot be sent. Open an HTTP or HTTPS video link.',
+      'Try sample video', openSample)
+  } else compose()
+}
+
+function openSample() {
+  example.value = 'youtube'
+  loadExample()
+  room.focus({preventScroll:true})
+}
+
+function send(mode) {
+  const target = room.value
+  const position = !byId('stamp').hidden && from.checked ? ' at 1:23' : ' from the beginning'
+  returnFocus = byId(mode)
+  function showReceipt() {
+    const queue = mode === 'queue'
+    message(queue ? 'Added to queue' : 'Sent to ' + target,
+      byId('title').textContent + (queue ? ' · ' + target + ' queue' : '') + ' · Starts' + position + '.',
+      'Reset example', () => { loadExample(); (byId(mode).disabled ? room : byId(mode)).focus({preventScroll:true}) })
+  }
+  if (queueRoom && queueRoom !== target) {
+    if (mode === 'queue') return
+    message('Switch playback?', 'Stop the cast in ' + queueRoom + ' and start this video in ' + target + '?',
+      'Play in ' + target, showReceipt, true)
+  } else showReceipt()
+}
+
+byId('options').onclick = () => {
+  returnFocus = byId('options')
+  message('Paired with Beam', 'The sample connection uses beam web. In the extension, Options also lets you pair again or turn on one-click sending.',
+    'Back to video', compose)
+}
+byId('secondary').onclick = compose
+byId('now').onclick = () => send('now')
+byId('queue').onclick = () => send('queue')
+room.onchange = updateTarget
+example.onchange = loadExample
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && !byId('secondary').hidden && !byId('response').hidden) compose()
+})
+const requested = new URLSearchParams(location.search).get('example')
+if ([...example.options].some(option => option.value === requested)) example.value = requested
+loadExample()
+</script>
+</body>
+</html>

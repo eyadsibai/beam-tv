@@ -344,10 +344,15 @@ const playing=id=>s.cast===id
 const media=()=>samples[s.queue[s.index]]
 const state=id=>s.rooms[id]
 const sample=()=>$('#case').value
-function reset(key=sample()){
+function reset(key=sample(),initialView=''){
  const id=({tv:'bed',bed:'bed',den:'den',desk:'desk',kitchen:'kitchen',studio:'studio',edit:'bed'})[key]||'living'
  const cast=['movie','switch','tv'].includes(key)?'living':''
  s={rooms:structuredClone(devices),panel:key==='switch'?'bed':id,remote:id,cast,dest:cast||id,queue:[0,1,2],index:0,paused:false,pos:1312,library:!cast,lost:key==='edit',first:['install','setup'].includes(key)?key:'',only:key==='kitchen',phoneTab:'remote',open:true,windows:{remote:'open',cast:'open'}}
+ // Open the same Cast tab shown in the README. Other setups keep their own defaults.
+ if(key==='movie'&&(initialView==='cast'||initialView==='library')){
+  s.library=initialView==='library'
+  if(platform==='phone')s.phoneTab='cast'
+ }
  if(key==='switch'&&['linux','phone'].includes(platform))s.remote='bed'
  s.rooms.bed.off=key==='bed'
  s.rooms.living.blank=key==='dark'
@@ -871,7 +876,7 @@ platform = initialPlatform
 winDark = initialDark
 if (Object.hasOwn(cases, params.get('setup'))) $('#case').value = params.get('setup')
 ar = params.get('lang') === 'ar'
-reset()
+reset(sample(),params.get('view'))
 
 </script>
 </html>

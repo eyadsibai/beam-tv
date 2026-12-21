@@ -17,7 +17,7 @@
   <a href="https://eyadsibai.github.io/beam-tv/#demo"><strong>Demo</strong></a> ·
   <a href="#install">Install</a> ·
   <a href="#will-it-work-with-my-tv">TVs</a> ·
-  <a href="#what-it-does">Tour</a> ·
+  <a href="#design-preview">Design</a> ·
   <a href="#learn-more">Docs</a> ·
   <a href="#roadmap">Roadmap</a>
 </p>
@@ -27,6 +27,20 @@
   <a href="https://github.com/eyadsibai/beam-tv/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/eyadsibai/beam-tv/ci.yml?branch=main&label=CI&labelColor=15120F" alt="CI status on main"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-FCBA43?labelColor=15120F" alt="MIT license"></a>
 </p>
+
+## Design preview
+
+In the **v0.12 preview**, the Omarchy panel and Mac menu bar put Previous, Play/Pause and Next beside the title. The Windows tray is a [future concept](#roadmap). These previews use simulated devices.
+
+<p align="center">
+  <a href="docs/design/remote/omarchy-panel.png"><img src="docs/design/remote/omarchy-panel.png" width="29%" alt="Omarchy preview with The Last Crossing playing in Living room and volume routed to Sonos Arc"></a>
+  <a href="docs/design/remote/mac-menu.png"><img src="docs/design/remote/mac-menu.png" width="35%" alt="Mac menu preview with Plex playing on the Bedroom TV and previous, pause and next controls"></a>
+  <a href="docs/design/remote/windows-tray.png"><img src="docs/design/remote/windows-tray.png" width="31%" alt="Windows concept showing the tray flyout with playback, volume and the two window shortcuts"></a>
+  <br>
+  <sub>Try <a href="https://eyadsibai.github.io/beam-tv/remote-study.html">Omarchy</a> · <a href="https://eyadsibai.github.io/beam-tv/remote-study.html?platform=mac&amp;setup=tv">macOS</a> · <a href="https://eyadsibai.github.io/beam-tv/remote-study.html?platform=windows&amp;theme=light">Windows tray concept</a></sub>
+</p>
+
+[Remote](#a-full-remote-driven-by-your-keyboard) · [Beam Cast](#cast-files-and-links-subtitles-included) · [Browser extension](#send-a-video-from-your-browser) · [Try the controls](https://eyadsibai.github.io/beam-tv/remote-study.html)
 
 ## Install
 
@@ -152,11 +166,11 @@ Beam has been tested on a physical LG webOS TV with an Intel Arc laptop running 
 Open the remote from the [Omarchy bar](docs/omarchy-and-mac.md#on-the-omarchy-bar), the [Mac menu bar](docs/omarchy-and-mac.md#on-a-mac-the-menu-bar-app) or a terminal with `beam remote`. Use the arrows to move, <kbd>Enter</kbd> to select and <kbd>?</kbd> for shortcuts.
 
 <p align="center">
-  <a href="site/img/remote-still.png"><img src="site/img/remote-still.png" width="28%" alt="Omarchy remote with touchpad, apps and navigation ring"></a>
-  <a href="assets/mac-remote.png"><img src="assets/mac-remote.png" width="31%" alt="Mac remote with scenes, YouTube search and playback controls"></a>
-  <a href="assets/web-remote.png"><img src="assets/web-remote.png" width="22%" alt="Phone remote with a TV picker, volume and navigation keys"></a>
+  <a href="docs/design/remote/linux-remote.png"><img src="docs/design/remote/linux-remote.png" width="33%" alt="Linux Remote preview with a navigation ring and dedicated power, volume, Apps, Type and Cast buttons"></a>
+  <a href="docs/design/remote/mac-remote.png"><img src="docs/design/remote/mac-remote.png" width="33%" alt="Mac Remote preview with a playback strip above the navigation ring"></a>
+  <a href="docs/design/remote/phone-remote.png"><img src="docs/design/remote/phone-remote.png" width="29%" alt="Phone Remote preview with Remote and Cast tabs above the controls"></a>
   <br>
-  <sub><a href="docs/omarchy-and-mac.md#on-the-omarchy-bar">Omarchy</a> · <a href="docs/omarchy-and-mac.md#on-a-mac-the-menu-bar-app">macOS</a> · <a href="docs/using-beam.md#from-your-phone">Phone</a></sub>
+  <sub>v0.12 preview · <a href="https://eyadsibai.github.io/beam-tv/remote-study.html?platform=linux#remote">Linux</a> · <a href="https://eyadsibai.github.io/beam-tv/remote-study.html?platform=mac#remote">macOS</a> · <a href="https://eyadsibai.github.io/beam-tv/remote-study.html?platform=phone">Phone</a> · <a href="https://eyadsibai.github.io/beam-tv/remote-study.html?platform=phone&amp;lang=ar">العربية</a></sub>
 </p>
 
 - **Type a search.** Use a real keyboard on LG and Android TV. The touchpad moves the pointer on LG and moves focus on Android TV.
@@ -165,7 +179,15 @@ Open the remote from the [Omarchy bar](docs/omarchy-and-mac.md#on-the-omarchy-ba
 - **Set a sleep timer.** `beam tv off --in 45m` keeps counting after you close the terminal. Cancel it from the bar or your phone.
 
 <details>
-<summary><strong>Watch the Omarchy remote and explore more shortcuts</strong></summary>
+<summary><strong>Current release · Compare the three remotes, watch the recording and see more shortcuts</strong></summary>
+
+<p align="center">
+  <a href="site/img/remote-still.png"><img src="site/img/remote-still.png" width="28%" alt="Omarchy remote with touchpad, apps and navigation ring"></a>
+  <a href="assets/mac-remote.png"><img src="assets/mac-remote.png" width="31%" alt="Mac remote with scenes, YouTube search and playback controls"></a>
+  <a href="assets/web-remote.png"><img src="assets/web-remote.png" width="22%" alt="Phone remote with a TV picker, volume and navigation keys"></a>
+  <br>
+  <sub><a href="docs/omarchy-and-mac.md#on-the-omarchy-bar">Omarchy</a> · <a href="docs/omarchy-and-mac.md#on-a-mac-the-menu-bar-app">macOS</a> · <a href="docs/using-beam.md#from-your-phone">Phone</a></sub>
+</p>
 
 <p align="center">
   <img src="assets/remote.gif" width="300" alt="The Omarchy remote switches to the touchpad and shows its keyboard shortcuts">
@@ -187,10 +209,25 @@ beam cast ~/Videos/movie.mkv
 ```
 
 <p align="center">
+  <a href="docs/design/remote/cast-queue.png"><img src="docs/design/remote/cast-queue.png" width="34%" alt="Beam Cast preview on Omarchy with the playing destination, seek bar and three videos in the queue"></a>
+  <a href="docs/design/remote/cast-library.png"><img src="docs/design/remote/cast-library.png" width="31%" alt="Beam Cast library preview on macOS with a plus button to queue each title"></a>
+  <a href="docs/design/remote/phone-cast.png"><img src="docs/design/remote/phone-cast.png" width="30%" alt="Phone Cast preview with timeline and queue for Living room"></a>
+  <br>
+  <sub>Beam Cast · v0.12 preview · <a href="https://eyadsibai.github.io/beam-tv/remote-study.html#cast">Omarchy queue</a> · <a href="https://eyadsibai.github.io/beam-tv/remote-study.html?platform=mac&amp;view=library#cast">Mac library</a> · <a href="https://eyadsibai.github.io/beam-tv/remote-study.html?platform=phone&amp;view=cast">Phone</a></sub>
+</p>
+
+In the preview, the film stays in Living room while you use Remote in Bedroom. [Try two rooms](https://eyadsibai.github.io/beam-tv/remote-study.html?platform=linux&setup=switch) and pause the film from Cast.
+
+<details>
+<summary><strong>Current release · Beam Cast on Omarchy and macOS</strong></summary>
+
+<p align="center">
   <a href="assets/omarchy-cast.png"><img src="assets/omarchy-cast.png" width="680" alt="Cast on Omarchy with the library, current video, timeline and queue"></a>
   <br>
   <sub>Cast on Omarchy · <a href="assets/mac-cast.png">See Cast on macOS</a></sub>
 </p>
+
+</details>
 
 **On one TV**, use `beam cast pause`, `beam cast next` or `beam seek 0:30`. Beam reads embedded subtitles and `.srt` files, and can convert video as it streams. Use `--transcode` to force conversion.
 
@@ -200,8 +237,17 @@ beam cast ~/Videos/movie.mkv
 
 Pair the [Send to TV extension](extension/README.md) with `beam web` in Chrome, Edge, Brave or Firefox. Choose a TV and play the current page or add it to the queue. On YouTube, you can start at the current timestamp. Other browsers can use the [bookmarklet](extension/README.md#the-bookmarklet).
 
+<p align="center">
+  <a href="docs/design/remote/send.png"><img src="docs/design/remote/send.png" width="49%" alt="Proposed Send to TV popup with a YouTube video starting at 1:23 in Living room"></a>
+  <a href="docs/design/remote/send-switch.png"><img src="docs/design/remote/send-switch.png" width="43%" alt="Bedroom selected while the queue is in Living room. Adding to the wrong queue is disabled."></a>
+  <br>
+  <sub>Extension design preview · <a href="https://eyadsibai.github.io/beam-tv/send-study.html">YouTube timestamp</a> · <a href="https://eyadsibai.github.io/beam-tv/send-study.html?example=other">Two rooms</a></sub>
+</p>
+
+The [proposed popup](docs/design/remote-controls.md#send-to-tv-in-the-browser) shows where a video will play. If another room owns the queue, it asks before stopping that cast.
+
 <details>
-<summary><strong>See the extension popup and casting requirements</strong></summary>
+<summary><strong>Current release · See the extension popup and casting requirements</strong></summary>
 
 <p align="center">
   <img src="site/img/extension.png" width="340" alt="Send to TV with a sample video, destination, start time and queue option">
@@ -236,11 +282,11 @@ Run **`beam movie`** to wake the TV, wait for it to respond, set the volume and 
 
 ## Roadmap
 
-**v0.12 design preview** · The proposed panel puts Previous, Play/Pause and Next beside the selected device. Remote handles navigation and typing. Cast keeps its own queue and destination so you can change rooms without moving a film.
+**v0.12** · The [implementation plan](docs/design/remote-controls.md#implementation-order) starts with device selection, then covers the panel, Remote and Beam Cast. The [acceptance checks](docs/design/remote-controls.md#acceptance-checks) include two-room playback, keyboard navigation and Arabic layouts.
 
-[Try the simulated controls](https://eyadsibai.github.io/beam-tv/remote-study.html) · [Read the design](docs/design/remote-controls.md) · [Implementation order](docs/design/remote-controls.md#implementation-order) · [Milestones](https://github.com/eyadsibai/beam-tv/milestones)
+[Try the simulated controls](https://eyadsibai.github.io/beam-tv/remote-study.html) · [Read the design](docs/design/remote-controls.md) · [Milestones](https://github.com/eyadsibai/beam-tv/milestones)
 
-The [Windows tray preview](docs/design/remote-controls.md#windows-tray-preview) explores a future port. [Windows support](https://github.com/eyadsibai/beam-tv/issues/24) is still open.
+The [Windows tray preview](docs/design/remote-controls.md#windows-tray-preview) explores a future port. See the tray, Remote and Beam Cast in [light](docs/design/remote/windows.png) or [dark mode](docs/design/remote/windows-dark.png). Track [Windows support in #24](https://github.com/eyadsibai/beam-tv/issues/24).
 
 ## Learn more
 

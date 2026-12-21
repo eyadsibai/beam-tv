@@ -4,7 +4,7 @@ Send the page you're on to the TV in one click: a YouTube video, any of the [sit
 
 It talks to [`beam web`](../docs/using-beam.md#from-your-phone), which runs on the computer that runs Beam, so start that first. The browser can be on that computer or any other on the same Wi-Fi.
 
-For planned changes to the destination shown for Play and Queue, see the [v0.12 remote design](../docs/design/remote-controls.md#keep-the-clients-native).
+**Design preview** · [Try the proposed popup](https://eyadsibai.github.io/beam-tv/send-study.html) or [see the two-room example](../docs/design/remote-controls.md#send-to-tv-in-the-browser). The preview uses sample data. The instructions below are for the current extension.
 
 ## Install (Firefox, Chrome, Edge, Brave)
 

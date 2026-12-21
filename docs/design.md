@@ -118,12 +118,13 @@ magick -size 1024x1024 xc:none /tmp/logo-824.png -geometry +100+100 -composite -
 
 ## The README
 
-The [README](../README.md) opens with the same illustrated TV, wordmark and headline as the website. Its banner links to the demo. Keep the install choices and the short device guide near the top. Put the complete comparison and optional walkthroughs under descriptive summaries. Keep planned controls in Roadmap, separate from screenshots of the released apps.
+The [README](../README.md) opens with the same illustrated TV, wordmark and headline as the website. Its banner links to the demo. Keep Install in the first navigation row. Show the proposed controls in labelled galleries, with links to the matching interactive examples. Keep the released screenshots under **Current release** and identify Windows as a future concept.
 
 - Use the [wide banner](../assets/readme.png) by default and the [stacked version](../assets/readme-mobile.png) at 600px and below. GitHub strips inline CSS. Use a `picture` element and keep the name and tagline in the image’s alternative text.
 - Badges use `labelColor=15120F` (`--wall`) and the accent `FCBA43` as their colour. shields.io sets dark text on the amber by itself.
 - A badge that reports a state keeps the state's own colour. The CI badge sets only `labelColor`, so it is still green when the tests pass and red when they don't.
-- Screenshots keep the colours of the app they show. Give the three remotes proportional widths so they fit in one row on phones. Link each picture to its full-size image and put the setup links in the caption.
+- Screenshots keep the colours of the app they show. Give the three remotes proportional widths so they fit in one row on phones. Link each picture to its full-size image and put the platform links in the caption.
+- To refresh the galleries, open the examples in the [control reference](design/remote-controls.md#try-the-design) at 1400px wide and 2× pixel density. Capture the panel including its bar (`.panel`), the Remote (`.remote.unit`), Beam Cast (`.cast.unit`) or the phone (`.mobile.unit`). Use the Mac TV playlist for the menu, the Mac Library for Cast and the default film for the others. In [Send to TV](../site/send-study.html) capture `#popup` for YouTube and for the other room. Keep captions and target names consistent with the captures.
 
 <details>
 <summary>Refresh the README banners from the site</summary>
