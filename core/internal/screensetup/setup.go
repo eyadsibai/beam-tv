@@ -146,7 +146,7 @@ func (s *Setup) steps(ctx context.Context) error {
 		return err
 	}
 	if kind == "lg" {
-		if err := s.checkTimer(ctx, name); err != nil {
+		if err := s.checkTimer(ctx, name, s.yes); err != nil {
 			return err
 		}
 	}
@@ -180,8 +180,7 @@ func (s *Setup) checkLogin() {
 func (s *Setup) checkMoonlight(ctx context.Context, name, kind string) error {
 	const title = "moonlight on the TV"
 	want := moonlight[kind]
-	install := "install it from the Homebrew Channel (https://repo.webosbrew.org/apps/com.limelight.webos/), " +
-		"or with webOS Dev Manager: beam devmode gui"
+	install := "install it with: beam devmode install moonlight"
 	if kind == "androidtv" {
 		install = "install Moonlight Game Streaming from Google Play on the TV"
 		if !config.FlagOn(s.TV.Value("adb")) {
@@ -222,9 +221,16 @@ func systemctl(ctx context.Context, args ...string) (string, bool, error) {
 	return lastLine(string(out)), err == nil, ctx.Err()
 }
 
+// OfferRenewal reuses the screen guide's timer setup for a detected Developer
+// Mode session, with the caller's consent policy.
+func OfferRenewal(ctx context.Context, name, units string, out io.Writer, consent func(context.Context, string) (bool, error)) error {
+	s := &Setup{Units: units, Out: out}
+	return s.checkTimer(ctx, name, consent)
+}
+
 // checkTimer is about the weekly renewal of an LG TV's Developer Mode, a systemd user timer:
 // turned on here after a yes.
-func (s *Setup) checkTimer(ctx context.Context, name string) error {
+func (s *Setup) checkTimer(ctx context.Context, name string, consent func(context.Context, string) (bool, error)) error {
 	const title, enable = "renewal timer", "systemctl --user enable --now " + timer
 	const goesAway = "so Developer Mode, and Moonlight with it, goes away after 1000 hours"
 	if !doctor.Installed("systemctl") {
@@ -237,7 +243,7 @@ func (s *Setup) checkTimer(ctx context.Context, name string) error {
 	}
 	switch {
 	case on && slices.Contains([]string{"enabled", "enabled-runtime", "static", "linked", "alias"}, state):
-		return s.startTimer(ctx, title)
+		return s.startTimer(ctx, title, consent)
 	case state == "masked":
 		s.add(doctor.Warn, title, timer+" is masked", "systemctl --user unmask "+timer+" && "+enable)
 		return nil
@@ -256,7 +262,7 @@ func (s *Setup) checkTimer(ctx context.Context, name string) error {
 			"beam -t "+name+" devmode fetch, then: "+enable)
 		return nil
 	}
-	if yes, err := s.yes(ctx, "turn on the weekly renewal timer ("+enable+")?"); err != nil {
+	if yes, err := consent(ctx, "turn on the weekly renewal timer ("+enable+")?"); err != nil {
 		return err
 	} else if !yes {
 		s.add(doctor.Warn, title, "off, "+goesAway, enable)
@@ -272,7 +278,7 @@ func (s *Setup) checkTimer(ctx context.Context, name string) error {
 
 // startTimer is for a timer that's enabled, which isn't running: one enabled without --now, or
 // stopped since, renews nothing.
-func (s *Setup) startTimer(ctx context.Context, title string) error {
+func (s *Setup) startTimer(ctx context.Context, title string, consent func(context.Context, string) (bool, error)) error {
 	const start = "systemctl --user start " + timer
 	if _, active, err := systemctl(ctx, "is-active", "-q", timer); err != nil {
 		return err
@@ -280,7 +286,7 @@ func (s *Setup) startTimer(ctx context.Context, title string) error {
 		s.add(doctor.OK, title, timer+" renews Developer Mode weekly", "")
 		return nil
 	}
-	if yes, err := s.yes(ctx, "the renewal timer is enabled but stopped; start it ("+start+")?"); err != nil {
+	if yes, err := consent(ctx, "the renewal timer is enabled but stopped; start it ("+start+")?"); err != nil {
 		return err
 	} else if !yes {
 		s.add(doctor.Warn, title, "enabled but stopped, so it renews nothing until the next login", start)

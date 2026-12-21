@@ -380,7 +380,7 @@ beam <tv> <command>         the same, naming the TV first: beam bedroom vol 20 (
                             of its name does, when no other TV's starts the same: beam bed off)
 
 beam version | --version   installed Beam version
-beam setup [ip]             find the TVs and speakers on the network, pair, name and save them
+beam setup [ip] [--yes]     find, pair, name and save TVs and speakers; --yes accepts the LG renewal timer offer
 beam settings migrate [--print]  convert the former plain config (v0.11.0 only)
 beam tvs | speakers         what's set up (* marks the TV commands go to)
 beam tvs [--json]           machine-readable list; beam speakers also accepts --json
@@ -446,6 +446,8 @@ beam headless [on|off|toggle]
                             toggle just the virtual Hyprland `TV` monitor
 beam devmode [renew|status|fetch|set <tok>|gui]
                             LG Developer Mode session renewal & webOS Dev Manager
+beam devmode install moonlight
+                            install verified Moonlight over LG Developer Mode SSH
 beam wait-tv [secs]         wait until the TV answers (default 40s)
 beam firewall [remove]      let the TV reach this machine for casting (asks for sudo)
 beam <scene>                run ~/.config/beam/scenes/<scene> (one beam command per line)

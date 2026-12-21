@@ -85,7 +85,7 @@ func TestAllHelpPreservesPreviousGuidance(t *testing.T) {
 func TestHelpTopics(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct{ topic, detail string }{
-		{"version", "--version"}, {"setup", "beam setup"}, {"tvs", "--json"}, {"speakers", "--json"},
+		{"version", "--version"}, {"setup", "beam setup"}, {"setup", "--yes"}, {"tvs", "--json"}, {"speakers", "--json"},
 		{"use", "<tv>"}, {"link", "none"}, {"forget", "pairing key"}, {"discover", "--json"},
 		{"adapters", "--json"}, {"status", "--json"}, {"doctor", "--json"}, {"logs", "--bundle"},
 		{"log", "--stdin"}, {"on", "Wake-on-LAN"}, {"off", "Wake-on-LAN"}, {"tv", "beam tv"},
@@ -96,7 +96,7 @@ func TestHelpTopics(t *testing.T) {
 		{"peek", "mpv"}, {"pair", "pair with the TV"}, {"sonos", "relative_volume"}, {"vol", "up|down"},
 		{"volume", "up|down"}, {"mute", "linked speaker"}, {"unmute", "linked speaker"}, {"remote", "arrows"}, {"pipe", "JSON lines"},
 		{"cast", "--transcode"}, {"seek", "M:SS"}, {"videos", "JSON"}, {"gui", "caster"},
-		{"library", "--api-key"}, {"screen", "--mode"}, {"headless", "--mode"}, {"devmode", "--quiet"},
+		{"library", "--api-key"}, {"screen", "--mode"}, {"headless", "--mode"}, {"devmode", "--quiet"}, {"devmode", "install moonlight"},
 		{"wait-tv", "seconds"}, {"firewall", "remove"}, {"scenes", "scenes"}, {"mpris", "MPRIS"},
 		{"menu", "print"}, {"web", "--new-token"}, {"mcp", "MCP"}, {"settings", "--print"},
 		{"help", "beam help all"},

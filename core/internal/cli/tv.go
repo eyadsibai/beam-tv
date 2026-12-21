@@ -562,6 +562,8 @@ TV's volume, beam vol the speaker's). On an LG webOS TV:
   beam tv cast <file|url>...     play videos on the TV (beam cast)
   beam tv devmode [renew|status|fetch|set <tok>|gui]
                                  keep LG Developer Mode's timer alive (for Moonlight)
+  beam tv devmode install moonlight
+                                 install verified Moonlight over Developer Mode SSH
   beam tv pair                   (re)pair; accept the prompt on the TV
   beam tv host                   print the TV's address
 

@@ -44,7 +44,7 @@ The Homebrew formula, the AUR package and the Nix flake install the same require
 | `sunshine`, `hyprctl`, `pactl` | optional: the TV as a wireless screen (Linux) | `sunshine`, `hyprland` | — | — |
 | `ufw` | optional: `beam firewall` | `ufw` | — | — |
 | `mpv` | optional: `beam peek`, watching the TV's screen | `mpv` | `mpv` | — |
-| `ssh` | optional: `beam devmode fetch` reads LG Developer Mode's token | `openssh` | built in | — |
+| `ssh` | optional: `beam devmode fetch` reads LG Developer Mode's token, `beam devmode install moonlight` installs Moonlight | `openssh` | built in | — |
 | `qrencode` | optional: the QR code `beam web` shows | `qrencode` | `qrencode` | — |
 | `sonos` (soco-cli) | optional: `beam sonos` commands beyond volume, mute and playback | `soco-cli` | — | — |
 

@@ -94,7 +94,7 @@ These change more than the TV in front of the user, need a person, or can't be u
 - `beam use NAME`, `beam link NAME`: change the saved default TV or speaker. For a one-off, use `-t` / `-s` instead.
 - `beam screen on|off|extend|mirror`: adds or removes a monitor and moves audio on the user's desktop.
 - `beam close APP` (or `beam tv close APP`): stops an app on an Android TV, losing its place.
-- `beam menu install|remove`, `beam devmode set`: change the desktop or the TV's developer settings.
+- `beam menu install|remove`, `beam devmode set`, `beam devmode install moonlight`: change the desktop or the TV's developer settings and apps. The Moonlight installer needs the TV’s existing authorized Developer Mode SSH key and verifies the downloaded IPK. `beam setup --yes` accepts the renewal timer offer.
 - `beam tv off` when the user didn't ask for it, e.g. while tidying up after a scene.
 - A scene you haven't read. A scene is a file of `beam` commands (`~/.config/beam/scenes/NAME`): read it before running it, and any scene it runs in turn (a line that's just a scene's name), and if any of them holds a command on this list, ask first.
 

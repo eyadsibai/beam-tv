@@ -17,7 +17,7 @@ var helpText string
 //go:embed help-all.txt
 var allHelpText string
 
-const devmodeUsage = "usage: beam devmode [renew [--quiet] | status | fetch | set <token> | gui]"
+const devmodeUsage = "usage: beam devmode [renew [--quiet] | status | fetch | set <token> | gui | install moonlight]"
 
 func (b *beam) help() int {
 	fmt.Fprint(b.stdout, helpText)

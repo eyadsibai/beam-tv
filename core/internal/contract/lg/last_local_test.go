@@ -135,7 +135,7 @@ func TestLGLocal_DevModeBadUsage(t *testing.T) {
 	for _, args := range [][]string{{"tv", "devmode", "set"}, {"tv", "devmode", "set", strings.Repeat("a", 10), strings.Repeat("b", 10)}} {
 		h.Home.Beam(args...).Want(1, "", "lgtv: usage: beam tv devmode set <sessionToken>\n")
 	}
-	h.Home.Beam("tv", "devmode", "frob").Want(1, "", "lgtv: usage: beam tv devmode [renew [--quiet] | status | fetch | set <token> | gui]\n")
+	h.Home.Beam("tv", "devmode", "frob").Want(1, "", "lgtv: usage: beam tv devmode [renew [--quiet] | status | fetch | set <token> | gui | install moonlight]\n")
 	if _, err := os.Stat(h.Path(screenDevTokenFile("living"))); !os.IsNotExist(err) {
 		t.Errorf("invalid token was saved: %v", err)
 	}

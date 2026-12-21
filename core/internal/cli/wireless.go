@@ -372,7 +372,7 @@ func (t lgScreen) Open(ctx context.Context, host string, app int) (open, into bo
 		return s.Launch(ctx, device.App{ID: t.App(), Name: "Moonlight"}, params)
 	})
 	if err != nil {
-		return false, false, []string{"Install Moonlight on the TV with 'beam devmode gui', then pair once: beam screen pair " +
+		return false, false, []string{"Install Moonlight on the TV with 'beam devmode install moonlight', then pair once: beam screen pair " +
 			"(beam screen setup checks it all)"}
 	}
 	return true, true, nil

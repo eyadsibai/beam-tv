@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -22,6 +23,7 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/dlna"
 	"github.com/eyadsibai/beam-tv/core/internal/drivers/samsung"
 	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/beam-tv/core/internal/screensetup"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/discover"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/pair"
@@ -34,7 +36,7 @@ import (
 // What a device calls itself comes from the network. It's printed only as discover.Clean leaves
 // it, saved only as config.Slug makes a name of it, and never in a command.
 
-const setupHelp = `beam setup [ip]   find the TVs and speakers on this network, pair them, name them, save them
+const setupHelp = `beam setup [ip] [--yes]   find the TVs and speakers on this network, pair them, name them, save them
 
 Finds LG webOS, Samsung Tizen and Android/Google TVs (full control), Chromecasts and Nest
 displays (Google Cast), any other DLNA TV (casting only), and speakers: Sonos, Denon/Marantz
@@ -44,6 +46,8 @@ over HDMI-CEC. Set up one TV or all of them; run it again any time to add anothe
 found? The TV must be on and on the same network as this machine
 (not a guest network); you can also give its address: beam setup 192.168.1.20, even when
 it's on another network of your home that this machine can reach
+For an LG with a saved, valid Developer Mode token, offers the weekly renewal timer.
+--yes accepts that offer without prompting.
 On Omarchy, without Beam's bar widget, it then offers to put it on the bar (asks first).
 `
 
@@ -63,14 +67,22 @@ var errNobody = errors.New("stopped: no answer (the input ended)")
 // setup is beam setup [ip]: its exit code.
 func (b *beam) setup(ctx context.Context, args []string) int {
 	want := ""
-	if len(args) > 0 {
+	renewYes := false
+	for _, arg := range args {
+		if arg == "--yes" {
+			renewYes = true
+			continue
+		}
+		if want != "" {
+			return b.die("usage: beam setup [ip] [--yes]")
+		}
 		var err error
-		if want, err = wanted(args[0]); err != nil {
+		if want, err = wanted(arg); err != nil {
 			return b.die(err.Error())
 		}
 	}
 	return b.withSetupUndo(ctx, func(ctx context.Context) int {
-		err := b.setUp(ctx, want)
+		err := b.setUp(ctx, want, renewYes)
 		var quit exitCode
 		switch {
 		case err == nil || ctx.Err() != nil: // a signal: stoppably says how beam ends
@@ -147,7 +159,7 @@ func (b *beam) quit(format string, args ...any) error {
 	return exitCode(b.die(fmt.Sprintf(format, args...)))
 }
 
-func (b *beam) setUp(ctx context.Context, want string) error {
+func (b *beam) setUp(ctx context.Context, want string, renewYes bool) error {
 	fmt.Fprintln(b.stdout, "searching the network for TVs and speakers...")
 	found := append(findDevices(ctx, want, b.stderr), b.onHDMI(ctx)...)
 	if ctx.Err() != nil {
@@ -199,6 +211,9 @@ func (b *beam) setUp(ctx context.Context, want string) error {
 			return err
 		}
 	}
+	if err := b.offerRenewal(ctx, toLink, renewYes); err != nil {
+		return err
+	}
 	if err := b.offerFirewall(ctx, names); err != nil {
 		return err
 	}
@@ -239,6 +254,44 @@ func (b *beam) setUp(ctx context.Context, want string) error {
 		fmt.Fprintln(b.stdout, "done. Try: beam status")
 	}
 	return nil
+}
+
+// offerRenewal checks the saved session of each selected LG. The timer is a
+// single user service that renews all saved LG sessions, so one offer is enough.
+func (b *beam) offerRenewal(ctx context.Context, names []string, accept bool) error {
+	// Status uses an override if supplied, but the timer renews saved
+	// sessions. Never mistake the override's session for another TV's.
+	if os.Getenv("LGTV_DEVMODE_TOKEN") != "" {
+		return nil
+	}
+	current := os.Getenv("BEAM_TV")
+	defer func() { b.current(current) }()
+	settings, err := config.Settings()
+	if err != nil {
+		return err
+	}
+	_, tvs := config.TVs(settings)
+	for _, name := range names {
+		tv := tvs[name]
+		if tv == nil || tv.Value("kind") != "lg" {
+			continue
+		}
+		st, err := os.Stat(pair.Path("lg", name, "devmode-token"))
+		if err != nil || !st.Mode().IsRegular() || st.Size() == 0 {
+			continue
+		}
+		if _, ok := b.devModeStatus(ctx, tv); !ok || os.Getenv("LGTV_DEVMODE_TOKEN") != "" {
+			continue
+		}
+		return screensetup.OfferRenewal(ctx, name, filepath.Join(filepath.Dir(b.beamPath()), "..", "..", "examples", "systemd"), b.stdout,
+			func(ctx context.Context, question string) (bool, error) {
+				if accept {
+					return true, nil
+				}
+				return b.yes(ctx, question, false)
+			})
+	}
+	return ctx.Err()
 }
 
 // setUpTVs lists the TVs found, asks which to set up, and does: their names, the first of them

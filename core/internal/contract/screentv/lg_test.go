@@ -22,7 +22,7 @@ const (
 	lgMoonlight = "com.limelight.webos"
 	lgHome      = "com.webos.app.home"
 	// installIt is what on says when Moonlight can't be opened on an LG TV
-	installIt = "Install Moonlight on the TV with 'beam devmode gui', then pair once: beam screen pair " +
+	installIt = "Install Moonlight on the TV with 'beam devmode install moonlight', then pair once: beam screen pair " +
 		"(beam screen setup checks it all)\n"
 )
 
