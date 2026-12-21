@@ -1481,3 +1481,41 @@ func TestABroadcastLGsStalePlaying(t *testing.T) {
 	w.put(func() { w.tvs["a"].say.state = "PLAYING" })
 	w.states("a playing", "b playing")
 }
+
+// An LG in a broadcast that has played the video before says PLAYING at once, its clock at 0:00
+// for some 7 s as it plays: it counts on from when it said PLAYING until its clock moves, as the
+// queue's player does. Another TV's 0:00 stands (#636).
+func TestABroadcastLGsStandingClockRunsOn(t *testing.T) {
+	w, to := newWall(t, "a lg", "b dlna")
+	w.tvs["a"].stays, w.tvs["b"].stays = true, true
+	w.do("play", to, w.film("a.mp4"))
+	w.states("a starting", "b starting")
+	w.put(func() { w.tvs["a"].say.state, w.tvs["b"].say.state = "PLAYING", "PLAYING" })
+	w.states("b playing")
+	looks := func() { // a while of looks at this time
+		for end := time.Now().Add(50 * time.Millisecond); time.Now().Before(end); time.Sleep(time.Millisecond) {
+			w.Poll()
+		}
+	}
+	looks() // a has said PLAYING: 0 s
+	for s := 1; s <= 12; s++ {
+		if s >= 9 {
+			w.put(func() { w.tvs["a"].at = float64(s - 1) }) // what it says goes, though it was at 9
+		}
+		w.pass(time.Second)
+		looks()
+		if s < 2 {
+			if state := text(w.row("a").Get("state")); state != "starting" {
+				t.Fatalf("%d s after the LG said PLAYING: %s", s, state)
+			}
+			continue
+		}
+		want := s
+		if s >= 9 {
+			want = s - 1
+		}
+		if got, b := w.place("a"), w.place("b"); text(w.row("a").Get("state")) != "playing" || got != want || b != 0 {
+			t.Errorf("%d s after the TVs said PLAYING at 0:00: the LG %s at %d, want %d; the other at %d", s, text(w.row("a").Get("state")), got, want, b)
+		}
+	}
+}

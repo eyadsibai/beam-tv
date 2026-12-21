@@ -8,6 +8,7 @@ import (
 	"html"
 	"io"
 	"net/http"
+	"net/url"
 	"regexp"
 	"slices"
 	"strconv"
@@ -205,22 +206,29 @@ type track struct{ uri, duration string }
 type loading struct {
 	at          time.Time // the Play that began it (zero: none)
 	stale       bool      // there was a video before, which it still answers for at first
+	again       bool      // it has played this one before (Load.Again)
 	now, before track
 }
 
-// phase is what it says at now: "stale", "stopped", "unknown", "running", or "" once it plays.
+// phase is what it says at now: "stale", "stopped", "unknown", "running"; for a video it has
+// played before, "stopped" or "still"; or "" once it plays.
 func (l *loading) phase(load Load, now time.Time) string {
 	if l.at.IsZero() {
 		return ""
 	}
 	in := now.Sub(l.at)
-	if !l.stale {
+	if !l.stale && !l.again {
 		in += load.Stale
 	}
-	for _, p := range []struct {
+	type phase struct {
 		name  string
 		lasts time.Duration
-	}{{"stale", load.Stale}, {"stopped", load.Stopped}, {"unknown", load.Unknown}, {"running", load.Running}} {
+	}
+	phases := []phase{{"stale", load.Stale}, {"stopped", load.Stopped}, {"unknown", load.Unknown}, {"running", load.Running}}
+	if l.again {
+		phases = []phase{{"stopped", load.Again}, {"still", load.Still}}
+	}
+	for _, p := range phases {
 		if in < p.lasts {
 			return p.name
 		}
@@ -231,6 +239,9 @@ func (l *loading) phase(load Load, now time.Time) string {
 
 // clock is how long after the Play its clock starts.
 func (l *loading) clock(load Load) time.Duration {
+	if l.again {
+		return load.Again
+	}
 	d := load.Stopped + load.Unknown
 	if l.stale {
 		d += load.Stale
@@ -239,13 +250,21 @@ func (l *loading) clock(load Load) time.Duration {
 }
 
 // slow is how long a reply to what's asked at now takes: Slow from STOPPED to Settle after
-// PLAYING.
+// PLAYING, for a video it hasn't played before.
 func (l *loading) slow(load Load, now time.Time) time.Duration {
-	if l.at.IsZero() || now.Before(l.at.Add(l.clock(load)-load.Unknown-load.Stopped)) ||
+	if l.at.IsZero() || l.again || now.Before(l.at.Add(l.clock(load)-load.Unknown-load.Stopped)) ||
 		!now.Before(l.at.Add(l.clock(load)+load.Running+load.Settle)) {
 		return 0
 	}
 	return load.Slow
+}
+
+// named is what a video it was given goes by, for Load.Again: its address's file name.
+func named(uri string) string {
+	if u, err := url.Parse(uri); err == nil {
+		uri = u.Path
+	}
+	return uri[strings.LastIndexByte(uri, '/')+1:]
 }
 
 // transition has the renderer answer as Options.LoadTransition says while it loads a video it
@@ -268,7 +287,9 @@ func (s *Sim) transition(action, body, from string, status int, reply *string) {
 		return
 	case "Play":
 		if from != "PAUSED_PLAYBACK" && from != "PLAYING" {
-			l.at = time.Now()
+			name := named(l.now.uri)
+			l.at, l.again = time.Now(), load.again() && s.played[name]
+			s.played[name] = true
 			s.player.StartsLate(l.clock(load))
 		}
 		return
@@ -280,7 +301,7 @@ func (s *Sim) transition(action, body, from string, status int, reply *string) {
 	if phase == "" || s.player.State().State != "PLAYING" {
 		return
 	}
-	said := map[string]string{"stale": "PLAYING", "stopped": "STOPPED"}[phase]
+	said := map[string]string{"stale": "PLAYING", "stopped": "STOPPED", "still": "PLAYING"}[phase]
 	if said == "" {
 		said = "TRANSITIONING"
 	}
@@ -295,6 +316,7 @@ func (s *Sim) transition(action, body, from string, status int, reply *string) {
 			t = l.before
 		case "unknown":
 			t.duration = "0:00:00"
+		case "still": // the new video's, at 0:00
 		case "running":
 			return // as it is: the duration known, the clock running
 		}

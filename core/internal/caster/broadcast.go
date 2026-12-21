@@ -291,7 +291,7 @@ func (g *broadcast) status() status {
 	rows := []any{}
 	for _, m := range g.members {
 		state, message := m.now()
-		rows = append(rows, row(m.name, m.kind, m.via, state, message, m.mode, m.at, m.length))
+		rows = append(rows, row(m.name, m.kind, m.via, state, message, m.mode, m.shown(), m.length))
 	}
 	length := g.length
 	if length == 0 {
@@ -304,7 +304,7 @@ func (g *broadcast) status() status {
 	return status{Host: lead.host, TV: lead.name, Via: lead.via, State: py.NewObject().
 		Set("state", state).Set("message", message).Set("index", 0).
 		Set("title", g.title).Set("src", g.item.Src).Set("kind", g.item.Kind).
-		Set("position", int(lead.at)).Set("duration", int(length)).
+		Set("position", int(lead.shown())).Set("duration", int(length)).
 		Set("mode", lead.mode).Set("subtitles", subs).Set("resumed_from", g.began).Set("via", lead.via).
 		Set("queue", []any{py.NewObject().Set("title", g.title).Set("src", g.item.Src).Set("kind", g.item.Kind).Set("duration", int(length))}).
 		Set("group", append(rows, g.skipped...)).Set("leader", leads)}
@@ -537,6 +537,7 @@ type member struct {
 	at, length     float64
 	offset         float64   // where in the video its conversion starts
 	seen           time.Time // when it was at `at`
+	stand          time.Time // when an LG first said PLAYING after the load, its clock at 0:00 since: seen, then (standsFor)
 	flow           flowClock // zero when position comes from the TV clock
 	model          string
 	ips            []string
@@ -550,6 +551,7 @@ type member struct {
 }
 
 func (m *member) cast() bool  { return m.via == "chromecast" }
+func (m *member) lg() bool    { return !m.cast() && m.kind == "lg" }
 func (m *member) going() bool { return m.state == "playing" || m.state == "paused" }
 
 // Only recent flow supports using a local estimate to guide other TVs, save a checkpoint,
@@ -574,7 +576,19 @@ func (m *member) where() float64 {
 	if !m.flow.until.IsZero() {
 		played = m.flow.elapsed(m.seen, now)
 	}
+	if !m.stand.IsZero() {
+		played = min(played, standsFor)
+	}
 	return m.advanced(played)
+}
+
+// shown is where clients are told it is: where the TV last said, or while an LG's clock stands at
+// 0:00 after the load, as it plays, where it is since it said PLAYING (#636). The lock is held.
+func (m *member) shown() float64 {
+	if !m.stand.IsZero() {
+		return m.where()
+	}
+	return m.at
 }
 
 func (m *member) advanced(played time.Duration) float64 {
@@ -630,7 +644,9 @@ func (m *member) do(change func()) {
 
 func (m *member) set(state, message string) { m.do(func() { m.state, m.message = state, message }) }
 func (m *member) note(message string)       { m.do(func() { m.message = message }) }
-func (m *member) moved(at float64)          { m.do(func() { m.at, m.seen = at, m.g.now() }) }
+func (m *member) moved(at float64) {
+	m.do(func() { m.at, m.seen, m.stand = at, m.g.now(), time.Time{} })
+}
 
 // fail ends it here with an error: the status has why. The log has the TV and what kind of
 // failure, as the message may name the video.
@@ -820,7 +836,7 @@ func (m *member) starting() {
 	m.idles, m.unknowns = 0, 0
 	m.deadline, m.graceEnd, m.clock, m.stuck = m.g.now().Add(startWait), m.g.now().Add(graceLoad), clockWatch{}, false
 	m.do(func() {
-		m.flow = flowClock{}
+		m.flow, m.stand = flowClock{}, time.Time{}
 		m.state, m.message = "starting", "Starting on the TV…"
 	})
 }
@@ -966,7 +982,7 @@ func (m *member) look() {
 		if l.state == "PLAYING" {
 			at, known, _ = m.tv.screen.place()
 		}
-		plays := m.clock.news(l, at, known, !m.cast() && m.kind == "lg", now, since) || m.clock.movesOn(m.tv.screen, l)
+		plays := m.clock.news(l, at, known, m.lg(), now, since) || m.clock.movesOn(m.tv.screen, l)
 		if g.server.Debug {
 			m.clock.note(l, func(level, line string) { g.log(level, "broadcast: "+m.name+": "+line) })
 		}
@@ -985,6 +1001,7 @@ func (m *member) look() {
 				g.log("INFO", "broadcast: "+m.name+": starting: the TV fetches the stream as it plays it, so it plays")
 			}
 		case plays:
+			var from time.Time // when it said PLAYING, its clock standing at 0:00 since (#636)
 			if m.pending > 0 {
 				for try := 0; try < 3 && !m.tv.screen.seek(m.pending); try++ {
 					pause(g.ctx, g.pace.look)
@@ -993,9 +1010,16 @@ func (m *member) look() {
 				m.clock.sameSince = time.Time{}
 			} else if l.state == "PLAYING" && known {
 				m.clock.observe(at, g.now())
+				if m.lg() {
+					from = m.clock.stands()
+				}
 			}
 			m.pending, m.owes = 0, true // and it may have been paused since
-			m.moved(m.at)
+			if !from.IsZero() {
+				m.do(func() { m.seen, m.stand = from, from }) // it plays from when it said so
+			} else {
+				m.moved(m.at)
+			}
 			m.set("playing", "")
 		case why != nil:
 			m.tv.screen.stop()
@@ -1053,7 +1077,13 @@ func (m *member) look() {
 		if stalled {
 			m.stuck = true
 		}
+		// while its clock stands at 0:00 after the load, as it plays, it counts on from its first
+		// PLAYING; once that moves, or it says otherwise, or that's past, it goes by the TV's again
+		standing := !m.stand.IsZero() && l.state == "PLAYING" && known && at < 1 && !m.stuck && now.Sub(m.stand) <= standsFor
 		m.do(func() {
+			if !standing {
+				m.stand = time.Time{}
+			}
 			if l.state == "PLAYING" { // or from its own remote
 				m.state = "playing"
 			} else if l.state == "PAUSED_PLAYBACK" {
@@ -1065,7 +1095,7 @@ func (m *member) look() {
 					m.at = min(m.at, m.length)
 				}
 				m.flow = flowClock{until: fetched.Last.Add(flowGap)}
-			} else if known && !m.stuck {
+			} else if known && !m.stuck && !standing {
 				m.at, m.seen = m.offset+at, now
 				m.flow = flowClock{}
 			}

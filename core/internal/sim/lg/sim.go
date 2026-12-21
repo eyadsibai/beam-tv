@@ -105,9 +105,16 @@ type Options struct {
 //
 // From STOPPED until Settle after it says PLAYING, each AVTransport reply takes Slow, though it
 // says what it did when it was asked.
+//
+// A video it has played before (by its file name, the last part of its address's path: the
+// caster gives each load an address of its own) loads another way, when Again or Still is set:
+//   - Again: STOPPED, with the video before's;
+//   - Still: then PLAYING, the clock running from then, though GetPositionInfo says 0:00;
+//     then the clock as it is. Its replies aren't slow.
 type Load struct {
 	Stale, Stopped, Unknown, Running time.Duration
 	Slow, Settle                     time.Duration
+	Again, Still                     time.Duration
 }
 
 // RealLoad is what a real LG does (#629): its renderer answered PLAYING for the video before
@@ -115,16 +122,26 @@ type Load struct {
 // looked at, once a second: so 1.5 s here), STOPPED, TRANSITIONING without a duration for 3-4
 // s, then with it and its clock running, then PLAYING at 2-3 s; its replies took 0.5-2 s while
 // it loaded, and about 50 ms otherwise.
+//
+// A video it had played before (#636: jump 1 back to the first video, a second next, and every
+// load of a second run with the same two files) said STOPPED for 1-2 s, then PLAYING, with no
+// TRANSITIONING; its screen showed the video's clock at 0:01-0:02 3 s after the move, but its
+// GetPositionInfo said 0:00 for about 7 s after the caster first saw PLAYING, then 4-5 s.
 func RealLoad() Load {
 	return Load{Stale: 1500 * time.Millisecond, Stopped: 500 * time.Millisecond, Unknown: 3500 * time.Millisecond,
-		Running: 2500 * time.Millisecond, Slow: time.Second, Settle: 3 * time.Second}
+		Running: 2500 * time.Millisecond, Slow: time.Second, Settle: 3 * time.Second,
+		Again: time.Second, Still: 7 * time.Second}
 }
 
 // Scaled is l with every time multiplied by by: a load as a real LG's, faster.
 func (l Load) Scaled(by float64) Load {
 	f := func(d time.Duration) time.Duration { return time.Duration(float64(d) * by) }
-	return Load{Stale: f(l.Stale), Stopped: f(l.Stopped), Unknown: f(l.Unknown), Running: f(l.Running), Slow: f(l.Slow), Settle: f(l.Settle)}
+	return Load{Stale: f(l.Stale), Stopped: f(l.Stopped), Unknown: f(l.Unknown), Running: f(l.Running), Slow: f(l.Slow), Settle: f(l.Settle),
+		Again: f(l.Again), Still: f(l.Still)}
 }
+
+// again is whether a video it has played before loads as Again and Still have it.
+func (l Load) again() bool { return l.Again > 0 || l.Still > 0 }
 
 func (l Load) on() bool { return l != Load{} }
 
@@ -277,6 +294,7 @@ type Sim struct {
 	dlnaReadyAt  time.Time       // renderer availability after a full wake
 	audioReadyAt time.Time       // audio write availability after wake
 	loading      loading         // the load under way (Options.LoadTransition)
+	played       map[string]bool // the videos its renderer has been told to play, by file name
 	goOff        func()
 	running      map[string]bool
 	searched     bool // YouTubeSearch is one, though it may be ""
@@ -511,7 +529,9 @@ func (s *Sim) State() State {
 func (s *Sim) ClockStands(on bool) { s.player.ClockStands(on) }
 
 // Loading is where its renderer is in the load Options.LoadTransition has it go through:
-// "stale", "stopped", "unknown" or "running" (as Load has them), or "" when it isn't loading.
+// "stale", "stopped", "unknown" or "running" (as Load has them); for a video it has played
+// before, "stopped" or "still" (PLAYING, its clock said to be at 0:00); or "" when it isn't
+// loading.
 func (s *Sim) Loading() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -594,7 +614,7 @@ func (s *Sim) clear() {
 	s.st.DevMode, s.more.devEcho = DevModeState{}, false
 	s.actions = []string{}
 	s.player.Clear()
-	s.loading = loading{}
+	s.loading, s.played = loading{}, map[string]bool{}
 }
 
 // forgetYouTube is what's left of it once it stops.
