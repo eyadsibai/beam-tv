@@ -217,7 +217,7 @@ func (s *Speaker) coordinatorAt(location string) (*Speaker, error) {
 	port, err := strconv.Atoi(uri.Port())
 	if ip == nil || ip.IsUnspecified() || ip.IsMulticast() || err != nil || port < 1 || port > 65535 ||
 		(port != s.port && !(selected != nil && selected.IsLoopback() && ip.IsLoopback())) ||
-		(selected != nil && selected.IsLoopback() && !ip.IsLoopback()) {
+		((selected != nil && selected.IsLoopback() || strings.EqualFold(s.info.Host, "localhost")) && !ip.IsLoopback()) {
 		return nil, device.Errorf(device.ErrBadReply, "invalid Sonos coordinator address")
 	}
 	return (&Speaker{info: device.Info{Kind: "sonos", Host: uri.Hostname()}, addr: uri.Hostname(), port: port}).withURLHost(), nil
@@ -233,7 +233,8 @@ func (s *Speaker) withURLHost() *Speaker {
 func (s *Speaker) uid(ctx context.Context) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, callTimeout)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("http://%s:%d/xml/device_description.xml", s.addr, s.port), nil)
+	endpoint := (&url.URL{Scheme: "http", Host: net.JoinHostPort(s.info.Host, strconv.Itoa(s.port)), Path: "/xml/device_description.xml"}).String()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
 		return "", err
 	}

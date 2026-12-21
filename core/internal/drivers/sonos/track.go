@@ -18,6 +18,7 @@ type trackMetadata struct {
 		Artist      string `xml:"http://purl.org/dc/elements/1.1/ creator"`
 		Album       string `xml:"urn:schemas-upnp-org:metadata-1-0/upnp/ album"`
 		Class       string `xml:"urn:schemas-upnp-org:metadata-1-0/upnp/ class"`
+		RadioShow   string `xml:"urn:schemas-rinconnetworks-com:metadata-1-0/ radioShowMd"`
 		Stream      string `xml:"urn:schemas-rinconnetworks-com:metadata-1-0/ streamContent"`
 		Podcast     string `xml:"urn:schemas-rinconnetworks-com:metadata-1-0/ podcast"`
 		ReleaseDate string `xml:"urn:schemas-rinconnetworks-com:metadata-1-0/ releaseDate"`
@@ -59,12 +60,17 @@ func (s *Speaker) track(ctx context.Context) (string, error) {
 		return "", err
 	}
 	position, err := s.fields(ctx, avTransport, "GetPositionInfo", master(),
-		"Track", "TrackDuration", "TrackURI", "RelTime", "TrackMetaData")
+		"TrackURI")
 	if err != nil {
 		return "", err
 	}
 	if strings.HasPrefix(position["TrackURI"], "x-rincon-stream:") {
 		return "Using Line In (state: " + state + ")\n", nil
+	}
+	for _, field := range []string{"Track", "TrackDuration", "RelTime", "TrackMetaData"} {
+		if _, ok := position[field]; !ok {
+			return "", device.Errorf(device.ErrBadReply, "'"+field+"'")
+		}
 	}
 	metadata, err := parseTrackMetadata(position["TrackMetaData"])
 	if err != nil {
@@ -78,12 +84,16 @@ func (s *Speaker) track(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return formatTrack(state, position, metadata, current.Item.Title)
+	var show string
+	if position["TrackDuration"] == "0:00:00" || position["TrackDuration"] == "NOT_IMPLEMENTED" {
+		show = s.radioShow(ctx)
+	}
+	return formatTrack(state, position, metadata, current.Item.Title, show)
 }
 
 // formatTrack follows soco-cli 0.4.82's ordered track fields, including the
 // separate radio, podcast and audiobook representations.
-func formatTrack(state string, position map[string]string, metadata trackMetadata, channel string) (string, error) {
+func formatTrack(state string, position map[string]string, metadata trackMetadata, channel, show string) (string, error) {
 	uri := position["TrackURI"]
 	duration := position["TrackDuration"]
 	stream := duration == "0:00:00" || duration == "NOT_IMPLEMENTED"
@@ -93,6 +103,7 @@ func formatTrack(state string, position map[string]string, metadata trackMetadat
 	elements := map[string]string{"Channel": channel, "Elapsed": position["RelTime"]}
 	switch {
 	case stream:
+		elements["Radio Show"] = show
 		elements["Artist"], elements["Album"], elements["Title"] = artist, album, title
 		if elements["Artist"] == "" {
 			elements["Artist"] = item.Artist

@@ -30,7 +30,7 @@ func Group(coordinator *Sim, members ...*Sim) {
 // Metadata and MediaMetadata are decoded DIDL-Lite XML (or an empty string).
 type Track struct {
 	Number, Duration, URI, Position, Metadata string
-	MediaURI, MediaMetadata                   string
+	MediaURI, MediaMetadata, EventMetadata    string
 }
 
 // SetTrack changes the track and source without changing playback state.

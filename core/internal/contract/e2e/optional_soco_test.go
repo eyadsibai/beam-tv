@@ -74,14 +74,25 @@ func TestOptionalActualSocoCLI(t *testing.T) {
 	for _, track := range []sonos.Track{
 		{Number: "0", Duration: "0:00:00", URI: "x-rincon-mp3radio:station", Position: "NOT_IMPLEMENTED",
 			Metadata: `<DIDL-Lite xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:r="urn:schemas-rinconnetworks-com:metadata-1-0/"><item><r:streamContent>Radio Artist - Radio Title</r:streamContent><dc:title>Station</dc:title></item></DIDL-Lite>`,
-			MediaURI: "x-rincon-mp3radio:station", MediaMetadata: `<DIDL-Lite xmlns:dc="http://purl.org/dc/elements/1.1/"><item><dc:title>Station</dc:title></item></DIDL-Lite>`},
+			MediaURI: "x-rincon-mp3radio:station", MediaMetadata: `<DIDL-Lite xmlns:dc="http://purl.org/dc/elements/1.1/"><item><dc:title>Station</dc:title></item></DIDL-Lite>`,
+			EventMetadata: `<DIDL-Lite xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/" xmlns:r="urn:schemas-rinconnetworks-com:metadata-1-0/"><item id="1" parentID="0" restricted="true"><dc:title>Station</dc:title><upnp:class>object.item.audioItem.audioBroadcast</upnp:class><r:radioShowMd>Evening show,123</r:radioShowMd></item></DIDL-Lite>`},
 		{Number: "0", Duration: "0:00:00", URI: "x-rincon-stream:input", Position: "NOT_IMPLEMENTED", Metadata: "NOT_IMPLEMENTED"},
+		{Number: "0", Duration: "0:05:00", URI: "x-file-cifs://fixture/song.flac", Position: "0:00:10",
+			Metadata: `<DIDL-Lite xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/"><item><dc:title>Song</dc:title><dc:creator>Artist</dc:creator><upnp:class>object.item.audioItem.musicTrack</upnp:class></item></DIDL-Lite>`},
+		{Number: "3", Duration: "0:10:00", URI: "x-file-cifs://fixture/episode.flac", Position: "0:01:00",
+			Metadata: `<DIDL-Lite xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/" xmlns:r="urn:schemas-rinconnetworks-com:metadata-1-0/"><item><dc:title>Episode one</dc:title><upnp:class>object.item.audioItem.podcast</upnp:class><r:podcast>Series</r:podcast><r:releaseDate>2026-01-01T12:00:00Z</r:releaseDate></item></DIDL-Lite>`},
+		{Number: "1", Duration: "0:10:00", URI: "x-file-cifs://fixture/chapter.flac", Position: "0:01:00",
+			MediaMetadata: `<DIDL-Lite xmlns:dc="http://purl.org/dc/elements/1.1/"><item><dc:title>Book</dc:title></item></DIDL-Lite>`,
+			Metadata:      `<DIDL-Lite xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/" xmlns:r="urn:schemas-rinconnetworks-com:metadata-1-0/"><item><dc:title>Chapter one</dc:title><dc:creator>Writer</dc:creator><upnp:class>object.item.audioItem.audioBook</upnp:class><r:narrator>Reader</r:narrator></item></DIDL-Lite>`},
 	} {
 		h.kitchen.SetTrack(track)
 		ref, got := external("track"), h.Beam("sonos", "track")
 		want(t, ref.Code, 0)
 		want(t, got.Code, 0)
 		want(t, got.Out, ref.Out)
+		if track.EventMetadata != "" {
+			contains(t, ref.Out, "Radio Show:     Evening show")
+		}
 	}
 	// A remaining alias still delegates to actual SoCo, which contacts the coordinator.
 	h.ok("sonos", "start")

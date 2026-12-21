@@ -21,7 +21,7 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/shared/netdial"
 )
 
-// A Sonos's two services beam uses: their control path's name, and their URN.
+// A Sonos's services beam uses: their control path's name, and their URN.
 type service struct{ name, urn string }
 
 var (

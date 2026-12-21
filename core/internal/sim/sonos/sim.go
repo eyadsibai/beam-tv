@@ -149,18 +149,19 @@ type Sim struct {
 	done   chan struct{} // closed by Close: a silent answer waits no more
 	close  sync.Once
 
-	mu       sync.Mutex
-	name     string
-	volume   int
-	muted    bool
-	playback string
-	group    []groupMember
-	track    *Track
-	errors   *py.Object // action: its code (py.Number), in the order given
-	silent   []string
-	garbled  *py.Object // action: how (a string), in the order given
-	actions  []Action
-	unknown  []string
+	mu                       sync.Mutex
+	name                     string
+	volume                   int
+	muted                    bool
+	playback                 string
+	group                    []groupMember
+	track                    *Track
+	subscribed, unsubscribed int
+	errors                   *py.Object // action: its code (py.Number), in the order given
+	silent                   []string
+	garbled                  *py.Object // action: how (a string), in the order given
+	actions                  []Action
+	unknown                  []string
 }
 
 // Start starts the speaker; it's listening once Start returns.

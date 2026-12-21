@@ -106,6 +106,9 @@ var errNotJSON = errors.New("send a JSON object")
 // ServeHTTP is the speaker's UPnP, and the endpoints for tests, as the Python one's
 // http.server answered them.
 func (s *Sim) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path == "/MediaRenderer/AVTransport/Event" && s.trackEvent(w, r) {
+		return
+	}
 	if r.Method != "GET" && r.Method != "POST" {
 		simkit.Unsupported(w, r.Method, server)
 		return

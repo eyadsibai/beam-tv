@@ -61,6 +61,24 @@ const didl = `<DIDL-Lite xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/" xm
 
 func trackXML(body string) string { return didl + body + "</item></DIDL-Lite>" }
 
+func TestSonosNativeGroupRadioShow(t *testing.T) {
+	t.Parallel()
+	h, member, coordinator := groupedSonos(t)
+	coordinator.SetTrack(sonos.Track{
+		Number: "0", Duration: "0:00:00", URI: "x-rincon-mp3radio:station", Position: "NOT_IMPLEMENTED",
+		Metadata: trackXML("<r:streamContent>Radio Artist - Radio Title</r:streamContent><dc:title>Station</dc:title>"),
+		MediaURI: "x-rincon-mp3radio:station", MediaMetadata: trackXML("<dc:title>Station</dc:title>"),
+		EventMetadata: trackXML("<dc:title>Station</dc:title><upnp:class>object.item.audioItem.audioBroadcast</upnp:class><r:radioShowMd>Evening show,123</r:radioShowMd>"),
+	})
+	h.Beam("sonos", "track").Want(0, "\n Playback is in progress:\n   Channel:        Station\n   Radio Show:     Evening show\n   Artist:         Radio Artist\n   Title:          Radio Title\n\n", "")
+	subscribed, unsubscribed := coordinator.EventCounts()
+	want(t, "coordinator subscriptions", subscribed, 1)
+	want(t, "coordinator unsubscriptions", unsubscribed, 1)
+	subscribed, unsubscribed = member.EventCounts()
+	want(t, "member subscriptions", subscribed, 0)
+	want(t, "member unsubscriptions", unsubscribed, 0)
+}
+
 func TestSonosNativeGroupTrackSources(t *testing.T) {
 	t.Parallel()
 	h, member, coordinator := groupedSonos(t)
