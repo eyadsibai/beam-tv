@@ -285,8 +285,9 @@ type fakeSetup struct {
 
 func fakeTV(t *testing.T, wol bool) *lg.Sim {
 	t.Helper()
-	// As a real LG, its renderer says TRANSITIONING for a few seconds after each load, its
-	// clock running: the queue journeys then catch a cast that stands still after a move (#625)
+	// As a real LG, its renderer says TRANSITIONING after each load while its clock runs: for
+	// 10 s, longer than the caster takes to see it play, so the queue journeys catch a cast
+	// status that stands still after a move while the TV says so (#625)
 	s, err := lg.Start(lg.Options{Host: contract.Loopback(t, lg.Ports...), DLNA: true, WOL: wol, LoadTransition: 10 * time.Second})
 	check(t, err)
 	t.Cleanup(func() { check(t, s.Close()) })

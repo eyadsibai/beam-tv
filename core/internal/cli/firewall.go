@@ -135,7 +135,7 @@ func (b *beam) firewall(ctx context.Context, name, action string) int {
 	// As discover.CastingPort reads it, and the caster takes it (a number as Python's int()
 	// reads one); before sudo asks for a password
 	if n, ok := py.Int(os.Getenv("DLNA_PORT")); ok && n.Sign() == 0 {
-		return b.die("DLNA_PORT=0 has the caster take any free port each time it starts, which a firewall rule " +
+		return b.die("DLNA_PORT=0 has the caster take any free port as it starts casting, which a firewall rule " +
 			"can't follow: set DLNA_PORT to a port of its own (8765 by default) first")
 	}
 	host := tv.Value("host")

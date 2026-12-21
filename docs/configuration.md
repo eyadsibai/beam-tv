@@ -36,7 +36,7 @@ BEAM_SPEAKER_study="musiccast 192.168.1.42"                  # a Yamaha (MusicCa
 | `BEAM_VIDEO_DIRS` | `~/Videos:~/Downloads:~/Movies` | Where the caster looks for videos |
 | `BEAM_APPS` | `Netflix, YouTube, Prime Video, Plex` | Your favourite apps, comma-separated, any case: the app buttons on the Omarchy remote, the Mac app and `beam web`. Each remote shows only the ones the current TV can open; `beam apps` says which and why ([more](using-beam.md#app-buttons-your-favourites)) |
 | `CAST_HWENC` | `auto` | `auto`, `vaapi`, `nvenc`, `videotoolbox` (on a Mac), or `off` (CPU `libx264`) |
-| `DLNA_PORT` | `8765` | Port the caster serves video on. `0` takes any free port each time the caster starts; `beam firewall` can't open one for that, so it refuses |
+| `DLNA_PORT` | `8765` | Port the caster serves video on. `0` takes any free port as the caster starts casting; `beam firewall` can't open one for that, so it refuses |
 | `TV_SCREEN_LAYOUT` | `extend` | What `beam screen on` does: `extend` or `mirror` |
 | `TV_SCREEN_MODE` / `_SCALE` / `_POS` / `_AUDIO` | `3840x2160@60` / `2` / `auto-right` / `tv` | The extra screen's mode, scale and position, and where its audio plays |
 | `LGTV_HOST`, `SAMSUNGTV_HOST`, `ANDROIDTV_HOST`, `CECTV_ADAPTER`, `CAST_HOST` | — | Meant for the environment: an address (for `CECTV_ADAPTER`, a CEC adapter) for one command, bypassing the config. Don't put them in `config`: `beam` would then send every command to that address, whichever TV is picked |

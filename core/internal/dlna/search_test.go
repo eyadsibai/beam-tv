@@ -147,7 +147,7 @@ func TestALookupCutShortIsStillTheDeadline(t *testing.T) {
 // One that begins once the port is free again tries it again, and has it; the searches already
 // under way keep theirs, and get their replies there (#610, #625).
 func TestASearchTriesThePortAgain(t *testing.T) {
-	taken, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	taken, err := net.ListenUDP("udp4", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -174,7 +174,7 @@ func TestASearchTriesThePortAgain(t *testing.T) {
 		t.Errorf("a search while one is on the port doesn't share its socket: %v", err)
 	}
 	doneThird()
-	if _, err := tv.WriteToUDP([]byte("to the early one"), first.LocalAddr().(*net.UDPAddr)); err != nil {
+	if _, err := tv.WriteToUDP([]byte("to the early one"), &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: at(first)}); err != nil {
 		t.Fatal(err)
 	}
 	select {
