@@ -808,10 +808,14 @@ func TestScript_CtrlCInALoop(t *testing.T) {
 
 // A Ctrl-C typed in a script's terminal reaches what it runs, which ends by it, and the
 // script with it; the terminal says so.
+//
+// The stub is one process that only a signal ends (#663). A shell looping on a short sleep
+// lost the race now and then: a Ctrl-C that came as a sleep ended by itself left the stub's
+// shell sure the sleep had handled it, so it went on, and the script waited on it.
 func TestTerminal_CtrlCTypedInAScriptsTerminal(t *testing.T) {
 	t.Parallel()
 	h := New(t)
-	h.Stub("wait-for-ctrl-c", "echo ready; while :; do sleep 0.05; done")
+	h.Stub("wait-for-ctrl-c", "echo ready; exec sleep 600")
 	tm := h.ScriptInTerminal(`for i in 1 2; do wait-for-ctrl-c; echo "went on: $?"; done`)
 	tm.WaitFor("ready")
 	tm.Type("\x03")
