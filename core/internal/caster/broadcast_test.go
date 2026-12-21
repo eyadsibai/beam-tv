@@ -1499,8 +1499,8 @@ func TestABroadcastLGsStandingClockRunsOn(t *testing.T) {
 	}
 	looks() // a has said PLAYING: 0 s
 	for s := 1; s <= 12; s++ {
-		if s >= 9 {
-			w.put(func() { w.tvs["a"].at = float64(s - 1) }) // what it says goes, though it was at 9
+		if s >= 10 { // past the load's grace, its clock stands at 0:00 for a look more
+			w.put(func() { w.tvs["a"].at = float64(s - 1) }) // what it says goes, though it was at 10
 		}
 		w.pass(time.Second)
 		looks()
@@ -1511,7 +1511,7 @@ func TestABroadcastLGsStandingClockRunsOn(t *testing.T) {
 			continue
 		}
 		want := s
-		if s >= 9 {
+		if s >= 10 {
 			want = s - 1
 		}
 		if got, b := w.place("a"), w.place("b"); text(w.row("a").Get("state")) != "playing" || got != want || b != 0 {
