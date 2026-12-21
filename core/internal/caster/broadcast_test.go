@@ -53,6 +53,7 @@ type couch struct {
 	refuses   error     // the first load, once it has waited
 	lg        bool      // it says TRANSITIONING for a look before it plays, as an LG does (#629)
 	loading   bool      // and is about to
+	looks     int       // it has been looked at so often
 }
 
 func (c *couch) tell(what string, change func()) {
@@ -96,6 +97,7 @@ func (c *couch) seek(to float64) bool {
 }
 func (c *couch) look() (l looked) {
 	c.w.put(func() {
+		c.looks++
 		if c.loading {
 			l, c.loading = looked{state: "TRANSITIONING"}, false
 			return
@@ -186,6 +188,24 @@ func (w *wall) until(what string, is func() bool) {
 			w.t.Fatalf("waited 10 s for %s; it's %s", what, py.Dumps(w.Status().State, true))
 		}
 	}
+}
+
+// lookedAt waits until these TVs have been looked at twice more, so that a whole look has seen
+// what they say now, however slow the machine (the wall's clock stands meanwhile).
+func (w *wall) lookedAt(names ...string) {
+	w.t.Helper()
+	since := map[string]int{}
+	w.put(func() {
+		for _, name := range names {
+			since[name] = w.tvs[name].looks
+		}
+	})
+	w.until("two more looks at "+strings.Join(names, ", "), func() (done bool) {
+		w.put(func() {
+			done = !slices.ContainsFunc(names, func(name string) bool { return w.tvs[name].looks < since[name]+2 })
+		})
+		return done
+	})
 }
 
 func (w *wall) row(name string) *py.Object {
@@ -1496,11 +1516,7 @@ func TestABroadcastLGsStandingClockRunsOn(t *testing.T) {
 	w.states("a starting", "b starting")
 	w.put(func() { w.tvs["a"].say.state, w.tvs["b"].say.state = "PLAYING", "PLAYING" })
 	w.states("b playing")
-	looks := func() { // a while of looks at this time
-		for end := time.Now().Add(50 * time.Millisecond); time.Now().Before(end); time.Sleep(time.Millisecond) {
-			w.Poll()
-		}
-	}
+	looks := func() { w.lookedAt("a", "b") }
 	looks() // a has said PLAYING: 0 s
 	for s := 1; s <= 12; s++ {
 		if s >= 10 { // past the load's grace, its clock stands at 0:00 for a look more
@@ -1556,11 +1572,7 @@ func TestABroadcastPausedInAStand(t *testing.T) {
 	w.do("play", to, w.film("a.mp4"))
 	w.states("a starting")
 	w.put(func() { w.tvs["a"].say.state = "PLAYING" })
-	looks := func() {
-		for end := time.Now().Add(50 * time.Millisecond); time.Now().Before(end); time.Sleep(time.Millisecond) {
-			w.Poll()
-		}
-	}
+	looks := func() { w.lookedAt("a") }
 	looks() // it has said PLAYING: 0 s
 	for range 5 {
 		w.pass(time.Second)
