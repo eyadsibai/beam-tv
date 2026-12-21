@@ -73,7 +73,7 @@ Plain commands like any other; a TV without the feature gives the usual "can't" 
 
 `beam pipe` is one JSON-lines protocol for every TV kind (it replaces `lgtv pipe`, `androidtv pipe` and `cectv pipe`):
 - **In:** keys, pointer, text, and `wake`.
-- **Out:** power, app, keyboard, playing, and grid typing.
+- **Out:** power, app, keyboard, playing, and grid typing; on an LG TV also the TV's own volume and mute when they change on the TV (`{"volume": 30, "muted": false}`), which the bar applies to the TV and never to a linked speaker (#617).
 
 `beam cast watch` stays as the cast status stream.
 

@@ -612,8 +612,8 @@ func checkPairing(v string) error {
 
 // Set changes the TV, as POST /_sim/set does: all of it, or, when a value is wrong or a name
 // unknown, none. It takes State's volume, muted, app, keyboard, text, pairing, sound_output and
-// inputs ({"HDMI_1": {"connected": true}}); a volume or mute that changes is told to getVolume's
-// (and getStatus's) subscribers, as the TV's own remote's would be. And:
+// inputs ({"HDMI_1": {"connected": true}}); a volume or mute that changes is told to
+// subscribers as one set over SSAP is, as a change on the TV's own remote would be. And:
 //   - "power": "off" turns it off and "on" wakes it; "Active", "Screen Off" or "Active Standby"
 //     is a state it reports while it answers;
 //   - "quick_start": true: off (ssap://system/turnOff) leaves it answering, in "Active Standby";
