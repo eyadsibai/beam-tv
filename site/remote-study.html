@@ -4,7 +4,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:">
 <title>Beam · v0.12 remote design</title>
-<meta name="description" content="Try the v0.12 design for Beam’s panel, Remote and Cast with sample TVs and speakers on Omarchy, macOS, Linux and a phone.">
+<meta name="description" content="Try the v0.12 design for Beam’s panel, Remote and Cast with sample TVs and speakers on Omarchy, macOS, Linux, Windows and a phone.">
 <style>
 *{box-sizing:border-box}
 :root{color-scheme:dark;--paper:#0e0c09;--fg:#f4f0e7;--soft:#c6c0b7;--muted:#b1a99d;--line:#39342c;--accent:#fcba43;--base:#15120f;--surface:#25221e;--edge:#625d54;--on:#171108;--focus:#fcba43;--round:7px;--mono:"JetBrains Mono","SFMono-Regular",Consolas,"Liberation Mono",monospace;--sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif}
@@ -53,6 +53,53 @@ section{min-width:0;scroll-margin-top:10px}
 .phone .unit{border-radius:26px;padding:19px 16px}
 .phone .unit button{min-height:44px;min-width:44px}
 .mac .unit{border-radius:16px}
+/* Windows preview. Keep the study controls outside the app's colour scheme. */
+.windows .unit,.windows .bar{
+ color-scheme:light;--base:#f3f6fb;--surface:#fff;--fg:#191d23;--soft:#323942;--muted:#525e6a;
+ --accent:#0067b9;--on:white;--line:#d5dce4;--edge:#a5b3c2;--round:5px;--tint:#e1ebf9;--hover:#e3eaf2;
+ font:14px/1.43 "Segoe UI Variable Text","Segoe UI",var(--sans);border-radius:9px;
+ background:linear-gradient(125deg,var(--tint),var(--base) 44%);border:1px solid var(--line);
+ box-shadow:0 8px 22px #0003,0 1px 3px #0004
+}
+.windows.dark .unit,.windows.dark .bar{
+ color-scheme:dark;--base:#222630;--surface:#303743;--fg:#f4f7ff;--soft:#e2eafa;--muted:#bec9dd;
+ --accent:#76caff;--on:#08243c;--line:#414b5b;--edge:#66758b;--tint:#24334a;--hover:#3b4657
+}
+.windows .unit{--pad:17px;padding:var(--pad)}
+.windows .media{background:var(--surface);padding:11px 12px;border:1px solid var(--line);border-radius:7px}
+.windows .media .hero{gap:9px}
+.windows .titlebar{margin:calc(-1 * var(--pad)) calc(-1 * var(--pad)) 10px;padding-inline-start:13px;gap:0;border-bottom:1px solid var(--line)}
+.windows .titlebar span{font-size:12px;letter-spacing:.01em;margin-inline:9px}
+.windows .titlebar button{width:42px;height:37px;border-radius:0}
+.windows .titlebar button:last-child{border-start-end-radius:8px}
+.windows .titlebar button:last-child:hover{background:#c42b1c;color:white}
+.windows .titlebar button svg{width:16px;stroke-width:1.5}
+.windows .tray .unit{padding-bottom:10px}
+.windows .tray-slot{display:grid}
+.windows .tray-slot>*{grid-area:1/1}
+.windows .tray-slot [inert]{visibility:hidden}
+.windows .tray-slot .tray-away{place-self:center;text-align:center;color:var(--muted)}
+.windows .tray-away svg{width:45px;height:45px;margin:0 auto 12px}
+.windows .bar{margin:7px 0 0;gap:4px;min-height:46px;padding:0 10px}
+.windows .bar .icon{position:relative;width:34px;height:34px;background:transparent;color:var(--fg)}
+.windows .bar .icon:is(:hover,[aria-expanded=true]){background:var(--surface)}
+.windows .bar .task::after{content:"";position:absolute;bottom:0;width:14px;height:3px;border-radius:2px;background:var(--accent)}
+.windows .bar .minimized::after{width:5px;background:var(--muted)}
+.windows .bar .task svg{width:20px;height:20px;color:var(--accent)}
+.windows .bar .clock{text-align:end;line-height:1.35;font-size:11px;margin-inline-start:6px}
+.windows .foot button{color:var(--soft)}
+.windows .subtle,.windows .round,.windows .power,.windows .ring{border:1px solid var(--line);box-shadow:0 1px 2px #0001}
+.windows .unit :is(.power,.round,.key:not(.ok),.icon,.subtle,.row):hover:not(:disabled){background:var(--hover)}
+.windows .unit .titlebar button:last-child:hover{background:#c42b1c}
+.windows .meter input::-webkit-slider-runnable-track,.windows .progress::-webkit-slider-runnable-track{height:4px}
+.windows .meter input::-webkit-slider-thumb,.windows .progress::-webkit-slider-thumb{width:18px;height:18px;border:4px solid var(--surface);margin-top:-7px;box-shadow:0 0 0 1px var(--line),0 1px 2px #0003}
+.windows .window-return{width:100%;padding:12px;justify-content:flex-start;color:var(--soft);background:var(--surface);border:1px solid var(--edge)}
+.windows .window-return:hover{background:var(--line)}
+#theme[hidden]{display:none}
+#theme{font:12px var(--mono);gap:6px}
+#theme svg{width:15px}
+@media(max-width:1090px){.windows .unit{--pad:14px}}
+@media(max-width:420px){.windows .unit{--pad:11px}.windows .media{padding:9px}.windows .bar{padding:0 6px}.windows .media .thumb{width:42px}.windows .media .transport{gap:6px}}
 .unit:lang(ar){font-family:Tahoma,Arial,sans-serif;font-size:15px;line-height:1.5}
 .unit:lang(ar) small{font:14px/1.5 Tahoma,Arial,sans-serif}
 .unit:lang(ar) .tiny,.unit:lang(ar) .tag{letter-spacing:0;font:14px Tahoma,Arial,sans-serif}
@@ -179,12 +226,15 @@ kbd{font:12px var(--mono);color:var(--muted);padding:5px;background:var(--surfac
 @media(max-width:1090px){.study:not(.one):not(.two){grid-template-columns:1fr 1fr;max-width:790px;margin:auto}.study:not(.one):not(.two) section:last-child{grid-column:1/-1;width:min(100%,400px);margin:auto}.tools,header{gap:14px}.unit{padding:15px}}
 @media(max-width:745px){.study,.study.two{display:flex;align-items:stretch;flex-direction:column;max-width:400px!important;margin:auto;gap:24px}.try{font-size:13px;margin-top:12px}.try button{display:none}header,main,footer{width:92%;max-width:480px}.tools{padding-block:15px}.brand small{margin-inline-start:3px;padding-inline-start:10px}.segment{font-size:12px;padding:6px 9px}header{padding:14px 0}.controls{order:1;width:100%;justify-content:space-between}.tools .line{flex-wrap:wrap}.deck{min-height:0}.tools select{font-size:12px;min-width:0;flex:1}.tools .line{width:100%}.tools .line small{font-size:12px}.unit{padding:14px}.group{gap:4px}.transport{gap:8px}.pill{gap:0}.target strong{font-size:16px}.brand{font-size:20px}}
 @media(max-width:370px){.segment{padding:5px}.deck{gap:4px;grid-template-columns:40px 1fr 40px}.rail .round{width:36px;height:36px}.unit{padding:11px}.thumb{width:44px}.brand small{font-size:11px}.phone .unit{padding:13px}.phone .transport{gap:3px}}
+@media(max-width:420px){.controls .segment{font-size:11px;padding-inline:4px}.controls{gap:1px}.tools:has(#theme:not([hidden])) .line small{display:none}.tools:has(#theme:not([hidden])) select{min-width:0}}
+@media(max-width:360px){.brand small{display:none}.tools:has(#theme:not([hidden])) .line{display:grid;grid-template-columns:auto 1fr}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 <header>
 <div class="line brand">
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
   <title>Beam</title>
+  <g id="beam-mark">
   <rect width="512" height="512" rx="112" fill="#15120F"/>
   <rect x="4" y="4" width="504" height="504" rx="108" fill="none" stroke="#F4F0E7" stroke-opacity=".1" stroke-width="8"/>
   <defs>
@@ -202,13 +252,14 @@ kbd{font:12px var(--mono);color:var(--muted);padding:5px;background:var(--surfac
   <circle cx="304" cy="250" r="4" fill="#FBE6B3"/>
   <circle cx="104" cy="396" r="64" fill="#15120F"/>
   <circle cx="104" cy="396" r="44" fill="#F4F0E7"/>
+  </g>
 </svg>
 Beam <small>v0.12 design</small></div>
 <nav id="modes" class="segments controls" aria-label="Platform"></nav>
 <div class="group"><button id="arabic" lang="ar">العربية</button><button class="icon" id="reset" title="Reset demo" aria-label="Reset demo"></button></div>
 </header>
 <main>
-<div class="tools"><h1 id="heading"></h1><div class="line"><small>Try a setup</small><select id="case" aria-label="Try a setup"></select></div></div>
+<div class="tools"><h1 id="heading"></h1><div class="line"><button id="theme" class="outlined" hidden></button><small>Try a setup</small><select id="case" aria-label="Try a setup"></select></div></div>
 <div id="demo" class="study"></div>
 <div class="line status" aria-live="polite" role="status"></div>
 </main>
@@ -222,6 +273,7 @@ Beam <small>v0.12 design</small></div>
 'use strict'
 const $=s=>document.querySelector(s)
 const glyphs={
+ sun:'M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0',
  tv:'M3 4h18v13H3z M8 21h8m-4-4v4',cast:'M3 8V4h18v15h-5 M3 11a9 9 0 0 1 9 9M3 15a5 5 0 0 1 5 5M3 19h1v1H3z',
  speaker:'M5 2h14v20H5z M12 6h.1 M16 14a4 4 0 1 0-8 0 4 4 0 1 0 8 0',
  down:'M6 9l6 6 6-6',up:'M6 15l6-6 6 6',left:'M15 6l-6 6 6 6',right:'M9 6l6 6-6 6',
@@ -278,14 +330,15 @@ const devices={
 }
 const samples=['The Last Crossing','Coast to Coast','After Sundown','Into the Pines']
 const times=[3120,1456,2334,1754]
-const platforms={omarchy:'Omarchy',mac:'macOS',linux:'Linux',phone:'Phone'}
+const platforms={omarchy:'Omarchy',mac:'macOS',linux:'Linux',windows:'Windows',phone:'Phone'}
 const cases={movie:'Casting · LG + Sonos',tv:'TV app · Plex playlist',switch:'Two rooms · different targets',bed:'Bedroom · standby',dark:'LG · picture off',den:'Samsung · unreachable',desk:'HDMI-CEC · keys only',kitchen:'Speaker only · no TV',studio:'Chromecast · no TV keys',edit:'Typing · connection lost',install:'Install Beam',setup:'No devices yet'}
 let ar=false, platform='omarchy', s, modal=''
 const t=(en,arabic)=>ar?arabic:en
 const name=id=>ar?devices[id].ar:devices[id].en
 const num=n=>ar?String(n).replace(/[0-9]/g,c=>'٠١٢٣٤٥٦٧٨٩'[+c]):String(n)
 const time=n=>num(`${Math.floor(n/60)}:${String(n%60).padStart(2,'0')}`)
-const view=()=>platform==='phone'?'phone':platform==='mac'?'mac':platform==='linux'?'linux':'omarchy'
+let winDark=matchMedia('(prefers-color-scheme: dark)').matches
+const view=()=>platform==='windows'&&winDark?'windows dark':platform
 const audio=id=>id==='living'?'arc':id
 const playing=id=>s.cast===id
 const media=()=>samples[s.queue[s.index]]
@@ -294,7 +347,7 @@ const sample=()=>$('#case').value
 function reset(key=sample()){
  const id=({tv:'bed',bed:'bed',den:'den',desk:'desk',kitchen:'kitchen',studio:'studio',edit:'bed'})[key]||'living'
  const cast=['movie','switch','tv'].includes(key)?'living':''
- s={rooms:structuredClone(devices),panel:key==='switch'?'bed':id,remote:id,cast,dest:cast||id,queue:[0,1,2],index:0,paused:false,pos:1312,library:!cast,lost:key==='edit',first:['install','setup'].includes(key)?key:'',only:key==='kitchen',phoneTab:'remote',open:true}
+ s={rooms:structuredClone(devices),panel:key==='switch'?'bed':id,remote:id,cast,dest:cast||id,queue:[0,1,2],index:0,paused:false,pos:1312,library:!cast,lost:key==='edit',first:['install','setup'].includes(key)?key:'',only:key==='kitchen',phoneTab:'remote',open:true,windows:{remote:'open',cast:'open'}}
  if(key==='switch'&&['linux','phone'].includes(platform))s.remote='bed'
  s.rooms.bed.off=key==='bed'
  s.rooms.living.blank=key==='dark'
@@ -395,6 +448,33 @@ function entry(){
  return `<div class="empty">${icon(install?'remote':'tv')}<h3>${install?t('Beam is missing','لم يُثبّت Beam'):t('Add a TV or speaker','أضف تلفازًا أو مكبر صوت')}</h3><p>${install?t('Keep this widget. Add the Beam command to use it.','ثبّت أمر Beam لاستخدام الأداة.'):t('Find a device on your network and pair it.','اعثر على جهاز على شبكتك واقترن به.')}</p>${btn('nextsetup',s.first,install?t('Install Beam','تثبيت Beam'):t('Set up a device','إعداد جهاز'),'promo')}</div>`
 }
 const screenRow=id=>state(id).screen&&['linux','omarchy'].includes(platform)?row('display:'+id,'screen',state(id).display||t('Use as display','استخدام كشاشة'),'',state(id).display?'stop':'right'):''
+// Minimize and close affect only the preview window. Playback belongs to the device.
+const winTitle=id=>id==='remote'?t('Remote','التحكم'):t('Cast','البث')
+const beamMark='<svg aria-hidden="true" viewBox="0 0 512 512"><use href="#beam-mark"/></svg>'
+function winWindow(id,body){
+ const title='Beam · '+winTitle(id)
+ if(s.windows[id]!=='open'){
+  const verb=s.windows[id]==='minimized'?t('Restore','استعادة'):t('Open','فتح')
+  return btn('restore:'+id,verb+' '+title,icon(id)+verb+' '+title,'window-return')
+ }
+ return `<div class="titlebar">${beamMark}<span class="fill">${title}</span>
+ ${ib('minimize:'+id,'minus',t('Minimize','تصغير')+' '+title)}
+ ${ib('dismiss:'+id,'close',t('Close','إغلاق')+' '+title)}</div>${body}`
+}
+function winTray(content){
+ const tasks=['remote','cast'].filter(id=>!s.first&&!s.only&&s.windows[id]!=='closed'&&(id!=='cast'||showCast()))
+ const taskButtons=tasks.map(id=>btn('restore:'+id,winTitle(id),icon(id),'icon task '+s.windows[id])).join('')
+ const tray=btn('bar',t('Toggle Beam tray','إظهار لوحة Beam أو إخفاؤها'),beamMark,'icon',`aria-expanded="${s.open}"`)
+ const bar=`<div class="bar" dir="ltr">${taskButtons}<span class="fill"></span>${icon('up')}${tray}${icon('wifi')}${icon('vol')}<span class="clock">9:32 PM<br>12/21/2026</span></div>`
+ // Keep the tray icon stationary when the flyout closes.
+ const away=s.open?'':`<div class="tray-away">${beamMark}${t('Beam is in the system tray','Beam في علبة النظام')}</div>`
+ return `<div class="tray"><div class="tray-slot"><div class="unit" ${s.open?'':'inert'}>${content}</div>${away}</div>${bar}</div>`
+}
+function winHint(){
+ if(!s.open)return '<p class="try"><b>Open Beam</b>Click the Beam icon by the clock to show the tray again.</p>'
+ if(!playback(s.panel))return '<p class="try"><b>Media keys idle</b>The selected device has no known playback. Other rooms keep playing.</p>'
+ return `<p class="try"><b>Try media keys · <bdi>${name(s.panel)}</bdi></b>Hold Shift and press ←, P or → for Previous, Play/Pause or Next. Only the selected room responds.</p>`
+}
 function panel(){
  const id=s.panel,d=state(id),mac=platform==='mac'
  const bar=`<div class="bar" dir="ltr"><span>${mac?'Finder':'1   2   3'}</span><span class="fill"></span>${ib('bar','tv',t('Toggle panel','إظهار اللوحة أو إخفاؤها'))}${icon('wifi')}${icon(state(audio(id)).muted?'mute':'vol')}<span>21:32</span></div>`
@@ -402,6 +482,7 @@ function panel(){
  ${d.off||d.offline||d.speaker||d.waking?'':`<div class="rows">${d.timer?btn('cancel:'+id,t('Cancel sleep timer','إلغاء مؤقت النوم'),icon('moon')+`<span class="fill">${t('Off in','إطفاء بعد')} ${num(d.timer)} ${t('min','دقيقة')}</span><span class="minor">${t('Cancel','إلغاء')}</span>`,'row'):''}${screenRow(id)}</div>`}
  <div class="pair">${!d.castOnly&&!d.speaker?btn('go:remote','Remote',icon('remote')+t('Remote','التحكم'),'promo'):''}${!d.speaker&&!d.cec?btn('go:cast','Cast',icon('cast')+t('Cast','البث'),d.castOnly?'promo':'subtle'):''}${d.speaker?btn('pick:panel','Devices',t('Devices','الأجهزة'),'subtle'):''}</div>
  <div class="spread foot">${btn('setup','Setup',t('Set up devices','إعداد الأجهزة'))}${mac?btn('quit','Quit',t('Quit','إنهاء')):btn('refresh','Refresh',icon('refresh')+t('Refresh','تحديث'))}</div>`
+ if(platform==='windows')return winTray(content)
  return `${bar}${s.open?`<div class="unit">${content}</div>`:''}`
 }
 
@@ -448,23 +529,26 @@ function player(){
   return `<div class="line track">${btn(choose?'load:'+v:'jump:'+j,samples[v],`<span class="thumb">${poster(v)}</span><span class="fill"><b>${samples[v]}</b><small ${current?'style="color:var(--accent)"':''}>${detail}</small></span>`,'hero fill')}${current?icon('vol'):choose?(active?ib('add:'+v,'plus',t('Add to queue','إضافة للقائمة')):ib('load:'+v,'play',t('Play','تشغيل'))):ib('remove:'+j,'close',t('Remove from queue','إزالة من القائمة'))}</div>`
  }).join('')
 }
+const showCast=()=>!state(s.remote).cec||s.cast||(platform!=='linux'&&!state(s.panel).cec&&!state(s.panel).speaker)
 function render(){
- const linux=platform==='linux',phone=platform==='phone',mac=platform==='mac'
+ const linux=platform==='linux',phone=platform==='phone',mac=platform==='mac',win=platform==='windows'
+ $('#theme').hidden=!win
+ $('#theme').innerHTML=winDark?icon('sun')+'Light mode':icon('moon')+'Dark mode'
  $('#heading').textContent=s.first?'Getting started.':s.only?'A speaker is enough.':phone?'A remote for one hand.':linux?'Two windows, no bar required.':s.panel!==s.remote||(s.cast&&s.cast!==s.remote)?'Which room gets the next command?':state(s.remote).cec?'Only the keys that work.':'One room, three views.'
  $('#modes').innerHTML=Object.entries(platforms).map(([v,l])=>btn('platform:'+v,l,l,'segment',`aria-pressed="${v===platform}"`)).join('')
  $('#arabic').textContent=ar?'English':'العربية'
  $('#reset').innerHTML=icon('refresh')
  const attrs=`lang="${ar?'ar':'en'}" dir="${ar?'rtl':'ltr'}"`
  const section=(id,n,a,b,body,after='')=>`<section id="${id}">${cap(n,a,b)}<div ${attrs} class="${id} ${id==='panel'?'':'unit'}" tabindex="-1">${body}</div>${after}</section>`
- const desc=sample()==='tv'?`<p class="try"><b>Try TV playback</b>Pause Plex or skip a title in Bedroom. The cast in Living room keeps playing.</p>`:sample()!=='movie'&&sample()!=='switch'?'':`<p class="try"><b>Try switching rooms</b>Choose Bedroom in the panel, then open Remote. The cast stays in the living room.<br>${btn('demo:switch','Try two rooms','Try two rooms '+icon('right'),'outlined')}</p>`
+ const desc=win?winHint():sample()==='tv'?`<p class="try"><b>Try TV playback</b>Pause Plex or skip a title in Bedroom. The cast in Living room keeps playing.</p>`:sample()!=='movie'&&sample()!=='switch'?'':`<p class="try"><b>Try switching rooms</b>Choose Bedroom in the panel, then open Remote. The cast stays in the living room.<br>${btn('demo:switch','Try two rooms','Try two rooms '+icon('right'),'outlined')}</p>`
  const all=!s.first&&!s.only
  const showPanel=!(linux||phone)||!!s.first||s.only
- let html=showPanel?section('panel','01',mac?'Menu bar':linux||phone?'Devices':'Bar panel',mac?'SwiftUI':linux||phone?'Setup':'Omarchy',linux||phone?(s.first?entry():target(s.panel,'panel')+meter(s.panel)):panel(),all?desc:''):''
+ let html=showPanel?section('panel','01',win?'System tray':mac?'Menu bar':linux||phone?'Devices':'Bar panel',win?'Windows 11':mac?'SwiftUI':linux||phone?'Setup':'Omarchy',linux||phone?(s.first?entry():target(s.panel,'panel')+meter(s.panel)):panel(),all?desc:''):''
  if(all){
   if(phone)html+=section('mobile','01','Phone remote','Web',`<div class="tabline" style="margin:0 0 15px">${(state(s.remote).cec&&!s.cast?['remote']:['remote','cast']).map((v,i)=>btn('tab:'+v,v,i?t('Cast','البث'):t('Remote','التحكم'),'',`aria-pressed="${s.phoneTab===v}"`)).join('')}</div><div class="${s.phoneTab}">${s.phoneTab==='remote'?remote():player()}</div>`)
   else{
-   html+=section('remote',linux?'01':'02','Remote',mac?'SwiftUI':'Quickshell',remote())
-   if(!state(s.remote).cec||s.cast||(!linux&&!state(s.panel).cec&&!state(s.panel).speaker))html+=section('cast',linux?'02':'03','Cast','Compact view',player())
+   html+=section('remote',linux?'01':'02','Remote',win?'Windows':mac?'SwiftUI':'Quickshell',win?winWindow('remote',remote()):remote())
+   if(showCast())html+=section('cast',linux?'02':'03','Cast','Compact view',win?winWindow('cast',player()):player())
   }
  }
  const count=html.split('<section ').length-1
@@ -606,6 +690,11 @@ function action(cmd,origin='remote'){
  closeSheet()
  switch(a){
  case 'bar':s.open=!s.open;break
+ case 'restore':jump=b;break
+ case 'minimize':case 'dismiss':
+  s.windows[b]=a==='minimize'?'minimized':'closed'
+  msg=winTitle(b)+' · '+(a==='minimize'?t('Minimized','تم التصغير'):t('Closed','أُغلقت النافذة'))
+  break
  case 'quit':s.open=false;msg=t('Demo panel closed.','أغلقت لوحة التجربة.');break
  case 'nextsetup':
   if(s.first==='install')s.first='setup'
@@ -693,8 +782,10 @@ function action(cmd,origin='remote'){
  case 'refresh':msg=t('Checked ','تم التحقق من ')+name(s.panel);break
  }
  const active=document.activeElement?.dataset?.act,area=document.activeElement?.closest('section')?.id
+ if(jump&&platform==='windows')s.windows[jump]='open'
  render()
  if(jump)focusView(jump)
+ else if(a==='minimize'||a==='dismiss')$('#'+b+' .window-return')?.focus({preventScroll:true})
  else if(active&&area){
   let control=$(`#${area} [data-act="${CSS.escape(active)}"]`)
   if(control?.disabled&&['next','prev'].includes(active))control=$(`#${area} [data-act="toggle"]`)
@@ -727,6 +818,20 @@ document.addEventListener('input',e=>{
 document.addEventListener('change',e=>{if(e.target.matches('.progress')){render();$('.progress').focus({preventScroll:true})}})
 document.addEventListener('keydown',e=>{
  if(e.metaKey||e.altKey||e.ctrlKey||dialog.open||s.first||s.only||e.target.matches('input,select'))return
+ if(platform==='windows'){
+  // Simulate media keys locally. Never register system-wide handlers.
+  const keys={MediaTrackPrevious:'prev',MediaPlayPause:'toggle',MediaTrackNext:'next'}
+  if(e.shiftKey)Object.assign(keys,{ArrowLeft:'prev',P:'toggle',p:'toggle',ArrowRight:'next'})
+  if(Object.hasOwn(keys,e.key)){
+   const session=playback(s.panel),step=keys[e.key]
+   if(!session)return
+   e.preventDefault()
+   if(!e.repeat&&(step==='toggle'||canSkip(session,step)))action(step,'panel')
+   return
+  }
+  if(e.key==='Escape'&&s.open){action('bar','panel');$('#panel [data-act="bar"]').focus();return}
+  if(s.windows.remote!=='open'&&!e.target.closest('#panel,#cast'))return
+ }
  if(e.target.matches('button')&&['Enter',' '].includes(e.key))return
  if(e.target.closest('#cast')||(platform==='phone'&&s.phoneTab==='cast'&&e.target.closest('#mobile'))){
   if(e.key===' '&&s.cast){e.preventDefault();if(!e.repeat)action('toggle','cast')}
@@ -755,11 +860,15 @@ document.addEventListener('auxclick',e=>{if(e.button===1)barAction(e,'mute')})
 document.addEventListener('contextmenu',e=>barAction(e,'refresh'))
 $('#case').innerHTML=Object.entries(cases).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')
 $('#case').onchange=()=>reset()
-$('#reset').onclick=()=>{ar=false;platform='omarchy';$('#case').value='movie';reset()}
+$('#theme').onclick=()=>{winDark=!winDark;render()}
+$('#reset').onclick=()=>{ar=false;platform=initialPlatform;winDark=initialDark;$('#case').value='movie';reset()}
 $('#arabic').onclick=()=>{ar=!ar;render();feedback(name(s.remote)+' · '+status(s.remote))}
 // Allow reviews to link to a specific example. Only predefined samples are selectable.
 const params = new URLSearchParams(location.search)
-if (Object.hasOwn(platforms, params.get('platform'))) platform = params.get('platform')
+const initialPlatform = Object.hasOwn(platforms, params.get('platform')) ? params.get('platform') : platform
+const initialDark = params.has('theme') ? params.get('theme')==='dark' : winDark
+platform = initialPlatform
+winDark = initialDark
 if (Object.hasOwn(cases, params.get('setup'))) $('#case').value = params.get('setup')
 ar = params.get('lang') === 'ar'
 reset()

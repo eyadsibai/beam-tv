@@ -2,7 +2,7 @@
 
 The colours, type and rules behind [the website](../site/index.html), [the logo](../assets/logo.svg), the social card and the README. Read this before changing how any of them look, so they keep looking like one thing.
 
-For the controls themselves, see the [v0.12 design reference](design/remote-controls.md). It covers the panel, Remote and Cast, with [interactive examples and screenshots](design/remote-controls.md#try-the-design) for Omarchy, macOS, Linux and phones.
+For the controls themselves, see the [v0.12 design reference](design/remote-controls.md). It covers the panel, Remote and Cast, with [interactive examples and screenshots](design/remote-controls.md#try-the-design) for Omarchy, macOS, Linux and phones, plus a [Windows tray concept](design/remote-controls.md#windows-tray-preview).
 
 ![The website's first screen: a dark page, the headline across it with a hand-drawn underline, and a flat amber beam running from a terminal to the screen of a drawn TV](design/after-desktop.png)
 
