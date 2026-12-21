@@ -45,6 +45,7 @@ type castFixture struct {
 	castTook time.Duration // beam cast takes this long to return
 	heldAt   int
 	heldTill time.Time
+	hangsAt  int // the TV's clock stops there and the TV stops answering: cast status runs on for castRunOn, then stands (#629)
 }
 
 func newCastFixture() *castFixture {
@@ -64,7 +65,11 @@ func (f *castFixture) position() int {
 	if f.state != "playing" || f.frozen || f.clock.Before(f.since.Add(f.moveLag)) {
 		return f.base
 	}
-	return min(f.base+int(f.clock.Sub(f.since)/time.Second), f.length)
+	at := min(f.base+int(f.clock.Sub(f.since)/time.Second), f.length)
+	if f.hangsAt > 0 {
+		at = min(at, f.hangsAt+int(castRunOn/time.Second))
+	}
+	return at
 }
 
 func (f *castFixture) castStatus(context.Context) (castSnapshot, error) {
@@ -181,6 +186,7 @@ func TestCastFileChecks(t *testing.T) {
 		want  string
 	}{
 		{"the position stands still", func(f *castFixture) { f.frozen = true }, "position stood at 0s"},
+		{"the TV hangs, and status runs on from its last answer", func(f *castFixture) { f.hangsAt = 1 }, "position moved 5s in 10s"},
 		{"seek doesn't move it", func(f *castFixture) { f.noSeek = true }, "beam seek 30"},
 		{"the earlier app doesn't come back", func(f *castFixture) { f.stopApp = "com.webos.app.mediaplayer" }, "didn't bring back the app"},
 		{"the cast fails", func(f *castFixture) { f.errorOut = true }, "error before playback"},

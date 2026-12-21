@@ -88,10 +88,45 @@ type Options struct {
 	DLNAStreamReads bool          // consume a conversion continuously instead of sampling its first bytes
 	Moonlight       bool          // Moonlight is sideloaded on it (com.limelight.webos), as the wireless screen needs
 	WOL             bool          // hear Wake-on-LAN on UDP 9 and 7, on every address (scripts/tv-emulator's network only)
-	// LoadTransition is how long after a video starts from the beginning the renderer says
-	// TRANSITIONING while it plays, its clock running: as a real LG does after a load (#606)
-	LoadTransition time.Duration
+	// LoadTransition is what the renderer says while it loads a video it's told to play from its
+	// beginning, as a real LG does (#606, #629). RealLoad is the real TV's; the zero value plays
+	// at once.
+	LoadTransition Load
 }
+
+// Load is what an LG's renderer says after SetAVTransportURI and Play, phase by phase, each
+// as long as given (0: none):
+//   - Stale: still PLAYING, with the video before's TrackURI and TrackDuration at 0:00 (only
+//     when there was one);
+//   - Stopped: then STOPPED, still with the video before's;
+//   - Unknown: then TRANSITIONING, with TrackDuration 0:00:00, at 0:00;
+//   - Running: then TRANSITIONING, with the duration known and the clock running from 0:00;
+//     then PLAYING, the clock going on.
+//
+// From STOPPED until Settle after it says PLAYING, each AVTransport reply takes Slow, though it
+// says what it did when it was asked.
+type Load struct {
+	Stale, Stopped, Unknown, Running time.Duration
+	Slow, Settle                     time.Duration
+}
+
+// RealLoad is what a real LG does (#629): its renderer answered PLAYING for the video before
+// at 0:00 (half a second of it on a probe asking every 0.5 s, and on every load the caster
+// looked at, once a second: so 1.5 s here), STOPPED, TRANSITIONING without a duration for 3-4
+// s, then with it and its clock running, then PLAYING at 2-3 s; its replies took 0.5-2 s while
+// it loaded, and about 50 ms otherwise.
+func RealLoad() Load {
+	return Load{Stale: 1500 * time.Millisecond, Stopped: 500 * time.Millisecond, Unknown: 3500 * time.Millisecond,
+		Running: 2500 * time.Millisecond, Slow: time.Second, Settle: 3 * time.Second}
+}
+
+// Scaled is l with every time multiplied by by: a load as a real LG's, faster.
+func (l Load) Scaled(by float64) Load {
+	f := func(d time.Duration) time.Duration { return time.Duration(float64(d) * by) }
+	return Load{Stale: f(l.Stale), Stopped: f(l.Stopped), Unknown: f(l.Unknown), Running: f(l.Running), Slow: f(l.Slow), Settle: f(l.Settle)}
+}
+
+func (l Load) on() bool { return l != Load{} }
 
 // Defaults for Options' empty fields.
 const (
@@ -241,7 +276,7 @@ type Sim struct {
 	turnedOn     context.Context // until it turns off
 	dlnaReadyAt  time.Time       // renderer availability after a full wake
 	audioReadyAt time.Time       // audio write availability after wake
-	loadedUntil  time.Time       // the renderer says TRANSITIONING until then (Options.LoadTransition)
+	loading      loading         // the load under way (Options.LoadTransition)
 	goOff        func()
 	running      map[string]bool
 	searched     bool // YouTubeSearch is one, though it may be ""
@@ -475,6 +510,25 @@ func (s *Sim) State() State {
 // ClockStands has the DLNA renderer report a frozen position while playback continues.
 func (s *Sim) ClockStands(on bool) { s.player.ClockStands(on) }
 
+// Loading is where its renderer is in the load Options.LoadTransition has it go through:
+// "stale", "stopped", "unknown" or "running" (as Load has them), or "" when it isn't loading.
+func (s *Sim) Loading() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.player.State().State != "PLAYING" {
+		return ""
+	}
+	return s.loading.phase(s.opts.LoadTransition, time.Now())
+}
+
+// Played is where its renderer's video is, by its own clock, whatever it says (seconds; 0 when
+// it isn't playing one).
+func (s *Sim) Played() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.player.State().Position
+}
+
 // LastUnansweredRequest is the URI of the last deliberately unanswered SSAP request
 // since clearing the simulator's observations. It's for in-process test synchronization.
 func (s *Sim) LastUnansweredRequest() string {
@@ -540,6 +594,7 @@ func (s *Sim) clear() {
 	s.st.DevMode, s.more.devEcho = DevModeState{}, false
 	s.actions = []string{}
 	s.player.Clear()
+	s.loading = loading{}
 }
 
 // forgetYouTube is what's left of it once it stops.
