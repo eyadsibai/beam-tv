@@ -113,8 +113,10 @@ after a wake.
   not run: it types into whatever text field is open on the TV.
 - `cast_a_file_and_stop` casts a 75-second clip from the scratch `Videos`,
   requires `cast status` to reach playing, keep the file in its queue, and its
-  position to follow the clock once it first moves (it may stand for up to
-  15 s first, the same #606 standstill, which this journey allows); then after each of `seek 30`, `seek +10` and
+  position to follow the clock over 10 s, within 3 s, once it first moves (it may stand for up to
+  15 s first, the same #606 standstill, which this journey allows). Cast status runs on for up to
+  5 s from the TV's last answer while the TV is slow to answer again, so a shorter span could
+  pass a TV that has stopped (#629); then after each of `seek 30`, `seek +10` and
   `seek -5`, the first `cast status` that plays, within 5 s, must read from
   the target less 1 s to the target plus the time since the position was read
   before the seek plus 3 s. The caster shows the landing at once, and holds the
@@ -126,7 +128,10 @@ after a wake.
   jump 1 and prev it reads `cast status --json` each second for 12 s, and the
   position must stay within 2 s of the TV's clock (and 1 s for whole
   seconds). It tries every move and lists the readings. The fake-device
-  runs require this journey to pass.
+  runs require this journey to pass; their LG loads each video as a real one
+  does (#629): for a moment it still says PLAYING for the video before, then
+  STOPPED, then TRANSITIONING, with slow replies, so `cast status` must say
+  `starting` until the TV plays the new video.
 - The power-off journey also requires `tv vol` to fail, while the TV doesn't
   answer, within 25 s (the LG driver waits 14 s for a connection) and with
   "Is it on? Try: beam on" said once: no retry loop.
