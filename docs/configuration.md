@@ -2,7 +2,7 @@
 
 ## Configuration
 
-Beam reads `~/.config/beam/config.toml` (or `$XDG_CONFIG_HOME/beam/config.toml`). `beam setup` writes TV and speaker tables, and you can edit the file by hand. See [the example](../examples/config.toml).
+Beam reads `~/.config/beam/config.toml` (or `$XDG_CONFIG_HOME/beam/config.toml`). `beam setup` writes TV and speaker tables, and you can edit the file by hand. Run `beam help config` for a quick reference to the file and the migration command. See [the example](../examples/config.toml).
 
 ```toml
 default = "living_room"

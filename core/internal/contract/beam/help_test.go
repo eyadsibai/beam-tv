@@ -171,6 +171,10 @@ func TestTVHelpTopicsByKind(t *testing.T) {
 				t.Fatalf("help tv (%s): exit %d, stdout %q, stderr %q", tc.kind, r.Code, r.Out, r.Err)
 			}
 			h.Beam("tv", "--help").Want(0, r.Out, "")
+			if tc.kind != "dlna" && tc.kind != "chromecast" {
+				// Explicit help must preserve the byte-for-byte output of bare tv.
+				h.Beam("tv").Want(0, r.Out, "")
+			}
 			h.Beam("box", "help", "tv").Want(0, r.Out, "")
 			h.Beam("-t", "box", "tv", "--help").Want(0, r.Out, "")
 		})

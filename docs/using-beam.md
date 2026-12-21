@@ -347,6 +347,8 @@ claude mcp add beam -- beam mcp
 
 ## Everything Beam does
 
+`beam`, `beam --help` and `beam help` show the short guide grouped by Everyday, Your TVs and speakers, and More. For full options use `beam help <command>` or `beam <command> --help` (for example, `beam help cast`). `beam help all` lists every command, and `beam help config` explains the TOML settings.
+
 | Area | Commands |
 |---|---|
 | Setting up | `beam setup` finds, pairs and names your TVs and speakers; `beam tvs`, `beam use`, `beam link`, `beam forget`. `beam settings migrate [--print]` converts the former config in v0.11.0 ([conversion guide](configuration.md#upgrading-to-v0110)) |
@@ -368,7 +370,7 @@ claude mcp add beam -- beam mcp
 | Windows | The [Omarchy bar widget](omarchy-and-mac.md#on-the-omarchy-bar) with a floating remote and caster, in English and Arabic, and the [Mac menu-bar app](omarchy-and-mac.md#on-a-mac-the-menu-bar-app) |
 
 <details>
-<summary>Every <code>beam</code> command, as <code>beam --help</code> prints them</summary>
+<summary>Every <code>beam</code> command (see <code>beam help all</code>)</summary>
 
 ```text
 beam [-t TV] [-s SPEAKER] <command>
@@ -381,6 +383,7 @@ beam version | --version   installed Beam version
 beam setup [ip]             find the TVs and speakers on the network, pair, name and save them
 beam settings migrate [--print]  convert the former plain config (v0.11.0 only)
 beam tvs | speakers         what's set up (* marks the TV commands go to)
+beam tvs [--json]           machine-readable list; beam speakers also accepts --json
 beam use <tv>               make this the TV commands go to
 beam link <speaker|none>    send the current TV's volume and mute to this speaker
 beam forget <tv>            remove a TV, its pairing key and its sleep timer
@@ -408,6 +411,8 @@ beam close [--home] <app>   close an app; when it was on screen, go back to what
                             before beam opened it (--home: stay on the Home screen)
 beam input [<n|name>]       list the TV's inputs, or switch to one (beam input 2: HDMI 2)
 beam key <key>...           press remote keys: up, down, left, right, enter, back, home, ...
+beam key --hold <duration> <key>
+                            hold one key on a supported TV
 beam notify <message>       show a message on the TV (LG)
 beam sonos <command>        Sonos control: volume [N], relative_volume N, mute [on|off],
                             playback; with soco-cli installed, any of its commands too
@@ -451,6 +456,17 @@ beam menu [install|remove]  add a TV submenu to the Omarchy menu (Super+Space)
 beam web [--port N] [--host ADDR] [--new-token]
                             a remote for phones and tablets on your network: prints a
                             private link (and a QR code with qrencode); Ctrl+C stops it
+beam help <command>         details and options for one command
+beam help all               every command, including advanced ones
+beam help config            the config file
+beam volume [N|up|down]     alias for beam vol
+beam log COMPONENT LEVEL [--stdin|MESSAGE...]
+                            write a log line for external components
+beam --complete tvs|speakers|libraries|help
+                            list candidates for shell completion
+beam --widget-status        status for the desktop widget
+beam --sleep-timer status [--json]
+                            internal sleep-timer worker interface
 beam mcp                    an MCP server on stdin/stdout, so AI apps (Claude Desktop,
                             Cursor, VS Code, ...) can control the TV; the app starts it
 ```

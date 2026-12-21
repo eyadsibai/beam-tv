@@ -577,7 +577,7 @@ func (b *beam) run(ctx context.Context, args []string) int {
 		return 1
 	}
 	if tvHelpRequested(words) {
-		fmt.Fprint(b.stdout, tvHelpForKind(kind))
+		fmt.Fprintln(b.stdout, strings.TrimSuffix(tvHelpForKind(kind), "\n"))
 		return 0
 	}
 	if own != "" {
