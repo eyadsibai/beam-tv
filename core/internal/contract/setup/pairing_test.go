@@ -34,7 +34,7 @@ var (
 	atvName = asked("name for Attic TV (192.0.2.12)? (one word, like living_room) [androidtv] ", "attic")
 	adbAsk  = "also turn on network debugging (ADB) on Attic TV? Optional: it adds screenshots, the installed apps, " +
 		"what's playing and seeking [y/N] "
-	atvLine = "BEAM_TV_attic='androidtv " + atvIP + " mac=02:00:00:00:00:40 cast=" + castID + "'\n"
+	atvLine = "[tv.attic]\nkind = 'androidtv'\nhost = '" + atvIP + "'\nmac = '02:00:00:00:00:40'\ncast = '" + castID + "'\n"
 )
 
 func TestAndroidTV_Pairing(t *testing.T) {
@@ -45,7 +45,7 @@ func TestAndroidTV_Pairing(t *testing.T) {
 		`code: [0-9A-F]{6}\npaired\.\nalso turn on`).MatchString(r.Out) {
 		t.Errorf("the terminal shows %q", r.Out)
 	}
-	if got := h.conf(); got != atvLine+"BEAM_TV=attic\n" {
+	if got := h.conf(); got != "default = 'attic'\n"+atvLine {
 		t.Errorf("the config is %q", got)
 	}
 }
@@ -54,10 +54,10 @@ func TestAndroidTV_CastingOverDLNAIsKept(t *testing.T) {
 	// cast=no is the user's choice; another id is an old one's
 	h := newHome(t)
 	for cast, want := range map[string]string{"no": "no", "f0": castID} {
-		h.write("BEAM_TV=attic\nBEAM_TV_attic='androidtv " + atvIP + " cast=" + cast + "'\n")
+		h.write("default = 'attic'\n[tv.attic]\nkind = 'androidtv'\nhost = '" + atvIP + "'\ncast = '" + cast + "'\n")
 		r := h.setup(atvDevices, []contract.Answer{code, asked(adbAsk, "n")})
 		ended(t, r)
-		if !strings.Contains(h.conf(), " cast="+want+" ") {
+		if !strings.Contains(h.conf(), "cast = '"+want+"'\n") {
 			t.Errorf("cast=%s: the config is %q", cast, h.conf())
 		}
 	}
@@ -101,8 +101,7 @@ func TestAndroidTV_ADB(t *testing.T) {
 			!strings.Contains(r.Out, e.says) || strings.Contains(r.Out, "skipped") != (e.says != "") {
 			t.Errorf("%s: exit %d; the terminal shows %q", e.name, r.Code, r.Out)
 		}
-		if got := h.conf(); !regexp.MustCompile(`\ABEAM_TV_attic='androidtv ` + regexp.QuoteMeta(atvIP) + ` mac=02:00:00:00:00:40( cast=\S+)?'\n` +
-			`BEAM_TV=attic\n\z`).MatchString(got) {
+		if got := h.conf(); !regexp.MustCompile(`\Adefault = 'attic'\n\[tv\.attic\]\nkind = 'androidtv'\nhost = '` + regexp.QuoteMeta(atvIP) + `'\nmac = '02:00:00:00:00:40'\n(cast = '[^']+'\n)?\z`).MatchString(got) {
 			t.Errorf("%s: the config is %q", e.name, got)
 		}
 	}
@@ -111,7 +110,7 @@ func TestAndroidTV_ADB(t *testing.T) {
 	if !strings.Contains(r.Out, "\nnetwork debugging is set up ("+atvIP+":5555). Now: beam -t attic tv shot") {
 		t.Errorf("the terminal shows %q", r.Out)
 	}
-	if got := h.conf(); !regexp.MustCompile(`\ABEAM_TV_attic='androidtv [^\n]* adb=1( cast=\S+)?'\n`).MatchString(got) {
+	if got := h.conf(); !regexp.MustCompile(`\Adefault = 'attic'\n\[tv\.attic\]\nkind = 'androidtv'\nhost = '[^']+'\nmac = '[^']+'\nadb = true\n(cast = '[^']+'\n)?\z`).MatchString(got) {
 		t.Errorf("the config is %q", got)
 	}
 	var calls [][]string
@@ -144,7 +143,7 @@ var atvEnds = []struct {
 
 func TestAndroidTV_OneSetUpBeforeIsKeptHoweverItEnds(t *testing.T) {
 	h := newHome(t)
-	old := "BEAM_TV=box\nBEAM_TV_attic=\"androidtv " + atvIP + " mac=" + atvremote.DefaultMAC + " speaker=den\"\nBEAM_TV_box=\"dlna 192.0.2.40\"\n"
+	old := "default = 'box'\n[tv.attic]\nkind = 'androidtv'\nhost = '" + atvIP + "'\nmac = '" + atvremote.DefaultMAC + "'\nspeaker = 'den'\n[tv.box]\nkind = 'dlna'\nhost = '192.0.2.40'\n"
 	for _, e := range atvEnds {
 		h.write(old)
 		a := e.answer
@@ -164,19 +163,19 @@ func TestAndroidTV_OneSetUpBeforeIsKeptHoweverItEnds(t *testing.T) {
 func TestAndroidTV_ANameOfAnotherTV(t *testing.T) {
 	// Never replaced without a word: no is the answer to nothing, and then it asks for a name again
 	h := newHome(t)
-	old := "BEAM_TV=attic\nBEAM_TV_attic=\"lg 192.0.2.40 mac=02:00:00:00:00:09 speaker=den\"\n"
+	old := "default = 'attic'\n[tv.attic]\nkind = 'lg'\nhost = '192.0.2.40'\nmac = '02:00:00:00:00:09'\nspeaker = 'den'\n"
 	asks := "you already have a TV named attic (lg at 192.0.2.40). Replace it with this one? [y/N] "
 	h.write(old)
 	r := h.setup(atvDevices, []contract.Answer{atvName, asked(asks, ""), asked(atvName.After, "box"), code, asked(adbAsk, "")})
 	ended(t, r)
-	if got := h.conf(); !strings.Contains(got, "BEAM_TV_attic=\"lg 192.0.2.40 mac=02:00:00:00:00:09 speaker=den\"\n") ||
+	if got := h.conf(); !strings.Contains(got, "[tv.attic]\nkind = 'lg'\nhost = '192.0.2.40'\nmac = '02:00:00:00:00:09'\nspeaker = 'den'\n") ||
 		!strings.Contains(got, strings.ReplaceAll(atvLine, "attic", "box")) {
 		t.Errorf("the config is %q", got)
 	}
 	h.write(old)
 	r = h.setup(atvDevices, []contract.Answer{atvName, asked(asks, "y"), code, asked(adbAsk, "")})
 	ended(t, r)
-	if got := h.conf(); strings.Contains(got, "192.0.2.40") || !strings.Contains(got, "BEAM_TV_attic='androidtv "+atvIP+" ") {
+	if got := h.conf(); strings.Contains(got, "192.0.2.40") || !strings.Contains(got, "[tv.attic]\nkind = 'androidtv'\nhost = '"+atvIP+"'\n") {
 		t.Errorf("the config is %q", got)
 	}
 }
@@ -184,12 +183,12 @@ func TestAndroidTV_ANameOfAnotherTV(t *testing.T) {
 func TestAndroidTV_AnotherTVAtASavedOnesAddress(t *testing.T) {
 	// An LG TV was there: this one replaces it only after a yes, and takes nothing of it but the speaker
 	h := newHome(t)
-	old := "BEAM_TV=den\nBEAM_TV_den=\"lg " + atvIP + " mac=02:00:00:00:00:09 speaker=kit\"\n"
+	old := "default = 'den'\n[tv.den]\nkind = 'lg'\nhost = '" + atvIP + "'\nmac = '02:00:00:00:00:09'\nspeaker = 'kit'\n"
 	asks := "you already have a TV named den (lg at " + atvIP + "). Replace it with this one? [y/N] "
 	h.write(old)
 	r := h.setup(atvDevices, []contract.Answer{asked(asks, ""), atvName, code, asked(adbAsk, "")})
 	ended(t, r)
-	if got := h.conf(); got != strings.Replace(old, "BEAM_TV=den", "BEAM_TV=attic", 1)+atvLine {
+	if got := h.conf(); got != strings.Replace(old, "default = 'den'", "default = 'attic'", 1)+atvLine {
 		t.Errorf("the config is %q", got)
 	}
 	r = h.setup(atvDevices, []contract.Answer{code, asked(adbAsk, "")}) // it's attic from now on
@@ -199,14 +198,13 @@ func TestAndroidTV_AnotherTVAtASavedOnesAddress(t *testing.T) {
 	h.write(old)
 	r = h.setup(atvDevices, []contract.Answer{asked(asks, "y"), code, asked(adbAsk, "")})
 	ended(t, r)
-	if got := h.conf(); !regexp.MustCompile(`\ABEAM_TV=den\nBEAM_TV_den='androidtv ` + regexp.QuoteMeta(atvIP) + ` speaker=kit ` +
-		`mac=02:00:00:00:00:40 cast=` + castID + `'\n\z`).MatchString(got) {
+	if got := h.conf(); !regexp.MustCompile(`\Adefault = 'den'\n\[tv\.den\]\nkind = 'androidtv'\nhost = '` + regexp.QuoteMeta(atvIP) + `'\nspeaker = 'kit'\nmac = '02:00:00:00:00:40'\ncast = '` + castID + `'\n\z`).MatchString(got) {
 		t.Errorf("the config is %q", got)
 	}
 	// One saved for casting only is the same TV, better recognised
-	h.write("BEAM_TV=den\nBEAM_TV_den='dlna " + atvIP + " speaker=kit'\n")
+	h.write("default = 'den'\n[tv.den]\nkind = 'dlna'\nhost = '" + atvIP + "'\nspeaker = 'kit'\n")
 	r = h.setup(atvDevices, []contract.Answer{code, asked(adbAsk, "")})
-	if r.Code != 0 || strings.Contains(r.Out, "you already have") || !strings.Contains(h.conf(), "BEAM_TV_den='androidtv "+atvIP+" speaker=kit") {
+	if r.Code != 0 || strings.Contains(r.Out, "you already have") || !strings.Contains(h.conf(), "[tv.den]\nkind = 'androidtv'\nhost = '"+atvIP+"'\nspeaker = 'kit'\n") {
 		t.Errorf("exit %d, the config %q; the terminal shows %q", r.Code, h.conf(), r.Out)
 	}
 }
@@ -214,21 +212,21 @@ func TestAndroidTV_AnotherTVAtASavedOnesAddress(t *testing.T) {
 func TestAndroidTV_OneThatMayBeTheSameTV(t *testing.T) {
 	// The same kind, with nothing to tell them apart: yes moves the saved one here, once in the list
 	h := newHome(t)
-	h.write("BEAM_TV=attic\nBEAM_TV_attic='androidtv 192.0.2.40 speaker=den'\n")
+	h.write("default = 'attic'\n[tv.attic]\nkind = 'androidtv'\nhost = '192.0.2.40'\nspeaker = 'den'\n")
 	asks := "attic is already saved (androidtv at 192.0.2.40). Is this the same TV, at a new address? [y/N] "
 	r := h.setup(atvDevices, []contract.Answer{atvName, asked(asks, "y"), code, asked(adbAsk, "")})
 	ended(t, r)
-	if got := h.conf(); strings.Count(got, "BEAM_TV_") != 1 || !strings.Contains(got, "BEAM_TV_attic='androidtv "+atvIP+" ") {
+	if got := h.conf(); strings.Count(got, "[tv.") != 1 || !strings.Contains(got, "[tv.attic]\nkind = 'androidtv'\nhost = '"+atvIP+"'\n") {
 		t.Errorf("the config is %q", got)
 	}
 }
 
 func TestAndroidTV_TheSameTVAtANewAddress(t *testing.T) {
 	h := newHome(t)
-	h.write("BEAM_TV=attic\nBEAM_TV_attic='androidtv 192.0.2.40 mac=02:00:00:00:00:40 cast=" + castID + " speaker=den'\n")
+	h.write("default = 'attic'\n[tv.attic]\nkind = 'androidtv'\nhost = '192.0.2.40'\nmac = '02:00:00:00:00:40'\ncast = '" + castID + "'\nspeaker = 'den'\n")
 	r := h.setup(atvDevices, []contract.Answer{atvName, code, asked(adbAsk, "")})
 	ended(t, r)
-	if strings.Contains(r.Out, "already") || !strings.Contains(h.conf(), "androidtv "+atvIP+" ") {
+	if strings.Contains(r.Out, "already") || !strings.Contains(h.conf(), "kind = 'androidtv'\nhost = '"+atvIP+"'\n") {
 		t.Errorf("the config %q; the terminal shows %q", h.conf(), r.Out)
 	}
 }
@@ -253,7 +251,7 @@ func TestAndroidTV_TheOtherTVsStayPaired(t *testing.T) {
 			if known {
 				h.write(atvLine)
 			} else {
-				h.write("BEAM_TV_other='androidtv 192.0.2.40'\n")
+				h.write("[tv.other]\nkind = 'androidtv'\nhost = '192.0.2.40'\n")
 				answers = append(answers, atvName)
 			}
 			answers = append(answers, asked("code: ", end))
@@ -276,7 +274,7 @@ func TestAndroidTV_ANewOneIsGoneHoweverItEnds(t *testing.T) {
 	// Not half set up, nor the current TV: as before, with no config at all or another TV in it
 	h := newHome(t)
 	for _, e := range atvEnds {
-		for _, old := range []string{"", "BEAM_TV=box\nBEAM_TV_box=\"dlna 192.0.2.40\"\n", "BEAM_TV_box=\"dlna 192.0.2.40\"\n"} {
+		for _, old := range []string{"", "default = 'box'\n[tv.box]\nkind = 'dlna'\nhost = '192.0.2.40'\n", "[tv.box]\nkind = 'dlna'\nhost = '192.0.2.40'\n"} {
 			must(t, removeFile(h.Path(config)))
 			if old != "" {
 				h.write(old)
@@ -311,7 +309,7 @@ func TestSamsungTV_ANewOne(t *testing.T) {
 	h := newHome(t)
 	r := h.setup([]contract.Device{tv("samsung", samsungIP)}, nil)
 	ended(t, r)
-	if got := h.conf(); got != "BEAM_TV_samsung='samsung "+samsungIP+" mac="+samsung.DefaultMAC+"'\nBEAM_TV=samsung\n" {
+	if got := h.conf(); got != "default = 'samsung'\n[tv.samsung]\nkind = 'samsung'\nhost = '"+samsungIP+"'\nmac = '"+samsung.DefaultMAC+"'\n" {
 		t.Errorf("the config is %q", got)
 	}
 	if !strings.Contains(r.Err, "\naccept the prompt on the TV to let this machine control it...\n") {
@@ -340,8 +338,8 @@ func TestSamsungTV_OneThatRefuses(t *testing.T) {
 func TestSamsungTV_OneSetUpBeforeThatRefuses(t *testing.T) {
 	// Its key is gone, or empty: its line, the TVs' order and the current one stay as they were
 	h := newHome(t)
-	old := "# mine\nBEAM_TV=box\nBEAM_TV_samsung='samsung " + samsungIP + " mac=" + samsung.DefaultMAC + " speaker=den'   # the den's\n" +
-		"BEAM_TV_box='dlna 192.0.2.40'\n"
+	old := "# mine\ndefault = 'box'\n[tv.samsung]\nkind = 'samsung'\nhost = '" + samsungIP + "'\nmac = '" + samsung.DefaultMAC + "'\nspeaker = 'den'   # the den's\n" +
+		"[tv.box]\nkind = 'dlna'\nhost = '192.0.2.40'\n"
 	must(t, os.MkdirAll(h.Path(keys), 0o700))
 	for _, saved := range []*string{nil, new(string)} {
 		h.write(old)

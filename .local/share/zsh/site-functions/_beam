@@ -5,18 +5,13 @@
 #   fpath=(~/.local/share/zsh/site-functions $fpath)
 # (Homebrew's and the AUR package's copies are found by themselves.)
 
-_beam_config() { print -r -- ${XDG_CONFIG_HOME:-$HOME/.config}/beam/config }
+_beam_config() { print -r -- ${XDG_CONFIG_HOME:-$HOME/.config}/beam/config.toml }
 
 # The TVs and the speakers set up, as beam lists them, from the settings' text: a Tab never runs the config
 _beam_tvs() { command beam --complete tvs 2>/dev/null </dev/null | awk '{ sub(/^\*/, ""); print $1 }' }
 _beam_speakers() { command beam --complete speakers 2>/dev/null </dev/null | awk '{ print $1 }' }
-# The Jellyfin and Plex libraries set up (BEAM_LIBRARY_<name> lines)
-_beam_libraries() {
-  local f
-  for f in $(_beam_config) ${XDG_STATE_HOME:-$HOME/.local/state}/beam/learned; do
-    [[ -f $f ]] && sed -nE 's/^[[:space:]]*(export[[:space:]]+)?BEAM_LIBRARY_([a-z0-9_]+)=["'"'"']?(jellyfin|plex)[[:space:]].*/\2/p' $f
-  done
-}
+# The Jellyfin and Plex libraries set up.
+_beam_libraries() { command beam --complete libraries 2>/dev/null </dev/null; }
 
 # The command for the TV `beam tv` talks to (by name, prefix or kind; or the current one),
 # given the -t value: lgtv, samsungtv, cectv or androidtv (an LG, Samsung, HDMI-CEC
@@ -181,6 +176,7 @@ _beam_main() {
     'remote:a remote in this terminal' 'pipe:a live connection for the bar'
     'cast:play videos on the TV' "seek:jump to a point in what's cast"
     'videos:recent videos, as JSON' 'gui:open the caster window'
+    'settings:convert the former config to TOML'
     'library:a Jellyfin or Plex library to cast from'
     'screen:the TV as a wireless screen' 'headless:just the virtual TV monitor'
     'devmode:LG Developer Mode' 'wait-tv:wait until the TV answers'
@@ -280,6 +276,12 @@ _beam_main() {
         compadd -- --transcode --no-subs --folder --library --stdin --to --all
       else
         _files
+      fi ;;
+    settings)
+      if (( n == 1 )); then
+        compadd migrate
+      elif [[ $words[i+1] == migrate && $PREFIX == -* ]]; then
+        compadd -- --print
       fi ;;
     library)
       local -a lcmds

@@ -29,7 +29,7 @@ const head = `# Beam log bundle, \d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}\+0000\n` 
 // names, and IPv4 addresses that aren't loopback (a LAN's own, 192.168.x, 10.x, ...).
 func withBundle(t *testing.T) *home {
 	h := newHome(t)
-	h.Config(`BEAM_TV_living="lg 127.0.0.20"`, `BEAM_TV_den="lg 127.0.0.30"`, "BEAM_SONOS_arc=127.0.0.40")
+	h.ConfigTOML("[tv.living]\nkind = 'lg'\nhost = '127.0.0.20'\n[tv.den]\nkind = 'lg'\nhost = '127.0.0.30'\n[speaker.arc]\nkind = 'sonos'\nhost = '127.0.0.40'\n")
 	h.put([]string{entry(2, "beam", "ERROR", "living at 127.0.0.20 doesn't answer"),
 		entry(3, "cast", "INFO", "crashed in "+h.Dir+"/Videos at 12:30:45"),
 		entry(4, "web", "INFO", "POST /api/key 200 in 0.01s from 127.0.0.9"),
@@ -135,5 +135,25 @@ func TestBundle_YourNameAndNamesInOtherWords(t *testing.T) {
 		entry(3, "cast", "INFO", "Den in speaker1's search") + "Traceback: the link\n"
 	if got := past(h.read("b.txt"), 5); got != want { // past the head and beam.log.1's line
 		t.Errorf("the bundle's lines are\n%s\nwant\n%s", got, want)
+	}
+}
+
+func TestBundle_RedactsNamesBeforeMigration(t *testing.T) {
+	h := newHome(t)
+	const oldPath = "config/beam/config"
+	const old = "BEAM_TV_old_room='lg 127.0.0.20'\nBEAM_SPEAKER_old_amp='heos 127.0.0.30'\nBEAM_SONOS_old_arc=127.0.0.40\n"
+	h.File(oldPath, old, 0o600)
+	h.put([]string{entry(1, "cast", "INFO", "old_room old_amp old_arc at 127.0.0.20")})
+	out := h.Path("b.txt")
+	h.Beam("logs", "--bundle", out).Want(0, "wrote "+out+": look it over, then attach it\n", "")
+	text := h.read("b.txt")
+	if got, want := past(text, 5), entry(1, "cast", "INFO", "tv1 speaker1 speaker2 at ip1"); got != want {
+		t.Errorf("the bundle's lines are\n%s\nwant\n%s", got, want)
+	}
+	if !strings.Contains(text, "other names and host names of one word may remain") {
+		t.Error("the bundle omitted the warning about partial redaction")
+	}
+	if h.exists(config) || h.read(oldPath) != old {
+		t.Error("writing the bundle migrated the settings")
 	}
 }

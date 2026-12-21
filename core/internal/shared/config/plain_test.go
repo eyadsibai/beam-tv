@@ -92,32 +92,33 @@ func TestEnvironmentNamesAreNotSettings(t *testing.T) {
 	}
 }
 
-// TestPlain: the learned file, then the config; the first line that isn't plain, by its file
-// and line. A setting of the learned file's is there for the config's lines.
+// The learned file's plain validation runs before TOML validation. No shell
+// expansion or execution is available in either input.
 func TestPlain(t *testing.T) {
 	sandbox(t)
-	for _, c := range []struct{ learned, conf, path, why string }{
-		{"", "", "", ""},
-		{"BEAM_TV_a=lg\n", "# mine\r\nBEAM_TV=a\r\n", "", ""},
-		{"R=den\n", "BEAM_TV=a\nBEAM_TV_a=lg-$R\n", "config:2", "write it as BEAM_TV_a=lg-den"},
-		{"R=$R\n", "BEAM_TV_a=lg\n", "learned:1", "write the value out, as R=value"},
-		{"", "\r\n\r\nexport R=\"$(x)\"\n", "config:3", "write the value out, as R=value"},
+	for _, c := range []struct {
+		learned, conf, path string
+		line                int
+	}{
+		{"", "", "", 0},
+		{"BEAM_TV_a=lg\n", "# mine\r\ndefault = 'a'\r\n", "", 0},
+		{"R=den\n", "default = 'a'\nnot valid TOML\n", "config", 2},
+		{"R=$R\n", "[tv.a]\nkind = 'lg'\n", "learned", 1},
+		{"", "\r\n\r\nexport R=\"$(x)\"\n", "config", 3},
 	} {
 		write(t, LearnedFile(), c.learned)
 		write(t, ConfigFile(), c.conf)
 		err := Plain()
-		var e NotPlain
-		switch {
-		case c.why == "" && err != nil:
-			t.Errorf("%q, %q: %v", c.learned, c.conf, err)
-		case c.why == "":
-		case !errors.As(err, &e):
-			t.Errorf("%q, %q: %v", c.learned, c.conf, err)
-		default:
-			path := map[string]string{"config": ConfigFile(), "learned": LearnedFile()}[strings.Split(c.path, ":")[0]]
-			if want := path + ":" + strings.Split(c.path, ":")[1] + ": " + notRun + ": " + c.why; err.Error() != want {
-				t.Errorf("%q, %q:\n got %v\nwant %s", c.learned, c.conf, err, want)
+		if c.path == "" {
+			if err != nil {
+				t.Errorf("valid settings: %v", err)
 			}
+			continue
+		}
+		var e NotPlain
+		path := map[string]string{"config": ConfigFile(), "learned": LearnedFile()}[c.path]
+		if !errors.As(err, &e) || e.Path != path || e.Line != c.line {
+			t.Errorf("%q: %v, want %s line %d", c.conf, err, path, c.line)
 		}
 	}
 }

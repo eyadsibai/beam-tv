@@ -100,8 +100,8 @@ func newHome(t *testing.T) *home {
 	sim := contract.NewSim(t, func() (contract.Simulator, error) {
 		return lg.Start(lg.Options{Host: contract.Loopback(t, lg.Ports...), Moonlight: true})
 	})
-	h := &home{t: t, sim: sim, config: []string{"BEAM_TV=living", `BEAM_TV_living="lg ` + sim.Host() + `"`,
-		`BEAM_TV_box="samsung 127.250.250.250"`, `BEAM_TV_droid="androidtv 127.250.250.250"`}}
+	h := &home{t: t, sim: sim, config: []string{"default = 'living'", "tv.living.kind = 'lg'", "tv.living.host = '" + sim.Host() + "'",
+		"tv.box.kind = 'samsung'", "tv.box.host = '127.250.250.250'", "tv.droid.kind = 'androidtv'", "tv.droid.host = '127.250.250.250'"}}
 	h.Home = d.With("LGTV_DEVMODE_URL=http://"+sim.Host()+":1817", "USER=somebody")
 	h.Reset(h.config...)
 	if r := h.Beam("pair"); r.Code != 0 {

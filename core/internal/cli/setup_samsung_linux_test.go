@@ -20,7 +20,7 @@ func TestSetupOfASamsungWhosePromptTimesOut(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer tv.Close()
-	conf := "BEAM_TV=living\nBEAM_TV_living='samsung " + tv.Host() + " mac=" + samsungsim.DefaultMAC + "'\n"
+	conf := "default = 'living'\n[tv.living]\nkind = 'samsung'\nhost = '" + tv.Host() + "'\nmac = '" + samsungsim.DefaultMAC + "'\n"
 	setupBox(t, conf, discover.Device{IP: tv.Host(), Kind: "samsung", Name: "Hall"})
 	token := pair.Path("samsung", "living", "token")
 	if err := config.WritePrivate(token, []byte("10203040")); err != nil {

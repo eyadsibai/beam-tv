@@ -118,7 +118,7 @@ func TestWrite_DebugLinesAreKeptOnlyWhenAskedFor(t *testing.T) {
 	h.Beam("log", "plugin", "DEBUG", "one").Want(0, "", "")
 	h.wantWritten()
 	h.with("BEAM_DEBUG=1").Beam("log", "plugin", "DEBUG", "two").Want(0, "", "")
-	h.Config("export BEAM_LOG_DEBUG=1  # for a while")
+	h.ConfigTOML("[log]\ndebug = true\n")
 	h.Beam("log", "plugin", "DEBUG", "three").Want(0, "", "")
 	h.with("BEAM_LOG_DEBUG=0").Beam("log", "plugin", "DEBUG", "four").Want(0, "", "") // the environment wins
 	h.wantWritten("plugin DEBUG two", "plugin DEBUG three")

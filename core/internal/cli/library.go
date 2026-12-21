@@ -97,16 +97,13 @@ func (b *beam) untilStopped(ctx context.Context, do func(context.Context) error)
 // librarySettings readies the settings before anything else is read: a proxy or a certificate's
 // file set there counts, as when the bash beam ran the config.
 func (b *beam) librarySettings() error {
-	if err := b.readSettings(); err != nil {
+	snapshot, err := config.ReadDispatchSettings()
+	if err != nil {
 		return err
 	}
-	if err := config.Migrate(b.stderr); err != nil {
-		return err
-	}
-	if err := config.Plain(); err != nil { // what was moved over from the old layout, too
-		return err
-	}
-	return b.export(nil)
+	b.settings = snapshot.Values
+	b.exportSnapshot(snapshot.Environment, nil)
+	return nil
 }
 
 // ---------- asking ----------
@@ -326,10 +323,7 @@ func (b *beam) libraryList(args []string) error {
 	if len(args) > 0 && !asJSON {
 		return errors.New("usage: beam library list [--json]")
 	}
-	libs, err := library.All()
-	if err != nil {
-		return err
-	}
+	libs := library.AllFrom(b.settings)
 	if asJSON {
 		rows := []any{}
 		for _, l := range libs {
@@ -436,12 +430,9 @@ func (b *beam) libraryBrowse(ctx context.Context, cmd string, args []string) err
 	if cmd == "search" && query == "" {
 		return usage
 	}
-	libs, err := library.All()
-	if err != nil {
-		return err
-	}
+	libs := library.AllFrom(b.settings)
 	if want != "" || len(libs) <= 1 {
-		l, err := library.Pick(want) // it says when there's none
+		l, err := library.PickFrom(want, libs) // it says when there's none
 		if err != nil {
 			return err
 		}

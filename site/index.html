@@ -496,7 +496,7 @@ footer a{color:var(--soft)}
       <ul class="facts">
         <li><h3>A touchpad for the TV's pointer <span class="tag"><span class="vh">Works with </span>LG</span></h3><p>Drag to move, click to select.</p></li>
         <li><h3>Type on the TV from a real keyboard <span class="tag"><span class="vh">Works with </span>LG · Android TV</span></h3><p>Into the TV's search boxes. On LG it also types on Plex's, Prime Video's and Shahid's own on-screen letter grids, in English and Arabic.</p></li>
-        <li><h3>Your favourite apps, one tap away <span class="tag"><span class="vh">Works with </span>LG · Samsung · Android TV</span></h3><p>Pick them once in the settings, <code>BEAM_APPS="Netflix, YouTube, Shahid, Plex"</code>. The Omarchy remote, the Mac app and your phone show the same buttons, only for the apps the current TV can open.</p></li>
+        <li><h3>Your favourite apps, one tap away <span class="tag"><span class="vh">Works with </span>LG · Samsung · Android TV</span></h3><p>Pick them once in the settings, <code>apps = ["Netflix", "YouTube", "Shahid", "Plex"]</code>. The Omarchy remote, the Mac app and your phone show the same buttons, only for the apps the current TV can open.</p></li>
         <li><h3>YouTube <span class="tag"><span class="vh">Works with </span>LG · Samsung · Android TV</span></h3><p>Play any video on the TV. The remote window searches YouTube, and on LG you also get the live position and seeking, and can show a search's results on the TV itself, full screen, to pick with the arrows (Shift+Enter in the remote, or <code>beam youtube search --on-tv</code>).</p></li>
         <li><h3>Your phone as a remote <span class="tag"><span class="vh">Works with </span>LG · Samsung · Android TV</span></h3><p><code>beam web</code> turns any phone or tablet on your Wi-Fi into a remote, Android or iPhone, with nothing to install. Scan the QR code it prints and add the page to your home screen. Only that private link opens it.</p></li>
         <li><h3>See the TV's screen from your desk <span class="tag"><span class="vh">Works with </span>LG · Android TV</span></h3><p><code>beam shot</code> saves a screenshot of the TV. <code>beam peek</code> opens a window that follows it. Protected video shows black. An Android TV needs its network debugging on.</p></li>
@@ -614,14 +614,28 @@ beam -s kitchen vol 20</pre>
     </div>
     <div>
       <div class="code">
-        <div class="code-top"><span>~/.config/beam/config</span></div>
-<pre>BEAM_TV=living_room
-BEAM_TV_living_room="lg 192.168.1.20 sonos=arc"
-BEAM_TV_bedroom="androidtv 192.168.1.31 speaker=den"
-BEAM_SONOS_arc=192.168.1.40
-BEAM_SPEAKER_den="heos 192.168.1.41"</pre>
+        <div class="code-top"><span>~/.config/beam/config.toml</span></div>
+<pre>default = "living_room"
+
+[tv.living_room]
+kind = "lg"
+host = "&lt;ip&gt;"
+speaker = "arc"
+
+[tv.bedroom]
+kind = "androidtv"
+host = "&lt;ip&gt;"
+speaker = "den"
+
+[speaker.arc]
+kind = "sonos"
+host = "&lt;ip&gt;"
+
+[speaker.den]
+kind = "heos"
+host = "&lt;ip&gt;"</pre>
       </div>
-      <p><code>beam setup</code> writes it. Pairing keys live apart in <code>~/.config/beam/keys/</code>, so you can commit the config to your dotfiles.</p>
+      <p><code>beam setup</code> writes it. Pairing keys live apart in <code>~/.config/beam/keys/</code>, so you can commit the config to your dotfiles. Upgrading from the former plain settings file? Run <code>beam settings migrate</code> once. Managed configs can use <code>beam settings migrate --print</code>. The converter will be removed in v0.12.0.</p>
     </div>
   </div>
     <p class="more">Tab completes every command in bash, zsh and fish: subcommands, remote keys, and the names of your TVs, speakers and scenes. <code>beam tv &lt;Tab&gt;</code> offers the commands of the TV it would talk to. Fish needs nothing; for bash and zsh, see <a href="https://github.com/eyadsibai/beam-tv/blob/main/docs/install.md#tab-completion">turning it on</a>.</p>
@@ -796,7 +810,7 @@ use the Sonos Arc Ultra at 192.168.1.40 for volume? [Y/n]
     <div><dt>The browser extension</dt><dd>It sends the key in a header and the link in the request's body, only to the <code>beam web</code> you paired, and needs no access to your sites. <code>beam web</code> answers its <code>/cast</code> only for browser extensions, never for another website.</dd></div>
     <div><dt>The internet</dt><dd><code>beam devmode</code> talks to LG's developer servers to renew the session. Besides installing, nothing else leaves your LAN except the YouTube and web-video requests you ask for. While the remote window is open and an LG TV is showing YouTube, Beam links to YouTube the way a phone&#39;s cast button does, to show what&#39;s playing and where.</dd></div>
   </dl>
-    <p class="after">CI runs the unit tests, <code>shellcheck</code>, <code>ruff</code>, a QML syntax check, a translation check, an install and uninstall round-trip, and the install on fresh Ubuntu, Debian and Fedora. <a href="https://github.com/eyadsibai/beam-tv/blob/main/docs/configuration.md#security-notes">Read the notes in full</a>, or <a href="https://github.com/eyadsibai/beam-tv">read the code</a>.</p>
+    <p class="after">CI runs the Go tests, <code>shellcheck</code>, a QML syntax check, a translation check, an install and uninstall round-trip, and the install on fresh Ubuntu, Debian and Fedora. <a href="https://github.com/eyadsibai/beam-tv/blob/main/docs/configuration.md#security-notes">Read the notes in full</a>, or <a href="https://github.com/eyadsibai/beam-tv">read the code</a>.</p>
   </div>
 </div></section>
 

@@ -107,12 +107,12 @@ func runBeam(t *testing.T, args ...string) (code int, stdout, stderr string, b *
 	return code, out.String(), errs.String(), b
 }
 
-const speakers = "BEAM_SONOS_arc=127.0.0.1\nBEAM_SPEAKER_den=\"heos 127.0.0.6\"\n"
+const speakers = "speaker.arc.kind = \"sonos\"\nspeaker.arc.host = \"127.0.0.1\"\nspeaker.den.kind = \"heos\"\nspeaker.den.host = \"127.0.0.6\"\n"
 
 // beam vol, mute and unmute go to a linked Sonos, whatever the TV (here a Samsung, whose
 // driver isn't in Go), as sonos.py did them.
 func TestVolThroughASonos(t *testing.T) {
-	sandbox(t, "BEAM_TV=living\nBEAM_TV_living=\"samsung 127.0.0.9 sonos=arc\"\n"+speakers)
+	sandbox(t, "default = \"living\"\ntv.living.kind = \"samsung\"\ntv.living.host = \"127.0.0.9\"\ntv.living.speaker = \"arc\"\n"+speakers)
 	f := newSonosFake(t)
 	for _, c := range []struct {
 		args         []string
@@ -193,10 +193,10 @@ func TestBeamSonosTheOnlySpeaker(t *testing.T) {
 		config, stdout, stderr string
 		code                   int
 	}{
-		{"BEAM_SONOS_arc=127.0.0.1\n", "25\n", "", 0},
+		{"speaker.arc.kind = \"sonos\"\nspeaker.arc.host = \"127.0.0.1\"\n", "25\n", "", 0},
 		{"", "", "beam: no speaker set up (beam setup finds them)\n", 1},
 		// the only one, not a Sonos: said by its address, as the bash beam's require_speaker has it
-		{"BEAM_SPEAKER_den=\"heos 127.0.0.6\"\n", "", "beam: 127.0.0.6 is a heos speaker, not a Sonos; beam vol and beam mute work on it\n", 1},
+		{"speaker.den.kind = \"heos\"\nspeaker.den.host = \"127.0.0.6\"\n", "", "beam: 127.0.0.6 is a heos speaker, not a Sonos; beam vol and beam mute work on it\n", 1},
 	} {
 		sandbox(t, c.config)
 		code, out, errs, _ := runBeam(t, "sonos", "volume")
@@ -210,7 +210,7 @@ func TestBeamSonosTheOnlySpeaker(t *testing.T) {
 // What the speaker says reaches stderr (made printable), never the log: there, Beam's own
 // words for what went wrong.
 func TestSpeakerErrorsLogBeamsWordsOnly(t *testing.T) {
-	home := sandbox(t, "BEAM_LOG_DEBUG=1\nBEAM_TV=living\nBEAM_TV_living=\"lg 127.0.0.9 sonos=arc\"\n"+speakers)
+	home := sandbox(t, "default = \"living\"\nlog.debug = true\ntv.living.kind = \"lg\"\ntv.living.host = \"127.0.0.9\"\ntv.living.speaker = \"arc\"\n"+speakers)
 	f := newSonosFake(t)
 	f.refuse["GetVolume"] = "501"
 	f.refuse["SetMute"] = "5\x1b]0;pwned\x07"
@@ -284,10 +284,16 @@ func heosFake(t *testing.T, refuse string) (port int, take func() string) {
 // 100 is refused, not held to it, and bad usage exits 2.
 func TestVolThroughAHeosSpeaker(t *testing.T) {
 	port, take := heosFake(t, "")
-	sandbox(t, "BEAM_TV=living\nBEAM_TV_living=\"samsung 127.0.0.9 speaker=den\"\n"+
-		fmt.Sprintf("BEAM_SPEAKER_den=\"heos 127.0.0.1 port=%d pid=5\"\nBEAM_SPEAKER_alone=\"heos 127.0.0.1 port=%d\"\n", port, port)+
-		"BEAM_SPEAKER_odd=\"heos 127.0.0.1 port=x\"\nBEAM_SPEAKER_room=\"musiccast 127.0.0.1 port=0\"\n"+
-		"BEAM_SPEAKER_zone=\"musiccast 127.0.0.1 zone=x\"\n")
+	sandbox(t, "default = \"living\"\ntv.living.speaker = \"den\"\ntv.living.kind = \"samsung\"\ntv.living.host = \"127.0.0.9\"\n"+
+		fmt.Sprintf("speaker.den.kind = \"heos\"\nspeaker.den.host = \"127.0.0.1\"\nspeaker.den.port = %d\nspeaker.den.pid = \"5\"\nspeaker.alone.kind = \"heos\"\nspeaker.alone.host = \"127.0.0.1\"\nspeaker.alone.port = %d\n", port, port)+
+		"speaker.zone.zone = \"x\"\nspeaker.zone.kind = \"musiccast\"\nspeaker.zone.host = \"127.0.0.1\"\n")
+	if err := os.MkdirAll(filepath.Dir(config.LearnedFile()), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(config.LearnedFile(), []byte("BEAM_SPEAKER_odd='heos 127.0.0.1 port=x'\nBEAM_SPEAKER_room='musiccast 127.0.0.1 port=0'\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
 	bad := "speaker: the volume is a number from 0 to 100\n"
 	for _, c := range []struct {
 		args           []string
@@ -330,10 +336,10 @@ func TestSpeakerPyErrorsLogBeamsWordsOnly(t *testing.T) {
 	port, _ := heosFake(t, "a secret")
 	odd := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, "a secret") }))
 	defer odd.Close()
-	home := sandbox(t, "BEAM_LOG_DEBUG=1\n"+fmt.Sprintf("BEAM_SPEAKER_den=\"heos 127.0.0.1 port=%d pid=5\"\n", port)+
-		"BEAM_SPEAKER_zone=\"musiccast 127.0.0.1 zone=x\"\nBEAM_SPEAKER_off=\"musiccast 127.0.0.1 port=1\"\n"+
-		"BEAM_SPEAKER_gone=\"heos 127.0.0.1 port=1\"\n"+
-		fmt.Sprintf("BEAM_SPEAKER_odd=\"musiccast 127.0.0.1 port=%d\"\n", odd.Listener.Addr().(*net.TCPAddr).Port))
+	home := sandbox(t, "log.debug = true\n"+fmt.Sprintf("speaker.den.kind = \"heos\"\nspeaker.den.host = \"127.0.0.1\"\nspeaker.den.port = %d\nspeaker.den.pid = \"5\"\n", port)+
+		"speaker.zone.zone = \"x\"\nspeaker.zone.kind = \"musiccast\"\nspeaker.zone.host = \"127.0.0.1\"\nspeaker.off.port = 1\nspeaker.off.kind = \"musiccast\"\nspeaker.off.host = \"127.0.0.1\"\n"+
+		"speaker.gone.port = 1\nspeaker.gone.kind = \"heos\"\nspeaker.gone.host = \"127.0.0.1\"\n"+
+		fmt.Sprintf("speaker.odd.kind = \"musiccast\"\nspeaker.odd.host = \"127.0.0.1\"\nspeaker.odd.port = %d\n", odd.Listener.Addr().(*net.TCPAddr).Port))
 	for id, want := range map[string]struct{ said, logged string }{
 		"den":  {"speaker: 127.0.0.1 refused player/set_mute: a secret\n", "the HEOS speaker refused it"},
 		"zone": {"speaker: not a MusicCast zone: 'x' (main, zone2, zone3 or zone4)\n", "the MusicCast speaker can't be used as it's set up"},
@@ -354,8 +360,8 @@ func TestSpeakerPyErrorsLogBeamsWordsOnly(t *testing.T) {
 
 // Unknown TV kinds and malformed speaker settings get direct diagnostics.
 func TestSpeakerCommandErrors(t *testing.T) {
-	sandbox(t, "BEAM_TV=living\nBEAM_TV_living=\"lg 127.0.0.9 sonos=arc\"\n"+
-		"BEAM_TV_odd=\"toaster 127.0.0.7 sonos=arc\"\n"+speakers)
+	sandbox(t, "default = \"living\"\ntv.living.kind = \"lg\"\ntv.living.host = \"127.0.0.9\"\ntv.living.speaker = \"arc\"\n"+
+		"tv.odd.kind = \"toaster\"\ntv.odd.host = \"127.0.0.7\"\ntv.odd.speaker = \"arc\"\n"+speakers)
 	newSonosFake(t)
 	for _, args := range [][]string{
 		{"odd", "vol"},

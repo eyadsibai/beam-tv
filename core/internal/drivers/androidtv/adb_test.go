@@ -465,7 +465,7 @@ func TestAdbDevice(t *testing.T) {
 // Wireless debugging picks a new port each time it's turned on: adb's mDNS is asked for it
 // when the saved one doesn't answer, and it's saved.
 func TestAPortFoundAgain(t *testing.T) {
-	const line = "BEAM_TV=den\nBEAM_TV_den='androidtv 127.0.0.9 adb=1 adbport=%s'\n"
+	const line = "default = \"den\"\ntv.den.kind = \"androidtv\"\ntv.den.host = \"127.0.0.9\"\ntv.den.adb = true\ntv.den.adbport = %s\n"
 	a := withAdb(t, nil)
 	t.Setenv("BEAM_NO_DISCOVERY", "0")
 	found := map[string][]adbSays{"connect 127.0.0.9:40000": {{Out: "failed to connect"}},
@@ -509,7 +509,7 @@ func TestAPortFoundAgain(t *testing.T) {
 		t.Errorf("saved %s", got)
 	}
 	// turned off meanwhile: it isn't turned on again
-	scratchConfig(t, "BEAM_TV=den\nBEAM_TV_den='androidtv 127.0.0.9'\n")
+	scratchConfig(t, "default = \"den\"\ntv.den.kind = \"androidtv\"\ntv.den.host = \"127.0.0.9\"\n")
 	a.set(found)
 	if _, err := adbDriver(map[string]string{"adbport": "40000"}).adbDevice(bg, "shot", adbTimeout); err != nil {
 		t.Error(err)
@@ -752,7 +752,7 @@ func TestAdbCommand(t *testing.T) {
 	oldIn, oldTerm := adbStdin, isTerminal
 	isTerminal = func() bool { return terminal }
 	t.Cleanup(func() { adbStdin, isTerminal = oldIn, oldTerm })
-	const before = "BEAM_TV=den\nBEAM_TV_den='androidtv 127.0.0.9 mac=x'\n"
+	const before = "default = \"den\"\ntv.den.kind = \"androidtv\"\ntv.den.host = \"127.0.0.9\"\ntv.den.mac = \"x\"\n"
 	run := func(answers string, fields map[string]string, args ...string) (string, error) {
 		t.Helper()
 		adbStdin = strings.NewReader(answers)
@@ -776,7 +776,7 @@ func TestAdbCommand(t *testing.T) {
 	if out, err := run("", off, "connect"); err != nil || out != allow+done("5555") {
 		t.Errorf("connect: %q %v", out, err)
 	}
-	if got := configText(t); got != "BEAM_TV=den\nBEAM_TV_den='androidtv 127.0.0.9 mac=x adb=1'\n" {
+	if got := configText(t); got != "default = \"den\"\ntv.den.kind = \"androidtv\"\ntv.den.host = \"127.0.0.9\"\ntv.den.mac = \"x\"\ntv.den.adb = true\n" {
 		t.Errorf("saved %s", got)
 	}
 	scratchConfig(t, before)
@@ -792,7 +792,7 @@ func TestAdbCommand(t *testing.T) {
 		out != "paired.\nThe port under Wireless debugging's \"IP address & Port\": "+allow+done("41000") {
 		t.Errorf("pair: %q %v", out, err)
 	}
-	if got := configText(t); !strings.Contains(got, "adb=1 adbport=41000") {
+	if got := configText(t); !(strings.Contains(got, "adb = true") && strings.Contains(got, "adbport = 41000")) {
 		t.Errorf("saved %s", got)
 	}
 	a.set(ok("5555"))
@@ -841,7 +841,7 @@ func TestAdbCommand(t *testing.T) {
 		t.Errorf("status: %q %v", out, err)
 	}
 	// off
-	scratchConfig(t, "BEAM_TV=den\nBEAM_TV_den='androidtv 127.0.0.9 adb=1 adbport=41000 mac=x'\n")
+	scratchConfig(t, "default = \"den\"\ntv.den.kind = \"androidtv\"\ntv.den.host = \"127.0.0.9\"\ntv.den.adb = true\ntv.den.adbport = 41000\ntv.den.mac = \"x\"\n")
 	a.set(nil)
 	if _, err := run("", map[string]string{"adbport": "41000"}, "off"); err != nil || configText(t) != before {
 		t.Errorf("off: %v %s", err, configText(t))
@@ -868,12 +868,12 @@ func TestAdbWithAReadOnlyConfig(t *testing.T) {
 		t.Skip("root writes read-only files")
 	}
 	withAdb(t, connected)
-	scratchConfig(t, "BEAM_TV=den\nBEAM_TV_den='androidtv 127.0.0.9 adb=1'\n")
+	scratchConfig(t, "default = \"den\"\ntv.den.kind = \"androidtv\"\ntv.den.host = \"127.0.0.9\"\ntv.den.adb = true\n")
 	os.Chmod(config.ConfigFile(), 0o400)
 	os.Chmod(config.ConfigDir(), 0o500)
 	t.Cleanup(func() { os.Chmod(config.ConfigDir(), 0o700) })
 	err := adbDriver(nil).ToolCommand(bg, "adb", []string{"off"}, io.Discard)
-	says(t, err, device.ErrCantDo, "your config ("+config.ConfigFile()+") is read-only (e.g. managed by home-manager) and sets adb=1 on BEAM_TV_den; edit it there")
+	says(t, err, device.ErrCantDo, "your config ("+config.ConfigFile()+") is read-only (e.g. managed by home-manager) and sets adb = true on [tv.den]; edit it there")
 }
 
 // Every operation over adb says so when adb fails partway, wherever that is.
@@ -909,7 +909,7 @@ func TestAdbFailingPartway(t *testing.T) {
 		}},
 		"disconnecting": {nil, func() error { return tv.disconnect(bg) }},
 	} {
-		scratchConfig(t, "BEAM_TV=den\nBEAM_TV_den='androidtv 127.0.0.9 adb=1'\n")
+		scratchConfig(t, "default = \"den\"\ntv.den.kind = \"androidtv\"\ntv.den.host = \"127.0.0.9\"\ntv.den.adb = true\n")
 		a.set(c.says)
 		if err := c.run(); err != nil {
 			t.Errorf("%s: %v", name, err)
@@ -1042,16 +1042,16 @@ func TestAdbCommandMistakes(t *testing.T) {
 		"connect 127.0.0.9:41111": {{Out: "connected to 127.0.0.9:41111"}},
 		"devices":                 {{}, {Out: "127.0.0.9:41111\tdevice\n"}}}
 	for args, answers := range map[string]string{"pair 37099 123456": "", "setup": "y\n37099\n123456\n"} {
-		scratchConfig(t, "BEAM_TV=den\nBEAM_TV_den='androidtv 127.0.0.9'\n")
+		scratchConfig(t, "default = \"den\"\ntv.den.kind = \"androidtv\"\ntv.den.host = \"127.0.0.9\"\n")
 		a.set(found)
 		adbStdin = strings.NewReader(answers)
-		if err := adbDriver(nil).ToolCommand(bg, "adb", strings.Fields(args), io.Discard); err != nil || !strings.Contains(configText(t), "adb=1 adbport=41111") {
+		if err := adbDriver(nil).ToolCommand(bg, "adb", strings.Fields(args), io.Discard); err != nil || !(strings.Contains(configText(t), "adb = true") && strings.Contains(configText(t), "adbport = 41111")) {
 			t.Errorf("%s: %v, saved %s", args, err, configText(t))
 		}
 	}
 	// the status says the port the TV answers on now
 	found["connect 127.0.0.9:40000"] = []adbSays{{Out: "failed to connect"}}
-	scratchConfig(t, "BEAM_TV=den\nBEAM_TV_den='androidtv 127.0.0.9 adb=1 adbport=40000'\n")
+	scratchConfig(t, "default = \"den\"\ntv.den.kind = \"androidtv\"\ntv.den.host = \"127.0.0.9\"\ntv.den.adb = true\ntv.den.adbport = 40000\n")
 	a.set(found)
 	var out bytes.Buffer
 	if err := adbDriver(map[string]string{"adbport": "40000"}).ToolCommand(bg, "adb", nil, &out); err != nil || !strings.HasSuffix(out.String(), "answers (now on port 41111)\n") {
@@ -1168,7 +1168,7 @@ func TestStatusGivesAdbItsTimeInAll(t *testing.T) {
 	said()
 
 	// what status has no time for, the next command finds
-	scratchConfig(t, "BEAM_TV=den\nBEAM_TV_den='androidtv 127.0.0.9 adb=1 adbport=40000'\n")
+	scratchConfig(t, "default = \"den\"\ntv.den.kind = \"androidtv\"\ntv.den.host = \"127.0.0.9\"\ntv.den.adb = true\ntv.den.adbport = 40000\n")
 	statusPlayingWait = 400 * time.Millisecond
 	slow := 300 * time.Millisecond
 	found := map[string][]adbSays{"devices": {{Wait: slow}, {Out: "127.0.0.9:41111\tdevice\n", Wait: slow}},
@@ -1181,7 +1181,7 @@ func TestStatusGivesAdbItsTimeInAll(t *testing.T) {
 	}
 	said()
 	a.set(found)
-	if _, err := d.adbDevice(bg, "x", 5*time.Second); err != nil || !strings.Contains(configText(t), "adbport=41111") {
+	if _, err := d.adbDevice(bg, "x", 5*time.Second); err != nil || !strings.Contains(configText(t), "adbport = 41111") {
 		t.Errorf("%v, saved %s", err, configText(t))
 	}
 }

@@ -39,8 +39,8 @@ func TestLife_ATVByName(t *testing.T) {
 	}
 }
 
-// A config that picks the TV through a variable of its own isn't plain values: beam mpris says
-// which line, and how to write it, however it's started, and isn't on the bus.
+// An invalid TOML config containing a shell expression reports its line,
+// however mpris is started, and never joins the bus.
 func TestLife_SettingsThatArentPlain(t *testing.T) {
 	for name, words := range map[string][]string{"beam mpris": {"mpris"}, "beam living mpris": {tvName, "mpris"},
 		"beam -t living mpris": {"-t", tvName, "mpris"}, "beam-core beam mpris": nil} {
@@ -55,8 +55,8 @@ func TestLife_SettingsThatArentPlain(t *testing.T) {
 			}
 			d.Within(20*time.Second, "beam mpris to end", p.Ended)
 			// (beam living mpris reads the settings before it's beam mpris)
-			p.Wait().WantMatch(2, "", `beam(?: mpris)?: `+regexp.QuoteMeta(d.Path("config/beam/config"))+
-				`:3: settings are plain values, which Beam doesn't run as shell: write it as BEAM_TV=`+tvName+`\n`)
+			p.Wait().WantMatch(2, "", `beam(?: mpris)?: `+regexp.QuoteMeta(d.Path("config/beam/config.toml"))+
+				`:1: invalid TOML settings\n`)
 			if d.shown() {
 				t.Error("the player is on the bus")
 			}

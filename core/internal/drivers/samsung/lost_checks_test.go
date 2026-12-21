@@ -83,7 +83,7 @@ func TestPairStagesPrivately(t *testing.T) {
 
 // The token of the TV at SAMSUNGTV_HOST and the configured TV's never take each other's place.
 func TestOverrideTokensStayApart(t *testing.T) {
-	fresh(t, "BEAM_TV=living\nBEAM_TV_living=\"samsung 127.0.0.9\"\n")
+	fresh(t, "default = \"living\"\ntv.living.kind = \"samsung\"\ntv.living.host = \"127.0.0.9\"\n")
 	tv := newFakeTV(t)
 	d := tv.driver()
 	d.host = "127.0.0.9"

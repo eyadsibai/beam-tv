@@ -1,0 +1,69 @@
+# ~/.config/beam/config.toml — Beam's user settings. Uncomment and fill in
+# the examples you need, or let `beam setup` write your TV and speaker tables.
+# Keep keys/ out of dotfiles. Values are literal TOML; use the environment for
+# process-only overrides and secrets.
+
+# default = "living_room"
+# apps = ["Netflix", "YouTube", "Prime Video", "Plex"]
+# video_dirs = ["/home/you/Videos", "/home/you/Downloads", "/home/you/Movies"]
+
+# [tv.living_room]
+# kind = "lg"
+# host = "<ip>"
+# mac = "aa:bb:cc:dd:ee:ff"
+# speaker = "arc"
+
+# [tv.bedroom]
+# kind = "androidtv"
+# host = "<ip>"
+# speaker = "den"
+# adb = true
+# cast = "<cast-id>"
+
+# [tv.kitchen]
+# kind = "chromecast"
+# host = "<ip>"
+
+# [tv.desk]
+# kind = "cec"
+# host = "auto"
+
+# [speaker.arc]
+# kind = "sonos"
+# host = "<ip>"
+
+# [speaker.den]
+# kind = "heos"
+# host = "<ip>"
+
+# [speaker.study]
+# kind = "musiccast"
+# host = "<ip>"
+# zone = "main"
+
+# [library.movies]
+# kind = "jellyfin"
+# url = "https://media.example.invalid"
+
+# [cast]
+# hwenc = "auto"
+# dlna_port = 8765
+# proxy_dns = false
+# debug = false
+
+# [screen]
+# layout = "extend"
+# mode = "3840x2160@60"
+# scale = 2
+# pos = "auto-right"
+# audio = "tv"
+
+# [discovery]
+# disabled = false
+
+# [log]
+# debug = false
+# max_bytes = 1048576
+
+# [web]
+# port = 8770

@@ -24,7 +24,6 @@ import (
 
 	"github.com/eyadsibai/beam-tv/core/internal/contract"
 	acceptance "github.com/eyadsibai/beam-tv/core/internal/e2e"
-	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 )
 
@@ -105,7 +104,7 @@ func prepare(ctx context.Context, intent Intent, sources Sources, parent string)
 	}
 	// Parse a scratch copy with the actual staged Beam's config-only
 	// commands. The root watchdog covers even the nested scratch profile.
-	profiles, err := acceptance.ReadProfileFiles(root, filepath.Join(sources.ConfigDir, "config"), sources.LearnedFile,
+	profiles, err := acceptance.ReadProfileFiles(root, filepath.Join(sources.ConfigDir, "config.toml"), sources.LearnedFile,
 		func(path string) error {
 			if !inside(root, path) {
 				return errors.New("profile copy is outside the registered scratch home")
@@ -710,8 +709,16 @@ func (r *runner) Speaker(ctx context.Context, args ...string) (string, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
 	}
-	text := "BEAM_SONOS_" + speaker.Name + "=" + py.ShellQuote(speaker.Host) + "\n"
-	if err := config.WritePrivate(filepath.Join(dir, "config"), []byte(text)); err != nil {
+	settings := config.NewDict()
+	record := config.NewDict()
+	record.Set("kind", "sonos")
+	record.Set("host", speaker.Host)
+	settings.SetRecord(config.SpeakerPrefix+speaker.Name, record)
+	text, err := config.EncodeSettings(settings)
+	if err != nil {
+		return "", err
+	}
+	if err := config.WritePrivate(filepath.Join(dir, "config.toml"), []byte(text)); err != nil {
 		return "", err
 	}
 	profiles, err := r.readProfiles(ctx, r.beam, env)
@@ -749,7 +756,7 @@ func (r *runner) privateProfilePath(allowMissing bool) (string, error) {
 			return "", errors.New("the directed scratch profile directory is not private and owned")
 		}
 	}
-	path := filepath.Join(r.root, "config", "beam", "config")
+	path := filepath.Join(r.root, "config", "beam", "config.toml")
 	stat, err := os.Lstat(path)
 	if allowMissing && os.IsNotExist(err) {
 		return path, nil

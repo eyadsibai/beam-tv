@@ -169,7 +169,7 @@ func TestCIPlanClassification(t *testing.T) {
 	})
 	t.Run("contents_of_package_files", func(t *testing.T) {
 		for _, change := range []string{"M\t.local/share/beam/tvcommon.py", "X\t.local/bin/beam", "M\t.config/fish/completions/beam.fish", "M\t.config/omarchy/plugins/eyad.beam/Service.qml",
-			"M\texamples/config", "M\tskills/beam/SKILL.md", "M\tcore/internal/cli/cli.go", "A\tcore/x.go", "M\ttests/test_beam.py", "M\tscripts/tv-emulator", "M\trequirements-dev.txt",
+			"M\texamples/config.toml", "M\tskills/beam/SKILL.md", "M\tcore/internal/cli/cli.go", "A\tcore/x.go", "M\ttests/test_beam.py", "M\tscripts/tv-emulator", "M\trequirements-dev.txt",
 			"M\t.github/test-shards.py", "M\t.github/workflows/emulators.yml", "M\tLICENSE"} {
 			pr(t, ciPlanPR, change)
 		}

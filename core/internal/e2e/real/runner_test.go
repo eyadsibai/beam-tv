@@ -294,6 +294,25 @@ func fakeTV(t *testing.T, wol bool) *lg.Sim {
 	return s
 }
 
+func testTV(name, host, mac, speaker string) string {
+	text := fmt.Sprintf("[tv.%s]\nkind = 'lg'\nhost = %q\n", name, host)
+	if mac != "" {
+		text += fmt.Sprintf("mac = %q\n", mac)
+	}
+	if speaker != "" {
+		text += fmt.Sprintf("speaker = %q\n", speaker)
+	}
+	return text
+}
+
+func testProfile(name, host, mac, speaker string) string {
+	return fmt.Sprintf("default = %q\n", name) + testTV(name, host, mac, speaker)
+}
+
+func testSonos(name, host string) string {
+	return fmt.Sprintf("[speaker.%s]\nkind = 'sonos'\nhost = %q\n", name, host)
+}
+
 func setupFake(t *testing.T) *fakeSetup {
 	t.Helper()
 	return setupFakeNamed(t, "living")
@@ -308,7 +327,7 @@ func setupFakeNamed(t *testing.T, name string) *fakeSetup {
 	speaker, err := sonos.Start(sonos.Options{Host: contract.Loopback(t, sonos.DefaultPort), Name: "Den"})
 	check(t, err)
 	t.Cleanup(func() { check(t, speaker.Close()) })
-	h.Config("BEAM_TV="+name, "BEAM_TV_"+name+"="+py.ShellQuote("lg "+tv.Host()+" mac="+lg.DefaultMAC))
+	h.ConfigTOML(testProfile(name, tv.Host(), lg.DefaultMAC, ""))
 	// This is the only fixture provisioning command, through the old
 	// contract seal, in the verified network.
 	result := h.Beam("tv", "pair")
@@ -318,12 +337,11 @@ func setupFakeNamed(t *testing.T, name string) *fakeSetup {
 	check(t, tv.Set(map[string]any{"clear": true}))
 	// The directed runner must copy only living even if the synthetic
 	// saved profile had a linked speaker and another TV.
-	h.Config("BEAM_TV="+name, "BEAM_TV_"+name+"="+py.ShellQuote("lg "+tv.Host()+" mac="+lg.DefaultMAC+" sonos=den"),
-		`BEAM_TV_bedroom="lg `+other.Host()+`"`, "BEAM_SONOS_den="+speaker.Host())
+	h.ConfigTOML(testProfile(name, tv.Host(), lg.DefaultMAC, "den") + testTV("bedroom", other.Host(), "", "") + testSonos("den", speaker.Host()))
 	intent, err := ParseIntent(lookup(fakeIntentEnv(tv.Host(), h.Path("install/bin/beam"))))
 	check(t, err)
 	configDir := h.Path("config/beam")
-	configBytes, err := os.ReadFile(filepath.Join(configDir, "config"))
+	configBytes, err := os.ReadFile(filepath.Join(configDir, "config.toml"))
 	check(t, err)
 	keyBytes, err := os.ReadFile(filepath.Join(configDir, "keys", name+".lg-client-key"))
 	check(t, err)
@@ -345,7 +363,7 @@ func (f *fakeSetup) verify(t *testing.T, before lg.State) {
 	same(t, got.App, before.App)
 	same(t, f.other.State(), f.otherBefore)
 	same(t, f.speaker.State(), f.speakerBefore)
-	gotConfig, err := os.ReadFile(filepath.Join(f.sources.ConfigDir, "config"))
+	gotConfig, err := os.ReadFile(filepath.Join(f.sources.ConfigDir, "config.toml"))
 	check(t, err)
 	same(t, gotConfig, f.configBytes)
 	gotKey, err := os.ReadFile(filepath.Join(f.sources.ConfigDir, "keys", f.name+".lg-client-key"))
@@ -451,8 +469,8 @@ func TestDirectedProfileChangeRefusesOtherFakeTV(t *testing.T) {
 	before := f.tv.State()
 	var out, diag bytes.Buffer
 	cases := []journey{{"changed_profile", func(ctx context.Context, r *runner, _ io.Writer) error {
-		text := "BEAM_TV=living\nBEAM_TV_living=" + py.ShellQuote("lg "+f.other.Host()+" mac="+lg.DefaultMAC) + "\n"
-		if err := config.WritePrivate(filepath.Join(r.root, "config", "beam", "config"), []byte(text)); err != nil {
+		text := testProfile("living", f.other.Host(), lg.DefaultMAC, "")
+		if err := config.WritePrivate(filepath.Join(r.root, "config", "beam", "config.toml"), []byte(text)); err != nil {
 			return err
 		}
 		return r.Run(ctx, "vol", "42")
@@ -486,8 +504,8 @@ func TestDirectedRestoresScreenOffAndInitiallyOff(t *testing.T) {
 
 func TestDirectedRefusesMissingSavedMACBeforeTouch(t *testing.T) {
 	f := setupFake(t)
-	f.h.Config("BEAM_TV=living", `BEAM_TV_living="lg `+f.tv.Host()+`"`)
-	path := filepath.Join(f.sources.ConfigDir, "config")
+	f.h.ConfigTOML(testProfile("living", f.tv.Host(), "", ""))
+	path := filepath.Join(f.sources.ConfigDir, "config.toml")
 	var err error
 	f.configBytes, err = os.ReadFile(path)
 	check(t, err)
@@ -689,8 +707,8 @@ func TestDirectedCancellationResetsProfileBeforeRestore(t *testing.T) {
 		if err := r.Run(ctx, "vol", "42"); err != nil {
 			return err
 		}
-		text := "BEAM_TV=living\nBEAM_TV_living=" + py.ShellQuote("lg "+f.other.Host()+" mac="+lg.DefaultMAC) + "\n"
-		if err := config.WritePrivate(filepath.Join(r.root, "config", "beam", "config"), []byte(text)); err != nil {
+		text := testProfile("living", f.other.Host(), lg.DefaultMAC, "")
+		if err := config.WritePrivate(filepath.Join(r.root, "config", "beam", "config.toml"), []byte(text)); err != nil {
 			return err
 		}
 		cancel()
@@ -715,7 +733,7 @@ func TestDirectedResetRefusesLinkedProfile(t *testing.T) {
 			check(t, os.Mkdir(outside, 0o700))
 			outsideFile := filepath.Join(outside, "config")
 			check(t, os.WriteFile(outsideFile, []byte("unrelated fixture"), 0o600))
-			path := filepath.Join(configDir, "config")
+			path := filepath.Join(configDir, "config.toml")
 			switch kind {
 			case "file symlink":
 				check(t, os.Symlink(outsideFile, path))

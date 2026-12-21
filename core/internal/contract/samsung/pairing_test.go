@@ -128,7 +128,7 @@ func TestSetupChecksSamsungPairing(t *testing.T) {
 				h.Beam("key", "up").Want(0, "", "")
 				h.wantPrompts(tc.prompts)
 			} else {
-				h.wantFile(config, "BEAM_TV=living\nBEAM_TV_living=\"samsung "+h.host+" mac="+mac+"\"\n")
+				h.wantFile(config, "default = 'living'\n[tv.living]\nmac = '"+mac+"'\nkind = 'samsung'\nhost = '"+h.host+"'\n")
 			}
 		})
 	}
@@ -259,7 +259,7 @@ func TestPairing_PairSavesTheMAC(t *testing.T) {
 	h := newTV(t)
 	h.noMAC()
 	h.Beam("pair").Want(0, prompt+"paired.\n", "")
-	h.wantFile(config, "BEAM_TV=living\nBEAM_TV_living='samsung "+h.host+" mac="+mac+"'\n")
+	h.wantFile(config, "default = 'living'\n[tv.living]\nkind = 'samsung'\nhost = '"+h.host+"'\nmac = '"+mac+"'\n")
 }
 
 func TestPairing_PairWithAnAddressPairsThatTV(t *testing.T) {
@@ -273,7 +273,7 @@ func TestPairing_PairWithAnAddressPairsThatTV(t *testing.T) {
 			tokens := h.tokens()
 			h.sim.Set(to{"next_token": "56789012"})
 			h.Beam(append(args, h.host)...).Want(0, prompt+"paired.\n", "")
-			h.wantFile(config, "BEAM_TV=samsung\nBEAM_TV_living=\"samsung "+nowhere+" mac="+mac+"\"\nBEAM_TV_samsung='samsung "+h.host+" mac="+mac+"'\n")
+			h.wantFile(config, "default = 'samsung'\n[tv.living]\nmac = '"+mac+"'\nkind = 'samsung'\nhost = '"+nowhere+"'\n[tv.samsung]\nkind = 'samsung'\nhost = '"+h.host+"'\nmac = '"+mac+"'\n")
 			tokens["samsung.samsung-token"] = "56789012"
 			h.wantTokens(tokens)
 			h.wantPrivate(token("samsung"))
@@ -364,7 +364,7 @@ func TestPairing_PairWithAnAddressWhenTheConfigIsReadOnly(t *testing.T) {
 	h.tv(nowhere)
 	must(t, os.Chmod(h.Path(config), 0o400))
 	h.Beam("pair", h.host).Want(0, prompt+"paired.\nyour config ("+h.Path(config)+
-		") is read-only and still picks living: set BEAM_TV=samsung there, or name the TV (beam -t samsung ...)\n", "")
+		") is read-only and still picks living: set default = \"samsung\" in that file, or name the TV (beam -t samsung ...)\n", "")
 	h.Beam("-t", "samsung", "vol").Want(0, "15\n", "")
 }
 

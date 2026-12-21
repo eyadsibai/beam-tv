@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/contract"
+	beamconfig "github.com/eyadsibai/beam-tv/core/internal/shared/config"
 )
 
 // The wireless screen's contract tests (contract/screen, screentv, screensetup) share this: a
@@ -41,7 +42,7 @@ import (
 
 // OtherTV is a config with a TV beam can't wake or open Moonlight on, so tv-screen leaves it
 // alone: for the desktop's half. 127.250.250.250 is this computer, and nothing answers there.
-var OtherTV = []string{"BEAM_TV=desk", `BEAM_TV_desk="samsung 127.250.250.250"`}
+var OtherTV = []string{"default = 'desk'", "tv.desk.kind = 'samsung'", "tv.desk.host = '127.250.250.250'"}
 
 // Host is this computer's name, as Sunshine is told it.
 var Host = func() string {
@@ -114,8 +115,8 @@ func legacyScreenSettings(args []string) int {
 		(args[4] != "" && args[4] != "desk") {
 		return fail("unexpected invocation of the removed Python tool")
 	}
-	conf, err := os.ReadFile(filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "beam/config"))
-	if err != nil || string(conf) != strings.Join(OtherTV, "\n")+"\n" {
+	conf, err := beamconfig.ReadSettings(filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "beam/config.toml"))
+	if err != nil || conf.Len() != 2 || conf.Value("BEAM_TV") != "desk" || conf.Value("BEAM_TV_desk") != "samsung 127.250.250.250" {
 		return fail("expected the OtherTV fixture config")
 	}
 	learned, err := os.ReadFile(filepath.Join(os.Getenv("XDG_STATE_HOME"), "beam/learned"))
@@ -164,7 +165,7 @@ func (h *Home) Reset(config ...string) {
 	}
 	h.must(os.Mkdir(h.Desk, 0o700))
 	h.must(os.Mkdir(h.Sun, 0o700))
-	h.Config(config...)
+	h.ConfigTOML(strings.Join(config, "\n") + "\n")
 	h.must(NewState().Save(h.Desk))
 }
 

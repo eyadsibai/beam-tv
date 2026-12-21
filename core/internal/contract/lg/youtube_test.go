@@ -175,7 +175,7 @@ func TestYouTubeSearch_QuickStartStandbyWithoutAMACCantBeWoken(t *testing.T) {
 func TestYouTubeSearch_QuickStartStandbyGivenByLgtvHostIsntWoken(t *testing.T) {
 	// The MAC saved is the configured TV's, not the one LGTV_HOST points at
 	h := newTV(t)
-	h.tvs("living", "living", "lg "+nowhere+" mac="+mac)
+	h.tvs("living", tvSettings("living", "lg", nowhere, "mac = '"+mac+"'"))
 	h.sim.Set(to{"quick_start": true, "power": "Active Standby"})
 	h.yt().with(noWOL, "LGTV_HOST="+h.host).Beam("youtube", "search", "--on-tv", "rain").Want(1, "",
 		prompt+"lgtv: Wake-on-LAN needs the MAC address of the TV at "+h.host+
@@ -214,7 +214,7 @@ func TestYouTubeSearch_Usage(t *testing.T) {
 func TestYouTubeSearch_ASearchListedHereForAnyKindOfTV(t *testing.T) {
 	h := newTV(t)
 	seen := h.ytdlp()
-	h.tvs("living", "living", "lg "+h.host, "sam", "samsung 127.0.0.9", "cc", "chromecast 127.0.0.9", "box", "dlna 127.0.0.9")
+	h.tvs("living", tvSettings("living", "lg", h.host), tvSettings("sam", "samsung", "127.0.0.9"), tvSettings("cc", "chromecast", "127.0.0.9"), tvSettings("box", "dlna", "127.0.0.9"))
 	const line = `{"id": "aaaaaaaaaaa", "title": "Rain", "channel": "C", "duration": 60, "live": false, "views": null}` + "\n"
 	for _, tv := range []string{"living", "sam", "cc", "box"} {
 		os.Remove(h.Path(seen)) // what yt-dlp read for the TV before
@@ -235,7 +235,7 @@ func TestYouTubeSearch_AFailedSearchLeavesNoneOfItOrALink(t *testing.T) {
 	h.Stub("yt-dlp", `cat >/dev/null
 echo "ERROR: no results for Cats https://example.test/?t=SeCrEt9 at https://www.youtube.com/results?search_query=cats&sp=SeCrEt9" >&2
 exit 1`)
-	h.tvs("living", "living", "lg "+h.host)
+	h.tvs("living", tvSettings("living", "lg", h.host))
 	for _, c := range []struct {
 		search []string
 		said   string
@@ -252,7 +252,7 @@ func TestYouTubeSearch_AFailedSearchEdgeCases(t *testing.T) {
 	h.Stub("yt-dlp", `cat >/dev/null
 cat "$HOME/yt-dlp-err" >&2
 exit 1`)
-	h.tvs("living", "living", "lg "+h.host)
+	h.tvs("living", tvSettings("living", "lg", h.host))
 	run := func(t *testing.T, errLine, query, want string) {
 		t.Helper()
 		h.File("yt-dlp-err", errLine+"\n", 0o600)
@@ -331,7 +331,7 @@ exit 1`)
 
 func TestYouTubeSearch_OtherKindsOfTVSayOnTheTVIsntSupported(t *testing.T) {
 	h := newTV(t)
-	h.tvs("living", "living", "lg "+h.host, "sam", "samsung 127.0.0.9", "cc", "chromecast 127.0.0.9", "box", "dlna 127.0.0.9")
+	h.tvs("living", tvSettings("living", "lg", h.host), tvSettings("sam", "samsung", "127.0.0.9"), tvSettings("cc", "chromecast", "127.0.0.9"), tvSettings("box", "dlna", "127.0.0.9"))
 	for _, c := range [][2]string{{"sam", "samsung"}, {"cc", "chromecast"}, {"box", "dlna"}} {
 		h.yt().Beam(c[0], "youtube", "search", "--on-tv", "rain").Want(2, "", "beam: YouTube search on the TV isn't supported for "+
 			c[1]+" TVs (LG only); without --on-tv it lists the results here\n")

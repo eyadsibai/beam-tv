@@ -96,14 +96,21 @@ func TestDoctor_MissingTools(t *testing.T) {
 func TestDoctor_MissingADB(t *testing.T) {
 	t.Parallel()
 	h := newDoctorHome(t)
-	h.config(`BEAM_TV_droid="androidtv HERE adb=1"`, `BEAM_TV_plain="androidtv HERE"`)
+	h.config(`[tv.droid]
+kind = 'androidtv'
+host = 'HERE'
+adb = true
+`, `[tv.plain]
+kind = 'androidtv'
+host = 'HERE'
+`)
 	h.Stub("adb", `echo ran >>"$HOME/asked-adb"; exit 99`)
 	rows := readDoctorReport(t, h.Home)
 	checkDoctor(t, rows, "tv droid", "network debugging", doctor.OK, "adb installed; beam -t droid tv adb status checks the TV", "")
 	noDoctorCheck(t, rows, "tv plain", "network debugging")
 	must(t, os.Remove(h.Path("bin/adb")))
 	expectDoctorCheck(t, readDoctorReport(t, h.Home), doctor.Check{Group: "tv droid", Title: "network debugging", Status: doctor.Warn,
-		Detail: "adb=1 is set but adb isn't installed, so shot, peek, the installed apps and what's playing don't work",
+		Detail: "adb = true is set but adb isn't installed, so shot, peek, the installed apps and what's playing don't work",
 		Fix:    installhint.ADB.Hint()})
 	if _, err := os.Stat(h.Path("asked-adb")); !os.IsNotExist(err) {
 		t.Error("doctor ran adb")
@@ -116,7 +123,13 @@ func TestDoctor_MissingCECClient(t *testing.T) {
 	}
 	t.Parallel()
 	h := newDoctorHome(t)
-	h.config(`BEAM_TV_desk="cec /dev/null"`, `BEAM_TV_gone="cec /dev/cec-none"`)
+	h.config(`[tv.desk]
+kind = 'cec'
+host = '/dev/null'
+`, `[tv.gone]
+kind = 'cec'
+host = '/dev/cec-none'
+`)
 	h.Stub("cec-client", `echo ran >>"$HOME/asked-cec"; exit 99`)
 	rows := readDoctorReport(t, h.Home)
 	checkDoctor(t, rows, "tv desk", "cec-client", doctor.OK, "", "")
@@ -142,10 +155,13 @@ func TestDoctor_MissingHyprland(t *testing.T) {
 		h.Stub(tool, `echo ran >>"$HOME/asked-screen"; exit 99`)
 	}
 	for _, kind := range []string{"samsung", "dlna"} {
-		h.config(`BEAM_TV_tv="` + kind + ` HERE"`)
+		h.config("[tv.tv]\nkind = '" + kind + "'\nhost = 'HERE'\n")
 		checkDoctor(t, readDoctorReport(t, h.Home), "screen", "wireless screen", doctor.Skip, "needs an LG or Android TV", "")
 	}
-	h.config(`BEAM_TV_tv="androidtv HERE"`)
+	h.config(`[tv.tv]
+kind = 'androidtv'
+host = 'HERE'
+`)
 	rows := readDoctorReport(t, h.Home)
 	checkDoctor(t, rows, "screen", "sunshine", doctor.OK, "", "")
 	checkDoctor(t, rows, "screen", "hyprland", doctor.OK, "installed, so extend and mirror both work", "")
@@ -165,9 +181,22 @@ func TestDoctor_AllOfIt(t *testing.T) {
 	h := newDoctorHome(t)
 	tv := answeringPort(t, h.here)
 	speaker := answeringPort(t, h.here)
-	h.config("BEAM_TV=bedroom",
-		fmt.Sprintf(`BEAM_TV_bedroom="androidtv HERE api_port=%d mac=aa:bb:cc:dd:ee:ff speaker=den"`, tv),
-		`BEAM_TV_box="dlna HERE"`, fmt.Sprintf(`BEAM_SPEAKER_den="heos HERE port=%d"`, speaker))
+	h.config("default = 'bedroom'",
+		fmt.Sprintf(`[tv.bedroom]
+kind = 'androidtv'
+host = 'HERE'
+api_port = %d
+mac = 'aa:bb:cc:dd:ee:ff'
+speaker = 'den'
+`, tv),
+		`[tv.box]
+kind = 'dlna'
+host = 'HERE'
+`, fmt.Sprintf(`[speaker.den]
+kind = 'heos'
+host = 'HERE'
+port = %d
+`, speaker))
 	must(t, os.Mkdir(h.Path("config/beam/keys"), 0o700))
 	h.File("config/beam/keys/androidtv-cert.pem", "k\n", 0o600)
 	h.File("config/beam/keys/androidtv-key.pem", "k\n", 0o600)

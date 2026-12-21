@@ -497,28 +497,17 @@ func Write(lines ...string) {
 	f.Write(b.Bytes()) // one write: lines from two programs at once don't interleave
 }
 
-var configDebugRe = regexp.MustCompile(`(?m)^[ \t]*(?:export[ \t]+)?BEAM_LOG_DEBUG=["']?([^"'\s#]*)`)
-
-// Debugging says whether DEBUG lines are written: BEAM_DEBUG=1, or BEAM_LOG_DEBUG=1 in the
-// environment or else in the config (read cheaply, for its one line).
+// Debugging says whether DEBUG lines are written: BEAM_DEBUG or the
+// BEAM_LOG_DEBUG override and the typed log.debug setting.
 func Debugging() bool {
 	if v := os.Getenv("BEAM_DEBUG"); v != "" && v != "0" {
 		return true
 	}
-	if v, ok := os.LookupEnv("BEAM_LOG_DEBUG"); ok && v != "" {
+	if v := os.Getenv("BEAM_LOG_DEBUG"); v != "" {
 		return v != "0"
 	}
-	base := os.Getenv("XDG_CONFIG_HOME")
-	if base == "" {
-		home, _ := os.UserHomeDir()
-		base = filepath.Join(home, ".config")
-	}
-	b, err := os.ReadFile(filepath.Join(base, "beam", "config"))
-	if err != nil {
-		return false
-	}
-	found := configDebugRe.FindAllStringSubmatch(string(b), -1)
-	return len(found) > 0 && found[len(found)-1][1] != "" && found[len(found)-1][1] != "0"
+	v, err := config.Setting("BEAM_LOG_DEBUG", "0")
+	return err == nil && v != "0"
 }
 
 // Log writes one line, its message redacted: "2026-12-11T15:48:11.120+0300 beam-core INFO [4242] message".
@@ -541,7 +530,7 @@ func LogSafe(component, level, safe, message string) {
 }
 
 // commands are beam's own commands (the bash beam's is_command).
-var commands = map[string]bool{"-h": true, "--help": true, "help": true, "version": true, "--version": true, "setup": true, "discover": true,
+var commands = map[string]bool{"-h": true, "--help": true, "help": true, "version": true, "--version": true, "settings": true, "setup": true, "discover": true,
 	"tvs": true, "speakers": true, "scenes": true, "use": true, "link": true, "forget": true, "status": true,
 	"tv": true, "on": true, "off": true, "apps": true, "sonos": true, "vol": true, "volume": true, "mute": true,
 	"unmute": true, "cast": true, "seek": true, "videos": true, "library": true, "gui": true, "screen": true,

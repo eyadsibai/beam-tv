@@ -20,7 +20,7 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/sim/lg"
 )
 
-// A Sonos linked the old way (sonos=arc, BEAM_SONOS_arc=): beam vol, mute and unmute.
+// A Sonos linked in native TOML: beam vol, mute and unmute.
 
 // anything is a pattern for any output.
 const anything = `(?s).*`
@@ -75,10 +75,10 @@ func tvState(h *home) (s lg.State) {
 }
 
 func TestSonos_BeamTVByLGsOtherNames(t *testing.T) {
-	// BEAM_TV_<name>="webos ...": straight to beam-core too
+	// A TV kind alias in TOML goes straight to beam-core too.
 	h := newHome(t)
 	for _, kind := range []string{"lgtv", "webos", "LG"} {
-		h.Config("BEAM_TV=living", `BEAM_TV_living="`+kind+" "+h.tvHost+`"`)
+		h.ConfigTOML("default = 'living'\n[tv.living]\nkind = '" + (kind) + "'\nhost = '" + (h.tvHost) + "'\n")
 		h.ok("volume:  12 \n", "tv", "vol")
 	}
 }
@@ -305,7 +305,7 @@ func TestSonosStatus_JSONUnreachable(t *testing.T) {
 func TestSonos_OnAnInterface(t *testing.T) {
 	h := newHome(t)
 	hosts := relay(t, h.sonos.Port())
-	h.configured(h.link, h.spelling, replaced(h.speakerLines(), "BEAM_SONOS_arc=127.0.0.1", "BEAM_SONOS_arc=::1%1"))
+	h.configured(h.link, replaced(h.speakerLines(), speakerTable("arc", "sonos", loopback), speakerTable("arc", "sonos", "::1%1")))
 	h.ok("", "vol", "30")
 	h.ok("30\n", "vol")
 	h.ok("30\n", "sonos", "volume")
@@ -376,15 +376,16 @@ func replaced(lines []string, old, new string) []string {
 	return out
 }
 
-// speaker=arc on the TV's line, and BEAM_SPEAKER_arc="sonos <address>".
-func newLinkedTheNewWay(t *testing.T) *home {
-	h := newLinked(t, "arc", "speaker")
-	h.configured("arc", "speaker", replaced(h.speakerLines(), "BEAM_SONOS_arc=127.0.0.1", `BEAM_SPEAKER_arc="sonos 127.0.0.1"`))
+// Older machine-learned data remains supported by the native settings reader.
+func newLinkedInLearnedFile(t *testing.T) *home {
+	h := newLinked(t, "arc")
+	h.configured("", h.speakerLines()[1:])
+	h.File("state/beam/learned", "BEAM_TV_living='lg "+h.tvHost+" sonos=arc'\nBEAM_SONOS_arc="+loopback+"\n", 0o600)
 	return h
 }
 
-func TestSonosLinkedTheNewWay_VolAndMute(t *testing.T) {
-	h := newLinkedTheNewWay(t)
+func TestSonosLinkedInLearnedFile_VolAndMute(t *testing.T) {
+	h := newLinkedInLearnedFile(t)
 	h.ok("25\n", "vol")
 	h.ok("", "vol", "40")
 	h.ok("", "mute")
@@ -393,8 +394,8 @@ func TestSonosLinkedTheNewWay_VolAndMute(t *testing.T) {
 	}
 }
 
-func TestSonosLinkedTheNewWay_Status(t *testing.T) {
-	h := newLinkedTheNewWay(t)
+func TestSonosLinkedInLearnedFile_Status(t *testing.T) {
+	h := newLinkedInLearnedFile(t)
 	set(t, h.sonos, to{"volume": 40, "muted": true})
 	h.ok(tvStatus+"sonos:   volume 40, muted, PLAYING\n", "status")
 	h.ok(jq(t, h.status(speaker("arc", "sonos", 40, true, "PLAYING"))), "status", "--json")

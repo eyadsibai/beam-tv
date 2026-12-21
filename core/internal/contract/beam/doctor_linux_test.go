@@ -17,7 +17,11 @@ func TestDoctor_SilentDevicesCostOneWait(t *testing.T) {
 	var lines []string
 	for i := range 6 {
 		port := fullDoctorQueue(t, h.here)
-		lines = append(lines, fmt.Sprintf(`BEAM_TV_t%d="androidtv HERE api_port=%d"`, i, port))
+		lines = append(lines, fmt.Sprintf(`[tv.t%d]
+kind = 'androidtv'
+host = 'HERE'
+api_port = %d
+`, i, port))
 	}
 	h.config(lines...)
 	start := time.Now()

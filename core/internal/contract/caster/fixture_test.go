@@ -56,7 +56,7 @@ type fixture struct {
 	lastMetadata string
 }
 
-type tvConfig struct{ name, line string }
+type tvConfig struct{ name, kind, host string }
 
 func bareFixture(t *testing.T) *fixture {
 	t.Helper()
@@ -99,7 +99,7 @@ func newFixture(t *testing.T, names ...string) *fixture {
 		if f.tv == nil {
 			f.tv = tv
 		}
-		rows = append(rows, tvConfig{name, "dlna " + tv.Host()})
+		rows = append(rows, tvConfig{name, "dlna", tv.Host()})
 	}
 	f.configure(rows...)
 	t.Cleanup(f.end) // stop the actual daemon before its receivers and home go away
@@ -112,7 +112,7 @@ func newCastFixture(t *testing.T) (*fixture, *contract.Sim) {
 	host := contract.Loopback(t, castsim.CastPort, castsim.HTTPSPort, castsim.HTTPPort)
 	sim := contract.NewSim(t, func() (contract.Simulator, error) { return castsim.Start(castsim.Options{Host: host}) })
 	f.Home = f.With("NO_PROXY="+sim.Host(), "no_proxy="+sim.Host())
-	f.configure(tvConfig{"kitchen", "chromecast " + sim.Host()})
+	f.configure(tvConfig{"kitchen", "chromecast", sim.Host()})
 	t.Cleanup(f.end)
 	return f, sim
 }
@@ -244,16 +244,16 @@ func (f *fixture) configure(rows ...tvConfig) {
 	must(f.t, os.MkdirAll(f.Path("tv-hosts"), 0o700))
 	var lines []string
 	if len(rows) > 0 {
-		lines = append(lines, "BEAM_TV="+rows[0].name)
+		lines = append(lines, "default = "+contract.TOMLString(rows[0].name))
 	}
 	for _, row := range rows {
-		lines = append(lines, fmt.Sprintf("BEAM_TV_%s=%q", row.name, row.line))
-		fields := strings.Fields(row.line)
-		if len(fields) > 1 {
-			f.File("tv-hosts/"+row.name, fields[1]+"\n", 0o600)
+		lines = append(lines, fmt.Sprintf("[tv.%s]\nkind = %s", contract.TOMLKey(row.name), contract.TOMLString(row.kind)))
+		if row.host != "" {
+			lines = append(lines, "host = "+contract.TOMLString(row.host))
+			f.File("tv-hosts/"+row.name, row.host+"\n", 0o600)
 		}
 	}
-	f.Config(lines...)
+	f.ConfigTOML(strings.Join(lines, "\n") + "\n")
 }
 
 func (f *fixture) metadata() string {

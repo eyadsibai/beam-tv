@@ -3,180 +3,180 @@
     "Code": 0,
     "Out": "[{\"name\": \"a\", \"kind\": \"lg\", \"host\": \"127.0.0.32\", \"current\": false}, {\"name\": \"b\", \"kind\": \"samsung\", \"host\": \"127.0.0.31\", \"current\": true}, {\"name\": \"c\", \"kind\": \"cec\", \"current\": false}]\n",
     "Err": "",
-    "Config": "BEAM_TV_a=\"webOS 127.0.0.32\"\nBEAM_TV_b=\"TIZEN 127.0.0.31\"\nBEAM_TV_c=\"hdmi\"\nBEAM_TV=webos\n"
+    "Config": "default = 'webos'\n[tv.a]\nkind = 'webOS'\nhost = '127.0.0.32'\n[tv.b]\nkind = 'TIZEN'\nhost = '127.0.0.31'\n[tv.c]\nkind = 'hdmi'\n"
   },
   "aliases and case: speakers": {
     "Code": 0,
     "Out": "\n",
     "Err": "",
-    "Config": "BEAM_TV_a=\"webOS 127.0.0.32\"\nBEAM_TV_b=\"TIZEN 127.0.0.31\"\nBEAM_TV_c=\"hdmi\"\nBEAM_TV=webos\n"
+    "Config": "default = 'webos'\n[tv.a]\nkind = 'webOS'\nhost = '127.0.0.32'\n[tv.b]\nkind = 'TIZEN'\nhost = '127.0.0.31'\n[tv.c]\nkind = 'hdmi'\n"
   },
   "aliases and case: speakers --json": {
     "Code": 0,
     "Out": "[]\n",
     "Err": "",
-    "Config": "BEAM_TV_a=\"webOS 127.0.0.32\"\nBEAM_TV_b=\"TIZEN 127.0.0.31\"\nBEAM_TV_c=\"hdmi\"\nBEAM_TV=webos\n"
+    "Config": "default = 'webos'\n[tv.a]\nkind = 'webOS'\nhost = '127.0.0.32'\n[tv.b]\nkind = 'TIZEN'\nhost = '127.0.0.31'\n[tv.c]\nkind = 'hdmi'\n"
   },
   "aliases and case: tvs": {
     "Code": 0,
     "Out": "* a              lg         127.0.0.32\n  b              samsung    127.0.0.31\n  c              cec\n",
     "Err": "",
-    "Config": "BEAM_TV_a=\"webOS 127.0.0.32\"\nBEAM_TV_b=\"TIZEN 127.0.0.31\"\nBEAM_TV_c=\"hdmi\"\nBEAM_TV=webos\n"
+    "Config": "default = 'webos'\n[tv.a]\nkind = 'webOS'\nhost = '127.0.0.32'\n[tv.b]\nkind = 'TIZEN'\nhost = '127.0.0.31'\n[tv.c]\nkind = 'hdmi'\n"
   },
   "aliases and case: tvs --json": {
     "Code": 0,
     "Out": "[{\"name\": \"a\", \"kind\": \"lg\", \"host\": \"127.0.0.32\", \"current\": true}, {\"name\": \"b\", \"kind\": \"samsung\", \"host\": \"127.0.0.31\", \"current\": false}, {\"name\": \"c\", \"kind\": \"cec\", \"current\": false}]\n",
     "Err": "",
-    "Config": "BEAM_TV_a=\"webOS 127.0.0.32\"\nBEAM_TV_b=\"TIZEN 127.0.0.31\"\nBEAM_TV_c=\"hdmi\"\nBEAM_TV=webos\n"
+    "Config": "default = 'webos'\n[tv.a]\nkind = 'webOS'\nhost = '127.0.0.32'\n[tv.b]\nkind = 'TIZEN'\nhost = '127.0.0.31'\n[tv.c]\nkind = 'hdmi'\n"
+  },
+  "last legacy value: -t b tvs --json": {
+    "Code": 0,
+    "Out": "[{\"name\": \"a\", \"kind\": \"samsung\", \"host\": \"127.0.0.22\", \"current\": false}, {\"name\": \"b\", \"kind\": \"lg\", \"host\": \"127.0.0.21\", \"current\": true}]\n",
+    "Err": "",
+    "Config": "default = 'b'\n[tv.a]\nkind = 'samsung'\nhost = '127.0.0.22'\n[tv.b]\nkind = 'lg'\nhost = '127.0.0.21'\n"
+  },
+  "last legacy value: speakers": {
+    "Code": 0,
+    "Out": "\n",
+    "Err": "",
+    "Config": "default = 'b'\n[tv.a]\nkind = 'samsung'\nhost = '127.0.0.22'\n[tv.b]\nkind = 'lg'\nhost = '127.0.0.21'\n"
+  },
+  "last legacy value: speakers --json": {
+    "Code": 0,
+    "Out": "[]\n",
+    "Err": "",
+    "Config": "default = 'b'\n[tv.a]\nkind = 'samsung'\nhost = '127.0.0.22'\n[tv.b]\nkind = 'lg'\nhost = '127.0.0.21'\n"
+  },
+  "last legacy value: tvs": {
+    "Code": 0,
+    "Out": "  a              samsung    127.0.0.22\n* b              lg         127.0.0.21\n",
+    "Err": "",
+    "Config": "default = 'b'\n[tv.a]\nkind = 'samsung'\nhost = '127.0.0.22'\n[tv.b]\nkind = 'lg'\nhost = '127.0.0.21'\n"
+  },
+  "last legacy value: tvs --json": {
+    "Code": 0,
+    "Out": "[{\"name\": \"a\", \"kind\": \"samsung\", \"host\": \"127.0.0.22\", \"current\": false}, {\"name\": \"b\", \"kind\": \"lg\", \"host\": \"127.0.0.21\", \"current\": true}]\n",
+    "Err": "",
+    "Config": "default = 'b'\n[tv.a]\nkind = 'samsung'\nhost = '127.0.0.22'\n[tv.b]\nkind = 'lg'\nhost = '127.0.0.21'\n"
   },
   "nothing to say: -t b tvs --json": {
     "Code": 0,
     "Out": "[{\"name\": \"a\", \"current\": false}]\n",
     "Err": "",
-    "Config": "BEAM_TV_a=\"\"\nBEAM_TV_B=\"lg 127.0.0.20\"\nBEAM_SPEAKER_x=\"\"\nBEAM_SONOS_y=\"\"\n"
+    "Config": "[tv.a]\n[speaker.y]\nkind = 'sonos'\nhost = ''\n[speaker.x]\nkind = ''\n"
   },
   "nothing to say: speakers": {
     "Code": 0,
     "Out": "  y              sonos      \n  x                         \n",
     "Err": "",
-    "Config": "BEAM_TV_a=\"\"\nBEAM_TV_B=\"lg 127.0.0.20\"\nBEAM_SPEAKER_x=\"\"\nBEAM_SONOS_y=\"\"\n"
+    "Config": "[tv.a]\n[speaker.y]\nkind = 'sonos'\nhost = ''\n[speaker.x]\nkind = ''\n"
   },
   "nothing to say: speakers --json": {
     "Code": 0,
     "Out": "[{\"name\": \"y\", \"kind\": \"sonos\", \"host\": \"\"}, {\"name\": \"x\", \"kind\": \"\"}]\n",
     "Err": "",
-    "Config": "BEAM_TV_a=\"\"\nBEAM_TV_B=\"lg 127.0.0.20\"\nBEAM_SPEAKER_x=\"\"\nBEAM_SONOS_y=\"\"\n"
+    "Config": "[tv.a]\n[speaker.y]\nkind = 'sonos'\nhost = ''\n[speaker.x]\nkind = ''\n"
   },
   "nothing to say: tvs": {
     "Code": 0,
     "Out": "* a              ?\n",
     "Err": "",
-    "Config": "BEAM_TV_a=\"\"\nBEAM_TV_B=\"lg 127.0.0.20\"\nBEAM_SPEAKER_x=\"\"\nBEAM_SONOS_y=\"\"\n"
+    "Config": "[tv.a]\n[speaker.y]\nkind = 'sonos'\nhost = ''\n[speaker.x]\nkind = ''\n"
   },
   "nothing to say: tvs --json": {
     "Code": 0,
     "Out": "[{\"name\": \"a\", \"current\": true}]\n",
     "Err": "",
-    "Config": "BEAM_TV_a=\"\"\nBEAM_TV_B=\"lg 127.0.0.20\"\nBEAM_SPEAKER_x=\"\"\nBEAM_SONOS_y=\"\"\n"
+    "Config": "[tv.a]\n[speaker.y]\nkind = 'sonos'\nhost = ''\n[speaker.x]\nkind = ''\n"
   },
   "other fields: -t b tvs --json": {
     "Code": 0,
-    "Out": "[{\"name\": \"odd\", \"current\": false, \"zz\": \"1\", \"mac\": \"\", \"cast\": \"c-1\", \"speaker\": \"s\", \"sonos\": \"t\", \"kind\": \"lg\", \"host\": \"127.0.0.20\"}]\n",
+    "Out": "[{\"name\": \"a\", \"current\": false, \"zz\": \"1\", \"mac\": \"\", \"cast\": \"c-1\", \"speaker\": \"s\", \"kind\": \"lg\", \"host\": \"127.0.0.20\"}]\n",
     "Err": "",
-    "Config": "BEAM_TV_a='lg 127.0.0.20 name=odd current=x zz=1 mac= cast=c-1 speaker=s sonos=t'\n"
+    "Config": "[tv.a]\nextra.current = 'x'\nextra.zz = '1'\nmac = ''\ncast = 'c-1'\nspeaker = 's'\nkind = 'lg'\nhost = '127.0.0.20'\n"
   },
   "other fields: speakers": {
     "Code": 0,
     "Out": "\n",
     "Err": "",
-    "Config": "BEAM_TV_a='lg 127.0.0.20 name=odd current=x zz=1 mac= cast=c-1 speaker=s sonos=t'\n"
+    "Config": "[tv.a]\nextra.current = 'x'\nextra.zz = '1'\nmac = ''\ncast = 'c-1'\nspeaker = 's'\nkind = 'lg'\nhost = '127.0.0.20'\n"
   },
   "other fields: speakers --json": {
     "Code": 0,
     "Out": "[]\n",
     "Err": "",
-    "Config": "BEAM_TV_a='lg 127.0.0.20 name=odd current=x zz=1 mac= cast=c-1 speaker=s sonos=t'\n"
+    "Config": "[tv.a]\nextra.current = 'x'\nextra.zz = '1'\nmac = ''\ncast = 'c-1'\nspeaker = 's'\nkind = 'lg'\nhost = '127.0.0.20'\n"
   },
   "other fields: tvs": {
     "Code": 0,
-    "Out": "* odd            lg         127.0.0.20       sonos=t  speaker=s  cast=c-1\n",
+    "Out": "* a              lg         127.0.0.20       speaker=s  cast=c-1\n",
     "Err": "",
-    "Config": "BEAM_TV_a='lg 127.0.0.20 name=odd current=x zz=1 mac= cast=c-1 speaker=s sonos=t'\n"
+    "Config": "[tv.a]\nextra.current = 'x'\nextra.zz = '1'\nmac = ''\ncast = 'c-1'\nspeaker = 's'\nkind = 'lg'\nhost = '127.0.0.20'\n"
   },
   "other fields: tvs --json": {
     "Code": 0,
-    "Out": "[{\"name\": \"odd\", \"current\": true, \"zz\": \"1\", \"mac\": \"\", \"cast\": \"c-1\", \"speaker\": \"s\", \"sonos\": \"t\", \"kind\": \"lg\", \"host\": \"127.0.0.20\"}]\n",
+    "Out": "[{\"name\": \"a\", \"current\": true, \"zz\": \"1\", \"mac\": \"\", \"cast\": \"c-1\", \"speaker\": \"s\", \"kind\": \"lg\", \"host\": \"127.0.0.20\"}]\n",
     "Err": "",
-    "Config": "BEAM_TV_a='lg 127.0.0.20 name=odd current=x zz=1 mac= cast=c-1 speaker=s sonos=t'\n"
+    "Config": "[tv.a]\nextra.current = 'x'\nextra.zz = '1'\nmac = ''\ncast = 'c-1'\nspeaker = 's'\nkind = 'lg'\nhost = '127.0.0.20'\n"
   },
   "text: -t b tvs --json": {
     "Code": 0,
     "Out": "[{\"name\": \"a\", \"room\": \"t\\u00e9l\\u00e9\", \"x\": \"\\\"q\\\"\", \"y\": \"\\\\z\", \"kind\": \"lg\", \"host\": \"127.0.0.33\", \"current\": false}]\n",
     "Err": "",
-    "Config": "BEAM_TV_a='lg 127.0.0.33 room=télé x=\"q\" y=\\z'   # a note, é ü\nBEAM_SONOS_s=\"127.0.0.42\"\nBEAM_SPEAKER_s=\"YAMAHA 127.0.0.41 zone=zone2\"\n"
+    "Config": "[tv.a]\nextra.room = 'télé'\nextra.x = '\"q\"'\nextra.y = '\\z' # a note, é ü\nkind = 'lg'\nhost = '127.0.0.33'\n[speaker.s]\nzone = 'zone2'\nkind = 'YAMAHA'\nhost = '127.0.0.41'\n"
   },
   "text: speakers": {
     "Code": 0,
     "Out": "  s              musiccast  127.0.0.41\n",
     "Err": "",
-    "Config": "BEAM_TV_a='lg 127.0.0.33 room=télé x=\"q\" y=\\z'   # a note, é ü\nBEAM_SONOS_s=\"127.0.0.42\"\nBEAM_SPEAKER_s=\"YAMAHA 127.0.0.41 zone=zone2\"\n"
+    "Config": "[tv.a]\nextra.room = 'télé'\nextra.x = '\"q\"'\nextra.y = '\\z' # a note, é ü\nkind = 'lg'\nhost = '127.0.0.33'\n[speaker.s]\nzone = 'zone2'\nkind = 'YAMAHA'\nhost = '127.0.0.41'\n"
   },
   "text: speakers --json": {
     "Code": 0,
     "Out": "[{\"name\": \"s\", \"zone\": \"zone2\", \"kind\": \"musiccast\", \"host\": \"127.0.0.41\"}]\n",
     "Err": "",
-    "Config": "BEAM_TV_a='lg 127.0.0.33 room=télé x=\"q\" y=\\z'   # a note, é ü\nBEAM_SONOS_s=\"127.0.0.42\"\nBEAM_SPEAKER_s=\"YAMAHA 127.0.0.41 zone=zone2\"\n"
+    "Config": "[tv.a]\nextra.room = 'télé'\nextra.x = '\"q\"'\nextra.y = '\\z' # a note, é ü\nkind = 'lg'\nhost = '127.0.0.33'\n[speaker.s]\nzone = 'zone2'\nkind = 'YAMAHA'\nhost = '127.0.0.41'\n"
   },
   "text: tvs": {
     "Code": 0,
     "Out": "* a              lg         127.0.0.33\n",
     "Err": "",
-    "Config": "BEAM_TV_a='lg 127.0.0.33 room=télé x=\"q\" y=\\z'   # a note, é ü\nBEAM_SONOS_s=\"127.0.0.42\"\nBEAM_SPEAKER_s=\"YAMAHA 127.0.0.41 zone=zone2\"\n"
+    "Config": "[tv.a]\nextra.room = 'télé'\nextra.x = '\"q\"'\nextra.y = '\\z' # a note, é ü\nkind = 'lg'\nhost = '127.0.0.33'\n[speaker.s]\nzone = 'zone2'\nkind = 'YAMAHA'\nhost = '127.0.0.41'\n"
   },
   "text: tvs --json": {
     "Code": 0,
     "Out": "[{\"name\": \"a\", \"room\": \"t\\u00e9l\\u00e9\", \"x\": \"\\\"q\\\"\", \"y\": \"\\\\z\", \"kind\": \"lg\", \"host\": \"127.0.0.33\", \"current\": true}]\n",
     "Err": "",
-    "Config": "BEAM_TV_a='lg 127.0.0.33 room=télé x=\"q\" y=\\z'   # a note, é ü\nBEAM_SONOS_s=\"127.0.0.42\"\nBEAM_SPEAKER_s=\"YAMAHA 127.0.0.41 zone=zone2\"\n"
+    "Config": "[tv.a]\nextra.room = 'télé'\nextra.x = '\"q\"'\nextra.y = '\\z' # a note, é ü\nkind = 'lg'\nhost = '127.0.0.33'\n[speaker.s]\nzone = 'zone2'\nkind = 'YAMAHA'\nhost = '127.0.0.41'\n"
   },
   "the usual: -t b tvs --json": {
     "Code": 0,
-    "Out": "[{\"name\": \"living\", \"mac\": \"aa:bb:cc:dd:ee:ff\", \"sonos\": \"arc\", \"kind\": \"lg\", \"host\": \"127.0.0.20\", \"current\": false}, {\"name\": \"bedroom\", \"cast\": \"abc-1\", \"kind\": \"androidtv\", \"host\": \"127.0.0.30\", \"current\": false}, {\"name\": \"bed2\", \"kind\": \"samsung\", \"host\": \"127.0.0.31\", \"current\": false}]\n",
+    "Out": "[{\"name\": \"living\", \"mac\": \"aa:bb:cc:dd:ee:ff\", \"speaker\": \"arc\", \"kind\": \"lg\", \"host\": \"127.0.0.20\", \"current\": false}, {\"name\": \"bedroom\", \"cast\": \"abc-1\", \"kind\": \"androidtv\", \"host\": \"127.0.0.30\", \"current\": false}, {\"name\": \"bed2\", \"kind\": \"samsung\", \"host\": \"127.0.0.31\", \"current\": false}]\n",
     "Err": "",
-    "Config": "# The TVs at home\nBEAM_TV=living\nBEAM_TV_living=\"lg 127.0.0.20 mac=aa:bb:cc:dd:ee:ff sonos=arc\"   # the big one\n\nexport BEAM_TV_bedroom=\"androidtv 127.0.0.30 cast=abc-1\"\nBEAM_TV_bed2='samsung 127.0.0.31'\n#BEAM_TV_attic=\"lg 127.0.0.99\"\nBEAM_SONOS_arc=127.0.0.40\nBEAM_SPEAKER_den=\"heos 127.0.0.41 pid=5\"\nDLNA_PORT=8765\n"
+    "Config": "# The TVs at home\ndefault = 'living'\n[tv.living]\nmac = 'aa:bb:cc:dd:ee:ff' # the big one\nspeaker = 'arc'\nkind = 'lg'\nhost = '127.0.0.20'\n\n[tv.bedroom]\ncast = 'abc-1'\nkind = 'androidtv'\nhost = '127.0.0.30'\n[tv.bed2]\nkind = 'samsung'\nhost = '127.0.0.31'\n# [tv.attic]\n[speaker.arc]\nkind = 'sonos'\nhost = '127.0.0.40'\n[speaker.den]\npid = '5'\nkind = 'heos'\nhost = '127.0.0.41'\n[cast]\ndlna_port = 8765\n"
   },
   "the usual: speakers": {
     "Code": 0,
     "Out": "  arc            sonos      127.0.0.40\n  den            heos       127.0.0.41\n",
     "Err": "",
-    "Config": "# The TVs at home\nBEAM_TV=living\nBEAM_TV_living=\"lg 127.0.0.20 mac=aa:bb:cc:dd:ee:ff sonos=arc\"   # the big one\n\nexport BEAM_TV_bedroom=\"androidtv 127.0.0.30 cast=abc-1\"\nBEAM_TV_bed2='samsung 127.0.0.31'\n#BEAM_TV_attic=\"lg 127.0.0.99\"\nBEAM_SONOS_arc=127.0.0.40\nBEAM_SPEAKER_den=\"heos 127.0.0.41 pid=5\"\nDLNA_PORT=8765\n"
+    "Config": "# The TVs at home\ndefault = 'living'\n[tv.living]\nmac = 'aa:bb:cc:dd:ee:ff' # the big one\nspeaker = 'arc'\nkind = 'lg'\nhost = '127.0.0.20'\n\n[tv.bedroom]\ncast = 'abc-1'\nkind = 'androidtv'\nhost = '127.0.0.30'\n[tv.bed2]\nkind = 'samsung'\nhost = '127.0.0.31'\n# [tv.attic]\n[speaker.arc]\nkind = 'sonos'\nhost = '127.0.0.40'\n[speaker.den]\npid = '5'\nkind = 'heos'\nhost = '127.0.0.41'\n[cast]\ndlna_port = 8765\n"
   },
   "the usual: speakers --json": {
     "Code": 0,
     "Out": "[{\"name\": \"arc\", \"kind\": \"sonos\", \"host\": \"127.0.0.40\"}, {\"name\": \"den\", \"pid\": \"5\", \"kind\": \"heos\", \"host\": \"127.0.0.41\"}]\n",
     "Err": "",
-    "Config": "# The TVs at home\nBEAM_TV=living\nBEAM_TV_living=\"lg 127.0.0.20 mac=aa:bb:cc:dd:ee:ff sonos=arc\"   # the big one\n\nexport BEAM_TV_bedroom=\"androidtv 127.0.0.30 cast=abc-1\"\nBEAM_TV_bed2='samsung 127.0.0.31'\n#BEAM_TV_attic=\"lg 127.0.0.99\"\nBEAM_SONOS_arc=127.0.0.40\nBEAM_SPEAKER_den=\"heos 127.0.0.41 pid=5\"\nDLNA_PORT=8765\n"
+    "Config": "# The TVs at home\ndefault = 'living'\n[tv.living]\nmac = 'aa:bb:cc:dd:ee:ff' # the big one\nspeaker = 'arc'\nkind = 'lg'\nhost = '127.0.0.20'\n\n[tv.bedroom]\ncast = 'abc-1'\nkind = 'androidtv'\nhost = '127.0.0.30'\n[tv.bed2]\nkind = 'samsung'\nhost = '127.0.0.31'\n# [tv.attic]\n[speaker.arc]\nkind = 'sonos'\nhost = '127.0.0.40'\n[speaker.den]\npid = '5'\nkind = 'heos'\nhost = '127.0.0.41'\n[cast]\ndlna_port = 8765\n"
   },
   "the usual: tvs": {
     "Code": 0,
-    "Out": "* living         lg         127.0.0.20       mac=aa:bb:cc:dd:ee:ff  sonos=arc\n  bedroom        androidtv  127.0.0.30       cast=abc-1\n  bed2           samsung    127.0.0.31\n",
+    "Out": "* living         lg         127.0.0.20       mac=aa:bb:cc:dd:ee:ff  speaker=arc\n  bedroom        androidtv  127.0.0.30       cast=abc-1\n  bed2           samsung    127.0.0.31\n",
     "Err": "",
-    "Config": "# The TVs at home\nBEAM_TV=living\nBEAM_TV_living=\"lg 127.0.0.20 mac=aa:bb:cc:dd:ee:ff sonos=arc\"   # the big one\n\nexport BEAM_TV_bedroom=\"androidtv 127.0.0.30 cast=abc-1\"\nBEAM_TV_bed2='samsung 127.0.0.31'\n#BEAM_TV_attic=\"lg 127.0.0.99\"\nBEAM_SONOS_arc=127.0.0.40\nBEAM_SPEAKER_den=\"heos 127.0.0.41 pid=5\"\nDLNA_PORT=8765\n"
+    "Config": "# The TVs at home\ndefault = 'living'\n[tv.living]\nmac = 'aa:bb:cc:dd:ee:ff' # the big one\nspeaker = 'arc'\nkind = 'lg'\nhost = '127.0.0.20'\n\n[tv.bedroom]\ncast = 'abc-1'\nkind = 'androidtv'\nhost = '127.0.0.30'\n[tv.bed2]\nkind = 'samsung'\nhost = '127.0.0.31'\n# [tv.attic]\n[speaker.arc]\nkind = 'sonos'\nhost = '127.0.0.40'\n[speaker.den]\npid = '5'\nkind = 'heos'\nhost = '127.0.0.41'\n[cast]\ndlna_port = 8765\n"
   },
   "the usual: tvs --json": {
     "Code": 0,
-    "Out": "[{\"name\": \"living\", \"mac\": \"aa:bb:cc:dd:ee:ff\", \"sonos\": \"arc\", \"kind\": \"lg\", \"host\": \"127.0.0.20\", \"current\": true}, {\"name\": \"bedroom\", \"cast\": \"abc-1\", \"kind\": \"androidtv\", \"host\": \"127.0.0.30\", \"current\": false}, {\"name\": \"bed2\", \"kind\": \"samsung\", \"host\": \"127.0.0.31\", \"current\": false}]\n",
+    "Out": "[{\"name\": \"living\", \"mac\": \"aa:bb:cc:dd:ee:ff\", \"speaker\": \"arc\", \"kind\": \"lg\", \"host\": \"127.0.0.20\", \"current\": true}, {\"name\": \"bedroom\", \"cast\": \"abc-1\", \"kind\": \"androidtv\", \"host\": \"127.0.0.30\", \"current\": false}, {\"name\": \"bed2\", \"kind\": \"samsung\", \"host\": \"127.0.0.31\", \"current\": false}]\n",
     "Err": "",
-    "Config": "# The TVs at home\nBEAM_TV=living\nBEAM_TV_living=\"lg 127.0.0.20 mac=aa:bb:cc:dd:ee:ff sonos=arc\"   # the big one\n\nexport BEAM_TV_bedroom=\"androidtv 127.0.0.30 cast=abc-1\"\nBEAM_TV_bed2='samsung 127.0.0.31'\n#BEAM_TV_attic=\"lg 127.0.0.99\"\nBEAM_SONOS_arc=127.0.0.40\nBEAM_SPEAKER_den=\"heos 127.0.0.41 pid=5\"\nDLNA_PORT=8765\n"
-  },
-  "twice: -t b tvs --json": {
-    "Code": 0,
-    "Out": "[{\"name\": \"a\", \"kind\": \"samsung\", \"host\": \"127.0.0.22\", \"current\": false}, {\"name\": \"b\", \"kind\": \"lg\", \"host\": \"127.0.0.21\", \"current\": true}]\n",
-    "Err": "",
-    "Config": "BEAM_TV_a=\"lg 127.0.0.20\"\nBEAM_TV_b=\"lg 127.0.0.21\"\nBEAM_TV_a=\"samsung 127.0.0.22\"\n  export BEAM_TV=b\n"
-  },
-  "twice: speakers": {
-    "Code": 0,
-    "Out": "\n",
-    "Err": "",
-    "Config": "BEAM_TV_a=\"lg 127.0.0.20\"\nBEAM_TV_b=\"lg 127.0.0.21\"\nBEAM_TV_a=\"samsung 127.0.0.22\"\n  export BEAM_TV=b\n"
-  },
-  "twice: speakers --json": {
-    "Code": 0,
-    "Out": "[]\n",
-    "Err": "",
-    "Config": "BEAM_TV_a=\"lg 127.0.0.20\"\nBEAM_TV_b=\"lg 127.0.0.21\"\nBEAM_TV_a=\"samsung 127.0.0.22\"\n  export BEAM_TV=b\n"
-  },
-  "twice: tvs": {
-    "Code": 0,
-    "Out": "  a              samsung    127.0.0.22\n* b              lg         127.0.0.21\n",
-    "Err": "",
-    "Config": "BEAM_TV_a=\"lg 127.0.0.20\"\nBEAM_TV_b=\"lg 127.0.0.21\"\nBEAM_TV_a=\"samsung 127.0.0.22\"\n  export BEAM_TV=b\n"
-  },
-  "twice: tvs --json": {
-    "Code": 0,
-    "Out": "[{\"name\": \"a\", \"kind\": \"samsung\", \"host\": \"127.0.0.22\", \"current\": false}, {\"name\": \"b\", \"kind\": \"lg\", \"host\": \"127.0.0.21\", \"current\": true}]\n",
-    "Err": "",
-    "Config": "BEAM_TV_a=\"lg 127.0.0.20\"\nBEAM_TV_b=\"lg 127.0.0.21\"\nBEAM_TV_a=\"samsung 127.0.0.22\"\n  export BEAM_TV=b\n"
+    "Config": "# The TVs at home\ndefault = 'living'\n[tv.living]\nmac = 'aa:bb:cc:dd:ee:ff' # the big one\nspeaker = 'arc'\nkind = 'lg'\nhost = '127.0.0.20'\n\n[tv.bedroom]\ncast = 'abc-1'\nkind = 'androidtv'\nhost = '127.0.0.30'\n[tv.bed2]\nkind = 'samsung'\nhost = '127.0.0.31'\n# [tv.attic]\n[speaker.arc]\nkind = 'sonos'\nhost = '127.0.0.40'\n[speaker.den]\npid = '5'\nkind = 'heos'\nhost = '127.0.0.41'\n[cast]\ndlna_port = 8765\n"
   }
 }

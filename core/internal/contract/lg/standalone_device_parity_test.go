@@ -14,7 +14,7 @@ const standaloneStdinLink = "https://example.com/watch?v=dQw4w9WgXcQ&token=s3cre
 
 func TestDevMode_RenewsLGWhenCECTVIsCurrent(t *testing.T) {
 	h := newTV(t).devmode()
-	h.tvs("desk", "desk", "cec auto", "living", "lg "+h.host)
+	h.tvs("desk", tvSettings("desk", "cec", "auto"), tvSettings("living", "lg", h.host))
 	h.File(screenDevTokenFile("living"), screenDevToken+"\n", 0o600)
 	h.sim.Set(to{"devmode_token": screenDevToken})
 	h.Beam("devmode", "renew").Want(0, screenDevRenewed, "")

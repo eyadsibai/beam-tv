@@ -3,6 +3,7 @@
 package speakers
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/eyadsibai/beam-tv/core/internal/contract"
@@ -21,13 +22,13 @@ const sonosLine = "sonos:   volume 25, PLAYING\n"
 
 func TestSonosPicked_WithoutALinkVolIsTheTVs(t *testing.T) {
 	// (the TV's own volume, said as lgtv said it)
-	h := newLinked(t, "", "")
+	h := newLinked(t, "")
 	h.ok("volume:  12 \n", "vol")
 	want(t, "actions", actions(h.sonos), []string{})
 }
 
 func TestSonosPicked_ByNamePrefixAndAddress(t *testing.T) {
-	h := newLinked(t, "", "")
+	h := newLinked(t, "")
 	for _, args := range [][]string{{"-s", "arc"}, {"-s", "ar"}, {"--speaker", "arc"}, {"--speaker=arc"}, {"--sonos", "arc"},
 		{"--sonos=arc"}, {"-s", "127.0.0.1"}, {"-s", "sonos:127.0.0.1"}} {
 		set(t, h.sonos, to{"clear": true})
@@ -38,7 +39,7 @@ func TestSonosPicked_ByNamePrefixAndAddress(t *testing.T) {
 }
 
 func TestSonosPicked_FromTheEnvironment(t *testing.T) {
-	h := newLinked(t, "", "")
+	h := newLinked(t, "")
 	for _, v := range []string{"BEAM_SPEAKER", "BEAM_SONOS"} {
 		h.with(v+"=arc").ok("", "vol", "33")
 		want(t, v+": the volume", h.sonosVolume(), 33)
@@ -47,41 +48,41 @@ func TestSonosPicked_FromTheEnvironment(t *testing.T) {
 }
 
 func TestSonosPicked_FromTheConfig(t *testing.T) {
-	h := newLinked(t, "", "")
-	h.configured("", "", h.speakerLines(), "BEAM_SPEAKER=arc")
+	h := newLinked(t, "")
+	h.configured("", h.speakerLines(), "[environment]\nBEAM_SPEAKER = 'arc'\n")
 	h.ok("25\n", "vol")
-	h.configured("", "", h.speakerLines(), "BEAM_SONOS=arc")
+	h.configured("", h.speakerLines(), "[environment]\nBEAM_SONOS = 'arc'\n")
 	h.ok("", "mute")
 	want(t, "muted", h.sonos.State().Muted, true)
 }
 
 func TestSonosPicked_SBeatsTheLink(t *testing.T) {
-	h := newLinked(t, "", "")
-	h.configured("den", "speaker", h.speakerLines())
+	h := newLinked(t, "")
+	h.configured("den", h.speakerLines())
 	h.ok("25\n", "-s", "arc", "vol")
 	want(t, "the HEOS calls", calls(h.heos), []string{})
 }
 
 func TestSonosPicked_WithoutSTheLink(t *testing.T) {
-	h := newLinked(t, "", "")
-	h.configured("den", "speaker", h.speakerLines())
+	h := newLinked(t, "")
+	h.configured("den", h.speakerLines())
 	h.ok("30\n", "vol") // den's
 }
 
 func TestSonosPicked_AnAddressNotSetUpIsASonos(t *testing.T) {
-	h := newLinked(t, "", "")
-	h.configured("", "", nil)
+	h := newLinked(t, "")
+	h.configured("", nil)
 	h.ok("25\n", "-s", "127.0.0.1", "vol")
 }
 
 func TestSonosPicked_ItsStatusLineToo(t *testing.T) {
-	h := newLinked(t, "", "")
-	h.configured("", "", nil)
+	h := newLinked(t, "")
+	h.configured("", nil)
 	h.ok(tvStatus+sonosLine, "-s", "127.0.0.1", "status")
 }
 
 func TestSonosPicked_NoSuchSpeaker(t *testing.T) {
-	h := newLinked(t, "", "")
+	h := newLinked(t, "")
 	for _, cmd := range []string{"vol", "status"} {
 		h.failsWith(2, "beam: no speaker called 'nosuch' (known: arc, den, study, upstairs)\n", "-s", "nosuch", cmd)
 	}
@@ -89,7 +90,7 @@ func TestSonosPicked_NoSuchSpeaker(t *testing.T) {
 }
 
 func TestSonosPicked_AStatusLineForThePickedSpeaker(t *testing.T) {
-	h := newLinked(t, "", "")
+	h := newLinked(t, "")
 	h.ok(tvStatus+sonosLine, "-s", "arc", "status")
 	h.ok(tvStatus, "status")
 }
@@ -106,7 +107,7 @@ func newSecondSonos(t *testing.T) (*home, *sonos.Sim) {
 	h := newHome(t)
 	kitchen := startSonos(t, contract.Loopback(t, h.sonos.Port()), h.sonos.Port(), "Kitchen")
 	set(t, kitchen, to{"volume": 40})
-	h.configured(h.link, h.spelling, append(h.speakerLines(), "BEAM_SONOS_kitchen="+kitchen.Host()))
+	h.configured(h.link, append(h.speakerLines(), speakerTable("kitchen", "sonos", kitchen.Host())))
 	return h, kitchen
 }
 
@@ -135,9 +136,8 @@ func TestSecondSonos_JSONSaysWhich(t *testing.T) {
 	h, kitchen := newSecondSonos(t)
 	j := h.status(speaker("kitchen", "sonos", 40, false, "PLAYING"))
 	j.Speaker.Host, j.Sonos.Host = kitchen.Host(), kitchen.Host()
-	// (the BEAM_SONOS_ lines first)
-	j.Speakers = append(j.Speakers[:1], append([]speakerEntry{{ID: "kitchen", Kind: "sonos", Host: kitchen.Host(), Current: true}},
-		j.Speakers[1:]...)...)
+	// Native tables retain source order. The kitchen was appended last.
+	j.Speakers = append(j.Speakers, speakerEntry{ID: "kitchen", Kind: "sonos", Host: kitchen.Host(), Current: true})
 	h.ok(jq(t, j), "-s", "kitchen", "status", "--json")
 }
 
@@ -152,7 +152,7 @@ func (h *home) heosVolume() (int, bool) {
 
 func TestOtherTVs_ASamsungTV(t *testing.T) {
 	h := newHome(t)
-	h.Config(append([]string{"BEAM_TV=living", `BEAM_TV_living="samsung 127.0.0.9 speaker=den"`}, h.speakerLines()...)...)
+	h.ConfigTOML(strings.Join(append([]string{"default = 'living'", "[tv.living]\nkind = 'samsung'\nhost = '127.0.0.9'\nspeaker = 'den'\n"}, h.speakerLines()...), "\n") + "\n")
 	h.ok("30\n", "vol")
 	h.ok("", "vol", "20")
 	h.ok("", "vol", "up")
@@ -169,7 +169,7 @@ func TestOtherTVs_ASamsungTV(t *testing.T) {
 
 func TestOtherTVs_ASamsungTVAndASonos(t *testing.T) {
 	h := newHome(t)
-	h.Config(append([]string{"BEAM_TV=living", `BEAM_TV_living="samsung 127.0.0.9 sonos=arc"`}, h.speakerLines()...)...)
+	h.ConfigTOML(strings.Join(append([]string{"default = 'living'", "[tv.living]\nkind = 'samsung'\nhost = '127.0.0.9'\nspeaker = 'arc'\n"}, h.speakerLines()...), "\n") + "\n")
 	h.ok("", "vol", "40")
 	h.ok("40\n", "vol")
 	h.ok("", "vol", "up")
@@ -186,8 +186,8 @@ func TestOtherTVs_ASamsungTVAndASonos(t *testing.T) {
 func TestOtherTVs_EachTVHasItsOwnSpeaker(t *testing.T) {
 	// a TV over HDMI-CEC too: its volume is the speaker's, not the TV's own over CEC
 	h := newHome(t)
-	h.Config(append([]string{"BEAM_TV=living", `BEAM_TV_living="samsung 127.0.0.9 sonos=arc"`,
-		`BEAM_TV_den="samsung 127.0.0.9 speaker=study"`, `BEAM_TV_desk="cec auto speaker=den"`}, h.speakerLines()...)...)
+	h.ConfigTOML(strings.Join(append([]string{"default = 'living'", "[tv.living]\nkind = 'samsung'\nhost = '127.0.0.9'\nspeaker = 'arc'\n",
+		"[tv.den]\nkind = 'samsung'\nhost = '127.0.0.9'\nspeaker = 'study'\n", "[tv.desk]\nkind = 'cec'\nhost = 'auto'\nspeaker = 'den'\n"}, h.speakerLines()...), "\n") + "\n")
 	h.ok("25\n", "vol")
 	h.ok("50\n", "-t", "den", "vol")
 	h.ok("", "-t", "desk", "vol", "12")
@@ -201,7 +201,7 @@ func TestOtherTVs_EachTVHasItsOwnSpeaker(t *testing.T) {
 
 func TestOtherTVs_NoTVSetUp(t *testing.T) {
 	h := newHome(t)
-	h.Config(h.speakerLines()...)
+	h.ConfigTOML(strings.Join(h.speakerLines(), "\n") + "\n")
 	h.ok("30\n", "-s", "den", "vol")
 	h.ok("", "-s", "den", "vol", "20")
 	h.ok("", "-s", "den", "mute")
@@ -214,7 +214,7 @@ func TestOtherTVs_NoTVSetUp(t *testing.T) {
 
 func TestOtherTVs_NoTVSetUpAndASonos(t *testing.T) {
 	h := newHome(t)
-	h.Config(h.speakerLines()...)
+	h.ConfigTOML(strings.Join(h.speakerLines(), "\n") + "\n")
 	set(t, h.sonos, to{"muted": true})
 	h.ok("", "-s", "arc", "unmute")
 	h.ok("25\n", "-s", "arc", "sonos", "volume")
@@ -228,12 +228,12 @@ func TestOtherTVs_NoTVSetUpAndASonos(t *testing.T) {
 
 func TestOtherTVs_BeamSonosWithNoTV(t *testing.T) {
 	h := newHome(t)
-	h.Config("BEAM_SONOS_arc=127.0.0.1")
+	h.ConfigTOML("[speaker.arc]\nkind = 'sonos'\nhost = '127.0.0.1'\n")
 	h.ok("25\n", "sonos", "volume")
 	h.ok("", "sonos", "mute", "on")
 	want(t, "muted", h.sonos.State().Muted, true)
 	h.fails(sonosUsage, "sonos")
-	h.Config()
+	h.ConfigTOML("")
 	h.fails("beam: no speaker set up (beam setup finds them)\n", "sonos", "volume")
 	h.tvUntouched()
 }

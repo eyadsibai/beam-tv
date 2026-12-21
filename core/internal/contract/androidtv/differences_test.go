@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/eyadsibai/beam-tv/core/internal/contract"
+	beamconfig "github.com/eyadsibai/beam-tv/core/internal/shared/config"
 	"github.com/eyadsibai/beam-tv/core/internal/sim/atvremote"
 )
 
@@ -124,13 +125,14 @@ func TestDifferences_ADifferentDeviceAtTheAddress(t *testing.T) {
 	h.wantKeys()
 }
 
-// settings are the config's lines as name: value, the value's quotes gone.
+// settings is the native config projected onto Beam's existing record interface.
 func (h *home) settings() map[string]string {
 	h.t.Helper()
+	parsed, err := beamconfig.ReadSettings(h.Path(config))
+	must(h.t, err)
 	got := map[string]string{}
-	for _, l := range strings.Split(strings.TrimSpace(h.read(config)), "\n") {
-		k, v, _ := strings.Cut(l, "=")
-		got[k] = strings.Trim(v, `'"`)
+	for _, k := range parsed.Keys() {
+		got[k] = parsed.Value(k)
 	}
 	return got
 }
@@ -185,8 +187,7 @@ func TestDifferences_AMACSavedOnTheWrongTV(t *testing.T) {
 	if r := h.pair(other, nil, "pair", other.Host()); r.Code != 0 {
 		t.Fatalf("exit %d, stderr %q", r.Code, r.Err)
 	}
-	h.Config("BEAM_TV=androidtv", `BEAM_TV_living="`+h.line(line{mac: "02:00:00:00:00:41"})+`"`,
-		`BEAM_TV_androidtv="androidtv `+other.Host()+`"`)
+	h.ConfigTOML("default = 'androidtv'\n" + h.table("living", line{mac: "02:00:00:00:00:41"}) + h.table("androidtv", line{sim: other, noMAC: true, noPorts: true}))
 	r := h.Beam("living", "key", "up")
 	if r.Code != 1 || !strings.HasPrefix(r.Err, "androidtv: a different device answers at "+h.host+" than ") {
 		t.Fatalf("exit %d, stderr %q", r.Code, r.Err)
@@ -196,7 +197,7 @@ func TestDifferences_AMACSavedOnTheWrongTV(t *testing.T) {
 	if r := h.pair(nil, nil, strings.Fields(fix)...); r.Code != 0 || r.Err != "" {
 		t.Fatalf("beam %s: exit %d, stderr %q", fix, r.Code, r.Err)
 	}
-	if !strings.Contains(h.read(config), h.line(line{})) {
+	if h.settings()["BEAM_TV_living"] != h.line(line{}) {
 		t.Errorf("the config is %q", h.read(config))
 	}
 	h.wantKeyUpOn("living", h.sim)
@@ -221,7 +222,7 @@ func TestDifferences_AMACAReadOnlyConfigSets(t *testing.T) {
 	}
 	r := h.pair(nil, nil, "-t", "living", "pair")
 	r.Want(1, prompt, errf("paired, but the TV's MAC address couldn't be saved: your config (%s) is read-only "+
-		"(e.g. managed by home-manager) and sets mac=%s on BEAM_TV_living; put mac=%s there", h.Path(config), otherMAC, mac))
+		"(e.g. managed by home-manager) and sets mac = '%s' on [tv.living]; set mac = '%s' there", h.Path(config), otherMAC, mac))
 	writable()
 	h.tv(line{}) // as told
 	h.Beam("key", "up").Want(0, "", "")
@@ -236,7 +237,8 @@ func TestDifferences_PairingABoxThatsAChromecastToo(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			h := newTV(t)
 			cast := "chromecast " + h.host + " speaker=den"
-			h.Config("BEAM_TV="+c.current, `BEAM_TV_cast="`+cast+`"`, `BEAM_TV_living="`+h.line(line{mac: otherMAC})+`"`)
+			castTable := "[tv.cast]\nkind = 'chromecast'\nhost = '" + h.host + "'\nspeaker = 'den'\n"
+			h.ConfigTOML("default = '" + c.current + "'\n" + castTable + h.table("living", line{mac: otherMAC}))
 			args := []string{"living", "pair"}
 			if c.name == "pair" {
 				args = []string{"pair", h.host}
@@ -244,11 +246,12 @@ func TestDifferences_PairingABoxThatsAChromecastToo(t *testing.T) {
 			if r := h.pair(nil, nil, args...); r.Code != 0 || r.Err != "" {
 				t.Fatalf("exit %d, stderr %q", r.Code, r.Err)
 			}
-			text := h.read(config)
-			for _, want := range []string{`BEAM_TV_cast="` + cast + "\"\n", h.line(line{}), "BEAM_TV=living\n"} {
-				if !strings.Contains(text, want) {
-					t.Errorf("the config is %q, without %q", text, want)
-				}
+			want := map[string]string{"BEAM_TV": "living", "BEAM_TV_cast": cast, "BEAM_TV_living": h.line(line{})}
+			if got := h.settings(); !equalMaps(got, want) {
+				t.Errorf("the config is %q, want %q", got, want)
+			}
+			if !strings.Contains(h.read(config), castTable) {
+				t.Errorf("pairing changed the unrelated Chromecast table: %q", h.read(config))
 			}
 			h.Beam("living", "key", "up").Want(0, "", "")
 		})
@@ -264,7 +267,7 @@ func TestDifferences_TheCommandToPairAgainWithAndroidTVHost(t *testing.T) {
 	if r := at.pair(nil, nil, "-t", "living", "pair"); r.Code != 0 || r.Err != "" {
 		t.Fatalf("exit %d, stderr %q", r.Code, r.Err)
 	}
-	if !strings.Contains(h.read(config), h.line(line{})) {
+	if h.settings()["BEAM_TV_living"] != h.line(line{}) {
 		t.Errorf("the config is %q", h.read(config))
 	}
 	at.Beam("key", "up").Want(0, "", "")
@@ -273,12 +276,12 @@ func TestDifferences_TheCommandToPairAgainWithAndroidTVHost(t *testing.T) {
 func TestDifferences_TheCommandToPairAgainATVNamedLikeACommand(t *testing.T) {
 	// -t in the command given: beam open pair would open "pair"
 	h := newTV(t)
-	h.Config("BEAM_TV=open", `BEAM_TV_open="`+h.line(line{mac: otherMAC})+`"`)
+	h.ConfigTOML("default = 'open'\n" + h.table("open", line{mac: otherMAC}))
 	h.Beam("key", "up").Want(1, "", anotherDevice(h.host, "open"))
 	if r := h.pair(nil, nil, "-t", "open", "pair"); r.Code != 0 || r.Err != "" {
 		t.Fatalf("exit %d, stderr %q", r.Code, r.Err)
 	}
-	if !strings.Contains(h.read(config), h.line(line{})) {
+	if h.settings()["BEAM_TV_open"] != h.line(line{}) {
 		t.Errorf("the config is %q", h.read(config))
 	}
 	h.Beam("key", "up").Want(0, "", "")

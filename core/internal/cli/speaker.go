@@ -213,7 +213,7 @@ func (b *beam) sonos(ctx context.Context, args []string, spk *config.Dict) int {
 		return b.die(fmt.Sprintf("%s is a %s speaker, not a Sonos; beam vol and beam mute work on it", or(name, host), kind))
 	}
 	if host == "" { // a line with no address: soco-cli would look for a speaker itself
-		return b.die("the Sonos has no address; give its BEAM_SPEAKER_ line one (\"sonos <address>\")")
+		return b.die("the Sonos has no address; set host in its [speaker.<name>] table")
 	}
 	if len(args) == 0 || args[0] == "" {
 		return b.die("usage: beam sonos volume [N] | relative_volume N | mute [on|off] | playback")

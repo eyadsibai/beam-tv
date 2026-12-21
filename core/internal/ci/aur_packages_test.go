@@ -259,6 +259,17 @@ func TestAURInstallFilesLaysOutBeam(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(filepath.Dir(lib), "share", "beam")); !os.IsNotExist(err) {
 		t.Fatalf("legacy share/beam exists: %v", err)
 	}
+	examples := filepath.Join(pkgdir, "usr", "share", "beam-tv", "examples")
+	configFile := filepath.Join(examples, "config.toml")
+	if info, err := os.Lstat(configFile); err != nil || !info.Mode().IsRegular() {
+		t.Fatalf("packaged TOML example is not a regular file: %v", err)
+	}
+	if got, err := os.ReadFile(configFile); err != nil || string(got) != packagingRead(t, filepath.Join(packagingRoot(t), "examples", "config.toml")) {
+		t.Errorf("packaged TOML example is missing or differs from the source: %v", err)
+	}
+	if _, err := os.Lstat(filepath.Join(examples, "config")); !os.IsNotExist(err) {
+		t.Errorf("legacy settings example exists: %v", err)
+	}
 	license, err := os.Stat(filepath.Join(pkgdir, "usr", "share", "licenses", "beam-tv-bin", "LICENSE"))
 	if err != nil || !license.Mode().IsRegular() {
 		t.Fatalf("license missing: %v", err)

@@ -4,14 +4,15 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
 
-// python is what tvcommon.py's function, gone since, gave for this case: recorded from it,
-// with python3, in testdata/python.json.
-func python(t *testing.T) []string {
-	b, err := os.ReadFile("testdata/python.json")
+// nativeGolden is the canonical TOML projection of the previously frozen behavior corpus.
+func nativeGolden(t *testing.T) []string {
+	b, err := os.ReadFile("testdata/native.json")
 	all := map[string][]string{}
 	if err == nil {
 		err = json.Unmarshal(b, &all)
@@ -22,15 +23,55 @@ func python(t *testing.T) []string {
 	return all[t.Name()]
 }
 
+func sameNative(t *testing.T, got, want string) bool {
+	t.Helper()
+	a, err := parseTOML("actual.toml", got)
+	if err != nil {
+		t.Error(err)
+		return false
+	}
+	b, err := parseTOML("expected.toml", want)
+	if err != nil {
+		t.Error(err)
+		return false
+	}
+	if a.Len() != b.Len() {
+		return false
+	}
+	an, _ := TVs(a)
+	bn, _ := TVs(b)
+	if !slices.Equal(an, bn) {
+		return false
+	}
+	an, _ = Speakers(a)
+	bn, _ = Speakers(b)
+	if !slices.Equal(an, bn) {
+		return false
+	}
+	for _, key := range b.Keys() {
+		if !a.Has(key) {
+			return false
+		}
+		if _, ok := namedPath(key); ok {
+			if !reflect.DeepEqual(a.Record(key).vals, b.Record(key).vals) {
+				return false
+			}
+		} else if a.Value(key) != b.Value(key) {
+			return false
+		}
+	}
+	return true
+}
+
 // Pairing by address writes the TV as tvcommon.adopt_tv wrote it: the file and the name.
 func TestAdoptTVMatchesPython(t *testing.T) {
 	for name, config := range map[string]string{
 		"no config":             "",
-		"a new TV":              "BEAM_TV=living\nBEAM_TV_living=\"lg 192.0.2.5 mac=aa\"\n",
-		"a new one of the kind": "BEAM_TV_androidtv=\"androidtv 192.0.2.5 mac=aa sonos=den\"\nBEAM_TV_androidtv2=\"androidtv 192.0.2.6\"\n",
-		"at that address":       "BEAM_TV=other\nBEAM_TV_other=\"lg 192.0.2.5\"\nBEAM_TV_den=\"androidtv 192.0.2.9 mac=aa:bb sonos=den api_port=7000 adb=1\"\n",
-		"another kind there":    "BEAM_TV_den=\"lg 192.0.2.9 mac=aa:bb sonos=den\"\n",
-		"an empty field":        "BEAM_TV_den=\"androidtv 192.0.2.9 mac= cast=no\"\n",
+		"a new TV":              "default = 'living'\n[tv.living]\nkind = 'lg'\nhost = '192.0.2.5'\nmac = 'aa'\n",
+		"a new one of the kind": "[tv.androidtv]\nkind = 'androidtv'\nhost = '192.0.2.5'\nmac = 'aa'\nspeaker = 'den'\n[tv.androidtv2]\nkind = 'androidtv'\nhost = '192.0.2.6'\n",
+		"at that address":       "default = 'other'\n[tv.other]\nkind = 'lg'\nhost = '192.0.2.5'\n[tv.den]\nkind = 'androidtv'\nhost = '192.0.2.9'\nmac = 'aa:bb'\nspeaker = 'den'\napi_port = 7000\nadb = true\n",
+		"another kind there":    "[tv.den]\nkind = 'lg'\nhost = '192.0.2.9'\nmac = 'aa:bb'\nspeaker = 'den'\n",
+		"an empty field":        "[tv.den]\nkind = 'androidtv'\nhost = '192.0.2.9'\nmac = ''\ncast = 'no'\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			setup := func() string {
@@ -39,15 +80,15 @@ func TestAdoptTVMatchesPython(t *testing.T) {
 				os.MkdirAll(filepath.Join(root, "state", "beam"), 0o755)
 				os.WriteFile(filepath.Join(root, "state", "beam", "migrated"), nil, 0o644)
 				if config != "" {
-					os.WriteFile(filepath.Join(root, "config", "beam", "config"), []byte(config), 0o644)
+					os.WriteFile(filepath.Join(root, "config", "beam", "config.toml"), []byte(config), 0o644)
 				}
 				return root
 			}
 			wrote := func(root string) string {
-				b, _ := os.ReadFile(filepath.Join(root, "config", "beam", "config"))
+				b, _ := os.ReadFile(filepath.Join(root, "config", "beam", "config.toml"))
 				return string(b)
 			}
-			want, goRoot := python(t), setup()
+			want, goRoot := nativeGolden(t), setup()
 			t.Setenv("HOME", goRoot)
 			t.Setenv("XDG_CONFIG_HOME", filepath.Join(goRoot, "config"))
 			t.Setenv("XDG_STATE_HOME", filepath.Join(goRoot, "state"))
@@ -56,8 +97,8 @@ func TestAdoptTVMatchesPython(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if g := wrote(goRoot); g != want[1] || got != want[0] {
-				t.Errorf("\n go     %s %q\n python %s %q", got, g, want[0], want[1])
+			if g := wrote(goRoot); !sameNative(t, g, want[1]) || got != want[0] {
+				t.Errorf("\n go     %s %q\n expected %s %q", got, g, want[0], want[1])
 			}
 		})
 	}
@@ -65,14 +106,14 @@ func TestAdoptTVMatchesPython(t *testing.T) {
 
 func TestSaveTVMAC(t *testing.T) {
 	root := t.TempDir()
+	t.Setenv("HOME", root)
 	t.Setenv("XDG_CONFIG_HOME", root)
 	t.Setenv("XDG_STATE_HOME", filepath.Join(root, "state"))
 	t.Setenv("BEAM_TV", "living")
 	os.MkdirAll(ConfigDir(), 0o700)
-	const before = "BEAM_TV=living\nBEAM_TV_living=\"androidtv 192.0.2.5 mac=aa\"\nBEAM_TV_den=\"androidtv 192.0.2.6 sonos=x\"\n" +
-		"BEAM_TV_lg=\"lg 192.0.2.6\"\n"
+	const before = "default = 'living'\n[tv.living]\nkind = 'androidtv'\nhost = '192.0.2.5'\nmac = 'aa'\n[tv.den]\nkind = 'androidtv'\nhost = '192.0.2.6'\nspeaker = 'x'\n[tv.lg]\nkind = 'lg'\nhost = '192.0.2.6'\n"
 	for _, c := range []struct{ host, mac, after string }{ // (each for the TV at host)
-		{"192.0.2.6", "bb", strings.Replace(before, "\"androidtv 192.0.2.6 sonos=x\"", "'androidtv 192.0.2.6 sonos=x mac=bb'", 1)},
+		{"192.0.2.6", "bb", strings.Replace(before, "speaker = 'x'\n", "speaker = 'x'\nmac = 'bb'\n", 1)},
 		{"192.0.2.6", "", before},
 		{"192.0.2.5", "aa", before},
 		{"192.0.2.5", "", before},
@@ -92,7 +133,7 @@ func TestSaveTVMAC(t *testing.T) {
 // Two lines at one address, a Chromecast's and an Android TV's (one box): the TV the pairing
 // was for is taken, or one of its kind, whatever the order. tvcommon.adopt_tv took the first.
 func TestAdoptTVOfTwoAtOneAddress(t *testing.T) {
-	cast, first, second := `BEAM_TV_cast="chromecast 192.0.2.9 speaker=den"`, `BEAM_TV_first="androidtv 192.0.2.9"`, `BEAM_TV_second="androidtv 192.0.2.9 mac=aa"`
+	cast, first, second := "[tv.cast]\nkind = 'chromecast'\nhost = '192.0.2.9'\nspeaker = 'den'", "[tv.first]\nkind = 'androidtv'\nhost = '192.0.2.9'", "[tv.second]\nkind = 'androidtv'\nhost = '192.0.2.9'\nmac = 'aa'"
 	for _, c := range []struct {
 		lines       []string
 		named, want string
@@ -105,13 +146,14 @@ func TestAdoptTVOfTwoAtOneAddress(t *testing.T) {
 		{[]string{cast, first}, "gone", "first"},
 	} {
 		root := t.TempDir()
+		t.Setenv("HOME", root)
 		t.Setenv("XDG_CONFIG_HOME", root)
 		t.Setenv("XDG_STATE_HOME", filepath.Join(root, "state"))
 		os.MkdirAll(ConfigDir(), 0o700)
-		os.WriteFile(ConfigFile(), []byte("BEAM_TV=cast\n"+strings.Join(c.lines, "\n")+"\n"), 0o600)
+		os.WriteFile(ConfigFile(), []byte("default = 'cast'\n"+strings.Join(c.lines, "\n")+"\n"), 0o600)
 		got, err := AdoptTV("androidtv", "192.0.2.9", c.named)
 		b, _ := os.ReadFile(ConfigFile())
-		if got != c.want || err != nil || !strings.Contains(string(b), "BEAM_TV="+c.want+"\n") ||
+		if got != c.want || err != nil || !strings.Contains(string(b), "default = '"+c.want+"'\n") ||
 			strings.Contains(string(b), cast) != (c.want != "cast") && len(c.lines) > 1 {
 			t.Errorf("%q for %q: %q %v\n%s", c.lines, c.named, got, err, b)
 		}
@@ -121,11 +163,11 @@ func TestAdoptTVOfTwoAtOneAddress(t *testing.T) {
 // A kind by another of its names (tizen) is saved, named and matched as the one Beam uses.
 func TestAdoptTVByAnAlias(t *testing.T) {
 	for before, want := range map[string]string{
-		"": "BEAM_TV_samsung='samsung 192.0.2.9'\nBEAM_TV=samsung\n",
-		"BEAM_TV_cast=\"chromecast 192.0.2.9\"\nBEAM_TV_den=\"samsung 192.0.2.9\"\n": "BEAM_TV_cast=\"chromecast 192.0.2.9\"\n" +
-			"BEAM_TV_den=\"samsung 192.0.2.9\"\nBEAM_TV=den\n",
+		"": "default = 'samsung'\n[tv.samsung]\nkind = 'samsung'\nhost = '192.0.2.9'\n",
+		"[tv.cast]\nkind = 'chromecast'\nhost = '192.0.2.9'\n[tv.den]\nkind = 'samsung'\nhost = '192.0.2.9'\n": "default = 'den'\n[tv.cast]\nkind = 'chromecast'\nhost = '192.0.2.9'\n[tv.den]\nkind = 'samsung'\nhost = '192.0.2.9'\n",
 	} {
 		root := t.TempDir()
+		t.Setenv("HOME", root)
 		t.Setenv("XDG_CONFIG_HOME", root)
 		t.Setenv("XDG_STATE_HOME", filepath.Join(root, "state"))
 		os.MkdirAll(ConfigDir(), 0o700)
@@ -143,20 +185,21 @@ func TestAdoptTVByAnAlias(t *testing.T) {
 func TestSaveTVMACInAReadOnlyConfig(t *testing.T) {
 	const mac = "02:00:00:00:00:0b"
 	for conf, want := range map[string]string{
-		"androidtv 192.0.2.6 mac=02:00:00:00:00:0a": "sets mac=02:00:00:00:00:0a on BEAM_TV_den; put mac=" + mac + " there",
-		"androidtv 192.0.2.6 mac=02-00-00-00-00-0B": "",
-		"androidtv 192.0.2.6 mac=":                  "",
-		"androidtv 192.0.2.6 mac=unknown":           "",
-		"androidtv 192.0.2.6":                       "",
-		"androidtv 192.0.2.7 mac=02:00:00:00:00:0a": "",
-		"lg 192.0.2.6 mac=02:00:00:00:00:0a":        "",
+		"kind = 'androidtv'\nhost = '192.0.2.6'\nmac = '02:00:00:00:00:0a'": "sets mac = '02:00:00:00:00:0a' on [tv.den]; set mac = '" + mac + "' there",
+		"kind = 'androidtv'\nhost = '192.0.2.6'\nmac = '02-00-00-00-00-0B'": "",
+		"kind = 'androidtv'\nhost = '192.0.2.6'\nmac = ''":                  "",
+		"kind = 'androidtv'\nhost = '192.0.2.6'\nmac = 'unknown'":           "",
+		"kind = 'androidtv'\nhost = '192.0.2.6'":                            "",
+		"kind = 'androidtv'\nhost = '192.0.2.7'\nmac = '02:00:00:00:00:0a'": "",
+		"kind = 'lg'\nhost = '192.0.2.6'\nmac = '02:00:00:00:00:0a'":        "",
 	} {
 		root := t.TempDir()
+		t.Setenv("HOME", root)
 		t.Setenv("XDG_CONFIG_HOME", root)
 		t.Setenv("XDG_STATE_HOME", filepath.Join(root, "..", filepath.Base(root)+"-state"))
 		t.Cleanup(func() { os.RemoveAll(filepath.Join(root, "..", filepath.Base(root)+"-state")) })
 		os.MkdirAll(ConfigDir(), 0o700)
-		os.WriteFile(ConfigFile(), []byte("BEAM_TV_den=\""+conf+"\"\n"), 0o400)
+		os.WriteFile(ConfigFile(), []byte("[tv.den]\n"+conf+"\n"), 0o400)
 		os.Chmod(ConfigDir(), 0o500)
 		t.Cleanup(func() { os.Chmod(ConfigDir(), 0o700) })
 		if ConfigWritable() {

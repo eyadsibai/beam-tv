@@ -39,6 +39,9 @@ func (b *beam) videos() int {
 	if fields[len(fields)-1] == "" {
 		fields = fields[:len(fields)-1]
 	}
+	if list, ok := b.settings.List("BEAM_VIDEO_DIRS"); ok {
+		fields = list
+	}
 	var found []videoFile
 	for _, d := range fields {
 		if st, err := os.Stat(d); d != "" && err == nil && st.IsDir() {

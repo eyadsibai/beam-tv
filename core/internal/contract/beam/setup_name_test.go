@@ -71,17 +71,12 @@ func TestLookup_OldUnfoldedAndFoldedNames(t *testing.T) {
 	t.Run("OldUnfoldedSlugs", func(t *testing.T) {
 		t.Parallel()
 		h := contract.New(t)
-		h.Config(
-			`BEAM_TV=salon_d_t`,
-			`BEAM_TV_k_che="dlna 127.0.0.9"`,
-			`BEAM_TV_salon_d_t="dlna 127.0.0.10"`,
-			`BEAM_SPEAKER_caf="sonos 127.0.0.11"`,
-		)
+		h.ConfigTOML("default = 'salon_d_t'\n[tv.k_che]\nkind = 'dlna'\nhost = '127.0.0.9'\n[tv.salon_d_t]\nkind = 'dlna'\nhost = '127.0.0.10'\n[speaker.caf]\nkind = 'sonos'\nhost = '127.0.0.11'\n")
 		h.Beam("use", "Küche").Want(0, "commands now go to k_che\n", "")
 		h.Beam("-t", "Küche", "link", "Café").Want(0, "", "")
-		conf, err := os.ReadFile(h.Path("config/beam/config"))
+		conf, err := os.ReadFile(h.Path("config/beam/config.toml"))
 		must(t, err)
-		if !strings.Contains(string(conf), `BEAM_TV_k_che='dlna 127.0.0.9 sonos=caf'`) {
+		if !strings.Contains(string(conf), "[tv.k_che]\nkind = 'dlna'\nhost = '127.0.0.9'\nspeaker = 'caf'\n") {
 			t.Errorf("config after link Café:\n%s", conf)
 		}
 		h.Beam("-t", "Küche", "link", "none").Want(0, "", "")
@@ -92,17 +87,12 @@ func TestLookup_OldUnfoldedAndFoldedNames(t *testing.T) {
 	t.Run("FoldedSlugsAndPrecedence", func(t *testing.T) {
 		t.Parallel()
 		h := contract.New(t)
-		h.Config(
-			`BEAM_TV=salon_d_ete`,
-			`BEAM_TV_kuche="dlna 127.0.0.9"`,
-			`BEAM_TV_salon_d_ete="dlna 127.0.0.10"`,
-			`BEAM_SPEAKER_cafe="sonos 127.0.0.11"`,
-		)
+		h.ConfigTOML("default = 'salon_d_ete'\n[tv.kuche]\nkind = 'dlna'\nhost = '127.0.0.9'\n[tv.salon_d_ete]\nkind = 'dlna'\nhost = '127.0.0.10'\n[speaker.cafe]\nkind = 'sonos'\nhost = '127.0.0.11'\n")
 		h.Beam("use", "Küche").Want(0, "commands now go to kuche\n", "")
 		h.Beam("-t", "Küche", "link", "Café").Want(0, "", "")
-		conf, err := os.ReadFile(h.Path("config/beam/config"))
+		conf, err := os.ReadFile(h.Path("config/beam/config.toml"))
 		must(t, err)
-		if !strings.Contains(string(conf), `BEAM_TV_kuche='dlna 127.0.0.9 sonos=cafe'`) {
+		if !strings.Contains(string(conf), "[tv.kuche]\nkind = 'dlna'\nhost = '127.0.0.9'\nspeaker = 'cafe'\n") {
 			t.Errorf("config after link Café:\n%s", conf)
 		}
 		h.Beam("-t", "Küche", "link", "none").Want(0, "", "")
@@ -111,11 +101,7 @@ func TestLookup_OldUnfoldedAndFoldedNames(t *testing.T) {
 
 		// When both old and folded names exist, the folded name wins for "Küche",
 		// while exact "k_che" still picks the old entry.
-		h.Config(
-			`BEAM_TV=k_che`,
-			`BEAM_TV_k_che="dlna 127.0.0.9"`,
-			`BEAM_TV_kuche="dlna 127.0.0.10"`,
-		)
+		h.ConfigTOML("default = 'k_che'\n[tv.k_che]\nkind = 'dlna'\nhost = '127.0.0.9'\n[tv.kuche]\nkind = 'dlna'\nhost = '127.0.0.10'\n")
 		h.Beam("use", "Küche").Want(0, "commands now go to kuche\n", "")
 		h.Beam("use", "k_che").Want(0, "commands now go to k_che\n", "")
 	})
@@ -132,7 +118,7 @@ func TestSetup_NonASCIIOnATerminal(t *testing.T) {
 
 	runSetup := func(t *testing.T, steps [][2]string) (string, string) {
 		t.Helper()
-		_ = os.Remove(h.Path("config/beam/config"))
+		_ = os.Remove(h.Path("config/beam/config.toml"))
 		_ = os.RemoveAll(h.Path("config/beam/keys"))
 		tm := h.Terminal("setup", host)
 		seen := map[string]int{}
@@ -153,7 +139,7 @@ func TestSetup_NonASCIIOnATerminal(t *testing.T) {
 		if r.Code != 0 {
 			t.Fatalf("beam setup %s exited %d:\n%s", host, r.Code, tm.Screen())
 		}
-		conf, err := os.ReadFile(h.Path("config/beam/config"))
+		conf, err := os.ReadFile(h.Path("config/beam/config.toml"))
 		must(t, err)
 		return tm.Screen(), string(conf)
 	}
@@ -164,7 +150,7 @@ func TestSetup_NonASCIIOnATerminal(t *testing.T) {
 	if !strings.Contains(out, "using kuche (names are a-z, 0-9 and _)") {
 		t.Errorf("expected folded notice for Küche, got:\n%s", out)
 	}
-	if !strings.Contains(conf, "BEAM_TV_kuche='lg "+host) || !strings.Contains(conf, "BEAM_TV=kuche\n") {
+	if !strings.Contains(conf, "[tv.kuche]\nkind = 'lg'\nhost = '"+host+"'\n") || !strings.Contains(conf, "default = 'kuche'\n") {
 		t.Errorf("unexpected config for Küche:\n%s", conf)
 	}
 	h.Beam("use", "Küche").Want(0, "commands now go to kuche\n", "")
@@ -174,7 +160,7 @@ func TestSetup_NonASCIIOnATerminal(t *testing.T) {
 	if !strings.Contains(out, "using salon_d_ete (names are a-z, 0-9 and _)") {
 		t.Errorf("expected folded notice for Salon d'été, got:\n%s", out)
 	}
-	if !strings.Contains(conf, "BEAM_TV_salon_d_ete='lg "+host) || !strings.Contains(conf, "BEAM_TV=salon_d_ete\n") {
+	if !strings.Contains(conf, "[tv.salon_d_ete]\nkind = 'lg'\nhost = '"+host+"'\n") || !strings.Contains(conf, "default = 'salon_d_ete'\n") {
 		t.Errorf("unexpected config for Salon d'été:\n%s", conf)
 	}
 
@@ -184,7 +170,7 @@ func TestSetup_NonASCIIOnATerminal(t *testing.T) {
 			{prompt, c[0]},
 			{"names are a-z, 0-9 and _; pick another name", c[1]},
 		})
-		if !strings.Contains(conf, "BEAM_TV_"+c[1]+"='lg "+host) || !strings.Contains(conf, "BEAM_TV="+c[1]+"\n") {
+		if !strings.Contains(conf, "[tv."+c[1]+"]\nkind = 'lg'\nhost = '"+host+"'\n") || !strings.Contains(conf, "default = '"+c[1]+"'\n") {
 			t.Errorf("unexpected config for %q -> %q:\n%s\nscreen:\n%s", c[0], c[1], conf, out)
 		}
 	}
@@ -198,7 +184,7 @@ func TestSetup_NonASCIIOnATerminal(t *testing.T) {
 		{prompt, "غرفة 1"},
 		{"names are a-z, 0-9 and _; use 1? [y/N] ", "y"},
 	})
-	if !strings.Contains(conf, "BEAM_TV_1='lg "+host) || !strings.Contains(conf, "BEAM_TV=1\n") {
+	if !strings.Contains(conf, "[tv.1]\nkind = 'lg'\nhost = '"+host+"'\n") || !strings.Contains(conf, "default = '1'\n") {
 		t.Errorf("unexpected config for mixed/emoji:\n%s\nscreen:\n%s", conf, out)
 	}
 }

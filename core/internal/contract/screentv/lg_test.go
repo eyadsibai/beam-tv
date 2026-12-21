@@ -79,7 +79,7 @@ func newLG(t *testing.T) (*home, *lgTV) {
 	sim := contract.NewSim(t, func() (contract.Simulator, error) {
 		return lg.Start(lg.Options{Host: contract.Loopback(t, lg.Ports...), Moonlight: true})
 	})
-	d.Reset("BEAM_TV=living", `BEAM_TV_living="lg `+sim.Host()+`"`)
+	d.Reset("default = 'living'", "tv.living.kind = 'lg'", "tv.living.host = '"+sim.Host()+"'")
 	if r := d.Beam("pair"); r.Code != 0 {
 		t.Fatalf("pairing: exit %d, %q, %q", r.Code, r.Out, r.Err)
 	}

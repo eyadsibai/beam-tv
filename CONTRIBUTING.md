@@ -30,7 +30,7 @@ All of Beam writes one log, `~/.local/state/beam/beam.log`, in one line format: 
 | Go | `beamlog.LogSafe("beam-core", "INFO", "safe words", err.Error())` (`core/internal/shared/beamlog`) |
 | QML, the Mac app | `svc.log(level, message)` and `logFailure` (through `beam log plugin LEVEL --stdin`, which redacts it all); `BeamLog.write("mac", "WARN", safe: ..., message)` in `Shell.swift` |
 
-Levels: `ERROR` something failed, `WARN` something odd that Beam got past, `INFO` what happened (a command, a connection, a cast starting), `DEBUG` detail for a bug hunt, written only with `BEAM_DEBUG=1` or `BEAM_LOG_DEBUG=1`. Something that runs every few seconds logs at `DEBUG`.
+Levels: `ERROR` something failed, `WARN` something odd that Beam got past, `INFO` what happened (a command, a connection, a cast starting), `DEBUG` detail for a bug hunt, written only with `BEAM_DEBUG=1` or `BEAM_LOG_DEBUG=1` in the environment, or `debug = true` under `[log]` in the config. Something that runs every few seconds logs at `DEBUG`.
 
 Never log a link, a search, typed text, a file name or path, a library title, anything from stdin, a key, a token or a MAC address. Every helper takes two parts:
 
@@ -41,7 +41,19 @@ The Go and Swift redactors have the same rules. Change them together, with a cas
 
 ## The Go core
 
-Beam is implemented as one Go `beam` program with a driver per TV kind ([the design](docs/go-redesign.md), [#81](https://github.com/eyadsibai/beam-tv/issues/81)), for fast starts and standalone packaging. `core/` is one Go module, standard library only:
+Beam is implemented as one Go `beam` program with a driver per TV kind ([the design](docs/go-redesign.md), [#81](https://github.com/eyadsibai/beam-tv/issues/81)), for fast starts and standalone packaging. `core/` is one Go module. The standard library is the default; the maintainer approved the pinned and vendored go-toml/v2 dependency for TOML settings in #326. Builds and tests use the committed vendor tree without downloading modules. The TOML vendor tree contains the pinned Go source, grammar and license. To regenerate it, run the following from the checkout root. The removed upstream files are development scripts, repository metadata and project documentation.
+
+```sh
+go -C core mod vendor
+(
+    cd core/vendor/github.com/pelletier/go-toml/v2 || exit
+    rm -- .dockerignore .gitattributes .gitignore .golangci.toml .goreleaser.yaml \
+        AGENTS.md CONTRIBUTING.md Dockerfile README.md SECURITY.md \
+        capability_baseline.txt caps.sh ci.sh test-go-versions.sh
+)
+```
+
+Keep the upstream license, grammar and Go source unchanged.
 
 | Path | What it is |
 |---|---|
@@ -50,7 +62,7 @@ Beam is implemented as one Go `beam` program with a driver per TV kind ([the des
 | `core/internal/device` | What every driver offers: `Driver` and `Session`, the optional interfaces (`Waker`, `PowerOff`, `AppResolver`, `Pointer`, ...), the errors every driver returns (`ErrOff`, `ErrUnreachable`, `ErrNoAnswer`, `ErrRefused`, `ErrNotPaired`, `ErrCantDo`), and the registry of drivers by kind |
 | `core/internal/drivers/lg` | LG webOS: the `Driver` and `Session`, with grid typing, `pipe`, `remote`, Developer Mode, YouTube and the screen, every LG command (`beam tv <command>`) |
 | `core/internal/drivers/samsung` | Samsung Tizen: REST for what the TV is and its apps, the remote WebSocket (pairing, keys, the app list), and DLNA for the volume |
-| `core/internal/shared/...` | What drivers share: `ws` (a WebSocket client), `connect` (the staggered connect), `wol`, `discover` (mDNS, the MAC from the neighbour table), `pair` (pairing keys), `previous` (what was on before an app), `image` (screenshots), `youtube`, `apps` (the apps Beam knows, your favourites among them and which a TV can open, and what to call the app on a TV's screen), `term` (the raw terminal for remotes), `library` (the Jellyfin and Plex servers Beam plays from), and `config`, which reads `~/.config/beam/config` and the learned file for every command |
+| `core/internal/shared/...` | What drivers share: `ws` (a WebSocket client), `connect` (the staggered connect), `wol`, `discover` (mDNS, the MAC from the neighbour table), `pair` (pairing keys), `previous` (what was on before an app), `image` (screenshots), `youtube`, `apps` (the apps Beam knows, your favourites among them and which a TV can open, and what to call the app on a TV's screen), `term` (the raw terminal for remotes), `library` (the Jellyfin and Plex servers Beam plays from), and `config`, which reads `~/.config/beam/config.toml` and the learned file for settings-dependent commands |
 | `core/internal/screensetup` | `beam screen setup` (each check and what to do next, and what it does after a yes) and `beam screen pair` (the PIN and the login go to Sunshine on this computer only, once its certificate is checked, and into no log or command line) |
 | `core/internal/doctor` | `beam doctor`'s checks, which only look: no check writes a file, asks a TV anything past a connection on its port, or waits without a limit. It reports the runtime tools and optional tools used by each feature |
 | `core/internal/sleeptimer` | The sleep timer: a systemd user timer, or a process that waits, and the record that says which TV it's for. Only `beam`'s `main` gives it the program to start (`Self`), so a test can't start itself over and over; a package whose tests could be started as `beam` has a `TestMain` that exits at once when they are |
@@ -110,7 +122,7 @@ BEAM_NO_DISCOVERY=1 BEAM_CONTRACT_STRICT=1 BEAM_TEST_OWN_NETWORK=1 BEAM_BIN=/abs
 `BEAM_BIN` selects a packaged binary for the contract tests. Without it, the harness builds `core/cmd/beam` with the release's Go settings. `BEAM_TEST_ONE_LOOPBACK=1` exercises the single-address path used on macOS. These Linux commands require the namespace-backed harness for simulator commands. On macOS, use the applicable discovery-off loopback suites; never grant real network access to a routine test. See [Adding a driver](core/DRIVERS.md) for the network and process helpers.
 
 - Devices: [LG](core/internal/contract/lg), [Samsung](core/internal/contract/samsung), [Android TV](core/internal/contract/androidtv), [Cast](core/internal/contract/chromecast), [DLNA](core/internal/contract/dlna), [CEC](core/internal/contract/cec) and [speakers](core/internal/contract/speakers). Android TV uses the remote-v2 simulator and a stand-in for `adb`; its protocol golden vectors are in `tests/fixtures/atvremote`.
-- Settings, lifecycle, discovery and CLI: [settings](core/internal/contract/settings), [plain config and upgrade migration](core/internal/contract/config), [discovery](core/internal/contract/discover), [setup](core/internal/contract/setup), [scenes](core/internal/contract/scenes), [status](core/internal/contract/status), [logs](core/internal/contract/logs), [doctor and menu](core/internal/contract/beam), [refusals](core/internal/contract/refusals) and [last act](core/internal/contract/lastact).
+- Settings, lifecycle, discovery and CLI: [settings](core/internal/contract/settings), [TOML configuration and explicit conversion](core/internal/contract/config), [discovery](core/internal/contract/discover), [setup](core/internal/contract/setup), [scenes](core/internal/contract/scenes), [status](core/internal/contract/status), [logs](core/internal/contract/logs), [doctor and menu](core/internal/contract/beam), [refusals](core/internal/contract/refusals) and [last act](core/internal/contract/lastact).
 - Apps and private input: [apps](core/internal/contract/apps), [app buttons](core/internal/contract/appbuttons), [Info key](core/internal/contract/infokey), [MCP](core/internal/contract/mcp), [web](core/internal/contract/web) and [media libraries](core/internal/contract/library).
 - Casting and screen: [caster launcher](core/internal/contract/castlauncher), [desktop screen](core/internal/contract/screen), [screen on the TV](core/internal/contract/screentv), [screen setup](core/internal/contract/screensetup) and [MPRIS](core/internal/contract/mpris).
 
@@ -128,7 +140,7 @@ The three native macOS contract jobs split the Go packages by their measured dur
 
 `tests/e2e/run` runs whole journeys through `beam` as you would at the terminal, and checks what you'd see: Beam's output and the simulators' state. Power off, `status` and the bar's `pipe` saying off, Wake-on-LAN back on; volume, mute and unmute; the sleep timer, set, cancelled and fired; inputs and apps, opened and closed; keys, `remote` on a pty, typing, a toast, a screenshot; casting a file and a link, and stopping; `beam web`'s `/tvs` and `/cast` with the token; which TV a command goes to (`beam <tv> ...` by name or prefix, `-t`, `BEAM_TV`, `beam use`); and `beam devmode status`. The native coverage is in [core/internal/contract/e2e](core/internal/contract/e2e), [core/internal/e2e](core/internal/e2e) and [core/internal/e2e/real](core/internal/e2e/real). `beam screen` isn't covered, as it changes your desktop.
 
-The speaker journeys link the TV to a Sonos (`sonos=den` on its line): `beam vol up`, `down` and `N`, `mute` and `unmute` change the speaker and leave the TV alone (both simulators are checked); `-s`, `--speaker`, `--sonos`, `BEAM_SPEAKER` and `BEAM_SONOS` pick another speaker, by name or prefix, with or without a link. Native coverage includes volume, mute, playback, status and the commands that hand off to [soco-cli](https://github.com/avantrec/soco-cli), using a stand-in for its optional executable. The actual SoCo CLI 0.4.82 witness is an explicit local opt-in with a staged absolute executable path.
+The speaker journeys link the TV to a Sonos (`speaker = "den"` in its TV settings table): `beam vol up`, `down` and `N`, `mute` and `unmute` change the speaker and leave the TV alone (both simulators are checked); `-s`, `--speaker`, `--sonos`, `BEAM_SPEAKER` and `BEAM_SONOS` pick another speaker, by name or prefix, with or without a link. Native coverage includes volume, mute, playback, status and the commands that hand off to [soco-cli](https://github.com/avantrec/soco-cli), using a stand-in for its optional executable. The actual SoCo CLI 0.4.82 witness is an explicit local opt-in with a staged absolute executable path.
 
 Against native in-process LG and Sonos simulators, with the selected Beam artifact and a scratch configuration:
 
@@ -159,7 +171,7 @@ Each kind of dependency is declared in one place:
 |---|---|---|
 | Programs (FFmpeg, optional yt-dlp, soco-cli and device-specific tools) | `packaging/aur/*/PKGBUILD`, `packaging/homebrew/beam-tv.rb` and `flake.nix`; [docs/install.md](docs/install.md#what-each-program-is-for) says what each is for | users |
 | Native test tools (shells, Node, jq, OpenSSL, Git, namespace tools and the required media tools) | the source-package check dependencies in `packaging/aur/beam-tv/PKGBUILD`, `flake.nix` and the provisioning steps in [.github/workflows/ci.yml](.github/workflows/ci.yml); ShellCheck is pinned there | contributors and CI only |
-| The Go toolchain (`beam`; standard library only, no modules) | `core/go.mod` | whoever builds it: `install.sh` with Go installed, and the packages |
+| The Go toolchain (`beam`; one pinned TOML dependency in `core/vendor`) | `core/go.mod` | whoever builds it: `install.sh` with Go installed, and the packages |
 
 Beam and its default native development suite have no Python or uv dependency. Optional user tools such as yt-dlp and soco-cli may have their own dependencies. The historical independent oracle sources are available from pinned Git revisions for deliberate fixture refreshes, outside the normal build and test workflow.
 
@@ -237,6 +249,6 @@ The [Android emulator workflow](.github/workflows/android-tv-emulator.yml) is th
 
 The native suite drives the emulator with real top-level `beam` commands (`beam status`, `beam key`, `beam app`, `beam type`, `beam vol`, `beam mute`, `beam pipe`, `beam off` and `beam on`; pairing is `beam tv pair`). It checks keys through the focused view and activity, `app`, typing into a text field, volume and mute through the audio service, `off`/`on` through the power manager, `beam status --json` and the bar's `pipe` through ADB. The fixture refuses a non-emulator transport, unverified namespace, unsafe console token or arbitrary existing kept home. It uses a scratch configuration whose only TV is the owned emulator on 127.0.0.1. `BEAM_EMULATOR_HOME` is a private test-owned path kept for the second run, which strictly requires its saved pairing. Without `BEAM_ANDROID_EMULATOR_TEST=1`, the live suite skips.
 
-The emulator's remote ports appear on 127.0.0.1:6466 and 6467 through the emulator's own port redirection (`adb forward` cannot be used here: the remote service hangs up on connections from the TV's own loopback). If those ports are taken inside the private namespace, set different `BEAM_ATV_API_PORT` and `BEAM_ATV_PAIR_PORT` for both the owned emulator and test. The launcher prints its scratch config line, and `scripts/android-tv-emulator --help` lists the settings. Keep all Beam/ADB device commands in the verified private payload.
+The emulator's remote ports appear on 127.0.0.1:6466 and 6467 through the emulator's own port redirection (`adb forward` cannot be used here: the remote service hangs up on connections from the TV's own loopback). If those ports are taken inside the private namespace, set different `BEAM_ATV_API_PORT` and `BEAM_ATV_PAIR_PORT` for both the owned emulator and test. The launcher prints its scratch TOML table, and `scripts/android-tv-emulator --help` lists the settings. Keep all Beam/ADB device commands in the verified private payload.
 
 CI runs the suite in its own workflow (`.github/workflows/android-tv-emulator.yml`) on pull requests that touch `core/`, the launcher or workflow, once they're ready for review, and on demand. It requires both native runs on one owned emulator: pair, then strict saved-key reuse, with full completion and cleanup evidence.

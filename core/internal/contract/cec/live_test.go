@@ -6,6 +6,7 @@ package cec
 
 import (
 	"fmt"
+	"os"
 	"regexp"
 	"slices"
 	"strings"
@@ -261,7 +262,9 @@ func TestRemote_KeysFromTheTerminal(t *testing.T) {
 func TestRemote_ATVSetUpWrongEndsIt(t *testing.T) {
 	// A key that can't work as the TV is set up ends the remote with why, the terminal put
 	// back; a key the bus fails is said and the remote goes on
-	h := newTV(t, "auto addr=20")
+	h := newTV(t, "auto")
+	must(t, os.MkdirAll(h.Path("state/beam"), 0o700))
+	h.File("state/beam/learned", "BEAM_TV_desk='cec auto addr=20'\n", 0o600)
 	tm := h.remote()
 	tm.Type(up)
 	tm.WantEnd(1)

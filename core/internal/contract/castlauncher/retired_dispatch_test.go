@@ -12,8 +12,7 @@ import (
 func TestBeamCastDispatch(t *testing.T) {
 	t.Parallel()
 	h := contract.New(t)
-	h.Config("BEAM_TV=living", `BEAM_TV_living="lg 127.0.0.20"`, `BEAM_TV_bedroom="lg 127.0.0.30"`,
-		`BEAM_TV_box="dlna 127.0.0.40"`, `BEAM_TV_kitchen="chromecast 127.0.0.41"`)
+	h.ConfigTOML("default = 'living'\n[tv.living]\nkind = 'lg'\nhost = '127.0.0.20'\n[tv.bedroom]\nkind = 'lg'\nhost = '127.0.0.30'\n[tv.box]\nkind = 'dlna'\nhost = '127.0.0.40'\n[tv.kitchen]\nkind = 'chromecast'\nhost = '127.0.0.41'\n")
 	h.Stub("cast", `printf 'cast [%s] %s\n' "$BEAM_TV" "$*"`)
 	h.File("pause", "", 0o600)
 	for _, tc := range []struct {
@@ -49,7 +48,7 @@ func TestBeamCastDispatch(t *testing.T) {
 	}
 	h.Beam("cast").Want(1, "", "beam: usage: beam cast <file|dir|url>... | --library <id>...  or  beam cast pause|next|status|...  (beam cast --help)\n")
 	// The old Chromecast contract selected its TV through BEAM_TV, without -t.
-	h.Config("BEAM_TV=kitchen", `BEAM_TV_kitchen="chromecast 127.0.0.41"`)
+	h.ConfigTOML("default = 'kitchen'\n[tv.kitchen]\nkind = 'chromecast'\nhost = '127.0.0.41'\n")
 	h.Beam("cast", "movie.mp4").Want(0, "cast [kitchen] play movie.mp4\n", "")
 	h.Beam("tv", "cast", "movie.mp4").Want(0, "cast [kitchen] play movie.mp4\n", "")
 	h.Beam("tv", "cast", "pause").Want(0, "cast [kitchen] pause\n", "")

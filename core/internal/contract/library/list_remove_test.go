@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/eyadsibai/beam-tv/core/internal/contract"
 )
 
 func TestListAndRemove_List(t *testing.T) {
@@ -27,12 +29,20 @@ func TestListAndRemove_List(t *testing.T) {
 
 func TestListAndRemove_WhichLinesAreLibraries(t *testing.T) {
 	l := newLibraries(t)
-	l.write(l.configPath(), `BEAM_LIBRARY_a='plex http://127.0.0.2:1/ server=s  user=u other=1'
-BEAM_LIBRARY_b='emby http://127.0.0.2'
-BEAM_LIBRARY_c=plex
-BEAM_LIBRARY_D='plex http://127.0.0.2'
-BEAM_LIBRARY_=''
-export BEAM_LIBRARY_e="jellyfin http://127.0.0.3/path/"
+	l.write(l.configPath(), `[library.a]
+kind = "plex"
+url = "http://127.0.0.2:1/"
+server = "s"
+user = "u"
+extra.other = "1"
+[library.b]
+kind = "emby"
+url = "http://127.0.0.2"
+[library.c]
+kind = "plex"
+[library.e]
+kind = "jellyfin"
+url = "http://127.0.0.3/path/"
 `)
 	l.write(l.learnedPath(), "BEAM_LIBRARY_f='plex http://127.0.0.4'\nBEAM_LIBRARY_a='plex http://127.0.0.5'\n")
 	var got []string
@@ -41,6 +51,12 @@ export BEAM_LIBRARY_e="jellyfin http://127.0.0.3/path/"
 	}
 	slices.Sort(got)
 	wantEqual(t, "valid libraries", got, []string{"a plex http://127.0.0.2:1", "e jellyfin http://127.0.0.3/path", "f plex http://127.0.0.4"})
+	// Native TOML rejects invalid names rather than silently ignoring them.
+	for _, name := range []string{"D", ""} {
+		l.write(l.configPath(), fmt.Sprintf("[library.%s]\nkind = 'plex'\nurl = 'http://127.0.0.2'\n", contract.TOMLKey(name)))
+		l.beam(l.h, "list").WantMatch(2, "", `beam: .*:1: invalid or unknown TOML setting .+\n`)
+	}
+
 }
 
 func TestListAndRemove_ATokenFileThatIsntOne(t *testing.T) {
@@ -70,7 +86,7 @@ func TestListAndRemove_RemoveEndsBeamsOwnSession(t *testing.T) {
 		t.Error("wrong logout request")
 	}
 	absent(t, l.keys("jf.token"))
-	wantEqual(t, "remaining config", l.config(), "BEAM_LIBRARY_px='plex "+l.px.URL+" server=px-1'\n")
+	wantEqual(t, "remaining config", l.config(), libraryTOML("px", "plex", l.px.URL, "", "px-1"))
 	l.px.clearRequests()
 	l.beam(l.h, "forget", "p").Want(0, "removed the library px\n", "")
 	if len(l.px.paths()) != 0 {
@@ -115,7 +131,7 @@ func TestListAndRemove_RemoveKeepsALibraryWhoseTokenCantGo(t *testing.T) {
 	if err := os.Chmod(l.keys(), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(l.config(), "BEAM_LIBRARY_px=") {
+	if !strings.Contains(l.config(), "[library.px]") {
 		t.Error("failed token removal changed config")
 	}
 	l.beam(l.h, "remove", "px").Want(0, "removed the library px\n", "")
@@ -124,7 +140,7 @@ func TestListAndRemove_RemoveKeepsALibraryWhoseTokenCantGo(t *testing.T) {
 func TestListAndRemove_RemoveTakesOneSavedWhileTheConfigWasReadOnly(t *testing.T) {
 	l := newLibraries(t)
 	l.putOnly("px")
-	l.write(l.learnedPath(), l.config())
+	l.write(l.learnedPath(), "BEAM_LIBRARY_px='plex "+l.px.URL+" server=px-1'\n")
 	l.beam(l.h, "remove", "px").Want(0, "removed the library px\n", "")
 	wantEqual(t, "config", strings.TrimSpace(l.config()), "")
 	wantEqual(t, "learned", strings.TrimSpace(l.read(l.learnedPath())), "")
@@ -135,17 +151,18 @@ func TestListAndRemove_RemoveWhatsRefused(t *testing.T) {
 	l := newLibraries(t)
 	l.beam(l.h, "remove", "x").Want(1, "", noneSetUp)
 	l.put()
+	before := l.config()
 	const usage = "beam: usage: beam library remove NAME\n"
 	l.beam(l.h, "remove").Want(1, "", usage)
 	l.beam(l.h, "remove", "jf", "px").Want(1, "", usage)
 	l.beam(l.h, "remove", "tv").Want(1, "", "beam: no library called 'tv' (known: jf, px)\n")
-	wantEqual(t, "retained config lines", len(strings.Split(strings.TrimSuffix(l.config(), "\n"), "\n")), 2)
+	wantEqual(t, "retained config", l.config(), before)
 }
 
 func TestListAndRemove_ATVsNameIsNotALibrarys(t *testing.T) {
 	l := newLibraries(t)
 	l.putOnly("px")
-	l.write(l.configPath(), l.config()+"BEAM_TV_px='dlna 127.0.0.7'\n")
+	l.write(l.configPath(), l.config()+"[tv.px]\nkind = 'dlna'\nhost = '127.0.0.7'\n")
 	if r := l.call(l.h, "forget", "px"); r.Code != 0 {
 		t.Errorf("forget TV failed: %q", r.Err)
 	}
@@ -153,7 +170,7 @@ func TestListAndRemove_ATVsNameIsNotALibrarys(t *testing.T) {
 	if credential != token {
 		t.Error("forgetting a TV changed the library token")
 	}
-	if strings.Contains(l.config(), "BEAM_TV_px") {
+	if strings.Contains(l.config(), "[tv.px]") {
 		t.Error("forgotten TV line is still in config")
 	}
 }
@@ -167,7 +184,7 @@ func TestTheConfigsOwnSettings_AProxy(t *testing.T) {
 	// and exercises proxy forwarding on both Linux and Darwin.
 	const away = "http://127.1:8096"
 	l.token("jf", object{"url": away, "token": token})
-	l.write(l.configPath(), strings.ReplaceAll(l.config(), l.jf.URL, away)+"HTTP_PROXY="+l.jf.URL+"\nNO_PROXY=\n")
+	l.write(l.configPath(), strings.ReplaceAll(l.config(), l.jf.URL, away)+"[environment]\nHTTP_PROXY = '"+l.jf.URL+"'\nNO_PROXY = ''\n")
 	if got := l.rows(l.h, "recent"); len(got) != 2 {
 		t.Errorf("proxy returned %d rows, want 2", len(got))
 	}

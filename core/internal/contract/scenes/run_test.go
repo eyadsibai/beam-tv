@@ -227,7 +227,7 @@ func TestALineThatChangesTheTV(t *testing.T) {
 // is none when it wasn't: beam devmode renew in one is then every LG TV's, as on its own
 func TestTheScenesTV(t *testing.T) {
 	h := newHome(t)
-	h.Config("BEAM_TV=box", `BEAM_TV_box="dlna 127.0.0.9"`, `BEAM_TV_lg1="lg 127.0.0.13"`)
+	h.ConfigTOML("default = 'box'\n[tv.box]\nkind = 'dlna'\nhost = '127.0.0.9'\n[tv.lg1]\nkind = 'lg'\nhost = '127.0.0.13'\n")
 	must(t, os.MkdirAll(h.Path("config/beam/keys"), 0o700))
 	h.File("config/beam/keys/lg1.lg-devmode-token", "abcdefgh1\n", 0o600)
 	scene(t, h, "renew", "devmode renew\n")
@@ -318,7 +318,7 @@ func TestAWideSceneIsReadOnce(t *testing.T) {
 // LG TV's, whatever -t says)
 func TestASceneTVOfOnesOwn(t *testing.T) {
 	h := newHome(t)
-	h.Config("BEAM_TV=lg1", `BEAM_TV_lg1="lg 127.0.0.13"`, `BEAM_TV_lg2="lg 127.0.0.14"`)
+	h.ConfigTOML("default = 'lg1'\n[tv.lg1]\nkind = 'lg'\nhost = '127.0.0.13'\n[tv.lg2]\nkind = 'lg'\nhost = '127.0.0.14'\n")
 	must(t, os.MkdirAll(h.Path("config/beam/keys"), 0o700))
 	h.File("config/beam/keys/lg1.lg-devmode-token", "abcdefgh1\n", 0o600)
 	h.File("config/beam/keys/lg2.lg-devmode-token", "defghijk2\n", 0o600)

@@ -137,8 +137,8 @@ func TestStatus_JSONListsWhatsSetUp(t *testing.T) {
 	h.scene("movie", "# Lights down, the TV on\ntv on\n")
 	h.scene("bare", "tv off\n")
 	h.scene(".hidden", "# no\n")
-	h.tvs("living", "living", "lg "+h.host+" mac="+mac, "box", "dlna 127.0.0.9 sonos=x", "desk", "cec auto")
-	h.appendConfig(`BEAM_SPEAKER_den="heos 127.0.0.8"`)
+	h.tvs("living", tvSettings("living", "lg", h.host, "mac = '"+mac+"'"), tvSettings("box", "dlna", "127.0.0.9", "speaker = 'x'"), tvSettings("desk", "cec", "auto"))
+	h.appendConfig("[speaker.den]\nkind = 'heos'\nhost = '127.0.0.8'")
 	tvs := `
     {
       "id": "box",

@@ -78,7 +78,7 @@ func newTV(t *testing.T, adapter string) *home {
 	t.Parallel()
 	h := &home{Home: contract.New(t), t: t}
 	h.Install("cec-client")
-	h.Config("BEAM_TV=desk", `BEAM_TV_desk="cec `+adapter+`"`)
+	h.ConfigTOML("default = 'desk'\n[tv.desk]\nkind = 'cec'\nhost = '" + (adapter) + "'\n")
 	h.Home = h.With("CEC_STUB_LOG="+h.Path("cec.log"), patient)
 	t.Cleanup(func() {
 		// beam waits for the cec-client it stops, so none is there once beam has ended: not one

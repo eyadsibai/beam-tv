@@ -88,7 +88,7 @@ func TestHost(t *testing.T) {
 func TestNoAddress(t *testing.T) {
 	t.Parallel()
 	h := newHome(t, "")
-	want := "beam: set BEAM_TV_HOST=<tv ip> in " + h.Path("config/beam/config") + " (or run: beam setup)\n"
+	want := "beam: set the TV's host in " + h.Path("config/beam/config.toml") + " (or run: beam setup)\n"
 	for _, args := range [][]string{{"vol"}, {"mute"}, {"tv", "host"}, {"tv", "status"}, {"on"}, {"tv", "dance"}} {
 		h.Beam(args...).Want(1, "", want)
 	}

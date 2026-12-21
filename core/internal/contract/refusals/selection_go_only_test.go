@@ -18,28 +18,28 @@ func TestSelectedKindIsIndependentOfOtherProfiles(t *testing.T) {
 		name, line, kind string
 	}{
 		{"alone", "", ""},
-		{"commented CEC", `# BEAM_TV_desk="cec auto"`, ""},
-		{"another unknown kind", `BEAM_TV_desk="bose 127.250.250.251"`, "bose"},
-		{"CEC", `BEAM_TV_desk="cec auto"`, "cec"},
-		{"HDMI", "  export BEAM_TV_desk='HDMI'", "cec"},
-		{"HDMI CEC", "BEAM_TV_desk=hdmicec", "cec"},
-		{"Android TV", `BEAM_TV_desk="androidtv 127.250.250.251"`, "androidtv"},
-		{"Android", `BEAM_TV_desk="android 127.250.250.251"`, "androidtv"},
-		{"Google TV", `BEAM_TV_desk="GoogleTV 127.250.250.251"`, "androidtv"},
-		{"LG", `BEAM_TV_desk="lg 127.250.250.251"`, "lg"},
-		{"Samsung", `BEAM_TV_desk="samsung 127.250.250.251"`, "samsung"},
-		{"Tizen", "  export BEAM_TV_desk='Tizen 127.250.250.251'", "samsung"},
-		{"Samsung TV", "BEAM_TV_desk=samsungtv", "samsung"},
-		{"commented Samsung", `# BEAM_TV_desk="samsung 127.250.250.251"`, ""},
-		{"DLNA", `BEAM_TV_desk="dlna 127.250.250.251"`, "dlna"},
-		{"Other", "BEAM_TV_desk='Other 127.250.250.251'", "dlna"},
-		{"Chromecast", `BEAM_TV_desk="chromecast 127.250.250.251"`, "chromecast"},
-		{"Nest", `BEAM_TV_desk="Nest 127.250.250.251"`, "chromecast"},
+		{"commented CEC", "# [tv.desk]\n# kind = 'cec'\n# host = 'auto'\n", ""},
+		{"another unknown kind", "[tv.desk]\nkind = 'bose'\nhost = '127.250.250.251'\n", "bose"},
+		{"CEC", "[tv.desk]\nkind = 'cec'\nhost = 'auto'\n", "cec"},
+		{"HDMI", "[tv.desk]\nkind = 'HDMI'\n", "cec"},
+		{"HDMI CEC", "[tv.desk]\nkind = 'hdmicec'\n", "cec"},
+		{"Android TV", "[tv.desk]\nkind = 'androidtv'\nhost = '127.250.250.251'\n", "androidtv"},
+		{"Android", "[tv.desk]\nkind = 'android'\nhost = '127.250.250.251'\n", "androidtv"},
+		{"Google TV", "[tv.desk]\nkind = 'GoogleTV'\nhost = '127.250.250.251'\n", "androidtv"},
+		{"LG", "[tv.desk]\nkind = 'lg'\nhost = '127.250.250.251'\n", "lg"},
+		{"Samsung", "[tv.desk]\nkind = 'samsung'\nhost = '127.250.250.251'\n", "samsung"},
+		{"Tizen", "[tv.desk]\nkind = 'Tizen'\nhost = '127.250.250.251'\n", "samsung"},
+		{"Samsung TV", "[tv.desk]\nkind = 'samsungtv'\n", "samsung"},
+		{"commented Samsung", "# [tv.desk]\n# kind = 'samsung'\n# host = '127.250.250.251'\n", ""},
+		{"DLNA", "[tv.desk]\nkind = 'dlna'\nhost = '127.250.250.251'\n", "dlna"},
+		{"Other", "[tv.desk]\nkind = 'Other'\nhost = '127.250.250.251'\n", "dlna"},
+		{"Chromecast", "[tv.desk]\nkind = 'chromecast'\nhost = '127.250.250.251'\n", "chromecast"},
+		{"Nest", "[tv.desk]\nkind = 'Nest'\nhost = '127.250.250.251'\n", "chromecast"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			h := contract.New(t)
-			h.Config("BEAM_TV=den", `BEAM_TV_den="bose 127.250.250.250"`, tc.line)
+			h.ConfigTOML("default = 'den'\n[tv.den]\nkind = 'bose'\nhost = '127.250.250.250'\n" + tc.line)
 			const refused = "beam: TV 'den' has an unknown kind 'bose' (lg, samsung, androidtv, chromecast, dlna or cec)\n"
 			h.Beam("tv", "vol").Want(1, "", refused)
 

@@ -38,7 +38,7 @@ func TestCasterWords(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := contract.New(t).Input(tc.in)
-			h.Config("BEAM_TV=box", `BEAM_TV_box="dlna 127.0.0.9"`, `BEAM_TV_desk="cec auto"`)
+			h.ConfigTOML("default = 'box'\n[tv.box]\nkind = 'dlna'\nhost = '127.0.0.9'\n[tv.desk]\nkind = 'cec'\nhost = 'auto'\n")
 			h.Stub("cast", `printf 'arg <%s>\n' "$@"
 if [ "${2:-}" = --stdin ]; then
     IFS= read -r link
@@ -63,7 +63,7 @@ func TestCasterDispatchParity(t *testing.T) {
 	} {
 		t.Run(strings.Join(tc.args, " "), func(t *testing.T) {
 			h := contract.New(t)
-			h.Config("BEAM_TV=box", `BEAM_TV_box="dlna 127.0.0.40"`)
+			h.ConfigTOML("default = 'box'\n[tv.box]\nkind = 'dlna'\nhost = '127.0.0.40'\n")
 			h.Stub(tc.tool, "printf 'out of "+tc.tool+"\\n'; printf 'err of "+tc.tool+"\\n' >&2")
 			h.Beam(tc.args...).Want(0, "out of "+tc.tool+"\n", "err of "+tc.tool+"\n")
 		})
@@ -145,9 +145,9 @@ exit 7`)
 
 func TestCasterWordsWithShellSettings(t *testing.T) {
 	h := contract.New(t)
-	h.Config("if true; then touch caster-config-ran; CAST_HWENC=vaapi; fi")
+	h.ConfigTOML("if true; then touch caster-config-ran; CAST_HWENC=vaapi; fi")
 	h.Stub("cast", `touch "$HOME/caster-ran"; printf 'encoder <%s>\n' "${CAST_HWENC:-}"`)
-	h.Beam("cast", "status").Want(2, "", "beam: "+h.Path("config/beam/config")+":1: settings are plain NAME=value lines, comments and blank lines, which Beam doesn't run as shell; this one isn't\n")
+	h.Beam("cast", "status").Want(2, "", "beam: "+h.Path("config/beam/config.toml")+":1: invalid TOML settings\n")
 	if _, err := os.Stat(h.Path("caster-ran")); !os.IsNotExist(err) {
 		t.Errorf("cast ran with invalid settings: %v", err)
 	}

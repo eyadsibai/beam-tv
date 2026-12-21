@@ -36,7 +36,7 @@ func TestHelp(t *testing.T) {
 func TestHelp_ForATV(t *testing.T) {
 	t.Parallel()
 	h := contract.New(t)
-	h.Config(`BEAM_TV_living="lg 127.0.0.10"`, `BEAM_TV_bedroom="dlna 127.0.0.11"`, "BEAM_TV=living")
+	h.ConfigTOML("default = 'living'\n[tv.living]\nkind = 'lg'\nhost = '127.0.0.10'\n[tv.bedroom]\nkind = 'dlna'\nhost = '127.0.0.11'\n")
 	want := usage(t)
 	h.Beam("bed", "help").Want(0, want, "")
 	h.Beam("-t", "bedroom", "--help").Want(0, want, "")
@@ -47,11 +47,11 @@ func TestHelp_ForATV(t *testing.T) {
 func TestHelp_SettingsThatStopIt(t *testing.T) {
 	t.Parallel()
 	h := contract.New(t)
-	h.Config(`BEAM_TV_x="roku 127.0.0.12"`, "BEAM_TV=x")
+	h.ConfigTOML("default = 'x'\n[tv.x]\nkind = 'roku'\nhost = '127.0.0.12'\n")
 	h.Beam("help").Want(1, "", "beam: TV 'x' has an unknown kind 'roku' (lg, samsung, androidtv, chromecast, dlna or cec)\n")
-	h.Config(`BEAM_TV_x="lg 127.0.0.12"`, "BEAM_TV=y")
+	h.ConfigTOML("default = 'y'\n[tv.x]\nkind = 'lg'\nhost = '127.0.0.12'\n")
 	h.Beam("help").Want(2, "", "beam: no TV called 'y' (known: x)\n")
-	h.Config(`BEAM_TV_x="lg 127.0.0.12"`)
+	h.ConfigTOML("[tv.x]\nkind = 'lg'\nhost = '127.0.0.12'\n")
 	h.Beam("-s", "nowhere", "help").Want(2, "", "beam: no speaker called 'nowhere' (known: none yet; run: beam setup)\n")
 }
 
@@ -59,7 +59,7 @@ func TestHelp_SettingsThatStopIt(t *testing.T) {
 func TestHelp_TheLog(t *testing.T) {
 	t.Parallel()
 	h := contract.New(t)
-	h.Config("BEAM_LOG_DEBUG=1")
+	h.ConfigTOML("[log]\ndebug = true\n")
 	h.Beam("help").Want(0, usage(t), "")
 	logLine(t, h, regexp.QuoteMeta("beam DEBUG [")+`\d+\] help: exit 0 in \S+.*`)
 }

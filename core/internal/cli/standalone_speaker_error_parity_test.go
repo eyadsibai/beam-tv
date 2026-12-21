@@ -4,12 +4,7 @@ import "testing"
 
 // Preserve the selector diagnostics, including a complete quoted host.
 func TestStandaloneSpeakerSelectionErrorParity(t *testing.T) {
-	sandbox(t, "BEAM_SONOS_both=127.0.0.1\n"+
-		"BEAM_SPEAKER_den='heos 127.0.0.2 pid=7'\n"+
-		"BEAM_SPEAKER_amp='musiccast 127.0.0.3 zone=zone2 port=8080'\n"+
-		"BEAM_SPEAKER_bare=127.0.0.4\nBEAM_SPEAKER_odd='zone=x'\n"+
-		"BEAM_SPEAKER_cc='nest 127.0.0.6'\nBEAM_SPEAKER_both='heos 127.0.0.9'\n"+
-		"BEAM_SPEAKER_k1=heos\nBEAM_TV_tv='lg 127.0.0.20 speaker=den cast=abc'\n")
+	sandbox(t, "[speaker.both]\nkind = 'heos'\nhost = '127.0.0.9'\n[speaker.den]\npid = '7'\nkind = 'heos'\nhost = '127.0.0.2'\n[speaker.amp]\nzone = 'zone2'\nport = 8080\nkind = 'musiccast'\nhost = '127.0.0.3'\n[speaker.bare]\nkind = 'sonos'\nhost = '127.0.0.4'\n[speaker.odd]\nzone = 'x'\nkind = ''\n[speaker.cc]\nkind = 'chromecast'\nhost = '127.0.0.6'\n[speaker.k1]\nkind = 'heos'\n[tv.tv]\nspeaker = 'den'\ncast = 'abc'\nkind = 'lg'\nhost = '127.0.0.20'\n")
 	for _, tc := range []struct{ speaker, want string }{
 		{"heos:a..b", "beam: not a host name or IP address: 'a..b'\n"},
 		{"heos:-x", "beam: not a host name or IP address: '-x'\n"},

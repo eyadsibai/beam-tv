@@ -80,7 +80,7 @@ func logCLIStub(t *testing.T, dir, name, script string) {
 }
 
 func TestStandaloneStatusToleratesUnreachableDevicesWithoutErrorLog(t *testing.T) {
-	home := sandbox(t, "BEAM_TV_living=\"lg 127.0.0.9 speaker=den\"\nBEAM_SPEAKER_den=\"heos 127.0.0.1 port=9\"\n")
+	home := sandbox(t, "[tv.living]\nspeaker = 'den'\nkind = 'lg'\nhost = '127.0.0.9'\n[speaker.den]\nport = 9\nkind = 'heos'\nhost = '127.0.0.1'\n")
 	t.Setenv("BEAM_LOG_DEBUG", "1")
 	t.Setenv("BEAM_ERRFILE", "")
 	bin := t.TempDir()
@@ -125,7 +125,7 @@ func TestStandaloneStatusToleratesUnreachableDevicesWithoutErrorLog(t *testing.T
 }
 
 func TestStandaloneTVLogsNeverNamePrivateInputs(t *testing.T) {
-	home := sandbox(t, "BEAM_TV_living=\"lg 127.0.0.9\"\n")
+	home := sandbox(t, "[tv.living]\nkind = 'lg'\nhost = '127.0.0.9'\n")
 	bin := t.TempDir()
 	t.Setenv("PATH", bin)
 	t.Setenv("HTTP_PROXY", "http://127.0.0.1:9")
@@ -232,7 +232,7 @@ func TestStandaloneDebugSwitchAppliesToLogAndQuietCommands(t *testing.T) {
 // starts external commands, such as cast. A broken first candidate must not
 // silently select another executable later on PATH.
 func TestStandaloneChildStartFailuresHaveOneLogLine(t *testing.T) {
-	sandbox(t, "BEAM_TV_living=\"lg 127.0.0.9\"\n")
+	sandbox(t, "[tv.living]\nkind = 'lg'\nhost = '127.0.0.9'\n")
 	t.Setenv("BEAM_LOG_DEBUG", "0")
 	t.Setenv("BEAM_DEBUG", "0")
 	first, second := t.TempDir(), t.TempDir()
@@ -276,7 +276,7 @@ func TestStandaloneChildStartFailuresHaveOneLogLine(t *testing.T) {
 }
 
 func TestStandaloneExternalChildExitBySignalIsLogged(t *testing.T) {
-	sandbox(t, "BEAM_TV_living=\"lg 127.0.0.9\"\n")
+	sandbox(t, "[tv.living]\nkind = 'lg'\nhost = '127.0.0.9'\n")
 	t.Setenv("BEAM_LOG_DEBUG", "0")
 	t.Setenv("BEAM_DEBUG", "0")
 	bin := t.TempDir()
@@ -318,11 +318,11 @@ func TestStandaloneDebugLogRedactsTheSamePrivateInputs(t *testing.T) {
 	home := sandbox(t, "")
 	t.Setenv("BEAM_DEBUG", "")
 	t.Setenv("BEAM_LOG_DEBUG", "")
-	conf := filepath.Join(home, "config", "beam", "config")
+	conf := filepath.Join(home, "config", "beam", "config.toml")
 	const secret = "s3cretT0ken"
 	const link = "https://www.youtube.com/watch?v=dQw4w9WgXcQ&token=" + secret
 	for _, setting := range []string{"1", "0"} {
-		if err := os.WriteFile(conf, []byte("BEAM_LOG_DEBUG="+setting+"\n"), 0o600); err != nil {
+		if err := os.WriteFile(conf, []byte("log.debug = "+map[string]string{"1": "true", "0": "false"}[setting]+"\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		if r := runLogCLI(t, "opened "+link+" and /home/u/"+secret+".mkv\n", "log", "plugin", "DEBUG", "--stdin"); r.code != 0 {
@@ -344,7 +344,7 @@ func TestStandaloneDebugLogRedactsTheSamePrivateInputs(t *testing.T) {
 }
 
 func TestStandaloneTVUnknownVerbIsNotNamedInLog(t *testing.T) {
-	sandbox(t, "BEAM_TV_living=\"lg 127.0.0.9\"\n")
+	sandbox(t, "[tv.living]\nkind = 'lg'\nhost = '127.0.0.9'\n")
 	t.Setenv("BEAM_DEBUG", "0")
 	t.Setenv("BEAM_LOG_DEBUG", "0")
 	const secret = "s3cretT0ken"

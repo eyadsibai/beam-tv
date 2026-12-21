@@ -82,6 +82,9 @@ func pathErr(err error) error {
 // Readable says whether the settings files can be read: nil, or an Unreadable. Each is read,
 // not only opened: a folder where one should be opens, but can't be read (#387).
 func Readable() error {
+	if err := requireTOML(); err != nil {
+		return err
+	}
 	for _, p := range []string{LearnedFile(), ConfigFile()} {
 		if _, err := os.ReadFile(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return Unreadable{p, err}
@@ -161,7 +164,7 @@ func LinkSpeaker(tvName, speaker string) error {
 					v = speaker
 				}
 			}
-			if v != "" {
+			if k != "speaker" && k != "sonos" || v != "" {
 				linked.Set(k, v)
 			}
 		}
@@ -175,7 +178,7 @@ func LinkSpeaker(tvName, speaker string) error {
 		if !ConfigWritable() {
 			// The learned file loses to the read-only config field by field: a speaker= or sonos=
 			// there would still pick the speaker, whatever is saved here
-			confTV := ParseTV(conf.Value(TVPrefix + name))
+			confTV := conf.Record(TVPrefix + name)
 			if LinkedSpeaker(MergeTV(linked, confTV)) != LinkedSpeaker(linked) {
 				return readOnly(fmt.Sprintf("links %s to %s", name, LinkedSpeaker(confTV)))
 			}
@@ -184,7 +187,7 @@ func LinkSpeaker(tvName, speaker string) error {
 				return err
 			}
 		}
-		return c.save(TVPrefix+name, FormatTV(linked))
+		return c.saveTV(name, linked)
 	})
 	return err
 }
@@ -312,7 +315,11 @@ func (c *change) remove(key, only string) error {
 		if err != nil {
 			return err
 		}
-		if v, ok := ParseSettings(f.text()).Get(key); ok && (only == "" || v == only) {
+		d, err := f.dict()
+		if err != nil {
+			return err
+		}
+		if v, ok := d.Get(key); ok && (only == "" || v == only) {
 			f.unset(key)
 		}
 	}

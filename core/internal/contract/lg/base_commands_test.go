@@ -49,7 +49,7 @@ func TestLGPairing_Refused(t *testing.T) {
 
 func TestLGPairing_OverrideHasItsOwnKey(t *testing.T) {
 	h := newTV(t)
-	h.tvs("living", "living", "lg "+nowhere)
+	h.tvs("living", tvSettings("living", "lg", nowhere))
 	before := h.read(config)
 	prompts := h.state().Prompts
 	override := h.with("LGTV_HOST=" + h.host)

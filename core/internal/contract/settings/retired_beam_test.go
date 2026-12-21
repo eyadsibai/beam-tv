@@ -10,10 +10,10 @@ import (
 
 func TestUseAndForget_NoTVsOrUnknownNames(t *testing.T) {
 	h := newHome(t)
-	const config = "BEAM_TV=living\n" +
-		"BEAM_TV_living=\"lg 127.0.0.20\"\n" +
-		"BEAM_TV_bedroom=\"lg 127.0.0.30\"\n" +
-		"BEAM_TV_bed2=\"lg 127.0.0.31\"\n"
+	const config = "default = 'living'\n" +
+		"[tv.living]\nkind = 'lg'\nhost = '127.0.0.20'\n" +
+		"[tv.bedroom]\nkind = 'lg'\nhost = '127.0.0.30'\n" +
+		"[tv.bed2]\nkind = 'lg'\nhost = '127.0.0.31'\n"
 	h.write(config, nil)
 	h.mkdir(keys, 0o700)
 	h.File(keys+"/bedroom.lg-key", "k", 0o600)
@@ -29,10 +29,10 @@ func TestUseAndForget_NoTVsOrUnknownNames(t *testing.T) {
 		}
 	}
 	h.Beam("use", "bedr").Want(0, "commands now go to bedroom\n", "")
-	h.wantConf(strings.Replace(config, "BEAM_TV=living", "BEAM_TV=bedroom", 1))
+	h.wantConf(strings.Replace(config, "default = 'living'", "default = 'bedroom'", 1))
 	h.write(config, nil)
 	h.Beam("forget", "bedr").Want(0, "forgot bedroom\n", "")
-	h.wantConf(strings.Replace(config, "BEAM_TV_bedroom=\"lg 127.0.0.30\"\n", "", 1))
+	h.wantConf(strings.Replace(config, "[tv.bedroom]\nkind = 'lg'\nhost = '127.0.0.30'\n", "", 1))
 	h.wantKeys("bed2.lg-key")
 	h.write("", nil)
 	for _, cmd := range []string{"use", "forget"} {
@@ -42,25 +42,18 @@ func TestUseAndForget_NoTVsOrUnknownNames(t *testing.T) {
 
 func TestUseAndForget_RepairTheVanishedCurrentTV(t *testing.T) {
 	h := newHome(t)
-	h.write(strings.Replace(usual, "BEAM_TV=living", "BEAM_TV=attic", 1), nil)
+	h.write(strings.Replace(usual, "default = 'living'", "default = 'attic'", 1), nil)
 	h.Beam("vol", "20").Want(2, "", "beam: no TV called 'attic' (known: living, bedroom, bed2)\n")
 	h.Beam("forget", "bed2").Want(0, "forgot bed2\n", "")
 	h.Beam("-t", "garage", "use", "living").Want(0, "commands now go to living\n", "")
-	if got := h.conf(); !strings.Contains(got, "BEAM_TV=living\n") || strings.Contains(got, "BEAM_TV_bed2=") {
+	if got := h.conf(); !strings.Contains(got, "default = 'living'\n") || strings.Contains(got, "[tv.bed2]") {
 		t.Errorf("settings were not repaired: %q", got)
 	}
 }
 
 func TestSpeakers_KindsOfLinkedSpeakers(t *testing.T) {
 	h := newHome(t)
-	h.Config("BEAM_TV=living",
-		`BEAM_TV_living="lg 127.0.0.20 sonos=arc"`,
-		`BEAM_TV_den="lg 127.0.0.21 speaker=den"`,
-		`BEAM_TV_study="lg 127.0.0.22 speaker=study"`,
-		`BEAM_TV_desk="cec auto speaker=den"`,
-		"BEAM_SONOS_arc=127.0.0.1",
-		`BEAM_SPEAKER_den="heos 127.0.0.1 port=1"`,
-		`BEAM_SPEAKER_study="musiccast 127.0.0.1 port=1"`)
+	h.ConfigTOML("default = 'living'\n[tv.living]\nkind = 'lg'\nhost = '127.0.0.20'\nspeaker = 'arc'\n[tv.den]\nspeaker = 'den'\nkind = 'lg'\nhost = '127.0.0.21'\n[tv.study]\nspeaker = 'study'\nkind = 'lg'\nhost = '127.0.0.22'\n[tv.desk]\nspeaker = 'den'\nkind = 'cec'\nhost = 'auto'\n[speaker.arc]\nkind = 'sonos'\nhost = '127.0.0.1'\n[speaker.den]\nport = 1\nkind = 'heos'\nhost = '127.0.0.1'\n[speaker.study]\nport = 1\nkind = 'musiccast'\nhost = '127.0.0.1'\n")
 	r := h.Beam("speakers")
 	if r.Code != 0 || r.Err != "" {
 		t.Fatalf("speakers: exit %d, stderr %q", r.Code, r.Err)

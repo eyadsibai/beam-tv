@@ -10,6 +10,7 @@
 package lg
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/eyadsibai/beam-tv/core/internal/contract"
 	"github.com/eyadsibai/beam-tv/core/internal/sim/lg"
+	"github.com/pelletier/go-toml/v2"
 )
 
 func TestMain(m *testing.M) { contract.Main(m, contract.Programs{"mpv": screenMPV}) }
@@ -31,7 +33,7 @@ const (
 	noMAC   = "lgtv: no MAC address saved yet; run any beam command once while the TV is on\n"
 	noWOL   = "BEAM_TEST_NO_WOL=1" // the wake packet is made, not sent
 	nowhere = "127.0.0.9"          // a loopback address nothing answers on
-	config  = "config/beam/config"
+	config  = "config/beam/config.toml"
 	scenes  = "config/beam/scenes"
 )
 
@@ -66,7 +68,7 @@ func newTVWithOptions(t *testing.T, opts lg.Options) *home {
 	})
 	h.host = h.sim.Host()
 	h.Stub("avahi-resolve", "exit 1") // mDNS finds no TV
-	h.tvs("living", "living", "lg "+h.host)
+	h.tvs("living", tvSettings("living", "lg", h.host))
 	h.pair("living", h.sim)
 	return h
 }
@@ -85,26 +87,28 @@ func (h *home) pair(name string, sim *contract.Sim) {
 	sim.Set(to{"clear": true})
 }
 
-// tvs is the config: BEAM_TV=current ("": no such line), then each name and its value.
+// tvSettings builds a native TV table for the test's scratch home.
+func tvSettings(name, kind, host string, fields ...string) string {
+	return fmt.Sprintf("[tv.%s]\nkind = %s\nhost = %s\n", contract.TOMLKey(name), contract.TOMLString(kind), contract.TOMLString(host)) + strings.Join(fields, "\n") + "\n"
+}
+
+// tvs sets the default and the given TV tables, in order.
 func (h *home) tvs(current string, tvs ...string) {
 	h.t.Helper()
-	var lines []string
+	text := ""
 	if current != "" {
-		lines = append(lines, "BEAM_TV="+current)
+		text = "default = " + contract.TOMLString(current) + "\n"
 	}
-	for i := 0; i < len(tvs); i += 2 {
-		lines = append(lines, "BEAM_TV_"+tvs[i]+`="`+tvs[i+1]+`"`)
-	}
-	h.File(config, strings.Join(lines, "\n")+strings.Repeat("\n", min(len(lines), 1)), 0o600)
+	h.ConfigTOML(text + strings.Join(tvs, ""))
 }
 
 // withMAC is the config with the simulator's MAC saved.
-func (h *home) withMAC() { h.tvs("living", "living", "lg "+h.host+" mac="+mac) }
+func (h *home) withMAC() { h.tvs("living", tvSettings("living", "lg", h.host, "mac = '"+mac+"'")) }
 
 // speaker is the config with a speaker linked to the TV, which nobody answers at.
 func (h *home) speaker() {
 	h.t.Helper()
-	h.Config("BEAM_TV=living", `BEAM_TV_living="lg `+h.host+` speaker=den"`, `BEAM_SPEAKER_den="heos `+nowhere+`"`)
+	h.ConfigTOML("default = 'living'\n[tv.living]\nspeaker = 'den'\nkind = 'lg'\nhost = '" + (h.host) + "'\n[speaker.den]\nkind = 'heos'\nhost = '" + (nowhere) + "'\n")
 }
 
 // appendConfig adds lines to the config.
@@ -232,4 +236,22 @@ func replaced(t *testing.T, s string, oldnew ...string) string {
 		s = strings.Replace(s, oldnew[i], oldnew[i+1], 1)
 	}
 	return s
+}
+
+// Preserve the fixture input even when it includes an apostrophe, a quote,
+// a backslash or a control character that TOML must escape.
+func TestTVSettingsEscaping(t *testing.T) {
+	value := "it's \"quoted\" \\new\nline\a\v\x7f🙂"
+	for _, name := range []string{"fixture", "test.name'"} {
+		var doc map[string]map[string]map[string]string
+		if err := toml.Unmarshal([]byte(tvSettings(name, value, value)), &doc); err != nil {
+			t.Fatal(err)
+		}
+		record := doc["tv"][name]
+		for _, field := range []string{"kind", "host"} {
+			if got := record[field]; got != value {
+				t.Errorf("%s: got %q, want %q", field, got, value)
+			}
+		}
+	}
 }

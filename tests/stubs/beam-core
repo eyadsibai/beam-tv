@@ -11,10 +11,8 @@ case "$1" in
     exec sed -n 's/^BEAM_CORE_API=\([0-9]*\)$/\1/p' "$(dirname "$0")/../../.local/bin/beam" ;;
   tv)
     shift
-    # The TV's kind, as beam-core reads it: the line of the TV BEAM_TV names
-    kind=$(cat "${XDG_CONFIG_HOME:-$HOME/.config}/beam/config" "${XDG_STATE_HOME:-$HOME/.local/state}/beam/learned" \
-      2>/dev/null | sed -n "s/^BEAM_TV_${BEAM_TV:-}=[\"']*\([A-Za-z]*\).*/\1/p" | head -n 1)
-    case "${kind:-${BEAM_TV_KIND:-}}" in
+    # The dispatcher supplies the selected TV kind in the environment.
+    case "${BEAM_TV_KIND:-}" in
       samsung|samsungtv|tizen) exec samsungtv "$@" ;;
       android|androidtv|googletv) exec androidtv "$@" ;;
       chromecast|googlecast|nest) exec chromecast "$@" ;;

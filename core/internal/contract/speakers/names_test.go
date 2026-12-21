@@ -28,21 +28,21 @@ func TestNames_ANumber(t *testing.T) {
 }
 
 func names(t *testing.T, kind string, local bool) {
-	h := newLinked(t, "room", "speaker")
+	h := newLinked(t, "room")
 	home, alternate := h.AlternateAddress(loopback, local)
 	h.Home = home
 	contract.SameAddress(t, loopback, alternate, func(host string) ([]contract.CommandWords, speakerTrace) {
 		set(t, h.sonos, to{"volume": 25, "muted": false, "playback": "PLAYING", "clear": true})
 		set(t, h.heos, to{"reset": true})
 		set(t, h.mc, to{"reset": true})
-		line := kind + " " + host
+		var fields []string
 		if kind == "heos" {
-			line += fmt.Sprintf(" port=%d", h.heos.Port())
+			fields = append(fields, fmt.Sprintf("port = %d", h.heos.Port()))
 		}
 		if kind == "musiccast" {
-			line += fmt.Sprintf(" port=%d", h.mc.Port())
+			fields = append(fields, fmt.Sprintf("port = %d", h.mc.Port()))
 		}
-		h.configured("room", "speaker", []string{`BEAM_SPEAKER_room="` + line + `"`})
+		h.configured("room", []string{speakerTable("room", kind, host, fields...)})
 		runs := []contract.CommandWords{contract.Words(h.Beam("vol", "7")), contract.Words(h.Beam("vol")), contract.Words(h.Beam("mute"))}
 		actions := h.sonos.State().Actions
 		for i := range actions {

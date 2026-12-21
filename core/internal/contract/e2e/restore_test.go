@@ -83,7 +83,7 @@ func newDrillControl(t *testing.T) *drillControl {
 	c := &drillControl{h: h, selection: acceptance.Selection{
 		TV: acceptance.Profile{Name: tvName, Kind: "lg", Host: h.tv.Host()}, Speaker: &speaker,
 	}, speakerHome: contract.New(t)}
-	c.speakerHome.Config("BEAM_SONOS_den=" + speaker.Host)
+	c.speakerHome.ConfigTOML("[speaker.den]\nkind = 'sonos'\nhost = '" + (speaker.Host) + "'\n")
 	c.setLink("")
 	return c
 }
@@ -91,7 +91,7 @@ func newDrillControl(t *testing.T) *drillControl {
 func (c *drillControl) setLink(link string) {
 	text, err := c.selection.ConfigText(link)
 	must(c.h.t, err)
-	c.h.File("config/beam/config", text, 0o600)
+	c.h.File("config/beam/config.toml", text, 0o600)
 }
 
 func (c *drillControl) UnlinkSpeaker() error { c.setLink(""); return nil }
@@ -190,7 +190,7 @@ func (c *drillControl) record(restorer *acceptance.Restorer, path string) {
 	record := drillRecord{Saved: saved, SavedSpeaker: savedSpeaker, TV: drillTV{tv.Volume, tv.Muted, tv.App},
 		Den: acceptance.SpeakerState{Volume: den.Volume, Muted: den.Muted}, DenSets: speakerSets(h.den),
 		Kitchen: acceptance.SpeakerState{Volume: kitchen.Volume, Muted: kitchen.Muted},
-		Config:  string(readFile(h.t, h.Path("config/beam/config")))}
+		Config:  string(readFile(h.t, h.Path("config/beam/config.toml")))}
 	if c.inflight != nil {
 		record.GroupAlive = syscall.Kill(-c.inflight.PID(), 0) == nil
 	}
@@ -329,7 +329,7 @@ func restoreDrill(t *testing.T, how string, status int) drillRecord {
 	want(t, got.DenSets[len(got.DenSets)-2:], [][2]string{{"SetVolume", "25"}, {"SetMute", "0"}})
 	want(t, got.TV, drillTV{12, false, got.Saved.App})
 	want(t, got.Kitchen, acceptance.SpeakerState{Volume: 40, Muted: false})
-	notContains(t, got.Config, " sonos=")
+	notContains(t, got.Config, "\nspeaker = ")
 	return got
 }
 

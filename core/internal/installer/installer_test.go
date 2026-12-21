@@ -292,8 +292,8 @@ func TestBuildSuccessAndFailures(t *testing.T) {
 
 func TestInstallUpdateUninstall(t *testing.T) {
 	f := newFixture(t)
-	settings := f.homePath(".config/beam/config")
-	writeFile(t, settings, "my TV settings\n", 0o600)
+	settings := f.homePath(".config/beam/config.toml")
+	writeFile(t, settings, "# my TV settings\n", 0o600)
 	writeFile(t, f.srcPath(".local/bin/beam.new"), "partial\n", 0o600)
 	writeFile(t, f.srcPath(".local/share/__pycache__/cache"), "scratch\n", 0o600)
 	for _, rel := range []string{".local/bin/lgtv", ".local/share/bash-completion/completions/lgtv", ".local/bin/androidtv", ".local/bin/androidtv.lock", ".local/share/beam/atvadb.py", ".local/share/beam/tvcommon.py", ".local/share/beam/tvapps.py", ".local/share/bash-completion/completions/androidtv", ".config/fish/completions/androidtv.fish"} {
@@ -344,7 +344,7 @@ func TestInstallUpdateUninstall(t *testing.T) {
 	wantAbsent(t, f.homePath(".local/bin/beam"))
 	wantAbsent(t, filepath.Join(share, "tvcommon.py"))
 	wantFile(t, filepath.Join(share, "mine.txt"), "keep\n")
-	wantFile(t, settings, "my TV settings\n")
+	wantFile(t, settings, "# my TV settings\n")
 	wantLink(t, foreign, f.homePath("nowhere"))
 	if len(f.commands.commands) != 0 || !strings.Contains(f.out.String(), "(your settings in ~/.config/beam are kept)") {
 		t.Errorf("uninstall: %v, %q", f.commandNames(), f.out.String())

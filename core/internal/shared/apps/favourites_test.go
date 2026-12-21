@@ -74,7 +74,7 @@ func rows(names []string, tv *TV, listed []Listed, checked bool) map[string]stri
 func TestCheck(t *testing.T) {
 	lg := &TV{"living", "lg"}
 	sam := &TV{"sam", "samsung"}
-	notKnown := "-not an app Beam knows on Android TV; put its package name in BEAM_APPS"
+	notKnown := "-not an app Beam knows on Android TV; add its package name to apps in config.toml"
 	for _, c := range []struct {
 		what string
 		got  map[string]string
