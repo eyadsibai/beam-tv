@@ -21,12 +21,14 @@ cd "$root"
 export ARCH="$arch" VERSION="${tag#v}" BEAM_BINARY="$dist/beam-linux-$arch"
 export BEAM_NO_DISCOVERY=1
 [[ -f $BEAM_BINARY && -x $BEAM_BINARY && ! -L $BEAM_BINARY ]]
-[[ $("$BEAM_BINARY" version) == "Beam $tag" ]]
 SOURCE_DATE_EPOCH=$(git show -s --format=%ct HEAD)
 export SOURCE_DATE_EPOCH
 
 scratch=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/beam-packages.XXXXXX")
 trap 'rm -rf -- "$scratch"' EXIT
+# The executable dispatches on its invocation name, not the release filename.
+ln -s "$BEAM_BINARY" "$scratch/beam"
+[[ $("$scratch/beam" version) == "Beam $tag" ]]
 # The packager is a build-time tool only, pinned and verified by Go's module
 # checksum database. The standalone Beam executable is never rebuilt here.
 GOBIN="$scratch" go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.48.0

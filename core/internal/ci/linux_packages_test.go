@@ -1,6 +1,7 @@
 package ci
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -9,7 +10,7 @@ import (
 
 func TestLinuxReleasePackagesAreVerifiedBeforeUpload(t *testing.T) {
 	w := ciWorkflowRead(t, ".github/workflows/release.yml")
-	ciWorkflowContains(t, "package eligibility from approved tag", w.jobs["linux-ci"], "packages: ${{ steps.verify.outputs.packages }}", "packaging/linux/nfpm.yaml")
+	ciWorkflowContains(t, "package eligibility from approved tag", w.jobs["linux-ci"], "packages: ${{ steps.verify.outputs.packages }}", "nfpm.yaml build-and-check.sh check-installed.sh", "packaging/linux/$input")
 	build := w.jobs["linux"]
 	ciWorkflowContains(t, "native package build", build, "name: Build and verify Linux packages", "needs.linux-ci.outputs.packages == 'yes'", "packaging/linux/build-and-check.sh")
 	verify := strings.Index(build, "packaging/linux/build-and-check.sh")
@@ -18,6 +19,58 @@ func TestLinuxReleasePackagesAreVerifiedBeforeUpload(t *testing.T) {
 	}
 	publish := w.jobs["release"]
 	ciWorkflowContains(t, "required release packages", publish, "PACKAGE_RELEASE: ${{ needs.linux-ci.outputs.packages }}", "beam-linux-amd64.deb", "beam-linux-arm64.deb", "beam-linux-amd64.rpm", "beam-linux-arm64.rpm", `sha256sum "${assets[@]}" > SHA256SUMS`)
+}
+
+func TestNativePackageEligibilityFailsClosed(t *testing.T) {
+	w := ciWorkflowRead(t, ".github/workflows/release.yml")
+	script := ciWorkflowScript(t, proofStep(t, w.jobs["linux-ci"], "Require successful Linux CI on the tag"))
+	paths := []string{"nfpm.yaml", "build-and-check.sh", "check-installed.sh"}
+	for _, tc := range []struct {
+		tag   string
+		files int
+		want  string
+	}{
+		{"v0.12.3", 0, "no"},
+		{"v0.12.3", 1, ""},
+		{"v0.12.3", 3, "yes"},
+		{"v0.13.0", 0, ""},
+		{"v0.13.0", 1, ""},
+		{"v0.13.0", 2, ""},
+		{"v0.13.0", 3, "yes"},
+		{"v0.13.0-rc.1", 0, ""},
+		{"v1.0.0", 0, ""},
+	} {
+		t.Run(fmt.Sprintf("%s/%d-inputs", tc.tag, tc.files), func(t *testing.T) {
+			dir := t.TempDir()
+			testFile(t, filepath.Join(dir, "git"), `#!/bin/bash
+case $1 in
+  rev-parse) echo approved-commit ;;
+  cat-file) exit 0 ;;
+  show) echo 'exit 0' ;;
+  *) exit 1 ;;
+esac`, 0700)
+			if err := os.MkdirAll(filepath.Join(dir, "packaging/linux"), 0700); err != nil {
+				t.Fatal(err)
+			}
+			for _, name := range paths[:tc.files] {
+				testFile(t, filepath.Join(dir, "packaging/linux", name), "fixture", 0600)
+			}
+			output := filepath.Join(dir, "output")
+			env := append(os.Environ(), "PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"), "RUNNER_TEMP="+dir, "GITHUB_OUTPUT="+output, "GITHUB_WORKFLOW_SHA=workflow-commit", "TAG="+tc.tag)
+			code, _, errOut := ciWorkflowRunScript(t, dir, script, env)
+			data, err := os.ReadFile(output)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.want == "" {
+				if code == 0 || strings.Contains(string(data), "packages=") {
+					t.Fatalf("incomplete package inputs approved: exit=%d, outputs=%q, stderr=%q", code, data, errOut)
+				}
+			} else if code != 0 || !strings.Contains(string(data), "packages="+tc.want+"\n") {
+				t.Fatalf("exit=%d, outputs=%q, want %q, stderr=%q", code, data, tc.want, errOut)
+			}
+		})
+	}
 }
 
 func TestLinuxPackageWorkflowCannotPublish(t *testing.T) {
@@ -36,7 +89,7 @@ func TestLinuxPackageContentsAndIsolatedChecks(t *testing.T) {
 	build := ciPlanRead(t, "packaging/linux/build-and-check.sh")
 	ciWorkflowContains(t, "package build and checks", build, "github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.48.0", "SOURCE_DATE_EPOCH", "ubuntu:24.04", "debian:stable", "fedora:latest", "--network none", "dst=/packages,readonly", "dst=/verify,readonly", "lg-sim")
 	check := ciPlanRead(t, "packaging/linux/check-installed.sh")
-	ciWorkflowContains(t, "installed package smoke", check, "dpkg -i", "rpm -i", "BEAM_NO_DISCOVERY=1", "/usr/bin/beam", "beam --help", "beam version", "beam tv vol 21", "beam tv status", "cmp ")
+	ciWorkflowContains(t, "installed package smoke", check, "dpkg -i", "rpm -i", "BEAM_NO_DISCOVERY=1", "/usr/bin/beam", "beam --help", "beam version", "beam tv vol 21", "beam tv status", `sha256sum < "/packages/beam-linux-$arch"`, "sha256sum < /usr/bin/beam", `[[ $release_sum == "$installed_sum" ]]`)
 	ciWorkflowExcludes(t, "package checks", check, "beam setup", "install.sh", "sudo")
 }
 
@@ -60,6 +113,7 @@ func TestLinuxPackageBuildRefusesFailedChecks(t *testing.T) {
 				testFile(t, filepath.Join(dir, name), "#!/bin/bash\nset -eu\n"+body, 0700)
 			}
 			write("beam-linux-amd64", `[[ $1 == version && $BEAM_NO_DISCOVERY == 1 ]]
+[[ ${0##*/} == beam ]]
 echo 'Beam v0.13.0'`)
 			write("uname", "echo x86_64")
 			write("git", "echo 1700000000")

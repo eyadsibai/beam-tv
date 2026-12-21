@@ -51,11 +51,24 @@ jobs:
           git show "$GITHUB_WORKFLOW_SHA:.github/linux-check.sh" > "$checker"
           bash "$checker" "$target" "$TAG"
           echo "sha=$target" >> "$GITHUB_OUTPUT"
-          # Historical tags before native packages retain their original assets.
-          if [ -f packaging/linux/nfpm.yaml ]; then
+          # Historical tags before v0.13 keep their original assets. Every
+          # subsequent release requires all of the native packaging inputs.
+          present=0
+          for input in nfpm.yaml build-and-check.sh check-installed.sh; do
+            if [ -f "packaging/linux/$input" ]; then
+              present=$((present + 1))
+            fi
+          done
+          if [ "$present" -eq 3 ]; then
             echo "packages=yes" >> "$GITHUB_OUTPUT"
-          else
+          elif [ "$present" -ne 0 ]; then
+            echo "incomplete native package inputs in the approved tag" >&2
+            exit 1
+          elif [[ "$TAG" =~ ^v0\.([0-9]|1[012])\.[0-9]+([-+].*)?$ ]]; then
             echo "packages=no" >> "$GITHUB_OUTPUT"
+          else
+            echo "the approved tag must include native package inputs" >&2
+            exit 1
           fi
 
   # Each tag's release runs on its own: a later tag never cancels or replaces it.

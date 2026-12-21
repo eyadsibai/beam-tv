@@ -29,7 +29,11 @@ case "$format" in
 esac
 
 [[ -x /usr/bin/beam && ! -L /usr/bin/beam ]]
-cmp /usr/bin/beam "/packages/beam-linux-$arch"
+# Fedora's base image need not include diffutils; SHA-256 is also the
+# release's integrity check. Each read must succeed before comparing.
+release_sum=$(sha256sum < "/packages/beam-linux-$arch")
+installed_sum=$(sha256sum < /usr/bin/beam)
+[[ $release_sum == "$installed_sum" ]]
 for tool in cast dlna tv-screen; do
     [[ $(readlink "/usr/bin/$tool") == /usr/bin/beam ]]
 done
