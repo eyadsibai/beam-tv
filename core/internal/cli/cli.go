@@ -460,13 +460,9 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	if b.devmodeHelp(words) {
 		return 0
 	}
-	if ownCommand(words) == "menu" {
-		if len(words) == 2 && (words[1] == "--help" || words[1] == "-h") {
-			fmt.Fprintln(b.stdout, "usage: beam menu [install|remove|print]")
-			return 0
-		}
-		b.logAs = "beam"
-		return b.menu(words[1:])
+	if len(words) == 2 && words[0] == "menu" && (words[1] == "--help" || words[1] == "-h") {
+		fmt.Fprintln(b.stdout, "usage: beam menu [install|remove|print]")
+		return 0
 	}
 	if len(words) == 1 && words[0] == "cast" && config.LegacyPending() != nil {
 		return b.casterWords(ctx, words)
@@ -496,6 +492,13 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	if err != nil {
 		if ownCommand(words) == "help" {
 			return b.help()
+		}
+		// Upgrades and uninstalls update the menu even if migration is pending.
+		// With native settings, retain the usual TV and speaker validation.
+		var legacy config.LegacyConfig
+		if ownCommand(words) == "menu" && errors.As(err, &legacy) {
+			b.logAs = "beam"
+			return b.menu(words[1:])
 		}
 		return b.failed(err)
 	}
