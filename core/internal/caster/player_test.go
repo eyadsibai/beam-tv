@@ -50,6 +50,7 @@ type stage struct {
 	off     bool
 	noSeeks int
 	closed  chan bool
+	slow    time.Duration // how long it takes to say where it is
 }
 
 func (s *stage) tell(what string) { s.told = append(s.told, what) }
@@ -62,13 +63,18 @@ func (s *stage) load(v handed) error {
 	s.last, s.say, s.at, s.length = v, looked{state: "TRANSITIONING"}, 0, 0
 	return nil
 }
-func (s *stage) stop()                           { s.tell("stop"); s.say = looked{state: "STOPPED", why: "CANCELLED"} }
-func (s *stage) pause()                          { s.tell("pause"); s.say.state = "PAUSED_PLAYBACK" }
-func (s *stage) play(time.Duration)              { s.tell("play") }
-func (s *stage) look() looked                    { return s.say }
-func (s *stage) place() (float64, bool, float64) { return s.at, true, s.length }
-func (s *stage) answers(context.Context) bool    { return !s.off }
-func (s *stage) close()                          { s.closed <- true }
+func (s *stage) stop()              { s.tell("stop"); s.say = looked{state: "STOPPED", why: "CANCELLED"} }
+func (s *stage) pause()             { s.tell("pause"); s.say.state = "PAUSED_PLAYBACK" }
+func (s *stage) play(time.Duration) { s.tell("play") }
+func (s *stage) look() looked       { return s.say }
+func (s *stage) place() (float64, bool, float64) {
+	if s.slow > 0 && s.t != nil {
+		s.t.clock = s.t.clock.Add(s.slow)
+	}
+	return s.at, true, s.length
+}
+func (s *stage) answers(context.Context) bool { return !s.off }
+func (s *stage) close()                       { s.closed <- true }
 func (s *stage) seek(to float64) bool {
 	s.tell(fmt.Sprint("seek ", to))
 	if s.noSeeks > 0 {

@@ -283,12 +283,16 @@ type fakeSetup struct {
 	configBytes, keyBytes []byte
 }
 
-func fakeTV(t *testing.T, wol bool) *lg.Sim {
+// fakeLoad is how the fake TVs load a video: as a real LG does, a stale PLAYING, STOPPED,
+// TRANSITIONING with and without a duration, slow replies; so the journeys catch a cast status
+// that says playing before the TV does, or stands still after a move (#625, #629). At twice its
+// pace, as the journeys load many videos, and the package's tests run near go test's 10 min;
+// TestDirectedCastQueueOnFakeDevices has the real one's.
+var fakeLoad = lg.RealLoad().Scaled(0.5)
+
+func fakeTV(t *testing.T, wol bool, load lg.Load) *lg.Sim {
 	t.Helper()
-	// As a real LG, its renderer says TRANSITIONING after each load while its clock runs: for
-	// 10 s, longer than the caster takes to see it play, so the queue journeys catch a cast
-	// status that stands still after a move while the TV says so (#625)
-	s, err := lg.Start(lg.Options{Host: contract.Loopback(t, lg.Ports...), DLNA: true, WOL: wol, LoadTransition: 10 * time.Second})
+	s, err := lg.Start(lg.Options{Host: contract.Loopback(t, lg.Ports...), DLNA: true, WOL: wol, LoadTransition: load})
 	check(t, err)
 	t.Cleanup(func() { check(t, s.Close()) })
 	return s
@@ -320,9 +324,15 @@ func setupFake(t *testing.T) *fakeSetup {
 
 func setupFakeNamed(t *testing.T, name string) *fakeSetup {
 	t.Helper()
+	return setupFakeLoading(t, name, fakeLoad)
+}
+
+// setupFakeLoading is setupFakeNamed with TVs that load a video as load says.
+func setupFakeLoading(t *testing.T, name string, load lg.Load) *fakeSetup {
+	t.Helper()
 	requireSynthetic(t)
 	h := contract.New(t)
-	tv, other := fakeTV(t, true), fakeTV(t, false)
+	tv, other := fakeTV(t, true, load), fakeTV(t, false, load)
 	check(t, other.Set(map[string]any{"volume": 33}))
 	speaker, err := sonos.Start(sonos.Options{Host: contract.Loopback(t, sonos.DefaultPort), Name: "Den"})
 	check(t, err)
@@ -827,10 +837,10 @@ func TestLinkInterpreterOnlyForEnvPython(t *testing.T) {
 	}
 }
 
-// The queue journey on a TV that says TRANSITIONING after each load: cast status
-// follows its clock after each move, cast prev too (#606, #625).
+// The queue journey on a TV that loads each video as a real LG does, at its pace (lg.RealLoad):
+// cast status follows its clock after each move, cast prev too (#606, #625, #629).
 func TestDirectedCastQueueOnFakeDevices(t *testing.T) {
-	f := setupFake(t)
+	f := setupFakeLoading(t, "living", lg.RealLoad())
 	before := f.tv.State()
 	var out, diag bytes.Buffer
 	err := runJourneys(context.Background(), f.intent, f.sources, f.parent, &out, &diag, []journey{{"cast_a_queue_next_jump_and_prev", castQueue}})

@@ -155,6 +155,16 @@ func (p *Player) Ends(near int) {
 	p.transport, p.base = "STOPPED", near
 }
 
+// StartsLate has the clock of the video that's playing start d from now, at its beginning: as a
+// TV that loads it first does.
+func (p *Player) StartsLate(d time.Duration) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.transport == "PLAYING" {
+		p.base, p.playedAt = 0, p.now().Add(d)
+	}
+}
+
 // State is a copy of its state.
 func (p *Player) State() PlayerState {
 	p.mu.Lock()
@@ -182,8 +192,8 @@ func (p *Player) position() int {
 		return 0
 	}
 	secs := p.base
-	if p.transport == "PLAYING" {
-		secs += int(p.now().Sub(p.playedAt).Seconds())
+	if played := p.now().Sub(p.playedAt); p.transport == "PLAYING" && played > 0 { // (it may start late)
+		secs += int(played.Seconds())
 	}
 	if total, ok := hmsSeconds(p.duration); ok {
 		return min(secs, total)

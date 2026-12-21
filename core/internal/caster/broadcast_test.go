@@ -51,6 +51,8 @@ type couch struct {
 	faulty    string    // where Beam has a fault: load or look
 	slow      chan bool // a seek waits for this
 	refuses   error     // the first load, once it has waited
+	lg        bool      // it says TRANSITIONING for a look before it plays, as an LG does (#629)
+	loading   bool      // and is about to
 }
 
 func (c *couch) tell(what string, change func()) {
@@ -76,7 +78,7 @@ func (c *couch) load(v handed) error {
 		err, c.refuses = c.refuses, nil
 	}
 	if err == nil && !c.stays {
-		c.w.put(func() { c.say, c.at = looked{state: "PLAYING"}, v.start })
+		c.w.put(func() { c.say, c.at, c.loading = looked{state: "PLAYING"}, v.start, c.lg })
 	}
 	return err
 }
@@ -94,6 +96,10 @@ func (c *couch) seek(to float64) bool {
 }
 func (c *couch) look() (l looked) {
 	c.w.put(func() {
+		if c.loading {
+			l, c.loading = looked{state: "TRANSITIONING"}, false
+			return
+		}
 		if l = c.say; c.faulty == "look" && l.state == "PLAYING" {
 			panic("a bug")
 		}
@@ -122,7 +128,7 @@ func newWall(t *testing.T, tvs ...string) (*wall, *py.Object) {
 		if len(f) > 2 {
 			via = "chromecast"
 		}
-		c := &couch{w: w, name: f[0]}
+		c := &couch{w: w, name: f[0], lg: f[1] == "lg" && via == "dlna"}
 		w.tvs[f[0]], hosts[host] = c, c
 		group = append(group, py.NewObject().Set("name", f[0]).Set("kind", f[1]).Set("host", host).Set("via", via))
 	}
@@ -1451,4 +1457,27 @@ func TestWhatATVInABroadcastSaysWhileItStarts(t *testing.T) {
 	if got := said(); !slices.Equal(got, want) {
 		t.Errorf("%q", got)
 	}
+}
+
+// An LG in a broadcast still says PLAYING for the video before just after the load: that isn't
+// the new video playing until it has said it loads. Another TV's PLAYING is (#629).
+func TestABroadcastLGsStalePlaying(t *testing.T) {
+	w, to := newWall(t, "a lg", "b dlna")
+	w.tvs["a"].stays, w.tvs["b"].stays = true, true
+	w.do("play", to, w.film("a.mp4"))
+	w.states("a starting", "b starting")
+	w.put(func() { w.tvs["a"].say.state, w.tvs["b"].say.state = "PLAYING", "PLAYING" })
+	w.states("b playing")
+	for end := time.Now().Add(100 * time.Millisecond); time.Now().Before(end); time.Sleep(time.Millisecond) {
+		w.Poll()
+		if s := text(w.row("a").Get("state")); s != "starting" {
+			t.Fatalf("the LG saying PLAYING for the video before is %s", s)
+		}
+	}
+	w.put(func() { w.tvs["a"].say.state = "TRANSITIONING" }) // it loads
+	for end := time.Now().Add(100 * time.Millisecond); time.Now().Before(end); time.Sleep(time.Millisecond) {
+		w.Poll()
+	}
+	w.put(func() { w.tvs["a"].say.state = "PLAYING" })
+	w.states("a playing", "b playing")
 }

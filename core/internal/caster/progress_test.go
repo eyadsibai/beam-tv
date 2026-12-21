@@ -3,9 +3,12 @@ package caster
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/eyadsibai/beam-tv/core/internal/py"
 )
 
 func TestPlayingStreamWithFrozenClock(t *testing.T) {
@@ -122,4 +125,201 @@ func TestLoadGraceRejectsThePreviousVideosClock(t *testing.T) {
 			}
 		})
 	}
+}
+
+// An LG told to play the next video in the queue says STOPPED, then for a moment still PLAYING
+// for the video before, at 0:00, before it says STOPPED and TRANSITIONING as it loads (#629).
+// That PLAYING isn't the new video playing: cast status says starting until the TV's new clock
+// runs, then follows it.
+func TestAStalePlayingAfterALoadIsntTheNewVideo(t *testing.T) {
+	k := newTable(t)
+	k.finder.kind = func(string) string { return "lg" }
+	k.do("play", on("192.0.2.1"), k.film("a.mp4"), k.film("b.mp4"))
+	k.settle()
+	tv := k.tvs["192.0.2.1"]
+	tv.say = looked{state: "TRANSITIONING"}
+	k.after(time.Second)
+	tv.say = looked{state: "PLAYING"}
+	k.after(time.Second)
+	k.is("playing", "")
+	for _, move := range []string{"next", "prev"} {
+		k.do(move, nil)
+		k.settle()
+		for _, say := range []struct {
+			state string
+			at    float64
+		}{{"STOPPED", 0}, {"PLAYING", 0}, {"STOPPED", 0}, {"TRANSITIONING", 0}, {"TRANSITIONING", 0}, {"TRANSITIONING", 1}} {
+			tv.say, tv.at = looked{state: say.state}, say.at
+			k.after(time.Second)
+			if k.state != "starting" {
+				t.Fatalf("after %s, the TV saying %s at %g: %s at %g", move, say.state, say.at, k.state, k.at)
+			}
+		}
+		tv.say, tv.at = looked{state: "PLAYING"}, 3
+		k.after(time.Second)
+		if k.state != "playing" || k.at != 3 {
+			t.Errorf("after %s, the TV playing at 3: %s at %g", move, k.state, k.at)
+		}
+		for want := 4.0; want <= 6; want++ {
+			tv.at = want
+			k.after(time.Second)
+			if k.at != want {
+				t.Errorf("after %s: at %g, the TV at %g", move, k.at, want)
+			}
+		}
+	}
+}
+
+// An LG that doesn't say it loads, but plays at once, plays once its clock runs; one whose clock
+// stands still too, once it has said PLAYING for stillPlaying. Another DLNA TV's PLAYING, or a
+// Cast device's, is its own at once.
+func TestPlayingTVsThatDontSayTheyLoad(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		kind  string
+		opts  *py.Object
+		ticks bool
+		looks int // that say PLAYING before it plays
+	}{{"an LG, its clock running", "lg", on("192.0.2.1"), true, 2}, {"an LG, its clock standing", "lg", on("192.0.2.1"), false, 3},
+		{"another DLNA TV", "dlna", on("192.0.2.1"), false, 1}, {"a Cast device", "lg", cast(on("192.0.2.1")), false, 1}} {
+		t.Run(tc.name, func(t *testing.T) {
+			k := newTable(t)
+			k.finder.kind = func(string) string { return tc.kind }
+			k.do("play", tc.opts, k.film("a.mp4"))
+			k.settle()
+			tv := k.tvs["192.0.2.1"]
+			tv.say = looked{state: "PLAYING"}
+			for look := 1; look <= tc.looks; look++ {
+				if look > 1 && tc.ticks {
+					tv.at++
+				}
+				k.after(time.Second)
+				if plays := k.state == "playing"; plays != (look == tc.looks) {
+					t.Fatalf("look %d: %s", look, k.state)
+				}
+			}
+		})
+	}
+}
+
+// A TV slow to say where it is doesn't stop the clock cast status shows: it goes on from where
+// the TV said it was, halfway through its answer, until the next look says, up to runOn; and
+// not for a clock that stands, a jump, or a pause (#629).
+func TestStatusGoesOnWhileTheTVIsSlowToAnswer(t *testing.T) {
+	k := newTable(t)
+	tv := k.plays(on("192.0.2.1"), k.film("a.mp4"))
+	tv.slow = 2 * time.Second
+	position := func(later time.Duration) float64 {
+		t.Helper()
+		st := k.Status()
+		return number(st.as(k.clock.Add(later)).Get("position"))
+	}
+	tv.at = 10
+	k.after(time.Second)
+	for _, c := range []struct {
+		later time.Duration
+		want  float64
+	}{{0, 11}, {1500 * time.Millisecond, 12}, {3 * time.Second, 14}, {time.Minute, 15}} {
+		if got := position(c.later); got != c.want {
+			t.Errorf("%s after the TV said 10, 2 s to say it: at %g, want %g", c.later, got, c.want)
+		}
+	}
+	tv.length, k.length = 13, 13
+	if got := position(time.Minute); got != 13 {
+		t.Errorf("past the end: %g", got)
+	}
+	tv.length, k.length = 600, 600
+	k.after(time.Second) // still at 10: its clock stands
+	if got := position(3 * time.Second); got != 10 {
+		t.Errorf("a clock that stands went on: %g", got)
+	}
+	tv.at = 12
+	k.after(time.Second)
+	k.do("seek", nil, "100")
+	if got := position(3 * time.Second); got != 100 {
+		t.Errorf("after a jump: %g", got)
+	}
+	k.after(graceSeek + time.Second) // the TV has taken it
+	tv.at = 106
+	k.after(time.Second)
+	k.do("pause", nil)
+	if got := position(3 * time.Second); k.state != "paused" || got != 106 {
+		t.Errorf("paused: %s at %g", k.state, got)
+	}
+}
+
+// A TV whose clock runs while it says TRANSITIONING plays from where it said it was when asked:
+// halfway through a slow answer, as for a PLAYING, not from before it was asked (#629).
+func TestATransitioningTVsClockIsReadHalfwayThroughItsAnswer(t *testing.T) {
+	k := newTable(t)
+	k.do("play", on("192.0.2.1"), k.film("a.mp4"))
+	k.settle()
+	tv := k.tvs["192.0.2.1"]
+	tv.say = looked{state: "TRANSITIONING"}
+	tv.slow = 2 * time.Second
+	for at := 0.0; k.state != "playing"; at++ {
+		if at > 3 {
+			t.Fatalf("never played: %s", k.state)
+		}
+		tv.at = at
+		k.after(time.Second)
+	}
+	// It said 2, and took 2 s to: it was at 2 a second ago
+	st := k.Status()
+	if got := number(st.as(k.clock).Get("position")); got != 3 {
+		t.Errorf("at %g as it plays, not 3", got)
+	}
+}
+
+// A TV that says it has paused, while the caster still waits for the load to settle, stands
+// still in status: where it was isn't run on (#629).
+func TestAPauseInTheLoadGraceStandsStill(t *testing.T) {
+	k := newTable(t)
+	k.do("play", on("192.0.2.1"), k.film("a.mp4"))
+	k.settle()
+	tv := k.tvs["192.0.2.1"]
+	tv.say = looked{state: "PLAYING"}
+	k.after(time.Second)
+	tv.at = 1
+	k.after(time.Second)
+	if st := k.Status(); k.state != "playing" || st.runs.IsZero() || !k.clock.Before(k.graceEnd) {
+		t.Fatalf("not playing on in the load grace: %s, from %v, grace to %v at %v", k.state, st.runs, k.graceEnd, k.clock)
+	}
+	tv.say.state = "PAUSED_PLAYBACK"
+	k.after(time.Second)
+	st := k.Status()
+	if now, later := number(st.as(k.clock).Get("position")), number(st.as(k.clock.Add(3*time.Second)).Get("position")); later != now {
+		t.Errorf("paused at %g, yet status went on to %g", now, later)
+	}
+}
+
+// Where a seek by so much, or prev, goes from is where status says it is: while the TV is slow to
+// say, both run on from its last answer (#629).
+func TestNavigationGoesFromWhereStatusSays(t *testing.T) {
+	k := newTable(t)
+	tv := k.plays(on("192.0.2.1"), k.film("a.mp4"))
+	tv.slow = 2 * time.Second
+	tv.at = 9
+	k.after(time.Second)
+	tv.at = 10
+	k.after(time.Second)
+	st := k.Status()
+	at := number(st.as(k.clock).Get("position"))
+	if at != 11 {
+		t.Fatalf("status at %g, not 11", at)
+	}
+	tv.told = nil
+	k.do("prev", nil) // over 10 s in: it starts over, as status says
+	k.told(tv, "seek 0")
+	k.after(graceSeek + time.Second)
+	tv.at = 20
+	k.after(time.Second)
+	k.after(time.Second) // 21 a second ago, at 22 now
+	tv.at = 21
+	k.after(time.Second)
+	st = k.Status()
+	at = number(st.as(k.clock).Get("position"))
+	tv.told = nil
+	k.do("seek", nil, "+10")
+	k.told(tv, fmt.Sprint("seek ", at+10))
 }
