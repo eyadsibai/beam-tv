@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/eyadsibai/beam-tv/core/internal/shared/netdial"
 	"github.com/eyadsibai/beam-tv/core/internal/sim/simkit"
 )
 
@@ -81,7 +82,7 @@ func (s *Sim) notifyTrack(callback, sid, metadata string) {
 	req.Header.Set("NTS", "upnp:propchange")
 	req.Header.Set("SID", sid)
 	req.Header.Set("SEQ", "0")
-	dialer := net.Dialer{LocalAddr: &net.TCPAddr{IP: net.ParseIP(s.host)}}
+	dialer := netdial.Dialer{LocalAddr: &net.TCPAddr{IP: net.ParseIP(s.host)}}
 	transport := &http.Transport{DialContext: dialer.DialContext}
 	defer transport.CloseIdleConnections()
 	client := &http.Client{Timeout: time.Second, Transport: transport,

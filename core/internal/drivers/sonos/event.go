@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/drivers/speakerutil"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/netdial"
 )
 
 const (
@@ -33,7 +34,7 @@ func (s *Speaker) radioShow(ctx context.Context) string {
 		return ""
 	}
 	// A UDP connect selects the local interface without sending a packet.
-	route, err := net.DialUDP("udp", nil, &net.UDPAddr{IP: ip, Port: s.port})
+	route, err := (netdial.Dialer{Timeout: time.Second}).DialContext(ctx, "udp", net.JoinHostPort(ip.String(), strconv.Itoa(s.port)))
 	if err != nil {
 		return ""
 	}
