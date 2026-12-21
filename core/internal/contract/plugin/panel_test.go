@@ -178,9 +178,8 @@ func TestTidy_QMLLint(t *testing.T) {
 	}
 	shell := filepath.Join(omarchy, "shell")
 	for _, path := range []string{lint, filepath.Join(shell, "Commons/qmldir")} {
-		if st, err := os.Stat(path); err != nil || !st.Mode().IsRegular() {
-			t.Skip("needs qmllint and Omarchy's shell")
-		}
+		st, err := os.Stat(path)
+		needQML(t, err == nil && st.Mode().IsRegular(), "needs qmllint and Omarchy's shell")
 	}
 	home := t.TempDir()
 	mkdir(t, filepath.Join(home, "run"))
@@ -200,10 +199,31 @@ func TestTidy_QMLLint(t *testing.T) {
 	if ctx.Err() != nil || err != nil && !errors.As(err, &exit) {
 		t.Fatalf("qmllint: %v", err)
 	}
+	// qmllint exits 1 when it has warnings: any other exit, or one with no warning said, is a
+	// failed run, not a clean one
+	said := false
 	// These are outer IDs/model roles in QML delegates and Omarchy's untyped Style/bar members.
 	for _, line := range strings.Split(string(out), "\n") {
+		said = said || strings.HasPrefix(line, "Warning") || strings.HasPrefix(line, "Error")
 		if (strings.HasPrefix(line, "Warning") || strings.HasPrefix(line, "Error")) && !strings.HasSuffix(line, "[unqualified]") && !strings.HasSuffix(line, "[missing-property]") {
 			t.Error(line)
 		}
 	}
+	if err != nil && (exit.ExitCode() != 1 || !said) {
+		t.Fatalf("qmllint: %v, with no warning to say why:\n%s", err, out)
+	}
+}
+
+// needQML skips a test that needs Quickshell, qmllint or Omarchy's shell when they aren't
+// here, or fails it under BEAM_PLUGIN_QML=1: the checks job's step that installs them (ci.yml)
+// sets it, so they can't quietly stop running there. The other strict runs don't have them.
+func needQML(t *testing.T, ok bool, why string) {
+	t.Helper()
+	if ok {
+		return
+	}
+	if os.Getenv("BEAM_PLUGIN_QML") == "1" {
+		t.Fatalf("%s (BEAM_PLUGIN_QML is set)", why)
+	}
+	t.Skip(why)
 }
