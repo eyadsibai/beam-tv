@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -235,6 +236,57 @@ func TestSoundRightAfterWakeOnFakeDevices(t *testing.T) {
 		t.Fatalf("%v\n%s\n%s", err, out.String(), diag.String())
 	}
 	includes(t, out.String(), "PASS sound_right_after_wake_on_lan\n")
+	f.verify(t, before)
+}
+
+// #628: with Quick Start+, an LG that's off stays reachable in Active
+// Standby and reports its app as "?". The power journeys read its status
+// all along, and their clean-ups wake it (power_on_with_wake_on_lan is the
+// first one again).
+func TestPowerJourneysFromActiveStandby(t *testing.T) {
+	for _, name := range []string{"power_off_then_status_and_pipe_say_off", "sound_right_after_wake_on_lan", "cast_right_after_wake_on_lan"} {
+		t.Run(name, func(t *testing.T) {
+			f := setupFake(t)
+			check(t, f.tv.Set(map[string]any{"quick_start": true}))
+			before := f.tv.State()
+			var out, diag bytes.Buffer
+			err := runJourneys(context.Background(), f.intent, f.sources, f.parent, &out, &diag, journeysNamed(t, directedJourneys, name))
+			if err != nil {
+				t.Fatalf("%v (the TV is left %s)\n%s\n%s", err, f.tv.State().Power, out.String(), diag.String())
+			}
+			includes(t, out.String(), "PASS "+name+"\n")
+			f.verify(t, before)
+		})
+	}
+}
+
+// #628: a journey that fails with the TV in Active Standby, on another app
+// than the saved one: its clean-up wakes the TV and puts the app back, and
+// the next journey runs.
+func TestCleanupWakesActiveStandbyAndRelaunchesTheApp(t *testing.T) {
+	f := setupFake(t)
+	check(t, f.tv.Set(map[string]any{"quick_start": true}))
+	before := f.tv.State()
+	var out, diag bytes.Buffer
+	leaves := journey{"leaves_it_in_standby", func(ctx context.Context, r *runner, _ io.Writer) error {
+		if err := f.tv.Set(map[string]any{"app": browserApp}); err != nil {
+			return err
+		}
+		if err := r.Run(ctx, "off"); err != nil {
+			return err
+		}
+		if power := f.tv.State().Power; power != "Active Standby" {
+			return fmt.Errorf("fixture: off left it %q", power)
+		}
+		return errors.New("fixture: failed in standby")
+	}}
+	next := journey{"next", func(context.Context, *runner, io.Writer) error { return nil }}
+	err := runJourneys(context.Background(), f.intent, f.sources, f.parent, &out, &diag, []journey{leaves, next})
+	if err == nil || !strings.Contains(err.Error(), "fixture: failed in standby") || strings.Contains(err.Error(), "cleanup") {
+		t.Fatalf("%v\n%s\n%s", err, out.String(), diag.String())
+	}
+	includes(t, out.String(), "FAIL leaves_it_in_standby\n")
+	includes(t, out.String(), "PASS next\n")
 	f.verify(t, before)
 }
 

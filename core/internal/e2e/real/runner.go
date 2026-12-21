@@ -621,6 +621,11 @@ func decodeStatus(text, selected string) (statusSnapshot, error) {
 	if (on && !*tv.Reachable) || on != *tv.On {
 		return statusSnapshot{}, errors.New("the selected LG's reachability and power disagree")
 	}
+	// An LG in Active Standby has no app on screen, which beam status says
+	// as "?" (#628). Off, that's no app; on, it still can't be put back.
+	if !on && tv.App == "?" {
+		tv.App = ""
+	}
 	if (tv.Volume != nil && (*tv.Volume < 0 || *tv.Volume > 100)) || (tv.App != "" && !restorableApp(tv.App)) ||
 		(on && (tv.Volume == nil || tv.Muted == nil || tv.App == "")) {
 		return statusSnapshot{}, errors.New("the selected LG did not report a safely restorable volume, mute and app")

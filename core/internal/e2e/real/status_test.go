@@ -123,3 +123,70 @@ func TestStatusAllowsRestorableHDMI(t *testing.T) {
 		same(t, state.App, app)
 	}
 }
+
+// #628: a real LG in Active Standby reports "app": "?" (no foreground app),
+// and every status read while it was off failed, its clean-up's included,
+// which left it off. Off or in standby, an unknown app is read as no app; on,
+// it is still refused, as nothing could be put back.
+func TestStatusReadsAnOffLGsUnknownAppAsNone(t *testing.T) {
+	for _, power := range []string{"Active Standby", "Standby", "Suspend", "Power Off", "off"} {
+		for _, app := range []string{"?", ""} {
+			t.Run(power+" "+app, func(t *testing.T) {
+				text := fmt.Sprintf(`{"tv":{"id":"living","backend":"lg","reachable":true,"power":%q,"on":false,"volume":22,"muted":false,"app":%q}}`, power, app)
+				snapshot, err := decodeStatus(text, "living")
+				check(t, err)
+				same(t, snapshot.App, "")
+				same(t, snapshot.IsOn(), false)
+			})
+		}
+	}
+	t.Run("unreachable", func(t *testing.T) {
+		snapshot, err := decodeStatus(`{"tv":{"id":"living","backend":"lg","reachable":false,"power":"","on":false,"volume":null,"muted":false,"app":"?"}}`, "living")
+		check(t, err)
+		same(t, snapshot.App, "")
+	})
+	for _, tc := range []struct{ name, text string }{
+		{"on", `{"tv":{"id":"living","backend":"lg","reachable":true,"power":"Active","on":true,"volume":22,"muted":false,"app":"?"}}`},
+		{"screen off", `{"tv":{"id":"living","backend":"lg","reachable":true,"power":"Screen Off","on":true,"volume":22,"muted":false,"app":"?"}}`},
+		{"off, an unsafe app", `{"tv":{"id":"living","backend":"lg","reachable":true,"power":"Active Standby","on":false,"volume":22,"muted":false,"app":"--host"}}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := decodeStatus(tc.text, "living"); err == nil {
+				t.Fatal("accepted")
+			}
+		})
+	}
+}
+
+// #628: saved on, with its app, the clean-up wakes a TV left in standby
+// that reads its app as "?", and puts the app back.
+func TestRestoreWakesAStandbyTVWithAnUnknownApp(t *testing.T) {
+	const on = `{"tv":{"id":"living","backend":"lg","reachable":true,"power":"Active","on":true,"volume":22,"muted":false,"app":%q}}`
+	fixture := &wakingStatus{fixtureStatus: fixtureStatus{json: fmt.Sprintf(on, "com.webos.app.livetv")}}
+	r := acceptance.NewRestorer(fixture, acceptance.RestoreOptions{AllowWake: true, MAC: "02:00:00:00:00:01", Poll: time.Millisecond, Wait: time.Second, LateBoot: time.Second})
+	check(t, r.Save(context.Background()))
+	fixture.json = `{"tv":{"id":"living","backend":"lg","reachable":true,"power":"Active Standby","on":false,"volume":22,"muted":false,"app":"?"}}`
+	fixture.woken = fmt.Sprintf(on, "com.webos.app.browser")
+	fixture.launched = fmt.Sprintf(on, "com.webos.app.livetv")
+	check(t, r.RestoreSome(context.Background()))
+	same(t, fixture.commands, [][]string{{"on"}, {"tv", "app", "com.webos.app.livetv"}})
+}
+
+// wakingStatus answers the status it is given, which on and tv app change.
+type wakingStatus struct {
+	fixtureStatus
+	woken, launched string
+}
+
+func (s *wakingStatus) Run(_ context.Context, args ...string) error {
+	s.commands = append(s.commands, args)
+	switch {
+	case reflect.DeepEqual(args, []string{"on"}):
+		s.json = s.woken
+	case len(args) == 3 && args[0] == "tv" && args[1] == "app":
+		s.json = s.launched
+	default:
+		return errors.New("fixture: unexpected command")
+	}
+	return nil
+}

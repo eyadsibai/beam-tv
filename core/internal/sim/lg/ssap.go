@@ -654,7 +654,11 @@ func (s *Sim) says(uri string) []any {
 		"volume", s.st.Volume, "mode", "normal", "soundOutput", s.st.SoundOutput)}
 	switch {
 	case strings.HasSuffix(uri, "getForegroundAppInfo"):
-		return []any{"appId", s.st.App, "processId", "", "windowId", ""}
+		app := s.st.App
+		if s.st.Power == activeStandby { // a real LG in Quick Start+'s standby has none on screen (#628)
+			app = ""
+		}
+		return []any{"appId", app, "processId", "", "windowId", ""}
 	case strings.HasSuffix(uri, "getPowerState"):
 		return []any{"state", s.st.Power}
 	case strings.HasSuffix(uri, "registerRemoteKeyboard"):
