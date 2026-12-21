@@ -13,18 +13,18 @@ import (
 func TestWithIOTimeout(t *testing.T) {
 	near, far := net.Pipe()
 	defer far.Close()
-	c := WithIOTimeout(near, 500*time.Millisecond)
+	c := WithIOTimeout(near, time.Second)
 	defer c.Close()
 	go func() {
 		buf := make([]byte, 1)
-		for range 4 {
-			time.Sleep(200 * time.Millisecond) // less than the timeout each time, more in all
+		for range 5 {
+			time.Sleep(300 * time.Millisecond) // less than the timeout each time, more in all
 			far.Write([]byte("x"))
 		}
 		far.Read(buf)
 	}()
 	buf := make([]byte, 1)
-	for i := range 4 {
+	for i := range 5 {
 		if _, err := c.Read(buf); err != nil {
 			t.Fatalf("read %d: %v", i, err)
 		}

@@ -1,2 +1,3 @@
-// Package proc watches child processes that Beam starts and stops by their group.
+// Package proc waits for child processes without reaping them, so that a process-group
+// kill can't reach a reused PID.
 package proc
