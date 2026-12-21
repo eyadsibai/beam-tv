@@ -2,7 +2,7 @@
 
 ## Configuration
 
-Beam reads `~/.config/beam/config.toml` (or `$XDG_CONFIG_HOME/beam/config.toml`). `beam setup` writes TV and speaker tables, and you can edit the file by hand. See [the example](../examples/config.toml).
+Beam reads `~/.config/beam/config.toml` (or `$XDG_CONFIG_HOME/beam/config.toml`). `beam setup` writes TV and speaker tables, and you can edit the file by hand. Run `beam help config` for a quick reference to the file and the migration command. See [the example](../examples/config.toml).
 
 ```toml
 default = "living_room"
@@ -79,7 +79,7 @@ The following table maps the former setting names to TOML keys. Existing environ
 | `BEAM_APPS` | `apps` | array of strings | Netflix, YouTube, Prime Video, Plex when absent; app names are case-insensitive and shown in your order |
 | `BEAM_VIDEO_DIRS` | `video_dirs` | array of strings | Videos, Downloads and Movies under your home folder when absent |
 | `CAST_HWENC` | `cast.hwenc` | string | `auto` (default), `vaapi`, `nvenc`, `videotoolbox` (Mac), or `off` (CPU libx264) |
-| `DLNA_PORT` | `cast.dlna_port` | integer | 8765; a value of 0 requests a kernel-selected port when casting starts. `beam firewall` refuses to open a rule for a changing port |
+| `DLNA_PORT` | `cast.dlna_port` | integer | 8765; a value of 0 requests a kernel-selected port when casting starts. With a configured network TV and ufw running, `beam doctor` advises setting a fixed port. `beam firewall` refuses a changing port |
 | `CAST_PROXY_DNS` | `cast.proxy_dns` | boolean | false; see the proxy and debugging notes below |
 | `CAST_DEBUG` | `cast.debug` | boolean | false; logs the TV’s requests and playback states while a video starts |
 | `TV_SCREEN_LAYOUT` | `screen.layout` | string | `extend` (default) or `mirror` |
@@ -148,7 +148,7 @@ An Android TV can use Google Cast instead of DLNA when `cast` contains its Cast 
 - Pairing keys, tokens and the Android TV certificate are stored in `~/.config/beam/keys/`, readable only by you (`0600`, folder `0700`). Anyone with them can control your TV.
 - TVs use self-signed certificates on the LAN, so TLS certificate checks are off for TV connections.
 - A TV over HDMI-CEC needs no network and no pairing: anything on the HDMI cable can send it commands, so Beam keeps nothing for it in `keys/`.
-- While casting, Beam shares only the video that's playing, on port 8765 at an unguessable URL, and answers only the TV it's casting to (and this machine).
+- While casting, Beam shares only the video that's playing, on the casting port (8765 by default) at an unguessable URL, and answers only the TV it's casting to (and this machine).
 - To a Google Cast device, Beam connects on the device's own port (8009), with a Cast client of its own in `beam-core`. `beam setup` finds Cast devices with an mDNS question (`_googlecast._tcp`) to each address on your network, and trusts only the address an answer comes from. Subtitles for a Cast device are served as WebVTT that any web page may read (its player needs that), at the same unguessable URL, to the TV only.
 - `beam web` answers only requests that carry its key (from the link it prints, then a cookie on the phone), runs only a fixed list of Beam commands, and can't open or list files on this machine. It's plain HTTP, so anyone who can watch your Wi-Fi traffic could see the key; use it on a network you trust, and `beam web --new-token` if the link leaks: it signs every phone out at once, even from a `beam web` that's already running. A connection that sends nothing, or a partial request, is dropped after 10 seconds.
 - The [Send to TV browser extension](../extension/README.md) talks to `beam web`'s `/cast` and `/tvs` with the key in an `X-Beam-Token` header, never in an address, and the link to send in a JSON body (a link in the query string is refused). `beam web` lets only browser extensions read those answers from another origin (CORS for `chrome-extension://` and `moz-extension://`, never with cookies), and refuses `/cast` and `/tvs` from any other website even with the key. The bookmarklet's `/send` page carries no key: it uses the cookie of a browser that opened the link, and sends nothing until you click. The extension has no host permissions: it reads only the tab you click it on, when you click.

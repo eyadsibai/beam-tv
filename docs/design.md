@@ -1,6 +1,6 @@
 # Beam’s design system
 
-Beam controls televisions and speakers from a computer. The [site](../site/index.html) should show a visitor what they can do, let them try it and help them find the right install command. The [controls reference](design/remote-controls.md) describes the planned panel, Remote and Cast across platforms.
+Beam controls televisions and speakers from a computer. The [site](../site/index.html) should show a visitor what they can do, let them try it and help them find the right install command. The [controls reference](design/remote-controls.md) describes the planned panel, Remote and Cast across platforms, with [interactive examples and screenshots](design/remote-controls.md#try-the-design) and a [Windows tray concept](design/remote-controls.md#windows-tray-preview).
 
 ![Beam on desktop with a lake playing on the illustrated TV, a remote you can press and a command underneath](design/after-desktop.png)
 

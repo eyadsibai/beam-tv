@@ -598,11 +598,11 @@ jobs:
           # This derivation requires the private test network before it can succeed.
           # A trusted cached result proves the same check even when its log is unavailable.
           # Read all output so a successful producer cannot get SIGPIPE from grep.
-          ./result/bin/beam help | grep -F 'beam setup' >/dev/null
+          ./result/bin/beam help | grep -F 'beam help <command>' >/dev/null
           ./result/bin/cast --help | grep -F 'cast play' >/dev/null
           ./result/bin/beam-core dlna --help | grep -F 'dlna seek' >/dev/null
           ./result/bin/dlna --help | grep -F 'dlna seek' >/dev/null
-          ./result/bin/beam-core beam --help | grep -F 'beam setup' >/dev/null
+          ./result/bin/beam-core beam --help | grep -F 'beam help <command>' >/dev/null
           ./result/bin/tv-screen --help
           test "$(readlink ./result/lib/beam-tv/bin/beam-core)" = beam
           test "$(readlink ./result/lib/beam-tv/bin/cast)" = beam
@@ -676,7 +676,7 @@ jobs:
           # Build the ordinary wrapper and its core under Darwin's default first.
           # Only the dedicated artifact contract needs the custom sandbox.
           nix build --option sandbox false -L .#beam-tv
-          ./result/bin/beam help | grep -q 'beam setup'
+          ./result/bin/beam help | grep -q 'beam help <command>'
           packaged=$(readlink ./result/lib/beam-tv/bin/beam)
           core="$(nix path-info .#beam-core)/bin/beam"
           test "$packaged" = "$core"
@@ -831,7 +831,7 @@ jobs:
         if: strategy.job-index == 1
         run: |
           export HOME=$(mktemp -d)
-          .local/bin/beam help | grep -q 'beam setup'
+          .local/bin/beam help | grep -q 'beam help <command>'
           .local/bin/beam tvs
           .local/bin/beam firewall | grep -q 'macOS'
           if .local/bin/beam screen status 2>/dev/null; then echo 'beam screen should refuse on macOS'; exit 1; fi

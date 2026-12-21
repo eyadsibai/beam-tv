@@ -65,7 +65,7 @@ func legacySecretName(key string) bool {
 	words = legacySecretCamelBoundary.ReplaceAllString(words, "${1}_${2}")
 	for _, word := range strings.FieldsFunc(strings.ToUpper(words), func(r rune) bool { return r == '_' || r == '-' }) {
 		switch word {
-		case "KEY", "PWD", "AUTH", "SIG", "PASS", "PIN", "COOKIE":
+		case "KEY", "ACCESSKEY", "SECRETKEY", "PWD", "AUTH", "SIG", "PASS", "PIN", "COOKIE":
 			return true
 		}
 	}

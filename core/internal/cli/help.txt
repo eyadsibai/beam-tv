@@ -1,123 +1,30 @@
-beam — your TVs (LG, Samsung, Android/Google TV, Chromecast, any DLNA TV, or one plugged in over
-HDMI-CEC), speakers and casting.
+beam — control your TVs and speakers from the terminal
 
-  beam [-t TV] [-s SPEAKER] <command>
-                              -t picks a TV and -s a speaker by name for this command
-                              (or BEAM_TV= / BEAM_SPEAKER= in the environment; BEAM_SONOS= too)
-  beam <tv> <command>         the same, naming the TV first: beam bedroom vol 20 (the start
-                              of its name does, when no other TV's starts the same: beam bed off)
+Everyday
+  on | off                 turn the TV on or off
+  vol [N|up|down]          volume (TV or linked speaker);  mute | unmute
+  youtube <link|search>    play or search YouTube
+  app <name>               open an app;  apps  lists them
+  input [n]                switch input
+  remote                   a remote in this terminal
+  cast <file|dir|url>      play videos on the TV
 
-  beam version | --version    installed Beam version
-  beam setup [ip]             find the TVs and speakers on the network, pair, name and save them
-  beam tvs | speakers         what's set up (* marks the TV commands go to)
-  beam use <tv>               make this the TV commands go to
-  beam link <speaker|none>    send the current TV's volume and mute to this speaker
-  beam forget <tv>            remove a TV, its pairing key and its sleep timer
-  beam discover [--json]      just list the TVs and speakers found on the network
-  beam adapters [--json]      the HDMI-CEC adapters on this computer (Linux): what a TV it's
-                              plugged into is controlled through
-  beam status [--json]        TV power/app/volume + speaker volume (--json: for the bar widget)
-  beam doctor [--json]        check the whole setup and say what to fix (changes nothing)
-  beam logs [-f] [-n N] [--component NAME] [--level LEVEL]
-                              what Beam did and why it failed, from the bar, the remotes, the
-                              Mac app and AI apps too (~/.local/state/beam/beam.log)
-  beam logs --bundle [FILE] [--keep-ips]
-                              the log for a bug report, with your home, user name, addresses
-                              (IPv4 kept with --keep-ips), host names and TV names taken out
-  beam logs --debug-on|--debug-off
-                              DEBUG lines in the log, kept on (or BEAM_DEBUG=1 for one command)
-  beam on | off               turn the TV on (Wake-on-LAN where it needs it) or off
-  beam tv <args>              the remote: on, off, key, app, input, youtube, ... (beam tv --help)
-  beam tv off --in <time>     a sleep timer: turn the TV off in 90s, 45m, 1h30m or N minutes,
-                              even after the terminal closes (a new one replaces it)
-  beam tv off --cancel        stop the TV's sleep timer
-  beam youtube <url|id>       play a YouTube video on the TV (--stdin: the link on stdin)
-  beam youtube search [--on-tv] <query>
-                              search YouTube: one JSON line per video (any TV, or none), or
-                              with --on-tv, in the TV's own YouTube app, its results filling
-                              the screen to pick with the arrows (LG); --stdin takes the search
-                              from stdin
-  beam apps [--json] [--refresh]
-                              your favourite apps (apps in config.toml) and which of them this TV can open
-  beam apps --all [--json]    the apps on the TV (--json: [{"id", "title"}]; Android TV: with network debugging)
-  beam app [<name|id>] [--params JSON]
-                              open an app on the TV (beam app netflix); on LG, with no name,
-                              list the TV's apps
-  beam close [--home] <app>   close an app; when it was on screen, go back to what was on
-                              before beam opened it (--home: stay on the Home screen)
-  beam input [<n|name>]       list the TV's inputs, or switch to one (beam input 2: HDMI 2)
-  beam key <key>...           press remote keys: up, down, left, right, enter, back, home, ...
-  beam notify <message>       show a message on the TV (LG)
-  beam open <url>             open a link in the TV's web browser (--stdin: the link on stdin)
-  beam type [--enter] <text>  type into the TV's on-screen keyboard (a search box, say);
-                              --enter presses Enter after; --stdin takes the text from stdin
-  beam gridtype [--replace] <text>
-                              type on Plex's, Prime Video's or Shahid's own letter grid, their
-                              search open (LG); --replace clears their search box first
-  beam play | pause | stop | ff | rew
-                              the TV's media keys
-  beam shot [file|-]          a screenshot of the TV (PNG, or JPEG for a .jpg; default
-                              ~/Pictures/tv-<time>.png; - writes a PNG to stdout)
-  beam peek [secs]            watch the TV's screen in a window (mpv), a new frame every
-                              secs (default 1); protected video (Netflix, live TV) is black
-  beam pair                   pair with the TV again (accept the prompt on the TV)
-  beam sonos <command>        Sonos control: volume [N], relative_volume N, mute [on|off],
-                              playback; with soco-cli installed, any of its commands too
-  beam vol [N|up|down]        volume: the TV's own, or the speaker linked to it
-                              (Sonos, Denon/Marantz HEOS or Yamaha MusicCast)
-  beam mute | unmute
-  beam remote                 a remote in this terminal: arrows, OK, back, home, volume,
-                              typing where the TV takes it, and on LG its pointer (q quits)
-  beam pipe                   one connection driven from stdin, for the bar widget: keys,
-                              pointer and text in, what changes on the TV out as JSON lines
-  beam cast <file|dir|url>... play videos on the TV, with subtitles, in a queue that resumes
-                              (--stdin: one a line on stdin, kept out of the process list)
-  beam cast pause|resume|toggle|next|prev|jump <n>|restart|stop|status|quit|...
-                              control what's being cast and its queue (all: beam cast --help)
-  beam cast --library <id>... play from a Jellyfin or Plex library (ids from beam library)
-  beam cast <file|url> --to A,B | --all
-                              one video on several TVs at once, or on every TV, of any make;
-                              pause, seek, stop then go to all of them, and resync lines them up
-  beam seek <secs|M:SS|H:MM:SS>
-                              jump to a point in what's being cast
-  beam videos                 recent videos to cast, as JSON (for the bar widget)
-  beam gui                    open the caster window (library, queue, links)
-  beam library add <jellyfin|plex> <url>
-                              set up a Jellyfin or Plex server to cast from (signs in once)
-  beam library search <query> [--json]
-                              find movies and episodes there, to play with beam cast --library
-  beam library recent [--json]  what was added last; beam library list, remove <name>
-  beam screen [on|off|toggle|extend|mirror|audio|headless|status|setup|pair]
-                              an LG or Android TV as a wireless 4K extra screen, or mirroring
-                              this one (Sunshine + Moonlight)
-  beam screen setup           the screen's one-time setup, guided: checks each piece, says
-                              what's next, pairs (beam screen pair: type the TV's PIN here)
-  beam headless [on|off|toggle]
-                              toggle just the virtual Hyprland `TV` monitor
-  beam devmode [renew|status|fetch|set <tok>|gui]
-                              LG Developer Mode session renewal & webOS Dev Manager
-  beam wait-tv [secs]         wait until the TV answers (default 40s)
-  beam firewall [remove]      let the TV reach this machine for casting (asks for sudo)
-  beam <scene>                run ~/.config/beam/scenes/<scene> (one beam command per line)
-  beam scenes                 list scenes
-  beam mpris                  show TV playback and casting as a media player (MPRIS), so
-                              media keys and the desktop's player widget control the TV
-  beam menu [install|remove]  add a TV submenu to the Omarchy menu (Super+Space)
-  beam web [--port N] [--host ADDR] [--new-token]
-                              a remote for phones and tablets on your network: prints a
-                              private link (and a QR code with qrencode); Ctrl+C stops it
-  beam mcp                    an MCP server on stdin/stdout, so AI apps (Claude Desktop,
-                              Cursor, VS Code, ...) can control the TV; the app starts it
+Your TVs and speakers
+  setup                    find, pair and name your TVs and speakers
+  tvs | speakers           what's set up;  use <tv>  picks the default
+  status                   what the TV is doing
+  doctor                   check the setup and say what to fix
 
-Settings: ~/.config/beam/config.toml (TOML; `beam setup` writes the TV and speaker tables):
-  default = "living_room"
-  apps = ["Netflix", "YouTube", "Shahid", "Plex"]
-  [tv.living_room]
-  kind = "lg"
-  host = "<ip>"
-  speaker = "arc"
-  [speaker.arc]
-  kind = "sonos"
-  host = "<ip>"
-  beam settings migrate [--print]  convert the former plain config (v0.11.0 only)
-Pairing keys are in ~/.config/beam/keys/, readable only by you.
+More
+  screen     the TV as a wireless extra screen
+  library    cast from Jellyfin or Plex
+  scenes     run several commands at once
+  web        a remote for your phone
+  mcp        let AI apps control the TV
+  logs       what Beam did, for bug reports
+
+Pick a TV for one command:  beam bedroom off   (or -t bedroom)
+
+beam help <command>   details and options for one command
+beam help all         every command, including advanced ones
+beam help config      the config file
