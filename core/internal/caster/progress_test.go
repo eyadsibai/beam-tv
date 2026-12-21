@@ -246,3 +246,48 @@ func TestStatusGoesOnWhileTheTVIsSlowToAnswer(t *testing.T) {
 		t.Errorf("paused: %s at %g", k.state, got)
 	}
 }
+
+// A TV whose clock runs while it says TRANSITIONING plays from where it said it was when asked:
+// halfway through a slow answer, as for a PLAYING, not from before it was asked (#629).
+func TestATransitioningTVsClockIsReadHalfwayThroughItsAnswer(t *testing.T) {
+	k := newTable(t)
+	k.do("play", on("192.0.2.1"), k.film("a.mp4"))
+	k.settle()
+	tv := k.tvs["192.0.2.1"]
+	tv.say = looked{state: "TRANSITIONING"}
+	tv.slow = 2 * time.Second
+	for at := 0.0; k.state != "playing"; at++ {
+		if at > 3 {
+			t.Fatalf("never played: %s", k.state)
+		}
+		tv.at = at
+		k.after(time.Second)
+	}
+	// It said 2, and took 2 s to: it was at 2 a second ago
+	st := k.Status()
+	if got := number(st.as(k.clock).Get("position")); got != 3 {
+		t.Errorf("at %g as it plays, not 3", got)
+	}
+}
+
+// A TV that says it has paused, while the caster still waits for the load to settle, stands
+// still in status: where it was isn't run on (#629).
+func TestAPauseInTheLoadGraceStandsStill(t *testing.T) {
+	k := newTable(t)
+	k.do("play", on("192.0.2.1"), k.film("a.mp4"))
+	k.settle()
+	tv := k.tvs["192.0.2.1"]
+	tv.say = looked{state: "PLAYING"}
+	k.after(time.Second)
+	tv.at = 1
+	k.after(time.Second)
+	if st := k.Status(); k.state != "playing" || st.runs.IsZero() || !k.clock.Before(k.graceEnd) {
+		t.Fatalf("not playing on in the load grace: %s, from %v, grace to %v at %v", k.state, st.runs, k.graceEnd, k.clock)
+	}
+	tv.say.state = "PAUSED_PLAYBACK"
+	k.after(time.Second)
+	st := k.Status()
+	if now, later := number(st.as(k.clock).Get("position")), number(st.as(k.clock.Add(3*time.Second)).Get("position")); later != now {
+		t.Errorf("paused at %g, yet status went on to %g", now, later)
+	}
+}

@@ -833,8 +833,8 @@ func (p *queuePlayer) Poll() {
 		p.tick()
 	}
 	l := p.tv.screen.look()
-	if l.state == "?" || l.state == "STOPPED" || l.state == "NO_MEDIA_PRESENT" {
-		p.runsFrom = time.Time{}
+	if l.state == "?" || l.state == "STOPPED" || l.state == "NO_MEDIA_PRESENT" || l.state == "PAUSED_PLAYBACK" {
+		p.runsFrom = time.Time{} // (a pause the load grace defers stands still too)
 	}
 	if l.state == "?" {
 		p.clock.sameSince = time.Time{}
@@ -932,7 +932,11 @@ func (p *queuePlayer) pollStart(l looked) {
 		at, known, _ = p.tv.screen.place()
 		read = halfway(looked, p.now())
 	}
-	plays := p.clock.news(l, at, known, p.tv.lg, looked, since) || p.clock.movesOn(p.tv.screen, l)
+	plays := p.clock.news(l, at, known, p.tv.lg, looked, since)
+	if !plays && loading(l.state) { // movesOn asks where it is: halfway through its answer, too
+		plays = p.clock.movesOn(p.tv.screen, l)
+		read = halfway(looked, p.now())
+	}
 	if p.server.Debug {
 		p.clock.note(l, p.log)
 	}
