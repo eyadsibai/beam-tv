@@ -34,6 +34,7 @@ func TestMain(m *testing.M) {
 		os.Setenv(k, dir)
 	}
 	os.Unsetenv("DBUS_SESSION_BUS_ADDRESS")
+	os.Setenv("BEAM_NO_DISCOVERY", "1")
 	code := m.Run()
 	os.RemoveAll(dir)
 	os.Exit(code)

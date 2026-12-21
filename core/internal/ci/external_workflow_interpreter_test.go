@@ -11,6 +11,7 @@ import (
 func TestExternalWorkflowMocksUseResolvedBash(t *testing.T) {
 	for _, file := range []string{
 		"android_adb_workflow_test.go",
+		"release_review_test.go",
 		"vivid_bus_workflow_test.go",
 		"vivid_workflow_test.go",
 	} {
