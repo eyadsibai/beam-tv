@@ -50,22 +50,27 @@ func LegacyPendingAt(path string) error {
 func LegacyPending() error { return requireTOML() }
 
 func legacySecretName(key string) bool {
-	upper := strings.ToUpper(key)
-	for _, part := range []string{"TOKEN", "PASSWORD", "PASSWD", "PASSPHRASE", "SECRET", "KEY", "CREDENTIAL", "PWD", "AUTH", "SIG", "SSH_PASS", "BEARER"} {
-		if strings.Contains(upper, part) {
+	for _, word := range strings.FieldsFunc(strings.ToUpper(key), func(r rune) bool { return r == '_' || r == '-' }) {
+		switch word {
+		case "TOKEN", "PASSWORD", "PASSWD", "PASSPHRASE", "SECRET", "KEY", "APIKEY", "CREDENTIAL", "CREDENTIALS", "PWD", "AUTH", "AUTHORIZATION", "SIG", "SIGNATURE", "PASS", "BEARER", "PIN", "COOKIE":
 			return true
 		}
 	}
-	return upper == "PIN" || upper == "PASS" || upper == "COOKIE" || strings.HasSuffix(upper, "_PIN")
+	return false
 }
 
 func legacySecret(key, value string) bool {
-	if legacySecretName(key) {
+	// A named entry's suffix is the user's device or library name. Check
+	// its fields and values, including URLs, without treating the name as a secret key.
+	if _, named := namedPath(key); !named && legacySecretName(key) {
 		return true
 	}
 	for _, word := range strings.Fields(value) {
-		if name, _, ok := strings.Cut(word, "="); ok && legacySecretName(name) {
-			return true
+		if name, fieldValue, ok := strings.Cut(word, "="); ok && !strings.Contains(name, "://") && !strings.HasPrefix(name, "//") {
+			if legacySecretName(name) {
+				return true
+			}
+			word = fieldValue
 		}
 		u, err := url.Parse(word)
 		if err != nil {
@@ -80,13 +85,15 @@ func legacySecret(key, value string) bool {
 		if u.User != nil {
 			return true
 		}
-		query, err := url.ParseQuery(u.RawQuery)
-		if err != nil {
-			return true
-		}
-		for k := range query {
-			if legacySecretName(k) {
+		for _, encoded := range []string{u.RawQuery, u.EscapedFragment()} {
+			params, err := url.ParseQuery(encoded)
+			if err != nil {
 				return true
+			}
+			for k := range params {
+				if legacySecretName(k) {
+					return true
+				}
 			}
 		}
 	}
@@ -103,6 +110,9 @@ func convertLegacy(path, text string) (string, []string, error) {
 	for i, line := range linesAsRead(text) {
 		key, uses, ok := plainLine(line)
 		if !ok || len(uses) > 0 {
+			if _, err := parseTOML(path, text); err == nil {
+				return "", nil, NotPlain{path, i + 1, "this looks like TOML: save it as config.toml"}
+			}
 			return "", nil, NotPlain{path, i + 1, "write the setting as a plain value before migrating"}
 		}
 		if key == "" {
@@ -146,13 +156,6 @@ func convertLegacy(path, text string) (string, []string, error) {
 			if record.Has("name") {
 				return fail("ambiguous named entry")
 			}
-			if parent[0] == "tv" {
-				for _, field := range []string{"speaker", "sonos", "adbport"} {
-					if record.Has(field) && record.Value(field) == "" {
-						return fail("cannot safely convert empty " + field + "; review the learned value before migrating")
-					}
-				}
-			}
 			if record.Has("sonos") {
 				if record.Value("speaker") == "" {
 					record.Set("speaker", record.Value("sonos"))
@@ -160,8 +163,16 @@ func convertLegacy(path, text string) (string, []string, error) {
 				record.Delete("sonos")
 			}
 			for _, k := range record.Keys() {
-				if record.Value(k) == "" && fieldKind(parent[0], k) != "string" {
-					record.Delete(k)
+				if record.Value(k) != "" {
+					continue
+				}
+				switch fieldKind(parent[0], k) {
+				case "port":
+					return fail("cannot safely convert empty " + k)
+				case "cec-address":
+					// An explicitly empty legacy addr selects CEC's default (0),
+					// masking any learned address. Retain that meaning in TOML.
+					record.Set(k, "0")
 				}
 			}
 			next, err := checkedTOMLRecord(result, parent, NewDict(), record, false)

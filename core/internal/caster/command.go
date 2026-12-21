@@ -37,7 +37,7 @@ type command struct {
 	library        Library // nil while Beam's media libraries aren't in Go
 	client         *client
 	stateDir       string
-	warned         map[string]bool // the TVs whose cast= was warned about
+	warned         map[string]bool // the TVs whose cast field was warned about
 }
 
 // Main runs cast with its arguments (without the program name) and returns the exit code. play
@@ -484,7 +484,7 @@ func tvLine(name string) *config.Dict {
 }
 
 // via is how a TV is sent its videos: "chromecast" for a Google Cast device, and an Android or
-// Google TV whose line has cast= (Chromecast built-in); else "dlna".
+// Google TV with a cast field (Chromecast built-in); else "dlna".
 func (c *command) via(name string) string {
 	tv := tvLine(name)
 	if tv == nil {
@@ -503,7 +503,7 @@ func (c *command) via(name string) string {
 		if name == "" {
 			name = "the TV"
 		}
-		fmt.Fprintf(c.stderr, "cast: ignoring cast= on %s (%s): only an androidtv line takes it\n", name, kind)
+		fmt.Fprintf(c.stderr, "cast: ignoring the cast field on %s (%s): only androidtv takes it\n", name, kind)
 	}
 	return "dlna"
 }

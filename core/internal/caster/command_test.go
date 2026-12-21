@@ -27,6 +27,24 @@ const (
 	helpWas = "owns the TV; any command starts it, and one that\nstarts playing moves it"
 )
 
+func TestViaWarnsAboutNativeCastField(t *testing.T) {
+	h := newHome(t)
+	t.Setenv("HOME", h.dir)
+	t.Setenv("XDG_CONFIG_HOME", h.path("config"))
+	t.Setenv("XDG_STATE_HOME", h.path("state"))
+	t.Setenv("BEAM_NO_DISCOVERY", "1")
+	t.Setenv("BEAM_TV", "")
+	h.write("config/beam/config.toml", "[tv.living]\nkind = 'lg'\nhost = '127.0.0.1'\ncast = 'fixture-id'\n", 0o600)
+	var stderr bytes.Buffer
+	c := &command{stderr: &stderr}
+	if got := c.via("living"); got != "dlna" {
+		t.Errorf("transport = %s, want dlna", got)
+	}
+	if want := "cast: ignoring the cast field on living (lg): only androidtv takes it\n"; stderr.String() != want {
+		t.Errorf("warning = %q, want %q", stderr.String(), want)
+	}
+}
+
 // TestWordsAsThePythonCast: what cast says by itself, with no service to ask, is the Python one's
 // to the letter, but for that paragraph of the help. Its words are in testdata/python-words.json,
 // one for each check below in turn, the test's folder written <dir>: they were taken from it while
@@ -71,6 +89,7 @@ func TestWordsAsThePythonCast(t *testing.T) {
 				t.Errorf("cast %q: the help doesn't describe when the service starts:\n%s", args, got)
 			}
 			got = strings.Replace(got, helpNow, helpWas, 1)
+			want = strings.Replace(want, "or its line says cast=", "or its TV table has a cast field", 1)
 			want = strings.Replace(want, "cast seek <secs|H:MM:SS|+N|-N>  jump", "cast seek <secs|M:SS|H:MM:SS|+N|-N>\n                                  jump", 1)
 		}
 		if got != want {

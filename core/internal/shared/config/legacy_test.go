@@ -12,6 +12,50 @@ import (
 	"time"
 )
 
+func TestLegacyOrdinaryNamesAreNotSecrets(t *testing.T) {
+	tomlHome(t)
+	for _, tc := range []struct{ old, key, field, want string }{
+		{"BEAM_TV_signage='lg 127.0.0.1'", "BEAM_TV_signage", "host", "127.0.0.1"},
+		{"BEAM_TV_design='lg 127.0.0.1'", "BEAM_TV_design", "host", "127.0.0.1"},
+		{"BEAM_TV_hockey='lg 127.0.0.1'", "BEAM_TV_hockey", "host", "127.0.0.1"},
+		{"BEAM_SPEAKER_monkey='heos 127.0.0.1'", "BEAM_SPEAKER_monkey", "host", "127.0.0.1"},
+		{"BEAM_SONOS_keystone=127.0.0.1", "BEAM_SPEAKER_keystone", "host", "127.0.0.1"},
+		{"BEAM_LIBRARY_keynotes='plex http://127.0.0.1'", "BEAM_LIBRARY_keynotes", "url", "http://127.0.0.1"},
+		{"BEAM_LIBRARY_authors='plex http://127.0.0.1'", "BEAM_LIBRARY_authors", "url", "http://127.0.0.1"},
+		{"BEAM_TV_api_key='lg 127.0.0.1'", "BEAM_TV_api_key", "host", "127.0.0.1"},
+		{"BEAM_LIBRARY_access_token='plex http://127.0.0.1'", "BEAM_LIBRARY_access_token", "url", "http://127.0.0.1"},
+		{"BEAM_LIBRARY_movies='plex http://127.0.0.1/?keyword=films'", "BEAM_LIBRARY_movies", "url", "http://127.0.0.1/?keyword=films"},
+		{"BEAM_LIBRARY_movies='plex http://127.0.0.1/?author=writer'", "BEAM_LIBRARY_movies", "url", "http://127.0.0.1/?author=writer"},
+		{"BEAM_LIBRARY_movies='plex http://127.0.0.1/?design=blue'", "BEAM_LIBRARY_movies", "url", "http://127.0.0.1/?design=blue"},
+	} {
+		t.Run(tc.old, func(t *testing.T) {
+			text, _, err := convertLegacy(legacyFile(), tc.old+"\n")
+			if err != nil {
+				t.Fatal(err)
+			}
+			settings, err := parseTOML(ConfigFile(), text)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !settings.Has(tc.key) || settings.Record(tc.key).Value(tc.field) != tc.want {
+				t.Errorf("conversion changed the record: %s", text)
+			}
+		})
+	}
+	for _, name := range []string{"XAUTHORITY", "GNOME_KEYRING_CONTROL", "KEYBOARD_LAYOUT", "MONKEY", "SIGNAL_LEVEL"} {
+		t.Run(name, func(t *testing.T) {
+			text, _, err := convertLegacy(legacyFile(), name+"=fixture-value\n")
+			if err != nil {
+				t.Fatal(err)
+			}
+			settings, err := parseTOML(ConfigFile(), text)
+			if err != nil || settings.Value(name) != "fixture-value" {
+				t.Fatalf("extension setting lost: %v, %s", err, text)
+			}
+		})
+	}
+}
+
 func TestLegacySecretsInNamedFieldsAreRefused(t *testing.T) {
 	tomlHome(t)
 	for _, text := range []string{
@@ -24,6 +68,12 @@ func TestLegacySecretsInNamedFieldsAreRefused(t *testing.T) {
 		"BEAM_LIBRARY_movies='plex http://127.0.0.1:32400/?auth=fixture-value'\n",
 		"BEAM_LIBRARY_movies='plex http://127.0.0.1:32400/?sig=fixture-value&exp=1'\n",
 		"BEAM_TV_desk='cec auto pin=fixture-value'\n",
+		"BEAM_TV_hockey='cec auto client_key=fixture-value'\n",
+		"BEAM_TV_hockey='cec auto plugin:private_KEY=fixture-value'\n",
+		"BEAM_TV_hockey='cec auto endpoint=http://127.0.0.1/?api-key=fixture-value'\n",
+		"BEAM_LIBRARY_authors='plex http://127.0.0.1/#access_token=fixture-value'\n",
+		"BEAM_LIBRARY_movies='plex http://127.0.0.1/?authorization=fixture-value'\n",
+		"BEAM_LIBRARY_movies='plex http://127.0.0.1/?signature=fixture-value'\n",
 		"BEAM_LIBRARY_movies='plex http://127.0.0.1:32400/?foo=x&token=fixture-value;other=x'\n",
 	} {
 		result, _, err := convertLegacy(legacyFile(), text)
@@ -315,24 +365,80 @@ LGTV_DEBUG=1
 }
 
 func TestLegacyEmptyTVFieldsMustNotReactivateLearned(t *testing.T) {
-	tomlHome(t)
-	write(t, LearnedFile(), "BEAM_TV_desk='androidtv 127.0.0.1 speaker=arc adbport=5555'\n")
-	for _, field := range []string{"speaker", "sonos", "adbport"} {
-		t.Run(field, func(t *testing.T) {
-			write(t, legacyFile(), "# old settings\nBEAM_TV_desk='androidtv 127.0.0.1 "+field+"='\n")
+	for _, tc := range []struct{ field, kind, learned, newField, want string }{
+		{"speaker", "lg", "sonos=arc", "speaker", ""},
+		{"sonos", "lg", "speaker=arc", "speaker", ""},
+		{"adb", "androidtv", "adb=1", "adb", "0"},
+		{"sdb", "samsung", "sdb=1", "sdb", "0"},
+		{"addr", "cec", "addr=4", "addr", "0"},
+	} {
+		t.Run(tc.field, func(t *testing.T) {
+			tomlHome(t)
+			old := "BEAM_TV_desk='" + tc.kind + " 127.0.0.1 " + tc.field + "='\n"
+			learned := "BEAM_TV_desk='" + tc.kind + " 127.0.0.1 " + tc.learned + "'\n"
+			write(t, legacyFile(), old)
+			write(t, LearnedFile(), learned)
 			var printed strings.Builder
-			err := MigrateLegacy(true, &printed, io.Discard)
-			want := legacyFile() + ":2: cannot safely convert empty " + field + "; review the learned value before migrating: BEAM_TV_desk"
-			if err == nil || err.Error() != want || printed.Len() != 0 {
-				t.Fatalf("want %q and no output, got %v, %q", want, err, printed.String())
-			}
-			if err := MigrateLegacy(false, io.Discard, io.Discard); err == nil || err.Error() != want {
-				t.Fatalf("conversion should refuse: %v", err)
+			if err := MigrateLegacy(true, &printed, io.Discard); err != nil {
+				t.Fatal(err)
 			}
 			if exists(ConfigFile()) {
-				t.Fatal("converter created a file that could reactivate a learned value")
+				t.Fatal("print created config.toml")
+			}
+			if err := MigrateLegacy(false, io.Discard, io.Discard); err != nil {
+				t.Fatal(err)
+			}
+			if read(t, ConfigFile()) != printed.String() || read(t, legacyFile()) != old || read(t, LearnedFile()) != learned {
+				t.Fatal("conversion changed source files or produced different TOML")
+			}
+			settings, err := Settings()
+			if err != nil {
+				t.Fatal(err)
+			}
+			tv := settings.Record("BEAM_TV_desk")
+			if !tv.Has(tc.newField) || tv.Value(tc.newField) != tc.want || (tc.newField == "speaker" && LinkedSpeaker(tv) != "") {
+				t.Errorf("empty %s failed to mask learned setting: %s", tc.field, FormatTV(tv))
 			}
 		})
+	}
+}
+
+func TestLegacyEmptyPortsAreRefusedByName(t *testing.T) {
+	for _, tc := range []struct{ key, device, field string }{
+		{"BEAM_TV_desk", "androidtv", "adbport"},
+		{"BEAM_TV_desk", "androidtv", "api_port"},
+		{"BEAM_TV_desk", "androidtv", "pair_port"},
+		{"BEAM_SPEAKER_den", "heos", "port"},
+	} {
+		t.Run(tc.field, func(t *testing.T) {
+			tomlHome(t)
+			old := "# old settings\n" + tc.key + "='" + tc.device + " 127.0.0.1 " + tc.field + "='\n"
+			write(t, legacyFile(), old)
+			want := legacyFile() + ":2: cannot safely convert empty " + tc.field + ": " + tc.key
+			for _, print := range []bool{true, false} {
+				var out strings.Builder
+				if err := MigrateLegacy(print, &out, io.Discard); err == nil || err.Error() != want || out.Len() != 0 {
+					t.Fatalf("want %q and no output, got %v, %q", want, err, out.String())
+				}
+				if exists(ConfigFile()) || read(t, legacyFile()) != old {
+					t.Fatal("failed conversion published or changed settings")
+				}
+			}
+		})
+	}
+}
+
+func TestLegacyTOMLInOldFileGivesPlacementHint(t *testing.T) {
+	tomlHome(t)
+	old := "default = 'desk'\n[tv.desk]\nkind = 'cec'\nhost = 'auto'\n"
+	write(t, legacyFile(), old)
+	var out strings.Builder
+	want := legacyFile() + ":1: this looks like TOML: save it as config.toml"
+	if err := MigrateLegacy(true, &out, io.Discard); err == nil || err.Error() != want || out.Len() != 0 {
+		t.Fatalf("want %q and no output, got %v, %q", want, err, out.String())
+	}
+	if exists(ConfigFile()) || read(t, legacyFile()) != old {
+		t.Fatal("converter changed the source or created a destination")
 	}
 }
 

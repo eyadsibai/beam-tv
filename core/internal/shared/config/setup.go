@@ -95,10 +95,10 @@ func AddSpeaker(name, kind, host string) error {
 
 var castID = regexp.MustCompile(`^[A-Za-z0-9-]{1,64}$`)
 
-// SetCast notes a TV's Google Cast id (cast=).
+// SetCast notes a TV's Google Cast ID (cast field).
 func SetCast(tvName, id string) error {
 	if !castID.MatchString(id) {
-		return fmt.Errorf("cast= takes letters, digits and -, not %q", id)
+		return fmt.Errorf("cast field takes letters, digits and -, not %q", id)
 	}
 	_, err := changeTV(tvName, func(c *change, name string, s *Dict) error {
 		_, all := TVs(s)
@@ -112,7 +112,7 @@ func SetCast(tvName, id string) error {
 				return err
 			}
 			if conf.Record(TVPrefix + name).Has("cast") { // it would win over the one saved
-				return readOnly("sets cast= for " + name)
+				return readOnly("sets the cast field for " + name)
 			}
 		}
 		tv.Set("cast", id)

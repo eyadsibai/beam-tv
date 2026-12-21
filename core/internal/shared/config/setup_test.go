@@ -45,6 +45,24 @@ func TestAddTV(t *testing.T) {
 	}
 }
 
+func TestSetCastUsesNativeFieldName(t *testing.T) {
+	sandbox(t)
+	if err := SetCast("den", "a b"); err == nil || err.Error() != "cast field takes letters, digits and -, not \"a b\"" {
+		t.Errorf("invalid cast field: %v", err)
+	}
+	if os.Geteuid() == 0 {
+		t.Skip("root can write read-only files")
+	}
+	write(t, ConfigFile(), "[tv.den]\nkind = 'androidtv'\nhost = '127.0.0.1'\ncast = 'old'\n")
+	if err := os.Chmod(ConfigFile(), 0o400); err != nil {
+		t.Fatal(err)
+	}
+	var ro ReadOnlyConfig
+	if err := SetCast("den", "new"); !errors.As(err, &ro) || !strings.Contains(err.Error(), "sets the cast field for den") {
+		t.Errorf("read-only cast field: %v", err)
+	}
+}
+
 // What was saved stays with a TV that's the same one, as far as can be told.
 func TestNewTVOverAnother(t *testing.T) {
 	for _, c := range []struct{ old, kind, want string }{

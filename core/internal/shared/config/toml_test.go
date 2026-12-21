@@ -276,7 +276,7 @@ func TestTOMLTypedInlineSettingEditIsUnsafe(t *testing.T) {
 	write(t, ConfigFile(), before)
 	err := saveSetting("BEAM_LOG_DEBUG", "1")
 	var unsafe Unsafe
-	if !errors.As(err, &unsafe) || unsafe.Why != "cannot safely edit BEAM_LOG_DEBUG" {
+	if !errors.As(err, &unsafe) || unsafe.Why != "cannot safely edit log.debug" {
 		t.Fatalf("want Unsafe for inline settings, got %v", err)
 	}
 	if got := read(t, ConfigFile()); got != before {
