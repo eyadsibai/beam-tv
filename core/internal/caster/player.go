@@ -870,7 +870,9 @@ func (p *queuePlayer) Poll() {
 		p.tick()
 	}
 	l := p.tv.screen.look()
-	if l.state == "?" || l.state == "STOPPED" || l.state == "NO_MEDIA_PRESENT" || l.state == "PAUSED_PLAYBACK" {
+	switch {
+	case l.state == "?" && !p.stand.IsZero(): // as an LG's clock stands, status counts on still (#636)
+	case l.state == "?" || l.state == "STOPPED" || l.state == "NO_MEDIA_PRESENT" || l.state == "PAUSED_PLAYBACK":
 		p.runsFrom = time.Time{} // (a pause the load grace defers stands still too)
 	}
 	if l.state == "?" {

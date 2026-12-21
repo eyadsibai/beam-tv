@@ -327,9 +327,10 @@ func TestNavigationGoesFromWhereStatusSays(t *testing.T) {
 // An LG that has played a video before loads it again another way (#636): it says STOPPED, then
 // PLAYING at once, and its clock says 0:00 for some 7 s as it plays. Cast status counts on from
 // when it first said PLAYING, up to stillPlaying+8 s, until its clock moves: then it goes by the
-// TV's again. A seek by so much goes from there too, and a pause stands where status said.
+// TV's again. A look it doesn't answer doesn't stop it; a seek by so much goes from there, and a
+// pause stands where status said.
 func TestAnLGsStandingClockAfterALoadRunsOn(t *testing.T) {
-	for _, tc := range []string{"its clock moves", "its clock stands too long", "a seek", "a pause"} {
+	for _, tc := range []string{"its clock moves", "its clock stands too long", "a seek", "a pause", "a look with no answer"} {
 		t.Run(tc, func(t *testing.T) {
 			k := newTable(t)
 			k.finder.kind = func(string) string { return "lg" }
@@ -351,6 +352,9 @@ func TestAnLGsStandingClockAfterALoadRunsOn(t *testing.T) {
 			for s := 1.0; s <= 12; s++ {
 				if tc == "its clock moves" && s >= 8 {
 					tv.at = s - 1 // what it says goes, though status said 8
+				}
+				if tc == "a look with no answer" {
+					tv.say.state = map[bool]string{true: "?", false: "PLAYING"}[s == 5]
 				}
 				k.after(time.Second)
 				switch {
@@ -378,6 +382,9 @@ func TestAnLGsStandingClockAfterALoadRunsOn(t *testing.T) {
 				}
 				if got := position(); k.state != "playing" || got != want {
 					t.Errorf("%g s after the TV first said PLAYING, at 0:00 (%g): %s at %g, want %g", s, tv.at, k.state, got, want)
+				}
+				if tc == "a look with no answer" && s == 6 {
+					return
 				}
 			}
 		})
