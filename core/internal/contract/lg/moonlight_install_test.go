@@ -19,6 +19,7 @@ import (
 
 const moonlightID = "com.limelight.webos"
 const moonlightPackage = "test moonlight ipk"
+const moonlightFile = "com.limelight.webos_1.6.36_arm.ipk"
 
 func moonlightSSH(args []string) int {
 	if len(args) < 2 {
@@ -58,8 +59,8 @@ func moonlightRepo(t *testing.T, h *home, mode string) *home {
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/manifest.json":
-			fmt.Fprintf(w, `{"id":%q,"version":"1.6.36","ipkUrl":"moonlight.ipk","ipkHash":{"sha256":"%x"}}`, moonlightID, digest)
-		case "/moonlight.ipk":
+			fmt.Fprintf(w, `{"id":%q,"version":"1.6.36","ipkUrl":%q,"ipkHash":{"sha256":"%x"}}`, moonlightID, moonlightFile, digest)
+		case "/" + moonlightFile:
 			switch mode {
 			case "download":
 				http.Error(w, "unavailable", 503)
@@ -163,7 +164,7 @@ func TestMoonlightInstallReconcilesLostReply(t *testing.T) {
 	}
 	state := h.state().MoonlightInstall
 	if state == nil || state.Uploads != 1 || state.Installs != 1 || state.Cleanups != 1 || state.StagedBytes != 0 {
-		t.Errorf("lost reply caused unexpected effects: %+v", state)
+		t.Fatalf("lost reply caused unexpected effects: %+v", state)
 	}
 	h.sim.Set(to{"devmode_install_mode": "refused"})
 	r = h.Beam("devmode", "install", "moonlight")
@@ -187,5 +188,19 @@ func TestMoonlightInstallInterrupted(t *testing.T) {
 	r := p.Wait()
 	if state := h.state().MoonlightInstall; state == nil || state.StagedBytes != 0 || state.Cleanups != 1 {
 		t.Errorf("interrupted install left a staged package: %+v; stdout %q stderr %q", state, r.Out, r.Err)
+	}
+}
+
+func TestMoonlightInstallNeedsAuthorizedSSHKey(t *testing.T) {
+	h := newTV(t)
+	h.ForbidTools("ssh")
+	r := h.Beam("devmode", "install", "moonlight")
+	if r.Code != 1 || !strings.Contains(r.Err, "authorize a Developer Mode SSH key") ||
+		!strings.Contains(r.Err, "novacom-devices.json") || strings.Contains(r.Err, "devmode set") ||
+		strings.Contains(r.Err, "devmode gui") {
+		t.Errorf("missing connection should explain the authorized SSH requirement: %d %q %q", r.Code, r.Out, r.Err)
+	}
+	if state := h.state().MoonlightInstall; state != nil {
+		t.Errorf("missing SSH connection changed the TV: %+v", state)
 	}
 }

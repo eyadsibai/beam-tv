@@ -131,26 +131,12 @@ func downloadMoonlight(ctx context.Context, out io.Writer, test bool) ([]byte, e
 	if err != nil {
 		return nil, err
 	}
-	if !test && fmt.Sprintf("%x", sha256.Sum256(data)) != moonlightManifestSHA {
-		return nil, errors.New("Moonlight manifest checksum mismatch")
-	}
-	var m moonlightManifest
-	if err := json.Unmarshal(data, &m); err != nil || m.ID != moonlightID || m.Version != moonlightVersion {
-		return nil, errors.New("unexpected Moonlight release manifest")
-	}
-	if test {
-		if m.IPKURL != "moonlight.ipk" {
-			return nil, errors.New("unexpected test package name")
-		}
-	} else if m.IPKURL != moonlightIPK {
-		return nil, errors.New("unexpected Moonlight package name")
-	}
-	hash, err := hex.DecodeString(m.IPKHash.SHA256)
-	if err != nil || len(hash) != sha256.Size {
-		return nil, errors.New("Moonlight manifest has no valid SHA-256 checksum")
+	name, hash, err := verifyMoonlightManifest(data, test)
+	if err != nil {
+		return nil, err
 	}
 	fmt.Fprintln(out, "Downloading Moonlight's package over HTTPS...")
-	pkg, err := read(manifestURL.ResolveReference(&url.URL{Path: m.IPKURL}), 16*1024*1024)
+	pkg, err := read(manifestURL.ResolveReference(&url.URL{Path: name}), 16*1024*1024)
 	if err != nil {
 		return nil, err
 	}
@@ -160,6 +146,26 @@ func downloadMoonlight(ctx context.Context, out io.Writer, test bool) ([]byte, e
 	}
 	fmt.Fprintln(out, "Moonlight package SHA-256 verified.")
 	return pkg, nil
+}
+
+// Verify the published digest and expected identity before allowing the
+// release manifest to choose the package's file and checksum.
+func verifyMoonlightManifest(data []byte, test bool) (string, []byte, error) {
+	if !test && fmt.Sprintf("%x", sha256.Sum256(data)) != moonlightManifestSHA {
+		return "", nil, errors.New("Moonlight manifest checksum mismatch")
+	}
+	var m moonlightManifest
+	if err := json.Unmarshal(data, &m); err != nil || m.ID != moonlightID || m.Version != moonlightVersion {
+		return "", nil, errors.New("unexpected Moonlight release manifest")
+	}
+	if m.IPKURL != moonlightIPK {
+		return "", nil, errors.New("unexpected Moonlight package name")
+	}
+	hash, err := hex.DecodeString(m.IPKHash.SHA256)
+	if err != nil || len(hash) != sha256.Size {
+		return "", nil, errors.New("Moonlight manifest has no valid SHA-256 checksum")
+	}
+	return m.IPKURL, hash, nil
 }
 
 type moonlightConnection struct {
@@ -254,7 +260,7 @@ func (c tvConf) installMoonlight(ctx context.Context, out io.Writer) (resultErr 
 	if c.host == "" && override() == "" {
 		return errors.New("select a configured LG TV before installing Moonlight")
 	}
-	ssh, err := c.prepareDevmodeSSH()
+	ssh, err := c.prepareDevmodeSSH(true)
 	if err != nil {
 		return fmt.Errorf("Moonlight needs the TV's saved Developer Mode SSH connection: %w", err)
 	}

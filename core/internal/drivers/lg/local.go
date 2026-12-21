@@ -162,10 +162,13 @@ type devmodeSSH struct {
 	env                         []string
 }
 
-func (c tvConf) prepareDevmodeSSH() (_ *devmodeSSH, resultErr error) {
+func (c tvConf) prepareDevmodeSSH(installing bool) (_ *devmodeSSH, resultErr error) {
 	selected := c.host
 	if host := override(); host != "" {
 		if selected != "" && selected != host {
+			if installing {
+				return nil, errors.New("LGTV_HOST points at a different TV than the configured LG TV; unset LGTV_HOST or select the matching TV before installing Moonlight")
+			}
 			return nil, errors.New("LGTV_HOST points at a different TV than the configured LG TV; " +
 				"unset LGTV_HOST or select the matching TV with `beam -t <tv> tv devmode fetch`")
 		}
@@ -173,17 +176,24 @@ func (c tvConf) prepareDevmodeSSH() (_ *devmodeSSH, resultErr error) {
 	}
 	home := py.PathStr(os.Getenv("HOME"))
 	nova := filepath.Join(home, ".webos", "ose", "novacom-devices.json")
+	missingConnection := fmt.Errorf("authorize a Developer Mode SSH key and save the selected TV's SSH connection in %s (see docs/wireless-screen.md)", nova)
 	data, err := os.ReadFile(nova)
 	var v any
 	if err == nil {
 		v, err = py.Load(data)
 	}
 	if err != nil {
+		if installing {
+			return nil, missingConnection
+		}
 		return nil, fmt.Errorf("no webOS Dev Manager devices in %s; add the TV in `beam tv devmode gui` first, "+
 			"or pass the token directly with `beam tv devmode set <token>`", nova)
 	}
 	devices, ok := v.([]any)
 	if !ok || len(devices) == 0 {
+		if installing {
+			return nil, missingConnection
+		}
 		return nil, fmt.Errorf("%s has no devices", nova)
 	}
 	var dev *py.Object
@@ -200,6 +210,9 @@ func (c tvConf) prepareDevmodeSSH() (_ *devmodeSSH, resultErr error) {
 			}
 		}
 		if dev == nil {
+			if installing {
+				return nil, missingConnection
+			}
 			return nil, fmt.Errorf("no webOS Dev Manager device for %s in %s; "+
 				"add the selected TV in `beam tv devmode gui` first, or pass its token directly with `beam tv devmode set <token>`",
 				py.Repr(selected), nova)
@@ -312,7 +325,7 @@ func (s *devmodeSSH) command(ctx context.Context, knownHosts, command string) *e
 }
 
 func (c tvConf) fetchDevmodeToken() error {
-	s, err := c.prepareDevmodeSSH()
+	s, err := c.prepareDevmodeSSH(false)
 	if err != nil {
 		return err
 	}

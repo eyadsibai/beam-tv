@@ -45,3 +45,22 @@ func TestMoonlightTestRepositoryNeverInstallsToNonLoopback(t *testing.T) {
 		})
 	}
 }
+
+// The exact upstream asset from the pinned release is verified offline. A
+// whitespace-only change is still a checksum failure: parsing successfully
+// must not bypass the manifest pin.
+func TestMoonlightPublishedManifest(t *testing.T) {
+	data, err := os.ReadFile("testdata/moonlight-1.6.36.manifest.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	name, hash, err := verifyMoonlightManifest(data, false)
+	if err != nil || name != "com.limelight.webos_1.6.36_arm.ipk" ||
+		fmt.Sprintf("%x", hash) != "74d9788be634b57fed0591e7e82c9e3d8856dc46d14d29998a481724299d8824" {
+		t.Fatalf("upstream release manifest: %q %x %v", name, hash, err)
+	}
+	_, _, err = verifyMoonlightManifest(append(data, '\n'), false)
+	if err == nil || !strings.Contains(err.Error(), "manifest checksum mismatch") {
+		t.Errorf("modified manifest was accepted: %v", err)
+	}
+}
