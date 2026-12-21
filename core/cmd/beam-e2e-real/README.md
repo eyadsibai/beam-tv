@@ -133,8 +133,13 @@ after a wake.
   STOPPED, then TRANSITIONING, with slow replies, so `cast status` must say
   `starting` until the TV plays the new video. A video it has played before
   it loads as the real one did (#636): STOPPED, then PLAYING at once, its
-  clock saying 0:00 for 7 s as it plays, so `cast status` must count on from
-  that PLAYING.
+  clock saying 0:00 for 7 s as it plays and about 2.5 s behind after that, so
+  `cast status` must count on from when that PLAYING is believed. The fakes
+  know a file as played before by its name (the caster's
+  `/file/<token>/<name>` address), so `jump 1`, the second `next` and `prev`
+  load as played before. A conversion's address has a new `n=` for each load,
+  so the fakes load every conversion as a first load: a played-before
+  conversion is only checked on a real TV.
 - The power-off journey also requires `tv vol` to fail, while the TV doesn't
   answer, within 25 s (the LG driver waits 14 s for a connection) and with
   "Is it on? Try: beam on" said once: no retry loop.

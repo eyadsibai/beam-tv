@@ -69,7 +69,8 @@ func TestLGCastTracksPlayingWithFrozenClock(t *testing.T) {
 // queue, cast status says starting until the TV plays the new video, then follows its clock,
 // though each look takes the TV 2 s to answer (#629). A video it has played before it loads
 // another way: STOPPED, then PLAYING at once, though its clock says 0:00 for 7 s as it plays;
-// cast status follows the video's clock all the same (#636).
+// cast status follows the video's clock all the same, and never steps back more than 1 s as it
+// goes over to the TV's clock, which lags (#636).
 func TestLGCastStatusFollowsTheNewVideoAfterAQueueMove(t *testing.T) {
 	f := bareFixture(t)
 	load := lg.RealLoad()
@@ -103,18 +104,26 @@ func TestLGCastStatusFollowsTheNewVideoAfterAQueueMove(t *testing.T) {
 		// Each second, for 4 s (8 s for a video it has played, its clock standing for 7 s from
 		// PLAYING): where the new video is, as the TV's own clock has it (not as status's run-on
 		// from the TV's last answer would), and as the time since says
+		// And each quarter second in between: never more than 1 s back from the most it said
 		from, began := float64(num(st["position"])), time.Now()
-		var read []string
-		off := false
+		var read, back []string
+		off, most := false, from
 		seconds := 4
 		if move.again {
 			seconds = 8
 		}
-		for second := 1; second <= seconds; second++ {
-			time.Sleep(time.Until(began.Add(time.Duration(second) * time.Second)))
+		for quarter := 1; quarter <= 4*seconds; quarter++ {
+			time.Sleep(time.Until(began.Add(time.Duration(quarter) * time.Second / 4)))
 			st = obj(f.ask(object{"cmd": "status"})["state"])
 			played, elapsed := float64(sim.Played()), time.Since(began).Seconds()
 			at := float64(num(st["position"]))
+			if at < most-1 {
+				back = append(back, fmt.Sprintf("%v at %.2fs, after %v", st["position"], elapsed, most))
+			}
+			most = max(most, at)
+			if quarter%4 != 0 {
+				continue
+			}
 			read = append(read, fmt.Sprintf("%v at %.1fs (the TV: %v)", st["position"], elapsed, played))
 			if st["state"] != "playing" || math.Abs(at-from-elapsed) > 1.5 || math.Abs(at-played) > 1.5 {
 				off = true
@@ -123,6 +132,9 @@ func TestLGCastStatusFollowsTheNewVideoAfterAQueueMove(t *testing.T) {
 		t.Logf("after %s: from %v, it read %s", what, from, strings.Join(read, ", "))
 		if off {
 			t.Errorf("after %s: cast status didn't follow the TV's clock: from %v, it read %s", what, from, strings.Join(read, ", "))
+		}
+		if len(back) > 0 {
+			t.Errorf("after %s: cast status stepped back more than 1 s: %s (it read %s)", what, strings.Join(back, "; "), strings.Join(read, ", "))
 		}
 	}
 }

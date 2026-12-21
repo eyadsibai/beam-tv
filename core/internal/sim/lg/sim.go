@@ -111,12 +111,13 @@ type Options struct {
 // of its own; any other address (a conversion's, which names every video video.mkv, with where
 // it starts and when) goes by all of it:
 //   - Again: STOPPED, with the video before's;
-//   - Still: then PLAYING, the clock running from then, though GetPositionInfo says 0:00;
-//     then the clock as it is. Its replies aren't slow.
+//   - Still: then PLAYING, though GetPositionInfo says 0:00; then the clock as it is, which
+//     started Behind after the PLAYING (its DLNA clock lags the picture). Its replies aren't
+//     slow.
 type Load struct {
 	Stale, Stopped, Unknown, Running time.Duration
 	Slow, Settle                     time.Duration
-	Again, Still                     time.Duration
+	Again, Still, Behind             time.Duration
 }
 
 // RealLoad is what a real LG does (#629): its renderer answered PLAYING for the video before
@@ -128,18 +129,20 @@ type Load struct {
 // A video it had played before (#636: jump 1 back to the first video, a second next, and every
 // load of a second run with the same two files) said STOPPED for 1-2 s, then PLAYING, with no
 // TRANSITIONING; its screen showed the video's clock at 0:01-0:02 3 s after the move, but its
-// GetPositionInfo said 0:00 for about 7 s after the caster first saw PLAYING, then 4-5 s.
+// GetPositionInfo said 0:00 for about 7 s after the caster first saw PLAYING, then 4, 5, 6: its
+// DLNA clock about 3 s behind that PLAYING, 2 s behind the picture. So here its clock starts
+// 2.5 s after the PLAYING, and says 4.5 once it's no longer 0:00.
 func RealLoad() Load {
 	return Load{Stale: 1500 * time.Millisecond, Stopped: 500 * time.Millisecond, Unknown: 3500 * time.Millisecond,
 		Running: 2500 * time.Millisecond, Slow: time.Second, Settle: 3 * time.Second,
-		Again: time.Second, Still: 7 * time.Second}
+		Again: time.Second, Still: 7 * time.Second, Behind: 2500 * time.Millisecond}
 }
 
 // Scaled is l with every time multiplied by by: a load as a real LG's, faster.
 func (l Load) Scaled(by float64) Load {
 	f := func(d time.Duration) time.Duration { return time.Duration(float64(d) * by) }
 	return Load{Stale: f(l.Stale), Stopped: f(l.Stopped), Unknown: f(l.Unknown), Running: f(l.Running), Slow: f(l.Slow), Settle: f(l.Settle),
-		Again: f(l.Again), Still: f(l.Still)}
+		Again: f(l.Again), Still: f(l.Still), Behind: f(l.Behind)}
 }
 
 // again is whether a video it has played before loads as Again and Still have it.

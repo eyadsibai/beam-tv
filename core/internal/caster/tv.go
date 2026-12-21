@@ -67,13 +67,15 @@ type clockWatch struct {
 // after a load: longer than its stale PLAYING lasts.
 const stillPlaying = 2 * time.Second
 
-// standsFor is how long after an LG first says PLAYING after a load, its clock standing at 0:00,
-// cast status counts on from then while the clock stands. An LG that has played the video before
-// says STOPPED, then PLAYING at once, and plays; but its clock said 0:00 for about 7 s from
-// that PLAYING (#636). Only such a load, one it hasn't said it's loading since: on a first load
-// it says TRANSITIONING, and a PLAYING at 0:00 after that is where it is, as for a TV that
-// buffers.
-const standsFor = stillPlaying + 8*time.Second
+// standsFor is how long cast status counts on from when an LG's PLAYING after a load, its clock
+// standing at 0:00, is believed (stillPlaying after it first says so), while the clock stands. An
+// LG that has played the video before says STOPPED, then PLAYING at once, and plays; but its
+// clock said 0:00 for about 7 s from that PLAYING, then 4, 5, 6: it lags the picture (#636). So
+// status counts from when the PLAYING is believed, not from the PLAYING, and steps back no more
+// than a second when it goes over to the TV's clock. Only such a load, one it hasn't said it's
+// loading since: on a first load it says TRANSITIONING, and a PLAYING at 0:00 after that is
+// where it is, as for a TV that buffers.
+const standsFor = 8 * time.Second
 
 // news is whether a TV that says PLAYING while it starts, since seconds after the load, is
 // playing the new video; at and known are where it says it is, for a PLAYING. Just after a
@@ -111,14 +113,15 @@ func (c *clockWatch) news(l looked, at float64, known, stale bool, now time.Time
 	return runs || now.Sub(c.playing) >= stillPlaying
 }
 
-// stands is when it first said PLAYING, for a PLAYING it plays from whose clock says 0:00 and
-// hasn't been seen to run, with no word of loading since the load (zero for any other): where
-// status counts on from while the clock stands, for an LG (standsFor).
+// stands is when a PLAYING it plays from was believed, stillPlaying after it first said so, for
+// one whose clock says 0:00 and hasn't been seen to run, with no word of loading since the load
+// (zero for any other): where status counts on from while the clock stands, for an LG
+// (standsFor).
 func (c *clockWatch) stands() time.Time {
-	if !c.known || c.at >= 1 || c.ran || c.loaded {
+	if !c.known || c.at >= 1 || c.ran || c.loaded || c.playing.IsZero() {
 		return time.Time{}
 	}
-	return c.playing
+	return c.playing.Add(stillPlaying)
 }
 
 // observe records a playing TV's clock and reports forward movement.
@@ -151,7 +154,7 @@ func (c *clockWatch) stalled(now time.Time, fetched Fetch) (time.Duration, bool)
 // (an LG's TRANSITIONING, then LG_TRANSITIONING, with a 4K conversion).
 func loading(state string) bool {
 	switch state {
-	case "PLAYING", "STOPPED", "NO_MEDIA_PRESENT", "PAUSED_PLAYBACK", "?":
+	case "PLAYING", "STOPPED", "NO_MEDIA_PRESENT", "PAUSED_PLAYBACK", "?", "": // (none: #639)
 		return false
 	}
 	return true

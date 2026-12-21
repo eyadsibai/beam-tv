@@ -189,12 +189,12 @@ func replyField(reply, name string) string {
 
 // A video the renderer has played before, by its file name, loads as a real LG's did (#636):
 // STOPPED, then PLAYING with no TRANSITIONING, its clock running though it says 0:00 for Still;
-// then the clock as it is. Its replies aren't slow. A load without Again or Still loads it as
+// then the clock as it is, which started Behind after the PLAYING. Its replies aren't slow. A load without Again or Still loads it as
 // the first time, and another file is loaded as the first time.
 func TestARendererLoadsAVideoItHasPlayedAgainAsARealLG(t *testing.T) {
 	load := Load{Stale: 300 * time.Millisecond, Stopped: 300 * time.Millisecond, Unknown: 400 * time.Millisecond,
 		Running: 400 * time.Millisecond, Slow: 150 * time.Millisecond, Settle: 300 * time.Millisecond,
-		Again: 600 * time.Millisecond, Still: 1500 * time.Millisecond}
+		Again: 600 * time.Millisecond, Still: 2000 * time.Millisecond, Behind: 500 * time.Millisecond}
 	for _, tc := range []struct {
 		name string
 		load Load
@@ -217,9 +217,9 @@ func TestARendererLoadsAVideoItHasPlayedAgainAsARealLG(t *testing.T) {
 				askDMR(t, s, "Play", "<Speed>1</Speed>")
 			}
 			// follow asks by turns until it has played for a while: what it said, the same in a
-			// row once; where it said it was then; and how far its own clock was on at most
-			// while it said 0:00. quick: none of its replies may be slow.
-			follow := func(uri string, played time.Duration, quick bool) (states []string, at string, behind time.Duration) {
+			// row once; where it said it was then, and first after 0:00; and how far its own
+			// clock was on at most while it said 0:00. quick: none of its replies may be slow.
+			follow := func(uri string, played time.Duration, quick bool) (states []string, at, first string, behind time.Duration) {
 				give(uri)
 				began := time.Now()
 				for time.Since(began) < played {
@@ -232,20 +232,23 @@ func TestARendererLoadsAVideoItHasPlayedAgainAsARealLG(t *testing.T) {
 					}
 					reply, _ = askDMR(t, s, "GetPositionInfo", "")
 					at = replyField(reply, "RelTime")
+					if first == "" && at != "0:00:00" {
+						first = at
+					}
 					if own := s.Played(); at == "0:00:00" && own > 0 && strings.HasSuffix(replyField(reply, "TrackURI"), uri[strings.LastIndexByte(uri, '/'):]) {
 						behind = max(behind, time.Duration(own)*time.Second)
 					}
 					time.Sleep(50 * time.Millisecond)
 				}
-				return states, at, behind
+				return states, at, first, behind
 			}
-			if states, _, _ := follow(video("t1", "a.mp4"), 2500*time.Millisecond, false); !slices.Equal(states, []string{"STOPPED", "TRANSITIONING", "PLAYING"}) {
+			if states, _, _, _ := follow(video("t1", "a.mp4"), 2500*time.Millisecond, false); !slices.Equal(states, []string{"STOPPED", "TRANSITIONING", "PLAYING"}) {
 				t.Errorf("its first load of a.mp4 said %q", states)
 			}
-			if states, _, _ := follow(video("t2", "b.mp4"), 2500*time.Millisecond, false); !slices.Equal(states, []string{"PLAYING", "STOPPED", "TRANSITIONING", "PLAYING"}) {
+			if states, _, _, _ := follow(video("t2", "b.mp4"), 2500*time.Millisecond, false); !slices.Equal(states, []string{"PLAYING", "STOPPED", "TRANSITIONING", "PLAYING"}) {
 				t.Errorf("its first load of b.mp4 said %q", states)
 			}
-			states, at, behind := follow(video("t3", "a.mp4"), load.Again+load.Still+1200*time.Millisecond, tc.name == "again")
+			states, at, first, behind := follow(video("t3", "a.mp4"), load.Again+load.Still+1200*time.Millisecond, tc.name == "again")
 			if !slices.Equal(states, tc.want) {
 				t.Errorf("a.mp4 again, at a new address, said %q, want %q", states, tc.want)
 			}
@@ -258,12 +261,16 @@ func TestARendererLoadsAVideoItHasPlayedAgainAsARealLG(t *testing.T) {
 			if behind < time.Second {
 				t.Errorf("its clock never ran while it said 0:00 (%s behind at most)", behind)
 			}
+			// its clock started Behind after its PLAYING: 1.5 s once Still is over, not 2
+			if first != "0:00:01" {
+				t.Errorf("once its clock stood for Still, it said %s first, want 0:00:01", first)
+			}
 			// a conversion's address names every video alike: each is a first load
 			stream := func(token string, n int) string {
 				return fmt.Sprintf("http://%s:9/stream/%s/video.mkv?t=0&n=%d", s.Host(), token, n)
 			}
 			for i, uri := range []string{stream("s1", 1), stream("s2", 2)} {
-				if states, _, _ := follow(uri, 2500*time.Millisecond, false); !slices.Contains(states, "TRANSITIONING") {
+				if states, _, _, _ := follow(uri, 2500*time.Millisecond, false); !slices.Contains(states, "TRANSITIONING") {
 					t.Errorf("conversion %d (another video) said %q, not as a first load", i+1, states)
 				}
 			}

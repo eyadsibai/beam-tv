@@ -537,7 +537,7 @@ type member struct {
 	at, length     float64
 	offset         float64   // where in the video its conversion starts
 	seen           time.Time // when it was at `at`
-	stand          time.Time // when an LG first said PLAYING after the load, its clock at 0:00 since: seen, then (standsFor)
+	stand          time.Time // when an LG's PLAYING after the load was believed, its clock at 0:00 since (standsFor); from a resume, as if then
 	held           bool      // paused in such a stand: a TV clock behind at isn't where it is
 	flow           flowClock // zero when position comes from the TV clock
 	model          string
@@ -577,14 +577,15 @@ func (m *member) where() float64 {
 	if !m.flow.until.IsZero() {
 		played = m.flow.elapsed(m.seen, now)
 	}
-	if !m.stand.IsZero() {
-		played = min(played, standsFor)
+	if !m.stand.IsZero() { // up to standsFor from the stand's start, a resume's too
+		played = min(played, max(0, standsFor-m.seen.Sub(m.stand)))
 	}
 	return m.advanced(played)
 }
 
 // shown is where clients are told it is: where the TV last said, or while an LG's clock stands at
-// 0:00 after the load, as it plays, where it is since it said PLAYING (#636). The lock is held.
+// 0:00 after the load, as it plays, where it is since its PLAYING was believed (#636). The lock
+// is held.
 func (m *member) shown() float64 {
 	if !m.stand.IsZero() {
 		return m.where()
@@ -950,8 +951,9 @@ func (m *member) catchUp() error {
 			m.do(func() {
 				now := g.now()
 				m.seen, m.graceEnd = now, now.Add(graceSeek)
-				if m.held { // it goes on from where it was said to be, while the LG's clock stands
-					m.stand, m.held = now, false
+				if m.held { // it goes on from where it was said to be, while the LG's clock stands:
+					// as if the stand had begun so long before, so it ends standsFor after that
+					m.stand, m.held = now.Add(-time.Duration((m.at-m.offset)*float64(time.Second))), false
 				}
 				if m.stuck {
 					m.flow.resumeUntil = now.Add(flowGap)
@@ -1095,6 +1097,9 @@ func (m *member) look() {
 				m.held = false // the TV's clock has come on to where it was said to be
 			}
 			if l.state == "PLAYING" { // or from its own remote
+				if m.state != "playing" {
+					m.held = false // what its clock says goes, as for the queue's player
+				}
 				m.state = "playing"
 			} else if l.state == "PAUSED_PLAYBACK" {
 				m.state = "paused"
@@ -1114,6 +1119,9 @@ func (m *member) look() {
 			}
 		})
 	case l.state == "STOPPED" || l.state == "NO_MEDIA_PRESENT":
+		if !m.stand.IsZero() {
+			m.do(func() { m.stand = time.Time{} }) // it goes by the TV's clock again (#636)
+		}
 		if !settled {
 			return
 		}

@@ -68,7 +68,7 @@ type queuePlayer struct {
 	flow            flowClock  // how far the stream can support the local estimate
 	ticked          time.Time  // when at was last moved on, for that
 	runsFrom        time.Time  // when at was where the TV was, its clock running on (zero: not seen to)
-	stand           time.Time  // when an LG first said PLAYING after the load, its clock at 0:00 since (standsFor)
+	stand           time.Time  // when an LG's PLAYING after the load was believed, its clock at 0:00 since (standsFor)
 	held            bool       // paused in such a stand: a TV clock behind at isn't where it is
 	saved           time.Time
 	saveFailed      bool
@@ -880,7 +880,13 @@ func (p *queuePlayer) Poll() {
 	l := p.tv.screen.look()
 	switch {
 	case l.state == "?" && !p.stand.IsZero(): // as an LG's clock stands, status counts on still (#636)
-	case l.state == "?" || l.state == "STOPPED" || l.state == "NO_MEDIA_PRESENT" || l.state == "PAUSED_PLAYBACK":
+	case l.state == "?":
+		p.runsFrom = time.Time{}
+	case l.state == "STOPPED" || l.state == "NO_MEDIA_PRESENT":
+		p.runsFrom, p.stand = time.Time{}, time.Time{} // and it goes by the TV's clock again
+	case l.state == "PAUSED_PLAYBACK" && !p.stand.IsZero() && !now.After(p.graceEnd):
+		// as a TV still says what it did before a resume: once settled, a pause ends the stand
+	case l.state == "PAUSED_PLAYBACK":
 		p.runsFrom = time.Time{} // (a pause the load grace defers stands still too)
 	}
 	if l.state == "?" {

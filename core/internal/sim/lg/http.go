@@ -240,7 +240,7 @@ func (l *loading) phase(load Load, now time.Time) string {
 // clock is how long after the Play its clock starts.
 func (l *loading) clock(load Load) time.Duration {
 	if l.again {
-		return load.Again
+		return load.Again + load.Behind
 	}
 	d := load.Stopped + load.Unknown
 	if l.stale {
