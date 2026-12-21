@@ -238,7 +238,7 @@ func (f fileBefore) restore(tv string, use bool) error {
 		return f.restoreTOML(tv, use, text, mode)
 	}
 	if _, why := firstNotPlain(text, map[string]string{}); why != "" {
-		label := tomlSettingLabel(TVPrefix + tv)
+		label := TVPrefix + tv
 		return Unsafe{Path: f.path, Why: "something else changed it meanwhile; take " + label + " out yourself", Setting: label}
 	}
 	keys := []string{TVPrefix + tv}

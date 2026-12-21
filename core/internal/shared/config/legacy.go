@@ -56,7 +56,7 @@ var legacySecretCamelBoundary = regexp.MustCompile(`([a-z0-9])([A-Z])`)
 
 func legacySecretName(key string) bool {
 	upper := strings.ToUpper(key)
-	for _, long := range []string{"TOKEN", "PASSWORD", "PASSWD", "PASSPHRASE", "SECRET", "CREDENTIAL", "BEARER", "APIKEY", "SIGNATURE", "AUTHORIZATION"} {
+	for _, long := range []string{"TOKEN", "PASSWORD", "PASSWD", "PASSPHRASE", "SECRET", "CREDENTIAL", "BEARER", "APIKEY", "ACCESSKEY", "SECRETKEY", "SIGNATURE", "AUTHORIZATION"} {
 		if strings.Contains(upper, long) {
 			return true
 		}

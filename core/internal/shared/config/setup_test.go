@@ -173,12 +173,13 @@ func speaker(t *testing.T) {
 // Only a shell reads it now, and something else has changed it too: it's left, and said.
 func TestRestoreLeavesWhatItCantTell(t *testing.T) {
 	for _, target := range []struct {
-		name string
-		path func() string
-		now  string
+		name  string
+		path  func() string
+		now   string
+		label string
 	}{
-		{"native", ConfigFile, "if true; then A=2; fi\n[tv.den]\nkind = 'lg'\nhost = '192.0.2.9'\n"},
-		{"learned", LearnedFile, "if true; then A=2; fi\nBEAM_TV_den='lg 192.0.2.9'\n"},
+		{"native", ConfigFile, "if true; then A=2; fi\n[tv.den]\nkind = 'lg'\nhost = '192.0.2.9'\n", "tv.den"},
+		{"learned", LearnedFile, "if true; then A=2; fi\nBEAM_TV_den='lg 192.0.2.9'\n", "BEAM_TV_den"},
 	} {
 		t.Run(target.name, func(t *testing.T) {
 			sandbox(t)
@@ -191,7 +192,7 @@ func TestRestoreLeavesWhatItCantTell(t *testing.T) {
 			write(t, target.path(), target.now)
 			err = before.Restore()
 			var unsafe Unsafe
-			if !errors.As(err, &unsafe) || unsafe.Why != "something else changed it meanwhile; take tv.den out yourself" || unsafe.ForLog() != "something else changed it meanwhile; take a setting out yourself" || read(t, target.path()) != target.now {
+			if !errors.As(err, &unsafe) || unsafe.Why != "something else changed it meanwhile; take "+target.label+" out yourself" || unsafe.ForLog() != "something else changed it meanwhile; take a setting out yourself" || read(t, target.path()) != target.now {
 				t.Errorf("%v\n%s", err, read(t, target.path()))
 			}
 		})
