@@ -29,13 +29,13 @@ func TestPipeSaysTheTVsVolumeChanges(t *testing.T) {
 		{current("13", false), `{"volume": 13, "muted": false}`},
 		{current("13", true), `{"volume": 13, "muted": true}`},
 		// webOS before 5: volume and muted at the top
-		{`{"type":"response","id":"vol","payload":{"returnValue":true,"subscribed":true,"volume":20,"muted":false}}`, `{"volume": 20, "muted": false}`},
+		{`{"type":"response","id":"vol","payload":{"returnValue":true,"subscribed":true,"volume":20,"muted":true}}`, `{"volume": 20, "muted": true}`},
 		{`{"type":"error","id":"vol","error":"401 insufficient permissions","payload":{"returnValue":false}}`, ""},
 		{`{"type":"response","id":"vol","payload":{"volumeStatus":"loud"}}`, ""},
 		{current(`"21"`, false), ""},
 		{current("21.5", false), ""},
 		{`{"type":"response","id":"vol","payload":{"returnValue":true,"subscribed":true}}`, ""},
-		{current("20", true), `{"volume": 20, "muted": true}`},
+		{current("20", false), `{"volume": 20, "muted": false}`},
 	} {
 		p.ssap.Text(step.tv)
 		if step.line == "" {
