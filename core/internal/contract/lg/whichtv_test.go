@@ -7,6 +7,7 @@ package lg
 
 import (
 	"encoding/json"
+	"maps"
 	"slices"
 	"testing"
 
@@ -171,4 +172,46 @@ func TestWhichTV_BeamUsePutsRightACurrentTVThatsGone(t *testing.T) {
 	h.Beam("use", "bedroom").Want(0, "commands now go to bedroom\n", "")
 	h.Beam("vol", "28").Want(0, "", "")
 	h.wantVols(12, 28)
+}
+
+// The bar's picker controls one TV while another stays the saved default: status says
+// which TV is the default apart from which one it reports on, whatever -t or BEAM_TV say.
+func TestWhichTV_StatusJSONSaysTheSavedDefault(t *testing.T) {
+	h := newTwoTVs(t)
+	defaults := func(env []string, args ...string) map[string]bool {
+		t.Helper()
+		r := h.with(env...).Beam(args...)
+		if r.Code != 0 {
+			t.Fatalf("beam %v: exit %d, %q", args, r.Code, r.Err)
+		}
+		var got struct {
+			TVs []struct {
+				ID      string `json:"id"`
+				Default *bool  `json:"default"`
+			} `json:"tvs"`
+		}
+		must(t, json.Unmarshal([]byte(r.Out), &got))
+		out := map[string]bool{}
+		for _, tv := range got.TVs {
+			if tv.Default == nil {
+				t.Fatalf("beam %v: %s has no default field", args, tv.ID)
+			}
+			out[tv.ID] = *tv.Default
+		}
+		return out
+	}
+	want := map[string]bool{"living": true, "bedroom": false}
+	for _, c := range []struct{ env, args []string }{
+		{nil, []string{"status", "--json"}},
+		{nil, []string{"-t", "bedroom", "status", "--json"}},
+		{[]string{"BEAM_TV=bedroom"}, []string{"status", "--json"}},
+	} {
+		if got := defaults(c.env, c.args...); !maps.Equal(got, want) {
+			t.Errorf("%v beam %v: defaults %v, want %v", c.env, c.args, got, want)
+		}
+	}
+	h.Beam("use", "bedroom").Want(0, "commands now go to bedroom\n", "")
+	if got := defaults(nil, "-t", "living", "status", "--json"); !maps.Equal(got, map[string]bool{"living": false, "bedroom": true}) {
+		t.Errorf("after beam use bedroom: defaults %v", got)
+	}
 }

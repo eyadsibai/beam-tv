@@ -94,7 +94,7 @@ func TestStatusOfAHouse_EverythingAtOnce(t *testing.T) {
 		}
 	}
 	row := func(name, kind, host, speaker string, current bool) any {
-		return map[string]any{"id": name, "kind": kind, "host": host, "speaker": speaker, "sonos": speaker, "current": current,
+		return map[string]any{"id": name, "kind": kind, "host": host, "speaker": speaker, "sonos": speaker, "current": current, "default": name == "living",
 			"sleep_at": nil, "sleep_in": nil}
 	}
 	speaker := map[string]any{"id": "arc", "kind": "sonos", "host": "127.0.0.1", "reachable": false, "volume": nil,

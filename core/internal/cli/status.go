@@ -94,6 +94,14 @@ func (c *command) statusJSON(ctx context.Context, tv *config.Dict) int {
 		Set("playback", noSpaces(st.Playback))
 	tvs := []any{}
 	names, all := config.TVs(c.settings)
+	// The saved default, apart from the TV this reports on (-t or BEAM_TV can pick another):
+	// the bar's picker controls one TV and offers to make it the default.
+	saved := c.settings.Value("BEAM_TV")
+	if name, err := config.Pick(saved, names, "TV"); saved != "" && err == nil {
+		saved = name
+	} else if len(names) > 0 {
+		saved = names[0]
+	}
 	for _, n := range names {
 		d := all[n]
 		link := ""
@@ -105,7 +113,7 @@ func (c *command) statusJSON(ctx context.Context, tv *config.Dict) int {
 		name := d.Value("name")
 		tvs = append(tvs, py.NewObject().Set("id", name).Set("kind", valueOrNull(d, "kind")).
 			Set("host", valueOrNull(d, "host")).Set("speaker", link).Set("sonos", link).
-			Set("current", name == c.tv).Set("sleep_at", sleepOf(name, "sleep_at")).Set("sleep_in", sleepOf(name, "sleep_in")))
+			Set("current", name == c.tv).Set("default", name == saved).Set("sleep_at", sleepOf(name, "sleep_at")).Set("sleep_in", sleepOf(name, "sleep_in")))
 	}
 	speakers := []any{}
 	snames, sall := config.Speakers(c.settings)
