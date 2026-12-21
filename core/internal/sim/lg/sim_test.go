@@ -1082,3 +1082,95 @@ func TestActiveStandbyHasNoForegroundApp(t *testing.T) {
 	c.Send(ask)
 	hear(t, c, `"appId": "`+first+`"`)
 }
+
+// #632: a real LG tells a getForegroundAppInfo subscriber about Quick Start+'s Active Standby
+// both ways (captured 2026-12-21). Into standby, appId "" comes right after the power change;
+// woken, the app it had comes first, and the power after it.
+func TestActiveStandbyTellsForegroundAppSubscribers(t *testing.T) {
+	simtest.Turn(t)
+	into := map[string]func(*testing.T, *Sim, *ws.Conn) error{
+		"system/turnOff": func(t *testing.T, _ *Sim, c *ws.Conn) error {
+			c.Send(request("system/turnOff", "{}"))
+			hear(t, c, `"returnValue": true`)
+			return nil
+		},
+		"set off": func(_ *testing.T, s *Sim, _ *ws.Conn) error { return s.Set(map[string]any{"power": "off"}) },
+	}
+	for name, off := range into {
+		t.Run(name, func(t *testing.T) {
+			s := tvOn(t)
+			first := s.State().App
+			if err := s.Set(map[string]any{"quick_start": true}); err != nil {
+				t.Fatal(err)
+			}
+			c := dial(t, s)
+			subscribeTo(t, c, "app", foregroundApp)
+			subscribeTo(t, c, "power", powerState)
+			if err := off(t, s, c); err != nil {
+				t.Fatal(err)
+			}
+			heard(t, c, "power Active (Request Power Off)", "power Active Standby", "app ")
+			if err := s.Set(map[string]any{"power": "on"}); err != nil {
+				t.Fatal(err)
+			}
+			heard(t, c, "app "+first, "power Active")
+		})
+	}
+	t.Run("set Active Standby", func(t *testing.T) {
+		s := tvOn(t)
+		first := s.State().App
+		c := dial(t, s)
+		subscribeTo(t, c, "app", foregroundApp)
+		subscribeTo(t, c, "power", powerState)
+		if err := s.Set(map[string]any{"power": activeStandby}); err != nil {
+			t.Fatal(err)
+		}
+		heard(t, c, "power Active Standby", "app ")
+		if err := s.Set(map[string]any{"power": active}); err != nil {
+			t.Fatal(err)
+		}
+		heard(t, c, "app "+first, "power Active")
+	})
+}
+
+func subscribeTo(t *testing.T, c *ws.Conn, id, uri string) {
+	t.Helper()
+	c.Send(`{"id": "` + id + `", "type": "subscribe", "uri": "` + uri + `"}`)
+	hear(t, c, `"subscribed"`)
+}
+
+// heard reads what subscribers were told, in order, as "app <appId>" or "power <state>".
+func heard(t *testing.T, c *ws.Conn, want ...string) {
+	t.Helper()
+	var got []string
+	for range want {
+		msg, err := c.Recv()
+		if err != nil {
+			t.Fatalf("after %q: %v; want %q", got, err, want)
+		}
+		var m struct {
+			ID      string `json:"id"`
+			Payload struct {
+				AppID      *string `json:"appId"`
+				State      string  `json:"state"`
+				Processing string  `json:"processing"`
+			} `json:"payload"`
+		}
+		if err := json.Unmarshal([]byte(msg), &m); err != nil {
+			t.Fatalf("%q: %v", msg, err)
+		}
+		switch p := m.Payload; {
+		case m.ID == "app" && p.AppID != nil:
+			got = append(got, "app "+*p.AppID)
+		case m.ID == "power" && p.Processing != "":
+			got = append(got, "power "+p.State+" ("+p.Processing+")")
+		case m.ID == "power":
+			got = append(got, "power "+p.State)
+		default:
+			got = append(got, msg)
+		}
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("heard %q, want %q", got, want)
+	}
+}

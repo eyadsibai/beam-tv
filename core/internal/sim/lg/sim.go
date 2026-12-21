@@ -786,6 +786,9 @@ func (s *Sim) set(changes *py.Object) error {
 		if power != "on" && s.st.Power != off && s.st.Power != power {
 			s.st.Power = power
 			s.notify(powerState)
+			if power == activeStandby {
+				s.standby()
+			}
 		}
 	}
 	if forget {
@@ -937,7 +940,7 @@ func (s *Sim) turnOff() {
 	s.tell(powerState, "state", active, "processing", "Request Power Off")
 	s.tell(powerState, "state", activeStandby)
 	if s.st.QuickStart {
-		s.st.Power = activeStandby
+		s.standby()
 		return
 	}
 	s.st.Power = off
@@ -950,11 +953,20 @@ func (s *Sim) turnOff() {
 	s.tv.Stop()
 }
 
+// standby is Quick Start+'s Active Standby, which has no app on screen: a real LG tells its
+// app subscribers appId "" right after the power change (#632).
+func (s *Sim) standby() {
+	s.st.Power = activeStandby
+	s.notify(foregroundApp)
+}
+
 // wake turns it on, if it's off or in standby.
 func (s *Sim) wake() {
 	if s.st.Power == activeStandby {
 		s.st.Power = active
 		s.audioReadyAt = time.Now().Add(s.opts.AudioWakeDelay)
+		// A real LG names the app it had again before it says it's Active (#632)
+		s.notify(foregroundApp)
 		s.notify(powerState)
 	}
 	if s.st.Power != off || s.closed {
