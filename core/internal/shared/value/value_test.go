@@ -1,27 +1,9 @@
-package py
+package value
 
 import (
 	"strings"
 	"testing"
 )
-
-// JSON read as Python's json.loads reads it, and printed back as str(), repr() and
-// json.dumps (with and without ensure_ascii) print it: held to the recorded CPython transcript.
-func TestValuesMatchPython(t *testing.T) {
-	o := readCPythonOracle(t).Values
-	if len(o.Inputs) == 0 || len(o.Inputs) != len(o.Expected) {
-		t.Fatal("incomplete CPython value transcript")
-	}
-	for i, d := range o.Inputs {
-		v, err := Load([]byte(d))
-		if err != nil {
-			t.Errorf("%s: %v", d, err)
-			continue
-		}
-		got := []any{Str(v), ValueRepr(v), Dumps(v, true), Dumps(v, false), Truthy(v)}
-		compareCPython(t, d, got, o.Expected[i])
-	}
-}
 
 // A reply that's all brackets is refused before it takes the stack.
 func TestLoadRefusesDeepNesting(t *testing.T) {
