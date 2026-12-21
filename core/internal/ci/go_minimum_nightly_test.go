@@ -64,9 +64,11 @@ func TestNightlyRunsTheReleaseArm64Contracts(t *testing.T) {
 	if !strings.Contains(release.jobs["linux"], "            runner: ubuntu-24.04-arm\n") {
 		t.Error("the release's arm64 runner changed: change release-arm64's too")
 	}
-	// The same steps as the release's, in the same order, each whole (its
-	// env, blank lines and all) but for the TAG it stamps in, so the copy
-	// can't drift from it.
+	// The same steps as the release's, in the same order. The two that do the
+	// work are compared whole (env, blank lines and all) but for the TAG they
+	// stamp in; checkout and setup-go by their first line (TestCIAndReleaseUseOnePinnedGo
+	// pins the Go). The job env is not compared: ARCH is checked above, and
+	// BEAM_NO_DISCOVERY comes from ci.yml's top level.
 	releaseSteps, _, _ := strings.Cut(release.jobs["linux"], "      - uses: actions/upload-artifact@")
 	if got, want := armStepHeads(job), armStepHeads(releaseSteps); !slices.Equal(got, want) {
 		t.Errorf("release-arm64's steps are %q, the release's %q", got, want)

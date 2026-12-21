@@ -130,10 +130,10 @@ func TestReleaseCannotIgnoreFailedJobs(t *testing.T) {
 }
 
 var (
-	releaseShellMask = regexp.MustCompile(`\|\|\s*(?:(?:builtin|command)\s+)?(?:(?:/usr)?/bin/)?(?:true|:)(?:[\s;)]|$)|\|\|\s*exit\s+0\b|\|\|\s*echo\b|\bset\s+(?:[-+][A-Za-z]+\s+)*\+[A-Za-z]*e|\bset\s+(?:[-+][A-Za-z]+\s+)*\+o\s+(?:errexit|pipefail)\b|^\s*['"]?shell['"]?\s*:.*\{0\}`)
+	releaseShellMask = regexp.MustCompile(`\|\|\s*(?:(?:builtin|command)\s+)?(?:(?:/usr)?/bin/)?(?:true|:)(?:[\s;)]|$)|\|\|\s*(?:exit|return)\s+0\b|\|\|\s*\{\s*(?:true|:)\s*;\s*\}|\|\|\s*echo\b|\bset\s+(?:(?:[-+]o\s+[a-z]+|[-+][A-Za-z]+)\s+)*\+[A-Za-z]*e|\bset\s+(?:(?:[-+]o\s+[a-z]+|[-+][A-Za-z]+)\s+)*\+o\s+(?:errexit|pipefail)\b|^\s*['"]?shell['"]?\s*:.*\{0\}`)
 	// "Nothing to commit" is the one success "|| exit 0" stands for: the AUR
 	// and tap pushes, which test nothing.
-	releaseNothingToCommit = regexp.MustCompile(`^\s*git commit\b.*\|\|\s*exit 0\s*$`)
+	releaseNothingToCommit = regexp.MustCompile(`^\s*git commit\b(?:[^;&|]|\|[^|])*\|\|\s*exit 0\s*$`)
 )
 
 // releaseShellMasks lists the shell that would let a failed command pass: a
@@ -157,7 +157,8 @@ func TestReleaseShellMaskFixtures(t *testing.T) {
 	for _, masked := range []string{
 		"go test ./... || true", "go test||true", "check-files.sh || :", "go vet || /bin/true", "(go test || true)", "go test || true; echo",
 		"set +e", "set -u +e", "set +eu", "  set +o errexit", "set +o pipefail", "set -u +o errexit", "shell: bash {0}", "        shell: 'sh -e {0}'",
-		"go test || exit 0", "check-files.sh || echo skipped", "go test || builtin true", "go test || command :", "git commit -m x || exit 0 # but go test ran",
+		"go test || exit 0", "check-files.sh || echo skipped", "go test || builtin true", "go test || command :", "git commit -m x || exit 0 # but go test ran", "git commit -m x; go test || exit 0", "git commit -m x && go test ./... || exit 0",
+		"set -o nounset +o errexit", "set -o errexit +o pipefail", "go test || { true; }", "go test || return 0",
 	} {
 		if got := releaseShellMasks(masked); len(got) != 1 {
 			t.Errorf("%q: masks %q, want one", masked, got)
