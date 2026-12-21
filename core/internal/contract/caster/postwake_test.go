@@ -74,7 +74,7 @@ func TestLGCastStatusFollowsTheNewVideoAfterAQueueMove(t *testing.T) {
 	sim, err := lg.Start(lg.Options{Host: contract.Loopback(t, lg.Ports...), DLNA: true, LoadTransition: load})
 	must(t, err)
 	t.Cleanup(func() { must(t, sim.Close()) })
-	f.configure(tvConfig{"living", "lg " + sim.Host()})
+	f.configure(tvConfig{"living", "lg", sim.Host()})
 	t.Cleanup(f.end)
 	f.ok("play", f.video("a.mp4", nil, nil), f.video("b.mp4", nil, nil))
 	f.untilFor(30*time.Second, object{"state": "playing", "index": 0})
