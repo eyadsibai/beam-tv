@@ -267,68 +267,44 @@ func between(s, open, close string, sameLine bool, all bool) []string {
 	return out
 }
 
-// searching is held by the search that has the UDP port. A caster looks for several TVs at once,
-// and the port is the one the firewall lets replies in to.
-var searching = make(chan struct{}, 1)
-
 // ErrDiscoveryTimeout is a missing SSDP reply, rather than an invalid description
 // or a service the TV explicitly doesn't offer.
 var ErrDiscoveryTimeout = errors.New("didn't answer DLNA discovery. Is the TV on? If it is, the firewall is\n" +
 	"probably dropping the reply. Fix it once with:  beam firewall")
 
-// search asks a TV for its description, and gives its reply.
+// search asks a TV for its description, and gives its reply. Searches for several TVs run at
+// once, on the one socket (see replies).
 func search(ctx context.Context, host, st string, port int, addrs map[string]bool) ([]byte, error) {
-	dst, err := netdial.ResolveUDP4(ctx, net.JoinHostPort(host, "1900")) // may take long: not in its turn
+	dst, err := netdial.ResolveUDP4(ctx, net.JoinHostPort(host, "1900")) // may take long
 	if err != nil {
 		return nil, fmt.Errorf("can't find %s: %s", host, reasonFor(err))
 	}
-	select {
-	case searching <- struct{}{}:
-	case <-ctx.Done():
+	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
-	defer func() { <-searching }()
-	conn, err := net.ListenUDP("udp4", &net.UDPAddr{Port: port})
-	if err != nil { // in use (e.g. another dlna run); a random port works when the firewall allows it
-		if conn, err = net.ListenUDP("udp4", nil); err != nil {
-			return nil, fmt.Errorf("can't open a UDP socket: %v", err)
-		}
+	a := &asking{addrs: addrs, st: st, got: make(chan []byte, 1)}
+	conn, done, err := share(port, a)
+	if err != nil {
+		return nil, fmt.Errorf("can't open a UDP socket: %v", err)
 	}
-	defer conn.Close()
+	defer done()
 	req := "M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\n" +
 		"MX: 2\r\nST: " + st + "\r\n\r\n"
 	if _, err := conn.WriteToUDP([]byte(req), dst); err != nil {
 		return nil, fmt.Errorf("can't reach %s: %s", host, reasonFor(err))
 	}
-	deadline, ctxFirst := time.Now().Add(3*time.Second), false
-	if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
-		deadline, ctxFirst = d, true
-	}
-	stop := context.AfterFunc(ctx, func() { conn.SetReadDeadline(time.Now()) })
-	defer stop()
-	buf := make([]byte, 4096)
-	for { // only the TV's reply counts; anything else on the LAN can send to this port
-		conn.SetReadDeadline(deadline)
-		if ctx.Err() != nil { // ended as the deadline was set: AfterFunc's deadline is gone
+	wait := time.NewTimer(3 * time.Second)
+	defer wait.Stop()
+	select {
+	case raw := <-a.got:
+		return raw, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-wait.C:
+		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		n, src, err := conn.ReadFromUDP(buf)
-		if err != nil {
-			var ne net.Error
-			if ctx.Err() != nil {
-				return nil, ctx.Err()
-			}
-			if errors.As(err, &ne) && ne.Timeout() {
-				if ctxFirst { // ctx's deadline, a moment before ctx says so
-					return nil, context.DeadlineExceeded
-				}
-				return nil, fmt.Errorf("%s %w", host, ErrDiscoveryTimeout)
-			}
-			continue
-		}
-		if addrs[src.IP.String()] {
-			return buf[:n], nil
-		}
+		return nil, fmt.Errorf("%s %w", host, ErrDiscoveryTimeout)
 	}
 }
 

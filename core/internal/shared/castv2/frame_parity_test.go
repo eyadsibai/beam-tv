@@ -3,6 +3,8 @@ package castv2
 import (
 	"bytes"
 	"encoding/hex"
+	"errors"
+	"fmt"
 	"math/rand"
 	"slices"
 	"strconv"
@@ -66,17 +68,29 @@ func TestCodecTruncatedAndFixedWidthFields(t *testing.T) {
 	}
 	m := Message{Source: "s", Dest: "d", Namespace: "n", Payload: "{}"}
 	full := m.Encode()
-	if _, err := Decode(full[2:]); err == nil {
-		t.Error("accepted missing version")
-	}
-	for _, tail := range [][]byte{{0x49}, {0x55}, append([]byte{0x49}, make([]byte, 7)...), append([]byte{0x55}, make([]byte, 3)...)} {
-		if _, err := Decode(append(bytes.Clone(full), tail...)); err == nil {
-			t.Errorf("accepted truncated fixed-width field %x", tail)
+	// the error's words, as test_cast_sim.py checked them ("no version", "truncated")
+	fails := func(what string, data []byte, want string) {
+		t.Helper()
+		_, err := Decode(data)
+		if err == nil || err.Error() != want || !errors.Is(err, errMessage) {
+			t.Errorf("%s: %v, want %q", what, err, want)
 		}
+	}
+	if !bytes.HasPrefix(full, []byte{0x08, 0x00}) {
+		t.Fatalf("the version isn't first: %x", full[:2])
+	}
+	fails("no version", full[2:], "not a CastMessage: no field 1")
+	// unknown fixed64 (field 9) and fixed32 (field 10) fields are skipped whole...
+	whole := append(append(bytes.Clone(full), 0x49), make([]byte, 8)...)
+	whole = append(append(whole, 0x55), make([]byte, 4)...)
+	if got, err := Decode(whole); err != nil || got.Payload != "{}" || got.Source != "s" {
+		t.Errorf("fixed-width fields skipped: %+v %v", got, err)
+	}
+	// ...and one cut short is an error, not a short read
+	for _, tail := range [][]byte{{0x49}, {0x55}, append([]byte{0x49}, make([]byte, 7)...), append([]byte{0x55}, make([]byte, 3)...)} {
+		fails(fmt.Sprintf("tail %x", tail), append(bytes.Clone(full), tail...), "not a CastMessage: a field cut short")
 	}
 	// A known string field with a varint wire type is an error even when
 	// every other required field is present.
-	if _, err := Decode(append(bytes.Clone(full), 0x10, 0x05)); err == nil {
-		t.Error("accepted source ID as a varint")
-	}
+	fails("source ID as a varint", append(bytes.Clone(full), 0x10, 0x05), "not a CastMessage: field 2 isn't length-delimited")
 }

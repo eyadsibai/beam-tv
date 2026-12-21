@@ -209,13 +209,17 @@ jobs:
             .github/apt-install.sh --no-install-recommends dbus-daemon
           fi
 
-      - name: FFmpeg and ffprobe
+      - name: FFmpeg, ffprobe and yt-dlp
         run: |
           if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
             .github/apt-install.sh --no-install-recommends ffmpeg
           fi
           command -v ffmpeg >/dev/null
           command -v ffprobe >/dev/null
+          if ! command -v yt-dlp >/dev/null; then
+            .github/apt-install.sh --no-install-recommends yt-dlp
+          fi
+          command -v yt-dlp >/dev/null
 
       - name: Shells for completion contracts
         run: .github/apt-install.sh fish zsh
@@ -346,14 +350,18 @@ jobs:
         run: |
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           sudo sysctl -w net.ipv4.ip_local_reserved_ports=47984,47989,47990,48010
-      # The link rules and real-media contracts require FFmpeg and ffprobe in strict runs.
-      - name: ffmpeg
+      # The link rules and real-media contracts require FFmpeg, ffprobe and yt-dlp in strict runs.
+      - name: ffmpeg and yt-dlp
         run: |
           if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
             .github/apt-install.sh --no-install-recommends ffmpeg
           fi
           command -v ffmpeg >/dev/null
           command -v ffprobe >/dev/null
+          if ! command -v yt-dlp >/dev/null; then
+            .github/apt-install.sh --no-install-recommends yt-dlp
+          fi
+          command -v yt-dlp >/dev/null
       # The media keys' tests (internal/mpris, internal/shared/dbus, internal/contract/mpris)
       # give each test a session bus of its own
       - name: dbus-daemon
@@ -406,13 +414,17 @@ jobs:
           if ! command -v dbus-daemon >/dev/null; then
             .github/apt-install.sh --no-install-recommends dbus-daemon
           fi
-      - name: FFmpeg and ffprobe
+      - name: FFmpeg, ffprobe and yt-dlp
         run: |
           if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
             .github/apt-install.sh --no-install-recommends ffmpeg
           fi
           command -v ffmpeg >/dev/null
           command -v ffprobe >/dev/null
+          if ! command -v yt-dlp >/dev/null; then
+            .github/apt-install.sh --no-install-recommends yt-dlp
+          fi
+          command -v yt-dlp >/dev/null
 
       - name: Shells for completion contracts
         run: .github/apt-install.sh fish zsh
@@ -667,6 +679,10 @@ jobs:
           fi
           command -v ffmpeg >/dev/null
           command -v ffprobe >/dev/null
+          if ! command -v yt-dlp >/dev/null; then
+            brew install yt-dlp
+          fi
+          command -v yt-dlp >/dev/null
 
 
       - name: Build beam, as the releases are

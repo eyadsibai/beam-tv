@@ -29,10 +29,11 @@ func Connect(ctx context.Context, host string) (*Session, error) {
 		info <- i
 	}()
 	life, end := context.WithCancel(context.Background())
-	stop := context.AfterFunc(ctx, end) // given up on while connecting, its name asked for included
+	stop := context.AfterFunc(ctx, end) // given up on while connecting, its name waited for included
 	l, err := connectLink(life, host)
 	var who castv2.Info
-	if err == nil {
+	waited := err == nil
+	if waited {
 		who = <-info
 	}
 	if !stop() && err == nil {
@@ -41,6 +42,10 @@ func Connect(ctx context.Context, host string) (*Session, error) {
 	}
 	if err != nil {
 		end()
+		if !waited { // its name's lookup, cut short: nothing Connect started outlives it
+			enough()
+			<-info
+		}
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
