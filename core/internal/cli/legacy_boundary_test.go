@@ -29,18 +29,24 @@ func TestOldSettingsHelpAndPermanentExit(t *testing.T) {
 		args []string
 		want string
 	}{
-		{[]string{"--help"}, "beam settings migrate"},
-		{[]string{"desk", "--help"}, "beam settings migrate"},
+		{[]string{"--help"}, "beam help config"},
+		{[]string{"help", "config"}, "beam settings migrate"},
+		{[]string{"desk", "--help"}, "beam help config"},
 		{[]string{"menu", "print"}, "\"tv.remote\""},
 		{[]string{"version"}, "Beam "},
 		{[]string{"settings", "migrate", "--help"}, "beam settings migrate"},
 		{[]string{"apps", "--help"}, "beam apps"},
+		{[]string{"apps", "help"}, "beam apps"},
 		{[]string{"tv", "--help"}, "beam tv"},
-		{[]string{"cast", "--help"}, "cast help"},
+		{[]string{"cast", "--help"}, "--transcode"},
+		{[]string{"cast", "help"}, "--transcode"},
 		{[]string{"screen", "--help"}, "tv-screen"},
+		{[]string{"screen", "help"}, "tv-screen"},
 		{[]string{"headless", "--help"}, "tv-screen"},
+		{[]string{"headless", "help"}, "tv-screen"},
 		{[]string{"setup", "--help"}, "beam setup"},
 		{[]string{"library", "--help"}, "beam library"},
+		{[]string{"wait-tv", "--help"}, "usage: beam wait-tv"},
 	} {
 		if code, out, errs, _ := runBeam(t, tc.args...); code != 0 || !strings.Contains(out, tc.want) || errs != "" {
 			t.Errorf("beam %v: exit %d, stdout %q, stderr %q", tc.args, code, out, errs)
@@ -51,7 +57,7 @@ func TestOldSettingsHelpAndPermanentExit(t *testing.T) {
 		want string
 	}{
 		{[]string{"cast"}, "usage: beam cast"},
-		{[]string{"wait-tv", "--help"}, "usage: beam wait-tv"},
+		{[]string{"wait-tv", "help"}, "usage: beam wait-tv"},
 	} {
 		if code, out, errs, _ := runBeam(t, tc.args...); code != 1 || out != "" || !strings.Contains(errs, tc.want) {
 			t.Errorf("beam %v: exit %d, stdout %q, stderr %q", tc.args, code, out, errs)

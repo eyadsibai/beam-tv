@@ -407,7 +407,7 @@ func (b *beam) devmodeHelp(words []string) bool {
 	if len(words) < 2 || words[0] != "devmode" || !slices.ContainsFunc(words[1:], func(word string) bool { return word == "--help" || word == "-h" }) {
 		return false
 	}
-	fmt.Fprintln(b.stdout, "usage: beam devmode [renew [--quiet] | status | fetch | set <token> | gui]")
+	fmt.Fprintln(b.stdout, devmodeUsage)
 	return true
 }
 
@@ -427,6 +427,10 @@ func (b *beam) run(ctx context.Context, args []string) int {
 		fmt.Fprintln(b.stdout, "Beam "+version.Current())
 		return 0
 	}
+	words = tvHelpWords(words)
+	if code, done := b.commandHelp(words); done {
+		return code
+	}
 	if ownCommand(words) == "help" && config.LegacyPending() != nil {
 		return b.help()
 	}
@@ -435,20 +439,13 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	if len(words) == 2 && config.LegacyPending() != nil {
 		if slices.Contains([]string{"-h", "--help", "help"}, words[1]) {
 			switch words[0] {
-			case "apps":
-				fmt.Fprint(b.stdout, appsHelp)
-				return 0
 			case "tv":
 				fmt.Fprint(b.stdout, tvHelpText)
 				return 0
-			case "cast":
-				return b.casterWords(ctx, words)
-			case "screen", "headless":
-				return b.screenCommand(ctx, words[1:])
 			case "wait-tv":
 				return b.waitTV(ctx, "", words[1:])
 			default:
-				if !isCommand(words[0]) && !isScene(words[0]) {
+				if !strings.HasPrefix(words[0], "-") && !isCommand(words[0]) && !isScene(words[0]) {
 					return b.help()
 				}
 			}
@@ -458,10 +455,6 @@ func (b *beam) run(ctx context.Context, args []string) int {
 		}
 	}
 	if b.devmodeHelp(words) {
-		return 0
-	}
-	if len(words) == 2 && words[0] == "menu" && (words[1] == "--help" || words[1] == "-h") {
-		fmt.Fprintln(b.stdout, "usage: beam menu [install|remove|print]")
 		return 0
 	}
 	if len(words) == 1 && words[0] == "cast" && config.LegacyPending() != nil {
@@ -512,6 +505,10 @@ func (b *beam) run(ctx context.Context, args []string) int {
 		}
 	}
 	b.words = words
+	words = tvHelpWords(words)
+	if code, done := b.commandHelp(words); done {
+		return code
+	}
 	if b.devmodeHelp(words) {
 		return 0
 	}
@@ -578,6 +575,10 @@ func (b *beam) run(ctx context.Context, args []string) int {
 		fmt.Fprintf(b.stderr, "beam: TV '%s' has an unknown kind '%s' (lg, samsung, androidtv, chromecast, dlna or cec)\n",
 			tv.Value("name"), kind)
 		return 1
+	}
+	if tvHelpRequested(words) {
+		fmt.Fprint(b.stdout, tvHelpForKind(kind))
+		return 0
 	}
 	if own != "" {
 		b.logAs = "beam"

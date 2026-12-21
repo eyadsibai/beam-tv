@@ -1,0 +1,30 @@
+beam — control your TVs and speakers from the terminal
+
+Everyday
+  on | off                 turn the TV on or off
+  vol [N|up|down]          volume (TV or linked speaker);  mute | unmute
+  youtube <link|search>    play or search YouTube
+  app <name>               open an app;  apps  lists them
+  input [n]                switch input
+  remote                   a remote in this terminal
+  cast <file|dir|url>      play videos on the TV
+
+Your TVs and speakers
+  setup                    find, pair and name your TVs and speakers
+  tvs | speakers           what's set up;  use <tv>  picks the default
+  status                   what the TV is doing
+  doctor                   check the setup and say what to fix
+
+More
+  screen     the TV as a wireless extra screen
+  library    cast from Jellyfin or Plex
+  scenes     run several commands at once
+  web        a remote for your phone
+  mcp        let AI apps control the TV
+  logs        what Beam did, for bug reports
+
+Pick a TV for one command:  beam bedroom off   (or -t bedroom)
+
+beam help <command>   details and options for one command
+beam help all         every command, including advanced ones
+beam help config      the config file

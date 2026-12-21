@@ -28,7 +28,7 @@ func TestReleaseVersionCommandsAndHelp(t *testing.T) {
 	if log := logCLIText(t); strings.Contains(log, " ERROR ") {
 		t.Errorf("help/version logged errors: %s", log)
 	}
-	h := runLogCLI(t, "", "--help")
+	h := runLogCLI(t, "", "help", "all")
 	if !strings.Contains(h.out, "config.toml") || strings.Contains(h.out, "shell syntax") || !strings.Contains(h.out, "beam version") {
 		t.Error("help omits version or describes shell syntax")
 	}

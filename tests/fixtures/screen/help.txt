@@ -1,4 +1,5 @@
 tv-screen — use the TV as a wireless 4K second screen (Sunshine + Moonlight).
+Use beam screen for the same options, or beam headless for the virtual monitor.
 
   tv-screen [on] [--extend|--mirror] [--audio|--no-audio] [--mode WxH@Hz] [--pos POS] [--scale S]
                              wake the TV and stream to it with Sunshine + Moonlight:

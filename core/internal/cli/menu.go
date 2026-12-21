@@ -1,7 +1,6 @@
 package cli
 
 import (
-	_ "embed"
 	"errors"
 	"fmt"
 	"os"
@@ -10,12 +9,6 @@ import (
 	"strings"
 	"syscall"
 )
-
-// helpText is what beam help prints: the bash beam's opening comment, until the bash beam
-// goes (TestHelpIsTheBashBeams holds them to each other).
-//
-//go:embed help.txt
-var helpText string
 
 // ownCommand is "help" or "menu" for beam's commands that need no TV of Go's, after the
 // settings are read: beam help (beam alone, -h, --help too) and beam menu; "" for any other.
@@ -30,11 +23,6 @@ func ownCommand(words []string) string {
 		return "menu"
 	}
 	return ""
-}
-
-func (b *beam) help() int {
-	fmt.Fprint(b.stdout, helpText)
-	return 0
 }
 
 // The Omarchy menu: beam menu [install|remove|print] puts the TV's rows into the menu's

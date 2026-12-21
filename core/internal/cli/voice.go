@@ -115,7 +115,7 @@ var voices = map[string]voice{
 		"key":   "key UP|DOWN|ENTER|RETURN|HOME|... (several allowed)",
 		"input": "input [N]   (N = HDMI number)",
 	}},
-	"chromecast": {tool: "chromecast",
+	"chromecast": {tool: "chromecast", help: chromecastHelp,
 		wrapper: "%[1]s is a Google Cast device (kind chromecast): beam cast, vol, mute, and beam tv play, pause, " +
 			"stop, youtube work; '%[2]s' doesn't",
 		wraps: map[string]bool{"status": true, "host": true, "on": true, "vol": true, "volume": true, "mute": true, "unmute": true,
@@ -126,7 +126,7 @@ var voices = map[string]voice{
 		badVolume:    "the volume is a number from 0 to 100, up or down",
 		noAppList:    true,
 	},
-	"dlna": {tool: "dlna",
+	"dlna": {tool: "dlna", help: dlnaHelp,
 		wrapper: "%[1]s is set up for casting only (kind dlna): beam cast, vol, mute work; '%[2]s' doesn't",
 		wraps: map[string]bool{"status": true, "host": true, "vol": true, "volume": true, "mute": true, "unmute": true,
 			"cast": true},
