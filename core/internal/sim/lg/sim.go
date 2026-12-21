@@ -521,6 +521,14 @@ func (s *Sim) Loading() string {
 	return s.loading.phase(s.opts.LoadTransition, time.Now())
 }
 
+// Played is where its renderer's video is, by its own clock, whatever it says (seconds; 0 when
+// it isn't playing one).
+func (s *Sim) Played() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.player.State().Position
+}
+
 // LastUnansweredRequest is the URI of the last deliberately unanswered SSAP request
 // since clearing the simulator's observations. It's for in-process test synchronization.
 func (s *Sim) LastUnansweredRequest() string {

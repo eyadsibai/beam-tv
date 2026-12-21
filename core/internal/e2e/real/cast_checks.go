@@ -83,6 +83,14 @@ func stopCast(ctx context.Context, tv castTV) error {
 // The clock checks allow 2 s each way, and 1 s more for cast status's whole seconds.
 const castSlack = 3
 
+// castRunOn is how long cast status goes on from where the TV last said it was, while the TV is
+// slow to say again (the caster's runOn, #629).
+const castRunOn = 5 * time.Second
+
+// fileClockSpan is how long the file check watches cast status's clock: long enough that its
+// run-on from a TV that has stopped answering can't pass for playing on, within castSlack.
+const fileClockSpan = castRunOn + 2*castSlack*time.Second - time.Second
+
 // followsTheClock checks that cast status's position moves with the
 // clock while it plays: over a span, by the span, within castSlack.
 func followsTheClock(ctx context.Context, tv castTV, span time.Duration) error {
@@ -184,7 +192,7 @@ func castFileChecks(ctx context.Context, tv castTV, video, title string) error {
 	if err = expect(title == "" || strings.Contains(status.Title, title), "cast status did not report the test clip title"); err != nil {
 		return err
 	}
-	if err = followsTheClock(ctx, tv, 5*time.Second); err != nil {
+	if err = followsTheClock(ctx, tv, fileClockSpan); err != nil {
 		return err
 	}
 	for _, seek := range []struct {

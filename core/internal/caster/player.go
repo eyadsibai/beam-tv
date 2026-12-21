@@ -204,6 +204,15 @@ func (p *queuePlayer) Status() status {
 	return st
 }
 
+// where is where it is now, as status says: where the TV last said, run on while it plays and
+// the TV is slow to say again. Where a seek by so much, or prev, goes from (#629).
+func (p *queuePlayer) where() float64 {
+	if p.state != "playing" || p.runsFrom.IsZero() {
+		return p.at
+	}
+	return runsOn(p.at, p.runsFrom, p.length, p.now())
+}
+
 // halfway is the time between two: when a TV that took from asked to answered to say where it
 // was most likely was there.
 func halfway(asked, answered time.Time) time.Time { return asked.Add(answered.Sub(asked) / 2) }
@@ -340,7 +349,7 @@ func (p *queuePlayer) Do(cmd string, args []any, opts *py.Object) error {
 			p.start(p.index+1, false, to)
 		}
 	case "prev":
-		if (p.state == "playing" || p.state == "paused") && p.at > 10 {
+		if (p.state == "playing" || p.state == "paused") && p.where() > 10 {
 			return p.seek("0")
 		}
 		if p.index > 0 {
@@ -765,7 +774,7 @@ func (p *queuePlayer) seek(where string) error {
 	if p.state != "playing" && p.state != "paused" && p.state != "starting" {
 		return nil
 	}
-	to := p.at
+	to := p.where()
 	if relativeRe.MatchString(where) {
 		by, _ := strconv.Atoi(where)
 		to += float64(by)

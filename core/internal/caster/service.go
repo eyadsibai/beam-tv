@@ -70,12 +70,18 @@ func (s *status) as(now time.Time) *py.Object {
 	if s.runs.IsZero() {
 		return s.State
 	}
-	at := s.at + min(max(0, now.Sub(s.runs)), runOn).Seconds()
-	if s.length > 0 {
-		at = min(at, s.length)
-	}
 	o := &py.Object{Keys: slices.Clone(s.State.Keys), Vals: maps.Clone(s.State.Vals)}
-	return o.Set("position", int(at))
+	return o.Set("position", int(runsOn(s.at, s.runs, s.length, now)))
+}
+
+// runsOn is where a video is at now that was at at when runs, its clock running on: up to
+// runOn later, and no further than length (0: not known).
+func runsOn(at float64, runs time.Time, length float64, now time.Time) float64 {
+	at += min(max(0, now.Sub(runs)), runOn).Seconds()
+	if length > 0 {
+		at = min(at, length)
+	}
+	return at
 }
 
 func (s *status) doing() string { return text(s.State.Get("state")) }

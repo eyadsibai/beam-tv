@@ -4,6 +4,7 @@ package caster
 
 import (
 	"fmt"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -95,16 +96,18 @@ func TestLGCastStatusFollowsTheNewVideoAfterAQueueMove(t *testing.T) {
 		if phase := sim.Loading(); phase != "" && phase != "running" {
 			t.Errorf("after %s: cast status said playing at %v while the TV was still loading (%s)", move.cmd, st["position"], phase)
 		}
-		// Each second, for 4 s: where the new video is, as the TV's clock runs on
+		// Each second, for 4 s: where the new video is, as the TV's own clock has it (not as
+		// status's run-on from the TV's last answer would), and as the time since says
 		from, began := float64(num(st["position"])), time.Now()
 		var read []string
 		off := false
 		for second := 1; second <= 4; second++ {
 			time.Sleep(time.Until(began.Add(time.Duration(second) * time.Second)))
 			st = obj(f.ask(object{"cmd": "status"})["state"])
-			elapsed := time.Since(began).Seconds()
-			read = append(read, fmt.Sprintf("%v at %.1fs", st["position"], elapsed))
-			if drift := float64(num(st["position"])) - from - elapsed; st["state"] != "playing" || drift > 1.5 || drift < -1.5 {
+			played, elapsed := float64(sim.Played()), time.Since(began).Seconds()
+			at := float64(num(st["position"]))
+			read = append(read, fmt.Sprintf("%v at %.1fs (the TV: %v)", st["position"], elapsed, played))
+			if st["state"] != "playing" || math.Abs(at-from-elapsed) > 1.5 || math.Abs(at-played) > 1.5 {
 				off = true
 			}
 		}

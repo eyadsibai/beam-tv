@@ -3,6 +3,7 @@ package caster
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -290,4 +291,35 @@ func TestAPauseInTheLoadGraceStandsStill(t *testing.T) {
 	if now, later := number(st.as(k.clock).Get("position")), number(st.as(k.clock.Add(3*time.Second)).Get("position")); later != now {
 		t.Errorf("paused at %g, yet status went on to %g", now, later)
 	}
+}
+
+// Where a seek by so much, or prev, goes from is where status says it is: while the TV is slow to
+// say, both run on from its last answer (#629).
+func TestNavigationGoesFromWhereStatusSays(t *testing.T) {
+	k := newTable(t)
+	tv := k.plays(on("192.0.2.1"), k.film("a.mp4"))
+	tv.slow = 2 * time.Second
+	tv.at = 9
+	k.after(time.Second)
+	tv.at = 10
+	k.after(time.Second)
+	st := k.Status()
+	at := number(st.as(k.clock).Get("position"))
+	if at != 11 {
+		t.Fatalf("status at %g, not 11", at)
+	}
+	tv.told = nil
+	k.do("prev", nil) // over 10 s in: it starts over, as status says
+	k.told(tv, "seek 0")
+	k.after(graceSeek + time.Second)
+	tv.at = 20
+	k.after(time.Second)
+	k.after(time.Second) // 21 a second ago, at 22 now
+	tv.at = 21
+	k.after(time.Second)
+	st = k.Status()
+	at = number(st.as(k.clock).Get("position"))
+	tv.told = nil
+	k.do("seek", nil, "+10")
+	k.told(tv, fmt.Sprint("seek ", at+10))
 }

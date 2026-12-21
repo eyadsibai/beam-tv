@@ -113,8 +113,10 @@ after a wake.
   not run: it types into whatever text field is open on the TV.
 - `cast_a_file_and_stop` casts a 75-second clip from the scratch `Videos`,
   requires `cast status` to reach playing, keep the file in its queue, and its
-  position to follow the clock once it first moves (it may stand for up to
-  15 s first, the same #606 standstill, which this journey allows); then after each of `seek 30`, `seek +10` and
+  position to follow the clock over 10 s, within 3 s, once it first moves (it may stand for up to
+  15 s first, the same #606 standstill, which this journey allows). Cast status runs on for up to
+  5 s from the TV's last answer while the TV is slow to answer again, so a shorter span could
+  pass a TV that has stopped (#629); then after each of `seek 30`, `seek +10` and
   `seek -5`, the first `cast status` that plays, within 5 s, must read from
   the target less 1 s to the target plus the time since the position was read
   before the seek plus 3 s. The caster shows the landing at once, and holds the
