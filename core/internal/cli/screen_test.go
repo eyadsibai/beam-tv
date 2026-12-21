@@ -311,6 +311,44 @@ func TestDevmodeRenewsEveryLGTV(t *testing.T) {
 	}
 }
 
+// A scene's line devmode renew, the scene told no TV, renews every LG TV's session, though the
+// current TV, which the line is run for, is a Samsung: as beam devmode renew on its own.
+func TestSceneDevmodeRenewWithAnotherKindCurrent(t *testing.T) {
+	home := sandbox(t, "BEAM_TV=box\nBEAM_TV_box=\"samsung 127.0.0.9\"\nBEAM_TV_living=\"lg 127.0.0.8\"\n")
+	keys := filepath.Join(home, "config", "beam", "keys")
+	if err := os.MkdirAll(keys, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(keys, "living.lg-devmode-token"), []byte("livingToken1"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	var seen []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		seen = append(seen, filepath.Base(r.URL.Path)+" "+r.URL.Query().Get("sessionToken"))
+		mu.Unlock()
+		fmt.Fprint(w, `{"result": "success", "errorMsg": "512:00:00"}`)
+	}))
+	defer srv.Close()
+	t.Setenv("LGTV_DEVMODE_URL", srv.URL)
+	t.Setenv("LGTV_DEVMODE_TOKEN", "")
+	for _, k := range []string{"BEAM_TV_box", "BEAM_TV_living", "BEAM_TV_KIND", "BEAM_TV_HOST"} {
+		t.Setenv(k, "")
+	}
+	// What sceneLine gives the line: BEAM_TV, the scene's TV, and BEAM_SCENE_TV, none
+	t.Setenv("BEAM_TV", "box")
+	var out, errOut bytes.Buffer
+	b := &beam{stdout: &out, stderr: &errOut, inScene: true}
+	if code := b.run(context.Background(), []string{"devmode", "renew"}); code != 0 ||
+		out.String() != "Developer Mode session renewed (512:00:00 remaining)\n" || errOut.String() != "" {
+		t.Errorf("exit %d, %q, %q", code, out.String(), errOut.String())
+	}
+	if got := strings.Join(seen, "|"); got != "ResetDevModeSession.dev livingToken1|CheckDevModeSession.dev livingToken1" {
+		t.Errorf("asked %s", got)
+	}
+}
+
 // countedScreen reports each capture before the corresponding socket write.
 type countedScreen struct {
 	*screenTV

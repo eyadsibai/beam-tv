@@ -87,8 +87,8 @@ func scratchHome() (string, error) {
 // The fake cec-client prints what libcec's does, as internal/sim/cecclient, in brief,
 // and notes its arguments, each line it's sent and a SIGINT in $FAKE_LOG, as JSON lines.
 // The TV: FAKE_POWER (on), FAKE_AUDIO (hex; 7f: no audio system), FAKE_STEP (2),
-// FAKE_OPEN=fail, FAKE_HANG=open or a command, FAKE_DEAF=1 (a SIGINT does nothing). With -l, it prints FAKE_LIST (FAKE_HANG=list:
-// nothing, for good).
+// FAKE_OPEN=fail (=stderr: the same failure on stderr), FAKE_HANG=open or a command, FAKE_DEAF=1
+// (a SIGINT does nothing). With -l, it prints FAKE_LIST (FAKE_HANG=list: nothing, for good).
 func fakeClient(argv []string) int {
 	logf := func(v map[string]any) {
 		if p := os.Getenv("FAKE_LOG"); p != "" {
@@ -126,6 +126,10 @@ func fakeClient(argv []string) int {
 	say("opening a connection to the CEC adapter...")
 	if os.Getenv("FAKE_OPEN") == "fail" {
 		say("unable to open the device on port /dev/ttyACM0")
+		return 1
+	}
+	if os.Getenv("FAKE_OPEN") == "stderr" {
+		fmt.Fprintln(os.Stderr, "unable to open the device on port /dev/ttyACM0")
 		return 1
 	}
 	if os.Getenv("FAKE_HANG") == "open" {

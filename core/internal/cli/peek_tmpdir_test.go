@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -144,4 +145,31 @@ func TestPeekUsesPrivateSocketWithLongTMPDIR(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A socket's address holds its path and the NUL that ends it: 107 bytes on Linux (103 on
+// macOS) is kept in peek's own folder, and a byte more gets a short folder of its own (#576).
+func TestPeekSocketPathLimit(t *testing.T) {
+	limit := len(syscall.RawSockaddrUnix{}.Path)
+	for n, fits := range map[int]bool{limit - 2: true, limit - 1: true, limit: false, limit + 1: false} {
+		if got := socketFits("/" + strings.Repeat("x", n-1)); got != fits {
+			t.Errorf("a path of %d bytes: fits %v, want %v", n, got, fits)
+		}
+	}
+	// The longest that fits can be listened on. In /tmp, not TMPDIR: a long TMPDIR, which peek
+	// works with, would leave no room for the test's path
+	dir, err := os.MkdirTemp("/tmp", "beam-sock-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	if len(dir)+2 > limit-1 {
+		t.Fatalf("the temporary folder is too long: %q", dir)
+	}
+	path := filepath.Join(dir, strings.Repeat("s", limit-1-len(dir)-1))
+	l, err := net.Listen("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.Close()
 }

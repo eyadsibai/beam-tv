@@ -1,6 +1,7 @@
 package cec
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"testing"
@@ -54,5 +55,19 @@ func TestAutoOpenFailureEvidence(t *testing.T) {
 	err := driver("/dev/cec1").openFailure([]string{"unable to open the device on port /dev/cec0"})
 	if err == nil || !strings.HasPrefix(err.Error(), "couldn't open the adapter /dev/cec1.") {
 		t.Fatalf("named adapter diagnostic = %v", err)
+	}
+}
+
+// cec-client can say it couldn't open the adapter on stderr alone (#505). Both ways of
+// running it read that: one command with -s, and the held session behind keys.
+func TestOpenFailureOnStderr(t *testing.T) {
+	ctx := context.Background()
+	newFakeLog(t, "FAKE_OPEN=stderr")
+	const want = "couldn't open the detected HDMI-CEC adapter. Is it plugged in"
+	if _, err := driver("auto").Wake(ctx); !errors.Is(err, device.ErrUnreachable) || !strings.HasPrefix(err.Error(), want) {
+		t.Errorf("one command: %v", err)
+	}
+	if _, err := openSession(t, driver("auto")).Status(ctx); !errors.Is(err, device.ErrUnreachable) || !strings.HasPrefix(err.Error(), want) {
+		t.Errorf("held session: %v", err)
 	}
 }

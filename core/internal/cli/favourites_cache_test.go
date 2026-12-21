@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/shared/apps"
 )
@@ -32,5 +33,24 @@ func TestAppCacheUsesPrivateTemporaryFiles(t *testing.T) {
 	}
 	if got, ok := cache.read(0); !ok || !reflect.DeepEqual(got, want) {
 		t.Errorf("read after refresh: %v, %v", got, ok)
+	}
+}
+
+// A saved list that isn't a JSON object is no list, at any age.
+func TestAppCacheThatIsntAnObject(t *testing.T) {
+	sandbox(t, "")
+	cache := appsCache{name: "living", kind: "lg", host: "127.0.0.1"}
+	if err := os.MkdirAll(filepath.Dir(cache.file()), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, text := range []string{`[]`, `[{"kind": "lg", "host": "127.0.0.1"}]`, `"x"`, `3`, `null`, `true`} {
+		if err := os.WriteFile(cache.file(), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		for _, age := range []time.Duration{0, appsCacheFor} {
+			if got, ok := cache.read(age); ok || got != nil {
+				t.Errorf("%s (max age %v): %v, %v", text, age, got, ok)
+			}
+		}
 	}
 }
