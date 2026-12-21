@@ -145,13 +145,13 @@ func startSpeakerWithOptions(t *testing.T, options sonos.Options) *sonos.Sim {
 
 func (h *journey) writeConfig(link string, extra ...string) {
 	h.t.Helper()
-	lines := []string{fmt.Sprintf("default = %q\n[tv.%s]\nkind = 'lg'\nhost = %q\nmac = %q", tvName, tvName, h.tv.Host(), mac)}
+	lines := []string{fmt.Sprintf("default = %s\n[tv.%s]\nkind = 'lg'\nhost = %s\nmac = %s", contract.TOMLString(tvName), contract.TOMLKey(tvName), contract.TOMLString(h.tv.Host()), contract.TOMLString(mac))}
 	if link != "" {
-		lines = append(lines, "speaker = "+strconv.Quote(link))
+		lines = append(lines, "speaker = "+contract.TOMLString(link))
 	}
 	hosts := []string{"127.0.0.1", "localhost", h.tv.Host()}
 	if h.den != nil {
-		lines = append(lines, fmt.Sprintf("[speaker.den]\nkind = 'sonos'\nhost = %q", h.den.Host()), fmt.Sprintf("[speaker.kitchen]\nkind = 'sonos'\nhost = %q", h.kitchen.Host()))
+		lines = append(lines, fmt.Sprintf("[speaker.den]\nkind = 'sonos'\nhost = %s", contract.TOMLString(h.den.Host())), fmt.Sprintf("[speaker.kitchen]\nkind = 'sonos'\nhost = %s", contract.TOMLString(h.kitchen.Host())))
 		hosts = append(hosts, h.den.Host(), h.kitchen.Host())
 	}
 	h.ConfigTOML(strings.Join(append(lines, extra...), "\n") + "\n")

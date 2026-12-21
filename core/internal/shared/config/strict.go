@@ -24,6 +24,9 @@ func (e NotPlain) Error() string { return fmt.Sprintf("%s:%d: %s", e.Path, e.Lin
 
 // ForLog identifies the line without including its settings or the suggested value.
 func (e NotPlain) ForLog() string {
+	if strings.HasPrefix(e.Why, "invalid TOML settings") || strings.HasPrefix(e.Why, "invalid or unknown TOML setting") {
+		return fmt.Sprintf("line %d of config.toml is invalid TOML", e.Line)
+	}
 	return fmt.Sprintf("line %d of the settings isn't a plain value", e.Line)
 }
 

@@ -503,7 +503,7 @@ func tomlFieldDescription(key, text string) string {
 		kind = "string"
 		key = "extra." + pathText([]string{key})
 	}
-	value, err := legacyScalar(kind, key, text)
+	value, err := typedValue(kind, key, text)
 	if err != nil {
 		value = text
 	}

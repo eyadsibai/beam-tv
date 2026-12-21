@@ -186,7 +186,7 @@ func TestTheScreenSettingsDiagnosticForTheLog(t *testing.T) {
 	said := h.Path("said")
 	h.With("BEAM_ERRFILE="+said).Run("tv-screen", "status").
 		Want(2, "", "tv-screen: "+h.Path(configFile)+":2: invalid TOML settings\n")
-	if got := read(t, h, "said"); got != "line 2 of the settings isn't a plain value\n" {
+	if got := read(t, h, "said"); got != "line 2 of config.toml is invalid TOML\n" {
 		t.Errorf("BEAM_ERRFILE has %q, want only the line number and problem", got)
 	}
 }
@@ -234,7 +234,7 @@ func TestARefusalsLineInTheLogHasNoValue(t *testing.T) {
 		added, ok := strings.CutPrefix(now, log)
 		if !ok {
 			t.Errorf("beam %s changed the previous log entries", strings.Join(args, " "))
-		} else if args[0] != "logs" && !strings.Contains(added, "line 3 of the settings isn't a plain value") {
+		} else if args[0] != "logs" && !strings.Contains(added, "line 3 of config.toml is invalid TOML") {
 			t.Errorf("beam %s: new log entries lack the line-number diagnostic: %q", strings.Join(args, " "), added)
 		}
 		log = now

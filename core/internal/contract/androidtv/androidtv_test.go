@@ -177,13 +177,13 @@ func (h *home) line(l line) string {
 // table renders the test TV directly as a TOML table.
 func (h *home) table(name string, l line) string {
 	sim := cmpOr(l.sim, h.sim)
-	text := fmt.Sprintf("[tv.%s]\nkind = 'androidtv'\nhost = '%s'\n", name, cmpOr(l.host, sim.Host()))
+	text := fmt.Sprintf("[tv.%s]\nkind = 'androidtv'\nhost = %s\n", contract.TOMLKey(name), contract.TOMLString(cmpOr(l.host, sim.Host())))
 	if !l.noPorts {
 		s := sim.Simulator.(*atvremote.Sim)
 		text += fmt.Sprintf("api_port = %d\npair_port = %d\n", s.APIPort(), s.PairPort())
 	}
 	if !l.noMAC {
-		text += fmt.Sprintf("mac = '%s'\n", cmpOr(l.mac, sim.Simulator.(*atvremote.Sim).MAC()))
+		text += fmt.Sprintf("mac = %s\n", contract.TOMLString(cmpOr(l.mac, sim.Simulator.(*atvremote.Sim).MAC())))
 	}
 	if l.adb {
 		text += "adb = true\n"

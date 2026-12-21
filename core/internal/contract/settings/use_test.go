@@ -208,7 +208,7 @@ func TestUse_ChangesSideBySideAllLand(t *testing.T) {
 		}
 	}
 	text := h.conf()
-	for _, line := range []string{"default = 'bedroom'", "[tv.bed2]\nkind = 'samsung'\nhost = '127.0.0.31'\n# [tv.attic]\nspeaker = 'den'",
+	for _, line := range []string{"default = 'bedroom'", "[tv.bed2]\nkind = 'samsung'\nhost = '127.0.0.31'\nspeaker = 'den'\n# [tv.attic]",
 		"[tv.living]\nmac = 'aa:bb:cc:dd:ee:ff' # the big one\nkind = 'lg'\nhost = '127.0.0.20'", "debug = true", "dlna_port = 8765"} {
 		if !strings.Contains(text, "\n"+line+"\n") {
 			t.Errorf("the config has no %q line: %q", line, text)

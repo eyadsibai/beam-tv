@@ -1518,6 +1518,33 @@ func TestTOMLSealRejectsUnresolvedDeviceNames(t *testing.T) {
 	}
 }
 
+// Every name controlled by the seal must be refused in the environment table,
+// even when another setting is invalid or the forbidden value has the wrong type.
+func TestTOMLSealRejectsSealedEnvironmentNames(t *testing.T) {
+	for _, name := range strings.Split(sealedNames, "|") {
+		t.Run(name, func(t *testing.T) {
+			for _, text := range []string{
+				"[environment]\n" + name + " = 'fixture'",
+				"invalid = true\n[environment]\n" + name + " = 'fixture'",
+				"[environment]\n" + name + " = false",
+				"environment." + name + " = 'fixture'",
+				"environment = { " + name + " = 'fixture' }",
+				"[environment]\n" + name + " = 'fixture'\ninvalid = [",
+				"environment." + name + " = 'fixture'\ninvalid = [",
+				"[environment]\n\"" + name + "\" = 'fixture'\ninvalid = [",
+			} {
+				err := sourced(t, "config.toml", text)
+				if err == nil || !strings.Contains(err.Error(), name) || !strings.Contains(err.Error(), "use With") {
+					t.Errorf("%q: expected sealed-name refusal, got %v", text, err)
+				}
+			}
+		})
+	}
+	if err := sourced(t, "config.toml", "[environment]\nOTHER = 'fixture'"); err != nil {
+		t.Fatalf("unrelated environment setting refused: %v", err)
+	}
+}
+
 func TestTOMLSealWithAnAliasedScratchRoot(t *testing.T) {
 	base := t.TempDir()
 	real := filepath.Join(base, "real")

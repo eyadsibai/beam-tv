@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/eyadsibai/beam-tv/core/internal/contract"
 )
 
 func TestListAndRemove_List(t *testing.T) {
@@ -51,7 +53,7 @@ url = "http://127.0.0.3/path/"
 	wantEqual(t, "valid libraries", got, []string{"a plex http://127.0.0.2:1", "e jellyfin http://127.0.0.3/path", "f plex http://127.0.0.4"})
 	// Native TOML rejects invalid names rather than silently ignoring them.
 	for _, name := range []string{"D", ""} {
-		l.write(l.configPath(), fmt.Sprintf("[library.%q]\nkind = 'plex'\nurl = 'http://127.0.0.2'\n", name))
+		l.write(l.configPath(), fmt.Sprintf("[library.%s]\nkind = 'plex'\nurl = 'http://127.0.0.2'\n", contract.TOMLKey(name)))
 		l.beam(l.h, "list").WantMatch(2, "", `beam: .*:1: invalid or unknown TOML setting .+\n`)
 	}
 

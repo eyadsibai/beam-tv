@@ -121,7 +121,7 @@ func TestSceneDevModeRenewSelectsOnlyLGs(t *testing.T) {
 	}
 	configure := func(defaultTV, other string) {
 		kind, host, _ := strings.Cut(other, " ")
-		h.ConfigTOML(fmt.Sprintf("default = %q\n[tv.den]\nkind = %q\nhost = %q\n", defaultTV, kind, host) +
+		h.ConfigTOML(fmt.Sprintf("default = %s\n[tv.den]\nkind = %s\nhost = %s\n", contract.TOMLString(defaultTV), contract.TOMLString(kind), contract.TOMLString(host)) +
 			"[tv.lounge]\nkind = 'lg'\nhost = '127.0.0.9'\n[tv.office]\nkind = 'lg'\nhost = '127.0.0.10'\n[tv.attic]\nkind = 'lg'\nhost = '127.0.0.12'\n[speaker.kitchen]\nkind = 'sonos'\nhost = '127.0.0.13'\n")
 	}
 	const renewal = "Developer Mode session renewed (512:00:00 remaining)\n"

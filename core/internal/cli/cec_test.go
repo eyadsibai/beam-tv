@@ -84,6 +84,10 @@ func TestTVHelpKinds(t *testing.T) {
 	if code, out, err := run("[tv.den]\nkind = 'cec'\nhost = 'auto'\n", "--help"); code != 0 || !strings.Contains(out, "over HDMI-CEC") {
 		t.Errorf("cec: exit %d, %q, %q", code, out, err)
 	}
+	if code, out, err := run("[tv.den]\nkind = 'androidtv'\nhost = '192.0.2.1'\n", "--help"); code != 0 || err != "" ||
+		!strings.Contains(out, "adb = true") || !strings.Contains(out, "api_port and pair_port fields") {
+		t.Errorf("androidtv: exit %d, %q, %q", code, out, err)
+	}
 	if code, out, err := run("", "--help"); code != 0 || out == "" || strings.Contains(out, "over HDMI-CEC") {
 		t.Errorf("none set up: exit %d, %q, %q", code, out, err)
 	}

@@ -16,6 +16,9 @@ import (
 // Legacy settings support is intentionally limited to the v0.11.0 converter.
 func legacyFile() string { return filepath.Join(ConfigDir(), "config") }
 
+// LegacyFile identifies the old config for temporary migration-related diagnostics.
+func LegacyFile() string { return legacyFile() }
+
 // LegacyConfigExit signals a settings migration is required (EX_CONFIG).
 const LegacyConfigExit = 78
 
@@ -35,7 +38,7 @@ func LegacyPendingAt(path string) error {
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return Unreadable{path, err}
 	}
-	if _, err := os.Lstat(old); err == nil {
+	if _, err := os.Stat(old); err == nil {
 		return LegacyConfig{}
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return Unreadable{old, err}
@@ -48,12 +51,12 @@ func LegacyPending() error { return requireTOML() }
 
 func legacySecretName(key string) bool {
 	upper := strings.ToUpper(key)
-	for _, part := range []string{"TOKEN", "PASSWORD", "PASSWD", "PASSPHRASE", "SECRET", "PRIVATE_KEY", "CLIENT_KEY", "ACCESS_KEY", "API_KEY", "APIKEY", "CREDENTIAL", "AUTHORIZATION", "SSH_PASS", "BEARER"} {
+	for _, part := range []string{"TOKEN", "PASSWORD", "PASSWD", "PASSPHRASE", "SECRET", "KEY", "CREDENTIAL", "PWD", "AUTH", "SIG", "SSH_PASS", "BEARER"} {
 		if strings.Contains(upper, part) {
 			return true
 		}
 	}
-	return upper == "KEY" || upper == "PIN" || upper == "PASS" || upper == "COOKIE" || strings.HasSuffix(upper, "_PIN")
+	return upper == "PIN" || upper == "PASS" || upper == "COOKIE" || strings.HasSuffix(upper, "_PIN")
 }
 
 func legacySecret(key, value string) bool {
@@ -82,7 +85,7 @@ func legacySecret(key, value string) bool {
 			return true
 		}
 		for k := range query {
-			if legacySecretName(k) || strings.Contains(strings.ToUpper(k), "KEY") {
+			if legacySecretName(k) {
 				return true
 			}
 		}
@@ -133,7 +136,7 @@ func convertLegacy(path, text string) (string, []string, error) {
 				continue
 			}
 			if spec.kind == "apps" {
-				v, _ := legacyScalar(spec.kind, key, value)
+				v, _ := typedValue(spec.kind, key, value)
 				if len(v.([]string)) == 0 {
 					continue
 				}
@@ -143,9 +146,12 @@ func convertLegacy(path, text string) (string, []string, error) {
 			if record.Has("name") {
 				return fail("ambiguous named entry")
 			}
-			if parent[0] == "tv" && record.Value("speaker") == "" && record.Value("sonos") == "" {
-				record.Delete("speaker")
-				record.Delete("sonos")
+			if parent[0] == "tv" {
+				for _, field := range []string{"speaker", "sonos", "adbport"} {
+					if record.Has(field) && record.Value(field) == "" {
+						return fail("cannot safely convert empty " + field + "; review the learned value before migrating")
+					}
+				}
 			}
 			if record.Has("sonos") {
 				if record.Value("speaker") == "" {
@@ -213,9 +219,24 @@ func legacyDestinationSafe(dest string) bool {
 	return true
 }
 
+func oldSettingsMissing(source string) error {
+	return fmt.Errorf("no old settings to convert at %s", source)
+}
+
+func legacyDestinationError(dest string) error {
+	why := "the destination is a link into managed files"
+	if inNixStore(filepath.Dir(dest)) {
+		why = "the destination is in managed files"
+	}
+	return fmt.Errorf("%s; run: beam settings migrate --print, then create a new config.toml in the managed source and link it at %s", why, dest)
+}
+
 func readLegacySource(source string) (string, fs.FileMode, error) {
 	// O_NONBLOCK prevents a non-regular source from hanging migration.
 	f, err := os.OpenFile(source, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", 0, oldSettingsMissing(source)
+	}
 	if err != nil {
 		return "", 0, err
 	}
@@ -241,13 +262,18 @@ var legacyPublish = os.Link
 // lock or filesystem writes and only reads that user's source file.
 func MigrateLegacy(printOnly bool, out, say io.Writer) error {
 	source, dest := legacyFile(), ConfigFile()
+	if _, err := os.Stat(source); errors.Is(err, fs.ErrNotExist) {
+		return oldSettingsMissing(source)
+	} else if err != nil {
+		return err
+	}
 	read := func() (string, fs.FileMode, error) {
 		return readLegacySource(source)
 	}
 
 	if !printOnly {
 		if !legacyDestinationSafe(dest) {
-			return fmt.Errorf("the destination is read-only; run: beam settings migrate --print")
+			return legacyDestinationError(dest)
 		}
 		unlock, err := lockSettings()
 		if err != nil {
@@ -255,7 +281,7 @@ func MigrateLegacy(printOnly bool, out, say io.Writer) error {
 		}
 		defer unlock()
 		if !legacyDestinationSafe(dest) {
-			return fmt.Errorf("the destination is read-only; run: beam settings migrate --print")
+			return legacyDestinationError(dest)
 		}
 		// Recover a staged file even if the interrupted converter had
 		// already published its complete document before being stopped.
@@ -290,7 +316,7 @@ func MigrateLegacy(printOnly bool, out, say io.Writer) error {
 			return fmt.Errorf("cannot write %s; run: beam settings migrate --print", dest)
 		}
 		if !legacyDestinationSafe(dest) {
-			return fmt.Errorf("the destination is read-only; run: beam settings migrate --print")
+			return legacyDestinationError(dest)
 		}
 		if err := clearInterruptedWrites(dest); err != nil {
 			return err
@@ -317,7 +343,7 @@ func MigrateLegacy(printOnly bool, out, say io.Writer) error {
 			return fmt.Errorf("old settings changed meanwhile; try again")
 		}
 		if !legacyDestinationSafe(dest) {
-			return fmt.Errorf("the destination is read-only; run: beam settings migrate --print")
+			return legacyDestinationError(dest)
 		}
 		if err := legacyPublish(tmp, dest); err != nil {
 			return fmt.Errorf("cannot create %s without replacing it: %w", dest, err)
@@ -328,7 +354,7 @@ func MigrateLegacy(printOnly bool, out, say io.Writer) error {
 		}
 		fmt.Fprintf(say, "beam: wrote %s; kept the old settings as a backup\n", dest)
 		if isLink(source) {
-			fmt.Fprintf(say, "beam: update your managed settings to use config.toml; the old link and its target are unchanged\n")
+			fmt.Fprintf(say, "beam: copy the new config.toml into your dotfiles, then remove the regular file at %s before home-manager switch; the old link and its target are unchanged\n", dest)
 		}
 	}
 	for _, warning := range warnings {

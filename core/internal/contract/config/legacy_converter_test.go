@@ -4,7 +4,6 @@ package config
 
 import (
 	"os"
-	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -40,25 +39,44 @@ func TestLegacyConverterExplicitPrintAndPublish(t *testing.T) {
 	if err != nil || !st.Mode().IsRegular() || st.Mode().Perm() != 0o600 {
 		t.Fatalf("TOML publication is not a private regular file: %v, %v", st, err)
 	}
-	if again := h.Beam("settings", "migrate"); again.Code == 0 {
-		t.Fatal("migration overwrote existing TOML")
+	before := read(t, h, configFile)
+	h.File(legacyConfigFile, "BEAM_TV=other\nBEAM_TV_other='cec auto'\n", 0o600)
+	h.Beam("settings", "migrate").Want(1, "", "beam: "+h.Path(configFile)+" already exists; it is the settings file\n")
+	if got := read(t, h, configFile); got != before {
+		t.Fatal("second migration changed existing TOML")
 	}
+	h.Beam("tvs").Want(0, "* desk           cec        auto\n", "")
 }
 
 func TestLegacyConverterRefusesShellAndSecrets(t *testing.T) {
-	for _, old := range []string{"BEAM_TV=desk\nCAST_HWENC=\"$(touch ran-it)\"\n", "BEAM_TV=desk\nLGTV_DEVMODE_TOKEN=not-a-real-secret\n", "BEAM_TEST_NO_WOL=0\n"} {
-		h := contract.New(t)
-		h.File("config/beam/config", old, 0o600)
-		res := h.Beam("settings", "migrate", "--print")
-		if res.Code == 0 || res.Out != "" || strings.Contains(res.Err, "not-a-real-secret") {
-			t.Fatalf("unsafe conversion: %d, %q, %q", res.Code, res.Out, res.Err)
-		}
-		if _, err := os.Stat(h.Path("ran-it")); !os.IsNotExist(err) {
-			t.Fatal("shell command ran")
-		}
-		if _, err := os.Stat(h.Path("config/beam/config.toml")); !os.IsNotExist(err) {
-			t.Fatal("failed conversion published TOML")
-		}
+	for _, c := range []struct {
+		name, old, reason string
+		line              int
+	}{
+		{"shell", "BEAM_TV=desk\nCAST_HWENC=\"$(touch ran-it)\"\n", "write the setting as a plain value before migrating", 2},
+		{"token", "BEAM_TV=desk\nLGTV_DEVMODE_TOKEN=fixture-value\n", "move the secret to the environment or keys before migrating: LGTV_DEVMODE_TOKEN", 2},
+		{"process-only", "BEAM_TEST_NO_WOL=0\n", "move this process-only setting to the environment: BEAM_TEST_NO_WOL", 1},
+		{"key", "JELLYFIN_KEY=fixture-value\n", "move the secret to the environment or keys before migrating: JELLYFIN_KEY", 1},
+		{"pwd", "PLEX_PWD=fixture-value\n", "move the secret to the environment or keys before migrating: PLEX_PWD", 1},
+		{"auth", "BEAM_LIBRARY_movies='plex http://127.0.0.1:32400/?auth=fixture-value'\n", "move the secret to the environment or keys before migrating: BEAM_LIBRARY_movies", 1},
+		{"sig", "BEAM_LIBRARY_movies='plex http://127.0.0.1:32400/?sig=fixture-value&exp=1'\n", "move the secret to the environment or keys before migrating: BEAM_LIBRARY_movies", 1},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			h := contract.New(t)
+			h.File(legacyConfigFile, c.old, 0o600)
+			for _, args := range [][]string{{"settings", "migrate", "--print"}, {"settings", "migrate"}} {
+				h.Beam(args...).Want(2, "", "beam: "+h.Path(legacyConfigFile)+":"+strconv.Itoa(c.line)+": "+c.reason+"\n")
+				if _, err := os.Stat(h.Path("ran-it")); !os.IsNotExist(err) {
+					t.Fatal("shell command ran")
+				}
+				if _, err := os.Stat(h.Path(configFile)); !os.IsNotExist(err) {
+					t.Fatal("failed conversion published TOML")
+				}
+				if read(t, h, legacyConfigFile) != c.old {
+					t.Fatal("conversion changed the old file")
+				}
+			}
+		})
 	}
 }
 
@@ -225,9 +243,7 @@ func TestLegacyRejectsInvalidNamedEntries(t *testing.T) {
 			old := key + "='" + value + "'\n"
 			h.File(legacyConfigFile, old, 0o600)
 			result := h.Beam("settings", "migrate", "--print")
-			if result.Code != 2 || result.Out != "" || !strings.Contains(result.Err, key) {
-				t.Errorf("converter accepted invalid named entry %s: exit %d, %q", key, result.Code, result.Err)
-			}
+			result.Want(2, "", "beam: "+h.Path(legacyConfigFile)+":1: invalid named setting: "+key+"\n")
 		})
 	}
 }
@@ -239,7 +255,7 @@ func refuseLegacy(t *testing.T, text string, line int) {
 	h := newSameHome(t)
 	h.File(legacyConfigFile, text, 0o600)
 	for _, args := range [][]string{{"settings", "migrate", "--print"}, {"settings", "migrate"}} {
-		h.Beam(args...).WantMatch(2, "", "beam: "+regexp.QuoteMeta(h.Path(legacyConfigFile))+":"+strconv.Itoa(line)+": [^\n]+\n")
+		h.Beam(args...).Want(2, "", "beam: "+h.Path(legacyConfigFile)+":"+strconv.Itoa(line)+": write the setting as a plain value before migrating\n")
 		if _, err := os.Lstat(h.Path(configFile)); !os.IsNotExist(err) {
 			t.Fatalf("conversion left TOML: %v", err)
 		}
@@ -340,9 +356,9 @@ func TestLegacyOddSpellingConversion(t *testing.T) {
 		{"comment", "BEAM_TV_a=\"lg 127.0.0.20\"  # one\nBEAM_VIDEO_DIRS=a#b # c\n", "* a              lg         127.0.0.20\n", true},
 		{"comment containing commands", "# X=$(pass show tv) `x` \"\nBEAM_TV_a='lg 127.0.0.20'\n", "* a              lg         127.0.0.20\n", true},
 		{"no final newline", "BEAM_TV_a=\"lg 127.0.0.20\"\nBEAM_TV=a", "* a              lg         127.0.0.20\n", true},
-		{"ambiguous name", "BEAM_TV_a='lg 127.0.0.20 name=odd'\n", "", false},
-		{"ambiguous adjacent quotes", "BEAM_TV_b='lg 127.0.0.21 name=it'\"'\"'s'\n", "", false},
-		{"two lines", "BEAM_VIDEO_DIRS='/a\n/b'\n", "", false},
+		{"ambiguous name", "BEAM_TV_a='lg 127.0.0.20 name=odd'\n", "ambiguous named entry: BEAM_TV_a", false},
+		{"ambiguous adjacent quotes", "BEAM_TV_b='lg 127.0.0.21 name=it'\"'\"'s'\n", "ambiguous named entry: BEAM_TV_b", false},
+		{"two lines", "BEAM_VIDEO_DIRS='/a\n/b'\n", "write the setting as a plain value before migrating", false},
 		{"duplicate names", "BEAM_TV_a='lg 127.0.0.20'\nBEAM_TV_b='lg 127.0.0.21'\nBEAM_TV_a='samsung 127.0.0.22'\n", "* a              samsung    127.0.0.22\n  b              lg         127.0.0.21\n", true},
 		{"old CR endings", "BEAM_TV_a='lg 127.0.0.20'\rBEAM_TV_b='lg 127.0.0.21'\rBEAM_TV=a\r", "* a              lg         127.0.0.20\n  b              lg         127.0.0.21\n", true},
 	} {
@@ -350,13 +366,16 @@ func TestLegacyOddSpellingConversion(t *testing.T) {
 			h := newSameHome(t)
 			h.File(legacyConfigFile, c.input, 0o600)
 			got := h.Beam("settings", "migrate")
-			if (got.Code == 0) != c.accept {
-				t.Fatalf("converter: %d %q", got.Code, got.Err)
-			}
 			if c.accept {
+				if got.Code != 0 {
+					t.Fatalf("converter: %d %q", got.Code, got.Err)
+				}
 				h.Beam("tvs").Want(0, c.want, "")
-			} else if _, err := os.Stat(h.Path(configFile)); !os.IsNotExist(err) {
-				t.Fatalf("failed conversion wrote TOML: %v", err)
+			} else {
+				got.Want(2, "", "beam: "+h.Path(legacyConfigFile)+":1: "+c.want+"\n")
+				if _, err := os.Stat(h.Path(configFile)); !os.IsNotExist(err) {
+					t.Fatalf("failed conversion wrote TOML: %v", err)
+				}
 			}
 			if read(t, h, legacyConfigFile) != c.input {
 				t.Error("legacy input changed")

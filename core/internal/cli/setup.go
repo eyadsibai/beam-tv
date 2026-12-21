@@ -319,8 +319,8 @@ func (b *beam) cantSave(err error, lines ...string) error {
 		return err
 	}
 	code := b.failed(err)
-	fmt.Fprintf(b.stderr, "Add this to %s yourself, then run beam setup again:\n", config.ConfigFile())
-	if text, convertErr := config.EncodeSettings(config.ParseSettings(strings.Join(lines, "\n"))); convertErr == nil {
+	if text, convertErr := config.EncodeSettings(config.ParseSettings(strings.Join(lines, "\n"))); convertErr == nil && text != "" {
+		fmt.Fprintf(b.stderr, "Add this to %s yourself, then run beam setup again:\n", config.ConfigFile())
 		fmt.Fprint(b.stderr, text)
 	}
 	return exitCode(code)

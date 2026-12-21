@@ -19,6 +19,10 @@ func TestLegacySecretsInNamedFieldsAreRefused(t *testing.T) {
 		"BEAM_LIBRARY_movies='plex http://127.0.0.1 password=fixture-value'\n",
 		"BEAM_SPEAKER_den='heos 127.0.0.1 client_key=fixture-value'\n",
 		"APIKEY=fixture-value\n",
+		"JELLYFIN_KEY=fixture-value\n",
+		"PLEX_PWD=fixture-value\n",
+		"BEAM_LIBRARY_movies='plex http://127.0.0.1:32400/?auth=fixture-value'\n",
+		"BEAM_LIBRARY_movies='plex http://127.0.0.1:32400/?sig=fixture-value&exp=1'\n",
 		"BEAM_TV_desk='cec auto pin=fixture-value'\n",
 		"BEAM_LIBRARY_movies='plex http://127.0.0.1:32400/?foo=x&token=fixture-value;other=x'\n",
 	} {
@@ -42,7 +46,7 @@ func TestLegacyDeepManagedDirectoryDoesNotReceiveTOML(t *testing.T) {
 	}
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(link, "conf"))
 	err := MigrateLegacy(false, io.Discard, io.Discard)
-	if err == nil || !strings.Contains(err.Error(), "--print") {
+	if err == nil || !strings.Contains(err.Error(), "the destination is a link into managed files; run: beam settings migrate --print, then create a new config.toml in the managed source and link it at "+ConfigFile()) {
 		t.Fatalf("wanted print instructions, got %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(managed, "config.toml")); !errors.Is(err, os.ErrNotExist) {
@@ -307,5 +311,92 @@ LGTV_DEBUG=1
 	}
 	if s.Value("https_proxy") != before.Value("https_proxy") || s.Value("LGTV_DEBUG") != "1" {
 		t.Fatal("extension settings changed")
+	}
+}
+
+func TestLegacyEmptyTVFieldsMustNotReactivateLearned(t *testing.T) {
+	tomlHome(t)
+	write(t, LearnedFile(), "BEAM_TV_desk='androidtv 127.0.0.1 speaker=arc adbport=5555'\n")
+	for _, field := range []string{"speaker", "sonos", "adbport"} {
+		t.Run(field, func(t *testing.T) {
+			write(t, legacyFile(), "# old settings\nBEAM_TV_desk='androidtv 127.0.0.1 "+field+"='\n")
+			var printed strings.Builder
+			err := MigrateLegacy(true, &printed, io.Discard)
+			want := legacyFile() + ":2: cannot safely convert empty " + field + "; review the learned value before migrating: BEAM_TV_desk"
+			if err == nil || err.Error() != want || printed.Len() != 0 {
+				t.Fatalf("want %q and no output, got %v, %q", want, err, printed.String())
+			}
+			if err := MigrateLegacy(false, io.Discard, io.Discard); err == nil || err.Error() != want {
+				t.Fatalf("conversion should refuse: %v", err)
+			}
+			if exists(ConfigFile()) {
+				t.Fatal("converter created a file that could reactivate a learned value")
+			}
+		})
+	}
+}
+
+func TestLegacyMissingAndDanglingSource(t *testing.T) {
+	for _, c := range []struct {
+		name                string
+		dangling, linkedDir bool
+	}{
+		{name: "absent"},
+		{name: "dangling", dangling: true},
+		{name: "absent in managed directory", linkedDir: true},
+		{name: "dangling in managed directory", linkedDir: true, dangling: true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			home := tomlHome(t)
+			if c.linkedDir {
+				managed := filepath.Join(home, "managed")
+				if err := os.MkdirAll(managed, 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.MkdirAll(filepath.Dir(ConfigDir()), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(managed, ConfigDir()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if c.dangling {
+				if err := os.MkdirAll(ConfigDir(), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink("missing-config", legacyFile()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := LegacyPending(); err != nil {
+				t.Errorf("missing source is not a pending migration: %v", err)
+			}
+			want := "no old settings to convert at " + legacyFile()
+			for _, print := range []bool{false, true} {
+				if err := MigrateLegacy(print, io.Discard, io.Discard); err == nil || err.Error() != want {
+					t.Errorf("want %q, got %v", want, err)
+				}
+			}
+		})
+	}
+}
+
+func TestLegacyLinkedFileRecoveryInstructions(t *testing.T) {
+	home := tomlHome(t)
+	target := filepath.Join(home, "managed", "config")
+	write(t, target, "BEAM_TV_desk='cec auto'\n")
+	if err := os.MkdirAll(ConfigDir(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, legacyFile()); err != nil {
+		t.Fatal(err)
+	}
+	var say strings.Builder
+	if err := MigrateLegacy(false, io.Discard, &say); err != nil {
+		t.Fatal(err)
+	}
+	want := "copy the new config.toml into your dotfiles, then remove the regular file at " + ConfigFile() + " before home-manager switch"
+	if !strings.Contains(say.String(), want) {
+		t.Errorf("missing %q in %q", want, say.String())
 	}
 }

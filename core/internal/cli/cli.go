@@ -445,6 +445,12 @@ func (b *beam) run(ctx context.Context, args []string) int {
 				return b.casterWords(ctx, words)
 			case "screen", "headless":
 				return b.screenCommand(ctx, words[1:])
+			case "wait-tv":
+				return b.waitTV(ctx, "", words[1:])
+			default:
+				if !isCommand(words[0]) && !isScene(words[0]) {
+					return b.help()
+				}
 			}
 		}
 		if words[0] == "cast" && words[1] == "quit" {
@@ -454,9 +460,16 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	if b.devmodeHelp(words) {
 		return 0
 	}
-	if len(words) == 2 && words[0] == "menu" && (words[1] == "--help" || words[1] == "-h") {
-		fmt.Fprintln(b.stdout, "usage: beam menu [install|remove|print]")
-		return 0
+	if ownCommand(words) == "menu" {
+		if len(words) == 2 && (words[1] == "--help" || words[1] == "-h") {
+			fmt.Fprintln(b.stdout, "usage: beam menu [install|remove|print]")
+			return 0
+		}
+		b.logAs = "beam"
+		return b.menu(words[1:])
+	}
+	if len(words) == 1 && words[0] == "cast" && config.LegacyPending() != nil {
+		return b.casterWords(ctx, words)
 	}
 	if len(words) == 1 && words[0] == "--widget-status" {
 		return b.widgetStatus(ctx)
@@ -481,6 +494,9 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	}
 	snapshot, err := config.ReadDispatchSettings()
 	if err != nil {
+		if ownCommand(words) == "help" {
+			return b.help()
+		}
 		return b.failed(err)
 	}
 	s := snapshot.Values

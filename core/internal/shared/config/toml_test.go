@@ -269,3 +269,54 @@ func TestTOMLSetupKeepsAnExplicitUnlinkWhenTVChanges(t *testing.T) {
 		t.Fatal("setup removed the explicit unlink")
 	}
 }
+
+func TestTOMLTypedInlineSettingEditIsUnsafe(t *testing.T) {
+	tomlHome(t)
+	before := "log = { debug = false }\n"
+	write(t, ConfigFile(), before)
+	err := saveSetting("BEAM_LOG_DEBUG", "1")
+	var unsafe Unsafe
+	if !errors.As(err, &unsafe) || unsafe.Why != "cannot safely edit BEAM_LOG_DEBUG" {
+		t.Fatalf("want Unsafe for inline settings, got %v", err)
+	}
+	if got := read(t, ConfigFile()); got != before {
+		t.Fatalf("failed edit changed settings: %q", got)
+	}
+}
+
+func TestTOMLInsertionBeforeCommentedHeader(t *testing.T) {
+	tomlHome(t)
+	for _, suffix := range []string{"", "[tv.other]\nkind = 'cec'\nhost = 'auto'\n"} {
+		before := "[tv.desk]\nkind = 'lg'\nhost = '127.0.0.1'\n# [tv.attic]\n# host = '127.0.0.2'\n" + suffix
+		write(t, ConfigFile(), before)
+		if err := SaveTVMAC("desk", "lg", "127.0.0.1", "aa:bb:cc:dd:ee:ff"); err != nil {
+			t.Fatal(err)
+		}
+		want := strings.Replace(before, "# [tv.attic]", "mac = 'aa:bb:cc:dd:ee:ff'\n# [tv.attic]", 1)
+		if got := read(t, ConfigFile()); got != want {
+			t.Errorf("got %q, want %q", got, want)
+		}
+	}
+}
+
+func TestTOMLFirstRootSettingBeforeCommentedHeader(t *testing.T) {
+	tomlHome(t)
+	before := "# home settings\n# [tv.attic]\n[tv.desk]\nkind = 'cec'\nhost = 'auto'\n[tv.den]\nkind = 'cec'\nhost = 'auto'\n"
+	write(t, ConfigFile(), before)
+	if _, err := UseTV("den"); err != nil {
+		t.Fatal(err)
+	}
+	want := strings.Replace(before, "# [tv.attic]", "default = 'den'\n# [tv.attic]", 1)
+	if got := read(t, ConfigFile()); got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+func TestTOMLInvalidSyntaxForLog(t *testing.T) {
+	tomlHome(t)
+	_, err := parseTOML(ConfigFile(), "[screen]\nmode = $(echo fixturevalue)\n")
+	var invalid NotPlain
+	if !errors.As(err, &invalid) || invalid.ForLog() != "line 2 of config.toml is invalid TOML" {
+		t.Fatalf("want redacted TOML diagnostic, got %v", invalid.ForLog())
+	}
+}

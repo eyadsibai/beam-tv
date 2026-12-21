@@ -34,6 +34,7 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/sim/lg"
 	"github.com/eyadsibai/beam-tv/core/internal/sim/musiccast"
 	"github.com/eyadsibai/beam-tv/core/internal/sim/sonos"
+	"github.com/pelletier/go-toml/v2"
 )
 
 func TestMain(m *testing.M) { contract.Main(m, contract.Programs{"sonos": soco}) }
@@ -121,7 +122,7 @@ func must(t *testing.T, err error) {
 
 // speakerTable returns a native TOML table. Fields are native assignments.
 func speakerTable(name, kind, host string, fields ...string) string {
-	return fmt.Sprintf("[speaker.%s]\nkind = %q\nhost = %q\n", name, kind, host) + strings.Join(fields, "\n") + "\n"
+	return fmt.Sprintf("[speaker.%s]\nkind = %s\nhost = %s\n", contract.TOMLKey(name), contract.TOMLString(kind), contract.TOMLString(host)) + strings.Join(fields, "\n") + "\n"
 }
 
 func (h *home) speakerLines() []string {
@@ -136,9 +137,9 @@ func (h *home) config() { h.configured(h.link, h.speakerLines()) }
 // configured sets living's speaker and the speaker tables.
 func (h *home) configured(link string, speakers []string, extra ...string) {
 	h.t.Helper()
-	tv := fmt.Sprintf("default = 'living'\n[tv.living]\nkind = 'lg'\nhost = %q\n", h.tvHost)
+	tv := fmt.Sprintf("default = 'living'\n[tv.living]\nkind = 'lg'\nhost = %s\n", contract.TOMLString(h.tvHost))
 	if link != "" {
-		tv += "speaker = " + strconv.Quote(link) + "\n"
+		tv += "speaker = " + contract.TOMLString(link) + "\n"
 	}
 	h.ConfigTOML(strings.Join(append(append([]string{tv}, speakers...), extra...), "\n") + "\n")
 }
@@ -352,4 +353,22 @@ func jq(t *testing.T, v any) string {
 	e.SetIndent("", "  ")
 	must(t, e.Encode(v))
 	return b.String()
+}
+
+// Preserve the fixture input even when it includes an apostrophe, a quote,
+// a backslash or a control character that TOML must escape.
+func TestSpeakerTableEscaping(t *testing.T) {
+	value := "it's \"quoted\" \\new\nline\a\v\x7f🙂"
+	for _, name := range []string{"fixture", "test.name'"} {
+		var doc map[string]map[string]map[string]string
+		if err := toml.Unmarshal([]byte(speakerTable(name, value, value)), &doc); err != nil {
+			t.Fatal(err)
+		}
+		record := doc["speaker"][name]
+		for _, field := range []string{"kind", "host"} {
+			if got := record[field]; got != value {
+				t.Errorf("%s: got %q, want %q", field, got, value)
+			}
+		}
+	}
 }

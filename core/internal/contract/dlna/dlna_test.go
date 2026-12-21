@@ -20,7 +20,6 @@ import (
 	"os"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -292,7 +291,7 @@ func newHome(t *testing.T, host string) *contract.Home {
 	h := contract.New(t)
 	text := "default = 'box'\n[tv.box]\nkind = 'dlna'\n"
 	if host != "" {
-		text += "host = " + strconv.Quote(host) + "\n"
+		text += "host = " + contract.TOMLString(host) + "\n"
 	}
 	h.ConfigTOML(text)
 	return h

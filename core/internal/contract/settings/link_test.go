@@ -35,7 +35,7 @@ func TestLink_TheTVIsTheCurrentOneOrTheOneNamed(t *testing.T) {
 	h.Beam("-t", "bedr", "link", "den").Want(0, "", "")
 	h.wantConf(strings.Replace(usual, bedroomTable, bedroomTable+"speaker = 'den'\n", 1))
 	h.With("BEAM_TV=bed2").Beam("link", "arc").Want(0, "", "")
-	if !strings.Contains(h.conf(), "\n[tv.bed2]\nkind = 'samsung'\nhost = '127.0.0.31'\n# [tv.attic]\nspeaker = 'arc'\n") {
+	if !strings.Contains(h.conf(), "\n[tv.bed2]\nkind = 'samsung'\nhost = '127.0.0.31'\nspeaker = 'arc'\n# [tv.attic]\n") {
 		t.Errorf("the config is %q", h.conf())
 	}
 }

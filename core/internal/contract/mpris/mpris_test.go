@@ -134,7 +134,7 @@ func newDesk(t *testing.T, opts ...option) *desk {
 	case "androidtv":
 		d.tv = d.androidTV(s.app, speaker)
 	case "dlna":
-		d.ConfigTOML(fmt.Sprintf("default = %q\n[tv.%s]\nkind = 'dlna'\nhost = '127.0.0.1'\n", tvName, tvName) + speaker + d.extraConfig)
+		d.ConfigTOML(fmt.Sprintf("default = %s\n[tv.%s]\nkind = 'dlna'\nhost = '127.0.0.1'\n", contract.TOMLString(tvName), contract.TOMLKey(tvName)) + speaker + d.extraConfig)
 	}
 	if s.raise {
 		d.Stub("omarchy-shell", `echo "$*" >>"$HOME/omarchy-shell-runs"`)
@@ -186,9 +186,9 @@ func (d *desk) androidTV(app, extra string) *contract.Sim {
 	if strings.Contains(d.extraConfig, "[tv.other]") {
 		pick = "other"
 	}
-	text := fmt.Sprintf("default = %q\n[tv.%s]\nkind = 'androidtv'\nhost = %q\napi_port = %d\npair_port = %d\nmac = %q\n", pick, tvName, host, s.APIPort(), s.PairPort(), atvremote.DefaultMAC)
+	text := fmt.Sprintf("default = %s\n[tv.%s]\nkind = 'androidtv'\nhost = %s\napi_port = %d\npair_port = %d\nmac = %s\n", contract.TOMLString(pick), contract.TOMLKey(tvName), contract.TOMLString(host), s.APIPort(), s.PairPort(), contract.TOMLString(atvremote.DefaultMAC))
 	if d.expands {
-		text = "default = $(echo living)\n" + strings.TrimPrefix(text, fmt.Sprintf("default = %q\n", pick))
+		text = "default = $(echo living)\n" + strings.TrimPrefix(text, fmt.Sprintf("default = %s\n", contract.TOMLString(pick)))
 	}
 	d.ConfigTOML(text + extra + d.extraConfig)
 	return sim

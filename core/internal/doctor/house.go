@@ -156,7 +156,7 @@ func (d *Doctor) checkConfig(r *Report) house {
 		case sp.Value("host") == "":
 			r.add("config", Fail, "speaker "+name, "no address", "beam setup")
 		case speakerPort(sp) == 0:
-			r.add("config", Fail, "speaker "+name, "port="+sp.Value("port")+" isn't a port (1-65535)",
+			r.add("config", Fail, "speaker "+name, "port = "+sp.Value("port")+" isn't a port (1-65535)",
 				"set kind, host and a port from 1 to 65535 in [speaker."+name+"] in "+conf)
 		}
 	}
@@ -174,12 +174,12 @@ func checkTVLine(r *Report, tv *config.Dict, h house) {
 	case tv.Value("host") == "":
 		r.add("config", Fail, name, "no address", "beam setup")
 	case kind != "androidtv" && castOn(tv.Value("cast")):
-		r.add("config", Warn, name, "cast= is ignored on a "+kind+" TV (only androidtv takes it)", "remove cast from [tv."+name+"] or set cast = \"no\" there")
+		r.add("config", Warn, name, "the cast field is ignored on a "+kind+" TV (only androidtv takes it)", "remove cast from [tv."+name+"] or set cast = \"no\" there")
 	}
 	if kind == "androidtv" {
 		for _, key := range []string{"api_port", "pair_port"} {
 			if _, ok := port(tv.Value(key)); !ok {
-				r.add("config", Fail, name, key+"="+tv.Value(key)+" isn't a port number, so beam won't connect",
+				r.add("config", Fail, name, key+" = "+tv.Value(key)+" isn't a port number, so beam won't connect",
 					"set tv."+name+"."+key+" to a port from 1 to 65535 in "+config.ConfigFile())
 			}
 		}
@@ -326,7 +326,7 @@ func (d *Doctor) checkTV(r *Report, tv *config.Dict, answered map[address]bool) 
 		if d.which("adb") {
 			r.add(group, OK, "network debugging", "adb installed; beam -t "+name+" tv adb status checks the TV", "")
 		} else {
-			r.add(group, Warn, "network debugging", "adb=1 is set but adb isn't installed, so shot, peek, "+
+			r.add(group, Warn, "network debugging", "adb = true is set but adb isn't installed, so shot, peek, "+
 				"the installed apps and what's playing don't work",
 				installhint.ADB.Hint())
 		}
@@ -337,7 +337,7 @@ func (d *Doctor) checkTV(r *Report, tv *config.Dict, answered map[address]bool) 
 	}
 	ports, ok := portsOf(tv)
 	if !ok {
-		r.add(group, Skip, "answers", "its api_port= isn't a port number (see config)", "")
+		r.add(group, Skip, "answers", "its api_port field isn't a port number (see config)", "")
 		return
 	}
 	on := false

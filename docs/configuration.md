@@ -54,14 +54,16 @@ Convert the previous plain user settings file explicitly. The original `config` 
 beam settings migrate
 ```
 
-If your configuration is managed by home-manager or is read-only, generate the converted TOML separately and install it with your configuration manager.
+If your configuration is managed by home-manager or is read-only, generate the converted TOML in a separate private file.
 
 ```sh
 umask 077
 beam settings migrate --print > "$HOME/config.toml.review"
 ```
 
-The converter reads only the former user file. It ignores the process environment and the learned file. It keeps old comments in the untouched backup because they may contain secrets, so review and restore any comments you want in the new file. It refuses shell expressions, reserved process-only keys and saved secrets and reports the offending line without revealing the value. Put secrets in their existing private key storage or the process environment. The converter cannot overwrite existing TOML or write through a managed directory link. Ordinary commands use TOML exclusively. If only the former file exists, ordinary settings-dependent commands exit 78 with conversion instructions. `beam doctor` reports them in its configuration check. Help, version and the converter still work. Background workers can use this exit status to stop without a restart loop. If a service has stopped with exit 78, start it again after conversion. **The converter and old-file message will be removed in v0.12.0.**
+Review the output, then save it as a new `config.toml` at `~/.config/beam/config.toml` (or link a new file from your managed source there). Keep the old `config` as your backup, with its original contents. With home-manager, if ordinary migration has already created a regular TOML file, copy that file into your dotfiles first, then remove the regular `~/.config/beam/config.toml` before running `home-manager switch` to install the managed link.
+
+The converter reads only the former user file. It ignores the process environment and the learned file. It keeps old comments in the untouched backup because they may contain secrets, so review and restore any comments you want in the new file. It refuses shell expressions, reserved process-only keys and saved secrets and reports the offending line without revealing the value. Put secrets in their existing private key storage or the process environment. The converter cannot overwrite existing TOML or write through a managed directory link. Ordinary commands use TOML exclusively. If only the former file exists, ordinary settings-dependent commands exit 78 with conversion instructions. `beam doctor` exits 78 with the same instructions before running its checks. Help, version, menu installation/removal/printing and the converter still work. Background workers can use this exit status to stop without a restart loop. If a service has stopped with exit 78, start it again after conversion. **The converter and old-file message will be removed in v0.12.0.**
 
 ### Settings and precedence
 

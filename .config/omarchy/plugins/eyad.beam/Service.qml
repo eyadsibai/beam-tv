@@ -213,13 +213,14 @@ Item {
     appsProcess.running = true
   }
 
-  // Only the fixed migration instruction is safe to display from status stderr.
-  // Other failures retain the generic text and no private stderr reaches the log.
-  function statusFailure(code, text) {
-    var migration = "beam: the old settings format is no longer read; run: beam settings migrate (or: beam settings migrate --print)"
-    if (code === 78) migrationPending = true
-    lastError = code === 78 && text.trim() === migration ? migration : strings.t("service.statusFailed")
-    missedPolls = Math.min(missedPolls + 1, 5)
+  // Migration requires user action; ordinary status errors retain the polling cadence.
+  // Display localized messages without copying private stderr.
+  function statusFailure(code) {
+    if (code === 78) {
+      migrationPending = true
+      missedPolls = Math.min(missedPolls + 1, 5)
+    }
+    lastError = code === 78 ? strings.t("service.migrationRequired") : strings.t("service.statusFailed")
   }
 
   function applyStatus(text) {
@@ -668,7 +669,7 @@ Item {
     property bool exited: false
     command: ["beam", "status", "--json"]
     stdout: StdioCollector { id: statusOut; waitForEnd: true }
-    stderr: StdioCollector { id: statusErr; waitForEnd: true }
+    stderr: StdioCollector { waitForEnd: true }
     onRunningChanged: {
       if (running) exited = false
       // A command that isn't on PATH never starts, so it never emits onExited.
@@ -681,7 +682,7 @@ Item {
       exited = true
       root.missingCli = false
       if (code === 0) root.applyStatus(statusOut.text)
-      else root.statusFailure(code, statusErr.text)
+      else root.statusFailure(code)
     }
   }
 

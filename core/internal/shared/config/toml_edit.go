@@ -139,9 +139,13 @@ func editTOMLKey(text string, path []string, value any, remove bool) (string, er
 	part := pathText(path[len(path)-1:]) + " = " + encoded + eol(text)
 	parent := path[:len(path)-1]
 	at := len(text)
+	lastOwnedEnd := -1
 	found := len(parent) == 0
 	for _, x := range idx {
 		if !x.header {
+			if found {
+				lastOwnedEnd = lineEnd(text, x.end)
+			}
 			continue
 		}
 		if found {
@@ -150,6 +154,23 @@ func editTOMLKey(text string, path []string, value any, remove bool) (string, er
 		}
 		if slices.Equal(x.path, parent) {
 			found = true
+			lastOwnedEnd = x.end
+		}
+	}
+	if found && lastOwnedEnd >= 0 && strings.Contains(text[lastOwnedEnd:at], "#") {
+		// Leave trailing comments with the next table (including a
+		// commented-out table) so uncommenting it cannot move this key.
+		at = lastOwnedEnd
+	} else if found && lastOwnedEnd < 0 {
+		// When the document has no top-level assignments yet, keep the
+		// opening comments but insert before any commented-out header.
+		pos := 0
+		for _, line := range strings.SplitAfter(text[:at], "\n") {
+			if comment, ok := strings.CutPrefix(strings.TrimSpace(line), "#"); ok && strings.HasPrefix(strings.TrimSpace(comment), "[") {
+				at = pos
+				break
+			}
+			pos += len(line)
 		}
 	}
 	if !found {
@@ -230,7 +251,7 @@ func editTOMLRecord(text string, parent []string, old, desired *Dict, remove boo
 				continue
 			}
 			path, kind := fieldPath(parent, field)
-			value, err := legacyScalar(kind, field, desired.Value(field))
+			value, err := typedValue(kind, field, desired.Value(field))
 			if err != nil {
 				return "", err
 			}
@@ -295,7 +316,7 @@ func editTOMLSetting(text, key, value string, remove bool) (string, error) {
 			}
 			return next, nil
 		}
-		v, err := legacyScalar(spec.kind, key, value)
+		v, err := typedValue(spec.kind, key, value)
 		if err != nil {
 			return "", err
 		}
@@ -361,7 +382,7 @@ func checkedTOMLRecord(text string, parent []string, old, desired *Dict, remove 
 		return "", fmt.Errorf("cannot safely edit the TOML table")
 	}
 	for _, field := range desired.Keys() {
-		value, err := legacyScalar(fieldKindOrString(parent[0], field), field, desired.Value(field))
+		value, err := typedValue(fieldKindOrString(parent[0], field), field, desired.Value(field))
 		if err != nil {
 			return "", err
 		}

@@ -30,6 +30,8 @@ func TestOldSettingsHelpAndPermanentExit(t *testing.T) {
 		want string
 	}{
 		{[]string{"--help"}, "beam settings migrate"},
+		{[]string{"desk", "--help"}, "beam settings migrate"},
+		{[]string{"menu", "print"}, "\"tv.remote\""},
 		{[]string{"version"}, "Beam "},
 		{[]string{"settings", "migrate", "--help"}, "beam settings migrate"},
 		{[]string{"apps", "--help"}, "beam apps"},
@@ -44,7 +46,32 @@ func TestOldSettingsHelpAndPermanentExit(t *testing.T) {
 			t.Errorf("beam %v: exit %d, stdout %q, stderr %q", tc.args, code, out, errs)
 		}
 	}
-	actions := [][]string{{"status"}, {"tvs"}, {"apps"}, {"tv", "pipe"}, {"cast", "status"}, {"--complete", "tvs"}}
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"cast"}, "usage: beam cast"},
+		{[]string{"wait-tv", "--help"}, "usage: beam wait-tv"},
+	} {
+		if code, out, errs, _ := runBeam(t, tc.args...); code != 1 || out != "" || !strings.Contains(errs, tc.want) {
+			t.Errorf("beam %v: exit %d, stdout %q, stderr %q", tc.args, code, out, errs)
+		}
+	}
+	for _, tc := range []struct {
+		action, want string
+	}{
+		{"install", "added a TV submenu"},
+		{"remove", "removed the TV entries"},
+	} {
+		code, out, errs, _ := runBeam(t, "menu", tc.action)
+		if code != 0 || !strings.Contains(out, tc.want) || errs != "" {
+			t.Errorf("menu %s: exit %d, stdout %q, stderr %q", tc.action, code, out, errs)
+		}
+		if contents, err := os.ReadFile(menuFile()); err != nil || strings.Contains(string(contents), menuBegin) != (tc.action == "install") {
+			t.Errorf("menu %s file: %q, %v", tc.action, contents, err)
+		}
+	}
+	actions := [][]string{{"doctor"}, {"status"}, {"tvs"}, {"apps"}, {"tv", "pipe"}, {"cast", "status"}, {"--complete", "tvs"}}
 	if runtime.GOOS == "linux" {
 		actions = append(actions, []string{"mpris"})
 	}
@@ -52,5 +79,18 @@ func TestOldSettingsHelpAndPermanentExit(t *testing.T) {
 		if code, out, errs, _ := runBeam(t, args...); code != config.LegacyConfigExit || out != "" || strings.Count(errs, "beam settings migrate (or: beam settings migrate --print)") != 1 {
 			t.Errorf("beam %v: exit %d, stdout %q, stderr %q", args, code, out, errs)
 		}
+	}
+}
+
+func TestCantSaveOmitsEmptyInstructions(t *testing.T) {
+	sandbox(t, "")
+	var stderr strings.Builder
+	b := &beam{stderr: &stderr}
+	err := config.Unsafe{Path: config.ConfigFile(), Why: "cannot safely edit"}
+	if returned := b.cantSave(err, "BEAM_TV_box='androidtv 192.0.2.1 api_port=bogus'"); returned == nil {
+		t.Fatal("expected an error")
+	}
+	if got := stderr.String(); !strings.Contains(got, err.Error()) || strings.Contains(got, "Add this") {
+		t.Fatalf("uncodable setting produced instructions: %q", got)
 	}
 }

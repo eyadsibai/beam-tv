@@ -244,12 +244,12 @@ func (f *fixture) configure(rows ...tvConfig) {
 	must(f.t, os.MkdirAll(f.Path("tv-hosts"), 0o700))
 	var lines []string
 	if len(rows) > 0 {
-		lines = append(lines, "default = "+strconv.Quote(rows[0].name))
+		lines = append(lines, "default = "+contract.TOMLString(rows[0].name))
 	}
 	for _, row := range rows {
-		lines = append(lines, fmt.Sprintf("[tv.%s]\nkind = %q", row.name, row.kind))
+		lines = append(lines, fmt.Sprintf("[tv.%s]\nkind = %s", contract.TOMLKey(row.name), contract.TOMLString(row.kind)))
 		if row.host != "" {
-			lines = append(lines, "host = "+strconv.Quote(row.host))
+			lines = append(lines, "host = "+contract.TOMLString(row.host))
 			f.File("tv-hosts/"+row.name, row.host+"\n", 0o600)
 		}
 	}

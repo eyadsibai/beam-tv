@@ -59,7 +59,9 @@ var buses = []string{"DBUS_SESSION_BUS_ADDRESS", "DBUS_SYSTEM_BUS_ADDRESS"}
 // unseals is a script that changes what is checked here, for what it runs.
 var unseals = regexp.MustCompile(`\b(?:` + sealedNames + `)\+?=`)
 
-var sealedNames = strings.Join(slices.Concat(folders, buses, leadsOut, []string{"BEAM_NO_DISCOVERY", hyprland, pretendDesktop}), "|")
+var sealedNameList = slices.Concat(folders, buses, leadsOut, []string{"BEAM_NO_DISCOVERY", hyprland, pretendDesktop})
+
+var sealedNames = strings.Join(sealedNameList, "|")
 
 // The wireless screen's tests run on a pretend desktop (contract/desktop): a Hyprland whose
 // instance is named sim-<n>, and the folder its state is in, which is the home's.
@@ -249,6 +251,9 @@ func (r rules) sealedFiles(home string) error {
 		return r.safeMalformedTOML(data)
 	}
 	for _, key := range settings.Keys() {
+		if slices.Contains(sealedNameList, key) {
+			return fmt.Errorf("%q changes what is checked here: use With", key)
+		}
 		value := settings.Value(key)
 		if err := r.onlyLoopback(value); err != nil {
 			return fmt.Errorf("%s: %w", key, err)
@@ -283,12 +288,28 @@ func (r rules) sealedFiles(home string) error {
 // Remove only the named table/key prefixes before scanning malformed text.
 var tomlNamedKey = regexp.MustCompile(`(?m)^[ \t]*(?:\[(?:tv|speaker|library)\.[a-z0-9_]+(?:\.extra)?\]|(?:tv|speaker|library)\.[a-z0-9_]+\.)`)
 
+// Even if a syntax error prevents the TOML decoder from seeing the environment
+// table, reject recognisable assignments to sealed names.
+var malformedSealedAssignment = regexp.MustCompile(`(?m)^[ \t]*(?:environment[ \t]*\.[ \t]*)?["']?(` + sealedNames + `)["']?[ \t]*=`)
+
 func (r rules) safeMalformedTOML(data []byte) error {
+	var doc map[string]any
+	parseErr := toml.Unmarshal(data, &doc)
+	if parseErr == nil {
+		environment, _ := doc["environment"].(map[string]any)
+		for name := range environment {
+			if slices.Contains(sealedNameList, name) {
+				return fmt.Errorf("%q changes what is checked here: use With", name)
+			}
+		}
+	} else if assignment := malformedSealedAssignment.FindSubmatch(data); assignment != nil {
+		return fmt.Errorf("%q changes what is checked here: use With", assignment[1])
+	}
+
 	if err := r.onlyLoopback(tomlNamedKey.ReplaceAllString(string(data), "")); err != nil {
 		return err
 	}
-	var doc map[string]any
-	if toml.Unmarshal(data, &doc) != nil {
+	if parseErr != nil {
 		// Syntax-invalid documents cannot be read by Beam; the raw scan
 		// above still protects numeric addresses and local-name suffixes.
 		return nil

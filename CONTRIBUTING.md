@@ -41,7 +41,19 @@ The Go and Swift redactors have the same rules. Change them together, with a cas
 
 ## The Go core
 
-Beam is implemented as one Go `beam` program with a driver per TV kind ([the design](docs/go-redesign.md), [#81](https://github.com/eyadsibai/beam-tv/issues/81)), for fast starts and standalone packaging. `core/` is one Go module. The standard library is the default; the maintainer approved the pinned and vendored go-toml/v2 dependency for TOML settings in #326. Builds and tests use the committed vendor tree without downloading modules. The TOML vendor tree contains the pinned Go source, grammar and license. Omit upstream development scripts and repository metadata when regenerating it.
+Beam is implemented as one Go `beam` program with a driver per TV kind ([the design](docs/go-redesign.md), [#81](https://github.com/eyadsibai/beam-tv/issues/81)), for fast starts and standalone packaging. `core/` is one Go module. The standard library is the default; the maintainer approved the pinned and vendored go-toml/v2 dependency for TOML settings in #326. Builds and tests use the committed vendor tree without downloading modules. The TOML vendor tree contains the pinned Go source, grammar and license. To regenerate it, run the following from the checkout root. The removed upstream files are development scripts, repository metadata and project documentation.
+
+```sh
+go -C core mod vendor
+(
+    cd core/vendor/github.com/pelletier/go-toml/v2 || exit
+    rm -- .dockerignore .gitattributes .gitignore .golangci.toml .goreleaser.yaml \
+        AGENTS.md CONTRIBUTING.md Dockerfile README.md SECURITY.md \
+        capability_baseline.txt caps.sh ci.sh test-go-versions.sh
+)
+```
+
+Keep the upstream license, grammar and Go source unchanged.
 
 | Path | What it is |
 |---|---|

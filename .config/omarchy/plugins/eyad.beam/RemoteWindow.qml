@@ -514,7 +514,7 @@ FloatingWindow {
         // Settings migration needs the user. Do not attempt to wake or reconnect.
         win.restarting = false
         reconnect.stop()
-        win.error = "Run beam settings migrate (or: beam settings migrate --print)"
+        win.error = strings.t("service.migrationRequired")
         return
       }
       if (win.restarting) { win.restarting = false; if (win.visible) pipe.running = true; return }

@@ -393,9 +393,9 @@ func parseTOML(path, text string) (*Dict, error) {
 	return out, nil
 }
 
-// legacyScalar is the inverse compatibility projection for owned writes and
+// typedValue is the inverse compatibility projection for owned writes and
 // converter input. Typed keys never infer a type from a string's spelling.
-func legacyScalar(kind, key, value string) (any, error) {
+func typedValue(kind, key, value string) (any, error) {
 	if kind == "string" {
 		return value, nil
 	}

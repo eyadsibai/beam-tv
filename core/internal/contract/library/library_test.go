@@ -20,6 +20,7 @@ import (
 	"testing"
 
 	"github.com/eyadsibai/beam-tv/core/internal/contract"
+	"github.com/pelletier/go-toml/v2"
 )
 
 func TestMain(m *testing.M) { contract.Main(m, nil) }
@@ -80,12 +81,12 @@ func (l *libraries) putLibraries(names []string, set ...string) {
 
 // libraryTOML is the native table emitted by library add.
 func libraryTOML(name, kind, url, user, server string) string {
-	text := fmt.Sprintf("[library.%s]\nkind = '%s'\nurl = '%s'\n", name, kind, url)
+	text := fmt.Sprintf("[library.%s]\nkind = %s\nurl = %s\n", contract.TOMLKey(name), contract.TOMLString(kind), contract.TOMLString(url))
 	if user != "" {
-		text += "user = '" + user + "'\n"
+		text += "user = " + contract.TOMLString(user) + "\n"
 	}
 	if server != "" {
-		text += "server = '" + server + "'\n"
+		text += "server = " + contract.TOMLString(server) + "\n"
 	}
 	return text
 }
@@ -477,5 +478,23 @@ func TestSceneUsingPlainSettingsCanRunLibrary(t *testing.T) {
 	if data, ok := strings.CutPrefix(r.Out, command); r.Code != 0 || r.Err != "" || !ok ||
 		json.Unmarshal([]byte(data), &rows) != nil || len(rows) != 2 || rows[0]["name"] != "jf" {
 		t.Errorf("scene: exit %d, stdout %q, stderr %q", r.Code, r.Out, r.Err)
+	}
+}
+
+// Preserve the fixture input even when it includes an apostrophe, a quote,
+// a backslash or a control character that TOML must escape.
+func TestLibraryTOMLEscaping(t *testing.T) {
+	value := "it's \"quoted\" \\new\nline\a\v\x7f🙂"
+	for _, name := range []string{"fixture", "test.name'"} {
+		var doc map[string]map[string]map[string]string
+		if err := toml.Unmarshal([]byte(libraryTOML(name, value, value, value, value)), &doc); err != nil {
+			t.Fatal(err)
+		}
+		record := doc["library"][name]
+		for _, field := range []string{"kind", "url", "user", "server"} {
+			if got := record[field]; got != value {
+				t.Errorf("%s: got %q, want %q", field, got, value)
+			}
+		}
 	}
 }

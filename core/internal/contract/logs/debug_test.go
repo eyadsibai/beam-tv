@@ -45,20 +45,28 @@ func TestDebug_AReadOnlyConfigSaysWhereToSetIt(t *testing.T) {
 }
 
 // Settings edits must report the conversion boundary even where the logical
-// destination cannot be written.
-func TestDebug_AnOldReadOnlyConfigNamesMigration(t *testing.T) {
-	if os.Geteuid() == 0 {
-		t.Skip("root can write a read-only directory")
-	}
-	h := newHome(t)
-	h.File("config/beam/config", "# old configuration\n", 0o444)
-	dir := h.Path("config/beam")
-	must(t, os.Chmod(dir, 0o555))
-	t.Cleanup(func() { must(t, os.Chmod(dir, 0o700)) })
-	for _, flag := range []string{"--debug-on", "--debug-off"} {
-		h.Beam("logs", flag).Want(78, "", "beam: the old settings format is no longer read; run: beam settings migrate (or: beam settings migrate --print)\n")
-	}
-	if h.exists(config) {
-		t.Error("log debug migrated the old file")
+// destination can be written. A read-only directory alone would mask writes.
+func TestDebug_AnOldConfigNamesMigration(t *testing.T) {
+	for _, readOnly := range []bool{false, true} {
+		t.Run(fmt.Sprintf("read-only=%t", readOnly), func(t *testing.T) {
+			if readOnly && os.Geteuid() == 0 {
+				t.Skip("root can write a read-only directory")
+			}
+			h := newHome(t)
+			const oldPath = "config/beam/config"
+			const old = "# old configuration\n"
+			h.File(oldPath, old, 0o444)
+			if readOnly {
+				dir := h.Path("config/beam")
+				must(t, os.Chmod(dir, 0o555))
+				t.Cleanup(func() { must(t, os.Chmod(dir, 0o700)) })
+			}
+			for _, flag := range []string{"--debug-on", "--debug-off"} {
+				h.Beam("logs", flag).Want(78, "", "beam: the old settings format is no longer read; run: beam settings migrate (or: beam settings migrate --print)\n")
+				if h.exists(config) || h.read(oldPath) != old {
+					t.Fatalf("%s migrated the old file", flag)
+				}
+			}
+		})
 	}
 }

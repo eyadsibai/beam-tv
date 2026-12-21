@@ -110,7 +110,7 @@ host = 'HERE'
 	noDoctorCheck(t, rows, "tv plain", "network debugging")
 	must(t, os.Remove(h.Path("bin/adb")))
 	expectDoctorCheck(t, readDoctorReport(t, h.Home), doctor.Check{Group: "tv droid", Title: "network debugging", Status: doctor.Warn,
-		Detail: "adb=1 is set but adb isn't installed, so shot, peek, the installed apps and what's playing don't work",
+		Detail: "adb = true is set but adb isn't installed, so shot, peek, the installed apps and what's playing don't work",
 		Fix:    installhint.ADB.Hint()})
 	if _, err := os.Stat(h.Path("asked-adb")); !os.IsNotExist(err) {
 		t.Error("doctor ran adb")

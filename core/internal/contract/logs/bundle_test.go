@@ -137,3 +137,23 @@ func TestBundle_YourNameAndNamesInOtherWords(t *testing.T) {
 		t.Errorf("the bundle's lines are\n%s\nwant\n%s", got, want)
 	}
 }
+
+func TestBundle_RedactsNamesBeforeMigration(t *testing.T) {
+	h := newHome(t)
+	const oldPath = "config/beam/config"
+	const old = "BEAM_TV_old_room='lg 127.0.0.20'\nBEAM_SPEAKER_old_amp='heos 127.0.0.30'\nBEAM_SONOS_old_arc=127.0.0.40\n"
+	h.File(oldPath, old, 0o600)
+	h.put([]string{entry(1, "cast", "INFO", "old_room old_amp old_arc at 127.0.0.20")})
+	out := h.Path("b.txt")
+	h.Beam("logs", "--bundle", out).Want(0, "wrote "+out+": look it over, then attach it\n", "")
+	text := h.read("b.txt")
+	if got, want := past(text, 5), entry(1, "cast", "INFO", "tv1 speaker1 speaker2 at ip1"); got != want {
+		t.Errorf("the bundle's lines are\n%s\nwant\n%s", got, want)
+	}
+	if !strings.Contains(text, "other names and host names of one word may remain") {
+		t.Error("the bundle omitted the warning about partial redaction")
+	}
+	if h.exists(config) || h.read(oldPath) != old {
+		t.Error("writing the bundle migrated the settings")
+	}
+}

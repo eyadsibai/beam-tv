@@ -167,24 +167,21 @@ kind = 'sonos'
 	rows := readDoctorReport(t, h.Home)
 	ports := " to a port from 1 to 65535 in " + h.Path("config/beam/config.toml")
 	want := []doctor.Check{
-		{Group: "config", Title: "living", Status: doctor.Warn, Detail: "cast= is ignored on a lg TV (only androidtv takes it)", Fix: `remove cast from [tv.living] or set cast = "no" there`},
+		{Group: "config", Title: "config", Status: doctor.OK, Detail: "6 TVs, 3 speakers"},
+		{Group: "config", Title: "commands go to", Status: doctor.OK, Detail: "living"},
+		{Group: "config", Title: "droid", Status: doctor.Fail, Detail: "api_port = 70000 isn't a port number, so beam won't connect", Fix: "set tv.droid.api_port" + ports},
+		{Group: "config", Title: "droid2", Status: doctor.Fail, Detail: "pair_port = ² isn't a port number, so beam won't connect", Fix: "set tv.droid2.pair_port" + ports},
+		{Group: "config", Title: "living", Status: doctor.Warn, Detail: "the cast field is ignored on a lg TV (only androidtv takes it)", Fix: `remove cast from [tv.living] or set cast = "no" there`},
 		{Group: "config", Title: "living", Status: doctor.Fail, Detail: "linked to a speaker that isn't set up: gone", Fix: "beam -t living link <speaker|none>"},
 		{Group: "config", Title: "odd", Status: doctor.Fail, Detail: "unknown kind 'bose'", Fix: "use lg, samsung, androidtv, chromecast, dlna or cec"},
 		{Group: "config", Title: "bare", Status: doctor.Fail, Detail: "no address", Fix: "beam setup"},
-		{Group: "config", Title: "droid", Status: doctor.Fail, Detail: "api_port=70000 isn't a port number, so beam won't connect", Fix: "set tv.droid.api_port" + ports},
-		{Group: "config", Title: "droid2", Status: doctor.Fail, Detail: "pair_port=² isn't a port number, so beam won't connect", Fix: "set tv.droid2.pair_port" + ports},
-		{Group: "config", Title: "speaker a", Status: doctor.Fail, Detail: "port=0 isn't a port (1-65535)", Fix: "set kind, host and a port from 1 to 65535 in [speaker.a] in " + h.Path("config/beam/config.toml")},
+		{Group: "config", Title: "speaker a", Status: doctor.Fail, Detail: "port = 0 isn't a port (1-65535)", Fix: "set kind, host and a port from 1 to 65535 in [speaker.a] in " + h.Path("config/beam/config.toml")},
 		{Group: "config", Title: "speaker b", Status: doctor.Fail, Detail: "unknown kind 'bose'", Fix: "use sonos, heos or musiccast"},
 		{Group: "config", Title: "speaker c", Status: doctor.Fail, Detail: "no address", Fix: "beam setup"},
 	}
 	cfg := doctorGroup(rows, "config")
-	if len(cfg) != len(want)+2 {
-		t.Errorf("config checks %v, want these after the first two: %v", cfg, want)
-	}
-	for _, expected := range want {
-		if !slices.Contains(cfg, expected) {
-			t.Errorf("missing config check %+v in %+v", expected, cfg)
-		}
+	if !slices.Equal(cfg, want) {
+		t.Errorf("config checks %v, want %v in order", cfg, want)
 	}
 	for _, group := range []string{"speaker a", "speaker b", "speaker c", "tv odd", "tv bare"} {
 		noDoctorCheck(t, rows, group, "answers")
@@ -406,7 +403,7 @@ api_port = %d
 	h.config("[tv.droid]\nkind = 'androidtv'\nhost = 'HERE'\n")
 	must(t, os.MkdirAll(h.Path("state/beam"), 0o700))
 	h.File("state/beam/learned", "BEAM_TV_droid='androidtv "+h.here+" api_port=x'\n", 0o600)
-	checkDoctor(t, readDoctorReport(t, h.Home), "tv droid", "answers", doctor.Skip, "its api_port= isn't a port number (see config)", "")
+	checkDoctor(t, readDoctorReport(t, h.Home), "tv droid", "answers", doctor.Skip, "its api_port field isn't a port number (see config)", "")
 }
 
 func TestDoctor_CastServiceAndFirewall(t *testing.T) {

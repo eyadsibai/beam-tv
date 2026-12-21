@@ -42,6 +42,7 @@ func TestASettingsFileThatIsAFolder(t *testing.T) {
 			h.File(c.other, c.text, 0o600)
 			must(t, os.MkdirAll(h.Path(c.folder), 0o700))
 			withScene(t, h)
+			h.Beam("help").WantMatch(0, "(?s)beam — .*", "")
 			said := "beam: can't read " + h.Path(c.folder) + ": is a directory\n"
 			for _, args := range [][]string{{"vol", "5"}, {"night"}, {"tvs"}, {"z", "mcp"}, {"apps"}, {"videos"}, {"youtube", "search", "cats"}, {"cast", "pause"}, {"seek", "10"}, {"gui"}} {
 				h.Beam(args...).Want(1, "", said)
@@ -92,6 +93,7 @@ func TestASettingsFileItCantRead(t *testing.T) {
 			withScene(t, h)
 			must(t, os.Chmod(h.Path(file), 0))
 			t.Cleanup(func() { os.Chmod(h.Path(file), 0o600) })
+			h.Beam("help").WantMatch(0, "(?s)beam — .*", "")
 			said := "beam: can't read " + regexp.QuoteMeta(h.Path(file)) + ": permission denied\n"
 			for _, args := range anyCommand {
 				h.Beam(args...).WantMatch(1, "", said)

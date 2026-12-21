@@ -29,7 +29,7 @@ func TestAnAddressTheConfigCantTakeIsInTheLog(t *testing.T) {
 	}
 	b, _ := os.ReadFile(beamlog.Path())
 	const want = "lg: the TV's address isn't saved, so it may be looked for each time: " +
-		"the config isn't changed: line 1 of the settings isn't a plain value\n"
+		"the config isn't changed: line 1 of config.toml is invalid TOML\n"
 	if s := string(b); strings.Count(s, "\n") != 1 || !strings.Contains(s, " INFO ") || !strings.HasSuffix(s, want) {
 		t.Errorf("the log has %q", s)
 	}

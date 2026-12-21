@@ -18,6 +18,7 @@ import (
 
 	"github.com/eyadsibai/beam-tv/core/internal/contract"
 	"github.com/eyadsibai/beam-tv/core/internal/sim/lg"
+	"github.com/pelletier/go-toml/v2"
 )
 
 func TestMain(m *testing.M) { contract.Main(m, contract.Programs{"mpv": screenMPV}) }
@@ -80,7 +81,7 @@ func (h *home) pair(name string, sim *contract.Sim) {
 
 // tvSettings builds a native TV table for the test's scratch home.
 func tvSettings(name, kind, host string, fields ...string) string {
-	return fmt.Sprintf("[tv.%s]\nkind = '%s'\nhost = '%s'\n", name, kind, host) + strings.Join(fields, "\n") + "\n"
+	return fmt.Sprintf("[tv.%s]\nkind = %s\nhost = %s\n", contract.TOMLKey(name), contract.TOMLString(kind), contract.TOMLString(host)) + strings.Join(fields, "\n") + "\n"
 }
 
 // tvs sets the default and the given TV tables, in order.
@@ -88,7 +89,7 @@ func (h *home) tvs(current string, tvs ...string) {
 	h.t.Helper()
 	text := ""
 	if current != "" {
-		text = "default = '" + current + "'\n"
+		text = "default = " + contract.TOMLString(current) + "\n"
 	}
 	h.ConfigTOML(text + strings.Join(tvs, ""))
 }
@@ -227,4 +228,22 @@ func replaced(t *testing.T, s string, oldnew ...string) string {
 		s = strings.Replace(s, oldnew[i], oldnew[i+1], 1)
 	}
 	return s
+}
+
+// Preserve the fixture input even when it includes an apostrophe, a quote,
+// a backslash or a control character that TOML must escape.
+func TestTVSettingsEscaping(t *testing.T) {
+	value := "it's \"quoted\" \\new\nline\a\v\x7f🙂"
+	for _, name := range []string{"fixture", "test.name'"} {
+		var doc map[string]map[string]map[string]string
+		if err := toml.Unmarshal([]byte(tvSettings(name, value, value)), &doc); err != nil {
+			t.Fatal(err)
+		}
+		record := doc["tv"][name]
+		for _, field := range []string{"kind", "host"} {
+			if got := record[field]; got != value {
+				t.Errorf("%s: got %q, want %q", field, got, value)
+			}
+		}
+	}
 }

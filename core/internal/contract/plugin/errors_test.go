@@ -28,22 +28,46 @@ func indentedBlock(t *testing.T, text, start string) string {
 func TestStatusError_OnlyTheMigrationDiagnosticIsShown(t *testing.T) {
 	service := qml(t, "Service")
 	process := indentedBlock(t, service, "  Process {\n    id: statusProcess\n")
-	contains(t, process, "stderr: StdioCollector { id: statusErr; waitForEnd: true }",
-		"else root.statusFailure(code, statusErr.text)",
+	contains(t, process, "stderr: StdioCollector { waitForEnd: true }",
+		"else root.statusFailure(code)",
 		`root.logFailure(command, code, "")`,
 		"root.applyStatus(statusOut.text)")
-	failure := indentedBlock(t, service, "  function statusFailure(code, text) {")
-	contains(t, failure, `var migration = "beam: the old settings format is no longer read; run: beam settings migrate (or: beam settings migrate --print)"`)
-	contains(t, failure, `lastError = code === 78 && text.trim() === migration ? migration : strings.t("service.statusFailed")`)
-	contains(t, failure, "missedPolls = Math.min(missedPolls + 1, 5)")
+	failure := indentedBlock(t, service, "  function statusFailure(code) {")
+	contains(t, failure, `lastError = code === 78 ? strings.t("service.migrationRequired") : strings.t("service.statusFailed")`)
+	excludes(t, failure, "text.trim()", "beam settings migrate")
+}
+
+func TestStatusError_OnlyMigrationSlowsPolling(t *testing.T) {
+	failure := indentedBlock(t, qml(t, "Service"), "  function statusFailure(code) {")
+	matches(t, failure, `(?s)if \(code === 78\) \{\s*migrationPending = true\s+missedPolls = Math.min\(missedPolls \+ 1, 5\)\s*\}`)
+	equal(t, "backoff updates", strings.Count(failure, "missedPolls ="), 1)
+}
+
+func TestStatusError_RemoteAndCastLocalizeMigration(t *testing.T) {
+	remote := qml(t, "RemoteWindow")
+	matches(t, remote, `(?s)if \(code === 78\) \{.*?reconnect\.stop\(\)\s+win\.error = strings\.t\("service.migrationRequired"\)\s+return\s*\}`)
+	cast := qml(t, "CastWindow")
+	matches(t, cast, `(?s)if \(code === 78\) \{\s*restartWatch\.stop\(\)\s+win\.cs = \(\{ state: "error", message: strings\.t\("service.migrationRequired"\),[^\n]+\}\)\s+return\s*\}`)
+}
+
+func TestTranslation_MigrationInstructionsInEveryLanguage(t *testing.T) {
+	for _, lang := range []string{"en", "ar"} {
+		t.Run(lang, func(t *testing.T) {
+			instruction, ok := catalog(t, lang)["service.migrationRequired"].(string)
+			if !ok {
+				t.Fatal("missing localized migration instruction")
+			}
+			contains(t, instruction, "beam settings migrate", "beam settings migrate --print")
+		})
+	}
 }
 
 func TestStatusError_MigrationStopsBackgroundWorkersUntilStatusSucceeds(t *testing.T) {
 	service := qml(t, "Service")
 	contains(t, service, "property bool migrationPending: false",
 		"pollIntervalSec: fastPolling && !migrationPending ? 5")
-	failure := indentedBlock(t, service, "  function statusFailure(code, text) {")
-	contains(t, failure, "if (code === 78) migrationPending = true")
+	failure := indentedBlock(t, service, "  function statusFailure(code) {")
+	contains(t, failure, "migrationPending = true")
 	status := indentedBlock(t, service, "  function applyStatus(text) {")
 	contains(t, status, "migrationPending = false")
 	for _, name := range []string{"mprisProcess", "castWatch"} {
