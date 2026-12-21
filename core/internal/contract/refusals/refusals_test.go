@@ -20,14 +20,28 @@ const (
 )
 
 // tvs are a TV of each kind, none of which answers, and one of a kind there isn't.
-const tvs = `BEAM_TV=living
-BEAM_TV_living="lg 127.0.0.20"
-BEAM_TV_sam="samsung 127.0.0.21"
-BEAM_TV_shield="androidtv 127.0.0.22"
-BEAM_TV_kitchen="chromecast 127.0.0.23"
-BEAM_TV_hdmi="cec 127.0.0.24"
-BEAM_TV_odd="toaster 127.0.0.25"
-BEAM_SONOS_arc=127.0.0.40`
+const tvs = `[tv.living]
+kind = "lg"
+host = "127.0.0.20"
+[tv.sam]
+kind = "samsung"
+host = "127.0.0.21"
+[tv.shield]
+kind = "androidtv"
+host = "127.0.0.22"
+[tv.kitchen]
+kind = "chromecast"
+host = "127.0.0.23"
+[tv.hdmi]
+kind = "cec"
+host = "127.0.0.24"
+[tv.odd]
+kind = "toaster"
+host = "127.0.0.25"
+[speaker.arc]
+kind = "sonos"
+host = "127.0.0.40"
+`
 
 const known = "known: living, sam, shield, kitchen, hdmi, odd"
 
@@ -48,7 +62,7 @@ func newHome(t *testing.T) *home {
 	for _, tool := range deviceTools {
 		h.Stub(tool, `echo "`+tool+` $*" >>'`+h.Path("device-runs")+`'; exit 99`)
 	}
-	h.Config(tvs)
+	h.ConfigTOML("default = 'living'\n" + tvs)
 	t.Cleanup(func() {
 		if ran := h.lines("device-runs"); len(ran) > 0 {
 			t.Errorf("a command ran a device's tool: %q", ran)

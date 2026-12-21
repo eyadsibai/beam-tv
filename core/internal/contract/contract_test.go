@@ -261,7 +261,7 @@ func TestAnUnsealedRunIsRefused(t *testing.T) {
 		"a .local name":               {func(h *Home) *Home { return h.With("LGTV_HOST=LGwebOSTV.local") }, "looked up on the local network"},
 		"an IPv6 one":                 {func(h *Home) *Home { return h.With("LGTV_HOST=[fe80::1%eth0]:3000") }, "isn't a loopback address"},
 		"the config": {func(h *Home) *Home {
-			h.Config("BEAM_TV=den", `BEAM_TV_den="lg 192.0.2.7 mac=02:00:00:00:00:01"`)
+			h.ConfigTOML("default = 'den'\n[tv.den]\nmac = '02:00:00:00:00:01'\nkind = 'lg'\nhost = '192.0.2.7'\n")
 			return h
 		}, "192.0.2.7 isn't a loopback address"},
 		"what beam has learned": {func(h *Home) *Home {
@@ -279,23 +279,23 @@ func TestAnUnsealedRunIsRefused(t *testing.T) {
 			return h
 		}, "192.0.2.7 isn't a loopback address"},
 		"a name in the config": {func(h *Home) *Home {
-			h.Config("BEAM_TV=den", `BEAM_TV_den="lg tv"`)
+			h.ConfigTOML("default = 'den'\n[tv.den]\nkind = 'lg'\nhost = 'tv'\n")
 			return h
 		}, "tv isn't a loopback address"},
 		"a speaker's name in the config": {func(h *Home) *Home {
-			h.Config("export BEAM_SPEAKER_den='heos speaker'")
+			h.ConfigTOML("[speaker.den]\nkind = 'heos'\nhost = 'speaker'\n")
 			return h
 		}, "speaker isn't a loopback address"},
 		"a Sonos's": {func(h *Home) *Home {
-			h.Config("BEAM_SONOS_den=arc")
+			h.ConfigTOML("[speaker.den]\nkind = 'sonos'\nhost = 'arc'\n")
 			return h
 		}, "arc isn't a loopback address"},
 		"a variable in the config": {func(h *Home) *Home {
-			h.Config("A=tv", `BEAM_TV_den="lg $A"`)
+			h.ConfigTOML("[tv.den]\nkind = 'lg'\nhost = '$A'\n")
 			return h
 		}, "$A isn't a loopback address"},
 		"a number in the config": {func(h *Home) *Home {
-			h.Config(`BEAM_TV_den="lg 3232235777"`)
+			h.ConfigTOML("[tv.den]\nkind = 'lg'\nhost = '3232235777'\n")
 			return h
 		}, "3232235777 isn't a loopback address"},
 		"a scene": {func(h *Home) *Home {
@@ -304,8 +304,8 @@ func TestAnUnsealedRunIsRefused(t *testing.T) {
 			return h
 		}, "scenes/movie: tv isn't a loopback address"},
 		"a config that's a link": {func(h *Home) *Home {
-			h.must(os.WriteFile(filepath.Join(outside, "config"), []byte("BEAM_TV=den\n"), 0o600))
-			h.must(os.Symlink(filepath.Join(outside, "config"), h.Path("config/beam/config")))
+			h.must(os.WriteFile(filepath.Join(outside, "config"), []byte("default = 'den'\n"), 0o600))
+			h.must(os.Symlink(filepath.Join(outside, "config"), h.Path("config/beam/config.toml")))
 			return h
 		}, "is a link that leads out"},
 		"a name in the environment":   {func(h *Home) *Home { return h.With("LGTV_HOST=tv") }, "LGTV_HOST: tv isn't"},
@@ -387,7 +387,7 @@ func TestAPretendDesktop(t *testing.T) {
 func TestAHostAsBeamFindsIt(t *testing.T) {
 	t.Parallel()
 	config := func(text string) func(h *Home) *Home {
-		return func(h *Home) *Home { h.File("config/beam/config", text, 0o600); return h }
+		return func(h *Home) *Home { h.File("config/beam/learned", text, 0o600); return h }
 	}
 	env := func(kv string) func(h *Home) *Home { return func(h *Home) *Home { return h.With(kv) } }
 	stdin := func(text string) func(h *Home) *Home { return func(h *Home) *Home { return h.Input(text) } }
@@ -495,10 +495,10 @@ func TestWhatIsTypedIsChecked(t *testing.T) {
 func TestALinkInTheHome(t *testing.T) {
 	t.Parallel()
 	h := New(t)
-	h.File("kept", "BEAM_LOG_DEBUG=1\n", 0o600)
-	h.must(os.Symlink(h.Path("kept"), h.Path("config/beam/config")))
+	h.File("kept", "log.debug = true\n", 0o600)
+	h.must(os.Symlink(h.Path("kept"), h.Path("config/beam/config.toml")))
 	h.Script("exit 0").Wait().Want(0, "", "")
-	h.File("kept", "BEAM_TV_den='lg tv'\n", 0o600)
+	h.File("kept", "[tv.den]\nkind = 'lg'\nhost = 'tv'\n", 0o600)
 	if said := failures(t, h, func(h *Home) { h.Script("exit 0") }); !strings.Contains(said, "tv isn't a loopback") {
 		t.Errorf("it said %q", said)
 	}
@@ -1482,7 +1482,7 @@ func TestTheEndOfATest_AReadOnlyFolder(t *testing.T) {
 	t.Parallel()
 	r := &recorder{TB: t}
 	h := New(r)
-	h.File("config/beam/config", "BEAM_TV=x\n", 0o400)
+	h.File("config/beam/config.toml", "default = 'x'\n", 0o400)
 	if err := os.Chmod(h.Path("config/beam"), 0o500); err != nil {
 		t.Fatal(err)
 	}
@@ -1493,5 +1493,74 @@ func TestTheEndOfATest_AReadOnlyFolder(t *testing.T) {
 		os.Chmod(h.Path("config/beam"), 0o700)
 		os.RemoveAll(h.Dir)
 		t.Errorf("%s was still there", h.Dir)
+	}
+}
+
+func TestTOMLSealRejectsUnresolvedDeviceNames(t *testing.T) {
+	for text, safe := range map[string]bool{
+		"[tv.box]\nhost = '192.0.2.7'\ninvalid = true":                         false,
+		"[tv.box]\nhost = 'outside.invalid'\ninvalid = true":                   false,
+		"[tv.box]\nhost = 'outside.local'\ninvalid = [":                        false,
+		"[tv.box]\nhost = '127.0.0.1'\ninvalid = [":                            true,
+		"[tv.box]\nkind = 'lg'\nhost = '127.0.0.1'":                            true,
+		"[library.home]\nkind = 'plex'\nurl = 'http://127.0.0.1:4567'":         true,
+		"[tv.box]\nkind = 'lg'\nhost = 'outside.local'":                        false,
+		"tv.box.kind = 'lg'\ntv.box.host = 'outside.invalid'":                  false,
+		"[tv.desk]\nkind = 'lg'\nhost = 'outside.invalid'":                     false,
+		"[tv.desk]\nkind = 'lg'\nhost = '127.0.0.1'":                           true,
+		"[speaker.first]\nkind = 'sonos'\nhost = 'outside.invalid'":            false,
+		"[library.movies]\nkind = 'plex'\nurl = 'http://outside.invalid:4567'": false,
+		"[environment]\nLGTV_HOST='outside.invalid'":                           false,
+	} {
+		if err := sourced(t, "config.toml", text); (err == nil) != safe {
+			t.Errorf("%s: %v", text, err)
+		}
+	}
+}
+
+// Every name controlled by the seal must be refused in the environment table,
+// even when another setting is invalid or the forbidden value has the wrong type.
+func TestTOMLSealRejectsSealedEnvironmentNames(t *testing.T) {
+	for _, name := range strings.Split(sealedNames, "|") {
+		t.Run(name, func(t *testing.T) {
+			for _, text := range []string{
+				"[environment]\n" + name + " = 'fixture'",
+				"invalid = true\n[environment]\n" + name + " = 'fixture'",
+				"[environment]\n" + name + " = false",
+				"environment." + name + " = 'fixture'",
+				"environment = { " + name + " = 'fixture' }",
+				"[environment]\n" + name + " = 'fixture'\ninvalid = [",
+				"environment." + name + " = 'fixture'\ninvalid = [",
+				"[environment]\n\"" + name + "\" = 'fixture'\ninvalid = [",
+			} {
+				err := sourced(t, "config.toml", text)
+				if err == nil || !strings.Contains(err.Error(), name) || !strings.Contains(err.Error(), "use With") {
+					t.Errorf("%q: expected sealed-name refusal, got %v", text, err)
+				}
+			}
+		})
+	}
+	if err := sourced(t, "config.toml", "[environment]\nOTHER = 'fixture'"); err != nil {
+		t.Fatalf("unrelated environment setting refused: %v", err)
+	}
+}
+
+func TestTOMLSealWithAnAliasedScratchRoot(t *testing.T) {
+	base := t.TempDir()
+	real := filepath.Join(base, "real")
+	home := filepath.Join(real, "home")
+	if err := os.MkdirAll(filepath.Join(home, "config", "beam"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(home, "config", "beam", "config.toml")
+	if err := os.WriteFile(path, []byte("[tv.box]\nkind = 'lg'\nhost = '127.0.0.1'\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	alias := filepath.Join(base, "alias")
+	if err := os.Symlink(real, alias); err != nil {
+		t.Fatal(err)
+	}
+	if err := ordinary.sealedFiles(filepath.Join(alias, "home")); err != nil {
+		t.Fatalf("scratch root with an aliased parent: %v", err)
 	}
 }

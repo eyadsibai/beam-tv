@@ -3,6 +3,7 @@
 package e2e
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -119,9 +120,9 @@ func TestRealConfigCopiesOnlyTheSelectedProfileAndNonemptyKey(t *testing.T) {
 	info, err := CopyRealConfig(dest, conf, tv.Host, "", false, profiles)
 	check(t, err)
 	same(t, info.Speaker, (*Profile)(nil))
-	config, err := os.ReadFile(filepath.Join(dest, "config"))
+	config, err := os.ReadFile(filepath.Join(dest, "config.toml"))
 	check(t, err)
-	same(t, string(config), "BEAM_TV=living\nBEAM_TV_living='lg 192.0.2.20 mac=02:00:00:00:00:20'\n")
+	same(t, string(config), "default = 'living'\n[tv.living]\nkind = 'lg'\nhost = '192.0.2.20'\nmac = '02:00:00:00:00:20'\n")
 	copied, err := os.ReadDir(filepath.Join(dest, "keys"))
 	check(t, err)
 	if len(copied) != 1 {
@@ -138,11 +139,49 @@ func TestRealConfigCopiesOnlyTheSelectedProfileAndNonemptyKey(t *testing.T) {
 	same(t, stat.Mode().Perm(), os.FileMode(0o600))
 }
 
+func TestProfileCopyRefusesLegacyOnlyConfig(t *testing.T) {
+	root := t.TempDir()
+	legacy := filepath.Join(root, "config")
+	original := []byte("BEAM_TV_living='lg 192.0.2.20'\n")
+	check(t, os.WriteFile(legacy, original, 0o600))
+	active := filepath.Join(root, "config.toml")
+	_, err := ReadProfileFiles(root, active, "", func(string) error { return nil },
+		func(string) (Profiles, error) {
+			t.Error("the profile reader was called for an old-only source")
+			return Profiles{}, nil
+		})
+	if err == nil || !strings.Contains(err.Error(), "beam settings migrate (or: beam settings migrate --print)") {
+		t.Fatalf("want the migration instructions: %v", err)
+	}
+	got, err := os.ReadFile(legacy)
+	check(t, err)
+	same(t, got, original)
+	if _, err := os.Stat(active); !os.IsNotExist(err) {
+		t.Errorf("converter was entered implicitly: %v", err)
+	}
+}
+
+func TestProfileCopyRefusesDanglingConfigLink(t *testing.T) {
+	root := t.TempDir()
+	active := filepath.Join(root, "config.toml")
+	check(t, os.Symlink(filepath.Join(root, "missing"), active))
+	_, err := ReadProfileFiles(root, active, "", func(string) error { return nil },
+		func(string) (Profiles, error) {
+			t.Error("a dangling config link was treated as an empty source")
+			return Profiles{}, nil
+		})
+	if !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("want an unreadable source: %v", err)
+	}
+}
+
 func TestProfileCopyIsPrivateAndRegisteredBeforeRead(t *testing.T) {
 	root := t.TempDir()
-	config, learned := filepath.Join(root, "config"), filepath.Join(root, "learned")
-	check(t, os.WriteFile(config, []byte("BEAM_TV_living='lg 192.0.2.20'\n"), 0o600))
+	config, learned := filepath.Join(root, "config.toml"), filepath.Join(root, "learned")
+	check(t, os.WriteFile(config, []byte("tv.living.kind = \"lg\"\ntv.living.host = \"192.0.2.20\"\n"), 0o600))
 	check(t, os.WriteFile(learned, []byte("TEST_PRIVATE_SETTING=value\n"), 0o600))
+	// A retained invalid backup is not read if the native file exists.
+	check(t, os.WriteFile(filepath.Join(root, "config"), []byte("old invalid settings\n"), 0o600))
 	var registered []string
 	_, err := ReadProfileFiles(root, config, learned, func(scratch string) error {
 		registered = append(registered, scratch)
@@ -152,7 +191,10 @@ func TestProfileCopyIsPrivateAndRegisteredBeforeRead(t *testing.T) {
 		return nil
 	}, func(scratch string) (Profiles, error) {
 		same(t, registered, []string{scratch})
-		for _, file := range []struct{ original, copied string }{{config, "config/beam/config"}, {learned, "state/beam/learned"}} {
+		if _, err := os.Lstat(filepath.Join(scratch, "config", "beam", "config")); !os.IsNotExist(err) {
+			t.Fatalf("old backup was copied into the scratch profile: %v", err)
+		}
+		for _, file := range []struct{ original, copied string }{{config, "config/beam/config.toml"}, {learned, "state/beam/learned"}} {
 			dst := filepath.Join(scratch, file.copied)
 			original, err := os.ReadFile(file.original)
 			check(t, err)

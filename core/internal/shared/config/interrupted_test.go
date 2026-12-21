@@ -11,7 +11,7 @@ import (
 )
 
 func TestStoppedWhileSettingsAreChecked(t *testing.T) {
-	const before = "BEAM_TV=a\nBEAM_TV_a='lg 192.0.2.1'\nBEAM_TV_b='lg 192.0.2.2'\n"
+	const before = "default = 'a'\n[tv.a]\nkind = 'lg'\nhost = '192.0.2.1'\n[tv.b]\nkind = 'lg'\nhost = '192.0.2.2'\n"
 	if ready := os.Getenv("BEAM_TEST_SETTINGS_RENAME"); ready != "" {
 		rename = func(_, _ string) error {
 			if err := os.WriteFile(ready, nil, 0600); err != nil {
@@ -56,16 +56,16 @@ func TestStoppedWhileSettingsAreChecked(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			unrelated := filepath.Join(ConfigDir(), ".config.backup")
+			unrelated := filepath.Join(ConfigDir(), ".config.toml.backup")
 			write(t, unrelated, "keep")
-			link := filepath.Join(ConfigDir(), ".config.123")
+			link := filepath.Join(ConfigDir(), ".config.toml.123")
 			if err := os.Symlink(unrelated, link); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := UseTV("a"); err != nil {
 				t.Fatal(err)
 			}
-			left, err := filepath.Glob(filepath.Join(ConfigDir(), ".config.*"))
+			left, err := filepath.Glob(filepath.Join(ConfigDir(), ".config.toml.*"))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -117,7 +117,7 @@ func TestPrivateKeyOverwriteAndFailedRename(t *testing.T) {
 
 func TestForgetCleansInterruptedCopies(t *testing.T) {
 	sandbox(t)
-	write(t, ConfigFile(), "BEAM_TV=a\nBEAM_TV_a='lg 192.0.2.1'\nBEAM_TV_b='lg 192.0.2.2'\n")
+	write(t, ConfigFile(), "default = 'a'\n[tv.a]\nkind = 'lg'\nhost = '192.0.2.1'\n[tv.b]\nkind = 'lg'\nhost = '192.0.2.2'\n")
 	tmp, err := beside(ConfigFile(), "interrupted config", 0600)
 	if err != nil {
 		t.Fatal(err)
@@ -144,7 +144,7 @@ func TestInterruptedCleanupSkipsReadOnlySymlinkDestination(t *testing.T) {
 			// A store-like external directory is writable in this fixture so that
 			// touching a matching file is observable even without a real Nix store.
 			destination := filepath.Join(home, name, "config")
-			write(t, destination, "BEAM_TV_a='lg 192.0.2.1'\n")
+			write(t, destination, "[tv.a]\nkind = 'lg'\nhost = '192.0.2.1'\n")
 			if readonly {
 				if err := os.Chmod(destination, 0444); err != nil {
 					t.Fatal(err)

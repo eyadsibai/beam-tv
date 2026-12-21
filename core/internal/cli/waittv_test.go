@@ -18,7 +18,7 @@ import (
 
 // beam wait-tv waits as long as it says, 40 s without a number: on a clock of the test's own.
 func TestHowLongWaitTVWaits(t *testing.T) {
-	setupBox(t, "BEAM_TV=den\nBEAM_TV_den='cec auto'\n") // no cec-client here: it fails at once, with no network
+	setupBox(t, "default = 'den'\n[tv.den]\nkind = 'cec'\nhost = 'auto'\n") // no cec-client here: it fails at once, with no network
 	watched := make(chan os.Signal, 1)
 	signal.Notify(watched, syscall.SIGHUP) // os/signal's own goroutine has to start out here
 	defer signal.Stop(watched)

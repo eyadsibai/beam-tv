@@ -80,22 +80,19 @@ func All() ([]Library, error) {
 	return fromSettings(s), nil
 }
 
+// AllFrom lists the libraries from a caller's already validated settings snapshot.
+func AllFrom(s *config.Dict) []Library { return fromSettings(s) }
+
 func fromSettings(s *config.Dict) []Library {
 	var libs []Library
 	for _, key := range s.Keys() {
 		name, ok := strings.CutPrefix(key, config.LibraryPrefix)
-		words := py.Fields(s.Value(key))
-		if !ok || !config.IsName(name) || len(words) < 2 || !slices.Contains(Kinds, words[0]) {
+		record := s.Record(key)
+		kind, url := record.Value("kind"), record.Value("url")
+		if !ok || !config.IsName(name) || url == "" || !slices.Contains(Kinds, kind) {
 			continue
 		}
-		l := Library{Name: name, Kind: words[0], URL: strings.TrimRight(words[1], "/")}
-		for _, w := range words[2:] {
-			if v, ok := strings.CutPrefix(w, "user="); ok {
-				l.User = v
-			} else if v, ok := strings.CutPrefix(w, "server="); ok {
-				l.Server = v
-			}
-		}
+		l := Library{Name: name, Kind: kind, URL: strings.TrimRight(url, "/"), User: record.Value("user"), Server: record.Value("server")}
 		libs = append(libs, l)
 	}
 	return libs
@@ -134,6 +131,11 @@ func Pick(want string) (Library, error) {
 	if err != nil {
 		return Library{}, err
 	}
+	return PickFrom(want, libs)
+}
+
+// PickFrom selects from the libraries already resolved by the caller.
+func PickFrom(want string, libs []Library) (Library, error) {
 	if len(libs) == 0 {
 		return Library{}, fail("no library set up; add one: beam library add jellyfin|plex URL")
 	}

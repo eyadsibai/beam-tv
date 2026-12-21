@@ -10,6 +10,7 @@ import (
 func sandbox(t *testing.T) string {
 	dir := t.TempDir()
 	t.Setenv("HOME", dir)
+	t.Setenv("BEAM_NO_DISCOVERY", "1")
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(dir, "config"))
 	t.Setenv("XDG_STATE_HOME", filepath.Join(dir, "state"))
 	t.Setenv("BEAM_TV", "")
@@ -34,13 +35,13 @@ func TestLearnedUnderConfigFieldByField(t *testing.T) {
 	sandbox(t)
 	os.MkdirAll(filepath.Dir(ConfigFile()), 0o700)
 	os.MkdirAll(filepath.Dir(LearnedFile()), 0o700)
-	os.WriteFile(ConfigFile(), []byte("BEAM_TV_tv=\"lg 10.0.0.2\"\n"), 0o600)
+	os.WriteFile(ConfigFile(), []byte("[tv.tv]\nkind = 'lg'\nhost = '127.0.0.2'\n"), 0o600)
 	os.WriteFile(LearnedFile(), []byte("BEAM_TV_tv=\"lg 10.0.0.1 mac=aa\"\nOTHER=x\n"), 0o600)
 	s, err := Settings()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := s.Value("BEAM_TV_tv"); got != "lg 10.0.0.2 mac=aa" {
+	if got := s.Value("BEAM_TV_tv"); got != "lg 127.0.0.2 mac=aa" {
 		t.Errorf("merged TV = %q", got)
 	}
 	if got := s.Value("OTHER"); got != "x" {
@@ -86,7 +87,7 @@ func TestNotUTF8Text(t *testing.T) {
 func TestKeys(t *testing.T) {
 	dir := sandbox(t)
 	os.MkdirAll(filepath.Dir(ConfigFile()), 0o700)
-	os.WriteFile(ConfigFile(), []byte("BEAM_TV=den\nBEAM_TV_den=\"lg 10.0.0.2\"\n"), 0o600)
+	os.WriteFile(ConfigFile(), []byte("default = 'den'\n[tv.den]\nkind = 'lg'\nhost = '127.0.0.2'\n"), 0o600)
 	if got, err := TVSecret("lg", "client-key"); err != nil || got != filepath.Join(dir, "config", "beam", "keys", "den.lg-client-key") {
 		t.Errorf("TVSecret = %s, %v", got, err)
 	}

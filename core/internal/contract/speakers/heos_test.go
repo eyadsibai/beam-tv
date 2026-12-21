@@ -12,7 +12,7 @@ import (
 
 // A HEOS speaker, den, linked to the TV (speaker=den).
 
-func newHEOS(t *testing.T) *home { return newLinked(t, "den", "speaker") }
+func newHEOS(t *testing.T) *home { return newLinked(t, "den") }
 
 // heosUnreachable is what beam says when nothing answers on the HEOS port, a pattern: the
 // system's words last.
@@ -79,7 +79,7 @@ func TestHEOS_MuteAndUnmute(t *testing.T) {
 
 func TestHEOS_APIDInTheConfigSkipsTheLookup(t *testing.T) {
 	h := newHEOS(t)
-	h.configured("den", "speaker", []string{fmt.Sprintf(`BEAM_SPEAKER_den="heos 127.0.0.1 pid=77 port=%d"`, h.heos.Port())})
+	h.configured("den", []string{speakerTable("den", "heos", loopback, "pid = '77'", fmt.Sprintf("port = %d", h.heos.Port()))})
 	h.ok("10\n", "vol")
 	want(t, "calls", calls(h.heos), []string{"heos://player/get_volume?pid=77"})
 }
@@ -95,7 +95,7 @@ func TestHEOS_SeveralPlayersAndNoneHere(t *testing.T) {
 	set(t, h.heos, to{"players": []to{{"name": "A\x1b[2J room", "pid": -1234, "ip": "192.0.2.1"},
 		{"name": "Kitchen", "pid": 77, "ip": "192.0.2.2"}}})
 	err := "speaker: several HEOS players and none at 127.0.0.1: A[2J room (pid=-1234), Kitchen (pid=77); " +
-		"add pid=<id> to its BEAM_SPEAKER_ line\n"
+		"set pid = \"<id>\" in its [speaker.<name>] table\n"
 	h.fails(err, "vol")
 	h.fails(err, "mute")
 	want(t, "calls", calls(h.heos), []string{"heos://player/get_players", "heos://player/get_players"})
@@ -180,7 +180,7 @@ func TestHEOS_Silence(t *testing.T) {
 func TestHEOS_NothingAtTheAddress(t *testing.T) {
 	h := newHEOS(t)
 	port := closedPort(t)
-	h.configured("den", "speaker", []string{fmt.Sprintf(`BEAM_SPEAKER_den="heos 127.0.0.1 port=%d"`, port)})
+	h.configured("den", []string{speakerTable("den", "heos", loopback, fmt.Sprintf("port = %d", port))})
 	h.Beam("vol").WantMatch(1, "", heosUnreachable(port))
 	h.Beam("mute").WantMatch(1, "", heosUnreachable(port))
 	h.tvUntouched()
@@ -205,6 +205,16 @@ func TestHEOS_AReplyOnlyPythonReadsAsJSON(t *testing.T) {
 	h.fails("speaker: 127.0.0.1 answered something that isn't HEOS\n", "vol")
 }
 
+func TestNativeSpeakerPortsAreValidatedBeforeRequests(t *testing.T) {
+	h := newHEOS(t)
+	for _, port := range []string{"'x'", "0", "-1", "70000"} {
+		h.configured("den", []string{speakerTable("den", "heos", loopback, "port = "+port)})
+		h.Beam("vol").WantMatch(2, "", `beam: .*config\.toml:\d+: invalid or unknown TOML setting 'speaker.den.port'\n`)
+	}
+	want(t, "calls", calls(h.heos), []string{})
+	h.tvUntouched()
+}
+
 func TestHEOS_ASpeakerLineThatCantBeUsed(t *testing.T) {
 	// An invalid volume is reported before an invalid port or player ID.
 	// TestDrivers_AHostThatIsntOne checks malformed hosts directly.
@@ -217,7 +227,8 @@ func TestHEOS_ASpeakerLineThatCantBeUsed(t *testing.T) {
 		{"127.0.0.1 port=0 pid=x", 2, "speaker: not a port: '0'\n"},
 		{"127.0.0.1 port=70000", 2, "speaker: not a port: '70000'\n"},
 		{fmt.Sprintf("127.0.0.1 port=%d pid=x", h.heos.Port()), 2, "speaker: not a HEOS player id: 'x'\n"}} {
-		h.configured("den", "speaker", []string{`BEAM_SPEAKER_den="heos ` + c.line + `"`})
+		h.configured("den", nil)
+		h.File("state/beam/learned", `BEAM_SPEAKER_den="heos `+c.line+`"`+"\n", 0o600)
 		for _, args := range [][]string{{"vol"}, {"vol", "20"}, {"vol", "up"}, {"mute"}, {"unmute"}} {
 			h.failsWith(c.code, c.err, args...)
 		}
@@ -295,7 +306,7 @@ func TestHEOSStatus_JSONUnreachable(t *testing.T) {
 
 func TestHEOSPicked_ByNameAndKindAndAddress(t *testing.T) {
 	// heos:<address> finds the speaker set up there (and so its port=)
-	h := newLinked(t, "", "")
+	h := newLinked(t, "")
 	for _, args := range [][]string{{"-s", "den"}, {"-s", "de"}, {"--speaker", "den"}, {"-s", "heos:127.0.0.1"}} {
 		h.ok("30\n", append(args, "vol")...)
 	}
@@ -306,11 +317,11 @@ func TestHEOSPicked_ByNameAndKindAndAddress(t *testing.T) {
 }
 
 func TestHEOSPicked_ItsStatus(t *testing.T) {
-	newLinked(t, "", "").ok(tvStatus+heosLine, "-s", "den", "status")
+	newLinked(t, "").ok(tvStatus+heosLine, "-s", "den", "status")
 }
 
 func TestHEOSPicked_BeamSonosOnAHEOSSpeaker(t *testing.T) {
-	h := newLinked(t, "", "")
+	h := newLinked(t, "")
 	h.fails(notSonos, "-s", "den", "sonos", "volume")
 	want(t, "calls", calls(h.heos), []string{})
 }

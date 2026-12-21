@@ -23,7 +23,7 @@ type outcome struct {
 	Learned *string `json:",omitempty"`
 }
 
-// golden is the recorded contract by case in testdata/<test>.json, captured before the Go-only switch.
+// golden is the recorded contract by case in testdata/<test>.json, ported from the original pre-cutover behavioral snapshots to native TOML.
 type golden struct {
 	file     string
 	mu       sync.Mutex
@@ -103,7 +103,7 @@ func (g *golden) missing(keys map[string]bool) []string {
 	return missed
 }
 
-// check holds a run to the captured pre-cutover outcome in the same case.
+// check holds a run to the ported outcome in the same case.
 func (g *golden) check(t *testing.T, key string, got outcome) {
 	t.Helper()
 	g.mu.Lock()
@@ -135,7 +135,7 @@ func show(o outcome) string {
 }
 
 const (
-	configFile  = "config/beam/config"
+	configFile  = "config/beam/config.toml"
 	learnedFile = "state/beam/learned"
 )
 

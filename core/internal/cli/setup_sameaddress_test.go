@@ -61,11 +61,10 @@ func TestSetupOfAnotherAndroidTVAtTheAddress(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer tv.Close()
-			conf := fmt.Sprintf("BEAM_TV=den\nBEAM_TV_den='androidtv 127.0.0.1 api_port=%d pair_port=%d", tv.APIPort(), tv.PairPort())
+			conf := fmt.Sprintf("default = 'den'\n[tv.den]\nkind = 'androidtv'\nhost = '127.0.0.1'\napi_port = %d\npair_port = %d\n", tv.APIPort(), tv.PairPort())
 			if c.mac != "" {
-				conf += " mac=" + c.mac
+				conf += "mac = '" + c.mac + "'\n"
 			}
-			conf += "'\n"
 			setupBox(t, conf, discover.Device{IP: "127.0.0.1", Kind: "androidtv", Name: "TV"})
 			machineIdentity(t)
 			code, out, errs, _ := runBeam(t, "setup")
@@ -89,13 +88,13 @@ func TestDiscoverOfTwoTVsSavedAtAnAddress(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer tv.Close()
-	ports := fmt.Sprintf("api_port=%d pair_port=%d", tv.APIPort(), tv.PairPort())
+	ports := fmt.Sprintf("api_port = %d\npair_port = %d\n", tv.APIPort(), tv.PairPort())
 	for _, c := range []struct {
 		name, conf, as string
 	}{
-		{"the one there now second", "BEAM_TV_den='androidtv 127.0.0.1 %s mac=02:00:00:00:00:09'\nBEAM_TV_hall='androidtv 127.0.0.1 %s mac=02:00:00:00:00:41'\n", "hall"},
-		{"the one there now first", "BEAM_TV_hall='androidtv 127.0.0.1 %s mac=02:00:00:00:00:41'\nBEAM_TV_den='androidtv 127.0.0.1 %s mac=02:00:00:00:00:09'\n", "hall"},
-		{"neither", "BEAM_TV_den='androidtv 127.0.0.1 %s mac=02:00:00:00:00:09'\nBEAM_TV_hall='androidtv 127.0.0.1 %s mac=02:00:00:00:00:08'\n", ""},
+		{"the one there now second", "[tv.den]\nkind = 'androidtv'\nhost = '127.0.0.1'\n%smac = '02:00:00:00:00:09'\n[tv.hall]\nkind = 'androidtv'\nhost = '127.0.0.1'\n%smac = '02:00:00:00:00:41'\n", "hall"},
+		{"the one there now first", "[tv.hall]\nkind = 'androidtv'\nhost = '127.0.0.1'\n%smac = '02:00:00:00:00:41'\n[tv.den]\nkind = 'androidtv'\nhost = '127.0.0.1'\n%smac = '02:00:00:00:00:09'\n", "hall"},
+		{"neither", "[tv.den]\nkind = 'androidtv'\nhost = '127.0.0.1'\n%smac = '02:00:00:00:00:09'\n[tv.hall]\nkind = 'androidtv'\nhost = '127.0.0.1'\n%smac = '02:00:00:00:00:08'\n", ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			setupBox(t, fmt.Sprintf(c.conf, ports, ports), discover.Device{IP: "127.0.0.1", Kind: "androidtv", Name: "TV"})
@@ -122,15 +121,15 @@ func TestSavedAs(t *testing.T) {
 		d    discover.Device
 		want string
 	}{
-		{"BEAM_TV_den='lg 192.0.2.9 mac=02:00:00:00:00:09'\n", lg, "den"},
-		{"BEAM_TV_box='dlna 192.0.2.9'\nBEAM_TV_den='lg 192.0.2.9'\n", lg, "den"},
-		{"BEAM_TV_box='dlna 192.0.2.9'\nBEAM_TV_den='host=192.0.2.9'\n", lg, "den"},
-		{"BEAM_TV_box='dlna 192.0.2.9'\n", lg, "box"},
-		{"BEAM_TV_hall='samsung 192.0.2.9 mac=02:00:00:00:00:09'\n", lg, "hall"},
-		{"BEAM_TV_den='lg 192.0.2.8'\n", lg, ""},
+		{"[tv.den]\nmac = '02:00:00:00:00:09'\nkind = 'lg'\nhost = '192.0.2.9'\n", lg, "den"},
+		{"[tv.box]\nkind = 'dlna'\nhost = '192.0.2.9'\n[tv.den]\nkind = 'lg'\nhost = '192.0.2.9'\n", lg, "den"},
+		{"[tv.box]\nkind = 'dlna'\nhost = '192.0.2.9'\n[tv.den]\nhost = '192.0.2.9'\n", lg, "den"},
+		{"[tv.box]\nkind = 'dlna'\nhost = '192.0.2.9'\n", lg, "box"},
+		{"[tv.hall]\nmac = '02:00:00:00:00:09'\nkind = 'samsung'\nhost = '192.0.2.9'\n", lg, "hall"},
+		{"[tv.den]\nkind = 'lg'\nhost = '192.0.2.8'\n", lg, ""},
 		{"", lg, ""},
 	} {
-		got, others := savedAs(t.Context(), config.ParseSettings(c.conf), c.d)
+		got, others := savedAs(t.Context(), readTestSettings(t, c.conf), c.d)
 		if got != c.want || others != nil {
 			t.Errorf("%q: %q %q", c.conf, got, others)
 		}

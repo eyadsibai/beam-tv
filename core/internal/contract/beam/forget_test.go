@@ -22,10 +22,10 @@ func readText(t *testing.T, path string) string {
 func TestForget_WithoutKeysFolder(t *testing.T) {
 	t.Parallel()
 	h := contract.New(t)
-	h.Config(`BEAM_TV=den`, `BEAM_TV_den="lg 127.0.0.10"`, `BEAM_TV_den_2="lg 127.0.0.11"`)
+	h.ConfigTOML("default = 'den'\n[tv.den]\nkind = 'lg'\nhost = '127.0.0.10'\n[tv.den_2]\nkind = 'lg'\nhost = '127.0.0.11'\n")
 	h.Beam("forget", "den").Want(0, "forgot den\n", "")
-	want := "BEAM_TV=den_2\nBEAM_TV_den_2=\"lg 127.0.0.11\"\n"
-	if got := readText(t, h.Path("config/beam/config")); got != want {
+	want := "default = 'den_2'\n[tv.den_2]\nkind = 'lg'\nhost = '127.0.0.11'\n"
+	if got := readText(t, h.Path("config/beam/config.toml")); got != want {
 		t.Errorf("config:\n%s\nwant:\n%s", got, want)
 	}
 
@@ -34,14 +34,14 @@ func TestForget_WithoutKeysFolder(t *testing.T) {
 func TestForget_WhenKeysCantBeListedOrRemoved(t *testing.T) {
 	t.Parallel()
 	const (
-		conf  = "BEAM_TV=den\nBEAM_TV_den=\"lg 127.0.0.10\"\nBEAM_TV_den_2=\"lg 127.0.0.11\"\n"
-		after = "BEAM_TV=den_2\nBEAM_TV_den_2=\"lg 127.0.0.11\"\n"
+		conf  = "default = 'den'\n[tv.den]\nkind = 'lg'\nhost = '127.0.0.10'\n[tv.den_2]\nkind = 'lg'\nhost = '127.0.0.11'\n"
+		after = "default = 'den_2'\n[tv.den_2]\nkind = 'lg'\nhost = '127.0.0.11'\n"
 	)
 
 	t.Run("non-empty directory at key path with spaces", func(t *testing.T) {
 		t.Parallel()
 		h := contract.New(t)
-		h.File("config/beam/config", conf, 0o600)
+		h.File("config/beam/config.toml", conf, 0o600)
 		keysDir := h.Path("config/beam/keys")
 		denKey := filepath.Join(keysDir, "den.my backup")
 		den2Key := filepath.Join(keysDir, "den_2.lg-client-key")
@@ -51,7 +51,7 @@ func TestForget_WhenKeysCantBeListedOrRemoved(t *testing.T) {
 
 		h.Beam("forget", "den").WantMatch(1, "",
 			regexp.QuoteMeta("beam: can't remove "+denKey+": ")+`.+; fix that and run beam forget again\n`)
-		if got := readText(t, h.Path("config/beam/config")); got != conf {
+		if got := readText(t, h.Path("config/beam/config.toml")); got != conf {
 			t.Errorf("config changed on failure:\n%s", got)
 		}
 		log := readText(t, h.Path("state/beam/beam.log"))
@@ -63,7 +63,7 @@ func TestForget_WhenKeysCantBeListedOrRemoved(t *testing.T) {
 
 		must(t, os.Remove(filepath.Join(denKey, "stuck")))
 		h.Beam("forget", "den").Want(0, "forgot den\n", "")
-		if got := readText(t, h.Path("config/beam/config")); got != after {
+		if got := readText(t, h.Path("config/beam/config.toml")); got != after {
 			t.Errorf("config after retry:\n%s", got)
 		}
 		if _, err := os.Lstat(denKey); !os.IsNotExist(err) {
@@ -88,7 +88,7 @@ func TestForget_WhenKeysCantBeListedOrRemoved(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			h := contract.New(t)
-			h.File("config/beam/config", conf, 0o600)
+			h.File("config/beam/config.toml", conf, 0o600)
 			keysDir := h.Path("config/beam/keys")
 			must(t, os.MkdirAll(keysDir, 0o700))
 			denKey := filepath.Join(keysDir, "den.lg-client-key")
@@ -103,7 +103,7 @@ func TestForget_WhenKeysCantBeListedOrRemoved(t *testing.T) {
 				wantErr = "beam: can't remove " + denKey + ": permission denied; fix that and run beam forget again\n"
 			}
 			h.Beam("forget", "den").Want(1, "", wantErr)
-			if got := readText(t, h.Path("config/beam/config")); got != conf {
+			if got := readText(t, h.Path("config/beam/config.toml")); got != conf {
 				t.Errorf("config changed on failure:\n%s", got)
 			}
 
@@ -112,7 +112,7 @@ func TestForget_WhenKeysCantBeListedOrRemoved(t *testing.T) {
 				t.Errorf("keys changed: den=%q den_2=%q", readText(t, denKey), readText(t, den2Key))
 			}
 			h.Beam("forget", "den").Want(0, "forgot den\n", "")
-			if got := readText(t, h.Path("config/beam/config")); got != after {
+			if got := readText(t, h.Path("config/beam/config.toml")); got != after {
 				t.Errorf("config after retry:\n%s", got)
 			}
 			if _, err := os.Lstat(denKey); !os.IsNotExist(err) {

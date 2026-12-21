@@ -22,10 +22,25 @@ func StateDir() string { return filepath.Dir(LearnedFile()) }
 // writable is os.access(path, W_OK).
 func writable(path string) bool { return syscall.Access(path, 2) == nil }
 
+func exists(path string) bool { _, err := os.Stat(path); return err == nil }
+
+func isLink(path string) bool {
+	st, err := os.Lstat(path)
+	return err == nil && st.Mode()&os.ModeSymlink != 0
+}
+
+func inNixStore(path string) bool {
+	p := resolve(path)
+	return p == "/nix/store" || strings.HasPrefix(p, "/nix/store/")
+}
+
 // ConfigWritable says whether the config can be changed. A link (from home-manager, say)
 // is written through, so this asks about the file it points to and its folder.
 func ConfigWritable() bool {
 	f := resolve(ConfigFile())
+	if inNixStore(f) || f == resolve(legacyFile()) || f == resolve(LearnedFile()) {
+		return false
+	}
 	if _, err := os.Stat(f); err == nil {
 		return writable(f) && writable(filepath.Dir(f))
 	}
@@ -135,7 +150,49 @@ func (c *change) saveTV(name string, tv *Dict) error {
 	if !isName(name) {
 		return fmt.Errorf("a TV's name is lowercase letters, digits and _, not %s", py.Repr(name))
 	}
-	return c.save(TVPrefix+name, FormatTV(tv))
+	key := TVPrefix + name
+	f, err := c.file(target())
+	if err != nil {
+		return err
+	}
+	if !f.toml {
+		return c.save(key, FormatTV(tv))
+	}
+	configured, err := f.dict()
+	if err != nil {
+		return err
+	}
+	desired := tv.Copy()
+	desired.Delete("name")
+	if desired.Has("sonos") {
+		if desired.Value("speaker") == "" {
+			desired.Set("speaker", desired.Value("sonos"))
+		}
+		desired.Delete("sonos")
+	}
+	old := configured.Record(key)
+	if configured.Has(key) {
+		effective, err := c.settings()
+		if err != nil {
+			return err
+		}
+		before := effective.Record(key)
+		// Existing learned fields stay learned unless this command actually
+		// changes them. Config-owned fields keep their original placement.
+		for _, k := range desired.Keys() {
+			if !old.Has(k) && before.Has(k) && desired.Value(k) == before.Value(k) {
+				desired.Delete(k)
+			}
+		}
+	}
+	next, err := checkedTOMLRecord(f.tomlText, []string{"tv", name}, old, desired, false)
+	if err != nil {
+		label := tomlSettingLabel(key)
+		return Unsafe{Path: f.path, Why: "cannot safely edit " + label, Setting: label}
+	}
+	f.tomlText = next
+	f.dirty = next != f.old
+	return nil
 }
 
 // newTV is a kind TV at host as tvcommon.add_tv saves it over old, the TV there already
@@ -238,12 +295,12 @@ func SaveTVMAC(named, kind, host, mac string) error {
 		tv := all[name]
 		if tv != nil && tv.Value("kind") == kind && tv.Value("host") == host &&
 			NormMAC(tv.Value("mac")) != "" && NormMAC(tv.Value("mac")) != NormMAC(mac) {
-			fixed = append(fixed, "mac="+tv.Value("mac")+" on "+TVPrefix+name)
+			fixed = append(fixed, tomlFieldDescription("mac", tv.Value("mac"))+" on [tv."+name+"]")
 		}
 	}
 	if fixed != nil {
-		return fmt.Errorf("your config (%s) is read-only (e.g. managed by home-manager) and sets %s; put mac=%s there",
-			ConfigFile(), strings.Join(fixed, ", "), mac)
+		return fmt.Errorf("your config (%s) is read-only (e.g. managed by home-manager) and sets %s; set %s there",
+			ConfigFile(), strings.Join(fixed, ", "), tomlFieldDescription("mac", mac))
 	}
 	return nil
 }
@@ -354,31 +411,37 @@ func SetTVFields(kind, name, requires string, fields ...Field) error {
 			if err != nil {
 				return err
 			}
-			fixed := ParseTV(ParseSettings(conf.text()).Value(key))
+			d, err := conf.dict()
+			if err != nil {
+				return err
+			}
+			fixed := d.Record(key)
 			var clash []string
 			for _, f := range fields {
 				if v, ok := fixed.Get(f.Key); ok && v != f.Value {
-					clash = append(clash, f.Key+"="+v)
+					clash = append(clash, tomlFieldDescription(f.Key, v))
 				}
 			}
 			if clash != nil {
 				return fmt.Errorf("your config (%s) is read-only (e.g. managed by home-manager) and sets %s on %s; edit it there",
-					ConfigFile(), strings.Join(clash, ", "), key)
+					ConfigFile(), strings.Join(clash, ", "), "[tv."+name+"]")
 			}
 		}
-		nt := NewDict()
-		for _, k := range tv.Keys() {
-			nt.Set(k, tv.Value(k))
-		}
+		nt := tv.Copy()
+		updated := false
 		for _, f := range fields {
-			nt.Set(f.Key, f.Value)
-		}
-		for _, k := range nt.Keys() {
-			if nt.Value(k) == "" {
-				nt.Delete(k)
+			v, present := nt.Get(f.Key)
+			if f.Value == "" {
+				if present {
+					nt.Delete(f.Key)
+					updated = true
+				}
+			} else if !present || v != f.Value {
+				nt.Set(f.Key, f.Value)
+				updated = true
 			}
 		}
-		if FormatTV(nt) != FormatTV(tv) {
+		if updated {
 			if err := c.saveTV(name, nt); err != nil {
 				return err
 			}
@@ -431,4 +494,23 @@ func CopyPrivate(src, dst string) error {
 		return err
 	}
 	return os.Chtimes(dst, st.ModTime(), st.ModTime())
+}
+
+// tomlFieldDescription uses the native spelling and type when guiding edits
+// to a read-only TV table.
+func tomlFieldDescription(key, text string) string {
+	kind := fieldKind("tv", key)
+	if kind == "" {
+		kind = "string"
+		key = "extra." + pathText([]string{key})
+	}
+	value, err := typedValue(kind, key, text)
+	if err != nil {
+		value = text
+	}
+	literal, err := literalTOML(value)
+	if err != nil {
+		literal = py.Repr(text)
+	}
+	return key + " = " + literal
 }

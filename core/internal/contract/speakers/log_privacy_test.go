@@ -15,7 +15,7 @@ import (
 func logHome(t *testing.T) *home {
 	t.Helper()
 	h := newSpeakers(t)
-	h.Config(append([]string{"BEAM_LOG_DEBUG=1", "BEAM_TV=living", `BEAM_TV_living="lg 127.0.0.9 speaker=den"`}, h.speakerLines()...)...)
+	h.ConfigTOML(strings.Join(append([]string{"log.debug = true", "default = 'living'", "[tv.living]\nkind = 'lg'\nhost = '127.0.0.9'\nspeaker = 'den'\n"}, h.speakerLines()...), "\n") + "\n")
 	return h
 }
 

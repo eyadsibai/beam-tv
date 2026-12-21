@@ -112,7 +112,7 @@ func TestCIWorkflowSchedulingPolicy(t *testing.T) {
 	})
 	t.Run("jobs_skipped_only_by_plan", func(t *testing.T) {
 		fixed := map[string]string{"plan": "", "checks": "", "test": "always()", "macos": "always()"}
-		by := map[string]string{"go": "code", "contract-one-loopback": "code", "contract-go": "full", "e2e": "full",
+		by := map[string]string{"go": "code", "go-minimum": "code", "contract-one-loopback": "code", "release-arm64": "arm", "contract-go": "full", "e2e": "full",
 			"nix": "pkg", "distros": "pkg", "macos-unit": "mac", "macos-contract-go": "mac", "macos-app": "mac", "homebrew": "mac"}
 		want := maps.Clone(fixed)
 		for name, out := range by {
@@ -285,7 +285,7 @@ func TestCIWorkflowSchedulingPolicy(t *testing.T) {
 		job := w.jobs["plan"]
 		header, _, _ := strings.Cut(job, "    steps:\n")
 		var want []string
-		for _, key := range []string{"code", "mac", "draft", "full", "pkg", "twice"} {
+		for _, key := range []string{"code", "mac", "draft", "full", "pkg", "twice", "arm"} {
 			want = append(want, "      "+key+": ${{ steps.plan.outputs."+key+" }}")
 		}
 		got := regexp.MustCompile(`(?m)^      \w+: .*$`).FindAllString(header, -1)
@@ -412,21 +412,23 @@ func TestCIWorkflowRequiredGateVerdicts(t *testing.T) {
 		}
 	}
 	t.Run("linux", func(t *testing.T) {
-		ok := map[string]string{"plan": "success", "checks": "success", "go": "success", "contract_go": "success", "contract_one_loopback": "success", "e2e": "success", "distros": "success", "pkg": "true", "code": "true", "full": "true", "draft": "false"}
+		ok := map[string]string{"plan": "success", "checks": "success", "go": "success", "go_minimum": "success", "contract_go": "success", "contract_one_loopback": "success", "e2e": "success", "distros": "success", "release_arm64": "skipped", "pkg": "true", "code": "true", "full": "true", "arm": "false", "draft": "false"}
+		arm := maps.Clone(ok)
+		maps.Copy(arm, map[string]string{"release_arm64": "success", "arm": "true"})
 		docs := maps.Clone(ok)
-		maps.Copy(docs, map[string]string{"go": "skipped", "contract_go": "skipped", "contract_one_loopback": "skipped", "e2e": "skipped", "distros": "skipped", "pkg": "false", "code": "false", "full": "false"})
+		maps.Copy(docs, map[string]string{"go": "skipped", "go_minimum": "skipped", "contract_go": "skipped", "contract_one_loopback": "skipped", "e2e": "skipped", "distros": "skipped", "pkg": "false", "code": "false", "full": "false"})
 		draft := maps.Clone(ok)
 		maps.Copy(draft, map[string]string{"contract_go": "skipped", "e2e": "skipped", "distros": "skipped", "pkg": "false", "full": "false", "draft": "true", "event_draft": "true"})
-		for _, values := range []map[string]string{ok, docs, draft} {
+		for _, values := range []map[string]string{ok, arm, docs, draft} {
 			assert(t, "test", values, true)
-			for _, job := range []string{"plan", "checks", "go", "contract_go", "contract_one_loopback", "e2e", "distros"} {
+			for _, job := range []string{"plan", "checks", "go", "go_minimum", "contract_go", "contract_one_loopback", "e2e", "distros", "release_arm64"} {
 				for _, result := range []string{"failure", "cancelled", "skipped", "success"} {
 					if result != values[job] {
 						assert(t, "test", ciGateChanged(values, job, result), false)
 					}
 				}
 			}
-			for _, out := range []string{"code", "full", "draft", "pkg"} {
+			for _, out := range []string{"code", "full", "draft", "pkg", "arm"} {
 				assert(t, "test", ciGateChanged(values, out, ""), false)
 			}
 		}

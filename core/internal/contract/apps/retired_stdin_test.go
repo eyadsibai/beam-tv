@@ -11,7 +11,7 @@ import (
 func TestSearch_StdinWithNoTV(t *testing.T) {
 	t.Parallel()
 	h := searcher(t, `echo '{"entries": [{"id": "dQw4w9WgXcQ", "title": "found"}]}'`)
-	must(t, os.Remove(h.Path("config/beam/config")))
+	must(t, os.Remove(h.Path("config/beam/config.toml")))
 	const result = "{\"id\": \"dQw4w9WgXcQ\", \"title\": \"found\", \"channel\": \"\", \"duration\": null, \"live\": false, \"views\": null}\n"
 	for _, tc := range []struct{ input, want string }{
 		{"cats s3cret-t0ken", "'ytsearch15:cats s3cret-t0ken'\n"},
@@ -47,7 +47,7 @@ func TestSearch_StdinWithNoTV(t *testing.T) {
 func TestSearch_StdinFailuresWithNoTV(t *testing.T) {
 	t.Parallel()
 	h := searcher(t, `cat "$HOME/search-failure" >&2; exit 1`)
-	must(t, os.Remove(h.Path("config/beam/config")))
+	must(t, os.Remove(h.Path("config/beam/config.toml")))
 	for _, tc := range []struct{ query, failure, want string }{
 		{
 			"cats https://example.com/watch?v=dQw4w9WgXcQ&token=s3cret-t0ken",

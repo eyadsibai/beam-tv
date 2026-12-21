@@ -15,7 +15,7 @@ import (
 )
 
 // The driver beam opened is for another TV: living, at an address nothing answers on.
-const elsewhere = "BEAM_TV=living\nBEAM_TV_living=\"samsung 127.0.0.9 mac=02:00:00:00:00:09\"\n"
+const elsewhere = "default = \"living\"\ntv.living.kind = \"samsung\"\ntv.living.host = \"127.0.0.9\"\ntv.living.mac = \"02:00:00:00:00:09\"\n"
 
 // beam pair <address> pairs the TV there, not the one the driver is for: added under a name
 // of its own, made the current one, with its token and MAC; living is as it was.
@@ -32,8 +32,8 @@ func TestPairAt(t *testing.T) {
 		t.Fatalf("%q %q %v", line, out.String(), err)
 	}
 	c, _ := os.ReadFile(config.ConfigFile())
-	want := "BEAM_TV=samsung\nBEAM_TV_living=\"samsung 127.0.0.9 mac=02:00:00:00:00:09\"\n" +
-		"BEAM_TV_samsung='samsung 127.0.0.1 mac=02:00:00:00:00:30'\n"
+	want := "default = 'samsung'\ntv.living.kind = \"samsung\"\ntv.living.host = \"127.0.0.9\"\ntv.living.mac = \"02:00:00:00:00:09\"\n" +
+		"[tv.samsung]\nkind = 'samsung'\nhost = '127.0.0.1'\nmac = '02:00:00:00:00:30'\n"
 	if string(c) != want {
 		t.Errorf("config %q", c)
 	}
@@ -51,7 +51,7 @@ func TestPairAt(t *testing.T) {
 // for is paired, or one of its kind, never another kind's line.
 func TestPairAtOfTwoAtOneAddress(t *testing.T) {
 	for _, c := range []struct{ named, want string }{{"living", "living"}, {"elsewhere", "hall"}} {
-		fresh(t, "BEAM_TV_cast=\"chromecast 127.0.0.1\"\nBEAM_TV_hall=\"samsung 127.0.0.1\"\nBEAM_TV_living=\"samsung 127.0.0.1\"\n")
+		fresh(t, "tv.cast.kind = \"chromecast\"\ntv.cast.host = \"127.0.0.1\"\ntv.hall.kind = \"samsung\"\ntv.hall.host = \"127.0.0.1\"\ntv.living.kind = \"samsung\"\ntv.living.host = \"127.0.0.1\"\n")
 		t.Setenv("BEAM_TV", "")
 		d := newFakeTV(t).driver()
 		d.name = c.named
@@ -150,9 +150,9 @@ func TestPairAtWithAReadOnlyConfig(t *testing.T) {
 		t.Skip("root writes to a read-only file")
 	}
 	for conf, more := range map[string]string{
-		elsewhere: "\nyour config (CONFIG) is read-only and still picks living: set BEAM_TV=samsung there, or name the TV " +
+		elsewhere: "\nyour config (CONFIG) is read-only and still picks living: set default = \"samsung\" in that file, or name the TV " +
 			"(beam -t samsung ...)",
-		strings.TrimPrefix(elsewhere, "BEAM_TV=living\n"): "", // it picks none: what Beam learned does
+		strings.TrimPrefix(elsewhere, "default = \"living\"\n"): "", // it picks none: what Beam learned does
 	} {
 		fresh(t, conf)
 		t.Setenv("BEAM_TV", "living")
@@ -167,7 +167,7 @@ func TestPairAtWithAReadOnlyConfig(t *testing.T) {
 // PairAt fixes the modes older versions left, as every command does, and notes the tokens
 // saved for both TVs: neither is ever said.
 func TestPairAtTightensAndNotesTheTokens(t *testing.T) {
-	fresh(t, elsewhere+"BEAM_TV_hall=\"samsung 127.0.0.1\"\n")
+	fresh(t, elsewhere+"tv.hall.kind = \"samsung\"\ntv.hall.host = \"127.0.0.1\"\n")
 	tv := newFakeTV(t)
 	tv.set(func() { tv.deny = "ms.channel.unauthorized" })
 	living := filepath.Join(config.KeysDir(), "living.samsung-token")

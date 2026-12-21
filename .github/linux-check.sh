@@ -4,7 +4,7 @@ set -euo pipefail
 repo=${GITHUB_REPOSITORY:?GITHUB_REPOSITORY is required}
 sha=${1:?commit is required}
 tag=${2:?tag is required}
-required='["plan","checks","go","contract-go","contract-one-loopback","e2e","distros (ubuntu:24.04)","distros (debian:stable)","distros (fedora:latest)","nix","test"]'
+required='["plan","checks","go","go-minimum","contract-go","contract-one-loopback","e2e","distros (ubuntu:24.04)","distros (debian:stable)","distros (fedora:latest)","nix","test"]'
 
 # The tag and CI workflows start together, so allow time for the check run to
 # appear and finish. A failed, completed run must be rerun before publication.
@@ -26,8 +26,19 @@ for ((try=1; try<=${BEAM_LINUX_CHECK_TRIES:-90}; try++)); do
       exit 0
     fi
   done <<<"$ids"
+  # The list was read before the jobs. A rerun started in between has pending
+  # jobs while the list still says completed: stop only if every run is still
+  # completed on the same attempt. Wait for one that moved, or can't be read.
   if jq -e 'length > 0 and all(.[]; .status == "completed")' >/dev/null <<<"$matching"; then
-    break
+    settled=true
+    while IFS=$'\t' read -r id attempt; do
+      row=$(gh api "repos/$repo/actions/runs/$id" --jq '[.head_sha, .status, .run_attempt] | @tsv' </dev/null) || row=
+      IFS=$'\t' read -r live_sha status live_attempt extra <<<"$row"
+      if [[ $live_sha != "$sha" || $status != completed || $live_attempt != "$attempt" || -n $extra ]]; then
+        settled=false
+      fi
+    done < <(jq -r '.[] | [.id, .run_attempt] | @tsv' <<<"$matching")
+    if [[ $settled == true ]]; then break; fi
   fi
   if ((try < ${BEAM_LINUX_CHECK_TRIES:-90})); then sleep 60; fi
 done

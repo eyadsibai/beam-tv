@@ -79,7 +79,7 @@ func TestRead_ReadingTheLogAddsNothingToIt(t *testing.T) {
 func TestRead_AConfigThatStopsEveryOtherCommandDoesntStopIt(t *testing.T) {
 	h := newHome(t)
 	h.put([]string{entry(1, "", "", "")})
-	h.Config("BEAM_TV=garage", `BEAM_TV_living="lg 127.0.0.20"`, `BEAM_VIDEO_DIRS="unfinished`)
+	h.ConfigTOML("default = 'garage'\nvideo_dirs = [\n[tv.living]\nkind = 'lg'\nhost = '127.0.0.20'\n")
 	h.Beam("logs").Want(0, entry(1, "", "", ""), "")
 	h.Beam("-t", "nobody", "logs").Want(0, entry(1, "", "", ""), "")
 	h.Beam("log", "plugin", "INFO", "still here").Want(0, "", "")

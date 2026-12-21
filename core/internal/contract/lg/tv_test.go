@@ -14,27 +14,24 @@ import (
 
 func TestCommands_UnknownTVKind(t *testing.T) {
 	h := newTV(t)
-	h.tvs("living", "living", "lg "+h.host, "box", "bose "+nowhere)
+	h.tvs("living", tvSettings("living", "lg", h.host), tvSettings("box", "bose", nowhere))
 	for _, args := range [][]string{{"-t", "box", "status"}, {"box", "vol", "5"}, {"-t", "box", "on"}, {"box", "off"}} {
 		h.Beam(args...).Want(1, "", "beam: TV 'box' has an unknown kind 'bose' (lg, samsung, androidtv, chromecast, dlna or cec)\n")
 	}
 }
 
-// Settings that aren't plain values (a $TV set on the line before, a MAC from a setting before
-// it): the Go beam says which line, and how to write it, and nothing reaches the TV.
+// Invalid TOML types are refused before any command reaches the TV.
 func TestSettingsThatArentPlain(t *testing.T) {
 	h := newTV(t)
 	before := h.state()
-	conf := h.Path("config/beam/config")
-	h.Config("TV=living", `BEAM_TV="$TV"`, `BEAM_TV_living="lg `+h.host+` mac=`+mac+`"`, `BEAM_TV_box="dlna 127.0.0.9"`)
+	conf := h.Path(config)
+	h.ConfigTOML("default = ['living']\n" + tvSettings("living", "lg", h.host) + tvSettings("box", "dlna", nowhere))
 	for _, args := range [][]string{{"-t", "box", "status"}, {"vol"}, {"off"}} {
-		h.Beam(args...).Want(2, "", "beam: "+conf+":2: settings are plain values, which Beam doesn't run as shell: "+
-			"write it as BEAM_TV=living\n")
+		h.Beam(args...).Want(2, "", "beam: "+conf+":1: invalid or unknown TOML setting 'default'\n")
 	}
-	h.Config("TV_MAC="+mac, "BEAM_TV=living", `BEAM_TV_living="lg `+h.host+` mac=$TV_MAC"`)
+	h.ConfigTOML("default = 'living'\n" + tvSettings("living", "lg", h.host, "mac = true"))
 	for _, args := range [][]string{{"vol"}, {"on"}} {
-		h.Beam(args...).Want(2, "", "beam: "+conf+":3: settings are plain values, which Beam doesn't run as shell: "+
-			`write it as BEAM_TV_living="lg `+h.host+` mac=`+mac+`"`+"\n")
+		h.Beam(args...).Want(2, "", "beam: "+conf+":5: invalid or unknown TOML setting 'tv.living.mac'\n")
 	}
 	if after := h.state(); after.Registrations != before.Registrations || after.Power != before.Power || after.Volume != before.Volume {
 		t.Errorf("invalid settings reached the TV: before %+v after %+v", before, after)
@@ -52,7 +49,7 @@ func TestSpeakerLinked_ALinkedSpeaker(t *testing.T) {
 func TestSpeakerLinked_ASpeakerTheConfigPicks(t *testing.T) {
 	// BEAM_SPEAKER in the config, with none linked to the TV: volume goes to it
 	h := newTV(t)
-	h.Config("BEAM_TV=living", `BEAM_TV_living="lg `+h.host+`"`, `BEAM_SPEAKER_den="heos `+nowhere+`"`, "BEAM_SPEAKER=den")
+	h.ConfigTOML("default = 'living'\n[tv.living]\nkind = 'lg'\nhost = '" + (h.host) + "'\n[speaker.den]\nkind = 'heos'\nhost = '" + (nowhere) + "'\n[environment]\nBEAM_SPEAKER = 'den'\n")
 	h.wantSpeakerCommands()
 }
 

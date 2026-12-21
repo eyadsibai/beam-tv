@@ -114,7 +114,7 @@ func TestChecks_ATVThatCant(t *testing.T) {
 	box.Home = h.With("BEAM_TV=box")
 	box.setupSays(1, says(with("  ✗ tv: box is a samsung TV; the wireless screen needs an LG or Android TV  → beam -t <tv> "+
 		"screen setup, for another TV (see: beam tvs)\n"))+toFix)
-	h.Config("# none yet")
+	h.ConfigTOML("# none yet\n")
 	h.setupSays(1, says(with("  ✗ tv: no TV set up yet  → beam setup\n"))+toFix)
 }
 

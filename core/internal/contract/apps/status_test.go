@@ -16,7 +16,7 @@ func TestStatus_NamesTheAppAfterTheTVAnswers(t *testing.T) {
 	sim := contract.NewSim(t, func() (contract.Simulator, error) {
 		return lg.Start(lg.Options{Host: contract.Loopback(t, lg.Ports...)})
 	})
-	h.Config("BEAM_TV=living", `BEAM_TV_living="lg `+sim.Host()+`"`)
+	h.ConfigTOML("default = 'living'\n[tv.living]\nkind = 'lg'\nhost = '" + (sim.Host()) + "'\n")
 	h.Beam("vol").Want(0, "volume:  12 \n", "Accept the pairing prompt on the TV...\n")
 
 	const id = "com.webos.app.livetv"

@@ -10,11 +10,14 @@ import (
 )
 
 func TestAddTV(t *testing.T) {
+	const box = "default = 'box'\n[tv.box]\nkind = 'dlna'\nhost = '192.0.2.4'\n"
+	const den = "[tv.den]\nkind = 'lg'\nhost = '192.0.2.9'\n"
+	const linked = "default = 'den'\n" + den + "mac = 'aa'\nspeaker = 'kit'\n"
 	for _, c := range []struct{ name, before, host, after string }{
-		{"the first", "", "192.0.2.9", "BEAM_TV_den='lg 192.0.2.9'\nBEAM_TV=den\n"},
-		{"another", "BEAM_TV=box\nBEAM_TV_box='dlna 192.0.2.4'\n", "192.0.2.9", "BEAM_TV=box\nBEAM_TV_box='dlna 192.0.2.4'\nBEAM_TV_den='lg 192.0.2.9'\n"},
-		{"again", "BEAM_TV=den\nBEAM_TV_den='lg 192.0.2.9 mac=aa speaker=kit'\n", "192.0.2.9", "BEAM_TV=den\nBEAM_TV_den='lg 192.0.2.9 mac=aa speaker=kit'\n"},
-		{"at a new address", "BEAM_TV=den\nBEAM_TV_den='lg 192.0.2.8 mac=aa speaker=kit'\n", "192.0.2.9", "BEAM_TV=den\nBEAM_TV_den='lg 192.0.2.9 speaker=kit'\n"},
+		{"the first", "", "192.0.2.9", "default = 'den'\n" + den},
+		{"another", box, "192.0.2.9", box + den},
+		{"again", linked, "192.0.2.9", linked},
+		{"at a new address", strings.Replace(linked, "192.0.2.9", "192.0.2.8", 1), "192.0.2.9", "default = 'den'\n" + den + "speaker = 'kit'\n"},
 	} {
 		sandbox(t)
 		write(t, ConfigFile(), c.before)
@@ -42,6 +45,24 @@ func TestAddTV(t *testing.T) {
 	}
 }
 
+func TestSetCastUsesNativeFieldName(t *testing.T) {
+	sandbox(t)
+	if err := SetCast("den", "a b"); err == nil || err.Error() != "cast field takes letters, digits and -, not \"a b\"" {
+		t.Errorf("invalid cast field: %v", err)
+	}
+	if os.Geteuid() == 0 {
+		t.Skip("root can write read-only files")
+	}
+	write(t, ConfigFile(), "[tv.den]\nkind = 'androidtv'\nhost = '127.0.0.1'\ncast = 'old'\n")
+	if err := os.Chmod(ConfigFile(), 0o400); err != nil {
+		t.Fatal(err)
+	}
+	var ro ReadOnlyConfig
+	if err := SetCast("den", "new"); !errors.As(err, &ro) || !strings.Contains(err.Error(), "sets the cast field for den") {
+		t.Errorf("read-only cast field: %v", err)
+	}
+}
+
 // What was saved stays with a TV that's the same one, as far as can be told.
 func TestNewTVOverAnother(t *testing.T) {
 	for _, c := range []struct{ old, kind, want string }{
@@ -52,13 +73,19 @@ func TestNewTVOverAnother(t *testing.T) {
 		{"lg", "samsung", "samsung 192.0.2.9 speaker=kit"},
 		{"androidtv", "lg", "lg 192.0.2.9 speaker=kit"},
 	} {
-		s := ParseSettings("BEAM_TV_den='" + c.old + " 192.0.2.9 mac=aa adb=1 speaker=kit'\n")
+		s, err := parseTOML(ConfigFile(), "[tv.den]\nkind = '"+c.old+"'\nhost = '192.0.2.9'\nmac = 'aa'\nadb = true\nspeaker = 'kit'\n")
+		if err != nil {
+			t.Fatal(err)
+		}
 		if got := FormatTV(NewTV(s, "den", c.kind, "192.0.2.9")); got != c.want {
 			t.Errorf("%s to %s: %s", c.old, c.kind, got)
 		}
 	}
 	// Written by hand with no kind, it's an LG
-	s := ParseSettings("BEAM_TV_den='host=192.0.2.9 mac=aa'\n")
+	s, err := parseTOML(ConfigFile(), "[tv.den]\nhost = '192.0.2.9'\nmac = 'aa'\n")
+	if err != nil {
+		t.Fatal(err)
+	}
 	if got := FormatTV(NewTV(s, "den", "samsung", "192.0.2.9")); got != "samsung 192.0.2.9" {
 		t.Error(got)
 	}
@@ -66,10 +93,14 @@ func TestNewTVOverAnother(t *testing.T) {
 
 // A TV that isn't paired in the end leaves the settings and its keys as they were.
 func TestRestore(t *testing.T) {
-	const box, den = "BEAM_TV=box\nBEAM_TV_box=\"dlna 192.0.2.4\"\n", "# the bedroom's\nBEAM_TV_den='lg 192.0.2.8 mac=aa speaker=kit'   # new\n"
+	const boxTable = "[tv.box]\nkind = 'dlna'\nhost = '192.0.2.4'\n"
+	const box = "default = 'box'\n" + boxTable
+	const den = "# the bedroom's\n[tv.den]\nkind = 'lg'\nhost = '192.0.2.8' # new\nmac = 'aa'\nspeaker = 'kit'\n"
+	const beforeBoth = "default = 'box'\n" + den + boxTable
+	const sp = "[speaker.kit]\nkind = 'heos'\nhost = '192.0.2.7'\n"
 	for _, c := range []struct {
 		name   string
-		before any // the config's text; nil: none
+		before any
 		do     func(t *testing.T)
 		after  any
 	}{
@@ -77,16 +108,14 @@ func TestRestore(t *testing.T) {
 		{"an empty one", "", func(*testing.T) {}, ""},
 		{"another TV", box, func(*testing.T) {}, box},
 		{"no current TV", den, func(*testing.T) {}, den},
-		{"set up before", den + box, func(*testing.T) {}, den + box},
+		{"set up before", beforeBoth, func(*testing.T) {}, beforeBoth},
 		{"new, and made the current one meanwhile", box, func(t *testing.T) { use(t, "den") }, box},
 		{"the first, and made the current one meanwhile", den, func(t *testing.T) { use(t, "den") }, den},
-		{"made the current one meanwhile, not by setup", box + den, func(t *testing.T) { use(t, "den") },
-			strings.Replace(box, "BEAM_TV=box", "BEAM_TV=den", 1) + den},
-		{"its mac learned", box + den, func(t *testing.T) { SaveTVMAC("den", "lg", "192.0.2.9", "02:00:00:00:00:01") }, box + den},
-		{"nothing changed but a speaker saved meanwhile", box, func(t *testing.T) { speaker(t) }, box + "BEAM_SPEAKER_kit='heos 192.0.2.7'\n"},
-		{"a speaker saved meanwhile, and it's the current one", den + box, func(t *testing.T) { speaker(t); use(t, "den") },
-			den + strings.Replace(box, "BEAM_TV=box", "BEAM_TV=den", 1) + "BEAM_SPEAKER_kit='heos 192.0.2.7'\n"},
-		{"another picked meanwhile", "BEAM_TV_box=\"dlna 192.0.2.4\"\n", func(t *testing.T) { use(t, "box") }, "BEAM_TV_box=\"dlna 192.0.2.4\"\nBEAM_TV=box\n"},
+		{"made the current one meanwhile, not by setup", box + den, func(t *testing.T) { use(t, "den") }, strings.Replace(box, "default = 'box'", "default = 'den'", 1) + den},
+		{"its mac learned", box + den, func(t *testing.T) { SaveTVMAC("den", "lg", "192.0.2.9", "aa:bb:cc:dd:ee:ff") }, box + den},
+		{"nothing changed but a speaker saved meanwhile", box, func(t *testing.T) { speaker(t) }, box + sp},
+		{"a speaker saved meanwhile, and it's the current one", beforeBoth, func(t *testing.T) { speaker(t); use(t, "den") }, strings.Replace(beforeBoth, "default = 'box'", "default = 'den'", 1) + sp},
+		{"another picked meanwhile", boxTable, func(t *testing.T) { use(t, "box") }, box},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			sandbox(t)
@@ -143,23 +172,36 @@ func speaker(t *testing.T) {
 
 // Only a shell reads it now, and something else has changed it too: it's left, and said.
 func TestRestoreLeavesWhatItCantTell(t *testing.T) {
-	sandbox(t)
-	write(t, ConfigFile(), "A=1\n")
-	before, err := Remember("den")
-	if err != nil {
-		t.Fatal(err)
-	}
-	now := "if true; then A=2; fi\nBEAM_TV_den='lg 192.0.2.9'\nBEAM_TV=den\n"
-	write(t, ConfigFile(), now)
-	if err := before.Restore(); !errors.As(err, new(Unsafe)) || !strings.Contains(err.Error(), "BEAM_TV_den") || read(t, ConfigFile()) != now {
-		t.Errorf("%v\n%s", err, read(t, ConfigFile()))
+	for _, target := range []struct {
+		name string
+		path func() string
+		now  string
+	}{
+		{"native", ConfigFile, "if true; then A=2; fi\n[tv.den]\nkind = 'lg'\nhost = '192.0.2.9'\n"},
+		{"learned", LearnedFile, "if true; then A=2; fi\nBEAM_TV_den='lg 192.0.2.9'\n"},
+	} {
+		t.Run(target.name, func(t *testing.T) {
+			sandbox(t)
+			write(t, ConfigFile(), "[environment]\nA = '1'\n")
+			write(t, LearnedFile(), "A=1\n")
+			before, err := Remember("den")
+			if err != nil {
+				t.Fatal(err)
+			}
+			write(t, target.path(), target.now)
+			err = before.Restore()
+			var unsafe Unsafe
+			if !errors.As(err, &unsafe) || unsafe.Why != "something else changed it meanwhile; take tv.den out yourself" || unsafe.ForLog() != "something else changed it meanwhile; take a setting out yourself" || read(t, target.path()) != target.now {
+				t.Errorf("%v\n%s", err, read(t, target.path()))
+			}
+		})
 	}
 }
 
 // Setup saves changed settings only when the actual file is still plain.
 func TestAddTVRefusesNonplainFile(t *testing.T) {
 	sandbox(t)
-	for _, conf := range []string{"A=1\nreturn 0\n", "BEAM_TV_den=\"lg $(echo 192.0.2.8)\"\nB=1\n", "cat <<X >/dev/null\nX"} {
+	for _, conf := range []string{"default = [\n", "[tv.den]\nkind = 5\n", "cat <<X >/dev/null\nX"} {
 		write(t, ConfigFile(), conf)
 		if err := AddTV("den", "lg", "192.0.2.9"); !errors.As(err, new(NotPlain)) || read(t, ConfigFile()) != conf {
 			t.Errorf("setup on %q: %v, left %q", conf, err, read(t, ConfigFile()))

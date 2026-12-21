@@ -34,6 +34,7 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/sim/lg"
 	"github.com/eyadsibai/beam-tv/core/internal/sim/musiccast"
 	"github.com/eyadsibai/beam-tv/core/internal/sim/sonos"
+	"github.com/pelletier/go-toml/v2"
 )
 
 func TestMain(m *testing.M) { contract.Main(m, contract.Programs{"sonos": soco}) }
@@ -54,34 +55,33 @@ const (
 type to = map[string]any
 
 // home is a home whose TV, living, is the LG simulator, paired, with the speakers set up:
-// arc (a Sonos, on the old BEAM_SONOS_ line), den (HEOS), study (MusicCast's main zone) and
-// upstairs (its zone2), all on 127.0.0.1. link is the speaker living's line links ("": none)
-// and spelling how ("sonos" or "speaker").
+// arc (Sonos), den (HEOS), study (MusicCast's main zone) and
+// upstairs (its zone2), all on 127.0.0.1. link is the speaker living's table links ("": none).
 type home struct {
 	*contract.Home
-	t              *testing.T
-	tv             *contract.Sim
-	tvHost         string
-	sonos          *sonos.Sim
-	heos           *heos.Sim
-	mc             *musiccast.Sim
-	link, spelling string
+	t      *testing.T
+	tv     *contract.Sim
+	tvHost string
+	sonos  *sonos.Sim
+	heos   *heos.Sim
+	mc     *musiccast.Sim
+	link   string
 }
 
-// newHome is a home linked to arc the old way (sonos=arc).
-func newHome(t *testing.T) *home { return newLinked(t, "arc", "sonos") }
+// newHome is a home linked to arc.
+func newHome(t *testing.T) *home { return newLinked(t, "arc") }
 
-// newLinked is a home whose TV is linked to link, spelt so.
-func newLinked(t *testing.T, link, spelling string) *home {
+// newLinked is a home whose TV is linked to link.
+func newLinked(t *testing.T, link string) *home {
 	t.Helper()
 	h := newSpeakers(t)
-	h.link, h.spelling = link, spelling
+	h.link = link
 	h.tv = contract.NewSim(t, func() (contract.Simulator, error) {
 		return lg.Start(lg.Options{Host: contract.Loopback(t, lg.Ports...)})
 	})
 	h.tvHost = h.tv.Host()
 	h.Stub("avahi-resolve", "exit 1") // mDNS finds no TV
-	h.Config("BEAM_TV=living", `BEAM_TV_living="lg `+h.tvHost+`"`)
+	h.ConfigTOML("default = 'living'\n[tv.living]\nkind = 'lg'\nhost = '" + (h.tvHost) + "'\n")
 	h.Home.Beam("vol").Want(0, "volume:  12 \n", prompt) // pairs
 	h.tv.Set(to{"clear": true})
 	h.config()
@@ -120,25 +120,28 @@ func must(t *testing.T, err error) {
 	}
 }
 
-// speakerLines are the four speakers' lines.
-func (h *home) speakerLines() []string {
-	return []string{"BEAM_SONOS_arc=" + loopback,
-		fmt.Sprintf(`BEAM_SPEAKER_den="heos %s port=%d"`, loopback, h.heos.Port()),
-		fmt.Sprintf(`BEAM_SPEAKER_study="musiccast %s port=%d"`, loopback, h.mc.Port()),
-		fmt.Sprintf(`BEAM_SPEAKER_upstairs="musiccast %s zone=zone2 port=%d"`, loopback, h.mc.Port())}
+// speakerTable returns a native TOML table. Fields are native assignments.
+func speakerTable(name, kind, host string, fields ...string) string {
+	return fmt.Sprintf("[speaker.%s]\nkind = %s\nhost = %s\n", contract.TOMLKey(name), contract.TOMLString(kind), contract.TOMLString(host)) + strings.Join(fields, "\n") + "\n"
 }
 
-// config is living, linked to the home's speaker, and the four speakers.
-func (h *home) config() { h.configured(h.link, h.spelling, h.speakerLines()) }
+func (h *home) speakerLines() []string {
+	return []string{speakerTable("arc", "sonos", loopback),
+		speakerTable("den", "heos", loopback, fmt.Sprintf("port = %d", h.heos.Port())),
+		speakerTable("study", "musiccast", loopback, fmt.Sprintf("port = %d", h.mc.Port())),
+		speakerTable("upstairs", "musiccast", loopback, "zone = 'zone2'", fmt.Sprintf("port = %d", h.mc.Port()))}
+}
 
-// configured is living linked to link ("": none), spelt so, and these speaker lines.
-func (h *home) configured(link, spelling string, speakers []string, extra ...string) {
+func (h *home) config() { h.configured(h.link, h.speakerLines()) }
+
+// configured sets living's speaker and the speaker tables.
+func (h *home) configured(link string, speakers []string, extra ...string) {
 	h.t.Helper()
-	tv := "lg " + h.tvHost
+	tv := fmt.Sprintf("default = 'living'\n[tv.living]\nkind = 'lg'\nhost = %s\n", contract.TOMLString(h.tvHost))
 	if link != "" {
-		tv += " " + spelling + "=" + link
+		tv += "speaker = " + contract.TOMLString(link) + "\n"
 	}
-	h.Config(append(append([]string{"BEAM_TV=living", `BEAM_TV_living="` + tv + `"`}, speakers...), extra...)...)
+	h.ConfigTOML(strings.Join(append(append([]string{tv}, speakers...), extra...), "\n") + "\n")
 }
 
 // with is the home with these variables set too.
@@ -350,4 +353,22 @@ func jq(t *testing.T, v any) string {
 	e.SetIndent("", "  ")
 	must(t, e.Encode(v))
 	return b.String()
+}
+
+// Preserve the fixture input even when it includes an apostrophe, a quote,
+// a backslash or a control character that TOML must escape.
+func TestSpeakerTableEscaping(t *testing.T) {
+	value := "it's \"quoted\" \\new\nline\a\v\x7f🙂"
+	for _, name := range []string{"fixture", "test.name'"} {
+		var doc map[string]map[string]map[string]string
+		if err := toml.Unmarshal([]byte(speakerTable(name, value, value)), &doc); err != nil {
+			t.Fatal(err)
+		}
+		record := doc["speaker"][name]
+		for _, field := range []string{"kind", "host"} {
+			if got := record[field]; got != value {
+				t.Errorf("%s: got %q, want %q", field, got, value)
+			}
+		}
+	}
 }

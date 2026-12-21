@@ -67,7 +67,7 @@ func TestStatus_NothingSetUp(t *testing.T) {
 
 func TestStatusOfAHouse_EverythingAtOnce(t *testing.T) {
 	h := newTV(t)
-	h.config(strings.Replace(others, "127.0.0.50", "127.0.0.1", 1), " sonos=arc")
+	h.config(strings.Replace(others, "127.0.0.50", "127.0.0.1", 1), "tv.living.speaker = 'arc'\n")
 	h.scene("movie", "# Lights down\\, sound up\n# and more\ntv on\n")
 	h.scene("plain", "tv on\n")
 	h.mkdir(scenes + "/folder")

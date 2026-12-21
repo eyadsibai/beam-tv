@@ -16,7 +16,7 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 )
 
-// beam apps [--json] [--refresh]: your favourite apps (BEAM_APPS), and which of them the TV can
+// beam apps [--json] [--refresh]: your favourite apps (apps in config.toml), and which of them the TV can
 // open (shared/apps), for the remotes' app buttons. An LG or a Samsung TV is asked for its list
 // of apps, which is kept ten minutes; beam apps --all, every app on the TV, is apps.go's.
 
@@ -29,7 +29,7 @@ var appsUsage = "usage: beam apps [--json] [--refresh]   (or: beam apps --all [-
 
 var appsHelp = fmt.Sprintf(`beam apps [--json] [--refresh]
 
-Your favourite apps (BEAM_APPS in ~/.config/beam/config, default
+Your favourite apps (apps in ~/.config/beam/config.toml, default
 "%s") and which of them the current TV can open.
 The remotes show a button for each one it can. --refresh asks the TV again
 instead of using the list it gave in the last %d minutes.
@@ -72,7 +72,11 @@ func (b *beam) favourites(ctx context.Context, tv *config.Dict, args []string) i
 			checked = source == "cache" || source == "tv"
 		}
 	}
-	result := apps.Check(apps.ParseFavourites(os.Getenv("BEAM_APPS")), which, listed, checked)
+	favourites := apps.ParseFavourites(os.Getenv("BEAM_APPS"))
+	if list, ok := b.settings.List("BEAM_APPS"); ok {
+		favourites = apps.NormalizeFavourites(list)
+	}
+	result := apps.Check(favourites, which, listed, checked)
 	if asJSON {
 		fmt.Fprintln(b.stdout, py.Dumps(result, false))
 		return 0
@@ -81,7 +85,7 @@ func (b *beam) favourites(ctx context.Context, tv *config.Dict, args []string) i
 	if name == "" {
 		name = "no TV"
 	}
-	head := "favourites (BEAM_APPS) on " + name
+	head := "favourites (apps) on " + name
 	if k := strOf(result.Get("kind")); k != "" {
 		head += " (" + k + ")"
 	}

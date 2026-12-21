@@ -131,7 +131,7 @@ func dryRun(ctx context.Context, get Lookup, sources Sources, parent string, out
 		}
 		parserPath = filepath.Dir(r.beam)
 	}
-	profiles, err := acceptance.ReadProfileFiles(root, filepath.Join(sources.ConfigDir, "config"), sources.LearnedFile,
+	profiles, err := acceptance.ReadProfileFiles(root, filepath.Join(sources.ConfigDir, "config.toml"), sources.LearnedFile,
 		func(path string) error {
 			if !inside(root, path) {
 				return errors.New("profile copy is outside the registered scratch home")
@@ -151,7 +151,7 @@ func dryRun(ctx context.Context, get Lookup, sources Sources, parent string, out
 	if host == "" {
 		host, err = firstLG(profiles, get("BEAM_E2E_WOL") == "1")
 		if errors.Is(err, errNoLG) {
-			return fmt.Errorf("no LG TV in %s", filepath.Join(sources.ConfigDir, "config"))
+			return fmt.Errorf("no LG TV in %s", filepath.Join(sources.ConfigDir, "config.toml"))
 		}
 		if err != nil {
 			return err
@@ -182,7 +182,7 @@ func dryRun(ctx context.Context, get Lookup, sources Sources, parent string, out
 	if err = r.verifySelection(ctx, r.env); err != nil {
 		return err
 	}
-	conf, err := os.ReadFile(filepath.Join(root, "config", "beam", "config"))
+	conf, err := os.ReadFile(filepath.Join(root, "config", "beam", "config.toml"))
 	if err != nil {
 		return err
 	}

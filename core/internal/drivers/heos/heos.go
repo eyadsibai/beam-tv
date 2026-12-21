@@ -117,7 +117,7 @@ func (s *Speaker) findPlayer(c *conn) (string, error) {
 		}
 		names[i] = fmt.Sprintf("%s (pid=%s)", name, py.Str(p.Get("pid")))
 	}
-	return "", speakerutil.Fail(device.ErrCantDo, fmt.Sprintf("several HEOS players and none at %s: %s; add pid=<id> to its BEAM_SPEAKER_ line",
+	return "", speakerutil.Fail(device.ErrCantDo, fmt.Sprintf("several HEOS players and none at %s: %s; set pid = \"<id>\" in its [speaker.<name>] table",
 		s.host, strings.Join(names, ", ")), nil)
 }
 

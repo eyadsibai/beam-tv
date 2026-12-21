@@ -129,6 +129,127 @@ func TestReleaseCannotIgnoreFailedJobs(t *testing.T) {
 	}
 }
 
+var (
+	releaseShellMask = regexp.MustCompile(`\|\|\s*(?:(?:builtin|command)\s+)?(?:(?:/usr)?/bin/)?(?:true|:)(?:[\s;)]|$)|\|\|\s*(?:exit|return)\s+0\b|\|\|\s*\{\s*(?:true|:)\s*;\s*\}|\|\|\s*echo\b|\bset\s+(?:(?:[-+]o\s+[a-z]+|[-+][A-Za-z]+)\s+)*\+[A-Za-z]*e|\bset\s+(?:(?:[-+]o\s+[a-z]+|[-+][A-Za-z]+)\s+)*\+o\s+(?:errexit|pipefail)\b|^\s*['"]?shell['"]?\s*:.*\{0\}`)
+	// "Nothing to commit" is the one success "|| exit 0" stands for: the AUR
+	// and tap pushes, which test nothing.
+	releaseNothingToCommit = regexp.MustCompile(`^\s*git commit\b(?:[^;&|]|\|[^|])*\|\|\s*exit 0\s*$`)
+)
+
+// releaseShellMasks lists the shell that would let a failed command pass: a
+// "|| true" or "|| echo" fallback, "|| exit 0" (but after git commit),
+// errexit or pipefail turned off, or a custom shell template, which runs
+// without bash -e. Comment lines don't count.
+func releaseShellMasks(text string) []string {
+	var found []string
+	for i, line := range strings.Split(text, "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), "#") {
+			continue
+		}
+		if m := releaseShellMask.FindString(line); m != "" && !(strings.Contains(m, "exit") && releaseNothingToCommit.MatchString(line)) {
+			found = append(found, fmt.Sprintf("%d: %q", i+1, strings.TrimSpace(m)))
+		}
+	}
+	return found
+}
+
+func TestReleaseShellMaskFixtures(t *testing.T) {
+	for _, masked := range []string{
+		"go test ./... || true", "go test||true", "check-files.sh || :", "go vet || /bin/true", "(go test || true)", "go test || true; echo",
+		"set +e", "set -u +e", "set +eu", "  set +o errexit", "set +o pipefail", "set -u +o errexit", "shell: bash {0}", "        shell: 'sh -e {0}'",
+		"go test || exit 0", "check-files.sh || echo skipped", "go test || builtin true", "go test || command :", "git commit -m x || exit 0 # but go test ran", "git commit -m x; go test || exit 0", "git commit -m x && go test ./... || exit 0", "git commit -m x && git push || exit 0",
+		"set -o nounset +o errexit", "set -o errexit +o pipefail", "go test || { true; }", "go test || return 0",
+	} {
+		if got := releaseShellMasks(masked); len(got) != 1 {
+			t.Errorf("%q: masks %q, want one", masked, got)
+		}
+	}
+	for _, kept := range []string{
+		"set -euo pipefail", "set -e", "# go test || true", "    # set +e here would hide a failure", "go test || exit 1", "a || b",
+		"x ||true_thing", "TAG: ${{ inputs.tag || github.ref_name }}", "shell: bash", "echo set +x",
+		"git commit -m \"$p $(grep -m1 'pkgver =' .SRCINFO | cut -d' ' -f3)\" || exit 0", "  git commit -m x || exit 0", "|| exit 1", "|| { echo \"missing\"; exit 1; }", "|| exit 10",
+	} {
+		if got := releaseShellMasks(kept); len(got) != 0 {
+			t.Errorf("%q: masks %q, want none", kept, got)
+		}
+	}
+}
+
+// releaseSubshellCd is the one AND-list a test or check step may have: a
+// subshell that starts in a directory, "(cd core && go build ...)". Its
+// status is the subshell's, so a failed cd or build still fails the step.
+var releaseSubshellCd = regexp.MustCompile(`^\s*\(cd [^\s&|;]+ && `)
+
+// releaseStepMask says how a line of a test or check step could hide a
+// failure: a "||" fallback, or an "&&" list, whose failed left side bash -e
+// lets pass unless it's the step's last command.
+func releaseStepMask(line string) string {
+	if strings.HasPrefix(strings.TrimSpace(line), "#") {
+		return ""
+	}
+	if strings.Contains(line, "||") {
+		return "a test or check step has a fallback"
+	}
+	if strings.Contains(releaseSubshellCd.ReplaceAllString(line, ""), "&&") {
+		return "a test or check step has an && list, which bash -e lets fail"
+	}
+	return ""
+}
+
+func TestReleaseStepMaskFixtures(t *testing.T) {
+	for _, masked := range []string{
+		"go test ./... && echo passed", "cd ~/$p && makepkg --nodeps --noconfirm", "go test || true", "(cd core && go test) && echo ok", "  check-files.sh \"$stage\" && touch ok",
+	} {
+		if releaseStepMask(masked) == "" {
+			t.Errorf("%q: no mask found", masked)
+		}
+	}
+	for _, kept := range []string{
+		"(cd core && CGO_ENABLED=0 GOOS=linux GOARCH=$ARCH go build -trimpath \\", "  (cd core && go build ./cmd/beam)", "# go test && echo", "go test ./...", "if ! git cat-file -e x; then",
+	} {
+		if m := releaseStepMask(kept); m != "" {
+			t.Errorf("%q: %s", kept, m)
+		}
+	}
+}
+
+// The release's failure-override ban above is about YAML keys. The shell of a
+// step that tests or verifies the release can hide a failure too (#624):
+// nothing in the workflow may turn errors off, and those steps have no
+// fallback at all.
+func TestReleaseTestStepsCannotMaskFailures(t *testing.T) {
+	for _, m := range releaseShellMasks(ciPlanRead(t, ".github/workflows/release.yml")) {
+		t.Errorf("release.yml:%s lets a failed command pass", m)
+	}
+	w := ciWorkflowRead(t, ".github/workflows/release.yml")
+	checked := map[string]bool{}
+	for _, step := range []struct{ job, name string }{
+		{"linux-ci", "Require successful Linux CI on the tag"},
+		{"macos", "Require successful macOS CI on this commit"},
+		{"linux", "Build, test and smoke-test the release binary"},
+		{"aur", "Build both packages"},
+	} {
+		script := ciWorkflowScript(t, proofStep(t, w.jobs[step.job], step.name))
+		checked[step.job+"/"+step.name] = true
+		for i, line := range strings.Split(script, "\n") {
+			if m := releaseStepMask(line); m != "" {
+				t.Errorf("%s, %q line %d: %s: %q", step.job, step.name, i+1, m, strings.TrimSpace(line))
+			}
+		}
+	}
+	// A new step that runs tests or a check script belongs in that list.
+	tests := regexp.MustCompile(`\bgo (?:-C \S+ )?(?:test|vet)\b|check(?:-files)?\.sh|-check\.sh|\b(?:just|make)\b[^\n]*\b(?:test|check|smoke)`)
+	for job, body := range w.jobs {
+		for _, part := range strings.Split(body, "\n      - ")[1:] {
+			first, _, _ := strings.Cut(part, "\n")
+			name, _ := strings.CutPrefix(first, "name: ")
+			if tests.MatchString(part) && !checked[job+"/"+name] {
+				t.Errorf("release.yml %s step %q tests or checks the release: add it to this test's list", job, name)
+			}
+		}
+	}
+}
+
 // linuxTagJobs derives the exact names GitHub reports for the Linux CI jobs.
 // The macos aggregate runs on Linux but is gated separately by macos-check.sh.
 func linuxTagJobs(t *testing.T) []string {
@@ -143,6 +264,10 @@ func linuxTagJobs(t *testing.T) []string {
 			t.Fatalf("CI job %s has an unrecognized runner", name)
 		}
 		if strings.HasPrefix(run[1], "macos-") || name == "macos" {
+			continue
+		}
+		// The plan skips the arm64 release copy on a tag push: the release runs its own.
+		if name == "release-arm64" {
 			continue
 		}
 		if !strings.HasPrefix(run[1], "ubuntu-") {
@@ -247,7 +372,7 @@ func TestLinuxReleaseGateRequiresAllExactTagJobs(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := fakeGitHub(t)
-			fixtureRows(t, filepath.Join(dir, "runs"), []fixtureObject{{"id": 12, "head_sha": tc.head, "head_branch": tc.runTag, "event": "push", "status": "completed"}})
+			fixtureRows(t, filepath.Join(dir, "runs"), []fixtureObject{{"id": 12, "head_sha": tc.head, "head_branch": tc.runTag, "event": "push", "status": "completed", "run_attempt": 1}})
 			var results []fixtureObject
 			for _, job := range jobs {
 				result, head := "success", sha
@@ -269,6 +394,53 @@ func TestLinuxReleaseGateRequiresAllExactTagJobs(t *testing.T) {
 			out, err := cmd.CombinedOutput()
 			if (err == nil) != tc.pass {
 				t.Errorf("gate: %v, want success %v: %s", err, tc.pass, out)
+			}
+		})
+	}
+}
+
+// The run list is read before the jobs. A rerun that starts in between has
+// pending jobs while the list still says completed: the gate must see the new
+// attempt and wait for it instead of failing the release (#624).
+func TestLinuxReleaseGateWaitsForARerunThatStartsDuringTheCheck(t *testing.T) {
+	if _, err := exec.LookPath("jq"); err != nil {
+		t.Fatal("jq is required to test the Linux release gate")
+	}
+	const sha = "0123456789abcdef0123456789abcdef01234567"
+	const tag = "v0.10.1"
+	for _, tc := range []struct {
+		name, live string
+		pass       bool
+	}{
+		{"rerun started", "in_progress\t2", true},
+		{"rerun already done", "completed\t2", true},
+		{"nothing moved", "completed\t1", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := fakeGitHub(t)
+			fixtureRows(t, filepath.Join(dir, "runs"), []fixtureObject{{"id": 12, "head_sha": sha, "head_branch": tag, "event": "push", "status": "completed", "run_attempt": 1}})
+			var pending, passed []fixtureObject
+			for _, job := range linuxTagJobs(t) {
+				pending = append(pending, fixtureObject{"name": job, "head_sha": sha, "status": "queued", "conclusion": nil})
+				passed = append(passed, fixtureObject{"name": job, "head_sha": sha, "status": "completed", "conclusion": "success"})
+			}
+			// The latest attempt's jobs are pending; the run reads as live only
+			// after the jobs were read, as when the rerun starts in between.
+			fixtureRows(t, filepath.Join(dir, "jobs-12"), pending)
+			fixtureRows(t, filepath.Join(dir, "jobs-after-wait"), passed)
+			status, attempt, _ := strings.Cut(tc.live, "\t")
+			fixtureRows(t, filepath.Join(dir, "live-after-jobs-12"), []fixtureObject{{"id": 12, "head_sha": sha, "status": status, "run_attempt": json.Number(attempt)}})
+			// A wait is the time the rerun takes: after it, its jobs have passed.
+			testFile(t, filepath.Join(dir, "sleep"), "#!/bin/sh\necho \"$*\" >>\"$FIXTURE/slept\"\ncp \"$FIXTURE/jobs-after-wait\" \"$FIXTURE/jobs-12\"\n", 0o755)
+			cmd := exec.Command("bash", filepath.Join(packagingRoot(t), ".github/linux-check.sh"), sha, tag)
+			cmd.Env = append(os.Environ(), "PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"), "GITHUB_REPOSITORY=owner/beam", "FIXTURE="+dir, "BEAM_LINUX_CHECK_TRIES=2")
+			out, err := cmd.CombinedOutput()
+			if (err == nil) != tc.pass {
+				t.Errorf("gate: %v, want success %v: %s", err, tc.pass, out)
+			}
+			slept, _ := os.ReadFile(filepath.Join(dir, "slept"))
+			if want := map[bool]string{true: "60\n", false: ""}[tc.pass]; string(slept) != want {
+				t.Errorf("waits = %q, want %q", slept, want)
 			}
 		})
 	}

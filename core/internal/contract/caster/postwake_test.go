@@ -20,7 +20,7 @@ func TestLGCastFindsLateRendererAfterWake(t *testing.T) {
 	sim, err := lg.Start(lg.Options{Host: contract.Loopback(t, lg.Ports...), DLNA: true, DLNAWakeDelay: 35 * time.Second})
 	must(t, err)
 	t.Cleanup(func() { must(t, sim.Close()) })
-	f.configure(tvConfig{"living", "lg " + sim.Host()})
+	f.configure(tvConfig{"living", "lg", sim.Host()})
 	t.Cleanup(f.end)
 	// Pair while the TV is already on, then verify SSAP responds immediately
 	// after a full power cycle, before the renderer's delayed availability.
@@ -51,7 +51,7 @@ func TestLGCastTracksPlayingWithFrozenClock(t *testing.T) {
 	sim, err := lg.Start(lg.Options{Host: contract.Loopback(t, lg.Ports...), DLNA: true, DLNAStreamReads: true})
 	must(t, err)
 	t.Cleanup(func() { must(t, sim.Close()) })
-	f.configure(tvConfig{"living", "lg " + sim.Host()})
+	f.configure(tvConfig{"living", "lg", sim.Host()})
 	t.Cleanup(f.end)
 	sim.ClockStands(true)
 	// The local converter produces a continuous stream with no network source.

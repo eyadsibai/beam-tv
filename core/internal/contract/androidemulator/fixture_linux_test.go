@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/contract"
+	"github.com/pelletier/go-toml/v2"
 )
 
 const (
@@ -421,8 +422,8 @@ func newEmulator(t *testing.T) *emulator {
 			t.Fatalf("%s is not a private directory", dir)
 		}
 	}
-	conf := filepath.Join(e.home, "config/beam/config")
-	line := fmt.Sprintf("BEAM_TV=emulator\nBEAM_TV_emulator=\"androidtv 127.0.0.1 api_port=%d pair_port=%d\"\n",
+	conf := filepath.Join(e.home, "config/beam/config.toml")
+	line := fmt.Sprintf("default = 'emulator'\n[tv.emulator]\nkind = 'androidtv'\nhost = '127.0.0.1'\napi_port = %d\npair_port = %d\n",
 		api, pair)
 	if _, err := os.Lstat(conf); os.IsNotExist(err) {
 		must(t, os.WriteFile(conf, []byte(line), 0o600))
@@ -458,56 +459,35 @@ func newEmulator(t *testing.T) *emulator {
 }
 
 func validateConfig(text string, api, pair int) error {
-	var current, tv string
-	seen := map[string]bool{}
-	for _, line := range strings.Split(text, "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
-		key, value, ok := strings.Cut(line, "=")
-		if !ok || seen[key] {
-			return fmt.Errorf("unexpected or repeated config line")
-		}
-		seen[key] = true
-		switch key {
-		case "BEAM_TV":
-			current = strings.Trim(value, "'\042")
-		case "BEAM_TV_emulator":
-			tv = strings.Trim(value, "'\042")
-		default:
-			return fmt.Errorf("unexpected emulator config key %q", key)
-		}
+	type receiver struct {
+		Kind     string  `toml:"kind"`
+		Host     string  `toml:"host"`
+		APIPort  *int    `toml:"api_port"`
+		PairPort *int    `toml:"pair_port"`
+		MAC      *string `toml:"mac"`
 	}
-	words := strings.Fields(tv)
-	if current != "emulator" || len(words) < 2 || words[0] != "androidtv" || words[1] != "127.0.0.1" {
+	var conf struct {
+		Default string              `toml:"default"`
+		TV      map[string]receiver `toml:"tv"`
+	}
+	if err := toml.NewDecoder(strings.NewReader(text)).DisallowUnknownFields().Decode(&conf); err != nil {
+		return fmt.Errorf("unexpected emulator config")
+	}
+	tv, ok := conf.TV["emulator"]
+	if conf.Default != "emulator" || !ok || len(conf.TV) != 1 || tv.Kind != "androidtv" || tv.Host != "127.0.0.1" {
 		return fmt.Errorf("the only TV must be the loopback SDK emulator")
 	}
-	ports := map[string]int{"api_port": 6466, "pair_port": 6467}
-	fields := map[string]bool{}
-	for _, word := range words[2:] {
-		key, value, ok := strings.Cut(word, "=")
-		if !ok || fields[key] {
-			return fmt.Errorf("unexpected or repeated emulator field")
-		}
-		fields[key] = true
-		switch key {
-		case "api_port", "pair_port":
-			n, err := strconv.Atoi(value)
-			if err != nil {
-				return fmt.Errorf("the emulator port is not numeric")
-			}
-			ports[key] = n
-		case "mac":
-			// The emulator may report its own synthetic MAC after pairing.
-			if !regexp.MustCompile(`(?i)^[0-9a-f]{2}(:[0-9a-f]{2}){5}$`).MatchString(value) {
-				return fmt.Errorf("invalid emulator MAC")
-			}
-		default:
-			return fmt.Errorf("unexpected emulator field %q", key)
-		}
+	apiPort, pairPort := 6466, 6467
+	if tv.APIPort != nil {
+		apiPort = *tv.APIPort
 	}
-	if ports["api_port"] != api || ports["pair_port"] != pair || api == pair {
+	if tv.PairPort != nil {
+		pairPort = *tv.PairPort
+	}
+	if tv.MAC != nil && !regexp.MustCompile(`(?i)^[0-9a-f]{2}(:[0-9a-f]{2}){5}$`).MatchString(*tv.MAC) {
+		return fmt.Errorf("invalid emulator MAC")
+	}
+	if apiPort != api || pairPort != pair || api == pair {
 		return fmt.Errorf("the config does not match the two emulator ports")
 	}
 	return nil
@@ -515,7 +495,7 @@ func validateConfig(text string, api, pair int) error {
 
 func (e *emulator) checkConfig() {
 	e.t.Helper()
-	conf := filepath.Join(e.home, "config/beam/config")
+	conf := filepath.Join(e.home, "config/beam/config.toml")
 	info, err := os.Lstat(conf)
 	must(e.t, err)
 	if !info.Mode().IsRegular() || info.Mode().Perm()&0o077 != 0 {

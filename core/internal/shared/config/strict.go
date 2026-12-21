@@ -1,7 +1,6 @@
 package config
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"regexp"
@@ -25,6 +24,9 @@ func (e NotPlain) Error() string { return fmt.Sprintf("%s:%d: %s", e.Path, e.Lin
 
 // ForLog identifies the line without including its settings or the suggested value.
 func (e NotPlain) ForLog() string {
+	if strings.HasPrefix(e.Why, "invalid TOML settings") || strings.HasPrefix(e.Why, "invalid or unknown TOML setting") {
+		return fmt.Sprintf("line %d of config.toml is invalid TOML", e.Line)
+	}
 	return fmt.Sprintf("line %d of the settings isn't a plain value", e.Line)
 }
 
@@ -49,24 +51,8 @@ var startsAssignment = regexp.MustCompile(`^[ \t]*(?:export[ \t]+)?([A-Za-z_][A-
 // Plain says the first line of the learned file and then the config that isn't a plain value.
 // A file that isn't there has none.
 func Plain() error {
-	values := map[string]string{} // the settings so far, for the line a variable's makes
-	for _, path := range []string{LearnedFile(), ConfigFile()} {
-		text, _, err := readText(path)
-		if err != nil {
-			var notText NotUTF8
-			if errors.As(err, &notText) {
-				return err
-			}
-			return Unreadable{Path: path, Err: err}
-		}
-		if text == "" {
-			continue
-		}
-		if i, why := firstNotPlain(text, values); why != "" {
-			return NotPlain{path, i + 1, why}
-		}
-	}
-	return nil
+	_, err := ReadDispatchSettings()
+	return err
 }
 
 // firstNotPlain is the first line of a settings file's text that isn't a plain value (counted

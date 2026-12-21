@@ -206,22 +206,22 @@ func TestPipeEventsRequireCompleteValidJSON(t *testing.T) {
 }
 
 func TestKeptEmulatorConfigRejectsOtherTargets(t *testing.T) {
-	const good = "BEAM_TV=emulator\nBEAM_TV_emulator='androidtv 127.0.0.1 api_port=7001 pair_port=7002'\n"
+	const good = "default = 'emulator'\n[tv.emulator]\nkind = 'androidtv'\nhost = '127.0.0.1'\napi_port = 7001\npair_port = 7002\n"
 	if err := validateConfig(good, 7001, 7002); err != nil {
 		t.Fatal(err)
 	}
-	const defaults = "BEAM_TV=emulator\nBEAM_TV_emulator=\"androidtv 127.0.0.1\"\n"
+	const defaults = "default = 'emulator'\n[tv.emulator]\nkind = 'androidtv'\nhost = '127.0.0.1'\n"
 	if err := validateConfig(defaults, 6466, 6467); err != nil {
 		t.Fatal(err)
 	}
 	for _, bad := range []string{
-		good + "BEAM_TV_other='lg 192.0.2.20'\n",
-		good + "ANDROIDTV_HOST=192.0.2.20\n",
-		good + "BEAM_TV=emulator\n",
-		good + "BEAM_TV_emulator='androidtv 127.0.0.1'\n",
-		"BEAM_TV=emulator\nBEAM_TV_emulator='androidtv 127.0.0.1 api_port=7001 api_port=7001 pair_port=7002'\n",
-		"BEAM_TV=emulator\nBEAM_TV_emulator='androidtv 192.0.2.20 api_port=7001 pair_port=7002'\n",
-		"BEAM_TV=emulator\nBEAM_TV_emulator='lg 127.0.0.1 api_port=7001 pair_port=7002'\n",
+		good + "[tv.other]\nkind = 'lg'\nhost = '192.0.2.20'\n",
+		good + "[environment]\nANDROIDTV_HOST = '192.0.2.20'\n",
+		"default = 'emulator'\n" + good,
+		good + "[tv.emulator]\nkind = 'androidtv'\nhost = '127.0.0.1'\n",
+		good + "api_port = 7001\n",
+		strings.Replace(good, "127.0.0.1", "192.0.2.20", 1),
+		strings.Replace(good, "'androidtv'", "'lg'", 1),
 		defaults,
 	} {
 		if err := validateConfig(bad, 7001, 7002); err == nil {

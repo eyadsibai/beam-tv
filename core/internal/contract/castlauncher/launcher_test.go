@@ -51,7 +51,7 @@ func must(t *testing.T, err error) {
 // Exercise both installed tools, including dlna's missing-subtitle path.
 func TestInstalledCastAndDLNAFileErrorsStayPrivateInTheLog(t *testing.T) {
 	h := contract.New(t)
-	h.Config("BEAM_TV_living='lg 127.0.0.1'")
+	h.ConfigTOML("[tv.living]\nkind = 'lg'\nhost = '127.0.0.1'\n")
 	const secret = "s3cretT0ken"
 	missing := h.Path("Videos " + secret + "/" + secret + " film.mkv")
 	empty := h.Path("empty " + secret)

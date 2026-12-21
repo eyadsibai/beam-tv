@@ -117,7 +117,7 @@ func TestScreenDevModeFetch(t *testing.T) {
 
 func TestScreenDevModeRenewsAllLGTVs(t *testing.T) {
 	h := newTV(t).devmode()
-	h.tvs("", "den", "lg "+nowhere, "living", "lg "+h.host, "box", "samsung "+nowhere, "attic", "lg 127.0.0.8")
+	h.tvs("", tvSettings("den", "lg", nowhere), tvSettings("living", "lg", h.host), tvSettings("box", "samsung", nowhere), tvSettings("attic", "lg", "127.0.0.8"))
 	h.File(screenDevTokenFile("den"), "denToken1234\n", 0o600)
 	h.File(screenDevTokenFile("living"), screenDevToken+"\n", 0o600)
 	h.File(screenDevTokenFile("box"), "boxToken1234\n", 0o600)

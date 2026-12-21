@@ -111,7 +111,7 @@ func TestPair(t *testing.T) {
 		t.Errorf("keys %v", names)
 	}
 	// it saved the MAC
-	if c, _ := os.ReadFile(config.ConfigFile()); !strings.Contains(string(c), "mac=02:00:00:00:00:30") {
+	if c, _ := os.ReadFile(config.ConfigFile()); !strings.Contains(string(c), "mac = '02:00:00:00:00:30'") {
 		t.Errorf("config %q", c)
 	}
 }

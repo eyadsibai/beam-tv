@@ -35,14 +35,14 @@ func newLab(t *testing.T, conf string) *lab {
 	t.Helper()
 	home := t.TempDir()
 	for k, v := range map[string]string{"HOME": home, "XDG_CONFIG_HOME": home + "/config", "XDG_STATE_HOME": home + "/state",
-		"XDG_RUNTIME_DIR": home + "/run", "BEAM_TV": "", "DLNA_PORT": ""} {
+		"XDG_RUNTIME_DIR": home + "/run", "BEAM_TV": "", "DLNA_PORT": "", "BEAM_NO_DISCOVERY": "1"} {
 		t.Setenv(k, v)
 	}
 	l := &lab{t: t, open: map[string]bool{}, tools: map[string]bool{}}
 	for _, tool := range []string{"python3", "uv", "jq", "ffmpeg", "yt-dlp", "systemctl"} {
 		l.tools[tool] = true
 	}
-	l.write(home+"/config/beam/config", conf)
+	l.write(home+"/config/beam/config.toml", conf)
 	l.Doctor = &Doctor{linux: true, root: home + "/root",
 		Command: func(w string) bool { return w == "web" },
 		DevMode: func(context.Context, *config.Dict) (string, bool) { t.Error("LG was asked"); return "", false },
@@ -97,7 +97,7 @@ func TestNoUV(t *testing.T) {
 }
 
 func TestAConfigThatIsntText(t *testing.T) {
-	l := newLab(t, "BEAM_TV_a=\"lg 192.0.2.1\"\n# caf\xe9\n")
+	l := newLab(t, "[tv.a]\nkind = \"lg\"\nhost = \"192.0.2.1\"\n# caf\xe9\n")
 	c := l.check("config", "config")
 	if c.Status != Fail || !strings.HasPrefix(c.Detail, config.ConfigFile()+" isn't plain text (") {
 		t.Errorf("%+v", c)
@@ -113,9 +113,10 @@ func TestSettingsThatArentPlain(t *testing.T) {
 		"A=a\nBEAM_TV_a=\"lg 192.0.2.1 name=$A\"\n": `write it as BEAM_TV_a="lg 192.0.2.1 name=a"`,
 		"BEAM_TV_a=\"lg 192.0.2.1\"\nsource ~/x\n":  "make it a NAME=value line, a comment or a blank line",
 	} {
-		l := newLab(t, conf)
+		l := newLab(t, "")
+		l.write(config.LearnedFile(), conf)
 		c := l.check("config", "plain settings")
-		if c.Status != Fail || c.Detail != "line 2 of "+config.ConfigFile()+" isn't a plain value" || c.Fix != fix {
+		if c.Status != Fail || c.Detail != "line 2 of "+config.LearnedFile()+" isn't a plain value" || c.Fix != fix {
 			t.Errorf("%q: %+v", conf, c)
 		}
 		if len(l.tried) > 0 {
@@ -124,9 +125,39 @@ func TestSettingsThatArentPlain(t *testing.T) {
 	}
 }
 
+// Native settings diagnostics identify TOML, including an invalid key,
+// without exposing its value or probing any devices.
+func TestInvalidTOMLSettingsDiagnostic(t *testing.T) {
+	l := newLab(t, "[tv.a]\nkind = 'lg'\nhost = '192.0.2.1'\napi_port = 'fixture-private-value'\n")
+	want := Check{Group: "config", Title: "TOML settings", Status: Fail,
+		Detail: "line 4 of " + config.ConfigFile() + ": invalid or unknown TOML setting 'tv.a.api_port'", Fix: "edit config.toml"}
+	if got := l.check(want.Group, want.Title); got != want {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+	if len(l.tried) != 0 {
+		t.Errorf("knocked on %v", l.tried)
+	}
+}
+
+func TestLegacyUserConfigDiagnostic(t *testing.T) {
+	l := newLab(t, "")
+	if err := os.Remove(config.ConfigFile()); err != nil {
+		t.Fatal(err)
+	}
+	l.write(filepath.Join(config.ConfigDir(), "config"), "BEAM_TV_a='lg 192.0.2.1'\n")
+	want := Check{Group: "config", Title: "config", Status: Fail,
+		Detail: "the old settings format is no longer read; run: beam settings migrate (or: beam settings migrate --print)"}
+	if got := l.check(want.Group, want.Title); got != want {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+	if len(l.tried) != 0 {
+		t.Errorf("knocked on %v", l.tried)
+	}
+}
+
 // A learned file that opens but can't be read isn't taken for an empty one.
 func TestALearnedFileThatCantBeRead(t *testing.T) {
-	l := newLab(t, "BEAM_TV_a=\"lg 192.0.2.1\"\n")
+	l := newLab(t, "tv.a.kind = \"lg\"\ntv.a.host = \"192.0.2.1\"\n")
 	if err := os.MkdirAll(config.LearnedFile(), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -138,7 +169,7 @@ func TestALearnedFileThatCantBeRead(t *testing.T) {
 }
 
 func TestOnlyPulseEightsSerialPortsAreAdapters(t *testing.T) {
-	l := newLab(t, "BEAM_TV_desk=\"cec auto\"\n")
+	l := newLab(t, "tv.desk.kind = \"cec\"\ntv.desk.host = \"auto\"\n")
 	l.tools["cec-client"] = true
 	if c := l.check("tv desk", "adapter"); c.Status != Warn || c.Detail != "no /dev/cec* or USB-CEC adapter found" {
 		t.Errorf("none there: %+v", c)
@@ -178,7 +209,7 @@ func TestOnlyPulseEightsSerialPortsAreAdapters(t *testing.T) {
 func TestRPiAdapterIsCheckedOnlyWhenUsed(t *testing.T) {
 	// RPI is an actual local adapter selector. Exercise the report without
 	// granting a subprocess access to that adapter.
-	l := newLab(t, `BEAM_TV_rpi="cec RPI"`)
+	l := newLab(t, "tv.rpi.kind = \"cec\"\ntv.rpi.host = \"RPI\"\n")
 	l.tools["cec-client"] = true
 	want := Check{Group: "tv rpi", Title: "adapter", Status: Skip, Detail: "RPI: checked when it's used"}
 	if got := l.check(want.Group, want.Title); got != want {
@@ -187,19 +218,41 @@ func TestRPiAdapterIsCheckedOnlyWhenUsed(t *testing.T) {
 }
 
 func TestWhichPortsAreKnockedOn(t *testing.T) {
-	l := newLab(t, `BEAM_TV_a="lg 192.0.2.1"
-BEAM_TV_b="samsung 192.0.2.2"
-BEAM_TV_c="androidtv 192.0.2.3 api_port=70000"
-BEAM_TV_d="androidtv 192.0.2.4"
-BEAM_TV_e="chromecast 192.0.2.5"
-BEAM_TV_f="dlna 192.0.2.6"
-BEAM_TV_g="lg"
-BEAM_SPEAKER_a="heos 192.0.2.11"
-BEAM_SPEAKER_b="musiccast 192.0.2.12"
-BEAM_SPEAKER_c="sonos 192.0.2.13 port=0"
-BEAM_SPEAKER_d="heos 192.0.2.14 port=1256"
-BEAM_SONOS_e=192.0.2.15
+	l := newLab(t, `[tv.a]
+kind = "lg"
+host = "192.0.2.1"
+[tv.b]
+kind = "samsung"
+host = "192.0.2.2"
+[tv.d]
+kind = "androidtv"
+host = "192.0.2.4"
+[tv.e]
+kind = "chromecast"
+host = "192.0.2.5"
+[tv.f]
+kind = "dlna"
+host = "192.0.2.6"
+[tv.g]
+kind = "lg"
+[speaker.a]
+kind = "heos"
+host = "192.0.2.11"
+[speaker.b]
+kind = "musiccast"
+host = "192.0.2.12"
+[speaker.d]
+kind = "heos"
+host = "192.0.2.14"
+port = 1256
+[speaker.e]
+kind = "sonos"
+host = "192.0.2.15"
 `)
+	// Bad port strings in the unchanged machine-written learned file still
+	// must not cause a probe; the TOML reader rejects these at the boundary.
+	l.write(config.LearnedFile(), "BEAM_TV_c='androidtv 192.0.2.3 api_port=70000'\nBEAM_SPEAKER_c='sonos 192.0.2.13 port=0'\n")
+
 	l.open["192.0.2.1:3000"] = true // either will do
 	if c := l.check("tv a", "answers"); c.Status != OK {
 		t.Errorf("%+v", c)
@@ -225,7 +278,7 @@ func TestAProgramThatHangsIsStopped(t *testing.T) {
 }
 
 func TestTheFirewallsLine(t *testing.T) {
-	l := newLab(t, "BEAM_TV_tv=\"lg 192.0.2.10\"\nBEAM_TV_six=\"lg 2001:db8::10\"\nBEAM_TV_desk=\"cec auto\"\n")
+	l := newLab(t, "tv.tv.kind = \"lg\"\ntv.tv.host = \"192.0.2.10\"\ntv.six.kind = \"lg\"\ntv.six.host = \"2001:db8::10\"\ntv.desk.kind = \"cec\"\ntv.desk.host = \"auto\"\n")
 	l.tools["ufw"] = true
 	const title = "firewall lets tv in"
 	if c := l.check("casting", "firewall"); c.Status != Skip || !strings.Contains(c.Detail, "without sudo") {
@@ -268,7 +321,7 @@ func TestTheFirewallsLine(t *testing.T) {
 	if c := l.check("casting", title); c.Status != OK {
 		t.Errorf("the environment's port: %+v", c)
 	}
-	l.write(config.ConfigFile(), "BEAM_TV_tv=\"lg 192.0.2.10\"\nDLNA_PORT=9000\n")
+	l.write(config.ConfigFile(), "tv.tv.kind = \"lg\"\ntv.tv.host = \"192.0.2.10\"\ncast.dlna_port = 9000\n")
 	if c := l.check("casting", title); c.Status != Fail || !strings.Contains(c.Detail, "port 9000") {
 		t.Errorf("the config's port: %+v", c)
 	}
@@ -281,7 +334,7 @@ func TestTheFirewallsLine(t *testing.T) {
 
 // IPv6's rules are checked when the IPv4 ones can't be read, and the other way round.
 func TestOneFamilysRulesUnreadable(t *testing.T) {
-	l := newLab(t, "BEAM_TV_tv=\"lg 192.0.2.10\"\nBEAM_TV_six=\"lg 2001:db8::10\"\n")
+	l := newLab(t, "tv.tv.kind = \"lg\"\ntv.tv.host = \"192.0.2.10\"\ntv.six.kind = \"lg\"\ntv.six.host = \"2001:db8::10\"\n")
 	l.tools["ufw"] = true
 	if err := os.MkdirAll(l.root+"/etc/ufw/user.rules", 0o700); err != nil { // there, and can't be read
 		t.Fatal(err)
@@ -366,7 +419,7 @@ func TestADamagedLog(t *testing.T) {
 
 // The log is the one beam started with, though asking LG may set the config's XDG_STATE_HOME.
 func TestTheLogIsTheOneBeamStartedWith(t *testing.T) {
-	l := newLab(t, "BEAM_TV_tv=\"lg 192.0.2.10\"\n")
+	l := newLab(t, "tv.tv.kind = \"lg\"\ntv.tv.host = \"192.0.2.10\"\n")
 	l.tools["sunshine"] = true
 	l.write(config.KeysDir()+"/tv.lg-devmode-token", "secretToken1")
 	state := os.Getenv("XDG_STATE_HOME")
@@ -391,7 +444,8 @@ func TestTheLogIsTheOneBeamStartedWith(t *testing.T) {
 
 // A speaker's port= is read as its driver reads it.
 func TestASpeakersPort(t *testing.T) {
-	l := newLab(t, "BEAM_SPEAKER_a=\"heos 192.0.2.7 port=007000\"\nBEAM_SPEAKER_b=\"heos 192.0.2.8 port=70000\"\n")
+	l := newLab(t, "")
+	l.write(config.LearnedFile(), "BEAM_SPEAKER_a=\"heos 192.0.2.7 port=007000\"\nBEAM_SPEAKER_b=\"heos 192.0.2.8 port=70000\"\n")
 	l.open["192.0.2.7:7000"] = true
 	if c := l.check("speaker a", "answers"); c.Status != OK {
 		t.Errorf("007000: %+v, knocked on %v", c, l.tried)
@@ -399,14 +453,14 @@ func TestASpeakersPort(t *testing.T) {
 	if c := l.check("config", "speaker a"); c != (Check{}) {
 		t.Errorf("007000: %+v", c)
 	}
-	if c := l.check("config", "speaker b"); c.Status != Fail {
+	if c := l.check("config", "speaker b"); c.Status != Fail || c.Fix != "set kind, host and a port from 1 to 65535 in [speaker.b] in "+config.ConfigFile() {
 		t.Errorf("70000: %+v", c)
 	}
 }
 
 // A speaker of a kind Beam doesn't know isn't asked, even with a port=.
 func TestAnUnknownSpeakerIsntAsked(t *testing.T) {
-	l := newLab(t, "BEAM_SPEAKER_bad=\"bose 192.0.2.7 port=7000\"\n")
+	l := newLab(t, "speaker.bad.kind = \"bose\"\nspeaker.bad.host = \"192.0.2.7\"\nspeaker.bad.port = 7000\n")
 	l.open["192.0.2.7:7000"] = true
 	if c := l.check("config", "speaker bad"); c.Status != Fail || c.Detail != "unknown kind 'bose'" {
 		t.Errorf("%+v", c)
@@ -420,7 +474,7 @@ func TestAnUnknownSpeakerIsntAsked(t *testing.T) {
 }
 
 func TestDevMode(t *testing.T) {
-	l := newLab(t, "BEAM_TV_tv=\"lg 192.0.2.10\"\n")
+	l := newLab(t, "tv.tv.kind = \"lg\"\ntv.tv.host = \"192.0.2.10\"\n")
 	l.tools["sunshine"], l.tools["hyprctl"] = true, true
 	const title = "developer mode on tv"
 	if c := l.check("screen", title); c.Status != Warn || !strings.Contains(c.Detail, "can't renew") { // (nobody is asked)

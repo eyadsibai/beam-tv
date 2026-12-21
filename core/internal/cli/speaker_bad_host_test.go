@@ -10,9 +10,9 @@ import (
 // contract suite's seal keeps such a host from the built beam, so it's checked here.)
 func TestASpeakerHostThatIsntOne(t *testing.T) {
 	port, take := heosFake(t, "")
-	sandbox(t, "BEAM_TV=living\nBEAM_TV_living=\"samsung 127.0.0.9 speaker=den\"\n"+
-		fmt.Sprintf("BEAM_SPEAKER_den=\"heos a/b port=%d\"\n", port)+
-		"BEAM_SPEAKER_study=\"musiccast a/b port=1\"\nBEAM_SPEAKER_zone=\"musiccast a/b zone=zone5 port=1\"\n")
+	sandbox(t, "default = 'living'\n[tv.living]\nkind = 'samsung'\nhost = '127.0.0.9'\nspeaker = 'den'\n"+
+		fmt.Sprintf("[speaker.den]\nkind = 'heos'\nhost = 'a/b'\nport = %d\n", port)+
+		"[speaker.study]\nkind = 'musiccast'\nhost = 'a/b'\nport = 1\n[speaker.zone]\nkind = 'musiccast'\nhost = 'a/b'\nzone = 'zone5'\nport = 1\n")
 	host := "speaker: not a host name or IP address: 'a/b'\n"
 	for speaker, want := range map[string]string{"den": host, "study": host,
 		"zone": "speaker: not a MusicCast zone: 'zone5' (main, zone2, zone3 or zone4)\n"} {

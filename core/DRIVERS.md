@@ -11,7 +11,7 @@ All current TV and speaker drivers are Go. Preserve the existing CLI contract wh
 ```go
 func init() { device.Register("samsung", New) }
 
-func New(c device.Config) device.Driver { ... } // c: BEAM_TV_<name>="<kind> <host> k=v ..."
+func New(c device.Config) device.Driver { ... } // c: kind, host and fields from [tv.<name>]
 ```
 
 `cli` imports each driver for its side effect (`_ ".../drivers/lg"` in `cli.go`). Add yours beside it.
@@ -22,7 +22,7 @@ Build only on what's shared, and add to `shared/` whatever a second driver would
 |---|---|
 | `device` | the interfaces below, the typed errors, the registry |
 | `dlna` | `Volume`, `SetVolume`, `GetMute`, `SetMute`, `State`, `Seek` on any DLNA renderer. They return errors and never exit; an error's text is what the dlna tool says after `dlna: ` |
-| `shared/apps` | the apps Beam knows by name and their IDs per kind (`Find`, `Known`, `App.IDs`); the favourites (`BEAM_APPS`) and which of them a TV can open (`Check`); what to call the app on a TV's screen (`ScreenName`) |
+| `shared/apps` | the apps Beam knows by name and their IDs per kind (`Find`, `Known`, `App.IDs`); the favourites (`apps` in config.toml) and which of them a TV can open (`Check`); what to call the app on a TV's screen (`ScreenName`) |
 | `shared/term` | the raw terminal for a remote: `Get`, `Set` (at once: it never waits for output nobody reads), `MakeRaw`, `Readable`, `Interruptible` |
 | `shared/ws`, `ws/wstest` | WebSocket client (TLS with self-signed certificates and the RSA suites old TVs need), and a fake server for tests |
 | `shared/netdial` | every connection and name lookup: `Dialer` for `net.Dialer`, `DialTLS` for `tls.Dialer`, `LookupIPAddr`, `ResolveUDP4`. A release has no cgo, and Go alone doesn't find a `.local` name on Linux; a test fails if `net` or `tls` dials anywhere else |
@@ -103,7 +103,7 @@ Keep a session **lazy** when connecting can show a prompt on the TV. `Status`, v
 
 A kind with no Python tool (Roku, say) needs no entry. It speaks as `beam`.
 
-Then add the kind to `goKinds` in `cli.go`, so `beam` stops handing it to the bash `beam`, with the commands the driver does so far (`nil`: all of them, but those listed in `notYet`); the others still go to the bash `beam`, until it does them. A kind in `toolKinds` also has `beam tv <command>` in Go, as its tool ran it (`parseTool`); the others' `beam tv` still runs their tool. (The bash `beam` sends `beam tv <command>` other than `on`/`off` to Go only when the config has a TV of a kind in `toolKinds`: widen its `go_tv_set_up` check when you add one, with every name `TVKinds` has for the kind.) A kind whose session holds a process or a device (HDMI-CEC's `cec-client`) goes in `stoppable`: its commands then run until SIGINT, SIGTERM, SIGHUP or SIGPIPE, the session's calls must give up when ctx is done, and `Close` must stop what it holds.
+Register the new kind and its aliases in `shared/config` and its driver in `cli.go`; every driver is called directly by the Go dispatcher. Add its supported operations and help to the CLI and its completion, and keep the exit codes consistent with the other drivers. A kind whose session holds a process or a device (HDMI-CEC's `cec-client`) goes in `stoppable`: its commands then run until SIGINT, SIGTERM, SIGHUP or SIGPIPE, the session's calls must give up when ctx is done, and `Close` must stop what it holds.
 
 ## 3a. Speakers
 
@@ -112,7 +112,7 @@ A speaker (Sonos, HEOS, MusicCast) isn't a TV: `beam` asks it its volume, sets i
 ```go
 func init() { device.RegisterSpeaker("sonos", New) }
 
-func New(c device.SpeakerConfig) (device.Speaker, error) { ... } // BEAM_SPEAKER_<name>="<kind> <host> k=v ..."
+func New(c device.SpeakerConfig) (device.Speaker, error) { ... } // c: kind, host and fields from [speaker.<name>]
 ```
 
 - `Speaker`: `Info`, `Volume`, `SetVolume` (a level, or `Step` in **points** of volume: `cli` passes ±5 for `vol up|down`, where a TV's step is one key press), `Mute` and `Status` (volume, mute and playback, any part of which may be missing). Each call is a request of its own; there's no session.
@@ -159,7 +159,7 @@ func newTV(t *testing.T) (*contract.Home, *contract.Sim) {
 		return rokusim.Start(rokusim.Options{Host: contract.Loopback(t, rokusim.Ports...)})
 	})
 	h := contract.New(t)
-	h.Config("BEAM_TV=den", `BEAM_TV_den="roku `+sim.Host()+`"`)
+	h.ConfigTOML("default = 'den'\n[tv.den]\nkind = 'roku'\nhost = '" + sim.Host() + "'\n")
 	return h, sim
 }
 

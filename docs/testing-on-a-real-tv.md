@@ -31,7 +31,7 @@ Installed with Nix, that is a wrapper script, which the runner refuses; the prog
 BEAM="$(readlink -f "$(dirname "$BEAM")/../lib/beam-tv/bin/beam")"
 ```
 
-First, a dry run. It reads your config, prints which TV it would test and which checks it would run, and contacts nothing:
+First, a dry run. It reads your config.toml, prints which TV it would test and which checks it would run, and contacts nothing:
 
 ```sh
 BEAM_E2E_GENERIC=1 "$HOME/beam-e2e-real" --dry-run-real-config

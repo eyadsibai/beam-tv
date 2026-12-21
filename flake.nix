@@ -14,8 +14,8 @@
       forAllSystems = f: nixpkgs.lib.genAttrs systems (system: f (nixpkgsFor system).legacyPackages.${system});
       version = self.shortRev or (self.dirtyShortRev or "devel");
 
-      # The Go program (core/): one program, beam, with compatibility names. Standard library only,
-      # so there's nothing to vendor.
+      # The Go program (core/): one program, beam, with compatibility names. The pinned TOML dependency is
+      # vendored in core/vendor for an offline build.
       beamCore = { lib, stdenv, buildGoModule, bashInteractive, jq, dbus, iproute2, ffmpeg-headless, openssl, gitMinimal, lsof, procps, nodejs, fish, zsh, yt-dlp }:
         buildGoModule ({
           pname = "beam";
@@ -143,7 +143,7 @@
             done
 
             share=$out/share/beam-tv
-            install -Dm644 -t $share/examples examples/config
+            install -Dm644 -t $share/examples examples/config.toml
             install -Dm644 -t $share/examples/scenes examples/scenes/*
             # The agent skill, for AI agents to drive Beam (copy it into the agent's skills folder)
             install -Dm644 -t $share/skills/beam skills/beam/SKILL.md

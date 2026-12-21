@@ -29,13 +29,13 @@ func TestReleaseVersionCommandsAndHelp(t *testing.T) {
 		t.Errorf("help/version logged errors: %s", log)
 	}
 	h := runLogCLI(t, "", "--help")
-	if !strings.Contains(h.out, "plain values") || strings.Contains(h.out, "shell syntax") || !strings.Contains(h.out, "beam version") {
+	if !strings.Contains(h.out, "config.toml") || strings.Contains(h.out, "shell syntax") || !strings.Contains(h.out, "beam version") {
 		t.Error("help omits version or describes shell syntax")
 	}
 }
 
 func TestDevmodeSubcommandHelpNeverActs(t *testing.T) {
-	home := sandbox(t, "BEAM_TV_living='lg 127.0.0.8'\n")
+	home := sandbox(t, "[tv.living]\nkind = 'lg'\nhost = '127.0.0.8'\n")
 	tokenPath := filepath.Join(home, "config", "beam", "keys", "living.lg-devmode-token")
 	if err := os.MkdirAll(filepath.Dir(tokenPath), 0700); err != nil {
 		t.Fatal(err)

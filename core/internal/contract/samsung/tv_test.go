@@ -22,7 +22,7 @@ func TestTVCommands_ATVThatWontListItsApps(t *testing.T) {
 func TestTVCommands_AppsWithNoAddress(t *testing.T) {
 	// The IDs Beam knows are a guess about a TV that's there: with no address, an error
 	h := newTV(t)
-	h.Config("BEAM_TV=living", `BEAM_TV_living="samsung"`)
+	h.ConfigTOML("default = 'living'\n[tv.living]\nkind = 'samsung'\n")
 	for _, args := range [][]string{{"tv", "apps"}, {"tv", "apps", "--json"}, {"apps", "--all"}} {
 		h.Beam(args...).Want(1, "", "samsungtv: no TV set up yet. Run: beam setup\n")
 	}
@@ -56,7 +56,7 @@ func TestTVCommands_WithASpeakerLinked(t *testing.T) {
 func TestTVCommands_EveryNameOfTheKind(t *testing.T) {
 	h := newTV(t)
 	for _, kind := range []string{"samsung", "samsungtv", "tizen", "Samsung"} {
-		h.Config("BEAM_TV=living", `BEAM_TV_living="`+kind+" "+h.host+`"`)
+		h.ConfigTOML("default = 'living'\n[tv.living]\nkind = '" + (kind) + "'\nhost = '" + (h.host) + "'\n")
 		h.Beam("tv", "host").Want(0, h.host+"\n", "")
 	}
 }

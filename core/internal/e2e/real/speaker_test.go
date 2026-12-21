@@ -18,7 +18,6 @@ import (
 
 	"github.com/eyadsibai/beam-tv/core/internal/contract"
 	"github.com/eyadsibai/beam-tv/core/internal/e2e"
-	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 	"github.com/eyadsibai/beam-tv/core/internal/sim/lg"
 	"github.com/eyadsibai/beam-tv/core/internal/sim/sonos"
@@ -128,11 +127,8 @@ func setupFakeSpeaker(t *testing.T) *fakeSpeakerSetup {
 	check(t, err)
 	t.Cleanup(func() { check(t, other.Close()) })
 	check(t, other.Set(map[string]any{"volume": 40, "muted": true}))
-	f.h.Config("BEAM_TV="+f.name,
-		"BEAM_TV_"+f.name+"="+py.ShellQuote("lg "+f.tv.Host()+" mac="+lg.DefaultMAC+" sonos=den"),
-		"BEAM_TV_bedroom="+py.ShellQuote("lg "+f.other.Host()),
-		"BEAM_SONOS_den="+f.speaker.Host(), "BEAM_SONOS_kitchen="+other.Host())
-	f.configBytes, err = os.ReadFile(filepath.Join(f.sources.ConfigDir, "config"))
+	f.h.ConfigTOML(testProfile(f.name, f.tv.Host(), lg.DefaultMAC, "den") + testTV("bedroom", f.other.Host(), "", "") + testSonos("den", f.speaker.Host()) + testSonos("kitchen", other.Host()))
+	f.configBytes, err = os.ReadFile(filepath.Join(f.sources.ConfigDir, "config.toml"))
 	check(t, err)
 	values := fakeIntentEnv(f.tv.Host(), f.h.Path("install/bin/beam"))
 	values["BEAM_E2E_SPEAKER"] = "den"
@@ -176,7 +172,7 @@ func (f *fakeSpeakerSetup) verifyRestored(t *testing.T, before lg.State) {
 		}
 	}
 	same(t, volume, f.speakerBefore.Volume)
-	gotConfig, err := os.ReadFile(filepath.Join(f.sources.ConfigDir, "config"))
+	gotConfig, err := os.ReadFile(filepath.Join(f.sources.ConfigDir, "config.toml"))
 	check(t, err)
 	same(t, gotConfig, f.configBytes)
 	gotKey, err := os.ReadFile(filepath.Join(f.sources.ConfigDir, "keys", f.name+".lg-client-key"))
@@ -222,12 +218,10 @@ func TestDirectedSpeakerRefusesUnapprovedSavedProfiles(t *testing.T) {
 			if host == "" {
 				host = f.speaker.Host()
 			}
-			f.h.Config("BEAM_TV=living",
-				"BEAM_TV_living="+py.ShellQuote("lg "+f.tv.Host()+" mac="+lg.DefaultMAC+" sonos="+tc.link),
-				"BEAM_SONOS_den="+host, "BEAM_SONOS_kitchen="+f.otherSonos.Host())
+			f.h.ConfigTOML(testProfile("living", f.tv.Host(), lg.DefaultMAC, tc.link) + testSonos("den", host) + testSonos("kitchen", f.otherSonos.Host()))
 			before := f.tv.State()
 			var err error
-			f.configBytes, err = os.ReadFile(filepath.Join(f.sources.ConfigDir, "config"))
+			f.configBytes, err = os.ReadFile(filepath.Join(f.sources.ConfigDir, "config.toml"))
 			check(t, err)
 			var out, diagnostic strings.Builder
 			err = RunDirected(context.Background(), f.intent, f.sources, f.parent, &out, &diagnostic)
@@ -287,9 +281,8 @@ func TestDirectedSpeakerFailureRestoresAndRefusesChangedTarget(t *testing.T) {
 		if err := r.setSpeakerLink("den"); err != nil {
 			return err
 		}
-		path := filepath.Join(r.root, "config", "beam", "config")
-		text := "BEAM_TV=living\nBEAM_TV_living=" + py.ShellQuote("lg "+f.tv.Host()+" mac="+lg.DefaultMAC+" sonos=den") +
-			"\nBEAM_SONOS_den=" + f.otherSonos.Host() + "\n"
+		path := filepath.Join(r.root, "config", "beam", "config.toml")
+		text := testProfile("living", f.tv.Host(), lg.DefaultMAC, "den") + testSonos("den", f.otherSonos.Host())
 		if err := config.WritePrivate(path, []byte(text)); err != nil {
 			return err
 		}

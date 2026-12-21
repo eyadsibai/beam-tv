@@ -5,6 +5,7 @@ package cec
 // The commands that do one thing and end.
 
 import (
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -350,7 +351,8 @@ func TestAdapters_Auto(t *testing.T) {
 }
 
 func TestAdapters_TheTVsAdapterAndAddress(t *testing.T) {
-	h := newTV(t, "/dev/cec0 addr=5")
+	h := newTV(t, "/dev/cec0")
+	h.ConfigTOML("default = 'desk'\n[tv.desk]\nkind = 'cec'\nhost = '/dev/cec0'\naddr = 5\n")
 	h.Beam("on").Want(0, turnedOn, "")
 	h.wantRuns(onAdapter(single, "/dev/cec0"))
 	h.wantSent("on 5")
@@ -367,7 +369,8 @@ func TestAdapters_TheTVsAdapterAndAddress(t *testing.T) {
 }
 
 func TestAdapters_AddrInHex(t *testing.T) {
-	h := newTV(t, "auto addr=0xe")
+	h := newTV(t, "auto")
+	h.ConfigTOML("default = 'desk'\n[tv.desk]\nkind = 'cec'\nhost = 'auto'\naddr = 0xe\n")
 	h.Beam("on").Want(0, turnedOn, "")
 	h.wantSingle("on e")
 }
@@ -376,7 +379,10 @@ func TestAdapters_ABadAddr(t *testing.T) {
 	t.Parallel()
 	for _, addr := range []string{"20", "x", "-1"} {
 		t.Run(addr, func(t *testing.T) {
-			h := newTV(t, "auto addr="+addr)
+			h := newTV(t, "auto")
+			// A malformed machine-learned address still reaches driver validation.
+			must(t, os.MkdirAll(h.Path("state/beam"), 0o700))
+			h.File("state/beam/learned", "BEAM_TV_desk='cec auto addr="+addr+"'\n", 0o600)
 			h.Beam("on").Want(1, "", "cectv: addr="+addr+" isn't a CEC logical address (0-14; the TV is 0)\n")
 			h.wantUntouched()
 		})
@@ -575,7 +581,7 @@ func TestUnsupported_Unknown(t *testing.T) {
 func TestUnsupported_AnotherTVByName(t *testing.T) {
 	// The TV's name is the one it was asked by
 	h := newTV(t, "auto")
-	h.Config("BEAM_TV=desk", `BEAM_TV_desk="cec auto"`, `BEAM_TV_den="cec /dev/cec1"`)
+	h.ConfigTOML("default = 'desk'\n[tv.desk]\nkind = 'cec'\nhost = 'auto'\n[tv.den]\nkind = 'cec'\nhost = '/dev/cec1'\n")
 	h.Beam("den", "app", "x").Want(2, "", "beam: the den (cec) can't open apps\n")
 	h.wantUntouched()
 }
@@ -608,7 +614,7 @@ func TestUnsupported_Help(t *testing.T) {
 // twoTVs is a home with desk, current, and other, at 4 on an adapter of its own.
 func twoTVs(t *testing.T) *home {
 	h := newTV(t, "auto")
-	h.Config("BEAM_TV=desk", `BEAM_TV_desk="cec auto"`, `BEAM_TV_other="cec /dev/cec1 addr=4"`)
+	h.ConfigTOML("default = 'desk'\n[tv.desk]\nkind = 'cec'\nhost = 'auto'\n[tv.other]\naddr = 4\nkind = 'cec'\nhost = '/dev/cec1'\n")
 	return h
 }
 

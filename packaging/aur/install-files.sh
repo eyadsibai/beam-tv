@@ -20,7 +20,7 @@ find "$plugin" -type f -printf '%P\n' | while IFS= read -r f; do
   install -Dm644 "$plugin/$f" "$pkgdir/usr/share/$name/omarchy-plugin/$f"
 done
 
-install -Dm644 -t "$pkgdir/usr/share/$name/examples" examples/config
+install -Dm644 -t "$pkgdir/usr/share/$name/examples" examples/config.toml
 install -Dm644 -t "$pkgdir/usr/share/$name/examples/scenes" examples/scenes/*
 # The agent skill, for AI agents to drive Beam (copy it into the agent's skills folder)
 install -Dm644 -t "$pkgdir/usr/share/$name/skills/beam" skills/beam/SKILL.md

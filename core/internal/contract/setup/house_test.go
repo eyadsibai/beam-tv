@@ -18,7 +18,7 @@ func TestSetup_OneTV(t *testing.T) {
 	want(t, h.setup([]contract.Device{bravia}, nil), 0,
 		search+"\n"+braviaRow+"\n\n\n* dlna           dlna       192.0.2.9\n\ndone. Try: beam status\n",
 		"setting up Bravia (192.0.2.9) as dlna\nBravia can be cast to (beam cast <file|url>) but not controlled\n")
-	if got := h.conf(); got != "BEAM_TV_dlna='dlna 192.0.2.9'\nBEAM_TV=dlna\n" {
+	if got := h.conf(); got != "default = 'dlna'\n[tv.dlna]\nkind = 'dlna'\nhost = '192.0.2.9'\n" {
 		t.Errorf("the config is %q", got)
 	}
 }
@@ -34,14 +34,14 @@ func TestSetup_AnLGTVIsPaired(t *testing.T) {
 	if mode := fileMode(t, h.Path(keys, "lg.lg-client-key")); mode != 0o600 {
 		t.Errorf("the key's mode is %o", mode)
 	}
-	if !strings.Contains("\n"+h.conf(), "\nBEAM_TV=lg\n") {
+	if !strings.Contains("\n"+h.conf(), "\ndefault = 'lg'\n") {
 		t.Errorf("the config is %q", h.conf())
 	}
 }
 
 func TestSetup_ATVThatRefusesIsForgotten(t *testing.T) {
 	h := newHome(t)
-	before := "BEAM_TV=box\nBEAM_TV_den=\"dlna 192.0.2.41\"\nBEAM_TV_box=\"dlna 192.0.2.40\"\n"
+	before := "default = 'box'\n[tv.den]\nkind = 'dlna'\nhost = '192.0.2.41'\n[tv.box]\nkind = 'dlna'\nhost = '192.0.2.40'\n"
 	h.write(before)
 	r := h.setup([]contract.Device{tv("lg", lgIP, "deny")}, nil, lgIP)
 	if r.Code != 1 || !strings.HasSuffix(r.Err, "\nbeam: couldn't connect to "+lgName+"; run beam setup again\n") {
@@ -55,8 +55,8 @@ func TestSetup_ATVThatRefusesIsForgotten(t *testing.T) {
 func TestSetup_ATVSetUpBeforeThatRefusesIsKept(t *testing.T) {
 	// Its line, its key and the TVs' order, as they were: it worked until today, say
 	h := newHome(t)
-	before := "BEAM_TV=box\nBEAM_TV_den='lg " + lgIP + " mac=" + lg.DefaultMAC + " speaker=arc'\nBEAM_TV_box='dlna 192.0.2.40'\n" +
-		"BEAM_SONOS_arc=192.0.2.50\n"
+	before := "default = 'box'\n[tv.den]\nkind = 'lg'\nhost = '" + lgIP + "'\nmac = '" + lg.DefaultMAC + "'\nspeaker = 'arc'\n[tv.box]\nkind = 'dlna'\nhost = '192.0.2.40'\n" +
+		"[speaker.arc]\nkind = 'sonos'\nhost = '192.0.2.50'\n"
 	h.write(before)
 	must(t, os.MkdirAll(h.Path(keys), 0o700))
 	h.File(keys+"/den.lg-client-key", "one-it-does-not-know", 0o600)
@@ -72,8 +72,8 @@ func TestSetup_ATVSetUpBeforeThatRefusesIsKept(t *testing.T) {
 
 func TestSetup_AgainItKeepsItsNameAndWhatWasSaved(t *testing.T) {
 	h := newHome(t)
-	h.write("BEAM_TV=box\nBEAM_TV_box=\"dlna 192.0.2.40\"\nBEAM_TV_bedroom=\"dlna 192.0.2.9 speaker=den\"\n" +
-		"BEAM_SPEAKER_den=\"heos 192.0.2.17 pid=5\"\n")
+	h.write("default = 'box'\n[tv.box]\nkind = 'dlna'\nhost = '192.0.2.40'\n[tv.bedroom]\nkind = 'dlna'\nhost = '192.0.2.9'\nspeaker = 'den'\n" +
+		"[speaker.den]\nkind = 'heos'\nhost = '192.0.2.17'\npid = '5'\n")
 	r := h.setup([]contract.Device{bravia, den}, nil)
 	ended(t, r)
 	if !strings.Contains(r.Out, braviaRow+"  [set up as bedroom]\n") || !strings.Contains(r.Err, "setting up Bravia (192.0.2.9) as bedroom\n") {
@@ -82,7 +82,7 @@ func TestSetup_AgainItKeepsItsNameAndWhatWasSaved(t *testing.T) {
 	if tvs := h.lab.Beam(h.Home, nil, "tvs"); !strings.Contains(tvs.Out, "* bedroom        dlna       192.0.2.9        speaker=den\n") {
 		t.Errorf("beam tvs: %q", tvs.Out)
 	}
-	if !strings.Contains(h.conf(), "heos 192.0.2.17 pid=5") {
+	if !strings.Contains(h.conf(), "[speaker.den]\nkind = 'heos'\nhost = '192.0.2.17'\npid = '5'\n") {
 		t.Errorf("the config is %q", h.conf())
 	}
 }
@@ -122,13 +122,13 @@ func TestSetup_PickingOnATerminal(t *testing.T) {
 	}
 	r := h.setup(both, []contract.Answer{asked(which, "2"), asked(castName, "Den Screen")})
 	ended(t, r)
-	if got := h.conf(); got != "BEAM_TV_den_screen='chromecast 192.0.2.14'\nBEAM_TV=den_screen\n" {
+	if got := h.conf(); got != "default = 'den_screen'\n[tv.den_screen]\nkind = 'chromecast'\nhost = '192.0.2.14'\n" {
 		t.Errorf("the config is %q", got)
 	}
 	h.write("")
 	r = h.setup(both, []contract.Answer{asked(which, "a"), asked(braviaName, ""), asked(castName, "")})
 	ended(t, r)
-	if got := h.conf(); got != "BEAM_TV_dlna='dlna 192.0.2.9'\nBEAM_TV=dlna\nBEAM_TV_chromecast='chromecast 192.0.2.14'\n" {
+	if got := h.conf(); got != "default = 'dlna'\n[tv.dlna]\nkind = 'dlna'\nhost = '192.0.2.9'\n[tv.chromecast]\nkind = 'chromecast'\nhost = '192.0.2.14'\n" {
 		t.Errorf("the config is %q", got)
 	}
 	if !strings.HasSuffix(r.Out, "\ndone. Commands go to dlna; pick another with: beam -t <name> ..., or: beam use <name>\n") {
@@ -173,9 +173,9 @@ func TestSetup_TheRowsOfEveryKind(t *testing.T) {
 
 func TestSetup_ANameThatsTaken(t *testing.T) {
 	h := newHome(t)
-	h.write("BEAM_TV_dlna=\"dlna 192.0.2.40\"\n")
+	h.write("[tv.dlna]\nkind = 'dlna'\nhost = '192.0.2.40'\n")
 	ended(t, h.setup([]contract.Device{bravia}, nil))
-	if !strings.Contains(h.conf(), "\nBEAM_TV_dlna2='dlna 192.0.2.9'\n") {
+	if !strings.Contains(h.conf(), "\n[tv.dlna2]\nkind = 'dlna'\nhost = '192.0.2.9'\n") {
 		t.Errorf("the config is %q", h.conf())
 	}
 }
@@ -183,13 +183,13 @@ func TestSetup_ANameThatsTaken(t *testing.T) {
 func TestSetup_TheSpeakersFound(t *testing.T) {
 	h := newHome(t)
 	ended(t, h.setup([]contract.Device{bravia, arc}, nil)) // nobody to ask: saved, and the only one linked
-	if got := h.conf(); got != "BEAM_TV_dlna='dlna 192.0.2.9 sonos=living_room'\nBEAM_TV=dlna\nBEAM_SONOS_living_room=192.0.2.16\n" {
+	if got := h.conf(); got != "default = 'dlna'\n[tv.dlna]\nkind = 'dlna'\nhost = '192.0.2.9'\nspeaker = 'living_room'\n[speaker.living_room]\nkind = 'sonos'\nhost = '192.0.2.16'\n" {
 		t.Errorf("the config is %q", got)
 	}
 	h.write("")
 	h.setup([]contract.Device{bravia, arc, den}, nil) // two: which one isn't guessed
-	if got := h.conf(); strings.Contains(got, "speaker=") || strings.Contains(got, "sonos=") ||
-		!strings.Contains(got, "BEAM_SPEAKER_den='heos 192.0.2.17'\n") {
+	if got := h.conf(); strings.Contains(got, "speaker = ") ||
+		!strings.Contains(got, "[speaker.den]\nkind = 'heos'\nhost = '192.0.2.17'\n") {
 		t.Errorf("the config is %q", got)
 	}
 }
@@ -201,11 +201,11 @@ func TestSetup_TheSpeakersOnATerminal(t *testing.T) {
 	which := "Which speaker plays dlna's sound? [1-2, Enter for the TV's own] "
 	three := []contract.Device{bravia, arc, den}
 	r := h.setup(three, []contract.Answer{name, asked(save, "n")})
-	if got := h.conf(); r.Code != 0 || got != "BEAM_TV_dlna='dlna 192.0.2.9'\nBEAM_TV=dlna\n" {
+	if got := h.conf(); r.Code != 0 || got != "default = 'dlna'\n[tv.dlna]\nkind = 'dlna'\nhost = '192.0.2.9'\n" {
 		t.Errorf("exit %d, the config is %q", r.Code, got)
 	}
 	r = h.setup(three, []contract.Answer{asked(save, ""), asked(which, "2")})
-	if !strings.Contains(r.Out, "  2) den — 192.0.2.17  (heos)\n") || !strings.Contains(h.conf(), "BEAM_TV_dlna='dlna 192.0.2.9 speaker=den'\n") {
+	if !strings.Contains(r.Out, "  2) den — 192.0.2.17  (heos)\n") || !strings.Contains(h.conf(), "[tv.dlna]\nkind = 'dlna'\nhost = '192.0.2.9'\nspeaker = 'den'\n") {
 		t.Errorf("the terminal shows %q; the config is %q", r.Out, h.conf())
 	}
 }
@@ -214,7 +214,7 @@ func TestSetup_SpeakersOfEveryKindSavedOnce(t *testing.T) {
 	h := newHome(t)
 	three := []contract.Device{bravia, kit, arc}
 	ended(t, h.setup(three, nil))
-	if !strings.Contains(h.conf(), "BEAM_SPEAKER_kit='musiccast 192.0.2.18'\n") {
+	if !strings.Contains(h.conf(), "[speaker.kit]\nkind = 'musiccast'\nhost = '192.0.2.18'\n") {
 		t.Errorf("the config is %q", h.conf())
 	}
 	first := h.conf()
@@ -228,7 +228,7 @@ func TestSetup_SpeakersOfEveryKindSavedOnce(t *testing.T) {
 	}
 	h.setup(three, []contract.Answer{asked(ask, "1")})
 	linked := h.conf()
-	if !regexp.MustCompile("dlna 192.0.2.9 (sonos|speaker)=").MatchString(linked) {
+	if !regexp.MustCompile(`\[tv\.dlna\]\nkind = 'dlna'\nhost = '192\.0\.2\.9'\nspeaker = '[^']+'\n`).MatchString(linked) {
 		t.Errorf("the config is %q", linked)
 	}
 	r = h.setup(three, none)
@@ -240,9 +240,9 @@ func TestSetup_SpeakersOfEveryKindSavedOnce(t *testing.T) {
 func TestSetup_ASpeakersAddress(t *testing.T) {
 	// That one alone, for the TV that's set up already, though it's off
 	h := newHome(t)
-	h.write("BEAM_TV=living\nBEAM_TV_living='lg 192.0.2.10'\n")
+	h.write("default = 'living'\n[tv.living]\nkind = 'lg'\nhost = '192.0.2.10'\n")
 	r := h.setup([]contract.Device{den, kit}, nil, "192.0.2.17")
-	if got := h.conf(); r.Code != 0 || got != "BEAM_TV=living\nBEAM_TV_living='lg 192.0.2.10 speaker=den'\nBEAM_SPEAKER_den='heos 192.0.2.17'\n" {
+	if got := h.conf(); r.Code != 0 || got != "default = 'living'\n[tv.living]\nkind = 'lg'\nhost = '192.0.2.10'\nspeaker = 'den'\n[speaker.den]\nkind = 'heos'\nhost = '192.0.2.17'\n" {
 		t.Errorf("exit %d, stderr %q; the config is %q", r.Code, r.Err, got)
 	}
 }
@@ -252,18 +252,18 @@ func TestSetup_TwoSpeakersInOneRoom(t *testing.T) {
 	other := upnp("192.0.2.19", renderer, page(describe("192.0.2.19 - Sonos One", "Sonos, Inc.", "Sonos One",
 		"<roomName>Living Room</roomName>", "AVTransport", "RenderingControl")))
 	ended(t, h.setup([]contract.Device{arc, other}, nil))
-	if got := h.conf(); got != "BEAM_SONOS_living_room=192.0.2.16\nBEAM_SONOS_living_room2=192.0.2.19\n" {
+	if got := h.conf(); got != "[speaker.living_room]\nkind = 'sonos'\nhost = '192.0.2.16'\n[speaker.living_room2]\nkind = 'sonos'\nhost = '192.0.2.19'\n" {
 		t.Errorf("the config is %q", got)
 	}
 }
 
 func TestSetup_WithNoNewTVOnlyTheCurrentOneIsAskedAbout(t *testing.T) {
 	h := newHome(t)
-	h.write("BEAM_TV=box\nBEAM_TV_box=\"dlna 192.0.2.40\"\nBEAM_TV_attic=\"dlna 192.0.2.41\"\n")
+	h.write("default = 'box'\n[tv.box]\nkind = 'dlna'\nhost = '192.0.2.40'\n[tv.attic]\nkind = 'dlna'\nhost = '192.0.2.41'\n")
 	r := h.setup([]contract.Device{arc}, []contract.Answer{asked("save the speakers found", "Y"),
 		asked("send box's volume and mute to the speaker living_room? [Y/n] ", "n")})
 	ended(t, r)
-	if strings.Contains(r.Out, "attic's") || strings.Contains(h.conf(), "sonos=") {
+	if strings.Contains(r.Out, "attic's") || strings.Contains(h.conf(), "speaker = ") {
 		t.Errorf("the terminal shows %q; the config is %q", r.Out, h.conf())
 	}
 }
@@ -272,34 +272,34 @@ func TestSetup_SpeakersOnly(t *testing.T) {
 	h := newHome(t)
 	want(t, h.setup([]contract.Device{arc}, nil), 0, search+"found speakers but no TV (a TV that's off doesn't answer)\n\n\n"+
 		"done. No TV is set up yet to send its volume to a speaker: turn it on, then beam setup again\n", "")
-	if got := h.conf(); got != "BEAM_SONOS_living_room=192.0.2.16\n" {
+	if got := h.conf(); got != "[speaker.living_room]\nkind = 'sonos'\nhost = '192.0.2.16'\n" {
 		t.Errorf("the config is %q", got)
 	}
-	h.write("BEAM_TV=box\nBEAM_TV_box=\"dlna 192.0.2.40\"\n") // the TV set up before is off
+	h.write("default = 'box'\n[tv.box]\nkind = 'dlna'\nhost = '192.0.2.40'\n") // the TV set up before is off
 	ended(t, h.setup([]contract.Device{arc}, nil))
-	if !strings.Contains(h.conf(), "BEAM_TV_box='dlna 192.0.2.40 sonos=living_room'\n") {
+	if !strings.Contains(h.conf(), "[tv.box]\nkind = 'dlna'\nhost = '192.0.2.40'\nspeaker = 'living_room'\n") {
 		t.Errorf("the config is %q", h.conf())
 	}
 }
 
 func TestSetup_ACurrentTVThatsGoneDoesntStopIt(t *testing.T) {
 	h := newHome(t)
-	h.write("BEAM_TV=garage\nBEAM_TV_box=\"dlna 192.0.2.40\"\n")
+	h.write("default = 'garage'\n[tv.box]\nkind = 'dlna'\nhost = '192.0.2.40'\n")
 	ended(t, h.setup([]contract.Device{bravia}, nil))
-	if !strings.Contains(h.conf(), "BEAM_TV=dlna\n") {
+	if !strings.Contains(h.conf(), "default = 'dlna'\n") {
 		t.Errorf("the config is %q", h.conf())
 	}
 }
 
 func TestSetup_AReadOnlyConfigGetsTheLinesToAdd(t *testing.T) {
 	h := newHome(t)
-	real := h.readOnly("DLNA_PORT=8765\n")
+	real := h.readOnly("[cast]\ndlna_port = 8765\n")
 	r := h.setup([]contract.Device{bravia}, nil)
 	if !strings.Contains(r.Out, "\n"+h.Path(config)+" is managed by another tool, so this was saved in "+h.Path(learned)+".\n"+
-		"To keep it with your config, add these lines there:\n  BEAM_TV_dlna='dlna 192.0.2.9'\n  BEAM_TV=dlna\n") {
+		"To keep it with your config, put root keys before the first table and merge these fields into any existing tables:\n  default = 'dlna'\n  [tv.dlna]\n  kind = 'dlna'\n  host = '192.0.2.9'\n") {
 		t.Errorf("stdout %q", r.Out)
 	}
-	if text := h.read(strings.TrimPrefix(real, h.Dir+"/")); r.Code != 0 || text != "DLNA_PORT=8765\n" {
+	if text := h.read(strings.TrimPrefix(real, h.Dir+"/")); r.Code != 0 || text != "[cast]\ndlna_port = 8765\n" {
 		t.Errorf("exit %d, the config is %q", r.Code, text)
 	}
 }

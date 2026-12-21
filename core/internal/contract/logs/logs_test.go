@@ -29,7 +29,7 @@ import (
 func TestMain(m *testing.M) { contract.Main(m, nil) }
 
 const (
-	config  = "config/beam/config"
+	config  = "config/beam/config.toml"
 	state   = "state/beam"
 	log     = state + "/beam.log"
 	older   = state + "/beam.log.1"

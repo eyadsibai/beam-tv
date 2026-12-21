@@ -11,7 +11,7 @@ import (
 func TestScreen_MissingSunshine(t *testing.T) {
 	t.Parallel()
 	h := contract.New(t)
-	h.Config("BEAM_TV=living", `BEAM_TV_living="androidtv 127.0.0.1"`)
+	h.ConfigTOML("default = 'living'\n[tv.living]\nkind = 'androidtv'\nhost = '127.0.0.1'\n")
 	h.Stub("hyprctl", "exit 99")
 	h.Stub("systemctl", "exit 1")
 	want := regexp.MustCompile(`(?i)^tv-screen: sunshine isn't installed\. [^\n]*sunshine[^\n]*\n$`)
@@ -25,7 +25,7 @@ func TestScreen_MissingSunshine(t *testing.T) {
 func TestScreenSetup_MissingDesktopTools(t *testing.T) {
 	t.Parallel()
 	h := contract.New(t)
-	h.Config("BEAM_TV=living", `BEAM_TV_living="androidtv 127.0.0.1"`)
+	h.ConfigTOML("default = 'living'\n[tv.living]\nkind = 'androidtv'\nhost = '127.0.0.1'\n")
 	r := h.Beam("screen", "setup")
 	sunshine := regexp.MustCompile(`(?im)^  ✗ sunshine: not installed  → .*sunshine.*$`)
 	if !sunshine.MatchString(r.Out) {

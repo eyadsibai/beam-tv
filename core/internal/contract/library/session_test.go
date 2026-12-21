@@ -175,7 +175,7 @@ func TestFailedJellyfinReplacementKeepsExistingLibrary(t *testing.T) {
 	l, sessions := newSessionLibraries(t)
 	l.requireAdd("one", l.jf.URL)
 	before, first := l.saved("one")
-	conf := l.h.Path("config/beam/config")
+	conf := l.h.Path("config/beam/config.toml")
 	oldConfig, err := os.ReadFile(conf)
 	if err != nil {
 		t.Fatal(err)
@@ -204,9 +204,7 @@ func TestJellyfinUpgradeKeepsOldSessionsAndAPIKeys(t *testing.T) {
 	sessions.mu.Lock()
 	sessions.live[legacy] = machineDeviceID(t)
 	sessions.mu.Unlock()
-	l.h.Config(
-		"BEAM_LIBRARY_legacy='jellyfin "+l.jf.URL+" user=u1 server=jf-1'",
-		"BEAM_LIBRARY_key='jellyfin "+l.jf.URL+" user=u1 server=jf-1'")
+	l.h.ConfigTOML("[library.legacy]\nkind = 'jellyfin'\nurl = '" + (l.jf.URL) + "'\nuser = 'u1'\nserver = 'jf-1'\n[library.key]\nkind = 'jellyfin'\nurl = '" + (l.jf.URL) + "'\nuser = 'u1'\nserver = 'jf-1'\n")
 	if err := os.MkdirAll(l.keys(), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -265,7 +263,7 @@ func TestJellyfinReplacementKeepsNewLibraryWhenOldLogoutFails(t *testing.T) {
 
 func TestJellyfinReplacingAnAPIKeyDoesNotRevokeIt(t *testing.T) {
 	l, sessions := newSessionLibraries(t)
-	l.h.Config("BEAM_LIBRARY_one='jellyfin " + l.jf.URL + " user=u1 server=jf-1'")
+	l.h.ConfigTOML("[library.one]\nkind = 'jellyfin'\nurl = '" + (l.jf.URL) + "'\nuser = 'u1'\nserver = 'jf-1'\n")
 	if err := os.MkdirAll(l.keys(), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -284,12 +282,12 @@ func TestJellyfinReplacementAndRemovalPreserveSharedSessions(t *testing.T) {
 	before, first := l.saved("one")
 	var lines []string
 	for _, name := range []string{"one", "two", "three"} {
-		lines = append(lines, "BEAM_LIBRARY_"+name+"='jellyfin "+l.jf.URL+" user=u1 server=jf-1'")
+		lines = append(lines, libraryTOML(name, "jellyfin", l.jf.URL, "u1", "jf-1"))
 		if name != "one" {
 			l.h.File("config/beam/keys/library/"+name+".token", string(before), 0o600)
 		}
 	}
-	l.h.Config(lines...)
+	l.h.ConfigTOML(strings.Join(lines, "\n"))
 	l.beam(l.h, "remove", "three").Want(0, "removed the library three\n", "")
 	l.signedIn("one")
 	l.requireAdd("one", l.jf.URL)
@@ -310,7 +308,7 @@ func TestConcurrentLibraryMutationsWaitForOneLock(t *testing.T) {
 	l, _ := newSessionLibraries(t)
 	l.requireAdd("one", l.jf.URL)
 	before, _ := l.saved("one")
-	conf := l.h.Path("config/beam/config")
+	conf := l.h.Path("config/beam/config.toml")
 	oldConfig, err := os.ReadFile(conf)
 	if err != nil {
 		t.Fatal(err)
@@ -356,7 +354,7 @@ func TestConcurrentLibraryMutationsWaitForOneLock(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(cfg), "BEAM_LIBRARY_one=") {
+	if strings.Contains(string(cfg), "[library.one]") {
 		l.signedIn("one")
 	} else if _, err := os.Stat(l.keys("one.token")); !os.IsNotExist(err) {
 		t.Error("removing the library left behind a token")

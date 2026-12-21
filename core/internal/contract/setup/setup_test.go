@@ -44,7 +44,7 @@ func TestMain(m *testing.M) {
 }
 
 const (
-	config      = "config/beam/config"
+	config      = "config/beam/config.toml"
 	learned     = "state/beam/learned"
 	logFile     = "state/beam/beam.log"
 	keys        = "config/beam/keys"

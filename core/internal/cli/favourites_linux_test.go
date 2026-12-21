@@ -64,7 +64,7 @@ func savedHost(t *testing.T) any {
 // isn't a JSON object is no list: the TV is asked, and its list takes that one's place.
 func TestAppsFromALiveLG(t *testing.T) {
 	sim := lgSim(t)
-	sandbox(t, "BEAM_TV=living\nBEAM_TV_living=\"lg "+sim.Host()+"\"\nBEAM_APPS=\"Netflix, YouTube, nosuchapp\"\n")
+	sandbox(t, "default = 'living'\napps = ['Netflix', 'YouTube', 'nosuchapp']\n[tv.living]\nkind = 'lg'\nhost = '"+sim.Host()+"'\n")
 	cache := appsCache{name: "living", kind: "lg", host: sim.Host()}
 	if err := os.MkdirAll(filepath.Dir(cache.file()), 0o700); err != nil {
 		t.Fatal(err)
@@ -98,7 +98,7 @@ func TestAppsFromALiveLG(t *testing.T) {
 // given to the TV set up.
 func TestAppsFromLGTVHost(t *testing.T) {
 	sim := lgSim(t)
-	sandbox(t, "BEAM_TV=living\nBEAM_TV_living=\"lg "+lgNowhere+"\"\nBEAM_APPS=\"Netflix\"\n")
+	sandbox(t, "default = 'living'\napps = ['Netflix']\n[tv.living]\nkind = 'lg'\nhost = '"+lgNowhere+"'\n")
 	t.Setenv("LGTV_HOST", sim.Host())
 	got := favouritesJSON(t)
 	if !got.Checked || len(got.Apps) != 1 || got.Apps[0].ID != "netflix" || !got.Apps[0].Available {

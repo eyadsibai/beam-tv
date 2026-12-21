@@ -208,7 +208,7 @@ done
 # Expansion belongs to the new user's login shell.
 # shellcheck disable=SC2016
 as_user 'mkdir -p ~/.config/beam
-printf "%s\n" "BEAM_TV=sim" "BEAM_TV_sim=\"lg 127.0.0.1\"" >~/.config/beam/config
+printf "%s\n" "default = \"sim\"" "[tv.sim]" "kind = \"lg\"" "host = \"127.0.0.1\"" >~/.config/beam/config.toml
 beam tvs
 beam tv vol 21
 beam tv status | tee /tmp/lgtv.status

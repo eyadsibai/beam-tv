@@ -24,7 +24,7 @@ func newLinkedSonos(t *testing.T) (*home, *sonos.Sim) {
 	}
 	t.Cleanup(func() { arc.Close() })
 	h.Home = h.With(fmt.Sprintf("BEAM_SONOS_PORT=%d", arc.Port()))
-	h.Config("BEAM_TV=kitchen", `BEAM_TV_kitchen="chromecast `+h.sim.Host()+` speaker=arc"`, `BEAM_SPEAKER_arc="sonos `+arc.Host()+`"`)
+	h.ConfigTOML("default = 'kitchen'\n[tv.kitchen]\nspeaker = 'arc'\nkind = 'chromecast'\nhost = '" + (h.sim.Host()) + "'\n[speaker.arc]\nkind = 'sonos'\nhost = '" + (arc.Host()) + "'\n")
 	return h, arc
 }
 

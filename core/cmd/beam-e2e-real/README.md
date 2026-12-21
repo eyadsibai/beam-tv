@@ -151,7 +151,11 @@ For a configuration-only preview, use `beam-e2e-real --dry-run-real-config`.
 `BEAM_E2E_HOST` may be omitted to select the first saved LG as Beam lists it.
 `BEAM_E2E_SPEAKER` optionally selects one saved Sonos. With no staged artifact
 and no explicitly selected real run, the test executable uses its own
-native profile-list commands in a private config copy. The preview prints
+native profile-list commands in a private `config.toml` copy. If only the former
+`config` file exists, run `beam settings migrate` first. For managed settings,
+use `beam settings migrate --print` and place the output at
+`~/.config/beam/config.toml` (or the corresponding XDG config path). The
+runner does not convert the settings itself. The preview prints
 the scratch profile and files copied, and the journeys the mode would run
 (those `BEAM_E2E_RUN` chooses, when it is set), and makes no device calls.
 

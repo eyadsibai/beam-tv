@@ -15,17 +15,27 @@ type DispatchSettings struct {
 }
 
 func ReadDispatchSettings() (DispatchSettings, error) {
+	if err := requireTOML(); err != nil {
+		return DispatchSettings{}, err
+	}
 	var files [2]*Dict
 	values := map[string]string{}
 	for i, path := range []string{LearnedFile(), ConfigFile()} {
 		data, err := os.ReadFile(path)
-		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		if err != nil && (!errors.Is(err, fs.ErrNotExist) || isLink(path)) {
 			return DispatchSettings{}, Unreadable{path, err}
 		}
 		if !utf8.Valid(data) {
 			return DispatchSettings{}, NotUTF8{path, data}
 		}
 		text := string(data)
+		if i == 1 {
+			files[i], err = parseTOML(path, text)
+			if err != nil {
+				return DispatchSettings{}, err
+			}
+			continue
+		}
 		if line, why := firstNotPlain(text, values); why != "" {
 			return DispatchSettings{}, NotPlain{path, line + 1, why}
 		}

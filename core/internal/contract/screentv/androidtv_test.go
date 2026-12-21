@@ -132,11 +132,12 @@ func newATV(t *testing.T, adb bool) (*home, *atvTV) {
 		return atvremote.Start(atvremote.Options{Host: contract.Loopback(t), Paired: []*x509.Certificate{cert}})
 	})
 	s := sim.Simulator.(*atvremote.Sim)
-	line := "androidtv " + sim.Host() + " api_port=" + strconv.Itoa(s.APIPort()) + " pair_port=" + strconv.Itoa(s.PairPort())
+	config := []string{"default = 'living'", "tv.living.kind = 'androidtv'", "tv.living.host = '" + sim.Host() + "'",
+		"tv.living.api_port = " + strconv.Itoa(s.APIPort()), "tv.living.pair_port = " + strconv.Itoa(s.PairPort())}
 	if adb {
-		line += " adb=1"
+		config = append(config, "tv.living.adb = true")
 	}
-	d.Reset("BEAM_TV=living", `BEAM_TV_living="`+line+`"`)
+	d.Reset(config...)
 	must(t, os.MkdirAll(d.Path("config/beam/keys"), 0o700))
 	d.File("config/beam/keys/androidtv-cert.pem", string(pems[0]), 0o600)
 	d.File("config/beam/keys/androidtv-key.pem", string(pems[1]), 0o600)
@@ -535,7 +536,7 @@ func TestAndroidTV_NetworkDebuggingThatDoesntAnswer(t *testing.T) {
 
 func TestAndroidTV_ATVThatNeverAnswers(t *testing.T) {
 	h, _ := newATV(t, false)
-	h.Reset("BEAM_TV=living", `BEAM_TV_living="androidtv 127.250.250.250"`)
+	h.Reset("default = 'living'", "tv.living.kind = 'androidtv'", "tv.living.host = '127.250.250.250'")
 	h.paired()
 	r := h.Screen("on")
 	if r.Code != 0 || r.Err != noAnswerYet || !strings.HasPrefix(r.Out, extended+waiting+"androidtv: TV at ") ||

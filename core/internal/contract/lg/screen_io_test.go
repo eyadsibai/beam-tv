@@ -234,7 +234,7 @@ func TestScreenDispatch(t *testing.T) {
 	})
 	t.Run("casting-only", func(t *testing.T) {
 		h := newTV(t)
-		h.tvs("living", "living", "lg "+h.host, "box", "dlna 127.0.0.9")
+		h.tvs("living", tvSettings("living", "lg", h.host), tvSettings("box", "dlna", "127.0.0.9"))
 		for _, args := range [][]string{
 			{"box", "open", "https://example.com"}, {"-t", "box", "type", "hi"}, {"box", "gridtype", "x"},
 			{"box", "shot"}, {"box", "peek"}, {"box", "play"}, {"box", "rew"}, {"box", "pair"}, {"box", "devmode", "status"},

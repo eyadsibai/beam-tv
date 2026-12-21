@@ -12,7 +12,7 @@ import (
 // TestForgetTVWithoutKeysDir: a keys folder that isn't there counts as empty.
 func TestForgetTVWithoutKeysDir(t *testing.T) {
 	sandbox(t)
-	write(t, ConfigFile(), "BEAM_TV=den\nBEAM_TV_den='lg 192.0.2.1'\nBEAM_TV_den_2='lg 192.0.2.2'\n")
+	write(t, ConfigFile(), "default = 'den'\n[tv.den]\nkind = 'lg'\nhost = '192.0.2.1'\n[tv.den_2]\nkind = 'lg'\nhost = '192.0.2.2'\n")
 	if exists(KeysDir()) {
 		t.Fatal("keys dir already exists")
 	}
@@ -20,7 +20,7 @@ func TestForgetTVWithoutKeysDir(t *testing.T) {
 	if err != nil || name != "den" {
 		t.Fatalf("ForgetTV = %q, %v", name, err)
 	}
-	if got := read(t, ConfigFile()); got != "BEAM_TV=den_2\nBEAM_TV_den_2='lg 192.0.2.2'\n" {
+	if got := read(t, ConfigFile()); got != "default = 'den_2'\n[tv.den_2]\nkind = 'lg'\nhost = '192.0.2.2'\n" {
 		t.Errorf("config:\n%s", got)
 	}
 }
@@ -28,7 +28,7 @@ func TestForgetTVWithoutKeysDir(t *testing.T) {
 // TestForgetTVUnreadableKeysDir: a keys folder that can't be listed stops before removing
 // the TV, names the folder, leaves den_2's keys alone, and lets the same command finish later.
 func TestForgetTVUnreadableKeysDir(t *testing.T) {
-	const conf = "BEAM_TV=den\nBEAM_TV_den='lg 192.0.2.1'\nBEAM_TV_den_2='lg 192.0.2.2'\n"
+	const conf = "default = 'den'\n[tv.den]\nkind = 'lg'\nhost = '192.0.2.1'\n[tv.den_2]\nkind = 'lg'\nhost = '192.0.2.2'\n"
 
 	t.Run("no permission", func(t *testing.T) {
 		if os.Getuid() == 0 {
@@ -64,7 +64,7 @@ func TestForgetTVUnreadableKeysDir(t *testing.T) {
 		if name, err := ForgetTV("den"); err != nil || name != "den" {
 			t.Fatalf("retry = %q, %v", name, err)
 		}
-		if got := read(t, ConfigFile()); got != "BEAM_TV=den_2\nBEAM_TV_den_2='lg 192.0.2.2'\n" {
+		if got := read(t, ConfigFile()); got != "default = 'den_2'\n[tv.den_2]\nkind = 'lg'\nhost = '192.0.2.2'\n" {
 			t.Errorf("config after retry:\n%s", got)
 		}
 		if exists(denKey) || read(t, otherKey) != "other-secret" {
@@ -92,7 +92,7 @@ func TestForgetTVUnreadableKeysDir(t *testing.T) {
 		if name, err := ForgetTV("den"); err != nil || name != "den" {
 			t.Fatalf("retry = %q, %v", name, err)
 		}
-		if got := read(t, ConfigFile()); got != "BEAM_TV=den_2\nBEAM_TV_den_2='lg 192.0.2.2'\n" {
+		if got := read(t, ConfigFile()); got != "default = 'den_2'\n[tv.den_2]\nkind = 'lg'\nhost = '192.0.2.2'\n" {
 			t.Errorf("config after retry:\n%s", got)
 		}
 	})
@@ -101,7 +101,7 @@ func TestForgetTVUnreadableKeysDir(t *testing.T) {
 // TestForgetTVUnremovableKey: a key that can't be removed names that key, puts the settings
 // back, leaves den_2's keys alone, and lets the same command finish the job later.
 func TestForgetTVUnremovableKey(t *testing.T) {
-	const conf = "BEAM_TV=den\nBEAM_TV_den='lg 192.0.2.1'\nBEAM_TV_den_2='lg 192.0.2.2'\n"
+	const conf = "default = 'den'\n[tv.den]\nkind = 'lg'\nhost = '192.0.2.1'\n[tv.den_2]\nkind = 'lg'\nhost = '192.0.2.2'\n"
 	const learned = "BEAM_TV_den='lg 192.0.2.1 mac=aa:bb:cc:dd:ee:ff'\n"
 
 	t.Run("read-only keys folder", func(t *testing.T) {
@@ -146,7 +146,7 @@ func TestForgetTVUnremovableKey(t *testing.T) {
 		if name, err := ForgetTV("den"); err != nil || name != "den" {
 			t.Fatalf("retry = %q, %v", name, err)
 		}
-		if got := read(t, ConfigFile()); got != "BEAM_TV=den_2\nBEAM_TV_den_2='lg 192.0.2.2'\n" {
+		if got := read(t, ConfigFile()); got != "default = 'den_2'\n[tv.den_2]\nkind = 'lg'\nhost = '192.0.2.2'\n" {
 			t.Errorf("config after retry:\n%s", got)
 		}
 		if strings.Contains(read(t, LearnedFile()), "BEAM_TV_den") {
@@ -183,7 +183,7 @@ func TestForgetTVUnremovableKey(t *testing.T) {
 		if name, err := ForgetTV("den"); err != nil || name != "den" {
 			t.Fatalf("retry = %q, %v", name, err)
 		}
-		if got := read(t, ConfigFile()); got != "BEAM_TV=den_2\nBEAM_TV_den_2='lg 192.0.2.2'\n" {
+		if got := read(t, ConfigFile()); got != "default = 'den_2'\n[tv.den_2]\nkind = 'lg'\nhost = '192.0.2.2'\n" {
 			t.Errorf("config after retry:\n%s", got)
 		}
 		if exists(denKey) || read(t, otherKey) != "other-secret" {
@@ -227,7 +227,7 @@ func TestForgetTVUnremovableKey(t *testing.T) {
 		if name, err := ForgetTV("den"); err != nil || name != "den" {
 			t.Fatalf("retry = %q, %v", name, err)
 		}
-		if read(t, ConfigFile()) != "BEAM_TV=den_2\n" || strings.Contains(read(t, LearnedFile()), "BEAM_TV_den=") {
+		if read(t, ConfigFile()) != "default = 'den_2'\n" || strings.Contains(read(t, LearnedFile()), "BEAM_TV_den=") {
 			t.Errorf("after retry: config=%q learned=%q", read(t, ConfigFile()), read(t, LearnedFile()))
 		}
 		if exists(k1) || exists(k2) || read(t, other) != "other" {
@@ -240,7 +240,7 @@ func TestForgetTVUnremovableKey(t *testing.T) {
 			t.Skip("root can remove from a read-only folder")
 		}
 		sandbox(t)
-		const two = "BEAM_TV=den\nBEAM_TV_den='lg 192.0.2.1'\nBEAM_TV_kit='lg 192.0.2.2'\n"
+		const two = "default = 'den'\n[tv.den]\nkind = 'lg'\nhost = '192.0.2.1'\n[tv.kit]\nkind = 'lg'\nhost = '192.0.2.2'\n"
 		write(t, ConfigFile(), two)
 		denKey := filepath.Join(KeysDir(), "den.lg-client-key")
 		write(t, denKey, "den-secret")
@@ -276,7 +276,7 @@ func TestForgetTVUnremovableKey(t *testing.T) {
 		if name, err := ForgetTV("den"); err != nil || name != "den" {
 			t.Fatalf("ForgetTV = %q, %v", name, err)
 		}
-		if got := read(t, ConfigFile()); got != "BEAM_TV=den_2\nBEAM_TV_den_2='lg 192.0.2.2'\n" {
+		if got := read(t, ConfigFile()); got != "default = 'den_2'\n[tv.den_2]\nkind = 'lg'\nhost = '192.0.2.2'\n" {
 			t.Errorf("config:\n%s", got)
 		}
 		if read(t, otherKey) != "other-secret" {
@@ -346,7 +346,7 @@ func TestForgetTVUnremovableKey(t *testing.T) {
 		denKey := filepath.Join(KeysDir(), "den.lg-client-key")
 		write(t, denKey, "den-secret")
 
-		external := "BEAM_TV=den_2\nBEAM_TV_den_2='lg 192.0.2.2'\n# edited in another window\n"
+		external := "default = 'den_2'\n[tv.den_2]\nkind = 'lg'\nhost = '192.0.2.2'\n# edited in another window\n"
 		removeFile = func(string) error {
 			write(t, ConfigFile(), external)
 			return errors.New("busy")

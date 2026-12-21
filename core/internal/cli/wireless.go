@@ -59,7 +59,12 @@ func Screen(args []string) int {
 }
 
 func (b *beam) screenCommand(ctx context.Context, args []string) int {
-	if err := b.settingsReady(); err != nil {
+	if len(args) > 0 && (args[0] == "-h" || args[0] == "--help" || args[0] == "help") && config.LegacyPending() != nil {
+		(&screen.Screen{Out: b.stdout}).Help()
+		return 0
+	}
+	snapshot, err := config.ReadDispatchSettings()
+	if err != nil {
 		var notPlain config.NotPlain
 		if errors.As(err, &notPlain) {
 			fmt.Fprintf(b.stderr, "tv-screen: %s\n", err)
@@ -68,10 +73,7 @@ func (b *beam) screenCommand(ctx context.Context, args []string) int {
 		}
 		return b.failed(err)
 	}
-	s, err := config.Settings()
-	if err != nil {
-		return b.screenDie(1, "tv-screen", err)
-	}
+	s := snapshot.Values
 	tv, err := config.ResolveTV(os.Getenv("BEAM_TV"), s)
 	if err != nil {
 		return b.screenDie(2, "beam", err)

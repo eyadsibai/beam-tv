@@ -38,7 +38,7 @@ HDMI-CEC), speakers and casting.
                               the screen to pick with the arrows (LG); --stdin takes the search
                               from stdin
   beam apps [--json] [--refresh]
-                              your favourite apps (BEAM_APPS) and which of them this TV can open
+                              your favourite apps (apps in config.toml) and which of them this TV can open
   beam apps --all [--json]    the apps on the TV (--json: [{"id", "title"}]; Android TV: with network debugging)
   beam app [<name|id>] [--params JSON]
                               open an app on the TV (beam app netflix); on LG, with no name,
@@ -109,17 +109,15 @@ HDMI-CEC), speakers and casting.
   beam mcp                    an MCP server on stdin/stdout, so AI apps (Claude Desktop,
                               Cursor, VS Code, ...) can control the TV; the app starts it
 
-Settings: ~/.config/beam/config (plain values; `beam setup` writes the TV and speaker lines):
-  BEAM_TV=living_room                         the TV commands go to
-  BEAM_TV_living_room="lg 192.168.1.20 mac=aa:bb:cc:dd:ee:ff sonos=arc"
-  BEAM_TV_bedroom="androidtv 192.168.1.31 cast=<id> speaker=den"
-                                              kinds: lg, samsung, androidtv, chromecast and dlna (casting
-                                              only); cast= sends `beam cast` over Google Cast
-                                              (adb=1: network debugging, beam tv adb setup)
-  BEAM_TV_kitchen="chromecast 192.168.1.32"   a Chromecast or Nest display
-  BEAM_TV_desk="cec auto"                     a TV this computer is plugged into (HDMI-CEC, Linux)
-  BEAM_SONOS_arc=192.168.1.40                 a Sonos speaker
-  BEAM_SPEAKER_den="heos 192.168.1.41"        a speaker of any kind: sonos, heos, musiccast
-  BEAM_VIDEO_DIRS=a:b   where `beam videos` looks (default ~/Videos:~/Downloads:~/Movies)
-  BEAM_APPS="Netflix, YouTube, Shahid, Plex"   the remotes' app buttons (beam apps)
+Settings: ~/.config/beam/config.toml (TOML; `beam setup` writes the TV and speaker tables):
+  default = "living_room"
+  apps = ["Netflix", "YouTube", "Shahid", "Plex"]
+  [tv.living_room]
+  kind = "lg"
+  host = "<ip>"
+  speaker = "arc"
+  [speaker.arc]
+  kind = "sonos"
+  host = "<ip>"
+  beam settings migrate [--print]  convert the former plain config (v0.11.0 only)
 Pairing keys are in ~/.config/beam/keys/, readable only by you.

@@ -49,8 +49,8 @@ func ConfigDir() string {
 	return filepath.Join(base, "beam")
 }
 
-// ConfigFile is the settings file, ~/.config/beam/config.
-func ConfigFile() string { return filepath.Join(ConfigDir(), "config") }
+// ConfigFile is the user settings file, ~/.config/beam/config.toml.
+func ConfigFile() string { return filepath.Join(ConfigDir(), "config.toml") }
 
 // LearnedFile is where what the tools learn goes when the config is read-only.
 func LearnedFile() string {
@@ -290,17 +290,23 @@ func utf8Error(data []byte) (start, end int, reason string) {
 	return len(data), len(data), ""
 }
 
-// ReadSettings parses the file at path; a file that can't be read gives no settings.
-// Like Python's read_text, \r\n and \r become \n.
+// ReadSettings reads a TOML user document. The machine-written learned file
+// is read only by ReadDispatchSettings, and the legacy user file only by the converter.
 func ReadSettings(path string) (*Dict, error) {
+	if !strings.HasSuffix(path, ".toml") {
+		return nil, fmt.Errorf("settings file must be TOML: %s", path)
+	}
 	data, err := os.ReadFile(path)
-	if err != nil {
+	if os.IsNotExist(err) && !isLink(path) {
 		return NewDict(), nil
+	}
+	if err != nil {
+		return nil, Unreadable{path, err}
 	}
 	if !utf8.Valid(data) {
 		return nil, NotUTF8{path, data}
 	}
-	return ParseSettings(string(data)), nil
+	return parseTOML(path, string(data))
 }
 
 // IsTVKey: BEAM_TV_<name>, name lowercase letters, digits and _.
@@ -322,17 +328,10 @@ func isName(s string) bool {
 }
 
 // Settings is every saved setting: the learned file overridden by the config, TVs field
-// by field. Unlike tvcommon.settings() it never migrates an old layout: beam does that.
+// by field. Only the explicit converter reads the former user file.
 func Settings() (*Dict, error) {
-	learned, err := ReadSettings(LearnedFile())
-	if err != nil {
-		return nil, err
-	}
-	conf, err := ReadSettings(ConfigFile())
-	if err != nil {
-		return nil, err
-	}
-	return merged(learned, conf), nil
+	snapshot, err := ReadDispatchSettings()
+	return snapshot.Values, err
 }
 
 // merged is the learned file's settings under the config's.
@@ -341,7 +340,7 @@ func merged(learned, conf *Dict) *Dict {
 	out.Update(conf)
 	for _, key := range learned.Keys() {
 		if conf.Has(key) && IsTVKey(key) {
-			out.Set(key, FormatTV(MergeTV(ParseTV(learned.Value(key)), ParseTV(conf.Value(key)))))
+			out.SetRecord(key, MergeTV(learned.Record(key), conf.Record(key)))
 		}
 	}
 	return out
@@ -351,12 +350,12 @@ func merged(learned, conf *Dict) *Dict {
 var linkFields = []string{"speaker", "sonos"}
 
 // MergeTV is a TV's fields from the learned file, overridden by the config's field by
-// field; but a link (speaker= or sonos=) in the config replaces the learned one, whichever
+// field; but an explicit link (including an empty link) in the config replaces the learned one, whichever
 // way either is written.
 func MergeTV(learned, conf *Dict) *Dict {
 	out := learned.Copy()
 	for _, k := range linkFields {
-		if conf.Value(k) != "" {
+		if conf.Has(k) {
 			for _, l := range linkFields {
 				out.Delete(l)
 			}
@@ -370,6 +369,9 @@ func MergeTV(learned, conf *Dict) *Dict {
 // Setting is a setting from the environment first, then the saved settings; def when
 // neither has a non-empty value.
 func Setting(name, def string) (string, error) {
+	if err := requireTOML(); err != nil {
+		return "", err
+	}
 	if v := os.Getenv(name); v != "" {
 		return v, nil
 	}

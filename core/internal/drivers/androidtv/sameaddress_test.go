@@ -13,9 +13,10 @@ import (
 func TestTheMACLeavesAnotherTVAlone(t *testing.T) {
 	sim, d := unpaired(t, nil)
 	h := sim.Host()
-	line := " api_port=" + d.fields["api_port"] + " pair_port=" + d.fields["pair_port"]
-	conf := "BEAM_TV=living\nBEAM_TV_den='androidtv " + h + line + " mac=02:00:00:00:00:09'\n" +
-		"BEAM_TV_living='androidtv " + h + line + "'\nBEAM_TV_hall='androidtv " + h + line + "'\n"
+	line := "api_port = " + d.fields["api_port"] + "\npair_port = " + d.fields["pair_port"] + "\n"
+	conf := "default = 'living'\n[tv.den]\nkind = 'androidtv'\nhost = '" + h + "'\n" + line + "mac = '02:00:00:00:00:09'\n" +
+		"[tv.living]\nkind = 'androidtv'\nhost = '" + h + "'\n" + line +
+		"[tv.hall]\nkind = 'androidtv'\nhost = '" + h + "'\n" + line
 	for _, address := range []string{h, ""} {
 		if err := os.MkdirAll(config.ConfigDir(), 0o700); err != nil {
 			t.Fatal(err)

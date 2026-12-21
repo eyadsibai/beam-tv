@@ -48,6 +48,8 @@ func TestMain(m *testing.M) { // a scratch home: never the user's libraries
 func home(t *testing.T, libs ...Library) {
 	t.Helper()
 	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	t.Setenv("BEAM_NO_DISCOVERY", "1")
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(dir, "config"))
 	t.Setenv("XDG_STATE_HOME", filepath.Join(dir, "state"))
 	t.Setenv("XDG_CACHE_HOME", filepath.Join(dir, "cache"))

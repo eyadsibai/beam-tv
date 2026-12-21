@@ -1,0 +1,143 @@
+{
+ "TestAdoptASamsungMatchesPython/its_name_taken": [
+  "samsung2",
+  "default = 'samsung2'\n[tv.samsung]\nkind = 'samsung'\nhost = '192.0.2.8'\n[tv.samsung2]\nkind = 'samsung'\nhost = '192.0.2.5'\n",
+  ""
+ ],
+ "TestAdoptASamsungMatchesPython/the_first_TV": [
+  "samsung",
+  "default = 'samsung'\n[tv.samsung]\nkind = 'samsung'\nhost = '192.0.2.5'\n",
+  ""
+ ],
+ "TestAdoptASamsungMatchesPython/there_already": [
+  "den",
+  "default = 'den'\n[tv.x]\nkind = 'lg'\nhost = '192.0.2.9'\n[tv.den]\nmac = 'aa'\nkind = 'samsung'\nhost = '192.0.2.5'\nspeaker = 'arc'\n",
+  ""
+ ],
+ "TestAdoptASamsungMatchesPython/there_as_another_kind": [
+  "tv",
+  "default = 'tv'\n[tv.tv]\nspeaker = 'arc'\nkind = 'samsung'\nhost = '192.0.2.5'\n",
+  ""
+ ],
+ "TestAdoptASamsungMatchesPython/two_taken": [
+  "samsung3",
+  "default = 'samsung3'\n[tv.samsung]\nkind = 'lg'\nhost = '192.0.2.8'\n[tv.samsung2]\nkind = 'samsung'\nhost = '192.0.2.9'\n[tv.samsung3]\nkind = 'samsung'\nhost = '192.0.2.5'\n",
+  ""
+ ],
+ "TestAdoptTVMatchesPython/a_new_TV": [
+  "androidtv",
+  "default = 'androidtv'\n[tv.living]\nmac = 'aa'\nkind = 'lg'\nhost = '192.0.2.5'\n[tv.androidtv]\nkind = 'androidtv'\nhost = '192.0.2.9'\n"
+ ],
+ "TestAdoptTVMatchesPython/a_new_one_of_the_kind": [
+  "androidtv3",
+  "default = 'androidtv3'\n[tv.androidtv]\nmac = 'aa'\nkind = 'androidtv'\nhost = '192.0.2.5'\nspeaker = 'den'\n[tv.androidtv2]\nkind = 'androidtv'\nhost = '192.0.2.6'\n[tv.androidtv3]\nkind = 'androidtv'\nhost = '192.0.2.9'\n"
+ ],
+ "TestAdoptTVMatchesPython/an_empty_field": [
+  "den",
+  "default = 'den'\n[tv.den]\ncast = 'no'\nkind = 'androidtv'\nhost = '192.0.2.9'\nmac = ''\n"
+ ],
+ "TestAdoptTVMatchesPython/another_kind_there": [
+  "den",
+  "default = 'den'\n[tv.den]\nmac = 'aa:bb'\nkind = 'androidtv'\nhost = '192.0.2.9'\nspeaker = 'den'\n"
+ ],
+ "TestAdoptTVMatchesPython/at_that_address": [
+  "den",
+  "default = 'den'\n[tv.other]\nkind = 'lg'\nhost = '192.0.2.5'\n[tv.den]\nmac = 'aa:bb'\napi_port = 7000\nadb = true\nkind = 'androidtv'\nhost = '192.0.2.9'\nspeaker = 'den'\n"
+ ],
+ "TestAdoptTVMatchesPython/no_config": [
+  "androidtv",
+  "default = 'androidtv'\n[tv.androidtv]\nkind = 'androidtv'\nhost = '192.0.2.9'\n"
+ ],
+ "TestSaveTVConfMatchesPython/a_new_MAC": [
+  "# my TVs\ndefault = 'living'\n[tv.living]\nmac = 'aa:bb:cc:dd:ee:ff'\nkind = 'lg'\nhost = '192.0.2.5'\n[environment]\nX = '1'\n",
+  ""
+ ],
+ "TestSaveTVConfMatchesPython/a_new_address": [
+  "[tv.living]\nmac = 'aa:bb:cc:dd:ee:ff'\nkind = 'lg'\nhost = '192.0.2.6'\nspeaker = 'den'\n",
+  ""
+ ],
+ "TestSaveTVConfMatchesPython/a_read-only_config": [
+  "[tv.living]\nkind = 'lg'\nhost = '192.0.2.5'\n",
+  "BEAM_TV_living='lg 192.0.2.5 cast=x mac=aa:bb'\n"
+ ],
+ "TestSaveTVConfMatchesPython/another_kind": [
+  "[tv.box]\nkind = 'samsung'\nhost = '192.0.2.8'\n",
+  ""
+ ],
+ "TestSaveTVConfMatchesPython/no_TV_yet": [
+  "default = 'lg'\n[tv.lg]\nmac = '11:22:33:44:55:66'\nkind = 'lg'\nhost = '192.0.2.7'\n",
+  ""
+ ],
+ "TestSaveTVConfMatchesPython/nothing_new": [
+  "[tv.living]\nmac = 'aa'\nkind = 'lg'\nhost = '192.0.2.5'\n",
+  ""
+ ],
+ "TestSetTVFieldsMatchesPython/another_kind": [
+  "default = 'den'\n[tv.den]\nkind = 'lg'\nhost = '192.0.2.5'\n\n--\n",
+  ""
+ ],
+ "TestSetTVFieldsMatchesPython/changed": [
+  "# mine\ndefault = 'den'\n[tv.den]\nmac = 'aa'\nadb = true\nadbport = 41000\nkind = 'androidtv'\nhost = '192.0.2.5'\n[environment]\nX = '1'\n\n--\n",
+  ""
+ ],
+ "TestSetTVFieldsMatchesPython/learned,_set": [
+  "# mine\ndefault = 'den'\n[tv.den]\nmac = 'aa'\nadbport = 41000\nkind = 'androidtv'\nhost = '192.0.2.5'\n[environment]\nX = '1'\n\n--\nBEAM_TV_den='androidtv 192.0.2.5 adb=1 cast=x'\n",
+  ""
+ ],
+ "TestSetTVFieldsMatchesPython/learned,_with_nothing_to_go": [
+  "# mine\ndefault = 'den'\n[tv.den]\nmac = 'aa'\nkind = 'androidtv'\nhost = '192.0.2.5'\n[environment]\nX = '1'\n\n--\nBEAM_TV_den='androidtv 192.0.2.5 cast=x'\n",
+  ""
+ ],
+ "TestSetTVFieldsMatchesPython/no_such_TV": [
+  "[speaker.x]\nkind = 'sonos'\nhost = '192.0.2.5'\n\n--\n",
+  ""
+ ],
+ "TestSetTVFieldsMatchesPython/not_a_value": [
+  "# mine\ndefault = 'den'\n[tv.den]\nmac = 'aa'\nkind = 'androidtv'\nhost = '192.0.2.5'\n[environment]\nX = '1'\n\n--\n",
+  "not a value for adbport: '1 x=2'"
+ ],
+ "TestSetTVFieldsMatchesPython/off_in_words": [
+  "# mine\ndefault = 'den'\n[tv.den]\nmac = 'aa'\nadb = false\nadbport = 5\nkind = 'androidtv'\nhost = '192.0.2.5'\n[environment]\nX = '1'\n\n--\n",
+  ""
+ ],
+ "TestSetTVFieldsMatchesPython/read-only": [
+  "# mine\ndefault = 'den'\n[tv.den]\nmac = 'aa'\nkind = 'androidtv'\nhost = '192.0.2.5'\n[environment]\nX = '1'\n\n--\nBEAM_TV_den='androidtv 192.0.2.5 cast=x mac=aa adb=1 adbport=41000'\n",
+  ""
+ ],
+ "TestSetTVFieldsMatchesPython/read-only,_and_it_says_other": [
+  "# mine\ndefault = 'den'\n[tv.den]\nmac = 'aa'\nadb = true\nadbport = 5\nkind = 'androidtv'\nhost = '192.0.2.5'\n[environment]\nX = '1'\n\n--\n",
+  "your config (ROOT/config/beam/config.toml) is read-only (e.g. managed by home-manager) and sets adb = true, adbport = 5 on [tv.den]; edit it there"
+ ],
+ "TestSetTVFieldsMatchesPython/read-only,_and_it_says_so": [
+  "# mine\ndefault = 'den'\n[tv.den]\nmac = 'aa'\nadb = true\nadbport = 41000\nkind = 'androidtv'\nhost = '192.0.2.5'\n[environment]\nX = '1'\n\n--\n",
+  ""
+ ],
+ "TestSetTVFieldsMatchesPython/read-only,_one_of_them": [
+  "# mine\ndefault = 'den'\n[tv.den]\nmac = 'aa'\nadb = true\nadbport = 5\nkind = 'androidtv'\nhost = '192.0.2.5'\n[environment]\nX = '1'\n\n--\n",
+  "your config (ROOT/config/beam/config.toml) is read-only (e.g. managed by home-manager) and sets adbport = 5 on [tv.den]; edit it there"
+ ],
+ "TestSetTVFieldsMatchesPython/set": [
+  "# mine\ndefault = 'den'\n[tv.den]\nmac = 'aa'\nadb = true\nadbport = 41000\nkind = 'androidtv'\nhost = '192.0.2.5'\n[environment]\nX = '1'\n\n--\n",
+  ""
+ ],
+ "TestSetTVFieldsMatchesPython/still_on": [
+  "# mine\ndefault = 'den'\n[tv.den]\nmac = 'aa'\nadb = true\nadbport = 42000\nkind = 'androidtv'\nhost = '192.0.2.5'\n[environment]\nX = '1'\n\n--\n",
+  ""
+ ],
+ "TestSetTVFieldsMatchesPython/taken_away": [
+  "# mine\ndefault = 'den'\n[tv.den]\nmac = 'aa'\nkind = 'androidtv'\nhost = '192.0.2.5'\n[environment]\nX = '1'\n\n--\n",
+  ""
+ ],
+ "TestSetTVFieldsMatchesPython/taken_away,_learned_too": [
+  "# mine\ndefault = 'den'\n[tv.den]\nmac = 'aa'\nkind = 'androidtv'\nhost = '192.0.2.5'\n[environment]\nX = '1'\n\n--\nBEAM_TV_den='androidtv 192.0.2.5 cast=x'\n",
+  ""
+ ],
+ "TestSetTVFieldsMatchesPython/the_same": [
+  "# mine\ndefault = 'den'\n[tv.den]\nmac = 'aa'\nadb = true\nadbport = 41000\nkind = 'androidtv'\nhost = '192.0.2.5'\n[environment]\nX = '1'\n\n--\n",
+  ""
+ ],
+ "TestSetTVFieldsMatchesPython/turned_off_meanwhile": [
+  "# mine\ndefault = 'den'\n[tv.den]\nmac = 'aa'\nkind = 'androidtv'\nhost = '192.0.2.5'\n[environment]\nX = '1'\n\n--\n",
+  ""
+ ]
+}

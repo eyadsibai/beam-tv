@@ -36,8 +36,8 @@ func TestBroadcastOnEveryKind(t *testing.T) {
 	lounge := contract.NewSim(t, func() (contract.Simulator, error) {
 		return samsung.Start(samsung.Options{Host: contract.Loopback(t, samsung.Ports...)})
 	})
-	f.configure(tvConfig{"living", "lg " + f.tv.Host()}, tvConfig{"bedroom", "dlna " + f.tvs["bedroom"].Host()},
-		tvConfig{"lounge", "samsung " + lounge.Host()}, tvConfig{"desk", "cec"}, tvConfig{"den", "lg " + offHost})
+	f.configure(tvConfig{"living", "lg", f.tv.Host()}, tvConfig{"bedroom", "dlna", f.tvs["bedroom"].Host()},
+		tvConfig{"lounge", "samsung", lounge.Host()}, tvConfig{"desk", "cec", ""}, tvConfig{"den", "lg", offHost})
 	f.cast("play", f.video("holiday clip.avi", nil, aviProbe()), "--all").
 		Want(0, "", "cast: skipping desk: it's controlled over HDMI-CEC, which can't take a video\n")
 	// den is being woken meanwhile: an LG's renderer is given a minute after its wake
@@ -74,7 +74,7 @@ func TestBroadcastOnEveryKind(t *testing.T) {
 // the others play meanwhile.
 func TestBroadcastWakesAnLGThatsOff(t *testing.T) {
 	f := newFixture(t, "living")
-	f.configure(tvConfig{"living", "dlna " + f.tv.Host()}, tvConfig{"den", "lg " + offHost})
+	f.configure(tvConfig{"living", "dlna", f.tv.Host()}, tvConfig{"den", "lg", offHost})
 	f.ok("play", f.video("a.mp4", nil, nil), "--all")
 	// beam tv on and wait-tv for that TV, once; a DLNA TV has nothing to wake it
 	want := []string{"den|tv on", "den|wait-tv 45"}
@@ -100,7 +100,8 @@ func TestBroadcastToACastDevice(t *testing.T) {
 	host := contract.Loopback(t, castsim.CastPort, castsim.HTTPSPort, castsim.HTTPPort)
 	device := contract.NewSim(t, func() (contract.Simulator, error) { return castsim.Start(castsim.Options{Host: host}) })
 	f.Home = f.With("NO_PROXY="+device.Host(), "no_proxy="+device.Host())
-	f.configure(tvConfig{"living", "dlna " + f.tv.Host()}, tvConfig{"den", "androidtv " + device.Host() + " cast=yes"})
+	f.configure(tvConfig{"living", "dlna", f.tv.Host()}, tvConfig{"den", "androidtv", device.Host()})
+	f.ConfigTOML(f.read("config/beam/config.toml") + "cast = 'yes'\n")
 	f.ok("play", f.video("a.mp4", nil, nil), "--all")
 	tvs := f.groupStates(object{"living": "playing", "den": "playing"})
 	equal(t, []any{tvs["den"]["kind"], tvs["den"]["via"], tvs["den"]["mode"]}, []any{"androidtv", "chromecast", "direct"})

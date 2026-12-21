@@ -25,7 +25,7 @@ func TestInstallerWidgetStatus(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := contract.New(t)
-			h.Config(`touch "$HOME/ran"`)
+			h.ConfigTOML(`touch "$HOME/ran"`)
 			h.Stub("omarchy", `test "$*" = 'plugin list --json' || exit 99; printf '%s\n' '`+tc.body+`'`)
 			h.Beam("--widget-status").Want(tc.code, "", "")
 			if _, err := os.Stat(h.Path("ran")); !os.IsNotExist(err) {

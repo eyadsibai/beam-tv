@@ -40,7 +40,7 @@ func TestTheLabsRules(t *testing.T) {
 	t.Parallel()
 	lab, failed := &Network{checked: true}, &Network{}
 	config := func(text string) func(h *Home) *Home {
-		return func(h *Home) *Home { h.File("config/beam/config", text, 0o600); return h }
+		return func(h *Home) *Home { h.File("config/beam/config.toml", text, 0o600); return h }
 	}
 	env := func(kv string) func(h *Home) *Home { return func(h *Home) *Home { return h.With(kv) } }
 	stdin := func(text string) func(h *Home) *Home { return func(h *Home) *Home { return h.Input(text) } }
@@ -60,11 +60,15 @@ func TestTheLabsRules(t *testing.T) {
 		"link-local, groups after fe80": {nil, []string{"setup", "fe80:1::2"}},
 		"link-local, a kind before it":  {nil, []string{"-t", "lg:fe80:1::2", "status"}},
 		"link-local, written in full":   {nil, []string{"setup", "fe80:0:0:0:0:0:0:2"}},
-		"a TEST-NET TV":                 {config(`BEAM_TV_living="lg 192.0.2.10"` + "\n"), nil},
-		"a speaker":                     {config("BEAM_SONOS_arc=192.0.2.16\n"), nil},
+		"a TEST-NET TV":                 {config("[tv.living]\nkind = 'lg'\nhost = '192.0.2.10'\n"), nil},
+		"a speaker":                     {config("[speaker.arc]\nkind = 'sonos'\nhost = '192.0.2.16'\n"), nil},
 		"a TV in the environment":       {env("LGTV_HOST=192.0.2.10"), nil},
 		"stdin":                         {stdin("192.0.2.9\n"), nil},
-		"JSON":                          {config(`{"host": "192.0.2.9"}`), nil},
+		"JSON": {func(h *Home) *Home {
+			h.must(os.MkdirAll(h.Path("state/beam"), 0o700))
+			h.File("state/beam/test.json", `{"host": "192.0.2.9"}`, 0o600)
+			return h
+		}, nil},
 	} {
 		t.Run("taken in a lab: "+name, func(t *testing.T) {
 			t.Parallel()
@@ -127,14 +131,14 @@ func TestTheLabsRules(t *testing.T) {
 		"the search on, as 0":            {env("BEAM_NO_DISCOVERY=0"), nil},
 		"a .local name":                  {nil, []string{"setup", "tv.local"}},
 		"a .lan name":                    {nil, []string{"-t", "lg:tv.lan", "status"}},
-		"a name":                         {config(`BEAM_TV_living="lg tv"` + "\n"), nil},
-		"a TV in the config":             {config(`BEAM_TV_living="lg 10.0.0.5"` + "\n"), nil},
+		"a name":                         {config("[tv.living]\nkind = 'lg'\nhost = 'tv'\n"), nil},
+		"a TV in the config":             {config("[tv.living]\nkind = 'lg'\nhost = '10.0.0.5'\n"), nil},
 		"a proxy":                        {env("https_proxy=http://192.168.1.2:8080"), nil},
 		"stdin":                          {stdin("10.0.0.5\n"), nil},
 		"HOME":                           {env("HOME=" + outside), nil},
 		"a desktop":                      {env("WAYLAND_DISPLAY=wayland-1"), nil},
 		"the session bus":                {env("DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1/bus"), nil},
-		"a config that turns the switch": {config("BEAM_NO_DISCOVERY=\n"), nil},
+		"a config that turns the switch": {func(h *Home) *Home { h.File("config/beam/learned", "BEAM_NO_DISCOVERY=\n", 0o600); return h }, nil},
 	} {
 		t.Run("refused in a lab too: "+name, func(t *testing.T) {
 			t.Parallel()
@@ -157,8 +161,8 @@ func TestTheLabsRules_OnlyItsOwnRuns(t *testing.T) {
 		"an address":   func(h *Home) { h.Beam("setup", "192.0.2.50") },
 		"a link-local": func(h *Home) { h.Beam("setup", "fe80::1") },
 		"a config": func(h *Home) {
-			h.Config(`BEAM_TV_living="lg 192.0.2.10"`)
-			defer os.Remove(h.Path("config/beam/config"))
+			h.ConfigTOML("[tv.living]\nkind = 'lg'\nhost = '192.0.2.10'\n")
+			defer os.Remove(h.Path("config/beam/config.toml"))
 			h.Beam("status")
 		},
 	} {

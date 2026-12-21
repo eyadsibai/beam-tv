@@ -73,7 +73,7 @@ func lgTVHome(t *testing.T, pair bool) *contract.Home {
 	t.Helper()
 	lgPrepare(t)
 	h := NewHome(t)
-	h.Config("BEAM_TV=living", fmt.Sprintf("BEAM_TV_living='lg %s mac=%s'", LG, lgMAC))
+	h.ConfigTOML("default = 'living'\n[tv.living]\nmac = '" + (lgMAC) + "'\nkind = 'lg'\nhost = '" + (LG) + "'\n")
 	if pair {
 		// The original suite shared a home and its saved pairing key. Pair each
 		// independent home first, then reset the TV as the original setUp did.
@@ -185,7 +185,7 @@ func TestLG_SetupPairsOnceAndKeepsTheKeyPrivate(t *testing.T) {
 func TestLG_RefusedPairingSaysSo(t *testing.T) {
 	lgPrepare(t)
 	h := NewHome(t)
-	h.Config("BEAM_TV=tv", fmt.Sprintf("BEAM_TV_tv='lg %s'", LG))
+	h.ConfigTOML("default = 'tv'\n[tv.tv]\nkind = 'lg'\nhost = '" + (LG) + "'\n")
 	lgSet(t, lgFields{"pairing": "deny"})
 	lgFails(t, lgTV(h, "status"), "pairing refused: 403 User denied access")
 	if _, err := os.Stat(h.Path("config/beam/keys/tv.lg-client-key")); !os.IsNotExist(err) {

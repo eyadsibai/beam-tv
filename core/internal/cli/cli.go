@@ -30,7 +30,7 @@ import (
 )
 
 // commandWords contains every public command, so a command is never taken for a TV name.
-var commandWords = []string{"", "-h", "--help", "help", "version", "--version", "setup", "discover", "tvs", "speakers", "scenes",
+var commandWords = []string{"", "-h", "--help", "help", "version", "--version", "settings", "setup", "discover", "tvs", "speakers", "scenes",
 	"use", "link", "forget", "status", "tv", "on", "off", "apps", "sonos", "vol", "volume", "mute", "unmute",
 	"pipe", "remote", "app", "close", "input", "key", "notify", "open", "type", "gridtype", "shot", "peek",
 	"play", "pause", "stop", "ff", "rew", "pair", "cast", "seek", "videos", "library", "gui", "screen", "headless", "devmode", "wait-tv", "firewall",
@@ -427,12 +427,45 @@ func (b *beam) run(ctx context.Context, args []string) int {
 		fmt.Fprintln(b.stdout, "Beam "+version.Current())
 		return 0
 	}
+	if ownCommand(words) == "help" && config.LegacyPending() != nil {
+		return b.help()
+	}
+	// Help does not need the former settings. Preserve the kind-specific help
+	// when a native config is available; with only legacy settings use defaults.
+	if len(words) == 2 && config.LegacyPending() != nil {
+		if slices.Contains([]string{"-h", "--help", "help"}, words[1]) {
+			switch words[0] {
+			case "apps":
+				fmt.Fprint(b.stdout, appsHelp)
+				return 0
+			case "tv":
+				fmt.Fprint(b.stdout, tvHelpText)
+				return 0
+			case "cast":
+				return b.casterWords(ctx, words)
+			case "screen", "headless":
+				return b.screenCommand(ctx, words[1:])
+			case "wait-tv":
+				return b.waitTV(ctx, "", words[1:])
+			default:
+				if !isCommand(words[0]) && !isScene(words[0]) {
+					return b.help()
+				}
+			}
+		}
+		if words[0] == "cast" && words[1] == "quit" {
+			return b.casterWords(ctx, words)
+		}
+	}
 	if b.devmodeHelp(words) {
 		return 0
 	}
 	if len(words) == 2 && words[0] == "menu" && (words[1] == "--help" || words[1] == "-h") {
 		fmt.Fprintln(b.stdout, "usage: beam menu [install|remove|print]")
 		return 0
+	}
+	if len(words) == 1 && words[0] == "cast" && config.LegacyPending() != nil {
+		return b.casterWords(ctx, words)
 	}
 	if len(words) == 1 && words[0] == "--widget-status" {
 		return b.widgetStatus(ctx)
@@ -455,15 +488,18 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	if code, done := b.own(words); done { // the settings and the log (settings.go, logs.go)
 		return code
 	}
-	// Migrate the old layout before reading the validated settings snapshot. When no
-	// migration is needed, this path reads each file once and reports its own errors.
-	if config.NeedsMigration() {
-		if err := b.settingsReady(); err != nil {
-			return b.failed(err)
-		}
-	}
 	snapshot, err := config.ReadDispatchSettings()
 	if err != nil {
+		if ownCommand(words) == "help" {
+			return b.help()
+		}
+		// Upgrades and uninstalls update the menu even if migration is pending.
+		// With native settings, retain the usual TV and speaker validation.
+		var legacy config.LegacyConfig
+		if ownCommand(words) == "menu" && errors.As(err, &legacy) {
+			b.logAs = "beam"
+			return b.menu(words[1:])
+		}
 		return b.failed(err)
 	}
 	s := snapshot.Values
@@ -566,7 +602,7 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	if toolCmd && len(words) > 1 && words[1] == "cast" && (kind == "chromecast" || kind == "dlna") {
 		b.exportSnapshot(snapshot.Environment, tv)
 		if kind == "dlna" && os.Getenv("CAST_HOST") == "" && os.Getenv("BEAM_TV_HOST") == "" {
-			return b.die(fmt.Sprintf("set BEAM_TV_HOST=<tv ip> in %s (or run: beam setup)", config.ConfigFile()))
+			return b.die(fmt.Sprintf("set the TV's host in %s (or run: beam setup)", config.ConfigFile()))
 		}
 		return b.casterWords(ctx, words[1:])
 	}
@@ -679,8 +715,7 @@ func (c *command) dispatch(ctx context.Context, o op, rest []string, tv *config.
 		// The bash beam's function for this kind wanted an address first,
 		// then said what it didn't pass on to the tool
 		if c.drv.Info().Host == "" {
-			fmt.Fprintf(c.stderr, "beam: set BEAM_TV_HOST=<%s> in %s (or run: beam setup)\n",
-				or(v.noHost, "ip"), filepath.Join(config.ConfigDir(), "config"))
+			fmt.Fprintf(c.stderr, "beam: set the TV's host in %s (or run: beam setup)\n", config.ConfigFile())
 			return 1
 		}
 		if !v.wraps[verb] {
@@ -893,6 +928,9 @@ func (b *beam) export(tv *config.Dict) error {
 
 func (b *beam) exportSnapshot(environment *config.Dict, tv *config.Dict) {
 	for _, key := range environment.Keys() {
+		if key == "BEAM_NO_DISCOVERY" && os.Getenv(key) != "" && os.Getenv(key) != "0" {
+			continue
+		}
 		os.Setenv(key, environment.Value(key))
 	}
 	b.exportSelection(tv)

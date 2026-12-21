@@ -173,7 +173,7 @@ func defaultAnswers() map[string]any {
 	}
 }
 
-const config = "BEAM_TV=living\nBEAM_TV_living=\"lg 127.0.0.20\"\nBEAM_TV_bedroom=\"lg 127.0.0.30\"\n"
+const config = "default = 'living'\n[tv.living]\nkind = 'lg'\nhost = '127.0.0.20'\n[tv.bedroom]\nkind = 'lg'\nhost = '127.0.0.30'\n"
 
 type remote struct {
 	*contract.Home
@@ -190,7 +190,7 @@ func newRemote(t *testing.T) *remote {
 	t.Helper()
 	h := contract.New(t).With("BEAM_DEBUG=1")
 	h.ForbidTools("adb", "avahi-resolve", "cast", "cec-client", "dlna", "sonos", "soco", "tv-screen", "uv")
-	h.File("config/beam/config", config, 0o600)
+	h.File("config/beam/config.toml", config, 0o600)
 	must(t, os.MkdirAll(h.Path("stand-in"), 0o700))
 	transport := &http.Transport{DisableKeepAlives: true}
 	w := &remote{

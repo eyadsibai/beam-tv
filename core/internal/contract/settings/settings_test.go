@@ -21,29 +21,45 @@ import (
 func TestMain(m *testing.M) { contract.Main(m, nil) }
 
 const (
-	configFile  = "config/beam/config"
+	configFile  = "config/beam/config.toml"
 	learnedFile = "state/beam/learned"
 	logFile     = "state/beam/beam.log"
 	keys        = "config/beam/keys"
 )
 
 const usual = `# The TVs at home
-BEAM_TV=living
-BEAM_TV_living="lg 127.0.0.20 mac=aa:bb:cc:dd:ee:ff sonos=arc"   # the big one
+default = 'living'
+[tv.living]
+mac = 'aa:bb:cc:dd:ee:ff' # the big one
+speaker = 'arc'
+kind = 'lg'
+host = '127.0.0.20'
 
-export BEAM_TV_bedroom="androidtv 127.0.0.30 cast=abc-1"
-BEAM_TV_bed2='samsung 127.0.0.31'
-#BEAM_TV_attic="lg 127.0.0.99"
-BEAM_SONOS_arc=127.0.0.40
-BEAM_SPEAKER_den="heos 127.0.0.41 pid=5"
-DLNA_PORT=8765
+[tv.bedroom]
+cast = 'abc-1'
+kind = 'androidtv'
+host = '127.0.0.30'
+[tv.bed2]
+kind = 'samsung'
+host = '127.0.0.31'
+# [tv.attic]
+[speaker.arc]
+kind = 'sonos'
+host = '127.0.0.40'
+[speaker.den]
+pid = '5'
+kind = 'heos'
+host = '127.0.0.41'
+[cast]
+dlna_port = 8765
 `
+const bedroomTable = "[tv.bedroom]\ncast = 'abc-1'\nkind = 'androidtv'\nhost = '127.0.0.30'\n"
 
 const (
-	tvs = "* living         lg         127.0.0.20       mac=aa:bb:cc:dd:ee:ff  sonos=arc\n" +
+	tvs = "* living         lg         127.0.0.20       mac=aa:bb:cc:dd:ee:ff  speaker=arc\n" +
 		"  bedroom        androidtv  127.0.0.30       cast=abc-1\n" +
 		"  bed2           samsung    127.0.0.31\n"
-	tvsJSON = `[{"name": "living", "mac": "aa:bb:cc:dd:ee:ff", "sonos": "arc", "kind": "lg", "host": "127.0.0.20", ` +
+	tvsJSON = `[{"name": "living", "mac": "aa:bb:cc:dd:ee:ff", "speaker": "arc", "kind": "lg", "host": "127.0.0.20", ` +
 		`"current": true}, {"name": "bedroom", "cast": "abc-1", "kind": "androidtv", "host": "127.0.0.30", ` +
 		`"current": false}, {"name": "bed2", "kind": "samsung", "host": "127.0.0.31", "current": false}]` + "\n"
 	speakers     = "  arc            sonos      127.0.0.40\n  den            heos       127.0.0.41\n"

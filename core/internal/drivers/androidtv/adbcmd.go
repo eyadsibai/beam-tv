@@ -29,7 +29,7 @@ const adbHelp = `beam tv adb [status|setup|pair|connect|off]   network debugging
                                   (on the connection port, found by itself or asked for; without
                                   a terminal to ask, run beam tv adb connect <port> next)
   beam tv adb connect [port]      connect (5555 for Network debugging; Wireless debugging shows
-                                  its own port under "IP address & Port") and save adb=1
+                                  its own port under "IP address & Port") and save adb = true
   beam tv adb off                 stop using it for this TV (turn it off on the TV too)
 
 Optional. It adds screenshots (shot, peek), the installed apps, what's playing and where,

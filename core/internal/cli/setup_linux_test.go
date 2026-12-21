@@ -168,7 +168,7 @@ func TestAskNameNonASCII(t *testing.T) {
 		},
 		{
 			name:   "folded name colliding with saved TV asks overwrite without saying using when declined",
-			conf:   "BEAM_TV_kuche='lg 192.0.2.8'\n",
+			conf:   "[tv.kuche]\nkind = 'lg'\nhost = '192.0.2.8'\n",
 			input:  "Küche\nn\nliving\n",
 			want:   "living",
 			says:   []string{"you already have a TV named kuche (lg at 192.0.2.8). Replace it with this one? [y/N] "},
@@ -176,7 +176,7 @@ func TestAskNameNonASCII(t *testing.T) {
 		},
 		{
 			name:  "folded name replacing saved TV prints using after confirmation",
-			conf:  "BEAM_TV_kuche='lg 192.0.2.8'\n",
+			conf:  "[tv.kuche]\nkind = 'lg'\nhost = '192.0.2.8'\n",
 			input: "Küche\ny\n",
 			want:  "kuche",
 			says: []string{

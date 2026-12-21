@@ -20,7 +20,6 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 	beamruntime "github.com/eyadsibai/beam-tv/core/internal/shared/runtime"
 )
@@ -142,18 +141,25 @@ func (s Selection) ConfigText(link string) (string, error) {
 	if link != "" && (s.Speaker == nil || link != s.Speaker.Name) {
 		return "", errors.New("on a real TV the only speaker is the selected one")
 	}
-	line := "lg " + tv.Host
+	settings := config.NewDict()
+	settings.Set("BEAM_TV", tv.Name)
+	record := config.NewDict()
+	record.Set("kind", "lg")
+	record.Set("host", tv.Host)
 	if tv.MAC != "" {
-		line += " mac=" + tv.MAC
+		record.Set("mac", tv.MAC)
 	}
 	if link != "" {
-		line += " sonos=" + link
+		record.Set("speaker", link)
 	}
-	text := "BEAM_TV=" + tv.Name + "\nBEAM_TV_" + tv.Name + "=" + py.ShellQuote(line) + "\n"
+	settings.SetRecord(config.TVPrefix+tv.Name, record)
 	if s.Speaker != nil {
-		text += "BEAM_SONOS_" + s.Speaker.Name + "=" + py.ShellQuote(s.Speaker.Host) + "\n"
+		speaker := config.NewDict()
+		speaker.Set("kind", "sonos")
+		speaker.Set("host", s.Speaker.Host)
+		settings.SetRecord(config.SpeakerPrefix+s.Speaker.Name, speaker)
 	}
-	return text, nil
+	return config.EncodeSettings(settings)
 }
 
 // CopyRealConfig writes the selected LG's profile and nonempty pairing key,
@@ -189,7 +195,7 @@ func CopyRealConfig(dest, confDir, host, speaker string, includeDevmode bool, pr
 	if _, err = beamruntime.PrivateDir(filepath.Join(dest, "keys")); err != nil {
 		return Selection{}, err
 	}
-	configPath := filepath.Join(dest, "config")
+	configPath := filepath.Join(dest, "config.toml")
 	if err = writePrivate(configPath, []byte(text)); err != nil {
 		return Selection{}, err
 	}
@@ -268,7 +274,7 @@ func copyKey(path string, data []byte, stat fs.FileInfo) error {
 // ReadProfileFiles creates and registers the private scratch directory before
 // it reads either source settings file. The callback reads profile copies
 // only, never running the program in the actual home. It is removed on return.
-func ReadProfileFiles(parent, config, learned string, register func(string) error, read func(string) (Profiles, error)) (result Profiles, err error) {
+func ReadProfileFiles(parent, userConfig, learned string, register func(string) error, read func(string) (Profiles, error)) (result Profiles, err error) {
 	root, err := os.MkdirTemp(parent, "beam-e2e-profile-")
 	if err != nil {
 		return Profiles{}, err
@@ -277,12 +283,30 @@ func ReadProfileFiles(parent, config, learned string, register func(string) erro
 	if err = register(root); err != nil {
 		return Profiles{}, err
 	}
-	for _, file := range []struct{ src, dst string }{{config, "config/beam/config"}, {learned, "state/beam/learned"}} {
+	if userConfig != "" {
+		if err := config.LegacyPendingAt(userConfig); err != nil {
+			return Profiles{}, err
+		}
+	}
+	for _, file := range []struct{ src, dst string }{{userConfig, "config/beam/config.toml"}, {learned, "state/beam/learned"}} {
 		if file.src == "" {
 			continue
 		}
 		data, _, readErr := readRegular(file.src)
 		if errors.Is(readErr, fs.ErrNotExist) {
+			// A present but dangling source link is unreadable, not an
+			// empty profile. If the active config disappeared, check the
+			// conversion boundary again before using learned settings alone.
+			if _, statErr := os.Lstat(file.src); statErr == nil {
+				return Profiles{}, readErr
+			} else if !errors.Is(statErr, fs.ErrNotExist) {
+				return Profiles{}, statErr
+			}
+			if file.src == userConfig {
+				if err := config.LegacyPendingAt(userConfig); err != nil {
+					return Profiles{}, err
+				}
+			}
 			continue
 		}
 		if readErr != nil {

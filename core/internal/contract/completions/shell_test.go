@@ -15,19 +15,40 @@ import (
 
 // test_completions.py's configuration, with its original hosts on loopback
 // so no real TV, speaker or library can be reached.
-const plain = `BEAM_TV=bedroom
-BEAM_TV_living_room="lg 127.0.0.20 mac=aa:bb:cc:dd:ee:ff sonos=arc"
-export BEAM_TV_bedroom="android 127.0.0.31"
-BEAM_TV_box="other 127.0.0.40"
-BEAM_TV_kitchen="chromecast 127.0.0.45"
-BEAM_TV_desk="hdmi auto"
-BEAM_SONOS_arc=127.0.0.50
-BEAM_SPEAKER_den="heos 127.0.0.51"
-BEAM_LIBRARY_home="jellyfin http://127.0.0.70:8096 user=u1"
-BEAM_LIBRARY_old=""   # switched off: beam library ignores it, so completion does too
+const plain = `default = "bedroom"
+[tv.living_room]
+kind = "lg"
+host = "127.0.0.20"
+mac = "aa:bb:cc:dd:ee:ff"
+speaker = "arc"
+[tv.bedroom]
+kind = "android"
+host = "127.0.0.31"
+[tv.box]
+kind = "other"
+host = "127.0.0.40"
+[tv.kitchen]
+kind = "chromecast"
+host = "127.0.0.45"
+[tv.desk]
+kind = "hdmi"
+host = "auto"
+[speaker.arc]
+kind = "sonos"
+host = "127.0.0.50"
+[speaker.den]
+kind = "heos"
+host = "127.0.0.51"
+[library.home]
+kind = "jellyfin"
+url = "http://127.0.0.70:8096"
+user = "u1"
+# library.old is switched off, so completion ignores it.
+[library.old]
+kind = "jellyfin"
 `
 const learned = "BEAM_TV_office=\"tizen 127.0.0.60\"\nexport BEAM_LIBRARY_plex=\"plex http://127.0.0.71:32400\"\n"
-const nonplain = `echo "* ran      lg"; touch "$HOME/ran"` + "\n"
+const nonplain = "# echo \"* ran      lg\"; touch \"$HOME/ran\"\n"
 
 var (
 	tvs        = words("living_room bedroom box kitchen desk office")
@@ -47,14 +68,14 @@ func newShellHome(t *testing.T) *shellHome {
 	for _, dir := range []string{"config/beam/scenes", "state/beam", "videos", "cwd"} {
 		must(t, os.MkdirAll(h.Path(dir), 0o700))
 	}
-	h.File("config/beam/config", plain, 0o600)
+	h.File("config/beam/config.toml", plain, 0o600)
 	h.File("state/beam/learned", learned, 0o600)
 	h.File("config/beam/scenes/movie night", "tv on\n", 0o600)
 	h.File("config/beam/scenes/morning", "tv on\n", 0o600)
 	h.File("videos/movie.mkv", "", 0o600)
 	h.File("videos/status", "", 0o600)
 	subs := helpSets(t, h)
-	h.File("config/beam/config", plain+nonplain, 0o600)
+	h.File("config/beam/config.toml", plain+nonplain, 0o600)
 	log := h.Path("state/beam/beam.log")
 	before := ifPresent(t, log)
 	t.Cleanup(func() {
@@ -152,6 +173,8 @@ func checkShell(t *testing.T, h *shellHome, c complete) {
 		subset(t, tool, c(tool+" "), h.subs[tool])
 	}
 	matches(t, c, "beam --ver", "--version")
+	matches(t, c, "beam settings ", "migrate")
+	matches(t, c, "beam settings migrate --", "--print")
 	exact(t, "beam -t", c("beam -t "), tvs)
 	exact(t, "beam --tv", c("beam --tv "), tvs)
 	matches(t, c, "beam link ", "arc den none")
@@ -347,4 +370,19 @@ exec zsh -f "$ZSH_CAPTURE" "$ZSH_COMPLETIONS" "$1"`)
 	}
 	checkShell(t, h, c)
 	subset(t, "beam mov", c("beam mov"), set{`movie\ night`: true})
+}
+
+func TestInvalidTOMLDoesNotRunOrComplete(t *testing.T) {
+	t.Parallel()
+	h := contract.New(t)
+	h.ConfigTOML("default = 'desk'\n[tv.desk]\nkind = 'cec'\nhost = 'auto'\n" + `touch "$HOME/ran"` + "\n")
+	for _, list := range []string{"tvs", "speakers", "libraries"} {
+		h.Beam("--complete", list).Want(1, "", "")
+	}
+	if _, err := os.Stat(h.Path("ran")); !os.IsNotExist(err) {
+		t.Errorf("a completion ran the config: %v", err)
+	}
+	if _, err := os.Stat(h.Path("state/beam/beam.log")); !os.IsNotExist(err) {
+		t.Errorf("a completion logged: %v", err)
+	}
 }

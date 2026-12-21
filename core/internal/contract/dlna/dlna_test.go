@@ -289,11 +289,11 @@ func (r *renderer) took(t *testing.T, want ...string) {
 func newHome(t *testing.T, host string) *contract.Home {
 	t.Helper()
 	h := contract.New(t)
-	line := "dlna"
+	text := "default = 'box'\n[tv.box]\nkind = 'dlna'\n"
 	if host != "" {
-		line += " " + host
+		text += "host = " + contract.TOMLString(host) + "\n"
 	}
-	h.Config("BEAM_TV=box", `BEAM_TV_box="`+line+`"`)
+	h.ConfigTOML(text)
 	return h
 }
 
