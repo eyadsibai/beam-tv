@@ -55,6 +55,22 @@ func TestWordsWhatStartsNoService(t *testing.T) {
 	f.ok("quit")
 }
 
+func TestEmptyQueueControlsReportNothingPlaying(t *testing.T) {
+	f := newFixture(t)
+	const why = "cast: nothing is playing\n"
+	f.Beam("seek", "10").Want(1, "", why)
+	f.cast("next").Want(1, "", why)
+	f.cast("pause").Want(1, "", why)
+	f.Beam("-t", "living", "tv", "cast", "pause").Want(1, "", why)
+}
+
+func TestSeekAcceptsMinutesAndSeconds(t *testing.T) {
+	f := newFixture(t)
+	f.play(f.video("a.mp4", nil, nil))
+	f.Beam("seek", "0:30").Want(0, "", "")
+	f.until(object{"state": "playing", "position": func(v any) bool { return num(v) >= 30 }})
+}
+
 func TestWordsUnknownCommands(t *testing.T) {
 	f := wordsFixture(t)
 	f.fails("unknown command 'dance'; see: cast --help", "dance")
@@ -124,7 +140,7 @@ func TestThroughBeamFileAndCommands(t *testing.T) {
 func TestThroughBeamCommandWinsOverFile(t *testing.T) {
 	f := newFixture(t)
 	f.File("next", "not a video", 0o600)
-	f.beamCast("next").Want(0, "", "")
+	f.beamCast("next").Want(1, "", "cast: nothing is playing\n")
 	equal(t, f.status()["queue"], []any{})
 	f.beamCast("./next").Want(0, "", "")
 	f.until(object{"state": "playing", "title": "next"})
@@ -189,14 +205,14 @@ func TestPlayerSeek(t *testing.T) {
 	for _, row := range []struct {
 		to string
 		at int
-	}{{"100", 100}, {"+30", 130}, {"-100", 30}, {"-500", 0}, {"0:02:30", 150}, {"9:59:59", 597}} {
+	}{{"100", 100}, {"+30", 130}, {"-100", 30}, {"-500", 0}, {"0:02:30", 150}, {"1:30", 90}, {"9:59:59", 597}} {
 		f.ok("seek", row.to)
 		here, tv := f.status()["position"], f.tv.State().Position
 		if !inRange(here, row.at, row.at+20) || !inRange(tv, row.at, row.at+20) {
 			t.Errorf("seek %s: position %v TV %v", row.to, here, tv)
 		}
 	}
-	for _, word := range []string{"later", "1:30"} {
+	for _, word := range []string{"later", "1:x"} {
 		f.fails("can't read '"+word+"' as a time", "seek", word)
 	}
 	f.ok("stop")

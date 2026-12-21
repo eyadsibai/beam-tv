@@ -512,6 +512,7 @@ func wakeForYoutube(ctx context.Context, c tvConf, host string, say func(string)
 			return err
 		}
 		if on {
+			c.noteWake()
 			return ctx.Err()
 		}
 	}

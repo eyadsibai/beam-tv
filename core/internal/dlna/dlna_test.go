@@ -189,3 +189,16 @@ func TestSecsNeverWraps(t *testing.T) {
 		t.Errorf("hours that fit are read as they are: %d", got)
 	}
 }
+
+func TestCastSecondsAcceptsMinutesAndSeconds(t *testing.T) {
+	for in, want := range map[string]int64{"0:30": 30, "125:05": 7505, " 1:23.7 ": 83, "99999999999999999999:59": 1<<63 - 1} {
+		if got, ok := Seconds(in); !ok || got != want {
+			t.Errorf("Seconds(%q) = %d %v, want %d", in, got, ok, want)
+		}
+	}
+	for _, in := range []string{"1:0", "1:60", "1:05.", "-1:05"} {
+		if _, ok := Seconds(in); ok {
+			t.Errorf("Seconds(%q) accepted an invalid time", in)
+		}
+	}
+}

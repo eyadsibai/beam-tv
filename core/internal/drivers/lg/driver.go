@@ -273,16 +273,14 @@ func (s *session) volume(wait time.Duration) (device.Volume, error) {
 
 // SetVolume sets the level, or steps it up or down one.
 func (s *session) SetVolume(ctx context.Context, c device.VolumeChange) error {
-	var err error
 	switch {
 	case c.Step > 0:
-		_, err = s.call("ssap://audio/volumeUp", nil)
+		return s.audioWrite(ctx, "ssap://audio/volumeUp", nil, nil)
 	case c.Step < 0:
-		_, err = s.call("ssap://audio/volumeDown", nil)
+		return s.audioWrite(ctx, "ssap://audio/volumeDown", nil, nil)
 	default:
-		_, err = s.call("ssap://audio/setVolume", map[string]any{"volume": max(0, min(100, c.To))})
+		return s.audioWrite(ctx, "ssap://audio/setVolume", map[string]any{"volume": max(0, min(100, c.To))}, nil)
 	}
-	return err
 }
 
 // muteConfirm is how long Mute waits for the TV to say it took the change; lockWait how
@@ -295,7 +293,7 @@ var ErrUnconfirmed = errors.New("sent; the TV hasn't confirmed it yet")
 
 // Mute mutes or unmutes. A TV answers setMute before it has taken the change, so a mute
 // and an unmute straight after it could land in the wrong order and leave it muted
-// (#132). So Mute sends it once (a second ask could land after the next command) and
+// (#132). So Mute sends it once accepted (a second accepted ask could land after the next command) and
 // reads the state back, each read up to a second, until the TV reports the change or
 // muteConfirm is up; and takes turns with other beam processes (lg-<host>.lock), where
 // the last one asked wins: one that finds a later request
@@ -318,7 +316,13 @@ func (s *session) Mute(ctx context.Context, on bool) error {
 	if config.AskedSince(want, n) {
 		return nil
 	}
-	if _, err := s.call("ssap://audio/setMute", map[string]any{"mute": on}); err != nil {
+	err = s.audioWrite(ctx, "ssap://audio/setMute", map[string]any{"mute": on}, func() bool {
+		return config.AskedSince(want, n)
+	})
+	if errors.Is(err, errAudioSuperseded) {
+		return nil
+	}
+	if err != nil {
 		return err
 	}
 	// Sent: while this was the last one asked, the TV ends as it said, so a command that

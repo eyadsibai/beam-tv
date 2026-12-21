@@ -105,7 +105,7 @@ func TestDispatchRefusals(t *testing.T) {
 		{[]string{"pleh"}, unknown},
 		{[]string{"living", "pleh"}, unknown},
 		{[]string{"cast"}, "usage: beam cast <file|dir|url>... | --library <id>...  or  beam cast pause|next|status|...  (beam cast --help)"},
-		{[]string{"seek"}, "usage: beam seek <secs|H:MM:SS>"},
+		{[]string{"seek"}, "usage: beam seek <secs|M:SS|H:MM:SS>"},
 		{[]string{"menu", "add"}, "usage: beam menu [install|remove]"},
 		{[]string{"key", "up"}, "box is set up for casting only (kind dlna): beam cast, vol, mute work; 'key' doesn't"},
 		{[]string{"devmode", "status"}, "devmode is for LG webOS TVs only"},
