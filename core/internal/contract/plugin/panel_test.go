@@ -199,11 +199,18 @@ func TestTidy_QMLLint(t *testing.T) {
 	if ctx.Err() != nil || err != nil && !errors.As(err, &exit) {
 		t.Fatalf("qmllint: %v", err)
 	}
+	// qmllint exits 1 when it has warnings: any other exit, or one with no warning said, is a
+	// failed run, not a clean one
+	said := false
 	// These are outer IDs/model roles in QML delegates and Omarchy's untyped Style/bar members.
 	for _, line := range strings.Split(string(out), "\n") {
+		said = said || strings.HasPrefix(line, "Warning") || strings.HasPrefix(line, "Error")
 		if (strings.HasPrefix(line, "Warning") || strings.HasPrefix(line, "Error")) && !strings.HasSuffix(line, "[unqualified]") && !strings.HasSuffix(line, "[missing-property]") {
 			t.Error(line)
 		}
+	}
+	if err != nil && (exit.ExitCode() != 1 || !said) {
+		t.Fatalf("qmllint: %v, with no warning to say why:\n%s", err, out)
 	}
 }
 

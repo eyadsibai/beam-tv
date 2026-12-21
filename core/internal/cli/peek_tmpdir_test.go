@@ -156,8 +156,13 @@ func TestPeekSocketPathLimit(t *testing.T) {
 			t.Errorf("a path of %d bytes: fits %v, want %v", n, got, fits)
 		}
 	}
-	// The longest that fits can be listened on
-	dir := t.TempDir()
+	// The longest that fits can be listened on. In /tmp, not TMPDIR: a long TMPDIR, which peek
+	// works with, would leave no room for the test's path
+	dir, err := os.MkdirTemp("/tmp", "beam-sock-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
 	if len(dir)+2 > limit-1 {
 		t.Fatalf("the temporary folder is too long: %q", dir)
 	}
