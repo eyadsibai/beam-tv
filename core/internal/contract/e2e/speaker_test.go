@@ -460,7 +460,7 @@ func TestSpeakerJourneyBarVolume(t *testing.T) {
 			"readonly property bool hasSonos: !!sonos.host",
 			"readonly property var _reportedVolume: hasSonos ? sonos.volume : tv.volume",
 			"readonly property bool volumeReachable: hasSonos ? sonosReachable : tvOn",
-			`onTriggered: root.runVolume(["vol", String(root._volume)])`,
+			`onTriggered: root.runVolume(["vol", String(root._volume)], root._volumeFor)`, // to the TV it was set for
 			`runVolume([muted ? "mute" : "unmute"])`,
 		} {
 			contains(t, string(service), line)

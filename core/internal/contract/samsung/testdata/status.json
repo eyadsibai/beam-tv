@@ -37,6 +37,7 @@
       "speaker": "",
       "sonos": "",
       "current": true,
+      "default": true,
       "sleep_at": null,
       "sleep_in": null
     }
