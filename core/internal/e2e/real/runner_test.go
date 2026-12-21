@@ -52,6 +52,7 @@ func TestMain(m *testing.M) {
 	if filepath.Base(os.Args[0]) == signalChildName {
 		os.Exit(signalFixtureChild())
 	}
+	os.Setenv("BEAM_NO_DISCOVERY", "1")
 	// The simulator journeys wait less than a real TV needs: CI runs them
 	// all, twice, under -race, in the e2e job's 15 minutes. The fixture
 	// tests keep their own clock. TestRealRunWaits checks the real ones.

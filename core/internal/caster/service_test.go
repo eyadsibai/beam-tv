@@ -72,6 +72,7 @@ func TestMain(m *testing.M) {
 	if os.Getenv("BEAM_TEST_PROXIED") == "" { // TestAProxyFromTheEnvironment's, which has one
 		proxyOf = func(*http.Request) (*url.URL, error) { return nil, nil } // not the developer's
 	}
+	os.Setenv("BEAM_NO_DISCOVERY", "1")
 	os.Exit(offTheNetwork(m.Run))
 }
 

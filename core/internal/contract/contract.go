@@ -77,6 +77,10 @@ func main(m *testing.M, programs Programs, external bool) {
 		watch(os.Args[1], os.Stdin)
 		os.Exit(0)
 	}
+	if err := os.Setenv("BEAM_NO_DISCOVERY", "1"); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
 	if external {
 		if os.Getenv("BEAM_LIVINGROOM") != "1" {
 			flag.Parse()

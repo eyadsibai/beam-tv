@@ -60,7 +60,7 @@
       # subtitles) without ffplay's GUI libraries. yt-dlp is optional and found on the user's PATH.
       package = { lib, stdenvNoCC, makeBinaryWrapper, bashInteractive, jq, ffmpeg-headless, gitMinimal, nodejs, fish, zsh
                 , coreutils, iproute2, openssl, procps, util-linux, beam-core
-                , go, dbus }:
+                , go, dbus, glibc ? null }:
         stdenvNoCC.mkDerivation {
           pname = "beam-tv";
           inherit version;
@@ -128,7 +128,7 @@
               [ "$t" = beam ] || ln -s beam $lib/bin/$t
               makeWrapper "$lib/bin/$t" "$out/bin/$t" \
                 --prefix PATH : $out/bin:${lib.makeBinPath [ ffmpeg-headless ]} \
-                --suffix PATH : ${lib.makeBinPath [ coreutils ]}
+                --suffix PATH : ${lib.makeBinPath ([ coreutils ] ++ lib.optionals stdenvNoCC.hostPlatform.isLinux [ glibc.getent ])}
             done
 
             # Tab completion (bash-completion loads a file per command, so each links to beam's)
@@ -158,6 +158,18 @@
             ''}
 
             runHook postInstall
+          '';
+
+          doInstallCheck = stdenvNoCC.hostPlatform.isLinux;
+          installCheckPhase = lib.optionalString stdenvNoCC.hostPlatform.isLinux ''
+            runHook preInstallCheck
+            test -x ${glibc.getent}/bin/getent || { echo "glibc getent executable is missing" >&2; exit 1; }
+            # makeBinaryWrapper embeds the actual suffix in the executable.
+            grep -aFq ${glibc.getent}/bin "$out/bin/beam" || { echo "getent is missing from Beam wrapper PATH" >&2; exit 1; }
+            # Check the packaged executable can run in the sandbox. AI_ADDRCONFIG
+            # makes ahostsv4 fail on a network with only loopback.
+            ${glibc.getent}/bin/getent --version >/dev/null
+            runHook postInstallCheck
           '';
 
           meta = {
