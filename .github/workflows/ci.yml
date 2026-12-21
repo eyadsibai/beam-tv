@@ -44,6 +44,7 @@ jobs:
       full: ${{ steps.plan.outputs.full }}
       pkg: ${{ steps.plan.outputs.pkg }}
       twice: ${{ steps.plan.outputs.twice }}
+      arm: ${{ steps.plan.outputs.arm }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -250,13 +251,14 @@ jobs:
           for n in 1 2; do echo "::group::fixed-port run $n"; cat "$RUNNER_TEMP/fixed-run$n.log"; echo "::endgroup::"; done
           exit "$status"
 
-  # The check branch protection requires: Linux's checks, Go tests and release-artifact contract
-  # tests passed. A failed or cancelled one fails it, and so does a skipped one, unless the
-  # plan skipped it. A draft runs no contract suites, so its test goes by another name and
-  # passes, as its macos does (below): marking it ready starts a new run, whose test is the one
-  # that counts, and the required test waits for it.
+  # The check branch protection requires: Linux's checks, Go tests (on go.mod's minimum Go too),
+  # release-artifact contract tests and, when planned, the release's arm64 run passed. A failed
+  # or cancelled one fails it, and so does a skipped one, unless the plan skipped it. A draft runs
+  # no contract suites, so its test goes by another name and passes, as its macos does (below):
+  # marking it ready starts a new run, whose test is the one that counts, and the required test
+  # waits for it.
   test:
-    needs: [plan, checks, go, contract-go, contract-one-loopback, e2e, distros]
+    needs: [plan, checks, go, go-minimum, contract-go, contract-one-loopback, e2e, distros, release-arm64]
     name: ${{ github.event.pull_request.draft && 'test (the contract suites run once this is ready for review)' || 'test' }}
     if: always()
     runs-on: ubuntu-latest
@@ -272,11 +274,15 @@ jobs:
           DRAFT: ${{ needs.plan.outputs.draft }}
           EVENT_DRAFT: ${{ github.event.pull_request.draft }}
           GO: ${{ needs.go.result }}
+          MINIMUM: ${{ needs.go-minimum.result }}
           CONTRACT: ${{ needs.contract-go.result }}
           LOOPBACK: ${{ needs.contract-one-loopback.result }}
+          ARM_RELEASE: ${{ needs.release-arm64.result }}
+          ARM: ${{ needs.plan.outputs.arm }}
         run: |
-          echo "plan, checks: $ALWAYS; go: $GO, contract-one-loopback: $LOOPBACK (planned: $CODE);" \
-            "contract-go: $CONTRACT, e2e: $END_TO_END (planned: $FULL); distros: $DISTROS (planned: $PKG)"
+          echo "plan, checks: $ALWAYS; go: $GO, go-minimum: $MINIMUM, contract-one-loopback: $LOOPBACK (planned: $CODE);" \
+            "contract-go: $CONTRACT, e2e: $END_TO_END (planned: $FULL); distros: $DISTROS (planned: $PKG);" \
+            "release-arm64: $ARM_RELEASE (planned: $ARM)"
           for r in $ALWAYS; do [ "$r" = success ] || exit 1; done
           case $DRAFT in
             true) [ "$EVENT_DRAFT" = true ] || exit 1
@@ -284,7 +290,7 @@ jobs:
             false) ;;
             *) exit 1 ;;
           esac
-          for pair in "$GO:$CODE" "$LOOPBACK:$CODE" "$CONTRACT:$FULL" "$END_TO_END:$FULL" "$DISTROS:$PKG"; do
+          for pair in "$GO:$CODE" "$MINIMUM:$CODE" "$LOOPBACK:$CODE" "$CONTRACT:$FULL" "$END_TO_END:$FULL" "$DISTROS:$PKG" "$ARM_RELEASE:$ARM"; do
             case ${pair#*:} in true) want=success ;; false) want=skipped ;; *) exit 1 ;; esac
             [ "${pair%%:*}" = "$want" ] || exit 1
           done
@@ -389,6 +395,31 @@ jobs:
           done
           ls -l ../dist
 
+  # go.mod's go line is the oldest Go that builds Beam: build and vet with exactly that release,
+  # tests and macOS code included, so a call into a newer standard library fails the pull request
+  # instead of main (#610). GOTOOLCHAIN, with no +auto, fetches it and never moves up from it;
+  # internal/ci keeps it equal to go.mod's.
+  go-minimum:
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.outputs.code != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.5'
+          cache: false
+      - name: Build and vet with go.mod's minimum Go
+        working-directory: core
+        env:
+          GOTOOLCHAIN: go1.24.0
+        run: |
+          test "$(go env GOVERSION)" = go1.24.0
+          go build ./...
+          go vet ./...
+          GOOS=darwin go vet ./...
+
   # macOS has one loopback address, so a test with two simulators must skip there. Most pull
   # requests run no Mac jobs (only those that change something of theirs): this finds such a test
   # first, the Go beam alone. A job of its own beside go, the longest, so it adds no time
@@ -435,6 +466,61 @@ jobs:
       - name: Contract tests in Go, with one loopback address, as on a Mac
         working-directory: core
         run: BEAM_CONTRACT_STRICT=1 BEAM_TEST_OWN_NETWORK=1 BEAM_TEST_ONE_LOOPBACK=1 go test -timeout 30m ./internal/contract/...
+
+  # The release's arm64 build and sealed contract run (release.yml, its linux job), so a tag isn't
+  # the first to test it (#610): the same steps, on the same runner. Nightly, and on a pull request
+  # that changes the release workflow or this one (.github/ci-plan.sh); not on ordinary pull
+  # requests, as arm64 runners are few, nor on a tag push, as the release runs its own.
+  release-arm64:
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.outputs.arm != 'false' }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    env:
+      ARCH: arm64
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.5'
+          cache: false
+      - name: Prepare sealed native contract tools
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          sudo sysctl -w net.ipv4.ip_local_reserved_ports=47984,47989,47990,48010
+          .github/apt-install.sh --no-install-recommends dbus-daemon ffmpeg fish zsh iproute2 jq openssl lsof
+      - name: Build, test and smoke-test the release binary
+        env:
+          TAG: v0.0.0-ci
+        run: |
+          # A manual rerun of an older tag uses that tag's layout and asset name.
+          if [ -d core/cmd/beam ]; then
+            program=beam
+          elif [ -d core/cmd/beam-core ]; then
+            program=beam-core
+          else
+            echo "no Beam command in the checked-out tag" >&2
+            exit 1
+          fi
+          mkdir dist
+          (cd core && CGO_ENABLED=0 GOOS=linux GOARCH=$ARCH go build -trimpath \
+            -ldflags="-s -w -X github.com/eyadsibai/beam-tv/core/internal/version.release=$TAG" \
+            -o "../dist/$program-linux-$ARCH" "./cmd/$program")
+          if [ "$program" = beam ]; then
+            stage=$(mktemp -d "$RUNNER_TEMP/beam-release.XXXXXX")
+            trap 'rm -rf -- "$stage"' EXIT
+            bash packaging/aur/install-files.sh "$stage" "$PWD/dist/$program-linux-$ARCH" beam-tv-bin
+            testbin="$stage/usr/lib/beam-tv/bin/beam"
+            cmp "$testbin" "dist/$program-linux-$ARCH"
+            BEAM_BIN="$testbin" BEAM_CONTRACT_STRICT=1 BEAM_TEST_OWN_NETWORK=1 \
+              go -C core test -timeout 25m -count=1 -v ./internal/contract/...
+            bash packaging/aur/check-files.sh "$stage"
+            cmp "$testbin" "dist/$program-linux-$ARCH"
+          else
+            # The historical beam-core has its own invocation name.
+            ln -s "$PWD/dist/$program-linux-$ARCH" "$RUNNER_TEMP/beam-core"
+            "$RUNNER_TEMP/beam-core" --help
+          fi
 
   # Mirrors docs/install.md, "Ubuntu, Debian, Fedora": scripts/distro-check runs that
   # section's own commands, unchanged but for cloning this checkout, as a new user with sudo
