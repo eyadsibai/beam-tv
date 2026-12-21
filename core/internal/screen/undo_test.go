@@ -1440,11 +1440,22 @@ func (l *lets) Write(b []byte) (int, error) {
 	return l.Buffer.Write(b)
 }
 
+// The lock loop checks Done after finding the lock held. Use that event to
+// release the second lock, since the second wait deliberately prints nothing.
+type lockWaitContext struct {
+	context.Context
+	waiting func()
+}
+
+func (c lockWaitContext) Done() <-chan struct{} {
+	c.waiting()
+	return c.Context.Done()
+}
+
 // A command that waits its turn twice (for the desktop's part, then for Moonlight) says so once.
 func TestItWaitsTwice(t *testing.T) {
 	_, s, _ := newWorld(t)
 	one := again(s)
-	one.hurry = 0.01 // it's said after 20 ms
 	out := &lets{}
 	one.Err = out
 	for i := range 2 {
@@ -1456,13 +1467,22 @@ func TestItWaitsTwice(t *testing.T) {
 			t.Fatal(err)
 		}
 		letGo := sync.OnceFunc(func() { dir.Close() })
+		t.Cleanup(letGo)
 		out.then = letGo
+		var ctx context.Context = context.Background()
+		waited := false
 		if i == 1 {
-			time.AfterFunc(200*time.Millisecond, letGo)
+			ctx = lockWaitContext{Context: ctx, waiting: func() {
+				waited = true
+				letGo()
+			}}
 		}
 		did := false
-		if err := one.locked(context.Background(), func(func()) error { did = true; return nil }); err != nil || !did {
+		if err := one.locked(ctx, func(func()) error { did = true; return nil }); err != nil || !did {
 			t.Errorf("turn %d: %v", i+1, err)
+		}
+		if i == 1 && !waited {
+			t.Error("the second lock was never waited for")
 		}
 	}
 	if out.String() != "tv-screen: waiting for another beam screen command to finish\n" {
