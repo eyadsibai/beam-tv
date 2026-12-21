@@ -264,13 +264,7 @@ func (f *changed) edit(key, value string, remove bool) {
 		_, err = parseTOML(f.path, text)
 	}
 	if err != nil {
-		label := key
-		if spec, ok := specFor(key); ok {
-			label = spec.field
-			if spec.table != "" {
-				label = spec.table + "." + spec.field
-			}
-		}
+		label := tomlSettingLabel(key)
 		f.editErr = Unsafe{Path: f.path, Why: "cannot safely edit " + label, Setting: label}
 		return
 	}

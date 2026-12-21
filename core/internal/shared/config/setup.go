@@ -238,7 +238,8 @@ func (f fileBefore) restore(tv string, use bool) error {
 		return f.restoreTOML(tv, use, text, mode)
 	}
 	if _, why := firstNotPlain(text, map[string]string{}); why != "" {
-		return Unsafe{Path: f.path, Why: "something else changed it meanwhile; take " + TVPrefix + tv + " out yourself", Setting: TVPrefix + tv}
+		label := tomlSettingLabel(TVPrefix + tv)
+		return Unsafe{Path: f.path, Why: "something else changed it meanwhile; take " + label + " out yourself", Setting: label}
 	}
 	keys := []string{TVPrefix + tv}
 	if use && ParseSettings(text).Value("BEAM_TV") == tv { // else another command has picked one since
@@ -307,7 +308,8 @@ func (f fileBefore) restoreTOML(tv string, use bool, text string, mode fs.FileMo
 	}
 	current, err := parseTOML(f.path, text)
 	if err != nil {
-		return Unsafe{Path: f.path, Why: "something else changed it meanwhile; take " + TVPrefix + tv + " out yourself", Setting: TVPrefix + tv}
+		label := tomlSettingLabel(TVPrefix + tv)
+		return Unsafe{Path: f.path, Why: "something else changed it meanwhile; take " + label + " out yourself", Setting: label}
 	}
 	key := TVPrefix + tv
 	parent := []string{"tv", tv}

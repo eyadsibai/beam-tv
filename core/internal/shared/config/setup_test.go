@@ -172,16 +172,29 @@ func speaker(t *testing.T) {
 
 // Only a shell reads it now, and something else has changed it too: it's left, and said.
 func TestRestoreLeavesWhatItCantTell(t *testing.T) {
-	sandbox(t)
-	write(t, ConfigFile(), "[environment]\nA = '1'\n")
-	before, err := Remember("den")
-	if err != nil {
-		t.Fatal(err)
-	}
-	now := "if true; then A=2; fi\n[tv.den]\nkind = 'lg'\nhost = '192.0.2.9'\n"
-	write(t, ConfigFile(), now)
-	if err := before.Restore(); !errors.As(err, new(Unsafe)) || !strings.Contains(err.Error(), "BEAM_TV_den") || read(t, ConfigFile()) != now {
-		t.Errorf("%v\n%s", err, read(t, ConfigFile()))
+	for _, target := range []struct {
+		name string
+		path func() string
+		now  string
+	}{
+		{"native", ConfigFile, "if true; then A=2; fi\n[tv.den]\nkind = 'lg'\nhost = '192.0.2.9'\n"},
+		{"learned", LearnedFile, "if true; then A=2; fi\nBEAM_TV_den='lg 192.0.2.9'\n"},
+	} {
+		t.Run(target.name, func(t *testing.T) {
+			sandbox(t)
+			write(t, ConfigFile(), "[environment]\nA = '1'\n")
+			write(t, LearnedFile(), "A=1\n")
+			before, err := Remember("den")
+			if err != nil {
+				t.Fatal(err)
+			}
+			write(t, target.path(), target.now)
+			err = before.Restore()
+			var unsafe Unsafe
+			if !errors.As(err, &unsafe) || unsafe.Why != "something else changed it meanwhile; take tv.den out yourself" || unsafe.ForLog() != "something else changed it meanwhile; take a setting out yourself" || read(t, target.path()) != target.now {
+				t.Errorf("%v\n%s", err, read(t, target.path()))
+			}
+		})
 	}
 }
 

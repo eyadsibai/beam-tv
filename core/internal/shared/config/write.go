@@ -187,7 +187,8 @@ func (c *change) saveTV(name string, tv *Dict) error {
 	}
 	next, err := checkedTOMLRecord(f.tomlText, []string{"tv", name}, old, desired, false)
 	if err != nil {
-		return Unsafe{Path: f.path, Why: "cannot safely edit " + key, Setting: key}
+		label := tomlSettingLabel(key)
+		return Unsafe{Path: f.path, Why: "cannot safely edit " + label, Setting: label}
 	}
 	f.tomlText = next
 	f.dirty = next != f.old

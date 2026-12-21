@@ -214,6 +214,20 @@ func namedPath(key string) ([]string, bool) {
 	return nil, false
 }
 
+// tomlSettingLabel names a compatibility key in the user-facing TOML format.
+func tomlSettingLabel(key string) string {
+	if parent, ok := namedPath(key); ok {
+		return pathText(parent)
+	}
+	if spec, ok := specFor(key); ok {
+		if spec.table != "" {
+			return spec.table + "." + spec.field
+		}
+		return spec.field
+	}
+	return key
+}
+
 func fieldPath(parent []string, field string) ([]string, string) {
 	kind := fieldKind(parent[0], field)
 	if kind == "" {

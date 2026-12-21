@@ -284,6 +284,30 @@ func TestTOMLTypedInlineSettingEditIsUnsafe(t *testing.T) {
 	}
 }
 
+func TestTOMLNamedInlineEditUsesTablePath(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		edit func() error
+	}{
+		{"generic setting", func() error { return saveSetting("BEAM_TV_den", "lg 127.0.0.2") }},
+		{"TV setup", func() error { return AddTV("den", "lg", "127.0.0.2") }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tomlHome(t)
+			before := "tv.den = { kind = 'lg', host = '127.0.0.1' }\n"
+			write(t, ConfigFile(), before)
+			err := tc.edit()
+			var unsafe Unsafe
+			if !errors.As(err, &unsafe) || unsafe.Why != "cannot safely edit tv.den" || unsafe.ForLog() != "cannot safely edit a setting" {
+				t.Fatalf("want redacted Unsafe for tv.den, got %v", err)
+			}
+			if got := read(t, ConfigFile()); got != before {
+				t.Fatalf("failed edit changed settings: %q", got)
+			}
+		})
+	}
+}
+
 func TestTOMLInsertionBeforeCommentedHeader(t *testing.T) {
 	tomlHome(t)
 	for _, suffix := range []string{"", "[tv.other]\nkind = 'cec'\nhost = 'auto'\n"} {

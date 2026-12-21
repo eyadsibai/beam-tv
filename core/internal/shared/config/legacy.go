@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"syscall"
 	"unicode/utf8"
@@ -49,10 +50,22 @@ func LegacyPendingAt(path string) error {
 // LegacyPending reports the temporary v0.11.0 conversion boundary.
 func LegacyPending() error { return requireTOML() }
 
+// Split camelCase and acronym boundaries before checking ambiguous short words.
+var legacySecretAcronymBoundary = regexp.MustCompile(`([A-Z])([A-Z][a-z])`)
+var legacySecretCamelBoundary = regexp.MustCompile(`([a-z0-9])([A-Z])`)
+
 func legacySecretName(key string) bool {
-	for _, word := range strings.FieldsFunc(strings.ToUpper(key), func(r rune) bool { return r == '_' || r == '-' }) {
+	upper := strings.ToUpper(key)
+	for _, long := range []string{"TOKEN", "PASSWORD", "PASSWD", "PASSPHRASE", "SECRET", "CREDENTIAL", "BEARER", "APIKEY", "SIGNATURE", "AUTHORIZATION"} {
+		if strings.Contains(upper, long) {
+			return true
+		}
+	}
+	words := legacySecretAcronymBoundary.ReplaceAllString(key, "${1}_${2}")
+	words = legacySecretCamelBoundary.ReplaceAllString(words, "${1}_${2}")
+	for _, word := range strings.FieldsFunc(strings.ToUpper(words), func(r rune) bool { return r == '_' || r == '-' }) {
 		switch word {
-		case "TOKEN", "PASSWORD", "PASSWD", "PASSPHRASE", "SECRET", "KEY", "APIKEY", "CREDENTIAL", "CREDENTIALS", "PWD", "AUTH", "AUTHORIZATION", "SIG", "SIGNATURE", "PASS", "BEARER", "PIN", "COOKIE":
+		case "KEY", "PWD", "AUTH", "SIG", "PASS", "PIN", "COOKIE":
 			return true
 		}
 	}
@@ -88,7 +101,9 @@ func legacySecret(key, value string) bool {
 		}
 		for _, encoded := range []string{u.RawQuery, u.EscapedFragment()} {
 			params, err := url.ParseQuery(encoded)
-			if err != nil {
+			// A local path can contain question marks and semicolons. Only a
+			// malformed URL's parameters are themselves grounds for refusal.
+			if err != nil && u.Host != "" {
 				return true
 			}
 			for k := range params {

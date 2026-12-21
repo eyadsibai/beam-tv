@@ -56,6 +56,22 @@ func TestLegacyOrdinaryNamesAreNotSecrets(t *testing.T) {
 	}
 }
 
+func TestLegacyVideoDirectoryWithQueryPunctuation(t *testing.T) {
+	tomlHome(t)
+	const dir = "/media/a?b;c"
+	text, _, err := convertLegacy(legacyFile(), "BEAM_VIDEO_DIRS='"+dir+"'\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings, err := parseTOML(ConfigFile(), text)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dirs, ok := settings.List("BEAM_VIDEO_DIRS"); !ok || len(dirs) != 1 || dirs[0] != dir {
+		t.Errorf("directory changed: %q", dirs)
+	}
+}
+
 func TestLegacySecretsInNamedFieldsAreRefused(t *testing.T) {
 	tomlHome(t)
 	for _, text := range []string{
@@ -77,10 +93,40 @@ func TestLegacySecretsInNamedFieldsAreRefused(t *testing.T) {
 		"BEAM_LIBRARY_movies='plex http://127.0.0.1/?authorization=fixture-value'\n",
 		"BEAM_LIBRARY_movies='plex http://127.0.0.1/?signature=fixture-value'\n",
 		"BEAM_LIBRARY_movies='plex http://127.0.0.1:32400/?foo=x&token=fixture-value;other=x'\n",
+		"PLEXTOKEN=fixture-value\n",
+		"DBPASSWORD=fixture-value\n",
+		"MYSECRET=fixture-value\n",
+		"AUTHTOKEN=fixture-value\n",
+		"GITHUBTOKEN=fixture-value\n",
+		"DBPASSWD=fixture-value\n",
+		"MYPASSPHRASE=fixture-value\n",
+		"MYCREDENTIAL=fixture-value\n",
+		"MYBEARER=fixture-value\n",
+		"CLIENTAPIKEY=fixture-value\n",
+		"MYSIGNATURE=fixture-value\n",
+		"MYAUTHORIZATION=fixture-value\n",
+		"BEAM_TV_desk='cec auto accesstoken=fixture-value'\n",
+		"BEAM_TV_desk='cec auto accessKey=fixture-value'\n",
+		"BEAM_TV_desk='cec auto authKey=fixture-value'\n",
+		"URL_QUERY='?accessToken=fixture-value&broken;other'\n",
+		"BEAM_LIBRARY_movies='plex http://127.0.0.1:32400/?accessToken=fixture-value'\n",
+		"BEAM_LIBRARY_movies='plex http://127.0.0.1:32400/?authToken=fixture-value'\n",
+		"BEAM_LIBRARY_movies='plex http://127.0.0.1:32400/?sessionToken=fixture-value'\n",
+		"BEAM_LIBRARY_movies='plex http://127.0.0.1:32400/?userPassword=fixture-value'\n",
+		"BEAM_LIBRARY_movies='plex http://127.0.0.1:32400/?apiKey=fixture-value'\n",
+		"BEAM_LIBRARY_movies='plex http://127.0.0.1:32400/?accessKey=fixture-value'\n",
+		"BEAM_LIBRARY_movies='plex http://127.0.0.1:32400/?authKey=fixture-value'\n",
+		"BEAM_LIBRARY_movies='plex http://127.0.0.1:32400/?accessKEY=fixture-value'\n",
+		"BEAM_LIBRARY_movies='plex http://127.0.0.1:32400/?HTTPAuth=fixture-value'\n",
+		"BEAM_LIBRARY_movies='plex http://127.0.0.1:32400/?clientPwd=fixture-value'\n",
+		"BEAM_LIBRARY_movies='plex http://127.0.0.1:32400/?clientPIN=fixture-value'\n",
+		"BEAM_LIBRARY_movies='plex http://127.0.0.1:32400/?clientCookie=fixture-value'\n",
 	} {
 		result, _, err := convertLegacy(legacyFile(), text)
-		if err == nil || result != "" || strings.Contains(err.Error(), "fixture-value") {
-			t.Errorf("secret in %q: conversion returned %q, %v", strings.Split(text, "=")[0], result, err)
+		key, _, _ := strings.Cut(text, "=")
+		want := legacyFile() + ":1: move the secret to the environment or keys before migrating: " + key
+		if err == nil || err.Error() != want || result != "" {
+			t.Errorf("secret in %q: conversion returned %q, %v", key, result, err)
 		}
 	}
 }

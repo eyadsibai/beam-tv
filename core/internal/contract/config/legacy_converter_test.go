@@ -61,6 +61,9 @@ func TestLegacyConverterRefusesShellAndSecrets(t *testing.T) {
 		{"auth", "BEAM_LIBRARY_movies='plex http://127.0.0.1:32400/?auth=fixture-value'\n", "move the secret to the environment or keys before migrating: BEAM_LIBRARY_movies", 1},
 		{"sig", "BEAM_LIBRARY_movies='plex http://127.0.0.1:32400/?sig=fixture-value&exp=1'\n", "move the secret to the environment or keys before migrating: BEAM_LIBRARY_movies", 1},
 		{"fragment", "BEAM_LIBRARY_authors='plex http://127.0.0.1:32400/#access_token=fixture-value'\n", "move the secret to the environment or keys before migrating: BEAM_LIBRARY_authors", 1},
+		{"compact-token", "PLEXTOKEN=fixture-value\n", "move the secret to the environment or keys before migrating: PLEXTOKEN", 1},
+		{"camel-token", "BEAM_LIBRARY_movies='plex http://127.0.0.1:32400/?accessToken=fixture-value'\n", "move the secret to the environment or keys before migrating: BEAM_LIBRARY_movies", 1},
+		{"camel-key", "BEAM_LIBRARY_movies='plex http://127.0.0.1:32400/?accessKey=fixture-value'\n", "move the secret to the environment or keys before migrating: BEAM_LIBRARY_movies", 1},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			h := contract.New(t)
