@@ -1,8 +1,47 @@
 import AppKit
 import SwiftUI
 
-/// The remote: the Linux remote's layout, keys and touchpad, in a Mac window.
+/// The panel seeds a new Remote, but cannot change an open window's speaker.
+@MainActor
+struct RemoteWindow: View {
+    @StateObject private var store: Store
+
+    init(initialSpeakerID: String?) {
+        _store = StateObject(wrappedValue: Store(initialSpeakerID: initialSpeakerID, pollWhenIdle: false))
+    }
+
+    var body: some View {
+        RemoteView().environmentObject(store)
+    }
+}
+
+/// Only the selected output's controls are mounted in the window.
 struct RemoteView: View {
+    @EnvironmentObject var store: Store
+
+    var body: some View {
+        if store.speakerMode {
+            VStack(alignment: .leading, spacing: 14) {
+                DevicePicker(confirmSwitch: true)
+                SpeakerControls()
+                Spacer()
+            }
+            .padding(18)
+            .onAppear { store.watching += 1 }
+            .onDisappear { store.watching -= 1 }
+        } else if store.loaded && store.configured {
+            TVRemoteView()
+        } else {
+            Text(store.configured ? store.statusLine : "Set up a TV or speaker first")
+                .padding(18)
+                .onAppear { store.watching += 1 }
+                .onDisappear { store.watching -= 1 }
+        }
+    }
+}
+
+/// The remote: the Linux remote's layout, keys and touchpad, in a Mac window.
+private struct TVRemoteView: View {
     @EnvironmentObject var store: Store
     @StateObject private var session = RemoteSession()
     @State private var typed = ""
@@ -15,30 +54,10 @@ struct RemoteView: View {
     private var cec: Bool { store.tvKind == "cec" }
 
     var body: some View {
-        if store.speakerMode {
-            VStack(alignment: .leading, spacing: 14) {
-                DevicePicker()
-                SpeakerControls()
-                Spacer()
-            }
-            .padding(18)
-            .onAppear { store.watching += 1 }
-            .onDisappear { store.watching -= 1 }
-        } else if store.loaded && store.configured && !store.switchingTV {
-            tvRemote
-        } else {
-            Text(store.configured ? store.statusLine : "Set up a TV or speaker first")
-                .padding(18)
-                .onAppear { store.watching += 1 }
-                .onDisappear { store.watching -= 1 }
-        }
-    }
-
-    private var tvRemote: some View {
         ZStack {
             VStack(spacing: 12) {
                 header
-                DevicePicker()
+                DevicePicker(confirmSwitch: true)
                 volume
                 if !store.scenes.isEmpty { scenes }
                 if cec {
@@ -73,14 +92,7 @@ struct RemoteView: View {
             // Keys work the remote until the box is clicked, not the box that macOS focuses first
             DispatchQueue.main.async { NSApp.keyWindow?.makeFirstResponder(nil); typing = false }
         }
-        .onDisappear {
-            session.stop()
-            typed = ""
-            session.resetText()
-            showHelp = false
-            padOn = false
-            store.watching -= 1
-        }
+        .onDisappear { session.stop(); store.watching -= 1 }
         .onChange(of: store.tvKind) { kind in session.tvKind = kind }
     }
 

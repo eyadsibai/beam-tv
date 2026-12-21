@@ -3,11 +3,18 @@ import SwiftUI
 /// A speaker and a TV may have the same name. Their picker tags keep them distinct.
 struct DevicePicker: View {
     @EnvironmentObject var store: Store
+    private let confirmSwitch: Bool
+    @State private var pendingSelection = ""
+    @State private var showingConfirmation = false
+
+    init(confirmSwitch: Bool = false) {
+        self.confirmSwitch = confirmSwitch
+    }
 
     var body: some View {
-        if store.tvs.count + store.speakers.count > 1 {
-            Picker("Device", selection: Binding(get: { store.deviceSelection }, set: { store.selectDevice($0) })) {
-                ForEach(store.tvs) { tv in
+        if store.speakers.count + (store.currentTV == nil ? 0 : 1) > 1 {
+            Picker("Device", selection: Binding(get: { store.deviceSelection }, set: choose)) {
+                if let tv = store.currentTV {
                     Label(tv.title, systemImage: "tv").tag("tv:" + tv.id)
                 }
                 ForEach(store.speakers) { speaker in
@@ -15,7 +22,27 @@ struct DevicePicker: View {
                         .tag("speaker:" + speaker.id)
                 }
             }
-            .disabled(store.switchingTV)
+            .alert("Switch remote?", isPresented: $showingConfirmation) {
+                Button("Switch") { store.selectDevice(pendingSelection) }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("Control \(pendingTitle) instead?")
+            }
+        }
+    }
+
+    private var pendingTitle: String {
+        store.speakers.first(where: { "speaker:" + $0.id == pendingSelection })?.title
+            ?? store.currentTV?.title ?? "TV"
+    }
+
+    private func choose(_ selection: String) {
+        guard selection != store.deviceSelection else { return }
+        if confirmSwitch {
+            pendingSelection = selection
+            showingConfirmation = true
+        } else {
+            store.selectDevice(selection)
         }
     }
 }

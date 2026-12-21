@@ -55,13 +55,13 @@ final class Store: ObservableObject {
     @Published private(set) var speakers: [SpeakerEntry] = []
     @Published private(set) var selectedSpeakerID: String?
     @Published private(set) var speakerOutput: SpeakerOutput?
-    @Published private(set) var switchingTV = false
     private var selectionRevision = 0
 
     var speakerMode: Bool { selectedSpeakerID != nil }
+    var currentTV: TVEntry? { tvs.first(where: \.current) }
     var deviceSelection: String {
         if let selectedSpeakerID { return "speaker:" + selectedSpeakerID }
-        return "tv:" + (tvs.first(where: \.current)?.id ?? "")
+        return "tv:" + (currentTV?.id ?? "")
     }
     var speakerTitle: String {
         speakers.first(where: { $0.id == selectedSpeakerID })?.title ?? "Speaker"
@@ -75,13 +75,16 @@ final class Store: ObservableObject {
     /// When the sleep timer (`beam tv off --in 45m`) turns the TV off, or nil
     @Published var sleepEnd: Date?
 
-    /// Poll every 5 s while a window or the panel is open, else every minute.
+    /// Poll every 5 s while open. The panel also polls once a minute when closed.
     var watching = 0 { didSet { schedule() } }
     private var timer: Timer?
+    private let pollWhenIdle: Bool
     private var volumeTask: Task<Void, Never>?
     private var powerHold: Date?    // after a power press, trust it over the TV for a while
 
-    init() {
+    init(initialSpeakerID: String? = nil, pollWhenIdle: Bool = true) {
+        self.pollWhenIdle = pollWhenIdle
+        selectedSpeakerID = initialSpeakerID
         schedule()
         refresh()
     }
@@ -131,6 +134,8 @@ final class Store: ObservableObject {
 
     private func schedule() {
         timer?.invalidate()
+        timer = nil
+        guard pollWhenIdle || watching > 0 else { return }
         let interval: TimeInterval = watching > 0 ? 5 : 60
         timer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.refresh() }
@@ -141,7 +146,7 @@ final class Store: ObservableObject {
     private var refreshing = false
     func refresh() {
         missingCLI = Shell.which("beam") == nil
-        guard !missingCLI, !refreshing, !switchingTV else { return }
+        guard !missingCLI, !refreshing else { return }
         refreshing = true
         let revision = selectionRevision
         let selected = selectedSpeakerID
@@ -361,26 +366,19 @@ final class Store: ObservableObject {
     }
 
     func runScene(_ scene: Scene) { beam([scene.name], saying: "\(scene.title)…") }
+    /// The independent speaker picker can return to the current TV. Changing the
+    /// CLI's TV default remains the existing, separate TV selector.
     func selectDevice(_ selection: String) {
-        guard !switchingTV, selection != deviceSelection else { return }
+        guard selection != deviceSelection else { return }
         if let speaker = speakers.first(where: { "speaker:" + $0.id == selection }) {
             clearSelection()
             selectedSpeakerID = speaker.id
             refresh()
-        } else if let tv = tvs.first(where: { "tv:" + $0.id == selection }) {
+        } else if let tv = currentTV, selection == "tv:" + tv.id {
             clearSelection()
             selectedSpeakerID = nil
             loaded = false
-            if tv.current { refresh(); return }
-            switchingTV = true
-            busy = "Switching to \(tv.title)…"
-            Task {
-                let r = await Shell.run("beam", ["use", tv.id], timeout: 20)
-                switchingTV = false
-                busy = ""
-                if !r.ok { failed(r.reason) }
-                refresh()
-            }
+            refresh()
         }
     }
 
@@ -394,6 +392,8 @@ final class Store: ObservableObject {
         lastError = ""
         newAction()
     }
+
+    func useTV(_ tv: TVEntry) { beam(["use", tv.id], saying: "Switching to \(tv.title)…") }
 
     func playSpeaker(_ action: String) {
         guard let args = speakerOutput?.transportArgs(action), speakerMode else { return }

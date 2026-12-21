@@ -12,7 +12,7 @@ struct PanelView: View {
                 missing
             } else if !store.configured {
                 setup
-            } else if !store.loaded || store.switchingTV {
+            } else if !store.loaded {
                 Text(store.statusLine).font(.callout)
             } else if store.speakerMode {
                 DevicePicker()
@@ -25,6 +25,7 @@ struct PanelView: View {
                 header
                 if store.tvOn && store.screenOff { screenOffRow }
                 if let minutes = store.sleepMinutes { sleepTimer(minutes) }
+                if store.tvs.count > 1 { tvPicker }
                 DevicePicker()
                 volume
                 if !store.scenes.isEmpty { scenes }
@@ -92,6 +93,15 @@ struct PanelView: View {
                 .help("Cancel the sleep timer")
             Spacer()
         }
+    }
+
+    private var tvPicker: some View {
+        Picker("TV", selection: Binding(get: { store.currentTV?.id ?? "" },
+                                        set: { id in if let tv = store.tvs.first(where: { $0.id == id }) { store.useTV(tv) } })) {
+            ForEach(store.tvs) { Text($0.title).tag($0.id) }
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
     }
 
     private var volume: some View {
