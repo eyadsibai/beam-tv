@@ -21,7 +21,8 @@ import (
 	"time"
 )
 
-func freePort(t *testing.T) int {
+// candidatePort is used only by the relay fixture's bounded bind retry.
+func candidatePort(t *testing.T) int {
 	t.Helper()
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -149,11 +150,82 @@ func TestStreamReadsAfterAStallNeedANewFlowWindow(t *testing.T) {
 	}
 }
 
+func TestEphemeralPortAdvertisedByEveryDoor(t *testing.T) {
+	for _, collide := range []bool{false, true} {
+		t.Run(fmt.Sprint("collision=", collide), func(t *testing.T) {
+			claim := func(addr string) (net.Listener, error) {
+				if collide {
+					collide = false
+					// Deliberately take the freshly closed port before the
+					// assertion's listener can claim it.
+					hold, err := net.Listen("tcp", addr)
+					if err != nil {
+						return nil, err
+					}
+					t.Cleanup(func() { hold.Close() })
+				}
+				return net.Listen("tcp", addr)
+			}
+			var err error
+			for range 8 {
+				err = checkEphemeralPortAdvertisedByEveryDoor(t, claim)
+				if err == nil {
+					return
+				}
+				if !errors.Is(err, syscall.EADDRINUSE) {
+					t.Fatal(err)
+				}
+			}
+			t.Fatalf("could not claim a newly closed ephemeral port: %v", err)
+		})
+	}
+}
+
+func checkEphemeralPortAdvertisedByEveryDoor(t *testing.T, claim func(string) (net.Listener, error)) error {
+	t.Helper()
+	s := &Server{}
+	base, done, err := s.Open("127.0.0.1", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer done()
+	addr := s.doors["127.0.0.1"].listener.Addr().String()
+	if base != "http://"+addr || !listens(addr) {
+		t.Fatalf("advertised %s, listening on %s", base, addr)
+	}
+	links, err := s.Relay([]Media{{URL: "https://example.test/video"}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.ForgetRelays()
+	if len(links) != 1 || !strings.HasPrefix(links[0], base+"/") {
+		t.Fatalf("relay advertised %q, want %s", links, base)
+	}
+	// Once every door has closed, a subsequent cast must bind a new port
+	// even when another process has claimed the old one.
+	s.ForgetRelays()
+	done()
+	other, err := claim(addr)
+	if err != nil {
+		return err
+	}
+	defer other.Close()
+	fresh, closeFresh, err := s.Open("127.0.0.1", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeFresh()
+	if fresh == base || fresh != "http://"+s.doors["127.0.0.1"].listener.Addr().String() {
+		t.Fatalf("new door advertised %s after %s", fresh, base)
+	}
+	return nil
+}
+
 // The server listens at the address it's given, and no other, until the last TV there is done.
 func TestItListensOnlyTowardsTheTVs(t *testing.T) {
-	s := &Server{Port: freePort(t)}
-	port := strconv.Itoa(s.Port)
+	s := &Server{}
 	base, one, err := s.Open("127.0.0.1", []string{"192.0.2.7", "2001:DB8::7%eth0"})
+	port := strconv.Itoa(s.port())
 	if err != nil || base != "http://127.0.0.1:"+port {
 		t.Fatal(base, err)
 	}
@@ -200,7 +272,7 @@ func TestItListensOnlyTowardsTheTVs(t *testing.T) {
 // One address, and never all of them: "" and 0.0.0.0 are what a failed look for it gives.
 func TestItNeverListensOnEveryAddress(t *testing.T) {
 	for _, a := range []string{"", "0.0.0.0", "::", "::ffff:0.0.0.0", "0", "localhost", "224.0.0.1", "ff02::1", "255.255.255.255", "127.0.0.1:80", "::%lo", "::%1", "::ffff:0.0.0.0%1", "ff02::1%lo"} {
-		s := &Server{Port: freePort(t)}
+		s := &Server{}
 		if _, done, err := s.Open(a, nil); err == nil {
 			done()
 			t.Errorf("%q: it listens", a)
@@ -360,14 +432,14 @@ func TestTwoDoorsOnOnePort(t *testing.T) {
 	} else if lan == "" {
 		t.Skip("no address but the loopback one")
 	}
-	s := &Server{Port: freePort(t)}
+	s := &Server{}
 	for _, a := range []string{"127.0.0.1", lan} {
 		_, done, err := s.Open(a, []string{"192.0.2.7"})
 		if err != nil {
 			t.Fatal(a, ": ", err)
 		}
 		defer done()
-		if !listens(net.JoinHostPort(a, strconv.Itoa(s.Port))) {
+		if !listens(net.JoinHostPort(a, strconv.Itoa(s.port()))) {
 			t.Error(a, ": it doesn't listen")
 		}
 	}
@@ -378,7 +450,7 @@ func serving(t *testing.T, v *Sent) (s *Server, get func(method, path string, he
 	t.Helper()
 	var mu sync.Mutex
 	var logged []string
-	s = &Server{Port: freePort(t), Log: func(level, line string) {
+	s = &Server{Log: func(level, line string) {
 		mu.Lock()
 		defer mu.Unlock()
 		logged = append(logged, strings.TrimSpace(level+" "+line))
@@ -430,7 +502,7 @@ func TestAFileAndItsSubtitles(t *testing.T) {
 		if a, b := v.SubsPath("srt", 0.9), v.SubsPath("vtt", 60.7); a != "/subs/"+v.token+"/subtitles.srt" || b != "/subs/"+v.token+"/t60/subtitles.vtt" {
 			t.Error(a, b)
 		}
-		captions := "http://127.0.0.1:" + strconv.Itoa(s.Port) + v.SubsPath("srt", 0)
+		captions := "http://127.0.0.1:" + strconv.Itoa(s.port()) + v.SubsPath("srt", 0)
 		if resp, body = get("HEAD", v.FilePath()); resp.ContentLength != 10 || body != "" || resp.Header.Get("CaptionInfo.sec") != captions {
 			t.Errorf("HEAD: %v", resp.Header)
 		}
@@ -570,7 +642,7 @@ func TestAConversionEndedEarly(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			dir, _ := tools(t, map[string]string{"ffmpeg": c.ffmpeg})
-			s := &Server{Port: freePort(t)}
+			s := &Server{}
 			if strings.HasPrefix(c.name, "the TV hangs up while") {
 				s.quietTime = 300 * time.Millisecond
 			} // else nothing may wait for it
@@ -623,7 +695,7 @@ func TestAConversionForATVThatShutItsSide(t *testing.T) {
 	v := &Sent{Convert: conversion(false)}
 	s, _, _ := serving(t, v)
 	s.quietTime = 500 * time.Millisecond
-	conn, err := net.Dial("tcp", "127.0.0.1:"+strconv.Itoa(s.Port))
+	conn, err := net.Dial("tcp", "127.0.0.1:"+strconv.Itoa(s.port()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -644,7 +716,7 @@ printf %04000000d 0; echo end`})
 	// Exercise the production quiet budget with a real conversion. The
 	// short quiet-expiry and active-write decisions are tested separately.
 	s, _, _ := serving(t, v)
-	conn, err := net.DialTimeout("tcp", "127.0.0.1:"+strconv.Itoa(s.Port), 5*time.Second)
+	conn, err := net.DialTimeout("tcp", "127.0.0.1:"+strconv.Itoa(s.port()), 5*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -685,7 +757,7 @@ func TestHeadersComeBeforeTheVideo(t *testing.T) {
 	dir, _ := tools(t, map[string]string{"ffmpeg": `while [ ! -e "${0%/*}/go" ]; do read -r -t 0.02 x <> <(:); done; echo video`})
 	v := &Sent{Convert: conversion(false)}
 	s, _, _ := serving(t, v)
-	resp, err := (&http.Client{Timeout: 20 * time.Second}).Get("http://127.0.0.1:" + strconv.Itoa(s.Port) + v.StreamPath(0, 1))
+	resp, err := (&http.Client{Timeout: 20 * time.Second}).Get("http://127.0.0.1:" + strconv.Itoa(s.port()) + v.StreamPath(0, 1))
 	if err != nil {
 		t.Fatal(err) // ffmpeg waits for this test
 	}
@@ -713,7 +785,7 @@ func TestAChildOfFFmpegs(t *testing.T) {
 // A request has to come within a time, and be of a usual size; a stranger has no say at all.
 func TestWhoHoldsTheServerUp(t *testing.T) {
 	logged := make(chan string, 50)
-	s := &Server{Port: freePort(t), headerTime: 300 * time.Millisecond, Debug: true, Log: func(_, line string) { logged <- line }}
+	s := &Server{headerTime: 300 * time.Millisecond, Debug: true, Log: func(_, line string) { logged <- line }}
 	_, done, err := s.Open("127.0.0.1", []string{"127.0.0.3"})
 	if err != nil {
 		t.Fatal(err)
@@ -722,7 +794,7 @@ func TestWhoHoldsTheServerUp(t *testing.T) {
 	ask := func(from, text string) (answer string, after time.Duration) {
 		t.Helper()
 		d := net.Dialer{LocalAddr: &net.TCPAddr{IP: net.ParseIP(from)}}
-		c, err := d.Dial("tcp", "127.0.0.1:"+strconv.Itoa(s.Port))
+		c, err := d.Dial("tcp", "127.0.0.1:"+strconv.Itoa(s.port()))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -780,7 +852,7 @@ func TestAFileThatGoes(t *testing.T) {
 	os.WriteFile(film, make([]byte, 30<<20), 0o600) // more than a socket holds
 	v := &Sent{File: film}
 	s, _, _ := serving(t, v)
-	address := "http://127.0.0.1:" + strconv.Itoa(s.Port) + v.FilePath()
+	address := "http://127.0.0.1:" + strconv.Itoa(s.port()) + v.FilePath()
 	client := &http.Client{Timeout: 20 * time.Second, Transport: &http.Transport{DisableKeepAlives: true}}
 	resp, err := client.Get(address)
 	if err != nil {
@@ -814,7 +886,7 @@ func TestATVThatShutsItsSide(t *testing.T) {
 	tools(t, map[string]string{"ffmpeg": `echo one; read -r -t 0.3 x <> <(:); echo two`})
 	v := &Sent{Convert: conversion(false)}
 	s, _, _ := serving(t, v)
-	conn, err := net.Dial("tcp", "127.0.0.1:"+strconv.Itoa(s.Port))
+	conn, err := net.Dial("tcp", "127.0.0.1:"+strconv.Itoa(s.port()))
 	if err != nil {
 		t.Fatal(err)
 	}

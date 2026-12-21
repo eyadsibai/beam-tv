@@ -345,12 +345,11 @@ func adbWhy(err error) string {
 
 // ---------- typing ----------
 
-// fieldWait is how long the TV gets to report a text field that has focus, after connecting;
 // enterGap is the pause before Enter, for the text to land.
-var (
-	fieldWait = 300 * time.Millisecond
-	enterGap  = 200 * time.Millisecond
-)
+var enterGap = 200 * time.Millisecond
+
+// editorReady is the readiness predicate for sending an IME edit.
+var editorReady = func(st remotev2.State) bool { return st.FieldSeen }
 
 // TypeText types into the field with focus (device.TextTyper), through the remote's
 // keyboard; or with asKeys, as key presses through adb, which reach any field. Those are
@@ -366,9 +365,15 @@ func (d *Driver) TypeText(ctx context.Context, text string, enter, asKeys bool) 
 	}
 	defer s.Close()
 	viaAdb := asKeys
-	if !asKeys && d.adb() && typeable(text) {
-		sleep(ctx, fieldWait)
-		viaAdb = !s.r.State().FieldSeen
+	if !asKeys {
+		// remote_start can precede Android's IME handover. Wait for the editor's
+		// counters before sending one edit, including when adb isn't available.
+		// Older receivers that never advertise a field keep the existing fallback.
+		fieldSeen := s.settle(ctx, editorReady)
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		viaAdb = !fieldSeen && d.adb() && typeable(text)
 	}
 	var t *adbTV
 	if viaAdb {
