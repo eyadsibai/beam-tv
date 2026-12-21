@@ -563,11 +563,24 @@ func TestSleep_WithoutSystemdItWaitsByItself(t *testing.T) {
 func TestSleep_LegacyConfigSettingDoesNotDisableTimer(t *testing.T) {
 	h := newSleep(t)
 	h.Stub("systemd-run", "exit 1")
+	// The retired launcher switch is reserved in TOML. Reject it before
+	// scheduling a timer, and preserve the old process-environment behavior.
 	h.config(others+"environment.BEAM_NO_CORE = '1'\n", "")
-	h.Beam("tv", "off", "--in", "2s").WantMatch(0, "living turns off in 2 s,(?s:.*)", "")
+	h.Beam("tv", "off", "--in", "2s").WantMatch(2, "", `beam: .*: invalid or unknown TOML setting 'environment.BEAM_NO_CORE'
+`)
+	if h.exists(filepath.Join(sleeps, "living.json")) {
+		t.Fatal("the invalid config scheduled a timer")
+	}
+	if h.off() {
+		t.Fatal("the invalid config turned the TV off")
+	}
+
+	h.config(others, "")
+	h.with("BEAM_NO_CORE=1").Beam("tv", "off", "--in", "2s").WantMatch(0, "living turns off in 2 s,(?s:.*)", "")
 	waiter := h.waiter()
 	h.Within(30*time.Second, "the TV to turn off", h.off)
 	h.untilEnded(waiter)
+	h.wantNone("living")
 }
 
 func TestSleepInAScene_ASceneSetsAndStopsIt(t *testing.T) {
