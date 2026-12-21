@@ -95,6 +95,22 @@ func TestMusicCast_Zone2RoundsToItsStep(t *testing.T) {
 	}
 }
 
+// A range that doesn't start at 0 (dB, on some receivers): the percentage is of the way from its
+// min, and a level is sent counted from there too.
+func TestMusicCast_ARangeFromBelowZero(t *testing.T) {
+	h := newMusicCast(t)
+	set(t, h.mc, to{"zones": to{"main": to{"min": -80, "max": 16, "step": 3, "volume": -32}}})
+	h.ok("50\n", "vol")   // 48 of 96
+	h.ok("", "vol", "33") // 31.68 of 96: 10.56 steps of 3, 11, so -80 + 33
+	want(t, "the volume", h.zone("main").Volume, -47)
+	h.ok("", "vol", "0")
+	want(t, "the volume", h.zone("main").Volume, -80)
+	h.ok("", "vol", "100")
+	want(t, "the volume", h.zone("main").Volume, 16)
+	want(t, "requests", setVolumes(paths(h.mc)), []string{"main/setVolume?volume=-47", "main/setVolume?volume=-80",
+		"main/setVolume?volume=16"})
+}
+
 func TestMusicCast_WithoutARangeTheMaxVolume(t *testing.T) {
 	h := newMusicCast(t)
 	set(t, h.mc, to{"no_range": true})
@@ -316,4 +332,16 @@ func TestMusicCastPicked_ByNameAndKindAndAddress(t *testing.T) {
 
 func TestMusicCastPicked_ItsStatus(t *testing.T) {
 	newLinked(t, "").ok(tvStatus+"musiccast: volume 50\n", "-s", "upstairs", "status")
+}
+
+// A zone whose range doesn't start at 0 (in dB, say): beam's percentages are of the range
+// from its min, both ways.
+func TestMusicCast_ARangeBelowZero(t *testing.T) {
+	h := newMusicCast(t)
+	set(t, h.mc, to{"zones": map[string]any{"main": map[string]any{"min": -80, "max": 16, "step": 3, "volume": -32}}})
+	h.ok("50\n", "vol")
+	set(t, h.mc, to{"clear": true})
+	h.ok("", "vol", "33") // 33% of 96 is 31.68, 11 steps of 3 from -80
+	want(t, "requests", setVolumes(paths(h.mc)), []string{"main/setVolume?volume=-47"})
+	want(t, "the volume", h.zone("main").Volume, -47)
 }

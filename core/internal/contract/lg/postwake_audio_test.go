@@ -5,6 +5,9 @@ package lg
 import (
 	"encoding/json"
 	"testing"
+	"time"
+
+	"github.com/eyadsibai/beam-tv/core/internal/sim/lg"
 )
 
 const postWakeRefusal = "19 Invalid Parameters requested"
@@ -98,4 +101,31 @@ func TestPostWakeAudioReadRefusalKeepsKnownPower(t *testing.T) {
 	h.wantVolume(12, false)
 	h.sim.Set(to{"errors": to{}})
 	h.Beam("wait-tv", "1").Want(0, "waiting for the TV (up to 1s)...\n", "")
+}
+
+// Every command runs in a new Beam process. A successful wait-tv precedes
+// the write-side readiness window, as in the directed hardware journey.
+func TestPostWakeAudioRetriesTransientRefusal(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		args   []string
+		volume int
+		muted  bool
+	}{
+		{"absolute", []string{"vol", "20"}, 20, true},
+		{"relative", []string{"vol", "up"}, 13, true},
+		{"mute", []string{"mute"}, 12, true},
+		{"unmute", []string{"unmute"}, 12, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newTVWithOptions(t, lg.Options{AudioWakeDelay: 3 * time.Second})
+			h.withMAC()
+			h.sim.Set(to{"power": "off", "app": postWakeHDMI, "muted": tc.name != "mute"})
+			h.with(noWOL).Beam("on").Want(0, woken, "")
+			h.sim.Set(to{"power": "on"})
+			h.Beam("wait-tv", "1").Want(0, "waiting for the TV (up to 1s)...\n", "")
+			h.Beam(tc.args...).Want(0, "", "")
+			h.wantVolume(tc.volume, tc.muted)
+		})
+	}
 }

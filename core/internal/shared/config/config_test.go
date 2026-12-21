@@ -7,11 +7,6 @@ import (
 	"testing"
 )
 
-func TestMain(m *testing.M) {
-	os.Setenv("BEAM_NO_DISCOVERY", "1")
-	os.Exit(m.Run())
-}
-
 func sandbox(t *testing.T) string {
 	dir := t.TempDir()
 	t.Setenv("HOME", dir)

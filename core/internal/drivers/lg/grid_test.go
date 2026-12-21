@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -457,7 +458,7 @@ func TestGridRetryLeavesOnlyUnsentEdits(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			tv := &fakePlex{g: layoutsOf("cdp-30")[0].g, r: tc.r, c: tc.c, memo: -1, typed: []rune(tc.initial)}
 			base, sock := onTV(t, tv, nil)
-			refusal := tvError{"capture refused"}
+			refusal := tvError{text: "capture refused"}
 			// The highlight starts on the first edit's key. Every capture after
 			// the initial one follows one ENTER, irrespective of scheduling.
 			captures := 0
@@ -503,7 +504,7 @@ func TestGridRetryLeavesOnlyUnsentEdits(t *testing.T) {
 func TestGridRetryKeepsEditWhenPrePressCaptureFails(t *testing.T) {
 	tv := &fakePlex{g: layoutsOf("cdp-30")[0].g, memo: -1}
 	base, sock := onTV(t, tv, nil)
-	refusal := tvError{"capture refused"}
+	refusal := tvError{text: "capture refused"}
 	captures := 0
 	call := func(uri string) (*py.Object, error) {
 		captures++
@@ -577,7 +578,7 @@ func TestGridRetryAfterPrimeClear(t *testing.T) {
 	g := layoutsOf("amazon")[0].g
 	tv := &fakePlex{g: g, r: g.B, c: 4, memo: -1, typed: []rune("old")}
 	base, sock := onTV(t, tv, nil)
-	refusal := tvError{"capture refused after Clear"}
+	refusal := tvError{text: "capture refused after Clear"}
 	captures := 0
 	call := func(uri string) (*py.Object, error) {
 		captures++
@@ -620,7 +621,7 @@ func TestGridRetryKeepsLetterWhenToggleCaptureFails(t *testing.T) {
 	en := layoutNamed(layouts, "en")
 	tv := &fakePlex{g: en, r: en.B, memo: -1, layouts: layouts}
 	base, sock := onTV(t, tv, nil)
-	refusal := tvError{"capture refused after toggle"}
+	refusal := tvError{text: "capture refused after toggle"}
 	captures := 0
 	call := func(uri string) (*py.Object, error) {
 		captures++
@@ -710,5 +711,34 @@ func TestGridNonpositiveGroupedCountMakesNoPress(t *testing.T) {
 	msg, err := gridType(ctx, call, sock, "cdp-30", &units, nil)
 	if msg != "" || err != nil || len(units) != 0 || tv.enters() != 0 {
 		t.Fatalf("overflowed grouped count: %q, %v, left %v, ENTERs %d", msg, err, units, tv.enters())
+	}
+}
+
+// A cancel that comes once typing has looked at the screen, before its first arrow,
+// sends no key: the press itself checks.
+func TestGridCancelledBeforeAPressSendsNoKey(t *testing.T) {
+	tv := &fakePlex{g: layoutsOf("cdp-30")[0].g, memo: -1}
+	call, sock := onTV(t, tv, nil)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	units := gridUnits([]op{{kind: "text", text: "f"}}) // five RIGHTs from a
+	// progress is told how many are left after the loop's own check, just before the walk
+	_, err := gridType(ctx, call, sock, "cdp-30", &units, func(int) { cancel() })
+	if err != context.Canceled || len(units) != 1 {
+		t.Errorf("cancelled grid: %v, left %v", err, units)
+	}
+	// A marker after anything sent: the TV has read all of it once the marker is in.
+	if err := press(sock, "MARKER"); err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, "the marker", func() bool {
+		tv.mu.Lock()
+		defer tv.mu.Unlock()
+		return slices.Contains(tv.keys, "MARKER")
+	})
+	tv.mu.Lock()
+	defer tv.mu.Unlock()
+	if !slices.Equal(tv.keys, []string{"MARKER"}) {
+		t.Errorf("keys after the cancel: %v", tv.keys)
 	}
 }

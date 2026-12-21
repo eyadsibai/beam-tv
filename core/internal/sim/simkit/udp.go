@@ -30,6 +30,8 @@ type SSDP struct {
 	// BareUSN, set before Serve, has each answer's USN as given, as Roku's is
 	// ("uuid:roku:ecp:<serial>"); a UPnP device's is "<USN>::<ST>".
 	BareUSN bool
+	// AllowAnswer, when set before Serve, filters individual advertised services.
+	AllowAnswer func(SSDPAnswer) bool
 
 	off     atomic.Bool
 	conns   []net.PacketConn
@@ -170,6 +172,9 @@ func (s *SSDP) search(data []byte, from net.Addr) {
 	}
 	for _, a := range s.answers {
 		if st == a.ST || st == "ssdp:all" || st == "upnp:rootdevice" && a.ST == s.answers[0].ST {
+			if s.AllowAnswer != nil && !s.AllowAnswer(a) {
+				continue
+			}
 			usn := a.USN + "::" + a.ST
 			if s.BareUSN {
 				usn = a.USN

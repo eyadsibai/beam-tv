@@ -179,12 +179,18 @@ func TestTranslation_EveryKeyTheQMLUsesIsInEnglish(t *testing.T) {
 
 func TestTranslation_TranslationsMatchEnglish(t *testing.T) {
 	en := catalog(t, "en")
+	// With no translation but English, or an empty one, this would pass with nothing checked
+	checked := 0
 	for _, path := range matchingFiles(t, "i18n/*.json") {
 		lang := strings.TrimSuffix(filepath.Base(path), ".json")
 		if lang == "en" {
 			continue
 		}
 		other := catalog(t, lang)
+		if len(other) == 0 {
+			t.Errorf("%s.json has no translations", lang)
+		}
+		checked++
 		for _, key := range keys(other) {
 			t.Run(lang+"/"+key, func(t *testing.T) {
 				english, ok := en[key]
@@ -214,6 +220,9 @@ func TestTranslation_TranslationsMatchEnglish(t *testing.T) {
 				}
 			})
 		}
+	}
+	if checked == 0 {
+		t.Fatal("no translation besides English to check")
 	}
 }
 

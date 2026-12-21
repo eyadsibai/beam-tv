@@ -3,10 +3,13 @@ package caster
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/eyadsibai/beam-tv/core/internal/dlna"
 )
 
 // Discovery answers are not proof that a renderer will take a video. A
@@ -102,6 +105,48 @@ func TestPostWakeCasterDiscoveryRetriesOnce(t *testing.T) {
 			}
 			k.told(k.tvs[host]) // discovering a renderer never loads a video
 		})
+	}
+}
+
+func TestPostWakeLGMissingRendererHasABoundedDeadline(t *testing.T) {
+	k := newTable(t)
+	const host = "192.0.2.1"
+	var calls int
+	k.finder.kind = func(string) string { return "lg" }
+	k.finder.wakeWait = 25 * time.Millisecond
+	k.finder.dlna = func(context.Context, string, int) (screen, error) {
+		calls++
+		return nil, dlna.ErrDiscoveryTimeout
+	}
+	k.finder.beam = func(context.Context, string, string, time.Duration, ...string) bool { return true }
+	start := time.Now()
+	if got, err := k.finder.find(t.Context(), tv{name: "living", host: host, via: "dlna"}, func(string) {}); got != nil || !errors.Is(err, dlna.ErrDiscoveryTimeout) {
+		t.Fatalf("persistent missing renderer: %v, %v", got, err)
+	}
+	if calls != 2 || time.Since(start) > time.Second {
+		t.Errorf("retry deadline: %d probes in %s", calls, time.Since(start))
+	}
+}
+
+func TestPostWakeDeadlinePreservesSavedDiscoveryError(t *testing.T) {
+	k := newTable(t)
+	var calls int
+	k.finder.kind = func(string) string { return "lg" }
+	k.finder.wakeWait = 50 * time.Millisecond
+	k.finder.settle = 0
+	k.finder.dlna = func(ctx context.Context, _ string, _ int) (screen, error) {
+		calls++
+		if calls == 1 {
+			return nil, dlna.ErrDiscoveryTimeout
+		}
+		<-ctx.Done()
+		// The hostname lookup reports its error as a diagnostic, losing identity.
+		return nil, fmt.Errorf("can't find fixture.local: %s", ctx.Err())
+	}
+	k.finder.beam = func(context.Context, string, string, time.Duration, ...string) bool { return true }
+	got, err := k.finder.find(t.Context(), tv{name: "living", host: "fixture.local", via: "dlna"}, func(string) {})
+	if got != nil || !errors.Is(err, dlna.ErrDiscoveryTimeout) || calls != 2 {
+		t.Errorf("discovery: %v, %v, probes %d", got, err, calls)
 	}
 }
 

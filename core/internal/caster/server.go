@@ -38,9 +38,11 @@ import (
 // and this computer, get an answer, and only at an address with a random part; the rest get a
 // 403 or a 404.
 type Server struct {
-	Port  int
+	Port  int // 0 asks the kernel for a port when the first door opens
 	Log   func(level, line string)
 	Debug bool // log what the TVs ask for (CAST_DEBUG=1), to see why one won't play something
+
+	boundPort atomic.Int32 // the kernel-selected port for Port == 0
 
 	headerTime time.Duration    // a TV has to send its request's headers in; 10 s when it's 0
 	quietTime  time.Duration    // a conversion may say nothing once its TV may have hung up; 30 s when it's 0
@@ -132,6 +134,14 @@ func (e *CannotListen) Error() string {
 
 func (e *CannotListen) Unwrap() error { return e.Err }
 
+// port is the common port of the active doors (or the explicitly configured port).
+func (s *Server) port() int {
+	if s.Port != 0 {
+		return s.Port
+	}
+	return int(s.boundPort.Load())
+}
+
 func (s *Server) log(level, line string) {
 	if s.Log != nil {
 		s.Log(level, line)
@@ -175,7 +185,7 @@ func (s *Server) letTV(facing string, tv []string) (base string, done func(), er
 		tv[i] = plainIP(ip)
 		s.tvs[tv[i]]++
 	}
-	return "http://" + net.JoinHostPort(facing, strconv.Itoa(s.Port)), sync.OnceFunc(func() {
+	return "http://" + net.JoinHostPort(facing, strconv.Itoa(s.port())), sync.OnceFunc(func() {
 		s.mu.Lock()
 		for _, ip := range tv {
 			if s.tvs[ip]--; s.tvs[ip] == 0 {
@@ -196,14 +206,21 @@ func (s *Server) open(address string) (release func() *door, err error) {
 		// This address alone, never every one of them
 		var l net.Listener
 		var err error
-		if everyAddressToo {
-			err = heldOnEveryAddress(address, s.Port)
+		port := s.Port
+		if len(s.doors) != 0 {
+			port = s.port()
+		}
+		if everyAddressToo && port != 0 {
+			err = heldOnEveryAddress(address, port)
 		}
 		if err == nil {
-			l, err = net.Listen("tcp", net.JoinHostPort(address, strconv.Itoa(s.Port)))
+			l, err = net.Listen("tcp", net.JoinHostPort(address, strconv.Itoa(port)))
 		}
 		if err != nil {
-			return nil, &CannotListen{Address: address, Port: s.Port, Err: err}
+			return nil, &CannotListen{Address: address, Port: port, Err: err}
+		}
+		if port == 0 {
+			s.boundPort.Store(int32(l.Addr().(*net.TCPAddr).Port))
 		}
 		ended, end := context.WithCancel(context.Background())
 		d = &door{listener: l, close: end, server: &http.Server{Handler: s, ErrorLog: log.New(io.Discard, "", 0),
@@ -469,7 +486,7 @@ func (s *Server) addRelays(media []Media, page *Page) ([]string, error) {
 	}
 	var out []string
 	for _, m := range media {
-		r := newRelay(secret(24), m, page, s.Port)
+		r := newRelay(secret(24), m, page, s.port())
 		r.log = s.log
 		s.relays = append(s.relays, r)
 		out = append(out, r.address("v", m.URL))
@@ -544,7 +561,7 @@ func (s *Server) ffmpegEnv(c *Conversion) []string {
 		name, _, _ := strings.Cut(v, "=")
 		return strings.HasSuffix(strings.ToLower(name), "_proxy")
 	})
-	return append(env, "http_proxy=http://"+login+"127.0.0.1:"+strconv.Itoa(s.Port), "no_proxy=")
+	return append(env, "http_proxy=http://"+login+"127.0.0.1:"+strconv.Itoa(s.port()), "no_proxy=")
 }
 
 func (s *Server) relay(key string) *relay {
@@ -605,7 +622,7 @@ var subsAtRe = regexp.MustCompile(`^t([0-9]{1,9})$`)
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	from, _, _ := net.SplitHostPort(r.RemoteAddr)
 	from = plainIP(from)
-	own, around := "127.0.0.1:"+strconv.Itoa(s.Port), false
+	own, around := "127.0.0.1:"+strconv.Itoa(s.port()), false
 	asked := r.RequestURI
 	if r.URL.Host != "" { // a whole address, as a proxy is asked: ffmpeg does (ffmpegEnv)
 		around = from == "127.0.0.1" && (r.URL.Host != own || r.URL.Scheme != "http")

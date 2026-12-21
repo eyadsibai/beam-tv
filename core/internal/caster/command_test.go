@@ -18,7 +18,8 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 )
 
-// The Go caster's help differs where it describes when the service starts.
+// The Go caster's help differs where it describes when the service starts and
+// the accepted seek formats. The frozen Python capture itself stays as recorded.
 const (
 	helpNow = "owns the TV. If no service is running, `status`, `stop`,\n" +
 		"`quit`, `videos` and `thumbs` leave it that way. `status` can replace an idle service from\n" +
@@ -70,6 +71,7 @@ func TestWordsAsThePythonCast(t *testing.T) {
 				t.Errorf("cast %q: the help doesn't describe when the service starts:\n%s", args, got)
 			}
 			got = strings.Replace(got, helpNow, helpWas, 1)
+			want = strings.Replace(want, "cast seek <secs|H:MM:SS|+N|-N>  jump", "cast seek <secs|M:SS|H:MM:SS|+N|-N>\n                                  jump", 1)
 		}
 		if got != want {
 			t.Errorf("cast %q %q %q\nGo:     %s\nPython: %s", args, env, stdin, got, want)

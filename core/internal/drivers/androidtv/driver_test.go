@@ -1248,6 +1248,61 @@ func TestATVWithoutAFeature(t *testing.T) {
 	}
 }
 
+// On a fresh remote connection the app can be open before Android's input
+// method has handed over its focused editor. The saved pairing changes nothing.
+func TestTypingWaitsForTheFocusedEditor(t *testing.T) {
+	sim, d := aTV(t, nil)
+	settleWait = 2 * time.Second
+	set(t, sim, map[string]any{"app": "com.example.search", "ime_field": false})
+	// Signal after two absent-editor observations, proving the sender
+	// entered the wait loop. One observation could be an immediate send.
+	observed := make(chan struct{})
+	absent := 0
+	previous := editorReady
+	t.Cleanup(func() { editorReady = previous })
+	editorReady = func(st remotev2.State) bool {
+		ready := previous(st)
+		if !ready {
+			absent++
+			if absent == 2 {
+				close(observed)
+			}
+		}
+		return ready
+	}
+	ctx, cancel := context.WithTimeout(bg, 5*time.Second)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- d.TypeText(ctx, "beam test", false, false) }()
+	defer func() {
+		cancel()
+		if done != nil {
+			<-done
+		}
+	}()
+	select {
+	case <-observed:
+	case err := <-done:
+		done = nil
+		t.Fatalf("typing returned before observing an absent editor: %v", err)
+	case <-ctx.Done():
+		t.Fatal("typing never observed an absent editor")
+	}
+	if got := sim.State().Edits; len(got) != 0 {
+		t.Fatalf("edit sent before editor handover: %+v", got)
+	}
+	set(t, sim, map[string]any{"app": "com.example.search.editor", "ime_field": true})
+	if err := <-done; err != nil {
+		done = nil
+		t.Fatal(err)
+	}
+	done = nil
+	state := sim.State()
+	if len(state.Edits) != 1 || state.Edits[0].Text != "beam test" || state.Edits[0].FieldCounter != 1 || state.Edits[0].ImeCounter != state.IMECounter {
+		t.Fatalf("expected one edit with the announced counters: %+v (IME %d)", state.Edits, state.IMECounter)
+	}
+}
+
 // A wrong code on a pairing the TV has closed meanwhile starts another: never more than
 // three prompts.
 func TestWrongCodesOnClosedPairingsEnd(t *testing.T) {

@@ -36,9 +36,7 @@ func read(t *testing.T, parts ...string) string {
 func node(t *testing.T, input string, args ...string) []byte {
 	t.Helper()
 	exe, err := exec.LookPath("node")
-	if err != nil {
-		t.Skip("needs node")
-	}
+	contract.Need(t, err == nil, "needs node")
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	home := t.TempDir()

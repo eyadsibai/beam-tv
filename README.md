@@ -115,6 +115,7 @@ Casting works with most smart TVs, even ones Beam has no remote for, and plays i
 - **Send to TV from the browser**: a Firefox and Chrome [extension](extension/README.md) (and a bookmarklet) sends the page you're on, or a link or video on it, to the TV or its queue in a click, through `beam web`. On YouTube it starts where you are.
 - **Your Jellyfin or Plex library**: search it in the Cast window or with `beam library search`, and play movies and episodes with the same queue, resume and subtitles.
 - **Plays almost any video**: formats TVs commonly can't play are converted as they stream: up to 4K on a graphics card that can encode HEVC, and up to 1080p on other graphics cards or the processor. If a file still won't play, `beam cast --transcode <file>` converts it anyway.
+- Use `beam seek 0:30` to jump to thirty seconds. After an LG TV wakes, Beam allows time for its casting renderer and audio controls to become ready.
 
 <p align="center">
   <img src="assets/omarchy-cast.png" width="640" alt="Beam's Cast window on Omarchy: a video library with thumbnails and keyboard hints, now playing with a seek bar, and the queue">

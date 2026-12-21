@@ -52,8 +52,33 @@ type looked struct {
 // goes back (a TV fetching from the start again) starts it over.
 type clockWatch struct {
 	from, moved float64
-	have, asked bool   // asked: where it is, this look
-	said        string // what it last said, as logged (CAST_DEBUG)
+	have, asked bool      // asked: where it is, this look
+	said        string    // what it last said, as logged (CAST_DEBUG)
+	sameSince   time.Time // when a playing clock was last seen at a different position
+}
+
+// observe records a playing TV's clock and reports forward movement.
+func (c *clockWatch) observe(at float64, now time.Time) bool {
+	advanced := c.have && at > c.from
+	if !c.have || c.from != at || c.sameSince.IsZero() {
+		c.sameSince = now
+	}
+	c.from, c.have = at, true
+	return advanced
+}
+
+// stalled credits only the portion of the frozen clock interval supported by
+// continuous stream reads. A buffering TV or a receiver that stopped fetching
+// must not start a local playback estimate.
+func (c *clockWatch) stalled(now time.Time, fetched Fetch) (time.Duration, bool) {
+	if c.sameSince.IsZero() || now.Sub(c.sameSince) < 5*time.Second || !fetched.flowing(now) {
+		return 0, false
+	}
+	from := c.sameSince
+	if fetched.First.After(from) {
+		from = fetched.First
+	}
+	return max(0, now.Sub(from)), true
 }
 
 // movesOn is whether the screen's clock has gone on 2 s since the start, asked only of a TV
@@ -221,13 +246,14 @@ type finder struct {
 	port  int
 	turns turns
 	// the world, but for the tests
-	dlna   func(ctx context.Context, host string, port int) (screen, error)
-	cast   func(ctx context.Context, host string) (s screen, model string, err error)
-	beam   func(ctx context.Context, name, stdin string, wait time.Duration, args ...string) (ok bool)
-	kind   func(name string) string
-	facing func(ctx context.Context, host string) (string, error)
-	stands func(ctx context.Context, host string) []string
-	settle time.Duration // a TV that's just been woken needs a moment more
+	dlna     func(ctx context.Context, host string, port int) (screen, error)
+	cast     func(ctx context.Context, host string) (s screen, model string, err error)
+	beam     func(ctx context.Context, name, stdin string, wait time.Duration, args ...string) (ok bool)
+	kind     func(name string) string
+	facing   func(ctx context.Context, host string) (string, error)
+	stands   func(ctx context.Context, host string) []string
+	settle   time.Duration // a TV that's just been woken needs a moment more
+	wakeWait time.Duration // maximum time for the LG renderer after a wake (zero: one minute)
 }
 
 func newFinder(port int, log func(level, line string)) *finder {
@@ -273,7 +299,7 @@ func (f *finder) find(ctx context.Context, was tv, note func(string)) (*tv, erro
 		} else {
 			note("Finding the TV…")
 		}
-		open := func() (err error) {
+		open := func(ctx context.Context) (err error) {
 			if t.cast() {
 				t.screen, t.model, err = f.cast(ctx, t.host)
 			} else {
@@ -284,7 +310,7 @@ func (f *finder) find(ctx context.Context, was tv, note func(string)) (*tv, erro
 			}
 			return err
 		}
-		if err := open(); err != nil {
+		if err := open(ctx); err != nil {
 			if t.cast() && f.kind(t.name) == "chromecast" {
 				return nil, err // nothing to wake: a Chromecast is on while its TV is
 			}
@@ -293,12 +319,48 @@ func (f *finder) find(ctx context.Context, was tv, note func(string)) (*tv, erro
 			}
 			note("Waking the TV…")
 			f.beam(ctx, t.name, "", 15*time.Second, "tv", "on")
-			f.beam(ctx, t.name, "", 60*time.Second, "wait-tv", "45")
-			if !t.cast() && !pause(ctx, f.settle) || ctx.Err() != nil {
-				return nil, ctx.Err()
+			// An LG's SSAP can answer tens of seconds before its DLNA renderer.
+			// Wait for the renderer within a single deadline after the wake.
+			lg := !t.cast() && f.kind(t.name) == "lg"
+			ready := ctx
+			if lg {
+				wait := f.wakeWait
+				if wait == 0 {
+					wait = time.Minute
+				}
+				var cancel context.CancelFunc
+				ready, cancel = context.WithTimeout(ctx, wait)
+				defer cancel()
 			}
-			if err := open(); err != nil {
+			f.beam(ready, t.name, "", 60*time.Second, "wait-tv", "45")
+			if !t.cast() && !pause(ready, f.settle) || ready.Err() != nil {
+				if ctx.Err() != nil {
+					return nil, ctx.Err()
+				}
 				return nil, err
+			}
+			last := err
+			for {
+				err = open(ready)
+				if err == nil {
+					break
+				}
+				if ctx.Err() != nil {
+					return nil, ctx.Err()
+				}
+				if lg && ready.Err() != nil {
+					return nil, last
+				}
+				if !lg || !errors.Is(err, dlna.ErrDiscoveryTimeout) {
+					return nil, err
+				}
+				last = err
+				if !pause(ready, time.Second) {
+					if ctx.Err() != nil {
+						return nil, ctx.Err()
+					}
+					return nil, last
+				}
 			}
 		}
 	}

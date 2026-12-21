@@ -20,6 +20,8 @@ beam scenes            # the user's scenes, one name per line
 beam status            # power, app on screen, volume (and the linked speaker's)
 ```
 
+After waking an LG TV, allow time for casting and audio readiness. Beam retries explicit audio error 19 for up to 15 seconds within the first minute after a wake request.
+
 For a missing tool, use the install hint that Beam or `beam doctor` gives for this computer. If Beam lists several commands, first identify the system and then use its command.
 
 Use `beam version` to identify the installed build when reporting a bug. When a command fails, run `beam doctor --json` before trying anything else. It's read-only (it never wakes or shows anything on a TV) and returns `{"ok", "checks": [{"group", "status", "title", "detail", "fix"}]}`, where `status` is `ok`, `warn`, `fail` or `skip`. Tell the user what failed and its `fix`; ask before running a fix that changes something (`beam firewall`, `beam setup`). A `warn` that says it couldn't check something (LG's server didn't answer, or ufw's rules don't settle it) isn't a failure: say so, and run `beam doctor` again later rather than acting on it.
@@ -60,7 +62,7 @@ Use `beam version` to identify the installed build when reporting a bug. When a 
 | A YouTube link to play | `beam youtube` (a watch, youtu.be, shorts, live or embed link, or a bare id; its `t=` start time is kept on LG and Android TV). A playlist or channel link, YouTube's home page or a link cut short has no video: it says which; ask for one video's link. `beam youtube search` refuses a link (it's for words) |
 | Play a movie or show from Jellyfin or Plex | `beam library search "title" --json`, pick an item, then `beam cast --library ID` (`--folder` too: the rest of that season). `beam library recent --json` lists what's new; `beam library list --json` the servers set up |
 | Play one video on several TVs at once (any make) | `beam cast FILE-OR-URL --to living,bedroom`, or `--all` for every TV (`--stdin` works too). Then `beam cast pause`, `resume`, `seek`, `stop` act on all of them, and `beam cast resync` seeks them to the leader (the first TV named that's playing). `beam cast status --json` has `group` (each TV's `name`, `state`, `message`) and `leader`. One video, no queue; not a library item |
-| Pause / seek / next in what's cast | `beam cast pause`, `beam cast resume`, `beam seek 1:02:30`, `beam cast seek +30`, `beam cast next` |
+| Pause / seek / next in what's cast | `beam cast pause`, `beam cast resume`, `beam seek 1:02:30` or `beam seek 0:30`, `beam cast seek +30`, `beam cast next` |
 | What's playing | `beam status`, and `beam cast status --json` for a cast; on an Android TV with network debugging, `beam tv playing --json` (title, state, position) |
 | Jump to 42:00 in what the TV app plays | `beam tv seek 42:00` (Android TV with network debugging; best effort, by fast-forward steps: if it says it fell short, tell the user where it got to) |
 | Screenshot of the TV | `beam shot FILE.png` (LG, or Android TV with network debugging) |
@@ -98,9 +100,9 @@ These change more than the TV in front of the user, need a person, or can't be u
 
 ## Don't run these
 
-`beam peek` needs an mpv with `--input-ipc-client` support.
-
 They open a window or a terminal UI, or never return, so they're for the user, not you: `beam remote` (or `beam tv remote`), `beam pipe` (or `beam tv pipe`), `beam gui`, `beam mpris`, `beam peek`, `cast watch`, `beam devmode gui`, and `beam web`, which serves a remote to the whole network until stopped. If the user wants a remote on their phone, tell them to run `beam web` and open the link it prints. If the link leaked, tell them to run `beam web --new-token`: it signs every phone out, even from a `beam web` that's already running, and prints the new link. To send pages from their browser to the TV, point them to the Send to TV extension (`extension/` in the repo; it pairs with the link `beam web` prints).
+
+`beam peek` needs an mpv with `--input-ipc-client` support.
 
 ## Good to know
 

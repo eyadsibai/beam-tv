@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"sync"
@@ -175,5 +177,66 @@ func TestRequestDeadlineDropsUnansweredRequestAndKeepsReader(t *testing.T) {
 	msg, err := tv.requestWithin(t.Context(), "next", "ssap://audio/getVolume", nil, 5*time.Second)
 	if err != nil || msg == nil || msg.Get("id") != "next" {
 		t.Errorf("next request returned %v", err)
+	}
+}
+
+// The reader hands a reply to its request while it still holds mu, so a request whose
+// timer fires meanwhile either finds its entry still there or the reply delivered (#540).
+// The test's channel has no room, so the reader stops at the handover: mu must still be
+// held then.
+func TestReaderHandsOverAReplyUnderTheLock(t *testing.T) {
+	opened := make(chan *wstest.Conn, 1)
+	peer, handler := wstest.Handler(t, func(c *wstest.Conn, _ *http.Request) { opened <- c }, nil)
+	peer.Server = httptest.NewServer(handler)
+	t.Cleanup(peer.Server.Close)
+	sock, err := ws.Dial(t.Context(), peer.WSURL())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ch := make(chan message)
+	tv := &TV{ws: sock, pending: map[string]chan message{"req1": ch}, events: make(chan message, 8), done: make(chan struct{})}
+	go tv.read()
+	t.Cleanup(func() {
+		sock.Abort()
+		for end := time.After(5 * time.Second); ; {
+			select {
+			case <-tv.done:
+				return
+			case <-ch: // a reader left at the handover
+			case <-end:
+				t.Error("SSAP reader did not stop")
+				return
+			}
+		}
+	})
+	select {
+	case c := <-opened:
+		c.Text(`{"id":"req1","type":"response","payload":{"returnValue":true}}`)
+	case <-time.After(5 * time.Second):
+		t.Fatal("the SSAP socket didn't open")
+	}
+	// Until the reader takes the reply, mu is free with the request waiting. Once it has,
+	// mu stays held until the reply is received.
+	for held, end := 0, time.Now().Add(5*time.Second); held < 50; time.Sleep(time.Millisecond) {
+		if !tv.mu.TryLock() {
+			held++
+			continue
+		}
+		_, waiting := tv.pending["req1"]
+		tv.mu.Unlock()
+		if !waiting {
+			t.Fatal("the reader claimed the request and let go of mu before handing over its reply")
+		}
+		if held = 0; time.Now().After(end) {
+			t.Fatal("the reader never took the reply")
+		}
+	}
+	select {
+	case m := <-ch:
+		if m.Get("id") != "req1" {
+			t.Errorf("handed over %v", m)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the reply was never handed over")
 	}
 }

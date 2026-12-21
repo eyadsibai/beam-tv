@@ -26,6 +26,7 @@ func TestMain(m *testing.M) {
 		main()
 		return
 	}
+	os.Setenv("BEAM_NO_DISCOVERY", "1")
 	os.Exit(m.Run())
 }
 

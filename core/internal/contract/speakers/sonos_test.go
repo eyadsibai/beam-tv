@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/eyadsibai/beam-tv/core/internal/contract"
 	"github.com/eyadsibai/beam-tv/core/internal/sim/lg"
 )
 
@@ -318,9 +319,7 @@ func TestSonos_OnAnInterface(t *testing.T) {
 func relay(t *testing.T, port int) (hosts func() []string) {
 	t.Helper()
 	l, err := net.Listen("tcp6", net.JoinHostPort("::1", strconv.Itoa(port)))
-	if err != nil {
-		t.Skipf("no ::1 here: %v", err)
-	}
+	contract.Need(t, err == nil, fmt.Sprintf("no ::1 here: %v", err))
 	t.Cleanup(func() { l.Close() })
 	var mu sync.Mutex
 	seen := []string{}

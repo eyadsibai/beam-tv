@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/hex"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -311,4 +312,82 @@ func TestAConfigureThatDoesntParseIsSkipped(t *testing.T) {
 	v.say(remote(rmConfigure, pbwire.AppendBytes(nil, 2, []byte{0x08}))) // its device_info's
 	v.say(golden(t, "tv-configure"))
 	v.expect("client-configure") // the first answer is to the good one
+}
+
+// handHex is the bytes of hex pieces, spaces ignored.
+func handHex(t *testing.T, pieces ...string) []byte {
+	t.Helper()
+	b, err := hex.DecodeString(strings.ReplaceAll(strings.Join(pieces, ""), " ", ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+// Messages worked out by hand from the protobuf wire format and the protos, not taken
+// from any program's output. A field's tag is the varint field<<3 | type, with type 0 a
+// varint and 2 a length then that many bytes. A varint is 7 bits a byte, low ones first,
+// the top bit set on all but the last.
+func TestMessagesBuiltByHand(t *testing.T) {
+	// polo.proto: OuterMessage{protocol_version 1, status 2, pairing_request 10}, and
+	// PairingRequest{service_name 1, client_name 2}.
+	request := handHex(t,
+		"08 02",                            // 1<<3|0 = 08: protocol_version 2
+		"10 c8 01",                         // 2<<3|0 = 10: status 200 = 1<<7 + 0x48, so c8 (48 with the top bit) then 01
+		"52 11",                            // 10<<3|2 = 0x52: pairing_request, 17 bytes
+		"0a 09 61 74 76 72 65 6d 6f 74 65", // 1<<3|2 = 0a: service_name, 9 bytes, "atvremote"
+		"12 04 42 65 61 6d",                // 2<<3|2 = 12: client_name, 4 bytes, "Beam"
+	)
+	if got := pairingRequest("Beam"); !bytes.Equal(got, request) {
+		t.Errorf("pairing request:\n got %x\nwant %x", got, request)
+	}
+	// OuterMessage.options is field 20; Options{input_encodings 1, preferred_role 3},
+	// Encoding{type 1, symbol_length 2}; ENCODING_TYPE_HEXADECIMAL is 3, ROLE_TYPE_INPUT 1.
+	opts := handHex(t,
+		"08 02 10 c8 01", // version 2, status 200, as above
+		"a2 01 08",       // 20<<3|2 = 162 = 1<<7 + 0x22, so a2 01: options, 8 bytes
+		"0a 04",          // input_encodings, 4 bytes
+		"08 03",          // type: hexadecimal
+		"10 06",          // symbol_length 6
+		"18 01",          // 3<<3|0 = 18: preferred_role input
+	)
+	if got := options(); !bytes.Equal(got, opts) {
+		t.Errorf("options:\n got %x\nwant %x", got, opts)
+	}
+
+	// remotemessage.proto: RemoteMessage.remote_key_inject is field 10, and
+	// RemoteKeyInject{key_code 1, direction 2}; SHORT is 3. On the connection each message
+	// goes after its length, a varint.
+	for _, tc := range []struct {
+		name string
+		want []byte
+	}{
+		{"KEYCODE_DPAD_UP", handHex(t,
+			"06",    // the frame: 6 bytes
+			"52 04", // 10<<3|2 = 52: remote_key_inject, 4 bytes
+			"08 13", // key_code 19 (Android's KEYCODE_DPAD_UP)
+			"10 03", // 2<<3|0 = 10: direction short
+		)},
+		{"KEYCODE_TV_INPUT", handHex(t,
+			"07",       // the frame: 7 bytes
+			"52 05",    // remote_key_inject, 5 bytes
+			"08 b2 01", // key_code 178 = 1<<7 + 0x32, so b2 01
+			"10 03",    // direction short
+		)},
+	} {
+		r, v := pipeRemote(t, nil)
+		errc := make(chan error, 1)
+		go func() { errc <- r.SendKey(mustKey(t, tc.name), Short) }() // (a pipe: the write waits for the read)
+		v.c.SetReadDeadline(time.Now().Add(5 * time.Second))
+		got := make([]byte, len(tc.want))
+		if _, err := io.ReadFull(v.r, got); err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		if err := <-errc; err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		if !bytes.Equal(got, tc.want) {
+			t.Errorf("%s:\n got %x\nwant %x", tc.name, got, tc.want)
+		}
+	}
 }

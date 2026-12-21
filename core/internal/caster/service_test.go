@@ -50,7 +50,7 @@ func TestMain(m *testing.M) {
 			if err != nil {
 				os.Exit(3)
 			}
-			fmt.Print("x")
+			fmt.Println(l.Addr().(*net.TCPAddr).Port)
 			time.Sleep(time.Minute)
 			l.Close()
 			os.Exit(0)
@@ -72,6 +72,7 @@ func TestMain(m *testing.M) {
 	if os.Getenv("BEAM_TEST_PROXIED") == "" { // TestAProxyFromTheEnvironment's, which has one
 		proxyOf = func(*http.Request) (*url.URL, error) { return nil, nil } // not the developer's
 	}
+	os.Setenv("BEAM_NO_DISCOVERY", "1")
 	os.Exit(offTheNetwork(m.Run))
 }
 
@@ -188,7 +189,7 @@ func newHome(t *testing.T) *home {
 	h.write("b.mp4", "x", 0o600)
 	h.env = []string{"CASTER_TEST_CAST=1", "HOME=" + dir, "XDG_RUNTIME_DIR=" + filepath.Join(dir, "r"), "XDG_STATE_HOME=" + filepath.Join(dir, "state"),
 		"XDG_CONFIG_HOME=" + filepath.Join(dir, "config"), "XDG_CACHE_HOME=" + filepath.Join(dir, "cache"), "BEAM_NO_DISCOVERY=1", "LANG=C.UTF-8",
-		"DLNA_PORT=" + strconv.Itoa(freePort(t)), "PATH=" + filepath.Join(dir, "bin") + ":" + os.Getenv("PATH"), "TMPDIR=" + dir}
+		"DLNA_PORT=0", "PATH=" + filepath.Join(dir, "bin") + ":" + os.Getenv("PATH"), "TMPDIR=" + dir}
 	return h
 }
 

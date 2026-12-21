@@ -117,11 +117,11 @@ func withAdb(t *testing.T, says map[string][]adbSays) *anAdb {
 	a := &anAdb{t: t, bin: t.TempDir()}
 	t.Setenv("PATH", a.bin)
 	a.set(says)
-	old := []time.Duration{settleGap, seekSettle, allowGap, allowWait, fieldWait, enterGap, playTick}
-	settleGap, seekSettle, allowGap, allowWait, fieldWait, enterGap = time.Millisecond, time.Millisecond, time.Millisecond,
-		5*time.Second, 50*time.Millisecond, time.Millisecond
+	old := []time.Duration{settleGap, seekSettle, allowGap, allowWait, enterGap, playTick}
+	settleGap, seekSettle, allowGap, allowWait, enterGap = time.Millisecond, time.Millisecond, time.Millisecond,
+		5*time.Second, time.Millisecond
 	t.Cleanup(func() {
-		settleGap, seekSettle, allowGap, allowWait, fieldWait, enterGap, playTick = old[0], old[1], old[2], old[3], old[4], old[5], old[6]
+		settleGap, seekSettle, allowGap, allowWait, enterGap, playTick = old[0], old[1], old[2], old[3], old[4], old[5]
 	})
 	return a
 }

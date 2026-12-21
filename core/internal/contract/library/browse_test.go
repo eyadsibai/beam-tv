@@ -64,6 +64,7 @@ func TestBrowse_PlexsRows(t *testing.T) {
 		t.Fatal("Plex movie thumbnail is absent")
 	}
 	wantEqual(t, "movie thumbnail name", filepath.Base(thumb), fmt.Sprintf("lib-%x.jpg", sha1.Sum([]byte("plex\x00"+l.px.URL+"\x00/library/metadata/100/thumb/165"))))
+	wantEqual(t, "movie thumbnail bytes", l.read(thumb), string(jpeg))
 	dune["thumb"] = ""
 	wantEqual(t, "movie row", dune, object{"id": "px:100", "src": "library:px:100", "library": "px", "server": "plex", "type": "movie", "title": "Dune", "year": float64(2021), "show": "", "season": nil, "episode": nil, "duration": float64(9300), "subtitles": false, "stream": l.px.URL + "/library/parts/77/16/file.mkv", "thumb": "", "added": float64(1714566000), "position": float64(120)})
 	for _, key := range []string{"type", "show", "season", "episode", "year", "thumb", "subtitles", "position"} {
@@ -95,6 +96,11 @@ func TestBrowse_RecentIsNewestFirstAcrossLibraries(t *testing.T) {
 	l.wantIDs(every, "recent")
 	l.wantIDs(every[:2], "recent", "--limit", "2")
 	l.wantIDs([]string{"px:32", "px:31", "px:100"}, "recent", "--library", "px")
+	l.px.clearRequests()
+	l.wantIDs([]string{"px:32", "px:31"}, "recent", "--library", "px", "--limit", "2")
+	for _, section := range []string{"/library/sections/1/all", "/library/sections/2/all"} {
+		wantEqual(t, "Plex's page for --limit 2", l.px.last(t, section).Query.Get("X-Plex-Container-Size"), "2")
+	}
 	l.beam(l.h, "recent").Want(0, "px:32                    The Bear · S2E2 · Chapter 2  (30 min)\n"+
 		"px:31                    The Bear · S2E1 · Chapter 1  (30 min)\n"+
 		"jf:m1                    Arrival (2016)  (116 min)\n"+
@@ -133,7 +139,10 @@ func TestBrowse_SearchPlex(t *testing.T) {
 	l.wantIDs([]string{"px:100", "px:31", "px:32"}, "search", "zanzibar")
 	wantQuery(t, "Plex search query", l.px.last(t, "/hubs/search").Query, map[string]string{"query": "zanzibar", "limit": "50", "includeCollections": "0"})
 	wantQuery(t, "Plex show query", l.px.last(t, "/library/metadata/10/allLeaves").Query, map[string]string{"X-Plex-Container-Start": "0", "X-Plex-Container-Size": "50"})
+	l.px.clearRequests()
 	l.wantIDs([]string{"px:100", "px:31"}, "search", "--limit", "2", "zanzibar")
+	wantEqual(t, "Plex search limit for --limit 2", l.px.last(t, "/hubs/search").Query.Get("limit"), "2")
+	wantEqual(t, "Plex show page for --limit 2", l.px.last(t, "/library/metadata/10/allLeaves").Query.Get("X-Plex-Container-Size"), "2")
 	l.px.say("/hubs/search", plexContainer("Hub",
 		object{"type": "show", "Directory": []object{{"type": "show", "key": "/library/metadata/10/children"}}},
 		object{"type": "season", "Metadata": []object{{"type": "season", "ratingKey": "20"}}},

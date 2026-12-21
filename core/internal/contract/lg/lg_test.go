@@ -55,9 +55,17 @@ type home struct {
 // volume 12, and paired with it.
 func newTV(t *testing.T) *home {
 	t.Helper()
+	return newTVWithOptions(t, lg.Options{})
+}
+
+func newTVWithOptions(t *testing.T, opts lg.Options) *home {
+	t.Helper()
 	t.Parallel()
 	h := &home{Home: contract.New(t), t: t}
-	h.sim = h.newSim()
+	h.sim = contract.NewSim(t, func() (contract.Simulator, error) {
+		opts.Host = contract.Loopback(t, lg.Ports...)
+		return lg.Start(opts)
+	})
 	h.host = h.sim.Host()
 	h.Stub("avahi-resolve", "exit 1") // mDNS finds no TV
 	h.tvs("living", tvSettings("living", "lg", h.host))

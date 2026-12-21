@@ -127,18 +127,21 @@ func TestGenericAllAlreadyOnJourneysOnFakeDevices(t *testing.T) {
 	intent, err := ParseIntent(lookup(values))
 	check(t, err)
 	var out, diag bytes.Buffer
-	onlyIssue606(t, RunDirected(context.Background(), intent, f.sources, f.parent, &out, &diag), out.String(), diag.String())
-	passed, skipped := 18, 12
+	if err := RunDirected(context.Background(), intent, f.sources, f.parent, &out, &diag); err != nil {
+		t.Fatalf("generic acceptance: %v\n%s\n%s", err, out.String(), diag.String())
+	}
+	passed, skipped := 19, 12
 	if runtime.GOOS == "linux" { // without wake, no real sleep timer
-		passed, skipped = 17, 13
+		passed, skipped = 18, 13
 	}
 	same(t, strings.Count(out.String(), "PASS "), passed+1)
 	same(t, strings.Count(out.String(), "SKIP "), skipped)
-	includes(t, out.String(), fmt.Sprintf("summary: %d passed, 1 failed, %d skipped\n", passed, skipped))
+	includes(t, out.String(), fmt.Sprintf("summary: %d passed, 0 failed, %d skipped\n", passed, skipped))
 	includes(t, out.String(), "SKIP sound_right_after_wake_on_lan: real LG power journeys require BEAM_E2E_WOL=1 to wake the exact saved TV")
 	includes(t, out.String(), "SKIP cast_right_after_wake_on_lan: real LG power journeys require BEAM_E2E_WOL=1 to wake the exact saved TV")
 	includes(t, out.String(), "SKIP cast_a_public_link_to_the_end: set BEAM_E2E_PUBLIC_YOUTUBE=1")
 	includes(t, out.String(), "SKIP cast_a_converted_4k60_link: set BEAM_E2E_PUBLIC_YOUTUBE=1")
+	includes(t, out.String(), "PASS cast_a_queue_next_jump_and_prev")
 	includes(t, out.String(), "PASS peek_then_ctrl_c")
 	includes(t, out.String(), "SKIP power_off_then_status_and_pipe_say_off: real LG power journeys require BEAM_E2E_WOL=1 to wake the exact saved TV")
 	includes(t, out.String(), "SKIP power_on_with_wake_on_lan: real LG power journeys require BEAM_E2E_WOL=1 to wake the exact saved TV")
