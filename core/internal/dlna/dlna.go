@@ -272,12 +272,26 @@ func between(s, open, close string, sameLine bool, all bool) []string {
 var ErrDiscoveryTimeout = errors.New("didn't answer DLNA discovery. Is the TV on? If it is, the firewall is\n" +
 	"probably dropping the reply. Fix it once with:  beam firewall")
 
+// cutShort is a step that failed as its time ran out: it says what the step said, and is the
+// context's error for errors.Is.
+type cutShort struct {
+	why string
+	ctx error
+}
+
+func (e *cutShort) Error() string { return e.why }
+func (e *cutShort) Unwrap() error { return e.ctx }
+
 // search asks a TV for its description, and gives its reply. Searches for several TVs run at
 // once, on the one socket (see replies).
 func search(ctx context.Context, host, st string, port int, addrs map[string]bool) ([]byte, error) {
 	dst, err := netdial.ResolveUDP4(ctx, net.JoinHostPort(host, "1900")) // may take long
 	if err != nil {
-		return nil, fmt.Errorf("can't find %s: %s", host, reasonFor(err))
+		why := fmt.Sprintf("can't find %s: %s", host, reasonFor(err))
+		if ctx.Err() != nil { // the search's time was up: worded as the lookup's, it's still that
+			return nil, &cutShort{why, ctx.Err()}
+		}
+		return nil, errors.New(why)
 	}
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
