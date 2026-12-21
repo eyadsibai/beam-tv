@@ -22,11 +22,11 @@ struct BeamApp: App {
                 .environmentObject(store)
                 .environmentObject(caster)
         } label: {
-            Image(systemName: store.tvOn ? "tv.fill" : "tv")
+            Image(systemName: store.speakerMode ? "speaker.wave.2" : (store.tvOn ? "tv.fill" : "tv"))
         }
         .menuBarExtraStyle(.window)
 
-        Window("TV remote", id: "remote") {
+        Window("Beam remote", id: "remote") {
             RemoteView()
                 .environmentObject(store)
                 .frame(minWidth: 380, idealWidth: 400, maxWidth: 480, minHeight: 640, idealHeight: 720)
@@ -37,10 +37,18 @@ struct BeamApp: App {
         .handlesExternalEvents(matching: ["remote"])   // open beam://remote
 
         Window("Cast", id: "cast") {
-            CastView()
-                .environmentObject(store)
-                .environmentObject(caster)
-                .frame(minWidth: 760, idealWidth: 960, minHeight: 480, idealHeight: 620)
+            Group {
+                if !store.loaded {
+                    Text(store.statusLine)
+                } else if store.speakerMode && store.tvs.isEmpty {
+                    Text("Set up a TV to cast video")
+                } else {
+                    CastView()
+                        .environmentObject(store)
+                        .environmentObject(caster)
+                }
+            }
+            .frame(minWidth: 760, idealWidth: 960, minHeight: 480, idealHeight: 620)
         }
         .defaultPosition(.center)
         .handlesExternalEvents(matching: ["cast"])     // open beam://cast

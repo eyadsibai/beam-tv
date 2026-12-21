@@ -52,6 +52,20 @@ final class Store: ObservableObject {
     @Published var volumeReachable = false
     @Published var scenes: [Scene] = []
     @Published var tvs: [TVEntry] = []
+    @Published private(set) var speakers: [SpeakerEntry] = []
+    @Published private(set) var selectedSpeakerID: String?
+    @Published private(set) var speakerOutput: SpeakerOutput?
+    @Published private(set) var switchingTV = false
+    private var selectionRevision = 0
+
+    var speakerMode: Bool { selectedSpeakerID != nil }
+    var deviceSelection: String {
+        if let selectedSpeakerID { return "speaker:" + selectedSpeakerID }
+        return "tv:" + (tvs.first(where: \.current)?.id ?? "")
+    }
+    var speakerTitle: String {
+        speakers.first(where: { $0.id == selectedSpeakerID })?.title ?? "Speaker"
+    }
     @Published var busy = ""          // what's being done, shown under the TV's name
     @Published var lastError = ""
     /// Why the last action failed, for a while (ActionError); apply() leaves it be
@@ -101,6 +115,20 @@ final class Store: ObservableObject {
         return what.isEmpty ? "On" : "On · \(what)"
     }
 
+    var speakerStatusLine: String {
+        if !busy.isEmpty { return busy }
+        if !actionError.shown().isEmpty { return actionError.shown() }
+        if !lastError.isEmpty { return lastError }
+        guard let speakerOutput else { return "Looking for the speaker…" }
+        if !speakerOutput.reachable { return "Can't reach the speaker" }
+        switch speakerOutput.playback {
+        case "PLAYING": return "Playing"
+        case "PAUSED_PLAYBACK", "PAUSED": return "Paused"
+        case "STOPPED": return "Stopped"
+        default: return "Ready"
+        }
+    }
+
     private func schedule() {
         timer?.invalidate()
         let interval: TimeInterval = watching > 0 ? 5 : 60
@@ -113,11 +141,29 @@ final class Store: ObservableObject {
     private var refreshing = false
     func refresh() {
         missingCLI = Shell.which("beam") == nil
-        guard !missingCLI, !refreshing else { return }
+        guard !missingCLI, !refreshing, !switchingTV else { return }
         refreshing = true
+        let revision = selectionRevision
+        let selected = selectedSpeakerID
+        let args = SpeakerOutput.statusArgs(selected)
         Task {
-            let r = await Shell.run("beam", ["status", "--json"], timeout: 20)
+            let r = await Shell.run("beam", args, timeout: 20)
+            if r.status == 2, let selected, revision == selectionRevision {
+                // A speaker may have been forgotten outside the app. Refresh the
+                // inventory to recover, but never substitute another output for it.
+                let inventory = await Shell.run("beam", SpeakerOutput.statusArgs(nil), timeout: 20)
+                if inventory.ok, let s = JSON.object(inventory.out),
+                   !s.list("speakers").contains(where: { $0.str("id") == selected }),
+                   revision == selectionRevision {
+                    refreshing = false
+                    clearSelection()
+                    selectedSpeakerID = nil
+                    apply(s)
+                    return
+                }
+            }
             refreshing = false
+            guard revision == selectionRevision else { refresh(); return }
             guard r.ok, let s = JSON.object(r.out) else {
                 if !r.ok { lastError = r.reason }
                 return
@@ -149,8 +195,24 @@ final class Store: ObservableObject {
             powerHold = nil
             tvOn = tv.bool("on")
         }
+        tvs = s.list("tvs").map { TVEntry(id: $0.str("id"), kind: $0.str("kind"), host: $0.str("host"), current: $0.bool("current")) }
+        speakers = s.list("speakers").map(SpeakerEntry.init).filter { !$0.id.isEmpty }
         // "speaker" since HEOS and MusicCast came; "sonos" before (the same object)
         let sonos = s["speaker"] != nil ? s.obj("speaker") : s.obj("sonos")
+        let reported = SpeakerOutput(sonos)
+        selectedSpeakerID = SpeakerOutput.initialSelection(selectedSpeakerID, hasTVs: !tvs.isEmpty,
+                                                            speakers: speakers, reported: reported)
+        if speakerMode {
+            speakerOutput = selectedSpeakerID == reported.entry.id ? reported : nil
+            if volumeTask == nil {
+                volume = speakerOutput?.volume ?? 0
+                muted = speakerOutput?.muted ?? false
+                volumeReachable = speakerOutput?.reachable ?? false
+            }
+            apps = []
+            return
+        }
+        speakerOutput = nil
         hasSonos = !sonos.str("host").isEmpty
         speakerBrand = ["heos": "HEOS", "musiccast": "MusicCast"][sonos.str("kind")] ?? "Sonos"
         if volumeTask == nil {
@@ -163,7 +225,6 @@ final class Store: ObservableObject {
             }
         }
         scenes = s.list("scenes").map { Scene(name: $0.str("name"), description: $0.str("description")) }
-        tvs = s.list("tvs").map { TVEntry(id: $0.str("id"), kind: $0.str("kind"), host: $0.str("host"), current: $0.bool("current")) }
         refreshApps()
     }
 
@@ -181,6 +242,7 @@ final class Store: ObservableObject {
     /// most once a minute (beam keeps the TV's own list for 10 minutes). force: now, e.g.
     /// when the remote opens.
     func refreshApps(force: Bool = false) {
+        guard !speakerMode else { return }
         let key = tvID + "/" + tvKind
         if key != appsFor { apps = [] }   // another TV: none of the old buttons may apply
         guard !missingCLI else { return }
@@ -200,6 +262,7 @@ final class Store: ObservableObject {
             let again = forcePending
             forcePending = false
             // The TV changed while this ran: its buttons are for the old one. Ask for the new one.
+            guard !speakerMode else { return }
             guard key == tvID + "/" + tvKind else { refreshApps(force: true); return }
             defer { if again { refreshApps(force: true) } }
             appsFor = key
@@ -221,8 +284,10 @@ final class Store: ObservableObject {
         busy = saying
         lastError = ""
         newAction()
+        let revision = selectionRevision
         Task {
             let r = await Shell.run("beam", args, timeout: 120)
+            guard revision == selectionRevision else { return }
             busy = ""
             if !r.ok { failed(r.reason) }
             refresh()
@@ -253,23 +318,35 @@ final class Store: ObservableObject {
     }
 
     func setVolume(_ value: Double) {
+        guard !speakerMode || (speakerOutput?.reachable == true && volumeReachable) else { return }
         newAction()
         volume = value.rounded()
+        let words = ["vol", String(Int(volume))]
+        let args = speakerOutput?.args(words) ?? pinned(words, to: tvID)
         volumeTask?.cancel()
         volumeTask = Task {
             try? await Task.sleep(nanoseconds: 150_000_000)
             guard !Task.isCancelled else { return }
-            _ = await Shell.run("beam", ["vol", String(Int(volume))], timeout: 20)
+            let result = await Shell.run("beam", args, timeout: 20)
+            guard !Task.isCancelled else { return }
             volumeTask = nil
+            if !result.ok { failed(result.reason) }
+            refresh()
         }
     }
 
     func nudgeVolume(_ delta: Double) { setVolume(min(100, max(0, volume + delta))) }
 
     func toggleMute() {
+        guard !speakerMode || (speakerOutput?.reachable == true && volumeReachable) else { return }
         newAction()
         muted.toggle()
-        Shell.fire("beam", [muted ? "mute" : "unmute"])
+        let words = [muted ? "mute" : "unmute"]
+        if let speakerOutput {
+            beam(speakerOutput.args(words), saying: muted ? "Muting…" : "Unmuting…")
+        } else {
+            Shell.fire("beam", pinned(words, to: tvID))
+        }
     }
 
     /// Screen Off (LG): the picture back, the sound as it was
@@ -284,7 +361,44 @@ final class Store: ObservableObject {
     }
 
     func runScene(_ scene: Scene) { beam([scene.name], saying: "\(scene.title)…") }
-    func useTV(_ tv: TVEntry) { beam(["use", tv.id], saying: "Switching to \(tv.title)…") }
+    func selectDevice(_ selection: String) {
+        guard !switchingTV, selection != deviceSelection else { return }
+        if let speaker = speakers.first(where: { "speaker:" + $0.id == selection }) {
+            clearSelection()
+            selectedSpeakerID = speaker.id
+            refresh()
+        } else if let tv = tvs.first(where: { "tv:" + $0.id == selection }) {
+            clearSelection()
+            selectedSpeakerID = nil
+            loaded = false
+            if tv.current { refresh(); return }
+            switchingTV = true
+            busy = "Switching to \(tv.title)…"
+            Task {
+                let r = await Shell.run("beam", ["use", tv.id], timeout: 20)
+                switchingTV = false
+                busy = ""
+                if !r.ok { failed(r.reason) }
+                refresh()
+            }
+        }
+    }
+
+    private func clearSelection() {
+        selectionRevision += 1
+        volumeTask?.cancel()
+        volumeTask = nil
+        volumeReachable = false
+        speakerOutput = nil
+        busy = ""
+        lastError = ""
+        newAction()
+    }
+
+    func playSpeaker(_ action: String) {
+        guard let args = speakerOutput?.transportArgs(action), speakerMode else { return }
+        beam(args, saying: action == "play" ? "Playing…" : "Pausing…")
+    }
     /// On the TV its button was listed for (refreshApps pins the list the same way), saying
     /// why when it can't
     func openApp(_ app: AppButton) {

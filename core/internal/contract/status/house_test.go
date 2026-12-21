@@ -37,7 +37,8 @@ const nothingSetUp = `{
     "reachable": false,
     "volume": null,
     "muted": false,
-    "playback": ""
+    "playback": "",
+    "can_play_pause": false
   },
   "screen": {},
   "setup": {
@@ -53,7 +54,8 @@ const nothingSetUp = `{
     "reachable": false,
     "volume": null,
     "muted": false,
-    "playback": ""
+    "playback": "",
+    "can_play_pause": false
   }
 }
 `
@@ -98,7 +100,7 @@ func TestStatusOfAHouse_EverythingAtOnce(t *testing.T) {
 			"sleep_at": nil, "sleep_in": nil}
 	}
 	speaker := map[string]any{"id": "arc", "kind": "sonos", "host": "127.0.0.1", "reachable": false, "volume": nil,
-		"muted": false, "playback": ""}
+		"muted": false, "playback": "", "can_play_pause": false}
 	want := map[string]any{
 		"speaker": speaker, "screen": map[string]any{"active": true, "layout": "extend"}, "setup": map[string]any{"configured": true},
 		"tvs": []any{row("living", "lg", h.host, "arc", true), row("box", "dlna", "127.0.0.40", "", false),

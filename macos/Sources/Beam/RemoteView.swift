@@ -15,9 +15,30 @@ struct RemoteView: View {
     private var cec: Bool { store.tvKind == "cec" }
 
     var body: some View {
+        if store.speakerMode {
+            VStack(alignment: .leading, spacing: 14) {
+                DevicePicker()
+                SpeakerControls()
+                Spacer()
+            }
+            .padding(18)
+            .onAppear { store.watching += 1 }
+            .onDisappear { store.watching -= 1 }
+        } else if store.loaded && store.configured && !store.switchingTV {
+            tvRemote
+        } else {
+            Text(store.configured ? store.statusLine : "Set up a TV or speaker first")
+                .padding(18)
+                .onAppear { store.watching += 1 }
+                .onDisappear { store.watching -= 1 }
+        }
+    }
+
+    private var tvRemote: some View {
         ZStack {
             VStack(spacing: 12) {
                 header
+                DevicePicker()
                 volume
                 if !store.scenes.isEmpty { scenes }
                 if cec {
@@ -52,7 +73,14 @@ struct RemoteView: View {
             // Keys work the remote until the box is clicked, not the box that macOS focuses first
             DispatchQueue.main.async { NSApp.keyWindow?.makeFirstResponder(nil); typing = false }
         }
-        .onDisappear { session.stop(); store.watching -= 1 }
+        .onDisappear {
+            session.stop()
+            typed = ""
+            session.resetText()
+            showHelp = false
+            padOn = false
+            store.watching -= 1
+        }
         .onChange(of: store.tvKind) { kind in session.tvKind = kind }
     }
 

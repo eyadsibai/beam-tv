@@ -116,6 +116,8 @@ An Android TV can use Google Cast instead of DLNA when `cast` contains its Cast 
 
 ### Speakers and library servers
 
+A speaker table can be configured on its own. No TV table or default TV is required to use the speaker with `beam -s <name>` or the Mac app.
+
 | Old word | TOML key | Type | Meaning |
 |---|---|---|---|
 | speaker first word (or legacy bare Sonos address) | `speaker.<name>.kind` | string | `sonos`, `heos`, `musiccast`, existing aliases normalized |
