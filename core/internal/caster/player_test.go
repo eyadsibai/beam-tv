@@ -50,6 +50,7 @@ type stage struct {
 	off     bool
 	noSeeks int
 	closed  chan bool
+	slow    time.Duration // how long it takes to say where it is
 }
 
 func (s *stage) tell(what string) { s.told = append(s.told, what) }
@@ -62,13 +63,18 @@ func (s *stage) load(v handed) error {
 	s.last, s.say, s.at, s.length = v, looked{state: "TRANSITIONING"}, 0, 0
 	return nil
 }
-func (s *stage) stop()                           { s.tell("stop"); s.say = looked{state: "STOPPED", why: "CANCELLED"} }
-func (s *stage) pause()                          { s.tell("pause"); s.say.state = "PAUSED_PLAYBACK" }
-func (s *stage) play(time.Duration)              { s.tell("play") }
-func (s *stage) look() looked                    { return s.say }
-func (s *stage) place() (float64, bool, float64) { return s.at, true, s.length }
-func (s *stage) answers(context.Context) bool    { return !s.off }
-func (s *stage) close()                          { s.closed <- true }
+func (s *stage) stop()              { s.tell("stop"); s.say = looked{state: "STOPPED", why: "CANCELLED"} }
+func (s *stage) pause()             { s.tell("pause"); s.say.state = "PAUSED_PLAYBACK" }
+func (s *stage) play(time.Duration) { s.tell("play") }
+func (s *stage) look() looked       { return s.say }
+func (s *stage) place() (float64, bool, float64) {
+	if s.slow > 0 && s.t != nil {
+		s.t.clock = s.t.clock.Add(s.slow)
+	}
+	return s.at, true, s.length
+}
+func (s *stage) answers(context.Context) bool { return !s.off }
+func (s *stage) close()                       { s.closed <- true }
 func (s *stage) seek(to float64) bool {
 	s.tell(fmt.Sprint("seek ", to))
 	if s.noSeeks > 0 {
@@ -220,9 +226,12 @@ func (k *table) plays(opts *py.Object, films ...string) *stage {
 	return tv
 }
 
+// begins has the TV load the video, then play it.
 func (k *table) begins(tv *stage) {
 	k.t.Helper()
 	k.is("starting", "Starting on the TV…")
+	tv.say = looked{state: "TRANSITIONING"}
+	k.after(time.Second)
 	tv.say = looked{state: "PLAYING"}
 	k.after(time.Second)
 	k.is("playing", "")
@@ -286,6 +295,7 @@ func TestWhereItGoesOnFrom(t *testing.T) {
 	}
 	// A DLNA TV is told to jump once it plays, and may need telling more than once
 	tv.noSeeks = 2
+	k.after(time.Second) // it loads
 	tv.say = looked{state: "PLAYING"}
 	k.after(time.Second)
 	k.told(tv, "load", "seek 200", "seek 200", "seek 200")
@@ -318,6 +328,7 @@ func TestAJumpBeforeItPlays(t *testing.T) {
 	tv := k.tvs["192.0.2.1"]
 	k.do("seek", nil, "100")
 	k.told(tv, "load")
+	k.after(time.Second) // it loads
 	tv.say = looked{state: "PLAYING"}
 	k.after(time.Second)
 	k.told(tv, "seek 100")

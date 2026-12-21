@@ -126,7 +126,10 @@ after a wake.
   jump 1 and prev it reads `cast status --json` each second for 12 s, and the
   position must stay within 2 s of the TV's clock (and 1 s for whole
   seconds). It tries every move and lists the readings. The fake-device
-  runs require this journey to pass.
+  runs require this journey to pass; their LG loads each video as a real one
+  does (#629): for a moment it still says PLAYING for the video before, then
+  STOPPED, then TRANSITIONING, with slow replies, so `cast status` must say
+  `starting` until the TV plays the new video.
 - The power-off journey also requires `tv vol` to fail, while the TV doesn't
   answer, within 25 s (the LG driver waits 14 s for a connection) and with
   "Is it on? Try: beam on" said once: no retry loop.

@@ -1098,6 +1098,9 @@ func TestABroadcastAndTheQueue(t *testing.T) {
 	a, b := w.film("a.mp4"), w.film("b.mp4")
 	w.do("play", one, a, b)
 	w.settle()
+	w.put(func() { w.tvs["a"].say.state = "TRANSITIONING" }) // it loads, then plays
+	w.after(time.Second)
+	w.put(func() { w.tvs["a"].say.state = "PLAYING" })
 	w.after(time.Second)
 	w.is("playing", "")
 	w.pass(graceLoad + time.Second)

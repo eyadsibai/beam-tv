@@ -55,6 +55,49 @@ type clockWatch struct {
 	have, asked bool      // asked: where it is, this look
 	said        string    // what it last said, as logged (CAST_DEBUG)
 	sameSince   time.Time // when a playing clock was last seen at a different position
+	loaded      bool      // it has said it's loading since the load
+	playing     time.Time // since when it has said PLAYING, look after look, while starting
+	playedAt    float64   // and where its clock was then
+	at          float64   // where a PLAYING said it was, this look
+	known       bool      // and whether it said
+	ran         bool      // its clock was seen to run on while it started
+}
+
+// stillPlaying is how long a DLNA TV that says PLAYING, its clock standing, takes to be
+// believed after a load.
+const stillPlaying = 3 * time.Second
+
+// news is whether a TV that says PLAYING while it starts, since seconds after the load, is
+// playing the new video; at and known are where it says it is, for a PLAYING. A Cast device's
+// PLAYING is its session's. A DLNA TV's may be stale: just after a load an LG still says
+// PLAYING for a moment, at 0:00, for the video before, before it says STOPPED and then
+// TRANSITIONING while it loads (#629); and that PLAYING may come after a first STOPPED. Its
+// PLAYING is the new video's once it has said it's loading since the load, which an LG does
+// for seconds; or, for a TV that plays at once, once its clock runs on in PLAYING, no further
+// than the time since the load; or, its clock standing still, once it has said PLAYING for
+// stillPlaying, longer than a stale one lasts. The TV's track isn't asked instead: the real
+// LG's two videos were alike in length, and what it names while stale wasn't seen.
+func (c *clockWatch) news(l looked, at float64, known, cast bool, now time.Time, since float64) bool {
+	if loading(l.state) {
+		c.loaded = true
+	}
+	if l.state != "PLAYING" {
+		c.playing = time.Time{}
+		return false
+	}
+	c.at, c.known = at, known
+	if known && (c.have && at > c.from || !c.playing.IsZero() && at > c.playedAt) {
+		c.ran = true
+	}
+	if cast || c.loaded {
+		return true
+	}
+	if c.playing.IsZero() || known && at < c.playedAt {
+		c.playing, c.playedAt = now, at
+		return false
+	}
+	runs := known && at >= c.playedAt+1 && at <= since+1
+	return runs || now.Sub(c.playing) >= stillPlaying
 }
 
 // observe records a playing TV's clock and reports forward movement.
@@ -106,6 +149,7 @@ func (c *clockWatch) movesOn(s screen, l looked) bool {
 		c.moved = 0
 	default:
 		c.moved += at - c.from
+		c.ran = c.ran || at > c.from
 	}
 	c.from, c.have = at, true
 	return c.moved >= 2

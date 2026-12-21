@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"os"
 	"os/signal"
@@ -53,6 +54,28 @@ type status struct {
 	Host  string     // the TV's address, "" before there is one
 	TV    string     // its name
 	Via   string     // dlna or chromecast
+
+	// While it plays, its clock seen running: the video was at at, then, of length (0:
+	// unknown); for a look that takes the TV seconds to answer
+	at, length float64
+	runs       time.Time
+}
+
+// runOn is the furthest a status goes on from where the TV was last seen, while the next look
+// waits for the TV: as long as two slow replies, and the second between looks.
+const runOn = 5 * time.Second
+
+// as is State as of now: while it plays, where it is since the TV last said (#629).
+func (s *status) as(now time.Time) *py.Object {
+	if s.runs.IsZero() {
+		return s.State
+	}
+	at := s.at + min(max(0, now.Sub(s.runs)), runOn).Seconds()
+	if s.length > 0 {
+		at = min(at, s.length)
+	}
+	o := &py.Object{Keys: slices.Clone(s.State.Keys), Vals: maps.Clone(s.State.Vals)}
+	return o.Set("position", int(at))
 }
 
 func (s *status) doing() string { return text(s.State.Get("state")) }
@@ -490,7 +513,7 @@ func (s *Service) serve(c net.Conn) {
 		say(py.NewObject().Set("ok", true).Set("script", s.self.Script).Set("build", s.self.Build).Set("pid", os.Getpid()).Set("instance", s.instance).
 			Set("state", st.doing()).Set("host", orNull(st.Host)).Set("tv", orNull(st.TV)).Set("via", st.Via))
 	case cmd == "status":
-		say(py.NewObject().Set("ok", true).Set("state", st.State))
+		say(py.NewObject().Set("ok", true).Set("state", st.as(time.Now())))
 	case cmd == "watch":
 		s.watch(c)
 	case cmd == "quit":

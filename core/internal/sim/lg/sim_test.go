@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"io"
 	"math"
 	"net"
@@ -71,40 +72,112 @@ func TestRendererAppearsAfterWake(t *testing.T) {
 	})
 }
 
-// With LoadTransition, the renderer says TRANSITIONING for a while after a video starts,
-// its clock running all the same, then PLAYING; a resume isn't a start (#625).
-func TestARendererTransitionsAfterALoad(t *testing.T) {
-	s, err := Start(Options{DLNA: true, LoadTransition: 1500 * time.Millisecond})
+// With LoadTransition, the renderer loads a video as a real LG does (#629): for a moment it
+// still says PLAYING for the video before, at 0:00; then STOPPED; then TRANSITIONING, first
+// without a duration, then with it and its clock running; then PLAYING, its clock well on. Its
+// replies are slow from STOPPED until a while after that. A resume isn't a load.
+func TestARendererLoadsAsARealLG(t *testing.T) {
+	load := Load{Stale: 600 * time.Millisecond, Stopped: 600 * time.Millisecond, Unknown: time.Second,
+		Running: 1600 * time.Millisecond, Slow: 200 * time.Millisecond, Settle: 800 * time.Millisecond}
+	s, err := Start(Options{DLNA: true, LoadTransition: load})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { s.Close() })
-	ctx := t.Context()
-	p, err := dlna.FindPlayer(ctx, s.Host(), 0)
-	if err != nil {
-		t.Fatal(err)
+	video := func(name string) string { return "http://" + s.Host() + ":9/" + name }
+	ask := func(action, args string) (string, time.Duration) {
+		t.Helper()
+		urn := simkit.AVTransport
+		req, err := http.NewRequestWithContext(t.Context(), "POST", "http://"+s.Host()+":1817/dmr/control/AVTransport",
+			strings.NewReader(`<u:`+action+` xmlns:u="`+urn+`"><InstanceID>0</InstanceID>`+args+`</u:`+action+`>`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("SOAPAction", `"`+urn+"#"+action+`"`)
+		began := time.Now()
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		if resp.StatusCode != 200 {
+			t.Fatalf("%s: %d %s", action, resp.StatusCode, b)
+		}
+		return string(b), time.Since(began)
 	}
-	if err := p.Load(ctx, dlna.Video{Title: "v", URL: "http://" + s.Host() + ":9/v.mp4", MIME: "video/mp4"}); err != nil {
-		t.Fatal(err)
+	field := func(reply, name string) string {
+		if m := regexp.MustCompile(`<` + name + `>([^<]*)</` + name + `>`).FindStringSubmatch(reply); m != nil {
+			return m[1]
+		}
+		return "?"
 	}
-	if err := p.Play(ctx, 5*time.Second); err != nil {
-		t.Fatal(err)
+	// play loads a video and follows it until a while after it plays, asking for its state and
+	// its position by turns. It says what each said, in order, the same in a row once.
+	play := func(name string) (states, places []string) {
+		t.Helper()
+		ask("SetAVTransportURI", "<CurrentURI>"+video(name)+"</CurrentURI><CurrentURIMetaData>"+
+			html.EscapeString(`<res duration="0:00:40.000">`+video(name)+`</res>`)+"</CurrentURIMetaData>")
+		if _, took := ask("Play", "<Speed>1</Speed>"); took >= load.Slow {
+			t.Errorf("Play took %s: it's slow only once it loads", took)
+		}
+		note := func(list *[]string, what string) {
+			if len(*list) == 0 || (*list)[len(*list)-1] != what {
+				*list = append(*list, what)
+			}
+		}
+		var playing time.Time
+		for {
+			reply, took := ask("GetTransportInfo", "")
+			state, asked := field(reply, "CurrentTransportState"), time.Now().Add(-took)
+			stale := state == "PLAYING" && (len(states) == 0 || slices.Equal(states, []string{"PLAYING"}))
+			switch {
+			case stale && took >= load.Slow:
+				t.Errorf("the stale PLAYING took %s", took)
+			case playing.IsZero() && !stale && state != "STOPPED" && took < load.Slow:
+				t.Errorf("%s took %s while it loaded", state, took)
+			case !playing.IsZero() && asked.After(playing.Add(load.Settle)) && took >= load.Slow:
+				t.Errorf("%s took %s, %s after it played", state, took, asked.Sub(playing))
+			}
+			note(&states, state)
+			if state == "PLAYING" && len(states) > 1 && playing.IsZero() {
+				playing = time.Now()
+			}
+			reply, _ = ask("GetPositionInfo", "")
+			uri, length, at := field(reply, "TrackURI"), field(reply, "TrackDuration"), field(reply, "RelTime")
+			if strings.HasSuffix(uri, name) && length != "0:00:00" && at != "0:00:00" {
+				note(&places, uri[strings.LastIndexByte(uri, '/')+1:]+" "+length+" running")
+			} else {
+				note(&places, uri[strings.LastIndexByte(uri, '/')+1:]+" "+length+" "+at)
+			}
+			if !playing.IsZero() && time.Since(playing) > load.Settle+3*load.Slow {
+				if at < "0:00:01" {
+					t.Errorf("%s: playing, its clock is at %s, not on from its TRANSITIONING", name, at)
+				}
+				return states, places
+			}
+		}
 	}
-	if got := p.State(ctx); got != "TRANSITIONING" {
-		t.Errorf("straight after the load: %s, want TRANSITIONING", got)
+	states, places := play("a.mp4")
+	if want := []string{"STOPPED", "TRANSITIONING", "PLAYING"}; !slices.Equal(states, want) {
+		t.Errorf("the first video's load said %q, want %q", states, want)
 	}
-	eventually(t, "PLAYING after the transition", func() bool { return p.State(ctx) == "PLAYING" })
-	if at, known, _ := p.Position(ctx); !known || at < 1 {
-		t.Errorf("its clock stood still while it said TRANSITIONING: %d %v", at, known)
+	if want := []string{" NOT_IMPLEMENTED 0:00:00", "a.mp4 0:00:00 0:00:00", "a.mp4 0:00:40.000 0:00:00", "a.mp4 0:00:40.000 running"}; !slices.Equal(places, want) {
+		t.Errorf("the first video's load placed it %q, want %q", places, want)
 	}
-	if err := p.Pause(ctx); err != nil {
-		t.Fatal(err)
+	states, places = play("b.mp4")
+	if want := []string{"PLAYING", "STOPPED", "TRANSITIONING", "PLAYING"}; !slices.Equal(states, want) {
+		t.Errorf("the next video's load said %q, want %q", states, want)
 	}
-	if err := p.Play(ctx, 5*time.Second); err != nil {
-		t.Fatal(err)
+	if want := []string{"a.mp4 0:00:40.000 0:00:00", "b.mp4 0:00:00 0:00:00", "b.mp4 0:00:40.000 0:00:00", "b.mp4 0:00:40.000 running"}; !slices.Equal(places, want) {
+		t.Errorf("the next video's load placed it %q, want %q", places, want)
 	}
-	if got := p.State(ctx); got != "PLAYING" {
-		t.Errorf("after a resume: %s, want PLAYING", got)
+	ask("Pause", "")
+	if _, took := ask("Play", ""); took >= load.Slow {
+		t.Errorf("a resume took %s", took)
+	}
+	if reply, took := ask("GetTransportInfo", ""); field(reply, "CurrentTransportState") != "PLAYING" || took >= load.Slow {
+		t.Errorf("after a resume: %s in %s, want PLAYING at once", field(reply, "CurrentTransportState"), took)
 	}
 }
 

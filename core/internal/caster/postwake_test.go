@@ -51,6 +51,7 @@ func TestPostWakeCasterDiscoveryAndLoadAreSeparate(t *testing.T) {
 	k.do("play", on(host), film)
 	k.settle()
 	k.is("starting", "Starting on the TV…")
+	k.after(time.Second) // it loads
 	tv.say = looked{state: "PLAYING"}
 	k.after(time.Second)
 	k.is("playing", "")
