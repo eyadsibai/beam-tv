@@ -130,14 +130,14 @@ func TestReleaseCannotIgnoreFailedJobs(t *testing.T) {
 }
 
 var (
-	releaseShellMask = regexp.MustCompile(`\|\|\s*(?:(?:builtin|command)\s+)?(?:(?:/usr)?/bin/)?(?:true|:)(?:[\s;)]|$)|\|\|\s*(?:exit|return)\s+0\b|\|\|\s*\{\s*(?:true|:)\s*;\s*\}|\|\|\s*echo\b|\bset\s+(?:(?:[-+]o\s+[a-z]+|[-+][A-Za-z]+)\s+)*\+[A-Za-z]*e|\bset\s+(?:(?:[-+]o\s+[a-z]+|[-+][A-Za-z]+)\s+)*\+o\s+(?:errexit|pipefail)\b|^\s*['"]?shell['"]?\s*:.*\{0\}`)
+	releaseShellMask = regexp.MustCompile(`\|\|\s*(?:(?:builtin|command)\s+)?(?:(?:/usr)?/bin/)?(?:true|:)(?:[\s;)]|$)|\|\|\s*(?:exit|return)\s+0\b|\|\|\s*\{\s*(?:true|:)\s*;\s*\}|\|\|\s*(?:echo|printf)\b|\bset\s+(?:(?:[-+]o\s+[a-z]+|[-+][A-Za-z]+)\s+)*\+[A-Za-z]*e|\bset\s+(?:(?:[-+]o\s+[a-z]+|[-+][A-Za-z]+)\s+)*\+o\s+(?:errexit|pipefail)\b|^\s*['"]?shell['"]?\s*:.*\{0\}`)
 	// "Nothing to commit" is the one success "|| exit 0" stands for: the AUR
 	// and tap pushes, which test nothing.
 	releaseNothingToCommit = regexp.MustCompile(`^\s*git commit\b(?:[^;&|]|\|[^|])*\|\|\s*exit 0\s*$`)
 )
 
 // releaseShellMasks lists the shell that would let a failed command pass: a
-// "|| true" or "|| echo" fallback, "|| exit 0" (but after git commit),
+// "|| true", "|| echo" or "|| printf" fallback, "|| exit 0" (but after git commit),
 // errexit or pipefail turned off, or a custom shell template, which runs
 // without bash -e. Comment lines don't count.
 func releaseShellMasks(text string) []string {
@@ -157,7 +157,7 @@ func TestReleaseShellMaskFixtures(t *testing.T) {
 	for _, masked := range []string{
 		"go test ./... || true", "go test||true", "check-files.sh || :", "go vet || /bin/true", "(go test || true)", "go test || true; echo",
 		"set +e", "set -u +e", "set +eu", "  set +o errexit", "set +o pipefail", "set -u +o errexit", "shell: bash {0}", "        shell: 'sh -e {0}'",
-		"go test || exit 0", "check-files.sh || echo skipped", "go test || builtin true", "go test || command :", "git commit -m x || exit 0 # but go test ran", "git commit -m x; go test || exit 0", "git commit -m x && go test ./... || exit 0", "git commit -m x && git push || exit 0",
+		"go test || exit 0", "check-files.sh || echo skipped", "go test || printf failed", "check-files.sh||printf skipped", "go test || builtin true", "go test || command :", "git commit -m x || exit 0 # but go test ran", "git commit -m x; go test || exit 0", "git commit -m x && go test ./... || exit 0", "git commit -m x && git push || exit 0",
 		"set -o nounset +o errexit", "set -o errexit +o pipefail", "go test || { true; }", "go test || return 0",
 	} {
 		if got := releaseShellMasks(masked); len(got) != 1 {
@@ -166,7 +166,7 @@ func TestReleaseShellMaskFixtures(t *testing.T) {
 	}
 	for _, kept := range []string{
 		"set -euo pipefail", "set -e", "# go test || true", "    # set +e here would hide a failure", "go test || exit 1", "a || b",
-		"x ||true_thing", "TAG: ${{ inputs.tag || github.ref_name }}", "shell: bash", "echo set +x",
+		"x ||true_thing", "x || printf_more", "printf '%s\\n' checked", "TAG: ${{ inputs.tag || github.ref_name }}", "shell: bash", "echo set +x",
 		"git commit -m \"$p $(grep -m1 'pkgver =' .SRCINFO | cut -d' ' -f3)\" || exit 0", "  git commit -m x || exit 0", "|| exit 1", "|| { echo \"missing\"; exit 1; }", "|| exit 10",
 	} {
 		if got := releaseShellMasks(kept); len(got) != 0 {
@@ -198,7 +198,7 @@ func releaseStepMask(line string) string {
 
 func TestReleaseStepMaskFixtures(t *testing.T) {
 	for _, masked := range []string{
-		"go test ./... && echo passed", "cd ~/$p && makepkg --nodeps --noconfirm", "go test || true", "(cd core && go test) && echo ok", "  check-files.sh \"$stage\" && touch ok",
+		"go test ./... && echo passed", "cd ~/$p && makepkg --nodeps --noconfirm", "go test || true", "go test || printf failed", "check-files.sh || printf skipped", "(cd core && go test) && echo ok", "  check-files.sh \"$stage\" && touch ok",
 	} {
 		if releaseStepMask(masked) == "" {
 			t.Errorf("%q: no mask found", masked)

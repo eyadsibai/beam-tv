@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/runtime"
 )
 
@@ -38,6 +39,18 @@ func (d *Doctor) checkCasting(ctx context.Context, r *Report, h house) {
 		r.add("casting", OK, "firewall", "ufw isn't running, so nothing is blocked", "")
 		return
 	}
+	port := cmp.Or(h.settings.Value("DLNA_PORT"), os.Getenv("DLNA_PORT"), "8765") // the config wins, as for every command
+	if n, ok := py.Int(port); ok && n.Sign() == 0 {
+		for _, tv := range h.tvs {
+			if tv.Value("host") == "" || tv.Value("kind") == "cec" {
+				continue
+			}
+			r.add("casting", Warn, "firewall", "ufw is running. A firewall rule can't follow a randomly selected casting port. Firewall reachability was not assessed",
+				"set cast.dlna_port in config.toml (or DLNA_PORT if it is unset there) to a fixed port such as 8765")
+			break
+		}
+		return
+	}
 	// ufw keeps the rules for IPv6 apart
 	rules, err := os.ReadFile(d.root + "/etc/ufw/user.rules")
 	rules6, err6 := os.ReadFile(d.root + "/etc/ufw/user6.rules")
@@ -46,7 +59,6 @@ func (d *Doctor) checkCasting(ctx context.Context, r *Report, h house) {
 			"beam firewall   (checks and adds what's missing)")
 		return
 	}
-	port := cmp.Or(h.settings.Value("DLNA_PORT"), os.Getenv("DLNA_PORT"), "8765") // the config wins, as for every command
 	for _, tv := range h.tvs {
 		name, host := tv.Value("name"), tv.Value("host")
 		if host == "" || tv.Value("kind") == "cec" { // (no network to let through)

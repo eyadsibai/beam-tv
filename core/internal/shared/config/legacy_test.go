@@ -27,6 +27,7 @@ func TestLegacyOrdinaryNamesAreNotSecrets(t *testing.T) {
 		{"BEAM_LIBRARY_movies='plex http://127.0.0.1/?keyword=films'", "BEAM_LIBRARY_movies", "url", "http://127.0.0.1/?keyword=films"},
 		{"BEAM_LIBRARY_movies='plex http://127.0.0.1/?author=writer'", "BEAM_LIBRARY_movies", "url", "http://127.0.0.1/?author=writer"},
 		{"BEAM_LIBRARY_movies='plex http://127.0.0.1/?design=blue'", "BEAM_LIBRARY_movies", "url", "http://127.0.0.1/?design=blue"},
+		{"BEAM_LIBRARY_movies='plex http://127.0.0.1/?accesskeys='", "BEAM_LIBRARY_movies", "url", "http://127.0.0.1/?accesskeys="},
 	} {
 		t.Run(tc.old, func(t *testing.T) {
 			text, _, err := convertLegacy(legacyFile(), tc.old+"\n")
@@ -42,7 +43,7 @@ func TestLegacyOrdinaryNamesAreNotSecrets(t *testing.T) {
 			}
 		})
 	}
-	for _, name := range []string{"XAUTHORITY", "GNOME_KEYRING_CONTROL", "KEYBOARD_LAYOUT", "MONKEY", "SIGNAL_LEVEL"} {
+	for _, name := range []string{"XAUTHORITY", "GNOME_KEYRING_CONTROL", "KEYBOARD_LAYOUT", "MONKEY", "SIGNAL_LEVEL", "ACCESSKEYS_ENABLED"} {
 		t.Run(name, func(t *testing.T) {
 			text, _, err := convertLegacy(legacyFile(), name+"=fixture-value\n")
 			if err != nil {
@@ -80,6 +81,9 @@ func TestLegacySecretsInNamedFieldsAreRefused(t *testing.T) {
 		"BEAM_SPEAKER_den='heos 127.0.0.1 client_key=fixture-value'\n",
 		"APIKEY=fixture-value\n",
 		"JELLYFIN_KEY=fixture-value\n",
+		"ACCESSKEY=fixture-value\n",
+		"SECRETKEY=fixture-value\n",
+		"MY_ACCESSKEY=fixture-value\n",
 		"PLEX_PWD=fixture-value\n",
 		"BEAM_LIBRARY_movies='plex http://127.0.0.1:32400/?auth=fixture-value'\n",
 		"BEAM_LIBRARY_movies='plex http://127.0.0.1:32400/?sig=fixture-value&exp=1'\n",
