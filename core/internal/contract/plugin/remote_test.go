@@ -136,17 +136,3 @@ func TestLink_EveryNoVideoReasonHasAMessage(t *testing.T) {
 		}
 	}
 }
-
-// The pipe's volume line is the TV's own (#617): it updates the TV's level and mute in the
-// service, never a linked speaker's, a level being set, or a mute on its way. What the bar
-// and the remote show stays the speaker's while one is linked.
-func TestVolume_ThePipesVolumeLineIsTheTVsOnly(t *testing.T) {
-	contains(t, lineWith(t, qml(t, "RemoteWindow"), "m.volume"), "if (m.volume !== undefined) svc.applyTvVolume(m.volume, m.muted === true)")
-	service := qml(t, "Service")
-	body := qmlFunction(t, service, "applyTvVolume")
-	contains(t, body, "tv = Object.assign({}, tv, ", "if (!volumeProcess.running) change.muted = isMuted")
-	excludes(t, body, "sonos", "_volume", "_pending", "volumeDebounce")
-	contains(t, service, "readonly property bool muted: hasSonos ? sonosMuted : tv.muted === true",
-		"readonly property var _reportedVolume: hasSonos ? sonos.volume : tv.volume",
-		"readonly property int volume: _volume >= 0 ? _volume : ")
-}

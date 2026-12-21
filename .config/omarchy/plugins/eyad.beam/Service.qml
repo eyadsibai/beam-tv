@@ -337,8 +337,13 @@ Item {
   // level being set (_volume) shows until the next status, and a mute on its way stays.
   function applyTvVolume(level, isMuted) {
     var change = { volume: level }
-    if (!volumeProcess.running) change.muted = isMuted
+    if (!_muteInFlight()) change.muted = isMuted
     tv = Object.assign({}, tv, change)
+  }
+  // A mute or unmute the bar sent that hasn't ended, or one waiting its turn
+  function _muteInFlight() {
+    var isMute = function(word) { return word === "mute" || word === "unmute" }
+    return (volumeProcess.running && isMute(volumeProcess.command[1])) || (!!_pendingVolume && isMute(_pendingVolume[0]))
   }
   function runVolume(args) {
     lastError = ""   // the next action clears an earlier one's failure

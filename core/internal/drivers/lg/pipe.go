@@ -96,6 +96,7 @@ type pipeState struct {
 	gridCancel  context.CancelFunc // cancel typing when the foreground app changes
 	power       string
 	volume      *device.Volume // the TV's own, as getVolume last said it; nil until it has
+	volumeHeard bool           // getVolume's subscription has answered: what it says after is a change
 	out         *bufio.Writer
 	// YouTube, for a playbar: its reports come at each play, pause and seek; in between,
 	// the position is counted on from the last one
@@ -226,20 +227,19 @@ func (p *pipeState) ytEvent(link *youtubeLink, name string, data any) {
 
 // sayVolume says the TV's own volume and mute when getVolume's subscription tells of a
 // change: the TV's remote was used, or a key the pipe sent landed (#617). The subscription's
-// first answer is where it starts and says nothing (the bar has it from beam status). The
-// line is the TV's even with a speaker linked, whose level stays the one the bar shows. A
-// reply without a whole-number level (a refusal, say) is no change. Called with p.mu held.
+// own answer is where it starts and says nothing (the bar has it from beam status); when
+// that answer has no level it can read (refused, none, out of range), the first level after
+// it is a change and is said. The line is the TV's even with a speaker linked, whose level
+// stays the one the bar shows. An answer without a level is no change. Called with p.mu held.
 func (p *pipeState) sayVolume(payload *py.Object) {
+	first := !p.volumeHeard
+	p.volumeHeard = true
 	vol, err := volumeOf(payload)
-	if err != nil || !vol.Known {
-		return
-	}
-	known := p.volume != nil
-	if known && *p.volume == vol {
+	if err != nil || !vol.Known || p.volume != nil && *p.volume == vol {
 		return
 	}
 	p.volume = &vol
-	if known {
+	if !first {
 		p.emit(obj("volume", intNum(vol.Level), "muted", vol.Muted))
 	}
 }
