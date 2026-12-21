@@ -21,7 +21,7 @@ More
   scenes     run several commands at once
   web        a remote for your phone
   mcp        let AI apps control the TV
-  logs        what Beam did, for bug reports
+  logs       what Beam did, for bug reports
 
 Pick a TV for one command:  beam bedroom off   (or -t bedroom)
 

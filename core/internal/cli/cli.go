@@ -442,6 +442,8 @@ func (b *beam) run(ctx context.Context, args []string) int {
 			case "tv":
 				fmt.Fprint(b.stdout, tvHelpText)
 				return 0
+			case "cast":
+				return b.casterWords(ctx, words)
 			case "wait-tv":
 				return b.waitTV(ctx, "", words[1:])
 			default:
@@ -483,6 +485,10 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	}
 	snapshot, err := config.ReadDispatchSettings()
 	if err != nil {
+		if tvHelpRequested(words) {
+			fmt.Fprint(b.stdout, tvHelpText)
+			return 0
+		}
 		if ownCommand(words) == "help" {
 			return b.help()
 		}

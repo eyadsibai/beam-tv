@@ -94,7 +94,7 @@ func TestHelpTopics(t *testing.T) {
 		{"type", "--enter"}, {"gridtype", "--replace"}, {"play", "media keys"}, {"pause", "media keys"},
 		{"stop", "media keys"}, {"ff", "media keys"}, {"rew", "media keys"}, {"shot", "PNG"},
 		{"peek", "mpv"}, {"pair", "pair with the TV"}, {"sonos", "relative_volume"}, {"vol", "up|down"},
-		{"volume", "up|down"}, {"mute", "unmute"}, {"unmute", "mute"}, {"remote", "arrows"}, {"pipe", "JSON lines"},
+		{"volume", "up|down"}, {"mute", "linked speaker"}, {"unmute", "linked speaker"}, {"remote", "arrows"}, {"pipe", "JSON lines"},
 		{"cast", "--transcode"}, {"seek", "M:SS"}, {"videos", "JSON"}, {"gui", "caster"},
 		{"library", "--api-key"}, {"screen", "--mode"}, {"headless", "--mode"}, {"devmode", "--quiet"},
 		{"wait-tv", "seconds"}, {"firewall", "remove"}, {"scenes", "scenes"}, {"mpris", "MPRIS"},
@@ -112,7 +112,10 @@ func TestHelpTopics(t *testing.T) {
 		})
 	}
 	h := contract.New(t)
-	h.Beam("help", "nosuch").Want(2, "", "beam: no such command; beam help all lists them\n")
+	for _, topic := range []string{"nosuch", "[-t", "<scene>", "cast pause"} {
+		h.Beam("help", topic).Want(2, "", "beam: no such command: "+topic+"; beam help all lists them\n")
+	}
+	h.Beam("help", "cast", "pause").Want(2, "", "beam: no such command: cast pause; beam help all lists them\n")
 }
 
 func TestConfigHelpAndTopicsWithoutSettings(t *testing.T) {
@@ -135,12 +138,17 @@ func TestConfigHelpAndTopicsWithoutSettings(t *testing.T) {
 				t.Errorf("config help lost %q", want)
 			}
 		}
-		h.Beam("help", "nosuch").Want(2, "", "beam: no such command; beam help all lists them\n")
+		h.Beam("help", "nosuch").Want(2, "", "beam: no such command: nosuch; beam help all lists them\n")
 		r = h.Beam("help", "on")
 		if r.Code != 0 || r.Err != "" || !strings.Contains(r.Out, "Wake-on-LAN") {
 			t.Errorf("help on: %+v", r)
 		}
 		h.Beam("on", "--help").Want(r.Code, r.Out, r.Err)
+		r = h.Beam("help", "tv")
+		if r.Code != 0 || r.Err != "" || !strings.Contains(r.Out, "beam tv") {
+			t.Errorf("generic TV help: %+v", r)
+		}
+		h.Beam("tv", "--help").Want(r.Code, r.Out, r.Err)
 		r = h.Beam("--complete", "help")
 		if r.Code != 0 || r.Err != "" {
 			t.Errorf("help completion: %+v", r)
@@ -178,5 +186,73 @@ func TestTVHelpTopicsByKind(t *testing.T) {
 			h.Beam("box", "help", "tv").Want(0, r.Out, "")
 			h.Beam("-t", "box", "tv", "--help").Want(0, r.Out, "")
 		})
+	}
+}
+
+// Check every catalog line for the topics that have both a usage and an explanation.
+func TestHelpTopicsRetainCatalog(t *testing.T) {
+	t.Parallel()
+	h := contract.New(t)
+	all := h.Beam("help", "all")
+	if all.Code != 0 || all.Err != "" {
+		t.Fatalf("help all: %+v", all)
+	}
+	for _, topic := range []string{"logs", "settings", "devmode", "menu", "wait-tv", "log"} {
+		t.Run(topic, func(t *testing.T) {
+			r := h.Beam("help", topic)
+			if r.Code != 0 || r.Err != "" {
+				t.Fatalf("help %s: %+v", topic, r)
+			}
+			selected, count := false, 0
+			for _, line := range strings.Split(all.Out, "\n") {
+				if strings.HasPrefix(line, "  beam ") {
+					selected = strings.HasPrefix(line, "  beam "+topic+" ")
+				} else if !strings.HasPrefix(line, "    ") {
+					selected = false
+				}
+				if selected {
+					count++
+					if !strings.Contains(r.Out, line+"\n") {
+						t.Errorf("help %s lost catalog line %q", topic, line)
+					}
+				}
+			}
+			if count == 0 {
+				t.Errorf("help all has no entry for %s", topic)
+			}
+		})
+	}
+}
+
+func TestSelectedCasterHelpIsDispatched(t *testing.T) {
+	t.Parallel()
+	h := contract.New(t)
+	h.ConfigTOML("default = 'living'\n[tv.living]\nkind = 'lg'\nhost = '127.0.0.10'\n[tv.bedroom]\nkind = 'lg'\nhost = '127.0.0.11'\n")
+	h.Stub("cast", `printf 'caster %s: %s\n' "$BEAM_TV" "$*"`)
+	h.Beam("-t", "bedroom", "cast", "--help").Want(0, "caster bedroom: --help\n", "")
+	h.Beam("bedroom", "cast", "--help").Want(0, "caster bedroom: --help\n", "")
+	r := h.Beam("help", "cast")
+	if r.Code != 0 || r.Err != "" || !strings.Contains(r.Out, "--transcode") {
+		t.Errorf("help cast: %+v", r)
+	}
+}
+
+func TestFullHelpAlignment(t *testing.T) {
+	t.Parallel()
+	h := contract.New(t)
+	r := h.Beam("help", "all")
+	for _, label := range []string{"  beam help <command>", "  video_dirs", "  discovery.disabled", "  web.port"} {
+		matched := false
+		for _, line := range strings.Split(r.Out, "\n") {
+			if strings.HasPrefix(line, label+" ") {
+				matched = true
+				if len(line) <= 30 || line[29] != ' ' || line[30] == ' ' {
+					t.Errorf("description should start in column 31: %q", line)
+				}
+			}
+		}
+		if !matched {
+			t.Errorf("missing %q", label)
+		}
 	}
 }

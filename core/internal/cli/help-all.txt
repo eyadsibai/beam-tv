@@ -69,6 +69,7 @@ HDMI-CEC), speakers and casting.
   beam vol [N|up|down]        volume: the TV's own, or the speaker linked to it
                               (Sonos, Denon/Marantz HEOS or Yamaha MusicCast)
   beam mute | unmute
+                              mute or unmute the TV or linked speaker
   beam remote                 a remote in this terminal: arrows, OK, back, home, volume,
                               typing where the TV takes it, and on LG its pointer (q quits)
   beam pipe                   one connection driven from stdin, for the bar widget: keys,
@@ -112,7 +113,7 @@ HDMI-CEC), speakers and casting.
   beam mcp                    an MCP server on stdin/stdout, so AI apps (Claude Desktop,
                               Cursor, VS Code, ...) can control the TV; the app starts it
 
-  beam help <command>        details and options for one command (or beam <command> --help)
+  beam help <command>         details and options for one command (or beam <command> --help)
   beam help all               every command, including advanced ones
   beam help config            the config file
   beam volume [N|up|down]     alias for beam vol
@@ -139,15 +140,15 @@ Settings: ~/.config/beam/config.toml (TOML; `beam setup` writes the TV and speak
 Pairing keys are in ~/.config/beam/keys/, readable only by you.
 
 Other settings (see the documentation for all fields and defaults):
-  video_dirs                 array of video directories
+  video_dirs                  array of video directories
   [library.<name>]            Jellyfin or Plex server (kind, url, user, server)
   cast.hwenc, cast.dlna_port, cast.proxy_dns, cast.debug
                               casting and transcoding
   screen.layout, screen.mode, screen.pos, screen.scale, screen.audio
                               wireless display and sound
-  discovery.disabled         boolean; skip discovery
+  discovery.disabled          boolean; skip discovery
   log.debug, log.max_bytes    log settings
-  web.port                   phone remote's port
+  web.port                    phone remote's port
   [environment]              permitted environment overrides as strings
 Missing apps or video_dirs uses the defaults; an empty array selects none.
 

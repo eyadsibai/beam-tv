@@ -370,7 +370,7 @@ claude mcp add beam -- beam mcp
 | Windows | The [Omarchy bar widget](omarchy-and-mac.md#on-the-omarchy-bar) with a floating remote and caster, in English and Arabic, and the [Mac menu-bar app](omarchy-and-mac.md#on-a-mac-the-menu-bar-app) |
 
 <details>
-<summary>Every <code>beam</code> command (see <code>beam help all</code>)</summary>
+<summary>Command reference (see <code>beam help all</code> for every command)</summary>
 
 ```text
 beam [-t TV] [-s SPEAKER] <command>
