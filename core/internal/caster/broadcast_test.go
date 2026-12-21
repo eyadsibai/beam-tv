@@ -1464,6 +1464,8 @@ func TestWhatATVInABroadcastSaysWhileItStarts(t *testing.T) {
 func TestABroadcastLGsStalePlaying(t *testing.T) {
 	w, to := newWall(t, "a lg", "b dlna")
 	w.tvs["a"].stays, w.tvs["b"].stays = true, true
+	// STOPPED until they're told what to say: no state at all would count as loading
+	w.tvs["a"].say.state, w.tvs["b"].say.state = "STOPPED", "STOPPED"
 	w.do("play", to, w.film("a.mp4"))
 	w.states("a starting", "b starting")
 	w.put(func() { w.tvs["a"].say.state, w.tvs["b"].say.state = "PLAYING", "PLAYING" })
@@ -1488,6 +1490,8 @@ func TestABroadcastLGsStalePlaying(t *testing.T) {
 func TestABroadcastLGsStandingClockRunsOn(t *testing.T) {
 	w, to := newWall(t, "a lg", "b dlna")
 	w.tvs["a"].stays, w.tvs["b"].stays = true, true
+	// STOPPED until they're told what to say: no state at all would count as loading
+	w.tvs["a"].say.state, w.tvs["b"].say.state = "STOPPED", "STOPPED"
 	w.do("play", to, w.film("a.mp4"))
 	w.states("a starting", "b starting")
 	w.put(func() { w.tvs["a"].say.state, w.tvs["b"].say.state = "PLAYING", "PLAYING" })
