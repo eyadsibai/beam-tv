@@ -274,6 +274,8 @@ When the TV can play the file as it is, it fetches it from the server itself, so
   <img src="../assets/web-remote.png" width="260" alt="Beam's remote on a phone: the TV's power, two TVs, the speaker volume, scenes, what's casting and a round D-pad">
 </p>
 
+The [v0.12 design reference](design/remote-controls.md#try-the-design) includes a [phone preview](https://eyadsibai.github.io/beam-tv/remote-study.html?platform=phone) with sample devices. It works without your private link.
+
 - Only the link opens it: it carries a key, kept in `~/.local/state/beam/web-token`. `beam web --new-token` makes a new one and signs every phone out, even while `beam web` is already running in another terminal: the running server takes the new key on the next request, and the command prints the new link. Open it and add the page to the home screen again.
 - It listens on this machine's address on your network, port 8770 (`--port` to change it, `--host` for another address; with `--host 0.0.0.0` it listens on every network and the link uses this machine's address on yours). If ufw is on, allow your network, e.g. `sudo ufw allow from 192.168.1.0/24 to any port 8770 proto tcp`. On a Mac, allow `beam-core`'s incoming connections when macOS asks.
 - `beam -t bedroom web` keeps the page on one TV; otherwise it follows the current TV and can switch.

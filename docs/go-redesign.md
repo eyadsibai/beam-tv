@@ -71,6 +71,8 @@ Plain commands like any other; a TV without the feature gives the usual "can't" 
 
 ### For the bar, the Mac app and the web remote
 
+For planned changes to device selection, audio routing and playback updates, see the [v0.12 remote design](design/remote-controls.md#a-small-shared-contract-before-a-daemon).
+
 `beam pipe` is one JSON-lines protocol for every TV kind (it replaces `lgtv pipe`, `androidtv pipe` and `cectv pipe`):
 - **In:** keys, pointer, text, and `wake`.
 - **Out:** power, app, keyboard, playing, and grid typing.

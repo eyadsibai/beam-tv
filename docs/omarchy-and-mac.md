@@ -88,3 +88,7 @@ The bar widget, remote and caster follow the language picked under *Setup > Regi
 </p>
 
 `brew install --cask eyadsibai/tap/beam` installs it (with the commands). From a source checkout, `macos/build-app.sh --install` builds `~/Applications/Beam.app` instead (needs Xcode's command-line tools); it isn't notarized, so the first time, right-click it and choose Open. `open beam://remote` and `open beam://cast` open its windows from scripts and Shortcuts.
+
+## Preview the v0.12 controls
+
+The [approved design](design/remote-controls.md) shows the planned panel and windows on Omarchy, macOS and standalone Linux. In the [two-room example](https://eyadsibai.github.io/beam-tv/remote-study.html?setup=switch), switch Remote to Bedroom while a film keeps playing in Living room. The preview uses simulated devices. The instructions above describe the current apps.
