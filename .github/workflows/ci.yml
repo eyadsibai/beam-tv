@@ -251,10 +251,10 @@ jobs:
           for n in 1 2; do echo "::group::fixed-port run $n"; cat "$RUNNER_TEMP/fixed-run$n.log"; echo "::endgroup::"; done
           exit "$status"
 
-  # The check branch protection requires: Linux's checks, Go tests (on go.mod's minimum Go too),
-  # release-artifact contract tests and, when planned, the release's arm64 run passed. A failed
-  # or cancelled one fails it, and so does a skipped one, unless the plan skipped it. A draft runs
-  # no contract suites, so its test goes by another name and passes, as its macos does (below):
+  # The check branch protection requires: Linux's checks, Go tests, the build and vet on go.mod's
+  # minimum Go, release-artifact contract tests and, when planned, the release's arm64 run passed.
+  # A failed or cancelled one fails it, and so does a skipped one, unless the plan skipped it. A draft
+  # runs no contract suites, so its test goes by another name and passes, as its macos does (below):
   # marking it ready starts a new run, whose test is the one that counts, and the required test
   # waits for it.
   test:
@@ -467,10 +467,12 @@ jobs:
         working-directory: core
         run: BEAM_CONTRACT_STRICT=1 BEAM_TEST_OWN_NETWORK=1 BEAM_TEST_ONE_LOOPBACK=1 go test -timeout 30m ./internal/contract/...
 
-  # The release's arm64 build and sealed contract run (release.yml, its linux job), so a tag isn't
-  # the first to test it (#610): the same steps, on the same runner. Nightly, and on a pull request
-  # that changes the release workflow or this one (.github/ci-plan.sh); not on ordinary pull
-  # requests, as arm64 runners are few, nor on a tag push, as the release runs its own.
+  # The release's arm64 build and sealed contract run (release.yml, its linux job): the same steps,
+  # on the same runner (#610). Nightly and by hand, and on a pull request that changes the release
+  # workflow or this one (.github/ci-plan.sh); not on ordinary pull requests, as arm64 runners are
+  # few, nor on a push, a tag's included, as the release runs its own. A release already needs a
+  # nightly or manual run on its commit for the Macs (macos-check.sh): that run has this job too,
+  # so check it passed before tagging, or the tag is still its first arm64 test.
   release-arm64:
     needs: plan
     if: ${{ !cancelled() && needs.plan.outputs.arm != 'false' }}

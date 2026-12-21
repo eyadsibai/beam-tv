@@ -1,6 +1,7 @@
 package ci
 
 import (
+	"encoding/json"
 	"regexp"
 	"slices"
 	"strings"
@@ -63,10 +64,17 @@ func TestNightlyRunsTheReleaseArm64Contracts(t *testing.T) {
 	if !strings.Contains(release.jobs["linux"], "            runner: ubuntu-24.04-arm\n") {
 		t.Error("the release's arm64 runner changed: change release-arm64's too")
 	}
-	// The same shell as the release's, so the copy can't drift from it.
+	// The same steps as the release's, in the same order, each whole (its
+	// env, blank lines and all) but for the TAG it stamps in, so the copy
+	// can't drift from it.
+	releaseSteps, _, _ := strings.Cut(release.jobs["linux"], "      - uses: actions/upload-artifact@")
+	if got, want := armStepHeads(job), armStepHeads(releaseSteps); !slices.Equal(got, want) {
+		t.Errorf("release-arm64's steps are %q, the release's %q", got, want)
+	}
+	tag := regexp.MustCompile(`(?m)^          TAG: .*$`)
 	for _, name := range []string{"Prepare sealed native contract tools", "Build, test and smoke-test the release binary"} {
-		want := ciWorkflowScript(t, proofStep(t, release.jobs["linux"], name))
-		if got := ciWorkflowScript(t, proofStep(t, job, name)); got != want {
+		want := tag.ReplaceAllString(armStep(proofStep(t, releaseSteps, name)), "TAG")
+		if got := tag.ReplaceAllString(armStep(proofStep(t, job, name)), "TAG"); got != want {
 			t.Errorf("release-arm64's %q differs from the release's:\n%s\nwant:\n%s", name, got, want)
 		}
 	}
@@ -76,11 +84,44 @@ func TestNightlyRunsTheReleaseArm64Contracts(t *testing.T) {
 		t.Error("the required test gate does not need release-arm64")
 	}
 	// A tag push skips it: the release then runs its own arm64 contracts, and
-	// the Linux tag gate (linux-check.sh) doesn't wait for this one.
+	// the Linux tag gate (linux-check.sh) mustn't wait for this one.
 	if !strings.HasSuffix(ciPlanPush, "\narm=false\n") || !strings.HasSuffix(ciPlanAll, "\narm=true\n") {
 		t.Error("the plan must skip release-arm64 on a push and run it nightly")
 	}
-	if slices.Contains(linuxTagJobs(t), "release-arm64") {
+	required := regexp.MustCompile(`(?m)^required='([^']*)'$`).FindStringSubmatch(ciPlanRead(t, ".github/linux-check.sh"))
+	var tagJobs []string
+	if required == nil || json.Unmarshal([]byte(required[1]), &tagJobs) != nil || len(tagJobs) == 0 {
+		t.Fatal("linux-check.sh has no required job list")
+	}
+	if slices.Contains(tagJobs, "release-arm64") {
 		t.Error("the Linux tag gate must not require release-arm64")
 	}
+}
+
+// armStepHeads lists a job's steps by their first line: "uses: ..." or
+// "name: ...".
+func armStepHeads(job string) []string {
+	var heads []string
+	for _, step := range strings.Split(job, "\n      - ")[1:] {
+		head, _, _ := strings.Cut(step, "\n")
+		heads = append(heads, head)
+	}
+	return heads
+}
+
+// armStep is a step up to its last line of its own: a job's last step would
+// otherwise run on into the comment before the next job.
+func armStep(step string) string {
+	lines := strings.Split(step, "\n")
+	end := 1
+	for i, line := range lines[1:] {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		if !strings.HasPrefix(line, "        ") {
+			break
+		}
+		end = i + 2
+	}
+	return strings.Join(lines[:end], "\n")
 }
