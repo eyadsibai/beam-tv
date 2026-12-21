@@ -2,6 +2,7 @@ package ci
 
 import (
 	"os"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -58,4 +59,30 @@ func TestStrictCasterContractsProvisionRealMediaTools(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The release runs the same strict contracts on each native Linux binary, so
+// its runners need the real-media tools too: the arm64 image has no yt-dlp,
+// and TestMediaRealYtDlpLink failed there (#626's first release-arm64 run).
+func TestReleaseContractsProvisionRealMediaTools(t *testing.T) {
+	w := ciWorkflowRead(t, ".github/workflows/release.yml")
+	job := w.jobs["linux"]
+	const provision, execution = "Prepare sealed native contract tools", "Build, test and smoke-test the release binary"
+	if strings.Index(job, "      - name: "+provision+"\n") > strings.Index(job, "      - name: "+execution+"\n") {
+		t.Fatal("the tools must be ready before the strict contracts")
+	}
+	ciWorkflowContains(t, "release contracts", proofStep(t, job, execution), "BEAM_CONTRACT_STRICT=1")
+	script := ciWorkflowScript(t, proofStep(t, job, provision))
+	var install []string
+	for _, line := range strings.Split(script, "\n") {
+		if words, ok := strings.CutPrefix(line, ".github/apt-install.sh --no-install-recommends "); ok {
+			install = append(install, strings.Fields(words)...)
+		}
+	}
+	for _, tool := range []string{"ffmpeg", "yt-dlp"} {
+		if !slices.Contains(install, tool) {
+			t.Errorf("the release's runners don't install %s", tool)
+		}
+	}
+	proofLines(t, script, "command -v ffmpeg >/dev/null", "command -v ffprobe >/dev/null", "command -v yt-dlp >/dev/null")
 }
