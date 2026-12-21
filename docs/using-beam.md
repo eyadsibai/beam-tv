@@ -418,7 +418,7 @@ beam sonos <command>        Sonos control: volume [N], relative_volume N, mute [
                             playback; with soco-cli installed, any of its commands too
 beam vol [N|up|down]        volume: the TV's own, or the speaker linked to it
                             (Sonos, Denon/Marantz HEOS or Yamaha MusicCast)
-beam mute | unmute
+beam mute | unmute          mute or unmute the TV or linked speaker
 beam remote                 a remote in this terminal: arrows, OK, back, home, volume,
                             typing where the TV takes it, and on LG its pointer (q quits)
 beam pipe                   one connection driven from stdin, for the bar widget: keys,

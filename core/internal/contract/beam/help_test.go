@@ -237,22 +237,46 @@ func TestSelectedCasterHelpIsDispatched(t *testing.T) {
 	}
 }
 
+// Every row of the command catalog and of the other-settings block whose label is shorter
+// than 29 characters has its description on the same line, starting in column 31. A longer
+// label puts its description on the next line instead. The config example between them
+// isn't a table and is left out.
 func TestFullHelpAlignment(t *testing.T) {
 	t.Parallel()
 	h := contract.New(t)
 	r := h.Beam("help", "all")
-	for _, label := range []string{"  beam help <command>", "  video_dirs", "  discovery.disabled", "  web.port"} {
-		matched := false
-		for _, line := range strings.Split(r.Out, "\n") {
-			if strings.HasPrefix(line, label+" ") {
-				matched = true
-				if len(line) <= 30 || line[29] != ' ' || line[30] == ' ' {
-					t.Errorf("description should start in column 31: %q", line)
-				}
-			}
+	if r.Code != 0 || r.Err != "" {
+		t.Fatalf("help all: %+v", r)
+	}
+	block, rows := "catalog", map[string]int{}
+	for _, line := range strings.Split(r.Out, "\n") {
+		switch {
+		case strings.HasPrefix(line, "Settings:"):
+			block = ""
+			continue
+		case strings.HasPrefix(line, "Other settings"):
+			block = "settings"
+			continue
+		case block == "settings" && !strings.HasPrefix(line, "  "):
+			block = ""
 		}
-		if !matched {
-			t.Errorf("missing %q", label)
+		if block == "" || len(line) < 3 || !strings.HasPrefix(line, "  ") || line[2] == ' ' {
+			continue
 		}
+		label := line
+		if i := strings.Index(line[2:], "  "); i >= 0 {
+			label = line[:2+i]
+		}
+		if len(label) >= 29 {
+			continue
+		}
+		rows[block]++
+		if len(line) <= 30 || line[29] != ' ' || line[30] == ' ' {
+			t.Errorf("description should start in column 31: %q", line)
+		}
+	}
+	// The catalog has about fifty short rows and the settings block seven.
+	if rows["catalog"] < 40 || rows["settings"] < 5 {
+		t.Errorf("rows checked: %v", rows)
 	}
 }
