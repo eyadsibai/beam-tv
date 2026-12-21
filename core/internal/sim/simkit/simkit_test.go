@@ -297,6 +297,12 @@ func TestSSDP_FreePortsDiffer(t *testing.T) {
 func TestListenSSDP_Shared(t *testing.T) {
 	simtest.Alone(t)
 	server, err := listenUDP("0.0.0.0", ssdpPort)
+	// Another package's contract test may be checking 1900 is free on an address of its own,
+	// which holds it unshared for a moment (contract.Loopback)
+	for end := time.Now().Add(3 * time.Second); errors.Is(err, syscall.EADDRINUSE) && time.Now().Before(end); {
+		time.Sleep(50 * time.Millisecond)
+		server, err = listenUDP("0.0.0.0", ssdpPort)
+	}
 	if err != nil {
 		// Then no simulator can start on this machine either; CI's has no such program
 		if os.Getenv("CI") == "" {

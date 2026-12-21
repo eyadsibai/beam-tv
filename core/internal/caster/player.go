@@ -932,7 +932,7 @@ func (p *queuePlayer) pollStart(l looked) {
 		at, known, _ = p.tv.screen.place()
 		read = halfway(looked, p.now())
 	}
-	plays := p.clock.news(l, at, known, p.tv.cast(), looked, since) || p.clock.movesOn(p.tv.screen, l)
+	plays := p.clock.news(l, at, known, p.tv.lg, looked, since) || p.clock.movesOn(p.tv.screen, l)
 	if p.server.Debug {
 		p.clock.note(l, p.log)
 	}

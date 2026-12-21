@@ -155,7 +155,9 @@ run_suite() {
     markers=(TestPowerOnWithWakeOnLAN TestSpeakerJourneySocoPassthrough TestSigtermWithABeamRunInFlight)
   fi
   local status=0
-  run_supervised "${child_env[@]}" go test -race -count=1 -p 1 -v "$@" "${filter[@]}" >"$tmp/$kind.log" 2>&1 || status=$?
+  # The job's own limit is the one that counts: e2e/real alone takes near go test's default 10 min
+  # under -race (459 s on main before #629's LG load)
+  run_supervised "${child_env[@]}" go test -race -count=1 -p 1 -timeout 20m -v "$@" "${filter[@]}" >"$tmp/$kind.log" 2>&1 || status=$?
   cat "$tmp/$kind.log" || return 1
   if ((status != 0)); then return "$status"; fi
   # The full suite, and every hosted run, must exercise its real synthetic

@@ -226,12 +226,9 @@ func (k *table) plays(opts *py.Object, films ...string) *stage {
 	return tv
 }
 
-// begins has the TV load the video, then play it.
 func (k *table) begins(tv *stage) {
 	k.t.Helper()
 	k.is("starting", "Starting on the TV…")
-	tv.say = looked{state: "TRANSITIONING"}
-	k.after(time.Second)
 	tv.say = looked{state: "PLAYING"}
 	k.after(time.Second)
 	k.is("playing", "")
@@ -295,7 +292,6 @@ func TestWhereItGoesOnFrom(t *testing.T) {
 	}
 	// A DLNA TV is told to jump once it plays, and may need telling more than once
 	tv.noSeeks = 2
-	k.after(time.Second) // it loads
 	tv.say = looked{state: "PLAYING"}
 	k.after(time.Second)
 	k.told(tv, "load", "seek 200", "seek 200", "seek 200")
@@ -328,7 +324,6 @@ func TestAJumpBeforeItPlays(t *testing.T) {
 	tv := k.tvs["192.0.2.1"]
 	k.do("seek", nil, "100")
 	k.told(tv, "load")
-	k.after(time.Second) // it loads
 	tv.say = looked{state: "PLAYING"}
 	k.after(time.Second)
 	k.told(tv, "seek 100")

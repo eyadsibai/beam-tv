@@ -63,21 +63,21 @@ type clockWatch struct {
 	ran         bool      // its clock was seen to run on while it started
 }
 
-// stillPlaying is how long a DLNA TV that says PLAYING, its clock standing, takes to be
-// believed after a load.
-const stillPlaying = 3 * time.Second
+// stillPlaying is how long an LG that says PLAYING, its clock standing, takes to be believed
+// after a load: longer than its stale PLAYING lasts.
+const stillPlaying = 2 * time.Second
 
 // news is whether a TV that says PLAYING while it starts, since seconds after the load, is
-// playing the new video; at and known are where it says it is, for a PLAYING. A Cast device's
-// PLAYING is its session's. A DLNA TV's may be stale: just after a load an LG still says
-// PLAYING for a moment, at 0:00, for the video before, before it says STOPPED and then
-// TRANSITIONING while it loads (#629); and that PLAYING may come after a first STOPPED. Its
-// PLAYING is the new video's once it has said it's loading since the load, which an LG does
-// for seconds; or, for a TV that plays at once, once its clock runs on in PLAYING, no further
-// than the time since the load; or, its clock standing still, once it has said PLAYING for
-// stillPlaying, longer than a stale one lasts. The TV's track isn't asked instead: the real
-// LG's two videos were alike in length, and what it names while stale wasn't seen.
-func (c *clockWatch) news(l looked, at float64, known, cast bool, now time.Time, since float64) bool {
+// playing the new video; at and known are where it says it is, for a PLAYING. Just after a
+// load an LG's DLNA renderer still says PLAYING for a moment, at 0:00, for the video before,
+// before it says STOPPED and then TRANSITIONING while it loads (#629); and that PLAYING may come
+// after a first STOPPED. So for an LG (stale) a PLAYING is the new video's once it has said
+// it's loading since the load, which it does for seconds; or once its clock runs on in PLAYING,
+// no further than the time since the load; or, its clock standing still, once it has said
+// PLAYING for stillPlaying. Other TVs' PLAYING is: their stale answers weren't seen, and each
+// load would take them a look or two longer. The TV's track isn't asked instead: the real LG's
+// two videos were alike in length, and what it names while stale wasn't seen.
+func (c *clockWatch) news(l looked, at float64, known, stale bool, now time.Time, since float64) bool {
 	if loading(l.state) {
 		c.loaded = true
 	}
@@ -89,7 +89,7 @@ func (c *clockWatch) news(l looked, at float64, known, cast bool, now time.Time,
 	if known && (c.have && at > c.from || !c.playing.IsZero() && at > c.playedAt) {
 		c.ran = true
 	}
-	if cast || c.loaded {
+	if !stale || c.loaded {
 		return true
 	}
 	if c.playing.IsZero() || known && at < c.playedAt {
@@ -281,6 +281,7 @@ type tv struct {
 	model     string   // a Cast device's
 	facing    string   // this computer's address that faces it
 	addresses []string // its own: only they may fetch
+	lg        bool     // an LG's DLNA renderer, which answers for the video before after a load (#629)
 }
 
 func (t *tv) cast() bool { return t.via == "chromecast" }
@@ -439,6 +440,7 @@ func (f *finder) find(ctx context.Context, was tv, note func(string)) (*tv, erro
 	if found := f.stands(ctx, t.host); len(found) > 1 || t.addresses == nil || !slices.Contains(t.addresses, t.host) {
 		t.addresses = found
 	}
+	t.lg = !t.cast() && f.kind(t.name) == "lg"
 	return &t, nil
 }
 

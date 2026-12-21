@@ -959,12 +959,19 @@ func (m *member) look() {
 	settled, stopped := g.now().After(m.graceEnd), m.cast() && l.state == "STOPPED"
 	if m.state == "starting" {
 		why := m.refused()
-		plays := l.state == "PLAYING" || m.clock.movesOn(m.tv.screen, l)
+		now := g.now()
+		since := now.Sub(m.graceEnd.Add(-graceLoad)).Seconds()
+		var at float64
+		var known bool
+		if l.state == "PLAYING" {
+			at, known, _ = m.tv.screen.place()
+		}
+		plays := m.clock.news(l, at, known, !m.cast() && m.kind == "lg", now, since) || m.clock.movesOn(m.tv.screen, l)
 		if g.server.Debug {
 			m.clock.note(l, func(level, line string) { g.log(level, "broadcast: "+m.name+": "+line) })
 		}
 		fetched := m.fetched()
-		now := g.now()
+		now = g.now()
 		switch {
 		case !plays && loading(l.state) && fetched.flowing(now): // it plays, as the player's
 			m.stuck = true
@@ -984,10 +991,8 @@ func (m *member) look() {
 				}
 				m.graceEnd = g.now().Add(graceSeek)
 				m.clock.sameSince = time.Time{}
-			} else if l.state == "PLAYING" {
-				if at, known, _ := m.tv.screen.place(); known {
-					m.clock.observe(at, g.now())
-				}
+			} else if l.state == "PLAYING" && known {
+				m.clock.observe(at, g.now())
 			}
 			m.pending, m.owes = 0, true // and it may have been paused since
 			m.moved(m.at)

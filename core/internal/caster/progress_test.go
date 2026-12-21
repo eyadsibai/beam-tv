@@ -117,14 +117,10 @@ func TestLoadGraceRejectsThePreviousVideosClock(t *testing.T) {
 			}
 			tv.at = 0
 			k.after(time.Second)
-			// Its clock running from the start is the new video playing: 2 s of it for one that
-			// says TRANSITIONING (#629)
 			tv.at = 1
 			k.after(time.Second)
-			tv.at = 2
-			k.after(time.Second)
-			if k.state != "playing" || k.at != 2 {
-				t.Errorf("did not follow the new video's clock: %s at %g", k.state, k.at)
+			if k.at != 1 {
+				t.Errorf("did not follow the new video's clock: %g", k.at)
 			}
 		})
 	}
@@ -136,7 +132,15 @@ func TestLoadGraceRejectsThePreviousVideosClock(t *testing.T) {
 // runs, then follows it.
 func TestAStalePlayingAfterALoadIsntTheNewVideo(t *testing.T) {
 	k := newTable(t)
-	tv := k.plays(on("192.0.2.1"), k.film("a.mp4"), k.film("b.mp4"))
+	k.finder.kind = func(string) string { return "lg" }
+	k.do("play", on("192.0.2.1"), k.film("a.mp4"), k.film("b.mp4"))
+	k.settle()
+	tv := k.tvs["192.0.2.1"]
+	tv.say = looked{state: "TRANSITIONING"}
+	k.after(time.Second)
+	tv.say = looked{state: "PLAYING"}
+	k.after(time.Second)
+	k.is("playing", "")
 	for _, move := range []string{"next", "prev"} {
 		k.do(move, nil)
 		k.settle()
@@ -165,17 +169,21 @@ func TestAStalePlayingAfterALoadIsntTheNewVideo(t *testing.T) {
 	}
 }
 
-// A DLNA TV that never says it loads, but plays at once, plays once its clock runs; one whose
-// clock stands still too, once it has said PLAYING for 3 s. A Cast device's PLAYING is its own.
+// An LG that doesn't say it loads, but plays at once, plays once its clock runs; one whose clock
+// stands still too, once it has said PLAYING for stillPlaying. Another DLNA TV's PLAYING, or a
+// Cast device's, is its own at once.
 func TestPlayingTVsThatDontSayTheyLoad(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
+		kind  string
 		opts  *py.Object
 		ticks bool
 		looks int // that say PLAYING before it plays
-	}{{"a running clock", on("192.0.2.1"), true, 2}, {"a clock that stands", on("192.0.2.1"), false, 4}, {"a Cast device", cast(on("192.0.2.1")), false, 1}} {
+	}{{"an LG, its clock running", "lg", on("192.0.2.1"), true, 2}, {"an LG, its clock standing", "lg", on("192.0.2.1"), false, 3},
+		{"another DLNA TV", "dlna", on("192.0.2.1"), false, 1}, {"a Cast device", "lg", cast(on("192.0.2.1")), false, 1}} {
 		t.Run(tc.name, func(t *testing.T) {
 			k := newTable(t)
+			k.finder.kind = func(string) string { return tc.kind }
 			k.do("play", tc.opts, k.film("a.mp4"))
 			k.settle()
 			tv := k.tvs["192.0.2.1"]
