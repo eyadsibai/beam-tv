@@ -226,10 +226,12 @@ func TestMediaLinksLive(t *testing.T) {
 }
 func TestMediaLinksError(t *testing.T) {
 	f := newMediaLinks(t)
-	for _, c := range []struct{ err, want string }{{"ERROR: Unsupported URL: " + f.link, "Unsupported URL: the link"}, {"", "yt-dlp failed"}, {"WARNING: x\nERROR: [gen] Video unavailable", "[gen] Video unavailable"}} {
+	for _, c := range []struct{ err, want string }{{"ERROR: Unsupported URL: " + f.link, "Unsupported URL: the link"}, {"", "yt-dlp failed"}, {"WARNING: x\nERROR: [gen] Video unavailable", "[gen] Video unavailable"}, {"mise ERROR Python runtime unavailable\nmise ERROR Run with --verbose for more information", "mise ERROR Python runtime unavailable"}} {
 		f.setPlan(object{"link": object{"fails": c.err}})
 		f.Input(f.link+"\n").Run("cast", "play", "--stdin").Want(0, "", "")
-		f.until(object{"state": "error", "message": c.want})
+		if got := f.until(object{"state": "error"})["message"]; got != c.want {
+			t.Errorf("extractor failure %q: got %q, want %q", c.err, got, c.want)
+		}
 	}
 	if !strings.Contains(f.beamText(), "error (url, 1 of 1): the link couldn't be played") {
 		t.Fatal(f.beamText())

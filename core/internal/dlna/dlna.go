@@ -267,6 +267,11 @@ func between(s, open, close string, sameLine bool, all bool) []string {
 	return out
 }
 
+// ErrDiscoveryTimeout is a missing SSDP reply, rather than an invalid description
+// or a service the TV explicitly doesn't offer.
+var ErrDiscoveryTimeout = errors.New("didn't answer DLNA discovery. Is the TV on? If it is, the firewall is\n" +
+	"probably dropping the reply. Fix it once with:  beam firewall")
+
 // search asks a TV for its description, and gives its reply. Searches for several TVs run at
 // once, on the one socket (see replies).
 func search(ctx context.Context, host, st string, port int, addrs map[string]bool) ([]byte, error) {
@@ -299,8 +304,7 @@ func search(ctx context.Context, host, st string, port int, addrs map[string]boo
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		return nil, errors.New(host + " didn't answer DLNA discovery. Is the TV on? If it is, the firewall is\n" +
-			"probably dropping the reply. Fix it once with:  beam firewall")
+		return nil, fmt.Errorf("%s %w", host, ErrDiscoveryTimeout)
 	}
 }
 

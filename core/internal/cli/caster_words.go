@@ -23,7 +23,7 @@ func (b *beam) casterWords(ctx context.Context, words []string) int {
 		return b.foregroundCommand(ctx, "omarchy-shell", "eyad.beam", "caster")
 	case "seek":
 		if len(args) != 1 {
-			return b.die("usage: beam seek <secs|H:MM:SS>")
+			return b.die("usage: beam seek <secs|M:SS|H:MM:SS>")
 		}
 		return b.foregroundCommand(ctx, "cast", "seek", args[0])
 	}

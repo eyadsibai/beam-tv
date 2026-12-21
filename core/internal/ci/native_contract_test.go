@@ -75,7 +75,7 @@ func TestLinuxGoJobChecksExternalSourceWithoutResultCache(t *testing.T) {
 		t.Fatal(err)
 	}
 	job := nativeJob(t, string(workflow), "go")
-	const want = "BEAM_CONTRACT_STRICT=1 BEAM_TEST_OWN_NETWORK=1 go test -race -count=1 ./..."
+	const want = "BEAM_CONTRACT_STRICT=1 BEAM_TEST_OWN_NETWORK=1 go test -timeout 25m -race -count=1 ./..."
 	if !strings.Contains(job, "run: "+want) {
 		t.Fatalf("the Linux Go job must check external source without result caching: want %s", want)
 	}

@@ -52,6 +52,7 @@ func TestMain(m *testing.M) {
 	if filepath.Base(os.Args[0]) == signalChildName {
 		os.Exit(signalFixtureChild())
 	}
+	os.Setenv("BEAM_NO_DISCOVERY", "1")
 	// The simulator journeys wait less than a real TV needs: CI runs them
 	// all, twice, under -race, in the e2e job's 15 minutes. The fixture
 	// tests keep their own clock. TestRealRunWaits checks the real ones.
@@ -357,9 +358,12 @@ func TestDirectedAcceptanceAllJourneysOnFakeDevices(t *testing.T) {
 	before := f.tv.State()
 	var out, diagnostic bytes.Buffer
 	err := RunDirected(context.Background(), f.intent, f.sources, f.parent, &out, &diagnostic)
-	onlyIssue606(t, err, out.String(), diagnostic.String())
-	same(t, strings.Count(out.String(), "PASS "), 21)
-	includes(t, out.String(), "summary: 20 passed, 1 failed, 0 skipped\n")
+	if err != nil {
+		t.Fatalf("directed acceptance: %v\n%s\n%s", err, out.String(), diagnostic.String())
+	}
+	same(t, strings.Count(out.String(), "PASS "), 22)
+	includes(t, out.String(), "PASS cast_a_queue_next_jump_and_prev")
+	includes(t, out.String(), "summary: 21 passed, 0 failed, 0 skipped\n")
 	if strings.Contains(out.String(), "SKIP ") {
 		t.Fatalf("unexpected fake-device skip: %s", out.String())
 	}
@@ -1100,23 +1104,6 @@ func TestDirectedRunSelectionOnFakeDevices(t *testing.T) {
 	same(t, ran, []string{"b1", "b2"})
 	includes(t, out.String(), "summary: 2 passed, 0 failed, 0 skipped (BEAM_E2E_RUN chose 2 of 4)\n")
 	f.verify(t, before)
-}
-
-// onlyIssue606 requires a full fake-device run to fail by the queue
-// journey alone. The caster takes no position from the TV for 8 s after it
-// loads a video (graceLoad), so on the simulator too cast status stands
-// still after each queue move: #606. When that is fixed, the journey
-// passes, and the full-run counts change.
-func onlyIssue606(t *testing.T, err error, out, diagnostic string) {
-	t.Helper()
-	if err == nil || !strings.Contains(err.Error(), "#606") {
-		t.Fatalf("want the queue journey's #606 failure, got %v\n%s\n%s", err, out, diagnostic)
-	}
-	for _, want := range []string{"after beam cast next: cast status didn't follow the TV's clock", "after beam cast jump 1: cast status", "after beam cast prev: cast status"} {
-		includes(t, err.Error(), want)
-	}
-	includes(t, out, "\nfailed: cast_a_queue_next_jump_and_prev\n")
-	same(t, strings.Count(out, "FAIL "), 1)
 }
 
 // A failed clean-up of the caster stops the run: it may still be driving

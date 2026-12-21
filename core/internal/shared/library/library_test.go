@@ -38,6 +38,7 @@ func TestMain(m *testing.M) { // a scratch home: never the user's libraries
 		os.Unsetenv(k)
 		os.Unsetenv(strings.ToUpper(k))
 	}
+	os.Setenv("BEAM_NO_DISCOVERY", "1")
 	code := m.Run()
 	os.RemoveAll(dir)
 	os.Exit(code)

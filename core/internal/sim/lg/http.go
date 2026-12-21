@@ -149,7 +149,7 @@ func (s *Sim) description(w http.ResponseWriter, _ *http.Request, _ string) {
 func (s *Sim) dmr(w http.ResponseWriter, _ *http.Request, _ string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !s.opts.DLNA || s.st.Power == off {
+	if !s.rendererReady() {
 		simkit.Error(w, http.StatusNotFound)
 		return
 	}
@@ -172,7 +172,7 @@ func (s *Sim) dmrControl(w http.ResponseWriter, r *http.Request, service string)
 	action, body := simkit.SOAPAction(r), string(b)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !s.opts.DLNA || s.st.Power == off || service != "AVTransport" && service != "RenderingControl" {
+	if !s.rendererReady() || service != "AVTransport" && service != "RenderingControl" {
 		simkit.Error(w, http.StatusNotFound)
 		return
 	}
@@ -235,13 +235,19 @@ func (s *Sim) renderingControl(action, body string) (int, string) {
 
 // fetchVideo is what a TV does with a video it's told to play: fetch it (its first bytes here).
 func (s *Sim) fetchVideo(ctx context.Context, link string) int {
-	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	wait := 20 * time.Second
+	if s.opts.DLNAStreamReads {
+		wait = time.Minute
+	}
+	ctx, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, "GET", link, nil)
 	if err != nil {
 		return 0
 	}
-	req.Header.Set("Range", "bytes=0-65535")
+	if !s.opts.DLNAStreamReads {
+		req.Header.Set("Range", "bytes=0-65535")
+	}
 	// No proxy, whatever the environment says: a TV has none
 	c := http.Client{Transport: &http.Transport{DisableKeepAlives: true, DialContext: netdial.Dialer{}.DialContext}}
 	resp, err := c.Do(req)
@@ -249,7 +255,11 @@ func (s *Sim) fetchVideo(ctx context.Context, link string) int {
 		return 0
 	}
 	defer resp.Body.Close()
-	if _, err := io.CopyN(io.Discard, resp.Body, 65536); err != nil && err != io.EOF {
+	if s.opts.DLNAStreamReads {
+		if _, err := io.Copy(io.Discard, resp.Body); err != nil {
+			return 0
+		}
+	} else if _, err := io.CopyN(io.Discard, resp.Body, 65536); err != nil && err != io.EOF {
 		return 0
 	}
 	return resp.StatusCode

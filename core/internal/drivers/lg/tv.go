@@ -57,7 +57,7 @@ func (e errLost) Error() string { return "lost the connection to the TV" }
 var errNoAnswer = errors.New("the TV didn't answer")
 
 // tvError is a request the TV refused (Python's RuntimeError with its text).
-type tvError struct{ text string }
+type tvError struct{ text, code string }
 
 func (e tvError) Error() string { return e.text }
 
@@ -428,12 +428,16 @@ func (tv *TV) requestWithin(ctx context.Context, id, uri string, payload any, wa
 func refusal(resp message) error {
 	payload := py.AsObject(resp.Get("payload"))
 	if resp.Get("type") == "error" || payload.Has("returnValue") && payload.Get("returnValue") == false {
+		code := ""
+		if value := payload.Get("errorCode"); value != nil {
+			code = py.Str(value)
+		}
 		for _, v := range []any{resp.Get("error"), payload.Get("errorText")} {
 			if py.Truthy(v) {
-				return tvError{py.Str(v)}
+				return tvError{text: py.Str(v), code: code}
 			}
 		}
-		return tvError{py.ValueRepr(resp)}
+		return tvError{text: py.ValueRepr(resp), code: code}
 	}
 	return nil
 }

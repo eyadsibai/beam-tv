@@ -105,7 +105,7 @@ func TestCIWorkflowSchedulingPolicy(t *testing.T) {
 	t.Run("ready_event_and_concurrency", func(t *testing.T) {
 		ciWorkflowEventTypes(t, w.head)
 		ciWorkflowContains(t, "CI header", w.head,
-			"\n  group: ${{ github.workflow }}-${{ github.event.pull_request.number || ",
+			"\n  group: ${{ github.workflow }}-${{ github.event.pull_request.number || format('{0}-{1}-{2}', github.event_name, github.ref, github.sha) }}\n",
 			"\n  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\n")
 		ciWorkflowContains(t, "plan", w.jobs["plan"], "          DRAFT: ${{ github.event.pull_request.draft }}\n")
 		ciWorkflowContains(t, "test", w.jobs["test"], "          EVENT_DRAFT: ${{ github.event.pull_request.draft }}\n")
@@ -163,7 +163,7 @@ func TestCIWorkflowSchedulingPolicy(t *testing.T) {
 		const unpack = `tar -xJf "$archive" -C "$RUNNER_TEMP" shellcheck-v0.11.0/shellcheck`
 		const binary = `"$RUNNER_TEMP/shellcheck-v0.11.0/shellcheck"`
 		proofLines(t, shellcheck, `archive="$RUNNER_TEMP/shellcheck-v0.11.0.linux.x86_64.tar.xz"`, fetch, verify, unpack,
-			binary+` scripts/tv-emulator tests/e2e/run scripts/distro-check install.sh packaging/aur/install-files.sh packaging/aur/check-files.sh .local/share/bash-completion/completions/beam tests/stubs/beam-core tests/own-network.sh .github/ci-plan.sh .github/apt-install.sh`)
+			binary+` scripts/tv-emulator tests/e2e/run scripts/distro-check install.sh packaging/aur/install-files.sh packaging/aur/check-files.sh .local/share/bash-completion/completions/beam tests/stubs/beam-core tests/own-network.sh .github/ci-plan.sh .github/apt-install.sh .github/linux-check.sh`)
 		if strings.Index(shellcheck, fetch) >= strings.Index(shellcheck, verify) || strings.Index(shellcheck, verify) >= strings.Index(shellcheck, unpack) || strings.Index(shellcheck, unpack) >= strings.Index(shellcheck, binary) {
 			t.Error("native ShellCheck must verify the pinned archive before unpacking and running it")
 		}
@@ -412,21 +412,21 @@ func TestCIWorkflowRequiredGateVerdicts(t *testing.T) {
 		}
 	}
 	t.Run("linux", func(t *testing.T) {
-		ok := map[string]string{"plan": "success", "checks": "success", "go": "success", "contract_go": "success", "contract_one_loopback": "success", "code": "true", "full": "true", "draft": "false"}
+		ok := map[string]string{"plan": "success", "checks": "success", "go": "success", "contract_go": "success", "contract_one_loopback": "success", "e2e": "success", "distros": "success", "pkg": "true", "code": "true", "full": "true", "draft": "false"}
 		docs := maps.Clone(ok)
-		maps.Copy(docs, map[string]string{"go": "skipped", "contract_go": "skipped", "contract_one_loopback": "skipped", "code": "false", "full": "false"})
+		maps.Copy(docs, map[string]string{"go": "skipped", "contract_go": "skipped", "contract_one_loopback": "skipped", "e2e": "skipped", "distros": "skipped", "pkg": "false", "code": "false", "full": "false"})
 		draft := maps.Clone(ok)
-		maps.Copy(draft, map[string]string{"contract_go": "skipped", "full": "false", "draft": "true", "event_draft": "true"})
+		maps.Copy(draft, map[string]string{"contract_go": "skipped", "e2e": "skipped", "distros": "skipped", "pkg": "false", "full": "false", "draft": "true", "event_draft": "true"})
 		for _, values := range []map[string]string{ok, docs, draft} {
 			assert(t, "test", values, true)
-			for _, job := range []string{"plan", "checks", "go", "contract_go", "contract_one_loopback"} {
+			for _, job := range []string{"plan", "checks", "go", "contract_go", "contract_one_loopback", "e2e", "distros"} {
 				for _, result := range []string{"failure", "cancelled", "skipped", "success"} {
 					if result != values[job] {
 						assert(t, "test", ciGateChanged(values, job, result), false)
 					}
 				}
 			}
-			for _, out := range []string{"code", "full", "draft"} {
+			for _, out := range []string{"code", "full", "draft", "pkg"} {
 				assert(t, "test", ciGateChanged(values, out, ""), false)
 			}
 		}

@@ -14,7 +14,7 @@ import (
 func TestCasterWords(t *testing.T) {
 	const link = "http://127.0.0.1:9/cast?q=fixture"
 	const fromCEC = "beam: desk is controlled over HDMI-CEC, which can't cast; cast to another TV: beam -t <tv> cast ...\n"
-	const seekUsage = "beam: usage: beam seek <secs|H:MM:SS>\n"
+	const seekUsage = "beam: usage: beam seek <secs|M:SS|H:MM:SS>\n"
 	const castUsage = "beam: usage: beam cast <file|dir|url>... | --library <id>...  or  beam cast pause|next|status|...  (beam cast --help)\n"
 	for _, tc := range []struct {
 		name string

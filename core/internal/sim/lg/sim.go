@@ -81,10 +81,13 @@ type Options struct {
 	Model   string
 	Pairing string // what the person at the TV does with the prompt: "accept" (default) or "deny"
 	// PromptTime is how long that person takes (0: 0.3 s)
-	PromptTime time.Duration
-	DLNA       bool // also the TV's DLNA MediaRenderer
-	Moonlight  bool // Moonlight is sideloaded on it (com.limelight.webos), as the wireless screen needs
-	WOL        bool // hear Wake-on-LAN on UDP 9 and 7, on every address (scripts/tv-emulator's network only)
+	PromptTime      time.Duration
+	DLNA            bool          // also the TV's DLNA MediaRenderer
+	DLNAWakeDelay   time.Duration // time after waking from off before the renderer answers
+	AudioWakeDelay  time.Duration // time after wake before audio writes are accepted
+	DLNAStreamReads bool          // consume a conversion continuously instead of sampling its first bytes
+	Moonlight       bool          // Moonlight is sideloaded on it (com.limelight.webos), as the wireless screen needs
+	WOL             bool          // hear Wake-on-LAN on UDP 9 and 7, on every address (scripts/tv-emulator's network only)
 }
 
 // Defaults for Options' empty fields.
@@ -228,17 +231,19 @@ type Sim struct {
 	done    chan struct{}
 	close   sync.Once
 
-	mu       sync.Mutex
-	st       State
-	more     settings
-	closed   bool
-	turnedOn context.Context // until it turns off
-	goOff    func()
-	running  map[string]bool
-	searched bool // YouTubeSearch is one, though it may be ""
-	fresh    bool // YouTube's current run began with a DIAL launch
-	keys     map[string]bool
-	muting   int // counts what setMutes on their way are dropped by
+	mu           sync.Mutex
+	st           State
+	more         settings
+	closed       bool
+	turnedOn     context.Context // until it turns off
+	dlnaReadyAt  time.Time       // renderer availability after a full wake
+	audioReadyAt time.Time       // audio write availability after wake
+	goOff        func()
+	running      map[string]bool
+	searched     bool // YouTubeSearch is one, though it may be ""
+	fresh        bool // YouTube's current run began with a DIAL launch
+	keys         map[string]bool
+	muting       int // counts what setMutes on their way are dropped by
 	// muteDue is when the last setMute to land was due: one due before it lands too late, as
 	// though in its place, and changes nothing (timers due close together fire in any order)
 	muteDue time.Time
@@ -370,6 +375,14 @@ func (s *Sim) listen() error {
 		for _, st := range []string{simkit.AVTransport, simkit.RenderingControl} {
 			answers = append(answers, simkit.SSDPAnswer{ST: st, Location: base + "/dmr.xml", USN: s.udn("lg-dmr-")})
 		}
+		s.ssdp.AllowAnswer = func(a simkit.SSDPAnswer) bool {
+			if a.ST == secondScreen {
+				return true
+			}
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			return s.rendererReady()
+		}
 	}
 	s.ssdp.Serve("WebOS/4.1.0 UPnP/1.0 webOSTV/1.0", answers...)
 	return nil
@@ -454,6 +467,9 @@ func (s *Sim) State() State {
 	defer s.mu.Unlock()
 	return s.state()
 }
+
+// ClockStands has the DLNA renderer report a frozen position while playback continues.
+func (s *Sim) ClockStands(on bool) { s.player.ClockStands(on) }
 
 // LastUnansweredRequest is the URI of the last deliberately unanswered SSAP request
 // since clearing the simulator's observations. It's for in-process test synchronization.
@@ -854,6 +870,7 @@ func (s *Sim) turnOff() {
 func (s *Sim) wake() {
 	if s.st.Power == activeStandby {
 		s.st.Power = active
+		s.audioReadyAt = time.Now().Add(s.opts.AudioWakeDelay)
 		s.notify(powerState)
 	}
 	if s.st.Power != off || s.closed {
@@ -864,7 +881,14 @@ func (s *Sim) wake() {
 		return
 	}
 	s.st.Power = active
+	s.dlnaReadyAt = time.Now().Add(s.opts.DLNAWakeDelay)
+	s.audioReadyAt = time.Now().Add(s.opts.AudioWakeDelay)
 	s.ssdp.Enable(true)
+}
+
+// rendererReady is checked with s.mu held; SSAP may already answer during the delay.
+func (s *Sim) rendererReady() bool {
+	return s.opts.DLNA && s.st.Power != off && !time.Now().Before(s.dlnaReadyAt)
 }
 
 // ----- apps (s.mu held) -----

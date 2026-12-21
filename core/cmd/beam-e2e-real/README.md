@@ -98,9 +98,9 @@ apps, inputs (switched by number, then by the id as typed, `hdmi_2`),
 `notify_in_arabic`, `-t` and `beam use`, `beam web`'s `/tvs`,
 `youtube_search_on_tv`, `private_input_stays_out_of_the_log`, the casts, then
 power off and Wake-on-LAN, `sound_right_after_wake_on_lan`, and
-`cast_right_after_wake_on_lan` last. The casts
-come before the power journeys, because a cast right after a wake can fail
-(#606).
+`cast_right_after_wake_on_lan` last. The ordinary cast journeys run before
+the power journeys; the final cast explicitly exercises renderer readiness
+after a wake.
 
 - The YouTube journeys must start somewhere they can come back to. When
   YouTube is already on screen, they first open the Web Browser
@@ -125,10 +125,8 @@ come before the power journeys, because a cast right after a wake can fail
   video it has played 10 s of, instead of going back). After each of next,
   jump 1 and prev it reads `cast status --json` each second for 12 s, and the
   position must stay within 2 s of the TV's clock (and 1 s for whole
-  seconds). It tries every move and lists the readings. It is expected to
-  fail until #606 is fixed: the caster takes no position from the TV for 8 s
-  after a load, so it reads 0 s for about 7 s; the simulator shows the same,
-  and the fake-device runs expect that one failure.
+  seconds). It tries every move and lists the readings. The fake-device
+  runs require this journey to pass.
 - The power-off journey also requires `tv vol` to fail, while the TV doesn't
   answer, within 25 s (the LG driver waits 14 s for a connection) and with
   "Is it on? Try: beam on" said once: no retry loop.
@@ -139,7 +137,8 @@ come before the power journeys, because a cast right after a wake can fail
   level (#479).
 - `cast_right_after_wake_on_lan` (wake required) turns the TV off, waits for
   it to be off, runs `beam on` and casts at once; the cast must play within
-  90 s of the wake. It is expected to fail until #606 is fixed.
+  90 s of the wake, allowing for the renderer to become available after the
+  TV wakes.
 
 ## Preview
 

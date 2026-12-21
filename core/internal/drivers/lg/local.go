@@ -48,6 +48,7 @@ func (c tvConf) wake() (string, error) {
 	if err := sendWOL(c.mac, c.host); err != nil {
 		return "", err
 	}
+	c.noteWake()
 	return wakeSent, nil
 }
 
