@@ -314,14 +314,13 @@ func (s *session) Mute(ctx context.Context, on bool) error {
 		defer unlock()
 	}
 	if config.AskedSince(want, n) {
-		return nil
+		return nil // never sent: the later one asked speaks for both
 	}
+	// Refused after a wake, and replaced while it waited to retry, it wasn't taken:
+	// ErrSuperseded, which beam says and exits 1 for
 	err = s.audioWrite(ctx, "ssap://audio/setMute", map[string]any{"mute": on}, func() bool {
 		return config.AskedSince(want, n)
 	})
-	if errors.Is(err, errAudioSuperseded) {
-		return nil
-	}
 	if err != nil {
 		return err
 	}

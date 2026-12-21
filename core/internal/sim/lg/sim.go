@@ -88,6 +88,9 @@ type Options struct {
 	DLNAStreamReads bool          // consume a conversion continuously instead of sampling its first bytes
 	Moonlight       bool          // Moonlight is sideloaded on it (com.limelight.webos), as the wireless screen needs
 	WOL             bool          // hear Wake-on-LAN on UDP 9 and 7, on every address (scripts/tv-emulator's network only)
+	// LoadTransition is how long after a video starts from the beginning the renderer says
+	// TRANSITIONING while it plays, its clock running: as a real LG does after a load (#606)
+	LoadTransition time.Duration
 }
 
 // Defaults for Options' empty fields.
@@ -238,6 +241,7 @@ type Sim struct {
 	turnedOn     context.Context // until it turns off
 	dlnaReadyAt  time.Time       // renderer availability after a full wake
 	audioReadyAt time.Time       // audio write availability after wake
+	loadedUntil  time.Time       // the renderer says TRANSITIONING until then (Options.LoadTransition)
 	goOff        func()
 	running      map[string]bool
 	searched     bool // YouTubeSearch is one, though it may be ""

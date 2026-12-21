@@ -220,7 +220,7 @@ func (g *broadcast) send(f *format, cast bool) {
 				expect = append(expect, m.ips)
 			}
 		}
-		s.Shared = share(s.Convert, g.server.ffmpegEnv(s.Convert), g.from, expect, g.log)
+		s.Shared = share(s.Convert, g.server, g.from, expect, g.log)
 		s.Shared.pause(g.paused)
 	}
 	g.server.Send(s)
@@ -341,7 +341,8 @@ func (g *broadcast) tick() {
 func (g *broadcast) savePosition() {
 	g.mu.Lock()
 	lead := g.leader()
-	if lead == nil || !lead.going() || !g.seen || g.forgotten {
+	// Only a position its stream still bears out is saved, whoever leads (#625)
+	if lead == nil || !lead.going() || !lead.positionTrusted(g.now()) || !g.seen || g.forgotten {
 		g.mu.Unlock()
 		return
 	}

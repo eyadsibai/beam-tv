@@ -405,6 +405,10 @@ func (c *command) mute(ctx context.Context, on bool) int {
 		c.voice().say(c.stderr, name+" "+err.Error())
 		return 0
 	}
+	if errors.Is(err, lg.ErrSuperseded) { // refused, and not tried again: the later one decides
+		c.voice().say(c.stderr, name+" "+err.Error())
+		return 1
+	}
 	if err != nil {
 		return c.failed(name, err)
 	}

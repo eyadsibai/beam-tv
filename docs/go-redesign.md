@@ -608,7 +608,7 @@ What this doesn't cover:
 - A queue or a position that can't be written (a full disk) is logged once, and the video goes on.
 - A service that's told to end waits up to three seconds for ffprobe, yt-dlp and ffmpeg, so it leaves none running.
 - When a video has to be got ready again for another way of playing it (1080p, or a link instead of the YouTube app), it goes on from where it was to be, a jump meanwhile included.
-- Looking for several DLNA TVs at once, the searches share one socket on `DLNA_PORT`, the port the firewall lets the replies in to, and each reply goes to the search that asked its sender. A TV that's off doesn't hold up the others: Play reaches the rest of a broadcast at once (#610). When another program has that port, they share a random one, as `cast`'s took any other port when that one was busy.
+- Looking for several DLNA TVs at once, the searches share one socket on `DLNA_PORT`, the port the firewall lets the replies in to, and each reply goes to the search that asked its sender. A TV that's off doesn't hold up the others: Play reaches the rest of a broadcast at once (#610). When another program has that port, they share a random one, as `cast`'s took any other port when that one was busy; a search that starts once the port is free again tries it again, and the searches already under way keep the random one (#625).
 - A jump the TV refuses leaves the video where it was, and that's where it goes on from. `cast` kept the place it was asked to go to.
 - A jump in a live stream starts it over where the stream is now, and its place is counted from there. `cast` added the place it was asked to go to, which the stream never went to.
 
