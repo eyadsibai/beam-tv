@@ -227,6 +227,7 @@ func TestReleaseTestStepsCannotMaskFailures(t *testing.T) {
 		{"linux-ci", "Require successful Linux CI on the tag"},
 		{"macos", "Require successful macOS CI on this commit"},
 		{"linux", "Build, test and smoke-test the release binary"},
+		{"linux", "Build and verify Linux packages"},
 		{"aur", "Build both packages"},
 	} {
 		script := ciWorkflowScript(t, proofStep(t, w.jobs[step.job], step.name))
@@ -475,17 +476,20 @@ func TestReleasePublisherGuardsPublicAssets(t *testing.T) {
 	w := ciWorkflowRead(t, ".github/workflows/release.yml")
 	script := ciWorkflowScript(t, proofStep(t, w.jobs["release"], "Publish verified release assets"))
 	for _, tc := range []struct {
-		name, tagSHA, mode, want string
-		pass                     bool
+		name, tagSHA, mode, want, packages string
+		pass                               bool
 	}{
-		{"new tag", macCommit, "new", "create\nupload\nedit\n", true},
-		{"moved tag", "another-commit", "new", "", false},
-		{"public different asset", macCommit, "different", "", false},
-		{"public matching assets", macCommit, "matching", "", true},
-		{"public missing assets", macCommit, "missing", "upload\n", true},
-		{"malformed release metadata", macCommit, "malformed", "", false},
-		{"annotated tag", "annotated", "new", "create\nupload\nedit\n", true},
-		{"upload failure", macCommit, "upload-failure", "create\nupload\n", false},
+		{"new tag", macCommit, "new", "create\nupload\nedit\n", "no", true},
+		{"moved tag", "another-commit", "new", "", "no", false},
+		{"public different asset", macCommit, "different", "", "no", false},
+		{"public matching assets", macCommit, "matching", "", "no", true},
+		{"public missing assets", macCommit, "missing", "upload\n", "no", true},
+		{"malformed release metadata", macCommit, "malformed", "", "no", false},
+		{"annotated tag", "annotated", "new", "create\nupload\nedit\n", "no", true},
+		{"upload failure", macCommit, "upload-failure", "create\nupload\n", "no", false},
+		{"new packaged tag", macCommit, "new", "create\nupload\nedit\n", "yes", true},
+		{"package missing", macCommit, "new", "", "yes-missing", false},
+		{"unknown package eligibility", macCommit, "new", "", "", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -495,6 +499,16 @@ func TestReleasePublisherGuardsPublicAssets(t *testing.T) {
 			}
 			for _, name := range []string{"beam-linux-amd64", "beam-linux-arm64", "Beam-macOS.zip"} {
 				testFile(t, filepath.Join(assets, name), name, 0600)
+			}
+			eligibility := tc.packages
+			if strings.HasPrefix(eligibility, "yes") {
+				for _, name := range []string{"beam-linux-amd64.deb", "beam-linux-arm64.deb", "beam-linux-amd64.rpm", "beam-linux-arm64.rpm"} {
+					if tc.packages == "yes-missing" && name == "beam-linux-arm64.rpm" {
+						continue
+					}
+					testFile(t, filepath.Join(assets, name), name, 0600)
+				}
+				eligibility = "yes"
 			}
 			// The release job is Linux, but run the shell fixture on macOS too.
 			// macOS supplies the same checksum format via shasum.
@@ -539,9 +553,20 @@ esac
 `, 0700)
 			cmd := exec.Command(bash, "-e", "-o", "pipefail", "-c", script)
 			cmd.Dir = dir
-			cmd.Env = append(os.Environ(), "PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"), "FIXTURE="+dir, "TAG=v0.10.1", "APPROVED_SHA="+macCommit, "TAG_SHA="+tc.tagSHA, "MODE="+tc.mode, "RUNNER_TEMP="+dir)
+			cmd.Env = append(os.Environ(), "PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"), "FIXTURE="+dir, "TAG=v0.10.1", "PACKAGE_RELEASE="+eligibility, "APPROVED_SHA="+macCommit, "TAG_SHA="+tc.tagSHA, "MODE="+tc.mode, "RUNNER_TEMP="+dir)
 			out, err := cmd.CombinedOutput()
 			calls, _ := os.ReadFile(filepath.Join(dir, "calls"))
+			if tc.pass && eligibility == "yes" {
+				sums, err := os.ReadFile(filepath.Join(assets, "SHA256SUMS"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, name := range []string{"beam-linux-amd64.deb", "beam-linux-arm64.deb", "beam-linux-amd64.rpm", "beam-linux-arm64.rpm"} {
+					if !strings.Contains(string(sums), "  "+name+"\n") {
+						t.Errorf("missing checksum for %s", name)
+					}
+				}
+			}
 			if (err == nil) != tc.pass || string(calls) != tc.want {
 				t.Errorf("success=%v, calls=%q, want %v %q: %s", err == nil, calls, tc.pass, tc.want, out)
 			}

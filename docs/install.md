@@ -20,14 +20,14 @@ Only the bar widget needs Omarchy. Pick the parts that match your setup:
 
 Packages:
 
-- **Required:** the standalone Go executable and FFmpeg for casting. Beam itself requires neither a Python interpreter nor jq.
+- **Required:** the standalone Go executable. FFmpeg is needed for casting. Beam itself requires neither a Python interpreter nor jq.
 - **Optional web extraction:** `yt-dlp` for casting web links and listing YouTube search results. `beam youtube search --on-tv` searches directly in the LG TV’s YouTube app.
 - **Building from source:** [Go](https://go.dev/dl/) 1.24 or newer. `install.sh` uses it to build the Go executable `beam`; without Go, `install.sh` stops and installs nothing. The packages (Homebrew, the AUR, Nix) build or bring it for you
 - **Optional:** `avahi` (finds an LG TV by itself; macOS does this with Bonjour), `sunshine` and Moonlight (for `beam screen`), `ufw` (only if you run a firewall; see `beam firewall`), `libcec` (`cec-client`, for [a TV over HDMI-CEC](#a-tv-over-hdmi-cec), Linux only), `adb` (an Android TV's [network debugging](using-beam.md#android-tv-network-debugging-adb), from Android's platform-tools: `sudo pacman -S android-tools` on Arch, `brew install android-platform-tools` on a Mac, `nix profile install nixpkgs#android-tools`, `sudo apt install adb` on Debian and Ubuntu). A Sonos, a Denon/Marantz (HEOS) or a Yamaha MusicCast speaker needs nothing extra: Beam speaks to it itself
 
 Beam and `beam doctor` suggest how to install a missing tool on your system. If Beam can't identify your distribution, it shows the commands it knows for that tool.
 
-The Homebrew formula, the AUR package and the Nix flake install the same required programs. What each one is for:
+The Homebrew formula, the AUR package and the Nix flake bring Beam and FFmpeg. The Debian and RPM packages recommend FFmpeg and yt-dlp. What each program is for:
 
 ### What each program is for
 
@@ -48,7 +48,7 @@ The Homebrew formula, the AUR package and the Nix flake install the same require
 | `qrencode` | optional: the QR code `beam web` shows | `qrencode` | `qrencode` | — |
 | `sonos` (soco-cli) | optional: `beam sonos` commands beyond volume, mute and playback | `soco-cli` | — | — |
 
-The AUR package lists the optional ones as optional dependencies; with Homebrew or Nix, install the ones you want alongside. FFmpeg remains a default dependency and some distributions, including Arch, may bring Python through FFmpeg’s other dependencies.
+The AUR package lists the optional ones as optional dependencies; with Homebrew or Nix, install the ones you want alongside. FFmpeg remains a default dependency in Homebrew, AUR and Nix. Some distributions, including Arch, may bring Python through FFmpeg’s other dependencies.
 
 **Updating or rolling back on Omarchy:** When you upgrade from a release whose menu entries use jq, keep jq installed until each affected user has run `beam menu install` as their normal user. This regenerates the persisted TV menu with the new Beam and removes the jq requirement. If you roll back to an older release, reinstall jq (`sudo pacman -S --needed jq`) and run `beam menu install` with that release as your normal user to restore its predicates.
 
@@ -68,13 +68,33 @@ On a Mac, allow incoming connections for `beam` when macOS asks so the TV can fe
 
 ## Ubuntu, Debian, Fedora
 
-There's no `.deb` or `.rpm` yet ([#105](https://github.com/eyadsibai/beam-tv/issues/105)). Three routes work today:
+Install the `.deb` or `.rpm` from the [release page](https://github.com/eyadsibai/beam-tv/releases/latest). Download the file for your machine (`beam-linux-amd64` for x86-64, `beam-linux-arm64` for 64-bit ARM, with the corresponding package suffix). Check the file against the release's `SHA256SUMS`. Then, from the download directory:
+
+**Ubuntu or Debian:**
+
+```sh
+sudo apt install ./beam-linux-amd64.deb
+beam setup
+```
+
+**Fedora:**
+
+```sh
+sudo dnf install ./beam-linux-amd64.rpm
+beam setup
+```
+
+Use the arm64 filename on an ARM machine. The packages install the standalone Go binary to `/usr/bin`, its command aliases, shell completions and agent skill. They list FFmpeg and yt-dlp in package recommends. FFmpeg is required for casting, and yt-dlp is optional for web links and listed YouTube search. They can be omitted from installation on a machine used only as a remote (use `apt install --no-install-recommends` or `dnf install --setopt=install_weak_deps=False`). Ubuntu and Debian frequently offer an older yt-dlp; install a current [standalone yt-dlp release binary](https://github.com/yt-dlp/yt-dlp/releases/latest) for your architecture (the `yt-dlp_linux` or `yt-dlp_linux_aarch64` file) as executable `~/.local/bin/yt-dlp`, and keep it on your PATH. Reinstall the newer binary or update it using `yt-dlp -U` when needed. Beam itself doesn't require Python or jq, including on older Ubuntu or Debian.
+
+CI installs these packages in fresh Ubuntu 24.04, Debian stable and Fedora latest containers, on both architectures. Package updates use the file from a new release. An apt repository or Fedora COPR is possible future work.
+
+Other install routes:
 
 - **[Nix](../README.md#with-nix)**: `nix profile install github:eyadsibai/beam-tv` brings Beam and FFmpeg. Install Nix first with [its installer](https://nixos.org/download/), and turn on flakes ([Determinate's installer](https://determinate.systems/nix-installer/) does that for you).
 - **[Homebrew on Linux](https://docs.brew.sh/Homebrew-on-Linux)**: `brew install eyadsibai/tap/beam-tv` brings Beam and FFmpeg too, as on a Mac.
 - **From source, with `install.sh`**: use your distribution’s packages, as below.
 
-CI runs the two blocks below, as they are, in fresh `ubuntu:24.04`, `debian:stable` and `fedora:latest` containers on every change (`scripts/distro-check`).
+CI also runs the two source-install blocks below, as they are, in fresh `ubuntu:24.04`, `debian:stable` and `fedora:latest` containers on every change (`scripts/distro-check`).
 
 **Ubuntu 24.04 or newer, Debian 13 or newer** (Debian 12: see below the block):
 
@@ -110,8 +130,8 @@ sudo dnf swap ffmpeg-free ffmpeg --allowerasing
 
 Either way:
 
-- **`~/.local/bin` on your `PATH`.** `install.sh` links the commands there. Fedora's, Ubuntu's and Debian's default shell setup add it once the folder exists, so open a new terminal after the first install.
-- **Optional web extraction and listed YouTube search.** Install a current [yt-dlp](https://github.com/yt-dlp/yt-dlp#installation) if you want these features. Arch and Homebrew offer `yt-dlp` separately. For a YouTube link processed by yt-dlp, it also needs a JavaScript runtime: [Deno](https://docs.deno.com/runtime/getting_started/installation/) (`curl -fsSL https://deno.land/install.sh | sh`). Without it, a YouTube link may cast in a lower quality or not at all; other sites and your own files don't need it.
+- **If you install from source, `~/.local/bin` on your `PATH`.** `install.sh` links the commands there. Fedora's, Ubuntu's and Debian's default shell setup add it once the folder exists, so open a new terminal after the first install.
+- **Optional web extraction and listed YouTube search.** Keep yt-dlp current as described above. For a YouTube link processed by yt-dlp, it also needs a JavaScript runtime: [Deno](https://docs.deno.com/runtime/getting_started/installation/) (`curl -fsSL https://deno.land/install.sh | sh`). Without it, a YouTube link may cast in a lower quality or not at all; other sites and your own files don't need it.
 - **Without Omarchy, `install.sh`** links the commands and their tab completion for bash, zsh and fish. It also copies the Omarchy bar plugin into `~/.config/omarchy/plugins`, which nothing reads unless you run Omarchy, and leaves out the Omarchy menu and the bar restart when Omarchy isn't there. Nothing it installs needs Hyprland; only `beam screen` (`tv-screen`) does, with Sunshine.
 - **Optional extras** from the [table above](#what-each-program-is-for): on Ubuntu and Debian, `sudo apt install avahi-utils adb cec-utils mpv qrencode`; on Fedora, `sudo dnf install avahi-tools android-tools libcec mpv qrencode`.
 

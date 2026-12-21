@@ -1,0 +1,71 @@
+name: beam-tv
+arch: ${ARCH}
+platform: linux
+version: ${VERSION}
+release: 1
+maintainer: Eyad Sibai <eyad.alsibai@gmail.com>
+description: Control TVs and speakers, and cast media from the desktop.
+homepage: https://github.com/eyadsibai/beam-tv
+license: MIT
+section: utils
+priority: optional
+
+# The CLI itself is standalone. Media features need these optional tools.
+recommends:
+  - ffmpeg
+  - yt-dlp
+
+contents:
+  - src: ${BEAM_BINARY}
+    dst: /usr/bin/beam
+    expand: true
+    file_info:
+      mode: 0755
+  - src: /usr/bin/beam
+    dst: /usr/bin/cast
+    type: symlink
+  - src: /usr/bin/beam
+    dst: /usr/bin/dlna
+    type: symlink
+  - src: /usr/bin/beam
+    dst: /usr/bin/tv-screen
+    type: symlink
+  - src: .local/share/bash-completion/completions/beam
+    dst: /usr/share/bash-completion/completions/beam
+    file_info:
+      mode: 0644
+  - src: /usr/share/bash-completion/completions/beam
+    dst: /usr/share/bash-completion/completions/cast
+    type: symlink
+  - src: /usr/share/bash-completion/completions/beam
+    dst: /usr/share/bash-completion/completions/dlna
+    type: symlink
+  - src: /usr/share/bash-completion/completions/beam
+    dst: /usr/share/bash-completion/completions/tv-screen
+    type: symlink
+  - src: .config/fish/completions/*.fish
+    dst: /usr/share/fish/vendor_completions.d/
+    file_info:
+      mode: 0644
+  - src: .local/share/zsh/site-functions/_beam
+    dst: /usr/share/zsh/site-functions/_beam
+    file_info:
+      mode: 0644
+  - src: README.md
+    dst: /usr/share/doc/beam-tv/README.md
+    file_info:
+      mode: 0644
+  - src: LICENSE
+    dst: /usr/share/doc/beam-tv/copyright
+    packager: deb
+    file_info:
+      mode: 0644
+  - src: LICENSE
+    dst: /usr/share/licenses/beam-tv/LICENSE
+    packager: rpm
+    file_info:
+      mode: 0644
+  - src: skills/beam/SKILL.md
+    dst: /usr/share/beam-tv/skills/beam/SKILL.md
+    file_info:
+      mode: 0644

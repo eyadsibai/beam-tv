@@ -214,7 +214,7 @@ The flake (x86_64 and aarch64, Linux and macOS) brings the Go executable, ffmpeg
 
 ### On Ubuntu, Debian or Fedora
 
-There's no `.deb` or `.rpm` yet. Use Nix (above), [Homebrew on Linux](https://docs.brew.sh/Homebrew-on-Linux) (`brew install eyadsibai/tap/beam-tv`), or `install.sh` with your distribution's packages: [the exact commands](docs/install.md#ubuntu-debian-fedora) for Ubuntu 24.04+, Debian 12+ (Debian 12 with Go from go.dev or backports) and Fedora, which CI runs in fresh containers of each.
+Download the `.deb` (Ubuntu, Debian) or `.rpm` (Fedora) for your architecture from the [release page](https://github.com/eyadsibai/beam-tv/releases/latest). See [the package instructions](docs/install.md#ubuntu-debian-fedora), including FFmpeg for casting and a current, optional yt-dlp for web links. Beam itself requires no Python. Nix, [Homebrew on Linux](https://docs.brew.sh/Homebrew-on-Linux), and the source install remain available.
 
 ### From source (Linux, or a Mac)
 

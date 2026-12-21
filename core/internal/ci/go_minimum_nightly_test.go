@@ -69,7 +69,9 @@ func TestNightlyRunsTheReleaseArm64Contracts(t *testing.T) {
 	// stamp in; checkout and setup-go by their first line (TestCIAndReleaseUseOnePinnedGo
 	// pins the Go). The job env is not compared: ARCH is checked above, and
 	// BEAM_NO_DISCOVERY comes from ci.yml's top level.
-	releaseSteps, _, _ := strings.Cut(release.jobs["linux"], "      - uses: actions/upload-artifact@")
+	// Package verification is a separate proof on both native architectures
+	// in linux-packages.yml; the nightly job mirrors the release contracts.
+	releaseSteps, _, _ := strings.Cut(release.jobs["linux"], "      - name: Build and verify Linux packages\n")
 	if got, want := armStepHeads(job), armStepHeads(releaseSteps); !slices.Equal(got, want) {
 		t.Errorf("release-arm64's steps are %q, the release's %q", got, want)
 	}

@@ -27,6 +27,7 @@ jobs:
     timeout-minutes: 100
     outputs:
       sha: ${{ steps.verify.outputs.sha }}
+      packages: ${{ steps.verify.outputs.packages }}
     permissions:
       actions: read
       contents: read
@@ -50,6 +51,12 @@ jobs:
           git show "$GITHUB_WORKFLOW_SHA:.github/linux-check.sh" > "$checker"
           bash "$checker" "$target" "$TAG"
           echo "sha=$target" >> "$GITHUB_OUTPUT"
+          # Historical tags before native packages retain their original assets.
+          if [ -f packaging/linux/nfpm.yaml ]; then
+            echo "packages=yes" >> "$GITHUB_OUTPUT"
+          else
+            echo "packages=no" >> "$GITHUB_OUTPUT"
+          fi
 
   # Each tag's release runs on its own: a later tag never cancels or replaces it.
   macos:
@@ -157,6 +164,12 @@ jobs:
             ln -s "$PWD/dist/$program-linux-$ARCH" "$RUNNER_TEMP/beam-core"
             "$RUNNER_TEMP/beam-core" --help
           fi
+      - name: Build and verify Linux packages
+        if: needs.linux-ci.outputs.packages == 'yes'
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          bash packaging/linux/build-and-check.sh "$TAG" "$ARCH" "$PWD/dist"
       - uses: actions/upload-artifact@v4
         with:
           name: release-linux-${{ matrix.arch }}
@@ -186,6 +199,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
           TAG: ${{ inputs.tag || github.ref_name }}
           APPROVED_SHA: ${{ needs.linux-ci.outputs.sha }}
+          PACKAGE_RELEASE: ${{ needs.linux-ci.outputs.packages }}
         run: |
           set -euo pipefail
           cd dist
@@ -201,9 +215,19 @@ jobs:
           test -s "$program-linux-amd64"
           test -s "$program-linux-arm64"
           test -s Beam-macOS.zip
-          assets=("$program-linux-amd64" "$program-linux-arm64" Beam-macOS.zip SHA256SUMS)
-          sha256sum "${assets[@]:0:3}" > SHA256SUMS
+          assets=("$program-linux-amd64" "$program-linux-arm64" Beam-macOS.zip)
+          case "$PACKAGE_RELEASE" in
+            yes)
+              for asset in beam-linux-amd64.deb beam-linux-arm64.deb beam-linux-amd64.rpm beam-linux-arm64.rpm; do
+                test -s "$asset"
+                assets+=("$asset")
+              done ;;
+            no) ;;
+            *) echo "missing approved tag package eligibility" >&2; exit 1 ;;
+          esac
+          sha256sum "${assets[@]}" > SHA256SUMS
           sha256sum -c SHA256SUMS
+          assets+=(SHA256SUMS)
           require_tag
           if ! release=$(gh release view "$TAG" --json isDraft,assets); then
             gh release create "$TAG" --verify-tag --draft --title "Beam ${TAG#v}" --generate-notes

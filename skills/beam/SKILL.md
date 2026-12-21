@@ -8,6 +8,7 @@ description: Control the user's TVs (LG webOS, Samsung Tizen, Android TV / Googl
 Beam is a single Go command-line program on the user's machine, with drivers for its supported TVs and speakers. Run everything through `beam`, so it works whichever TV is picked. Settings are plain values; if Beam reports a line that needs shell evaluation, tell the user which line to change and the suggested value.
 
 If `beam` isn't on `PATH`, Beam isn't installed: say so and point to https://github.com/eyadsibai/beam-tv#install. Don't install it yourself.
+On Ubuntu, Debian and Fedora, the release page provides `.deb` and `.rpm` packages for amd64 and arm64. Beam itself needs no Python. FFmpeg and yt-dlp are recommended for media features.
 
 Apps that can't load this skill (Claude Desktop, Cursor, VS Code) can use `beam mcp`, an MCP server with the same commands as tools: https://github.com/eyadsibai/beam-tv/blob/main/docs/using-beam.md#any-mcp-app-beam-mcp. It's for the user to add to their app; don't run it yourself, since it waits on stdin for a client.
 
