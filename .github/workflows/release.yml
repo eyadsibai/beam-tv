@@ -121,7 +121,10 @@ jobs:
         run: |
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           sudo sysctl -w net.ipv4.ip_local_reserved_ports=47984,47989,47990,48010
-          .github/apt-install.sh --no-install-recommends dbus-daemon ffmpeg fish zsh iproute2 jq openssl lsof
+          .github/apt-install.sh --no-install-recommends dbus-daemon ffmpeg fish zsh iproute2 jq openssl lsof yt-dlp
+          command -v ffmpeg >/dev/null
+          command -v ffprobe >/dev/null
+          command -v yt-dlp >/dev/null
       - name: Build, test and smoke-test the release binary
         env:
           TAG: ${{ inputs.tag || github.ref_name }}
