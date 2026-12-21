@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -24,9 +25,9 @@ func TestBundleLines(t *testing.T) {
 	if err := os.MkdirAll(conf, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(conf, "config"), []byte("BEAM_TV_living=\"lg 192.0.2.20\"\n"+
-		"BEAM_TV_living_room=\"lg Receiver:80\"\nBEAM_TV_v=\"lg [fe80::2]:80\"\nBEAM_TV_l=\"lg localhost\"\n"+
-		"BEAM_SONOS_arc=big-receiver\nBEAM_SONOS_living=192.0.2.40\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(conf, "config.toml"), []byte("tv.living.kind = \"lg\"\ntv.living.host = \"192.0.2.20\"\n"+
+		"tv.living_room.kind = \"lg\"\ntv.living_room.host = \"Receiver:80\"\ntv.v.kind = \"lg\"\ntv.v.host = \"[fe80::2]:80\"\ntv.l.kind = \"lg\"\ntv.l.host = \"localhost\"\n"+
+		"speaker.arc.kind = \"sonos\"\nspeaker.arc.host = \"big-receiver\"\nspeaker.living.kind = \"sonos\"\nspeaker.living.host = \"192.0.2.40\"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	const head = "2026-12-11T10:00:00.000+0000 cast INFO [7] "
@@ -80,8 +81,8 @@ func TestBundleNamesInsideOthers(t *testing.T) {
 	if err := os.MkdirAll(conf, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(conf, "config"), []byte("BEAM_TV_a=\"lg den\"\nBEAM_TV_b=\"lg den\"\n"+
-		"BEAM_TV_c=\"lg den.a1\"\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(conf, "config.toml"), []byte("tv.a.kind = \"lg\"\ntv.a.host = \"den\"\ntv.b.kind = \"lg\"\ntv.b.host = \"den\"\n"+
+		"tv.c.kind = \"lg\"\ntv.c.host = \"den.a1\"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	const head = "2026-12-11T10:00:00.000+0000 cast INFO [7] "
@@ -98,8 +99,8 @@ func TestBundleNamesLikeStandIns(t *testing.T) {
 	if err := os.MkdirAll(conf, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(conf, "config"), []byte("BEAM_TV_tv2=\"lg tv1\"\nBEAM_TV_living=\"lg 192.0.2.2\"\n"+
-		"BEAM_TV_user=\"lg 192.0.2.3\"\nBEAM_TV_host1=\"lg 192.0.2.4\"\nBEAM_SONOS_tvhost1=192.0.2.5\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(conf, "config.toml"), []byte("tv.tv2.kind = \"lg\"\ntv.tv2.host = \"tv1\"\ntv.living.kind = \"lg\"\ntv.living.host = \"192.0.2.2\"\n"+
+		"tv.user.kind = \"lg\"\ntv.user.host = \"192.0.2.3\"\ntv.host1.kind = \"lg\"\ntv.host1.host = \"192.0.2.4\"\nspeaker.tvhost1.kind = \"sonos\"\nspeaker.tvhost1.host = \"192.0.2.5\"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	const head = "2026-12-11T10:00:00.000+0000 cast INFO [7] "
@@ -172,7 +173,7 @@ func TestBundleOfAHostWithANameInIt(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(home, "config", "beam"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	write(t, filepath.Join(home, "config", "beam", "config"), "BEAM_TV_living=\"lg living.smith\"\n")
+	write(t, filepath.Join(home, "config", "beam", "config.toml"), "tv.living.kind = \"lg\"\ntv.living.host = \"living.smith\"\n")
 	const head = "2026-12-11T10:00:00.000+0000 cast INFO [7] "
 	if got := bundled(head+"living.smith living", false)[0]; got != head+"tvhost1 tv1" {
 		t.Errorf("%q", got)
@@ -180,15 +181,19 @@ func TestBundleOfAHostWithANameInIt(t *testing.T) {
 }
 
 // TestBundleWithoutTheSettings: it says the names are still in it, but a setting's goes.
-// TestBundleNamesInShellCode: only a shell knows when these are set, but they're names all the same.
-func TestBundleNamesInShellCode(t *testing.T) {
+// A malformed learned file is still reported as unreadable. The caller
+// receives an explicit error instead of believing the names were anonymized.
+func TestBundleNamesInUnreadableLearned(t *testing.T) {
 	home := sandbox(t)
 	if err := os.MkdirAll(filepath.Join(home, "config", "beam"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	write(t, filepath.Join(home, "config", "beam", "config"),
+	if err := os.MkdirAll(filepath.Join(home, "state", "beam"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(home, "state", "beam", "learned"),
 		"if true; then BEAM_TV_den='lg x'; fi\ndeclare BEAM_SPEAKER_attic='heos y'\n")
-	if got, err := BundleLines("den to attic, denim", false); err != nil || len(got) != 1 || got[0] != "tv1 to speaker1, denim" {
+	if got, err := BundleLines("den to attic, denim", false); err == nil || len(got) != 1 || got[0] != "den to attic, denim" {
 		t.Errorf("%q %v", got, err)
 	}
 }
@@ -198,7 +203,7 @@ func TestBundleWithoutTheSettings(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(home, "config", "beam"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	write(t, filepath.Join(home, "config", "beam", "config"), "BEAM_TV_den=\"lg x\"\n# \xff\n")
+	write(t, filepath.Join(home, "config", "beam", "config.toml"), "[tv.den]\nkind = \"lg\"\nhost = \"x\"\n# \xff\n")
 	Log("cast", "INFO", "den BEAM_TV_den")
 	out := filepath.Join(home, "b")
 	if _, err := Bundle(out, false); err != nil {
@@ -207,8 +212,67 @@ func TestBundleWithoutTheSettings(t *testing.T) {
 	if got := read(t, out); !strings.Contains(got, "\n# The settings couldn't be read: ") || !strings.HasSuffix(got, " den BEAM_TV_tv1\n") {
 		t.Errorf("%q", got)
 	}
-	write(t, filepath.Join(home, "config", "beam", "config"), "BEAM_TV_den=\"lg x\"\n")
+	write(t, filepath.Join(home, "config", "beam", "config.toml"), "tv.den.kind = \"lg\"\ntv.den.host = \"x\"\n")
 	if _, err := Bundle(out, false); err != nil || strings.Contains(read(t, out), "couldn't be read") {
 		t.Errorf("%v: %q", err, read(t, out))
+	}
+}
+
+func TestBundleRedactsNamesInCommentedNativeTables(t *testing.T) {
+	home := sandbox(t)
+	dir := filepath.Join(home, "config", "beam")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "config.toml"), []byte("# [tv.retired_tv]\n# kind = 'lg'\n# speaker.retired_speaker.kind = 'sonos'\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	const head = "2026-12-11T10:00:00.000+0000 cast INFO [7] "
+	got := bundled(head+"retired_tv retired_speaker", false)
+	if len(got) != 1 || strings.Contains(got[0], "retired_") {
+		t.Fatal("the bundle exposed a commented-out device name")
+	}
+}
+
+func TestBundleRedactsLegacyDeviceNamesEvenIfConversionWouldFail(t *testing.T) {
+	home := sandbox(t)
+	dir := filepath.Join(home, "config", "beam")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// Only the names are needed, even if this old file cannot be converted.
+	const old = "BEAM_TV_old_room='lg receiver'\n# BEAM_SPEAKER_old_amp='heos amp'\nBEAM_SONOS_old_arc=$(false)\n"
+	write(t, filepath.Join(dir, "config"), old)
+	const log = "old_room old_amp old_arc receiver amp"
+	got, err := BundleLines(log, false)
+	if err == nil || len(got) != 1 || got[0] != "tv1 speaker1 speaker2 receiver amp" {
+		t.Errorf("legacy names: %q, error %v", got, err)
+	}
+	if got := read(t, filepath.Join(dir, "config")); got != old {
+		t.Error("the old settings were changed")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "config.toml")); !os.IsNotExist(err) {
+		t.Errorf("unexpected TOML settings: %v", err)
+	}
+	// After conversion the old file is a backup, never a settings source.
+	write(t, filepath.Join(dir, "config.toml"), "# no TVs or speakers\n")
+	if got := bundled(log, false); len(got) != 1 || got[0] != log {
+		t.Errorf("read device names from the backup: %q", got)
+	}
+}
+
+func TestBundleWithLegacyFIFOStillReturns(t *testing.T) {
+	home := sandbox(t)
+	dir := filepath.Join(home, "config", "beam")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Mkfifo(filepath.Join(dir, "config"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// There is no writer. A bundle must be possible even when the old path
+	// cannot provide names. In particular it must not wait for a FIFO writer.
+	if got, err := BundleLines("old_room", false); err == nil || len(got) != 1 || got[0] != "old_room" {
+		t.Errorf("unreadable legacy path: %q, error %v", got, err)
 	}
 }

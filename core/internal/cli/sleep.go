@@ -172,17 +172,16 @@ func (b *beam) sleepOff(ctx context.Context, name, token string) int {
 		defer os.Unsetenv(config.RedactSettingValuesEnv)
 	}
 	os.Setenv(config.RedactSettingValuesEnv, "1")
-	if err := b.readSettings(); err != nil {
-		// Until the settings can be read, we cannot tell whether the TV was replaced. A
-		// repairable configuration error gets the timer's ordinary retries, not exit 2.
-		b.failed(err)
-		return 1
-	}
-	s, err := config.Settings()
+	snapshot, err := config.ReadDispatchSettings()
 	if err != nil {
-		b.failed(err)
+		// Until the settings can be read, we cannot tell whether the TV was replaced.
+		// Retain ordinary retries for a repairable error, but migration requires the user.
+		if status := b.failed(err); status == config.LegacyConfigExit {
+			return status
+		}
 		return 1
 	}
+	s := snapshot.Values
 	_, all := config.TVs(s)
 	tv := all[name]
 	why := ""
@@ -205,10 +204,7 @@ func (b *beam) sleepOff(ctx context.Context, name, token string) int {
 		return 2
 	}
 	is := sleeptimer.TVOf(tv)
-	if err := b.export(tv); err != nil {
-		b.failed(err)
-		return 1
-	}
+	b.exportSnapshot(snapshot.Environment, tv)
 	// This TV, not the settings' current one: what the driver learns is saved for it
 	os.Setenv("BEAM_TV", name)
 	os.Setenv("BEAM_TV_KIND", is.Kind)

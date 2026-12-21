@@ -67,7 +67,7 @@ func newWeb(t *testing.T) *web {
 	t.Helper()
 	t.Parallel()
 	h := contract.New(t)
-	h.Config("BEAM_TV=living", `BEAM_TV_living="lg 127.0.0.20"`, `BEAM_TV_bedroom="androidtv 127.0.0.31"`)
+	h.ConfigTOML("default = 'living'\n[tv.living]\nkind = 'lg'\nhost = '127.0.0.20'\n[tv.bedroom]\nkind = 'androidtv'\nhost = '127.0.0.31'\n")
 	h.Install("cast")
 	for _, tool := range []string{"lgtv", "samsungtv", "androidtv", "cectv", "dlna", "tv-screen", "chromecast"} {
 		h.Stub(tool, "echo "+tool+` >> "$HOME/unexpected"; exit 99`)
@@ -253,7 +253,7 @@ func must(t *testing.T, err error) {
 func TestReadinessRejectsAnotherWebServersPort(t *testing.T) {
 	w := newWeb(t)
 	other := contract.New(t)
-	other.Config("BEAM_TV=living", `BEAM_TV_living="lg 127.0.0.20"`)
+	other.ConfigTOML("default = 'living'\n[tv.living]\nkind = 'lg'\nhost = '127.0.0.20'\n")
 	other.Stub("qrencode", `cat >/dev/null; : > "$HOME/qr-blocked"
 while [ ! -e "$HOME/qr-release" ]; do sleep 0.02; done`)
 	host, port, err := net.SplitHostPort(strings.TrimPrefix(w.url, "http://"))

@@ -8,18 +8,18 @@ package settings
 import (
 	"fmt"
 	"os"
-	"regexp"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/contract"
+	"github.com/pelletier/go-toml/v2"
 )
 
 func TestInTheLog_ACurrentTVThatsGone(t *testing.T) {
 	h := newHome(t)
-	h.write("BEAM_LOG_DEBUG=1\nBEAM_TV=a\nBEAM_TV_b='lg 127.0.0.21'\n", nil)
+	h.write("default = 'a'\nlog.debug = true\n[tv.b]\nkind = 'lg'\nhost = '127.0.0.21'\n", nil)
 	r := h.Beam("link", "den")
 	if r.Code == 0 {
 		t.Fatal("a missing TV was accepted")
@@ -32,7 +32,7 @@ func TestInTheLog_ACurrentTVThatsGone(t *testing.T) {
 
 func TestAFirstWordThatsACommandOrAScene(t *testing.T) {
 	h := newHome(t)
-	h.write("BEAM_TV_scenes='lg 127.0.0.20'\nBEAM_TV_film='lg 127.0.0.21'\nBEAM_TV_b='lg 127.0.0.22'\n", nil)
+	h.write("[tv.scenes]\nkind = 'lg'\nhost = '127.0.0.20'\n[tv.film]\nkind = 'lg'\nhost = '127.0.0.21'\n[tv.b]\nkind = 'lg'\nhost = '127.0.0.22'\n", nil)
 	h.mkdir("config/beam/scenes", 0o700)
 	h.File("config/beam/scenes/film", "use b\n", 0o600)
 	for _, first := range []string{"scenes", "film"} {
@@ -41,7 +41,7 @@ func TestAFirstWordThatsACommandOrAScene(t *testing.T) {
 			t.Errorf("%s tvs: exit %d, %q, %q", first, r.Code, r.Out, r.Err)
 		}
 	}
-	if !slices.Contains(h.lines(configFile), "BEAM_TV=b") {
+	if !slices.Contains(h.lines(configFile), "default = 'b'") {
 		t.Errorf("config = %q", h.conf())
 	}
 }
@@ -60,9 +60,9 @@ func TestPublicSettingsCommandsAtOnce(t *testing.T) {
 			h := newHome(t)
 			var text strings.Builder
 			for i := range n {
-				fmt.Fprintf(&text, "BEAM_TV_t%d=\"lg 127.0.0.%d\"\n", i, i+20)
+				fmt.Fprintf(&text, "[tv.t%d]\nkind = 'lg'\nhost = '127.0.0.%d'\n", i, i+20)
 			}
-			text.WriteString("BEAM_SONOS_arc=127.0.0.60\n")
+			text.WriteString("[speaker.arc]\nkind = 'sonos'\nhost = '127.0.0.60'\n")
 			mode := os.FileMode(0o640)
 			if where == configFile {
 				h.File(configFile, text.String(), mode)
@@ -78,8 +78,30 @@ func TestPublicSettingsCommandsAtOnce(t *testing.T) {
 			h.Within(60*time.Second, "all settings changes", func() bool {
 				if h.exists(where) {
 					seen := h.read(where)
-					if !strings.HasSuffix(seen, "\n") || where == configFile && strings.Count(seen, "BEAM_TV_t") != n {
+					if !strings.HasSuffix(seen, "\n") {
 						t.Fatalf("reader saw a partial file: %q", seen)
+					}
+					if where == configFile {
+						// Validate the captured bytes themselves so a second read cannot
+						// hide a partial document containing all the table headers.
+						type tv struct {
+							Kind    string `toml:"kind"`
+							Host    string `toml:"host"`
+							Speaker string `toml:"speaker"`
+						}
+						var doc struct {
+							TVs      map[string]tv `toml:"tv"`
+							Speakers map[string]tv `toml:"speaker"`
+						}
+						if err := toml.Unmarshal([]byte(seen), &doc); err != nil || len(doc.TVs) != n || doc.Speakers["arc"].Host != "127.0.0.60" {
+							t.Fatalf("reader saw a partial config: %q (%v)", seen, err)
+						}
+						for i := range n {
+							entry := doc.TVs[fmt.Sprintf("t%d", i)]
+							if entry.Kind != "lg" || entry.Host != fmt.Sprintf("127.0.0.%d", i+20) || entry.Speaker != "" && entry.Speaker != "arc" {
+								t.Fatalf("reader saw a partial TV: %q", seen)
+							}
+						}
 					}
 				}
 				return !slices.ContainsFunc(ps, func(p *contract.Process) bool { return !p.Ended() })
@@ -90,7 +112,10 @@ func TestPublicSettingsCommandsAtOnce(t *testing.T) {
 			lines := h.lines(where)
 			for i := range n {
 				want := fmt.Sprintf("BEAM_TV_t%d='lg 127.0.0.%d sonos=arc'", i, i+20)
-				if !slices.Contains(lines, want) {
+				if where == configFile {
+					want = fmt.Sprintf("[tv.t%d]\nkind = 'lg'\nhost = '127.0.0.%d'\nspeaker = 'arc'\n", i, i+20)
+				}
+				if where == configFile && !strings.Contains(strings.Join(lines, "\n")+"\n", want) || where == learnedFile && !slices.Contains(lines, want) {
 					t.Errorf("missing %q in %q", want, lines)
 				}
 			}
@@ -135,7 +160,7 @@ func TestSettingsCommandsNameAnUnreadableFile(t *testing.T) {
 
 func TestSettingsCommandsLocateInvalidUTF8(t *testing.T) {
 	h := newHome(t)
-	h.File(configFile, "# one\nBEAM_TV=a\nX=\xe9t\xe9\n", 0o600)
+	h.File(configFile, "# one\ndefault = 'a'\nenvironment.X = \xe9t\xe9\n", 0o600)
 	h.Beam("use", "a").Want(2, "", "beam: can't read "+h.Path(configFile)+": it isn't UTF-8 text (byte 0xe9 on line 3)\n")
 	h.write("", ptr("\xff"))
 	h.Beam("tvs").Want(2, "", "beam: can't read "+h.Path(learnedFile)+": it isn't UTF-8 text (byte 0xff on line 1)\n")
@@ -144,15 +169,15 @@ func TestSettingsCommandsLocateInvalidUTF8(t *testing.T) {
 func TestForget_ALearnedTVGoesFromBothFiles(t *testing.T) {
 	h := newHome(t)
 	const learned = "BEAM_TV_den=\"lg 127.0.0.50\"\nBEAM_TV=den\nX=1\n"
-	h.write("DLNA_PORT=1\n", ptr(learned))
+	h.write("cast.dlna_port = 1\n", ptr(learned))
 	h.Beam("forget", "den").Want(0, "forgot den\n", "")
-	h.wantConf("DLNA_PORT=1\n")
+	h.wantConf("cast.dlna_port = 1\n")
 	if got := h.read(learnedFile); got != "X=1\n" {
 		t.Errorf("learned = %q", got)
 	}
-	h.write("BEAM_TV_a=\"lg 127.0.0.20\"\nBEAM_TV_den=\"lg 127.0.0.51\"\n", ptr(learned))
+	h.write("[tv.a]\nkind = 'lg'\nhost = '127.0.0.20'\n[tv.den]\nkind = 'lg'\nhost = '127.0.0.51'\n", ptr(learned))
 	h.Beam("forget", "den").Want(0, "forgot den\n", "")
-	h.wantConf("BEAM_TV_a=\"lg 127.0.0.20\"\nBEAM_TV=a\n")
+	h.wantConf("default = 'a'\n[tv.a]\nkind = 'lg'\nhost = '127.0.0.20'\n")
 	if got := h.read(learnedFile); got != "BEAM_TV=den\nX=1\n" {
 		t.Errorf("learned = %q", got)
 	}
@@ -161,7 +186,7 @@ func TestForget_ALearnedTVGoesFromBothFiles(t *testing.T) {
 func TestLink_ALearnedLinkGoes(t *testing.T) {
 	h := newHome(t)
 	const learned = "BEAM_TV_den=\"lg 127.0.0.50 speaker=arc mac=aa:bb:cc:dd:ee:ff\"\n"
-	h.write("BEAM_TV_den=\"lg 127.0.0.50\"\nBEAM_SONOS_arc=127.0.0.60\n", ptr(learned))
+	h.write("[tv.den]\nkind = 'lg'\nhost = '127.0.0.50'\n[speaker.arc]\nkind = 'sonos'\nhost = '127.0.0.60'\n", ptr(learned))
 	h.Beam("link", "arc").Want(0, "", "")
 	if got := h.read(learnedFile); got != learned {
 		t.Errorf("learned = %q", got)
@@ -177,127 +202,11 @@ func TestLink_ALearnedLinkGoes(t *testing.T) {
 
 func TestForget_ATVOfAnUnknownKind(t *testing.T) {
 	h := newHome(t)
-	h.write("BEAM_TV_a=\"betamax 127.0.0.20\"\nBEAM_TV_b=\"lg 127.0.0.21\"\nBEAM_SONOS_arc=127.0.0.60\n", nil)
+	h.write("[tv.a]\nkind = 'betamax'\nhost = '127.0.0.20'\n[tv.b]\nkind = 'lg'\nhost = '127.0.0.21'\n[speaker.arc]\nkind = 'sonos'\nhost = '127.0.0.60'\n", nil)
 	h.Beam("link", "arc").Want(0, "", "")
 	h.Beam("use", "b").Want(0, "commands now go to b\n", "")
 	h.Beam("forget", "a").Want(0, "forgot a\n", "")
-	h.wantConf("BEAM_TV_b=\"lg 127.0.0.21\"\nBEAM_SONOS_arc=127.0.0.60\nBEAM_TV=b\n")
-}
-
-func TestOldLayout_ASavedTVThatIsntAnObject(t *testing.T) {
-	for _, text := range []string{"[]", "{bad", "null"} {
-		t.Run(text, func(t *testing.T) {
-			h := newHome(t)
-			h.old("media/config", "MEDIA_SONOS=127.0.0.40\n")
-			h.old("lgtv/config.json", text)
-			h.Beam("speakers").Want(0, "  sonos          sonos      127.0.0.40\n", h.movedSaid())
-		})
-	}
-}
-
-func TestOldLayout_ScenesAndExistingKeyKeepMetadata(t *testing.T) {
-	h := fresh(t)
-	film := h.old("media/scenes/film", "tv on\n")
-	h.old("lgtv/config.json", `{"host": "127.0.0.20"}`)
-	h.old("lgtv/client-key", "OLD")
-	h.old("beam/keys/lg.lg-client-key", "PAIRED SINCE")
-	when := time.Unix(1_700_000_000, 0)
-	must(t, os.Chmod(h.Path(film), 0o640))
-	must(t, os.Chtimes(h.Path(film), when, when))
-	h.Beam("tvs").Want(0, "* lg             lg         127.0.0.20\n", h.movedSaid())
-	copied := "config/beam/scenes/film"
-	fi, err := os.Stat(h.Path(copied))
-	must(t, err)
-	if h.read(copied) != "tv on\n" || fi.Mode().Perm() != 0o640 || fi.ModTime().Unix() != when.Unix() || h.read(keys+"/lg.lg-client-key") != "PAIRED SINCE" {
-		t.Errorf("copied scene or existing key changed: mode %o, mtime %v", fi.Mode(), fi.ModTime())
-	}
-}
-
-func oldLG(t *testing.T) *home {
-	t.Helper()
-	h := fresh(t)
-	h.old("lgtv/config.json", `{"host": "127.0.0.20"}`)
-	return h
-}
-
-func requireUnprivileged(t *testing.T) {
-	t.Helper()
-	if os.Geteuid() == 0 {
-		t.Skip("root can read any file")
-	}
-}
-
-func TestOldLayout_AnUnreadableConfigIsTriedAgain(t *testing.T) {
-	requireUnprivileged(t)
-	h := oldLG(t)
-	old := h.old("media/config", "MEDIA_SONOS=127.0.0.60\n")
-	h.old("media/scenes/film", "tv on\n")
-	h.write("BEAM_TV_a=\"lg 127.0.0.21\"\nBEAM_TV_b=\"lg 127.0.0.22\"\n", nil)
-	must(t, os.Chmod(h.Path(old), 0))
-	said := "beam: can't read " + h.Path(old) + ", so your settings from before Beam aren't moved yet. Before anything else, make it readable (chmod u+r) or, if you don't need them, remove it\n"
-	h.Beam("tvs").Want(0, "* a              lg         127.0.0.21\n  b              lg         127.0.0.22\n", said)
-	h.Beam("use", "b").Want(0, "commands now go to b\n", said)
-	if h.exists("state/beam/migrated") || h.exists("config/beam/scenes") {
-		t.Error("migration was marked complete or copied scenes before config was readable")
-	}
-	must(t, os.Chmod(h.Path(old), 0o600))
-	h.Beam("speakers").Want(0, "  sonos          sonos      127.0.0.60\n", h.movedSaid())
-	if got := h.read("config/beam/scenes/film"); got != "tv on\n" {
-		t.Errorf("scene = %q", got)
-	}
-}
-
-func TestOldLayout_AnUnreadableConfigWithNothingElse(t *testing.T) {
-	requireUnprivileged(t)
-	h := oldLG(t)
-	old := h.old("media/config", "MEDIA_SONOS=127.0.0.60\n")
-	must(t, os.Chmod(h.Path(old), 0))
-	h.Beam("tvs").Want(1, "", "beam: open "+h.Path(old)+": permission denied\n")
-	if h.exists(configFile) || h.exists("state/beam/migrated") {
-		t.Error("migration copied config or was marked complete")
-	}
-}
-
-const migratedTV = "* lg             lg         127.0.0.20\n"
-
-func TestOldLayout_AnUnreadableScenesFolder(t *testing.T) {
-	requireUnprivileged(t)
-	h := oldLG(t)
-	h.old("media/scenes/film", "tv on\n")
-	dir := h.Path("config/media/scenes")
-	must(t, os.Chmod(dir, 0))
-	t.Cleanup(func() { must(t, os.Chmod(dir, 0o700)) })
-	h.Beam("tvs").WantMatch(0, regexp.QuoteMeta(migratedTV), `(?s)`+regexp.QuoteMeta("beam: can't read "+dir+", so it isn't copied; ")+`.*`)
-	h.Beam("tvs").Want(0, migratedTV, "")
-}
-
-func TestOldLayout_UnreadableScenesAreLeftOut(t *testing.T) {
-	requireUnprivileged(t)
-	h := oldLG(t)
-	for _, name := range []string{"a", "b", "c", "more/d", "more/e"} {
-		h.old("media/scenes/"+name, "tv on\n")
-	}
-	old := h.Path("config/media/scenes")
-	for _, name := range []string{"b", "more/d"} {
-		must(t, os.Chmod(h.Path("config/media/scenes", name), 0))
-	}
-	scenes := h.Path("config/beam/scenes")
-	said := "beam: can't read " + old + "/b, " + old + "/more/d, so it isn't copied; to keep it, copy it into " + scenes + " yourself\n"
-	h.Beam("tvs").Want(0, migratedTV, said+h.movedSaid())
-	for dir, want := range map[string][]string{
-		"config/beam/scenes": {"a", "c", "more"}, "config/beam/scenes/more": {"e"}, "config/beam": {"config", "scenes"},
-	} {
-		entries, err := os.ReadDir(h.Path(dir))
-		must(t, err)
-		var names []string
-		for _, entry := range entries {
-			names = append(names, entry.Name())
-		}
-		if !slices.Equal(names, want) {
-			t.Errorf("%s: %v, want %v", dir, names, want)
-		}
-	}
-	h.Beam("tvs").Want(0, migratedTV, "")
+	h.wantConf("default = 'b'\n[tv.b]\nkind = 'lg'\nhost = '127.0.0.21'\n[speaker.arc]\nkind = 'sonos'\nhost = '127.0.0.60'\n")
 }
 
 func TestLogs_AnInputLineThatNeverEnds(t *testing.T) {
@@ -318,7 +227,7 @@ func TestLogs_AnInputLineThatNeverEnds(t *testing.T) {
 func TestLogs_WithNonplainSettings(t *testing.T) {
 	h := newHome(t)
 	const line = "2026-12-11T10:00:00.000+0000 cast INFO [7] hello\n"
-	h.write("X=$(exit 3)\n", ptr(""))
+	h.write("environment.X = $(exit 3)\n", ptr(""))
 	h.File(logFile, line, 0o600)
 	h.Beam("logs").Want(0, line, "")
 }

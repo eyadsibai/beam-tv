@@ -1,0 +1,550 @@
+package ci
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// Both AUR packages consume the source tree (including the full Go suite and
+// install-files.sh inputs). An unrestricted change trigger remains correct if a
+// future source or packaging script reads another path.
+func TestAURWorkflowCoversAllSourceInputs(t *testing.T) {
+	w := ciWorkflowRead(t, ".github/workflows/aur.yml")
+	if regexp.MustCompile(`(?m)^\s+paths(?:-ignore)?:`).MatchString(w.head) {
+		t.Error("AUR filters can omit inputs to check() or install-files.sh; run on every change")
+	}
+	ciWorkflowContains(t, "AUR triggers", w.head, "\n  push:", "\n  pull_request:")
+}
+
+func TestCIAndReleaseUseOnePinnedGo(t *testing.T) {
+	workflows, err := os.ReadDir(filepath.Join(packagingRoot(t), ".github/workflows"))
+	if os.IsNotExist(err) {
+		t.Skip("a package's source without .github")
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	var version string
+	for _, entry := range workflows {
+		if entry.IsDir() || !slices.Contains([]string{".yml", ".yaml"}, filepath.Ext(entry.Name())) {
+			continue
+		}
+		path := filepath.Join(".github/workflows", entry.Name())
+		for _, pin := range workflowGoPins(t, path, ciPlanRead(t, path)) {
+			if version == "" {
+				version = pin
+			} else if pin != version {
+				t.Errorf("%s uses Go %s, expected %s", path, pin, version)
+			}
+		}
+	}
+	if version == "" {
+		t.Fatal("no pinned Go setup step found")
+	}
+}
+
+// Each setup-go action must have its own exact pin. Walk the workflow's
+// block-style step and input indentation. Refuse unrecognized forms rather
+// than accidentally letting another step's version satisfy the check.
+func workflowGoPins(t *testing.T, path, text string) []string {
+	t.Helper()
+	versionPattern := regexp.MustCompile(`^[ \t]+['"]?go-version['"]?\s*:\s*['"]?([0-9]+\.[0-9]+\.[0-9]+)['"]?\s*(?:#.*)?$`)
+	setupPattern := regexp.MustCompile(`^(?:- )?['"]?uses['"]?\s*:\s*['"]?actions/setup-go@`)
+	alternative := regexp.MustCompile(`^['"]?go-version-file['"]?\s*:`)
+	lines := strings.Split(text, "\n")
+	var pins []string
+	indent := func(line string) int { return len(line) - len(strings.TrimLeft(line, " ")) }
+	for i, line := range lines {
+		if !strings.Contains(strings.ToLower(line), "actions/setup-go@") {
+			continue
+		}
+		if !setupPattern.MatchString(strings.TrimSpace(line)) {
+			t.Errorf("%s:%d: unrecognized setup-go step", path, i+1)
+			continue
+		}
+		start := i
+		for start >= 0 && !strings.HasPrefix(strings.TrimSpace(lines[start]), "- ") {
+			start--
+		}
+		if start < 0 {
+			t.Errorf("%s:%d: setup-go is outside a step", path, i+1)
+			continue
+		}
+		stepIndent, withIndent := indent(lines[start]), -1
+		var pin string
+		for _, setting := range lines[start+1:] {
+			trimmed := strings.TrimSpace(setting)
+			if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+				continue
+			}
+			level := indent(setting)
+			if level <= stepIndent {
+				break
+			}
+			if level == stepIndent+2 && (trimmed == "with:" || trimmed == "'with':" || trimmed == `"with":`) {
+				withIndent = level
+			} else if level <= withIndent {
+				withIndent = -1
+			} else if withIndent >= 0 && level == withIndent+2 {
+				if alternative.MatchString(trimmed) {
+					t.Errorf("%s:%d: setup-go must use an exact go-version, not go-version-file", path, i+1)
+				}
+				if match := versionPattern.FindStringSubmatch(setting); len(match) == 2 {
+					if pin != "" {
+						t.Errorf("%s:%d: duplicate Go pin", path, i+1)
+					}
+					pin = match[1]
+				}
+			}
+		}
+		if pin == "" {
+			t.Errorf("%s:%d: setup-go has no exact Go version", path, i+1)
+			continue
+		}
+		pins = append(pins, pin)
+	}
+	return pins
+}
+
+// Every job and step of the release workflow must retain GitHub's implicit
+// success gate. Scan the entire source, including quoted keys, inline maps
+// and multiline expressions, instead of relying on the job/step slicer.
+// The deliberately conservative policy has no YAML/runtime dependency.
+func TestReleaseCannotIgnoreFailedJobs(t *testing.T) {
+	raw := ciPlanRead(t, ".github/workflows/release.yml")
+	for _, re := range []*regexp.Regexp{
+		regexp.MustCompile(`(?i)\bcontinue-on-error\b`),
+		regexp.MustCompile(`(?i)\b(?:always|cancelled|failure)\s*\(`),
+	} {
+		for _, m := range re.FindAllStringIndex(raw, -1) {
+			t.Errorf("release.yml:%d: failure override %q is forbidden", strings.Count(raw[:m[0]], "\n")+1, raw[m[0]:m[1]])
+		}
+	}
+}
+
+var (
+	releaseShellMask = regexp.MustCompile(`\|\|\s*(?:(?:builtin|command)\s+)?(?:(?:/usr)?/bin/)?(?:true|:)(?:[\s;)]|$)|\|\|\s*(?:exit|return)\s+0\b|\|\|\s*\{\s*(?:true|:)\s*;\s*\}|\|\|\s*(?:echo|printf)\b|\bset\s+(?:(?:[-+]o\s+[a-z]+|[-+][A-Za-z]+)\s+)*\+[A-Za-z]*e|\bset\s+(?:(?:[-+]o\s+[a-z]+|[-+][A-Za-z]+)\s+)*\+o\s+(?:errexit|pipefail)\b|^\s*['"]?shell['"]?\s*:.*\{0\}`)
+	// "Nothing to commit" is the one success "|| exit 0" stands for: the AUR
+	// and tap pushes, which test nothing.
+	releaseNothingToCommit = regexp.MustCompile(`^\s*git commit\b(?:[^;&|]|\|[^|])*\|\|\s*exit 0\s*$`)
+)
+
+// releaseShellMasks lists the shell that would let a failed command pass: a
+// "|| true", "|| echo" or "|| printf" fallback, "|| exit 0" (but after git commit),
+// errexit or pipefail turned off, or a custom shell template, which runs
+// without bash -e. Comment lines don't count.
+func releaseShellMasks(text string) []string {
+	var found []string
+	for i, line := range strings.Split(text, "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), "#") {
+			continue
+		}
+		if m := releaseShellMask.FindString(line); m != "" && !(strings.Contains(m, "exit") && releaseNothingToCommit.MatchString(line)) {
+			found = append(found, fmt.Sprintf("%d: %q", i+1, strings.TrimSpace(m)))
+		}
+	}
+	return found
+}
+
+func TestReleaseShellMaskFixtures(t *testing.T) {
+	for _, masked := range []string{
+		"go test ./... || true", "go test||true", "check-files.sh || :", "go vet || /bin/true", "(go test || true)", "go test || true; echo",
+		"set +e", "set -u +e", "set +eu", "  set +o errexit", "set +o pipefail", "set -u +o errexit", "shell: bash {0}", "        shell: 'sh -e {0}'",
+		"go test || exit 0", "check-files.sh || echo skipped", "go test || printf failed", "check-files.sh||printf skipped", "go test || builtin true", "go test || command :", "git commit -m x || exit 0 # but go test ran", "git commit -m x; go test || exit 0", "git commit -m x && go test ./... || exit 0", "git commit -m x && git push || exit 0",
+		"set -o nounset +o errexit", "set -o errexit +o pipefail", "go test || { true; }", "go test || return 0",
+	} {
+		if got := releaseShellMasks(masked); len(got) != 1 {
+			t.Errorf("%q: masks %q, want one", masked, got)
+		}
+	}
+	for _, kept := range []string{
+		"set -euo pipefail", "set -e", "# go test || true", "    # set +e here would hide a failure", "go test || exit 1", "a || b",
+		"x ||true_thing", "x || printf_more", "printf '%s\\n' checked", "TAG: ${{ inputs.tag || github.ref_name }}", "shell: bash", "echo set +x",
+		"git commit -m \"$p $(grep -m1 'pkgver =' .SRCINFO | cut -d' ' -f3)\" || exit 0", "  git commit -m x || exit 0", "|| exit 1", "|| { echo \"missing\"; exit 1; }", "|| exit 10",
+	} {
+		if got := releaseShellMasks(kept); len(got) != 0 {
+			t.Errorf("%q: masks %q, want none", kept, got)
+		}
+	}
+}
+
+// releaseSubshellCd is the one AND-list a test or check step may have: a
+// subshell that starts in a directory, "(cd core && go build ...)". Its
+// status is the subshell's, so a failed cd or build still fails the step.
+var releaseSubshellCd = regexp.MustCompile(`^\s*\(cd [^\s&|;]+ && `)
+
+// releaseStepMask says how a line of a test or check step could hide a
+// failure: a "||" fallback, or an "&&" list, whose failed left side bash -e
+// lets pass unless it's the step's last command.
+func releaseStepMask(line string) string {
+	if strings.HasPrefix(strings.TrimSpace(line), "#") {
+		return ""
+	}
+	if strings.Contains(line, "||") {
+		return "a test or check step has a fallback"
+	}
+	if strings.Contains(releaseSubshellCd.ReplaceAllString(line, ""), "&&") {
+		return "a test or check step has an && list, which bash -e lets fail"
+	}
+	return ""
+}
+
+func TestReleaseStepMaskFixtures(t *testing.T) {
+	for _, masked := range []string{
+		"go test ./... && echo passed", "cd ~/$p && makepkg --nodeps --noconfirm", "go test || true", "go test || printf failed", "check-files.sh || printf skipped", "(cd core && go test) && echo ok", "  check-files.sh \"$stage\" && touch ok",
+	} {
+		if releaseStepMask(masked) == "" {
+			t.Errorf("%q: no mask found", masked)
+		}
+	}
+	for _, kept := range []string{
+		"(cd core && CGO_ENABLED=0 GOOS=linux GOARCH=$ARCH go build -trimpath \\", "  (cd core && go build ./cmd/beam)", "# go test && echo", "go test ./...", "if ! git cat-file -e x; then",
+	} {
+		if m := releaseStepMask(kept); m != "" {
+			t.Errorf("%q: %s", kept, m)
+		}
+	}
+}
+
+// The release's failure-override ban above is about YAML keys. The shell of a
+// step that tests or verifies the release can hide a failure too (#624):
+// nothing in the workflow may turn errors off, and those steps have no
+// fallback at all.
+func TestReleaseTestStepsCannotMaskFailures(t *testing.T) {
+	for _, m := range releaseShellMasks(ciPlanRead(t, ".github/workflows/release.yml")) {
+		t.Errorf("release.yml:%s lets a failed command pass", m)
+	}
+	w := ciWorkflowRead(t, ".github/workflows/release.yml")
+	checked := map[string]bool{}
+	for _, step := range []struct{ job, name string }{
+		{"linux-ci", "Require successful Linux CI on the tag"},
+		{"macos", "Require successful macOS CI on this commit"},
+		{"linux", "Build, test and smoke-test the release binary"},
+		{"aur", "Build both packages"},
+	} {
+		script := ciWorkflowScript(t, proofStep(t, w.jobs[step.job], step.name))
+		checked[step.job+"/"+step.name] = true
+		for i, line := range strings.Split(script, "\n") {
+			if m := releaseStepMask(line); m != "" {
+				t.Errorf("%s, %q line %d: %s: %q", step.job, step.name, i+1, m, strings.TrimSpace(line))
+			}
+		}
+	}
+	// A new step that runs tests or a check script belongs in that list.
+	tests := regexp.MustCompile(`\bgo (?:-C \S+ )?(?:test|vet)\b|check(?:-files)?\.sh|-check\.sh|\b(?:just|make)\b[^\n]*\b(?:test|check|smoke)`)
+	for job, body := range w.jobs {
+		for _, part := range strings.Split(body, "\n      - ")[1:] {
+			first, _, _ := strings.Cut(part, "\n")
+			name, _ := strings.CutPrefix(first, "name: ")
+			if tests.MatchString(part) && !checked[job+"/"+name] {
+				t.Errorf("release.yml %s step %q tests or checks the release: add it to this test's list", job, name)
+			}
+		}
+	}
+}
+
+// linuxTagJobs derives the exact names GitHub reports for the Linux CI jobs.
+// The macos aggregate runs on Linux but is gated separately by macos-check.sh.
+func linuxTagJobs(t *testing.T) []string {
+	t.Helper()
+	ci := ciWorkflowRead(t, ".github/workflows/ci.yml")
+	runner := regexp.MustCompile(`(?m)^    runs-on: (\S+)$`)
+	matrixImages := regexp.MustCompile(`(?m)^      matrix:\n        image: (\[.*\])\n    [^ ]`)
+	var jobs []string
+	for name, body := range ci.jobs {
+		run := runner.FindStringSubmatch(body)
+		if len(run) != 2 {
+			t.Fatalf("CI job %s has an unrecognized runner", name)
+		}
+		if strings.HasPrefix(run[1], "macos-") || name == "macos" {
+			continue
+		}
+		// The plan skips the arm64 release copy on a tag push: the release runs its own.
+		if name == "release-arm64" {
+			continue
+		}
+		if !strings.HasPrefix(run[1], "ubuntu-") {
+			t.Fatalf("CI job %s uses an unrecognized runner %s", name, run[1])
+		}
+		if name == "test" && !strings.Contains(body, "|| 'test' }}") {
+			t.Fatal("CI test gate does not use the expected name on a tag")
+		}
+		if name != "test" && strings.Contains(body, "\n    name:") {
+			t.Fatalf("CI job %s has a custom check name; update Linux tag gate derivation", name)
+		}
+		if strings.Contains(body, "\n      matrix:") {
+			// Currently the only Linux matrix is the distro image list. Fail
+			// closed on new matrix formats until their check names are covered.
+			images := matrixImages.FindStringSubmatch(body)
+			if name != "distros" || len(images) != 2 {
+				t.Fatalf("CI job %s has an unrecognized matrix", name)
+			}
+			var values []string
+			if err := json.Unmarshal([]byte(images[1]), &values); err != nil || len(values) == 0 {
+				t.Fatalf("CI distro image matrix: %v", err)
+			}
+			for _, v := range values {
+				jobs = append(jobs, fmt.Sprintf("%s (%s)", name, v))
+			}
+		} else {
+			jobs = append(jobs, name)
+		}
+	}
+	slices.Sort(jobs)
+	return jobs
+}
+
+func TestLinuxReleaseGateRequiredJobsMatchCI(t *testing.T) {
+	want := linuxTagJobs(t)
+	script := ciPlanRead(t, ".github/linux-check.sh")
+	assignment := regexp.MustCompile(`(?m)^required='([^']*)'$`).FindStringSubmatch(script)
+	if len(assignment) != 2 {
+		t.Fatal("missing Linux tag gate required job list")
+	}
+	var got []string
+	if err := json.Unmarshal([]byte(assignment[1]), &got); err != nil {
+		t.Fatal(err)
+	}
+	slices.Sort(got)
+	if !slices.Equal(got, want) {
+		t.Errorf("Linux tag gate checks %v, CI defines %v", got, want)
+	}
+}
+
+func TestReleasePublishesVerifiedArtifacts(t *testing.T) {
+	ci := ciWorkflowRead(t, ".github/workflows/ci.yml")
+	w := ciWorkflowRead(t, ".github/workflows/release.yml")
+	ciWorkflowContains(t, "CI triggers", ci.head, `tags: ["v*"]`)
+	ciWorkflowContains(t, "tag Linux gate", w.jobs["linux-ci"], ".github/linux-check.sh", `bash "$checker" "$target" "$TAG"`)
+	build := w.jobs["linux"]
+	ciWorkflowContains(t, "Linux builds", build, "ubuntu-24.04-arm", "actions/upload-artifact@", `BEAM_BIN="$testbin"`, `go -C core test -timeout 25m`, `./internal/contract/...`, "packaging/aur/check-files.sh", `cmp "$testbin" "dist/$program-linux-$ARCH"`)
+	if strings.Index(build, "./internal/contract/...") > strings.Index(build, "actions/upload-artifact@") || strings.Index(build, "packaging/aur/check-files.sh") > strings.Index(build, "actions/upload-artifact@") {
+		t.Error("contracts and smoke checks must precede upload")
+	}
+	ciWorkflowExcludes(t, "Linux builds", build, "gh release create", "gh release upload")
+	publish := w.jobs["release"]
+	ciWorkflowContains(t, "publish", publish, "needs: [linux-ci, linux, macos]", "actions/download-artifact@", "sha256sum", "Beam-macOS.zip", "SHA256SUMS", "gh release create", "--draft", "gh release upload", "gh release edit")
+	if strings.Index(publish, "sha256sum") > strings.Index(publish, "gh release create") || strings.Index(publish, "gh release upload") > strings.Index(publish, "gh release edit") {
+		t.Error("publish before verified assets and checksums")
+	}
+	ciWorkflowContains(t, "AUR after publication", w.jobs["aur"], "needs: release")
+}
+
+func TestNixWrapperIncludesLinuxGetent(t *testing.T) {
+	flake := ciPlanRead(t, "flake.nix")
+	_, wrapper, _ := strings.Cut(flake, "\n      package = ")
+	ciWorkflowContains(t, "Nix wrapper", wrapper, "lib.optionals stdenvNoCC.hostPlatform.isLinux [ glibc.getent ]", "--suffix PATH : ${lib.makeBinPath", "doInstallCheck = stdenvNoCC.hostPlatform.isLinux;", "installCheckPhase", "${glibc.getent}/bin/getent", "grep -aF", "${glibc.getent}/bin/getent --version")
+}
+
+func TestAURCheckCommentMatchesNativeSuite(t *testing.T) {
+	pkg := aurPKGBUILD(t, "beam-tv")
+	_, body, _ := strings.Cut(pkg, "check() {")
+	check, _, _ := strings.Cut(body, "\n}")
+	ciWorkflowContains(t, "source package check", check, "BEAM_NO_DISCOVERY=1 go test ./...")
+	ciWorkflowExcludes(t, "source package check", check, "isn't repeated here")
+}
+
+func TestLinuxReleaseGateRequiresAllExactTagJobs(t *testing.T) {
+	if _, err := exec.LookPath("jq"); err != nil {
+		t.Fatal("jq is required to test the Linux release gate")
+	}
+	const sha = "0123456789abcdef0123456789abcdef01234567"
+	const tag = "v0.10.1"
+	jobs := linuxTagJobs(t)
+	for _, tc := range []struct {
+		name, runTag, head, failed, conclusion string
+		pass                                   bool
+	}{
+		{"exact tag", tag, sha, "", "", true},
+		{"another tag", "v0.10.0", sha, "", "", false},
+		{"another commit", tag, "other", "", "", false},
+		{"failed e2e", tag, sha, "e2e", "failure", false},
+		{"skipped distro", tag, sha, "distros (fedora:latest)", "skipped", false},
+		{"missing Nix", tag, sha, "nix", "missing", false},
+		{"wrong job head", tag, sha, "go", "wrong-head", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := fakeGitHub(t)
+			fixtureRows(t, filepath.Join(dir, "runs"), []fixtureObject{{"id": 12, "head_sha": tc.head, "head_branch": tc.runTag, "event": "push", "status": "completed", "run_attempt": 1}})
+			var results []fixtureObject
+			for _, job := range jobs {
+				result, head := "success", sha
+				if job == tc.failed {
+					switch tc.conclusion {
+					case "missing":
+						continue
+					case "wrong-head":
+						head = "another"
+					default:
+						result = tc.conclusion
+					}
+				}
+				results = append(results, fixtureObject{"name": job, "head_sha": head, "status": "completed", "conclusion": result})
+			}
+			fixtureRows(t, filepath.Join(dir, "jobs-12"), results)
+			cmd := exec.Command("bash", filepath.Join(packagingRoot(t), ".github/linux-check.sh"), sha, tag)
+			cmd.Env = append(os.Environ(), "PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"), "GITHUB_REPOSITORY=owner/beam", "FIXTURE="+dir, "BEAM_LINUX_CHECK_TRIES=1")
+			out, err := cmd.CombinedOutput()
+			if (err == nil) != tc.pass {
+				t.Errorf("gate: %v, want success %v: %s", err, tc.pass, out)
+			}
+		})
+	}
+}
+
+// The run list is read before the jobs. A rerun that starts in between has
+// pending jobs while the list still says completed: the gate must see the new
+// attempt and wait for it instead of failing the release (#624).
+func TestLinuxReleaseGateWaitsForARerunThatStartsDuringTheCheck(t *testing.T) {
+	if _, err := exec.LookPath("jq"); err != nil {
+		t.Fatal("jq is required to test the Linux release gate")
+	}
+	const sha = "0123456789abcdef0123456789abcdef01234567"
+	const tag = "v0.10.1"
+	for _, tc := range []struct {
+		name, live string
+		pass       bool
+	}{
+		{"rerun started", "in_progress\t2", true},
+		{"rerun already done", "completed\t2", true},
+		{"nothing moved", "completed\t1", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := fakeGitHub(t)
+			fixtureRows(t, filepath.Join(dir, "runs"), []fixtureObject{{"id": 12, "head_sha": sha, "head_branch": tag, "event": "push", "status": "completed", "run_attempt": 1}})
+			var pending, passed []fixtureObject
+			for _, job := range linuxTagJobs(t) {
+				pending = append(pending, fixtureObject{"name": job, "head_sha": sha, "status": "queued", "conclusion": nil})
+				passed = append(passed, fixtureObject{"name": job, "head_sha": sha, "status": "completed", "conclusion": "success"})
+			}
+			// The latest attempt's jobs are pending; the run reads as live only
+			// after the jobs were read, as when the rerun starts in between.
+			fixtureRows(t, filepath.Join(dir, "jobs-12"), pending)
+			fixtureRows(t, filepath.Join(dir, "jobs-after-wait"), passed)
+			status, attempt, _ := strings.Cut(tc.live, "\t")
+			fixtureRows(t, filepath.Join(dir, "live-after-jobs-12"), []fixtureObject{{"id": 12, "head_sha": sha, "status": status, "run_attempt": json.Number(attempt)}})
+			// A wait is the time the rerun takes: after it, its jobs have passed.
+			testFile(t, filepath.Join(dir, "sleep"), "#!/bin/sh\necho \"$*\" >>\"$FIXTURE/slept\"\ncp \"$FIXTURE/jobs-after-wait\" \"$FIXTURE/jobs-12\"\n", 0o755)
+			cmd := exec.Command("bash", filepath.Join(packagingRoot(t), ".github/linux-check.sh"), sha, tag)
+			cmd.Env = append(os.Environ(), "PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"), "GITHUB_REPOSITORY=owner/beam", "FIXTURE="+dir, "BEAM_LINUX_CHECK_TRIES=2")
+			out, err := cmd.CombinedOutput()
+			if (err == nil) != tc.pass {
+				t.Errorf("gate: %v, want success %v: %s", err, tc.pass, out)
+			}
+			slept, _ := os.ReadFile(filepath.Join(dir, "slept"))
+			if want := map[bool]string{true: "60\n", false: ""}[tc.pass]; string(slept) != want {
+				t.Errorf("waits = %q, want %q", slept, want)
+			}
+		})
+	}
+}
+
+func TestDiscoveryGuardIsUnconditionalCI(t *testing.T) {
+	w := ciWorkflowRead(t, ".github/workflows/ci.yml")
+	step := proofStep(t, w.jobs["checks"], "Go test discovery guard")
+	ciWorkflowContains(t, "discovery guard step", step, "TestEveryGoTestPackageDisablesDiscovery", "TestDiscoveryGuardFixtures")
+	ciWorkflowExcludes(t, "discovery guard step", step, "        if:", "continue-on-error:", "|| true")
+}
+
+func TestReleaseBuildsShareApprovedCommit(t *testing.T) {
+	w := ciWorkflowRead(t, ".github/workflows/release.yml")
+	ciWorkflowContains(t, "approved commit output", w.jobs["linux-ci"], "sha: ${{ steps.verify.outputs.sha }}", "id: verify", `echo "sha=$target" >> "$GITHUB_OUTPUT"`)
+	for _, name := range []string{"linux", "macos"} {
+		ciWorkflowContains(t, name, w.jobs[name], "needs: linux-ci", "ref: ${{ needs.linux-ci.outputs.sha }}")
+	}
+	ciWorkflowContains(t, "publisher commit", w.jobs["release"], "APPROVED_SHA: ${{ needs.linux-ci.outputs.sha }}")
+}
+
+func TestReleasePublisherGuardsPublicAssets(t *testing.T) {
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bash, err = filepath.Abs(bash)
+	if err != nil {
+		t.Fatal(err)
+	}
+	shebang := "#!" + bash + "\n"
+	w := ciWorkflowRead(t, ".github/workflows/release.yml")
+	script := ciWorkflowScript(t, proofStep(t, w.jobs["release"], "Publish verified release assets"))
+	for _, tc := range []struct {
+		name, tagSHA, mode, want string
+		pass                     bool
+	}{
+		{"new tag", macCommit, "new", "create\nupload\nedit\n", true},
+		{"moved tag", "another-commit", "new", "", false},
+		{"public different asset", macCommit, "different", "", false},
+		{"public matching assets", macCommit, "matching", "", true},
+		{"public missing assets", macCommit, "missing", "upload\n", true},
+		{"malformed release metadata", macCommit, "malformed", "", false},
+		{"annotated tag", "annotated", "new", "create\nupload\nedit\n", true},
+		{"upload failure", macCommit, "upload-failure", "create\nupload\n", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			assets := filepath.Join(dir, "dist")
+			if err := os.Mkdir(assets, 0700); err != nil {
+				t.Fatal(err)
+			}
+			for _, name := range []string{"beam-linux-amd64", "beam-linux-arm64", "Beam-macOS.zip"} {
+				testFile(t, filepath.Join(assets, name), name, 0600)
+			}
+			// The release job is Linux, but run the shell fixture on macOS too.
+			// macOS supplies the same checksum format via shasum.
+			if _, err := exec.LookPath("sha256sum"); err != nil {
+				if _, err := exec.LookPath("shasum"); err != nil {
+					t.Fatal("sha256sum or shasum is required for the release fixture")
+				}
+				testFile(t, filepath.Join(dir, "sha256sum"), shebang+"exec shasum -a 256 \"$@\"\n", 0700)
+			}
+			testFile(t, filepath.Join(dir, "git"), shebang+`[[ $1 == ls-remote ]] || exit 1
+if [[ $TAG_SHA == annotated ]]; then
+    printf '%s\trefs/tags/v0.10.1\n%s\trefs/tags/v0.10.1^{}\n' tag-object "$APPROVED_SHA"
+else
+    printf '%s\trefs/tags/v0.10.1\n' "$TAG_SHA"
+fi
+`, 0700)
+			testFile(t, filepath.Join(dir, "gh"), shebang+`set -eu
+[[ $1 == release ]] || exit 1
+case $2 in
+  view)
+    if [[ $MODE == different || $MODE == missing ]]; then echo '{"isDraft":false,"assets":[{"name":"beam-linux-amd64"}]}';
+    elif [[ $MODE == malformed ]]; then echo '{"isDraft":false}';
+    elif [[ $MODE == matching ]]; then echo '{"isDraft":false,"assets":[{"name":"beam-linux-amd64"},{"name":"beam-linux-arm64"},{"name":"Beam-macOS.zip"},{"name":"SHA256SUMS"}]}';
+    elif [[ -e $FIXTURE/created ]]; then
+      if [[ $* == *--jq* ]]; then echo true; else echo '{"isDraft":true,"assets":[]}'; fi
+    else exit 1; fi ;;
+  create) echo create >> "$FIXTURE/calls"; touch "$FIXTURE/created" ;;
+  upload) echo upload >> "$FIXTURE/calls"; [[ $MODE != upload-failure ]]; if [[ $MODE == missing ]]; then [[ $* != *--clobber* ]]; fi ;;
+  edit) echo edit >> "$FIXTURE/calls" ;;
+  download)
+    shift 3
+    while (( $# )); do
+      case $1 in
+        --pattern) name=$2; shift 2 ;;
+        --dir) out=$2; shift 2 ;;
+        *) exit 1 ;;
+      esac
+    done
+    if [[ $MODE == different ]]; then echo different > "$out/$name"; else cp "$FIXTURE/dist/$name" "$out/$name"; fi ;;
+  *) exit 1 ;;
+esac
+`, 0700)
+			cmd := exec.Command(bash, "-e", "-o", "pipefail", "-c", script)
+			cmd.Dir = dir
+			cmd.Env = append(os.Environ(), "PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"), "FIXTURE="+dir, "TAG=v0.10.1", "APPROVED_SHA="+macCommit, "TAG_SHA="+tc.tagSHA, "MODE="+tc.mode, "RUNNER_TEMP="+dir)
+			out, err := cmd.CombinedOutput()
+			calls, _ := os.ReadFile(filepath.Join(dir, "calls"))
+			if (err == nil) != tc.pass || string(calls) != tc.want {
+				t.Errorf("success=%v, calls=%q, want %v %q: %s", err == nil, calls, tc.pass, tc.want, out)
+			}
+		})
+	}
+}

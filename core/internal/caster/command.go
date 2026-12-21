@@ -30,6 +30,9 @@ import (
 //go:embed usage.txt
 var usage string
 
+// Help returns the same usage text as cast --help.
+func Help() string { return usage }
+
 // command is one run of cast.
 type command struct {
 	stdin          io.Reader
@@ -37,7 +40,7 @@ type command struct {
 	library        Library // nil while Beam's media libraries aren't in Go
 	client         *client
 	stateDir       string
-	warned         map[string]bool // the TVs whose cast= was warned about
+	warned         map[string]bool // the TVs whose cast field was warned about
 }
 
 // Main runs cast with its arguments (without the program name) and returns the exit code. play
@@ -54,8 +57,13 @@ func Main(args []string, library Library, play func(s *Service, stateDir string)
 	c := &command{stdin: os.Stdin, stdout: os.Stdout, stderr: os.Stderr, library: library, stateDir: stateDir()}
 	if err := c.run(args, play); err != nil {
 		fmt.Fprintf(os.Stderr, "cast: %s\n", beamlog.HideSecrets(err.Error()))
-		tool.End(1, err.Error())
-		return 1
+		code := 1
+		var legacy config.LegacyConfig
+		if errors.As(err, &legacy) {
+			code = config.LegacyConfigExit
+		}
+		tool.End(code, err.Error())
+		return code
 	}
 	tool.End(0, "")
 	return 0
@@ -91,6 +99,11 @@ func (c *command) run(args []string, play func(*Service, string) player) error {
 		return nil
 	}
 	cmd, args := args[0], args[1:]
+	if cmd != "quit" {
+		if err := config.LegacyPending(); err != nil {
+			return err
+		}
+	}
 	switch cmd {
 	case "videos":
 		return c.videos()
@@ -474,7 +487,7 @@ func tvLine(name string) *config.Dict {
 }
 
 // via is how a TV is sent its videos: "chromecast" for a Google Cast device, and an Android or
-// Google TV whose line has cast= (Chromecast built-in); else "dlna".
+// Google TV with a cast field (Chromecast built-in); else "dlna".
 func (c *command) via(name string) string {
 	tv := tvLine(name)
 	if tv == nil {
@@ -493,7 +506,7 @@ func (c *command) via(name string) string {
 		if name == "" {
 			name = "the TV"
 		}
-		fmt.Fprintf(c.stderr, "cast: ignoring cast= on %s (%s): only an androidtv line takes it\n", name, kind)
+		fmt.Fprintf(c.stderr, "cast: ignoring the cast field on %s (%s): only androidtv takes it\n", name, kind)
 	}
 	return "dlna"
 }

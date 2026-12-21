@@ -14,12 +14,12 @@ import (
 // A MusicCast speaker linked to the TV: study, the main zone, volume 80 of 0-161; upstairs,
 // zone2, 30 of 0-60 in steps of 2.
 
-func newMusicCast(t *testing.T) *home { return newLinked(t, "study", "speaker") }
+func newMusicCast(t *testing.T) *home { return newLinked(t, "study") }
 
 const musicCastUnreachable = `speaker: can't reach 127\.0\.0\.1 \(MusicCast\): .+\n`
 
 func (h *home) studyLine(fields string) []string {
-	return []string{fmt.Sprintf(`BEAM_SPEAKER_study="musiccast 127.0.0.1 %sport=%d"`, fields, h.mc.Port())}
+	return []string{speakerTable("study", "musiccast", loopback, fields, fmt.Sprintf("port = %d", h.mc.Port()))}
 }
 
 func TestMusicCast_VolIsAPercentageOfTheZonesRange(t *testing.T) {
@@ -77,7 +77,7 @@ func TestMusicCast_MuteAndUnmute(t *testing.T) {
 
 func TestMusicCast_Zone2RoundsToItsStep(t *testing.T) {
 	h := newMusicCast(t)
-	h.configured("upstairs", "speaker", h.speakerLines())
+	h.configured("upstairs", h.speakerLines())
 	h.ok("50\n", "vol")
 	h.ok("", "vol", "25") // 7.5 steps of 2: rounded half to even, 8
 	want(t, "zone2's volume", h.zone("zone2").Volume, 16)
@@ -95,10 +95,26 @@ func TestMusicCast_Zone2RoundsToItsStep(t *testing.T) {
 	}
 }
 
+// A range that doesn't start at 0 (dB, on some receivers): the percentage is of the way from its
+// min, and a level is sent counted from there too.
+func TestMusicCast_ARangeFromBelowZero(t *testing.T) {
+	h := newMusicCast(t)
+	set(t, h.mc, to{"zones": to{"main": to{"min": -80, "max": 16, "step": 3, "volume": -32}}})
+	h.ok("50\n", "vol")   // 48 of 96
+	h.ok("", "vol", "33") // 31.68 of 96: 10.56 steps of 3, 11, so -80 + 33
+	want(t, "the volume", h.zone("main").Volume, -47)
+	h.ok("", "vol", "0")
+	want(t, "the volume", h.zone("main").Volume, -80)
+	h.ok("", "vol", "100")
+	want(t, "the volume", h.zone("main").Volume, 16)
+	want(t, "requests", setVolumes(paths(h.mc)), []string{"main/setVolume?volume=-47", "main/setVolume?volume=-80",
+		"main/setVolume?volume=16"})
+}
+
 func TestMusicCast_WithoutARangeTheMaxVolume(t *testing.T) {
 	h := newMusicCast(t)
 	set(t, h.mc, to{"no_range": true})
-	h.configured("upstairs", "speaker", h.speakerLines())
+	h.configured("upstairs", h.speakerLines())
 	h.ok("50\n", "vol")
 	h.ok("", "vol", "25") // 0-60 in steps of 1
 	want(t, "zone2's volume", h.zone("zone2").Volume, 15)
@@ -106,7 +122,7 @@ func TestMusicCast_WithoutARangeTheMaxVolume(t *testing.T) {
 
 func TestMusicCast_AZoneThatIsntOne(t *testing.T) {
 	h := newMusicCast(t)
-	h.configured("study", "speaker", h.studyLine("zone=zone9 "))
+	h.configured("study", h.studyLine("zone = 'zone9'"))
 	for _, cmd := range []string{"vol", "mute"} {
 		h.fails("speaker: not a MusicCast zone: 'zone9' (main, zone2, zone3 or zone4)\n", cmd)
 	}
@@ -122,7 +138,8 @@ func TestMusicCast_ASpeakerLineThatCantBeUsed(t *testing.T) {
 	}{{"127.0.0.1 port=x", 2, "speaker: not a port: 'x'\n"},
 		{"127.0.0.1 zone=zone9 port=-1", 2, "speaker: not a port: '-1'\n"},
 		{"127.0.0.1 zone=zone9", 1, "speaker: not a MusicCast zone: 'zone9' (main, zone2, zone3 or zone4)\n"}} {
-		h.configured("study", "speaker", []string{`BEAM_SPEAKER_study="musiccast ` + c.line + `"`})
+		h.configured("study", nil)
+		h.File("state/beam/learned", `BEAM_SPEAKER_study="musiccast `+c.line+`"`+"\n", 0o600)
 		for _, args := range [][]string{{"vol"}, {"vol", "20"}, {"vol", "up"}, {"mute"}, {"unmute"}} {
 			h.failsWith(c.code, c.err, args...)
 		}
@@ -134,7 +151,7 @@ func TestMusicCast_ASpeakerLineThatCantBeUsed(t *testing.T) {
 
 func TestMusicCast_AZoneTheDeviceHasnt(t *testing.T) {
 	h := newMusicCast(t)
-	h.configured("study", "speaker", h.studyLine("zone=zone3 "))
+	h.configured("study", h.studyLine("zone = 'zone3'"))
 	h.fails("speaker: 127.0.0.1 refused zone3/getStatus (MusicCast response_code 3)\n", "vol")
 	h.fails("speaker: 127.0.0.1 refused zone3/setMute (MusicCast response_code 3)\n", "mute")
 }
@@ -255,7 +272,7 @@ func TestMusicCast_Silence(t *testing.T) {
 
 func TestMusicCast_NothingAtTheAddress(t *testing.T) {
 	h := newMusicCast(t)
-	h.configured("study", "speaker", []string{fmt.Sprintf(`BEAM_SPEAKER_study="musiccast 127.0.0.1 port=%d"`, closedPort(t))})
+	h.configured("study", []string{speakerTable("study", "musiccast", loopback, fmt.Sprintf("port = %d", closedPort(t)))})
 	for _, cmd := range []string{"vol", "mute"} {
 		h.Beam(cmd).WantMatch(1, "", musicCastUnreachable)
 	}
@@ -304,7 +321,7 @@ func TestMusicCastStatus_JSONUnreachable(t *testing.T) {
 
 func TestMusicCastPicked_ByNameAndKindAndAddress(t *testing.T) {
 	// musiccast:127.0.0.1 is the first set up there: study
-	h := newLinked(t, "", "")
+	h := newLinked(t, "")
 	for _, args := range [][]string{{"-s", "study"}, {"-s", "musiccast:127.0.0.1"}, {"--speaker=study"}} {
 		h.ok("50\n", append(args, "vol")...)
 	}
@@ -314,5 +331,17 @@ func TestMusicCastPicked_ByNameAndKindAndAddress(t *testing.T) {
 }
 
 func TestMusicCastPicked_ItsStatus(t *testing.T) {
-	newLinked(t, "", "").ok(tvStatus+"musiccast: volume 50\n", "-s", "upstairs", "status")
+	newLinked(t, "").ok(tvStatus+"musiccast: volume 50\n", "-s", "upstairs", "status")
+}
+
+// A zone whose range doesn't start at 0 (in dB, say): beam's percentages are of the range
+// from its min, both ways.
+func TestMusicCast_ARangeBelowZero(t *testing.T) {
+	h := newMusicCast(t)
+	set(t, h.mc, to{"zones": map[string]any{"main": map[string]any{"min": -80, "max": 16, "step": 3, "volume": -32}}})
+	h.ok("50\n", "vol")
+	set(t, h.mc, to{"clear": true})
+	h.ok("", "vol", "33") // 33% of 96 is 31.68, 11 steps of 3 from -80
+	want(t, "requests", setVolumes(paths(h.mc)), []string{"main/setVolume?volume=-47"})
+	want(t, "the volume", h.zone("main").Volume, -47)
 }

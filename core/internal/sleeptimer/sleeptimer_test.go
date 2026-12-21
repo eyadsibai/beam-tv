@@ -27,6 +27,7 @@ func TestMain(m *testing.M) {
 		}
 		os.Exit(97)
 	}
+	os.Setenv("BEAM_NO_DISCOVERY", "1")
 	os.Exit(m.Run())
 }
 
@@ -221,7 +222,7 @@ func TestTriesAgain(t *testing.T) {
 	for _, c := range []struct {
 		script    string
 		code, ran int
-	}{{`[ $n -ge 2 ]`, 0, 2}, {"exit 1", 1, 3}, {"exit 5", 5, 3}, {"exit 2", 2, 1}} { // 2: there's no such TV
+	}{{`[ $n -ge 2 ]`, 0, 2}, {"exit 1", 1, 3}, {"exit 5", 5, 3}, {"exit 2", 2, 1}, {"exit 78", config.LegacyConfigExit, 1}} { // permanent settings failures stop retries
 		h := setUp(t, true)
 		h.stub("beam", count+c.script)
 		r := h.set("living", 60)

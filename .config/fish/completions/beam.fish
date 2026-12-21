@@ -2,9 +2,9 @@
 
 function __beam_config
     if set -q XDG_CONFIG_HOME; and test -n "$XDG_CONFIG_HOME"
-        echo $XDG_CONFIG_HOME/beam/config
+        echo $XDG_CONFIG_HOME/beam/config.toml
     else
-        echo $HOME/.config/beam/config
+        echo $HOME/.config/beam/config.toml
     end
 end
 
@@ -17,13 +17,9 @@ function __beam_speakers
     command beam --complete speakers 2>/dev/null </dev/null | string trim | string split -f1 ' '
 end
 
-# The Jellyfin and Plex libraries set up (BEAM_LIBRARY_<name> lines)
+# The Jellyfin and Plex libraries set up.
 function __beam_libraries
-    set -l state $HOME/.local/state
-    set -q XDG_STATE_HOME; and test -n "$XDG_STATE_HOME"; and set state $XDG_STATE_HOME
-    for f in (__beam_config) $state/beam/learned
-        test -f $f; and string match -rg '^\s*(?:export\s+)?BEAM_LIBRARY_([a-z0-9_]+)=["\']?(?:jellyfin|plex)\s' <$f
-    end
+    command beam --complete libraries 2>/dev/null </dev/null
 end
 
 function __beam_scenes
@@ -302,6 +298,10 @@ complete -c beam -n __beam_needs_command -s t -l tv -x -a '(__beam_tvs)' -d 'The
 complete -c beam -n __beam_needs_command -s s -l speaker -x -a '(__beam_speakers)' -d 'The speaker for this command'
 complete -c beam -n __beam_needs_command -l sonos -x -a '(__beam_speakers)' -d 'The speaker for this command (older name)'
 
+complete -c beam -n __beam_needs_command -a help -d 'Command help and settings'
+complete -c beam -n '__beam_at help 0' -a '(command beam --complete help 2>/dev/null </dev/null)'
+complete -c beam -n __beam_needs_command -a version -d 'Installed Beam version'
+complete -c beam -n __beam_needs_command -l version -d 'Installed Beam version'
 complete -c beam -n __beam_needs_command -a setup -d 'Find, pair, name and save TVs and speakers'
 complete -c beam -n __beam_needs_command -a tvs -d "The TVs set up"
 complete -c beam -n __beam_needs_command -a speakers -d 'The speakers set up'
@@ -311,6 +311,7 @@ complete -c beam -n __beam_needs_command -a forget -d 'Remove a TV'
 complete -c beam -n __beam_needs_command -a discover -d 'List the TVs and speakers on the network'
 complete -c beam -n __beam_needs_command -a adapters -d 'List the HDMI-CEC adapters on this computer'
 complete -c beam -n __beam_needs_command -a doctor -d 'Check the setup and say what to fix'
+complete -c beam -n __beam_needs_command -a log -d 'Write a log line'
 complete -c beam -n __beam_needs_command -a logs -d 'What Beam did and why it failed'
 complete -c beam -n '__beam_at logs' -a '-f -n --component --level --bundle --keep-ips --debug-on --debug-off --path'
 complete -c beam -n __beam_needs_command -a status -d 'TV power, app and volume'
@@ -319,6 +320,7 @@ complete -c beam -n __beam_needs_command -a off -d 'Turn the TV off'
 complete -c beam -n __beam_needs_command -a tv -d 'Control the TV'
 complete -c beam -n __beam_needs_command -a apps -d 'Your favourite apps and which this TV can open'
 complete -c beam -n __beam_needs_command -a sonos -d 'Control the Sonos speaker'
+complete -c beam -n __beam_needs_command -a volume -d 'Alias for vol'
 complete -c beam -n __beam_needs_command -a vol -d 'Volume: the TV, or its speaker'
 complete -c beam -n __beam_needs_command -a mute -d Mute
 complete -c beam -n __beam_needs_command -a unmute -d Unmute
@@ -344,6 +346,7 @@ complete -c beam -n __beam_needs_command -a cast -d 'Play videos on the TV'
 complete -c beam -n __beam_needs_command -a seek -d "Jump to a point in what's cast"
 complete -c beam -n __beam_needs_command -a videos -d 'Recent videos, as JSON'
 complete -c beam -n __beam_needs_command -a gui -d 'Open the caster window'
+complete -c beam -n __beam_needs_command -a settings -d 'Convert the former config to TOML'
 complete -c beam -n __beam_needs_command -a library -d 'A Jellyfin or Plex library to cast from'
 complete -c beam -n __beam_needs_command -a screen -d 'The TV as a wireless screen'
 complete -c beam -n __beam_needs_command -a headless -d 'Just the virtual TV monitor'
@@ -392,6 +395,8 @@ complete -c beam -n '__beam_at cast; and not __beam_cast_sub; and not contains -
 complete -c beam -n '__beam_at cast; and not __beam_cast_sub; and not contains -- --window (__beam_args)' -l library -d 'Items from a Jellyfin or Plex library'
 complete -c beam -n '__beam_at cast; and not __beam_cast_sub; and not contains -- --window (__beam_args)' -l to -x -a '(__beam_tvs)' -d 'On these TVs at once (commas between)'
 complete -c beam -n '__beam_at cast; and not __beam_cast_sub; and not contains -- --window (__beam_args)' -l all -d 'On every TV at once'
+complete -c beam -n '__beam_at settings 0' -a migrate -d 'Convert the former config'
+complete -c beam -n '__beam_at settings; and contains -- (__beam_args)[2] migrate' -l print -d 'Print the conversion without writing'
 complete -c beam -n '__beam_at library 0' -a add -d 'Set up a Jellyfin or Plex server'
 complete -c beam -n '__beam_at library 0' -a list -d 'The libraries set up'
 complete -c beam -n '__beam_at library 0' -a remove -d 'Forget a library'

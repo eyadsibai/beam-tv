@@ -5,26 +5,24 @@ package config
 import (
 	"encoding/json"
 	"os"
-	"regexp"
 	"strings"
 	"testing"
 
 	"github.com/eyadsibai/beam-tv/core/internal/contract"
 )
 
-// Plain configs that look odd, which the Go beam reads as the bash beam does. (The hosts are
-// loopback ones, as the seal wants, and what it won't have in a host is in a setting that isn't
-// one.) TestPlainLinesAsBash in shared/config tries thousands of lines.
+// Odd but valid TOML spellings, exercising literal strings, comments,
+// whitespace, quoted keys, dotted assignments and optional final newlines.
 var plainConfigs = map[string]string{
-	"a variable in single quotes":  "BEAM_VIDEO_DIRS='$NOWHERE $(x) `y`'\nBEAM_TV_a='lg 127.0.0.20'\n",
-	"quotes side by side":          "BEAM_TV_a='lg '\"127.0.0.20\"\nBEAM_TV_b='lg 127.0.0.21 name=it'\"'\"'s'\n",
-	"export and tabs":              "\texport\tBEAM_TV_a=\"lg 127.0.0.20\"\t# a note with a '\n  BEAM_TV=a  \n",
-	"a comment after a value":      "BEAM_TV_a=\"lg 127.0.0.20\"  # one\nBEAM_VIDEO_DIRS=a#b # c\n",
-	"a shell's words in a comment": "# X=$(pass show tv) `x` \"\nBEAM_TV_a='lg 127.0.0.20'\n",
-	"no newline at the end":        "BEAM_TV_a=\"lg 127.0.0.20\"\nBEAM_TV=a",
+	"a variable in single quotes":  "video_dirs = ['$NOWHERE $(x) `y`']\n[tv.a]\nkind = 'lg'\nhost = '127.0.0.20'\n",
+	"quotes side by side":          "tv.'a'.kind = 'lg'\ntv.'a'.host = '127.0.0.20'\ntv.b.kind = 'lg'\ntv.b.host = '127.0.0.21'\ntv.b.extra.note = \"it's\"\n",
+	"export and tabs":              "\tdefault = 'a'\t# a note with a ' \n[tv.a]\nkind = 'lg'\nhost = '127.0.0.20'\n",
+	"a comment after a value":      "video_dirs = ['a#b'] # c\n[tv.a]\nkind = 'lg'\nhost = '127.0.0.20' # one\n",
+	"a shell's words in a comment": "# X=$(pass show tv) `x` \"\n[tv.a]\nkind = 'lg'\nhost = '127.0.0.20'\n",
+	"no newline at the end":        "default = 'a'\n[tv.a]\nkind = 'lg'\nhost = '127.0.0.20'",
 }
 
-func TestAPlainOneIsReadAsBashReadsIt(t *testing.T) {
+func TestOddTOMLLists(t *testing.T) {
 	g := loadGolden(t)
 	commands := [][]string{{"tvs"}, {"tvs", "--json"}}
 	for name, text := range plainConfigs {
@@ -42,54 +40,27 @@ func TestAPlainOneIsReadAsBashReadsIt(t *testing.T) {
 	}
 }
 
-const sonosSettings = "BEAM_SONOS=den\nBEAM_SONOS_den=127.0.0.40\n"
+const sonosSettings = "environment.BEAM_SONOS = 'den'\n[speaker.den]\nkind = 'sonos'\nhost = '127.0.0.40'\n"
 
-// A value is what's written, as bash reads it: in single quotes, $, $() and backticks are
-// its own, and a # after a space starts a comment, one inside a word doesn't. The stand-in
-// for soco-cli's sonos captures what Beam exports to its subprocess.
+// Values in TOML literal strings are data, including shell syntax and #.
 func TestAValueAsWritten(t *testing.T) {
 	for _, c := range []struct{ line, want string }{
-		{"BEAM_VIDEO_DIRS='$NOWHERE $(x) `y`'", "$NOWHERE $(x) `y`"},
-		{"BEAM_VIDEO_DIRS=a#b # c", "a#b"},
-		{`BEAM_VIDEO_DIRS="/films"  # one`, "/films"},
-		{`BEAM_VIDEO_DIRS='it'"'"'s'`, "it's"},
+		{"video_dirs = ['$NOWHERE $(x) `y`']", "$NOWHERE $(x) `y`"},
+		{"video_dirs = ['a#b'] # c", "a#b"},
+		{`video_dirs = ["/films"] # one`, "/films"},
+		{`video_dirs = ["it's"]`, "it's"},
 	} {
 		t.Run(c.line, func(t *testing.T) {
 			h := newSameHome(t)
 			seen := h.Path("seen")
 			h.Stub("sonos", `printf '%s\n' "$BEAM_VIDEO_DIRS" >'`+seen+`'; echo 20`)
-			settle(t, h, sonosSettings+c.line+"\n", nil)
+			settle(t, h, c.line+"\n"+sonosSettings, nil)
 			h.Beam("sonos", "list_queue").Want(0, "20\n", "")
 			if got := read(t, h, "seen"); got != c.want+"\n" {
 				t.Errorf("sonos had %q, want %q", got, c.want)
 			}
 		})
 	}
-}
-
-// The layout before Beam, with a value over two lines: tvcommon.py dropped its first line, and
-// bash stopped at what was left. It's moved over whole, and then refused, as it isn't plain
-// values (part A6).
-func TestAnOldValueOverTwoLines(t *testing.T) {
-	h := newSameHome(t)
-	for _, dir := range []string{"config/beam", "config/media", "config/lgtv"} {
-		must(t, os.MkdirAll(h.Path(dir), 0o700))
-	}
-	if err := os.Remove(h.Path(configFile)); err != nil && !os.IsNotExist(err) {
-		t.Fatal(err)
-	}
-	h.File("config/lgtv/config.json", `{"host": "127.0.0.20"}`, 0o600)
-	h.File("config/media/config", "MEDIA_TV=lg\n#MEDIA_SONOS=x\nMEDIA_VIDEO_DIRS='/a\n/b'\nMINE=1\n", 0o600)
-	why := "beam: " + h.Path(configFile) + ":1: settings are plain NAME=value lines, comments and blank lines, " +
-		"which Beam doesn't run as shell; this one isn't\n"
-	h.Beam("tvs").WantMatch(2, "", "(?s)beam: settings are now in .*"+regexp.QuoteMeta(why))
-	if got, want := read(t, h, configFile), "MEDIA_VIDEO_DIRS='/a\n/b'\nMINE=1\n"; got != want {
-		t.Errorf("the config is %q, want %q", got, want)
-	}
-	if got, want := read(t, h, learnedFile), "BEAM_TV=lg\nBEAM_TV_lg='lg 127.0.0.20'\n"; got != want {
-		t.Errorf("the learned settings are %q, want %q", got, want)
-	}
-	h.Beam("use", "lg").Want(2, "", why)
 }
 
 type check struct{ Group, Title, Status, Detail, Fix string }

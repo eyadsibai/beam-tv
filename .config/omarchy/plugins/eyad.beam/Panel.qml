@@ -112,12 +112,13 @@ Panel {
   property bool checkingWindows: false
   property bool openingWindow: false
   // Fixed text; $1 is the last stamp. Exit 10: the same beam, the yes stands. Exit 3: a beam
-  // from before the app (its help doesn't know --window --check), which mustn't be asked.
+  // from before the app (its full help, beam help all, doesn't know --window --check), which
+  // mustn't be asked.
   readonly property string windowCheckScript: "b=$(command -v beam) || exit 0;"
     + " t=$(stat -Lc %Y \"$b\" 2>/dev/null || stat -Lf %m \"$b\" 2>/dev/null) || t=;"
     + " t=\"$(readlink -f \"$b\" 2>/dev/null || echo \"$b\") $t\";"
     + " echo \"stamp $t\"; [ \"$t\" = \"$1\" ] && exit 10;"
-    + " h=$(beam --help 2>&1) || { printf '%s\\n' \"$h\" | tail -n 1 >&2; exit 1; };"
+    + " h=$(beam help all 2>&1) || { printf '%s\\n' \"$h\" | tail -n 1 >&2; exit 1; };"
     + " case $h in *'--window --check'*) ;; *) exit 3 ;; esac;"
     + " exec beam remote --window --check"
   function checkWindows() {
@@ -130,6 +131,7 @@ Panel {
     if (code === 0) return ""
     if (code === 3 || code === 5) return strings.t("panel.updateBeam")
     if (code === 4) return strings.t("panel.needsQuickshell")
+    if (code === 78) return strings.t("service.migrationRequired")
     var lines = String(err || "").trim().split("\n")
     return lines[lines.length - 1].replace(/^beam: /, "") || strings.t("panel.windowFailed")
   }

@@ -184,7 +184,7 @@ func TestSonosCommand_WithoutSocoCLI(t *testing.T) {
 
 func TestSonosCommand_NotASonos(t *testing.T) {
 	h := newHome(t)
-	h.configured("den", "speaker", h.speakerLines())
+	h.configured("den", h.speakerLines())
 	for _, args := range [][]string{{"volume"}, {"playback"}, {"play"}, {}} {
 		h.fails(notSonos, append([]string{"sonos"}, args...)...)
 	}
@@ -193,30 +193,30 @@ func TestSonosCommand_NotASonos(t *testing.T) {
 
 func TestSonosCommand_TheOnlySpeakerSetUp(t *testing.T) {
 	h := newHome(t)
-	h.configured("", "", []string{"BEAM_SONOS_arc=127.0.0.1"})
+	h.configured("", []string{speakerTable("arc", "sonos", loopback)})
 	h.ok("25\n", "sonos", "volume")
 }
 
 func TestSonosCommand_OneWithNoAddress(t *testing.T) {
 	h := newHome(t)
-	h.Config(`BEAM_SPEAKER_den="sonos"`)
+	h.ConfigTOML("[speaker.den]\nkind = 'sonos'\n")
 	h.installSoco(socoSays{Do: "ran"})
 	for _, args := range [][]string{{"pause"}, {"volume"}, {}} {
-		h.fails("beam: the Sonos has no address; give its BEAM_SPEAKER_ line one (\"sonos <address>\")\n",
+		h.fails("beam: the Sonos has no address; set host in its [speaker.<name>] table\n",
 			append([]string{"sonos"}, args...)...)
 	}
 }
 
 func TestSonosCommand_NoneSetUp(t *testing.T) {
 	h := newHome(t)
-	h.configured("", "", nil)
+	h.configured("", nil)
 	h.fails("beam: no speaker set up (beam setup finds them)\n", "sonos", "volume")
 	h.fails("beam: no speaker set up (beam setup finds them)\n", "sonos")
 }
 
 func TestSonosCommand_WhichSpeaker(t *testing.T) {
 	h := newHome(t)
-	h.configured("", "", h.speakerLines())
+	h.configured("", h.speakerLines())
 	h.fails("beam: which speaker? beam -s <name> ... (arc, den, study, upstairs)\n", "sonos", "volume")
 	h.ok("25\n", "-s", "arc", "sonos", "volume")
 }

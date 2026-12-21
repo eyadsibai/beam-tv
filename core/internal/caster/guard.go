@@ -179,7 +179,7 @@ func errProxyOnly(host string, madeUp bool) *Error {
 	if madeUp {
 		why = "Beam got a made-up address for " + host + ": your proxy app answers made-up addresses, and finds the real one itself, so Beam can't tell where it would take it. "
 	}
-	return &Error{why + "If your proxy looks names up itself (a proxy app, a company's proxy, or split DNS), set CAST_PROXY_DNS=1 in Beam's config, then run: cast quit",
+	return &Error{why + "If your proxy looks names up itself (a proxy app, a company's proxy, or split DNS), set proxy_dns = true in [cast] in Beam's config.toml, then run: cast quit",
 		"a proxied cast's name has no address but the proxy's"}
 }
 
@@ -441,7 +441,7 @@ func (p *Page) whyKept(asked *url.URL, to netip.AddrPort) *Error {
 func errProxyDNS(host string) *Error {
 	return &Error{"the DNS lookup for " + host + " failed, so Beam can't tell where the proxy would take it. " +
 		"Check your local DNS. If your proxy looks names up itself (a proxy app, a company's proxy, or split DNS), " +
-		"set CAST_PROXY_DNS=1 in Beam's config, then run: cast quit. If the host is reachable directly, you can add it to NO_PROXY",
+		"set proxy_dns = true in [cast] in Beam's config.toml, then run: cast quit. If the host is reachable directly, you can add it to NO_PROXY",
 		"a DNS lookup failed while checking a proxied cast"}
 }
 

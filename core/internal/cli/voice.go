@@ -51,10 +51,6 @@ type voice struct {
 	// noAppList is a kind the bash beam's apps --all knew can't list its apps: it said so
 	// without connecting.
 	noAppList bool
-	// noHost is what the wrapper's "set BEAM_TV_HOST=<...>" names, for a TV with no address:
-	// "" is "ip".
-	noHost string
-
 	// The rest is for a kind whose function ran the dlna tool (dlna_tv), which said nothing
 	// of its own but what the tool said.
 
@@ -119,7 +115,7 @@ var voices = map[string]voice{
 		"key":   "key UP|DOWN|ENTER|RETURN|HOME|... (several allowed)",
 		"input": "input [N]   (N = HDMI number)",
 	}},
-	"chromecast": {tool: "chromecast",
+	"chromecast": {tool: "chromecast", help: chromecastHelp,
 		wrapper: "%[1]s is a Google Cast device (kind chromecast): beam cast, vol, mute, and beam tv play, pause, " +
 			"stop, youtube work; '%[2]s' doesn't",
 		wraps: map[string]bool{"status": true, "host": true, "on": true, "vol": true, "volume": true, "mute": true, "unmute": true,
@@ -130,11 +126,10 @@ var voices = map[string]voice{
 		badVolume:    "the volume is a number from 0 to 100, up or down",
 		noAppList:    true,
 	},
-	"dlna": {tool: "dlna",
+	"dlna": {tool: "dlna", help: dlnaHelp,
 		wrapper: "%[1]s is set up for casting only (kind dlna): beam cast, vol, mute work; '%[2]s' doesn't",
 		wraps: map[string]bool{"status": true, "host": true, "vol": true, "volume": true, "mute": true, "unmute": true,
 			"cast": true},
-		noHost:       "tv ip",
 		noAppList:    true,
 		levelOnly:    true,
 		joinedVolume: true,
@@ -217,7 +212,7 @@ uses: no developer mode, no ADB. Pair once; the TV shows a code to type here.
                                (ADB); prints {"ready", "pad": "dpad"}, {"power"}, {"app"} and,
                                with ADB, {"playing"} each second something plays
   beam tv cast <file|url>...   play videos on the TV (beam cast: Google Cast when the TV's
-                               line has cast=, which beam setup adds; else DLNA)
+                               cast field enables it, which beam setup adds; else DLNA)
   beam tv host                 print the TV's address
 
 With network debugging (ADB) on the TV, set up once with ` + "`" + `beam tv adb setup` + "`" + `:
@@ -240,13 +235,13 @@ Network debugging is Android's developer interface over Wi-Fi. Turn on Developer
 "USB debugging" and "Network debugging" (Android 9/10, Shield) or "Wireless debugging"
 (Android 11+). ` + "`" + `beam tv adb setup` + "`" + ` walks through it: Android 11+ pairs with a code
 (adb pair), older TVs connect on port 5555 and show "Allow USB debugging?", which you accept.
-It needs adb (platform-tools). Beam keeps adb=1 on the TV's line; adb keeps its key in ~/.android.
+It needs adb (platform-tools). Beam keeps adb = true in the TV's table; adb keeps its key in ~/.android.
 
 Not available on Android TV: notify (Android TV shows no pop-up for a notification posted
-from outside an app), screen on/off, gridtype. Works on the current TV in ~/.config/beam/config
+from outside an app), screen on/off, gridtype. Works on the current TV in ~/.config/beam/config.toml
 (BEAM_TV=<name> picks another); the pairing certificate is in ~/.config/beam/keys/.
 ANDROIDTV_HOST overrides the address (ADB stays with the configured TV). The remote's ports
-are 6466 and 6467; a TV line's api_port= and pair_port= change them (for an emulator, say).`
+are 6466 and 6467; the TV's api_port and pair_port fields change them (for an emulator, say).`
 
 // cecHelp is beam tv --help for an HDMI-CEC TV.
 const cecHelp = `beam tv — the TV this computer is plugged into, over HDMI-CEC. No network needed.

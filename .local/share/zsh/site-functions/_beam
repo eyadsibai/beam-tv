@@ -5,18 +5,13 @@
 #   fpath=(~/.local/share/zsh/site-functions $fpath)
 # (Homebrew's and the AUR package's copies are found by themselves.)
 
-_beam_config() { print -r -- ${XDG_CONFIG_HOME:-$HOME/.config}/beam/config }
+_beam_config() { print -r -- ${XDG_CONFIG_HOME:-$HOME/.config}/beam/config.toml }
 
 # The TVs and the speakers set up, as beam lists them, from the settings' text: a Tab never runs the config
 _beam_tvs() { command beam --complete tvs 2>/dev/null </dev/null | awk '{ sub(/^\*/, ""); print $1 }' }
 _beam_speakers() { command beam --complete speakers 2>/dev/null </dev/null | awk '{ print $1 }' }
-# The Jellyfin and Plex libraries set up (BEAM_LIBRARY_<name> lines)
-_beam_libraries() {
-  local f
-  for f in $(_beam_config) ${XDG_STATE_HOME:-$HOME/.local/state}/beam/learned; do
-    [[ -f $f ]] && sed -nE 's/^[[:space:]]*(export[[:space:]]+)?BEAM_LIBRARY_([a-z0-9_]+)=["'"'"']?(jellyfin|plex)[[:space:]].*/\2/p' $f
-  done
-}
+# The Jellyfin and Plex libraries set up.
+_beam_libraries() { command beam --complete libraries 2>/dev/null </dev/null; }
 
 # The command for the TV `beam tv` talks to (by name, prefix or kind; or the current one),
 # given the -t value: lgtv, samsungtv, cectv or androidtv (an LG, Samsung, HDMI-CEC
@@ -167,11 +162,11 @@ _beam_tool() {
 
 _beam_main() {
   local -a cmds
-  cmds=('setup:find, pair, name and save TVs and speakers' 'tvs:the TVs set up'
+  cmds=('help:command help and settings' 'version:installed Beam version' 'setup:find, pair, name and save TVs and speakers' 'tvs:the TVs set up'
     'speakers:the speakers set up' 'use:make this the TV commands go to'
     "link:send the TV's volume and mute to this speaker" 'forget:remove a TV'
-    'discover:list the TVs and speakers on the network' 'adapters:list the HDMI-CEC adapters on this computer' 'doctor:check the setup and say what to fix' 'logs:what Beam did and why it failed' 'status:TV power, app and volume'
-    'on:turn the TV on' 'off:turn the TV off' 'tv:control the TV' "apps:your favourite apps and which this TV can open" 'sonos:control the Sonos speaker' 'vol:volume: the TV, or its speaker'
+    'discover:list the TVs and speakers on the network' 'adapters:list the HDMI-CEC adapters on this computer' 'doctor:check the setup and say what to fix' 'log:write a log line' 'logs:what Beam did and why it failed' 'status:TV power, app and volume'
+    'on:turn the TV on' 'off:turn the TV off' 'tv:control the TV' "apps:your favourite apps and which this TV can open" 'sonos:control the Sonos speaker' 'vol:volume: the TV, or its speaker' 'volume:alias for vol'
     mute unmute 'app:open an app (no name: list them)' 'close:close an app, back to what was on'
     "input:list the TV's inputs, or switch to one" 'key:press remote keys' 'notify:a message on the TV'
     "open:open a link in the TV's browser" "type:type into the TV's keyboard"
@@ -181,6 +176,7 @@ _beam_main() {
     'remote:a remote in this terminal' 'pipe:a live connection for the bar'
     'cast:play videos on the TV' "seek:jump to a point in what's cast"
     'videos:recent videos, as JSON' 'gui:open the caster window'
+    'settings:convert the former config to TOML'
     'library:a Jellyfin or Plex library to cast from'
     'screen:the TV as a wireless screen' 'headless:just the virtual TV monitor'
     'devmode:LG Developer Mode' 'wait-tv:wait until the TV answers'
@@ -215,7 +211,7 @@ _beam_main() {
     if [[ $PREFIX == -* ]]; then
       local -a opts
       opts=('-t:the TV for this command' '--tv:the TV for this command' '-s:the speaker for this command'
-        '--speaker:the speaker for this command' '--sonos:the speaker for this command (older name)' '--help:help')
+        '--speaker:the speaker for this command' '--sonos:the speaker for this command (older name)' '--help:help' '--version:installed Beam version')
       _describe -t options option opts
     else
       local -a scenes
@@ -229,6 +225,7 @@ _beam_main() {
 
   local sub=$words[i] n=$(( CURRENT - i ))
   case $sub in
+    help) (( n == 1 )) && compadd -- ${(f)"$(command beam --complete help 2>/dev/null </dev/null)"} ;;
     use|forget) (( n == 1 )) && compadd -- ${(f)"$(_beam_tvs)"} ;;
     link) (( n == 1 )) && compadd -- ${(f)"$(_beam_speakers)"} none ;;
     discover|adapters|doctor|status) compadd -- --json ;;
@@ -285,6 +282,12 @@ _beam_main() {
         compadd -- --transcode --no-subs --folder --library --stdin --to --all
       else
         _files
+      fi ;;
+    settings)
+      if (( n == 1 )); then
+        compadd migrate
+      elif [[ $words[i+1] == migrate && $PREFIX == -* ]]; then
+        compadd -- --print
       fi ;;
     library)
       local -a lcmds

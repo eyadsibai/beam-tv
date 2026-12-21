@@ -259,6 +259,17 @@ func TestAURInstallFilesLaysOutBeam(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(filepath.Dir(lib), "share", "beam")); !os.IsNotExist(err) {
 		t.Fatalf("legacy share/beam exists: %v", err)
 	}
+	examples := filepath.Join(pkgdir, "usr", "share", "beam-tv", "examples")
+	configFile := filepath.Join(examples, "config.toml")
+	if info, err := os.Lstat(configFile); err != nil || !info.Mode().IsRegular() {
+		t.Fatalf("packaged TOML example is not a regular file: %v", err)
+	}
+	if got, err := os.ReadFile(configFile); err != nil || string(got) != packagingRead(t, filepath.Join(packagingRoot(t), "examples", "config.toml")) {
+		t.Errorf("packaged TOML example is missing or differs from the source: %v", err)
+	}
+	if _, err := os.Lstat(filepath.Join(examples, "config")); !os.IsNotExist(err) {
+		t.Errorf("legacy settings example exists: %v", err)
+	}
 	license, err := os.Stat(filepath.Join(pkgdir, "usr", "share", "licenses", "beam-tv-bin", "LICENSE"))
 	if err != nil || !license.Mode().IsRegular() {
 		t.Fatalf("license missing: %v", err)
@@ -316,4 +327,39 @@ func TestAURInstallFilesLaysOutBeam(t *testing.T) {
 
 	unit := packagingRead(t, filepath.Join(pkgdir, "usr", "lib", "systemd", "user", "beam-mpris.service"))
 	packagingRequireContains(t, unit, "\nExecStart=/usr/bin/beam mpris\n")
+}
+
+func TestNativeContributorAndAURDocumentation(t *testing.T) {
+	readme := packagingRead(t, filepath.Join(packagingRoot(t), "README.md"))
+	if strings.Contains(readme, "uvx ruff") || !strings.Contains(readme, "go vet") {
+		t.Error("contributor checks should name Go checks")
+	}
+	aur := packagingRead(t, aurFile(t, "README.md"))
+	if !strings.Contains(aur, "beam-linux-") || strings.Contains(aur, "the `beam-core` the release attached") {
+		t.Error("AUR documentation still names the legacy artifact")
+	}
+}
+
+func TestReleaseBuildsEmbedBeamVersion(t *testing.T) {
+	for _, path := range []string{".github/workflows/release.yml", "flake.nix", "packaging/aur/beam-tv/PKGBUILD", "packaging/homebrew/beam-tv.rb"} {
+		if source := packagingRead(t, filepath.Join(packagingRoot(t), path)); !strings.Contains(source, "internal/version.release=") {
+			t.Errorf("%s does not set the Beam version at build time", path)
+		}
+	}
+}
+
+func TestVersionIsDocumented(t *testing.T) {
+	for _, path := range []string{"README.md", "docs/using-beam.md", "skills/beam/SKILL.md", "site/index.html"} {
+		if text := packagingRead(t, filepath.Join(packagingRoot(t), path)); !strings.Contains(text, "beam version") {
+			t.Errorf("%s omits the installed version command", path)
+		}
+	}
+}
+
+func TestNixVersionNamesRevision(t *testing.T) {
+	flake := packagingRead(t, filepath.Join(packagingRoot(t), "flake.nix"))
+	declaration := regexp.MustCompile(`(?m)^\s*version = [^;]+;`).FindString(flake)
+	if !strings.Contains(declaration, "self.shortRev") || !strings.Contains(declaration, "self.dirtyShortRev") || strings.Contains(declaration, "lastModifiedDate") {
+		t.Errorf("Nix version does not identify its commit: %q", declaration)
+	}
 }

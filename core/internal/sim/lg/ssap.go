@@ -323,6 +323,14 @@ func (s *Sim) request(ws *simkit.WS, id any, uri string, p *py.Object, isObject 
 	if s.more.errors.Has(uri) {
 		return fail(s.more.errors.Get(uri).(string))
 	}
+	if time.Now().Before(s.audioReadyAt) {
+		switch uri {
+		case "ssap://audio/setVolume", "ssap://audio/volumeUp", "ssap://audio/volumeDown":
+			return fail("19 Invalid setVolume Parameters requested")
+		case "ssap://audio/setMute":
+			return fail("19 Invalid muteVolume Parameters requested")
+		}
+	}
 	if !isObject && slices.Contains(takesPayload, uri) {
 		return false
 	}
@@ -646,7 +654,11 @@ func (s *Sim) says(uri string) []any {
 		"volume", s.st.Volume, "mode", "normal", "soundOutput", s.st.SoundOutput)}
 	switch {
 	case strings.HasSuffix(uri, "getForegroundAppInfo"):
-		return []any{"appId", s.st.App, "processId", "", "windowId", ""}
+		app := s.st.App
+		if s.st.Power == activeStandby { // a real LG in Quick Start+'s standby has none on screen (#628)
+			app = ""
+		}
+		return []any{"appId", app, "processId", "", "windowId", ""}
 	case strings.HasSuffix(uri, "getPowerState"):
 		return []any{"state", s.st.Power}
 	case strings.HasSuffix(uri, "registerRemoteKeyboard"):

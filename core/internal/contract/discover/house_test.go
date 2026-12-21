@@ -30,7 +30,7 @@ func questions(h contract.Heard) map[[2]string]bool {
 
 func houseHome(t *testing.T) *home {
 	h := newHome(t)
-	h.write(`BEAM_TV_living="lg 192.0.2.10"` + "\nBEAM_SONOS_arc=192.0.2.16\n")
+	h.write("[tv.living]\nkind = 'lg'\nhost = '192.0.2.10'\n[speaker.arc]\nkind = 'sonos'\nhost = '192.0.2.16'\n")
 	return h
 }
 
@@ -72,8 +72,7 @@ func TestHouse_EveryKindAsText(t *testing.T) {
 
 func TestSetUpAs_ASpeakerOfAnyKindAndNeverATVAtItsAddress(t *testing.T) {
 	h := newHome(t)
-	h.write(`BEAM_SPEAKER_den="heos 192.0.2.17 pid=5"` + "\n" + `BEAM_SPEAKER_study="musiccast 192.0.2.18"` + "\n" +
-		`BEAM_TV_wrong="lg 192.0.2.17"` + "\n" + `BEAM_SPEAKER_odd="heos 192.0.2.9"` + "\n")
+	h.write("[speaker.den]\nkind = 'heos'\nhost = '192.0.2.17'\npid = '5'\n[speaker.study]\nkind = 'musiccast'\nhost = '192.0.2.18'\n[tv.wrong]\nkind = 'lg'\nhost = '192.0.2.17'\n[speaker.odd]\nkind = 'heos'\nhost = '192.0.2.9'\n")
 	got, _ := h.discover(bravia, house[8], house[9])
 	as := map[string][2]string{}
 	for _, d := range got {

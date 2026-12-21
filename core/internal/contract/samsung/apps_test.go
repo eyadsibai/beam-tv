@@ -190,7 +190,7 @@ func TestApps_ATVThatIsntThere(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			h := newTV(t)
 			at := host(t)
-			h.Config("BEAM_TV=living", `BEAM_TV_living="samsung `+at+`"`)
+			h.ConfigTOML("default = 'living'\n[tv.living]\nkind = 'samsung'\nhost = '" + (at) + "'\n")
 			began := time.Now()
 			h.with(noWOL).Beam("app", "netflix").Want(1, "", "samsungtv: couldn't launch Netflix: TV unreachable or feature not supported on this model.\n")
 			if took := time.Since(began); took > 15*time.Second {
@@ -315,7 +315,7 @@ func TestApps_InterruptWhileWakingDoesNotLaunch(t *testing.T) {
 
 func TestApps_SDBListsOnlyTheConfiguredDevice(t *testing.T) {
 	h := newTV(t)
-	h.Config("BEAM_TV=living", `BEAM_TV_living="samsung `+h.host+` sdb=1"`)
+	h.ConfigTOML("default = 'living'\n[tv.living]\nsdb = true\nkind = 'samsung'\nhost = '" + (h.host) + "'\n")
 	h.sim.Set(to{"list_apps": false})
 	h.Stub("sdb", `[ "$*" = "-s `+h.host+`:26101 shell 0 vd_applist" ] || exit 2
 cat <<'LIST'
@@ -338,7 +338,7 @@ LIST`)
 
 func TestApps_SDBDoesNotTreatAClosedConnectionAsAnEmptyList(t *testing.T) {
 	h := newTV(t)
-	h.Config("BEAM_TV=living", `BEAM_TV_living="samsung `+h.host+` sdb=1"`)
+	h.ConfigTOML("default = 'living'\n[tv.living]\nsdb = true\nkind = 'samsung'\nhost = '" + (h.host) + "'\n")
 	h.Stub("sdb", "echo closed")
 	h.Beam("tv", "apps", "--all").Want(1, "", "samsungtv: sdb didn't return a complete app list; check that the TV supports vd_applist\n")
 	h.Stub("sdb", "echo 'apps count: 0'")
@@ -349,7 +349,7 @@ func TestApps_SDBDoesNotTreatAClosedConnectionAsAnEmptyList(t *testing.T) {
 // A list larger than Beam reads is said as such, not as sdb failing (#391).
 func TestApps_SDBListTooLarge(t *testing.T) {
 	h := newTV(t)
-	h.Config("BEAM_TV=living", `BEAM_TV_living="samsung `+h.host+` sdb=1"`)
+	h.ConfigTOML("default = 'living'\n[tv.living]\nsdb = true\nkind = 'samsung'\nhost = '" + (h.host) + "'\n")
 	h.Stub("sdb", `head -c 3000000 /dev/zero | tr '\0' x`)
 	h.Beam("tv", "apps", "--all").Want(1, "", "samsungtv: sdb's app list is larger than Beam reads (2 MiB)\n")
 	h.wantListAsks(0)

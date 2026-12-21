@@ -83,10 +83,32 @@ func TestPortedConfigParser(t *testing.T) {
 	}
 }
 
-const portedConfig = "BEAM_TV=bed\nBEAM_TV_living_room=\"lg 192.168.1.20 mac=aa:bb:cc:dd:ee:ff sonos=arc\"\nBEAM_TV_bed=\"androidtv 192.168.1.31\"\nBEAM_TV_Bad=\"lg 1.2.3.4\"\nBEAM_TV_desk=\"cec auto addr=5\"\nBEAM_TV_weird=\"WebOS\"\nBEAM_TV_kv=\"mac=11 dlna 10.0.0.9 =odd extra words\"\nBEAM_SONOS_arc=192.168.1.40\nBEAM_SONOS_Kitchen=1.1.1.1\n"
+const portedConfig = `default = "bed"
+[tv.living_room]
+mac = "aa:bb:cc:dd:ee:ff"
+speaker = "arc"
+kind = "lg"
+host = "203.0.113.20"
+[tv.bed]
+kind = "androidtv"
+host = "203.0.113.31"
+[tv.desk]
+addr = 5
+kind = "cec"
+host = "auto"
+[tv.weird]
+kind = "WebOS"
+[tv.kv]
+mac = "11"
+kind = "dlna"
+host = "10.0.0.9"
+[speaker.arc]
+kind = "sonos"
+host = "203.0.113.40"
+`
 const portedLearned = "BEAM_TV_living_room=\"lg 10.0.0.5 mac=00:11 sonos=old\"\nBEAM_TV_bed=\"androidtv 10.0.0.31 mac=22:33\"\nBEAM_TV_learned_only=\"samsung 10.0.0.7\"\nBEAM_SONOS_extra=10.0.0.50\n"
-const portedTVs = "  living_room    lg         192.168.1.20     mac=aa:bb:cc:dd:ee:ff  sonos=arc\n* bed            androidtv  192.168.1.31     mac=22:33\n  learned_only   samsung    10.0.0.7\n  desk           cec        auto\n  weird          lg\n  kv             dlna       10.0.0.9         mac=11\n"
-const portedTVsJSON = "[{\"name\": \"living_room\", \"mac\": \"aa:bb:cc:dd:ee:ff\", \"sonos\": \"arc\", \"kind\": \"lg\", \"host\": \"192.168.1.20\", \"current\": false}, {\"name\": \"bed\", \"mac\": \"22:33\", \"kind\": \"androidtv\", \"host\": \"192.168.1.31\", \"current\": true}, {\"name\": \"learned_only\", \"kind\": \"samsung\", \"host\": \"10.0.0.7\", \"current\": false}, {\"name\": \"desk\", \"addr\": \"5\", \"kind\": \"cec\", \"host\": \"auto\", \"current\": false}, {\"name\": \"weird\", \"kind\": \"lg\", \"current\": false}, {\"name\": \"kv\", \"mac\": \"11\", \"\": \"odd\", \"kind\": \"dlna\", \"host\": \"10.0.0.9\", \"current\": false}]\n"
+const portedTVs = "  living_room    lg         203.0.113.20     mac=aa:bb:cc:dd:ee:ff  speaker=arc\n* bed            androidtv  203.0.113.31     mac=22:33\n  learned_only   samsung    10.0.0.7\n  desk           cec        auto\n  weird          lg\n  kv             dlna       10.0.0.9         mac=11\n"
+const portedTVsJSON = "[{\"name\": \"living_room\", \"mac\": \"aa:bb:cc:dd:ee:ff\", \"kind\": \"lg\", \"host\": \"203.0.113.20\", \"speaker\": \"arc\", \"current\": false}, {\"name\": \"bed\", \"mac\": \"22:33\", \"kind\": \"androidtv\", \"host\": \"203.0.113.31\", \"current\": true}, {\"name\": \"learned_only\", \"kind\": \"samsung\", \"host\": \"10.0.0.7\", \"current\": false}, {\"name\": \"desk\", \"addr\": \"5\", \"kind\": \"cec\", \"host\": \"auto\", \"current\": false}, {\"name\": \"weird\", \"kind\": \"lg\", \"current\": false}, {\"name\": \"kv\", \"mac\": \"11\", \"kind\": \"dlna\", \"host\": \"10.0.0.9\", \"current\": false}]\n"
 
 func TestPortedConfigListsAndResolution(t *testing.T) {
 	sandbox(t)
@@ -102,25 +124,25 @@ func TestPortedConfigListsAndResolution(t *testing.T) {
 	}
 	checkList(ListTVs, false, portedTVs)
 	checkList(ListTVs, true, portedTVsJSON)
-	checkList(ListSpeakers, false, "  extra          sonos      10.0.0.50\n  arc            sonos      192.168.1.40\n")
-	checkList(ListSpeakers, true, `[{"name": "extra", "kind": "sonos", "host": "10.0.0.50"}, {"name": "arc", "kind": "sonos", "host": "192.168.1.40"}]`+"\n")
+	checkList(ListSpeakers, false, "  extra          sonos      10.0.0.50\n  arc            sonos      203.0.113.40\n")
+	checkList(ListSpeakers, true, `[{"name": "extra", "kind": "sonos", "host": "10.0.0.50"}, {"name": "arc", "kind": "sonos", "host": "203.0.113.40"}]`+"\n")
 	s, err := Settings()
 	if err != nil {
 		t.Fatal(err)
 	}
-	for key, want := range map[string]string{"BEAM_TV_bed": "androidtv 192.168.1.31 mac=22:33", "BEAM_TV_living_room": "lg 192.168.1.20 mac=aa:bb:cc:dd:ee:ff sonos=arc"} {
+	for key, want := range map[string]string{"BEAM_TV_bed": "androidtv 203.0.113.31 mac=22:33", "BEAM_TV_living_room": "lg 203.0.113.20 mac=aa:bb:cc:dd:ee:ff speaker=arc"} {
 		if got := s.Value(key); got != want {
 			t.Errorf("%s = %q, want %q", key, got, want)
 		}
 	}
 	for _, c := range []struct{ tv, sp, name, kind, host, sname, shost string }{
-		{"", "", "bed", "androidtv", "192.168.1.31", "", ""},
-		{"living", "", "living_room", "lg", "192.168.1.20", "arc", "192.168.1.40"},
+		{"", "", "bed", "androidtv", "203.0.113.31", "", ""},
+		{"living", "", "living_room", "lg", "203.0.113.20", "arc", "203.0.113.40"},
 		{"samsung", "", "learned_only", "samsung", "10.0.0.7", "", ""},
-		{"", "arc", "bed", "androidtv", "192.168.1.31", "arc", "192.168.1.40"},
-		{"", "10.0.0.50", "bed", "androidtv", "192.168.1.31", "extra", "10.0.0.50"},
-		{"", "192.0.2.9", "bed", "androidtv", "192.168.1.31", "", "192.0.2.9"},
-		{"bed", "extra", "bed", "androidtv", "192.168.1.31", "extra", "10.0.0.50"},
+		{"", "arc", "bed", "androidtv", "203.0.113.31", "arc", "203.0.113.40"},
+		{"", "10.0.0.50", "bed", "androidtv", "203.0.113.31", "extra", "10.0.0.50"},
+		{"", "192.0.2.9", "bed", "androidtv", "203.0.113.31", "", "192.0.2.9"},
+		{"bed", "extra", "bed", "androidtv", "203.0.113.31", "extra", "10.0.0.50"},
 	} {
 		tv, err := ResolveTV(c.tv, s)
 		if err != nil || tv.Value("name") != c.name || tv.Value("kind") != c.kind || tv.Value("host") != c.host {
@@ -168,7 +190,7 @@ func TestPortedConfigListsAndResolution(t *testing.T) {
 
 func TestPortedSettingsEnvironmentAndExample(t *testing.T) {
 	sandbox(t)
-	write(t, ConfigFile(), "DLNA_PORT=9000\nEMPTY=\n")
+	write(t, ConfigFile(), "[cast]\ndlna_port = 9000\n[environment]\nEMPTY = ''\n")
 	for _, env := range []string{"", "9100", ""} {
 		t.Setenv("DLNA_PORT", env)
 		want := "9000"
@@ -185,7 +207,7 @@ func TestPortedSettingsEnvironmentAndExample(t *testing.T) {
 			t.Errorf("%s: %q %v", key, got, err)
 		}
 	}
-	data, err := os.ReadFile("../../../../examples/config")
+	data, err := os.ReadFile("../../../../examples/config.toml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -211,31 +233,41 @@ func TestPortedSettingsEnvironmentAndExample(t *testing.T) {
 
 func TestPortedSettingsListEscapesAndTVName(t *testing.T) {
 	sandbox(t)
-	write(t, ConfigFile(), `BEAM_TV=foo
-BEAM_TV_foo="lg 1.2.3.4 name=bar current=x"
-BEAM_TV_baz="dlna 1.2.3.5"
-`)
+	write(t, ConfigFile(), "[tv.foo]\nname = 'bar'\nkind = 'lg'\nhost = '127.0.0.1'\n")
+	if _, err := Settings(); err == nil {
+		t.Fatal("overriding the table's name was accepted")
+	}
+	write(t, ConfigFile(), "default = 'foo'\n[tv.foo]\nkind = 'lg'\nhost = '127.0.0.1'\n[tv.baz]\nkind = 'dlna'\nhost = '127.0.0.2'\n")
 	var out bytes.Buffer
-	if err := ListTVs(true, &out); err != nil || out.String() != `[{"name": "bar", "current": true, "kind": "lg", "host": "1.2.3.4"}, {"name": "baz", "kind": "dlna", "host": "1.2.3.5", "current": false}]`+"\n" {
+	if err := ListTVs(true, &out); err != nil || out.String() != `[{"name": "foo", "kind": "lg", "host": "127.0.0.1", "current": true}, {"name": "baz", "kind": "dlna", "host": "127.0.0.2", "current": false}]`+"\n" {
 		t.Errorf("name JSON: %q %v", out.String(), err)
 	}
 	out.Reset()
-	if err := ListTVs(false, &out); err != nil || out.String() != "* bar            lg         1.2.3.4\n  baz            dlna       1.2.3.5\n" {
-		t.Errorf("name table: %q %v", out.String(), err)
-	}
-	out.Reset()
-	write(t, ConfigFile(), "BEAM_TV_u=\"lg hé📺 mac=\\\"x\\\\y\\\"\tsonos=\x01\"\n")
-	if err := ListTVs(true, &out); err != nil || out.String() != `[{"name": "u", "mac": "\"x\\y\"", "sonos": "\u0001", "kind": "lg", "host": "h\u00e9\ud83d\udcfa", "current": true}]`+"\n" {
+	write(t, ConfigFile(), `[tv.u]
+mac = '"x\y"'
+speaker = "\u0001"
+kind = "lg"
+host = "hé📺"
+`)
+	if err := ListTVs(true, &out); err != nil || out.String() != `[{"name": "u", "mac": "\"x\\y\"", "speaker": "\u0001", "kind": "lg", "host": "h\u00e9\ud83d\udcfa", "current": true}]`+"\n" {
 		t.Errorf("escape JSON: %q %v", out.String(), err)
 	}
-	// Quoting in the removed shell-env serialization is now a typed host value.
-	write(t, ConfigFile(), "BEAM_TV_q=\"lg it's\"\nBEAM_TV_u=\"lg café:1\"\nBEAM_TV_s=\"lg a@b%c+d:f,g.h/i-j_k\"\n")
-	s, err := Settings()
+	write(t, ConfigFile(), `[tv.q]
+kind = "lg"
+host = "it's"
+[tv.u]
+kind = "lg"
+host = "café:1"
+[tv.s]
+kind = "lg"
+host = "a@b%c+d:f,g.h/i-j_k"
+`)
+	settings, err := Settings()
 	if err != nil {
 		t.Fatal(err)
 	}
 	for name, want := range map[string]string{"q": "it's", "u": "café:1", "s": "a@b%c+d:f,g.h/i-j_k"} {
-		tv, err := ResolveTV(name, s)
+		tv, err := ResolveTV(name, settings)
 		if err != nil || tv.Value("host") != want {
 			t.Errorf("%s: %v %v", name, tv, err)
 		}
@@ -252,13 +284,13 @@ func TestPortedSettingsEditor(t *testing.T) {
 			t.Errorf("%s = %q, want %q", key, got, want)
 		}
 	}
-	write(t, ConfigFile(), "# mine\n# BEAM_SONOS=1.2.3.4\nBEAM_TV=samsung\n")
+	write(t, ConfigFile(), "# mine\n# BEAM_SONOS=1.2.3.4\ndefault = 'samsung'\n")
 	for _, entry := range [][2]string{{"BEAM_SONOS", "10.0.0.9"}, {"BEAM_TV", "lg"}, {"BEAM_TV_HOST", "10.0.0.2"}} {
 		if err := saveSetting(entry[0], entry[1]); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if got := read(t, ConfigFile()); got != "# mine\nBEAM_SONOS=10.0.0.9\nBEAM_TV=lg\nBEAM_TV_HOST=10.0.0.2\n" {
+	if got := read(t, ConfigFile()); got != "# mine\n# BEAM_SONOS=1.2.3.4\ndefault = 'lg'\n[environment]\nBEAM_SONOS = '10.0.0.9'\nBEAM_TV_HOST = '10.0.0.2'\n" {
 		t.Errorf("save = %q", got)
 	}
 	if err := changeSettings(func(c *change) error { return c.remove("BEAM_TV_HOST", "") }); err != nil || strings.Contains(read(t, ConfigFile()), "BEAM_TV_HOST") {
@@ -282,11 +314,11 @@ func TestPortedSettingsEditor(t *testing.T) {
 	if d, err := Settings(); err != nil || d.Value("BEAM_VIDEO_DIRS") != "$HOME/odd dir" {
 		t.Errorf("literal value: %v %v", d, err)
 	}
-	write(t, ConfigFile(), "# BEAM_TV=bedroom   (an example)\nBEAM_TV=living\nexport BEAM_TV=old\n")
-	if err := saveSetting("BEAM_TV", "bedroom"); err != nil || read(t, ConfigFile()) != "# BEAM_TV=bedroom   (an example)\nBEAM_TV=bedroom\n" {
-		t.Errorf("duplicate assignments: %v %q", err, read(t, ConfigFile()))
+	write(t, ConfigFile(), "# default = 'bedroom'   (an example)\ndefault = 'living'\n")
+	if err := saveSetting("BEAM_TV", "bedroom"); err != nil || read(t, ConfigFile()) != "# default = 'bedroom'   (an example)\ndefault = 'bedroom'\n" {
+		t.Errorf("setting update: %v %q", err, read(t, ConfigFile()))
 	}
-	if err := changeSettings(func(c *change) error { return c.remove("BEAM_TV", "") }); err != nil || read(t, ConfigFile()) != "# BEAM_TV=bedroom   (an example)\n" {
+	if err := changeSettings(func(c *change) error { return c.remove("BEAM_TV", "") }); err != nil || read(t, ConfigFile()) != "# default = 'bedroom'   (an example)\n" {
 		t.Errorf("remove leaves example: %v %q", err, read(t, ConfigFile()))
 	}
 }
@@ -294,17 +326,38 @@ func TestPortedSettingsEditor(t *testing.T) {
 func TestPortedSpeakerSelection(t *testing.T) {
 	sandbox(t)
 	t.Setenv("BEAM_SPEAKER", "")
-	write(t, ConfigFile(), `BEAM_SONOS_both=10.0.0.1
-BEAM_SPEAKER_den="Denon 10.0.0.2 pid=7"
-BEAM_SPEAKER_amp="yamaha amp.local zone=zone2 port=8080"
-BEAM_SPEAKER_bare=10.0.0.4
-BEAM_SPEAKER_odd="zone=x"
-BEAM_SPEAKER_cc="nest 10.0.0.6"
-BEAM_SPEAKER_both="heos 10.0.0.9"
-BEAM_SPEAKER_k1="heos"
-BEAM_SPEAKER_Bad="heos 1.1.1.1"
-BEAM_TV_tv="lg 10.0.0.20 speaker=den cast=abc"
-BEAM_TV_old="lg 10.0.0.21 sonos=both speaker=amp"
+	write(t, ConfigFile(), `[speaker.both]
+kind = "heos"
+host = "10.0.0.9"
+[speaker.den]
+pid = "7"
+kind = "Denon"
+host = "10.0.0.2"
+[speaker.amp]
+zone = "zone2"
+port = 8080
+kind = "yamaha"
+host = "amp.local"
+[speaker.bare]
+kind = "sonos"
+host = "10.0.0.4"
+[speaker.odd]
+zone = "x"
+kind = ""
+[speaker.cc]
+kind = "chromecast"
+host = "10.0.0.6"
+[speaker.k1]
+kind = "heos"
+[tv.tv]
+kind = "lg"
+host = "10.0.0.20"
+speaker = "den"
+cast = "abc"
+[tv.old]
+kind = "lg"
+host = "10.0.0.21"
+speaker = "amp"
 `)
 	const want = `[{"name": "both", "kind": "heos", "host": "10.0.0.9"}, {"name": "den", "pid": "7", "kind": "heos", "host": "10.0.0.2"}, {"name": "amp", "zone": "zone2", "port": "8080", "kind": "musiccast", "host": "amp.local"}, {"name": "bare", "kind": "sonos", "host": "10.0.0.4"}, {"name": "odd", "zone": "x", "kind": ""}, {"name": "cc", "kind": "chromecast", "host": "10.0.0.6"}, {"name": "k1", "kind": "heos"}]`
 	var out bytes.Buffer
@@ -321,7 +374,7 @@ BEAM_TV_old="lg 10.0.0.21 sonos=both speaker=amp"
 	}
 	out.Reset()
 	const tvTable = "* tv             lg         10.0.0.20        speaker=den  cast=abc\n" +
-		"  old            lg         10.0.0.21        sonos=both  speaker=amp\n"
+		"  old            lg         10.0.0.21        speaker=amp\n"
 	if err := ListTVs(false, &out); err != nil || out.String() != tvTable {
 		t.Errorf("TV table: %q, %v", out.String(), err)
 	}
@@ -383,9 +436,18 @@ BEAM_TV_old="lg 10.0.0.21 sonos=both speaker=amp"
 
 func TestPortedSpeakerLinkMerge(t *testing.T) {
 	sandbox(t)
-	write(t, ConfigFile(), `BEAM_TV_a="lg 1.1.1.1 speaker=den"
-BEAM_TV_b="lg 1.1.1.2 mac=m"
-BEAM_TV_c="lg 1.1.1.3 sonos="
+	write(t, ConfigFile(), `[tv.a]
+kind = "lg"
+host = "1.1.1.1"
+speaker = "den"
+[tv.b]
+kind = "lg"
+host = "1.1.1.2"
+mac = "m"
+[tv.c]
+kind = "lg"
+host = "1.1.1.3"
+speaker = ""
 `)
 	write(t, LearnedFile(), `BEAM_TV_a="lg 9.9.9.1 sonos=old mac=x"
 BEAM_TV_b="lg 9.9.9.2 sonos=old speaker=s"
@@ -395,7 +457,7 @@ BEAM_TV_c="lg 9.9.9.3 speaker=s"
 	if err != nil {
 		t.Fatal(err)
 	}
-	for key, want := range map[string]string{"BEAM_TV_a": "lg 1.1.1.1 mac=x speaker=den", "BEAM_TV_b": "lg 1.1.1.2 sonos=old speaker=s mac=m", "BEAM_TV_c": "lg 1.1.1.3 speaker=s"} {
+	for key, want := range map[string]string{"BEAM_TV_a": "lg 1.1.1.1 mac=x speaker=den", "BEAM_TV_b": "lg 1.1.1.2 sonos=old speaker=s mac=m", "BEAM_TV_c": "lg 1.1.1.3"} {
 		if got := s.Value(key); got != want {
 			t.Errorf("%s = %q, want %q", key, got, want)
 		}
@@ -407,11 +469,10 @@ BEAM_TV_c="lg 9.9.9.3 speaker=s"
 			t.Fatal(err)
 		}
 	}
-	for _, line := range []string{"BEAM_SONOS_arc=10.0.0.9\n", "BEAM_SPEAKER_den='heos 10.0.0.11'\n", "BEAM_TV_living='lg 10.0.0.2 sonos=arc'\n"} {
-		if !strings.Contains(read(t, ConfigFile()), line) {
-			t.Errorf("missing setting %q", line)
-		}
+	if settings, err := Settings(); err != nil || settings.Record("BEAM_SPEAKER_arc").Value("host") != "10.0.0.9" || settings.Record("BEAM_SPEAKER_den").Value("host") != "10.0.0.11" || settings.Record("BEAM_TV_living").Value("speaker") != "arc" {
+		t.Fatalf("saved records: %v", err)
 	}
+
 	if err := LinkSpeaker("living", "den"); err != nil {
 		t.Fatal(err)
 	}
@@ -432,16 +493,25 @@ BEAM_TV_c="lg 9.9.9.3 speaker=s"
 func TestPortedCastFieldSetting(t *testing.T) {
 	sandbox(t)
 	const id = "d89cdfce-102d-4ea7-9a14-39c74c620fb1"
-	write(t, ConfigFile(), `BEAM_TV_bedroom="androidtv 192.0.2.31 mac=aa:bb:cc:dd:ee:ff"
-BEAM_TV_den="androidtv 192.0.2.32"
-BEAM_TV_living="lg 192.0.2.20"
-BEAM_TV_kitchen="chromecast 192.0.2.40"
+	write(t, ConfigFile(), `[tv.bedroom]
+kind = "androidtv"
+host = "192.0.2.31"
+mac = "aa:bb:cc:dd:ee:ff"
+[tv.den]
+kind = "androidtv"
+host = "192.0.2.32"
+[tv.living]
+kind = "lg"
+host = "192.0.2.20"
+[tv.kitchen]
+kind = "chromecast"
+host = "192.0.2.40"
 `)
 	if err := SetCast("bedroom", id); err != nil {
 		t.Fatal(err)
 	}
 	before := read(t, ConfigFile())
-	if !strings.Contains(before, "cast="+id) || !strings.Contains(before, "mac=aa:bb:cc:dd:ee:ff") || TVKinds["googlecast"] != "chromecast" {
+	if !strings.Contains(before, "cast = '"+id+"'") || !strings.Contains(before, "mac = \"aa:bb:cc:dd:ee:ff\"") || TVKinds["googlecast"] != "chromecast" {
 		t.Errorf("cast identity: %q", before)
 	}
 	for _, c := range [][2]string{{"bedroom", "x$(reboot)"}, {"bedroom", `a"b`}, {"nope", "a"}} {
@@ -450,16 +520,16 @@ BEAM_TV_kitchen="chromecast 192.0.2.40"
 		}
 	}
 	// The old private tv-set command cleared cast=; the Go field operation is kind scoped.
-	if err := SetTVFields("androidtv", "bedroom", "", Field{"cast", ""}); err != nil || strings.Contains(read(t, ConfigFile()), "cast=") {
+	if err := SetTVFields("androidtv", "bedroom", "", Field{"cast", ""}); err != nil || strings.Contains(read(t, ConfigFile()), "cast =") {
 		t.Errorf("clear cast: %v, %q", err, read(t, ConfigFile()))
 	}
 	for _, name := range []string{"living", "kitchen"} {
-		if err := SetTVFields("androidtv", name, "", Field{"cast", "yes"}); err != nil || strings.Contains(read(t, ConfigFile()), "cast=") {
+		if err := SetTVFields("androidtv", name, "", Field{"cast", "yes"}); err != nil || strings.Contains(read(t, ConfigFile()), "cast =") {
 			t.Errorf("androidtv field updates do not affect %s: %v", name, err)
 		}
 	}
 	write(t, LearnedFile(), "BEAM_TV_den='androidtv 192.0.2.32 cast=yes'\n")
-	if err := SetTVFields("androidtv", "den", "", Field{"cast", ""}); err != nil || strings.Contains(read(t, LearnedFile()), "cast=") {
+	if err := SetTVFields("androidtv", "den", "", Field{"cast", ""}); err != nil || strings.Contains(read(t, LearnedFile()), "cast =") {
 		t.Errorf("clear learned cast: %v, %q", err, read(t, LearnedFile()))
 	}
 }

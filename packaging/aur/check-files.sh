@@ -11,6 +11,8 @@ for t in beam beam-core cast dlna tv-screen; do
   fi
 done
 [[ ! -e "$pkgdir/usr/lib/beam-tv/share/beam" ]]
+examples="$pkgdir/usr/share/beam-tv/examples"
+[[ -f "$examples/config.toml" && ! -L "$examples/config.toml" && ! -e "$examples/config" && ! -L "$examples/config" ]]
 
 home=$(mktemp -d)
 trap 'rm -rf -- "$home"' EXIT
@@ -25,7 +27,7 @@ for t in ffmpeg ffprobe; do
 done
 run_beam() { PATH="$lib:$home/tools" "$@"; }
 run_beam "$lib/beam" --help >"$home/beam-help"
-grep -q 'beam setup' "$home/beam-help"
+grep -q 'beam help <command>' "$home/beam-help"
 run_beam "$lib/beam-core" beam --help >"$home/compat-help"
 cmp "$home/beam-help" "$home/compat-help"
 for t in cast dlna tv-screen; do
@@ -38,6 +40,8 @@ if run_beam "$lib/beam-core" --api >"$home/api-out" 2>"$home/api-err"; then
   echo 'the removed --api probe still succeeds' >&2
   exit 1
 fi
+mkdir -p "$XDG_CONFIG_HOME/beam"
+cp "$examples/config.toml" "$XDG_CONFIG_HOME/beam/config.toml"
 run_beam "$lib/beam" --complete tvs
 run_beam "$lib/beam" --complete speakers
 

@@ -5,6 +5,7 @@ package caster
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"slices"
 	"strings"
@@ -64,6 +65,26 @@ func TestQueueNextPrevJump(t *testing.T) {
 	f.fails("can't read 'two' as a video's number; cast status lists them", "jump", "two")
 }
 
+func TestQueuePrevClockFollowsForTwelveSeconds(t *testing.T) {
+	f := newFixture(t)
+	f.play(f.three()...)
+	f.ok("next")
+	f.ok("prev")
+	f.until(object{"state": "playing", "title": "a.mp4", "index": 0})
+	// The TV can report that it is transitioning while it is already playing.
+	// Its real position and reported RelTime continue to advance.
+	f.tv.ReportTransitionBetween(5, 10)
+	end := time.Now().Add(12 * time.Second)
+	for time.Now().Before(end) {
+		state := f.status()
+		actual := float64(f.tv.State().Position)
+		if state["title"] != "a.mp4" || state["state"] != "playing" || math.Abs(float64(num(state["position"]))-actual) > 2 {
+			t.Errorf("prev: title %v, state %v, position %v; TV position %.0f", state["title"], state["state"], state["position"], actual)
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
+}
+
 func TestQueuePrevGoesToStartFirst(t *testing.T) {
 	f := newFixture(t)
 	f.clockStands()
@@ -104,6 +125,35 @@ func TestQueueRemoveAndMove(t *testing.T) {
 	equal(t, f.tv.State().State, "STOPPED")
 }
 
+// Moving the others past the one that plays: it goes on playing, under its new number, and
+// the saved queue says so too.
+func TestQueueMoveAroundTheOnePlaying(t *testing.T) {
+	f := newFixture(t)
+	f.clockStands()
+	v := append(f.three(), f.video("d.mp4", nil, nil))
+	f.play(v...)
+	f.ok("jump", "2")
+	f.until(object{"state": "playing", "title": "b.mp4", "index": 1})
+	for _, step := range []struct {
+		from, to string
+		titles   []string
+		index    int
+	}{
+		{"1", "3", []string{"b.mp4", "c.mp4", "a.mp4", "d.mp4"}, 0}, // from before it to after it
+		{"4", "1", []string{"d.mp4", "b.mp4", "c.mp4", "a.mp4"}, 1}, // from after it to before it
+		{"3", "4", []string{"d.mp4", "b.mp4", "a.mp4", "c.mp4"}, 1}, // both after it
+		{"1", "2", []string{"b.mp4", "d.mp4", "a.mp4", "c.mp4"}, 0}, // onto its place, from before
+		{"3", "1", []string{"a.mp4", "b.mp4", "d.mp4", "c.mp4"}, 1}, // onto the first, from after
+	} {
+		f.ok("move", step.from, step.to)
+		st := f.status()
+		equal(t, []any{f.titles(), st["index"], st["title"], st["state"]}, []any{step.titles, step.index, "b.mp4", "playing"})
+		saved := f.saved("queue.json")
+		equal(t, saved["index"], step.index)
+	}
+	equal(t, count(f.actions(), "SetAVTransportURI"), 2) // the moves load nothing
+}
+
 func TestQueueClear(t *testing.T) {
 	f := newFixture(t)
 	f.clockStands()
@@ -117,7 +167,11 @@ func TestQueueClear(t *testing.T) {
 
 func TestQueueCommandsWithNothingQueued(t *testing.T) {
 	f := newFixture(t)
-	for _, word := range []string{"pause", "resume", "toggle", "next", "prev", "restart", "stop", "clear"} {
+	for _, word := range []string{"pause", "next"} {
+		f.fails("nothing is playing", word)
+		equal(t, f.status()["state"], "idle")
+	}
+	for _, word := range []string{"resume", "toggle", "prev", "restart", "stop", "clear"} {
 		f.ok(word)
 		equal(t, f.status()["state"], "idle")
 	}

@@ -54,7 +54,7 @@ jobs:
       # beam, which does the TV's commands
       - uses: actions/setup-go@v5
         with:
-          go-version-file: core/go.mod
+          go-version: '1.27.5'
           cache: false
 
       # GitHub's documented way to let the runner use KVM, which the emulator needs

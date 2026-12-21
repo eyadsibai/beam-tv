@@ -129,7 +129,7 @@ HDMI-CEC is the channel in the HDMI cable that a TV's own remote uses to control
 3. **Permission to use the adapter.** `ls -l /dev/cec* /dev/ttyACM*` shows the group that owns it (`video` for `/dev/cec*` on most distributions; `uucp` on Arch or `dialout` on Debian and Ubuntu for the USB adapter). Add yourself to that group, then log out and in again: `sudo usermod -aG <group> $USER` (`beam doctor` prints the command with the right group).
 4. **CEC on, in the TV's settings.** Each brand names it its own way: Anynet+ (Samsung), SimpLink (LG), Bravia Sync (Sony), EasyLink (Philips), CEC (Hisense, TCL).
 
-Then `beam setup` offers it, as "HDMI-CEC", next to the TVs on your network, and saves it as `BEAM_TV_<name>="cec auto"` ([Configuration](configuration.md#configuration)). `beam adapters` lists the adapters, and `beam doctor` checks the adapter's permissions.
+Then `beam setup` offers it, as "HDMI-CEC", next to the TVs on your network, and saves it as a `[tv.<name>]` table with `kind = "cec"` and `host = "auto"` ([Configuration](configuration.md#configuration)). `beam adapters` lists the adapters, and `beam doctor` checks the adapter's permissions.
 
 What works depends on the TV: power, volume and switching the TV to this computer (`beam input`) work on most, the arrows, OK and Back on many. `beam vol 20` sets a level only through a linked Sonos, or an audio system (a soundbar or receiver on the HDMI chain) that reports one, with libcec 7.1.1 or newer; `beam vol up` and `beam vol down` work either way. One program at a time can use the adapter, so Kodi, say, has to let it go.
 
@@ -148,7 +148,7 @@ To update: `git pull && ./install.sh`. This rebuilds the Go executable, refreshe
 
 ## Tab completion
 
-Every command completes its subcommands, remote keys, and your TV, speaker and scene names on Tab (`beam -t <Tab>`, `beam tv key <Tab>`), in bash, zsh and fish. `beam tv <Tab>` offers the commands of the TV it would talk to.
+Every command completes its subcommands, remote keys, and your TV, speaker and scene names on Tab (`beam -t <Tab>`, `beam tv key <Tab>`), in bash, zsh and fish. `beam tv <Tab>` offers the commands of the TV it would talk to. `beam help <Tab>` offers every command topic, plus `all` and `config`.
 
 - **fish** finds the files by itself (Homebrew, the AUR package, or `install.sh`).
 - **bash** needs the `bash-completion` package, which most Linux distributions have on. On a Mac, `brew install bash-completion@2` and add the line Homebrew prints to `~/.bash_profile`. Without it, load the file from `~/.bashrc`: `source ~/.local/share/bash-completion/completions/beam` (or `$(brew --prefix)/etc/bash_completion.d/beam` for a Homebrew install).
@@ -163,4 +163,4 @@ Every command completes its subcommands, remote keys, and your TV, speaker and s
 
 ## Coming from `omarchy-tv-remote`
 
-The first `beam` command copies your settings, pairing keys and scenes from `~/.config/media`, `~/.config/lgtv` and `~/.config/samsungtv` into `~/.config/beam` (your TV is named after its kind, e.g. `lg`, and your Sonos `sonos`). The `media` command is now `beam`, and the plugin is `eyad.beam` (`omarchy plugin enable eyad.beam`).
+The `media` command is now `beam`, and the plugin is `eyad.beam` (`omarchy plugin enable eyad.beam`). Beam no longer imports settings, pairing keys or scenes automatically from the directories used before Beam. If you already have the previous plain `~/.config/beam/config`, run `beam settings migrate` once, or use `beam settings migrate --print` for a managed config. Both modes leave the old file untouched. The normal mode creates TOML. With print mode, review the output and install it as a new `config.toml` at `~/.config/beam/config.toml`, or link a new managed file there. Keep the old `config` in its original form as the backup. If you have already converted a linked plain file using ordinary migration, copy the new TOML file into your dotfiles and remove the regular local TOML file before `home-manager switch`. See [Configuration](configuration.md#upgrading-to-v0110). If you only have the earlier omarchy-tv-remote settings, set up your devices using `beam setup`. The converter will be removed in v0.12.0.

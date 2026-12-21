@@ -98,11 +98,21 @@ func ResolveLink(ctx context.Context, url string, encoder *Encoder) (*Link, erro
 	}
 	fail := func(why string) error { return &Error{why, "the link couldn't be played"} }
 	if r.code != 0 {
-		why := "yt-dlp failed"
-		if lines := py.SplitLines(py.Strip(r.err)); len(lines) > 0 {
-			why = lines[len(lines)-1]
+		why := ""
+		for _, line := range py.SplitLines(r.err) {
+			line = py.Strip(line)
+			if strings.HasPrefix(line, "ERROR: ") {
+				why = strings.TrimPrefix(line, "ERROR: ")
+				break
+			}
+			if why == "" && line != "" && !strings.HasPrefix(line, "WARNING:") {
+				why = line
+			}
 		}
-		return nil, fail(py.Head(withoutLinks(strings.ReplaceAll(why, "ERROR: ", "")), 200))
+		if why == "" {
+			why = "yt-dlp failed"
+		}
+		return nil, fail(py.Head(withoutLinks(why), 200))
 	}
 	lines := py.SplitLines(r.out)
 	if len(lines) == 0 {

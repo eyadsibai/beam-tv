@@ -47,7 +47,7 @@ const (
 	market   = "market://launch?id="
 	// A link with a secret in it, which beam must never print
 	tokenLink = "https://example.com/watch?token=s3cr3t-t0ken"
-	config    = "config/beam/config"
+	config    = "config/beam/config.toml"
 	keys      = "config/beam/keys"
 )
 
@@ -174,6 +174,23 @@ func (h *home) line(l line) string {
 	return strings.Join(words, " ")
 }
 
+// table renders the test TV directly as a TOML table.
+func (h *home) table(name string, l line) string {
+	sim := cmpOr(l.sim, h.sim)
+	text := fmt.Sprintf("[tv.%s]\nkind = 'androidtv'\nhost = %s\n", contract.TOMLKey(name), contract.TOMLString(cmpOr(l.host, sim.Host())))
+	if !l.noPorts {
+		s := sim.Simulator.(*atvremote.Sim)
+		text += fmt.Sprintf("api_port = %d\npair_port = %d\n", s.APIPort(), s.PairPort())
+	}
+	if !l.noMAC {
+		text += fmt.Sprintf("mac = %s\n", contract.TOMLString(cmpOr(l.mac, sim.Simulator.(*atvremote.Sim).MAC())))
+	}
+	if l.adb {
+		text += "adb = true\n"
+	}
+	return text
+}
+
 func cmpOr[T comparable](a, b T) T {
 	var zero T
 	if a != zero {
@@ -185,7 +202,7 @@ func cmpOr[T comparable](a, b T) T {
 // tv is the config: one Android TV, living, the current one.
 func (h *home) tv(l line) {
 	h.t.Helper()
-	h.Config("BEAM_TV=living", `BEAM_TV_living="`+h.line(l)+`"`)
+	h.ConfigTOML("default = 'living'\n" + h.table("living", l))
 }
 
 // with is the home with these variables set too, and input with this to read on stdin.

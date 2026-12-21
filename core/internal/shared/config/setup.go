@@ -29,7 +29,7 @@ func NewTV(s *Dict, name, kind, host string) *Dict {
 	if old != nil && (old.Value("host") != host || OtherTV(old, kind)) {
 		link := NewDict()
 		for _, k := range linkFields {
-			if v := old.Value(k); v != "" {
+			if v, present := old.Get(k); present {
 				link.Set(k, v)
 			}
 		}
@@ -95,10 +95,10 @@ func AddSpeaker(name, kind, host string) error {
 
 var castID = regexp.MustCompile(`^[A-Za-z0-9-]{1,64}$`)
 
-// SetCast notes a TV's Google Cast id (cast=).
+// SetCast notes a TV's Google Cast ID (cast field).
 func SetCast(tvName, id string) error {
 	if !castID.MatchString(id) {
-		return fmt.Errorf("cast= takes letters, digits and -, not %q", id)
+		return fmt.Errorf("cast field takes letters, digits and -, not %q", id)
 	}
 	_, err := changeTV(tvName, func(c *change, name string, s *Dict) error {
 		_, all := TVs(s)
@@ -111,8 +111,8 @@ func SetCast(tvName, id string) error {
 			if err != nil {
 				return err
 			}
-			if ParseTV(conf.Value(TVPrefix + name)).Has("cast") { // it would win over the one saved
-				return readOnly("sets cast= for " + name)
+			if conf.Record(TVPrefix + name).Has("cast") { // it would win over the one saved
+				return readOnly("sets the cast field for " + name)
 			}
 		}
 		tv.Set("cast", id)
@@ -133,6 +133,7 @@ type fileBefore struct {
 	path, text string
 	mode       fs.FileMode
 	there      bool
+	toml       bool
 }
 
 type keyBefore struct {
@@ -155,11 +156,14 @@ func Remember(name string) (*Before, error) {
 	b := &Before{name: name}
 	for _, path := range []string{ConfigFile(), LearnedFile()} {
 		f := c.sources[path]
-		b.files = append(b.files, fileBefore{f.path, f.old, f.mode, f.there})
+		b.files = append(b.files, fileBefore{f.path, f.old, f.mode, f.there, f.toml})
 	}
 	// AddTV makes it the current one only when there's none. Otherwise another command did, which
 	// stays, unless the TV is new and goes away again
-	s := merged(ParseSettings(b.files[1].text), ParseSettings(b.files[0].text))
+	s, err := c.settings()
+	if err != nil {
+		return nil, err
+	}
 	b.use = s.Value("BEAM_TV") == "" || !s.Has(TVPrefix+name)
 	b.keys, err = keysOf(name)
 	return b, err
@@ -230,8 +234,12 @@ func (f fileBefore) restore(tv string, use bool) error {
 	if err != nil || text == f.text && exists(f.path) == f.there {
 		return err
 	}
+	if f.toml {
+		return f.restoreTOML(tv, use, text, mode)
+	}
 	if _, why := firstNotPlain(text, map[string]string{}); why != "" {
-		return Unsafe{Path: f.path, Why: "something else changed it meanwhile; take " + TVPrefix + tv + " out yourself", Setting: TVPrefix + tv}
+		label := TVPrefix + tv
+		return Unsafe{Path: f.path, Why: "something else changed it meanwhile; take " + label + " out yourself", Setting: label}
 	}
 	keys := []string{TVPrefix + tv}
 	if use && ParseSettings(text).Value("BEAM_TV") == tv { // else another command has picked one since
@@ -289,4 +297,109 @@ func put(path, text string, mode fs.FileMode) error {
 		return err
 	}
 	return nil
+}
+
+// restoreTOML restores only the TV and default changed by setup. Unrelated
+// edits made during pairing, including comments, remain in their original form.
+func (f fileBefore) restoreTOML(tv string, use bool, text string, mode fs.FileMode) error {
+	previous, err := parseTOML(f.path, f.text)
+	if err != nil {
+		return err
+	}
+	current, err := parseTOML(f.path, text)
+	if err != nil {
+		label := tomlSettingLabel(TVPrefix + tv)
+		return Unsafe{Path: f.path, Why: "something else changed it meanwhile; take " + label + " out yourself", Setting: label}
+	}
+	key := TVPrefix + tv
+	parent := []string{"tv", tv}
+	restoreDefault := use && current.Value("BEAM_TV") == tv
+	// When no unrelated bytes changed, restore the whole original snapshot.
+	// That also restores an owned field's exact spelling, order and comments.
+	strip := func(source string, d *Dict) (string, error) {
+		next, err := checkedTOMLRecord(source, parent, d.Record(key), NewDict(), true)
+		if err == nil && restoreDefault {
+			next, err = editTOMLSetting(next, "BEAM_TV", "", true)
+		}
+		return next, err
+	}
+	oldOther, oldErr := strip(f.text, previous)
+	newOther, newErr := strip(text, current)
+	if oldErr == nil && newErr == nil && oldOther == newOther {
+		if !f.there {
+			return os.Remove(f.path)
+		}
+		return put(f.path, f.text, f.mode)
+	}
+	restored, err := checkedTOMLRecord(text, parent, current.Record(key), previous.Record(key), !previous.Has(key))
+	if err != nil {
+		return err
+	}
+	// For a contiguous named table with unchanged comments, restore its
+	// original bytes even if another command changed a different table.
+	if previous.Has(key) && current.Has(key) {
+		if oldStart, oldEnd, ok := tomlRecordBlock(f.text, parent); ok {
+			if newStart, newEnd, ok := tomlRecordBlock(text, parent); ok {
+				oldBlock, newBlock := f.text[oldStart:oldEnd], text[newStart:newEnd]
+				oldComments, e1 := checkedTOMLRecord(oldBlock, parent, previous.Record(key), NewDict(), true)
+				newComments, e2 := checkedTOMLRecord(newBlock, parent, current.Record(key), NewDict(), true)
+				if e1 == nil && e2 == nil && oldComments == newComments {
+					restored = text[:newStart] + oldBlock + text[newEnd:]
+				}
+			}
+		}
+	}
+	if restoreDefault {
+		restored, err = editTOMLSetting(restored, "BEAM_TV", previous.Value("BEAM_TV"), !previous.Has("BEAM_TV"))
+		if err != nil {
+			return err
+		}
+	}
+	if _, err := parseTOML(f.path, restored); err != nil {
+		return err
+	}
+	if restored == f.text || strings.TrimSpace(restored) == "" && !f.there {
+		if !f.there {
+			return os.Remove(f.path)
+		}
+		return put(f.path, f.text, f.mode)
+	}
+	return put(f.path, restored, mode)
+}
+
+// tomlRecordBlock locates a contiguous record beginning at its own table
+// header. Dotted, inline and interleaved table forms use the field editor.
+func tomlRecordBlock(text string, parent []string) (int, int, bool) {
+	idx, err := indexTOML(text)
+	if err != nil {
+		return 0, 0, false
+	}
+	start, end := -1, 0
+	ended := false
+	for _, x := range idx {
+		owned := len(x.path) >= len(parent) && slices.Equal(x.path[:len(parent)], parent)
+		if start < 0 {
+			if !owned {
+				continue
+			}
+			if !x.header || !slices.Equal(x.path, parent) {
+				return 0, 0, false
+			}
+			start, end = x.start, x.end
+			continue
+		}
+		if !owned {
+			ended = true
+			continue
+		}
+		if ended {
+			return 0, 0, false
+		}
+		if x.header {
+			end = x.end
+		} else {
+			end = lineEnd(text, x.end)
+		}
+	}
+	return start, end, start >= 0
 }

@@ -109,7 +109,7 @@ func (b *beam) web(ctx context.Context, tv string, args []string) int {
 		if v := os.Getenv("BEAM_WEB_PORT"); v != "" {
 			var err error
 			if o.port, err = port(v); err != nil {
-				return b.die("BEAM_WEB_PORT in the config: " + err.Error())
+				return b.die("web.port (or BEAM_WEB_PORT): " + err.Error())
 			}
 		}
 	}

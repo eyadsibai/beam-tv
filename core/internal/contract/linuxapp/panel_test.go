@@ -57,7 +57,7 @@ func TestPanelCapabilityStampTracksExecutableAndSuccess(t *testing.T) {
 	// Capability is independent of the desktop platform: the stand-in answers
 	// help and --check, with no possibility of a terminal remote or device call.
 	h.Stub("beam", `case "$*" in
-  "--help") echo 'usage: beam remote --window --check' ;;
+  "help all") echo 'usage: beam remote --window --check' ;;
   "remote --window --check") echo 'the remote window opens' ;;
   *) exit 99 ;;
 esac`)
@@ -108,7 +108,7 @@ esac`)
 
 func TestPanelRejectsOldBeamWithoutAsking(t *testing.T) {
 	h := contract.New(t)
-	h.Stub("beam", `if [ "$1" = --help ]; then echo 'usage: beam remote   a remote in this terminal'; else echo called > "$HOME/asked"; exit 1; fi`)
+	h.Stub("beam", `if [ "$1" = help ]; then echo 'usage: beam remote   a remote in this terminal'; else echo called > "$HOME/asked"; exit 1; fi`)
 	h.Run("sh", "-c", panelCheck(t), "sh", "").WantMatch(3, `stamp [^\n]+\n`, "")
 	if _, err := os.Stat(h.Path("asked")); !os.IsNotExist(err) {
 		t.Errorf("an older beam was asked to open the window: %v", err)

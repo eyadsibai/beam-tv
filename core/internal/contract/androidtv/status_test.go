@@ -28,7 +28,7 @@ func TestStatus(t *testing.T) {
 func TestStatus_WithASpeaker(t *testing.T) {
 	// Its line comes after the TV's (nothing answers at its address); beam tv status is the TV's alone
 	h := newTV(t)
-	h.Config("BEAM_TV=living", `BEAM_TV_living="`+h.line(line{})+` speaker=den"`, `BEAM_SPEAKER_den="heos 127.0.0.1 port=1"`)
+	h.ConfigTOML("default = 'living'\n" + h.table("living", line{}) + "speaker = 'den'\n[speaker.den]\nkind = 'heos'\nhost = '127.0.0.1'\nport = 1\n")
 	h.Beam("status").Want(0, status+"heos:    volume ?\n", "")
 	h.Beam("tv", "status").Want(0, status, "")
 }

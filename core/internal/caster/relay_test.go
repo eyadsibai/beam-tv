@@ -75,7 +75,7 @@ func relaying(t *testing.T, m Media, page string) (path string, get func(method,
 
 func relayServer(t *testing.T, page *Page, media ...Media) (s *Server, get func(method, path string, headers ...string) *httptest.ResponseRecorder, lines func() string) {
 	t.Helper()
-	return relayServerWithPorts(t, func() int { return freePort(t) }, page, media...)
+	return relayServerWithPorts(t, func() int { return 0 }, page, media...)
 }
 
 func relayServerWithPorts(t *testing.T, nextPort func() int, page *Page, media ...Media) (s *Server, get func(method, path string, headers ...string) *httptest.ResponseRecorder, lines func() string) {
@@ -93,7 +93,7 @@ func relayServerWithPorts(t *testing.T, nextPort func() int, page *Page, media .
 		t.Fatal(err)
 	}
 	t.Cleanup(s.ForgetRelays)
-	here := "http://127.0.0.1:" + strconv.Itoa(s.Port)
+	here := "http://127.0.0.1:" + strconv.Itoa(s.port())
 	get = func(method, path string, headers ...string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, strings.TrimPrefix(path, here), nil)
 		r.Host, r.RemoteAddr = strings.TrimPrefix(here, "http://"), "127.0.0.1:5"
@@ -132,7 +132,7 @@ func TestRelayFixtureRetriesLostPort(t *testing.T) {
 					if calls == 1 {
 						return taken
 					}
-					candidate = freePort(t)
+					candidate = candidatePort(t)
 					return candidate
 				}, nil, m)
 				if calls < 2 || s.Port != candidate || len(s.relays) != 1 {
@@ -346,7 +346,7 @@ func TestWhoseHeadersGoWhere(t *testing.T) {
 		"https://pic.example/v": answer(302, "", "Location", "https://snd.example/x"), "https://snd.example/x": answer(200, "v"),
 		"https://snd.example/a": answer(302, "", "Location", "https://pic.example/x"), "https://pic.example/x": answer(200, "a"),
 	})
-	s := &Server{Port: freePort(t)}
+	s := &Server{}
 	defer s.ForgetRelays()
 	at, err := s.Relay([]Media{{URL: "https://pic.example/v", Headers: headers("Cookie", "PIC")}, {URL: "https://snd.example/a", Headers: headers("Cookie", "SND")}}, &Page{URL: "https://page.example/"})
 	if err != nil {
@@ -441,7 +441,7 @@ func TestAHeaderHeldBackIsLoggedByName(t *testing.T) {
 
 func TestTheRelaysDoor(t *testing.T) {
 	onWeb(t, map[string]func(*http.Request) *http.Response{"https://m.example/v.mp4": answer(200, "video", "Access-Control-Allow-Origin", "*")})
-	s := &Server{Port: freePort(t)}
+	s := &Server{}
 	at, err := s.Relay([]Media{{URL: "https://m.example/v.mp4"}}, &Page{URL: "https://m.example/w"})
 	if err != nil {
 		t.Fatal(err)
@@ -496,7 +496,7 @@ func TestTheRelaysDoor(t *testing.T) {
 }
 
 func TestTheRelayForgetsTheOldestLinks(t *testing.T) {
-	s := &Server{Port: freePort(t)}
+	s := &Server{}
 	defer s.ForgetRelays()
 	for i := range relaysKept + 2 {
 		if _, err := s.Relay([]Media{{URL: "https://m.example/" + strconv.Itoa(i)}}, nil); err != nil {
@@ -612,7 +612,7 @@ func TestAServerThatFails(t *testing.T) {
 // What the server didn't say, the relay doesn't make up: ffmpeg looks for itself.
 func TestNoTypeIsMadeUp(t *testing.T) {
 	onWeb(t, map[string]func(*http.Request) *http.Response{"https://m.example/v": answer(200, "<html>", "Content-Length", "6")})
-	s := &Server{Port: freePort(t)}
+	s := &Server{}
 	defer s.ForgetRelays()
 	at, err := s.Relay([]Media{{URL: "https://m.example/v"}}, nil)
 	if err != nil {
@@ -827,7 +827,7 @@ func TestTheRequestEndsWithFFmpegs(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
-	s := &Server{Port: freePort(t)}
+	s := &Server{}
 	defer s.ForgetRelays()
 	at, err := s.Relay([]Media{{URL: srv.URL + "/v.mp4"}}, visit(context.Background(), srv.URL))
 	if err != nil {

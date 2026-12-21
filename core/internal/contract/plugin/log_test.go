@@ -25,6 +25,7 @@ import (
 func TestLog_EveryProcessLogsHowItFailed(t *testing.T) {
 	exited := regexp.MustCompile(`(?m)^\s*onExited: (.*)`)
 	logged := regexp.MustCompile(`logFailure\((command|\["beam"[^]]*\]), code`)
+	checked := 0
 	for _, folder := range folders() {
 		for _, path := range folder.matchingFiles(t, "*.qml") {
 			text := read(t, path)
@@ -33,12 +34,17 @@ func TestLog_EveryProcessLogsHowItFailed(t *testing.T) {
 				if strings.Contains(line, "primed = false") || strings.Contains(line, "never logged itself") || strings.Contains(line, "not a failure") {
 					continue
 				}
+				checked++
 				handler := []rune(text[at[0]:])
 				if !logged.MatchString(string(handler[:min(len(handler), 400)])) {
 					t.Errorf("%s/%s at %d: process exit does not log failure", folder.name, filepath.Base(path), at[0])
 				}
 			}
 		}
+	}
+	// With no handler left to look at, this would pass with nothing checked
+	if checked == 0 {
+		t.Fatal("no onExited handler found to check")
 	}
 }
 
@@ -102,9 +108,7 @@ func ownedLogProcess(pid, group int, home string) bool {
 
 func TestLog_ABlockedLogNeverPilesUpProcesses(t *testing.T) {
 	qs, err := exec.LookPath("qs")
-	if err != nil {
-		t.Skip("needs Quickshell")
-	}
+	needQML(t, err == nil, "needs Quickshell")
 	for _, folder := range folders() {
 		t.Run(folder.name, func(t *testing.T) {
 			checkBlockedLog(t, qs, folder.qml(t, "Service"))

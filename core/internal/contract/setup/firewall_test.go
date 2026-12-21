@@ -28,7 +28,7 @@ const (
 func newFirewall(t *testing.T) *home {
 	t.Helper()
 	h := newHome(t)
-	h.write("BEAM_TV_box=\"dlna 192.0.2.9\"\nBEAM_TV_desk=\"cec auto\"\nBEAM_TV=box\n")
+	h.write("default = 'box'\n[tv.box]\nkind = 'dlna'\nhost = '192.0.2.9'\n[tv.desk]\nkind = 'cec'\nhost = 'auto'\n")
 	return h
 }
 
@@ -69,6 +69,19 @@ func TestFirewall_LettingTheTVInAndOut(t *testing.T) {
 	h.firewall(fw, 0, "the firewall already allows everything from 192.0.2.9\n", asksFor())
 }
 
+// DLNA_PORT=0 has the caster take any free port as it starts casting, which no rule can
+// follow: beam firewall says so before sudo asks for a password (#625).
+func TestFirewall_APortChosenEachTime(t *testing.T) {
+	h := newFirewall(t)
+	refused := "beam: DLNA_PORT=0 has the caster take any free port as it starts casting, which a firewall rule can't follow: set DLNA_PORT to a port of its own (8765 by default) first\n"
+	h.ufw("", false)
+	h.with("DLNA_PORT=0").firewall([]string{"firewall"}, 1, "", refused)
+	h.ufw(rule, false)
+	h.with("DLNA_PORT=0").firewall([]string{"firewall", "remove"}, 1, "", refused)
+	h.Stub("systemctl", "exit 3")
+	h.with("DLNA_PORT=0").firewall([]string{"firewall"}, 0, "ufw isn't running, so nothing is blocked.\n", "")
+}
+
 func TestFirewall_AnotherTVsRuleIsntThisOnes(t *testing.T) {
 	h := newFirewall(t)
 	h.ufw(strings.Replace(rule, "192.0.2.9 ", "192.0.2.99 ", 1), false)
@@ -90,7 +103,7 @@ func TestFirewall_AnIPv6Address(t *testing.T) {
 	// Only from a config written by hand: ufw keeps these rules in a file of their own. A
 	// link-local one, which is the lab's
 	h := newFirewall(t)
-	h.write("BEAM_TV_box=\"dlna fe80::9\"\nBEAM_TV=box\n")
+	h.write("default = 'box'\n[tv.box]\nkind = 'dlna'\nhost = 'fe80::9'\n")
 	v6 := strings.NewReplacer("192.0.2.9", "fe80::9", "0.0.0.0/0", "::/0", "user.rules", "user6.rules").Replace
 	fw := []string{"firewall"}
 	h.ufw("", true)
@@ -151,7 +164,7 @@ func newLGHome(t *testing.T) *lgHome {
 	})
 	h.host = h.sim.Host()
 	h.home = h.with("no_proxy="+h.host, "NO_PROXY="+h.host)
-	h.write("BEAM_TV=living\nBEAM_TV_living=\"lg " + h.host + "\"\n")
+	h.write("default = 'living'\n[tv.living]\nkind = 'lg'\nhost = '" + h.host + "'\n")
 	if r := h.Beam("tv", "status"); r.Code != 0 { // pairs
 		t.Fatalf("beam tv status: exit %d, stderr %q", r.Code, r.Err)
 	}
@@ -169,7 +182,7 @@ func TestOnThisComputer_AFirstTVAndASecondRunThatsStopped(t *testing.T) {
 		t.Fatalf("exit %d; the terminal shows %q, stderr %q", r.Code, r.Out, r.Err)
 	}
 	conf, key := h.conf(), keys+"/den_tv.lg-client-key"
-	if !regexp.MustCompile(`\ABEAM_TV_den_tv='lg ` + regexp.QuoteMeta(h.host) + `( mac=[0-9a-f:]+)?'\nBEAM_TV=den_tv\n\z`).MatchString(conf) {
+	if !regexp.MustCompile(`\Adefault = 'den_tv'\n\[tv\.den_tv\]\nkind = 'lg'\nhost = '` + regexp.QuoteMeta(h.host) + `'\n(mac = '[0-9a-f:]+'\n)?\z`).MatchString(conf) {
 		t.Errorf("the config is %q", conf)
 	}
 	was := h.read(key)
@@ -186,7 +199,7 @@ func TestOnThisComputer_ASecondCtrlC(t *testing.T) {
 	// A TV that doesn't answer: the settings are back before anything ends setup
 	h := newLGHome(t)
 	h.forget()
-	for _, old := range []string{"", "BEAM_TV=box\nBEAM_TV_box='dlna 127.250.250.250'\n"} {
+	for _, old := range []string{"", "default = 'box'\n[tv.box]\nkind = 'dlna'\nhost = '127.250.250.250'\n"} {
 		for _, twice := range []struct {
 			answer contract.Answer
 			code   int
@@ -270,10 +283,10 @@ func TestWaitTV_ATVWithNoAddress(t *testing.T) {
 	// It can't come up, so there's nothing to wait for
 	h := newLGHome(t)
 	for _, kind := range []string{"samsung", "androidtv", "chromecast", "dlna"} {
-		h.write("BEAM_TV=den\nBEAM_TV_den=\"" + kind + "\"\n")
-		must(t, removeFile(h.Path(logFile))) // its line, "set BEAM_TV_HOST=<ip>", would be a host to the seal
+		h.write("default = 'den'\n[tv.den]\nkind = '" + kind + "'\n")
+		must(t, removeFile(h.Path(logFile)))
 		start := time.Now()
-		h.Beam("wait-tv").Want(1, "", "beam: set BEAM_TV_HOST=<ip> in "+h.Path(config)+" (or run: beam setup)\n")
+		h.Beam("wait-tv").Want(1, "", "beam: set the TV's host in "+h.Path(config)+" (or run: beam setup)\n")
 		if took := time.Since(start); took >= 5*time.Second {
 			t.Errorf("%s: it took %v", kind, took)
 		}

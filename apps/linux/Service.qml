@@ -4,9 +4,9 @@ import Quickshell.Io
 import qs.Beam
 
 // State and actions for the remote and the caster. Everything goes through the
-// `beam` command, so the app follows BEAM_TV and the speaker in ~/.config/beam/config
-// like the terminal does. The Omarchy bar plugin keeps its own, smaller Service for
-// its panel (power, volume, the screen and the sleep timer).
+// `beam` command, so the app follows the default TV and the speaker in
+// ~/.config/beam/config.toml like the terminal does. The Omarchy bar plugin keeps its own,
+// smaller Service for its panel (power, volume, the screen and the sleep timer).
 Item {
   id: root
 
@@ -25,6 +25,9 @@ Item {
   property string actionStatus: ""
   // The `beam` command didn't start (beam runs this app, so only a broken install).
   property bool missingCli: false
+  // The settings need converting (beam exits 78): the background work waits until a status
+  // succeeds again, and the pollers back off.
+  property bool migrationPending: false
   // No TV has been set up yet (`beam setup` never ran).
   readonly property bool needsSetup: loaded && setup.configured === false
   property var setup: ({})
@@ -104,7 +107,7 @@ Item {
     statusProcess.running = true
   }
 
-  // The app buttons: your favourites (BEAM_APPS) the current TV can open, from `beam apps
+  // The app buttons: your favourites (apps in config.toml) the current TV can open, from `beam apps
   // --json`. Asked again when the TV changes, when the remote opens, and while the panel
   // or remote is open (fastPolling), when the TV answers after a list made without it or
   // at most once a minute (beam keeps the TV's own list for 10 minutes).
@@ -113,7 +116,7 @@ Item {
   property bool _appsChecked: false
   property double _appsAt: 0
   property bool _appsMadeReachable: false   // the TV answered when the list was made
-  property bool _appsForcePending: false    // asked for while one ran (BEAM_APPS may have changed)
+  property bool _appsForcePending: false    // asked for while one ran (apps in config.toml may have changed)
   readonly property var appButtons: apps.filter(function(a) { return a.available === true && a.id })
   readonly property string _appsKey: String(tv.id || "") + "/" + String(tv.backend || "")
   function refreshApps(force) {
@@ -132,12 +135,27 @@ Item {
     appsProcess.running = true
   }
 
+  // Migration requires user action; ordinary status errors retain the polling cadence.
+  // Display localized messages without copying private stderr.
+  function statusFailure(code) {
+    if (code === 78) {
+      migrationPending = true
+      missedPolls = Math.min(missedPolls + 1, 5)
+    }
+    lastError = code === 78 ? strings.t("service.migrationRequired") : strings.t("service.statusFailed")
+  }
+
   function applyStatus(text) {
     var parsed
     try { parsed = JSON.parse(text) } catch (e) {
       lastError = strings.t("service.statusUnreadable")
       log("ERROR", "beam status --json: an answer that isn't JSON (" + e + ")")
       return
+    }
+    // A successful status means the active settings are usable again.
+    if (migrationPending) {
+      migrationPending = false
+      if (watchCast) castWatchRestart.restart()
     }
     tv = parsed.tv || {}
     setup = parsed.setup || {}
@@ -249,16 +267,16 @@ Item {
   // a word of a search) is "…"
   readonly property var knownWords: [
     "--all", "--audio", "--extend", "--help", "--json", "--library", "--mirror", "--mode",
-    "--no-audio", "--pos", "--scale", "--stdin", "-f", "-h", "-n", "adapters", "adb", "add", "app", "apps",
+    "--no-audio", "--pos", "--scale", "--stdin", "--version", "-f", "-h", "-n", "adapters", "adb", "add", "app", "apps",
     "audio", "cast", "clear", "close", "daemon", "devmode", "discover", "doctor", "extend",
     "fetch", "ff", "find", "firewall", "foreground", "forget", "gridtype", "gui", "headless",
     "help", "host", "input", "install", "jump", "key", "library", "link", "list", "log", "logs",
     "mcp", "menu", "mirror", "moonlight", "move", "mpris", "mute", "next", "notify", "off",
     "on", "open", "pair", "pause", "peek", "pipe", "play", "playback", "playing", "prev",
     "quit", "recent", "relative_volume", "remote", "remove", "renew", "restart", "resume",
-    "resync", "rew", "scenes", "screen", "search", "seek", "set", "setup", "shot", "sonos",
+    "resync", "rew", "scenes", "screen", "search", "seek", "set", "setup", "settings", "shot", "sonos",
     "speakers", "status", "stop", "thumbs", "toggle", "tv", "tvs", "type", "unmute", "use",
-    "videos", "vol", "volume", "wait-tv", "watch", "web", "youtube", "ytsearch"
+    "version", "videos", "vol", "volume", "wait-tv", "watch", "web", "youtube", "ytsearch"
   ]
   function commandWords(command) {
     var args = command || [], words = [String(args[0] || "").replace(/^.*\//, "")]
@@ -417,8 +435,8 @@ Item {
   property int missedPolls: 0
   // Every refreshIntervalSec while something answers; while nothing does (the TV is
   // unplugged, or this laptop is away from home), twice as long after each miss, up
-  // to 5 minutes. With fastPolling (always, in this app) every 5s regardless.
-  readonly property int pollIntervalSec: fastPolling ? 5
+  // to 5 minutes. With fastPolling (always, in this app) every 5s, unless conversion is needed.
+  readonly property int pollIntervalSec: fastPolling && !migrationPending ? 5
       : Math.min(Math.max(refreshIntervalSec, 300), refreshIntervalSec * Math.pow(2, missedPolls))
 
   Timer {
@@ -460,7 +478,7 @@ Item {
   Process {
     id: castWatch
     command: ["cast", "watch"]
-    running: root.watchCast
+    running: root.watchCast && !root.migrationPending
     stdout: SplitParser {
       onRead: function(line) {
         try { root.cs = JSON.parse(line) } catch (e) {}
@@ -474,12 +492,18 @@ Item {
     onStarted: startedAt = Date.now()
     onExited: function(code) {
       if (code !== 0) root.logFailure(command, code, "")
+      if (code === 78) {
+        root.migrationPending = true
+        castWatchRestart.stop()
+        return
+      }
+      if (root.migrationPending) return
       castWatchRestart.interval = code !== 0 && Date.now() - startedAt < 10000
         ? Math.min(castWatchRestart.interval * 2, 60000) : 2000
       if (root.watchCast) castWatchRestart.restart()
     }
   }
-  Timer { id: castWatchRestart; interval: 2000; onTriggered: castWatch.running = Qt.binding(function() { return root.watchCast }) }
+  Timer { id: castWatchRestart; interval: 2000; onTriggered: castWatch.running = Qt.binding(function() { return root.watchCast && !root.migrationPending }) }
 
   // One castInput command: it writes its input, closes stdin and goes once it has exited,
   // or once it has failed to start (cast missing), which never emits exited.
@@ -542,6 +566,7 @@ Item {
     property bool exited: false
     command: ["beam", "status", "--json"]
     stdout: StdioCollector { id: statusOut; waitForEnd: true }
+    stderr: StdioCollector { waitForEnd: true }
     onRunningChanged: {
       if (running) exited = false
       // A command that isn't on PATH never starts, so it never emits onExited.
@@ -554,7 +579,7 @@ Item {
       exited = true
       root.missingCli = false
       if (code === 0) root.applyStatus(statusOut.text)
-      else root.lastError = strings.t("service.statusFailed")
+      else root.statusFailure(code)
     }
   }
 

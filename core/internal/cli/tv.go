@@ -180,7 +180,10 @@ func parseDLNA(args []string) (op, []string) {
 // tvStatusOnly is beam tv status: the TV's lines only (no sleep timer), exit 1 when it
 // didn't answer them all, as lgtv status.
 func (c *command) tvStatusOnly(ctx context.Context) int {
-	if _, ok := c.tvStatus(ctx, c.stdout, c.stderr); !ok {
+	if _, err := c.tvStatusResult(ctx, c.stdout, c.stderr); err != nil {
+		if c.kind == "dlna" {
+			c.report(c.stderr, "status", err, true)
+		}
 		return 1
 	}
 	return 0
@@ -462,13 +465,37 @@ func (c *command) tvUnknown(args []string) int {
 }
 
 func (c *command) tvHelp() int {
-	h := c.voice().help
-	if h == "" {
-		h = tvHelpText
-	}
-	io.WriteString(c.stdout, h)
+	io.WriteString(c.stdout, tvHelpForKind(c.kind))
 	return 0
 }
+
+func tvHelpForKind(kind string) string {
+	if h := voiceOf(kind).help; h != "" {
+		return h
+	}
+	return tvHelpText
+}
+
+const dlnaHelp = `beam tv — a TV set up for DLNA casting.
+
+  beam tv status               player state and volume
+  beam tv host                 the TV's address
+  beam tv vol [N]              show or set the volume (alias: volume)
+  beam tv mute | unmute        mute or unmute
+  beam tv cast <file|dir|url>...  play videos (see: beam cast --help)
+`
+
+const chromecastHelp = `beam tv — a Google Cast device.
+
+  beam tv status               the app on it and its volume
+  beam tv host                 the TV's address
+  beam tv on                   check that it answers
+  beam tv vol [N|up|down]      show or set the volume (alias: volume)
+  beam tv mute | unmute        mute or unmute
+  beam tv play | pause | stop  control playback
+  beam tv youtube <url|id>     play a YouTube video
+  beam tv cast <file|dir|url>...  play videos (see: beam cast --help)
+`
 
 // samsungHelp is samsungtv --help, with beam tv's name for each command.
 const samsungHelp = `beam tv — the TV's own commands, whatever speaker is linked (beam tv vol is the

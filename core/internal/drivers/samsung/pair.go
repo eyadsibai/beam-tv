@@ -107,7 +107,7 @@ func (d *Driver) pairAt(ctx context.Context, addr string, out io.Writer) (string
 }
 
 // stillPicks is what to add when name, just adopted, isn't the current TV after all: a
-// read-only config's own BEAM_TV wins over what Beam saves beside it. "" when it is.
+// read-only config's own default wins over what Beam saves beside it. "" when it is.
 func stillPicks(name string) string {
 	conf, err := config.ReadSettings(config.ConfigFile())
 	if err != nil {
@@ -117,7 +117,7 @@ func stillPicks(name string) string {
 	if was == "" || was == name {
 		return ""
 	}
-	return fmt.Sprintf("\nyour config (%s) is read-only and still picks %s: set BEAM_TV=%s there, or name the TV (beam -t %s ...)",
+	return fmt.Sprintf("\nyour config (%s) is read-only and still picks %s: set default = %q in that file, or name the TV (beam -t %s ...)",
 		config.ConfigFile(), was, name, name)
 }
 

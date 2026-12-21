@@ -69,8 +69,7 @@ func TestInTheLog_ARefusalSaysWhyWithoutTheWordGiven(t *testing.T) {
 func TestCompletions_TheConfigIsntRun(t *testing.T) {
 	h := newHome(t)
 	ran := h.Path("ran")
-	h.write(`touch "`+ran+`"`+"\n"+`echo "* fake  lg"`+"\nBEAM_TV=den\n"+`BEAM_TV_den="lg 127.0.0.20"`+"\n"+
-		`BEAM_TV_kit="samsung 127.0.0.21"`+"\nBEAM_SONOS_arc=127.0.0.40\nread -r answer\n", nil)
+	h.write("default = 'den'\n# touch "+ran+"\n[tv.den]\nkind = 'lg'\nhost = '127.0.0.20'\n[tv.kit]\nkind = 'samsung'\nhost = '127.0.0.21'\n[speaker.arc]\nkind = 'sonos'\nhost = '127.0.0.40'\n[environment]\nACTION = 'touch "+ran+"'\n", nil)
 	h.Beam("--complete", "tvs").Want(0, "* den            lg         127.0.0.20\n  kit            samsung    127.0.0.21\n", "")
 	h.Beam("-t", "ki", "--complete", "tvs").WantMatch(0, `  den .*\n\* kit .*\n`, "")
 	h.Beam("-t", "gone", "--complete", "tvs").WantMatch(0, `  den .*\n  kit .*\n`, "")

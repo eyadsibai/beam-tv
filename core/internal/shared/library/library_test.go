@@ -38,6 +38,7 @@ func TestMain(m *testing.M) { // a scratch home: never the user's libraries
 		os.Unsetenv(k)
 		os.Unsetenv(strings.ToUpper(k))
 	}
+	os.Setenv("BEAM_NO_DISCOVERY", "1")
 	code := m.Run()
 	os.RemoveAll(dir)
 	os.Exit(code)
@@ -47,6 +48,8 @@ func TestMain(m *testing.M) { // a scratch home: never the user's libraries
 func home(t *testing.T, libs ...Library) {
 	t.Helper()
 	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	t.Setenv("BEAM_NO_DISCOVERY", "1")
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(dir, "config"))
 	t.Setenv("XDG_STATE_HOME", filepath.Join(dir, "state"))
 	t.Setenv("XDG_CACHE_HOME", filepath.Join(dir, "cache"))
@@ -484,6 +487,14 @@ func TestParseSrc(t *testing.T) {
 		}
 	}
 	home(t, one, two)
+	// With two, library: still names the one called library when no other name follows it, and
+	// gives way to the name that does
+	for _, k := range []struct{ src, want string }{{"library:32", "library:library:32"}, {"library:library:32", "library:library:32"},
+		{"library:films:m1", "library:films:m1"}, {"films:m1", "library:films:m1"}} {
+		if l, id, err := ParseSrc(k.src); err != nil || l.Src(id) != k.want {
+			t.Errorf("%s with two libraries: %s %v", k.src, l.Src(id), err)
+		}
+	}
 	for _, k := range []struct{ src, err string }{
 		{"32", "which library? --library NAME (library, films)"},
 		{"films:../x", "not a library item: 'films:../x' (see: beam library search)"},
@@ -650,7 +661,8 @@ func TestAServersIdStaysOneWord(t *testing.T) {
 
 func TestCheckURL(t *testing.T) {
 	for given, want := range map[string]string{" http://h:8096/ ": "http://h:8096", "HTTPS://h/jelly/": "https://h/jelly",
-		"http://h/my films": "", "http://h/a\u00a0b": "", "http://h\n:80": "", "http://h/\x1b[1m": "", "http://[::1]:80": "http://[::1]:80"} {
+		"http://h/my films": "", "http://h/a\u00a0b": "", "http://h\n:80": "", "http://h/\x1b[1m": "", "http://[::1]:80": "http://[::1]:80",
+		"http://[::1": "", "http://[::1:80": ""} {
 		if got, err := CheckURL(given); got != want || (err == nil) != (want != "") {
 			t.Errorf("%q: %q %v", given, got, err)
 		}
@@ -760,12 +772,19 @@ func TestPlexsSeason(t *testing.T) {
 	ep := func(n int) string {
 		return fmt.Sprintf(`{"ratingKey": "3%d", "type": "episode", "parentRatingKey": "20", "grandparentTitle": "Show", "title": "Ep", "parentIndex": 1, "index": %d}`, n, n)
 	}
+	film := func(n int) string {
+		return fmt.Sprintf(`{"ratingKey": "%d", "type": "movie", "parentRatingKey": "21", "title": "Film", "year": 2021}`, n)
+	}
 	url, _ := serve(t, func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/library/metadata/32":
 			fmt.Fprintf(w, `{"MediaContainer": {"Metadata": [%s]}}`, ep(2))
 		case "/library/metadata/20/children":
 			fmt.Fprintf(w, `{"MediaContainer": {"Metadata": [%s, %s, %s]}}`, ep(1), ep(2), ep(3))
+		case "/library/metadata/100": // a movie that names a parent all the same, one with more in it
+			io.WriteString(w, `{"MediaContainer": {"Metadata": [`+film(100)+`]}}`)
+		case "/library/metadata/21/children":
+			io.WriteString(w, `{"MediaContainer": {"Metadata": [`+film(100)+`, `+film(101)+`]}}`)
 		default:
 			w.WriteHeader(404)
 		}
@@ -774,6 +793,9 @@ func TestPlexsSeason(t *testing.T) {
 	got, err := Describe(context.Background(), []string{"px:32"}, true)
 	if want := []Titled{{"library:px:32", "Show · S1E2 · Ep"}, {"library:px:33", "Show · S1E3 · Ep"}}; err != nil || !reflect.DeepEqual(got, want) {
 		t.Errorf("%v %v", got, err)
+	}
+	if got, err := Describe(context.Background(), []string{"px:100"}, true); err != nil || !reflect.DeepEqual(got, []Titled{{"library:px:100", "Film (2021)"}}) {
+		t.Errorf("a movie isn't just itself: %v %v", got, err)
 	}
 	if _, err := Play(context.Background(), "px:9"); err == nil || err.Error() != "px has no item 9" { // Plex's 404
 		t.Errorf("%v", err)

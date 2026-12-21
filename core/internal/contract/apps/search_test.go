@@ -28,14 +28,14 @@ const (
 )
 
 // tvsOfEveryKind are a home's TVs, one of each kind, none of which answers.
-var tvsOfEveryKind = append([]string{`BEAM_TV_living="lg ` + lgOff + `"`, `BEAM_TV_sam="samsung ` + samsungOff + `"`}, others...)
+var tvsOfEveryKind = append([]string{"[tv.living]\nkind = 'lg'\nhost = '" + lgOff + "'", "[tv.sam]\nkind = 'samsung'\nhost = '" + samsungOff + "'"}, others...)
 
 // searcher is a home with every kind of TV and a yt-dlp that notes what it got, then says
 // what answer says (one video, by default).
 func searcher(t *testing.T, answer string) *contract.Home {
 	t.Helper()
 	h := contract.New(t)
-	h.Config(append([]string{"BEAM_TV=sam"}, tvsOfEveryKind...)...)
+	h.ConfigTOML(strings.Join(append([]string{"default = 'sam'"}, tvsOfEveryKind...), "\n") + "\n")
 	if answer == "" {
 		answer = `echo '{"entries": [{"id": "aaaaaaaaaaa", "title": "Rain", "channel": "C", "duration": 60}, {"title": "no id"}]}'`
 	}
@@ -95,7 +95,7 @@ func TestSearch_OneLineInTheLog(t *testing.T) {
 func TestSearch_ListedWithNoTV(t *testing.T) {
 	t.Parallel()
 	h := searcher(t, "")
-	os.Remove(h.Path("config/beam/config"))
+	must(t, os.Remove(h.Path("config/beam/config.toml")))
 	h.Beam("youtube", "search", "rain").Want(0, found, "")
 	if _, in := ytGot(t, h); in != "ytsearch15:rain\n" {
 		t.Errorf("yt-dlp's stdin %q", in)
@@ -106,7 +106,7 @@ func TestSearch_DownloaderUsesTheConfiguredEnvironment(t *testing.T) {
 	t.Parallel()
 	h := searcher(t, `test "$http_proxy" = http://127.0.0.2:54321 || { echo "configured proxy absent" >&2; exit 1; }
 echo '{"entries": [{"id": "aaaaaaaaaaa", "title": "Rain", "channel": "C", "duration": 60}]}'`)
-	h.Config("http_proxy=http://127.0.0.2:54321")
+	h.ConfigTOML("[environment]\nhttp_proxy = 'http://127.0.0.2:54321'\n")
 	h.Beam("youtube", "search", "rain").Want(0, found, "")
 }
 

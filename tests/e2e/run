@@ -140,7 +140,7 @@ run_suite() {
   local -a child_env=(env
     -u BEAM_E2E_REAL -u BEAM_E2E_HOST -u BEAM_E2E_SPEAKER -u BEAM_E2E_WOL -u BEAM_E2E_NETNS
     -u BEAM_E2E_GENERIC -u BEAM_E2E_SCREENSHOT -u BEAM_E2E_PUBLIC_YOUTUBE -u BEAM_E2E_DEVMODE -u BEAM_E2E_SKIP_DEVMODE
-    -u BEAM_E2E_REAL_TEST_SIM -u BEAM_E2E_LATE_BOOT -u BEAM_E2E_SOCO_CLI -u BEAM_TEST_ONE_LOOPBACK -u BEAM_SIM_DIR
+    -u BEAM_E2E_REAL_TEST_SIM -u BEAM_E2E_LATE_BOOT -u BEAM_E2E_RUN -u BEAM_E2E_4K -u BEAM_E2E_SOCO_CLI -u BEAM_TEST_ONE_LOOPBACK -u BEAM_SIM_DIR
     "BEAM_BIN=$tmp/native/beam" BEAM_E2E_SIM=1 BEAM_CONTRACT_STRICT=1
     BEAM_TEST_OWN_NETWORK=1 BEAM_NO_DISCOVERY=1
   )
@@ -155,7 +155,9 @@ run_suite() {
     markers=(TestPowerOnWithWakeOnLAN TestSpeakerJourneySocoPassthrough TestSigtermWithABeamRunInFlight)
   fi
   local status=0
-  run_supervised "${child_env[@]}" go test -race -count=1 -p 1 -v "$@" "${filter[@]}" >"$tmp/$kind.log" 2>&1 || status=$?
+  # The job's own limit is the one that counts: e2e/real alone takes near go test's default 10 min
+  # under -race (459 s on main before #629's LG load)
+  run_supervised "${child_env[@]}" go test -race -count=1 -p 1 -timeout 20m -v "$@" "${filter[@]}" >"$tmp/$kind.log" 2>&1 || status=$?
   cat "$tmp/$kind.log" || return 1
   if ((status != 0)); then return "$status"; fi
   # The full suite, and every hosted run, must exercise its real synthetic

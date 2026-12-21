@@ -750,7 +750,7 @@ func TestPairWithCode(t *testing.T) {
 				}
 				return
 			}
-			if line != "paired." || err != nil || !strings.Contains(string(conf), "BEAM_TV_androidtv='androidtv "+sim.Host()+" mac="+sim.MAC()+"'") {
+			if line != "paired." || err != nil || !strings.Contains(string(conf), "[tv.androidtv]\nkind = 'androidtv'\nhost = '"+sim.Host()+"'\nmac = '"+sim.MAC()+"'") {
 				t.Errorf("%q, %v, config %q", line, err, conf)
 			}
 			s := open(t, d) // and the TV takes it
@@ -1193,9 +1193,10 @@ func TestTheIdentityLockIsHeldWhileItsMade(t *testing.T) {
 func TestTheMACGoesToTheTVPaired(t *testing.T) {
 	sim, d := unpaired(t, nil)
 	h := sim.Host()
-	line := " api_port=" + d.fields["api_port"] + " pair_port=" + d.fields["pair_port"]
-	conf := "BEAM_TV=other\nBEAM_TV_other='androidtv 127.0.0.9 mac=02:00:00:00:00:09'\n" +
-		"BEAM_TV_first='androidtv " + h + line + "'\nBEAM_TV_living='androidtv " + h + line + " mac=02:00:00:00:00:99'\n"
+	line := "api_port = " + d.fields["api_port"] + "\npair_port = " + d.fields["pair_port"] + "\n"
+	conf := "default = 'other'\n[tv.other]\nkind = 'androidtv'\nhost = '127.0.0.9'\nmac = '02:00:00:00:00:09'\n" +
+		"[tv.first]\nkind = 'androidtv'\nhost = '" + h + "'\n" + line +
+		"[tv.living]\nkind = 'androidtv'\nhost = '" + h + "'\n" + line + "mac = '02:00:00:00:00:99'\n"
 	for _, address := range []string{h, ""} {
 		os.MkdirAll(config.ConfigDir(), 0o700)
 		os.WriteFile(config.ConfigFile(), []byte(conf), 0o600)
@@ -1247,6 +1248,61 @@ func TestATVWithoutAFeature(t *testing.T) {
 	}
 }
 
+// On a fresh remote connection the app can be open before Android's input
+// method has handed over its focused editor. The saved pairing changes nothing.
+func TestTypingWaitsForTheFocusedEditor(t *testing.T) {
+	sim, d := aTV(t, nil)
+	settleWait = 2 * time.Second
+	set(t, sim, map[string]any{"app": "com.example.search", "ime_field": false})
+	// Signal after two absent-editor observations, proving the sender
+	// entered the wait loop. One observation could be an immediate send.
+	observed := make(chan struct{})
+	absent := 0
+	previous := editorReady
+	t.Cleanup(func() { editorReady = previous })
+	editorReady = func(st remotev2.State) bool {
+		ready := previous(st)
+		if !ready {
+			absent++
+			if absent == 2 {
+				close(observed)
+			}
+		}
+		return ready
+	}
+	ctx, cancel := context.WithTimeout(bg, 5*time.Second)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- d.TypeText(ctx, "beam test", false, false) }()
+	defer func() {
+		cancel()
+		if done != nil {
+			<-done
+		}
+	}()
+	select {
+	case <-observed:
+	case err := <-done:
+		done = nil
+		t.Fatalf("typing returned before observing an absent editor: %v", err)
+	case <-ctx.Done():
+		t.Fatal("typing never observed an absent editor")
+	}
+	if got := sim.State().Edits; len(got) != 0 {
+		t.Fatalf("edit sent before editor handover: %+v", got)
+	}
+	set(t, sim, map[string]any{"app": "com.example.search.editor", "ime_field": true})
+	if err := <-done; err != nil {
+		done = nil
+		t.Fatal(err)
+	}
+	done = nil
+	state := sim.State()
+	if len(state.Edits) != 1 || state.Edits[0].Text != "beam test" || state.Edits[0].FieldCounter != 1 || state.Edits[0].ImeCounter != state.IMECounter {
+		t.Fatalf("expected one edit with the announced counters: %+v (IME %d)", state.Edits, state.IMECounter)
+	}
+}
+
 // A wrong code on a pairing the TV has closed meanwhile starts another: never more than
 // three prompts.
 func TestWrongCodesOnClosedPairingsEnd(t *testing.T) {
@@ -1263,7 +1319,7 @@ func TestWrongCodesOnClosedPairingsEnd(t *testing.T) {
 // A MAC that can't be saved isn't "paired.": the TV would be refused again.
 func TestAMACAReadOnlyConfigSets(t *testing.T) {
 	sim, d := unpaired(t, nil)
-	conf := "BEAM_TV=living\nBEAM_TV_living='androidtv " + sim.Host() + " mac=02:00:00:00:00:99'\n"
+	conf := "default = 'living'\n[tv.living]\nkind = 'androidtv'\nhost = '" + sim.Host() + "'\nmac = '02:00:00:00:00:99'\n"
 	os.MkdirAll(config.ConfigDir(), 0o700)
 	store := t.TempDir() // as home-manager's: the config links into a folder that's read-only
 	os.WriteFile(filepath.Join(store, "config"), []byte(conf), 0o400)
@@ -1279,7 +1335,7 @@ func TestAMACAReadOnlyConfigSets(t *testing.T) {
 	in, out := typing(sim, right)
 	msg, err := d.PairWithCode(bg, "", in, out)
 	says(t, err, device.ErrCantDo, "paired, but the TV's MAC address couldn't be saved: your config ("+config.ConfigFile()+
-		") is read-only (e.g. managed by home-manager) and sets mac=02:00:00:00:00:99 on BEAM_TV_living; put mac="+sim.MAC()+" there")
+		") is read-only (e.g. managed by home-manager) and sets mac = '02:00:00:00:00:99' on [tv.living]; set mac = '"+sim.MAC()+"' there")
 	if msg != "" {
 		t.Errorf("said %q", msg)
 	}

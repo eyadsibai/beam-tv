@@ -19,13 +19,13 @@ import (
 // Keep the client waiting for acknowledgement while checking the live command lines.
 func TestBeamCastReadsTheLinkWithoutPuttingItInArguments(t *testing.T) {
 	h := contract.New(t).With("DLNA_PORT=0")
-	h.Config("BEAM_TV=viewer", `BEAM_TV_viewer="dlna 127.0.0.1"`)
+	h.ConfigTOML("default = 'viewer'\n[tv.viewer]\nkind = 'dlna'\nhost = '127.0.0.1'\n")
 	// Use a separate runtime directory to learn the real caster's install identity.
 	// The daemon may leave its old socket path after quit.
 	probeDir := h.Path("probe")
 	must(t, os.Mkdir(probeDir, 0o700))
 	probe := h.With("XDG_RUNTIME_DIR=" + probeDir)
-	probe.Run("cast", "pause").Want(0, "", "")
+	probe.Run("cast", "pause").Want(1, "", "cast: nothing is playing\n")
 	hello := activeCasterIdentity(t, h.Path("probe/cast/control.sock"))
 	probe.Run("cast", "quit").Want(0, "", "")
 

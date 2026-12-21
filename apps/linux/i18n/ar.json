@@ -208,6 +208,7 @@
   "service.browse.title": "بث فيديو",
   "service.browse.videos": "فيديوهات",
   "service.failed": "فشل: %1",
+  "service.migrationRequired": "لم يعد Beam يقرأ تنسيق الإعدادات القديم. شغّل beam settings migrate (أو: beam settings migrate --print).",
   "service.needZenity": "ثبّت zenity لتصفّح الفيديوهات",
   "service.running": "%1…",
   "service.size.gb": "%1 غيغابايت",

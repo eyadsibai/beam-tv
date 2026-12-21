@@ -33,7 +33,7 @@ func (b *beam) waitTV(ctx context.Context, name string, args []string) int {
 		secs = n
 	}
 	if !b.hasAddress(name) {
-		return b.die(fmt.Sprintf("set BEAM_TV_HOST=<ip> in %s (or run: beam setup)", config.ConfigFile()))
+		return b.die(fmt.Sprintf("set the TV's host in %s (or run: beam setup)", config.ConfigFile()))
 	}
 	return b.stoppably(ctx, func(ctx context.Context) int {
 		fmt.Fprintf(b.stdout, "waiting for the TV (up to %ds)...\n", secs)
@@ -132,6 +132,12 @@ func (b *beam) firewall(ctx context.Context, name, action string) int {
 		fmt.Fprintln(b.stdout, "ufw isn't running, so nothing is blocked.")
 		return 0
 	}
+	// As discover.CastingPort reads it, and the caster takes it (a number as Python's int()
+	// reads one); before sudo asks for a password
+	if n, ok := py.Int(os.Getenv("DLNA_PORT")); ok && n.Sign() == 0 {
+		return b.die("DLNA_PORT=0 has the caster take any free port as it starts casting, which a firewall rule " +
+			"can't follow: set DLNA_PORT to a port of its own (8765 by default) first")
+	}
 	host := tv.Value("host")
 	if k := tv.Value("kind"); k == "dlna" || k == "chromecast" {
 		host = cmp.Or(os.Getenv("CAST_HOST"), host)
@@ -145,7 +151,7 @@ func (b *beam) firewall(ctx context.Context, name, action string) int {
 		}
 	}
 	if host == "" {
-		return b.die(fmt.Sprintf("set BEAM_TV_HOST=<tv ip> in %s (or run: beam setup)", config.ConfigFile()))
+		return b.die(fmt.Sprintf("set the TV's host in %s (or run: beam setup)", config.ConfigFile()))
 	}
 	ip, err := netip.ParseAddr(host)
 	if err != nil || ip.Zone() != "" {

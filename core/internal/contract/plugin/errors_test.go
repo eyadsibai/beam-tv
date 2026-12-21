@@ -25,6 +25,79 @@ func indentedBlock(t *testing.T, text, start string) string {
 	return ""
 }
 
+func TestStatusError_OnlyTheMigrationDiagnosticIsShown(t *testing.T) {
+	for _, folder := range folders() {
+		t.Run(folder.name, func(t *testing.T) {
+			service := folder.qml(t, "Service")
+			process := indentedBlock(t, service, "  Process {\n    id: statusProcess\n")
+			contains(t, process, "stderr: StdioCollector { waitForEnd: true }",
+				"else root.statusFailure(code)",
+				`root.logFailure(command, code, "")`,
+				"root.applyStatus(statusOut.text)")
+			failure := indentedBlock(t, service, "  function statusFailure(code) {")
+			contains(t, failure, `lastError = code === 78 ? strings.t("service.migrationRequired") : strings.t("service.statusFailed")`)
+			excludes(t, failure, "text.trim()", "beam settings migrate")
+		})
+	}
+}
+
+func TestStatusError_OnlyMigrationSlowsPolling(t *testing.T) {
+	for _, folder := range folders() {
+		t.Run(folder.name, func(t *testing.T) {
+			failure := indentedBlock(t, folder.qml(t, "Service"), "  function statusFailure(code) {")
+			matches(t, failure, `(?s)if \(code === 78\) \{\s*migrationPending = true\s+missedPolls = Math.min\(missedPolls \+ 1, 5\)\s*\}`)
+			equal(t, "backoff updates", strings.Count(failure, "missedPolls ="), 1)
+		})
+	}
+}
+
+// The windows live in the Linux app; the bar's panel opens them.
+func TestStatusError_RemoteAndCastLocalizeMigration(t *testing.T) {
+	remote := appQML(t, "RemoteWindow")
+	matches(t, remote, `(?s)if \(code === 78\) \{.*?reconnect\.stop\(\)\s+win\.error = strings\.t\("service.migrationRequired"\)\s+return\s*\}`)
+	cast := appQML(t, "CastWindow")
+	matches(t, cast, `(?s)if \(code === 78\) \{\s*restartWatch\.stop\(\)\s+win\.cs = \(\{ state: "error", message: strings\.t\("service.migrationRequired"\),[^\n]+\}\)\s+return\s*\}`)
+}
+
+func TestTranslation_MigrationInstructionsInEveryLanguage(t *testing.T) {
+	for _, folder := range folders() {
+		for _, lang := range []string{"en", "ar"} {
+			t.Run(folder.name+"/"+lang, func(t *testing.T) {
+				instruction, ok := folder.catalog(t, lang)["service.migrationRequired"].(string)
+				if !ok {
+					t.Fatal("missing localized migration instruction")
+				}
+				contains(t, instruction, "beam settings migrate", "beam settings migrate --print")
+			})
+		}
+	}
+}
+
+// The bar runs the media keys (mpris); the app follows the caster (castWatch).
+func TestStatusError_MigrationStopsBackgroundWorkersUntilStatusSucceeds(t *testing.T) {
+	workers := map[string][]string{"bar": {"mprisProcess"}, "app": {"castWatch"}}
+	for _, folder := range folders() {
+		t.Run(folder.name, func(t *testing.T) {
+			service := folder.qml(t, "Service")
+			contains(t, service, "property bool migrationPending: false",
+				"pollIntervalSec: fastPolling && !migrationPending ? 5")
+			failure := indentedBlock(t, service, "  function statusFailure(code) {")
+			contains(t, failure, "migrationPending = true")
+			status := indentedBlock(t, service, "  function applyStatus(text) {")
+			contains(t, status, "migrationPending = false")
+			for _, name := range workers[folder.name] {
+				t.Run(name, func(t *testing.T) {
+					process := indentedBlock(t, service, "  Process {\n    id: "+name+"\n")
+					contains(t, lineWith(t, process, "running:"), "!root.migrationPending")
+					matches(t, process, `(?s)if \(code === 78\) \{\s*root\.migrationPending = true.*?return\s*\}`)
+					contains(t, process, "if (root.migrationPending) return")
+				})
+			}
+		})
+	}
+	contains(t, appQML(t, "Service"), "return root.watchCast && !root.migrationPending")
+}
+
 func TestActionError_TheStatusLeavesAnActionsErrorBe(t *testing.T) {
 	for _, folder := range folders() {
 		t.Run(folder.name, func(t *testing.T) {
@@ -124,4 +197,11 @@ func TestActionError_MacOSRemoteActionsClearThePreviousError(t *testing.T) {
 	contains(t, remote, "session.store = store")
 	matches(t, remote, `store\.newAction\(\)\s+Shell\.fire\("beam", \["tv", "peek"\]`)
 	contains(t, read(t, contract.Repo("macos", "Sources", "Beam", "BeamApp.swift")), "Caster(store: store)")
+}
+
+// A window the panel can't open because the settings need converting says so in the
+// panel's language, not in beam's English stderr.
+func TestStatusError_PanelWindowLocalizesMigration(t *testing.T) {
+	problem := indentedBlock(t, qml(t, "Panel"), "  function problemFor(code, err) {")
+	matches(t, problem, `if \(code === 78\) return strings\.t\("service\.migrationRequired"\)\n`)
 }

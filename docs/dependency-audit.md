@@ -4,6 +4,8 @@ This is the plan for [#81](https://github.com/eyadsibai/beam-tv/issues/81). It c
 
 Measured on 2026-12-10 against `origin/main` at `3fa4adf`, on an x86_64 laptop with 4 cores running Arch (Omarchy), Python 3.14.10, uv 0.13.12, Go 1.27.4 and hyperfine 2.0.0. Every command ran with a scratch `HOME` and `XDG_*` directories and talked only to the simulators from #76 on 127.0.0.1. Nothing touched a real TV, speaker or the user's config. Section 2 has the method. Anything not verified is marked **(unverified)**.
 
+> **Current status:** This is a historical audit; the completed Go release and [TOML settings](configuration.md) supersede its old packaging and config recommendations.
+
 > **Update, 2026-12-11:** the Go core is now a redesign rather than a port tool by tool: one `beam` program with a driver per TV kind, and no separate `lgtv`, `samsungtv` and so on. See [go-redesign.md](go-redesign.md). The measurements below still hold. Verdicts that assume a part stays in Python (for example `dbus-fast` for mpris, or Python itself for cast, the web remote, MCP and doctor) are superseded: the redesign moves those to Go too. The phase order is replaced by the one there. `beam doctor` and `beam screen setup` have moved: `doctor.py` and `screensetup.py`, named below, are gone.
 
 ## Summary
@@ -294,7 +296,7 @@ Staying on Python is a fair choice if the user decides startup isn't worth 12 to
 ### 4.3 Shape of the Go core
 
 - **One binary, many names.** `beam-core` is installed once, and `lgtv`, `samsungtv`, `androidtv`, `cectv` and `dlna` are symlinks to it that dispatch on `argv[0]`, as BusyBox does. The commands, the completions, the plugin's and the Mac app's calls, and the systemd units don't change.
-- **Same config, same keys.** It reads `~/.config/beam/config` with a parser that matches `tvcommon.parse_settings` (a golden test runs both over the same files, including `examples/config`), and uses the same files in the keys directory, mode 0600, so a user can switch back and forth without pairing again.
+- **Same config, same keys.** It reads `~/.config/beam/config` with a parser that matches `tvcommon.parse_settings` (a golden test runs both over the same files, including the then-current `examples/config`), and uses the same files in the keys directory, mode 0600, so a user can switch back and forth without pairing again.
 - **Same output.** Every `--json` and every line `beam status`, the plugin, the Mac app and the MCP server read is pinned by golden files taken from today's Python tools against the simulators. The Go tool must produce the same bytes.
 - **The Python tools still find it.** `cast` runs `beam tv host` and `beam tv on`. It keeps doing that and doesn't care which language answers.
 

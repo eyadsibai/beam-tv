@@ -8,7 +8,7 @@ import (
 )
 
 func TestDoctorWithoutExtractorOrJQ(t *testing.T) {
-	l := newLab(t, "BEAM_TV=box\nBEAM_TV_box='dlna 127.0.0.9'\n")
+	l := newLab(t, "default = \"box\"\ntv.box.kind = \"dlna\"\ntv.box.host = \"127.0.0.9\"\n")
 	delete(l.tools, "jq")
 	delete(l.tools, "yt-dlp")
 	r := l.Run(context.Background())

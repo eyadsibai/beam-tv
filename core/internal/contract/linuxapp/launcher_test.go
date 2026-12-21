@@ -57,7 +57,7 @@ func TestWindowDispatch(t *testing.T) {
 
 func TestWindowAfterTVPick(t *testing.T) {
 	h := choicesHome(t)
-	h.Config("BEAM_TV=den", `BEAM_TV_den="lg 127.250.250.250"`, `BEAM_TV_bedroom="lg 127.250.250.250"`)
+	h.ConfigTOML("default = 'den'\n[tv.den]\nkind = 'lg'\nhost = '127.250.250.250'\n[tv.bedroom]\nkind = 'lg'\nhost = '127.250.250.250'\n")
 	for _, tc := range []struct {
 		args []string
 		want string
@@ -82,8 +82,8 @@ func TestWindowAfterTVPick(t *testing.T) {
 // settings before any IPC action, while the capability probe still works.
 func TestWindowRejectsInvalidSettingsBeforeDispatch(t *testing.T) {
 	h := choicesHome(t)
-	h.Config("DLNA_PORT=8799 CAST_HWENC=vaapi")
-	want := "beam: " + h.Path("config/beam/config") + ":1: settings are plain NAME=value lines, comments and blank lines, which Beam doesn't run as shell; this one isn't\n"
+	h.ConfigTOML("[cast\n")
+	want := "beam: " + h.Path("config/beam/config.toml") + ":1: invalid TOML settings\n"
 	for _, args := range [][]string{{"gui"}, {"remote", "--window"}, {"cast", "--window", "--toggle"}} {
 		h.Beam(args...).Want(2, "", want)
 	}
@@ -100,6 +100,19 @@ func TestWindowRejectsInvalidSettingsBeforeDispatch(t *testing.T) {
 	}
 }
 
+// With only the former settings file, a window waits for the conversion (exit 78),
+// as every other command does, before the app is asked for anything.
+func TestWindowWaitsForSettingsMigration(t *testing.T) {
+	h := choicesHome(t)
+	h.File("config/beam/config", "BEAM_TV=den\nBEAM_TV_den=\"lg 127.250.250.250\"\n", 0o600)
+	want := "beam: the old settings format is no longer read; run: beam settings migrate (or: beam settings migrate --print)\n"
+	for _, args := range [][]string{{"gui"}, {"remote", "--window"}, {"cast", "--window", "--toggle"}, {"-t", "den", "remote", "--window"}, {"den", "remote", "--window"}} {
+		h.Beam(args...).Want(78, "", want)
+	}
+	if _, err := os.Stat(h.Path("choices")); !os.IsNotExist(err) {
+		t.Errorf("a window opened before the settings were converted: %v", err)
+	}
+}
 func TestWindowUsage(t *testing.T) {
 	h := choicesHome(t)
 	h.Beam("remote", "--window", "--big").Want(2, "", "usage: beam remote --window [--toggle | --check]\n")
@@ -112,7 +125,7 @@ func TestWindowUsage(t *testing.T) {
 
 func TestWindowHelp(t *testing.T) {
 	h := contract.New(t)
-	res := h.Beam("--help")
+	res := h.Beam("help", "all")
 	if res.Code != 0 || !strings.Contains(res.Out, "--window --check") {
 		t.Fatalf("window capability missing from help: exit %d", res.Code)
 	}

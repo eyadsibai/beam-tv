@@ -21,7 +21,7 @@ func sandbox(t *testing.T) string {
 	home := t.TempDir()
 	for k, v := range map[string]string{"HOME": home, "XDG_CONFIG_HOME": filepath.Join(home, "config"),
 		"XDG_STATE_HOME": filepath.Join(home, "state"), "BEAM_TV": "", "LGTV_HOST": "", "BEAM_DEBUG": "",
-		"BEAM_TV_KIND": "", "BEAM_LOG_DEBUG": "", "BEAM_LOG_MAX": ""} {
+		"BEAM_TV_KIND": "", "BEAM_LOG_DEBUG": "", "BEAM_LOG_MAX": "", "BEAM_NO_DISCOVERY": "1"} {
 		t.Setenv(k, v)
 	}
 	return home
@@ -449,15 +449,15 @@ func TestARepeatedEntryLeftOut(t *testing.T) {
 	}
 }
 
-// BEAM_LOG_DEBUG=1 in the config turns DEBUG lines on, without the environment
+// log.debug = true in the config turns DEBUG lines on, without the environment
 func TestDebugFromTheConfig(t *testing.T) {
 	home := sandbox(t)
 	os.Unsetenv("BEAM_LOG_DEBUG")
 	os.Unsetenv("BEAM_DEBUG")
 	os.MkdirAll(filepath.Join(home, "config", "beam"), 0o700)
-	os.WriteFile(filepath.Join(home, "config", "beam", "config"), []byte("BEAM_LOG_DEBUG=0\nBEAM_LOG_DEBUG=1\n"), 0o600)
+	os.WriteFile(filepath.Join(home, "config", "beam", "config.toml"), []byte("[log]\ndebug = true\n"), 0o600)
 	if !Debugging() {
-		t.Error("BEAM_LOG_DEBUG=1 in the config: not debugging")
+		t.Error("log.debug = true in the config: not debugging")
 	}
 	t.Setenv("BEAM_LOG_DEBUG", "0")
 	if Debugging() {
@@ -704,5 +704,52 @@ func TestTokenField(t *testing.T) {
 		if got := Redact(in); got != want {
 			t.Errorf("Redact(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+func TestDiagnosticRedaction(t *testing.T) {
+	sandbox(t)
+	for _, tc := range []struct{ input, want string }{
+		{"your config (/home/alice/.config/beam/config.toml) is read-only", "your config is read-only"},
+		{"hardware encoder: h264_vaapi /dev/dri/renderD128", "hardware encoder: h264_vaapi /dev/dri/renderD128"},
+		{"hardware encoder: h264_vaapi /dev/dri/private", "hardware encoder: h264_vaapi a file"},
+		{"hardware encoder: h264_vaapi /dev/dri/renderD128/private", "hardware encoder: h264_vaapi a file"},
+		{"hardware encoder: h264_vaapi /home/alice/renderD128", "hardware encoder: h264_vaapi a file"},
+	} {
+		if got := Redact(tc.input); got != tc.want {
+			t.Errorf("Redact(%q) = %q; want %q", tc.input, got, tc.want)
+		}
+	}
+}
+
+func TestBundleReportsBeamVersion(t *testing.T) {
+	dir := sandbox(t)
+	path, err := Bundle(filepath.Join(dir, "bundle.txt"), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), "# Beam version: ") {
+		t.Errorf("bundle missing Beam version: %s", data)
+	}
+}
+
+func TestDebugEnvironmentWorksBeforeLegacyConversion(t *testing.T) {
+	home := sandbox(t)
+	dir := filepath.Join(home, "config", "beam")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "config"), []byte("# legacy fixture\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, "config"))
+	t.Setenv("BEAM_DEBUG", "")
+	t.Setenv("BEAM_LOG_DEBUG", "1")
+	if !Debugging() {
+		t.Fatal("explicit process debugging was lost during the migration boundary")
 	}
 }

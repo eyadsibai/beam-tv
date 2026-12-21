@@ -28,10 +28,10 @@ func machineDeviceID(t *testing.T) string {
 // are held here as in test_jellyfin_with_a_password in the former Python suite.
 func TestJellyfinPasswordSignIn(t *testing.T) {
 	l := newLibraries(t)
-	conf := l.h.Path("config/beam/config")
+	conf := l.h.Path("config/beam/config.toml")
 	l.beam(l.h.Input(user+"\n"+password+"\n"), "add", "jellyfin", l.jf.URL).Want(0,
 		"added Home as the library jellyfin (saved in "+conf+"); try: beam library recent\n", "")
-	wantConfig := "BEAM_LIBRARY_jellyfin='jellyfin " + l.jf.URL + " user=u1 server=jf-1'\n"
+	wantConfig := libraryTOML("jellyfin", "jellyfin", l.jf.URL, "u1", "jf-1")
 	if got, err := os.ReadFile(conf); err != nil || string(got) != wantConfig {
 		t.Errorf("config = %q (%v)", got, err)
 	}

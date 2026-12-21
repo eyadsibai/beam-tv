@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/library"
 	"github.com/eyadsibai/beam-tv/core/internal/sleeptimer"
 )
 
@@ -24,7 +25,7 @@ import (
 var ownCommands = map[string]bool{"tvs": true, "speakers": true, "use": true, "link": true, "forget": true,
 	"discover": true, "setup": true, "firewall": true, "wait-tv": true, "log": true, "logs": true,
 	"library": true, "web": true,
-	"doctor": true, "videos": true}
+	"doctor": true, "videos": true, "settings": true}
 
 // isOwn says whether the words are one of ownCommands, or set or cancel a sleep timer, or are
 // beam apps but --all (the TV's own list, apps.go).
@@ -35,10 +36,12 @@ func isOwn(words []string) bool {
 
 // own does one of isOwn's commands; done is false when the words are another command's.
 func (b *beam) own(words []string) (code int, done bool) {
+	var snapshot *config.DispatchSettings
 	if len(words) > 1 && isOwn(words[1:]) && !isCommand(words[0]) && !isScene(words[0]) {
-		if s, err := config.Settings(); err == nil { // beam <tv> <command>
-			if name, ok := config.TVNamed(words[0], s); ok {
+		if s, err := config.ReadDispatchSettings(); err == nil { // beam <tv> <command>
+			if name, ok := config.TVNamed(words[0], s.Values); ok {
 				b.wantTV, words = name, words[1:]
+				snapshot = &s
 			}
 		}
 	}
@@ -46,11 +49,17 @@ func (b *beam) own(words []string) (code int, done bool) {
 		return 0, false
 	}
 	b.words, b.logAs = words, "beam"
+	if code, done := b.commandHelp(words); done {
+		return code, true
+	}
 	cmd, args := words[0], words[1:]
 	if a, ok := sleepArgs(words); ok {
 		cmd, args = "sleep", a
 	}
 	switch cmd { // before the config, which may be what's wrong
+	case "settings":
+		b.logAs = "-"
+		return b.settingsMigration(args), true
 	case "log":
 		b.logAs = "-"
 		return b.log(args), true
@@ -88,10 +97,14 @@ func (b *beam) own(words []string) (code int, done bool) {
 			return b.die("usage: beam forget <tv>"), true
 		}
 	}
-	if err := b.settingsReady(); err != nil {
-		return b.failed(err), true
+	if snapshot == nil {
+		s, err := config.ReadDispatchSettings()
+		if err != nil {
+			return b.failed(err), true
+		}
+		snapshot = &s
 	}
-	if err := b.settingsCommand(cmd, args); err != nil {
+	if err := b.settingsCommand(cmd, args, *snapshot); err != nil {
 		var quit exitCode
 		if errors.As(err, &quit) {
 			return int(quit), true
@@ -101,26 +114,20 @@ func (b *beam) own(words []string) (code int, done bool) {
 	return 0, true
 }
 
-// readSettings says what's wrong with the settings: a file that can't be read, or a line that
-// isn't a plain value (config.Plain).
-func (b *beam) readSettings() error {
-	if err := config.Readable(); err != nil {
-		return err
+func (b *beam) settingsMigration(args []string) int {
+	const usage = "beam settings migrate [--print]\nConvert the former plain config to config.toml once. --print writes only the conversion to stdout. The converter is removed in v0.12.0.\n"
+	if len(args) == 0 || args[0] == "--help" || args[0] == "-h" || len(args) == 2 && args[0] == "migrate" && (args[1] == "--help" || args[1] == "-h") {
+		fmt.Fprint(b.stdout, usage)
+		return 0
 	}
-	return config.Plain()
-}
-
-// settingsReady is what every command does before it reads the settings: they can be read
-// and are plain values, the layout from before Beam is moved over (saying so), and what was
-// moved is plain too. Its error is for failed, which says it.
-func (b *beam) settingsReady() error {
-	if err := b.readSettings(); err != nil {
-		return err
+	if args[0] != "migrate" || len(args) > 2 || len(args) == 2 && args[1] != "--print" {
+		fmt.Fprint(b.stderr, usage)
+		return 2
 	}
-	if err := config.Migrate(b.stderr); err != nil {
-		return err
+	if err := config.MigrateLegacy(len(args) == 2, b.stdout, b.stderr); err != nil {
+		return b.failed(err)
 	}
-	return config.Plain()
+	return 0
 }
 
 // complete is beam --complete tvs|speakers, for the shells' completions: the same lists, from the
@@ -128,21 +135,32 @@ func (b *beam) settingsReady() error {
 // settings or logs a line.
 func (b *beam) complete(what string) int {
 	b.logAs = "-"
-	// A file it can't read: nothing to offer, and nothing said (a list from half of them
-	// would mislead). A config that isn't plain values is listed all the same, from its text
-	if config.Readable() != nil {
-		return 1
+	if what == "help" {
+		for _, topic := range helpTopics() {
+			fmt.Fprintln(b.stdout, topic)
+		}
+		return 0
 	}
+	// A file it can't read: nothing to offer (a list from half of them
+	// would mislead). An old config gets the explicit migration instructions.
 	s, err := config.Settings()
 	if err != nil {
+		var legacy config.LegacyConfig
+		if errors.As(err, &legacy) {
+			return b.failed(err)
+		}
 		return 1
 	}
 	os.Setenv("BEAM_TV", cmp.Or(b.wantTV, s.Value("BEAM_TV")))
 	switch what {
 	case "tvs":
-		err = config.ListTVs(false, b.stdout)
+		err = config.ListTVsFrom(s, false, b.stdout)
 	case "speakers":
-		err = config.ListSpeakers(false, b.stdout)
+		err = config.ListSpeakersFrom(s, false, b.stdout)
+	case "libraries":
+		for _, l := range library.AllFrom(s) {
+			fmt.Fprintln(b.stdout, l.Name)
+		}
 	default:
 		return 2
 	}
@@ -163,18 +181,16 @@ func exit(code int) error {
 // errNoTV is beam link's with no TV to link.
 var errNoTV = errors.New("no TV set up yet; run: beam setup")
 
-func (b *beam) settingsCommand(cmd string, args []string) error {
-	s, err := config.Settings()
-	if err != nil {
-		return err
-	}
+func (b *beam) settingsCommand(cmd string, args []string, snapshot config.DispatchSettings) error {
+	s := snapshot.Values
+	b.settings = s
 	switch cmd {
 	case "tvs", "speakers": // they need no current TV: one that's gone marks none
 		os.Setenv("BEAM_TV", cmp.Or(b.wantTV, s.Value("BEAM_TV")))
 		if cmd == "tvs" {
-			return config.ListTVs(len(args) == 1, b.stdout)
+			return config.ListTVsFrom(s, len(args) == 1, b.stdout)
 		}
-		return config.ListSpeakers(len(args) == 1, b.stdout)
+		return config.ListSpeakersFrom(s, len(args) == 1, b.stdout)
 	}
 	tv, err := config.ResolveTV(b.wantTV, s)
 	if tv == nil || err != nil {
@@ -188,9 +204,7 @@ func (b *beam) settingsCommand(cmd string, args []string) error {
 	os.Setenv("BEAM_TV_KIND", tv.Value("kind"))
 	switch cmd {
 	case "setup", "firewall", "wait-tv", "sleep", "web", "apps", "videos", "discover": // export the settings for their programs and drivers
-		if err := b.export(tv); err != nil {
-			return err
-		}
+		b.exportSnapshot(snapshot.Environment, tv)
 	}
 	switch cmd {
 	case "setup":
@@ -253,11 +267,18 @@ func (b *beam) settingsCommand(cmd string, args []string) error {
 }
 
 // failed says why a change or a list couldn't be made. What's wrong with the word given or
-// the config is exit 2, as tvcommon's LookupError and ValueError; anything else is 1.
+// the config is exit 2, as tvcommon's LookupError and ValueError. Migration-required
+// is a permanent configuration error, and other failures are 1.
 func (b *beam) failed(err error) int {
 	var code stopped
 	if errors.As(err, &code) {
 		return int(code)
+	}
+	var legacy config.LegacyConfig
+	if errors.As(err, &legacy) {
+		fmt.Fprintf(b.stderr, "beam: %s\n", err)
+		b.logErr = "settings migration required"
+		return config.LegacyConfigExit
 	}
 	var notPlain config.NotPlain
 	if errors.As(err, &notPlain) { // (what it says of the line, the log has none of)

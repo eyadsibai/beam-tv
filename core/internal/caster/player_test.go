@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -49,6 +50,7 @@ type stage struct {
 	off     bool
 	noSeeks int
 	closed  chan bool
+	slow    time.Duration // how long it takes to say where it is
 }
 
 func (s *stage) tell(what string) { s.told = append(s.told, what) }
@@ -61,13 +63,18 @@ func (s *stage) load(v handed) error {
 	s.last, s.say, s.at, s.length = v, looked{state: "TRANSITIONING"}, 0, 0
 	return nil
 }
-func (s *stage) stop()                           { s.tell("stop"); s.say = looked{state: "STOPPED", why: "CANCELLED"} }
-func (s *stage) pause()                          { s.tell("pause"); s.say.state = "PAUSED_PLAYBACK" }
-func (s *stage) play(time.Duration)              { s.tell("play") }
-func (s *stage) look() looked                    { return s.say }
-func (s *stage) place() (float64, bool, float64) { return s.at, true, s.length }
-func (s *stage) answers(context.Context) bool    { return !s.off }
-func (s *stage) close()                          { s.closed <- true }
+func (s *stage) stop()              { s.tell("stop"); s.say = looked{state: "STOPPED", why: "CANCELLED"} }
+func (s *stage) pause()             { s.tell("pause"); s.say.state = "PAUSED_PLAYBACK" }
+func (s *stage) play(time.Duration) { s.tell("play") }
+func (s *stage) look() looked       { return s.say }
+func (s *stage) place() (float64, bool, float64) {
+	if s.slow > 0 && s.t != nil {
+		s.t.clock = s.t.clock.Add(s.slow)
+	}
+	return s.at, true, s.length
+}
+func (s *stage) answers(context.Context) bool { return !s.off }
+func (s *stage) close()                       { s.closed <- true }
 func (s *stage) seek(to float64) bool {
 	s.tell(fmt.Sprint("seek ", to))
 	if s.noSeeks > 0 {
@@ -136,11 +143,12 @@ func (k *table) begin() {
 		}
 		return nil, errors.New(host + " didn't answer")
 	}
+	server := &Server{now: func() time.Time { return time.Unix(0, k.shown.Load()) }}
 	k.queuePlayer = newPlayer(&queuePlayer{
 		post: func(_ string, do func()) { k.posted <- do }, positions: positions,
 		log:    func(_, line string) { k.lines = append(k.lines, line) },
 		crash:  func(what string, why any, stack []byte) { k.t.Errorf("%s crashed: %v\n%s", what, why, stack) },
-		server: &Server{Port: freePort(k.t), now: func() time.Time { return time.Unix(0, k.shown.Load()) }},
+		server: server,
 		finder: &finder{
 			dlna: func(_ context.Context, host string, _ int) (screen, error) { return open(host) },
 			cast: func(_ context.Context, host string) (screen, string, error) {
@@ -155,7 +163,8 @@ func (k *table) begin() {
 			facing: func(context.Context, string) (string, error) { return "127.0.0.1", nil },
 			stands: func(_ context.Context, host string) []string { return []string{host} },
 		},
-		prep:      &preparer{positions: positions, runtime: k.dir, encoders: &Encoders{}, kind: func(string) string { return "androidtv" }, visit: nowhere, resolve: ResolveLink},
+		prep: &preparer{positions: positions, runtime: k.dir, encoders: &Encoders{}, kind: func(string) string { return "androidtv" }, visit: nowhere, resolve: ResolveLink,
+			port: server.port},
 		queueFile: filepath.Join(k.dir, "queue.json"), now: func() time.Time { return k.clock },
 		nap: func(d time.Duration) { k.clock = k.clock.Add(d); k.shown.Store(k.clock.UnixNano()) },
 	})
@@ -251,6 +260,22 @@ func (k *table) stopsBy(tv *stage, why string) {
 }
 
 func cast(o *py.Object) *py.Object { return o.Set("via", "chromecast") }
+
+// A competitor can claim the table's candidate before the asynchronous player opens it.
+func TestTablePlayerDoesNotSelectAndReleaseAPort(t *testing.T) {
+	k := newTable(t)
+	if k.server.Port != 0 {
+		other, err := net.Listen("tcp4", net.JoinHostPort("127.0.0.1", strconv.Itoa(k.server.Port)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer other.Close()
+	}
+	k.plays(on("192.0.2.1"), k.film("a.mp4"))
+	if k.server.Port != 0 {
+		t.Fatal("the table selected a port before opening its listener")
+	}
+}
 
 func TestWhereItGoesOnFrom(t *testing.T) {
 	k := newTable(t)

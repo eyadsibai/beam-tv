@@ -196,6 +196,7 @@
   "service.browse.title": "Cast a video",
   "service.browse.videos": "Videos",
   "service.failed": "%1 failed",
+  "service.migrationRequired": "The old settings format is no longer read. Run beam settings migrate (or: beam settings migrate --print).",
   "service.needZenity": "Install zenity to browse for videos",
   "service.running": "%1…",
   "service.size.gb": "%1 GB",

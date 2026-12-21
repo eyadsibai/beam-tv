@@ -2,11 +2,12 @@ package ci
 
 import (
 	"os"
+	"slices"
 	"strings"
 	"testing"
 )
 
-// The caster's real-media contracts require both binaries in strict mode.
+// The caster's real-media contracts require FFmpeg, ffprobe and yt-dlp in strict mode.
 // Check the jobs that actually run those contracts, not another job's tools.
 func TestStrictCasterContractsProvisionRealMediaTools(t *testing.T) {
 	workflow, err := os.ReadFile("../../../.github/workflows/ci.yml")
@@ -14,12 +15,12 @@ func TestStrictCasterContractsProvisionRealMediaTools(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct {
-		job, provision, execution, install string
+		job, provision, execution, install, ytdlp string
 	}{
-		{"contract-go", "FFmpeg and ffprobe", "Go contract tests against the release-style beam", ".github/apt-install.sh --no-install-recommends ffmpeg"},
-		{"contract-one-loopback", "FFmpeg and ffprobe", "Contract tests in Go, with one loopback address, as on a Mac", ".github/apt-install.sh --no-install-recommends ffmpeg"},
-		{"go", "ffmpeg", "go test", ".github/apt-install.sh --no-install-recommends ffmpeg"},
-		{"macos-contract-go", "Bash 4+ and jq", "Sharded Go contract tests against the built beam", "brew install ffmpeg"},
+		{"contract-go", "FFmpeg, ffprobe and yt-dlp", "Go contract tests against the release-style beam", ".github/apt-install.sh --no-install-recommends ffmpeg", ".github/apt-install.sh --no-install-recommends yt-dlp"},
+		{"contract-one-loopback", "FFmpeg, ffprobe and yt-dlp", "Contract tests in Go, with one loopback address, as on a Mac", ".github/apt-install.sh --no-install-recommends ffmpeg", ".github/apt-install.sh --no-install-recommends yt-dlp"},
+		{"go", "ffmpeg and yt-dlp", "go test", ".github/apt-install.sh --no-install-recommends ffmpeg", ".github/apt-install.sh --no-install-recommends yt-dlp"},
+		{"macos-contract-go", "Bash 4+ and jq", "Sharded Go contract tests against the built beam", "brew install ffmpeg", "brew install yt-dlp"},
 	} {
 		t.Run(tc.job, func(t *testing.T) {
 			job := nativeJob(t, string(workflow), tc.job)
@@ -31,7 +32,7 @@ func TestStrictCasterContractsProvisionRealMediaTools(t *testing.T) {
 			}
 			_, step, found := strings.Cut(before, provision)
 			if !found {
-				t.Fatal("missing FFmpeg and ffprobe provisioning before strict contracts")
+				t.Fatal("missing real-media tool provisioning before strict contracts")
 			}
 			step, _, _ = strings.Cut(step, "\n      - ")
 			for _, line := range strings.Split(step, "\n") {
@@ -48,6 +49,40 @@ func TestStrictCasterContractsProvisionRealMediaTools(t *testing.T) {
 			if !strings.Contains(step+"\n", want) {
 				t.Fatal("provision FFmpeg when either binary is missing and verify both before testing")
 			}
+			// TestMediaRealYtDlpLink runs the real yt-dlp
+			want = "          if ! command -v yt-dlp >/dev/null; then\n" +
+				"            " + tc.ytdlp + "\n" +
+				"          fi\n" +
+				"          command -v yt-dlp >/dev/null\n"
+			if !strings.Contains(step+"\n", want) {
+				t.Fatal("provision yt-dlp when it's missing and verify it before testing")
+			}
 		})
 	}
+}
+
+// The release runs the same strict contracts on each native Linux binary, so
+// its runners need the real-media tools too: the arm64 image has no yt-dlp,
+// and TestMediaRealYtDlpLink failed there (#626's first release-arm64 run).
+func TestReleaseContractsProvisionRealMediaTools(t *testing.T) {
+	w := ciWorkflowRead(t, ".github/workflows/release.yml")
+	job := w.jobs["linux"]
+	const provision, execution = "Prepare sealed native contract tools", "Build, test and smoke-test the release binary"
+	if strings.Index(job, "      - name: "+provision+"\n") > strings.Index(job, "      - name: "+execution+"\n") {
+		t.Fatal("the tools must be ready before the strict contracts")
+	}
+	ciWorkflowContains(t, "release contracts", proofStep(t, job, execution), "BEAM_CONTRACT_STRICT=1")
+	script := ciWorkflowScript(t, proofStep(t, job, provision))
+	var install []string
+	for _, line := range strings.Split(script, "\n") {
+		if words, ok := strings.CutPrefix(line, ".github/apt-install.sh --no-install-recommends "); ok {
+			install = append(install, strings.Fields(words)...)
+		}
+	}
+	for _, tool := range []string{"ffmpeg", "yt-dlp"} {
+		if !slices.Contains(install, tool) {
+			t.Errorf("the release's runners don't install %s", tool)
+		}
+	}
+	proofLines(t, script, "command -v ffmpeg >/dev/null", "command -v ffprobe >/dev/null", "command -v yt-dlp >/dev/null")
 }

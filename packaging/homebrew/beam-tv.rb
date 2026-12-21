@@ -18,7 +18,9 @@ class BeamTv < Formula
     libexec.install ".local"
     bin_dir = libexec/".local/bin"
     cd "core" do
-      system "go", "build", *std_go_args(output: bin_dir/"beam", ldflags: "-s -w"), "./cmd/beam"
+      flags = "-s -w"
+      flags += " -X github.com/eyadsibai/beam-tv/core/internal/version.release=v#{version}" unless build.head?
+      system "go", "build", *std_go_args(output: bin_dir/"beam", ldflags: flags), "./cmd/beam"
     end
     rm bin_dir/"tv-screen" # Linux only (Hyprland, Sunshine)
     (tools + ["beam-core"]).each { |t| bin.install_symlink bin_dir/t }
@@ -67,11 +69,11 @@ class BeamTv < Formula
     ENV["BEAM_NO_DISCOVERY"] = "1"
     # Only Beam and FFmpeg on PATH, even when the build host has yt-dlp or Python.
     ENV["PATH"] = "#{bin}:#{Formula["ffmpeg"].opt_bin}"
-    assert_match "beam setup", shell_output("#{bin}/beam help")
+    assert_match "beam help <command>", shell_output("#{bin}/beam help")
     assert_match "cast play", shell_output("#{bin}/cast --help")
     assert_match "dlna seek", shell_output("#{bin}/beam-core dlna --help")
     assert_match "dlna seek", shell_output("#{bin}/dlna --help")
-    assert_match "beam setup", shell_output("#{bin}/beam-core beam --help")
+    assert_match "beam help <command>", shell_output("#{bin}/beam-core beam --help")
     assert_match(/^Tools: .*\bbeam\b/, shell_output("#{bin}/beam-core --help"))
     shell_output("#{bin}/beam-core --api 2>&1", 127)
     %w[beam-core cast dlna].each do |t|

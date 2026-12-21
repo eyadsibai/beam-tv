@@ -9,6 +9,7 @@ package library
 
 import (
 	"encoding/json"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -19,6 +20,7 @@ import (
 	"testing"
 
 	"github.com/eyadsibai/beam-tv/core/internal/contract"
+	"github.com/pelletier/go-toml/v2"
 )
 
 func TestMain(m *testing.M) { contract.Main(m, nil) }
@@ -62,19 +64,31 @@ func (l *libraries) putOnly(names ...string) { l.putLibraries(names) }
 
 func (l *libraries) putLibraries(names []string, set ...string) {
 	l.t.Helper()
-	lines := map[string]string{"jf": `BEAM_LIBRARY_jf='jellyfin ` + l.jf.URL + ` user=u1 server=jf-1'`,
-		"px": `BEAM_LIBRARY_px='plex ` + l.px.URL + ` server=px-1'`}
+	lines := map[string]string{"jf": libraryTOML("jf", "jellyfin", l.jf.URL, "u1", "jf-1"),
+		"px": libraryTOML("px", "plex", l.px.URL, "", "px-1")}
 	urls := map[string]string{"jf": l.jf.URL, "px": l.px.URL}
 	for _, name := range names {
 		set = append(set, lines[name])
 	}
-	l.h.Config(set...)
+	l.h.ConfigTOML(strings.Join(set, "\n") + "\n")
 	if err := os.MkdirAll(l.keys(), 0o700); err != nil {
 		l.t.Fatal(err)
 	}
 	for _, name := range names {
 		l.token(name, object{"url": urls[name], "token": token})
 	}
+}
+
+// libraryTOML is the native table emitted by library add.
+func libraryTOML(name, kind, url, user, server string) string {
+	text := fmt.Sprintf("[library.%s]\nkind = %s\nurl = %s\n", contract.TOMLKey(name), contract.TOMLString(kind), contract.TOMLString(url))
+	if user != "" {
+		text += "user = " + contract.TOMLString(user) + "\n"
+	}
+	if server != "" {
+		text += "server = " + contract.TOMLString(server) + "\n"
+	}
+	return text
 }
 
 func (l *libraries) token(name string, o object) {
@@ -131,7 +145,7 @@ func rowIDs(t *testing.T, rows []object) []string {
 	return ids
 }
 
-func (l *libraries) configPath() string    { return l.h.Path("config/beam/config") }
+func (l *libraries) configPath() string    { return l.h.Path("config/beam/config.toml") }
 func (l *libraries) learnedPath() string   { return l.h.Path("state/beam/learned") }
 func (l *libraries) positionsPath() string { return l.h.Path("state/cast/positions.json") }
 
@@ -279,7 +293,7 @@ func (l *libraries) nothingLeaked() {
 
 // ---------- plain settings ----------
 
-const notPlain = "settings are plain NAME=value lines, comments and blank lines, which Beam doesn't run as shell; this one isn't"
+const notPlain = "invalid TOML settings"
 
 func TestPlainSettings(t *testing.T) {
 	l := newLibraries(t)
@@ -298,7 +312,7 @@ func TestAConfigOnlyAShellReads(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	conf := l.h.Path("config/beam/config")
+	conf := l.h.Path("config/beam/config.toml")
 	before, err := os.ReadFile(conf)
 	if err != nil {
 		t.Fatal(err)
@@ -334,7 +348,7 @@ func TestReadOnlyLibraryRejectsShellCommands(t *testing.T) {
 	l := newLibraries(t)
 	l.put(`printf x >> "$HOME/library-config-runs"`)
 	for _, args := range [][]string{{"list"}, {"search", "zanzibar"}, {"recent"}} {
-		l.beam(l.h, args...).Want(2, "", "beam: "+l.h.Path("config/beam/config")+":1: "+notPlain+"\n")
+		l.beam(l.h, args...).Want(2, "", "beam: "+l.h.Path("config/beam/config.toml")+":1: "+notPlain+"\n")
 	}
 	got, err := os.ReadFile(l.h.Path("library-config-runs"))
 	if !os.IsNotExist(err) {
@@ -348,7 +362,7 @@ func TestReadOnlyLibraryRejectsShellCommands(t *testing.T) {
 func TestReadOnlyLibraryStopsAtShellConfigExit(t *testing.T) {
 	l := newLibraries(t)
 	l.put(`printf x >> "$HOME/library-config-runs"`, `printf 'Settings stopped\n' >&2`, "exit 7")
-	l.beam(l.h, "list", "--json").Want(2, "", "beam: "+l.h.Path("config/beam/config")+":1: "+notPlain+"\n")
+	l.beam(l.h, "list", "--json").Want(2, "", "beam: "+l.h.Path("config/beam/config.toml")+":1: "+notPlain+"\n")
 	if _, err := os.Stat(l.h.Path("library-config-runs")); !os.IsNotExist(err) {
 		t.Errorf("Go ran shell settings: %v", err)
 	}
@@ -359,7 +373,7 @@ func TestLibraryShellPromptIsRejected(t *testing.T) {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {
 			l := newLibraries(t)
 			l.put(`printf x >> "$HOME/library-config-runs"`, `read -r -p 'Library config answer: ' reply`)
-			want := "beam: " + l.h.Path("config/beam/config") + ":1: " + notPlain
+			want := "beam: " + l.h.Path("config/beam/config.toml") + ":1: " + notPlain
 			l.beam(l.h, args...).Want(2, "", want+"\n")
 			if _, err := os.Stat(l.h.Path("library-config-runs")); !os.IsNotExist(err) {
 				t.Errorf("Go ran shell settings: %v", err)
@@ -396,7 +410,7 @@ func (l *libraries) failSave() {
 
 func TestLibraryAddSignsOutWhenTheSaveFails(t *testing.T) {
 	l := newLibraries(t)
-	l.h.Config()
+	l.h.ConfigTOML("")
 	l.failSave()
 	r := l.beam(l.h.Input(password+"\n"), "add", "jellyfin", l.jf.URL, "--name", "extra", "--user", user)
 	const reason = "couldn't save the library"
@@ -444,7 +458,7 @@ func TestOneNotEvenAShellReads(t *testing.T) {
 	l.put("if then")
 	for _, args := range [][]string{{"list"}, {"recent"}, {"search", "x"}, {"remove", "jf"}} {
 		r := l.beam(l.h, args...)
-		r.Want(2, "", "beam: "+l.h.Path("config/beam/config")+":1: "+notPlain+"\n")
+		r.Want(2, "", "beam: "+l.h.Path("config/beam/config.toml")+":1: "+notPlain+"\n")
 	}
 	if _, err := os.Stat(l.keys("jf.token")); err != nil {
 		t.Errorf("jf's token: %v", err)
@@ -453,7 +467,7 @@ func TestOneNotEvenAShellReads(t *testing.T) {
 
 func TestSceneUsingPlainSettingsCanRunLibrary(t *testing.T) {
 	l := newLibraries(t)
-	l.put("WHO=u1")
+	l.put("environment.WHO = 'u1'")
 	if err := os.MkdirAll(l.h.Path("config", "beam", "scenes"), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -464,5 +478,23 @@ func TestSceneUsingPlainSettingsCanRunLibrary(t *testing.T) {
 	if data, ok := strings.CutPrefix(r.Out, command); r.Code != 0 || r.Err != "" || !ok ||
 		json.Unmarshal([]byte(data), &rows) != nil || len(rows) != 2 || rows[0]["name"] != "jf" {
 		t.Errorf("scene: exit %d, stdout %q, stderr %q", r.Code, r.Out, r.Err)
+	}
+}
+
+// Preserve the fixture input even when it includes an apostrophe, a quote,
+// a backslash or a control character that TOML must escape.
+func TestLibraryTOMLEscaping(t *testing.T) {
+	value := "it's \"quoted\" \\new\nline\a\v\x7f🙂"
+	for _, name := range []string{"fixture", "test.name'"} {
+		var doc map[string]map[string]map[string]string
+		if err := toml.Unmarshal([]byte(libraryTOML(name, value, value, value, value)), &doc); err != nil {
+			t.Fatal(err)
+		}
+		record := doc["library"][name]
+		for _, field := range []string{"kind", "url", "user", "server"} {
+			if got := record[field]; got != value {
+				t.Errorf("%s: got %q, want %q", field, got, value)
+			}
+		}
 	}
 }

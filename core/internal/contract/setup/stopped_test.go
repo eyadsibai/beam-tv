@@ -40,7 +40,7 @@ func (e end) at(after string) contract.Answer {
 func TestStopped_AtATVsName(t *testing.T) {
 	h := newHome(t)
 	for _, e := range ends {
-		for _, before := range []string{"", "BEAM_TV_box=\"dlna 192.0.2.40\"\n"} {
+		for _, before := range []string{"", "[tv.box]\nkind = 'dlna'\nhost = '192.0.2.40'\n"} {
 			must(t, removeFile(h.Path(config)))
 			if before != "" {
 				h.write(before)
@@ -62,7 +62,7 @@ func TestStopped_OnceTheTVIsSetUp(t *testing.T) {
 	for _, e := range ends {
 		h.write("")
 		r := h.setup([]contract.Device{bravia, arc}, []contract.Answer{asked("name for Bravia", ""), e.at("save the speakers found")})
-		if got := h.conf(); r.Code != e.code || got != "BEAM_TV_dlna='dlna 192.0.2.9'\nBEAM_TV=dlna\n" {
+		if got := h.conf(); r.Code != e.code || got != "default = 'dlna'\n[tv.dlna]\nkind = 'dlna'\nhost = '192.0.2.9'\n" {
 			t.Errorf("%s: exit %d, the config %q; the terminal shows %q", e.name, r.Code, got, r.Out)
 		}
 	}
@@ -166,7 +166,7 @@ func TestHostile_ATV(t *testing.T) {
 		e := html.EscapeString(name)
 		dev := upnp("192.0.2.9", renderer, page(description(e, e, e)))
 		h.hold(h.setup([]contract.Device{dev}, []contract.Answer{asked("one word", ""), asked(firewallAsk, "y")}), name)
-		if got := h.conf(); got != "BEAM_TV_dlna='dlna 192.0.2.9'\nBEAM_TV=dlna\n" {
+		if got := h.conf(); got != "default = 'dlna'\n[tv.dlna]\nkind = 'dlna'\nhost = '192.0.2.9'\n" {
 			t.Errorf("%q: the config is %q", name[:min(len(name), 40)], got)
 		}
 	}
@@ -180,7 +180,7 @@ func TestHostile_ASpeaker(t *testing.T) {
 		room := upnp("192.0.2.16", renderer, page(describe("x", "Sonos, Inc.", "One", "<roomName>"+html.EscapeString(name)+"</roomName>",
 			"AVTransport", "RenderingControl")))
 		h.hold(h.setup([]contract.Device{room}, []contract.Answer{asked("save the speakers found (", "y")}), name)
-		if got := h.conf(); !regexp.MustCompile(`\ABEAM_SONOS_[a-z0-9_]{1,200}=192\.0\.2\.16\n\z`).MatchString(got) {
+		if got := h.conf(); !regexp.MustCompile(`\A\[speaker\.[a-z0-9_]{1,200}\]\nkind = 'sonos'\nhost = '192\.0\.2\.16'\n\z`).MatchString(got) {
 			t.Errorf("%q: the config is %q", name[:min(len(name), 40)], got)
 		}
 	}
@@ -194,21 +194,21 @@ func TestHostile_TwoTVsWithOneName(t *testing.T) {
 	r := h.setup([]contract.Device{chromecast, twin}, []contract.Answer{asked("Which TV?", "a"),
 		asked("name for Den TV (192.0.2.14)? "+asks, "den"), asked("name for Den TV (192.0.2.15)? ", "Den"),
 		asked("den is the TV you've just set up; give this one another name", "den2")})
-	if got := h.conf(); r.Code != 0 || got != "BEAM_TV_den='chromecast 192.0.2.14'\nBEAM_TV=den\nBEAM_TV_den2='chromecast 192.0.2.15'\n" {
+	if got := h.conf(); r.Code != 0 || got != "default = 'den'\n[tv.den]\nkind = 'chromecast'\nhost = '192.0.2.14'\n[tv.den2]\nkind = 'chromecast'\nhost = '192.0.2.15'\n" {
 		t.Errorf("exit %d, the config %q; the terminal shows %q", r.Code, got, r.Out)
 	}
 }
 
 // A setup that can't read the config safely leaves it intact and sends nothing.
-func TestShellConfig_LeftAlone(t *testing.T) {
+func TestInvalidConfig_LeftAlone(t *testing.T) {
 	h := newHome(t)
 	for _, text := range []string{
-		"if [ -n \"$HOME\" ]; then\n  BEAM_TV_box=\"dlna 192.0.2.40\"\nfi\nBEAM_TV=box\n",
-		"BEAM_TV=box\nBEAM_TV_box=\"dlna 192.0.2.40\"\nreturn 0\n",
+		"if [ -n \"$HOME\" ]; then\n  echo x\nfi\n",
+		"default = 'box'\n[tv.box]\nkind = 'dlna'\nhost = '192.0.2.40'\nreturn 0\n",
 	} {
 		h.write(text)
 		r := h.setup([]contract.Device{bravia}, nil)
-		if got := h.conf(); r.Code != 2 || r.Out != "" || got != text || !strings.Contains(r.Err, "settings are plain") {
+		if got := h.conf(); r.Code != 2 || r.Out != "" || got != text || !strings.Contains(r.Err, "invalid TOML settings") {
 			t.Errorf("exit %d, config %q, stdout %q, stderr %q", r.Code, got, r.Out, r.Err)
 		}
 		if len(r.Heard["192.0.2.9"].SSDP) != 0 || len(r.Heard["192.0.2.9"].MDNS) != 0 {

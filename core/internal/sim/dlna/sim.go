@@ -63,10 +63,12 @@ type Sim struct {
 	ssdpWG    sync.WaitGroup
 	close     sync.Once
 
-	mu     sync.Mutex
-	power  string
-	volume int
-	muted  bool
+	mu                              sync.Mutex
+	power                           string
+	volume                          int
+	muted                           bool
+	transitionFrom, transitionUntil int
+	loading                         string // what it says while it plays (SaysLoading)
 }
 
 // Start binds all of the renderer's ports before returning. SSDP is exclusive
@@ -162,13 +164,57 @@ func (s *Sim) set(changes *py.Object) {
 // false. This is the in-process test control used to assert exact resume times.
 func (s *Sim) ClockStands(on bool) { s.player.ClockStands(on) }
 
+// ReportTransitionBetween makes GetTransportInfo say TRANSITIONING over a
+// range of playback seconds while the underlying player and RelTime run on.
+func (s *Sim) ReportTransitionBetween(from, until int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.transitionFrom, s.transitionUntil = from, until
+}
+
 // Ends tells the player to stop by itself, without recording a Stop action.
 func (s *Sim) Ends(near int) { s.player.Ends(near) }
+
+// SaysLoading has it play what it is given while it says it is still loading: state, such as
+// TRANSITIONING or an LG's LG_TRANSITIONING, instead of PLAYING, with its clock at 0:00 all
+// along. It fetches the video all the same. An LG fed a 4K60 stream does that (#308). "" ends it.
+func (s *Sim) SaysLoading(state string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.loading = state
+}
+
+var (
+	playingState = regexp.MustCompile(`<CurrentTransportState>PLAYING</CurrentTransportState>`)
+	relTime      = regexp.MustCompile(`<RelTime>[^<]*</RelTime>`)
+)
 
 // Do applies an AVTransport action as on the TV's own remote. It works like
 // the previous renderer's in-process AVTransport.soap.
 func (s *Sim) Do(action, body string) (int, string) {
 	status, response := s.player.Do(action, body)
+	if action == "GetTransportInfo" {
+		s.mu.Lock()
+		from, until := s.transitionFrom, s.transitionUntil
+		s.mu.Unlock()
+		if until > from {
+			state := s.player.State()
+			if state.State == "PLAYING" && state.Position >= from && state.Position < until {
+				response = strings.Replace(response, "<CurrentTransportState>PLAYING</CurrentTransportState>", "<CurrentTransportState>TRANSITIONING</CurrentTransportState>", 1)
+			}
+		}
+	}
+	s.mu.Lock()
+	loading := s.loading
+	s.mu.Unlock()
+	if loading != "" && status == 200 {
+		switch action {
+		case "GetTransportInfo":
+			response = playingState.ReplaceAllLiteralString(response, "<CurrentTransportState>"+simkit.EscapeXML(loading)+"</CurrentTransportState>")
+		case "GetPositionInfo":
+			response = relTime.ReplaceAllLiteralString(response, "<RelTime>0:00:00</RelTime>")
+		}
+	}
 	if s.afterSOAP != nil {
 		s.afterSOAP(action, body)
 	}

@@ -456,7 +456,7 @@ FloatingWindow {
 
   Component.onCompleted: {
     svc.refreshVideos()
-    svc.refreshApps(true)   // picks up a changed BEAM_APPS
+    svc.refreshApps(true)   // picks up a changed apps list in config.toml
     Qt.callLater(function() { scope.forceActiveFocus() })
   }
 
@@ -508,6 +508,13 @@ FloatingWindow {
       win.tvGrid = ""
       win.gridLeft = 0
       win.playing = null
+      if (code === 78) {
+        // Settings migration needs the user. Do not attempt to wake or reconnect.
+        win.restarting = false
+        reconnect.stop()
+        win.error = strings.t("service.migrationRequired")
+        return
+      }
       if (win.restarting) { win.restarting = false; if (win.visible) pipe.running = true; return }
       if (code !== 0) {
         let lines = String(win.pipeErrors || "").trim().split("\n")
@@ -1228,7 +1235,7 @@ FloatingWindow {
             }
           }
 
-          // ---- apps: your favourites (BEAM_APPS) this TV can open, equal widths, four a row ----
+          // ---- apps: your favourites (apps in config.toml) this TV can open, equal widths, four a row ----
           GridLayout {
             Layout.fillWidth: true
             visible: !win.cec && appRepeater.count > 0   // CEC can't open apps

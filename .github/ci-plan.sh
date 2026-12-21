@@ -7,6 +7,7 @@
 #   full=false   the contract suite against the built beam (contract-go) and e2e don't run
 #   pkg=false    the packages aren't built: nix and the distros don't run
 #   twice=false  the focused LG/DLNA fixed-port overlap check does not run
+#   arm=false    the release's arm64 contract run (release-arm64) does not run
 # BASE is the branch a pull request goes into; DRAFT is true for one that's a draft.
 # Its changes come on stdin, as `git diff --raw --no-renames` prints them.
 #
@@ -25,6 +26,10 @@
 # A DRAFT that's neither true nor false counts as ready.
 # A push to main gets Linux's jobs, the packages and the fixed-port overlap check. The nightly
 # run, one started by hand, and anything this doesn't know get everything.
+# The release's arm64 contract run (release-arm64) is for the nightly run, and for a pull request
+# into main that changes the release workflow or CI's copy of that run (for_release): arm64
+# runners are few, and a tag shouldn't be the first to test it. A tag push skips it: the
+# release runs its own.
 set -euo pipefail
 
 # The file is documentation: nothing CI runs reads it. docs/install.md is run
@@ -48,6 +53,16 @@ for_macs() {
     '' | \"*) return 0 ;;
     *darwin* | *macos* | *homebrew* | *.swift) return 0 ;;
     .github/workflows/ci.yml) return 0 ;;
+  esac
+  return 1
+}
+
+# The file is the release workflow, or CI's, which copies its arm64 run. One whose name git had
+# to quote, or that isn't said, counts too.
+for_release() {
+  case $1 in
+    '' | \"*) return 0 ;;
+    .github/workflows/release.yml | .github/workflows/ci.yml) return 0 ;;
   esac
   return 1
 }
@@ -79,24 +94,26 @@ plain() { # the line up to its tab: ":<mode before> <mode after> <blob> <blob> <
   [[ $1 =~ ^:(000000|100644)\ 100644\ [0-9a-f]+\ [0-9a-f]+\ [AM]$ ]]
 }
 
-code=true mac=true draft=false full=true pkg=true twice=true
+code=true mac=true draft=false full=true pkg=true twice=true arm=true
 case ${1:-} in
-  push) mac=false ;;
+  push) mac=false arm=false ;;
   pull_request)
-    files=0 others=0 macs=0 packages=0
+    files=0 others=0 macs=0 packages=0 releases=0
     while IFS=$'\t' read -r change file || [[ -n $change ]]; do
       files=$((files + 1))
       if ! { plain "$change" && documentation "$file"; }; then others=$((others + 1)); fi
       if for_macs "$file"; then macs=$((macs + 1)); fi
       if packaging "$change" "$file"; then packages=$((packages + 1)); fi
+      if for_release "$file"; then releases=$((releases + 1)); fi
     done
     if [[ ${2:-} == main ]] && ((files > 0)); then
       twice=false
       if ((others == 0)); then code=false full=false; fi
       if ((others == 0 || macs == 0)); then mac=false; fi
       if ((others == 0 || packages == 0)); then pkg=false; fi
+      if ((others == 0 || releases == 0)); then arm=false; fi
     fi
-    if [[ ${3:-} == true ]]; then mac=false draft=true full=false pkg=false twice=false; fi ;;
+    if [[ ${3:-} == true ]]; then mac=false draft=true full=false pkg=false twice=false arm=false; fi ;;
 esac
 echo "code=$code"
 echo "mac=$mac"
@@ -104,3 +121,4 @@ echo "draft=$draft"
 echo "full=$full"
 echo "pkg=$pkg"
 echo "twice=$twice"
+echo "arm=$arm"

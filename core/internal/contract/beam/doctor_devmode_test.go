@@ -119,7 +119,7 @@ func newDoctorScreenHome(t *testing.T) *contract.Home {
 		}
 	})
 	must(t, os.MkdirAll(h.Path("config/beam/keys"), 0o700))
-	h.Config(`BEAM_TV_tv="lg 127.0.0.9"`)
+	h.ConfigTOML("[tv.tv]\nkind = 'lg'\nhost = '127.0.0.9'\n")
 	return h
 }
 
@@ -158,12 +158,12 @@ func TestDoctor_DeveloperMode(t *testing.T) {
 
 		// What the config sets counts (a proxy, say).
 		fromConfig := newLGDevModeServer(t, map[string]string{"result": "success", "errorMsg": "8:00:00"})
-		h.Config(`BEAM_TV_tv="lg 127.0.0.9"`, "LGTV_DEVMODE_URL="+fromConfig.srv.URL)
+		h.ConfigTOML("[tv.tv]\nkind = 'lg'\nhost = '127.0.0.9'\n[environment]\nLGTV_DEVMODE_URL = '" + (fromConfig.srv.URL) + "'\n")
 		wantDoctorCheck(t, runDoctor(t, h), "screen", title, "ok",
 			"Developer Mode session: 8:00:00 remaining", "")
 
 		// Nothing there: that says nothing of the session.
-		h.Config(`BEAM_TV_tv="lg 127.0.0.9"`)
+		h.ConfigTOML("[tv.tv]\nkind = 'lg'\nhost = '127.0.0.9'\n")
 		c := runDoctor(t, h.With("LGTV_DEVMODE_URL=http://127.0.0.1:9"))[[2]string{"screen", title}]
 		if c.Status != "warn" || c.Fix != "try again later: beam doctor" {
 			t.Errorf("unreachable server: got (%q, %q), want (warn, try again later: beam doctor)", c.Status, c.Fix)

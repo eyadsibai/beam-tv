@@ -11,18 +11,16 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/contract"
 )
 
-// usage is Beam's built-in help, embedded in the Go command.
+// usage is the approved short help, independently pinned in a golden fixture.
 func usage(t *testing.T) string {
 	t.Helper()
-	b, err := os.ReadFile(contract.Repo("core", "internal", "cli", "help.txt"))
-	must(t, err)
-	return string(b)
+	return contract.Golden(t, "help-short.txt")
 }
 
 func TestHelp(t *testing.T) {
 	t.Parallel()
 	want := usage(t)
-	if !strings.Contains(want, "beam setup [ip]") {
+	if !strings.Contains(want, "Everyday") {
 		t.Fatalf("not beam's help: %q", want)
 	}
 	h := contract.New(t)
@@ -36,7 +34,7 @@ func TestHelp(t *testing.T) {
 func TestHelp_ForATV(t *testing.T) {
 	t.Parallel()
 	h := contract.New(t)
-	h.Config(`BEAM_TV_living="lg 127.0.0.10"`, `BEAM_TV_bedroom="dlna 127.0.0.11"`, "BEAM_TV=living")
+	h.ConfigTOML("default = 'living'\n[tv.living]\nkind = 'lg'\nhost = '127.0.0.10'\n[tv.bedroom]\nkind = 'dlna'\nhost = '127.0.0.11'\n")
 	want := usage(t)
 	h.Beam("bed", "help").Want(0, want, "")
 	h.Beam("-t", "bedroom", "--help").Want(0, want, "")
@@ -47,11 +45,11 @@ func TestHelp_ForATV(t *testing.T) {
 func TestHelp_SettingsThatStopIt(t *testing.T) {
 	t.Parallel()
 	h := contract.New(t)
-	h.Config(`BEAM_TV_x="roku 127.0.0.12"`, "BEAM_TV=x")
+	h.ConfigTOML("default = 'x'\n[tv.x]\nkind = 'roku'\nhost = '127.0.0.12'\n")
 	h.Beam("help").Want(1, "", "beam: TV 'x' has an unknown kind 'roku' (lg, samsung, androidtv, chromecast, dlna or cec)\n")
-	h.Config(`BEAM_TV_x="lg 127.0.0.12"`, "BEAM_TV=y")
+	h.ConfigTOML("default = 'y'\n[tv.x]\nkind = 'lg'\nhost = '127.0.0.12'\n")
 	h.Beam("help").Want(2, "", "beam: no TV called 'y' (known: x)\n")
-	h.Config(`BEAM_TV_x="lg 127.0.0.12"`)
+	h.ConfigTOML("[tv.x]\nkind = 'lg'\nhost = '127.0.0.12'\n")
 	h.Beam("-s", "nowhere", "help").Want(2, "", "beam: no speaker called 'nowhere' (known: none yet; run: beam setup)\n")
 }
 
@@ -59,7 +57,202 @@ func TestHelp_SettingsThatStopIt(t *testing.T) {
 func TestHelp_TheLog(t *testing.T) {
 	t.Parallel()
 	h := contract.New(t)
-	h.Config("BEAM_LOG_DEBUG=1")
+	h.ConfigTOML("[log]\ndebug = true\n")
 	h.Beam("help").Want(0, usage(t), "")
 	logLine(t, h, regexp.QuoteMeta("beam DEBUG [")+`\d+\] help: exit 0 in \S+.*`)
+}
+
+// The old text is a frozen inventory of every command, option and explanation.
+func TestAllHelpPreservesPreviousGuidance(t *testing.T) {
+	t.Parallel()
+	h := contract.New(t)
+	r := h.Beam("help", "all")
+	if r.Code != 0 || r.Err != "" {
+		t.Fatalf("help all: exit %d, stderr %q", r.Code, r.Err)
+	}
+	for _, line := range strings.Split(contract.Golden(t, "help-before-158.txt"), "\n") {
+		if line != "" && !strings.Contains(r.Out, line+"\n") {
+			t.Errorf("help all lost %q", line)
+		}
+	}
+	for _, entry := range []string{"beam help <command>", "beam log ", "beam --complete ", "beam --widget-status", "beam --sleep-timer"} {
+		if !strings.Contains(r.Out, entry) {
+			t.Errorf("help all omitted %q", entry)
+		}
+	}
+}
+
+func TestHelpTopics(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ topic, detail string }{
+		{"version", "--version"}, {"setup", "beam setup"}, {"tvs", "--json"}, {"speakers", "--json"},
+		{"use", "<tv>"}, {"link", "none"}, {"forget", "pairing key"}, {"discover", "--json"},
+		{"adapters", "--json"}, {"status", "--json"}, {"doctor", "--json"}, {"logs", "--bundle"},
+		{"log", "--stdin"}, {"on", "Wake-on-LAN"}, {"off", "Wake-on-LAN"}, {"tv", "beam tv"},
+		{"youtube", "--on-tv"}, {"apps", "--refresh"}, {"app", "--params"}, {"close", "--home"},
+		{"input", "HDMI"}, {"key", "--hold"}, {"notify", "<message>"}, {"open", "--stdin"},
+		{"type", "--enter"}, {"gridtype", "--replace"}, {"play", "media keys"}, {"pause", "media keys"},
+		{"stop", "media keys"}, {"ff", "media keys"}, {"rew", "media keys"}, {"shot", "PNG"},
+		{"peek", "mpv"}, {"pair", "pair with the TV"}, {"sonos", "relative_volume"}, {"vol", "up|down"},
+		{"volume", "up|down"}, {"mute", "linked speaker"}, {"unmute", "linked speaker"}, {"remote", "arrows"}, {"pipe", "JSON lines"},
+		{"cast", "--transcode"}, {"seek", "M:SS"}, {"videos", "JSON"}, {"gui", "caster"},
+		{"library", "--api-key"}, {"screen", "--mode"}, {"headless", "--mode"}, {"devmode", "--quiet"},
+		{"wait-tv", "seconds"}, {"firewall", "remove"}, {"scenes", "scenes"}, {"mpris", "MPRIS"},
+		{"menu", "print"}, {"web", "--new-token"}, {"mcp", "MCP"}, {"settings", "--print"},
+		{"help", "beam help all"},
+	} {
+		t.Run(tc.topic, func(t *testing.T) {
+			h := contract.New(t)
+			h.ConfigTOML("default = 'living'\n[tv.living]\nkind = 'lg'\nhost = '127.0.0.10'\n")
+			r := h.Beam("help", tc.topic)
+			if r.Code != 0 || r.Err != "" || !strings.Contains(r.Out, tc.detail) || r.Out == usage(t) || strings.Contains(r.Out, "beam — your TVs (LG,") {
+				t.Errorf("help %s: exit %d, stdout %q, stderr %q; want %q", tc.topic, r.Code, r.Out, r.Err, tc.detail)
+			}
+			h.Beam(tc.topic, "--help").Want(r.Code, r.Out, r.Err)
+		})
+	}
+	h := contract.New(t)
+	for _, topic := range []string{"nosuch", "[-t", "<scene>", "cast pause"} {
+		h.Beam("help", topic).Want(2, "", "beam: no such command: "+topic+"; beam help all lists them\n")
+	}
+	h.Beam("help", "cast", "pause").Want(2, "", "beam: no such command: cast pause; beam help all lists them\n")
+}
+
+func TestConfigHelpAndTopicsWithoutSettings(t *testing.T) {
+	t.Parallel()
+	h := contract.New(t)
+	h.File("config/beam/config", "BEAM_TV=old\n", 0600)
+	// Use malformed native settings as well: reading help must not run anything.
+	for _, native := range []bool{false, true} {
+		if native {
+			h.ConfigTOML("default = [\n")
+		} else if err := os.Remove(h.Path("config/beam/config.toml")); err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+		r := h.Beam("help", "config")
+		if r.Code != 0 || r.Err != "" {
+			t.Fatalf("config help: %+v", r)
+		}
+		for _, want := range []string{"config.toml", "[tv.living_room]", "[speaker.arc]", "docs/configuration.md", "beam settings migrate", "cast.dlna_port", "screen.mode", "video_dirs", "library.<name>", "log.debug", "web.port", "discovery.disabled", "environment"} {
+			if !strings.Contains(r.Out, want) {
+				t.Errorf("config help lost %q", want)
+			}
+		}
+		h.Beam("help", "nosuch").Want(2, "", "beam: no such command: nosuch; beam help all lists them\n")
+		r = h.Beam("help", "on")
+		if r.Code != 0 || r.Err != "" || !strings.Contains(r.Out, "Wake-on-LAN") {
+			t.Errorf("help on: %+v", r)
+		}
+		h.Beam("on", "--help").Want(r.Code, r.Out, r.Err)
+		r = h.Beam("help", "tv")
+		if r.Code != 0 || r.Err != "" || !strings.Contains(r.Out, "beam tv") {
+			t.Errorf("generic TV help: %+v", r)
+		}
+		h.Beam("tv", "--help").Want(r.Code, r.Out, r.Err)
+		r = h.Beam("--complete", "help")
+		if r.Code != 0 || r.Err != "" {
+			t.Errorf("help completion: %+v", r)
+		}
+		for _, topic := range []string{"all", "config", "on", "cast", "help", "settings"} {
+			if !strings.Contains("\n"+r.Out, "\n"+topic+"\n") {
+				t.Errorf("missing completion topic %q", topic)
+			}
+		}
+	}
+}
+
+func TestTVHelpTopicsByKind(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ kind, detail string }{
+		{"lg", "beam tv"}, {"samsung", "Samsung"}, {"androidtv", "adb = true"},
+		{"cec", "over HDMI-CEC"}, {"dlna", "DLNA"}, {"chromecast", "Google Cast"},
+	} {
+		t.Run(tc.kind, func(t *testing.T) {
+			h := contract.New(t)
+			host := "127.0.0.10"
+			if tc.kind == "cec" {
+				host = "auto"
+			}
+			h.ConfigTOML("default = 'box'\n[tv.box]\nkind = '" + tc.kind + "'\nhost = '" + host + "'\n")
+			r := h.Beam("help", "tv")
+			if r.Code != 0 || r.Err != "" || !strings.Contains(r.Out, tc.detail) {
+				t.Fatalf("help tv (%s): exit %d, stdout %q, stderr %q", tc.kind, r.Code, r.Out, r.Err)
+			}
+			h.Beam("tv", "--help").Want(0, r.Out, "")
+			if tc.kind != "dlna" && tc.kind != "chromecast" {
+				// Explicit help must preserve the byte-for-byte output of bare tv.
+				h.Beam("tv").Want(0, r.Out, "")
+			}
+			h.Beam("box", "help", "tv").Want(0, r.Out, "")
+			h.Beam("-t", "box", "tv", "--help").Want(0, r.Out, "")
+		})
+	}
+}
+
+// Check every catalog line for the topics that have both a usage and an explanation.
+func TestHelpTopicsRetainCatalog(t *testing.T) {
+	t.Parallel()
+	h := contract.New(t)
+	all := h.Beam("help", "all")
+	if all.Code != 0 || all.Err != "" {
+		t.Fatalf("help all: %+v", all)
+	}
+	for _, topic := range []string{"logs", "settings", "devmode", "menu", "wait-tv", "log"} {
+		t.Run(topic, func(t *testing.T) {
+			r := h.Beam("help", topic)
+			if r.Code != 0 || r.Err != "" {
+				t.Fatalf("help %s: %+v", topic, r)
+			}
+			selected, count := false, 0
+			for _, line := range strings.Split(all.Out, "\n") {
+				if strings.HasPrefix(line, "  beam ") {
+					selected = strings.HasPrefix(line, "  beam "+topic+" ")
+				} else if !strings.HasPrefix(line, "    ") {
+					selected = false
+				}
+				if selected {
+					count++
+					if !strings.Contains(r.Out, line+"\n") {
+						t.Errorf("help %s lost catalog line %q", topic, line)
+					}
+				}
+			}
+			if count == 0 {
+				t.Errorf("help all has no entry for %s", topic)
+			}
+		})
+	}
+}
+
+func TestSelectedCasterHelpIsDispatched(t *testing.T) {
+	t.Parallel()
+	h := contract.New(t)
+	h.ConfigTOML("default = 'living'\n[tv.living]\nkind = 'lg'\nhost = '127.0.0.10'\n[tv.bedroom]\nkind = 'lg'\nhost = '127.0.0.11'\n")
+	h.Stub("cast", `printf 'caster %s: %s\n' "$BEAM_TV" "$*"`)
+	h.Beam("-t", "bedroom", "cast", "--help").Want(0, "caster bedroom: --help\n", "")
+	h.Beam("bedroom", "cast", "--help").Want(0, "caster bedroom: --help\n", "")
+	r := h.Beam("help", "cast")
+	if r.Code != 0 || r.Err != "" || !strings.Contains(r.Out, "--transcode") {
+		t.Errorf("help cast: %+v", r)
+	}
+}
+
+func TestFullHelpAlignment(t *testing.T) {
+	t.Parallel()
+	h := contract.New(t)
+	r := h.Beam("help", "all")
+	for _, label := range []string{"  beam help <command>", "  video_dirs", "  discovery.disabled", "  web.port"} {
+		matched := false
+		for _, line := range strings.Split(r.Out, "\n") {
+			if strings.HasPrefix(line, label+" ") {
+				matched = true
+				if len(line) <= 30 || line[29] != ' ' || line[30] == ' ' {
+					t.Errorf("description should start in column 31: %q", line)
+				}
+			}
+		}
+		if !matched {
+			t.Errorf("missing %q", label)
+		}
+	}
 }

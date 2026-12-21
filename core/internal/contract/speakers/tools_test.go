@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
@@ -79,7 +80,7 @@ func TestDriverMusicCastStatus(t *testing.T) {
 // the speaker's line alone.
 func (h *home) box(speaker string) {
 	h.t.Helper()
-	h.Config(append([]string{"BEAM_TV=box", `BEAM_TV_box="dlna 127.0.0.9 speaker=` + speaker + `"`}, h.speakerLines()...)...)
+	h.ConfigTOML(strings.Join(append([]string{"default = 'box'", "[tv.box]\nkind = 'dlna'\nhost = '127.0.0.9'\nspeaker = '" + speaker + "'\n"}, h.speakerLines()...), "\n") + "\n")
 }
 
 // statusSpeaker is beam status --json's "speaker", as it is: every key and null.

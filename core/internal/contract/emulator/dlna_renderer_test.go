@@ -429,7 +429,7 @@ func dlnaMediaHome(t *testing.T) (*contract.Home, string) {
 }
 
 func dlnaConfigured(h *contract.Home) {
-	h.Config("BEAM_TV=box", `BEAM_TV_box="dlna `+DLNA+`"`)
+	h.ConfigTOML("default = 'box'\n[tv.box]\nkind = 'dlna'\nhost = '" + (DLNA) + "'\n")
 }
 
 func dlnaClip(t *testing.T, h *contract.Home, media, name string, seconds, tone int) string {
@@ -599,11 +599,11 @@ func TestDLNASetupSavesRendererForCasting(t *testing.T) {
 	newDLNARenderer(t)
 	h := dlnaHome(t)
 	dlnaContains(t, dlnaOK(t, h.Beam("setup", DLNA)).Out, "casting only")
-	config, err := os.ReadFile(h.Path("config/beam/config"))
+	config, err := os.ReadFile(h.Path("config/beam/config.toml"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	dlnaContains(t, string(config), "BEAM_TV_dlna='dlna "+DLNA+"'")
+	dlnaContains(t, string(config), "[tv.dlna]\nkind = 'dlna'\nhost = '"+DLNA+"'")
 }
 
 func TestDLNAToolStateVolumeMute(t *testing.T) {

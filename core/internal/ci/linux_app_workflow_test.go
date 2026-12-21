@@ -147,7 +147,9 @@ func TestLinuxAppWorkflowGatesRequiredTest(t *testing.T) {
 			cmd := exec.Command("bash", "-e", "-c", script)
 			cmd.Env = append(os.Environ(), "ALWAYS=success success", "CODE="+tc.code, "FULL="+tc.full,
 				"DRAFT="+tc.draft, "EVENT_DRAFT="+tc.event, "GO="+tc.goResult, "LOOPBACK="+tc.loopback,
-				"CONTRACT="+tc.contract, "LINUX_APP="+tc.app)
+				"CONTRACT="+tc.contract, "LINUX_APP="+tc.app,
+				// The other gated jobs pass, or are skipped as planned, so only the app decides.
+				"MINIMUM="+tc.goResult, "END_TO_END="+tc.contract, "PKG=false", "DISTROS=skipped", "ARM=false", "ARM_RELEASE=skipped")
 			out, err := cmd.CombinedOutput()
 			if (err == nil) != tc.want {
 				t.Errorf("required gate accepted=%v want=%v: %v\n%s", err == nil, tc.want, err, out)

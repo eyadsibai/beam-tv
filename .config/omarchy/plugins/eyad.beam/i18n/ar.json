@@ -61,6 +61,7 @@
   "service.app.screenShare": "مشاركة الشاشة",
   "service.checking": "جارٍ التحقق…",
   "service.failed": "فشل: %1",
+  "service.migrationRequired": "لم يعد Beam يقرأ تنسيق الإعدادات القديم. شغّل beam settings migrate (أو: beam settings migrate --print).",
   "service.missingCli": "لم يُثبَّت Beam بعد · افتح اللوحة لتثبيته",
   "service.needsSetup": "لم يُضبط أي تلفاز · شغّل beam setup",
   "service.running": "%1…",

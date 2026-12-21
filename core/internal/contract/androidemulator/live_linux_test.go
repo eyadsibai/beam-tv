@@ -105,14 +105,21 @@ func TestAndroidSDKEmulator(t *testing.T) {
 			}
 			return false
 		}) {
-			t.Skip("no text field after SEARCH")
+			t.Fatal("no text field after SEARCH")
 		}
 		bounds := regexp.MustCompile(`\d+`).FindAllString(field.Bounds, -1)
 		if len(bounds) != 4 {
 			t.Fatal("invalid input field bounds")
 		}
 		e.shell(fmt.Sprintf("input tap %d %d", (integer(t, bounds[0])+integer(t, bounds[2]))/2, (integer(t, bounds[1])+integer(t, bounds[3]))/2))
-		time.Sleep(time.Second)
+		e.wait("search editor to have focus", 20*time.Second, func() bool {
+			for _, n := range e.ui() {
+				if n.Class == "android.widget.EditText" && n.Focused == "true" {
+					return true
+				}
+			}
+			return false
+		})
 		e.command("type", "beam test").ok(t)
 		e.wait("typed text in the field", 20*time.Second, func() bool {
 			for _, n := range e.ui() {

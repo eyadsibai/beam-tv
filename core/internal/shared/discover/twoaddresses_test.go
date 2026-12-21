@@ -7,16 +7,18 @@ import (
 	"maps"
 	"net"
 	"net/http"
+	"net/netip"
 	"reflect"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 // A TV on cable and Wi-Fi (#246): two addresses on one network, a and b. It may answer a search
 // from either, naming its description at either. The device is found at the description's
-// address once that address answers a search of its own with the same device id, and the
+// address once a search there is answered from either address with the same device id, and the
 // description there has that id too. Nothing else is asked or fetched elsewhere.
 
 const (
@@ -80,6 +82,16 @@ func (l *lab) description(ip, name, id string) string {
 // none: no answer).
 func (l *lab) sockets(answer string, from func(asked string) string, ips ...string) {
 	l.t.Helper()
+	l.socketsByPort(answer, func(asked string, _ int) string { return from(asked) }, ips...)
+}
+
+func (l *lab) socketsByPort(answer string, from func(asked string, port int) string, ips ...string) {
+	l.t.Helper()
+	l.socketsReply(func([]byte) string { return answer }, from, ips...)
+}
+
+func (l *lab) socketsReply(answer func([]byte) string, from func(asked string, port int) string, ips ...string) {
+	l.t.Helper()
 	conns := map[string]*net.UDPConn{}
 	for _, ip := range ips {
 		c, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.ParseIP(ip), Port: l.port})
@@ -105,8 +117,10 @@ func (l *lab) sockets(answer string, from func(asked string) string, ips ...stri
 					l.ports[to.Port] = true
 				}
 				l.mu.Unlock()
-				if out := conns[from(ip)]; out != nil {
-					out.WriteToUDP([]byte(answer), to)
+				if out := conns[from(ip, to.Port)]; out != nil {
+					if reply := answer(buf[:n]); reply != "" {
+						out.WriteToUDP([]byte(reply), to)
+					}
 				}
 			}
 		}()
@@ -152,6 +166,18 @@ func (l *lab) counts() (fetched, asked map[string]int) {
 func always(ip string) func(string) string { return func(string) string { return ip } }
 func itself(asked string) string           { return asked }
 
+// The initial search can be answered from either address. A direct confirmation
+// to the description's address must be answered from that address itself.
+func initially(from func(string) string) func(string, int) string {
+	casting := CastingPort()
+	return func(asked string, port int) string {
+		if port == casting {
+			return from(asked)
+		}
+		return asked
+	}
+}
+
 func TestATVWithTwoAddresses(t *testing.T) {
 	for _, c := range []struct {
 		name      string
@@ -196,6 +222,124 @@ func TestAddressConfirmationUsesItsOwnSocket(t *testing.T) {
 	defer l.mu.Unlock()
 	if !l.ports[casting] || len(l.ports) != 2 {
 		t.Errorf("request source ports = %v, want casting port %d and a fresh confirmation port", l.ports, casting)
+	}
+}
+
+func TestRogueCannotChangeConfirmedDevicesKind(t *testing.T) {
+	for _, target := range searchTargets[1:] {
+		t.Run(target, func(t *testing.T) {
+			l := newLab(t)
+			at := l.description(labOther, "Other", "uuid:other")
+			rogue := strings.ReplaceAll(answer(at, "uuid:other"), searchTargets[0], target)
+			l.sockets(rogue, itself, labA)
+			l.sockets(answer(at, "uuid:other"), itself, labOther)
+			if got, want := l.find(), []string{labOther + " dlna Other"}; !reflect.DeepEqual(got, want) {
+				t.Errorf("found %q, want %q", got, want)
+			}
+		})
+	}
+}
+
+func TestClaimantConfirmationStillRequiresDescriptionUDN(t *testing.T) {
+	l := newLab(t)
+	at := l.description(labOther, "Other", "uuid:actual")
+	// The target receives Beam's confirmation request, but only the original
+	// address sends a response, including to the fresh confirmation socket.
+	l.sockets(answer(at, "uuid:other"), always(labA), labA, labOther)
+	got := l.find()
+	fetched, asked := l.counts()
+	if len(got) != 0 || fetched[labOther+"/actual"] != 1 || asked[labOther] == 0 {
+		t.Errorf("found %q, fetched %v, asked %v", got, fetched, asked)
+	}
+}
+
+func TestRogueCannotClassifyADeviceThatOnlyConfirms(t *testing.T) {
+	l := newLab(t)
+	at := l.description(labOther, "Other", "uuid:other")
+	rogue := strings.ReplaceAll(answer(at, "uuid:other"), searchTargets[0], searchTargets[1])
+	l.sockets(rogue, itself, labA)
+	l.socketsByPort(answer(at, "uuid:other"), initially(always("")), labOther)
+	if got, want := l.find(), []string{labOther + " dlna Other"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("found %q, want %q", got, want)
+	}
+}
+
+func TestConfirmationCollectsAllOfTheTargetsOwnTypes(t *testing.T) {
+	l := newLab(t)
+	at := l.description(labB, "Two", "uuid:two")
+	plain := answer(at, "uuid:two")
+	l.sockets(plain, itself, labA)
+	// The target answers its AVTransport search first, then its webOS search.
+	// It did not answer the initial discovery, so both packets are needed.
+	l.socketsReply(func(request []byte) string {
+		if bytes.Contains(request, []byte(searchTargets[0])) {
+			return plain
+		}
+		if bytes.Contains(request, []byte(searchTargets[1])) {
+			return strings.ReplaceAll(strings.ReplaceAll(plain, searchTargets[0], searchTargets[1]), "uuid:two", "uuid:second-screen")
+		}
+		return ""
+	}, initially(always("")), labB)
+	if got, want := l.find(), []string{labB + " lg Two"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("found %q, want %q", got, want)
+	}
+}
+
+func TestConfirmationStopsAfterAllCandidatesAnswer(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		drop int
+	}{
+		{"first round", 0},
+		{"a later round", len(searchTargets)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			l := newLab(t)
+			ssdpSweep.wait = 4 * time.Second
+			ssdpSweep.every = 200 * time.Millisecond
+			at := l.description(labB, "Two", "uuid:two")
+			// The responder can miss an entire round on a loaded runner.
+			// Withhold those replies deterministically, then answer normally.
+			remaining := tc.drop
+			l.socketsReply(func([]byte) string {
+				if remaining > 0 {
+					remaining--
+					return ""
+				}
+				return answer(at, "uuid:two")
+			}, func(ip string, _ int) string { return ip }, labB)
+			m := &moving{n: l.n, from: netip.MustParseAddr(labA), at: netip.MustParseAddr(labB), h: &heard{id: "uuid:two", location: at}}
+			start := time.Now()
+			confirm(context.Background(), []*moving{m})
+			if elapsed := time.Since(start); elapsed >= 3*time.Second {
+				t.Errorf("confirmation took %s after all answered", elapsed)
+			}
+			if !m.sure || m.confirmed == nil || m.confirmed.id != "uuid:two" {
+				t.Fatal("confirmation returned without the matching candidate reply")
+			}
+		})
+	}
+}
+
+func TestRelocateKeepsConfirmedDevicesOwnAnswer(t *testing.T) {
+	l := newLab(t)
+	at := l.description(labOther, "Other", "uuid:other")
+	rogue := strings.ReplaceAll(answer(at, "uuid:other"), searchTargets[0], searchTargets[1])
+	rogue = strings.Replace(rogue, "\r\n\r\n", "\r\nSERVER: untrusted webos\r\n\r\n", 1)
+	l.sockets(rogue, itself, labA)
+	l.sockets(answer(at, "uuid:other"), itself, labOther)
+	said, err := ssdp(context.Background(), []Network{l.n}, func() { t.Error("casting port taken") })
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, b := netip.MustParseAddr(labA), netip.MustParseAddr(labOther)
+	if said[a] == nil || said[b] == nil {
+		t.Fatalf("both fixtures must answer the initial search: %v", said)
+	}
+	original := *said[b]
+	relocate(context.Background(), []Network{l.n}, said)
+	if _, ok := said[a]; ok || said[b] == nil || *said[b] != original {
+		t.Errorf("relocation changed the target answer: original %+v, got %+v; duplicate remains: %v", original, said[b], ok)
 	}
 }
 

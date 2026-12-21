@@ -436,15 +436,15 @@ func TestNoRequestWithoutAStep(t *testing.T) {
 // Never itself: not even for a link to this very address.
 func TestTheRelayNeverFetchesFromItself(t *testing.T) {
 	for _, host := range []string{"127.0.0.1", "127.0.0.2", "::1", "0.0.0.0", "::ffff:127.0.0.1"} {
-		s := &Server{Port: freePort(t)}
-		u := "http://" + net.JoinHostPort(host, strconv.Itoa(s.Port)) + "/file/x"
-		ip := plain(netip.MustParseAddr(host))
-		r := newRelay("k", Media{URL: u}, &Page{URL: u, home: ip}, s.Port)
-		asked := make(chan bool, 9)
-		l, err := net.Listen("tcp", "127.0.0.1:"+strconv.Itoa(s.Port))
+		l, err := net.Listen("tcp", "127.0.0.1:0")
 		if err != nil {
 			t.Fatal(err)
 		}
+		port := l.Addr().(*net.TCPAddr).Port
+		u := "http://" + net.JoinHostPort(host, strconv.Itoa(port)) + "/file/x"
+		ip := plain(netip.MustParseAddr(host))
+		r := newRelay("k", Media{URL: u}, &Page{URL: u, home: ip}, port)
+		asked := make(chan bool, 9)
 		go http.Serve(l, http.HandlerFunc(func(http.ResponseWriter, *http.Request) { asked <- true }))
 		why := r.look(context.Background())
 		l.Close()
@@ -1086,7 +1086,7 @@ func proxied(t *testing.T) {
 		t.Errorf("at home: %q, %v", got, s.Refused())
 	}
 	for _, v := range s.ffmpegEnv(&Conversion{Inputs: []string{"http://127.0.0.1:1/relay/x/v"}}) {
-		if name, value, _ := strings.Cut(v, "="); strings.HasSuffix(strings.ToLower(name), "_proxy") && v != "no_proxy=" && value != "http://127.0.0.1:"+strconv.Itoa(s.Port) {
+		if name, value, _ := strings.Cut(v, "="); strings.HasSuffix(strings.ToLower(name), "_proxy") && v != "no_proxy=" && value != "http://127.0.0.1:"+strconv.Itoa(s.port()) {
 			t.Errorf("ffmpeg gets %s", v)
 		}
 	}
@@ -1323,13 +1323,13 @@ func TestTheRelayAsAProxy(t *testing.T) {
 	defer inner.Close()
 	var mu sync.Mutex
 	var log strings.Builder
-	s := &Server{Port: freePort(t), Debug: true, Log: func(level, line string) { mu.Lock(); log.WriteString(level + " " + line + "\n"); mu.Unlock() }}
+	s := &Server{Debug: true, Log: func(level, line string) { mu.Lock(); log.WriteString(level + " " + line + "\n"); mu.Unlock() }}
 	defer s.ForgetRelays()
 	at, err := s.Relay([]Media{{URL: "https://m.example/v.mp4"}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	own := "127.0.0.1:" + strconv.Itoa(s.Port)
+	own := "127.0.0.1:" + strconv.Itoa(s.port())
 	say := func(request string) string {
 		c, err := net.Dial("tcp", own)
 		if err != nil {
@@ -1358,7 +1358,7 @@ func TestTheRelayAsAProxy(t *testing.T) {
 	login := func(secret string) string {
 		return "\r\nProxy-Authorization: Basic " + base64.StdEncoding.EncodeToString([]byte("beam:"+secret))
 	}
-	for _, u := range []string{inner.URL + "/secret", "https://" + own + "/relay/" + key + "/v.mp4", "http://localhost:" + strconv.Itoa(s.Port) + "/relay/" + key + "/v.mp4", "ftp://x/y"} {
+	for _, u := range []string{inner.URL + "/secret", "https://" + own + "/relay/" + key + "/v.mp4", "http://localhost:" + strconv.Itoa(s.port()) + "/relay/" + key + "/v.mp4", "ftp://x/y"} {
 		request := "GET " + u + " HTTP/1.1\r\nHost: " + own
 		for _, other := range []string{"", login(""), login(key), login("x" + r.login), "\r\nAuthorization: Basic " + strings.Fields(login(r.login))[2]} { // any program here
 			if got := say(request + other); got != "407" || s.Refused() != nil {
@@ -1523,7 +1523,7 @@ func runFFmpegWithUpstreams(t *testing.T, page *Page, upstreams []*host, media .
 		remember(h.url)
 	}
 	var at []string
-	err := openRelayFixture(avoid, func() int { return freePort(t) }, func(port int) (err error) {
+	err := openRelayFixture(avoid, func() int { return candidatePort(t) }, func(port int) (err error) {
 		s = &Server{Port: port, Log: ffmpegLog, Debug: ffmpegLog != nil}
 		at, err = s.Relay(media, page)
 		return err
@@ -1537,7 +1537,7 @@ func runFFmpegWithUpstreams(t *testing.T, page *Page, upstreams []*host, media .
 	ctx, stop := context.WithTimeout(context.Background(), 60*time.Second)
 	defer stop()
 	defer v.Back()
-	req, _ := http.NewRequestWithContext(ctx, "GET", "http://127.0.0.1:"+strconv.Itoa(s.Port)+v.StreamPath(0, 1), nil)
+	req, _ := http.NewRequestWithContext(ctx, "GET", "http://127.0.0.1:"+strconv.Itoa(s.port())+v.StreamPath(0, 1), nil)
 	resp, err := http.DefaultTransport.(*http.Transport).Clone().RoundTrip(req)
 	if err != nil {
 		t.Fatal(err)
@@ -1993,7 +1993,7 @@ func TestABroadcastOfALink(t *testing.T) {
 		ran, _ := os.ReadFile(filepath.Join(w.dir, "ffmpeg.ran"))
 		lines := strings.Split(strings.TrimSpace(string(ran)), "\n")
 		for _, line := range lines {
-			if !regexp.MustCompile(`^http://beam:[\w-]{32}@127\.0\.0\.1:`+strconv.Itoa(w.server.Port)+`\|\|\|`).MatchString(line) || !strings.Contains(line, strings.Join(relayOnly, " ")+" ") {
+			if !regexp.MustCompile(`^http://beam:[\w-]{32}@127\.0\.0\.1:`+strconv.Itoa(w.server.port())+`\|\|\|`).MatchString(line) || !strings.Contains(line, strings.Join(relayOnly, " ")+" ") {
 				t.Errorf("ffmpeg: %s", line)
 			}
 		}

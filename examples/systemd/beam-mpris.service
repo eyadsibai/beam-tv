@@ -10,6 +10,8 @@ After=graphical-session.target
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin
 ExecStart=%h/.local/bin/beam mpris
 Restart=on-failure
+# Exit 78 means the user must migrate the settings before the worker can start.
+RestartPreventExitStatus=78
 RestartSec=10
 
 [Install]

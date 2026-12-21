@@ -297,12 +297,19 @@ func TestSSDP_FreePortsDiffer(t *testing.T) {
 func TestListenSSDP_Shared(t *testing.T) {
 	simtest.Alone(t)
 	server, err := listenUDP("0.0.0.0", ssdpPort)
+	// Other packages' tests, run at the same time by go test ./..., hold 1900 on an address of
+	// their own without sharing it, for a moment or for a test: contract.Loopback's check that
+	// it's free, internal/dlna's stand-in TVs. One gap is enough.
+	for end := time.Now().Add(30 * time.Second); errors.Is(err, syscall.EADDRINUSE) && time.Now().Before(end); {
+		time.Sleep(20 * time.Millisecond)
+		server, err = listenUDP("0.0.0.0", ssdpPort)
+	}
 	if err != nil {
 		// Then no simulator can start on this machine either; CI's has no such program
 		if os.Getenv("CI") == "" {
 			t.Skipf("a program here has UDP 1900 and doesn't share it: %v", err)
 		}
-		t.Fatal(err)
+		t.Fatalf("%v; UDP 1900 is held by (/proc/net/udp):\n%s", err, holding1900())
 	}
 	defer server.Close()
 	s, err := ListenSSDP("127.0.0.1", "")
@@ -310,6 +317,21 @@ func TestListenSSDP_Shared(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.Close()
+}
+
+// holding1900 is the sockets on UDP 1900 now, as /proc/net/udp lists them (port 076C).
+func holding1900() string {
+	b, err := os.ReadFile("/proc/net/udp")
+	if err != nil {
+		return err.Error()
+	}
+	var held []string
+	for _, line := range strings.Split(string(b), "\n") {
+		if f := strings.Fields(line); len(f) > 1 && strings.HasSuffix(f[1], ":076C") {
+			held = append(held, line)
+		}
+	}
+	return strings.Join(held, "\n")
 }
 
 func TestSeconds(t *testing.T) {

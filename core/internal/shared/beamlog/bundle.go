@@ -3,6 +3,7 @@ package beamlog
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/user"
 	"path/filepath"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+	"github.com/eyadsibai/beam-tv/core/internal/version"
 )
 
 // The log for a bug report (beam logs --bundle): tvcommon.log_bundle's replacements, and what it
@@ -39,9 +41,10 @@ var (
 		`local|lan|home|arpa|internal|localdomain|intranet|corp|box|router|domain|com|net|org|io|tv|`+
 		`me|co|info|app|dev|cloud|eu|us|uk|de|fr|nl|it|es|se|no|dk|fi|ch|at|be|pl|ca|au|jp|br|in)`)
 	// a MAC with spaces (Redact has the others), and the TV or speaker a setting is named after
-	spacedMAC = between(word, `[0-9A-Fa-f]{2}(?: [0-9A-Fa-f]{2}){5}`)
-	setting   = regexp.MustCompile(`BEAM_(TV|SPEAKER|SONOS)_([a-z0-9_]+)`)
-	wholeIPv4 = regexp.MustCompile(`^(?:\p{Nd}{1,3}\.){3}\p{Nd}{1,3}$`)
+	spacedMAC     = between(word, `[0-9A-Fa-f]{2}(?: [0-9A-Fa-f]{2}){5}`)
+	setting       = regexp.MustCompile(`BEAM_(TV|SPEAKER|SONOS)_([a-z0-9_]+)`)
+	nativeComment = regexp.MustCompile(`(?m)^[ \t]*#[ \t]*\[?(tv|speaker)\.["']?([a-z0-9_]+)["']?[.\]]`)
+	wholeIPv4     = regexp.MustCompile(`^(?:\p{Nd}{1,3}\.){3}\p{Nd}{1,3}$`)
 	// a time (12:30:45) isn't an address
 	clockRe   = regexp.MustCompile(`^\p{Nd}{1,2}:\p{Nd}{2}(?::\p{Nd}{2})?$`)
 	hexCharRe = regexp.MustCompile(`[0-9a-fA-F]`)
@@ -122,15 +125,41 @@ func bareHost(h string) string {
 // stand is a name of yours (a TV's, a speaker's, a host's) and what the bundle has for it.
 type stand struct{ name, as string }
 
+// Name scans are best effort. Accept regular files (including linked files),
+// but do not wait for a writer when a settings path is a FIFO.
+func settingNames(path string, pattern *regexp.Regexp) [][]string {
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil
+	}
+	defer f.Close()
+	if info, err := f.Stat(); err != nil || !info.Mode().IsRegular() {
+		return nil
+	}
+	text, _ := io.ReadAll(f)
+	return pattern.FindAllStringSubmatch(string(text), -1)
+}
+
 // standIns are the TVs' and speakers' names and their addresses that aren't IPs, the longest
 // first. A host name of one word ("receiver") has no domain for bundleHost to know it by; an
-// IPv4 one is left to --keep-ips; localhost says nothing about you. None of them, and
-// why, with a config that can't be read. known is for the rest of the stand-ins.
+// IPv4 one is left to --keep-ips; localhost says nothing about you. Report why
+// when the settings can't be read, even if some names can still be replaced.
+// known is for the rest of the stand-ins.
 func standIns() (names, hosts []stand, known *aliases, err error) {
 	known = &aliases{map[string]string{}, map[string]int{}, map[string]bool{}}
 	s, err := config.Settings()
+	var historicalNames [][]string
 	if err != nil {
-		return nil, nil, known, err
+		var legacy config.LegacyConfig
+		if !errors.As(err, &legacy) {
+			return nil, nil, known, err
+		}
+		// While migration is pending (#621), users may need a bundle even
+		// when conversion fails. Scan names only, without using any old values.
+		historicalNames = settingNames(config.LegacyFile(), setting)
+		s = config.NewDict()
+	} else {
+		historicalNames = settingNames(config.ConfigFile(), nativeComment)
 	}
 	tvNames, tvs := config.TVs(s)
 	spkNames, spks := config.Speakers(s)
@@ -138,14 +167,13 @@ func standIns() (names, hosts []stand, known *aliases, err error) {
 		known.taken[py.Lower(name)] = true
 		*to = append(*to, stand{name, kind})
 	}
-	for _, path := range []string{config.LearnedFile(), config.ConfigFile()} { // one set by shell code only
-		text, _ := os.ReadFile(path)
-		for _, m := range setting.FindAllStringSubmatch(string(text), -1) {
-			if m[1] == "TV" && tvs[m[2]] == nil && !known.taken[m[2]] {
-				add(&names, m[2], "tv")
-			} else if m[1] != "TV" && spks[m[2]] == nil && !known.taken[m[2]] {
-				add(&names, m[2], "speaker")
-			}
+	// Old log entries can still name a device now commented out. Collect
+	// only its name, never values from a commented setting.
+	for _, m := range append(settingNames(config.LearnedFile(), setting), historicalNames...) {
+		if strings.EqualFold(m[1], "tv") && tvs[m[2]] == nil && !known.taken[m[2]] {
+			add(&names, m[2], "tv")
+		} else if !strings.EqualFold(m[1], "tv") && spks[m[2]] == nil && !known.taken[m[2]] {
+			add(&names, m[2], "speaker")
 		}
 	}
 	var addresses []string
@@ -174,7 +202,7 @@ func standIns() (names, hosts []stand, known *aliases, err error) {
 			return utf8.RuneCountInString(b.name) - utf8.RuneCountInString(a.name)
 		})
 	}
-	return names, hosts, known, nil
+	return names, hosts, known, err
 }
 
 // userName is whoever runs this, as Python's getpass.getuser finds it.
@@ -194,7 +222,7 @@ func userName() string {
 // a rule), the home folder as ~, and your user name, IP addresses (but the IPv4 ones, with
 // keepIPs), host names and the names of your TVs and speakers replaced (ip1, host1, tv1, ...).
 //
-// An error is why the settings couldn't be read: what they're called is then still in the lines.
+// An error is why the settings couldn't be read: some names may still be in the lines.
 func BundleLines(text string, keepIPs bool) ([]string, error) {
 	type swap struct {
 		re *regexp.Regexp
@@ -284,10 +312,13 @@ func Bundle(out string, keepIPs bool) (string, error) {
 	}
 	system := strings.ToUpper(runtime.GOOS[:1]) + runtime.GOOS[1:]
 	goVersion, _, _ := strings.Cut(strings.TrimPrefix(runtime.Version(), "go"), " ")
-	head := fmt.Sprintf("# Beam log bundle, %s\n# %s %s, Go %s\n# Messages redacted again; the home folder is ~; "+
+	head := fmt.Sprintf("# Beam log bundle, %s\n# %s %s, Go %s\n# Beam version: %s\n# Messages redacted again; the home folder is ~; "+
 		"your user name, %s, host names and TV and speaker names are replaced%s.\n",
-		time.Now().Format("2006-01-02T15:04:05.000-0700"), system, osRelease(), goVersion, addresses, kept)
-	if unread != nil {
+		time.Now().Format("2006-01-02T15:04:05.000-0700"), system, osRelease(), goVersion, version.Current(), addresses, kept)
+	var legacy config.LegacyConfig
+	if errors.As(unread, &legacy) {
+		head += "# The old settings have not been converted: TV and speaker names found in the old settings or learned file are replaced; other names and host names of one word may remain\n"
+	} else if unread != nil {
 		head += "# The settings couldn't be read: the names of TVs and speakers, and host names of one word, are NOT replaced\n"
 	}
 	if out == "" {

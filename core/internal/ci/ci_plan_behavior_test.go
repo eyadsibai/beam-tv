@@ -13,20 +13,22 @@ import (
 )
 
 // Keep the exact output order consumed by GitHub's plan step.
-func ciPlanWords(code, mac, draft, full, pkg, twice bool) string {
-	return fmt.Sprintf("code=%t\nmac=%t\ndraft=%t\nfull=%t\npkg=%t\ntwice=%t\n", code, mac, draft, full, pkg, twice)
+func ciPlanWords(code, mac, draft, full, pkg, twice, arm bool) string {
+	return fmt.Sprintf("code=%t\nmac=%t\ndraft=%t\nfull=%t\npkg=%t\ntwice=%t\narm=%t\n", code, mac, draft, full, pkg, twice, arm)
 }
 
 var (
-	ciPlanAll         = ciPlanWords(true, true, false, true, true, true)
-	ciPlanPush        = ciPlanWords(true, false, false, true, true, true)
-	ciPlanPR          = ciPlanWords(true, false, false, true, false, false)
-	ciPlanPackage     = ciPlanWords(true, false, false, true, true, false)
-	ciPlanMac         = ciPlanWords(true, true, false, true, false, false)
-	ciPlanMacPackage  = ciPlanWords(true, true, false, true, true, false)
-	ciPlanChecks      = ciPlanWords(false, false, false, false, false, false)
-	ciPlanDraft       = ciPlanWords(true, false, true, false, false, false)
-	ciPlanDraftChecks = ciPlanWords(false, false, true, false, false, false)
+	ciPlanAll         = ciPlanWords(true, true, false, true, true, true, true)
+	ciPlanPush        = ciPlanWords(true, false, false, true, true, true, false)
+	ciPlanPR          = ciPlanWords(true, false, false, true, false, false, false)
+	ciPlanRelease     = ciPlanWords(true, false, false, true, false, false, true)
+	ciPlanPackage     = ciPlanWords(true, false, false, true, true, false, false)
+	ciPlanMac         = ciPlanWords(true, true, false, true, false, false, false)
+	ciPlanMacPackage  = ciPlanWords(true, true, false, true, true, false, false)
+	ciPlanEverything  = ciPlanWords(true, true, false, true, true, false, true)
+	ciPlanChecks      = ciPlanWords(false, false, false, false, false, false, false)
+	ciPlanDraft       = ciPlanWords(true, false, true, false, false, false, false)
+	ciPlanDraftChecks = ciPlanWords(false, false, true, false, false, false, false)
 )
 
 func ciPlanRead(t *testing.T, name string) string {
@@ -135,8 +137,9 @@ func TestCIPlanClassification(t *testing.T) {
 			pr(t, ciPlanMac, change)
 			pr(t, ciPlanMac, "M\tREADME.md", change, "M\tcore/internal/cli/cli.go")
 		}
-		for _, change := range []string{"M\tpackaging/homebrew/beam.rb", "M\t.github/workflows/ci.yml", ":100644 100644 1a2b 3c4d M\t\"docs/caf\\303\\251.md\"", "README.md", ""} {
-			pr(t, ciPlanMacPackage, change)
+		pr(t, ciPlanMacPackage, "M\tpackaging/homebrew/beam.rb")
+		for _, change := range []string{"M\t.github/workflows/ci.yml", ":100644 100644 1a2b 3c4d M\t\"docs/caf\\303\\251.md\"", "README.md", ""} {
+			pr(t, ciPlanEverything, change)
 		}
 		pr(t, ciPlanChecks, "M\tdocs/macos.md")
 	})
@@ -151,16 +154,29 @@ func TestCIPlanClassification(t *testing.T) {
 			check(t, "pull_request", "main", "true", ciPlanDraft, change)
 		}
 	})
+	// The release workflow, and the CI one that copies its arm64 run, get that run.
+	t.Run("release_paths", func(t *testing.T) {
+		pr(t, ciPlanRelease, "M\t.github/workflows/release.yml")
+		pr(t, ciPlanRelease, "M\tREADME.md", "M\t.github/workflows/release.yml", "M\tcore/internal/cli/cli.go")
+		pr(t, ciPlanEverything, "M\t.github/workflows/ci.yml")
+		for _, change := range []string{"M\t.github/linux-check.sh", "M\t.github/workflows/aur.yml", "M\tdocs/release.yml"} {
+			pr(t, ciPlanPR, change)
+		}
+		pr(t, ciPlanPackage, "M\tpackaging/aur/check-files.sh")
+		check(t, "pull_request", "main", "true", ciPlanDraft, "M\t.github/workflows/release.yml")
+		check(t, "push", "main", unset, ciPlanPush, "M\t.github/workflows/release.yml")
+		pr(t, ciPlanChecks, "M\tdocs/release.md")
+	})
 	t.Run("contents_of_package_files", func(t *testing.T) {
 		for _, change := range []string{"M\t.local/share/beam/tvcommon.py", "X\t.local/bin/beam", "M\t.config/fish/completions/beam.fish", "M\t.config/omarchy/plugins/eyad.beam/Service.qml",
-			"M\texamples/config", "M\tskills/beam/SKILL.md", "M\tcore/internal/cli/cli.go", "A\tcore/x.go", "M\ttests/test_beam.py", "M\tscripts/tv-emulator", "M\trequirements-dev.txt",
+			"M\texamples/config.toml", "M\tskills/beam/SKILL.md", "M\tcore/internal/cli/cli.go", "A\tcore/x.go", "M\ttests/test_beam.py", "M\tscripts/tv-emulator", "M\trequirements-dev.txt",
 			"M\t.github/test-shards.py", "M\t.github/workflows/emulators.yml", "M\tLICENSE"} {
 			pr(t, ciPlanPR, change)
 		}
 	})
 	t.Run("marking_ready", func(t *testing.T) {
 		for _, tc := range []struct{ change, want string }{
-			{"M\tcore/internal/cli/cli.go", ciPlanPR}, {"M\tinstall.sh", ciPlanPackage}, {"M\tmacos/Sources/Beam/Shell.swift", ciPlanMac}, {"M\t.github/workflows/ci.yml", ciPlanMacPackage},
+			{"M\tcore/internal/cli/cli.go", ciPlanPR}, {"M\tinstall.sh", ciPlanPackage}, {"M\tmacos/Sources/Beam/Shell.swift", ciPlanMac}, {"M\t.github/workflows/ci.yml", ciPlanEverything}, {"M\t.github/workflows/release.yml", ciPlanRelease},
 		} {
 			check(t, "pull_request", "main", "true", ciPlanDraft, tc.change)
 			check(t, "pull_request", "main", "false", tc.want, tc.change)

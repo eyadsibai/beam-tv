@@ -124,7 +124,7 @@ func TestNetwork_TheSearchComesFromTheCastingPort(t *testing.T) {
 	for _, c := range []struct {
 		env, conf string
 		port      int
-	}{{"", "", 8765}, {"DLNA_PORT=8799", "", 8799}, {"", "DLNA_PORT=8798\n", 8798}, {"DLNA_PORT=8799", "DLNA_PORT=8798\n", 8798}} {
+	}{{"", "", 8765}, {"DLNA_PORT=8799", "", 8799}, {"", "[cast]\ndlna_port = 8798\n", 8798}, {"DLNA_PORT=8799", "[cast]\ndlna_port = 8798\n", 8798}} {
 		h.write(c.conf)
 		in := h.on()
 		if c.env != "" {
@@ -297,7 +297,7 @@ func TestNetwork_ADeviceHeardOnlyOneWay(t *testing.T) {
 func TestNetwork_ACurrentTVThatsGoneStopsIt(t *testing.T) {
 	h := newHome(t)
 	// Like every command but setup, use and forget
-	h.write("BEAM_TV=garage\n" + `BEAM_TV_living="lg 192.0.2.10"` + "\n")
+	h.write("default = 'garage'\n[tv.living]\nkind = 'lg'\nhost = '192.0.2.10'\n")
 	r := h.beam([]contract.Device{bravia}, "discover")
 	r.Want(2, "", "beam: no TV called 'garage' (known: living)\n")
 	if s := r.Heard["192.0.2.9"].SSDP; len(s) > 0 {

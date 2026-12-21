@@ -33,8 +33,7 @@ type house struct {
 	tvs, speakers []*config.Dict
 }
 
-// readHouse is what's set up, from the files as they are: settings from before Beam aren't
-// brought over, since that writes.
+// readHouse loads a single snapshot of the current user TOML and learned settings.
 func readHouse() (house, error) {
 	s, err := config.Settings()
 	if err != nil {
@@ -99,39 +98,39 @@ func count(n int, what string) string {
 // checkConfig is about the config, the TV commands go to, and who can read the keys.
 func (d *Doctor) checkConfig(r *Report) house {
 	conf := config.ConfigFile()
-	var unreadable config.Unreadable
-	if err := config.Readable(); errors.As(err, &unreadable) {
-		detail, fix := unreadable.Path+" isn't readable", "chmod u+r "+unreadable.Path
-		if !errors.Is(unreadable.Err, fs.ErrPermission) { // a folder, say
-			detail, fix = unreadable.Error(), "make "+unreadable.Path+" a file you can read"
-		}
-		r.add("config", Fail, "config", detail, fix)
-		return house{settings: config.NewDict()}
-	}
-	var notPlain config.NotPlain
-	if err := config.Plain(); errors.As(err, &notPlain) { // every command stops there
-		why := strings.TrimPrefix(notPlain.Why, "settings are plain values, which Beam doesn't run as shell: ")
-		if strings.HasPrefix(why, "settings are plain NAME=value lines,") { // not a setting at all
-			why = "make it a NAME=value line, a comment or a blank line"
-		}
-		r.add("config", Fail, "plain settings", fmt.Sprintf("line %d of %s isn't a plain value", notPlain.Line, notPlain.Path),
-			why)
-		return house{settings: config.NewDict()}
-	}
 	h, err := readHouse()
 	if err != nil {
+		var unreadable config.Unreadable
+		var legacy config.LegacyConfig
+		var notPlain config.NotPlain
 		var odd config.NotUTF8
-		if errors.As(err, &odd) {
-			conf = odd.Path
+		switch {
+		case errors.As(err, &unreadable):
+			detail, fix := unreadable.Path+" isn't readable", "chmod u+r "+unreadable.Path
+			if !errors.Is(unreadable.Err, fs.ErrPermission) {
+				detail, fix = unreadable.Error(), "make "+unreadable.Path+" a file you can read"
+			}
+			r.add("config", Fail, "config", detail, fix)
+		case errors.As(err, &legacy):
+			r.add("config", Fail, "config", err.Error(), "")
+		case errors.As(err, &notPlain):
+			if notPlain.Path == conf {
+				r.add("config", Fail, "TOML settings", fmt.Sprintf("line %d of %s: %s", notPlain.Line, conf, notPlain.Why), "edit config.toml")
+			} else {
+				why := strings.TrimPrefix(notPlain.Why, "settings are plain values, which Beam doesn't run as shell: ")
+				if strings.HasPrefix(why, "settings are plain NAME=value lines,") {
+					why = "make it a NAME=value line, a comment or a blank line"
+				}
+				r.add("config", Fail, "plain settings", fmt.Sprintf("line %d of %s isn't a plain value", notPlain.Line, notPlain.Path), why)
+			}
+		case errors.As(err, &odd):
+			r.add("config", Fail, "config", fmt.Sprintf("%s isn't plain text (%v)", odd.Path, err), "save it again as UTF-8 text")
+		default:
+			r.add("config", Fail, "config", err.Error(), "edit config.toml")
 		}
-		r.add("config", Fail, "config", fmt.Sprintf("%s isn't plain text (%v)", conf, err), "save it again as UTF-8 text")
 		return h
 	}
-	if config.NeedsMigration() {
-		r.add("config", Warn, "old settings", "~/.config/media, lgtv or samsungtv haven't been brought over to "+
-			config.ConfigDir()+" yet, so what's below may be missing TVs or keys",
-			"beam tvs   (copies them over once; the old files stay)")
-	}
+
 	if len(h.tvs) == 0 {
 		r.add("config", Fail, "a TV", "no TV set up in "+conf, "beam setup")
 	} else {
@@ -157,8 +156,8 @@ func (d *Doctor) checkConfig(r *Report) house {
 		case sp.Value("host") == "":
 			r.add("config", Fail, "speaker "+name, "no address", "beam setup")
 		case speakerPort(sp) == 0:
-			r.add("config", Fail, "speaker "+name, "port="+sp.Value("port")+" isn't a port (1-65535)",
-				"fix or remove port= in BEAM_SPEAKER_"+name)
+			r.add("config", Fail, "speaker "+name, "port = "+sp.Value("port")+" isn't a port (1-65535)",
+				"set kind, host and a port from 1 to 65535 in [speaker."+name+"] in "+conf)
 		}
 	}
 	d.checkScenes(r)
@@ -175,13 +174,13 @@ func checkTVLine(r *Report, tv *config.Dict, h house) {
 	case tv.Value("host") == "":
 		r.add("config", Fail, name, "no address", "beam setup")
 	case kind != "androidtv" && castOn(tv.Value("cast")):
-		r.add("config", Warn, name, "cast= is ignored on a "+kind+" TV (only androidtv takes it)", "remove cast= from BEAM_TV_"+name)
+		r.add("config", Warn, name, "the cast field is ignored on a "+kind+" TV (only androidtv takes it)", "remove cast from [tv."+name+"] or set cast = \"no\" there")
 	}
 	if kind == "androidtv" {
 		for _, key := range []string{"api_port", "pair_port"} {
 			if _, ok := port(tv.Value(key)); !ok {
-				r.add("config", Fail, name, key+"="+tv.Value(key)+" isn't a port number, so beam won't connect",
-					"set "+key+"= to a port from 1 to 65535 in "+config.ConfigFile()+", or remove it for the usual one")
+				r.add("config", Fail, name, key+" = "+tv.Value(key)+" isn't a port number, so beam won't connect",
+					"set tv."+name+"."+key+" to a port from 1 to 65535 in "+config.ConfigFile())
 			}
 		}
 	}
@@ -327,7 +326,7 @@ func (d *Doctor) checkTV(r *Report, tv *config.Dict, answered map[address]bool) 
 		if d.which("adb") {
 			r.add(group, OK, "network debugging", "adb installed; beam -t "+name+" tv adb status checks the TV", "")
 		} else {
-			r.add(group, Warn, "network debugging", "adb=1 is set but adb isn't installed, so shot, peek, "+
+			r.add(group, Warn, "network debugging", "adb = true is set but adb isn't installed, so shot, peek, "+
 				"the installed apps and what's playing don't work",
 				installhint.ADB.Hint())
 		}
@@ -338,7 +337,7 @@ func (d *Doctor) checkTV(r *Report, tv *config.Dict, answered map[address]bool) 
 	}
 	ports, ok := portsOf(tv)
 	if !ok {
-		r.add(group, Skip, "answers", "its api_port= isn't a port number (see config)", "")
+		r.add(group, Skip, "answers", "its api_port field isn't a port number (see config)", "")
 		return
 	}
 	on := false

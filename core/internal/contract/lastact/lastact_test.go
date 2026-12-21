@@ -41,7 +41,7 @@ func newTV(t *testing.T) *home {
 	sim := contract.NewSim(t, func() (contract.Simulator, error) {
 		return lg.Start(lg.Options{Host: contract.Loopback(t, lg.Ports...)})
 	})
-	h.Config("BEAM_TV=living", `BEAM_TV_living="lg `+sim.Host()+`"`)
+	h.ConfigTOML("default = 'living'\n[tv.living]\nkind = 'lg'\nhost = '" + (sim.Host()) + "'\n")
 	if r := h.Beam("tv", "status"); r.Code != 0 { // pairs
 		t.Fatalf("beam tv status, to pair: exit %d, %q", r.Code, r.Err)
 	}
@@ -141,7 +141,7 @@ func newSilentTV(t *testing.T) (*home, *atomic.Int32) {
 			}
 		}()
 	}
-	h.Config("BEAM_TV=living", `BEAM_TV_living="lg `+host+`"`)
+	h.ConfigTOML("default = 'living'\n[tv.living]\nkind = 'lg'\nhost = '" + (host) + "'\n")
 	return h, accepted
 }
 

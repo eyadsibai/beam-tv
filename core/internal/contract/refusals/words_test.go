@@ -37,7 +37,7 @@ func TestATVThatIsntThere(t *testing.T) {
 	}
 	// (from the environment, as another beam runs it: no line in the log)
 	h.With("BEAM_TV=nosuch").Beam("vol").Want(2, "", said)
-	h.Config(tvs + "\nBEAM_TV=nosuch")
+	h.ConfigTOML("default = 'nosuch'\n" + tvs)
 	h.refused(2, said, "mute", why, "mute")
 }
 
@@ -87,19 +87,19 @@ func TestDevmodeIsLGsAlone(t *testing.T) {
 			h.With("BEAM_TV="+tv).Beam(args...).Want(1, "", said)
 		}
 	}
-	h.Config(tvs + "\nBEAM_TV_box=\"dlna 127.0.0.26\"\nBEAM_TV=box")
+	h.ConfigTOML("default = 'box'\n" + tvs + "[tv.box]\nkind = 'dlna'\nhost = '127.0.0.26'\n")
 	h.Beam("devmode", "renew").Want(1, "", said) // (the log has this line just before: not again)
 	// an LG TV with a token: renew is its, from any TV
 	must(t, os.MkdirAll(h.Path("config/beam/keys"), 0o700))
 	h.File("config/beam/keys/living.lg-devmode-token", "abcdefgh1\n", 0o600)
 	for _, tv := range []string{"box", "sam", "kitchen"} {
-		h.Config(tvs + "\nBEAM_TV_box=\"dlna 127.0.0.26\"\nBEAM_TV=" + tv)
+		h.ConfigTOML("default = '" + tv + "'\n" + tvs + "[tv.box]\nkind = 'dlna'\nhost = '127.0.0.26'\n")
 		h.Beam("devmode", "renew").WantMatch(1, "", `(?s).*developer\.lge\.com.*`)
 	}
 	// and it's said as the LG TV's, whatever the current TV: a token that isn't one is lgtv's
 	h.File("config/beam/keys/living.lg-devmode-token", "abc\n", 0o600)
 	for _, tv := range []string{"box", "sam", "kitchen"} {
-		h.Config(tvs + "\nBEAM_TV_box=\"dlna 127.0.0.26\"\nBEAM_TV=" + tv)
+		h.ConfigTOML("default = '" + tv + "'\n" + tvs + "[tv.box]\nkind = 'dlna'\nhost = '127.0.0.26'\n")
 		h.Beam("devmode", "renew").WantMatch(1, "", `lgtv: \S+/living\.lg-devmode-token doesn't look like an LG Developer Mode token; [^\n]*\n`)
 	}
 }

@@ -77,12 +77,15 @@ func TestTVHelpKinds(t *testing.T) {
 		b := &beam{stdout: &out, stderr: &errOut}
 		return b.run(context.Background(), append([]string{"tv"}, args...)), out.String(), errOut.String()
 	}
-	if code, out, err := run("BEAM_TV_den=\"dlna 127.250.250.250\"\n", "--help"); code != 1 || out != "" ||
-		err != "beam: den is set up for casting only (kind dlna): beam cast, vol, mute work; '--help' doesn't\n" {
+	if code, out, err := run("[tv.den]\nkind = 'dlna'\nhost = '127.250.250.250'\n", "--help"); code != 0 || out != dlnaHelp || err != "" {
 		t.Errorf("dlna: exit %d, %q, %q", code, out, err)
 	}
-	if code, out, err := run("BEAM_TV_den=\"cec auto\"\n", "--help"); code != 0 || !strings.Contains(out, "over HDMI-CEC") {
+	if code, out, err := run("[tv.den]\nkind = 'cec'\nhost = 'auto'\n", "--help"); code != 0 || !strings.Contains(out, "over HDMI-CEC") {
 		t.Errorf("cec: exit %d, %q, %q", code, out, err)
+	}
+	if code, out, err := run("[tv.den]\nkind = 'androidtv'\nhost = '192.0.2.1'\n", "--help"); code != 0 || err != "" ||
+		!strings.Contains(out, "adb = true") || !strings.Contains(out, "api_port and pair_port fields") {
+		t.Errorf("androidtv: exit %d, %q, %q", code, out, err)
 	}
 	if code, out, err := run("", "--help"); code != 0 || out == "" || strings.Contains(out, "over HDMI-CEC") {
 		t.Errorf("none set up: exit %d, %q, %q", code, out, err)
@@ -128,7 +131,7 @@ func TestAdapters(t *testing.T) {
 			t.Errorf("%q: exit %d, %q", args, code, err)
 		}
 	}
-	sandbox(t, "BEAM_TV_desk=\"cec auto\"\n")
+	sandbox(t, "[tv.desk]\nkind = 'cec'\nhost = 'auto'\n")
 	t.Setenv("PATH", t.TempDir())
 	if code, err := run("desk", "adapters", "x"); code != 2 || err != "beam: usage: beam adapters [--json]\n" {
 		t.Errorf("desk adapters: exit %d, %q", code, err)

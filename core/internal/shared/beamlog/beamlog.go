@@ -63,15 +63,17 @@ var (
 	tokenRe     = regexp.MustCompile(`(?i)(token(?:=|%3d))[^ &]+`)
 	// a token's value after "token:", when it looks like one (6+ of [A-Za-z0-9_-] with a
 	// digit): RE2 has no look-ahead, so tokenField checks that
-	tokenFieldRe = regexp.MustCompile(`(?i)(token["']?:[ \t]*)([A-Za-z0-9_-]+)`)
-	protocolRe   = regexp.MustCompile(`[ (](?:net/http|(?:HTTP|RTSP)/[0-9](?:\.[0-9x])?)[,;:.)]? `)
-	pathExtRe    = regexp.MustCompile(`(?i)(?:~/|/|[^ '"/]+/)[^'"]*\.(?:` + exts + `)`)
-	fileExtRe    = regexp.MustCompile(`(?i)[^ '"/():,]+\.(?:` + exts + `)`)
-	pathRe       = regexp.MustCompile(`[^ '"/]*/[^ '"]+|[^ '"/]+/`)
-	macRe        = regexp.MustCompile(`[0-9A-Fa-f]{2}(?:[:-][0-9A-Fa-f]{2}){5}|[0-9A-Fa-f]{4}\.[0-9A-Fa-f]{4}\.[0-9A-Fa-f]{4}`)
-	keyRe        = regexp.MustCompile(`[A-Za-z0-9_-]{20,}`)
-	hexRe        = regexp.MustCompile(`[0-9A-Fa-f]{12,}`)
-	digitsRe     = regexp.MustCompile(`^[0-9]+$`)
+	tokenFieldRe     = regexp.MustCompile(`(?i)(token["']?:[ \t]*)([A-Za-z0-9_-]+)`)
+	configReadOnlyRe = regexp.MustCompile(`your config \([^\r\n]*?\) is read-only`)
+	encoderDeviceRe  = regexp.MustCompile(`^hardware encoder: (?:h264|hevc|av1)_vaapi /dev/dri/renderD[0-9]{1,4}$`)
+	protocolRe       = regexp.MustCompile(`[ (](?:net/http|(?:HTTP|RTSP)/[0-9](?:\.[0-9x])?)[,;:.)]? `)
+	pathExtRe        = regexp.MustCompile(`(?i)(?:~/|/|[^ '"/]+/)[^'"]*\.(?:` + exts + `)`)
+	fileExtRe        = regexp.MustCompile(`(?i)[^ '"/():,]+\.(?:` + exts + `)`)
+	pathRe           = regexp.MustCompile(`[^ '"/]*/[^ '"]+|[^ '"/]+/`)
+	macRe            = regexp.MustCompile(`[0-9A-Fa-f]{2}(?:[:-][0-9A-Fa-f]{2}){5}|[0-9A-Fa-f]{4}\.[0-9A-Fa-f]{4}\.[0-9A-Fa-f]{4}`)
+	keyRe            = regexp.MustCompile(`[A-Za-z0-9_-]{20,}`)
+	hexRe            = regexp.MustCompile(`[0-9A-Fa-f]{12,}`)
+	digitsRe         = regexp.MustCompile(`^[0-9]+$`)
 )
 
 // Redact is free text (an error, a tool's stderr) for the log: no file, path, link, quoted
@@ -84,6 +86,12 @@ func Redact(s string) string {
 	s = tokenRe.ReplaceAllString(s, "${1}…")
 	s = redactTokenFields(s)
 	s = withoutSecrets(HideSecrets(s))
+	s = configReadOnlyRe.ReplaceAllString(s, "your config is read-only")
+	// A DRM render node is a system device identifier, not a media path.
+	// Match the complete diagnostic after stored-secret redaction.
+	if encoderDeviceRe.MatchString(s) {
+		return s
+	}
 	// After each word that names a file, the text up to ": " (or the end) is "…"
 	var tails strings.Builder
 	for {
@@ -489,28 +497,17 @@ func Write(lines ...string) {
 	f.Write(b.Bytes()) // one write: lines from two programs at once don't interleave
 }
 
-var configDebugRe = regexp.MustCompile(`(?m)^[ \t]*(?:export[ \t]+)?BEAM_LOG_DEBUG=["']?([^"'\s#]*)`)
-
-// Debugging says whether DEBUG lines are written: BEAM_DEBUG=1, or BEAM_LOG_DEBUG=1 in the
-// environment or else in the config (read cheaply, for its one line).
+// Debugging says whether DEBUG lines are written: BEAM_DEBUG or the
+// BEAM_LOG_DEBUG override and the typed log.debug setting.
 func Debugging() bool {
 	if v := os.Getenv("BEAM_DEBUG"); v != "" && v != "0" {
 		return true
 	}
-	if v, ok := os.LookupEnv("BEAM_LOG_DEBUG"); ok && v != "" {
+	if v := os.Getenv("BEAM_LOG_DEBUG"); v != "" {
 		return v != "0"
 	}
-	base := os.Getenv("XDG_CONFIG_HOME")
-	if base == "" {
-		home, _ := os.UserHomeDir()
-		base = filepath.Join(home, ".config")
-	}
-	b, err := os.ReadFile(filepath.Join(base, "beam", "config"))
-	if err != nil {
-		return false
-	}
-	found := configDebugRe.FindAllStringSubmatch(string(b), -1)
-	return len(found) > 0 && found[len(found)-1][1] != "" && found[len(found)-1][1] != "0"
+	v, err := config.Setting("BEAM_LOG_DEBUG", "0")
+	return err == nil && v != "0"
 }
 
 // Log writes one line, its message redacted: "2026-12-11T15:48:11.120+0300 beam-core INFO [4242] message".
@@ -533,7 +530,7 @@ func LogSafe(component, level, safe, message string) {
 }
 
 // commands are beam's own commands (the bash beam's is_command).
-var commands = map[string]bool{"-h": true, "--help": true, "help": true, "setup": true, "discover": true,
+var commands = map[string]bool{"-h": true, "--help": true, "help": true, "version": true, "--version": true, "settings": true, "setup": true, "discover": true,
 	"tvs": true, "speakers": true, "scenes": true, "use": true, "link": true, "forget": true, "status": true,
 	"tv": true, "on": true, "off": true, "apps": true, "sonos": true, "vol": true, "volume": true, "mute": true,
 	"unmute": true, "cast": true, "seek": true, "videos": true, "library": true, "gui": true, "screen": true,

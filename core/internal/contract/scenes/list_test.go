@@ -23,7 +23,7 @@ func TestList(t *testing.T) {
 	h.Beam("scenes", "more").Want(0, list, "")
 	h.Beam("-t", "garage", "scenes").Want(0, list, "") // a TV that's gone
 	h.Beam("kitchen", "scenes").Want(0, list, "")
-	h.Config("BEAM_TV=garage", `BEAM_TV_box="dlna 127.0.0.9"`)
+	h.ConfigTOML("default = 'garage'\n[tv.box]\nkind = 'dlna'\nhost = '127.0.0.9'\n")
 	h.Beam("scenes").Want(0, list, "")
 	wantRan(t, h)
 

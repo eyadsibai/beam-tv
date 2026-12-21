@@ -4,6 +4,7 @@ package web
 
 import (
 	"encoding/json"
+	"fmt"
 	"net"
 	"os"
 	"path/filepath"
@@ -130,7 +131,7 @@ func TestThePortFromTheConfig(t *testing.T) {
 	address := freeAddress(t, "127.0.0.1")
 	_, port, err := net.SplitHostPort(address)
 	must(t, err)
-	w.File("config/beam/config", config+"BEAM_WEB_PORT="+port+"\n", 0o600)
+	w.File("config/beam/config.toml", config+"[web]\nport = "+port+"\n", 0o600)
 	w.start(startWeb{address: address})
 	w.Until("the startup text", func() bool { return strings.Contains(w.proc.Out(), "Ctrl+C stops it.") })
 	equals(t, w.proc.Err(), "")
@@ -138,9 +139,7 @@ func TestThePortFromTheConfig(t *testing.T) {
 
 func TestIPv6(t *testing.T) {
 	l, err := net.Listen("tcp6", "[::1]:0")
-	if err != nil {
-		t.Skipf("IPv6 loopback unavailable: %v", err)
-	}
+	contract.Need(t, err == nil, fmt.Sprintf("IPv6 loopback unavailable: %v", err))
 	must(t, l.Close())
 	w := newRemote(t)
 	w.start(startWeb{host: "::1"})

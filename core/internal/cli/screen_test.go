@@ -239,8 +239,7 @@ func TestPairAsksAgain(t *testing.T) {
 // beam devmode renew with no TV named renews every LG TV with a token saved; named, or
 // with another subcommand, only that one. LG's server is a stand-in here.
 func TestDevmodeRenewsEveryLGTV(t *testing.T) {
-	home := sandbox(t, "BEAM_TV=living\nBEAM_TV_living=\"lg 127.0.0.8\"\nBEAM_TV_box=\"samsung 127.0.0.9\"\n"+
-		"BEAM_TV_den=\"lg 127.0.0.7\"\nBEAM_TV_attic=\"lg 127.0.0.6\"\n")
+	home := sandbox(t, "default = 'living'\n[tv.living]\nkind = 'lg'\nhost = '127.0.0.8'\n[tv.box]\nkind = 'samsung'\nhost = '127.0.0.9'\n[tv.den]\nkind = 'lg'\nhost = '127.0.0.7'\n[tv.attic]\nkind = 'lg'\nhost = '127.0.0.6'\n")
 	keys := filepath.Join(home, "config", "beam", "keys")
 	os.MkdirAll(keys, 0o700)
 	for name, tok := range map[string]string{"living": "livingToken1", "den": "denToken123", "box": "boxToken123", "attic": ""} {
@@ -308,6 +307,44 @@ func TestDevmodeRenewsEveryLGTV(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(home, "config", "beam", "keys", "box.lg-devmode-token")); errors.Is(err, os.ErrNotExist) {
 		t.Error("the samsung TV's file went")
+	}
+}
+
+// A scene's line devmode renew, the scene told no TV, renews every LG TV's session, though the
+// current TV, which the line is run for, is a Samsung: as beam devmode renew on its own.
+func TestSceneDevmodeRenewWithAnotherKindCurrent(t *testing.T) {
+	home := sandbox(t, "default = 'box'\n[tv.box]\nkind = 'samsung'\nhost = '127.0.0.9'\n[tv.living]\nkind = 'lg'\nhost = '127.0.0.8'\n")
+	keys := filepath.Join(home, "config", "beam", "keys")
+	if err := os.MkdirAll(keys, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(keys, "living.lg-devmode-token"), []byte("livingToken1"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	var seen []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		seen = append(seen, filepath.Base(r.URL.Path)+" "+r.URL.Query().Get("sessionToken"))
+		mu.Unlock()
+		fmt.Fprint(w, `{"result": "success", "errorMsg": "512:00:00"}`)
+	}))
+	defer srv.Close()
+	t.Setenv("LGTV_DEVMODE_URL", srv.URL)
+	t.Setenv("LGTV_DEVMODE_TOKEN", "")
+	for _, k := range []string{"BEAM_TV_box", "BEAM_TV_living", "BEAM_TV_KIND", "BEAM_TV_HOST"} {
+		t.Setenv(k, "")
+	}
+	// What sceneLine gives the line: BEAM_TV, the scene's TV, and BEAM_SCENE_TV, none
+	t.Setenv("BEAM_TV", "box")
+	var out, errOut bytes.Buffer
+	b := &beam{stdout: &out, stderr: &errOut, inScene: true}
+	if code := b.run(context.Background(), []string{"devmode", "renew"}); code != 0 ||
+		out.String() != "Developer Mode session renewed (512:00:00 remaining)\n" || errOut.String() != "" {
+		t.Errorf("exit %d, %q, %q", code, out.String(), errOut.String())
+	}
+	if got := strings.Join(seen, "|"); got != "ResetDevModeSession.dev livingToken1|CheckDevModeSession.dev livingToken1" {
+		t.Errorf("asked %s", got)
 	}
 }
 

@@ -77,6 +77,10 @@ func main(m *testing.M, programs Programs, external bool) {
 		watch(os.Args[1], os.Stdin)
 		os.Exit(0)
 	}
+	if err := os.Setenv("BEAM_NO_DISCOVERY", "1"); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
 	if external {
 		if os.Getenv("BEAM_LIVINGROOM") != "1" {
 			flag.Parse()
@@ -245,7 +249,7 @@ var beamBinary = sync.OnceValues(func() (string, error) {
 	cmd := exec.Command("go", "build", "-o", out, "./cmd/beam")
 	cmd.Dir = filepath.Join(run.repo, "core")
 	// Not a packager's GOFLAGS: -linkmode=external (the AUR's) needs cgo
-	cmd.Env = append(run.hostEnv, "CGO_ENABLED=0", "GOFLAGS=-mod=readonly", "GOPROXY=off")
+	cmd.Env = append(run.hostEnv, "CGO_ENABLED=0", "GOFLAGS=-mod=vendor", "GOPROXY=off")
 	if msg, err := cmd.CombinedOutput(); err != nil {
 		return "", fmt.Errorf("building beam: %v\n%s", err, msg)
 	}

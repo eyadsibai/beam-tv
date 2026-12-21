@@ -43,11 +43,11 @@ func (h *home) setUp(given, ip string, devices ...contract.Device) *contract.Lab
 	// when other devices answered. Its public entry point now saves the result.
 	var tvs int
 	for _, line := range strings.Split(string(conf), "\n") {
-		if strings.HasPrefix(line, "BEAM_TV_") {
+		if strings.HasPrefix(line, "[tv.") {
 			tvs++
 		}
 	}
-	if r.Code != 0 || tvs != 1 || !strings.Contains(string(conf), "='dlna "+ip+"'\n") {
+	if r.Code != 0 || tvs != 1 || !strings.Contains(string(conf), "kind = 'dlna'\nhost = '"+ip+"'\n") {
 		h.t.Errorf("beam setup %q: exit %d, %q, %q; the config: %q", given, r.Code, r.Out, r.Err, conf)
 	}
 	return r

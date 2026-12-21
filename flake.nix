@@ -12,18 +12,18 @@
       systems = [ "x86_64-linux" "aarch64-linux" "x86_64-darwin" "aarch64-darwin" ];
       nixpkgsFor = system: if system == "x86_64-darwin" then nixpkgs-x86_64-darwin else nixpkgs;
       forAllSystems = f: nixpkgs.lib.genAttrs systems (system: f (nixpkgsFor system).legacyPackages.${system});
-      version = "0-unstable-${nixpkgs.lib.substring 0 8 (self.lastModifiedDate or "19700101")}";
+      version = self.shortRev or (self.dirtyShortRev or "devel");
 
-      # The Go program (core/): one program, beam, with compatibility names. Standard library only,
-      # so there's nothing to vendor.
-      beamCore = { lib, stdenv, buildGoModule, bashInteractive, jq, dbus, iproute2, ffmpeg-headless, openssl, gitMinimal, lsof, procps, nodejs, fish, zsh }:
+      # The Go program (core/): one program, beam, with compatibility names. The pinned TOML dependency is
+      # vendored in core/vendor for an offline build.
+      beamCore = { lib, stdenv, buildGoModule, bashInteractive, jq, dbus, iproute2, ffmpeg-headless, openssl, gitMinimal, lsof, procps, nodejs, fish, zsh, yt-dlp }:
         buildGoModule ({
           pname = "beam";
           inherit version;
           src = lib.cleanSource ./.;
           modRoot = "core";
           vendorHash = null;
-          ldflags = [ "-s" "-w" ];
+          ldflags = [ "-s" "-w" "-X" "github.com/eyadsibai/beam-tv/core/internal/version.release=${version}" ];
           # Match release builds and their Linux getent resolver fallback.
           env.CGO_ENABLED = "0";
           # The tests' simulated TVs (core/cmd/*-sim): built and tested, not shipped
@@ -39,7 +39,8 @@
           # The release gate's historical-tag fixture creates local Git history.
           # The Darwin caster tests inspect their own socket holders and processes.
           # bashInteractive: the native completion checks need complete and compgen.
-          nativeCheckInputs = [ bashInteractive jq ffmpeg-headless openssl gitMinimal nodejs fish zsh ]
+          # yt-dlp: the caster's contracts try Beam's arguments and JSON reading on the real one.
+          nativeCheckInputs = [ bashInteractive jq ffmpeg-headless openssl gitMinimal nodejs fish zsh yt-dlp ]
             ++ lib.optionals stdenv.hostPlatform.isLinux [ dbus iproute2 ]
             ++ lib.optionals stdenv.hostPlatform.isDarwin [ lsof procps dbus ];
           # Without one of them its tests fail, rather than skip and leave the build green
@@ -58,9 +59,9 @@
 
       # ffmpeg-headless: every encoder and filter cast uses (VA-API, NVENC, x264, x265,
       # subtitles) without ffplay's GUI libraries. yt-dlp is optional and found on the user's PATH.
-      package = { lib, stdenvNoCC, makeBinaryWrapper, bashInteractive, jq, ffmpeg-headless, gitMinimal, nodejs, fish, zsh
+      package = { lib, stdenvNoCC, makeBinaryWrapper, bashInteractive, jq, ffmpeg-headless, gitMinimal, nodejs, fish, zsh, yt-dlp
                 , coreutils, iproute2, openssl, procps, util-linux, beam-core
-                , go, dbus }:
+                , go, dbus, glibc ? null }:
         stdenvNoCC.mkDerivation {
           pname = "beam-tv";
           inherit version;
@@ -74,7 +75,8 @@
           # bashInteractive: the completion tests require Bash's complete and compgen builtins.
           # gitMinimal: the checkout installer and CI plan tests use local Git operations.
           # Node, Fish and Zsh run the actual frontend and shell completion fixtures.
-          nativeCheckInputs = [ bashInteractive jq ffmpeg-headless gitMinimal openssl procps go nodejs fish zsh ];
+          # yt-dlp: the caster's contracts try Beam's arguments and JSON reading on the real one.
+          nativeCheckInputs = [ bashInteractive jq ffmpeg-headless gitMinimal openssl procps go nodejs fish zsh yt-dlp ];
           # On Linux the tests run in a network of their own, where no connection out is given
           # one of the ports Sunshine needs (beam screen refuses to start while one is taken):
           # the sandbox's own network can't be told so. unshare and ip by path, so the tests'
@@ -128,7 +130,7 @@
               [ "$t" = beam ] || ln -s beam $lib/bin/$t
               makeWrapper "$lib/bin/$t" "$out/bin/$t" \
                 --prefix PATH : $out/bin:${lib.makeBinPath [ ffmpeg-headless ]} \
-                --suffix PATH : ${lib.makeBinPath [ coreutils ]} \
+                --suffix PATH : ${lib.makeBinPath ([ coreutils ] ++ lib.optionals stdenvNoCC.hostPlatform.isLinux [ glibc.getent ])} \
                 ${lib.optionalString stdenvNoCC.hostPlatform.isLinux ''--set-default BEAM_APP_DIR "$out/share/beam-tv/apps/linux"''}
             done
 
@@ -142,7 +144,7 @@
             done
 
             share=$out/share/beam-tv
-            install -Dm644 -t $share/examples examples/config
+            install -Dm644 -t $share/examples examples/config.toml
             install -Dm644 -t $share/examples/scenes examples/scenes/*
             # The agent skill, for AI agents to drive Beam (copy it into the agent's skills folder)
             install -Dm644 -t $share/skills/beam skills/beam/SKILL.md
@@ -165,6 +167,18 @@
             ''}
 
             runHook postInstall
+          '';
+
+          doInstallCheck = stdenvNoCC.hostPlatform.isLinux;
+          installCheckPhase = lib.optionalString stdenvNoCC.hostPlatform.isLinux ''
+            runHook preInstallCheck
+            test -x ${glibc.getent}/bin/getent || { echo "glibc getent executable is missing" >&2; exit 1; }
+            # makeBinaryWrapper embeds the actual suffix in the executable.
+            grep -aFq ${glibc.getent}/bin "$out/bin/beam" || { echo "getent is missing from Beam wrapper PATH" >&2; exit 1; }
+            # Check the packaged executable can run in the sandbox. AI_ADDRCONFIG
+            # makes ahostsv4 fail on a network with only loopback.
+            ${glibc.getent}/bin/getent --version >/dev/null
+            runHook postInstallCheck
           '';
 
           meta = {

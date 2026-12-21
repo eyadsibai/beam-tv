@@ -3,72 +3,72 @@
     "Code": 0,
     "Out": "* a              lg         127.0.0.20\n",
     "Err": "",
-    "Config": "BEAM_TV_a=\"lg 127.0.0.20\"  # one\nBEAM_VIDEO_DIRS=a#b # c\n"
+    "Config": "video_dirs = ['a#b'] # c\n[tv.a]\nkind = 'lg'\nhost = '127.0.0.20' # one\n"
   },
   "a comment after a value: tvs --json": {
     "Code": 0,
     "Out": "[{\"name\": \"a\", \"kind\": \"lg\", \"host\": \"127.0.0.20\", \"current\": true}]\n",
     "Err": "",
-    "Config": "BEAM_TV_a=\"lg 127.0.0.20\"  # one\nBEAM_VIDEO_DIRS=a#b # c\n"
+    "Config": "video_dirs = ['a#b'] # c\n[tv.a]\nkind = 'lg'\nhost = '127.0.0.20' # one\n"
   },
   "a shell's words in a comment: tvs": {
     "Code": 0,
     "Out": "* a              lg         127.0.0.20\n",
     "Err": "",
-    "Config": "# X=$(pass show tv) `x` \"\nBEAM_TV_a='lg 127.0.0.20'\n"
+    "Config": "# X=$(pass show tv) `x` \"\n[tv.a]\nkind = 'lg'\nhost = '127.0.0.20'\n"
   },
   "a shell's words in a comment: tvs --json": {
     "Code": 0,
     "Out": "[{\"name\": \"a\", \"kind\": \"lg\", \"host\": \"127.0.0.20\", \"current\": true}]\n",
     "Err": "",
-    "Config": "# X=$(pass show tv) `x` \"\nBEAM_TV_a='lg 127.0.0.20'\n"
+    "Config": "# X=$(pass show tv) `x` \"\n[tv.a]\nkind = 'lg'\nhost = '127.0.0.20'\n"
   },
   "a variable in single quotes: tvs": {
     "Code": 0,
     "Out": "* a              lg         127.0.0.20\n",
     "Err": "",
-    "Config": "BEAM_VIDEO_DIRS='$NOWHERE $(x) `y`'\nBEAM_TV_a='lg 127.0.0.20'\n"
+    "Config": "video_dirs = ['$NOWHERE $(x) `y`']\n[tv.a]\nkind = 'lg'\nhost = '127.0.0.20'\n"
   },
   "a variable in single quotes: tvs --json": {
     "Code": 0,
     "Out": "[{\"name\": \"a\", \"kind\": \"lg\", \"host\": \"127.0.0.20\", \"current\": true}]\n",
     "Err": "",
-    "Config": "BEAM_VIDEO_DIRS='$NOWHERE $(x) `y`'\nBEAM_TV_a='lg 127.0.0.20'\n"
+    "Config": "video_dirs = ['$NOWHERE $(x) `y`']\n[tv.a]\nkind = 'lg'\nhost = '127.0.0.20'\n"
   },
   "export and tabs: tvs": {
     "Code": 0,
     "Out": "* a              lg         127.0.0.20\n",
     "Err": "",
-    "Config": "\texport\tBEAM_TV_a=\"lg 127.0.0.20\"\t# a note with a '\n  BEAM_TV=a  \n"
+    "Config": "\tdefault = 'a'\t# a note with a ' \n[tv.a]\nkind = 'lg'\nhost = '127.0.0.20'\n"
   },
   "export and tabs: tvs --json": {
     "Code": 0,
     "Out": "[{\"name\": \"a\", \"kind\": \"lg\", \"host\": \"127.0.0.20\", \"current\": true}]\n",
     "Err": "",
-    "Config": "\texport\tBEAM_TV_a=\"lg 127.0.0.20\"\t# a note with a '\n  BEAM_TV=a  \n"
+    "Config": "\tdefault = 'a'\t# a note with a ' \n[tv.a]\nkind = 'lg'\nhost = '127.0.0.20'\n"
   },
   "no newline at the end: tvs": {
     "Code": 0,
     "Out": "* a              lg         127.0.0.20\n",
     "Err": "",
-    "Config": "BEAM_TV_a=\"lg 127.0.0.20\"\nBEAM_TV=a"
+    "Config": "default = 'a'\n[tv.a]\nkind = 'lg'\nhost = '127.0.0.20'"
   },
   "no newline at the end: tvs --json": {
     "Code": 0,
     "Out": "[{\"name\": \"a\", \"kind\": \"lg\", \"host\": \"127.0.0.20\", \"current\": true}]\n",
     "Err": "",
-    "Config": "BEAM_TV_a=\"lg 127.0.0.20\"\nBEAM_TV=a"
+    "Config": "default = 'a'\n[tv.a]\nkind = 'lg'\nhost = '127.0.0.20'"
   },
   "quotes side by side: tvs": {
     "Code": 0,
-    "Out": "* a              lg         127.0.0.20\n  it's           lg         127.0.0.21\n",
+    "Out": "* a              lg         127.0.0.20\n  b              lg         127.0.0.21\n",
     "Err": "",
-    "Config": "BEAM_TV_a='lg '\"127.0.0.20\"\nBEAM_TV_b='lg 127.0.0.21 name=it'\"'\"'s'\n"
+    "Config": "tv.'a'.kind = 'lg'\ntv.'a'.host = '127.0.0.20'\ntv.b.kind = 'lg'\ntv.b.host = '127.0.0.21'\ntv.b.extra.note = \"it's\"\n"
   },
   "quotes side by side: tvs --json": {
     "Code": 0,
-    "Out": "[{\"name\": \"a\", \"kind\": \"lg\", \"host\": \"127.0.0.20\", \"current\": true}, {\"name\": \"it's\", \"kind\": \"lg\", \"host\": \"127.0.0.21\", \"current\": false}]\n",
+    "Out": "[{\"name\": \"a\", \"kind\": \"lg\", \"host\": \"127.0.0.20\", \"current\": true}, {\"name\": \"b\", \"kind\": \"lg\", \"host\": \"127.0.0.21\", \"note\": \"it's\", \"current\": false}]\n",
     "Err": "",
-    "Config": "BEAM_TV_a='lg '\"127.0.0.20\"\nBEAM_TV_b='lg 127.0.0.21 name=it'\"'\"'s'\n"
+    "Config": "tv.'a'.kind = 'lg'\ntv.'a'.host = '127.0.0.20'\ntv.b.kind = 'lg'\ntv.b.host = '127.0.0.21'\ntv.b.extra.note = \"it's\"\n"
   }
 }

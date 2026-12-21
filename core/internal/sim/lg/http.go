@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/shared/netdial"
@@ -149,7 +150,7 @@ func (s *Sim) description(w http.ResponseWriter, _ *http.Request, _ string) {
 func (s *Sim) dmr(w http.ResponseWriter, _ *http.Request, _ string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !s.opts.DLNA || s.st.Power == off {
+	if !s.rendererReady() {
 		simkit.Error(w, http.StatusNotFound)
 		return
 	}
@@ -171,23 +172,141 @@ func (s *Sim) dmrControl(w http.ResponseWriter, r *http.Request, service string)
 	b, _ := io.ReadAll(r.Body)
 	action, body := simkit.SOAPAction(r), string(b)
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	if !s.opts.DLNA || s.st.Power == off || service != "AVTransport" && service != "RenderingControl" {
+	if !s.rendererReady() || service != "AVTransport" && service != "RenderingControl" {
+		s.mu.Unlock()
 		simkit.Error(w, http.StatusNotFound)
 		return
 	}
 	s.actions = append(s.actions, action)
-	status, reply := 0, ""
+	status, reply, slow := 0, "", time.Duration(0)
 	if service == "AVTransport" {
+		slow = s.loading.slow(s.opts.LoadTransition, time.Now())
+		from := s.player.State().State
 		status, reply = s.player.Do(action, body)
+		s.transition(action, body, from, status, &reply)
 	} else {
 		status, reply = s.renderingControl(action, body)
+	}
+	s.mu.Unlock()
+	select { // what it says as it's asked, though a TV busy loading takes a while to say it
+	case <-time.After(slow):
+	case <-s.done:
 	}
 	if status == 200 {
 		w.Header()["EXT"] = []string{""}
 	}
 	simkit.Reply(w, status, "text/xml", reply)
 }
+
+// track is a video the renderer was given.
+type track struct{ uri, duration string }
+
+// loading is a load under way, as Options.LoadTransition has it go.
+type loading struct {
+	at          time.Time // the Play that began it (zero: none)
+	stale       bool      // there was a video before, which it still answers for at first
+	now, before track
+}
+
+// phase is what it says at now: "stale", "stopped", "unknown", "running", or "" once it plays.
+func (l *loading) phase(load Load, now time.Time) string {
+	if l.at.IsZero() {
+		return ""
+	}
+	in := now.Sub(l.at)
+	if !l.stale {
+		in += load.Stale
+	}
+	for _, p := range []struct {
+		name  string
+		lasts time.Duration
+	}{{"stale", load.Stale}, {"stopped", load.Stopped}, {"unknown", load.Unknown}, {"running", load.Running}} {
+		if in < p.lasts {
+			return p.name
+		}
+		in -= p.lasts
+	}
+	return ""
+}
+
+// clock is how long after the Play its clock starts.
+func (l *loading) clock(load Load) time.Duration {
+	d := load.Stopped + load.Unknown
+	if l.stale {
+		d += load.Stale
+	}
+	return d
+}
+
+// slow is how long a reply to what's asked at now takes: Slow from STOPPED to Settle after
+// PLAYING.
+func (l *loading) slow(load Load, now time.Time) time.Duration {
+	if l.at.IsZero() || now.Before(l.at.Add(l.clock(load)-load.Unknown-load.Stopped)) ||
+		!now.Before(l.at.Add(l.clock(load)+load.Running+load.Settle)) {
+		return 0
+	}
+	return load.Slow
+}
+
+// transition has the renderer answer as Options.LoadTransition says while it loads a video it
+// was told to play from its beginning, though it plays. from is the state before the action (s.mu
+// held).
+func (s *Sim) transition(action, body, from string, status int, reply *string) {
+	load := s.opts.LoadTransition
+	if !load.on() || status != 200 {
+		return
+	}
+	l := &s.loading
+	switch action {
+	case "SetAVTransportURI":
+		l.at, l.before = time.Time{}, l.now
+		l.now = track{uri: html.UnescapeString(simkit.Arg(body, "CurrentURI"))}
+		if m := durationAttr.FindStringSubmatch(html.UnescapeString(simkit.Arg(body, "CurrentURIMetaData"))); m != nil {
+			l.now.duration = m[1]
+		}
+		l.stale = l.before.uri != ""
+		return
+	case "Play":
+		if from != "PAUSED_PLAYBACK" && from != "PLAYING" {
+			l.at = time.Now()
+			s.player.StartsLate(l.clock(load))
+		}
+		return
+	case "Stop", "Pause", "Seek":
+		l.at = time.Time{}
+		return
+	}
+	phase := l.phase(load, time.Now())
+	if phase == "" || s.player.State().State != "PLAYING" {
+		return
+	}
+	said := map[string]string{"stale": "PLAYING", "stopped": "STOPPED"}[phase]
+	if said == "" {
+		said = "TRANSITIONING"
+	}
+	switch action {
+	case "GetTransportInfo":
+		*reply = strings.Replace(*reply, "<CurrentTransportState>PLAYING</CurrentTransportState>",
+			"<CurrentTransportState>"+said+"</CurrentTransportState>", 1)
+	case "GetPositionInfo":
+		t := l.now
+		switch phase {
+		case "stale", "stopped":
+			t = l.before
+		case "unknown":
+			t.duration = "0:00:00"
+		case "running":
+			return // as it is: the duration known, the clock running
+		}
+		if t.duration == "" {
+			t.duration = "NOT_IMPLEMENTED"
+		}
+		*reply = simkit.Response(simkit.AVTransport, action, "<Track>1</Track><TrackDuration>"+t.duration+
+			"</TrackDuration><TrackURI>"+simkit.EscapeXML(t.uri)+"</TrackURI><RelTime>0:00:00</RelTime>")
+	}
+}
+
+var durationAttr = regexp.MustCompile(`duration="([^"]+)"`)
 
 var (
 	digits      = regexp.MustCompile(`^[0-9]+$`)
@@ -235,13 +354,19 @@ func (s *Sim) renderingControl(action, body string) (int, string) {
 
 // fetchVideo is what a TV does with a video it's told to play: fetch it (its first bytes here).
 func (s *Sim) fetchVideo(ctx context.Context, link string) int {
-	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	wait := 20 * time.Second
+	if s.opts.DLNAStreamReads {
+		wait = time.Minute
+	}
+	ctx, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, "GET", link, nil)
 	if err != nil {
 		return 0
 	}
-	req.Header.Set("Range", "bytes=0-65535")
+	if !s.opts.DLNAStreamReads {
+		req.Header.Set("Range", "bytes=0-65535")
+	}
 	// No proxy, whatever the environment says: a TV has none
 	c := http.Client{Transport: &http.Transport{DisableKeepAlives: true, DialContext: netdial.Dialer{}.DialContext}}
 	resp, err := c.Do(req)
@@ -249,7 +374,11 @@ func (s *Sim) fetchVideo(ctx context.Context, link string) int {
 		return 0
 	}
 	defer resp.Body.Close()
-	if _, err := io.CopyN(io.Discard, resp.Body, 65536); err != nil && err != io.EOF {
+	if s.opts.DLNAStreamReads {
+		if _, err := io.Copy(io.Discard, resp.Body); err != nil {
+			return 0
+		}
+	} else if _, err := io.CopyN(io.Discard, resp.Body, 65536); err != nil && err != io.EOF {
 		return 0
 	}
 	return resp.StatusCode

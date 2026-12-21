@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/contract"
+	acceptance "github.com/eyadsibai/beam-tv/core/internal/e2e"
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 	"github.com/eyadsibai/beam-tv/core/internal/sim/lg"
@@ -30,7 +31,14 @@ import (
 const syntheticOptIn = "BEAM_E2E_REAL_TEST_SIM"
 const signalChildName = "beam-e2e-real-signal-child"
 
+// realWaits are standbyWait and followFor as a real run has them, before
+// TestMain shortens them.
+var realWaits [2]time.Duration
+
 func TestMain(m *testing.M) {
+	if isMPVStandIn(os.Args) {
+		os.Exit(mpvStandIn(os.Args, os.Getenv))
+	}
 	if IsWatchdog(os.Args) {
 		if err := WatchdogMain(os.Args, os.Getenv, os.Stdin, os.Stdout); err != nil {
 			fmt.Fprintln(os.Stderr, err)
@@ -44,6 +52,12 @@ func TestMain(m *testing.M) {
 	if filepath.Base(os.Args[0]) == signalChildName {
 		os.Exit(signalFixtureChild())
 	}
+	os.Setenv("BEAM_NO_DISCOVERY", "1")
+	// The simulator journeys wait less than a real TV needs: CI runs them
+	// all, twice, under -race, in the e2e job's 15 minutes. The fixture
+	// tests keep their own clock. TestRealRunWaits checks the real ones.
+	realWaits = [2]time.Duration{standbyWait, followFor}
+	standbyWait, followFor = time.Second, 5*time.Second
 	if os.Getenv(syntheticOptIn) == "1" {
 		os.Setenv("BEAM_E2E_SIM", "1")
 		contract.Main(m, nil)
@@ -103,7 +117,7 @@ func TestDirectedIntentGates(t *testing.T) {
 	delete(valid, "BEAM_E2E_LATE_BOOT")
 	for _, tc := range []struct{ key, value string }{
 		{"BEAM_E2E_REAL", "0"}, {"BEAM_E2E_WOL", "0"}, {"BEAM_E2E_SPEAKER", "den"}, {"BEAM_E2E_NETNS", "1"},
-		{"BEAM_E2E_SIM", "1"}, {"CI", "true"}, {"GITHUB_ACTIONS", "true"}, {"BEAM_E2E_HOST", ""},
+		{"BEAM_E2E_SIM", "1"}, {"CI", "true"}, {"GITHUB_ACTIONS", "true"}, {"BEAM_E2E_HOST", " "},
 		{"BEAM_E2E_HOST", "LGwebOSTV.local"}, {"BEAM_E2E_HOST", "::1"}, {"BEAM_E2E_HOST", "0.0.0.0"},
 		{"BEAM_E2E_HOST", "224.0.0.1"}, {"BEAM_E2E_HOST", "255.255.255.255"}, {"BEAM_E2E_BEAM", "beam"},
 		{"BEAM_E2E_LATE_BOOT", "bad"}, {"BEAM_E2E_LATE_BOOT", "0"},
@@ -269,12 +283,38 @@ type fakeSetup struct {
 	configBytes, keyBytes []byte
 }
 
-func fakeTV(t *testing.T, wol bool) *lg.Sim {
+// fakeLoad is how the fake TVs load a video: as a real LG does, a stale PLAYING, STOPPED,
+// TRANSITIONING with and without a duration, slow replies; so the journeys catch a cast status
+// that says playing before the TV does, or stands still after a move (#625, #629). At twice its
+// pace, as the journeys load many videos, and the package's tests run near go test's 10 min;
+// TestDirectedCastQueueOnFakeDevices has the real one's.
+var fakeLoad = lg.RealLoad().Scaled(0.5)
+
+func fakeTV(t *testing.T, wol bool, load lg.Load) *lg.Sim {
 	t.Helper()
-	s, err := lg.Start(lg.Options{Host: contract.Loopback(t, lg.Ports...), DLNA: true, WOL: wol})
+	s, err := lg.Start(lg.Options{Host: contract.Loopback(t, lg.Ports...), DLNA: true, WOL: wol, LoadTransition: load})
 	check(t, err)
 	t.Cleanup(func() { check(t, s.Close()) })
 	return s
+}
+
+func testTV(name, host, mac, speaker string) string {
+	text := fmt.Sprintf("[tv.%s]\nkind = 'lg'\nhost = %q\n", name, host)
+	if mac != "" {
+		text += fmt.Sprintf("mac = %q\n", mac)
+	}
+	if speaker != "" {
+		text += fmt.Sprintf("speaker = %q\n", speaker)
+	}
+	return text
+}
+
+func testProfile(name, host, mac, speaker string) string {
+	return fmt.Sprintf("default = %q\n", name) + testTV(name, host, mac, speaker)
+}
+
+func testSonos(name, host string) string {
+	return fmt.Sprintf("[speaker.%s]\nkind = 'sonos'\nhost = %q\n", name, host)
 }
 
 func setupFake(t *testing.T) *fakeSetup {
@@ -284,14 +324,20 @@ func setupFake(t *testing.T) *fakeSetup {
 
 func setupFakeNamed(t *testing.T, name string) *fakeSetup {
 	t.Helper()
+	return setupFakeLoading(t, name, fakeLoad)
+}
+
+// setupFakeLoading is setupFakeNamed with TVs that load a video as load says.
+func setupFakeLoading(t *testing.T, name string, load lg.Load) *fakeSetup {
+	t.Helper()
 	requireSynthetic(t)
 	h := contract.New(t)
-	tv, other := fakeTV(t, true), fakeTV(t, false)
+	tv, other := fakeTV(t, true, load), fakeTV(t, false, load)
 	check(t, other.Set(map[string]any{"volume": 33}))
 	speaker, err := sonos.Start(sonos.Options{Host: contract.Loopback(t, sonos.DefaultPort), Name: "Den"})
 	check(t, err)
 	t.Cleanup(func() { check(t, speaker.Close()) })
-	h.Config("BEAM_TV="+name, "BEAM_TV_"+name+"="+py.ShellQuote("lg "+tv.Host()+" mac="+lg.DefaultMAC))
+	h.ConfigTOML(testProfile(name, tv.Host(), lg.DefaultMAC, ""))
 	// This is the only fixture provisioning command, through the old
 	// contract seal, in the verified network.
 	result := h.Beam("tv", "pair")
@@ -301,12 +347,11 @@ func setupFakeNamed(t *testing.T, name string) *fakeSetup {
 	check(t, tv.Set(map[string]any{"clear": true}))
 	// The directed runner must copy only living even if the synthetic
 	// saved profile had a linked speaker and another TV.
-	h.Config("BEAM_TV="+name, "BEAM_TV_"+name+"="+py.ShellQuote("lg "+tv.Host()+" mac="+lg.DefaultMAC+" sonos=den"),
-		`BEAM_TV_bedroom="lg `+other.Host()+`"`, "BEAM_SONOS_den="+speaker.Host())
+	h.ConfigTOML(testProfile(name, tv.Host(), lg.DefaultMAC, "den") + testTV("bedroom", other.Host(), "", "") + testSonos("den", speaker.Host()))
 	intent, err := ParseIntent(lookup(fakeIntentEnv(tv.Host(), h.Path("install/bin/beam"))))
 	check(t, err)
 	configDir := h.Path("config/beam")
-	configBytes, err := os.ReadFile(filepath.Join(configDir, "config"))
+	configBytes, err := os.ReadFile(filepath.Join(configDir, "config.toml"))
 	check(t, err)
 	keyBytes, err := os.ReadFile(filepath.Join(configDir, "keys", name+".lg-client-key"))
 	check(t, err)
@@ -328,7 +373,7 @@ func (f *fakeSetup) verify(t *testing.T, before lg.State) {
 	same(t, got.App, before.App)
 	same(t, f.other.State(), f.otherBefore)
 	same(t, f.speaker.State(), f.speakerBefore)
-	gotConfig, err := os.ReadFile(filepath.Join(f.sources.ConfigDir, "config"))
+	gotConfig, err := os.ReadFile(filepath.Join(f.sources.ConfigDir, "config.toml"))
 	check(t, err)
 	same(t, gotConfig, f.configBytes)
 	gotKey, err := os.ReadFile(filepath.Join(f.sources.ConfigDir, "keys", f.name+".lg-client-key"))
@@ -345,9 +390,11 @@ func TestDirectedAcceptanceAllJourneysOnFakeDevices(t *testing.T) {
 	var out, diagnostic bytes.Buffer
 	err := RunDirected(context.Background(), f.intent, f.sources, f.parent, &out, &diagnostic)
 	if err != nil {
-		t.Fatalf("directed fake journeys: %v\n%s\n%s", err, out.String(), diagnostic.String())
+		t.Fatalf("directed acceptance: %v\n%s\n%s", err, out.String(), diagnostic.String())
 	}
-	same(t, strings.Count(out.String(), "PASS "), 17)
+	same(t, strings.Count(out.String(), "PASS "), 22)
+	includes(t, out.String(), "PASS cast_a_queue_next_jump_and_prev")
+	includes(t, out.String(), "summary: 21 passed, 0 failed, 0 skipped\n")
 	if strings.Contains(out.String(), "SKIP ") {
 		t.Fatalf("unexpected fake-device skip: %s", out.String())
 	}
@@ -356,7 +403,9 @@ func TestDirectedAcceptanceAllJourneysOnFakeDevices(t *testing.T) {
 	f.verify(t, before)
 }
 
-func TestDirectedJourneyFailureRestoresAndStops(t *testing.T) {
+// A failed journey is put right, then the rest run, as go test does: the
+// summary lists the failures and the run fails (#611).
+func TestDirectedJourneyFailureRestoresAndGoesOn(t *testing.T) {
 	f := setupFake(t)
 	before := f.tv.State()
 	var out, diag bytes.Buffer
@@ -372,13 +421,56 @@ func TestDirectedJourneyFailureRestoresAndStops(t *testing.T) {
 			}
 			return failure
 		}},
-		{"must_not_run", func(context.Context, *runner, io.Writer) error { later = true; return nil }},
+		{"runs_after_the_failure", func(ctx context.Context, r *runner, _ io.Writer) error {
+			later = true
+			// The failed journey's changes were put back before this one.
+			tv, err := r.status(ctx)
+			if err != nil {
+				return err
+			}
+			return expect(*tv.Volume == before.Volume && *tv.Muted == before.Muted, "the failed journey's volume and mute weren't put back")
+		}},
+		{"skips", func(context.Context, *runner, io.Writer) error { return skipped{"fixture skip"} }},
+		{"fails_too", func(context.Context, *runner, io.Writer) error { return errors.New("second fixture failure") }},
 	}
 	err := runJourneys(context.Background(), f.intent, f.sources, f.parent, &out, &diag, cases)
 	if !errors.Is(err, failure) {
-		t.Fatalf("expected journey failure and successful restoration: %v, %s", err, diag.String())
+		t.Fatalf("expected the journey failure, after restoration: %v, %s", err, diag.String())
 	}
+	includes(t, err.Error(), "fails_too: second fixture failure")
+	same(t, later, true)
+	for _, line := range []string{"FAIL fails\n", "PASS runs_after_the_failure\n", "SKIP skips: fixture skip\n", "FAIL fails_too\n",
+		"summary: 1 passed, 2 failed, 1 skipped\nfailed: fails, fails_too\n"} {
+		includes(t, out.String(), line)
+	}
+	includes(t, diag.String(), "e2e: fails: fixture journey failed")
+	f.verify(t, before)
+}
+
+// A journey whose clean-up fails, here by running the removed lgtv
+// tool, stops the run: the TV may not be as it was.
+func TestDirectedFailedCleanupStops(t *testing.T) {
+	f := setupFake(t)
+	before := f.tv.State()
+	var out, diag bytes.Buffer
+	later := false
+	cases := []journey{
+		{"breaks_cleanup", func(_ context.Context, r *runner, _ io.Writer) error {
+			return os.WriteFile(filepath.Join(r.root, "legacy-lgtv-ran"), nil, 0o600)
+		}},
+		{"must_not_run", func(context.Context, *runner, io.Writer) error { later = true; return nil }},
+	}
+	err := runJourneys(context.Background(), f.intent, f.sources, f.parent, &out, &diag, cases)
+	if err == nil {
+		t.Fatal("a failed clean-up didn't stop the run")
+	}
+	includes(t, err.Error(), "breaks_cleanup cleanup")
 	same(t, later, false)
+	includes(t, out.String(), "FAIL breaks_cleanup\n")
+	includes(t, out.String(), "summary: 0 passed, 1 failed, 0 skipped, 1 not run: stopped, as the TV couldn't be checked or put back after breaks_cleanup\n")
+	if strings.Contains(out.String(), "RUN must_not_run") {
+		t.Fatal("a journey ran after a failed clean-up")
+	}
 	f.verify(t, before)
 }
 
@@ -387,8 +479,8 @@ func TestDirectedProfileChangeRefusesOtherFakeTV(t *testing.T) {
 	before := f.tv.State()
 	var out, diag bytes.Buffer
 	cases := []journey{{"changed_profile", func(ctx context.Context, r *runner, _ io.Writer) error {
-		text := "BEAM_TV=living\nBEAM_TV_living=" + py.ShellQuote("lg "+f.other.Host()+" mac="+lg.DefaultMAC) + "\n"
-		if err := config.WritePrivate(filepath.Join(r.root, "config", "beam", "config"), []byte(text)); err != nil {
+		text := testProfile("living", f.other.Host(), lg.DefaultMAC, "")
+		if err := config.WritePrivate(filepath.Join(r.root, "config", "beam", "config.toml"), []byte(text)); err != nil {
 			return err
 		}
 		return r.Run(ctx, "vol", "42")
@@ -422,8 +514,8 @@ func TestDirectedRestoresScreenOffAndInitiallyOff(t *testing.T) {
 
 func TestDirectedRefusesMissingSavedMACBeforeTouch(t *testing.T) {
 	f := setupFake(t)
-	f.h.Config("BEAM_TV=living", `BEAM_TV_living="lg `+f.tv.Host()+`"`)
-	path := filepath.Join(f.sources.ConfigDir, "config")
+	f.h.ConfigTOML(testProfile("living", f.tv.Host(), "", ""))
+	path := filepath.Join(f.sources.ConfigDir, "config.toml")
 	var err error
 	f.configBytes, err = os.ReadFile(path)
 	check(t, err)
@@ -625,8 +717,8 @@ func TestDirectedCancellationResetsProfileBeforeRestore(t *testing.T) {
 		if err := r.Run(ctx, "vol", "42"); err != nil {
 			return err
 		}
-		text := "BEAM_TV=living\nBEAM_TV_living=" + py.ShellQuote("lg "+f.other.Host()+" mac="+lg.DefaultMAC) + "\n"
-		if err := config.WritePrivate(filepath.Join(r.root, "config", "beam", "config"), []byte(text)); err != nil {
+		text := testProfile("living", f.other.Host(), lg.DefaultMAC, "")
+		if err := config.WritePrivate(filepath.Join(r.root, "config", "beam", "config.toml"), []byte(text)); err != nil {
 			return err
 		}
 		cancel()
@@ -651,7 +743,7 @@ func TestDirectedResetRefusesLinkedProfile(t *testing.T) {
 			check(t, os.Mkdir(outside, 0o700))
 			outsideFile := filepath.Join(outside, "config")
 			check(t, os.WriteFile(outsideFile, []byte("unrelated fixture"), 0o600))
-			path := filepath.Join(configDir, "config")
+			path := filepath.Join(configDir, "config.toml")
 			switch kind {
 			case "file symlink":
 				check(t, os.Symlink(outsideFile, path))
@@ -743,6 +835,20 @@ func TestLinkInterpreterOnlyForEnvPython(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The queue journey on a TV that loads each video as a real LG does, at its pace (lg.RealLoad):
+// cast status follows its clock after each move, cast prev too (#606, #625, #629).
+func TestDirectedCastQueueOnFakeDevices(t *testing.T) {
+	f := setupFakeLoading(t, "living", lg.RealLoad())
+	before := f.tv.State()
+	var out, diag bytes.Buffer
+	err := runJourneys(context.Background(), f.intent, f.sources, f.parent, &out, &diag, []journey{{"cast_a_queue_next_jump_and_prev", castQueue}})
+	if err != nil {
+		t.Fatalf("directed queue: %v\n%s\n%s", err, out.String(), diag.String())
+	}
+	includes(t, out.String(), "PASS cast_a_queue_next_jump_and_prev\n")
+	f.verify(t, before)
 }
 
 func TestDirectedCastLocalLinksOnFakeDevices(t *testing.T) {
@@ -920,4 +1026,220 @@ func TestLinkInterpreterRefusesUnsupportedEnvShebang(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A real run without BEAM_E2E_HOST tests the first saved LG, as the dry
+// run does: the literal address in the saved profile, never a discovery.
+func TestDirectedHostDefaultsToTheFirstSavedLG(t *testing.T) {
+	values := fakeIntentEnv("", "/staged/beam")
+	delete(values, "BEAM_E2E_HOST")
+	intent, err := ParseIntent(lookup(values))
+	check(t, err)
+	same(t, intent.host, "")
+	same(t, intent.valid, true)
+	profiles := func(hosts ...string) acceptance.Profiles {
+		p := acceptance.Profiles{TVs: map[string]acceptance.Profile{}}
+		for i, host := range hosts {
+			name := fmt.Sprintf("tv%d", i)
+			kind := "lg"
+			if strings.HasPrefix(host, "samsung ") {
+				kind, host = "samsung", strings.TrimPrefix(host, "samsung ")
+			}
+			p.TVs[name] = acceptance.Profile{Name: name, Kind: kind, Host: host}
+			p.TVOrder = append(p.TVOrder, name)
+		}
+		return p
+	}
+	for _, tc := range []struct {
+		name  string
+		saved acceptance.Profiles
+		wake  bool
+		host  string
+		error string
+	}{
+		{"first LG", profiles("samsung 192.0.2.9", "192.0.2.20", "192.0.2.22"), true, "192.0.2.20", ""},
+		{"IPv6 without wake", profiles("2001:db8::20"), false, "2001:db8::20", ""},
+		{"IPv6 with wake", profiles("2001:db8::20"), true, "", "IPv4"},
+		{"host name", profiles("LGwebOSTV.local"), false, "", "literal"},
+		{"no address", profiles(""), false, "", "literal"},
+		{"broadcast", profiles("255.255.255.255"), false, "", "unicast"},
+		{"no LG", profiles("samsung 192.0.2.9"), false, "", "no LG TV"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			host, err := firstLG(tc.saved, tc.wake)
+			if tc.error == "" {
+				check(t, err)
+			} else if err == nil || !strings.Contains(err.Error(), tc.error) {
+				t.Fatalf("got %q, %v; want a refusal with %q", host, err, tc.error)
+			}
+			same(t, host, tc.host)
+		})
+	}
+}
+
+func TestDirectedRunWithoutHostTestsTheFirstSavedLG(t *testing.T) {
+	f := setupFake(t)
+	before := f.tv.State()
+	values := genericIntentEnv("", f.intent.artifact)
+	delete(values, "BEAM_E2E_HOST")
+	intent, err := ParseIntent(lookup(values))
+	check(t, err)
+	var out, diag bytes.Buffer
+	cases := []journey{{"selected", func(ctx context.Context, r *runner, _ io.Writer) error {
+		return expect(r.selection.TV.Host == f.tv.Host() && r.intent.host == f.tv.Host(), "the run didn't select the first saved LG")
+	}}}
+	if err := runJourneys(context.Background(), intent, f.sources, f.parent, &out, &diag, cases); err != nil {
+		t.Fatalf("%v\n%s\n%s", err, out.String(), diag.String())
+	}
+	includes(t, out.String(), "PASS selected")
+	// By its name: people paste this into issues.
+	includes(t, diag.String(), "e2e: BEAM_E2E_HOST isn't set: testing the first LG TV in the config, called "+f.name+"\n")
+	if strings.Contains(diag.String()+out.String(), f.tv.Host()) {
+		t.Fatalf("the run printed the TV's address:\n%s%s", out.String(), diag.String())
+	}
+	f.verify(t, before)
+}
+
+func TestDirectedRunSelectsJourneysByName(t *testing.T) {
+	values := fakeIntentEnv("192.0.2.20", "/staged/beam")
+	values["BEAM_E2E_RUN"] = "cast|^mute_"
+	intent, err := ParseIntent(lookup(values))
+	check(t, err)
+	var names []string
+	for _, j := range selectJourneys(directedJourneys, intent.run) {
+		names = append(names, j.name)
+	}
+	same(t, names, []string{"mute_and_unmute", "cast_a_file_and_stop", "cast_a_queue_next_jump_and_prev", "cast_a_link_and_stop", "web_cast_with_the_token", "cast_right_after_wake_on_lan"})
+	same(t, len(selectJourneys(directedJourneys, nil)), len(directedJourneys))
+	for _, bad := range []string{"(", "[a", `\`} {
+		values["BEAM_E2E_RUN"] = bad
+		if _, err := ParseIntent(lookup(values)); err == nil || !strings.Contains(err.Error(), "BEAM_E2E_RUN") {
+			t.Fatalf("accepted the invalid BEAM_E2E_RUN %q: %v", bad, err)
+		}
+	}
+	// A pattern that selects nothing stops before the run reads anything.
+	values["BEAM_E2E_RUN"] = "no_such_journey"
+	intent, err = ParseIntent(lookup(values))
+	check(t, err)
+	parent := t.TempDir()
+	var out, diag bytes.Buffer
+	err = runJourneys(context.Background(), intent, Sources{filepath.Join(parent, "missing"), filepath.Join(parent, "learned")}, parent, &out, &diag, directedJourneys)
+	if err == nil || !strings.Contains(err.Error(), "BEAM_E2E_RUN matches none of the journeys") {
+		t.Fatalf("an empty selection didn't stop the run: %v", err)
+	}
+	same(t, out.String(), "")
+	entries, err := os.ReadDir(parent)
+	check(t, err)
+	same(t, len(entries), 0)
+}
+
+func TestDirectedRunSelectionOnFakeDevices(t *testing.T) {
+	f := setupFake(t)
+	before := f.tv.State()
+	values := fakeIntentEnv(f.tv.Host(), f.intent.artifact)
+	values["BEAM_E2E_RUN"] = "^b"
+	intent, err := ParseIntent(lookup(values))
+	check(t, err)
+	var ran []string
+	record := func(name string) journey {
+		return journey{name, func(context.Context, *runner, io.Writer) error { ran = append(ran, name); return nil }}
+	}
+	var out, diag bytes.Buffer
+	check(t, runJourneys(context.Background(), intent, f.sources, f.parent, &out, &diag, []journey{record("a"), record("b1"), record("cb"), record("b2")}))
+	same(t, ran, []string{"b1", "b2"})
+	includes(t, out.String(), "summary: 2 passed, 0 failed, 0 skipped (BEAM_E2E_RUN chose 2 of 4)\n")
+	f.verify(t, before)
+}
+
+// A failed clean-up of the caster stops the run: it may still be driving
+// the TV, outside the journey processes the run can stop (#611's review).
+func TestDirectedFailedCastQuitStops(t *testing.T) {
+	f := setupFake(t)
+	before := f.tv.State()
+	var out, diag bytes.Buffer
+	later := false
+	cases := []journey{
+		{"caster_wont_quit", func(_ context.Context, r *runner, _ io.Writer) error {
+			r.castQuit = func(context.Context) error {
+				r.castQuit = nil // once: the final restore's goes through
+				return errors.New("cast: fixture: quit failed")
+			}
+			return nil
+		}},
+		{"must_not_run", func(context.Context, *runner, io.Writer) error { later = true; return nil }},
+	}
+	err := runJourneys(context.Background(), f.intent, f.sources, f.parent, &out, &diag, cases)
+	if err == nil {
+		t.Fatal("a failed cast quit didn't stop the run")
+	}
+	includes(t, err.Error(), "caster_wont_quit cleanup")
+	includes(t, err.Error(), "fixture: quit failed")
+	same(t, later, false)
+	includes(t, out.String(), "FAIL caster_wont_quit\n")
+	includes(t, out.String(), "1 not run: stopped")
+	f.verify(t, before)
+}
+
+// An interrupted run still says what it found before (#611's review).
+func TestDirectedInterruptedRunSummarises(t *testing.T) {
+	f := setupFake(t)
+	before := f.tv.State()
+	var out, diag bytes.Buffer
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	failure := errors.New("fixture journey failed")
+	cases := []journey{
+		{"fails", func(context.Context, *runner, io.Writer) error { return failure }},
+		{"interrupted", func(ctx context.Context, _ *runner, _ io.Writer) error { cancel(); return ctx.Err() }},
+		{"must_not_run", func(context.Context, *runner, io.Writer) error {
+			t.Error("a journey ran after the interruption")
+			return nil
+		}},
+	}
+	err := runJourneys(ctx, f.intent, f.sources, f.parent, &out, &diag, cases)
+	if !errors.Is(err, context.Canceled) || !errors.Is(err, failure) {
+		t.Fatalf("got %v, want the interruption and the earlier failure", err)
+	}
+	includes(t, out.String(), "summary: 0 passed, 1 failed, 0 skipped, 2 not run: interrupted during interrupted\nfailed: fails\n")
+	f.verify(t, before)
+}
+
+// Each journey's clean-up quits the caster a journey left playing, with
+// the scratch environment: the next journey finds none running.
+func TestEachJourneyQuitsTheCaster(t *testing.T) {
+	f := setupFake(t)
+	before := f.tv.State()
+	var out, diag bytes.Buffer
+	cases := []journey{
+		{"leaves_a_cast_playing", func(ctx context.Context, r *runner, _ io.Writer) error {
+			video, err := r.longVideo(ctx)
+			if err != nil {
+				return err
+			}
+			if err = r.Run(ctx, "cast", video); err != nil {
+				return err
+			}
+			_, err = waitPlaying(ctx, r, 60*time.Second)
+			return err
+		}},
+		{"finds_no_caster", func(ctx context.Context, r *runner, _ io.Writer) error {
+			status, err := r.castStatus(ctx)
+			if err != nil {
+				return err
+			}
+			return expect(status.Index == -1 && len(status.Queue) == 0 && status.State == "idle",
+				fmt.Sprintf("the caster from the journey before still runs: %s, %d queued", status.State, len(status.Queue)))
+		}},
+	}
+	if err := runJourneys(context.Background(), f.intent, f.sources, f.parent, &out, &diag, cases); err != nil {
+		t.Fatalf("%v\n%s\n%s", err, out.String(), diag.String())
+	}
+	includes(t, out.String(), "PASS leaves_a_cast_playing\nRUN finds_no_caster\nPASS finds_no_caster\n")
+	f.verify(t, before)
+}
+
+// The simulator tests shorten the waits a real TV needs (TestMain); the
+// real run must keep them.
+func TestRealRunWaits(t *testing.T) {
+	same(t, realWaits, [2]time.Duration{60 * time.Second, 12 * time.Second})
 }

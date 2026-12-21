@@ -37,6 +37,8 @@ Beam is free and open source. It talks straight to your TVs and speakers over yo
 
 Install Beam with `brew install eyadsibai/tap/beam-tv` on macOS, `yay -S beam-tv-bin` on Arch or `nix profile install github:eyadsibai/beam-tv` with Nix. See [Install](#install) for other Linux distributions, the Mac app and building from source.
 
+If you are upgrading from an earlier version with a plain config, [convert it once](docs/configuration.md#upgrading-to-v0110) with `beam settings migrate` before using settings-dependent commands. The converter is available in v0.11.0 and will be removed in v0.12.0.
+
 Turn on your TVs and run `beam setup`: it finds your TVs and speakers in about 4 seconds, then pairs and names the one you pick. Run it again for each of the others. Then check which TV Beam controls when you don't name one.
 
 ```sh
@@ -44,11 +46,13 @@ beam tvs       # see which TV is selected
 beam status    # check its power, app and volume
 ```
 
-If setup missed your TV, try its address directly, for example `beam setup 192.168.1.20`. Run `beam doctor` to check your setup or [`beam logs`](docs/using-beam.md#the-log) to see what failed.
+If setup missed your TV, try its address directly with `beam setup <TV IP>`. Run `beam version` to identify your installed build, `beam doctor` to check your setup or [`beam logs`](docs/using-beam.md#the-log) to see what failed.
+
+Run `beam --help` (or just `beam`) for a short guide grouped by task. Use `beam help cast` or `beam cast --help` for one command’s options, `beam help all` for every command, and `beam help config` for the TOML settings.
 
 ### Movie night in four lines
 
-Beam keeps your TV and speaker names in [one settings file](docs/configuration.md#configuration). A [scene](docs/using-beam.md#scenes) is a separate text file with one Beam command per line.
+Beam keeps your TV and speaker names in [one TOML settings file](docs/configuration.md#configuration), `~/.config/beam/config.toml`. A [scene](docs/using-beam.md#scenes) is a separate text file with one Beam command per line.
 
 For a TV with Plex installed, save these four lines in `~/.config/beam/scenes/movie`. Create the directory if needed and pick a comfortable volume for your room.
 
@@ -92,7 +96,7 @@ The same remote window on both desktops, and one in the terminal (`beam remote`)
 
 - **A touchpad for the TV's pointer** (LG). Drag to move, click to select. On Android TV, which has no pointer, swipes move the focus and a click is OK.
 - **Type on the TV from a real keyboard** (LG, Android TV), into the TV's search boxes. On LG, `gridtype` also types on Plex's, Prime Video's and Shahid's own letter grids by computer vision, in English and Arabic.
-- **Your favourite apps, one tap away** (LG, Samsung, Android TV). Pick them once (`BEAM_APPS="Netflix, YouTube, Shahid, Plex"`) and the Omarchy remote, the Mac app and `beam web` show the same buttons, only for the apps the current TV can open. `beam apps` says which; `beam apps --all` lists the apps on the TV (on Android TV, with network debugging set up; without it, only the apps Beam knows by name). [More](docs/using-beam.md#app-buttons-your-favourites).
+- **Your favourite apps, one tap away** (LG, Samsung, Android TV). Pick them once (`apps = ["Netflix", "YouTube", "Shahid", "Plex"]`) and the Omarchy remote, the Mac app and `beam web` show the same buttons, only for the apps the current TV can open. `beam apps` says which; `beam apps --all` lists the apps on the TV (on Android TV, with network debugging set up; without it, only the apps Beam knows by name). [More](docs/using-beam.md#app-buttons-your-favourites).
 - **YouTube** (LG, Samsung, Android TV). Play any video on the TV. The remote window searches YouTube, and a YouTube link pasted into any of its boxes (or the caster's, or `beam web`'s) opens in the TV's YouTube app (from its `t=` start time, on LG and Android TV), and on LG you also get the live position and seeking, and can show a search's results on the TV itself, full screen, to pick with the arrows (Shift+Enter in the remote, or `beam youtube search --on-tv "query"`). On an Android TV with network debugging, the position of whatever plays, in any app, and seeking.
 - **See the TV's screen from your desk** (LG, Android TV with network debugging). `beam shot` saves a screenshot of the TV, and `beam peek` opens a window that follows its screen.
 - **A sleep timer**. `beam tv off --in 45m` turns the TV off later, even after you close the terminal; the bar widget, the Mac app and the phone remote show it and can cancel it.
@@ -113,6 +117,7 @@ Casting works with most smart TVs, even ones Beam has no remote for, and plays i
 - **Send to TV from the browser**: a Firefox and Chrome [extension](extension/README.md) (and a bookmarklet) sends the page you're on, or a link or video on it, to the TV or its queue in a click, through `beam web`. On YouTube it starts where you are.
 - **Your Jellyfin or Plex library**: search it in the Cast window or with `beam library search`, and play movies and episodes with the same queue, resume and subtitles.
 - **Plays almost any video**: formats TVs commonly can't play are converted as they stream: up to 4K on a graphics card that can encode HEVC, and up to 1080p on other graphics cards or the processor. If a file still won't play, `beam cast --transcode <file>` converts it anyway.
+- Use `beam seek 0:30` to jump to thirty seconds. After an LG TV wakes, Beam allows time for its casting renderer and audio controls to become ready.
 
 <p align="center">
   <img src="assets/omarchy-cast.png" width="640" alt="Beam's Cast window on Omarchy: a video library with thumbnails and keyboard hints, now playing with a seek bar, and the queue">
@@ -151,7 +156,7 @@ Beam runs on any Linux and on macOS. It covers **LG webOS**, **Samsung Tizen** a
 | Cast files and web links (`beam cast`) | ✅ | ✅ most models | ✅ over Google Cast with Chromecast built-in (most); else DLNA on some (Sony, Philips, TCL) | ✅ over Google Cast | ✅ most models | No | Comes with the Homebrew, AUR and Nix packages; from source, see [What you need](docs/install.md#what-you-need) |
 | Type on Plex / Prime Video / Shahid's own keyboards (`gridtype`) | ✅ | No | Not needed: typing reaches the apps' search fields | No | No | No | Layouts tuned to current app versions |
 | A message on the TV's screen (`beam notify`) | ✅ | No | No: Android TV shows no pop-up without an app on it | No | No | No | Nothing extra |
-| See the TV's screen on the laptop (`beam shot`, `beam peek`) | ✅ | No | ✅ with ADB | No | No | No | `mpv` for `peek`; protected video shows black. Android TV: network debugging (ADB) |
+| See the TV's screen on the laptop (`beam shot`, `beam peek`) | ✅ | No | ✅ with ADB | No | No | No | `mpv` with `--input-ipc-client` support for `peek`; protected video shows black. Android TV: network debugging (ADB) |
 | The TV as a wireless screen (`beam screen`) | ✅ | No | ✅ (with ADB, straight into the stream) | No | No | No | Linux, Sunshine on the laptop, Moonlight on the TV ([setup below](docs/wireless-screen.md#the-tv-as-a-wireless-screen)) |
 
 ADB is an Android TV's **network debugging**, in its Developer options: optional, and set up once with `beam tv adb setup` (it needs `adb`, from Android's platform-tools). [What it adds and how to turn it on](docs/using-beam.md#android-tv-network-debugging-adb).
@@ -237,10 +242,11 @@ To update: `git pull && ./install.sh`; the caster's background service picks up 
 - **[The TV as a wireless screen](docs/wireless-screen.md)**: the one-time LG setup
 - **[Configuration and security](docs/configuration.md)**: every setting, and what Beam does on your network
 - **[Troubleshooting](docs/troubleshooting.md)**: `beam doctor`, and `beam logs` for what failed
+- **[Testing on a real TV](docs/testing-on-a-real-tv.md)**: the automated checks on your own TV, and what to check by eye and ear
 
 ## Contributing
 
-Issues and pull requests are welcome, especially [reports of which TV models work](https://github.com/eyadsibai/beam-tv/issues/new?template=tv_report.yml) (Android TV ones most of all), [letter-grid layouts for more apps](https://github.com/eyadsibai/beam-tv/issues/new?template=grid_layout.yml), and more TV brands (Roku and Fire TV are next). Please run the tests and `uvx ruff check .local/share/beam tests` before opening a PR. A change people will notice also updates the README or [the guides](docs/), [the agent skill](skills/beam/SKILL.md) and, if it shows there, [the website](site/index.html), in the same PR. [CONTRIBUTING.md](CONTRIBUTING.md) explains how Beam is put together and how it's tested.
+Issues and pull requests are welcome, especially [reports of which TV models work](https://github.com/eyadsibai/beam-tv/issues/new?template=tv_report.yml) (Android TV ones most of all), [letter-grid layouts for more apps](https://github.com/eyadsibai/beam-tv/issues/new?template=grid_layout.yml), and more TV brands (Roku and Fire TV are next). Before opening a PR, check formatting with `gofmt -l core`, run `go vet ./...` and `GOOS=darwin go vet ./...` from `core/`, and follow the sealed race and contract test instructions in CONTRIBUTING.md. A change people will notice also updates the README or [the guides](docs/), [the agent skill](skills/beam/SKILL.md) and, if it shows there, [the website](site/index.html), in the same PR. [CONTRIBUTING.md](CONTRIBUTING.md) explains how Beam is put together and how it's tested.
 
 ## License
 

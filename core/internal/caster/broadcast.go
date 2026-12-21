@@ -220,7 +220,7 @@ func (g *broadcast) send(f *format, cast bool) {
 				expect = append(expect, m.ips)
 			}
 		}
-		s.Shared = share(s.Convert, g.server.ffmpegEnv(s.Convert), g.from, expect, g.log)
+		s.Shared = share(s.Convert, g.server, g.from, expect, g.log)
 		s.Shared.pause(g.paused)
 	}
 	g.server.Send(s)
@@ -341,7 +341,8 @@ func (g *broadcast) tick() {
 func (g *broadcast) savePosition() {
 	g.mu.Lock()
 	lead := g.leader()
-	if lead == nil || !lead.going() || !g.seen || g.forgotten {
+	// Only a position its stream still bears out is saved, whoever leads (#625)
+	if lead == nil || !lead.going() || !lead.positionTrusted(g.now()) || !g.seen || g.forgotten {
 		g.mu.Unlock()
 		return
 	}
@@ -913,16 +914,19 @@ func (m *member) catchUp() error {
 			m.moved(to)
 		}
 		m.graceEnd = g.now().Add(graceSeek)
+		m.clock.sameSince = time.Time{}
 	}
 	if m.owes && m.going() {
 		m.owes = false
 		if paused && m.state == "playing" {
 			m.tv.screen.pause()
 			m.graceEnd = g.now().Add(graceSeek)
+			m.clock.sameSince = time.Time{}
 			m.moved(m.where())
 			m.set("paused", "")
 		} else if !paused && m.state == "paused" {
 			m.tv.screen.play(30 * time.Second)
+			m.clock.sameSince = time.Time{}
 			m.do(func() {
 				now := g.now()
 				m.seen, m.graceEnd = now, now.Add(graceSeek)
@@ -945,6 +949,7 @@ func (m *member) look() {
 		return
 	}
 	if l.state == "?" {
+		m.clock.sameSince = time.Time{}
 		if m.unknowns++; m.unknowns > looksLost || l.gone {
 			m.fail(errors.New("Lost the TV"), "lost")
 		}
@@ -954,12 +959,19 @@ func (m *member) look() {
 	settled, stopped := g.now().After(m.graceEnd), m.cast() && l.state == "STOPPED"
 	if m.state == "starting" {
 		why := m.refused()
-		plays := l.state == "PLAYING" || m.clock.movesOn(m.tv.screen, l)
+		now := g.now()
+		since := now.Sub(m.graceEnd.Add(-graceLoad)).Seconds()
+		var at float64
+		var known bool
+		if l.state == "PLAYING" {
+			at, known, _ = m.tv.screen.place()
+		}
+		plays := m.clock.news(l, at, known, !m.cast() && m.kind == "lg", now, since) || m.clock.movesOn(m.tv.screen, l)
 		if g.server.Debug {
 			m.clock.note(l, func(level, line string) { g.log(level, "broadcast: "+m.name+": "+line) })
 		}
 		fetched := m.fetched()
-		now := g.now()
+		now = g.now()
 		switch {
 		case !plays && loading(l.state) && fetched.flowing(now): // it plays, as the player's
 			m.stuck = true
@@ -978,6 +990,9 @@ func (m *member) look() {
 					pause(g.ctx, g.pace.look)
 				}
 				m.graceEnd = g.now().Add(graceSeek)
+				m.clock.sameSince = time.Time{}
+			} else if l.state == "PLAYING" && known {
+				m.clock.observe(at, g.now())
 			}
 			m.pending, m.owes = 0, true // and it may have been paused since
 			m.moved(m.at)
@@ -1021,14 +1036,37 @@ func (m *member) look() {
 		if known && m.stuck && at-m.clock.from >= 2 {
 			m.stuck = false // its clock runs after all
 		}
+		now := g.now()
+		var estimate time.Duration
+		var fetched Fetch
+		var stalled bool
+		if known && !m.stuck {
+			m.clock.observe(at, now)
+			if l.state == "PLAYING" && m.state == "playing" && m.mode == "stream" {
+				fetched = m.fetched()
+				estimate, stalled = m.clock.stalled(now, fetched)
+			}
+		}
+		if l.state != "PLAYING" || m.state != "playing" || !known {
+			m.clock.sameSince = time.Time{}
+		}
+		if stalled {
+			m.stuck = true
+		}
 		m.do(func() {
 			if l.state == "PLAYING" { // or from its own remote
 				m.state = "playing"
 			} else if l.state == "PAUSED_PLAYBACK" {
 				m.state = "paused"
 			}
-			if known && !m.stuck {
-				m.at, m.seen = m.offset+at, g.now()
+			if stalled {
+				m.at, m.seen = m.offset+at+estimate.Seconds(), now
+				if m.length > 0 {
+					m.at = min(m.at, m.length)
+				}
+				m.flow = flowClock{until: fetched.Last.Add(flowGap)}
+			} else if known && !m.stuck {
+				m.at, m.seen = m.offset+at, now
 				m.flow = flowClock{}
 			}
 			if length > 0 && m.mode != "stream" {

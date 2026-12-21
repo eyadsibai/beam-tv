@@ -12,7 +12,7 @@ import (
 func TestLocalNameFixtureSeal(t *testing.T) {
 	h := New(t)
 	args := []string{"tv", "host"}
-	h.Config(`BEAM_TV=den`, `BEAM_TV_den="lg den.local"`)
+	h.ConfigTOML("default = 'den'\n[tv.den]\nkind = 'lg'\nhost = 'den.local'\n")
 	refused := func() {
 		t.Helper()
 		if err := sealed(h.Dir, args, "", h.env, nil); err == nil {
@@ -46,7 +46,7 @@ func TestLocalNameFixtureSeal(t *testing.T) {
 		}
 	}
 	for _, name := range []string{"gone.local", "DEN.LOCAL", "den.local.", "192.0.2.99", "den.local:0"} {
-		h.Config(`BEAM_TV=den`, `BEAM_TV_den="lg `+name+`"`)
+		h.ConfigTOML("default = 'den'\n[tv.den]\nkind = 'lg'\nhost = '" + name + "'\n")
 		refused()
 	}
 }

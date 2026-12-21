@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"io"
 	"math"
 	"net"
@@ -22,6 +23,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/eyadsibai/beam-tv/core/internal/dlna"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/ws"
 	"github.com/eyadsibai/beam-tv/core/internal/sim/simkit"
 	"github.com/eyadsibai/beam-tv/core/internal/sim/simtest"
@@ -35,6 +37,148 @@ func tvOn(t *testing.T) *Sim {
 	}
 	t.Cleanup(func() { s.Close() })
 	return s
+}
+
+func TestRendererAppearsAfterWake(t *testing.T) {
+	simtest.Turn(t)
+	s, err := Start(Options{DLNA: true, DLNAWakeDelay: 2 * time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	find := func(wait time.Duration) (*dlna.Player, error) {
+		ctx, cancel := context.WithTimeout(t.Context(), wait)
+		defer cancel()
+		return dlna.FindPlayer(ctx, s.Host(), 0)
+	}
+	if p, err := find(time.Second); err != nil || p == nil {
+		t.Fatalf("renderer before power off: %v, %v", p, err)
+	}
+	if err := s.Set(map[string]any{"power": "off"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Set(map[string]any{"power": "on"}); err != nil {
+		t.Fatal(err)
+	}
+	if s.State().Power != active {
+		t.Fatal("SSAP TV must be on while renderer starts")
+	}
+	if p, err := find(300 * time.Millisecond); p != nil || !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("renderer answered immediately after wake: %v, %v", p, err)
+	}
+	eventually(t, "late DLNA renderer", func() bool {
+		p, err := find(300 * time.Millisecond)
+		return p != nil && err == nil
+	})
+}
+
+// With LoadTransition, the renderer loads a video as a real LG does (#629): for a moment it
+// still says PLAYING for the video before, at 0:00; then STOPPED; then TRANSITIONING, first
+// without a duration, then with it and its clock running; then PLAYING, its clock well on. Its
+// replies are slow from STOPPED until a while after that. A resume isn't a load.
+func TestARendererLoadsAsARealLG(t *testing.T) {
+	load := Load{Stale: 600 * time.Millisecond, Stopped: 600 * time.Millisecond, Unknown: time.Second,
+		Running: 1600 * time.Millisecond, Slow: 200 * time.Millisecond, Settle: 800 * time.Millisecond}
+	s, err := Start(Options{DLNA: true, LoadTransition: load})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	video := func(name string) string { return "http://" + s.Host() + ":9/" + name }
+	ask := func(action, args string) (string, time.Duration) {
+		t.Helper()
+		urn := simkit.AVTransport
+		req, err := http.NewRequestWithContext(t.Context(), "POST", "http://"+s.Host()+":1817/dmr/control/AVTransport",
+			strings.NewReader(`<u:`+action+` xmlns:u="`+urn+`"><InstanceID>0</InstanceID>`+args+`</u:`+action+`>`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("SOAPAction", `"`+urn+"#"+action+`"`)
+		began := time.Now()
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		if resp.StatusCode != 200 {
+			t.Fatalf("%s: %d %s", action, resp.StatusCode, b)
+		}
+		return string(b), time.Since(began)
+	}
+	field := func(reply, name string) string {
+		if m := regexp.MustCompile(`<` + name + `>([^<]*)</` + name + `>`).FindStringSubmatch(reply); m != nil {
+			return m[1]
+		}
+		return "?"
+	}
+	// play loads a video and follows it until a while after it plays, asking for its state and
+	// its position by turns. It says what each said, in order, the same in a row once.
+	play := func(name string) (states, places []string) {
+		t.Helper()
+		ask("SetAVTransportURI", "<CurrentURI>"+video(name)+"</CurrentURI><CurrentURIMetaData>"+
+			html.EscapeString(`<res duration="0:00:40.000">`+video(name)+`</res>`)+"</CurrentURIMetaData>")
+		if _, took := ask("Play", "<Speed>1</Speed>"); took >= load.Slow {
+			t.Errorf("Play took %s: it's slow only once it loads", took)
+		}
+		note := func(list *[]string, what string) {
+			if len(*list) == 0 || (*list)[len(*list)-1] != what {
+				*list = append(*list, what)
+			}
+		}
+		var playing time.Time
+		for {
+			reply, took := ask("GetTransportInfo", "")
+			state, asked := field(reply, "CurrentTransportState"), time.Now().Add(-took)
+			stale := state == "PLAYING" && (len(states) == 0 || slices.Equal(states, []string{"PLAYING"}))
+			switch {
+			case stale && took >= load.Slow:
+				t.Errorf("the stale PLAYING took %s", took)
+			case playing.IsZero() && !stale && state != "STOPPED" && took < load.Slow:
+				t.Errorf("%s took %s while it loaded", state, took)
+			case !playing.IsZero() && asked.After(playing.Add(load.Settle)) && took >= load.Slow:
+				t.Errorf("%s took %s, %s after it played", state, took, asked.Sub(playing))
+			}
+			note(&states, state)
+			if state == "PLAYING" && len(states) > 1 && playing.IsZero() {
+				playing = time.Now()
+			}
+			reply, _ = ask("GetPositionInfo", "")
+			uri, length, at := field(reply, "TrackURI"), field(reply, "TrackDuration"), field(reply, "RelTime")
+			if strings.HasSuffix(uri, name) && length != "0:00:00" && at != "0:00:00" {
+				note(&places, uri[strings.LastIndexByte(uri, '/')+1:]+" "+length+" running")
+			} else {
+				note(&places, uri[strings.LastIndexByte(uri, '/')+1:]+" "+length+" "+at)
+			}
+			if !playing.IsZero() && time.Since(playing) > load.Settle+3*load.Slow {
+				if at < "0:00:01" {
+					t.Errorf("%s: playing, its clock is at %s, not on from its TRANSITIONING", name, at)
+				}
+				return states, places
+			}
+		}
+	}
+	states, places := play("a.mp4")
+	if want := []string{"STOPPED", "TRANSITIONING", "PLAYING"}; !slices.Equal(states, want) {
+		t.Errorf("the first video's load said %q, want %q", states, want)
+	}
+	if want := []string{" NOT_IMPLEMENTED 0:00:00", "a.mp4 0:00:00 0:00:00", "a.mp4 0:00:40.000 0:00:00", "a.mp4 0:00:40.000 running"}; !slices.Equal(places, want) {
+		t.Errorf("the first video's load placed it %q, want %q", places, want)
+	}
+	states, places = play("b.mp4")
+	if want := []string{"PLAYING", "STOPPED", "TRANSITIONING", "PLAYING"}; !slices.Equal(states, want) {
+		t.Errorf("the next video's load said %q, want %q", states, want)
+	}
+	if want := []string{"a.mp4 0:00:40.000 0:00:00", "b.mp4 0:00:00 0:00:00", "b.mp4 0:00:40.000 0:00:00", "b.mp4 0:00:40.000 running"}; !slices.Equal(places, want) {
+		t.Errorf("the next video's load placed it %q, want %q", places, want)
+	}
+	ask("Pause", "")
+	if _, took := ask("Play", ""); took >= load.Slow {
+		t.Errorf("a resume took %s", took)
+	}
+	if reply, took := ask("GetTransportInfo", ""); field(reply, "CurrentTransportState") != "PLAYING" || took >= load.Slow {
+		t.Errorf("after a resume: %s in %s, want PLAYING at once", field(reply, "CurrentTransportState"), took)
+	}
 }
 
 // dial is Beam's own WebSocket client on SSAP, over TLS, let in.
@@ -772,4 +916,66 @@ func TestSetMute_LandInOrder(t *testing.T) {
 			t.Fatalf("round %d: setMute %v, then %v: the TV ended muted: %v", i, first, !first, first)
 		}
 	}
+}
+
+func TestAudioWritesRefusedUntilReadyAfterWake(t *testing.T) {
+	simtest.Turn(t)
+	for _, quick := range []bool{false, true} {
+		t.Run(strconv.FormatBool(quick), func(t *testing.T) {
+			s, err := Start(Options{AudioWakeDelay: 3 * time.Second})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer s.Close()
+			if err := s.Set(map[string]any{"power": "off", "quick_start": quick}); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.Set(map[string]any{"power": "on"}); err != nil {
+				t.Fatal(err)
+			}
+			c := dial(t, s)
+			c.Send(request("audio/getVolume", "{}"))
+			hear(t, c, `"volume": 12`)
+			for _, r := range []string{request("audio/setVolume", `{"volume":20}`), request("audio/volumeUp", "{}"), request("audio/volumeDown", "{}"), request("audio/setMute", `{"mute":true}`)} {
+				c.Send(r)
+				hear(t, c, "19 Invalid")
+			}
+			if st := s.State(); st.Volume != 12 || st.Muted {
+				t.Errorf("refused writes changed audio: %d %v", st.Volume, st.Muted)
+			}
+			eventually(t, "audio service ready", func() bool {
+				c.Send(request("audio/setVolume", `{"volume":20}`))
+				_, err := c.Recv()
+				return err == nil && s.State().Volume == 20
+			})
+		})
+	}
+}
+
+// #628: an LG in Quick Start+'s Active Standby answers getForegroundAppInfo with no app,
+// which beam status says as "?"; woken, the app it had is on screen again.
+func TestActiveStandbyHasNoForegroundApp(t *testing.T) {
+	simtest.Turn(t)
+	s := tvOn(t)
+	first := s.State().App
+	if err := s.Set(map[string]any{"quick_start": true, "power": "off"}); err != nil {
+		t.Fatal(err)
+	}
+	if power := s.State().Power; power != activeStandby {
+		t.Fatalf("off with Quick Start+: %q", power)
+	}
+	c := dial(t, s)
+	ask := request("com.webos.applicationManager/getForegroundAppInfo", "{}")
+	c.Send(ask)
+	if got := hear(t, c, `"appId"`); !regexp.MustCompile(`"appId": ?""`).MatchString(got) {
+		t.Errorf("in Active Standby: %s", got)
+	}
+	if app := s.State().App; app != first {
+		t.Errorf("standby forgot the app: %q", app)
+	}
+	if err := s.Set(map[string]any{"power": "on"}); err != nil {
+		t.Fatal(err)
+	}
+	c.Send(ask)
+	hear(t, c, `"appId": "`+first+`"`)
 }

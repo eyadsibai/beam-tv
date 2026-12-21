@@ -57,7 +57,7 @@ func TestStatus_ItSavesTheMAC(t *testing.T) {
 	h := newTV(t)
 	h.noMAC()
 	h.Beam("status").Want(0, on, "")
-	h.wantFile(config, "BEAM_TV=living\nBEAM_TV_living='samsung "+h.host+" mac="+mac+"'\n")
+	h.wantFile(config, "default = 'living'\n[tv.living]\nkind = 'samsung'\nhost = '"+h.host+"'\nmac = '"+mac+"'\n")
 }
 
 func TestStatus_ButNotForATVGivenBySamsungtvHost(t *testing.T) {
@@ -435,7 +435,7 @@ func TestRemote_ATerminalNobodyReads(t *testing.T) {
 // twoTVs is newTV with another, bedroom, that's off.
 func twoTVs(t *testing.T) *home {
 	h := newTV(t)
-	h.Config("BEAM_TV=living", `BEAM_TV_living="samsung `+h.host+" mac="+mac+`"`, `BEAM_TV_bedroom="samsung `+nowhere+`"`)
+	h.ConfigTOML("default = 'living'\n[tv.living]\nmac = '" + (mac) + "'\nkind = 'samsung'\nhost = '" + (h.host) + "'\n[tv.bedroom]\nkind = 'samsung'\nhost = '" + (nowhere) + "'\n")
 	return h
 }
 

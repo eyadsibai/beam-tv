@@ -38,9 +38,11 @@ import (
 // and this computer, get an answer, and only at an address with a random part; the rest get a
 // 403 or a 404.
 type Server struct {
-	Port  int
+	Port  int // 0 asks the kernel for a port when the first door opens
 	Log   func(level, line string)
 	Debug bool // log what the TVs ask for (CAST_DEBUG=1), to see why one won't play something
+
+	boundPort atomic.Int32 // the kernel-selected port for Port == 0
 
 	headerTime time.Duration    // a TV has to send its request's headers in; 10 s when it's 0
 	quietTime  time.Duration    // a conversion may say nothing once its TV may have hung up; 30 s when it's 0
@@ -132,6 +134,14 @@ func (e *CannotListen) Error() string {
 
 func (e *CannotListen) Unwrap() error { return e.Err }
 
+// port is the common port of the active doors (or the explicitly configured port).
+func (s *Server) port() int {
+	if s.Port != 0 {
+		return s.Port
+	}
+	return int(s.boundPort.Load())
+}
+
 func (s *Server) log(level, line string) {
 	if s.Log != nil {
 		s.Log(level, line)
@@ -175,7 +185,7 @@ func (s *Server) letTV(facing string, tv []string) (base string, done func(), er
 		tv[i] = plainIP(ip)
 		s.tvs[tv[i]]++
 	}
-	return "http://" + net.JoinHostPort(facing, strconv.Itoa(s.Port)), sync.OnceFunc(func() {
+	return "http://" + net.JoinHostPort(facing, strconv.Itoa(s.port())), sync.OnceFunc(func() {
 		s.mu.Lock()
 		for _, ip := range tv {
 			if s.tvs[ip]--; s.tvs[ip] == 0 {
@@ -196,14 +206,21 @@ func (s *Server) open(address string) (release func() *door, err error) {
 		// This address alone, never every one of them
 		var l net.Listener
 		var err error
-		if everyAddressToo {
-			err = heldOnEveryAddress(address, s.Port)
+		port := s.Port
+		if len(s.doors) != 0 {
+			port = s.port()
+		}
+		if everyAddressToo && port != 0 {
+			err = heldOnEveryAddress(address, port)
 		}
 		if err == nil {
-			l, err = net.Listen("tcp", net.JoinHostPort(address, strconv.Itoa(s.Port)))
+			l, err = net.Listen("tcp", net.JoinHostPort(address, strconv.Itoa(port)))
 		}
 		if err != nil {
-			return nil, &CannotListen{Address: address, Port: s.Port, Err: err}
+			return nil, &CannotListen{Address: address, Port: port, Err: err}
+		}
+		if port == 0 {
+			s.boundPort.Store(int32(l.Addr().(*net.TCPAddr).Port))
 		}
 		ended, end := context.WithCancel(context.Background())
 		d = &door{listener: l, close: end, server: &http.Server{Handler: s, ErrorLog: log.New(io.Discard, "", 0),
@@ -469,7 +486,7 @@ func (s *Server) addRelays(media []Media, page *Page) ([]string, error) {
 	}
 	var out []string
 	for _, m := range media {
-		r := newRelay(secret(24), m, page, s.Port)
+		r := newRelay(secret(24), m, page, s.port())
 		r.log = s.log
 		s.relays = append(s.relays, r)
 		out = append(out, r.address("v", m.URL))
@@ -479,24 +496,75 @@ func (s *Server) addRelays(media []Media, page *Page) ([]string, error) {
 }
 
 // ForgetRelays is for when no link plays, or waits to: their addresses go, and the door to
-// them closes.
+// them closes. One an ffmpeg still reads goes when that ffmpeg has ended (#625): asking to stop
+// it isn't its end.
 func (s *Server) ForgetRelays() {
 	s.mu.Lock()
-	s.relays = nil
-	var last *door
-	if s.inside != nil {
-		last = s.inside()
-		s.inside = nil
+	for _, r := range s.relays {
+		r.forgotten = true
 	}
+	last := s.dropRelays()
 	s.mu.Unlock()
 	last.shutdown()
 }
 
-// Refused is why some of the link's media wasn't fetched, nil when nothing was refused.
+// dropRelays lets go of the forgotten relays that no ffmpeg reads, and the door with the last
+// relay, which the caller shuts. The lock is held.
+func (s *Server) dropRelays() (last *door) {
+	s.relays = slices.DeleteFunc(s.relays, func(r *relay) bool { return r.forgotten && r.readers == 0 })
+	if len(s.relays) == 0 && s.inside != nil {
+		last = s.inside()
+		s.inside = nil
+	}
+	return last
+}
+
+// readRelays is for an ffmpeg that's about to read c: the relays it reads stay until done, after
+// it has ended, even once they're forgotten.
+func (s *Server) readRelays(c *Conversion) (done func()) {
+	if s == nil || c == nil {
+		return func() {}
+	}
+	s.mu.Lock()
+	var held []*relay
+	for _, in := range c.Inputs {
+		u, err := url.Parse(in)
+		if !IsURL(in) || err != nil {
+			continue
+		}
+		if parts := strings.Split(u.Path, "/"); len(parts) > 2 && parts[1] == "relay" {
+			for _, r := range s.relays {
+				if subtle.ConstantTimeCompare([]byte(r.key), []byte(parts[2])) == 1 && !slices.Contains(held, r) {
+					r.readers++
+					held = append(held, r)
+				}
+			}
+		}
+	}
+	s.mu.Unlock()
+	return sync.OnceFunc(func() {
+		if len(held) == 0 {
+			return
+		}
+		s.mu.Lock()
+		for _, r := range held {
+			r.readers--
+		}
+		last := s.dropRelays()
+		s.mu.Unlock()
+		last.shutdown()
+	})
+}
+
+// Refused is why some of the link's media wasn't fetched, nil when nothing was refused. A
+// forgotten relay's reasons are an earlier link's.
 func (s *Server) Refused() (why *Error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, r := range s.relays {
+		if r.forgotten {
+			continue
+		}
 		if w := r.refused(); w != nil && (why == nil || why == errAround) {
 			why = w
 		}
@@ -544,7 +612,7 @@ func (s *Server) ffmpegEnv(c *Conversion) []string {
 		name, _, _ := strings.Cut(v, "=")
 		return strings.HasSuffix(strings.ToLower(name), "_proxy")
 	})
-	return append(env, "http_proxy=http://"+login+"127.0.0.1:"+strconv.Itoa(s.Port), "no_proxy=")
+	return append(env, "http_proxy=http://"+login+"127.0.0.1:"+strconv.Itoa(s.port()), "no_proxy=")
 }
 
 func (s *Server) relay(key string) *relay {
@@ -605,7 +673,7 @@ var subsAtRe = regexp.MustCompile(`^t([0-9]{1,9})$`)
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	from, _, _ := net.SplitHostPort(r.RemoteAddr)
 	from = plainIP(from)
-	own, around := "127.0.0.1:"+strconv.Itoa(s.Port), false
+	own, around := "127.0.0.1:"+strconv.Itoa(s.port()), false
 	asked := r.RequestURI
 	if r.URL.Host != "" { // a whole address, as a proxy is asked: ffmpeg does (ffmpegEnv)
 		around = from == "127.0.0.1" && (r.URL.Host != own || r.URL.Scheme != "http")
@@ -788,7 +856,9 @@ func (v *Sent) serveStream(w http.ResponseWriter, r *http.Request, from string, 
 		v.Shared.goesAlone(from)
 		at = v.Shared.at
 	}
+	read := v.server.readRelays(v.Convert)
 	wrote, err := v.Convert.run(ctx, v.server.ffmpegEnv(v.Convert), to, at, log)
+	read() // ffmpeg has ended
 	var failed *exec.ExitError
 	if v.Shared != nil {
 		v.Shared.endsAlone(from, errors.As(err, &failed)) // that TV's, and no other's

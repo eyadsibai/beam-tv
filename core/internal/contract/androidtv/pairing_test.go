@@ -210,7 +210,7 @@ func TestPairing_ItSavesTheMAC(t *testing.T) {
 	eachPairing(t, func(t *testing.T, h *home, args []string) {
 		h.tv(line{noMAC: true})
 		h.pair(nil, nil, args...).Want(0, prompt+"paired.\n", "")
-		h.wantFile(config, "BEAM_TV=living\nBEAM_TV_living='"+h.line(line{})+"'\n")
+		h.wantFile(config, "default = 'living'\n"+h.table("living", line{}))
 	})
 }
 
@@ -245,10 +245,10 @@ func TestPairing_AShieldNamesItselfInItsCommonName(t *testing.T) {
 	// The home's own TV is the Shield: a second simulator would need a second loopback address
 	eachPairingWith(t, atvremote.Options{CertStyle: "shield", Name: "SHIELD Android TV"}, func(t *testing.T, h *home, args []string) {
 		h.sim.Set(to{"forget_client": true}) // a TV new to this machine
-		h.Config("BEAM_TV=living", `BEAM_TV_living="`+h.line(line{noMAC: true})+`"`)
+		h.tv(line{noMAC: true})
 		h.pair(nil, nil, args...).Want(0, "pairing with SHIELD Android TV. The TV shows a 6-character code.\ncode: "+
 			"paired.\n", "")
-		h.wantFile(config, "BEAM_TV=living\nBEAM_TV_living='"+h.line(line{})+"'\n")
+		h.wantFile(config, "default = 'living'\n"+h.table("living", line{}))
 	})
 }
 
@@ -258,5 +258,5 @@ func TestPairing_PairAnAddress(t *testing.T) {
 	h := newTV(t)
 	h.tv(line{noMAC: true})
 	h.pair(nil, nil, "pair", h.host).Want(0, prompt+"paired.\n", "")
-	h.wantFile(config, "BEAM_TV=living\nBEAM_TV_living='"+h.line(line{})+"'\n")
+	h.wantFile(config, "default = 'living'\n"+h.table("living", line{}))
 }

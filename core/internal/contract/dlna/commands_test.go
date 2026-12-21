@@ -22,12 +22,14 @@ func TestStatus(t *testing.T) {
 	tv.took(t, "GetTransportInfo", "GetVolume")
 }
 
-// A TV that doesn't answer: beam status says nothing of it, and exits 0; beam tv status exits 1
+// Aggregate status stays quiet when a renderer is absent; explicit TV status explains the failure.
 func TestStatus_NoAnswer(t *testing.T) {
 	t.Parallel()
-	h := newHome(t, contract.Loopback(t, 1900))
+	host := contract.Loopback(t, 1900)
+	h := newHome(t, host)
 	h.Beam("status").Want(0, "", "")
-	h.Beam("tv", "status").Want(1, "", "")
+	h.Beam("tv", "status").Want(1, "", "dlna: "+host+" didn't answer DLNA discovery. Is the TV on? If it is, the firewall is\n"+
+		"probably dropping the reply. Fix it once with:  beam firewall\n")
 }
 
 func TestVolume(t *testing.T) {
@@ -52,14 +54,13 @@ func TestVolume(t *testing.T) {
 	logLine(t, h, `beam(?:-core)? INFO \[\d+\] volume: exit 0 in \S+`)
 }
 
-// What the dlna tool doesn't take (up, down, two numbers) is its usage, on stdout, exit 2
+// The DLNA renderer takes absolute volume levels; unsupported arguments get a short diagnostic.
 func TestVolume_NotANumber(t *testing.T) {
 	t.Parallel()
 	tv := newRenderer(t)
 	h := newHome(t, tv.host)
-	usage := contract.Golden(t, "dlna-usage.txt")
 	for _, args := range [][]string{{"vol", "up"}, {"vol", "down"}, {"vol", "5", "6"}, {"vol", "-3"}} {
-		h.Beam(args...).Want(2, usage, "")
+		h.Beam(args...).Want(2, "", "beam: DLNA volume takes a number from 0 to 100\n")
 	}
 	tv.took(t)
 }
@@ -87,7 +88,7 @@ func TestHost(t *testing.T) {
 func TestNoAddress(t *testing.T) {
 	t.Parallel()
 	h := newHome(t, "")
-	want := "beam: set BEAM_TV_HOST=<tv ip> in " + h.Path("config/beam/config") + " (or run: beam setup)\n"
+	want := "beam: set the TV's host in " + h.Path("config/beam/config.toml") + " (or run: beam setup)\n"
 	for _, args := range [][]string{{"vol"}, {"mute"}, {"tv", "host"}, {"tv", "status"}, {"on"}, {"tv", "dance"}} {
 		h.Beam(args...).Want(1, "", want)
 	}
@@ -188,7 +189,7 @@ func TestBadPort(t *testing.T) {
 		h.Beam(args...).Want(1, "", "dlna: DLNA_PORT isn't a number: 'x'\n")
 	}
 	h.Beam("status").Want(0, "", "")
-	h.Beam("tv", "status").Want(1, "", "")
+	h.Beam("tv", "status").Want(1, "", "dlna: DLNA_PORT isn't a number: 'x'\n")
 	tv.took(t)
 }
 

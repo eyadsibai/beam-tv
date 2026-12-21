@@ -433,8 +433,8 @@ func newVividHome(t *testing.T) *vividHome {
 	if err := os.Symlink(client, filepath.Join(dir, "bin", "cec-client")); err != nil {
 		t.Fatal(err)
 	}
-	config := "BEAM_TV=tv\nBEAM_TV_tv=\"cec " + adapter + "\"\n"
-	if err := os.WriteFile(filepath.Join(dir, "config/beam/config"), []byte(config), 0o600); err != nil {
+	config := "default = 'tv'\n[tv.tv]\nkind = 'cec'\nhost = " + strconv.Quote(adapter) + "\n"
+	if err := os.WriteFile(filepath.Join(dir, "config/beam/config.toml"), []byte(config), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	h := &vividHome{t: t, adapter: adapter, dir: dir, beam: beam, nodes: nodes,

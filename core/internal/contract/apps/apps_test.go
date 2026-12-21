@@ -39,8 +39,8 @@ const (
 )
 
 // others are TVs of every kind that needs no answer for beam apps.
-var others = []string{`BEAM_TV_box="dlna ` + boxHost + `"`, `BEAM_TV_desk="cec auto"`,
-	`BEAM_TV_bed="androidtv 127.0.9.43"`, `BEAM_TV_kitchen="chromecast 127.0.9.44"`}
+var others = []string{"[tv.box]\nkind = 'dlna'\nhost = '" + boxHost + "'", "[tv.desk]\nkind = 'cec'\nhost = 'auto'",
+	"[tv.bed]\nkind = 'androidtv'\nhost = '127.0.9.43'", "[tv.kitchen]\nkind = 'chromecast'\nhost = '127.0.9.44'"}
 
 // row is one favourite, as beam apps --json has it.
 type row struct {
@@ -186,7 +186,7 @@ func TestApps_NoTVSetUp(t *testing.T) {
 	h.Beam("apps", "--json").Want(0, `{"tv": "", "kind": "", "checked": true, "apps": [`+
 		row("Netflix", "\U000f0746")+", "+row("YouTube", "\U000f05c3")+", "+row("Prime Video", "\uf270")+", "+
 		row("Plex", "\U000f06ba")+"]}\n", "")
-	h.Beam("apps").Want(0, "favourites (BEAM_APPS) on no TV\n"+
+	h.Beam("apps").Want(0, "favourites (apps) on no TV\n"+
 		"  --  Netflix          no TV set up (beam setup)\n"+
 		"  --  YouTube          no TV set up (beam setup)\n"+
 		"  --  Prime Video      no TV set up (beam setup)\n"+
@@ -196,7 +196,7 @@ func TestApps_NoTVSetUp(t *testing.T) {
 func TestApps_KindsThatCantOpenApps(t *testing.T) {
 	t.Parallel()
 	h := contract.New(t)
-	h.Config(append([]string{`BEAM_APPS="Netflix, nosuchapp"`}, others...)...)
+	h.ConfigTOML(strings.Join(append([]string{"apps = ['Netflix', 'nosuchapp']"}, others...), "\n") + "\n")
 	for tv, reason := range map[string]string{"box": "this TV is for casting only", "desk": "HDMI-CEC can't open apps"} {
 		got := favourites(t, h, "-t", tv, "apps")
 		if got.TV != tv || !got.Checked {
@@ -209,7 +209,7 @@ func TestApps_KindsThatCantOpenApps(t *testing.T) {
 	if got != (row{Name: "nosuchapp", Label: "nosuchapp", Reason: "this TV is for casting only"}) {
 		t.Errorf("an unknown app: %+v", got)
 	}
-	h.Beam("-t", "desk", "apps").Want(0, "favourites (BEAM_APPS) on desk (cec)\n"+
+	h.Beam("-t", "desk", "apps").Want(0, "favourites (apps) on desk (cec)\n"+
 		"  --  Netflix          HDMI-CEC can't open apps\n"+
 		"  --  nosuchapp        HDMI-CEC can't open apps\n", "")
 }
@@ -220,18 +220,18 @@ func TestApps_AndroidTV(t *testing.T) {
 	t.Parallel()
 	h := contract.New(t)
 	h.Stub("adb", `echo "adb $*" >>"$HOME/adb-runs"; exit 1`)
-	h.Config(append([]string{"BEAM_TV=bed", `BEAM_APPS="Netflix, com.example.player, nosuchapp, Prime, Peacock"`}, others...)...)
+	h.ConfigTOML(strings.Join(append([]string{"default = 'bed'", "apps = ['Netflix', 'com.example.player', 'nosuchapp', 'Prime', 'Peacock']"}, others...), "\n") + "\n")
 	got := favourites(t, h, "apps")
 	if got.TV != "bed" || got.Kind != "androidtv" || !got.Checked {
 		t.Errorf("tv %q, kind %q, checked %v", got.TV, got.Kind, got.Checked)
 	}
-	notKnown := "not an app Beam knows on Android TV; put its package name in BEAM_APPS"
+	notKnown := "not an app Beam knows on Android TV; add its package name to apps in config.toml"
 	wantList(t, "rows", idOrReason(got.Apps), []string{"com.netflix.ninja", "com.example.player", notKnown,
 		"com.amazon.amazonvideo.livingroom", notKnown})
 	if got.Apps[3].Label != "Prime Video" || got.Apps[1].Label != "com.example.player" {
 		t.Errorf("labels: %q, %q", got.Apps[3].Label, got.Apps[1].Label)
 	}
-	h.Beam("apps").Want(0, "favourites (BEAM_APPS) on bed (androidtv)\n"+
+	h.Beam("apps").Want(0, "favourites (apps) on bed (androidtv)\n"+
 		"  ok  Netflix          com.netflix.ninja\n"+
 		"  ok  com.example.player com.example.player\n"+
 		"  --  nosuchapp        "+notKnown+"\n"+
@@ -246,14 +246,14 @@ func TestApps_AndroidTV(t *testing.T) {
 func TestApps_TheSameAppTwice(t *testing.T) {
 	t.Parallel()
 	h := contract.New(t)
-	h.Config(append([]string{"BEAM_TV=bed", `BEAM_APPS="Prime, Prime Video, com.netflix.ninja, Netflix"`}, others...)...)
+	h.ConfigTOML(strings.Join(append([]string{"default = 'bed'", "apps = ['Prime', 'Prime Video', 'com.netflix.ninja', 'Netflix']"}, others...), "\n") + "\n")
 	wantList(t, "rows", idOrReason(favourites(t, h, "apps").Apps), []string{"com.amazon.amazonvideo.livingroom",
 		"the same app as Prime", "com.netflix.ninja", "the same app as com.netflix.ninja"})
 }
 
-// BEAM_APPS: split at commas, its spacing tidied, an app once whatever its case; unset or empty,
-// the four Beam starts with. The config's counts over the environment's, as for every setting
-// the config has.
+// The TOML array keeps the order, with each app once regardless of case. A missing array
+// selects the defaults; an explicitly empty array selects none. The saved array takes priority
+// over the process environment.
 func TestApps_BEAM_APPS(t *testing.T) {
 	t.Parallel()
 	names := func(h *contract.Home) []string {
@@ -266,14 +266,14 @@ func TestApps_BEAM_APPS(t *testing.T) {
 	defaults := []string{"Netflix", "YouTube", "Prime Video", "Plex"}
 	h := contract.New(t)
 	wantList(t, "unset", names(h), defaults)
-	h.Config(`BEAM_APPS=""`)
-	wantList(t, "empty", names(h), defaults)
-	h.Config(`BEAM_APPS=" , ,"`)
-	wantList(t, "only commas", names(h), defaults)
-	h.Config(`BEAM_APPS="  netflix ,NETFLIX,,  Prime    Video  ,YouTube,Netflix"`)
+	wantList(t, "empty environment", names(h.With("BEAM_APPS=")), defaults)
+	wantList(t, "only commas in environment", names(h.With("BEAM_APPS=, ,")), defaults)
+	h.ConfigTOML("apps = []\n")
+	wantList(t, "explicit empty", names(h), nil)
+	h.ConfigTOML("apps = ['  netflix ', 'NETFLIX', '', '  Prime    Video  ', 'YouTube', 'Netflix']\n")
 	wantList(t, "tidied", names(h), []string{"netflix", "Prime Video", "YouTube"})
 	wantList(t, "the config over the environment", names(h.With("BEAM_APPS=Plex")), []string{"netflix", "Prime Video", "YouTube"})
-	h.Config(`BEAM_TV_box="dlna ` + boxHost + `"`)
+	h.ConfigTOML("[tv.box]\nkind = 'dlna'\nhost = '" + (boxHost) + "'\n")
 	wantList(t, "the environment's", names(h.With("BEAM_APPS=Plex, Kodi")), []string{"Plex", "Kodi"})
 }
 
@@ -282,7 +282,7 @@ func TestApps_BEAM_APPS(t *testing.T) {
 func TestApps_WhichTV(t *testing.T) {
 	t.Parallel()
 	h := contract.New(t)
-	h.Config(append([]string{"BEAM_TV=desk"}, others...)...)
+	h.ConfigTOML(strings.Join(append([]string{"default = 'desk'"}, others...), "\n") + "\n")
 	for _, c := range []struct {
 		args []string
 		tv   string
@@ -293,13 +293,13 @@ func TestApps_WhichTV(t *testing.T) {
 		}
 	}
 	h.Beam("-t", "nosuch", "apps", "--json").Want(2, "", "beam: no TV called 'nosuch' (known: box, desk, bed, kitchen)\n")
-	h.Config(append([]string{"BEAM_TV=gone"}, others...)...)
+	h.ConfigTOML(strings.Join(append([]string{"default = 'gone'"}, others...), "\n") + "\n")
 	h.Beam("apps").Want(2, "", "beam: no TV called 'gone' (known: box, desk, bed, kitchen)\n")
 }
 
 const appsHelp = `beam apps [--json] [--refresh]
 
-Your favourite apps (BEAM_APPS in ~/.config/beam/config, default
+Your favourite apps (apps in ~/.config/beam/config.toml, default
 "Netflix, YouTube, Prime Video, Plex") and which of them the current TV can open.
 The remotes show a button for each one it can. --refresh asks the TV again
 instead of using the list it gave in the last 10 minutes.
@@ -337,8 +337,9 @@ func TestApps_HelpAndWhatsRefused(t *testing.T) {
 func TestApps_LGFromItsList(t *testing.T) {
 	t.Parallel()
 	h := contract.New(t)
-	h.Config(append([]string{"BEAM_TV=living", `BEAM_TV_living="lg ` + lgOff + `"`,
-		`BEAM_APPS="Netflix, shahid, Prime Video, spotify, com.webos.app.livetv, YouTube, ytm, شاهد, !!, Foo"`}, others...)...)
+	h.ConfigTOML(strings.Join(append([]string{"default = 'living'",
+		"apps = ['Netflix', 'shahid', 'Prime Video', 'spotify', 'com.webos.app.livetv', 'YouTube', 'ytm', 'شاهد', '!!', 'Foo']",
+		"[tv.living]\nkind = 'lg'\nhost = '" + lgOff + "'"}, others...), "\n") + "\n")
 	save(t, h, "living", "lg", lgOff, 30, append(lgApps, [2]string{"com.google.ytm", "YouTube Music"},
 		[2]string{"a", "العربية"}, [2]string{"b", "شاهد"})...)
 	got := favourites(t, h, "apps")
@@ -357,7 +358,7 @@ func TestApps_LGFromItsList(t *testing.T) {
 		"YouTube Music", "شاهد", "!!", "Foo"})
 	// YouTube Music isn't YouTube
 	save(t, h, "living", "lg", lgOff, 30, [2]string{"com.google.ytm", "YouTube Music"})
-	h.Config(`BEAM_TV_living="lg `+lgOff+`"`, `BEAM_APPS="YouTube, YouTube Music"`)
+	h.ConfigTOML("apps = ['YouTube', 'YouTube Music']\n[tv.living]\nkind = 'lg'\nhost = '" + (lgOff) + "'\n")
 	wantList(t, "YouTube", idOrReason(favourites(t, h, "apps").Apps), []string{none, "com.google.ytm"})
 }
 
@@ -367,7 +368,7 @@ func TestApps_LGFromItsList(t *testing.T) {
 func TestApps_LGThatDoesntAnswer(t *testing.T) {
 	t.Parallel()
 	h := contract.New(t)
-	h.Config(`BEAM_TV_living="lg `+lgOff+`"`, `BEAM_APPS="Netflix, Prime, Max, nosuchapp"`)
+	h.ConfigTOML("apps = ['Netflix', 'Prime', 'Max', 'nosuchapp']\n[tv.living]\nkind = 'lg'\nhost = '" + (lgOff) + "'\n")
 	guessed := []string{"netflix", "amazon", "Max", "the TV didn't answer, so its apps couldn't be checked"}
 	wantList(t, "never heard from", idOrReason(favourites(t, h, "apps").Apps), guessed)
 	for _, c := range []struct {
@@ -395,7 +396,7 @@ func TestApps_LGThatDoesntAnswer(t *testing.T) {
 	}
 	wantList(t, "an old list", idOrReason(got.Apps), []string{"netflix", "not installed on the TV", "not installed on the TV",
 		"not installed on the TV"})
-	h.Beam("apps", "--refresh").Want(0, "favourites (BEAM_APPS) on living (lg), not checked with the TV\n"+
+	h.Beam("apps", "--refresh").Want(0, "favourites (apps) on living (lg), not checked with the TV\n"+
 		"  ok  Netflix          netflix\n"+
 		"  --  Prime Video      not installed on the TV\n"+
 		"  --  Max              not installed on the TV\n"+
@@ -411,8 +412,7 @@ func TestApps_SamsungFromItsList(t *testing.T) {
 	t.Parallel()
 	sim := samsungTV(t)
 	h := contract.New(t)
-	h.Config(`BEAM_TV=sam`, `BEAM_TV_sam="samsung `+sim.Host()+`"`,
-		`BEAM_APPS="Netflix, 3201910019365, Plex, Disney+, cool, YouTube, 3201907018807"`)
+	h.ConfigTOML("default = 'sam'\napps = ['Netflix', '3201910019365', 'Plex', 'Disney+', 'cool', 'YouTube', '3201907018807']\n[tv.sam]\nkind = 'samsung'\nhost = '" + (sim.Host()) + "'\n")
 	sim.Set(map[string]any{"apps": []any{
 		[]any{"3201907018807", "Netflix", 2}, []any{"3201910019365", "Prime Video", 2}, []any{"3201512006963", "Plex", 2},
 		[]any{"999", "Cool Player", 4}, []any{"777", "YouTube Music", 2}}})
@@ -440,7 +440,7 @@ func TestApps_SamsungFromItsList(t *testing.T) {
 	if fi, err := os.Stat(cacheFile(h, "sam")); err == nil && fi.Mode().Perm()&0o022 != 0 {
 		t.Errorf("saved with mode %v", fi.Mode())
 	}
-	h.Beam("apps").Want(0, "favourites (BEAM_APPS) on sam (samsung)\n"+
+	h.Beam("apps").Want(0, "favourites (apps) on sam (samsung)\n"+
 		"  ok  Netflix          3201907018807\n"+
 		"  ok  Prime Video      3201910019365\n"+
 		"  ok  Plex             3201512006963\n"+
@@ -470,8 +470,7 @@ func TestApps_SamsungThatWontListThem(t *testing.T) {
 	t.Parallel()
 	sim := samsungTV(t)
 	h := contract.New(t)
-	h.Config(`BEAM_TV=sam`, `BEAM_TV_sam="samsung `+sim.Host()+`"`,
-		`BEAM_APPS="Netflix, 3201910019365, 32019999999, org.example.app, Jellyfin, nosuchapp, 11101200001"`)
+	h.ConfigTOML("default = 'sam'\napps = ['Netflix', '3201910019365', '32019999999', 'org.example.app', 'Jellyfin', 'nosuchapp', '11101200001']\n[tv.sam]\nkind = 'samsung'\nhost = '" + (sim.Host()) + "'\n")
 	sim.Set(map[string]any{"list_apps": false})
 	got := favourites(t, h, "apps")
 	if got.Checked {
@@ -497,7 +496,7 @@ func TestApps_AnotherAddressForTheSameTV(t *testing.T) {
 	t.Parallel()
 	sim := samsungTV(t)
 	h := contract.New(t)
-	h.Config(`BEAM_TV=sam`, `BEAM_TV_sam="samsung `+samsungOff+`"`, `BEAM_APPS="Netflix, Plex"`)
+	h.ConfigTOML("default = 'sam'\napps = ['Netflix', 'Plex']\n[tv.sam]\nkind = 'samsung'\nhost = '" + (samsungOff) + "'\n")
 	got := favourites(t, h.With("SAMSUNGTV_HOST="+sim.Host()), "apps")
 	if !got.Checked {
 		t.Error("the TV there wasn't asked")

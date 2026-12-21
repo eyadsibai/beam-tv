@@ -2,8 +2,10 @@ package dlna
 
 import (
 	"context"
+	"strings"
 	"time"
 
+	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/webserve"
 )
 
@@ -83,5 +85,26 @@ func Addresses(ctx context.Context, host string) []string {
 // Facing is this computer's address that faces a host. Nothing is sent.
 func Facing(ctx context.Context, host string) (string, error) { return localIPFor(ctx, host) }
 
-// Seconds reads a time as the TVs and cast write it: 90, 90.5 or H:MM:SS.
-func Seconds(s string) (int64, bool) { return secs(s) }
+// Seconds reads a cast seek time: 90, 90.5, M:SS or H:MM:SS.
+// The DLNA wire parser remains restricted to the TV's time formats.
+func Seconds(s string) (int64, bool) {
+	if at, ok := secs(s); ok {
+		return at, true
+	}
+	whole, frac, dotted := strings.Cut(py.Strip(s), ".")
+	if dotted && !py.IsDigits(frac) {
+		return 0, false
+	}
+	minutes, seconds, found := strings.Cut(whole, ":")
+	if !found || !py.IsDigits(minutes) || !twoDigits(seconds) {
+		return 0, false
+	}
+	m, sec := digitsValue(minutes), digitsValue(seconds)
+	if sec >= 60 {
+		return 0, false
+	}
+	if m > (1<<63-1-sec)/60 {
+		return 1<<63 - 1, true
+	}
+	return m*60 + sec, true
+}

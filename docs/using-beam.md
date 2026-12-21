@@ -4,6 +4,8 @@ Setting up, several TVs and speakers, scenes, media keys, your phone as a remote
 
 ## First run
 
+If you are upgrading from a previous plain settings file, [convert it first](configuration.md#upgrading-to-v0110) using `beam settings migrate`.
+
 Turn the TV on, then:
 
 ```sh
@@ -27,7 +29,7 @@ done. Try: beam status
 
 - **Accept the prompt on the TV** the first time. An Android TV shows a code to type instead.
 - Setup gives each TV a short name (you can pick your own, like `living_room`; names are `a-z`, `0-9` and `_`, and accented letters become plain ones), saves every speaker under its room name (folding accents there too), and asks which speaker plays each TV's sound.
-- It writes it all to `~/.config/beam/config` ([Configuration](configuration.md#configuration)).
+- It writes it all to `~/.config/beam/config.toml` ([Configuration](configuration.md#configuration)).
 - It works with a host firewall on, and it is safe to run again, to add another TV, say.
 - Nothing found? See [Troubleshooting](troubleshooting.md#troubleshooting); you can also give the TV's address: `beam setup 192.168.1.20`. `beam discover` just lists what's on the network.
 - On Linux with `libcec` installed, it also offers the TV this computer is plugged into, over HDMI-CEC, with no network ([what that needs](install.md#a-tv-over-hdmi-cec)).
@@ -65,6 +67,8 @@ On the Omarchy bar, the panel shows a switcher once there's more than one TV. Sc
 
 After a Beam upgrade, `beam cast add` waits for the previous queued video to resume on its TV before adding the next one. If resuming fails, the add is refused. Use `beam cast status` to see what is playing. If an add goes unanswered, check the queue with `beam cast status` before retrying. An older service with a broadcast still playing keeps playing when you try to add. Use `beam cast stop` or explicitly start another video with `beam cast play` to replace it.
 
+On an LG TV that has just woken, casting retries renderer discovery within a minute even when the TV already answers normal controls. For a minute after a Beam wake request, an audio write rejected with error 19 is retried for up to 15 seconds. Other refusals are reported immediately. A converted stream keeps showing its estimated playback position while the TV reports a frozen clock and continues fetching the stream. When its own clock moves again, Beam follows that clock. Use `beam seek 0:30` to jump to thirty seconds; seeking, pausing or advancing an empty queue reports that nothing is playing.
+
 ### One video on several TVs
 
 A broadcast plays one video, a file or a link, on several TVs at once, whatever their make:
@@ -89,13 +93,13 @@ A broadcast has no queue: playing something on one TV ends it, and `beam cast ne
 
 ### App buttons: your favourites
 
-The remotes (on the Omarchy bar, in the Mac app and `beam web`) have a button for each of your favourite apps, the same list everywhere. Pick them in `~/.config/beam/config`, comma-separated, in any case:
+The remotes (on the Omarchy bar, in the Mac app and `beam web`) have a button for each of your favourite apps, the same list everywhere. Pick them in the root of `~/.config/beam/config.toml` before the first table, as an array of strings in any case:
 
-```sh
-BEAM_APPS="Netflix, YouTube, Shahid, Plex"
+```toml
+apps = ["Netflix", "YouTube", "Shahid", "Plex"]
 ```
 
-Without it you get Netflix, YouTube, Prime Video and Plex. A remote shows only the buttons the current TV can open, and changes them when you switch TVs:
+Without the key you get Netflix, YouTube, Prime Video and Plex. Use `apps = []` for no app buttons. A remote shows only the buttons the current TV can open, and changes them when you switch TVs:
 
 | TV | Which favourites it can open |
 |---|---|
@@ -108,7 +112,7 @@ Beam knows Netflix, YouTube, Prime Video, Plex, Shahid, OSN+, Disney+, Max, Appl
 
 ```text
 $ beam apps
-favourites (BEAM_APPS) on living_room (lg)
+favourites (apps) on living_room (lg)
   ok  Netflix          netflix
   ok  YouTube          youtube.leanback.v4
   ok  Shahid           net.mbc.shahid-lgapp
@@ -121,11 +125,11 @@ On Samsung, `beam app NAME` wakes a TV with a saved MAC address before looking u
 
 If a Samsung pairing prompt doesn't appear, open **Settings > General > External Device Manager > Device Connect Manager > Device List**, remove Beam, then run `beam pair` again. Beam gives you up to 45 seconds to answer after the remote connection opens.
 
-On Samsung models that provide an app inventory in Developer Mode, add `sdb=1` to the TV's config line to have `beam apps --all` read it. Put Tizen Studio's `sdb` on `PATH` and connect from that computer with `sdb connect TV_IP:26101` using the address in Beam's config. This uses your existing SDB connection. Some sideloaded apps have only a Tizen ID in the inventory.
+On Samsung models that provide an app inventory in Developer Mode, add `sdb = true` to the TV's table in the config to have `beam apps --all` read it. Put Tizen Studio's `sdb` on `PATH` and connect from that computer with `sdb connect TV_IP:26101` using the address in Beam's config. This uses your existing SDB connection. Some sideloaded apps have only a Tizen ID in the inventory.
 
 ### Scenes
 
-A scene is a file in `~/.config/beam/scenes/` with one `beam` command per line; run it with `beam <name>`. Give it a name that isn't one of beam's commands (`status`, `web`, `mcp`, `youtube`, ...): the command would run instead. `beam scenes` and `beam doctor` say when a scene's name is a command (newer ones include `app`, `close`, `input`, `key`, `notify`, `pipe` and `remote`), so you can rename it. A scene called `youtube`, from before that was a command, still runs as `beam youtube` with nothing after it. A `#` at the start of a line or after a space starts a comment, but not inside quotes (`notify "Movie #1"`), and quotes keep words with spaces together, as in a shell (`cast "/tmp/My Film.mkv"`). Beam reads the whole scene, and the scenes it runs, before the first line: a mistake (a quote that isn't closed, a command that isn't one, a `-t` or `-s` naming a TV or speaker that isn't set up, a scene that runs itself, scenes inside scenes more than 10 deep) stops it with nothing done, and the message names the file and the line. With `BEAM_NO_CORE=1` the old reading stays: a `#` in quotes ends the line, and the lines before a mistake run. See [`examples/scenes/movie`](../examples/scenes/movie):
+A scene is a file in `~/.config/beam/scenes/` with one `beam` command per line; run it with `beam <name>`. Give it a name that isn't one of beam's commands (`status`, `web`, `mcp`, `youtube`, ...): the command would run instead. `beam scenes` and `beam doctor` say when a scene's name is a command (newer ones include `app`, `close`, `input`, `key`, `notify`, `pipe` and `remote`), so you can rename it. A scene called `youtube`, from before that was a command, still runs as `beam youtube` with nothing after it. A `#` at the start of a line or after a space starts a comment, but not inside quotes (`notify "Movie #1"`), and quotes keep words with spaces together, as in a shell (`cast "/tmp/My Film.mkv"`). Beam reads the whole scene, and the scenes it runs, before the first line: a mistake (a quote that isn't closed, a command that isn't one, a `-t` or `-s` naming a TV or speaker that isn't set up, a scene that runs itself, scenes inside scenes more than 10 deep) stops it with nothing done, and the message names the file and the line. See [`examples/scenes/movie`](../examples/scenes/movie):
 
 ```sh
 mkdir -p ~/.config/beam/scenes
@@ -151,7 +155,7 @@ The timer keeps running after you close the terminal. On Linux it's a systemd us
 
 ### See the TV's screen from the laptop
 
-On an LG TV, or an Android TV with [network debugging](#android-tv-network-debugging-adb), `beam shot` saves a screenshot to `~/Pictures` (`beam shot - | wl-copy` copies it instead), and `beam peek` opens a window that follows the TV's screen at about one frame a second (it needs `mpv`). The camera and eye buttons at the top of the Remote window do the same. The TV hides protected video (Netflix, Prime Video, live TV, HDMI inputs) from both, so those come out black.
+On an LG TV, or an Android TV with [network debugging](#android-tv-network-debugging-adb), `beam shot` saves a screenshot to `~/Pictures` (`beam shot - | wl-copy` copies it instead), and `beam peek` opens a window that follows the TV's screen at about one frame a second (it needs `mpv` with `--input-ipc-client` support). The camera and eye buttons at the top of the Remote window do the same. The TV hides protected video (Netflix, Prime Video, live TV, HDMI inputs) from both, so those come out black.
 
 ### Android TV: network debugging (ADB)
 
@@ -173,7 +177,7 @@ To turn it on:
 2. In **Settings > System > Developer options**, turn on **USB debugging**, then **Wireless debugging** if it's there (Android 11 and newer: Google TV Streamer, recent Sony and TCL sets) or **Network debugging** (Android 9 and 10, Nvidia Shield). A Chromecast with Google TV needs only USB debugging.
 3. Run `beam tv adb setup`. With Wireless debugging, choose *Pair device with pairing code* on the TV and type the port and the 6-digit code it shows. Then Beam needs the *connection* port, which is another one: the one after the address under *IP address & Port* on the Wireless debugging screen. It finds it by itself on most networks, and asks when it can't. `beam tv adb pair <pairing port> <code>` does the pairing without questions; if it then says to connect, run `beam tv adb connect <connection port>`. Otherwise Beam connects on port 5555 and the TV asks **Allow USB debugging?**: tick *Always allow from this computer* and choose OK.
 
-It needs `adb`, from Android's platform-tools ([install](install.md#what-you-need)). Beam saves `adb=1` on the TV's line in the config; adb keeps its own key in `~/.android`, and nothing else is stored. `beam tv adb status` checks it, and `beam tv adb off` stops Beam using it (turn it off on the TV too if nothing else needs it: anyone on your network who gets the TV to accept their computer can control it this way).
+It needs `adb`, from Android's platform-tools ([install](install.md#what-you-need)). Beam saves `adb = true` in the TV's settings table; adb keeps its own key in `~/.android`, and nothing else is stored. `beam tv adb status` checks it, and `beam tv adb off` stops Beam using it (turn it off on the TV too if nothing else needs it: anyone on your network who gets the TV to accept their computer can control it this way).
 
 What to expect:
 
@@ -343,16 +347,18 @@ claude mcp add beam -- beam mcp
 
 ## Everything Beam does
 
+`beam`, `beam --help` and `beam help` show the short guide grouped by Everyday, Your TVs and speakers, and More. For full options use `beam help <command>` or `beam <command> --help` (for example, `beam help cast`). `beam help all` lists every command, and `beam help config` explains the TOML settings.
+
 | Area | Commands |
 |---|---|
-| Setting up | `beam setup` finds, pairs and names your TVs and speakers; `beam tvs`, `beam use`, `beam link`, `beam forget` |
-| Checking | `beam doctor` checks the whole setup (tools, config, pairing, each TV and speaker, casting and the firewall, the wireless screen) and says what to fix; it changes nothing |
+| Setting up | `beam setup` finds, pairs and names your TVs and speakers; `beam tvs`, `beam use`, `beam link`, `beam forget`. `beam settings migrate [--print]` converts the former config in v0.11.0 ([conversion guide](configuration.md#upgrading-to-v0110)) |
+| Checking | `beam version` identifies the installed build. `beam doctor` checks the whole setup (tools, config, pairing, each TV and speaker, casting and the firewall, the wireless screen) and says what to fix; it changes nothing |
 | The remote | `beam on`, `off`, `vol`, `input`, `app`, `close`, `key`, `notify`, `play`, `pause`, `stop`, `ff`, `rew`, `type` (and on LG `gridtype`, for Plex's, Prime Video's and Shahid's own letter grid), `open <url>` (the TV's browser), `pair`, `beam youtube`, and `beam remote`, a full remote in the terminal (with a mouse pointer on LG). `beam tv --help` lists what your TV can do. Over HDMI-CEC (Linux): power, volume, keys and `beam input`, which switches the TV to this computer |
-| App buttons | `beam apps` lists your favourite apps (`BEAM_APPS`) and which of them the current TV can open ([more](#app-buttons-your-favourites)); `beam apps --all` lists the apps on the TV (on Android TV, with network debugging) |
+| App buttons | `beam apps` lists your favourite apps (`apps` in config.toml) and which of them the current TV can open ([more](#app-buttons-your-favourites)); `beam apps --all` lists the apps on the TV (on Android TV, with network debugging) |
 | Casting | `beam cast` plays files, folders and links with subtitles, in a queue that resumes, over DLNA or Google Cast; `beam cast pause`, `resume`, `next`, `prev`, `seek`, `status`, `stop` and `quit` control it (to cast a file with one of those names, write `./next`). `--to living,bedroom` or `--all` plays one video on several TVs at once ([more](#one-video-on-several-tvs)) |
 | Media servers | `beam library add jellyfin URL` or `beam library add plex URL` once, then `beam library search`, `beam library recent` and `beam cast --library ID` ([more](#from-jellyfin-or-plex)) |
 | Sleep timer | `beam tv off --in 45m` turns the TV off later (`90s`, `45m`, `1h30m`, or a number of minutes), even after the terminal closes; `beam tv off --cancel` stops it ([more](#a-sleep-timer)) |
-| Sound | `beam vol`, `beam mute`: the TV's speaker, or the speaker linked to it (Sonos, HEOS, MusicCast). On an LG TV, `beam mute` and `beam unmute` wait (up to 3 seconds) until the TV says it took the change, so a mute and an unmute straight after it end unmuted; when the TV doesn't say in time, they print `mute sent; the TV hasn't confirmed it yet` |
+| Sound | `beam vol`, `beam mute`: the TV's speaker, or the speaker linked to it (Sonos, HEOS, MusicCast). On an LG TV, after the write is accepted, `beam mute` and `beam unmute` wait (up to 3 seconds) until the TV says it took the change, so a mute and an unmute straight after it end unmuted; when the TV doesn't say in time, they print `mute sent; the TV hasn't confirmed it yet`. Straight after a wake an LG can refuse the change for a few seconds, and Beam tries again; one replaced by a later mute or unmute meanwhile prints `mute superseded by a later mute/unmute` and exits 1 |
 | Seeing the TV | `beam shot` saves a screenshot, `beam peek` follows the screen in a window (LG, and Android TV with [network debugging](#android-tv-network-debugging-adb)) |
 | What's playing | `beam tv playing`, `beam tv seek` (Android TV with network debugging; on LG, YouTube's position shows in the remote) |
 | The wireless screen | `beam screen extend` or `mirror`, `beam screen off` (Linux, and an LG or Android TV; `beam screen setup` checks and pairs; [setup](wireless-screen.md#the-tv-as-a-wireless-screen)) |
@@ -364,7 +370,7 @@ claude mcp add beam -- beam mcp
 | Windows | The [remote and caster windows on Linux](omarchy-and-mac.md#the-remote-and-the-caster-on-linux) (`beam remote --window`, with Quickshell) and the [Omarchy bar widget](omarchy-and-mac.md#on-the-omarchy-bar) that opens them, in English and Arabic, and the [Mac menu-bar app](omarchy-and-mac.md#on-a-mac-the-menu-bar-app) |
 
 <details>
-<summary>Every <code>beam</code> command, as <code>beam --help</code> prints them</summary>
+<summary>Command reference (see <code>beam help all</code> for every command)</summary>
 
 ```text
 beam [-t TV] [-s SPEAKER] <command>
@@ -373,8 +379,11 @@ beam [-t TV] [-s SPEAKER] <command>
 beam <tv> <command>         the same, naming the TV first: beam bedroom vol 20 (the start
                             of its name does, when no other TV's starts the same: beam bed off)
 
+beam version | --version   installed Beam version
 beam setup [ip]             find the TVs and speakers on the network, pair, name and save them
+beam settings migrate [--print]  convert the former plain config (v0.11.0 only)
 beam tvs | speakers         what's set up (* marks the TV commands go to)
+beam tvs [--json]           machine-readable list; beam speakers also accepts --json
 beam use <tv>               make this the TV commands go to
 beam link <speaker|none>    send the current TV's volume and mute to this speaker
 beam forget <tv>            remove a TV, its pairing key and its sleep timer
@@ -393,7 +402,7 @@ beam youtube search [--on-tv] <query>
                             TV's own YouTube app, its results filling the screen to pick with
                             the arrows (LG); --stdin takes the search from stdin
 beam apps [--json] [--refresh]
-                            your favourite apps (BEAM_APPS) and which of them this TV can open
+                            your favourite apps (apps in config.toml) and which of them this TV can open
 beam apps --all [--json]    the apps on the TV (--json: [{"id", "title"}]; Android TV: with network debugging)
 beam app [<name|id>] [--params JSON]
                             open an app on the TV (beam app netflix); on LG, with no name,
@@ -402,6 +411,8 @@ beam close [--home] <app>   close an app; when it was on screen, go back to what
                             before beam opened it (--home: stay on the Home screen)
 beam input [<n|name>]       list the TV's inputs, or switch to one (beam input 2: HDMI 2)
 beam key <key>...           press remote keys: up, down, left, right, enter, back, home, ...
+beam key --hold <duration> <key>
+                            hold one key on a supported TV
 beam notify <message>       show a message on the TV (LG)
 beam sonos <command>        Sonos control: volume [N], relative_volume N, mute [on|off],
                             playback; with soco-cli installed, any of its commands too
@@ -423,7 +434,8 @@ beam cast --library <id>... play from a Jellyfin or Plex library (ids from beam 
 beam cast <file|url> --to A,B | --all
                             one video on several TVs at once, or on every TV, of any make;
                             pause, seek, stop then go to all of them, and resync lines them up
-beam seek <secs|H:MM:SS>    jump to a point in what's being cast
+beam seek <secs|M:SS|H:MM:SS>
+                            jump to a point in what's being cast
 beam videos                 recent videos to cast, as JSON (for the bar widget)
 beam cast --window          the caster window: library, queue, links (Linux, with
                             Quickshell)
@@ -450,6 +462,17 @@ beam menu [install|remove]  add a TV submenu to the Omarchy menu (Super+Space)
 beam web [--port N] [--host ADDR] [--new-token]
                             a remote for phones and tablets on your network: prints a
                             private link (and a QR code with qrencode); Ctrl+C stops it
+beam help <command>         details and options for one command
+beam help all               every command, including advanced ones
+beam help config            the config file
+beam volume [N|up|down]     alias for beam vol
+beam log COMPONENT LEVEL [--stdin|MESSAGE...]
+                            write a log line for external components
+beam --complete tvs|speakers|libraries|help
+                            list candidates for shell completion
+beam --widget-status        status for the desktop widget
+beam --sleep-timer status [--json]
+                            internal sleep-timer worker interface
 beam mcp                    an MCP server on stdin/stdout, so AI apps (Claude Desktop,
                             Cursor, VS Code, ...) can control the TV; the app starts it
 ```
@@ -481,14 +504,14 @@ beam logs --debug-on            # DEBUG lines too, until beam logs --debug-off
 BEAM_DEBUG=1 beam tv ytsearch cats   # DEBUG lines for one command
 ```
 
-DEBUG lines add detail: yt-dlp's errors, the LG connection's timings, the requests the page polls with. `beam logs --debug-on` keeps them on with `BEAM_LOG_DEBUG=1` in your config. A read-only config (one home-manager writes, say) can't be changed this way: it says so, and you set `BEAM_LOG_DEBUG=1` where the config comes from.
+DEBUG lines add detail: yt-dlp's errors, the LG connection's timings, the requests the page polls with. `beam logs --debug-on` keeps them on with `debug = true` under `[log]` in your config. A read-only config (one home-manager writes, say) can't be changed this way: it says so, and you set `debug = true` under `[log]` where the config comes from.
 
 **Never in the log:** links, searches, text typed on the TV, file names and paths (of videos, subtitles, screenshots or anything else), library titles, quoted text, anything sent on stdin, pairing keys, tokens (the web link's included), passwords or MAC addresses. How:
 
 - A line is built from Beam's own words (a command's words, `tv youtube`, never what followed; a state; a count; the web's method and path) and, where it says why something failed, free text: an error's message, a tool's last line on stderr, what the bar or the Mac app sends.
-- Free text always goes through one redactor, the same in every part of Beam (bash, Python, Go and the Mac app, held to one table of cases in `tests/redact_corpus.json`). It replaces links (percent-encoded ones too) with "the link" and a video's id (`?v=…`, `[youtube] …:`) with "an id"; quoted text (`'…'`, `"…"`, `“…”`, `‘…’`, `«…»`) with the quotes around "…"; paths and file names with "a file"; what follows "no such file", "can't read", "can't open", "no videos in", "has no file for" and the like, up to the next `: `, with "…"; MAC addresses (any form) with "the MAC"; long keys and tokens with "a key"; the value of any `token=` or `token%3D` (a Samsung TV's connection link has its pairing token there), and a token-like value after `token:` (6 or more letters, digits, `_` or `-`, with a digit), with "…"; and, in Python and Go, the TV pairing keys and tokens kept in `~/.config/beam/keys/` (a link there to a file elsewhere, as sops-nix and agenix make, is followed) wherever they appear, even next to an escape such as `%22` or `\n`, so a Samsung TV's 8-digit token is "a key" too, while other numbers (sizes, PINs, times) stay. Media-library tokens (`keys/library/`) aren't part of that: `beam library` takes them out of its own messages, and the `token=` rule covers them in links. It keeps the text to one line (control characters and Unicode line breaks become spaces) and cuts it at 500 characters.
+- Free text always goes through one redactor, the same in the Go core and the Mac app (held to one table of cases in `tests/redact_corpus.json`). It replaces links (percent-encoded ones too) with "the link" and a video's id (`?v=…`, `[youtube] …:`) with "an id"; quoted text (`'…'`, `"…"`, `“…”`, `‘…’`, `«…»`) with the quotes around "…"; paths and file names with "a file"; what follows "no such file", "can't read", "can't open", "no videos in", "has no file for" and the like, up to the next `: `, with "…"; MAC addresses (any form) with "the MAC"; long keys and tokens with "a key"; the value of any `token=` or `token%3D` (a Samsung TV's connection link has its pairing token there), and a token-like value after `token:` (6 or more letters, digits, `_` or `-`, with a digit), with "…"; and, in Go, the TV pairing keys and tokens kept in `~/.config/beam/keys/` (a link there to a file elsewhere, as sops-nix and agenix make, is followed) wherever they appear, even next to an escape such as `%22` or `\n`, so a Samsung TV's 8-digit token is "a key" too, while other numbers (sizes, PINs, times) stay. Media-library tokens (`keys/library/`) aren't part of that: `beam library` takes them out of its own messages, and the `token=` rule covers them in links. It keeps the text to one line (control characters and Unicode line breaks become spaces) and cuts it at 500 characters.
 - Where Beam knows a message names a file or a video (a file it can't read, a link it can't play), the log gets fixed words instead ("can't read the file", "the link couldn't be played"); the full message is only in `beam cast status`.
-- A crash's traceback names code files (Beam's, and Python's own such as `threading.py`), lines and functions only (`trace: cast:2296 in main`), never a folder; the error's message is redacted like any other.
+- A crash's traceback names code files, lines and functions only (`trace: cast:2296 in main`), never a folder; the error's message is redacted like any other.
 - The same line again within a minute is left out, and so is the same crash (its traceback and all), so a failure that repeats every few seconds doesn't fill the log.
 
 IP addresses and TV names are in the log. `beam logs --bundle` redacts every line again, writes your home folder as `~`, and replaces your user name, IP addresses, host names and TV and speaker names with `user`, `ip1`, `host1`, `tv1` and so on; `--keep-ips` keeps the IPv4 addresses, which can help with a network problem (IPv6 addresses are always replaced: they can carry the MAC). The caster keeps its detailed log of each stream (ffmpeg, what the TV asked for) in `~/.local/state/cast/daemon.log` as before.

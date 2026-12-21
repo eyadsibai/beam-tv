@@ -4,7 +4,11 @@ package lg
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
+	"time"
+
+	"github.com/eyadsibai/beam-tv/core/internal/sim/lg"
 )
 
 const postWakeRefusal = "19 Invalid Parameters requested"
@@ -98,4 +102,55 @@ func TestPostWakeAudioReadRefusalKeepsKnownPower(t *testing.T) {
 	h.wantVolume(12, false)
 	h.sim.Set(to{"errors": to{}})
 	h.Beam("wait-tv", "1").Want(0, "waiting for the TV (up to 1s)...\n", "")
+}
+
+// Every command runs in a new Beam process. A successful wait-tv precedes
+// the write-side readiness window, as in the directed hardware journey.
+func TestPostWakeAudioRetriesTransientRefusal(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		args   []string
+		volume int
+		muted  bool
+	}{
+		{"absolute", []string{"vol", "20"}, 20, true},
+		{"relative", []string{"vol", "up"}, 13, true},
+		{"mute", []string{"mute"}, 12, true},
+		{"unmute", []string{"unmute"}, 12, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newTVWithOptions(t, lg.Options{AudioWakeDelay: 3 * time.Second})
+			h.withMAC()
+			h.sim.Set(to{"power": "off", "app": postWakeHDMI, "muted": tc.name != "mute"})
+			h.with(noWOL).Beam("on").Want(0, woken, "")
+			h.sim.Set(to{"power": "on"})
+			h.Beam("wait-tv", "1").Want(0, "waiting for the TV (up to 1s)...\n", "")
+			h.Beam(tc.args...).Want(0, "", "")
+			h.wantVolume(tc.volume, tc.muted)
+		})
+	}
+}
+
+// A mute the TV refused after its wake (code 19), replaced by a later unmute
+// before its retry, wasn't taken: it says so and exits 1, and the unmute is the
+// one the TV ends with (#625). Before, the mute exited 0 as though it had.
+func TestPostWakeAudioSupersededMuteSaysSo(t *testing.T) {
+	h := newTVWithOptions(t, lg.Options{AudioWakeDelay: 8 * time.Second})
+	h.withMAC()
+	h.sim.Set(to{"power": "off", "app": postWakeHDMI})
+	h.with(noWOL).Beam("on").Want(0, woken, "")
+	h.sim.Set(to{"power": "on"})
+	h.Beam("wait-tv", "1").Want(0, "waiting for the TV (up to 1s)...\n", "")
+	mute := h.with("LGTV_DEBUG=1").start("mute")
+	// The mute has been refused once and waits to retry: only then is the unmute asked
+	h.Until("beam mute to be refused and wait to retry", func() bool {
+		return strings.Contains(mute.Err(), "audio isn't ready yet") || mute.Ended()
+	})
+	unmute := h.startAsked("unmute")
+	r := mute.Wait()
+	if r.Code != 1 || !strings.HasSuffix(r.Err, "\nlgtv: mute superseded by a later mute/unmute\n") || r.Out != "" {
+		t.Errorf("superseded mute: exit %d, stdout %q, stderr %q", r.Code, r.Out, r.Err)
+	}
+	unmute.Wait().Want(0, "", "")
+	h.wantVolume(12, false)
 }

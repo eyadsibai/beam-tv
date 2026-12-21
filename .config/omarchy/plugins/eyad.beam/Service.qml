@@ -4,8 +4,8 @@ import Quickshell.Io
 import qs.Commons as Commons
 
 // State and actions for the living-room widget's panel. Everything goes through the
-// `beam` command (~/.local/bin/beam), so the widget follows BEAM_TV and the
-// speaker in ~/.config/beam/config like the terminal does. The remote and the caster
+// `beam` command (~/.local/bin/beam), so the widget follows the default TV and the
+// speaker in ~/.config/beam/config.toml like the terminal does. The remote and the caster
 // are Beam's own app (apps/linux in beam-tv), which beam remote --window opens.
 Item {
   id: root
@@ -25,6 +25,8 @@ Item {
   property string actionStatus: ""
   // The `beam` command isn't on PATH (the plugin was installed without the CLI tools).
   property bool missingCli: false
+  // Probe status at the normal backed-off interval to notice explicit conversion.
+  property bool migrationPending: false
   // No TV has been set up yet (`beam setup` never ran).
   readonly property bool needsSetup: loaded && setup.configured === false
   property var setup: ({})
@@ -116,10 +118,17 @@ Item {
   Process {
     id: mprisProcess
     command: ["beam", "mpris"]
-    running: root.mediaKeys && !root.missingCli && !root.mprisWaiting && root.mprisFailures < 6
+    running: root.mediaKeys && !root.missingCli && !root.migrationPending && !root.mprisWaiting && root.mprisFailures < 6
     stderr: SplitParser { onRead: function(line) { console.log("eyad.beam: " + line) } }
     onExited: function(code) {
       if (code !== 0) root.logFailure(command, code, "")
+      if (code === 78) {
+        root.migrationPending = true
+        mprisRetry.stop()
+        root.mprisWaiting = false
+        return
+      }
+      if (root.migrationPending) return
       // 0: another copy already runs it, or it was told to stop. Otherwise try again,
       // waiting longer each time, and give up after 6 failures.
       if (code === 0) return
@@ -161,6 +170,16 @@ Item {
     statusProcess.running = true
   }
 
+  // Migration requires user action; ordinary status errors retain the polling cadence.
+  // Display localized messages without copying private stderr.
+  function statusFailure(code) {
+    if (code === 78) {
+      migrationPending = true
+      missedPolls = Math.min(missedPolls + 1, 5)
+    }
+    lastError = code === 78 ? strings.t("service.migrationRequired") : strings.t("service.statusFailed")
+  }
+
   function applyStatus(text) {
     var parsed
     try { parsed = JSON.parse(text) } catch (e) {
@@ -168,6 +187,8 @@ Item {
       log("ERROR", "beam status --json: an answer that isn't JSON (" + e + ")")
       return
     }
+    // A successful status means the active settings are usable again.
+    migrationPending = false
     tv = parsed.tv || {}
     setup = parsed.setup || {}
     tvs = parsed.tvs || []
@@ -276,16 +297,16 @@ Item {
   // a word of a search) is "…"
   readonly property var knownWords: [
     "--all", "--audio", "--extend", "--help", "--json", "--library", "--mirror", "--mode",
-    "--no-audio", "--pos", "--scale", "--stdin", "-f", "-h", "-n", "adapters", "adb", "add", "app", "apps",
+    "--no-audio", "--pos", "--scale", "--stdin", "--version", "-f", "-h", "-n", "adapters", "adb", "add", "app", "apps",
     "audio", "cast", "clear", "close", "daemon", "devmode", "discover", "doctor", "extend",
     "fetch", "ff", "find", "firewall", "foreground", "forget", "gridtype", "gui", "headless",
     "help", "host", "input", "install", "jump", "key", "library", "link", "list", "log", "logs",
     "mcp", "menu", "mirror", "moonlight", "move", "mpris", "mute", "next", "notify", "off",
     "on", "open", "pair", "pause", "peek", "pipe", "play", "playback", "playing", "prev",
     "quit", "recent", "relative_volume", "remote", "remove", "renew", "restart", "resume",
-    "resync", "rew", "scenes", "screen", "search", "seek", "set", "setup", "shot", "sonos",
+    "resync", "rew", "scenes", "screen", "search", "seek", "set", "setup", "settings", "shot", "sonos",
     "speakers", "status", "stop", "thumbs", "toggle", "tv", "tvs", "type", "unmute", "use",
-    "videos", "vol", "volume", "wait-tv", "watch", "web", "youtube", "ytsearch"
+    "version", "videos", "vol", "volume", "wait-tv", "watch", "web", "youtube", "ytsearch"
   ]
   function commandWords(command) {
     var args = command || [], words = [String(args[0] || "").replace(/^.*\//, "")]
@@ -365,8 +386,9 @@ Item {
   property int missedPolls: 0
   // Every refreshIntervalSec while something answers; while nothing does (the TV is
   // unplugged, or this laptop is away from home), twice as long after each miss, up
-  // to 5 minutes. Opening the panel polls every 5s regardless (the remote app polls on its own).
-  readonly property int pollIntervalSec: fastPolling ? 5
+  // to 5 minutes. Opening the panel polls every 5s unless conversion is needed (the remote
+  // app polls on its own).
+  readonly property int pollIntervalSec: fastPolling && !migrationPending ? 5
       : Math.min(Math.max(refreshIntervalSec, 300), refreshIntervalSec * Math.pow(2, missedPolls))
 
   Timer {
@@ -412,6 +434,7 @@ Item {
     property bool exited: false
     command: ["beam", "status", "--json"]
     stdout: StdioCollector { id: statusOut; waitForEnd: true }
+    stderr: StdioCollector { waitForEnd: true }
     onRunningChanged: {
       if (running) exited = false
       // A command that isn't on PATH never starts, so it never emits onExited.
@@ -424,7 +447,7 @@ Item {
       exited = true
       root.missingCli = false
       if (code === 0) root.applyStatus(statusOut.text)
-      else root.lastError = strings.t("service.statusFailed")
+      else root.statusFailure(code)
     }
   }
 

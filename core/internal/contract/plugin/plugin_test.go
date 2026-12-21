@@ -221,12 +221,18 @@ func TestTranslation_TranslationsMatchEnglish(t *testing.T) {
 func checkTranslations(t *testing.T, folder qmlFolder) {
 	t.Helper()
 	en := folder.catalog(t, "en")
+	// With no translation but English, or an empty one, this would pass with nothing checked
+	checked := 0
 	for _, path := range folder.matchingFiles(t, "i18n/*.json") {
 		lang := strings.TrimSuffix(filepath.Base(path), ".json")
 		if lang == "en" {
 			continue
 		}
 		other := folder.catalog(t, lang)
+		if len(other) == 0 {
+			t.Errorf("%s/%s.json has no translations", folder.name, lang)
+		}
+		checked++
 		for _, key := range keys(other) {
 			t.Run(lang+"/"+key, func(t *testing.T) {
 				english, ok := en[key]
@@ -256,6 +262,9 @@ func checkTranslations(t *testing.T, folder qmlFolder) {
 				}
 			})
 		}
+	}
+	if checked == 0 {
+		t.Fatal("no translation besides English to check")
 	}
 }
 

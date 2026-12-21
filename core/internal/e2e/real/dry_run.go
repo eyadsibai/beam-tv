@@ -97,6 +97,15 @@ func dryRun(ctx context.Context, get Lookup, sources Sources, parent string, out
 	if artifactPath == "" && get("BEAM_E2E_REAL") == "1" && strings.TrimSpace(get("BEAM_E2E_HOST")) != "" {
 		return errors.New("hardware mode needs BEAM_E2E_BEAM=/path/to/staged/beam")
 	}
+	pattern, err := journeyPattern(get("BEAM_E2E_RUN"))
+	if err != nil {
+		return err
+	}
+	journeys, mode := modeJourneys(strings.TrimSpace(get("BEAM_E2E_SPEAKER")) != "", get("BEAM_E2E_GENERIC") == "1")
+	chosen := selectJourneys(journeys, pattern)
+	if len(chosen) == 0 {
+		return errors.New("BEAM_E2E_RUN matches none of the journeys")
+	}
 	var artifact *os.File
 	if artifactPath != "" {
 		if !filepath.IsAbs(artifactPath) {
@@ -122,7 +131,7 @@ func dryRun(ctx context.Context, get Lookup, sources Sources, parent string, out
 		}
 		parserPath = filepath.Dir(r.beam)
 	}
-	profiles, err := acceptance.ReadProfileFiles(root, filepath.Join(sources.ConfigDir, "config"), sources.LearnedFile,
+	profiles, err := acceptance.ReadProfileFiles(root, filepath.Join(sources.ConfigDir, "config.toml"), sources.LearnedFile,
 		func(path string) error {
 			if !inside(root, path) {
 				return errors.New("profile copy is outside the registered scratch home")
@@ -140,15 +149,12 @@ func dryRun(ctx context.Context, get Lookup, sources Sources, parent string, out
 	}
 	host := strings.TrimSpace(get("BEAM_E2E_HOST"))
 	if host == "" {
-		for _, name := range profiles.TVOrder {
-			tv := profiles.TVs[name]
-			if tv.Kind == "lg" {
-				host = tv.Host
-				break
-			}
+		host, err = firstLG(profiles, get("BEAM_E2E_WOL") == "1")
+		if errors.Is(err, errNoLG) {
+			return fmt.Errorf("no LG TV in %s", filepath.Join(sources.ConfigDir, "config.toml"))
 		}
-		if host == "" {
-			return fmt.Errorf("no LG TV in %s", filepath.Join(sources.ConfigDir, "config"))
+		if err != nil {
+			return err
 		}
 		fmt.Fprintf(out, "(BEAM_E2E_HOST isn't set: using the first LG TV in the config, %s)\n", host)
 	}
@@ -176,7 +182,7 @@ func dryRun(ctx context.Context, get Lookup, sources Sources, parent string, out
 	if err = r.verifySelection(ctx, r.env); err != nil {
 		return err
 	}
-	conf, err := os.ReadFile(filepath.Join(root, "config", "beam", "config"))
+	conf, err := os.ReadFile(filepath.Join(root, "config", "beam", "config.toml"))
 	if err != nil {
 		return err
 	}
@@ -200,5 +206,14 @@ func dryRun(ctx context.Context, get Lookup, sources Sources, parent string, out
 	}
 	fmt.Fprintln(out, "copied: "+strings.Join(files, ", "))
 	fmt.Fprintf(out, "%s no other device in it; the tests would contact %s; nothing was contacted\n", prefix, contacted)
+	names := make([]string, len(chosen))
+	for i, j := range chosen {
+		names[i] = j.name
+	}
+	if pattern == nil {
+		fmt.Fprintf(out, "would run all %d %s journeys: %s\n", len(journeys), mode, strings.Join(names, ", "))
+	} else {
+		fmt.Fprintf(out, "would run %d of the %d %s journeys (BEAM_E2E_RUN=%s): %s\n", len(chosen), len(journeys), mode, pattern, strings.Join(names, ", "))
+	}
 	return nil
 }

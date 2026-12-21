@@ -22,7 +22,7 @@ func TestNoDiscovery_OutputAndAliases(t *testing.T) {
 	// discovery off: a regression could otherwise send actual search traffic.
 	lab := contract.Lab(t)
 	h := contract.New(t)
-	h.Config("BEAM_TV=den", `BEAM_TV_den="samsung 192.0.2.30"`)
+	h.ConfigTOML("default = 'den'\n[tv.den]\nkind = 'samsung'\nhost = '192.0.2.30'\n")
 	h.Stub("avahi-resolve", `echo called >>"$HOME/lookup"; exit 99`)
 	const notice = searching + "discover: not searching the network (BEAM_NO_DISCOVERY is set)\n"
 	for _, tc := range []struct {
@@ -91,7 +91,7 @@ func lookupHome(t *testing.T, kind string) *contract.Home {
 	t.Helper()
 	h := contract.New(t)
 	h.Stub("avahi-resolve", `printf '%s\n' "$*" >>"$HOME/lookup"; exit 1`)
-	h.Config("BEAM_TV=den", "BEAM_TV_den="+kind)
+	h.ConfigTOML("default = 'den'\n[tv.den]\nkind = '" + kind + "'\n")
 	return h
 }
 
@@ -118,7 +118,7 @@ func TestNoDiscovery_RefusesWakeOutsideLoopback(t *testing.T) {
 	lab := contract.Lab(t)
 	h := contract.New(t)
 	for _, c := range []struct{ kind, host string }{{"lg", "192.0.2.20"}, {"samsung", "192.0.2.30"}} {
-		h.Config("BEAM_TV=den", "BEAM_TV_den='"+c.kind+" "+c.host+" mac=aa:bb:cc:dd:ee:0f'")
+		h.ConfigTOML("default = 'den'\n[tv.den]\nmac = 'aa:bb:cc:dd:ee:0f'\nkind = '" + (c.kind) + "'\nhost = '" + (c.host) + "'\n")
 		name := c.kind + "tv"
 		r := lab.Beam(h, nil, "tv", "on")
 		r.Want(1, "", name+": not waking the TV: BEAM_NO_DISCOVERY is set, and the wake packet would leave this machine\n")
@@ -179,7 +179,7 @@ func TestNoDiscovery_WakePacketStaysOnLoopback(t *testing.T) {
 	t.Parallel()
 	lab := contract.LoopbackLab(t)
 	h := contract.New(t)
-	h.Config("BEAM_TV=den", `BEAM_TV_den="lg 127.0.0.9 mac=aa:bb:cc:dd:ee:0f"`)
+	h.ConfigTOML("default = 'den'\n[tv.den]\nmac = 'aa:bb:cc:dd:ee:0f'\nkind = 'lg'\nhost = '127.0.0.9'\n")
 	h.Install("wake-listener")
 	r := lab.Run(h, nil, "wake-listener", h.Path("install/bin/beam"))
 	r.Want(0,

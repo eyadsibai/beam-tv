@@ -198,7 +198,7 @@ func TestScreenPipeAlreadyOff(t *testing.T) {
 func TestScreenPipeDispatch(t *testing.T) {
 	t.Run("named", func(t *testing.T) {
 		h := newTV(t)
-		h.tvs("bedroom", "living", "lg "+h.host, "bedroom", "lg "+nowhere)
+		h.tvs("bedroom", tvSettings("living", "lg", h.host), tvSettings("bedroom", "lg", nowhere))
 		for _, prefix := range [][]string{{"living"}, {"liv"}, {"-t", "living"}} {
 			p := h.pipe(prefix...).opened()
 			p.send("key home")

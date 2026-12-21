@@ -76,7 +76,7 @@ func TestSimulatorDoesNotNeedOpenssl(t *testing.T) {
 
 func (h *home) tv(host string) {
 	h.t.Helper()
-	h.Config("BEAM_TV=kitchen", `BEAM_TV_kitchen="chromecast `+host+`"`)
+	h.ConfigTOML("default = 'kitchen'\n[tv.kitchen]\nkind = 'chromecast'\nhost = '" + (host) + "'\n")
 }
 
 func (h *home) reset() {

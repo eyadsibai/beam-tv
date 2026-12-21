@@ -7,7 +7,6 @@ import (
 	"image/color"
 	"os"
 	"slices"
-	"sort"
 	"strings"
 	"testing"
 
@@ -26,7 +25,7 @@ func TestCommands_ATVOnlyInTheLearnedFile(t *testing.T) {
 	// The read-only config can leave the TV's whole line to the learned file.
 	h := newTV(t)
 	must(t, os.MkdirAll(h.Path("state/beam"), 0o700))
-	h.File("state/beam/learned", h.read(config), 0o600)
+	h.File("state/beam/learned", "BEAM_TV=living\nBEAM_TV_living='"+h.line(line{})+"'\n", 0o600)
 	h.File(config, "", 0o600)
 	h.Beam("tv", "status").Want(0, status, "")
 	h.Beam("tv", "vol", "28").Want(0, "28\n", "")
@@ -68,7 +67,7 @@ func TestCommands_TheBar(t *testing.T) {
 func TestCommands_WithASpeakerLinked(t *testing.T) {
 	// The TV's own volume, not the speaker's (which nothing answers for here)
 	h := newTV(t)
-	h.Config("BEAM_TV=living", `BEAM_TV_living="`+h.line(line{})+` speaker=den"`, `BEAM_SPEAKER_den="heos `+nowhere+`"`)
+	h.ConfigTOML("default = 'living'\n" + h.table("living", line{}) + "speaker = 'den'\n[speaker.den]\nkind = 'heos'\nhost = '" + nowhere + "'\n")
 	louder := strings.Replace(status, "25", "26", 1)
 	h.reset()
 	h.Beam("tv", "vol").Want(0, "25\n", "")
@@ -92,7 +91,7 @@ func TestCommands_WithASpeakerLinked(t *testing.T) {
 func TestCommands_EveryNameOfTheKind(t *testing.T) {
 	h := newTV(t)
 	for _, kind := range []string{"androidtv", "android", "googletv", "AndroidTV"} {
-		h.Config("BEAM_TV=living", `BEAM_TV_living="`+strings.Replace(h.line(line{}), "androidtv", kind, 1)+`"`)
+		h.ConfigTOML("default = 'living'\n" + strings.Replace(h.table("living", line{}), "kind = 'androidtv'", "kind = '"+kind+"'", 1))
 		h.Beam("tv", "key", "up").Want(0, "", "")
 	}
 	h.wantKeys(slices.Repeat([]string{"DPAD_UP"}, 4)...)
@@ -148,13 +147,8 @@ func newSetup(t *testing.T) *home {
 	return h
 }
 
-// saved are the config's lines, sorted.
-func (h *home) saved() []string {
-	h.t.Helper()
-	lines := strings.Split(strings.TrimSuffix(h.read(config), "\n"), "\n")
-	sort.Strings(lines)
-	return lines
-}
+// saved returns the complete native config.
+func (h *home) saved() string { return h.read(config) }
 
 func TestSetup_ANewTV(t *testing.T) {
 	h := newSetup(t)
@@ -162,14 +156,14 @@ func TestSetup_ANewTV(t *testing.T) {
 	if r.Code != 0 || !strings.Contains(r.Err, "pairing: the TV shows a code; type it here\n") {
 		t.Errorf("exit %d, stderr %q", r.Code, r.Err)
 	}
-	if got, want := h.saved(), []string{"BEAM_TV=androidtv", "BEAM_TV_androidtv='androidtv " + h.host + " mac=" + mac + "'"}; !slices.Equal(got, want) {
+	if got, want := h.saved(), "default = 'androidtv'\n"+h.table("androidtv", line{noPorts: true}); got != want {
 		t.Errorf("the config is %q, want %q", got, want)
 	}
 }
 
 func TestSetup_OneSetUpAlreadyIsntPairedAgain(t *testing.T) {
 	h := newSetup(t)
-	h.Config("BEAM_TV=den", `BEAM_TV_den="androidtv `+h.host+` adb=1 adbport=37123"`)
+	h.ConfigTOML("default = 'den'\n[tv.den]\nadb = true\nadbport = 37123\nkind = 'androidtv'\nhost = '" + (h.host) + "'\n")
 	if r := h.pair(nil, nil, "pair"); r.Code != 0 {
 		t.Fatalf("pair: exit %d, stderr %q", r.Code, r.Err)
 	}
@@ -178,7 +172,7 @@ func TestSetup_OneSetUpAlreadyIsntPairedAgain(t *testing.T) {
 	if r := h.Home.Beam("setup", h.host); r.Code != 0 {
 		t.Errorf("setup: exit %d, stderr %q", r.Code, r.Err)
 	}
-	if got := h.saved(); !slices.Equal(got, config) {
+	if got := h.saved(); got != config {
 		t.Errorf("the config is %q, was %q", got, config)
 	}
 	// Setup may read which TV is there at the pair port (#252); it asks no pairing
@@ -191,11 +185,11 @@ func TestSetup_NetworkDebuggingIsSetUpOnTheTVFound(t *testing.T) {
 	// ...and not on the current one, another Android TV
 	h := newTV(t)
 	other := h.usualPorts(atvremote.Options{})
-	h.Config("BEAM_TV=den", `BEAM_TV_living="`+h.line(line{})+`"`, `BEAM_TV_den="androidtv `+other.Host()+`"`)
+	h.ConfigTOML("default = 'den'\n" + h.table("living", line{}) + h.table("den", line{sim: other, noMAC: true, noPorts: true}))
 	if r := h.pair(other, nil, "pair"); r.Code != 0 {
 		t.Fatalf("pair: exit %d, stderr %q", r.Code, r.Err)
 	}
-	h.Config("BEAM_TV=living", `BEAM_TV_living="`+h.line(line{})+`"`, `BEAM_TV_den="androidtv `+other.Host()+` mac=`+mac+`"`)
+	h.ConfigTOML("default = 'living'\n" + h.table("living", line{}) + h.table("den", line{sim: other, mac: mac, noPorts: true}))
 	h.adb(map[string]string{"connect": "connected to " + other.Host() + ":5555"})
 	tm := h.Terminal("setup", other.Host())
 	tm.WaitFor("also turn on network debugging (ADB)")
@@ -208,9 +202,8 @@ func TestSetup_NetworkDebuggingIsSetUpOnTheTVFound(t *testing.T) {
 	if r := tm.End(); r.Code != 0 {
 		t.Errorf("exit %d; the terminal shows %q", r.Code, tm.Screen())
 	}
-	want := []string{"BEAM_TV=den", "BEAM_TV_den='androidtv " + other.Host() + " mac=" + mac + " adb=1'",
-		`BEAM_TV_living="` + h.line(line{}) + `"`}
-	if got := h.saved(); !slices.Equal(got, want) {
+	want := "default = 'den'\n" + h.table("living", line{}) + h.table("den", line{sim: other, mac: mac, noPorts: true, adb: true})
+	if got := h.saved(); got != want {
 		t.Errorf("the config is %q, want %q", got, want)
 	}
 }
@@ -228,28 +221,28 @@ func TestSetup_APairingThatFails(t *testing.T) {
 
 // ---------- a TV paired and set up with the Python androidtv ----------
 //
-// It works on, with nothing done again: its certificate and key, its MAC address, and network
-// debugging on the port it saved. The files are what androidtv itself wrote
-// (tests/fixtures/androidtv-python), and a certificate and key of its kind, on a TV (on its
-// own ports) that knows the certificate.
+// It works on, with nothing done again: its certificate and key, MAC address and
+// network-debugging port. The user document uses the new native equivalent of the
+// settings that androidtv wrote; the learned fixture and keys retain their formats.
 
-// fromPython is a home as androidtv left it, kind being the fixture's folder: its files and
-// their text.
+// fromPython prepares that saved state, with the file contents for unchanged checks.
 func fromPython(t *testing.T, kind string) (*home, map[string]string) {
 	t.Helper()
 	h := newPairedTV(t, atvremote.Options{APIPort: 6466, PairPort: 6467})
 	must(t, os.MkdirAll(h.Path("state/beam"), 0o700))
 	files := map[string]string{keys + "/androidtv-cert.pem": h.read(keys + "/androidtv-cert.pem"),
 		keys + "/androidtv-key.pem": h.read(keys + "/androidtv-key.pem")}
-	for f, to := range map[string]string{"config": config, "learned": "state/beam/learned"} {
-		b, err := os.ReadFile(contract.Repo("tests/fixtures/androidtv-python", kind, f))
-		if os.IsNotExist(err) {
-			continue
-		}
+	if kind == "config-writable" {
+		files[config] = "default = 'androidtv'\n[tv.androidtv]\nkind = 'androidtv'\nhost = '" + h.host +
+			"'\nmac = '" + mac + "'\nadb = true\nadbport = 37123\n"
+	} else {
+		files[config] = "default = 'living'\n[tv.living]\nkind = 'androidtv'\nhost = '" + h.host + "'\n"
+		b, err := os.ReadFile(contract.Repo("tests/fixtures/androidtv-python", kind, "learned"))
 		must(t, err)
-		files[to] = strings.ReplaceAll(string(b), "{host}", h.host)
-		h.File(to, files[to], 0o644)
+		files["state/beam/learned"] = strings.ReplaceAll(string(b), "{host}", h.host)
+		h.File("state/beam/learned", files["state/beam/learned"], 0o644)
 	}
+	h.File(config, files[config], 0o644)
 	if kind == "config-read-only" {
 		must(t, os.Chmod(h.Path(config), 0o444))
 		must(t, os.Chmod(h.Path("config/beam"), 0o555))

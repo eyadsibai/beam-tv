@@ -291,7 +291,7 @@ func (c *command) vol(ctx context.Context, args []string) int {
 			v.say(c.stderr, err)
 			return 1
 		}
-		io.WriteString(c.stdout, dlna.Usage())
+		fmt.Fprintln(c.stderr, "beam: DLNA volume takes a number from 0 to 100")
 		return 2
 	}
 	if len(args) > 0 && v.argsFirst && args[0] != "up" && args[0] != "+" && args[0] != "down" && args[0] != "-" {
@@ -404,6 +404,10 @@ func (c *command) mute(ctx context.Context, on bool) int {
 	if errors.Is(err, lg.ErrUnconfirmed) { // sent: say so, as lgtv does, and exit 0
 		c.voice().say(c.stderr, name+" "+err.Error())
 		return 0
+	}
+	if errors.Is(err, lg.ErrSuperseded) { // refused, and not tried again: the later one decides
+		c.voice().say(c.stderr, name+" "+err.Error())
+		return 1
 	}
 	if err != nil {
 		return c.failed(name, err)

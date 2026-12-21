@@ -49,7 +49,7 @@ func TestLGPairing_Refused(t *testing.T) {
 
 func TestLGPairing_OverrideHasItsOwnKey(t *testing.T) {
 	h := newTV(t)
-	h.tvs("living", "living", "lg "+nowhere)
+	h.tvs("living", tvSettings("living", "lg", nowhere))
 	before := h.read(config)
 	prompts := h.state().Prompts
 	override := h.with("LGTV_HOST=" + h.host)
@@ -100,9 +100,13 @@ func TestLGTVStatus_Power(t *testing.T) {
 	h := newTV(t)
 	for _, power := range []string{"Active", "Screen Off", "Active Standby"} {
 		h.sim.Set(to{"power": power})
-		h.Beam("tv", "status").Want(0, "power:   "+power+"\napp:     "+liveTV+"\nvolume:  12 \n", "")
+		app := liveTV
+		if power == "Active Standby" {
+			app = "?" // no app on screen in standby, as a real LG (#628)
+		}
+		h.Beam("tv", "status").Want(0, "power:   "+power+"\napp:     "+app+"\nvolume:  12 \n", "")
 	}
-	h.sim.Set(to{"errors": to{"ssap://com.webos.service.tvpower/power/getPowerState": "401 insufficient permissions"}})
+	h.sim.Set(to{"power": "Active", "errors": to{"ssap://com.webos.service.tvpower/power/getPowerState": "401 insufficient permissions"}})
 	h.Beam("tv", "status").Want(0, "app:     "+liveTV+"\nvolume:  12 \n", "")
 }
 

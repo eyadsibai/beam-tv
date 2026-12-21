@@ -35,11 +35,6 @@ func (b *beam) windowForm(ctx context.Context, words []string) (int, bool) {
 	// Leave the default TV to the app so it can follow later config changes.
 	// An ordinary capability check needs no settings, even if -t names a stale TV.
 	if positional != "" || validWindowArgs(args) && !(len(args) == 1 && args[0] == "--check") {
-		if config.NeedsMigration() {
-			if err := b.settingsReady(); err != nil {
-				return b.failed(err), true
-			}
-		}
 		snapshot, err := config.ReadDispatchSettings()
 		if err != nil {
 			return b.failed(err), true

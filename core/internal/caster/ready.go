@@ -51,11 +51,20 @@ type preparer struct {
 	library   Library // nil for none
 	encoders  *Encoders
 	positions *Positions
-	runtime   string // the folder for its files
-	port      int    // the relay's
+	runtime   string     // the folder for its files
+	port      func() int // the relays': the server's, which DLNA_PORT=0 has it take (nil: 0)
 	kind      func(tv string) string
 	visit     func(ctx context.Context, link string) *Page
 	resolve   func(ctx context.Context, link string, encoder *Encoder) (*Link, error)
+}
+
+// relayPort is the port the server's relays are at, which the look's guard keeps the link
+// from: 0 while it has none.
+func (p *preparer) relayPort() int {
+	if p.port == nil {
+		return 0
+	}
+	return p.port()
 }
 
 // found is a link looked up.
@@ -80,7 +89,7 @@ func (p *preparer) lookUp(ctx context.Context, link string) (*found, error) {
 	ctx, stop := context.WithTimeout(ctx, 15*time.Second)
 	defer stop()
 	for _, m := range l.Media {
-		if why := newRelay("", m, page, p.port).look(ctx); why != nil {
+		if why := newRelay("", m, page, p.relayPort()).look(ctx); why != nil {
 			return nil, why
 		}
 	}

@@ -1,7 +1,7 @@
 //go:build linux || darwin
 
 // Package appbuttons is beam's contract with the remotes' app buttons (the Mac app's and the
-// Omarchy remote's): each favourite (BEAM_APPS) that `beam -t <tv> apps --json` gives a
+// Omarchy remote's): each favourite (apps) that `beam -t <tv> apps --json` gives a
 // button opens on that TV with `beam -t <tv> tv app <id>`, as the remotes run them, the
 // remote's own connection to the TV open or not (#303).
 package appbuttons
@@ -23,8 +23,8 @@ import (
 
 func TestMain(m *testing.M) { contract.Main(m, nil) }
 
-// favourites are BEAM_APPS: apps Beam knows by name, and a package written out.
-const favourites = "Netflix, YouTube, Prime Video, Plex, Shahid, Kodi, com.example.app"
+// favourites are apps Beam knows by name, and a package written out.
+var favourites = []string{"Netflix", "YouTube", "Prime Video", "Plex", "Shahid", "Kodi", "com.example.app"}
 
 func TestAppButtons_AndroidTV(t *testing.T) {
 	t.Parallel()
@@ -75,11 +75,14 @@ func androidTV(t *testing.T) (*contract.Home, *contract.Sim) {
 		return atvremote.Start(atvremote.Options{Host: contract.Loopback(t), Paired: []*x509.Certificate{cert}})
 	})
 	s := sim.Simulator.(*atvremote.Sim)
-	h.Config("BEAM_TV=den",
-		`BEAM_TV_living="androidtv `+sim.Host()+` api_port=`+strconv.Itoa(s.APIPort())+` pair_port=`+
-			strconv.Itoa(s.PairPort())+` mac=`+atvremote.DefaultMAC+`"`,
-		`BEAM_TV_den="androidtv 127.0.0.9"`,
-		`BEAM_APPS="`+favourites+`"`)
+	apps, err := json.Marshal(favourites)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.ConfigTOML("default = 'den'\napps = " + string(apps) + "\n" +
+		"[tv.living]\nkind = 'androidtv'\nhost = '" + sim.Host() + "'\napi_port = " + strconv.Itoa(s.APIPort()) +
+		"\npair_port = " + strconv.Itoa(s.PairPort()) + "\nmac = '" + atvremote.DefaultMAC + "'\n" +
+		"[tv.den]\nkind = 'androidtv'\nhost = '127.0.0.9'\n")
 	if err := os.MkdirAll(h.Path("config/beam/keys"), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -111,7 +114,7 @@ func buttons(t *testing.T, h *contract.Home) []string {
 		}
 		ids = append(ids, a.ID)
 	}
-	if said.TV != "living" || len(ids) != len(strings.Split(favourites, ",")) {
+	if said.TV != "living" || len(ids) != len(favourites) {
 		t.Fatalf("beam -t living apps --json listed %q for %q", ids, said.TV)
 	}
 	return ids

@@ -12,5 +12,6 @@ func TestMain(m *testing.M) {
 	if len(os.Args) > 1 && !strings.HasPrefix(os.Args[1], "-test.") {
 		os.Exit(97)
 	}
+	os.Setenv("BEAM_NO_DISCOVERY", "1")
 	os.Exit(m.Run())
 }

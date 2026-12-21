@@ -15,24 +15,33 @@ import (
 func dispatchHome(t *testing.T) *contract.Home {
 	t.Helper()
 	h := newHome(t)
-	h.Config("BEAM_TV=box", `BEAM_TV_box="dlna 127.0.0.9"`, `BEAM_TV_kitchen="chromecast 127.0.0.10"`,
-		`BEAM_TV_desk="cec auto"`, `BEAM_TV_living="lg 127.0.0.13"`)
 	h.ForbidTools("omarchy-shell")
+	h.ConfigTOML("default = 'box'\n[tv.box]\nkind = 'dlna'\nhost = '127.0.0.9'\n[tv.kitchen]\nkind = 'chromecast'\nhost = '127.0.0.10'\n[tv.desk]\nkind = 'cec'\nhost = 'auto'\n[tv.living]\nkind = 'lg'\nhost = '127.0.0.13'\n")
 	return h
 }
 
-// Old configs name Sonos speakers with BEAM_SONOS_<name>.
-func TestAnotherSpeakerLegacyNames(t *testing.T) {
-	h := dispatchHome(t)
-	h.Config("BEAM_TV=box", `BEAM_TV_box="dlna 127.0.0.9"`, `BEAM_TV_kitchen="chromecast 127.0.0.10"`,
-		"BEAM_SONOS_arc=127.0.0.50", "BEAM_SONOS_den=127.0.0.51")
-	h.Stub("cast", `echo "$BEAM_SPEAKER $*" >>'`+h.Path("runs")+`'`)
-	scene(t, h, "movie", "cast pause\n-s den cast next\n--speaker=arc cast stop\n")
-	out := "> beam cast pause\n> beam -s den cast next\n> beam --speaker=arc cast stop\n"
-	h.Beam("movie").Want(0, out, "")
-	wantRan(t, h, " pause", "den next", "arc stop")
-	h.Beam("-s", "arc", "movie").Want(0, out, "")
-	wantRan(t, h, "arc pause", "den next", "arc stop")
+// A named speaker can come from TOML or the unchanged machine-learned file.
+func TestAnotherSpeakerNames(t *testing.T) {
+	const tvs = "default = 'box'\n[tv.box]\nkind = 'dlna'\nhost = '127.0.0.9'\n[tv.kitchen]\nkind = 'chromecast'\nhost = '127.0.0.10'\n"
+	for _, source := range []string{"toml", "learned"} {
+		t.Run(source, func(t *testing.T) {
+			h := dispatchHome(t)
+			if source == "learned" {
+				h.ConfigTOML(tvs)
+				must(t, os.MkdirAll(h.Path("state/beam"), 0o700))
+				h.File("state/beam/learned", "BEAM_SONOS_arc=127.0.0.50\nBEAM_SONOS_den=127.0.0.51\n", 0o600)
+			} else {
+				h.ConfigTOML(tvs + "[speaker.arc]\nkind = 'sonos'\nhost = '127.0.0.50'\n[speaker.den]\nkind = 'sonos'\nhost = '127.0.0.51'\n")
+			}
+			h.Stub("cast", `echo "$BEAM_SPEAKER $*" >>'`+h.Path("runs")+`'`)
+			scene(t, h, "movie", "cast pause\n-s den cast next\n--speaker=arc cast stop\n")
+			out := "> beam cast pause\n> beam -s den cast next\n> beam --speaker=arc cast stop\n"
+			h.Beam("movie").Want(0, out, "")
+			wantRan(t, h, " pause", "den next", "arc stop")
+			h.Beam("-s", "arc", "movie").Want(0, out, "")
+			wantRan(t, h, "arc pause", "den next", "arc stop")
+		})
+	}
 }
 
 func TestCasterDispatch(t *testing.T) {
@@ -110,8 +119,7 @@ beam --complete tvs > "$HOME/window-tvs"`)
 
 func TestCasterGetsConfigOverLearned(t *testing.T) {
 	h := dispatchHome(t)
-	h.Config("BEAM_TV=box", `BEAM_TV_box="dlna 127.0.0.9"`, "DLNA_PORT=8799",
-		"export CAST_HWENC='vaapi'  # mine")
+	h.ConfigTOML("default = 'box'\n[tv.box]\nkind = 'dlna'\nhost = '127.0.0.9'\n[cast]\ndlna_port = 8799\nhwenc = 'vaapi'\n")
 	must(t, os.MkdirAll(h.Path("state/beam"), 0o700))
 	h.File("state/beam/learned", "DLNA_PORT=1\nTV_SCREEN_SCALE=2\n", 0o600)
 	h.Stub("cast", `echo "$DLNA_PORT $CAST_HWENC $TV_SCREEN_SCALE"`)
@@ -128,7 +136,7 @@ func TestDispatchRefusals(t *testing.T) {
 		{[]string{"pleh"}, unknown},
 		{[]string{"living", "pleh"}, unknown},
 		{[]string{"cast"}, "usage: beam cast <file|dir|url>... | --library <id>...  or  beam cast pause|next|status|...  (beam cast --help)"},
-		{[]string{"seek"}, "usage: beam seek <secs|H:MM:SS>"},
+		{[]string{"seek"}, "usage: beam seek <secs|M:SS|H:MM:SS>"},
 		{[]string{"menu", "add"}, "usage: beam menu [install|remove]"},
 		{[]string{"key", "up"}, "box is set up for casting only (kind dlna): beam cast, vol, mute work; 'key' doesn't"},
 		{[]string{"devmode", "status"}, "devmode is for LG webOS TVs only"},
@@ -149,7 +157,7 @@ func TestSceneOnATV(t *testing.T) {
 	sim := contract.NewSim(t, func() (contract.Simulator, error) {
 		return lg.Start(lg.Options{Host: contract.Loopback(t, lg.Ports...)})
 	})
-	h.Config("BEAM_TV=living", `BEAM_TV_living="lg `+sim.Host()+`"`)
+	h.ConfigTOML("default = 'living'\n[tv.living]\nkind = 'lg'\nhost = '" + (sim.Host()) + "'\n")
 	h.Beam("vol").Want(0, "volume:  12 \n", "Accept the pairing prompt on the TV...\n")
 	scene(t, h, "evening", "vol 9\nmute\ntv off\n")
 	h.Beam("evening").WantMatch(0, `> beam vol 9\n(.*\n)*?> beam mute\n(.*\n)*?> beam tv off\n`, `\A\z`)

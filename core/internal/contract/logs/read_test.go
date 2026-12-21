@@ -51,7 +51,16 @@ func TestRead_NothingLoggedYet(t *testing.T) {
 	path := h.Path(log)
 	h.Beam("logs").Want(0, "nothing logged yet ("+path+")\n", "")
 	h.Beam("logs", "--path").Want(0, path+"\n", "")
-	h.Beam("logs", "--help").Want(0, logsUsage+"the log: "+path+" (and beam.log.1, the one before)\n", "")
+	help := h.Beam("logs", "--help")
+	if help.Code != 0 || help.Err != "" || !strings.HasPrefix(help.Out, logsUsage+"the log: "+path+" (and beam.log.1, the one before)\n") {
+		t.Errorf("logs help: %+v", help)
+	}
+	for _, want := range []string{"--bundle", "IPv4 kept with --keep-ips", "BEAM_DEBUG=1"} {
+		if !strings.Contains(help.Out, want) {
+			t.Errorf("logs help is missing %q", want)
+		}
+	}
+	h.Beam("help", "logs").Want(0, help.Out, "")
 }
 
 func TestRead_WhatsRefused(t *testing.T) {
@@ -79,7 +88,7 @@ func TestRead_ReadingTheLogAddsNothingToIt(t *testing.T) {
 func TestRead_AConfigThatStopsEveryOtherCommandDoesntStopIt(t *testing.T) {
 	h := newHome(t)
 	h.put([]string{entry(1, "", "", "")})
-	h.Config("BEAM_TV=garage", `BEAM_TV_living="lg 127.0.0.20"`, `BEAM_VIDEO_DIRS="unfinished`)
+	h.ConfigTOML("default = 'garage'\nvideo_dirs = [\n[tv.living]\nkind = 'lg'\nhost = '127.0.0.20'\n")
 	h.Beam("logs").Want(0, entry(1, "", "", ""), "")
 	h.Beam("-t", "nobody", "logs").Want(0, entry(1, "", "", ""), "")
 	h.Beam("log", "plugin", "INFO", "still here").Want(0, "", "")

@@ -28,7 +28,7 @@ func soco(t *testing.T, body string) {
 }
 
 func TestSoco(t *testing.T) {
-	sandbox(t, "BEAM_SONOS_arc=127.0.0.1\n")
+	sandbox(t, "[speaker.arc]\nkind = 'sonos'\nhost = '127.0.0.1'\n")
 	soco(t, `printf '%s|' "$@" "$PYTHONUNBUFFERED"; printf 'a\tb\033[31m\rc\177\n\303\251'; printf 'oh\007 no\n' >&2; exit 3`)
 	code, out, errs, b := runBeam(t, "sonos", "play_uri", "a b", "")
 	if code != 3 || out != "127.0.0.1|play_uri|a b||1|a\tb[31mc\n\u00e9" || errs != "oh no\n" {
@@ -55,7 +55,7 @@ func TestSoco(t *testing.T) {
 // A signal goes on to soco-cli (but not a Ctrl-C at the terminal, which has reached it
 // already), and beam is to end by it, whatever soco-cli exits with.
 func TestSocoIsToldToStop(t *testing.T) {
-	sandbox(t, "BEAM_SONOS_arc=127.0.0.1\n")
+	sandbox(t, "[speaker.arc]\nkind = 'sonos'\nhost = '127.0.0.1'\n")
 	ready := filepath.Join(t.TempDir(), "ready")
 	t.Setenv("READY", ready)
 	soco(t, `trap 'echo term; exit 7' TERM; trap 'echo int; exit 0' INT; trap 'echo hup; exit 0' HUP; : >"$READY"
@@ -102,7 +102,7 @@ i=0; while [ $i -lt 100 ]; do [ -e "$READY.end" ] && echo untold && exit 0; slee
 
 // A signal that's ignored stays ignored, for beam and for soco-cli.
 func TestSocoLeavesIgnoredSignals(t *testing.T) {
-	sandbox(t, "BEAM_SONOS_arc=127.0.0.1\n")
+	sandbox(t, "[speaker.arc]\nkind = 'sonos'\nhost = '127.0.0.1'\n")
 	signal.Ignore(syscall.SIGHUP, os.Interrupt)
 	defer func() { // Reset alone would leave Ignored saying so
 		ch := make(chan os.Signal, 1)
@@ -133,11 +133,11 @@ func TestSocoWithNoOutputLeft(t *testing.T) {
 
 // A Sonos whose line has no address: nothing is run for it, or sent.
 func TestSonosWithNoAddress(t *testing.T) {
-	sandbox(t, "BEAM_SPEAKER_den=\"sonos\"\n")
+	sandbox(t, "[speaker.den]\nkind = 'sonos'\n")
 	soco(t, "echo ran\n")
 	for _, cmd := range []string{"pause", "volume"} {
 		code, out, errs, _ := runBeam(t, "sonos", cmd)
-		if want := "beam: the Sonos has no address; give its BEAM_SPEAKER_ line one (\"sonos <address>\")\n"; code != 1 || out != "" || errs != want {
+		if want := "beam: the Sonos has no address; set host in its [speaker.<name>] table\n"; code != 1 || out != "" || errs != want {
 			t.Errorf("%s: exit %d %q %q", cmd, code, out, errs)
 		}
 	}
@@ -145,7 +145,7 @@ func TestSonosWithNoAddress(t *testing.T) {
 
 // A sonos on the PATH that can't be run is said so.
 func TestSocoThatCannotRun(t *testing.T) {
-	sandbox(t, "BEAM_SONOS_arc=127.0.0.1\n")
+	sandbox(t, "[speaker.arc]\nkind = 'sonos'\nhost = '127.0.0.1'\n")
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "sonos"), []byte("#!/nowhere/python\n"), 0o755); err != nil {
 		t.Fatal(err)
@@ -192,9 +192,17 @@ func TestSpeakerLine(t *testing.T) {
 // beam status has the speaker's line whatever becomes of it; a speaker that fails is
 // reported there, and why goes to the log only, in Beam's own words.
 func TestStatusWithASpeaker(t *testing.T) {
-	home := sandbox(t, "BEAM_LOG_DEBUG=1\nBEAM_TV=living\nBEAM_TV_living=\"lg 127.0.0.9 speaker=arc\"\nBEAM_SONOS_arc=127.0.0.1\n"+
-		"BEAM_SPEAKER_bad=\"heos 127.0.0.1 port=x\"\nBEAM_SPEAKER_off=\"heos 127.0.0.1 port=1\"\nBEAM_SPEAKER_bare=\"heos\"\n"+
-		"BEAM_SPEAKER_zig=\"zigbee 127.0.0.1\"\n")
+	home := sandbox(t, "default = \"living\"\nlog.debug = true\ntv.living.speaker = \"arc\"\ntv.living.kind = \"lg\"\ntv.living.host = \"127.0.0.9\"\nspeaker.arc.kind = \"sonos\"\nspeaker.arc.host = \"127.0.0.1\"\n"+
+		"speaker.off.kind = \"heos\"\nspeaker.off.host = \"127.0.0.1\"\nspeaker.off.port = 1\nspeaker.bare.kind = \"heos\"\n"+
+		"speaker.zig.kind = \"zigbee\"\nspeaker.zig.host = \"127.0.0.1\"\n")
+	// Old machine-learned entries still need the driver's validation.
+	if err := os.MkdirAll(filepath.Dir(config.LearnedFile()), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(config.LearnedFile(), []byte("BEAM_SPEAKER_bad='heos 127.0.0.1 port=x'\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
 	t.Setenv("BEAM_LOG_DEBUG", "1")
 	log := func() string {
 		file := filepath.Join(home, "state", "beam", "beam.log")

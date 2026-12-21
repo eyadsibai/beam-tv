@@ -19,7 +19,7 @@ func names(t *testing.T, local bool) {
 	h.Home = home
 	contract.SameAddress(t, h.host, alternate, func(host string) ([]contract.CommandWords, int) {
 		h.sim.Set(to{"power": "Active", "volume": 12, "muted": false, "clear": true})
-		h.tvs("living", "living", "lg "+host)
+		h.tvs("living", tvSettings("living", "lg", host))
 		runs := []contract.CommandWords{contract.Words(h.Beam("tv", "vol", "7")), contract.Words(h.Beam("tv", "vol")), contract.Words(h.Beam("tv", "shot", "-"))}
 		return runs, h.state().Volume
 	})
@@ -37,7 +37,7 @@ func TestNames_ASpeakerAsANumber(t *testing.T) {
 	h.Home = home
 	contract.SameAddress(t, s.Host(), alternate, func(host string) ([]contract.CommandWords, []sonos.Action) {
 		must(t, s.Set(map[string]any{"volume": 25, "muted": false, "playback": "PLAYING", "clear": true}))
-		h.Config("BEAM_TV=living", `BEAM_TV_living="lg `+h.host+` speaker=room"`, `BEAM_SPEAKER_room="sonos `+host+`"`)
+		h.ConfigTOML("default = 'living'\n[tv.living]\nspeaker = 'room'\nkind = 'lg'\nhost = '" + (h.host) + "'\n[speaker.room]\nkind = 'sonos'\nhost = '" + (host) + "'\n")
 		runs := []contract.CommandWords{contract.Words(h.Beam("vol", "7")), contract.Words(h.Beam("vol")), contract.Words(h.Beam("mute"))}
 		actions := s.State().Actions
 		for i := range actions {

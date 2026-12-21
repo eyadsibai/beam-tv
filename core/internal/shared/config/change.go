@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"unicode/utf8"
@@ -26,12 +27,15 @@ type change struct {
 
 // changed is a settings file in a change.
 type changed struct {
-	path  string // where it is, links followed
-	old   string
-	mode  fs.FileMode
-	there bool
-	lines []line
-	dirty bool
+	path     string // where it is, links followed
+	old      string
+	mode     fs.FileMode
+	there    bool
+	lines    []line
+	dirty    bool
+	toml     bool
+	tomlText string
+	editErr  error
 }
 
 // Unsafe is why a settings file isn't changed: the change could break it, or lose what it says.
@@ -51,6 +55,9 @@ func (e Unsafe) ForLog() string {
 // beginChange captures and validates both source files, even when a command changes only
 // one. The caller holds the settings lock.
 func beginChange() (*change, error) {
+	if err := requireTOML(); err != nil {
+		return nil, err
+	}
 	c := &change{sources: map[string]*changed{}}
 	for _, path := range []string{LearnedFile(), ConfigFile()} {
 		if _, err := c.file(path); err != nil {
@@ -59,6 +66,16 @@ func beginChange() (*change, error) {
 	}
 	if err := c.validate(); err != nil {
 		return nil, err
+	}
+	for _, file := range c.files {
+		// A read-only config can resolve into a large external store. Beam
+		// never writes there, so do not enumerate it to find our temp files.
+		if file != c.sources[LearnedFile()] && !ConfigWritable() {
+			continue
+		}
+		if err := clearInterruptedWrites(file.path); err != nil {
+			return nil, err
+		}
 	}
 	return c, nil
 }
@@ -83,7 +100,10 @@ func (c *change) file(path string) (*changed, error) {
 		}
 		return nil, Unreadable{path, err}
 	}
-	f := &changed{path: real, old: text, mode: mode, there: there, lines: textLines(text)}
+	f := &changed{path: real, old: text, mode: mode, there: there, lines: textLines(text), toml: path == ConfigFile(), tomlText: text}
+	if f.toml && !f.there {
+		f.mode = 0o600
+	}
 	c.files = append(c.files, f)
 	c.sources[path] = f
 	return f, nil
@@ -94,9 +114,19 @@ func (c *change) file(path string) (*changed, error) {
 func (c *change) validate() error {
 	values := map[string]string{}
 	for _, path := range []string{LearnedFile(), ConfigFile()} {
-		text := c.sources[path].text()
+		f := c.sources[path]
+		if f.editErr != nil {
+			return f.editErr
+		}
+		text := f.text()
 		if !utf8.ValidString(text) {
 			return NotUTF8{path, []byte(text)}
+		}
+		if f.toml {
+			if _, err := parseTOML(path, text); err != nil {
+				return err
+			}
+			continue
 		}
 		if i, why := firstNotPlain(text, values); why != "" {
 			return NotPlain{path, i + 1, why}
@@ -113,7 +143,10 @@ func (c *change) settings() (*Dict, error) {
 		if err != nil {
 			return nil, err
 		}
-		d[i] = ParseSettings(f.text())
+		d[i], err = f.dict()
+		if err != nil {
+			return nil, err
+		}
 	}
 	return merged(d[0], d[1]), nil
 }
@@ -132,7 +165,11 @@ func (c *change) save(key, value string) error {
 	if err != nil {
 		return err
 	}
-	if v, ok := ParseSettings(f.text()).Get(key); !ok || v != value {
+	d, err := f.dict()
+	if err != nil {
+		return err
+	}
+	if v, ok := d.Get(key); !ok || v != value {
 		f.set(key, value)
 	}
 	return nil
@@ -164,6 +201,10 @@ func (f *changed) find(re *regexp.Regexp) int {
 // first replaced, the rest dropped), or a commented-out example uncommented in place, or a
 // new line at the end.
 func (f *changed) set(key, value string) {
+	if f.toml {
+		f.edit(key, value, false)
+		return
+	}
 	at := f.find(assigns("", key))
 	if at < 0 {
 		at = f.find(assigns(`#`+space+`*`, key))
@@ -179,6 +220,10 @@ func (f *changed) set(key, value string) {
 
 // unset drops every assignment of key, as tvcommon._write_setting does for None.
 func (f *changed) unset(key string) {
+	if f.toml {
+		f.edit(key, "", true)
+		return
+	}
 	f.keep(key, -1)
 	f.dirty = true
 }
@@ -196,7 +241,41 @@ func (f *changed) keep(key string, at int) {
 }
 
 // text is the file with the change made.
+func (f *changed) dict() (*Dict, error) {
+	if f.editErr != nil {
+		return nil, f.editErr
+	}
+	if f.toml {
+		return parseTOML(f.path, f.tomlText)
+	}
+	return ParseSettings(f.text()), nil
+}
+
+func (f *changed) edit(key, value string, remove bool) {
+	if f.editErr != nil {
+		return
+	}
+	if !utf8.ValidString(value) {
+		f.editErr = NotUTF8{f.path, []byte(value)}
+		return
+	}
+	text, err := editTOMLSetting(f.tomlText, key, value, remove)
+	if err == nil {
+		_, err = parseTOML(f.path, text)
+	}
+	if err != nil {
+		label := tomlSettingLabel(key)
+		f.editErr = Unsafe{Path: f.path, Why: "cannot safely edit " + label, Setting: label}
+		return
+	}
+	f.tomlText = text
+	f.dirty = text != f.old
+}
+
 func (f *changed) text() string {
+	if f.toml {
+		return f.tomlText
+	}
 	if !f.dirty {
 		return f.old
 	}
@@ -240,7 +319,7 @@ func (c *change) commit() error {
 	for _, path := range []string{LearnedFile(), ConfigFile()} {
 		f := c.sources[path]
 		now, mode, there, err := readFileText(path)
-		if err != nil || now != f.old || mode != f.mode || there != f.there || resolve(path) != f.path {
+		if err != nil || now != f.old || there && mode != f.mode || there != f.there || resolve(path) != f.path {
 			return Unsafe{Path: path, Why: "something else changed it meanwhile; try again"}
 		}
 	}
@@ -359,6 +438,47 @@ func changeHeld(do func(*change) error) error {
 		return err
 	}
 	return c.commit()
+}
+
+// clearInterruptedWrites runs under the same settings lock as beside and commit.
+// Only owned regular files with the random decimal suffix used by CreateTemp
+// belong to this recovery. Preserve unrelated backups, directories and links.
+func clearInterruptedWrites(path string) error {
+	dir, prefix := filepath.Dir(path), "."+filepath.Base(path)+"."
+	if !writable(dir) {
+		return nil
+	}
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, fs.ErrPermission) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		suffix, matches := strings.CutPrefix(entry.Name(), prefix)
+		if !matches || suffix == "" || strings.Trim(suffix, "0123456789") != "" {
+			continue
+		}
+		if _, err := strconv.ParseUint(suffix, 10, 32); err != nil {
+			continue
+		}
+		info, err := entry.Info()
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		st, ok := info.Sys().(*syscall.Stat_t)
+		if !info.Mode().IsRegular() || !ok || int(st.Uid) != os.Getuid() {
+			continue
+		}
+		if err := os.Remove(filepath.Join(dir, entry.Name())); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+	}
+	return nil
 }
 
 // readText is a settings file's text and mode: none, and a new file's mode, when it isn't

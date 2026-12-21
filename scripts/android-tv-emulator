@@ -4,7 +4,7 @@
 #   scripts/android-tv-emulator start [--headless]   fetch what's missing, boot, put the remote's ports on 127.0.0.1
 #   scripts/android-tv-emulator stop                 shut the emulator down
 #   scripts/android-tv-emulator status               is it up, is the remote service listening
-#   scripts/android-tv-emulator config               the line for ~/.config/beam/config
+#   scripts/android-tv-emulator config               the table for ~/.config/beam/config.toml
 #   scripts/android-tv-emulator pair-code            the pairing code on the emulator's screen
 #   scripts/android-tv-emulator adb <args>...        adb, pointed at the emulator
 #   scripts/android-tv-emulator setup                only download (the SDK tools and the system image)
@@ -99,7 +99,7 @@ ensure_helper() {
   absolute="$(cd "$HELPER_DIR" && pwd -P)" || die "can't find the Android TV emulator helper's build directory"
   HELPER_DIR="$absolute"
   ATV_HELPER="$HELPER_DIR/atv-emulator-helper"
-  (cd "$ROOT/core" && GOTOOLCHAIN=local GOPROXY=off GOSUMDB=off GOWORK=off GOENV=off GOFLAGS=-mod=readonly GOOS='' GOARCH='' CGO_ENABLED=0 \
+  (cd "$ROOT/core" && GOTOOLCHAIN=local GOPROXY=off GOSUMDB=off GOWORK=off GOENV=off GOFLAGS=-mod=vendor GOOS='' GOARCH='' CGO_ENABLED=0 \
     go build -o "$ATV_HELPER" ./cmd/atv-emulator-helper/main.go </dev/null) || die "couldn't build the Android TV emulator helper"
   [[ -f $ATV_HELPER && -x $ATV_HELPER ]] || die "couldn't build the Android TV emulator helper"
 }
@@ -350,10 +350,9 @@ forward() {
 }
 
 config_line() {
-  local extra=""
-  [[ $API_PORT == 6466 ]] || extra+=" api_port=$API_PORT"
-  [[ $PAIR_PORT == 6467 ]] || extra+=" pair_port=$PAIR_PORT"
-  echo "BEAM_TV_emulator=\"androidtv 127.0.0.1$extra\""
+  printf '%s\n' '[tv.emulator]' 'kind = "androidtv"' 'host = "127.0.0.1"'
+  if [[ $API_PORT != 6466 ]]; then printf 'api_port = %s\n' "$API_PORT"; fi
+  if [[ $PAIR_PORT != 6467 ]]; then printf 'pair_port = %s\n' "$PAIR_PORT"; fi
 }
 
 wait_for() { # wait_for <seconds> <what> <command>...

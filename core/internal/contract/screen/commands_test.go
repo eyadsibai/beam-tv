@@ -33,6 +33,10 @@ func TestWords_Help(t *testing.T) {
 		h.Screen(word).Want(0, help(t), "")
 	}
 	h.Beam("screen", "help").Want(0, help(t), "")
+	h.Beam("help", "screen").Want(0, help(t), "")
+	h.Beam("screen", "--help").Want(0, help(t), "")
+	h.Beam("help", "headless").Want(0, help(t), "")
+	h.Beam("headless", "--help").Want(0, help(t), "")
 }
 
 func TestWords_WhatItDoesntKnow(t *testing.T) {
@@ -391,28 +395,29 @@ func TestOnAndOff_OptionsAndSettings(t *testing.T) {
 	// address, 1.0.0.5 (0.75 would be 0.0.0.75, which leads nowhere)
 	line := "TV is an extra screen: TV (1920x1080, scale 0.75) beside your display, audio: tv\n"
 	rule := "hyprctl keyword monitor TV,1920x1080@120,0x0,0.75"
-	mine := []string{"TV_SCREEN_MODE=1920x1080@120", "TV_SCREEN_POS=0x0", "TV_SCREEN_SCALE=0.75"}
-	other := []string{"TV_SCREEN_MODE=1280x720@60", "TV_SCREEN_POS=auto-left", "TV_SCREEN_SCALE=1"}
+	mine := []string{"screen.mode = '1920x1080@120'", "screen.pos = '0x0'", "screen.scale = 0.75"}
+	mineEnv := []string{"TV_SCREEN_MODE=1920x1080@120", "TV_SCREEN_POS=0x0", "TV_SCREEN_SCALE=0.75"}
+	other := []string{"screen.mode = '1280x720@60'", "screen.pos = 'auto-left'", "screen.scale = 1"}
 	nines := []string{"TV_SCREEN_MODE=9", "TV_SCREEN_POS=9", "TV_SCREEN_SCALE=9"}
 	flags := []string{"--mode", "1920x1080@120", "--pos", "0x0", "--scale", "0.75"}
 	for _, c := range []struct { // an option, else the environment, else the config
 		config, env, args []string
-	}{{mine, nil, nil}, {other, mine, nil}, {other, nil, flags}, {other, nines, flags}} {
+	}{{mine, nil, nil}, {other, mineEnv, nil}, {other, nil, flags}, {other, nines, flags}} {
 		h.Reset(append(append([]string{}, desktop.OtherTV...), c.config...)...)
 		h.With(c.env...).Screen(append([]string{"on"}, c.args...)...).Want(0, line, "")
 		if got := h.Acts(); len(got) < 2 || got[1] != rule {
 			t.Errorf("config %q, env %q, args %q: done %q", c.config, c.env, c.args, got)
 		}
 	}
-	h.Reset(append(append([]string{}, desktop.OtherTV...), "TV_SCREEN_LAYOUT=mirror", "TV_SCREEN_AUDIO=local")...)
+	h.Reset(append(append([]string{}, desktop.OtherTV...), "screen.layout = 'mirror'", "screen.audio = 'local'")...)
 	h.Screen("on").Want(0, local(mirrored), "")
 	h.With("TV_SCREEN_LAYOUT=mirror").Screen("on", "--extend", "--audio").Want(0, extended, "")
 }
 
 func TestOnAndOff_SettingsThatArentPlain(t *testing.T) {
 	h := newHome(t)
-	h.Reset(append(append([]string{}, desktop.OtherTV...), `TV_SCREEN_MODE="1920x1080@$(echo 120)"`)...)
-	why := h.Path("config/beam/config") + ":3: settings are plain values, which Beam doesn't run as shell: write the value out, as TV_SCREEN_MODE=value\n"
+	h.Reset(append(append([]string{}, desktop.OtherTV...), `screen.mode = 123`)...)
+	why := h.Path("config/beam/config.toml") + ":4: invalid or unknown TOML setting 'screen.mode'\n"
 	for _, command := range []struct {
 		run    func(...string) *contract.Result
 		prefix string

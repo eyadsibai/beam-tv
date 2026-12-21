@@ -53,11 +53,24 @@ func configNow(t *testing.T) string {
 	return string(data)
 }
 
+func readTestSettings(t *testing.T, text string) *config.Dict {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "config.toml")
+	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := config.ReadSettings(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
 func TestSetup(t *testing.T) {
 	tv := discover.Device{IP: "192.0.2.9", Kind: "dlna", Name: "Bravia", CanCast: true}
 	arc := discover.Device{IP: "192.0.2.16", Kind: "sonos", Name: "Living Room"}
 	den := discover.Device{IP: "192.0.2.17", Kind: "heos", Name: "Den"}
-	const box = "BEAM_TV=box\nBEAM_TV_box='dlna 192.0.2.40'\n"
+	const box = "default = 'box'\n[tv.box]\nkind = 'dlna'\nhost = '192.0.2.40'\n"
 	for _, c := range []struct {
 		name, conf   string
 		args         []string
@@ -66,17 +79,17 @@ func TestSetup(t *testing.T) {
 		after        string
 		stdout, says string
 	}{
-		{"a TV", "", nil, []discover.Device{tv}, 0, "BEAM_TV_dlna='dlna 192.0.2.9'\nBEAM_TV=dlna\n", "\ndone. Try: beam status\n", "setting up Bravia (192.0.2.9) as dlna\n"},
-		{"a TV beside another", box, nil, []discover.Device{tv}, 0, "BEAM_TV=dlna\nBEAM_TV_box='dlna 192.0.2.40'\nBEAM_TV_dlna='dlna 192.0.2.9'\n", "\n* dlna ", ""},
-		{"its speaker", "", nil, []discover.Device{tv, arc}, 0, "BEAM_TV_dlna='dlna 192.0.2.9 sonos=living_room'\nBEAM_TV=dlna\nBEAM_SONOS_living_room=192.0.2.16\n", "", ""},
-		{"two speakers", "", nil, []discover.Device{tv, arc, den}, 0, "BEAM_TV_dlna='dlna 192.0.2.9'\nBEAM_TV=dlna\nBEAM_SONOS_living_room=192.0.2.16\nBEAM_SPEAKER_den='heos 192.0.2.17'\n", "", ""},
-		{"a speaker's address", box, []string{"192.0.2.17"}, []discover.Device{tv, arc, den}, 0, "BEAM_TV=box\nBEAM_TV_box='dlna 192.0.2.40 speaker=den'\nBEAM_SPEAKER_den='heos 192.0.2.17'\n", "found speakers but no TV", ""},
+		{"a TV", "", nil, []discover.Device{tv}, 0, "default = 'dlna'\n[tv.dlna]\nkind = 'dlna'\nhost = '192.0.2.9'\n", "\ndone. Try: beam status\n", "setting up Bravia (192.0.2.9) as dlna\n"},
+		{"a TV beside another", box, nil, []discover.Device{tv}, 0, "default = 'dlna'\n[tv.box]\nkind = 'dlna'\nhost = '192.0.2.40'\n[tv.dlna]\nkind = 'dlna'\nhost = '192.0.2.9'\n", "\n* dlna ", ""},
+		{"its speaker", "", nil, []discover.Device{tv, arc}, 0, "default = 'dlna'\n[tv.dlna]\nkind = 'dlna'\nhost = '192.0.2.9'\nspeaker = 'living_room'\n[speaker.living_room]\nkind = 'sonos'\nhost = '192.0.2.16'\n", "", ""},
+		{"two speakers", "", nil, []discover.Device{tv, arc, den}, 0, "default = 'dlna'\n[tv.dlna]\nkind = 'dlna'\nhost = '192.0.2.9'\n[speaker.living_room]\nkind = 'sonos'\nhost = '192.0.2.16'\n[speaker.den]\nkind = 'heos'\nhost = '192.0.2.17'\n", "", ""},
+		{"a speaker's address", box, []string{"192.0.2.17"}, []discover.Device{tv, arc, den}, 0, "default = 'box'\n[tv.box]\nkind = 'dlna'\nhost = '192.0.2.40'\nspeaker = 'den'\n[speaker.den]\nkind = 'heos'\nhost = '192.0.2.17'\n", "found speakers but no TV", ""},
 		{"two TVs", box, nil, []discover.Device{tv, {IP: "192.0.2.14", Kind: "chromecast", Name: "Den TV"}}, 1, box, "  2) Den TV — 192.0.2.14  (Google Cast: casting, volume)\n", "beam: found 2 TVs; pick one: beam setup <ip>\n"},
 		{"nothing", box, nil, nil, 1, box, "", "beam: no TV found. "},
 		{"nothing there", box, []string{"192.0.2.8"}, []discover.Device{tv}, 1, box, "", "beam: 192.0.2.8 didn't answer as a TV or speaker."},
 		{"an odd address", "", []string{"\x1b[2J$(id)"}, nil, 1, "", "", "beam: '[2J$(id)' isn't an address"},
 		{"a name", box, []string{"tv.local"}, []discover.Device{tv}, 1, box, "", "beam: 'tv.local' isn't an address"},
-		{"spaces", "", []string{" 192.0.2.9 "}, []discover.Device{tv}, 0, "BEAM_TV_dlna='dlna 192.0.2.9'\nBEAM_TV=dlna\n", "", ""},
+		{"spaces", "", []string{" 192.0.2.9 "}, []discover.Device{tv}, 0, "default = 'dlna'\n[tv.dlna]\nkind = 'dlna'\nhost = '192.0.2.9'\n", "", ""},
 		{"help", box, []string{"--help"}, []discover.Device{tv}, 0, box, setupHelp, ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -95,7 +108,7 @@ func TestSetup(t *testing.T) {
 // Nothing of a TV that isn't there after all stays (127.0.0.9: nobody listens).
 func TestSetupOfOneThatDoesntAnswer(t *testing.T) {
 	for _, kind := range []string{"lg", "samsung", "androidtv"} {
-		for _, conf := range []string{"", "BEAM_TV_box='dlna 192.0.2.40'\n", "BEAM_TV_old='" + kind + " 127.0.0.9 speaker=den'\n"} {
+		for _, conf := range []string{"", "[tv.box]\nkind = 'dlna'\nhost = '192.0.2.40'\n", "[tv.old]\nkind = '" + kind + "'\nhost = '127.0.0.9'\nspeaker = 'den'\n"} {
 			setupBox(t, conf, discover.Device{IP: "127.0.0.9", Kind: kind, Name: "TV"})
 			code, _, errs, _ := runBeam(t, "setup")
 			if got := configNow(t); code != 1 || got != conf || !strings.Contains(errs, "run beam setup again\n") {
@@ -146,7 +159,7 @@ func TestSetupOfASlowAndroidTV(t *testing.T) {
 			}()
 		}
 	}()
-	conf := fmt.Sprintf("BEAM_TV=den\nBEAM_TV_den='androidtv 127.0.0.1 api_port=%d pair_port=%d mac=%s'\n",
+	conf := fmt.Sprintf("default = 'den'\n[tv.den]\nkind = 'androidtv'\nhost = '127.0.0.1'\napi_port = %d\npair_port = %d\nmac = '%s'\n",
 		slow.Addr().(*net.TCPAddr).Port, tv.PairPort(), tv.MAC())
 	setupBox(t, conf, discover.Device{IP: "127.0.0.1", Kind: "androidtv", Name: "TV"})
 	if err := os.MkdirAll(config.KeysDir(), 0o700); err != nil {
@@ -167,20 +180,20 @@ func TestSetupOfASlowAndroidTV(t *testing.T) {
 // A TV of another kind at a saved one's address isn't that one: without a terminal to ask on it
 // gets a name of its own. The next time, that's the one it's known by.
 func TestSetupOfAnotherTVAtTheAddress(t *testing.T) {
-	const old = "BEAM_TV=den\nBEAM_TV_den='lg 127.0.0.9 mac=02:00:00:00:00:09 speaker=kit'\n"
+	const old = "default = 'den'\n[tv.den]\nmac = '02:00:00:00:00:09'\nspeaker = 'kit'\nkind = 'lg'\nhost = '127.0.0.9'\n"
 	tv := discover.Device{IP: "127.0.0.9", Kind: "samsung", Name: "TV"}
 	setupBox(t, old, tv)
 	// Nobody answers there, so it isn't paired
 	if code, _, errs, _ := runBeam(t, "setup"); code != 1 || !strings.Contains(errs, "setting up TV (127.0.0.9) as samsung\n") || configNow(t) != old {
 		t.Errorf("exit %d\n%s\n%s", code, errs, configNow(t))
 	}
-	s := config.ParseSettings(old + "BEAM_TV_samsung='samsung 127.0.0.9'\n")
+	s := readTestSettings(t, old+"[tv.samsung]\nkind = 'samsung'\nhost = '127.0.0.9'\n")
 	for kind, want := range map[string]string{"samsung": "samsung", "lg": "den", "androidtv": "den"} {
 		if got := namesOf(s)(discover.Device{IP: "127.0.0.9", Kind: kind}); got != want {
 			t.Errorf("%s is %s", kind, got)
 		}
 	}
-	s = config.ParseSettings("BEAM_TV_hall='samsung 127.0.0.9'\nBEAM_TV_den='host=127.0.0.9'\n")
+	s = readTestSettings(t, "[tv.hall]\nkind = 'samsung'\nhost = '127.0.0.9'\n[tv.den]\nhost = '127.0.0.9'\n")
 	if got := namesOf(s)(discover.Device{IP: "127.0.0.9", Kind: "lg"}); got != "den" {
 		t.Errorf("a TV saved without its kind is an LG: got %s", got)
 	}
@@ -246,7 +259,7 @@ func TestChoice(t *testing.T) {
 
 // With no ufw (and on a Mac) there's nothing to do, and nothing is run as root.
 func TestFirewallWithoutUfw(t *testing.T) {
-	setupBox(t, "BEAM_TV=box\nBEAM_TV_box='dlna 192.0.2.40'\nBEAM_TV_desk='cec auto'\n")
+	setupBox(t, "default = 'box'\n[tv.box]\nkind = 'dlna'\nhost = '192.0.2.40'\n[tv.desk]\nkind = 'cec'\nhost = 'auto'\n")
 	want := "ufw isn't running, so nothing is blocked.\n"
 	if runtime.GOOS == "darwin" {
 		want = "On a Mac there's nothing to add. When macOS asks about incoming connections,\n" +
@@ -286,7 +299,7 @@ func TestFirewallOnlyAnAddressInNumbers(t *testing.T) {
 		}
 	}
 	for _, host := range []string{"den.local", "192.0.2.9;id", "$(id)", "--help", "fe80::1%eth0"} {
-		if err := os.WriteFile(config.ConfigFile(), []byte("BEAM_TV_box='dlna "+host+"'\nBEAM_TV=box\n"), 0o600); err != nil {
+		if err := os.WriteFile(config.ConfigFile(), []byte("default = 'box'\n[tv.box]\nkind = 'dlna'\nhost = "+strconv.Quote(host)+"\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		code, out, errs, _ := runBeam(t, "firewall")

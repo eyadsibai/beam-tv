@@ -33,6 +33,8 @@ import (
 //   - A WebSocket frame without a mask gets a close 1002, as the protocol has it; aiohttp took it.
 //   - A client still at the prompt when the TV goes off isn't paired.
 //   - An address past this machine is refused, but for tv-emulator's 192.0.2.0/24 with Join or WOL.
+//   - In Active Standby, getForegroundAppInfo has no app, as a real LG's (#628); the Python one
+//     answered the app it had before. testdata/recorded.txt has the appId "" in those replies.
 //
 // And what it does as the Python one did, though a real TV may not:
 //
