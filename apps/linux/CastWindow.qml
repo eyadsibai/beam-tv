@@ -341,7 +341,8 @@ FloatingWindow {
           Layout.fillWidth: true
           Text {
             textFormat: Text.PlainText
-            text: strings.t("cast.title")
+            // The TV a new cast plays on: the one the app controls
+            text: win.svc && win.svc.targetLabel ? win.svc.targetLabel : strings.t("cast.title")
             color: win.foreground
             font.family: win.fontFamily
             font.pixelSize: Style.font.title
@@ -366,6 +367,21 @@ FloatingWindow {
           font.pixelSize: Style.font.caption
           Layout.alignment: Qt.AlignBottom
         }
+      }
+
+      // ---- asked to move to another TV: until answered, new casts go to this one ----
+      SwitchPrompt {
+        visible: !!(win.svc && win.svc.pendingSwitch)
+        Layout.fillWidth: true
+        text: win.svc && win.svc.pendingSwitch ? strings.t("remote.switch.ask").arg(strings.t(win.svc.pendingSwitch.window === "cast" ? "remote.switch.cast" : "remote.switch.remote"))
+          .arg(win.svc.tvLabel(win.svc.pendingSwitch.from)).arg(win.svc.tvLabel(win.svc.pendingSwitch.to)) : ""
+        acceptText: win.svc && win.svc.pendingSwitch ? strings.t("remote.switch.accept").arg(win.svc.tvLabel(win.svc.pendingSwitch.to)) : ""
+        declineText: win.svc && win.svc.pendingSwitch ? strings.t("remote.switch.decline").arg(win.svc.tvLabel(win.svc.pendingSwitch.from)) : ""
+        foreground: win.foreground
+        accent: win.accent
+        fontFamily: win.fontFamily
+        onAccepted: win.svc.answerSwitch(win.svc.pendingSwitch.id, true)
+        onDeclined: win.svc.answerSwitch(win.svc.pendingSwitch.id, false)
       }
 
       RowLayout {

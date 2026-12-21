@@ -19,12 +19,26 @@ const macMessage = "beam: on a Mac, the remote and the caster are in the Mac app
 func choicesHome(t *testing.T) *contract.Home {
 	t.Helper()
 	h := appHome(t)
-	h.Stub("qs", `printf '%s|%s|%s\n' "$*" "${BEAM_TV:-}" "${BEAM_SPEAKER:-}" > "$HOME/choices"
+	// A request for a named TV is written without its random id, and answered as an app
+	// already on that TV answers
+	h.Stub("qs", `if [ "$6" = request ]; then
+  req=$7
+  field() { printf '%s' "$req" | sed -n "s/.*\"$1\":\([^,}]*\).*/\1/p" | tr -d '"'; }
+  printf '%s %s %s %s window=%s toggle=%s tv=%s kind=%s|%s|%s\n' "$1" "$2" "$3" "$4 $5 $6" "$(field window)" "$(field toggle)" "$(field name)" "$(field kind)" "${BEAM_TV:-}" "${BEAM_SPEAKER:-}" > "$HOME/choices"
+  printf '{"id":"%s","result":"raised","tv":"%s"}\n' "$(field id)" "$(field name)"
+  exit 0
+fi
+printf '%s|%s|%s\n' "$*" "${BEAM_TV:-}" "${BEAM_SPEAKER:-}" > "$HOME/choices"
 exit 0`)
 	return h
 }
 
 func wantChoices(t *testing.T, h *contract.Home, args []string, want string) {
+	t.Helper()
+	wantChoicesSaid(t, h, args, want, "")
+}
+
+func wantChoicesSaid(t *testing.T, h *contract.Home, args []string, want, said string) {
 	t.Helper()
 	if runtime.GOOS == "darwin" {
 		h.Beam(args...).Want(1, "", macMessage)
@@ -33,7 +47,7 @@ func wantChoices(t *testing.T, h *contract.Home, args []string, want string) {
 		}
 		return
 	}
-	h.Beam(args...).Want(0, "", "")
+	h.Beam(args...).Want(0, said, "")
 	got, err := os.ReadFile(h.Path("choices"))
 	if err != nil || strings.ReplaceAll(string(got), h.Path("install/app"), "APP") != want {
 		t.Errorf("beam %q: qs got %q, want %q (%v)", args, got, want, err)
@@ -58,17 +72,21 @@ func TestWindowDispatch(t *testing.T) {
 func TestWindowAfterTVPick(t *testing.T) {
 	h := choicesHome(t)
 	h.ConfigTOML("default = 'den'\n[tv.den]\nkind = 'lg'\nhost = '127.250.250.250'\n[tv.bedroom]\nkind = 'lg'\nhost = '127.250.250.250'\n")
+	// A TV named goes to a running app as a typed reference it must acknowledge; a new
+	// app starts with it. With none named, a running app is only asked to open the window,
+	// and a new one starts on the default.
 	for _, tc := range []struct {
-		args []string
-		want string
+		args       []string
+		want, said string
 	}{
-		{[]string{"-t", "den", "remote", "--window"}, "-p APP ipc call beam open remote|den|\n"},
-		{[]string{"--tv=bedroom", "cast", "--window", "--toggle"}, "-p APP ipc call beam toggle cast|bedroom|\n"},
-		{[]string{"bed", "remote", "--window"}, "-p APP ipc call beam open remote|bedroom|\n"},
-		{[]string{"-t", "bed", "remote", "--window"}, "-p APP ipc call beam open remote|bedroom|\n"},
-		{[]string{"-t", "den", "gui"}, "-p APP ipc call beam open cast|den|\n"},
+		{[]string{"-t", "den", "remote", "--window"}, "-p APP ipc call beam request window=remote toggle=false tv=den kind=lg|den|\n", "the remote is controlling den\n"},
+		{[]string{"--tv=bedroom", "cast", "--window", "--toggle"}, "-p APP ipc call beam request window=cast toggle=true tv=bedroom kind=lg|bedroom|\n", "the caster is controlling bedroom\n"},
+		{[]string{"bed", "remote", "--window"}, "-p APP ipc call beam request window=remote toggle=false tv=bedroom kind=lg|bedroom|\n", "the remote is controlling bedroom\n"},
+		{[]string{"-t", "bed", "remote", "--window"}, "-p APP ipc call beam request window=remote toggle=false tv=bedroom kind=lg|bedroom|\n", "the remote is controlling bedroom\n"},
+		{[]string{"-t", "den", "gui"}, "-p APP ipc call beam request window=cast toggle=false tv=den kind=lg|den|\n", "the caster is controlling den\n"},
+		{[]string{"remote", "--window"}, "-p APP ipc call beam open remote|den|\n", ""},
 	} {
-		wantChoices(t, h, tc.args, tc.want)
+		wantChoicesSaid(t, h, tc.args, tc.want, tc.said)
 	}
 	_ = os.Remove(h.Path("choices"))
 	h.Beam("attic", "remote", "--window").Want(1, "", "beam: no TV named attic (beam tvs lists them)\n")
@@ -201,5 +219,42 @@ func TestReviewWindowAvailabilityDoesNotDependOnTVSelection(t *testing.T) {
 	}
 	if _, err := os.Stat(h.Path("choices")); !os.IsNotExist(err) {
 		t.Errorf("capability check reached the app: %v", err)
+	}
+}
+
+// What beam says for each answer a running app gives a request for a TV. It never says a
+// TV is controlled unless the app says that very TV, for that very request.
+func TestWindowRequestAnswers(t *testing.T) {
+	linuxOnly(t)
+	h := choicesHome(t)
+	h.ConfigTOML("default = 'den'\n[tv.den]\nkind = 'lg'\nhost = '127.250.250.250'\n[tv.bedroom]\nkind = 'lg'\nhost = '127.250.250.251'\n")
+	h.Stub("qs", `[ "$6" = request ] || exit 0
+id=$(printf '%s' "$7" | sed -n 's/.*"id":"\([0-9a-f]*\)".*/\1/p')
+case $(cat "$HOME/answer") in
+  prompt) printf '{"id":"%s","result":"prompt","tv":"bedroom","from":"den"}\n' "$id" ;;
+  closed) printf '{"id":"%s","result":"closed","tv":"den"}\n' "$id" ;;
+  elsewhere) printf '{"id":"%s","result":"raised","tv":"den"}\n' "$id" ;;
+  stale) printf '{"id":"0000","result":"raised","tv":"bedroom"}\n' ;;
+  old) echo "Function not found." ;;
+  hung) exit 3 ;;
+esac`)
+	const old = "beam: the Beam app that's running is older than this beam and can't be told which TV to use; close its windows, then run this again\n"
+	for _, tc := range []struct {
+		answer, window string
+		code           int
+		stdout, stderr string
+	}{
+		{"prompt", "remote", 0, "the remote asks whether to switch from den to bedroom; it stays on den until you accept\n", ""},
+		{"prompt", "cast", 0, "the caster asks whether to switch from den to bedroom; it stays on den until you accept\n", ""},
+		{"closed", "remote", 0, "", ""},
+		{"elsewhere", "remote", 1, "", "beam: the remote didn't switch to bedroom (the app answered \"raised\" for \"den\")\n"},
+		{"stale", "remote", 1, "", old},
+		{"old", "remote", 1, "", old},
+		{"hung", "remote", 1, "", "beam: the remote app is running but not answering; see: qs log -p " + h.Path("install/app") + "\n"},
+	} {
+		t.Run(tc.answer+"/"+tc.window, func(t *testing.T) {
+			h.File("answer", tc.answer, 0600)
+			h.Beam("-t", "bedroom", tc.window, "--window").Want(tc.code, tc.stdout, tc.stderr)
+		})
 	}
 }

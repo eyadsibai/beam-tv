@@ -31,8 +31,9 @@ func (b *beam) windowForm(ctx context.Context, words []string) (int, bool) {
 	}
 	b.words = words
 	args := words[2:]
-	// A window action reads the same validated settings as the rest of Beam.
-	// Leave the default TV to the app so it can follow later config changes.
+	// A window action reads the same validated settings as the rest of Beam. With no TV
+	// named (-t, BEAM_TV or first), a running app stays on its TV and a new one binds to
+	// the default; a named TV goes to the app as a typed reference it must acknowledge.
 	// An ordinary capability check needs no settings, even if -t names a stale TV.
 	if positional != "" || validWindowArgs(args) && !(len(args) == 1 && args[0] == "--check") {
 		snapshot, err := config.ReadDispatchSettings()
@@ -45,6 +46,9 @@ func (b *beam) windowForm(ctx context.Context, words []string) (int, bool) {
 				return b.die("no TV named " + positional + " (beam tvs lists them)"), true
 			}
 			b.wantTV = name
+			if tv, err := config.ResolveTV(name, snapshot.Values); err == nil && tv != nil {
+				b.windowKind = tv.Value("kind")
+			}
 		} else if b.wantTV != "" {
 			tv, err := config.ResolveTV(b.wantTV, snapshot.Values)
 			if err == nil && tv == nil {
@@ -60,7 +64,10 @@ func (b *beam) windowForm(ctx context.Context, words []string) (int, bool) {
 				}
 				return 2, true
 			}
-			b.wantTV = tv.Value("name")
+			b.wantTV, b.windowKind = tv.Value("name"), tv.Value("kind")
+		} else if tv, err := config.ResolveTV("", snapshot.Values); err == nil && tv != nil {
+			// A new app starts on the default and stays on it; one running is left alone
+			b.windowDefault = tv.Value("name")
 		}
 	}
 	return b.openWindow(ctx, words[0], args), true
@@ -90,16 +97,19 @@ func (b *beam) openWindow(ctx context.Context, window string, args []string) int
 			if err != nil {
 				return b.failed(err)
 			}
-			// A newly started app uses the command's explicit choices. An app already
-			// running keeps its environment, just as before.
+			// A newly started app uses the command's choices, or the default TV, and keeps
+			// that TV. An app already running is asked about a named TV (launchWindow).
 			env := os.Environ()
 			if b.wantTV != "" {
 				env = append(env, "BEAM_TV="+b.wantTV)
+			} else if b.windowDefault != "" {
+				env = append(env, "BEAM_TV="+b.windowDefault)
 			}
 			if b.wantSp != "" {
 				env = append(env, "BEAM_SPEAKER="+b.wantSp)
 			}
-			return launchWindow(ctx, app, window, args, env, windowToolBin(app, b.startedAs, executable), b.stdout, b.stderr)
+			device := windowDevice{Name: b.wantTV, Kind: b.windowKind}
+			return launchWindow(ctx, app, window, args, device, env, windowToolBin(app, b.startedAs, executable), b.stdout, b.stderr)
 		}
 	}
 	fmt.Fprintln(b.stderr, "beam: the remote app isn't installed (share/beam-tv/apps/linux); update or reinstall Beam")

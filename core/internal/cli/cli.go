@@ -53,6 +53,8 @@ type beam struct {
 	serves         bool     // it runs until it's stopped: a signal is how it ends, and no error
 	stdout, stderr io.Writer
 	wantTV, wantSp string
+	windowKind     string // the kind of the TV a window command names (window.go)
+	windowDefault  string // the default TV a new window app starts on, when none is named
 	// A scene's line for the scene's TV (BEAM_SCENE_TV, from sceneLine): sceneTV is the TV the
 	// scene was told, none for the current one, which its commands go by once BEAM_TV's found
 	inScene  bool

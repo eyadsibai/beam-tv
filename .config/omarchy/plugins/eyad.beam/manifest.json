@@ -39,8 +39,8 @@
       {
         "key": "title",
         "type": "string",
-        "label": "Title",
-        "defaultValue": "Living room"
+        "label": "Note under the TV's name (optional)",
+        "defaultValue": ""
       },
       {
         "key": "refreshIntervalSec",

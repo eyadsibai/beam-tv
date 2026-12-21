@@ -75,7 +75,8 @@ HDMI-CEC), speakers and casting.
   beam remote --window [--toggle]
                               the remote in a window of its own (Linux, with Quickshell);
                               --toggle closes it when it's open, and --window --check says
-                              whether it can open here
+                              whether it can open here; with -t NAME, one already running on
+                              another TV asks before it switches
   beam pipe                   one connection driven from stdin, for the bar widget: keys,
                               pointer and text in, what changes on the TV out as JSON lines
   beam cast <file|dir|url>... play videos on the TV, with subtitles, in a queue that resumes

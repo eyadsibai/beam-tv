@@ -151,7 +151,7 @@ func TestReviewPanelWaitsForCapabilityBeforeOpening(t *testing.T) {
 		}
 		t.Skip("needs node")
 	}
-	script := `const media={missingCli:false};
+	script := `const media={missingCli:false,target:"",targeted(args){return this.target?["-t",this.target].concat(args):args}};
 const windowOpen={running:false}; const windowCheck={running:true};
 let checks=0, opened=0, closed=0;
 const root={windowProblem:"",beamStamp:"",openingWindow:false,requestedWindow:"",requestedToggle:false,
@@ -166,7 +166,10 @@ if (windowOpen.running || windowOpen.command || opened!==1 || root.requestedWind
 root.windowProblem=""; root.beamStamp="successful stamp";
 openWindow("cast",false); if (windowOpen.running || checks!==2) throw Error("cached stamp skipped the actual capability check");
 complete();
-if (!windowOpen.running || JSON.stringify(windowOpen.command)!=='["beam","cast","--window"]' || closed!==1) throw Error("successful check lost the requested window");`
+if (!windowOpen.running || JSON.stringify(windowOpen.command)!=='["beam","cast","--window"]' || closed!==1) throw Error("successful check lost the requested window");
+windowOpen.running=false; root.openingWindow=false; media.target="bedroom";
+openWindow("remote",true); complete();
+if (JSON.stringify(windowOpen.command)!=='["beam","-t","bedroom","remote","--window","--toggle"]') throw Error("the window doesn't open on the TV the panel controls: "+JSON.stringify(windowOpen.command));`
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, node, "-")

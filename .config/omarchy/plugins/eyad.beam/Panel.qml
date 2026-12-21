@@ -21,7 +21,10 @@ Panel {
   readonly property color urgent: bar ? bar.urgent : Commons.Color.urgent
   readonly property color dim: Qt.darker(foreground, 1.55)
   readonly property string fontFamily: bar ? bar.fontFamily : Style.font.family
-  readonly property string title: String(setting("title", "") || strings.t("panel.title"))
+  // The panel is headed with the TV it controls. A title set in the widget's settings is
+  // only a note under it: a fixed name could say one room while the controls work another.
+  readonly property string title: media.targetLabel || strings.t("panel.title")
+  readonly property string note: String(setting("title", "") || "")
   readonly property bool hideWhenUnreachable: setting("hideWhenUnreachable", false) === true
   readonly property string tvGlyph: "󰔂"
   readonly property string volumeGlyph: media.muted ? "󰝟" : (media.volume < 34 ? "󰕿" : (media.volume < 67 ? "󰖀" : "󰕾"))
@@ -196,7 +199,8 @@ Panel {
     root.close()
     root.openingWindow = true
     windowOpen.began = false
-    windowOpen.command = ["beam", window, "--window"].concat(toggle ? ["--toggle"] : [])
+    // The window opens on the TV this panel controls, and asks before moving one that runs
+    windowOpen.command = ["beam"].concat(media.targeted([window, "--window"].concat(toggle ? ["--toggle"] : [])))
     windowOpen.running = true
   }
   function openCaster() { openWindow("cast", false) }
@@ -306,9 +310,10 @@ Panel {
             id: hero
             width: parent.width
             title: root.title
-            meta: media.missingCli ? strings.t("panel.notInstalled")
+            meta: (root.note !== "" && root.note !== root.title ? root.note + " · " : "")
+                + (media.missingCli ? strings.t("panel.notInstalled")
                 : media.needsSetup ? strings.t("panel.noTv")
-                : media.tvSummary
+                : media.tvSummary)
             foreground: root.foreground
             fontFamily: root.fontFamily
             iconOpacity: media.tvOn ? 1.0 : 0.5
@@ -393,13 +398,24 @@ Panel {
             visible: !media.missingCli && media.tvs.length > 1
             width: parent.width
             options: media.tvs.map(function(t) {
-              return { value: t.id, label: t.id.replace(/_/g, " "), tooltip: t.kind + " · " + t.host }
+              return { value: t.id, label: media.tvLabel(t.id), tooltip: t.kind + " · " + t.host }
             })
-            value: media.tv.id || ""
+            value: media.target
             foreground: root.foreground
             fontFamily: root.fontFamily
             focusable: false
-            onChanged: function(v) { media.useTv(v) }
+            // Only what this panel controls: the default stays as it is (Make default, below)
+            onChanged: function(v) { media.selectTv(v) }
+          }
+
+          // The TV picked isn't the default the terminal and the other remotes start on
+          ActionRow {
+            visible: !media.missingCli && media.canMakeDefault
+            width: parent.width
+            glyph: "󰓎"
+            label: strings.t("panel.makeDefault").arg(media.targetLabel)
+            detail: strings.t("panel.makeDefaultDetail").arg(media.tvLabel(media.defaultTv))
+            onActivated: media.makeDefault()
           }
 
           // Without the CLI tools, or before a TV is set up, nothing below works yet.

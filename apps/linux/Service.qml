@@ -102,10 +102,93 @@ Item {
   }
   property bool fastPolling: false
 
+  // ---- which TV: the app controls one TV, named in every command it runs ----
+  // beam starts the app with BEAM_TV set to the TV the command named, or the default. It
+  // stays on that TV whatever `beam use` does later, until a request for another TV is
+  // accepted (switchTo). With no TV set up yet it takes the first one status names.
+  property string target: Quickshell.env("BEAM_TV") || ""
+  function targetedFor(name, args) { return name ? ["-t", name].concat(args) : args }
+  function targeted(args) { return targetedFor(target, args) }
+  function beam(args) { return ["beam"].concat(targeted(args)) }
+  // What to call a TV on screen: its name, with spaces for _, and its kind (or the name as
+  // written) when another TV would be called the same. The bar plugin's copy is the same.
+  function tvLabel(id) {
+    var name = String(id || "")
+    if (name === "") return ""
+    var shown = name.replace(/_/g, " ")
+    var same = (tvs || []).filter(function(t) { return String(t.id || "").replace(/_/g, " ").toLowerCase() === shown.toLowerCase() })
+    if (same.length < 2) return shown
+    var mine = same.filter(function(t) { return t.id === name })[0] || {}
+    var kinds = same.filter(function(t) { return t.kind === mine.kind })
+    return kinds.length < 2 && mine.kind ? shown + " · " + mine.kind : name
+  }
+  readonly property string targetLabel: tvLabel(target)
+
+  // A request for another TV asks first ({ id, window, from, to }); the windows show it.
+  // What became of the last requests, by id, for beam and the tests (shell.qml's state).
+  property var pendingSwitch: null
+  property var requests: ({})
+  function noteRequest(id, outcome) {
+    if (!id) return
+    let next = {}, keys = Object.keys(requests).slice(-7)
+    for (let i = 0; i < keys.length; i++) next[keys[i]] = requests[keys[i]]
+    next[id] = outcome
+    requests = next
+  }
+  function askSwitch(id, window, to) {
+    if (pendingSwitch) noteRequest(pendingSwitch.id, "superseded")
+    pendingSwitch = { id: id, window: window, from: target, to: to }
+    noteRequest(id, "prompt")
+  }
+  function dropSwitch() {
+    if (!pendingSwitch) return
+    noteRequest(pendingSwitch.id, "superseded")
+    pendingSwitch = null
+  }
+  function answerSwitch(id, accept) {
+    if (!pendingSwitch || (id && pendingSwitch.id !== id)) return "none"
+    var asked = pendingSwitch
+    pendingSwitch = null
+    noteRequest(asked.id, accept ? "accepted" : "declined")
+    if (accept) switchTo(asked.to)
+    return accept ? "accepted" : "declined"
+  }
+  // Another TV: what's known of this one goes, a slider value not yet sent goes to the TV
+  // it was set for, and the windows rebind (RemoteWindow closes its pipe and starts one
+  // for the new TV before taking keys again).
+  signal retargeted()
+  function switchTo(name) {
+    if (!name || name === target) return
+    if (volumeDebounce.running) {
+      volumeDebounce.stop()
+      runVolume(["vol", String(_volume)], _volumeFor)
+    }
+    _pendingSteps = 0
+    target = name
+    tv = ({})
+    sonos = ({})
+    apps = []
+    loaded = false
+    _volume = -1
+    _muted = -1
+    _tvPower = -1
+    powerSettle.stop()
+    if (!actionProcess.running && !volumeProcess.running && !errorHold.running) lastError = ""
+    retargeted()
+    refresh()
+  }
+
   function refresh() {
-    if (statusProcess.running) return
+    if (statusProcess.running) {
+      // A poll for the TV before a switch: ask again once it's done
+      if (statusProcess.forTarget !== target) _refreshAgain = true
+      return
+    }
+    statusProcess.forTarget = target
+    statusProcess.command = beam(["status", "--json"])
     statusProcess.running = true
   }
+  property bool _refreshAgain: false
 
   // The app buttons: your favourites (apps in config.toml) the current TV can open, from `beam apps
   // --json`. Asked again when the TV changes, when the remote opens, and while the panel
@@ -160,6 +243,8 @@ Item {
     tv = parsed.tv || {}
     setup = parsed.setup || {}
     tvs = parsed.tvs || []
+    // No TV was named when the app started (none was set up): stay on the first one named
+    if (target === "" && tv.id) target = String(tv.id)
     sonos = parsed.speaker || parsed.sonos || {}
     screen = parsed.screen || {}
     scenes = parsed.scenes || []
@@ -189,7 +274,7 @@ Item {
     errorHold.stop()
     actionAccepted = true
     actionProcess.began = false
-    actionProcess.command = ["beam"].concat(args)
+    actionProcess.command = beam(args)
     actionProcess.running = true
     return true
   }
@@ -202,39 +287,44 @@ Item {
     powerSettle.restart()
   }
   function toggleTvPower() { setTvPower(!tvOn) }
-  // An app button: opened on the TV its list was made for (refreshApps pins it the same
-  // way), and a failure said, as any action's
+  // An app button: opened on the TV the app controls, which its list was made for, and a
+  // failure said, as any action's
   function openApp(id, label) {
-    run(tv.id ? ["-t", String(tv.id), "tv", "app", id] : ["tv", "app", id], strings.t("service.action.openApp").arg(label), "app")
+    run(["tv", "app", id], strings.t("service.action.openApp").arg(label), "app")
   }
   function runScene(name) { run([name], strings.t("service.action.scene").arg(name), "scene") }
   function tvKey(action) { run(["tv", action], action.charAt(0).toUpperCase() + action.slice(1), "key") }
 
   // Volume/mute have their own process so they work while a scene runs.
+  // Each goes to the TV it was set for, even when the app switches TVs before it's sent.
   function setVolume(v) {
     _volume = Math.max(0, Math.min(100, Math.round(v)))
+    _volumeFor = target
     volumeDebounce.restart()
   }
+  property string _volumeFor: ""
   function nudgeVolume(delta) {
     if (volumeLevel) setVolume(volume + delta)
-    else if (volumeAccepted || volumeProcess.running) _pendingSteps += delta > 0 ? 1 : -1   // every press counts
+    else if (volumeAccepted || volumeProcess.running) { _pendingSteps += delta > 0 ? 1 : -1; _stepsFor = target }   // every press counts
     else runVolume(["vol", delta > 0 ? "up" : "down"])
   }
   function toggleMute() {
     _muted = muted ? 0 : 1
     runVolume([muted ? "mute" : "unmute"])
   }
-  function runVolume(args) {
+  function runVolume(args, forTarget) {
+    var name = forTarget === undefined ? target : forTarget
     lastError = ""   // the next action clears an earlier one's failure
     errorHold.stop()
-    if (volumeAccepted || volumeProcess.running) { _pendingVolume = args; return }
+    if (volumeAccepted || volumeProcess.running) { _pendingVolume = { args: args, target: name }; return }
     volumeAccepted = true
     volumeProcess.began = false
-    volumeProcess.command = ["beam"].concat(args)
+    volumeProcess.command = ["beam"].concat(targetedFor(name, args))
     volumeProcess.running = true
   }
-  property var _pendingVolume: null
+  property var _pendingVolume: null   // { args, target }
   property int _pendingSteps: 0   // vol up (+) and down (-) presses waiting, when there's no level to set
+  property string _stepsFor: ""   // the TV they're for (a switch drops them)
 
   function refreshVideos() {
     if (!videosProcess.running) videosProcess.running = true
@@ -253,7 +343,8 @@ Item {
       return
     }
     var job = stdinJob.createObject(root, {
-      command: ["cast"].concat(args, ["--stdin"]),
+      // A new cast plays on the TV the app controls; add goes to the queue wherever it plays
+      command: args[0] === "play" && target ? beam(["cast"].concat(args, ["--stdin"])) : ["cast"].concat(args, ["--stdin"]),
       input: targets.join("\n") + "\n"
     })
     if (job) { stdinJobs++; job.running = true }
@@ -405,6 +496,7 @@ Item {
     youtubeAccepted = true
     youtubeProcess.began = false
     youtubeProcess.input = link
+    youtubeProcess.command = beam(["tv", "youtube", "--stdin"])
     youtubeProcess.stdinEnabled = true
     youtubeProcess.running = true
     return true
@@ -450,7 +542,7 @@ Item {
   Timer {
     id: volumeDebounce
     interval: 150
-    onTriggered: root.runVolume(["vol", String(root._volume)])
+    onTriggered: root.runVolume(["vol", String(root._volume)], root._volumeFor)
   }
 
   // The TV takes a while to wake or sleep; stop pretending after 45s.
@@ -564,6 +656,7 @@ Item {
   Process {
     id: statusProcess
     property bool exited: false
+    property string forTarget: ""   // the TV it asked about: a reply for another is dropped
     command: ["beam", "status", "--json"]
     stdout: StdioCollector { id: statusOut; waitForEnd: true }
     stderr: StdioCollector { waitForEnd: true }
@@ -578,8 +671,15 @@ Item {
       if (code !== 0) root.logFailure(command, code, "")
       exited = true
       root.missingCli = false
+      if (forTarget !== root.target) {
+        // The app switched TVs while this ran: it says nothing of the TV controlled now
+        root._refreshAgain = false
+        Qt.callLater(root.refresh)
+        return
+      }
       if (code === 0) root.applyStatus(statusOut.text)
       else root.statusFailure(code)
+      if (root._refreshAgain) { root._refreshAgain = false; Qt.callLater(root.refresh) }
     }
   }
 
@@ -698,11 +798,11 @@ Item {
       if (root._pendingVolume) {
         let next = root._pendingVolume
         root._pendingVolume = null
-        root.runVolume(next)
+        root.runVolume(next.args, next.target)
       } else if (root._pendingSteps !== 0) {
         let up = root._pendingSteps > 0
         root._pendingSteps += up ? -1 : 1
-        root.runVolume(["vol", up ? "up" : "down"])
+        root.runVolume(["vol", up ? "up" : "down"], root._stepsFor)
       } else {
         delayedRefresh.restart()
       }

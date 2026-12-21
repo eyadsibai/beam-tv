@@ -147,7 +147,7 @@ func TestActionError_TheNextActionClearsIt(t *testing.T) {
 	for _, folder := range folders() {
 		t.Run(folder.name, func(t *testing.T) {
 			service := folder.qml(t, "Service")
-			starts := []string{"  function run(args, label, kind) {", "  function runVolume(args) {"}
+			starts := []string{"  function run(args, label, kind", "  function runVolume(args, forTarget) {"}
 			if folder.name == "app" {
 				starts = append(starts, "  function playYouTubeLink(link) {", "  function castInput(args, targets) {")
 			}

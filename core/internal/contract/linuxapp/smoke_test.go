@@ -25,15 +25,19 @@ import (
 
 const fakeStatus = `{"tv":{"id":"living_room","backend":"lg","reachable":true,"on":true,"volume":12,"app":"com.webos.app.home","app_builtin":"home"},"speaker":{},"screen":{},"setup":{"configured":true},"scenes":[{"name":"movie","description":"Lights down"}],"tvs":[{"id":"living_room","kind":"lg","host":"127.250.250.250"}]}`
 
+// fakeBeam stands in for beam, a simulated receiver for each TV: status for a TV named with
+// -t is status-<tv>.json when there is one, and what its pipe is sent goes to keys-<tv>.
 const fakeBeam = `#!/bin/sh
 printf '%s\n' "beam $*" >> "$HOME/calls.log"
+tv=default
+if [ "$1" = -t ]; then tv=$2; shift 2; fi
 case "$*" in
-  "status --json") cat "$HOME/status.json" ;;
+  "status --json") if [ -e "$HOME/status-$tv.json" ]; then cat "$HOME/status-$tv.json"; else cat "$HOME/status.json"; fi ;;
   *"apps --json"*) echo '{"apps":[{"id":"netflix","label":"Netflix","available":true}],"checked":true}' ;;
   "tv pipe")
     echo '{"ready":true,"pad":"pointer"}'
     echo '{"power":"Active"}'
-    while IFS= read -r line; do printf 'pipe< %s\n' "$line" >> "$HOME/calls.log"; done ;;
+    while IFS= read -r line; do printf 'pipe< %s\n' "$line" >> "$HOME/calls.log"; printf '%s\n' "$line" >> "$HOME/keys-$tv"; done ;;
   "library list --json") echo '[]' ;;
   "tv off"|"vol 34"|"vol 35")
     if [ -e "$HOME/hold-actions" ]; then
@@ -41,7 +45,7 @@ case "$*" in
       while [ ! -e "$HOME/release-action" ]; do sleep 0.05; done
       : > "$HOME/action-done"
     fi ;;
-  "tv youtube --stdin")
+  "tv youtube --stdin"|"cast play --stdin")
     cat >/dev/null
     if [ -e "$HOME/hold-actions" ]; then
       : > "$HOME/action-started"
@@ -73,27 +77,32 @@ exit 0
 var expectedWarnings = []string{"QFSFileEngine::open: No file name specified", "config watching disabled", "does not support setting window masks", "QString::arg: Argument missing", "Detected locale", "Quickshell was built against Qt"}
 
 type appState struct {
-	Windows         []string `json:"windows"`
-	Titles          []string `json:"titles"`
-	Language        string   `json:"language"`
-	RightToLeft     bool     `json:"rightToLeft"`
-	OmarchyTheme    bool     `json:"omarchyTheme"`
-	Background      string   `json:"background"`
-	TV              string   `json:"tv"`
-	Connected       bool     `json:"connected"`
-	Tint            string   `json:"tint"`
-	ReduceMotion    bool     `json:"reduceMotion"`
-	MotionQueryDone bool     `json:"motionQueryDone"`
-	ControlColor    string   `json:"controlColor"`
-	LastError       string   `json:"lastError"`
-	ActionStatus    string   `json:"actionStatus"`
-	ActionKind      string   `json:"actionKind"`
-	PendingActions  bool     `json:"pendingActions"`
-	YouTubeStatus   string   `json:"youtubeStatus"`
-	TVOn            bool     `json:"tvOn"`
-	Volume          int      `json:"volume"`
-	Muted           bool     `json:"muted"`
-	VolumeCommand   []string `json:"volumeCommand"`
+	Windows         []string          `json:"windows"`
+	Titles          []string          `json:"titles"`
+	Language        string            `json:"language"`
+	RightToLeft     bool              `json:"rightToLeft"`
+	OmarchyTheme    bool              `json:"omarchyTheme"`
+	Background      string            `json:"background"`
+	TV              string            `json:"tv"`
+	Connected       bool              `json:"connected"`
+	Tint            string            `json:"tint"`
+	ReduceMotion    bool              `json:"reduceMotion"`
+	MotionQueryDone bool              `json:"motionQueryDone"`
+	ControlColor    string            `json:"controlColor"`
+	LastError       string            `json:"lastError"`
+	ActionStatus    string            `json:"actionStatus"`
+	ActionKind      string            `json:"actionKind"`
+	PendingActions  bool              `json:"pendingActions"`
+	YouTubeStatus   string            `json:"youtubeStatus"`
+	TVOn            bool              `json:"tvOn"`
+	Volume          int               `json:"volume"`
+	Muted           bool              `json:"muted"`
+	VolumeCommand   []string          `json:"volumeCommand"`
+	Target          string            `json:"target"`
+	Label           string            `json:"label"`
+	Pending         string            `json:"pending"`
+	PendingID       string            `json:"pendingId"`
+	Requests        map[string]string `json:"requests"`
 }
 
 type smoke struct {
@@ -184,7 +193,8 @@ func (s *smoke) start(window string, extra ...string) {
 		s.t.Fatal(err)
 	}
 	s.proc = exec.Command(s.qs, "-p", s.app)
-	s.proc.Env = append(append(slices.Clone(s.env), "BEAM_WINDOW="+window), extra...)
+	// beam starts the app on the TV the command named, or the default: here, living_room
+	s.proc.Env = append(append(slices.Clone(s.env), "BEAM_WINDOW="+window, "BEAM_TV=living_room"), extra...)
 	s.proc.Stdout, s.proc.Stderr = log, log
 	s.proc.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if err := s.proc.Start(); err != nil {
@@ -311,7 +321,7 @@ func TestSmokeRemoteThenCaster(t *testing.T) {
 	if !slices.Equal(state.Windows, []string{"remote"}) || !slices.Equal(state.Titles, []string{"TV remote"}) || state.TV != "living_room" || state.RightToLeft {
 		t.Fatalf("remote state %#v", state)
 	}
-	requireCalls(t, s, "beam status --json", "beam tv pipe", "cast watch", "beam -t living_room apps --json")
+	requireCalls(t, s, "beam -t living_room status --json", "beam -t living_room tv pipe", "cast watch", "beam -t living_room apps --json")
 	s.call("open", "cast")
 	state = s.waitFor("caster", func(state appState) bool { return slices.Equal(state.Windows, []string{"remote", "cast"}) })
 	if !slices.Equal(state.Titles, []string{"TV remote", "Cast"}) {
@@ -325,7 +335,7 @@ func TestSmokeClosingLastWindowQuits(t *testing.T) {
 	s := newSmoke(t)
 	s.start("cast")
 	s.waitFor("caster", func(state appState) bool { return slices.Equal(state.Windows, []string{"cast"}) })
-	if strings.Contains(s.calls(), "beam tv pipe") {
+	if strings.Contains(s.calls(), "tv pipe") {
 		t.Error("caster alone opened TV pipe")
 	}
 	s.call("toggle", "cast")
@@ -382,6 +392,9 @@ accent = "#7aa2f7"
 func (s *smoke) copyApp() {
 	s.t.Helper()
 	source := s.app
+	if source == filepath.Join(s.home, "app") {
+		return // copied already: probes and fixture commands both edit the one copy
+	}
 	s.app = filepath.Join(s.home, "app")
 	err := filepath.WalkDir(source, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
@@ -445,6 +458,7 @@ func (s *smoke) withProbes() {
       else if (kind === "youtube") media.playYouTubeLink("https://youtu.be/dQw4w9WgXcQ")
       else if (kind === "cast") media.castInput(["play"], ["/videos/Holiday.mkv"])
     }
+    function testKey(name: string): void { if (remoteLoader.item) remoteLoader.item.key(name) }
     function testAction(kind: string): void {
       testFailure(kind)
       app.remoteOpen = false
@@ -530,7 +544,7 @@ func TestReviewClosingWindowsLetsAcceptedActionsFinish(t *testing.T) {
 			if !s.exists("action-done") {
 				t.Error("app quit before accepted action finished")
 			}
-			if kind == "volume-queue" && !strings.Contains(s.calls(), "beam vol 35\n") {
+			if kind == "volume-queue" && !strings.Contains(s.calls(), "beam -t living_room vol 35\n") {
 				t.Errorf("queued volume command was lost: %s", s.calls())
 			}
 		})
@@ -710,7 +724,7 @@ func TestTwoOpensStartOne(t *testing.T) {
 // Process launch itself can fail without emitting onExited. A failed accepted action must
 // release its pending flag, while the private fixture PATH forbids finding a real CLI.
 func TestReviewFailedActionStartupDoesNotHoldApp(t *testing.T) {
-	for _, tc := range []struct{ kind, tool string }{{"power", "beam"}, {"volume", "beam"}, {"youtube", "beam"}, {"cast", "cast"}} {
+	for _, tc := range []struct{ kind, tool string }{{"power", "beam"}, {"volume", "beam"}, {"youtube", "beam"}, {"cast", "beam"}} {
 		t.Run(tc.kind, func(t *testing.T) {
 			s := newSmoke(t)
 			s.withProbes()
@@ -766,7 +780,7 @@ func TestReviewFailedMuteCancelsQueuedVolumeDebounce(t *testing.T) {
 	state := s.waitFor("failed mute and pending volume finished", func(state appState) bool {
 		return !state.PendingActions && strings.Contains(s.log(), missing)
 	})
-	if !slices.Equal(state.VolumeCommand, []string{"beam", "mute"}) {
+	if !slices.Equal(state.VolumeCommand, []string{"beam", "-t", "living_room", "mute"}) {
 		t.Errorf("failed mute dispatched another volume command: %q", state.VolumeCommand)
 	}
 	if state.Volume != 12 || state.Muted || state.LastError == "" {

@@ -62,7 +62,7 @@ func TestSourceRemoteShapesStay(t *testing.T) {
 
 func TestSourcePluginOpensAppThroughBeam(t *testing.T) {
 	panel := panelSource(t)
-	for _, snippet := range []string{`windowOpen.command = ["beam", window, "--window"]`, `exec beam remote --window --check`, `detail: root.windowProblem ||`} {
+	for _, snippet := range []string{`windowOpen.command = ["beam"].concat(media.targeted([window, "--window"]`, `exec beam remote --window --check`, `detail: root.windowProblem ||`} {
 		if !strings.Contains(panel, snippet) {
 			t.Errorf("panel missing %q", snippet)
 		}

@@ -84,6 +84,11 @@ ShellRoot {
     }
   }
 
+  function show(window) {
+    if (window === "cast") casterOpen = true
+    else remoteOpen = true
+  }
+
   // qs -p <this folder> ipc call beam <function> [remote|cast]
   IpcHandler {
     target: "beam"
@@ -96,6 +101,41 @@ ShellRoot {
       else app.remoteOpen = !app.remoteOpen
     }
     function close(): void { app.remoteOpen = false; app.casterOpen = false }
+    // beam remote|cast --window with a TV named: a JSON request { v, id, window, toggle,
+    // device: { type: "tv", name, kind } }, answered with { id, result, tv, from }. The
+    // same TV (or none named) opens or raises the window, or with toggle closes an open
+    // one; another TV opens it asking whether to switch ("prompt"), and the app stays on
+    // its TV until that's accepted.
+    function request(text: string): string {
+      var r
+      try { r = JSON.parse(text) } catch (e) { return JSON.stringify({ error: "unreadable request" }) }
+      var window = r.window === "cast" ? "cast" : "remote"
+      var device = r.device && r.device.type === "tv" ? String(r.device.name || "") : ""
+      var wasOpen = window === "cast" ? app.casterOpen : app.remoteOpen
+      var reply = function(result, extra) {
+        media.noteRequest(String(r.id || ""), result)
+        return JSON.stringify(Object.assign({ id: String(r.id || ""), result: result, tv: media.target }, extra || {}))
+      }
+      if (device !== "" && device !== media.target && media.target !== "") {
+        app.show(window)
+        media.askSwitch(String(r.id || ""), window, device)
+        return JSON.stringify({ id: String(r.id || ""), result: "prompt", tv: device, from: media.target })
+      }
+      // Asked for the TV it is on: a switch still asked about is off
+      if (device !== "") media.dropSwitch()
+      // Not bound to a TV yet (none was set up when it started): take this one
+      if (device !== "" && media.target === "") media.switchTo(device)
+      if (r.toggle === true && wasOpen) {
+        if (window === "cast") app.casterOpen = false
+        else app.remoteOpen = false
+        return reply("closed")
+      }
+      app.show(window)
+      return reply(wasOpen ? "raised" : "opened")
+    }
+    // The answer to the switch the windows ask about: accept or decline it (the window's
+    // buttons do the same). Says what became of it, "none" for a request no longer asked.
+    function answer(id: string, accept: bool): string { return media.answerSwitch(id, accept) }
     // What's showing, as JSON: the windows and their titles, the language and which way it
     // runs, the theme's background, and whether the remote reached the TV (tests read it)
     function state(): string {
@@ -105,7 +145,10 @@ ShellRoot {
         titles: [remote ? remote.title : "", caster ? caster.title : ""].filter(function(t) { return t }),
         language: I18n.language, rightToLeft: I18n.rightToLeft,
         omarchyTheme: Style.omarchy, background: String(Style.background),
-        tv: String(media.tv.id || ""), connected: remote ? remote.connected : false
+        tv: String(media.tv.id || ""), connected: remote ? remote.connected : false,
+        target: media.target, label: media.targetLabel, pending: media.pendingSwitch ? media.pendingSwitch.to : "",
+        pendingId: media.pendingSwitch ? media.pendingSwitch.id : "",
+        requests: media.requests
       })
     }
   }

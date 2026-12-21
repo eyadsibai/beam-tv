@@ -165,10 +165,62 @@ Item {
     return parts.join(" · ")
   }
 
+  // ---- which TV: the panel controls the TV picked in it, apart from the saved default ----
+  // It starts on the default (beam status names it) and follows it until a TV is picked.
+  // Picking one changes only what the panel controls; Make default (beam use) is its own
+  // action. Every command names the TV it is for, so one the user started for a TV goes to
+  // that TV even if another is picked before it runs.
+  property string selected: ""
+  readonly property string target: selected || String(tv.id || "")
+  readonly property string defaultTv: String((tvs.filter(function(t) { return t.default === true })[0] || {}).id || "")
+  readonly property bool canMakeDefault: target !== "" && defaultTv !== "" && target !== defaultTv
+  function targetedFor(name, args) { return name ? ["-t", name].concat(args) : args }
+  function targeted(args) { return targetedFor(target, args) }
+  // What to call a TV on screen: its name, with spaces for _, and its kind (or the name as
+  // written) when another TV would be called the same. The Linux app's copy is the same.
+  function tvLabel(id) {
+    var name = String(id || "")
+    if (name === "") return ""
+    var shown = name.replace(/_/g, " ")
+    var same = (tvs || []).filter(function(t) { return String(t.id || "").replace(/_/g, " ").toLowerCase() === shown.toLowerCase() })
+    if (same.length < 2) return shown
+    var mine = same.filter(function(t) { return t.id === name })[0] || {}
+    var kinds = same.filter(function(t) { return t.kind === mine.kind })
+    return kinds.length < 2 && mine.kind ? shown + " · " + mine.kind : name
+  }
+  readonly property string targetLabel: tvLabel(target)
+  function selectTv(id) {
+    if (!id || id === target) return
+    // A level still waiting to be sent goes to the TV it was set for, before it is forgotten
+    if (volumeDebounce.running) {
+      volumeDebounce.stop()
+      runVolume(["vol", String(_volume)], _volumeFor)
+    }
+    selected = id
+    // Nothing known of the old TV may show under the new one's name
+    tv = ({ id: id })
+    sonos = ({})
+    _volume = -1
+    _tvPower = -1
+    sleepEnd = 0
+    powerSettle.stop()
+    refresh()
+  }
+  function makeDefault() {
+    if (!canMakeDefault) return
+    run(["use", target], strings.t("service.action.useTv").arg(tvLabel(target)), "use", true)
+  }
+
   function refresh() {
-    if (statusProcess.running) return
+    if (statusProcess.running) {
+      if (statusProcess.forSelected !== selected) _refreshAgain = true
+      return
+    }
+    statusProcess.forSelected = selected
+    statusProcess.command = ["beam"].concat(targetedFor(selected, ["status", "--json"]))
     statusProcess.running = true
   }
+  property bool _refreshAgain: false
 
   // Migration requires user action; ordinary status errors retain the polling cadence.
   // Display localized messages without copying private stderr.
@@ -211,7 +263,7 @@ Item {
 
   // Long-running actions (power, scenes, playback): one at a time. Returns whether it
   // started, so a caller shows its result early only for an action that's really running.
-  function run(args, label, kind) {
+  function run(args, label, kind, untargeted) {
     if (actionProcess.running) {
       actionStatus = strings.t("service.stillRunning").arg(runningLabel)
       statusClear.restart()
@@ -222,7 +274,7 @@ Item {
     actionStatus = strings.t("service.running").arg(runningLabel)
     lastError = ""
     errorHold.stop()
-    actionProcess.command = ["beam"].concat(args)
+    actionProcess.command = ["beam"].concat(untargeted ? args : targeted(args))
     actionProcess.running = true
     return true
   }
@@ -255,8 +307,6 @@ Item {
     _screenActive = on ? 1 : 0
     screenSettle.restart()
   }
-  // Make another TV the one the widget (and `beam`) controls
-  function useTv(id) { run(["use", id], strings.t("service.action.useTv").arg(id), "use") }
   function runScene(name) { run([name], strings.t("service.action.scene").arg(name), "scene") }
   // Screen Off: the picture back, the sound as it was (beam tv screen on, LG)
   function screenOnTv() { run(["tv", "screen", "on"], strings.t("service.action.tvScreenOn"), "power") }
@@ -264,13 +314,20 @@ Item {
     if (run(["tv", "off", "--cancel"], strings.t("service.action.cancelSleep"), "sleep")) sleepEnd = 0
   }
   // Volume/mute have their own process so they work while a scene runs.
+  // Each goes to the TV it was set for, even when another is picked before it's sent.
   function setVolume(v) {
     _volume = Math.max(0, Math.min(100, Math.round(v)))
+    _volumeFor = target
     volumeDebounce.restart()
   }
+  property string _volumeFor: ""
   function nudgeVolume(delta) {
     if (volumeLevel) setVolume(volume + delta)
-    else if (volumeProcess.running) _pendingSteps += delta > 0 ? 1 : -1   // every press counts
+    else if (volumeProcess.running) {
+      if (_pendingSteps !== 0 && _stepsFor !== target) _pendingSteps = 0   // presses for a TV no longer picked
+      _pendingSteps += delta > 0 ? 1 : -1   // every press counts
+      _stepsFor = target
+    }
     else runVolume(["vol", delta > 0 ? "up" : "down"])
   }
   function toggleMute() {
@@ -278,15 +335,17 @@ Item {
     else tv = Object.assign({}, tv, { muted: !muted })
     runVolume([muted ? "mute" : "unmute"])
   }
-  function runVolume(args) {
+  function runVolume(args, forTarget) {
+    var name = forTarget === undefined ? target : forTarget
     lastError = ""   // the next action clears an earlier one's failure
     errorHold.stop()
-    if (volumeProcess.running) { _pendingVolume = args; return }
-    volumeProcess.command = ["beam"].concat(args)
+    if (volumeProcess.running) { _pendingVolume = { args: args, target: name }; return }
+    volumeProcess.command = ["beam"].concat(targetedFor(name, args))
     volumeProcess.running = true
   }
-  property var _pendingVolume: null
+  property var _pendingVolume: null   // { args, target }
   property int _pendingSteps: 0   // vol up (+) and down (-) presses waiting, when there's no level to set
+  property string _stepsFor: ""   // the TV they're for
 
   // ---- beam's log (beam logs) ----
   // A process the plugin ran failed: the words of its command that are plainly command words
@@ -402,7 +461,7 @@ Item {
   Timer {
     id: volumeDebounce
     interval: 150
-    onTriggered: root.runVolume(["vol", String(root._volume)])
+    onTriggered: root.runVolume(["vol", String(root._volume)], root._volumeFor)
   }
 
   // The TV takes a while to wake or sleep; stop pretending after 45s.
@@ -432,6 +491,7 @@ Item {
   Process {
     id: statusProcess
     property bool exited: false
+    property string forSelected: ""   // the pick it asked about: a reply for an earlier one is dropped
     command: ["beam", "status", "--json"]
     stdout: StdioCollector { id: statusOut; waitForEnd: true }
     stderr: StdioCollector { waitForEnd: true }
@@ -446,8 +506,20 @@ Item {
       if (code !== 0) root.logFailure(command, code, "")
       exited = true
       root.missingCli = false
+      if (forSelected !== root.selected) {
+        root._refreshAgain = false
+        Qt.callLater(root.refresh)
+        return
+      }
       if (code === 0) root.applyStatus(statusOut.text)
+      else if (code === 2 && root.selected !== "") {
+        // The TV picked is no longer set up (beam forget): back to the default
+        root.selected = ""
+        Qt.callLater(root.refresh)
+        return
+      }
       else root.statusFailure(code)
+      if (root._refreshAgain) { root._refreshAgain = false; Qt.callLater(root.refresh) }
     }
   }
 
@@ -489,11 +561,11 @@ Item {
       if (root._pendingVolume) {
         let next = root._pendingVolume
         root._pendingVolume = null
-        root.runVolume(next)
+        root.runVolume(next.args, next.target)
       } else if (root._pendingSteps !== 0) {
         let up = root._pendingSteps > 0
         root._pendingSteps += up ? -1 : 1
-        root.runVolume(["vol", up ? "up" : "down"])
+        root.runVolume(["vol", up ? "up" : "down"], root._stepsFor)
       } else {
         delayedRefresh.restart()
       }

@@ -239,7 +239,8 @@ func TestPluginKeepsPastedValuesOffArgv(t *testing.T) {
 		}
 	}
 	service := frontendSource(t, appFrontend, "Service.qml")
-	sourceHas(t, service, `command: ["cast"].concat(args, ["--stdin"])`)
+	// A cast played for the TV the app controls goes through beam -t; queueing goes to cast
+	sourceHas(t, service, `command: args[0] === "play" && target ? beam(["cast"].concat(args, ["--stdin"])) : ["cast"].concat(args, ["--stdin"])`)
 	sourceHas(t, frontendSource(t, appFrontend, "CastWindow.qml"), `"library", "search", "--json", "--library", source, "--stdin"]`)
 	for _, name := range []string{"Service.qml", "RemoteWindow.qml"} {
 		sourceHas(t, frontendSource(t, appFrontend, name), "stdinEnabled = false")

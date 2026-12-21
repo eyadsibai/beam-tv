@@ -134,7 +134,7 @@ FloatingWindow {
   function wakeTv() {
     waking = true
     wakeGiveUp.restart()
-    run(["beam", "tv", "on"])
+    run(svc.beam(["tv", "on"]))
     send("wake")
   }
   // If it isn't up in 40 s (Wake-on-LAN off in the TV's settings, say), stop
@@ -167,10 +167,10 @@ FloatingWindow {
   // (or why it failed). The title is passed as $1, never pasted into the script.
   function takeShot() {
     run(["sh", "-c",
-         'if out=$(beam tv shot 2>&1); then p=$(printf "%s\\n" "$out" | tail -n1); '
+         'if out=$(beam ${2:+-t "$2"} tv shot 2>&1); then p=$(printf "%s\\n" "$out" | tail -n1); '
          + 'wl-copy --type image/png < "$p" 2>/dev/null; notify-send -i "$p" "$1" "$p"; '
          + 'else notify-send -u critical "$1" "$(printf "%s\\n" "$out" | tail -n1)"; fi',
-         "sh", strings.t("remote.shot")])
+         "sh", strings.t("remote.shot"), svc.target])
   }
   function playLink(add) {
     if (!typedIsLink) return
@@ -215,7 +215,7 @@ FloatingWindow {
     ytIndex = 0
     ytFailed = false
     ytStatus = strings.t("remote.yt.searching")
-    restartProc(ytSearch, ["beam", "tv", "ytsearch", "--stdin"], q)
+    restartProc(ytSearch, svc.beam(["tv", "ytsearch", "--stdin"]), q)
     leaveTextBox()
   }
   // Shift+Enter (or the button): the TV's own YouTube app searches, and its results fill
@@ -230,7 +230,7 @@ FloatingWindow {
     ytFailed = false
     ytStatus = strings.t("remote.yt.searchingOnTv")
     ytStatusClear.stop()
-    restartProc(ytTv, ["beam", "youtube", "search", "--on-tv", "--stdin"], q)
+    restartProc(ytTv, svc.beam(["youtube", "search", "--on-tv", "--stdin"]), q)
     leaveTextBox()
   }
   function playYouTube(v) {
@@ -242,7 +242,7 @@ FloatingWindow {
     ytFailed = false
     ytStatus = status
     ytStatusClear.stop()
-    restartProc(ytPlay, ["beam", "tv", "youtube", "--stdin"], video)
+    restartProc(ytPlay, svc.beam(["tv", "youtube", "--stdin"]), video)
   }
   // Start a search or a play afresh. A run still going is stopped and marked stale: what it
   // prints and how it ends are ignored, and the new run starts once it has exited, so a
@@ -411,7 +411,9 @@ FloatingWindow {
   }
 
   function send(line) {
-    if (pipe.running) pipe.write(line + "\n")
+    // While it rebinds to another TV nothing is sent: not to the old one, nor to the new
+    // one before its pipe says it is ready
+    if (pipe.running && !rebinding) pipe.write(line + "\n")
   }
   function key(name) { light(name); send("key " + name) }
   // The on-screen key lights up for a moment when its keyboard key is pressed
@@ -462,14 +464,14 @@ FloatingWindow {
 
   Process {
     id: pipe
-    command: ["beam", "tv", "pipe"]
+    command: win.svc.beam(["tv", "pipe"])
     running: win.visible
     stdinEnabled: true
     stdout: SplitParser {
       onRead: function(line) {
         try {
           let m = JSON.parse(line)
-          if (m.ready) { win.connected = true; win.everConnected = true; win.error = ""; win.padKind = m.pad || "pointer"; win.tvInfo = m.info !== false }
+          if (m.ready) { win.rebinding = false; win.connected = true; win.everConnected = true; win.error = ""; win.padKind = m.pad || "pointer"; win.tvInfo = m.info !== false }
           if (m.power !== undefined) {
             let wasDark = win.tvOff || win.screenOff
             win.power = m.power
@@ -526,6 +528,46 @@ FloatingWindow {
     }
   }
   Timer { id: reconnect; interval: 3000; onTriggered: if (win.visible) pipe.running = true }
+
+  // The app moved to another TV (a switch accepted): close the pipe to the old one, let go
+  // of whatever was held or half-typed for it, and take keys again once the new pipe says
+  // it is ready. The new TV isn't woken: its power stays as it is.
+  property bool rebinding: false
+  Connections {
+    target: win.svc
+    function onRetargeted() { win.rebind() }
+  }
+  function rebind() {
+    rebinding = true
+    reconnect.stop()
+    wakeGiveUp.stop()
+    waking = false
+    wakeDecided = true
+    pendingX = 0
+    pendingY = 0
+    // Nothing held carries over: pointer mode ends, and a press on the pad when the TV
+    // changed isn't a click on the new one when it's let go
+    padOn = false
+    pad.primed = false
+    pad.travelled = 1000
+    lit = ""
+    typeBox.text = ""
+    sentText = ""
+    connected = false
+    everConnected = false
+    power = ""
+    tvKeyboard = false
+    tvGrid = ""
+    gridError = ""
+    gridLeft = 0
+    playing = null
+    paused = false
+    seekPreview = -1
+    keyError = ""
+    error = ""
+    if (pipe.running) { restarting = true; pipe.running = false }
+    else if (visible) pipe.running = true
+  }
 
   Timer {
     id: moveFlush
@@ -643,7 +685,7 @@ FloatingWindow {
               spacing: 0
               Text {
                 textFormat: Text.PlainText
-                text: strings.t("remote.title")
+                text: win.svc.targetLabel || strings.t("remote.windowTitle")
                 color: win.foreground
                 font.family: win.fontFamily
                 font.pixelSize: Style.font.title
@@ -692,7 +734,7 @@ FloatingWindow {
               tooltipText: strings.t("remote.peek")
               foreground: win.foreground
               fontFamily: win.fontFamily
-              onClicked: win.run(["beam", "tv", "peek"])
+              onClicked: win.run(win.svc.beam(["tv", "peek"]))
             }
             ToggleSwitch {
               id: powerSwitch
@@ -722,6 +764,21 @@ FloatingWindow {
               onClicked: win.closeRequested()
             }
           }
+        }
+
+        // ---- asked to move to another TV: until answered, it stays on this one ----
+        SwitchPrompt {
+          visible: !!win.svc.pendingSwitch
+          Layout.fillWidth: true
+          text: win.svc.pendingSwitch ? strings.t("remote.switch.ask").arg(strings.t(win.svc.pendingSwitch.window === "cast" ? "remote.switch.cast" : "remote.switch.remote"))
+            .arg(win.svc.tvLabel(win.svc.pendingSwitch.from)).arg(win.svc.tvLabel(win.svc.pendingSwitch.to)) : ""
+          acceptText: win.svc.pendingSwitch ? strings.t("remote.switch.accept").arg(win.svc.tvLabel(win.svc.pendingSwitch.to)) : ""
+          declineText: win.svc.pendingSwitch ? strings.t("remote.switch.decline").arg(win.svc.tvLabel(win.svc.pendingSwitch.from)) : ""
+          foreground: win.foreground
+          accent: win.accent
+          fontFamily: win.fontFamily
+          onAccepted: win.svc.answerSwitch(win.svc.pendingSwitch.id, true)
+          onDeclined: win.svc.answerSwitch(win.svc.pendingSwitch.id, false)
         }
 
         // ---- Volume: the speaker when one is set up, else the TV's own ----
@@ -1101,7 +1158,7 @@ FloatingWindow {
               bordered: true
               foreground: win.foreground
               fontFamily: win.fontFamily
-              onClicked: win.run(["beam", "tv", "input"])
+              onClicked: win.run(win.svc.beam(["tv", "input"]))
             }
             Item { Layout.fillHeight: true }
           }
