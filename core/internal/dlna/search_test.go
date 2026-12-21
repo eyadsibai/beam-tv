@@ -58,15 +58,10 @@ func TestSearchesShareThePort(t *testing.T) {
 	if _, err := search(ctx, hosts[0], "x", port, map[string]bool{hosts[0]: true}); err != context.Canceled {
 		t.Error(err)
 	}
-	asked := make(chan bool, 1)
-	go func() {
-		b := make([]byte, 2000)
-		_, _, err := tvs[0].ReadFromUDP(b)
-		asked <- err == nil
-	}()
-	time.Sleep(200 * time.Millisecond)
-	tvs[0].Close() // ends that read
-	if <-asked {
+	// What it sent would be here already: a loopback send is delivered as it's made. The port
+	// is held a moment only, as other packages' tests may want 1900 on every address.
+	tvs[0].SetReadDeadline(time.Now().Add(20 * time.Millisecond))
+	if _, _, err := tvs[0].ReadFromUDP(make([]byte, 2000)); err == nil {
 		t.Error("a search that had given up asked the TV")
 	}
 }
