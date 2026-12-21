@@ -72,6 +72,8 @@ func TestLegacySecretsInNamedFieldsAreRefused(t *testing.T) {
 		"BEAM_TV_hockey='cec auto plugin:private_KEY=fixture-value'\n",
 		"BEAM_TV_hockey='cec auto endpoint=http://127.0.0.1/?api-key=fixture-value'\n",
 		"BEAM_LIBRARY_authors='plex http://127.0.0.1/#access_token=fixture-value'\n",
+		"URL_QUERY='?auth=fixture-value'\n",
+		"URL_FRAGMENT='#access_token=fixture-value'\n",
 		"BEAM_LIBRARY_movies='plex http://127.0.0.1/?authorization=fixture-value'\n",
 		"BEAM_LIBRARY_movies='plex http://127.0.0.1/?signature=fixture-value'\n",
 		"BEAM_LIBRARY_movies='plex http://127.0.0.1:32400/?foo=x&token=fixture-value;other=x'\n",

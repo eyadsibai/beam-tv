@@ -66,7 +66,8 @@ func legacySecret(key, value string) bool {
 		return true
 	}
 	for _, word := range strings.Fields(value) {
-		if name, fieldValue, ok := strings.Cut(word, "="); ok && !strings.Contains(name, "://") && !strings.HasPrefix(name, "//") {
+		// Split named fields while leaving URLs and query/fragment strings intact.
+		if name, fieldValue, ok := strings.Cut(word, "="); ok && !strings.Contains(name, "://") && !strings.HasPrefix(name, "//") && !strings.ContainsAny(name, "?#") {
 			if legacySecretName(name) {
 				return true
 			}
@@ -79,7 +80,7 @@ func legacySecret(key, value string) bool {
 			}
 			continue
 		}
-		if u.Host == "" {
+		if u.Host == "" && u.RawQuery == "" && u.Fragment == "" {
 			continue
 		}
 		if u.User != nil {
