@@ -86,7 +86,7 @@ b,strong{font-weight:650}
 .media{padding:11px 0;margin-top:14px;border-block:1px solid var(--line)}
 .thumb{width:64px;height:44px;overflow:hidden;flex:none;border-radius:var(--round)}
 .hero{padding:0;text-align:start;justify-content:flex-start;flex-shrink:1;gap:11px}
-.hero:hover{background:transparent;color:var(--accent)}
+button.hero:hover{background:transparent;color:var(--accent)}
 .hero b,.trim{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .hero b{letter-spacing:-.025em;font-size:14px}
 .meter{margin:16px 0 12px}
@@ -114,6 +114,9 @@ output{font:600 14px var(--mono);color:var(--fg)}
 .transport .play{width:44px;height:44px}
 .transport .icon{width:39px;height:39px;border-radius:50%}
 .transport svg{width:21px;height:21px}
+.transport button:disabled{background:transparent;color:var(--muted);opacity:.45}
+.panel .transport{padding-top:6px}
+.panel .media .hero{width:100%}
 .pill{background:var(--surface);border-radius:26px;padding:3px;gap:0}
 .pill button{flex:1}
 .remote .media{border-bottom:0;padding-bottom:0;min-height:112px}.remote .media .pill{margin-block-start:20px}.rail{height:100%}.rail button:only-child{margin-bottom:auto}
@@ -175,7 +178,7 @@ kbd{font:12px var(--mono);color:var(--muted);padding:5px;background:var(--surfac
 .phone .unit .ring button{min-width:0;min-height:0}
 @media(max-width:1090px){.study:not(.one):not(.two){grid-template-columns:1fr 1fr;max-width:790px;margin:auto}.study:not(.one):not(.two) section:last-child{grid-column:1/-1;width:min(100%,400px);margin:auto}.tools,header{gap:14px}.unit{padding:15px}}
 @media(max-width:745px){.study,.study.two{display:flex;align-items:stretch;flex-direction:column;max-width:400px!important;margin:auto;gap:24px}.try{font-size:13px;margin-top:12px}.try button{display:none}header,main,footer{width:92%;max-width:480px}.tools{padding-block:15px}.brand small{margin-inline-start:3px;padding-inline-start:10px}.segment{font-size:12px;padding:6px 9px}header{padding:14px 0}.controls{order:1;width:100%;justify-content:space-between}.tools .line{flex-wrap:wrap}.deck{min-height:0}.tools select{font-size:12px;min-width:0;flex:1}.tools .line{width:100%}.tools .line small{font-size:12px}.unit{padding:14px}.group{gap:4px}.transport{gap:8px}.pill{gap:0}.target strong{font-size:16px}.brand{font-size:20px}}
-@media(max-width:370px){.segment{padding:5px}.deck{gap:4px;grid-template-columns:40px 1fr 40px}.rail .round{width:36px;height:36px}.unit{padding:11px}.thumb{width:44px}.brand small{font-size:11px}.phone .unit{padding:13px}.phone .transport{gap:3px}.phone .meter button{min-width:30px}}
+@media(max-width:370px){.segment{padding:5px}.deck{gap:4px;grid-template-columns:40px 1fr 40px}.rail .round{width:36px;height:36px}.unit{padding:11px}.thumb{width:44px}.brand small{font-size:11px}.phone .unit{padding:13px}.phone .transport{gap:3px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 <header>
@@ -276,7 +279,7 @@ const devices={
 const samples=['The Last Crossing','Coast to Coast','After Sundown','Into the Pines']
 const times=[3120,1456,2334,1754]
 const platforms={omarchy:'Omarchy',mac:'macOS',linux:'Linux',phone:'Phone'}
-const cases={movie:'Casting · LG + Sonos',switch:'Two rooms · different targets',bed:'Bedroom · standby',dark:'LG · picture off',den:'Samsung · unreachable',desk:'HDMI-CEC · keys only',kitchen:'Speaker only · no TV',studio:'Chromecast · no TV keys',edit:'Typing · connection lost',install:'Install Beam',setup:'No devices yet'}
+const cases={movie:'Casting · LG + Sonos',tv:'TV app · Plex playlist',switch:'Two rooms · different targets',bed:'Bedroom · standby',dark:'LG · picture off',den:'Samsung · unreachable',desk:'HDMI-CEC · keys only',kitchen:'Speaker only · no TV',studio:'Chromecast · no TV keys',edit:'Typing · connection lost',install:'Install Beam',setup:'No devices yet'}
 let ar=false, platform='omarchy', s, modal=''
 const t=(en,arabic)=>ar?arabic:en
 const name=id=>ar?devices[id].ar:devices[id].en
@@ -289,13 +292,16 @@ const media=()=>samples[s.queue[s.index]]
 const state=id=>s.rooms[id]
 const sample=()=>$('#case').value
 function reset(key=sample()){
- const id=({bed:'bed',den:'den',desk:'desk',kitchen:'kitchen',studio:'studio',edit:'bed'})[key]||'living'
- s={rooms:structuredClone(devices),panel:key==='switch'?'bed':id,remote:id,cast:['movie','switch'].includes(key)?'living':'',dest:id,queue:[0,1,2],index:0,paused:false,pos:1312,library:!['movie','switch'].includes(key),lost:key==='edit',first:['install','setup'].includes(key)?key:'',only:key==='kitchen',phoneTab:'remote',open:true}
+ const id=({tv:'bed',bed:'bed',den:'den',desk:'desk',kitchen:'kitchen',studio:'studio',edit:'bed'})[key]||'living'
+ const cast=['movie','switch','tv'].includes(key)?'living':''
+ s={rooms:structuredClone(devices),panel:key==='switch'?'bed':id,remote:id,cast,dest:cast||id,queue:[0,1,2],index:0,paused:false,pos:1312,library:!cast,lost:key==='edit',first:['install','setup'].includes(key)?key:'',only:key==='kitchen',phoneTab:'remote',open:true}
  if(key==='switch'&&['linux','phone'].includes(platform))s.remote='bed'
  s.rooms.bed.off=key==='bed'
  s.rooms.living.blank=key==='dark'
  if(key==='dark')s.rooms.living.app='Plex'
- if(key==='edit')s.rooms.bed.app='Plex'
+ if(key==='edit'||key==='tv')s.rooms.bed.app='Plex'
+ // The TV app and Beam Cast can be playing independently in different rooms.
+ if(key==='tv')s.rooms.bed.playback={queue:[1,3,2],index:1,pos:388,paused:false}
  closeSheet()
  render()
  if(key!=='movie'&&key!=='switch')return feedback(s.first?t('Setup is simulated. No changes will be made.','الإعداد تجريبي ولن يتم إجراء أي تغييرات.'):name(id)+' · '+status(id))
@@ -336,15 +342,45 @@ function meter(id){
  <div class="line" dir="ltr">${ib('mute:'+a,d.muted?'mute':'vol',`${mute} · ${out} (m)`)}
  ${ib('minus:'+a,'minus',`${out} −`)}${step?`<small class="fill" style="text-align:center">HDMI-CEC</small>`:`<input aria-label="${out}" type="range" min="0" max="100" data-vol="${a}" value="${d.vol}" style="--pct:${d.vol}%">`}${ib('plus:'+a,'plus',`${out} +`)}</div></div>`
 }
-function playButton(){
- return ib('toggle',s.paused?'play':'pause',(s.paused?t('Play','تشغيل'):t('Pause','إيقاف مؤقت'))+' · '+name(s.cast),'play')
+function playback(id){
+ const d=state(id)
+ if(!d||d.off||d.waking||d.offline)return null
+ return playing(id)?s:d.playback
+}
+const restartsVideo=(session,step)=>step==='prev'&&session===s&&session.pos>10
+function canSkip(session,step){
+ if(step==='prev')return session.index>0||restartsVideo(session,step)
+ return session.index+1<session.queue.length
+}
+function transport(id,view){
+ const session=playback(id)
+ const title=samples[session.queue[session.index]]
+ const label=action=>action+' · '+name(id)+' · '+title
+ const play=ib('toggle',session.paused?'play':'pause',label(session.paused?t('Play','تشغيل'):t('Pause','إيقاف مؤقت')),'play')
+ const skip=step=>{
+  const restart=restartsVideo(session,step)
+  const action=step==='next'?t('Next','التالي'):restart?t('Restart video','إعادة الفيديو من البداية'):t('Previous','السابق')
+  return btn(step,label(action),icon(step),'icon',canSkip(session,step)?'':'disabled')
+ }
+ const seek=view!=='panel'&&session===s
+ const steps=(view!=='remote'||session!==s)&&(view!=='panel'||session.queue.length>1)
+ const back=seek?ib('rew','rew',t('Back 10s','رجوع ١٠ ثوانٍ')):''
+ const forward=seek?ib('ff','ff',t('Forward 10s','تقديم ١٠ ثوانٍ')):''
+ return `<div class="transport" role="group" aria-label="${label(t('Playback','التشغيل'))}">${steps?skip('prev'):''}${back}${play}${forward}${steps?skip('next'):''}</div>`
 }
 function now(id,remote=false){
- if(!playing(id))return ''
- const label=s.paused?t('Paused','متوقف مؤقتًا'):t('Playing','قيد التشغيل')
- const detail=remote?`${label} · <bdi dir="ltr">${time(s.pos)} / ${time(times[s.queue[s.index]])}</bdi>`:`${label} · ${time(s.pos)}`
- return `<div class="media"><div class="spread">${btn('go:cast',t('Show queue','عرض قائمة البث'),`<span class="thumb">${poster(s.queue[s.index])}</span><span class="fill"><b>${media()}</b><small>${detail}</small></span>`,'hero fill')}${remote?ib('go:cast','list',t('Queue','قائمة البث')):playButton()}</div>
- ${remote?`<div class="transport">${ib('rew','rew',t('Back 10s','رجوع ١٠ ثوانٍ'))}${playButton()}${ib('ff','ff',t('Forward 10s','تقديم ١٠ ثوانٍ'))}</div>`:''}</div>`
+ const session=playback(id)
+ if(!session)return ''
+ const item=session.queue[session.index],cast=session===s
+ const label=session.paused?t('Paused','متوقف مؤقتًا'):t('Playing','قيد التشغيل')
+ const clock=remote?time(session.pos)+' / '+time(times[item]):time(session.pos)
+ const detail=`${cast?'':state(id).app+' · '}${label} · <bdi dir="ltr">${clock}</bdi>`
+ const heading=`<span class="thumb">${poster(item)}</span><span class="fill"><b>${samples[item]}</b><small>${detail}</small></span>`
+ const title=cast?btn('go:cast',t('Show queue','عرض قائمة البث'),heading,'hero fill')
+  :remote?`<div class="line hero fill">${heading}</div>`:btn('go:remote',t('Open Remote','فتح التحكم')+' · '+name(id),heading,'hero fill')
+ const link=remote&&cast?ib('go:cast','list',t('Queue','قائمة البث')):''
+ const view=remote?'remote':'panel'
+ return `<div class="media"><div class="spread">${title}${link}</div>${transport(id,view)}</div>`
 }
 function special(id){
  let d=state(id)
@@ -401,7 +437,7 @@ function player(){
  <div class="spread"><h3 class="trim">${media()}</h3><small>${s.paused?t('Paused','متوقف مؤقتًا'):t('Playing','قيد التشغيل')}</small></div>
  <input class="progress" aria-label="${t('Seek','تغيير الموضع')}" type="range" dir="ltr" value="${s.pos}" max="${dur}" style="--pct:${100*s.pos/dur}%">
  <div class="spread times"><span id="elapsed">${time(s.pos)}</span><span>${time(dur)}</span></div>
- <div class="transport">${ib('prev','prev',t('Previous','السابق'))}${ib('rew','rew',t('Back 10s','رجوع ١٠ ثوانٍ'))}${playButton()}${ib('ff','ff',t('Forward 10s','تقديم ١٠ ثوانٍ'))}${ib('next','next',t('Next','التالي'))}</div>`:`<div class="empty">${icon('cast')}<h3>${t('Choose something to play','اختر مقطعًا للبث')}</h3><p>${t('Pick a video or paste a link.','اختر فيديو أو الصق رابطًا.')}</p></div>`
+ ${transport(id,'cast')}`:`<div class="empty">${icon('cast')}<h3>${t('Choose something to play','اختر مقطعًا للبث')}</h3><p>${t('Pick a video or paste a link.','اختر فيديو أو الصق رابطًا.')}</p></div>`
  const choose=s.library||!active
  const tabs=`<div class="tabline">${active?btn('queue','Queue',`${t('Queue','القائمة')} · ${num(s.queue.length)}`,'',`aria-pressed="${!choose}"`):''}
  ${btn('library','Library',t('Library','المكتبة'),'',`aria-pressed="${choose}"`)}<span class="fill"></span>${ib('link','link',t('Paste link','لصق رابط'))}</div>`
@@ -420,7 +456,7 @@ function render(){
  $('#reset').innerHTML=icon('refresh')
  const attrs=`lang="${ar?'ar':'en'}" dir="${ar?'rtl':'ltr'}"`
  const section=(id,n,a,b,body,after='')=>`<section id="${id}">${cap(n,a,b)}<div ${attrs} class="${id} ${id==='panel'?'':'unit'}" tabindex="-1">${body}</div>${after}</section>`
- const desc=sample()!=='movie'&&sample()!=='switch'?'':`<p class="try"><b>Try switching rooms</b>Choose Bedroom in the panel, then open Remote. The cast stays in the living room.<br>${btn('demo:switch','Try two rooms','Try two rooms '+icon('right'),'outlined')}</p>`
+ const desc=sample()==='tv'?`<p class="try"><b>Try TV playback</b>Pause Plex or skip a title in Bedroom. The cast in Living room keeps playing.</p>`:sample()!=='movie'&&sample()!=='switch'?'':`<p class="try"><b>Try switching rooms</b>Choose Bedroom in the panel, then open Remote. The cast stays in the living room.<br>${btn('demo:switch','Try two rooms','Try two rooms '+icon('right'),'outlined')}</p>`
  const all=!s.first&&!s.only
  const showPanel=!(linux||phone)||!!s.first||s.only
  let html=showPanel?section('panel','01',mac?'Menu bar':linux||phone?'Devices':'Bar panel',mac?'SwiftUI':linux||phone?'Setup':'Omarchy',linux||phone?(s.first?entry():target(s.panel,'panel')+meter(s.panel)):panel(),all?desc:''):''
@@ -538,6 +574,7 @@ function setRoom(id){
  if(!s.cast&&!state(id).cec&&!state(id).speaker)s.dest=id
 }
 function begin(id,index=0){
+ delete state(id).playback
  s.cast=s.dest=id
  s.index=index
  s.paused=false
@@ -548,6 +585,10 @@ function begin(id,index=0){
 function end(){
  s.cast=''
  s.library=true
+}
+function leaveSource(id){
+ delete state(id).playback
+ if(playing(id))end()
 }
 function action(cmd,origin='remote'){
  const [a,b,c]=cmd.split(':')
@@ -588,7 +629,7 @@ function action(cmd,origin='remote'){
   if(d.waking||d.offline||d.castOnly||d.speaker)return
   if(!d.off){
    d.off=true;d.timer=0;d.blank=false;d.display=''
-   if(playing(b))end()
+   leaveSource(b)
   }else{
    d.waking=true;d.off=false
    setTimeout(()=>{if(state(b)===d){d.waking=false;render();feedback(name(b)+' · '+status(b))}},950)
@@ -600,7 +641,7 @@ function action(cmd,origin='remote'){
  case 'display':state(b).display='';msg=t('Display disconnected','تم فصل الشاشة');break
  case 'displayMode':
   state(s.displayTarget).display=({extend:t('Extended','ممتدة'),mirror:t('Mirroring','انعكاس الشاشة'),virtual:t('Virtual monitor','شاشة افتراضية')})[b]
-  if(playing(s.displayTarget)&&b!=='virtual')end()
+  if(b!=='virtual')leaveSource(s.displayTarget)
   msg=name(s.displayTarget)+' · '+state(s.displayTarget).display;break
  case 'cancel':state(b).timer=0;msg=t('Sleep timer canceled','أُلغي مؤقت النوم');break
  case 'mute':case 'minus':case 'plus':{
@@ -610,11 +651,26 @@ function action(cmd,origin='remote'){
   else if(d.vol!==null)d.vol=Math.min(100,Math.max(0,d.vol+(a==='plus'?2:-2)))
   msg=name(b)+' · '+(a==='mute'?(d.muted?t('Muted','مكتوم'):t('Unmuted','الصوت يعمل')):d.vol===null?(a==='plus'?'+':'−'):num(d.vol));break
  }
- case 'toggle':s.paused=!s.paused;msg=name(s.cast)+' · '+(s.paused?t('Paused','متوقف مؤقتًا'):t('Playing','قيد التشغيل'));break
+ case 'toggle':case 'next':case 'prev':{
+  const id=origin==='cast'||(origin==='mobile'&&s.phoneTab==='cast')?s.cast:from
+  const session=playback(id)
+  if(!session)return
+  if(a==='toggle'){
+   session.paused=!session.paused
+  }else{
+   if(!canSkip(session,a))return
+   // Match the caster's Previous command. TV apps handle their own track changes.
+   if(!restartsVideo(session,a)){
+    session.index+=a==='next'?1:-1
+    session.paused=false
+   }
+   session.pos=0
+  }
+  msg=name(id)+' · '+samples[session.queue[session.index]]+' · '+(session.paused?t('Paused','متوقف مؤقتًا'):t('Playing','قيد التشغيل'))
+  break
+ }
  case 'rew':case 'ff':s.pos=Math.min(times[s.queue[s.index]],Math.max(0,s.pos+(a==='rew'?-10:10)));msg=time(s.pos);break
- case 'next':case 'prev':case 'jump':
-  s.index=a==='jump'?+b:Math.min(s.queue.length-1,Math.max(0,s.index+(a==='next'?1:-1)))
-  s.pos=0;s.paused=false;msg=media();break
+ case 'jump':s.index=+b;s.pos=0;s.paused=false;msg=media();break
  case 'queue':s.library=false;break
  case 'library':s.library=true;break
  case 'add':s.queue.push(+b);s.library=false;msg=t('Added to queue','تمت الإضافة إلى القائمة');break
@@ -631,15 +687,19 @@ function action(cmd,origin='remote'){
  case 'send':msg=name(was==='link'?s.dest:s.remote)+' · '+({tv:t('Text sent','تم إرسال النص'),search:t('YouTube search','بحث في يوتيوب'),link:t('Play link requested','طُلب تشغيل الرابط')})[b];break
  case 'scene':
   state(audio(s.remote)).vol=b==='night'?12:24
-  if(b==='film'){if(playing(s.remote))end();state(s.remote).app='Plex'}
+  if(b==='film'){leaveSource(s.remote);state(s.remote).app='Plex'}
   msg=name(s.remote)+' · '+b;break
- case 'app':if(playing(s.remote))end();state(s.remote).app=b;msg=name(s.remote)+' · '+b;break
+ case 'app':leaveSource(s.remote);state(s.remote).app=b;msg=name(s.remote)+' · '+b;break
  case 'refresh':msg=t('Checked ','تم التحقق من ')+name(s.panel);break
  }
  const active=document.activeElement?.dataset?.act,area=document.activeElement?.closest('section')?.id
  render()
  if(jump)focusView(jump)
- else if(active&&area){const control=$(`#${area} [data-act="${CSS.escape(active)}"]`);if(control)control.focus({preventScroll:true})}
+ else if(active&&area){
+  let control=$(`#${area} [data-act="${CSS.escape(active)}"]`)
+  if(control?.disabled&&['next','prev'].includes(active))control=$(`#${area} [data-act="toggle"]`)
+  control?.focus({preventScroll:true})
+ }
  if(msg)feedback(msg)
 }
 document.addEventListener('click',e=>{
@@ -668,6 +728,10 @@ document.addEventListener('change',e=>{if(e.target.matches('.progress')){render(
 document.addEventListener('keydown',e=>{
  if(e.metaKey||e.altKey||e.ctrlKey||dialog.open||s.first||s.only||e.target.matches('input,select'))return
  if(e.target.matches('button')&&['Enter',' '].includes(e.key))return
+ if(e.target.closest('#cast')||(platform==='phone'&&s.phoneTab==='cast'&&e.target.closest('#mobile'))){
+  if(e.key===' '&&s.cast){e.preventDefault();if(!e.repeat)action('toggle','cast')}
+  return
+ }
  const p=e.target.closest('#panel'),id=p?s.panel:s.remote,d=state(id)
  const actions={m:'mute:'+audio(id),'+':'plus:'+audio(id),'=':'plus:'+audio(id),'-':'minus:'+audio(id),p:'power:'+id}
  if(p){
@@ -677,7 +741,7 @@ document.addEventListener('keydown',e=>{
  }else if(!d.speaker&&!d.castOnly&&!d.offline&&!d.off&&!d.waking){
   Object.assign(actions,{ArrowUp:'key:up',ArrowLeft:'key:left',ArrowRight:'key:right',ArrowDown:'key:down',Enter:'key:ok',Backspace:'key:back',h:'key:home','?':'help'})
   if(d.pad)Object.assign(actions,{'/':'type',t:'type',c:'touch'})
-  if(playing(id))actions[' ']='toggle'
+  if(playback(id))actions[' ']='toggle'
  }
  if(actions[e.key]){e.preventDefault();if(!e.repeat||['+','-','=','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.key))action(actions[e.key],p?'panel':'remote')}
 })
