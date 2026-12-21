@@ -71,6 +71,8 @@ Use `beam version` to identify the installed build when reporting a bug. When a 
 
 Use `beam --help` for the short, grouped guide, `beam help all` for every command, `beam help <command>` or `beam <command> --help` for its full options, and `beam help config` for TOML settings. For the selected TV’s own commands use `beam tv --help`; for the screen compatibility command use `tv-screen --help`. Read the relevant help before using an unfamiliar option.
 
+If live typing in the Omarchy remote is paused after a disconnect, have the user check and clear the TV field, copy the draft if needed, then click **Start fresh** after reconnecting. Delivery of the previous edits is uncertain.
+
 ## What each kind of TV can do
 
 - **LG** (`kind: lg`): everything above, plus `beam notify "text"` (a toast on the TV), `screen off|on` (blank the panel, keep the sound; `beam status --json` then says `"on": true, "screen_off": true`, and `beam tv on` turns the screen back on), `shot FILE` (screenshot to a PNG), `open URL` (the TV browser), `youtube search --on-tv` (YouTube's results on the TV's screen).
