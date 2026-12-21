@@ -40,8 +40,9 @@ func TestBroadcastOnEveryKind(t *testing.T) {
 		tvConfig{"lounge", "samsung " + lounge.Host()}, tvConfig{"desk", "cec"}, tvConfig{"den", "lg " + offHost})
 	f.cast("play", f.video("holiday clip.avi", nil, aviProbe()), "--all").
 		Want(0, "", "cast: skipping desk: it's controlled over HDMI-CEC, which can't take a video\n")
+	// den is being woken meanwhile: an LG's renderer is given a minute after its wake
 	tvs := f.groupStates(object{"living": "playing", "bedroom": "playing", "lounge": "playing", "desk": "skipped",
-		"den": "error"})
+		"den": "connecting"})
 	equal(t, []any{tvs["lounge"]["kind"], tvs["lounge"]["via"], tvs["lounge"]["mode"]}, []any{"samsung", "dlna", "stream"})
 	var samsungState struct {
 		DLNA simkit.PlayerState `json:"dlna"`
@@ -75,14 +76,18 @@ func TestBroadcastWakesAnLGThatsOff(t *testing.T) {
 	f := newFixture(t, "living")
 	f.configure(tvConfig{"living", "dlna " + f.tv.Host()}, tvConfig{"den", "lg " + offHost})
 	f.ok("play", f.video("a.mp4", nil, nil), "--all")
-	tvs := f.groupStates(object{"living": "playing", "den": "error"})
-	if m := text(tvs["den"]["message"]); !strings.HasPrefix(m, offHost+" didn't answer DLNA discovery. Is the TV on?") {
-		t.Errorf("den: %q", m)
-	}
 	// beam tv on and wait-tv for that TV, once; a DLNA TV has nothing to wake it
-	if runs := f.beamRuns(); !slices.Equal(runs, []string{"den|tv on", "den|wait-tv 45"}) {
+	want := []string{"den|tv on", "den|wait-tv 45"}
+	f.Until("den to be woken", func() bool { return len(f.beamRuns()) >= len(want) })
+	if runs := f.beamRuns(); !slices.Equal(runs, want) {
 		t.Errorf("beam was run: %q", runs)
 	}
+	// and its renderer waited for, while the other plays
+	tvs := f.groupStates(object{"living": "playing", "den": "connecting"})
+	if m := text(tvs["den"]["message"]); m != "Waking the TV…" {
+		t.Errorf("den: %q", m)
+	}
+	f.ok("stop")
 }
 
 // TestBroadcastToACastDevice: an Android TV whose line has cast= joins over Google Cast, and
