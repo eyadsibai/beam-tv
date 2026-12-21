@@ -194,10 +194,14 @@ func (p *queuePlayer) Status() status {
 	for _, i := range p.items {
 		queue = append(queue, py.NewObject().Set("title", i.Title).Set("src", i.Src).Set("kind", i.Kind).Set("duration", i.Duration))
 	}
+	position := p.at
+	if p.state == "playing" && !p.stand.IsZero() {
+		position = p.where() // watchers are told it as status counts on, a look at a time (#636)
+	}
 	st := status{Host: p.tv.host, TV: p.tv.name, Via: p.tv.via, State: py.NewObject().
 		Set("state", p.state).Set("message", p.message).Set("index", p.index).
 		Set("title", cur.Title).Set("src", cur.Src).Set("kind", cur.Kind).
-		Set("position", int(p.at)).Set("duration", int(p.length)).
+		Set("position", int(position)).Set("duration", int(p.length)).
 		Set("mode", p.mode).Set("subtitles", p.subs).Set("resumed_from", p.resumed).
 		Set("via", p.tv.via).Set("queue", queue)}
 	if p.state == "playing" && !p.runsFrom.IsZero() {
@@ -226,13 +230,13 @@ func (p *queuePlayer) runsUpTo() time.Duration {
 }
 
 // standing is whether status still counts on from the LG's first PLAYING after the load (stand):
-// while it says PLAYING with its clock at 0:00, up to standsFor. Once its clock moves, or it says
-// otherwise, or that's past, it goes by the TV's clock again.
+// while it says PLAYING with its clock at 0:00, or not saying where it is, up to standsFor. Once
+// its clock moves, or it says otherwise, or that's past, it goes by the TV's clock again.
 func (p *queuePlayer) standing(l looked, at float64, known bool, now time.Time) bool {
 	if p.stand.IsZero() {
 		return false
 	}
-	if l.state != "PLAYING" || !known || at >= 1 || p.stuck || now.Sub(p.stand) > standsFor {
+	if l.state != "PLAYING" || known && at >= 1 || p.stuck || now.Sub(p.stand) > standsFor {
 		p.stand = time.Time{}
 		return false
 	}

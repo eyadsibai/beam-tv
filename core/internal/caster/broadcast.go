@@ -1073,9 +1073,10 @@ func (m *member) look() {
 		var estimate time.Duration
 		var fetched Fetch
 		var stalled bool
-		// while its clock stands at 0:00 after the load, as it plays, it counts on from its first
-		// PLAYING; once that moves, or it says otherwise, or that's past, it goes by the TV's again
-		standing := !m.stand.IsZero() && l.state == "PLAYING" && known && at < 1 && !m.stuck && now.Sub(m.stand) <= standsFor
+		// while its clock stands at 0:00 after the load (or it doesn't say where it is), as it
+		// plays, it counts on from its PLAYING; once that moves, or it says otherwise, or that's
+		// past, it goes by the TV's again
+		standing := !m.stand.IsZero() && l.state == "PLAYING" && (!known || at < 1) && !m.stuck && now.Sub(m.stand) <= standsFor
 		if known && !m.stuck {
 			m.clock.observe(at, now)
 			if l.state == "PLAYING" && m.state == "playing" && m.mode == "stream" && !standing { // (a stand counts on by itself)

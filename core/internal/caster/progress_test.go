@@ -332,7 +332,7 @@ func TestNavigationGoesFromWhereStatusSays(t *testing.T) {
 // goes from there, and a pause stands where status said, though the TV says 0:00 as it's paused,
 // and goes on from there.
 func TestAnLGsStandingClockAfterALoadRunsOn(t *testing.T) {
-	for _, tc := range []string{"its clock moves", "its clock stands too long", "a seek", "a pause", "a look with no answer"} {
+	for _, tc := range []string{"its clock moves", "its clock stands too long", "a seek", "a pause", "a look with no answer", "a look that doesn't say where"} {
 		t.Run(tc, func(t *testing.T) {
 			k := newTable(t)
 			k.finder.kind = func(string) string { return "lg" }
@@ -358,6 +358,7 @@ func TestAnLGsStandingClockAfterALoadRunsOn(t *testing.T) {
 				if tc == "a look with no answer" {
 					tv.say.state = map[bool]string{true: "?", false: "PLAYING"}[s == 5]
 				}
+				tv.unknown = tc == "a look that doesn't say where" && s == 5 // PLAYING, its position not read
 				k.after(time.Second)
 				switch {
 				case s < 2:
@@ -408,7 +409,7 @@ func TestAnLGsStandingClockAfterALoadRunsOn(t *testing.T) {
 				if got := position(); k.state != "playing" || got != want {
 					t.Errorf("%g s after the TV first said PLAYING, at 0:00 (%g): %s at %g, want %g", s, tv.at, k.state, got, want)
 				}
-				if tc == "a look with no answer" && s == 6 {
+				if (tc == "a look with no answer" || tc == "a look that doesn't say where") && s == 6 {
 					return
 				}
 			}
@@ -596,5 +597,23 @@ func TestAPauseInAStandGoesByTheTVOnceItCatchesUp(t *testing.T) {
 func TestNoStateIsntLoading(t *testing.T) {
 	if loading("") {
 		t.Error(`"" counts as loading`)
+	}
+}
+
+// Watchers are told where it is as status counts on in a stand, once a look, not the TV's 0:00;
+// a client's status still counts on from the stand's start between looks (#636).
+func TestAStandIsPublishedAsItCounts(t *testing.T) {
+	k := newTable(t)
+	standIn(t, k)
+	k.after(time.Second) // it first says PLAYING: 0 s
+	for range 5 {
+		k.after(time.Second)
+	}
+	st := k.Status()
+	if got := number(st.State.Get("position")); got != 3 {
+		t.Errorf("5 s after the TV first said PLAYING, at 0:00: watchers are told %g, want 3", got)
+	}
+	if got := number(st.as(k.clock.Add(1500 * time.Millisecond)).Get("position")); got != 4 {
+		t.Errorf("1.5 s later, a client is told %g, want 4", got)
 	}
 }

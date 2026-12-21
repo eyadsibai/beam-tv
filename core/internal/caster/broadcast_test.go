@@ -54,6 +54,7 @@ type couch struct {
 	lg        bool      // it says TRANSITIONING for a look before it plays, as an LG does (#629)
 	loading   bool      // and is about to
 	looks     int       // it has been looked at so often
+	unknown   bool      // it doesn't say where it is
 }
 
 func (c *couch) tell(what string, change func()) {
@@ -108,9 +109,9 @@ func (c *couch) look() (l looked) {
 	})
 	return l
 }
-func (c *couch) place() (at float64, _ bool, _ float64) {
-	c.w.put(func() { at = c.at })
-	return at, true, 600
+func (c *couch) place() (at float64, known bool, _ float64) {
+	c.w.put(func() { at, known = c.at, !c.unknown })
+	return at, known, 600
 }
 func (c *couch) answers(context.Context) bool { return true }
 func (c *couch) close()                       {}
@@ -1659,5 +1660,21 @@ func TestABroadcastLGPausedInAStandGoesByTheTV(t *testing.T) {
 				t.Errorf("the TV at 2: %s at %d, want %s at 2", state, got, want)
 			}
 		})
+	}
+}
+
+// A broadcast LG's stand goes on through a look that says PLAYING but not where it is (#636).
+func TestABroadcastLGsStandGoesOnThroughAnUnknownPosition(t *testing.T) {
+	w := wallStand(t) // status at 5, past the load's grace
+	w.pass(time.Second)
+	w.lookedAt("a")
+	w.put(func() { w.tvs["a"].unknown = true })
+	w.pass(time.Second)
+	w.lookedAt("a")
+	w.put(func() { w.tvs["a"].unknown = false })
+	w.pass(time.Second)
+	w.lookedAt("a")
+	if got := w.place("a"); got != 8 {
+		t.Errorf("a look that didn't say where it was ended its stand: at %d, want 8", got)
 	}
 }
