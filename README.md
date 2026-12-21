@@ -48,6 +48,8 @@ beam status    # check its power, app and volume
 
 If setup missed your TV, try its address directly with `beam setup <TV IP>`. Run `beam version` to identify your installed build, `beam doctor` to check your setup or [`beam logs`](docs/using-beam.md#the-log) to see what failed.
 
+Use `beam` in scripts and managed links; the former `beam-core` compatibility name was retired in v0.12.0.
+
 Run `beam --help` (or just `beam`) for a short guide grouped by task. Use `beam help cast` or `beam cast --help` for one command’s options, `beam help all` for every command, and `beam help config` for the TOML settings.
 
 ### Movie night in four lines

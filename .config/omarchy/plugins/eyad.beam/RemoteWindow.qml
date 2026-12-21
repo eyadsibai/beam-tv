@@ -388,7 +388,7 @@ FloatingWindow {
     property bool stale: false
     property var next: null
     property string input: ""
-    property string outcome: ""   // its last line says how it went (beam-core's ytShown, ytLeft, ytUnsure)
+    property string outcome: ""   // its last line says how it went (beam's ytShown, ytLeft, ytUnsure)
     // The input, then the end of stdin
     onStarted: { outcome = ""; write(input + "\n"); stdinEnabled = false }
     stdout: SplitParser {

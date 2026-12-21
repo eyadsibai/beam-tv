@@ -33,7 +33,7 @@ func sleepHome(t *testing.T, conf string) (home string, run func(args ...string)
 		}
 	}
 	t.Setenv("PATH", bin)
-	sleeptimer.Self = []string{filepath.Join(bin, "no-beam-core")} // none is needed: systemd answers
+	sleeptimer.Self = []string{filepath.Join(bin, "no-beam")} // none is needed: systemd answers
 	t.Cleanup(func() { sleeptimer.Self = nil })
 	return home, func(args ...string) (int, string, string) {
 		var out, errs bytes.Buffer

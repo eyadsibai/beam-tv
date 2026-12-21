@@ -73,7 +73,7 @@ Keep the upstream license, grammar and Go source unchanged.
 
 To add a TV or speaker driver, start from [core/DRIVERS.md](core/DRIVERS.md): the interfaces, the wording table, the contract tests and the rules that keep tests off real devices.
 
-`install.sh` builds `.local/bin/beam` from `core/cmd/beam`. `beam-core`, `cast`, `dlna` and `tv-screen` are relative compatibility links. Rebuild a source checkout after pulling. The Go contract and package smoke tests exercise the actual binary.
+`install.sh` builds `.local/bin/beam` from `core/cmd/beam`. `cast`, `dlna` and `tv-screen` are relative links. Rebuild a source checkout after pulling. The Go contract and package smoke tests exercise the actual binary.
 
 ## Tests
 

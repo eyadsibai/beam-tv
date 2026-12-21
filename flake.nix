@@ -28,7 +28,6 @@
           env.CGO_ENABLED = "0";
           # The tests' simulated TVs (core/cmd/*-sim): built and tested, not shipped
           postInstall = ''
-            ln -s beam $out/bin/beam-core
             rm $out/bin/*-sim $out/bin/contract-shards
           '';
           # The Go tests replay frozen compatibility fixtures and run the native contracts.
@@ -126,7 +125,7 @@
             mkdir -p $lib/bin
             ln -s ${beam-core}/bin/beam $lib/bin/beam
             tools="beam cast dlna${lib.optionalString stdenvNoCC.hostPlatform.isLinux " tv-screen"}"
-            for t in beam-core $tools; do
+            for t in $tools; do
               [ "$t" = beam ] || ln -s beam $lib/bin/$t
               makeWrapper "$lib/bin/$t" "$out/bin/$t" \
                 --prefix PATH : $out/bin:${lib.makeBinPath [ ffmpeg-headless ]} \

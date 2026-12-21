@@ -129,7 +129,9 @@ jobs:
           HOME=$home ./install.sh
           test -L "$home/.local/bin/cast"
           test ! -e "$home/.local/share/beam"
-          for t in beam-core cast dlna; do
+          test ! -e "$home/.local/bin/beam-core"
+          test ! -L "$home/.local/bin/beam-core"
+          for t in cast dlna; do
             test -L "$home/.local/bin/$t"
             test -x "$home/.local/bin/$t"
           done
@@ -600,17 +602,17 @@ jobs:
           # Read all output so a successful producer cannot get SIGPIPE from grep.
           ./result/bin/beam help | grep -F 'beam help <command>' >/dev/null
           ./result/bin/cast --help | grep -F 'cast play' >/dev/null
-          ./result/bin/beam-core dlna --help | grep -F 'dlna seek' >/dev/null
           ./result/bin/dlna --help | grep -F 'dlna seek' >/dev/null
-          ./result/bin/beam-core beam --help | grep -F 'beam help <command>' >/dev/null
           ./result/bin/tv-screen --help
-          test "$(readlink ./result/lib/beam-tv/bin/beam-core)" = beam
+          test ! -e ./result/bin/beam-core
+          test ! -L ./result/bin/beam-core
+          test ! -e ./result/lib/beam-tv/bin/beam-core
+          test ! -L ./result/lib/beam-tv/bin/beam-core
           test "$(readlink ./result/lib/beam-tv/bin/cast)" = beam
           test "$(readlink ./result/lib/beam-tv/bin/dlna)" = beam
           test "$(readlink ./result/lib/beam-tv/bin/tv-screen)" = beam
           ./result/bin/beam --complete tvs
           ./result/bin/beam --complete speakers
-          if ./result/bin/beam-core --api; then exit 1; fi
           # The binary wrappers supply FFmpeg, and an optional extractor can be
           # found on the user's PATH. No interpreter is needed by these commands.
           home=$(mktemp -d)
@@ -843,7 +845,9 @@ jobs:
           HOME=$home ./install.sh
           test -L "$home/.local/bin/beam"
           test ! -e "$home/.local/share/beam"
-          for t in beam-core cast dlna; do
+          test ! -e "$home/.local/bin/beam-core"
+          test ! -L "$home/.local/bin/beam-core"
+          for t in cast dlna; do
             test -L "$home/.local/bin/$t"
             test -x "$home/.local/bin/$t"
           done

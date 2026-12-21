@@ -25,7 +25,7 @@ var tools = []string{"awk", "bash", "cat", "chmod", "cmp", "column", "comm", "cp
 	"find", "grep", "head", "jq", "ln", "ls", "mkdir", "mktemp", "mv", "readlink", "rm", "rmdir", "sed", "seq", "sh",
 	"sleep", "sort", "stat", "tail", "timeout", "touch", "tr", "uname", "uniq", "wc"}
 
-// gone are Beam's tools that beam-core replaced: a test in which anything runs one fails.
+// gone are Beam's tools that beam replaced: a test in which anything runs one fails.
 var gone = []string{"androidtv", "cectv", "lgtv", "samsungtv"}
 
 // Home is a scratch home with beam installed in it, for one test. Nothing of yours is in
@@ -76,7 +76,7 @@ func New(t testing.TB) *Home {
 	t.Cleanup(h.check)
 
 	h.must(installBeam(beam, h.Path("install/bin/beam")))
-	for _, name := range []string{"beam", "beam-core", "cast", "dlna", "tv-screen"} {
+	for _, name := range []string{"beam", "cast", "dlna", "tv-screen"} {
 		if name != "beam" {
 			h.must(os.Symlink("beam", h.Path("install/bin", name)))
 		}
