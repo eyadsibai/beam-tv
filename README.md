@@ -307,12 +307,20 @@ The [Windows tray preview](docs/design/remote-controls.md#windows-tray-preview) 
 
 For a bug report, run `beam version` to identify the build, `beam doctor` to check setup and `beam logs` to see what failed.
 
+## Privacy
+
+No Beam account, cloud relay or analytics. Beam connects directly to your TVs and speakers. YouTube searches, video IDs, thumbnails and playback session requests go to YouTube. Web video links are resolved and fetched from their sites using yt-dlp and FFmpeg. A configured Jellyfin or Plex server receives library requests and its token. LG Developer Mode status and renewal send the session token to LG. Installation and updates contact the relevant software repositories, and TV apps can contact their own services. See [security notes](docs/configuration.md#security-notes).
+
 ## Contributing
 
 [Report a TV model](https://github.com/eyadsibai/beam-tv/issues/new?template=tv_report.yml), [share a keyboard layout](https://github.com/eyadsibai/beam-tv/issues/new?template=grid_layout.yml) or [test on a real TV](docs/testing-on-a-real-tv.md). Reports of both working and failing setups help.
+
+See [contributor jobs](CONTRIBUTING.md#contributor-jobs) for open issues suitable for new contributors. Please comment before starting.
 
 Before opening a PR, run `gofmt -l core`, then `go vet ./...` and `GOOS=darwin go vet ./...` from `core/`. Follow the [contributor guide](CONTRIBUTING.md) for isolated tests and documentation updates. For changes to the controls, check the [v0.12 acceptance criteria](docs/design/remote-controls.md#acceptance-checks).
 
 ## License
 
 Beam is free and open source under the [MIT license](LICENSE).
+
+Beam is independent and not affiliated with, sponsored or endorsed by the makers of the TVs and speakers it supports.

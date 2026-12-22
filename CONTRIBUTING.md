@@ -8,6 +8,16 @@ A change to how the website, the logo or the README looks follows [the design sy
 
 For changes to the panel, Remote or Cast, start with the [approved v0.12 design](docs/design/remote-controls.md). Link the relevant [action](docs/design/remote-controls.md#what-goes-where) in your PR and show which device received the command. For layout changes, include English and Arabic views. Keep the [interactive example](site/remote-study.html) and the brief in sync when a design decision changes.
 
+## Contributor jobs
+
+Find open work under [good first issue](https://github.com/eyadsibai/beam-tv/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22) and [help wanted](https://github.com/eyadsibai/beam-tv/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22help%20wanted%22). Please comment before starting so someone else does not take the same work. Check the current issue status and prerequisites first.
+
+| Area | Difficulty | Open issue |
+| --- | --- | --- |
+| Community documentation | Small, good first issue | [#678 — Security policy and code of conduct](https://github.com/eyadsibai/beam-tv/issues/678). The maintainer handles repository settings. |
+| Remote controls | Small, help wanted | [#189 — Held keys](https://github.com/eyadsibai/beam-tv/issues/189). Follow the approved design and coordinate Linux app work with #168. |
+| Remote controls | Medium, help wanted | [#264 — Controls for the current source](https://github.com/eyadsibai/beam-tv/issues/264). Follows the remote redesign and #189. |
+
 ## How Beam is put together
 
 The single Go executable `beam` handles every TV, speaker, caster and screen command. Compatibility names also work as links to the same executable and list their commands with `--help`:
