@@ -142,3 +142,52 @@ func TestLGCastStatusFollowsTheNewVideoAfterAQueueMove(t *testing.T) {
 		}
 	}
 }
+
+// An LG's renderer taken elsewhere as it plays answers as a real one's did (lg.RealLoad, #645):
+// it plays on from there, its clock going on 1.5 s after the seek. After prev starts a video over
+// (as it's over 10 s in), and after a seek to 0:20, cast status goes on from there, though the
+// caster doesn't believe the TV for 4 s: read each quarter second for 8 s, it's never ahead of
+// the time since the seek, never more than 1.5 s from the TV's own clock, never steps back more
+// than 1 s, and never stands for more than 1.5 s.
+func TestLGCastStatusGoesOnAfterASeek(t *testing.T) {
+	f := bareFixture(t)
+	sim, err := lg.Start(lg.Options{Host: contract.Loopback(t, lg.Ports...), DLNA: true, LoadTransition: lg.RealLoad()})
+	must(t, err)
+	t.Cleanup(func() { must(t, sim.Close()) })
+	f.configure(tvConfig{"living", "lg", sim.Host()})
+	t.Cleanup(f.end)
+	f.ok("play", f.video("a.mp4", nil, nil))
+	f.untilFor(45*time.Second, object{"state": "playing", "position": func(v any) bool { return num(v) >= 11 }})
+	for _, move := range []struct {
+		cmd []string
+		to  float64
+	}{{[]string{"prev"}, 0}, {[]string{"seek", "20"}, 20}} {
+		what := strings.Join(move.cmd, " ")
+		f.ok(move.cmd...)
+		began := time.Now()
+		var read, off []string
+		last, same := -1.0, 0
+		for quarter := 1; quarter <= 32; quarter++ {
+			time.Sleep(time.Until(began.Add(time.Duration(quarter) * time.Second / 4)))
+			st := obj(f.ask(object{"cmd": "status"})["state"])
+			played, elapsed := float64(sim.Played()), time.Since(began).Seconds()
+			at := float64(num(st["position"]))
+			line := fmt.Sprintf("%v at %.2fs (the TV: %v)", st["position"], elapsed, played)
+			read = append(read, line)
+			if at == last {
+				same++
+			} else {
+				same = 0
+			}
+			if st["state"] != "playing" || num(st["index"]) != 0 || at > move.to+elapsed+0.5 || math.Abs(at-played) > 1.5 ||
+				last >= 0 && at < last-1 || same >= 6 {
+				off = append(off, line)
+			}
+			last = at
+		}
+		t.Logf("after %s: it read %s", what, strings.Join(read, ", "))
+		if len(off) > 0 {
+			t.Errorf("after %s, cast status didn't go on from %g: %s (it read %s)", what, move.to, strings.Join(off, "; "), strings.Join(read, ", "))
+		}
+	}
+}

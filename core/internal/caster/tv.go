@@ -77,6 +77,29 @@ const stillPlaying = 2 * time.Second
 // where it is, as for a TV that buffers.
 const standsFor = 8 * time.Second
 
+// seekRunsFor is how far status counts on from where a playing TV was taken, or from where a
+// resume went on, while graceSeek has the caster not believe what the TV says (#645): the grace,
+// and a look slow to answer after it. Before, status stood there for the whole grace while the TV
+// played on.
+const seekRunsFor = graceSeek + 2*time.Second
+
+// seekLag is how long after a TV takes a seek status counts on from (#645). After prev started a
+// video over on the real LG (a seek to 0:00), its clock read where it was taken plus the time
+// since about 1.5 s after it took the seek (1.3-1.9 s in a second capture). Counted from half a
+// second after, status is 1 s ahead of what the TV says in whole seconds when it goes over to
+// the TV's clock after graceSeek (counted from the seek, 2 s at times), and it stands at the
+// target for no more than about 1 s at first. What the LG said during the grace isn't known, as the caster didn't read it then.
+// The DLNA, Samsung and Cast simulators go on at once, and no capture shows another TV lag: for
+// them, none. A resume has no lag on any of them: the real LG (2026-12-22, 3 rounds) said
+// TRANSITIONING at the paused second about 0.4 s after cast resume, then PLAYING a second on
+// about 0.9 s after it, and on each second after that.
+func seekLag(lg bool) time.Duration {
+	if lg {
+		return 500 * time.Millisecond
+	}
+	return 0
+}
+
 // news is whether a TV that says PLAYING while it starts, since seconds after the load, is
 // playing the new video; at and known are where it says it is, for a PLAYING. Just after a
 // load an LG's DLNA renderer still says PLAYING for a moment, at 0:00, for the video before,
