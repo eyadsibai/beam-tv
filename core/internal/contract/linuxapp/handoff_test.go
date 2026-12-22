@@ -264,6 +264,48 @@ func TestHandoffBarShortcutClosesLastRemote(t *testing.T) {
 	}
 }
 
+func TestHandoffUnnamedToggleCancelsHeldRemoteQuestion(t *testing.T) {
+	s, beam := newHandoff(t, false)
+	s.onDen(beam)
+	s.wantBeam(beam, []string{"-t", "den", "cast", "--window"}, 0, "the caster is controlling den\n", "")
+	s.waitFor("both windows", func(state appState) bool { return slices.Equal(state.Windows, []string{"remote", "cast"}) })
+	requireCalls(t, s, "beam -t =den tv pipe", "beam -t =den apps --json")
+	args := []string{"remote", "--window", "--toggle"}
+	s.wantBeam(beam, args, 0, "", "")
+	s.waitFor("only cast remains", func(state appState) bool { return slices.Equal(state.Windows, []string{"cast"}) })
+	mark := len(s.calls())
+	s.wantBeam(beam, []string{"-t", "bedroom", "remote", "--window"}, 0, askBedroom, "")
+	question := s.waitFor("held question", func(state appState) bool { return state.Pending == "bedroom" && state.Prompts.Remote })
+	s.wantBeam(beam, args, 0, "", "")
+	state := s.waitFor("only cast remains", func(state appState) bool { return slices.Equal(state.Windows, []string{"cast"}) })
+	if state.Pending != "" || state.Requests[question.PendingID] != "superseded" {
+		t.Fatalf("untargeted shortcut closed remote window but left its question actionable: pending=%q outcome=%q", state.Pending, state.Requests[question.PendingID])
+	}
+	if out, err := s.ipc("answer", question.PendingID, "true"); err != nil || out != "none" {
+		t.Errorf("closed question was still accepted: %q (%v)", out, err)
+	}
+	for _, line := range s.callsSince(mark) {
+		if strings.Contains(line, "-t =bedroom") || strings.Contains(line, "tv pipe") || strings.Contains(line, "apps --json") || strings.Contains(line, "tv on") {
+			t.Errorf("untargeted closing started a remote operation: %q", line)
+		}
+	}
+	s.wantBeam(beam, args, 0, "", "")
+	s.waitFor("remote reopened on den", func(state appState) bool { return state.Connected && state.Target == "den" && state.Pending == "" })
+	s.pressReaches("RIGHT", "den", "bedroom")
+	// A question asked by the caster belongs to that window and must survive
+	// closing the remote, so it can still be answered there.
+	s.wantBeam(beam, []string{"-t", "bedroom", "cast", "--window"}, 0, "the caster asks whether to switch from den to bedroom; it stays on den until you accept\n", "")
+	question = s.waitFor("caster question", func(state appState) bool { return state.Pending == "bedroom" && state.Prompts.Cast })
+	s.wantBeam(beam, args, 0, "", "")
+	state = s.waitFor("cast with its own question", func(state appState) bool { return slices.Equal(state.Windows, []string{"cast"}) })
+	if state.PendingID != question.PendingID || state.Requests[question.PendingID] != "prompt" {
+		t.Fatalf("closing remote discarded caster question: %#v", state)
+	}
+	if out, err := s.ipc("answer", question.PendingID, "false"); err != nil || out != "declined" {
+		t.Errorf("caster question could not be declined: %q (%v)", out, err)
+	}
+}
+
 func TestHandoffDeclineKeepsTheTV(t *testing.T) {
 	s, beam := newHandoff(t, false)
 	s.onDen(beam)

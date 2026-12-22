@@ -80,7 +80,7 @@ Bind the remote to a key in `~/.config/hypr/bindings.lua` (it needs no widget on
 o.bind("SUPER + SHIFT + R", "TV remote", "beam remote --window --toggle")
 ```
 
-The shortcut above always toggles the Remote without switching a running app to another TV. The widget’s `omarchy-shell eyad.beam remote` shortcut also closes an open Remote, even if the panel has selected another TV. If the Remote is closed, the widget opens it for the selected TV, asking before switching a running app.
+The shortcut above always toggles the Remote without switching a running app to another TV. The widget’s `omarchy-shell eyad.beam remote` shortcut also closes an open Remote, even if the panel has selected another TV. Closing the Remote with either shortcut also dismisses a pending TV-switch question raised by that window. If the Remote is closed, the widget opens it for the selected TV, asking before switching a running app.
 
 Anything the widget does can be bound the same way, with `omarchy-shell eyad.beam <command>`:
 

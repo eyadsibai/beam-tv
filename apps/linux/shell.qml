@@ -105,13 +105,19 @@ ShellRoot {
     }
   }
 
+  function hide(window) {
+    // Leave a held Remote held during unloading, then cancel its question.
+    if (window === "cast") casterOpen = false
+    else remoteOpen = false
+    if (media.pendingSwitch && media.pendingSwitch.window === window) media.dropSwitch()
+  }
+
   // qs -p <this folder> ipc call beam <function> [remote|cast]
   IpcHandler {
     target: "beam"
     function open(window: string): void { app.show(window) }
     function toggle(window: string): void {
-      if (window === "cast") app.casterOpen = !app.casterOpen
-      else if (app.remoteOpen) app.remoteOpen = false
+      if (window === "cast" ? app.casterOpen : app.remoteOpen) app.hide(window)
       else app.show(window)
     }
     function close(): void { app.remoteOpen = false; app.casterOpen = false }
@@ -138,10 +144,8 @@ ShellRoot {
       // A toggle closes the open window before considering a different target.
       // Do not leave a question from that window behind (or accept a TV switch).
       if (r.toggle === true && wasOpen) {
-        if (window === "cast") app.casterOpen = false
-        else app.remoteOpen = false
-        if ((device !== "" && device === media.target) || (media.pendingSwitch && media.pendingSwitch.window === window))
-          media.dropSwitch()
+        app.hide(window)
+        if (device !== "" && device === media.target) media.dropSwitch()
         return reply("closed")
       }
       if (device !== "" && device !== media.target && media.target !== "") {
