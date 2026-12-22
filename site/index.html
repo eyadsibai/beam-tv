@@ -298,11 +298,13 @@ host = "&lt;ip&gt;"</pre><p><code>beam setup</code> writes the file. Pairing key
      <button data-show="get-brew" aria-pressed="true">macOS</button><button data-show="get-aur">Arch / Omarchy</button><button data-show="get-nix">Nix</button><button data-show="get-src">Source</button>
     </div>
     <article id="get-brew">
-     <div class="code"><div class="code-top"><span>Homebrew · macOS 13+</span><button class="copy" data-copy="in-brew" hidden>Copy</button></div>
-<pre id="in-brew">brew install eyadsibai/tap/beam-tv
-brew install --cask eyadsibai/tap/beam
-beam setup</pre></div>
-     <p>The first command installs the CLI. The second adds the menu-bar app. Allow incoming connections when prompted so the TV can fetch your video.</p>
+     <p>Choose one Homebrew install on macOS 13 or later.</p>
+     <div class="code"><div class="code-top"><span>Menu-bar app and commands</span><button class="copy" data-copy="in-brew-app" hidden>Copy</button></div>
+<pre id="in-brew-app">brew install --cask eyadsibai/tap/beam</pre></div>
+     <p>Or install only the commands.</p>
+     <div class="code"><div class="code-top"><span>Commands only</span><button class="copy" data-copy="in-brew-cli" hidden>Copy</button></div>
+<pre id="in-brew-cli">brew install eyadsibai/tap/beam-tv</pre></div>
+     <p>Run <code>beam setup</code> after installing. Allow incoming connections when prompted so the TV can fetch your video.</p>
     </article>
     <article id="get-aur">
      <div class="code"><div class="code-top"><span>Arch Linux · AUR</span><button class="copy" data-copy="in-aur" hidden>Copy</button></div>
