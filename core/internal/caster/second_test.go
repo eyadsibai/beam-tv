@@ -46,9 +46,9 @@ func into(t *testing.T, kind string, fraction float64, apart time.Duration) (k *
 	return k, tv, at, to
 }
 
-// Paused, by beam or on the TV's own remote, status stands: not back from where it was, and not
-// on once the grace is over and the TV's second is known. It's within a second of the TV's, and
-// what's kept to resume from is the TV's own.
+// Paused, by beam or on the TV's own remote, status doesn't go back from where it was. Once the
+// TV itself says it's paused, a look later, its second is final: status goes to it if that's one
+// ahead, and then stands, not moving as the grace ends. What's kept to resume from is the TV's own.
 func TestAPausedStatusStands(t *testing.T) {
 	for _, kind := range []string{"lg", "dlna"} {
 		for _, remote := range []bool{false, true} {
@@ -76,13 +76,21 @@ func TestAPausedStatusStands(t *testing.T) {
 						if k.state != "paused" || paused < was || paused > was+1 {
 							t.Fatalf("%s at %d, from %d", k.state, paused, was)
 						}
+						if !remote {
+							to(1100*time.Millisecond, false) // the first look that finds it paused
+							if got := k.shows(); got != max(paused, int(tv.at)) {
+								t.Fatalf("paused at %d, and the TV says at %g: at %d", paused, tv.at, got)
+							} else {
+								paused = got
+							}
+						}
 						for range 40 {
 							to(250*time.Millisecond, false)
 							if got := k.shows(); got != paused {
 								t.Fatalf("paused at %d, then at %d; the TV at %g", paused, got, tv.at)
 							}
 						}
-						if off := float64(paused) - tv.at; math.Abs(off) > 1 {
+						if off := float64(paused) - tv.at; off < 0 || off > 1 {
 							t.Errorf("paused at %d, the TV at %g", paused, tv.at)
 						}
 						if k.sure() != tv.at {
@@ -194,21 +202,269 @@ func TestStatusComesCloserToTheTVAsItPlays(t *testing.T) {
 	}
 }
 
-// Paused, status can be a second behind the TV; resumed, it goes on from where the TV said.
-func TestAResumeGoesOnFromTheTVsSecond(t *testing.T) {
-	k, tv, _, to := into(t, "dlna", 0.9, time.Second)
-	to(5*time.Second, true)
-	k.do("pause", nil)
-	tv.say.state = "PAUSED_PLAYBACK"
-	tv.at++ // it took a moment to
-	paused := k.shows()
-	k.after(graceSeek + time.Second)
-	if got := k.shows(); got != paused || k.sure() != float64(paused+1) {
-		t.Fatalf("paused at %d: then at %d, the TV at %g", paused, got, k.sure())
+// asOne is one TV in the queue or in a broadcast, paused as status has it at 105, just looked at.
+var asOne = []struct {
+	name string
+	at   func(*testing.T, bool) followed
+}{{"queue", playerAt}, {"broadcast", memberAt}}
+
+// The TV's word after a pause, look by look within the grace and then after it, and where status
+// goes by it. It moves once at most, to a second ahead; never back; and to anywhere further off
+// only once the grace is over (#666).
+func TestAPauseSettlesOnTheTVsWord(t *testing.T) {
+	type said struct {
+		state string
+		at    float64 // from where status is as it's paused
+		want  float64 // and where status is then
 	}
-	k.do("resume", nil)
-	if got := k.shows(); got != paused+1 {
-		t.Errorf("resumed at %d, the TV at %d", got, paused+1)
+	const paused, playing = "PAUSED_PLAYBACK", "PLAYING"
+	for _, tc := range []struct {
+		name string
+		in   []said // a look each, a second apart; the 4th is the last in the grace
+		kept float64
+	}{
+		{"the same second", []said{{paused, 0, 0}, {paused, 0, 0}, {paused, 0, 0}, {paused, 0, 0}, {paused, 0, 0}}, 0},
+		{"one ahead", []said{{paused, 1, 1}, {paused, 1, 1}, {paused, 1, 1}, {paused, 1, 1}, {paused, 1, 1}}, 1},
+		{"one ahead, a look late", []said{{playing, 1, 0}, {paused, 1, 1}, {paused, 1, 1}, {paused, 1, 1}, {paused, 1, 1}}, 1},
+		{"one ahead, an old position first", []said{{paused, 0, 0}, {paused, 1, 1}, {paused, 1, 1}, {paused, 1, 1}, {paused, 1, 1}}, 1},
+		{"one ahead, a position behind first", []said{{paused, -1, 0}, {paused, 1, 1}, {paused, 1, 1}, {paused, 1, 1}, {paused, 1, 1}}, 1},
+		{"one ahead, known after the grace", []said{{paused, 0, 0}, {paused, 0, 0}, {paused, 0, 0}, {paused, 0, 0}, {paused, 1, 1}, {paused, 1, 1}}, 1},
+		{"one ahead, long after", []said{{paused, 0, 0}, {paused, 0, 0}, {paused, 0, 0}, {paused, 0, 0}, {paused, 0, 0}, {paused, 1, 0}}, 1},
+		{"one ahead, then another", []said{{paused, 1, 1}, {paused, 2, 1}, {paused, 2, 1}, {paused, 2, 1}, {paused, 2, 1}}, 2},
+		{"one behind", []said{{paused, -1, 0}, {paused, -1, 0}, {paused, -1, 0}, {paused, -1, 0}, {paused, -1, 0}}, -1},
+		{"far ahead", []said{{paused, 9, 0}, {paused, 9, 0}, {paused, 9, 0}, {paused, 9, 0}, {paused, 9, 9}}, 9},
+		{"far behind", []said{{paused, -9, 0}, {paused, -9, 0}, {paused, -9, 0}, {paused, -9, 0}, {paused, -9, -9}}, -9},
+	} {
+		for _, kind := range asOne {
+			t.Run(kind.name+", "+tc.name, func(t *testing.T) {
+				f := kind.at(t, false)
+				for range 9 {
+					f.act("plays")
+				}
+				from := f.tv.at
+				f.do("pause", 0)
+				for i, l := range tc.in {
+					f.tv.say.state, f.tv.at = l.state, from+l.at
+					f.look()
+					if got, _ := f.at(); f.doing() != "paused" || math.Floor(got) != from+l.want {
+						t.Fatalf("look %d, the TV %s at %+g: %s at %+g, want %+g", i+1, l.state, l.at, f.doing(), got-from, l.want)
+					}
+				}
+				if got := f.sure(); got != from+tc.kept {
+					t.Errorf("what's kept goes by %+g, want %+g", got-from, tc.kept)
+				}
+			})
+		}
+	}
+}
+
+// A position behind the one the TV had said may be from before, so in the grace it isn't kept to
+// resume from; it is once the grace is over.
+func TestAPlaceBehindIsKeptOnlyAfterTheGrace(t *testing.T) {
+	for _, kind := range asOne {
+		t.Run(kind.name, func(t *testing.T) {
+			f := kind.at(t, false)
+			for range 9 {
+				f.act("plays")
+			}
+			from := f.tv.at
+			f.do("pause", 0)
+			f.tv.say.state, f.tv.at = "PAUSED_PLAYBACK", from-1
+			for look := 1; look <= 5; look++ {
+				f.look()
+				want := from
+				if look == 5 {
+					want--
+				}
+				if got := f.sure(); got != want {
+					t.Errorf("look %d: what's kept goes by %+g, want %+g", look, got-from, want-from)
+				}
+			}
+		})
+	}
+}
+
+// Taken elsewhere from beam while paused, a TV may still say its old place for a while: what it
+// says a second ahead goes only once the grace is over, and then it does.
+func TestASeekWhilePausedIsSettledAfterTheGrace(t *testing.T) {
+	for _, kind := range asOne {
+		t.Run(kind.name, func(t *testing.T) {
+			f := kind.at(t, false)
+			for range 9 {
+				f.act("plays")
+			}
+			f.do("pause", 0)
+			f.tv.say.state = "PAUSED_PLAYBACK"
+			for range 6 {
+				f.look()
+			}
+			to := f.tv.at - 1
+			f.do("seek", to)
+			f.tv.say.state, f.tv.at = "PAUSED_PLAYBACK", to+1
+			for look := 1; look <= 5; look++ {
+				f.look()
+				want := to
+				if look == 5 {
+					want++
+				}
+				if got, _ := f.at(); f.doing() != "paused" || got != want {
+					t.Errorf("look %d: %s at %+g, want %+g", look, f.doing(), got-to, want-to)
+				}
+			}
+		})
+	}
+}
+
+// A pause soon after a resume or a seek isn't settled by what the TV says in
+// its grace: that may be from before. It's settled once the grace is over.
+func TestAPauseInAnotherGraceIsSettledAfterIt(t *testing.T) {
+	for _, kind := range asOne {
+		for _, tc := range []string{"a resume", "a seek"} {
+			t.Run(kind.name+", "+tc, func(t *testing.T) {
+				f := kind.at(t, false)
+				for range 9 {
+					f.act("plays")
+				}
+				if tc == "a seek" {
+					f.do("seek", f.tv.at-1) // the TV still says where it was, a second or two ahead
+				} else {
+					f.do("pause", 0)
+					f.do("resume", 0)
+				}
+				f.tv.say.state = "PLAYING"
+				f.look()
+				f.do("pause", 0)
+				was, _ := f.at()
+				f.tv.say.state, f.tv.at = "PAUSED_PLAYBACK", math.Floor(was)+1 // from before, or not: it can't be told
+				for range 3 {
+					f.look()
+					if got, _ := f.at(); got != was {
+						t.Fatalf("in the grace: from %g to %g, the TV at %g", was, got, f.tv.at)
+					}
+				}
+				f.look()
+				f.look()
+				if got, _ := f.at(); got != f.tv.at || f.sure() != f.tv.at {
+					t.Errorf("after it: at %g, what's kept at %g, the TV at %g", got, f.sure(), f.tv.at)
+				}
+			})
+		}
+	}
+}
+
+// The same for a broadcast's TV in a load's grace, and past a resume's grace with no look since.
+func TestABroadcastPausedBeforeTheTVIsFollowedWaits(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	for name, set := range map[string]func(m *member){
+		"a load's grace":     func(m *member) { m.graceEnd = now.Add(time.Second) },
+		"no look since then": func(m *member) { m.goesOn = now.Add(-graceSeek - time.Millisecond) },
+	} {
+		clock := now
+		g := &broadcast{now: func() time.Time { return clock }, ctx: context.Background(), changed: func() {}, formats: map[bool]*format{false: {}}, paused: true, pauses: 1}
+		screen := &stage{say: looked{state: "PLAYING"}, at: 100}
+		m := &member{g: g, tv: tv{screen: screen}, kind: "lg", via: "dlna", state: "playing", mode: "direct", at: 100, seen: now, length: 7200}
+		set(m)
+		if err := m.catchUp(); err != nil {
+			t.Fatal(err)
+		}
+		was := m.shown()
+		clock, screen.at, screen.say.state = clock.Add(time.Second), math.Floor(was)+1, "PAUSED_PLAYBACK"
+		m.look()
+		if got := m.shown(); m.state != "paused" || got != was {
+			t.Errorf("%s: %s from %g to %g, the TV at %g", name, m.state, was, got, screen.at)
+		}
+	}
+}
+
+// Paused on its own remote, the TV has said its second in the look that found it so.
+func TestAPauseOnTheTVIsSettledAtOnce(t *testing.T) {
+	for _, kind := range asOne {
+		t.Run(kind.name, func(t *testing.T) {
+			f := kind.at(t, false)
+			f.do("seek", 600)
+			for _, f.tv.at = range []float64{601, 602, 603, 604, 605} {
+				f.look()
+			}
+			f.tv.at, f.tv.say.state = 606, "PAUSED_PLAYBACK"
+			f.look()
+			f.tv.at = 607
+			f.look()
+			if got, _ := f.at(); f.doing() != "paused" || math.Floor(got) != 606 {
+				t.Errorf("%s at %g, want 606", f.doing(), got)
+			}
+		})
+	}
+}
+
+// Paused as an LG's count goes on from a loading mid-play (#664), status holds there: the TV's
+// second, one ahead of the hold too, is only believed once the grace is over.
+func TestAPausedHoldIsntSettledInTheGrace(t *testing.T) {
+	for _, kind := range asOne {
+		t.Run(kind.name, func(t *testing.T) {
+			f := kind.at(t, false)
+			for range 9 {
+				f.act("plays")
+			}
+			for range 3 {
+				f.act("loads")
+			}
+			f.do("pause", 0)
+			was, _ := f.at()
+			f.tv.say.state, f.tv.at = "PAUSED_PLAYBACK", math.Floor(was)+1
+			for range 3 {
+				f.look()
+				if got, _ := f.at(); got != was {
+					t.Fatalf("from %g to %g, the TV at %g", was, got, f.tv.at)
+				}
+			}
+		})
+	}
+}
+
+// Paused as an LG's clock stands at 0:00 after a load, past the load's grace (#636): the same.
+func TestAPausedStandIsntSettledInTheGrace(t *testing.T) {
+	for _, kind := range asOne {
+		t.Run(kind.name, func(t *testing.T) {
+			f := kind.at(t, false)
+			f.stand()
+			f.do("pause", 0)
+			was, _ := f.at()
+			f.tv.say.state, f.tv.at = "PAUSED_PLAYBACK", math.Floor(was)+1
+			for range 3 {
+				f.look()
+				if got, _ := f.at(); f.doing() != "paused" || got != was || was < 7 {
+					t.Fatalf("%s: from %g to %g, the TV at %g", f.doing(), was, got, f.tv.at)
+				}
+			}
+		})
+	}
+}
+
+// A status that's a second behind a paused TV, as it was known too late to move for, goes on from
+// where the TV said as it's resumed.
+func TestAResumeGoesOnFromTheTVsSecond(t *testing.T) {
+	for _, kind := range asOne {
+		t.Run(kind.name, func(t *testing.T) {
+			f := kind.at(t, false)
+			for range 9 {
+				f.act("plays")
+			}
+			f.do("pause", 0)
+			f.tv.say.state = "PAUSED_PLAYBACK"
+			for range 6 {
+				f.look()
+			}
+			f.tv.at++ // known too late to move for
+			f.look()
+			paused, _ := f.at()
+			if math.Floor(paused) != f.tv.at-1 || f.sure() != f.tv.at {
+				t.Fatalf("paused at %g, what's kept at %g, the TV at %g", paused, f.sure(), f.tv.at)
+			}
+			f.do("resume", 0)
+			if got, _ := f.at(); got != f.tv.at {
+				t.Errorf("resumed at %g, the TV at %g", got, f.tv.at)
+			}
+		})
 	}
 }
 
@@ -254,14 +510,17 @@ func TestABroadcastsPausedStatusStands(t *testing.T) {
 					if m.state != "paused" || paused < was || paused > was+1 {
 						t.Fatalf("%s at %d, from %d", m.state, paused, was)
 					}
-					for range 10 {
+					for i := range 10 {
 						goes(time.Second, false)
 						m.look()
+						if i == 0 && !remote { // the TV's second is final
+							paused = max(paused, int(tv0.at))
+						}
 						if got := int(m.shown()); got != paused {
 							t.Fatalf("paused at %d, then at %d; the TV at %g", paused, got, tv0.at)
 						}
 					}
-					if off := float64(paused) - tv0.at; math.Abs(off) > 1 || m.sure() != tv0.at {
+					if off := float64(paused) - tv0.at; off < 0 || off > 1 || m.sure() != tv0.at {
 						t.Errorf("paused at %d, what's kept at %g, the TV at %g", paused, m.sure(), tv0.at)
 					}
 					before := m.at - m.ahead

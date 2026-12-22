@@ -77,6 +77,7 @@ type queuePlayer struct {
 	held            bool       // a TV clock behind at isn't where it is: paused in such a stand, or it came back behind midRun's count
 	heldMid         bool       // held is from midRun's count, not a stand at 0:00: a resume holds on
 	goesOn          time.Time  // after a seek a playing TV took, or a resume: when status counts on from, through graceSeek (#645)
+	pausing         pausing
 	saved           time.Time
 	saveFailed      bool
 }
@@ -341,9 +342,41 @@ func (p *queuePlayer) follows(tv, shown float64, read time.Time, moved bool) {
 }
 
 // stays is whether a paused status stays at shown, the TV paused at tv: in the same second or one
-// next to it, which is as near as whole seconds tell. It doesn't move for that as the TV's second
-// comes to be known, once the pause's grace is over (#666).
+// next to it, which is as near as whole seconds tell (#666).
 func stays(shown, tv float64) bool { return math.Abs(math.Floor(shown)-math.Floor(tv)) <= 1 }
+
+// pausing is how a paused status comes to the TV's own second (#666). That's final once the TV
+// itself says it's paused: if it's one ahead of where status was, status goes to it, once, and never
+// back a second. Usually that's a look after the pause, in its grace. But soon after a load, a seek
+// or a resume a TV may still say what it did before (that it's paused, too, or its old place), which
+// can't be told from the new; and an LG's clock that stands isn't where it is. Then, and for
+// anything further off, status waits for the grace to end.
+type pausing struct {
+	open  bool // status may still go on to the TV's second
+	early bool // and as soon as the TV says it's paused
+}
+
+// at is where status goes from shown, a TV that's paused saying tv, over: the pause's grace is; and
+// whether what the TV says goes, for what's kept.
+func (w *pausing) at(shown, tv float64, over bool) (at float64, goes bool) {
+	on := math.Floor(tv) - math.Floor(shown)
+	move := w.open && on == 1 || over && !stays(shown, tv)
+	if over || move {
+		w.open = false
+	}
+	if move {
+		return tv, true
+	}
+	return shown, over || on == 0
+}
+
+// settles has a paused status go by a TV that says it's paused at tv, over: the pause's grace is.
+func (p *queuePlayer) settles(tv float64, over bool) {
+	at, goes := p.pausing.at(p.at, tv, over)
+	if goes {
+		p.at, p.ahead = at, at-tv
+	}
+}
 
 // halfway is the time between two: when a TV that took from asked to answered to say where it
 // was most likely was there.
@@ -356,6 +389,7 @@ func (p *queuePlayer) set(state, message string) {
 		beamlog.LogSafe("cast", "INFO", state+p.place(), "")
 		p.runsFrom, p.stand, p.held = time.Time{}, time.Time{}, false
 		p.midRun, p.wentOn, p.goesOn = time.Time{}, time.Time{}, time.Time{}
+		p.pausing = pausing{}
 	}
 	p.state, p.message = state, message
 }
@@ -920,6 +954,7 @@ func (p *queuePlayer) inHD() bool {
 func (p *queuePlayer) pause() {
 	p.tick()
 	standing, counting := !p.stand.IsZero(), p.counting()
+	followed := p.now().After(p.graceEnd) && p.goesOn.IsZero() && !standing && !counting && !p.stuck
 	ahead := p.ahead
 	p.tv.screen.pause()
 	p.stops() // where status says (#636, #664, #645, #666)
@@ -927,6 +962,7 @@ func (p *queuePlayer) pause() {
 		p.ahead = ahead
 	}
 	p.set("paused", "")
+	p.pausing = pausing{open: true, early: followed}
 	p.held, p.heldMid = standing || counting, counting
 	p.graceEnd = p.now().Add(graceSeek)
 	p.loadGrace, p.clock.sameSince = false, time.Time{}
@@ -974,6 +1010,7 @@ func (p *queuePlayer) seek(where string) error {
 			p.goesTo(to)
 			p.runsFrom, p.stand, p.held = time.Time{}, time.Time{}, false
 			p.midRun, p.wentOn = time.Time{}, time.Time{}
+			p.pausing = pausing{open: true}
 			p.clock.from = to - p.offset // the jump there isn't its clock moving
 			// it plays on from there, though for graceSeek what the TV says isn't believed (#645)
 			p.goesOn = p.now().Add(seekLag(p.tv.lg))
@@ -1051,6 +1088,12 @@ func (p *queuePlayer) Poll() {
 	switch {
 	case l.state == "PLAYING" || l.state == "PAUSED_PLAYBACK" || loading(l.state):
 		p.idles = 0
+		if !settled && p.pausing.early && l.state == "PAUSED_PLAYBACK" && p.state == "paused" {
+			if at, known, _ := p.tv.screen.place(); known {
+				p.settles(p.offset+at, false)
+			}
+			break
+		}
 		if !settled && !(p.loadGrace && (l.state == "PLAYING" || loading(l.state))) {
 			break
 		}
@@ -1114,10 +1157,8 @@ func (p *queuePlayer) Poll() {
 			case p.held || !follow && !again: // (paused in a stand, a TV clock still at 0:00 isn't where it is: #636)
 			case p.state != "paused":
 				p.follows(tv, shown, read, advanced)
-			case paused && stays(p.at, tv):
-				p.ahead = p.at - tv
 			case paused:
-				p.goesTo(tv)
+				p.settles(tv, true)
 			default: // just now, on its own remote
 				p.goesTo(tv)
 				if shown > tv && stays(shown, tv) {
