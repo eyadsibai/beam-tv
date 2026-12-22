@@ -479,7 +479,9 @@ func TestAndroidTV_OffWhileItWaitsForMoonlight(t *testing.T) {
 	if r.Code != 0 || r.Out != off || desktop.InItsTurn(r.Err) != "" {
 		t.Errorf("off: exit %d, %q, %q", r.Code, r.Out, r.Err)
 	}
-	p.Wait().Want(0, extended, "")
+	r = p.Wait()
+	r.Err = desktop.InItsTurn(r.Err)
+	r.Want(0, extended, "")
 	h.wantApp(before)
 	h.files()
 	h.untouched()
