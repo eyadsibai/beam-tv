@@ -75,17 +75,63 @@ func TestFirewallDiscoveryBusySearchDoesNotProbe(t *testing.T) {
 	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
 		t.Fatal(err)
 	}
-	r := h.beam([]contract.Device{bravia, chromecast}, "discover", "--json")
-	r.Want(0, "[]\n", searching+"beam: another network search is running; try again when it finishes\n")
-	for _, d := range []contract.Device{bravia, chromecast} {
-		heard := r.Heard[d.IP]
-		if len(heard.SSDP)+len(heard.MDNS)+len(heard.HTTP) != 0 {
-			t.Errorf("a skipped search contacted %s", d.IP)
+	for _, args := range [][]string{{"discover"}, {"discover", "--json"}, {"setup"}} {
+		r := h.beam([]contract.Device{bravia, chromecast}, args...)
+		errText := "beam: another network search is running; try again when it finishes\n"
+		if args[0] == "setup" {
+			r.Want(1, "searching the network for TVs and speakers...\n", errText)
+		} else {
+			r.Want(1, "", searching+errText)
 		}
-		for _, n := range heard.TCP {
-			if n != 0 {
-				t.Errorf("a skipped search opened a connection to %s", d.IP)
+		for _, d := range []contract.Device{bravia, chromecast} {
+			heard := r.Heard[d.IP]
+			if len(heard.SSDP)+len(heard.MDNS)+len(heard.HTTP) != 0 {
+				t.Errorf("a skipped search contacted %s", d.IP)
+			}
+			for _, n := range heard.TCP {
+				if n != 0 {
+					t.Errorf("a skipped search opened a connection to %s", d.IP)
+				}
 			}
 		}
+	}
+}
+
+// A readable, unwritable state directory must not make discovery fail.
+func TestFirewallDiscoveryUnavailableLockStillSearches(t *testing.T) {
+	h := newHome(t)
+	state := h.Path("state/beam")
+	if err := os.MkdirAll(state, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(state, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(state, 0o700) })
+	r := h.beam([]contract.Device{bravia}, "discover", "--json")
+	r.Want(0, asJQ(t, []found{braviaFound}), searching)
+	if files, err := os.ReadDir(state); err != nil || len(files) != 0 {
+		t.Errorf("discovery wrote to the unavailable state directory: %v %v", files, err)
+	}
+	if _, err := os.Stat(h.Path(config)); !os.IsNotExist(err) {
+		t.Errorf("read-only discovery created settings: %v", err)
+	}
+}
+
+func TestFirewallDiscoveryUnusableLockPathStillSearches(t *testing.T) {
+	h := newHome(t)
+	// A directory at the lock path always makes the lock open fail, even
+	// for a test runner with permission to write elsewhere in state/beam.
+	lock := h.Path("state/beam/discovery.lock")
+	if err := os.MkdirAll(lock, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	r := h.beam([]contract.Device{bravia}, "discover", "--json")
+	r.Want(0, asJQ(t, []found{braviaFound}), searching)
+	if info, err := os.Stat(lock); err != nil || !info.IsDir() {
+		t.Errorf("discovery changed the unusable lock: %v %v", info, err)
+	}
+	if _, err := os.Stat(h.Path(config)); !os.IsNotExist(err) {
+		t.Errorf("read-only discovery created settings: %v", err)
 	}
 }

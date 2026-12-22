@@ -17,7 +17,8 @@ type Network struct {
 	far    bool         // a router is between: no multicast gets there
 }
 
-// maxAddresses bounds a supplied Search prefix. Networks uses at most the local /24 for automatic searches.
+// maxAddresses bounds a supplied Search prefix. Scan the whole link up to /22,
+// or the local /24 of a larger link.
 const maxAddresses = 1024
 
 // notLANs are how the interfaces of containers, virtual machines, VPNs and macOS's own links
@@ -134,7 +135,7 @@ func networksOf(name string, flags net.Flags, addrs []net.Addr) []Network {
 			continue
 		}
 		n := Network{Own: own, Link: netip.PrefixFrom(own, bits).Masked()}
-		if n.Search = n.Link; bits < 24 {
+		if n.Search = n.Link; bits < 22 {
 			n.Search = netip.PrefixFrom(own, 24).Masked()
 		}
 		nets = append(nets, n)

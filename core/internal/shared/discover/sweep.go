@@ -47,7 +47,7 @@ const (
 // begins 0.6 s after the first and goes on for sweepRetry at most, and 3 s later comes the
 // next batch.
 var (
-	askedAtOnce = 256
+	askedAtOnce = 512
 	batchEvery  = 4 * time.Second
 	// How long a round goes on, trying again what the system has no room for
 	sweepRetry = 400 * time.Millisecond
@@ -93,6 +93,27 @@ func batches(nets []Network) (all [][]target, left int) {
 		}
 	}
 	left = max(0, len(asked)-maxBatches*askedAtOnce)
+	// If all the addresses fit, start near this computer. When there are
+	// too many in all, keep the rotating order so repeated searches can
+	// reach addresses outside the first subnet.
+	if left == 0 {
+		near := func(t target) bool {
+			return slices.ContainsFunc(t.nets, func(i int) bool {
+				return netip.PrefixFrom(nets[i].Own, 24).Contains(t.addr)
+			})
+		}
+		slices.SortStableFunc(asked, func(a, b target) int {
+			aNear, bNear := near(a), near(b)
+			switch {
+			case aNear == bNear:
+				return 0
+			case aNear:
+				return -1
+			default:
+				return 1
+			}
+		})
+	}
 	return slices.Collect(slices.Chunk(asked[:len(asked)-left], askedAtOnce)), left
 }
 

@@ -358,7 +358,7 @@ func TestKnocks(t *testing.T) {
 			}
 		}
 	}
-	if wasAt*maxBatches > 512 {
+	if wasAt*maxBatches > 1024 {
 		t.Error("directed address cap exceeded")
 	}
 	if n := knocksAtOnce(); n < 1 || n > 3*askedAtOnce {

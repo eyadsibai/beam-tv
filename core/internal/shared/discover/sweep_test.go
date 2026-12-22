@@ -31,7 +31,7 @@ func TestNetworksOf(t *testing.T) {
 		want  string // own, link and search of each
 	}{
 		{"wlan0", up, "192.168.8.5/24", "192.168.8.5 192.168.8.0/24 192.168.8.0/24"},
-		{"eth0", up, "10.1.2.3/22", "10.1.2.3 10.1.0.0/22 10.1.2.0/24"}, // only the local /24
+		{"eth0", up, "10.1.2.3/22", "10.1.2.3 10.1.0.0/22 10.1.0.0/22"}, // preserve the complete /22
 		{"eth0", up, "10.1.2.3/21", "10.1.2.3 10.1.0.0/21 10.1.2.0/24"}, // more: those around its own
 		{"eth0", up, "172.31.255.9/12", "172.31.255.9 172.16.0.0/12 172.31.255.0/24"},
 		{"eth0", up, "169.254.7.7/16", "169.254.7.7 169.254.0.0/16 169.254.7.0/24"},
@@ -85,7 +85,7 @@ func TestNetworksHere(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, n := range nets {
-		if !n.Link.Contains(n.Own) || !n.Link.Contains(n.Search.Addr()) || n.Own.IsLoopback() || n.Search.Bits() < 24 {
+		if !n.Link.Contains(n.Own) || !n.Link.Contains(n.Search.Addr()) || n.Own.IsLoopback() || n.Search.Bits() < 22 {
 			t.Errorf("%+v", n)
 		}
 	}
@@ -229,8 +229,8 @@ func TestBatches(t *testing.T) {
 	}{
 		{nil, nil, 0},
 		{[]Network{small}, []int{253}, 0},
-		{[]Network{large}, []int{256, 256}, 509},
-		{[]Network{small, large}, []int{256, 256}, 762},
+		{[]Network{large}, []int{512, 509}, 0},
+		{[]Network{small, large}, []int{512, 512}, 250},
 		{[]Network{small, network("192.168.8.3", "192.168.8.0/24")}, []int{252}, 0}, // two interfaces on one
 	} {
 		for _, start := range []int{0, 200, 1023} {

@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"net"
+	"net/http"
 	"net/netip"
 	"sync"
 	"sync/atomic"
@@ -89,12 +90,95 @@ func TestCastSetupKeepsOnlyAnExistingDisplayAdvertisementID(t *testing.T) {
 	}
 }
 
+// Exercise the same prefix selection as Networks with an invented interface,
+// translating its selected prefix to loopback for the actual UDP witness.
+func TestFirewallDiscoveryUnicastBeyondOwn24(t *testing.T) {
+	loopbackNet(t) // macOS's single loopback address cannot host this fixture.
+	selection := networksOf("eth0", net.FlagUp, []net.Addr{
+		&net.IPNet{IP: net.IPv4(10, 1, 2, 3), Mask: net.CIDRMask(22, 32)},
+	})
+	if len(selection) != 1 {
+		t.Fatalf("simulated network selection: %+v", selection)
+	}
+	n := network("127.77.2.1", "127.77.0.0/22")
+	n.Search = netip.PrefixFrom(n.Own, selection[0].Search.Bits()).Masked()
+	const remote = "127.77.3.77"
+
+	oldSSDP, oldMDNS, oldKnock := ssdpSweep, mdnsSweep, knock
+	defer func() { ssdpSweep, mdnsSweep, knock = oldSSDP, oldMDNS, oldKnock }()
+	ssdpSweep.group = netip.AddrPortFrom(ssdpSweep.group.Addr(), uint16(device(t, remote, 0, func(int, []byte) []string { return nil })))
+	owner := wire("Far room." + AndroidTVService)
+	answer := message(rr(wire(AndroidTVService), typePTR, owner),
+		rr(owner, typeSRV, append([]byte{0, 0, 0, 0, 0x19, 0x42}, wire("room.local")...)))
+	// This socket is bound to the specific address, with no multicast
+	// membership. Only a directed query to the other /24 can reach it.
+	mdnsPort := device(t, remote, 0, func(_ int, packet []byte) []string {
+		if bytes.Equal(packet, question(AndroidTVService)) {
+			return []string{string(answer)}
+		}
+		return nil
+	})
+	mdnsSweep.group = netip.AddrPortFrom(mdnsSweep.group.Addr(), uint16(mdnsPort))
+	// Even when all optional TCP probes stall, the UDP sweep completes
+	// both batches and keeps the remainder of the 12-second search budget.
+	var probed atomic.Int32
+	knock = func(ctx context.Context, _, _ string) (net.Conn, error) {
+		probed.Add(1)
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	got, short, err := Find(context.Background(), []Network{n})
+	if err != nil || len(got) != 1 || got[0].IP != remote || got[0].Kind != "androidtv" {
+		t.Fatalf("direct discovery missed the TV beyond the local /24: %+v, %+v, %v", got, short, err)
+	}
+	if short.Unasked != 0 || short.Outside != 0 || short.TimedOut {
+		t.Errorf("the /22 was only partially searched or lost its metadata budget: %+v", short)
+	}
+	if probed.Load() == 0 {
+		t.Error("the optional port probe did not run")
+	}
+}
+
+func TestFirewallDiscoveryLocal24First(t *testing.T) {
+	n := network("127.77.2.1", "127.77.0.0/22")
+	n.start = 500
+	all, left := batches([]Network{n})
+	if left != 0 {
+		t.Fatalf("some of the /22 were omitted: %d", left)
+	}
+	near := netip.PrefixFrom(n.Own, 24).Masked()
+	// Its first and last addresses are valid within the containing /22.
+	if len(all) != 2 || len(all[0]) < 255 {
+		t.Fatalf("unexpected batch layout: %d batches", len(all))
+	}
+	for _, target := range all[0][:255] {
+		if !near.Contains(target.addr) {
+			t.Fatalf("remote address %s tried before the local /24", target.addr)
+		}
+	}
+}
+
+func TestFirewallDiscoveryPortProbesLeaveTimeForMetadata(t *testing.T) {
+	n := loopbackNet(t)
+	oldSSDP, oldMDNS, oldKnock := ssdpSweep, mdnsSweep, knock
+	defer func() { ssdpSweep, mdnsSweep, knock = oldSSDP, oldMDNS, oldKnock }()
+	ssdpSweep = quick(device(t, "127.77.0.2", 0, func(int, []byte) []string { return nil }))
+	mdnsSweep = quick(device(t, "127.77.0.2", 0, func(int, []byte) []string { return nil }))
+	knock = func(ctx context.Context, _, addr string) (net.Conn, error) {
+		if deadline, ok := ctx.Deadline(); !ok || time.Until(deadline) > 7400*time.Millisecond {
+			t.Errorf("optional port probe %s consumed the metadata budget", addr)
+		}
+		return nil, errOff
+	}
+	Find(context.Background(), []Network{n})
+}
+
 func TestFirewallDiscoveryProbeBounds(t *testing.T) {
 	if n := knocksAtOnce(); n > 256 {
 		t.Errorf("at most 256 simultaneous TCP connections, got %d", n)
 	}
-	if n := maxBatches * askedAtOnce; n > 512 {
-		t.Errorf("at most 512 directed addresses in a search, got %d", n)
+	if n := maxBatches * askedAtOnce; n > 1024 {
+		t.Errorf("at most 1024 directed addresses in a search, got %d", n)
 	}
 }
 
@@ -114,8 +198,8 @@ func TestFirewallDiscoveryAndroidClaimIsUntrusted(t *testing.T) {
 	}
 }
 
-// With at most 512 addresses overall, a slow first group must not cause the
-// other ports or the next group to be skipped while staying inside the deadline.
+// A slow first group must not cause the other ports or the next group to
+// be skipped while staying inside the optional probe deadline.
 func TestFirewallDiscoverySlowKnocksStillAskEachPort(t *testing.T) {
 	n := loopbackNet(t)
 	oldAt, oldEvery, oldKnock := askedAtOnce, batchEvery, knock
@@ -144,19 +228,37 @@ func TestFirewallDiscoverySlowKnocksStillAskEachPort(t *testing.T) {
 	}
 }
 
+type discoveryRoundTripper func(*http.Request) (*http.Response, error)
+
+func (f discoveryRoundTripper) RoundTrip(r *http.Request) (*http.Response, error) {
+	return f(r)
+}
+
 func TestFirewallDiscoveryWholeSearchDeadline(t *testing.T) {
 	n := loopbackNet(t)
-	oldSSDP, oldMDNS, oldKnock := ssdpSweep, mdnsSweep, knock
-	defer func() { ssdpSweep, mdnsSweep, knock = oldSSDP, oldMDNS, oldKnock }()
-	ssdpSweep = quick(device(t, "127.77.0.2", 0, func(int, []byte) []string { return nil }))
+	oldSSDP, oldMDNS, oldKnock, oldAsker := ssdpSweep, mdnsSweep, knock, asker
+	defer func() { ssdpSweep, mdnsSweep, knock, asker = oldSSDP, oldMDNS, oldKnock, oldAsker }()
+	ssdpSweep = quick(device(t, "127.77.0.2", 0, func(int, []byte) []string {
+		return []string{"LOCATION: http://127.77.0.2/describe\r\nST: urn:schemas-upnp-org:device:MediaRenderer:1\r\n"}
+	}))
 	mdnsSweep = quick(device(t, "127.77.0.2", 0, func(int, []byte) []string { return nil }))
-	knock = func(ctx context.Context, _, addr string) (net.Conn, error) {
-		if deadline, ok := ctx.Deadline(); !ok || time.Until(deadline) > discoveryTimeout {
-			t.Errorf("probe %s lacks the whole-search deadline", addr)
+	knock = func(context.Context, string, string) (net.Conn, error) { return nil, errOff }
+	var checked atomic.Bool
+	// The transport receives Find's context without the HTTP client's
+	// independent timeout, so the whole search deadline is tested after
+	// the separate port-probe window has ended.
+	asker = &http.Client{Transport: discoveryRoundTripper(func(r *http.Request) (*http.Response, error) {
+		deadline, ok := r.Context().Deadline()
+		if !ok || time.Until(deadline) > discoveryTimeout {
+			t.Error("description request lacks the whole-search deadline")
 		}
+		checked.Store(true)
 		return nil, errOff
-	}
+	})}
 	Find(context.Background(), []Network{n})
+	if !checked.Load() {
+		t.Error("the description request was never made")
+	}
 }
 
 func TestFirewallDiscoveryKeepsObservedRepliesAtDeadline(t *testing.T) {

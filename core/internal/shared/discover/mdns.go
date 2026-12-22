@@ -69,7 +69,7 @@ type Answer struct {
 // could be asked.
 //
 // unasked is how many addresses weren't asked one by one, as nets have more than a search asks
-// (512): a device there is found only if the multicast reaches it, which is worth telling the
+// (1024): a device there is found only if the multicast reaches it, which is worth telling the
 // user. What a network's Search leaves out of its Link isn't counted.
 func Browse(ctx context.Context, nets []Network, types ...string) (answers []Answer, unasked int, err error) {
 	s := mdnsSweep

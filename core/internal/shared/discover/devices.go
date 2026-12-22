@@ -36,7 +36,12 @@ type Shortfall struct {
 	TimedOut         bool // the whole search used its time budget
 }
 
-const discoveryTimeout = 12 * time.Second
+const (
+	discoveryTimeout = 12 * time.Second
+	// The two UDP batches finish in about 7.4 s. Optional TCP probes
+	// cannot consume the remaining description/confirmation budget.
+	portProbeTimeout = 7400 * time.Millisecond
+)
 
 // Find looks for TVs and speakers on nets, three ways at once: by SSDP, by mDNS (Google Cast and Android Remote)
 // and at the ports TVs are controlled at. TVs that can be controlled come first, then those
@@ -49,6 +54,8 @@ func Find(ctx context.Context, nets []Network) (found []Device, short Shortfall,
 	caller := ctx
 	ctx, cancel := context.WithTimeout(ctx, discoveryTimeout)
 	defer cancel()
+	probeCtx, stopProbes := context.WithTimeout(ctx, portProbeTimeout)
+	defer stopProbes()
 	short.Outside = outside(nets)
 	var (
 		wg              sync.WaitGroup
@@ -67,7 +74,11 @@ func Find(ctx context.Context, nets []Network) (found []Device, short Shortfall,
 		casts = Casts(answers)
 		androids = Androids(answers)
 	}()
-	go func() { defer wg.Done(); open = openPorts(ctx, nets, lgPort, samsungPort, androidPort, castPort) }()
+	go func() {
+		defer wg.Done()
+		defer stopProbes()
+		open = openPorts(probeCtx, nets, lgPort, samsungPort, androidPort, castPort)
+	}()
 	wg.Wait()
 	var described map[netip.Addr]description
 	if ctx.Err() == nil {
