@@ -191,6 +191,11 @@ func (d *Driver) Connect(ctx context.Context, mode device.PairMode) (device.Sess
 
 // session is cec-client held open while a command needs it.
 type session struct {
+	// HDMI-CEC has no apps or inputs to list: beam says the TV can't (its own SetInput
+	// switches the TV to this computer).
+	device.NoApps
+	device.NoInputs
+
 	d *Driver
 	b bus
 }
@@ -446,28 +451,6 @@ func (s *session) pressOn(ctx context.Context, b bus, names []string) error {
 		}
 	}
 	return nil
-}
-
-// HDMI-CEC has no apps or inputs to list: beam says the TV can't.
-
-func (s *session) Apps(ctx context.Context) ([]device.App, error) {
-	return nil, device.Unsupported("list its apps")
-}
-
-func (s *session) Launch(ctx context.Context, app device.App, params device.Params) error {
-	return device.Unsupported("open apps")
-}
-
-func (s *session) Quit(ctx context.Context, app device.App) error {
-	return device.Unsupported("close apps")
-}
-
-func (s *session) Foreground(ctx context.Context) (device.App, error) {
-	return device.App{}, device.Unsupported("say which app is on screen")
-}
-
-func (s *session) Inputs(ctx context.Context) ([]device.Input, error) {
-	return nil, device.Unsupported("list its inputs")
 }
 
 // SetInput switches the TV to this computer, the one input HDMI-CEC can pick.
