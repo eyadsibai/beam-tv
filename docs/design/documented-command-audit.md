@@ -328,6 +328,35 @@ passed. After the refresh all 25 added tests across 11 contract packages,
 the scoped notification/help/completion contracts and CLI tests, and
 Linux/Darwin vet passed sealed.
 
+## Refresh for main `93bd9d9f`
+
+Main added offline explanation and media planning in #709. The newly documented
+forms are checked by `beam/TestDocumentedExplainCommands` and
+`beam/TestDocumentedCastPlanCommands` in a scratch configuration:
+
+| Added example | Result |
+|---|---|
+| `beam explain bedroom vol 20` | Exit 0; explains the linked Sonos speaker route. |
+| `beam explain bedroom tv vol 20` | Exit 0; explains the bedroom TV's own volume route. |
+| `beam explain --json -t bedroom vol 20`; `beam explain --json bedroom vol 20` | Exit 0; schema 1 and the selected linked speaker. |
+| `beam cast --plan movie.mp4` | Exit 0; the default LG's direct-play plan for a regular scratch file and bounded ffprobe fixture. |
+| `beam cast --plan movie.mp4 --to living,bedroom`; `--to den,box`; `--all` | Exit 0; the requested configured targets appear in the plan, using the documented flag position. |
+| `beam cast --plan --json movie.mp4 --to living,bedroom` | Exit 0; schema 1 and two direct-play target modes. |
+| `beam -t bedroom explain --json tv vol 20`; `beam -t bedroom cast --plan --json movie.mp4` | Exit 0; the explicit TV selection works even when a scene has the same name. |
+
+The tests check that no state files change, and that human plans omit the
+private address, argument value and media path. The media fixtures forbid
+child casting, network tools, and transcoding. The merged planning suites
+also exercise unchanged simulator state, redaction, incomplete metadata,
+HDR/DASH, missing and nonregular files, scene collisions, misplaced
+`--plan`, queue-control refusal and local real-media probes. Removing
+`tv` from the direct-TV example and moving `--plan` after the video
+both made the corresponding documentation fixtures fail. The correct
+forms passed. The main update to caster stop (#743) is covered by its
+existing port-owner and stop contracts. All 27 added tests across 12
+contract packages passed after the merge, along with the scoped planning,
+stop, help, completion and documentation tests and Linux/Darwin vet.
+
 ## Reproduction and remaining hardware proof
 
 For each test reference, run its exact package and name within the sealed
@@ -341,7 +370,7 @@ fixtures from `core/`:
 ```sh
 BEAM_NO_DISCOVERY=1 BEAM_CONTRACT_STRICT=1 BEAM_TEST_OWN_NETWORK=1 \
   go test -race -count=1 -run '^(TestDocumented|TestDocsExample|TestDocsExact|TestDocsWeb|TestDocsAudit)' \
-  ./internal/contract/{androidtv,caster,lg,library,mcp,samsung,scenes,screen,speakers,status,web}
+  ./internal/contract/{androidtv,beam,caster,lg,library,mcp,samsung,scenes,screen,speakers,status,web}
 ```
 
 The original package logs are in the private scratch audit directories
