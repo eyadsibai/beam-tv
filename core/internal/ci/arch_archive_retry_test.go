@@ -38,17 +38,20 @@ func TestPluginQMLRetriesPinnedArchTransaction(t *testing.T) {
 	}
 	shebang := "#!" + bash + "\nset -eu\n"
 	const install = "pacman -Syyuu --noconfirm --needed -q git go jq quickshell qt6-declarative\n"
-	const tests = "git config --global --add safe.directory *\ngo -C core mod download\ngo -C core test -count=1 -v ./internal/contract/plugin -run ^(TestTidy_QMLLint|TestLog_ABlockedLogNeverPilesUpProcesses)$\n"
+	const prepare = "git config --global --add safe.directory *\ngo -C core mod download\n"
+	const tests = prepare + "go -C core test -count=1 -v ./internal/contract/plugin -run ^(TestTidy_QMLLint|TestLog_ABlockedLogNeverPilesUpProcesses)$\n"
 	for _, tc := range []struct {
-		name  string
-		fails int
-		want  string
-		pass  bool
+		name, failGo string
+		fails        int
+		want         string
+		code         int
 	}{
-		{"first try", 0, install + tests, true},
-		{"one transient download", 1, install + "sleep 5\n" + install + tests, true},
-		{"two transient downloads", 2, install + "sleep 5\n" + install + "sleep 10\n" + install + tests, true},
-		{"permanent failure", 9, install + "sleep 5\n" + install + "sleep 10\n" + install, false},
+		{"first try", "", 0, install + tests, 0},
+		{"one transient download", "", 1, install + "sleep 5\n" + install + tests, 0},
+		{"two transient downloads", "", 2, install + "sleep 5\n" + install + "sleep 10\n" + install + tests, 0},
+		{"permanent failure", "", 9, install + "sleep 5\n" + install + "sleep 10\n" + install, 1},
+		{"module download failure", "mod", 1, install + "sleep 5\n" + install + prepare, 7},
+		{"QML test failure", "test", 1, install + "sleep 5\n" + install + tests, 7},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -62,14 +65,17 @@ count=$((count + 1))
 printf '%s\n' "$count" > "$FIXTURE/attempts"
 if ((count <= FAILS)); then echo 'archive download failed' >&2; exit 1; fi
 `)
-			for _, tool := range []string{"sleep", "git", "go"} {
+			for _, tool := range []string{"sleep", "git"} {
 				stub(tool, `printf '%s %s\n' "${0##*/}" "$*" >> "$FIXTURE/calls"`+"\n")
 			}
-			env := ciPlanEnv(dir, "PATH="+dir, "BEAM_CONTRACT_STRICT=1", "FIXTURE="+dir, "FAILS="+strconv.Itoa(tc.fails))
+			stub("go", `printf 'go %s\n' "$*" >> "$FIXTURE/calls"
+if [[ $3 == "$FAIL_GO" ]]; then exit 7; fi
+`)
+			env := ciPlanEnv(dir, "PATH="+dir, "BEAM_CONTRACT_STRICT=1", "FIXTURE="+dir, "FAILS="+strconv.Itoa(tc.fails), "FAIL_GO="+tc.failGo)
 			code, out, errOut := ciWorkflowRunScript(t, dir, script, env)
 			calls, err := os.ReadFile(filepath.Join(dir, "calls"))
-			if err != nil || string(calls) != tc.want || (code == 0) != tc.pass {
-				t.Fatalf("exit=%d calls=%q (want %q), stdout=%q stderr=%q err=%v", code, calls, tc.want, out, errOut, err)
+			if err != nil || string(calls) != tc.want || code != tc.code {
+				t.Fatalf("exit=%d (want %d), calls=%q (want %q), stdout=%q stderr=%q err=%v", code, tc.code, calls, tc.want, out, errOut, err)
 			}
 			mirrorList, err := os.ReadFile(filepath.Join(dir, "mirrorlist"))
 			if err != nil || string(mirrorList) != "Server = https://archive.archlinux.org/repos/2026/12/13/$repo/os/$arch\n" {
