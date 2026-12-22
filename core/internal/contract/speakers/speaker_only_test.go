@@ -45,8 +45,8 @@ func TestSpeakerOnlyStatus(t *testing.T) {
 		if got.ID != tc.name || got.Kind != tc.kind || !got.Reachable || got.Volume == nil || *got.Volume != tc.volume {
 			t.Errorf("selected %s: %+v", tc.name, got)
 		}
-		if tc.kind != "sonos" && got.CanPlayPause {
-			t.Errorf("%s reported transport controls without a native transport", tc.name)
+		if got.CanPlayPause != (tc.kind == "sonos") {
+			t.Errorf("%s transport capability = %t, want %t", tc.name, got.CanPlayPause, tc.kind == "sonos")
 		}
 		h.ok("", "-s", tc.name, "vol", "34")
 		h.ok("", "-s", tc.name, "mute")
@@ -139,4 +139,24 @@ func TestExactSpeakerWithoutHostDoesNotFallBackToTV(t *testing.T) {
 	h.tvUntouched()
 	h.ConfigTOML("[speaker.arc]\nkind = 'sonos'\n")
 	h.fails("beam: speaker 'arc' has no address; set host in its [speaker.arc] table\n", "mute")
+}
+
+// The exact commands the Mac independent speaker controls use. Native transport
+// from #460 must work without the optional soco-cli stub.
+func TestSpeakerOnlyNativeSonosPlayPause(t *testing.T) {
+	h := newSpeakers(t)
+	h.ConfigTOML(h.speakerLines()[0])
+	r := h.Beam("-s", "=arc", "status", "--json")
+	if r.Code != 0 || r.Err != "" {
+		t.Fatalf("status: %d, %s", r.Code, r.Err)
+	}
+	var got statusJSON
+	must(t, json.Unmarshal([]byte(r.Out), &got))
+	if !got.Setup.Configured || got.Speaker.ID != "arc" || !got.Speaker.CanPlayPause {
+		t.Fatalf("native transport capability absent: %+v", got.Speaker)
+	}
+	h.ok("", "-s", "=arc", "sonos", "pause")
+	want(t, "paused", h.sonos.State().Playback, "PAUSED_PLAYBACK")
+	h.ok("", "-s", "=arc", "sonos", "play")
+	want(t, "playing", h.sonos.State().Playback, "PLAYING")
 }

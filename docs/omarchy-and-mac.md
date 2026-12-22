@@ -6,6 +6,8 @@ The bar widget and its remote and caster windows on Omarchy, and the menu-bar ap
 
 On [Omarchy](https://omarchy.org) (4.6 or newer), the `eyad.beam` plugin puts the TV on the bar: a widget with its panel, a floating **remote** (touchpad, buttons, [your favourite apps](using-beam.md#app-buttons-your-favourites), live typing, YouTube search, scenes, a TV screenshot and live view) and a **caster** (your video library or a Jellyfin or Plex one, links, the queue, resume), plus a **TV** submenu in the Omarchy menu.
 
+With only speakers set up, the panel controls the first configured speaker's volume and mute. TV power, remote and screen controls are unavailable until a TV is set up or an explicit TV host answers.
+
 A link pasted into any box of the remote or the caster plays: a YouTube video opens in the TV's YouTube app (a TV that only takes casting gets it cast), any other link is cast, and a YouTube link with no video in it (a playlist, a channel, YouTube's home page, or a link cut short) says why. A start time in the link (`t=1m30s`) is kept on LG and Android TV. A link is never searched for or typed on the TV. The Mac app and `beam web` do the same.
 
 If the Omarchy remote loses its connection while typing, it keeps the draft in the text box and pauses live typing. Check and clear the search field on the TV, copy any text you want to keep, and click **Start fresh** after the remote reconnects. Typing resumes from an empty box. Text typed before the remote first connects is not lost: it waits in the box and is typed on the TV once the connection is ready.

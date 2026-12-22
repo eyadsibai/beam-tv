@@ -268,7 +268,7 @@ type speakerJSON struct {
 
 // speaker is the "speaker" object: volume -1 for one that didn't say it.
 func speaker(id, kind string, volume int, muted bool, playback string) speakerJSON {
-	s := speakerJSON{ID: id, Kind: kind, Host: loopback, Muted: muted, Playback: playback}
+	s := speakerJSON{ID: id, Kind: kind, Host: loopback, Muted: muted, Playback: playback, CanPlayPause: kind == "sonos"}
 	if volume >= 0 {
 		s.Volume, s.Reachable = &volume, true
 	}

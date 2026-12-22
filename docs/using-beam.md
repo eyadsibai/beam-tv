@@ -59,7 +59,7 @@ beam -s kitchen vol 20     # one command to another speaker
 beam forget bedroom        # remove a TV, its pairing key and its sleep timer
 ```
 
-A speaker on its own is a complete setup. Use `beam -s kitchen vol 20`, `beam -s kitchen mute` and `beam -s kitchen unmute` without a TV. In a speaker-only home, `beam status --json` reports `setup.configured: true`, all configured speakers in `speakers`, and the first configured speaker in `speaker` unless `-s` picks another. Ordinary `beam vol`, `beam mute` and `beam unmute` follow that same first speaker. An explicit `LGTV_HOST` still selects the TV. The `speaker.can_play_pause` flag reports whether native transport commands are available. The Mac app can select any configured speaker independently of the TV.
+A speaker on its own is a complete setup. Use `beam -s kitchen vol 20`, `beam -s kitchen mute` and `beam -s kitchen unmute` without a TV. In a speaker-only home, `beam status --json` reports `setup.configured: true`, all configured speakers in `speakers`, and the first configured speaker in `speaker` unless `-s` picks another. Ordinary `beam vol`, `beam mute` and `beam unmute` follow that same first speaker. An explicit `LGTV_HOST` still selects the TV. The `speaker.can_play_pause` flag reports whether native transport commands are available. The Mac app can select any configured speaker independently of the TV. With no saved TV and no reachable explicit TV host, the Omarchy panel offers audio controls and hides the TV remote.
 
 For scripts that have saved a full device name, use `-t =living_room` or `-s =kitchen` to require that exact name. If it is removed, Beam refuses the command instead of matching a different name by prefix.
 
