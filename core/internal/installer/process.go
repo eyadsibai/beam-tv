@@ -11,6 +11,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/eyadsibai/beam-tv/core/internal/shared/proc"
 )
 
 // OSCommands runs the installer's explicit commands in a snapshot of the
@@ -235,7 +237,7 @@ func runInstallerCommand(ctx context.Context, cmd *exec.Cmd, streams commandStre
 	streams.closeChildren()
 	copied := streams.copy()
 	exited := make(chan error, 1)
-	go func() { exited <- waitInstallerExit(cmd.Process.Pid) }()
+	go func() { exited <- proc.WaitExit(cmd.Process.Pid, "command") }()
 	var killed bool
 	var killErr error
 	killGroup := func() {

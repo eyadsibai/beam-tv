@@ -16,7 +16,7 @@
 
       # The Go program (core/): one program, beam, with compatibility names. The pinned TOML dependency is
       # vendored in core/vendor for an offline build.
-      beamCore = { lib, stdenv, buildGoModule, bashInteractive, jq, dbus, iproute2, ffmpeg-headless, openssl, gitMinimal, lsof, procps, nodejs, fish, zsh, yt-dlp }:
+      beamCore = { lib, stdenv, buildGoModule, bashInteractive, jq, dbus, iproute2, util-linux, ffmpeg-headless, openssl, gitMinimal, lsof, procps, nodejs, fish, zsh, yt-dlp }:
         buildGoModule ({
           pname = "beam";
           inherit version;
@@ -47,6 +47,11 @@
           env.BEAM_CONTRACT_STRICT = "1";
           # They need a network of their own; a builder that can't give one (macOS) runs none of them
           env.BEAM_TEST_OWN_NETWORK = "0";
+          # Linux's builder gives one, so they run here too. The settings' full-disk test mounts a
+          # disk of its own with util-linux's unshare and mount, by path: util-linux stays off the
+          # tests' PATH
+          env.BEAM_TEST_UNSHARE = lib.optionalString stdenv.hostPlatform.isLinux "${util-linux}/bin/unshare";
+          env.BEAM_TEST_MOUNT = lib.optionalString stdenv.hostPlatform.isLinux "${util-linux}/bin/mount";
           __darwinAllowLocalNetworking = true;
           meta = {
             description = "Beam's Go program";
@@ -107,9 +112,12 @@
             ${ownNetwork} ${go}/bin/go -C core test -count=1 -v ./internal/sim/roku -run '^(TestParity_Recorded|TestECP|TestSet_WhatTheOtherTook)$'
             ${ownNetwork} ${go}/bin/go -C core test -count=1 -v ./internal/shared/youtube -run '^TestLinkCases$'
             # The Go suites require a private network namespace, which they create on Linux.
-            # Keep the Go suites' dbus-daemon and ip scoped to this command.
+            # Keep the Go suites' dbus-daemon and ip scoped to this command. The settings'
+            # full-disk test mounts a disk of its own with util-linux's unshare and mount, by path,
+            # as the rest of util-linux stays off the tests' PATH.
             ${lib.optionalString stdenvNoCC.hostPlatform.isLinux ''
               BEAM_BIN=${beam-core}/bin/beam BEAM_CONTRACT_STRICT=1 BEAM_TEST_OWN_NETWORK=1 \
+                BEAM_TEST_UNSHARE=${util-linux}/bin/unshare BEAM_TEST_MOUNT=${util-linux}/bin/mount \
                 PATH="${lib.makeBinPath [ dbus iproute2 ]}:$PATH" \
                 CGO_ENABLED=0 GOCACHE="$TMPDIR/beam-go-cache" GOPROXY=off GOTOOLCHAIN=local \
                 ${go}/bin/go -C core test -count=1 -v ./internal/contract/...

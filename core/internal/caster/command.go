@@ -30,6 +30,9 @@ import (
 //go:embed usage.txt
 var usage string
 
+// Help returns the same usage text as cast --help.
+func Help() string { return usage }
+
 // command is one run of cast.
 type command struct {
 	stdin          io.Reader

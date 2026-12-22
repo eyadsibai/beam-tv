@@ -48,6 +48,8 @@ beam status    # check its power, app and volume
 
 If setup missed your TV, try its address directly with `beam setup <TV IP>`. Run `beam version` to identify your installed build, `beam doctor` to check your setup or [`beam logs`](docs/using-beam.md#the-log) to see what failed.
 
+Run `beam --help` (or just `beam`) for a short guide grouped by task. Use `beam help cast` or `beam cast --help` for one command’s options, `beam help all` for every command, and `beam help config` for the TOML settings.
+
 ### Movie night in four lines
 
 Beam keeps your TV and speaker names in [one TOML settings file](docs/configuration.md#configuration), `~/.config/beam/config.toml`. A [scene](docs/using-beam.md#scenes) is a separate text file with one Beam command per line.
@@ -237,6 +239,7 @@ To update: `git pull && ./install.sh`; the caster's background service picks up 
 - **[Installing Beam](docs/install.md)**: what it needs, tab completion, moving from `omarchy-tv-remote`
 - **[Using Beam](docs/using-beam.md)**: several TVs and speakers, scenes, media keys, your phone as a remote, AI agents, every command
 - **[On Omarchy and on a Mac](docs/omarchy-and-mac.md)**: the bar widget, keys, languages, the menu-bar app
+- **[The v0.12 remote design](docs/design/remote-controls.md)** previews the planned panel, Remote and Cast with simulated devices, including a [future Windows tray](docs/design/remote-controls.md#windows-tray-preview)
 - **[The TV as a wireless screen](docs/wireless-screen.md)**: the one-time LG setup
 - **[Configuration and security](docs/configuration.md)**: every setting, and what Beam does on your network
 - **[Troubleshooting](docs/troubleshooting.md)**: `beam doctor`, and `beam logs` for what failed

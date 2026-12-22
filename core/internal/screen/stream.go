@@ -460,7 +460,7 @@ func (s *Screen) stopSunshine(ctx context.Context, users bool) error {
 // it has cleared the last one away. All of it has one limit, and it's given up when systemd
 // doesn't answer.
 func (s *Screen) stopOurs(ctx context.Context) bool {
-	ctx, done := context.WithTimeout(ctx, s.limited(stopLimit))
+	ctx, done := s.withTimeout(ctx, stopLimit)
 	defer done()
 	for range 2 {
 		s.Units.Stop(ctx, unit)

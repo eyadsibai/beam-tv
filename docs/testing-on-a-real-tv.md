@@ -76,6 +76,8 @@ The YouTube searches (`nature documentary`, and a made-up word such as `zqx12345
 
 These need a person. For each: the command, what you should see or hear, and how to put things back. Note the volume first (`beam vol`) so you can set it back.
 
+When testing a v0.12 panel, Remote or Cast implementation, also run the [design acceptance checks](design/remote-controls.md#acceptance-checks). Record the device that actually responded, including which speaker changed volume.
+
 ### Picture and sound
 
 | Do | You should see or hear | Put back |

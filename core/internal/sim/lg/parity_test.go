@@ -39,6 +39,13 @@ import (
 //     subscribers a change over SSAP is told to (getVolume's, getStatus's, getSoundOutput's), as a
 //     real TV tells getVolume's (#617); the Python one told them nothing. testdata/set.txt and
 //     knobs.txt have those replies after their sets of "volume": 45 and 50.
+//   - A getForegroundAppInfo subscriber is told appId "" right after the power change into
+//     Active Standby, and the app it had again on the wake, before the power change to Active:
+//     this matches the real TV, 2026-12-21 capture (#632). The Python one told it neither;
+//     testdata/youtube.txt, set.txt and power.txt have the two notices, edited in by hand.
+//     turnOnScreen and turnOffScreen out of standby name the app first too, as a wake does
+//     (not captured). And "Active Standby" over /_sim/set while in it says nothing; the
+//     Python one said Active, then Active Standby.
 //
 // And what it does as the Python one did, though a real TV may not:
 //

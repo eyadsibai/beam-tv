@@ -196,6 +196,8 @@
   "remote.tvUnmute": "إلغاء كتم صوت التلفاز (m)",
   "remote.type.placeholder": "ابحث في YouTube، أو اكتب على التلفاز، أو الصق رابطًا",
   "remote.type.searchApp": "البحث في %1",
+  "remote.type.uncertain": "توقفت الكتابة المباشرة مؤقتًا. تحقق من حقل التلفاز وامسحه، ثم ابدأ من جديد. تبقى مسودتك هنا حتى ذلك الحين.",
+  "remote.type.startFresh": "ابدأ من جديد",
   "remote.windowTitle": "جهاز التحكم بالتلفاز",
   "remote.yt.back": "العودة إلى لوحة اللمس (Esc)",
   "remote.yt.live": "مباشر",

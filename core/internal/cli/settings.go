@@ -49,6 +49,9 @@ func (b *beam) own(words []string) (code int, done bool) {
 		return 0, false
 	}
 	b.words, b.logAs = words, "beam"
+	if code, done := b.commandHelp(words); done {
+		return code, true
+	}
 	cmd, args := words[0], words[1:]
 	if a, ok := sleepArgs(words); ok {
 		cmd, args = "sleep", a
@@ -132,6 +135,12 @@ func (b *beam) settingsMigration(args []string) int {
 // settings or logs a line.
 func (b *beam) complete(what string) int {
 	b.logAs = "-"
+	if what == "help" {
+		for _, topic := range helpTopics() {
+			fmt.Fprintln(b.stdout, topic)
+		}
+		return 0
+	}
 	// A file it can't read: nothing to offer (a list from half of them
 	// would mislead). An old config gets the explicit migration instructions.
 	s, err := config.Settings()

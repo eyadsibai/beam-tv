@@ -161,6 +161,9 @@ func commandHelp(t *testing.T, run func(string, ...string) *contract.Result, too
 		// name the commands from the actual help text shipped with the Linux program.
 		return parseHelp(read(t, contract.Repo("core/internal/screen/help.txt")), tool)
 	}
+	if tool == "beam" {
+		return parseHelp(run(tool, "help", "all").Out, tool)
+	}
 	r := run(tool, "--help")
 	return parseHelp(r.Out+r.Err, tool)
 }

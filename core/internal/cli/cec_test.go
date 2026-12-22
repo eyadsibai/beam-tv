@@ -77,8 +77,7 @@ func TestTVHelpKinds(t *testing.T) {
 		b := &beam{stdout: &out, stderr: &errOut}
 		return b.run(context.Background(), append([]string{"tv"}, args...)), out.String(), errOut.String()
 	}
-	if code, out, err := run("[tv.den]\nkind = 'dlna'\nhost = '127.250.250.250'\n", "--help"); code != 1 || out != "" ||
-		err != "beam: den is set up for casting only (kind dlna): beam cast, vol, mute work; '--help' doesn't\n" {
+	if code, out, err := run("[tv.den]\nkind = 'dlna'\nhost = '127.250.250.250'\n", "--help"); code != 0 || out != dlnaHelp || err != "" {
 		t.Errorf("dlna: exit %d, %q, %q", code, out, err)
 	}
 	if code, out, err := run("[tv.den]\nkind = 'cec'\nhost = 'auto'\n", "--help"); code != 0 || !strings.Contains(out, "over HDMI-CEC") {

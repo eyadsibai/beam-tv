@@ -190,6 +190,44 @@ func TestScreenPipePowerOff(t *testing.T) {
 	})
 }
 
+// #632: a real LG tells the pipe appId "" right after it goes into Quick Start+'s Active
+// Standby, and the app it had again on the wake, before it says it's Active. A pipe started
+// in standby so learns the app on the wake, and one in standby has none.
+func TestScreenPipeStartedInStandbyHearsTheAppOnWake(t *testing.T) {
+	h := newTV(t)
+	h.sim.Set(to{"quick_start": true, "power": "off"})
+	h.wantPower("Active Standby")
+	p := h.pipe()
+	p.say("{\"ready\": true, \"keyboard\": false}")
+	p.say("{\"power\": \"Active Standby\"}")
+	h.sim.Set(to{"power": "on"})
+	p.say("{\"app\": \"" + liveTV + "\", \"grid\": \"\"}")
+	p.say("{\"power\": \"Active\"}")
+	h.sim.Set(to{"app": "amazon"})
+	p.say("{\"app\": \"amazon\", \"grid\": \"Prime Video\"}")
+	h.sim.Set(to{"power": "off"})
+	p.say("{\"power\": \"Active Standby\"}")
+	p.say("{\"app\": \"\", \"grid\": \"\"}")
+	p.close()
+}
+
+// beam tv screen on and off out of standby name the app again too, before the power, as a
+// wake does, so an open pipe has the app back (#632).
+func TestScreenPipeHearsTheAppWhenAScreenRequestLeavesStandby(t *testing.T) {
+	h := newTV(t)
+	p := h.pipe().opened()
+	h.sim.Set(to{"quick_start": true})
+	for screen, power := range map[string]string{"on": "Active", "off": "Screen Off"} {
+		h.sim.Set(to{"power": "Active Standby"})
+		p.say("{\"power\": \"Active Standby\"}")
+		p.say("{\"app\": \"\", \"grid\": \"\"}")
+		h.Beam("tv", "screen", screen).Want(0, "", "")
+		p.say("{\"app\": \"" + liveTV + "\", \"grid\": \"\"}")
+		p.say("{\"power\": \"" + power + "\"}")
+	}
+	p.close()
+}
+
 // The bar retries when beam tv pipe exits. A pointer loss must end the old pipe even
 // while the TV still answers SSAP, so a new pipe can deliver play/pause and other keys.
 func TestScreenPipeReconnectsAfterPointerLoss(t *testing.T) {

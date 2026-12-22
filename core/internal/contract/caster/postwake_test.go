@@ -67,7 +67,10 @@ func TestLGCastTracksPlayingWithFrozenClock(t *testing.T) {
 // An LG's renderer loads each video as a real one's does (lg.RealLoad): for a moment it still
 // says PLAYING at 0:00, then STOPPED, then TRANSITIONING, its replies slow. After a move in the
 // queue, cast status says starting until the TV plays the new video, then follows its clock,
-// though each look takes the TV 2 s to answer (#629).
+// though each look takes the TV 2 s to answer (#629). A video it has played before it loads
+// another way: STOPPED, then PLAYING at once, though its clock says 0:00 for 7 s as it plays;
+// cast status follows the video's clock all the same, and never steps back more than 1 s as it
+// goes over to the TV's clock, which lags (#636).
 func TestLGCastStatusFollowsTheNewVideoAfterAQueueMove(t *testing.T) {
 	f := bareFixture(t)
 	load := lg.RealLoad()
@@ -79,41 +82,63 @@ func TestLGCastStatusFollowsTheNewVideoAfterAQueueMove(t *testing.T) {
 	f.ok("play", f.video("a.mp4", nil, nil), f.video("b.mp4", nil, nil))
 	f.untilFor(30*time.Second, object{"state": "playing", "index": 0})
 	for _, move := range []struct {
-		cmd   string
+		cmd   []string
 		index int
-	}{{"next", 1}, {"prev", 0}} {
-		f.ok(move.cmd)
+		again bool // the TV has played it before
+	}{{[]string{"next"}, 1, false}, {[]string{"prev"}, 0, true}, {[]string{"next"}, 1, true}, {[]string{"jump", "1"}, 0, true}} {
+		what := strings.Join(move.cmd, " ")
+		f.ok(move.cmd...)
 		var st object
 		for end := time.Now().Add(30 * time.Second); ; time.Sleep(50 * time.Millisecond) {
 			if time.Now().After(end) {
-				t.Fatalf("after %s: never playing video %d: %v", move.cmd, move.index+1, st)
+				t.Fatalf("after %s: never playing video %d: %v", what, move.index+1, st)
 			}
 			st = obj(f.ask(object{"cmd": "status"})["state"])
 			if st["state"] == "playing" && num(st["index"]) == move.index {
 				break
 			}
 		}
-		if phase := sim.Loading(); phase != "" && phase != "running" {
-			t.Errorf("after %s: cast status said playing at %v while the TV was still loading (%s)", move.cmd, st["position"], phase)
+		if phase := sim.Loading(); phase != "" && phase != "running" && phase != "still" {
+			t.Errorf("after %s: cast status said playing at %v while the TV was still loading (%s)", what, st["position"], phase)
 		}
-		// Each second, for 4 s: where the new video is, as the TV's own clock has it (not as
-		// status's run-on from the TV's last answer would), and as the time since says
+		// Each second, for 4 s (8 s for a video it has played, its clock standing for 7 s from
+		// PLAYING): where the new video is, as the TV's own clock has it (not as status's run-on
+		// from the TV's last answer would), and as the time since says. For a video it has
+		// played, the time since only while its clock says 0:00: status counts on then, a little
+		// ahead of the TV's clock, and then goes by the TV's whole seconds as for any load, up
+		// to a second behind its clock (under load, 2 s behind the count: #638's aur job)
+		// And each quarter second in between: never more than 1 s back from the most it said
 		from, began := float64(num(st["position"])), time.Now()
-		var read []string
-		off := false
-		for second := 1; second <= 4; second++ {
-			time.Sleep(time.Until(began.Add(time.Duration(second) * time.Second)))
+		var read, back []string
+		off, most := false, from
+		seconds := 4
+		if move.again {
+			seconds = 8
+		}
+		for quarter := 1; quarter <= 4*seconds; quarter++ {
+			time.Sleep(time.Until(began.Add(time.Duration(quarter) * time.Second / 4)))
 			st = obj(f.ask(object{"cmd": "status"})["state"])
 			played, elapsed := float64(sim.Played()), time.Since(began).Seconds()
+			counts := !move.again || sim.Loading() == "still"
 			at := float64(num(st["position"]))
+			if at < most-1 {
+				back = append(back, fmt.Sprintf("%v at %.2fs, after %v", st["position"], elapsed, most))
+			}
+			most = max(most, at)
+			if quarter%4 != 0 {
+				continue
+			}
 			read = append(read, fmt.Sprintf("%v at %.1fs (the TV: %v)", st["position"], elapsed, played))
-			if st["state"] != "playing" || math.Abs(at-from-elapsed) > 1.5 || math.Abs(at-played) > 1.5 {
+			if st["state"] != "playing" || counts && math.Abs(at-from-elapsed) > 1.5 || math.Abs(at-played) > 1.5 {
 				off = true
 			}
 		}
-		t.Logf("after %s: from %v, it read %s", move.cmd, from, strings.Join(read, ", "))
+		t.Logf("after %s: from %v, it read %s", what, from, strings.Join(read, ", "))
 		if off {
-			t.Errorf("after %s: cast status didn't follow the TV's clock: from %v, it read %s", move.cmd, from, strings.Join(read, ", "))
+			t.Errorf("after %s: cast status didn't follow the TV's clock: from %v, it read %s", what, from, strings.Join(read, ", "))
+		}
+		if len(back) > 0 {
+			t.Errorf("after %s: cast status stepped back more than 1 s: %s (it read %s)", what, strings.Join(back, "; "), strings.Join(read, ", "))
 		}
 	}
 }
