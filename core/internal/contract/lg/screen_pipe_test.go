@@ -136,6 +136,11 @@ func TestScreenPipeChanges(t *testing.T) {
 func TestScreenPipeVolumeChanges(t *testing.T) {
 	screenAliases(t, func(h *home, prefix []string) {
 		p := h.pipe(prefix...).opened()
+		// The level it starts from is asked for last, and it says no line for that: a change
+		// before then would be where it starts
+		h.Until("the pipe to ask for the volume", func() bool {
+			return h.sim.Simulator.(*lg.Sim).Subscribed("ssap://audio/getVolume")
+		})
 		for _, event := range []struct {
 			values to
 			line   string

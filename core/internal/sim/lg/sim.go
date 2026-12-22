@@ -564,6 +564,14 @@ func (s *Sim) Loading() string {
 	return s.loading.phase(s.opts.LoadTransition, time.Now())
 }
 
+// Subscribed says whether a client is subscribed to uri now. Its first answer was sent then, so
+// what changes after is told as a change.
+func (s *Sim) Subscribed(uri string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.ContainsFunc(s.subs, func(sub subscription) bool { return sub.uri == uri })
+}
+
 // Played is where its renderer's video is, by its own clock, whatever it says (seconds; 0 when
 // it isn't playing one).
 func (s *Sim) Played() int {
