@@ -63,6 +63,9 @@ HDMI-CEC), speakers and casting.
                               ~/Pictures/tv-<time>.png; - writes a PNG to stdout)
   beam peek [secs]            watch the TV's screen in a window (mpv), a new frame every
                               secs (default 1); protected video (Netflix, live TV) is black
+  beam test-screen [--panel-care]
+                              show solid colours and a moving pattern for a visual screen check;
+                              next/prev/stop in the terminal; --panel-care opens LG settings
   beam pair                   pair with the TV again (accept the prompt on the TV)
   beam sonos <command>        Sonos control: volume [N], relative_volume N, mute [on|off],
                               playback; with soco-cli installed, any of its commands too
