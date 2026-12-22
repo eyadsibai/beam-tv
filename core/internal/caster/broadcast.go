@@ -1001,10 +1001,7 @@ func (m *member) catchUp() error {
 				}
 				m.pausing = pausing{open: true, early: heard && !standing && !counting && !m.stuck}
 				at, sure, where := m.shown(), m.sure(), m.where()
-				switch {
-				case standing:
-					sure = where
-				case !counting && m.goesOn.IsZero() && m.eased.IsZero(): // it stays there; the TV has said only its last second (#666)
+				if !standing && !counting && m.goesOn.IsZero() && m.eased.IsZero() { // it stays there; the TV has said only its last second (#666)
 					at = where
 				}
 				m.at, m.ahead, m.on, m.seen, m.held, m.heldMid = at, at-sure, where-sure, g.now(), standing || counting, counting
