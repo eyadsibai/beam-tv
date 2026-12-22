@@ -472,7 +472,7 @@ footer a{color:var(--soft)}
 </div></section>
 
 <section class="sec" id="remote"><div class="wrap sess">
-  <p class="cmd">omarchy-shell eyad.beam remote</p>
+  <p class="cmd">beam remote --window</p>
   <div class="out">
     <h2>A full remote, driven by your keyboard</h2>
     <p class="lede">The same remote window on both desktops, and one in the terminal. Arrow keys drive the round D-pad, and <kbd>?</kbd> lists every key.</p>
@@ -485,7 +485,7 @@ footer a{color:var(--soft)}
               <img id="remote-gif" src="assets/remote.gif" data-anim="assets/remote.gif" data-still="img/remote-still.png" width="400" height="678" loading="lazy" decoding="async" alt="The remote on Omarchy: arrow keys light the round D-pad, the touchpad turns on, and ? lists every key">
             </picture>
           </div>
-          <figcaption>Linux: the Omarchy bar's remote <button class="gif-toggle" type="button" id="gif-toggle" hidden>Pause</button></figcaption>
+          <figcaption>Linux: the remote app, on Omarchy <button class="gif-toggle" type="button" id="gif-toggle" hidden>Pause</button></figcaption>
           <p class="note" aria-hidden="true">the arrow keys drive this<svg class="pen" viewBox="0 0 104 40"><path d="M3 22C30 8 66 7 98 20"/><path d="M98 20L85 20.5M98 20L92 8.5"/></svg></p>
         </figure>
         <figure>
@@ -496,18 +496,19 @@ footer a{color:var(--soft)}
       <ul class="facts">
         <li><h3>A touchpad for the TV's pointer <span class="tag"><span class="vh">Works with </span>LG</span></h3><p>Drag to move, click to select.</p></li>
         <li><h3>Type on the TV from a real keyboard <span class="tag"><span class="vh">Works with </span>LG · Android TV</span></h3><p>Into the TV's search boxes. On LG it also types on Plex's, Prime Video's and Shahid's own on-screen letter grids, in English and Arabic.</p></li>
-        <li><h3>Your favourite apps, one tap away <span class="tag"><span class="vh">Works with </span>LG · Samsung · Android TV</span></h3><p>Pick them once in the settings, <code>apps = ["Netflix", "YouTube", "Shahid", "Plex"]</code>. The Omarchy remote, the Mac app and your phone show the same buttons, only for the apps the current TV can open.</p></li>
+        <li><h3>Your favourite apps, one tap away <span class="tag"><span class="vh">Works with </span>LG · Samsung · Android TV</span></h3><p>Pick them once in the settings, <code>apps = ["Netflix", "YouTube", "Shahid", "Plex"]</code>. The Linux remote, the Mac app and your phone show the same buttons, only for the apps the current TV can open.</p></li>
         <li><h3>YouTube <span class="tag"><span class="vh">Works with </span>LG · Samsung · Android TV</span></h3><p>Play any video on the TV. The remote window searches YouTube, and on LG you also get the live position and seeking, and can show a search's results on the TV itself, full screen, to pick with the arrows (Shift+Enter in the remote, or <code>beam youtube search --on-tv</code>).</p></li>
         <li><h3>Your phone as a remote <span class="tag"><span class="vh">Works with </span>LG · Samsung · Android TV</span></h3><p><code>beam web</code> turns any phone or tablet on your Wi-Fi into a remote, Android or iPhone, with nothing to install. Scan the QR code it prints and add the page to your home screen. Only that private link opens it.</p></li>
         <li><h3>See the TV's screen from your desk <span class="tag"><span class="vh">Works with </span>LG · Android TV</span></h3><p><code>beam shot</code> saves a screenshot of the TV. <code>beam peek</code> opens a window that follows it. Protected video shows black. An Android TV needs its network debugging on.</p></li>
         <li><h3>Check the TV panel visually <span class="tag"><span class="vh">Works with </span>TVs that can cast</span></h3><p><code>beam test-screen</code> shows solid colours and a moving gradient for you to inspect for burn-in and stuck pixels. <a href="https://github.com/eyadsibai/beam-tv/blob/main/docs/using-beam.md#check-the-tv-panel-visually">How to use it</a></p></li>
       </ul>
     </div>
-    <p class="scope">Power, inputs, apps and keys work on LG, Samsung and Android TV, each with a remote in the terminal. On the Omarchy bar, the remote window works with LG and Android TV; on Android TV, which has no pointer, the touchpad moves the focus. An Android TV with its network debugging (ADB) turned on also gives screenshots, every app on the TV's home screen, and what's playing and where, in any app.</p>
+    <p class="scope">Power, inputs, apps and keys work on LG, Samsung and Android TV, each with a remote in the terminal. On Linux, the remote window works with LG and Android TV; on Android TV, which has no pointer, the touchpad moves the focus. An Android TV with its network debugging (ADB) turned on also gives screenshots, every app on the TV's home screen, and what's playing and where, in any app.</p>
     <div class="desks">
       <div class="desk">
         <h3>On the Omarchy bar</h3>
-        <p>A bar widget: power, the TV switcher, the speaker's volume and the wireless screen, with a floating remote and a caster, plus a TV submenu in the Omarchy menu. While something plays on the TV, your keyboard's media keys control it. In English and Arabic, right to left.</p>
+        <p>A bar widget: power, the TV switcher, the speaker's volume and the wireless screen, and the way into Beam's floating remote and caster, plus a TV submenu in the Omarchy menu. While something plays on the TV, your keyboard's media keys control it. In English and Arabic, right to left.</p>
+        <p>The remote and the caster are Beam's own Linux app (<code>beam remote --window</code>, <code>beam cast --window</code>). It needs <a href="https://quickshell.org">Quickshell</a>, so it runs on Arch, Omarchy, Nix and anywhere else Quickshell is installed; inside Omarchy it follows your theme. A remote for Ubuntu, Debian and Fedora is planned separately (<a href="https://github.com/eyadsibai/beam-tv/issues/162">#162</a>).</p>
         <div class="panels">
           <figure><img src="assets/omarchy-panel.png" width="607" height="478" loading="lazy" decoding="async" alt="Beam's panel on the Omarchy bar: the TV is on with Netflix, a switcher for two TVs, the Sonos volume, the TV as a wireless screen, and the way into the remote"><figcaption>The panel on the bar</figcaption></figure>
           <figure><img src="assets/omarchy-panel-ar.png" width="610" height="515" loading="lazy" decoding="async" alt="The same panel in Arabic, laid out right to left"><figcaption lang="ar" dir="rtl">بالعربية</figcaption></figure>
@@ -515,12 +516,12 @@ footer a{color:var(--soft)}
         <div class="code">
           <div class="code-top"><span>~/.config/hypr/bindings.lua</span></div>
           <pre>o.bind("SUPER + SHIFT + R", "TV remote",
-       "omarchy-shell eyad.beam remote")</pre>
+       "beam remote --window --toggle")</pre>
         </div>
       </div>
       <div class="desk mac">
         <h3>In the Mac menu bar</h3>
-        <p>A native menu-bar app over the same commands: power, volume, scenes and a device picker, with Remote and Cast windows. Speakers work on their own, with volume, mute and playback controls when supported, even in a home without a TV. Ordinary volume and mute commands follow the first speaker in a speaker-only setup. <code>open beam://remote</code> and <code>open beam://cast</code> open them from scripts and Shortcuts.</p>
+        <p>A native menu-bar app over the same commands: power, volume, scenes and a device picker, with Remote and Cast windows. The connected LG Remote and matching menu panel show live changes to the TV's own audio. Speakers work on their own, with volume, mute and playback controls when supported, even in a home without a TV. Ordinary volume and mute commands follow the first speaker in a speaker-only setup. <code>open beam://remote</code> and <code>open beam://cast</code> open them from scripts and Shortcuts.</p>
         <figure><img src="assets/mac-panel.png" width="320" height="357" loading="lazy" decoding="async" alt="Beam's menu-bar panel on a Mac: power, two TVs, volume, scenes, what's casting"></figure>
       </div>
     </div>
@@ -641,6 +642,7 @@ host = "&lt;ip&gt;"</pre>
     </div>
   </div>
     <p class="more"><code>beam --help</code> shows the short guide grouped by task: Everyday, Your TVs and speakers, and More. Run <code>beam help cast</code> or <code>beam cast --help</code> for one command’s options, <code>beam help all</code> for the complete list, and <code>beam help config</code> for the TOML settings.</p>
+    <p class="more">Use <code>beam explain bedroom vol 20</code> to check which device a command will reach and <code>beam cast --plan movie.mp4</code> to preview media playback decisions offline. Put <code>--plan</code> immediately after <code>cast</code>.</p>
     <p class="more">Tab completes every command in bash, zsh and fish: subcommands, remote keys, and the names of your TVs, speakers and scenes. <code>beam tv &lt;Tab&gt;</code> offers the commands of the TV it would talk to, and <code>beam help &lt;Tab&gt;</code> offers help topics. Fish needs nothing; for bash and zsh, see <a href="https://github.com/eyadsibai/beam-tv/blob/main/docs/install.md#tab-completion">turning it on</a>.</p>
     <p class="more" id="agents">Or ask an AI agent. Beam comes with <a href="https://github.com/eyadsibai/beam-tv/blob/main/docs/using-beam.md#from-an-ai-agent">a skill</a> that teaches Claude Code and other agents its commands, so <em>“put the movie scene on”</em> or <em>“bedroom TV to 15”</em> just works. It runs the same <code>beam</code> commands you would, and asks you before it changes your settings or does anything that can’t be undone. For Claude Desktop, Cursor and VS Code, <a href="https://github.com/eyadsibai/beam-tv/blob/main/docs/using-beam.md#any-mcp-app-beam-mcp"><code>beam mcp</code></a> serves the same commands over MCP.</p>
   <dl class="tools">
@@ -685,7 +687,7 @@ host = "&lt;ip&gt;"</pre>
           <tr><th scope="row">Volume and mute</th><td class="lg y">Yes</td><td class="ss y">Yes</td><td class="atv y">Yes</td><td class="cc y">Yes</td><td class="dlna p">Most<small><span class="vh">, </span>while casting</small></td><td class="cec y">Yes<small><span class="vh">, </span>up, down, mute</small></td><td class="need">Nothing extra</td></tr>
           <tr><th scope="row">Turn on from the laptop</th><td class="lg y">Yes</td><td class="ss y">Yes</td><td class="atv y">Yes<small><span class="vh">, </span>most models</small></td><td class="cc p">Casting turns<small><span class="vh"> </span>its TV on</small></td><td class="dlna n">No</td><td class="cec y">Yes</td><td class="need">The TV's "Turn on via Wi-Fi / network standby" setting, or CEC on</td></tr>
           <tr><th scope="row">Typing into the TV's search boxes</th><td class="lg y">Yes</td><td class="ss n">No</td><td class="atv y">Yes</td><td class="cc n">No</td><td class="dlna n">No</td><td class="cec n">No</td><td class="need">Nothing extra</td></tr>
-          <tr><th scope="row">Remote window on the Omarchy bar</th><td class="lg y">Yes<small><span class="vh">, </span>touchpad too</small></td><td class="ss n">No</td><td class="atv y">Yes<small><span class="vh">, </span>the touchpad moves the focus</small></td><td class="cc n">No</td><td class="dlna n">No</td><td class="cec y">Yes<small><span class="vh">, </span>keys</small></td><td class="need">Omarchy</td></tr>
+          <tr><th scope="row">Remote window on Linux</th><td class="lg y">Yes<small><span class="vh">, </span>touchpad too</small></td><td class="ss n">No</td><td class="atv y">Yes<small><span class="vh">, </span>the touchpad moves the focus</small></td><td class="cc n">No</td><td class="dlna n">No</td><td class="cec y">Yes<small><span class="vh">, </span>keys</small></td><td class="need">Quickshell</td></tr>
           <tr><th scope="row">YouTube playback</th><td class="lg y">Yes<small><span class="vh">, </span>with live position and seeking</small></td><td class="ss y">Yes</td><td class="atv y">Yes</td><td class="cc y">Yes<small><span class="vh">, </span>in its YouTube app</small></td><td class="dlna n">No</td><td class="cec n">No</td><td class="need">Nothing extra</td></tr>
           <tr><th scope="row">What's playing and where, in any app, and seeking</th><td class="lg p">YouTube only</td><td class="ss n">No</td><td class="atv y">Yes<small><span class="vh">, </span>with ADB; no seek bar</small></td><td class="cc n">No</td><td class="dlna n">No</td><td class="cec n">No</td><td class="need">Android TV: network debugging (ADB)</td></tr>
           <tr><th scope="row">List the installed apps, open any by name</th><td class="lg y">Yes</td><td class="ss p">Some models</td><td class="atv y">Yes<small><span class="vh">, </span>with ADB</small></td><td class="cc n">No</td><td class="dlna n">No</td><td class="cec n">No</td><td class="need">Android TV: network debugging (ADB)</td></tr>
@@ -704,7 +706,7 @@ host = "&lt;ip&gt;"</pre>
         <h3>What it doesn't do</h3>
         <ul class="nots">
           <li>Roku and Fire TV. They are next.</li>
-          <li>On a Samsung, it can't type into the TV's search boxes, and the remote window on the Omarchy bar doesn't work with it. The terminal remote does.</li>
+          <li>On a Samsung, it can't type into the TV's search boxes, and the remote window on Linux doesn't work with it. The terminal remote does.</li>
           <li>A TV that only speaks DLNA gets no remote. Casting works on most of them, and so does the volume while casting.</li>
           <li>A Chromecast or a Nest display gets casting, YouTube and the volume, but no remote: it has no keys of its own to press.</li>
           <li>When a YouTube link plays in a Cast device's YouTube app and the app goes on to the next video by itself, Beam doesn't notice: the TV plays the new video while Beam still shows the queued one.</li>

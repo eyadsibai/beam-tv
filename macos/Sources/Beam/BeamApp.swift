@@ -27,7 +27,7 @@ struct BeamApp: App {
         .menuBarExtraStyle(.window)
 
         Window("Beam remote", id: "remote") {
-            RemoteWindow(initialSpeakerID: store.selectedSpeakerID)
+            RemoteWindow(initialSpeakerID: store.selectedSpeakerID, menuStore: store)
                 .frame(minWidth: 380, idealWidth: 400, maxWidth: 480, minHeight: 640, idealHeight: 720)
         }
         .defaultSize(width: 400, height: 720)

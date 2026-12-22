@@ -18,9 +18,10 @@ import (
 )
 
 var tools = map[string]func(args []string) int{
-	"dlna": dlna.Main,
-	"cast": castMain,
-	"beam": cli.Main,
+	"dlna":        dlna.Main,
+	"cast":        castMain,
+	"beam":        cli.Main,
+	"open-window": cli.OpenWindow,
 	// The wireless screen remains available under its public name.
 	"tv-screen": cli.Screen,
 }

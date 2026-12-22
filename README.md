@@ -54,6 +54,10 @@ Use `beam` in scripts and managed links; the former `beam-core` compatibility na
 
 Run `beam --help` (or just `beam`) for a short guide grouped by task. Use `beam help cast` or `beam cast --help` for one command’s options, `beam help all` for every command, and `beam help config` for the TOML settings.
 
+Check which device a command will reach using `beam explain bedroom vol 20`. It reads the settings and reports the route without contacting the TV or speaker. `--json` gives a versioned plan for other tools.
+
+Preview a local video with `beam cast --plan movie.mp4` (add `--to living,bedroom` or `--all` to compare TVs). The plan reads local media metadata and explains direct playback, repackaging or conversion. `--json` returns the versioned plan. Put `--plan` immediately after `cast`. Queue controls reject it.
+
 ### Movie night in four lines
 
 Beam keeps your TV and speaker names in [one TOML settings file](docs/configuration.md#configuration), `~/.config/beam/config.toml`. A [scene](docs/using-beam.md#scenes) is a separate text file with one Beam command per line.
@@ -81,7 +85,7 @@ beam vol 25                      # set the volume
 beam screen extend               # add a wireless screen on Linux with Hyprland
 ```
 
-On [Omarchy](https://omarchy.org) Beam adds a bar widget, and on a Mac a menu-bar app, each with a full remote (a touchpad, typing, YouTube search) and a caster window:
+On Linux Beam has a remote app (`beam remote --window`, with [Quickshell](https://quickshell.org): Arch, Omarchy, Nix), which the [Omarchy](https://omarchy.org) bar widget opens, and on a Mac a menu-bar app, each with a full remote (a touchpad, typing, YouTube search) and a caster window. A remote for Ubuntu, Debian and Fedora is planned separately ([#162](https://github.com/eyadsibai/beam-tv/issues/162)):
 
 <table align="center">
   <tr>
@@ -98,6 +102,8 @@ On [Omarchy](https://omarchy.org) Beam adds a bar widget, and on a Mac a menu-ba
 
 The same remote window on both desktops, and one in the terminal (`beam remote`). Arrow keys drive the round D-pad, and <kbd>?</kbd> lists every key.
 
+While the desktop remote is connected to an LG TV, its own remote's volume and mute changes appear at once. The Mac menu panel also updates when it shows that TV. Linked speaker controls continue to show the speaker's level.
+
 - **A touchpad for the TV's pointer** (LG). Drag to move, click to select. On Android TV, which has no pointer, swipes move the focus and a click is OK.
 - **Type on the TV from a real keyboard** (LG, Android TV), into the TV's search boxes. On LG, `gridtype` also types on Plex's, Prime Video's and Shahid's own letter grids by computer vision, in English and Arabic.
 - **Your favourite apps, one tap away** (LG, Samsung, Android TV). Pick them once (`apps = ["Netflix", "YouTube", "Shahid", "Plex"]`) and the Omarchy remote, the Mac app and `beam web` show the same buttons, only for the apps the current TV can open. `beam apps` says which; `beam apps --all` lists the apps on the TV (on Android TV, with network debugging set up; without it, only the apps Beam knows by name). [More](docs/using-beam.md#app-buttons-your-favourites).
@@ -106,7 +112,7 @@ The same remote window on both desktops, and one in the terminal (`beam remote`)
 - **A sleep timer**. `beam tv off --in 45m` turns the TV off later, even after you close the terminal; the bar widget, the Mac app and the phone remote show it and can cancel it.
 - **Media keys** (Linux). While something plays on the TV, your keyboard's play/pause, next and previous control it.
 
-Power, inputs, apps and keys work on LG, Samsung and Android TV, each with a remote in the terminal. On the Omarchy bar, the remote window works with LG and Android TV, touchpad included. Over HDMI-CEC, power, volume and the keys the TV accepts work through the cable.
+Power, inputs, apps and keys work on LG, Samsung and Android TV, each with a remote in the terminal. On Linux and the Omarchy bar, the remote window works with LG and Android TV, touchpad included. Over HDMI-CEC, power, volume and the keys the TV accepts work through the cable.
 
 An Android TV does more with its **network debugging** (ADB) turned on, the way an LG does with Developer Mode: screenshots, every app on the TV's home screen, what's playing and where, and seeking. It's optional, and `beam setup` asks; see [Android TV: network debugging](docs/using-beam.md#android-tv-network-debugging-adb).
 
@@ -155,13 +161,13 @@ Beam runs on any Linux and on macOS. It covers **LG webOS**, **Samsung Tizen** a
 | Volume and mute | ✅ | ✅ | ✅ | ✅ | Most, while casting | Up, down and mute; a level through an audio system | Nothing extra |
 | Turn on from the laptop | ✅ | ✅ | ✅ most models | Casting turns the TV on (HDMI-CEC) | No | ✅ | The TV's "Turn on via Wi-Fi / network standby" setting, or CEC on in its settings |
 | Typing into the TV's search boxes | ✅ | No | ✅ | No | No | No | Nothing extra |
-| Remote window on the Omarchy bar | ✅ (touchpad too) | No | ✅ (touchpad moves the focus) | No | No | ✅ (keys) | Omarchy |
+| Remote window on Linux | ✅ (touchpad too) | No | ✅ (touchpad moves the focus) | No | No | ✅ (keys) | Quickshell |
 | YouTube playback | ✅ with live position and seeking | ✅ | ✅ | ✅ in its YouTube app, with position and seeking | No | No | Nothing extra |
 | What's playing and where, in any app, and seeking (`beam tv playing`, `seek`) | YouTube only | No | ✅ with ADB (no length, so no seek bar; seeks in the app's steps) | No | No | No | Android TV: network debugging (ADB) |
 | List the installed apps, open any by name | ✅ | Some models | ✅ with ADB (without it, the apps Beam knows) | No | No | No | Android TV: network debugging (ADB) |
 | Cast files and web links (`beam cast`) | ✅ | ✅ most models | ✅ over Google Cast with Chromecast built-in (most); else DLNA on some (Sony, Philips, TCL) | ✅ over Google Cast | ✅ most models | No | Comes with the Homebrew, AUR and Nix packages; from source, see [What you need](docs/install.md#what-you-need) |
 | Type on Plex / Prime Video / Shahid's own keyboards (`gridtype`) | ✅ | No | Not needed: typing reaches the apps' search fields | No | No | No | Layouts tuned to current app versions |
-| A message on the TV's screen (`beam notify`) | ✅ | No | No: Android TV shows no pop-up without an app on it | No | No | No | Nothing extra |
+| A message on the TV's screen (`beam notify`, LG already paired and on) | ✅ | No | No: Android TV shows no pop-up without an app on it | No | No | No | Nothing extra |
 | See the TV's screen on the laptop (`beam shot`, `beam peek`) | ✅ | No | ✅ with ADB | No | No | No | `mpv` with `--input-ipc-client` support for `peek`; protected video shows black. Android TV: network debugging (ADB) |
 | The TV as a wireless screen (`beam screen`) | ✅ | No | ✅ (with ADB, straight into the stream) | No | No | No | Linux, Sunshine on the laptop, Moonlight on the TV ([setup below](docs/wireless-screen.md#the-tv-as-a-wireless-screen)) |
 
@@ -244,7 +250,7 @@ To update: `git pull && ./install.sh`; the caster's background service picks up 
 - **[The website](https://eyadsibai.github.io/beam-tv/)**: the tour, with a demo
 - **[Installing Beam](docs/install.md)**: what it needs, tab completion, moving from `omarchy-tv-remote`
 - **[Using Beam](docs/using-beam.md)**: several TVs and speakers, scenes, media keys, your phone as a remote, AI agents, every command
-- **[On Omarchy and on a Mac](docs/omarchy-and-mac.md)**: the bar widget, keys, languages, the menu-bar app
+- **[On Linux, Omarchy and a Mac](docs/omarchy-and-mac.md)**: the remote app, the bar widget, keys, languages, the menu-bar app
 - **[The v0.12 remote design](docs/design/remote-controls.md)** previews the planned panel, Remote and Cast with simulated devices, including a [future Windows tray](docs/design/remote-controls.md#windows-tray-preview)
 - **[The TV as a wireless screen](docs/wireless-screen.md)**: the one-time LG setup
 - **[Configuration and security](docs/configuration.md)**: every setting, and what Beam does on your network
