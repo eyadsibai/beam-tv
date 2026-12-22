@@ -414,8 +414,8 @@ func TestAnLGsStandingClockAfterALoadRunsOn(t *testing.T) {
 					t.Errorf("%g s after the TV first said PLAYING, at 0:00 (%g): %s at %g, want %g", s, tv.at, k.state, got, want)
 				}
 				if tc == "its clock moves" && s == 7 { // the hand-over runs on from that look, too
-					if st := k.Status(); number(st.as(k.clock.Add(1500*time.Millisecond)).Get("position")) != 5 {
-						t.Errorf("1.5 s after the TV's clock said 4: %v", st.as(k.clock.Add(1500*time.Millisecond)).Get("position"))
+					if st := k.Status(); number(st.as(k.clock.Add(1400*time.Millisecond)).Get("position")) != 5 {
+						t.Errorf("1.4 s after the TV's clock said 4: %v", st.as(k.clock.Add(1400*time.Millisecond)).Get("position"))
 					}
 				}
 				if (tc == "a look with no answer" || tc == "a look that doesn't say where") && s == 6 {
@@ -928,6 +928,7 @@ func TestASeeksOrResumesGraceIsPublishedAsItCounts(t *testing.T) {
 			k := newTable(t)
 			if c.seek {
 				seekPlaying(t, k, c.kind, 120)
+				k.tvs["192.0.2.1"].unknown = true // else it goes by the TV's clock
 			} else {
 				playingTo12(t, k, c.kind)
 				k.do("pause", nil)
@@ -1054,8 +1055,8 @@ func TestASeeksCountGoesOnThroughALookWithNoPosition(t *testing.T) {
 			if wrong := steady(read[:22]); wrong != "" { // up to 5.5 s, before the count's cap
 				t.Errorf("%s: %s", wrong, strings.Join(said, ", "))
 			}
-			if end, want := read[len(read)-1], 120+6*seekPace(kind == "lg"); end != want {
-				t.Errorf("10 s after the seek, with no position said: at %g, want the cap's %g: %s", end, want, strings.Join(said, ", "))
+			if end := read[len(read)-1]; end != 126 {
+				t.Errorf("10 s after the seek, with no position said: at %g, want the cap's 126: %s", end, strings.Join(said, ", "))
 			}
 		})
 	}
@@ -1090,7 +1091,7 @@ func TestAPauseInASeeksGraceStopsWhereStatusSaid(t *testing.T) {
 			tv := seekPlaying(t, k, kind, 120)
 			k.after(3 * time.Second)
 			position := func() float64 { st := k.Status(); return number(st.as(k.clock).Get("position")) }
-			want := math.Floor(120 + 3*seekPace(kind == "lg"))
+			want := math.Floor(123 - seekLag(kind == "lg").Seconds())
 			k.do("pause", nil)
 			if got := position(); k.state != "paused" || got != want {
 				t.Fatalf("paused 3 s after the seek: %s at %g, want %g", k.state, got, want)

@@ -617,9 +617,22 @@ func TestStatusNeverGoesBackInALoadsGrace(t *testing.T) {
 	}
 }
 
-// As status waits for a TV that's a second behind, it doesn't wait for a look the TV is slow to
-// answer too: a TV whose clock runs has come to that second within one, and goes on.
-func TestAWaitForTheTVEndsBeforeTheNextLook(t *testing.T) {
+// Paused on its own remote without saying where it is, a TV doesn't take status back to the second
+// it last said.
+func TestARemotePauseThatDoesntSayWhereDoesntTakeStatusBack(t *testing.T) {
+	k, tv, _, to := into(t, "dlna", 0.1, 1300*time.Millisecond)
+	to(6450*time.Millisecond, true) // just before a look
+	last, kept := k.shows(), k.sure()
+	tv.say.state, tv.unknown = "PAUSED_PLAYBACK", true
+	to(200*time.Millisecond, false)
+	if got := k.shows(); k.state != "paused" || got != last || float64(last) != kept+1 || k.sure() != kept {
+		t.Errorf("%s at %d, from %d; what's kept goes by %g, not %g", k.state, got, last, k.sure(), kept)
+	}
+}
+
+// A second ahead of the TV, status counts on slowly, though the next look is slow to come: up to
+// just short of three seconds on from where the TV said it was.
+func TestStatusEasesIntoStepWithTheTV(t *testing.T) {
 	k, tv, _, to := into(t, "dlna", 0, time.Second)
 	to(5*time.Second, true)
 	tv.at = 105
@@ -632,45 +645,11 @@ func TestAWaitForTheTVEndsBeforeTheNextLook(t *testing.T) {
 	for _, c := range []struct {
 		later time.Duration
 		want  int
-	}{{0, 106}, {1900 * time.Millisecond, 106}, {2100 * time.Millisecond, 107}, {3100 * time.Millisecond, 108}} {
+	}{{0, 106}, {1400 * time.Millisecond, 106}, {1600 * time.Millisecond, 107}, {2900 * time.Millisecond, 107}, {5 * time.Second, 107}} {
 		st := k.Status()
 		if got := int(number(st.as(k.clock.Add(c.later)).Get("position"))); got != c.want {
 			t.Errorf("%s after the TV said 105, status at 106: at %d, want %d", c.later, got, c.want)
 		}
-	}
-}
-
-// After a seek an LG's clock goes on 1.5 s late. Status takes that up through the grace, and comes
-// to the TV's second as it's believed again, whenever in the second after the grace the look falls:
-// it doesn't go back, is within a second of the TV's, and stands no longer than 1.5 s anywhere.
-func TestAnLGsSeekComesToItsClock(t *testing.T) {
-	for hundredths := 5; hundredths <= 100; hundredths += 5 {
-		t.Run(fmt.Sprintf("a look %d hundredths after the grace", hundredths), func(t *testing.T) {
-			k := newTable(t)
-			tv := playingTo12(t, k, "lg")
-			k.after(graceLoad)
-			tv.length, k.length = 7200, 7200
-			k.do("seek", nil, "600")
-			began, last, since := k.clock, 600, k.clock
-			look := began.Add(graceSeek + time.Duration(hundredths)*10*time.Millisecond)
-			for k.clock.Before(began.Add(12 * time.Second)) {
-				k.clock = k.clock.Add(10 * time.Millisecond)
-				tv.at = 600 + math.Floor(max(0, k.clock.Sub(began).Seconds()-1.5)+1e-9)
-				if !k.clock.Before(look) {
-					k.after(0)
-					look = look.Add(time.Second)
-				}
-				got := k.shows()
-				if off := float64(got) - tv.at; got < last || math.Abs(off) > 1 {
-					t.Fatalf("%s after the seek: from %d to %d, the TV at %g", k.clock.Sub(began), last, got, tv.at)
-				}
-				if got != last {
-					last, since = got, k.clock
-				} else if stood := k.clock.Sub(since); stood > 1510*time.Millisecond {
-					t.Fatalf("%s after the seek: at %d for %s, the TV at %g", k.clock.Sub(began), got, stood, tv.at)
-				}
-			}
-		})
 	}
 }
 
@@ -720,10 +699,10 @@ func TestABroadcastPausedAheadOfTheTVStays(t *testing.T) {
 		f.look()
 	}
 	was, _ := f.at()
-	f.tv.at, f.tv.say.state = 602, "PAUSED_PLAYBACK"
+	f.tv.at, f.tv.say.state = 601, "PAUSED_PLAYBACK"
 	f.look()
-	if got, _ := f.at(); f.doing() != "paused" || math.Floor(got) != 603 || got < was || f.sure() != 602 {
-		t.Errorf("%s at %g, from %g; what's kept goes by %g, the TV at 602", f.doing(), got, was, f.sure())
+	if got, _ := f.at(); f.doing() != "paused" || math.Floor(got) != 602 || got < was || f.sure() != 601 {
+		t.Errorf("%s at %g, from %g; what's kept goes by %g, the TV at 601", f.doing(), got, was, f.sure())
 	}
 }
 

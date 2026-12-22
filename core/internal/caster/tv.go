@@ -3,6 +3,7 @@ package caster
 import (
 	"context"
 	"errors"
+	"math"
 	"slices"
 	"time"
 
@@ -83,22 +84,68 @@ const standsFor = 8 * time.Second
 // played on.
 const seekRunsFor = graceSeek + 2*time.Second
 
-// seekPace is how fast status counts on from where a TV was taken, through graceSeek (#645). The
-// real LG's clock goes on about 1.5 s after it took the seek (1.3-1.9 s in a second capture, to
-// 0:00 after prev): it's that far behind when the caster believes it again, 4 to 5 s after the seek,
-// at its next look. So status takes that up on the way, evenly: 3 s in 4.5. It's at most a second
-// from what the TV says all along, and shows no second for longer than 1.5 s, as the LG itself
-// does for 2.5 s. Counted at full speed, from half a second after the seek, it was 1 to 2 s ahead by
-// then: it had to go back a second, or stand for up to 3 s until the TV was there (#666).
-// The DLNA, Samsung and Cast simulators go on at once, and no capture shows another TV lag: for
-// them, at full speed. A resume has no lag on any of them: the real LG (2026-12-22, 3 rounds) said
-// TRANSITIONING at the paused second about 0.4 s after cast resume, then PLAYING a second on
-// about 0.9 s after it, and on each second after that.
-func seekPace(lg bool) float64 {
+// seekLag is how long after a TV takes a seek status counts on from (#645), until the TV's own clock
+// is seen to run from there. The real LG's was 0 to 0.9 s late in 11 seeks of 2026-12-22, usually
+// under 0.5 s, and 1.3-1.9 s in two captures before, after prev: no number fits them all, so it's
+// only until then (taken). The DLNA, Samsung and Cast simulators go on at once, and no capture
+// shows another TV lag: for them, none. A resume has no lag on any of them: the real LG (2026-12-22,
+// 3 rounds) said TRANSITIONING at the paused second about 0.4 s after cast resume, then PLAYING a
+// second on about 0.9 s after it, and on each second after that.
+func seekLag(lg bool) time.Duration {
 	if lg {
-		return 1 - 1500.0/float64((graceSeek+500*time.Millisecond).Milliseconds())
+		return 500 * time.Millisecond
 	}
-	return 1
+	return 0
+}
+
+// taken is a seek a TV took as it played. Through graceSeek a TV may still say its old place, but
+// one that says PLAYING past the new place, no further than it can have played since, and where the
+// old one can't be by now, runs from there: it's followed at once (#666). In 11 seeks of the real
+// LG, no answer after the seek gave the old place.
+type taken struct {
+	to       float64   // the place
+	when     time.Time // zero: none
+	from, on float64   // the old place then: no further back than from, no further on than on
+}
+
+// takes is a seek after this one, the TV being somewhere from least to most as it took it. If it
+// wasn't seen to run after this one, it may still be at the place before both.
+func (s taken) takes(to, least, most float64, now time.Time) taken {
+	if !s.when.IsZero() {
+		least, most = min(least, s.from), max(most, s.on+now.Sub(s.when).Seconds())
+	}
+	return taken{to: to, when: now, from: least, on: most}
+}
+
+// says is what a PLAYING at tv tells of it: that the TV's clock runs from the new place; or that
+// it's there, and hasn't gone on. Neither, when that may be the old place still, or for no seek.
+func (s taken) says(tv float64, now time.Time) (runs, waits bool) {
+	since := now.Sub(s.when).Seconds()
+	if tv >= s.from-1 && tv <= s.on+since+1 {
+		return false, false
+	}
+	past := math.Floor(tv) - math.Floor(s.to)
+	return past >= 1 && past <= since+1, past == 0
+}
+
+// easePace is how fast status counts when it has come to a second the TV isn't at yet: the TV
+// catches up 0.3 s in each, and no second shows for longer than about 1.4 s. Going back, or
+// waiting there for the TV, up to 3 s after a seek, would show (#666).
+const easePace = 0.7
+
+// easesTo is how far status may count so, the TV at sure: until just short of three seconds on from
+// that one, as its clock runs, or may start late after a seek; or of two, if it said the same second
+// again: its clock may have stopped.
+func easesTo(sure float64, runs bool) float64 {
+	if runs {
+		return math.Floor(sure) + 2.99
+	}
+	return math.Floor(sure) + 1.99
+}
+
+// easesFor is how long it takes from at to there: never 0, which runsOn takes for runOn.
+func easesFor(at, to float64) time.Duration {
+	return max(1, time.Duration((to-at)/easePace*float64(time.Second)))
 }
 
 // news is whether a TV that says PLAYING while it starts, since seconds after the load, is
