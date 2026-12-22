@@ -40,7 +40,7 @@ func TestFirewallDiscoveryAndroidAndCastWithoutSSDP(t *testing.T) {
 	}
 	want(t, decode(t, r.Out), []found{
 		dev(android.IP, "androidtv", "Bedroom", "", "", control, noCast),
-		dev(cast.IP, "chromecast", "Office display", "Google", "Chromecast Ultra", castAs(castID)),
+		dev(cast.IP, "chromecast", "Office display", "Google", "Chromecast Ultra", castAs("yes")),
 	})
 	for _, d := range []contract.Device{cast, audioOnly} {
 		if !slices.Equal(r.Heard[d.IP].HTTP, []string{path}) || r.Heard[d.IP].TCP[8009] != 1 {

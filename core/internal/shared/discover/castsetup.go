@@ -3,7 +3,6 @@ package discover
 import (
 	"context"
 	"net/netip"
-	"strings"
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/shared/castv2"
@@ -25,25 +24,16 @@ func setupCast(ctx context.Context, ip netip.Addr, mdns *Cast, open bool) *Cast 
 		if !info.VideoKnown || !info.Video {
 			return mdns
 		}
-		if mdns == nil {
-			mdns = &Cast{}
-		}
-		mdns.Video = true
+		// The setup API only reports a display capability at this address.
+		// Its UUID, or an earlier audio-only advertisement's ID, must not
+		// become a TV identity that lets setup replace a saved device.
+		mdns = &Cast{Video: true}
 	}
 	if mdns.Name == "" && info.NameKnown {
 		mdns.Name = short(Clean(info.Name))
 	}
 	if mdns.Model == "" && info.ModelKnown {
 		mdns.Model = short(Clean(info.Model))
-	}
-	if mdns.ID == "" {
-		id := strings.ToLower(strings.TrimPrefix(info.UDN, "uuid:"))
-		if len(id) == 36 && id[8] == '-' && id[13] == '-' && id[18] == '-' && id[23] == '-' {
-			id = strings.ReplaceAll(id, "-", "")
-		}
-		if castID.MatchString(id) {
-			mdns.ID = id[:8] + "-" + id[8:12] + "-" + id[12:16] + "-" + id[16:20] + "-" + id[20:]
-		}
 	}
 	return mdns
 }

@@ -63,6 +63,32 @@ func TestFirewallDiscoveryCastWithoutMulticast(t *testing.T) {
 	}
 }
 
+func TestCastSetupKeepsOnlyAnExistingDisplayAdvertisementID(t *testing.T) {
+	sim, err := castsim.Start(castsim.Options{Host: "127.77.0.3"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sim.Close()
+	ip := netip.MustParseAddr(sim.Host())
+	const id = "01234567-89ab-cdef-0123-456789abcdef"
+	for _, tc := range []struct {
+		name string
+		side *Cast
+		want string
+	}{
+		{"setup API alone", nil, ""},
+		{"audio advertisement", &Cast{ID: id, Name: "Speaker"}, ""},
+		{"display advertisement", &Cast{ID: id, Name: "Display", Video: true}, id},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := setupCast(context.Background(), ip, tc.side, true)
+			if got == nil || !got.Video || got.ID != tc.want || got.Model == "" {
+				t.Fatalf("display identity did not follow its original advertisement: %+v", got)
+			}
+		})
+	}
+}
+
 func TestFirewallDiscoveryProbeBounds(t *testing.T) {
 	if n := knocksAtOnce(); n > 256 {
 		t.Errorf("at most 256 simultaneous TCP connections, got %d", n)

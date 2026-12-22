@@ -30,14 +30,13 @@ const eurekaPath = "/setup/eureka_info?params=device_info,name"
 // leaves them out; a name that isn't text is ""). NameKnown says whether the device
 // supplied a non-empty text name, even if that name equals the default. ModelKnown
 // similarly identifies a supplied model. VideoKnown records an explicit display
-// capability; UDN is the device's unauthenticated claim.
+// capability.
 type Info struct {
 	Name, Model string
 	NameKnown   bool
 	ModelKnown  bool
 	VideoKnown  bool
 	Video       bool
-	UDN         string
 }
 
 // DeviceInfo is the device's name and model from its eureka_info page: over HTTPS on
@@ -78,7 +77,6 @@ func parseInfo(st map[string]any) Info {
 			info.Model = text(v)
 			info.ModelKnown = info.Model != ""
 		}
-		info.UDN = text(di["ssdp_udn"])
 		if capabilities, ok := di["capabilities"].(map[string]any); ok {
 			info.Video, info.VideoKnown = capabilities["display_supported"].(bool)
 		}
