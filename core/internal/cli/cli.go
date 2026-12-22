@@ -23,6 +23,7 @@ import (
 	_ "github.com/eyadsibai/beam-tv/core/internal/drivers/dlnatv"     // registers the dlna driver
 	_ "github.com/eyadsibai/beam-tv/core/internal/drivers/lg"         // registers the lg driver
 	_ "github.com/eyadsibai/beam-tv/core/internal/drivers/samsung"    // registers the samsung driver
+	"github.com/eyadsibai/beam-tv/core/internal/planning"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 	"github.com/eyadsibai/beam-tv/core/internal/sleeptimer"
@@ -31,7 +32,7 @@ import (
 
 // commandWords contains every public command, so a command is never taken for a TV name.
 var commandWords = []string{"", "-h", "--help", "help", "version", "--version", "settings", "setup", "discover", "tvs", "speakers", "scenes",
-	"use", "link", "forget", "status", "tv", "on", "off", "apps", "sonos", "vol", "volume", "mute", "unmute",
+	"use", "link", "forget", "status", "explain", "tv", "on", "off", "apps", "sonos", "vol", "volume", "mute", "unmute",
 	"pipe", "remote", "app", "close", "input", "key", "notify", "open", "type", "gridtype", "shot", "peek",
 	"play", "pause", "stop", "ff", "rew", "pair", "cast", "seek", "videos", "library", "gui", "screen", "headless", "devmode", "wait-tv", "firewall",
 	"mpris", "menu", "web", "doctor", "mcp", "youtube", "logs", "log", "adapters", "test-screen"}
@@ -429,6 +430,15 @@ func (b *beam) run(ctx context.Context, args []string) int {
 		fmt.Fprintf(b.stderr, "beam: %s needs a %s name\n", option, target)
 		return 2
 	}
+	if code, done := b.castPlanRequest(ctx, words); done {
+		return code
+	}
+	if len(words) > 0 && words[0] == "explain" {
+		return b.explain(words[1:], "")
+	}
+	if len(words) > 1 && words[1] == "explain" && !isCommand(words[0]) {
+		return b.explain(words[2:], words[0])
+	}
 	if len(words) == 1 && (words[0] == "version" || words[0] == "--version") {
 		fmt.Fprintln(b.stdout, "Beam "+version.Current())
 		return 0
@@ -573,20 +583,12 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	if b.inScene {
 		b.wantTV = b.sceneTV
 	}
-	// With no -s and none in the environment, the bash beam's resolution sees the speaker
-	// the config (or the learned file) names, as it has sourced them by then
-	wantSp := b.wantSp
-	if wantSp == "" {
-		wantSp = s.Value("BEAM_SPEAKER")
-	}
-	if wantSp == "" {
-		wantSp = s.Value("BEAM_SONOS")
-	}
 	kind := ""
 	if tv != nil {
 		kind = tv.Value("kind")
 	}
-	spk, err := config.ResolveSpeaker(wantSp, tv, s, false)
+	wantSp := planning.SpeakerWant(b.wantSp, s)
+	spk, _, err := planning.SpeakerChoice(wantSp, tv, s)
 	if err != nil {
 		// A speaker that isn't there: the bash beam says so before any command (tvcommon
 		// env), whatever the command and the TV
@@ -600,21 +602,10 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	}
 	audioCommand := o == opVol || o == opMute || o == opUnmute
 	standaloneSpeaker := false
-	// A speaker-only home has an audio output even without a TV link. Choose
-	// the same first speaker for unqualified status/volume/mute as the panel.
-	// An explicit LGTV_HOST still selects a TV, even without a saved TV table.
-	if tv == nil && b.wantTV == "" && s.Value("BEAM_TV") == "" && spk == nil && wantSp == "" && !toolCmd &&
-		(o == opStatusJSON || audioCommand) {
-		host := os.Getenv("LGTV_HOST")
-		if value, ok := snapshot.Environment.Get("LGTV_HOST"); ok {
-			host = value
-		}
-		if host == "" {
-			names, all := config.Speakers(s)
-			if len(names) > 0 {
-				spk = all[names[0]]
-				standaloneSpeaker = true
-			}
+	if !toolCmd && (o == opStatusJSON || audioCommand) {
+		if speaker := planning.StandaloneSpeaker(snapshot, b.wantTV, wantSp, tv, spk); speaker != nil {
+			spk = speaker
+			standaloneSpeaker = true
 		}
 	}
 	if !tvKinds[kind] { // a kind there isn't: said before any command, a scene's too
@@ -678,7 +669,7 @@ func (b *beam) run(ctx context.Context, args []string) int {
 		b.logErr = "selected speaker has no address"
 		return b.die(fmt.Sprintf("speaker '%s' has no address; set host in its [speaker.%s] table", name, name))
 	}
-	if o == opSonos || hasSpeaker && audioCommand {
+	if speakerOperation(o, hasSpeaker) {
 		b.exportSnapshot(snapshot.Environment, tv)
 		if o == opSonos {
 			return b.sonos(ctx, rest, spk)
