@@ -20,7 +20,10 @@ func (b *beam) casterWords(ctx context.Context, words []string) int {
 	args := words[1:]
 	switch words[0] {
 	case "gui":
-		return b.foregroundCommand(ctx, "omarchy-shell", "eyad.beam", "caster")
+		if len(args) != 0 {
+			return b.die("usage: beam gui   (the caster window, as beam cast --window)")
+		}
+		return b.openWindow(ctx, "cast", nil)
 	case "seek":
 		if len(args) != 1 {
 			return b.die("usage: beam seek <secs|M:SS|H:MM:SS>")
