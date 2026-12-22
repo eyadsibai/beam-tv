@@ -213,7 +213,7 @@ func TestVolumePolicyFollowsHostAliasesAndConfirmedRelocation(t *testing.T) {
 }
 
 func TestVolumePolicyDoesNotMutateAfterCancellation(t *testing.T) {
-	volumePolicyHome(t, "")
+	volumePolicyHome(t, caps)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	target := AudioTarget{Output: "tv", Info: Info{Kind: "lg", Host: "127.0.0.2"}}

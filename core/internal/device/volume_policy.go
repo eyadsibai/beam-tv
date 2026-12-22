@@ -139,15 +139,15 @@ func (target AudioTarget) cap(ctx context.Context, settings *config.Dict, now ti
 }
 
 func (target AudioTarget) guarded(ctx context.Context, mutate func(cap int, active bool) error) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
 	settings, err := config.Settings()
 	if err != nil {
 		return err
 	}
 	if settings.VolumeLimits() == nil {
 		return mutate(0, false)
+	}
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	unlock, err := config.LockState(ctx, volumePolicyLock)
 	if err != nil {
