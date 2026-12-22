@@ -66,6 +66,8 @@ HDMI-CEC), speakers and casting.
   beam pair                   pair with the TV again (accept the prompt on the TV)
   beam sonos <command>        Sonos control: volume [N], relative_volume N, mute [on|off],
                               playback; with soco-cli installed, any of its commands too
+                              state, play, pause, stop and track also work without it, on the
+                              whole group through its coordinator
   beam vol [N|up|down]        volume: the TV's own, or the speaker linked to it
                               (Sonos, Denon/Marantz HEOS or Yamaha MusicCast)
   beam mute | unmute          mute or unmute the TV or linked speaker

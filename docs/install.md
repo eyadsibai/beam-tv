@@ -46,7 +46,7 @@ The Homebrew formula, the AUR package and the Nix flake install the same require
 | `mpv` | optional: `beam peek`, watching the TV's screen | `mpv` | `mpv` | — |
 | `ssh` | optional: `beam devmode fetch` reads LG Developer Mode's token | `openssh` | built in | — |
 | `qrencode` | optional: the QR code `beam web` shows | `qrencode` | `qrencode` | — |
-| `sonos` (soco-cli) | optional: `beam sonos` commands beyond volume, mute and playback | `soco-cli` | — | — |
+| `sonos` (soco-cli) | optional: `beam sonos` commands beyond volume, relative volume, mute, playback, state, play, pause, stop and track | `soco-cli` | — | — |
 
 The AUR package lists the optional ones as optional dependencies; with Homebrew or Nix, install the ones you want alongside. FFmpeg remains a default dependency and some distributions, including Arch, may bring Python through FFmpeg’s other dependencies.
 

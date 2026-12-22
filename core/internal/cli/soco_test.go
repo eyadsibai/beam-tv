@@ -38,16 +38,16 @@ func TestSoco(t *testing.T) {
 		t.Errorf("logged %q", b.logErr)
 	}
 	soco(t, "exit 0\n")
-	if code, _, _, b := runBeam(t, "sonos", "pause"); code != 0 || b.logErr != "" {
+	if code, _, _, b := runBeam(t, "sonos", "start"); code != 0 || b.logErr != "" {
 		t.Errorf("exit %d, logged %q", code, b.logErr)
 	}
 	soco(t, "kill -TERM $$\n")
-	if code, _, _, _ := runBeam(t, "sonos", "pause"); code != 143 {
+	if code, _, _, _ := runBeam(t, "sonos", "start"); code != 143 {
 		t.Errorf("ended by a signal: exit %d", code)
 	}
 	t.Setenv("PATH", t.TempDir())
-	code, _, errs, _ = runBeam(t, "sonos", "pause")
-	if want := "beam: beam sonos knows volume, relative_volume, mute and playback; for 'pause', install soco-cli\n"; code != 1 || errs != want {
+	code, _, errs, _ = runBeam(t, "sonos", "start")
+	if want := "beam: beam sonos knows volume, relative_volume, mute, playback, state, play, pause, stop and track; for 'start', install soco-cli\n"; code != 1 || errs != want {
 		t.Errorf("without soco-cli: exit %d %q", code, errs)
 	}
 }
@@ -95,7 +95,7 @@ i=0; while [ $i -lt 100 ]; do [ -e "$READY.end" ] && echo untold && exit 0; slee
 	}
 	// and none is left over for the next command
 	soco(t, "exit 4\n")
-	if code, _, _, b := runBeam(t, "sonos", "pause"); code != 4 || b.endBy != 0 {
+	if code, _, _, b := runBeam(t, "sonos", "start"); code != 4 || b.endBy != 0 {
 		t.Errorf("with no signal: exit %d, to end by %v", code, b.endBy)
 	}
 }
@@ -151,7 +151,7 @@ func TestSocoThatCannotRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir)
-	code, _, errs, b := runBeam(t, "sonos", "pause")
+	code, _, errs, b := runBeam(t, "sonos", "start")
 	if want := "beam: can't run soco-cli's sonos: [Errno 2] No such file or directory"; code != 1 || !strings.HasPrefix(errs, want) || b.logErr != "" {
 		t.Errorf("exit %d %q, logged %q", code, errs, b.logErr)
 	}

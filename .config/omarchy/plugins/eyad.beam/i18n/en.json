@@ -188,6 +188,8 @@
   "remote.tvUnmute": "Unmute the TV (m)",
   "remote.type.placeholder": "Search YouTube, type on the TV, or paste a link",
   "remote.type.searchApp": "Search %1",
+  "remote.type.uncertain": "Live typing is paused. Check and clear the TV's field, then start fresh. Your draft stays here until then.",
+  "remote.type.startFresh": "Start fresh",
   "remote.windowTitle": "TV remote",
   "remote.yt.back": "Back to the touchpad (Esc)",
   "remote.yt.live": "LIVE",
