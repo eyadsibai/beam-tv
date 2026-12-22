@@ -221,6 +221,9 @@ func (b *beam) sonos(ctx context.Context, args []string, spk *config.Dict) int {
 		return b.die("usage: beam sonos volume [N] | relative_volume N | mute [on|off] | playback | state | play | pause | stop | track")
 	}
 	if !sonosOwn[args[0]] {
+		if !b.sonosDelegationAllowed(args) {
+			return b.die("volume limits are configured for Sonos; can't safely delegate this command to soco-cli")
+		}
 		return b.soco(host, args)
 	}
 	cfg := device.SpeakerConfig{Name: name, Kind: kind, Host: host}

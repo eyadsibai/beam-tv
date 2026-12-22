@@ -260,7 +260,7 @@ func (s *Speaker) setVolume(ctx context.Context, change device.VolumeChange, cap
 
 // Mute is setMute.
 func (s *Speaker) Mute(ctx context.Context, on bool) error {
-	return s.audioTarget().MuteVolume(ctx, on, s.Volume, func() error {
+	return s.audioTarget().MuteVolume(ctx, on, s.Volume, func(_ int, _ bool) error {
 		return s.mute(ctx, on)
 	})
 }

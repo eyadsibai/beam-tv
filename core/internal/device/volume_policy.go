@@ -2,13 +2,14 @@ package device
 
 import (
 	"context"
-	"crypto/sha256"
+	"errors"
 	"fmt"
 	"net/netip"
 	"strings"
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/netdial"
 )
 
 // AudioTarget identifies the destination after routing. A TV's linked speaker
@@ -17,6 +18,9 @@ type AudioTarget struct {
 	Output string // tv or speaker
 	Info
 	Channel string // a MusicCast zone or a HEOS player ID
+	// ConfirmedName is set only when the driver verified that a rediscovered
+	// address belongs to its configured named TV.
+	ConfirmedName bool
 }
 
 func canonicalAudioHost(host string) string {
@@ -27,12 +31,10 @@ func canonicalAudioHost(host string) string {
 	return host
 }
 
-func (target AudioTarget) lockName() string {
-	// Serialise all outputs on the same device, including aliases for that
-	// device. Use a hash so addresses never become filenames.
-	sum := sha256.Sum256([]byte(target.Output + "\x00" + target.Kind + "\x00" + canonicalAudioHost(target.Host)))
-	return fmt.Sprintf("volume-%x.lock", sum)
-}
+// A single advisory lock for enabled volume policies also covers aliases
+// that resolve to the same device, including addresses learned in another
+// process and multi-protocol TVs. No-rules homes take no audio lock.
+const volumePolicyLock = "volume-policy.lock"
 
 func (target AudioTarget) records(settings *config.Dict) map[string]*config.Dict {
 	if target.Output == "speaker" {
@@ -43,9 +45,57 @@ func (target AudioTarget) records(settings *config.Dict) map[string]*config.Dict
 	return records
 }
 
-func (target AudioTarget) matches(record *config.Dict) bool {
-	if target.Kind != record.Value("kind") || canonicalAudioHost(target.Host) != canonicalAudioHost(record.Value("host")) {
-		return false
+// audioHosts resolves only an explicitly configured hostname, never scans for
+// devices. Candidate lists include all addresses that the normal dialer may use.
+func audioHosts(ctx context.Context, host string) ([]string, bool) {
+	host = canonicalAudioHost(host)
+	if host == "" {
+		return nil, false
+	}
+	if _, err := netip.ParseAddr(host); err == nil {
+		return []string{host}, true
+	}
+	ips, err := netdial.LookupIPAddr(ctx, host)
+	if err != nil || len(ips) == 0 {
+		return []string{host}, false
+	}
+	result := []string{host}
+	for _, ip := range ips {
+		result = append(result, canonicalAudioHost(ip.String()))
+	}
+	return result, true
+}
+
+func hostMatch(ctx context.Context, a, b string) (matched, known bool) {
+	if canonicalAudioHost(a) == canonicalAudioHost(b) {
+		return true, true
+	}
+	as, aKnown := audioHosts(ctx, a)
+	bs, bKnown := audioHosts(ctx, b)
+	for _, x := range as {
+		for _, y := range bs {
+			if x == y {
+				return true, true
+			}
+		}
+	}
+	return false, aKnown && bKnown
+}
+
+// matches reports if the target and configured record identify the same
+// audio output, or if the address comparison could not be completed. TV
+// network protocols can share a physical host (e.g. webOS and DLNA). Speaker
+// kinds and explicit zones/player IDs name different physical outputs.
+func (target AudioTarget) matches(ctx context.Context, record *config.Dict) (matched, known bool) {
+	kind := record.Value("kind")
+	if target.Output == "speaker" && target.Kind != kind {
+		return false, true
+	}
+	if target.Kind == "cec" || kind == "cec" {
+		configured := record.Value("host")
+		// auto can designate the same adapter as an explicit path. Keep
+		// the more restrictive rule where its physical identity is unknown.
+		return target.Kind == kind && (target.Host == configured || target.Host == "auto" || configured == "auto" || configured == ""), true
 	}
 	switch target.Kind {
 	case "musiccast":
@@ -53,25 +103,35 @@ func (target AudioTarget) matches(record *config.Dict) bool {
 		if zone == "" {
 			zone = "main"
 		}
-		return zone == target.Channel
+		if zone != target.Channel {
+			return false, true
+		}
 	case "heos":
-		// An implicit player is resolved by the driver. Apply its configured
-		// cap conservatively if there's no saved player ID to distinguish it.
+		// An implicit player is resolved by the driver, but a saved record
+		// without a player ID cannot distinguish possible matches.
 		pid := record.Value("pid")
-		return pid == "" || target.Channel == "" || pid == target.Channel
-	default:
-		return true
+		if pid != "" && target.Channel != "" && pid != target.Channel {
+			return false, true
+		}
 	}
+	if target.ConfirmedName && target.Kind == kind && target.Name == record.Value("name") {
+		return true, true
+	}
+	return hostMatch(ctx, target.Host, record.Value("host"))
 }
 
-func (target AudioTarget) cap(settings *config.Dict, now time.Time) (int, bool) {
+func (target AudioTarget) cap(ctx context.Context, settings *config.Dict, now time.Time) (int, bool) {
 	limits := settings.VolumeLimits()
 	cap, active := 0, false
 	for name, record := range target.records(settings) {
-		if !target.matches(record) {
+		maximum, ok := limits.Cap(target.Output, name, now)
+		if !ok || active && maximum >= cap {
 			continue
 		}
-		if maximum, ok := limits.Cap(target.Output, name, now); ok && (!active || maximum < cap) {
+		matched, known := target.matches(ctx, record)
+		// If a saved policy name cannot be resolved, conservatively keep
+		// its cap: an unresolved alias must not allow an unsafe raise.
+		if matched || !known {
 			cap, active = maximum, true
 		}
 	}
@@ -79,6 +139,9 @@ func (target AudioTarget) cap(settings *config.Dict, now time.Time) (int, bool) 
 }
 
 func (target AudioTarget) guarded(ctx context.Context, mutate func(cap int, active bool) error) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	settings, err := config.Settings()
 	if err != nil {
 		return err
@@ -86,33 +149,56 @@ func (target AudioTarget) guarded(ctx context.Context, mutate func(cap int, acti
 	if settings.VolumeLimits() == nil {
 		return mutate(0, false)
 	}
-	unlock, err := config.LockState(ctx, target.lockName())
+	unlock, err := config.LockState(ctx, volumePolicyLock)
 	if err != nil {
 		return err
 	}
 	defer unlock()
 	// Read again under the lock; the user's rules may have changed while
 	// this operation was waiting. Compute time at the point of mutation.
-	settings, err = config.Settings()
+	cap, active, err := target.currentCap(ctx)
 	if err != nil {
 		return err
 	}
-	cap, active := target.cap(settings, time.Now())
 	return mutate(cap, active)
+}
+
+func (target AudioTarget) currentCap(ctx context.Context) (int, bool, error) {
+	settings, err := config.Settings()
+	if err != nil {
+		return 0, false, err
+	}
+	if settings.VolumeLimits() == nil {
+		return 0, false, ctx.Err()
+	}
+	resolveCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	cap, active := target.cap(resolveCtx, settings, time.Now())
+	return cap, active, ctx.Err()
 }
 
 type volumeReader func(context.Context) (Volume, error)
 
+// ErrVolumePolicy identifies a refusal that does not mean the device connection failed.
+var ErrVolumePolicy = errors.New("volume policy refused the operation")
+
+func volumePolicyError(message string) error {
+	return Wrap(ErrCantDo, message, ErrVolumePolicy)
+}
+
 func capRefusal(cap int) error {
-	return Errorf(ErrCantDo, fmt.Sprintf("volume limit is %d right now", cap))
+	return volumePolicyError(fmt.Sprintf("volume limit is %d right now", cap))
 }
 
 func unknownVolume(cap int) error {
-	return Errorf(ErrCantDo, fmt.Sprintf("volume limit is %d right now; can't safely increase or unmute without a known level", cap))
+	return volumePolicyError(fmt.Sprintf("volume limit is %d right now; can't safely increase or unmute without a known level", cap))
 }
 
 func knownLevel(ctx context.Context, read volumeReader, cap int) (int, error) {
 	vol, err := read(ctx)
+	if ctx.Err() != nil {
+		return 0, ctx.Err()
+	}
 	if err != nil || !vol.Known || vol.Level < 0 || vol.Level > 100 {
 		return 0, unknownVolume(cap)
 	}
@@ -140,7 +226,7 @@ func (target AudioTarget) ChangeVolume(ctx context.Context, change VolumeChange,
 		}
 		if points == 0 {
 			if change.Step != 0 || to > level {
-				return Errorf(ErrCantDo, fmt.Sprintf("volume limit is %d right now; this output has no safely bounded volume increase", cap))
+				return volumePolicyError(fmt.Sprintf("volume limit is %d right now; this output has no safely bounded volume increase", cap))
 			}
 			return send(change, cap, active)
 		}
@@ -154,10 +240,10 @@ func (target AudioTarget) ChangeVolume(ctx context.Context, change VolumeChange,
 
 // MuteVolume allows explicit muting regardless of the current cap. Unmuting
 // requires a known level at or below an active cap.
-func (target AudioTarget) MuteVolume(ctx context.Context, on bool, read volumeReader, send func() error) error {
+func (target AudioTarget) MuteVolume(ctx context.Context, on bool, read volumeReader, send func(int, bool) error) error {
 	return target.guarded(ctx, func(cap int, active bool) error {
 		if !active || on {
-			return send()
+			return send(cap, active)
 		}
 		level, err := knownLevel(ctx, read, cap)
 		if err != nil {
@@ -166,6 +252,91 @@ func (target AudioTarget) MuteVolume(ctx context.Context, on bool, read volumeRe
 		if level > cap {
 			return capRefusal(cap)
 		}
-		return send()
+		return send(cap, active)
 	})
+}
+
+// CheckVolumeRetry rechecks the current cap immediately before resending
+// an explicit refusal. The caller retains its audio lock. A raw upward step
+// is unsafe if a limit took effect while the retry was waiting.
+func (target AudioTarget) CheckVolumeRetry(ctx context.Context, change VolumeChange) error {
+	cap, active, err := target.currentCap(ctx)
+	if err != nil || !active || change.Step < 0 {
+		return err
+	}
+	if change.Step > 0 || change.To > cap {
+		return capRefusal(cap)
+	}
+	return nil
+}
+
+// CheckUnmuteRetry reads the level again when a device previously refused
+// unmute and the current cap may have changed.
+func (target AudioTarget) CheckUnmuteRetry(ctx context.Context, read volumeReader) error {
+	cap, active, err := target.currentCap(ctx)
+	if err != nil || !active {
+		return err
+	}
+	level, err := knownLevel(ctx, read, cap)
+	if err != nil {
+		return err
+	}
+	if level > cap {
+		return capRefusal(cap)
+	}
+	return nil
+}
+
+// ToggleMute preserves a safe toggle and can replace it with an explicit mute
+// when the driver's reply includes a known mute state. An unknown toggle might
+// unmute, so it requires a known level under the cap.
+func (target AudioTarget) ToggleMute(ctx context.Context, read func(context.Context) (Volume, bool, error), send func(on, explicit bool) error) error {
+	return target.guarded(ctx, func(cap int, active bool) error {
+		if !active {
+			return send(false, false)
+		}
+		vol, muteKnown, err := read(ctx)
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if err == nil && muteKnown && !vol.Muted {
+			return send(true, true)
+		}
+		if err != nil || !vol.Known || vol.Level < 0 || vol.Level > 100 {
+			return unknownVolume(cap)
+		}
+		if vol.Level > cap {
+			return capRefusal(cap)
+		}
+		return send(!vol.Muted, muteKnown)
+	})
+}
+
+// AppStartup finds the rule for the actual TV, including addressed aliases.
+// The lowest requested startup level wins if aliases specify different ones.
+func (target AudioTarget) AppStartup(ctx context.Context, settings *config.Dict, app string) (level int, speaker string, found bool, err error) {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	names, records := config.TVs(settings)
+	for _, name := range names {
+		record := records[name]
+		start, ok := settings.VolumeLimits().Startup(name, app)
+		if !ok {
+			continue
+		}
+		matched, known := target.matches(ctx, record)
+		if !known {
+			return 0, "", false, volumePolicyError("can't confirm the output for this app's startup volume")
+		}
+		if matched && (!found || start < level) {
+			level, speaker, found = start, config.LinkedSpeaker(record), true
+		}
+	}
+	// When the caller selected a matching named TV, use its configured link.
+	if found && records[target.Name] != nil {
+		if matched, _ := target.matches(ctx, records[target.Name]); matched {
+			speaker = config.LinkedSpeaker(records[target.Name])
+		}
+	}
+	return
 }

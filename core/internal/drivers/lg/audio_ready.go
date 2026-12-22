@@ -103,6 +103,15 @@ func (s *session) audioWrite(ctx context.Context, uri string, payload any, super
 		if superseded != nil && superseded() {
 			return ErrSuperseded
 		}
+		if err := s.recheckAudioPolicy(wait, uri, payload); err != nil {
+			if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
+				return typed(last)
+			}
+			return err
+		}
+		if superseded != nil && superseded() {
+			return ErrSuperseded
+		}
 		_, err = s.tv.callWithin(wait, uri, payload, 15*time.Second)
 		if errors.Is(err, context.DeadlineExceeded) {
 			if ctx.Err() != nil {

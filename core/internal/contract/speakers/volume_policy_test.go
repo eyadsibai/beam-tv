@@ -71,3 +71,55 @@ func TestVolumeLimitsMusicCastRounding(t *testing.T) {
 		t.Fatalf("rounded level changed to %d", got)
 	}
 }
+
+func TestVolumeLimitsAppUsesLinkedPhysicalOutput(t *testing.T) {
+	h := newHome(t)
+	h.configured("arc", h.speakerLines(), speakerCaps, `
+[volume_limits.tv.living]
+app_startup={netflix=20,amazon=30}
+`)
+	h.Beam("app", "netflix").Want(0, "launched Netflix\n", "")
+	if got := h.sonosVolume(); got != 20 {
+		t.Fatalf("startup level = %d", got)
+	}
+	if got := tvState(h).Volume; got != 12 {
+		t.Fatalf("changed TV instead of its speaker: %d", got)
+	}
+	h.Beam("app", "prime").WantMatch(1, "^$", ".*volume limit is 25 right now.*\n")
+	if got := tvState(h).App; got != "netflix" {
+		t.Fatalf("launched despite speaker refusal: %s", got)
+	}
+}
+
+func TestVolumeLimitsSonosGroupAndDelegation(t *testing.T) {
+	t.Parallel()
+	h, member, coordinator := groupedSonos(t)
+	fixture := &home{Home: h, t: t, sonos: member}
+	fixture.installSoco(socoSays{Do: "ran"})
+	h.Beam("sonos", "group_volume", "80").Want(0, "ran\n", "")
+	h.ConfigTOML(`
+[speaker.member]
+kind="sonos"
+host="127.0.0.1"
+[volume_limits]
+timezone="UTC"
+[volume_limits.speaker.member]
+quiet_hours=[{from="00:00",to="12:00",max=20},{from="12:00",to="00:00",max=20}]
+`)
+	for _, args := range [][]string{{"group_volume", "80"}, {"group_mute", "off"}, {"list_queue", ":", "group_volume", "80"}} {
+		r := h.Beam(append([]string{"sonos"}, args...)...)
+		r.Want(1, "", "beam: volume limits are configured for Sonos; can't safely delegate this command to soco-cli\n")
+	}
+	for _, args := range [][]string{{"list_queue"}, {"list_queue", "1"}, {"group_volume"}, {"group_mute"}} {
+		h.Beam(append([]string{"sonos"}, args...)...).Want(0, "ran\n", "")
+	}
+	h.Beam("sonos", "volume", "20").Want(0, "", "")
+	if member.State().Volume != 20 || coordinator.State().Volume != 25 {
+		t.Fatal("native room volume went to the group coordinator")
+	}
+	h.Beam("sonos", "volume", "30").Want(1, "", "sonos: volume limit is 20 right now\n")
+	h.Beam("sonos", "pause").Want(0, "", "")
+	if coordinator.State().Playback != "PAUSED_PLAYBACK" {
+		t.Fatal("transport no longer goes to coordinator")
+	}
+}

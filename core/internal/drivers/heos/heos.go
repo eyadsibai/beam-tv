@@ -189,7 +189,7 @@ func (s *Speaker) Mute(ctx context.Context, on bool) error {
 	}
 	return s.player(ctx, func(c *conn, pid string) error {
 		read := func(context.Context) (device.Volume, error) { return s.level(c, pid) }
-		return s.audioTarget(pid).MuteVolume(ctx, on, read, func() error {
+		return s.audioTarget(pid).MuteVolume(ctx, on, read, func(_ int, _ bool) error {
 			_, _, err := c.command("player/set_mute", "pid", pid, "state", state)
 			return err
 		})

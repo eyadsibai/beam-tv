@@ -1,0 +1,50 @@
+package cec
+
+import (
+	"context"
+
+	"github.com/eyadsibai/beam-tv/core/internal/device"
+)
+
+func (s *session) audioTarget() device.AudioTarget {
+	info := s.d.info
+	// All audio callers have opened and validated the adapter already.
+	info.Host, _ = s.d.adapter()
+	return device.AudioTarget{Output: "tv", Info: info}
+}
+
+func (s *session) policyPress(ctx context.Context, name string) error {
+	send := func() error { return s.press(ctx, []string{name}) }
+	code, _ := keyCode(name)
+	switch code {
+	case 0x41, 0x42, 0x43, 0x65, 0x66:
+		// The adapter can already be held by a pipe/remote. Acquire it
+		// before the volume lock in every path to avoid reverse ordering.
+		if _, err := s.bus(ctx); err != nil {
+			return err
+		}
+	}
+	target := s.audioTarget()
+	switch code {
+	case 0x41, 0x42:
+		step := 1
+		if code == 0x42 {
+			step = -1
+		}
+		return target.ChangeVolume(ctx, device.VolumeChange{Step: step}, 0, s.Volume, func(device.VolumeChange, int, bool) error { return send() })
+	case 0x43:
+		return target.ToggleMute(ctx, func(ctx context.Context) (device.Volume, bool, error) {
+			v, err := s.Volume(ctx)
+			return v, err == nil && v.Known, err
+		}, func(on, explicit bool) error {
+			if explicit {
+				return s.mute(ctx, on)
+			}
+			return send()
+		})
+	case 0x65, 0x66:
+		return target.MuteVolume(ctx, code == 0x65, s.Volume, func(_ int, _ bool) error { return send() })
+	default:
+		return send()
+	}
+}

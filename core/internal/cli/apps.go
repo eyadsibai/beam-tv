@@ -240,6 +240,9 @@ func (c *command) app(ctx context.Context, args []string) int {
 			return code
 		}
 	}
+	if err := c.appStartupVolume(ctx, s, a); err != nil {
+		return c.gone("app", err)
+	}
 	if err := s.Launch(ctx, a, params); err != nil {
 		return c.gone("app", err)
 	}
@@ -264,7 +267,13 @@ func (c *command) openApp(ctx context.Context, o device.AppOpener, args []string
 	if w, ok := c.drv.(device.Prompter); ok {
 		w.PromptTo(c.stderr)
 	}
-	if err := o.OpenApp(ctx, args); err != nil {
+	var err error
+	if p, ok := o.(device.PreparedAppOpener); ok {
+		err = p.OpenAppPrepared(ctx, args, c.appStartupVolume)
+	} else {
+		err = o.OpenApp(ctx, args)
+	}
+	if err != nil {
 		return c.say(err)
 	}
 	return 0

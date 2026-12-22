@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/eyadsibai/beam-tv/core/internal/device"
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/castv2"
@@ -196,7 +197,7 @@ func (s *caster) do(ctx context.Context, req *py.Object) (*py.Object, error) {
 		return s.volume(ctx, c, req.Get("level"))
 	case "mute":
 		on := !req.Has("on") || py.Truthy(req.Get("on"))
-		return nil, setMuted(ctx, c, on)
+		return nil, (&session{host: s.link.host, c: c}).Mute(ctx, on)
 	}
 	return nil, errors.New("unknown command " + py.ValueRepr(req.Get("cmd")))
 }
@@ -357,7 +358,7 @@ func (s *caster) volume(ctx context.Context, c *castv2.Conn, want any) (*py.Obje
 		if err != nil {
 			return nil, badRequest{err.Error()}
 		}
-		if err := setVolume(ctx, c, n); err != nil {
+		if err := (&session{host: s.link.host, c: c}).SetVolume(ctx, device.VolumeChange{To: n}); err != nil {
 			return nil, err
 		}
 	}

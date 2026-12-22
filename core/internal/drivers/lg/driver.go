@@ -245,18 +245,24 @@ func (s *session) Volume(ctx context.Context) (device.Volume, error) {
 
 // volume is Volume, waiting up to wait for the answer.
 func (s *session) volume(wait time.Duration) (device.Volume, error) {
-	v, err := s.tv.callWait("ssap://audio/getVolume", nil, wait)
+	vol, _, err := s.volumeState(context.Background(), wait)
+	return vol, err
+}
+
+// volumeState also reports whether the TV explicitly answered its mute state.
+func (s *session) volumeState(ctx context.Context, wait time.Duration) (device.Volume, bool, error) {
+	v, err := s.tv.callWithin(ctx, "ssap://audio/getVolume", nil, wait)
 	err = typed(err)
 	if err != nil {
-		return device.Volume{}, err
+		return device.Volume{}, false, err
 	}
 	st := v
 	if v.Has("volumeStatus") {
 		if st = py.AsObject(v.Get("volumeStatus")); st == nil {
-			return device.Volume{}, fmt.Errorf("the TV's volumeStatus isn't an object")
+			return device.Volume{}, false, fmt.Errorf("the TV's volumeStatus isn't an object")
 		}
 	}
-	var muted any = false
+	var muted any
 	if st.Has("muteStatus") {
 		muted = st.Get("muteStatus")
 	} else if st.Has("muted") {
@@ -268,11 +274,18 @@ func (s *session) volume(wait time.Duration) (device.Volume, error) {
 			vol.Level, vol.Known = level, true
 		}
 	}
-	return vol, nil
+	_, muteKnown := muted.(bool)
+	return vol, muteKnown, nil
 }
 
 // SetVolume sets the level, or steps it up or down one.
 func (s *session) SetVolume(ctx context.Context, c device.VolumeChange) error {
+	return s.AudioDestination().ChangeVolume(ctx, c, 1, s.policyVolume, func(ch device.VolumeChange, _ int, _ bool) error {
+		return s.setVolume(ctx, ch)
+	})
+}
+
+func (s *session) setVolume(ctx context.Context, c device.VolumeChange) error {
 	switch {
 	case c.Step > 0:
 		return s.audioWrite(ctx, "ssap://audio/volumeUp", nil, nil)
@@ -299,6 +312,12 @@ var ErrUnconfirmed = errors.New("sent; the TV hasn't confirmed it yet")
 // the last one asked wins: one that finds a later request
 // (lg-<host>.want) when its turn comes leaves the TV to it.
 func (s *session) Mute(ctx context.Context, on bool) error {
+	return s.AudioDestination().MuteVolume(ctx, on, s.policyVolume, func(_ int, _ bool) error {
+		return s.mute(ctx, on)
+	})
+}
+
+func (s *session) mute(ctx context.Context, on bool) error {
 	what := "unmute"
 	if on {
 		what = "mute"
@@ -355,6 +374,13 @@ func (s *session) Mute(ctx context.Context, on bool) error {
 // key and keeps for the rest. The name goes to webOS as it is (uppercased): LG's names
 // are the shared vocabulary's (UP, ENTER, VOLUMEUP, ...).
 func (s *session) Key(ctx context.Context, key device.Key) error {
+	name := strings.ToUpper(string(key))
+	return s.policyKey(ctx, name, nil, func() error {
+		return s.rawKey(name)
+	})
+}
+
+func (s *session) rawKey(name string) error {
 	if s.sock == nil {
 		sock, err := s.tv.buttons()
 		if err != nil {
@@ -362,7 +388,7 @@ func (s *session) Key(ctx context.Context, key device.Key) error {
 		}
 		s.sock = sock
 	}
-	if err := press(s.sock, strings.ToUpper(string(key))); err != nil {
+	if err := press(s.sock, name); err != nil {
 		return typed(errLost{err})
 	}
 	return nil

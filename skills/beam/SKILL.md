@@ -74,6 +74,10 @@ Use `beam --help` for the short, grouped guide, `beam help all` for every comman
 
 If live typing in the Omarchy remote is paused after a disconnect, have the user check and clear the TV field, copy the draft if needed, then click **Start fresh** after reconnecting. Delivery of the previous edits is uncertain.
 
+## Volume limits
+
+The user can configure `volume_limits` (a named time zone, per-TV/speaker `quiet_hours`, and per-TV app ID `app_startup`) in `~/.config/beam/config.toml`. See [configuration](../../docs/configuration.md#volume-limits). Respect the limit refusals. If setting an app startup level fails, the app does not launch. Volume commands target the linked speaker unless the TV's own audio is requested with `beam tv vol`, `beam tv mute` or `beam tv unmute`. Unknown soco-cli mutations are refused when Sonos quiet-hour rules are configured. Physical remotes and other applications are outside Beam's control.
+
 ## What each kind of TV can do
 
 - **LG** (`kind: lg`): everything above, plus `beam notify "text"` (a toast on the TV), `screen off|on` (blank the panel, keep the sound; `beam status --json` then says `"on": true, "screen_off": true`, and `beam tv on` turns the screen back on), `shot FILE` (screenshot to a PNG), `open URL` (the TV browser), `youtube search --on-tv` (YouTube's results on the TV's screen).

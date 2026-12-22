@@ -125,7 +125,7 @@ func TestVolumePolicyChecksRelativeAndUnmute(t *testing.T) {
 					return nil
 				})
 			} else {
-				err = target.MuteVolume(ctx, *tc.mute, read, func() error {
+				err = target.MuteVolume(ctx, *tc.mute, read, func(_ int, _ bool) error {
 					sent = true
 					return nil
 				})
@@ -157,10 +157,11 @@ func TestVolumePolicySerializesAliasIncreases(t *testing.T) {
 		// addressed alias cannot acquire the same output's lock.
 		cancelled, cancel := context.WithCancel(ctx)
 		cancel()
-		err := second.ChangeVolume(cancelled, VolumeChange{Step: 10}, 1, func(context.Context) (Volume, error) {
-			t.Fatal("second mutation read while first held the lock")
-			return Volume{}, nil
-		}, send)
+		unlock, err := config.LockState(cancelled, volumePolicyLock)
+		if err == nil {
+			unlock()
+			t.Fatal("shared audio lock was free between read and write")
+		}
 		if !errors.Is(err, context.Canceled) {
 			t.Fatalf("second request while locked: %v", err)
 		}
@@ -190,5 +191,35 @@ func TestVolumePolicyNoRulesKeepsOriginalRequest(t *testing.T) {
 	})
 	if err != nil || !sent {
 		t.Fatalf("sent=%t err=%v", sent, err)
+	}
+}
+
+func TestVolumePolicyFollowsHostAliasesAndConfirmedRelocation(t *testing.T) {
+	volumePolicyHome(t, strings.Replace(caps, "127.0.0.2", "localhost", 1))
+	read := func(context.Context) (Volume, error) { return Volume{Level: 25, Known: true}, nil }
+	for _, target := range []AudioTarget{
+		{Output: "tv", Info: Info{Kind: "lg", Host: "127.0.0.1"}},
+		// A second protocol exposed by the same physical TV.
+		{Output: "tv", Info: Info{Kind: "dlna", Host: "127.0.0.1"}},
+		// The driver confirmed a rediscovered LG by its saved MAC.
+		{Output: "tv", Info: Info{Kind: "lg", Name: "den", Host: "127.0.0.5"}, ConfirmedName: true},
+	} {
+		sent := false
+		err := target.ChangeVolume(context.Background(), VolumeChange{To: 26}, 1, read, func(VolumeChange, int, bool) error { sent = true; return nil })
+		if err == nil || sent {
+			t.Errorf("hostname alias or alternate protocol bypassed cap: sent=%t, err=%v", sent, err)
+		}
+	}
+}
+
+func TestVolumePolicyDoesNotMutateAfterCancellation(t *testing.T) {
+	volumePolicyHome(t, "")
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	target := AudioTarget{Output: "tv", Info: Info{Kind: "lg", Host: "127.0.0.2"}}
+	sent := false
+	err := target.ChangeVolume(ctx, VolumeChange{To: 15}, 1, nil, func(VolumeChange, int, bool) error { sent = true; return nil })
+	if !errors.Is(err, context.Canceled) || sent {
+		t.Fatalf("cancelled mutation: sent=%t err=%v", sent, err)
 	}
 }

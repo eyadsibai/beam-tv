@@ -317,9 +317,9 @@ func (s *session) Volume(ctx context.Context) (device.Volume, error) {
 func (s *session) SetVolume(ctx context.Context, change device.VolumeChange) error {
 	switch {
 	case change.Step > 0:
-		return s.press(ctx, []string{"VOLUMEUP"})
+		return s.policyPress(ctx, "VOLUMEUP")
 	case change.Step < 0:
-		return s.press(ctx, []string{"VOLUMEDOWN"})
+		return s.policyPress(ctx, "VOLUMEDOWN")
 	}
 	_, err := s.SetLevel(ctx, change.To)
 	return err
@@ -328,6 +328,19 @@ func (s *session) SetVolume(ctx context.Context, change device.VolumeChange) err
 // SetLevel steps the audio system's volume towards to, a press at a time (device.Leveler):
 // at most 60 presses, giving up after 3 that change nothing, and stopping once past it.
 func (s *session) SetLevel(ctx context.Context, to int) (int, error) {
+	if _, err := s.bus(ctx); err != nil {
+		return 0, err
+	}
+	var level int
+	err := s.audioTarget().ChangeVolume(ctx, device.VolumeChange{To: to}, 0, s.Volume, func(ch device.VolumeChange, _ int, active bool) error {
+		var err error
+		level, err = s.setLevel(ctx, ch.To, active)
+		return err
+	})
+	return level, err
+}
+
+func (s *session) setLevel(ctx context.Context, to int, limited bool) (int, error) {
 	b, a, err := s.level(ctx)
 	if err != nil {
 		return 0, err
@@ -335,6 +348,9 @@ func (s *session) SetLevel(ctx context.Context, to int) (int, error) {
 	want, now, steps, stuck := min(to, 100), a.level, 0, 0
 	for now != want && steps < maxSteps && stuck < 3 {
 		up := now < want
+		if limited && up {
+			break
+		}
 		got, ok, err := b.volStep(ctx, up)
 		if err != nil {
 			return 0, err
@@ -356,6 +372,15 @@ func (s *session) SetLevel(ctx context.Context, to int) (int, error) {
 // without one, it presses the TV's own Mute Function or Restore Volume Function key,
 // which say which way to go, unlike the mute toggle.
 func (s *session) Mute(ctx context.Context, on bool) error {
+	if _, err := s.bus(ctx); err != nil {
+		return err
+	}
+	return s.audioTarget().MuteVolume(ctx, on, s.Volume, func(_ int, _ bool) error {
+		return s.mute(ctx, on)
+	})
+}
+
+func (s *session) mute(ctx context.Context, on bool) error {
 	b, err := s.bus(ctx)
 	if err != nil {
 		return err
@@ -376,7 +401,7 @@ func (s *session) Mute(ctx context.Context, on bool) error {
 
 // Key presses a remote key.
 func (s *session) Key(ctx context.Context, k device.Key) error {
-	return s.press(ctx, []string{string(k)})
+	return s.policyPress(ctx, string(k))
 }
 
 // Media presses a media key: play, pause, stop, ff, rew, next or prev (device.MediaKeys).

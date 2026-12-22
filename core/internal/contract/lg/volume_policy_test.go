@@ -1,0 +1,110 @@
+//go:build linux || darwin
+
+package lg
+
+import (
+	"os"
+	"slices"
+	"strings"
+	"testing"
+)
+
+const tvCaps = `
+[volume_limits]
+timezone = "UTC"
+[volume_limits.tv.living]
+quiet_hours = [{from="00:00",to="12:00",max=25},{from="12:00",to="00:00",max=25}]
+`
+
+func TestVolumePolicyLGCommandsAndKeys(t *testing.T) {
+	h := newTV(t)
+	h.appendConfig(tvCaps)
+	for _, args := range [][]string{{"vol", "26"}, {"tv", "vol", "26"}} {
+		h.Beam(args...).WantMatch(1, "^$", ".*volume limit is 25 right now\n")
+		h.wantVolume(12, false)
+	}
+	h.Beam("vol", "25").Want(0, "", "")
+	h.Beam("vol", "up").WantMatch(1, "^$", ".*volume limit is 25 right now\n")
+	h.Beam("key", "VOLUMEUP").WantMatch(1, "^$", ".*volume limit is 25 right now\n")
+	h.wantVolume(25, false)
+	h.Beam("key", "VOLUMEDOWN").Want(0, "", "")
+	h.wantVolume(24, false)
+	h.Beam("key", "VOLUMEUP").Want(0, "", "")
+	h.wantVolume(25, false)
+	h.sim.Set(to{"volume": 40, "muted": true})
+	h.Beam("unmute").WantMatch(1, "^$", ".*volume limit is 25 right now\n")
+	h.wantVolume(40, true)
+	h.Beam("mute").Want(0, "", "")
+	h.wantVolume(40, true)
+	h.sim.Set(to{"muted": false})
+	h.Beam("key", "MUTE").Want(0, "", "")
+	h.wantVolume(40, true)
+	h.Beam("key", "MUTE").WantMatch(1, "^$", ".*volume limit is 25 right now\n")
+	h.wantVolume(40, true)
+}
+
+func TestVolumePolicyLGPipeAndTerminalKeepWorkingAfterRefusal(t *testing.T) {
+	h := newTV(t)
+	h.appendConfig(tvCaps)
+	h.sim.Set(to{"volume": 25})
+	p := h.pipe("tv").opened()
+	p.send("key VOLUMEUP", "key LEFT")
+	h.Until("volume refusal", func() bool { return strings.Contains(p.Err(), "lgtv pipe: key: volume limit is 25 right now\n") })
+	h.Until("next key", func() bool { return slices.Contains(h.state().Keys, "LEFT") })
+	h.wantVolume(25, false)
+	p.CloseInput()
+	p.want(0, "lgtv pipe: key: volume limit is 25 right now\n")
+	term := h.KeysTerminal("tv", "remote")
+	screenRemoteLine(h, term.Out, 0, screenRemotePrompt)
+	term.Type("+")
+	screenRemoteLine(h, term.Out, 0, "volume limit is 25 right now")
+	term.Type("h")
+	h.Until("remote still works", func() bool { return slices.Contains(h.state().Keys, "HOME") })
+	h.wantVolume(25, false)
+	term.Type("q")
+	term.WantEnd(0)
+}
+
+func TestVolumePolicyAppStartupAndFailure(t *testing.T) {
+	h := newTV(t)
+	h.appendConfig(tvCaps + "\napp_startup={netflix=20,amazon=30}")
+	h.Beam("app", "Netflix").Want(0, "launched Netflix\n", "")
+	h.wantVolume(20, false)
+	h.baseWantApp("netflix")
+	h.Beam("app", "prime").WantMatch(1, "^$", ".*volume limit is 25 right now.*\n")
+	h.baseWantApp("netflix")
+	h.wantVolume(20, false)
+	h.sim.Set(to{"errors": to{"ssap://audio/setVolume": "401 denied"}})
+	h.Beam("app", "netflix").WantMatch(1, "^$", ".*401 denied.*\n")
+	if got := len(h.state().Launches); got != 1 {
+		t.Fatalf("unsafe startup launched app: %d launches", got)
+	}
+	h.Beam("app", "youtube").Want(0, "launched YouTube\n", "")
+	h.wantVolume(20, false)
+}
+
+func TestVolumePolicyScene(t *testing.T) {
+	h := newTV(t)
+	h.appendConfig(tvCaps)
+	if err := os.MkdirAll(h.Path(scenes), 0700); err != nil {
+		t.Fatal(err)
+	}
+	h.File(scenes+"/loud", "vol 40\n", 0o600)
+	h.Beam("loud").WantMatch(1, "(?s).*", "(?s).*volume limit is 25 right now.*\n")
+	h.wantVolume(12, false)
+}
+
+func TestVolumePolicyLGRetryReadsCurrentLimit(t *testing.T) {
+	h := newTV(t)
+	h.withMAC()
+	h.appendConfig(strings.ReplaceAll(tvCaps, "max=25", "max=40"))
+	h.sim.Set(to{"power": "off"})
+	h.with(noWOL).Beam("on").Want(0, woken, "")
+	h.sim.Set(to{"power": "on", "errors": to{"ssap://audio/setVolume": postWakeRefusal}})
+	p := h.with("LGTV_DEBUG=1").start("vol", "35")
+	h.Until("the refusal before retry", func() bool { return strings.Contains(p.Err(), "audio isn't ready yet") || p.Ended() })
+	h.ConfigTOML("default='living'\n" + tvSettings("living", "lg", h.host, "mac='"+mac+"'") + tvCaps)
+	h.sim.Set(to{"errors": to{}})
+	p.Wait().WantMatch(1, "^$", "(?s).*volume limit is 25 right now.*\n")
+	h.wantVolume(12, false)
+}

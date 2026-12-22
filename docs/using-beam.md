@@ -127,6 +127,10 @@ If a Samsung pairing prompt doesn't appear, open **Settings > General > External
 
 On Samsung models that provide an app inventory in Developer Mode, add `sdb = true` to the TV's table in the config to have `beam apps --all` read it. Put Tizen Studio's `sdb` on `PATH` and connect from that computer with `sdb connect TV_IP:26101` using the address in Beam's config. This uses your existing SDB connection. Some sideloaded apps have only a Tizen ID in the inventory.
 
+### Volume limits and app startup levels
+
+Set optional [quiet-hour rules](configuration.md#volume-limits) for each TV or speaker in `config.toml`. Beam refuses unsafe increases and unmute with a message naming the cap. A scene, remote button or other Beam client obeys the same rules. Configure an app's startup level to set its volume before opening it. If the startup level is refused, the app does not launch.
+
 ### Scenes
 
 A scene is a file in `~/.config/beam/scenes/` with one `beam` command per line; run it with `beam <name>`. Give it a name that isn't one of beam's commands (`status`, `web`, `mcp`, `youtube`, ...): the command would run instead. `beam scenes` and `beam doctor` say when a scene's name is a command (newer ones include `app`, `close`, `input`, `key`, `notify`, `pipe` and `remote`), so you can rename it. A scene called `youtube`, from before that was a command, still runs as `beam youtube` with nothing after it. A `#` at the start of a line or after a space starts a comment, but not inside quotes (`notify "Movie #1"`), and quotes keep words with spaces together, as in a shell (`cast "/tmp/My Film.mkv"`). Beam reads the whole scene, and the scenes it runs, before the first line: a mistake (a quote that isn't closed, a command that isn't one, a `-t` or `-s` naming a TV or speaker that isn't set up, a scene that runs itself, scenes inside scenes more than 10 deep) stops it with nothing done, and the message names the file and the line. See [`examples/scenes/movie`](../examples/scenes/movie):

@@ -63,7 +63,7 @@ vol 28
 tv app plex
 ```
 
-Now run `beam movie`. Beam waits for the TV to wake before it sets the volume and opens Plex. If a [linked speaker](docs/using-beam.md#several-tvs-and-speakers) plays the TV's sound, `vol` controls that speaker. Otherwise it controls the TV.
+Now run `beam movie`. Beam waits for the TV to wake before it sets the volume and opens Plex. If a [linked speaker](docs/using-beam.md#several-tvs-and-speakers) plays the TV's sound, `vol` controls that speaker. Otherwise it controls the TV. Set optional [quiet-hour limits and app startup levels](docs/configuration.md#volume-limits) to keep volume changes within the levels you choose.
 
 ## What it does
 

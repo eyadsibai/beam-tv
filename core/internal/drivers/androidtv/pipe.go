@@ -212,7 +212,7 @@ func (s *session) Pipe(ctx context.Context, in io.Reader, out io.Writer) (err er
 			case <-ctx.Done():
 				return
 			case k := <-arrows:
-				s.press(k) // one that fails ends the connection, and so the pipe (s.r.Done)
+				s.press(ctx, k) // one that fails ends the connection, and so the pipe (s.r.Done)
 				sleep(ctx, arrowGap)
 				waiting.Add(-1)
 			}
@@ -287,14 +287,14 @@ func (s *session) Pipe(ctx context.Context, in io.Reader, out io.Writer) (err er
 		switch cmd {
 		case "key":
 			if rest != "" {
-				return s.press(rest)
+				return s.press(ctx, rest)
 			}
 		case "text":
 			if rest != "" {
 				return s.text(rest)
 			}
 		case "enter":
-			return s.press("ENTER")
+			return s.press(ctx, "ENTER")
 		case "del":
 			n := int64(1)
 			if rest != "" {
@@ -308,7 +308,7 @@ func (s *session) Pipe(ctx context.Context, in io.Reader, out io.Writer) (err er
 				n = max(1, v.Int64())
 			}
 			for ; n > 0 && ctx.Err() == nil; n-- {
-				if err := s.press("DEL"); err != nil {
+				if err := s.press(ctx, "DEL"); err != nil {
 					return err
 				}
 			}
@@ -324,7 +324,7 @@ func (s *session) Pipe(ctx context.Context, in io.Reader, out io.Writer) (err er
 			}
 		case "click":
 			pad.x, pad.y = 0, 0
-			return s.press("ENTER")
+			return s.press(ctx, "ENTER")
 		case "seek":
 			if watch == nil {
 				select {

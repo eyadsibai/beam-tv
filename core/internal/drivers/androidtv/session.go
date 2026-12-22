@@ -191,9 +191,9 @@ func (s *session) Volume(ctx context.Context) (device.Volume, error) {
 func (s *session) SetVolume(ctx context.Context, change device.VolumeChange) error {
 	switch {
 	case change.Step > 0:
-		return s.send(remotev2.KeyVolumeUp)
+		return s.policyKey(ctx, remotev2.KeyVolumeUp)
 	case change.Step < 0:
-		return s.send(remotev2.KeyVolumeDown)
+		return s.policyKey(ctx, remotev2.KeyVolumeDown)
 	}
 	_, err := s.SetLevel(ctx, change.To)
 	return err
@@ -211,6 +211,16 @@ const rounds = 3
 // SetLevel steps the volume to a level (no more than the TV's most), then returns the
 // level it says it got to (device.Leveler).
 func (s *session) SetLevel(ctx context.Context, to int) (int, error) {
+	var level int
+	err := s.AudioDestination().ChangeVolume(ctx, device.VolumeChange{To: to}, 0, s.Volume, func(ch device.VolumeChange, _ int, active bool) error {
+		var err error
+		level, err = s.setLevel(ctx, ch.To, active)
+		return err
+	})
+	return level, err
+}
+
+func (s *session) setLevel(ctx context.Context, to int, limited bool) (int, error) {
 	v := s.volume(ctx)
 	if v == nil {
 		return 0, device.Errorf(device.ErrCantDo, "the TV didn't say its volume, so it can't be set to a number; use vol up / down")
@@ -218,7 +228,7 @@ func (s *session) SetLevel(ctx context.Context, to int) (int, error) {
 	want := max(0, min(to, v.Max))
 	for range rounds {
 		level := s.r.State().Volume.Level
-		if level == want {
+		if level == want || limited && level < want {
 			break
 		}
 		k, n := remotev2.KeyVolumeUp, want-level
@@ -241,10 +251,40 @@ func (s *session) SetLevel(ctx context.Context, to int) (int, error) {
 
 // Mute presses VOLUME_MUTE, which toggles: unless the TV said it's that way already.
 func (s *session) Mute(ctx context.Context, on bool) error {
-	if v := s.volume(ctx); v != nil && v.Muted == on {
+	return s.AudioDestination().MuteVolume(ctx, on, s.Volume, func(cap int, active bool) error {
+		return s.mute(ctx, on, cap, active)
+	})
+}
+
+func (s *session) mute(ctx context.Context, on bool, cap int, active bool) error {
+	v := s.volume(ctx)
+	if v != nil && v.Muted == on {
 		return nil
 	}
-	return s.send(remotev2.KeyVolumeMute)
+	if active && (v == nil || !on && v.Level > cap) {
+		return device.Wrap(device.ErrCantDo, fmt.Sprintf("volume limit is %d right now; can't safely toggle mute", cap), device.ErrVolumePolicy)
+	}
+	return s.toggleMute(ctx, on, active)
+}
+
+func (s *session) toggleMute(ctx context.Context, on, confirm bool) error {
+	if err := s.send(remotev2.KeyVolumeMute); err != nil {
+		return err
+	}
+	if !confirm {
+		return nil
+	}
+	// With a cap, keep the audio lock until a toggle has been confirmed.
+	// A successful socket write alone does not establish the mute state.
+	if !s.settle(ctx, func(state remotev2.State) bool {
+		return state.Volume != nil && state.Volume.Muted == on
+	}) {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		return device.Errorf(device.ErrNoAnswer, "the TV didn't confirm the mute state")
+	}
+	return nil
 }
 
 // keyGap is the wait after every key, the last included, as androidtv key's.
@@ -259,7 +299,7 @@ func (s *session) PacesKeys() {}
 
 // Key presses a key by beam's name for it, or Android's (keyCode), then waits keyGap.
 func (s *session) Key(ctx context.Context, k device.Key) error {
-	if err := s.press(string(k)); err != nil {
+	if err := s.press(ctx, string(k)); err != nil {
 		return err
 	}
 	sleep(ctx, keyGap)
@@ -267,7 +307,7 @@ func (s *session) Key(ctx context.Context, k device.Key) error {
 }
 
 // press presses a key by name, and waits for nothing but a long press's hold.
-func (s *session) press(name string) error {
+func (s *session) press(ctx context.Context, name string) error {
 	if isInfo(name) {
 		return s.longPress(remotev2.KeyDpadCenter)
 	}
@@ -280,7 +320,7 @@ func (s *session) press(name string) error {
 		}
 		return device.Errorf(device.ErrCantDo, "unknown key "+py.Repr(name))
 	}
-	return s.send(code)
+	return s.policyKey(ctx, code)
 }
 
 // isInfo says whether a key name is beam's INFO (any case, spaces around), which is a long

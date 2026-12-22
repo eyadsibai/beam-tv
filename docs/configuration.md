@@ -136,6 +136,37 @@ An Android TV can use Google Cast instead of DLNA when `cast` contains its Cast 
 - Address overrides such as `LGTV_HOST`, `SAMSUNGTV_HOST`, `ANDROIDTV_HOST`, `CECTV_ADAPTER` and `CAST_HOST` are intended for individual commands. Existing permitted extension keys can be kept as strings in `[environment]`, including unknown plain settings and proxy variables with their exact (uppercase or lowercase) names. Saved address overrides apply regardless of the selected TV; the converter warns about them and lists preserved extension keys by name. Test and authorization variables and operating-system variables such as `HOME`, `PATH` and `XDG_*` belong in the process environment.
 - Pairing keys and library tokens remain in the private `keys/` directory next to the user config. Keep them out of dotfiles. Restart a running caster with `beam cast quit` to apply changed caster settings. After upgrading or moving the checkout, the caster notices its old service and restarts when safe.
 
+### Volume limits
+
+Volume limits are optional. Add these tables to `config.toml` for the named TVs or speakers you already set up. Use an IANA time zone such as `Europe/London`, or `UTC`.
+
+```toml
+[volume_limits]
+timezone = "Europe/London"
+
+[volume_limits.tv.living]
+quiet_hours = [
+  { from = "23:00", to = "07:00", max = 25 },
+  { from = "01:00", to = "06:00", max = 15 },
+]
+app_startup = { netflix = 20 }
+
+[volume_limits.speaker.soundbar]
+quiet_hours = [{ from = "23:00", to = "07:00", max = 20 }]
+```
+
+Use 24-hour `HH:MM` times and integer levels from 0 to 100. A window includes its start and excludes its end, can cross midnight, and must have distinct endpoints. When windows overlap, the lowest maximum applies. Times follow the named zone through daylight-saving changes.
+
+Limits apply to the output that receives the command. If `living` links to `soundbar`, then `beam vol` uses the soundbar's limits and `beam tv vol` uses the TV's. Aliases for the same output share the lowest applicable cap. MusicCast zones and HEOS players can have separate rules. An unresolved hostname with a configured limit is handled conservatively.
+
+An above-limit request receives an error naming the allowed level. Volume down and explicit mute remain available where the device can perform them safely. Some devices only support volume keys or toggled mute. Beam refuses increases it cannot safely bound and unmute when it cannot establish a safe current level.
+
+`app_startup` maps the app IDs from `beam apps --all` to startup levels. When an explicit `beam app` launch matches one, Beam first sets that level on the TV's linked speaker or the TV itself. If the level cannot be applied safely, the launch stops with an error. Listing apps and ordinary playback do not change the level.
+
+The rules also apply to Beam commands made by scenes, desktop remotes, web, MCP and MPRIS. While a Sonos quiet-hour rule is configured, unknown commands delegated to soco-cli are refused because they may change a group's volume outside Beam's checks. Native Sonos commands and proven read-only delegated commands such as `list_queue` and `group_volume` without arguments remain available.
+
+Beam does not change volume automatically when a quiet window begins or ends. The rules govern commands sent by Beam. A physical remote, the TV's own apps, or other software can change the level independently, including during a Beam command. Remove the volume tables to disable the feature.
+
 ### Discovery, debugging and proxies
 
 - Set `disabled = true` under `[discovery]` or run a command with `BEAM_NO_DISCOVERY=1` to disable discovery. This stops mDNS, searches by `beam discover` and undirected `beam setup`, and Wake-on-LAN broadcast beyond this computer. TVs and speakers explicitly addressed in settings or the process environment still work, as does directed setup against a loopback simulator. This setting is not a network sandbox and does not restrict explicitly addressed devices or external tools such as soco-cli. Tests set it by default and use [sealed networks](../CONTRIBUTING.md#tests) for discovery tests.

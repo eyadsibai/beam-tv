@@ -376,8 +376,10 @@ func (s *session) PacesKeys() {}
 
 // press sends one key, at least keyGap after the one before.
 func (s *session) press(ctx context.Context, code string) error {
-	_, err := s.sendKey(ctx, "Click", code)
-	return s.keyErr(err)
+	return s.policyKey(ctx, code, false, func() error {
+		_, err := s.sendKey(ctx, "Click", code)
+		return s.keyErr(err)
+	})
 }
 
 func (s *session) sendKey(ctx context.Context, cmd, code string) (*channel, error) {

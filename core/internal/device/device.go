@@ -311,6 +311,12 @@ type AppOpener interface {
 	OpenApp(ctx context.Context, words []string) error
 }
 
+// PreparedAppOpener calls prepare after resolving an explicit app, before
+// launching it. Its session may be nil when another transport opens the app.
+type PreparedAppOpener interface {
+	OpenAppPrepared(ctx context.Context, words []string, prepare func(context.Context, Session, App) error) error
+}
+
 // AppLaunchPreparer wakes a TV, if needed, before beam app looks up and launches an app.
 type AppLaunchPreparer interface {
 	PrepareAppLaunch(ctx context.Context, say func(string)) error

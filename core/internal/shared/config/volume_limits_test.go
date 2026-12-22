@@ -1,6 +1,7 @@
 package config
 
 import (
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -112,5 +113,45 @@ func TestVolumeLimitsOptional(t *testing.T) {
 	}
 	if _, ok := settings.VolumeLimits().Startup("den", "app"); ok {
 		t.Fatal("no rules should mean no startup level")
+	}
+}
+
+func TestVolumeLimitsFreshEncodingPreservesPolicy(t *testing.T) {
+	settings, err := parseTOML("config.toml", volumeLimitsExample)
+	if err != nil {
+		t.Fatal(err)
+	}
+	encoded, err := EncodeSettings(settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	copy, err := parseTOML("config.toml", encoded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := copy.VolumeLimits()
+	when := time.Date(2026, 1, 1, 6, 0, 0, 0, time.UTC)
+	if got, ok := p.Cap("tv", "den", when); !ok || got != 15 {
+		t.Fatalf("encoded cap=%d,%t", got, ok)
+	}
+	if got, ok := p.Startup("den", "app.id"); !ok || got != 20 {
+		t.Fatalf("encoded startup=%d,%t", got, ok)
+	}
+}
+
+func TestVolumeLimitsSettingsEditsPreserveRules(t *testing.T) {
+	tomlHome(t)
+	before := "default='den' # room\n[tv.den]\nkind='lg'\nhost='127.0.0.1'\n[tv.other]\nkind='lg'\nhost='127.0.0.2'\n# personal volume rules\n" + volumeLimitsExample
+	write(t, ConfigFile(), before)
+	if _, err := UseTV("other"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(ConfigFile())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := strings.Replace(before, "default='den'", "default='other'", 1)
+	if string(got) != want {
+		t.Fatal("changing the selected room changed volume limit text")
 	}
 }

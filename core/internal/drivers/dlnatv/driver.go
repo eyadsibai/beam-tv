@@ -99,11 +99,15 @@ func (s *session) SetVolume(ctx context.Context, ch device.VolumeChange) error {
 	if ch.Step != 0 {
 		return device.Unsupported("step its volume")
 	}
-	return toolErr(dlna.SetVolume(ctx, s.host, ch.To))
+	return s.audioTarget().ChangeVolume(ctx, ch, 1, s.policyVolume, func(change device.VolumeChange, _ int, _ bool) error {
+		return toolErr(dlna.SetVolume(ctx, s.host, change.To))
+	})
 }
 
 func (s *session) Mute(ctx context.Context, on bool) error {
-	return toolErr(dlna.SetMute(ctx, s.host, on))
+	return s.audioTarget().MuteVolume(ctx, on, s.policyVolume, func(_ int, _ bool) error {
+		return toolErr(dlna.SetMute(ctx, s.host, on))
+	})
 }
 
 // The rest a TV set up for casting only can't do: beam says so before asking (the dlna
@@ -125,4 +129,13 @@ func (s *session) Inputs(context.Context) ([]device.Input, error) {
 }
 func (s *session) SetInput(context.Context, device.Input) error {
 	return device.Unsupported("switch inputs")
+}
+
+func (s *session) audioTarget() device.AudioTarget {
+	return device.AudioTarget{Output: "tv", Info: device.Info{Kind: "dlna", Host: s.host}}
+}
+
+func (s *session) policyVolume(ctx context.Context) (device.Volume, error) {
+	vol, err := dlna.VolumeForPolicy(ctx, s.host)
+	return vol, toolErr(err)
 }

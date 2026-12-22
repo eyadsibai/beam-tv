@@ -181,6 +181,10 @@ func (d *Driver) ListApps(ctx context.Context, installed bool) ([]device.App, st
 // know a system or sideloaded one), and any other name is looked for among the installed
 // apps, with no remote connection at all.
 func (d *Driver) OpenApp(ctx context.Context, words []string) error {
+	return d.OpenAppPrepared(ctx, words, nil)
+}
+
+func (d *Driver) OpenAppPrepared(ctx context.Context, words []string, prepare func(context.Context, device.Session, device.App) error) error {
 	a, err := d.findApp(words)
 	if err != nil {
 		if !d.adb() {
@@ -197,6 +201,11 @@ func (d *Driver) OpenApp(ctx context.Context, words []string) error {
 		pkg, err := d.findInstalled(strings.Join(words, " "), installed)
 		if err != nil {
 			return err
+		}
+		if prepare != nil {
+			if err := prepare(ctx, nil, device.App{ID: pkg}); err != nil {
+				return err
+			}
 		}
 		return t.launch(ctx, pkg)
 	}
@@ -215,6 +224,11 @@ func (d *Driver) OpenApp(ctx context.Context, words []string) error {
 		return err
 	}
 	defer s.Close()
+	if prepare != nil {
+		if err := prepare(ctx, s, a); err != nil {
+			return err
+		}
+	}
 	return s.launch(ctx, a.ID, a.Name, fallback)
 }
 

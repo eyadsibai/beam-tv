@@ -499,6 +499,13 @@ func EncodeSettings(settings *Dict) (string, error) {
 		}
 		text = next
 	}
+	if p := settings.VolumeLimits(); p != nil {
+		encoded, err := toml.Marshal(map[string]any{"volume_limits": p.source})
+		if err != nil {
+			return "", err
+		}
+		text += "\n" + string(encoded)
+	}
 	if _, err := parseTOML("config.toml", text); err != nil {
 		return "", err
 	}

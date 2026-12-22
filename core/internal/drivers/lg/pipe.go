@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/eyadsibai/beam-tv/core/internal/device"
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/discover"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/term"
@@ -639,7 +640,16 @@ loop:
 		case onGrid && cmd == "enter":
 			// these apps search as you type
 		case cmd == "key" && rest != "":
-			err = sendPointer(func() error { return press(sock, strings.ToUpper(py.Strip(rest))) })
+			name := strings.ToUpper(py.Strip(rest))
+			audio := &session{tv: tv}
+			err = audio.policyKey(ctx, name, func() error {
+				if err := flushPointer(); err != nil {
+					return err
+				}
+				return flushSSAP()
+			}, func() error {
+				return sendPointer(func() error { return press(sock, name) })
+			})
 		case cmd == "move":
 			f := py.Fields(rest)
 			if len(f) < 2 {
@@ -681,6 +691,10 @@ loop:
 			if work := p.seekWork(rest); work != nil {
 				go work()
 			}
+		}
+		if errors.Is(err, device.ErrVolumePolicy) {
+			fmt.Fprintf(tv.stderr(), "lgtv pipe: key: %v\n", err)
+			continue
 		}
 		if err != nil {
 			lostTV, sendErr = true, err

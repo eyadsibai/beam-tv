@@ -11,6 +11,7 @@ import (
 type VolumeLimits struct {
 	zone    *time.Location
 	outputs map[string]map[string]volumeRules
+	source  map[string]any
 }
 
 type volumeRules struct {
@@ -124,7 +125,7 @@ func parseVolumeLimits(value any, order map[string]int) (*VolumeLimits, []string
 	if err != nil {
 		return nil, []string{"volume_limits", "timezone"}
 	}
-	policy := &VolumeLimits{zone: location, outputs: map[string]map[string]volumeRules{}}
+	policy := &VolumeLimits{zone: location, outputs: map[string]map[string]volumeRules{}, source: fields}
 	for _, output := range orderedKeys(fields, order, "volume_limits") {
 		if output == "timezone" {
 			continue
@@ -159,4 +160,22 @@ func parseVolumeLimits(value any, order map[string]int) (*VolumeLimits, []string
 		}
 	}
 	return policy, nil
+}
+
+// HasStartup reports whether an app has a startup rule on any configured name.
+func (p *VolumeLimits) HasStartup(app string) bool {
+	if p == nil {
+		return false
+	}
+	for _, rules := range p.outputs["tv"] {
+		if _, ok := rules.startup[app]; ok {
+			return true
+		}
+	}
+	return false
+}
+
+// HasQuietHours reports configured windows even when none are active now.
+func (p *VolumeLimits) HasQuietHours(output, name string) bool {
+	return p != nil && len(p.outputs[output][name].quiet) > 0
 }
