@@ -38,6 +38,10 @@ type Conn struct {
 	closed    bool
 }
 
+// RemoteAddr identifies the actual TCP peer of this WebSocket, including
+// when the dialled hostname was resolved to a different address.
+func (c *Conn) RemoteAddr() net.Addr { return c.conn.RemoteAddr() }
+
 // HandshakeError is a handshake the other end answered with something else than 101. Only
 // the status code is the other end's: its own reason is never kept, as it may repeat what
 // the request's link carried (a Samsung TV's token).

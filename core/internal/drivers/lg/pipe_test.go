@@ -52,7 +52,7 @@ func TestPipeALateReplyDoesntStopTheWatcher(t *testing.T) {
 	outR, outW := io.Pipe()
 	ended := make(chan error, 1)
 	go func() {
-		err := runPipe(context.Background(), tv, inR, outW)
+		err := runPipe(context.Background(), tv, inR, outW, false)
 		outW.Close()
 		ended <- err
 	}()
@@ -173,7 +173,7 @@ func pipeWithPointer(t *testing.T, pointer *wstest.Server) pointerPipe {
 	go func() {
 		defer close(done)
 		defer outW.Close()
-		ended <- runPipe(ctx, tv, inR, outW)
+		ended <- runPipe(ctx, tv, inR, outW, false)
 	}()
 	t.Cleanup(func() {
 		cancel()

@@ -1,4 +1,5 @@
 import Foundation
+import CoreFoundation
 
 struct YouTubeResult: Identifiable, Hashable {
     let id: String
@@ -6,13 +7,30 @@ struct YouTubeResult: Identifiable, Hashable {
     let channel: String
 }
 
+/// JSONSerialization bridges both numbers and booleans as NSNumber, so
+/// distinguish their actual types before applying the TV's audio event.
+struct TVPipeVolume {
+    let level: Double
+    let muted: Bool
+
+    init?(_ m: [String: Any]) {
+        guard let volume = m["volume"] as? NSNumber, CFGetTypeID(volume) != CFBooleanGetTypeID(),
+              let mute = m["muted"] as? NSNumber, CFGetTypeID(mute) == CFBooleanGetTypeID() else { return nil }
+        let number = volume.doubleValue
+        guard number.isFinite, (0...100).contains(number), number.rounded() == number else { return nil }
+        level = number
+        muted = mute.boolValue
+    }
+}
+
 /// The remote's connection to the TV: one `beam tv pipe` held open while the
 /// window is, so pointer moves don't start a process each. Lines in are keys,
-/// pointer moves and text; lines out say whether it's ready and what plays.
+/// pointer moves and text; lines out say whether it's ready, what plays and the TV's audio.
 @MainActor
 final class RemoteSession: ObservableObject {
     @Published var connected = false
     @Published var tvKeyboard = false
+    @Published private(set) var typingNeedsFreshStart = false
     /// Whether the TV acts on Info: the pipe's ready line says "info": false for one that has
     /// nothing for it (HDMI-CEC), and the key greys out
     @Published var tvInfo = true
@@ -38,6 +56,7 @@ final class RemoteSession: ObservableObject {
     /// The TV's kind (beam status's backend), from the view: whether it has a YouTube app
     var tvKind = ""
     weak var store: Store?
+    weak var menuStore: Store?
     private var pendingX: Double = 0
     private var pendingY: Double = 0
     private var flush: Timer?
@@ -48,40 +67,115 @@ final class RemoteSession: ObservableObject {
     private var wakeDecided = false
 
     private var targetTVID = ""
+    private var audioTarget: TVAudioTarget?
+    private var pipeTVID = ""
+    private var targetProtocol = false
+    private(set) var pipeReady = false
+    private var lastRebindTarget: TVAudioTarget?
     private var wakeOnOpen = true
     private func tvArgs(_ words: [String]) -> [String] { pinned(words, to: targetTVID) }
+    private func pipeArgs(_ words: [String]) -> [String] { pinned(words, to: pipeTVID) }
+
+    private var canSend: Bool {
+        !targetProtocol || (wanted && pipeReady && audioTarget != nil && store?.tvAudioTarget == audioTarget)
+    }
+
+    private func updateControlReadiness() {
+        connected = wanted && pipeReady && canSend
+        if connected { error = "" }
+        else if pipeReady && targetProtocol { error = "Can't verify the TV connection. Check the address." }
+    }
 
     func start() {
         wanted = true
         guard pipe == nil || !(pipe?.running ?? false) else { return }
+        if targetProtocol { discardLGInput() }
+        pipe?.stop()
+        flush?.invalidate()
+        connected = false
+        pipeReady = false
         targetTVID = store?.boundTVID ?? ""
+        audioTarget = nil
+        targetProtocol = store?.tvKind == "lg"
+        if targetProtocol && store?.pipeTargetSupported != true {
+            error = "Update beam to verify this LG remote connection."
+            return
+        }
+        pipeTVID = targetProtocol ? (store?.tvID ?? targetTVID) : targetTVID
         wakeOnOpen = store?.mayWakeOnPipeOpen ?? true
         let p = LineProcess(onLine: { [weak self] line in self?.take(line) },
                             onErrLine: { [weak self] line in self?.refused(line) },
                             onExit: { [weak self] code, reason in self?.ended(code, reason) })
         pipe = p
-        p.start("beam", tvArgs(["tv", "pipe"]), stdin: true)
+        var args = ["tv", "pipe"]
+        if targetProtocol {
+            args.append("--target")
+            if wakeOnOpen && !wakeDecided, let token = store?.wakeTarget, !token.isEmpty {
+                args += ["--wake-on-open", "--wake-target=" + token]
+            }
+        }
+        p.start("beam", pipeArgs(args), stdin: true)
+        guard p.running else { return }
         flush = Timer.scheduledTimer(withTimeInterval: 0.03, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.flushPointer() }
         }
     }
 
     func stop() {
+        if targetProtocol { discardLGInput() }
         wanted = false
         flush?.invalidate()
         flush = nil
         pipe?.stop()
         pipe = nil
+        pipeReady = false
+        audioTarget = nil
+        lastRebindTarget = nil
         wakeDecided = false
         search?.stop()
         connected = false
     }
 
+    /// The Store only publishes an endpoint sampled from a real status connection.
+    /// Replace the old pipe after a confirmed receiver change, without waking it
+    /// or replaying writes from the old connection.
+    func rebindAudio(to target: TVAudioTarget?) {
+        guard targetProtocol else { return }
+        updateControlReadiness()
+        if !canSend { discardLGInput() }
+        guard wanted, let target, let audioTarget else { return }
+        if target == audioTarget { lastRebindTarget = nil; return }
+        guard target != lastRebindTarget else { return }
+        lastRebindTarget = target
+        playingTitle = ""
+        pipe?.stop()
+        pipe = nil
+        wakeDecided = true
+        start()
+    }
+
+    private func discardLGInput() {
+        if tvKeyboard || !sentText.isEmpty { typingNeedsFreshStart = true }
+        sentText = ""
+        tvKeyboard = false
+        pendingX = 0
+        pendingY = 0
+    }
+
     private func take(_ line: String) {
         guard let m = JSON.object(line) else { return }
+        if targetProtocol, let target = m["target"] as? [String: Any],
+           target.str("id") == pipeTVID, !target.str("endpoint").isEmpty {
+            let connectedTarget = TVAudioTarget(id: target.str("id"), endpoint: target.str("endpoint"))
+            audioTarget = connectedTarget
+            if store?.tvAudioTarget != connectedTarget { store?.refresh(reconcile: true) }
+            else { lastRebindTarget = nil }
+            if menuStore !== store, menuStore?.speakerMode == false, menuStore?.tvID == connectedTarget.id,
+               menuStore?.tvAudioTarget != connectedTarget { menuStore?.refresh(reconcile: true) }
+        }
         if m["ready"] != nil {
-            connected = true
-            error = ""
+            pipeReady = true
+            updateControlReadiness()
             padKind = m.str("pad").isEmpty ? "pointer" : m.str("pad")
             tvInfo = (m["info"] as? Bool) != false
         }
@@ -89,12 +183,16 @@ final class RemoteSession: ObservableObject {
             wakeDecided = true
             // With Quick Start+ an off TV still answers; opening the remote wakes it. In
             // Screen Off the TV is on with its panel dark (#131): that stays as it is
-            if wakeOnOpen && power != "Active" && power != "Screen Off" {
-                Shell.fire("beam", tvArgs(["tv", "on"]))
+            if !targetProtocol && wakeOnOpen && power != "Active" && power != "Screen Off" {
+                Shell.fire("beam", pipeArgs(["tv", "on"]))
                 pipe?.write("wake")
             }
         }
         if let k = m["keyboard"] as? Bool { tvKeyboard = k }
+        if wanted && pipeReady, let target = audioTarget, let event = TVPipeVolume(m) {
+            store?.applyTVVolume(event, from: target)
+            if menuStore !== store { menuStore?.applyTVVolume(event, from: target) }
+        }
         if let playing = m["playing"] as? [String: Any] {
             var parts = [playing.str("title").isEmpty ? playing.str("app") : playing.str("title"), playing.str("channel")]
             // No length to draw a bar against (Android TV's media sessions don't say): where it is
@@ -124,18 +222,25 @@ final class RemoteSession: ObservableObject {
     }
 
     private func ended(_ code: Int32, _ reason: String) {
+        if targetProtocol { discardLGInput() }
         connected = false
+        pipeReady = false
+        audioTarget = nil
+        flush?.invalidate()
+        flush = nil
         tvInfo = true
         keyError = ""
         if code != 0 && wanted { error = reason.isEmpty ? "Lost the TV" : reason }
     }
 
     func send(_ line: String) {
+        guard canSend else { return }
         store?.newAction()
         pipe?.write(line)
     }
 
     func key(_ name: String) {
+        guard canSend else { return }
         light(name)
         send("key \(name)")
     }
@@ -148,6 +253,7 @@ final class RemoteSession: ObservableObject {
     }
 
     func playPause() {
+        guard canSend else { return }
         key(paused ? "PLAY" : "PAUSE")
         light("PLAYPAUSE")
         paused.toggle()
@@ -157,12 +263,14 @@ final class RemoteSession: ObservableObject {
 
     /// Slow drags move about 1:1 for small targets; fast flicks cross the screen.
     func move(dx: Double, dy: Double, pxPerMs: Double) {
+        guard canSend else { return }
         let gain = speed * (0.9 + 2.4 * min(pxPerMs, 1.5))
         pendingX += dx * gain
         pendingY += dy * gain
     }
 
     private func flushPointer() {
+        guard canSend else { pendingX = 0; pendingY = 0; return }
         let dx = pendingX.rounded(.towardZero), dy = pendingY.rounded(.towardZero)
         if dx != 0 || dy != 0 {
             pipe?.write("move \(Int(dx)) \(Int(dy))")
@@ -183,6 +291,12 @@ final class RemoteSession: ObservableObject {
 
     /// The text box types on the TV as it changes: deletions, then what was added.
     func syncText(_ text: String) {
+        guard !typingNeedsFreshStart else { return }
+        guard canSend else {
+            if !text.isEmpty || !sentText.isEmpty { typingNeedsFreshStart = true }
+            sentText = ""
+            return
+        }
         let common = zip(sentText, text).prefix { $0 == $1 }.count
         let removed = sentText.count - common
         let added = String(text.dropFirst(common))
@@ -191,7 +305,7 @@ final class RemoteSession: ObservableObject {
         sentText = text
     }
 
-    func resetText() { sentText = "" }
+    func resetText() { sentText = ""; typingNeedsFreshStart = false }
 
     // MARK: YouTube
 
