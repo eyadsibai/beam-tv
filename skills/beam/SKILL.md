@@ -18,7 +18,11 @@ beam tvs --json        # [{"name", "kind", "host", "mac", "speaker" or "sonos", 
 beam speakers --json   # [{"name", "kind", "host"}]: the speakers; kind sonos, heos or musiccast
 beam scenes            # the user's scenes, one name per line
 beam status            # power, app on screen, volume (and the linked speaker's)
+beam explain --json bedroom vol 20 # offline route and capability plan, without acting
+beam cast --plan --json movie.mp4 --to living,bedroom # local media plan, no device contact
 ```
+
+Put `--plan` immediately after `cast`, including when using a TV selector. A misplaced flag is refused before dispatch. Queue controls reject it. If a TV and a scene have the same name, put `-t TV` before `explain` or `cast --plan`.
 
 After waking an LG TV, allow time for casting and audio readiness. Beam retries explicit audio error 19 for up to 15 seconds within the first minute after a wake request.
 
@@ -28,6 +32,7 @@ Use `beam version` to identify the installed build when reporting a bug. When a 
 
 - Commands go to the TV marked `"current": true`. To aim one command at another TV, put its name first (`beam NAME off`) or `-t NAME` before the command (`beam -t bedroom off`); a unique prefix of the name works. A command word always wins over a TV named like it; reach such a TV with `-t`. `-s NAME` picks a speaker the same way. A TV's linked speaker is its `speaker` (or, written the older way, `sonos`) field.
 - If the user names a TV or speaker that isn't in the list, ask; don't guess.
+- With an LG Remote connected on macOS, changes from the TV's own remote update the Remote and the menu panel showing that same TV. Linked or independently selected speakers keep their own audio controls.
 - A speaker-only setup is complete: use `beam -s NAME vol N`, `beam -s NAME mute` and `beam -s NAME unmute` without a TV. `beam status --json` reports the selected speaker, all configured speakers and `speaker.can_play_pause` for native transport support. When neither a TV nor LGTV_HOST is set, unqualified volume and mute control the first configured speaker. The Omarchy panel disables TV controls when `tvs` is empty and `tv.reachable` is false. Use `-s =NAME` and `-t =NAME` when retaining an exact configured selection between commands.
 - Address overrides beat `-t`: if `CAST_HOST`, `LGTV_HOST`, `SAMSUNGTV_HOST`, `ANDROIDTV_HOST` or `CECTV_ADAPTER` is set (in the environment or under `[environment]` in `~/.config/beam/config.toml`), commands for that kind of TV, and casting for `CAST_HOST`, go to that address, whichever TV is current and whatever `-t` says. Check for them once before you act, and if one points away from the TV the user means, tell them rather than reach the wrong TV.
 - If Beam reports that it no longer reads the former config (exit 78), tell the user to run `beam settings migrate` or `beam settings migrate --print` for managed settings. Do not edit their configuration without their direction. The converter will be removed in a later release.
@@ -78,6 +83,7 @@ If live typing in the Omarchy remote is paused after a disconnect, have the user
 ## What each kind of TV can do
 
 - **LG** (`kind: lg`): everything above, plus `beam notify "text"` (a toast on the TV), `screen off|on` (blank the panel, keep the sound; `beam status --json` then says `"on": true, "screen_off": true`, and `beam tv on` turns the screen back on), `shot FILE` (screenshot to a PNG), `open URL` (the TV browser), `youtube search --on-tv` (YouTube's results on the TV's screen).
+  For notifications from an agent, use `printf '%s\n' "Your attention is needed" | beam -t living notify --stdin`, replacing living with the exact configured LG TV name. Use one non-blank line of up to 160 Unicode characters, without control characters or bidi embeddings, overrides or isolates, containing no secrets or file contents. Beam uses the exact saved address of a paired TV, without waking, pairing, discovering or retrying. A reported off screen is refused. A TV whose power state is unknown may still receive the message. Treat exit 1 as failure and exit 2 as an unsupported TV or invalid target. Do not retry on another TV.
 - **Samsung** (`samsung`): no `notify`, `close`, `type`, `gridtype`, `shot`, `peek` or `pipe` (they say `beam: the <tv> (samsung) can't ...`, exit 2), no `beam tv screen` (the same line), and no `youtube search --on-tv` (which says so in its own words).
 - **Android TV / Google TV** (`androidtv`): no `notify` or `screen`; also `next` and `prev`; `app` also takes a package name or a link. With the TV's network debugging set up (`"adb": "1"` in `beam tvs --json`, corresponding to `adb = true` in its TOML table) it also has `shot FILE`, `apps` listing the apps on the TV's home screen (`app` then opens any of them by name), `playing --json`, `seek`, `close APP` and `type --adb`. Without it, plain `beam tv apps` still works and lists the apps Beam knows by name (Netflix, YouTube, ...), but `apps --json`, `shot`, `playing`, `seek`, `close` and `type --adb` say they need network debugging: tell the user it's optional and set up with `beam tv adb setup` (they run that: it needs someone at the TV).
 - **Chromecast / Nest display** (`chromecast`): casting, volume, mute, `youtube`, and `play`, `pause`, `stop` for whatever plays on it; no power, apps, keys or typing. `beam tv on` only checks that it answers (casting turns its TV on).

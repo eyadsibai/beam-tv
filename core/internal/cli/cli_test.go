@@ -444,7 +444,7 @@ func (l lateTV) SearchYouTube(context.Context, string, func(string)) (string, er
 // running beam stops.
 func TestCtrlCAsACommandEnds(t *testing.T) {
 	for name, run := range map[string]func(c *command) int{
-		"pipe":   func(c *command) int { return c.pipe(context.Background()) },
+		"pipe":   func(c *command) int { return c.pipe(context.Background(), nil) },
 		"remote": func(c *command) int { return c.remote(context.Background()) },
 		"search": func(c *command) int { return c.searchOnTV(context.Background(), "rain") },
 		// any command for a TV over HDMI-CEC, which catches them for all it does

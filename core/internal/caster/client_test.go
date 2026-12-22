@@ -540,6 +540,14 @@ func TestStopSaysWhatItCantReach(t *testing.T) {
 	if err != nil || parseErr != nil || port <= 0 {
 		t.Fatalf("it didn't start: %q (%v, %v)", line, err, parseErr)
 	}
+	// Another program, this one, has the same port at another address: the service listens at
+	// one only. It's the older process, so it's the first that's found.
+	other, err := net.Listen("tcp6", net.JoinHostPort("::1", strconv.Itoa(port)))
+	if err != nil {
+		t.Log("no other program on the port: ", err)
+	} else {
+		defer other.Close()
+	}
 	h.env = append(h.env, "DLNA_PORT="+strconv.Itoa(port))
 	h.ok(fmt.Sprintf("cast: can't reach the background service that's running (process %d), so it goes on as it is\nexit 1", cmd.Process.Pid), "stop")
 }

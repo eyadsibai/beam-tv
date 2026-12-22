@@ -15,7 +15,7 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 )
 
-// The TV's apps, inputs, keys and messages: beam app, close, input, key and notify. Each
+// The TV's apps, inputs and keys: beam app, close, input and key. Each
 // connects first and checks its arguments after, as lgtv did, so a TV that's off says
 // so before a missing argument does.
 
@@ -521,26 +521,6 @@ func (c *command) holdKey(ctx context.Context, args []string) int {
 	}
 	if err != nil {
 		return c.gone("key", err)
-	}
-	return 0
-}
-
-// notify is beam notify <message>: show a message on the TV.
-func (c *command) notify(ctx context.Context, args []string) int {
-	s, code := c.connect(ctx, c.stderr)
-	if code != 0 {
-		return code
-	}
-	defer s.Close()
-	n, ok := s.(device.Notifier)
-	if !ok { // whatever it was given
-		return c.cantDo("show a message")
-	}
-	if len(args) == 0 {
-		return c.usage(c.voice().usage("notify"))
-	}
-	if err := n.Notify(ctx, strings.Join(args, " ")); err != nil {
-		return c.gone("notify", err)
 	}
 	return 0
 }

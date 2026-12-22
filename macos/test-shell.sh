@@ -26,3 +26,6 @@ for ((attempt = 1; attempt <= repetitions; attempt++)); do
     printf 'ShellTests run %d/%d\n' "$attempt" "$repetitions"
     "$out/shelltests"
 done
+
+# The native Swift remote receives volume/mute updates from a sealed LG simulator.
+BEAM_MAC_SWIFT_VOLUME=1 BEAM_CONTRACT_STRICT=1 go -C ../core test -count=1 -run '^TestMacPipeVolumeSimulator$' -v ./internal/contract/frontend
