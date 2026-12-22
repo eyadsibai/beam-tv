@@ -265,26 +265,26 @@ LG, Samsung and Android TVs don't say whether an app is playing or paused, so fo
 
 ### From Jellyfin or Plex
 
-Beam casts from a Jellyfin or Plex server as well as from your own files. Set the server up once. Set the shell variable `JELLYFIN_URL` to your Jellyfin server's URL, including its port, and choose one of these sign-in methods:
+Beam casts from a Jellyfin or Plex server as well as from your own files. Set the server up once, replacing `<server>` with your server's address and adjusting the scheme or port if needed. For Jellyfin, choose one of these sign-in methods:
 
 ```sh
-beam library add jellyfin "$JELLYFIN_URL"   # asks for your user and password
+beam library add jellyfin http://<server>:8096   # asks for your user and password
 ```
 
 Or, if you use a Jellyfin API key (Dashboard > API Keys):
 
 ```sh
-beam library add jellyfin "$JELLYFIN_URL" --api-key
+beam library add jellyfin http://<server>:8096 --api-key
 ```
 
-For Plex, set `PLEX_URL` to your Plex server's URL and run:
+For Plex, run:
 
 ```sh
-beam library add plex "$PLEX_URL"   # asks for a Plex token
+beam library add plex http://<server>:32400   # asks for a Plex token
 ```
 
 - **Jellyfin**: the password is typed without echo, sent to the server only, and never saved. Beam keeps the token the server hands back. Each password sign-in has its own device identity, so adding another library keeps your earlier sign-ins working. With `--api-key`, add `--user NAME` to see that user's resume points.
-- **Plex**: Beam needs a Plex token. In Plex Web, open any movie, pick *Get Info* from its `...` menu, then *View XML*: the address that opens ends in `X-Plex-Token=...`, and that's the token ([Plex's own guide](https://support.plex.tv/articles/204059436-finding-an-authentication-token-x-plex-token/)). Plex calls a token found this way temporary: if the library stops answering (*refused Beam's sign-in*), run `beam library add plex URL` again with a fresh one. To revoke it, sign the device out under *Authorized Devices* on plex.tv.
+- **Plex**: Beam needs a Plex token. In Plex Web, open any movie, pick *Get Info* from its `...` menu, then *View XML*: the address that opens ends in `X-Plex-Token=...`, and that's the token ([Plex's own guide](https://support.plex.tv/articles/204059436-finding-an-authentication-token-x-plex-token/)). Plex calls a token found this way temporary: if the library stops answering (*refused Beam's sign-in*), run `beam library add plex http://<server>:32400` again with a fresh one. To revoke it, sign the device out under *Authorized Devices* on plex.tv.
 - `--name NAME` names the library (it defaults to `jellyfin` or `plex`), so you can add more than one. `beam library list` shows them, `beam library remove NAME` forgets one and its token. Beam tries to end a password sign-in when no other library uses that token. Replacing a library does the same once its new sign-in has been saved. Beam says so if it cannot sign the old session out. API keys stay yours to revoke.
 
 Then:
@@ -294,16 +294,16 @@ beam library search arrival        # movies and episodes; a show brings its epis
 beam library recent                # what was added last
 ```
 
-Copy a complete ID from the first column, including the library name, into the shell variable `ITEM_ID`:
+Copy the whole ID from the first column, including the library name, to replace `<id>`:
 
 ```sh
-beam cast --library "$ITEM_ID"
+beam cast --library <id>
 ```
 
-To play an episode and the rest of its season, put that episode's complete ID in `EPISODE_ID`:
+To play an episode and the rest of its season, replace `<id>` with that episode's whole ID:
 
 ```sh
-beam cast --folder --library "$EPISODE_ID"
+beam cast --folder --library <id>
 ```
 
 `--json` gives each item's `id`, `src` (what `beam cast` and `cast play` take: `library:<name>:<id>`), `title`, `year`, `show`, `season`, `episode`, `duration`, `position` (where you stopped), `subtitles`, `thumb` (a thumbnail Beam saved in `~/.cache/beam/thumbs`), `added` (when it was added to the server, in Unix seconds) and `stream` (the server's direct-play address, without the token). A query that starts with `-` goes after `--`: `beam library search -- -30-`. With `--stdin`, the query is the first line of stdin instead, kept out of the process list (the Linux caster and the Mac app search that way).
