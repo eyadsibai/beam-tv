@@ -44,7 +44,7 @@ func (s *startupTV) Launch(ctx context.Context, _ device.App, _ device.Params) e
 	}
 	canceled, cancel := context.WithCancel(context.Background())
 	cancel()
-	unlock, err := config.LockState(canceled, "volume-policy.lock")
+	unlock, err := config.LockState(canceled, s.AudioDestination().PolicyLockNames(ctx)[0])
 	if err == nil {
 		unlock()
 		s.t.Error("other process could change the output between startup volume and launch")

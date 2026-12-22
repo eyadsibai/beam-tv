@@ -163,6 +163,16 @@ func (d *Doctor) checkConfig(r *Report) house {
 				"set kind, host and a port from 1 to 65535 in [speaker."+name+"] in "+conf)
 		}
 	}
+	unknown := h.settings.UnknownVolumeTargets()
+	for _, kind := range []struct{ key, label, command string }{
+		{"speaker", "speaker", "beam speakers"},
+		{"tv", "TV", "beam tvs"},
+	} {
+		for _, name := range unknown[kind.key] {
+			r.add("config", Warn, "volume limits", fmt.Sprintf("[volume_limits.%s.%s] names an unknown %s; this limit is not applied", kind.key, name, kind.label), "use a name from "+kind.command)
+		}
+	}
+
 	d.checkScenes(r)
 	checkKeys(r)
 	return h

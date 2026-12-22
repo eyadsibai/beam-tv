@@ -3,8 +3,14 @@
 package speakers
 
 import (
+	"fmt"
 	"os"
+	"path/filepath"
+	"syscall"
 	"testing"
+	"time"
+
+	"github.com/eyadsibai/beam-tv/core/internal/device"
 )
 
 const speakerCaps = `
@@ -162,8 +168,16 @@ app_startup={netflix=20}
 func TestVolumePolicySpeakerLockUnavailable(t *testing.T) {
 	h := newHome(t)
 	h.configured("arc", h.speakerLines(), speakerCaps)
-	if err := os.MkdirAll(h.Path("state/beam/volume-policy.lock"), 0700); err != nil {
-		t.Fatal(err)
+	for _, target := range []device.AudioTarget{
+		{Output: "speaker", Info: device.Info{Kind: "sonos", Host: loopback}},
+		{Output: "speaker", Info: device.Info{Kind: "heos", Host: loopback}, Channel: pid},
+		{Output: "speaker", Info: device.Info{Kind: "musiccast", Host: loopback}, Channel: "main"},
+	} {
+		for _, name := range target.PolicyLockNames(t.Context()) {
+			if err := os.MkdirAll(h.Path("state/beam", name), 0700); err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
 	for _, speaker := range []string{"arc", "den", "study"} {
 		if speaker == "study" {
@@ -180,4 +194,68 @@ func TestVolumePolicySpeakerLockUnavailable(t *testing.T) {
 		t.Fatalf("safe speaker writes missing or unsafe writes reached speaker: sonos=%d/%t HEOS=%d/%t MusicCast=%+v", h.sonosVolume(), h.sonos.State().Muted, heosLevel, heosMuted, h.zone("main"))
 	}
 	h.tvUntouched()
+}
+
+func TestVolumePolicySlowTVDoesNotHoldSpeaker(t *testing.T) {
+	h := newHome(t)
+	from := time.Now().UTC().Add(12 * time.Hour)
+	h.configured("arc", h.speakerLines(), fmt.Sprintf(`
+[volume_limits]
+timezone="UTC"
+[volume_limits.tv.living]
+quiet_hours=[{from=%q,to=%q,max=25}]
+`, from.Format("15:04"), from.Add(time.Hour).Format("15:04")))
+	h.tv.Set(to{"unanswered": []string{"ssap://audio/setVolume"}})
+	slow := h.Start("tv", "vol", "10")
+	h.Within(10*time.Second, "LG command holds its audio lock", func() bool {
+		paths, _ := filepath.Glob(h.Path("state/beam/volume-policy*.lock"))
+		for _, path := range paths {
+			f, err := os.OpenFile(path, os.O_RDWR, 0600)
+			if err != nil {
+				continue
+			}
+			err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+			f.Close()
+			if err == syscall.EWOULDBLOCK {
+				return true
+			}
+		}
+		return slow.Ended()
+	})
+	if slow.Ended() {
+		t.Fatalf("LG command finished before test: %+v", slow.Wait())
+	}
+	// Outside the quiet window, a different output can still raise and
+	// mute. Direct mute must not need a timeout/fallback behind the TV.
+	h.Beam("-s", "arc", "vol", "40").Want(0, "", "")
+	h.Beam("-s", "arc", "mute").Want(0, "", "")
+	if h.sonosVolume() != 40 || !h.sonos.State().Muted {
+		t.Fatalf("unrelated speaker blocked: %d/%t", h.sonosVolume(), h.sonos.State().Muted)
+	}
+	if slow.Ended() {
+		t.Error("slow LG command ended before speaker writes")
+	}
+	slow.Signal(syscall.SIGTERM)
+	slow.Wait()
+}
+
+func TestVolumePolicyStartupHoldsOnlyLinkedOutput(t *testing.T) {
+	h := newHome(t)
+	h.configured("arc", h.speakerLines(), speakerCaps, `
+[volume_limits.tv.living]
+app_startup={netflix=20}
+`)
+	h.tv.Set(to{"unanswered": []string{"ssap://system.launcher/launch"}})
+	p := h.Start("app", "netflix")
+	h.Until("startup volume sent before slow launch", func() bool { return h.sonosVolume() == 20 || p.Ended() })
+	if p.Ended() {
+		t.Fatalf("app ended early: %+v", p.Wait())
+	}
+	h.Beam("-s", "arc", "vol", "25").WantMatch(1, "^$", ".*volume policy lock.*\n")
+	h.Beam("tv", "vol", "15").Want(0, "", "")
+	if h.sonosVolume() != 20 || tvState(h).Volume != 15 {
+		t.Fatalf("startup lock affected wrong output: %d / %d", h.sonosVolume(), tvState(h).Volume)
+	}
+	p.Signal(syscall.SIGTERM)
+	p.Wait()
 }

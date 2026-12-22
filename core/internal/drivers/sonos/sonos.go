@@ -72,6 +72,10 @@ func (s *Speaker) Volume(ctx context.Context) (device.Volume, error) {
 	return device.Volume{Level: n, Known: true}, nil
 }
 
+func (s *Speaker) AudioOutput(context.Context) (device.AudioTarget, device.Speaker, error) {
+	return s.audioTarget(), s, nil
+}
+
 func (s *Speaker) audioTarget() device.AudioTarget {
 	return device.AudioTarget{Output: "speaker", Info: s.info}
 }

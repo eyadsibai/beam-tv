@@ -3,6 +3,7 @@ package lg
 import (
 	"context"
 	"errors"
+	"net"
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
@@ -10,9 +11,12 @@ import (
 )
 
 func (s *session) AudioDestination() device.AudioTarget {
+	host, _, _ := net.SplitHostPort(s.ConnectedEndpoint())
 	return device.AudioTarget{
+		LockHost:      host,
 		Output:        "tv",
 		Info:          device.Info{Kind: "lg", Name: s.tv.conf.name, Host: s.tv.host},
+		Settings:      &s.tv.audioSettings,
 		ConfirmedName: s.tv.conf.name != "" && s.tv.conf.mac != "" && override() == "" && s.tv.conf.host != s.tv.host,
 	}
 }
@@ -82,13 +86,20 @@ func (s *session) policyKey(ctx context.Context, name string, flush func() error
 			return s.volumeState(ctx, 15*time.Second)
 		}, func(on, explicit bool) error {
 			if explicit {
+				// Record the authorized direction. Preserve a distinct
+				// token for a reserved key request, so immediate mute
+				// admission is still recognizable after sequence repair.
+				action := "unmute"
+				if on {
+					action = "mute"
+				}
 				if want == "" {
 					want = s.muteIntentFile()
-					n = config.Want(want, "toggle")
+					n = config.Want(want, action)
 				} else {
 					var admitted bool
 					var err error
-					n, admitted, err = admitMute(want, "toggle", reservation, limited && !on)
+					n, admitted, err = admitMute(want, "toggle-"+action, reservation, limited && !on)
 					if err != nil {
 						return err
 					}

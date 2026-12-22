@@ -1463,3 +1463,31 @@ timezone="UTC"
 		t.Errorf("sent %v: later keys crossed the new cap", keys)
 	}
 }
+
+func TestVolumePolicyMuteRefusesAStaleReportWhenLimitsAppear(t *testing.T) {
+	sim, d := aTV(t, nil)
+	if err := os.MkdirAll(config.ConfigDir(), 0700); err != nil {
+		t.Fatal(err)
+	}
+	set(t, sim, map[string]any{"clear": true, "volume": 25, "muted": false})
+	s := open(t, d)
+	defer s.Close()
+	v, err := s.Volume(bg)
+	if err != nil || !v.Known || v.Muted {
+		t.Fatalf("initial volume: %+v %v", v, err)
+	}
+	// The route selected the existing connection before the limit was
+	// configured. Its report is now stale; a toggle would unmute the TV.
+	set(t, sim, map[string]any{"volume": nil, "muted": true})
+	settings := fmt.Sprintf("[tv.living]\nkind=\"androidtv\"\nhost=%q\n[volume_limits]\ntimezone=\"UTC\"\n[volume_limits.tv.living]\nquiet_hours=[{from=\"00:00\",to=\"12:00\",max=20},{from=\"12:00\",to=\"00:00\",max=20}]\n", sim.Host())
+	if err := os.WriteFile(config.ConfigFile(), []byte(settings), 0600); err != nil {
+		t.Fatal(err)
+	}
+	err = s.mute(bg, true, 0, false, false)
+	if err == nil {
+		eventually(t, "the unsafe mute toggle", func() bool { return len(pressed(sim)) > 0 })
+	}
+	if !errors.Is(err, device.ErrVolumePolicy) || !sim.State().Muted || len(pressed(sim)) != 0 {
+		t.Errorf("stale policy decision allowed a toggle: %v, muted=%t keys=%v", err, sim.State().Muted, pressed(sim))
+	}
+}

@@ -158,8 +158,7 @@ func Want(name, what string) int64 {
 	if err != nil || writeWant(f, n, what) != nil {
 		return 0
 	}
-	old, pid := wanted(data)
-	forgetSettled(name, old, pid)
+	pruneSettled(name)
 	return n
 }
 
@@ -285,7 +284,7 @@ func AdmitWant(name, what string, r WantReservation, protectMute bool) (int64, b
 	if f == nil || writeWant(f, r.sequence, what) != nil {
 		return 0, true, nil
 	}
-	forgetSettled(name, last, pid)
+	pruneSettled(name)
 	return r.sequence, true, nil
 }
 
@@ -314,19 +313,33 @@ func CheckAskedSince(name string, n int64, protectMute bool) (bool, error) {
 // intent file. An empty marker for the exact sequence and owner PID is
 // published atomically, without waiting on that lock. A subsequent admitted
 // request removes the marker for the accepted intent it replaces.
+func settledDir(name string) string { return filepath.Join(StateDir(), name+".sent") }
+
 func settledPath(name string, n, pid int64) string {
-	return filepath.Join(StateDir(), fmt.Sprintf("%s.sent.%d.%d", name, n, pid))
+	return filepath.Join(settledDir(name), fmt.Sprintf("%d.%d", n, pid))
 }
 
 func hasSettled(name string, n, pid int64) bool {
 	if n <= 0 || pid <= 0 {
 		return false
 	}
+	dir, err := os.Lstat(settledDir(name))
+	if err != nil || !dir.IsDir() {
+		return false
+	}
 	st, err := os.Lstat(settledPath(name, n, pid))
-	return err == nil && st.Mode().IsRegular()
+	return err == nil && st.Mode().IsRegular() && st.Size() == 0
 }
 
 func recordSettled(name string, n, pid int64) {
+	dir := settledDir(name)
+	if err := os.Mkdir(dir, 0o700); err != nil && !errors.Is(err, os.ErrExist) {
+		return
+	}
+	info, err := os.Lstat(dir)
+	if err != nil || !info.IsDir() {
+		return
+	}
 	f, err := openRegular(settledPath(name, n, pid), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err == nil {
 		f.Close()
@@ -336,14 +349,43 @@ func recordSettled(name string, n, pid int64) {
 func forgetSettled(name string, n, pid int64) {
 	if hasSettled(name, n, pid) {
 		_ = os.Remove(settledPath(name, n, pid))
+		_ = os.Remove(settledDir(name)) // only if empty
 	}
+}
+
+// An older command may finish after another intent has already replaced
+// it. Prune obsolete empty completion markers after admitting a new
+// request, not just the marker of the immediately preceding intent.
+// The per-output directory is exceptional state; touch at most 64
+// entries and never delete a foreign path or nonregular marker.
+func pruneSettled(name string) {
+	dir := settledDir(name)
+	f, err := os.OpenFile(dir, os.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return
+	}
+	entries, _ := f.ReadDir(64)
+	f.Close()
+	for _, entry := range entries {
+		a, b, ok := strings.Cut(entry.Name(), ".")
+		if !ok {
+			continue
+		}
+		n, nErr := strconv.ParseInt(a, 10, 64)
+		pid, pidErr := strconv.ParseInt(b, 10, 64)
+		if nErr != nil || pidErr != nil || n <= 0 || pid <= 0 || entry.Name() != fmt.Sprintf("%d.%d", n, pid) {
+			continue
+		}
+		forgetSettled(name, n, pid)
+	}
+	_ = os.Remove(dir)
 }
 
 // A killed, never-completed request normally does not supersede another.
 // For an older guarded unmute/toggle, an admitted explicit mute whose
 // completion could not be recorded must be treated conservatively.
 func countsAsAdmitted(name string, n, pid int64, what string, protectMute bool) bool {
-	return pid == 0 || alive(pid) || hasSettled(name, n, pid) || protectMute && what == "mute"
+	return pid == 0 || alive(pid) || hasSettled(name, n, pid) || protectMute && (what == "mute" || what == "toggle-mute" || what == "toggle")
 }
 
 // Settled marks request n, when it's still the last one asked, as sent: its pid goes (0),

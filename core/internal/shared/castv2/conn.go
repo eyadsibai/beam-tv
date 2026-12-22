@@ -487,6 +487,14 @@ func (c *Conn) closedErr() error {
 
 // Close says goodbye on each virtual connection (CLOSE, as pychromecast does) and closes
 // the connection.
+// RemoteAddr identifies the device this Cast connection reached.
+func (c *Conn) RemoteAddr() net.Addr {
+	if c.tls == nil {
+		return nil
+	}
+	return c.tls.RemoteAddr()
+}
+
 func (c *Conn) Close() error {
 	select {
 	case <-c.done:

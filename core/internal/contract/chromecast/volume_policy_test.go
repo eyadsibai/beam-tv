@@ -5,6 +5,8 @@ package chromecast
 import (
 	"os"
 	"testing"
+
+	"github.com/eyadsibai/beam-tv/core/internal/device"
 )
 
 func TestVolumePolicyChromecast(t *testing.T) {
@@ -33,7 +35,7 @@ timezone="UTC"
 [volume_limits.tv.kitchen]
 quiet_hours=[{from="00:00",to="12:00",max=25},{from="12:00",to="00:00",max=25}]
 `)
-	if err := os.MkdirAll(h.Path("state/beam/volume-policy.lock"), 0700); err != nil {
+	if err := os.MkdirAll(h.Path("state/beam", (device.AudioTarget{Output: "tv", Info: device.Info{Kind: "chromecast", Host: h.sim.Host()}}).PolicyLockNames(t.Context())[0]), 0700); err != nil {
 		t.Fatal(err)
 	}
 	h.Beam("mute").Want(0, "", "")

@@ -2,6 +2,7 @@ package cec
 
 import (
 	"context"
+	"strconv"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
 )
@@ -10,7 +11,8 @@ func (s *session) audioTarget() device.AudioTarget {
 	info := s.d.info
 	// All audio callers have opened and validated the adapter already.
 	info.Host, _ = s.d.adapter()
-	return device.AudioTarget{Output: "tv", Info: info}
+	address, _ := s.d.tvAddress()
+	return device.AudioTarget{Output: "tv", Info: info, Channel: strconv.Itoa(address)}
 }
 
 func (s *session) policyPress(ctx context.Context, name string) error {

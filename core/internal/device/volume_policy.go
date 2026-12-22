@@ -2,11 +2,16 @@ package device
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"net/netip"
 	"os"
+	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
+	"syscall"
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
@@ -19,24 +24,142 @@ import (
 type AudioTarget struct {
 	Output string // tv or speaker
 	Info
-	Channel string // a MusicCast zone or a HEOS player ID
+	Channel string // MusicCast zone, HEOS player ID or CEC logical address
+	// LockHost is the connected endpoint, when a transport already knows
+	// the actual address it reached. Host remains the configured identity.
+	LockHost string
 	// ConfirmedName is set only when the driver verified that a rediscovered
 	// address belongs to its configured named TV.
 	ConfirmedName bool
+	// Settings belongs to the existing remote connection when one
+	// exists. A transient malformed config must not discard its rules.
+	Settings *AudioPolicySettings
+}
+
+// AudioPolicySettings keeps the last valid immutable settings snapshot for
+// a live connection. Always try the current file, so a completed edit is
+// effective without reconnecting. A failed read cannot erase an active cap.
+type AudioPolicySettings struct {
+	mu   sync.Mutex
+	last *config.Dict
+}
+
+// Prime takes the initial snapshot while the connection is established.
+// On failure the first volume command can refresh or refuse safely.
+func (settings *AudioPolicySettings) Prime() {
+	_, _ = settings.snapshot()
+}
+
+func (settings *AudioPolicySettings) snapshot() (*config.Dict, error) {
+	if settings == nil {
+		return config.Settings()
+	}
+	settings.mu.Lock()
+	defer settings.mu.Unlock()
+	current, err := config.Settings()
+	if err == nil {
+		settings.last = current
+		return current, nil
+	}
+	if settings.last != nil {
+		return settings.last, nil
+	}
+	return nil, Wrap(ErrCantDo, "volume settings unavailable; fix config.toml", errors.Join(ErrVolumePolicy, err))
+}
+
+func (target AudioTarget) SettingsSnapshot() (*config.Dict, error) {
+	return target.Settings.snapshot()
 }
 
 func canonicalAudioHost(host string) string {
 	host = strings.TrimSuffix(strings.ToLower(strings.Trim(host, "[]")), ".")
-	if ip, err := netip.ParseAddr(host); err == nil {
+	if ip, ok := netdial.Literal(host); ok {
 		return ip.Unmap().String()
 	}
 	return host
 }
 
-// A single advisory lock for enabled volume policies also covers aliases
-// that resolve to the same device, including addresses learned in another
-// process and multi-protocol TVs. No-rules homes take no audio lock.
-const volumePolicyLock = "volume-policy.lock"
+// PolicyLockNames identifies the physical output after routing. Hostname
+// candidates are all locked in sorted order so an overlapping alias cannot
+// race a write. Known connected endpoints need only their actual address.
+func (target AudioTarget) PolicyLockNames(ctx context.Context) []string {
+	names, _ := target.policyLockNames(ctx)
+	return names
+}
+
+func (target AudioTarget) policyLockNames(ctx context.Context) ([]string, bool) {
+	var identities []string
+	known := true
+	switch target.Kind {
+	case "heos":
+		id, ok := textfmt.Int(target.Channel)
+		if ok {
+			identities = []string{"speaker/heos/" + id.String()}
+		} else {
+			identities = []string{"speaker/heos/unknown"}
+			known = false
+		}
+	case "cec":
+		adapter := cecLockAdapter(target.Host)
+		logical := target.Channel
+		if logical == "" {
+			logical = "0"
+		}
+		// A bus may share an AVR between logical TV addresses. The
+		// adapter identity also covers those shared audio operations.
+		identities = []string{"tv/cec/" + adapter, "tv/cec/" + adapter + "/" + logical}
+	default:
+		host := target.Host
+		if target.LockHost != "" {
+			host = target.LockHost
+		}
+		resolve, cancel := context.WithTimeout(ctx, 2*time.Second)
+		hosts, resolved := audioHosts(resolve, host)
+		known = resolved
+		cancel()
+		if len(hosts) == 0 {
+			hosts = []string{"unknown/" + target.Name}
+		}
+		prefix := target.Output + "/"
+		// Network TV protocols (LG, Samsung, Cast and DLNA) can control
+		// the same TV. Speakers are separate physical audio outputs.
+		if target.Output == "speaker" {
+			prefix += target.Kind + "/"
+			if target.Kind == "musiccast" {
+				zone := target.Channel
+				if zone == "" {
+					zone = "main"
+				}
+				prefix += zone + "/"
+			}
+		}
+		for _, host := range hosts {
+			identities = append(identities, prefix+host)
+		}
+	}
+	names := make([]string, 0, len(identities))
+	for _, identity := range identities {
+		id := sha256.Sum256([]byte(identity))
+		names = append(names, fmt.Sprintf("volume-policy-%x.lock", id))
+	}
+	slices.Sort(names)
+	return slices.Compact(names), known
+}
+
+func cecLockAdapter(adapter string) string {
+	if adapter == "" || adapter == "auto" {
+		return "auto"
+	}
+	if st, err := os.Stat(adapter); err == nil {
+		if stat, ok := st.Sys().(*syscall.Stat_t); ok {
+			if st.Mode()&os.ModeDevice != 0 {
+				return fmt.Sprintf("device-%d", stat.Rdev)
+			}
+			return fmt.Sprintf("file-%d-%d", stat.Dev, stat.Ino)
+		}
+	}
+	return filepath.Clean(adapter)
+}
 
 func (target AudioTarget) records(settings *config.Dict) map[string]*config.Dict {
 	if target.Output == "speaker" {
@@ -126,7 +249,13 @@ func (target AudioTarget) matches(ctx context.Context, record *config.Dict) (mat
 	if target.ConfirmedName && target.Kind == kind && target.Name == record.Value("name") {
 		return true, true
 	}
-	return hostMatch(ctx, target.Host, record.Value("host"))
+	configured := record.Value("host")
+	match, known := hostMatch(ctx, target.Host, configured)
+	if match || target.LockHost == "" || target.LockHost == target.Host {
+		return match, known
+	}
+	actualMatch, actualKnown := hostMatch(ctx, target.LockHost, configured)
+	return actualMatch, known && actualKnown
 }
 
 func sameCECAdapter(a, b string) bool {
@@ -134,16 +263,14 @@ func sameCECAdapter(a, b string) bool {
 		return true
 	}
 	// Two explicit adapter paths may be aliases to the same device node.
-	aInfo, aErr := os.Stat(a)
-	bInfo, bErr := os.Stat(b)
-	return aErr == nil && bErr == nil && os.SameFile(aInfo, bInfo)
+	return cecLockAdapter(a) == cecLockAdapter(b)
 }
 
 // HasQuietHours identifies any rule that can govern this physical output,
 // including a rule whose window has not yet started. Unknown aliases are
 // treated conservatively, as in cap.
 func (target AudioTarget) HasQuietHours(ctx context.Context) (bool, error) {
-	settings, err := config.Settings()
+	settings, err := target.SettingsSnapshot()
 	if err != nil {
 		return false, err
 	}
@@ -195,7 +322,7 @@ type volumeMutation func(cap int, active bool) error
 type policyFallback func(cap int, active bool, lockErr error) error
 
 func (target AudioTarget) guarded(ctx context.Context, mutate volumeMutation, fallback policyFallback) error {
-	settings, err := config.Settings()
+	settings, err := target.SettingsSnapshot()
 	if err != nil {
 		return err
 	}
@@ -220,7 +347,7 @@ func (target AudioTarget) guarded(ctx context.Context, mutate volumeMutation, fa
 			return fallback(cap, active, lockErr)
 		}
 	}
-	return withVolumePolicy(ctx, apply, onUnavailable)
+	return target.withVolumePolicy(ctx, apply, onUnavailable)
 }
 
 type volumePolicyLockKey struct{}
@@ -228,15 +355,33 @@ type volumePolicyLockKey struct{}
 // WithVolumePolicy holds the same audio lock across a multi-stage operation
 // such as setting a startup volume and launching its app. The callback passes
 // its context to nested guarded writes so they do not take the lock twice.
-func WithVolumePolicy(ctx context.Context, run func(context.Context) error) error {
-	return withVolumePolicy(ctx, run, nil)
+func (target AudioTarget) WithVolumePolicy(ctx context.Context, run func(context.Context) error) error {
+	return target.withVolumePolicy(ctx, run, nil)
 }
 
-func withVolumePolicy(ctx context.Context, run func(context.Context) error, fallback func(error) error) error {
+func (target AudioTarget) withVolumePolicy(ctx context.Context, run func(context.Context) error, fallback func(error) error) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if ctx.Value(volumePolicyLockKey{}) != nil {
+	held, _ := ctx.Value(volumePolicyLockKey{}).(map[string]bool)
+	names, known := target.policyLockNames(ctx)
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if !known {
+		refusal := volumePolicyError("can't identify the audio output for its volume policy lock")
+		if fallback != nil {
+			return fallback(refusal)
+		}
+		return refusal
+	}
+	var missing []string
+	for _, name := range names {
+		if !held[name] {
+			missing = append(missing, name)
+		}
+	}
+	if len(missing) == 0 {
 		return run(ctx)
 	}
 	interval := volumePolicyWait
@@ -244,24 +389,42 @@ func withVolumePolicy(ctx context.Context, run func(context.Context) error, fall
 		interval = safeVolumePolicyWait
 	}
 	wait, cancel := context.WithTimeout(ctx, interval)
-	unlock, err := config.LockState(wait, volumePolicyLock)
-	cancel()
-	if err != nil {
-		if ctx.Err() != nil {
-			return ctx.Err()
+	defer cancel()
+	var unlocks []func()
+	release := func() {
+		for _, unlock := range unlocks {
+			unlock()
 		}
-		refusal := Wrap(ErrCantDo, "volume policy lock unavailable; try again", errors.Join(ErrVolumePolicy, err))
-		if fallback != nil {
-			return fallback(refusal)
-		}
-		return refusal
 	}
-	defer unlock()
-	return run(context.WithValue(ctx, volumePolicyLockKey{}, true))
+	for _, name := range missing {
+		unlock, err := config.LockState(wait, name)
+		if err != nil {
+			release()
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			refusal := Wrap(ErrCantDo, "volume policy lock unavailable; try again", errors.Join(ErrVolumePolicy, err))
+			if fallback != nil {
+				return fallback(refusal)
+			}
+			return refusal
+		}
+		unlocks = append(unlocks, unlock)
+	}
+	defer release()
+	cancel()
+	all := make(map[string]bool, len(held)+len(missing))
+	for name := range held {
+		all[name] = true
+	}
+	for _, name := range missing {
+		all[name] = true
+	}
+	return run(context.WithValue(ctx, volumePolicyLockKey{}, all))
 }
 
 func (target AudioTarget) currentCap(ctx context.Context) (int, bool, error) {
-	settings, err := config.Settings()
+	settings, err := target.SettingsSnapshot()
 	if err != nil {
 		return 0, false, err
 	}

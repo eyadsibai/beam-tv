@@ -5,6 +5,8 @@ package dlna
 import (
 	"os"
 	"testing"
+
+	"github.com/eyadsibai/beam-tv/core/internal/device"
 )
 
 func TestVolumePolicyDLNA(t *testing.T) {
@@ -43,7 +45,7 @@ timezone="UTC"
 [volume_limits.tv.box]
 quiet_hours=[{from="00:00",to="12:00",max=25},{from="12:00",to="00:00",max=25}]
 `)
-	if err := os.MkdirAll(h.Path("state/beam/volume-policy.lock"), 0700); err != nil {
+	if err := os.MkdirAll(h.Path("state/beam", (device.AudioTarget{Output: "tv", Info: device.Info{Kind: "dlna", Host: h.r.host}}).PolicyLockNames(t.Context())[0]), 0700); err != nil {
 		t.Fatal(err)
 	}
 	h.Beam("mute").Want(0, "", "")

@@ -150,6 +150,7 @@ func (d *Driver) Connect(ctx context.Context, mode device.PairMode) (device.Sess
 		return nil, err
 	}
 	tv := &TV{conf: d.conf, host: host, port: d.port, forcePair: mode == device.PairAgain, say: d.Stderr}
+	tv.audioSettings.Prime()
 	if mode == device.PairNever {
 		if err := tv.connectWithin(ctx, 14*time.Second); err != nil {
 			return nil, device.Wrap(device.ErrUnreachable, "", err)
@@ -352,7 +353,7 @@ func (s *session) Mute(ctx context.Context, on bool) error {
 	return target.MuteVolume(ctx, on, s.policyVolume, func(_ int, _ bool) error {
 		protectMute := false
 		if !on {
-			settings, err := config.Settings()
+			settings, err := target.SettingsSnapshot()
 			if err != nil {
 				return err
 			}

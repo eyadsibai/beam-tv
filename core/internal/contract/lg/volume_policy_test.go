@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/contract"
+
+	"github.com/eyadsibai/beam-tv/core/internal/device"
 )
 
 const tvCaps = `
@@ -211,6 +213,11 @@ func TestVolumePolicyLGAdmitsLaterSafeUnmuteInOrder(t *testing.T) {
 	}
 }
 
+func (h *home) policyLockPath() string {
+	target := device.AudioTarget{Output: "tv", Info: device.Info{Kind: "lg", Host: h.host}}
+	return h.Path("state/beam", target.PolicyLockNames(h.t.Context())[0])
+}
+
 func TestVolumePolicyLGLockUnavailable(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -221,7 +228,7 @@ func TestVolumePolicyLGLockUnavailable(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newTV(t)
 			h.appendConfig(tvCaps)
-			path := h.Path("state/beam/volume-policy.lock")
+			path := h.policyLockPath()
 			if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 				t.Fatal(err)
 			}
@@ -378,7 +385,7 @@ func TestVolumePolicyLGNonregularLockPaths(t *testing.T) {
 		path       func(*home) string
 		policyLock bool
 	}{
-		{"shared policy lock", func(h *home) string { return h.Path("state/beam/volume-policy.lock") }, true},
+		{"shared policy lock", func(h *home) string { return h.policyLockPath() }, true},
 		{"mute intent", func(h *home) string { return h.Path("state/beam/lg-" + h.host + ".want") }, false},
 		{"mute sequence", func(h *home) string { return h.Path("state/beam/lg-" + h.host + ".want.seq") }, false},
 	} {
@@ -453,9 +460,9 @@ func TestVolumePolicyLGLaterMuteSettlesDespiteContention(t *testing.T) {
 			h.Within(5*time.Second, "later intent available", func() bool {
 				return syscall.Flock(int(intent.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) == nil
 			})
-			marker := fmt.Sprintf("%s.sent.%d.%d", path, h.asked(), newer.PID())
+			marker := filepath.Join(path+".sent", fmt.Sprintf("%d.%d", h.asked(), newer.PID()))
 			if tc.unwritableMarker {
-				if err := os.Mkdir(marker, 0700); err != nil {
+				if err := os.MkdirAll(marker, 0700); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -512,4 +519,83 @@ func TestVolumePolicyLGLaterKilledUnmuteDoesNotCancelMute(t *testing.T) {
 	unlock()
 	older.Wait().Want(0, "", "")
 	h.wantMuted(true)
+}
+
+func TestVolumePolicyLGPipeKeepsLastGoodSettings(t *testing.T) {
+	for _, limited := range []bool{false, true} {
+		t.Run(fmt.Sprint("limited=", limited), func(t *testing.T) {
+			h := newTV(t)
+			if limited {
+				h.appendConfig(tvCaps)
+				h.sim.Set(to{"volume": 25})
+			}
+			p := h.pipe("tv").opened()
+			h.ConfigTOML("[volume_limits")
+			p.send("key VOLUMEUP", "key LEFT")
+			h.Until("pipe continues after invalid settings", func() bool { return slices.Contains(h.state().Keys, "LEFT") || p.Ended() })
+			if p.Ended() {
+				t.Fatalf("pipe disconnected: %s", p.Err())
+			}
+			if limited {
+				h.wantVolume(25, false)
+				if !strings.Contains(p.Err(), "volume limit is 25 right now") {
+					t.Errorf("missing prior cap refusal: %s", p.Err())
+				}
+			} else {
+				h.wantVolume(13, false)
+				if p.Err() != "" {
+					t.Errorf("old no-rules key complained: %s", p.Err())
+				}
+				if !slices.Contains(h.state().Keys, "VOLUMEUP") {
+					t.Fatal("no-rules volume key did not reach TV")
+				}
+			}
+			h.ConfigTOML("default='living'\n" + tvSettings("living", "lg", h.host) + strings.ReplaceAll(tvCaps, "max=25", "max=10"))
+			p.send("key VOLUMEUP", "key RIGHT")
+			h.Until("pipe applies newly valid settings", func() bool { return slices.Contains(h.state().Keys, "RIGHT") || p.Ended() })
+			if p.Ended() || !strings.Contains(p.Err(), "volume limit is 10 right now") {
+				t.Fatalf("new cap not applied: %s", p.Err())
+			}
+			p.CloseInput()
+			if result := p.Wait(); result.Code != 0 {
+				t.Errorf("pipe exit: %+v", result)
+			}
+		})
+	}
+}
+
+func TestVolumePolicyNoRulesUnmuteWithUnwritableState(t *testing.T) {
+	h := newTV(t)
+	h.sim.Set(to{"volume": 12, "muted": true})
+	// Keep learned settings readable. Remove the test's ordering files
+	// and forbid creating new ones in its private state directory.
+	path := h.Path("state/beam")
+	if err := os.MkdirAll(path, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, suffix := range []string{".want", ".want.seq", ".lock"} {
+		if err := os.Remove(filepath.Join(path, "lg-"+h.host+suffix)); err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Chmod(path, 0500); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chmod(path, 0700)
+	h.Beam("unmute").Want(0, "", "")
+	h.wantVolume(12, false)
+}
+
+func TestVolumePolicyLGDoctorWarnsAboutMisspeltRule(t *testing.T) {
+	h := newTV(t)
+	h.appendConfig(tvCaps + `
+[volume_limits.tv.livng]
+quiet_hours=[{from="00:00",to="12:00",max=10}]
+`)
+	r := h.Beam("doctor", "--json")
+	if !strings.Contains(r.Out, "[volume_limits.tv.livng] names an unknown TV; this limit is not applied") {
+		t.Errorf("doctor didn't identify the ignored rule: %s", r.Out)
+	}
+	h.Beam("vol", "26").WantMatch(1, "^$", ".*volume limit is 25 right now.*\n")
+	h.wantVolume(12, false)
 }

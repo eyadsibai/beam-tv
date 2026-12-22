@@ -443,7 +443,7 @@ quiet_hours=[{from="00:00",to="12:00",max=25},{from="12:00",to="00:00",max=25}]
 	server := serve(t, nil)
 	sp := open(t, "127.0.0.1", server.port, "pid", "1")
 	patient(t, 100*time.Millisecond)
-	unlock, err := config.LockState(context.Background(), "volume-policy.lock")
+	unlock, err := config.LockState(context.Background(), (device.AudioTarget{Output: "speaker", Info: device.Info{Kind: "heos"}, Channel: "1"}).PolicyLockNames(t.Context())[0])
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -576,7 +576,7 @@ quiet_hours=[{from="00:00",to="12:00",max=25},{from="12:00",to="00:00",max=25}]
 `), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.MkdirAll(filepath.Join(config.StateDir(), "volume-policy.lock"), 0700); err != nil {
+	if err := os.MkdirAll(filepath.Join(config.StateDir(), (device.AudioTarget{Output: "speaker", Info: device.Info{Kind: "heos"}, Channel: "1"}).PolicyLockNames(t.Context())[0]), 0700); err != nil {
 		t.Fatal(err)
 	}
 	srv := serve(t, map[string]string{"get_volume": reply("get_volume", "pid=1&level=50")})

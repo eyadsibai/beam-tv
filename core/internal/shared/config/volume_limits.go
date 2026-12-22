@@ -1,6 +1,7 @@
 package config
 
 import (
+	"slices"
 	"strings"
 	"time"
 	_ "time/tzdata" // Named quiet-hour zones also work without system zoneinfo.
@@ -178,4 +179,30 @@ func (p *VolumeLimits) HasStartup(app string) bool {
 // HasQuietHours reports configured windows even when none are active now.
 func (p *VolumeLimits) HasQuietHours(output, name string) bool {
 	return p != nil && len(p.outputs[output][name].quiet) > 0
+}
+
+// UnknownVolumeTargets names policy tables that cannot match a configured
+// output. Keeping the validation advisory allows a user to fix a typo using
+// doctor without blocking settings or commands for other devices.
+func (d *Dict) UnknownVolumeTargets() map[string][]string {
+	policy := d.VolumeLimits()
+	if policy == nil {
+		return nil
+	}
+	_, tvs := TVs(d)
+	_, speakers := Speakers(d)
+	unknown := map[string][]string{}
+	for output, records := range policy.outputs {
+		configured := tvs
+		if output == "speaker" {
+			configured = speakers
+		}
+		for name := range records {
+			if configured[name] == nil {
+				unknown[output] = append(unknown[output], name)
+			}
+		}
+		slices.Sort(unknown[output])
+	}
+	return unknown
 }

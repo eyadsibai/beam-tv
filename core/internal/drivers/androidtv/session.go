@@ -18,11 +18,12 @@ import (
 // session is one remote connection to the TV, as androidtv's TV(): it says what the TV
 // said, presses keys and opens links.
 type session struct {
-	d       *Driver
-	host    string
-	r       *remotev2.Remote
-	ev      events
-	pressed atomic.Bool // keys went out: wait longer before closing
+	d             *Driver
+	host          string
+	r             *remotev2.Remote
+	ev            events
+	pressed       atomic.Bool // keys went out: wait longer before closing
+	audioSettings *device.AudioPolicySettings
 }
 
 // event takes in what the TV says as it says it (the connection's reader goroutine).
@@ -271,6 +272,9 @@ func (s *session) mute(ctx context.Context, on bool, cap int, active, hasQuietHo
 	v := s.volume(ctx)
 	if v != nil && v.Muted == on {
 		return nil
+	}
+	if err := s.requireFreshMutePolicy(ctx, hasQuietHours); err != nil {
+		return err
 	}
 	if hasQuietHours {
 		// Recheck after waiting for the fresh session's report. A quiet

@@ -394,7 +394,7 @@ quiet_hours=[{from="00:00",to="12:00",max=25},{from="12:00",to="00:00",max=25}]
 	want := "lg-" + s.tv.host + ".want"
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-	unlock, err := config.LockState(ctx, "volume-policy.lock")
+	unlock, err := config.LockState(ctx, s.AudioDestination().PolicyLockNames(ctx)[0])
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -548,4 +548,24 @@ quiet_hours=[{from="00:00",to="12:00",max=25},{from="12:00",to="00:00",max=25}]
 	if !p.muted {
 		t.Error("unsafe unmute reached TV")
 	}
+}
+
+func TestVolumePolicyLGNoRulesVolumeKeysDoNotReadVolume(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	t.Setenv("BEAM_NO_DISCOVERY", "1")
+	p := &postWakeAudioPeer{volume: 12, ready: true}
+	s, srv := postWakeAudioSession(t, p)
+	before := len(srv.Messages())
+	var keys []string
+	for _, key := range []string{"VOLUMEUP", "VOLUMEDOWN", "MUTE"} {
+		if err := s.policyKey(t.Context(), key, nil, func() error { keys = append(keys, key); return nil }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !slices.Equal(keys, []string{"VOLUMEUP", "VOLUMEDOWN", "MUTE"}) {
+		t.Errorf("raw keys: %v", keys)
+	}
+	postWakeURIs(t, srv, before)
 }

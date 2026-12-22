@@ -2,13 +2,20 @@ package androidtv
 
 import (
 	"context"
+	"net"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
 	"github.com/eyadsibai/beam-tv/core/internal/drivers/androidtv/remotev2"
 )
 
 func (s *session) AudioDestination() device.AudioTarget {
-	return device.AudioTarget{Output: "tv", Info: device.Info{Kind: "androidtv", Name: s.d.info.Name, Host: s.host}}
+	var host string
+	if s.r != nil {
+		if addr := s.r.RemoteAddr(); addr != nil {
+			host, _, _ = net.SplitHostPort(addr.String())
+		}
+	}
+	return device.AudioTarget{LockHost: host, Output: "tv", Info: device.Info{Kind: "androidtv", Name: s.d.info.Name, Host: s.host}, Settings: s.audioSettings}
 }
 
 func (s *session) policyKey(ctx context.Context, code remotev2.KeyCode) error {
@@ -39,6 +46,9 @@ func (s *session) policyKey(ctx context.Context, code remotev2.KeyCode) error {
 				vol, err := current.Volume(ctx)
 				return vol, vol.Known, err
 			}, func(on, explicit bool) error {
+				if err := current.requireFreshMutePolicy(ctx, hasQuietHours); err != nil {
+					return err
+				}
 				if hasQuietHours && !explicit {
 					if err := current.AudioDestination().CheckUnmuteRetry(ctx, current.Volume); err != nil {
 						return err
@@ -52,6 +62,22 @@ func (s *session) policyKey(ctx context.Context, code remotev2.KeyCode) error {
 	}
 }
 
+// If a policy appeared after selecting an existing connection, do not trust
+// its possibly stale report to choose a toggle direction.
+func (s *session) requireFreshMutePolicy(ctx context.Context, fresh bool) error {
+	if fresh {
+		return nil
+	}
+	limited, err := s.AudioDestination().HasQuietHours(ctx)
+	if err != nil {
+		return err
+	}
+	if limited {
+		return device.Wrap(device.ErrCantDo, "volume limits changed; try mute again", device.ErrVolumePolicy)
+	}
+	return nil
+}
+
 // A separate, already-open Android connection can still have the old mute
 // report after another Beam command has completed. Obtain a new report on
 // the exact same target under the shared lock before trusting a mute toggle.
@@ -63,12 +89,18 @@ func (s *session) withMuteSession(ctx context.Context, run func(context.Context,
 	if !limited {
 		return run(ctx, s, false)
 	}
-	return device.WithVolumePolicy(ctx, func(ctx context.Context) error {
-		fresh, err := s.d.openAt(ctx, s.host, connectWait)
+	target := s.AudioDestination()
+	host := s.host
+	if target.LockHost != "" {
+		host = target.LockHost
+	}
+	return target.WithVolumePolicy(ctx, func(ctx context.Context) error {
+		fresh, err := s.d.openAt(ctx, host, connectWait)
 		if err != nil {
 			return err
 		}
 		defer fresh.Close()
+		fresh.audioSettings = s.audioSettings
 		return run(ctx, fresh, true)
 	})
 }

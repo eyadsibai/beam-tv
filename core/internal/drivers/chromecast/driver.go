@@ -15,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"net"
 	"os"
 	"time"
 
@@ -156,7 +157,13 @@ func (s *session) Mute(ctx context.Context, on bool) error {
 }
 
 func (s *session) audioTarget() device.AudioTarget {
-	return device.AudioTarget{Output: "tv", Info: device.Info{Kind: "chromecast", Host: s.host}}
+	var host string
+	if s.c != nil {
+		if addr := s.c.RemoteAddr(); addr != nil {
+			host, _, _ = net.SplitHostPort(addr.String())
+		}
+	}
+	return device.AudioTarget{Output: "tv", Info: device.Info{Kind: "chromecast", Host: s.host}, LockHost: host}
 }
 
 func (s *session) policyVolume(ctx context.Context) (device.Volume, error) {

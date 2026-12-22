@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/eyadsibai/beam-tv/core/internal/device"
 )
 
 func TestVolumePolicyCEC(t *testing.T) {
@@ -86,7 +88,7 @@ timezone="UTC"
 [volume_limits.tv.desk]
 quiet_hours=[{from="00:00",to="12:00",max=25},{from="12:00",to="00:00",max=25}]
 `)
-	if err := os.MkdirAll(h.Path("state/beam/volume-policy.lock"), 0700); err != nil {
+	if err := os.MkdirAll(h.Path("state/beam", (device.AudioTarget{Output: "tv", Info: device.Info{Kind: "cec", Host: "auto"}, Channel: "0"}).PolicyLockNames(t.Context())[0]), 0700); err != nil {
 		t.Fatal(err)
 	}
 	h.With(audio20).Beam("vol", "down").Want(0, "", "")

@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/eyadsibai/beam-tv/core/internal/device"
 )
 
 func TestVolumePolicySamsung(t *testing.T) {
@@ -124,7 +126,7 @@ quiet_hours=[{from=%q,to=%q,max=25}]
 func TestVolumePolicySamsungLockUnavailable(t *testing.T) {
 	h := newTV(t)
 	h.volumePolicyConfig(reviewCaps)
-	if err := os.MkdirAll(h.Path("state/beam/volume-policy.lock"), 0700); err != nil {
+	if err := os.MkdirAll(h.Path("state/beam", (device.AudioTarget{Output: "tv", Info: device.Info{Kind: "samsung", Host: h.host}}).PolicyLockNames(t.Context())[0]), 0700); err != nil {
 		t.Fatal(err)
 	}
 	h.sim.Set(to{"volume": 20, "muted": false})

@@ -8,38 +8,22 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 )
 
-// appWithStartupVolume keeps the startup level and launch in one audio
-// transaction. Ordinary app opens do not take the lock.
+// appWithStartupVolume keeps setting and confirming the startup level and
+// launching the app under the lock for the output actually being adjusted.
 func (c *command) appWithStartupVolume(ctx context.Context, session device.Session, app device.App, launch func(context.Context) error) error {
 	if c.settings == nil || !c.settings.VolumeLimits().HasStartup(app.ID) {
 		return launch(ctx)
 	}
-	return device.WithVolumePolicy(ctx, func(ctx context.Context) error {
-		if err := c.appStartupVolume(ctx, session, app); err != nil {
-			return err
-		}
-		return launch(ctx)
-	})
-}
-
-// appStartupVolume applies the configured level to the resolved physical output.
-func (c *command) appStartupVolume(ctx context.Context, session device.Session, app device.App) error {
-	target := device.AudioTarget{Output: "tv", Info: c.drv.Info()}
-	if locator, ok := session.(interface{ AudioDestination() device.AudioTarget }); ok {
-		target = locator.AudioDestination()
-	} else if locator, ok := c.drv.(device.Locator); ok {
-		host, err := locator.Host(ctx)
-		if err != nil {
-			return err
-		}
-		target.Host = host
+	target, err := c.startupTVTarget(ctx, session)
+	if err != nil {
+		return err
 	}
 	level, name, found, err := target.AppStartup(ctx, c.settings, app.ID)
 	if err != nil {
 		return err
 	}
 	if !found {
-		return nil
+		return launch(ctx)
 	}
 	change := device.VolumeChange{To: level}
 	if name != "" {
@@ -52,47 +36,76 @@ func (c *command) appStartupVolume(ctx context.Context, session device.Session, 
 		if err != nil {
 			return err
 		}
-		if err := speaker.SetVolume(ctx, change); err != nil {
-			return err
+		target = device.AudioTarget{Output: "speaker", Info: speaker.Info(), Channel: cfg.Field("zone")}
+		if locator, ok := speaker.(device.SpeakerAudioOutput); ok {
+			target, speaker, err = locator.AudioOutput(ctx)
+			if err != nil {
+				return err
+			}
 		}
-		actual, err := speaker.Volume(ctx)
-		if err != nil {
-			return err
-		}
-		if !actual.Known || actual.Level != level {
-			return device.Errorf(device.ErrCantDo, fmt.Sprintf("can't set app startup volume to %d; speaker did not confirm that level", level))
-		}
-		return nil
+		return target.WithVolumePolicy(ctx, func(ctx context.Context) error {
+			if err := speaker.SetVolume(ctx, change); err != nil {
+				return err
+			}
+			actual, err := speaker.Volume(ctx)
+			if err != nil {
+				return err
+			}
+			if !actual.Known || actual.Level != level {
+				return device.Errorf(device.ErrCantDo, fmt.Sprintf("can't set app startup volume to %d; speaker did not confirm that level", level))
+			}
+			return launch(ctx)
+		})
 	}
 	if session == nil {
-		var err error
 		session, err = c.drv.Connect(ctx, device.PairIfNeeded)
 		if err != nil {
 			return err
 		}
 		defer session.Close()
-	}
-	if leveler, ok := session.(device.Leveler); ok {
-		actual, err := leveler.SetLevel(ctx, level)
+		target, err = c.startupTVTarget(ctx, session)
 		if err != nil {
 			return err
 		}
-		if actual != level {
-			return device.Errorf(device.ErrCantDo, fmt.Sprintf("can't set app startup volume to %d; TV reached %d", level, actual))
+	}
+	return target.WithVolumePolicy(ctx, func(ctx context.Context) error {
+		if leveler, ok := session.(device.Leveler); ok {
+			actual, err := leveler.SetLevel(ctx, level)
+			if err != nil {
+				return err
+			}
+			if actual != level {
+				return device.Errorf(device.ErrCantDo, fmt.Sprintf("can't set app startup volume to %d; TV reached %d", level, actual))
+			}
+		} else {
+			if err := session.SetVolume(ctx, change); err != nil {
+				return err
+			}
+			actual, err := session.Volume(ctx)
+			if err != nil {
+				return err
+			}
+			if !actual.Known || actual.Level != level {
+				return device.Errorf(device.ErrCantDo, fmt.Sprintf("can't set app startup volume to %d; TV did not confirm that level", level))
+			}
 		}
-		return nil
+		return launch(ctx)
+	})
+}
+
+func (c *command) startupTVTarget(ctx context.Context, session device.Session) (device.AudioTarget, error) {
+	target := device.AudioTarget{Output: "tv", Info: c.drv.Info()}
+	if locator, ok := session.(interface{ AudioDestination() device.AudioTarget }); ok {
+		return locator.AudioDestination(), nil
 	}
-	if err := session.SetVolume(ctx, change); err != nil {
-		return err
+	if locator, ok := c.drv.(device.Locator); ok {
+		host, err := locator.Host(ctx)
+		if err != nil {
+			return target, err
+		}
+		target.Host = host
 	}
-	actual, err := session.Volume(ctx)
-	if err != nil {
-		return err
-	}
-	if !actual.Known || actual.Level != level {
-		return device.Errorf(device.ErrCantDo, fmt.Sprintf("can't set app startup volume to %d; TV did not confirm that level", level))
-	}
-	return nil
+	return target, nil
 }
 
 // A delegated soco-cli command can address a whole group, and a long-running

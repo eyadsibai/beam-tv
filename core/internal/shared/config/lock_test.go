@@ -372,7 +372,7 @@ func TestWantUncertainExplicitMuteProtectsOnlyGuardedRaise(t *testing.T) {
 		t.Fatal(err)
 	}
 	marker := settledPath(name, last, deadPID)
-	if err := os.Mkdir(marker, 0700); err != nil {
+	if err := os.MkdirAll(marker, 0700); err != nil {
 		t.Fatal(err)
 	}
 	recordSettled(name, last, deadPID)
@@ -390,6 +390,20 @@ func TestWantUncertainExplicitMuteProtectsOnlyGuardedRaise(t *testing.T) {
 	}
 	if info, err := os.Lstat(marker); err != nil || !info.IsDir() {
 		t.Errorf("nonregular marker replaced: %v %v", info, err)
+	}
+	for _, tc := range []struct {
+		what      string
+		protected bool
+	}{{"toggle-mute", true}, {"toggle", true}, {"toggle-unmute", false}} {
+		if err := os.WriteFile(path, []byte(fmt.Sprintf("%d %d %s\n", last, deadPID, tc.what)), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if newer, err := CheckAskedSince(name, old, true); err != nil || newer != tc.protected {
+			t.Errorf("uncertain %s: newer=%t, want %t (%v)", tc.what, newer, tc.protected, err)
+		}
+		if newer, err := CheckAskedSince(name, old, false); err != nil || newer {
+			t.Errorf("no-policy uncertain %s: %t %v", tc.what, newer, err)
+		}
 	}
 }
 
@@ -460,5 +474,49 @@ func TestWantSymlinkTargetNotTouched(t *testing.T) {
 	}
 	if got, err := os.ReadFile(target); err != nil || string(got) != "7 0 mute\n" {
 		t.Errorf("symlink target changed: %q %v", got, err)
+	}
+}
+
+func TestWantLateCompletionMarkerPruned(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	t.Setenv("BEAM_NO_DISCOVERY", "1")
+	const name = "lg-test.want"
+	older := Want(name, "mute")
+	newer := Want(name, "unmute")
+	if older == 0 || newer <= older {
+		t.Fatal("could not establish two intents")
+	}
+	f, err := os.OpenFile(filepath.Join(StateDir(), name), os.O_RDWR, 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		t.Fatal(err)
+	}
+	Settled(name, older)
+	foreign := filepath.Join(settledDir(name), "notes")
+	if err := os.WriteFile(foreign, []byte("keep"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	nonregular := settledPath(name, newer, 123)
+	if err := os.Mkdir(nonregular, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_UN); err != nil {
+		t.Fatal(err)
+	}
+	if n := Want(name, "mute"); n <= newer {
+		t.Fatalf("next intent not admitted: %d", n)
+	}
+	if hasSettled(name, older, int64(os.Getpid())) {
+		t.Error("obsolete completion marker persisted after next admission")
+	}
+	if data, err := os.ReadFile(foreign); err != nil || string(data) != "keep" {
+		t.Errorf("unrelated file changed: %q %v", data, err)
+	}
+	if info, err := os.Lstat(nonregular); err != nil || !info.IsDir() {
+		t.Errorf("unrelated directory changed: %v %v", info, err)
 	}
 }

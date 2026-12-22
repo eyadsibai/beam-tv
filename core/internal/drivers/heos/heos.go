@@ -147,6 +147,20 @@ func (s *Speaker) level(c *conn, pid string) (device.Volume, error) {
 	return device.Volume{Level: int(n.Int64()), Known: true}, nil
 }
 
+func (s *Speaker) AudioOutput(ctx context.Context) (device.AudioTarget, device.Speaker, error) {
+	resolved := *s
+	if resolved.pid == "" {
+		err := s.player(ctx, func(_ *conn, pid string) error {
+			resolved.pid = pid
+			return nil
+		})
+		if err != nil {
+			return device.AudioTarget{}, nil, err
+		}
+	}
+	return resolved.audioTarget(resolved.pid), &resolved, nil
+}
+
 func (s *Speaker) audioTarget(pid string) device.AudioTarget {
 	return device.AudioTarget{Output: "speaker", Info: s.info, Channel: pid}
 }

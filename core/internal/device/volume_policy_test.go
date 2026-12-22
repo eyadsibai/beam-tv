@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -159,7 +160,7 @@ func TestVolumePolicySerializesAliasIncreases(t *testing.T) {
 		// addressed alias cannot acquire the same output's lock.
 		cancelled, cancel := context.WithCancel(ctx)
 		cancel()
-		unlock, err := config.LockState(cancelled, volumePolicyLock)
+		unlock, err := config.LockState(cancelled, second.PolicyLockNames(ctx)[0])
 		if err == nil {
 			unlock()
 			t.Fatal("shared audio lock was free between read and write")
@@ -355,16 +356,17 @@ func TestVolumePolicyUnavailableLock(t *testing.T) {
 						settings = strings.ReplaceAll(settings, `{from="00:00", to="12:00", max=25}, {from="12:00", to="00:00", max=25}`, window)
 					}
 					volumePolicyHome(t, settings)
+					target := AudioTarget{Output: "tv", Info: Info{Kind: "lg", Host: "127.0.0.2"}}
+					lockName := target.PolicyLockNames(t.Context())[0]
 					if unavailable == "held" {
-						unlock, err := config.LockState(t.Context(), volumePolicyLock)
+						unlock, err := config.LockState(t.Context(), lockName)
 						if err != nil {
 							t.Fatal(err)
 						}
 						t.Cleanup(unlock)
-					} else if err := os.MkdirAll(filepath.Join(config.StateDir(), volumePolicyLock), 0700); err != nil {
+					} else if err := os.MkdirAll(filepath.Join(config.StateDir(), lockName), 0700); err != nil {
 						t.Fatal(err)
 					}
-					target := AudioTarget{Output: "tv", Info: Info{Kind: "lg", Host: "127.0.0.2"}}
 					read := func(context.Context) (Volume, error) { return Volume{Level: 12, Known: true, Muted: true}, nil }
 					for _, tc := range []struct {
 						name string
@@ -409,10 +411,10 @@ func TestVolumePolicyUnavailableLock(t *testing.T) {
 
 func TestVolumePolicyNoRulesIgnoresUnavailableLock(t *testing.T) {
 	volumePolicyHome(t, "")
-	if err := os.MkdirAll(filepath.Join(config.StateDir(), volumePolicyLock), 0700); err != nil {
+	target := AudioTarget{Output: "tv", Info: Info{Kind: "lg", Host: "127.0.0.2"}}
+	if err := os.MkdirAll(filepath.Join(config.StateDir(), target.PolicyLockNames(t.Context())[0]), 0700); err != nil {
 		t.Fatal(err)
 	}
-	target := AudioTarget{Output: "tv", Info: Info{Kind: "lg", Host: "127.0.0.2"}}
 	count := 0
 	for _, step := range []int{-1, 1} {
 		if err := target.ChangeVolume(t.Context(), VolumeChange{Step: step}, 1, nil, func(VolumeChange, int, bool) error { count++; return nil }); err != nil {
@@ -426,5 +428,196 @@ func TestVolumePolicyNoRulesIgnoresUnavailableLock(t *testing.T) {
 	}
 	if count != 4 {
 		t.Errorf("no-policy commands sent %d times", count)
+	}
+}
+
+func TestVolumePolicyDifferentPhysicalOutputsDoNotWait(t *testing.T) {
+	volumePolicyHome(t, caps)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	first := AudioTarget{Output: "tv", Info: Info{Kind: "lg", Host: "127.0.0.2"}}
+	other := AudioTarget{Output: "speaker", Info: Info{Kind: "sonos", Host: "127.0.0.4"}}
+	holding := make(chan struct{})
+	release := make(chan struct{})
+	done := make(chan error, 1)
+	go func() {
+		done <- first.ChangeVolume(ctx, VolumeChange{To: 10}, 1, nil, func(VolumeChange, int, bool) error {
+			close(holding)
+			select {
+			case <-release:
+				return nil
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		})
+	}()
+	select {
+	case <-holding:
+	case err := <-done:
+		t.Fatalf("first request did not hold lock: %v", err)
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	sent := false
+	err := other.ChangeVolume(ctx, VolumeChange{To: 10}, 1, nil, func(VolumeChange, int, bool) error { sent = true; return nil })
+	close(release)
+	if firstErr := <-done; firstErr != nil {
+		t.Errorf("first request: %v", firstErr)
+	}
+	if err != nil || !sent {
+		t.Errorf("unrelated output waited for first: sent=%t err=%v", sent, err)
+	}
+}
+
+func TestVolumeLimitsDaytimeWindowEnds(t *testing.T) {
+	volumePolicyHome(t, `[tv.den]
+kind="lg"
+host="127.0.0.2"
+[volume_limits]
+timezone="UTC"
+[volume_limits.tv.den]
+quiet_hours=[{from="10:00",to="11:00",max=20}]
+`)
+	settings, err := config.Settings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		clock  string
+		active bool
+	}{
+		{"09:59", false}, {"10:00", true}, {"10:59", true}, {"11:00", false}, {"23:59", false},
+	} {
+		when, err := time.Parse("15:04", tc.clock)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cap, active := settings.VolumeLimits().Cap("tv", "den", when); active != tc.active || active && cap != 20 {
+			t.Errorf("cap at %s: %d %t", tc.clock, cap, active)
+		}
+	}
+}
+
+func TestVolumePolicyLockIdentity(t *testing.T) {
+	volumePolicyHome(t, caps)
+	ctx := t.Context()
+	cecPath := filepath.Join(t.TempDir(), "cec")
+	if err := os.WriteFile(cecPath, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	alias := cecPath + "-alias"
+	if err := os.Symlink(cecPath, alias); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name string
+		a, b AudioTarget
+		same bool
+	}{
+		{"different TV", AudioTarget{Output: "tv", Info: Info{Kind: "lg", Host: "127.0.0.2"}}, AudioTarget{Output: "tv", Info: Info{Kind: "lg", Host: "127.0.0.3"}}, false},
+		{"same TV protocols", AudioTarget{Output: "tv", Info: Info{Kind: "lg", Host: "127.0.0.2"}}, AudioTarget{Output: "tv", Info: Info{Kind: "dlna", Host: "::ffff:127.0.0.2"}}, true},
+		{"resolved endpoint override", AudioTarget{Output: "tv", Info: Info{Kind: "lg", Host: "127.0.0.3"}, LockHost: "127.0.0.2"}, AudioTarget{Output: "tv", Info: Info{Kind: "androidtv", Host: "127.0.0.2"}}, true},
+		{"hostname alias", AudioTarget{Output: "tv", Info: Info{Kind: "lg", Host: "localhost"}}, AudioTarget{Output: "tv", Info: Info{Kind: "dlna", Host: "127.0.0.1"}}, true},
+		{"TV and linked speaker independently", AudioTarget{Output: "tv", Info: Info{Kind: "lg", Host: "127.0.0.2"}}, AudioTarget{Output: "speaker", Info: Info{Kind: "sonos", Host: "127.0.0.2"}}, false},
+		{"same speaker aliases", AudioTarget{Output: "speaker", Info: Info{Kind: "sonos", Name: "room", Host: "127.0.0.4"}}, AudioTarget{Output: "speaker", Info: Info{Kind: "sonos", Name: "alias", Host: "::ffff:127.0.0.4"}}, true},
+		{"HEOS same PID through another controller", AudioTarget{Output: "speaker", Info: Info{Kind: "heos", Host: "127.0.0.2"}, Channel: "00123"}, AudioTarget{Output: "speaker", Info: Info{Kind: "heos", Host: "127.0.0.3"}, Channel: "123"}, true},
+		{"HEOS different PID", AudioTarget{Output: "speaker", Info: Info{Kind: "heos", Host: "127.0.0.2"}, Channel: "123"}, AudioTarget{Output: "speaker", Info: Info{Kind: "heos", Host: "127.0.0.2"}, Channel: "124"}, false},
+		{"MusicCast zones", AudioTarget{Output: "speaker", Info: Info{Kind: "musiccast", Host: "127.0.0.2"}, Channel: "main"}, AudioTarget{Output: "speaker", Info: Info{Kind: "musiccast", Host: "127.0.0.2"}, Channel: "zone2"}, false},
+		{"CEC same adapter alias", AudioTarget{Output: "tv", Info: Info{Kind: "cec", Host: cecPath}, Channel: "0"}, AudioTarget{Output: "tv", Info: Info{Kind: "cec", Host: alias}, Channel: "1"}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			overlap := false
+			for _, a := range tc.a.PolicyLockNames(ctx) {
+				for _, b := range tc.b.PolicyLockNames(ctx) {
+					if a == b {
+						overlap = true
+					}
+				}
+			}
+			if overlap != tc.same {
+				t.Errorf("locks overlap=%t, want %t", overlap, tc.same)
+			}
+		})
+	}
+}
+
+func TestVolumePolicyNestedTargetNotGlobal(t *testing.T) {
+	volumePolicyHome(t, caps)
+	first := AudioTarget{Output: "tv", Info: Info{Kind: "lg", Host: "127.0.0.2"}}
+	alias := AudioTarget{Output: "tv", Info: Info{Kind: "dlna", Host: "::ffff:127.0.0.2"}}
+	other := AudioTarget{Output: "speaker", Info: Info{Kind: "sonos", Host: "127.0.0.4"}}
+	unlock, err := config.LockState(t.Context(), other.PolicyLockNames(t.Context())[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unlock()
+	if err := first.WithVolumePolicy(t.Context(), func(ctx context.Context) error {
+		if err := alias.ChangeVolume(ctx, VolumeChange{To: 10}, 1, nil, func(VolumeChange, int, bool) error { return nil }); err != nil {
+			t.Errorf("same physical lock reacquired: %v", err)
+		}
+		short, cancel := context.WithTimeout(ctx, 100*time.Millisecond)
+		defer cancel()
+		sent := false
+		err := other.ChangeVolume(short, VolumeChange{To: 10}, 1, nil, func(VolumeChange, int, bool) error { sent = true; return nil })
+		if sent || err == nil {
+			t.Errorf("nested lock skipped unrelated busy output: %t %v", sent, err)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestVolumePolicyConnectedPeerCapAndNumericIdentity(t *testing.T) {
+	volumePolicyHome(t, caps)
+	target := AudioTarget{Output: "tv", Info: Info{Kind: "lg", Host: "127.0.0.3"}, LockHost: "127.0.0.2"}
+	sent := false
+	err := target.ChangeVolume(t.Context(), VolumeChange{To: 80}, 1, nil, func(VolumeChange, int, bool) error { sent = true; return nil })
+	if !errors.Is(err, ErrVolumePolicy) || sent {
+		t.Errorf("connected endpoint bypassed its cap: %t %v", sent, err)
+	}
+	// Numeric directed host spellings and IPv4-mapped aliases identify
+	// the same actual output as a dotted decimal literal.
+	literal := AudioTarget{Output: "tv", Info: Info{Kind: "dlna", Host: "2130706434"}}
+	if !slices.Equal(target.PolicyLockNames(t.Context()), literal.PolicyLockNames(t.Context())) {
+		t.Errorf("numeric alias split lock")
+	}
+}
+
+func TestVolumePolicySettingsWithoutValidSnapshotFailsSafely(t *testing.T) {
+	volumePolicyHome(t, "[volume_limits")
+	cache := &AudioPolicySettings{}
+	target := AudioTarget{Output: "tv", Info: Info{Kind: "lg", Host: "127.0.0.2"}, Settings: cache}
+	cache.Prime()
+	sent := false
+	send := func(VolumeChange, int, bool) error { sent = true; return nil }
+	if err := target.ChangeVolume(t.Context(), VolumeChange{To: 80}, 1, nil, send); !errors.Is(err, ErrVolumePolicy) || sent {
+		t.Errorf("invalid settings permitted a write: %t %v", sent, err)
+	}
+	if err := os.WriteFile(config.ConfigFile(), []byte(caps), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := target.ChangeVolume(t.Context(), VolumeChange{To: 25}, 1, nil, send); err != nil || !sent {
+		t.Errorf("valid settings not applied: %t %v", sent, err)
+	}
+	sent = false
+	if err := os.WriteFile(config.ConfigFile(), []byte("[volume_limits"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := target.ChangeVolume(t.Context(), VolumeChange{To: 26}, 1, nil, send); !errors.Is(err, ErrVolumePolicy) || sent {
+		t.Errorf("failed refresh discarded cap: %t %v", sent, err)
+	}
+}
+
+func TestVolumePolicyUnknownLockAllowsOnlyDirectReduction(t *testing.T) {
+	volumePolicyHome(t, caps)
+	target := AudioTarget{Output: "tv", Info: Info{Kind: "lg"}}
+	sent := false
+	send := func(VolumeChange, int, bool) error { sent = true; return nil }
+	if err := target.ChangeVolume(t.Context(), VolumeChange{To: 20}, 1, nil, send); !errors.Is(err, ErrVolumePolicy) || sent {
+		t.Errorf("unidentified output permitted a write: %t %v", sent, err)
+	}
+	if err := target.ChangeVolume(t.Context(), VolumeChange{Step: -1}, 1, nil, send); err != nil || !sent {
+		t.Errorf("direct reduction refused: %t %v", sent, err)
 	}
 }
