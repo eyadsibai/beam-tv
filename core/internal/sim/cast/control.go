@@ -244,7 +244,7 @@ func (s *Sim) applyLocked(p *py.Object) error {
 	}{
 		{"silent", &s.silent}, {"no_eureka", &s.noEureka}, {"no_https_eureka", &s.noHTTPS},
 		{"eureka_403", &s.eureka403}, {"refuse_load", &s.refuseLoad}, {"refuse_volume", &s.refuseVolume},
-		{"no_mdx", &s.noMDX}, {"no_pong", &s.noPong},
+		{"no_mdx", &s.noMDX}, {"no_pong", &s.noPong}, {"ignore_media_status", &s.ignoreMediaStatus},
 	} {
 		if p.Has(field.key) {
 			*field.value = py.Truthy(p.Get(field.key))
@@ -268,7 +268,9 @@ func (s *Sim) applyLocked(p *py.Object) error {
 		s.launchLocked(foreignApp)
 		s.broadcastReceiverLocked(nil)
 	case "load":
-		s.foreignLocked()
+		// Withhold the unsolicited update; GET_STATUS still reports the
+		// actual current media.
+		s.foreignLocked(!py.Truthy(p.Get("delay_foreign_announcement")))
 	}
 	if py.Truthy(p.Get("finish")) {
 		s.media.at = s.media.duration

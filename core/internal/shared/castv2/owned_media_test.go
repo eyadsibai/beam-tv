@@ -1,0 +1,111 @@
+package castv2
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"testing"
+	"time"
+)
+
+// A connection-level witness for a replacement after successful confirmation,
+// before the send step. No wall-clock scheduling race: each stage consumes the
+// actual protocol frame and injects its matching reply or unsolicited update.
+func TestOwnedMediaPinnedWireAfterObservation(t *testing.T) {
+	for _, command := range []string{"PAUSE", "STOP"} {
+		for _, replaceApp := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/app=%t", command, replaceApp), func(t *testing.T) {
+				c, theirs := piped(t)
+				ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+				defer cancel()
+				receive := func(session, transport string) {
+					c.handle(Message{Source: Platform, Namespace: NSReceiver, Payload: fmt.Sprintf(`{"type":"RECEIVER_STATUS","status":{"applications":[{"appId":%q,"sessionId":%q,"transportId":%q}]}}`, MediaReceiver, session, transport)})
+				}
+				media := func(request, id int, content string) {
+					c.handle(Message{Source: "app", Namespace: NSMedia, Payload: fmt.Sprintf(`{"type":"MEDIA_STATUS","requestId":%d,"status":[{"mediaSessionId":%d,"media":{"contentId":%q},"playerState":"PLAYING"}]}`, request, id, content)})
+				}
+				const content = "http://127.0.0.1/pattern"
+				receive("old-session", "app")
+				app := c.Receiver()
+				loaded := make(chan *OwnedMedia, 1)
+				loadErr := make(chan error, 1)
+				go func() {
+					owner, err := c.LoadOwned(ctx, app, Video{URL: content, Mime: "video/mp4"})
+					loaded <- owner
+					loadErr <- err
+				}()
+				if _, kind := next(t, theirs); kind != "CONNECT" {
+					t.Fatalf("first frame %s", kind)
+				}
+				m, kind := next(t, theirs)
+				if kind != "LOAD" {
+					t.Fatalf("expected LOAD, got %s", kind)
+				}
+				// Another transport must not be able to satisfy this request even
+				// if a stale or unrelated response carries the same request ID.
+				c.handle(Message{Source: "different-transport", Namespace: NSMedia, Payload: fmt.Sprintf(`{"type":"MEDIA_STATUS","requestId":%d,"status":[{"mediaSessionId":99,"media":{"contentId":"foreign"}}]}`, requestID(parsePayload(m.Payload)))})
+				media(requestID(parsePayload(m.Payload)), 7, content)
+				owner := <-loaded
+				if err := <-loadErr; err != nil {
+					t.Fatal(err)
+				}
+				checked := make(chan error, 1)
+				go func() { checked <- owner.Check(ctx) }()
+				m, kind = next(t, theirs)
+				if kind != "GET_STATUS" {
+					t.Fatalf("expected GET_STATUS, got %s", kind)
+				}
+				// Another transport must not be able to satisfy this request even
+				// if a stale or unrelated response carries the same request ID.
+				c.handle(Message{Source: "different-transport", Namespace: NSMedia, Payload: fmt.Sprintf(`{"type":"MEDIA_STATUS","requestId":%d,"status":[{"mediaSessionId":99,"media":{"contentId":"foreign"}}]}`, requestID(parsePayload(m.Payload)))})
+				media(requestID(parsePayload(m.Payload)), 7, content)
+				if err := <-checked; err != nil {
+					t.Fatal(err)
+				}
+				// A different sender may even cast the same content URL. Exact media
+				// and app instances, not URL equality, must survive this interleaving.
+				if replaceApp {
+					receive("new-session", "app")
+					if err := owner.checkApp(); !errors.Is(err, ErrOwnedMediaReplaced) {
+						t.Error("same transport with a new app session was accepted")
+					}
+				}
+				media(0, 8, content)
+				sent := make(chan error, 1)
+				go func() { _, err := owner.send(ctx, command); sent <- err }()
+				m, kind = next(t, theirs)
+				if kind == "CONNECT" {
+					m, kind = next(t, theirs)
+				}
+				request := parsePayload(m.Payload)
+				session, _ := number(request["mediaSessionId"])
+				if kind != command || m.Dest != "app" || request["sessionId"] != "old-session" || session.Value != 7 {
+					t.Errorf("retargeted command after confirmation: kind=%s, session=%v, mediaID=%v", kind, request["sessionId"], session.Value)
+				}
+				c.handle(Message{Source: "app", Namespace: NSMedia, Payload: fmt.Sprintf(`{"type":"INVALID_REQUEST","requestId":%d,"reason":"INVALID_MEDIA_SESSION_ID"}`, requestID(request))})
+				if err := <-sent; !errors.As(err, new(RefusedError)) {
+					t.Fatalf("expected refusal of old session, got %v", err)
+				}
+			})
+		}
+	}
+}
+
+func TestOwnedMediaIdentityRequiresCompleteReply(t *testing.T) {
+	for _, body := range []string{
+		`{"type":"MEDIA_STATUS","status":[]}`,
+		`{"type":"MEDIA_STATUS","status":[{"mediaSessionId":7}]}`,
+		`{"type":"MEDIA_STATUS","status":[{"media":{"contentId":"pattern"}}]}`,
+		`{"type":"MEDIA_STATUS","status":[{"mediaSessionId":"7","media":{"contentId":"pattern"}}]}`,
+		`{"type":"MEDIA_STATUS","status":[{"mediaSessionId":7.5,"media":{"contentId":"pattern"}}]}`,
+		`{"type":"MEDIA_STATUS","status":[{"mediaSessionId":7,"media":{"contentId":"pattern"}},{"mediaSessionId":8,"media":{"contentId":"else"}}]}`,
+	} {
+		if _, _, ok := mediaIdentity(parsePayload(body)); ok {
+			t.Fatalf("ambiguous identity accepted: %s", body)
+		}
+	}
+	id, content, ok := mediaIdentity(parsePayload(`{"type":"MEDIA_STATUS","status":[{"mediaSessionId":7,"extendedStatus":{"media":{"contentId":"pattern"}}}]}`))
+	if !ok || id != 7 || content != "pattern" {
+		t.Fatal("extended media identity not recognized")
+	}
+}

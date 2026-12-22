@@ -90,29 +90,32 @@ func checkReceiver(ctx context.Context, host string, useCast bool, port int) (sc
 			}
 			return s.Do(wait, req)
 		}
-		command := func(ctx context.Context, name string) error {
-			_, err := ask(ctx, py.NewObject().Set("cmd", name))
-			return err
-		}
-		var expected string
+		var owned *chromecast.OwnedVideo
 		ours := func(ctx context.Context) (bool, error) {
-			st, err := ask(ctx, py.NewObject().Set("cmd", "status"))
+			err := owned.Check(ctx)
+			if errors.Is(err, chromecast.ErrOwnedMediaReplaced) {
+				return false, nil
+			}
 			if err != nil {
 				return false, errScreenUncertain
 			}
-			if py.Truthy(st.Get("other_app")) {
-				return false, nil
+			return true, nil
+		}
+		control := func(ctx context.Context, action string) error {
+			err := owned.Control(ctx, action)
+			switch {
+			case errors.Is(err, chromecast.ErrOwnedMediaReplaced):
+				return errScreenSuperseded
+			case errors.Is(err, chromecast.ErrOwnedMediaUnconfirmed):
+				return errScreenUncertain
+			default:
+				return err
 			}
-			content := text(st.Get("content"))
-			if content == "" {
-				return false, errScreenUncertain
-			}
-			return content == expected, nil
 		}
 		return screenCheckReceiver{
 			load: func(ctx context.Context, title, url string) error {
-				expected = url
-				_, err := ask(ctx, py.NewObject().Set("cmd", "load").Set("url", url).Set("mime", "video/mp4").Set("title", title))
+				var err error
+				owned, err = s.LoadOwnedVideo(ctx, url, title)
 				return err
 			},
 			state: func(ctx context.Context) (string, float64, bool) {
@@ -122,36 +125,9 @@ func checkReceiver(ctx context.Context, host string, useCast bool, port int) (sc
 				}
 				return text(st.Get("state")), number(st.Get("position")), st.Has("position")
 			},
-			owns: ours,
-			pause: func(ctx context.Context) error {
-				ok, err := ours(ctx)
-				if err != nil {
-					return err
-				}
-				if !ok {
-					return errScreenSuperseded
-				}
-				return command(ctx, "pause")
-			},
-			stop: func(ctx context.Context) error {
-				ok, err := ours(ctx)
-				if err != nil {
-					return err
-				}
-				if !ok {
-					return errScreenSuperseded
-				}
-				if err := command(ctx, "stop"); err != nil {
-					// A different sender may have taken the session between
-					// the status and stop. Don't report their video's refusal
-					// as a failed stop of our pattern.
-					if ok, statusErr := ours(ctx); statusErr == nil && !ok {
-						return errScreenSuperseded
-					}
-					return err
-				}
-				return nil
-			},
+			owns:  ours,
+			pause: func(ctx context.Context) error { return control(ctx, "pause") },
+			stop:  func(ctx context.Context) error { return control(ctx, "stop") },
 			close: s.Close,
 		}, nil
 	}
