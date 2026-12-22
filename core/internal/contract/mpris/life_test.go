@@ -43,16 +43,11 @@ func TestLife_ATVByName(t *testing.T) {
 // however mpris is started, and never joins the bus.
 func TestLife_SettingsThatArentPlain(t *testing.T) {
 	for name, words := range map[string][]string{"beam mpris": {"mpris"}, "beam living mpris": {tvName, "mpris"},
-		"beam -t living mpris": {"-t", tvName, "mpris"}, "beam-core beam mpris": nil} {
+		"beam -t living mpris": {"-t", tvName, "mpris"}} {
 		t.Run(name, func(t *testing.T) {
 			d := newDesk(t, showing(netflix), expanding)
-			var p *contract.Process
-			if words == nil {
-				p = d.Program("beam-core", "beam", "mpris")
-			} else {
-				p = d.Start(words...)
-				p.CloseInput()
-			}
+			p := d.Start(words...)
+			p.CloseInput()
 			d.Within(20*time.Second, "beam mpris to end", p.Ended)
 			// (beam living mpris reads the settings before it's beam mpris)
 			p.Wait().WantMatch(2, "", `beam(?: mpris)?: `+regexp.QuoteMeta(d.Path("config/beam/config.toml"))+

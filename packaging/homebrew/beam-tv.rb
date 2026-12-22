@@ -23,7 +23,7 @@ class BeamTv < Formula
       system "go", "build", *std_go_args(output: bin_dir/"beam", ldflags: flags), "./cmd/beam"
     end
     rm bin_dir/"tv-screen" # Linux only (Hyprland, Sunshine)
-    (tools + ["beam-core"]).each { |t| bin.install_symlink bin_dir/t }
+    tools.each { |t| bin.install_symlink bin_dir/t }
 
     # Tab completion: bash-completion loads a file per command, so each links to beam's
     completions = libexec/".local/share"
@@ -64,12 +64,11 @@ class BeamTv < Formula
     ENV["PATH"] = "#{bin}:#{Formula["ffmpeg"].opt_bin}"
     assert_match "beam help <command>", shell_output("#{bin}/beam help")
     assert_match "cast play", shell_output("#{bin}/cast --help")
-    assert_match "dlna seek", shell_output("#{bin}/beam-core dlna --help")
     assert_match "dlna seek", shell_output("#{bin}/dlna --help")
-    assert_match "beam help <command>", shell_output("#{bin}/beam-core beam --help")
-    assert_match(/^Tools: .*\bbeam\b/, shell_output("#{bin}/beam-core --help"))
-    shell_output("#{bin}/beam-core --api 2>&1", 127)
-    %w[beam-core cast dlna].each do |t|
+    [bin/"beam-core", libexec/".local/bin/beam-core"].each do |retired|
+      refute(retired.exist? || retired.symlink?)
+    end
+    %w[cast dlna].each do |t|
       assert_equal (libexec/".local/bin/beam").realpath, (bin/t).realpath
     end
     system bin/"beam", "tvs"
