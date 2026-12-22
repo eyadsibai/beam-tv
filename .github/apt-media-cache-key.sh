@@ -7,6 +7,10 @@ sources=${APT_CONFIG_ROOT:-/etc/apt}
 os_release=${APT_OS_RELEASE:-/etc/os-release}
 arch=$(dpkg --print-architecture)
 [[ $arch =~ ^[a-z0-9]+$ ]]
+# Runner mirror lists and ancillary repositories vary across otherwise
+# compatible runners. Use the stable distro ID and release for a second
+# restore prefix, in addition to the exact configured source inventory.
+distro_hash=$(grep -E '^(ID|VERSION_ID)=' "$os_release" | sort | sha256sum)
 source_hash=$({
   sha256sum -- "$os_release"
   for file in "$sources/sources.list" "$sources/apt-mirrors.txt" "$sources/sources.list.d/"*.list "$sources/sources.list.d/"*.sources; do
@@ -20,10 +24,11 @@ versions=$({
   apt-cache policy ffmpeg yt-dlp
   dpkg-query -W -f '${Package}\t${Architecture}\t${Version}\n' | sort
 } | sha256sum)
-prefix="beam-ci-media-apt-v1-$arch-${source_hash%% *}-"
+compatible="beam-ci-media-apt-v2-$arch-${distro_hash%% *}-"
+prefix="$compatible${source_hash%% *}-"
 # Cache entries are immutable. A daily bucket lets fresh repository metadata
 # repopulate the cache even before the runner image's inventory changes.
 day=$(date -u +%F)
 path="$RUNNER_TEMP/beam-apt-media-archives"
 mkdir -p -- "$path"
-printf 'path=%s\nprefix=%s\nkey=%s%s\n' "$path" "$prefix" "$prefix" "$day-${versions%% *}" >> "$GITHUB_OUTPUT"
+printf 'path=%s\ncompatible=%s\nprefix=%s\nkey=%s%s\n' "$path" "$compatible" "$prefix" "$prefix" "$day-${versions%% *}" >> "$GITHUB_OUTPUT"

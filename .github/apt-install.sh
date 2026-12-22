@@ -98,8 +98,10 @@ install_failed() {
 # fresh authenticated package indexes, with an empty archive directory first.
 cache=${APT_ARCHIVE_CACHE:-}
 archive_dir=
+publish_temp=
 declare -A expected_hash=() expected_size=()
 cleanup() {
+  if [[ -n $publish_temp ]]; then rm -f -- "$publish_temp"; fi
   if [[ -n $archive_dir ]]; then as_root rm -rf -- "$archive_dir"; fi
 }
 
@@ -126,10 +128,10 @@ if [[ -n $cache ]]; then
     if [[ $uri == \'*\' && $name =~ ^[a-zA-Z0-9][a-zA-Z0-9.+~%_-]*\.deb$ && $size =~ ^[0-9]+$ && $hash =~ ^SHA256:[a-f0-9]{64}$ && -z $rest ]]; then
       expected_hash[$name]=${hash#SHA256:}
       expected_size[$name]=$size
-      if verified "$cache/$name" "$name"; then
+      if verified "$cache/restored/$name" "$name"; then
         # Verify even the root-owned copy, in case a restored file changed
         # during the copy. It is never installed by dpkg directly.
-        as_root cp --no-dereference -- "$cache/$name" "$archive_dir/$name"
+        as_root cp --no-dereference -- "$cache/restored/$name" "$archive_dir/$name"
         if [[ ! -L $archive_dir/$name ]]; then as_root chmod 0644 -- "$archive_dir/$name"; fi
         if verified "$archive_dir/$name" "$name"; then
           echo "using verified cached $name"
@@ -151,9 +153,10 @@ if [[ -n $cache ]]; then
     if ! verified "$archive_dir/$name" "$name"; then install_failed "archive verification"; fi
     # Publish only verified, complete files (atomic replacement in the runner's
     # cache). No partial files, locks, apt indexes or installed binaries survive.
-    temp=$(mktemp "$cache/.archive.XXXXXX")
-    cp -- "$archive_dir/$name" "$temp"
-    mv -fT -- "$temp" "$cache/$name"
+    publish_temp=$(mktemp "$cache/.archive.XXXXXX")
+    cp -- "$archive_dir/$name" "$publish_temp"
+    mv -fT -- "$publish_temp" "$cache/$name"
+    publish_temp=
   done
 fi
 

@@ -222,6 +222,56 @@ case "$*" in *" --download-only "*) exit 0 ;; *" install "*) exec sleep 8 ;; esa
 	}
 }
 
+// Run the actual composite action's post-restore isolation step. The save
+// glob is the original cache path, while restored files await verification in
+// a subdirectory. This also models a job with every media tool preinstalled.
+func isolateRestoredArchives(t *testing.T, cache string) {
+	t.Helper()
+	action := packagingRead(t, filepath.Join(packagingRoot(t), ".github", "actions", "apt-media-cache", "action.yml"))
+	before, step, found := strings.Cut(action, "    - name: Isolate restored archives\n")
+	if !found || !strings.Contains(before, "uses: actions/cache@v4") {
+		t.Fatal("cache action must isolate candidate archives after restore")
+	}
+	_, run, found := strings.Cut(step, "      run: |\n")
+	if !found {
+		t.Fatal("missing cache isolation script")
+	}
+	var lines []string
+	for _, line := range strings.Split(run, "\n") {
+		if !strings.HasPrefix(line, "        ") {
+			break
+		}
+		lines = append(lines, strings.TrimPrefix(line, "        "))
+	}
+	if len(lines) == 0 {
+		t.Fatal("empty cache isolation script")
+	}
+	bin := packagingTools(t, "bash", "mkdir", "mv")
+	result := runPackaging(t, cache, bin, []string{"APT_ARCHIVE_CACHE=" + cache}, true, "-euo", "pipefail", "-c", strings.Join(lines, "\n"))
+	if result.code != 0 {
+		t.Fatalf("isolate restored archives: %s", result.out)
+	}
+}
+
+func TestCacheRestorePublishesNothingWhenInstallSkipped(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("apt is Linux's")
+	}
+	cache := t.TempDir()
+	for _, name := range []string{"current_1_amd64.deb", "stale_2_amd64.deb"} {
+		testFile(t, filepath.Join(cache, name), name, 0600)
+	}
+	isolateRestoredArchives(t, cache)
+	if entries, err := filepath.Glob(filepath.Join(cache, "*.deb")); err != nil || len(entries) != 0 {
+		t.Fatalf("unverified archives would be saved: %v %v", entries, err)
+	}
+	for _, name := range []string{"current_1_amd64.deb", "stale_2_amd64.deb"} {
+		if got := packagingRead(t, filepath.Join(cache, "restored", name)); got != name {
+			t.Error("restored candidate not retained")
+		}
+	}
+}
+
 func TestAptVerifiesCachedArchiveAgainstAuthenticatedPlan(t *testing.T) {
 	for _, tc := range []struct {
 		name              string
@@ -239,6 +289,8 @@ func TestAptVerifiesCachedArchiveAgainstAuthenticatedPlan(t *testing.T) {
 				bad = good
 			}
 			testFile(t, filepath.Join(cache, filename), bad, 0600)
+			testFile(t, filepath.Join(cache, "stale_1_amd64.deb"), "unrelated package", 0600)
+			isolateRestoredArchives(t, cache)
 			digest := sha256.Sum256([]byte(good))
 			hash := fmt.Sprintf("SHA256:%x", digest)
 			if tc.noSHA256 {
@@ -278,8 +330,15 @@ esac`, filename, len(good), hash, filename, filename, good, good, filename, file
 			if !strings.Contains(out, "APT archive plan has "+entriesInPlan+" SHA256 entries") {
 				t.Fatal("unexpected package plan diagnostics")
 			}
-			if got := packagingRead(t, filepath.Join(cache, filename)); got != good {
+			if tc.noSHA256 {
+				if _, err := os.Lstat(filepath.Join(cache, filename)); !os.IsNotExist(err) {
+					t.Error("unverified archive would be published")
+				}
+			} else if got := packagingRead(t, filepath.Join(cache, filename)); got != good {
 				t.Error("cache retained an invalid package")
+			}
+			if _, err := os.Lstat(filepath.Join(cache, "stale_1_amd64.deb")); !os.IsNotExist(err) {
+				t.Error("unrelated restored archive would be published")
 			}
 			entries, err := os.ReadDir(archives)
 			if err != nil || len(entries) != 0 {
@@ -330,6 +389,37 @@ esac`, len(data), digest, len(data), digest, data, data, data))
 	}
 }
 
+func TestAptFailedCachePublicationCleansTemporaryFiles(t *testing.T) {
+	f := newAptFixture(t)
+	cache, archives := filepath.Join(f.root, "cache"), filepath.Join(f.root, "archives")
+	packagingMkdir(t, cache)
+	packagingMkdir(t, archives)
+	const data = "fixture archive"
+	digest := fmt.Sprintf("%x", sha256.Sum256([]byte(data)))
+	f.stub("apt-get", fmt.Sprintf(`echo "$*" >> "$APT_TEST_LOG"
+for arg; do case "$arg" in Dir::Cache::archives=*) archive=${arg#*=} ;; esac; done
+case "$*" in
+ *" --print-uris "*) printf "'https://example.invalid/ffmpeg.deb' ffmpeg_1_amd64.deb %d SHA256:%s\n" ;;
+ *" --download-only "*) printf %%s %q > "$archive/ffmpeg_1_amd64.deb" ;;
+ *" install "*) exit 99 ;;
+esac`, len(data), digest, data))
+	if err := os.Remove(filepath.Join(f.bin, "cp")); err != nil {
+		t.Fatal(err)
+	}
+	f.stub("cp", `for destination; do :; done
+printf partial > "$destination"
+exit 1`)
+	code, out, _ := f.install("APT_ARCHIVE_CACHE="+cache, "APT_ARCHIVES_ROOT="+archives, "ffmpeg")
+	if code == 0 {
+		t.Fatalf("failed publication succeeded: %s", out)
+	}
+	for _, dir := range []string{cache, archives} {
+		if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
+			t.Errorf("failed publication left temporary archives: %v %v", entries, err)
+		}
+	}
+}
+
 func TestCIMediaArchiveCachePrecedesBoundedProvisioning(t *testing.T) {
 	root := packagingRoot(t)
 	for _, tc := range []struct{ workflow, job, step string }{
@@ -353,7 +443,7 @@ func TestCIMediaArchiveCachePrecedesBoundedProvisioning(t *testing.T) {
 		}
 	}
 	action := packagingRead(t, filepath.Join(root, ".github", "actions", "apt-media-cache", "action.yml"))
-	for _, want := range []string{"uses: actions/cache@v4", "path: ${{ steps.inventory.outputs.path }}/*.deb", "key: ${{ steps.inventory.outputs.key }}", "restore-keys: ${{ steps.inventory.outputs.prefix }}", ".github/apt-media-cache-key.sh"} {
+	for _, want := range []string{"uses: actions/cache@v4", "path: ${{ steps.inventory.outputs.path }}/*.deb", "key: ${{ steps.inventory.outputs.key }}", "restore-keys: |\n          ${{ steps.inventory.outputs.prefix }}\n          ${{ steps.inventory.outputs.compatible }}", ".github/apt-media-cache-key.sh"} {
 		if !strings.Contains(action, want) {
 			t.Errorf("media cache is missing %s", want)
 		}
@@ -365,7 +455,7 @@ func TestMediaAptCacheKeySeparatesSourcesArchitectureAndVersions(t *testing.T) {
 		t.Skip("apt is Linux's")
 	}
 	root := t.TempDir()
-	bin := packagingTools(t, "bash", "mkdir", "sha256sum", "sort", "cat")
+	bin := packagingTools(t, "bash", "mkdir", "sha256sum", "sort", "cat", "grep")
 	for _, name := range []string{"apt-cache", "dpkg", "dpkg-query", "date"} {
 		fixture := map[string]string{"apt-cache": "candidate", "dpkg": "arch", "dpkg-query": "installed", "date": "day"}[name]
 		testFile(t, filepath.Join(bin, name), "#!/bin/sh\ncat \"$APT_KEY_TEST_ROOT/"+fixture+"\"\n", 0700)
@@ -376,7 +466,7 @@ func TestMediaAptCacheKeySeparatesSourcesArchitectureAndVersions(t *testing.T) {
 	script := filepath.Join(packagingRoot(t), ".github", "apt-media-cache-key.sh")
 	output := filepath.Join(root, "output")
 	job := "contract-go"
-	key := func() (prefix, full string) {
+	key := func() (compatible, prefix, full string) {
 		testFile(t, output, "", 0600)
 		result := runPackaging(t, root, bin, []string{"APT_KEY_TEST_ROOT=" + root, "APT_CONFIG_ROOT=" + root, "APT_OS_RELEASE=" + filepath.Join(root, "os-release"), "RUNNER_TEMP=" + root, "GITHUB_OUTPUT=" + output, "GITHUB_JOB=" + job}, true, script)
 		if result.code != 0 {
@@ -385,55 +475,67 @@ func TestMediaAptCacheKeySeparatesSourcesArchitectureAndVersions(t *testing.T) {
 		for _, line := range strings.Split(packagingRead(t, output), "\n") {
 			k, v, _ := strings.Cut(line, "=")
 			switch k {
+			case "compatible":
+				compatible = v
 			case "prefix":
 				prefix = v
 			case "key":
 				full = v
 			}
 		}
-		if prefix == "" || full == "" || !strings.HasPrefix(full, prefix) {
+		if compatible == "" || prefix == "" || full == "" || !strings.HasPrefix(full, prefix) || !strings.HasPrefix(prefix, compatible) {
 			t.Fatal("missing cache key or restore prefix")
 		}
-		return prefix, full
+		return compatible, prefix, full
 	}
-	prefix, first := key()
-	if p, same := key(); p != prefix || same != first {
+	compatible, prefix, first := key()
+	if c, p, same := key(); c != compatible || p != prefix || same != first {
 		t.Fatal("the same job, date and package inventory must reuse its exact cache key")
 	}
 	testFile(t, filepath.Join(root, "day"), "2026-12-23\n", 0600)
-	if p, nextDay := key(); p != prefix || nextDay == first {
+	if c, p, nextDay := key(); c != compatible || p != prefix || nextDay == first {
 		t.Error("a new UTC day must allow refreshing the cache with the same runner inventory")
 	}
 	testFile(t, filepath.Join(root, "day"), "2026-12-22\n", 0600)
 	job = "tvs"
-	if p, otherJob := key(); p != prefix || otherJob == first {
+	if c, p, otherJob := key(); c != compatible || p != prefix || otherJob == first {
 		t.Error("another provisioning job must be able to save its own archive inventory")
 	}
 	job = "contract-go"
 	testFile(t, filepath.Join(root, "candidate"), "ffmpeg 2\n", 0600)
-	p, second := key()
-	if p != prefix || second == first {
+	c, p, second := key()
+	if c != compatible || p != prefix || second == first {
 		t.Fatal("version changes must change the exact key but retain the verified-restore prefix")
 	}
 	testFile(t, filepath.Join(root, "installed"), "libfixture 2\n", 0600)
-	p, third := key()
-	if p != prefix || third == second {
+	c, p, third := key()
+	if c != compatible || p != prefix || third == second {
 		t.Fatal("installed inventory changes must change the exact key")
 	}
+	testFile(t, filepath.Join(root, "apt-mirrors.txt"), "https://mirror.example.invalid/ubuntu\n", 0600)
+	c, p, _ = key()
+	if c != compatible || p == prefix {
+		t.Fatal("mirror changes must preserve the compatible prefix and change the source-specific prefix")
+	}
 	testFile(t, filepath.Join(root, "sources.list"), "deb http://archive.ubuntu.com/ubuntu noble universe\n", 0600)
-	p, _ = key()
-	if p == prefix {
-		t.Fatal("different repository sources shared a restore prefix")
+	c, next, _ := key()
+	if c != compatible || next == p {
+		t.Fatal("repository changes must preserve the compatible prefix and change the source-specific prefix")
 	}
 	testFile(t, filepath.Join(root, "arch"), "arm64\n", 0600)
-	next, _ := key()
-	if next == p {
-		t.Fatal("architectures shared a restore prefix")
+	archPrefix, _, _ := key()
+	if archPrefix == compatible {
+		t.Fatal("architectures shared a compatible restore prefix")
 	}
 	testFile(t, filepath.Join(root, "os-release"), "ID=ubuntu\nVERSION_ID=26.04\n", 0600)
-	p, _ = key()
-	if p == next {
-		t.Fatal("different operating system versions shared a restore prefix")
+	osPrefix, _, _ := key()
+	if osPrefix == archPrefix {
+		t.Fatal("different operating system versions shared a compatible restore prefix")
+	}
+	testFile(t, filepath.Join(root, "os-release"), "ID=other\nVERSION_ID=26.04\n", 0600)
+	otherPrefix, _, _ := key()
+	if otherPrefix == osPrefix {
+		t.Fatal("different distributions shared a compatible restore prefix")
 	}
 }
 

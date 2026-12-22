@@ -14,4 +14,16 @@ runs:
       with:
         path: ${{ steps.inventory.outputs.path }}/*.deb
         key: ${{ steps.inventory.outputs.key }}
-        restore-keys: ${{ steps.inventory.outputs.prefix }}
+        restore-keys: |
+          ${{ steps.inventory.outputs.prefix }}
+          ${{ steps.inventory.outputs.compatible }}
+    - name: Isolate restored archives
+      shell: bash
+      env:
+        APT_ARCHIVE_CACHE: ${{ steps.inventory.outputs.path }}
+      run: |
+        mkdir -p -- "$APT_ARCHIVE_CACHE/restored"
+        shopt -s nullglob
+        for archive in "$APT_ARCHIVE_CACHE"/*.deb; do
+          mv -- "$archive" "$APT_ARCHIVE_CACHE/restored/"
+        done
