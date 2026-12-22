@@ -1,0 +1,208 @@
+package installer
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+)
+
+const oldLayout = `{"version":1,"bar":{"layout":{"left":[{"id":"clock"},{"id":"eyad.beam","mediaKeys":false,"title":"Den","refreshIntervalSec":42},{"id":"volume"}]}},"other":{"keep":true}}`
+const newLayout = `{"version":1,"bar":{"layout":{"left":[{"id":"clock"},{"id":"eyad.rimokon","mediaKeys":false,"title":"Den","refreshIntervalSec":42},{"id":"volume"}]}},"other":{"keep":true}}`
+
+func installOldPlugin(t *testing.T, f *fixture, dev bool) {
+	t.Helper()
+	writeFile(t, f.srcPath(plugin+"/manifest.json"), `{"id":"eyad.rimokon"}`, 0644)
+	if dev {
+		if err := os.MkdirAll(f.homePath(oldPluginRel), 0755); err != nil {
+			t.Fatal(err)
+		}
+		symlink(t, f.srcPath(oldPluginRel+"/manifest.json"), f.homePath(oldPluginRel+"/manifest.json"))
+		symlink(t, f.srcPath(oldPluginRel+"/Service.qml"), f.homePath(oldPluginRel+"/Service.qml"))
+	} else {
+		writeFile(t, f.homePath(oldPluginRel+"/manifest.json"), `{"id":"eyad.beam"}`, 0644)
+		writeFile(t, f.homePath(oldPluginRel+"/Service.qml"), "old plugin\n", 0644)
+		writeFile(t, f.homePath(oldPluginRel+"/.installed-from"), f.src+"\n", 0644)
+	}
+	f.commands.tools["omarchy"] = true
+	f.commands.tools["omarchy-shell"] = true
+	f.commands.tools["omarchy-restart-shell"] = true
+}
+
+func sameLayout(t *testing.T, got, want string) {
+	t.Helper()
+	var a, b any
+	if err := json.Unmarshal([]byte(got), &a); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal([]byte(want), &b); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(a, b) {
+		t.Errorf("layout %s, want %s", got, want)
+	}
+}
+
+func TestPluginRenameRescansAndPreservesBarSlot(t *testing.T) {
+	const stringOld = `{"version":1,"bar":{"layout":{"left":["clock","eyad.beam","volume"]}}}`
+	const stringBoth = `{"version":1,"bar":{"layout":{"left":["clock",{"id":"eyad.rimokon"},"eyad.beam","volume"]}}}`
+	const stringNew = `{"version":1,"bar":{"layout":{"left":["clock",{"id":"eyad.rimokon"},"volume"]}}}`
+	const disabled = `{"version":1,"bar":{"layout":{"left":["clock","volume"]}}}`
+	for _, mode := range []string{"copy", "dev", "rescan fails", "id change fails", "list invalid", "string", "enable fails", "enable not confirmed", "disable not confirmed", "already enabled", "new foreign", "old disabled"} {
+		t.Run(mode, func(t *testing.T) {
+			f := newFixture(t)
+			installOldPlugin(t, f, mode == "dev")
+			layout := oldLayout
+			switch mode {
+			case "string", "enable fails", "enable not confirmed":
+				layout = stringOld
+			case "disable not confirmed":
+				layout = stringBoth
+			case "old disabled":
+				layout = disabled
+			case "already enabled":
+				layout = newLayout
+			case "new foreign":
+				writeFile(t, f.homePath(plugin+"/Service.qml"), "foreign", 0644)
+			}
+			initial := layout
+			scanned, lists := false, 0
+			var mutations []string
+			f.commands.omarchyRun = func(c Command) error {
+				switch strings.Join(c.Args, " ") {
+				case "shell rescanPlugins":
+					if mode == "rescan fails" {
+						return fakeExit(1)
+					}
+					scanned = true
+				case "plugin list --json":
+					lists++
+					if mode == "list invalid" {
+						fmt.Fprint(c.Stdout, "not JSON")
+						return nil
+					}
+					old := strings.Contains(layout, `"eyad.beam"`)
+					newEnabled := strings.Contains(layout, `"eyad.rimokon"`)
+					if !scanned || lists == 1 {
+						if mode == "dev" {
+							fmt.Fprint(c.Stdout, `[]`)
+						} else {
+							fmt.Fprintf(c.Stdout, `[{"id":"eyad.beam","enabled":%t}]`, old)
+						}
+						return nil
+					}
+					if mode == "dev" {
+						fmt.Fprintf(c.Stdout, `[{"id":"eyad.rimokon","enabled":%t}]`, newEnabled)
+					} else {
+						fmt.Fprintf(c.Stdout, `[{"id":"eyad.beam","enabled":%t},{"id":"eyad.rimokon","enabled":%t}]`, old, newEnabled)
+					}
+				case "shell listShellConfig":
+					fmt.Fprint(c.Stdout, layout)
+				case "bar set eyad.beam id eyad.rimokon":
+					mutations = append(mutations, "replace")
+					if !scanned || lists < 2 {
+						t.Error("replaced before rescan found the new manifest")
+					}
+					if mode == "id change fails" {
+						return fakeExit(1)
+					}
+					layout = newLayout
+				case "plugin enable eyad.rimokon --section left --index 1":
+					mutations = append(mutations, "enable")
+					if !scanned || lists < 2 {
+						t.Error("enabled before scan found replacement")
+					}
+					if mode == "enable fails" {
+						return fakeExit(1)
+					}
+					if mode != "enable not confirmed" {
+						layout = stringBoth
+					}
+				case "plugin disable eyad.beam":
+					mutations = append(mutations, "disable")
+					if layout != stringBoth {
+						t.Fatal("disabled old before new placed")
+					}
+					if mode != "disable not confirmed" {
+						layout = stringNew
+					}
+				default:
+					t.Fatalf("unexpected Omarchy call %v", c.Args)
+				}
+				return nil
+			}
+			var args []string
+			if mode == "dev" {
+				args = []string{"--dev"}
+			}
+			code := f.run(args...)
+			switch mode {
+			case "copy", "dev", "string", "already enabled", "old disabled":
+				want := newLayout
+				var changes []string
+				switch mode {
+				case "copy", "dev":
+					changes = []string{"replace"}
+				case "string":
+					want = stringNew
+					changes = []string{"enable", "disable"}
+				case "old disabled":
+					want = disabled
+				}
+				if code != 0 || !slices.Equal(mutations, changes) {
+					t.Errorf("upgrade code %d, changes %v, stderr %s", code, mutations, f.err.String())
+				}
+				sameLayout(t, layout, want)
+				f.wantCode(0, args...)
+				if !slices.Equal(mutations, changes) {
+					t.Errorf("rerun changed the migrated slot: %v", mutations)
+				}
+			default:
+				if code == 0 {
+					t.Error("failed migration reported success")
+				}
+				sameLayout(t, layout, initial)
+				if !slices.Contains(f.commandNames(), "beam menu install") || !slices.Contains(f.commandNames(), "omarchy-restart-shell ") {
+					t.Errorf("failure skipped remaining installation: %v", f.commandNames())
+				}
+				if mode == "new foreign" && len(mutations) != 0 {
+					t.Errorf("foreign plugin was altered: %v", mutations)
+				}
+			}
+		})
+	}
+}
+
+func TestPluginRenameWithoutRunningShellKeepsLayout(t *testing.T) {
+	for _, body := range []string{oldLayout, `{"version":1,"bar":{"layout":{"left":["clock","eyad.beam","volume"]}}}`} {
+		t.Run(body, func(t *testing.T) {
+			f := newFixture(t)
+			installOldPlugin(t, f, false)
+			path := f.homePath(".config/omarchy/shell.json")
+			writeFile(t, path, body, 0600)
+			f.commands.omarchyRun = func(c Command) error { fmt.Fprint(c.Stderr, "omarchy-shell is not running\n"); return fakeExit(1) }
+			f.wantCode(0)
+			got, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			sameLayout(t, string(got), strings.Replace(body, "eyad.beam", "eyad.rimokon", 1))
+			before := string(got)
+			f.wantCode(0)
+			got, err = os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(got) != before {
+				t.Error("second offline install changed saved settings")
+			}
+			if _, err := os.Stat(filepath.Join(f.home, oldPluginRel)); err != nil {
+				t.Errorf("old plugin not retained: %v", err)
+			}
+		})
+	}
+}

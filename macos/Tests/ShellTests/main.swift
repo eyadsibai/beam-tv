@@ -110,8 +110,11 @@ try FileManager.default.createDirectory(atPath: folders, withIntermediateDirecto
 check(BeamLog.stateDirectory(base: folders) == folders + "/rimokon", "new state uses rimokon")
 try FileManager.default.createDirectory(atPath: folders + "/beam", withIntermediateDirectories: false)
 check(BeamLog.stateDirectory(base: folders) == folders + "/beam", "old-only state uses beam")
+try Data("fixture".utf8).write(to: URL(fileURLWithPath: folders + "/beam/web-token"))
 try FileManager.default.createDirectory(atPath: folders + "/rimokon", withIntermediateDirectories: false)
-check(BeamLog.stateDirectory(base: folders) == folders + "/rimokon", "both state directories prefer rimokon")
+check(BeamLog.stateDirectory(base: folders) == folders + "/beam", "empty new state must not replace old pairing state")
+try Data("fixture".utf8).write(to: URL(fileURLWithPath: folders + "/rimokon/beam.log"))
+check(BeamLog.stateDirectory(base: folders) == folders + "/rimokon", "nonempty new state takes precedence")
 let tools = logHome + "/tools"
 try FileManager.default.createDirectory(atPath: tools, withIntermediateDirectories: false)
 for tool in ["beam", "rimokon"] {

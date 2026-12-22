@@ -54,3 +54,36 @@ func TestWidgetBridgePrefersEnabledPlugin(t *testing.T) {
 		})
 	}
 }
+
+func TestWidgetMigrateAddsNewMirrorBeforeReplacingSlot(t *testing.T) {
+	h := contract.New(t)
+	h.ConfigTOML(`invalid = [`)
+	const old = `{"version":1,"bar":{"layout":{"left":[{"id":"clock"},{"id":"eyad.beam","mediaKeys":false},{"id":"volume"}]}}}`
+	const renamed = `{"version":1,"bar":{"layout":{"left":[{"id":"clock"},{"id":"eyad.rimokon","mediaKeys":false},{"id":"volume"}]}}}`
+	h.File("layout.json", old, 0600)
+	h.Stub("omarchy", `case "$*" in
+ 'plugin add https://github.com/eyadsibai/omarchy-rimokon-plugin --yes')
+   mkdir -p "$HOME/.config/omarchy/plugins/eyad.rimokon"
+   echo '{"id":"eyad.rimokon"}' > "$HOME/.config/omarchy/plugins/eyad.rimokon/manifest.json"
+   echo add >> "$HOME/changes";;
+ 'plugin list --json')
+   test -f "$HOME/.config/omarchy/plugins/eyad.rimokon/manifest.json" || exit 99
+   if grep -q eyad.beam "$HOME/layout.json"; then echo '[{"id":"eyad.beam","enabled":true},{"id":"eyad.rimokon","enabled":false}]'; else echo '[{"id":"eyad.beam","enabled":false},{"id":"eyad.rimokon","enabled":true}]'; fi;;
+ 'bar set eyad.beam id eyad.rimokon')
+   echo replace >> "$HOME/changes"
+   printf '%s' '`+renamed+`' > "$HOME/layout.json";;
+ *) exit 99;; esac`)
+	h.Stub("omarchy-shell", `case "$*" in 'shell rescanPlugins') echo rescan >> "$HOME/changes";; 'shell listShellConfig') cat "$HOME/layout.json";; *) exit 99;; esac`)
+	h.Beam("--widget-migrate").Want(0, "Rimokon widget is installed; existing bar settings kept.\n", "")
+	if data, err := os.ReadFile(h.Path("layout.json")); err != nil || string(data) != renamed {
+		t.Fatalf("layout %q (%v)", data, err)
+	}
+	if data, err := os.ReadFile(h.Path("changes")); err != nil || string(data) != "add\nrescan\nreplace\n" {
+		t.Errorf("migration order %q (%v)", data, err)
+	}
+	// Both installation and placement are idempotent.
+	h.Beam("--widget-migrate").Want(0, "Rimokon widget is installed; existing bar settings kept.\n", "")
+	if data, err := os.ReadFile(h.Path("changes")); err != nil || string(data) != "add\nrescan\nreplace\nrescan\n" {
+		t.Errorf("rerun %q (%v)", data, err)
+	}
+}

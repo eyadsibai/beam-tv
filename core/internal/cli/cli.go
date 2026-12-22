@@ -483,6 +483,9 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	if code, done := b.windowForm(ctx, words); done {
 		return code
 	}
+	if len(words) == 1 && words[0] == "--widget-migrate" {
+		return b.widgetMigrate(ctx)
+	}
 	if len(words) > 0 && words[0] == "--widget-status" {
 		if len(words) == 1 {
 			return b.widgetStatus(ctx, false)

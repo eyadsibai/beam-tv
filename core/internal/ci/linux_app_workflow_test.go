@@ -33,7 +33,7 @@ func TestLinuxAppWorkflowRunsNativeTests(t *testing.T) {
 		t.Error("Linux app job must report the native suite result")
 	}
 	checks := nativeJob(t, string(data), "checks")
-	for _, want := range []string{`apps/linux/*.qml apps/linux/Beam/*.qml`, `apps/linux/i18n/*.json`} {
+	for _, want := range []string{`apps/linux/*.qml apps/linux/Rimokon/*.qml`, `apps/linux/i18n/*.json`} {
 		if !strings.Contains(checks, want) {
 			t.Errorf("QML syntax check does not include %q", want)
 		}

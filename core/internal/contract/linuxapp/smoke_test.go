@@ -339,13 +339,13 @@ func TestSmokeRemoteThenCaster(t *testing.T) {
 	s := newSmoke(t)
 	s.start("remote")
 	state := s.waitFor("connection to the TV", func(state appState) bool { return state.Connected })
-	if !slices.Equal(state.Windows, []string{"remote"}) || !slices.Equal(state.Titles, []string{"TV remote"}) || state.TV != "living_room" || state.RightToLeft {
+	if !slices.Equal(state.Windows, []string{"remote"}) || !slices.Equal(state.Titles, []string{"Rimokon remote"}) || state.TV != "living_room" || state.RightToLeft {
 		t.Fatalf("remote state %#v", state)
 	}
 	requireCalls(t, s, "beam -t =living_room status --json", "beam -t =living_room tv pipe", "cast watch", "beam -t =living_room apps --json")
 	s.call("open", "cast")
 	state = s.waitFor("caster", func(state appState) bool { return slices.Equal(state.Windows, []string{"remote", "cast"}) })
-	if !slices.Equal(state.Titles, []string{"TV remote", "Cast"}) {
+	if !slices.Equal(state.Titles, []string{"Rimokon remote", "Rimokon Cast"}) {
 		t.Errorf("titles %v", state.Titles)
 	}
 	requireCalls(t, s, "cast videos", "beam library list --json")
@@ -872,7 +872,7 @@ func TestSmokeLiveVolumeCrossesTheSplit(t *testing.T) {
 	s.write("bin/omarchy-shell", "#!/bin/sh\nprintf '%s\\n' \"omarchy-shell $*\" >> \"$HOME/calls.log\"\nexit 1\n", 0755)
 	s.start("remote")
 	s.waitFor("pipe volume", func(state appState) bool { return state.Connected && state.Volume == 39 && state.Muted })
-	const notice = "omarchy-shell -q eyad.beam tvVolume living_room 39 true"
+	const notice = "omarchy-shell eyad.rimokon tvVolume living_room 39 true"
 	requireCalls(t, s, notice)
 	s.quit()
 	if got := strings.Count(s.calls(), notice); got != 1 {

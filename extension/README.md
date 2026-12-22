@@ -57,7 +57,13 @@ From a script (bash; the key and the link stay off curl's command line, which ot
 
 ```sh
 state=${XDG_STATE_HOME:-$HOME/.local/state}
-if [[ -d $state/rimokon ]]; then state=$state/rimokon; else state=$state/beam; fi
+if [[ -d $state/rimokon && -n $(find "$state/rimokon" -mindepth 1 -maxdepth 1 -print -quit 2>/dev/null) ]]; then
+  state=$state/rimokon
+elif [[ -d $state/beam ]]; then
+  state=$state/beam
+else
+  state=$state/rimokon
+fi
 curl -H @<(printf 'X-Beam-Token: %s\nContent-Type: application/json\n' "$(< "$state/web-token")") \
   --data @- http://192.0.2.20:8770/cast <<'EOF'
 {"url": "https://www.youtube.com/watch?v=aqz-KE-bpKQ", "mode": "queue"}

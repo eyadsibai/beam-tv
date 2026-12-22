@@ -162,18 +162,18 @@ esac
 
 func TestPluginMirrorStageRejectsSymlinksBeforeCredentials(t *testing.T) {
 	script := mirrorStep(t, "Stage verified plugin files")
-	for _, bad := range []string{"", "LICENSE", "assets/omarchy-panel.png", ".config/omarchy/plugins/eyad.beam/unsafe", "gitlink"} {
+	for _, bad := range []string{"", "LICENSE", "assets/omarchy-panel.png", ".config/omarchy/plugins/eyad.rimokon/unsafe", "gitlink"} {
 		t.Run(bad, func(t *testing.T) {
 			dir, home := t.TempDir(), t.TempDir()
 			tools := packagingTools(t, "bash", "git", "find", "mktemp", "cp", "cat")
-			for _, path := range []string{"LICENSE", "assets/omarchy-panel.png", ".config/omarchy/plugins/eyad.beam/manifest.json"} {
+			for _, path := range []string{"LICENSE", "assets/omarchy-panel.png", ".config/omarchy/plugins/eyad.rimokon/manifest.json"} {
 				ciWorkflowWrite(t, dir, path, "safe fixture\n")
 			}
 			ciWorkflowGit(t, home, dir, "init", "-q")
 			ciWorkflowGit(t, home, dir, "add", ".")
 			ciWorkflowGit(t, home, dir, "commit", "-q", "-m", "fixture")
 			if bad == "gitlink" {
-				ciWorkflowGit(t, home, dir, "update-index", "--add", "--cacheinfo", "160000,0123456789012345678901234567890123456789,.config/omarchy/plugins/eyad.beam/submodule")
+				ciWorkflowGit(t, home, dir, "update-index", "--add", "--cacheinfo", "160000,0123456789012345678901234567890123456789,.config/omarchy/plugins/eyad.rimokon/submodule")
 			} else if bad != "" {
 				sentinel := filepath.Join(home, "synthetic-key")
 				testFile(t, sentinel, "must never be copied\n", 0600)
@@ -231,6 +231,72 @@ printf '%s\n' "$RELEASE_FIXTURE"
 			r := runPackaging(t, dir, tools, []string{"HEAD_FIXTURE=" + tc.head, "REFS_FIXTURE=" + tc.refs, "RELEASE_FIXTURE=" + tc.release, "TAG=v1.2.3", "VERIFIED_SHA=" + sha, "GITHUB_REPOSITORY=eyadsibai/beam-tv"}, false, "-e", "-c", script)
 			if (r.code == 0) != tc.want {
 				t.Errorf("recheck acceptance=%v want %v: %+v", r.code == 0, tc.want, r)
+			}
+		})
+	}
+}
+
+func TestPluginMirrorsKeepSeparateIdentities(t *testing.T) {
+	workflow := remoteSource(t, ".github/workflows/plugin-mirror.yml")
+	for _, want := range []string{"RIMOKON_PLUGIN_DEPLOY_KEY", "git@github.com:eyadsibai/omarchy-rimokon-plugin.git", "plugin=.config/omarchy/plugins/eyad.rimokon", "git@github.com:eyadsibai/omarchy-beam-plugin.git", "Stage final legacy plugin", "Push final legacy widget", "steps.verify.outputs.tag == 'v0.13.0'"} {
+		if !strings.Contains(workflow, want) {
+			t.Errorf("mirror workflow missing %q", want)
+		}
+	}
+	legacy := remoteSource(t, ".github/legacy-plugin/widget.patch")
+	for _, want := range []string{"This widget is now Rimokon", "ريموكون", "rimokon --widget-migrate"} {
+		if !strings.Contains(legacy, want) {
+			t.Errorf("legacy widget notice missing %q", want)
+		}
+	}
+	if strings.Contains(legacy, "manifest.json") {
+		t.Fatal("legacy patch must not change its manifest identity")
+	}
+	readme := remoteSource(t, ".github/legacy-plugin/README.md")
+	if !strings.HasPrefix(readme, "# This widget is now Rimokon") || !strings.Contains(readme, "ريموكون") || !strings.Contains(readme, "rimokon --widget-migrate") {
+		t.Error("legacy README lacks migration notice")
+	}
+}
+
+func TestPluginMirrorLegacyStageRejectsSymlinks(t *testing.T) {
+	script := mirrorStep(t, "Stage final legacy plugin")
+	// A compact fixture for the pinned archive, independent of checkout depth.
+	for _, bad := range []string{"", ".github/legacy-plugin/README.md", "LICENSE", "assets/omarchy-panel.png"} {
+		t.Run(bad, func(t *testing.T) {
+			dir, scratch := t.TempDir(), t.TempDir()
+			tools := packagingTools(t, "bash", "git", "find", "mktemp", "cp", "tar", "jq")
+			plugin := ".config/omarchy/plugins/eyad.beam"
+			ciWorkflowWrite(t, dir, plugin+"/manifest.json", `{"id":"eyad.beam"}`)
+			ciWorkflowWrite(t, dir, plugin+"/Panel.qml", "original\n")
+			ciWorkflowGit(t, scratch, dir, "init", "-q")
+			ciWorkflowGit(t, scratch, dir, "add", ".")
+			ciWorkflowGit(t, scratch, dir, "commit", "-q", "-m", "fixture")
+			script := strings.Replace(script, "legacy=274a6148acb23a438e5f3fb7bb74d569dadfdbaa", "legacy=HEAD", 1)
+			ciWorkflowWrite(t, dir, ".github/legacy-plugin/widget.patch", "--- a/Panel.qml\n+++ b/Panel.qml\n@@ -1 +1 @@\n-original\n+notice\n")
+			ciWorkflowWrite(t, dir, ".github/legacy-plugin/README.md", "legacy notice\n")
+			ciWorkflowWrite(t, dir, "LICENSE", "license\n")
+			ciWorkflowWrite(t, dir, "assets/omarchy-panel.png", "preview\n")
+			if bad != "" {
+				sentinel := filepath.Join(scratch, "synthetic-key")
+				testFile(t, sentinel, "must never be copied\n", 0600)
+				if err := os.Remove(filepath.Join(dir, bad)); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(sentinel, filepath.Join(dir, bad)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			output := filepath.Join(scratch, "outputs")
+			testFile(t, output, "", 0600)
+			r := runPackaging(t, dir, tools, []string{"RUNNER_TEMP=" + scratch, "GITHUB_OUTPUT=" + output}, false, "-e", "-c", script)
+			got := packagingRead(t, output)
+			if bad == "" {
+				stage := strings.TrimSpace(strings.TrimPrefix(got, "path="))
+				if r.code != 0 || !strings.HasPrefix(got, "path=") || packagingRead(t, filepath.Join(stage, "Panel.qml")) != "notice\n" {
+					t.Fatalf("safe legacy stage failed: %+v, %q", r, got)
+				}
+			} else if r.code == 0 || got != "" {
+				t.Fatalf("unsafe legacy source accepted: %+v, %q", r, got)
 			}
 		})
 	}

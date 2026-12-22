@@ -951,6 +951,20 @@ func (b *beam) widgetStatus(ctx context.Context, showID bool) int {
 	}
 }
 
+// widgetMigrate is an explicit user request to switch from the archived widget.
+func (b *beam) widgetMigrate(ctx context.Context) int {
+	b.logAs = "-"
+	home, err := os.UserHomeDir()
+	if err == nil {
+		err = omarchy.InstallAndMigrate(ctx, home, omarchy.Run)
+	}
+	if err != nil {
+		return b.die(err.Error())
+	}
+	fmt.Fprintln(b.stdout, "Rimokon widget is installed; existing bar settings kept.")
+	return 0
+}
+
 // offerWidget offers to put Beam's widget on Omarchy's bar, where it isn't yet (Beam installed
 // first, from the AUR say). Only in a terminal (in and out: omarchy plugin add and enable ask
 // their own questions there) and only on a yes, so the bar's config is never changed unasked;

@@ -400,7 +400,7 @@ func TestMacFirewallNamesInstalledBeam(t *testing.T) {
 // to the old command could pass Go tests and fail after a package upgrade.
 func TestShippedClientsDoNotReferenceBeamCore(t *testing.T) {
 	root := packagingRoot(t)
-	for _, dir := range []string{".config/omarchy/plugins/eyad.beam", ".config/fish/completions", "macos/Sources/Beam", "extension", "examples/systemd", "apps/linux"} {
+	for _, dir := range []string{".config/omarchy/plugins/eyad.rimokon", ".config/fish/completions", "macos/Sources/Beam", "extension", "examples/systemd", "apps/linux"} {
 		path := filepath.Join(root, dir)
 		if dir == "apps/linux" {
 			if _, err := os.Stat(path); os.IsNotExist(err) {

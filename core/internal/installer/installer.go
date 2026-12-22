@@ -239,7 +239,8 @@ func (s *session) run(ctx context.Context) (int, error) {
 		return 1, err
 	}
 	if err := s.migratePlugin(ctx); err != nil {
-		return 1, err
+		fmt.Fprintf(s.Err, "couldn't migrate the Omarchy widget: %v\n", err)
+		s.skipped = true
 	}
 	s.menu(ctx, "install")
 	if err := ctx.Err(); err != nil {

@@ -37,7 +37,7 @@ These checks are not a legal clearance.
 | Homebrew | formula `beam-tv`, cask `beam` | formula `rimokon`, cask `rimokon` | `formula_renames.json` and `cask_renames.json` in the tap, so `brew upgrade` moves people across. |
 | Nix | `packages.*.beam-tv` | `packages.*.rimokon` | The old attribute stays as an alias. |
 | .deb / .rpm (#657) | `beam-tv` | `rimokon` | `Replaces`, `Conflicts` and `Provides: beam-tv`. Better still: rename before #657 first publishes, so no `beam-tv` package ever exists. |
-| Omarchy plugin | `eyad.beam`, mirror repo `omarchy-beam-plugin` | `eyad.rimokon`, mirror `omarchy-rimokon-plugin` | The installer enables the new plugin and disables the old one. The repo redirect keeps old clones working. |
+| Omarchy plugin | `eyad.beam`, mirror repo `omarchy-beam-plugin` | `eyad.rimokon`, mirror `omarchy-rimokon-plugin` | The installer moves the widget in place, preserving layout and settings. The new mirror is a separate repo; the old mirror receives a final bilingual notice and is archived, with its `eyad.beam` identity unchanged. |
 | Mac app | `Beam.app`, bundle id `tv.beam.Beam`, scheme `beam://` | `Rimokon.app` | **The bundle id stays.** Changing it would lose settings and macOS's Local Network permission. Both `rimokon://` and `beam://` are registered. |
 | MPRIS and systemd | `org.mpris.MediaPlayer2.beam`, `beam-mpris.service` | `…rimokon`, `rimokon-mpris.service` | The installer and packages remove the old unit. The old bus name is dropped at once: only desktop widgets read it, and they find players by listing. |
 | `beam web` and the extension | header `X-Beam-Token` | `X-Rimokon-Token` | Both headers are accepted. The extension sends the new one. |
@@ -50,7 +50,7 @@ These checks are not a legal clearance.
 
 **Owner's steps first (only the owner can do these):**
 1. Buy `rimokon.dev`, and `rimokon.tv` if wanted. Point the domain at GitHub Pages.
-2. Rename the repositories on GitHub (Settings, then Rename): `beam-tv` → `rimokon`, `omarchy-beam-plugin` → `omarchy-rimokon-plugin`. Every clone, worktree and agent keeps working through the redirects.
+2. Rename `beam-tv` to `rimokon` on GitHub (Settings, then Rename); clones, worktrees and agents keep working through its redirect. Publish the separate `omarchy-rimokon-plugin` mirror at v0.13.0, update `omarchy-beam-plugin` once with its legacy identity and migration notice, then archive the old plugin repo.
 3. Claim the AUR names by publishing the new packages (from the R3 PR), and file the merge request for the old ones.
 
 **Then five PRs, each fully tested.** The behaviour changes (R2 to R4) come first and can run in parallel. They keep the old module path, so they don't conflict with the open feature PRs. The mechanical sweeps (R1, R5) go last, once v0.13.0's other PRs have merged, so they're one clean pass and nothing else has to be rebased on top of them.

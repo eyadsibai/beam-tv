@@ -214,6 +214,7 @@ Panel {
   }
 
   IpcHandler {
+    id: widgetIPC
     target: root.ipcTarget
     function open(): void { root.open() }
     function close(): void { root.close() }
@@ -236,6 +237,32 @@ Panel {
     function mirrorScreen(): void { media.setScreenLayout("mirror") }
     function extendScreen(): void { media.setScreenLayout("extend") }
     function caster(): void { root.openCaster() }
+  }
+
+  // Keep old bindings and the older Linux app's volume relay working after migration.
+  IpcHandler {
+    target: "eyad.beam"
+    function open(): void { widgetIPC.open() }
+    function close(): void { widgetIPC.close() }
+    function show(): void { widgetIPC.show() }
+    function hide(): void { widgetIPC.hide() }
+    function toggle(): void { widgetIPC.toggle() }
+    function remote(): void { widgetIPC.remote() }
+    function refresh(): string { return widgetIPC.refresh() }
+    function status(): string { return widgetIPC.status() }
+    function setup(): void { widgetIPC.setup() }
+    function install(): void { widgetIPC.install() }
+    function scene(name: string): string { return widgetIPC.scene(name) }
+    function tvVolume(name: string, level: int, muted: bool): void { widgetIPC.tvVolume(name, level, muted) }
+    function volumeUp(): void { widgetIPC.volumeUp() }
+    function volumeDown(): void { widgetIPC.volumeDown() }
+    function toggleMute(): void { widgetIPC.toggleMute() }
+    function togglePower(): void { widgetIPC.togglePower() }
+    function toggleScreen(): void { widgetIPC.toggleScreen() }
+    function toggleHeadless(): void { widgetIPC.toggleHeadless() }
+    function mirrorScreen(): void { widgetIPC.mirrorScreen() }
+    function extendScreen(): void { widgetIPC.extendScreen() }
+    function caster(): void { widgetIPC.caster() }
   }
 
   // One glyph and no label, so it fits a vertical bar (left or right) as it fits a

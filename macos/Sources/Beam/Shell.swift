@@ -531,7 +531,7 @@ enum BeamLog {
         let new = (base as NSString).appendingPathComponent("rimokon")
         let old = (base as NSString).appendingPathComponent("beam")
         var isDirectory: ObjCBool = false
-        if FileManager.default.fileExists(atPath: new, isDirectory: &isDirectory) && isDirectory.boolValue { return new }
+        if let entries = try? FileManager.default.contentsOfDirectory(atPath: new), !entries.isEmpty { return new }
         if FileManager.default.fileExists(atPath: old, isDirectory: &isDirectory) && isDirectory.boolValue { return old }
         return new
     }

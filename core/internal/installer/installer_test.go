@@ -103,7 +103,7 @@ func (f *fakeCommands) Run(ctx context.Context, c Command) error {
 			return nil
 		}
 		f.t.Fatalf("unexpected Beam command: %v", c.Args)
-	case "/fixture-tools/omarchy":
+	case "/fixture-tools/omarchy", "/fixture-tools/omarchy-shell":
 		if f.omarchyRun != nil {
 			return f.omarchyRun(c)
 		}
@@ -716,76 +716,6 @@ func TestRetiredBeamCoreLink(t *testing.T) {
 			}
 			for _, name := range []string{"beam", "cast", "dlna", "tv-screen"} {
 				wantLink(t, f.homePath(".local/bin/"+name), f.srcPath(".local/bin/"+name))
-			}
-		})
-	}
-}
-
-func TestPluginRenameEnablesBeforeDisabling(t *testing.T) {
-	for _, mode := range []string{"success", "list invalid", "enable fails", "enable not confirmed", "disable not confirmed", "already enabled", "new foreign", "old disabled"} {
-		t.Run(mode, func(t *testing.T) {
-			f := newFixture(t)
-			old := ".config/omarchy/plugins/eyad.beam"
-			writeFile(t, f.homePath(old+"/Service.qml"), "old plugin\n", 0o644)
-			writeFile(t, f.homePath(old+"/.installed-from"), f.src+"\n", 0o644)
-			if mode == "new foreign" {
-				writeFile(t, f.homePath(plugin+"/Service.qml"), "foreign\n", 0o644)
-			}
-			f.commands.tools["omarchy"] = true
-			oldEnabled, newEnabled := mode != "old disabled", mode == "already enabled"
-			var changes []string
-			f.commands.omarchyRun = func(c Command) error {
-				switch strings.Join(c.Args, " ") {
-				case "plugin list --json":
-					if mode == "list invalid" {
-						fmt.Fprint(c.Stdout, "not JSON")
-						return nil
-					}
-					fmt.Fprintf(c.Stdout, `[{"id":"eyad.beam","enabled":%t},{"id":"eyad.rimokon","enabled":%t}]`, oldEnabled, newEnabled)
-				case "plugin enable eyad.rimokon":
-					changes = append(changes, "enable")
-					if mode == "enable fails" {
-						return fakeExit(1)
-					}
-					newEnabled = mode != "enable not confirmed"
-				case "plugin disable eyad.beam":
-					changes = append(changes, "disable")
-					if !newEnabled {
-						t.Fatal("old disabled before replacement confirmed")
-					}
-					oldEnabled = mode == "disable not confirmed"
-				default:
-					t.Fatalf("unexpected omarchy command: %v", c.Args)
-				}
-				return nil
-			}
-			code := f.run()
-			wantFile(t, f.homePath(old+"/Service.qml"), "old plugin\n")
-			switch mode {
-			case "success":
-				if code != 0 || oldEnabled || !slices.Equal(changes, []string{"enable", "disable"}) {
-					t.Errorf("migration code %d, old %v, changes %v", code, oldEnabled, changes)
-				}
-			case "list invalid":
-				if code == 0 || !oldEnabled || len(changes) != 0 {
-					t.Errorf("unknown activation state: code %d, old %v, changes %v", code, oldEnabled, changes)
-				}
-			case "enable fails", "enable not confirmed":
-				if code == 0 || !oldEnabled || !slices.Equal(changes, []string{"enable"}) {
-					t.Errorf("failed migration code %d, old %v, changes %v", code, oldEnabled, changes)
-				}
-			case "disable not confirmed":
-				if code == 0 || !oldEnabled || !newEnabled || !slices.Equal(changes, []string{"enable", "disable"}) {
-					t.Errorf("unconfirmed disable code %d, old %v, changes %v", code, oldEnabled, changes)
-				}
-			case "already enabled":
-				if code != 0 || oldEnabled || !slices.Equal(changes, []string{"disable"}) {
-					t.Errorf("already enabled code %d, old %v, changes %v", code, oldEnabled, changes)
-				}
-			case "new foreign", "old disabled":
-				if len(changes) > 0 {
-					t.Errorf("changed plugins without replacement ownership or old enable: %v", changes)
-				}
 			}
 		})
 	}

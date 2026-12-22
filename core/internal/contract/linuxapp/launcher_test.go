@@ -147,7 +147,7 @@ func TestWindowHelp(t *testing.T) {
 	if res.Code != 0 || !strings.Contains(res.Out, "--window --check") {
 		t.Fatalf("window capability missing from help: exit %d", res.Code)
 	}
-	panel, err := os.ReadFile(contract.Repo(".config", "omarchy", "plugins", "eyad.beam", "Panel.qml"))
+	panel, err := os.ReadFile(contract.Repo(".config", "omarchy", "plugins", "eyad.rimokon", "Panel.qml"))
 	if err != nil || !strings.Contains(string(panel), "--window --check") {
 		t.Fatalf("panel does not probe the window capability: %v", err)
 	}

@@ -106,7 +106,7 @@ jobs:
       - name: QML syntax and plugin manifest
         run: |
           .github/apt-install.sh qt6-declarative-dev-tools
-          for f in .config/omarchy/plugins/*/*.qml apps/linux/*.qml apps/linux/Beam/*.qml; do
+          for f in .config/omarchy/plugins/*/*.qml apps/linux/*.qml apps/linux/Rimokon/*.qml; do
             /usr/lib/qt6/bin/qmlformat "$f" >/dev/null || { echo "::error file=$f::QML doesn't parse"; exit 1; }
           done
           jq -e '.id and .entryPoints' .config/omarchy/plugins/*/manifest.json >/dev/null

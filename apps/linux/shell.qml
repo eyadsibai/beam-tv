@@ -1,7 +1,7 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
-import qs.Beam
+import qs.Rimokon
 
 // Beam's remote app for Linux: the remote and the caster windows, run by Quickshell
 // (qs -p <this folder>). `beam remote --window` and `beam cast --window` open it;

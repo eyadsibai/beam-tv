@@ -139,6 +139,7 @@ HDMI-CEC), speakers and casting.
   beam --complete tvs|speakers|libraries|help
                               list candidates for shell completion
   beam --widget-status [id]   status or selected plugin ID for the desktop widget
+  beam --widget-migrate       switch the former Omarchy widget to Rimokon
   beam --sleep-timer status [--json]
                               internal sleep-timer worker interface (use beam tv off --in
                               or --cancel to manage the timer)

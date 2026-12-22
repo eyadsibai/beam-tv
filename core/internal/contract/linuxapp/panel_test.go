@@ -25,7 +25,7 @@ func readSource(t *testing.T, parts ...string) string {
 }
 
 func panelSource(t *testing.T) string {
-	return readSource(t, ".config", "omarchy", "plugins", "eyad.beam", "Panel.qml")
+	return readSource(t, ".config", "omarchy", "plugins", "eyad.rimokon", "Panel.qml")
 }
 
 func panelCheck(t *testing.T) string {
