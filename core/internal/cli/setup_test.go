@@ -107,10 +107,10 @@ func TestSetup(t *testing.T) {
 
 // Nothing of a TV that isn't there after all stays (the local TCP ports refuse).
 func TestSetupOfOneThatDoesntAnswer(t *testing.T) {
-	refuseLocalPorts(t, "127.0.0.1", 3001, 8001, 8002, 6466, 6467)
+	host := refuseSetupPorts(t, 3001, 8001, 8002, 6466, 6467)
 	for _, kind := range []string{"lg", "samsung", "androidtv"} {
-		for _, conf := range []string{"", "[tv.box]\nkind = 'dlna'\nhost = '192.0.2.40'\n", "[tv.old]\nkind = '" + kind + "'\nhost = '127.0.0.1'\nspeaker = 'den'\n"} {
-			setupBox(t, conf, discover.Device{IP: "127.0.0.1", Kind: kind, Name: "TV"})
+		for _, conf := range []string{"", "[tv.box]\nkind = 'dlna'\nhost = '192.0.2.40'\n", "[tv.old]\nkind = '" + kind + "'\nhost = '" + host + "'\nspeaker = 'den'\n"} {
+			setupBox(t, conf, discover.Device{IP: host, Kind: kind, Name: "TV"})
 			code, _, errs, _ := runBeam(t, "setup")
 			if got := configNow(t); code != 1 || got != conf || !strings.Contains(errs, "run beam setup again\n") {
 				t.Errorf("%s: exit %d, %q\n%s", kind, code, got, errs)

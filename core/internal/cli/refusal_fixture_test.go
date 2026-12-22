@@ -2,6 +2,7 @@ package cli
 
 import (
 	"errors"
+	"fmt"
 	"net"
 	"net/netip"
 	"strconv"
@@ -9,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/eyadsibai/beam-tv/core/internal/sim/simkit"
 	"github.com/eyadsibai/beam-tv/core/internal/sim/simtest"
 )
 
@@ -39,8 +41,51 @@ func refuseLocalPorts(t *testing.T, host string, ports ...int) {
 	if host != "127.0.0.1" && host != "::1" {
 		t.Fatalf("refusal fixture needs an assigned loopback, got %s", host)
 	}
-	ip := netip.MustParseAddr(host)
 	simtest.Alone(t)
+	fds, err := bindRefusalPorts(host, ports)
+	if err != nil {
+		t.Fatal(err)
+	}
+	holdRefusalPorts(t, host, fds, ports)
+}
+
+// Setup must reserve the TV's default ports. On Linux the Android driver
+// package also uses the default pairing port on 127.0.0.1, so choose a
+// separate loopback and retry if one of its ports is already reserved.
+// On Darwin OwnHost selects 127.0.0.1 and Alone takes the simulator turn.
+func refuseSetupPorts(t *testing.T, ports ...int) string {
+	t.Helper()
+	simtest.Alone(t)
+	var host string
+	var fds []int
+	err := simkit.OwnHost(func(candidate string) error {
+		var err error
+		fds, err = bindRefusalPorts(candidate, ports)
+		host = candidate
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	holdRefusalPorts(t, host, fds, ports)
+	return host
+}
+
+// Reserve every port before handing the fixture over. OwnHost may retry
+// EADDRINUSE, so release any partial reservation before returning an error.
+func bindRefusalPorts(host string, ports []int) (fds []int, err error) {
+	ip, err := netip.ParseAddr(host)
+	if err != nil || !ip.IsLoopback() {
+		return nil, fmt.Errorf("refusal fixture needs a loopback address: %q", host)
+	}
+	defer func() {
+		if err != nil {
+			for _, fd := range fds {
+				syscall.Close(fd)
+			}
+			fds = nil
+		}
+	}()
 	for _, port := range ports {
 		family := syscall.AF_INET
 		var addr syscall.Sockaddr
@@ -52,18 +97,26 @@ func refuseLocalPorts(t *testing.T, host string, ports ...int) {
 		}
 		fd, err := syscall.Socket(family, syscall.SOCK_STREAM, syscall.IPPROTO_TCP)
 		if err != nil {
-			t.Fatal(err)
+			return fds, err
 		}
 		syscall.CloseOnExec(fd)
-		t.Cleanup(func() {
+		fds = append(fds, fd)
+		if err := syscall.Bind(fd, addr); err != nil {
+			return fds, fmt.Errorf("reserve refusal fixture %s:%d: %w", host, port, err)
+		}
+	}
+	return fds, nil
+}
+
+func holdRefusalPorts(t *testing.T, host string, fds, ports []int) {
+	t.Helper()
+	t.Cleanup(func() {
+		for _, fd := range fds {
 			if err := syscall.Close(fd); err != nil {
 				t.Errorf("close refusal reservation: %v", err)
 			}
-		})
-		if err := syscall.Bind(fd, addr); err != nil {
-			t.Fatalf("reserve refusal fixture %s:%d: %v", host, port, err)
 		}
-	}
+	})
 	requireRefusal(t, host, ports...)
 }
 
