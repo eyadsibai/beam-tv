@@ -1,0 +1,172 @@
+import QtQuick
+import Quickshell
+import Quickshell.Io
+import qs.Beam
+
+// Beam's remote app for Linux: the remote and the caster windows, run by Quickshell
+// (qs -p <this folder>). `beam remote --window` and `beam cast --window` open it;
+// the Omarchy bar plugin's Remote and Cast buttons run those.
+//
+// One copy runs at a time: Beam asks a running one to show a window (the IPC
+// below), and starts one only when there's none. BEAM_WINDOW says which window a new
+// one opens. It quits once both windows are closed.
+ShellRoot {
+  id: app
+
+  // A package update must not reload the session and forget an accepted TV switch.
+  Component.onCompleted: Quickshell.watchFiles = false
+
+  property bool remoteOpen: Quickshell.env("BEAM_WINDOW") !== "cast"
+  property bool casterOpen: Quickshell.env("BEAM_WINDOW") === "cast"
+  onRemoteOpenChanged: { if (!remoteOpen) remoteHeld = false; quitIfDone() }
+  // The Remote was opened by a request for another TV, still unanswered: it starts nothing
+  // for the TV the app is on (no pipe, no wake, no app list) until the answer
+  property bool remoteHeld: false
+  Connections {
+    target: media
+    function onPendingSwitchChanged() { if (!media.pendingSwitch) app.remoteHeld = false }
+  }
+  onCasterOpenChanged: quitIfDone()
+  function quitIfDone() {
+    if (remoteOpen || casterOpen || !media || media.pendingActions) return
+    // A queued volume command can follow its predecessor, and a new IPC request
+    // can reopen a window before this deferred callback. Recheck both.
+    Qt.callLater(function() {
+      if (!app.remoteOpen && !app.casterOpen && !media.pendingActions) Qt.quit()
+    })
+  }
+
+  // A window is open the whole time this runs: poll fast, and follow casting
+  Service {
+    id: media
+    fastPolling: true
+    watchCast: true
+    onPendingActionsChanged: app.quitIfDone()
+    Component.onCompleted: refresh()
+  }
+
+  // The touchpad's speed, kept between openings. The bar plugin kept it in
+  // eyad-beam-remote.json: read that one until this app has saved its own.
+  readonly property string stateHome: Quickshell.env("XDG_STATE_HOME") || (Quickshell.env("HOME") + "/.local/state")
+  FileView {
+    id: remoteState
+    path: app.stateHome + "/beam/remote.json"
+    blockLoading: true
+    printErrors: false
+  }
+  FileView {
+    id: pluginState
+    path: app.stateHome + "/eyad-beam-remote.json"
+    blockLoading: true
+    printErrors: false
+  }
+  property var remoteSaved: {
+    try { return JSON.parse(remoteState.text()) } catch (e) {}
+    try { return JSON.parse(pluginState.text()) } catch (e) {}
+    return {}
+  }
+  function saveRemote(changes) {
+    var next = Object.assign({}, remoteSaved, changes)
+    remoteSaved = next
+    remoteState.setText(JSON.stringify(next) + "\n")
+  }
+
+  LazyLoader {
+    id: remoteLoader
+    active: app.remoteOpen
+    RemoteWindow {
+      visible: true
+      svc: media
+      held: app.remoteHeld
+      speed: app.remoteSaved.speed || 1
+      onSpeedChanged: if (speed !== (app.remoteSaved.speed || 1)) app.saveRemote({ speed: speed })
+      onOpenCasterRequested: app.casterOpen = true
+      onCloseRequested: app.remoteOpen = false
+    }
+  }
+
+  LazyLoader {
+    id: casterLoader
+    active: app.casterOpen
+    CastWindow {
+      visible: true
+      svc: media
+      onCloseRequested: app.casterOpen = false
+    }
+  }
+
+  function show(window) {
+    if (window === "cast") casterOpen = true
+    else remoteOpen = true
+  }
+
+  // qs -p <this folder> ipc call beam <function> [remote|cast]
+  IpcHandler {
+    target: "beam"
+    function open(window: string): void {
+      if (window === "cast") app.casterOpen = true
+      else app.remoteOpen = true
+    }
+    function toggle(window: string): void {
+      if (window === "cast") app.casterOpen = !app.casterOpen
+      else app.remoteOpen = !app.remoteOpen
+    }
+    function close(): void { app.remoteOpen = false; app.casterOpen = false }
+    // beam remote|cast --window with a TV named: a JSON request { v, id, window, toggle,
+    // device: { type: "tv", name, kind } }, answered with { id, result, tv, from }. The
+    // same TV (or none named) opens or raises the window, or with toggle closes an open
+    // one; another TV opens it asking whether to switch ("prompt"), and the app stays on
+    // its TV until that's accepted.
+    function request(text: string): string {
+      var r
+      try { r = JSON.parse(text) } catch (e) { return JSON.stringify({ error: "unreadable request" }) }
+      if (!r || r.v !== 1 || typeof r.id !== "string" || !r.id ||
+          (r.window !== "remote" && r.window !== "cast") ||
+          !r.device || r.device.type !== "tv" || typeof r.device.name !== "string" ||
+          !/^[a-z0-9_]*$/.test(r.device.name))
+        return JSON.stringify({ error: "invalid window request" })
+      var window = r.window
+      var device = r.device.name
+      var wasOpen = window === "cast" ? app.casterOpen : app.remoteOpen
+      var reply = function(result, extra) {
+        media.noteRequest(String(r.id || ""), result)
+        return JSON.stringify(Object.assign({ id: String(r.id || ""), result: result, tv: media.target }, extra || {}))
+      }
+      if (device !== "" && device !== media.target && media.target !== "") {
+        if (window === "remote" && !app.remoteOpen) app.remoteHeld = true
+        app.show(window)
+        media.askSwitch(String(r.id || ""), window, device)
+        return JSON.stringify({ id: String(r.id || ""), result: "prompt", tv: device, from: media.target })
+      }
+      // Asked for the TV it is on: a switch still asked about is off
+      if (device !== "") media.dropSwitch()
+      // Not bound to a TV yet (none was set up when it started): take this one
+      if (device !== "" && media.target === "") media.switchTo(device)
+      if (r.toggle === true && wasOpen) {
+        if (window === "cast") app.casterOpen = false
+        else app.remoteOpen = false
+        return reply("closed")
+      }
+      app.show(window)
+      return reply(wasOpen ? "raised" : "opened")
+    }
+    // The answer to the switch the windows ask about: accept or decline it (the window's
+    // buttons do the same). Says what became of it, "none" for a request no longer asked.
+    function answer(id: string, accept: bool): string { return media.answerSwitch(id, accept) }
+    // What's showing, as JSON: the windows and their titles, the language and which way it
+    // runs, the theme's background, and whether the remote reached the TV (tests read it)
+    function state(): string {
+      var remote = remoteLoader.item, caster = casterLoader.item
+      return JSON.stringify({
+        windows: [remote ? "remote" : "", caster ? "cast" : ""].filter(function(w) { return w }),
+        titles: [remote ? remote.title : "", caster ? caster.title : ""].filter(function(t) { return t }),
+        language: I18n.language, rightToLeft: I18n.rightToLeft,
+        omarchyTheme: Style.omarchy, background: String(Style.background),
+        tv: String(media.tv.id || ""), connected: remote ? remote.connected : false,
+        target: media.target, label: media.targetLabel, pending: media.pendingSwitch ? media.pendingSwitch.to : "",
+        pendingId: media.pendingSwitch ? media.pendingSwitch.id : "",
+        requests: media.requests
+      })
+    }
+  }
+}

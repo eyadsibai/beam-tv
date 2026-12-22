@@ -14,6 +14,15 @@ for t in rimokon beam cast dlna tv-screen; do
   ln -s "/usr/lib/$name/bin/$t" "$pkgdir/usr/bin/$t"
 done
 
+# The remote app (a Quickshell app), with a native open-window compatibility link.
+app=apps/linux
+find "$app" -type f -printf '%P\n' | while IFS= read -r f; do
+  mode=644
+  [[ -x $app/$f ]] && mode=755
+  install -Dm"$mode" "$app/$f" "$pkgdir/usr/share/$name/apps/linux/$f"
+done
+ln -s ../../../../lib/beam-tv/bin/beam "$pkgdir/usr/share/$name/apps/linux/open-window"
+
 # Omarchy bar plugin: per user, copied in by the user (see the install message)
 plugin=.config/omarchy/plugins/eyad.rimokon
 [[ -d $plugin ]] || plugin=.config/omarchy/plugins/eyad.beam

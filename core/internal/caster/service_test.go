@@ -47,10 +47,9 @@ func TestMain(m *testing.M) {
 			os.Exit(0)
 		}
 		if os.Getenv("CASTER_TEST_CAST") == "elsewhere" { // one that serves a TV, at a socket this test's clients don't know of (client_test.go)
-			// Stop identifies a caster by the numeric port across all addresses.
-			// Hold the wildcard listener itself, including both families when
-			// supported, so another test cannot own the same port. Disable
-			// SO_REUSEADDR (macOS can permit a second specific-address bind).
+			// Stop knows a caster by its port, at any address. This has the port at every IPv4
+			// address, so no other test's service is taken for it on Linux, and leaves IPv6's to
+			// the program that shares it. (Without SO_REUSEADDR macOS picks a port nobody has.)
 			lc := net.ListenConfig{Control: func(_, _ string, c syscall.RawConn) error {
 				var optionErr error
 				if err := c.Control(func(fd uintptr) {
@@ -60,7 +59,7 @@ func TestMain(m *testing.M) {
 				}
 				return optionErr
 			}}
-			l, err := lc.Listen(context.Background(), "tcp", net.JoinHostPort("", os.Getenv("DLNA_PORT")))
+			l, err := lc.Listen(context.Background(), "tcp4", net.JoinHostPort("", os.Getenv("DLNA_PORT")))
 			if err != nil {
 				os.Exit(3)
 			}

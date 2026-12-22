@@ -138,7 +138,8 @@
               [ "$t" = beam ] || [ "$t" = rimokon ] || ln -s beam $lib/bin/$t
               makeWrapper "$lib/bin/$t" "$out/bin/$t" \
                 --prefix PATH : $out/bin:${lib.makeBinPath [ ffmpeg-headless ]} \
-                --suffix PATH : ${lib.makeBinPath ([ coreutils ] ++ lib.optionals stdenvNoCC.hostPlatform.isLinux [ glibc.getent ])}
+                --suffix PATH : ${lib.makeBinPath ([ coreutils ] ++ lib.optionals stdenvNoCC.hostPlatform.isLinux [ glibc.getent ])} \
+                ${lib.optionalString stdenvNoCC.hostPlatform.isLinux ''--set-default BEAM_APP_DIR "$out/share/beam-tv/apps/linux"''}
             done
 
             # Tab completion (bash-completion loads a file per command, so each links to beam's)
@@ -167,6 +168,12 @@
             install -Dm644 -t $share/doc README.md LICENSE
 
             ${lib.optionalString stdenvNoCC.hostPlatform.isLinux ''
+              # The remote app: beam remote --window runs Quickshell
+              # (qs) from the PATH. Not a dependency here: Quickshell is a whole Qt desktop
+              # toolkit, there already on Omarchy and other Quickshell desktops.
+              mkdir -p $share/apps
+              cp -r apps/linux $share/apps/linux
+              ln -sfn ../../../../lib/beam-tv/bin/beam $share/apps/linux/open-window
               # Omarchy bar plugin: per user, copied in by the user
               mkdir -p $share/omarchy-plugin
               plugin=.config/omarchy/plugins/eyad.rimokon

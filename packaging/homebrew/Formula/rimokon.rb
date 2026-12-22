@@ -42,6 +42,13 @@ class Rimokon < Formula
       mv pkgshare/"skills/beam", pkgshare/"skills/rimokon"
       ln_s "rimokon", pkgshare/"skills/beam"
     end
+    # The remote app, Linux only (a Quickshell app: beam remote --window, beam cast --window).
+    # beam finds it at ../../../share/beam-tv/apps/linux from libexec/.local/bin.
+    if OS.linux?
+      rm "apps/linux/open-window"
+      (pkgshare/"apps").install "apps/linux"
+      (pkgshare/"apps/linux").install_symlink bin_dir/"beam" => "open-window"
+    end
   end
 
   def caveats

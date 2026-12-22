@@ -3,17 +3,15 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Io
-import qs.Commons
-import qs.Commons as Commons
-import qs.Ui
+import qs.Beam
 
 // The living-room remote: TV power, speaker volume, scenes, then two tabs. Remote
 // is a touchpad for the TV's pointer, remote buttons, a text box that types
 // into the TV's keyboard, and a playbar while YouTube plays. Cast is what's
 // being cast and the video library.
 //
-// A floating window (Hyprland's rule puts it bottom-right and pins it): move it
-// with Super+drag or by dragging its header; Super+W closes it.
+// A window of Beam's remote app (shell.qml): move it by dragging its header (or with
+// Super+drag on Hyprland); Esc, or the desktop's close, closes it.
 //
 // It holds one `beam tv pipe` connection open while shown, so pointer moves
 // don't start a process each.
@@ -25,19 +23,21 @@ FloatingWindow {
   implicitHeight: 780
   minimumSize: Qt.size(400, 680)
 
-  required property var svc       // the panel's Service: TV and speaker state, casting
+  required property var svc       // the app's Service: TV and speaker state, casting
 
-  Commons.Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
+  Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
   signal closeRequested()
   signal openCasterRequested()
 
-  // Super+W (or any close by the compositor) hides the window; let Panel unload it.
+  // Super+W (or any close by the compositor) hides the window; let the app unload it.
   onVisibleChanged: if (!visible) { padOn = false; closeYouTube(); closeRequested() }
 
-  readonly property color foreground: Commons.Color.foreground
-  readonly property color background: Commons.Color.background
-  readonly property color accent: Commons.Color.accent
-  readonly property color urgent: Commons.Color.urgent
+  readonly property color foreground: Style.foreground
+  readonly property color background: Style.background
+  readonly property color accent: Style.accent
+  // A switch to another TV is being asked about here (the tests read it)
+  readonly property bool promptShown: switchPrompt.visible
+  readonly property color urgent: Style.urgent
   readonly property color dim: Qt.darker(foreground, 1.55)
   readonly property color faint: Qt.rgba(foreground.r, foreground.g, foreground.b, 0.12)
   readonly property string fontFamily: Style.font.family
@@ -103,7 +103,7 @@ FloatingWindow {
 
   // Pointer moves are summed and flushed every 30 ms. Slow drags move the
   // pointer about 1:1 for small targets; fast flicks cross the screen. The
-  // speed ([ and ]) scales both; Panel keeps it between openings.
+  // speed ([ and ]) scales both; the app keeps it between openings.
   property real pendingX: 0
   property real pendingY: 0
   readonly property var speeds: [0.6, 1, 1.5, 2.2, 3]
@@ -139,7 +139,7 @@ FloatingWindow {
     if (!svc.canControlTV) return
     waking = true
     wakeGiveUp.restart()
-    run(["beam", "tv", "on"])
+    run(svc.beam(["tv", "on"]))
     send("wake")
   }
   // If it isn't up in 40 s (Wake-on-LAN off in the TV's settings, say), stop
@@ -167,15 +167,15 @@ FloatingWindow {
          : "󰌹  " + strings.t("remote.link.other")
   }
 
-  function run(args) { Quickshell.execDetached(args) }
+  function run(args) { if (svc.canControlTV) Quickshell.execDetached(args) }
   // Saves a screenshot of the TV to ~/Pictures, copies it, and says where it went
   // (or why it failed). The title is passed as $1, never pasted into the script.
   function takeShot() {
     run(["sh", "-c",
-         'if out=$(beam tv shot 2>&1); then p=$(printf "%s\\n" "$out" | tail -n1); '
+         'if out=$(beam ${2:+-t "$2"} tv shot 2>&1); then p=$(printf "%s\\n" "$out" | tail -n1); '
          + 'wl-copy --type image/png < "$p" 2>/dev/null; notify-send -i "$p" "$1" "$p"; '
          + 'else notify-send -u critical "$1" "$(printf "%s\\n" "$out" | tail -n1)"; fi',
-         "sh", strings.t("remote.shot")])
+         "sh", strings.t("remote.shot"), svc.target ? "=" + svc.target : ""])
   }
   function playLink(add) {
     if (!typedIsLink) return
@@ -220,14 +220,14 @@ FloatingWindow {
     ytIndex = 0
     ytFailed = false
     ytStatus = strings.t("remote.yt.searching")
-    restartProc(ytSearch, ["beam", "tv", "ytsearch", "--stdin"], q)
+    restartProc(ytSearch, svc.beam(["tv", "ytsearch", "--stdin"]), q)
     leaveTextBox()
   }
   // Shift+Enter (or the button): the TV's own YouTube app searches, and its results fill
   // the TV's screen. The remote goes back to its keys, so the arrows pick one there.
   readonly property bool canSearchOnTv: searchesOnTv && typed !== "" && !typedIsLink && !tvKeyboard && !typingToGrid && !typingUncertain
   function searchOnTv() {
-    if (!canSearchOnTv) return
+    if (!canSearchOnTv || !svc.canControlTV) return
     var q = typed
     closeYouTube()
     fieldCleared()
@@ -235,7 +235,7 @@ FloatingWindow {
     ytFailed = false
     ytStatus = strings.t("remote.yt.searchingOnTv")
     ytStatusClear.stop()
-    restartProc(ytTv, ["beam", "youtube", "search", "--on-tv", "--stdin"], q)
+    restartProc(ytTv, svc.beam(["youtube", "search", "--on-tv", "--stdin"]), q)
     leaveTextBox()
   }
   function playYouTube(v) {
@@ -244,10 +244,11 @@ FloatingWindow {
   // It waits until the app says the video plays: waking the TV and saying it
   // again past "who's watching?" if need be. What holds it up shows meanwhile.
   function startYouTube(video, status) {
+    if (!svc.canControlTV) return
     ytFailed = false
     ytStatus = status
     ytStatusClear.stop()
-    restartProc(ytPlay, ["beam", "tv", "youtube", "--stdin"], video)
+    restartProc(ytPlay, svc.beam(["tv", "youtube", "--stdin"]), video)
   }
   // Start a search or a play afresh. A run still going is stopped and marked stale: what it
   // prints and how it ends are ignored, and the new run starts once it has exited, so a
@@ -267,6 +268,7 @@ FloatingWindow {
     }
   }
   function startProc(proc, job) {
+    if (!svc.canControlTV) return
     proc.input = job.input
     proc.command = job.command
     proc.stdinEnabled = true
@@ -315,11 +317,11 @@ FloatingWindow {
   }
   function formatViews(n) {
     if (!n) return ""
-    function compact(x) { var r = Math.round(x * 10) / 10; return Commons.I18n.formatNumber(r, r % 1 ? 1 : 0) }
+    function compact(x) { var r = Math.round(x * 10) / 10; return I18n.formatNumber(r, r % 1 ? 1 : 0) }
     if (n >= 1e9) return strings.t("remote.yt.viewsBillions").arg(compact(n / 1e9))
     if (n >= 1e6) return strings.t("remote.yt.viewsMillions").arg(compact(n / 1e6))
-    if (n >= 1e3) return strings.t("remote.yt.viewsThousands").arg(Commons.I18n.formatNumber(Math.round(n / 1e3)))
-    return strings.tn("remote.yt.views", n).arg(Commons.I18n.formatNumber(n))
+    if (n >= 1e3) return strings.t("remote.yt.viewsThousands").arg(I18n.formatNumber(Math.round(n / 1e3)))
+    return strings.tn("remote.yt.views", n).arg(I18n.formatNumber(n))
   }
 
   // Videos matching the cast search, newest first. Every word must appear in the name or folder.
@@ -416,7 +418,9 @@ FloatingWindow {
   }
 
   function send(line) {
-    if (pipe.running) pipe.write(line + "\n")
+    // While it rebinds to another TV nothing is sent: not to the old one, nor to the new
+    // one before its pipe says it is ready
+    if (svc.canControlTV && pipe.running && !rebinding) pipe.write(line + "\n")
   }
   function key(name) { light(name); send("key " + name) }
   // The on-screen key lights up for a moment when its keyboard key is pressed
@@ -475,11 +479,11 @@ FloatingWindow {
   }
 
   function sendTyping(line) {
-    if (typingUncertain || !connected || !pipe.running) return false
+    if (typingUncertain || !connected || !pipe.running || rebinding || !svc.canControlTV) return false
     typingSent = true
     send(line)
     // A write can end the process before the rest of a replacement is sent.
-    if (typingUncertain || !connected || !pipe.running) {
+    if (typingUncertain || !connected || !pipe.running || rebinding || !svc.canControlTV) {
       invalidateTyping()
       return false
     }
@@ -507,20 +511,23 @@ FloatingWindow {
 
   Component.onCompleted: {
     svc.refreshVideos()
-    svc.refreshApps(true)   // picks up a changed BEAM_APPS
+    if (held) { wakeDecided = true; rebinding = true }
+    else svc.refreshApps(true)   // picks up a changed apps list in config.toml
     Qt.callLater(function() { scope.forceActiveFocus() })
   }
 
   Process {
     id: pipe
-    command: ["beam", "tv", "pipe"]
-    running: win.visible && win.svc.canControlTV
+    command: win.svc.beam(["tv", "pipe"])
+    property string forTarget: "" // the actual child, even while its command binding changes
+    running: win.live
     stdinEnabled: true
     stdout: SplitParser {
       onRead: function(line) {
+        if (pipe.forTarget !== svc.target || !win.live || !pipe.running) return
         try {
           let m = JSON.parse(line)
-          if (m.ready) { win.connected = true; win.everConnected = true; win.error = ""; win.padKind = m.pad || "pointer"; win.tvInfo = m.info !== false; win.syncText(typeBox.text) }
+          if (m.ready) { win.rebinding = false; win.connected = true; win.everConnected = true; win.error = ""; win.padKind = m.pad || "pointer"; win.tvInfo = m.info !== false; win.syncText(typeBox.text) }
           if (m.power !== undefined) {
             let wasDark = win.tvOff || win.screenOff
             win.power = m.power
@@ -530,7 +537,7 @@ FloatingWindow {
           }
           if (m.keyboard !== undefined) win.tvKeyboard = m.keyboard === true
           // The TV's own volume, changed on the TV: never a linked speaker's
-          if (m.volume !== undefined) svc.applyTvVolume(m.volume, m.muted === true)
+          if (m.volume !== undefined && win.connected && !win.rebinding) svc.applyTvVolume(m.volume, m.muted === true)
           if (m.grid !== undefined) { win.tvGrid = m.grid || ""; win.gridError = "" }
           if (m.grid_error !== undefined) win.gridError = m.grid_error || ""
           if (m.grid_left !== undefined) win.gridLeft = m.grid_left
@@ -545,6 +552,7 @@ FloatingWindow {
     }
     stderr: SplitParser {
       onRead: function(line) {
+        if (pipe.forTarget !== svc.target) return
         win.pipeErrors = (win.pipeErrors + line + "\n").slice(-4000)
         // A command the TV refused, said as the pipe goes on: "<tool> pipe: key: <why>"
         let said = /^\S+ pipe: \S+: (.*)$/.exec(line)
@@ -552,13 +560,19 @@ FloatingWindow {
       }
     }
     onRunningChanged: {
-      if (running) { win.error = ""; win.pipeErrors = "" }
-      else { win.connected = false; win.invalidateTyping() }
+      if (running) { pipe.forTarget = svc.target; win.error = ""; win.pipeErrors = "" }
+      else { win.connected = false; win.invalidateTyping(); svc.clearBarVolume() }
     }
     onExited: function(code) {
+      if (pipe.forTarget !== svc.target) {
+        win.restarting = false
+        if (win.live) pipe.running = true
+        return
+      }
       if (code !== 0) win.svc.logFailure(command, code, win.pipeErrors)
       win.connected = false
       win.invalidateTyping()
+      svc.clearBarVolume()
       win.tvKeyboard = false
       win.tvInfo = true
       win.keyError = ""
@@ -577,17 +591,71 @@ FloatingWindow {
         reconnect.stop()
         return
       }
-      if (win.restarting) { win.restarting = false; if (win.visible) pipe.running = true; return }
+      if (win.restarting) { win.restarting = false; if (win.live) pipe.running = true; return }
       if (code !== 0) {
         let lines = String(win.pipeErrors || "").trim().split("\n")
         win.error = lines[lines.length - 1] || strings.t("remote.lostTv")
         // Unreachable from the start: most likely off, so wake it (once)
         if (!win.everConnected) win.autoWake(true)
       }
-      if (win.visible) reconnect.restart()
+      if (win.live) reconnect.restart()
     }
   }
-  Timer { id: reconnect; interval: 3000; onTriggered: if (win.visible && win.svc.canControlTV) pipe.running = true }
+  Timer { id: reconnect; interval: 3000; onTriggered: if (win.live) pipe.running = true }
+
+  // The app moved to another TV (a switch accepted): close the pipe to the old one, let go
+  // of whatever was held or half-typed for it, and take keys again once the new pipe says
+  // it is ready. The new TV isn't woken: its power stays as it is.
+  property bool rebinding: false
+  // Opened by a request for another TV that isn't answered yet (shell.qml): nothing runs for
+  // the TV the app is on. Accepted, the pipe starts on the new TV; declined, on this one; no
+  // wake either way.
+  property bool held: false
+  readonly property bool live: visible && !held && svc.canControlTV
+  onLiveChanged: {
+    if (!live) { reconnect.stop(); pipe.running = false }
+    else if (!restarting) pipe.running = true
+  }
+  onHeldChanged: if (!held) svc.refreshApps(true)
+  Connections {
+    target: win.svc
+    function onRetargeted() { win.rebind() }
+  }
+  function rebind() {
+    rebinding = true
+    reconnect.stop()
+    wakeGiveUp.stop()
+    waking = false
+    wakeDecided = true
+    pendingX = 0
+    pendingY = 0
+    // Nothing held carries over: pointer mode ends, and a press on the pad when the TV
+    // changed isn't a click on the new one when it's let go
+    padOn = false
+    pad.primed = false
+    pad.travelled = 1000
+    lit = ""
+    // A deliberate room switch discards the old room's draft without deleting
+    // anything on either TV, and starts the new pipe with an empty baseline.
+    connected = false
+    typingUncertain = true
+    typeBox.text = ""
+    fieldCleared()
+    typingUncertain = false
+    everConnected = false
+    power = ""
+    tvKeyboard = false
+    tvGrid = ""
+    gridError = ""
+    gridLeft = 0
+    playing = null
+    paused = false
+    seekPreview = -1
+    keyError = ""
+    error = ""
+    if (pipe.running) { restarting = true; pipe.running = false }
+    else if (live) pipe.running = true
+  }
 
   Timer {
     id: moveFlush
@@ -669,7 +737,7 @@ FloatingWindow {
         // Right-to-left languages mirror the card; the D-pad, touchpad, playback
         // buttons and seek bars below opt out, since they stand for the TV's own
         // directions.
-        LayoutMirroring.enabled: Commons.I18n.rightToLeft
+        LayoutMirroring.enabled: I18n.rightToLeft
         LayoutMirroring.childrenInherit: true
 
         // ---- header: drag it to move the remote ----
@@ -705,7 +773,7 @@ FloatingWindow {
               spacing: 0
               Text {
                 textFormat: Text.PlainText
-                text: strings.t("remote.title")
+                text: win.svc.targetLabel || strings.t("remote.windowTitle")
                 color: win.foreground
                 font.family: win.fontFamily
                 font.pixelSize: Style.font.title
@@ -715,16 +783,20 @@ FloatingWindow {
                 textFormat: Text.PlainText
                 Layout.fillWidth: true
                 elide: Text.ElideRight
-                text: win.waking && (win.tvOff || !win.connected) ? strings.t("remote.status.waking")
+                text: win.svc.migrationPending ? strings.t("service.migrationRequired")
+                    : win.waking && (win.tvOff || !win.connected) ? strings.t("remote.status.waking")
                     : win.tvOff ? (win.power === "off" ? strings.t("remote.status.offUnreachable") : strings.t("remote.status.off").arg(win.power))
                     : win.error !== "" ? win.error
                     : win.keyError !== "" ? win.keyError
                     : win.svc.lastError !== "" ? win.svc.lastError
                     : win.svc.actionStatus !== "" ? win.svc.actionStatus
+                    : !win.svc.canControlTV && win.svc.needsSetup ? strings.t("remote.status.setup")
+                    : win.svc.loaded && !win.svc.canControlTV && win.svc.tvs.length === 0 ? strings.t("remote.status.noTV")
                     : win.screenOff ? strings.t("remote.status.screenOff")
                     : win.connected ? (win.svc.appName ? strings.t("remote.status.onApp").arg(win.svc.appName) : strings.t("remote.status.on"))
                     : strings.t("remote.status.connecting")
-                color: win.waking && (win.tvOff || !win.connected) ? win.accent
+                color: win.svc.migrationPending ? win.urgent
+                     : win.waking && (win.tvOff || !win.connected) ? win.accent
                      : win.error !== "" || win.keyError !== "" || win.tvOff || win.svc.lastError !== "" ? win.urgent : win.dim
                 font.family: win.fontFamily
                 font.pixelSize: Style.font.bodySmall
@@ -754,7 +826,7 @@ FloatingWindow {
               tooltipText: strings.t("remote.peek")
               foreground: win.foreground
               fontFamily: win.fontFamily
-              onClicked: win.run(["beam", "tv", "peek"])
+              onClicked: win.run(win.svc.beam(["tv", "peek"]))
             }
             ToggleSwitch {
               id: powerSwitch
@@ -762,7 +834,7 @@ FloatingWindow {
               busy: win.waking || (win.svc.busy && win.svc.actionKind === "power")
               foreground: win.foreground
               onToggled: win.togglePower()
-              PanelToolTip {
+              Tip {
                 visible: powerSwitch.containsMouse
                 text: win.tvUp ? strings.t("remote.powerOff") : strings.t("remote.powerOn")
                 fontFamily: win.fontFamily
@@ -786,13 +858,29 @@ FloatingWindow {
           }
         }
 
+        // ---- asked to move to another TV: until answered, it stays on this one ----
+        SwitchPrompt {
+          id: switchPrompt
+          visible: !!win.svc.pendingSwitch
+          Layout.fillWidth: true
+          text: win.svc.pendingSwitch ? strings.t("remote.switch.ask").arg(strings.t(win.svc.pendingSwitch.window === "cast" ? "remote.switch.cast" : "remote.switch.remote"))
+            .arg(win.svc.tvLabel(win.svc.pendingSwitch.from)).arg(win.svc.tvLabel(win.svc.pendingSwitch.to)) : ""
+          acceptText: win.svc.pendingSwitch ? strings.t("remote.switch.accept").arg(win.svc.tvLabel(win.svc.pendingSwitch.to)) : ""
+          declineText: win.svc.pendingSwitch ? strings.t("remote.switch.decline").arg(win.svc.tvLabel(win.svc.pendingSwitch.from)) : ""
+          foreground: win.foreground
+          accent: win.accent
+          fontFamily: win.fontFamily
+          onAccepted: win.svc.answerSwitch(win.svc.pendingSwitch.id, true)
+          onDeclined: win.svc.answerSwitch(win.svc.pendingSwitch.id, false)
+        }
+
         // ---- Volume: the speaker when one is set up, else the TV's own ----
         RowLayout {
           Layout.fillWidth: true
           spacing: Style.space(10)
           enabled: win.svc.volumeReachable
           opacity: enabled ? 1.0 : 0.5
-          PanelActionButton {
+          IconButton {
             iconText: win.volumeGlyph
             tooltipText: win.svc.hasSonos ? strings.t(win.svc.muted ? "remote.speakerUnmute" : "remote.speakerMute").arg(win.svc.speakerBrand) : strings.t(win.svc.muted ? "remote.tvUnmute" : "remote.tvMute")
             foreground: win.foreground
@@ -800,7 +888,7 @@ FloatingWindow {
             Layout.alignment: Qt.AlignVCenter
             onClicked: win.svc.toggleMute()
           }
-          PanelSlider {
+          LevelSlider {
             id: volumeSlider
             visible: win.svc.volumeLevel
             Layout.fillWidth: true
@@ -813,7 +901,7 @@ FloatingWindow {
             onReleased: function(v) { win.svc.setVolume(v) }
             onRightClicked: win.svc.toggleMute()
             HoverHandler { id: volumeHover }
-            PanelToolTip {
+            Tip {
               visible: volumeHover.hovered && !volumeSlider.dragging
               text: win.shortcutTip(strings.t("remote.help.volume"), "+  −")
               fontFamily: win.fontFamily
@@ -823,7 +911,7 @@ FloatingWindow {
           Item { visible: !win.svc.volumeLevel; Layout.fillWidth: true }
           Text {
             textFormat: Text.PlainText
-            text: win.svc.volumeReachable && win.svc.volumeLevel ? Commons.I18n.formatNumber(win.svc.volume) : "—"
+            text: win.svc.volumeReachable && win.svc.volumeLevel ? I18n.formatNumber(win.svc.volume) : "—"
             color: win.foreground
             font.family: win.fontFamily
             font.pixelSize: Style.font.bodySmall
@@ -897,7 +985,7 @@ FloatingWindow {
             placeholderText: win.typingToGrid ? strings.t("remote.type.searchApp").arg(win.tvGrid) : strings.t("remote.type.placeholder")
             onTextChanged: win.syncText(text)
             onActiveFocusChanged: if (activeFocus) win.backspaceDeletes = false
-            PanelToolTip {
+            Tip {
               visible: typeBox.hovered && !typeBox.activeFocus
               text: win.shortcutTip(strings.t("remote.help.type"), "/  t")
               fontFamily: win.fontFamily
@@ -1038,7 +1126,7 @@ FloatingWindow {
               : win.typingToGrid && win.gridError !== "" ? "󰀦  " + win.gridError
               : win.typingToGrid && win.gridLeft > 0
                 ? "󰔟  " + strings.t(typeBox.activeFocus ? "remote.hint.gridLeftFocused" : "remote.hint.gridLeft")
-                    .arg(Commons.I18n.formatNumber(win.gridLeft))
+                    .arg(I18n.formatNumber(win.gridLeft))
               : win.typingToGrid && typeBox.activeFocus ? "󰌌  " + strings.t("remote.hint.gridTyping").arg(win.tvGrid)
               : win.typingToGrid ? "󰑔  " + strings.t(win.backspaceDeletes ? "remote.hint.keysBackspace" : "remote.hint.keys")
               : strings.t(win.searchesOnTv ? "remote.hint.defaultLg" : "remote.hint.default")
@@ -1190,7 +1278,7 @@ FloatingWindow {
               bordered: true
               foreground: win.foreground
               fontFamily: win.fontFamily
-              onClicked: win.run(["beam", "tv", "input"])
+              onClicked: win.run(win.svc.beam(["tv", "input"]))
             }
             Item { Layout.fillHeight: true }
           }
@@ -1239,14 +1327,14 @@ FloatingWindow {
               anchors.top: parent.top
               anchors.margins: Style.space(10)
               textFormat: Text.PlainText
-              text: strings.t("remote.pad.speedShort").arg(Commons.I18n.formatNumber(win.speed, win.speed % 1 ? 1 : 0))
+              text: strings.t("remote.pad.speedShort").arg(I18n.formatNumber(win.speed, win.speed % 1 ? 1 : 0))
               color: win.speed !== 1 ? win.accent : win.dim
               opacity: win.speed !== 1 || win.padOn ? 1 : 0.6
               font.family: win.fontFamily
               font.pixelSize: Style.font.caption
             }
 
-            PanelToolTip {
+            Tip {
               visible: pad.containsMouse && !pad.pressed && !win.padOn
               text: win.shortcutTip(strings.t("remote.help.touchpad"), "c") + "\n" + win.shortcutTip(strings.t("remote.help.speed"), "[  ]")
               fontFamily: win.fontFamily
@@ -1324,7 +1412,7 @@ FloatingWindow {
             }
           }
 
-          // ---- apps: your favourites (BEAM_APPS) this TV can open, equal widths, four a row ----
+          // ---- apps: your favourites (apps in config.toml) this TV can open, equal widths, four a row ----
           GridLayout {
             Layout.fillWidth: true
             visible: !win.cec && appRepeater.count > 0   // CEC can't open apps
@@ -1457,7 +1545,7 @@ FloatingWindow {
                 font.family: win.fontFamily
                 font.pixelSize: Style.font.caption
               }
-              PanelSlider {
+              LevelSlider {
                 Layout.fillWidth: true
                 minimum: 0
                 maximum: Math.max(1, win.playDuration)
@@ -1465,6 +1553,7 @@ FloatingWindow {
                 integer: true
                 value: win.playPosition
                 onMoved: function(v) { win.seekPreview = v }
+                onCanceled: win.seekPreview = -1
                 onReleased: function(v) { win.seekTo(v) }
               }
               Text {
@@ -1551,7 +1640,7 @@ FloatingWindow {
                       : strings.t("remote.cast.playing")]
                     if (s.queueLength > 1)
                       parts.push(strings.t("remote.cast.position")
-                        .arg(Commons.I18n.formatNumber(s.cs.index + 1)).arg(Commons.I18n.formatNumber(s.queueLength)))
+                        .arg(I18n.formatNumber(s.cs.index + 1)).arg(I18n.formatNumber(s.queueLength)))
                     if (s.castSubtitles) parts.push(strings.t("remote.cast.subtitles"))
                     return parts.join(" · ")
                   }
@@ -1561,7 +1650,7 @@ FloatingWindow {
                   elide: Text.ElideRight
                 }
               }
-              PanelActionButton {
+              IconButton {
                 visible: win.svc.casting
                 iconText: win.svc.castState === "playing" ? "󰏤" : "󰐊"
                 tooltipText: win.svc.castState === "playing" ? strings.t("remote.cast.pause") : strings.t("remote.cast.play")
@@ -1569,7 +1658,7 @@ FloatingWindow {
                 fontFamily: win.fontFamily
                 onClicked: win.svc.toggleCast()
               }
-              PanelActionButton {
+              IconButton {
                 visible: win.svc.casting && win.svc.hasNext
                 iconText: "󰒭"
                 tooltipText: strings.t("remote.cast.next")
@@ -1577,7 +1666,7 @@ FloatingWindow {
                 fontFamily: win.fontFamily
                 onClicked: win.svc.nextCast()
               }
-              PanelActionButton {
+              IconButton {
                 visible: win.svc.casting
                 iconText: "󰓛"
                 tooltipText: strings.t("remote.cast.stop")
@@ -1599,7 +1688,7 @@ FloatingWindow {
                 font.family: win.fontFamily
                 font.pixelSize: Style.font.caption
               }
-              PanelSlider {
+              LevelSlider {
                 Layout.fillWidth: true
                 minimum: 0
                 maximum: Math.max(1, win.svc.castDuration)
@@ -1624,9 +1713,9 @@ FloatingWindow {
             foreground: win.foreground
             font.family: win.fontFamily
             placeholderText: (win.svc.videos || []).length > 0
-              ? strings.tn("remote.cast.search", win.svc.videos.length).arg(Commons.I18n.formatNumber(win.svc.videos.length))
+              ? strings.tn("remote.cast.search", win.svc.videos.length).arg(I18n.formatNumber(win.svc.videos.length))
               : strings.t("remote.cast.noVideos")
-            PanelToolTip {
+            Tip {
               visible: videoSearch.hovered && !videoSearch.activeFocus
               text: win.shortcutTip(strings.t("remote.help.search"), "/  t")
               fontFamily: win.fontFamily
@@ -1761,7 +1850,7 @@ FloatingWindow {
           anchors.fill: parent
           anchors.margins: Style.space(18)
           spacing: Style.space(14)
-          LayoutMirroring.enabled: Commons.I18n.rightToLeft
+          LayoutMirroring.enabled: I18n.rightToLeft
           LayoutMirroring.childrenInherit: true
 
           RowLayout {
@@ -1959,7 +2048,7 @@ FloatingWindow {
       cursorShape: Qt.PointingHandCursor
       onClicked: rk.clicked()
     }
-    PanelToolTip {
+    Tip {
       visible: rkMouse.containsMouse && rk.tip !== ""
       text: rk.tip
       fontFamily: win.fontFamily

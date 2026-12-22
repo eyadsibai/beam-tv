@@ -91,7 +91,7 @@ func TestAURDefaultInstallKeepsFFmpegAndOptionalExtractor(t *testing.T) {
 				pkg, _, _ := strings.Cut(item, ":")
 				optional = append(optional, pkg)
 			}
-			packagingRequireAll(t, optional, "yt-dlp", "iproute2")
+			packagingRequireAll(t, optional, "yt-dlp", "iproute2", "quickshell")
 		})
 	}
 	check := packageField(aurPKGBUILD(t, "rimokon"), "checkdepends")
@@ -133,7 +133,7 @@ func TestOtherPackagesDoNotWrapOptionalOrTestTools(t *testing.T) {
 	}
 	paths := strings.Join(pathLines, "\n")
 	packagingRequireContains(t, paths, "ffmpeg-headless")
-	if regexp.MustCompile(`\b(?:python3?|uv|jq|yt-dlp|iproute2|bash|fish|zsh|nodejs|go)\b`).MatchString(paths) {
+	if regexp.MustCompile(`\b(?:python3?|uv|jq|yt-dlp|iproute2|bash|fish|zsh|nodejs|go|quickshell)\b`).MatchString(paths) {
 		t.Errorf("Nix wrapped optional/test tool in PATH: %s", paths)
 	}
 }
@@ -308,6 +308,33 @@ func TestAURInstallFilesLaysOutBeam(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	// The native compatibility entry point is a relative link to the
+	// packaged executable. It must resolve within the temporary package
+	// tree exactly as the installed Beam resolves its app directory.
+	app := filepath.Join(pkgdir, "usr", "share", "beam-tv", "apps", "linux")
+	openWindow := filepath.Join(app, "open-window")
+	if target, err := os.Readlink(openWindow); err != nil || target != "../../../../lib/beam-tv/bin/beam" {
+		t.Fatalf("open-window: link %q, %v", target, err)
+	}
+	if launcher, err := os.Stat(openWindow); err != nil || launcher.Mode().Perm()&0o100 == 0 || !os.SameFile(launcher, info) {
+		t.Fatalf("open-window does not resolve to the installed executable: %v", err)
+	}
+	for _, name := range []string{"shell.qml", "RemoteWindow.qml", "CastWindow.qml", "Beam/Style.qml", "i18n/ar.json"} {
+		file := filepath.Join(app, name)
+		stat, err := os.Lstat(file)
+		if err != nil || !stat.Mode().IsRegular() || stat.Mode().Perm()&0o111 != 0 {
+			t.Fatalf("%s is not an ordinary nonexecutable app file: %v", name, err)
+		}
+		if packagingRead(t, file) != packagingRead(t, filepath.Join(packagingRoot(t), "apps", "linux", name)) {
+			t.Errorf("%s: installed contents differ from the app source", name)
+		}
+	}
+	resolved, err := filepath.EvalSymlinks(filepath.Join(lib, "../../../share/beam-tv/apps/linux"))
+	resolvedApp, appErr := filepath.EvalSymlinks(app)
+	if err != nil || appErr != nil || resolved != resolvedApp {
+		t.Errorf("application directory relative to the installed binary: %q, %v; expected %q, %v", resolved, err, resolvedApp, appErr)
+	}
+
 	unit := packagingRead(t, filepath.Join(pkgdir, "usr", "lib", "systemd", "user", "rimokon-mpris.service"))
 	packagingRequireContains(t, unit, "\nExecStart=/usr/bin/rimokon mpris\n")
 }
