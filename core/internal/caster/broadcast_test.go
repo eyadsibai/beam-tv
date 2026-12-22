@@ -1234,19 +1234,52 @@ func TestOneConversionForSeveralTVs(t *testing.T) {
 	}
 }
 
+// A slow TV can drain the first part then stop taking data while the
+// producer is still running. This models the reader being descheduled.
+type pausedSharedReader struct {
+	n      int
+	resume <-chan struct{}
+}
+
+func (w *pausedSharedReader) Write(p []byte) (int, error) {
+	if w.n >= 3000000 {
+		<-w.resume
+	}
+	w.n += len(p)
+	return len(p), nil
+}
+
 // Its start goes once every TV has it and some time has passed, and ones that come then are told.
 func TestTheStartOfASharedConversion(t *testing.T) {
-	go1 := filepath.Join(t.TempDir(), "go")
-	s, _ := sharingOf(t, "head -c 3000000 /dev/zero; while [ ! -e '"+go1+"' ]; do sleep 0.01; done; head -c 7000000 /dev/zero", "a", "::ffff:b,b")
+	dir := t.TempDir()
+	go1, go2 := filepath.Join(dir, "go1"), filepath.Join(dir, "go2")
+	s, _ := sharingOf(t, "head -c 3000000 /dev/zero; while [ ! -e '"+go1+"' ]; do sleep 0.01; done; head -c 5000000 /dev/zero; while [ ! -e '"+go2+"' ]; do sleep 0.01; done; head -c 2000000 /dev/zero", "a", "::ffff:b,b")
 	s.join = 0
-	a := taking(s, "a")
+	resume := make(chan struct{})
+	resumeReader := sync.OnceFunc(func() { close(resume) })
+	defer resumeReader()
+	w := &pausedSharedReader{resume: resume}
+	a := make(chan int, 1)
+	r := s.attach("a", func() {})
+	go func() { s.read(context.Background(), r, w); a <- w.n }()
 	soon(t, "the first part", func() bool {
 		return s.is(func() bool { return len(s.readers) == 1 && s.readers[0].pos == 3000000 })
 	})
-	if s.base != 0 {
+	if s.is(func() bool { return s.base != 0 }) {
 		t.Error("the start went at once")
 	}
-	os.WriteFile(go1, nil, 0o600)
+	if err := os.WriteFile(go1, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// No trimming occurs until a producer write after the reader has
+	// advanced by sharedStep. Hold the producer at this real checkpoint
+	// even on a busy machine where it outruns the reader.
+	soon(t, "producer reaches the second part", func() bool { return s.is(func() bool { return s.base+len(s.buf) == 8000000 }) })
+	resumeReader()
+	soon(t, "reader has crossed the retained step", func() bool { return s.is(func() bool { return r.pos == 8000000 }) })
+	if err := os.WriteFile(go2, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if n := <-a; n != 10000000 {
 		t.Error(n)
 	}
