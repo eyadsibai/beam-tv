@@ -42,7 +42,7 @@ These checks are not a legal clearance.
 | MPRIS and systemd | `org.mpris.MediaPlayer2.beam`, `beam-mpris.service` | `…rimokon`, `rimokon-mpris.service` | The installer and packages remove the old unit. The old bus name is dropped at once: only desktop widgets read it, and they find players by listing. |
 | `beam web` and the extension | header `X-Beam-Token` | `X-Rimokon-Token` | Both headers are accepted. The extension sends the new one. |
 | MCP server | `beam mcp`, server name `beam` | `rimokon mcp`, server name `rimokon` | AI apps configured with `beam mcp` keep working through the `beam` link. The docs show the new command. |
-| Agent skill | `skills/beam` | `skills/rimokon` | The old folder stays as a link for the bridge. |
+| Agent skill | `skills/beam` | `skills/rimokon` | The old folder stays as a link for the bridge. Existing marketplace and plugin identifiers (`beam-tv`, `beam`) stay valid during the bridge so installed agent plugins still resolve. |
 | Logs and network | log component `beam`, DLNA User-Agent `beam-core` | `rimokon` | None needed. |
 | **TV pairings** | Samsung pairs as "Beam" (its token is tied to the name). Android TV's certificate is named "Beam". LG's manifest carries no name. | **Unchanged** | Changing them would make every TV ask to pair again. New pairings may use "Rimokon" only if a test against the simulators and one real Samsung shows existing tokens still work. Otherwise they stay "Beam" for good. |
 
