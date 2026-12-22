@@ -309,7 +309,6 @@ func TestSettingsMove(t *testing.T) {
 	mustSay(t, again.Out, "nothing to move")
 }
 
-// Stopped between two folders, or before the link was made, it goes on where it was.
 // Stopped between the rename and the link, where the file system can't swap: the old name is
 // missing. Asked again, it's made. No other command makes it.
 func TestSettingsMoveMakesTheMissingLink(t *testing.T) {
