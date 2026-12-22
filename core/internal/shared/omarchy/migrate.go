@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
 	"time"
@@ -123,10 +124,49 @@ func (l barLayout) plain(s slot) bool {
 	return json.Unmarshal(l.entries[s.section][s.index], &fields) == nil && len(fields) == 1
 }
 
-// The v0.12 and v0.13 widget manifests share these setting defaults.
-// Omarchy may persist them explicitly even when the user hasn't customized
-// the widget. Unknown fields are treated as custom.
-func (l barLayout) defaultSettings(s slot) bool {
+// Use the installed widget's own manifest: a setting's default can change
+// between Beam versions (the old title was "Living room", the new is empty).
+// Unreadable or foreign manifests do not establish defaults.
+type widgetDefaults struct {
+	section string
+	values  map[string]any
+}
+
+func readWidgetDefaults(home, id string) widgetDefaults {
+	raw, err := os.ReadFile(manifestPath(home, id))
+	if err != nil {
+		return widgetDefaults{}
+	}
+	var manifest struct {
+		ID        string
+		BarWidget struct {
+			DefaultSection string
+			Defaults       map[string]any
+			Schema         []struct {
+				Key          string
+				DefaultValue json.RawMessage
+			}
+		}
+	}
+	if json.Unmarshal(raw, &manifest) != nil || manifest.ID != id {
+		return widgetDefaults{}
+	}
+	values := manifest.BarWidget.Defaults
+	if values == nil {
+		values = make(map[string]any)
+	}
+	for _, field := range manifest.BarWidget.Schema {
+		if _, found := values[field.Key]; !found && len(field.DefaultValue) > 0 {
+			var value any
+			if json.Unmarshal(field.DefaultValue, &value) == nil {
+				values[field.Key] = value
+			}
+		}
+	}
+	return widgetDefaults{section: manifest.BarWidget.DefaultSection, values: values}
+}
+
+func (l barLayout) defaultSettings(s slot, defaults widgetDefaults) bool {
 	if !s.object {
 		return true
 	}
@@ -134,15 +174,9 @@ func (l barLayout) defaultSettings(s slot) bool {
 	if err := json.Unmarshal(l.entries[s.section][s.index], &fields); err != nil {
 		return false
 	}
-	defaults := map[string]any{
-		"refreshIntervalSec":  float64(30),
-		"hideWhenUnreachable": false,
-		"mediaKeys":           true,
-		"title":               "Living room",
-	}
 	delete(fields, "id")
 	for key, value := range fields {
-		if expected, ok := defaults[key]; !ok || value != expected {
+		if expected, ok := defaults.values[key]; !ok || !reflect.DeepEqual(value, expected) {
 			return false
 		}
 	}
@@ -152,8 +186,8 @@ func (l barLayout) defaultSettings(s slot) bool {
 // Omarchy's default right-hand placement is immediately after its tray, or
 // the section's end if there is no tray. An entry elsewhere may have been
 // deliberately moved, even when it has no custom settings.
-func (l barLayout) defaultSlot(s slot) bool {
-	if s.section != "right" || !l.defaultSettings(s) {
+func (l barLayout) defaultSlot(s slot, defaults widgetDefaults) bool {
+	if defaults.section != "right" || s.section != "right" || !l.defaultSettings(s, defaults) {
 		return false
 	}
 	entries := l.entries[s.section]
@@ -168,11 +202,11 @@ func (l barLayout) defaultSlot(s slot) bool {
 // An unattended upgrade can discard a default copy, but never choose between
 // two separately customized widgets. Also recognize a previously interrupted
 // string-entry migration: it inserted a plain new ID immediately before old.
-func (l barLayout) preferLegacy(old, replacement slot) (bool, error) {
-	if l.defaultSlot(replacement) {
+func (l barLayout) preferLegacy(home string, old, replacement slot) (bool, error) {
+	if l.defaultSlot(replacement, readWidgetDefaults(home, ID)) {
 		return true, nil
 	}
-	if l.defaultSlot(old) || (!old.object && l.plain(replacement) &&
+	if l.defaultSlot(old, readWidgetDefaults(home, LegacyID)) || (!old.object && l.plain(replacement) &&
 		old.section == replacement.section && old.index == replacement.index+1) {
 		return false, nil
 	}
@@ -181,7 +215,7 @@ func (l barLayout) preferLegacy(old, replacement slot) (bool, error) {
 
 // moveSaved changes only the old widget entry, keeping its position, settings
 // and all other JSON. This is used only when the shell cannot be running.
-func moveSaved(raw []byte) ([]byte, error) {
+func moveSaved(home string, raw []byte) ([]byte, error) {
 	l, err := readLayout(raw)
 	if err != nil {
 		return nil, err
@@ -192,7 +226,7 @@ func moveSaved(raw []byte) ([]byte, error) {
 	}
 	keepOld := true
 	if replacement, exists := l.find(ID); exists {
-		keepOld, err = l.preferLegacy(old, replacement)
+		keepOld, err = l.preferLegacy(home, old, replacement)
 		if err != nil {
 			return nil, err
 		}
@@ -264,7 +298,7 @@ func migrateSaved(home string) error {
 	if err != nil {
 		return err
 	}
-	data, err := moveSaved(old)
+	data, err := moveSaved(home, old)
 	if err != nil {
 		return err
 	}
@@ -369,7 +403,7 @@ func Migrate(ctx context.Context, home string, run Runner) error {
 	}
 	replacement, newFound := layout.find(ID)
 	if newFound {
-		keepOld, err := layout.preferLegacy(old, replacement)
+		keepOld, err := layout.preferLegacy(home, old, replacement)
 		if err != nil {
 			return err
 		}

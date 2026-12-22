@@ -217,9 +217,12 @@ func TestPluginRenameWithBothWidgets(t *testing.T) {
 	const newLeft = `"left":[{"id":"clock"},{"id":"eyad.rimokon","mediaKeys":false,"title":"Den","refreshIntervalSec":42},{"id":"volume"}]`
 	const right = `"right":[{"id":"omarchy.tray"},{"id":"network"}]`
 	const newDefault = `"right":[{"id":"omarchy.tray"},{"id":"eyad.rimokon"},{"id":"network"}]`
-	const newExplicitDefaults = `"right":[{"id":"omarchy.tray"},{"id":"eyad.rimokon","mediaKeys":true,"hideWhenUnreachable":false,"title":"Living room","refreshIntervalSec":30},{"id":"network"}]`
+	const newExplicitDefaults = `"right":[{"id":"omarchy.tray"},{"id":"eyad.rimokon","mediaKeys":true,"hideWhenUnreachable":false,"title":"","refreshIntervalSec":30},{"id":"network"}]`
 	const newCustom = `"right":[{"id":"omarchy.tray"},{"id":"eyad.rimokon","title":"Kitchen"},{"id":"network"}]`
+	const newFormerTitle = `"right":[{"id":"omarchy.tray"},{"id":"eyad.rimokon","title":"Living room"},{"id":"network"}]`
 	const oldDefault = `"right":[{"id":"omarchy.tray"},{"id":"eyad.beam"},{"id":"network"}]`
+	const oldExplicitDefault = `"right":[{"id":"omarchy.tray"},{"id":"eyad.beam","title":"Living room"},{"id":"network"}]`
+	const customLeft = `"left":[{"id":"eyad.rimokon","title":"Kitchen"}]`
 	const newMoved = `"right":[{"id":"omarchy.tray"},{"id":"network"},{"id":"eyad.rimokon"}]`
 	for _, tc := range []struct {
 		name, initial, withoutNew, want string
@@ -228,14 +231,30 @@ func TestPluginRenameWithBothWidgets(t *testing.T) {
 	}{
 		{"new at default", prefix + oldLeft + "," + newDefault + suffix, prefix + oldLeft + "," + right + suffix, prefix + newLeft + "," + right + suffix, []string{"disable new", "replace old"}, false},
 		{"new with explicit defaults", prefix + oldLeft + "," + newExplicitDefaults + suffix, prefix + oldLeft + "," + right + suffix, prefix + newLeft + "," + right + suffix, []string{"disable new", "replace old"}, false},
-		{"new customized", prefix + `"left":[{"id":"eyad.rimokon","title":"Kitchen"}],` + oldDefault + suffix, "", prefix + `"left":[{"id":"eyad.rimokon","title":"Kitchen"}],` + right + suffix, []string{"disable old"}, false},
+		{"new customized", prefix + customLeft + "," + oldDefault + suffix, "", prefix + customLeft + "," + right + suffix, []string{"disable old"}, false},
+		{"old with former explicit default", prefix + customLeft + "," + oldExplicitDefault + suffix, "", prefix + customLeft + "," + right + suffix, []string{"disable old"}, false},
+		{"old with current custom title", prefix + customLeft + "," + oldExplicitDefault + suffix, "", prefix + customLeft + "," + oldExplicitDefault + suffix, nil, true},
 		{"both customized", prefix + oldLeft + "," + newCustom + suffix, "", prefix + oldLeft + "," + newCustom + suffix, nil, true},
+		{"new title matches former default", prefix + oldLeft + "," + newFormerTitle + suffix, "", prefix + oldLeft + "," + newFormerTitle + suffix, nil, true},
+		{"unknown replacement defaults", prefix + oldLeft + "," + newExplicitDefaults + suffix, "", prefix + oldLeft + "," + newExplicitDefaults + suffix, nil, true},
 		{"both positioned", prefix + oldLeft + "," + newMoved + suffix, "", prefix + oldLeft + "," + newMoved + suffix, nil, true},
 	} {
 		for _, offline := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/offline=%t", tc.name, offline), func(t *testing.T) {
 				f := newFixture(t)
 				installOldPlugin(t, f, false)
+				// The v0.12 widget's title default is different from Rimokon's.
+				const manifestBody = `","barWidget":{"defaultSection":"right","defaults":{"mediaKeys":true,"hideWhenUnreachable":false,"refreshIntervalSec":30},"schema":[{"key":"title","defaultValue":`
+				newManifest := `{"id":"eyad.rimokon` + manifestBody + `""}]}}`
+				if tc.name == "unknown replacement defaults" {
+					newManifest = `{"id":"eyad.rimokon","barWidget":{"defaultSection":"right"}}`
+				}
+				writeFile(t, f.srcPath(plugin+"/manifest.json"), newManifest, 0644)
+				oldTitleDefault := `"Living room"`
+				if tc.name == "old with current custom title" {
+					oldTitleDefault = `""`
+				}
+				writeFile(t, f.homePath(oldPluginRel+"/manifest.json"), `{"id":"eyad.beam`+manifestBody+oldTitleDefault+`}]}}`, 0644)
 				layout := tc.initial
 				var actions []string
 				path := f.homePath(".config/omarchy/shell.json")
