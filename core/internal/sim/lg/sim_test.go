@@ -1257,3 +1257,121 @@ func heard(t *testing.T, c *ws.Conn, want ...string) {
 		t.Errorf("heard %q, want %q", got, want)
 	}
 }
+
+// Taken elsewhere by a Seek as it plays (prev starting a video over, say), the renderer goes on
+// as a real LG's did (#645): its clock, and Played, stays where it was taken for SeekBehind, then
+// goes on. Without SeekBehind it goes on at once.
+func TestARendererTakenElsewhereGoesOnLateAsARealLG(t *testing.T) {
+	load := Load{Stopped: 100 * time.Millisecond, Unknown: 100 * time.Millisecond, Running: 100 * time.Millisecond,
+		SeekBehind: 1500 * time.Millisecond}
+	for _, tc := range []struct {
+		name, to, next string
+		load           Load
+		late           bool
+	}{{"to 0:00", "0:00:00", "0:00:01", load, true}, {"to 0:00:20", "0:00:20", "0:00:21", load, true},
+		{"not set", "0:00:00", "0:00:01", Load{Stopped: load.Stopped, Unknown: load.Unknown, Running: load.Running}, false}} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, err := Start(Options{DLNA: true, LoadTransition: tc.load})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { s.Close() })
+			uri := "http://" + s.Host() + ":9/file/t1/a.mp4?n=1"
+			askDMR(t, s, "SetAVTransportURI", "<CurrentURI>"+html.EscapeString(uri)+"</CurrentURI><CurrentURIMetaData>"+
+				html.EscapeString(`<res duration="0:00:40.000">`+html.EscapeString(uri)+`</res>`)+"</CurrentURIMetaData>")
+			askDMR(t, s, "Play", "<Speed>1</Speed>")
+			eventually(t, "its clock at 2 s", func() bool {
+				reply, _ := askDMR(t, s, "GetPositionInfo", "")
+				return replyField(reply, "RelTime") >= "0:00:02"
+			})
+			askDMR(t, s, "Seek", "<Unit>REL_TIME</Unit><Target>"+tc.to+"</Target>")
+			began := time.Now()
+			var on time.Duration // when it first said it had gone on from there
+			for on == 0 && time.Since(began) < 4*time.Second {
+				reply, _ := askDMR(t, s, "GetTransportInfo", "")
+				if state := replyField(reply, "CurrentTransportState"); state != "PLAYING" {
+					t.Fatalf("%s after the seek it said %s", time.Since(began), state)
+				}
+				reply, _ = askDMR(t, s, "GetPositionInfo", "")
+				switch at := replyField(reply, "RelTime"); at {
+				case tc.to:
+				case tc.next:
+					on = time.Since(began)
+				default:
+					t.Fatalf("%s after a seek to %s it said %s", time.Since(began), tc.to, at)
+				}
+				time.Sleep(50 * time.Millisecond)
+			}
+			late := on >= load.SeekBehind+time.Second-100*time.Millisecond
+			if on == 0 || late != tc.late {
+				t.Errorf("taken to %s, it said %s %s after the seek (late: %t, want %t)", tc.to, tc.next, on, late, tc.late)
+			}
+		})
+	}
+}
+
+// Resumed, the renderer goes on as a real LG's did (2026-12-22, 3 rounds): it says TRANSITIONING
+// at the paused second for Resume, though its clock goes on at once, then PLAYING. Without
+// Resume it says PLAYING at once.
+func TestARendererResumesAsARealLG(t *testing.T) {
+	load := Load{Stopped: 100 * time.Millisecond, Unknown: 100 * time.Millisecond, Running: 100 * time.Millisecond,
+		Resume: 500 * time.Millisecond}
+	for _, tc := range []struct {
+		name string
+		load Load
+		want []string
+	}{{"resume set", load, []string{"TRANSITIONING", "PLAYING"}},
+		{"not set", Load{Stopped: load.Stopped, Unknown: load.Unknown, Running: load.Running}, []string{"PLAYING"}}} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, err := Start(Options{DLNA: true, LoadTransition: tc.load})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { s.Close() })
+			uri := "http://" + s.Host() + ":9/file/t1/a.mp4?n=1"
+			askDMR(t, s, "SetAVTransportURI", "<CurrentURI>"+html.EscapeString(uri)+"</CurrentURI><CurrentURIMetaData>"+
+				html.EscapeString(`<res duration="0:00:40.000">`+html.EscapeString(uri)+`</res>`)+"</CurrentURIMetaData>")
+			askDMR(t, s, "Play", "<Speed>1</Speed>")
+			eventually(t, "its clock at 2 s", func() bool {
+				reply, _ := askDMR(t, s, "GetPositionInfo", "")
+				return replyField(reply, "RelTime") >= "0:00:02"
+			})
+			// paused 0.75 s past a whole second: it pauses at the whole second (the clock keeps
+			// whole seconds), so it says the paused one through the TRANSITIONING all the same
+			eventually(t, "its clock at 3 s", func() bool {
+				reply, _ := askDMR(t, s, "GetPositionInfo", "")
+				return replyField(reply, "RelTime") >= "0:00:03"
+			})
+			time.Sleep(750 * time.Millisecond)
+			askDMR(t, s, "Pause", "")
+			time.Sleep(500 * time.Millisecond)
+			reply, _ := askDMR(t, s, "GetPositionInfo", "")
+			paused := replyField(reply, "RelTime")
+			askDMR(t, s, "Play", "<Speed>1</Speed>")
+			began := time.Now()
+			var states []string
+			var last time.Duration // when it last said TRANSITIONING
+			for time.Since(began) < 1100*time.Millisecond {
+				reply, _ := askDMR(t, s, "GetTransportInfo", "")
+				state := replyField(reply, "CurrentTransportState")
+				if len(states) == 0 || states[len(states)-1] != state {
+					states = append(states, state)
+				}
+				if state == "TRANSITIONING" {
+					last = time.Since(began)
+					if reply, _ := askDMR(t, s, "GetPositionInfo", ""); replyField(reply, "RelTime") != paused {
+						t.Errorf("resuming, it said %s, not the paused %s", replyField(reply, "RelTime"), paused)
+					}
+				}
+				time.Sleep(50 * time.Millisecond)
+			}
+			if !slices.Equal(states, tc.want) || last >= load.Resume+400*time.Millisecond {
+				t.Errorf("resumed, it said %q (TRANSITIONING until %s), want %q", states, last, tc.want)
+			}
+			// its clock went on at once: a second on, 1.1 s after the resume
+			if reply, _ := askDMR(t, s, "GetPositionInfo", ""); replyField(reply, "RelTime") <= paused {
+				t.Errorf("1.1 s after the resume from %s, it said %s", paused, replyField(reply, "RelTime"))
+			}
+		})
+	}
+}
