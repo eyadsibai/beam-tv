@@ -32,7 +32,8 @@ const (
 var knock = netdial.Dialer{Timeout: knockWait}.DialContext
 
 // openPorts are which of ports each device on nets has open, by its address. It asks the same
-// addresses as the UDP sweep, with bounded concurrent connections and the same batch order.
+// addresses as the UDP sweep, with bounded concurrent connections. Ports are tried
+// in priority order across the same address batches.
 func openPorts(ctx context.Context, nets []Network, ports ...int) map[netip.Addr]map[int]bool {
 	var (
 		mu    sync.Mutex
@@ -43,14 +44,18 @@ func openPorts(ctx context.Context, nets []Network, ports ...int) map[netip.Addr
 	)
 	all, _ := batches(nets)
 	defer wg.Wait()
-	for b, batch := range all {
-		begin := start.Add(time.Duration(b) * batchEvery)
-		if sleep(ctx, time.Until(begin)) != nil {
-			break
-		}
-		begun := 0
-		for _, t := range batch {
-			for _, p := range ports {
+	// Schedule the first port at every selected address before spending
+	// slots on optional ports. The first pass follows UDP's batch spacing;
+	// later passes use the same absolute start times, already elapsed.
+	// In-flight connections can overlap, including on small networks.
+	for _, p := range ports {
+		for b, batch := range all {
+			begin := start.Add(time.Duration(b) * batchEvery)
+			if sleep(ctx, time.Until(begin)) != nil {
+				return found
+			}
+			begun := 0
+			for _, t := range batch {
 				if ctx.Err() != nil {
 					return found
 				}

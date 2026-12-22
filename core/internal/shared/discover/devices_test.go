@@ -352,7 +352,11 @@ func TestKnocks(t *testing.T) {
 	for b, batch := range want {
 		for _, h := range batch {
 			for _, port := range []string{":1", ":2"} {
-				if at, ok := tried[h.addr.String()+port]; !ok || at < time.Duration(b)*batchEvery || b == 0 && at > batchEvery {
+				earliest := time.Duration(b) * batchEvery
+				if port == ":2" {
+					earliest = batchEvery // first pass across both batches before the optional port
+				}
+				if at, ok := tried[h.addr.String()+port]; !ok || at < earliest || port == ":1" && b == 0 && at > batchEvery {
 					t.Errorf("batch %d: %s%s at %v, %v", b, h.addr, port, at, ok)
 				}
 			}
@@ -380,7 +384,7 @@ func TestKnocks(t *testing.T) {
 	}
 	time.AfterFunc(100*time.Millisecond, stop)
 	openPorts(ctx, []Network{n}, 1, 2)
-	if len(tried) != 2*4 {
+	if len(tried) != 4 {
 		t.Error("after it was stopped:", tried)
 	}
 }

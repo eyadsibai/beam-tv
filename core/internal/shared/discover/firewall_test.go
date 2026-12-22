@@ -173,6 +173,84 @@ func TestFirewallDiscoveryPortProbesLeaveTimeForMetadata(t *testing.T) {
 	Find(context.Background(), []Network{n})
 }
 
+// A firewall-filtered /22 can spend the whole socket budget on unanswered
+// ports. Every eligible address must get the first native port attempt before
+// later optional ports use the remaining slots.
+func TestFirewallDiscoveryPortWindowReachesFarAddress(t *testing.T) {
+	loopbackNet(t)
+	if knocksAtOnce() < maxKnockConnections {
+		t.Skip("file-descriptor limit below the fixture's socket budget")
+	}
+	n := network("127.77.2.1", "127.77.0.0/22")
+	remote := netip.MustParseAddr("127.77.3.77")
+	oldSSDP, oldMDNS, oldKnock := ssdpSweep, mdnsSweep, knock
+	defer func() { ssdpSweep, mdnsSweep, knock = oldSSDP, oldMDNS, oldKnock }()
+	// The remote accepts its native control port but never sends a UDP
+	// answer. Keep the sweep on loopback, using actual listening sockets.
+	ssdpSweep.group = netip.AddrPortFrom(ssdpSweep.group.Addr(), uint16(device(t, remote.String(), 0, func(int, []byte) []string { return nil })))
+	mdnsSweep.group = netip.AddrPortFrom(mdnsSweep.group.Addr(), uint16(device(t, remote.String(), 0, func(int, []byte) []string { return nil })))
+	var mu sync.Mutex
+	primary := map[string]bool{}
+	knock = func(ctx context.Context, _, address string) (net.Conn, error) {
+		host, port, err := net.SplitHostPort(address)
+		if err != nil {
+			return nil, err
+		}
+		if port == "3001" {
+			mu.Lock()
+			primary[host] = true
+			mu.Unlock()
+			if host == remote.String() {
+				c, other := net.Pipe()
+				other.Close()
+				return c, nil
+			}
+		}
+		wait, cancel := context.WithTimeout(ctx, knockWait)
+		defer cancel()
+		<-wait.Done()
+		return nil, wait.Err()
+	}
+	got, short, err := Find(t.Context(), []Network{n})
+	if err != nil || len(got) != 1 || got[0].IP != remote.String() || got[0].Kind != "lg" || len(primary) != len(n.hosts()) {
+		t.Fatalf("far TCP-only receiver missed or first-port coverage incomplete: %d of %d addresses, %+v, %v", len(primary), len(n.hosts()), got, err)
+	}
+	if short.TimedOut || short.Unasked != 0 || short.Outside != 0 {
+		t.Errorf("the full directed search was curtailed: %+v", short)
+	}
+}
+
+// Small networks fit all their attempts in the socket cap. Scheduling the
+// primary port first must not force its connections to finish before others.
+func TestFirewallDiscoverySmallPortPassesOverlap(t *testing.T) {
+	n := loopbackNet(t)
+	ports := []int{lgPort, samsungPort, androidPort, castPort}
+	want := int32(len(n.hosts()) * len(ports))
+	if knocksAtOnce() < int(want) {
+		t.Skip("file-descriptor limit below the fixture's socket budget")
+	}
+	old := knock
+	defer func() { knock = old }()
+	ready := make(chan struct{})
+	var started atomic.Int32
+	knock = func(ctx context.Context, _, _ string) (net.Conn, error) {
+		if started.Add(1) == want {
+			close(ready)
+		}
+		select {
+		case <-ready:
+		case <-ctx.Done():
+		}
+		return nil, errOff
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	openPorts(ctx, []Network{n}, ports...)
+	if started.Load() != want {
+		t.Errorf("small network's port attempts did not overlap: %d of %d", started.Load(), want)
+	}
+}
+
 func TestFirewallDiscoveryProbeBounds(t *testing.T) {
 	if n := knocksAtOnce(); n > 256 {
 		t.Errorf("at most 256 simultaneous TCP connections, got %d", n)
