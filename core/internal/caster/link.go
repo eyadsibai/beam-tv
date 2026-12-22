@@ -135,10 +135,11 @@ func linkFormat(height int, noDASH bool) string {
 }
 
 // A second extraction of a dynamic page can return a different video or live
-// state. When either answer supplies identity metadata, require agreement.
-// Replies that both omit a field can still use the fallback.
+// state. Require positive, matching video and extractor identities before playing
+// the fallback, including agreement on the live state.
 func sameMediaIdentity(original, chosen *Link) bool {
 	return original.identityValid && chosen.identityValid &&
+		strings.TrimSpace(original.mediaID) != "" && strings.TrimSpace(original.extractorID) != "" &&
 		original.mediaID == chosen.mediaID && original.extractorID == chosen.extractorID &&
 		original.Live == chosen.Live && original.liveStatus == chosen.liveStatus
 }

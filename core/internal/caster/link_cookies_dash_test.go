@@ -151,9 +151,9 @@ func TestLinkCookiesStayWithTheirSelectedFormat(t *testing.T) {
 
 func TestLinkRetryOnlyForSelectedDASH(t *testing.T) {
 	const direct = `{"url":"https://media.example.test/v.mp4","protocol":"https","height":1080,"vcodec":"avc1","acodec":"mp4a"}`
-	const dash = `{"url":"https://media.example.test/v.mpd","protocol":"http_dash_segments","height":2160,"vcodec":"vp9","acodec":"mp4a"}`
-	const split = `{"requested_formats":[{"url":"https://media.example.test/v.mp4","protocol":"https","height":2160,"vcodec":"vp9","acodec":"none"},{"url":"https://media.example.test/a.mpd","protocol":"http_dash_segments_generator","vcodec":"none","acodec":"opus"}]}`
-	const alternative = `{"requested_formats":[{"url":"https://media.example.test/v.m3u8","protocol":"m3u8_native","height":720,"vcodec":"avc1","acodec":"none"},{"url":"https://media.example.test/a.m4a","protocol":"https","vcodec":"none","acodec":"mp4a"}]}`
+	const dash = `{"id":"fixture","extractor_key":"Generic","url":"https://media.example.test/v.mpd","protocol":"http_dash_segments","height":2160,"vcodec":"vp9","acodec":"mp4a"}`
+	const split = `{"id":"fixture","extractor_key":"Generic","requested_formats":[{"url":"https://media.example.test/v.mp4","protocol":"https","height":2160,"vcodec":"vp9","acodec":"none"},{"url":"https://media.example.test/a.mpd","protocol":"http_dash_segments_generator","vcodec":"none","acodec":"opus"}]}`
+	const alternative = `{"id":"fixture","extractor_key":"Generic","requested_formats":[{"url":"https://media.example.test/v.m3u8","protocol":"m3u8_native","height":720,"vcodec":"avc1","acodec":"none"},{"url":"https://media.example.test/a.m4a","protocol":"https","vcodec":"none","acodec":"mp4a"}]}`
 	for _, row := range []struct {
 		name, first, second string
 		retry, fail         bool
@@ -162,12 +162,12 @@ func TestLinkRetryOnlyForSelectedDASH(t *testing.T) {
 		{"successful choice", direct, alternative, false, false, 1080},
 		{"DASH video", dash, alternative, true, false, 720},
 		{"DASH audio", split, alternative, true, false, 720},
-		{"DASH with nonweb URL", `{"url":"file:///local","protocol":"http_dash_segments","vcodec":"avc1","acodec":"mp4a"}`, alternative, true, false, 720},
+		{"DASH with nonweb URL", `{"id":"fixture","extractor_key":"Generic","url":"file:///local","protocol":"http_dash_segments","vcodec":"avc1","acodec":"mp4a"}`, alternative, true, false, 720},
 		{"no alternative", dash, "", true, true, 0},
 		{"still DASH", dash, split, true, true, 0},
-		{"nonweb alternative", dash, `{"url":"file:///local","protocol":"https"}`, true, true, 0},
-		{"unsupported alternative", dash, `{"url":"https://media.example.test/v.ism","protocol":"ism","vcodec":"avc1","acodec":"mp4a"}`, true, true, 0},
-		{"silent alternative", dash, `{"url":"https://media.example.test/v.mp4","protocol":"https","vcodec":"avc1","acodec":"none"}`, true, true, 0},
+		{"nonweb alternative", dash, `{"id":"fixture","extractor_key":"Generic","url":"file:///local","protocol":"https"}`, true, true, 0},
+		{"unsupported alternative", dash, `{"id":"fixture","extractor_key":"Generic","url":"https://media.example.test/v.ism","protocol":"ism","vcodec":"avc1","acodec":"mp4a"}`, true, true, 0},
+		{"silent alternative", dash, `{"id":"fixture","extractor_key":"Generic","url":"https://media.example.test/v.mp4","protocol":"https","vcodec":"avc1","acodec":"none"}`, true, true, 0},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			_, ran := tools(t, map[string]string{"yt-dlp": `
@@ -261,8 +261,8 @@ func TestLinkRetryQualityNoticeReachesPreparation(t *testing.T) {
 		t.Run(row.name, func(t *testing.T) {
 			_, _ = tools(t, map[string]string{"yt-dlp": `
 case "$*" in
-  *'protocol!*=http_dash_segments'*) printf '%s\n' '{"url":"https://media.example.test/v.mp4","protocol":"https","height":` + row.alternative + `,"vcodec":"avc1","acodec":"mp4a"}' ;;
-  *) printf '%s\n' '{"url":"https://media.example.test/v.mpd","protocol":"http_dash_segments","height":` + row.original + `,"vcodec":"avc1","acodec":"mp4a"}' ;;
+  *'protocol!*=http_dash_segments'*) printf '%s\n' '{"id":"fixture","extractor_key":"Generic","url":"https://media.example.test/v.mp4","protocol":"https","height":` + row.alternative + `,"vcodec":"avc1","acodec":"mp4a"}' ;;
+  *) printf '%s\n' '{"id":"fixture","extractor_key":"Generic","url":"https://media.example.test/v.mpd","protocol":"http_dash_segments","height":` + row.original + `,"vcodec":"avc1","acodec":"mp4a"}' ;;
 esac`})
 			l, err := ResolveLink(context.Background(), "https://page.example.test/w", nil)
 			if err != nil {
@@ -387,8 +387,8 @@ func TestLinkRetryTitlesRemainPrivateAcrossSelections(t *testing.T) {
 	const later = "alternative-file-cookie"
 	_, _ = tools(t, map[string]string{"yt-dlp": `
 case "$*" in
-  *'protocol!*=http_dash_segments'*) printf '%s\n' '{"url":"https://media.example.test/v.mp4","protocol":"https","vcodec":"avc1","acodec":"mp4a","cookies":"next=` + later + `; Domain=media.example.test; Path=/","title":"Film ` + former + `"}' ;;
-  *) printf '%s\n' '{"url":"https://media.example.test/v.mpd","protocol":"http_dash_segments","vcodec":"avc1","acodec":"mp4a","cookies":"old=` + former + `; Domain=media.example.test; Path=/","title":"Film ` + later + `"}' ;;
+  *'protocol!*=http_dash_segments'*) printf '%s\n' '{"id":"fixture","extractor_key":"Generic","url":"https://media.example.test/v.mp4","protocol":"https","vcodec":"avc1","acodec":"mp4a","cookies":"next=` + later + `; Domain=media.example.test; Path=/","title":"Film ` + former + `"}' ;;
+  *) printf '%s\n' '{"id":"fixture","extractor_key":"Generic","url":"https://media.example.test/v.mpd","protocol":"http_dash_segments","vcodec":"avc1","acodec":"mp4a","cookies":"old=` + former + `; Domain=media.example.test; Path=/","title":"Film ` + later + `"}' ;;
 esac`})
 	l, err := ResolveLink(context.Background(), "https://page.example.test/w", nil)
 	if err != nil {
@@ -402,8 +402,8 @@ esac`})
 func TestLinkRetryReportsKnownHDRDowngrade(t *testing.T) {
 	_, _ = tools(t, map[string]string{"yt-dlp": `
 case "$*" in
-  *'protocol!*=http_dash_segments'*) printf '%s\n' '{"url":"https://media.example.test/v.mp4","protocol":"https","height":1080,"fps":30,"dynamic_range":"SDR","vcodec":"avc1","acodec":"mp4a"}' ;;
-  *) printf '%s\n' '{"url":"https://media.example.test/v.mpd","protocol":"http_dash_segments","height":1080,"fps":30,"dynamic_range":"HDR10","vcodec":"avc1","acodec":"mp4a"}' ;;
+  *'protocol!*=http_dash_segments'*) printf '%s\n' '{"id":"fixture","extractor_key":"Generic","url":"https://media.example.test/v.mp4","protocol":"https","height":1080,"fps":30,"dynamic_range":"SDR","vcodec":"avc1","acodec":"mp4a"}' ;;
+  *) printf '%s\n' '{"id":"fixture","extractor_key":"Generic","url":"https://media.example.test/v.mpd","protocol":"http_dash_segments","height":1080,"fps":30,"dynamic_range":"HDR10","vcodec":"avc1","acodec":"mp4a"}' ;;
 esac`})
 	l, err := ResolveLink(context.Background(), "https://page.example.test/w", nil)
 	if err != nil {
@@ -485,12 +485,18 @@ func TestLinkRetryRejectsDifferentMediaIdentity(t *testing.T) {
 		{"same identity", `"id":"one","extractor_key":"Generic","is_live":false,"live_status":"not_live"`, `"id":"one","extractor_key":"Generic","is_live":false,"live_status":"not_live"`, false},
 		{"id changes", `"id":"one","extractor_key":"Generic"`, `"id":"two","extractor_key":"Generic"`, true},
 		{"extractor changes", `"id":"one","extractor_key":"Generic"`, `"id":"one","extractor_key":"Youtube"`, true},
+		{"same extractor name fallback", `"id":"one","extractor":"generic"`, `"id":"one","extractor":"generic"`, false},
 		{"extractor name fallback", `"id":"one","extractor":"generic"`, `"id":"one","extractor":"youtube"`, true},
-		{"live changes", `"id":"one","is_live":true`, `"id":"one","is_live":false`, true},
-		{"live status changes", `"id":"one","live_status":"was_live"`, `"id":"one","live_status":"not_live"`, true},
+		{"live changes", `"id":"one","extractor_key":"Generic","is_live":true`, `"id":"one","extractor_key":"Generic","is_live":false`, true},
+		{"live status changes", `"id":"one","extractor_key":"Generic","live_status":"was_live"`, `"id":"one","extractor_key":"Generic","live_status":"not_live"`, true},
+		{"both without identity", `"title":"Film"`, `"title":"Film"`, true},
+		{"both without ID", `"extractor_key":"Generic"`, `"extractor_key":"Generic"`, true},
+		{"both without extractor", `"id":"one"`, `"id":"one"`, true},
+		{"both blank ID", `"id":" ","extractor_key":"Generic"`, `"id":" ","extractor_key":"Generic"`, true},
+		{"both blank extractor", `"id":"one","extractor_key":" "`, `"id":"one","extractor_key":" "`, true},
 		{"missing identity", `"id":"one","extractor_key":"Generic"`, `"extractor_key":"Generic"`, true},
-		{"malformed numeric identity", `"id":1`, `"id":2`, true},
-		{"malformed live identity", `"is_live":"false"`, `"is_live":"true"`, true},
+		{"malformed numeric identity", `"id":1,"extractor_key":"Generic"`, `"id":2,"extractor_key":"Generic"`, true},
+		{"malformed live identity", `"id":"one","extractor_key":"Generic","is_live":"false"`, `"id":"one","extractor_key":"Generic","is_live":"true"`, true},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			_, _ = tools(t, map[string]string{"yt-dlp": `

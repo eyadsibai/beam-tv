@@ -75,7 +75,7 @@ On an LG TV that has just woken, casting retries renderer discovery within a min
 
 For web links, Beam uses the cookies yt-dlp supplies for each selected stream. Each cookie stays within the original media host and port, subject to its domain, path, expiry and HTTPS restrictions. The usual HTTP-to-HTTPS upgrade on standard ports is allowed. A site's page host or another CDN host cannot receive these cookies just because it belongs to the link. This also applies to redirects and HLS entries. Beam keeps the cookies in the private relay, off ffmpeg's command line, the cast status and logs.
 
-When yt-dlp's usual choice is segmented DASH, Beam asks once for the best available file or HLS format using the same codec preferences and resolution limits. Beam reports a known reduction in resolution or frame rate, or a change from HDR to SDR, during preparation and in the log. If yt-dlp still finds only segmented DASH or its second answer identifies different media, Beam reports that it cannot play the link.
+When yt-dlp's usual choice is segmented DASH, Beam asks once for the best available file or HLS format using the same codec preferences and resolution limits. It uses the alternative only when yt-dlp confirms the same video ID and extractor. Beam reports a known reduction in resolution or frame rate, or a change from HDR to SDR, during preparation and in the log. If yt-dlp still finds only segmented DASH or its second answer identifies different media, Beam reports that it cannot play the link.
 
 ### One video on several TVs
 
