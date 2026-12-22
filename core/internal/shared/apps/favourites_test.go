@@ -150,6 +150,7 @@ func TestScreenName(t *testing.T) {
 func TestTheRemotes(t *testing.T) {
 	root := filepath.Join("..", "..", "..", "..")
 	plugin := filepath.Join(root, ".config", "omarchy", "plugins", "eyad.rimokon")
+	app := filepath.Join(root, "apps", "linux")
 	read := func(path string) string {
 		b, err := os.ReadFile(path)
 		if os.IsNotExist(err) {
@@ -160,20 +161,22 @@ func TestTheRemotes(t *testing.T) {
 		}
 		return string(b)
 	}
-	for _, lang := range []string{"en", "ar"} {
-		var strs map[string]any
-		if err := json.Unmarshal([]byte(read(filepath.Join(plugin, "i18n", lang+".json"))), &strs); err != nil {
-			t.Fatal(err)
-		}
-		for _, b := range BuiltIn {
-			if _, ok := strs["service.app."+b[0]]; !ok {
-				t.Errorf("%s: no service.app.%s", lang, b[0])
+	for _, directory := range []string{plugin, app} {
+		for _, lang := range []string{"en", "ar"} {
+			var strs map[string]any
+			if err := json.Unmarshal([]byte(read(filepath.Join(directory, "i18n", lang+".json"))), &strs); err != nil {
+				t.Fatal(err)
+			}
+			for _, b := range BuiltIn {
+				if _, ok := strs["service.app."+b[0]]; !ok {
+					t.Errorf("%s %s: no service.app.%s", directory, lang, b[0])
+				}
 			}
 		}
 	}
-	qml := read(filepath.Join(plugin, "Service.qml"))
+	qml := read(filepath.Join(app, "Service.qml"))
 	swift := read(filepath.Join(root, "macos", "Sources", "Beam", "Store.swift"))
-	for _, text := range []string{qml, swift} {
+	for _, text := range []string{qml, read(filepath.Join(plugin, "Service.qml")), swift} {
 		if strings.Contains(text, "youtube.leanback.v4") || strings.Contains(text, "com.netflix.ninja") {
 			t.Error("a remote has names of apps of its own")
 		}

@@ -64,19 +64,28 @@ func TestNightlyRunsTheReleaseArm64Contracts(t *testing.T) {
 	if !strings.Contains(release.jobs["linux"], "            runner: ubuntu-24.04-arm\n") {
 		t.Error("the release's arm64 runner changed: change release-arm64's too")
 	}
-	// The same steps as the release's, in the same order. The two that do the
-	// work are compared whole (env, blank lines and all) but for the TAG they
-	// stamp in; checkout and setup-go by their first line (TestCIAndReleaseUseOnePinnedGo
-	// pins the Go). The job env is not compared: ARCH is checked above, and
-	// BEAM_NO_DISCOVERY comes from ci.yml's top level.
+	// The same steps as the release's, in the same order. The CI-only archive
+	// cache changes neither package prerequisites nor the contracts. Exclude
+	// just that exact setup step and the preparation step's cache plumbing.
+	// Compare the remaining work whole (env, blank lines and all) but for the
+	// TAG they stamp in; checkout and setup-go by their first line
+	// (TestCIAndReleaseUseOnePinnedGo pins the Go). The job env is not compared:
+	// ARCH is checked above, and BEAM_NO_DISCOVERY comes from ci.yml's top level.
+	const archiveSetup = "      - uses: ./.github/actions/apt-media-cache\n        id: media-archives\n"
+	const archiveEnv = "        timeout-minutes: 12\n        env:\n          APT_ARCHIVE_CACHE: ${{ steps.media-archives.outputs.path }}\n"
+	uncachedJob := strings.Replace(job, archiveSetup, "", 1)
 	releaseSteps, _, _ := strings.Cut(release.jobs["linux"], "      - uses: actions/upload-artifact@")
-	if got, want := armStepHeads(job), armStepHeads(releaseSteps); !slices.Equal(got, want) {
+	if got, want := armStepHeads(uncachedJob), armStepHeads(releaseSteps); !slices.Equal(got, want) {
 		t.Errorf("release-arm64's steps are %q, the release's %q", got, want)
 	}
 	tag := regexp.MustCompile(`(?m)^          TAG: .*$`)
 	for _, name := range []string{"Prepare sealed native contract tools", "Build, test and smoke-test the release binary"} {
 		want := tag.ReplaceAllString(armStep(proofStep(t, releaseSteps, name)), "TAG")
-		if got := tag.ReplaceAllString(armStep(proofStep(t, job, name)), "TAG"); got != want {
+		got := tag.ReplaceAllString(armStep(proofStep(t, job, name)), "TAG")
+		if name == "Prepare sealed native contract tools" {
+			got = strings.Replace(got, archiveEnv, "", 1)
+		}
+		if got != want {
 			t.Errorf("release-arm64's %q differs from the release's:\n%s\nwant:\n%s", name, got, want)
 		}
 	}

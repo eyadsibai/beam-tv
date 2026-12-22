@@ -51,7 +51,12 @@ jobs:
       - name: Allow user namespaces
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
+      - uses: ./.github/actions/apt-media-cache
+        id: media-archives
       - name: ffmpeg (to make test videos, and for cast)
+        timeout-minutes: 12
+        env:
+          APT_ARCHIVE_CACHE: ${{ steps.media-archives.outputs.path }}
         run: .github/apt-install.sh ffmpeg
 
       # gmrender-resurrect and its GStreamer from the flake's pinned nixpkgs

@@ -26,7 +26,7 @@ func remoteExpects(t *testing.T, source string, snippets ...string) {
 }
 
 func TestRemoteShortcutHelpUsesInfoButton(t *testing.T) {
-	qml := remoteSource(t, ".config/omarchy/plugins/eyad.rimokon/RemoteWindow.qml")
+	qml := remoteSource(t, "apps/linux/RemoteWindow.qml")
 	remoteExpects(t, qml,
 		`glyph: "󰋽"; tip: win.shortcutTip(strings.t("remote.help.title"), "?"); onClicked: win.toggleHelp()`,
 		`if (event.text === "?") { win.toggleHelp(); event.accepted = true; return }`,
@@ -57,7 +57,7 @@ func TestRemoteShortcutHelpUsesInfoButton(t *testing.T) {
 }
 
 func TestRemoteHoverShowsActualShortcuts(t *testing.T) {
-	qml := remoteSource(t, ".config/omarchy/plugins/eyad.rimokon/RemoteWindow.qml")
+	qml := remoteSource(t, "apps/linux/RemoteWindow.qml")
 	remoteExpects(t, qml,
 		`tip: win.shortcutTip(strings.t("remote.key.up"), "↑")`,
 		`tip: win.shortcutTip(strings.t("remote.key.down"), "↓")`,
@@ -78,7 +78,7 @@ func TestRemoteHoverShowsActualShortcuts(t *testing.T) {
 	// A few tooltips already include their shortcuts in both translations.
 	for _, lang := range []string{"en", "ar"} {
 		var stringsForLanguage map[string]any
-		path := ".config/omarchy/plugins/eyad.rimokon/i18n/" + lang + ".json"
+		path := "apps/linux/i18n/" + lang + ".json"
 		if err := json.Unmarshal([]byte(remoteSource(t, path)), &stringsForLanguage); err != nil {
 			t.Fatal(err)
 		}

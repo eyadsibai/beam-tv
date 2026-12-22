@@ -1,6 +1,6 @@
 //go:build linux || darwin
 
-// Package plugin checks the Omarchy plugin and the frontends' command contracts, without
+// Package plugin checks the Omarchy bar plugin and the Linux remote app, without
 // starting the real desktop shell or sending anything to a device. Optional Quickshell and
 // QML linter tests use their own temporary homes.
 package plugin
@@ -38,21 +38,45 @@ func read(t *testing.T, path string) string {
 	return string(b)
 }
 
-func qml(t *testing.T, name string) string {
-	t.Helper()
-	return read(t, pluginPath(name+".qml"))
+type qmlFolder struct {
+	name string
+	path string
 }
 
-func matchingFiles(t *testing.T, pattern string) []string {
+func folders() []qmlFolder {
+	return []qmlFolder{{"bar", pluginPath()}, {"app", contract.Repo("apps", "linux")}}
+}
+
+func (f qmlFolder) qml(t *testing.T, name string) string {
 	t.Helper()
-	files, err := filepath.Glob(pluginPath(pattern))
+	return read(t, filepath.Join(f.path, name+".qml"))
+}
+
+func qml(t *testing.T, name string) string {
+	t.Helper()
+	return folders()[0].qml(t, name)
+}
+
+func appQML(t *testing.T, name string) string {
+	t.Helper()
+	return folders()[1].qml(t, name)
+}
+
+func (f qmlFolder) matchingFiles(t *testing.T, pattern string) []string {
+	t.Helper()
+	files, err := filepath.Glob(filepath.Join(f.path, pattern))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(files) == 0 {
-		t.Fatalf("no plugin files match %q", pattern)
+		t.Fatalf("no %s files match %q", f.name, pattern)
 	}
 	return files
+}
+
+func matchingFiles(t *testing.T, pattern string) []string {
+	t.Helper()
+	return folders()[0].matchingFiles(t, pattern)
 }
 
 func suffix(t *testing.T, text, start string) string {
@@ -144,9 +168,9 @@ func readObject(t *testing.T, path string) map[string]any {
 
 func keys[V any](m map[string]V) []string { return slices.Sorted(maps.Keys(m)) }
 
-func catalog(t *testing.T, lang string) map[string]any {
+func (f qmlFolder) catalog(t *testing.T, lang string) map[string]any {
 	t.Helper()
-	return readObject(t, pluginPath("i18n", lang+".json"))
+	return readObject(t, filepath.Join(f.path, "i18n", lang+".json"))
 }
 
 var translationKey = regexp.MustCompile(`"((?:panel|service|remote|cast)\.[A-Za-z0-9_.]*[A-Za-z0-9_])"`)
@@ -167,8 +191,17 @@ func placeholders(t *testing.T, value any) map[string]bool {
 }
 
 func TestTranslation_EveryKeyTheQMLUsesIsInEnglish(t *testing.T) {
-	en := catalog(t, "en")
-	for _, path := range matchingFiles(t, "*.qml") {
+	for _, folder := range folders() {
+		t.Run(folder.name, func(t *testing.T) {
+			checkQMLKeys(t, folder)
+		})
+	}
+}
+
+func checkQMLKeys(t *testing.T, folder qmlFolder) {
+	t.Helper()
+	en := folder.catalog(t, "en")
+	for _, path := range folder.matchingFiles(t, "*.qml") {
 		for _, match := range translationKey.FindAllStringSubmatch(read(t, path), -1) {
 			if _, ok := en[match[1]]; !ok {
 				t.Errorf("%s: missing English key %s", filepath.Base(path), match[1])
@@ -178,17 +211,26 @@ func TestTranslation_EveryKeyTheQMLUsesIsInEnglish(t *testing.T) {
 }
 
 func TestTranslation_TranslationsMatchEnglish(t *testing.T) {
-	en := catalog(t, "en")
+	for _, folder := range folders() {
+		t.Run(folder.name, func(t *testing.T) {
+			checkTranslations(t, folder)
+		})
+	}
+}
+
+func checkTranslations(t *testing.T, folder qmlFolder) {
+	t.Helper()
+	en := folder.catalog(t, "en")
 	// With no translation but English, or an empty one, this would pass with nothing checked
 	checked := 0
-	for _, path := range matchingFiles(t, "i18n/*.json") {
+	for _, path := range folder.matchingFiles(t, "i18n/*.json") {
 		lang := strings.TrimSuffix(filepath.Base(path), ".json")
 		if lang == "en" {
 			continue
 		}
-		other := catalog(t, lang)
+		other := folder.catalog(t, lang)
 		if len(other) == 0 {
-			t.Errorf("%s.json has no translations", lang)
+			t.Errorf("%s/%s.json has no translations", folder.name, lang)
 		}
 		checked++
 		for _, key := range keys(other) {
@@ -227,10 +269,14 @@ func TestTranslation_TranslationsMatchEnglish(t *testing.T) {
 }
 
 func TestTranslation_EnglishPluralsHaveOneAndOther(t *testing.T) {
-	for key, value := range catalog(t, "en") {
-		if forms, ok := value.(map[string]any); ok {
-			equal(t, key, keys(forms), plurals["en"])
-		}
+	for _, folder := range folders() {
+		t.Run(folder.name, func(t *testing.T) {
+			for key, value := range folder.catalog(t, "en") {
+				if forms, ok := value.(map[string]any); ok {
+					equal(t, key, keys(forms), plurals["en"])
+				}
+			}
+		})
 	}
 }
 

@@ -9,7 +9,8 @@ import qs.Ui
 
 // Bar icon + popup for the living room: TV power, speaker volume and the way into
 // the remote, which holds the rest. Click opens the panel, scroll changes the
-// speaker's volume, middle-click mutes it, right-click refreshes.
+// speaker's volume, middle-click mutes it, right-click refreshes. The remote and the
+// caster are Beam's own app (beam remote --window, beam cast --window).
 Panel {
   id: root
   moduleName: "eyad.rimokon"
@@ -20,7 +21,10 @@ Panel {
   readonly property color urgent: bar ? bar.urgent : Commons.Color.urgent
   readonly property color dim: Qt.darker(foreground, 1.55)
   readonly property string fontFamily: bar ? bar.fontFamily : Style.font.family
-  readonly property string title: String(setting("title", "") || strings.t("panel.title"))
+  // The panel is headed with the TV it controls. A title set in the widget's settings is
+  // only a note under it: a fixed name could say one room while the controls work another.
+  readonly property string title: media.targetLabel || strings.t("panel.title")
+  readonly property string note: String(setting("title", "") || "")
   readonly property bool hideWhenUnreachable: setting("hideWhenUnreachable", false) === true
   readonly property string tvGlyph: "󰔂"
   readonly property string volumeGlyph: media.muted ? "󰝟" : (media.volume < 34 ? "󰕿" : (media.volume < 67 ? "󰖀" : "󰕾"))
@@ -29,24 +33,21 @@ Panel {
   implicitWidth: button.implicitWidth
   implicitHeight: button.implicitHeight
 
-  // Poll fast and follow casting while the panel or the remote is showing.
-  readonly property bool watching: opened || remoteLoader.active
-  onWatchingChanged: {
-    media.fastPolling = watching
-    media.watchCast = watching
-    if (watching) media.refresh()
+  // Poll fast while the panel is showing.
+  onOpenedChanged: {
+    media.fastPolling = opened
+    if (opened) {
+      media.refresh()
+      root.checkWindows()
+      Qt.callLater(function() { keyCatcher.forceActiveFocus() })
+    }
   }
-  onOpenedChanged: if (opened) Qt.callLater(function() { keyCatcher.forceActiveFocus() })
 
   Commons.Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
 
   Service {
     id: media
     settings: root.settings
-    onCanControlTVChanged: if (!canControlTV) {
-      remoteLoader.active = false
-      casterLoader.active = false
-    }
   }
 
   // The widget added before Beam itself: Install Beam runs this in a terminal. Omarchy is
@@ -100,67 +101,116 @@ Panel {
     onTriggered: { media.refresh(); if (!media.needsSetup || ++tries >= 15) stop() }
   }
 
-  // The caster window (CastWindow.qml): library, links, now playing and the queue.
-  function openCaster() {
-    if (!media.canControlTV) return
-    root.close()
-    casterLoader.active = true
+  // The remote and the caster: Beam's app, which beam opens (or shows, when it's running).
+  // The plugin and beam update apart, so first a check that this beam has the app and that
+  // Quickshell is there; without them, a line in the panel says what to do.
+  property string windowProblem: ""     // "", or what stops the windows opening
+  // Which beam said yes last: its real path and mtime (a Nix store path changes with each
+  // update, where every mtime is 1). Only a yes is kept, so a no is asked again each time.
+  property string beamStamp: ""
+  // Remember a request made while a capability check is pending. Do not let an
+  // older Beam see --window before that check has succeeded.
+  property string requestedWindow: ""
+  property bool requestedToggle: false
+  property bool checkingWindows: false
+  property bool openingWindow: false
+  // Fixed text; $1 is the last stamp. Exit 10: the same beam, the yes stands. Exit 3: a beam
+  // from before the app (its full help, beam help all, doesn't know --window --check), which
+  // mustn't be asked.
+  readonly property string windowCheckScript: "b=$(command -v beam) || exit 0;"
+    + " t=$(stat -Lc %Y \"$b\" 2>/dev/null || stat -Lf %m \"$b\" 2>/dev/null) || t=;"
+    + " t=\"$(readlink -f \"$b\" 2>/dev/null || echo \"$b\") $t\";"
+    + " echo \"stamp $t\"; [ \"$t\" = \"$1\" ] && exit 10;"
+    + " h=$(beam help all 2>&1) || { printf '%s\\n' \"$h\" | tail -n 1 >&2; exit 1; };"
+    + " case $h in *'--window --check'*) ;; *) exit 3 ;; esac;"
+    + " exec beam remote --window --check"
+  function checkWindows() {
+    if (media.missingCli || checkingWindows || windowCheck.running) return
+    checkingWindows = true
+    windowCheck.began = false
+    windowCheck.running = true
   }
-
-  LazyLoader {
-    id: casterLoader
-    active: false
-    CastWindow {
-      visible: true
-      svc: media
-      onCloseRequested: casterLoader.active = false
+  function problemFor(code, err) {
+    if (code === 0) return ""
+    if (code === 3 || code === 5) return strings.t("panel.updateBeam")
+    if (code === 4) return strings.t("panel.needsQuickshell")
+    if (code === 78) return strings.t("service.migrationRequired")
+    var lines = String(err || "").trim().split("\n")
+    return lines[lines.length - 1].replace(/^beam: /, "") || strings.t("panel.windowFailed")
+  }
+  Process {
+    id: windowCheck
+    property bool began: false
+    onStarted: began = true
+    onRunningChanged: if (!running && !began && root.checkingWindows) {
+      root.checkingWindows = false
+      root.beamStamp = ""
+      root.windowProblem = strings.t("panel.windowFailed")
+      root.openCheckedWindow()
+    }
+    // While something's wrong, no stamp: asked afresh (Quickshell installed, beam updated)
+    command: ["sh", "-c", root.windowCheckScript, "sh", root.windowProblem ? "" : root.beamStamp]
+    stdout: StdioCollector { id: windowCheckOut; waitForEnd: true }
+    stderr: StdioCollector { id: windowCheckErr; waitForEnd: true }
+    onExited: function(code) {
+      root.checkingWindows = false
+      if (code !== 10) {
+        if (code !== 0) media.logFailure(["beam", "remote", "--window", "--check"], code, windowCheckErr.text)
+        let m = /^stamp (.*)$/m.exec(windowCheckOut.text)
+        root.beamStamp = code === 0 && m ? m[1] : ""
+        root.windowProblem = root.problemFor(code, windowCheckErr.text)
+      }
+      root.openCheckedWindow()
     }
   }
-
-  // The remote (RemoteWindow.qml), a floating window holding everything but power
-  // and volume: touchpad, buttons, typing and YouTube search, scenes, casting. Its
-  // touchpad speed is kept in a small state file.
-  FileView {
-    id: remoteState
-    path: (Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state") + "/eyad-beam-remote.json"
-    blockLoading: true
-    printErrors: false
+  // Opening: when it fails (a beam or a Quickshell changed since the check), the panel comes
+  // back and says why, rather than nothing happening
+  Process {
+    id: windowOpen
+    property bool began: false
+    onStarted: began = true
+    onRunningChanged: if (!running && !began && root.openingWindow) {
+      root.openingWindow = false
+      root.beamStamp = ""
+      root.windowProblem = strings.t("panel.windowFailed")
+      root.open()
+    }
+    stderr: StdioCollector { id: windowOpenErr; waitForEnd: true }
+    onExited: function(code) {
+      root.openingWindow = false
+      if (code === 0) return
+      media.logFailure(command, code, windowOpenErr.text)
+      root.windowProblem = root.problemFor(code, windowOpenErr.text)
+      root.beamStamp = ""
+      root.open()
+    }
   }
-  property var remoteSaved: {
-    try { return JSON.parse(remoteState.text()) } catch (e) { return {} }
+  function openWindow(window, toggle) {
+    if (!media.canControlTV || root.openingWindow || windowOpen.running) return
+    root.requestedWindow = window
+    root.requestedToggle = toggle
+    root.checkWindows()
   }
-  function saveRemote(changes) {
-    var next = Object.assign({}, remoteSaved, changes)
-    remoteSaved = next
-    remoteState.setText(JSON.stringify(next) + "\n")
+  function openCheckedWindow() {
+    let window = root.requestedWindow, toggle = root.requestedToggle
+    root.requestedWindow = ""
+    if (!window) return
+    if (root.windowProblem || !root.beamStamp || !media.canControlTV) { root.open(); return }
+    root.close()
+    root.openingWindow = true
+    windowOpen.began = false
+    // The window opens on the TV this panel controls, and asks before moving one that runs
+    windowOpen.command = ["beam"].concat(media.targeted([window, "--window"].concat(toggle ? ["--toggle"] : [])))
+    windowOpen.running = true
   }
+  function openCaster() { openWindow("cast", false) }
+  function openRemote() { openWindow("remote", false) }
+  function toggleRemote() { openWindow("remote", true) }
   // Enter in the panel: whatever is needed first, else the remote.
   function primaryAction() {
     if (media.missingCli) root.runInstall()
     else if (media.needsSetup) root.runSetup()
     else root.openRemote()
-  }
-  function openRemote() {
-    if (!media.canControlTV) return
-    root.close()
-    remoteLoader.active = true
-  }
-  function toggleRemote() {
-    if (remoteLoader.active) remoteLoader.active = false
-    else openRemote()
-  }
-
-  LazyLoader {
-    id: remoteLoader
-    active: false
-    RemoteWindow {
-      visible: true
-      svc: media
-      speed: root.remoteSaved.speed || 1
-      onSpeedChanged: if (speed !== (root.remoteSaved.speed || 1)) root.saveRemote({ speed: speed })
-      onOpenCasterRequested: root.openCaster()
-      onCloseRequested: remoteLoader.active = false
-    }
   }
 
   IpcHandler {
@@ -176,6 +226,7 @@ Panel {
     function setup(): void { root.runSetup() }
     function install(): void { root.runInstall() }
     function scene(name: string): string { media.runScene(name); return "ok" }
+    function tvVolume(name: string, level: int, muted: bool): void { media.applyTvVolume(name, level, muted) }
     function volumeUp(): void { media.nudgeVolume(5) }
     function volumeDown(): void { media.nudgeVolume(-5) }
     function toggleMute(): void { media.toggleMute() }
@@ -237,8 +288,8 @@ Panel {
         else if (k === "s") media.toggleScreen()
         else if (k === "h") media.toggleHeadless()
         else if (k === "x") media.setScreenLayout(media.screenActive && media.screenLayout === "mirror" ? "extend" : "mirror")
-        else if (k === "c") root.openCaster()
-        else if (k === "o") root.openRemote()
+        else if (k === "c" && !media.missingCli) root.openCaster()
+        else if (k === "o" && !media.missingCli) root.openRemote()
       }
 
       Flickable {
@@ -260,9 +311,10 @@ Panel {
             id: hero
             width: parent.width
             title: root.title
-            meta: media.missingCli ? strings.t("panel.notInstalled")
+            meta: (root.note !== "" && root.note !== root.title ? root.note + " · " : "")
+                + (media.missingCli ? strings.t("panel.notInstalled")
                 : media.needsSetup ? strings.t("panel.noTv")
-                : media.canControlTV ? media.tvSummary : media.summary
+                : media.canControlTV ? media.tvSummary : media.summary)
             foreground: root.foreground
             fontFamily: root.fontFamily
             iconOpacity: media.tvOn ? 1.0 : 0.5
@@ -336,7 +388,7 @@ Panel {
             textFormat: Text.PlainText
             visible: text !== ""
             width: parent.width
-            text: media.lastError !== "" ? media.lastError : media.actionStatus || media.youtubeStatus
+            text: media.lastError !== "" ? media.lastError : media.actionStatus
             color: media.lastError !== "" ? root.urgent : root.dim
             font.family: root.fontFamily
             font.pixelSize: Style.font.bodySmall
@@ -348,13 +400,24 @@ Panel {
             visible: !media.missingCli && media.tvs.length > 1
             width: parent.width
             options: media.tvs.map(function(t) {
-              return { value: t.id, label: t.id.replace(/_/g, " "), tooltip: t.kind + " · " + t.host }
+              return { value: t.id, label: media.tvLabel(t.id), tooltip: t.kind + " · " + t.host }
             })
-            value: media.tv.id || ""
+            value: media.target
             foreground: root.foreground
             fontFamily: root.fontFamily
             focusable: false
-            onChanged: function(v) { media.useTv(v) }
+            // Only what this panel controls: the default stays as it is (Make default, below)
+            onChanged: function(v) { media.selectTv(v) }
+          }
+
+          // The TV picked isn't the default the terminal and the other remotes start on
+          ActionRow {
+            visible: !media.missingCli && media.canMakeDefault
+            width: parent.width
+            glyph: "󰓎"
+            label: strings.t("panel.makeDefault").arg(media.targetLabel)
+            detail: strings.t("panel.makeDefaultDetail").arg(media.tvLabel(media.defaultTv))
+            onActivated: media.makeDefault()
           }
 
           // Without the CLI tools, or before a TV is set up, nothing below works yet.
@@ -504,7 +567,7 @@ Panel {
             width: parent.width
             glyph: "󰑔"
             label: strings.t("panel.remote")
-            detail: strings.t(media.tv.backend === "cec" ? "panel.remoteDetailCec" : "panel.remoteDetail")
+            detail: root.windowProblem || strings.t(media.tv.backend === "cec" ? "panel.remoteDetailCec" : "panel.remoteDetail")
             onActivated: root.openRemote()
           }
         }

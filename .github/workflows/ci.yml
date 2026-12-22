@@ -9,6 +9,12 @@ on:
   schedule:
     - cron: "41 2 * * *"  # main, nightly: everything, macOS too (the plan job)
   workflow_dispatch:      # the same, by hand: before a release, say
+    inputs:
+      shelltest_repetitions:
+        description: 'Run the macOS ShellTests more than once to diagnose a hang (1–10)'
+        type: number
+        default: 1
+        required: false
 
 permissions:
   contents: read
@@ -92,18 +98,19 @@ jobs:
           curl -fsSL --retry 3 -o "$archive" https://github.com/koalaman/shellcheck/releases/download/v0.11.0/shellcheck-v0.11.0.linux.x86_64.tar.xz
           printf '%s  %s\n' 8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198 "$archive" | sha256sum -c -
           tar -xJf "$archive" -C "$RUNNER_TEMP" shellcheck-v0.11.0/shellcheck
-          "$RUNNER_TEMP/shellcheck-v0.11.0/shellcheck" scripts/tv-emulator tests/e2e/run scripts/distro-check install.sh packaging/aur/install-files.sh packaging/aur/check-files.sh .local/share/bash-completion/completions/beam tests/own-network.sh .github/ci-plan.sh .github/apt-install.sh .github/linux-check.sh
+          "$RUNNER_TEMP/shellcheck-v0.11.0/shellcheck" scripts/tv-emulator tests/e2e/run scripts/distro-check install.sh packaging/aur/install-files.sh packaging/aur/check-files.sh .local/share/bash-completion/completions/beam tests/own-network.sh .github/ci-plan.sh .github/apt-install.sh .github/apt-media-cache-key.sh .github/linux-check.sh
 
       # Quickshell's modules aren't available here, so qmllint can't resolve types;
-      # qmlformat still parses every file and fails on syntax errors.
+      # qmlformat still parses every file and fails on syntax errors. (The linux-app job
+      # below loads the remote app in Quickshell itself.)
       - name: QML syntax and plugin manifest
         run: |
           .github/apt-install.sh qt6-declarative-dev-tools
-          for f in .config/omarchy/plugins/*/*.qml; do
+          for f in .config/omarchy/plugins/*/*.qml apps/linux/*.qml apps/linux/Beam/*.qml; do
             /usr/lib/qt6/bin/qmlformat "$f" >/dev/null || { echo "::error file=$f::QML doesn't parse"; exit 1; }
           done
           jq -e '.id and .entryPoints' .config/omarchy/plugins/*/manifest.json >/dev/null
-          jq -e . .config/omarchy/plugins/*/i18n/*.json >/dev/null
+          jq -e . .config/omarchy/plugins/*/i18n/*.json apps/linux/i18n/*.json >/dev/null
 
       - name: install.sh --build-only builds the program and touches nothing in HOME
         run: |
@@ -224,16 +231,25 @@ jobs:
             .github/apt-install.sh --no-install-recommends dbus-daemon
           fi
 
+      - uses: ./.github/actions/apt-media-cache
+        id: media-archives
       - name: FFmpeg, ffprobe and yt-dlp
+        timeout-minutes: 12
+        env:
+          APT_ARCHIVE_CACHE: ${{ steps.media-archives.outputs.path }}
         run: |
+          packages=()
           if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
-            .github/apt-install.sh --no-install-recommends ffmpeg
+            packages+=(ffmpeg)
+          fi
+          if ! command -v yt-dlp >/dev/null; then
+            packages+=(yt-dlp)
+          fi
+          if ((${#packages[@]})); then
+            .github/apt-install.sh --no-install-recommends "${packages[@]}"
           fi
           command -v ffmpeg >/dev/null
           command -v ffprobe >/dev/null
-          if ! command -v yt-dlp >/dev/null; then
-            .github/apt-install.sh --no-install-recommends yt-dlp
-          fi
           command -v yt-dlp >/dev/null
 
       - name: Shells for completion contracts
@@ -272,7 +288,7 @@ jobs:
   # marking it ready starts a new run, whose test is the one that counts, and the required test
   # waits for it.
   test:
-    needs: [plan, checks, go, go-minimum, contract-go, contract-one-loopback, e2e, distros, release-arm64]
+    needs: [plan, checks, go, go-minimum, contract-go, contract-one-loopback, e2e, distros, release-arm64, linux-app]
     name: ${{ github.event.pull_request.draft && 'test (the contract suites run once this is ready for review)' || 'test' }}
     if: always()
     runs-on: ubuntu-latest
@@ -291,10 +307,11 @@ jobs:
           MINIMUM: ${{ needs.go-minimum.result }}
           CONTRACT: ${{ needs.contract-go.result }}
           LOOPBACK: ${{ needs.contract-one-loopback.result }}
+          LINUX_APP: ${{ needs.linux-app.result }}
           ARM_RELEASE: ${{ needs.release-arm64.result }}
           ARM: ${{ needs.plan.outputs.arm }}
         run: |
-          echo "plan, checks: $ALWAYS; go: $GO, go-minimum: $MINIMUM, contract-one-loopback: $LOOPBACK (planned: $CODE);" \
+          echo "plan, checks: $ALWAYS; go: $GO, linux-app: $LINUX_APP, go-minimum: $MINIMUM, contract-one-loopback: $LOOPBACK (planned: $CODE);" \
             "contract-go: $CONTRACT, e2e: $END_TO_END (planned: $FULL); distros: $DISTROS (planned: $PKG);" \
             "release-arm64: $ARM_RELEASE (planned: $ARM)"
           for r in $ALWAYS; do [ "$r" = success ] || exit 1; done
@@ -304,7 +321,7 @@ jobs:
             false) ;;
             *) exit 1 ;;
           esac
-          for pair in "$GO:$CODE" "$MINIMUM:$CODE" "$LOOPBACK:$CODE" "$CONTRACT:$FULL" "$END_TO_END:$FULL" "$DISTROS:$PKG" "$ARM_RELEASE:$ARM"; do
+          for pair in "$GO:$CODE" "$MINIMUM:$CODE" "$LOOPBACK:$CODE" "$LINUX_APP:$CODE" "$CONTRACT:$FULL" "$END_TO_END:$FULL" "$DISTROS:$PKG" "$ARM_RELEASE:$ARM"; do
             case ${pair#*:} in true) want=success ;; false) want=skipped ;; *) exit 1 ;; esac
             [ "${pair%%:*}" = "$want" ] || exit 1
           done
@@ -330,9 +347,17 @@ jobs:
           cache: false
 
       # ffmpeg makes the clip that's cast, yt-dlp reads the link; unprivileged namespaces for tests/e2e/run
+      - uses: ./.github/actions/apt-media-cache
+        id: media-archives
       - name: ffmpeg, yt-dlp and user namespaces
+        timeout-minutes: 12
+        env:
+          APT_ARCHIVE_CACHE: ${{ steps.media-archives.outputs.path }}
         run: |
           .github/apt-install.sh --no-install-recommends ffmpeg yt-dlp
+          command -v ffmpeg >/dev/null
+          command -v ffprobe >/dev/null
+          command -v yt-dlp >/dev/null
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
       - name: End-to-end tests against the simulator
@@ -340,6 +365,34 @@ jobs:
         env:
           BEAM_CONTRACT_STRICT: "1"
         run: tests/e2e/run -v
+
+  # The remote app (apps/linux), loaded by Quickshell on Arch, where it's packaged: offscreen
+  # (no display), with a stand-in beam and cast that answer with canned lines, so it reaches
+  # no device. Then qmllint against Quickshell's own types, and the plugin's checks.
+  linux-app:
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.outputs.code != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    container: archlinux:latest
+    steps:
+      - name: Quickshell and Go
+        run: pacman -Syu --noconfirm --needed quickshell qt6-declarative go nodejs jq git ttf-dejavu
+      - uses: actions/checkout@v4
+      - name: Build beam, as the releases are
+        working-directory: core
+        run: |
+          # The Arch container's checkout can have a different owner. Trust only
+          # the checkout path, as the AUR job does, keeping Go's VCS metadata.
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          CGO_ENABLED=0 go build -trimpath -o ../.local/bin/beam ./cmd/beam
+      - name: Load the app offscreen, and lint it
+        working-directory: core
+        env:
+          BEAM_BIN: ${{ github.workspace }}/.local/bin/beam
+          BEAM_CONTRACT_STRICT: "1"
+          BEAM_LINUX_APP_QS_REQUIRED: "1"
+        run: go test -count=1 -v ./internal/contract/linuxapp ./internal/contract/plugin
 
   # The Go core (core/): format, vet, tests, and a build for every platform Beam ships on.
   # Release binaries are a later step; this only checks they build.
@@ -372,16 +425,25 @@ jobs:
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           sudo sysctl -w net.ipv4.ip_local_reserved_ports=47984,47989,47990,48010
       # The link rules and real-media contracts require FFmpeg, ffprobe and yt-dlp in strict runs.
+      - uses: ./.github/actions/apt-media-cache
+        id: media-archives
       - name: ffmpeg and yt-dlp
+        timeout-minutes: 12
+        env:
+          APT_ARCHIVE_CACHE: ${{ steps.media-archives.outputs.path }}
         run: |
+          packages=()
           if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
-            .github/apt-install.sh --no-install-recommends ffmpeg
+            packages+=(ffmpeg)
+          fi
+          if ! command -v yt-dlp >/dev/null; then
+            packages+=(yt-dlp)
+          fi
+          if ((${#packages[@]})); then
+            .github/apt-install.sh --no-install-recommends "${packages[@]}"
           fi
           command -v ffmpeg >/dev/null
           command -v ffprobe >/dev/null
-          if ! command -v yt-dlp >/dev/null; then
-            .github/apt-install.sh --no-install-recommends yt-dlp
-          fi
           command -v yt-dlp >/dev/null
       # The media keys' tests (internal/mpris, internal/shared/dbus, internal/contract/mpris)
       # give each test a session bus of its own
@@ -460,16 +522,25 @@ jobs:
           if ! command -v dbus-daemon >/dev/null; then
             .github/apt-install.sh --no-install-recommends dbus-daemon
           fi
+      - uses: ./.github/actions/apt-media-cache
+        id: media-archives
       - name: FFmpeg, ffprobe and yt-dlp
+        timeout-minutes: 12
+        env:
+          APT_ARCHIVE_CACHE: ${{ steps.media-archives.outputs.path }}
         run: |
+          packages=()
           if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
-            .github/apt-install.sh --no-install-recommends ffmpeg
+            packages+=(ffmpeg)
+          fi
+          if ! command -v yt-dlp >/dev/null; then
+            packages+=(yt-dlp)
+          fi
+          if ((${#packages[@]})); then
+            .github/apt-install.sh --no-install-recommends "${packages[@]}"
           fi
           command -v ffmpeg >/dev/null
           command -v ffprobe >/dev/null
-          if ! command -v yt-dlp >/dev/null; then
-            .github/apt-install.sh --no-install-recommends yt-dlp
-          fi
           command -v yt-dlp >/dev/null
 
       - name: Shells for completion contracts
@@ -501,7 +572,12 @@ jobs:
         with:
           go-version: '1.27.5'
           cache: false
+      - uses: ./.github/actions/apt-media-cache
+        id: media-archives
       - name: Prepare sealed native contract tools
+        timeout-minutes: 12
+        env:
+          APT_ARCHIVE_CACHE: ${{ steps.media-archives.outputs.path }}
         run: |
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           sudo sysctl -w net.ipv4.ip_local_reserved_ports=47984,47989,47990,48010
@@ -646,6 +722,18 @@ jobs:
           chmod +x "$home/tools/yt-dlp"
           PATH="$home/tools" ./result/bin/beam youtube search rain >"$home/search-out"
           grep -Fq '"title": "Rain"' "$home/search-out"
+          # The Linux app's compatibility entry is the exact packaged program. A
+          # stand-in qs proves discovery without launching it or reaching a device.
+          test -L ./result/share/beam-tv/apps/linux/open-window
+          test -x ./result/share/beam-tv/apps/linux/open-window
+          test -f ./result/share/beam-tv/apps/linux/shell.qml
+          test "$(readlink -f ./result/share/beam-tv/apps/linux/open-window)" = "$(readlink -f ./result/lib/beam-tv/bin/beam)"
+          printf '%s\n' '#!/bin/sh' 'exit 99' > "$home/tools/qs"
+          chmod +x "$home/tools/qs"
+          PATH="$home/tools" ./result/bin/beam remote --window --check >"$home/window-check"
+          grep -Fq "the remote window opens with $home/tools/qs" "$home/window-check"
+          PATH="$home/tools" ./result/share/beam-tv/apps/linux/open-window remote --check >"$home/window-check"
+          grep -Fq "the remote window opens with $home/tools/qs" "$home/window-check"
 
   # The command-line tools on a Mac: Homebrew's bash (macOS ships 3.2), the tests, beam
   # itself, and the installer. The ordinary native tests and Go contract shards remain
@@ -765,6 +853,7 @@ jobs:
     needs: plan
     if: ${{ !cancelled() && needs.plan.outputs.mac != 'false' }}
     runs-on: macos-latest
+    timeout-minutes: 45  # some 15, usually; without it a stuck test holds the runner for six hours (#724)
     strategy:
       fail-fast: false
       matrix:
@@ -839,6 +928,8 @@ jobs:
       # The rest of the macOS checks, in one shard only: a macOS runner fewer
       - name: macOS app's Shell against real commands
         if: strategy.job-index == 1
+        env:
+          BEAM_SHELLTEST_REPETITIONS: ${{ inputs.shelltest_repetitions }}
         run: macos/test-shell.sh
 
       # With the linked Go program, as it's installed

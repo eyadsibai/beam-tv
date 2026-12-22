@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "eyad.rimokon",
   "name": "Rimokon",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "author": "Eyad Sibai",
   "license": "MIT",
   "description": "Rimokon: control the TV (LG webOS, Samsung Tizen, Android/Google TV or any DLNA TV) and an optional speaker (Sonos, Denon/Marantz HEOS or Yamaha MusicCast) through the rimokon command (or beam on older versions): power, volume, the remote, casting, the TV as a wireless screen, and media keys.",
@@ -40,8 +40,8 @@
       {
         "key": "title",
         "type": "string",
-        "label": "Title",
-        "defaultValue": "Living room"
+        "label": "Note under the TV's name (optional)",
+        "defaultValue": ""
       },
       {
         "key": "refreshIntervalSec",
