@@ -5,7 +5,6 @@ package frontend
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"os"
 	"os/exec"
 	"strings"
@@ -14,7 +13,6 @@ import (
 
 	"github.com/eyadsibai/beam-tv/core/internal/contract"
 	"github.com/eyadsibai/beam-tv/core/internal/sim/lg"
-	"github.com/eyadsibai/beam-tv/core/internal/sim/sonos"
 )
 
 // macos/test-shell.sh always runs this test on the hosted native Mac. Other
@@ -23,17 +21,7 @@ func TestMacPipeVolumeSimulator(t *testing.T) {
 	if os.Getenv("BEAM_MAC_SWIFT_VOLUME") != "1" {
 		t.Skip("run through macos/test-shell.sh with the Swift toolchain")
 	}
-	h := contract.New(t).With("BEAM_TEST_NO_WOL=1")
-	sim := contract.NewSim(t, func() (contract.Simulator, error) {
-		return lg.Start(lg.Options{Host: contract.Loopback(t, lg.Ports...)})
-	})
-	speaker, err := sonos.Start(sonos.Options{Host: contract.Loopback(t, sonos.DefaultPort)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { speaker.Close() })
-	h.ConfigTOML(fmt.Sprintf("default = 'living'\n[tv.living]\nkind = 'lg'\nhost = %s\n[speaker.arc]\nkind = 'sonos'\nhost = %s\n", contract.TOMLString(sim.Host()), contract.TOMLString(speaker.Host())))
-	h.Beam("-t", "living", "vol").Want(0, "volume:  12 \n", "Accept the pairing prompt on the TV...\n")
+	h, sim := macAudioFixture(t)
 	// Hold an actual sampled status result, and the mute commands until the
 	// Swift test has observed the competing volume event. Every write then
 	// reaches the simulator through the installed beam.
