@@ -46,6 +46,8 @@ func requireNixNativeChecks(t *testing.T) {
 	}
 	ciWorkflowContains(t, "Nix Linux contracts", full[0],
 		"BEAM_BIN=${beam-core}/bin/beam", "BEAM_CONTRACT_STRICT=1", "BEAM_TEST_OWN_NETWORK=1",
+		// strict, the settings' full-disk test fails without them (#610)
+		"BEAM_TEST_UNSHARE=${util-linux}/bin/unshare", "BEAM_TEST_MOUNT=${util-linux}/bin/mount",
 		"CGO_ENABLED=0", "GOPROXY=off", "GOTOOLCHAIN=local",
 		"${go}/bin/go -C core test -count=1 -v ./internal/contract/...")
 	ciWorkflowExcludes(t, "Nix checks", phase, "unittest discover", "python3 ", "|| true")
@@ -72,7 +74,11 @@ func TestNixNativeChecks(t *testing.T) {
 		"nativeCheckInputs = [ bashInteractive jq ffmpeg-headless openssl gitMinimal nodejs fish zsh yt-dlp ]",
 		"lib.optionals stdenv.hostPlatform.isLinux [ dbus iproute2 ]",
 		"lib.optionals stdenv.hostPlatform.isDarwin [ lsof procps dbus ]",
-		"env.BEAM_CONTRACT_STRICT = \"1\";", "env.BEAM_TEST_OWN_NETWORK = \"0\";")
+		"env.BEAM_CONTRACT_STRICT = \"1\";", "env.BEAM_TEST_OWN_NETWORK = \"0\";",
+		// Linux's builder gives the contracts a network of their own, so they run here too, strict
+		// (#610): the settings' full-disk test needs util-linux's unshare and mount
+		"env.BEAM_TEST_UNSHARE = lib.optionalString stdenv.hostPlatform.isLinux \"${util-linux}/bin/unshare\";",
+		"env.BEAM_TEST_MOUNT = lib.optionalString stdenv.hostPlatform.isLinux \"${util-linux}/bin/mount\";")
 	ciWorkflowExcludes(t, "Nix wrapper", packageBlock, "python3", "doCheck = false", "BEAM_TEST_PS")
 	ciWorkflowContains(t, "Nix wrapper", packageBlock,
 		"nativeCheckInputs = [ bashInteractive jq ffmpeg-headless gitMinimal openssl procps go nodejs fish zsh yt-dlp ]",

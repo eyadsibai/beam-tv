@@ -5,7 +5,7 @@ description: Control the user's TVs (LG webOS, Samsung Tizen, Android TV / Googl
 
 # Beam: drive the user's TVs
 
-Beam is a single Go command-line program on the user's machine, with drivers for its supported TVs and speakers. Run everything through `beam`, so it works whichever TV is picked. Settings are plain values; if Beam reports a line that needs shell evaluation, tell the user which line to change and the suggested value.
+Beam is a single Go command-line program on the user's machine, with drivers for its supported TVs and speakers. Run everything through the `beam` executable, so it works whichever TV is picked. The former `beam-core` alias was retired in v0.12.0. Settings are plain values; if Beam reports a line that needs shell evaluation, tell the user which line to change and the suggested value.
 
 If `beam` isn't on `PATH`, Beam isn't installed: say so and point to https://github.com/eyadsibai/beam-tv#install. Don't install it yourself.
 On Ubuntu, Debian and Fedora, the release page provides `.deb` and `.rpm` packages for amd64 and arm64. Beam itself needs no Python. FFmpeg and yt-dlp are recommended for media features.
@@ -25,14 +25,16 @@ After waking an LG TV, allow time for casting and audio readiness. Beam retries 
 
 For a missing tool, use the install hint that Beam or `beam doctor` gives for this computer. If Beam lists several commands, first identify the system and then use its command.
 
-Use `beam version` to identify the installed build when reporting a bug. When a command fails, run `beam doctor --json` before trying anything else. It's read-only (it never wakes or shows anything on a TV) and returns `{"ok", "checks": [{"group", "status", "title", "detail", "fix"}]}`, where `status` is `ok`, `warn`, `fail` or `skip`. Tell the user what failed and its `fix`; ask before running a fix that changes something (`beam firewall`, `beam setup`). A `warn` that says it couldn't check something (LG's server didn't answer, or ufw's rules don't settle it) isn't a failure: say so, and run `beam doctor` again later rather than acting on it.
+Use `beam version` to identify the installed build when reporting a bug. When a command fails, run `beam doctor --json` before trying anything else. It's read-only (it never wakes or shows anything on a TV) and returns `{"ok", "checks": [{"group", "status", "title", "detail", "fix"}]}`, where `status` is `ok`, `warn`, `fail` or `skip`. For each TV, explain the connection evidence and whether its address or pairing still needs verification. A missing reply alone does not tell you if it is asleep, its address changed, or the network is blocking it. A saved local key does not prove that the TV still accepts it. Check the intended TV's address before recommending pairing. Tell the user what failed and its `fix`; ask before running a fix that changes something (`beam firewall`, `beam setup`). A `warn` that says it couldn't check something (LG's server didn't answer, or ufw's rules don't settle it) isn't a failure: say so, and run `beam doctor` again later rather than acting on it.
 
 - Commands go to the TV marked `"current": true`. To aim one command at another TV, put its name first (`beam NAME off`) or `-t NAME` before the command (`beam -t bedroom off`); a unique prefix of the name works. A command word always wins over a TV named like it; reach such a TV with `-t`. `-s NAME` picks a speaker the same way. A TV's linked speaker is its `speaker` (or, written the older way, `sonos`) field.
 - If the user names a TV or speaker that isn't in the list, ask; don't guess.
+- With an LG Remote connected on macOS, changes from the TV's own remote update the Remote and the menu panel showing that same TV. Linked or independently selected speakers keep their own audio controls.
+- A speaker-only setup is complete: use `beam -s NAME vol N`, `beam -s NAME mute` and `beam -s NAME unmute` without a TV. `beam status --json` reports the selected speaker, all configured speakers and `speaker.can_play_pause` for native transport support. When neither a TV nor LGTV_HOST is set, unqualified volume and mute control the first configured speaker. The Omarchy panel disables TV controls when `tvs` is empty and `tv.reachable` is false. Use `-s =NAME` and `-t =NAME` when retaining an exact configured selection between commands.
 - Address overrides beat `-t`: if `CAST_HOST`, `LGTV_HOST`, `SAMSUNGTV_HOST`, `ANDROIDTV_HOST` or `CECTV_ADAPTER` is set (in the environment or under `[environment]` in `~/.config/beam/config.toml`), commands for that kind of TV, and casting for `CAST_HOST`, go to that address, whichever TV is current and whatever `-t` says. Check for them once before you act, and if one points away from the TV the user means, tell them rather than reach the wrong TV.
-- If Beam reports that it no longer reads the former config (exit 78), tell the user to run `beam settings migrate` or `beam settings migrate --print` for managed settings. Do not edit their configuration without their direction. The converter is removed in v0.12.0.
-- If no TV is set up, the user has to run `beam setup` themselves: pairing needs someone at the TV to accept a prompt or read a code.
-- If a Samsung TV has forgotten this computer, ask the user to turn it on and rerun `beam setup`. They can accept the new prompt if the TV rejects the saved pairing.
+- If Beam reports that it no longer reads the former config (exit 78), tell the user to run `beam settings migrate` or `beam settings migrate --print` for managed settings. Do not edit their configuration without their direction. The converter will be removed in a later release.
+- If the user wants to control a TV and none is set up, the user has to run `beam setup` themselves: pairing needs someone at the TV to accept a prompt or read a code.
+- If a Samsung TV has forgotten this computer, ask the user to turn it on, verify its address and run `beam -t NAME pair`. They can accept the new prompt. Use `beam setup` if its address changed.
 
 ## Common requests
 
@@ -42,6 +44,7 @@ Use `beam version` to identify the installed build when reporting a bug. When a 
 | Turn it off later (a sleep timer) | `beam tv off --in 45m` (`90s`, `45m`, `1h30m`, or a number of minutes); a new one replaces the old. Stop it with `beam tv off --cancel`; a plain `beam tv off` also cancels it. `beam status --json` shows it as `sleep_at` and `sleep_in` (seconds) on the TV |
 | Wait until it's ready, then do more | `beam wait-tv` (up to 40 s), then the next command |
 | Volume to 20 / up / down | `beam vol 20` / `beam vol up` / `beam vol down` (the TV's speaker, or its linked speaker: Sonos, HEOS or MusicCast) |
+| Sonos group playback and track | `beam -s NAME sonos state`, `beam -s NAME sonos play`, `pause`, `stop` or `track` (through the group's coordinator). Volume, relative volume, mute and local playback are also native; other Sonos commands need optional soco-cli. |
 | Mute / unmute | `beam mute` / `beam unmute` |
 | Switch to HDMI 2 | `beam input 2`. On LG `beam input` alone lists the inputs; on Samsung and Android TV it opens the TV's input menu, and over HDMI-CEC `beam input` switches the TV to this computer, so don't use it to look |
 | Open Netflix (any app) | `beam app netflix` (see the names with `beam apps --all`). On Samsung it first wakes a TV that's off, when its MAC address is saved: it prints "the TV is off: turning it on" and waits up to a minute for it, or gives up after about 20 seconds if nothing answers at that address at all |
@@ -72,6 +75,8 @@ Use `beam version` to identify the installed build when reporting a bug. When a 
 
 Use `beam --help` for the short, grouped guide, `beam help all` for every command, `beam help <command>` or `beam <command> --help` for its full options, and `beam help config` for TOML settings. For the selected TV’s own commands use `beam tv --help`; for the screen compatibility command use `tv-screen --help`. Read the relevant help before using an unfamiliar option.
 
+If live typing in the Omarchy remote is paused after a disconnect, have the user check and clear the TV field, copy the draft if needed, then click **Start fresh** after reconnecting. Delivery of the previous edits is uncertain.
+
 ## What each kind of TV can do
 
 - **LG** (`kind: lg`): everything above, plus `beam notify "text"` (a toast on the TV), `screen off|on` (blank the panel, keep the sound; `beam status --json` then says `"on": true, "screen_off": true`, and `beam tv on` turns the screen back on), `shot FILE` (screenshot to a PNG), `open URL` (the TV browser), `youtube search --on-tv` (YouTube's results on the TV's screen).
@@ -83,6 +88,8 @@ Use `beam --help` for the short, grouped guide, `beam help all` for every comman
 - **HDMI-CEC** (`cec`, Linux only): the TV this computer is plugged into, through the HDMI cable, with no network. `on`, `off`, `status`, `vol up` / `vol down`, `mute` / `unmute`, `key`, `play` / `pause` / `stop` / `ff` / `rew` / `next` / `prev`, and `input`, which takes no number and switches the TV to this computer. When the TV has a linked Sonos, `beam vol 20` sets the Sonos as usual. Without one, `beam vol 20` needs an audio system (a soundbar or receiver on the HDMI chain) that reports its level; otherwise use `vol up` and `vol down`. No `app`, `youtube` or `type` (beam says the TV can't, exit 2: don't retry those), and no `cast` or `screen`. TVs take the keys they choose: if one doesn't react, say so rather than retry. `beam tv find` lists the CEC adapters. `beam adapters` lists the adapters on this computer.
 
 If a command fails with "isn't available on ..." or "unknown command", tell the user that their TV can't do it. Don't try another tool.
+
+For a visual screen check, tell the user to run `beam test-screen` in a terminal, after finishing any cast and running `beam cast quit`. They step through generated patterns by typing next or prev and stop when done. It cannot diagnose or repair panel defects. On LG, `beam test-screen --panel-care` opens settings for the user to choose the TV's own panel care.
 
 ## Ask before you run these
 
@@ -107,9 +114,10 @@ They open a window or a terminal UI, or never return, so they're for the user, n
 
 ## Good to know
 
+- For questions about the planned panel, Remote or Cast, see the [v0.12 design reference](https://github.com/eyadsibai/beam-tv/blob/main/docs/design/remote-controls.md). The examples use simulated devices. Check the installed version before describing available controls.
 - `beam tv on` needs Wake-on-LAN for LG and Samsung (CEC switched on in the TV's settings, for an HDMI-CEC TV). If the TV doesn't wake, it may be fully off or on another network; `beam wait-tv` tells you when it answers.
 - Casting serves the file from this machine on `cast.dlna_port` (8765 by default). For a configured network TV, if ufw is running and this is 0, `beam doctor` asks for a fixed port. Once the port is fixed, use `beam firewall` if the TV cannot reach it (ask first).
 - After Beam is upgraded or moved, `cast` restarts its background service by itself (at the next cast, if one is playing; until then it warns "the background service is out of date"). Don't kill it by hand; `beam cast quit` stops it if the user wants.
 - On LG, `beam input` without a number lists the inputs; "(nothing connected)" marks one with nothing plugged in.
-- The settings file is `~/.config/beam/config.toml`: typed TOML values; Beam never runs shell code from settings. For an old plain config, use `beam settings migrate` or `beam settings migrate --print` (available in v0.11.0 until removal in v0.12.0). Pairing keys and media-server tokens are in `~/.config/beam/keys/`: never print or copy them, and never ask the user for their Jellyfin password or Plex token yourself.
+- The settings file is `~/.config/beam/config.toml`: typed TOML values; Beam never runs shell code from settings. For an old plain config, use `beam settings migrate` or `beam settings migrate --print` (since v0.11.0; a later release will remove it). Pairing keys and media-server tokens are in `~/.config/beam/keys/`: never print or copy them, and never ask the user for their Jellyfin password or Plex token yourself.
 - A scene is a text file in `~/.config/beam/scenes/`, one `beam` command per line (`tv on`, `wait-tv`, `vol 28`, `tv app plex`). If the user asks for a new scene, show them the file before you write it.

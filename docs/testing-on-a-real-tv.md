@@ -76,6 +76,8 @@ The YouTube searches (`nature documentary`, and a made-up word such as `zqx12345
 
 These need a person. For each: the command, what you should see or hear, and how to put things back. Note the volume first (`beam vol`) so you can set it back.
 
+When testing a v0.12 panel, Remote or Cast implementation, also run the [design acceptance checks](design/remote-controls.md#acceptance-checks). Record the device that actually responded, including which speaker changed volume.
+
 ### Picture and sound
 
 | Do | You should see or hear | Put back |
@@ -98,7 +100,7 @@ These need a person. For each: the command, what you should see or hear, and how
 | Turn Quick Start+ on in the TV's settings (under General; where depends on the model). Run the automated power checks: `BEAM_E2E_RUN='power_\|after_wake'` with `BEAM_E2E_WOL=1`. Then turn Quick Start+ off and run them again | They pass both ways. With Quick Start+ on, the TV wakes in a few seconds; with it off, it takes longer | Set Quick Start+ back as it was |
 | `beam tv app netflix`, then `beam tv close netflix` | Netflix opens (it may play a trailer, with sound), then the app from before comes back | Nothing |
 | Rename an input on the TV (in its list of inputs) to a name with another input's id in it, such as `my hdmi_2 box` for HDMI 3. Then `beam tv input hdmi_2`, then `beam tv input box` | `hdmi_2` goes to HDMI 2, not to the renamed input: an exact id wins over a name that contains it. `box` goes to the renamed one | Rename it back; `beam tv input <the one before>` |
-| With `beam tv pipe` running in a terminal, press volume up, then mute, on the TV's own remote | The TV's volume bar. The pipe prints nothing for these: it reports power, the app on screen and the keyboard, not the volume. `beam status`, and the bar a few seconds later, show the new volume and muted | Unmute and set the volume back with the TV's remote; Ctrl-C ends the pipe |
+| With `beam tv pipe` running in a terminal, press volume up, then mute, on the TV's own remote | The TV's volume bar. The pipe prints a line at once for each press, such as `{"volume": 13, "muted": false}` and then `{"volume": 13, "muted": true}`. With the bar's remote open, its volume follows at once, unless a speaker is linked: then the bar keeps showing the speaker's. `beam status` shows the new volume and muted | Unmute and set the volume back with the TV's remote; Ctrl-C ends the pipe |
 
 ### The remote and the pointer
 

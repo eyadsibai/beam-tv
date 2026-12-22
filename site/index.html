@@ -500,6 +500,7 @@ footer a{color:var(--soft)}
         <li><h3>YouTube <span class="tag"><span class="vh">Works with </span>LG · Samsung · Android TV</span></h3><p>Play any video on the TV. The remote window searches YouTube, and on LG you also get the live position and seeking, and can show a search's results on the TV itself, full screen, to pick with the arrows (Shift+Enter in the remote, or <code>beam youtube search --on-tv</code>).</p></li>
         <li><h3>Your phone as a remote <span class="tag"><span class="vh">Works with </span>LG · Samsung · Android TV</span></h3><p><code>beam web</code> turns any phone or tablet on your Wi-Fi into a remote, Android or iPhone, with nothing to install. Scan the QR code it prints and add the page to your home screen. Only that private link opens it.</p></li>
         <li><h3>See the TV's screen from your desk <span class="tag"><span class="vh">Works with </span>LG · Android TV</span></h3><p><code>beam shot</code> saves a screenshot of the TV. <code>beam peek</code> opens a window that follows it. Protected video shows black. An Android TV needs its network debugging on.</p></li>
+        <li><h3>Check the TV panel visually <span class="tag"><span class="vh">Works with </span>TVs that can cast</span></h3><p><code>beam test-screen</code> shows solid colours and a moving gradient for you to inspect for burn-in and stuck pixels. <a href="https://github.com/eyadsibai/beam-tv/blob/main/docs/using-beam.md#check-the-tv-panel-visually">How to use it</a></p></li>
       </ul>
     </div>
     <p class="scope">Power, inputs, apps and keys work on LG, Samsung and Android TV, each with a remote in the terminal. On the Omarchy bar, the remote window works with LG and Android TV; on Android TV, which has no pointer, the touchpad moves the focus. An Android TV with its network debugging (ADB) turned on also gives screenshots, every app on the TV's home screen, and what's playing and where, in any app.</p>
@@ -519,10 +520,11 @@ footer a{color:var(--soft)}
       </div>
       <div class="desk mac">
         <h3>In the Mac menu bar</h3>
-        <p>A native menu-bar app over the same commands: power, volume, scenes and a TV picker, with the same Remote and Cast windows. <code>open beam://remote</code> and <code>open beam://cast</code> open them from scripts and Shortcuts.</p>
+        <p>A native menu-bar app over the same commands: power, volume, scenes and a device picker, with Remote and Cast windows. The connected LG Remote and matching menu panel show live changes to the TV's own audio. Speakers work on their own, with volume, mute and playback controls when supported, even in a home without a TV. Ordinary volume and mute commands follow the first speaker in a speaker-only setup. <code>open beam://remote</code> and <code>open beam://cast</code> open them from scripts and Shortcuts.</p>
         <figure><img src="assets/mac-panel.png" width="320" height="357" loading="lazy" decoding="async" alt="Beam's menu-bar panel on a Mac: power, two TVs, volume, scenes, what's casting"></figure>
       </div>
     </div>
+    <p class="more"><a href="remote-study.html">Try the v0.12 design</a> with sample devices. Skip a track from the bar, explore the <a href="remote-study.html?platform=windows">Windows tray concept</a> or try the phone remote in Arabic. The <a href="https://github.com/eyadsibai/beam-tv/blob/main/docs/design/remote-controls.md">design reference</a> explains what’s planned for the panel, Remote and Cast.</p>
   </div>
 </div></section>
 
@@ -635,7 +637,7 @@ host = "&lt;ip&gt;"
 kind = "heos"
 host = "&lt;ip&gt;"</pre>
       </div>
-      <p><code>beam setup</code> writes it. Pairing keys live apart in <code>~/.config/beam/keys/</code>, so you can commit the config to your dotfiles. Upgrading from the former plain settings file? Run <code>beam settings migrate</code> once. Managed configs can use <code>beam settings migrate --print</code>. The converter will be removed in v0.12.0.</p>
+      <p><code>beam setup</code> writes it. Pairing keys live apart in <code>~/.config/beam/keys/</code>, so you can commit the config to your dotfiles. Upgrading from the former plain settings file? Run <code>beam settings migrate</code> once. Managed configs can use <code>beam settings migrate --print</code>. The converter will be removed in a later release.</p>
     </div>
   </div>
     <p class="more"><code>beam --help</code> shows the short guide grouped by task: Everyday, Your TVs and speakers, and More. Run <code>beam help cast</code> or <code>beam cast --help</code> for one command’s options, <code>beam help all</code> for the complete list, and <code>beam help config</code> for the TOML settings.</p>

@@ -59,9 +59,13 @@ beam -s kitchen vol 20     # one command to another speaker
 beam forget bedroom        # remove a TV, its pairing key and its sleep timer
 ```
 
+A speaker on its own is a complete setup. Use `beam -s kitchen vol 20`, `beam -s kitchen mute` and `beam -s kitchen unmute` without a TV. In a speaker-only home, `beam status --json` reports `setup.configured: true`, all configured speakers in `speakers`, and the first configured speaker in `speaker` unless `-s` picks another. Ordinary `beam vol`, `beam mute` and `beam unmute` follow that same first speaker. An explicit `LGTV_HOST` still selects the TV. The `speaker.can_play_pause` flag reports whether native transport commands are available. The Mac app can select any configured speaker independently of the TV. With no saved TV and no reachable explicit TV host, the Omarchy panel offers audio controls and hides the TV remote.
+
+For scripts that have saved a full device name, use `-t =living_room` or `-s =kitchen` to require that exact name. If it is removed, Beam refuses the command instead of matching a different name by prefix.
+
 `beam use`, `beam forget` and `-t` take a TV's name or a unique start of it. A name that isn't set up, or the start of several, is refused: Beam lists the TVs there are (or the ones that match), exits 2 and changes nothing. `beam use` and `beam forget` work even when the current TV in your config is gone, so they can put that right.
 
-Linking doesn't move the TV's sound: the speaker must already play it (an HDMI ARC soundbar or receiver, or a TV that streams to it); `beam link` only sends `beam vol` / `mute` / `unmute` there. When no speaker is linked or picked, `beam vol` / `mute` / `unmute` control the TV's own speakers. A Sonos, a Denon or Marantz (HEOS) or a Yamaha (MusicCast) needs nothing extra: Beam speaks to each itself. `beam speakers` lists them with their kind, and `beam sonos ...` passes any command beyond volume, mute and playback to `soco-cli` for a Sonos, when it's installed.
+Linking doesn't move the TV's sound: the speaker must already play it (an HDMI ARC soundbar or receiver, or a TV that streams to it); `beam link` only sends `beam vol` / `mute` / `unmute` there. When no speaker is linked or picked, `beam vol` / `mute` / `unmute` control the TV's own speakers. A Sonos, a Denon or Marantz (HEOS) or a Yamaha (MusicCast) needs nothing extra: Beam speaks to each itself. `beam speakers` lists them with their kind, and `beam sonos ...` provides native volume, relative volume, mute, playback, state, play, pause, stop and track commands. The last five act through the coordinator when the selected Sonos room is grouped. Other Sonos commands pass through to the optional `soco-cli` executable.
 
 On the Omarchy bar, the panel shows a switcher once there's more than one TV. Scenes can name TVs too: a line in a scene is any `beam` command, so `-t bedroom tv off` works there.
 
@@ -156,6 +160,16 @@ The timer keeps running after you close the terminal. On Linux it's a systemd us
 ### See the TV's screen from the laptop
 
 On an LG TV, or an Android TV with [network debugging](#android-tv-network-debugging-adb), `beam shot` saves a screenshot to `~/Pictures` (`beam shot - | wl-copy` copies it instead), and `beam peek` opens a window that follows the TV's screen at about one frame a second (it needs `mpv` with `--input-ipc-client` support). The camera and eye buttons at the top of the Remote window do the same. The TV hides protected video (Netflix, Prime Video, live TV, HDMI inputs) from both, so those come out black.
+
+### Check the TV panel visually
+
+Run `beam test-screen` with the TV already on. Beam generates full-screen white, greys, red, green, blue, black and a moving gradient using FFmpeg. Type `next` or `prev` and press Enter to step through the patterns manually. The solid colours stay paused on the TV and the moving gradient plays for 30 seconds. Type `stop`, close stdin or press Ctrl-C to finish.
+
+The patterns help you look for burn-in, image retention, uneven areas and dead or stuck pixels. Beam cannot see what the physical panel displays and does not diagnose or repair it. This works with TVs that can receive DLNA or Google Cast video. Beam restores the previous app or input when the TV can report it (LG and supported Android TVs), but cannot restore the exact playback position or an unknown app. The other TVs stop the pattern and need you to select the previous input or app yourself. If another sender's video or a changed foreground app has replaced the pattern, Beam ends the check without interrupting it. If the TV no longer reports which video or app is active, Beam reports that uncertainty and only stops a pattern whose media URI it can still confirm.
+
+Finish any cast and run `beam cast quit` first. The check uses the same casting port and holds the caster's service lock while it runs. It leaves the saved queue and your resume positions alone, and stops serving the patterns and removes its temporary files when you stop it.
+
+On LG, `beam test-screen --panel-care` opens the TV's settings so you can find the OLED or panel-care page, if your model provides it. You decide whether to run that TV's own panel-care operation.
 
 ### Android TV: network debugging (ADB)
 
@@ -271,13 +285,15 @@ When the TV can play the file as it is, it fetches it from the server itself, so
 `beam web` turns any phone or tablet on your Wi-Fi into a remote, with nothing to install: power, the TV switcher, volume, scenes, the D-pad, play and pause, the app buttons, typing on the TV, YouTube search, links to play (a YouTube video in the TV's YouTube app, any other link cast), what's casting, and the sleep timer, if one runs (with a button to cancel it). It prints a private link (and a QR code, if `qrencode` is installed); open it on the phone and add the page to the home screen. Ctrl+C stops it.
 
 <p align="center">
-  <img src="../assets/web-remote.png" width="260" alt="Beam's remote on a phone: the TV's power, two TVs, the speaker volume, scenes, what's casting and a round D-pad">
+  <img src="../assets/web-remote.png" width="260" alt="Beam's remote on a phone, in pale green: the TV's name and power, what's casting, round arrow keys, the speaker's volume and scenes">
 </p>
 
 - Only the link opens it: it carries a key, kept in `~/.local/state/beam/web-token`. `beam web --new-token` makes a new one and signs every phone out, even while `beam web` is already running in another terminal: the running server takes the new key on the next request, and the command prints the new link. Open it and add the page to the home screen again.
-- It listens on this machine's address on your network, port 8770 (`--port` to change it, `--host` for another address; with `--host 0.0.0.0` it listens on every network and the link uses this machine's address on yours). If ufw is on, allow your network, e.g. `sudo ufw allow from 192.168.1.0/24 to any port 8770 proto tcp`. On a Mac, allow `beam-core`'s incoming connections when macOS asks.
+- It listens on this machine's address on your network, port 8770 (`--port` to change it, `--host` for another address; with `--host 0.0.0.0` it listens on every network and the link uses this machine's address on yours). If ufw is on, allow your network, e.g. `sudo ufw allow from <subnet> to any port 8770 proto tcp` with your actual network subnet. On a Mac, allow `beam`'s incoming connections when macOS asks.
 - `beam -t bedroom web` keeps the page on one TV; otherwise it follows the current TV and can switch.
 - Typing and YouTube search need an LG or Android TV; **Search on TV**, which shows the results on the TV itself, an LG TV. A TV over HDMI-CEC gets the D-pad, power, volume and play/pause, without the app buttons.
+
+The [v0.12 design reference](design/remote-controls.md#try-the-design) includes a [phone preview](https://eyadsibai.github.io/beam-tv/remote-study.html?platform=phone) with sample devices. It works without your private link.
 
 ### From the browser
 
@@ -375,13 +391,14 @@ claude mcp add beam -- beam mcp
 ```text
 beam [-t TV] [-s SPEAKER] <command>
                             -t picks a TV and -s a speaker by name for this command
+                            -t =NAME or -s =NAME requires the exact configured name
                             (or BEAM_TV= / BEAM_SPEAKER= in the environment; BEAM_SONOS= too)
 beam <tv> <command>         the same, naming the TV first: beam bedroom vol 20 (the start
                             of its name does, when no other TV's starts the same: beam bed off)
 
 beam version | --version   installed Beam version
 beam setup [ip]             find the TVs and speakers on the network, pair, name and save them
-beam settings migrate [--print]  convert the former plain config (v0.11.0 only)
+beam settings migrate [--print]  convert a plain config from before v0.11.0
 beam tvs | speakers         what's set up (* marks the TV commands go to)
 beam tvs [--json]           machine-readable list; beam speakers also accepts --json
 beam use <tv>               make this the TV commands go to
@@ -416,9 +433,11 @@ beam key --hold <duration> <key>
 beam notify <message>       show a message on the TV (LG)
 beam sonos <command>        Sonos control: volume [N], relative_volume N, mute [on|off],
                             playback; with soco-cli installed, any of its commands too
+                            state, play, pause, stop and track also work without it, on the
+                            whole group through its coordinator
 beam vol [N|up|down]        volume: the TV's own, or the speaker linked to it
                             (Sonos, Denon/Marantz HEOS or Yamaha MusicCast)
-beam mute | unmute
+beam mute | unmute          mute or unmute the TV or linked speaker
 beam remote                 a remote in this terminal: arrows, OK, back, home, volume,
                             typing where the TV takes it, and on LG its pointer (q quits)
 beam pipe                   one connection driven from stdin, for the bar widget: keys,

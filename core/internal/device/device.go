@@ -79,6 +79,9 @@ type Status struct {
 	App      string // the app on screen; "" when it isn't known
 	Volume   Volume
 	Answered Answered
+	// Endpoint is the established connection's address, when the session can
+	// identify it. The aggregate status can expose it to an opt-in client.
+	Endpoint string
 	// Playing is what plays, for a TV whose status can say (an Android TV with network
 	// debugging); nil when it can't, or nothing does.
 	Playing *Playing
@@ -184,8 +187,9 @@ type Knocker interface {
 
 // Piper is a Session that runs beam pipe, the bar's live connection: commands from in,
 // one a line (keys, pointer, text, wake), and what changes on the TV (power, app,
-// keyboard, playing, grid typing) to out as JSON lines. It ends when in does (nil), when
-// ctx is done (at once, whatever it waits on), or when the TV goes away (an error).
+// keyboard, playing, grid typing, and LG's own volume and mute) to out as JSON lines. It
+// ends when in does (nil), when ctx is done (at once, whatever it waits on), or when the
+// TV goes away (an error).
 // Nothing reads in after it returns: an *os.File's read is ended then. A read blocked
 // on another kind of reader can't be ended from here; it's left to end when that read
 // returns, and what it read is dropped. LG's pipe is its driver's own, until its pointer
@@ -193,6 +197,25 @@ type Knocker interface {
 // pipe, which needs a PowerPoller.
 type Piper interface {
 	Pipe(ctx context.Context, in io.Reader, out io.Writer) error
+}
+
+// EndpointReporter identifies the actual connected remote endpoint. It can
+// differ from the address in the user's saved settings.
+type EndpointReporter interface {
+	ConnectedEndpoint() string
+}
+
+// WakeTargetReporter fingerprints the driver's wake-relevant settings and,
+// when available, its established endpoint. A desktop may ask for an automatic
+// wake only if the pipe still matches a prior status snapshot.
+type WakeTargetReporter interface {
+	WakeTarget(endpoint string) string
+}
+
+// OpenWakePiper can wake the initial standby TV from the same session used by
+// the pipe. It preserves the settings snapshot and does so only once.
+type OpenWakePiper interface {
+	PipeWithWakeOnOpen(ctx context.Context, in io.Reader, out io.Writer) error
 }
 
 // PowerPoller is a Session that can say quickly whether its TV is on (HDMI-CEC's `pow`),

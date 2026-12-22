@@ -25,8 +25,8 @@ var directedSpeakerJourneys = []journey{
 	{"mute_and_unmute_go_to_the_speaker", speakerMuteUnmute},
 	{"s_picks_the_speaker", speakerPick},
 	{"beam_sonos_commands_of_its_own", speakerOwnCommands},
-	{"beam_sonos_other_commands_through_soco_cli", func(context.Context, *runner, io.Writer) error {
-		return skipped{"not on a real speaker: play, pause and stop change what the speaker plays"}
+	{"beam_sonos_play_pause_stop_and_track", func(context.Context, *runner, io.Writer) error {
+		return skipped{"not on a real speaker: play, pause and stop change what its group plays (the grouped simulators cover them)"}
 	}},
 	{"status_reports_the_speaker", speakerStatusJourney},
 	{"the_bar_reads_the_speakers_volume", speakerBarJourney},

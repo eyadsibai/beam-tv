@@ -6,6 +6,10 @@ A change people will notice also updates the README or [the guides](docs/), [the
 
 A change to how the website, the logo or the README looks follows [the design system](docs/design.md): the colours, the type and the rules for using them.
 
+Everyone taking part follows the [code of conduct](CODE_OF_CONDUCT.md). Found a security problem? Report it privately, as [SECURITY.md](SECURITY.md) explains, never in a public issue.
+
+For changes to the panel, Remote or Cast, start with the [approved v0.12 design](docs/design/remote-controls.md). Link the relevant [action](docs/design/remote-controls.md#what-goes-where) in your PR and show which device received the command. For layout changes, include English and Arabic views. Keep the [interactive example](site/remote-study.html) and the brief in sync when a design decision changes.
+
 ## How Beam is put together
 
 The single Go executable `beam` handles every TV, speaker, caster and screen command. Compatibility names also work as links to the same executable and list their commands with `--help`:
@@ -69,11 +73,11 @@ Keep the upstream license, grammar and Go source unchanged.
 | `core/internal/mcp` | `beam mcp`, the MCP server for AI apps. `mcp.json` is what it says of its tools, and what it checks their arguments against. It runs `beam` for each, with `shared/command` |
 | `core/internal/web` | `beam web`, the remote for phones, and what the browser extension talks to. `web.html` and `send.html` are its pages, built into the program. `actions.go` is all that the page may have Beam do: each action checks its whole request and runs one `beam` or `cast` command |
 | `core/internal/dlna` | `dlna`, and the DLNA library the drivers call (volume, mute, state, seek), which returns errors instead of exiting |
-| `core/internal/py` | The bits of Python's behaviour the output depends on (`repr`, `str.lower`, `shlex.quote`, `json.dumps`, `urljoin`, how an `OSError` prints, ...), so Go prints the same bytes from frozen compatibility fixtures |
+| `core/internal/shared/textfmt`, `jsonv`, `weburl` | The fixed rules Beam's output follows, so it keeps the same bytes: `textfmt` for whitespace, lower case, quoting, decoding, digits, stdin lines and how an OS error prints; `jsonv` for JSON read and printed with its keys in order; `weburl` for splitting, joining and quoting links. They follow CPython's rules, held to a frozen transcript (`textfmt/testdata`). `core/internal/py` only forwards to them until its last importers move (#613) |
 
 To add a TV or speaker driver, start from [core/DRIVERS.md](core/DRIVERS.md): the interfaces, the wording table, the contract tests and the rules that keep tests off real devices.
 
-`install.sh` builds `.local/bin/beam` from `core/cmd/beam`. `beam-core`, `cast`, `dlna` and `tv-screen` are relative compatibility links. Rebuild a source checkout after pulling. The Go contract and package smoke tests exercise the actual binary.
+`install.sh` builds `.local/bin/beam` from `core/cmd/beam`. `cast`, `dlna` and `tv-screen` are relative links. Rebuild a source checkout after pulling. The Go contract and package smoke tests exercise the actual binary.
 
 ## Tests
 
@@ -95,7 +99,7 @@ CI also runs ShellCheck, a QML syntax check, the plugin and translation checks, 
 Run the same ShellCheck 0.11.0 that [CI pins](.github/workflows/ci.yml):
 
 ```sh
-shellcheck scripts/tv-emulator tests/e2e/run scripts/distro-check install.sh packaging/aur/install-files.sh packaging/aur/check-files.sh .local/share/bash-completion/completions/beam tests/stubs/beam-core tests/own-network.sh .github/ci-plan.sh .github/apt-install.sh .github/linux-check.sh
+shellcheck scripts/tv-emulator tests/e2e/run scripts/distro-check install.sh packaging/aur/install-files.sh packaging/aur/check-files.sh .local/share/bash-completion/completions/beam tests/own-network.sh .github/ci-plan.sh .github/apt-install.sh .github/linux-check.sh
 ```
 
 CI verifies the pinned ShellCheck archive before running it. It also runs the native source inventory and independently frozen protocol checks:
@@ -105,7 +109,7 @@ go -C core test -count=1 ./internal/ci -run '^(TestRepositoryHasNoPython|TestNoP
 go -C core test -count=1 -v ./internal/ci -run '^(TestFrozenProtocolFixtureCorpus|TestFrozenOracleCorpusRejectsMissingChangedExtraAndLinkedFiles|TestFrozenProtocolOracleScheduled)$'
 ```
 
-The full native suite uses Bash with `complete` and `compgen`, fish, zsh, Node, jq, FFmpeg and ffprobe, OpenSSL and Git; Linux also uses util-linux, iproute2 and dbus-daemon for its private fixtures. The native package builders declare their actual test tools in `flake.nix` and the AUR source recipe. The QML syntax check uses Qt's `qmlformat`. A deliberately scoped local run can omit tools it does not use; the required CI runs exercise their specified prerequisites. The Go test result cache can miss edits to QML, Swift, examples and workflow files outside `core/`. Use `-count=1` for those source checks, as CI does.
+The full native suite uses Bash with `complete` and `compgen`, fish, zsh, Node, jq, FFmpeg and ffprobe, OpenSSL and Git; Linux also uses util-linux, iproute2 and dbus-daemon for its private fixtures; where util-linux isn't on the PATH, as in the Nix check, `BEAM_TEST_UNSHARE` and `BEAM_TEST_MOUNT` name its `unshare` and `mount` for the settings' full-disk test. The native package builders declare their actual test tools in `flake.nix` and the AUR source recipe. The QML syntax check uses Qt's `qmlformat`. A deliberately scoped local run can omit tools it does not use; the required CI runs exercise their specified prerequisites. The Go test result cache can miss edits to QML, Swift, examples and workflow files outside `core/`. Use `-count=1` for those source checks, as CI does.
 
 A failed manually run workflow must be fixed and rerun successfully for the PR's current head before merging, even when a later check with the same name passes.
 
@@ -128,19 +132,36 @@ BEAM_NO_DISCOVERY=1 BEAM_CONTRACT_STRICT=1 BEAM_TEST_OWN_NETWORK=1 BEAM_BIN=/abs
 
 The Go contracts and native unit packages contain the former standalone test cases. The required Linux `test` gate includes the full native Go race job, the build and vet on go.mod's minimum Go (`go-minimum`), the release-artifact contract job, the one-loopback job, simulator E2E, the distro matrix and the release's arm64 contract run (`release-arm64`) whenever the plan schedules them. `release-arm64` runs the release workflow's own arm64 steps on an arm64 runner: nightly and by hand, and on a pull request that changes `release.yml` or `ci.yml`. Like the macOS jobs, it stays off ordinary pull requests and pushes. A release already needs a nightly or manual CI run on the tagged commit for the macOS jobs; that run includes `release-arm64`, so check that it passed before tagging, or the tag is still the first arm64 test of what was merged since the last nightly. Packaging checks exercise the same checked native artifact. There is no separate development-language test planner; `contract-shards` plans the native contract packages.
 
+CI job times vary with runner load, caches and mirrors. The following are approximate runner times from the [22 December 2026 main CI run](https://github.com/eyadsibai/beam-tv/actions/runs/51038894081), its [preceding run](https://github.com/eyadsibai/beam-tv/actions/runs/51037797376) and the [nightly run](https://github.com/eyadsibai/beam-tv/actions/runs/50956378704), before later sharding changes. They exclude queue time.
+
+| Job | Observed runner time |
+|---|---|
+| `plan`, `test`, `macos` gates | Seconds |
+| `checks`, `go-minimum` | 2–3 min, about 1 min respectively |
+| `go` | 15–18 min |
+| `contract-go`, `release-arm64` | 9–10 min each |
+| `contract-one-loopback` | 28–30 min |
+| `e2e` | 11–13 min |
+| `distros` | 1–4 min per image |
+| `nix` | 50–53 min on the sampled main runs, 1 min on the nightly |
+| `macos-unit`, `macos-contract-go` | 1–27 min and 11–18 min per shard, respectively, before rebalancing |
+| `macos-app`, `homebrew` | About 2 min each |
+
+On slow mirror days the E2E apt step alone has taken 8–12 min ([#686](https://github.com/eyadsibai/beam-tv/issues/686)). Its job allows 30 min, with a separate 15 min limit on the simulator tests so package preparation does not consume their time. The tests run sealed against simulators.
+
 The CI and release workflows pin the same Go patch version. `go-minimum` builds and vets the code, tests and macOS files included, with exactly the release in `core/go.mod`'s `go` line (through `GOTOOLCHAIN`), so a call into a newer standard library fails the pull request. Raising that line on purpose means raising the job's `GOTOOLCHAIN` with it; `internal/ci` keeps the two equal. The release workflow checks Linux CI on the tag, runs the sealed contracts and package smoke checks on both native Linux binaries, and attaches those artifacts and the macOS archive with SHA256SUMS before publishing. The AUR check runs on every change because the source tests and installer read across the tree.
 
 A manual new release run for an already-published tag is expected to fail by design: the macOS archive is not byte-reproducible, and older tags lack tag CI. Recover by rerunning the original release workflow's failed jobs, retaining its verified artifacts. Published assets may never be replaced with differing bytes; changes that require different artifacts need a new tag.
 
 On pushes to main and nightly CI, selected LG and DLNA Go simulator contracts run in two independent processes on the same runner against the packaged executable. Their required private networks keep the fixed ports isolated when runs overlap (#143).
 
-The three native macOS contract jobs split the Go packages by their measured durations and each tests the packaged executable. The planner discovers every package, including newly added ones. Run `go run ./cmd/contract-shards list job:0/3` from `core/` to inspect the first shard. The package durations in the planner are refreshed from native CI logs. A separate focused test covers the harness's source-build and installation path. The [package CI](.github/workflows/ci.yml) also runs the native Nix flake checks and builds the exact checked Linux artifact (`nix build .#checks.x86_64-linux.beam-tv`). Its wrapper test commands require a private network on Linux. The separate Darwin check builds the ordinary package and exercises its exact core executable under the verified restricted sandbox with the dedicated `beam-darwin-dlna` check. The [installer workflow](.github/workflows/installer.yml) retains native hosted round trips and process-group regression receipts; ordinary local contract runs use scratch stand-ins.
+The three native macOS contract jobs split the Go packages by their measured durations and each tests the packaged executable. The planner discovers every package, including newly added ones, and accounts for the measured extra install/harness and caster race work in the jobs that run those checks. Run `go run ./cmd/contract-shards list job:0/3` from `core/` to inspect the first shard. Refresh the package durations and extra job costs from native CI logs. The verbose Chromecast contract logs include `cast-phase` timings for scratch-home setup, single-loopback lease wait, simulator startup, configuration, commands, control calls and cleanup. The separate lease timer distinguishes time waiting for another test from actual simulator startup. A separate focused test covers the harness's source-build and installation path. The [package CI](.github/workflows/ci.yml) also runs the native Nix flake checks and builds the exact checked Linux artifact (`nix build .#checks.x86_64-linux.beam-tv`). Its wrapper test commands require a private network on Linux. The separate Darwin check builds the ordinary package and exercises its exact core executable under the verified restricted sandbox with the dedicated `beam-darwin-dlna` check. The [installer workflow](.github/workflows/installer.yml) retains native hosted round trips and process-group regression receipts; ordinary local contract runs use scratch stand-ins.
 
 ### End-to-end tests
 
 `tests/e2e/run` runs whole journeys through `beam` as you would at the terminal, and checks what you'd see: Beam's output and the simulators' state. Power off, `status` and the bar's `pipe` saying off, Wake-on-LAN back on; volume, mute and unmute; the sleep timer, set, cancelled and fired; inputs and apps, opened and closed; keys, `remote` on a pty, typing, a toast, a screenshot; casting a file and a link, and stopping; `beam web`'s `/tvs` and `/cast` with the token; which TV a command goes to (`beam <tv> ...` by name or prefix, `-t`, `BEAM_TV`, `beam use`); and `beam devmode status`. The native coverage is in [core/internal/contract/e2e](core/internal/contract/e2e), [core/internal/e2e](core/internal/e2e) and [core/internal/e2e/real](core/internal/e2e/real). `beam screen` isn't covered, as it changes your desktop.
 
-The speaker journeys link the TV to a Sonos (`speaker = "den"` in its TV settings table): `beam vol up`, `down` and `N`, `mute` and `unmute` change the speaker and leave the TV alone (both simulators are checked); `-s`, `--speaker`, `--sonos`, `BEAM_SPEAKER` and `BEAM_SONOS` pick another speaker, by name or prefix, with or without a link. Native coverage includes volume, mute, playback, status and the commands that hand off to [soco-cli](https://github.com/avantrec/soco-cli), using a stand-in for its optional executable. The actual SoCo CLI 0.4.82 witness is an explicit local opt-in with a staged absolute executable path.
+The speaker journeys link the TV to a Sonos (`speaker = "den"` in its TV settings table): `beam vol up`, `down` and `N`, `mute` and `unmute` change the speaker and leave the TV alone (both simulators are checked); `-s`, `--speaker`, `--sonos`, `BEAM_SPEAKER` and `BEAM_SONOS` pick another speaker, by name or prefix, with or without a link. Native coverage includes volume, mute, playback, status, and `state`, `play`, `pause`, `stop` and `track` on a grouped member, which go to its group's coordinator. The commands that still hand off to [soco-cli](https://github.com/avantrec/soco-cli) use a stand-in for its optional executable. The actual SoCo CLI 0.4.82 witness is an explicit local opt-in with a staged absolute executable path: it compares those five commands, and `track` for radio, line-in, podcast and audiobook items, byte for byte with soco-cli's own output.
 
 Against native in-process LG and Sonos simulators, with the selected Beam artifact and a scratch configuration:
 

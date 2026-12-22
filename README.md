@@ -37,7 +37,7 @@ Beam is free and open source. It talks straight to your TVs and speakers over yo
 
 Install Beam with `brew install eyadsibai/tap/beam-tv` on macOS, `yay -S beam-tv-bin` on Arch or `nix profile install github:eyadsibai/beam-tv` with Nix. See [Install](#install) for other Linux distributions, the Mac app and building from source.
 
-If you are upgrading from an earlier version with a plain config, [convert it once](docs/configuration.md#upgrading-to-v0110) with `beam settings migrate` before using settings-dependent commands. The converter is available in v0.11.0 and will be removed in v0.12.0.
+If you are upgrading from an earlier version with a plain config, [convert it once](docs/configuration.md#upgrading-to-v0110) with `beam settings migrate` before using settings-dependent commands. The converter arrived in v0.11.0 and will be removed in a later release.
 
 Turn on your TVs and run `beam setup`: it finds your TVs and speakers in about 4 seconds, then pairs and names the one you pick. Run it again for each of the others. Then check which TV Beam controls when you don't name one.
 
@@ -46,7 +46,11 @@ beam tvs       # see which TV is selected
 beam status    # check its power, app and volume
 ```
 
+You can also set up speakers without a TV. Choose one in the Mac app’s device picker for its volume, mute and supported playback controls, or use `beam -s <speaker> vol 20` at the command line. In a home with only speakers, ordinary volume and mute commands and the Omarchy panel's audio controls go to the first configured speaker. The panel hides TV controls until a TV is set up or an explicit TV host answers.
+
 If setup missed your TV, try its address directly with `beam setup <TV IP>`. Run `beam version` to identify your installed build, `beam doctor` to check your setup or [`beam logs`](docs/using-beam.md#the-log) to see what failed.
+
+Use `beam` in scripts and managed links; the former `beam-core` compatibility name was retired in v0.12.0.
 
 Run `beam --help` (or just `beam`) for a short guide grouped by task. Use `beam help cast` or `beam cast --help` for one command’s options, `beam help all` for every command, and `beam help config` for the TOML settings.
 
@@ -94,6 +98,8 @@ On [Omarchy](https://omarchy.org) Beam adds a bar widget, and on a Mac a menu-ba
 
 The same remote window on both desktops, and one in the terminal (`beam remote`). Arrow keys drive the round D-pad, and <kbd>?</kbd> lists every key.
 
+While the desktop remote is connected to an LG TV, its own remote's volume and mute changes appear at once. The Mac menu panel also updates when it shows that TV. Linked speaker controls continue to show the speaker's level.
+
 - **A touchpad for the TV's pointer** (LG). Drag to move, click to select. On Android TV, which has no pointer, swipes move the focus and a click is OK.
 - **Type on the TV from a real keyboard** (LG, Android TV), into the TV's search boxes. On LG, `gridtype` also types on Plex's, Prime Video's and Shahid's own letter grids by computer vision, in English and Arabic.
 - **Your favourite apps, one tap away** (LG, Samsung, Android TV). Pick them once (`apps = ["Netflix", "YouTube", "Shahid", "Plex"]`) and the Omarchy remote, the Mac app and `beam web` show the same buttons, only for the apps the current TV can open. `beam apps` says which; `beam apps --all` lists the apps on the TV (on Android TV, with network debugging set up; without it, only the apps Beam knows by name). [More](docs/using-beam.md#app-buttons-your-favourites).
@@ -128,6 +134,8 @@ Casting works with most smart TVs, even ones Beam has no remote for, and plays i
   <br>
   <sub>The same window in the Mac app</sub>
 </p>
+
+Check the physical TV panel for burn-in and stuck pixels with [`beam test-screen`](docs/using-beam.md#check-the-tv-panel-visually). It shows solid colours and a moving pattern for you to inspect.
 
 ### Your TV as a wireless 4K monitor
 
@@ -239,6 +247,7 @@ To update: `git pull && ./install.sh`; the caster's background service picks up 
 - **[Installing Beam](docs/install.md)**: what it needs, tab completion, moving from `omarchy-tv-remote`
 - **[Using Beam](docs/using-beam.md)**: several TVs and speakers, scenes, media keys, your phone as a remote, AI agents, every command
 - **[On Omarchy and on a Mac](docs/omarchy-and-mac.md)**: the bar widget, keys, languages, the menu-bar app
+- **[The v0.12 remote design](docs/design/remote-controls.md)** previews the planned panel, Remote and Cast with simulated devices, including a [future Windows tray](docs/design/remote-controls.md#windows-tray-preview)
 - **[The TV as a wireless screen](docs/wireless-screen.md)**: the one-time LG setup
 - **[Configuration and security](docs/configuration.md)**: every setting, and what Beam does on your network
 - **[Troubleshooting](docs/troubleshooting.md)**: `beam doctor`, and `beam logs` for what failed

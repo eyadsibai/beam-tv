@@ -18,6 +18,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/eyadsibai/beam-tv/core/internal/device"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 )
 
@@ -169,8 +170,8 @@ func TestBeamSonos(t *testing.T) {
 			"sonos: usage: beam sonos relative_volume N\n"},
 		{[]string{"-s", "arc", "sonos", "mute", "maybe"}, 1, "", "", "sonos: usage: beam sonos mute [on|off]\n"},
 		{[]string{"-s", "arc", "sonos", "volume", "1", "2"}, 1, "", "", "sonos: usage: beam sonos volume [N]\n"},
-		{[]string{"-s", "arc", "sonos"}, 1, "", "", "beam: usage: beam sonos volume [N] | relative_volume N | mute [on|off] | playback\n"},
-		{[]string{"-s", "arc", "sonos", ""}, 1, "", "", "beam: usage: beam sonos volume [N] | relative_volume N | mute [on|off] | playback\n"},
+		{[]string{"-s", "arc", "sonos"}, 1, "", "", "beam: usage: beam sonos volume [N] | relative_volume N | mute [on|off] | playback | state | play | pause | stop | track\n"},
+		{[]string{"-s", "arc", "sonos", ""}, 1, "", "", "beam: usage: beam sonos volume [N] | relative_volume N | mute [on|off] | playback | state | play | pause | stop | track\n"},
 		// which speaker
 		{[]string{"sonos", "volume"}, 1, "", "", "beam: which speaker? beam -s <name> ... (arc, den)\n"},
 		{[]string{"-s", "den", "sonos", "play"}, 1, "", "", "beam: den is a heos speaker, not a Sonos; beam vol and beam mute work on it\n"},
@@ -360,7 +361,8 @@ func TestSpeakerPyErrorsLogBeamsWordsOnly(t *testing.T) {
 
 // Unknown TV kinds and malformed speaker settings get direct diagnostics.
 func TestSpeakerCommandErrors(t *testing.T) {
-	sandbox(t, "default = \"living\"\ntv.living.kind = \"lg\"\ntv.living.host = \"127.0.0.9\"\ntv.living.speaker = \"arc\"\n"+
+	refuseLocalPorts(t, "::1", 3001)
+	sandbox(t, "default = \"living\"\ntv.living.kind = \"lg\"\ntv.living.host = \"::1\"\ntv.living.speaker = \"arc\"\n"+
 		"tv.odd.kind = \"toaster\"\ntv.odd.host = \"127.0.0.7\"\ntv.odd.speaker = \"arc\"\n"+speakers)
 	newSonosFake(t)
 	for _, args := range [][]string{
@@ -402,5 +404,23 @@ func TestSignedNumberLimits(t *testing.T) {
 		if _, ok := signedNumber(in); ok {
 			t.Errorf("signedNumber(%q) is a number", in)
 		}
+	}
+}
+
+type sonosOutputFixture struct{ device.SonosCommander }
+
+func (sonosOutputFixture) TransportCommand(context.Context, string) (string, error) {
+	return "PLAYING\n", nil
+}
+
+type closedSonosOutput struct{}
+
+func (closedSonosOutput) Write([]byte) (int, error) { return 0, io.ErrClosedPipe }
+
+func TestNativeSonosOutputWriteFailure(t *testing.T) {
+	b := &beam{stdout: closedSonosOutput{}, stderr: io.Discard}
+	c := &speakerCommand{beam: b}
+	if code := c.sonosCommand(context.Background(), sonosOutputFixture{}, "state", nil); code != 1 {
+		t.Fatalf("closed output: exit %d, want 1", code)
 	}
 }

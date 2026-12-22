@@ -67,6 +67,39 @@ type clockWatch struct {
 // after a load: longer than its stale PLAYING lasts.
 const stillPlaying = 2 * time.Second
 
+// standsFor is how long cast status counts on from when an LG's PLAYING after a load, its clock
+// standing at 0:00, is believed (stillPlaying after it first says so), while the clock stands. An
+// LG that has played the video before says STOPPED, then PLAYING at once, and plays; but its
+// clock said 0:00 for about 7 s from that PLAYING, then 4, 5, 6: it lags the picture (#636). So
+// status counts from when the PLAYING is believed, not from the PLAYING, and steps back no more
+// than a second when it goes over to the TV's clock. Only such a load, one it hasn't said it's
+// loading since: on a first load it says TRANSITIONING, and a PLAYING at 0:00 after that is
+// where it is, as for a TV that buffers.
+const standsFor = 8 * time.Second
+
+// seekRunsFor is how far status counts on from where a playing TV was taken, or from where a
+// resume went on, while graceSeek has the caster not believe what the TV says (#645): the grace,
+// and a look slow to answer after it. Before, status stood there for the whole grace while the TV
+// played on.
+const seekRunsFor = graceSeek + 2*time.Second
+
+// seekLag is how long after a TV takes a seek status counts on from (#645). After prev started a
+// video over on the real LG (a seek to 0:00), its clock read where it was taken plus the time
+// since about 1.5 s after it took the seek (1.3-1.9 s in a second capture). Counted from half a
+// second after, status is 1 s ahead of what the TV says in whole seconds when it goes over to
+// the TV's clock after graceSeek (counted from the seek, 2 s at times), and it stands at the
+// target for no more than about 1 s at first. What the LG said during the grace isn't known, as the caster didn't read it then.
+// The DLNA, Samsung and Cast simulators go on at once, and no capture shows another TV lag: for
+// them, none. A resume has no lag on any of them: the real LG (2026-12-22, 3 rounds) said
+// TRANSITIONING at the paused second about 0.4 s after cast resume, then PLAYING a second on
+// about 0.9 s after it, and on each second after that.
+func seekLag(lg bool) time.Duration {
+	if lg {
+		return 500 * time.Millisecond
+	}
+	return 0
+}
+
 // news is whether a TV that says PLAYING while it starts, since seconds after the load, is
 // playing the new video; at and known are where it says it is, for a PLAYING. Just after a
 // load an LG's DLNA renderer still says PLAYING for a moment, at 0:00, for the video before,
@@ -89,15 +122,29 @@ func (c *clockWatch) news(l looked, at float64, known, stale bool, now time.Time
 	if known && (c.have && at > c.from || !c.playing.IsZero() && at > c.playedAt) {
 		c.ran = true
 	}
+	first := c.playing.IsZero() || known && at < c.playedAt
+	if first {
+		c.playing, c.playedAt = now, at
+	}
 	if !stale || c.loaded {
 		return true
 	}
-	if c.playing.IsZero() || known && at < c.playedAt {
-		c.playing, c.playedAt = now, at
+	if first {
 		return false
 	}
 	runs := known && at >= c.playedAt+1 && at <= since+1
 	return runs || now.Sub(c.playing) >= stillPlaying
+}
+
+// stands is when a PLAYING it plays from was believed, stillPlaying after it first said so, for
+// one whose clock says 0:00 and hasn't been seen to run, with no word of loading since the load
+// (zero for any other): where status counts on from while the clock stands, for an LG
+// (standsFor).
+func (c *clockWatch) stands() time.Time {
+	if !c.known || c.at >= 1 || c.ran || c.loaded || c.playing.IsZero() {
+		return time.Time{}
+	}
+	return c.playing.Add(stillPlaying)
 }
 
 // observe records a playing TV's clock and reports forward movement.
@@ -130,7 +177,7 @@ func (c *clockWatch) stalled(now time.Time, fetched Fetch) (time.Duration, bool)
 // (an LG's TRANSITIONING, then LG_TRANSITIONING, with a 4K conversion).
 func loading(state string) bool {
 	switch state {
-	case "PLAYING", "STOPPED", "NO_MEDIA_PRESENT", "PAUSED_PLAYBACK", "?":
+	case "PLAYING", "STOPPED", "NO_MEDIA_PRESENT", "PAUSED_PLAYBACK", "?", "": // (none: #639)
 		return false
 	}
 	return true

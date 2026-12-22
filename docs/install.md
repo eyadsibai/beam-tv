@@ -46,7 +46,7 @@ The Homebrew formula, the AUR package and the Nix flake bring Beam and FFmpeg. T
 | `mpv` | optional: `beam peek`, watching the TV's screen | `mpv` | `mpv` | — |
 | `ssh` | optional: `beam devmode fetch` reads LG Developer Mode's token | `openssh` | built in | — |
 | `qrencode` | optional: the QR code `beam web` shows | `qrencode` | `qrencode` | — |
-| `sonos` (soco-cli) | optional: `beam sonos` commands beyond volume, mute and playback | `soco-cli` | — | — |
+| `sonos` (soco-cli) | optional: `beam sonos` commands beyond volume, relative volume, mute, playback, state, play, pause, stop and track | `soco-cli` | — | — |
 
 The AUR package lists the optional ones as optional dependencies; with Homebrew or Nix, install the ones you want alongside. FFmpeg remains a default dependency in Homebrew, AUR and Nix. Some distributions, including Arch, may bring Python through FFmpeg’s other dependencies.
 
@@ -159,9 +159,9 @@ This is new and hasn't been tried on real hardware yet. [Tell us how it went](ht
 
 To update: `git pull && ./install.sh`. This rebuilds the Go executable, refreshes the plugin and updates the checkout links. The caster's background service restarts on its own after an update once it is no longer playing.
 
-- First it builds `beam` into the checkout's `.local/bin`, with compatibility links `beam-core`, `cast`, `dlna` and `tv-screen`. Without Go 1.24 or newer, or if the build fails, the installer stops before installing anything. Existing checkout links to `.local/bin/beam` continue to work after rebuilding. A checkout managed by home-manager can use `./install.sh --build-only` after pulling, before using the new binary.
+- First it builds `beam` into the checkout's `.local/bin`, with links `cast`, `dlna` and `tv-screen`. Without Go 1.24 or newer, or if the build fails, the installer stops before installing anything. Existing checkout links to `.local/bin/beam` continue to work after rebuilding. A checkout managed by home-manager can use `./install.sh --build-only` after pulling, before using the new binary.
 - It **never overwrites** a file that isn't already its own: it skips it and tells you. `./install.sh --force` replaces such files, keeping the old one as `<file>.bak`.
-- Running it again removes files that were deleted from the repo.
+- Running it again removes files that were deleted from the repo, including the former `beam-core` link. Use `beam` in any custom scripts or managed links.
 - `./install.sh --dev` links the plugin's files instead of copying them, so your edits show up on the bar as you save (for working on the plugin).
 - `./install.sh --uninstall` removes what it installed, menu entries included. Your settings in `~/.config/beam` are kept.
 - `./install.sh --build-only` only builds the Go program into the checkout's `.local/bin`, and touches nothing in your home folder: for a setup (such as home-manager) that links the checkout's files itself, to run after a `git pull`.
@@ -183,4 +183,4 @@ Every command completes its subcommands, remote keys, and your TV, speaker and s
 
 ## Coming from `omarchy-tv-remote`
 
-The `media` command is now `beam`, and the plugin is `eyad.beam` (`omarchy plugin enable eyad.beam`). Beam no longer imports settings, pairing keys or scenes automatically from the directories used before Beam. If you already have the previous plain `~/.config/beam/config`, run `beam settings migrate` once, or use `beam settings migrate --print` for a managed config. Both modes leave the old file untouched. The normal mode creates TOML. With print mode, review the output and install it as a new `config.toml` at `~/.config/beam/config.toml`, or link a new managed file there. Keep the old `config` in its original form as the backup. If you have already converted a linked plain file using ordinary migration, copy the new TOML file into your dotfiles and remove the regular local TOML file before `home-manager switch`. See [Configuration](configuration.md#upgrading-to-v0110). If you only have the earlier omarchy-tv-remote settings, set up your devices using `beam setup`. The converter will be removed in v0.12.0.
+The `media` command is now `beam`, and the plugin is `eyad.beam` (`omarchy plugin enable eyad.beam`). Beam no longer imports settings, pairing keys or scenes automatically from the directories used before Beam. If you already have the previous plain `~/.config/beam/config`, run `beam settings migrate` once, or use `beam settings migrate --print` for a managed config. Both modes leave the old file untouched. The normal mode creates TOML. With print mode, review the output and install it as a new `config.toml` at `~/.config/beam/config.toml`, or link a new managed file there. Keep the old `config` in its original form as the backup. If you have already converted a linked plain file using ordinary migration, copy the new TOML file into your dotfiles and remove the regular local TOML file before `home-manager switch`. See [Configuration](configuration.md#upgrading-to-v0110). If you only have the earlier omarchy-tv-remote settings, set up your devices using `beam setup`. The converter will be removed in a later release.

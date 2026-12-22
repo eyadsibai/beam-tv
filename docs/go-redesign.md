@@ -71,9 +71,11 @@ Plain commands like any other; a TV without the feature gives the usual "can't" 
 
 ### For the bar, the Mac app and the web remote
 
+For planned changes to device selection, audio routing and playback updates, see the [v0.12 remote design](design/remote-controls.md#a-small-shared-contract-before-a-daemon).
+
 `beam pipe` is one JSON-lines protocol for every TV kind (it replaces `lgtv pipe`, `androidtv pipe` and `cectv pipe`):
 - **In:** keys, pointer, text, and `wake`.
-- **Out:** power, app, keyboard, playing, and grid typing.
+- **Out:** power, app, keyboard, playing, and grid typing; on an LG TV also the TV's own volume and mute when they change on the TV (`{"volume": 30, "muted": false}`), which the bar applies to the TV and never to a linked speaker (#617).
 
 `beam cast watch` stays as the cast status stream.
 
@@ -659,7 +661,7 @@ What the service asks of Beam's media libraries is in `library.go`, and of its p
 
 ## Standalone cutover (#353)
 
-The program built from `core/cmd/beam` is installed as `beam`. The Bash launcher and `tvcommon.py` are deleted. The names `beam-core`, `cast`, `dlna` and `tv-screen` remain compatibility links for existing clients. `beam-core beam ...` also remains during the compatibility release. The former API-number handshake and private dispatcher entries are gone. Go now reports settings and selection errors directly.
+The program built from `core/cmd/beam` is installed as `beam`. The Bash launcher and `tvcommon.py` are deleted. The names `cast`, `dlna` and `tv-screen` remain links for existing clients. The `beam-core` link and its old subcommand dispatcher were retained through v0.11.0 and removed in v0.12.0. The former API-number handshake and private dispatcher entries are gone. Go now reports settings and selection errors directly.
 
 Settings still go through `shared/config`. A checkout must rebuild `.local/bin/beam` before running the new version, including a checkout whose path is linked by home-manager. A managed settings file that contains shell commands must be converted to plain values; Beam gives the line and a suggested form when possible. Existing settings, keys and the cast queue keep their formats.
 

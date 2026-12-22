@@ -255,13 +255,19 @@ var everyAddressToo = runtime.GOOS == "darwin"
 
 // lookAgainAfter is how long a look that found the port taken waits to look once more: another
 // program's look holds it for a moment too, and a listener is still there.
-var lookAgainAfter = 20 * time.Millisecond
+const lookAgainAfter = 20 * time.Millisecond
 
 // heldOnEveryAddress is EADDRINUSE when another program listens on every address of address's
 // kind (IPv4 or IPv6) with the port: what binding a socket there says, with
 // SO_REUSEADDR as the listener would have it, so that a connection that's still closing isn't in
 // the way. Nothing is listened on. An error that doesn't tell is none: listening says it then.
 func heldOnEveryAddress(address string, port int) error {
+	return heldOnEveryAddressWithWait(address, port, func() { time.Sleep(lookAgainAfter) })
+}
+
+// The wait separates the two real binds and is injectable for a test that
+// holds the first probe's port. Production always waits lookAgainAfter.
+func heldOnEveryAddressWithWait(address string, port int, waitBeforeRetry func()) error {
 	ip, err := netip.ParseAddr(address)
 	if err != nil {
 		return nil
@@ -286,7 +292,7 @@ func heldOnEveryAddress(address string, port int) error {
 	}
 	err = syscall.Bind(fd, all)
 	if errors.Is(err, syscall.EADDRINUSE) {
-		time.Sleep(lookAgainAfter)
+		waitBeforeRetry()
 		err = syscall.Bind(fd, all) // a failed bind leaves the socket as it was
 	}
 	if errors.Is(err, syscall.EADDRINUSE) {

@@ -35,14 +35,25 @@ import (
 //   - An address past this machine is refused, but for tv-emulator's 192.0.2.0/24 with Join or WOL.
 //   - In Active Standby, getForegroundAppInfo has no app, as a real LG's (#628); the Python one
 //     answered the app it had before. testdata/recorded.txt has the appId "" in those replies.
+//   - A volume or mute changed over /_sim/set, as with the TV's own remote, is told to the
+//     subscribers a change over SSAP is told to (getVolume's, getStatus's, getSoundOutput's), as a
+//     real TV tells getVolume's (#617); the Python one told them nothing. testdata/set.txt and
+//     knobs.txt have those replies after their sets of "volume": 45 and 50.
+//   - A getForegroundAppInfo subscriber is told appId "" right after the power change into
+//     Active Standby, and the app it had again on the wake, before the power change to Active:
+//     this matches the real TV, 2026-12-21 capture (#632). The Python one told it neither;
+//     testdata/youtube.txt, set.txt and power.txt have the two notices, edited in by hand.
+//     turnOnScreen and turnOffScreen out of standby name the app first too, as a wake does
+//     (not captured). And "Active Standby" over /_sim/set while in it says nothing; the
+//     Python one said Active, then Active Standby.
 //
 // And what it does as the Python one did, though a real TV may not:
 //
 //   - A message that isn't an object, or with a value of the wrong type, drops the connection,
 //     with no close.
 //   - "errors" and "unanswered" are for requests: a subscription to the same URI is taken.
-//   - A volume, mute or text changed over /_sim/set, as with the TV's own remote, isn't told to
-//     subscribers. Nor is text typed over SSAP, to the keyboard's.
+//   - Text changed over /_sim/set isn't told to the keyboard's subscribers. Nor is text typed
+//     over SSAP.
 //   - The pointer input socket lets in anyone who has its path, and the path stays the same.
 //   - The player goes on when the TV turns off, and so does an app slow to start.
 //   - Any app closes, whether it was running or not.

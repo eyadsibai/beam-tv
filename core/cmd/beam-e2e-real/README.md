@@ -119,9 +119,10 @@ after a wake.
   pass a TV that has stopped (#629); then after each of `seek 30`, `seek +10` and
   `seek -5`, the first `cast status` that plays, within 5 s, must read from
   the target less 1 s to the target plus the time since the position was read
-  before the seek plus 3 s. The caster shows the landing at once, and holds the
-  bare target for 4 s while the TV plays on. Then `cast stop` must bring back
-  the app from before.
+  before the seek plus 3 s. The caster shows the landing at once, and goes on
+  from it for the 4 s it doesn't believe the TV after a seek (#645; before, it
+  held the bare target, which the check also allows). Then `cast stop` must
+  bring back the app from before.
 - `cast_a_queue_next_jump_and_prev` casts two such clips, then runs `cast next`,
   `cast jump 1`, and `cast next` then at once `cast prev` (which restarts a
   video it has played 10 s of, instead of going back). After each of next,
@@ -131,7 +132,20 @@ after a wake.
   runs require this journey to pass; their LG loads each video as a real one
   does (#629): for a moment it still says PLAYING for the video before, then
   STOPPED, then TRANSITIONING, with slow replies, so `cast status` must say
-  `starting` until the TV plays the new video.
+  `starting` until the TV plays the new video. A video it has played before
+  it loads as the real one did (#636): STOPPED, then PLAYING at once, its
+  clock saying 0:00 for 7 s as it plays. The fakes have one clock, which
+  starts 2.5 s after that PLAYING, and say where it is after the 7 s; what
+  they say they have played starts that late too. `cast status` must count on
+  from when that PLAYING is believed. The fakes
+  know a file as played before by its name (the caster's
+  `/file/<token>/<name>` address), so `jump 1`, the second `next` and `prev`
+  load as played before. A conversion's address has a new `n=` for each load,
+  so the fakes load every conversion as a first load: a played-before
+  conversion is only checked on a real TV. After a seek as it plays (`prev`
+  over 10 s into a video, say), the fakes' clock goes on from the target
+  1.5 s after the seek, as the real one's did (#645). This journey's `prev`
+  comes too soon for that; the LG caster contract test checks it.
 - The power-off journey also requires `tv vol` to fail, while the TV doesn't
   answer, within 25 s (the LG driver waits 14 s for a connection) and with
   "Is it on? Try: beam on" said once: no retry loop.

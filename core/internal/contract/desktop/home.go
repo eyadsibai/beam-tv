@@ -374,8 +374,26 @@ func (h *Home) Screen(args ...string) *contract.Result {
 // or after it, for so long.
 func (h *Home) Hold(call, when string, seconds float64) {
 	h.t.Helper()
+	h.hold(call, when, seconds)
+}
+
+// HoldUntilReleased holds the matching stand-in until the returned function
+// is called, so another command can observe a specific intermediate state.
+// Call release after the stand-in has reached the hold.
+func (h *Home) HoldUntilReleased(call, when string) func() {
+	h.t.Helper()
+	h.hold(call, when, "release")
+	return func() {
+		if err := os.Remove(filepath.Join(h.Desk, "hanging")); err != nil && !os.IsNotExist(err) {
+			h.must(err)
+		}
+	}
+}
+
+func (h *Home) hold(call, when string, until any) {
+	h.t.Helper()
 	os.Remove(filepath.Join(h.Desk, "hanging"))
-	h.Set(func(st *State) { st.Hang = []any{call, when, seconds} })
+	h.Set(func(st *State) { st.Hang = []any{call, when, until} })
 }
 
 // Interrupt starts name with these arguments (tv-screen, or beam), waits until it's where Hold
