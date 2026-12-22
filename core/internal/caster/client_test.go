@@ -36,7 +36,7 @@ func (h *home) install() {
 	if err != nil {
 		h.Fatal(err)
 	}
-	h.exe = h.path("bin/beam-core")
+	h.exe = h.path("bin/beam")
 	if err := program(h.exe, data); err != nil {
 		h.Fatal(err)
 	}

@@ -125,7 +125,7 @@ func executablePath() string {
 }
 
 // invocationPath keeps the user's stable beam entry (for example Homebrew's bin/beam).
-// The compatibility entry beam-core and tv-screen use the sibling beam executable.
+// The tv-screen entry uses the sibling beam executable.
 func invocationPath() string {
 	path, err := exec.LookPath(os.Args[0])
 	if err != nil {
@@ -135,7 +135,7 @@ func invocationPath() string {
 	if err != nil {
 		return ""
 	}
-	if filepath.Base(path) == "beam-core" || filepath.Base(path) == "tv-screen" {
+	if filepath.Base(path) == "tv-screen" {
 		path = filepath.Join(filepath.Dir(path), "beam")
 	}
 	return path

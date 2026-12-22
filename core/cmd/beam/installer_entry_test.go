@@ -28,7 +28,7 @@ func TestCheckoutInstallerPrivateDispatch(t *testing.T) {
 	if err := os.WriteFile(settings, []byte("default = [\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"cast", "dlna", "tv-screen", "beam-core"} {
+	for _, name := range []string{"cast", "dlna", "tv-screen"} {
 		if handled, _ := checkoutInstaller(name, []string{installer.ProtocolFlag}); handled {
 			t.Errorf("private installer intercepted %s", name)
 		}
@@ -98,10 +98,8 @@ func TestCheckoutInstallerIntegratedDispatch(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", filepath.Join(home, "state"))
 	t.Setenv("BEAM_NO_DISCOVERY", "1")
 	t.Setenv("PATH", "") // the native uninstall must not need a compiler
-	for _, argv := range [][]string{{"beam", installer.ProtocolFlag}, {"beam-core", "beam", installer.ProtocolFlag}} {
-		if code := run(argv); code != 0 {
-			t.Errorf("private protocol %v: exit %d", argv, code)
-		}
+	if code := run([]string{"beam", installer.ProtocolFlag}); code != 0 {
+		t.Errorf("private protocol: exit %d", code)
 	}
 	if code := run([]string{"beam", installer.InstallFlag, source, root, "--uninstall"}); code != 0 {
 		t.Errorf("native uninstall: exit %d", code)

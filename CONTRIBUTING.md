@@ -77,7 +77,7 @@ Keep the upstream license, grammar and Go source unchanged.
 
 To add a TV or speaker driver, start from [core/DRIVERS.md](core/DRIVERS.md): the interfaces, the wording table, the contract tests and the rules that keep tests off real devices.
 
-`install.sh` builds `.local/bin/beam` from `core/cmd/beam`. `beam-core`, `cast`, `dlna` and `tv-screen` are relative compatibility links. Rebuild a source checkout after pulling. The Go contract and package smoke tests exercise the actual binary.
+`install.sh` builds `.local/bin/beam` from `core/cmd/beam`. `cast`, `dlna` and `tv-screen` are relative links. Rebuild a source checkout after pulling. The Go contract and package smoke tests exercise the actual binary.
 
 ## Tests
 
@@ -99,7 +99,7 @@ CI also runs ShellCheck, a QML syntax check, the plugin and translation checks, 
 Run the same ShellCheck 0.11.0 that [CI pins](.github/workflows/ci.yml):
 
 ```sh
-shellcheck scripts/tv-emulator tests/e2e/run scripts/distro-check install.sh packaging/aur/install-files.sh packaging/aur/check-files.sh .local/share/bash-completion/completions/beam tests/stubs/beam-core tests/own-network.sh .github/ci-plan.sh .github/apt-install.sh .github/linux-check.sh
+shellcheck scripts/tv-emulator tests/e2e/run scripts/distro-check install.sh packaging/aur/install-files.sh packaging/aur/check-files.sh .local/share/bash-completion/completions/beam tests/own-network.sh .github/ci-plan.sh .github/apt-install.sh .github/linux-check.sh
 ```
 
 CI verifies the pinned ShellCheck archive before running it. It also runs the native source inventory and independently frozen protocol checks:

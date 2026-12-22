@@ -654,7 +654,7 @@ func TestTheWaitingProcessHoldsNoFileOfItsCaller(t *testing.T) {
 	until(t, "the process to end", func() bool { reap(); return !running(r.PID) })
 }
 
-// No test can start a timer by chance (Self is beam-core's main's to set), and nothing a timer
+// No test can start a timer by chance (Self is beam's main's to set), and nothing a timer
 // runs can start another.
 func TestWhoMayStartOne(t *testing.T) {
 	for _, systemd := range []bool{true, false} {
@@ -679,7 +679,7 @@ func TestWhoMayStartOne(t *testing.T) {
 			}
 		}
 		Self = nil
-		refused("not beam-core")
+		refused("not beam")
 		Self = self
 		t.Setenv(inTimer, "1")
 		refused("in a timer")

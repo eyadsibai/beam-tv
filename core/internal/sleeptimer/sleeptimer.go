@@ -61,7 +61,7 @@ const (
 const Hidden = "--sleep-timer"
 
 // Self is this program and what comes before beam's arguments: what waits where there's no
-// systemd. Only beam-core's main sets it, and without it no timer is started, with systemd or
+// systemd. Only beam's main sets it, and without it no timer is started, with systemd or
 // without: in a test os.Executable() is the test, which would run its whole suite again, timers
 // and all.
 var Self []string
@@ -82,7 +82,7 @@ func maySet() error {
 		return errors.New("a sleep timer can't set another")
 	}
 	if len(Self) == 0 {
-		return errors.New("a sleep timer needs beam-core itself")
+		return errors.New("a sleep timer needs beam itself")
 	}
 	return nil
 }
@@ -343,7 +343,7 @@ func (h held) startProcess(r *record) error {
 	}
 	cmd := exec.Command(Self[0], append(Self[1:len(Self):len(Self)], Hidden, "wait", r.TV, r.Token)...)
 	cmd.Dir = "/"
-	for _, kv := range os.Environ() { // but what may not be so by then (the TVs, what beam-core offers), or is this command's own
+	for _, kv := range os.Environ() { // but what may not be so by then (the TVs, what beam offers), or is this command's own
 		if !strings.HasPrefix(kv, "BEAM_TV") && !strings.HasPrefix(kv, "BEAM_CORE_API_SEEN=") &&
 			!strings.HasPrefix(kv, "BEAM_ERRFILE=") && !strings.HasPrefix(kv, "BEAM_NO_CORE=") {
 			cmd.Env = append(cmd.Env, kv)
@@ -377,7 +377,7 @@ func Set(ctx context.Context, tv string, is TV, secs int, beam string) (time.Tim
 		return time.Time{}, fmt.Errorf("'%s' isn't a TV name", tv)
 	}
 	if !filepath.IsAbs(beam) {
-		return time.Time{}, errors.New("can't tell which beam would turn the TV off; run beam, not beam-core")
+		return time.Time{}, errors.New("can't tell which beam would turn the TV off; run beam")
 	}
 	if err := maySet(); err != nil { // before the one it had is stopped
 		return time.Time{}, err
