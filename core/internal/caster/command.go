@@ -158,8 +158,11 @@ func (c *command) run(args []string, play func(*Service, string) player) error {
 			// One started where the runtime folder is another, or whose socket was cleaned away,
 			// may well be playing
 			if n, err := port(); err == nil {
-				if h := portHolder("", n); h.name == "cast" {
-					return fmt.Errorf("can't reach the background service that's running (process %d), so it goes on as it is", h.pid)
+				// (it listens at one address: another program can have the port at another)
+				for _, h := range portHolders("", n) {
+					if h.name == "cast" {
+						return fmt.Errorf("can't reach the background service that's running (process %d), so it goes on as it is", h.pid)
+					}
 				}
 			}
 			if held(dir) { // it has the port only while a TV fetches something
