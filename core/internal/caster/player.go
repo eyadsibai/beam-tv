@@ -69,6 +69,7 @@ type queuePlayer struct {
 	ticked          time.Time  // when at was last moved on, for that
 	runsFrom        time.Time  // when at was where the TV was, its clock running on (zero: not seen to)
 	stand           time.Time  // when an LG's PLAYING after the load was believed, its clock at 0:00 since (standsFor)
+	midRun          time.Time  // the look an LG's clock last moved at, as it says it's loading mid-play, its clock standing (#664)
 	held            bool       // paused in such a stand: a TV clock behind at isn't where it is
 	saved           time.Time
 	saveFailed      bool
@@ -243,6 +244,34 @@ func (p *queuePlayer) standing(l looked, at float64, known bool, now time.Time) 
 	return true
 }
 
+// midStands is whether an LG plays on as it says it's loading mid-play, its clock standing where
+// it last moved: then status runs on from that look, up to runOn. The real LG said
+// LG_TRANSITIONING so, its clock at 0:03 for 5 s, then 0:08 (2026-12-22, twice in one run), 3 s
+// into a video it had just loaded: so in the load's grace too, once its clock was seen to move.
+func (p *queuePlayer) midStands(l looked, known bool, at float64, ranFrom time.Time, ranAt float64) bool {
+	stands := p.tv.lg && p.state == "playing" && loading(l.state) && known && p.offset+at == ranAt &&
+		!ranFrom.IsZero() && (p.midRun.IsZero() || p.midRun.Equal(ranFrom)) && !p.stuck && !p.held && p.stand.IsZero()
+	if stands {
+		p.midRun = ranFrom
+	}
+	return stands
+}
+
+// cameBack is whether the TV's clock, once it moves after status ran on through such a stand,
+// is more than a second behind where status had gone: then status holds there until the TV's
+// clock comes on to it, as it never goes back more than a second.
+func (p *queuePlayer) cameBack(known bool, at float64, ranFrom time.Time, ranAt float64, now time.Time) bool {
+	if p.midRun.IsZero() || !p.midRun.Equal(ranFrom) || !known {
+		return false
+	}
+	counted := runsOn(ranAt, ranFrom, p.length, now, runOn)
+	if p.offset+at >= counted-1 {
+		return false
+	}
+	p.at, p.held = counted, true
+	return true
+}
+
 // halfway is the time between two: when a TV that took from asked to answered to say where it
 // was most likely was there.
 func halfway(asked, answered time.Time) time.Time { return asked.Add(answered.Sub(asked) / 2) }
@@ -252,7 +281,7 @@ func halfway(asked, answered time.Time) time.Time { return asked.Add(answered.Su
 func (p *queuePlayer) set(state, message string) {
 	if state != p.state {
 		beamlog.LogSafe("cast", "INFO", state+p.place(), "")
-		p.runsFrom, p.stand, p.held = time.Time{}, time.Time{}, false
+		p.runsFrom, p.stand, p.held, p.midRun = time.Time{}, time.Time{}, false, time.Time{}
 	}
 	p.state, p.message = state, message
 }
@@ -929,7 +958,17 @@ func (p *queuePlayer) Poll() {
 			p.stuck = false // its clock runs after all
 		}
 		follow, read := settled, halfway(asked, now)
+		ranFrom, ranAt := p.runsFrom, p.at
 		p.runsFrom = time.Time{}
+		if p.midStands(l, known, at, ranFrom, ranAt) {
+			p.runsFrom = ranFrom
+			break
+		}
+		back := p.cameBack(known, at, ranFrom, ranAt, now)
+		p.midRun = time.Time{}
+		if back {
+			break
+		}
 		if p.held && known && p.offset+at >= p.at-1 {
 			p.held = false // the TV's clock has come on to where status said
 		}

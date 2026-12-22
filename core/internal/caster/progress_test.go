@@ -622,3 +622,96 @@ func TestAStandIsPublishedAsItCounts(t *testing.T) {
 		t.Errorf("1.5 s later, a client is told %g, want 4", got)
 	}
 }
+
+// An LG can say LG_TRANSITIONING in the middle of a video, its clock standing for some 5 s,
+// then on by as much: 0:01, 0:02, then 0:03 from 34 s to 39 s, then 0:08 (the real LG,
+// 2026-12-22, twice in one run). It plays on: status counts on from the last look its clock
+// moved at, up to runOn, then goes by the TV's clock again. Once it has counted on, it never
+// steps back more than a second: it holds where it was until the TV's clock comes on to it.
+func TestAnLGsClockStandingMidPlayRunsOn(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		stands int     // how many looks its clock stands at 3, saying LG_TRANSITIONING
+		then   float64 // where its clock says it is after that
+	}{
+		{"its clock catches up", 5, 8},
+		{"it stands longer than runOn", 7, 10},
+		{"its clock comes back behind", 5, 4},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			k := newTable(t)
+			k.finder.kind = func(string) string { return "lg" }
+			k.do("play", on("192.0.2.1"), k.film("a.mp4"))
+			k.settle()
+			tv := k.tvs["192.0.2.1"]
+			tv.say = looked{state: "TRANSITIONING"}
+			k.after(time.Second)
+			tv.say, tv.length = looked{state: "PLAYING"}, 40
+			k.after(time.Second)
+			k.is("playing", "")
+			position := func() float64 { st := k.Status(); return number(st.as(k.clock).Get("position")) }
+			for s := 1.0; s <= 3; s++ {
+				tv.at = s
+				k.after(time.Second)
+			}
+			if got := position(); got != 3 {
+				t.Fatalf("playing at 3: status at %g", got)
+			}
+			last := 3.0
+			step := func(when string, want float64) {
+				t.Helper()
+				got := position()
+				if k.state != "playing" || got != want {
+					t.Errorf("%s: %s at %g, want %g", when, k.state, got, want)
+				}
+				if got < last-1 {
+					t.Errorf("%s: status went back from %g to %g", when, last, got)
+				}
+				last = got
+			}
+			tv.say.state = "LG_TRANSITIONING"
+			for i := 1; i <= tc.stands; i++ {
+				k.after(time.Second)
+				step(fmt.Sprintf("%d s into LG_TRANSITIONING at 0:03", i), min(3+float64(i), 3+runOn.Seconds()))
+			}
+			tv.say.state, tv.at = "PLAYING", tc.then
+			k.after(time.Second)
+			counted := min(3+float64(tc.stands), 3+runOn.Seconds())
+			switch {
+			case tc.then >= counted-1: // what it says goes
+				step("its clock moves again", tc.then)
+			default: // it holds where it was, until the TV's clock comes on to it
+				step("its clock comes back behind", counted)
+				for at := tc.then + 1; at <= counted+2; at++ {
+					tv.at = at
+					k.after(time.Second)
+					want := counted
+					if at >= counted-1 {
+						want = at
+					}
+					step(fmt.Sprintf("the TV at %g", at), want)
+				}
+			}
+		})
+	}
+}
+
+// Another TV's clock standing mid-play, as it says it's loading, stands in status too: only an
+// LG's is known to play on so.
+func TestAnotherTVsClockStandingMidPlayStands(t *testing.T) {
+	k := newTable(t)
+	k.finder.kind = func(string) string { return "dlna" }
+	tv := k.plays(on("192.0.2.1"), k.film("a.mp4"))
+	tv.length = 40
+	for s := 1.0; s <= 3; s++ {
+		tv.at = s
+		k.after(time.Second)
+	}
+	tv.say.state = "TRANSITIONING"
+	for range 3 {
+		k.after(time.Second)
+		if st := k.Status(); number(st.as(k.clock).Get("position")) != 3 {
+			t.Fatalf("a DLNA TV loading at 0:03 went on to %v", st.as(k.clock).Get("position"))
+		}
+	}
+}

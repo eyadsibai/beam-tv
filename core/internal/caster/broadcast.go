@@ -538,6 +538,7 @@ type member struct {
 	offset         float64   // where in the video its conversion starts
 	seen           time.Time // when it was at `at`
 	stand          time.Time // when an LG's PLAYING after the load was believed, its clock at 0:00 since (standsFor); from a resume, as if then
+	midRun         time.Time // the look an LG's clock last moved at, as it says it's loading mid-play, its clock standing (#664)
 	held           bool      // paused in such a stand: a TV clock behind at isn't where it is
 	flow           flowClock // zero when position comes from the TV clock
 	model          string
@@ -580,6 +581,9 @@ func (m *member) where() float64 {
 	if !m.stand.IsZero() { // up to standsFor from the stand's start, a resume's too
 		played = min(played, max(0, standsFor-m.seen.Sub(m.stand)))
 	}
+	if !m.midRun.IsZero() { // up to runOn from its last moving look (#664)
+		played = min(played, runOn)
+	}
 	return m.advanced(played)
 }
 
@@ -587,7 +591,7 @@ func (m *member) where() float64 {
 // 0:00 after the load, as it plays, where it is since its PLAYING was believed (#636). The lock
 // is held.
 func (m *member) shown() float64 {
-	if !m.stand.IsZero() {
+	if !m.stand.IsZero() || !m.midRun.IsZero() {
 		return m.where()
 	}
 	return m.at
@@ -647,7 +651,7 @@ func (m *member) do(change func()) {
 func (m *member) set(state, message string) { m.do(func() { m.state, m.message = state, message }) }
 func (m *member) note(message string)       { m.do(func() { m.message = message }) }
 func (m *member) moved(at float64) {
-	m.do(func() { m.at, m.seen, m.stand, m.held = at, m.g.now(), time.Time{}, false })
+	m.do(func() { m.at, m.seen, m.stand, m.held, m.midRun = at, m.g.now(), time.Time{}, false, time.Time{} })
 }
 
 // fail ends it here with an error: the status has why. The log has the TV and what kind of
@@ -838,7 +842,7 @@ func (m *member) starting() {
 	m.idles, m.unknowns = 0, 0
 	m.deadline, m.graceEnd, m.clock, m.stuck = m.g.now().Add(startWait), m.g.now().Add(graceLoad), clockWatch{}, false
 	m.do(func() {
-		m.flow, m.stand, m.held = flowClock{}, time.Time{}, false
+		m.flow, m.stand, m.held, m.midRun = flowClock{}, time.Time{}, false, time.Time{}
 		m.state, m.message = "starting", "Starting on the TV…"
 	})
 }
@@ -942,7 +946,7 @@ func (m *member) catchUp() error {
 			m.clock.sameSince = time.Time{}
 			m.do(func() {
 				standing := !m.stand.IsZero()
-				m.at, m.seen, m.stand, m.held = m.where(), g.now(), time.Time{}, standing
+				m.at, m.seen, m.stand, m.held, m.midRun = m.where(), g.now(), time.Time{}, standing, time.Time{}
 			})
 			m.set("paused", "")
 		} else if !paused && m.state == "paused" {
@@ -1097,6 +1101,21 @@ func (m *member) look() {
 			if m.held && known && m.offset+at >= m.at-1 {
 				m.held = false // the TV's clock has come on to where it was said to be
 			}
+			// An LG that says it's loading mid-play, its clock standing where it last moved, plays
+			// on: it counts on from that look, up to runOn, as the queue's player does (#664). Once
+			// its clock moves, it goes by it, unless that's more than a second behind: then it
+			// holds there until the TV's clock comes on to it.
+			mid := m.kind == "lg" && m.state == "playing" && loading(l.state) && known && !m.stuck && !m.held &&
+				m.stand.IsZero() && m.flow.until.IsZero() && m.offset+at == m.at && (m.midRun.IsZero() || m.midRun.Equal(m.seen))
+			if mid {
+				m.midRun = m.seen
+			} else if !m.midRun.IsZero() {
+				counted := m.where()
+				m.midRun = time.Time{}
+				if known && m.offset+at < counted-1 {
+					m.at, m.seen, m.held = counted, now, true
+				}
+			}
 			if l.state == "PLAYING" { // or from its own remote
 				if m.state != "playing" {
 					m.held = false // what its clock says goes, as for the queue's player
@@ -1111,7 +1130,7 @@ func (m *member) look() {
 					m.at = min(m.at, m.length)
 				}
 				m.flow = flowClock{until: fetched.Last.Add(flowGap)}
-			} else if known && !m.stuck && !standing && !m.held { // (paused in a stand, a TV clock still at 0:00 isn't where it is)
+			} else if known && !m.stuck && !standing && !m.held && !mid { // (paused in a stand, a TV clock still at 0:00 isn't where it is)
 				m.at, m.seen = m.offset+at, now
 				m.flow = flowClock{}
 			}

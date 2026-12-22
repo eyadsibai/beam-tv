@@ -1678,3 +1678,74 @@ func TestABroadcastLGsStandGoesOnThroughAnUnknownPosition(t *testing.T) {
 		t.Errorf("a look that didn't say where it was ended its stand: at %d, want 8", got)
 	}
 }
+
+// A broadcast LG's clock standing mid-play, as it says LG_TRANSITIONING, counts on from its last
+// moving look up to runOn, as the queue's player does; another TV's goes by its clock (#664).
+func TestABroadcastLGsClockStandingMidPlayRunsOn(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		then  float64 // where its clock says it is after 5 s at 0:10
+		holds bool    // status holds at 15 until the TV's clock comes on to it
+	}{
+		{"its clock catches up", 15, false},
+		{"its clock comes back behind", 11, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w, to := newWall(t, "a lg", "b dlna")
+			w.tvs["a"].stays, w.tvs["b"].stays = true, true
+			w.tvs["a"].say.state, w.tvs["b"].say.state = "STOPPED", "STOPPED"
+			w.do("play", to, w.film("a.mp4"))
+			w.states("a starting", "b starting")
+			w.put(func() { w.tvs["a"].say.state, w.tvs["b"].say.state = "PLAYING", "PLAYING" })
+			for s := 1; s <= 10; s++ { // both play, their clocks moving, past the load's grace
+				w.put(func() { w.tvs["a"].at, w.tvs["b"].at = float64(s), float64(s) })
+				w.pass(time.Second)
+				w.lookedAt("a", "b")
+			}
+			w.states("a playing", "b playing")
+			if a := w.place("a"); a != 10 {
+				t.Fatalf("the LG playing at 10: status at %d", a)
+			}
+			last := 10
+			step := func(when string, want int) {
+				t.Helper()
+				got := w.place("a")
+				if text(w.row("a").Get("state")) != "playing" || got != want {
+					t.Errorf("%s: the LG %s at %d, want %d", when, text(w.row("a").Get("state")), got, want)
+				}
+				if got < last-1 {
+					t.Errorf("%s: status went back from %d to %d", when, last, got)
+				}
+				last = got
+			}
+			w.put(func() { w.tvs["a"].say.state = "LG_TRANSITIONING" })
+			for i := 1; i <= 5; i++ {
+				w.put(func() { w.tvs["b"].at = float64(10 + i) })
+				w.pass(time.Second)
+				w.lookedAt("a", "b")
+				step(fmt.Sprintf("%d s into LG_TRANSITIONING at 0:10", i), 10+i)
+				if b := w.place("b"); b != 10+i {
+					t.Errorf("the other TV at %d, want %d", b, 10+i)
+				}
+			}
+			w.put(func() { w.tvs["a"].say.state, w.tvs["a"].at = "PLAYING", tc.then })
+			w.pass(time.Second)
+			w.lookedAt("a")
+			if !tc.holds {
+				step("its clock moves again", int(tc.then))
+				return
+			}
+			step("its clock comes back behind", 15)
+			for at := tc.then + 1; at <= 17; at++ {
+				w.put(func() { w.tvs["a"].at = at })
+				w.pass(time.Second)
+				w.lookedAt("a")
+				want := 15
+				if at >= 14 {
+					want = int(at)
+				}
+				step(fmt.Sprintf("the TV at %g", at), want)
+			}
+		})
+	}
+}
