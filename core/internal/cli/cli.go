@@ -511,6 +511,9 @@ func (b *beam) run(ctx context.Context, args []string) int {
 		}
 	}
 	b.words = words
+	if inventoryForm(words) {
+		return b.inventory(ctx, words, snapshot.Environment)
+	}
 	words = tvHelpWords(words)
 	if code, done := b.commandHelp(words); done {
 		return code
@@ -958,13 +961,17 @@ func (b *beam) export(tv *config.Dict) error {
 }
 
 func (b *beam) exportSnapshot(environment *config.Dict, tv *config.Dict) {
+	exportEnvironment(environment)
+	b.exportSelection(tv)
+}
+
+func exportEnvironment(environment *config.Dict) {
 	for _, key := range environment.Keys() {
 		if key == "BEAM_NO_DISCOVERY" && os.Getenv(key) != "" && os.Getenv(key) != "0" {
 			continue
 		}
 		os.Setenv(key, environment.Value(key))
 	}
-	b.exportSelection(tv)
 }
 
 func (b *beam) exportSelection(tv *config.Dict) {

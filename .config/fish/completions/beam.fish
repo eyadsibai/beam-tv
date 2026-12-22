@@ -363,6 +363,7 @@ complete -c beam -n __beam_needs_command -a '(__beam_scenes)' -d Scene
 complete -c beam -n '__beam_at use 0; or __beam_at forget 0' -a '(__beam_tvs)'
 complete -c beam -n '__beam_at link 0' -a '(__beam_speakers) none'
 complete -c beam -n '__beam_at discover; or __beam_at adapters; or __beam_at doctor; or __beam_at status' -l json -d 'As JSON'
+complete -c beam -n '__beam_at status' -l all -d 'Every configured TV and speaker'
 complete -c beam -n '__beam_at apps' -l json -d 'As JSON'
 complete -c beam -n '__beam_at apps' -l refresh -d 'Ask the TV again'
 complete -c beam -n '__beam_at apps' -l all -d 'Every app installed on the TV'

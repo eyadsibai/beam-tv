@@ -61,6 +61,10 @@ beam forget bedroom        # remove a TV, its pairing key and its sleep timer
 
 A speaker on its own is a complete setup. Use `beam -s kitchen vol 20`, `beam -s kitchen mute` and `beam -s kitchen unmute` without a TV. In a speaker-only home, `beam status --json` reports `setup.configured: true`, all configured speakers in `speakers`, and the first configured speaker in `speaker` unless `-s` picks another. Ordinary `beam vol`, `beam mute` and `beam unmute` follow that same first speaker. An explicit `LGTV_HOST` still selects the TV. The `speaker.can_play_pause` flag reports whether native transport commands are available. The Mac app can select any configured speaker independently of the TV. With no saved TV and no reachable explicit TV host, the Omarchy panel offers audio controls and hides the TV remote.
 
+`beam status --all` shows every configured TV and speaker in one table. It asks them concurrently, with an independent three-second read deadline per device, without looking for other devices, pairing, waking a TV or opening an app. It uses the configured addresses regardless of the current TV or speaker and command-specific host overrides. Linked speakers appear once, alongside stand-alone speakers. Unreported power, app, playback or volume is **unknown**. On LG, the read uses the directed DLNA renderer rather than SSAP registration, which can show a pairing prompt when a key has expired. LG panel power and foreground app therefore remain unknown. A DLNA renderer or Google Cast receiver answering also does not establish the panel power.
+
+Add `--json` for an object with `tvs` and `speakers` arrays. Rows have `id`, `kind`, `reachable`, `power`, `on`, `app`, `playback`, `volume`, `muted` and `last_seen`. A TV with a linked speaker also has `speaker`. Unknown values are JSON `null`. `reachable` means a usable read response, not that a screen is on. `last_seen` is an RFC 3339 timestamp of the most recent observed response for that configured record, or null if none has been seen. The cache stores only timestamps indexed by the configuration fingerprint in private state. A device that stops answering leaves its current values unknown even if Beam has a previous timestamp. An empty inventory or unanswered device is a successful inventory response. Invalid configuration or command arguments still fail. Ordinary `beam status --json` keeps its selected-device schema.
+
 For scripts that have saved a full device name, use `-t =living_room` or `-s =kitchen` to require that exact name. If it is removed, Beam refuses the command instead of matching a different name by prefix.
 
 `beam use`, `beam forget` and `-t` take a TV's name or a unique start of it. A name that isn't set up, or the start of several, is refused: Beam lists the TVs there are (or the ones that match), exits 2 and changes nothing. `beam use` and `beam forget` work even when the current TV in your config is gone, so they can put that right.
@@ -397,6 +401,7 @@ beam forget <tv>            remove a TV, its pairing key and its sleep timer
 beam discover [--json]      just list the TVs and speakers found on the network
 beam adapters [--json]      list this computer's HDMI-CEC adapters (Linux)
 beam status [--json]        TV power/app/volume + speaker volume (--json: for the bar widget)
+beam status --all [--json]  every configured TV and speaker, without waking or pairing
 beam doctor [--json]        check the whole setup and say what to fix (changes nothing)
 beam on | off               turn the TV on (Wake-on-LAN where it needs it) or off
 beam tv <args>              the remote: on, off, key, app, input, youtube, ... (beam tv --help)

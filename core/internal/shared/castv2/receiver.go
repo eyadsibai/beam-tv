@@ -19,6 +19,8 @@ const (
 type ReceiverStatus struct {
 	Level       float64 // 0 to 1 (1 when the device doesn't say)
 	Muted       bool
+	LevelKnown  bool
+	MutedKnown  bool
 	AppID       string
 	DisplayName string
 	Namespaces  []string
@@ -43,10 +45,12 @@ func obj(p Payload, k string) Payload {
 func parseReceiverStatus(p Payload) ReceiverStatus {
 	st := obj(p, "status")
 	vol := obj(st, "volume")
-	level := Number{Value: 1}
-	set(&level, vol, "level", number)
-	s := ReceiverStatus{Level: level.Value}
-	s.Muted, _ = vol["muted"].(bool)
+	s := ReceiverStatus{Level: 1}
+	if level, ok := number(vol["level"]); ok {
+		s.Level = level.Value
+		s.LevelKnown = level.Value >= 0 && level.Value <= 1
+	}
+	s.Muted, s.MutedKnown = vol["muted"].(bool)
 	apps, _ := st["applications"].([]any)
 	if len(apps) > 0 {
 		app, _ := apps[0].(map[string]any)

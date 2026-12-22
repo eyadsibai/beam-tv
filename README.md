@@ -44,6 +44,7 @@ Turn on your TVs and run `beam setup`: it finds your TVs and speakers in about 4
 ```sh
 beam tvs       # see which TV is selected
 beam status    # check its power, app and volume
+beam status --all  # all configured TVs and speakers, without waking any
 ```
 
 You can also set up speakers without a TV. Choose one in the Mac app’s device picker for its volume, mute and supported playback controls, or use `beam -s <speaker> vol 20` at the command line. In a home with only speakers, ordinary volume and mute commands and the Omarchy panel's audio controls go to the first configured speaker. The panel hides TV controls until a TV is set up or an explicit TV host answers.

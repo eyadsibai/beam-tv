@@ -62,6 +62,10 @@ type info struct {
 // deviceInfo asks the TV what it is: false when it doesn't answer with a JSON object in
 // time (a TV that's off, or something else at the address).
 func (d *Driver) deviceInfo(ctx context.Context, host string, wait time.Duration) (info, bool) {
+	return d.readDeviceInfo(ctx, host, wait, client(host, wait))
+}
+
+func (d *Driver) readDeviceInfo(ctx context.Context, host string, wait time.Duration, httpClient *http.Client) (info, bool) {
 	ctx, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
 	u := "http://" + net.JoinHostPort(host, d.infoPort) + "/api/v2/"
@@ -69,7 +73,7 @@ func (d *Driver) deviceInfo(ctx context.Context, host string, wait time.Duration
 	if err != nil {
 		return info{}, false
 	}
-	resp, err := client(host, wait).Do(req)
+	resp, err := httpClient.Do(req)
 	if err != nil {
 		return info{}, false
 	}

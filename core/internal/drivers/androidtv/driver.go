@@ -234,6 +234,11 @@ func (d *Driver) openIn(ctx context.Context, wait time.Duration) (*session, erro
 	if err != nil {
 		return nil, err
 	}
+	return d.openAt(ctx, h, wait)
+}
+
+// openAt opens at an explicit address without selecting or modifying settings.
+func (d *Driver) openAt(ctx context.Context, h string, wait time.Duration) (*session, error) {
 	c, err := d.client()
 	if err != nil {
 		return nil, err
