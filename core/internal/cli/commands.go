@@ -181,7 +181,7 @@ func (c *command) tvStatusResult(ctx context.Context, out, stderr io.Writer) (de
 	}
 	defer s.Close()
 	st, err := s.Status(ctx)
-	if endpoint, ok := s.(device.EndpointReporter); ok && err == nil {
+	if endpoint, ok := s.(device.EndpointReporter); ok {
 		st.Endpoint = endpoint.ConnectedEndpoint()
 	}
 	io.WriteString(out, statusLines(st, c.voice()))
@@ -426,10 +426,17 @@ func (c *command) mute(ctx context.Context, on bool) int {
 // and the Mac app stop it) or a SIGHUP, with its line in the log.
 func (c *command) pipe(ctx context.Context, args []string) int {
 	withTarget := slices.Contains(args, "--target")
-	wakeOnOpen := withTarget && c.kind == "lg" && slices.Contains(args, "--wake-on-open")
+	wakeReporter, canWake := c.drv.(device.WakeTargetReporter)
+	var expectedWake string
+	for _, arg := range args {
+		if token, ok := strings.CutPrefix(arg, "--wake-target="); ok {
+			expectedWake = token
+		}
+	}
+	wakeOnOpen := withTarget && canWake && expectedWake != "" && slices.Contains(args, "--wake-on-open")
 	if k, ok := c.drv.(device.Knocker); ok && k.Off(ctx) {
 		fmt.Fprintln(c.stdout, `{"power": "off"}`)
-		if wakeOnOpen {
+		if wakeOnOpen && expectedWake == wakeReporter.WakeTarget("") {
 			wakeOnOpen = false // the connection below must not wake it again.
 			if w, ok := c.drv.(device.Waker); ok {
 				if _, err := w.Wake(ctx); err != nil {
@@ -445,9 +452,12 @@ func (c *command) pipe(ctx context.Context, args []string) int {
 	defer s.Close()
 	ctx, catching := untilSignal(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer catching.stop()
+	var connectedEndpoint string
 	if endpoint, ok := s.(device.EndpointReporter); withTarget && ok {
-		fmt.Fprintln(c.stdout, py.Dumps(py.NewObject().Set("target", py.NewObject().Set("id", c.tv).Set("endpoint", endpoint.ConnectedEndpoint())), false))
+		connectedEndpoint = endpoint.ConnectedEndpoint()
+		fmt.Fprintln(c.stdout, py.Dumps(py.NewObject().Set("target", py.NewObject().Set("id", c.tv).Set("endpoint", connectedEndpoint)), false))
 	}
+	wakeOnOpen = wakeOnOpen && connectedEndpoint != "" && expectedWake == wakeReporter.WakeTarget(connectedEndpoint)
 	var err error
 	if p, ok := s.(device.OpenWakePiper); wakeOnOpen && ok {
 		err = p.PipeWithWakeOnOpen(ctx, os.Stdin, c.stdout)

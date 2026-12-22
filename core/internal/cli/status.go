@@ -90,10 +90,15 @@ func (c *command) statusJSON(ctx context.Context, tv *config.Dict, withTarget bo
 		Set("playing", playing)
 	if withTarget {
 		var endpoint any
-		if reachable && tvStatus.Endpoint != "" {
+		if tvStatus.Endpoint != "" {
 			endpoint = tvStatus.Endpoint
 		}
 		t.Set("endpoint", endpoint)
+		var wakeTarget any
+		if reporter, ok := c.drv.(device.WakeTargetReporter); ok {
+			wakeTarget = reporter.WakeTarget(tvStatus.Endpoint)
+		}
+		t.Set("wake_target", wakeTarget)
 	}
 	speakerID := ""
 	if c.spk != nil {

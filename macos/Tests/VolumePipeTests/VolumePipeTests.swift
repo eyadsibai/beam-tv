@@ -150,16 +150,43 @@ struct VolumePipeTests {
         try check(await eventually(3) { menu.volume == 53 }, "old A pipe still reports A")
         try check(remote.volume == 88 && !remote.muted, "old A overwrote remote B")
         marker("ALTERNATE_REMOTE_REJECTED")
-        // The model used by SwiftUI's status-snapshot change handler must
-        // replace the pipe. In this one-loopback fixture it reconnects to A.
+        // The replacement also resolves to A while the status sample keeps
+        // reporting B. It may relay A's audio to the matching menu but cannot
+        // control A from the remote that displays B.
         session.tvKeyboard = true
         session.rebindAudio(to: remote.tvAudioTarget)
         try check(session.typingNeedsFreshStart, "rebind forgot an active TV text field")
+        try check(await eventually(10) { session.pipeReady && !remote.refreshing && remote.tvAudioTarget?.endpoint == "receiver-b:3001" }, "replacement transport connected while status still says B")
+        session.rebindAudio(to: remote.tvAudioTarget)
+        try check(!session.connected, "an unverified replacement was ready for controls")
+        session.key("HOME")
+        session.click()
+        session.move(dx: 10, dy: 10, pxPerMs: 1)
+        session.resetText()
+        session.syncText("ambiguous draft")
+        try check(session.typingNeedsFreshStart, "unverified text write did not invalidate typing")
+        marker("MISMATCH_WRITES")
+        try check(await eventually(5) { exists(home, "match-ready") }, "matching status fixture")
+        remote.refresh()
+        try check(await eventually(5) { !remote.refreshing && remote.tvAudioTarget == menu.tvAudioTarget }, "actual A confirmed")
+        session.rebindAudio(to: remote.tvAudioTarget)
+        try check(session.connected, "matching endpoint did not enable controls")
         session.resetText()
         try check(!session.typingNeedsFreshStart, "start fresh did not clear the typing hold")
-        try check(await eventually(10) { session.connected && !remote.refreshing && remote.tvAudioTarget == menu.tvAudioTarget }, "pipe rebound and verified its actual receiver")
+        session.key("UP")
+        marker("MATCHED_KEY")
+
+        // A refused foreground query does not erase the established socket's
+        // identity. The pipe still supplies the TV's own audio.
+        marker("PARTIAL_STATUS")
+        try check(await eventually(5) { exists(home, "partial-ready") }, "partial status fixture")
+        remote.refresh()
+        try check(await eventually(5) { !remote.refreshing && !remote.reachable && remote.tvAudioTarget == menu.tvAudioTarget }, "partial status lost established endpoint")
+        session.rebindAudio(to: remote.tvAudioTarget)
+        try check(session.connected, "partial status refused the live verified pipe")
+        marker("PARTIAL_SAMPLED")
+        try check(await eventually(3) { remote.volume == 54 && menu.volume == 54 && menu.muted }, "partial status missed the live volume")
         marker("REBOUND")
-        try check(await eventually(3) { remote.volume == 54 && menu.volume == 54 && menu.muted }, "rebound pipe missed the new event")
 
         marker("SELECTION_UNMUTE")
         try check(await eventually(5) { exists(home, "selection-ready") }, "selection command fixture")
@@ -189,6 +216,16 @@ struct VolumePipeTests {
         try check(await eventually(6) { menu.volume == 62 && !remote.volumeChangePending && remote.refreshing }, "volume command completed during earlier status")
         marker("RECONCILE_WRITTEN")
         try check(await eventually(6) { exists(home, "reconcile-ran") && !remote.refreshing && remote.volume == 62 }, "completion refresh was dropped")
+
+        marker("LEGACY")
+        try check(await eventually(5) { exists(home, "legacy-ready") }, "legacy status fixture")
+        let legacy = Store(pollWhenIdle: false)
+        try check(await eventually(5) { legacy.loaded && !legacy.refreshing && legacy.tvKind == "lg" && !legacy.pipeTargetSupported && legacy.volume == 62 }, "old CLI status and volume still load")
+        let legacyRemote = RemoteSession()
+        legacyRemote.store = legacy
+        legacyRemote.start()
+        try check(!legacyRemote.connected && !legacyRemote.pipeReady && legacyRemote.error.contains("Update beam"), "old CLI enabled an unverified LG pipe")
+        legacyRemote.stop()
     }
 
     static func exists(_ home: String, _ file: String) -> Bool {

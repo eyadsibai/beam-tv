@@ -2,6 +2,7 @@ package lg
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
@@ -37,6 +38,17 @@ func New(c device.Config) device.Driver {
 
 // Info says which TV this is.
 func (d *Driver) Info() device.Info { return d.info }
+
+// WakeTarget binds an automatic wake to a status snapshot. The fingerprint
+// contains only the receiver identity and wake configuration, with no raw
+// addresses or credentials passed back in command arguments.
+func (d *Driver) WakeTarget(endpoint string) string {
+	effective := override()
+	if effective == "" {
+		effective = d.conf.host
+	}
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(strings.Join([]string{d.conf.name, d.conf.host, effective, d.conf.mac, d.port, endpoint}, "\x00"))))
+}
 
 // PromptTo says where the pairing prompt goes (device.Prompter).
 func (d *Driver) PromptTo(w io.Writer) { d.Stderr = w }

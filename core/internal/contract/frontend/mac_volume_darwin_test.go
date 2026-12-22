@@ -44,9 +44,14 @@ func TestMacPipeVolumeSimulator(t *testing.T) {
 }
 case "$*" in
   *'status --json --target')
-    if [ -f "$HOME/alternate-status" ]; then
-      rm "$HOME/alternate-status"
+    if [ -f "$HOME/alternate-status" ] || [ -f "$HOME/hold-alternate-remote" ]; then
+      rm -f "$HOME/alternate-status"
       "$HOME/install/bin/beam" "$@" | sed -E 's/"endpoint": "[^"]+"/"endpoint": "receiver-b:3001"/; s/"volume": [0-9]+/"volume": 88/; s/"muted": true/"muted": false/'
+      exit $?
+    fi
+    if [ -f "$HOME/legacy-status" ]; then
+      rm "$HOME/legacy-status"
+      "$HOME/install/bin/beam" "$@" | sed -E 's/, "endpoint": "[^"]+", "wake_target": "[^"]+"//'
       exit $?
     fi
     if [ -f "$HOME/hold-reconcile" ]; then
@@ -193,14 +198,36 @@ fi`)
 	sim.Set(map[string]any{"volume": 52})
 	await("ALTERNATE_MENU_REJECTED")
 	await("ALTERNATE_REMOTE")
-	h.File("alternate-status", "ready", 0o600)
+	h.File("hold-alternate-remote", "hold", 0o600)
 	h.File("alternate-remote-ready", "ready", 0o600)
 	await("ALTERNATE_REMOTE_SAMPLED")
 	sim.Set(map[string]any{"volume": 53})
 	await("ALTERNATE_REMOTE_REJECTED")
-	await("REBOUND")
-	h.Until("the re-bound volume subscription", func() bool { return lgSim.Subscribed("ssap://audio/getVolume") })
+	await("MISMATCH_WRITES")
+	// Keep the mismatch in force long enough for a planted unconditional key,
+	// click, text write or queued pointer flush to reach the old receiver.
+	deadline := time.Now().Add(300 * time.Millisecond)
+	for time.Now().Before(deadline) {
+		state := lgSim.State()
+		if len(state.Keys) != 0 || len(state.Pointer) != 0 || state.Text != "" {
+			t.Fatal("an unverified pipe received controls")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if err := os.Remove(h.Path("hold-alternate-remote")); err != nil {
+		t.Fatal(err)
+	}
+	h.File("match-ready", "ready", 0o600)
+	await("MATCHED_KEY")
+	h.Until("matched key to reach the simulator", func() bool { return len(lgSim.State().Keys) == 1 && lgSim.State().Keys[0] == "UP" })
+	await("PARTIAL_STATUS")
+	sim.Set(map[string]any{"errors": map[string]any{"ssap://com.webos.applicationManager/getForegroundAppInfo": "401 denied"}})
+	h.File("partial-ready", "ready", 0o600)
+	await("PARTIAL_SAMPLED")
 	sim.Set(map[string]any{"volume": 54})
+	await("REBOUND")
+	sim.Set(map[string]any{"errors": map[string]any{}})
+	h.Until("the re-bound volume subscription", func() bool { return lgSim.Subscribed("ssap://audio/getVolume") })
 	await("SELECTION_UNMUTE")
 	h.File("hold-selection-unmute", "hold", 0o600)
 	h.File("selection-ready", "ready", 0o600)
@@ -221,6 +248,9 @@ fi`)
 	awaitFile("reconcile-sampled")
 	await("RECONCILE_WRITTEN")
 	h.File("release-reconcile", "release", 0o600)
+	await("LEGACY")
+	h.File("legacy-status", "ready", 0o600)
+	h.File("legacy-ready", "ready", 0o600)
 	result := p.Wait()
 	if result.Code != 0 || !strings.Contains(result.Out, "PASS volume and mute from pipe") {
 		t.Fatalf("Mac volume pipe: exit %d\n%s\n%s", result.Code, result.Out, result.Err)

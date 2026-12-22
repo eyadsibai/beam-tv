@@ -97,6 +97,7 @@ final class Store: ObservableObject {
     @Published private(set) var tvEndpoint = ""
     @Published private(set) var audioSnapshotRevision = 0
     private(set) var pipeTargetSupported = false
+    private(set) var wakeTarget = ""
     private var latestTVMuteToken: UUID?
     private var pendingTVMutes: [UUID: TVAudioTarget] = [:]
     private var tvAudioRevision = 0
@@ -213,13 +214,15 @@ final class Store: ObservableObject {
             }
             guard revision == selectionRevision else { refreshQueued = true; return }
             guard r.ok, let s = JSON.object(r.out) else {
+                tvEndpoint = ""
+                wakeTarget = ""
+                clearTVAudioHolds()
+                audioSnapshotRevision += 1
                 if !r.ok {
                     if selected != nil || boundTVID != nil {
                         clearSelection()
                         if boundTVID != nil { loaded = false }
                     }
-                    tvEndpoint = ""
-                    clearTVAudioHolds()
                     lastError = r.reason
                 }
                 return
@@ -269,8 +272,9 @@ final class Store: ObservableObject {
         let tv = s.obj("tv")
         tvID = tv.str("id")
         tvKind = tv.str("backend")
-        pipeTargetSupported = tv.keys.contains("endpoint")
+        pipeTargetSupported = tv.keys.contains("endpoint") && tv.keys.contains("wake_target")
         tvEndpoint = tv.str("endpoint")
+        wakeTarget = tv.str("wake_target")
         reachable = tv.bool("reachable")
         power = tv.str("power")
         screenOff = tv.bool("screen_off")

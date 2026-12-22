@@ -70,20 +70,37 @@ final class RemoteSession: ObservableObject {
     private var audioTarget: TVAudioTarget?
     private var pipeTVID = ""
     private var targetProtocol = false
+    private(set) var pipeReady = false
     private var lastRebindTarget: TVAudioTarget?
     private var wakeOnOpen = true
     private func tvArgs(_ words: [String]) -> [String] { pinned(words, to: targetTVID) }
     private func pipeArgs(_ words: [String]) -> [String] { pinned(words, to: pipeTVID) }
 
+    private var canSend: Bool {
+        !targetProtocol || (wanted && pipeReady && audioTarget != nil && store?.tvAudioTarget == audioTarget)
+    }
+
+    private func updateControlReadiness() {
+        connected = wanted && pipeReady && canSend
+        if connected { error = "" }
+        else if pipeReady && targetProtocol { error = "Can't verify the TV connection. Check the address." }
+    }
+
     func start() {
         wanted = true
         guard pipe == nil || !(pipe?.running ?? false) else { return }
+        if targetProtocol { discardLGInput() }
         pipe?.stop()
         flush?.invalidate()
         connected = false
+        pipeReady = false
         targetTVID = store?.boundTVID ?? ""
         audioTarget = nil
-        targetProtocol = store?.tvKind == "lg" && store?.pipeTargetSupported == true
+        targetProtocol = store?.tvKind == "lg"
+        if targetProtocol && store?.pipeTargetSupported != true {
+            error = "Update beam to verify this LG remote connection."
+            return
+        }
         pipeTVID = targetProtocol ? (store?.tvID ?? targetTVID) : targetTVID
         wakeOnOpen = store?.mayWakeOnPipeOpen ?? true
         let p = LineProcess(onLine: { [weak self] line in self?.take(line) },
@@ -93,7 +110,9 @@ final class RemoteSession: ObservableObject {
         var args = ["tv", "pipe"]
         if targetProtocol {
             args.append("--target")
-            if wakeOnOpen && !wakeDecided { args.append("--wake-on-open") }
+            if wakeOnOpen && !wakeDecided, let token = store?.wakeTarget, !token.isEmpty {
+                args += ["--wake-on-open", "--wake-target=" + token]
+            }
         }
         p.start("beam", pipeArgs(args), stdin: true)
         guard p.running else { return }
@@ -103,11 +122,13 @@ final class RemoteSession: ObservableObject {
     }
 
     func stop() {
+        if targetProtocol { discardLGInput() }
         wanted = false
         flush?.invalidate()
         flush = nil
         pipe?.stop()
         pipe = nil
+        pipeReady = false
         audioTarget = nil
         lastRebindTarget = nil
         wakeDecided = false
@@ -119,20 +140,26 @@ final class RemoteSession: ObservableObject {
     /// Replace the old pipe after a confirmed receiver change, without waking it
     /// or replaying writes from the old connection.
     func rebindAudio(to target: TVAudioTarget?) {
+        guard targetProtocol else { return }
+        updateControlReadiness()
+        if !canSend { discardLGInput() }
         guard wanted, let target, let audioTarget else { return }
         if target == audioTarget { lastRebindTarget = nil; return }
         guard target != lastRebindTarget else { return }
         lastRebindTarget = target
-        if tvKeyboard || !sentText.isEmpty { typingNeedsFreshStart = true }
-        sentText = ""
-        tvKeyboard = false
-        pendingX = 0
-        pendingY = 0
         playingTitle = ""
         pipe?.stop()
         pipe = nil
         wakeDecided = true
         start()
+    }
+
+    private func discardLGInput() {
+        if tvKeyboard || !sentText.isEmpty { typingNeedsFreshStart = true }
+        sentText = ""
+        tvKeyboard = false
+        pendingX = 0
+        pendingY = 0
     }
 
     private func take(_ line: String) {
@@ -147,8 +174,8 @@ final class RemoteSession: ObservableObject {
                menuStore?.tvAudioTarget != connectedTarget { menuStore?.refresh(reconcile: true) }
         }
         if m["ready"] != nil {
-            connected = true
-            error = ""
+            pipeReady = true
+            updateControlReadiness()
             padKind = m.str("pad").isEmpty ? "pointer" : m.str("pad")
             tvInfo = (m["info"] as? Bool) != false
         }
@@ -162,7 +189,7 @@ final class RemoteSession: ObservableObject {
             }
         }
         if let k = m["keyboard"] as? Bool { tvKeyboard = k }
-        if wanted && connected, let target = audioTarget, let event = TVPipeVolume(m) {
+        if wanted && pipeReady, let target = audioTarget, let event = TVPipeVolume(m) {
             store?.applyTVVolume(event, from: target)
             if menuStore !== store { menuStore?.applyTVVolume(event, from: target) }
         }
@@ -195,7 +222,9 @@ final class RemoteSession: ObservableObject {
     }
 
     private func ended(_ code: Int32, _ reason: String) {
+        if targetProtocol { discardLGInput() }
         connected = false
+        pipeReady = false
         audioTarget = nil
         flush?.invalidate()
         flush = nil
@@ -205,11 +234,13 @@ final class RemoteSession: ObservableObject {
     }
 
     func send(_ line: String) {
+        guard canSend else { return }
         store?.newAction()
         pipe?.write(line)
     }
 
     func key(_ name: String) {
+        guard canSend else { return }
         light(name)
         send("key \(name)")
     }
@@ -222,6 +253,7 @@ final class RemoteSession: ObservableObject {
     }
 
     func playPause() {
+        guard canSend else { return }
         key(paused ? "PLAY" : "PAUSE")
         light("PLAYPAUSE")
         paused.toggle()
@@ -231,12 +263,14 @@ final class RemoteSession: ObservableObject {
 
     /// Slow drags move about 1:1 for small targets; fast flicks cross the screen.
     func move(dx: Double, dy: Double, pxPerMs: Double) {
+        guard canSend else { return }
         let gain = speed * (0.9 + 2.4 * min(pxPerMs, 1.5))
         pendingX += dx * gain
         pendingY += dy * gain
     }
 
     private func flushPointer() {
+        guard canSend else { pendingX = 0; pendingY = 0; return }
         let dx = pendingX.rounded(.towardZero), dy = pendingY.rounded(.towardZero)
         if dx != 0 || dy != 0 {
             pipe?.write("move \(Int(dx)) \(Int(dy))")
@@ -258,6 +292,11 @@ final class RemoteSession: ObservableObject {
     /// The text box types on the TV as it changes: deletions, then what was added.
     func syncText(_ text: String) {
         guard !typingNeedsFreshStart else { return }
+        guard canSend else {
+            if !text.isEmpty || !sentText.isEmpty { typingNeedsFreshStart = true }
+            sentText = ""
+            return
+        }
         let common = zip(sentText, text).prefix { $0 == $1 }.count
         let removed = sentText.count - common
         let added = String(text.dropFirst(common))

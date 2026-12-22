@@ -167,7 +167,7 @@ private struct TVRemoteView: View {
     /// An LG TV's YouTube app takes a search to show on the TV itself. A pasted link isn't
     /// searched for: Return plays it.
     private var canSearchOnTV: Bool {
-        store.tvKind == "lg" && !session.typingNeedsFreshStart && !session.tvKeyboard && !typed.trimmingCharacters(in: .whitespaces).isEmpty
+        store.tvKind == "lg" && session.connected && !session.typingNeedsFreshStart && !session.tvKeyboard && !typed.trimmingCharacters(in: .whitespaces).isEmpty
             && PastedLink.kind(typed) == .notLink
     }
 
@@ -181,7 +181,7 @@ private struct TVRemoteView: View {
                 }
             }
             if session.typingNeedsFreshStart {
-                Text("The TV changed. Check and clear its text field before starting fresh.").font(.caption)
+                Text("The TV connection changed. Check and clear its text field before starting fresh.").font(.caption)
                 Button("Start fresh") { typed = ""; session.resetText() }
             }
         }
@@ -213,7 +213,7 @@ private struct TVRemoteView: View {
                 return true
             })
             .onSubmit {
-                guard !session.typingNeedsFreshStart else { return }
+                guard !session.typingNeedsFreshStart, store.tvKind != "lg" || session.connected else { return }
                 if canSearchOnTV && NSEvent.modifierFlags.contains(.shift) {
                     searchOnTV()
                     return

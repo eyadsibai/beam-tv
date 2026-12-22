@@ -205,6 +205,13 @@ type EndpointReporter interface {
 	ConnectedEndpoint() string
 }
 
+// WakeTargetReporter fingerprints the driver's wake-relevant settings and,
+// when available, its established endpoint. A desktop may ask for an automatic
+// wake only if the pipe still matches a prior status snapshot.
+type WakeTargetReporter interface {
+	WakeTarget(endpoint string) string
+}
+
 // OpenWakePiper can wake the initial standby TV from the same session used by
 // the pipe. It preserves the settings snapshot and does so only once.
 type OpenWakePiper interface {
