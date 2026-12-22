@@ -192,7 +192,8 @@ func TestSpeakerLine(t *testing.T) {
 // beam status has the speaker's line whatever becomes of it; a speaker that fails is
 // reported there, and why goes to the log only, in Beam's own words.
 func TestStatusWithASpeaker(t *testing.T) {
-	home := sandbox(t, "default = \"living\"\nlog.debug = true\ntv.living.speaker = \"arc\"\ntv.living.kind = \"lg\"\ntv.living.host = \"127.0.0.9\"\nspeaker.arc.kind = \"sonos\"\nspeaker.arc.host = \"127.0.0.1\"\n"+
+	refuseLocalPorts(t, "::1", 3001)
+	home := sandbox(t, "default = \"living\"\nlog.debug = true\ntv.living.speaker = \"arc\"\ntv.living.kind = \"lg\"\ntv.living.host = \"::1\"\nspeaker.arc.kind = \"sonos\"\nspeaker.arc.host = \"127.0.0.1\"\n"+
 		"speaker.off.kind = \"heos\"\nspeaker.off.host = \"127.0.0.1\"\nspeaker.off.port = 1\nspeaker.bare.kind = \"heos\"\n"+
 		"speaker.zig.kind = \"zigbee\"\nspeaker.zig.host = \"127.0.0.1\"\n")
 	// Old machine-learned entries still need the driver's validation.
@@ -287,7 +288,7 @@ func TestStatusAsksTheSpeakerWithTheTV(t *testing.T) {
 		want := "volume 25"
 		if json {
 			want = `"playback": "PAUSED_PLAYBACK"`
-			c.statusJSON(context.Background(), nil)
+			c.statusJSON(context.Background(), nil, false)
 		} else {
 			c.status(context.Background())
 		}

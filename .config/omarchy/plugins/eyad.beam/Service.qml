@@ -391,14 +391,14 @@ Item {
   readonly property var knownWords: [
     "--all", "--audio", "--extend", "--help", "--json", "--library", "--mirror", "--mode",
     "--no-audio", "--pos", "--scale", "--stdin", "--version", "-f", "-h", "-n", "adapters", "adb", "add", "app", "apps",
-    "audio", "cast", "clear", "close", "daemon", "devmode", "discover", "doctor", "extend",
+    "audio", "cast", "clear", "close", "daemon", "devmode", "discover", "doctor", "explain", "extend",
     "fetch", "ff", "find", "firewall", "foreground", "forget", "gridtype", "gui", "headless",
     "help", "host", "input", "install", "jump", "key", "library", "link", "list", "log", "logs",
     "mcp", "menu", "mirror", "moonlight", "move", "mpris", "mute", "next", "notify", "off",
     "on", "open", "pair", "pause", "peek", "pipe", "play", "playback", "playing", "prev",
     "quit", "recent", "relative_volume", "remote", "remove", "renew", "restart", "resume",
     "resync", "rew", "scenes", "screen", "search", "seek", "set", "setup", "settings", "shot", "sonos",
-    "speakers", "status", "stop", "thumbs", "toggle", "tv", "tvs", "type", "unmute", "use",
+    "speakers", "status", "stop", "test-screen", "thumbs", "toggle", "tv", "tvs", "type", "unmute", "use",
     "version", "videos", "vol", "volume", "wait-tv", "watch", "web", "youtube", "ytsearch"
   ]
   function commandWords(command) {

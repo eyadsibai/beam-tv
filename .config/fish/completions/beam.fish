@@ -150,6 +150,7 @@ complete -c __beam_lg -n __fish_use_subcommand -a open -d 'Open a URL in the TV 
 complete -c __beam_lg -n __fish_use_subcommand -a youtube -d 'Play a YouTube video'
 complete -c __beam_lg -n __fish_use_subcommand -a ytsearch -d 'Search YouTube'
 complete -c __beam_lg -n __fish_use_subcommand -a notify -d 'Show a toast on the TV'
+complete -c __beam_lg -n '__fish_seen_subcommand_from notify' -l stdin -d 'Read the message on stdin'
 complete -c __beam_lg -n __fish_use_subcommand -a shot -d 'Save a screenshot of the TV'
 complete -c __beam_lg -n __fish_use_subcommand -a peek -d 'Watch the TV\'s screen in a window'
 complete -c __beam_lg -n __fish_use_subcommand -a key -d 'Press remote keys'
@@ -314,6 +315,8 @@ complete -c beam -n __beam_needs_command -a log -d 'Write a log line'
 complete -c beam -n __beam_needs_command -a logs -d 'What Beam did and why it failed'
 complete -c beam -n '__beam_at logs' -a '-f -n --component --level --bundle --keep-ips --debug-on --debug-off --path'
 complete -c beam -n __beam_needs_command -a status -d 'TV power, app and volume'
+complete -c beam -n __beam_needs_command -a explain -d 'Show the intended target without running a command'
+complete -c beam -n '__beam_at explain 0' -l json -d 'Print the plan as JSON'
 complete -c beam -n __beam_needs_command -a on -d 'Turn the TV on'
 complete -c beam -n __beam_needs_command -a off -d 'Turn the TV off'
 complete -c beam -n __beam_needs_command -a tv -d 'Control the TV'
@@ -333,6 +336,8 @@ complete -c beam -n __beam_needs_command -a type -d "Type into the TV's keyboard
 complete -c beam -n __beam_needs_command -a gridtype -d "Type on an app's letter grid (Plex, Prime Video, Shahid)"
 complete -c beam -n __beam_needs_command -a shot -d 'A screenshot of the TV'
 complete -c beam -n __beam_needs_command -a peek -d "Watch the TV's screen in a window"
+complete -c beam -n __beam_needs_command -a test-screen -d 'Show patterns for a visual screen check'
+complete -c beam -n '__beam_at test-screen' -l panel-care -d 'Open LG TV settings'
 complete -c beam -n __beam_needs_command -a play -d Play
 complete -c beam -n __beam_needs_command -a pause -d Pause
 complete -c beam -n __beam_needs_command -a stop -d Stop
@@ -384,6 +389,8 @@ complete -c beam -n '__beam_at youtube; and contains -- (__beam_args)[2] search'
 complete -c beam -n '__beam_at youtube; and contains -- (__beam_args)[2] search' -l stdin -d 'The search from stdin'
 complete -c beam -n '__beam_at cast 0' -a "$__beam_cast_cmds" -d 'Queue command'
 complete -c beam -n '__beam_at cast; and not __beam_cast_sub' -F
+complete -c beam -n '__beam_at cast 0' -l plan -d 'Preview media and targets offline'
+complete -c beam -n '__beam_at cast; and contains -- --plan (__beam_args)' -l json -d 'Print the plan as JSON'
 complete -c beam -n '__beam_at cast; and not __beam_cast_sub' -l transcode -d 'Always convert with ffmpeg'
 complete -c beam -n '__beam_at cast; and not __beam_cast_sub' -l no-subs -d 'No subtitles'
 complete -c beam -n '__beam_at cast; and not __beam_cast_sub' -l folder -d 'Then the rest of its folder'

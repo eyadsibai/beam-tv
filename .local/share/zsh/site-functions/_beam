@@ -135,7 +135,7 @@ _beam_tool() {
     lgtv:type) compadd -- --enter ;;
     androidtv:type) compadd -- --enter --adb ;;
     lgtv:ytsearch) (( n <= 2 )) && [[ $PREFIX == -* ]] && compadd -- --stdin --on-tv ;;
-    lgtv:open|lgtv:youtube|samsungtv:open|samsungtv:youtube|androidtv:open|androidtv:youtube|androidtv:ytsearch)
+    lgtv:notify|lgtv:open|lgtv:youtube|samsungtv:open|samsungtv:youtube|androidtv:open|androidtv:youtube|androidtv:ytsearch)
       (( n == 1 )) && [[ $PREFIX == -* ]] && compadd -- --stdin ;;
     androidtv:adb) (( n == 1 )) && compadd status setup pair connect off ;;
     androidtv:apps|androidtv:playing) compadd -- --json ;;
@@ -165,7 +165,7 @@ _beam_main() {
   cmds=('help:command help and settings' 'version:installed Beam version' 'setup:find, pair, name and save TVs and speakers' 'tvs:the TVs set up'
     'speakers:the speakers set up' 'use:make this the TV commands go to'
     "link:send the TV's volume and mute to this speaker" 'forget:remove a TV'
-    'discover:list the TVs and speakers on the network' 'adapters:list the HDMI-CEC adapters on this computer' 'doctor:check the setup and say what to fix' 'log:write a log line' 'logs:what Beam did and why it failed' 'status:TV power, app and volume'
+    'discover:list the TVs and speakers on the network' 'adapters:list the HDMI-CEC adapters on this computer' 'doctor:check the setup and say what to fix' 'log:write a log line' 'logs:what Beam did and why it failed' 'status:TV power, app and volume' 'explain:show the intended target without running a command'
     'on:turn the TV on' 'off:turn the TV off' 'tv:control the TV' "apps:your favourite apps and which this TV can open" 'sonos:control the Sonos speaker' 'vol:volume: the TV, or its speaker' 'volume:alias for vol'
     mute unmute 'app:open an app (no name: list them)' 'close:close an app, back to what was on'
     "input:list the TV's inputs, or switch to one" 'key:press remote keys' 'notify:a message on the TV'
@@ -179,6 +179,7 @@ _beam_main() {
     'settings:convert the former config to TOML'
     'library:a Jellyfin or Plex library to cast from'
     'screen:the TV as a wireless screen' 'headless:just the virtual TV monitor'
+    'test-screen:show patterns for a visual screen check'
     'devmode:LG Developer Mode' 'wait-tv:wait until the TV answers'
     'firewall:let the TV reach this machine' 'scenes:list scenes'
     'mpris:the TV as a media player for media keys' 'menu:the TV submenu in the Omarchy menu'
@@ -229,8 +230,10 @@ _beam_main() {
     use|forget) (( n == 1 )) && compadd -- ${(f)"$(_beam_tvs)"} ;;
     link) (( n == 1 )) && compadd -- ${(f)"$(_beam_speakers)"} none ;;
     discover|adapters|doctor|status) compadd -- --json ;;
+    explain) (( n == 1 )) && compadd -- --json ;;
     apps) compadd -- --json --refresh --all ;;
     logs) compadd -- -f -n --component --level --bundle --keep-ips --debug-on --debug-off --path ;;
+    test-screen) compadd -- --panel-care ;;
     vol) (( n == 1 )) && compadd up down ;;
     headless) # beam headless ... is tv-screen headless ...
       words=(tv-screen ${words[i,-1]})
@@ -265,7 +268,7 @@ _beam_main() {
         'quit:stop playback and the background service')
       names=(${queue%%:*})
       if [[ $PREFIX == -* ]] && (( n == 1 )); then
-        compadd -- --transcode --no-subs --folder --library --stdin --to --all
+        compadd -- --plan --transcode --no-subs --folder --library --stdin --to --all
       elif (( n == 1 )); then
         _describe -t commands 'cast command' queue
         _files
@@ -275,6 +278,7 @@ _beam_main() {
         _beam_tool cast
       elif [[ $PREFIX == -* ]]; then
         compadd -- --transcode --no-subs --folder --library --stdin --to --all
+        if [[ $words[i+1] == --plan ]]; then compadd -- --json; fi
       else
         _files
       fi ;;

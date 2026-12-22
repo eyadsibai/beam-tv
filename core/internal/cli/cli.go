@@ -23,6 +23,7 @@ import (
 	_ "github.com/eyadsibai/beam-tv/core/internal/drivers/dlnatv"     // registers the dlna driver
 	_ "github.com/eyadsibai/beam-tv/core/internal/drivers/lg"         // registers the lg driver
 	_ "github.com/eyadsibai/beam-tv/core/internal/drivers/samsung"    // registers the samsung driver
+	"github.com/eyadsibai/beam-tv/core/internal/planning"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 	"github.com/eyadsibai/beam-tv/core/internal/sleeptimer"
@@ -31,10 +32,10 @@ import (
 
 // commandWords contains every public command, so a command is never taken for a TV name.
 var commandWords = []string{"", "-h", "--help", "help", "version", "--version", "settings", "setup", "discover", "tvs", "speakers", "scenes",
-	"use", "link", "forget", "status", "tv", "on", "off", "apps", "sonos", "vol", "volume", "mute", "unmute",
+	"use", "link", "forget", "status", "explain", "tv", "on", "off", "apps", "sonos", "vol", "volume", "mute", "unmute",
 	"pipe", "remote", "app", "close", "input", "key", "notify", "open", "type", "gridtype", "shot", "peek",
 	"play", "pause", "stop", "ff", "rew", "pair", "cast", "seek", "videos", "library", "gui", "screen", "headless", "devmode", "wait-tv", "firewall",
-	"mpris", "menu", "web", "doctor", "mcp", "youtube", "logs", "log", "adapters"}
+	"mpris", "menu", "web", "doctor", "mcp", "youtube", "logs", "log", "adapters", "test-screen"}
 
 func isCommand(word string) bool {
 	for _, c := range commandWords {
@@ -53,6 +54,7 @@ type beam struct {
 	serves         bool     // it runs until it's stopped: a signal is how it ends, and no error
 	stdout, stderr io.Writer
 	wantTV, wantSp string
+	explicitTV     string // the literal TV selector passed on the command line, before prefix matching
 	// A scene's line for the scene's TV (BEAM_SCENE_TV, from sceneLine): sceneTV is the TV the
 	// scene was told, none for the current one, which its commands go by once BEAM_TV's found
 	inScene  bool
@@ -162,6 +164,7 @@ func (b *beam) beamNow() string {
 
 // options reads global options before the command. A missing value returns false.
 func (b *beam) options(args []string) (rest []string, ok bool) {
+	b.explicitTV = ""
 	b.wantTV = os.Getenv("BEAM_TV")
 	b.wantSp = os.Getenv("BEAM_SPEAKER")
 	if b.wantSp == "" {
@@ -175,13 +178,14 @@ func (b *beam) options(args []string) (rest []string, ok bool) {
 				return nil, false
 			}
 			if a == "-t" || a == "--tv" {
-				b.wantTV = args[1]
+				b.wantTV, b.explicitTV = args[1], args[1]
 			} else {
 				b.wantSp = args[1]
 			}
 			args = args[2:]
 		case strings.HasPrefix(a, "--tv="):
 			b.wantTV, args = a[len("--tv="):], args[1:]
+			b.explicitTV = b.wantTV
 		case strings.HasPrefix(a, "--speaker=") || strings.HasPrefix(a, "--sonos="):
 			b.wantSp, args = a[strings.IndexByte(a, '=')+1:], args[1:]
 		default:
@@ -216,6 +220,7 @@ const (
 	opGridType
 	opShot
 	opPeek
+	opTestScreen
 	opMedia
 	opPair
 	opDevmode
@@ -368,6 +373,8 @@ func parse(words []string) (op, []string) {
 		return opShot, args
 	case "peek":
 		return opPeek, args
+	case "test-screen":
+		return opTestScreen, args
 	case "play", "pause", "stop", "ff", "rew":
 		return opMedia, words // the action first
 	case "pair":
@@ -422,6 +429,15 @@ func (b *beam) run(ctx context.Context, args []string) int {
 		}
 		fmt.Fprintf(b.stderr, "beam: %s needs a %s name\n", option, target)
 		return 2
+	}
+	if code, done := b.castPlanRequest(ctx, words); done {
+		return code
+	}
+	if len(words) > 0 && words[0] == "explain" {
+		return b.explain(words[1:], "")
+	}
+	if len(words) > 1 && words[1] == "explain" && !isCommand(words[0]) {
+		return b.explain(words[2:], words[0])
 	}
 	if len(words) == 1 && (words[0] == "version" || words[0] == "--version") {
 		fmt.Fprintln(b.stdout, "Beam "+version.Current())
@@ -507,6 +523,7 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	// when the word isn't a command or a scene
 	if len(words) > 1 && !isCommand(words[0]) && !isScene(words[0]) {
 		if name, ok := config.TVNamed(words[0], s); ok {
+			b.explicitTV = words[0]
 			b.wantTV, words = name, words[1:]
 		}
 	}
@@ -538,6 +555,16 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	scene := o == opNone && !toolCmd && !screenCmd && len(words) > 0 &&
 		(!isCommand(words[0]) || words[0] == "youtube" && len(words) == 1)
 	own := ownCommand(words) // beam help, beam menu: for any TV, once the settings are read
+	notifyArgs, notifying := notifyForm(words)
+	privateNotification := notifying && notificationFromStdin(notifyArgs)
+	if privateNotification {
+		_, tvs := config.TVs(s)
+		name := strings.TrimPrefix(b.explicitTV, "=")
+		if name == "" || tvs[name] == nil {
+			fmt.Fprintln(b.stderr, "beam: notify --stdin needs an explicit, exact TV name (-t NAME)")
+			return 2
+		}
+	}
 	tv, err := config.ResolveTV(b.wantTV, s)
 	if err != nil {
 		// A TV that isn't there (a LookupError, its only error): the bash beam says so before
@@ -549,23 +576,19 @@ func (b *beam) run(ctx context.Context, args []string) int {
 		}
 		return 2
 	}
+	if privateNotification && tv == nil && b.wantTV != "" {
+		fmt.Fprintln(b.stderr, "beam: no configured TV matches the notification target")
+		return 2
+	}
 	if b.inScene {
 		b.wantTV = b.sceneTV
-	}
-	// With no -s and none in the environment, the bash beam's resolution sees the speaker
-	// the config (or the learned file) names, as it has sourced them by then
-	wantSp := b.wantSp
-	if wantSp == "" {
-		wantSp = s.Value("BEAM_SPEAKER")
-	}
-	if wantSp == "" {
-		wantSp = s.Value("BEAM_SONOS")
 	}
 	kind := ""
 	if tv != nil {
 		kind = tv.Value("kind")
 	}
-	spk, err := config.ResolveSpeaker(wantSp, tv, s, false)
+	wantSp := planning.SpeakerWant(b.wantSp, s)
+	spk, _, err := planning.SpeakerChoice(wantSp, tv, s)
 	if err != nil {
 		// A speaker that isn't there: the bash beam says so before any command (tvcommon
 		// env), whatever the command and the TV
@@ -579,27 +602,20 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	}
 	audioCommand := o == opVol || o == opMute || o == opUnmute
 	standaloneSpeaker := false
-	// A speaker-only home has an audio output even without a TV link. Choose
-	// the same first speaker for unqualified status/volume/mute as the panel.
-	// An explicit LGTV_HOST still selects a TV, even without a saved TV table.
-	if tv == nil && b.wantTV == "" && s.Value("BEAM_TV") == "" && spk == nil && wantSp == "" && !toolCmd &&
-		(o == opStatusJSON || audioCommand) {
-		host := os.Getenv("LGTV_HOST")
-		if value, ok := snapshot.Environment.Get("LGTV_HOST"); ok {
-			host = value
-		}
-		if host == "" {
-			names, all := config.Speakers(s)
-			if len(names) > 0 {
-				spk = all[names[0]]
-				standaloneSpeaker = true
-			}
+	if !toolCmd && (o == opStatusJSON || audioCommand) {
+		if speaker := planning.StandaloneSpeaker(snapshot, b.wantTV, wantSp, tv, spk); speaker != nil {
+			spk = speaker
+			standaloneSpeaker = true
 		}
 	}
 	if !tvKinds[kind] { // a kind there isn't: said before any command, a scene's too
 		fmt.Fprintf(b.stderr, "beam: TV '%s' has an unknown kind '%s' (lg, samsung, androidtv, chromecast, dlna or cec)\n",
 			tv.Value("name"), kind)
 		return 1
+	}
+	if notifying && kind != "" && kind != "lg" {
+		fmt.Fprintf(b.stderr, "beam: the %s (%s) can't show a message\n", tv.Value("name"), kind)
+		return 2
 	}
 	if tvHelpRequested(words) {
 		fmt.Fprintln(b.stdout, strings.TrimSuffix(tvHelpForKind(kind), "\n"))
@@ -653,7 +669,7 @@ func (b *beam) run(ctx context.Context, args []string) int {
 		b.logErr = "selected speaker has no address"
 		return b.die(fmt.Sprintf("speaker '%s' has no address; set host in its [speaker.%s] table", name, name))
 	}
-	if o == opSonos || hasSpeaker && audioCommand {
+	if speakerOperation(o, hasSpeaker) {
 		b.exportSnapshot(snapshot.Environment, tv)
 		if o == opSonos {
 			return b.sonos(ctx, rest, spk)
@@ -718,6 +734,9 @@ func (b *beam) run(ctx context.Context, args []string) int {
 		tvName = tv.Value("name")
 	}
 	c := &command{beam: b, drv: drv, tv: tvName, kind: kind, spk: spk}
+	if o == opTestScreen {
+		return c.testScreen(ctx, rest, tv)
+	}
 	return c.dispatch(ctx, o, rest, tv, verb, toolVerb)
 }
 
@@ -847,7 +866,7 @@ func (c *command) do(ctx context.Context, o op, rest []string, tv *config.Dict) 
 	case opStatus:
 		return c.status(ctx)
 	case opStatusJSON:
-		return c.statusJSON(ctx, tv)
+		return c.statusJSON(ctx, tv, slices.Contains(rest, "--target"))
 	case opToolStatus:
 		if _, ok := c.tvStatus(ctx, c.stdout, c.stderr); !ok {
 			return 1
@@ -883,7 +902,7 @@ func (c *command) do(ctx context.Context, o op, rest []string, tv *config.Dict) 
 	case opUnmute:
 		return c.mute(ctx, false)
 	case opPipe:
-		return c.pipe(ctx)
+		return c.pipe(ctx, rest)
 	case opRemote:
 		return c.remote(ctx)
 	case opApp:

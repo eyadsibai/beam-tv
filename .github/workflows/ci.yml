@@ -92,7 +92,7 @@ jobs:
           curl -fsSL --retry 3 -o "$archive" https://github.com/koalaman/shellcheck/releases/download/v0.11.0/shellcheck-v0.11.0.linux.x86_64.tar.xz
           printf '%s  %s\n' 8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198 "$archive" | sha256sum -c -
           tar -xJf "$archive" -C "$RUNNER_TEMP" shellcheck-v0.11.0/shellcheck
-          "$RUNNER_TEMP/shellcheck-v0.11.0/shellcheck" scripts/tv-emulator tests/e2e/run scripts/distro-check install.sh packaging/aur/install-files.sh packaging/aur/check-files.sh .local/share/bash-completion/completions/beam tests/own-network.sh .github/ci-plan.sh .github/apt-install.sh .github/linux-check.sh
+          "$RUNNER_TEMP/shellcheck-v0.11.0/shellcheck" scripts/tv-emulator tests/e2e/run scripts/distro-check install.sh packaging/aur/install-files.sh packaging/aur/check-files.sh .local/share/bash-completion/completions/beam tests/own-network.sh .github/ci-plan.sh .github/apt-install.sh .github/apt-media-cache-key.sh .github/linux-check.sh
 
       # Quickshell's modules aren't available here, so qmllint can't resolve types;
       # qmlformat still parses every file and fails on syntax errors.
@@ -224,16 +224,25 @@ jobs:
             .github/apt-install.sh --no-install-recommends dbus-daemon
           fi
 
+      - uses: ./.github/actions/apt-media-cache
+        id: media-archives
       - name: FFmpeg, ffprobe and yt-dlp
+        timeout-minutes: 12
+        env:
+          APT_ARCHIVE_CACHE: ${{ steps.media-archives.outputs.path }}
         run: |
+          packages=()
           if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
-            .github/apt-install.sh --no-install-recommends ffmpeg
+            packages+=(ffmpeg)
+          fi
+          if ! command -v yt-dlp >/dev/null; then
+            packages+=(yt-dlp)
+          fi
+          if ((${#packages[@]})); then
+            .github/apt-install.sh --no-install-recommends "${packages[@]}"
           fi
           command -v ffmpeg >/dev/null
           command -v ffprobe >/dev/null
-          if ! command -v yt-dlp >/dev/null; then
-            .github/apt-install.sh --no-install-recommends yt-dlp
-          fi
           command -v yt-dlp >/dev/null
 
       - name: Shells for completion contracts
@@ -330,9 +339,17 @@ jobs:
           cache: false
 
       # ffmpeg makes the clip that's cast, yt-dlp reads the link; unprivileged namespaces for tests/e2e/run
+      - uses: ./.github/actions/apt-media-cache
+        id: media-archives
       - name: ffmpeg, yt-dlp and user namespaces
+        timeout-minutes: 12
+        env:
+          APT_ARCHIVE_CACHE: ${{ steps.media-archives.outputs.path }}
         run: |
           .github/apt-install.sh --no-install-recommends ffmpeg yt-dlp
+          command -v ffmpeg >/dev/null
+          command -v ffprobe >/dev/null
+          command -v yt-dlp >/dev/null
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
       - name: End-to-end tests against the simulator
@@ -372,16 +389,25 @@ jobs:
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           sudo sysctl -w net.ipv4.ip_local_reserved_ports=47984,47989,47990,48010
       # The link rules and real-media contracts require FFmpeg, ffprobe and yt-dlp in strict runs.
+      - uses: ./.github/actions/apt-media-cache
+        id: media-archives
       - name: ffmpeg and yt-dlp
+        timeout-minutes: 12
+        env:
+          APT_ARCHIVE_CACHE: ${{ steps.media-archives.outputs.path }}
         run: |
+          packages=()
           if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
-            .github/apt-install.sh --no-install-recommends ffmpeg
+            packages+=(ffmpeg)
+          fi
+          if ! command -v yt-dlp >/dev/null; then
+            packages+=(yt-dlp)
+          fi
+          if ((${#packages[@]})); then
+            .github/apt-install.sh --no-install-recommends "${packages[@]}"
           fi
           command -v ffmpeg >/dev/null
           command -v ffprobe >/dev/null
-          if ! command -v yt-dlp >/dev/null; then
-            .github/apt-install.sh --no-install-recommends yt-dlp
-          fi
           command -v yt-dlp >/dev/null
       # The media keys' tests (internal/mpris, internal/shared/dbus, internal/contract/mpris)
       # give each test a session bus of its own
@@ -460,16 +486,25 @@ jobs:
           if ! command -v dbus-daemon >/dev/null; then
             .github/apt-install.sh --no-install-recommends dbus-daemon
           fi
+      - uses: ./.github/actions/apt-media-cache
+        id: media-archives
       - name: FFmpeg, ffprobe and yt-dlp
+        timeout-minutes: 12
+        env:
+          APT_ARCHIVE_CACHE: ${{ steps.media-archives.outputs.path }}
         run: |
+          packages=()
           if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
-            .github/apt-install.sh --no-install-recommends ffmpeg
+            packages+=(ffmpeg)
+          fi
+          if ! command -v yt-dlp >/dev/null; then
+            packages+=(yt-dlp)
+          fi
+          if ((${#packages[@]})); then
+            .github/apt-install.sh --no-install-recommends "${packages[@]}"
           fi
           command -v ffmpeg >/dev/null
           command -v ffprobe >/dev/null
-          if ! command -v yt-dlp >/dev/null; then
-            .github/apt-install.sh --no-install-recommends yt-dlp
-          fi
           command -v yt-dlp >/dev/null
 
       - name: Shells for completion contracts
@@ -501,7 +536,12 @@ jobs:
         with:
           go-version: '1.27.5'
           cache: false
+      - uses: ./.github/actions/apt-media-cache
+        id: media-archives
       - name: Prepare sealed native contract tools
+        timeout-minutes: 12
+        env:
+          APT_ARCHIVE_CACHE: ${{ steps.media-archives.outputs.path }}
         run: |
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           sudo sysctl -w net.ipv4.ip_local_reserved_ports=47984,47989,47990,48010
@@ -751,7 +791,7 @@ jobs:
           go test -race -count=1 -v ./internal/ci -run '^(TestCIPlanClassification|TestCIWorkflow(SchedulingPolicy|RequiredGateVerdicts|PlanStepOnMergeCommit)|TestCIExternalWorkflowsWaitForReady|TestFrozenProtocolFixtureCorpus|TestFrozenOracleCorpusRejectsMissingChangedExtraAndLinkedFiles|TestFrozenProtocolOracleScheduled|TestSwiftStdinScannerSeesArguments|TestQMLStdinScannerSeesArrayArguments|TestPluginKeepsPastedValuesOffArgv|TestMacAppKeepsPastedValuesOffArgv|TestPluginStdinJobRefusesLineBreaksAndCleansUp)$'
 
       - name: Native package and link policy tests
-        if: strategy.job-index == 2
+        if: strategy.job-index == 1
         working-directory: core
         env:
           BEAM_NO_DISCOVERY: "1"

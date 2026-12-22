@@ -17,6 +17,7 @@ import (
 
 	"github.com/eyadsibai/beam-tv/core/internal/contract"
 	"github.com/eyadsibai/beam-tv/core/internal/doctor"
+	"github.com/eyadsibai/beam-tv/core/internal/sim/lg"
 )
 
 const (
@@ -355,14 +356,17 @@ host = 'HERE'
 	host := h.here
 	rows := readDoctorReport(t, h.Home)
 	for _, tv := range []string{"living", "bedroom"} {
-		checkDoctor(t, rows, "tv "+tv, "paired", doctor.Fail, "no pairing key", "beam setup   (pairs it; accept the prompt on the TV)")
+		checkDoctor(t, rows, "tv "+tv, "paired", doctor.Fail, "no pairing key saved on this computer", "with the TV on, confirm its address, then: beam -t "+tv+" pair   (accept the prompt on the TV)")
 	}
-	checkDoctor(t, rows, "tv living", "answers", doctor.Warn, host+" doesn't answer: off, asleep or a new address",
-		"beam -t living tv on   (wakes it); if it's on, beam setup finds its new address")
-	checkDoctor(t, rows, "tv bedroom", "answers", doctor.Fail, host+" doesn't answer, and with no MAC address Beam can't wake it",
-		"turn the TV on, then: beam setup   (saves its address and MAC)")
-	checkDoctor(t, rows, "tv cast", "answers", doctor.Warn, host+" doesn't answer: its TV is off, or it has a new address",
-		"turn its TV on; if it is, beam setup finds its new address")
+	// Nothing listens at these loopback ports. A TCP refusal is not proof
+	// that the TV is off, or that the address is still the right one.
+	refused := host + ": TCP connection refused; a control service or firewall may be rejecting it"
+	checkDoctor(t, rows, "tv living", "answers", doctor.Warn, refused,
+		"if it's asleep, beam -t living tv on; if it's on, check its network and address; beam setup if it changed")
+	checkDoctor(t, rows, "tv bedroom", "answers", doctor.Fail, refused+"; no MAC address saved, so Beam can't wake it",
+		"turn the TV on; check its network and current address, then beam setup")
+	checkDoctor(t, rows, "tv cast", "answers", doctor.Warn, refused,
+		"turn its TV on; check the TV's network and current address; beam setup if it changed")
 	checkDoctor(t, rows, "speaker arc", "answers", doctor.Fail, host+" doesn't answer", "check it's on this network; beam setup finds a new address")
 	noDoctorCheck(t, rows, "tv bedroom", "can be woken")
 	noDoctorCheck(t, rows, "tv cast", "paired")
@@ -388,22 +392,52 @@ api_port = %d
 	}
 	rows := readDoctorReport(t, h.Home)
 	for _, tv := range []string{"living", "bed"} {
-		checkDoctor(t, rows, "tv "+tv, "paired", doctor.OK, "", "")
+		checkDoctor(t, rows, "tv "+tv, "paired", doctor.OK, "local pairing key file present; TV acceptance not checked; if the TV refuses it, confirm its address, then: beam -t "+tv+" pair", "")
 	}
 	group := doctorGroup(rows, "tv droid")
 	i := slices.IndexFunc(group, func(c doctor.Check) bool { return c.Title == "paired" })
 	if i < 0 || group[i].Status != doctor.Fail {
 		t.Errorf("expected missing half of Android pairing: %+v", group)
 	}
-	checkDoctor(t, rows, "tv droid", "answers", doctor.OK, h.here, "")
+	checkDoctor(t, rows, "tv droid", "answers", doctor.OK, h.here+" accepts a TCP connection; device identity not checked", "")
 	checkDoctor(t, rows, "tv droid", "can be woken", doctor.Warn, "no MAC address saved, so `beam tv on` can't wake it from standby", "run beam setup while the TV is on")
 	noDoctorCheck(t, rows, "config", "droid")
 	h.File("config/beam/keys/androidtv-key.pem", "k\n", 0o600)
-	checkDoctor(t, readDoctorReport(t, h.Home), "tv droid", "paired", doctor.OK, "", "")
+	checkDoctor(t, readDoctorReport(t, h.Home), "tv droid", "paired", doctor.OK, "local pairing key file present; TV acceptance not checked; if the TV refuses it, confirm its address, then: beam -t droid pair", "")
 	h.config("[tv.droid]\nkind = 'androidtv'\nhost = 'HERE'\n")
 	must(t, os.MkdirAll(h.Path("state/beam"), 0o700))
 	h.File("state/beam/learned", "BEAM_TV_droid='androidtv "+h.here+" api_port=x'\n", 0o600)
 	checkDoctor(t, readDoctorReport(t, h.Home), "tv droid", "answers", doctor.Skip, "its api_port field isn't a port number (see config)", "")
+}
+
+func TestDoctor_StaleLGKeyDoesNotPromptOrPretendToBePaired(t *testing.T) {
+	t.Parallel()
+	h := doctorHome(t, `[tv.den]
+kind = 'lg'
+host = 'HERE'
+mac = 'aa:bb:cc:dd:ee:ff'
+`)
+	sim := contract.NewSim(t, func() (contract.Simulator, error) {
+		return lg.Start(lg.Options{Host: h.here, Pairing: "deny"})
+	})
+	// This key exists locally, but the simulator does not know it. Doctor's
+	// connection probe must not send a registration or cause a prompt.
+	key := "config/beam/keys/den.lg-client-key"
+	h.File(key, "stale-key\n", 0o600)
+	var before, after lg.State
+	sim.State(&before)
+	rows := readDoctorReport(t, h.Home)
+	checkDoctor(t, rows, "tv den", "answers", doctor.OK, h.here+" accepts a TCP connection; device identity not checked", "")
+	checkDoctor(t, rows, "tv den", "paired", doctor.OK, "local pairing key file present; TV acceptance not checked; if the TV refuses it, confirm its address, then: beam -t den pair", "")
+	sim.State(&after)
+	if after.Registrations != before.Registrations || after.Prompts != before.Prompts || after.Paired != before.Paired || after.Power != before.Power || after.App != before.App {
+		t.Error("doctor registered, prompted, or changed the simulator")
+	}
+	data, err := os.ReadFile(h.Path(key))
+	must(t, err)
+	if string(data) != "stale-key\n" {
+		t.Error("doctor changed the saved pairing key")
+	}
 }
 
 func TestDoctor_CastServiceAndFirewall(t *testing.T) {

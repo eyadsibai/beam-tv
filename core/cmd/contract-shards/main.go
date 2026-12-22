@@ -61,11 +61,25 @@ var seconds = map[string]int{
 	"websend":        1,
 }
 
-// The workflow gives job indices 1 and 2 extra work outside the contract
-// invocation. In the same native run, source harness/install/Shell took 39s
-// and the DASH-capable FFmpeg setup and caster race tests took 247s. Start
-// with these rounded costs so balancing contracts also balances the jobs.
-var extraJobSeconds = [shardCount]int{0, 40, 250}
+// Additional job-specific steps measured in the same native run 50873060794.
+// Keep their names and runner indices aligned with ci.yml (the workflow test
+// checks both, including any newly conditional step).
+var extraSteps = map[string]struct{ index, seconds int }{
+	"Source-built contract harness installs the program and aliases": {1, 8},
+	"DASH-capable FFmpeg for the caster's Go tests":                  {2, 88},
+	"The caster's Go tests":                                          {2, 159},
+	"macOS app's Shell against real commands":                        {1, 15},
+	"beam runs":                 {1, 1},
+	"Install script round-trip": {1, 16},
+}
+
+func jobSeconds() [shardCount]int {
+	var totals [shardCount]int
+	for _, cost := range extraSteps {
+		totals[cost.index] += cost.seconds
+	}
+	return totals
+}
 
 func weight(pkg string) int {
 	name := "."
@@ -115,7 +129,7 @@ func plan(packages []string) ([][]string, error) {
 		return strings.Compare(a, b)
 	})
 	result := make([][]string, shardCount)
-	loads := extraJobSeconds
+	loads := jobSeconds()
 	for i, pkg := range ordered {
 		// Seed every job even for a tiny package set; an empty go test
 		// invocation would test the planner instead of a contract package.

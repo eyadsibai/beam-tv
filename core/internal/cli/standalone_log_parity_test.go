@@ -80,7 +80,8 @@ func logCLIStub(t *testing.T, dir, name, script string) {
 }
 
 func TestStandaloneStatusToleratesUnreachableDevicesWithoutErrorLog(t *testing.T) {
-	home := sandbox(t, "[tv.living]\nspeaker = 'den'\nkind = 'lg'\nhost = '127.0.0.9'\n[speaker.den]\nport = 9\nkind = 'heos'\nhost = '127.0.0.1'\n")
+	refuseLocalPorts(t, "::1", 3001)
+	home := sandbox(t, "[tv.living]\nspeaker = 'den'\nkind = 'lg'\nhost = '::1'\n[speaker.den]\nport = 9\nkind = 'heos'\nhost = '127.0.0.1'\n")
 	t.Setenv("BEAM_LOG_DEBUG", "1")
 	t.Setenv("BEAM_ERRFILE", "")
 	bin := t.TempDir()
@@ -125,12 +126,13 @@ func TestStandaloneStatusToleratesUnreachableDevicesWithoutErrorLog(t *testing.T
 }
 
 func TestStandaloneTVLogsNeverNamePrivateInputs(t *testing.T) {
-	home := sandbox(t, "[tv.living]\nkind = 'lg'\nhost = '127.0.0.9'\n")
+	refuseLocalPorts(t, "127.0.0.1", 3001)
+	home := sandbox(t, "[tv.living]\nkind = 'lg'\nhost = '127.0.0.1'\n")
 	bin := t.TempDir()
 	t.Setenv("PATH", bin)
 	t.Setenv("HTTP_PROXY", "http://127.0.0.1:9")
 	t.Setenv("HTTPS_PROXY", "http://127.0.0.1:9")
-	t.Setenv("NO_PROXY", "127.0.0.9")
+	t.Setenv("NO_PROXY", "127.0.0.1")
 	t.Setenv("YTDLP_SEEN", filepath.Join(home, "searched"))
 	logCLIStub(t, bin, "yt-dlp", "printf '.\\n' >> \"$YTDLP_SEEN\"; IFS= read -r query; printf 'ERROR: %s\\n' \"$query\" >&2; exit 1")
 	const secret = "s3cretT0ken"

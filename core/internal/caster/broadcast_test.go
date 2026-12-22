@@ -173,6 +173,17 @@ func newWall(t *testing.T, tvs ...string) (*wall, *py.Object) {
 // go on: time goes by for all of them.
 func (w *wall) pass(d time.Duration) { w.put(func() { w.at = w.at.Add(d) }) }
 
+// goesTo has a second go by and these TVs' clocks come to there, at once: a look between the two
+// would see a clock move a second early.
+func (w *wall) goesTo(at float64, names ...string) {
+	w.put(func() {
+		for _, name := range names {
+			w.tvs[name].at = at
+		}
+		w.at = w.at.Add(time.Second)
+	})
+}
+
 // place is where a TV is, as clients are told.
 func (w *wall) place(name string) int { at, _ := w.row(name).Get("position").(int); return at }
 
@@ -1235,19 +1246,52 @@ func TestOneConversionForSeveralTVs(t *testing.T) {
 	}
 }
 
+// A slow TV can drain the first part then stop taking data while the
+// producer is still running. This models the reader being descheduled.
+type pausedSharedReader struct {
+	n      int
+	resume <-chan struct{}
+}
+
+func (w *pausedSharedReader) Write(p []byte) (int, error) {
+	if w.n >= 3000000 {
+		<-w.resume
+	}
+	w.n += len(p)
+	return len(p), nil
+}
+
 // Its start goes once every TV has it and some time has passed, and ones that come then are told.
 func TestTheStartOfASharedConversion(t *testing.T) {
-	go1 := filepath.Join(t.TempDir(), "go")
-	s, _ := sharingOf(t, "head -c 3000000 /dev/zero; while [ ! -e '"+go1+"' ]; do sleep 0.01; done; head -c 7000000 /dev/zero", "a", "::ffff:b,b")
+	dir := t.TempDir()
+	go1, go2 := filepath.Join(dir, "go1"), filepath.Join(dir, "go2")
+	s, _ := sharingOf(t, "head -c 3000000 /dev/zero; while [ ! -e '"+go1+"' ]; do sleep 0.01; done; head -c 5000000 /dev/zero; while [ ! -e '"+go2+"' ]; do sleep 0.01; done; head -c 2000000 /dev/zero", "a", "::ffff:b,b")
 	s.join = 0
-	a := taking(s, "a")
+	resume := make(chan struct{})
+	resumeReader := sync.OnceFunc(func() { close(resume) })
+	defer resumeReader()
+	w := &pausedSharedReader{resume: resume}
+	a := make(chan int, 1)
+	r := s.attach("a", func() {})
+	go func() { s.read(context.Background(), r, w); a <- w.n }()
 	soon(t, "the first part", func() bool {
 		return s.is(func() bool { return len(s.readers) == 1 && s.readers[0].pos == 3000000 })
 	})
-	if s.base != 0 {
+	if s.is(func() bool { return s.base != 0 }) {
 		t.Error("the start went at once")
 	}
-	os.WriteFile(go1, nil, 0o600)
+	if err := os.WriteFile(go1, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// No trimming occurs until a producer write after the reader has
+	// advanced by sharedStep. Hold the producer at this real checkpoint
+	// even on a busy machine where it outruns the reader.
+	soon(t, "producer reaches the second part", func() bool { return s.is(func() bool { return s.base+len(s.buf) == 8000000 }) })
+	resumeReader()
+	soon(t, "reader has crossed the retained step", func() bool { return s.is(func() bool { return r.pos == 8000000 }) })
+	if err := os.WriteFile(go2, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if n := <-a; n != 10000000 {
 		t.Error(n)
 	}
@@ -1678,6 +1722,225 @@ func TestABroadcastLGsStandGoesOnThroughAnUnknownPosition(t *testing.T) {
 	if got := w.place("a"); got != 8 {
 		t.Errorf("a look that didn't say where it was ended its stand: at %d, want 8", got)
 	}
+}
+
+// A broadcast LG's clock standing mid-play, as it says LG_TRANSITIONING, counts on from its last
+// moving look up to runOn, as the queue's player does; another TV's goes by its clock (#664).
+func TestABroadcastLGsClockStandingMidPlayRunsOn(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		then  float64 // where its clock says it is after 5 s at 0:10
+		holds bool    // status holds at 15 until the TV's clock comes on to it
+	}{
+		{"its clock catches up", 15, false},
+		{"its clock comes back behind", 11, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w, to := newWall(t, "a lg", "b dlna")
+			w.tvs["a"].stays, w.tvs["b"].stays = true, true
+			w.tvs["a"].say.state, w.tvs["b"].say.state = "STOPPED", "STOPPED"
+			w.do("play", to, w.film("a.mp4"))
+			w.states("a starting", "b starting")
+			w.put(func() { w.tvs["a"].say.state, w.tvs["b"].say.state = "PLAYING", "PLAYING" })
+			for s := 1; s <= 10; s++ { // both play, their clocks moving, past the load's grace
+				w.goesTo(float64(s), "a", "b")
+				w.lookedAt("a", "b")
+			}
+			w.states("a playing", "b playing")
+			if a := w.place("a"); a != 10 {
+				t.Fatalf("the LG playing at 10: status at %d", a)
+			}
+			last := 10
+			step := func(when string, want int) {
+				t.Helper()
+				got := w.place("a")
+				if text(w.row("a").Get("state")) != "playing" || got != want {
+					t.Errorf("%s: the LG %s at %d, want %d", when, text(w.row("a").Get("state")), got, want)
+				}
+				if got < last-1 {
+					t.Errorf("%s: status went back from %d to %d", when, last, got)
+				}
+				last = got
+			}
+			w.put(func() { w.tvs["a"].say.state = "LG_TRANSITIONING" })
+			// before the wall's clock moves: a look still bringing PLAYING at 10 would otherwise
+			// land a second on, and the run-on count from there
+			w.lookedAt("a")
+			for i := 1; i <= 5; i++ {
+				w.put(func() { w.tvs["b"].at = float64(10 + i) })
+				w.pass(time.Second)
+				w.lookedAt("a", "b")
+				step(fmt.Sprintf("%d s into LG_TRANSITIONING at 0:10", i), 10+i)
+				if b := w.place("b"); b != 10+i {
+					t.Errorf("the other TV at %d, want %d", b, 10+i)
+				}
+			}
+			w.put(func() { w.tvs["a"].say.state, w.tvs["a"].at = "PLAYING", tc.then })
+			w.pass(time.Second)
+			w.lookedAt("a")
+			if !tc.holds {
+				step("its clock moves again", int(tc.then))
+				return
+			}
+			step("its clock comes back behind", 15)
+			for at := tc.then + 1; at <= 17; at++ {
+				w.put(func() { w.tvs["a"].at = at })
+				w.pass(time.Second)
+				w.lookedAt("a")
+				want := 15
+				if at >= 14 {
+					want = int(at)
+				}
+				step(fmt.Sprintf("the TV at %g", at), want)
+			}
+		})
+	}
+}
+
+// wallMid has a broadcast play on an LG, and on a DLNA TV beside it, their clocks moving to 0:10.
+func wallMid(t *testing.T) *wall {
+	t.Helper()
+	w, to := newWall(t, "a lg", "b dlna")
+	w.tvs["a"].stays, w.tvs["b"].stays = true, true
+	w.tvs["a"].say.state, w.tvs["b"].say.state = "STOPPED", "STOPPED"
+	w.do("play", to, w.film("a.mp4"))
+	w.states("a starting", "b starting")
+	w.put(func() { w.tvs["a"].say.state, w.tvs["b"].say.state = "PLAYING", "PLAYING" })
+	for s := 1; s <= 10; s++ {
+		w.goesTo(float64(s), "a", "b")
+		w.lookedAt("a", "b")
+	}
+	w.states("a playing", "b playing")
+	w.lgAt("playing at 0:10", 10)
+	return w
+}
+
+// lgAt is whether the LG is where it should be, as clients are told.
+func (w *wall) lgAt(when string, want int) {
+	w.t.Helper()
+	if got := w.place("a"); got != want {
+		w.t.Errorf("%s: the LG at %d, want %d", when, got, want)
+	}
+}
+
+// stands has the LG say this, its clock standing, and then so many seconds go by.
+func (w *wall) stands(state string, seconds int) {
+	w.t.Helper()
+	w.put(func() { w.tvs["a"].say.state = state })
+	w.lookedAt("a") // before the wall's clock moves: a look on its way still brings what it said
+	for range seconds {
+		w.pass(time.Second)
+		w.lookedAt("a")
+	}
+}
+
+// A broadcast LG's run-on counts from the look its clock last moved at, not from a later look
+// that said PLAYING at the same second. One whose clock stood longer than runOn had stopped, and
+// doesn't run on (#664).
+func TestABroadcastLGsRunOnCountsFromItsClocksLastMove(t *testing.T) {
+	for _, tc := range []struct{ playing, want int }{{1, 12}, {6, 10}} {
+		t.Run(fmt.Sprintf("PLAYING at 0:10 for %d s more", tc.playing), func(t *testing.T) {
+			w := wallMid(t)
+			w.stands("PLAYING", tc.playing)
+			w.lgAt("PLAYING, its clock standing", 10)
+			w.stands("LG_TRANSITIONING", 1)
+			w.lgAt("1 s into LG_TRANSITIONING", tc.want)
+		})
+	}
+}
+
+// While status holds where an LG's run-on came to, its clock behind, that's where it is for a
+// resync and a seek by so much too (#664).
+func TestABroadcastLGsHoldIsWhereCommandsGoFrom(t *testing.T) {
+	for _, tc := range []struct {
+		cmd  []string
+		want string
+	}{{[]string{"resync"}, "seek 15"}, {[]string{"seek", "+10"}, "seek 25"}} {
+		t.Run(tc.cmd[0], func(t *testing.T) {
+			w := wallMid(t)
+			w.stands("LG_TRANSITIONING", 5)
+			w.stands("PLAYING", 2)
+			w.lgAt("its clock came back behind", 15)
+			w.put(func() { w.tvs["b"].told = nil })
+			w.do(tc.cmd[0], nil, tc.cmd[1:]...)
+			w.until("b's seek", func() (done bool) {
+				w.put(func() { done = len(w.tvs["b"].told) > 0 })
+				return done
+			})
+			w.told("b", tc.want)
+		})
+	}
+}
+
+// Paused as an LG's run-on counts, or as status holds where that came to, a broadcast stays
+// there, though the TV's clock is behind; resumed, it holds on until the TV's clock comes on to
+// it (#664).
+func TestABroadcastLGPausedMidPlayStaysWhereItWas(t *testing.T) {
+	for _, tc := range []string{"as it counts", "as it holds", "its own remote", "its own remote, not saying where"} {
+		t.Run(tc, func(t *testing.T) {
+			w := wallMid(t)
+			w.stands("LG_TRANSITIONING", 4)
+			w.lgAt("4 s into LG_TRANSITIONING", 14)
+			switch tc {
+			case "as it holds":
+				w.stands("PLAYING", 1) // seen before the second goes by
+				w.lgAt("its clock came back behind", 14)
+				w.do("pause", nil)
+			case "as it counts":
+				w.do("pause", nil)
+			default:
+				w.put(func() { w.tvs["a"].unknown = tc != "its own remote" })
+				w.stands("PAUSED_PLAYBACK", 0)
+			}
+			w.states("a paused")
+			const want = 14
+			w.lgAt("paused", want)
+			w.put(func() { w.tvs["a"].unknown = false })
+			w.pass(graceSeek + time.Second)
+			w.lookedAt("a")
+			w.lgAt("paused, the TV at 0:10", want)
+			w.do("pause", nil) // from beam too, for a resume to go on from
+			w.lookedAt("a")
+			w.do("resume", nil)
+			w.states("a playing")
+			w.lgAt("resumed", want)
+			w.pass(graceSeek + time.Second)
+			w.lookedAt("a")
+			w.lgAt("resumed, the TV at 0:10", want)
+			w.goesTo(float64(want-1), "a")
+			w.lookedAt("a")
+			w.lgAt("the TV has come on to it", want-1)
+		})
+	}
+}
+
+// A seek ends a broadcast LG's run-on: its clock there hasn't been seen to move yet (#664).
+func TestASeekEndsABroadcastLGsRunOn(t *testing.T) {
+	w := wallMid(t)
+	w.stands("LG_TRANSITIONING", 2)
+	w.do("seek", nil, "100")
+	w.until("the seek", func() bool { return w.place("a") == 100 })
+	w.pass(graceSeek)
+	w.stands("LG_TRANSITIONING", 3)
+	w.lgAt("loading at the target", 100)
+}
+
+// A look that doesn't say where an LG is doesn't end its run-on, nor take status back (#664).
+func TestABroadcastLGsRunOnGoesThroughAnUnknownPosition(t *testing.T) {
+	w := wallMid(t)
+	w.stands("LG_TRANSITIONING", 2)
+	w.put(func() { w.tvs["a"].unknown = true })
+	w.stands("LG_TRANSITIONING", 1)
+	w.lgAt("a look that didn't say where", 13)
+	w.stands("PLAYING", 1)
+	w.lgAt("another, PLAYING", 14)
+	w.stands("LG_TRANSITIONING", 0) // seen before it says where: a PLAYING at 0:10 would end the run-on
+	w.put(func() { w.tvs["a"].unknown = false })
+	w.stands("LG_TRANSITIONING", 1)
+	w.lgAt("it says where again", 15)
+	w.put(func() { w.tvs["a"].unknown = true })
+	w.stands("LG_TRANSITIONING", 3)
+	w.lgAt("past runOn", 15)
 }
 
 // wallSeeks has a broadcast play on an LG and another DLNA TV, their clocks running to 12 s, then

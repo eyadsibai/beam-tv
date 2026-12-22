@@ -176,6 +176,8 @@ func checkShell(t *testing.T, h *shellHome, c complete) {
 	subset(t, "beam help topics", c("beam help "), union(h.subs["beam"], words("all config help")))
 	matches(t, c, "beam help conf", "config")
 	matches(t, c, "beam -t office help confi", "config")
+	matches(t, c, "beam help test-sc", "test-screen")
+	matches(t, c, "beam test-screen --panel", "--panel-care")
 	matches(t, c, "beam settings ", "migrate")
 	matches(t, c, "beam settings migrate --", "--print")
 	exact(t, "beam -t", c("beam -t "), tvs)
@@ -216,6 +218,8 @@ func checkShell(t *testing.T, h *shellHome, c complete) {
 	subset(t, "beam -t desk tv key", c("beam -t desk tv key "), words("PLAYPAUSE GUIDE"))
 	matches(t, c, cec+" find --", "--json")
 	matches(t, c, "beam adapters --", "--json")
+	matches(t, c, "beam expl", "explain")
+	matches(t, c, "beam explain --", "--json")
 	matches(t, c, samsung+" find --", "")
 	subset(t, samsung+" key", c(samsung+" key "), words("SOURCE RETURN CHUP"))
 	matches(t, c, samsung+" vol ", "up down")
@@ -226,7 +230,8 @@ func checkShell(t *testing.T, h *shellHome, c complete) {
 	noneOf(t, "beam cast", c("beam cast "), castInternal)
 	line := "beam cast " + h.Path("videos/mo")
 	subset(t, line, fileNames(c(line)), words("movie.mkv"))
-	matches(t, c, "beam cast --", castOptions)
+	matches(t, c, "beam cast --", castOptions+" --plan")
+	matches(t, c, "beam cast --plan --", castOptions+" --json")
 	matches(t, c, "beam cast play --", castOptions)
 	matches(t, c, "beam -t box cast status --", "--json")
 
@@ -250,6 +255,9 @@ func checkShell(t *testing.T, h *shellHome, c complete) {
 	for _, line := range []string{lg + " youtube --", android + " open --", android + " ytsearch --", samsung + " youtube --", "beam tv youtube --", "beam youtube --"} {
 		matches(t, c, line, "--stdin")
 	}
+	matches(t, c, "beam -t living_room notify --", "--stdin")
+	matches(t, c, "beam -t living_room tv notify --", "--stdin")
+	matches(t, c, "beam -t samsung notify --", "")
 	matches(t, c, lg+" ytsearch --", "--stdin --on-tv")
 	matches(t, c, "beam youtube search --", "--stdin --on-tv")
 	matches(t, c, "beam youtube ", "search")

@@ -20,6 +20,8 @@ HDMI-CEC), speakers and casting.
                               plugged into is controlled through
   beam status [--json]        TV power/app/volume + speaker volume (--json: for the bar widget)
   beam doctor [--json]        check the whole setup and say what to fix (changes nothing)
+  beam explain [--json] <command...>
+                              show the intended target and capability without running the command
   beam logs [-f] [-n N] [--component NAME] [--level LEVEL]
                               what Beam did and why it failed, from the bar, the remotes, the
                               Mac app and AI apps too (~/.local/state/beam/beam.log)
@@ -52,6 +54,8 @@ HDMI-CEC), speakers and casting.
   beam key --hold <duration> <key>
                               hold one key on a supported TV (for example: --hold 1s RIGHT)
   beam notify <message>       show a message on the TV (LG)
+                              -t <tv> notify --stdin reads one line (up to 160 characters)
+                              the TV must be paired; a known off screen is refused
   beam open <url>             open a link in the TV's web browser (--stdin: the link on stdin)
   beam type [--enter] <text>  type into the TV's on-screen keyboard (a search box, say);
                               --enter presses Enter after; --stdin takes the text from stdin
@@ -64,6 +68,9 @@ HDMI-CEC), speakers and casting.
                               ~/Pictures/tv-<time>.png; - writes a PNG to stdout)
   beam peek [secs]            watch the TV's screen in a window (mpv), a new frame every
                               secs (default 1); protected video (Netflix, live TV) is black
+  beam test-screen [--panel-care]
+                              show solid colours and a moving pattern for a visual screen check;
+                              next/prev/stop in the terminal; --panel-care opens LG settings
   beam pair                   pair with the TV again (accept the prompt on the TV)
   beam sonos <command>        Sonos control: volume [N], relative_volume N, mute [on|off],
                               playback; with soco-cli installed, any of its commands too
@@ -77,6 +84,8 @@ HDMI-CEC), speakers and casting.
   beam pipe                   one connection driven from stdin, for the bar widget: keys,
                               pointer and text in, what changes on the TV out as JSON lines
   beam cast <file|dir|url>... play videos on the TV, with subtitles, in a queue that resumes
+  beam cast --plan [--json] <file> [--to A,B | --all]
+                              preview media and target decisions offline
                               (--stdin: one a line on stdin, kept out of the process list)
   beam cast pause|resume|toggle|next|prev|jump <n>|restart|stop|status|quit|...
                               control what's being cast and its queue (all: beam cast --help)
@@ -138,7 +147,7 @@ Settings: ~/.config/beam/config.toml (TOML; `beam setup` writes the TV and speak
   [speaker.arc]
   kind = "sonos"
   host = "<ip>"
-  beam settings migrate [--print]  convert the former plain config (v0.11.0 only)
+  beam settings migrate [--print]  convert a plain config from before v0.11.0
 Pairing keys are in ~/.config/beam/keys/, readable only by you.
 
 Other settings (see the documentation for all fields and defaults):

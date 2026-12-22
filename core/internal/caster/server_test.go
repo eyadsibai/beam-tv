@@ -371,8 +371,6 @@ func look(t *testing.T, does bool) {
 
 // What another's look holds for a moment, bound and not listening: it isn't in the way.
 func TestAnotherLookAtEveryAddress(t *testing.T) {
-	was := lookAgainAfter
-	defer func() { lookAgainAfter = was }()
 	// Ask the kernel for a port on the wildcard socket itself. A port that
 	// was free on 127.0.0.1 can already be in use on another interface, or
 	// another test can take it between closing a listener and this bind.
@@ -395,22 +393,25 @@ func TestAnotherLookAtEveryAddress(t *testing.T) {
 		t.Fatal(err)
 	}
 	port := at.(*syscall.SockaddrInet4).Port
-	// Check that the chosen port is actually held before relinquishing it.
-	lookAgainAfter = 0
-	if err := heldOnEveryAddress("127.0.0.1", port); !errors.Is(err, syscall.EADDRINUSE) {
-		t.Fatalf("the other look wasn't in the way: %v", err)
+	// The first real probe must find the socket in the way. With it still
+	// held, the second bind must also fail, after exactly one retry wait.
+	waits := 0
+	if err := heldOnEveryAddressWithWait("127.0.0.1", port, func() { waits++ }); !errors.Is(err, syscall.EADDRINUSE) || waits != 1 {
+		t.Fatalf("the other look wasn't in the way: %v, waits: %d", err, waits)
 	}
-	lookAgainAfter = 500 * time.Millisecond // ten times what the other holds it for
-	closed := make(chan struct{})
-	go func() {
-		defer close(closed)
-		time.Sleep(50 * time.Millisecond)
+	// Release only at the actual retry boundary, with no scheduler race.
+	waits = 0
+	err = heldOnEveryAddressWithWait("127.0.0.1", port, func() {
+		waits++
 		release()
-	}()
-	err = heldOnEveryAddress("127.0.0.1", port)
-	<-closed
-	if err != nil {
-		t.Error(err)
+	})
+	if err != nil || waits != 1 {
+		t.Fatalf("the second look did not find the free port: %v, waits: %d", err, waits)
+	}
+	// Ask the kernel for a free port atomically; that path must not retry.
+	waits = 0
+	if err := heldOnEveryAddressWithWait("127.0.0.1", 0, func() { waits++ }); err != nil || waits != 0 {
+		t.Fatalf("a free port needed another look: %v, waits: %d", err, waits)
 	}
 }
 

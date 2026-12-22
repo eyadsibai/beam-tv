@@ -46,6 +46,12 @@ type command struct {
 // Main runs cast with its arguments (without the program name) and returns the exit code. play
 // makes the service's player.
 func Main(args []string, library Library, play func(s *Service, stateDir string) player) int {
+	// The compatibility executable cannot plan; don't log, start a service,
+	// or send a command that the caller believed would be read-only.
+	if HasPlanFlag(args) {
+		fmt.Fprintln(os.Stderr, "cast: --plan is only available as beam cast --plan FILE")
+		return 2
+	}
 	word := "(no arguments)"
 	if len(args) > 0 {
 		word = "…"
@@ -152,8 +158,11 @@ func (c *command) run(args []string, play func(*Service, string) player) error {
 			// One started where the runtime folder is another, or whose socket was cleaned away,
 			// may well be playing
 			if n, err := port(); err == nil {
-				if h := portHolder("", n); h.name == "cast" {
-					return fmt.Errorf("can't reach the background service that's running (process %d), so it goes on as it is", h.pid)
+				// (it listens at one address: another program can have the port at another)
+				for _, h := range portHolders("", n) {
+					if h.name == "cast" {
+						return fmt.Errorf("can't reach the background service that's running (process %d), so it goes on as it is", h.pid)
+					}
 				}
 			}
 			if held(dir) { // it has the port only while a TV fetches something
@@ -249,7 +258,7 @@ func (c *command) parse(cmd string, args []string) ([]any, *py.Object, error) {
 
 const wantsTVs = "--to takes the TVs' names, with commas between them: --to living,bedroom"
 
-func (c *command) parsePlay(cmd string, args []string, opts *py.Object) ([]string, error) {
+func playOptions(args []string) ([]string, map[string]bool, *string, bool, error) {
 	var to *string
 	everyone := false
 	flags := map[string]bool{}
@@ -259,7 +268,7 @@ func (c *command) parsePlay(cmd string, args []string, opts *py.Object) ([]strin
 		switch {
 		case a == "--to":
 			if i++; i == len(args) || strings.HasPrefix(args[i], "--") {
-				return nil, errors.New(wantsTVs)
+				return nil, nil, nil, false, errors.New(wantsTVs)
 			}
 			to = &args[i]
 		case strings.HasPrefix(a, "--to="):
@@ -274,12 +283,20 @@ func (c *command) parsePlay(cmd string, args []string, opts *py.Object) ([]strin
 		}
 	}
 	if to != nil && everyone {
-		return nil, errors.New("--to or --all, not both")
+		return nil, nil, nil, false, errors.New("--to or --all, not both")
 	}
 	for _, f := range slices.Sorted(maps.Keys(flags)) {
 		if !slices.Contains([]string{"--folder", "--transcode", "--no-subs", "--library", "--stdin"}, f) {
-			return nil, fmt.Errorf("unknown option %s", f)
+			return nil, nil, nil, false, fmt.Errorf("unknown option %s", f)
 		}
+	}
+	return targets, flags, to, everyone, nil
+}
+
+func (c *command) parsePlay(cmd string, args []string, opts *py.Object) ([]string, error) {
+	targets, flags, to, everyone, err := playOptions(args)
+	if err != nil {
+		return nil, err
 	}
 	piped := len(targets) // those from here on came on stdin
 	if flags["--stdin"] { // one a line: kept off this command line and the service's
@@ -494,8 +511,8 @@ func (c *command) via(name string) string {
 		return "dlna"
 	}
 	kind := tv.Value("kind")
-	wants := !slices.Contains([]string{"", "0", "no", "off", "false", "dlna"}, py.Lower(tv.Value("cast")))
-	if kind == "chromecast" || kind == "androidtv" && wants {
+	wants := wantsCast(tv)
+	if usesCast(tv) {
 		return "chromecast"
 	}
 	if name := tv.Value("name"); wants && !c.warned[name] {
@@ -511,13 +528,16 @@ func (c *command) via(name string) string {
 	return "dlna"
 }
 
-// group is a broadcast's TVs: those named in to (exactly, or by a start only one has), or all
-// there are. One that can't take a video is skipped, and said so.
-func (c *command) group(to *string) (members, skipped []any, err error) {
-	s, err := config.Settings()
-	if err != nil {
-		return nil, nil, err
-	}
+func wantsCast(tv *config.Dict) bool {
+	return tv != nil && !slices.Contains([]string{"", "0", "no", "off", "false", "dlna"}, py.Lower(tv.Value("cast")))
+}
+
+func usesCast(tv *config.Dict) bool {
+	return tv != nil && (tv.Value("kind") == "chromecast" || tv.Value("kind") == "androidtv" && wantsCast(tv))
+}
+
+// groupNames resolves the same named broadcast targets for play and its offline plan.
+func groupNames(s *config.Dict, to *string) ([]string, map[string]*config.Dict, error) {
 	names, known := config.TVs(s)
 	if len(names) == 0 {
 		return nil, nil, errors.New("no TVs are set up yet; run: beam setup")
@@ -538,10 +558,31 @@ func (c *command) group(to *string) (members, skipped []any, err error) {
 			if err != nil {
 				return nil, nil, err
 			}
-			if n := tv.Value("name"); !slices.Contains(names, n) {
+			if tv == nil {
+				return nil, nil, errors.New("broadcast TV selection is missing or invalid")
+			}
+			n := tv.Value("name")
+			if d := known[n]; d == nil || d.Value("host") != tv.Value("host") || d.Value("kind") != tv.Value("kind") {
+				return nil, nil, errors.New("broadcast TV identity is missing or invalid")
+			}
+			if !slices.Contains(names, n) {
 				names = append(names, n)
 			}
 		}
+	}
+	return names, known, nil
+}
+
+// group is a broadcast's TVs: those named in to (exactly, or by a start only one has), or all
+// there are. One that can't take a video is skipped, and said so.
+func (c *command) group(to *string) (members, skipped []any, err error) {
+	s, err := config.Settings()
+	if err != nil {
+		return nil, nil, err
+	}
+	names, known, err := groupNames(s, to)
+	if err != nil {
+		return nil, nil, err
 	}
 	members, skipped = []any{}, []any{}
 	for _, name := range names {
@@ -549,12 +590,7 @@ func (c *command) group(to *string) (members, skipped []any, err error) {
 		if kind == "" {
 			kind = "lg"
 		}
-		switch {
-		case kind == "cec":
-			why = "it's controlled over HDMI-CEC, which can't take a video"
-		case host == "":
-			why = "it has no address in the settings"
-		}
+		why = groupRefusal(kind, host)
 		if why != "" {
 			skipped = append(skipped, py.NewObject().Set("name", name).Set("kind", kind).Set("why", why))
 			fmt.Fprintf(c.stderr, "cast: skipping %s: %s\n", name, why)
@@ -566,6 +602,19 @@ func (c *command) group(to *string) (members, skipped []any, err error) {
 		return nil, nil, errors.New("none of those TVs can take a video")
 	}
 	return members, skipped, nil
+}
+
+// groupRefusal is the offline condition that excludes a configured TV from
+// a broadcast, shared by the actual caster and its plan.
+func groupRefusal(kind, host string) string {
+	switch {
+	case kind == "cec":
+		return "it's controlled over HDMI-CEC, which can't take a video"
+	case host == "":
+		return "it has no address in the settings"
+	default:
+		return ""
+	}
 }
 
 // clock is 1:02:03, or 2:03.
