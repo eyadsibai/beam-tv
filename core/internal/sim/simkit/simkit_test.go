@@ -348,6 +348,16 @@ func TestListenSSDP_Shared(t *testing.T) {
 	if !from.IP.Equal(net.IPv4(127, 0, 0, 1)) || from.Port != port || !strings.Contains(string(buf[:n]), "USN: uuid:1::urn:x:1\r\n") {
 		t.Errorf("simulator did not answer on its shared port: %s %q", from, buf[:n])
 	}
+	// Both sockets must have coexisted throughout the exchange.
+	var shared int
+	if err := raw.Control(func(fd uintptr) {
+		shared, optionErr = syscall.GetsockoptInt(int(fd), syscall.SOL_SOCKET, syscall.SO_REUSEADDR)
+	}); err != nil {
+		t.Fatalf("wildcard listener is no longer open: %v", err)
+	}
+	if optionErr != nil || shared == 0 {
+		t.Fatalf("wildcard listener no longer shares the port: reuseaddr=%d, err=%v", shared, optionErr)
+	}
 }
 
 func TestSeconds(t *testing.T) {
