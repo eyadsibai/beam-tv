@@ -80,14 +80,14 @@ if (!audioVisible()) throw new Error('speaker-only audio controls hidden');
 
 // A saved but sleeping TV is valid, as is a reachable explicit host override.
 for (const status of [{tvs:[{id:'den'}], tv:{reachable:false}}, {tvs:[], tv:{reachable:true}}]) {
-  tvs = status.tvs; tv = status.tv;
+  tvs = status.tvs; tv = status.tv; target = tvs.length ? tvs[0].id : "";
   if (!powerEnabled()) throw new Error('TV power disabled for a valid TV');
   setTvPower(true); setTvPower(false); primaryAction();
   check(['beam tv on','beam tv off','beam remote --window'], 'normal TV controls');
   root.openingWindow = false;
 }
 // Losing the last TV also makes an already-created remote's pipe ineligible.
-tvs = []; tv = {reachable:false};
+tvs = []; tv = {reachable:false}; target = "";
 if (pipeRuns()) throw new Error('remote pipe eligible after removing last TV');
 root.requestedWindow = "remote"; root.openingWindow = false;
 openCheckedWindow(); check([], 'late window check must not launch after the last TV was removed');

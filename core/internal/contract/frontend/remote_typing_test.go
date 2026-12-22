@@ -52,8 +52,8 @@ var pendingX = 0, pendingY = 0, padOn = false, pad = {primed: false, travelled: 
 var wakeGiveUp = {stop() {}};
 var power = "", tvOff = false, screenOff = false, lines = [], draft = "", played = [];
 var Qt = {Key_Escape: 1};
-var pipe = {running: false, write(line) { lines.push(line.trimEnd()); }};
-var command = ["beam", "tv", "pipe"], svc = {canControlTV: true, beam(args) {return ["beam", "-t", "den"].concat(args);}, clearBarVolume() {}, logFailure() {}}, strings = {t(x) {return x;}};
+var pipe = {running: false, forTarget:"den", write(line) { lines.push(line.trimEnd()); }};
+var command = ["beam", "tv", "pipe"], svc = {target:"den", canControlTV: true, observed:[], applyTvVolume(level, muted) {this.observed.push([this.target,level,muted]);}, beam(args) {return ["beam", "-t", "den"].concat(args);}, clearBarVolume() {}, logFailure() {}}, strings = {t(x) {return x;}};
 var reconnect = {restart() {}, stop() {}}, autoWake = () => {}, leaveTextBox = () => {};
 var typeBox = {get text() {return draft;}, set text(v) { if (draft !== v) { draft = v; syncText(v); } }, forceActiveFocus() {}};
 Object.defineProperties(globalThis, {
@@ -153,6 +153,15 @@ edit("ab"); writes("text abc", "del 1", "text d", "del 3", "text ab");
 stop(); start(); ready(false); report({grid:"Plex",grid_left:0}); report({keyboard:true});
 edit("a"); check(typingUncertain && draft === "a", "grid/focus update must not resolve uncertainty");
 writes("text abc", "del 1", "text d", "del 3", "text ab");`},
+		{"old pipe cannot rebind to a new room", `
+start(); ready(); edit("abc"); writes("text abc");
+svc.target = "bedroom"; rebind();
+// The old child can report after a stop is requested, before its exited signal.
+pipe.running = true; report({ready:true,keyboard:true,volume:42,muted:true});
+check(!connected && rebinding && svc.observed.length === 0, "old room report made new room ready or changed its volume");
+pipe.running = false; exited(0); start(); ready(); report({volume:23,muted:false});
+check(connected && JSON.stringify(svc.observed) === JSON.stringify([["bedroom",23,false]]), "new room report lost");
+`},
 		{"retarget clears baseline without editing old room", `
 start(); ready(); edit("abc"); writes("text abc");
 rebind(); check(draft === "" && sentText === "" && !typingUncertain && !typingSent, "explicit room switch clears old baseline");

@@ -25,70 +25,112 @@ on:
         type: string
 
 permissions:
+  actions: read
   contents: read
 
 concurrency: plugin-mirror
 
 jobs:
   mirror:
-    if: ${{ github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_repository.full_name == github.repository && startsWith(github.event.workflow_run.head_branch, 'v')) }}
+    if: ${{ (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_repository.full_name == github.repository && startsWith(github.event.workflow_run.head_branch, 'v')) }}
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     env:
-      DEPLOY_KEY: ${{ secrets.PLUGIN_MIRROR_DEPLOY_KEY }}
+      MIRROR_ENABLED: ${{ secrets.PLUGIN_MIRROR_DEPLOY_KEY != '' }}
       MIRROR: git@github.com:eyadsibai/omarchy-beam-plugin.git
     steps:
       - name: Verify the published release
         id: verify
-        if: env.DEPLOY_KEY != ''
+        if: env.MIRROR_ENABLED == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
           if [[ "$GITHUB_EVENT_NAME" = workflow_run ]]; then
-            jq -e --arg repo "$GITHUB_REPOSITORY" '.workflow_run | .conclusion == "success" and .event == "push" and .head_repository.full_name == $repo' "$GITHUB_EVENT_PATH" >/dev/null
             tag=$(jq -er '.workflow_run.head_branch' "$GITHUB_EVENT_PATH")
-            expected=$(jq -er '.workflow_run.head_sha' "$GITHUB_EVENT_PATH")
-            [[ "$expected" =~ ^[0-9a-f]{40}$ ]]
-          elif [[ "$GITHUB_EVENT_NAME" = workflow_dispatch ]]; then
+          elif [[ "$GITHUB_EVENT_NAME" = workflow_dispatch && "$GITHUB_REF" = refs/heads/main ]]; then
             tag=$(jq -er '.inputs.tag' "$GITHUB_EVENT_PATH")
-            expected=
           else
             exit 1
           fi
           [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$ ]]
-          sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)
-          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
-          [[ -z "$expected" || "$sha" = "$expected" ]]
-          release=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json tagName,isDraft,assets)
-          jq -e --arg tag "$tag" '.tagName == $tag and .isDraft == false and (.assets | map(.name) | contains(["beam-linux-amd64", "beam-linux-arm64", "SHA256SUMS"]))' <<<"$release" >/dev/null
+
+          # A named branch cannot stand in for the tag, and annotated tags
+          # identify their tag object until peeled to a commit.
+          ref=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag")
+          jq -e --arg ref "refs/tags/$tag" '.ref == $ref' <<<"$ref" >/dev/null
+          object=$(jq -ec '.object' <<<"$ref")
+          for ((i=0; i<4; i++)); do
+            sha=$(jq -er '.sha' <<<"$object")
+            [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+            kind=$(jq -er '.type' <<<"$object")
+            [[ "$kind" = commit ]] && break
+            [[ "$kind" = tag ]]
+            object=$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$sha" | jq -ec '.object')
+          done
+          [[ "$kind" = commit ]]
+
+          # Both automatic and recovery runs need a successful push-triggered
+          # Release of this exact commit, from this repository's release file.
+          if [[ "$GITHUB_EVENT_NAME" = workflow_run ]]; then
+            runs=$(jq -ec '[.workflow_run]' "$GITHUB_EVENT_PATH")
+          else
+            runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/release.yml/runs?branch=$tag&event=push&status=success&head_sha=$sha" | jq -ec '.workflow_runs')
+          fi
+          jq -e --arg repo "$GITHUB_REPOSITORY" --arg tag "$tag" --arg sha "$sha"             'any(.[]; .conclusion == "success" and .status == "completed" and .event == "push" and .path == ".github/workflows/release.yml" and .head_repository.full_name == $repo and .head_branch == $tag and .head_sha == $sha)' <<<"$runs" >/dev/null
+
+          # Mirror only the latest published release. Check uploaded assets
+          # against its digest metadata and the published checksum manifest.
+          release=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest")
+          jq -e --arg tag "$tag" '.tag_name == $tag and .draft == false and (.published_at | type == "string" and length > 0)' <<<"$release" >/dev/null
+          receipt=$(mktemp -d "$RUNNER_TEMP/beam-mirror-assets.XXXXXX")
+          trap 'rm -rf "$receipt"' EXIT
+          for asset in beam-linux-amd64 beam-linux-arm64 Beam-macOS.zip SHA256SUMS; do
+            digest=$(jq -er --arg asset "$asset" '[.assets[] | select(.name == $asset and .size > 0 and .state == "uploaded")] | if length == 1 then .[0].digest else empty end' <<<"$release")
+            [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+            if [[ "$asset" = SHA256SUMS ]]; then
+              gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern "$asset" --output "$receipt/SHA256SUMS"
+              actual=$(sha256sum "$receipt/SHA256SUMS")
+              [[ "${actual%% *}" = "${digest#sha256:}" ]]
+            else
+              printf '%s  %s\n' "${digest#sha256:}" "$asset" >>"$receipt/expected"
+            fi
+          done
+          sort "$receipt/expected" >"$receipt/expected.sorted"
+          sort "$receipt/SHA256SUMS" >"$receipt/actual.sorted"
+          cmp -s "$receipt/expected.sorted" "$receipt/actual.sorted"
           printf 'tag=%s\nsha=%s\n' "$tag" "$sha" >>"$GITHUB_OUTPUT"
 
       - uses: actions/checkout@v4
-        if: env.DEPLOY_KEY != ''
+        if: env.MIRROR_ENABLED == 'true'
         with:
-          ref: refs/tags/${{ steps.verify.outputs.tag }}
+          ref: ${{ steps.verify.outputs.sha }}
           persist-credentials: false
 
-      - name: Push the plugin folder to the mirror
-        if: env.DEPLOY_KEY != ''
-        env:
-          TAG: ${{ steps.verify.outputs.tag }}
-          VERIFIED_SHA: ${{ steps.verify.outputs.sha }}
+      - name: Stage verified plugin files
+        id: stage
+        if: env.MIRROR_ENABLED == 'true'
+        shell: bash
         run: |
-          test "$(git rev-parse HEAD)" = "$VERIFIED_SHA"
-          mkdir -p ~/.ssh && chmod 700 ~/.ssh
-          printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/mirror && chmod 600 ~/.ssh/mirror
-          # GitHub's host key, as published at https://api.github.com/meta (ssh_keys)
-          echo "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl" > ~/.ssh/known_hosts
-          export GIT_SSH_COMMAND="ssh -i $HOME/.ssh/mirror -o IdentitiesOnly=yes -o UserKnownHostsFile=$HOME/.ssh/known_hosts -o StrictHostKeyChecking=yes"
-
-          git clone "$MIRROR" mirror || { mkdir mirror && git -C mirror init -b main && git -C mirror remote add origin "$MIRROR"; }
-          find mirror -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
-          cp -r .config/omarchy/plugins/eyad.beam/. mirror/
-          cp LICENSE mirror/
-          cp assets/omarchy-panel.png mirror/preview.png
-          cat > mirror/README.md <<'MD'
+          set -euo pipefail
+          plugin=.config/omarchy/plugins/eyad.beam
+          for dir in .config .config/omarchy .config/omarchy/plugins "$plugin" assets; do
+            [[ -d "$dir" && ! -L "$dir" ]]
+          done
+          for file in LICENSE assets/omarchy-panel.png; do
+            [[ -f "$file" && ! -L "$file" ]]
+          done
+          [[ -z "$(find "$plugin" ! -type f ! -type d -print -quit)" ]]
+          # A submodule may check out as an empty directory. It is not a
+          # regular file from this release's own source.
+          tracked=$(git ls-files --stage -- "$plugin" LICENSE assets/omarchy-panel.png)
+          if [[ "$tracked" =~ (^|$'\n')(120000|160000)[[:space:]] ]]; then exit 1; fi
+          stage=$(mktemp -d "$RUNNER_TEMP/beam-plugin-mirror.XXXXXX")
+          cp -r "$plugin"/. "$stage/"
+          cp LICENSE "$stage/"
+          cp assets/omarchy-panel.png "$stage/preview.png"
+          cat > "$stage/README.md" <<'MD'
           # Beam TV: Omarchy bar remote for your TV
 
           ![The Beam panel](preview.png)
@@ -172,6 +214,43 @@ jobs:
           release, so the widget matches the `beam` that release ships; send issues
           and pull requests [there](https://github.com/eyadsibai/beam-tv/issues).
           MD
+
+          printf 'path=%s\n' "$stage" >>"$GITHUB_OUTPUT"
+
+      - name: Recheck release before deployment
+        if: env.MIRROR_ENABLED == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.verify.outputs.tag }}
+          VERIFIED_SHA: ${{ steps.verify.outputs.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$VERIFIED_SHA"
+          refs=$(git ls-remote origin "refs/tags/$TAG" "refs/tags/$TAG^{}")
+          peeled=$(awk -v ref="refs/tags/$TAG^{}" '$2 == ref {print $1}' <<<"$refs")
+          direct=$(awk -v ref="refs/tags/$TAG" '$2 == ref {print $1}' <<<"$refs")
+          test "${peeled:-$direct}" = "$VERIFIED_SHA"
+          release=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest")
+          jq -e --arg tag "$TAG" '.tag_name == $tag and .draft == false' <<<"$release" >/dev/null
+
+      - name: Push the plugin folder to the mirror
+        if: env.MIRROR_ENABLED == 'true'
+        env:
+          DEPLOY_KEY: ${{ secrets.PLUGIN_MIRROR_DEPLOY_KEY }}
+          TAG: ${{ steps.verify.outputs.tag }}
+          VERIFIED_SHA: ${{ steps.verify.outputs.sha }}
+          STAGED: ${{ steps.stage.outputs.path }}
+        run: |
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/mirror && chmod 600 ~/.ssh/mirror
+          # GitHub's host key, as published at https://api.github.com/meta (ssh_keys)
+          echo "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl" > ~/.ssh/known_hosts
+          export GIT_SSH_COMMAND="ssh -i $HOME/.ssh/mirror -o IdentitiesOnly=yes -o UserKnownHostsFile=$HOME/.ssh/known_hosts -o StrictHostKeyChecking=yes"
+
+          git clone "$MIRROR" mirror || { mkdir mirror && git -C mirror init -b main && git -C mirror remote add origin "$MIRROR"; }
+          find mirror -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
+          cp -r "$STAGED"/. mirror/
 
           cd mirror
           git add -A

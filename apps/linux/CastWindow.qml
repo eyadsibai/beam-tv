@@ -133,7 +133,7 @@ FloatingWindow {
   readonly property bool broadcasting: castTo.length > 0 && !fromLibrary
   function castArgs() {
     if (!broadcasting) return []
-    return castTo.length === castableTvs.length ? ["--all"] : ["--to", castTo.join(",")]
+    return ["--to", castTo.map(function(name) { return "=" + name }).join(",")]
   }
   function toggleCastTo(id) {
     var i = castTo.indexOf(id)

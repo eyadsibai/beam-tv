@@ -117,8 +117,13 @@ ShellRoot {
     function request(text: string): string {
       var r
       try { r = JSON.parse(text) } catch (e) { return JSON.stringify({ error: "unreadable request" }) }
-      var window = r.window === "cast" ? "cast" : "remote"
-      var device = r.device && r.device.type === "tv" ? String(r.device.name || "") : ""
+      if (!r || r.v !== 1 || typeof r.id !== "string" || !r.id ||
+          (r.window !== "remote" && r.window !== "cast") ||
+          !r.device || r.device.type !== "tv" || typeof r.device.name !== "string" ||
+          !/^[a-z0-9_]*$/.test(r.device.name))
+        return JSON.stringify({ error: "invalid window request" })
+      var window = r.window
+      var device = r.device.name
       var wasOpen = window === "cast" ? app.casterOpen : app.remoteOpen
       var reply = function(result, extra) {
         media.noteRequest(String(r.id || ""), result)

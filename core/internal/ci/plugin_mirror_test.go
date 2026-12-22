@@ -1,11 +1,36 @@
 package ci
 
 import (
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 )
+
+func mirrorStep(t *testing.T, name string) string {
+	t.Helper()
+	job := ciWorkflowRead(t, ".github/workflows/plugin-mirror.yml").jobs["mirror"]
+	_, step, ok := strings.Cut(job, "      - name: "+name+"\n")
+	if !ok {
+		t.Fatalf("missing mirror step %q", name)
+	}
+	step, _, _ = strings.Cut(step, "\n      - ")
+	_, body, ok := strings.Cut(step, "        run: |\n")
+	if !ok {
+		t.Fatalf("missing shell script in %q", name)
+	}
+	var lines []string
+	for _, line := range strings.Split(body, "\n") {
+		if line != "" && !strings.HasPrefix(line, "          ") {
+			break
+		}
+		lines = append(lines, strings.TrimPrefix(line, "          "))
+	}
+	return strings.Join(lines, "\n") + "\n"
+}
 
 func TestPluginMirrorWaitsForRelease(t *testing.T) {
 	w := ciWorkflowRead(t, ".github/workflows/plugin-mirror.yml")
@@ -14,60 +39,111 @@ func TestPluginMirrorWaitsForRelease(t *testing.T) {
 		"\n  workflow_run:\n    workflows: [Release]\n    types: [completed]", "\n  workflow_dispatch:")
 	job := w.jobs["mirror"]
 	ciWorkflowContains(t, "mirror job", job,
+		"github.ref == 'refs/heads/main'", "timeout-minutes: 10",
 		"github.event.workflow_run.conclusion == 'success'",
 		"github.event.workflow_run.event == 'push'",
 		"github.event.workflow_run.head_repository.full_name == github.repository",
 		"startsWith(github.event.workflow_run.head_branch, 'v')",
-		"ref: refs/tags/${{ steps.verify.outputs.tag }}",
+		"ref: ${{ steps.verify.outputs.sha }}",
 		"test \"$(git rev-parse HEAD)\" = \"$VERIFIED_SHA\"")
-	gate, deploy := strings.Index(job, "id: verify"), strings.Index(job, "Push the plugin folder")
-	if gate < 0 || deploy < gate {
-		t.Fatal("published release verification must precede deployment")
+	gate, stage, recheck, deploy := strings.Index(job, "id: verify"), strings.Index(job, "id: stage"),
+		strings.Index(job, "Recheck release before deployment"), strings.Index(job, "Push the plugin folder")
+	if gate < 0 || stage < gate || recheck < stage || deploy < recheck {
+		t.Fatal("verify release, stage regular source, recheck tag and release, then deploy")
+	}
+	if strings.Contains(job[:deploy], "DEPLOY_KEY:") {
+		t.Error("deploy key is exposed to the preflight or source staging")
 	}
 }
 
 func TestPluginMirrorRefusesUnpublishedOrUntrustedRelease(t *testing.T) {
-	job := ciWorkflowRead(t, ".github/workflows/plugin-mirror.yml").jobs["mirror"]
-	_, step, ok := strings.Cut(job, "      - name: Verify the published release\n")
-	if !ok {
-		t.Fatal("no published release verification")
-	}
-	step, _, _ = strings.Cut(step, "\n      - ")
-	script := ciWorkflowScript(t, step)
+	script := mirrorStep(t, "Verify the published release")
 	const sha = "0123456789012345678901234567890123456789"
+	const tagSHA = "1234567890123456789012345678901234567890"
 	const repo = "eyadsibai/beam-tv"
-	const release = `{"tagName":"v1.2.3","isDraft":false,"assets":[{"name":"beam-linux-amd64"},{"name":"beam-linux-arm64"},{"name":"SHA256SUMS"}]}`
-	const run = `{"workflow_run":{"conclusion":"success","event":"push","head_repository":{"full_name":"eyadsibai/beam-tv"},"head_branch":"v1.2.3","head_sha":"` + sha + `"}}`
-	for _, tc := range []struct {
-		name, event, payload, published, resolved string
-		want                                      bool
+	const run = `{"conclusion":"success","status":"completed","event":"push","path":".github/workflows/release.yml","head_repository":{"full_name":"eyadsibai/beam-tv"},"head_branch":"v1.2.3","head_sha":"` + sha + `"}`
+	direct := `{"ref":"refs/tags/v1.2.3","object":{"type":"commit","sha":"` + sha + `"}}`
+	annotated := `{"ref":"refs/tags/v1.2.3","object":{"type":"tag","sha":"` + tagSHA + `"}}`
+	peeled := `{"object":{"type":"commit","sha":"` + sha + `"}}`
+	assets := []map[string]any{}
+	var checksums strings.Builder
+	for _, name := range []string{"beam-linux-amd64", "beam-linux-arm64", "Beam-macOS.zip"} {
+		hash := fmt.Sprintf("%x", sha256.Sum256([]byte(name)))
+		fmt.Fprintf(&checksums, "%s  %s\n", hash, name)
+		assets = append(assets, map[string]any{"name": name, "size": 100, "state": "uploaded", "digest": "sha256:" + hash})
+	}
+	manifest := checksums.String()
+	manifestDigest := fmt.Sprintf("%x", sha256.Sum256([]byte(manifest)))
+	assets = append(assets, map[string]any{"name": "SHA256SUMS", "size": len(manifest), "state": "uploaded", "digest": "sha256:" + manifestDigest})
+	blob, err := json.Marshal(map[string]any{"tag_name": "v1.2.3", "draft": false, "published_at": "2026-01-01T00:00:00Z", "assets": assets})
+	if err != nil {
+		t.Fatal(err)
+	}
+	release := string(blob)
+	type fixture struct {
+		event, payload, tag, peeledTag, priorRuns, published, manifest, ref string
+	}
+	cases := []struct {
+		name   string
+		change func(*fixture)
+		want   bool
 	}{
-		{"successful tag", "workflow_run", run, release, sha, true},
-		{"manual tag", "workflow_dispatch", `{"inputs":{"tag":"v1.2.3"}}`, release, sha, true},
-		{"fork", "workflow_run", strings.ReplaceAll(run, repo, "other/beam-tv"), release, sha, false},
-		{"failed release", "workflow_run", strings.ReplaceAll(run, "success", "failure"), release, sha, false},
-		{"non-push", "workflow_run", strings.ReplaceAll(run, "push", "workflow_dispatch"), release, sha, false},
-		{"branch", "workflow_run", strings.ReplaceAll(run, "v1.2.3", "main"), release, sha, false},
-		{"moved tag", "workflow_run", run, release, strings.Repeat("1", 40), false},
-		{"draft", "workflow_run", run, strings.ReplaceAll(release, "false", "true"), sha, false},
-		{"missing asset", "workflow_run", run, strings.ReplaceAll(release, "SHA256SUMS", "other"), sha, false},
-		{"missing release", "workflow_run", run, "", sha, false},
-		{"bad manual input", "workflow_dispatch", `{"inputs":{"tag":"main"}}`, release, sha, false},
-	} {
+		{"direct tag", func(f *fixture) {}, true},
+		{"annotated tag", func(f *fixture) { f.tag = annotated }, true},
+		{"manual tag", func(f *fixture) { f.event = "workflow_dispatch"; f.payload = `{"inputs":{"tag":"v1.2.3"}}` }, true},
+		{"manual moved tag", func(f *fixture) {
+			f.event = "workflow_dispatch"
+			f.payload = `{"inputs":{"tag":"v1.2.3"}}`
+			f.tag = strings.ReplaceAll(direct, sha, strings.Repeat("1", 40))
+		}, false},
+		{"manual non-main ref", func(f *fixture) {
+			f.event = "workflow_dispatch"
+			f.payload = `{"inputs":{"tag":"v1.2.3"}}`
+			f.ref = "refs/heads/untrusted"
+		}, false},
+		{"fork", func(f *fixture) { f.payload = strings.ReplaceAll(f.payload, repo, "other/beam-tv") }, false},
+		{"wrong workflow path", func(f *fixture) { f.payload = strings.ReplaceAll(f.payload, "release.yml", "other.yml") }, false},
+		{"failed release", func(f *fixture) { f.payload = strings.ReplaceAll(f.payload, "success", "failure") }, false},
+		{"non-push", func(f *fixture) { f.payload = strings.ReplaceAll(f.payload, "push", "workflow_dispatch") }, false},
+		{"branch", func(f *fixture) { f.payload = strings.ReplaceAll(f.payload, "v1.2.3", "main") }, false},
+		{"moved tag", func(f *fixture) { f.tag = strings.ReplaceAll(direct, sha, strings.Repeat("1", 40)) }, false},
+		{"same-named branch without tag", func(f *fixture) { f.tag = "" }, false},
+		{"draft", func(f *fixture) { f.published = strings.ReplaceAll(release, "false", "true") }, false},
+		{"old release", func(f *fixture) { f.published = strings.ReplaceAll(release, "v1.2.3", "v1.2.4") }, false},
+		{"not uploaded", func(f *fixture) { f.published = strings.ReplaceAll(release, "uploaded", "new") }, false},
+		{"missing Mac asset", func(f *fixture) { f.published = strings.ReplaceAll(release, "Beam-macOS.zip", "other.zip") }, false},
+		{"lookalike asset", func(f *fixture) { f.published = strings.ReplaceAll(release, "SHA256SUMS", "copy-SHA256SUMS-old") }, false},
+		{"empty asset", func(f *fixture) { f.published = strings.ReplaceAll(release, "\"size\":100", "\"size\":0") }, false},
+		{"missing release", func(f *fixture) { f.published = "" }, false},
+		{"manifest changed", func(f *fixture) { f.manifest = strings.ReplaceAll(manifest, "beam-linux-amd64", "wrong") }, false},
+		{"unmatched manifest hash", func(f *fixture) {
+			f.published = strings.ReplaceAll(release, fmt.Sprintf("%x", sha256.Sum256([]byte("beam-linux-amd64"))), strings.Repeat("1", 64))
+		}, false},
+	}
+	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			f := fixture{"workflow_run", `{"workflow_run":` + run + `}`, direct, peeled, `{"workflow_runs":[` + run + `]}`, release, manifest, "refs/heads/main"}
+			tc.change(&f)
 			dir := t.TempDir()
-			tools := packagingTools(t, "bash", "jq")
-			testFile(t, filepath.Join(dir, "event"), tc.payload, 0600)
+			tools := packagingTools(t, "bash", "jq", "mktemp", "rm", "sort", "cmp")
+			testFile(t, filepath.Join(dir, "event"), f.payload, 0600)
 			testFile(t, filepath.Join(dir, "outputs"), "", 0600)
-			testFile(t, filepath.Join(tools, "gh"), "#!"+filepath.Join(tools, "bash")+"\n"+`set -eu
-case "$1" in
-  release) test -n "$PUBLISHED"; printf '%s\n' "$PUBLISHED" ;;
-  api) printf '%s\n' "$RESOLVED" ;;
+			shell := "#!" + filepath.Join(tools, "bash") + "\nset -eu\n"
+			testFile(t, filepath.Join(tools, "gh"), shell+`case "$1:$2" in
+  api:repos/eyadsibai/beam-tv/git/ref/tags/v1.2.3) test -n "$TAG_JSON"; printf '%s\n' "$TAG_JSON" ;;
+  api:repos/eyadsibai/beam-tv/git/tags/1234567890123456789012345678901234567890) printf '%s\n' "$PEELED" ;;
+  api:repos/eyadsibai/beam-tv/actions/workflows/release.yml/runs\?*) printf '%s\n' "$PRIOR_RUNS" ;;
+  api:repos/eyadsibai/beam-tv/releases/latest) test -n "$PUBLISHED"; printf '%s\n' "$PUBLISHED" ;;
+  release:download)
+    while [[ "$1" != --output ]]; do shift; done
+    printf '%s' "$MANIFEST" > "$2" ;;
   *) exit 99 ;;
 esac
 `, 0700)
-			env := []string{"GITHUB_EVENT_NAME=" + tc.event, "GITHUB_EVENT_PATH=" + filepath.Join(dir, "event"), "GITHUB_REPOSITORY=" + repo,
-				"GITHUB_OUTPUT=" + filepath.Join(dir, "outputs"), "PUBLISHED=" + tc.published, "RESOLVED=" + tc.resolved}
+			testFile(t, filepath.Join(tools, "sha256sum"), shell+`printf '%s  %s\n' "$MANIFEST_DIGEST" "$1"`, 0700)
+			env := []string{"GITHUB_EVENT_NAME=" + f.event, "GITHUB_EVENT_PATH=" + filepath.Join(dir, "event"), "GITHUB_REPOSITORY=" + repo, "GITHUB_REF=" + f.ref,
+				"GITHUB_OUTPUT=" + filepath.Join(dir, "outputs"), "RUNNER_TEMP=" + dir, "TAG_JSON=" + f.tag, "PEELED=" + f.peeledTag, "PRIOR_RUNS=" + f.priorRuns,
+				"PUBLISHED=" + f.published, "MANIFEST=" + f.manifest, "MANIFEST_DIGEST=" + fmt.Sprintf("%x", sha256.Sum256([]byte(f.manifest)))}
 			r := runPackaging(t, dir, tools, env, false, "-e", "-c", script)
 			got, err := os.ReadFile(filepath.Join(dir, "outputs"))
 			if err != nil {
@@ -79,6 +155,82 @@ esac
 				}
 			} else if r.code == 0 || len(got) != 0 {
 				t.Errorf("untrusted release was accepted: %+v, %q", r, got)
+			}
+		})
+	}
+}
+
+func TestPluginMirrorStageRejectsSymlinksBeforeCredentials(t *testing.T) {
+	script := mirrorStep(t, "Stage verified plugin files")
+	for _, bad := range []string{"", "LICENSE", "assets/omarchy-panel.png", ".config/omarchy/plugins/eyad.beam/unsafe", "gitlink"} {
+		t.Run(bad, func(t *testing.T) {
+			dir, home := t.TempDir(), t.TempDir()
+			tools := packagingTools(t, "bash", "git", "find", "mktemp", "cp", "cat")
+			for _, path := range []string{"LICENSE", "assets/omarchy-panel.png", ".config/omarchy/plugins/eyad.beam/manifest.json"} {
+				ciWorkflowWrite(t, dir, path, "safe fixture\n")
+			}
+			ciWorkflowGit(t, home, dir, "init", "-q")
+			ciWorkflowGit(t, home, dir, "add", ".")
+			ciWorkflowGit(t, home, dir, "commit", "-q", "-m", "fixture")
+			if bad == "gitlink" {
+				ciWorkflowGit(t, home, dir, "update-index", "--add", "--cacheinfo", "160000,0123456789012345678901234567890123456789,.config/omarchy/plugins/eyad.beam/submodule")
+			} else if bad != "" {
+				sentinel := filepath.Join(home, "synthetic-key")
+				testFile(t, sentinel, "must never be copied\n", 0600)
+				_ = os.Remove(filepath.Join(dir, bad))
+				if err := os.Symlink(sentinel, filepath.Join(dir, bad)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			output := filepath.Join(home, "outputs")
+			testFile(t, output, "", 0600)
+			r := runPackaging(t, dir, tools, []string{"RUNNER_TEMP=" + home, "GITHUB_OUTPUT=" + output}, false, "-e", "-c", script)
+			got := packagingRead(t, output)
+			if bad == "" {
+				stage := strings.TrimSpace(strings.TrimPrefix(got, "path="))
+				if r.code != 0 || !strings.HasPrefix(got, "path=") || packagingRead(t, filepath.Join(stage, "LICENSE")) != "safe fixture\n" {
+					t.Fatalf("safe staging failed: %+v, %q", r, got)
+				}
+			} else if r.code == 0 || got != "" {
+				t.Fatalf("unsafe source accepted: %+v, %q", r, got)
+			}
+		})
+	}
+}
+
+func TestPluginMirrorRecheckRejectsMovedOrOldTag(t *testing.T) {
+	script := mirrorStep(t, "Recheck release before deployment")
+	const sha = "0123456789012345678901234567890123456789"
+	const old = "1234567890123456789012345678901234567890"
+	const tag = "refs/tags/v1.2.3"
+	const latest = `{"tag_name":"v1.2.3","draft":false}`
+	for _, tc := range []struct {
+		name, head, refs, release string
+		want                      bool
+	}{
+		{"direct", sha, sha + "\t" + tag + "\n", latest, true},
+		{"annotated", sha, old + "\t" + tag + "\n" + sha + "\t" + tag + "^{}\n", latest, true},
+		{"wrong checkout", old, sha + "\t" + tag + "\n", latest, false},
+		{"moved tag", sha, old + "\t" + tag + "\n", latest, false},
+		{"missing tag", sha, "", latest, false},
+		{"superseded release", sha, sha + "\t" + tag + "\n", strings.ReplaceAll(latest, "v1.2.3", "v1.2.4"), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			tools := packagingTools(t, "bash", "awk", "jq")
+			shell := "#!" + filepath.Join(tools, "bash") + "\nset -eu\n"
+			testFile(t, filepath.Join(tools, "git"), shell+`case "$*" in
+  "rev-parse HEAD") printf '%s\n' "$HEAD_FIXTURE" ;;
+  "ls-remote origin refs/tags/v1.2.3 refs/tags/v1.2.3^{}") printf '%s' "$REFS_FIXTURE" ;;
+  *) exit 99 ;;
+esac
+`, 0700)
+			testFile(t, filepath.Join(tools, "gh"), shell+`[[ "$*" = "api repos/eyadsibai/beam-tv/releases/latest" ]]
+printf '%s\n' "$RELEASE_FIXTURE"
+`, 0700)
+			r := runPackaging(t, dir, tools, []string{"HEAD_FIXTURE=" + tc.head, "REFS_FIXTURE=" + tc.refs, "RELEASE_FIXTURE=" + tc.release, "TAG=v1.2.3", "VERIFIED_SHA=" + sha, "GITHUB_REPOSITORY=eyadsibai/beam-tv"}, false, "-e", "-c", script)
+			if (r.code == 0) != tc.want {
+				t.Errorf("recheck acceptance=%v want %v: %+v", r.code == 0, tc.want, r)
 			}
 		})
 	}

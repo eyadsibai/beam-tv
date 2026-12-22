@@ -175,7 +175,7 @@ FloatingWindow {
          'if out=$(beam ${2:+-t "$2"} tv shot 2>&1); then p=$(printf "%s\\n" "$out" | tail -n1); '
          + 'wl-copy --type image/png < "$p" 2>/dev/null; notify-send -i "$p" "$1" "$p"; '
          + 'else notify-send -u critical "$1" "$(printf "%s\\n" "$out" | tail -n1)"; fi',
-         "sh", strings.t("remote.shot"), svc.target])
+         "sh", strings.t("remote.shot"), svc.target ? "=" + svc.target : ""])
   }
   function playLink(add) {
     if (!typedIsLink) return
@@ -519,10 +519,12 @@ FloatingWindow {
   Process {
     id: pipe
     command: win.svc.beam(["tv", "pipe"])
+    property string forTarget: "" // the actual child, even while its command binding changes
     running: win.live
     stdinEnabled: true
     stdout: SplitParser {
       onRead: function(line) {
+        if (pipe.forTarget !== svc.target || !win.live || !pipe.running) return
         try {
           let m = JSON.parse(line)
           if (m.ready) { win.rebinding = false; win.connected = true; win.everConnected = true; win.error = ""; win.padKind = m.pad || "pointer"; win.tvInfo = m.info !== false; win.syncText(typeBox.text) }
@@ -550,6 +552,7 @@ FloatingWindow {
     }
     stderr: SplitParser {
       onRead: function(line) {
+        if (pipe.forTarget !== svc.target) return
         win.pipeErrors = (win.pipeErrors + line + "\n").slice(-4000)
         // A command the TV refused, said as the pipe goes on: "<tool> pipe: key: <why>"
         let said = /^\S+ pipe: \S+: (.*)$/.exec(line)
@@ -557,10 +560,15 @@ FloatingWindow {
       }
     }
     onRunningChanged: {
-      if (running) { win.error = ""; win.pipeErrors = "" }
+      if (running) { pipe.forTarget = svc.target; win.error = ""; win.pipeErrors = "" }
       else { win.connected = false; win.invalidateTyping(); svc.clearBarVolume() }
     }
     onExited: function(code) {
+      if (pipe.forTarget !== svc.target) {
+        win.restarting = false
+        if (win.live) pipe.running = true
+        return
+      }
       if (code !== 0) win.svc.logFailure(command, code, win.pipeErrors)
       win.connected = false
       win.invalidateTyping()

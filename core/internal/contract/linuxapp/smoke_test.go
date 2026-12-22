@@ -30,9 +30,10 @@ const fakeStatus = `{"tv":{"id":"living_room","backend":"lg","reachable":true,"o
 const fakeBeam = `#!/bin/sh
 printf '%s\n' "beam $*" >> "$HOME/calls.log"
 tv=default
-if [ "$1" = -t ]; then tv=$2; shift 2; fi
+if [ "$1" = -t ]; then tv=${2#=}; shift 2; fi
 case "$*" in
   "status --json")
+    if [ -e "$HOME/refuse-status" ]; then echo "fixture status refused" >&2; exit 1; fi
     if [ -e "$HOME/hold-status-$tv" ]; then
       rm -f "$HOME/hold-status-$tv"; : > "$HOME/status-started-$tv"
       while [ ! -e "$HOME/release-status-$tv" ]; do sleep 0.05; done
@@ -45,11 +46,14 @@ case "$*" in
     if [ -e "$HOME/volume-$tv" ]; then cat "$HOME/volume-$tv"; fi
     while IFS= read -r line; do printf 'pipe< %s\n' "$line" >> "$HOME/calls.log"; printf '%s\n' "$line" >> "$HOME/keys-$tv"; done ;;
   "library list --json") echo '[]' ;;
-  "tv off"|"vol 34"|"vol 35")
+  "tv off"|"mute"|"unmute"|"vol 34"|"vol 35")
     if [ -e "$HOME/hold-actions" ]; then
       : > "$HOME/action-started"
       while [ ! -e "$HOME/release-action" ]; do sleep 0.05; done
       : > "$HOME/action-done"
+    fi
+    if [ -e "$HOME/refuse-volume" ] && { [ "$1" = mute ] || [ "$1" = unmute ] || [ "$*" = "vol 34" ]; }; then
+      echo "fixture volume refused" >&2; exit 1
     fi ;;
   "tv youtube --stdin"|"cast play --stdin")
     cat >/dev/null
@@ -167,7 +171,7 @@ func newSmoke(t *testing.T) *smoke {
 			t.Fatal(err)
 		}
 	}
-	for _, name := range []string{"sh", "cat", "sleep"} {
+	for _, name := range []string{"sh", "cat", "sleep", "env"} {
 		path, err := exec.LookPath(name)
 		if err != nil {
 			t.Fatal(err)
@@ -338,7 +342,7 @@ func TestSmokeRemoteThenCaster(t *testing.T) {
 	if !slices.Equal(state.Windows, []string{"remote"}) || !slices.Equal(state.Titles, []string{"TV remote"}) || state.TV != "living_room" || state.RightToLeft {
 		t.Fatalf("remote state %#v", state)
 	}
-	requireCalls(t, s, "beam -t living_room status --json", "beam -t living_room tv pipe", "cast watch", "beam -t living_room apps --json")
+	requireCalls(t, s, "beam -t =living_room status --json", "beam -t =living_room tv pipe", "cast watch", "beam -t =living_room apps --json")
 	s.call("open", "cast")
 	state = s.waitFor("caster", func(state appState) bool { return slices.Equal(state.Windows, []string{"remote", "cast"}) })
 	if !slices.Equal(state.Titles, []string{"TV remote", "Cast"}) {
@@ -486,6 +490,7 @@ func (s *smoke) withProbes() {
 	text = strings.Replace(text, needle, `    function testFailure(kind: string): void {
       if (kind === "power") media.setTvPower(false)
       else if (kind === "volume") media.setVolume(34)
+      else if (kind === "volume35") media.setVolume(35)
       else if (kind === "mute") media.toggleMute()
       else if (kind === "volume-debounce") { media.setVolume(34); media.toggleMute() }
       else if (kind === "volume-queue") { media.runVolume(["vol", "34"]); media.runVolume(["vol", "35"]) }
@@ -583,7 +588,7 @@ func TestReviewClosingWindowsLetsAcceptedActionsFinish(t *testing.T) {
 			if !s.exists("action-done") {
 				t.Error("app quit before accepted action finished")
 			}
-			if kind == "volume-queue" && !strings.Contains(s.calls(), "beam -t living_room vol 35\n") {
+			if kind == "volume-queue" && !strings.Contains(s.calls(), "beam -t =living_room vol 35\n") {
 				t.Errorf("queued volume command was lost: %s", s.calls())
 			}
 		})
@@ -820,7 +825,7 @@ func TestReviewFailedMuteCancelsQueuedVolumeDebounce(t *testing.T) {
 	state := s.waitFor("failed mute and pending volume finished", func(state appState) bool {
 		return !state.PendingActions && strings.Contains(s.log(), missing)
 	})
-	if !slices.Equal(state.VolumeCommand, []string{"beam", "-t", "living_room", "mute"}) {
+	if !slices.Equal(state.VolumeCommand, []string{"beam", "-t", "=living_room", "mute"}) {
 		t.Errorf("failed mute dispatched another volume command: %q", state.VolumeCommand)
 	}
 	if state.Volume != 12 || state.Muted || state.LastError == "" {
@@ -879,7 +884,7 @@ func TestSmokeSpeakerOnlyHasNoTVActions(t *testing.T) {
 	s := newSmoke(t)
 	s.withProbes()
 	s.write("status.json", `{"tv":{"id":"","reachable":false},"speaker":{"id":"audio","kind":"sonos","host":"127.0.0.1","reachable":true,"volume":25},"tvs":[],"setup":{"configured":true}}`, 0600)
-	s.start("remote")
+	s.start("remote", "BEAM_TV=")
 	s.waitFor("speaker status", func(state appState) bool { return state.Volume == 25 && !state.CanControlTV && !state.Connected })
 	s.call("testFailure", "power")
 	s.call("testFailure", "youtube")
@@ -891,4 +896,44 @@ func TestSmokeSpeakerOnlyHasNoTVActions(t *testing.T) {
 			t.Errorf("speaker-only app attempted %s: %s", bad, s.calls())
 		}
 	}
+}
+
+func TestSmokeRejectedVolumeRestoresObservedState(t *testing.T) {
+	for _, kind := range []string{"mute", "volume"} {
+		t.Run(kind, func(t *testing.T) {
+			s := newSmoke(t)
+			s.withProbes()
+			s.start("remote")
+			s.waitFor("connection", func(state appState) bool { return state.Connected })
+			s.write("refuse-status", "", 0600)
+			s.write("refuse-volume", "", 0600)
+			s.call("testFailure", kind)
+			state := s.waitFor("ordinary refusal completed", func(state appState) bool { return !state.PendingActions && state.LastError != "" })
+			if state.Volume != 12 || state.Muted {
+				t.Errorf("refusal held optimistic state despite failed refresh: %#v", state)
+			}
+			s.quit()
+		})
+	}
+}
+
+func TestSmokeRejectedOlderVolumeKeepsNewerEdit(t *testing.T) {
+	s := newSmoke(t)
+	s.withProbes()
+	s.start("remote")
+	s.waitFor("connection", func(state appState) bool { return state.Connected })
+	s.write("refuse-status", "", 0600)
+	s.write("refuse-volume", "", 0600)
+	s.write("hold-actions", "", 0600)
+	s.call("testFailure", "volume")
+	requireCalls(t, s, "beam -t =living_room vol 34")
+	s.call("testFailure", "volume35")
+	s.waitFor("newer level", func(state appState) bool { return state.Volume == 35 && state.PendingActions })
+	s.write("release-action", "", 0600)
+	requireCalls(t, s, "beam -t =living_room vol 35")
+	state := s.waitFor("both edits ended", func(state appState) bool { return !state.PendingActions })
+	if state.Volume != 35 {
+		t.Errorf("older refusal cleared newer edit: %#v", state)
+	}
+	s.quit()
 }

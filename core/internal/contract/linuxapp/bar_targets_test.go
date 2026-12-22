@@ -50,11 +50,11 @@ const actionProcess = { running: false, command: null }, volumeProcess = { runni
 const statusProcess = { running: false, command: null, forSelected: "", exited: false };
 const volumeErr = { text: "" }, statusErr = { text: "" };
 const root = { loaded: true, missingCli: false, migrationPending: false, selected: "", tv: { id: "den" }, sonos: {}, tvs: [{ id: "den", kind: "lg", default: true }, { id: "bedroom", kind: "lg", default: false }],
-  _volume: -1, _tvPower: -1, _screenActive: -1, sleepEnd: 0, lastError: "", heldError: "", actionStatus: "", runningLabel: "", actionKind: "",
-  _refreshAgain: false, _volumeFor: "", _pendingVolume: null, _pendingSteps: 0, _stepsFor: "", speakerBrand: "Sonos",
+  _volume: -1, _muted: -1, _tvPower: -1, _screenActive: -1, sleepEnd: 0, lastError: "", heldError: "", actionStatus: "", runningLabel: "", actionKind: "",
+  _refreshAgain: false, _volumeFor: "", _volumeSpeakerFor: "", _pendingVolume: null, _pendingSteps: 0, _stepsFor: "", speakerBrand: "Sonos",
   logFailure() {}, log() {}, statusFailure() {}, applyStatus() {} };
 `)
-	for _, name := range []string{"tvReachable", "canControlTV", "sonosMuted", "hasSonos", "muted", "target", "defaultTv", "canMakeDefault", "targetLabel"} {
+	for _, name := range []string{"tvReachable", "canControlTV", "standaloneSpeaker", "canControlAudio", "sonosMuted", "hasSonos", "muted", "target", "defaultTv", "canMakeDefault", "targetLabel"} {
 		m := regexp.MustCompile(`(?m)^  readonly property \S+ ` + name + `: (.*)$`).FindStringSubmatch(src)
 		if m == nil {
 			t.Fatalf("no binding %s", name)
@@ -62,7 +62,7 @@ const root = { loaded: true, missingCli: false, migrationPending: false, selecte
 		b.WriteString("Object.defineProperty(root, " + `"` + name + `"` + ", { get() { with (root) { return (" + m[1] + ") } } });\n")
 	}
 	b.WriteString("with (root) {\n")
-	for _, name := range []string{"targetedFor", "targeted", "tvLabel", "selectTv", "makeDefault", "refresh", "run", "setTvPower", "setVolume", "toggleMute", "runVolume", "holdError"} {
+	for _, name := range []string{"targetedFor", "targeted", "tvLabel", "selectTv", "makeDefault", "refresh", "run", "setTvPower", "setVolume", "toggleMute", "runVolume", "rollbackVolume", "holdError"} {
 		fn := qmlBlock(t, src, "  function "+name+"(", "  ")
 		b.WriteString("root." + name + " = " + strings.TrimSpace(fn) + "\n")
 	}
@@ -73,7 +73,7 @@ const root = { loaded: true, missingCli: false, migrationPending: false, selecte
 	}
 	b.WriteString("function fireDebounce() { volumeDebounce.running = false; " + debounce[1] + " }\n")
 	volumeExit := qmlBlock(t, src[strings.Index(src, "id: volumeProcess"):], "onExited: function(code) {", "    ")
-	b.WriteString("const volumeExited = " + strings.TrimPrefix(volumeExit, "onExited: ") + "\n")
+	b.WriteString("const volumeExited = function(code) { with (volumeProcess) { (" + strings.TrimPrefix(volumeExit, "onExited: ") + ").call(volumeProcess, code) } }\n")
 	statusExit := qmlBlock(t, src[strings.Index(src, "id: statusProcess"):], "onExited: function(code) {", "    ")
 	b.WriteString("const statusExited = function(code) { with (statusProcess) { (" + strings.TrimPrefix(statusExit, "onExited: ") + ").call(statusProcess, code) } }\n")
 	b.WriteString(`const want = (what, got, expected) => { if (JSON.stringify(got) !== JSON.stringify(expected)) throw Error(what + ": " + JSON.stringify(got) + ", want " + JSON.stringify(expected)) };
@@ -108,15 +108,15 @@ want("nothing to make default", root.canMakeDefault, false);
 root.selectTv("bedroom");
 want("picked", root.target, "bedroom");
 want("no action for a pick", actionProcess.command, null);
-want("status for the pick", statusProcess.command, ["beam", "-t", "bedroom", "status", "--json"]);
+want("status for the pick", statusProcess.command, ["beam", "-t", "=bedroom", "status", "--json"]);
 want("nothing known of den shows as bedroom", root.tv, { id: "bedroom" });
 want("Make default offered", root.canMakeDefault, true);
 statusProcess.running = false;
 root.setTvPower(false);
-want("power names the TV", actionProcess.command, ["beam", "-t", "bedroom", "tv", "off"]);
+want("power names the TV", actionProcess.command, ["beam", "-t", "=bedroom", "tv", "off"]);
 actionProcess.running = false;
 root.makeDefault();
-want("Make default", actionProcess.command, ["beam", "use", "bedroom"]);
+want("Make default", actionProcess.command, ["beam", "use", "=bedroom"]);
 `))
 }
 
@@ -127,19 +127,19 @@ want("debounced", volumeDebounce.running, true);
 statusProcess.running = true; statusProcess.forSelected = "";
 root.selectTv("bedroom");
 want("asks again once the poll ends", root._refreshAgain, true);
-want("the level set for den went to den", volumeProcess.command, ["beam", "-t", "den", "vol", "30"]);
+want("the level set for den went to den", volumeProcess.command, ["beam", "-t", "=den", "vol", "30"]);
 want("and isn't sent again", volumeDebounce.running, false);
 volumeProcess.running = true;
 root.toggleMute();
-want("queued", root._pendingVolume, { args: ["mute"], target: "bedroom" });
+want("queued", root._pendingVolume, { args: ["mute"], target: "bedroom", speaker: "" });
 root.selectTv("den");
 volumeProcess.running = false;
 volumeExited(0);
-want("mute for bedroom", volumeProcess.command, ["beam", "-t", "bedroom", "mute"]);
+want("mute for bedroom", volumeProcess.command, ["beam", "-t", "=bedroom", "mute"]);
 volumeProcess.running = false;
 root.setVolume(40);
 fireDebounce();
-want("a level for the TV picked now", volumeProcess.command, ["beam", "-t", "den", "vol", "40"]);
+want("a level for the TV picked now", volumeProcess.command, ["beam", "-t", "=den", "vol", "40"]);
 `))
 }
 
@@ -154,7 +154,7 @@ statusExited(0);
 want("bedroom's answer isn't den's", applied, 0);
 want("asked again", later.length, 1);
 later.shift()();
-want("for den", statusProcess.command, ["beam", "-t", "den", "status", "--json"]);
+want("for den", statusProcess.command, ["beam", "-t", "=den", "status", "--json"]);
 statusErr.text = "beam: /home/x/.config/beam/config.toml:3: invalid TOML settings\n";
 statusExited(2);
 want("settings beam can't read keep the pick", root.selected, "den");
@@ -188,4 +188,52 @@ want("the heading", root.targetLabel, "den");
 			t.Errorf("%s isn't headed with the TV's name (%q)", c.file, c.snippet)
 		}
 	}
+}
+
+// A partial broadcast selection stays the same named rooms even if a saved
+// TV is removed or another appears before the user begins playback.
+func TestBroadcastUsesConfirmedExactTargets(t *testing.T) {
+	src := readSource(t, "apps", "linux", "CastWindow.qml")
+	fn := qmlBlock(t, src, "  function castArgs(", "  ")
+	runNode(t, fn+`
+var broadcasting = true, castTo = ["den", "bedroom"], castableTvs = [{id:"den_2"},{id:"bedroom"}];
+if (JSON.stringify(castArgs()) !== JSON.stringify(["--to","=den,=bedroom"])) throw Error("broadcast changed selected rooms");
+broadcasting = false;
+if (castArgs().length !== 0) throw Error("single TV gained broadcast selector");
+`)
+}
+
+func TestBarSpeakerOnlyVolumeKeepsItsExactSpeaker(t *testing.T) {
+	runNode(t, barScript(t, `
+root.tv = {}; root.tvs = []; root.selected = ""; root.sonos = {id:"audio",host:"loopback",volume:20,muted:false};
+root.setVolume(30);
+root.sonos = {id:"new_audio",host:"loopback",volume:20,muted:false};
+fireDebounce();
+want("delayed level goes to original speaker", volumeProcess.command, ["beam","-s","=audio","vol","30"]);
+root.toggleMute();
+want("mute waiting for new speaker", root._pendingVolume, {args:["mute"],target:"",speaker:"new_audio"});
+root.sonos = {};
+volumeProcess.running = false;
+volumeExited(0);
+want("accepted mute remains on exact speaker", volumeProcess.command, ["beam","-s","=new_audio","mute"]);
+volumeProcess.running = false;
+root.setVolume(45); root.toggleMute();
+want("no device cannot send a new volume action", volumeProcess.command, ["beam","-s","=new_audio","mute"]);
+want("no volume debounce without device", volumeDebounce.running, false);
+`))
+}
+
+func TestBarRejectedMuteRestoresObservationAndKeepsNewerEdit(t *testing.T) {
+	runNode(t, barScript(t, `
+root.tv = {id:"den", volume:12, muted:false};
+root.toggleMute(); want("optimistic",root.muted,true);
+volumeProcess.running = false; volumeExited(1);
+want("failed mute returns to observed",root.muted,false);
+root.toggleMute();
+root.toggleMute();
+want("newer unmute waits",root.muted,false);
+volumeProcess.running = false; volumeExited(1);
+want("old failure preserved queued unmute",volumeProcess.command,["beam","-t","=den","unmute"]);
+want("newer value remains displayed",root.muted,false);
+`))
 }

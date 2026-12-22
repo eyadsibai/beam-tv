@@ -127,20 +127,23 @@ func TestVolume_LinuxAppNotifiesOnlyTheMatchingBar(t *testing.T) {
 	for _, name := range []string{"queueBarVolume", "flushBarVolume", "clearBarVolume"} {
 		script.WriteString(qmlFunction(t, app, name) + "\n}\n")
 	}
-	for _, name := range []string{"applyTvVolume", "_muteInFlight"} {
+	for _, name := range []string{"applyTvVolume"} {
 		script.WriteString(strings.Replace(qmlFunction(t, bar, name), "function applyTvVolume(", "function applyBarVolume(", 1) + "\n}\n")
 	}
+	mutedBinding := strings.TrimSpace(strings.SplitN(lineWith(t, bar, "readonly property bool muted:"), "muted:", 2)[1])
+	script.WriteString("function barMuted() { return " + mutedBinding + "; }\n")
 	script.WriteString(`
 var target = "den", tv = {id:"den", volume:10, muted:false}, sonos = {};
 var canControlTV = true, Style = {omarchy:true}, Quickshell = {env() {return "/fake";}};
 var barVolumePending = null, calls = [], barVolumeNotice = {active:false, command:[],
   get running() {return this.active;}, set running(v) {this.active = v; if (v) calls.push(this.command);}};
 var barVolumeTimer = {running:false, restart() {this.running = true;}, stop() {this.running = false;}};
-var volumeProcess = {running:false, command:[]}, _pendingVolume = null;
+var volumeProcess = {running:false, command:[]}, _pendingVolume = null, _muted = -1;
+Object.defineProperties(globalThis, {hasSonos:{get:()=>!!sonos.host}, sonosMuted:{get:()=>sonos.muted === true}});
 function check(ok, why) { if (!ok) throw Error(why + ": " + JSON.stringify({tv,barVolumePending,command:barVolumeNotice.command})); }
 function send() { barVolumeTimer.running = false; flushBarVolume(); }
 queueBarVolume(30,false); queueBarVolume(31,true); send();
-check(calls.length === 1 && JSON.stringify(calls[0]) === JSON.stringify(["omarchy-shell","-q","eyad.beam","tvVolume","den","31","true"]), "coalesce volume notices");
+check(calls.length === 1 && JSON.stringify(calls[0]) === JSON.stringify(["env","OMARCHY_SHELL_IPC_TIMEOUT=2s","omarchy-shell","-q","eyad.beam","tvVolume","den","31","true"]), "coalesce volume notices");
 queueBarVolume(32,false); send(); check(calls.length === 1 && barVolumePending.level === 32, "busy IPC keeps latest pending");
 clearBarVolume(); barVolumeNotice.running = false; send(); check(barVolumePending === null && calls.length === 1, "disconnected pipe never replays notice");
 queueBarVolume(35,true); send(); check(calls.length === 2, "fresh pipe sends a new observation");
@@ -151,13 +154,15 @@ target = "den"; tv.id = "bedroom"; queueBarVolume(37,false); send(); check(calls
 tv.id = "den"; applyBarVolume("bedroom",40,true); check(tv.volume === 10 && !tv.muted, "bar ignores different room");
 canControlTV = false; applyBarVolume("den",40,true); check(tv.volume === 10, "speaker-only bar ignores notice");
 canControlTV = true; applyBarVolume("den",40,true); check(tv.volume === 40 && tv.muted, "matching room follows TV");
-volumeProcess.running = true; volumeProcess.command = ["beam","-t","den","unmute"]; tv.muted = false;
-applyBarVolume("den",41,true); check(tv.volume === 41 && !tv.muted, "pending local unmute wins");
-volumeProcess.command = ["beam","-t","bedroom","unmute"]; applyBarVolume("den",42,true); check(tv.muted, "other room mute cannot hold this room");
-volumeProcess.command = ["beam","-t","den","vol","30"]; _pendingVolume = {target:"den",args:["mute"]}; tv.muted = true;
-applyBarVolume("den",43,false); check(tv.muted, "queued local mute wins");
-_pendingVolume = {target:"bedroom",args:["mute"]}; applyBarVolume("den",44,false); check(!tv.muted, "queued mute for a different room does not hold");
+volumeProcess.running = true; volumeProcess.command = ["beam","-t","=den","unmute"]; _muted = 0;
+applyBarVolume("den",41,true); check(tv.volume === 41 && tv.muted && !barMuted(), "pending local unmute wins while recording observation");
+volumeProcess.command = ["beam","-t","=bedroom","unmute"]; _muted = -1; applyBarVolume("den",42,true); check(barMuted(), "other room mute cannot hold this room");
+volumeProcess.command = ["beam","-t","=den","vol","30"]; _pendingVolume = {target:"den",args:["mute"]}; _muted = 1;
+applyBarVolume("den",43,false); check(barMuted() && !tv.muted, "queued local mute wins");
+_pendingVolume = {target:"bedroom",args:["mute"]}; _muted = -1; applyBarVolume("den",44,false); check(!barMuted(), "queued mute for a different room does not hold");
 applyBarVolume("den",101,true); check(tv.volume === 44, "invalid volume refused");
+sonos = {host:"speaker-fixture",muted:true,volume:25}; applyBarVolume("den",45,false);
+check(barMuted() && tv.volume === 45 && !tv.muted, "linked speaker's mute is independent of TV");
 `)
 	node, err := exec.LookPath("node")
 	contract.Need(t, err == nil, "needs node")

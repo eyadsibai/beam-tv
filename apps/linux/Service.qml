@@ -43,7 +43,7 @@ Item {
   readonly property bool tvReachable: tv.reachable === true
   // An unconfigured or speaker-only home has no TV target; wait for status before
   // starting a pipe or other TV command. Standby and explicit reachable hosts count.
-  readonly property bool canControlTV: loaded && !missingCli && !migrationPending && (tvs.length > 0 || tvReachable)
+  readonly property bool canControlTV: loaded && !missingCli && !migrationPending && (target ? tvs.some(function(t) { return t.id === target }) : tvReachable)
   readonly property bool tvOn: _tvPower === -1 ? tv.on === true : _tvPower === 1
   readonly property bool sonosReachable: sonos.reachable === true
   readonly property bool sonosMuted: sonos.muted === true
@@ -52,6 +52,9 @@ Item {
   readonly property bool hasSonos: !!sonos.host
   // What to call it: the brand people see on the box
   readonly property string speakerBrand: ({ heos: "HEOS", musiccast: "MusicCast" })[String(sonos.kind || "")] || "Sonos"
+  // In a speaker-only home, pin the selected speaker just as a TV is pinned.
+  readonly property string standaloneSpeaker: !target && hasSonos ? String(sonos.id || "") : ""
+  readonly property bool canControlAudio: canControlTV || (loaded && !missingCli && !migrationPending && standaloneSpeaker !== "")
   readonly property bool volumeReachable: hasSonos ? sonosReachable : tvOn
   readonly property bool muted: _muted >= 0 ? _muted === 1 : (hasSonos ? sonosMuted : tv.muted === true)
   readonly property var _reportedVolume: hasSonos ? sonos.volume : tv.volume
@@ -109,8 +112,8 @@ Item {
   // beam starts the app with BEAM_TV set to the TV the command named, or the default. It
   // stays on that TV whatever `beam use` does later, until a request for another TV is
   // accepted (switchTo). With no TV set up yet it takes the first one status names.
-  property string target: Quickshell.env("BEAM_TV") || ""
-  function targetedFor(name, args) { return name ? ["-t", name].concat(args) : args }
+  property string target: String(Quickshell.env("BEAM_TV") || "").replace(/^=/, "")
+  function targetedFor(name, args) { return name ? ["-t", "=" + name].concat(args) : args }
   function targeted(args) { return targetedFor(target, args) }
   function beam(args) { return ["beam"].concat(targeted(args)) }
   // What to call a TV on screen: its name, with spaces for _. Names are [a-z0-9_], so no two
@@ -156,7 +159,7 @@ Item {
     if (!name || name === target) return
     if (volumeDebounce.running) {
       volumeDebounce.stop()
-      runVolume(["vol", String(_volume)], _volumeFor)
+      runVolume(["vol", String(_volume)], _volumeFor, _volumeSpeakerFor)
     }
     _pendingSteps = 0
     clearBarVolume()
@@ -210,13 +213,14 @@ Item {
     appsProcess.forKey = key
     appsProcess.madeReachable = tvReachable
     // Pinned to the TV the status named, so a switch in the meantime can't answer for another
-    appsProcess.command = tv.id ? ["beam", "-t", String(tv.id), "apps", "--json"] : ["beam", "apps", "--json"]
+    appsProcess.command = ["beam"].concat(targetedFor(String(tv.id || ""), ["apps", "--json"]))
     appsProcess.running = true
   }
 
   // Migration requires user action; ordinary status errors retain the polling cadence.
   // Display localized messages without copying private stderr.
   function statusFailure(code) {
+    if (code === 2) loaded = false
     if (code === 78) {
       migrationPending = true
       missedPolls = Math.min(missedPolls + 1, 5)
@@ -235,6 +239,11 @@ Item {
     if (migrationPending) {
       migrationPending = false
       if (watchCast) castWatchRestart.restart()
+    }
+    if (target && String((parsed.tv || {}).id || "") !== target) {
+      loaded = false
+      lastError = strings.t("service.statusFailed")
+      return
     }
     tv = parsed.tv || {}
     setup = parsed.setup || {}
@@ -295,19 +304,25 @@ Item {
   // Volume/mute have their own process so they work while a scene runs.
   // Each goes to the TV it was set for, even when the app switches TVs before it's sent.
   function setVolume(v) {
+    if (!canControlAudio) return
     _volume = Math.max(0, Math.min(100, Math.round(v)))
     _volumeFor = target
+    _volumeSpeakerFor = standaloneSpeaker
     volumeDebounce.restart()
   }
   property string _volumeFor: ""
+  property string _volumeSpeakerFor: ""
   function nudgeVolume(delta) {
+    if (!canControlAudio) return
     if (volumeLevel) setVolume(volume + delta)
     else if (volumeAccepted || volumeProcess.running) { _pendingSteps += delta > 0 ? 1 : -1; _stepsFor = target }   // every press counts
     else runVolume(["vol", delta > 0 ? "up" : "down"])
   }
   function toggleMute() {
-    _muted = muted ? 0 : 1
-    runVolume([muted ? "mute" : "unmute"])
+    if (!canControlAudio) return
+    var next = !muted
+    _muted = next ? 1 : 0
+    runVolume([next ? "mute" : "unmute"])
   }
   // The pipe reports the TV's own state. The linked speaker and optimistic
   // level/mute are independent overlays, so a stale report cannot undo them.
@@ -331,7 +346,7 @@ Item {
     let notice = barVolumePending
     barVolumePending = null
     if (!canControlTV || notice.target !== target || notice.target !== tv.id) return
-    barVolumeNotice.command = ["omarchy-shell", "-q", "eyad.beam", "tvVolume", notice.target, String(notice.level), String(notice.muted)]
+    barVolumeNotice.command = ["env", "OMARCHY_SHELL_IPC_TIMEOUT=2s", "omarchy-shell", "-q", "eyad.beam", "tvVolume", notice.target, String(notice.level), String(notice.muted)]
     barVolumeNotice.running = true
   }
   function clearBarVolume() {
@@ -349,17 +364,34 @@ Item {
     // latest one when the client ends (even if the bar was unavailable).
     onRunningChanged: if (!running && root.barVolumePending) barVolumeTimer.restart()
   }
-  function runVolume(args, forTarget) {
+  function rollbackVolume(args, name, speaker) {
+    if (name !== target || speaker !== standaloneSpeaker) return
+    let pending = _pendingVolume
+    let here = pending && pending.target === name && pending.speaker === speaker
+    const isMute = function(word) { return word === "mute" || word === "unmute" }
+    if (isMute(args[0])) {
+      if (!here || !isMute(pending.args[0])) _muted = -1
+    } else if (args[0] === "vol") {
+      let newerSlider = volumeDebounce.running && _volumeFor === name && _volumeSpeakerFor === speaker
+      if (!newerSlider && (!here || pending.args[0] !== "vol")) _volume = -1
+    }
+  }
+  function runVolume(args, forTarget, forSpeaker) {
+    if (forTarget === undefined && !canControlAudio) return
     var name = forTarget === undefined ? target : forTarget
+    var speaker = forTarget === undefined ? standaloneSpeaker : (forSpeaker || "")
     lastError = ""   // the next action clears an earlier one's failure
     errorHold.stop()
-    if (volumeAccepted || volumeProcess.running) { _pendingVolume = { args: args, target: name }; return }
+    if (volumeAccepted || volumeProcess.running) { _pendingVolume = { args: args, target: name, speaker: speaker }; return }
     volumeAccepted = true
     volumeProcess.began = false
-    volumeProcess.command = ["beam"].concat(targetedFor(name, args))
+    volumeProcess.forTarget = name
+    volumeProcess.forSpeaker = speaker
+    volumeProcess.args = args
+    volumeProcess.command = ["beam"].concat(speaker ? ["-s", "=" + speaker].concat(args) : targetedFor(name, args))
     volumeProcess.running = true
   }
-  property var _pendingVolume: null   // { args, target }
+  property var _pendingVolume: null   // { args, target, speaker }
   property int _pendingSteps: 0   // vol up (+) and down (-) presses waiting, when there's no level to set
   property string _stepsFor: ""   // the TV they're for (a switch drops them)
 
@@ -580,7 +612,7 @@ Item {
   Timer {
     id: volumeDebounce
     interval: 150
-    onTriggered: root.runVolume(["vol", String(root._volume)], root._volumeFor)
+    onTriggered: root.runVolume(["vol", String(root._volume)], root._volumeFor, root._volumeSpeakerFor)
   }
 
   // The TV takes a while to wake or sleep; stop pretending after 45s.
@@ -810,6 +842,9 @@ Item {
 
   Process {
     id: volumeProcess
+    property string forTarget: ""
+    property string forSpeaker: ""
+    property var args: []
     property bool began: false
     onStarted: began = true
     onRunningChanged: if (!running && !began && root.volumeAccepted) finish(127, true)
@@ -825,7 +860,8 @@ Item {
           : root.hasSonos ? strings.t("service.speakerNoAnswer").arg(root.speakerBrand) : strings.t("service.tvNoAnswer")
         root.holdError(lines[lines.length - 1] || fallback)
       }
-      if (failedStart) {
+      if (code !== 0) root.rollbackVolume(volumeProcess.args, volumeProcess.forTarget, volumeProcess.forSpeaker)
+      if (failedStart && volumeProcess.forTarget === root.target && volumeProcess.forSpeaker === root.standaloneSpeaker) {
         volumeDebounce.stop()
         root._volume = -1
         root._muted = -1
@@ -836,7 +872,7 @@ Item {
       if (root._pendingVolume) {
         let next = root._pendingVolume
         root._pendingVolume = null
-        root.runVolume(next.args, next.target)
+        root.runVolume(next.args, next.target, next.speaker)
       } else if (root._pendingSteps !== 0) {
         let up = root._pendingSteps > 0
         root._pendingSteps += up ? -1 : 1
