@@ -600,10 +600,16 @@ func runScheduleAction(ctx context.Context, d *config.Dict, a schedule.Action) e
 			return err
 		}
 	}
-	if a.Command == "off" && cfg.Kind == "cec" {
-		if p, ok := drv.(device.PowerOff); ok {
-			_, err := p.TurnOff(ctx)
+	if a.Command == "off" {
+		if p, ok := drv.(device.PairedPowerOff); ok {
+			_, err := p.TurnOffPaired(ctx)
 			return err
+		}
+		if cfg.Kind == "cec" {
+			if p, ok := drv.(device.PowerOff); ok {
+				_, err := p.TurnOff(ctx)
+				return err
+			}
 		}
 	}
 	if a.Command == "wait-tv" {
@@ -634,10 +640,21 @@ func waitScheduledTV(ctx context.Context, drv device.Driver, wait time.Duration)
 	ctx, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
 	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		s, err := drv.Connect(ctx, device.PairNever)
 		if err == nil {
+			// CEC and DLNA construct lazy sessions without contacting the TV.
+			// Other drivers already require a receiver's reply when connecting.
+			switch drv.Info().Kind {
+			case "cec", "dlna":
+				_, err = s.Status(ctx)
+			}
 			s.Close()
-			return nil
+			if err == nil {
+				return ctx.Err()
+			}
 		}
 		select {
 		case <-ctx.Done():

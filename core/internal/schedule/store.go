@@ -404,7 +404,9 @@ func (s Store) Review(ctx context.Context, verify func(Plan) error) error {
 // timer known to belong to a different store must be left entirely alone.
 func (s Store) DisableAll(ctx context.Context, stop func() error) error {
 	if _, err := os.Lstat(s.Dir); errors.Is(err, os.ErrNotExist) {
-		return nil
+		// The systemd timer name is shared by stores. Even when this store
+		// has never existed, uninstall must check for a timer elsewhere.
+		return stop()
 	}
 	if _, err := runtime.PrivateDir(s.Dir); err != nil {
 		return err

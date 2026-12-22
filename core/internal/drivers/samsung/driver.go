@@ -156,6 +156,16 @@ func (d *Driver) sendWake(h string) error {
 // on (one that doesn't answer, or says standby, is "already off"), and never on an answer
 // that isn't a device description, which can't say.
 func (d *Driver) TurnOff(ctx context.Context) (string, error) {
+	return d.turnOff(ctx, device.PairIfNeeded)
+}
+
+// TurnOffPaired keeps the already-off check while forbidding a pairing prompt
+// from an unattended power-off action.
+func (d *Driver) TurnOffPaired(ctx context.Context) (string, error) {
+	return d.turnOff(ctx, device.PairNever)
+}
+
+func (d *Driver) turnOff(ctx context.Context, mode device.PairMode) (string, error) {
 	d.tighten()
 	h, err := d.address()
 	if err != nil {
@@ -172,7 +182,7 @@ func (d *Driver) TurnOff(ctx context.Context) (string, error) {
 	if !poweredOn(in.dev) {
 		return "already off", nil
 	}
-	s := &session{d: d, mode: device.PairIfNeeded}
+	s := &session{d: d, mode: mode}
 	defer s.Close()
 	return "", s.press(ctx, "KEY_POWER")
 }

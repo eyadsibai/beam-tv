@@ -136,6 +136,12 @@ type PowerOff interface {
 	TurnOff(ctx context.Context) (string, error)
 }
 
+// PairedPowerOff is a Driver whose off command can check the power state before
+// opening a session, and must use existing pairing if a power key is needed.
+type PairedPowerOff interface {
+	TurnOffPaired(ctx context.Context) (string, error)
+}
+
 // ActiveSourcer is a Driver whose TV can be switched to one input only, this computer's,
 // without a session (HDMI-CEC: it makes this computer the active source): beam input.
 // args are beam input's own; one that names another input is an Error of kind

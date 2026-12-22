@@ -133,6 +133,9 @@ func (s Systemd) Install(ctx context.Context) error {
 	return callSystemctl(ctx, "enable", "--now", timerPath)
 }
 func (s Systemd) Stop(ctx context.Context) error {
+	if _, err := os.Lstat(filepath.Join(s.Dir, "beam-schedule.timer")); errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
 	return s.StopUsing(ctx, func(ctx context.Context, args ...string) ([]byte, error) {
 		cmd := exec.CommandContext(ctx, "systemctl", args...)
 		cmd.WaitDelay = time.Second
@@ -147,12 +150,6 @@ func (s Systemd) StopUsing(ctx context.Context, run func(context.Context, ...str
 		return nil
 	}
 	path := filepath.Join(s.Dir, "beam-schedule.timer")
-	if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	if err := safeUnit(path); err != nil {
-		return err
-	}
 	// The same unit name in a different store (or a user-created unit) must
 	// not be stopped by a remove/disable in this store.
 	check, cancel := context.WithTimeout(ctx, 15*time.Second)
@@ -165,16 +162,23 @@ func (s Systemd) StopUsing(ctx context.Context, run func(context.Context, ...str
 	if fragment == "" {
 		return nil
 	}
-	ours, err := filepath.EvalSymlinks(path)
-	if err != nil {
-		return err
-	}
 	actual, err := filepath.EvalSymlinks(fragment)
 	if err != nil {
 		return errors.New("couldn't verify the systemd user timer's ownership")
 	}
+	ours, err := filepath.EvalSymlinks(path)
+	if errors.Is(err, os.ErrNotExist) {
+		// The active fragment exists but our store contains no timer.
+		return ErrForeignTimer
+	}
+	if err != nil {
+		return err
+	}
 	if actual != ours {
 		return ErrForeignTimer
+	}
+	if err := safeUnit(path); err != nil {
+		return err
 	}
 	stop, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()

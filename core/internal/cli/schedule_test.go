@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -14,10 +15,12 @@ import (
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
 	driverlg "github.com/eyadsibai/beam-tv/core/internal/drivers/lg"
+	"github.com/eyadsibai/beam-tv/core/internal/drivers/samsung"
 	"github.com/eyadsibai/beam-tv/core/internal/schedule"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 	simlg "github.com/eyadsibai/beam-tv/core/internal/sim/lg"
+	simsamsung "github.com/eyadsibai/beam-tv/core/internal/sim/samsung"
 	simsonos "github.com/eyadsibai/beam-tv/core/internal/sim/sonos"
 	"github.com/eyadsibai/beam-tv/core/internal/sleeptimer"
 )
@@ -477,5 +480,141 @@ func TestSchedulePlanWillNotRunAnotherActionAfterWallClockJump(t *testing.T) {
 	}
 	if err := runSchedulePlanWithClock(t.Context(), plan, now); err == nil || sound.State().Volume != 19 || sound.State().Muted {
 		t.Fatal("scene continued after its wall-clock deadline")
+	}
+}
+
+// An already-off Samsung must complete the off action without a remote connection,
+// so the rest of the scheduled scene can run. An on TV still requires saved pairing.
+func TestScheduleSamsungOffChecksStandbyBeforePairing(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("multi-address simulator fixture")
+	}
+	conf := strings.Replace(scheduleConfig, "kind = 'lg'", "kind = 'samsung'", 1)
+	home := sandbox(t, conf)
+	tv, err := simsamsung.Start(simsamsung.Options{Host: "127.0.0.80"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { tv.Close() })
+	sound, err := simsonos.Start(simsonos.Options{Host: "127.0.0.82"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { sound.Close() })
+	driver := samsung.New(device.Config{Kind: "samsung", Name: "living", Host: tv.Host()}).(*samsung.Driver)
+	if _, err := driver.Pair(t.Context(), io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	before := tv.State()
+	scene := filepath.Join(home, "config", "beam", "scenes", "quiet")
+	if err := os.WriteFile(scene, []byte("tv off\n-s =sound vol 17\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	settings, err := config.Settings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := compileSchedule(settings, schedule.Selection{}, strings.Fields("-t =living scene quiet"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := tv.Set(map[string]any{"power": "standby"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := runSchedulePlan(t.Context(), plan); err != nil {
+		t.Fatalf("already-off Samsung interrupted the scene: %v", err)
+	}
+	if state := tv.State(); state.Power != "standby" || len(state.Keys) != len(before.Keys) || state.Prompts != before.Prompts || sound.State().Volume != 17 {
+		t.Fatal("standby off did not preserve power and pairing while completing the scene")
+	}
+	if err := tv.Set(map[string]any{"power": "on"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := runSchedulePlan(t.Context(), plan); err != nil {
+		t.Fatalf("paired Samsung off failed: %v", err)
+	}
+	limit := time.Now().Add(2 * time.Second)
+	for tv.State().Power != "standby" && time.Now().Before(limit) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if state := tv.State(); state.Power != "standby" || len(state.Keys) != len(before.Keys)+1 || state.Prompts != before.Prompts {
+		t.Fatal("paired off did not send exactly one power key")
+	}
+	if err := tv.Set(map[string]any{"power": "on"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(config.KeysDir(), "living.samsung-token")); err != nil {
+		t.Fatal(err)
+	}
+	if err := runSchedulePlan(t.Context(), plan); err == nil {
+		t.Fatal("scheduled off paired with an unpaired on TV")
+	}
+	if state := tv.State(); state.Power != "on" || len(state.Keys) != len(before.Keys)+1 || state.Prompts != before.Prompts {
+		t.Fatal("scheduled off sent an unpaired key or prompted")
+	}
+}
+
+type scheduleReadinessDriver struct {
+	device.Driver
+	kind                         string
+	replies                      []error
+	connections, queries, closes int
+	modes                        []device.PairMode
+}
+type scheduleReadinessSession struct {
+	device.Session
+	driver *scheduleReadinessDriver
+}
+
+func (d *scheduleReadinessDriver) Info() device.Info {
+	return device.Info{Kind: d.kind}
+}
+func (d *scheduleReadinessDriver) Connect(_ context.Context, mode device.PairMode) (device.Session, error) {
+	d.connections++
+	d.modes = append(d.modes, mode)
+	return &scheduleReadinessSession{driver: d}, nil
+}
+func (s *scheduleReadinessSession) Status(context.Context) (device.Status, error) {
+	d := s.driver
+	i := min(d.queries, len(d.replies)-1)
+	d.queries++
+	return device.Status{}, d.replies[i]
+}
+func (s *scheduleReadinessSession) Close() error {
+	s.driver.closes++
+	return nil
+}
+
+// Some drivers open lazy sessions. Readiness depends on a reply from the
+// selected receiver, not on constructing the session.
+func TestScheduleWaitTVRequiresAStatusReply(t *testing.T) {
+	sandbox(t, "")
+	for _, tc := range []struct {
+		name, kind           string
+		replies              []error
+		timeout              time.Duration
+		wantErr              bool
+		queries, connections int
+	}{
+		{"late receiver", "dlna", []error{device.Errorf(device.ErrNoAnswer, "not ready"), nil}, 4 * time.Second, false, 2, 2},
+		{"silent receiver", "dlna", []error{device.Errorf(device.ErrNoAnswer, "not ready")}, 100 * time.Millisecond, true, 1, 1},
+		{"standby receiver", "cec", []error{device.Errorf(device.ErrOff, "off")}, 100 * time.Millisecond, true, 1, 1},
+		{"eager connection", "lg", []error{nil}, 4 * time.Second, false, 0, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := &scheduleReadinessDriver{kind: tc.kind, replies: tc.replies}
+			err := waitScheduledTV(t.Context(), d, tc.timeout)
+			if tc.wantErr && !errors.Is(err, context.DeadlineExceeded) || !tc.wantErr && err != nil {
+				t.Fatalf("wait error %v", err)
+			}
+			if d.queries != tc.queries || d.connections != tc.connections || d.closes != tc.connections {
+				t.Fatalf("queries=%d connections=%d closes=%d, want %d queries and %d sessions", d.queries, d.connections, d.closes, tc.queries, tc.connections)
+			}
+			for _, mode := range d.modes {
+				if mode != device.PairNever {
+					t.Fatal("scheduled wait may pair")
+				}
+			}
+		})
 	}
 }
