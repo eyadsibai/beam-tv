@@ -51,7 +51,8 @@ exit 7`)
 	}
 }
 
-// These three commands used to be the Python scene suite's last hand-back cases.
+// The two foreground caster commands still hand back their tool output. The
+// standalone GUI uses window IPC, covered by the Linux app contracts.
 func TestCasterDispatchParity(t *testing.T) {
 	for _, tc := range []struct {
 		args []string
@@ -59,7 +60,6 @@ func TestCasterDispatchParity(t *testing.T) {
 	}{
 		{[]string{"cast", "pause"}, "cast"},
 		{[]string{"seek", "10"}, "cast"},
-		{[]string{"gui"}, "omarchy-shell"},
 	} {
 		t.Run(strings.Join(tc.args, " "), func(t *testing.T) {
 			h := contract.New(t)
@@ -70,35 +70,35 @@ func TestCasterDispatchParity(t *testing.T) {
 	}
 }
 
-func TestCasterGUIKeepsTheForegroundIOAndExitCode(t *testing.T) {
+func TestCasterKeepsTheForegroundIOAndExitCode(t *testing.T) {
 	h := contract.New(t).Input("keep spaces \n")
-	h.Stub("omarchy-shell", `printf 'arg <%s>\n' "$@"
+	h.Stub("cast", `printf 'arg <%s>\n' "$@"
 IFS= read -r text
 printf 'child received <%s>\n' "$text"
 printf 'helper stderr\n' >&2
 exit 7`)
-	args := []string{"gui", "ignored", "extra argument"}
-	h.Beam(args...).Want(7, "arg <eyad.beam>\narg <caster>\nchild received <keep spaces >\n", "helper stderr\n")
+	args := []string{"cast", "pause", "extra argument"}
+	h.Beam(args...).Want(7, "arg <pause>\narg <extra argument>\nchild received <keep spaces >\n", "helper stderr\n")
 }
 
-func TestCasterGUIInheritsTheTerminal(t *testing.T) {
+func TestCasterInheritsTheTerminal(t *testing.T) {
 	h := contract.New(t)
-	h.Stub("omarchy-shell", `test -t 0 && test -t 1 && test -t 2 && printf 'all streams are terminals\n'`)
-	tm := h.Terminal("gui")
+	h.Stub("cast", `test -t 0 && test -t 1 && test -t 2 && printf 'all streams are terminals\n'`)
+	tm := h.Terminal("cast", "pause")
 	tm.WantEnd(0)
 	if !strings.Contains(tm.Screen(), "all streams are terminals") {
 		t.Errorf("terminal shows %q", tm.Screen())
 	}
 }
 
-func TestCasterGUIParentTERMWaitsForTheChild(t *testing.T) {
+func TestCasterParentTERMWaitsForTheChild(t *testing.T) {
 	h := contract.New(t)
-	h.Stub("omarchy-shell", `trap 'echo child got TERM; exit 9' TERM
+	h.Stub("cast", `trap 'echo child got TERM; exit 9' TERM
 printf 'ready\n'
 IFS= read -r text
 printf 'child finished <%s>\n' "$text"
 exit 7`)
-	p := h.Start("gui")
+	p := h.Start("cast", "pause")
 	h.Until("the foreground child", func() bool { return strings.Contains(p.Out(), "ready\n") })
 	p.Signal(syscall.SIGTERM)
 	p.Write("finished normally\n")
@@ -106,7 +106,7 @@ exit 7`)
 	p.Wait().Want(-int(syscall.SIGTERM), "ready\nchild finished <finished normally>\n", "")
 }
 
-func TestCasterGUIReportsHelperStartFailures(t *testing.T) {
+func TestCasterReportsHelperStartFailures(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		code int
@@ -117,12 +117,15 @@ func TestCasterGUIReportsHelperStartFailures(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := contract.New(t)
-			if tc.name == "unusable" {
-				h.File("bin/omarchy-shell", "#!/bin/sh\nexit 0\n", 0o600)
+			if err := os.Remove(h.Path("bin/cast")); err != nil {
+				t.Fatal(err)
 			}
-			r := h.Beam("gui")
-			if r.Code != tc.code || r.Out != "" || !strings.Contains(r.Err, "omarchy-shell") || !strings.Contains(r.Err, tc.why) {
-				t.Errorf("gui: exit %d, stdout %q, stderr %q", r.Code, r.Out, r.Err)
+			if tc.name == "unusable" {
+				h.File("bin/cast", "#!/bin/sh\nexit 0\n", 0o600)
+			}
+			r := h.Beam("cast", "pause")
+			if r.Code != tc.code || r.Out != "" || !strings.Contains(r.Err, "cast") || !strings.Contains(r.Err, tc.why) {
+				t.Errorf("cast pause: exit %d, stdout %q, stderr %q", r.Code, r.Out, r.Err)
 			}
 		})
 	}
@@ -157,18 +160,14 @@ func TestCasterWordsWithShellSettings(t *testing.T) {
 }
 
 func TestCasterExecutableTextWrappers(t *testing.T) {
-	for _, args := range [][]string{{"cast", "pause"}, {"seek", "10"}, {"gui"}} {
+	for _, args := range [][]string{{"cast", "pause"}, {"seek", "10"}} {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {
 			h := contract.New(t)
-			tool := "cast"
 			want := "arg <pause>\n"
 			if args[0] == "seek" {
 				want = "arg <seek>\narg <10>\n"
-			} else if args[0] == "gui" {
-				tool = "omarchy-shell"
-				want = "arg <eyad.beam>\narg <caster>\n"
 			}
-			h.File("bin/"+tool, "printf 'arg <%s>\\n' \"$@\"\nexit 7\n", 0o700)
+			h.File("bin/cast", "printf 'arg <%s>\\n' \"$@\"\nexit 7\n", 0o700)
 			h.Beam(args...).Want(7, want, "")
 		})
 	}
