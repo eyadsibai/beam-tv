@@ -1,0 +1,299 @@
+//go:build linux || darwin
+
+package real
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"math"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+)
+
+// recorded is a run on the real LG with #730's eb754a7a (2026-12-22), before its last change to
+// seeks. Its samples hold a time, a state and a second; its events a command's start and end.
+type recorded struct {
+	beam, tv []timingSample
+	events   []struct {
+		from, done float64
+		words      string
+	}
+}
+
+func readRecorded(t *testing.T, name string) recorded {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join("testdata", "lg-timing-"+name+".json"))
+	check(t, err)
+	var file struct{ Beam, TV, Events [][3]any }
+	check(t, json.Unmarshal(raw, &file))
+	var out recorded
+	samples := func(rows [][3]any) []timingSample {
+		var out []timingSample
+		for _, row := range rows {
+			second := -1
+			if n, ok := row[2].(float64); ok {
+				second = int(n)
+			}
+			out = append(out, timingSample{row[0].(float64), row[1].(string), second})
+		}
+		return out
+	}
+	out.beam, out.tv = samples(file.Beam), samples(file.TV)
+	for _, row := range file.Events {
+		out.events = append(out.events, struct {
+			from, done float64
+			words      string
+		}{row[0].(float64), row[1].(float64), row[2].(string)})
+	}
+	return out
+}
+
+func TestTimingVerdictsOnARealLG(t *testing.T) {
+	t.Run("pauses", func(t *testing.T) {
+		r, seen := readRecorded(t, "pauses"), 0
+		for i, e := range r.events {
+			if e.words != "pause" {
+				continue
+			}
+			seen++
+			if text, ok := judgePause(r.beam, r.tv, e.from, r.events[i+1].from, 2); !ok {
+				t.Errorf("pause %d: %s", seen, text)
+			}
+		}
+		same(t, seen, 10)
+	})
+	t.Run("quick pauses", func(t *testing.T) {
+		r, seen := readRecorded(t, "quick"), 0
+		for i := 3; i < len(r.events); i += 4 { // seek; pause, resume, pause, resume; ...
+			seen++
+			same(t, r.events[i].words, "pause")
+			if text, ok := judgePause(r.beam, r.tv, r.events[i].from, r.events[i+1].from, 6); !ok {
+				t.Errorf("quick pause %d: %s", seen, text)
+			}
+		}
+		same(t, seen, 3)
+	})
+	// Beam was about 1.5 s behind for seconds after most, so one second behind and two in turn.
+	t.Run("seeks", func(t *testing.T) {
+		r, wrong := readRecorded(t, "seeks"), 0
+		for i, e := range r.events[1:] {
+			target, to := 0, e.from+8
+			fmt.Sscanf(e.words, "seek %d", &target)
+			if i+2 < len(r.events) {
+				to = r.events[i+2].from
+			}
+			text, ok := judgeSeek(r.beam, r.tv, e.from, e.done, to, target)
+			t.Logf("%s: %t: %s", e.words, ok, text)
+			if !ok {
+				wrong++
+			}
+		}
+		same(t, wrong, 7)
+	})
+}
+
+// each samples what says gives, every quarter second from 0 to end.
+func each(end float64, state string, says func(at float64) int) []timingSample {
+	var out []timingSample
+	for at := 0.0; at < end; at += 0.25 {
+		out = append(out, timingSample{at, state, says(at)})
+	}
+	return out
+}
+
+func TestTimingJudgesAPause(t *testing.T) {
+	at := func(first int, steps ...float64) func(float64) int {
+		return func(now float64) int {
+			second := first
+			for _, s := range steps {
+				if now >= s {
+					second++
+				}
+			}
+			return second
+		}
+	}
+	tv := each(6, "PAUSED_PLAYBACK", at(41))
+	for _, c := range []struct {
+		name string
+		beam []timingSample
+		tv   []timingSample
+		ok   bool
+	}{
+		{"stands at the TV's second", each(6, "paused", at(41)), tv, true},
+		{"stands a second ahead", each(6, "paused", at(42)), tv, true},
+		{"comes to the TV's second at once", each(6, "paused", at(40, 1)), tv, true},
+		{"comes to it late, as before #730", each(6, "paused", at(40, 4)), tv, false},
+		{"ends a second behind", each(6, "paused", at(40)), tv, false},
+		{"ends two ahead", each(6, "paused", at(43)), tv, false},
+		{"moves on twice", each(6, "paused", at(40, 0.5, 1)), tv, false},
+		{"goes back", each(6, "paused", func(now float64) int { return 42 - at(0, 1)(now) }), tv, false},
+		{"goes back and on again", each(6, "paused", func(now float64) int { return 41 - at(0, 1)(now) + at(0, 1.5)(now) }), tv, false},
+		{"Beam never says paused", each(6, "playing", at(41)), tv, false},
+		{"the TV never says paused", each(6, "paused", at(41)), each(6, "PLAYING", at(41)), false},
+		{"the TV doesn't say where", each(6, "paused", at(41)), each(6, "PAUSED_PLAYBACK", func(float64) int { return -1 }), false},
+	} {
+		if text, ok := judgePause(c.beam, c.tv, 0, 6, 2); ok != c.ok {
+			t.Errorf("%s: %t: %s", c.name, ok, text)
+		}
+	}
+	// Only what was said during the pause counts.
+	late := append(each(6, "paused", at(41)), timingSample{6.2, "paused", 50})
+	if text, ok := judgePause(late, tv, 0, 6, 2); !ok {
+		t.Errorf("a sample after the pause counted: %s", text)
+	}
+}
+
+func TestTimingJudgesASeek(t *testing.T) {
+	// clock goes on from 90 after start, from the old place, 37, before seek took it there.
+	clock := func(start float64) func(float64) int {
+		return func(now float64) int {
+			if now < 0.5 {
+				return 37
+			}
+			return 90 + int(math.Max(0, now-start))
+		}
+	}
+	but := func(says func(float64) int, from, to float64, by int) func(float64) int {
+		return func(now float64) int {
+			if now >= from && now < to {
+				return says(now) + by
+			}
+			return says(now)
+		}
+	}
+	onTime, late := each(7, "PLAYING", clock(0.9)), each(7, "PLAYING", clock(1.9))
+	for _, c := range []struct {
+		name string
+		beam func(float64) int
+		tv   []timingSample
+		ok   bool
+	}{
+		{"with the TV", clock(0.9), onTime, true},
+		{"up to a second ahead", clock(0), onTime, true},
+		{"up to a second behind", clock(1.2), onTime, true},
+		{"two ahead only till a late TV starts", func(now float64) int {
+			if now < 2.9 {
+				return clock(0.5)(now)
+			}
+			return 92 + int(now-2.9)
+		}, late, true},
+		{"the TV's clock jumps two for a sample", clock(0.9), each(7, "PLAYING", but(clock(0.9), 4, 4.25, 2)), true},
+		{"two behind and one in turn", clock(2.4), onTime, false},
+		{"two behind for a second", but(clock(0.9), 3, 4, -2), onTime, false},
+		{"two behind all along", clock(2.9), onTime, false},
+		{"three off once", clock(0.9), each(7, "PLAYING", but(clock(0.9), 4, 4.25, 3)), false},
+		{"goes back a second", but(clock(0.9), 4.25, 4.5, -1), onTime, false},
+		{"back at the old place", but(clock(0.9), 1, 1.25, -53), onTime, false},
+		{"stands for over two seconds", func(now float64) int { return min(clock(0)(now), 92+int(now/4.5)*3) }, onTime, false},
+		{"never gets there", func(float64) int { return 37 }, onTime, false},
+		{"the TV never goes on", clock(0.9), each(7, "PLAYING", func(float64) int { return 90 }), false},
+		{"the TV isn't playing", clock(0.9), each(7, "STOPPED", clock(0.9)), false},
+	} {
+		if text, ok := judgeSeek(each(7, "playing", c.beam), c.tv, 0, 0.5, 7, 90); ok != c.ok {
+			t.Errorf("%s: %t: %s", c.name, ok, text)
+		}
+	}
+	// Beam's samples stop, so none is near the TV's.
+	if text, ok := judgeSeek(each(1, "playing", clock(0.9)), onTime, 0, 0.5, 7, 90); ok {
+		t.Errorf("no sample to compare: %s", text)
+	}
+}
+
+func TestTimingRunsOnlyByName(t *testing.T) {
+	r := &runner{root: "/private/scratch", intent: Intent{generic: true}}
+	clip := filepath.Join(r.root, "Videos", timingClipName)
+	commands := [][]string{{"cast", "pause"}, {"cast", "resume"}, {"cast", "seek", "90"}, {"cast", clip}}
+	for _, args := range commands {
+		if allowedArgs(r, args) {
+			t.Errorf("allowed %q in a run that chose no journey", args)
+		}
+	}
+	if err := castTiming(timePauses(1))(context.Background(), r, io.Discard); err == nil || !strings.Contains(err.Error(), "BEAM_E2E_RUN=timing") {
+		t.Errorf("a run that chose no journey: %v", err)
+	}
+	r.intent.run = regexp.MustCompile("timing")
+	for _, args := range commands {
+		if !allowedArgs(r, args) {
+			t.Errorf("refused %q", args)
+		}
+	}
+	for _, args := range [][]string{{"cast", "seek"}, {"cast", "seek", "-5"}, {"cast", "seek", "200"}, {"cast", "seek", "090"}, {"cast", "seek", "90", "x"}, {"cast", "pause", "x"}, {"cast", "/home/" + timingClipName}, {"cast", "toggle"}} {
+		if allowedArgs(r, args) {
+			t.Errorf("allowed %q", args)
+		}
+	}
+	for pattern, want := range map[string]int{"cast": 0, "timing": 3, "timing_of_pauses": 1, "timing_of_quick": 1, "timing_of_seeks": 1} {
+		got := 0
+		for _, j := range selectJourneys(genericJourneys, regexp.MustCompile(pattern)) {
+			if strings.HasPrefix(j.name, "timing_") {
+				got++
+			}
+		}
+		same(t, got, want)
+	}
+}
+
+// One of each action on the simulated LG. The real run's counts take 6 minutes.
+func TestTimingOnFakeDevices(t *testing.T) {
+	f := setupFake(t)
+	before := f.tv.State()
+	intent := genericWithoutWake(t, f)
+	intent.run = regexp.MustCompile("^timing_")
+	actions := func(ctx context.Context, m *timing) error {
+		for _, part := range []func(context.Context, *timing) error{timePauses(1), timeQuickPauses(1), timeSeeks(90)} {
+			if err := part(ctx, m); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	var out, diag bytes.Buffer
+	err := runJourneys(context.Background(), intent, f.sources, f.parent, &out, &diag, []journey{{"timing_of_each", castTiming(actions)}})
+	if err != nil {
+		t.Fatalf("timing: %v\n%s\n%s", err, out.String(), diag.String())
+	}
+	includes(t, out.String(), "PASS timing_of_each\n")
+	for _, name := range []string{"pause 1", "quick pause 1", "seek to 90", "prev to 0"} {
+		includes(t, diag.String(), "e2e: "+name+": ok: ")
+	}
+	if n := strings.Count(diag.String(), " beam playing "); n < 40 {
+		t.Errorf("only %d samples of Beam playing", n)
+	}
+	includes(t, diag.String(), " tv PAUSED_PLAYBACK ")
+	if strings.Contains(out.String()+diag.String(), f.tv.Host()) {
+		t.Error("the output gives the TV's address")
+	}
+	same(t, f.tv.State().Volume, before.Volume)
+	f.verify(t, before)
+}
+
+// A command that fails ends the sampling and the journey, which quits its caster.
+func TestTimingEndsWithAFailedCommand(t *testing.T) {
+	f := setupFake(t)
+	before := f.tv.State()
+	intent := genericWithoutWake(t, f)
+	intent.run = regexp.MustCompile("^timing_")
+	var out, diag bytes.Buffer
+	began := time.Now()
+	err := runJourneys(context.Background(), intent, f.sources, f.parent, &out, &diag, []journey{{"timing_fails", castTiming(func(ctx context.Context, m *timing) error {
+		_, err := m.do(ctx, "toggle") // not one of its commands
+		return err
+	})}})
+	if err == nil || !strings.Contains(err.Error(), "outside the directed LG journey allowlist") {
+		t.Fatalf("%v\n%s", err, diag.String())
+	}
+	if took := time.Since(began); took > time.Minute {
+		t.Errorf("it took %s", took)
+	}
+	includes(t, out.String(), "FAIL timing_fails\n")
+	includes(t, diag.String(), "e2e: sample ")
+	f.verify(t, before)
+}

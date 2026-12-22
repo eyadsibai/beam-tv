@@ -18,6 +18,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 	"unicode"
@@ -52,6 +53,9 @@ type runner struct {
 	castQuit func(context.Context) error
 	// identityRefused is errDifferentMAC once seen: no TV command after it.
 	identityRefused error
+	// starting is held while a command's profile is checked and it starts: a timing journey has
+	// two at once.
+	starting sync.Mutex
 	// ran, for the tests, is told of each command that finished.
 	ran func(args []string)
 }
@@ -454,6 +458,8 @@ var errDifferentMAC = errors.New("the selected LG's address answered with a diff
 // selected exact profile is read back before each device command. Only an
 // explicit on command can receive WakeCommand's separate wake environment.
 func (r *runner) start(ctx context.Context, args []string, overrides map[string]string, streams childIO) (*child, error) {
+	r.starting.Lock()
+	defer r.starting.Unlock()
 	if r.identityRefused != nil {
 		if !slices.Equal(args, []string{"cast", "quit"}) {
 			return nil, r.identityRefused

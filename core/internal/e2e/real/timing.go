@@ -1,0 +1,293 @@
+//go:build linux || darwin
+
+package real
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"slices"
+	"strconv"
+	"sync"
+	"time"
+
+	"github.com/eyadsibai/beam-tv/core/internal/dlna"
+)
+
+const (
+	timingClipName    = "beam-e2e-timing.mp4"
+	timingClipSeconds = 200
+	// timingGap is how often Beam and the TV are each asked where the video is.
+	timingGap = 250 * time.Millisecond
+)
+
+// timing watches a cast's position: beam cast status beside the TV's own word (#666).
+type timing struct {
+	r      *runner
+	began  time.Time
+	mu     sync.Mutex
+	beam   []timingSample
+	tv     []timingSample
+	checks []timingCheck
+}
+
+// timingCheck is what to judge once the sampling is over.
+type timingCheck struct {
+	name  string
+	judge func(beam, tv []timingSample) (string, bool)
+}
+
+func (m *timing) now() float64 { return time.Since(m.began).Seconds() }
+
+// timePauses pauses n times in normal play, for longer than the caster doubts the TV (4 s).
+func timePauses(n int) func(context.Context, *timing) error {
+	return func(ctx context.Context, m *timing) error {
+		for i := range n {
+			from, err := m.do(ctx, "pause")
+			if err != nil {
+				return err
+			}
+			if err = m.watchPause(ctx, fmt.Sprintf("pause %d", i+1), from, 5600*time.Millisecond, 2); err != nil {
+				return err
+			}
+			// Each pause comes at another moment of the TV's second.
+			if err = m.then(ctx, 5050*time.Millisecond+time.Duration(i)*100*time.Millisecond, "resume"); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+}
+
+// timeQuickPauses pauses, resumes and pauses again while the caster still doubts the TV, n times.
+// The last pause may be put right only as that ends.
+func timeQuickPauses(n int) func(context.Context, *timing) error {
+	return func(ctx context.Context, m *timing) error {
+		for i := range n {
+			if err := m.then(ctx, 1400*time.Millisecond, "pause"); err != nil {
+				return err
+			}
+			if err := m.then(ctx, 1200*time.Millisecond+time.Duration(i)*500*time.Millisecond, "resume"); err != nil {
+				return err
+			}
+			from, err := m.do(ctx, "pause")
+			if err != nil {
+				return err
+			}
+			if err = m.watchPause(ctx, fmt.Sprintf("quick pause %d", i+1), from, 6500*time.Millisecond, 6); err != nil {
+				return err
+			}
+			if err = m.then(ctx, 6*time.Second, "resume"); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+}
+
+// timeSeeks seeks to each target, then starts the video again with cast prev.
+func timeSeeks(targets ...int) func(context.Context, *timing) error {
+	return func(ctx context.Context, m *timing) error {
+		for i, target := range targets {
+			if err := m.watchSeek(ctx, fmt.Sprintf("seek to %d", target), target, 7*time.Second+time.Duration(i)*100*time.Millisecond, "seek", strconv.Itoa(target)); err != nil {
+				return err
+			}
+		}
+		return m.watchSeek(ctx, "prev to 0", 0, 8*time.Second, "prev")
+	}
+}
+
+// castTiming casts a silent clip and samples where Beam and the TV say it is, four times a second,
+// through what actions does; then judges each action. It runs only when BEAM_E2E_RUN names it.
+func castTiming(actions func(context.Context, *timing) error) func(context.Context, *runner, io.Writer) error {
+	return func(ctx context.Context, r *runner, diagnostic io.Writer) (err error) {
+		if r.intent.run == nil {
+			return skipped{"set BEAM_E2E_RUN=timing to authorize the checks of cast status against the TV's own clock (about 6 minutes)"}
+		}
+		video, err := r.clip(ctx, timingClipName, timingClipSeconds)
+		if err != nil {
+			return err
+		}
+		// The reply comes to the port the firewall opens, so before the caster has it.
+		player, err := r.findPlayer(ctx)
+		if err != nil {
+			return err
+		}
+		defer func() { err = errors.Join(err, r.castCleanup(ctx)) }()
+		if _, err = r.okWithin(ctx, 120*time.Second, "cast", video); err != nil {
+			return err
+		}
+		if _, err = waitPlaying(ctx, r, 60*time.Second); err != nil {
+			return err
+		}
+		m := &timing{r: r, began: time.Now()}
+		if err = m.then(ctx, 7*time.Second, "seek", "30"); err != nil {
+			return err
+		}
+		err = m.sample(ctx, player, actions)
+		m.print(diagnostic)
+		if err != nil {
+			return err
+		}
+		return errors.Join(m.judge(diagnostic), stopCast(ctx, r))
+	}
+}
+
+// findPlayer finds the TV's player, to ask it where it is. Its errors give no address.
+func (r *runner) findPlayer(ctx context.Context) (*dlna.Player, error) {
+	var err error
+	for range 3 {
+		var player *dlna.Player
+		if player, err = dlna.FindPlayer(ctx, r.selection.TV.Host, 8765); err == nil {
+			return player, nil
+		}
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+	}
+	return nil, errors.New("finding the TV's player: " + r.diagnostic(Result{Err: err.Error()}))
+}
+
+// sample asks Beam and the TV where the video is, each on its own, while actions runs.
+func (m *timing) sample(ctx context.Context, player *dlna.Player, actions func(context.Context, *timing) error) error {
+	sampling, stop := context.WithCancelCause(ctx)
+	var both sync.WaitGroup
+	every := func(ask func() error) {
+		both.Add(1)
+		go func() {
+			defer both.Done()
+			for sampling.Err() == nil {
+				next := time.Now().Add(timingGap)
+				if err := ask(); err != nil && sampling.Err() == nil {
+					stop(err)
+				}
+				m.r.pause(sampling, time.Until(next))
+			}
+		}()
+	}
+	every(func() error {
+		p, err := m.r.start(sampling, []string{"cast", "status", "--json"}, nil, childIO{})
+		if err != nil {
+			return err // another device at the TV's address, say: nothing more is asked of it
+		}
+		from := m.now()
+		result, err := p.wait(sampling)
+		var s castSnapshot
+		if err == nil && (result.Code != 0 || json.Unmarshal([]byte(result.Out), &s) != nil) {
+			err = errors.New("beam cast status didn't say where the video is: " + m.r.diagnostic(result))
+		}
+		if err != nil {
+			return err
+		}
+		m.add(&m.beam, timingSample{(from + m.now()) / 2, s.State, s.Position})
+		return nil
+	})
+	every(func() error {
+		from, second := m.now(), -1
+		state := player.State(sampling)
+		if at, known, _ := player.Position(sampling); known {
+			second = int(at)
+		}
+		if sampling.Err() == nil {
+			m.add(&m.tv, timingSample{(from + m.now()) / 2, state, second})
+		}
+		return nil
+	})
+	err := m.r.pause(sampling, time.Second)
+	if err == nil {
+		err = actions(sampling, m)
+	}
+	if cause := context.Cause(sampling); cause != nil {
+		err = cause
+	}
+	stop(nil)
+	both.Wait()
+	return err
+}
+
+func (m *timing) add(to *[]timingSample, s timingSample) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	*to = append(*to, s)
+}
+
+// do runs one beam cast command, and gives when it began.
+func (m *timing) do(ctx context.Context, words ...string) (float64, error) {
+	from := m.now()
+	_, err := m.r.okWithin(ctx, 60*time.Second, append([]string{"cast"}, words...)...)
+	return from, err
+}
+
+// then is do, and a wait after it.
+func (m *timing) then(ctx context.Context, wait time.Duration, words ...string) error {
+	if _, err := m.do(ctx, words...); err != nil {
+		return err
+	}
+	return m.r.pause(ctx, wait)
+}
+
+func (m *timing) watchPause(ctx context.Context, name string, from float64, wait time.Duration, stepBy float64) error {
+	if err := m.r.pause(ctx, wait); err != nil {
+		return err
+	}
+	to := m.now()
+	m.checks = append(m.checks, timingCheck{name, func(beam, tv []timingSample) (string, bool) { return judgePause(beam, tv, from, to, stepBy) }})
+	return nil
+}
+
+func (m *timing) watchSeek(ctx context.Context, name string, target int, wait time.Duration, words ...string) error {
+	from, err := m.do(ctx, words...)
+	if err != nil {
+		return err
+	}
+	done := m.now()
+	if err = m.r.pause(ctx, wait); err != nil {
+		return err
+	}
+	to := m.now()
+	m.checks = append(m.checks, timingCheck{name, func(beam, tv []timingSample) (string, bool) { return judgeSeek(beam, tv, from, done, to, target) }})
+	return nil
+}
+
+// print writes a line for each sample, in order: when, who, the state and the second.
+func (m *timing) print(out io.Writer) {
+	type line struct {
+		at   float64
+		text string
+	}
+	var lines []line
+	for _, side := range []struct {
+		who     string
+		samples []timingSample
+	}{{"beam", m.beam}, {"tv", m.tv}} {
+		for _, s := range side.samples {
+			second := "-"
+			if s.second >= 0 {
+				second = strconv.Itoa(s.second)
+			}
+			lines = append(lines, line{s.at, fmt.Sprintf("e2e: sample %.2f %s %.20s %s", s.at, side.who, s.state, second)})
+		}
+	}
+	slices.SortStableFunc(lines, func(a, b line) int { return cmp.Compare(a.at, b.at) })
+	for _, l := range lines {
+		fmt.Fprintln(out, l.text)
+	}
+}
+
+// judge prints what each action came to; the error names those that failed.
+func (m *timing) judge(out io.Writer) error {
+	var failed []error
+	for _, c := range m.checks {
+		text, ok := c.judge(m.beam, m.tv)
+		word := "ok"
+		if !ok {
+			word = "WRONG"
+			failed = append(failed, fmt.Errorf("%s: %s", c.name, text))
+		}
+		fmt.Fprintf(out, "e2e: %s: %s: %s\n", c.name, word, text)
+	}
+	return errors.Join(failed...)
+}
