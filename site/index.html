@@ -434,7 +434,7 @@ footer a{color:var(--soft)}
         <div class="term-bar"><span>your computer</span><button type="button" id="demo-toggle" hidden>Pause</button></div>
         <ol class="cmds" aria-label="Example commands. Pick one to see it on the drawing of a TV.">
           <li><button type="button" aria-current="true">beam movie <span class="c"># saved scene: wake TV, set volume, open Plex</span></button></li>
-          <li><button type="button">beam cast ~/Videos/movie.mkv --all <span class="c"># play a film on every TV, with subtitles</span></button></li>
+          <li><button type="button">beam cast ~/Videos/movie.mkv --all <span class="c"># play a film on TVs that can cast</span></button></li>
           <li><button type="button">beam youtube dQw4w9WgXcQ <span class="c"># or a YouTube video</span></button></li>
           <li><button type="button">beam vol 25 <span class="c"># set the volume (on a linked speaker too)</span></button></li>
           <li><button type="button">beam screen extend <span class="c"># wireless monitor on Linux with Hyprland</span></button></li>
@@ -546,9 +546,9 @@ footer a{color:var(--soft)}
     <ul class="facts split">
       <li><h3>A queue that survives restarts</h3><p>And it resumes where you stopped. <code>beam cast pause</code>, <code>next</code> and <code>status</code> control it from any terminal.</p></li>
       <li><h3>Subtitles</h3><p>From <code>.srt</code> files or the video itself.</p></li>
-      <li><h3>Several TVs at once</h3><p><code>beam cast movie.mkv --all</code> plays it on every TV, of any make, converted once for all of them. Pause, seek and stop go to each, and <code>resync</code> lines them up again.</p></li>
+      <li><h3>Several TVs at once</h3><p><code>beam cast movie.mkv --all</code> plays it on every configured TV that can cast. When conversion is needed, TVs that start together share a stream per protocol (DLNA or Google Cast). Pause, seek and stop go to each, and <code>resync</code> lines them up again.</p></li>
       <li><h3>Web links and media servers</h3><p>YouTube and most video sites, not just files, and the movies and shows on your Jellyfin or Plex server, searchable in the Cast window. In Firefox or Chrome, the <a href="https://github.com/eyadsibai/beam-tv/tree/main/extension#readme">Send to TV extension</a> sends the page you're on in a click.</p></li>
-      <li><h3>Plays almost any video</h3><p>Formats TVs commonly can't play are converted as they stream: up to 4K on a graphics card that can encode HEVC, and up to 1080p on other graphics cards or the processor. <code>beam cast --transcode &lt;file&gt;</code> converts anything else.</p></li>
+      <li><h3>Plays almost any video</h3><p>Formats TVs commonly can't play are converted as they stream: up to 4K on a graphics card that can encode HEVC, and up to 1080p on other graphics cards or the processor. <code>beam cast --transcode movie.mkv</code> converts anything else.</p></li>
     </ul>
   </div>
 </div></section>

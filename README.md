@@ -75,7 +75,7 @@ Now run `beam movie`. Beam waits for the TV to wake before it sets the volume an
 beam on                          # wake the selected TV
 beam bedroom on                  # or another one, by name
 beam cast ~/Videos/movie.mkv     # play a file with subtitles, seeking and resume
-beam cast movie.mkv --all        # or play it on every TV
+beam cast movie.mkv --all        # or play it on every TV that can cast
 beam youtube dQw4w9WgXcQ         # play a YouTube video
 beam vol 25                      # set the volume
 beam screen extend               # add a wireless screen on Linux with Hyprland
@@ -115,12 +115,12 @@ An Android TV does more with its **network debugging** (ADB) turned on, the way 
 Casting works with most smart TVs, even ones Beam has no remote for, and plays in the background while you work. It speaks DLNA, and Google Cast to a Chromecast, a Nest display, or a Google TV / Android TV with Chromecast built-in. A Cast device that can't play 4K gets it converted to 1080p (720p for a Nest Hub, and 30 frames a second for a Hub Max). When a YouTube link plays in a Cast device's YouTube app and the app goes on to the next video by itself, Beam doesn't notice and follows that one as if it were yours.
 
 - **A queue that survives restarts**, and it resumes where you stopped. Control it from any terminal: `beam cast pause`, `beam cast next`, `beam cast status`.
-- **Several TVs at once**, of any make: `beam cast movie.mkv --to living,bedroom`, or `--all` for every TV. A file that needs converting is converted once for all of them. `beam cast pause`, `seek` and `stop` then go to every TV, and `beam cast resync` lines them up again: each TV buffers on its own, so they drift a second or two apart. A YouTube link opens in the YouTube app of each LG, Samsung or Google Cast TV, and the others get a cast. The Cast windows and `beam web` have an *All TVs* choice.
+- **Several TVs at once**, of any make: `beam cast movie.mkv --to living,bedroom`, or `--all` for every configured TV that can cast. When conversion is needed, TVs that start together share a stream per protocol (DLNA or Google Cast). `beam cast pause`, `seek` and `stop` then go to every TV, and `beam cast resync` lines them up again: each TV buffers on its own, so they drift a second or two apart. A YouTube link opens in the YouTube app of each LG, Samsung or Google Cast TV, and the others get a cast. The Cast windows and `beam web` have an *All TVs* choice.
 - **Subtitles** from `.srt` files or the video itself.
 - **Web links**: YouTube and most video sites, not just files. On a Google Cast device, YouTube links open in its own YouTube app.
 - **Send to TV from the browser**: a Firefox and Chrome [extension](extension/README.md) (and a bookmarklet) sends the page you're on, or a link or video on it, to the TV or its queue in a click, through `beam web`. On YouTube it starts where you are.
-- **Your Jellyfin or Plex library**: search it in the Cast window or with `beam library search`, and play movies and episodes with the same queue, resume and subtitles.
-- **Plays almost any video**: formats TVs commonly can't play are converted as they stream: up to 4K on a graphics card that can encode HEVC, and up to 1080p on other graphics cards or the processor. If a file still won't play, `beam cast --transcode <file>` converts it anyway.
+- **Your Jellyfin or Plex library**: search it in the Cast window or with `beam library search arrival`, and play movies and episodes with the same queue, resume and subtitles.
+- **Plays almost any video**: formats TVs commonly can't play are converted as they stream: up to 4K on a graphics card that can encode HEVC, and up to 1080p on other graphics cards or the processor. If a file still won't play, `beam cast --transcode movie.mkv` converts it anyway.
 - Use `beam seek 0:30` to jump to thirty seconds. After an LG TV wakes, Beam allows time for its casting renderer and audio controls to become ready.
 
 <p align="center">
