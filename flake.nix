@@ -199,14 +199,14 @@
 
       # Let Go select every applicable package: the standard directory walker
       # also sees Linux-only emulator tests and stops at the first actual test
-      # failure. Keep native Mac package tests serial.
+      # failure. Keep native Mac package tests serial; report per-test timings.
       # The directed E2E fixture needs a ps executable visible to Nix builders.
       darwinCoreChecks = procps: {
         checkPhase = ''
           runHook preCheck
           export GOFLAGS="''${GOFLAGS//-trimpath/}"
           export BEAM_TEST_PS="${procps}/bin/ps"
-          go test -count=1 -vet=off -p 1 -ldflags="''${ldflags[*]}" ./...
+          go test -count=1 -v -vet=off -p 1 -ldflags="''${ldflags[*]}" ./...
           runHook postCheck
         '';
       };

@@ -179,6 +179,7 @@ _beam_main() {
     'settings:convert the former config to TOML'
     'library:a Jellyfin or Plex library to cast from'
     'screen:the TV as a wireless screen' 'headless:just the virtual TV monitor'
+    'test-screen:show patterns for a visual screen check'
     'devmode:LG Developer Mode' 'wait-tv:wait until the TV answers'
     'firewall:let the TV reach this machine' 'scenes:list scenes'
     'mpris:the TV as a media player for media keys' 'menu:the TV submenu in the Omarchy menu'
@@ -231,6 +232,7 @@ _beam_main() {
     discover|adapters|doctor|status) compadd -- --json ;;
     apps) compadd -- --json --refresh --all ;;
     logs) compadd -- -f -n --component --level --bundle --keep-ips --debug-on --debug-off --path ;;
+    test-screen) compadd -- --panel-care ;;
     vol) (( n == 1 )) && compadd up down ;;
     headless) # beam headless ... is tv-screen headless ...
       words=(tv-screen ${words[i,-1]})
