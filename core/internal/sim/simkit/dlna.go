@@ -165,6 +165,16 @@ func (p *Player) StartsLate(d time.Duration) {
 	}
 }
 
+// GoesOnLate has the clock of the video that's playing go on from where it is d from now: as a
+// TV that has just been taken there does (LG, #645).
+func (p *Player) GoesOnLate(d time.Duration) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.transport == "PLAYING" {
+		p.base, p.playedAt = p.position(), p.now().Add(d)
+	}
+}
+
 // State is a copy of its state.
 func (p *Player) State() PlayerState {
 	p.mu.Lock()
