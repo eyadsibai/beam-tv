@@ -269,15 +269,21 @@ func (p *queuePlayer) midStands(l looked, known bool, at float64, now time.Time)
 // counting is whether status is at midRun's count, or holds where that came to: a pause stays there.
 func (p *queuePlayer) counting() bool { return !p.midRun.IsZero() || p.state == "playing" && p.held }
 
-// cameBack is whether the TV's clock, once it moves after status ran on through such a stand,
-// is more than a second behind where status had gone: then status holds there until the TV's
-// clock comes on to it, as it never goes back more than a second.
+// holds is whether status stays at where midRun's count came to, the TV's clock at tv: while that's
+// more than a second behind, so status doesn't step back, but no further than the count can have
+// gone ahead of it. Any further and the TV was taken elsewhere: what it says goes.
+func holds(count, tv float64) bool {
+	behind := count - tv
+	return behind > 1 && behind <= runOn.Seconds()+0.001 // (for rounding)
+}
+
+// cameBack is whether status holds where midRun's count came to, now that the count is over.
 func (p *queuePlayer) cameBack(at float64) bool {
 	if p.midRun.IsZero() {
 		return false
 	}
 	counted := p.where()
-	if p.offset+at >= counted-1 {
+	if !holds(counted, p.offset+at) {
 		return false
 	}
 	p.at, p.held, p.heldMid = counted, true, true
@@ -990,8 +996,8 @@ func (p *queuePlayer) Poll() {
 		if back {
 			break
 		}
-		if p.held && known && p.offset+at >= p.at-1 {
-			p.held = false // the TV's clock has come on to where status said
+		if p.held && known && (p.offset+at >= p.at-1 || p.heldMid && !holds(p.at, p.offset+at)) {
+			p.held = false // the TV's clock has come on to where status said, or was taken elsewhere
 		}
 		if known && !p.stuck {
 			if p.clock.have && at < p.clock.from {
@@ -1024,7 +1030,7 @@ func (p *queuePlayer) Poll() {
 		} else if settled && !p.stuck && p.mode == "stream" && p.stand.IsZero() { // (a stand counts on by itself)
 			fetched := p.fetched()
 			if elapsed, ok := p.clock.stalled(now, fetched); ok {
-				p.stuck, p.ticked, p.runsFrom = true, now, time.Time{}
+				p.stuck, p.ticked, p.runsFrom, p.held = true, now, time.Time{}, false
 				p.flow = flowClock{until: fetched.Last.Add(flowGap)}
 				p.at += elapsed.Seconds()
 				if p.length > 0 {
@@ -1094,6 +1100,7 @@ func (p *queuePlayer) pollStart(l looked) {
 				p.nap(time.Second)
 			}
 			p.at = to
+			p.clock.from = to - p.offset // as for a seek
 			p.graceEnd = p.now().Add(graceSeek)
 			p.loadGrace, p.clock.sameSince = false, time.Time{}
 		} else if l.state == "PLAYING" && p.clock.known {

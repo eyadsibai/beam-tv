@@ -575,7 +575,7 @@ func (m *member) now() (state, message string) {
 
 // where is its position at this moment. The lock is held.
 func (m *member) where() float64 {
-	if m.held && m.flow.until.IsZero() { // it stays there until the TV's clock comes on to it, as clients are told (#664)
+	if m.held { // it stays there until the TV's clock comes on to it, as clients are told (#664)
 		return m.at
 	}
 	now := m.g.now()
@@ -1029,6 +1029,7 @@ func (m *member) look() {
 				for try := 0; try < 3 && !m.tv.screen.seek(m.pending); try++ {
 					pause(g.ctx, g.pace.look)
 				}
+				m.clock.from = m.pending - m.offset // as for a jump
 				m.graceEnd = g.now().Add(graceSeek)
 				m.clock.sameSince = time.Time{}
 			} else if l.state == "PLAYING" && known {
@@ -1109,8 +1110,8 @@ func (m *member) look() {
 			if !standing {
 				m.stand = time.Time{}
 			}
-			if m.held && known && m.offset+at >= m.at-1 {
-				m.held = false // the TV's clock has come on to where it was said to be
+			if m.held && known && (m.offset+at >= m.at-1 || m.heldMid && !holds(m.at, m.offset+at)) {
+				m.held = false // the TV's clock has come on to where it was said to be, or was taken elsewhere
 			}
 			if advanced {
 				m.wentOn = now
@@ -1120,9 +1121,9 @@ func (m *member) look() {
 			// An LG that says it's loading mid-play, its clock standing where it last moved, plays
 			// on: it counts on from the look it moved at, up to runOn, as the queue's player does
 			// (#664), and through a look that doesn't say where it is. Once its clock moves, it goes
-			// by it, unless that's more than a second behind: then it holds there until the TV's
-			// clock comes on to it. Paused, it holds there too.
-			mid := m.kind == "lg" && m.state == "playing" && loading(l.state) && known && !m.stuck && !m.held &&
+			// by it, unless that's a little behind (holds): then it stays there until the TV's clock
+			// comes on to it. Paused, it stays there too.
+			mid := m.lg() && m.state == "playing" && loading(l.state) && known && !m.stuck && !m.held &&
 				m.stand.IsZero() && m.flow.until.IsZero() && m.offset+at == m.at &&
 				(!m.midRun.IsZero() || !m.wentOn.IsZero() && now.Sub(m.wentOn) <= runOn) // (one that stood longer had stopped)
 			if mid {
@@ -1132,7 +1133,7 @@ func (m *member) look() {
 			} else if !m.midRun.IsZero() && (known || l.state == "PAUSED_PLAYBACK") {
 				counted := m.where()
 				m.midRun = time.Time{}
-				if !known || m.offset+at < counted-1 {
+				if !known || holds(counted, m.offset+at) {
 					m.at, m.seen, m.held, m.heldMid = counted, now, true, true
 				}
 			}
@@ -1145,7 +1146,7 @@ func (m *member) look() {
 				m.state = "paused"
 			}
 			if stalled {
-				m.at, m.seen = m.offset+at+estimate.Seconds(), now
+				m.at, m.seen, m.held = m.offset+at+estimate.Seconds(), now, false
 				if m.length > 0 {
 					m.at = min(m.at, m.length)
 				}
