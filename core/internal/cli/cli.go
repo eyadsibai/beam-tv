@@ -34,7 +34,7 @@ var commandWords = []string{"", "-h", "--help", "help", "version", "--version", 
 	"use", "link", "forget", "status", "tv", "on", "off", "apps", "sonos", "vol", "volume", "mute", "unmute",
 	"pipe", "remote", "app", "close", "input", "key", "notify", "open", "type", "gridtype", "shot", "peek",
 	"play", "pause", "stop", "ff", "rew", "pair", "cast", "seek", "videos", "library", "gui", "screen", "headless", "devmode", "wait-tv", "firewall",
-	"mpris", "menu", "web", "doctor", "mcp", "youtube", "logs", "log", "adapters"}
+	"mpris", "menu", "web", "doctor", "mcp", "youtube", "logs", "log", "adapters", "test-screen"}
 
 func isCommand(word string) bool {
 	for _, c := range commandWords {
@@ -216,6 +216,7 @@ const (
 	opGridType
 	opShot
 	opPeek
+	opTestScreen
 	opMedia
 	opPair
 	opDevmode
@@ -368,6 +369,8 @@ func parse(words []string) (op, []string) {
 		return opShot, args
 	case "peek":
 		return opPeek, args
+	case "test-screen":
+		return opTestScreen, args
 	case "play", "pause", "stop", "ff", "rew":
 		return opMedia, words // the action first
 	case "pair":
@@ -718,6 +721,9 @@ func (b *beam) run(ctx context.Context, args []string) int {
 		tvName = tv.Value("name")
 	}
 	c := &command{beam: b, drv: drv, tv: tvName, kind: kind, spk: spk}
+	if o == opTestScreen {
+		return c.testScreen(ctx, rest, tv)
+	}
 	return c.dispatch(ctx, o, rest, tv, verb, toolVerb)
 }
 

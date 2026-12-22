@@ -3,6 +3,11 @@
 # macOS only: Shell.swift uses Darwin's process table.
 set -euo pipefail
 cd "$(dirname "$0")"
+repetitions=${BEAM_SHELLTEST_REPETITIONS:-1}
+if [[ ! $repetitions =~ ^([1-9]|10)$ ]]; then
+    echo "BEAM_SHELLTEST_REPETITIONS must be an integer from 1 to 10" >&2
+    exit 2
+fi
 out=$(mktemp -d)
 trap 'rm -rf -- "$out"' EXIT
 swiftc -o "$out/shelltests" Sources/Beam/Shell.swift Sources/Beam/Pin.swift Sources/Beam/ActionError.swift Sources/Beam/SpeakerOutput.swift Tests/ShellTests/main.swift
@@ -17,4 +22,7 @@ if [[ $witness_status != 124 ]] ||
     echo "ShellTests watchdog witness failed (exit $witness_status)" >&2
     exit 1
 fi
-"$out/shelltests"
+for ((attempt = 1; attempt <= repetitions; attempt++)); do
+    printf 'ShellTests run %d/%d\n' "$attempt" "$repetitions"
+    "$out/shelltests"
+done

@@ -9,6 +9,12 @@ on:
   schedule:
     - cron: "41 2 * * *"  # main, nightly: everything, macOS too (the plan job)
   workflow_dispatch:      # the same, by hand: before a release, say
+    inputs:
+      shelltest_repetitions:
+        description: 'Run the macOS ShellTests more than once to diagnose a hang (1–10)'
+        type: number
+        default: 1
+        required: false
 
 permissions:
   contents: read
@@ -751,7 +757,7 @@ jobs:
           go test -race -count=1 -v ./internal/ci -run '^(TestCIPlanClassification|TestCIWorkflow(SchedulingPolicy|RequiredGateVerdicts|PlanStepOnMergeCommit)|TestCIExternalWorkflowsWaitForReady|TestFrozenProtocolFixtureCorpus|TestFrozenOracleCorpusRejectsMissingChangedExtraAndLinkedFiles|TestFrozenProtocolOracleScheduled|TestSwiftStdinScannerSeesArguments|TestQMLStdinScannerSeesArrayArguments|TestPluginKeepsPastedValuesOffArgv|TestMacAppKeepsPastedValuesOffArgv|TestPluginStdinJobRefusesLineBreaksAndCleansUp)$'
 
       - name: Native package and link policy tests
-        if: strategy.job-index == 2
+        if: strategy.job-index == 1
         working-directory: core
         env:
           BEAM_NO_DISCOVERY: "1"
@@ -839,6 +845,8 @@ jobs:
       # The rest of the macOS checks, in one shard only: a macOS runner fewer
       - name: macOS app's Shell against real commands
         if: strategy.job-index == 1
+        env:
+          BEAM_SHELLTEST_REPETITIONS: ${{ inputs.shelltest_repetitions }}
         run: macos/test-shell.sh
 
       # With the linked Go program, as it's installed
