@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"os"
 	"os/exec"
@@ -1709,5 +1710,176 @@ func TestABroadcastLGsStandGoesOnThroughAnUnknownPosition(t *testing.T) {
 	w.lookedAt("a")
 	if got := w.place("a"); got != 8 {
 		t.Errorf("a look that didn't say where it was ended its stand: at %d, want 8", got)
+	}
+}
+
+// wallSeeks has a broadcast play on an LG and another DLNA TV, their clocks running to 12 s, then
+// seek to `to`. It returns once both have taken the seek.
+func wallSeeks(t *testing.T, to int) *wall {
+	t.Helper()
+	w, group := newWall(t, "a lg", "b dlna")
+	w.plays(group, w.film("a.mp4"))
+	for s := 1; s <= 12; s++ { // past the load's grace, their clocks running
+		w.put(func() { w.tvs["a"].at, w.tvs["b"].at = float64(s), float64(s) })
+		w.pass(time.Second)
+		w.lookedAt("a", "b")
+	}
+	if a, b := w.place("a"), w.place("b"); a != 12 || b != 12 {
+		t.Fatalf("at %d and %d, not 12", a, b)
+	}
+	w.do("seek", nil, fmt.Sprint(to))
+	w.told("a", fmt.Sprint("seek ", to))
+	w.told("b", fmt.Sprint("seek ", to))
+	return w
+}
+
+// After a seek, a broadcast's TVs go on from where they were taken through graceSeek, then go
+// over to their clocks (#645): on the real LG's numbers, its clock goes on 1.5 s after it took
+// the seek; the other's at once. Looked at and read each quarter second, neither steps back
+// more than 1 s, jumps on more than 1 s, or stands for more than about 1 s.
+func TestABroadcastGoesOnThroughASeeksGrace(t *testing.T) {
+	for _, to := range []int{0, 120} {
+		t.Run(fmt.Sprint("to ", to), func(t *testing.T) {
+			w := wallSeeks(t, to)
+			read := map[string][]float64{}
+			var said []string
+			for quarter := 1; quarter <= 48; quarter++ {
+				s := float64(quarter) / 4 // since the TVs took the seek
+				w.put(func() {
+					w.tvs["a"].at = float64(to) + math.Floor(max(0, s-1.5))
+					w.tvs["b"].at = float64(to) + math.Floor(s)
+				})
+				w.pass(250 * time.Millisecond)
+				w.lookedAt("a", "b")
+				for _, name := range []string{"a", "b"} {
+					read[name] = append(read[name], float64(w.place(name)))
+				}
+				said = append(said, fmt.Sprintf("%g and %g at %gs", read["a"][quarter-1], read["b"][quarter-1], s))
+			}
+			for name, end := range map[string]float64{"a": float64(to) + 10, "b": float64(to) + 12} {
+				wrong := steady(read[name])
+				if last := read[name][len(read[name])-1]; wrong == "" && last != end {
+					wrong = fmt.Sprintf("at %g, not the TV's %g", last, end)
+				}
+				if wrong != "" {
+					t.Errorf("%s: %s: %s", name, wrong, strings.Join(said, ", "))
+				}
+			}
+		})
+	}
+}
+
+// Through a seek's grace, a broadcast's TV that doesn't answer goes on no further than
+// seekRunsFor from where it was taken (#645).
+func TestABroadcastSeeksCountGoesNoFurtherThanItsCap(t *testing.T) {
+	w := wallSeeks(t, 120)
+	w.put(func() { w.tvs["a"].say.state, w.tvs["b"].say.state = "?", "?" })
+	for range 10 {
+		w.pass(time.Second)
+		w.lookedAt("a", "b")
+	}
+	if a, b := w.place("a"), w.place("b"); a != 126 || b != 126 { // the grace, and 2 s more
+		t.Errorf("10 s after the seek, no answer: at %d and %d, not 126", a, b)
+	}
+}
+
+// A broadcast's TV that says it has stopped in a seek's grace goes on no further: what it says
+// goes again, as before the seek (#645).
+func TestABroadcastSeeksCountEndsWhenItStops(t *testing.T) {
+	w := wallSeeks(t, 120)
+	w.pass(2 * time.Second)
+	w.lookedAt("a", "b")
+	w.put(func() { w.tvs["a"].say.state, w.tvs["b"].say.state = "STOPPED", "STOPPED" })
+	w.lookedAt("a", "b")
+	a, b := w.place("a"), w.place("b")
+	w.pass(time.Second)
+	w.lookedAt("a", "b")
+	if a2, b2 := w.place("a"), w.place("b"); a2 != a || b2 != b {
+		t.Errorf("stopped 2 s after the seek: from %d and %d on to %d and %d", a, b, a2, b2)
+	}
+}
+
+// A broadcast paused in a seek's grace stops where it was said to be, not at the target (#645).
+func TestABroadcastPausedInASeeksGrace(t *testing.T) {
+	w := wallSeeks(t, 120)
+	w.pass(3 * time.Second)
+	w.do("pause", nil)
+	w.states("a paused", "b paused")
+	if a, b := w.place("a"), w.place("b"); a != 122 || b != 123 {
+		t.Fatalf("paused 3 s after the seek: the LG at %d, the other at %d; want 122 and 123", a, b)
+	}
+}
+
+// A pause from a broadcast LG's own remote while its clock stands at 0:00 after the load holds
+// where it was said to be, as a pause from beam does: the TV's 0:00 as it's paused isn't where
+// it is (#645).
+func TestABroadcastLGPausedFromItsRemoteInAStand(t *testing.T) {
+	w := wallStand(t)
+	w.pass(2 * time.Second) // past the load's grace: at 7
+	w.lookedAt("a")
+	was := w.place("a")
+	w.put(func() { w.tvs["a"].say.state = "PAUSED_PLAYBACK" }) // from its own remote
+	w.pass(time.Second)
+	w.lookedAt("a")
+	w.states("a paused")
+	paused := w.place("a")
+	if paused < was || paused > was+1 {
+		t.Fatalf("paused from the remote at %d: at %d", was, paused)
+	}
+	for range 3 {
+		w.pass(graceSeek)
+		w.lookedAt("a")
+		if got, state := w.place("a"), text(w.row("a").Get("state")); got != paused || state != "paused" {
+			t.Errorf("paused, the TV at 0:00: %s at %d, not %d", state, got, paused)
+		}
+	}
+}
+
+// A broadcast resumed goes on from where it was paused through graceSeek, as after a seek, then
+// goes over to the TVs' clocks (#645). The real LG's clock goes on at once after a resume
+// (2026-12-22, 3 rounds). Looked at and read each quarter second, neither the LG nor the other
+// steps back more than 1 s, jumps on more than 1 s, stands for more than about 1 s, or is ahead
+// of the picture or 1 s behind it.
+func TestABroadcastGoesOnThroughAResumesGrace(t *testing.T) {
+	w, group := newWall(t, "a lg", "b dlna")
+	w.plays(group, w.film("a.mp4"))
+	for s := 1; s <= 12; s++ { // past the load's grace, their clocks running
+		w.put(func() { w.tvs["a"].at, w.tvs["b"].at = float64(s), float64(s) })
+		w.pass(time.Second)
+		w.lookedAt("a", "b")
+	}
+	w.do("pause", nil)
+	w.states("a paused", "b paused")
+	w.pass(graceSeek + time.Second)
+	w.lookedAt("a", "b")
+	if a, b := w.place("a"), w.place("b"); a != 12 || b != 12 {
+		t.Fatalf("paused at %d and %d, not 12", a, b)
+	}
+	w.do("resume", nil)
+	w.states("a playing", "b playing")
+	read := map[string][]float64{}
+	var said []string
+	for quarter := 1; quarter <= 48; quarter++ {
+		s := float64(quarter) / 4 // since the resume
+		w.put(func() { w.tvs["a"].at, w.tvs["b"].at = 12+math.Floor(s), 12+math.Floor(s) })
+		w.pass(250 * time.Millisecond)
+		w.lookedAt("a", "b")
+		for _, name := range []string{"a", "b"} {
+			got := float64(w.place(name))
+			read[name] = append(read[name], got)
+			if got > 12+s || got <= 12+s-1 {
+				t.Errorf("%s, %g s after the resume, at %g: the picture is at %g", name, s, got, 12+s)
+			}
+		}
+		said = append(said, fmt.Sprintf("%g and %g at %gs", read["a"][quarter-1], read["b"][quarter-1], s))
+	}
+	for _, name := range []string{"a", "b"} {
+		wrong := steady(read[name])
+		if last := read[name][len(read[name])-1]; wrong == "" && last != 24 {
+			wrong = fmt.Sprintf("at %g, not the TV's 24", last)
+		}
+		if wrong != "" {
+			t.Errorf("%s: %s: %s", name, wrong, strings.Join(said, ", "))
+		}
 	}
 }

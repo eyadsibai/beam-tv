@@ -207,6 +207,7 @@ type loading struct {
 	at          time.Time // the Play that began it (zero: none)
 	stale       bool      // there was a video before, which it still answers for at first
 	again       bool      // it has played this one before (Load.Again)
+	resumed     time.Time // a Play while paused (Load.Resume; zero: none since)
 	now, before track
 }
 
@@ -283,7 +284,7 @@ func (s *Sim) transition(action, body, from string, status int, reply *string) {
 	l := &s.loading
 	switch action {
 	case "SetAVTransportURI":
-		l.at, l.before = time.Time{}, l.now
+		l.at, l.before, l.resumed = time.Time{}, l.now, time.Time{}
 		l.now = track{uri: html.UnescapeString(simkit.Arg(body, "CurrentURI"))}
 		if m := durationAttr.FindStringSubmatch(html.UnescapeString(simkit.Arg(body, "CurrentURIMetaData"))); m != nil {
 			l.now.duration = m[1]
@@ -291,6 +292,10 @@ func (s *Sim) transition(action, body, from string, status int, reply *string) {
 		l.stale = l.before.uri != ""
 		return
 	case "Play":
+		l.resumed = time.Time{}
+		if from == "PAUSED_PLAYBACK" && load.Resume > 0 {
+			l.resumed = time.Now()
+		}
 		if from != "PAUSED_PLAYBACK" && from != "PLAYING" {
 			name := named(l.now.uri)
 			l.at, l.again = time.Now(), load.again() && s.played[name]
@@ -299,7 +304,16 @@ func (s *Sim) transition(action, body, from string, status int, reply *string) {
 		}
 		return
 	case "Stop", "Pause", "Seek":
-		l.at = time.Time{}
+		l.at, l.resumed = time.Time{}, time.Time{}
+		if action == "Seek" && from == "PLAYING" && load.SeekBehind > 0 {
+			s.player.GoesOnLate(load.SeekBehind)
+		}
+		return
+	}
+	if action == "GetTransportInfo" && !l.resumed.IsZero() && time.Since(l.resumed) < load.Resume &&
+		s.player.State().State == "PLAYING" { // as it resumes, its clock going on
+		*reply = strings.Replace(*reply, "<CurrentTransportState>PLAYING</CurrentTransportState>",
+			"<CurrentTransportState>TRANSITIONING</CurrentTransportState>", 1)
 		return
 	}
 	phase := l.phase(load, time.Now())

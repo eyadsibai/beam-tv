@@ -175,7 +175,19 @@ jobs:
             -e GOFLAGS=-modcacherw -e GOCACHE=/tmp/go-cache -e GOMODCACHE=/tmp/go-mod -e GOTOOLCHAIN=local \
             archlinux@sha256:41533ff3bb032b592d715e3b9cb77853bb2135778af096eb618cec6e80eac08c bash -euc '  # base-20261213.0.638843
               echo "Server = https://archive.archlinux.org/repos/2026/12/13/\$repo/os/\$arch" >/etc/pacman.d/mirrorlist
-              pacman -Syyuu --noconfirm --needed -q git go jq quickshell qt6-declarative >/dev/null
+              # The archive sometimes times out downloading packages or signatures (#699).
+              # Repeat the same signed transaction, using files already downloaded to the cache.
+              for attempt in 1 2 3; do
+                if pacman -Syyuu --noconfirm --needed -q git go jq quickshell qt6-declarative >/dev/null; then
+                  break
+                fi
+                if [ "$attempt" -eq 3 ]; then
+                  echo "::error::Pinned Arch package setup failed after three attempts" >&2
+                  exit 1
+                fi
+                echo "Arch package setup failed (attempt $attempt/3); retrying" >&2
+                sleep "$((attempt * 5))"
+              done
               git config --global --add safe.directory "*"  # go build reads the commit
               go -C core mod download
               go -C core test -count=1 -v ./internal/contract/plugin -run "^(TestTidy_QMLLint|TestLog_ABlockedLogNeverPilesUpProcesses)$"'
@@ -305,10 +317,10 @@ jobs:
     needs: plan
     if: ${{ !cancelled() && needs.plan.outputs.full != 'false' }}
     runs-on: ubuntu-24.04
-    # Measured for #611: the step took 4m43s on main before it; with the real-TV runner's new
-    # simulator journeys (shorter waits on the simulator), core/internal/e2e/real takes about
-    # 5 min under -race on 4 CPUs, after about 2 min for the other suites: about 8 in all.
-    timeout-minutes: 15
+    # #686: the simulator step takes 11–12 min; slow Ubuntu mirrors held up apt
+    # for 8–12 min and exhausted the old job budget before the tests finished.
+    # Allow for preparation and keep the fifteen-minute test limit on the step.
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
@@ -324,6 +336,7 @@ jobs:
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
       - name: End-to-end tests against the simulator
+        timeout-minutes: 15
         env:
           BEAM_CONTRACT_STRICT: "1"
         run: tests/e2e/run -v
