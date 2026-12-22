@@ -1,10 +1,28 @@
-post_install() {
+# Name the widget that is actually present in this package. The old-layout
+# fallback is still useful while the app/plugin rename lands separately.
+package_widget_message() {
+  local manifest=$1 mode=${2:-install} id
+  if [[ -f $manifest ]] && grep -Eq '"id"[[:space:]]*:[[:space:]]*"eyad\.rimokon"' "$manifest"; then
+    id=eyad.rimokon
+  elif [[ -f $manifest ]] && grep -Eq '"id"[[:space:]]*:[[:space:]]*"eyad\.beam"' "$manifest"; then
+    id=eyad.beam
+  else
+    printf '%s\n' '==> Omarchy bar remote:      Run rimokon setup and follow the widget prompt.'
+    return
+  fi
+  printf '==> Omarchy bar remote:      To install the packaged widget yourself, create ~/.config/omarchy/plugins/%s,\n' "$id"
+  printf '%s\n' '                             copy /usr/share/rimokon/omarchy-plugin/. into it, and run'
+  printf '                             omarchy plugin enable %s.\n' "$id"
+  if [[ $id == eyad.rimokon && $mode == upgrade ]]; then
+    printf '%s\n' '==> Omarchy plugin upgrade: Once the replacement widget is enabled, remove or disable eyad.beam to avoid two bar widgets.'
+  fi
+}
+
+package_install_message() {
+  local mode=$1
   cat <<'MSG'
 ==> Optional YouTube listing and web-link extraction: sudo pacman -S yt-dlp
 ==> Set up your TV:          rimokon setup (on Omarchy it also offers to put the remote on the bar)
-==> Omarchy bar remote:      To install the packaged widget yourself, create ~/.config/omarchy/plugins/eyad.rimokon,
-                             copy /usr/share/rimokon/omarchy-plugin/. into it, and run
-                             omarchy plugin enable eyad.rimokon.
 ==> Omarchy menu TV entries: rimokon menu install
 ==> Remote and caster windows: rimokon remote --window, rimokon cast --window (needs quickshell; install ttf-jetbrains-mono-nerd for icons)
 ==> Media keys without Omarchy: systemctl --user enable --now rimokon-mpris.service
@@ -15,12 +33,16 @@ post_install() {
                              check rimokon devmode status, then:
                              systemctl --user enable --now lgtv-devmode-renew.timer
 MSG
+  package_widget_message /usr/share/rimokon/omarchy-plugin/manifest.json "$mode"
+}
+
+post_install() {
+  package_install_message install
 }
 
 post_upgrade() {
-  post_install
+  package_install_message upgrade
   cat <<'MSG'
-==> Omarchy plugin upgrade: Remove or disable eyad.beam once the new eyad.rimokon widget is enabled, to avoid two bar widgets.
 ==> Omarchy menu upgrade: Keep jq installed until all affected users have refreshed their menus.
                            Run rimokon menu install as your normal user.
 ==> If rolling back to an older Rimokon, reinstall jq and run rimokon menu install as your normal user.

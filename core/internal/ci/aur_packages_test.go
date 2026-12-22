@@ -1,6 +1,7 @@
 package ci
 
 import (
+	"encoding/json"
 	"fmt"
 	"io/fs"
 	"os"
@@ -213,17 +214,41 @@ printf "%s\n" "$program"`
 }
 
 func TestAURUpgradeMessageExplainsPersistedMenuRows(t *testing.T) {
-	tools := packagingTools(t, "bash", "cat")
+	tools := packagingTools(t, "bash", "cat", "grep")
 	result := runPackaging(t, t.TempDir(), tools, nil, false, "-c", `source "$1"; post_upgrade`, "_", aurFile(t, "rimokon.install"))
 	if result.code != 0 {
 		t.Fatal(result.err)
 	}
-	packagingRequireContains(t, result.out, "Keep jq installed until", "rimokon menu install as your normal user", "rolling back", "reinstall jq", "Remove or disable eyad.beam", "rimokon remote --window, rimokon cast --window", "ttf-jetbrains-mono-nerd", "/usr/share/rimokon/skills/rimokon/SKILL.md")
+	packagingRequireContains(t, result.out, "Keep jq installed until", "rimokon menu install as your normal user", "rolling back", "reinstall jq", "rimokon remote --window, rimokon cast --window", "ttf-jetbrains-mono-nerd", "/usr/share/rimokon/skills/rimokon/SKILL.md")
 	if strings.Contains(result.out, "cp -r /usr/share/rimokon/skills/rimokon") {
 		t.Error("copying the skill directory would copy a dangling relative symlink")
 	}
 	if strings.Contains(result.out, "omarchy-rimokon-plugin") {
 		t.Error("package hook names a mirror that may not have been published")
+	}
+}
+
+func TestAURWidgetMessageOnlyNamesShippedPlugin(t *testing.T) {
+	for _, tc := range []struct{ manifest, want, absent string }{
+		{`{"id":"eyad.beam"}`, "omarchy plugin enable eyad.beam", "eyad.rimokon"},
+		{`{"id":"eyad.rimokon"}`, "omarchy plugin enable eyad.rimokon", "omarchy plugin enable eyad.beam"},
+		{"", "rimokon setup", "omarchy plugin enable"},
+	} {
+		t.Run(tc.manifest, func(t *testing.T) {
+			dir, tools := t.TempDir(), packagingTools(t, "bash", "grep", "cat")
+			manifest := filepath.Join(dir, "manifest.json")
+			if tc.manifest != "" {
+				testFile(t, manifest, tc.manifest, 0600)
+			}
+			r := runPackaging(t, dir, tools, nil, false, "-e", "-c", `source "$1"; package_widget_message "$2" upgrade`, "_", aurFile(t, "rimokon.install"), manifest)
+			if r.code != 0 || !strings.Contains(r.out, tc.want) || strings.Contains(r.out, tc.absent) {
+				t.Fatalf("widget message = %+v, want %q, absent %q", r, tc.want, tc.absent)
+			}
+			removal := strings.Contains(r.out, "remove or disable eyad.beam")
+			if removal != strings.Contains(tc.manifest, "eyad.rimokon") {
+				t.Errorf("old widget removal must only follow a renamed widget: %q", r.out)
+			}
+		})
 	}
 }
 
@@ -248,7 +273,7 @@ func TestAURInstallFilesLaysOutBeam(t *testing.T) {
 	testFile(t, beam, "#!/bin/sh\n", 0o600)
 	// This is the package() layout helper, not install.sh. The only destination
 	// is a temporary package tree, and the input program is a dummy file.
-	tools := packagingTools(t, "bash", "install", "ln", "find", "sed", "mkdir", "cat")
+	tools := packagingTools(t, "bash", "install", "ln", "find", "sed", "mkdir", "cat", "grep")
 	home := t.TempDir()
 	xdg := filepath.Join(home, "managed-config")
 	for _, dir := range []string{filepath.Join(home, ".config"), xdg} {
@@ -263,6 +288,18 @@ func TestAURInstallFilesLaysOutBeam(t *testing.T) {
 	hook := runPackaging(t, packagingRoot(t), tools, env, false, "-c", `source "$1"; post_install; post_upgrade`, "_", aurFile(t, "rimokon.install"))
 	if hook.code != 0 {
 		t.Fatalf("package hook: %+v", hook)
+	}
+	manifestPath := filepath.Join(pkgdir, "usr/share/beam-tv/omarchy-plugin/manifest.json")
+	var installedPlugin struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal([]byte(packagingRead(t, manifestPath)), &installedPlugin); err != nil {
+		t.Fatal(err)
+	}
+	widget := runPackaging(t, packagingRoot(t), tools, env, false, "-e", "-c", `source "$1"; package_widget_message "$2" upgrade`, "_", aurFile(t, "rimokon.install"), manifestPath)
+	if widget.code != 0 || !strings.Contains(widget.out, "omarchy plugin enable "+installedPlugin.ID) ||
+		strings.Contains(widget.out, "remove or disable eyad.beam") != (installedPlugin.ID == "eyad.rimokon") {
+		t.Errorf("installed widget %q got incorrect instructions: %+v", installedPlugin.ID, widget)
 	}
 	for _, dir := range []string{filepath.Join(home, ".config"), xdg} {
 		if _, err := os.Lstat(filepath.Join(dir, "rimokon")); !os.IsNotExist(err) {

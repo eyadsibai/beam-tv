@@ -89,6 +89,18 @@ func TestPluginMirrorRefusesUnpublishedOrUntrustedRelease(t *testing.T) {
 		f.published = strings.ReplaceAll(f.published, manifestDigest, hash)
 	}
 	line, _, _ := strings.Cut(manifest, "\n")
+	duplicateAsset := func(f *fixture, asset map[string]any) {
+		var response map[string]any
+		if err := json.Unmarshal([]byte(f.published), &response); err != nil {
+			t.Fatal(err)
+		}
+		response["assets"] = append(response["assets"].([]any), asset)
+		data, err := json.Marshal(response)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.published = string(data)
+	}
 	cases := []struct {
 		name   string
 		change func(*fixture)
@@ -132,6 +144,18 @@ func TestPluginMirrorRefusesUnpublishedOrUntrustedRelease(t *testing.T) {
 		{"same-named branch without tag", func(f *fixture) { f.tag = "" }, false},
 		{"draft", func(f *fixture) { f.published = strings.ReplaceAll(release, "false", "true") }, false},
 		{"old release", func(f *fixture) { f.published = strings.ReplaceAll(release, "v1.2.3", "v1.2.4") }, false},
+		{"duplicate incomplete asset metadata", func(f *fixture) {
+			duplicateAsset(f, map[string]any{"name": "rimokon-linux-amd64", "size": 0, "state": "new"})
+		}, false},
+		{"duplicate uploaded asset metadata", func(f *fixture) {
+			duplicateAsset(f, assets[0])
+		}, false},
+		{"missing digest metadata", func(f *fixture) {
+			f.published = strings.ReplaceAll(release, `"digest":`, `"absent":`)
+		}, false},
+		{"malformed asset size", func(f *fixture) {
+			f.published = strings.ReplaceAll(release, `"size":100`, `"size":"100"`)
+		}, false},
 		{"not uploaded", func(f *fixture) { f.published = strings.ReplaceAll(release, "uploaded", "new") }, false},
 		{"missing Mac asset", func(f *fixture) { f.published = strings.ReplaceAll(release, "Rimokon-macOS.zip", "other.zip") }, false},
 		{"lookalike asset", func(f *fixture) { f.published = strings.ReplaceAll(release, "SHA256SUMS", "copy-SHA256SUMS-old") }, false},

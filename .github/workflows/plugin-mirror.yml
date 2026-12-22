@@ -91,7 +91,7 @@ jobs:
             required=(beam-linux-amd64 beam-linux-arm64 Beam-macOS.zip)
           fi
           for asset in "${required[@]}" SHA256SUMS; do
-            digest=$(jq -er --arg asset "$asset" '[.assets[] | select(.name == $asset and .size > 0 and .state == "uploaded")] | if length == 1 then .[0].digest else empty end' <<<"$release")
+            digest=$(jq -er --arg asset "$asset" '[.assets[] | select(.name == $asset)] | if length == 1 and (.[0].size | type == "number" and . > 0) and .[0].state == "uploaded" then .[0].digest else empty end' <<<"$release")
             [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
             if [[ "$asset" = SHA256SUMS ]]; then
               gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern "$asset" --output "$receipt/SHA256SUMS"
