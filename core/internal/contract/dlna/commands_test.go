@@ -102,7 +102,7 @@ func TestCastingOnly(t *testing.T) {
 	tv := newRenderer(t)
 	h := newHome(t, tv.host)
 	for _, args := range [][]string{{"on"}, {"off"}, {"tv", "on"}, {"tv", "off"}, {"app", "netflix"},
-		{"key", "UP"}, {"notify", "hi"}, {"play"}, {"pause"}, {"input", "2"}, {"open", "https://example.com"},
+		{"key", "UP"}, {"play"}, {"pause"}, {"input", "2"}, {"open", "https://example.com"},
 		{"youtube", "dQw4w9WgXcQ"}, {"shot"}, {"pair"}, {"tv", "dance"}, {"tv", "apps"}, {"close", "netflix"},
 		{"type", "hi"}} {
 		verb := args[0]
@@ -112,6 +112,7 @@ func TestCastingOnly(t *testing.T) {
 		h.Beam(args...).Want(1, "", "beam: box is set up for casting only (kind dlna): beam cast, vol, mute work; '"+
 			verb+"' doesn't\n")
 	}
+	h.Beam("notify", "hi").Want(2, "", "beam: the box (dlna) can't show a message\n")
 	tv.took(t)
 	// The word typed is the user's own: the log has … for it
 	logLine(t, h, `beam(?:-core)? ERROR \[\d+\] type: exit 1 in \S+: box is set up for casting only \(kind dlna\): beam cast, `+
