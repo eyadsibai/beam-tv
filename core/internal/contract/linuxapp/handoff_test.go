@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -219,4 +220,126 @@ func TestHandoffOldAppIsAnError(t *testing.T) {
 		t.Errorf("old app moved: %#v", state)
 	}
 	s.pressReaches("DOWN", "den", "bedroom")
+}
+
+// callsSince is what beam was asked from mark on (len of calls.log when the test took it).
+func (s *smoke) callsSince(mark int) []string {
+	return strings.Split(strings.TrimSpace(s.calls()[mark:]), "\n")
+}
+
+// The question opens the Remote for bedroom while only Cast runs, on den in standby. Until
+// it's answered, the new window starts nothing for den: no pipe, no wake, no app list.
+func TestHandoffAQuestionInANewWindowTouchesNoTV(t *testing.T) {
+	s, beam := newHandoff(t, false)
+	s.write("power-den", "Active Standby", 0600)
+	s.wantBeam(beam, []string{"-t", "den", "cast", "--window"}, 0, "the caster is controlling den\n", "")
+	s.waitFor("caster on den", func(state appState) bool { return state.Target == "den" && state.TV == "den" })
+	mark := len(s.calls())
+	s.wantBeam(beam, []string{"-t", "bedroom", "remote", "--window"}, 0, askBedroom, "")
+	state := s.waitFor("both windows ask", func(state appState) bool {
+		return state.Pending == "bedroom" && state.Prompts.Remote && state.Prompts.Cast
+	})
+	time.Sleep(1500 * time.Millisecond) // time for a pipe or a wake, were one to start
+	for _, line := range s.callsSince(mark) {
+		if strings.Contains(line, "-t den") && line != "beam -t den status --json" || strings.HasPrefix(line, "pipe<") || strings.Contains(line, "tv on") {
+			t.Errorf("before the answer: %q", line)
+		}
+	}
+	if out, err := s.ipc("testAccept", state.PendingID); err != nil || out != "accepted" {
+		t.Fatalf("accept: %q (%v)", out, err)
+	}
+	s.waitFor("remote on bedroom", func(state appState) bool { return state.Connected && state.Target == "bedroom" })
+	s.pressReaches("UP", "bedroom", "den")
+	for _, line := range s.callsSince(mark) {
+		if strings.Contains(line, "-t den") && line != "beam -t den status --json" || strings.Contains(line, "tv on") {
+			t.Errorf("den was asked something, or a TV woken: %q", line)
+		}
+	}
+	if keys := s.keysFor("den"); len(keys) > 0 {
+		t.Errorf("den's pipe was sent %v", keys)
+	}
+}
+
+// After Accept, whatever the windows do names bedroom, and what was waiting for den went to den.
+func TestHandoffAfterAcceptEveryCommandNamesTheNewTV(t *testing.T) {
+	s, beam := newHandoff(t, false)
+	s.onDen(beam)
+	s.call("testHoldPad")
+	s.wantBeam(beam, []string{"-t", "bedroom", "remote", "--window"}, 0, askBedroom, "")
+	id := s.waitFor("the switch asked", func(state appState) bool { return state.Pending == "bedroom" }).PendingID
+	mark := len(s.calls())
+	// A level set just before accepting goes to den, the TV it was set for
+	if out, err := s.ipc("testVolumeAccept", id); err != nil || out != "accepted" {
+		t.Fatalf("accept: %q (%v)", out, err)
+	}
+	state := s.waitFor("remote on bedroom", func(state appState) bool { return state.Connected && state.Target == "bedroom" })
+	if state.Pad == nil || state.Pad.PadOn || state.Pad.Primed || state.Pad.Travelled < 1000 {
+		t.Errorf("the touchpad held for den carried over: %+v", state.Pad)
+	}
+	s.call("testFailure", "power")
+	s.call("testFailure", "cast")
+	end := time.Now().Add(15 * time.Second)
+	for time.Now().Before(end) && !(strings.Contains(s.calls(), "beam -t bedroom tv off\n") && strings.Contains(s.calls(), "beam -t bedroom cast play --stdin\n")) {
+		time.Sleep(50 * time.Millisecond)
+	}
+	calls := s.callsSince(mark)
+	for _, want := range []string{"beam -t den vol 31", "beam -t bedroom tv off", "beam -t bedroom cast play --stdin"} {
+		if !slices.Contains(calls, want) {
+			t.Errorf("no %q in %q", want, calls)
+		}
+	}
+	for _, line := range calls {
+		if strings.Contains(line, " vol ") && line != "beam -t den vol 31" || strings.HasPrefix(line, "beam tv") || strings.HasPrefix(line, "beam cast") {
+			t.Errorf("after the switch: %q", line)
+		}
+	}
+}
+
+// A status asked of den before the switch and answered after it says nothing of bedroom.
+func TestHandoffDropsDensLateStatus(t *testing.T) {
+	s, beam := newHandoff(t, false)
+	s.onDen(beam)
+	s.write("hold-status-den", "", 0600)
+	end := time.Now().Add(20 * time.Second)
+	for time.Now().Before(end) && !s.exists("status-started-den") {
+		time.Sleep(50 * time.Millisecond)
+	}
+	if !s.exists("status-started-den") {
+		t.Fatal("den's status was never asked")
+	}
+	s.wantBeam(beam, []string{"-t", "bedroom", "remote", "--window"}, 0, askBedroom, "")
+	id := s.waitFor("the switch asked", func(state appState) bool { return state.Pending == "bedroom" }).PendingID
+	if out, err := s.ipc("testAccept", id); err != nil || out != "accepted" {
+		t.Fatalf("accept: %q (%v)", out, err)
+	}
+	s.write("release-status-den", "", 0600)
+	state := s.waitFor("bedroom's status", func(state appState) bool { return state.TV == "bedroom" })
+	if slices.Contains(state.Seen, "den") {
+		t.Errorf("den's late status was shown as the TV controlled: %v", state.Seen)
+	}
+}
+
+// Declined, the Remote that opened for the question is den's, still without a wake.
+func TestHandoffDeclinedNewWindowStaysOnDenUnwoken(t *testing.T) {
+	s, beam := newHandoff(t, false)
+	s.write("power-den", "Active Standby", 0600)
+	s.wantBeam(beam, []string{"-t", "den", "cast", "--window"}, 0, "the caster is controlling den\n", "")
+	s.waitFor("caster on den", func(state appState) bool { return state.Target == "den" && state.TV == "den" })
+	mark := len(s.calls())
+	s.wantBeam(beam, []string{"-t", "bedroom", "remote", "--window"}, 0, askBedroom, "")
+	id := s.waitFor("the switch asked", func(state appState) bool { return state.Pending == "bedroom" }).PendingID
+	if out, err := s.ipc("answer", id, "false"); err != nil || out != "declined" {
+		t.Fatalf("decline: %q (%v)", out, err)
+	}
+	s.waitFor("remote on den", func(state appState) bool { return state.Connected && state.Target == "den" && state.Pending == "" })
+	time.Sleep(1 * time.Second)
+	calls := s.callsSince(mark)
+	if !slices.Contains(calls, "beam -t den tv pipe") {
+		t.Errorf("no pipe for den: %q", calls)
+	}
+	for _, line := range calls {
+		if strings.Contains(line, "-t bedroom") || strings.Contains(line, "tv on") || line == "pipe< wake" {
+			t.Errorf("declined: %q", line)
+		}
+	}
 }

@@ -15,7 +15,14 @@ ShellRoot {
 
   property bool remoteOpen: Quickshell.env("BEAM_WINDOW") !== "cast"
   property bool casterOpen: Quickshell.env("BEAM_WINDOW") === "cast"
-  onRemoteOpenChanged: quitIfDone()
+  onRemoteOpenChanged: { if (!remoteOpen) remoteHeld = false; quitIfDone() }
+  // The Remote was opened by a request for another TV, still unanswered: it starts nothing
+  // for the TV the app is on (no pipe, no wake, no app list) until the answer
+  property bool remoteHeld: false
+  Connections {
+    target: media
+    function onPendingSwitchChanged() { if (!media.pendingSwitch) app.remoteHeld = false }
+  }
   onCasterOpenChanged: quitIfDone()
   function quitIfDone() {
     if (remoteOpen || casterOpen || !media || media.pendingActions) return
@@ -67,6 +74,7 @@ ShellRoot {
     RemoteWindow {
       visible: true
       svc: media
+      held: app.remoteHeld
       speed: app.remoteSaved.speed || 1
       onSpeedChanged: if (speed !== (app.remoteSaved.speed || 1)) app.saveRemote({ speed: speed })
       onOpenCasterRequested: app.casterOpen = true
@@ -117,6 +125,7 @@ ShellRoot {
         return JSON.stringify(Object.assign({ id: String(r.id || ""), result: result, tv: media.target }, extra || {}))
       }
       if (device !== "" && device !== media.target && media.target !== "") {
+        if (window === "remote" && !app.remoteOpen) app.remoteHeld = true
         app.show(window)
         media.askSwitch(String(r.id || ""), window, device)
         return JSON.stringify({ id: String(r.id || ""), result: "prompt", tv: device, from: media.target })

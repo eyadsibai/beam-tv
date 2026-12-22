@@ -35,6 +35,8 @@ FloatingWindow {
   readonly property color foreground: Style.foreground
   readonly property color background: Style.background
   readonly property color accent: Style.accent
+  // A switch to another TV is being asked about here (the tests read it)
+  readonly property bool promptShown: switchPrompt.visible
   readonly property color urgent: Style.urgent
   readonly property color dim: Qt.darker(foreground, 1.55)
   readonly property color faint: Qt.rgba(foreground.r, foreground.g, foreground.b, 0.12)
@@ -458,14 +460,15 @@ FloatingWindow {
 
   Component.onCompleted: {
     svc.refreshVideos()
-    svc.refreshApps(true)   // picks up a changed apps list in config.toml
+    if (held) { wakeDecided = true; rebinding = true }
+    else svc.refreshApps(true)   // picks up a changed apps list in config.toml
     Qt.callLater(function() { scope.forceActiveFocus() })
   }
 
   Process {
     id: pipe
     command: win.svc.beam(["tv", "pipe"])
-    running: win.visible
+    running: win.live
     stdinEnabled: true
     stdout: SplitParser {
       onRead: function(line) {
@@ -517,22 +520,28 @@ FloatingWindow {
         win.error = strings.t("service.migrationRequired")
         return
       }
-      if (win.restarting) { win.restarting = false; if (win.visible) pipe.running = true; return }
+      if (win.restarting) { win.restarting = false; if (win.live) pipe.running = true; return }
       if (code !== 0) {
         let lines = String(win.pipeErrors || "").trim().split("\n")
         win.error = lines[lines.length - 1] || strings.t("remote.lostTv")
         // Unreachable from the start: most likely off, so wake it (once)
         if (!win.everConnected) win.autoWake(true)
       }
-      if (win.visible) reconnect.restart()
+      if (win.live) reconnect.restart()
     }
   }
-  Timer { id: reconnect; interval: 3000; onTriggered: if (win.visible) pipe.running = true }
+  Timer { id: reconnect; interval: 3000; onTriggered: if (win.live) pipe.running = true }
 
   // The app moved to another TV (a switch accepted): close the pipe to the old one, let go
   // of whatever was held or half-typed for it, and take keys again once the new pipe says
   // it is ready. The new TV isn't woken: its power stays as it is.
   property bool rebinding: false
+  // Opened by a request for another TV that isn't answered yet (shell.qml): nothing runs for
+  // the TV the app is on. Accepted, the pipe starts on the new TV; declined, on this one; no
+  // wake either way.
+  property bool held: false
+  readonly property bool live: visible && !held
+  onHeldChanged: if (!held) svc.refreshApps(true)
   Connections {
     target: win.svc
     function onRetargeted() { win.rebind() }
@@ -566,7 +575,7 @@ FloatingWindow {
     keyError = ""
     error = ""
     if (pipe.running) { restarting = true; pipe.running = false }
-    else if (visible) pipe.running = true
+    else if (live) pipe.running = true
   }
 
   Timer {
@@ -768,6 +777,7 @@ FloatingWindow {
 
         // ---- asked to move to another TV: until answered, it stays on this one ----
         SwitchPrompt {
+          id: switchPrompt
           visible: !!win.svc.pendingSwitch
           Layout.fillWidth: true
           text: win.svc.pendingSwitch ? strings.t("remote.switch.ask").arg(strings.t(win.svc.pendingSwitch.window === "cast" ? "remote.switch.cast" : "remote.switch.remote"))

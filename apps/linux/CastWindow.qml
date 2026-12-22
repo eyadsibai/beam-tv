@@ -28,6 +28,8 @@ FloatingWindow {
   readonly property color foreground: Style.foreground
   readonly property color background: Style.background
   readonly property color accent: Style.accent
+  // A switch to another TV is being asked about here (the tests read it)
+  readonly property bool promptShown: switchPrompt.visible
   readonly property color urgent: Style.urgent
   readonly property color dim: Qt.darker(foreground, 1.55)
   readonly property string fontFamily: Style.font.family
@@ -371,6 +373,7 @@ FloatingWindow {
 
       // ---- asked to move to another TV: until answered, new casts go to this one ----
       SwitchPrompt {
+        id: switchPrompt
         visible: !!(win.svc && win.svc.pendingSwitch)
         Layout.fillWidth: true
         text: win.svc && win.svc.pendingSwitch ? strings.t("remote.switch.ask").arg(strings.t(win.svc.pendingSwitch.window === "cast" ? "remote.switch.cast" : "remote.switch.remote"))

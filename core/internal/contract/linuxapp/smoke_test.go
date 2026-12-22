@@ -32,11 +32,16 @@ printf '%s\n' "beam $*" >> "$HOME/calls.log"
 tv=default
 if [ "$1" = -t ]; then tv=$2; shift 2; fi
 case "$*" in
-  "status --json") if [ -e "$HOME/status-$tv.json" ]; then cat "$HOME/status-$tv.json"; else cat "$HOME/status.json"; fi ;;
+  "status --json")
+    if [ -e "$HOME/hold-status-$tv" ]; then
+      rm -f "$HOME/hold-status-$tv"; : > "$HOME/status-started-$tv"
+      while [ ! -e "$HOME/release-status-$tv" ]; do sleep 0.05; done
+    fi
+    if [ -e "$HOME/status-$tv.json" ]; then cat "$HOME/status-$tv.json"; else cat "$HOME/status.json"; fi ;;
   *"apps --json"*) echo '{"apps":[{"id":"netflix","label":"Netflix","available":true}],"checked":true}' ;;
   "tv pipe")
     echo '{"ready":true,"pad":"pointer"}'
-    echo '{"power":"Active"}'
+    if [ -e "$HOME/power-$tv" ]; then printf '{"power":"%s"}\n' "$(cat "$HOME/power-$tv")"; else echo '{"power":"Active"}'; fi
     while IFS= read -r line; do printf 'pipe< %s\n' "$line" >> "$HOME/calls.log"; printf '%s\n' "$line" >> "$HOME/keys-$tv"; done ;;
   "library list --json") echo '[]' ;;
   "tv off"|"vol 34"|"vol 35")
@@ -103,6 +108,16 @@ type appState struct {
 	Pending         string            `json:"pending"`
 	PendingID       string            `json:"pendingId"`
 	Requests        map[string]string `json:"requests"`
+	Seen            []string          `json:"seen"`
+	Pad             *struct {
+		PadOn     bool    `json:"padOn"`
+		Primed    bool    `json:"primed"`
+		Travelled float64 `json:"travelled"`
+	} `json:"pad"`
+	Prompts struct {
+		Remote bool `json:"remote"`
+		Cast   bool `json:"cast"`
+	} `json:"prompts"`
 }
 
 type smoke struct {
@@ -435,8 +450,25 @@ func (s *smoke) withProbes() {
 	if !strings.Contains(string(service), needleService) {
 		s.t.Fatal("missing service root")
 	}
-	serviceText := strings.Replace(string(service), needleService, needleService+"\n  readonly property var testVolumeCommand: volumeProcess.command", 1)
+	// testSeen: every TV the status said, from when a test clears it
+	serviceText := strings.Replace(string(service), needleService, needleService+"\n  readonly property var testVolumeCommand: volumeProcess.command"+
+		"\n  property var testSeen: []\n  onTvChanged: testSeen = testSeen.concat([String(tv.id || \"\")])", 1)
 	if err := os.WriteFile(servicePath, []byte(serviceText), 0600); err != nil {
+		s.t.Fatal(err)
+	}
+	remotePath := filepath.Join(s.app, "RemoteWindow.qml")
+	remote, err := os.ReadFile(remotePath)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	needleRemote := "  function key(name) {"
+	if !strings.Contains(string(remote), needleRemote) {
+		s.t.Fatal("missing remote key function")
+	}
+	remoteText := strings.Replace(string(remote), needleRemote, `  function testHoldPad() { padOn = true; pad.primed = true; pad.travelled = 0 }
+  function testPad() { return { padOn: padOn, primed: pad.primed, travelled: pad.travelled } }
+`+needleRemote, 1)
+	if err := os.WriteFile(remotePath, []byte(remoteText), 0600); err != nil {
 		s.t.Fatal(err)
 	}
 	path := filepath.Join(s.app, "shell.qml")
@@ -459,6 +491,9 @@ func (s *smoke) withProbes() {
       else if (kind === "cast") media.castInput(["play"], ["/videos/Holiday.mkv"])
     }
     function testKey(name: string): void { if (remoteLoader.item) remoteLoader.item.key(name) }
+    function testHoldPad(): void { if (remoteLoader.item) remoteLoader.item.testHoldPad() }
+    function testAccept(id: string): string { media.testSeen = []; return media.answerSwitch(id, true) }
+    function testVolumeAccept(id: string): string { media.setVolume(31); return media.answerSwitch(id, true) }
     function testAction(kind: string): void {
       testFailure(kind)
       app.remoteOpen = false
@@ -469,7 +504,9 @@ func (s *smoke) withProbes() {
         motionQueryDone: !Style.hyprctl.running, controlColor: String(Style.shellValues["controls.normal-color"] || ""),
         lastError: media.lastError, actionStatus: media.actionStatus, actionKind: media.actionKind,
         pendingActions: media.pendingActions, youtubeStatus: media.youtubeStatus, tvOn: media.tvOn, volume: media.volume, muted: media.muted,
-        volumeCommand: media.testVolumeCommand,
+        volumeCommand: media.testVolumeCommand, seen: media.testSeen,
+        pad: remoteLoader.item ? remoteLoader.item.testPad() : null,
+        prompts: { remote: remoteLoader.item ? remoteLoader.item.promptShown : false, cast: casterLoader.item ? casterLoader.item.promptShown : false },
         language: I18n.language,`, 1)
 	if err := os.WriteFile(path, []byte(text), 0600); err != nil {
 		s.t.Fatal(err)
@@ -666,7 +703,8 @@ func (s *smoke) withFixtureCommands() {
 		if err != nil {
 			s.t.Fatal(err)
 		}
-		text := strings.NewReplacer(`["beam"`, `["beam-fixture"`, `["cast"`, `["cast-fixture"`).Replace(string(data))
+		// beam(["cast", ...]) is beam's own cast command: it stays as written
+		text := strings.NewReplacer(`beam(["cast"`, `beam(["cast"`, `["beam"`, `["beam-fixture"`, `["cast"`, `["cast-fixture"`).Replace(string(data))
 		if err := os.WriteFile(path, []byte(text), 0600); err != nil {
 			s.t.Fatal(err)
 		}

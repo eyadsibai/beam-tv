@@ -110,18 +110,9 @@ Item {
   function targetedFor(name, args) { return name ? ["-t", name].concat(args) : args }
   function targeted(args) { return targetedFor(target, args) }
   function beam(args) { return ["beam"].concat(targeted(args)) }
-  // What to call a TV on screen: its name, with spaces for _, and its kind (or the name as
-  // written) when another TV would be called the same. The bar plugin's copy is the same.
-  function tvLabel(id) {
-    var name = String(id || "")
-    if (name === "") return ""
-    var shown = name.replace(/_/g, " ")
-    var same = (tvs || []).filter(function(t) { return String(t.id || "").replace(/_/g, " ").toLowerCase() === shown.toLowerCase() })
-    if (same.length < 2) return shown
-    var mine = same.filter(function(t) { return t.id === name })[0] || {}
-    var kinds = same.filter(function(t) { return t.kind === mine.kind })
-    return kinds.length < 2 && mine.kind ? shown + " · " + mine.kind : name
-  }
+  // What to call a TV on screen: its name, with spaces for _. Names are [a-z0-9_], so no two
+  // TVs read the same. The bar plugin's copy is the same.
+  function tvLabel(id) { return String(id || "").replace(/_/g, " ") }
   readonly property string targetLabel: tvLabel(target)
 
   // A request for another TV asks first ({ id, window, from, to }); the windows show it.
@@ -148,9 +139,10 @@ Item {
   function answerSwitch(id, accept) {
     if (!pendingSwitch || (id && pendingSwitch.id !== id)) return "none"
     var asked = pendingSwitch
-    pendingSwitch = null
     noteRequest(asked.id, accept ? "accepted" : "declined")
+    // Switched before the question goes: a window held for it starts on the new TV
     if (accept) switchTo(asked.to)
+    pendingSwitch = null
     return accept ? "accepted" : "declined"
   }
   // Another TV: what's known of this one goes, a slider value not yet sent goes to the TV
