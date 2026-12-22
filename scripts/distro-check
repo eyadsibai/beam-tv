@@ -164,7 +164,7 @@ test ! -e "/home/$user/.config/omarchy/extensions/omarchy-menu.jsonc"
 # A new terminal: what the guide installed is on PATH there
 as_user 'command -v beam ffmpeg ffprobe
 beam --help >/tmp/help.txt  # not piped into grep -q, whose early exit fails it under pipefail
-grep -q "beam setup" /tmp/help.txt
+grep -q "beam help <command>" /tmp/help.txt
 beam tvs'
 
 echo "::group::beam doctor"

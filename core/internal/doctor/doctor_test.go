@@ -332,6 +332,70 @@ func TestTheFirewallsLine(t *testing.T) {
 	}
 }
 
+func TestRandomCastingPortFirewallGuidance(t *testing.T) {
+	const tv = "tv.tv.kind = 'lg'\ntv.tv.host = '192.0.2.10'\n"
+	const cec = "tv.desk.kind = 'cec'\ntv.desk.host = 'auto'\n"
+	want := Check{Group: "casting", Status: Warn, Title: "firewall",
+		Detail: "ufw is running. A firewall rule can't follow a randomly selected casting port. Firewall reachability was not assessed",
+		Fix:    "set cast.dlna_port in config.toml (or DLNA_PORT if it is unset there) to a fixed port such as 8765"}
+	for _, tc := range []struct {
+		name, config, env string
+		readable          bool
+	}{
+		{"saved zero wins", tv + "cast.dlna_port = 0\n", "8765", true},
+		{"environment zero", tv, "0", false},
+		{"environment numeric zero", tv, "+00", true},
+		{"LG and CEC", tv + cec + "cast.dlna_port = 0\n", "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			l := newLab(t, tc.config)
+			t.Setenv("DLNA_PORT", tc.env)
+			l.tools["ufw"] = true
+			if tc.readable {
+				// A rule mentioning literal port 0 doesn't follow the chosen port.
+				l.write(l.root+"/etc/ufw/user.rules", "### tuple ### allow any 0 0.0.0.0/0 any 192.0.2.10 in\n")
+			}
+			if got := l.check("casting", "firewall"); got != want {
+				t.Errorf("firewall: got %+v, want %+v", got, want)
+			}
+			if got := l.check("casting", "firewall lets tv in"); got != (Check{}) {
+				t.Errorf("random port evaluated as a fixed port: %+v", got)
+			}
+		})
+	}
+	for _, tc := range []struct{ name, config string }{
+		{"CEC only", cec},
+		{"hostless LG", "tv.tv.kind = 'lg'\n"},
+		{"no TVs", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			l := newLab(t, tc.config+"cast.dlna_port = 0\n")
+			l.tools["ufw"] = true
+			if got := l.check("casting", "firewall"); got != (Check{}) {
+				t.Errorf("unexpected firewall warning: %+v", got)
+			}
+		})
+	}
+	t.Run("saved fixed port wins", func(t *testing.T) {
+		l := newLab(t, tv+"cast.dlna_port = 8765\n")
+		t.Setenv("DLNA_PORT", "0")
+		l.tools["ufw"] = true
+		l.write(l.root+"/etc/ufw/user.rules", "### tuple ### allow any 8765 0.0.0.0/0 any 192.0.2.10 in\n")
+		if got := l.check("casting", "firewall lets tv in"); got.Status != OK {
+			t.Errorf("fixed port: %+v", got)
+		}
+		if got := l.check("casting", "firewall"); got != (Check{}) {
+			t.Errorf("unexpected random-port guidance: %+v", got)
+		}
+	})
+	t.Run("ufw off", func(t *testing.T) {
+		l := newLab(t, tv+"cast.dlna_port = 0\n")
+		if got := l.check("casting", "firewall"); got.Status != OK || got.Fix != "" {
+			t.Errorf("inactive firewall: %+v", got)
+		}
+	})
+}
+
 // IPv6's rules are checked when the IPv4 ones can't be read, and the other way round.
 func TestOneFamilysRulesUnreadable(t *testing.T) {
 	l := newLab(t, "tv.tv.kind = \"lg\"\ntv.tv.host = \"192.0.2.10\"\ntv.six.kind = \"lg\"\ntv.six.host = \"2001:db8::10\"\n")

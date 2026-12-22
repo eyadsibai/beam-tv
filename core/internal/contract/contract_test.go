@@ -167,7 +167,7 @@ func TestInstalledBinaryAndAliases(t *testing.T) {
 		}
 	}
 	help := h.Beam("--help")
-	if help.Code != 0 || help.Err != "" || !strings.Contains(help.Out, "beam setup") {
+	if help.Code != 0 || help.Err != "" || !strings.Contains(help.Out, "beam help <command>") {
 		t.Fatalf("installed beam --help: %+v", help)
 	}
 	h.Run("beam", "--help").Want(help.Code, help.Out, help.Err)

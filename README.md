@@ -267,6 +267,8 @@ On **Linux with Hyprland**, use `beam screen extend` for a separate workspace or
 
 Run [`beam screen setup`](docs/wireless-screen.md) to pair Sunshine on your computer with Moonlight on an LG or Android TV. LG requires Developer Mode.
 
+Run `beam --help` (or just `beam`) for a short guide grouped by task. Use `beam help cast` or `beam cast --help` for one command’s options, `beam help all` for every command, and `beam help config` for the TOML settings.
+
 ### Movie night in four lines
 
 Save this scene as `~/.config/beam/scenes/movie`. Create the directory if needed, choose a comfortable volume and change `plex` if you want to launch a different app.

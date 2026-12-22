@@ -33,6 +33,10 @@ func TestWords_Help(t *testing.T) {
 		h.Screen(word).Want(0, help(t), "")
 	}
 	h.Beam("screen", "help").Want(0, help(t), "")
+	h.Beam("help", "screen").Want(0, help(t), "")
+	h.Beam("screen", "--help").Want(0, help(t), "")
+	h.Beam("help", "headless").Want(0, help(t), "")
+	h.Beam("headless", "--help").Want(0, help(t), "")
 }
 
 func TestWords_WhatItDoesntKnow(t *testing.T) {

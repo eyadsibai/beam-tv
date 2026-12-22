@@ -152,7 +152,7 @@ beam tv off --in 45m</pre></div>
    </article>
   </div>
   <aside class="preview">
-   <div><p class="label">Design preview · v0.12</p><h3>Try the next set of controls.</h3><p>Switch rooms, pause a film or adjust a speaker using simulated devices. Explore the <a href="send-study.html">Send to TV popup</a> or the <a href="remote-study.html?platform=windows">Windows tray concept</a> for a future port.</p></div>
+   <div><p class="label">Design preview · v0.12</p><h3>Try the next set of controls.</h3><p>Switch rooms, pause a film or adjust a speaker using simulated devices. Try the phone remote in Arabic, the <a href="send-study.html">Send to TV popup</a> or a <a href="remote-study.html?platform=windows">Windows tray concept</a> for a future port. See the <a href="https://github.com/eyadsibai/beam-tv/blob/main/docs/design/remote-controls.md">design reference</a>.</p></div>
    <a href="remote-study.html" class="quiet">Open interactive preview <svg class="i" aria-hidden="true"><use href="#right"/></svg></a>
   </aside>
  </section>
@@ -223,8 +223,8 @@ host = "&lt;ip&gt;"
 
 [speaker.den]
 kind = "heos"
-host = "&lt;ip&gt;"</pre></details>
-   <details><summary>More commands</summary><dl class="tools">
+host = "&lt;ip&gt;"</pre><p><code>beam setup</code> writes the file. Pairing keys live separately in <code>~/.config/beam/keys/</code>. Upgrading from the old plain settings file? Run <code>beam settings migrate</code> once. For managed configs, save the output of <code>beam settings migrate --print</code> as a new <code>~/.config/beam/config.toml</code>, or link it there. The converter will be removed in v0.12.0.</p></details>
+   <details><summary>More commands</summary><p><code>beam --help</code> shows the short guide grouped by task. Run <code>beam help cast</code> or <code>beam cast --help</code> for a command’s options, <code>beam help all</code> for the complete list, and <code>beam help config</code> for the TOML settings. <code>beam help &lt;Tab&gt;</code> offers help topics.</p><dl class="tools">
     <div><dt>beam tv</dt><dd>The remote, whatever the TV: power, volume, inputs, apps, keys, typing and YouTube, and a sleep timer (<code>beam tv off --in 45m</code>). On LG also a mouse pointer and screenshots. Android TV needs no developer mode; turning on its network debugging (ADB) adds screenshots, every app on the TV's home screen, and what's playing.</dd></div>
     <div><dt>beam app</dt><dd>Open an app by name (<code>beam app netflix</code>; <code>beam apps --all</code> lists the TV's apps), and <code>beam close netflix</code> goes back to what was on before. <code>beam input 2</code> switches to HDMI 2, and <code>beam key</code> presses the remote's buttons.</dd></div>
     <div><dt>beam type</dt><dd>Type into the TV's keyboard (<code>beam type --enter "dune"</code>); on LG, <code>beam gridtype</code> types on Plex's, Prime Video's and Shahid's own letter grid. <code>beam open</code> opens a link in the TV's browser, and <code>beam play</code>, <code>pause</code>, <code>stop</code>, <code>ff</code> and <code>rew</code> are the media keys.</dd></div>

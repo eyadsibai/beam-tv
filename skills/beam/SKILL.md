@@ -69,7 +69,7 @@ Use `beam version` to identify the installed build when reporting a bug. When a 
 | Movie night (a scene) | `beam <scene>` (names from `beam scenes`; read it first, see below) |
 | Use the TV as a second screen | `beam screen on` (Linux with Hyprland, an LG or Android TV; see below) |
 
-For more on any tool: `beam --help`, `beam tv --help`, `beam cast --help`, `tv-screen --help`. The `--help` text is the reference; read it rather than guessing a flag.
+Use `beam --help` for the short, grouped guide, `beam help all` for every command, `beam help <command>` or `beam <command> --help` for its full options, and `beam help config` for TOML settings. For the selected TV’s own commands use `beam tv --help`; for the screen compatibility command use `tv-screen --help`. Read the relevant help before using an unfamiliar option.
 
 ## What each kind of TV can do
 
@@ -108,7 +108,7 @@ They open a window or a terminal UI, or never return, so they're for the user, n
 
 - For questions about the planned panel, Remote or Cast, see the [v0.12 design reference](https://github.com/eyadsibai/beam-tv/blob/main/docs/design/remote-controls.md). The examples use simulated devices. Check the installed version before describing available controls.
 - `beam tv on` needs Wake-on-LAN for LG and Samsung (CEC switched on in the TV's settings, for an HDMI-CEC TV). If the TV doesn't wake, it may be fully off or on another network; `beam wait-tv` tells you when it answers.
-- Casting serves the file from this machine on port 8765. If the TV can't reach it, the fix is `beam firewall` (ask first).
+- Casting serves the file from this machine on `cast.dlna_port` (8765 by default). For a configured network TV, if ufw is running and this is 0, `beam doctor` asks for a fixed port. Once the port is fixed, use `beam firewall` if the TV cannot reach it (ask first).
 - After Beam is upgraded or moved, `cast` restarts its background service by itself (at the next cast, if one is playing; until then it warns "the background service is out of date"). Don't kill it by hand; `beam cast quit` stops it if the user wants.
 - On LG, `beam input` without a number lists the inputs; "(nothing connected)" marks one with nothing plugged in.
 - The settings file is `~/.config/beam/config.toml`: typed TOML values; Beam never runs shell code from settings. For an old plain config, use `beam settings migrate` or `beam settings migrate --print` (available in v0.11.0 until removal in v0.12.0). Pairing keys and media-server tokens are in `~/.config/beam/keys/`: never print or copy them, and never ask the user for their Jellyfin password or Plex token yourself.

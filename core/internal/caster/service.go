@@ -56,9 +56,10 @@ type status struct {
 	Via   string     // dlna or chromecast
 
 	// While it plays, its clock seen running: the video was at at, then, of length (0:
-	// unknown); for a look that takes the TV seconds to answer
+	// unknown); for a look that takes the TV seconds to answer. Up to upTo later (0: runOn)
 	at, length float64
 	runs       time.Time
+	upTo       time.Duration
 }
 
 // runOn is the furthest a status goes on from where the TV was last seen, while the next look
@@ -71,13 +72,16 @@ func (s *status) as(now time.Time) *py.Object {
 		return s.State
 	}
 	o := &py.Object{Keys: slices.Clone(s.State.Keys), Vals: maps.Clone(s.State.Vals)}
-	return o.Set("position", int(runsOn(s.at, s.runs, s.length, now)))
+	return o.Set("position", int(runsOn(s.at, s.runs, s.length, now, s.upTo)))
 }
 
-// runsOn is where a video is at now that was at at when runs, its clock running on: up to
-// runOn later, and no further than length (0: not known).
-func runsOn(at float64, runs time.Time, length float64, now time.Time) float64 {
-	at += min(max(0, now.Sub(runs)), runOn).Seconds()
+// runsOn is where a video is at now that was at at when runs, its clock running on: up to upTo
+// later (0: runOn), and no further than length (0: not known).
+func runsOn(at float64, runs time.Time, length float64, now time.Time, upTo time.Duration) float64 {
+	if upTo <= 0 {
+		upTo = runOn
+	}
+	at += min(max(0, now.Sub(runs)), upTo).Seconds()
 	if length > 0 {
 		at = min(at, length)
 	}
