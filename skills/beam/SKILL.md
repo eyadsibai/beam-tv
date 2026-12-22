@@ -87,6 +87,8 @@ If live typing in the Omarchy remote is paused after a disconnect, have the user
 
 If a command fails with "isn't available on ..." or "unknown command", tell the user that their TV can't do it. Don't try another tool.
 
+For a visual screen check, tell the user to run `beam test-screen` in a terminal, after finishing any cast and running `beam cast quit`. They step through generated patterns by typing next or prev and stop when done. It cannot diagnose or repair panel defects. On LG, `beam test-screen --panel-care` opens settings for the user to choose the TV's own panel care.
+
 ## Ask before you run these
 
 These change more than the TV in front of the user, need a person, or can't be undone:
