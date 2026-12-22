@@ -1,5 +1,13 @@
 'use strict';
 
+let announcement = 0;
+function announce(text) {
+  const id = ++announcement;
+  const live = document.getElementById('live');
+  live.textContent = text;
+  return () => { if (id === announcement) live.textContent = ''; };
+}
+
 // All demo state is local to this page. No connection to Beam or a real TV.
 function demoRemote() {
   const demo = document.querySelector('#demo');
@@ -77,7 +85,7 @@ function demoRemote() {
     }
     update();
     document.querySelector('#command').textContent = 'beam ' + command;
-    document.querySelector('#live').textContent = text;
+    announce(text);
     clearTimeout(messageTimer);
     osd.textContent = text;
     osd.hidden = !on;
@@ -180,7 +188,6 @@ function choices() {
 }
 
 function clipboard() {
-  const live = document.getElementById('live');
   for (const button of document.querySelectorAll('[data-copy]')) {
     const code = document.getElementById(button.dataset.copy);
     let timer;
@@ -189,16 +196,18 @@ function clipboard() {
     const label = button.querySelector('span');
     button.addEventListener('click', async () => {
       clearTimeout(timer);
+      let clearAnnouncement;
       try {
         await navigator.clipboard.writeText(code.textContent);
         label.textContent = 'Copied';
-        live.textContent = 'Copied to the clipboard';
+        clearAnnouncement = announce('Copied to the clipboard');
       } catch {
         window.getSelection().selectAllChildren(code);
         label.textContent = 'Selected';
-        live.textContent = 'Text selected. Use your keyboard to copy it.';
+        clearAnnouncement = announce('Text selected. Use your keyboard to copy it.');
       }
-      timer = setTimeout(() => { label.textContent = 'Copy'; live.textContent = ''; }, 2000);
+      clearTimeout(timer);
+      timer = setTimeout(() => { label.textContent = 'Copy'; clearAnnouncement(); }, 2000);
     });
   }
 }

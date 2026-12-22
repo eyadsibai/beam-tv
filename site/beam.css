@@ -85,18 +85,18 @@ h1 svg {position:absolute;width:99%;height:.24em;left:0;top:95%;fill:var(--beam)
 .osd {position:absolute;top:6%;left:4%;font:600 max(12px,2.4cqw) var(--mono);color:var(--ink);background:#100e0be8;padding:1.6% 3%;border-radius:.9cqw}
 .scrub {background:#fffa;position:absolute;left:5%;width:76%;bottom:6%;height:1%;border-radius:5px}
 .scrub span {display:block;background:var(--beam);height:100%;border-radius:inherit}
-.handset {position:absolute;right:4%;bottom:5%;width:21%;border-radius:11cqw;transform:rotate(11deg);background:#211f1d;border:1px solid #665e55;box-shadow:inset .4cqw .5cqw 0 #ffffff0c,.6cqw .85cqw 0 #12110f,.9cqw 1cqw 0 #403b35,0 2cqw 4cqw #0009;padding:3.8% 1.2%;display:grid;gap:2.4cqw;justify-items:center}
+.handset {position:absolute;right:4%;bottom:5%;width:max(21%,90px);border-radius:11cqw;transform:rotate(11deg);background:#211f1d;border:1px solid #665e55;box-shadow:inset .4cqw .5cqw 0 #ffffff0c,.6cqw .85cqw 0 #12110f,.9cqw 1cqw 0 #403b35,0 2cqw 4cqw #0009;padding:3.8% 1.2%;display:grid;gap:2.4cqw;justify-items:center}
 .handset button {aspect-ratio:1;display:grid;place-items:center;color:var(--ink);border-radius:50%}
 .handset>button {width:8cqw;background:#34312e;border:1px solid #47433d}
 .handset .i {width:4cqw;height:4cqw}
 .handset [data-key=power] {color:var(--beam)}
 .wheel {width:100%;aspect-ratio:1;border-radius:50%;position:relative;background:#36332f;box-shadow:inset 0 0 0 1px #565049,0 .35cqw 0 var(--pit)}
-.wheel button {width:36%;position:absolute;inset:auto}
-.wheel [data-key=up] {left:32%;top:0}
-.wheel [data-key=down] {bottom:0;left:32%;transform:rotate(180deg)}
-.wheel [data-key=back] {left:0;top:32%;transform:rotate(-90deg)}
-.wheel [data-key=forward] {right:0;top:32%;transform:rotate(90deg)}
-.wheel [data-key=toggle] {top:29%;left:29%;width:42%;background:var(--beam);color:var(--room);box-shadow:0 0 0 .7cqw #201d19}
+.wheel button {width:max(29%,24px);position:absolute;inset:auto}
+.wheel [data-key=up] {left:calc(50% - max(14.5%,12px));top:0}
+.wheel [data-key=down] {bottom:0;left:calc(50% - max(14.5%,12px));transform:rotate(180deg)}
+.wheel [data-key=back] {left:0;top:calc(50% - max(14.5%,12px));transform:rotate(-90deg)}
+.wheel [data-key=forward] {right:0;top:calc(50% - max(14.5%,12px));transform:rotate(90deg)}
+.wheel [data-key=toggle] {top:calc(50% - max(16%,12px));left:calc(50% - max(16%,12px));width:max(32%,24px);background:var(--beam);color:var(--room);box-shadow:0 0 0 .7cqw #201d19}
 .handset button:hover:not(:disabled) {color:var(--pit);background:var(--beam-hi)}
 .handset button:active:not(:disabled) {filter:brightness(.78)}
 .handset button:disabled {opacity:.4}
@@ -296,10 +296,9 @@ footer nav {gap:12px 26px;flex-wrap:wrap;font-size:14px}
  .quiet {padding-inline:0}
  .stage {aspect-ratio:1.35}
  .set {width:93%}
- .handset {width:25%;bottom:8%;right:4%}
+ .handset {width:max(25%,90px);bottom:8%;right:4%}
  .handset>button {width:10cqw}
  .handset .i {width:5cqw;height:5cqw}
- .wheel button {min-width:24px;min-height:24px}
  .invite {display:none}
  .readout {left:0;bottom:1%;padding:2.8cqw 3.6cqw;font-size:3.5cqw;border-radius:6px}
  .brands {padding-block:22px}
