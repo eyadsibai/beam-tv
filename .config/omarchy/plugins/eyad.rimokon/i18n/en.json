@@ -9,7 +9,7 @@
   "panel.remote": "Remote (Enter)",
   "panel.remoteDetail": "Touchpad, keys, typing, casting",
   "panel.remoteDetailCec": "Keys, power and volume, over HDMI-CEC",
-  "panel.updateRimokon": "Update Rimokon to open the remote and the caster",
+  "panel.updateBeam": "Update Rimokon to open the remote and the caster",
   "panel.needsQuickshell": "The remote needs Quickshell (pacman -S quickshell)",
   "panel.windowFailed": "The remote didn't open; beam remote --window says why",
   "panel.screen.detail": "Wireless 4K, via Moonlight",

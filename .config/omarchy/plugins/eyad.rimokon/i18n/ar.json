@@ -9,7 +9,7 @@
   "panel.remote": "جهاز التحكم (Enter)",
   "panel.remoteDetail": "لوحة اللمس والمفاتيح والكتابة والبث",
   "panel.remoteDetailCec": "الأزرار والتشغيل والصوت، عبر HDMI-CEC",
-  "panel.updateريموكون": "حدّث ريموكون لفتح جهاز التحكم ونافذة البث",
+  "panel.updateBeam": "حدّث ريموكون لفتح جهاز التحكم ونافذة البث",
   "panel.needsQuickshell": "يحتاج جهاز التحكم إلى Quickshell (pacman -S quickshell)",
   "panel.windowFailed": "لم يُفتح جهاز التحكم؛ يوضّح beam remote --window السبب",
   "panel.screen.detail": "لاسلكيًا بدقة 4K عبر Moonlight",
