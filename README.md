@@ -161,7 +161,23 @@ It opens Moonlight straight into the stream, routes the audio, and puts the TV b
 
 ## Will it work with my TV?
 
-Rimokon runs on any Linux and on macOS. It covers **LG webOS**, **Samsung Tizen** and **Android TV / Google TV** sets (Sony, Philips, TCL, Hisense, Chromecast with Google TV, Nvidia Shield, ...), casts to a **Chromecast**, a Nest display or any other **DLNA** TV, and sets the volume on a **Sonos**, **Denon / Marantz (HEOS)** or **Yamaha MusicCast** speaker. On Linux it can also control the TV your computer is plugged into, over **HDMI-CEC**, with no network.
+It runs on any Linux and on macOS. Find your TV here:
+
+| Your TV | What works | What doesn't |
+|---|---|---|
+| **LG** (webOS, 2014 or newer) | Power, volume, apps, typing, YouTube, casting, screenshots, a second screen | Seeing what plays in apps other than YouTube |
+| **Samsung** (Tizen, 2016 or newer) | Power, volume, apps, keys, YouTube, and casting on most models | Typing, screenshots, a second screen, the remote window on Linux |
+| **Android TV or Google TV** (Sony, Philips, TCL, Hisense, Nvidia Shield, ...) | Power, volume, apps, typing, YouTube, a second screen, and casting on most models. Screenshots after [one more step](docs/using-beam.md#android-tv-network-debugging-adb) | Messages on the TV's screen |
+| **Chromecast or a Nest display** | Casting, volume, YouTube | Power, apps, typing |
+| **Any other TV that takes DLNA** | Casting on most models, and volume on most while casting | Power, apps, typing |
+| **A TV plugged into your Linux computer** by HDMI, with [a CEC adapter](docs/install.md#a-tv-over-hdmi-cec) | Power, volume up and down, keys. It needs no network | Apps, YouTube, casting |
+
+It also sets the volume of **Sonos**, **Denon and Marantz (HEOS)** and **Yamaha MusicCast** speakers. A second screen needs [Linux with Hyprland](docs/wireless-screen.md).
+
+We test on a real LG TV. The other kinds are tested with emulators and simulators, so a report from a real one helps a lot. [Tell us about yours](https://github.com/eyadsibai/rimokon/issues/new?template=tv_report.yml), working or not.
+
+<details>
+<summary><b>Every feature, TV by TV, and how it's tested</b></summary>
 
 | Feature | LG webOS (2014+) | Samsung Tizen (2016+) | Android TV / Google TV | Chromecast, Nest displays | Other DLNA TVs | Plugged in, over HDMI-CEC (Linux) | Needs |
 |---|---|---|---|---|---|---|---|
@@ -190,11 +206,24 @@ And the speakers a TV's sound can play through, for `rimokon vol`, `rimokon mute
 | Denon / Marantz (HEOS) | ✅ | ✅ | Nothing extra (the HEOS CLI, TCP port 1255) |
 | Yamaha MusicCast | ✅ | ✅ | Nothing extra (Yamaha Extended Control, HTTP) |
 
-Tested on an LG webOS TV with an Intel Arc laptop on Omarchy. The Android TV support is tested on every change against Google's own Google TV emulator (pairing, status, keys, apps, typing, volume and mute, standby and back, and the bar remote), but not yet on a real Android TV set; the Google Cast support is new, and HDMI-CEC and the HEOS and MusicCast speakers haven't been tried on real hardware yet. Every change is also tested in CI against a real DLNA renderer (casting, the queue, volume), against simulators of LG's and Samsung's control APIs, which check Rimokon's side of those protocols but not the TVs' own software, and, when the CI machine allows it, against a virtual HDMI-CEC bus ([how](CONTRIBUTING.md#testing-against-emulators-and-simulators)). Tried another model? Please [report it](https://github.com/eyadsibai/rimokon/issues/new?template=tv_report.yml), working or not.
+Tested on an LG webOS TV with an Intel Arc laptop on Omarchy. The Android TV support is tested on every change against Google's own Google TV emulator (pairing, status, keys, apps, typing, volume and mute, standby and back, and the bar remote), but not yet on a real Android TV set; the Google Cast support is new, and HDMI-CEC and the HEOS and MusicCast speakers haven't been tried on real hardware yet. Every change is also tested in CI against a real DLNA renderer (casting, the queue, volume), against simulators of LG's and Samsung's control APIs, which check Rimokon's side of those protocols but not the TVs' own software, and, when the CI machine allows it, against a virtual HDMI-CEC bus ([how](CONTRIBUTING.md#testing-against-emulators-and-simulators)).
+
+</details>
+
+## Privacy
+
+There's no account to make, no cloud service of ours and no analytics, and it never looks for updates by itself. It talks to your TVs and speakers over your home network. These are the only things it sends further:
+
+- **YouTube.** Your searches and the videos you play go to YouTube, and so do requests for their titles and pictures. While you use a remote window or the phone remote and an LG TV shows YouTube, it also asks YouTube what's playing.
+- **Links you cast.** The video is fetched from the website it's on.
+- **Your Jellyfin or Plex library.** Only if you add one: requests go to that server, wherever it is. When the TV plays a file straight from it, the TV gets your sign-in for that server too.
+- **LG's Developer Mode.** Only if you save its token: checking and renewing it sends the token to LG.
+
+Installing and updating download from the usual places, your TV's apps talk to their own services, and an AI app you connect sees the answers to what it asks, such as your TVs' names. The [security notes](docs/configuration.md#security-notes) have the details.
 
 ## Install
 
-Pick the way that fits your system, then go to [First run](#first-run). To see what Rimokon does on your network before you run it, read the [security notes](docs/configuration.md#security-notes).
+Pick the way that fits your system, then go to [First run](#first-run). What it does on your network is under [Privacy](#privacy).
 
 ### On a Mac, with Homebrew
 
@@ -273,3 +302,5 @@ Issues and pull requests are welcome, especially [reports of which TV models wor
 ## License
 
 [MIT](LICENSE)
+
+Rimokon is an independent, free and open source project. It isn't connected with other products called Rimokon, and it isn't affiliated with, sponsored or endorsed by the makers of the TVs, speakers and apps it works with.
