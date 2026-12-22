@@ -17,7 +17,10 @@ contents:
     dst: /usr/bin/cast
     type: symlink
   - src: ${UPGRADE_FIXTURE}
-    dst: /usr/share/doc/beam-tv/upgrade-fixture
+    dst: /usr/share/beam-tv/upgrade-fixture
     expand: true
     file_info:
       mode: 0644
+  - dst: /usr/share/beam-tv
+    type: dir
+    packager: rpm

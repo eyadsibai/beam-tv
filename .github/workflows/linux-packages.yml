@@ -7,6 +7,15 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - 'packaging/linux/**'
+      - 'core/**'
+      - '.config/fish/completions/**'
+      - '.local/share/bash-completion/**'
+      - '.local/share/zsh/**'
+      - 'examples/systemd/**'
+      - 'apps/linux/**'
+      - 'skills/**'
+      - 'README.md'
+      - 'LICENSE'
       - '.github/workflows/linux-packages.yml'
       - '.github/workflows/release.yml'
 

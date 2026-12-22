@@ -45,6 +45,17 @@ GOBIN="$scratch" go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.48.0
 mkdir "$scratch/verify"
 CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go -C core build -trimpath -o "$scratch/verify/lg-sim" ./cmd/lg-sim
 cp packaging/linux/check-installed.sh "$scratch/verify/"
+# Ship the user units without enabling them. Rewrite only their executable;
+# the old media service name remains a compatibility alias.
+export SYSTEMD_UNITS="$scratch/systemd"
+mkdir "$SYSTEMD_UNITS"
+sed 's|%h/.local/bin/beam|/usr/bin/rimokon|g; s|%h/.local/bin/rimokon|/usr/bin/rimokon|g' \
+    examples/systemd/beam-mpris.service > "$SYSTEMD_UNITS/rimokon-mpris.service"
+if ! grep -Fxq 'Alias=beam-mpris.service' "$SYSTEMD_UNITS/rimokon-mpris.service"; then
+    printf '\nAlias=beam-mpris.service\n' >> "$SYSTEMD_UNITS/rimokon-mpris.service"
+fi
+sed 's|%h/.local/bin/beam|/usr/bin/rimokon|g; s|%h/.local/bin/rimokon|/usr/bin/rimokon|g' \
+    examples/systemd/lgtv-devmode-renew.service > "$SYSTEMD_UNITS/lgtv-devmode-renew.service"
 # mktemp creates a private directory. The container's root must be able to
 # access the mounted children, even if Docker uses a user namespace.
 chmod 755 "$scratch/verify"
