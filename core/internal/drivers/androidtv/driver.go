@@ -138,6 +138,18 @@ func (d *Driver) ports(h string) (api, pair int, err error) {
 func certFile() string { return config.SecretFile("androidtv-cert.pem") }
 func keyFile() string  { return config.SecretFile("androidtv-key.pem") }
 
+// HasIdentityFiles reports whether the two regular identity files exist. It
+// does not read the private key or verify that the TV still knows this remote.
+func HasIdentityFiles() bool {
+	for _, path := range []string{certFile(), keyFile()} {
+		st, err := os.Stat(path)
+		if err != nil || !st.Mode().IsRegular() || st.Size() == 0 {
+			return false
+		}
+	}
+	return true
+}
+
 // tighten makes the keys folder and the identity's files this user's alone, when they
 // were left readable by others (made by hand, or by an old version).
 func tighten() {
