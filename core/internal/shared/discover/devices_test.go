@@ -355,6 +355,9 @@ func TestKnocks(t *testing.T) {
 				earliest := time.Duration(b) * batchEvery
 				if port == ":2" {
 					earliest = batchEvery // first pass across both batches before the optional port
+					if b == 0 {
+						earliest += 3 * time.Second // cool down the last batch before revisiting the first
+					}
 				}
 				if at, ok := tried[h.addr.String()+port]; !ok || at < earliest || port == ":1" && b == 0 && at > batchEvery {
 					t.Errorf("batch %d: %s%s at %v, %v", b, h.addr, port, at, ok)

@@ -251,6 +251,72 @@ func TestFirewallDiscoverySmallPortPassesOverlap(t *testing.T) {
 	}
 }
 
+// The directed batch cap protects the machine's neighbor cache. A second
+// TCP port pass must not revisit early addresses while the later batch is
+// still within the neighbor retry window.
+func TestFirewallDiscoveryTCPBatchPressure(t *testing.T) {
+	loopbackNet(t)
+	if knocksAtOnce() < maxKnockConnections {
+		t.Skip("file-descriptor limit below the fixture's socket budget")
+	}
+	for _, tc := range []struct {
+		name  string
+		ports []int
+	}{
+		{"first port only", []int{lgPort}},
+		{"all ports", []int{lgPort, samsungPort, androidPort, castPort}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			n := network("127.77.2.1", "127.77.0.0/22")
+			old := knock
+			defer func() { knock = old }()
+			type attempt struct {
+				host string
+				at   time.Time
+			}
+			var mu sync.Mutex
+			var tried []attempt
+			primary := map[string]bool{}
+			knock = func(ctx context.Context, _, address string) (net.Conn, error) {
+				host, port, err := net.SplitHostPort(address)
+				if err != nil {
+					return nil, err
+				}
+				mu.Lock()
+				tried = append(tried, attempt{host, time.Now()})
+				if port == "3001" {
+					primary[host] = true
+				}
+				mu.Unlock()
+				wait, cancel := context.WithTimeout(ctx, knockWait)
+				defer cancel()
+				<-wait.Done()
+				return nil, wait.Err()
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), portProbeTimeout)
+			defer cancel()
+			openPorts(ctx, []Network{n}, tc.ports...)
+			if len(primary) != len(n.hosts()) {
+				t.Errorf("first port only covered %d of %d addresses", len(primary), len(n.hosts()))
+			}
+			maxSeen := 0
+			for _, end := range tried {
+				unique := map[string]bool{}
+				for _, a := range tried {
+					if !a.at.After(end.at) && end.at.Sub(a.at) < 3*time.Second {
+						unique[a.host] = true
+					}
+				}
+				maxSeen = max(maxSeen, len(unique))
+			}
+			t.Logf("first-port addresses: %d; maximum distinct TCP addresses in 3s: %d", len(primary), maxSeen)
+			if maxSeen > askedAtOnce {
+				t.Errorf("TCP pressure: %d distinct addresses in one 3-second window; cap %d", maxSeen, askedAtOnce)
+			}
+		})
+	}
+}
+
 func TestFirewallDiscoveryProbeBounds(t *testing.T) {
 	if n := knocksAtOnce(); n > 256 {
 		t.Errorf("at most 256 simultaneous TCP connections, got %d", n)
@@ -286,7 +352,7 @@ func TestFirewallDiscoverySlowKnocksStillAskEachPort(t *testing.T) {
 	release := make(chan struct{})
 	timer := time.AfterFunc(1100*time.Millisecond, func() { close(release) })
 	defer timer.Stop()
-	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	var mu sync.Mutex
 	var tried []string

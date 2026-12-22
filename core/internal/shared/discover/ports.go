@@ -44,50 +44,77 @@ func openPorts(ctx context.Context, nets []Network, ports ...int) map[netip.Addr
 	)
 	all, _ := batches(nets)
 	defer wg.Wait()
+	if len(all) == 0 || len(ports) == 0 {
+		return found
+	}
+	probeBatch := func(batch []target, p int) bool {
+		begun := 0
+		for _, t := range batch {
+			if ctx.Err() != nil {
+				return false
+			}
+			if !Allowed(t.addr.String()) {
+				continue
+			}
+			if begun++; begun%knockBurst == 0 && sleep(ctx, knockPause) != nil {
+				return false
+			}
+			select {
+			case slots <- struct{}{}:
+			case <-ctx.Done():
+				return false
+			}
+			wg.Add(1)
+			go func() {
+				defer func() { <-slots; wg.Done() }()
+				if ctx.Err() != nil {
+					return
+				}
+				c, err := knock(ctx, "tcp4", net.JoinHostPort(t.addr.String(), strconv.Itoa(p)))
+				if err != nil {
+					return
+				}
+				c.Close()
+				mu.Lock()
+				defer mu.Unlock()
+				if found[t.addr] == nil {
+					found[t.addr] = map[int]bool{}
+				}
+				found[t.addr][p] = true
+			}()
+		}
+		return true
+	}
 	// Schedule the first port at every selected address before spending
-	// slots on optional ports. The first pass follows UDP's batch spacing;
-	// later passes use the same absolute start times, already elapsed.
-	// In-flight connections can overlap, including on small networks.
-	for _, p := range ports {
-		for b, batch := range all {
-			begin := start.Add(time.Duration(b) * batchEvery)
-			if sleep(ctx, time.Until(begin)) != nil {
+	// slots on optional ports. Follow UDP's original batch spacing.
+	for b, batch := range all {
+		begin := start.Add(time.Duration(b) * batchEvery)
+		if sleep(ctx, time.Until(begin)) != nil || !probeBatch(batch, ports[0]) {
+			return found
+		}
+	}
+	if len(ports) == 1 {
+		return found
+	}
+	// Optional probes reuse the current batch's addresses. Returning to an
+	// earlier set while this batch's unresolved neighbors are still in the
+	// cache would exceed the directed-address cap in a three-second window.
+	// Wait for the current attempts and the neighbor cooldown, only if the
+	// optional probe budget permits. In-flight ports can still overlap.
+	const cooldown = 3 * time.Second
+	for b := len(all) - 1; b >= 0; b-- {
+		if b != len(all)-1 {
+			wg.Wait()
+			if deadline, ok := ctx.Deadline(); ok && time.Until(deadline) <= cooldown {
 				return found
 			}
-			begun := 0
-			for _, t := range batch {
-				if ctx.Err() != nil {
-					return found
-				}
-				if !Allowed(t.addr.String()) {
-					continue
-				}
-				if begun++; begun%knockBurst == 0 && sleep(ctx, knockPause) != nil {
-					return found
-				}
-				select {
-				case slots <- struct{}{}:
-				case <-ctx.Done():
-					return found
-				}
-				wg.Add(1)
-				go func() {
-					defer func() { <-slots; wg.Done() }()
-					if ctx.Err() != nil {
-						return
-					}
-					c, err := knock(ctx, "tcp4", net.JoinHostPort(t.addr.String(), strconv.Itoa(p)))
-					if err != nil {
-						return
-					}
-					c.Close()
-					mu.Lock()
-					defer mu.Unlock()
-					if found[t.addr] == nil {
-						found[t.addr] = map[int]bool{}
-					}
-					found[t.addr][p] = true
-				}()
+			if sleep(ctx, cooldown) != nil {
+				return found
+			}
+		}
+		for _, p := range ports[1:] {
+			if !probeBatch(all[b], p) {
+				return found
 			}
 		}
 	}
