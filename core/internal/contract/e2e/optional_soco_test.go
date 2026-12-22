@@ -84,6 +84,20 @@ func TestOptionalActualSocoCLI(t *testing.T) {
 		{Number: "1", Duration: "0:10:00", URI: "x-file-cifs://fixture/chapter.flac", Position: "0:01:00",
 			MediaMetadata: `<DIDL-Lite xmlns:dc="http://purl.org/dc/elements/1.1/"><item><dc:title>Book</dc:title></item></DIDL-Lite>`,
 			Metadata:      `<DIDL-Lite xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/" xmlns:r="urn:schemas-rinconnetworks-com:metadata-1-0/"><item><dc:title>Chapter one</dc:title><dc:creator>Writer</dc:creator><upnp:class>object.item.audioItem.audioBook</upnp:class><r:narrator>Reader</r:narrator></item></DIDL-Lite>`},
+		// soco-cli skips its Channel and Title checks when either is missing,
+		// and stops filling a podcast or book's fields at the first missing one.
+		{Number: "0", Duration: "0:00:00", URI: "x-rincon-mp3radio:station", Position: "NOT_IMPLEMENTED",
+			Metadata: `<DIDL-Lite xmlns:dc="http://purl.org/dc/elements/1.1/"><item><dc:title>http://radio.invalid/live.m3u</dc:title></item></DIDL-Lite>`},
+		{Number: "3", Duration: "0:10:00", URI: "x-file-cifs://fixture/episode.flac", Position: "0:01:00",
+			Metadata: `<DIDL-Lite xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/" xmlns:r="urn:schemas-rinconnetworks-com:metadata-1-0/"><item><dc:title>Episode one</dc:title><upnp:class>object.item.audioItem.podcast</upnp:class><r:releaseDate>2026-01-01T12:00:00Z</r:releaseDate></item></DIDL-Lite>`},
+		{Number: "3", Duration: "0:10:00", URI: "x-file-cifs://fixture/episode.flac", Position: "0:01:00",
+			Metadata: `<DIDL-Lite xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/" xmlns:r="urn:schemas-rinconnetworks-com:metadata-1-0/"><item><dc:title>Episode one</dc:title><upnp:class>object.item.audioItem.podcast</upnp:class><r:podcast/><r:releaseDate>2026-01-01T12:00:00Z</r:releaseDate></item></DIDL-Lite>`},
+		{Number: "1", Duration: "0:10:00", URI: "x-file-cifs://fixture/chapter.flac", Position: "0:01:00",
+			MediaMetadata: `<DIDL-Lite xmlns:dc="http://purl.org/dc/elements/1.1/"><item><dc:title>Book</dc:title></item></DIDL-Lite>`,
+			Metadata:      `<DIDL-Lite xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/"><item><dc:title>Chapter one</dc:title><dc:creator>Writer</dc:creator><upnp:class>object.item.audioItem.audioBook</upnp:class></item></DIDL-Lite>`},
+		{Number: "1", Duration: "0:10:00", URI: "x-file-cifs://fixture/chapter.flac", Position: "0:01:00",
+			MediaMetadata: `<DIDL-Lite xmlns:dc="http://purl.org/dc/elements/1.1/"><item><dc:title>Book</dc:title></item></DIDL-Lite>`,
+			Metadata:      `<DIDL-Lite xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/" xmlns:r="urn:schemas-rinconnetworks-com:metadata-1-0/"><item><dc:title>Chapter one</dc:title><dc:creator>Writer</dc:creator><upnp:class>object.item.audioItem.audioBook</upnp:class><r:narrator/></item></DIDL-Lite>`},
 	} {
 		h.kitchen.SetTrack(track)
 		ref, got := external("track"), h.Beam("sonos", "track")

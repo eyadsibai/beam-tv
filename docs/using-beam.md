@@ -416,7 +416,8 @@ beam key --hold <duration> <key>
 beam notify <message>       show a message on the TV (LG)
 beam sonos <command>        Sonos control: volume [N], relative_volume N, mute [on|off],
                             playback; with soco-cli installed, any of its commands too
-                            state, play, pause, stop and track also work natively, through the group coordinator
+                            state, play, pause, stop and track also work without it, on the
+                            whole group through its coordinator
 beam vol [N|up|down]        volume: the TV's own, or the speaker linked to it
                             (Sonos, Denon/Marantz HEOS or Yamaha MusicCast)
 beam mute | unmute

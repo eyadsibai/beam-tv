@@ -11,18 +11,19 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/device"
 )
 
-// The current-item fields used by soco-cli's track command (DIDL-Lite).
+// The current-item fields used by soco-cli's track command (DIDL-Lite). A
+// missing podcast or narrator stops soco-cli's fields there, an empty one doesn't.
 type trackMetadata struct {
 	Item struct {
-		Title       string `xml:"http://purl.org/dc/elements/1.1/ title"`
-		Artist      string `xml:"http://purl.org/dc/elements/1.1/ creator"`
-		Album       string `xml:"urn:schemas-upnp-org:metadata-1-0/upnp/ album"`
-		Class       string `xml:"urn:schemas-upnp-org:metadata-1-0/upnp/ class"`
-		RadioShow   string `xml:"urn:schemas-rinconnetworks-com:metadata-1-0/ radioShowMd"`
-		Stream      string `xml:"urn:schemas-rinconnetworks-com:metadata-1-0/ streamContent"`
-		Podcast     string `xml:"urn:schemas-rinconnetworks-com:metadata-1-0/ podcast"`
-		ReleaseDate string `xml:"urn:schemas-rinconnetworks-com:metadata-1-0/ releaseDate"`
-		Narrator    string `xml:"urn:schemas-rinconnetworks-com:metadata-1-0/ narrator"`
+		Title       string  `xml:"http://purl.org/dc/elements/1.1/ title"`
+		Artist      string  `xml:"http://purl.org/dc/elements/1.1/ creator"`
+		Album       string  `xml:"urn:schemas-upnp-org:metadata-1-0/upnp/ album"`
+		Class       string  `xml:"urn:schemas-upnp-org:metadata-1-0/upnp/ class"`
+		RadioShow   string  `xml:"urn:schemas-rinconnetworks-com:metadata-1-0/ radioShowMd"`
+		Stream      string  `xml:"urn:schemas-rinconnetworks-com:metadata-1-0/ streamContent"`
+		Podcast     *string `xml:"urn:schemas-rinconnetworks-com:metadata-1-0/ podcast"`
+		ReleaseDate string  `xml:"urn:schemas-rinconnetworks-com:metadata-1-0/ releaseDate"`
+		Narrator    *string `xml:"urn:schemas-rinconnetworks-com:metadata-1-0/ narrator"`
 	} `xml:"item"`
 }
 
@@ -112,25 +113,26 @@ func formatTrack(state string, position map[string]string, metadata trackMetadat
 			elements["Title"] = item.Title
 		}
 	case item.Class == "object.item.audioItem.podcast":
-		elements["Podcast"] = item.Podcast
-		release := []rune(item.ReleaseDate)
-		elements["Release Date"] = string(release[:min(len(release), 10)])
+		if item.Podcast != nil {
+			elements["Podcast"] = *item.Podcast
+			release := []rune(item.ReleaseDate)
+			elements["Release Date"] = string(release[:min(len(release), 10)])
+		}
 		elements["Episode"] = title
 		elements["Playlist Position"] = position["Track"]
 		elements["Duration"] = duration
 	case strings.Contains(item.Class, "object.item.audioItem.audioBook"):
 		delete(elements, "Channel")
-		elements["Book Title"], elements["Creator(s)"], elements["Narrator(s)"] = channel, artist, item.Narrator
-		elements["Chapter"], elements["Duration"] = item.Title, duration
+		elements["Book Title"], elements["Creator(s)"], elements["Duration"] = channel, artist, duration
+		if item.Narrator != nil {
+			elements["Narrator(s)"], elements["Chapter"] = *item.Narrator, item.Title
+		}
 	default:
 		if title == "" || unhelpfulTitle(title) {
 			title = item.Title
 		}
 		elements["Artist"], elements["Album"], elements["Title"] = artist, album, title
 		elements["Playlist Position"], elements["Duration"] = position["Track"], duration
-	}
-	if elements["Title"] == elements["Channel"] || stream && unhelpfulTitle(elements["Title"]) {
-		delete(elements, "Title")
 	}
 	if pos := elements["Playlist Position"]; pos != "" && pos != "NOT_IMPLEMENTED" {
 		n, err := strconv.Atoi(pos)
@@ -147,8 +149,15 @@ func formatTrack(state string, position map[string]string, metadata trackMetadat
 	for key, value := range elements {
 		if value == "" || value == "NOT_IMPLEMENTED" {
 			delete(elements, key)
-			continue
 		}
+	}
+	// Like soco-cli, compare Channel and Title only once blanks are gone and both remain.
+	if ch, ok := elements["Channel"]; ok {
+		if title, ok := elements["Title"]; ok && (title == ch || stream && unhelpfulTitle(title)) {
+			delete(elements, "Title")
+		}
+	}
+	for key := range elements {
 		longest = max(longest, len(key))
 	}
 	states := map[string]string{"STOPPED": "stopped", "PAUSED_PLAYBACK": "paused", "PLAYING": "in progress", "TRANSITIONING": "in a transitioning state"}

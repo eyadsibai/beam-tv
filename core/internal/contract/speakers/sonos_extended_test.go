@@ -104,6 +104,53 @@ func TestSonosNativeGroupTrackSources(t *testing.T) {
 	}
 }
 
+// soco-cli skips its Channel and Title checks when either is missing, and
+// stops filling a podcast or book's fields at the first missing element; an
+// empty element still counts as present. Each output was captured from
+// pinned soco-cli 0.4.82 and SoCo 0.33.0 against the same simulator track.
+func TestSonosNativeGroupTrackMissingFields(t *testing.T) {
+	t.Parallel()
+	h, _, coordinator := groupedSonos(t)
+	for _, c := range []struct {
+		name  string
+		track sonos.Track
+		out   string
+	}{{
+		"radio title with no channel",
+		sonos.Track{Number: "0", Duration: "0:00:00", URI: "x-rincon-mp3radio:station", Position: "NOT_IMPLEMENTED",
+			Metadata: trackXML("<dc:title>http://radio.invalid/live.m3u</dc:title>")},
+		"\n Playback is in progress:\n   Title:     http://radio.invalid/live.m3u\n\n",
+	}, {
+		"podcast with no series",
+		sonos.Track{Number: "3", Duration: "0:10:00", URI: "x-file-cifs://fixture/episode.flac", Position: "0:01:00",
+			Metadata: trackXML("<dc:title>Episode one</dc:title><upnp:class>object.item.audioItem.podcast</upnp:class><r:releaseDate>2026-01-01T12:00:00Z</r:releaseDate>")},
+		"\n Playback is in progress:\n   Episode:               Episode one\n   Playlist Position:     3\n   Duration:              0:10:00\n   Elapsed:               0:01:00\n\n",
+	}, {
+		"podcast with an empty series",
+		sonos.Track{Number: "3", Duration: "0:10:00", URI: "x-file-cifs://fixture/episode.flac", Position: "0:01:00",
+			Metadata: trackXML("<dc:title>Episode one</dc:title><upnp:class>object.item.audioItem.podcast</upnp:class><r:podcast/><r:releaseDate>2026-01-01T12:00:00Z</r:releaseDate>")},
+		"\n Playback is in progress:\n   Episode:               Episode one\n   Release Date:          2026-01-01\n   Playlist Position:     3\n   Duration:              0:10:00\n   Elapsed:               0:01:00\n\n",
+	}, {
+		"book with no narrator",
+		sonos.Track{Number: "1", Duration: "0:10:00", URI: "x-file-cifs://fixture/chapter.flac", Position: "0:01:00",
+			MediaMetadata: trackXML("<dc:title>Book</dc:title>"),
+			Metadata:      trackXML("<dc:title>Chapter one</dc:title><dc:creator>Writer</dc:creator><upnp:class>object.item.audioItem.audioBook</upnp:class>")},
+		"\n Playback is in progress:\n   Creator(s):     Writer\n   Book Title:     Book\n   Duration:       0:10:00\n   Elapsed:        0:01:00\n\n",
+	}, {
+		"book with an empty narrator",
+		sonos.Track{Number: "1", Duration: "0:10:00", URI: "x-file-cifs://fixture/chapter.flac", Position: "0:01:00",
+			MediaMetadata: trackXML("<dc:title>Book</dc:title>"),
+			Metadata:      trackXML("<dc:title>Chapter one</dc:title><dc:creator>Writer</dc:creator><upnp:class>object.item.audioItem.audioBook</upnp:class><r:narrator/>")},
+		"\n Playback is in progress:\n   Creator(s):     Writer\n   Book Title:     Book\n   Chapter:        Chapter one\n   Duration:       0:10:00\n   Elapsed:        0:01:00\n\n",
+	}} {
+		coordinator.SetTrack(c.track)
+		r := h.Beam("sonos", "track")
+		if r.Code != 0 || r.Out != c.out || r.Err != "" {
+			t.Errorf("%s: got %d %q %q, want 0 %q", c.name, r.Code, r.Out, r.Err, c.out)
+		}
+	}
+}
+
 func TestSonosNativeGroupRefusal(t *testing.T) {
 	t.Parallel()
 	h, member, coordinator := groupedSonos(t)
