@@ -1,9 +1,9 @@
-// Package text holds Beam's rules for text: what counts as whitespace and as a line break,
+// Package textfmt holds Beam's rules for text: what counts as whitespace and as a line break,
 // lower case, quoting for messages and for a shell, decoding bytes that aren't UTF-8,
 // digits of any script, numbers as a command line takes them, a line from stdin, how an
 // OS error and a path are written. Scripts and the bar parse what Beam prints, so these
 // rules are fixed: they follow CPython's, as Beam's first versions did, not Go's own.
-package text
+package textfmt
 
 import (
 	"fmt"

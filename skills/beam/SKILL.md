@@ -5,7 +5,7 @@ description: Control the user's TVs (LG webOS, Samsung Tizen, Android TV / Googl
 
 # Beam: drive the user's TVs
 
-Beam is a single Go command-line program on the user's machine, with drivers for its supported TVs and speakers. Run everything through `beam`, so it works whichever TV is picked. Settings are plain values; if Beam reports a line that needs shell evaluation, tell the user which line to change and the suggested value.
+Beam is a single Go command-line program on the user's machine, with drivers for its supported TVs and speakers. Run everything through the `beam` executable, so it works whichever TV is picked. The former `beam-core` alias was retired in v0.12.0. Settings are plain values; if Beam reports a line that needs shell evaluation, tell the user which line to change and the suggested value.
 
 If `beam` isn't on `PATH`, Beam isn't installed: say so and point to https://github.com/eyadsibai/beam-tv#install. Don't install it yourself.
 
@@ -28,9 +28,10 @@ Use `beam version` to identify the installed build when reporting a bug. When a 
 
 - Commands go to the TV marked `"current": true`. To aim one command at another TV, put its name first (`beam NAME off`) or `-t NAME` before the command (`beam -t bedroom off`); a unique prefix of the name works. A command word always wins over a TV named like it; reach such a TV with `-t`. `-s NAME` picks a speaker the same way. A TV's linked speaker is its `speaker` (or, written the older way, `sonos`) field.
 - If the user names a TV or speaker that isn't in the list, ask; don't guess.
+- A speaker-only setup is complete: use `beam -s NAME vol N`, `beam -s NAME mute` and `beam -s NAME unmute` without a TV. `beam status --json` reports the selected speaker, all configured speakers and `speaker.can_play_pause` for native transport support. When neither a TV nor LGTV_HOST is set, unqualified volume and mute control the first configured speaker. The Omarchy panel disables TV controls when `tvs` is empty and `tv.reachable` is false. Use `-s =NAME` and `-t =NAME` when retaining an exact configured selection between commands.
 - Address overrides beat `-t`: if `CAST_HOST`, `LGTV_HOST`, `SAMSUNGTV_HOST`, `ANDROIDTV_HOST` or `CECTV_ADAPTER` is set (in the environment or under `[environment]` in `~/.config/beam/config.toml`), commands for that kind of TV, and casting for `CAST_HOST`, go to that address, whichever TV is current and whatever `-t` says. Check for them once before you act, and if one points away from the TV the user means, tell them rather than reach the wrong TV.
-- If Beam reports that it no longer reads the former config (exit 78), tell the user to run `beam settings migrate` or `beam settings migrate --print` for managed settings. Do not edit their configuration without their direction. The converter is removed in v0.12.0.
-- If no TV is set up, the user has to run `beam setup` themselves: pairing needs someone at the TV to accept a prompt or read a code.
+- If Beam reports that it no longer reads the former config (exit 78), tell the user to run `beam settings migrate` or `beam settings migrate --print` for managed settings. Do not edit their configuration without their direction. The converter will be removed in a later release.
+- If the user wants to control a TV and none is set up, the user has to run `beam setup` themselves: pairing needs someone at the TV to accept a prompt or read a code.
 - If a Samsung TV has forgotten this computer, ask the user to turn it on and rerun `beam setup`. They can accept the new prompt if the TV rejects the saved pairing.
 
 ## Common requests

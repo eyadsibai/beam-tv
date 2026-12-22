@@ -3,6 +3,7 @@ HDMI-CEC), speakers and casting.
 
   beam [-t TV] [-s SPEAKER] <command>
                               -t picks a TV and -s a speaker by name for this command
+                              -t =NAME or -s =NAME requires the exact configured name
                               (or BEAM_TV= / BEAM_SPEAKER= in the environment; BEAM_SONOS= too)
   beam <tv> <command>         the same, naming the TV first: beam bedroom vol 20 (the start
                               of its name does, when no other TV's starts the same: beam bed off)

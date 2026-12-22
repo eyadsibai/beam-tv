@@ -6,6 +6,8 @@ A change people will notice also updates the README or [the guides](docs/), [the
 
 A change to how the website, the logo or the README looks follows [the design system](docs/design.md): the colours, the type and the rules for using them.
 
+Everyone taking part follows the [code of conduct](CODE_OF_CONDUCT.md). Found a security problem? Report it privately, as [SECURITY.md](SECURITY.md) explains, never in a public issue.
+
 For changes to the panel, Remote or Cast, start with the [approved v0.12 design](docs/design/remote-controls.md). Link the relevant [action](docs/design/remote-controls.md#what-goes-where) in your PR and show which device received the command. For layout changes, include English and Arabic views. Keep the [interactive example](site/remote-study.html) and the brief in sync when a design decision changes.
 
 ## How Beam is put together
@@ -71,11 +73,11 @@ Keep the upstream license, grammar and Go source unchanged.
 | `core/internal/mcp` | `beam mcp`, the MCP server for AI apps. `mcp.json` is what it says of its tools, and what it checks their arguments against. It runs `beam` for each, with `shared/command` |
 | `core/internal/web` | `beam web`, the remote for phones, and what the browser extension talks to. `web.html` and `send.html` are its pages, built into the program. `actions.go` is all that the page may have Beam do: each action checks its whole request and runs one `beam` or `cast` command |
 | `core/internal/dlna` | `dlna`, and the DLNA library the drivers call (volume, mute, state, seek), which returns errors instead of exiting |
-| `core/internal/shared/text`, `value`, `weburl` | The fixed rules Beam's output follows, so it keeps the same bytes: `text` for whitespace, lower case, quoting, decoding, digits, stdin lines and how an OS error prints; `value` for JSON read and printed with its keys in order; `weburl` for splitting, joining and quoting links. They follow CPython's rules, held to a frozen transcript (`text/testdata`). `core/internal/py` only forwards to them until its last importers move (#613) |
+| `core/internal/shared/textfmt`, `jsonv`, `weburl` | The fixed rules Beam's output follows, so it keeps the same bytes: `textfmt` for whitespace, lower case, quoting, decoding, digits, stdin lines and how an OS error prints; `jsonv` for JSON read and printed with its keys in order; `weburl` for splitting, joining and quoting links. They follow CPython's rules, held to a frozen transcript (`textfmt/testdata`). `core/internal/py` only forwards to them until its last importers move (#613) |
 
 To add a TV or speaker driver, start from [core/DRIVERS.md](core/DRIVERS.md): the interfaces, the wording table, the contract tests and the rules that keep tests off real devices.
 
-`install.sh` builds `.local/bin/beam` from `core/cmd/beam`. `beam-core`, `cast`, `dlna` and `tv-screen` are relative compatibility links. Rebuild a source checkout after pulling. The Go contract and package smoke tests exercise the actual binary.
+`install.sh` builds `.local/bin/beam` from `core/cmd/beam`. `cast`, `dlna` and `tv-screen` are relative links. Rebuild a source checkout after pulling. The Go contract and package smoke tests exercise the actual binary.
 
 ## Tests
 
@@ -97,7 +99,7 @@ CI also runs ShellCheck, a QML syntax check, the plugin and translation checks, 
 Run the same ShellCheck 0.11.0 that [CI pins](.github/workflows/ci.yml):
 
 ```sh
-shellcheck scripts/tv-emulator tests/e2e/run scripts/distro-check install.sh packaging/aur/install-files.sh packaging/aur/check-files.sh .local/share/bash-completion/completions/beam tests/stubs/beam-core tests/own-network.sh .github/ci-plan.sh .github/apt-install.sh .github/linux-check.sh
+shellcheck scripts/tv-emulator tests/e2e/run scripts/distro-check install.sh packaging/aur/install-files.sh packaging/aur/check-files.sh .local/share/bash-completion/completions/beam tests/own-network.sh .github/ci-plan.sh .github/apt-install.sh .github/linux-check.sh
 ```
 
 CI verifies the pinned ShellCheck archive before running it. It also runs the native source inventory and independently frozen protocol checks:

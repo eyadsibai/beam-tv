@@ -127,8 +127,7 @@ function __beam_delegate -a tool keep
     complete -C "$line $(commandline -ct)"
 end
 
-# An LG TV's commands (beam tv <command>), for __beam_delegate: beam-core's, so no command
-# of their own has completions to borrow
+# An LG TV's commands (beam tv <command>) have no separate program with completions to borrow.
 complete -c __beam_lg -f
 complete -c __beam_lg -n __fish_use_subcommand -a status -d 'Power state, app on screen, volume'
 complete -c __beam_lg -n __fish_use_subcommand -a on -d 'Turn the TV on (Wake-on-LAN)'

@@ -51,7 +51,7 @@ var backspaceDeletes = false, sentText = "", typingUncertain = false, typingSent
 var power = "", tvOff = false, screenOff = false, lines = [], draft = "", played = [];
 var Qt = {Key_Escape: 1};
 var pipe = {running: false, write(line) { lines.push(line.trimEnd()); }};
-var command = ["beam", "tv", "pipe"], svc = {logFailure() {}}, strings = {t(x) {return x;}};
+var command = ["beam", "tv", "pipe"], svc = {canControlTV: true, logFailure() {}}, strings = {t(x) {return x;}};
 var reconnect = {restart() {}, stop() {}}, autoWake = () => {}, leaveTextBox = () => {};
 var typeBox = {get text() {return draft;}, set text(v) { if (draft !== v) { draft = v; syncText(v); } }, forceActiveFocus() {}};
 Object.defineProperties(globalThis, {

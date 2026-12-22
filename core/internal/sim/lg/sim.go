@@ -655,7 +655,8 @@ func checkPairing(v string) error {
 
 // Set changes the TV, as POST /_sim/set does: all of it, or, when a value is wrong or a name
 // unknown, none. It takes State's volume, muted, app, keyboard, text, pairing, sound_output and
-// inputs ({"HDMI_1": {"connected": true}}), and:
+// inputs ({"HDMI_1": {"connected": true}}); a volume or mute that changes is told to
+// subscribers as one set over SSAP is, as a change on the TV's own remote would be. And:
 //   - "power": "off" turns it off and "on" wakes it; "Active", "Screen Off" or "Active Standby"
 //     is a state it reports while it answers;
 //   - "quick_start": true: off (ssap://system/turnOff) leaves it answering, in "Active Standby";
@@ -781,11 +782,14 @@ func (s *Sim) set(changes *py.Object) error {
 			return err
 		}
 	}
+	// Volume or mute changed at the TV itself (its own remote) is said to their subscribers,
+	// as webOS does; as is a new sound output
+	heard := st.Volume != s.st.Volume || st.Muted != s.st.Muted || changes.Has("sound_output")
 	s.st, s.more = st, more
 	if changes.Has("muted") {
 		s.muting++
 	}
-	if changes.Has("sound_output") {
+	if heard {
 		s.notifyVolume()
 	}
 	if changes.Has("keyboard") {

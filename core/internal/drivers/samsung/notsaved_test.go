@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/jsonv"
 )
 
 // TestAnAddressTheConfigCantTakeIsInTheLog: settings become nonplain after dispatch,
@@ -26,7 +26,7 @@ func TestAnAddressTheConfigCantTakeIsInTheLog(t *testing.T) {
 		t.Fatal(err)
 	}
 	for range 2 {
-		(&Driver{host: "192.0.2.2"}).remember(py.NewObject())
+		(&Driver{host: "192.0.2.2"}).remember(jsonv.NewObject())
 	}
 	b, _ := os.ReadFile(beamlog.Path())
 	const want = "samsung: the TV's address isn't saved, so it may be looked for each time: " +

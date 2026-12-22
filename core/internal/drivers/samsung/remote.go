@@ -12,10 +12,11 @@ import (
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
-	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/jsonv"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/pair"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/textfmt"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/ws"
 )
 
@@ -128,13 +129,13 @@ func ended(err error) error {
 
 // request is a request as samsungtvws made it: {"method": method, "params": params}, the
 // params' keys in its order.
-func request(method string, params ...any) *py.Object {
-	return py.NewObject().Set("method", method).Set("params", obj(params...))
+func request(method string, params ...any) *jsonv.Object {
+	return jsonv.NewObject().Set("method", method).Set("params", obj(params...))
 }
 
 // obj is a JSON object of keys and values, in order.
-func obj(kv ...any) *py.Object {
-	o := py.NewObject()
+func obj(kv ...any) *jsonv.Object {
+	o := jsonv.NewObject()
 	for i := 0; i+1 < len(kv); i += 2 {
 		o.Set(kv[i].(string), kv[i+1])
 	}
@@ -143,8 +144,8 @@ func obj(kv ...any) *py.Object {
 
 // send sends one request, as samsungtvws's json.dumps wrote it: its separators, and only
 // ASCII (\uXXXX past it), with & < > as they are.
-func (c *channel) send(v *py.Object) error {
-	if err := c.conn.Send(py.Dumps(v, true)); err != nil {
+func (c *channel) send(v *jsonv.Object) error {
+	if err := c.conn.Send(jsonv.Dumps(v, true)); err != nil {
 		if errors.Is(err, ws.ErrClosed) {
 			return &remoteErr{device.ErrUnreachable, "socket is already closed."}
 		}
@@ -192,7 +193,7 @@ func (s *session) open(ctx context.Context) (*channel, error) {
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return nil, &remoteErr{device.ErrCantDo, "can't read the saved pairing token: " + osText(err)}
 		}
-		token = py.Strip(string(data))
+		token = textfmt.Strip(string(data))
 		if token == "" {
 			return nil, &remoteErr{device.ErrNotPaired, "not paired"}
 		}
@@ -257,7 +258,7 @@ func dialErr(err error) error {
 	case errors.As(err, &he):
 		return &remoteErr{device.ErrUnreachable, "Handshake status " + he.Status()}
 	case errors.Is(err, context.DeadlineExceeded) || ws.IsTimeout(err):
-		if s, ok := py.OSError(err); ok && s != "timed out" { // an errno (ETIMEDOUT) says its own
+		if s, ok := textfmt.OSError(err); ok && s != "timed out" { // an errno (ETIMEDOUT) says its own
 			return &remoteErr{device.ErrNoAnswer, s}
 		}
 		return &remoteErr{device.ErrNoAnswer, "timed out"}
@@ -275,11 +276,11 @@ func (s *session) handshake(ctx context.Context, c *channel, wait time.Duration,
 		if err != nil {
 			return "", err
 		}
-		v, err := py.Load([]byte(raw))
+		v, err := jsonv.Load([]byte(raw))
 		if err != nil {
 			return "", &remoteErr{device.ErrRefused, restNotJSON}
 		}
-		msg, ok := v.(*py.Object)
+		msg, ok := v.(*jsonv.Object)
 		if !ok {
 			return "", &remoteErr{device.ErrRefused, fmt.Sprintf("'%s' object has no attribute 'get'", pyType(v))}
 		}
@@ -293,8 +294,8 @@ func (s *session) handshake(ctx context.Context, c *channel, wait time.Duration,
 		if e, _ := event.(string); startupEvents[e] {
 			continue
 		}
-		data, _ := msg.Get("data").(*py.Object)
-		for _, o := range []*py.Object{msg, data} { // a token it gives, taken or not
+		data, _ := msg.Get("data").(*jsonv.Object)
+		for _, o := range []*jsonv.Object{msg, data} { // a token it gives, taken or not
 			if o != nil {
 				beamlog.NoteSecret(tokenText(o.Get("token")))
 			}
@@ -302,7 +303,7 @@ func (s *session) handshake(ctx context.Context, c *channel, wait time.Duration,
 		switch event {
 		case "ms.channel.connect":
 			if data != nil {
-				if t := py.Strip(tokenText(data.Get("token"))); t != "" {
+				if t := textfmt.Strip(tokenText(data.Get("token"))); t != "" {
 					if err := config.WritePrivate(tokenFile, []byte(t)); err != nil {
 						return "", &remoteErr{device.ErrCantDo, "can't save the TV's token: " + osText(err)}
 					}
@@ -324,7 +325,7 @@ func tokenText(v any) string {
 	switch t := v.(type) {
 	case string:
 		return t
-	case py.Number:
+	case jsonv.Number:
 		return t.String()
 	}
 	return ""
@@ -340,15 +341,15 @@ var knownEvent = regexp.MustCompile(`^ms(?:\.[A-Za-z]{1,24}){1,4}$`)
 // but only its event, when that's one of the channel's (knownEvent), and who sent it, when
 // that's the TV itself ("host"). Anything else is left out: a TV may put the token it was
 // sent in any of it. (beamlog.NoteSecret is the second guard, on all that's said and logged.)
-func said(msg *py.Object) string {
-	o := py.NewObject()
+func said(msg *jsonv.Object) string {
+	o := jsonv.NewObject()
 	if v, ok := msg.Get("event").(string); ok && knownEvent.MatchString(v) {
 		o.Set("event", v)
 	}
 	if msg.Get("from") == "host" {
 		o.Set("from", "host")
 	}
-	return py.ValueRepr(o)
+	return jsonv.Repr(o)
 }
 
 // pyType is the Python type name of a JSON value.
@@ -360,8 +361,8 @@ func pyType(v any) string {
 		return "str"
 	case bool:
 		return "bool"
-	case py.Number:
-		if v.(py.Number).IsFloat() {
+	case jsonv.Number:
+		if v.(jsonv.Number).IsFloat() {
 			return "float"
 		}
 		return "int"
@@ -400,7 +401,7 @@ func (s *session) sendKey(ctx context.Context, cmd, code string) (*channel, erro
 	return c, err
 }
 
-func remoteKey(cmd, code string) *py.Object {
+func remoteKey(cmd, code string) *jsonv.Object {
 	return request("ms.remote.control", "Cmd", cmd, "DataOfCmd", code, "Option", "false", "TypeOfRemote", "SendRemoteKey")
 }
 
@@ -435,8 +436,8 @@ func (s *session) installedApps(ctx context.Context) (apps []device.App, listed 
 		if err != nil {
 			return nil, false, err
 		}
-		v, err := py.Load([]byte(raw))
-		msg, ok := v.(*py.Object)
+		v, err := jsonv.Load([]byte(raw))
+		msg, ok := v.(*jsonv.Object)
 		if err != nil || !ok {
 			continue // not JSON (a binary frame, say), or not an event: not the answer
 		}
@@ -444,7 +445,7 @@ func (s *session) installedApps(ctx context.Context) (apps []device.App, listed 
 		case "ms.error": // this TV doesn't do it
 			return nil, false, nil
 		case "ed.installedApp.get":
-			data, _ := msg.Get("data").(*py.Object)
+			data, _ := msg.Get("data").(*jsonv.Object)
 			if data == nil {
 				return nil, false, nil
 			}
@@ -453,15 +454,15 @@ func (s *session) installedApps(ctx context.Context) (apps []device.App, listed 
 				return nil, false, nil
 			}
 			for _, a := range list {
-				o, ok := a.(*py.Object)
-				if !ok || !py.Truthy(o.Get("appId")) {
+				o, ok := a.(*jsonv.Object)
+				if !ok || !jsonv.Truthy(o.Get("appId")) {
 					continue
 				}
 				name := ""
-				if py.Truthy(o.Get("name")) {
-					name = py.Str(o.Get("name"))
+				if jsonv.Truthy(o.Get("name")) {
+					name = jsonv.Str(o.Get("name"))
 				}
-				apps = append(apps, device.App{ID: py.Str(o.Get("appId")), Name: name})
+				apps = append(apps, device.App{ID: jsonv.Str(o.Get("appId")), Name: name})
 			}
 			return apps, len(apps) > 0, nil
 		}

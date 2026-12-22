@@ -140,7 +140,7 @@ func pythonSourcePath(path string) bool {
 // right. Never dereference an unexpected link to read its content.
 func nativeSourceAlias(path, target string) bool {
 	switch path {
-	case ".local/bin/beam-core", ".local/bin/cast", ".local/bin/dlna", ".local/bin/tv-screen",
+	case ".local/bin/cast", ".local/bin/dlna", ".local/bin/tv-screen",
 		".local/share/bash-completion/completions/cast", ".local/share/bash-completion/completions/dlna", ".local/share/bash-completion/completions/tv-screen":
 		return target == "beam"
 	case "packaging/aur/beam-tv/beam-tv.install", "packaging/aur/beam-tv-bin/beam-tv.install":
