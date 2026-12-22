@@ -231,14 +231,18 @@ jobs:
         env:
           APT_ARCHIVE_CACHE: ${{ steps.media-archives.outputs.path }}
         run: |
+          packages=()
           if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
-            .github/apt-install.sh --no-install-recommends ffmpeg
+            packages+=(ffmpeg)
+          fi
+          if ! command -v yt-dlp >/dev/null; then
+            packages+=(yt-dlp)
+          fi
+          if ((${#packages[@]})); then
+            .github/apt-install.sh --no-install-recommends "${packages[@]}"
           fi
           command -v ffmpeg >/dev/null
           command -v ffprobe >/dev/null
-          if ! command -v yt-dlp >/dev/null; then
-            .github/apt-install.sh --no-install-recommends yt-dlp
-          fi
           command -v yt-dlp >/dev/null
 
       - name: Shells for completion contracts
@@ -392,14 +396,18 @@ jobs:
         env:
           APT_ARCHIVE_CACHE: ${{ steps.media-archives.outputs.path }}
         run: |
+          packages=()
           if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
-            .github/apt-install.sh --no-install-recommends ffmpeg
+            packages+=(ffmpeg)
+          fi
+          if ! command -v yt-dlp >/dev/null; then
+            packages+=(yt-dlp)
+          fi
+          if ((${#packages[@]})); then
+            .github/apt-install.sh --no-install-recommends "${packages[@]}"
           fi
           command -v ffmpeg >/dev/null
           command -v ffprobe >/dev/null
-          if ! command -v yt-dlp >/dev/null; then
-            .github/apt-install.sh --no-install-recommends yt-dlp
-          fi
           command -v yt-dlp >/dev/null
       # The media keys' tests (internal/mpris, internal/shared/dbus, internal/contract/mpris)
       # give each test a session bus of its own
@@ -485,14 +493,18 @@ jobs:
         env:
           APT_ARCHIVE_CACHE: ${{ steps.media-archives.outputs.path }}
         run: |
+          packages=()
           if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
-            .github/apt-install.sh --no-install-recommends ffmpeg
+            packages+=(ffmpeg)
+          fi
+          if ! command -v yt-dlp >/dev/null; then
+            packages+=(yt-dlp)
+          fi
+          if ((${#packages[@]})); then
+            .github/apt-install.sh --no-install-recommends "${packages[@]}"
           fi
           command -v ffmpeg >/dev/null
           command -v ffprobe >/dev/null
-          if ! command -v yt-dlp >/dev/null; then
-            .github/apt-install.sh --no-install-recommends yt-dlp
-          fi
           command -v yt-dlp >/dev/null
 
       - name: Shells for completion contracts

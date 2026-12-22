@@ -341,7 +341,7 @@ func TestCIMediaArchiveCachePrecedesBoundedProvisioning(t *testing.T) {
 			continue
 		}
 		step, _, _ := strings.Cut(after, "\n      - ")
-		if !strings.Contains(step, "timeout-minutes: 12") || !strings.Contains(step, "APT_ARCHIVE_CACHE: ${{ steps.media-archives.outputs.path }}") {
+		if !strings.Contains(step, "timeout-minutes: 12") || !strings.Contains(step, "APT_ARCHIVE_CACHE: ${{ steps.media-archives.outputs.path }}") || strings.Count(step, ".github/apt-install.sh") != 1 {
 			t.Errorf("%s missing bounded cache-backed provisioning", tc.job)
 		}
 	}
