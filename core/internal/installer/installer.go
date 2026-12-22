@@ -171,6 +171,9 @@ func (s *session) run(ctx context.Context) (int, error) {
 		return 1, err
 	}
 	if s.mode == uninstall {
+		if err := s.removeMPRISUnit(); err != nil {
+			return 1, err
+		}
 		if err := s.prune(files, true); err != nil {
 			return 1, err
 		}
@@ -212,6 +215,9 @@ func (s *session) run(ctx context.Context) (int, error) {
 		if err := s.installLink(rel); err != nil {
 			return 1, err
 		}
+	}
+	if err := s.migrateMPRISUnit(); err != nil {
+		return 1, err
 	}
 	if !s.dev {
 		for _, rel := range files.plugins {

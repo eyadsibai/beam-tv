@@ -344,7 +344,7 @@ func TestNixWrapperIncludesLinuxGetent(t *testing.T) {
 }
 
 func TestAURCheckCommentMatchesNativeSuite(t *testing.T) {
-	pkg := aurPKGBUILD(t, "beam-tv")
+	pkg := aurPKGBUILD(t, "rimokon")
 	_, body, _ := strings.Cut(pkg, "check() {")
 	check, _, _ := strings.Cut(body, "\n}")
 	ciWorkflowContains(t, "source package check", check, "BEAM_NO_DISCOVERY=1 go test ./...")
@@ -477,15 +477,22 @@ func TestReleasePublisherGuardsPublicAssets(t *testing.T) {
 	for _, tc := range []struct {
 		name, tagSHA, mode, want string
 		pass                     bool
+		rename                   string
 	}{
-		{"new tag", macCommit, "new", "create\nupload\nedit\n", true},
-		{"moved tag", "another-commit", "new", "", false},
-		{"public different asset", macCommit, "different", "", false},
-		{"public matching assets", macCommit, "matching", "", true},
-		{"public missing assets", macCommit, "missing", "upload\n", true},
-		{"malformed release metadata", macCommit, "malformed", "", false},
-		{"annotated tag", "annotated", "new", "create\nupload\nedit\n", true},
-		{"upload failure", macCommit, "upload-failure", "create\nupload\n", false},
+		{"new tag", macCommit, "new", "create\nupload\nedit\n", true, "no"},
+		{"moved tag", "another-commit", "new", "", false, "no"},
+		{"public different asset", macCommit, "different", "", false, "no"},
+		{"public matching assets", macCommit, "matching", "", true, "no"},
+		{"public missing assets", macCommit, "missing", "upload\n", true, "no"},
+		{"malformed release metadata", macCommit, "malformed", "", false, "no"},
+		{"annotated tag", "annotated", "new", "create\nupload\nedit\n", true, "no"},
+		{"upload failure", macCommit, "upload-failure", "create\nupload\n", false, "no"},
+		{"renamed complete", macCommit, "new", "create\nupload\nedit\n", true, "yes"},
+		{"renamed missing canonical", macCommit, "new", "", false, "missing-canonical"},
+		{"renamed missing alias", macCommit, "new", "", false, "missing-alias"},
+		{"renamed changed alias", macCommit, "new", "", false, "changed-alias"},
+		{"renamed missing app", macCommit, "new", "", false, "missing-app"},
+		{"unknown rename status", macCommit, "new", "", false, "invalid"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -495,6 +502,31 @@ func TestReleasePublisherGuardsPublicAssets(t *testing.T) {
 			}
 			for _, name := range []string{"beam-linux-amd64", "beam-linux-arm64", "Beam-macOS.zip"} {
 				testFile(t, filepath.Join(assets, name), name, 0600)
+			}
+			rename := "no"
+			if tc.rename != "no" {
+				rename = "yes"
+				if tc.rename == "invalid" {
+					rename = "invalid"
+				}
+				for _, arch := range []string{"amd64", "arm64"} {
+					name := "rimokon-linux-" + arch
+					if tc.rename == "missing-canonical" && arch == "amd64" {
+						continue
+					}
+					testFile(t, filepath.Join(assets, name), "beam-linux-"+arch, 0600)
+				}
+				if tc.rename != "missing-app" {
+					testFile(t, filepath.Join(assets, "Rimokon-macOS.zip"), "new app", 0600)
+				}
+				if tc.rename == "missing-alias" {
+					if err := os.Remove(filepath.Join(assets, "beam-linux-amd64")); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if tc.rename == "changed-alias" {
+					testFile(t, filepath.Join(assets, "beam-linux-amd64"), "changed", 0600)
+				}
 			}
 			// The release job is Linux, but run the shell fixture on macOS too.
 			// macOS supplies the same checksum format via shasum.
@@ -522,7 +554,7 @@ case $2 in
       if [[ $* == *--jq* ]]; then echo true; else echo '{"isDraft":true,"assets":[]}'; fi
     else exit 1; fi ;;
   create) echo create >> "$FIXTURE/calls"; touch "$FIXTURE/created" ;;
-  upload) echo upload >> "$FIXTURE/calls"; [[ $MODE != upload-failure ]]; if [[ $MODE == missing ]]; then [[ $* != *--clobber* ]]; fi ;;
+  upload) printf '%s\n' "$@" > "$FIXTURE/upload-args"; echo upload >> "$FIXTURE/calls"; [[ $MODE != upload-failure ]]; if [[ $MODE == missing ]]; then [[ $* != *--clobber* ]]; fi ;;
   edit) echo edit >> "$FIXTURE/calls" ;;
   download)
     shift 3
@@ -539,11 +571,26 @@ esac
 `, 0700)
 			cmd := exec.Command(bash, "-e", "-o", "pipefail", "-c", script)
 			cmd.Dir = dir
-			cmd.Env = append(os.Environ(), "PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"), "FIXTURE="+dir, "TAG=v0.10.1", "APPROVED_SHA="+macCommit, "TAG_SHA="+tc.tagSHA, "MODE="+tc.mode, "RUNNER_TEMP="+dir)
+			cmd.Env = append(os.Environ(), "PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"), "FIXTURE="+dir, "TAG=v0.10.1", "RENAME_RELEASE="+rename, "APPROVED_SHA="+macCommit, "TAG_SHA="+tc.tagSHA, "MODE="+tc.mode, "RUNNER_TEMP="+dir)
 			out, err := cmd.CombinedOutput()
 			calls, _ := os.ReadFile(filepath.Join(dir, "calls"))
 			if (err == nil) != tc.pass || string(calls) != tc.want {
 				t.Errorf("success=%v, calls=%q, want %v %q: %s", err == nil, calls, tc.pass, tc.want, out)
+			}
+			if tc.rename == "yes" && err == nil {
+				sums, err := os.ReadFile(filepath.Join(assets, "SHA256SUMS"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				args, err := os.ReadFile(filepath.Join(dir, "upload-args"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, asset := range []string{"rimokon-linux-amd64", "rimokon-linux-arm64", "beam-linux-amd64", "beam-linux-arm64", "Rimokon-macOS.zip", "Beam-macOS.zip"} {
+					if !strings.Contains(string(sums), "  "+asset+"\n") || !strings.Contains(string(args), asset+"\n") {
+						t.Errorf("approved compatibility asset %s missing from checksums or upload", asset)
+					}
+				}
 			}
 		})
 	}

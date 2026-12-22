@@ -1,26 +1,21 @@
 # AUR packages
 
-| Package | Builds | Published by |
-|---|---|---|
-| [`beam-tv-bin`](https://aur.archlinux.org/packages/beam-tv-bin) | the latest release, prebuilt: its source plus the `beam-linux-*` executable the release attached | the [release workflow](../../.github/workflows/release.yml), for each tag |
-| [`beam-tv`](https://aur.archlinux.org/packages/beam-tv) | the latest release, from its source | the release workflow, for each tag |
+- rimokon builds the latest release from source.
+- rimokon-bin installs the same release's prebuilt rimokon-linux-* executable with its support files.
+- beam-tv and beam-tv-bin are the final dependency-only transition packages. Neither installs a second executable.
 
-Each folder holds a package's `PKGBUILD`. They share `beam-tv.install` (the message after
-installing) and `install-files.sh` (what goes where; it runs from the top of Beam's source).
-`beam-tv` and `beam-tv-bin` say `pkgver=0.0.0` and `SKIP` checksums here: the release workflow
-fills in each tag's version and checksums before it pushes them.
+The new packages provide the old names and conflict with and replace the old
+executable packages (versions below 0.13.0). That version boundary allows
+the dependency-only transition packages to coexist with the new installation.
+The previous beam-tv-git package still conflicts with both new packages.
 
-Both conflict with `beam-tv-git`, the package that built `main` and is no longer updated, so
-installing either replaces it.
+The new packages share rimokon.install and install-files.sh. The release
+workflow fills the version and checksums from the CI-approved tag before building.
+The AUR verification workflow builds the two real packages and the transition
+recipes, installs a synthetic v0.12 predecessor in a disposable Arch container,
+and checks the package manager's replacement and both command names.
 
-The [AUR workflow](../../.github/workflows/aur.yml) builds both from a pull request's code, as if
-it were a release, whenever this folder or either workflow changes.
-
-The release workflow pushes with the `AUR_SSH_PRIVATE_KEY` secret: the private half of an SSH
-key on the AUR account that maintains the packages. Without it, it only builds.
-
-Try one locally, from a release:
-
-```sh
-cd packaging/aur/beam-tv-bin && sed -i 's/^pkgver=.*/pkgver=0.6.1/' PKGBUILD && updpkgsums && makepkg -si
-```
+The owner claims the two new AUR names, publishes their first packages and the
+final old-name transition packages, and files the AUR merge request. The
+release workflow only updates existing new AUR repositories after that.
+Without the deployment key it builds and verifies but does not publish.

@@ -3,11 +3,11 @@
 set -euo pipefail
 pkgdir=$1
 lib="$pkgdir/usr/lib/beam-tv/bin"
-[[ -x $lib/beam && ! -L $lib/beam ]]
-for t in beam cast dlna tv-screen; do
+[[ -x $lib/rimokon && ! -L $lib/rimokon ]]
+for t in rimokon beam cast dlna tv-screen; do
   [[ $(readlink "$pkgdir/usr/bin/$t") == "/usr/lib/beam-tv/bin/$t" ]]
-  if [[ $t != beam ]]; then
-    [[ $(readlink "$lib/$t") == beam ]]
+  if [[ $t != rimokon ]]; then
+    [[ $(readlink "$lib/$t") == rimokon ]]
   fi
 done
 [[ ! -e "$pkgdir/usr/bin/beam-core" && ! -L "$pkgdir/usr/bin/beam-core" ]]
@@ -28,8 +28,11 @@ for t in ffmpeg ffprobe; do
   ln -s "$(command -v "$t")" "$home/tools/$t"
 done
 run_beam() { PATH="$lib:$home/tools" "$@"; }
-run_beam "$lib/beam" --help >"$home/beam-help"
-grep -q 'beam help <command>' "$home/beam-help"
+run_beam "$lib/rimokon" --help >"$home/beam-help"
+grep -Eq '(beam|rimokon) help <command>' "$home/beam-help"
+run_beam "$lib/beam" --help >"$home/alias-help" 2>"$home/alias-err"
+[[ ! -s $home/alias-err ]]
+cmp "$home/beam-help" "$home/alias-help"
 for t in cast dlna tv-screen; do
   run_beam "$lib/$t" --help >"$home/tool-help"
   test -s "$home/tool-help"

@@ -145,6 +145,8 @@ func nativeSourceAlias(path, target string) bool {
 		return target == "beam"
 	case "packaging/aur/beam-tv/beam-tv.install", "packaging/aur/beam-tv-bin/beam-tv.install":
 		return target == "../beam-tv.install"
+	case "packaging/aur/rimokon/rimokon.install", "packaging/aur/rimokon-bin/rimokon.install":
+		return target == "../rimokon.install"
 	}
 	return false
 }

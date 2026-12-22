@@ -554,10 +554,15 @@ jobs:
           TAG: v0.0.0-ci
         run: |
           # A manual rerun of an older tag uses that tag's layout and asset name.
-          if [ -d core/cmd/beam ]; then
+          if [ -f packaging/aur/rimokon/PKGBUILD ]; then
+            program=rimokon
+            source_program=beam
+          elif [ -d core/cmd/beam ]; then
             program=beam
+            source_program=beam
           elif [ -d core/cmd/beam-core ]; then
             program=beam-core
+            source_program=beam-core
           else
             echo "no Beam command in the checked-out tag" >&2
             exit 1
@@ -565,22 +570,32 @@ jobs:
           mkdir dist
           (cd core && CGO_ENABLED=0 GOOS=linux GOARCH=$ARCH go build -trimpath \
             -ldflags="-s -w -X github.com/eyadsibai/beam-tv/core/internal/version.release=$TAG" \
-            -o "../dist/$program-linux-$ARCH" "./cmd/$program")
-          if [ "$program" = beam ]; then
+            -o "../dist/$program-linux-$ARCH" "./cmd/$source_program")
+          case "$program" in
+          beam|rimokon)
+            package=beam-tv-bin
+            if [ "$program" = rimokon ]; then package=rimokon-bin; fi
             stage=$(mktemp -d "$RUNNER_TEMP/beam-release.XXXXXX")
             trap 'rm -rf -- "$stage"' EXIT
-            bash packaging/aur/install-files.sh "$stage" "$PWD/dist/$program-linux-$ARCH" beam-tv-bin
-            testbin="$stage/usr/lib/beam-tv/bin/beam"
+            bash packaging/aur/install-files.sh "$stage" "$PWD/dist/$program-linux-$ARCH" "$package"
+            testbin="$stage/usr/lib/beam-tv/bin/$program"
             cmp "$testbin" "dist/$program-linux-$ARCH"
             BEAM_BIN="$testbin" BEAM_CONTRACT_STRICT=1 BEAM_TEST_OWN_NETWORK=1 \
               go -C core test -timeout 25m -count=1 -v ./internal/contract/...
             bash packaging/aur/check-files.sh "$stage"
             cmp "$testbin" "dist/$program-linux-$ARCH"
-          else
+            if [ "$program" = rimokon ]; then
+              cp "dist/$program-linux-$ARCH" "dist/beam-linux-$ARCH"
+              cmp "dist/$program-linux-$ARCH" "dist/beam-linux-$ARCH"
+            fi
+            ;;
+          beam-core)
             # The historical beam-core has its own invocation name.
             ln -s "$PWD/dist/$program-linux-$ARCH" "$RUNNER_TEMP/beam-core"
             "$RUNNER_TEMP/beam-core" --help
-          fi
+            ;;
+          *) exit 1 ;;
+          esac
 
   # Mirrors docs/install.md, "Ubuntu, Debian, Fedora": scripts/distro-check runs that
   # section's own commands, unchanged but for cloning this checkout, as a new user with sudo
@@ -646,6 +661,11 @@ jobs:
           path: ${{ runner.temp }}/nix-flake-check.log
           if-no-files-found: ignore
           retention-days: 7
+      - name: Old Nix attribute still selects the same package
+        run: |
+          canonical=$(nix eval --raw .#packages.x86_64-linux.rimokon.drvPath)
+          legacy=$(nix eval --raw .#packages.x86_64-linux.beam-tv.drvPath)
+          test "$canonical" = "$legacy"
       - name: Build and run
         run: |
           set -o pipefail
@@ -972,8 +992,8 @@ jobs:
           name: Beam-macOS-screenshots
           path: shots/
 
-  # The Homebrew formula, installed from this checkout as `brew install --HEAD`
-  # would from GitHub, then its own test.
+  # Install an older fixture, then migrate and upgrade it to this checkout
+  # through the same local tap metadata and source formula used in releases.
   homebrew:
     needs: plan
     if: ${{ !cancelled() && needs.plan.outputs.mac != 'false' }}
@@ -984,20 +1004,51 @@ jobs:
       # Advisory: brew style holds a tap to homebrew-core's rules (Sorbet sigils, the newest helpers)
       - name: Style
         continue-on-error: true
-        run: brew style packaging/homebrew/beam-tv.rb packaging/homebrew/beam.rb
+        run: brew style packaging/homebrew/Formula/rimokon.rb packaging/homebrew/Casks/rimokon.rb
 
-      - name: Install and test the formula
+      - name: Migrate, upgrade and test the formula
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+        shell: bash
         run: |
-          git branch -f ci-head HEAD
+          set -euo pipefail
           brew tap-new --no-git beam/local
           tap="$(brew --repository)/Library/Taps/beam/homebrew-local"
-          sed -e "s|head \"https://github.com/eyadsibai/beam-tv.git\", branch: \"main\"|head \"file://$PWD\", branch: \"ci-head\", using: :git|" \
-            packaging/homebrew/beam-tv.rb > "$tap/Formula/beam-tv.rb"
-          grep -n 'head ' "$tap/Formula/beam-tv.rb"
-          brew install --HEAD beam/local/beam-tv
-          # brew test needs the formula's actual current dependencies
-          deps=$(brew deps beam/local/beam-tv); [ -n "$deps" ] && brew upgrade $deps || true
-          brew test beam/local/beam-tv
-          beam help | head -3
-          file "$(brew --prefix beam-tv)/libexec/.local/bin/beam"
-
+          scratch=$(mktemp -d)
+          trap 'rm -rf "$scratch"' EXIT
+          mkdir -p "$scratch/beam-tv-0.12.0"
+          printf '#!/bin/sh\nprintf "old fixture\\n"\n' > "$scratch/beam-tv-0.12.0/beam"
+          chmod +x "$scratch/beam-tv-0.12.0/beam"
+          tar -czf "$scratch/beam-tv-0.12.0.tar.gz" -C "$scratch" beam-tv-0.12.0
+          old_sha=$(shasum -a 256 "$scratch/beam-tv-0.12.0.tar.gz" | cut -d ' ' -f1)
+          cat > "$tap/Formula/beam-tv.rb" <<RUBY
+          class BeamTv < Formula
+            desc "Old package layout for the upgrade test"
+            homepage "https://github.com/eyadsibai/beam-tv"
+            url "file://$scratch/beam-tv-0.12.0.tar.gz"
+            sha256 "$old_sha"
+            license "MIT"
+            def install
+              bin.install "beam"
+            end
+          end
+          RUBY
+          brew install --formula beam/local/beam-tv
+          test "$(beam)" = "old fixture"
+          git archive --format=tar.gz --prefix=rimokon-0.13.0/ HEAD > "$scratch/rimokon-0.13.0.tar.gz"
+          new_sha=$(shasum -a 256 "$scratch/rimokon-0.13.0.tar.gz" | cut -d ' ' -f1)
+          sed -e "s|https://github.com/eyadsibai/beam-tv/archive/refs/tags/v0.0.0.tar.gz|file://$scratch/rimokon-0.13.0.tar.gz|" \
+            -e "s|sha256 \"[0-9a-f]*\"|sha256 \"$new_sha\"|" \
+            packaging/homebrew/Formula/rimokon.rb > "$tap/Formula/rimokon.rb"
+          cp packaging/homebrew/formula_renames.json packaging/homebrew/cask_renames.json "$tap/"
+          mkdir -p "$tap/Casks"
+          cp packaging/homebrew/Casks/rimokon.rb "$tap/Casks/"
+          rm "$tap/Formula/beam-tv.rb"
+          brew migrate --formula beam/local/beam-tv
+          brew upgrade --formula --build-from-source beam/local/rimokon
+          brew test beam/local/rimokon
+          canonical=$(brew --prefix beam/local/rimokon)
+          legacy=$(brew --prefix beam/local/beam-tv)
+          test "$canonical" = "$legacy"
+          test "$(command -v rimokon)" -ef "$(command -v beam)"
+          file "$(brew --prefix beam/local/rimokon)/libexec/.local/bin/rimokon"

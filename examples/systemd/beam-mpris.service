@@ -1,18 +1,1 @@
-[Unit]
-Description=Show the living-room TV as a media player (MPRIS) for media keys and playerctl
-# Not needed with the Omarchy bar widget, which runs this itself.
-PartOf=graphical-session.target
-After=graphical-session.target
-
-[Service]
-# The keys run beam tv, beam vol and cast (and omarchy-shell, for Raise).
-# Add your folder here if one of them is elsewhere.
-Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin
-ExecStart=%h/.local/bin/beam mpris
-Restart=on-failure
-# Exit 78 means the user must migrate the settings before the worker can start.
-RestartPreventExitStatus=78
-RestartSec=10
-
-[Install]
-WantedBy=graphical-session.target
+rimokon-mpris.service
