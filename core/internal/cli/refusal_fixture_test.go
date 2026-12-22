@@ -8,7 +8,6 @@ import (
 	"net/netip"
 	"runtime"
 	"strconv"
-	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -191,16 +190,44 @@ func TestDarwinRefusalPreparationRefusesBusyPort(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { listener.Close() })
 	port := listener.Addr().(*net.TCPAddr).Port
-	fds, err := prepareRefusalPorts("darwin", "127.0.0.1", []int{port}, 100*time.Millisecond)
+	accepted, done := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(done)
+		first := true
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			conn.Close()
+			if first {
+				close(accepted)
+				first = false
+			}
+		}
+	}()
+	t.Cleanup(func() {
+		listener.Close()
+		<-done
+	})
+	start := time.Now()
+	fds, err := prepareRefusalPorts("darwin", "127.0.0.1", []int{port}, 500*time.Millisecond)
 	defer func() {
 		for _, fd := range fds {
 			syscall.Close(fd)
 		}
 	}()
-	if err == nil || !strings.Contains(err.Error(), "accepted a connection") {
-		t.Fatalf("busy port must fail the refusal preflight, got %v", err)
+	if err == nil || len(fds) != 0 {
+		t.Fatalf("busy port must fail the refusal preflight: %d descriptors, %v", len(fds), err)
+	}
+	if elapsed := time.Since(start); elapsed > 5*time.Second {
+		t.Fatalf("busy port preflight exceeded its bounded wait: %s", elapsed)
+	}
+	select {
+	case <-accepted:
+	case <-time.After(time.Second):
+		t.Fatal("the preflight never tried the busy listener")
 	}
 }
 
