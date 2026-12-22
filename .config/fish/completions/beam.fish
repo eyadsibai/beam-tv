@@ -127,8 +127,7 @@ function __beam_delegate -a tool keep
     complete -C "$line $(commandline -ct)"
 end
 
-# An LG TV's commands (beam tv <command>), for __beam_delegate: beam-core's, so no command
-# of their own has completions to borrow
+# An LG TV's commands (beam tv <command>) have no separate program with completions to borrow.
 complete -c __beam_lg -f
 complete -c __beam_lg -n __fish_use_subcommand -a status -d 'Power state, app on screen, volume'
 complete -c __beam_lg -n __fish_use_subcommand -a on -d 'Turn the TV on (Wake-on-LAN)'
@@ -334,6 +333,8 @@ complete -c beam -n __beam_needs_command -a type -d "Type into the TV's keyboard
 complete -c beam -n __beam_needs_command -a gridtype -d "Type on an app's letter grid (Plex, Prime Video, Shahid)"
 complete -c beam -n __beam_needs_command -a shot -d 'A screenshot of the TV'
 complete -c beam -n __beam_needs_command -a peek -d "Watch the TV's screen in a window"
+complete -c beam -n __beam_needs_command -a test-screen -d 'Show patterns for a visual screen check'
+complete -c beam -n '__beam_at test-screen' -l panel-care -d 'Open LG TV settings'
 complete -c beam -n __beam_needs_command -a play -d Play
 complete -c beam -n __beam_needs_command -a pause -d Pause
 complete -c beam -n __beam_needs_command -a stop -d Stop

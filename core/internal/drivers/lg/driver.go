@@ -2,6 +2,7 @@ package lg
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
@@ -37,6 +38,17 @@ func New(c device.Config) device.Driver {
 
 // Info says which TV this is.
 func (d *Driver) Info() device.Info { return d.info }
+
+// WakeTarget binds an automatic wake to a status snapshot. The fingerprint
+// contains only the receiver identity and wake configuration, with no raw
+// addresses or credentials passed back in command arguments.
+func (d *Driver) WakeTarget(endpoint string) string {
+	effective := override()
+	if effective == "" {
+		effective = d.conf.host
+	}
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(strings.Join([]string{d.conf.name, d.conf.host, effective, d.conf.mac, d.port, endpoint}, "\x00"))))
+}
 
 // PromptTo says where the pairing prompt goes (device.Prompter).
 func (d *Driver) PromptTo(w io.Writer) { d.Stderr = w }
@@ -250,6 +262,13 @@ func (s *session) volume(wait time.Duration) (device.Volume, error) {
 	if err != nil {
 		return device.Volume{}, err
 	}
+	return volumeOf(v)
+}
+
+// volumeOf reads getVolume's answer, a reply or what its subscribers hear: the level and
+// whether it's muted, in volumeStatus (webOS 5 and later) or at the top (before). A level
+// that isn't a whole number from 0 to 100 isn't known.
+func volumeOf(v *py.Object) (device.Volume, error) {
 	st := v
 	if v.Has("volumeStatus") {
 		if st = py.AsObject(v.Get("volumeStatus")); st == nil {
@@ -264,7 +283,7 @@ func (s *session) volume(wait time.Duration) (device.Volume, error) {
 	}
 	vol := device.Volume{Muted: py.Truthy(muted)}
 	if n, ok := st.Get("volume").(py.Number); ok {
-		if level, isInt := pyInt(string(n)); isInt {
+		if level, isInt := pyInt(string(n)); isInt && level >= 0 && level <= 100 {
 			vol.Level, vol.Known = level, true
 		}
 	}
@@ -587,7 +606,20 @@ func (s *session) Shot(ctx context.Context) (*image.Shot, error) {
 
 // Pipe is beam pipe on this connection (pipe.go): the bar's live connection.
 func (s *session) Pipe(ctx context.Context, in io.Reader, out io.Writer) error {
-	return typed(runPipe(ctx, s.tv, in, out))
+	return typed(runPipe(ctx, s.tv, in, out, false))
+}
+
+func (s *session) ConnectedEndpoint() string {
+	if s.tv.ws != nil {
+		if addr := s.tv.ws.RemoteAddr(); addr != nil {
+			return addr.String()
+		}
+	}
+	return ""
+}
+
+func (s *session) PipeWithWakeOnOpen(ctx context.Context, in io.Reader, out io.Writer) error {
+	return typed(runPipe(ctx, s.tv, in, out, true))
 }
 
 // Remote is beam remote on this connection (remote.go): the remote in a terminal.

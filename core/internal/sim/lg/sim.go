@@ -111,13 +111,20 @@ type Options struct {
 // of its own; any other address (a conversion's, which names every video video.mkv, with where
 // it starts and when) goes by all of it:
 //   - Again: STOPPED, with the video before's;
-//   - Still: then PLAYING, though GetPositionInfo says 0:00; then the clock as it is, which
-//     started Behind after the PLAYING (its DLNA clock lags the picture). Its replies aren't
-//     slow.
+//   - Still: then PLAYING, though GetPositionInfo says 0:00; then its clock as it is. Its
+//     replies aren't slow.
+//
+// It has one clock, which started Behind after the PLAYING: Played starts that late too. A real
+// LG's picture went on before its DLNA clock did; the simulator has no picture of its own.
+//
+// Taken elsewhere by a Seek as it plays, its clock (and Played) goes on from there SeekBehind
+// after the Seek. Resumed (a Play while PAUSED_PLAYBACK), it says TRANSITIONING for Resume, its
+// clock going on at once.
 type Load struct {
 	Stale, Stopped, Unknown, Running time.Duration
 	Slow, Settle                     time.Duration
 	Again, Still, Behind             time.Duration
+	SeekBehind, Resume               time.Duration
 }
 
 // RealLoad is what a real LG does (#629): its renderer answered PLAYING for the video before
@@ -132,17 +139,28 @@ type Load struct {
 // GetPositionInfo said 0:00 for about 7 s after the caster first saw PLAYING, then 4, 5, 6: its
 // DLNA clock about 3 s behind that PLAYING, 2 s behind the picture. So here its clock starts
 // 2.5 s after the PLAYING, and says 4.5 once it's no longer 0:00.
+//
+// After prev started a video over (#645: a Seek to 0:00 as it played), its clock read the time
+// since about 1.5 s after it took the seek (1.3-1.9 s in a second capture), once the caster read
+// it again 4 s later (graceSeek); what it said before that isn't known. So here its clock goes
+// on 1.5 s after a Seek.
+//
+// After cast resume (real LG, 2026-12-22, 3 rounds, asked every 0.5 s), it said TRANSITIONING at
+// the paused second about 0.4 s after the command, then PLAYING a second on about 0.9 s after
+// it, and on each second after that: its clock went on at once. So here it says TRANSITIONING
+// for 0.5 s after a resume.
 func RealLoad() Load {
 	return Load{Stale: 1500 * time.Millisecond, Stopped: 500 * time.Millisecond, Unknown: 3500 * time.Millisecond,
 		Running: 2500 * time.Millisecond, Slow: time.Second, Settle: 3 * time.Second,
-		Again: time.Second, Still: 7 * time.Second, Behind: 2500 * time.Millisecond}
+		Again: time.Second, Still: 7 * time.Second, Behind: 2500 * time.Millisecond,
+		SeekBehind: 1500 * time.Millisecond, Resume: 500 * time.Millisecond}
 }
 
 // Scaled is l with every time multiplied by by: a load as a real LG's, faster.
 func (l Load) Scaled(by float64) Load {
 	f := func(d time.Duration) time.Duration { return time.Duration(float64(d) * by) }
 	return Load{Stale: f(l.Stale), Stopped: f(l.Stopped), Unknown: f(l.Unknown), Running: f(l.Running), Slow: f(l.Slow), Settle: f(l.Settle),
-		Again: f(l.Again), Still: f(l.Still), Behind: f(l.Behind)}
+		Again: f(l.Again), Still: f(l.Still), Behind: f(l.Behind), SeekBehind: f(l.SeekBehind), Resume: f(l.Resume)}
 }
 
 // again is whether a video it has played before loads as Again and Still have it.
@@ -546,6 +564,14 @@ func (s *Sim) Loading() string {
 	return s.loading.phase(s.opts.LoadTransition, time.Now())
 }
 
+// Subscribed says whether a client is subscribed to uri now. Its first answer was sent then, so
+// what changes after is told as a change.
+func (s *Sim) Subscribed(uri string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.ContainsFunc(s.subs, func(sub subscription) bool { return sub.uri == uri })
+}
+
 // Played is where its renderer's video is, by its own clock, whatever it says (seconds; 0 when
 // it isn't playing one).
 func (s *Sim) Played() int {
@@ -637,7 +663,8 @@ func checkPairing(v string) error {
 
 // Set changes the TV, as POST /_sim/set does: all of it, or, when a value is wrong or a name
 // unknown, none. It takes State's volume, muted, app, keyboard, text, pairing, sound_output and
-// inputs ({"HDMI_1": {"connected": true}}), and:
+// inputs ({"HDMI_1": {"connected": true}}); a volume or mute that changes is told to
+// subscribers as one set over SSAP is, as a change on the TV's own remote would be. And:
 //   - "power": "off" turns it off and "on" wakes it; "Active", "Screen Off" or "Active Standby"
 //     is a state it reports while it answers;
 //   - "quick_start": true: off (ssap://system/turnOff) leaves it answering, in "Active Standby";
@@ -763,11 +790,14 @@ func (s *Sim) set(changes *py.Object) error {
 			return err
 		}
 	}
+	// Volume or mute changed at the TV itself (its own remote) is said to their subscribers,
+	// as webOS does; as is a new sound output
+	heard := st.Volume != s.st.Volume || st.Muted != s.st.Muted || changes.Has("sound_output")
 	s.st, s.more = st, more
 	if changes.Has("muted") {
 		s.muting++
 	}
-	if changes.Has("sound_output") {
+	if heard {
 		s.notifyVolume()
 	}
 	if changes.Has("keyboard") {

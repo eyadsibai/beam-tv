@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/textfmt"
 )
 
 // What cec-client prints, from libcec's src/cec-client/cec-client.cpp
@@ -47,9 +47,9 @@ var powers = map[string]string{"on": "on", "standby": "standby", "in transition 
 // parsePower is on, standby, turning on, turning off or unknown, from `pow`'s answer.
 func parsePower(lines []string) string {
 	for _, line := range lines {
-		k, v, found := strings.Cut(py.Strip(line), "power status:")
+		k, v, found := strings.Cut(textfmt.Strip(line), "power status:")
 		if found && k == "" {
-			if p, ok := powers[py.Strip(v)]; ok {
+			if p, ok := powers[textfmt.Strip(v)]; ok {
 				return p
 			}
 			return "unknown"
@@ -67,7 +67,7 @@ type audio struct {
 // parseAudio is the audio status in an answer; ok is false when no audio system reports it.
 func parseAudio(lines []string) (a audio, ok bool) {
 	for _, line := range lines {
-		m := audioRE.FindStringSubmatch(py.Strip(line))
+		m := audioRE.FindStringSubmatch(textfmt.Strip(line))
 		if m == nil {
 			continue
 		}
@@ -83,8 +83,8 @@ func parseAudio(lines []string) (a audio, ok bool) {
 // parseName is the TV's OSD name in `name`'s answer, "" when it didn't say.
 func parseName(lines []string) string {
 	for _, line := range lines {
-		if m := nameRE.FindStringSubmatch(py.Strip(line)); m != nil {
-			return py.Strip(m[1])
+		if m := nameRE.FindStringSubmatch(textfmt.Strip(line)); m != nil {
+			return textfmt.Strip(m[1])
 		}
 	}
 	return ""
@@ -92,7 +92,7 @@ func parseName(lines []string) string {
 
 // selfAddress is our logical address from `self`'s answer line.
 func selfAddress(line string) (int, bool) {
-	m := selfRE.FindStringSubmatch(py.Strip(line))
+	m := selfRE.FindStringSubmatch(textfmt.Strip(line))
 	if m == nil {
 		return 0, false
 	}

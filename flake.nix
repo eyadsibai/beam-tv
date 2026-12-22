@@ -28,7 +28,6 @@
           env.CGO_ENABLED = "0";
           # The tests' simulated TVs (core/cmd/*-sim): built and tested, not shipped
           postInstall = ''
-            ln -s beam $out/bin/beam-core
             rm $out/bin/*-sim $out/bin/contract-shards
           '';
           # The Go tests replay frozen compatibility fixtures and run the native contracts.
@@ -134,7 +133,7 @@
             mkdir -p $lib/bin
             ln -s ${beam-core}/bin/beam $lib/bin/beam
             tools="beam cast dlna${lib.optionalString stdenvNoCC.hostPlatform.isLinux " tv-screen"}"
-            for t in beam-core $tools; do
+            for t in $tools; do
               [ "$t" = beam ] || ln -s beam $lib/bin/$t
               makeWrapper "$lib/bin/$t" "$out/bin/$t" \
                 --prefix PATH : $out/bin:${lib.makeBinPath [ ffmpeg-headless ]} \
@@ -193,14 +192,14 @@
 
       # Let Go select every applicable package: the standard directory walker
       # also sees Linux-only emulator tests and stops at the first actual test
-      # failure. Keep native Mac package tests serial.
+      # failure. Keep native Mac package tests serial; report per-test timings.
       # The directed E2E fixture needs a ps executable visible to Nix builders.
       darwinCoreChecks = procps: {
         checkPhase = ''
           runHook preCheck
           export GOFLAGS="''${GOFLAGS//-trimpath/}"
           export BEAM_TEST_PS="${procps}/bin/ps"
-          go test -count=1 -vet=off -p 1 -ldflags="''${ldflags[*]}" ./...
+          go test -count=1 -v -vet=off -p 1 -ldflags="''${ldflags[*]}" ./...
           runHook postCheck
         '';
       };

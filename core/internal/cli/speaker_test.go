@@ -361,7 +361,8 @@ func TestSpeakerPyErrorsLogBeamsWordsOnly(t *testing.T) {
 
 // Unknown TV kinds and malformed speaker settings get direct diagnostics.
 func TestSpeakerCommandErrors(t *testing.T) {
-	sandbox(t, "default = \"living\"\ntv.living.kind = \"lg\"\ntv.living.host = \"127.0.0.9\"\ntv.living.speaker = \"arc\"\n"+
+	refuseLocalPorts(t, "::1", 3001)
+	sandbox(t, "default = \"living\"\ntv.living.kind = \"lg\"\ntv.living.host = \"::1\"\ntv.living.speaker = \"arc\"\n"+
 		"tv.odd.kind = \"toaster\"\ntv.odd.host = \"127.0.0.7\"\ntv.odd.speaker = \"arc\"\n"+speakers)
 	newSonosFake(t)
 	for _, args := range [][]string{

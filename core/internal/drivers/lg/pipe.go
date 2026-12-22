@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/eyadsibai/beam-tv/core/internal/device"
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/discover"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/term"
@@ -94,6 +95,8 @@ type pipeState struct {
 	appRevision uint64
 	gridCancel  context.CancelFunc // cancel typing when the foreground app changes
 	power       string
+	volume      *device.Volume // the TV's own, as getVolume last said it; nil until it has
+	volumeHeard bool           // getVolume's subscription has answered: what it says after is a change
 	out         *bufio.Writer
 	// YouTube, for a playbar: its reports come at each play, pause and seek; in between,
 	// the position is counted on from the last one
@@ -222,6 +225,25 @@ func (p *pipeState) ytEvent(link *youtubeLink, name string, data any) {
 	p.sayPlaying()
 }
 
+// sayVolume says the TV's own volume and mute when getVolume's subscription tells of a
+// change: the TV's remote was used, or a key the pipe sent landed (#617). The subscription's
+// own answer is where it starts and says nothing (the bar has it from beam status); when
+// that answer has no level it can read (refused, none, out of range), the first level after
+// it is a change and is said. The line is the TV's even with a speaker linked, whose level
+// stays the one the bar shows. An answer without a level is no change. Called with p.mu held.
+func (p *pipeState) sayVolume(payload *py.Object) {
+	first := !p.volumeHeard
+	p.volumeHeard = true
+	vol, err := volumeOf(payload)
+	if err != nil || !vol.Known || p.volume != nil && *p.volume == vol {
+		return
+	}
+	p.volume = &vol
+	if !first {
+		p.emit(obj("volume", intNum(vol.Level), "muted", vol.Muted))
+	}
+}
+
 // seekWork updates the playbar immediately. One sender drains the queued seek;
 // until it starts the next command, a more recent seek replaces that command.
 func (p *pipeState) seekWork(rest string) func() {
@@ -340,7 +362,7 @@ var pipeGridGatherWait = 350 * time.Millisecond
 // runPipe is the pipe on an open connection: commands from in, what changes to out. It
 // returns nil when in ends, ctx.Err() when ctx is done, and the error to say when the TV
 // goes away (errTVGone) or a request fails.
-func runPipe(ctx context.Context, tv *TV, in io.Reader, out io.Writer) error {
+func runPipe(ctx context.Context, tv *TV, in io.Reader, out io.Writer, wakeOnOpen bool) error {
 	sock, err := tv.buttonsCtx(ctx)
 	if err != nil {
 		return err
@@ -421,7 +443,8 @@ func runPipe(ctx context.Context, tv *TV, in io.Reader, out io.Writer) error {
 	}()
 	for _, s := range [][2]string{{"kbd", "ssap://com.webos.service.ime/registerRemoteKeyboard"},
 		{"fg", "ssap://com.webos.applicationManager/getForegroundAppInfo"},
-		{"pw", "ssap://com.webos.service.tvpower/power/getPowerState"}} {
+		{"pw", "ssap://com.webos.service.tvpower/power/getPowerState"},
+		{"vol", "ssap://audio/getVolume"}} {
 		if err := tv.subscribe(s[0], s[1]); err != nil {
 			return errLost{err}
 		}
@@ -443,6 +466,7 @@ func runPipe(ctx context.Context, tv *TV, in io.Reader, out io.Writer) error {
 			}
 			id, _ := msg.Get("id").(string)
 			payload := payloadOf(msg)
+			wake := false
 			p.mu.Lock()
 			switch id {
 			case "kbd":
@@ -457,7 +481,13 @@ func runPipe(ctx context.Context, tv *TV, in io.Reader, out io.Writer) error {
 				if st := payload.Get("state"); py.Truthy(st) && py.Str(st) != p.power {
 					p.power = py.Str(st)
 					p.emit(obj("power", p.power))
+					if wakeOnOpen {
+						wakeOnOpen = false
+						wake = p.power != "Active" && p.power != "Screen Off"
+					}
 				}
+			case "vol":
+				p.sayVolume(payload)
 			case "fg":
 				if payload.Has("appId") && py.Str(payload.Get("appId")) != p.app {
 					p.app = py.Str(payload.Get("appId"))
@@ -474,6 +504,13 @@ func runPipe(ctx context.Context, tv *TV, in io.Reader, out io.Writer) error {
 				}
 			}
 			p.mu.Unlock()
+			if wake && ctx.Err() == nil {
+				// This uses the same configuration snapshot as the connected
+				// session. A refusal to wake doesn't end an otherwise live pipe.
+				if _, err := tv.conf.wake(); err != nil {
+					fmt.Fprintf(tv.stderr(), "lgtv pipe: wake: %s\n", err)
+				}
+			}
 		}
 	}()
 

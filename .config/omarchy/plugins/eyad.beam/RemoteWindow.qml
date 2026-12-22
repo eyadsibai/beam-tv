@@ -136,6 +136,7 @@ FloatingWindow {
   }
   property bool restarting: false
   function wakeTv() {
+    if (!svc.canControlTV) return
     waking = true
     wakeGiveUp.restart()
     run(["beam", "tv", "on"])
@@ -390,7 +391,7 @@ FloatingWindow {
     property bool stale: false
     property var next: null
     property string input: ""
-    property string outcome: ""   // its last line says how it went (beam-core's ytShown, ytLeft, ytUnsure)
+    property string outcome: ""   // its last line says how it went (beam's ytShown, ytLeft, ytUnsure)
     // The input, then the end of stdin
     onStarted: { outcome = ""; write(input + "\n"); stdinEnabled = false }
     stdout: SplitParser {
@@ -513,7 +514,7 @@ FloatingWindow {
   Process {
     id: pipe
     command: ["beam", "tv", "pipe"]
-    running: win.visible
+    running: win.visible && win.svc.canControlTV
     stdinEnabled: true
     stdout: SplitParser {
       onRead: function(line) {
@@ -528,6 +529,8 @@ FloatingWindow {
             if (wasDark && !win.tvOff && !win.screenOff) { win.waking = false; wakeGiveUp.stop(); win.restarting = true; pipe.running = false }
           }
           if (m.keyboard !== undefined) win.tvKeyboard = m.keyboard === true
+          // The TV's own volume, changed on the TV: never a linked speaker's
+          if (m.volume !== undefined) svc.applyTvVolume(m.volume, m.muted === true)
           if (m.grid !== undefined) { win.tvGrid = m.grid || ""; win.gridError = "" }
           if (m.grid_error !== undefined) win.gridError = m.grid_error || ""
           if (m.grid_left !== undefined) win.gridLeft = m.grid_left
@@ -569,6 +572,11 @@ FloatingWindow {
         win.error = strings.t("service.migrationRequired")
         return
       }
+      if (!win.svc.canControlTV) {
+        win.restarting = false
+        reconnect.stop()
+        return
+      }
       if (win.restarting) { win.restarting = false; if (win.visible) pipe.running = true; return }
       if (code !== 0) {
         let lines = String(win.pipeErrors || "").trim().split("\n")
@@ -579,7 +587,7 @@ FloatingWindow {
       if (win.visible) reconnect.restart()
     }
   }
-  Timer { id: reconnect; interval: 3000; onTriggered: if (win.visible) pipe.running = true }
+  Timer { id: reconnect; interval: 3000; onTriggered: if (win.visible && win.svc.canControlTV) pipe.running = true }
 
   Timer {
     id: moveFlush

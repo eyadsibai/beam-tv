@@ -33,7 +33,7 @@ func sleepHome(t *testing.T, conf string) (home string, run func(args ...string)
 		}
 	}
 	t.Setenv("PATH", bin)
-	sleeptimer.Self = []string{filepath.Join(bin, "no-beam-core")} // none is needed: systemd answers
+	sleeptimer.Self = []string{filepath.Join(bin, "no-beam")} // none is needed: systemd answers
 	t.Cleanup(func() { sleeptimer.Self = nil })
 	return home, func(args ...string) (int, string, string) {
 		var out, errs bytes.Buffer
@@ -169,23 +169,24 @@ func TestSleepOffDoesntSuggestSettingsValuesInTheJournal(t *testing.T) {
 }
 
 // off sends nothing to any TV when no TV has exactly that name now, or another one has it. (A
-// TV that's asked is at 127.0.0.x here, where nothing answers: exit 1, not 2.)
+// TV that's asked is at 127.0.0.1, with its port reserved to refuse: exit 1, not 2.)
 func TestSleepOffOnlyTheTVItWasSetFor(t *testing.T) {
+	refuseLocalPorts(t, "127.0.0.1", 3001)
 	const mac, other = "tv.living.mac = 'aa:bb:cc:dd:ee:ff'\n", "tv.living.mac = 'aa:bb:cc:dd:ee:00'\n"
 	for _, c := range []struct {
 		name, tv, was, now, why string
 	}{
-		{"forgotten", "living", "tv.living.kind = \"lg\"\ntv.living.host = \"127.0.0.8\"\ntv.bed.kind = \"lg\"\ntv.bed.host = \"127.0.0.7\"\n", "tv.bed.kind = \"lg\"\ntv.bed.host = \"127.0.0.7\"\n", "its TV isn't set up any more"},
-		{"the start of a name", "living", "tv.living.kind = \"lg\"\ntv.living.host = \"127.0.0.8\"\ntv.living_room.kind = \"lg\"\ntv.living_room.host = \"127.0.0.7\"\n", "tv.living_room.kind = \"lg\"\ntv.living_room.host = \"127.0.0.7\"\n", "its TV isn't set up any more"},
-		{"a kind", "lg", "tv.lg.kind = \"lg\"\ntv.lg.host = \"127.0.0.8\"\ntv.bed.kind = \"lg\"\ntv.bed.host = \"127.0.0.7\"\n", "tv.bed.kind = \"lg\"\ntv.bed.host = \"127.0.0.7\"\n", "its TV isn't set up any more"},
-		{"none left", "living", "tv.living.kind = \"lg\"\ntv.living.host = \"127.0.0.8\"\n", "", "its TV isn't set up any more"},
-		{"the name used again", "living", "tv.living.kind = \"lg\"\ntv.living.host = \"127.0.0.8\"\n", "tv.living.kind = \"lg\"\ntv.living.host = \"127.0.0.7\"\n", "its TV's name is another TV's now"},
-		{"at its old address", "living", "tv.living.kind = 'lg'\ntv.living.host = '127.0.0.8'\n" + mac, "tv.living.kind = 'lg'\ntv.living.host = '127.0.0.8'\n" + other, "its TV's name is another TV's now"},
-		{"another kind", "living", "tv.living.kind = \"lg\"\ntv.living.host = \"127.0.0.8\"\n", "tv.living.kind = \"samsung\"\ntv.living.host = \"127.0.0.8\"\n", "its TV's name is another TV's now"},
-		{"the same", "living", "tv.living.kind = \"lg\"\ntv.living.host = \"127.0.0.8\"\n", "default = \"bed\"\ntv.bed.kind = \"lg\"\ntv.bed.host = \"127.0.0.7\"\ntv.living.kind = \"lg\"\ntv.living.host = \"127.0.0.8\"\ntv.living.speaker = \"arc\"\n", ""},
-		{"no kind is an LG", "living", "tv.living.mac = \"aa:bb:cc:dd:ee:ff\"\n", "tv.living.kind = 'lg'\ntv.living.host = '127.0.0.8'\n" + mac, ""},
+		{"forgotten", "living", "tv.living.kind = \"lg\"\ntv.living.host = \"127.0.0.1\"\ntv.bed.kind = \"lg\"\ntv.bed.host = \"127.0.0.7\"\n", "tv.bed.kind = \"lg\"\ntv.bed.host = \"127.0.0.7\"\n", "its TV isn't set up any more"},
+		{"the start of a name", "living", "tv.living.kind = \"lg\"\ntv.living.host = \"127.0.0.1\"\ntv.living_room.kind = \"lg\"\ntv.living_room.host = \"127.0.0.7\"\n", "tv.living_room.kind = \"lg\"\ntv.living_room.host = \"127.0.0.7\"\n", "its TV isn't set up any more"},
+		{"a kind", "lg", "tv.lg.kind = \"lg\"\ntv.lg.host = \"127.0.0.1\"\ntv.bed.kind = \"lg\"\ntv.bed.host = \"127.0.0.7\"\n", "tv.bed.kind = \"lg\"\ntv.bed.host = \"127.0.0.7\"\n", "its TV isn't set up any more"},
+		{"none left", "living", "tv.living.kind = \"lg\"\ntv.living.host = \"127.0.0.1\"\n", "", "its TV isn't set up any more"},
+		{"the name used again", "living", "tv.living.kind = \"lg\"\ntv.living.host = \"127.0.0.1\"\n", "tv.living.kind = \"lg\"\ntv.living.host = \"127.0.0.7\"\n", "its TV's name is another TV's now"},
+		{"at its old address", "living", "tv.living.kind = 'lg'\ntv.living.host = '127.0.0.1'\n" + mac, "tv.living.kind = 'lg'\ntv.living.host = '127.0.0.1'\n" + other, "its TV's name is another TV's now"},
+		{"another kind", "living", "tv.living.kind = \"lg\"\ntv.living.host = \"127.0.0.1\"\n", "tv.living.kind = \"samsung\"\ntv.living.host = \"127.0.0.1\"\n", "its TV's name is another TV's now"},
+		{"the same", "living", "tv.living.kind = \"lg\"\ntv.living.host = \"127.0.0.1\"\n", "default = \"bed\"\ntv.bed.kind = \"lg\"\ntv.bed.host = \"127.0.0.7\"\ntv.living.kind = \"lg\"\ntv.living.host = \"127.0.0.1\"\ntv.living.speaker = \"arc\"\n", ""},
+		{"no kind is an LG", "living", "tv.living.mac = \"aa:bb:cc:dd:ee:ff\"\n", "tv.living.kind = 'lg'\ntv.living.host = '127.0.0.1'\n" + mac, ""},
 		{"nor now", "living", "tv.living.kind = 'lg'\n" + mac, mac, ""},
-		{"a new address", "living", "tv.living.kind = 'lg'\ntv.living.host = '127.0.0.6'\n" + mac, "tv.living.kind = 'lg'\ntv.living.host = '127.0.0.8'\n" + mac, ""},
+		{"a new address", "living", "tv.living.kind = 'lg'\ntv.living.host = '127.0.0.6'\n" + mac, "tv.living.kind = 'lg'\ntv.living.host = '127.0.0.1'\n" + mac, ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			home, run := sleepHome(t, c.was)
@@ -216,7 +217,8 @@ func TestSleepOffOnlyTheTVItWasSetFor(t *testing.T) {
 // Off after a cancel, or with another timer's token, does nothing; with none it's one that the
 // Python sleep.py set, which knew the name alone: exactly that name.
 func TestSleepOffTokens(t *testing.T) {
-	home, run := sleepHome(t, "[tv.living]\nkind = 'lg'\nhost = '127.0.0.8'\n")
+	refuseLocalPorts(t, "127.0.0.1", 3001)
+	home, run := sleepHome(t, "[tv.living]\nkind = 'lg'\nhost = '127.0.0.1'\n")
 	run("off", "--in", "5")
 	tok := token(t, home)
 	if code, _, errs := run(sleeptimer.Hidden, "off", "living", "abc123"); code != 0 || errs != "" {

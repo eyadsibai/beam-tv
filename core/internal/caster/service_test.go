@@ -3,6 +3,7 @@ package caster
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -46,7 +47,20 @@ func TestMain(m *testing.M) {
 			os.Exit(0)
 		}
 		if os.Getenv("CASTER_TEST_CAST") == "elsewhere" { // one that serves a TV, at a socket this test's clients don't know of (client_test.go)
-			l, err := net.Listen("tcp4", net.JoinHostPort("127.0.0.1", os.Getenv("DLNA_PORT")))
+			// Stop identifies a caster by the numeric port across all addresses.
+			// Hold the wildcard listener itself, including both families when
+			// supported, so another test cannot own the same port. Disable
+			// SO_REUSEADDR (macOS can permit a second specific-address bind).
+			lc := net.ListenConfig{Control: func(_, _ string, c syscall.RawConn) error {
+				var optionErr error
+				if err := c.Control(func(fd uintptr) {
+					optionErr = syscall.SetsockoptInt(int(fd), syscall.SOL_SOCKET, syscall.SO_REUSEADDR, 0)
+				}); err != nil {
+					return err
+				}
+				return optionErr
+			}}
+			l, err := lc.Listen(context.Background(), "tcp", net.JoinHostPort("", os.Getenv("DLNA_PORT")))
 			if err != nil {
 				os.Exit(3)
 			}
