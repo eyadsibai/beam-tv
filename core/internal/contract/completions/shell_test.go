@@ -176,6 +176,8 @@ func checkShell(t *testing.T, h *shellHome, c complete) {
 	subset(t, "beam help topics", c("beam help "), union(h.subs["beam"], words("all config help")))
 	matches(t, c, "beam help conf", "config")
 	matches(t, c, "beam -t office help confi", "config")
+	matches(t, c, "beam help test-sc", "test-screen")
+	matches(t, c, "beam test-screen --panel", "--panel-care")
 	matches(t, c, "beam settings ", "migrate")
 	matches(t, c, "beam settings migrate --", "--print")
 	matches(t, c, "beam schedule ", "add list disable remove")
