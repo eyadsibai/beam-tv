@@ -1,0 +1,109 @@
+# Try Beam without a TV
+
+**Proposed for v0.13.0, awaiting maintainer approval.** [Issue #682](https://github.com/eyadsibai/beam-tv/issues/682).
+
+A new visitor should be able to try Beam's real commands and controls with no hardware, pairing, account or setup. The first demo uses a simulated LG webOS TV with a DLNA renderer and a linked Sonos speaker. The TV begins on, with a few apps and known inputs. People can change its volume, send a key, play a short video and see the resulting device state. All activity belongs to the demo session.
+
+## What the visitor sees
+
+Run `beam demo` on Linux or macOS. It starts the simulators in the foreground, opens a demo command prompt and prints a short tour. A separate browser tab can display the remote and Cast controls and a read-only view of the simulated TV and speaker. No browser opens without the visitor's request.
+
+```text
+Beam demo · simulated TV and speaker
+This session is local to this computer. Ctrl+C stops it.
+
+Try these commands at the demo prompt:
+  beam status
+  beam vol up
+  beam tv vol up
+  beam key home
+  beam sonos volume
+  beam cast sample.mp4
+  beam cast status
+  beam remote
+
+Open the local demo link to use the remote and see what the devices receive.
+
+demo>
+```
+
+The prompt accepts the listed Beam commands and supported variations, with quoted file names and literal arguments. It runs them through the installed command's real CLI and preserves their output and exit status. It has no shell expansion, pipelines, redirects, arbitrary programs or environment assignment. `exit`, EOF and Ctrl+C end the whole demo. Use `beam remote` from this prompt for the terminal remote, where `q` in key mode returns to the prompt. A Ctrl+C during its raw terminal mode must still cancel the demo, even though the terminal remote normally sees it as an input byte instead of a signal. Plain `beam` in any other shell retains its usual settings and devices. The prompt must be clear about that distinction and the live-device command must never receive a demo command by accident.
+
+The portable interface uses the existing web remote and its Cast controls. A small read-only state view shows power, connected speaker and volume, last key or app, and casting state and position. Render actual simulator state after the real protocol operations; do not advance a separate animation on a button click. Mark the interface **Demo · simulated devices** at all times. The renderer reports the simulated playback state; it does not output TV picture or speaker sound on the host.
+
+A short, redistributable sample MP4 (H.264/AAC, compatible with direct DLNA playback) is included with the executable, copied into the private media directory and available without a download. Record its provenance and license. `beam cast sample.mp4` requires the normal local media probe used by the real caster. If that tool is absent, keep the remote and speaker usable and explain which optional capability is missing. The visitor may also choose a regular local video file by its absolute path, with quotes around spaces. The demo never fetches a web link, searches YouTube, imports a library, or opens a playlist referring to external media.
+
+## Reuse the installed executable
+
+The Go source already contains reusable simulator packages [`core/internal/sim/lg`](../../core/internal/sim/lg), [`core/internal/sim/sonos`](../../core/internal/sim/sonos) and their shared protocol implementation. The current `lg-sim` and `sonos-sim` command binaries are test-only. For example, [`flake.nix`](../../flake.nix) removes simulator executables from its installed output. Link the two library packages into `beam`; keep the standalone simulator commands and the other simulator types for testing. This keeps the shipped feature available in one binary and the simulator protocols in one implementation.
+
+The new supervisor lives under `core/internal/demo` and is invoked by `core/cmd/beam` before the normal CLI reads any settings or writes its normal log. Help and option errors also take that path. Extend the command catalog, help, logging command-name inventory and shell completions as appropriate. It calls the same binary for child operations, through an explicit demo entry with a verified live session and a private environment. Use an inherited private descriptor or an authenticated session socket to establish the child context; an ambient environment variable is not proof of a live demo. The supervisor never modifies the calling shell environment, normal configuration or selected device. Compatibility aliases such as `cast` must go through the same demo entry and isolation policy for their child commands.
+
+Create both simulators using their existing `Start` and `Close` lifecycle. Start Sonos with its free-port option. The LG simulator currently binds fixed SSAP, DIAL and control ports, and opens SSDP on UDP 1900. Give its demo start an opt-in set of dynamically allocated, already-bound TCP listeners and skip the SSDP listener. Preserve the default ports and SSDP behavior for normal simulator tests. Return the actual endpoints only after every required listener is serving; the demo never uses close-then-rebind to acquire a port. This avoids conflicts on macOS, which has only one usable loopback address, and allows two independent demo sessions to coexist if required.
+
+The supervisor's immutable endpoint map pins the LG driver's SSAP, TLS and DIAL routes, the DLNA description location, and the Sonos HTTP route. The demo's DLNA path supplies that description directly to the existing description parser and SOAP client instead of searching for it with SSDP. Keep the real driver's defaults and normal DLNA discovery untouched. The address and endpoint overrides are internal to the demo entry, not new user settings or test-only environment overrides promoted to public configuration. Use the same request, reply and error handling as the normal drivers.
+
+## Isolation
+
+A scratch home alone is insufficient. [`core/DRIVERS.md`](../../core/DRIVERS.md) explains that `BEAM_NO_DISCOVERY` disables searches and broadcasts, but explicitly addressed driver connections and directed DLNA requests can still reach devices. Also, the caster starts a detached service, the web server defaults to a LAN address, and the current desktop launcher can send IPC to an already running real-device remote. The design must address each of these before exposing any demo action.
+
+| Boundary | Required behavior |
+|---|---|
+| Files and configuration | Create a new owner-only scratch directory. Set `HOME`, `XDG_CONFIG_HOME`, `XDG_STATE_HOME`, `XDG_CACHE_HOME`, `XDG_DATA_HOME`, `XDG_RUNTIME_DIR` and `TMPDIR` there for the entire child process tree. Keep a short socket path within the platform limit. Write a regular private TOML file with only the demo TV, its linked speaker, selected defaults and the scratch media directory. All learned values, pairing keys, logs, queue files, tokens, locks and sockets are confined there. Never read the normal config, old config, scenes, learned values or keys. For profile and media data, only an explicitly selected local video may be read outside the scratch tree. Installed programs and resources use their normal read-only paths. |
+| Child environment | Construct an allowlist, rather than copying the host environment and removing a few variables. Preserve necessary locale and terminal/display values for presentation (resolve a relative Wayland socket against its original display runtime directory before changing XDG runtime); resolve the running installation's Beam and compatibility aliases explicitly. Set `BEAM_NO_DISCOVERY=1`; discard inherited target, speaker, cast, proxy (all cases), library, test and forwarding variables. Never let descendants reload user settings, test helpers or a second installation through PATH. Keep system tools restricted to the chosen offline media programs. |
+| Connections | Use an explicit demo policy shared by the supervisor and children. Only numeric session-owned loopback host/port pairs and private owned Unix sockets are valid. Refuse names, non-loopback addresses (including mapped and alternate numeric forms), unregistered loopback ports, proxy use, redirects and service descriptions or media URLs outside the endpoint map before resolving or dialing. Validate actual connected destinations. Require a valid live session at the internal entry; if missing, invalid or expired, fail closed before normal setup or logging. Never accept a flag or setting that lifts this mode. |
+| Discovery and listening | Suppress every mDNS, SSDP, neighbor scan and Wake-on-LAN path, including the simulators' optional multicast and WOL listeners. Use the known description location for DLNA. Bind every HTTP, SSAP, caster and observer listener to explicit loopback addresses with owned sockets; allow a dynamically opened caster media endpoint only after registering its bound address with the supervisor. No wildcard bind or LAN advertisement. Enable power actions only if both off and wake can be handled entirely by the simulator, including a direct in-session wake mechanism. Until then, disable both controls and start the TV on. |
+| Commands | Validate a small allowlist and every option at the executor boundary, regardless of CLI, web or native UI caller. Begin with status, volume/mute, app/input/key controls, native speaker volume, terminal remote, local sample/video playback and its queue controls. Refuse arbitrary selectors, direct hosts, discovery, setup, firewall, device pairing prompts against other hosts, screen/Sunshine, Developer Mode, MPRIS registration, scenes, external speaker delegation, remote URLs and library commands. Initial simulator pairing takes place only at the pinned endpoint and is recorded only in scratch. |
+| Media | Allow regular local media explicitly chosen by the user; no folders, symlinks, reference playlists or URLs. Validate the opened file and keep its identity pinned through probing and serving. Use local-only ffprobe/ffmpeg protocol restrictions and disable network inputs, proxy/extractor execution and remote subtitle fetching. Check the simulator's fetch path as well as the caster: allow only the owned caster listener, with no redirects. Keep transcoding offline and track its children, or decline a conversion the safe mode cannot perform. |
+| UI and observation | Reuse the web server with a prebound loopback listener and a per-session token, kept out of logs and process arguments, without its LAN address detection, firewall probe, QR handoff or extension pairing flow. Apply the same command policy server-side. The demo serves its own local assets and a restricted state projection that excludes tokens, key material and raw request bodies; keep test mutation, fault-injection and arbitrary fetch routes unavailable in demo mode. Never change the normal browser extension pairing, app preferences or media-key routing. |
+
+The policy covers all direct network paths, not just the common [`netdial`](../../core/internal/shared/netdial) helper. Inventory the LG/UPnP, simulator media fetch, caster server and web command call sites. Refuse unsafe behavior before any network attempt. On Linux the implementation may use a private loopback-only network namespace where available, as an extra containment layer, but the feature must work without root, `unshare` or IP administration. macOS must enforce the same policy without a privileged sandbox. The guarantee concerns Beam and its supported, trusted child tools; an arbitrary hostile executable already running as the user is outside it. If a planned action relies on an unconstrained external tool, omit that action until it is safe.
+
+## Desktop and browser integration
+
+The portable web UI and terminal work on every supported Linux and macOS install, including a machine without Omarchy or `Beam.app`. Reuse `core/internal/web`'s existing status, commands, token and shutdown behavior with an explicit demo-mode action filter. A visitor can open a native remote or Cast window only if that client has an independent demo context with every process and log pointed at the demo executor.
+
+- Omarchy: the live `eyad.beam` plugin's `Service.qml` runs ordinary `beam` and `cast`, and owns a service, polling and desktop media control. `beam gui` currently sends IPC to that live plugin. Demo windows must be standalone Quickshell windows and use a session-bound command and state adapter, not the live plugin service or IPC. Build on the [approved remote-controls design](remote-controls.md#keep-the-clients-native) and the independent windows work in [#162](https://github.com/eyadsibai/beam-tv/issues/162), if that is available. Do not install, reload or reconfigure the bar.
+- macOS: the installed app's `Shell.swift` resolves its normal installed commands and environment. A separate demo window process or isolated app instance must receive a session-bound executor and state source before its first poll. It needs an unmistakable demo title, no live menu-bar worker, preferences, URL handler, login item or media-key integration, and must close with the demo. It must never hand `beam://remote` or `beam://cast` to the real running app.
+- The demo browser tab uses the current web remote, including applicable Cast actions, with unsupported actions hidden or explicitly refused. It is the fallback until both native window entry points can satisfy the same isolation tests. Do not claim the native Cast window is demonstrated until its own acceptance scenario passes.
+
+Keep the native appearance consistent with the [remote-controls design](remote-controls.md) and the current clients. GUI implementations use the same action semantics as normal mode. A disconnected or ended session shows “Demo ended” and stops polling. It cannot reconnect to real settings. The demo can safely coexist with an open real remote and a real caster service.
+
+## Ownership, lifecycle and packaging
+
+The foreground supervisor owns the scratch root, all listeners, the simulated state, web endpoint and every child process. It starts the caster service explicitly in supervised foreground mode using the scratch socket; disable the normal lazy detached `cast daemon` launch for demo clients. Do not stop or replace a daemon outside that exact session. The supervisor tracks child groups and pipes, including the terminal remote, probes, converters and native windows. Require a supervisor liveness channel for long-lived children, so a lost parent also closes them. Use that session control channel for a raw-terminal Ctrl+C, rather than relying on SIGINT alone. Cancel in-flight work before removing the profile.
+
+After successful setup, expose the prompt and links. On partial failure, EOF, SIGINT or SIGTERM, stop accepting commands, close observers and UI, end the caster and its children (bounded graceful shutdown then termination), close simulators and media connections, restore terminal mode, wait for owned processes and remove only that scratch directory. A failed cleanup is reported. Use normal process ownership/pipe EOF to handle a supervisor crash; SIGKILL cannot run cleanup code. A later invocation may remove abandoned owner-only session directories after proving they have no live owner; never signal by a stale PID or remove someone else's files. No background task persists after the session has ended. Exit 0 on an intentional stop, 1 on setup/cleanup failure and 2 on bad demo options. Do not publish a ready link on a partial start.
+
+No new production dependencies. Include the small sample asset and required simulators through the existing `beam` build, so source, AUR, Homebrew, Nix and release archives need no extra simulator executable. The packaging checks must exercise the actual installed binary. Measure the binary and archive size delta, and record it for approval if substantial. The normal Linux/macOS dependency and release targets stay intact. Windows and extra receiver types remain outside this first demo.
+
+The implementing PR updates the README's first screen, [website](../../site/index.html), [command guide](../using-beam.md), [installation guide](../install.md), release notes, help, completions and [agent skill](../../skills/beam/SKILL.md). Keep the sample tour brief and make it clear how to start real-device setup separately. Show a simulator-only demo video if desired for v0.13.0, after the contract is working.
+
+## Tests and acceptance
+
+Implement only after approval. Use Go contract tests under `core/internal/contract/demo` and focused unit tests for the supervisor, policy, listener allocation and existing simulator options. Use the installed `BEAM_BIN` through the hermetic contract harness and `BEAM_CONTRACT_STRICT=1` with discovery disabled. Run Linux namespace and Darwin one-loopback contracts. For each new behavior, demonstrate the failing test before implementing it; plant representative regressions and prove the tests fail. No actual TV, speaker, LAN or live config is used in acceptance.
+
+| Scenario | Evidence required |
+|---|---|
+| First start | A scratch-only profile starts LG and Sonos, simulator listeners ready before commands, help works with inaccessible old or native config, status shows the simulated TV and linked speaker. The initial sample is available offline. |
+| Real command tour | The exact listed commands return normal CLI output/status; volume, key, app and speaker effects (plus power if enabled) appear in simulator state. A real local sample cast changes AVTransport, fetches bytes from the owned caster, returns status with a progressing position, pauses/resumes and stops. Terminal remote keys affect the simulator, `q` returns to the prompt. |
+| Browser and native | Remote and Cast controls cause those same effects, not local dummy state. Auth is required, forbidden actions refused, the state view reflects the simulator. Where native clients are shipped in demo mode, prove they use only the demo executor while fake live instances and logs remain untouched. Check English and Arabic labels for changed native UI. |
+| Hermetic sentinels | Provide a separate fake real HOME with native/old settings, linked config, keys, scenes, learned file, logs, runtime and a fake real caster socket. Set inherited target overrides, proxy, external tool stubs and discovery variables; make some sentinel paths unreadable. Verify unchanged file bytes/metadata and zero sentinel tool, real-device or service requests. Run malicious commands and protocol descriptions containing external hosts, alternate numeric addresses, or another local port. Assert rejection before lookups or connects. Test playlists/reference media and simulator fetch redirection with local traps. |
+| Interruption and errors | Test startup failure at each listener/child, occupied ports, missing optional probe, invalid command, EOF, Ctrl+C during terminal remote, status and active cast/transcoding, SIGTERM and lost supervisor. Assert terminal restored, process groups gone, owned ports immediately reusable, scratch files removed and sentinel active service untouched. Test two successive and two concurrently isolated starts, and a stale/invalid session entry. |
+| Distribution | `beam demo --help` plus an offline tour smoke test against the actual Linux and macOS installed/release artifact, with strict checks and no network provisioning. Confirm package contains the sample and no separate simulator tooling is required. Test the web fallback independently of native UI installation. |
+
+For implementation, use the project's sealed test runs and `go vet` on Linux and Darwin. Run `go test -race` on affected packages, strict Go contracts on both loopback layouts and relevant package/artifact CI. Keep existing simulator protocol, timeout, TLS, error and device-effect suites green. Hosted CI or a sealed simulator run supplies the end-to-end evidence.
+
+## Recommendations for approval
+
+1. Ship a foreground, literal-argument `beam demo` prompt with its own lifetime. Keep all ordinary `beam` invocations separate. Use the existing CLI and drivers inside it.
+2. Start one LG/DLNA TV and one linked Sonos speaker in the binary. Bind dedicated dynamically allocated listeners and use direct simulator descriptions. Preserve all normal driver and simulator defaults.
+3. Enforce a private profile, explicit child environment, numeric endpoint policy and server-side action allowlist. Keep outbound and desktop service access confined to the owned session on both platforms.
+4. Include a small licensed offline sample. Permit an explicitly chosen local video if the offline probe and conversion restrictions can be proven; refuse links and libraries. Clearly label the simulated screen/sound limitation.
+5. Use the existing browser remote and Cast controls as the always-available graphical demo. Add real, isolated native Remote and Cast windows following the approved design when their independent entry points are ready. Never reuse the live bar/menu process.
+6. Supervise the caster and every child, with bounded cleanup and no state left in the user's Beam installation. Make the feature available in the existing packages, user guides and artifact tests.
+
+Please decide two scope details before implementation begins:
+
+- Is the always-available local web remote and Cast control demo sufficient for the first implementation, with native windows in a follow-up if the independent entry points are not ready? Or must both installed native clients offer their own safe demo windows in #682 before it can close?
+- Keep the foreground demo prompt and require explicit file selection, as proposed, or also support commands from another terminal via a session-specific, authenticated client? The latter needs a session registry and terminal/child lifecycle rules; it should never change the calling shell's global settings.
