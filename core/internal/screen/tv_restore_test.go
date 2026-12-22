@@ -67,7 +67,7 @@ func TestOffRecordsTheCloseBeforeItCanBeInterrupted(t *testing.T) {
 	w.dead = []string{"launch netflix"}
 
 	firstOff := again(s)
-	firstOff.hurry = 0.02
+	firstOff.testTimeout = w.timeout
 	if code := firstOff.Run(ctx, []string{"off"}); code != 1 || ctx.Err() == nil || w.app != "home" {
 		t.Fatalf("interrupted off: exit %d, TV shows %q; output %q", code, w.app, out)
 	}

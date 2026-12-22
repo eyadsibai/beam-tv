@@ -139,13 +139,14 @@ func TestNixCachedCheckedArtifactStillRuns(t *testing.T) {
 		t.Error("must propagate failing pipeline commands and build the exact checked Nix artifact before testing it")
 	}
 	ciWorkflowExcludes(t, "Nix packaged check", step, "nix log", "continue-on-error:", "        if:", " | grep -q", " | grep -Fq")
-	const oldCalls = "beam:help\ncast:--help\nbeam-core:dlna --help\ndlna:--help\nbeam-core:beam --help\ntv-screen:--help\nbeam:--complete tvs\nbeam:--complete speakers\nbeam-core:--api\nbeam:tvs\nbeam:youtube search rain\nbeam:youtube search rain\n"
+	const oldCalls = "beam:help\ncast:--help\ndlna:--help\ntv-screen:--help\nbeam:--complete tvs\nbeam:--complete speakers\nbeam:tvs\nbeam:youtube search rain\nbeam:youtube search rain\n"
 	const calls = oldCalls + "beam:remote --window --check\nopen-window:remote --check\n"
 	for _, tc := range []struct {
 		name                     string
 		build, log               int
 		missing, broken, verbose bool
 		missingApp, wrongAlias   bool
+		retired                  string
 	}{
 		{name: "cached_without_log", log: 1},
 		{name: "uncached"},
@@ -155,6 +156,8 @@ func TestNixCachedCheckedArtifactStillRuns(t *testing.T) {
 		{name: "verbose_help", verbose: true},
 		{name: "missing_app", missingApp: true},
 		{name: "wrong_app_alias", wrongAlias: true},
+		{name: "retired_wrapper", retired: "bin"},
+		{name: "retired_private_link", retired: "lib/beam-tv/bin"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
@@ -183,10 +186,8 @@ case "$name:$*" in
       for ((i=0; i<10000; i++)); do printf 'help output after the matching line\n'; done
     fi ;;
   cast:--help) printf 'cast play\n' ;;
-  'beam-core:dlna --help'|dlna:--help) printf 'dlna seek\n' ;;
-  'beam-core:beam --help') printf 'beam help <command>\n' ;;
+  dlna:--help) printf 'dlna seek\n' ;;
   tv-screen:--help|'beam:--complete tvs'|'beam:--complete speakers'|beam:tvs) ;;
-  beam-core:--api) exit 1 ;;
   'beam:youtube search rain')
     if command -v yt-dlp >/dev/null; then printf '{"title": "Rain"}\n'
     else printf 'YouTube search needs yt-dlp\n' >&2; exit 1; fi ;;
@@ -196,7 +197,7 @@ case "$name:$*" in
   *) exit 92 ;;
 esac
 `
-				for _, tool := range []string{"beam", "beam-core", "cast", "dlna", "tv-screen"} {
+				for _, tool := range []string{"beam", "cast", "dlna", "tv-screen"} {
 					testFile(t, filepath.Join(bin, tool), toolScript, 0o700)
 					if tool != "beam" {
 						if err := os.Symlink("beam", filepath.Join(lib, tool)); err != nil {
@@ -216,6 +217,11 @@ esac
 					if err := os.Symlink(target, filepath.Join(app, "open-window")); err != nil {
 						t.Fatal(err)
 					}
+				}
+			}
+			if tc.retired != "" {
+				if err := os.Symlink("missing", filepath.Join(root, "result", tc.retired, "beam-core")); err != nil {
+					t.Fatal(err)
 				}
 			}
 			broken := "0"
@@ -249,6 +255,10 @@ esac
 			case tc.missingApp || tc.wrongAlias:
 				if result.code == 0 || got != buildReceipt+oldCalls {
 					t.Errorf("invalid Linux app package accepted or launched: %+v; %q", result, got)
+				}
+			case tc.retired != "":
+				if result.code == 0 {
+					t.Errorf("retired alias accepted: %+v; %q", result, got)
 				}
 			default:
 				if result.code != 0 || got != buildReceipt+calls {

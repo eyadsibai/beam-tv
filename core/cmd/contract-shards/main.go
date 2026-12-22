@@ -15,44 +15,57 @@ const rootPackage = "github.com/eyadsibai/beam-tv/core/internal/contract"
 const shardCount = 3
 const newPackageSeconds = 30
 
-// Rounded-up larger package durations from GitHub Actions run 50291646939,
-// macOS contract jobs 2/3 (source) and 3/3 (release artifact).
-// Caster is estimated from a sealed, race-enabled local run (about 355s).
-// Refresh with new native measurements after test and simulator changes.
+// Rounded-up package durations from the exact #640 native run 50873060794
+// (three macOS contract jobs against the release-style binary). Refresh with
+// new native measurements after test and simulator changes.
 var seconds = map[string]int{
-	".":            12,
-	"androidtv":    42,
-	"appbuttons":   13,
-	"apps":         105,
-	"beam":         24,
-	"caster":       360,
-	"castlauncher": 2,
-	"cec":          1,
-	"chromecast":   58,
-	"config":       12,
-	"desktop":      2,
-	"discover":     1,
-	"dlna":         18,
-	"eureka":       1,
-	"infokey":      4,
-	"lastact":      3,
-	"lg":           290,
-	"library":      4,
-	"logs":         2,
-	"mcp":          8,
-	"mpris":        1,
-	"refusals":     2,
-	"samsung":      335,
-	"scenes":       6,
-	"screen":       1,
-	"screensetup":  1,
-	"screentv":     1,
-	"settings":     5,
-	"setup":        45,
-	"speakers":     114,
-	"status":       63,
-	"web":          29,
+	".":              12,
+	"adb":            1, // package is present on Darwin, with no test files
+	"androidtv":      34,
+	"appbuttons":     11,
+	"apps":           104,
+	"beam":           23,
+	"caster":         455,
+	"castlauncher":   2,
+	"cec":            1,
+	"chromecast":     49,
+	"completions":    65,
+	"config":         6,
+	"desktop":        2,
+	"discover":       1,
+	"dlna":           63,
+	"e2e":            1,
+	"emulator":       1,
+	"emulatorscript": 42,
+	"eureka":         1,
+	"frontend":       2,
+	"infokey":        3,
+	"lastact":        2,
+	"lg":             431,
+	"library":        18,
+	"logs":           1,
+	"mcp":            7,
+	"mpris":          1,
+	"plugin":         1,
+	"refusals":       2,
+	"samsung":        334,
+	"scenes":         5,
+	"screen":         1,
+	"screensetup":    1,
+	"screentv":       1,
+	"settings":       4,
+	"setup":          44,
+	"speakers":       115,
+	"status":         62,
+	"web":            29,
+	"websend":        1,
 }
+
+// The workflow gives job indices 1 and 2 extra work outside the contract
+// invocation. In the same native run, source harness/install/Shell took 39s
+// and the DASH-capable FFmpeg setup and caster race tests took 247s. Start
+// with these rounded costs so balancing contracts also balances the jobs.
+var extraJobSeconds = [shardCount]int{0, 40, 250}
 
 func weight(pkg string) int {
 	name := "."
@@ -102,9 +115,14 @@ func plan(packages []string) ([][]string, error) {
 		return strings.Compare(a, b)
 	})
 	result := make([][]string, shardCount)
-	loads := make([]int, shardCount)
-	for _, pkg := range ordered {
-		lightest := slices.Index(loads, slices.Min(loads))
+	loads := extraJobSeconds
+	for i, pkg := range ordered {
+		// Seed every job even for a tiny package set; an empty go test
+		// invocation would test the planner instead of a contract package.
+		lightest := i
+		if i >= shardCount {
+			lightest = slices.Index(loads[:], slices.Min(loads[:]))
+		}
 		result[lightest] = append(result[lightest], pkg)
 		loads[lightest] += weight(pkg)
 	}

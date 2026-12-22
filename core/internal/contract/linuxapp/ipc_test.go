@@ -158,8 +158,11 @@ func TestNativeWindowAlias(t *testing.T) {
 	if err := os.Symlink("../bin/beam", h.Path("install/app/open-window")); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := os.Lstat(h.Path("bin/beam-core")); !os.IsNotExist(err) {
+		t.Fatalf("retired beam-core link was recreated: %v", err)
+	}
 	h.Run("../install/app/open-window", "cast").Want(0, "", "")
-	h.Run("beam-core", "open-window", "remote").Want(0, "", "")
+	h.Run("../install/app/open-window", "remote").Want(0, "", "")
 	for _, args := range [][]string{{"tv"}, {"remote", "--toggle", "--check"}, {"remote", "--big"}} {
 		h.Run("../install/app/open-window", args...).Want(2, "", "usage: open-window <remote|cast> [--toggle | --check]\n")
 	}

@@ -42,6 +42,7 @@ case "$*" in
   "tv pipe")
     echo '{"ready":true,"pad":"pointer"}'
     if [ -e "$HOME/power-$tv" ]; then printf '{"power":"%s"}\n' "$(cat "$HOME/power-$tv")"; else echo '{"power":"Active"}'; fi
+    if [ -e "$HOME/volume-$tv" ]; then cat "$HOME/volume-$tv"; fi
     while IFS= read -r line; do printf 'pipe< %s\n' "$line" >> "$HOME/calls.log"; printf '%s\n' "$line" >> "$HOME/keys-$tv"; done ;;
   "library list --json") echo '[]' ;;
   "tv off"|"vol 34"|"vol 35")
@@ -99,6 +100,7 @@ type appState struct {
 	ActionKind      string            `json:"actionKind"`
 	PendingActions  bool              `json:"pendingActions"`
 	YouTubeStatus   string            `json:"youtubeStatus"`
+	CanControlTV    bool              `json:"canControlTV"`
 	TVOn            bool              `json:"tvOn"`
 	Volume          int               `json:"volume"`
 	Muted           bool              `json:"muted"`
@@ -503,7 +505,7 @@ func (s *smoke) withProbes() {
 	text = strings.Replace(text, `        language: I18n.language,`, `        tint: String(Style.normalFillFor(Style.foreground, Style.accent)), reduceMotion: Style.reduceMotion,
         motionQueryDone: !Style.hyprctl.running, controlColor: String(Style.shellValues["controls.normal-color"] || ""),
         lastError: media.lastError, actionStatus: media.actionStatus, actionKind: media.actionKind,
-        pendingActions: media.pendingActions, youtubeStatus: media.youtubeStatus, tvOn: media.tvOn, volume: media.volume, muted: media.muted,
+        pendingActions: media.pendingActions, canControlTV: media.canControlTV, youtubeStatus: media.youtubeStatus, tvOn: media.tvOn, volume: media.volume, muted: media.muted,
         volumeCommand: media.testVolumeCommand, seen: media.testSeen,
         pad: remoteLoader.item ? remoteLoader.item.testPad() : null,
         prompts: { remote: remoteLoader.item ? remoteLoader.item.promptShown : false, cast: casterLoader.item ? casterLoader.item.promptShown : false },
@@ -851,5 +853,42 @@ func TestReviewDetachedCleanupRefusesUnownedProcess(t *testing.T) {
 	}
 	if err := cmd.Process.Signal(syscall.Signal(0)); err != nil {
 		t.Errorf("cleanup signaled the unowned child: %v", err)
+	}
+}
+
+// Exercise the actual QML pipe and local Omarchy IPC command offscreen. The
+// only shell on PATH is the fixture that records calls even when the bar is
+// missing, and nothing reaches a device or the actual desktop.
+func TestSmokeLiveVolumeCrossesTheSplit(t *testing.T) {
+	s := newSmoke(t)
+	s.withProbes()
+	s.write(".local/state/omarchy/current/theme/colors.toml", "foreground = \"#c0caf5\"\nbackground = \"#1a1b26\"\n", 0600)
+	s.write("volume-living_room", `{"volume":39,"muted":true}`+"\n", 0600)
+	s.write("bin/omarchy-shell", "#!/bin/sh\nprintf '%s\\n' \"omarchy-shell $*\" >> \"$HOME/calls.log\"\nexit 1\n", 0755)
+	s.start("remote")
+	s.waitFor("pipe volume", func(state appState) bool { return state.Connected && state.Volume == 39 && state.Muted })
+	const notice = "omarchy-shell -q eyad.beam tvVolume living_room 39 true"
+	requireCalls(t, s, notice)
+	s.quit()
+	if got := strings.Count(s.calls(), notice); got != 1 {
+		t.Fatalf("a missing bar retried stale volume: %d calls", got)
+	}
+}
+
+func TestSmokeSpeakerOnlyHasNoTVActions(t *testing.T) {
+	s := newSmoke(t)
+	s.withProbes()
+	s.write("status.json", `{"tv":{"id":"","reachable":false},"speaker":{"id":"audio","kind":"sonos","host":"127.0.0.1","reachable":true,"volume":25},"tvs":[],"setup":{"configured":true}}`, 0600)
+	s.start("remote")
+	s.waitFor("speaker status", func(state appState) bool { return state.Volume == 25 && !state.CanControlTV && !state.Connected })
+	s.call("testFailure", "power")
+	s.call("testFailure", "youtube")
+	s.call("testFailure", "cast")
+	s.call("testKey", "OK")
+	s.quit()
+	for _, bad := range []string{"tv pipe", "tv on", "tv off", "tv youtube", "cast play", "apps --json", "pipe<"} {
+		if strings.Contains(s.calls(), bad) {
+			t.Errorf("speaker-only app attempted %s: %s", bad, s.calls())
+		}
 	}
 }

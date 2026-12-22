@@ -36,6 +36,10 @@ On [Omarchy](https://omarchy.org) (4.6 or newer), the `eyad.beam` plugin puts th
 
 The panel is headed with the name of the TV it controls. Picking another TV in it changes only what the panel controls, and the TV its **Remote** and caster open on (a running remote asks before switching, as above); every action goes to the TV it was started for, a volume change still being sent included. **Make default** under the picker makes the picked TV the one `beam` and new windows start on (`beam use`). A title set in the widget's settings shows under the TV's name, as a note.
 
+With only speakers set up, the panel controls the first configured speaker's volume and mute. TV power, remote and screen controls are unavailable until a TV is set up or an explicit TV host answers. While the Remote is open on LG, the TV’s own volume and mute reach the panel immediately for that same TV; a linked speaker’s level still comes from the speaker.
+
+If the remote loses its connection while typing, it keeps the draft in the text box and pauses live typing. Check and clear the search field on the TV, copy any text you want to keep, and click **Start fresh** after the remote reconnects. Typing resumes from an empty box. Text typed before the remote first connects is not lost: it waits in the box and is typed on the TV once the connection is ready.
+
 <p align="center">
   <img src="../assets/omarchy-panel.png" width="300" alt="Beam's panel on the Omarchy bar: the TV is on with Netflix, a switcher for two TVs, the Sonos volume, the TV as a wireless screen, and the way into the remote">
   <img src="../assets/omarchy-panel-ar.png" width="300" alt="The same panel in Arabic, laid out right to left">
@@ -101,6 +105,8 @@ The bar widget, remote and caster follow the language picked under *Setup > Regi
 ## On a Mac: the menu-bar app
 
 **Beam for macOS** is a native menu-bar app over the same commands. The menu bar has the TV's power, volume, scenes and a TV picker, and while a [sleep timer](using-beam.md#a-sleep-timer) runs, *Off in 32 min — Cancel*; from it open the same **Remote** (round D-pad, touchpad, typing, YouTube search, the same keys, the same [app buttons](using-beam.md#app-buttons-your-favourites)) and **Cast** (your videos with thumbnails, or a Jellyfin or Plex library's, now playing, the queue) windows.
+
+The device picker lists all speakers, including those linked to a TV. Selecting a speaker controls that room independently without changing the CLI's default TV or its speaker link. Choose the current TV in the device picker to return to TV controls; the panel's existing TV selector changes the default. In a speaker-only home the first configured speaker is selected automatically. The panel and Remote show the speaker's name, volume, mute and Play/Pause when its native driver supports those actions. A new Remote opens on the panel's selected speaker. An open Remote keeps its own speaker choice and asks before changing output. If the speaker disappears, its controls become unavailable until you choose another output. Returning from a speaker to the confirmed TV keeps that TV as the Remote's target. TV-only controls are hidden on a speaker selection.
 
 <p align="center">
   <img src="../assets/mac-panel.png" width="300" alt="Beam's menu-bar panel on a Mac: power, two TVs, volume, scenes, what's casting">

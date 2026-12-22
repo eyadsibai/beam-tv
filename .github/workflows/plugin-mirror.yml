@@ -4,19 +4,25 @@ name: Plugin mirror
 #   omarchy plugin add https://github.com/eyadsibai/omarchy-beam-plugin
 # (`omarchy plugin add` needs manifest.json at the top of the repo).
 #
-# It runs on a release tag (v*), not on every merge: the widget opens windows that come with
-# beam (beam remote --window), and beam-tv-bin and Homebrew follow releases, so a widget
-# from main could ask a released beam for what it doesn't have yet. By hand (Run workflow),
-# pick the release tag to copy, not main.
+# It runs after a successful Release workflow, once its published assets and
+# package updates are available. A widget from main could ask a released beam
+# for a command it doesn't have yet. Run workflow on main with the release tag
+# to recover a mirror failure; the same published-asset checks apply.
 #
 # One-time setup: create the empty repo eyadsibai/omarchy-beam-plugin, add a
 # deploy key with write access to it, and save the private key here as the secret
 # PLUGIN_MIRROR_DEPLOY_KEY. Without the secret this workflow does nothing.
 
 on:
-  push:
-    tags: ["v*"]
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
   workflow_dispatch:
+    inputs:
+      tag:
+        description: "Published release tag to mirror, e.g. v0.12.0"
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -25,17 +31,52 @@ concurrency: plugin-mirror
 
 jobs:
   mirror:
+    if: ${{ github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_repository.full_name == github.repository && startsWith(github.event.workflow_run.head_branch, 'v')) }}
     runs-on: ubuntu-latest
     env:
       DEPLOY_KEY: ${{ secrets.PLUGIN_MIRROR_DEPLOY_KEY }}
       MIRROR: git@github.com:eyadsibai/omarchy-beam-plugin.git
     steps:
+      - name: Verify the published release
+        id: verify
+        if: env.DEPLOY_KEY != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" = workflow_run ]]; then
+            jq -e --arg repo "$GITHUB_REPOSITORY" '.workflow_run | .conclusion == "success" and .event == "push" and .head_repository.full_name == $repo' "$GITHUB_EVENT_PATH" >/dev/null
+            tag=$(jq -er '.workflow_run.head_branch' "$GITHUB_EVENT_PATH")
+            expected=$(jq -er '.workflow_run.head_sha' "$GITHUB_EVENT_PATH")
+            [[ "$expected" =~ ^[0-9a-f]{40}$ ]]
+          elif [[ "$GITHUB_EVENT_NAME" = workflow_dispatch ]]; then
+            tag=$(jq -er '.inputs.tag' "$GITHUB_EVENT_PATH")
+            expected=
+          else
+            exit 1
+          fi
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$ ]]
+          sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          [[ -z "$expected" || "$sha" = "$expected" ]]
+          release=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json tagName,isDraft,assets)
+          jq -e --arg tag "$tag" '.tagName == $tag and .isDraft == false and (.assets | map(.name) | contains(["beam-linux-amd64", "beam-linux-arm64", "SHA256SUMS"]))' <<<"$release" >/dev/null
+          printf 'tag=%s\nsha=%s\n' "$tag" "$sha" >>"$GITHUB_OUTPUT"
+
       - uses: actions/checkout@v4
         if: env.DEPLOY_KEY != ''
+        with:
+          ref: refs/tags/${{ steps.verify.outputs.tag }}
+          persist-credentials: false
 
       - name: Push the plugin folder to the mirror
         if: env.DEPLOY_KEY != ''
+        env:
+          TAG: ${{ steps.verify.outputs.tag }}
+          VERIFIED_SHA: ${{ steps.verify.outputs.sha }}
         run: |
+          test "$(git rev-parse HEAD)" = "$VERIFIED_SHA"
           mkdir -p ~/.ssh && chmod 700 ~/.ssh
           printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/mirror && chmod 600 ~/.ssh/mirror
           # GitHub's host key, as published at https://api.github.com/meta (ssh_keys)
@@ -118,8 +159,8 @@ jobs:
           rm -rf ~/.config/beam
           ```
 
-          The widget changes your settings only when you ask it to: picking a TV in the panel makes it
-          your default TV (the same as `beam use`), and `beam setup` runs only when you click Set up.
+          The widget changes your settings only when you ask it to: picking a TV changes only the panel; **Make default**
+          makes it your default TV (the same as `beam use`), and `beam setup` runs only when you click Set up.
 
           Links, paths and searches you paste into the remote or the cast window reach `beam` and
           `cast` on stdin, not in their command-line arguments. Child programs such as `ffprobe`
@@ -136,5 +177,5 @@ jobs:
           git add -A
           if git diff --cached --quiet; then echo "mirror is up to date"; exit 0; fi
           git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
-            commit -q -m "Sync eyad.beam from eyadsibai/beam-tv ${GITHUB_REF_NAME} (${GITHUB_SHA::7})"
+            commit -q -m "Sync eyad.beam from eyadsibai/beam-tv ${TAG} (${VERIFIED_SHA::7})"
           git push origin HEAD:main

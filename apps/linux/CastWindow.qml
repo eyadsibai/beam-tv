@@ -125,7 +125,7 @@ FloatingWindow {
   }
   onMatchesChanged: libIndex = Math.max(0, Math.min(libIndex, matches.length - 1))
 
-  function cast(args) { Quickshell.execDetached(["cast"].concat(args)) }
+  function cast(args) { if (svc.canControlTV) Quickshell.execDetached(["cast"].concat(args)) }
   // The TVs picked to play on at once (a broadcast: `cast play --to`/`--all`); none: the current TV.
   // A broadcast plays one video, from this computer or a link: no queue, folder or library.
   property var castTo: []

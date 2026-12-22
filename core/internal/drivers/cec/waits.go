@@ -6,7 +6,8 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/jsonv"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/textfmt"
 )
 
 // secs is a wait in seconds, kept as cectv keeps it, so that the messages that name one
@@ -19,7 +20,7 @@ type secs struct {
 
 func (s secs) String() string {
 	if s.float {
-		return py.FloatRepr(s.n)
+		return jsonv.FloatRepr(s.n)
 	}
 	return strconv.FormatFloat(s.n, 'f', 0, 64)
 }
@@ -54,7 +55,7 @@ const maxSteps = 60
 func waitsNow() waits {
 	w := waits{lock: secs{n: 20}, open: secs{n: 15}, command: secs{n: 10}, active: secs{n: 25}, list: secs{n: 15},
 		poll: secs{n: 15}, stop: secs{n: 5}}
-	f, ok := py.ParseFloat(os.Getenv("BEAM_TEST_CEC_WAIT"))
+	f, ok := textfmt.ParseFloat(os.Getenv("BEAM_TEST_CEC_WAIT"))
 	if !ok || !(f > 0) || math.IsInf(f, 1) {
 		return w
 	}

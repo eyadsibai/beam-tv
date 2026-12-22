@@ -22,7 +22,7 @@ optdepends=(
   "mpv: watch the LG TV's screen (beam tv peek)"
   "openssh: read LG Developer Mode's token (beam devmode fetch)"
   'qrencode: a QR code for the phone remote (beam web)'
-  'soco-cli: beam sonos commands beyond volume, mute and playback'
+  'soco-cli: extended beam sonos commands'
   'quickshell: the remote and caster windows (beam remote --window, beam cast --window)'
   'ttf-jetbrains-mono-nerd: icon glyphs in the standalone remote and caster windows'
 )

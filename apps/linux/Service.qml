@@ -28,7 +28,7 @@ Item {
   // The settings need converting (beam exits 78): the background work waits until a status
   // succeeds again, and the pollers back off.
   property bool migrationPending: false
-  // No TV has been set up yet (`beam setup` never ran).
+  // No device has been set up yet (`beam setup` never ran).
   readonly property bool needsSetup: loaded && setup.configured === false
   property var setup: ({})
   // Every TV set up (`beam tvs`), for switching between them when there's more than one
@@ -41,6 +41,9 @@ Item {
   property int _tvPower: -1
 
   readonly property bool tvReachable: tv.reachable === true
+  // An unconfigured or speaker-only home has no TV target; wait for status before
+  // starting a pipe or other TV command. Standby and explicit reachable hosts count.
+  readonly property bool canControlTV: loaded && !missingCli && !migrationPending && (tvs.length > 0 || tvReachable)
   readonly property bool tvOn: _tvPower === -1 ? tv.on === true : _tvPower === 1
   readonly property bool sonosReachable: sonos.reachable === true
   readonly property bool sonosMuted: sonos.muted === true
@@ -156,6 +159,7 @@ Item {
       runVolume(["vol", String(_volume)], _volumeFor)
     }
     _pendingSteps = 0
+    clearBarVolume()
     target = name
     tv = ({})
     sonos = ({})
@@ -197,7 +201,7 @@ Item {
   function refreshApps(force) {
     var key = _appsKey
     if (key !== _appsFor) apps = []   // another TV: none of the old buttons may apply
-    if (missingCli) return
+    if (!canControlTV) return
     if (appsProcess.running) { if (force) _appsForcePending = true; return }
     // Once a minute; at once when a list made while the TV was away can now be checked
     // (not again and again for a TV that answers but won't list its apps)
@@ -254,6 +258,7 @@ Item {
   // Long-running actions (power, scenes, playback): one at a time. Returns whether it
   // started, so a caller shows its result early only for an action that's really running.
   function run(args, label, kind) {
+    if (!canControlTV && ["power", "screen", "app", "key", "sleep", "use"].indexOf(kind) >= 0) return false
     if (busy) {
       actionStatus = strings.t("service.stillRunning").arg(runningLabel)
       statusClear.restart()
@@ -304,6 +309,46 @@ Item {
     _muted = muted ? 0 : 1
     runVolume([muted ? "mute" : "unmute"])
   }
+  // The pipe reports the TV's own state. The linked speaker and optimistic
+  // level/mute are independent overlays, so a stale report cannot undo them.
+  function applyTvVolume(level, isMuted) {
+    tv = Object.assign({}, tv, { volume: level, muted: isMuted })
+    queueBarVolume(level, isMuted)
+  }
+  // The remote and the Omarchy bar now run in separate processes. Send only
+  // a named TV's latest observation over the existing local Omarchy IPC, not a
+  // command to the TV. A missing shell or older plugin simply ignores it.
+  property var barVolumePending: null
+  function queueBarVolume(level, isMuted) {
+    if (!Style.omarchy || !Quickshell.env("OMARCHY_PATH") || !canControlTV ||
+        !target || target !== tv.id || !/^[a-z0-9_]+$/.test(target) ||
+        !Number.isInteger(level) || level < 0 || level > 100) return
+    barVolumePending = { target: target, level: level, muted: isMuted === true }
+    if (!barVolumeNotice.running && !barVolumeTimer.running) barVolumeTimer.restart()
+  }
+  function flushBarVolume() {
+    if (barVolumeNotice.running || !barVolumePending) return
+    let notice = barVolumePending
+    barVolumePending = null
+    if (!canControlTV || notice.target !== target || notice.target !== tv.id) return
+    barVolumeNotice.command = ["omarchy-shell", "-q", "eyad.beam", "tvVolume", notice.target, String(notice.level), String(notice.muted)]
+    barVolumeNotice.running = true
+  }
+  function clearBarVolume() {
+    barVolumeTimer.stop()
+    barVolumePending = null
+  }
+  Timer {
+    id: barVolumeTimer
+    interval: 100
+    onTriggered: root.flushBarVolume()
+  }
+  Process {
+    id: barVolumeNotice
+    // At most one IPC at once. If a new observation arrived, send just the
+    // latest one when the client ends (even if the bar was unavailable).
+    onRunningChanged: if (!running && root.barVolumePending) barVolumeTimer.restart()
+  }
   function runVolume(args, forTarget) {
     var name = forTarget === undefined ? target : forTarget
     lastError = ""   // the next action clears an earlier one's failure
@@ -322,10 +367,11 @@ Item {
     if (!videosProcess.running) videosProcess.running = true
   }
 
-  function castCmd(args) { Quickshell.execDetached(["cast"].concat(args)) }
+  function castCmd(args) { if (canControlTV) Quickshell.execDetached(["cast"].concat(args)) }
   // `cast play|add` with files, folders or links. They go on its stdin, one a line, never in
   // its arguments: any program on this computer can read those, and a link may carry a token.
   function castInput(args, targets) {
+    if (!canControlTV) return
     if (!targets || targets.length === 0) return
     lastError = ""   // the next action clears an earlier one's failure
     errorHold.stop()
@@ -477,7 +523,7 @@ Item {
   // overwrites the other. False when it didn't start: one is starting already (it says so).
   property string youtubeStatus: ""
   function playYouTubeLink(link) {
-    if (!link) return false
+    if (!canControlTV || !link) return false
     if (youtubeAccepted || youtubeProcess.running) {
       youtubeStatus = strings.t("service.youtube.busy")
       return false

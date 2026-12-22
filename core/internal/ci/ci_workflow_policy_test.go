@@ -58,6 +58,16 @@ func ciWorkflowRead(t *testing.T, path string) ciWorkflowSource {
 	return ciWorkflowSource{head, jobs, raw}
 }
 
+func TestRetiredBeamCoreStubIsGone(t *testing.T) {
+	const stub = "tests/stubs/beam-core"
+	if _, err := os.Lstat(filepath.Join(packagingRoot(t), stub)); !os.IsNotExist(err) {
+		t.Errorf("retired stub %s still exists or cannot be inspected: %v", stub, err)
+	}
+	for _, path := range []string{".github/workflows/ci.yml", "CONTRIBUTING.md"} {
+		ciWorkflowExcludes(t, path, ciPlanRead(t, path), stub)
+	}
+}
+
 func ciWorkflowContains(t *testing.T, where, text string, snippets ...string) {
 	t.Helper()
 	for _, want := range snippets {
@@ -163,7 +173,7 @@ func TestCIWorkflowSchedulingPolicy(t *testing.T) {
 		const unpack = `tar -xJf "$archive" -C "$RUNNER_TEMP" shellcheck-v0.11.0/shellcheck`
 		const binary = `"$RUNNER_TEMP/shellcheck-v0.11.0/shellcheck"`
 		proofLines(t, shellcheck, `archive="$RUNNER_TEMP/shellcheck-v0.11.0.linux.x86_64.tar.xz"`, fetch, verify, unpack,
-			binary+` scripts/tv-emulator tests/e2e/run scripts/distro-check install.sh packaging/aur/install-files.sh packaging/aur/check-files.sh .local/share/bash-completion/completions/beam tests/stubs/beam-core tests/own-network.sh .github/ci-plan.sh .github/apt-install.sh .github/linux-check.sh`)
+			binary+` scripts/tv-emulator tests/e2e/run scripts/distro-check install.sh packaging/aur/install-files.sh packaging/aur/check-files.sh .local/share/bash-completion/completions/beam tests/own-network.sh .github/ci-plan.sh .github/apt-install.sh .github/linux-check.sh`)
 		if strings.Index(shellcheck, fetch) >= strings.Index(shellcheck, verify) || strings.Index(shellcheck, verify) >= strings.Index(shellcheck, unpack) || strings.Index(shellcheck, unpack) >= strings.Index(shellcheck, binary) {
 			t.Error("native ShellCheck must verify the pinned archive before unpacking and running it")
 		}

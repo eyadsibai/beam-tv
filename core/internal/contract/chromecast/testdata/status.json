@@ -23,7 +23,8 @@
     "reachable": false,
     "volume": null,
     "muted": false,
-    "playback": ""
+    "playback": "",
+    "can_play_pause": false
   },
   "screen": {},
   "setup": {
@@ -51,6 +52,7 @@
     "reachable": false,
     "volume": null,
     "muted": false,
-    "playback": ""
+    "playback": "",
+    "can_play_pause": false
   }
 }

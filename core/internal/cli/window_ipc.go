@@ -31,12 +31,6 @@ func OpenWindow(args []string) int {
 		fmt.Fprintln(os.Stderr, "beam: on a Mac, the remote and the caster are in the Mac app (Beam, in the menu bar)")
 		return 1
 	}
-	if filepath.Base(os.Args[0]) == "beam-core" {
-		// The multi-call compatibility command uses the ordinary app discovery,
-		// since beam-core itself is not located alongside the app's QML.
-		b := &beam{stdout: os.Stdout, stderr: os.Stderr, executable: executablePath(), startedAs: invocationPath()}
-		return b.openWindow(context.Background(), args[0], args[1:])
-	}
 	entry, err := exec.LookPath(os.Args[0])
 	if err == nil {
 		var dir string

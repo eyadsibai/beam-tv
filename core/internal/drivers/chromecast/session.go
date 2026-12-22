@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/castv2"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/jsonv"
 )
 
 // Session is one connection to a Google Cast device, kept for as long as videos are sent to
@@ -72,7 +72,7 @@ func (s *Session) Gone() bool {
 //	{"cmd": "load", "url": ..., "mime": ..., "title": ..., "subs": <vtt url>, "start": secs, "live": bool}
 //	{"cmd": "status"}  -> {"state": "PLAYING", "position": ..., ...}
 //	play, pause, stop; seek {"t": secs}; volume {"level": 0-100}; mute {"on": bool}; youtube {"video": id}
-func (s *Session) Do(wait time.Duration, req *py.Object) (*py.Object, error) {
+func (s *Session) Do(wait time.Duration, req *jsonv.Object) (*jsonv.Object, error) {
 	if s.Gone() {
 		return nil, errors.New("lost the Cast device")
 	}

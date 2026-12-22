@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // Ubuntu and GitHub's runner sources, in both formats.
@@ -44,7 +45,7 @@ func newAptFixture(t *testing.T) *aptFixture {
 	} else if err != nil {
 		t.Fatal(err)
 	}
-	f.bin = packagingTools(t, "bash", "env", "grep", "mv", "sleep", "wc")
+	f.bin = packagingTools(t, "bash", "env", "grep", "mv", "sleep", "timeout", "wc")
 	packagingMkdir(t, f.sources)
 	f.stub("sudo", `exec "$@"`)
 	f.stub("dpkg-query", `for p; do :; done; [ -e "$APT_TEST_ROOT/has-$p" ] && echo installed`)
@@ -68,10 +69,15 @@ case "$*" in *" install "*) for p; do [ "$p" = %q ] && exit 100; : > "$APT_TEST_
 
 var aptCommand = regexp.MustCompile(`(update|install).*`)
 
+// install runs the script; leading NAME=value arguments are added to its environment.
 func (f *aptFixture) install(args ...string) (int, string, []string) {
 	f.t.Helper()
 	testFile(f.t, f.log, "", 0o600)
-	result := runPackaging(f.t, f.root, f.bin, []string{"APT_SOURCES_DIR=" + f.sources, "APT_PAUSES=0 0", "APT_TEST_LOG=" + f.log, "APT_TEST_ROOT=" + f.root}, true, append([]string{f.script}, args...)...)
+	env := []string{"APT_SOURCES_DIR=" + f.sources, "APT_PAUSES=0 0", "APT_TEST_LOG=" + f.log, "APT_TEST_ROOT=" + f.root}
+	for len(args) > 0 && strings.Contains(args[0], "=") {
+		env, args = append(env, args[0]), args[1:]
+	}
+	result := runPackaging(f.t, f.root, f.bin, env, true, append([]string{f.script}, args...)...)
 	var asked []string
 	for _, line := range strings.Split(strings.TrimSuffix(packagingRead(f.t, f.log), "\n"), "\n") {
 		if line == "" {
@@ -105,7 +111,7 @@ func TestAptFromUbuntuAlone(t *testing.T) {
 		want = append(want, name+".disabled")
 	}
 	code, out, asked := f.install("--no-install-recommends", "ffmpeg", "yt-dlp")
-	expectApt(t, code, out, asked, 0, []string{"update", "install -y --no-install-recommends ffmpeg yt-dlp"})
+	expectApt(t, code, out, asked, 0, []string{"update", "install -y --download-only --no-install-recommends ffmpeg yt-dlp", "install -y --no-install-recommends ffmpeg yt-dlp"})
 	entries, err := os.ReadDir(f.sources)
 	if err != nil {
 		t.Fatal(err)
@@ -137,12 +143,34 @@ func TestAptTriesAgain(t *testing.T) {
 	f := newAptFixture(t)
 	f.apt(2, "")
 	code, out, asked := f.install("zsh")
-	expectApt(t, code, out, asked, 0, []string{"update", "update", "update", "install -y zsh"})
+	expectApt(t, code, out, asked, 0, []string{"update", "update", "update", "install -y --download-only zsh", "install -y zsh"})
 	f.apt(9, "")
 	code, out, asked = f.install("zsh")
 	expectApt(t, code, out, asked, 1, []string{"update", "update", "update"})
 	if !strings.Contains(out, "::error::apt-get update failed\n") {
 		t.Fatal(out)
+	}
+}
+
+// A mirror that stalls must not spend the job's own limit (#671: 9.5 min on one run, and
+// e2e/real was cancelled): each try that reaches the network has a limit of its own, and
+// the next try may get another mirror. The install itself runs from what was downloaded.
+func TestAptGivesUpOnAStalledTry(t *testing.T) {
+	f := newAptFixture(t)
+	f.stub("apt-get", `echo "$*" >> "$APT_TEST_LOG"
+n=$(wc -l < "$APT_TEST_LOG")
+[ "$n" = 1 ] && exec sleep 30   # the update stalls once
+[ "$n" = 3 ] && exec sleep 30   # and so does the first download
+case "$*" in *" install "*) for p; do : > "$APT_TEST_ROOT/has-${p##*/}"; done ;; esac
+exit 0`)
+	start := time.Now()
+	code, out, asked := f.install("APT_TRY_SECONDS=1", "zsh")
+	expectApt(t, code, out, asked, 0, []string{"update", "update", "install -y --download-only zsh", "install -y --download-only zsh", "install -y zsh"})
+	if took := time.Since(start); took > 15*time.Second {
+		t.Fatalf("a stalled try held it for %s", took)
+	}
+	if !strings.Contains(out, "timed out after 1 s") {
+		t.Fatalf("a stalled try should say so:\n%s", out)
 	}
 }
 

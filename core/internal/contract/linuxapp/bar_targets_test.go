@@ -49,12 +49,12 @@ const volumeDebounce = timer(), powerSettle = timer(), screenSettle = timer(), s
 const actionProcess = { running: false, command: null }, volumeProcess = { running: false, command: null };
 const statusProcess = { running: false, command: null, forSelected: "", exited: false };
 const volumeErr = { text: "" }, statusErr = { text: "" };
-const root = { selected: "", tv: { id: "den" }, sonos: {}, tvs: [{ id: "den", kind: "lg", default: true }, { id: "bedroom", kind: "lg", default: false }],
+const root = { loaded: true, missingCli: false, migrationPending: false, selected: "", tv: { id: "den" }, sonos: {}, tvs: [{ id: "den", kind: "lg", default: true }, { id: "bedroom", kind: "lg", default: false }],
   _volume: -1, _tvPower: -1, _screenActive: -1, sleepEnd: 0, lastError: "", heldError: "", actionStatus: "", runningLabel: "", actionKind: "",
   _refreshAgain: false, _volumeFor: "", _pendingVolume: null, _pendingSteps: 0, _stepsFor: "", speakerBrand: "Sonos",
   logFailure() {}, log() {}, statusFailure() {}, applyStatus() {} };
 `)
-	for _, name := range []string{"sonosMuted", "hasSonos", "muted", "target", "defaultTv", "canMakeDefault", "targetLabel"} {
+	for _, name := range []string{"tvReachable", "canControlTV", "sonosMuted", "hasSonos", "muted", "target", "defaultTv", "canMakeDefault", "targetLabel"} {
 		m := regexp.MustCompile(`(?m)^  readonly property \S+ ` + name + `: (.*)$`).FindStringSubmatch(src)
 		if m == nil {
 			t.Fatalf("no binding %s", name)

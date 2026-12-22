@@ -186,7 +186,7 @@ Panel {
     }
   }
   function openWindow(window, toggle) {
-    if (media.missingCli || root.openingWindow || windowOpen.running) return
+    if (!media.canControlTV || root.openingWindow || windowOpen.running) return
     root.requestedWindow = window
     root.requestedToggle = toggle
     root.checkWindows()
@@ -195,7 +195,7 @@ Panel {
     let window = root.requestedWindow, toggle = root.requestedToggle
     root.requestedWindow = ""
     if (!window) return
-    if (root.windowProblem || !root.beamStamp || media.missingCli) { root.open(); return }
+    if (root.windowProblem || !root.beamStamp || !media.canControlTV) { root.open(); return }
     root.close()
     root.openingWindow = true
     windowOpen.began = false
@@ -226,6 +226,7 @@ Panel {
     function setup(): void { root.runSetup() }
     function install(): void { root.runInstall() }
     function scene(name: string): string { media.runScene(name); return "ok" }
+    function tvVolume(name: string, level: int, muted: bool): void { media.applyTvVolume(name, level, muted) }
     function volumeUp(): void { media.nudgeVolume(5) }
     function volumeDown(): void { media.nudgeVolume(-5) }
     function toggleMute(): void { media.toggleMute() }
@@ -313,7 +314,7 @@ Panel {
             meta: (root.note !== "" && root.note !== root.title ? root.note + " · " : "")
                 + (media.missingCli ? strings.t("panel.notInstalled")
                 : media.needsSetup ? strings.t("panel.noTv")
-                : media.tvSummary)
+                : media.canControlTV ? media.tvSummary : media.summary)
             foreground: root.foreground
             fontFamily: root.fontFamily
             iconOpacity: media.tvOn ? 1.0 : 0.5
@@ -330,7 +331,8 @@ Panel {
               ToggleSwitch {
                 id: powerSwitch
                 checked: media.tvOn
-                enabled: !media.missingCli && !media.needsSetup
+                visible: media.canControlTV
+                enabled: media.canControlTV
                 busy: media.busy && media.actionKind === "power"
                 foreground: hero.foreground
                 onToggled: media.toggleTvPower()
@@ -346,7 +348,7 @@ Panel {
 
           // Screen Off (LG): the sound plays with the panel dark; a click brings the picture back
           ActionRow {
-            visible: media.tvScreenOff && !media.missingCli && !media.needsSetup
+            visible: media.canControlTV && media.tvScreenOff
             width: parent.width
             glyph: "󰶐"
             label: strings.t("panel.screenOff.label")
@@ -365,7 +367,7 @@ Panel {
 
           // The sleep timer, while one runs: when the TV turns off, and a way to stop it
           ActionRow {
-            visible: media.sleeping && !media.missingCli && !media.needsSetup
+            visible: media.canControlTV && media.sleeping
             width: parent.width
             glyph: "󰒲"
             label: media.sleepSummary
@@ -509,11 +511,11 @@ Panel {
             }
           }
 
-          PanelSeparator { visible: !media.missingCli && !media.needsSetup; foreground: root.foreground }
+          PanelSeparator { visible: media.canControlTV; foreground: root.foreground }
 
           ActionRow {
             // The wireless screen streams over the network; a TV over HDMI-CEC is on the cable already
-            visible: !media.missingCli && !media.needsSetup && (media.tv.backend !== "cec" || media.screenActive)
+            visible: media.canControlTV && (media.tv.backend !== "cec" || media.screenActive)
             width: parent.width
             glyph: "󰍹"
             label: !media.screenActive ? strings.t("panel.screen.extend")
@@ -561,7 +563,7 @@ Panel {
           }
 
           ActionRow {
-            visible: !media.missingCli && !media.needsSetup
+            visible: media.canControlTV
             width: parent.width
             glyph: "󰑔"
             label: strings.t("panel.remote")

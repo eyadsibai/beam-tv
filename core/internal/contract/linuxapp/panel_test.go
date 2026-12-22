@@ -151,7 +151,7 @@ func TestReviewPanelWaitsForCapabilityBeforeOpening(t *testing.T) {
 		}
 		t.Skip("needs node")
 	}
-	script := `const media={missingCli:false,target:"",targeted(args){return this.target?["-t",this.target].concat(args):args}};
+	script := `const media={missingCli:false,canControlTV:true,target:"",targeted(args){return this.target?["-t",this.target].concat(args):args}};
 const windowOpen={running:false}; const windowCheck={running:true};
 let checks=0, opened=0, closed=0;
 const root={windowProblem:"",beamStamp:"",openingWindow:false,requestedWindow:"",requestedToggle:false,

@@ -9,7 +9,7 @@ name="beam-tv"
 lib="$pkgdir/usr/lib/$name"
 install -Dm755 "$beam" "$lib/bin/beam"
 install -d "$pkgdir/usr/bin"
-for t in beam beam-core cast dlna tv-screen; do
+for t in beam cast dlna tv-screen; do
   [[ $t == beam ]] || ln -s beam "$lib/bin/$t"
   ln -s "/usr/lib/$name/bin/$t" "$pkgdir/usr/bin/$t"
 done

@@ -37,6 +37,8 @@ func (f fileInventory) links(dev bool) []string {
 	return paths
 }
 
+const retiredCoreRel = ".local/bin/beam-core"
+
 // inventory uses exactly the checkout's tracked paths, or its files and links
 // for an archive. The generated binary is part of either installation.
 func (s *session) inventory(ctx context.Context) (fileInventory, error) {
@@ -104,7 +106,8 @@ func (s *session) inventory(ctx context.Context) (fileInventory, error) {
 	paths = slices.DeleteFunc(paths, func(rel string) bool {
 		// A user can place TMPDIR inside a checkout. Its running bootstrap
 		// is a build artifact too, even in an archive's fallback inventory.
-		return generatedInstallerOutput(rel) || (rel != beamRel && s.BuiltExecutable != "" && s.source(rel) == s.BuiltExecutable)
+		// An archive extracted over an old checkout may still contain the retired link.
+		return rel == retiredCoreRel || generatedInstallerOutput(rel) || (rel != beamRel && s.BuiltExecutable != "" && s.source(rel) == s.BuiltExecutable)
 	})
 	slices.Sort(paths)
 	paths = slices.Compact(paths)
@@ -455,7 +458,8 @@ func (s *session) pruneLink(path string, all bool) error {
 	if !ownsLink(s.Source, path) {
 		return nil
 	}
-	if !all {
+	// Remove an owned retired alias even if its old source still exists.
+	if !all && path != s.home(retiredCoreRel) {
 		if _, err := os.Stat(path); err == nil {
 			return nil
 		} else if !missing(err) {

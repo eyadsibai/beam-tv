@@ -13,8 +13,10 @@ import (
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
 	"github.com/eyadsibai/beam-tv/core/internal/drivers/speakerutil"
-	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/jsonv"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/netdial"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/textfmt"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/weburl"
 )
 
 // maxReply is the longest answer taken: get_players is a few KiB, the rest a few hundred
@@ -135,10 +137,10 @@ func (c *conn) command(name string, attrs ...string) (map[string]string, any, er
 			return nil, nil, speakerutil.Fail(device.ErrBadReply, c.host+" answered something that isn't HEOS", nil)
 		}
 		// (the spec's own examples pad it with spaces: " player/ get_volume ")
-		said := strings.Join(py.Fields(py.Str(head.Get("command"))), "")
+		said := strings.Join(textfmt.Fields(jsonv.Str(head.Get("command"))), "")
 		message := ""
 		if head.Has("message") {
-			message = py.Str(head.Get("message"))
+			message = jsonv.Str(head.Get("message"))
 		}
 		if said != name || strings.HasPrefix(message, "command under process") {
 			continue // an event, or the real answer is still to come
@@ -160,16 +162,16 @@ func (c *conn) refused(name, message string, fields map[string]string) error {
 	} else if fields["eid"] != "" {
 		why = "error " + fields["eid"]
 	}
-	if why = py.Head(speakerutil.Printable(why), 200); why == "" {
+	if why = textfmt.Head(speakerutil.Printable(why), 200); why == "" {
 		why = "it failed"
 	}
 	return speakerutil.Fail(device.ErrRefused, fmt.Sprintf("%s refused %s: %s", c.host, name, why), nil)
 }
 
 // parse is an answer and its "heos" object, nil when it hasn't one.
-func parse(line []byte) (reply, head *py.Object) {
+func parse(line []byte) (reply, head *jsonv.Object) {
 	reply = speakerutil.JSONObject(line)
-	return reply, py.AsObject(reply.Get("heos"))
+	return reply, jsonv.AsObject(reply.Get("heos"))
 }
 
 // quote encodes '&', '=' and '%' in an attribute's value (spec 3.1).
@@ -181,7 +183,7 @@ func messageFields(message string) map[string]string {
 	out := map[string]string{}
 	for _, part := range strings.Split(message, "&") {
 		if k, v, ok := strings.Cut(part, "="); ok {
-			out[py.Strip(k)] = py.Unquote(py.Strip(v))
+			out[textfmt.Strip(k)] = weburl.Unquote(textfmt.Strip(v))
 		}
 	}
 	return out

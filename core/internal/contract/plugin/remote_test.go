@@ -30,7 +30,7 @@ func TestTranslation_SearchOnTheTVSendsTheSearchOnStdinForAnLGTVOnly(t *testing.
 	remote := appQML(t, "RemoteWindow")
 	contains(t, remote, `readonly property bool searchesOnTv: svc.tv.backend === "lg"`,
 		"readonly property bool canSearchOnTv: searchesOnTv && ", "Qt.ShiftModifier) && win.canSearchOnTv")
-	contains(t, qmlFunction(t, remote, "searchOnTv"), "if (!canSearchOnTv) return",
+	contains(t, qmlFunction(t, remote, "searchOnTv"), "if (!canSearchOnTv || !svc.canControlTV) return",
 		`restartProc(ytTv, svc.beam(["youtube", "search", "--on-tv", "--stdin"]), q)`, "leaveTextBox()")
 	equal(t, "Shift+Enter and button calls", strings.Count(remote, "win.searchOnTv()"), 2)
 }
