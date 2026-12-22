@@ -751,7 +751,7 @@ jobs:
           go test -race -count=1 -v ./internal/ci -run '^(TestCIPlanClassification|TestCIWorkflow(SchedulingPolicy|RequiredGateVerdicts|PlanStepOnMergeCommit)|TestCIExternalWorkflowsWaitForReady|TestFrozenProtocolFixtureCorpus|TestFrozenOracleCorpusRejectsMissingChangedExtraAndLinkedFiles|TestFrozenProtocolOracleScheduled|TestSwiftStdinScannerSeesArguments|TestQMLStdinScannerSeesArrayArguments|TestPluginKeepsPastedValuesOffArgv|TestMacAppKeepsPastedValuesOffArgv|TestPluginStdinJobRefusesLineBreaksAndCleansUp)$'
 
       - name: Native package and link policy tests
-        if: strategy.job-index == 2
+        if: strategy.job-index == 1
         working-directory: core
         env:
           BEAM_NO_DISCOVERY: "1"

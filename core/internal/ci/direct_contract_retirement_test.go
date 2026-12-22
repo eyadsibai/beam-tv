@@ -115,7 +115,7 @@ func TestMacRetiredPythonUnitCoverage(t *testing.T) {
 		{"Native CI policy and protocol oracle tests", "1", []nativeSelection{
 			{"./internal/ci", "^(TestCIPlanClassification|TestCIWorkflow(SchedulingPolicy|RequiredGateVerdicts|PlanStepOnMergeCommit)|TestCIExternalWorkflowsWaitForReady|TestFrozenProtocolFixtureCorpus|TestFrozenOracleCorpusRejectsMissingChangedExtraAndLinkedFiles|TestFrozenProtocolOracleScheduled|TestSwiftStdinScannerSeesArguments|TestQMLStdinScannerSeesArrayArguments|TestPluginKeepsPastedValuesOffArgv|TestMacAppKeepsPastedValuesOffArgv|TestPluginStdinJobRefusesLineBreaksAndCleansUp)$", 13},
 		}},
-		{"Native package and link policy tests", "2", []nativeSelection{
+		{"Native package and link policy tests", "1", []nativeSelection{
 			{"./internal/ci", "^(TestAURPackagesNeedSamePrograms|TestAURDefaultInstallKeepsFFmpegAndOptionalExtractor|TestOtherPackagesDoNotWrapOptionalOrTestTools|TestAURPackagesReplaceEachOtherAndOldGitPackage|TestAURReleaseWorkflowLinesToFillIn|TestReleaseLayoutComesFromCheckedOutTag|TestAURUpgradeMessageExplainsPersistedMenuRows|TestAURPackagesShareInstallMessage)$", 8},
 			{"./internal/shared/youtube", "^TestLinkCases$", 1},
 		}},
