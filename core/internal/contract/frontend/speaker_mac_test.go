@@ -107,13 +107,13 @@ func TestMacCastKeepsSearchDuringSpeakerSwitch(t *testing.T) {
 // CLI default changes before the pipe or action is dispatched.
 func TestMacSpeakerToTVHandoffPinsTV(t *testing.T) {
 	store := read(t, "macos", "Sources", "Beam", "Store.swift")
-	for _, want := range []string{"boundTVID = tv.id", "func tvArgs(", "tvArgs(SpeakerOutput.statusArgs(selected))", `s.obj("tv").str("id") != boundTVID`} {
+	for _, want := range []string{"boundTVID = tv.id", "func tvArgs(", `tvArgs(SpeakerOutput.statusArgs(selected) + ["--target"])`, `s.obj("tv").str("id") != boundTVID`} {
 		if !strings.Contains(store, want) {
 			t.Errorf("Store.swift lacks %s", want)
 		}
 	}
 	remote := read(t, "macos", "Sources", "Beam", "RemoteSession.swift")
-	for _, want := range []string{`pipeArgs(["tv", "pipe"])`, `pipeArgs(["tv", "on"])`, `tvArgs(["tv", "youtube", "--stdin"])`, "mayWakeOnPipeOpen", `targetTVID = store?.boundTVID ?? ""`, `pinned(words, to: audioTarget?.id ?? targetTVID)`} {
+	for _, want := range []string{`pipeArgs(args)`, `pipeArgs(["tv", "on"])`, `tvArgs(["tv", "youtube", "--stdin"])`, "mayWakeOnPipeOpen", `targetTVID = store?.boundTVID ?? ""`, `pinned(words, to: pipeTVID)`, `pipeTVID = targetProtocol ? (store?.tvID ?? targetTVID) : targetTVID`} {
 		if !strings.Contains(remote, want) {
 			t.Errorf("RemoteSession.swift lacks %s", want)
 		}

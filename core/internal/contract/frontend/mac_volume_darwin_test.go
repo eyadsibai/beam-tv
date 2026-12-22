@@ -14,6 +14,7 @@ import (
 
 	"github.com/eyadsibai/beam-tv/core/internal/contract"
 	"github.com/eyadsibai/beam-tv/core/internal/sim/lg"
+	"github.com/eyadsibai/beam-tv/core/internal/sim/sonos"
 )
 
 // macos/test-shell.sh always runs this test on the hosted native Mac. Other
@@ -26,7 +27,12 @@ func TestMacPipeVolumeSimulator(t *testing.T) {
 	sim := contract.NewSim(t, func() (contract.Simulator, error) {
 		return lg.Start(lg.Options{Host: contract.Loopback(t, lg.Ports...)})
 	})
-	h.ConfigTOML(fmt.Sprintf("default = 'living'\n[tv.living]\nkind = 'lg'\nhost = %s\n", contract.TOMLString(sim.Host())))
+	speaker, err := sonos.Start(sonos.Options{Host: contract.Loopback(t, sonos.DefaultPort)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { speaker.Close() })
+	h.ConfigTOML(fmt.Sprintf("default = 'living'\n[tv.living]\nkind = 'lg'\nhost = %s\n[speaker.arc]\nkind = 'sonos'\nhost = %s\n", contract.TOMLString(sim.Host()), contract.TOMLString(speaker.Host())))
 	h.Beam("-t", "living", "vol").Want(0, "volume:  12 \n", "Accept the pairing prompt on the TV...\n")
 	// Hold an actual sampled status result, and the mute commands until the
 	// Swift test has observed the competing volume event. Every write then
@@ -36,7 +42,47 @@ func TestMacPipeVolumeSimulator(t *testing.T) {
   while [ ! -f "$1" ] && [ "$i" -lt 500 ]; do sleep 0.02; i=$((i+1)); done
   [ -f "$1" ]
 }
-if [ "$*" = 'status --json' ] && [ -f "$HOME/hold-status" ]; then
+case "$*" in
+  *'status --json --target')
+    if [ -f "$HOME/alternate-status" ]; then
+      rm "$HOME/alternate-status"
+      "$HOME/install/bin/beam" "$@" | sed -E 's/"endpoint": "[^"]+"/"endpoint": "receiver-b:3001"/; s/"volume": [0-9]+/"volume": 88/; s/"muted": true/"muted": false/'
+      exit $?
+    fi
+    if [ -f "$HOME/hold-reconcile" ]; then
+      rm "$HOME/hold-reconcile"
+      "$HOME/install/bin/beam" "$@" > "$HOME/reconcile-snapshot" || exit $?
+      touch "$HOME/reconcile-sampled"
+      wait_for "$HOME/release-reconcile" || exit 124
+      cat "$HOME/reconcile-snapshot"
+      exit $?
+    fi
+    if [ -f "$HOME/release-reconcile" ]; then touch "$HOME/reconcile-ran"; fi
+    ;;
+  '-t =living mute')
+    if [ -f "$HOME/fail-old-mute" ]; then
+      rm "$HOME/fail-old-mute"
+      touch "$HOME/old-mute-waiting"
+      wait_for "$HOME/release-old-mute" || exit 124
+      echo "old mute failed" >&2
+      exit 1
+    fi
+    ;;
+  '-t =living unmute')
+    if [ -f "$HOME/hold-selection-unmute" ]; then
+      rm "$HOME/hold-selection-unmute"
+      touch "$HOME/selection-unmute-waiting"
+      wait_for "$HOME/release-selection-unmute" || exit 124
+    fi
+    if [ -f "$HOME/watch-new-unmute" ]; then
+      rm "$HOME/watch-new-unmute"
+      "$HOME/install/bin/beam" "$@" || exit $?
+      touch "$HOME/new-unmute-done"
+      exit 0
+    fi
+    ;;
+esac
+if [ "$*" = 'status --json --target' ] && [ -f "$HOME/hold-status" ]; then
   rm "$HOME/hold-status"
   "$HOME/install/bin/beam" "$@" > "$HOME/status-snapshot" || exit $?
   touch "$HOME/status-sampled"
@@ -140,6 +186,41 @@ fi`)
 	await("RECONNECTED")
 	h.Until("the replacement volume subscription", func() bool { return lgSim.Subscribed("ssap://audio/getVolume") })
 	sim.Set(map[string]any{"volume": 51, "muted": true})
+	await("ALTERNATE_MENU")
+	h.File("alternate-status", "ready", 0o600)
+	h.File("alternate-menu-ready", "ready", 0o600)
+	await("ALTERNATE_MENU_SAMPLED")
+	sim.Set(map[string]any{"volume": 52})
+	await("ALTERNATE_MENU_REJECTED")
+	await("ALTERNATE_REMOTE")
+	h.File("alternate-status", "ready", 0o600)
+	h.File("alternate-remote-ready", "ready", 0o600)
+	await("ALTERNATE_REMOTE_SAMPLED")
+	sim.Set(map[string]any{"volume": 53})
+	await("ALTERNATE_REMOTE_REJECTED")
+	await("REBOUND")
+	h.Until("the re-bound volume subscription", func() bool { return lgSim.Subscribed("ssap://audio/getVolume") })
+	sim.Set(map[string]any{"volume": 54})
+	await("SELECTION_UNMUTE")
+	h.File("hold-selection-unmute", "hold", 0o600)
+	h.File("selection-ready", "ready", 0o600)
+	awaitFile("selection-unmute-waiting")
+	await("SELECTION_RESTORED")
+	h.File("release-selection-unmute", "release", 0o600)
+	await("OLD_MUTE")
+	h.File("fail-old-mute", "fail", 0o600)
+	h.File("watch-new-unmute", "watch", 0o600)
+	h.File("old-mute-ready", "ready", 0o600)
+	awaitFile("old-mute-waiting")
+	h.File("old-mute-held", "held", 0o600)
+	awaitFile("new-unmute-done")
+	h.File("release-old-mute", "release", 0o600)
+	await("RECONCILE")
+	h.File("hold-reconcile", "hold", 0o600)
+	h.File("reconcile-ready", "ready", 0o600)
+	awaitFile("reconcile-sampled")
+	await("RECONCILE_WRITTEN")
+	h.File("release-reconcile", "release", 0o600)
 	result := p.Wait()
 	if result.Code != 0 || !strings.Contains(result.Out, "PASS volume and mute from pipe") {
 		t.Fatalf("Mac volume pipe: exit %d\n%s\n%s", result.Code, result.Out, result.Err)

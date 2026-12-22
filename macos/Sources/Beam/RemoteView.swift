@@ -102,6 +102,7 @@ private struct TVRemoteView: View {
         }
         .onDisappear { session.stop(); store.watching -= 1 }
         .onChange(of: store.tvKind) { kind in session.tvKind = kind }
+        .onChange(of: store.audioSnapshotRevision) { _ in session.rebindAudio(to: store.tvAudioTarget) }
     }
 
     // MARK: sections
@@ -166,16 +167,22 @@ private struct TVRemoteView: View {
     /// An LG TV's YouTube app takes a search to show on the TV itself. A pasted link isn't
     /// searched for: Return plays it.
     private var canSearchOnTV: Bool {
-        store.tvKind == "lg" && !session.tvKeyboard && !typed.trimmingCharacters(in: .whitespaces).isEmpty
+        store.tvKind == "lg" && !session.typingNeedsFreshStart && !session.tvKeyboard && !typed.trimmingCharacters(in: .whitespaces).isEmpty
             && PastedLink.kind(typed) == .notLink
     }
 
     private var typeBox: some View {
-        HStack(spacing: 6) {
-            typeField
-            if canSearchOnTV {
-                Button { searchOnTV() } label: { Label("Search on TV", systemImage: "tv") }
-                    .help("Show the YouTube results on the TV, to pick with the arrows (Shift-Return)")
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                typeField
+                if canSearchOnTV {
+                    Button { searchOnTV() } label: { Label("Search on TV", systemImage: "tv") }
+                        .help("Show the YouTube results on the TV, to pick with the arrows (Shift-Return)")
+                }
+            }
+            if session.typingNeedsFreshStart {
+                Text("The TV changed. Check and clear its text field before starting fresh.").font(.caption)
+                Button("Start fresh") { typed = ""; session.resetText() }
             }
         }
     }
@@ -206,6 +213,7 @@ private struct TVRemoteView: View {
                 return true
             })
             .onSubmit {
+                guard !session.typingNeedsFreshStart else { return }
                 if canSearchOnTV && NSEvent.modifierFlags.contains(.shift) {
                     searchOnTV()
                     return

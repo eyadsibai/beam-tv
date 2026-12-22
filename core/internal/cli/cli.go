@@ -847,7 +847,7 @@ func (c *command) do(ctx context.Context, o op, rest []string, tv *config.Dict) 
 	case opStatus:
 		return c.status(ctx)
 	case opStatusJSON:
-		return c.statusJSON(ctx, tv)
+		return c.statusJSON(ctx, tv, slices.Contains(rest, "--target"))
 	case opToolStatus:
 		if _, ok := c.tvStatus(ctx, c.stdout, c.stderr); !ok {
 			return 1
@@ -883,7 +883,7 @@ func (c *command) do(ctx context.Context, o op, rest []string, tv *config.Dict) 
 	case opUnmute:
 		return c.mute(ctx, false)
 	case opPipe:
-		return c.pipe(ctx)
+		return c.pipe(ctx, rest)
 	case opRemote:
 		return c.remote(ctx)
 	case opApp:

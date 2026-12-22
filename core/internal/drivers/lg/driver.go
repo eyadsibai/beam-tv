@@ -594,7 +594,20 @@ func (s *session) Shot(ctx context.Context) (*image.Shot, error) {
 
 // Pipe is beam pipe on this connection (pipe.go): the bar's live connection.
 func (s *session) Pipe(ctx context.Context, in io.Reader, out io.Writer) error {
-	return typed(runPipe(ctx, s.tv, in, out))
+	return typed(runPipe(ctx, s.tv, in, out, false))
+}
+
+func (s *session) ConnectedEndpoint() string {
+	if s.tv.ws != nil {
+		if addr := s.tv.ws.RemoteAddr(); addr != nil {
+			return addr.String()
+		}
+	}
+	return ""
+}
+
+func (s *session) PipeWithWakeOnOpen(ctx context.Context, in io.Reader, out io.Writer) error {
+	return typed(runPipe(ctx, s.tv, in, out, true))
 }
 
 // Remote is beam remote on this connection (remote.go): the remote in a terminal.

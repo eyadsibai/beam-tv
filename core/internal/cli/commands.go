@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -180,6 +181,9 @@ func (c *command) tvStatusResult(ctx context.Context, out, stderr io.Writer) (de
 	}
 	defer s.Close()
 	st, err := s.Status(ctx)
+	if endpoint, ok := s.(device.EndpointReporter); ok && err == nil {
+		st.Endpoint = endpoint.ConnectedEndpoint()
+	}
 	io.WriteString(out, statusLines(st, c.voice()))
 	if err != nil {
 		// A TV that said its power and isn't on (Samsung's standby, cectv) has said so in
@@ -420,9 +424,19 @@ func (c *command) mute(ctx context.Context, on bool) int {
 // to be off first ({"power": "off"}), before connecting gives up on it. It exits 0 when
 // stdin ends and 1 when the TV goes away, and ends by the signal on Ctrl-C, a SIGTERM (as the bar
 // and the Mac app stop it) or a SIGHUP, with its line in the log.
-func (c *command) pipe(ctx context.Context) int {
+func (c *command) pipe(ctx context.Context, args []string) int {
+	withTarget := slices.Contains(args, "--target")
+	wakeOnOpen := withTarget && c.kind == "lg" && slices.Contains(args, "--wake-on-open")
 	if k, ok := c.drv.(device.Knocker); ok && k.Off(ctx) {
 		fmt.Fprintln(c.stdout, `{"power": "off"}`)
+		if wakeOnOpen {
+			wakeOnOpen = false // the connection below must not wake it again.
+			if w, ok := c.drv.(device.Waker); ok {
+				if _, err := w.Wake(ctx); err != nil {
+					c.report(c.stderr, "wake", err, true)
+				}
+			}
+		}
 	}
 	s, code := c.connect(ctx, c.stderr)
 	if code != 0 {
@@ -431,8 +445,13 @@ func (c *command) pipe(ctx context.Context) int {
 	defer s.Close()
 	ctx, catching := untilSignal(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer catching.stop()
+	if endpoint, ok := s.(device.EndpointReporter); withTarget && ok {
+		fmt.Fprintln(c.stdout, py.Dumps(py.NewObject().Set("target", py.NewObject().Set("id", c.tv).Set("endpoint", endpoint.ConnectedEndpoint())), false))
+	}
 	var err error
-	if p, ok := s.(device.Piper); ok {
+	if p, ok := s.(device.OpenWakePiper); wakeOnOpen && ok {
+		err = p.PipeWithWakeOnOpen(ctx, os.Stdin, c.stdout)
+	} else if p, ok := s.(device.Piper); ok {
 		err = p.Pipe(ctx, os.Stdin, c.stdout)
 	} else if p, ok := s.(device.PowerPoller); ok { // beam's own pipe (pipe.go)
 		err = c.sessionPipe(ctx, s, p, os.Stdin, c.stdout)

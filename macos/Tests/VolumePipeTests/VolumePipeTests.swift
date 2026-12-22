@@ -127,6 +127,72 @@ struct VolumePipeTests {
         try check(await eventually(10) { session.connected }, "replacement pipe did not connect")
         marker("RECONNECTED")
         try check(await eventually(3) { remote.volume == 51 && menu.volume == 51 && remote.muted && menu.muted }, "replacement pipe missed new volume")
+
+        // A status snapshot can confirm a different effective endpoint without
+        // changing the saved record. The actual A pipe must not update B.
+        marker("ALTERNATE_MENU")
+        try check(await eventually(5) { exists(home, "alternate-menu-ready") }, "alternate menu fixture")
+        menu.refresh()
+        try check(await eventually(5) { !menu.refreshing && menu.tvAudioTarget?.endpoint == "receiver-b:3001" }, "alternate endpoint sampled")
+        try check(menu.tvID == remote.tvID && menu.tvs == remote.tvs, "effective endpoint changed the inventory")
+        marker("ALTERNATE_MENU_SAMPLED")
+        try check(await eventually(3) { remote.volume == 52 }, "actual A event")
+        try check(menu.volume == 88 && !menu.muted, "A overwrote B's audio")
+        marker("ALTERNATE_MENU_REJECTED")
+        menu.refresh()
+        try check(await eventually(5) { !menu.refreshing && menu.tvAudioTarget == remote.tvAudioTarget }, "menu restored to A")
+
+        marker("ALTERNATE_REMOTE")
+        try check(await eventually(5) { exists(home, "alternate-remote-ready") }, "alternate remote fixture")
+        remote.refresh()
+        try check(await eventually(5) { !remote.refreshing && remote.tvAudioTarget?.endpoint == "receiver-b:3001" }, "remote sampled B")
+        marker("ALTERNATE_REMOTE_SAMPLED")
+        try check(await eventually(3) { menu.volume == 53 }, "old A pipe still reports A")
+        try check(remote.volume == 88 && !remote.muted, "old A overwrote remote B")
+        marker("ALTERNATE_REMOTE_REJECTED")
+        // The model used by SwiftUI's status-snapshot change handler must
+        // replace the pipe. In this one-loopback fixture it reconnects to A.
+        session.tvKeyboard = true
+        session.rebindAudio(to: remote.tvAudioTarget)
+        try check(session.typingNeedsFreshStart, "rebind forgot an active TV text field")
+        session.resetText()
+        try check(!session.typingNeedsFreshStart, "start fresh did not clear the typing hold")
+        try check(await eventually(10) { session.connected && !remote.refreshing && remote.tvAudioTarget == menu.tvAudioTarget }, "pipe rebound and verified its actual receiver")
+        marker("REBOUND")
+        try check(await eventually(3) { remote.volume == 54 && menu.volume == 54 && menu.muted }, "rebound pipe missed the new event")
+
+        marker("SELECTION_UNMUTE")
+        try check(await eventually(5) { exists(home, "selection-ready") }, "selection command fixture")
+        menu.toggleMute()
+        try check(await eventually(5) { exists(home, "selection-unmute-waiting") }, "pending old unmute")
+        menu.selectDevice("speaker:arc")
+        try check(await eventually(5) { menu.speakerMode && !menu.refreshing && menu.volume == 25 && !menu.muted }, "standalone speaker status")
+        menu.selectDevice("tv:living")
+        try check(await eventually(5) { !menu.speakerMode && !menu.refreshing && menu.volume == 54 && menu.muted }, "returning to TV inherited an old hold")
+        try check(!menu.tvMuteInFlight, "old mute token survived speaker selection")
+        marker("SELECTION_RESTORED")
+        try check(await eventually(6) { !menu.muted && !remote.muted && !menu.refreshing }, "old command reconciled current TV status")
+
+        marker("OLD_MUTE")
+        try check(await eventually(5) { exists(home, "old-mute-ready") }, "old failure fixture")
+        menu.toggleMute()
+        try check(await eventually(5) { exists(home, "old-mute-held") }, "old mute held")
+        menu.toggleMute()
+        try check(await eventually(6) { !menu.tvMuteInFlight && !menu.refreshing }, "both mute commands settled")
+        try check(!menu.muted && menu.actionError.shown().isEmpty, "older mute error overwrote the newer action")
+
+        marker("RECONCILE")
+        try check(await eventually(5) { exists(home, "reconcile-ready") }, "reconcile fixture")
+        remote.refresh()
+        try check(await eventually(5) { exists(home, "reconcile-sampled") }, "earlier status sampled")
+        remote.setVolume(62)
+        try check(await eventually(6) { menu.volume == 62 && !remote.volumeChangePending && remote.refreshing }, "volume command completed during earlier status")
+        marker("RECONCILE_WRITTEN")
+        try check(await eventually(6) { exists(home, "reconcile-ran") && !remote.refreshing && remote.volume == 62 }, "completion refresh was dropped")
+    }
+
+    static func exists(_ home: String, _ file: String) -> Bool {
+        FileManager.default.fileExists(atPath: home + "/" + file)
     }
 
     static func failure(_ message: String) -> NSError {

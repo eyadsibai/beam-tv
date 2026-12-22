@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/eyadsibai/beam-tv/core/internal/device"
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/apps"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
@@ -23,11 +24,12 @@ import (
 // the speaker, the wireless screen, the sleep timers, and what's set up. The TV, the
 // speaker, the screen and the timers are asked at once; an unreachable TV or speaker is
 // reported, not fatal.
-func (c *command) statusJSON(ctx context.Context, tv *config.Dict) int {
+func (c *command) statusJSON(ctx context.Context, tv *config.Dict, withTarget bool) int {
 	var (
 		wg          sync.WaitGroup
 		lines       strings.Builder
 		reachable   bool
+		tvStatus    device.Status
 		screen, slp any
 	)
 	snames, sall := config.Speakers(c.settings)
@@ -40,7 +42,7 @@ func (c *command) statusJSON(ctx context.Context, tv *config.Dict) int {
 		wg.Add(2)
 		go func() {
 			defer wg.Done()
-			_, reachable = c.tvStatus(ctx, &lines, io.Discard)
+			tvStatus, reachable = c.tvStatus(ctx, &lines, io.Discard)
 		}()
 		go func() {
 			defer wg.Done()
@@ -86,6 +88,13 @@ func (c *command) statusJSON(ctx context.Context, tv *config.Dict) int {
 		Set("volume", num(level)).Set("muted", strings.Contains(tvvol, "muted")).
 		Set("sleep_at", sleepOf(c.tv, "sleep_at")).Set("sleep_in", sleepOf(c.tv, "sleep_in")).
 		Set("playing", playing)
+	if withTarget {
+		var endpoint any
+		if reachable && tvStatus.Endpoint != "" {
+			endpoint = tvStatus.Endpoint
+		}
+		t.Set("endpoint", endpoint)
+	}
 	speakerID := ""
 	if c.spk != nil {
 		speakerID = c.spk.Value("name")

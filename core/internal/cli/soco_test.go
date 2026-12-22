@@ -287,7 +287,7 @@ func TestStatusAsksTheSpeakerWithTheTV(t *testing.T) {
 		want := "volume 25"
 		if json {
 			want = `"playback": "PAUSED_PLAYBACK"`
-			c.statusJSON(context.Background(), nil)
+			c.statusJSON(context.Background(), nil, false)
 		} else {
 			c.status(context.Background())
 		}
