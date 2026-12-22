@@ -12,7 +12,7 @@ import (
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
 	"github.com/eyadsibai/beam-tv/core/internal/dlna"
-	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/textfmt"
 )
 
 func init() { device.Register("dlna", New) }
@@ -83,12 +83,12 @@ func (s *session) Status(ctx context.Context) (device.Status, error) {
 
 // level is the volume the dlna tool printed: its digits, or "?" when the TV didn't say.
 func level(text string) device.Volume {
-	if text == "?" || !py.IsDigits(text) {
+	if text == "?" || !textfmt.IsDigits(text) {
 		return device.Volume{}
 	}
 	n := 0
 	for _, r := range text {
-		n = min(n*10+py.DigitValue(r), 1<<30)
+		n = min(n*10+textfmt.DigitValue(r), 1<<30)
 	}
 	return device.Volume{Level: n, Known: true}
 }

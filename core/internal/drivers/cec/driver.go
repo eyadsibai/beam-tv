@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
-	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/textfmt"
 )
 
 func init() { device.Register("cec", New) }
@@ -55,7 +55,7 @@ func (d *Driver) adapter() (string, error) {
 		a = "auto"
 	}
 	if !adapterRE.MatchString(a) {
-		return "", device.Errorf(device.ErrCantDo, py.Repr(a)+" isn't an adapter cec-client knows; see: beam adapters")
+		return "", device.Errorf(device.ErrCantDo, textfmt.Repr(a)+" isn't an adapter cec-client knows; see: beam adapters")
 	}
 	return a, nil
 }
@@ -77,7 +77,7 @@ func (d *Driver) tvAddress() (int, error) {
 // pyIntBase0 is Python's int(s, 0): white space around, a sign, a 0x, 0o or 0b prefix (or
 // none: decimal, without leading zeros), _ between digits.
 func pyIntBase0(s string) (int, bool) {
-	t := py.Strip(s)
+	t := textfmt.Strip(s)
 	neg := false
 	if t != "" && (t[0] == '+' || t[0] == '-') {
 		neg, t = t[0] == '-', t[1:]
@@ -108,7 +108,7 @@ func pyIntBase0(s string) (int, bool) {
 		v := -1
 		switch {
 		case base == 10:
-			v = py.DigitValue(r)
+			v = textfmt.DigitValue(r)
 		case r >= '0' && r <= '9':
 			v = int(r - '0')
 		case r >= 'a' && r <= 'f':
