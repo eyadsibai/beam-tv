@@ -51,3 +51,45 @@ func (s *session) policyKey(ctx context.Context, code string, hold bool, send fu
 		return send()
 	})
 }
+
+// Check again only after the channel opens and the key has been paced. A
+// pairing delay or the key gap can cross a quiet-hour boundary. A TV repeats
+// a held key itself, so an unbounded increase/toggle cannot be authorized
+// for any output with quiet hours even when the window is not active yet.
+func (s *session) checkAudioKey(ctx context.Context, cmd, code string) error {
+	if code != "KEY_VOLUP" && code != "KEY_MUTE" {
+		return nil
+	}
+	host, err := s.d.address()
+	if err != nil {
+		return err
+	}
+	target := s.audioTarget(host)
+	if cmd == "Press" {
+		if err := s.checkHeldAudioKey(ctx, code); err != nil {
+			return err
+		}
+	}
+	if code == "KEY_MUTE" {
+		return target.CheckUnmuteRetry(ctx, s.policyVolume)
+	}
+	return target.CheckVolumeRetry(ctx, device.VolumeChange{Step: 1})
+}
+
+func (s *session) checkHeldAudioKey(ctx context.Context, code string) error {
+	if code != "KEY_VOLUP" && code != "KEY_MUTE" {
+		return nil
+	}
+	host, err := s.d.address()
+	if err != nil {
+		return err
+	}
+	limited, err := s.audioTarget(host).HasQuietHours(ctx)
+	if err != nil {
+		return err
+	}
+	if limited {
+		return device.Wrap(device.ErrCantDo, "volume limit: can't safely hold this key with quiet hours configured", device.ErrVolumePolicy)
+	}
+	return nil
+}

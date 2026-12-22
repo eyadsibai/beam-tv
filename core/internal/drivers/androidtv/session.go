@@ -226,6 +226,10 @@ func (s *session) setLevel(ctx context.Context, to int, limited bool) (int, erro
 		return 0, device.Errorf(device.ErrCantDo, "the TV didn't say its volume, so it can't be set to a number; use vol up / down")
 	}
 	want := max(0, min(to, v.Max))
+	hasQuietHours, err := s.AudioDestination().HasQuietHours(ctx)
+	if err != nil {
+		return 0, err
+	}
 	for range rounds {
 		level := s.r.State().Volume.Level
 		if level == want || limited && level < want {
@@ -236,6 +240,11 @@ func (s *session) setLevel(ctx context.Context, to int, limited bool) (int, erro
 			k, n = remotev2.KeyVolumeDown, -n
 		}
 		for range n {
+			if hasQuietHours && k == remotev2.KeyVolumeUp {
+				if err := s.AudioDestination().CheckVolumeRetry(ctx, device.VolumeChange{Step: 1}); err != nil {
+					return 0, err
+				}
+			}
 			if err := s.send(k); err != nil {
 				return 0, err
 			}
@@ -251,15 +260,30 @@ func (s *session) setLevel(ctx context.Context, to int, limited bool) (int, erro
 
 // Mute presses VOLUME_MUTE, which toggles: unless the TV said it's that way already.
 func (s *session) Mute(ctx context.Context, on bool) error {
-	return s.AudioDestination().MuteVolume(ctx, on, s.Volume, func(cap int, active bool) error {
-		return s.mute(ctx, on, cap, active)
+	return s.withMuteSession(ctx, func(ctx context.Context, current *session, hasQuietHours bool) error {
+		return current.AudioDestination().MuteVolume(ctx, on, current.Volume, func(cap int, active bool) error {
+			return current.mute(ctx, on, cap, active, hasQuietHours)
+		})
 	})
 }
 
-func (s *session) mute(ctx context.Context, on bool, cap int, active bool) error {
+func (s *session) mute(ctx context.Context, on bool, cap int, active, hasQuietHours bool) error {
 	v := s.volume(ctx)
 	if v != nil && v.Muted == on {
 		return nil
+	}
+	if hasQuietHours {
+		// Recheck after waiting for the fresh session's report. A quiet
+		// window may start while that read is blocked. An unknown toggle
+		// can unmute even when the caller requested mute.
+		return s.AudioDestination().MuteVolume(ctx, on && v != nil, func(context.Context) (device.Volume, error) {
+			if v == nil {
+				return device.Volume{}, nil
+			}
+			return device.Volume{Level: v.Level, Known: true, Muted: v.Muted}, nil
+		}, func(_ int, active bool) error {
+			return s.toggleMute(ctx, on, active)
+		})
 	}
 	if active && (v == nil || !on && v.Level > cap) {
 		return device.Wrap(device.ErrCantDo, fmt.Sprintf("volume limit is %d right now; can't safely toggle mute", cap), device.ErrVolumePolicy)

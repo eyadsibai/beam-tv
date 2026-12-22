@@ -6,8 +6,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"sync"
@@ -17,6 +19,7 @@ import (
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
 	"github.com/eyadsibai/beam-tv/core/internal/drivers/speakerutil"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 )
 
 // server is a HEOS CLI that answers each command with replies[name], as it is; a command
@@ -410,5 +413,70 @@ func TestStatus(t *testing.T) {
 		if st, err := open(t, "127.0.0.1", s.port, "pid", "5").Status(ctx); err != nil || st.Playback != want || st.Volume.Muted {
 			t.Errorf("%s: %+v, %v", state, st, err)
 		}
+	}
+}
+
+func TestVolumePolicyHEOSWaitUsesOperationDeadline(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(dir, "config"))
+	t.Setenv("XDG_STATE_HOME", filepath.Join(dir, "state"))
+	t.Setenv("BEAM_NO_DISCOVERY", "1")
+	if err := os.MkdirAll(config.ConfigDir(), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(config.ConfigFile(), []byte(`[speaker.den]
+kind="heos"
+host="127.0.0.1"
+[volume_limits]
+timezone="UTC"
+[volume_limits.speaker.den]
+quiet_hours=[{from="00:00",to="12:00",max=25},{from="12:00",to="00:00",max=25}]
+`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	server := serve(t, nil)
+	sp := open(t, "127.0.0.1", server.port, "pid", "1")
+	patient(t, 100*time.Millisecond)
+	unlock, err := config.LockState(context.Background(), "volume-policy.lock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unlock()
+	for _, op := range []func(context.Context) error{func(ctx context.Context) error { return sp.SetVolume(ctx, device.VolumeChange{To: 20}) }, func(ctx context.Context) error { return sp.Mute(ctx, true) }} {
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan error, 1)
+		go func() { done <- op(ctx) }()
+		select {
+		case err := <-done:
+			if !errors.Is(err, context.DeadlineExceeded) {
+				t.Errorf("want HEOS operation timeout: %v", err)
+			}
+		case <-time.After(time.Second):
+			cancel()
+			<-done
+			t.Error("HEOS policy wait outlived operation timeout")
+		}
+		cancel()
+	}
+	if len(server.said()) != 0 {
+		t.Fatalf("expired command sent %v", server.said())
+	}
+}
+
+type countingWriteConn struct {
+	net.Conn
+	writes int
+}
+
+func (c *countingWriteConn) Write([]byte) (int, error) { c.writes++; return 0, io.ErrClosedPipe }
+func TestVolumePolicyHEOSDoesNotWriteAfterCancellation(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	nc := &countingWriteConn{}
+	c := &conn{ctx: ctx, net: nc, host: "127.0.0.1"}
+	_, _, err := c.command("player/set_mute", "pid", "1", "state", "on")
+	if nc.writes != 0 || !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled operation wrote %d times, err %v", nc.writes, err)
 	}
 }

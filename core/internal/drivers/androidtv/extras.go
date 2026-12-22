@@ -184,7 +184,7 @@ func (d *Driver) OpenApp(ctx context.Context, words []string) error {
 	return d.OpenAppPrepared(ctx, words, nil)
 }
 
-func (d *Driver) OpenAppPrepared(ctx context.Context, words []string, prepare func(context.Context, device.Session, device.App) error) error {
+func (d *Driver) OpenAppPrepared(ctx context.Context, words []string, prepare func(context.Context, device.Session, device.App, func(context.Context) error) error) error {
 	a, err := d.findApp(words)
 	if err != nil {
 		if !d.adb() {
@@ -203,9 +203,9 @@ func (d *Driver) OpenAppPrepared(ctx context.Context, words []string, prepare fu
 			return err
 		}
 		if prepare != nil {
-			if err := prepare(ctx, nil, device.App{ID: pkg}); err != nil {
-				return err
-			}
+			return prepare(ctx, nil, device.App{ID: pkg}, func(ctx context.Context) error {
+				return t.launch(ctx, pkg)
+			})
 		}
 		return t.launch(ctx, pkg)
 	}
@@ -225,9 +225,9 @@ func (d *Driver) OpenAppPrepared(ctx context.Context, words []string, prepare fu
 	}
 	defer s.Close()
 	if prepare != nil {
-		if err := prepare(ctx, s, a); err != nil {
-			return err
-		}
+		return prepare(ctx, s, a, func(ctx context.Context) error {
+			return s.launch(ctx, a.ID, a.Name, fallback)
+		})
 	}
 	return s.launch(ctx, a.ID, a.Name, fallback)
 }

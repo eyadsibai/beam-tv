@@ -123,3 +123,35 @@ quiet_hours=[{from="00:00",to="12:00",max=20},{from="12:00",to="00:00",max=20}]
 		t.Fatal("transport no longer goes to coordinator")
 	}
 }
+
+func TestVolumeLimitsHostOnlySonos(t *testing.T) {
+	t.Parallel()
+	h, member, _ := groupedSonos(t)
+	fixture := &home{Home: h, t: t, sonos: member}
+	fixture.installSoco(socoSays{Do: "ran"})
+	h.ConfigTOML(`[speaker.member]
+host="127.0.0.1"
+[volume_limits]
+timezone="UTC"
+[volume_limits.speaker.member]
+quiet_hours=[{from="00:00",to="12:00",max=20},{from="12:00",to="00:00",max=20}]
+`)
+	h.Beam("-s", "member", "sonos", "group_volume", "80").Want(1, "", "beam: volume limits are configured for Sonos; can't safely delegate this command to soco-cli\n")
+	h.Beam("-s", "member", "sonos", "volume", "30").Want(1, "", "sonos: volume limit is 20 right now\n")
+	if got := member.State().Volume; got != 25 {
+		t.Fatalf("host-only speaker changed to %d", got)
+	}
+}
+
+func TestVolumeLimitsAppRefusesRoundedSpeakerStartup(t *testing.T) {
+	h := newHome(t)
+	h.configured("study", h.speakerLines(), speakerCaps, `
+[volume_limits.tv.living]
+app_startup={netflix=20}
+`)
+	set(t, h.mc, to{"zones": to{"main": to{"min": 0, "max": 6, "step": 1, "volume": 0, "mute": false}}})
+	h.Beam("app", "netflix").WantMatch(1, "^$", ".*can't set app startup volume to 20.*\n")
+	if app := tvState(h).App; app == "netflix" {
+		t.Fatal("launched at rounded speaker level")
+	}
+}

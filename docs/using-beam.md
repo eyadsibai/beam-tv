@@ -133,7 +133,7 @@ On Samsung models that provide an app inventory in Developer Mode, add `sdb = tr
 
 ### Volume limits and app startup levels
 
-Set optional [quiet-hour rules](configuration.md#volume-limits) for each TV or speaker in `config.toml`. Beam refuses unsafe increases and unmute with a message naming the cap. A scene, remote button or other Beam client obeys the same rules. Configure an app's startup level to set its volume before opening it. If the startup level is refused, the app does not launch.
+Set optional [quiet-hour rules](configuration.md#volume-limits) for each TV or speaker in `config.toml`. Beam refuses unsafe increases and unmute with a message naming the cap. A scene, remote button or other Beam client obeys the same rules. Configure an app's startup level to set its volume before opening it. If the startup level cannot be set and confirmed exactly, the app does not launch. A Samsung held volume-up or mute key is refused on an output with quiet hours configured. See the [device-specific limits](configuration.md#volume-limits).
 
 ### Scenes
 

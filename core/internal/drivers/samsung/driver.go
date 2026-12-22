@@ -313,6 +313,9 @@ func (d *Driver) HoldKey(ctx context.Context, key device.Key, duration time.Dura
 }
 
 func (s *session) holdKey(ctx context.Context, code string, duration time.Duration) error {
+	if err := s.checkHeldAudioKey(ctx, code); err != nil {
+		return err
+	}
 	c, err := s.sendKey(ctx, "Press", code)
 	if err != nil {
 		return s.keyErr(err)

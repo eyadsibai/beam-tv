@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"os"
 	"strings"
 	"time"
 
@@ -88,6 +89,9 @@ func hostMatch(ctx context.Context, a, b string) (matched, known bool) {
 // kinds and explicit zones/player IDs name different physical outputs.
 func (target AudioTarget) matches(ctx context.Context, record *config.Dict) (matched, known bool) {
 	kind := record.Value("kind")
+	if target.Output == "speaker" && kind == "" {
+		kind = "sonos"
+	}
 	if target.Output == "speaker" && target.Kind != kind {
 		return false, true
 	}
@@ -95,7 +99,7 @@ func (target AudioTarget) matches(ctx context.Context, record *config.Dict) (mat
 		configured := record.Value("host")
 		// auto can designate the same adapter as an explicit path. Keep
 		// the more restrictive rule where its physical identity is unknown.
-		return target.Kind == kind && (target.Host == configured || target.Host == "auto" || configured == "auto" || configured == ""), true
+		return target.Kind == kind && sameCECAdapter(target.Host, configured), true
 	}
 	switch target.Kind {
 	case "musiccast":
@@ -118,6 +122,42 @@ func (target AudioTarget) matches(ctx context.Context, record *config.Dict) (mat
 		return true, true
 	}
 	return hostMatch(ctx, target.Host, record.Value("host"))
+}
+
+func sameCECAdapter(a, b string) bool {
+	if a == b || a == "auto" || b == "auto" || a == "" || b == "" {
+		return true
+	}
+	// Two explicit adapter paths may be aliases to the same device node.
+	aInfo, aErr := os.Stat(a)
+	bInfo, bErr := os.Stat(b)
+	return aErr == nil && bErr == nil && os.SameFile(aInfo, bInfo)
+}
+
+// HasQuietHours identifies any rule that can govern this physical output,
+// including a rule whose window has not yet started. Unknown aliases are
+// treated conservatively, as in cap.
+func (target AudioTarget) HasQuietHours(ctx context.Context) (bool, error) {
+	settings, err := config.Settings()
+	if err != nil {
+		return false, err
+	}
+	limits := settings.VolumeLimits()
+	if limits == nil {
+		return false, nil
+	}
+	resolveCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	for name, record := range target.records(settings) {
+		if !limits.HasQuietHours(target.Output, name) {
+			continue
+		}
+		matched, known := target.matches(resolveCtx, record)
+		if matched || !known {
+			return true, ctx.Err()
+		}
+	}
+	return false, ctx.Err()
 }
 
 func (target AudioTarget) cap(ctx context.Context, settings *config.Dict, now time.Time) (int, bool) {
@@ -146,21 +186,34 @@ func (target AudioTarget) guarded(ctx context.Context, mutate func(cap int, acti
 	if settings.VolumeLimits() == nil {
 		return mutate(0, false)
 	}
+	return WithVolumePolicy(ctx, func(ctx context.Context) error {
+		// Read again under the lock; rules may have changed while waiting.
+		cap, active, err := target.currentCap(ctx)
+		if err != nil {
+			return err
+		}
+		return mutate(cap, active)
+	})
+}
+
+type volumePolicyLockKey struct{}
+
+// WithVolumePolicy holds the same audio lock across a multi-stage operation
+// such as setting a startup volume and launching its app. The callback passes
+// its context to nested guarded writes so they do not take the lock twice.
+func WithVolumePolicy(ctx context.Context, run func(context.Context) error) error {
 	if err := ctx.Err(); err != nil {
 		return err
+	}
+	if ctx.Value(volumePolicyLockKey{}) != nil {
+		return run(ctx)
 	}
 	unlock, err := config.LockState(ctx, volumePolicyLock)
 	if err != nil {
 		return err
 	}
 	defer unlock()
-	// Read again under the lock; the user's rules may have changed while
-	// this operation was waiting. Compute time at the point of mutation.
-	cap, active, err := target.currentCap(ctx)
-	if err != nil {
-		return err
-	}
-	return mutate(cap, active)
+	return run(context.WithValue(ctx, volumePolicyLockKey{}, true))
 }
 
 func (target AudioTarget) currentCap(ctx context.Context) (int, bool, error) {
@@ -224,6 +277,16 @@ func (target AudioTarget) ChangeVolume(ctx context.Context, change VolumeChange,
 		if err != nil {
 			return err
 		}
+		cap, active, err = target.currentCap(ctx)
+		if err != nil {
+			return err
+		}
+		if !active {
+			return send(change, cap, active)
+		}
+		if change.Step == 0 && to > cap {
+			return capRefusal(cap)
+		}
 		if points == 0 {
 			if change.Step != 0 || to > level {
 				return volumePolicyError(fmt.Sprintf("volume limit is %d right now; this output has no safely bounded volume increase", cap))
@@ -249,7 +312,11 @@ func (target AudioTarget) MuteVolume(ctx context.Context, on bool, read volumeRe
 		if err != nil {
 			return err
 		}
-		if level > cap {
+		cap, active, err = target.currentCap(ctx)
+		if err != nil {
+			return err
+		}
+		if active && level > cap {
 			return capRefusal(cap)
 		}
 		return send(cap, active)
@@ -281,7 +348,11 @@ func (target AudioTarget) CheckUnmuteRetry(ctx context.Context, read volumeReade
 	if err != nil {
 		return err
 	}
-	if level > cap {
+	cap, active, err = target.currentCap(ctx)
+	if err != nil {
+		return err
+	}
+	if active && level > cap {
 		return capRefusal(cap)
 	}
 	return nil
@@ -298,6 +369,13 @@ func (target AudioTarget) ToggleMute(ctx context.Context, read func(context.Cont
 		vol, muteKnown, err := read(ctx)
 		if ctx.Err() != nil {
 			return ctx.Err()
+		}
+		cap, active, capErr := target.currentCap(ctx)
+		if capErr != nil {
+			return capErr
+		}
+		if !active {
+			return send(false, false)
 		}
 		if err == nil && muteKnown && !vol.Muted {
 			return send(true, true)

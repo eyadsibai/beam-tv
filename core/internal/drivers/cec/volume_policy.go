@@ -31,8 +31,22 @@ func (s *session) policyPress(ctx context.Context, name string) error {
 		if code == 0x42 {
 			step = -1
 		}
-		return target.ChangeVolume(ctx, device.VolumeChange{Step: step}, 0, s.Volume, func(device.VolumeChange, int, bool) error { return send() })
+		read := s.Volume
+		if _, named := audioKeys[keyName(name)]; !named {
+			read = unknownTVVolume
+		}
+		return target.ChangeVolume(ctx, device.VolumeChange{Step: step}, 0, read, func(device.VolumeChange, int, bool) error {
+			if err := target.CheckVolumeRetry(ctx, device.VolumeChange{Step: step}); err != nil {
+				return err
+			}
+			return send()
+		})
 	case 0x43:
+		if _, named := audioKeys[keyName(name)]; !named {
+			// A raw code is sent to the TV, not the AVR. CEC cannot
+			// establish the TV's own volume or the toggle direction.
+			return target.MuteVolume(ctx, false, unknownTVVolume, func(_ int, _ bool) error { return send() })
+		}
 		return target.ToggleMute(ctx, func(ctx context.Context) (device.Volume, bool, error) {
 			v, err := s.Volume(ctx)
 			return v, err == nil && v.Known, err
@@ -40,11 +54,18 @@ func (s *session) policyPress(ctx context.Context, name string) error {
 			if explicit {
 				return s.mute(ctx, on)
 			}
+			if err := target.CheckUnmuteRetry(ctx, s.Volume); err != nil {
+				return err
+			}
 			return send()
 		})
 	case 0x65, 0x66:
-		return target.MuteVolume(ctx, code == 0x65, s.Volume, func(_ int, _ bool) error { return send() })
+		return target.MuteVolume(ctx, code == 0x65, unknownTVVolume, func(_ int, _ bool) error { return send() })
 	default:
 		return send()
 	}
+}
+
+func unknownTVVolume(context.Context) (device.Volume, error) {
+	return device.Volume{}, nil
 }

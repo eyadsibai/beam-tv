@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"os"
@@ -1374,5 +1375,91 @@ func TestInfoIsALongPressOfOK(t *testing.T) {
 	eventually(t, "KEYCODE_INFO", func() bool { return len(sim.State().Keys) > before })
 	if k := sim.State().Keys[before:]; len(k) != 1 || k[0].Code != codes(t, "INFO")[0] || k[0].Direction != int(remotev2.Short) {
 		t.Errorf("KEYCODE_INFO: the TV got %+v", k)
+	}
+}
+
+func TestVolumePolicyMuteDoesNotTrustAnOldSession(t *testing.T) {
+	sim, d := aTV(t, nil)
+	if err := os.MkdirAll(config.ConfigDir(), 0700); err != nil {
+		t.Fatal(err)
+	}
+	settings := fmt.Sprintf(`[tv.living]
+kind="androidtv"
+host=%q
+[volume_limits]
+timezone="UTC"
+[volume_limits.tv.living]
+quiet_hours=[{from="00:00",to="12:00",max=20},{from="12:00",to="00:00",max=20}]
+`, sim.Host())
+	if err := os.WriteFile(config.ConfigFile(), []byte(settings), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, raw := range []bool{false, true} {
+		set(t, sim, map[string]any{"clear": true, "volume": 25, "muted": false})
+		s := open(t, d)
+		v, err := s.Volume(bg)
+		if err != nil || !v.Known || v.Muted {
+			t.Fatalf("initial volume: %+v %v", v, err)
+		}
+		// The old session retains its report while the TV changes its mute
+		// state and stops reporting volume. A toggle would now unmute it.
+		set(t, sim, map[string]any{"volume": nil, "muted": true})
+		if raw {
+			err = s.Key(bg, "MUTE")
+		} else {
+			err = s.Mute(bg, true)
+		}
+		s.Close()
+		if !errors.Is(err, device.ErrVolumePolicy) || !sim.State().Muted || len(pressed(sim)) != 0 {
+			t.Errorf("raw=%t sent a toggle from an old report: %v, muted=%t keys=%v", raw, err, sim.State().Muted, pressed(sim))
+		}
+	}
+}
+
+func TestVolumePolicyAndroidStopsAnIncreaseWhenQuietHoursStart(t *testing.T) {
+	sim, d := aTV(t, nil)
+	s := open(t, d)
+	defer s.Close()
+	stepGap = time.Second
+	if err := os.MkdirAll(config.ConfigDir(), 0700); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	settings := fmt.Sprintf(`[tv.living]
+kind="androidtv"
+host=%q
+[volume_limits]
+timezone="UTC"
+[volume_limits.tv.living]
+`, sim.Host())
+	write := func(windows string) {
+		path := config.ConfigFile() + ".test"
+		if err := os.WriteFile(path, []byte(settings+windows), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(path, config.ConfigFile()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(fmt.Sprintf(`quiet_hours=[{from=%q,to=%q,max=25}]`, now.Add(time.Hour).Format("15:04"), now.Add(2*time.Hour).Format("15:04")))
+	ctx, cancel := context.WithTimeout(bg, 10*time.Second)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { _, err := s.SetLevel(ctx, 29); done <- err }()
+	end := time.Now().Add(3 * time.Second)
+	for len(pressed(sim)) == 0 && time.Now().Before(end) {
+		time.Sleep(time.Millisecond)
+	}
+	if len(pressed(sim)) == 0 {
+		cancel()
+		<-done
+		t.Fatal("first permitted key did not arrive")
+	}
+	write(`quiet_hours=[{from="00:00",to="12:00",max=25},{from="12:00",to="00:00",max=25}]`)
+	if err := <-done; !errors.Is(err, device.ErrVolumePolicy) {
+		t.Errorf("want policy refusal at next upward key: %v", err)
+	}
+	if keys := pressed(sim); len(keys) != 1 {
+		t.Errorf("sent %v: later keys crossed the new cap", keys)
 	}
 }

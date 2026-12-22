@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -21,11 +23,12 @@ import (
 // The peer answers status and records each request. Its audio readiness
 // changes only at the test's barrier, while power and foreground stay put.
 type postWakeAudioPeer struct {
-	mu     sync.Mutex
-	ready  bool
-	volume int
-	muted  bool
-	refuse func(string) map[string]any
+	mu       sync.Mutex
+	ready    bool
+	volume   int
+	muted    bool
+	omitMute bool
+	refuse   func(string) map[string]any
 }
 
 func (p *postWakeAudioPeer) answer(c *wstest.Conn, text string) {
@@ -48,7 +51,10 @@ func (p *postWakeAudioPeer) answer(c *wstest.Conn, text string) {
 	case "ssap://com.webos.applicationManager/getForegroundAppInfo":
 		payload["appId"] = "com.webos.app.hdmi1"
 	case "ssap://audio/getVolume":
-		payload["volume"], payload["muted"] = p.volume, p.muted
+		payload["volume"] = p.volume
+		if !p.omitMute {
+			payload["muted"] = p.muted
+		}
 	case "ssap://audio/setVolume", "ssap://audio/volumeUp", "ssap://audio/volumeDown", "ssap://audio/setMute":
 		if !p.ready {
 			response = p.refuse(request.ID)
@@ -331,5 +337,94 @@ func TestPostWakeAudioDeadlineKeepsSupersessionAndUncertainty(t *testing.T) {
 				t.Errorf("fixture volume %d, want %d", p.volume, wantVolume)
 			}
 		})
+	}
+}
+
+func TestVolumePolicyLGRechecksBeforeFirstWrite(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("BEAM_NO_DISCOVERY", "1")
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	if err := os.MkdirAll(config.ConfigDir(), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(config.ConfigFile(), []byte(`[tv.den]
+kind="lg"
+host="127.0.0.1"
+[volume_limits]
+timezone="UTC"
+[volume_limits.tv.den]
+quiet_hours=[{from="00:00",to="12:00",max=10},{from="12:00",to="00:00",max=10}]
+`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	p := &postWakeAudioPeer{volume: 12, muted: true, ready: true}
+	s, srv := postWakeAudioSession(t, p)
+	for _, req := range []struct {
+		uri     string
+		payload any
+	}{{"ssap://audio/setVolume", map[string]any{"volume": 20}}, {"ssap://audio/setMute", map[string]any{"mute": false}}} {
+		if err := s.audioWrite(t.Context(), req.uri, req.payload, nil); !errors.Is(err, device.ErrVolumePolicy) {
+			t.Errorf("%s: %v", req.uri, err)
+		}
+	}
+	postWakeURIs(t, srv, 0, "ssap://audio/getVolume")
+}
+
+func TestVolumePolicyLGRawToggleRecordsAndHonorsIntent(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	t.Setenv("BEAM_NO_DISCOVERY", "1")
+	if err := os.MkdirAll(config.ConfigDir(), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(config.ConfigFile(), []byte(`[tv.den]
+kind="lg"
+host="127.0.0.1"
+[volume_limits]
+timezone="UTC"
+[volume_limits.tv.den]
+quiet_hours=[{from="00:00",to="12:00",max=25},{from="12:00",to="00:00",max=25}]
+`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	s, _ := postWakeAudioSession(t, &postWakeAudioPeer{volume: 12, omitMute: true, ready: true})
+	want := "lg-" + s.tv.host + ".want"
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	unlock, err := config.LockState(ctx, "volume-policy.lock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sent atomic.Int32
+	done := make(chan error, 1)
+	go func() { done <- s.policyKey(ctx, "MUTE", nil, func() error { sent.Add(1); return nil }) }()
+	path := filepath.Join(config.StateDir(), want)
+	// Registration must happen before waiting on the held policy lock.
+	for {
+		data, _ := os.ReadFile(path)
+		if strings.Contains(string(data), "toggle") {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			unlock()
+			<-done
+			t.Fatal("raw intent not recorded before lock")
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+	config.Want(want, "mute")
+	unlock()
+	if err := <-done; err != nil || sent.Load() != 0 {
+		t.Fatalf("superseded raw toggle: sent=%d err=%v", sent.Load(), err)
+	}
+	if err := s.policyKey(ctx, "MUTE", nil, func() error { sent.Add(1); return nil }); err != nil || sent.Load() != 1 {
+		t.Fatalf("next raw toggle: sent=%d err=%v", sent.Load(), err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil || !strings.HasSuffix(string(data), " 0 toggle\n") {
+		t.Fatalf("raw intent not settled: %q, %v", data, err)
 	}
 }

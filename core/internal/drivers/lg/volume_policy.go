@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 )
 
 func (s *session) AudioDestination() device.AudioTarget {
@@ -48,19 +49,59 @@ func (s *session) policyKey(ctx context.Context, name string, flush func() error
 				}
 				return s.setVolume(ctx, ch)
 			}
+			if limited, err := s.AudioDestination().HasQuietHours(ctx); err != nil {
+				return err
+			} else if limited {
+				if err := before(); err != nil {
+					return err
+				}
+			}
+			if err := s.AudioDestination().CheckVolumeRetry(ctx, ch); err != nil {
+				return err
+			}
 			return send()
 		})
 	case "MUTE":
-		return s.AudioDestination().ToggleMute(ctx, func(ctx context.Context) (device.Volume, bool, error) {
+		target := s.AudioDestination()
+		limited, err := target.HasQuietHours(ctx)
+		if err != nil {
+			return err
+		}
+		var want string
+		var n int64
+		if limited {
+			want, n = s.muteIntent("toggle")
+		}
+		return target.ToggleMute(ctx, func(ctx context.Context) (device.Volume, bool, error) {
 			if err := before(); err != nil {
 				return device.Volume{}, false, err
 			}
 			return s.volumeState(ctx, 15*time.Second)
 		}, func(on, explicit bool) error {
 			if explicit {
-				return s.mute(ctx, on)
+				if want == "" {
+					want, n = s.muteIntent("toggle")
+				}
+				return s.mute(ctx, on, want, n)
 			}
-			return send()
+			if limited {
+				if err := before(); err != nil {
+					return err
+				}
+			}
+			if err := target.CheckUnmuteRetry(ctx, s.policyVolume); err != nil {
+				return err
+			}
+			if want != "" && config.AskedSince(want, n) {
+				return nil
+			}
+			if err := send(); err != nil {
+				return err
+			}
+			if want != "" {
+				config.Settled(want, n)
+			}
+			return nil
 		})
 	default:
 		return send()

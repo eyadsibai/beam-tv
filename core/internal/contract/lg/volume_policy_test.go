@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 const tvCaps = `
@@ -107,4 +108,30 @@ func TestVolumePolicyLGRetryReadsCurrentLimit(t *testing.T) {
 	h.sim.Set(to{"errors": to{}})
 	p.Wait().WantMatch(1, "^$", "(?s).*volume limit is 25 right now.*\n")
 	h.wantVolume(12, false)
+}
+
+func TestVolumePolicyLGPreservesMuteSupersession(t *testing.T) {
+	h := newTV(t)
+	h.withMAC()
+	h.appendConfig(tvCaps)
+	h.sim.Set(to{"power": "off", "muted": true})
+	h.with(noWOL).Beam("on").Want(0, woken, "")
+	h.sim.Set(to{"power": "on", "errors": to{"ssap://audio/setMute": postWakeRefusal}})
+	older := h.with("LGTV_DEBUG=1").start("unmute")
+	h.Until("unmute refused before retry", func() bool { return strings.Contains(older.Err(), "audio isn't ready yet") || older.Ended() })
+	before := h.asked()
+	newer := h.start("mute")
+	// A new mute must note its intent even while the old request holds the
+	// policy lock. Give the child a generous startup bound, then finish both.
+	deadline := time.Now().Add(8 * time.Second)
+	for h.asked() == before && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if h.asked() == before {
+		t.Error("newer mute did not record its intent while policy lock was held")
+	}
+	h.sim.Set(to{"errors": to{}})
+	older.Wait().WantMatch(1, "^$", "(?s).*superseded by a later mute/unmute.*\n")
+	newer.Wait().Want(0, "", "")
+	h.wantVolume(12, true)
 }

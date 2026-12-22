@@ -53,7 +53,7 @@ func (s *session) Remote(ctx context.Context, tty *os.File, out io.Writer) error
 	defer release()
 	stop := context.AfterFunc(ctx, release)
 	defer stop()
-	return s.keysFrom(ctx, in)
+	return s.keysFrom(ctx, in, out)
 }
 
 // keysFrom sends a key for each read from in, as remoteKeys says, until a quit (nil), the
@@ -63,7 +63,7 @@ func (s *session) Remote(ctx context.Context, tty *os.File, out io.Writer) error
 // instead of nothing to read (samsungtv read on and on there). A background process whose
 // group is orphaned gets it as well when it reads a terminal: it has no keys coming
 // either, so it ends as quietly.
-func (s *session) keysFrom(ctx context.Context, in io.Reader) error {
+func (s *session) keysFrom(ctx context.Context, in io.Reader, out io.Writer) error {
 	buf := make([]byte, 8)
 	for {
 		n, err := in.Read(buf)
@@ -82,6 +82,10 @@ func (s *session) keysFrom(ctx context.Context, in io.Reader) error {
 		}
 		if code, ok := remoteKeys[k]; ok {
 			if err := s.press(ctx, code); err != nil {
+				if errors.Is(err, device.ErrVolumePolicy) {
+					fmt.Fprintln(out, err)
+					continue
+				}
 				return err
 			}
 		}

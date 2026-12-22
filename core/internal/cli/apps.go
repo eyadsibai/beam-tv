@@ -240,10 +240,9 @@ func (c *command) app(ctx context.Context, args []string) int {
 			return code
 		}
 	}
-	if err := c.appStartupVolume(ctx, s, a); err != nil {
-		return c.gone("app", err)
-	}
-	if err := s.Launch(ctx, a, params); err != nil {
+	if err := c.appWithStartupVolume(ctx, s, a, func(ctx context.Context) error {
+		return s.Launch(ctx, a, params)
+	}); err != nil {
 		return c.gone("app", err)
 	}
 	fmt.Fprintf(c.stdout, "launched %s\n", a.Name)
@@ -269,7 +268,7 @@ func (c *command) openApp(ctx context.Context, o device.AppOpener, args []string
 	}
 	var err error
 	if p, ok := o.(device.PreparedAppOpener); ok {
-		err = p.OpenAppPrepared(ctx, args, c.appStartupVolume)
+		err = p.OpenAppPrepared(ctx, args, c.appWithStartupVolume)
 	} else {
 		err = o.OpenApp(ctx, args)
 	}

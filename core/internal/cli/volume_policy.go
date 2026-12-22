@@ -8,13 +8,22 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 )
 
-// appStartupVolume runs only for an explicit app launch, after the app and
-// its actual TV have been resolved. A linked speaker is the sound output.
-// Any refusal must reach the caller before Launch is invoked.
-func (c *command) appStartupVolume(ctx context.Context, session device.Session, app device.App) error {
+// appWithStartupVolume keeps the startup level and launch in one audio
+// transaction. Ordinary app opens do not take the lock.
+func (c *command) appWithStartupVolume(ctx context.Context, session device.Session, app device.App, launch func(context.Context) error) error {
 	if c.settings == nil || !c.settings.VolumeLimits().HasStartup(app.ID) {
-		return nil
+		return launch(ctx)
 	}
+	return device.WithVolumePolicy(ctx, func(ctx context.Context) error {
+		if err := c.appStartupVolume(ctx, session, app); err != nil {
+			return err
+		}
+		return launch(ctx)
+	})
+}
+
+// appStartupVolume applies the configured level to the resolved physical output.
+func (c *command) appStartupVolume(ctx context.Context, session device.Session, app device.App) error {
 	target := device.AudioTarget{Output: "tv", Info: c.drv.Info()}
 	if locator, ok := session.(interface{ AudioDestination() device.AudioTarget }); ok {
 		target = locator.AudioDestination()
@@ -43,7 +52,17 @@ func (c *command) appStartupVolume(ctx context.Context, session device.Session, 
 		if err != nil {
 			return err
 		}
-		return speaker.SetVolume(ctx, change)
+		if err := speaker.SetVolume(ctx, change); err != nil {
+			return err
+		}
+		actual, err := speaker.Volume(ctx)
+		if err != nil {
+			return err
+		}
+		if !actual.Known || actual.Level != level {
+			return device.Errorf(device.ErrCantDo, fmt.Sprintf("can't set app startup volume to %d; speaker did not confirm that level", level))
+		}
+		return nil
 	}
 	if session == nil {
 		var err error
@@ -63,7 +82,17 @@ func (c *command) appStartupVolume(ctx context.Context, session device.Session, 
 		}
 		return nil
 	}
-	return session.SetVolume(ctx, change)
+	if err := session.SetVolume(ctx, change); err != nil {
+		return err
+	}
+	actual, err := session.Volume(ctx)
+	if err != nil {
+		return err
+	}
+	if !actual.Known || actual.Level != level {
+		return device.Errorf(device.ErrCantDo, fmt.Sprintf("can't set app startup volume to %d; TV did not confirm that level", level))
+	}
+	return nil
 }
 
 // A delegated soco-cli command can address a whole group, and a long-running
@@ -76,7 +105,8 @@ func (b *beam) sonosDelegationAllowed(args []string) bool {
 	_, speakers := config.Speakers(b.settings)
 	restricted := false
 	for name, speaker := range speakers {
-		if speaker.Value("kind") == "sonos" && b.settings.VolumeLimits().HasQuietHours("speaker", name) {
+		kind := speaker.Value("kind")
+		if (kind == "sonos" || kind == "") && b.settings.VolumeLimits().HasQuietHours("speaker", name) {
 			restricted = true
 			break
 		}

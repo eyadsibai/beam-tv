@@ -75,6 +75,12 @@ var ErrSuperseded = errors.New("superseded by a later mute/unmute")
 // audioWrite retries only an explicit refusal with code 19 after a recent
 // wake. A successful write, a lost reply or a different refusal is final.
 func (s *session) audioWrite(ctx context.Context, uri string, payload any, superseded func() bool) error {
+	if err := s.recheckAudioPolicy(ctx, uri, payload); err != nil {
+		return err
+	}
+	if superseded != nil && superseded() {
+		return nil
+	}
 	_, err := s.tv.callWithin(ctx, uri, payload, 15*time.Second)
 	if !audioNotReady(err) {
 		return typed(err)

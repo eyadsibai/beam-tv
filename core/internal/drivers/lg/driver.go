@@ -256,13 +256,18 @@ func (s *session) volumeState(ctx context.Context, wait time.Duration) (device.V
 	if err != nil {
 		return device.Volume{}, false, err
 	}
-	return volumeOf(v)
+	return volumeStateOf(v)
 }
 
 // volumeOf reads getVolume's answer, a reply or what its subscribers hear: the level and
 // whether it's muted, in volumeStatus (webOS 5 and later) or at the top (before). A level
 // that isn't a whole number from 0 to 100 isn't known.
 func volumeOf(v *py.Object) (device.Volume, error) {
+	vol, _, err := volumeStateOf(v)
+	return vol, err
+}
+
+func volumeStateOf(v *py.Object) (device.Volume, bool, error) {
 	st := v
 	if v.Has("volumeStatus") {
 		if st = py.AsObject(v.Get("volumeStatus")); st == nil {
@@ -319,18 +324,24 @@ var ErrUnconfirmed = errors.New("sent; the TV hasn't confirmed it yet")
 // the last one asked wins: one that finds a later request
 // (lg-<host>.want) when its turn comes leaves the TV to it.
 func (s *session) Mute(ctx context.Context, on bool) error {
-	return s.AudioDestination().MuteVolume(ctx, on, s.policyVolume, func(_ int, _ bool) error {
-		return s.mute(ctx, on)
-	})
-}
-
-func (s *session) mute(ctx context.Context, on bool) error {
 	what := "unmute"
 	if on {
 		what = "mute"
 	}
+	want, n := s.muteIntent(what)
+	return s.AudioDestination().MuteVolume(ctx, on, s.policyVolume, func(_ int, _ bool) error {
+		return s.mute(ctx, on, want, n)
+	})
+}
+
+// Register the request before it waits for either lock. A superseded
+// post-wake retry must see later requests even while the policy lock is held.
+func (s *session) muteIntent(what string) (string, int64) {
 	want := "lg-" + s.tv.host + ".want"
-	n := config.Want(want, what)
+	return want, config.Want(want, what)
+}
+
+func (s *session) mute(ctx context.Context, on bool, want string, n int64) error {
 	wait, cancel := context.WithTimeout(ctx, lockWait)
 	unlock, err := config.LockState(wait, "lg-"+s.tv.host+".lock")
 	cancel()

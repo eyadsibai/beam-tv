@@ -351,10 +351,19 @@ func (s *session) setLevel(ctx context.Context, to int, limited bool) (int, erro
 		return 0, err
 	}
 	want, now, steps, stuck := min(to, 100), a.level, 0, 0
+	hasQuietHours, err := s.audioTarget().HasQuietHours(ctx)
+	if err != nil {
+		return 0, err
+	}
 	for now != want && steps < maxSteps && stuck < 3 {
 		up := now < want
 		if limited && up {
 			break
+		}
+		if hasQuietHours && up {
+			if err := s.audioTarget().CheckVolumeRetry(ctx, device.VolumeChange{Step: 1}); err != nil {
+				return now, err
+			}
 		}
 		got, ok, err := b.volStep(ctx, up)
 		if err != nil {
@@ -391,9 +400,19 @@ func (s *session) mute(ctx context.Context, on bool) error {
 		return err
 	}
 	a, ok, err := b.audio(ctx)
-	switch {
-	case err != nil:
+	if err != nil {
 		return err
+	}
+	if !on {
+		// The AVR might have disappeared or changed since the guard's
+		// first read. Never authorize a TV restore key with an AVR level.
+		if err := s.audioTarget().CheckUnmuteRetry(ctx, func(context.Context) (device.Volume, error) {
+			return device.Volume{Level: a.level, Known: ok, Muted: a.muted}, nil
+		}); err != nil {
+			return err
+		}
+	}
+	switch {
 	case !ok && on:
 		return s.press(ctx, []string{"MUTEON"})
 	case !ok:

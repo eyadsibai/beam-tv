@@ -398,6 +398,12 @@ func (s *session) sendKey(ctx context.Context, cmd, code string) (*channel, erro
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	if err := s.checkAudioKey(ctx, cmd, code); err != nil {
+		return nil, err
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	err = c.send(remoteKey(cmd, code))
 	s.lastKey = time.Now()
 	return c, err

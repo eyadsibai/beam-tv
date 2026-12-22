@@ -77,7 +77,7 @@ If live typing in the Omarchy remote is paused after a disconnect, have the user
 
 ## Volume limits
 
-The user can configure `volume_limits` (a named time zone, per-TV/speaker `quiet_hours`, and per-TV app ID `app_startup`) in `~/.config/beam/config.toml`. See [configuration](../../docs/configuration.md#volume-limits). Respect the limit refusals. If setting an app startup level fails, the app does not launch. Volume commands target the linked speaker unless the TV's own audio is requested with `beam tv vol`, `beam tv mute` or `beam tv unmute`. Unknown soco-cli mutations are refused when Sonos quiet-hour rules are configured. Physical remotes and other applications are outside Beam's control.
+The user can configure `volume_limits` (a named time zone, per-TV/speaker `quiet_hours`, and per-TV app ID `app_startup`) in `~/.config/beam/config.toml`. See [configuration](../../docs/configuration.md#volume-limits). Respect the limit refusals. If setting and confirming an exact app startup level fails, the app does not launch. Do not hold a Samsung volume-up or mute key on an output with quiet hours configured. Volume commands target the linked speaker unless the TV's own audio is requested with `beam tv vol`, `beam tv mute` or `beam tv unmute`. Unknown soco-cli mutations are refused when Sonos quiet-hour rules are configured. Physical remotes and other applications are outside Beam's control.
 
 ## What each kind of TV can do
 

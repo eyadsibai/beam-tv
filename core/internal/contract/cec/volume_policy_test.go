@@ -4,6 +4,7 @@ package cec
 
 import (
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -46,4 +47,29 @@ quiet_hours=[{from="00:00",to="12:00",max=10},{from="12:00",to="00:00",max=10}]
 `)
 	h.With(audio20, "CECTV_ADAPTER=/dev/cec1").Beam("vol", "20").WantMatch(1, "^$", ".*volume limit is 10 right now.*\n")
 	h.With(audio20).Beam("vol", "20").Want(0, "20\n", "")
+}
+
+func TestVolumePolicyCECRawMuteDoesNotUseAVRState(t *testing.T) {
+	h := newTV(t, "auto")
+	h.ConfigTOML(`default="desk"
+[tv.desk]
+kind="cec"
+host="auto"
+[volume_limits]
+timezone="UTC"
+[volume_limits.tv.desk]
+quiet_hours=[{from="00:00",to="12:00",max=25},{from="12:00",to="00:00",max=25}]
+`)
+	for _, key := range []string{"0x43", "0x66", "MUTEOFF"} {
+		h.With(audio20).Beam("key", key).WantMatch(1, "^$", ".*volume limit is 25 right now.*\n")
+	}
+	h.With(audio20).Beam("key", "0x65").Want(0, "", "")
+	for _, sent := range h.sent() {
+		if sent == "mute" || strings.HasSuffix(sent, ":44:43") || strings.HasSuffix(sent, ":44:66") {
+			t.Fatalf("raw TV key misrouted or unsafe: %q", sent)
+		}
+	}
+	if !slices.Contains(h.sent(), "tx 40:44:65") {
+		t.Fatalf("explicit TV mute not sent: %v", h.sent())
+	}
 }

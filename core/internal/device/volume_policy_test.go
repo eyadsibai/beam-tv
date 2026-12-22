@@ -223,3 +223,82 @@ func TestVolumePolicyDoesNotMutateAfterCancellation(t *testing.T) {
 		t.Fatalf("cancelled mutation: sent=%t err=%v", sent, err)
 	}
 }
+
+func TestVolumePolicyHostOnlySonos(t *testing.T) {
+	volumePolicyHome(t, strings.Replace(caps, "kind = \"sonos\"\nhost = \"127.0.0.4\"", "host = \"127.0.0.4\"", -1))
+	target := AudioTarget{Output: "speaker", Info: Info{Kind: "sonos", Host: "127.0.0.4"}}
+	err := target.ChangeVolume(context.Background(), VolumeChange{To: 21}, 1, nil, func(VolumeChange, int, bool) error {
+		t.Error("host-only Sonos record did not enforce its cap")
+		return nil
+	})
+	if !errors.Is(err, ErrVolumePolicy) {
+		t.Fatalf("want policy refusal, got %v", err)
+	}
+}
+
+func TestVolumePolicyRefreshesAfterBlockingRead(t *testing.T) {
+	for _, op := range []string{"increase", "unmute", "toggle", "retry"} {
+		t.Run(op, func(t *testing.T) {
+			volumePolicyHome(t, caps)
+			target := AudioTarget{Output: "speaker", Info: Info{Kind: "sonos", Host: "127.0.0.4"}}
+			ctx := context.Background()
+			read := func(context.Context) (Volume, error) {
+				// A stricter rule can take effect during a slow device read.
+				if err := os.WriteFile(config.ConfigFile(), []byte(strings.ReplaceAll(caps, "max=20", "max=10")), 0600); err != nil {
+					t.Fatal(err)
+				}
+				return Volume{Level: 15, Known: true, Muted: true}, nil
+			}
+			sent := false
+			switch op {
+			case "increase":
+				if err := target.ChangeVolume(ctx, VolumeChange{Step: 5}, 1, read, func(VolumeChange, int, bool) error { sent = true; return nil }); !errors.Is(err, ErrVolumePolicy) {
+					t.Errorf("increase: %v", err)
+				}
+			case "unmute":
+				if err := target.MuteVolume(ctx, false, read, func(int, bool) error { sent = true; return nil }); !errors.Is(err, ErrVolumePolicy) {
+					t.Errorf("unmute: %v", err)
+				}
+			case "toggle":
+				if err := target.ToggleMute(ctx, func(ctx context.Context) (Volume, bool, error) { v, err := read(ctx); return v, true, err }, func(bool, bool) error { sent = true; return nil }); !errors.Is(err, ErrVolumePolicy) {
+					t.Errorf("toggle: %v", err)
+				}
+			case "retry":
+				if err := target.CheckUnmuteRetry(ctx, read); !errors.Is(err, ErrVolumePolicy) {
+					t.Errorf("retry: %v", err)
+				}
+			}
+			if sent {
+				t.Fatal("sent mutation using expired cap")
+			}
+		})
+	}
+}
+
+func TestVolumePolicyCECAdapterSymlinkAlias(t *testing.T) {
+	dir := t.TempDir()
+	adapter := filepath.Join(dir, "cec0")
+	alias := filepath.Join(dir, "alias")
+	if err := os.WriteFile(adapter, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(adapter, alias); err != nil {
+		t.Fatal(err)
+	}
+	volumePolicyHome(t, `[tv.den]
+kind="cec"
+host="`+adapter+`"
+[volume_limits]
+timezone="UTC"
+[volume_limits.tv.den]
+quiet_hours=[{from="00:00",to="12:00",max=25},{from="12:00",to="00:00",max=25}]
+`)
+	target := AudioTarget{Output: "tv", Info: Info{Kind: "cec", Host: alias}}
+	err := target.ChangeVolume(context.Background(), VolumeChange{To: 26}, 1, nil, func(VolumeChange, int, bool) error {
+		t.Error("same adapter reached through symlink bypassed policy")
+		return nil
+	})
+	if !errors.Is(err, ErrVolumePolicy) {
+		t.Fatalf("alias cap: %v", err)
+	}
+}

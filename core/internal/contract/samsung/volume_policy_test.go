@@ -2,7 +2,12 @@
 
 package samsung
 
-import "testing"
+import (
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+)
 
 func TestVolumePolicySamsung(t *testing.T) {
 	h := newTV(t)
@@ -45,4 +50,72 @@ quiet_hours=[{from="00:00",to="12:00",max=100},{from="12:00",to="00:00",max=100}
 	if !h.state().Muted {
 		t.Fatal("invalid level allowed unmute")
 	}
+}
+
+const reviewCaps = `
+[volume_limits]
+timezone="UTC"
+[volume_limits.tv.living]
+quiet_hours=[{from="00:00",to="12:00",max=25},{from="12:00",to="00:00",max=25}]
+`
+
+func (h *home) volumePolicyConfig(policy string) {
+	h.ConfigTOML("default='living'\n[tv.living]\nkind='samsung'\nhost='" + h.host + "'\n" + policy)
+}
+func TestVolumePolicySamsungRechecksAfterPairing(t *testing.T) {
+	h := newUnpaired(t)
+	h.sim.Set(to{"volume": 20, "muted": true, "pairing_delay_ms": 2000})
+	h.volumePolicyConfig(reviewCaps)
+	p := h.Start("key", "MUTE")
+	h.Until("pairing prompt before mute key", func() bool { return h.state().Prompts > 0 || p.Ended() })
+	h.volumePolicyConfig(strings.ReplaceAll(reviewCaps, "max=25", "max=10"))
+	p.Wait().WantMatch(1, "(?s).*", "(?s).*volume limit is 10 right now.*\n")
+	h.wantKeys()
+	if !h.state().Muted {
+		t.Fatal("mute toggle exceeded the new cap")
+	}
+}
+func TestVolumePolicySamsungHoldCannotCrossQuietBoundary(t *testing.T) {
+	h := newTV(t)
+	from := time.Now().UTC().Add(time.Hour).Format("15:04")
+	to := time.Now().UTC().Add(2 * time.Hour).Format("15:04")
+	h.volumePolicyConfig(fmt.Sprintf(`
+[volume_limits]
+timezone="UTC"
+[volume_limits.tv.living]
+quiet_hours=[{from=%q,to=%q,max=25}]
+`, from, to))
+	h.Beam("key", "--hold", "300ms", "VOLUMEUP").WantMatch(1, "^$", ".*volume limit.*hold.*\n")
+	h.wantKeys()
+}
+func TestVolumePolicySamsungTerminalContinues(t *testing.T) {
+	h := newTV(t)
+	h.volumePolicyConfig(reviewCaps)
+	h.sim.Set(to{"volume": 25})
+	tm := h.Terminal("remote")
+	tm.WaitFor("q quit\r\n")
+	tm.WaitRaw()
+	tm.Type("+")
+	tm.WaitFor("volume limit is 25 right now")
+	tm.Type("-")
+	h.Until("safe volume down", func() bool { return len(h.state().Keys) > 0 })
+	tm.Type("h")
+	h.Until("safe home key", func() bool { return len(h.state().Keys) > 1 })
+	tm.Type("q")
+	tm.WantEnd(0)
+	h.wantKeys("KEY_VOLDOWN", "KEY_HOME")
+}
+
+func TestVolumePolicySamsungRejectsFutureHoldBeforePairing(t *testing.T) {
+	h := newUnpaired(t)
+	now := time.Now().UTC()
+	h.volumePolicyConfig(fmt.Sprintf(`
+[volume_limits]
+timezone="UTC"
+[volume_limits.tv.living]
+quiet_hours=[{from=%q,to=%q,max=25}]
+`, now.Add(time.Hour).Format("15:04"), now.Add(2*time.Hour).Format("15:04")))
+	h.Beam("key", "--hold", "300ms", "VOLUMEUP").WantMatch(1, "^$", ".*volume limit.*hold.*\n")
+	h.wantPrompts(0)
+	h.wantKeys()
 }
