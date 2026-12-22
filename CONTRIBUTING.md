@@ -6,6 +6,8 @@ A change people will notice also updates the README or [the guides](docs/), [the
 
 A change to how the website, the logo or the README looks follows [the design system](docs/design.md): the colours, the type and the rules for using them.
 
+Everyone taking part follows the [code of conduct](CODE_OF_CONDUCT.md). Found a security problem? Report it privately, as [SECURITY.md](SECURITY.md) explains, never in a public issue.
+
 For changes to the panel, Remote or Cast, start with the [approved v0.12 design](docs/design/remote-controls.md). Link the relevant [action](docs/design/remote-controls.md#what-goes-where) in your PR and show which device received the command. For layout changes, include English and Arabic views. Keep the [interactive example](site/remote-study.html) and the brief in sync when a design decision changes.
 
 ## How Beam is put together
