@@ -49,6 +49,11 @@ jobs:
             sed -i -e "s/^pkgver=.*/pkgver=$v/" -e "s|^source=.*|source=(rimokon-$v.tar.gz)|" \
               -e "s|^source_x86_64=.*|source_x86_64=(rimokon-$v-x86_64)|" /home/builder/$p/PKGBUILD
           done
+          (cd core && CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags='-s -w' -o /home/builder/rimokon-$v-aarch64 ./cmd/beam)
+          cp -RL packaging/aur/rimokon-bin /home/builder/rimokon-bin-arm64
+          cp /home/builder/rimokon-$v.tar.gz /home/builder/rimokon-$v-aarch64 /home/builder/rimokon-bin-arm64/
+          sed -i -e "s/^pkgver=.*/pkgver=$v/" -e "s|^source=.*|source=(rimokon-$v.tar.gz)|" \
+            -e "s|^source_aarch64=.*|source_aarch64=(rimokon-$v-aarch64)|" /home/builder/rimokon-bin-arm64/PKGBUILD
           for p in beam-tv beam-tv-bin; do
             cp -RL packaging/aur/$p /home/builder/$p
           done
@@ -73,6 +78,13 @@ jobs:
             for p in beam-tv beam-tv-bin; do
               cd ~/$p && makepkg --nodeps --noconfirm && makepkg --printsrcinfo >/dev/null
             done'
+      - name: Verify arm64 finished binary package bytes
+        run: su builder -c 'bash "$GITHUB_WORKSPACE/packaging/aur/check-arm64.sh" "$HOME/rimokon-bin-arm64"'
+      - name: Full native suite on Arch
+        run: |
+          su builder -c 'set -e
+            cd ~/rimokon/src/rimokon-0.13.0/core
+            BEAM_NO_DISCOVERY=1 go test ./...'
       - name: Verify package rename upgrades
         run: |
           for p in beam-tv beam-tv-bin; do

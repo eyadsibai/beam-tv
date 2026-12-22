@@ -161,8 +161,8 @@
             # The agent skill, for AI agents to drive Beam (copy it into the agent's skills folder)
             skill=skills/rimokon/SKILL.md
             [ -f "$skill" ] || skill=skills/beam/SKILL.md
-            install -Dm644 -t $share/skills/rimokon "$skill"
-            ln -s rimokon $share/skills/beam
+            install -Dm644 -t $share/skills/beam "$skill"
+            ln -s beam $share/skills/rimokon
             ln -s beam-tv $out/share/rimokon
             ln -s beam-tv $out/lib/rimokon
             install -Dm644 -t $share/doc README.md LICENSE
@@ -174,6 +174,10 @@
               mkdir -p $share/apps
               cp -r apps/linux $share/apps/linux
               ln -sfn ../../../../lib/beam-tv/bin/beam $share/apps/linux/open-window
+              desktop=.local/share/applications/rimokon.desktop
+              if [ -f "$desktop" ]; then
+                install -Dm644 "$desktop" $out/share/applications/rimokon.desktop
+              fi
               # Omarchy bar plugin: per user, copied in by the user
               mkdir -p $share/omarchy-plugin
               plugin=.config/omarchy/plugins/eyad.rimokon

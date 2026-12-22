@@ -48,7 +48,7 @@ func TestRimokonPackageRenameArtifacts(t *testing.T) {
 		}
 	}
 	brew := packagingRead(t, filepath.Join(root, "packaging/homebrew/Formula/rimokon.rb"))
-	packagingRequireContains(t, brew, "class Rimokon < Formula", "bin_dir/\"rimokon\"", "%w[rimokon beam cast dlna]")
+	packagingRequireContains(t, brew, "class Rimokon < Formula", "bin_dir/\"rimokon\"", "%w[rimokon beam cast dlna]", `(share/"beam-tv/apps").install "apps/linux"`, `(share/"beam-tv/apps/linux").install_symlink`, `assert_path_exists share/"beam-tv/apps/linux/shell.qml"`)
 	cask := packagingRead(t, filepath.Join(root, "packaging/homebrew/Casks/rimokon.rb"))
 	packagingRequireContains(t, cask, "cask \"rimokon\"", "Rimokon-macOS.zip", "app \"Rimokon.app\"", "uninstall quit: \"tv.beam.Beam\"")
 	nix := packagingRead(t, filepath.Join(root, "flake.nix"))
@@ -65,8 +65,11 @@ func TestRimokonBinaryPackageKeepsVerifiedBytes(t *testing.T) {
 	packagingRequireAll(t, unquoteFields(packageField(aurPKGBUILD(t, "rimokon-bin"), "options")), "!debug", "!strip")
 	for _, workflow := range []string{".github/workflows/aur.yml", ".github/workflows/release.yml"} {
 		text := ciPlanRead(t, workflow)
+		packagingRequireContains(t, text, "check-arm64.sh")
 		packagingRequireContains(t, text, "cmp \"$stage/usr/lib/beam-tv/bin/rimokon\"")
 	}
+	arm := packagingRead(t, filepath.Join(packagingRoot(t), "packaging/aur/check-arm64.sh"))
+	packagingRequireContains(t, arm, `PKGDEST="$scratch" makepkg --config "$scratch/makepkg.conf"`, `bsdtar -xf "${archives[0]}"`, `grep -Fxq 'arch = aarch64'`, `cmp "$scratch/stage/usr/lib/beam-tv/bin/rimokon" "${input[0]}"`)
 }
 
 func TestRimokonHostedPackageUpgrade(t *testing.T) {
@@ -93,7 +96,7 @@ func TestRimokonReleaseRequiresCompleteRenameInputs(t *testing.T) {
 		{name: "complete", tag: "v0.13.0", want: "renamed=yes\n", files: []string{
 			"packaging/aur/rimokon/PKGBUILD", "packaging/aur/rimokon-bin/PKGBUILD",
 			"packaging/aur/beam-tv/PKGBUILD", "packaging/aur/beam-tv-bin/PKGBUILD",
-			"packaging/aur/install-files.sh", "packaging/aur/check-files.sh", "packaging/aur/rimokon.install",
+			"packaging/aur/install-files.sh", "packaging/aur/check-files.sh", "packaging/aur/check-arm64.sh", "packaging/aur/rimokon.install",
 			"packaging/homebrew/Formula/rimokon.rb", "packaging/homebrew/Casks/rimokon.rb",
 			"packaging/homebrew/formula_renames.json", "packaging/homebrew/cask_renames.json",
 			"examples/systemd/rimokon-mpris.service",
@@ -118,4 +121,50 @@ func TestRimokonReleaseRequiresCompleteRenameInputs(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestRimokonSourceCheckUsesHermeticFastUnits(t *testing.T) {
+	for _, tc := range []struct {
+		name, version string
+		goStatus      string
+		pass          bool
+		wantGo        bool
+	}{
+		{"valid", "Rimokon v0.13.0", "0", true, true},
+		{"wrong version", "Rimokon v0.12.0", "0", false, false},
+		{"unit failure", "Rimokon v0.13.0", "3", false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root, tools := t.TempDir(), packagingTools(t, "bash", "mktemp", "rm")
+			core := filepath.Join(root, "rimokon-0.13.0/core")
+			packagingMkdir(t, core)
+			shell := "#!" + filepath.Join(tools, "bash") + "\nset -eu\n"
+			testFile(t, filepath.Join(core, "rimokon"), shell+`[[ "$1" = version && $BEAM_NO_DISCOVERY = 1 && $HOME = "$SOURCE"/.rimokon-check.* ]]
+printf '%s\n' "$VERSION"`, 0700)
+			testFile(t, filepath.Join(tools, "go"), shell+`[[ "$*" = 'test ./internal/version ./internal/shared/apps ./internal/shared/config' ]]
+[[ "$BEAM_NO_DISCOVERY" = 1 && $HOME = "$SOURCE"/.rimokon-check.* && $XDG_CONFIG_HOME = "$HOME/config" ]]
+printf 'go\n' > "$RECEIPT"
+exit "$GO_STATUS"`, 0700)
+			receipt := filepath.Join(root, "calls")
+			env := []string{"SOURCE=" + root, "VERSION=" + tc.version, "GO_STATUS=" + tc.goStatus, "RECEIPT=" + receipt}
+			r := runPackaging(t, root, tools, env, false, "-e", "-c", `source "$1"; pkgver=0.13.0; srcdir="$SOURCE"; check`, "_", aurFile(t, "rimokon", "PKGBUILD"))
+			if (r.code == 0) != tc.pass {
+				t.Errorf("check result = %+v, want pass %t", r, tc.pass)
+			}
+			calls, _ := os.ReadFile(receipt)
+			if (string(calls) == "go\n") != tc.wantGo {
+				t.Errorf("check called go: %q, want %t", calls, tc.wantGo)
+			}
+		})
+	}
+}
+
+func TestRimokonLinuxDesktopEntryIsPackagedWhenPresent(t *testing.T) {
+	root := packagingRoot(t)
+	install := packagingRead(t, filepath.Join(root, "packaging/aur/install-files.sh"))
+	packagingRequireContains(t, install, "desktop=.local/share/applications/rimokon.desktop", `[[ -f "$desktop" ]]`, `install -Dm644 "$desktop" "$pkgdir/usr/share/applications/rimokon.desktop"`)
+	nix := packagingRead(t, filepath.Join(root, "flake.nix"))
+	packagingRequireContains(t, nix, "desktop=.local/share/applications/rimokon.desktop", `[ -f "$desktop" ]`, `install -Dm644 "$desktop" $out/share/applications/rimokon.desktop`)
+	brew := packagingRead(t, filepath.Join(root, "packaging/homebrew/Formula/rimokon.rb"))
+	packagingRequireContains(t, brew, `desktop = completions/"applications/rimokon.desktop"`, `(share/"applications").install desktop if desktop.file?`)
 }

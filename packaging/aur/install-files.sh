@@ -22,6 +22,10 @@ find "$app" -type f -printf '%P\n' | while IFS= read -r f; do
   install -Dm"$mode" "$app/$f" "$pkgdir/usr/share/$name/apps/linux/$f"
 done
 ln -s ../../../../lib/beam-tv/bin/beam "$pkgdir/usr/share/$name/apps/linux/open-window"
+desktop=.local/share/applications/rimokon.desktop
+if [[ -f "$desktop" ]]; then
+  install -Dm644 "$desktop" "$pkgdir/usr/share/applications/rimokon.desktop"
+fi
 
 # Omarchy bar plugin: per user, copied in by the user (see the install message)
 plugin=.config/omarchy/plugins/eyad.rimokon
@@ -35,8 +39,8 @@ install -Dm644 -t "$pkgdir/usr/share/$name/examples/scenes" examples/scenes/*
 # The agent skill, for AI agents to drive Beam (copy it into the agent's skills folder)
 skill=skills/rimokon/SKILL.md
 [[ -f $skill ]] || skill=skills/beam/SKILL.md
-install -Dm644 -t "$pkgdir/usr/share/$name/skills/rimokon" "$skill"
-ln -s rimokon "$pkgdir/usr/share/$name/skills/beam"
+install -Dm644 -t "$pkgdir/usr/share/$name/skills/beam" "$skill"
+ln -s beam "$pkgdir/usr/share/$name/skills/rimokon"
 install -Dm644 -t "$pkgdir/usr/lib/systemd/user" examples/systemd/lgtv-devmode-renew.{service,timer}
 install -Dm644 -t "$pkgdir/usr/lib/systemd/user" examples/systemd/rimokon-mpris.service
 sed -i 's|%h/.local/bin/beam|/usr/bin/rimokon|' "$pkgdir/usr/lib/systemd/user/lgtv-devmode-renew.service"

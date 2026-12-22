@@ -60,7 +60,7 @@ jobs:
             fi
           fi
           for path in packaging/aur/{rimokon,rimokon-bin,beam-tv,beam-tv-bin}/PKGBUILD \
-            packaging/aur/{install-files.sh,check-files.sh,rimokon.install} \
+            packaging/aur/{install-files.sh,check-files.sh,check-arm64.sh,rimokon.install} \
             packaging/homebrew/{Formula/rimokon.rb,Casks/rimokon.rb,formula_renames.json,cask_renames.json} \
             examples/systemd/rimokon-mpris.service; do
             if [ ! -f "$path" ]; then
@@ -385,6 +385,7 @@ jobs:
             cp "packaging/aur/$install_file" /home/builder/$p/
           done
           if [ "$program" = rimokon ]; then
+            cp -r /home/builder/rimokon-bin /home/builder/rimokon-bin-arm64
             # The owner publishes these two final legacy metapackages.
             for p in beam-tv beam-tv-bin; do
               mkdir -p /home/builder/$p
@@ -481,6 +482,11 @@ jobs:
                 makepkg --printsrcinfo > .SRCINFO
               done
             fi'
+      - name: Verify arm64 finished binary package bytes
+        run: |
+          if [ "$RELEASE_PROGRAM" = rimokon ]; then
+            su builder -c 'bash "$GITHUB_WORKSPACE/packaging/aur/check-arm64.sh" "$HOME/rimokon-bin-arm64"'
+          fi
       - name: Push to the AUR
         env:
           AUR_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}

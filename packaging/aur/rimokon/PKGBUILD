@@ -21,10 +21,10 @@ optdepends=(
   "openssh: read LG Developer Mode's token (beam devmode fetch)"
   'qrencode: a QR code for the phone remote (beam web)'
   'soco-cli: extended beam sonos commands'
+  'quickshell: the remote and caster windows (rimokon remote --window, rimokon cast --window)'
+  'ttf-jetbrains-mono-nerd: icon glyphs in the standalone remote and caster windows'
 )
 makedepends=('go')
-# Native fixtures use these; the installed program does not.
-checkdepends=('jq' 'iproute2' 'openssl' 'dbus' 'git' 'nodejs' 'fish' 'zsh' 'procps-ng')
 provides=("beam-tv=$pkgver" "beam-tv-bin=$pkgver")
 # Versioned names allow the final dependency-only bridge packages to coexist.
 conflicts=('rimokon-bin' 'beam-tv-git' 'beam-tv<0.13.0' 'beam-tv-bin<0.13.0')
@@ -53,11 +53,23 @@ build() {
 }
 
 check() {
-  # Run the native Go suite on the source-package builder with discovery disabled.
-  # The fixtures themselves enforce their platform and private-network requirements.
-  _source_root
-  cd core
-  BEAM_NO_DISCOVERY=1 go test ./...
+  # The full native suite runs in CI, including an Arch container. A local
+  # source-package build only checks the executable and fast unit packages.
+  (
+    set -e
+    _source_root
+    cd core
+    # Reuse the build's Go cache, but never the builder's Rimokon settings.
+    export GOCACHE="${GOCACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/go-build}"
+    scratch=$(mktemp -d "$srcdir/.rimokon-check.XXXXXX")
+    trap 'rm -rf "$scratch"' EXIT
+    export HOME="$scratch" XDG_CONFIG_HOME="$scratch/config" XDG_STATE_HOME="$scratch/state" XDG_CACHE_HOME="$scratch/cache" BEAM_NO_DISCOVERY=1
+    actual=$(./rimokon version)
+    printf '%s\n' "$actual"
+    [[ ${actual##* } == "v$pkgver" ]]
+    [[ ! -e "$XDG_CONFIG_HOME/rimokon" && ! -L "$XDG_CONFIG_HOME/rimokon" ]]
+    go test ./internal/version ./internal/shared/apps ./internal/shared/config
+  )
 }
 
 package() {

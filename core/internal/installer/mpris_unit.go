@@ -120,6 +120,22 @@ func (s *session) removeMPRISUnit() error {
 	if err := s.checkDestinationParent(next); err != nil {
 		return err
 	}
+	wants := filepath.Join(filepath.Dir(next), "graphical-session.target.wants")
+	physical, err := filepath.EvalSymlinks(wants)
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	if err == nil && physical == wants {
+		for _, unit := range []string{filepath.Base(old), filepath.Base(next)} {
+			path := filepath.Join(wants, unit)
+			// Remove only enable links that still resolve to our own unit.
+			if s.ownedMPRISLink(path) {
+				if err := os.Remove(path); err != nil {
+					return err
+				}
+			}
+		}
+	}
 	if link, err := os.Readlink(old); err == nil && link == "rimokon-mpris.service" {
 		if err := os.Remove(old); err != nil {
 			return err

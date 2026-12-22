@@ -37,17 +37,23 @@ class Rimokon < Formula
     fish_completion.install (tools - ["rimokon"]).map { |t| ".config/fish/completions/#{t}.fish" }
     fish_completion.install_symlink fish_completion/"beam.fish" => "rimokon.fish"
     rm_r [completions/"bash-completion", completions/"zsh"] # the links left there point at nothing now
-    pkgshare.install "examples", "skills"
-    unless (pkgshare/"skills/rimokon").directory?
-      mv pkgshare/"skills/beam", pkgshare/"skills/rimokon"
-      ln_s "rimokon", pkgshare/"skills/beam"
-    end
+    # Keep the old share layout during the bridge, including the real skills
+    # directory. The new public share path points into the same package.
+    data = share/"beam-tv"
+    data.install "examples"
+    skill = Pathname.new("skills/rimokon/SKILL.md")
+    skill = Pathname.new("skills/beam/SKILL.md") unless skill.file?
+    (data/"skills/beam").install skill
+    ln_s "beam", data/"skills/rimokon"
+    ln_s "beam-tv", pkgshare
     # The remote app, Linux only (a Quickshell app: beam remote --window, beam cast --window).
     # beam finds it at ../../../share/beam-tv/apps/linux from libexec/.local/bin.
     if OS.linux?
       rm "apps/linux/open-window"
-      (pkgshare/"apps").install "apps/linux"
-      (pkgshare/"apps/linux").install_symlink bin_dir/"beam" => "open-window"
+      (share/"beam-tv/apps").install "apps/linux"
+      (share/"beam-tv/apps/linux").install_symlink bin_dir/"rimokon" => "open-window"
+      desktop = completions/"applications/rimokon.desktop"
+      (share/"applications").install desktop if desktop.file?
     end
   end
 
@@ -66,8 +72,8 @@ class Rimokon < Formula
       The menu-bar app: brew install --cask eyadsibai/tap/rimokon
 
       Let an AI agent drive Beam: in Claude Code, /plugin marketplace add eyadsibai/beam-tv
-      then /plugin install beam@beam-tv (or copy #{opt_pkgshare}/skills/beam
-      into your agent's skills folder).
+      then /plugin install beam@beam-tv (or copy #{opt_pkgshare}/skills/rimokon/SKILL.md
+      into your agent's skills/rimokon folder if it is not installed already).
     EOS
   end
 
@@ -76,6 +82,9 @@ class Rimokon < Formula
     ENV["XDG_CONFIG_HOME"] = (testpath/"config").to_s
     ENV["XDG_STATE_HOME"] = (testpath/"state").to_s
     ENV["BEAM_NO_DISCOVERY"] = "1"
+    (testpath/"config/beam/keys").mkpath
+    (testpath/"config/beam/keys/sentinel").write("paired\n")
+
     # Only Beam and FFmpeg on PATH, even when the build host has yt-dlp or Python.
     ENV["PATH"] = "#{bin}:#{Formula["ffmpeg"].opt_bin}"
     assert_match(/(?:beam|rimokon) help <command>/, shell_output("#{bin}/rimokon help"))
@@ -94,5 +103,13 @@ class Rimokon < Formula
     assert_match "_beam", (bash_completion/"cast").read
     assert_path_exists fish_completion/"beam.fish"
     assert_path_exists fish_completion/"rimokon.fish"
+    assert_path_exists pkgshare/"skills/rimokon/SKILL.md"
+    assert_equal (share/"beam-tv/skills/beam").realpath, (pkgshare/"skills/rimokon").realpath
+    refute_path_exists testpath/"config/rimokon"
+    assert_equal "paired\n", (testpath/"config/beam/keys/sentinel").read
+    if OS.linux?
+      assert_path_exists share/"beam-tv/apps/linux/shell.qml"
+      assert_equal (libexec/".local/bin/rimokon").realpath, (share/"beam-tv/apps/linux/open-window").realpath
+    end
   end
 end

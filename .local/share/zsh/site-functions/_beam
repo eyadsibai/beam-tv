@@ -1,4 +1,4 @@
-#compdef beam cast tv-screen dlna
+#compdef beam rimokon cast tv-screen dlna
 # zsh completion for Beam: https://github.com/eyadsibai/beam-tv
 #
 # Put this folder on fpath before compinit, e.g. in ~/.zshrc:
@@ -330,6 +330,6 @@ _beam_main() {
 }
 
 case $service in
-  beam) _beam_main ;;
+  beam|rimokon) _beam_main ;;
   *) _beam_tool $service ;;
 esac

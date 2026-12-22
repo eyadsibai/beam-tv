@@ -91,16 +91,11 @@ func TestAURDefaultInstallKeepsFFmpegAndOptionalExtractor(t *testing.T) {
 				pkg, _, _ := strings.Cut(item, ":")
 				optional = append(optional, pkg)
 			}
-			packagingRequireAll(t, optional, "yt-dlp", "iproute2", "quickshell")
+			packagingRequireAll(t, optional, "yt-dlp", "iproute2", "quickshell", "ttf-jetbrains-mono-nerd")
 		})
 	}
-	check := packageField(aurPKGBUILD(t, "rimokon"), "checkdepends")
-	if check == nil {
-		t.Fatal("source builds must declare their test dependencies")
-	}
-	want := []string{"jq", "iproute2", "openssl", "dbus", "git", "nodejs", "fish", "zsh", "procps-ng"}
-	if got := packagingSortedSet(unquoteFields(check)); !slices.Equal(got, packagingSortedSet(want)) {
-		t.Errorf("source checkdepends = %q, want %q", got, want)
+	if packageField(aurPKGBUILD(t, "rimokon"), "checkdepends") != nil {
+		t.Error("fast source check should not require full-CI dependencies")
 	}
 	if packageField(aurPKGBUILD(t, "rimokon-bin"), "checkdepends") != nil {
 		t.Error("prebuilt package unexpectedly declares test dependencies")
@@ -223,7 +218,13 @@ func TestAURUpgradeMessageExplainsPersistedMenuRows(t *testing.T) {
 	if result.code != 0 {
 		t.Fatal(result.err)
 	}
-	packagingRequireContains(t, result.out, "Keep jq installed until", "rimokon menu install as your normal user", "rolling back", "reinstall jq")
+	packagingRequireContains(t, result.out, "Keep jq installed until", "rimokon menu install as your normal user", "rolling back", "reinstall jq", "Remove or disable eyad.beam", "rimokon remote --window, rimokon cast --window", "ttf-jetbrains-mono-nerd", "/usr/share/rimokon/skills/rimokon/SKILL.md")
+	if strings.Contains(result.out, "cp -r /usr/share/rimokon/skills/rimokon") {
+		t.Error("copying the skill directory would copy a dangling relative symlink")
+	}
+	if strings.Contains(result.out, "omarchy-rimokon-plugin") {
+		t.Error("package hook names a mirror that may not have been published")
+	}
 }
 
 func TestAURPackagesShareInstallMessage(t *testing.T) {
@@ -247,10 +248,37 @@ func TestAURInstallFilesLaysOutBeam(t *testing.T) {
 	testFile(t, beam, "#!/bin/sh\n", 0o600)
 	// This is the package() layout helper, not install.sh. The only destination
 	// is a temporary package tree, and the input program is a dummy file.
-	tools := packagingTools(t, "bash", "install", "ln", "find", "sed")
-	result := runPackaging(t, packagingRoot(t), tools, nil, false, aurFile(t, "install-files.sh"), pkgdir, beam, "rimokon-bin")
+	tools := packagingTools(t, "bash", "install", "ln", "find", "sed", "mkdir", "cat")
+	home := t.TempDir()
+	xdg := filepath.Join(home, "managed-config")
+	for _, dir := range []string{filepath.Join(home, ".config"), xdg} {
+		packagingMkdir(t, filepath.Join(dir, "beam", "keys"))
+		testFile(t, filepath.Join(dir, "beam", "keys", "sentinel"), "paired", 0600)
+	}
+	env := []string{"HOME=" + home, "XDG_CONFIG_HOME=" + xdg}
+	result := runPackaging(t, packagingRoot(t), tools, env, false, aurFile(t, "install-files.sh"), pkgdir, beam, "rimokon-bin")
 	if result.code != 0 {
 		t.Fatalf("install-files.sh: %+v", result)
+	}
+	hook := runPackaging(t, packagingRoot(t), tools, env, false, "-c", `source "$1"; post_install; post_upgrade`, "_", aurFile(t, "rimokon.install"))
+	if hook.code != 0 {
+		t.Fatalf("package hook: %+v", hook)
+	}
+	for _, dir := range []string{filepath.Join(home, ".config"), xdg} {
+		if _, err := os.Lstat(filepath.Join(dir, "rimokon")); !os.IsNotExist(err) {
+			t.Fatalf("package or hook created new settings directory: %v", err)
+		}
+		if got := packagingRead(t, filepath.Join(dir, "beam", "keys", "sentinel")); got != "paired" {
+			t.Fatalf("legacy pairing changed: %q", got)
+		}
+	}
+	if err := filepath.WalkDir(pkgdir, func(path string, entry fs.DirEntry, err error) error {
+		if err == nil && (strings.HasSuffix(path, "/.config/rimokon") || strings.HasSuffix(path, "/etc/xdg/rimokon")) {
+			t.Errorf("package contains a new settings directory: %s", path)
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
 	}
 	lib := filepath.Join(pkgdir, "usr", "lib", "beam-tv", "bin")
 	installed := filepath.Join(lib, "rimokon")
@@ -329,12 +357,35 @@ func TestAURInstallFilesLaysOutBeam(t *testing.T) {
 			t.Errorf("%s: installed contents differ from the app source", name)
 		}
 	}
+	desktop := filepath.Join(packagingRoot(t), ".local/share/applications/rimokon.desktop")
+	if _, err := os.Stat(desktop); err == nil {
+		path := filepath.Join(pkgdir, "usr/share/applications/rimokon.desktop")
+		if packagingRead(t, path) != packagingRead(t, desktop) {
+			t.Error("installed desktop entry differs from the source")
+		}
+	} else if !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
 	resolved, err := filepath.EvalSymlinks(filepath.Join(lib, "../../../share/beam-tv/apps/linux"))
 	resolvedApp, appErr := filepath.EvalSymlinks(app)
 	if err != nil || appErr != nil || resolved != resolvedApp {
 		t.Errorf("application directory relative to the installed binary: %q, %v; expected %q, %v", resolved, err, resolvedApp, appErr)
 	}
 
+	skills := filepath.Join(pkgdir, "usr/share/beam-tv/skills")
+	if legacy, err := os.Lstat(filepath.Join(skills, "beam")); err != nil || !legacy.IsDir() {
+		t.Fatalf("old packaged skill must remain a real directory: %v", err)
+	}
+	if link, err := os.Readlink(filepath.Join(skills, "rimokon")); err != nil || link != "beam" {
+		t.Fatalf("new skill should be a link to the preserved directory: %q, %v", link, err)
+	}
+	sourceSkill := filepath.Join(packagingRoot(t), "skills/rimokon/SKILL.md")
+	if _, err := os.Stat(sourceSkill); os.IsNotExist(err) {
+		sourceSkill = filepath.Join(packagingRoot(t), "skills/beam/SKILL.md")
+	}
+	if packagingRead(t, filepath.Join(skills, "rimokon/SKILL.md")) != packagingRead(t, sourceSkill) {
+		t.Error("installed skill is not the current source skill")
+	}
 	unit := packagingRead(t, filepath.Join(pkgdir, "usr", "lib", "systemd", "user", "rimokon-mpris.service"))
 	packagingRequireContains(t, unit, "\nExecStart=/usr/bin/rimokon mpris\n")
 }

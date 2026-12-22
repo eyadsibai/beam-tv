@@ -347,8 +347,12 @@ func TestAURCheckCommentMatchesNativeSuite(t *testing.T) {
 	pkg := aurPKGBUILD(t, "rimokon")
 	_, body, _ := strings.Cut(pkg, "check() {")
 	check, _, _ := strings.Cut(body, "\n}")
-	ciWorkflowContains(t, "source package check", check, "BEAM_NO_DISCOVERY=1 go test ./...")
-	ciWorkflowExcludes(t, "source package check", check, "isn't repeated here")
+	ciWorkflowContains(t, "short source package check", check, "./rimokon version", `"v$pkgver"`, "go test ./internal/version ./internal/shared/apps ./internal/shared/config", "BEAM_NO_DISCOVERY=1")
+	ciWorkflowExcludes(t, "short source package check", check, "go test ./...")
+	job := ciWorkflowRead(t, ".github/workflows/aur.yml").jobs["aur"]
+	full := proofStep(t, job, "Full native suite on Arch")
+	ciWorkflowContains(t, "full Arch CI check", full, "BEAM_NO_DISCOVERY=1 go test ./...")
+	ciWorkflowExcludes(t, "full Arch CI check", full, "continue-on-error:", "        if:", "|| true")
 }
 
 func TestLinuxReleaseGateRequiresAllExactTagJobs(t *testing.T) {

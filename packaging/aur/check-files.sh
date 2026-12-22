@@ -56,3 +56,7 @@ SH
 chmod +x "$home/tools/yt-dlp"
 run_beam "$lib/beam" youtube search rain >"$home/search-out"
 grep -Fq '"title": "Rain"' "$home/search-out"
+# A package smoke run using the old configuration must not create an empty
+# new configuration directory or obscure the settings and pairings it found.
+[[ ! -e "$XDG_CONFIG_HOME/rimokon" && ! -L "$XDG_CONFIG_HOME/rimokon" ]]
+cmp "$examples/config.toml" "$XDG_CONFIG_HOME/beam/config.toml"
