@@ -52,7 +52,7 @@ func (c *command) testScreen(ctx context.Context, args []string, tv *config.Dict
 	if host != "" {
 		// A cast address override may point to a completely different TV.
 		// Never query or reopen an app on the configured device in that case.
-		remember = func(context.Context) func(context.Context) error { return nil }
+		remember = func(context.Context) caster.ScreenForeground { return caster.ScreenForeground{} }
 	}
 	if host == "" {
 		if locator, ok := c.drv.(device.Locator); ok {
@@ -83,30 +83,39 @@ func (c *command) testScreen(ctx context.Context, args []string, tv *config.Dict
 // rememberScreen keeps only an app or input explicitly reported by the TV.
 // It doesn't pair or wake a TV just to learn what was on it. Reopening it does
 // not promise to resume the exact video inside the app.
-func (c *command) rememberScreen(ctx context.Context) func(context.Context) error {
+func (c *command) rememberScreen(ctx context.Context) caster.ScreenForeground {
 	if kind := c.drv.Info().Kind; kind != "lg" && kind != "androidtv" {
-		return nil
+		return caster.ScreenForeground{}
 	}
-	wait, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-	s, err := c.drv.Connect(wait, device.PairNever)
-	if err != nil {
-		return nil
-	}
-	app, err := s.Foreground(wait)
-	s.Close()
-	if err != nil || app.ID == "" {
-		return nil
-	}
-	return func(ctx context.Context) error {
-		s, err := c.drv.Connect(ctx, device.PairNever)
+	current := func(ctx context.Context) (device.App, error) {
+		wait, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+		s, err := c.drv.Connect(wait, device.PairNever)
 		if err != nil {
-			return err
+			return device.App{}, err
 		}
 		defer s.Close()
-		if r, ok := s.(device.Recaller); ok {
-			return r.Reopen(ctx, app.ID)
-		}
-		return s.Launch(ctx, app, nil)
+		return s.Foreground(wait)
+	}
+	app, err := current(ctx)
+	if err != nil || app.ID == "" {
+		return caster.ScreenForeground{}
+	}
+	return caster.ScreenForeground{
+		Current: func(ctx context.Context) (string, error) {
+			a, err := current(ctx)
+			return a.ID, err
+		},
+		Restore: func(ctx context.Context) error {
+			s, err := c.drv.Connect(ctx, device.PairNever)
+			if err != nil {
+				return err
+			}
+			defer s.Close()
+			if r, ok := s.(device.Recaller); ok {
+				return r.Reopen(ctx, app.ID)
+			}
+			return s.Launch(ctx, app, nil)
+		},
 	}
 }

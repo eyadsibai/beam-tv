@@ -68,6 +68,7 @@ func makeScreenPattern(ctx context.Context, dir string, p screenPattern) (string
 type screenCheckReceiver struct {
 	load  func(context.Context, string, string) error
 	state func(context.Context) (string, float64, bool)
+	owns  func(context.Context) (bool, error)
 	pause func(context.Context) error
 	stop  func(context.Context) error
 	close func()
@@ -97,9 +98,16 @@ func checkReceiver(ctx context.Context, host string, useCast bool, port int) (sc
 		ours := func(ctx context.Context) (bool, error) {
 			st, err := ask(ctx, py.NewObject().Set("cmd", "status"))
 			if err != nil {
-				return false, err
+				return false, errScreenUncertain
 			}
-			return !py.Truthy(st.Get("other_app")) && text(st.Get("content")) == expected, nil
+			if py.Truthy(st.Get("other_app")) {
+				return false, nil
+			}
+			content := text(st.Get("content"))
+			if content == "" {
+				return false, errScreenUncertain
+			}
+			return content == expected, nil
 		}
 		return screenCheckReceiver{
 			load: func(ctx context.Context, title, url string) error {
@@ -114,27 +122,31 @@ func checkReceiver(ctx context.Context, host string, useCast bool, port int) (sc
 				}
 				return text(st.Get("state")), number(st.Get("position")), st.Has("position")
 			},
+			owns: ours,
 			pause: func(ctx context.Context) error {
 				ok, err := ours(ctx)
 				if err != nil {
 					return err
 				}
 				if !ok {
-					return errors.New("another cast replaced the pattern")
+					return errScreenSuperseded
 				}
 				return command(ctx, "pause")
 			},
 			stop: func(ctx context.Context) error {
 				ok, err := ours(ctx)
-				if err != nil || !ok {
+				if err != nil {
 					return err
+				}
+				if !ok {
+					return errScreenSuperseded
 				}
 				if err := command(ctx, "stop"); err != nil {
 					// A different sender may have taken the session between
 					// the status and stop. Don't report their video's refusal
 					// as a failed stop of our pattern.
 					if ok, statusErr := ours(ctx); statusErr == nil && !ok {
-						return nil
+						return errScreenSuperseded
 					}
 					return err
 				}
@@ -147,8 +159,27 @@ func checkReceiver(ctx context.Context, host string, useCast bool, port int) (sc
 	if err != nil {
 		return screenCheckReceiver{}, err
 	}
+	var expected string
+	ours := func(ctx context.Context) (bool, error) {
+		uri, err := p.MediaURI(ctx)
+		if err != nil {
+			return false, errScreenUncertain
+		}
+		return uri == expected, nil
+	}
+	guarded := func(ctx context.Context, action func(context.Context) error) error {
+		ok, err := ours(ctx)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return errScreenSuperseded
+		}
+		return action(ctx)
+	}
 	return screenCheckReceiver{
 		load: func(ctx context.Context, title, url string) error {
+			expected = url
 			if err := p.Load(ctx, dlna.Video{Title: title, URL: url, MIME: "video/mp4", Seekable: true}); err != nil {
 				return err
 			}
@@ -162,7 +193,10 @@ func checkReceiver(ctx context.Context, host string, useCast bool, port int) (sc
 			at, known, _ := p.Position(ctx)
 			return state, float64(at), known
 		},
-		pause: p.Pause, stop: p.Stop, close: func() {},
+		owns:  ours,
+		pause: func(ctx context.Context) error { return guarded(ctx, p.Pause) },
+		stop:  func(ctx context.Context) error { return guarded(ctx, p.Stop) },
+		close: func() {},
 	}, nil
 }
 
@@ -201,13 +235,50 @@ func LockScreenCheck() (string, func(), error) {
 	return dir, unlock, err
 }
 
+var (
+	errScreenSuperseded = errors.New("another video or app replaced the pattern")
+	errScreenUncertain  = errors.New("couldn't confirm the TV's current video")
+)
+
+// ScreenForeground lets the caller supply a previous app or input and read
+// the foreground again after the receiver loads a pattern. A zero value is a
+// TV that cannot report a previous app reliably.
+type ScreenForeground struct {
+	Current func(context.Context) (string, error)
+	Restore func(context.Context) error
+}
+
+// confirmScreen distinguishes a replacement from an unavailable identity. If
+// only the media URI is confirmed, stopping our media is safe but reopening
+// the previous app is not.
+func confirmScreen(ctx context.Context, receiver screenCheckReceiver, foreground ScreenForeground, shown string) (own, restore bool, err error) {
+	own, err = receiver.owns(ctx)
+	if err != nil || !own {
+		return own, false, err
+	}
+	if foreground.Current == nil {
+		return true, false, nil
+	}
+	if shown == "" {
+		return true, false, errors.New("couldn't confirm the current foreground app or input")
+	}
+	current, err := foreground.Current(ctx)
+	if err != nil || current == "" {
+		return true, false, errors.New("couldn't confirm the current foreground app or input")
+	}
+	if shown != current {
+		return false, false, nil
+	}
+	return true, foreground.Restore != nil, nil
+}
+
 // ScreenCheck serves a temporary set of local patterns to a single receiver.
 // It takes the caster's service lock for its entire foreground session: it
 // never replaces a queue, kills a daemon, or starts a background caster.
-// remember is called before the first load and may return a restoration
-// function for the previous app or input.
+// remember is called before the first load and may provide a foreground
+// reader and a restoration function for the previous app or input.
 func ScreenCheck(ctx context.Context, host string, useCast, lg bool, in io.Reader, out io.Writer,
-	remember func(context.Context) func(context.Context) error) (err error) {
+	remember func(context.Context) ScreenForeground) (err error) {
 	dir, unlock, err := LockScreenCheck()
 	if err != nil {
 		return err
@@ -243,28 +314,52 @@ func ScreenCheck(ctx context.Context, host string, useCast, lg bool, in io.Reade
 	}()
 	var sent *Sent
 	var touched bool
-	restore := remember(ctx)
+	var shown string
+	foreground := remember(ctx)
+	superseded := func() {
+		fmt.Fprintln(out, "Another video or app replaced the pattern; ending the check.")
+	}
 	defer func() {
-		if touched {
-			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
-			defer cancel()
-			if stopErr := receiver.stop(cleanup); stopErr != nil {
+		if sent != nil {
+			defer sent.Back()
+		}
+		if !touched {
+			return
+		}
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+		defer cancel()
+		own, restore, ownershipErr := confirmScreen(cleanup, receiver, foreground, shown)
+		if ownershipErr != nil {
+			err = errors.Join(err, ownershipErr)
+		}
+		if !own {
+			if ownershipErr == nil {
+				superseded()
+			}
+			return
+		}
+		if stopErr := receiver.stop(cleanup); stopErr != nil {
+			if errors.Is(stopErr, errScreenSuperseded) {
+				superseded()
+				return
+			}
+			if errors.Is(stopErr, errScreenUncertain) {
+				err = errors.Join(err, stopErr)
+			} else {
 				err = errors.Join(err, errors.New("couldn't stop the screen pattern on the TV"))
 			}
-			if restore != nil {
-				if restoreErr := restore(cleanup); restoreErr != nil {
-					err = errors.Join(err, errors.New("couldn't restore the previous app or input"))
-				}
-			}
+			return
 		}
-		if sent != nil {
-			sent.Back()
+		if restore {
+			if restoreErr := foreground.Restore(cleanup); restoreErr != nil {
+				err = errors.Join(err, errors.New("couldn't restore the previous app or input"))
+			}
 		}
 	}()
 
 	fmt.Fprintln(out, "This helps you look for burn-in, image retention and dead or stuck pixels. It doesn't diagnose or repair them.")
 	fmt.Fprintln(out, "Type next (n), prev (p), or stop (q), then Enter. Ctrl-C also stops the check.")
-	if restore == nil {
+	if foreground.Restore == nil {
 		fmt.Fprintln(out, "This TV's previous app or input isn't known; select it again on the TV when finished.")
 	}
 	inputCtx, endInput := context.WithCancel(ctx)
@@ -280,12 +375,24 @@ func ScreenCheck(ctx context.Context, host string, useCast, lg bool, in io.Reade
 		if err != nil {
 			return err
 		}
+		if touched {
+			own, _, err := confirmScreen(ctx, receiver, foreground, shown)
+			if err != nil {
+				return err
+			}
+			if !own {
+				touched = false
+				superseded()
+				return nil
+			}
+		}
 		if sent != nil {
 			sent.Back()
 		}
 		sent = &Sent{File: file, Cast: useCast}
 		server.Send(sent)
 		touched = true
+		shown = ""
 		if err := receiver.load(ctx, p.title, base+sent.FilePath()); err != nil {
 			if ctx.Err() != nil {
 				return ctx.Err()
@@ -297,7 +404,20 @@ func ScreenCheck(ctx context.Context, host string, useCast, lg bool, in io.Reade
 		}
 		if !p.moving {
 			if err := receiver.pause(ctx); err != nil {
+				if errors.Is(err, errScreenSuperseded) {
+					touched = false
+					superseded()
+					return nil
+				}
+				if errors.Is(err, errScreenUncertain) {
+					return err
+				}
 				return errors.New("the TV couldn't hold the solid pattern")
+			}
+		}
+		if foreground.Current != nil {
+			if app, err := foreground.Current(ctx); err == nil {
+				shown = app
 			}
 		}
 		fmt.Fprintf(out, "%d/%d: %s\n", index+1, len(screenPatterns), p.title)

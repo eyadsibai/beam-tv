@@ -3,7 +3,10 @@
 package beam
 
 import (
+	"context"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -13,6 +16,7 @@ import (
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/contract"
+	"github.com/eyadsibai/beam-tv/core/internal/dlna"
 	castsim "github.com/eyadsibai/beam-tv/core/internal/sim/cast"
 	dlnasim "github.com/eyadsibai/beam-tv/core/internal/sim/dlna"
 	"github.com/eyadsibai/beam-tv/core/internal/sim/lg"
@@ -299,6 +303,76 @@ func TestScreenCheckDoesNotStopReplacementCast(t *testing.T) {
 	device.State(&state)
 	if state.Media.State != "PLAYING" {
 		t.Errorf("the other sender's video was stopped: %s", state.Media.State)
+	}
+	noScreenResidue(t, h)
+}
+
+func TestScreenCheckDoesNotStopReplacementDLNA(t *testing.T) {
+	h, tv := screenHome(t)
+	p := h.Start("test-screen")
+	waitScreen(t, h, p, "White")
+
+	// A different sender starts a new movie on the same simulator and the
+	// user moves to another foreground app. The check no longer owns either.
+	file := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte("another sender's video"))
+	}))
+	defer file.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	player, err := dlna.FindPlayer(ctx, tv.Host(), 0)
+	must(t, err)
+	must(t, player.Load(ctx, dlna.Video{Title: "other", URL: file.URL + "/other.mp4", MIME: "video/mp4", Seekable: true}))
+	must(t, player.Play(ctx, time.Second))
+	must(t, tv.Set(map[string]any{"app": "youtube.leanback.v4"}))
+	p.Write("stop\n")
+	p.CloseInput()
+	if r := p.Wait(); r.Code != 0 || r.Err != "" {
+		t.Fatalf("screen check stop: %+v", r)
+	}
+	st := tv.State()
+	if st.DLNA.State != "PLAYING" || st.App != "youtube.leanback.v4" || len(st.Launches) != 0 {
+		t.Errorf("screen check overrode replacement playback: state %s, app %s, launches %v", st.DLNA.State, st.App, st.Launches)
+	}
+	noScreenResidue(t, h)
+}
+
+func TestScreenCheckDoesNotReopenOverNewForeground(t *testing.T) {
+	h, tv := screenHome(t)
+	p := h.Start("test-screen")
+	waitScreen(t, h, p, "White")
+	// Some TVs keep the old URI after switching apps. Do not infer ownership
+	// of the physical screen just from that URI.
+	must(t, tv.Set(map[string]any{"app": "youtube.leanback.v4"}))
+	p.Write("next\n")
+	p.CloseInput()
+	if r := p.Wait(); r.Code != 0 || r.Err != "" {
+		t.Fatalf("screen check exit after replacement app: %+v", r)
+	}
+	st := tv.State()
+	if st.App != "youtube.leanback.v4" || len(st.Launches) != 0 || strings.Contains(st.DLNA.URI, "grey50.mp4") {
+		t.Errorf("screen check changed the replacement app or advanced the pattern: %s, launches %v", st.App, st.Launches)
+	}
+	noScreenResidue(t, h)
+}
+
+func TestScreenCheckUncertainDLNAIdentity(t *testing.T) {
+	h, tv := screenHome(t)
+	p := h.Start("test-screen")
+	waitScreen(t, h, p, "White")
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	player, err := dlna.FindPlayer(ctx, tv.Host(), 0)
+	must(t, err)
+	must(t, player.Load(ctx, dlna.Video{Title: "cleared", URL: "", MIME: "video/mp4", Seekable: true}))
+	p.Write("stop\n")
+	p.CloseInput()
+	r := p.Wait()
+	if r.Code != 1 || !strings.Contains(r.Err, "couldn't confirm") {
+		t.Fatalf("uncertain receiver identity: %+v", r)
+	}
+	if len(tv.State().Launches) != 0 {
+		t.Error("reopened an app without knowing which video the TV now has")
 	}
 	noScreenResidue(t, h)
 }
