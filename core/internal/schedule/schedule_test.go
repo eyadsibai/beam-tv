@@ -94,7 +94,9 @@ func TestDurableClaimBeforeActionAndNoRetry(t *testing.T) {
 	done := make(chan error, 1)
 	go func() {
 		done <- s.RunDue(ctx, func() time.Time { return at }, func(context.Context, Plan) error {
-			calls.Add(1)
+			if calls.Add(1) != 1 {
+				return ErrChanged
+			}
 			rows, err := s.List(ctx)
 			if err != nil || len(rows) != 1 || rows[0].LastClaim != "2026-03-01" || rows[0].LastResult != "claimed" {
 				t.Errorf("claim not durable before action: %+v, %v", rows, err)
@@ -219,5 +221,85 @@ func TestCorruptStateCannotExposeUnreviewedArguments(t *testing.T) {
 	}
 	if _, err := s.List(ctx); err == nil {
 		t.Fatal("corrupt result was accepted")
+	}
+}
+
+func TestWorkersCannotOverlapDifferentSchedules(t *testing.T) {
+	ctx := context.Background()
+	s := Store{Dir: t.TempDir()}
+	r, _ := ParseRule("daily", "23:00", "UTC")
+	for range 2 {
+		if _, err := s.Add(ctx, r, examplePlan(), instant("2026-03-01T22:00:00Z"), nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	at := instant("2026-03-01T23:00:00Z")
+	now := func() time.Time { return at }
+	var count atomic.Int32
+	entered, release := make(chan struct{}), make(chan struct{})
+	done := make(chan error, 1)
+	run := func(context.Context, Plan) error {
+		if count.Add(1) == 1 {
+			close(entered)
+			<-release
+		}
+		return nil
+	}
+	go func() { done <- s.RunDue(ctx, now, run) }()
+	<-entered
+	err := s.RunDue(ctx, now, run)
+	overlapped := count.Load() != 1
+	close(release)
+	workerErr := <-done
+	if err != nil || workerErr != nil || overlapped || count.Load() != 2 {
+		t.Fatalf("workers overlapped or omitted work: count=%d overlap=%v errors %v %v", count.Load(), overlapped, err, workerErr)
+	}
+}
+
+func TestTimerFailureLeavesNoUnsafeSchedule(t *testing.T) {
+	ctx := context.Background()
+	s := Store{Dir: t.TempDir()}
+	r, _ := ParseRule("daily", "23:00", "UTC")
+	created := instant("2026-03-01T22:00:00Z")
+	fail := func() error { return errors.New("timer refused") }
+	if _, err := s.Add(ctx, r, examplePlan(), created, fail); err == nil {
+		t.Fatal("add succeeded without timer")
+	}
+	rows, _ := s.List(ctx)
+	if len(rows) != 0 {
+		t.Fatal("failed add left schedule")
+	}
+	rec, err := s.Add(ctx, r, examplePlan(), created, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Change(ctx, rec.ID, false, fail); err == nil {
+		t.Fatal("stop failure was hidden")
+	}
+	rows, _ = s.List(ctx)
+	if len(rows) != 1 || rows[0].Enabled {
+		t.Fatal("stop failure left schedule enabled")
+	}
+}
+
+func TestCompletionDoesNotClearReviewRequestedDuringAction(t *testing.T) {
+	ctx := context.Background()
+	s := Store{Dir: t.TempDir()}
+	r, _ := ParseRule("daily", "23:00", "UTC")
+	if _, err := s.Add(ctx, r, examplePlan(), instant("2026-03-01T22:00:00Z"), nil); err != nil {
+		t.Fatal(err)
+	}
+	entered, release := make(chan struct{}), make(chan struct{})
+	done := make(chan error, 1)
+	go func() {
+		done <- s.RunDue(ctx, func() time.Time { return instant("2026-03-01T23:00:00Z") }, func(context.Context, Plan) error { close(entered); <-release; return nil })
+	}()
+	<-entered
+	err := s.Review(ctx, func(Plan) error { return ErrChanged })
+	close(release)
+	workerErr := <-done
+	rows, listErr := s.List(ctx)
+	if err != nil || workerErr != nil || listErr != nil || len(rows) != 1 || rows[0].Enabled || rows[0].LastResult != "needs review" {
+		t.Fatalf("completion hid review: %+v %v %v %v", rows, err, workerErr, listErr)
 	}
 }

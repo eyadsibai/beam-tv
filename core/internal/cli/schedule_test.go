@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
 	driverlg "github.com/eyadsibai/beam-tv/core/internal/drivers/lg"
@@ -205,8 +206,26 @@ func TestScheduleSceneEffectsStayOnExactTVAndSpeaker(t *testing.T) {
 	t.Setenv("LGTV_HOST", "127.0.0.81")
 	t.Setenv("BEAM_SPEAKER", "sound")
 	t.Setenv("BEAM_SONOS_PORT", "1")
-	if err := runSchedulePlan(context.Background(), plan); err != nil {
+	ctx := context.Background()
+	store := schedule.Store{Dir: t.TempDir()}
+	rule, _ := schedule.ParseRule("daily", "23:00", "UTC")
+	at := time.Date(2026, time.March, 1, 23, 0, 0, 0, time.UTC)
+	if _, err := store.Add(ctx, rule, plan, at.Add(-time.Hour), nil); err != nil {
 		t.Fatal(err)
+	}
+	if err := store.RunDue(ctx, func() time.Time { return at }, runSchedulePlan); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := store.List(ctx)
+	if err != nil || len(rows) != 1 || rows[0].LastResult != "succeeded" {
+		t.Fatalf("scheduled run result: %+v %v", rows, err)
+	}
+	before := len(sound.State().Actions)
+	if err := store.RunDue(ctx, func() time.Time { return at.Add(30 * time.Second) }, runSchedulePlan); err != nil {
+		t.Fatal(err)
+	}
+	if len(sound.State().Actions) != before {
+		t.Fatal("duplicate occurrence reached the simulator")
 	}
 	if !living.State().Muted || other.State().Muted || sound.State().Volume != 17 {
 		t.Fatalf("wrong effects: living muted %v, other muted %v, speaker volume %d", living.State().Muted, other.State().Muted, sound.State().Volume)
@@ -258,5 +277,18 @@ func TestScheduleOffCancelsSleepTimer(t *testing.T) {
 	}
 	if _, ok := sleeptimer.Current("living", tok); ok {
 		t.Fatal("scheduled off left the previous sleep timer armed")
+	}
+}
+
+func TestScheduleJSONIncludesZeroVolume(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("Linux scheduler")
+	}
+	_, run := sleepHome(t, scheduleConfig)
+	if code, _, errs := run("schedule", "add", "daily", "23:00", "--zone", "UTC", "-t", "=living", "vol", "0"); code != 0 {
+		t.Fatal(errs)
+	}
+	if code, out, errs := run("schedule", "list", "--json"); code != 0 || !strings.Contains(out, `"level":0`) {
+		t.Fatalf("zero level missing: %d %s %s", code, out, errs)
 	}
 }

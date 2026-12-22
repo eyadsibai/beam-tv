@@ -284,8 +284,8 @@ func (s Store) RunDue(ctx context.Context, now func() time.Time, run func(contex
 		}
 		if err := s.locked(ctx, func(rows []Record) error {
 			idx := slices.IndexFunc(rows, func(r Record) bool { return r.ID == claimed.ID && r.LastClaim == claimed.LastClaim })
-			if idx < 0 {
-				return nil
+			if idx < 0 || rows[idx].LastResult == "needs review" {
+				return nil // removal or review during an in-flight action wins
 			}
 			rows[idx].LastResult = result
 			if result == "needs review" {

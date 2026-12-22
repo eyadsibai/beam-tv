@@ -122,7 +122,7 @@ type scheduleActionView struct {
 	Type    string `json:"type"`
 	Name    string `json:"name"`
 	Command string `json:"command"`
-	Level   int    `json:"level,omitempty"`
+	Level   *int   `json:"level,omitempty"`
 	App     string `json:"app,omitempty"`
 }
 type scheduleView struct {
@@ -169,7 +169,12 @@ func (b *beam) showSchedules(rows []schedule.Record, asJSON bool) int {
 			if !slices.Contains(v.Targets, target) {
 				v.Targets = append(v.Targets, target)
 			}
-			v.Actions = append(v.Actions, scheduleActionView{Type: target.Type, Name: target.Name, Command: a.Command, Level: a.Level, App: a.App})
+			view := scheduleActionView{Type: target.Type, Name: target.Name, Command: a.Command, App: a.App}
+			if a.Command == "vol" || a.Command == "wait-tv" {
+				level := a.Level
+				view.Level = &level
+			}
+			v.Actions = append(v.Actions, view)
 		}
 		views = append(views, v)
 	}
@@ -186,8 +191,8 @@ func (b *beam) showSchedules(rows []schedule.Record, asJSON bool) int {
 		}
 		for _, a := range v.Actions {
 			fmt.Fprintf(b.stdout, "  %s %s %s", a.Type, a.Name, a.Command)
-			if a.Command == "vol" || a.Command == "wait-tv" {
-				fmt.Fprintf(b.stdout, " %d", a.Level)
+			if a.Level != nil {
+				fmt.Fprintf(b.stdout, " %d", *a.Level)
 			}
 			if a.App != "" {
 				fmt.Fprintf(b.stdout, " %s", a.App)
