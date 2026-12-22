@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	goruntime "runtime"
 	"strings"
 	"testing"
 	"time"
@@ -510,7 +511,10 @@ func TestDoctorNamesWhatIsOld(t *testing.T) {
 	file(t, h, unit, "[Service]\nExecStart=/usr/bin/beam devmode renew\n")
 	r := h.With("BEAM_TV=living").Run("beam", "doctor")
 	mustSay(t, r.Out, h.Path("config/beam"), h.Path("state/beam"), h.Path("cache/beam"), "beam settings move",
-		"BEAM_TV", "RIMOKON_TV", "devmode.service runs beam", "run as beam")
+		"BEAM_TV", "RIMOKON_TV", "run as beam")
+	if goruntime.GOOS == "linux" { // systemd's units are there alone
+		mustSay(t, r.Out, "devmode.service runs beam")
+	}
 	if by := h.Run("rimokon", "doctor").Out; !strings.Contains(by, "rimokon settings move") || strings.Contains(by, "→ beam settings move") {
 		t.Errorf("run as rimokon, it says to run that:\n%s", by)
 	}

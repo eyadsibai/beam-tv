@@ -119,6 +119,9 @@ func TestMacRetiredPythonUnitCoverage(t *testing.T) {
 			{"./internal/ci", "^(TestAURPackagesNeedSamePrograms|TestAURDefaultInstallKeepsFFmpegAndOptionalExtractor|TestOtherPackagesDoNotWrapOptionalOrTestTools|TestAURPackagesReplaceEachOtherAndOldGitPackage|TestAURReleaseWorkflowLinesToFillIn|TestReleaseLayoutComesFromCheckedOutTag|TestAURUpgradeMessageExplainsPersistedMenuRows|TestAURPackagesShareInstallMessage)$", 8},
 			{"./internal/shared/youtube", "^TestLinkCases$", 1},
 		}},
+		{"Settings folders move on a Mac's file system", "1", []nativeSelection{
+			{"./internal/shared/config", "^TestMoveFolders", 6}, // the swap is a system call of its own there
+		}},
 	}
 	for _, selected := range additional {
 		var commands []string
