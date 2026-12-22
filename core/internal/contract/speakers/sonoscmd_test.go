@@ -176,8 +176,8 @@ func TestSonosCommand_Refused(t *testing.T) {
 
 func TestSonosCommand_WithoutSocoCLI(t *testing.T) {
 	h := newHome(t)
-	for _, cmd := range []string{"play", "list_queue"} {
-		h.fails("beam: beam sonos knows volume, relative_volume, mute and playback; for '"+cmd+"', install soco-cli\n",
+	for _, cmd := range []string{"start", "list_queue"} {
+		h.fails("beam: beam sonos knows volume, relative_volume, mute, playback, state, play, pause, stop and track; for '"+cmd+"', install soco-cli\n",
 			"sonos", cmd, "x")
 	}
 }

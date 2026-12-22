@@ -106,6 +106,9 @@ var errNotJSON = errors.New("send a JSON object")
 // ServeHTTP is the speaker's UPnP, and the endpoints for tests, as the Python one's
 // http.server answered them.
 func (s *Sim) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path == "/MediaRenderer/AVTransport/Event" && s.trackEvent(w, r) {
+		return
+	}
 	if r.Method != "GET" && r.Method != "POST" {
 		simkit.Unsupported(w, r.Method, server)
 		return
@@ -327,6 +330,10 @@ func (s *Sim) carryOut(which string, args Args) (Args, error) {
 	case "AVTransport#GetTransportInfo":
 		return Args{{"CurrentTransportState", s.playback}, {"CurrentTransportStatus", "OK"}, {"CurrentSpeed", "1"}}, nil
 	case "AVTransport#GetPositionInfo":
+		if t := s.track; t != nil {
+			return Args{{"Track", t.Number}, {"TrackDuration", t.Duration}, {"TrackMetaData", t.Metadata}, {"TrackURI", t.URI},
+				{"RelTime", t.Position}, {"AbsTime", "NOT_IMPLEMENTED"}, {"RelCount", "2147483647"}, {"AbsCount", "2147483647"}}, nil
+		}
 		meta := `<DIDL-Lite xmlns:dc="http://purl.org/dc/elements/1.1/" ` +
 			`xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/" ` +
 			`xmlns:r="urn:schemas-rinconnetworks-com:metadata-1-0/" ` +
@@ -338,12 +345,26 @@ func (s *Sim) carryOut(which string, args Args) (Args, error) {
 		return Args{{"Track", "1"}, {"TrackDuration", trackDuration}, {"TrackMetaData", meta}, {"TrackURI", trackURI},
 			{"RelTime", "0:00:42"}, {"AbsTime", "NOT_IMPLEMENTED"}, {"RelCount", "2147483647"}, {"AbsCount", "2147483647"}}, nil
 	case "AVTransport#GetMediaInfo":
+		if t := s.track; t != nil {
+			return Args{{"NrTracks", "1"}, {"MediaDuration", "NOT_IMPLEMENTED"}, {"CurrentURI", t.MediaURI},
+				{"CurrentURIMetaData", t.MediaMetadata}, {"NextURI", ""}, {"NextURIMetaData", ""}, {"PlayMedium", "NETWORK"},
+				{"RecordMedium", "NOT_IMPLEMENTED"}, {"WriteStatus", "NOT_IMPLEMENTED"}}, nil
+		}
 		return Args{{"NrTracks", "1"}, {"MediaDuration", "NOT_IMPLEMENTED"}, {"CurrentURI", "x-rincon-queue:" + s.uid + "#0"},
 			{"CurrentURIMetaData", ""}, {"NextURI", ""}, {"NextURIMetaData", ""}, {"PlayMedium", "NETWORK"},
 			{"RecordMedium", "NOT_IMPLEMENTED"}, {"WriteStatus", "NOT_IMPLEMENTED"}}, nil
 	case "ZoneGroupTopology#GetZoneGroupState":
 		return Args{{"ZoneGroupState", s.zoneGroupState()}}, nil
 	case "ZoneGroupTopology#GetZoneGroupAttributes":
+		if len(s.group) > 0 {
+			var names, uids []string
+			for _, room := range s.group {
+				names = append(names, room.name)
+				uids = append(uids, room.uid)
+			}
+			return Args{{"CurrentZoneGroupName", strings.Join(names, ", ")}, {"CurrentZoneGroupID", s.group[0].uid + ":1"},
+				{"CurrentZonePlayerUUIDsInGroup", strings.Join(uids, ",")}, {"CurrentMuseHouseholdId", household + ".0"}}, nil
+		}
 		return Args{{"CurrentZoneGroupName", s.name}, {"CurrentZoneGroupID", s.uid + ":1"},
 			{"CurrentZonePlayerUUIDsInGroup", s.uid}, {"CurrentMuseHouseholdId", household + ".0"}}, nil
 	case "DeviceProperties#GetHouseholdID":
@@ -378,16 +399,23 @@ func (s *Sim) macAddress() string {
 }
 
 func (s *Sim) zoneGroupState() string {
-	member := fmt.Sprintf(`<ZoneGroupMember UUID="%s" Location="http://%s:%d/xml/device_description.xml" `, s.uid, s.host, s.port) +
-		`ZoneName=` + simkit.XMLQuoteAttr(s.name) + ` Icon="" Configuration="1" SoftwareVersion="80.1-55014" ` +
-		`SWGen="2" MinCompatibleVersion="79.0-00000" LegacyCompatibleVersion="58.0-00000" ` +
-		`BootSeq="42" TVConfigurationError="0" HdmiCecAvailable="0" WirelessMode="0" ` +
-		`WirelessLeafOnly="0" ChannelFreq="2412" BehindWifiExtender="0" WifiEnabled="1" ` +
-		`EthLink="1" Orientation="0" RoomCalibrationState="4" SecureRegState="3" ` +
-		`VoiceConfigState="0" MicEnabled="0" AirPlayEnabled="0" IdleState="0" ` +
-		`MoreInfo="" SSLPort="1443" HHSSLPort="1843"/>`
-	return fmt.Sprintf(`<ZoneGroupState><ZoneGroups><ZoneGroup Coordinator="%s" ID="%s:1">`, s.uid, s.uid) +
-		member + `</ZoneGroup></ZoneGroups><VanishedDevices></VanishedDevices></ZoneGroupState>`
+	group := s.group
+	if len(group) == 0 {
+		group = []groupMember{{s.host, s.uid, s.name, s.port}}
+	}
+	var members strings.Builder
+	for _, room := range group {
+		members.WriteString(fmt.Sprintf(`<ZoneGroupMember UUID="%s" Location="http://%s:%d/xml/device_description.xml" `, room.uid, room.host, room.port) +
+			`ZoneName=` + simkit.XMLQuoteAttr(room.name) + ` Icon="" Configuration="1" SoftwareVersion="80.1-55014" ` +
+			`SWGen="2" MinCompatibleVersion="79.0-00000" LegacyCompatibleVersion="58.0-00000" ` +
+			`BootSeq="42" TVConfigurationError="0" HdmiCecAvailable="0" WirelessMode="0" ` +
+			`WirelessLeafOnly="0" ChannelFreq="2412" BehindWifiExtender="0" WifiEnabled="1" ` +
+			`EthLink="1" Orientation="0" RoomCalibrationState="4" SecureRegState="3" ` +
+			`VoiceConfigState="0" MicEnabled="0" AirPlayEnabled="0" IdleState="0" ` +
+			`MoreInfo="" SSLPort="1443" HHSSLPort="1843"/>`)
+	}
+	return fmt.Sprintf(`<ZoneGroupState><ZoneGroups><ZoneGroup Coordinator="%s" ID="%s:1">`, group[0].uid, group[0].uid) +
+		members.String() + `</ZoneGroup></ZoneGroups><VanishedDevices></VanishedDevices></ZoneGroupState>`
 }
 
 // description is the device description (s.mu held).

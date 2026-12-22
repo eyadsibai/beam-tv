@@ -1,15 +1,17 @@
-package py
+// The CPython transcript holds text, value and weburl to the same recorded results, so
+// their checks against it are here together, outside the three packages.
+package text_test
 
 import (
 	"encoding/json"
-	"fmt"
-	"net"
 	"os"
 	"path/filepath"
 	"reflect"
-	"runtime"
-	"syscall"
 	"testing"
+
+	"github.com/eyadsibai/beam-tv/core/internal/shared/text"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/value"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/weburl"
 )
 
 // The frozen inputs and expected results are the independent CPython transcript from
@@ -86,16 +88,16 @@ func TestTextHelpersMatchPython(t *testing.T) {
 		t.Fatal("incomplete CPython text transcript")
 	}
 	for i, s := range o.Inputs {
-		root, ext := Splitext(s)
-		fields := Fields(s)
+		root, ext := text.Splitext(s)
+		fields := text.Fields(s)
 		if fields == nil {
 			fields = []string{}
 		}
-		lines := SplitLines(s)
+		lines := text.SplitLines(s)
 		if lines == nil {
 			lines = []string{}
 		}
-		got := []any{Strip(s), RStrip(s), fields, lines, Lower(s), Repr(s), ShellQuote(s), DumpsString(s), Quote(s), []string{root, ext}, IsDigits(s)}
+		got := []any{text.Strip(s), text.RStrip(s), fields, lines, text.Lower(s), text.Repr(s), text.ShellQuote(s), value.DumpsString(s), weburl.Quote(s), []string{root, ext}, text.IsDigits(s)}
 		compareCPython(t, s, got, o.Expected[i])
 	}
 }
@@ -107,10 +109,10 @@ func TestURLHelpersMatchPython(t *testing.T) {
 	}
 	for i, c := range o.Inputs {
 		var joined, split any
-		if j, err := Join(c[0], c[1]); err == nil {
+		if j, err := weburl.Join(c[0], c[1]); err == nil {
 			joined = j
 		}
-		if u, err := SplitURL(c[0]); err == nil {
+		if u, err := weburl.SplitURL(c[0]); err == nil {
 			split = []any{u.Scheme, u.Netloc, u.Path, u.Query, u.Fragment, u.Hostname()}
 		}
 		compareCPython(t, c, []any{joined, split}, o.Expected[i])
@@ -138,72 +140,27 @@ func TestCheckNetlocMatchesPython(t *testing.T) {
 		for c := interval[0]; c <= interval[1]; c++ {
 			host := o.Input.Prefix + string(c) + o.Input.Suffix
 			want := !rejected[c]
-			if got := CheckNetloc(host) == nil; got != want {
+			if got := weburl.CheckNetloc(host) == nil; got != want {
 				t.Errorf("%q: %v, CPython %v", host, got, want)
 			}
 		}
 	}
 }
 
-func TestCheckNetloc(t *testing.T) {
-	for host, ok := range map[string]bool{"x\uff0fy": false, "a\u2100b": false, "\ufe6bx": false, "b\u00fccher.de": true,
-		"tv.local:8080": true, "user@host": true, "": true} {
-		if err := CheckNetloc(host); (err == nil) != ok {
-			t.Errorf("%q: %v", host, err)
+// JSON read as Python's json.loads reads it, and printed back as str(), repr() and
+// json.dumps (with and without ensure_ascii) print it: held to the recorded CPython transcript.
+func TestValuesMatchPython(t *testing.T) {
+	o := readCPythonOracle(t).Values
+	if len(o.Inputs) == 0 || len(o.Inputs) != len(o.Expected) {
+		t.Fatal("incomplete CPython value transcript")
+	}
+	for i, d := range o.Inputs {
+		v, err := value.Load([]byte(d))
+		if err != nil {
+			t.Errorf("%s: %v", d, err)
+			continue
 		}
-	}
-}
-
-func TestDecodeIgnore(t *testing.T) {
-	for in, want := range map[string]string{"ok": "ok", "a\xe2\x82b": "ab", "\xff\xfeA\xed\xa0\x80": "A", "\xc3\xa9": "\u00e9"} {
-		if got := DecodeIgnore([]byte(in)); got != want {
-			t.Errorf("DecodeIgnore(%q) = %q, want %q", in, got, want)
-		}
-	}
-}
-
-func TestDigitValue(t *testing.T) {
-	for r, want := range map[rune]int{'0': 0, '9': 9, '\u0665': 5, '\u0966': 0, '\U0001D7D9': 1, 'a': -1, '\u00b2': -1} {
-		if got := DigitValue(r); got != want {
-			t.Errorf("DigitValue(%q) = %d, want %d", r, got, want)
-		}
-	}
-}
-
-// An errno, even ETIMEDOUT, and a failed lookup, even one that timed out, are named as
-// Python names them; only a deadline is "timed out".
-func TestOSErrorTimeouts(t *testing.T) {
-	cases := []struct {
-		err  error
-		want string
-	}{
-		{&net.OpError{Op: "dial", Err: os.NewSyscallError("connect", syscall.ETIMEDOUT)},
-			fmt.Sprintf("[Errno %d] %s", int(syscall.ETIMEDOUT), Strerror(syscall.ETIMEDOUT))},
-		{&net.OpError{Op: "dial", Err: os.NewSyscallError("connect", syscall.ECONNREFUSED)},
-			fmt.Sprintf("[Errno %d] %s", int(syscall.ECONNREFUSED), Strerror(syscall.ECONNREFUSED))},
-		{&net.OpError{Op: "read", Err: os.ErrDeadlineExceeded}, "timed out"},
-	}
-	if runtime.GOOS != "darwin" {
-		cases = append(cases, struct {
-			err  error
-			want string
-		}{&net.DNSError{IsTimeout: true}, "[Errno -3] Temporary failure in name resolution"})
-	}
-	for _, c := range cases {
-		if got, ok := OSError(c.err); !ok || got != c.want {
-			t.Errorf("%v: %q, %v; want %q", c.err, got, ok, c.want)
-		}
-	}
-}
-
-func TestDecodeReplace(t *testing.T) {
-	// as Python's errors="replace": one U+FFFD for each bad byte, or for the start of a
-	// character that's cut short
-	for in, want := range map[string]string{"a\xffb": "a\ufffdb", "\xe2\x82": "\ufffd", "\xe2\x82x": "\ufffdx",
-		"\xf0\x9f\x98": "\ufffd", "\xed\xa0\x80": "\ufffd\ufffd\ufffd", "\xc0\xaf": "\ufffd\ufffd",
-		"\xe0\x80\x80": "\ufffd\ufffd\ufffd", "\xf4\x90\x80\x80": "\ufffd\ufffd\ufffd\ufffd", "\xc3\xa9\x80": "\u00e9\ufffd"} {
-		if got := DecodeReplace([]byte(in)); got != want {
-			t.Errorf("DecodeReplace(%q) = %q, want %q", in, got, want)
-		}
+		got := []any{value.Str(v), value.Repr(v), value.Dumps(v, true), value.Dumps(v, false), value.Truthy(v)}
+		compareCPython(t, d, got, o.Expected[i])
 	}
 }

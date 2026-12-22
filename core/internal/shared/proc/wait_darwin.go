@@ -1,13 +1,15 @@
-package installer
+package proc
 
 import (
 	"fmt"
 	"syscall"
 )
 
-// Darwin's waitid can report a stopped child as exited. A kqueue NOTE_EXIT
+// WaitExit waits until the child pid has exited, without reaping it: its PID stays
+// reserved until the caller's Cmd.Wait. what names the child in the one error WaitExit
+// makes itself. Darwin's waitid can report a stopped child as exited. A kqueue NOTE_EXIT
 // observes the actual exit without reaping the child or releasing its PID.
-func waitInstallerExit(pid int) error {
+func WaitExit(pid int, what string) error {
 	syscall.ForkLock.RLock()
 	fd, err := syscall.Kqueue()
 	if err == nil {
@@ -51,7 +53,7 @@ func waitInstallerExit(pid int) error {
 			return syscall.Errno(e.Data)
 		}
 		if e.Ident != uint64(pid) || e.Filter != syscall.EVFILT_PROC || e.Fflags&syscall.NOTE_EXIT == 0 {
-			return fmt.Errorf("unexpected command exit event")
+			return fmt.Errorf("unexpected %s exit event", what)
 		}
 		return nil
 	}
