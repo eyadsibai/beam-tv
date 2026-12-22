@@ -18,13 +18,15 @@ ShellRoot {
 
   property bool remoteOpen: Quickshell.env("BEAM_WINDOW") !== "cast"
   property bool casterOpen: Quickshell.env("BEAM_WINDOW") === "cast"
-  onRemoteOpenChanged: { if (!remoteOpen) remoteHeld = false; quitIfDone() }
+  onRemoteOpenChanged: quitIfDone()
   // The Remote was opened by a request for another TV, still unanswered: it starts nothing
   // for the TV the app is on (no pipe, no wake, no app list) until the answer
   property bool remoteHeld: false
   Connections {
     target: media
-    function onPendingSwitchChanged() { if (!media.pendingSwitch) app.remoteHeld = false }
+    // Closing a held Remote must not release it while its loader is unloading.
+    // A new opening sets remoteHeld before activating the window.
+    function onPendingSwitchChanged() { if (app.remoteOpen && !media.pendingSwitch) app.remoteHeld = false }
   }
   onCasterOpenChanged: quitIfDone()
   function quitIfDone() {
@@ -95,28 +97,35 @@ ShellRoot {
     }
   }
 
-  function show(window) {
+  function show(window, hold) {
     if (window === "cast") casterOpen = true
-    else remoteOpen = true
+    else {
+      if (!remoteOpen) remoteHeld = hold === true
+      remoteOpen = true
+    }
+  }
+
+  function hide(window) {
+    // Leave a held Remote held during unloading, then cancel its question.
+    if (window === "cast") casterOpen = false
+    else remoteOpen = false
+    if (media.pendingSwitch && media.pendingSwitch.window === window) media.dropSwitch()
   }
 
   // qs -p <this folder> ipc call beam <function> [remote|cast]
   IpcHandler {
     target: "beam"
-    function open(window: string): void {
-      if (window === "cast") app.casterOpen = true
-      else app.remoteOpen = true
-    }
+    function open(window: string): void { app.show(window) }
     function toggle(window: string): void {
-      if (window === "cast") app.casterOpen = !app.casterOpen
-      else app.remoteOpen = !app.remoteOpen
+      if (window === "cast" ? app.casterOpen : app.remoteOpen) app.hide(window)
+      else app.show(window)
     }
     function close(): void { app.remoteOpen = false; app.casterOpen = false }
     // beam remote|cast --window with a TV named: a JSON request { v, id, window, toggle,
     // device: { type: "tv", name, kind } }, answered with { id, result, tv, from }. The
-    // same TV (or none named) opens or raises the window, or with toggle closes an open
-    // one; another TV opens it asking whether to switch ("prompt"), and the app stays on
-    // its TV until that's accepted.
+    // same TV (or none named) opens or raises the window; another TV opens it asking
+    // whether to switch ("prompt"), and the app stays on its TV until that's accepted.
+    // Toggle closes an open window even if the request names another TV.
     function request(text: string): string {
       var r
       try { r = JSON.parse(text) } catch (e) { return JSON.stringify({ error: "unreadable request" }) }
@@ -132,9 +141,15 @@ ShellRoot {
         media.noteRequest(String(r.id || ""), result)
         return JSON.stringify(Object.assign({ id: String(r.id || ""), result: result, tv: media.target }, extra || {}))
       }
+      // A toggle closes the open window before considering a different target.
+      // Do not leave a question from that window behind (or accept a TV switch).
+      if (r.toggle === true && wasOpen) {
+        app.hide(window)
+        if (device !== "" && device === media.target) media.dropSwitch()
+        return reply("closed")
+      }
       if (device !== "" && device !== media.target && media.target !== "") {
-        if (window === "remote" && !app.remoteOpen) app.remoteHeld = true
-        app.show(window)
+        app.show(window, true)
         media.askSwitch(String(r.id || ""), window, device)
         return JSON.stringify({ id: String(r.id || ""), result: "prompt", tv: device, from: media.target })
       }
@@ -142,11 +157,6 @@ ShellRoot {
       if (device !== "") media.dropSwitch()
       // Not bound to a TV yet (none was set up when it started): take this one
       if (device !== "" && media.target === "") media.switchTo(device)
-      if (r.toggle === true && wasOpen) {
-        if (window === "cast") app.casterOpen = false
-        else app.remoteOpen = false
-        return reply("closed")
-      }
       app.show(window)
       return reply(wasOpen ? "raised" : "opened")
     }
