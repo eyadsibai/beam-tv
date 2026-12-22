@@ -58,6 +58,9 @@ func lock(ctx context.Context, w waits) (unlock func(), err error) {
 		return nil, errBusy
 	}
 	if ctx.Err() != nil {
+		if unlock != nil {
+			unlock()
+		}
 		return nil, ctx.Err()
 	}
 	if err != nil {
@@ -239,6 +242,7 @@ type cecClient struct {
 	d      *Driver
 	cmd    *exec.Cmd
 	stdin  io.WriteCloser
+	output *os.File
 	lines  chan string // what it prints, closed at its end
 	exited chan struct{}
 	unlock func()
@@ -250,6 +254,12 @@ type cecClient struct {
 // One that won't start is ErrUnreachable, as an adapter that won't open is: cectv took both
 // for a moment's trouble (CecError), which a remote outlives.
 func (d *Driver) open(ctx context.Context) (*cecClient, error) {
+	return d.openWithCleanup(ctx, context.Background())
+}
+
+// An inventory has a deadline for both the read and cleanup. A normal
+// session retains its existing stop grace, including after an open failure.
+func (d *Driver) openWithCleanup(ctx, cleanupCtx context.Context) (*cecClient, error) {
 	if err := d.Supported(); err != nil {
 		return nil, err
 	}
@@ -268,6 +278,7 @@ func (d *Driver) open(ctx context.Context) (*cecClient, error) {
 		unlock()
 		return nil, device.Wrap(device.ErrUnreachable, "can't run cec-client: "+osError(err), err)
 	}
+	c.output = pr
 	c.cmd = exec.Command(argv[0], argv[1:]...)
 	c.cmd.Stdout, c.cmd.Stderr = pw, pw
 	// A session of its own, so a Ctrl-C in a remote is ours alone; ours stops it (close)
@@ -296,7 +307,7 @@ func (d *Driver) open(ctx context.Context) (*cecClient, error) {
 		close(c.exited)
 	}()
 	if _, err := c.answer(ctx, d.waits.open, "opening the adapter", func(l string) bool { return textfmt.Strip(l) == prompt }); err != nil {
-		c.close()
+		c.closeWithin(cleanupCtx)
 		return nil, err
 	}
 	return c, nil
@@ -421,21 +432,39 @@ func (c *cecClient) standby(ctx context.Context, tv int) error {
 // close stops cec-client as Ctrl-C does (its signal handler closes the adapter): SIGINT,
 // waits.stop, then SIGKILL. Then the adapter is let go.
 func (c *cecClient) close() {
+	c.closeWithin(context.Background())
+}
+
+// closeWithin gives an inventory only its remaining deadline to stop the
+// client. Always reap the process and release the adapter, even if it had to
+// be killed. Ordinary sessions still wait up to their usual stop grace.
+func (c *cecClient) closeWithin(ctx context.Context) {
 	defer c.unlock()
+	drained := make(chan struct{})
+	go func() {
+		defer close(drained)
+		// Drain before waiting so output from the signal handler cannot
+		// block on the full scanner channel.
+		for range c.lines {
+		}
+	}()
 	select {
 	case <-c.exited:
 	default:
 		c.cmd.Process.Signal(syscall.SIGINT)
+		timer := time.NewTimer(c.d.waits.stop.dur())
+		defer timer.Stop()
 		select {
 		case <-c.exited:
-		case <-time.After(c.d.waits.stop.dur()):
+		case <-timer.C:
+			c.cmd.Process.Kill()
+			<-c.exited
+		case <-ctx.Done():
 			c.cmd.Process.Kill()
 			<-c.exited
 		}
 	}
 	c.stdin.Close()
-	go func() { // what it printed last, unread, mustn't hold the reader
-		for range c.lines {
-		}
-	}()
+	c.output.Close()
+	<-drained
 }

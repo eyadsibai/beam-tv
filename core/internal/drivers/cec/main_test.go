@@ -88,7 +88,8 @@ func scratchHome() (string, error) {
 // and notes its arguments, each line it's sent and a SIGINT in $FAKE_LOG, as JSON lines.
 // The TV: FAKE_POWER (on), FAKE_AUDIO (hex; 7f: no audio system), FAKE_STEP (2),
 // FAKE_OPEN=fail (=stderr: the same failure on stderr), FAKE_HANG=open or a command, FAKE_DEAF=1
-// (a SIGINT does nothing). With -l, it prints FAKE_LIST (FAKE_HANG=list: nothing, for good).
+// (a SIGINT does nothing), FAKE_STOP_LINES (lines printed during SIGINT before exit). With -l,
+// it prints FAKE_LIST (FAKE_HANG=list: nothing, for good).
 func fakeClient(argv []string) int {
 	logf := func(v map[string]any) {
 		if p := os.Getenv("FAKE_LOG"); p != "" {
@@ -142,6 +143,12 @@ func fakeClient(argv []string) int {
 	go func() {
 		<-sig
 		logf(map[string]any{"signal": 2})
+		if lines, _ := strconv.Atoi(os.Getenv("FAKE_STOP_LINES")); lines > 0 {
+			for range lines {
+				say(strings.Repeat("x", 1024))
+			}
+			logf(map[string]any{"stop_output_complete": true})
+		}
 		os.Exit(0)
 	}()
 	if !single {
@@ -199,7 +206,7 @@ func newFakeLog(t *testing.T, env ...string) fakeLog {
 	t.Helper()
 	l := fakeLog{filepath.Join(t.TempDir(), "fake.log")}
 	t.Setenv("FAKE_LOG", l.path)
-	for _, k := range []string{"FAKE_POWER", "FAKE_AUDIO", "FAKE_STEP", "FAKE_OPEN", "FAKE_HANG", "FAKE_LIST", "FAKE_DEAF"} {
+	for _, k := range []string{"FAKE_POWER", "FAKE_AUDIO", "FAKE_STEP", "FAKE_OPEN", "FAKE_HANG", "FAKE_LIST", "FAKE_DEAF", "FAKE_STOP_LINES"} {
 		t.Setenv(k, "")
 	}
 	for _, kv := range env {

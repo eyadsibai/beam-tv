@@ -66,7 +66,7 @@ Use `beam version` to identify the installed build when reporting a bug. When a 
 | Play one video on several TVs at once (any make) | `beam cast FILE-OR-URL --to living,bedroom`, or `--all` for every TV (`--stdin` works too). Then `beam cast pause`, `resume`, `seek`, `stop` act on all of them, and `beam cast resync` seeks them to the leader (the first TV named that's playing). `beam cast status --json` has `group` (each TV's `name`, `state`, `message`) and `leader`. One video, no queue; not a library item |
 | Pause / seek / next in what's cast | `beam cast pause`, `beam cast resume`, `beam seek 1:02:30` or `beam seek 0:30`, `beam cast seek +30`, `beam cast next` |
 | What's playing | `beam status`, and `beam cast status --json` for a cast; on an Android TV with network debugging, `beam tv playing --json` (title, state, position) |
-| Every room at a glance | `beam status --all` (or `--all --json`). Directed read-only probes, unknown for unavailable fields |
+| Every room at a glance | `beam status --all` (or `--all --json`). Directed read-only probes with a three-second deadline per device, unknown for unavailable fields or a busy CEC adapter |
 | Jump to 42:00 in what the TV app plays | `beam tv seek 42:00` (Android TV with network debugging; best effort, by fast-forward steps: if it says it fell short, tell the user where it got to) |
 | Screenshot of the TV | `beam shot FILE.png` (LG, or Android TV with network debugging) |
 | Movie night (a scene) | `beam <scene>` (names from `beam scenes`; read it first, see below) |

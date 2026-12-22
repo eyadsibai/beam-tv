@@ -14,12 +14,11 @@ func (d *Driver) Inventory(ctx context.Context, conf device.Config) device.Inven
 	if err != nil {
 		return device.Inventory{}
 	}
-	s := &session{d: &direct}
-	defer s.Close()
-	b, err := s.bus(ctx)
+	b, err := direct.openWithCleanup(ctx, ctx)
 	if err != nil {
 		return device.Inventory{}
 	}
+	defer b.closeWithin(ctx)
 	power, err := b.power(ctx, tv)
 	if err != nil || power == "unknown" {
 		return device.Inventory{}
