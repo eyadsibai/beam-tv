@@ -36,9 +36,9 @@ _beam_cmds="help version setup settings tvs speakers use link forget discover ad
   open type gridtype shot peek play pause stop ff rew pair remote pipe cast seek
   videos gui library screen headless devmode wait-tv firewall scenes mpris menu web mcp youtube test-screen"
 
-_beam_config() {  # rimokon's folder, or beam's while that's the only one there (as beam itself picks it)
+_beam_config() {  # rimokon's folder, or beam's while the other isn't there or is empty (as beam itself picks it)
   local dir=${XDG_CONFIG_HOME:-$HOME/.config}
-  if [[ ! -e $dir/rimokon && -e $dir/beam ]]; then dir+=/beam; else dir+=/rimokon; fi
+  if [[ -e $dir/beam ]] && ! compgen -G "$dir/rimokon/*" >/dev/null; then dir+=/beam; else dir+=/rimokon; fi
   printf '%s\n' "$dir/config.toml"
 }
 

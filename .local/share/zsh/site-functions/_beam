@@ -5,9 +5,10 @@
 #   fpath=(~/.local/share/zsh/site-functions $fpath)
 # (Homebrew's and the AUR package's copies are found by themselves.)
 
-_beam_config() {  # rimokon's folder, or beam's while that's the only one there (as beam itself picks it)
+_beam_config() {  # rimokon's folder, or beam's while the other isn't there or is empty (as beam itself picks it)
   local dir=${XDG_CONFIG_HOME:-$HOME/.config}
-  if [[ ! -e $dir/rimokon && -e $dir/beam ]]; then dir+=/beam; else dir+=/rimokon; fi
+  local -a new=($dir/rimokon/*(DN))
+  if [[ -e $dir/beam ]] && (( ! $#new )); then dir+=/beam; else dir+=/rimokon; fi
   print -r -- $dir/config.toml
 }
 

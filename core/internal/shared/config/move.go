@@ -8,38 +8,55 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 
 	"github.com/eyadsibai/beam-tv/core/internal/shared/naming"
 )
 
 // oldFolder is one of Beam's folders that still has the old name: before, and now is what it
-// would have. there: now is there too, and is another folder.
+// would have. there: now is in use too, and is another folder.
 type oldFolder struct {
 	what, before, now string
 	there             bool
 }
 
+// folders are the settings, state and cache folders, by both names, whatever is there.
+func folders() (all []oldFolder) {
+	for _, f := range []struct{ what, dir string }{{"settings", ConfigDir()}, {"state", StateDir()}, {"cache", CacheDir()}} {
+		base := filepath.Dir(f.dir)
+		all = append(all, oldFolder{what: f.what, before: filepath.Join(base, naming.Old), now: filepath.Join(base, naming.New)})
+	}
+	return all
+}
+
 // oldFolders are the settings, state and cache folders under the old name, each by its own. One
 // that only leads to the new one (MoveFolders leaves that) isn't old.
 func oldFolders() (old []oldFolder) {
-	for _, f := range []struct{ what, dir string }{{"settings", ConfigDir()}, {"state", StateDir()}, {"cache", CacheDir()}} {
-		base := filepath.Dir(f.dir)
-		o := oldFolder{what: f.what, before: filepath.Join(base, naming.Old), now: filepath.Join(base, naming.New)}
-		o.there = naming.There(o.now)
-		a, errA := os.Stat(o.before)
-		b, errB := os.Stat(o.now)
-		if !naming.There(o.before) || errA == nil && errB == nil && os.SameFile(a, b) {
-			continue
+	for _, o := range folders() {
+		if naming.There(o.before) && !naming.Same(o.before, o.now) {
+			o.there = naming.InUse(o.now)
+			old = append(old, o)
 		}
-		old = append(old, o)
 	}
 	return old
 }
 
-// OldFolders says what's old of the folders, and what to do, for beam doctor.
+// unlinked are the folders with the new name whose old one is missing: a move that couldn't
+// swap them was stopped before it made the link (or there never was an old one).
+func unlinked() (moved []oldFolder) {
+	for _, o := range folders() {
+		if naming.There(o.now) && !naming.There(o.before) {
+			moved = append(moved, o)
+		}
+	}
+	return moved
+}
+
+// OldFolders says what's old of the folders, and what to do, for beam doctor. The command to
+// run has the name this one was run as, which works for whoever reads it.
 func OldFolders() (said [][2]string) {
 	for _, o := range oldFolders() {
-		detail, fix := o.before+" still has the old name, and works", "rimokon settings move"
+		detail, fix := o.before+" still has the old name, and works", naming.Command()+" settings move"
 		if why := o.stays(); why != nil {
 			detail, fix = why.Error(), o.instead()
 		}
@@ -97,12 +114,19 @@ func ledOut(dir string) (link, to string, err error) {
 // the file system can: the new name is made a link to itself first, which naming.There takes
 // for nothing, and the two are swapped. Elsewhere there's a moment with no old name.
 func (o oldFolder) move() (moved bool, err error) {
-	if isLink(o.now) { // left by one that was stopped before the swap: stays let no other through
-		if err := os.Remove(o.now); err != nil {
-			return false, err
-		}
+	// What's there is an empty folder, or the link of one that was stopped before the swap:
+	// stays let no other through. Something put in the folder since then keeps it (rmdir)
+	if isLink(o.now) && !naming.There(o.now) {
+		err = os.Remove(o.now)
+	} else if err = syscall.Rmdir(o.now); errors.Is(err, fs.ErrNotExist) {
+		err = nil
 	}
-	if err := os.Symlink(naming.New, o.now); err != nil {
+	if err == nil {
+		err = os.Symlink(naming.New, o.now)
+	}
+	if o.there = naming.InUse(o.now); err != nil && o.there {
+		return false, o.stays()
+	} else if err != nil {
 		return false, err
 	}
 	if exchange(o.before, o.now) == nil {
@@ -114,12 +138,17 @@ func (o oldFolder) move() (moved bool, err error) {
 	if err := rename(o.before, o.now); err != nil {
 		return false, err
 	}
+	return true, o.link()
+}
+
+// link leaves the old name as a link to the new one.
+func (o oldFolder) link() error {
 	if err := os.Symlink(naming.New, o.before); errors.Is(err, fs.ErrExist) {
-		return true, fmt.Errorf("a Beam that was running has made %s again: stop it, then remove that folder", o.before)
+		return fmt.Errorf("a Beam that was running has made %s again: stop it, then remove that folder", o.before)
 	} else if err != nil {
-		return true, fmt.Errorf("moved, but %s couldn't be left as a link: %w", o.before, err)
+		return fmt.Errorf("%s has the new name, but %s couldn't be left as a link: %w", o.now, o.before, err)
 	}
-	return true, nil
+	return nil
 }
 
 // MoveFolders gives the settings, state and cache folders their new name, saying so on out. A
@@ -127,10 +156,11 @@ func (o oldFolder) move() (moved bool, err error) {
 // a program of before the rename, or one started by an older Beam, goes on finding the same
 // files and the same locks, rather than making a folder of its own. It holds the settings lock,
 // so no change to the settings is half made. Each folder is moved in one step, so after an
-// interruption the rest can be moved by running it again. What it couldn't move is in left.
+// interruption the rest can be moved by running it again, which also makes a link that's
+// missing. What it couldn't do is in left.
 func MoveFolders(out io.Writer) (left []error, err error) {
-	old := oldFolders()
-	if len(old) == 0 {
+	moved := unlinked() // before the settings lock, which makes a state folder when there's none
+	if len(moved) == 0 && len(oldFolders()) == 0 {
 		fmt.Fprintln(out, "nothing to move: no folder has the old name")
 		return nil, nil
 	}
@@ -139,6 +169,13 @@ func MoveFolders(out io.Writer) (left []error, err error) {
 		return nil, err
 	}
 	defer unlock()
+	for _, o := range moved {
+		if err := o.link(); err != nil {
+			left = append(left, err)
+			continue
+		}
+		fmt.Fprintf(out, "%s already has the new name; %s is a link to it now\n", o.now, o.before)
+	}
 	for _, o := range oldFolders() { // as it is now that nobody changes it
 		if why := o.stays(); why != nil {
 			left = append(left, fmt.Errorf("%w; %s", why, o.instead()))

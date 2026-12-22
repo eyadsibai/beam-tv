@@ -197,6 +197,93 @@ func TestFolders(t *testing.T) {
 
 // ---------- settings move ----------
 
+// An empty folder by the new name (a package's or an app's stray mkdir) hides nothing: the old
+// one is used until something is in the new one. `settings move` moves over an empty one.
+func TestAnEmptyNewFolder(t *testing.T) {
+	for _, base := range []string{"config", "state", "cache"} {
+		t.Run(base, func(t *testing.T) {
+			h := upgraded(t)
+			must(t, os.Mkdir(h.Path(base, "rimokon"), 0o755))
+			h.Beam("tvs").WantMatch(0, "(?s).*living.*bed.*", "")
+			h.Beam("tv", "host").Want(0, "127.0.0.2\n", "")
+			wantThere(t, h, true, "state/beam/beam.log")
+			mustSay(t, h.Run("rimokon", "doctor").Out, h.Path(base, "beam")+" still has the old name, and works")
+			if in, err := os.ReadDir(h.Path(base, "rimokon")); err != nil || len(in) > 0 {
+				t.Errorf("in the empty folder now: %v, %v", in, err)
+			}
+
+			if r := h.Run("rimokon", "settings", "move"); r.Code != 0 || r.Err != "" {
+				t.Fatalf("settings move over an empty folder: %+v", r)
+			}
+			wantThere(t, h, true, "config/rimokon/config.toml", "state/rimokon/learned", "cache/rimokon/thumbs/a.jpg")
+			wantLink(t, h, base+"/beam", "rimokon")
+			if base != "cache" {
+				wantMode(t, h, base+"/rimokon", 0o700) // the old folder's, not the empty one's
+			}
+			h.Beam("tv", "host").Want(0, "127.0.0.2\n", "")
+		})
+	}
+}
+
+// With one file in it, it's the one used, and nothing replaces it.
+func TestANewFolderWithAFile(t *testing.T) {
+	for base, use := range map[string]func(h *contract.Home){
+		"config": func(h *contract.Home) { h.Beam("tv", "host").Want(0, "127.0.0.9\n", "") },
+		"state": func(h *contract.Home) {
+			h.Beam("tv", "host").Want(0, "127.0.0.2\n", "")
+			wantThere(t, h, true, "state/rimokon/beam.log")
+			wantThere(t, h, false, "state/beam/beam.log")
+		},
+		"cache": func(h *contract.Home) { h.Beam("tv", "host").Want(0, "127.0.0.2\n", "") },
+	} {
+		t.Run(base, func(t *testing.T) {
+			h := upgraded(t)
+			mine := map[string]string{"config": "config.toml", "state": ".mine", "cache": ".mine"}[base]
+			const text = "default = 'mine'\n[tv.mine]\nkind = 'dlna'\nhost = '127.0.0.9'\n"
+			file(t, h, filepath.Join(base, "rimokon", mine), text)
+			use(h)
+			both := "both " + h.Path(base, "beam") + " and " + h.Path(base, "rimokon") + " are there"
+			mustSay(t, h.Run("rimokon", "doctor").Out, both)
+			r := h.Run("rimokon", "settings", "move")
+			if r.Code != 1 {
+				t.Errorf("settings move: %+v", r)
+			}
+			mustSay(t, r.Err, both)
+			if got, err := os.ReadFile(h.Path(base, "rimokon", mine)); err != nil || string(got) != text {
+				t.Errorf("the file: %q, %v", got, err)
+			}
+			wantThere(t, h, true, map[string]string{"config": "config/beam/config.toml", "state": "state/beam/learned", "cache": "cache/beam/thumbs/a.jpg"}[base])
+		})
+	}
+}
+
+// What `explain` and `cast --plan` say is the same by either name, of the program, the folders
+// and the variables; and they only look.
+func TestPlansByEitherName(t *testing.T) {
+	h := upgraded(t)
+	file(t, h, "film.mp4", "not a film")
+	for _, args := range [][]string{{"explain", "--json", "vol", "5"}, {"living", "explain", "off"}, {"explain", "cast", "x"},
+		{"cast", "--plan", h.Path("film.mp4")}, {"explain", "--help"}} {
+		was := h.With("BEAM_TV=bed").Run("beam", args...)
+		now := h.With("RIMOKON_TV=bed").Run("rimokon", args...)
+		if was.Code != now.Code || was.Out != now.Out || was.Err != now.Err {
+			t.Errorf("%q: as beam %+v, as rimokon %+v", args, was, now)
+		}
+		if args[1] == "--json" {
+			mustSay(t, now.Out, `"bed"`)
+		}
+		wantThere(t, h, false, "config/rimokon", "state/rimokon", "cache/rimokon")
+	}
+	args := []string{"explain", "--json", "vol", "5"}
+	was := h.Run("beam", args...)
+	if r := h.Run("rimokon", "settings", "move"); r.Code != 0 {
+		t.Fatalf("settings move: %+v", r)
+	}
+	if now := h.Run("rimokon", args...); now.Out != was.Out || now.Code != was.Code {
+		t.Errorf("once the folders have moved: %+v, before %+v", now, was)
+	}
+}
+
 func TestSettingsMove(t *testing.T) {
 	h := upgraded(t)
 	r := h.Run("rimokon", "settings", "move")
@@ -223,15 +310,26 @@ func TestSettingsMove(t *testing.T) {
 }
 
 // Stopped between two folders, or before the link was made, it goes on where it was.
-func TestSettingsMoveAfterAnInterruption(t *testing.T) {
+// Stopped between the rename and the link, where the file system can't swap: the old name is
+// missing. Asked again, it's made. No other command makes it.
+func TestSettingsMoveMakesTheMissingLink(t *testing.T) {
 	h := upgraded(t)
 	must(t, os.Rename(h.Path("config/beam"), h.Path("config/rimokon")))
 	h.Beam("tv", "host").Want(0, "127.0.0.2\n", "")
-	if r := h.Run("rimokon", "settings", "move"); r.Code != 0 || r.Err != "" {
+	h.Run("rimokon", "doctor")
+	h.Beam("use", "bed").Want(0, "commands now go to bed\n", "")
+	wantThere(t, h, false, "config/beam")
+	r := h.Run("rimokon", "settings", "move")
+	if r.Code != 0 || r.Err != "" {
 		t.Fatalf("settings move: %+v", r)
 	}
+	mustSay(t, r.Out, h.Path("config/rimokon")+" already has the new name", h.Path("config/beam"))
 	wantThere(t, h, true, "config/rimokon/config.toml", "state/rimokon/learned", "cache/rimokon/thumbs/a.jpg")
-	wantLink(t, h, "state/beam", "rimokon")
+	for _, base := range []string{"config", "state", "cache"} {
+		wantLink(t, h, base+"/beam", "rimokon")
+	}
+	h.Before().Beam("tv", "host").Want(0, "127.0.0.3\n", "")
+	mustSay(t, h.Run("rimokon", "settings", "move").Out, "nothing to move")
 }
 
 func TestSettingsMoveNeverOverwrites(t *testing.T) {
@@ -412,8 +510,11 @@ func TestDoctorNamesWhatIsOld(t *testing.T) {
 	unit := "config/systemd/user/devmode.service"
 	file(t, h, unit, "[Service]\nExecStart=/usr/bin/beam devmode renew\n")
 	r := h.With("BEAM_TV=living").Run("beam", "doctor")
-	mustSay(t, r.Out, h.Path("config/beam"), h.Path("state/beam"), h.Path("cache/beam"), "rimokon settings move",
+	mustSay(t, r.Out, h.Path("config/beam"), h.Path("state/beam"), h.Path("cache/beam"), "beam settings move",
 		"BEAM_TV", "RIMOKON_TV", "devmode.service runs beam", "run as beam")
+	if by := h.Run("rimokon", "doctor").Out; !strings.Contains(by, "rimokon settings move") || strings.Contains(by, "→ beam settings move") {
+		t.Errorf("run as rimokon, it says to run that:\n%s", by)
+	}
 	if !strings.Contains(r.Out, "BEAM_NO_DISCOVERY") {
 		t.Errorf("every old variable that's set is named:\n%s", r.Out)
 	}
@@ -475,4 +576,15 @@ func TestSettingsMoveTakesTheSettingsLock(t *testing.T) {
 		t.Errorf("once it's free: %+v", r)
 	}
 	wantThere(t, h, true, "config/rimokon", "state/rimokon")
+}
+
+// Where there was never a state folder, the move leaves no old name for one.
+func TestSettingsMoveLinksNoFolderThatWasNotThere(t *testing.T) {
+	h := fresh(t)
+	file(t, h, "config/beam/config.toml", twoTVs)
+	if r := h.Run("rimokon", "settings", "move"); r.Code != 0 || strings.Contains(r.Out, "already") {
+		t.Errorf("settings move: %+v", r)
+	}
+	wantLink(t, h, "config/beam", "rimokon")
+	wantThere(t, h, false, "state/beam", "cache/beam")
 }

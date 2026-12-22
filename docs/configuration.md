@@ -51,7 +51,7 @@ Settings changes preserve unrelated comments and use atomic replacement. If an e
 Beam is now called Rimokon, and the command is `rimokon`. Every old name goes on working for now, and no TV needs pairing again:
 
 - **The command:** `beam` runs the same program. On a terminal it says "beam is now rimokon" first; scripts see no change.
-- **The folders:** settings (with the pairing keys), state and cache are each in a `rimokon` folder, such as `~/.config/rimokon`. Where there's only a `beam` one, that's used as it is. If both are there, the `rimokon` one is used.
+- **The folders:** settings (with the pairing keys), state and cache are each in a `rimokon` folder, such as `~/.config/rimokon`. Where there's only a `beam` one, that's used as it is. If both are there, the `rimokon` one is used, unless it's empty.
 - **Environment variables:** `RIMOKON_TV` and the rest work like `BEAM_TV` and the rest. If both are set, the new one wins, even when it's empty.
 
 To rename the folders, run this once:
@@ -60,7 +60,7 @@ To rename the folders, run this once:
 rimokon settings move
 ```
 
-It keeps their files and permissions, never overwrites anything, and leaves the old name as a link, so programs that are already running keep working. End the cast service first with `beam cast quit`. A folder that your dotfiles manage (home-manager, stow) isn't moved: the command says what to change there instead. `rimokon doctor` lists the old names you still use.
+It keeps their files and permissions, never overwrites anything, and leaves the old name as a link, so programs that are already running keep working. If it was interrupted, run it again. End the cast service first with `beam cast quit`. A folder that your dotfiles manage (home-manager, stow) isn't moved: the command says what to change there instead. `rimokon doctor` lists the old names you still use.
 
 ### Upgrading to v0.11.0
 

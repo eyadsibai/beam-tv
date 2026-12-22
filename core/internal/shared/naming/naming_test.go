@@ -16,7 +16,17 @@ func TestPath(t *testing.T) {
 		{"neither", func(string, string) error { return nil }, false},
 		{"the old one", func(_, before string) error { return os.Mkdir(before, 0o700) }, true},
 		{"the new one", func(now, _ string) error { return os.Mkdir(now, 0o700) }, false},
-		{"both", func(now, before string) error { return cmpErr(os.Mkdir(now, 0o700), os.Mkdir(before, 0o700)) }, false},
+		{"both", func(now, before string) error {
+			return cmpErr(os.MkdirAll(now+"/keys", 0o700), os.Mkdir(before, 0o700))
+		}, false},
+		{"both, the new one empty", func(now, before string) error { return cmpErr(os.Mkdir(now, 0o700), os.Mkdir(before, 0o700)) }, true},
+		{"the new one empty, the old name a link to it", func(now, before string) error {
+			return cmpErr(os.Mkdir(now, 0o700), os.Symlink("rimokon", before))
+		}, false},
+		{"the new one a link to an empty folder", func(now, before string) error {
+			return cmpErr(os.Symlink(filepath.Dir(before)+"/empty", now), cmpErr(os.Mkdir(filepath.Dir(before)+"/empty", 0o700), os.Mkdir(before, 0o700)))
+		}, false},
+		{"the new one a file", func(now, before string) error { return cmpErr(os.WriteFile(now, nil, 0o600), os.Mkdir(before, 0o700)) }, false},
 		{"the new one, a link to itself", func(now, before string) error {
 			return cmpErr(os.Symlink("rimokon", now), os.Mkdir(before, 0o700))
 		}, true},

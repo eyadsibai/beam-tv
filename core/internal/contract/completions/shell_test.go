@@ -284,6 +284,12 @@ func checkShell(t *testing.T, h *shellHome, c complete) {
 	if len(c("beam mov")) == 0 {
 		t.Error("beam mov, with the old folder: no scene")
 	}
+	// An empty one isn't one: beam still uses the old
+	must(t, os.Mkdir(h.Path("config/rimokon"), 0o700))
+	if len(c("beam mov")) == 0 {
+		t.Error("beam mov, with an empty new folder: no scene")
+	}
+	must(t, os.Remove(h.Path("config/rimokon")))
 	must(t, os.Rename(h.Path("config/beam"), h.Path("config/rimokon")))
 }
 

@@ -7,6 +7,7 @@ package naming
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -37,15 +38,42 @@ func IsCommand(name string) bool { return name == New || name == Old }
 
 // Path is what Beam has in base by its own name (its folder in ~/.config, say, or its program
 // in a bin folder): the new name's when it's there, else the old one's when that is, else the
-// new one's, to be made. It's asked each time, never kept: at
-// any moment every process then has the same answer, however long it has run, and so the same
-// locks. The new one is looked at first, so a move between the two looks changes nothing.
+// new one's, to be made. An empty folder by the new name isn't there while the old one is: a
+// stray mkdir would hide every setting. It's asked each time, never kept: at any moment every
+// process then has the same answer, however long it has run, and so the same locks. The new
+// one is looked at first, so a move between the two looks changes nothing.
 func Path(base string) string {
 	now, before := filepath.Join(base, New), filepath.Join(base, Old)
-	if !There(now) && There(before) {
+	if !InUse(now) && There(before) && !Same(before, now) {
 		return before
 	}
 	return now
+}
+
+// InUse says whether something has this path, other than an empty folder. A folder that can't
+// be read is in use, and so is a link, wherever it leads.
+func InUse(path string) bool {
+	if !There(path) {
+		return false
+	}
+	st, err := os.Lstat(path)
+	if err != nil || !st.IsDir() {
+		return true
+	}
+	dir, err := os.Open(path)
+	if err != nil {
+		return true
+	}
+	defer dir.Close()
+	_, err = dir.Readdirnames(1)
+	return !errors.Is(err, io.EOF)
+}
+
+// Same says whether two paths lead to the same file or folder.
+func Same(a, b string) bool {
+	inA, errA := os.Stat(a)
+	inB, errB := os.Stat(b)
+	return errA == nil && errB == nil && os.SameFile(inA, inB)
 }
 
 // There says whether something has this path, if only a link that leads nowhere. A link to
@@ -74,12 +102,22 @@ type Used struct {
 
 var used Used
 
+// command is the name the whole command was run as.
+var command = New
+
+// Command is what a person can run this program as: the name they ran it as, for advice to
+// run another of its commands.
+func Command() string { return command }
+
 // StillUsed is what Start found.
 func StillUsed() Used { return used }
 
 // Start is the first thing the program does, before anything reads a variable: name is what it
 // was run as. It settles the variables, and says on a terminal that beam has another name now.
 func Start(name string, args []string, stderr *os.File) {
+	if IsCommand(name) {
+		command = name
+	}
 	old := settle()
 	if os.Getenv(started) != "" {
 		return

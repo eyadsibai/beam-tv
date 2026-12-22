@@ -25,6 +25,9 @@ func movable(t *testing.T) (config string) {
 // An older Beam that was running makes its folder again, just as it was moved from under it.
 func TestMoveFoldersSaysWhenTheOldOneIsBack(t *testing.T) {
 	base := movable(t)
+	if err := os.WriteFile(filepath.Join(base, "beam", "config.toml"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	swap := exchange
 	t.Cleanup(func() { exchange = swap })
 	exchange = func(string, string) error { return syscall.ENOSYS }
@@ -178,5 +181,28 @@ func TestEnvironmentTableTakesTheNewNames(t *testing.T) {
 		if _, err := parseTOML("config.toml", "[environment]\n"+key+" = \"x\"\n"); err == nil {
 			t.Errorf("%s was taken", key)
 		}
+	}
+}
+
+// An empty folder by the new name was seen, and something is put in it before it's removed: it
+// stays, whole, and so does the old one.
+func TestMoveFoldersOverOneThatFillsUp(t *testing.T) {
+	base := movable(t)
+	o := oldFolder{what: "settings", before: filepath.Join(base, "beam"), now: filepath.Join(base, "rimokon")}
+	mine := filepath.Join(o.now, "mine")
+	if err := os.Mkdir(o.now, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(mine, []byte("mine"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if moved, err := o.move(); moved || err == nil || !strings.Contains(err.Error(), "both "+o.before) {
+		t.Errorf("moved %v, %v", moved, err)
+	}
+	if text, err := os.ReadFile(mine); err != nil || string(text) != "mine" {
+		t.Errorf("the file: %q, %v", text, err)
+	}
+	if st, err := os.Lstat(o.before); err != nil || !st.IsDir() {
+		t.Errorf("the old folder: %v, %v", st, err)
 	}
 }

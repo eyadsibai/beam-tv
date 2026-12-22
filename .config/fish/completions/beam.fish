@@ -1,11 +1,12 @@
 # fish completion for beam (Beam: https://github.com/eyadsibai/beam-tv)
 
-function __beam_config # rimokon's folder, or beam's while that's the only one there (as beam itself picks it)
+function __beam_config # rimokon's folder, or beam's while the other isn't there or is empty (as beam itself picks it)
     set -l dir $HOME/.config
     if set -q XDG_CONFIG_HOME; and test -n "$XDG_CONFIG_HOME"
         set dir $XDG_CONFIG_HOME
     end
-    if not test -e $dir/rimokon; and test -e $dir/beam
+    set -l new $dir/rimokon/*
+    if test -e $dir/beam; and test (count $new) -eq 0
         echo $dir/beam/config.toml
     else
         echo $dir/rimokon/config.toml
