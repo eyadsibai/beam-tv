@@ -1,7 +1,7 @@
 // Package sonos is the Sonos speaker driver: a speaker's volume, mute and what it plays,
 // over its own UPnP (SOAP on port 1400). It's a port of sonos.py, the Python Beam had for
-// it, and says what that said, byte for byte. Like soco-cli's sonos, it acts on the one
-// speaker at its address, not on its group.
+// it, and says what that said, byte for byte. The extended native transport commands
+// act through the Sonos group's coordinator, like soco-cli.
 package sonos
 
 import (

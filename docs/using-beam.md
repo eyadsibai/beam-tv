@@ -61,7 +61,7 @@ beam forget bedroom        # remove a TV, its pairing key and its sleep timer
 
 `beam use`, `beam forget` and `-t` take a TV's name or a unique start of it. A name that isn't set up, or the start of several, is refused: Beam lists the TVs there are (or the ones that match), exits 2 and changes nothing. `beam use` and `beam forget` work even when the current TV in your config is gone, so they can put that right.
 
-Linking doesn't move the TV's sound: the speaker must already play it (an HDMI ARC soundbar or receiver, or a TV that streams to it); `beam link` only sends `beam vol` / `mute` / `unmute` there. When no speaker is linked or picked, `beam vol` / `mute` / `unmute` control the TV's own speakers. A Sonos, a Denon or Marantz (HEOS) or a Yamaha (MusicCast) needs nothing extra: Beam speaks to each itself. `beam speakers` lists them with their kind, and `beam sonos ...` passes any command beyond volume, mute and playback to `soco-cli` for a Sonos, when it's installed.
+Linking doesn't move the TV's sound: the speaker must already play it (an HDMI ARC soundbar or receiver, or a TV that streams to it); `beam link` only sends `beam vol` / `mute` / `unmute` there. When no speaker is linked or picked, `beam vol` / `mute` / `unmute` control the TV's own speakers. A Sonos, a Denon or Marantz (HEOS) or a Yamaha (MusicCast) needs nothing extra: Beam speaks to each itself. `beam speakers` lists them with their kind, and `beam sonos ...` provides native volume, relative volume, mute, playback, state, play, pause, stop and track commands. The last five act through the coordinator when the selected Sonos room is grouped. Other Sonos commands pass through to the optional `soco-cli` executable.
 
 On the Omarchy bar, the panel shows a switcher once there's more than one TV. Scenes can name TVs too: a line in a scene is any `beam` command, so `-t bedroom tv off` works there.
 
@@ -420,6 +420,8 @@ beam key --hold <duration> <key>
 beam notify <message>       show a message on the TV (LG)
 beam sonos <command>        Sonos control: volume [N], relative_volume N, mute [on|off],
                             playback; with soco-cli installed, any of its commands too
+                            state, play, pause, stop and track also work without it, on the
+                            whole group through its coordinator
 beam vol [N|up|down]        volume: the TV's own, or the speaker linked to it
                             (Sonos, Denon/Marantz HEOS or Yamaha MusicCast)
 beam mute | unmute

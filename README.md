@@ -104,7 +104,7 @@ To update a source install, run `git pull && ./install.sh` inside the checkout. 
 
 ## First run
 
-**Upgrading to v0.11?** If you have a plain `config` file, run [`beam settings migrate`](docs/configuration.md#upgrading-to-v0110) first to create `config.toml`. The converter is scheduled for removal in v0.12.
+**Upgrading to v0.11?** If you have a plain `config` file, run [`beam settings migrate`](docs/configuration.md#upgrading-to-v0110) first to create `config.toml`. The converter arrived in v0.11.0 and will be removed in a later release.
 
 Turn on the TV and connect it to the same home network as your computer.
 

@@ -10,12 +10,22 @@ set -euo pipefail
 
 sources=${APT_SOURCES_DIR:-/etc/apt/sources.list.d}   # /etc/apt/sources.list is always left alone
 read -ra pauses <<<"${APT_PAUSES-5 15 30}"            # seconds before each new try
+# A mirror can stall: once it took 9.5 min and the job's own limit cancelled the tests (#671).
+# So each try that reaches the network has a limit of its own, and the next may get another mirror.
+try_seconds=${APT_TRY_SECONDS:-150}
 
 as_root() { if ((EUID == 0)); then "$@"; else sudo "$@"; fi; }
 
-apt_get() { # any source it can't read is an error: plain `apt-get update` passes over some
-  as_root env DEBIAN_FRONTEND=noninteractive apt-get -qq -o APT::Update::Error-Mode=any \
-    -o DPkg::Lock::Timeout=60 "$@"
+# any source it can't read is an error: plain `apt-get update` passes over some
+apt=(env DEBIAN_FRONTEND=noninteractive apt-get -qq -o APT::Update::Error-Mode=any -o DPkg::Lock::Timeout=60)
+
+apt_get() { as_root "${apt[@]}" "$@"; }
+
+apt_try() { # apt_get, given up after try_seconds: for what reaches the network
+  local status=0
+  as_root timeout --kill-after=10 "$try_seconds" "${apt[@]}" "$@" || status=$?
+  if ((status == 124 || status == 137)); then echo "timed out after $try_seconds s: apt-get $*" >&2; fi
+  return "$status"
 }
 
 again() { # again COMMAND...: until it works, a few times
@@ -45,10 +55,13 @@ for file in "$sources"/*.list "$sources"/*.sources; do
   fi
 done
 
-again apt_get update || { echo "::error::apt-get update failed"; exit 1; }
+again apt_try update || { echo "::error::apt-get update failed"; exit 1; }
 ((${#packages[@]})) || exit 0
 
-again apt_get install -y "${options[@]}" "${packages[@]}" || true   # what's missing is said below
+# The download is what can stall, so it's the part tried again; installing what was downloaded
+# isn't cut short, since stopping dpkg halfway would leave packages half set up.
+again apt_try install -y --download-only "${options[@]}" "${packages[@]}" || true
+apt_get install -y "${options[@]}" "${packages[@]}" || true   # what's missing is said below
 missing=()
 for package in "${packages[@]}"; do
   state=$(dpkg-query -W -f '${db:Status-Status}' "$package" 2>/dev/null) || state=
