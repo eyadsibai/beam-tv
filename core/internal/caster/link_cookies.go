@@ -169,10 +169,14 @@ func linkCookies(raw any, media string) extractedCookies {
 			continue
 		}
 		if current == nil || invalid {
+			// A reserved name can itself be a cookie name in yt-dlp's
+			// output. Without an unambiguous group its value is unknown.
+			result.unknownValues = true
 			continue
 		}
 		if seen[name] {
 			invalid = true
+			result.unknownValues = true
 			continue
 		}
 		seen[name] = true
@@ -200,6 +204,9 @@ func linkCookies(raw any, media string) extractedCookies {
 			// yt-dlp doesn't emit these attributes. Refusing the
 			// group is safer than silently dropping a restriction.
 			invalid = true
+		}
+		if invalid {
+			result.unknownValues = true
 		}
 	}
 	commit()
@@ -239,7 +246,81 @@ func headerCookieValues(headers *py.Object) extractedCookies {
 	return result
 }
 
+// metadataCookieValues gathers secrets only for redaction. Walk every
+// metadata object, including rejected formats and nested requested downloads.
+// Never use its values for outgoing requests; scope comes only from the
+// selected format in linkOf.
+func metadataCookieValues(metadata *py.Object) extractedCookies {
+	var result extractedCookies
+	add := func(c extractedCookies) {
+		result.values = append(result.values, c.values...)
+		result.unknownValues = result.unknownValues || c.unknownValues
+	}
+	pending := []any{metadata}
+	for len(pending) > 0 {
+		last := len(pending) - 1
+		node := pending[last]
+		pending = pending[:last]
+		switch obj := node.(type) {
+		case *py.Object:
+			if obj == nil {
+				continue
+			}
+			add(linkCookies(obj.Get("cookies"), ""))
+			if raw := obj.Get("http_headers"); raw != nil {
+				headers := py.AsObject(raw)
+				if headers == nil {
+					result.unknownValues = true
+				} else {
+					add(headerCookieValues(headers))
+				}
+			}
+			for _, key := range obj.Keys {
+				if key != "cookies" && key != "http_headers" {
+					pending = append(pending, obj.Get(key))
+				}
+			}
+		case []any:
+			pending = append(pending, obj...)
+		}
+	}
+	return result
+}
+
+// URL-like text in titles can contain a mix of lowercase and uppercase
+// percent escapes, or unrelated literal percent signs. Decode valid escape
+// pairs individually for the privacy check rather than rejecting all of it.
+func decodeTitleEscapes(title string) string {
+	var out strings.Builder
+	for i := 0; i < len(title); i++ {
+		if title[i] == '%' && i+2 < len(title) {
+			if b, err := strconv.ParseUint(title[i+1:i+3], 16, 8); err == nil {
+				out.WriteByte(byte(b))
+				i += 2
+				continue
+			}
+		}
+		out.WriteByte(title[i])
+	}
+	return out.String()
+}
+
 func hideCookieValues(title string, values []string) string {
+	if len(values) == 0 {
+		return title
+	}
+	// Check encoded values before replacing any shorter raw cookie. An
+	// overlapping short value could otherwise obscure a longer encoded
+	// credential and leave a fragment visible.
+	for _, decoded := range []string{decodeTitleEscapes(title), decodeTitleEscapes(strings.ReplaceAll(title, "+", " "))} {
+		if decoded != title {
+			for _, value := range values {
+				if strings.Contains(decoded, value) {
+					return "link"
+				}
+			}
+		}
+	}
 	// Long values first, so a shorter cookie cannot leave a fragment of
 	// a longer one visible. A single replacement pass avoids recursion.
 	seen := map[string]bool{}

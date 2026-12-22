@@ -413,3 +413,95 @@ esac`})
 		t.Fatal("known loss of HDR produced no quality notice")
 	}
 }
+
+// yt-dlp's complete metadata includes other offered formats. Their credentials
+// must be hidden from the title, but only the selected format's may be relayed.
+func TestLinkCookieUnselectedMetadataStaysPrivate(t *testing.T) {
+	const media = "https://media.example.test/selected.mp4"
+	const otherCookie = "offered-format-private"
+	const rawCookie = "offered-header-private"
+	const nestedCookie = "nested-download-private"
+	o := py.NewObject().Set("title", "Film "+otherCookie+" "+rawCookie+" "+nestedCookie).
+		Set("url", media).Set("protocol", "https").
+		Set("formats", []any{
+			py.NewObject().Set("url", "https://media.example.test/other.mp4").
+				Set("cookies", "unused="+otherCookie+"; Domain=media.example.test; Path=/"),
+			py.NewObject().Set("http_headers", headers("Cookie", "unused="+rawCookie)),
+		}).Set("requested_downloads", []any{
+		py.NewObject().Set("formats", []any{
+			py.NewObject().Set("cookies", "unused="+nestedCookie+"; Domain=media.example.test; Path=/"),
+		}),
+	})
+	l := linkOf(o)
+	if l == nil || strings.Contains(l.Title, otherCookie) || strings.Contains(l.Title, rawCookie) || strings.Contains(l.Title, nestedCookie) {
+		t.Fatal("unselected metadata credential escaped in the title")
+	}
+	w := onWeb(t, map[string]func(*http.Request) *http.Response{media: answer(200, "film")})
+	path, get, _ := relaying(t, l.Media[0], "")
+	if got := get("GET", path); got.Code != 200 || len(w.asked) != 1 {
+		t.Fatal("selected stream request failed")
+	}
+	expectLinkCookies(t, w.asked[0])
+}
+
+func TestLinkCookieAmbiguousAttributeTitleFailsClosed(t *testing.T) {
+	for _, row := range []struct{ name, field string }{
+		{"orphan reserved name", "Path=" + linkCookieValue + "; Domain=media.example.test; Path=/"},
+		{"duplicate attribute", "session=allowed; Domain=media.example.test; Path=/; Domain=" + linkCookieValue},
+		{"malformed attribute", "session=allowed; Domain=media.example.test; Path=" + linkCookieValue},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			o := py.NewObject().Set("url", "https://media.example.test/v").
+				Set("title", "Film "+linkCookieValue).Set("cookies", row.field)
+			l := linkOf(o)
+			if l == nil || strings.Contains(l.Title, linkCookieValue) {
+				t.Fatal("ambiguous or malformed cookie attribute escaped in the title")
+			}
+		})
+	}
+}
+
+func TestLinkCookieEscapedValuesDoNotBecomeATitle(t *testing.T) {
+	const value = "review=only"
+	for _, title := range []string{
+		"Film review%3donly",
+		"Film review%3D%6f%6E%6c%79",
+		"Film 100% progress review%3donly",
+	} {
+		o := py.NewObject().Set("url", "https://media.example.test/v").
+			Set("title", title).Set("cookies", "session="+value+"; Domain=media.example.test; Path=/; prefix=review; Domain=media.example.test; Path=/")
+		l := linkOf(o)
+		if l == nil || l.Title != "link" {
+			t.Fatal("encoded credential escaped in the title")
+		}
+	}
+}
+
+func TestLinkRetryRejectsDifferentMediaIdentity(t *testing.T) {
+	for _, row := range []struct {
+		name, first, second string
+		fail                bool
+	}{
+		{"same identity", `"id":"one","extractor_key":"Generic","is_live":false,"live_status":"not_live"`, `"id":"one","extractor_key":"Generic","is_live":false,"live_status":"not_live"`, false},
+		{"id changes", `"id":"one","extractor_key":"Generic"`, `"id":"two","extractor_key":"Generic"`, true},
+		{"extractor changes", `"id":"one","extractor_key":"Generic"`, `"id":"one","extractor_key":"Youtube"`, true},
+		{"extractor name fallback", `"id":"one","extractor":"generic"`, `"id":"one","extractor":"youtube"`, true},
+		{"live changes", `"id":"one","is_live":true`, `"id":"one","is_live":false`, true},
+		{"live status changes", `"id":"one","live_status":"was_live"`, `"id":"one","live_status":"not_live"`, true},
+		{"missing identity", `"id":"one","extractor_key":"Generic"`, `"extractor_key":"Generic"`, true},
+		{"malformed numeric identity", `"id":1`, `"id":2`, true},
+		{"malformed live identity", `"is_live":"false"`, `"is_live":"true"`, true},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			_, _ = tools(t, map[string]string{"yt-dlp": `
+case "$*" in
+  *'protocol!*=http_dash_segments'*) printf '%s\n' '{` + row.second + `,"url":"https://media.example.test/v.mp4","protocol":"https","vcodec":"avc1","acodec":"mp4a"}' ;;
+  *) printf '%s\n' '{` + row.first + `,"url":"https://media.example.test/v.mpd","protocol":"http_dash_segments","vcodec":"avc1","acodec":"mp4a"}' ;;
+esac`})
+			_, err := ResolveLink(context.Background(), "https://page.example.test/dynamic", nil)
+			if row.fail && err != errDASH || !row.fail && err != nil {
+				t.Fatalf("media identity gate: got %v, mismatch=%v", err, row.fail)
+			}
+		})
+	}
+}

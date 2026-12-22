@@ -71,6 +71,10 @@ type Link struct {
 	webFormats    bool    // every selected format is a file or HLS, for a DASH retry
 	dynamicRange  string  // HDR, SDR or unknown, as reported for the selected picture
 	qualityNotice string  // a known reduction in resolution, frame rate or dynamic range
+	mediaID       string  // extractor's media identity, kept private
+	extractorID   string  // extractor key (or its name when no key is supplied)
+	liveStatus    string  // extractor's reported live lifecycle state
+	identityValid bool    // identity fields, if present, had their expected types
 }
 
 // Media is an address ffmpeg is to read, and the headers its server wants.
@@ -110,7 +114,7 @@ func ResolveLink(ctx context.Context, url string, encoder *Encoder) (*Link, erro
 		if ctx.Err() != nil {
 			return nil, context.Cause(ctx)
 		}
-		if err != nil || !other.webFormats || !keepsStreams(l, other) {
+		if err != nil || !other.webFormats || !keepsStreams(l, other) || !sameMediaIdentity(l, other) {
 			return nil, errDASH
 		}
 		other.qualityNotice = linkQualityNotice(l, other)
@@ -128,6 +132,15 @@ func linkFormat(height int, noDASH bool) string {
 	// streams and each fallback, with the original ordering and limits.
 	return fmt.Sprintf("bv*[vcodec^=avc1][height<=1080]%s+ba[acodec^=mp4a]%s/b[vcodec^=avc1][height<=1080]%s"+
 		"/bv*[height<=%d]%s+ba%s/b%s", filter, filter, filter, height, filter, filter, filter)
+}
+
+// A second extraction of a dynamic page can return a different video or live
+// state. When either answer supplies identity metadata, require agreement.
+// Replies that both omit a field can still use the fallback.
+func sameMediaIdentity(original, chosen *Link) bool {
+	return original.identityValid && chosen.identityValid &&
+		original.mediaID == chosen.mediaID && original.extractorID == chosen.extractorID &&
+		original.Live == chosen.Live && original.liveStatus == chosen.liveStatus
 }
 
 // A fallback must not silently drop the picture or the sound.
@@ -227,7 +240,24 @@ func resolveFormat(ctx context.Context, url, format, title string) (*Link, error
 
 // linkOf reads yt-dlp's answer, or is nil when it has no address to play.
 func linkOf(o *py.Object) *Link {
-	l := &Link{Duration: "0", Live: py.Truthy(o.Get("is_live")), webFormats: true}
+	l := &Link{Duration: "0", Live: py.Truthy(o.Get("is_live")), webFormats: true,
+		mediaID: text(o.Get("id")), extractorID: asciiLower(text(o.Get("extractor_key"))),
+		liveStatus: asciiLower(text(o.Get("live_status"))), identityValid: true}
+	for _, key := range []string{"id", "extractor_key", "extractor", "live_status"} {
+		if value := o.Get(key); value != nil {
+			if _, ok := value.(string); !ok {
+				l.identityValid = false
+			}
+		}
+	}
+	if value := o.Get("is_live"); value != nil {
+		if _, ok := value.(bool); !ok {
+			l.identityValid = false
+		}
+	}
+	if l.extractorID == "" {
+		l.extractorID = asciiLower(text(o.Get("extractor")))
+	}
 	if py.Truthy(o.Get("title")) {
 		l.Title = py.Str(o.Get("title"))
 	}
@@ -239,16 +269,9 @@ func linkOf(o *py.Object) *Link {
 		formats = []any{o}
 	}
 	var video, audio *py.Object
-	var secrets []string
-	unknownSecrets := false
-	private := func(c extractedCookies) {
-		secrets = append(secrets, c.values...)
-		unknownSecrets = unknownSecrets || c.unknownValues
-	}
-	// A combined response may also carry metadata for the page itself.
-	// Scrub those values from its title without sharing them with streams.
-	private(linkCookies(o.Get("cookies"), text(o.Get("url"))))
-	private(headerCookieValues(py.AsObject(o.Get("http_headers"))))
+	// The title may echo credentials from any offered format or other
+	// metadata. Only selected format cookies are ever passed to the relay.
+	private := metadataCookieValues(o)
 	has := func(f *py.Object, key string) bool { return f.Get(key) != nil && f.Get(key) != "none" }
 	for _, x := range formats {
 		f := py.AsObject(x)
@@ -261,8 +284,6 @@ func linkOf(o *py.Object) *Link {
 			headers = py.AsObject(o.Get("http_headers"))
 		}
 		cookies := linkCookies(f.Get("cookies"), url)
-		private(cookies)
-		private(headerCookieValues(headers))
 		l.Media = append(l.Media, Media{URL: url, Headers: linkHeaders(headers), cookies: cookies.scoped})
 		protocol := text(f.Get("protocol"))
 		l.dash = l.dash || strings.Contains(protocol, "http_dash_segments")
@@ -299,12 +320,12 @@ func linkOf(o *py.Object) *Link {
 		}
 		l.Info.Streams = append(l.Info.Streams, Stream{Type: "audio", Codec: codec})
 	}
-	if unknownSecrets {
+	if private.unknownValues {
 		// The extractor provided malformed credential data. Its title
 		// cannot be safely separated from those values.
 		l.Title = "link"
 	} else {
-		l.Title = hideCookieValues(l.Title, secrets)
+		l.Title = hideCookieValues(l.Title, private.values)
 	}
 	return l
 }
