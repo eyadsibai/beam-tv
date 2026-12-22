@@ -115,7 +115,7 @@
    <article id="omarchy">
     <figure class="duo"><img src="assets/omarchy-panel.png" alt="The panel on the Omarchy bar: two TVs, the volume, and the way into the remote" width="607" height="478" loading="lazy"><img id="remote-gif" src="img/remote-still.png" data-anim="assets/remote.gif" width="400" height="678" alt="The Omarchy remote window: a touchpad, app keys and a round pad" loading="lazy"></figure>
     <div class="say"><h3>One click from the bar</h3><p>Click the TV icon for power, volume and scenes. Scroll on it to change the volume, or middle-click to mute. Press Enter for the full remote. <button id="gif-toggle" class="text" hidden>Play the recording</button></p>
-    <p>Move the pointer on an LG, swipe between items on Android TV, or tap a favourite app. The panel and windows also work in Arabic. <a href="https://github.com/eyadsibai/rimokon/blob/main/docs/omarchy-and-mac.md">Set up the Omarchy plugin</a></p></div>
+    <p>Move the pointer on an LG, swipe between items on Android TV, or tap a favourite app. The panel and windows also work in Arabic. The remote and Cast windows also open on any other Linux desktop that has <a href="https://quickshell.org">Quickshell</a>. <a href="https://github.com/eyadsibai/rimokon/blob/main/docs/omarchy-and-mac.md">Set up the Omarchy plugin</a></p></div>
    </article>
    <article id="macos">
     <figure class="duo"><img src="assets/mac-panel.png" alt="The Mac menu: two TVs, the volume, scenes and what is casting" width="320" height="357" loading="lazy"><img src="assets/mac-remote.png" alt="The Mac remote window" width="512" height="786" loading="lazy"></figure>
@@ -190,7 +190,7 @@ vol 28
 tv app plex</pre>
   <ul aria-label="What each line does"><li>Wakes the TV</li><li>Waits until it answers</li><li>Sets the volume</li><li>Opens Plex</li></ul></div>
   <button type="button" class="copy" data-copy="movie-scene" hidden>Copy the scene</button>
-  <p class="ask" id="agents">Or ask an AI assistant for movie night. Rimokon comes with <a href="https://github.com/eyadsibai/rimokon/blob/main/docs/using-beam.md#from-an-ai-agent">a skill for agents</a> and <a href="https://github.com/eyadsibai/rimokon/blob/main/docs/using-beam.md#any-mcp-app-beam-mcp">an MCP server</a>.</p>
+  <p class="ask" id="agents">Or ask an AI assistant for movie night. Rimokon comes with <a href="https://github.com/eyadsibai/rimokon/blob/main/docs/using-beam.md#from-an-ai-agent">a skill for agents</a> and <a href="https://github.com/eyadsibai/rimokon/blob/main/docs/using-beam.md#any-mcp-app-rimokon-mcp">an MCP server</a>.</p>
   <details><summary>Target a different room</summary><pre>rimokon tvs
 rimokon bedroom on
 rimokon -t bedroom cast movie.mkv
@@ -252,7 +252,7 @@ host = "&lt;ip&gt;"</pre><p><code>rimokon setup</code> writes the file. Pairing 
           <tr><th scope="row">Volume and mute</th><td class="lg y">Yes</td><td class="ss y">Yes</td><td class="atv y">Yes</td><td class="cc y">Yes</td><td class="dlna p">Most<small><span class="vh">, </span>while casting</small></td><td class="cec y">Yes<small><span class="vh">, </span>up, down, mute</small></td><td class="need">Nothing extra</td></tr>
           <tr><th scope="row">Turn on from the laptop</th><td class="lg y">Yes</td><td class="ss y">Yes</td><td class="atv y">Yes<small><span class="vh">, </span>most models</small></td><td class="cc p">Partly<small><span class="vh">, </span>casting turns its TV on</small></td><td class="dlna n">No</td><td class="cec y">Yes</td><td class="need">The TV’s “Turn on via Wi-Fi / network standby” setting, or CEC on</td></tr>
           <tr><th scope="row">Typing into the TV’s search boxes</th><td class="lg y">Yes</td><td class="ss n">No</td><td class="atv y">Yes</td><td class="cc n">No</td><td class="dlna n">No</td><td class="cec n">No</td><td class="need">Nothing extra</td></tr>
-          <tr><th scope="row">Remote window on the Omarchy bar</th><td class="lg y">Yes<small><span class="vh">, </span>touchpad too</small></td><td class="ss n">No</td><td class="atv y">Yes<small><span class="vh">, </span>the touchpad moves the focus</small></td><td class="cc n">No</td><td class="dlna n">No</td><td class="cec y">Yes<small><span class="vh">, </span>keys</small></td><td class="need">Omarchy</td></tr>
+          <tr><th scope="row">Remote window on Linux</th><td class="lg y">Yes<small><span class="vh">, </span>touchpad too</small></td><td class="ss n">No</td><td class="atv y">Yes<small><span class="vh">, </span>the touchpad moves the focus</small></td><td class="cc n">No</td><td class="dlna n">No</td><td class="cec y">Yes<small><span class="vh">, </span>keys</small></td><td class="need">Quickshell</td></tr>
           <tr><th scope="row">YouTube playback</th><td class="lg y">Yes<small><span class="vh">, </span>with live position and seeking</small></td><td class="ss y">Yes</td><td class="atv y">Yes</td><td class="cc y">Yes<small><span class="vh">, </span>in its YouTube app, with position and seeking</small></td><td class="dlna n">No</td><td class="cec n">No</td><td class="need">Nothing extra</td></tr>
           <tr><th scope="row">What’s playing and where, in any app, and seeking</th><td class="lg p">YouTube only</td><td class="ss n">No</td><td class="atv y">Yes<small><span class="vh">, </span>with ADB; no seek bar</small></td><td class="cc n">No</td><td class="dlna n">No</td><td class="cec n">No</td><td class="need">Android TV: network debugging (ADB)</td></tr>
           <tr><th scope="row">List the installed apps, open any by name</th><td class="lg y">Yes</td><td class="ss p">Some models</td><td class="atv y">Yes<small><span class="vh">, </span>with ADB</small></td><td class="cc n">No</td><td class="dlna n">No</td><td class="cec n">No</td><td class="need">Android TV: network debugging (ADB)</td></tr>
@@ -268,7 +268,7 @@ host = "&lt;ip&gt;"</pre><p><code>rimokon setup</code> writes the file. Pairing 
    <p>Rimokon is developed on an LG webOS TV with an Intel Arc laptop on Omarchy. Android TV support has been tested on the Google TV emulator. Google Cast support is new, and the HEOS and MusicCast speakers haven’t been tried on real hardware yet. Reports from real TVs help fill in the gaps.</p>
    <ul class="nots">
           <li>Roku and Fire TV support is planned.</li>
-          <li>On a Samsung, it can’t type into the TV’s search boxes, and the remote window on the Omarchy bar doesn’t work with it. The terminal remote does.</li>
+          <li>On a Samsung, it can’t type into the TV’s search boxes, and the remote window on Linux doesn’t work with it. The terminal remote does.</li>
           <li>A TV that only speaks DLNA gets no remote. Casting works on most of them, and so does the volume while casting.</li>
           <li>A Chromecast or a Nest display gets casting, YouTube and the volume, but no remote: it has no keys of its own to press.</li>
           <li>When a YouTube link plays in a Cast device’s YouTube app and the app goes on to the next video by itself, Rimokon doesn’t notice: the TV plays the new video while Rimokon still shows the queued one.</li>
