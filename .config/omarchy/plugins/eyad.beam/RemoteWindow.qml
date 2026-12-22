@@ -179,7 +179,7 @@ FloatingWindow {
   function playLink(add) {
     if (!typedIsLink) return
     playLinkText(typed, add)
-    sentText = ""
+    fieldCleared()
     typeBox.text = ""
   }
   // The cast search's box: a link pasted there plays too, rather than matching no video
@@ -229,7 +229,7 @@ FloatingWindow {
     if (!canSearchOnTv) return
     var q = typed
     closeYouTube()
-    sentText = ""
+    fieldCleared()
     typeBox.text = ""
     ytFailed = false
     ytStatus = strings.t("remote.yt.searchingOnTv")
@@ -466,6 +466,13 @@ FloatingWindow {
     typeBox.forceActiveFocus()
   }
 
+  // The TV's field is known empty (Enter, a search, a played link): a later
+  // disconnect leaves nothing on it to check.
+  function fieldCleared() {
+    sentText = ""
+    typingSent = false
+  }
+
   function sendTyping(line) {
     if (typingUncertain || !connected || !pipe.running) return false
     typingSent = true
@@ -482,8 +489,9 @@ FloatingWindow {
   function syncText(now) {
     if (/^https?:\/\/\S+$/i.test(now.trim())) now = ""  // a link: take back anything typed
     if (typingUncertain) return
+    // Before ready the draft waits and is sent then. It pauses typing only if
+    // this pipe session had already sent something.
     if (!connected || !pipe.running) {
-      if (now !== "") typingUncertain = true
       invalidateTyping()
       return
     }
@@ -511,7 +519,7 @@ FloatingWindow {
       onRead: function(line) {
         try {
           let m = JSON.parse(line)
-          if (m.ready) { win.connected = true; win.everConnected = true; win.error = ""; win.padKind = m.pad || "pointer"; win.tvInfo = m.info !== false }
+          if (m.ready) { win.connected = true; win.everConnected = true; win.error = ""; win.padKind = m.pad || "pointer"; win.tvInfo = m.info !== false; win.syncText(typeBox.text) }
           if (m.power !== undefined) {
             let wasDark = win.tvOff || win.screenOff
             win.power = m.power
@@ -888,6 +896,15 @@ FloatingWindow {
             }
             onAccepted: {
               if (win.typedIsLink) { win.playLink(false); return }
+              // The desktop search (yt-dlp) never touches the TV's field, so it
+              // runs even while live typing is paused.
+              if (!win.tvKeyboard && !win.typingToGrid && win.typed !== "") {
+                let q = win.typed
+                win.fieldCleared()
+                text = ""
+                win.searchYouTube(q)
+                return
+              }
               if (win.typingUncertain) return
               // The app searches as you type, so Enter means done: back to the remote
               // keys to pick a result. The box keeps mirroring what the TV holds.
@@ -896,15 +913,8 @@ FloatingWindow {
                 win.backspaceDeletes = true
                 return
               }
-              if (!win.tvKeyboard && win.typed !== "") {
-                let q = win.typed
-                win.sentText = ""
-                text = ""
-                win.searchYouTube(q)
-                return
-              }
               win.send("enter")
-              win.sentText = ""
+              win.fieldCleared()
               text = ""
             }
             Keys.onPressed: function(event) {

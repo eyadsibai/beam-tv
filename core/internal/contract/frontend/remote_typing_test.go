@@ -28,12 +28,15 @@ func TestRemoteTypingPipeRecovery(t *testing.T) {
 	field := block(source, "            id: typeBox", "\n          }")
 	var functions strings.Builder
 	// Include the implementation functions, not equivalents in the fixture.
-	for _, name := range []string{"send", "sendTyping", "syncText", "invalidateTyping", "startFreshTyping", "playLink"} {
+	for _, name := range []string{"send", "sendTyping", "syncText", "invalidateTyping", "startFreshTyping", "fieldCleared", "playLink", "searchOnTv"} {
 		start := "  function " + name + "("
 		if strings.Contains(source, start) {
 			functions.WriteString(block(source, start, "\n  }") + "\n")
 		}
 	}
+	canSearch := block(source, "readonly property bool canSearchOnTv: ", "\n")
+	functions.WriteString("Object.defineProperty(globalThis, \"canSearchOnTv\", {get: () => (" +
+		strings.TrimSpace(strings.TrimPrefix(canSearch, "readonly property bool canSearchOnTv: ")) + ")});\n")
 	functions.WriteString("var read = " + strings.TrimPrefix(block(pipe, "onRead: function(line)", "\n      }"), "onRead: ") + "\n")
 	functions.WriteString("var exited = " + strings.TrimPrefix(block(pipe, "onExited: function(code)", "\n    }"), "onExited: ") + "\n")
 	change := strings.TrimSuffix(strings.TrimPrefix(block(pipe, "onRunningChanged:", "\n    onExited:"), "onRunningChanged:"), "\n    onExited:")
@@ -58,12 +61,16 @@ Object.defineProperties(globalThis, {
 });
 var playLinkText = (link, add) => { played.push({link, add}); };
 var searchYouTube = () => { throw new Error("unexpected search"); };
+var searched = [], searchesOnTv = false, ytFailed = false, ytStatus = "", ytTv = {}, procs = [];
+var ytStatusClear = {restart() {}, stop() {}}, closeYouTube = () => {};
+var restartProc = (proc, cmd, input) => { procs.push({cmd, input}); };
+function searchHere() { searchYouTube = q => { searched.push(q); }; }
 function start() { pipe.running = true; runningChanged(); }
 function report(m) { read(JSON.stringify(m)); }
 function ready(keyboard = true) { report({ready:true,keyboard}); }
 function stop() { pipe.running = false; runningChanged(); exited(1); }
 function edit(v) { typeBox.text = v; }
-function check(ok, why) { if (!ok) throw new Error(why + ": " + JSON.stringify({lines,draft,sentText,typingUncertain})); }
+function check(ok, why) { if (!ok) throw new Error(why + ": " + JSON.stringify({lines,draft,sentText,typingSent,typingUncertain})); }
 function writes(...want) { check(JSON.stringify(lines) === JSON.stringify(want), "wrong writes"); }
 function fresh() { startFreshTyping(); }
 `
@@ -84,9 +91,36 @@ start(); ready(); edit("ab"); edit(""); writes("text ab", "del 2");
 stop(); check(typingUncertain && draft === "", "even an empty baseline can have a lost deletion");
 start(); ready(); edit("x"); writes("text ab", "del 2");`},
 		{"edit while pipe is starting", `
-start(); edit("draft"); writes(); check(typingUncertain && draft === "draft", "must not send before ready");
-ready(); edit("draft text"); writes();
-fresh(); edit("new"); writes("text new");`},
+start(); edit("draft"); writes(); check(!typingUncertain && draft === "draft", "a draft typed before ready waits, unfrozen");
+ready(); writes("text draft"); check(sentText === "draft", "ready sends the waiting draft");
+edit("draft text"); writes("text draft", "text  text");`},
+		{"edit while a quiet pipe reconnects", `
+start(); edit("a"); stop(); check(!typingUncertain && draft === "a", "nothing sent: losing the pipe keeps typing live");
+start(); edit("ab"); ready(); writes("text ab");
+start(); ready(); edit("https://example.invalid/video"); writes("text ab", "del 2");`},
+		{"Enter empties the field", `
+start(); ready(); edit("ab"); acceptText(); writes("text ab", "enter");
+check(!typingSent && sentText === "" && draft === "", "Enter leaves the TV field empty");
+stop(); check(!typingUncertain, "a later restart, such as on wake, must not pause typing");
+start(); ready(); edit("c"); writes("text ab", "enter", "text c");`},
+		{"desktop search empties the field", `
+searchHere(); start(); ready(false); edit("cats"); acceptText();
+check(searched.length === 1 && searched[0] === "cats" && !typingSent && sentText === "", "search leaves nothing to take back");
+stop(); check(!typingUncertain, "a later restart must not pause typing");`},
+		{"link play empties the field", `
+start(); ready(); edit("x"); edit("https://example.invalid/video"); acceptText(); writes("text x", "del 1");
+check(played.length === 1 && !typingSent && sentText === "" && draft === "", "a played link leaves the field empty");
+stop(); check(!typingUncertain, "a later restart must not pause typing");`},
+		{"search on TV empties the field", `
+searchesOnTv = true; start(); ready(false); edit("cats"); searchOnTv();
+check(procs.length === 1 && procs[0].input === "cats" && !typingSent && sentText === "" && draft === "", "search on TV leaves the field empty");
+stop(); check(!typingUncertain, "a later restart must not pause typing");`},
+		{"paused typing still searches on the desktop", `
+searchHere(); start(); ready(false); edit("ab"); stop(); start(); ready(false); edit("abc");
+check(typingUncertain, "lost edit pauses typing"); acceptText();
+check(searched.length === 1 && searched[0] === "abc" && typingUncertain, "desktop search never types on the TV, so it runs; typing stays paused");
+report({keyboard:true}); edit("q"); acceptText(); writes("text ab");
+check(draft === "q" && typingUncertain, "Enter into the TV's keyboard stays blocked while paused");`},
 		{"running false before exit", `
 start(); ready(); edit("a"); pipe.running = false; runningChanged();
 check(typingUncertain && draft === "a", "invalidate immediately when process stops running");
