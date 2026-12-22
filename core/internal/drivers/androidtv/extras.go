@@ -11,11 +11,11 @@ import (
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
 	"github.com/eyadsibai/beam-tv/core/internal/drivers/androidtv/remotev2"
-	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/apps"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/image"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/textfmt"
 )
 
 // What network debugging adds to the remote: the installed apps, opening any of them,
@@ -114,7 +114,7 @@ func (t *adbTV) installedApps(ctx context.Context) ([]device.App, error) {
 
 var squashRe = regexp.MustCompile(`[^a-z0-9+]`)
 
-func squash(s string) string { return squashRe.ReplaceAllString(py.Lower(s), "") }
+func squash(s string) string { return squashRe.ReplaceAllString(textfmt.Lower(s), "") }
 
 // findInstalled is the package among the installed apps that name means: the same package,
 // else the only app with that name, else the only one whose name or package contains it.
@@ -144,11 +144,11 @@ func (d *Driver) findInstalled(name string, installed []device.App) (string, err
 	}
 	switch len(hits) {
 	case 0:
-		return "", device.Errorf(device.ErrCantDo, fmt.Sprintf("no app called %s is installed on the TV (see: %s)", py.Repr(name), d.beam("tv apps")))
+		return "", device.Errorf(device.ErrCantDo, fmt.Sprintf("no app called %s is installed on the TV (see: %s)", textfmt.Repr(name), d.beam("tv apps")))
 	case 1:
 		return hits[0], nil
 	}
-	return "", device.Errorf(device.ErrCantDo, fmt.Sprintf("%s could be %s; give the package name", py.Repr(name),
+	return "", device.Errorf(device.ErrCantDo, fmt.Sprintf("%s could be %s; give the package name", textfmt.Repr(name),
 		strings.Join(hits[:min(6, len(hits))], ", ")))
 }
 

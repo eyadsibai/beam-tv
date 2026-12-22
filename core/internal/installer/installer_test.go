@@ -195,7 +195,7 @@ func newFixture(t *testing.T) *fixture {
 			t.Fatal(err)
 		}
 	}
-	for _, name := range []string{"beam-core", "cast", "dlna", "tv-screen"} {
+	for _, name := range []string{"cast", "dlna", "tv-screen"} {
 		symlink(t, "beam", f.srcPath(".local/bin/"+name))
 	}
 	writeFile(t, f.srcPath(".local/share/bash-completion/completions/beam"), "completion\n", 0o644)
@@ -317,7 +317,7 @@ func TestInstallUpdateUninstall(t *testing.T) {
 	foreign := f.homePath(".local/bin/mine")
 	symlink(t, f.homePath("nowhere"), foreign)
 	f.wantCode(0)
-	for _, name := range []string{"beam", "beam-core", "cast", "dlna", "tv-screen"} {
+	for _, name := range []string{"beam", "cast", "dlna", "tv-screen"} {
 		wantLink(t, f.homePath(".local/bin/"+name), f.srcPath(".local/bin/"+name))
 	}
 	for _, rel := range []string{".local/bin/lgtv", ".local/share/bash-completion/completions/lgtv", ".local/bin/androidtv", ".local/bin/androidtv.lock", ".local/share/beam", ".local/share/bash-completion/completions/androidtv", ".config/fish/completions/androidtv.fish", ".local/bin/beam.new", ".local/share/__pycache__"} {
@@ -375,6 +375,7 @@ func TestTrackedInventorySkipsScratch(t *testing.T) {
 	wantLink(t, f.homePath(".local/bin/beam"), f.srcPath(".local/bin/beam"))
 	wantLink(t, f.homePath(".local/bin/dlna"), f.srcPath(".local/bin/dlna"))
 	wantAbsent(t, f.homePath(".local/bin/cast"))
+	wantAbsent(t, f.homePath(".local/bin/beam-core"))
 	wantAbsent(t, f.homePath(plugin+"/tools"))
 	wantFile(t, f.homePath(plugin+"/Service.qml"), "plugin\n")
 }
@@ -508,7 +509,7 @@ func TestArchiveInventoryIncludesBinaryOnce(t *testing.T) {
 			count++
 		}
 	}
-	if count != 1 || !slices.Contains(files.paths, ".local/bin/dlna") || !slices.Contains(files.paths, ".local/bin/beam-core") {
+	if count != 1 || !slices.Contains(files.paths, ".local/bin/dlna") || slices.Contains(files.paths, ".local/bin/beam-core") {
 		t.Errorf("archive binary and aliases: %v", files.paths)
 	}
 }
@@ -798,6 +799,31 @@ func TestUninstallWarnsAndContinuesWhenScheduleStateCannotBeStopped(t *testing.T
 				if err != nil || len(rows) != 1 || rows[0].Enabled {
 					t.Fatal("saved schedules remained armed")
 				}
+			}
+		})
+	}
+}
+
+func TestRetiredBeamCoreLink(t *testing.T) {
+	for _, owned := range []bool{true, false} {
+		t.Run(fmt.Sprintf("owned_%t", owned), func(t *testing.T) {
+			f := newFixture(t)
+			// Simulate unpacking a new source archive over an older checkout.
+			retired := ".local/bin/beam-core"
+			symlink(t, "beam", f.srcPath(retired))
+			target := f.homePath("foreign")
+			if owned {
+				target = f.srcPath(retired)
+			}
+			symlink(t, target, f.homePath(retired))
+			f.wantCode(0)
+			if owned {
+				wantAbsent(t, f.homePath(retired))
+			} else {
+				wantLink(t, f.homePath(retired), target)
+			}
+			for _, name := range []string{"beam", "cast", "dlna", "tv-screen"} {
+				wantLink(t, f.homePath(".local/bin/"+name), f.srcPath(".local/bin/"+name))
 			}
 		})
 	}

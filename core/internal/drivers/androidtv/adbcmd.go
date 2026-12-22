@@ -11,9 +11,9 @@ import (
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
-	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/term"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/textfmt"
 )
 
 // beam tv adb: setting up network debugging, which is optional. beam keeps adb=1 on the
@@ -103,7 +103,7 @@ func (d *Driver) adbCommand(ctx context.Context, args []string, out io.Writer) e
 		if !ok {
 			return "", sayf("no answer given")
 		}
-		return py.Strip(s), nil
+		return textfmt.Strip(s), nil
 	}
 	// askPort asks for a port, which may come with the address before it, as the TV shows it
 	askPort := func(prompt string) (int, error) {
@@ -155,7 +155,7 @@ func (d *Driver) adbCommand(ctx context.Context, args []string, out io.Writer) e
 	case "setup":
 		return d.adbSetup(ctx, out, ask, askPort)
 	}
-	return sayf("unknown adb command %s\n%s", py.Repr(sub), adbHelp)
+	return sayf("unknown adb command %s\n%s", textfmt.Repr(sub), adbHelp)
 }
 
 // adbStatus is beam tv adb status: the adb program, whether it's set up, and whether the TV
@@ -215,7 +215,7 @@ func (d *Driver) adbSetup(ctx context.Context, out io.Writer, ask func(string) (
 	if err != nil {
 		return err
 	}
-	if !strings.HasPrefix(py.Lower(a), "y") {
+	if !strings.HasPrefix(textfmt.Lower(a), "y") {
 		if _, err := ask(fmt.Sprintf("\nWith Network debugging (or USB debugging) on, press Enter to connect to %s...", d.host)); err != nil {
 			return err
 		}

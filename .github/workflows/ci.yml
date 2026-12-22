@@ -92,7 +92,7 @@ jobs:
           curl -fsSL --retry 3 -o "$archive" https://github.com/koalaman/shellcheck/releases/download/v0.11.0/shellcheck-v0.11.0.linux.x86_64.tar.xz
           printf '%s  %s\n' 8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198 "$archive" | sha256sum -c -
           tar -xJf "$archive" -C "$RUNNER_TEMP" shellcheck-v0.11.0/shellcheck
-          "$RUNNER_TEMP/shellcheck-v0.11.0/shellcheck" scripts/tv-emulator tests/e2e/run scripts/distro-check install.sh packaging/aur/install-files.sh packaging/aur/check-files.sh .local/share/bash-completion/completions/beam tests/stubs/beam-core tests/own-network.sh .github/ci-plan.sh .github/apt-install.sh .github/linux-check.sh
+          "$RUNNER_TEMP/shellcheck-v0.11.0/shellcheck" scripts/tv-emulator tests/e2e/run scripts/distro-check install.sh packaging/aur/install-files.sh packaging/aur/check-files.sh .local/share/bash-completion/completions/beam tests/own-network.sh .github/ci-plan.sh .github/apt-install.sh .github/linux-check.sh
 
       # Quickshell's modules aren't available here, so qmllint can't resolve types;
       # qmlformat still parses every file and fails on syntax errors.
@@ -129,7 +129,9 @@ jobs:
           HOME=$home ./install.sh
           test -L "$home/.local/bin/cast"
           test ! -e "$home/.local/share/beam"
-          for t in beam-core cast dlna; do
+          test ! -e "$home/.local/bin/beam-core"
+          test ! -L "$home/.local/bin/beam-core"
+          for t in cast dlna; do
             test -L "$home/.local/bin/$t"
             test -x "$home/.local/bin/$t"
           done
@@ -173,7 +175,19 @@ jobs:
             -e GOFLAGS=-modcacherw -e GOCACHE=/tmp/go-cache -e GOMODCACHE=/tmp/go-mod -e GOTOOLCHAIN=local \
             archlinux@sha256:41533ff3bb032b592d715e3b9cb77853bb2135778af096eb618cec6e80eac08c bash -euc '  # base-20261213.0.638843
               echo "Server = https://archive.archlinux.org/repos/2026/12/13/\$repo/os/\$arch" >/etc/pacman.d/mirrorlist
-              pacman -Syyuu --noconfirm --needed -q git go jq quickshell qt6-declarative >/dev/null
+              # The archive sometimes times out downloading packages or signatures (#699).
+              # Repeat the same signed transaction, using files already downloaded to the cache.
+              for attempt in 1 2 3; do
+                if pacman -Syyuu --noconfirm --needed -q git go jq quickshell qt6-declarative >/dev/null; then
+                  break
+                fi
+                if [ "$attempt" -eq 3 ]; then
+                  echo "::error::Pinned Arch package setup failed after three attempts" >&2
+                  exit 1
+                fi
+                echo "Arch package setup failed (attempt $attempt/3); retrying" >&2
+                sleep "$((attempt * 5))"
+              done
               git config --global --add safe.directory "*"  # go build reads the commit
               go -C core mod download
               go -C core test -count=1 -v ./internal/contract/plugin -run "^(TestTidy_QMLLint|TestLog_ABlockedLogNeverPilesUpProcesses)$"'
@@ -303,10 +317,10 @@ jobs:
     needs: plan
     if: ${{ !cancelled() && needs.plan.outputs.full != 'false' }}
     runs-on: ubuntu-24.04
-    # Measured for #611: the step took 4m43s on main before it; with the real-TV runner's new
-    # simulator journeys (shorter waits on the simulator), core/internal/e2e/real takes about
-    # 5 min under -race on 4 CPUs, after about 2 min for the other suites: about 8 in all.
-    timeout-minutes: 15
+    # #686: the simulator step takes 11–12 min; slow Ubuntu mirrors held up apt
+    # for 8–12 min and exhausted the old job budget before the tests finished.
+    # Allow for preparation and keep the fifteen-minute test limit on the step.
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
@@ -322,6 +336,7 @@ jobs:
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
       - name: End-to-end tests against the simulator
+        timeout-minutes: 15
         env:
           BEAM_CONTRACT_STRICT: "1"
         run: tests/e2e/run -v
@@ -600,17 +615,17 @@ jobs:
           # Read all output so a successful producer cannot get SIGPIPE from grep.
           ./result/bin/beam help | grep -F 'beam help <command>' >/dev/null
           ./result/bin/cast --help | grep -F 'cast play' >/dev/null
-          ./result/bin/beam-core dlna --help | grep -F 'dlna seek' >/dev/null
           ./result/bin/dlna --help | grep -F 'dlna seek' >/dev/null
-          ./result/bin/beam-core beam --help | grep -F 'beam help <command>' >/dev/null
           ./result/bin/tv-screen --help
-          test "$(readlink ./result/lib/beam-tv/bin/beam-core)" = beam
+          test ! -e ./result/bin/beam-core
+          test ! -L ./result/bin/beam-core
+          test ! -e ./result/lib/beam-tv/bin/beam-core
+          test ! -L ./result/lib/beam-tv/bin/beam-core
           test "$(readlink ./result/lib/beam-tv/bin/cast)" = beam
           test "$(readlink ./result/lib/beam-tv/bin/dlna)" = beam
           test "$(readlink ./result/lib/beam-tv/bin/tv-screen)" = beam
           ./result/bin/beam --complete tvs
           ./result/bin/beam --complete speakers
-          if ./result/bin/beam-core --api; then exit 1; fi
           # The binary wrappers supply FFmpeg, and an optional extractor can be
           # found on the user's PATH. No interpreter is needed by these commands.
           home=$(mktemp -d)
@@ -843,7 +858,9 @@ jobs:
           HOME=$home ./install.sh
           test -L "$home/.local/bin/beam"
           test ! -e "$home/.local/share/beam"
-          for t in beam-core cast dlna; do
+          test ! -e "$home/.local/bin/beam-core"
+          test ! -L "$home/.local/bin/beam-core"
+          for t in cast dlna; do
             test -L "$home/.local/bin/$t"
             test -x "$home/.local/bin/$t"
           done
