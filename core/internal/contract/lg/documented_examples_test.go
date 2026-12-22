@@ -3,6 +3,7 @@
 package lg
 
 import (
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -20,6 +21,17 @@ func TestDocumentedNamedPowerCommands(t *testing.T) {
 	}
 	h.with(noWOL).Beam("on").Want(0, "the screen was off: turned it on\n", "")
 	h.wantPower("Active")
+	h.Beam("-t", "bedroom", "apps").WantMatch(0, `favourites \(apps\) on bedroom \(lg\)\n(?s:.*)`, "")
+	r := h.Beam("-t", "bedroom", "apps", "--json", "--refresh")
+	r.Want(0, r.Out, "")
+	var listed struct {
+		TV      string
+		Checked bool
+	}
+	must(t, json.Unmarshal([]byte(r.Out), &listed))
+	if listed.TV != "bedroom" || !listed.Checked {
+		t.Fatal("the named TV's favourites were not refreshed")
+	}
 }
 
 func TestDocumentedRemoteKeyAndTypingCommands(t *testing.T) {
