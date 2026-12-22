@@ -4,35 +4,142 @@ import Foundation
 struct VolumePipeTests {
     @MainActor
     static func main() async {
+        do {
+            try await scenario()
+            print("PASS volume and mute from pipe")
+        } catch {
+            print("FAIL \(error.localizedDescription)")
+            exit(1)
+        }
+    }
+
+    @MainActor
+    static func scenario() async throws {
         // The Go contract supplies an isolated home, a local Beam binary, a
         // paired LG simulator and no discovery. Refuse to run a different CLI.
         let env = ProcessInfo.processInfo.environment
         guard env["BEAM_NO_DISCOVERY"] == "1", let home = env["HOME"],
               Shell.which("beam") == home + "/bin/beam" else {
-            print("FAIL isolated Beam executable required")
-            exit(1)
+            throw failure("isolated Beam executable required")
         }
-        let store = Store(pollWhenIdle: false)
-        guard await eventually(10, { store.loaded && store.volume == 12 && !store.muted }) else {
-            print("FAIL initial simulator volume")
-            exit(1)
+        try check(TVPipeVolume(["volume": 32, "muted": true]) != nil, "valid pipe volume line")
+        let malformed: [[String: Any]] = [
+            ["volume": true, "muted": false], ["volume": 32, "muted": 1],
+            ["volume": 101, "muted": false], ["volume": -1, "muted": true],
+            ["volume": 1.5, "muted": false], ["volume": 32],
+        ]
+        for bad in malformed {
+            try check(TVPipeVolume(bad) == nil, "malformed pipe volume line accepted")
         }
+        let remote = Store(pollWhenIdle: false)
+        let menu = Store(pollWhenIdle: false)
+        try check(await eventually(10) {
+            remote.loaded && menu.loaded && remote.volume == 12 && menu.volume == 12 && !remote.muted && !menu.muted
+        }, "initial simulator volume")
         let session = RemoteSession()
-        session.store = store
+        session.store = remote
+        session.menuStore = menu
         session.start()
-        let ok = await eventually(10) { session.connected }
-        if !ok {
-            session.stop()
-            print("FAIL pipe did not connect")
-            exit(1)
+        defer { session.stop() }
+        try check(await eventually(10) { session.connected }, "pipe did not connect")
+
+        // Polling stays disabled. Every subsequent change is the real simulator
+        // notification, driven by Go after the matching marker.
+        marker("READY")
+        try check(await eventually(3) { remote.volume == 32 && remote.muted && menu.volume == 32 && menu.muted },
+                  "volume and mute from pipe (remote \(remote.volume), \(remote.muted); menu \(menu.volume), \(menu.muted))")
+
+        // Hold a real status result from before the next pipe event. Applying
+        // its stale volume would make the visible level jump backwards.
+        marker("STALE_POLL")
+        try check(await eventually(5) { FileManager.default.fileExists(atPath: home + "/poll-ready") }, "status fixture ready")
+        remote.refresh()
+        try check(await eventually(5) { remote.volume == 33 && menu.volume == 33 }, "pipe while status result is held")
+        marker("POLL_SAW_PIPE")
+        try check(await eventually(5) { !remote.refreshing }, "old poll returned")
+        try check(remote.volume == 33 && remote.muted, "old status overwrote newer pipe event")
+
+        // The remote may still be looking at one TV while the menu is on another.
+        menu.tvID = "other"
+        menu.volume = 88
+        menu.muted = false
+        marker("DIFFERENT_TARGET")
+        try check(await eventually(3) { remote.volume == 34 }, "second TV volume notification")
+        try check(menu.volume == 88 && !menu.muted, "volume event changed another TV's menu")
+
+        // The same TV can have a linked speaker. Pin a model snapshot of that
+        // output and use the TV remote as the witness that a new event arrived.
+        menu.tvID = remote.tvID
+        menu.hasSonos = true
+        menu.volume = 55
+        menu.muted = false
+        marker("LINKED_SPEAKER")
+        try check(await eventually(3) { remote.volume == 35 }, "third TV volume notification")
+        try check(menu.volume == 55 && !menu.muted, "TV volume event overwrote linked speaker")
+
+        menu.hasSonos = false
+        marker("RESTORED")
+        try check(await eventually(3) { remote.volume == 36 && menu.volume == 36 && remote.muted && menu.muted },
+                  "restored TV output gets events")
+
+        // The simulator deliberately delays taking the mute request. A volume
+        // event carries the TV's old mute bit while the command is in flight.
+        remote.toggleMute()
+        marker("UNMUTE_PENDING")
+        try check(await eventually(3) { remote.volume == 37 && menu.volume == 37 }, "volume event during unmute")
+        try check(!remote.muted && menu.muted, "old TV mute bit undid remote's pending unmute")
+        marker("UNMUTE_HELD")
+        try check(await eventually(6) { !menu.muted && !remote.tvMuteInFlight }, "TV took the unmute")
+
+        menu.toggleMute()
+        marker("MUTE_PENDING")
+        try check(await eventually(3) { remote.volume == 38 && menu.volume == 38 }, "volume event during mute")
+        try check(menu.muted && !remote.muted, "old TV mute bit undid menu's pending mute")
+        marker("MUTE_HELD")
+        try check(await eventually(6) { remote.muted && !menu.tvMuteInFlight }, "TV took the mute")
+
+        // The volume slider's debounced write must retain its chosen value
+        // while an earlier TV notification arrives, even before the write starts.
+        guard let target = remote.tvAudioTarget, let earlier = TVPipeVolume(["volume": 38, "muted": true]) else {
+            throw failure("missing TV target or valid event")
         }
-        // Wait for the test's simulator mutation, with status polling disabled.
-        print("READY")
-        fflush(stdout)
-        let changed = await eventually(3) { store.volume == 32 && store.muted }
+        remote.setVolume(49)
+        remote.applyTVVolume(earlier, from: target)
+        try check(remote.volume == 49, "pipe event overwrote pending slider level")
+        remote.tvID = "other"
+        guard let different = remote.tvAudioTarget, let otherLevel = TVPipeVolume(["volume": 29, "muted": false]) else {
+            throw failure("missing different TV target or valid event")
+        }
+        remote.applyTVVolume(otherLevel, from: different)
+        try check(remote.volume == 29, "pending slider on one TV hid another TV's volume")
+        remote.tvID = target.id
+        remote.volume = 49
+        remote.muted = true
+        try check(await eventually(6) {
+            menu.volume == 49 && !remote.volumeChangePending && !remote.refreshing && !menu.refreshing
+        }, "TV took the slider level and status settled")
+
         session.stop()
-        print(changed ? "PASS volume and mute from pipe" : "FAIL volume and mute from pipe (\(store.volume), \(store.muted))")
-        exit(changed ? 0 : 1)
+        marker("STOPPED")
+        try check(await eventually(5) { FileManager.default.fileExists(atPath: home + "/stopped-event") }, "stopped pipe fixture")
+        try check(remote.volume == 49 && menu.volume == 49, "stopped pipe still changed a store")
+        session.start()
+        try check(await eventually(10) { session.connected }, "replacement pipe did not connect")
+        marker("RECONNECTED")
+        try check(await eventually(3) { remote.volume == 51 && menu.volume == 51 && remote.muted && menu.muted }, "replacement pipe missed new volume")
+    }
+
+    static func failure(_ message: String) -> NSError {
+        NSError(domain: "VolumePipeTests", code: 1, userInfo: [NSLocalizedDescriptionKey: message])
+    }
+
+    static func check(_ condition: Bool, _ message: String) throws {
+        if !condition { throw failure(message) }
+    }
+
+    static func marker(_ text: String) {
+        print(text)
+        fflush(stdout)
     }
 
     @MainActor

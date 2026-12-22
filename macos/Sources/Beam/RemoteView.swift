@@ -5,19 +5,22 @@ import SwiftUI
 @MainActor
 struct RemoteWindow: View {
     @StateObject private var store: Store
+    let menuStore: Store
 
-    init(initialSpeakerID: String?) {
+    init(initialSpeakerID: String?, menuStore: Store) {
+        self.menuStore = menuStore
         _store = StateObject(wrappedValue: Store(initialSpeakerID: initialSpeakerID, pollWhenIdle: false))
     }
 
     var body: some View {
-        RemoteView().environmentObject(store)
+        RemoteView(menuStore: menuStore).environmentObject(store)
     }
 }
 
 /// Only the selected output's controls are mounted in the window.
 struct RemoteView: View {
     @EnvironmentObject var store: Store
+    let menuStore: Store
 
     var body: some View {
         if store.speakerMode {
@@ -30,7 +33,7 @@ struct RemoteView: View {
             .onAppear { store.watching += 1 }
             .onDisappear { store.watching -= 1 }
         } else if store.loaded && store.configured {
-            TVRemoteView()
+            TVRemoteView(menuStore: menuStore)
         } else {
             VStack(alignment: .leading, spacing: 14) {
                 DevicePicker(confirmSwitch: true)
@@ -46,6 +49,7 @@ struct RemoteView: View {
 /// The remote: the Linux remote's layout, keys and touchpad, in a Mac window.
 private struct TVRemoteView: View {
     @EnvironmentObject var store: Store
+    let menuStore: Store
     @StateObject private var session = RemoteSession()
     @State private var typed = ""
     @State private var showHelp = false
@@ -88,6 +92,7 @@ private struct TVRemoteView: View {
         .background(KeyMonitor(handle: handleKey))
         .onAppear {
             session.store = store
+            session.menuStore = menuStore
             session.start()
             session.tvKind = store.tvKind
             store.watching += 1

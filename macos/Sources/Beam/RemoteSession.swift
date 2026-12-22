@@ -1,4 +1,5 @@
 import Foundation
+import CoreFoundation
 
 struct YouTubeResult: Identifiable, Hashable {
     let id: String
@@ -6,9 +7,25 @@ struct YouTubeResult: Identifiable, Hashable {
     let channel: String
 }
 
+/// JSONSerialization bridges both numbers and booleans as NSNumber, so
+/// distinguish their actual types before applying the TV's audio event.
+struct TVPipeVolume {
+    let level: Double
+    let muted: Bool
+
+    init?(_ m: [String: Any]) {
+        guard let volume = m["volume"] as? NSNumber, CFGetTypeID(volume) != CFBooleanGetTypeID(),
+              let mute = m["muted"] as? NSNumber, CFGetTypeID(mute) == CFBooleanGetTypeID() else { return nil }
+        let number = volume.doubleValue
+        guard number.isFinite, (0...100).contains(number), number.rounded() == number else { return nil }
+        level = number
+        muted = mute.boolValue
+    }
+}
+
 /// The remote's connection to the TV: one `beam tv pipe` held open while the
 /// window is, so pointer moves don't start a process each. Lines in are keys,
-/// pointer moves and text; lines out say whether it's ready and what plays.
+/// pointer moves and text; lines out say whether it's ready, what plays and the TV's audio.
 @MainActor
 final class RemoteSession: ObservableObject {
     @Published var connected = false
@@ -38,6 +55,7 @@ final class RemoteSession: ObservableObject {
     /// The TV's kind (beam status's backend), from the view: whether it has a YouTube app
     var tvKind = ""
     weak var store: Store?
+    weak var menuStore: Store?
     private var pendingX: Double = 0
     private var pendingY: Double = 0
     private var flush: Timer?
@@ -48,19 +66,26 @@ final class RemoteSession: ObservableObject {
     private var wakeDecided = false
 
     private var targetTVID = ""
+    private var audioTarget: TVAudioTarget?
     private var wakeOnOpen = true
     private func tvArgs(_ words: [String]) -> [String] { pinned(words, to: targetTVID) }
+    private func pipeArgs(_ words: [String]) -> [String] { pinned(words, to: audioTarget?.id ?? targetTVID) }
 
     func start() {
         wanted = true
         guard pipe == nil || !(pipe?.running ?? false) else { return }
+        pipe?.stop()
+        flush?.invalidate()
+        connected = false
         targetTVID = store?.boundTVID ?? ""
+        audioTarget = store?.tvAudioTarget
         wakeOnOpen = store?.mayWakeOnPipeOpen ?? true
         let p = LineProcess(onLine: { [weak self] line in self?.take(line) },
                             onErrLine: { [weak self] line in self?.refused(line) },
                             onExit: { [weak self] code, reason in self?.ended(code, reason) })
         pipe = p
-        p.start("beam", tvArgs(["tv", "pipe"]), stdin: true)
+        p.start("beam", pipeArgs(["tv", "pipe"]), stdin: true)
+        guard p.running else { return }
         flush = Timer.scheduledTimer(withTimeInterval: 0.03, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.flushPointer() }
         }
@@ -72,6 +97,7 @@ final class RemoteSession: ObservableObject {
         flush = nil
         pipe?.stop()
         pipe = nil
+        audioTarget = nil
         wakeDecided = false
         search?.stop()
         connected = false
@@ -90,11 +116,15 @@ final class RemoteSession: ObservableObject {
             // With Quick Start+ an off TV still answers; opening the remote wakes it. In
             // Screen Off the TV is on with its panel dark (#131): that stays as it is
             if wakeOnOpen && power != "Active" && power != "Screen Off" {
-                Shell.fire("beam", tvArgs(["tv", "on"]))
+                Shell.fire("beam", pipeArgs(["tv", "on"]))
                 pipe?.write("wake")
             }
         }
         if let k = m["keyboard"] as? Bool { tvKeyboard = k }
+        if wanted && connected, let target = audioTarget, let event = TVPipeVolume(m) {
+            store?.applyTVVolume(event, from: target)
+            if menuStore !== store { menuStore?.applyTVVolume(event, from: target) }
+        }
         if let playing = m["playing"] as? [String: Any] {
             var parts = [playing.str("title").isEmpty ? playing.str("app") : playing.str("title"), playing.str("channel")]
             // No length to draw a bar against (Android TV's media sessions don't say): where it is
@@ -125,6 +155,9 @@ final class RemoteSession: ObservableObject {
 
     private func ended(_ code: Int32, _ reason: String) {
         connected = false
+        audioTarget = nil
+        flush?.invalidate()
+        flush = nil
         tvInfo = true
         keyError = ""
         if code != 0 && wanted { error = reason.isEmpty ? "Lost the TV" : reason }

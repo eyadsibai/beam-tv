@@ -30,6 +30,13 @@ struct TVEntry: Identifiable, Hashable {
     var title: String { id.replacingOccurrences(of: "_", with: " ").capitalized }
 }
 
+/// The saved LG target of a pipe. A changed name or configured address belongs
+/// to a different selection. An unnamed explicit host has an empty saved ID.
+struct TVAudioTarget: Equatable {
+    let id: String
+    let host: String
+}
+
 /// What `beam status --json` says, and the actions the panel and windows take.
 /// The same commands the Omarchy bar widget runs.
 @MainActor
@@ -86,7 +93,21 @@ final class Store: ObservableObject {
     private var timer: Timer?
     private let pollWhenIdle: Bool
     private var volumeTask: Task<Void, Never>?
+    private var pendingVolumeTarget: TVAudioTarget?
+    private var pendingTVMutes: [UUID: TVAudioTarget] = [:]
+    private var tvAudioRevision = 0
     private var powerHold: Date?    // after a power press, trust it over the TV for a while
+
+    var tvAudioTarget: TVAudioTarget? {
+        guard loaded, !speakerMode, tvKind == "lg" else { return nil }
+        return TVAudioTarget(id: tvID, host: tvs.first(where: { $0.id == tvID })?.host ?? "")
+    }
+
+    var volumeChangePending: Bool { volumeTask != nil }
+    var tvMuteInFlight: Bool {
+        guard !hasSonos, let target = tvAudioTarget else { return false }
+        return pendingTVMutes.values.contains(target)
+    }
 
     init(initialSpeakerID: String? = nil, pollWhenIdle: Bool = true) {
         self.pollWhenIdle = pollWhenIdle
@@ -149,12 +170,13 @@ final class Store: ObservableObject {
         if watching > 0 { refresh() }
     }
 
-    private var refreshing = false
+    private(set) var refreshing = false
     func refresh() {
         missingCLI = Shell.which("beam") == nil
         guard !missingCLI, !refreshing else { return }
         refreshing = true
         let revision = selectionRevision
+        let audioRevision = tvAudioRevision
         let selected = selectedSpeakerID
         let args = tvArgs(SpeakerOutput.statusArgs(selected))
         Task {
@@ -199,7 +221,7 @@ final class Store: ObservableObject {
                     return
                 }
             }
-            apply(s)
+            apply(s, audioRevision: audioRevision)
         }
     }
 
@@ -221,7 +243,8 @@ final class Store: ObservableObject {
             : "\(speakerTitle) is no longer configured. Choose another output."
     }
 
-    private func apply(_ s: [String: Any]) {
+    private func apply(_ s: [String: Any], audioRevision: Int) {
+        let previousAudioTarget = tvAudioTarget
         loaded = true
         lastError = ""
         inventory(s)
@@ -262,17 +285,38 @@ final class Store: ObservableObject {
         speakerOutput = nil
         hasSonos = !sonos.str("host").isEmpty
         speakerBrand = ["heos": "HEOS", "musiccast": "MusicCast"][sonos.str("kind")] ?? "Sonos"
-        if volumeTask == nil {
+        // A status request can have sampled the volume before a newer pipe
+        // notification. Its other fields remain useful, and another TV's
+        // status should still populate its own level.
+        let audioTarget = tvAudioTarget
+        let audioIsCurrent = audioTarget == nil || audioTarget != previousAudioTarget || audioRevision == tvAudioRevision
+        let holdingVolume = volumeChangePending && (hasSonos || audioTarget == nil || pendingVolumeTarget == audioTarget)
+        if !holdingVolume {
             if hasSonos, sonos.bool("reachable") {
                 volume = sonos.num("volume"); muted = sonos.bool("muted"); volumeReachable = true
-            } else if reachable, tv["volume"] != nil {
-                volume = tv.num("volume"); muted = tv.bool("muted"); volumeReachable = true
-            } else {
-                volumeReachable = false
+            } else if audioIsCurrent {
+                if reachable, tv["volume"] != nil {
+                    volume = tv.num("volume")
+                    if !tvMuteInFlight { muted = tv.bool("muted") }
+                    volumeReachable = true
+                } else {
+                    volumeReachable = false
+                }
             }
         }
         scenes = s.list("scenes").map { Scene(name: $0.str("name"), description: $0.str("description")) }
         refreshApps()
+    }
+
+    /// The LG pipe reports the TV's own audio, immediately. The menu and
+    /// remote may be on different TVs or speakers. Keep each local action's
+    /// optimistic level or mute bit until its command ends.
+    func applyTVVolume(_ event: TVPipeVolume, from target: TVAudioTarget) {
+        guard tvAudioTarget == target, !hasSonos else { return }
+        tvAudioRevision += 1
+        if !volumeChangePending || pendingVolumeTarget != target { volume = event.level }
+        if !tvMuteInFlight { muted = event.muted }
+        volumeReachable = true
     }
 
     // MARK: app buttons
@@ -367,16 +411,19 @@ final class Store: ObservableObject {
     func setVolume(_ value: Double) {
         guard !speakerMode || (speakerOutput?.reachable == true && volumeReachable) else { return }
         newAction()
+        if tvAudioTarget != nil && !hasSonos { tvAudioRevision += 1 }
         volume = value.rounded()
         let words = ["vol", String(Int(volume))]
         let args = speakerOutput?.args(words) ?? pinned(words, to: tvID)
         volumeTask?.cancel()
+        pendingVolumeTarget = hasSonos ? nil : tvAudioTarget
         volumeTask = Task {
             try? await Task.sleep(nanoseconds: 150_000_000)
             guard !Task.isCancelled else { return }
             let result = await Shell.run("beam", args, timeout: 20)
             guard !Task.isCancelled else { return }
             volumeTask = nil
+            pendingVolumeTarget = nil
             if !result.ok { failed(result.reason) }
             refresh()
         }
@@ -391,6 +438,21 @@ final class Store: ObservableObject {
         let words = [muted ? "mute" : "unmute"]
         if let speakerOutput {
             beam(speakerOutput.args(words), saying: muted ? "Muting…" : "Unmuting…")
+        } else if let target = tvAudioTarget, !hasSonos {
+            // Mute may wait for the TV to confirm. Track every outstanding
+            // request for this target, including rapid mute/unmute clicks.
+            let token = UUID()
+            let revision = selectionRevision
+            let args = pinned(words, to: target.id)
+            pendingTVMutes[token] = target
+            tvAudioRevision += 1
+            Task {
+                let result = await Shell.run("beam", args, timeout: 300)
+                pendingTVMutes.removeValue(forKey: token)
+                guard revision == selectionRevision, tvAudioTarget == target, !hasSonos else { return }
+                if !result.ok { failed(result.reason) }
+                refresh()
+            }
         } else {
             Shell.fire("beam", pinned(words, to: tvID))
         }
@@ -430,6 +492,7 @@ final class Store: ObservableObject {
         selectionRevision += 1
         volumeTask?.cancel()
         volumeTask = nil
+        pendingVolumeTarget = nil
         volumeReachable = false
         speakerOutput = nil
         busy = ""

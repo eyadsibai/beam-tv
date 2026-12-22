@@ -1,0 +1,41 @@
+//go:build linux || darwin
+
+package frontend
+
+import (
+	"strings"
+	"testing"
+)
+
+// Linux checks the app's event wiring, and the native Mac suite exercises it
+// against the LG simulator with the actual Swift Store and RemoteSession.
+func TestMacPipeVolumeWiring(t *testing.T) {
+	session := read(t, "macos", "Sources", "Beam", "RemoteSession.swift")
+	for _, want := range []string{
+		`m["volume"]`, `m["muted"]`, "TVPipeVolume(m)", "wanted && connected",
+		"store?.applyTVVolume", "menuStore?.applyTVVolume", "audioTarget = store?.tvAudioTarget", "audioTarget = nil",
+		"CFGetTypeID(volume) != CFBooleanGetTypeID()", "CFGetTypeID(mute) == CFBooleanGetTypeID()",
+	} {
+		if !strings.Contains(session, want) {
+			t.Errorf("the Mac pipe lacks %s", want)
+		}
+	}
+	store := read(t, "macos", "Sources", "Beam", "Store.swift")
+	_, apply, ok := strings.Cut(store, "func applyTVVolume(")
+	if !ok {
+		t.Fatal("missing TV volume event handler")
+	}
+	apply, _, _ = strings.Cut(apply, "// MARK: app buttons")
+	for _, want := range []string{"guard tvAudioTarget == target, !hasSonos", "if !tvMuteInFlight", "if !volumeChangePending || pendingVolumeTarget != target"} {
+		if !strings.Contains(apply, want) {
+			t.Errorf("the Mac volume event lacks %s", want)
+		}
+	}
+	if !strings.Contains(store, "audioRevision == tvAudioRevision") {
+		t.Error("a stale status snapshot can overwrite a newer pipe volume")
+	}
+	view := read(t, "macos", "Sources", "Beam", "RemoteView.swift")
+	if !strings.Contains(view, "session.menuStore = menuStore") {
+		t.Error("the remote does not forward matching volume events to the menu Store")
+	}
+}
