@@ -88,7 +88,7 @@ func (s *session) policyKey(ctx context.Context, name string, flush func() error
 				} else {
 					var admitted bool
 					var err error
-					n, admitted, err = admitMute(want, "toggle", reservation)
+					n, admitted, err = admitMute(want, "toggle", reservation, limited && !on)
 					if err != nil {
 						return err
 					}
@@ -96,7 +96,7 @@ func (s *session) policyKey(ctx context.Context, name string, flush func() error
 						return nil
 					}
 				}
-				return s.mute(ctx, on, want, n)
+				return s.mute(ctx, on, want, n, limited && !on)
 			}
 			if limited {
 				if err := before(); err != nil {
@@ -109,14 +109,14 @@ func (s *session) policyKey(ctx context.Context, name string, flush func() error
 			if want != "" {
 				var admitted bool
 				var err error
-				n, admitted, err = admitMute(want, "toggle", reservation)
+				n, admitted, err = admitMute(want, "toggle", reservation, limited)
 				if err != nil {
 					return err
 				}
 				if !admitted {
 					return nil
 				}
-				newer, err := config.CheckAskedSince(want, n)
+				newer, err := config.CheckAskedSince(want, n, limited)
 				if errors.Is(err, config.ErrWantBusy) {
 					return muteOrderBusy(err)
 				}

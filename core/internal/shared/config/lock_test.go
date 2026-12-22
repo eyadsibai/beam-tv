@@ -2,6 +2,7 @@ package config
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -47,11 +48,11 @@ func TestWantReservationKeepsAdmittedOrder(t *testing.T) {
 	if err != nil || string(data) != "7 mute\n" || first.sequence != 8 || second.sequence != 9 || !first.recorded || !second.recorded || AskedSince(name, 7) {
 		t.Fatalf("reservations changed accepted intent: %q %v (%d,%d)", data, err, first.sequence, second.sequence)
 	}
-	if n, ok, err := AdmitWant(name, "unmute", first); err != nil || n != first.sequence || !ok {
+	if n, ok, err := AdmitWant(name, "unmute", first, false); err != nil || n != first.sequence || !ok {
 		t.Fatalf("admit first: %d %v", n, ok)
 	}
 	Settled(name, first.sequence)
-	if n, ok, err := AdmitWant(name, "toggle", second); err != nil || n != second.sequence || !ok {
+	if n, ok, err := AdmitWant(name, "toggle", second, false); err != nil || n != second.sequence || !ok {
 		t.Fatalf("admit second: %d %v", n, ok)
 	}
 	Settled(name, second.sequence)
@@ -73,10 +74,10 @@ func TestWantReservationKeepsAdmittedOrder(t *testing.T) {
 	if newest != 11 {
 		t.Fatalf("new accepted sequence: %d", newest)
 	}
-	if n, ok, err := AdmitWant(name, "unmute", abandoned); err != nil || n != 0 || ok {
+	if n, ok, err := AdmitWant(name, "unmute", abandoned, false); err != nil || n != 0 || ok {
 		t.Fatalf("stale admission: %d %v", n, ok)
 	}
-	if n, ok, err := AdmitWant(name, "toggle", second); err != nil || n != 0 || ok {
+	if n, ok, err := AdmitWant(name, "toggle", second, false); err != nil || n != 0 || ok {
 		t.Fatalf("old admission: %d %v", n, ok)
 	}
 	if got, _ := os.ReadFile(path); string(got) != "11 0 mute\n" {
@@ -128,7 +129,7 @@ func TestWantInterruptedReservationPreservesAdmittedRequest(t *testing.T) {
 	if newest != pending.sequence+1 {
 		t.Fatalf("lock or sequence stranded: %d", newest)
 	}
-	if n, ok, err := AdmitWant(name, "unmute", pending); err != nil || n != 0 || ok {
+	if n, ok, err := AdmitWant(name, "unmute", pending, false); err != nil || n != 0 || ok {
 		t.Fatalf("stale pending action was admitted: %d %v", n, ok)
 	}
 }
@@ -171,7 +172,7 @@ func TestWantReservationRecoversBadSequence(t *testing.T) {
 			if newest <= pending.sequence {
 				t.Fatalf("new mute did not advance sequence: %d <= %d", newest, pending.sequence)
 			}
-			if n, ok, err := AdmitWant(name, "unmute", pending); err != nil || n != 0 || ok {
+			if n, ok, err := AdmitWant(name, "unmute", pending, false); err != nil || n != 0 || ok {
 				t.Fatalf("stale reservation admitted: %d %v", n, ok)
 			}
 			seq, err := os.ReadFile(path + ".seq")
@@ -203,12 +204,12 @@ func TestWantUnrecordedReservationDoesNotOverrideNewMute(t *testing.T) {
 	}
 	// Even if the number was reused, it belongs to the newer mute now.
 	// The pending unmute cannot overwrite it.
-	if n, ok, err := AdmitWant(name, "unmute", r); err != nil || n != 0 || ok {
+	if n, ok, err := AdmitWant(name, "unmute", r, false); err != nil || n != 0 || ok {
 		t.Fatalf("unrecorded reservation overwrote new mute: %d %v", n, ok)
 	}
 	// A newly reserved and authorized unmute is still possible.
 	current := ReserveWant(name)
-	if n, ok, err := AdmitWant(name, "unmute", current); err != nil || n != newest+1 || !ok {
+	if n, ok, err := AdmitWant(name, "unmute", current, false); err != nil || n != newest+1 || !ok {
 		t.Fatalf("new unmute refused: %d %v", n, ok)
 	}
 }
@@ -233,7 +234,7 @@ func TestWantLostSequenceCannotReorderEarlierReservation(t *testing.T) {
 	if newest != old+1 || newest >= earlier.sequence {
 		t.Fatalf("newer mute must witness reused lower sequence: %d", newest)
 	}
-	if n, ok, err := AdmitWant(name, "unmute", earlier); err != nil || n != 0 || ok {
+	if n, ok, err := AdmitWant(name, "unmute", earlier, false); err != nil || n != 0 || ok {
 		t.Fatalf("lost sequence let old request override new mute: %d %v", n, ok)
 	}
 }
@@ -261,7 +262,7 @@ func TestWantResequenceCannotHideLaterExplicitMute(t *testing.T) {
 	if newest != old+1 || another.sequence != earlier.sequence {
 		t.Fatalf("sequence reuse not witnessed: %d %+v", newest, another)
 	}
-	if n, ok, err := AdmitWant(name, "unmute", earlier); err != nil || n != 0 || ok {
+	if n, ok, err := AdmitWant(name, "unmute", earlier, false); err != nil || n != 0 || ok {
 		t.Fatalf("old reservation overwrote later explicit mute: %d %v", n, ok)
 	}
 }
@@ -287,10 +288,10 @@ func TestWantBusyReservationAndAdmission(t *testing.T) {
 	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		t.Fatal(err)
 	}
-	if n, ok, err := AdmitWant(name, "unmute", pending); !errors.Is(err, ErrWantBusy) || ok || n != 0 {
+	if n, ok, err := AdmitWant(name, "unmute", pending, false); !errors.Is(err, ErrWantBusy) || ok || n != 0 {
 		t.Errorf("busy admission: %d %t %v", n, ok, err)
 	}
-	if newer, err := CheckAskedSince(name, old); newer || !errors.Is(err, ErrWantBusy) {
+	if newer, err := CheckAskedSince(name, old, false); newer || !errors.Is(err, ErrWantBusy) {
 		t.Errorf("busy read: %t %v", newer, err)
 	}
 	if n := Want(name, "mute"); n != 0 {
@@ -300,7 +301,7 @@ func TestWantBusyReservationAndAdmission(t *testing.T) {
 	if !r.busy {
 		t.Errorf("reserve did not identify contention: %+v", r)
 	}
-	if n, ok, err := AdmitWant(name, "unmute", r); !errors.Is(err, ErrWantBusy) || ok || n != 0 {
+	if n, ok, err := AdmitWant(name, "unmute", r, false); !errors.Is(err, ErrWantBusy) || ok || n != 0 {
 		t.Errorf("busy reservation admitted: %d %t %v", n, ok, err)
 	}
 	Settled(name, old)
@@ -311,7 +312,153 @@ func TestWantBusyReservationAndAdmission(t *testing.T) {
 		t.Errorf("busy requests modified accepted intent: %q %v", got, err)
 	}
 	fresh := ReserveWant(name)
-	if n, ok, err := AdmitWant(name, "unmute", fresh); err != nil || !ok || n != fresh.sequence {
+	if n, ok, err := AdmitWant(name, "unmute", fresh, false); err != nil || !ok || n != fresh.sequence {
 		t.Errorf("released lock didn't recover: %d %t %v", n, ok, err)
+	}
+}
+
+func TestWantCompletionRecordAndDeadIntent(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	t.Setenv("XDG_STATE_HOME", filepath.Join(dir, "state"))
+	t.Setenv("BEAM_NO_DISCOVERY", "1")
+	const name = "lg-test.want"
+	const deadPID int64 = 1 << 40
+	path := filepath.Join(StateDir(), name)
+	old := Want(name, "mute")
+	earlier := ReserveWant(name)
+	// A killed, uncompleted unmute must not prevent an older mute even
+	// with volume limits. An exact completion marker changes that.
+	last := earlier.sequence + 1
+	if err := os.WriteFile(path, []byte(fmt.Sprintf("%d %d unmute\n", last, deadPID)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, protect := range []bool{false, true} {
+		if newer, err := CheckAskedSince(name, old, protect); err != nil || newer {
+			t.Errorf("dead unmute counted: %t %v", newer, err)
+		}
+	}
+	recordSettled(name, last, deadPID+1)
+	if newer, err := CheckAskedSince(name, old, false); err != nil || newer {
+		t.Errorf("wrong PID marker counted: %t %v", newer, err)
+	}
+	// The real completed request leaves a sequence + PID marker.
+	recordSettled(name, last, deadPID)
+	if newer, err := CheckAskedSince(name, old, false); err != nil || !newer {
+		t.Errorf("completed request lost: %t %v", newer, err)
+	}
+	if n, ok, err := AdmitWant(name, "unmute", earlier, false); err != nil || ok || n != 0 {
+		t.Errorf("completed later request overwritten: %d %t %v", n, ok, err)
+	}
+	if n := Want(name, "mute"); n <= last {
+		t.Fatalf("new request: %d", n)
+	}
+	if hasSettled(name, last, deadPID) {
+		t.Fatal("old marker wasn't removed after accepting a newer request")
+	}
+}
+
+func TestWantUncertainExplicitMuteProtectsOnlyGuardedRaise(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	t.Setenv("BEAM_NO_DISCOVERY", "1")
+	const name = "lg-test.want"
+	const deadPID int64 = 1 << 40
+	path := filepath.Join(StateDir(), name)
+	old := Want(name, "unmute")
+	pending := ReserveWant(name)
+	last := pending.sequence + 1
+	if err := os.WriteFile(path, []byte(fmt.Sprintf("%d %d mute\n", last, deadPID)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	marker := settledPath(name, last, deadPID)
+	if err := os.Mkdir(marker, 0700); err != nil {
+		t.Fatal(err)
+	}
+	recordSettled(name, last, deadPID)
+	if hasSettled(name, last, deadPID) {
+		t.Fatal("nonregular marker counted")
+	}
+	if newer, err := CheckAskedSince(name, old, false); err != nil || newer {
+		t.Errorf("no-policy dead mute behavior changed: %t %v", newer, err)
+	}
+	if newer, err := CheckAskedSince(name, old, true); err != nil || !newer {
+		t.Errorf("uncertain mute not protected: %t %v", newer, err)
+	}
+	if n, ok, err := AdmitWant(name, "unmute", pending, true); err != nil || ok || n != 0 {
+		t.Errorf("guarded stale request accepted: %d %t %v", n, ok, err)
+	}
+	if info, err := os.Lstat(marker); err != nil || !info.IsDir() {
+		t.Errorf("nonregular marker replaced: %v %v", info, err)
+	}
+}
+
+func TestWantNonregularRecordAfterAdmission(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	t.Setenv("BEAM_NO_DISCOVERY", "1")
+	const name = "lg-test.want"
+	n := Want(name, "mute")
+	path := filepath.Join(StateDir(), name)
+	if n == 0 {
+		t.Fatal("no intent admitted")
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Mkfifo(path, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if newer, err := CheckAskedSince(name, n, true); err == nil || newer {
+		t.Errorf("nonregular intent read: %t %v", newer, err)
+	}
+	Settled(name, n)
+	if info, err := os.Lstat(path); err != nil || info.Mode()&os.ModeNamedPipe == 0 {
+		t.Errorf("nonregular intent replaced: %v %v", info, err)
+	}
+}
+
+func TestWantLargeRecordIsUnavailable(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	t.Setenv("BEAM_NO_DISCOVERY", "1")
+	const name = "lg-test.want"
+	path := filepath.Join(StateDir(), name)
+	if n := Want(name, "mute"); n == 0 {
+		t.Fatal("no intent admitted")
+	}
+	bad := strings.Repeat("x", 4096)
+	if err := os.WriteFile(path, []byte(bad), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if n := Want(name, "mute"); n != 0 {
+		t.Errorf("damaged oversized intent accepted: %d", n)
+	}
+	if got, err := os.ReadFile(path); err != nil || string(got) != bad {
+		t.Errorf("damaged oversized intent overwritten: len=%d err=%v", len(got), err)
+	}
+}
+
+func TestWantSymlinkTargetNotTouched(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	t.Setenv("BEAM_NO_DISCOVERY", "1")
+	const name = "lg-test.want"
+	path := filepath.Join(StateDir(), name)
+	target := filepath.Join(t.TempDir(), "other-state")
+	if err := os.MkdirAll(StateDir(), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(target, []byte("7 0 mute\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, path); err != nil {
+		t.Fatal(err)
+	}
+	if n := Want(name, "unmute"); n != 0 {
+		t.Errorf("symlink intent accepted: %d", n)
+	}
+	if got, err := os.ReadFile(target); err != nil || string(got) != "7 0 mute\n" {
+		t.Errorf("symlink target changed: %q %v", got, err)
 	}
 }

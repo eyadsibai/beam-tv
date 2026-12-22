@@ -14,6 +14,40 @@ import (
 	"time"
 )
 
+// Open lock/state records without waiting for a FIFO reader or opening a
+// final-component symlink. Check the opened descriptor, since a path's type
+// can change between a separate stat and open.
+func openRegular(path string, flags int, mode os.FileMode) (*os.File, error) {
+	f, err := os.OpenFile(path, flags|syscall.O_NONBLOCK|syscall.O_NOFOLLOW, mode)
+	if err != nil {
+		return nil, err
+	}
+	info, err := f.Stat()
+	if err != nil {
+		f.Close()
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		f.Close()
+		return nil, errors.New("state path is not a regular file")
+	}
+	return f, nil
+}
+
+// Intent records contain two or three words, and the sidecar one number.
+// Do not read an unbounded regular file if state has been damaged.
+func readWantRecord(f *os.File) ([]byte, error) {
+	const maxStateRecord = 1024
+	data, err := io.ReadAll(io.LimitReader(f, maxStateRecord+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > maxStateRecord {
+		return nil, errors.New("mute request state is too large")
+	}
+	return data, nil
+}
+
 // LockState holds the lock file state/beam/<name> (which the Python tools take too) until
 // the returned function is called. It waits its turn until ctx is done, then gives up
 // with ctx's error.
@@ -22,7 +56,7 @@ func LockState(ctx context.Context, name string) (func(), error) {
 	if err := os.MkdirAll(d, 0o777); err != nil {
 		return nil, err
 	}
-	f, err := os.OpenFile(filepath.Join(d, name), os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o666)
+	f, err := openRegular(filepath.Join(d, name), os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o666)
 	if err != nil {
 		return nil, err
 	}
@@ -57,7 +91,7 @@ func lockWant(name string, create bool) (*os.File, []byte, error) {
 		}
 		flags |= os.O_CREATE
 	}
-	f, err := os.OpenFile(filepath.Join(d, name), flags, 0o666)
+	f, err := openRegular(filepath.Join(d, name), flags, 0o666)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -65,7 +99,7 @@ func lockWant(name string, create bool) (*os.File, []byte, error) {
 		f.Close()
 		return nil, nil, err
 	}
-	data, err := io.ReadAll(f)
+	data, err := readWantRecord(f)
 	if err != nil {
 		f.Close()
 		return nil, nil, err
@@ -78,11 +112,12 @@ func lockWant(name string, create bool) (*os.File, []byte, error) {
 // when a process dies while reserving its place.
 func wantSequence(name string) int64 {
 	path := filepath.Join(StateDir(), name+".seq")
-	info, err := os.Lstat(path)
-	if err != nil || !info.Mode().IsRegular() {
+	f, err := openRegular(path, os.O_RDONLY, 0)
+	if err != nil {
 		return 0
 	}
-	data, err := os.ReadFile(path)
+	defer f.Close()
+	data, err := readWantRecord(f)
 	if err != nil {
 		return 0
 	}
@@ -123,6 +158,8 @@ func Want(name, what string) int64 {
 	if err != nil || writeWant(f, n, what) != nil {
 		return 0
 	}
+	old, pid := wanted(data)
+	forgetSettled(name, old, pid)
 	return n
 }
 
@@ -166,7 +203,7 @@ func ReserveWant(name string) WantReservation {
 }
 
 func readWant(name string) ([]byte, error) {
-	f, err := os.Open(filepath.Join(StateDir(), name))
+	f, err := openRegular(filepath.Join(StateDir(), name), os.O_RDONLY, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -174,7 +211,7 @@ func readWant(name string) ([]byte, error) {
 	if err := flockWait(f, syscall.LOCK_SH); err != nil {
 		return nil, err
 	}
-	return io.ReadAll(f)
+	return readWantRecord(f)
 }
 
 func writeWantSequence(name string, n int64) error {
@@ -193,10 +230,18 @@ func writeWantSequence(name string, n int64) error {
 	}
 	// A damaged sequence may be a directory. Replace only an empty
 	// directory at this exact state path; preserve any other contents.
-	if st, err := os.Lstat(path); err == nil && st.IsDir() {
-		if err := os.Remove(path); err != nil {
-			return err
+	if st, err := os.Lstat(path); err == nil {
+		if st.IsDir() {
+			if err := os.Remove(path); err != nil {
+				return err
+			}
+		} else if !st.Mode().IsRegular() && st.Mode()&os.ModeSymlink == 0 {
+			// A FIFO, socket or other unrelated object is not a sequence.
+			// Leave it alone and use the best-effort ordering path.
+			return errors.New("mute request sequence is not a regular file")
 		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
 	}
 	return rename(tmp.Name(), path)
 }
@@ -205,7 +250,7 @@ func writeWantSequence(name string, n int64) error {
 // request is still live or has already been sent. If the state is unwritable,
 // use main's best-effort behavior: zero means no intent recorded. Callers
 // must still check the volume policy before sending an unmute.
-func AdmitWant(name, what string, r WantReservation) (int64, bool, error) {
+func AdmitWant(name, what string, r WantReservation, protectMute bool) (int64, bool, error) {
 	if r.busy {
 		return 0, false, ErrWantBusy
 	}
@@ -232,27 +277,28 @@ func AdmitWant(name, what string, r WantReservation) (int64, bool, error) {
 	// An explicit mute is admitted immediately, never reserved. A changed
 	// explicit mute after our reservation is therefore newer even if a
 	// repaired sidecar has since caught up to the old sequence number.
-	fields := strings.Fields(string(data))
-	laterMute := last > r.before && len(fields) >= 2 && fields[len(fields)-1] == "mute"
-	if (last >= r.sequence || uncertain && last > r.before || laterMute) && (pid == 0 || alive(pid)) {
+	lastWhat := wantedAction(data)
+	laterMute := last > r.before && lastWhat == "mute"
+	if (last >= r.sequence || uncertain && last > r.before || laterMute) && countsAsAdmitted(name, last, pid, lastWhat, protectMute) {
 		return 0, false, nil
 	}
 	if f == nil || writeWant(f, r.sequence, what) != nil {
 		return 0, true, nil
 	}
+	forgetSettled(name, last, pid)
 	return r.sequence, true, nil
 }
 
 // AskedSince is whether a command asked after the one Want gave n, and is still there to
 // do it: one killed while it waited doesn't count.
 func AskedSince(name string, n int64) bool {
-	newer, _ := CheckAskedSince(name, n)
+	newer, _ := CheckAskedSince(name, n, false)
 	return newer
 }
 
 // CheckAskedSince distinguishes contention from an unavailable intent file.
 // An unmute can decline to proceed when a newer request might be admitting.
-func CheckAskedSince(name string, n int64) (bool, error) {
+func CheckAskedSince(name string, n int64, protectMute bool) (bool, error) {
 	if n <= 0 {
 		return false, nil
 	}
@@ -261,31 +307,89 @@ func CheckAskedSince(name string, n int64) (bool, error) {
 		return false, err
 	}
 	last, pid := wanted(data)
-	return last > n && (pid == 0 || alive(pid)), nil
+	return last > n && countsAsAdmitted(name, last, pid, wantedAction(data), protectMute), nil
+}
+
+// A successful send can finish while a stopped process holds the old
+// intent file. An empty marker for the exact sequence and owner PID is
+// published atomically, without waiting on that lock. A subsequent admitted
+// request removes the marker for the accepted intent it replaces.
+func settledPath(name string, n, pid int64) string {
+	return filepath.Join(StateDir(), fmt.Sprintf("%s.sent.%d.%d", name, n, pid))
+}
+
+func hasSettled(name string, n, pid int64) bool {
+	if n <= 0 || pid <= 0 {
+		return false
+	}
+	st, err := os.Lstat(settledPath(name, n, pid))
+	return err == nil && st.Mode().IsRegular()
+}
+
+func recordSettled(name string, n, pid int64) {
+	f, err := openRegular(settledPath(name, n, pid), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err == nil {
+		f.Close()
+	}
+}
+
+func forgetSettled(name string, n, pid int64) {
+	if hasSettled(name, n, pid) {
+		_ = os.Remove(settledPath(name, n, pid))
+	}
+}
+
+// A killed, never-completed request normally does not supersede another.
+// For an older guarded unmute/toggle, an admitted explicit mute whose
+// completion could not be recorded must be treated conservatively.
+func countsAsAdmitted(name string, n, pid int64, what string, protectMute bool) bool {
+	return pid == 0 || alive(pid) || hasSettled(name, n, pid) || protectMute && what == "mute"
 }
 
 // Settled marks request n, when it's still the last one asked, as sent: its pid goes (0),
 // so the commands that asked before it skip theirs even after it has exited.
+// If that update cannot be made, publish the completion marker for this process.
 func Settled(name string, n int64) {
 	if n <= 0 {
 		return
 	}
-	f, err := os.OpenFile(filepath.Join(StateDir(), name), os.O_RDWR, 0)
+	owner := int64(os.Getpid())
+	f, err := openRegular(filepath.Join(StateDir(), name), os.O_RDWR, 0)
 	if err != nil {
+		recordSettled(name, n, owner)
 		return
 	}
 	defer f.Close()
 	if flockWait(f, syscall.LOCK_EX) != nil {
+		recordSettled(name, n, owner)
 		return
 	}
-	data, _ := io.ReadAll(f)
+	data, err := readWantRecord(f)
+	if err != nil {
+		recordSettled(name, n, owner)
+		return
+	}
 	fields := strings.Fields(string(data))
-	if last, _ := wanted(data); n <= 0 || last != n || len(fields) < 3 {
+	if last, pid := wanted(data); last != n || pid != owner || len(fields) < 3 {
 		return
 	}
-	if f.Truncate(0) == nil {
-		f.WriteAt([]byte(strconv.FormatInt(n, 10)+" 0 "+fields[2]+"\n"), 0)
+	err = f.Truncate(0)
+	if err == nil {
+		_, err = f.WriteAt([]byte(strconv.FormatInt(n, 10)+" 0 "+fields[2]+"\n"), 0)
 	}
+	if err != nil {
+		recordSettled(name, n, owner)
+		return
+	}
+	forgetSettled(name, n, owner)
+}
+
+func wantedAction(data []byte) string {
+	fields := strings.Fields(string(data))
+	if len(fields) < 2 {
+		return ""
+	}
+	return fields[len(fields)-1]
 }
 
 // wanted is the want file's number and pid ("<n> <pid> <what>"): 0 for what isn't one, a

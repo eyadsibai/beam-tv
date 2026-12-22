@@ -12,6 +12,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/eyadsibai/beam-tv/core/internal/contract"
 )
 
 const tvCaps = `
@@ -367,4 +369,147 @@ func TestVolumePolicyLGIntentLockLostDuringRetry(t *testing.T) {
 	h.Within(5*time.Second, "unmute retry refuses after intent becomes busy", p.Ended)
 	p.Wait().WantMatch(1, "^$", "(?s).*mute ordering lock.*\n")
 	h.wantVolume(12, true)
+}
+
+// A nonregular state path must never block before flock's deadline.
+func TestVolumePolicyLGNonregularLockPaths(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		path       func(*home) string
+		policyLock bool
+	}{
+		{"shared policy lock", func(h *home) string { return h.Path("state/beam/volume-policy.lock") }, true},
+		{"mute intent", func(h *home) string { return h.Path("state/beam/lg-" + h.host + ".want") }, false},
+		{"mute sequence", func(h *home) string { return h.Path("state/beam/lg-" + h.host + ".want.seq") }, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newTV(t)
+			h.appendConfig(tvCaps)
+			h.sim.Set(to{"volume": 12, "muted": false})
+			path := tc.path(h)
+			if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+				t.Fatal(err)
+			}
+			if err := syscall.Mkfifo(path, 0600); err != nil {
+				t.Fatal(err)
+			}
+			run := func(args ...string) *contract.Result {
+				p := h.start(args...)
+				h.Within(5*time.Second, "command completes despite nonregular state", p.Ended)
+				return p.Wait()
+			}
+			run("mute").Want(0, "", "")
+			h.wantVolume(12, true)
+			run("vol", "down").Want(0, "", "")
+			h.wantVolume(11, true)
+			if tc.policyLock {
+				run("unmute").WantMatch(1, "^$", ".*volume policy lock.*\n")
+				run("key", "MUTE").WantMatch(1, "^$", ".*volume policy lock.*\n")
+				h.wantVolume(11, true)
+			} else {
+				run("unmute").Want(0, "", "")
+				h.wantVolume(11, false)
+				h.sim.Set(to{"volume": 40, "muted": true})
+				run("unmute").WantMatch(1, "^$", ".*volume limit is 25 right now.*\n")
+				run("key", "MUTE").WantMatch(1, "^$", ".*volume limit is 25 right now.*\n")
+				h.wantVolume(40, true)
+			}
+			if info, err := os.Lstat(path); err != nil || info.Mode()&os.ModeNamedPipe == 0 {
+				t.Errorf("nonregular state path was replaced: %v %v", info, err)
+			}
+		})
+	}
+}
+
+// A later successful mute must remain admitted after its process exits,
+// even when the accepted intent file cannot be updated to its settled form.
+func TestVolumePolicyLGLaterMuteSettlesDespiteContention(t *testing.T) {
+	for _, tc := range []struct {
+		name             string
+		policy           bool
+		unwritableMarker bool
+	}{
+		{"guarded", true, false},
+		{"no policy", false, false},
+		{"guarded with failed completion record", true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newTV(t)
+			if tc.policy {
+				h.appendConfig(tvCaps)
+			}
+			h.sim.Set(to{"volume": 12, "muted": false})
+			unlock := h.lock()
+			defer unlock()
+			older := h.startAsked("unmute")
+			h.signal(older, "older unmute", syscall.SIGSTOP)
+			newer := h.startAsked("mute")
+			path := h.Path("state/beam/lg-" + h.host + ".want")
+			intent, err := os.OpenFile(path, os.O_RDWR, 0600)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer intent.Close()
+			h.Within(5*time.Second, "later intent available", func() bool {
+				return syscall.Flock(int(intent.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) == nil
+			})
+			marker := fmt.Sprintf("%s.sent.%d.%d", path, h.asked(), newer.PID())
+			if tc.unwritableMarker {
+				if err := os.Mkdir(marker, 0700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			unlock()
+			h.Within(5*time.Second, "later mute completes despite contention", newer.Ended)
+			newer.Wait().Want(0, "", "")
+			h.wantMuted(true)
+			data, err := os.ReadFile(path)
+			fields := strings.Fields(string(data))
+			if err != nil || len(fields) != 3 || fields[1] != strconv.Itoa(newer.PID()) || fields[2] != "mute" {
+				t.Fatalf("expected later mute's unsettled record: %q %v", data, err)
+			}
+			if err := syscall.Flock(int(intent.Fd()), syscall.LOCK_UN); err != nil {
+				t.Fatal(err)
+			}
+			h.signal(older, "older unmute", syscall.SIGCONT)
+			older.Wait().Want(0, "", "")
+			h.wantMuted(true)
+			// A later user command remains possible and the previous
+			// completion record is removed when superseded.
+			info, err := os.Lstat(marker)
+			if err != nil || tc.unwritableMarker && !info.IsDir() || !tc.unwritableMarker && !info.Mode().IsRegular() {
+				t.Fatalf("completion marker: %v %v", info, err)
+			}
+			h.Beam("unmute").Want(0, "", "")
+			h.wantMuted(false)
+			info, err = os.Lstat(marker)
+			if tc.unwritableMarker {
+				if err != nil || !info.IsDir() {
+					t.Errorf("unrelated marker path replaced: %v %v", info, err)
+				}
+			} else if !os.IsNotExist(err) {
+				t.Errorf("obsolete completion marker remains: %v %v", info, err)
+			}
+		})
+	}
+}
+
+func TestVolumePolicyLGLaterKilledUnmuteDoesNotCancelMute(t *testing.T) {
+	h := newTV(t)
+	h.appendConfig(tvCaps)
+	h.sim.Set(to{"volume": 12, "muted": false})
+	unlock := h.lock()
+	defer unlock()
+	older := h.startAsked("mute")
+	before := h.muteSequence()
+	later := h.start("unmute")
+	h.Until("later unmute reserves its order", func() bool { return h.muteSequence() > before || later.Ended() })
+	if later.Ended() {
+		t.Fatalf("later unmute ended before it could be interrupted: %+v", later.Wait())
+	}
+	later.Signal(syscall.SIGTERM)
+	later.Wait()
+	unlock()
+	older.Wait().Want(0, "", "")
+	h.wantMuted(true)
 }

@@ -338,10 +338,15 @@ func (s *session) Mute(ctx context.Context, on bool) error {
 		reservation = config.ReserveWant(want)
 	}
 	return target.MuteVolume(ctx, on, s.policyVolume, func(_ int, _ bool) error {
+		protectMute := false
 		if !on {
+			settings, err := config.Settings()
+			if err != nil {
+				return err
+			}
+			protectMute = settings.VolumeLimits() != nil
 			var admitted bool
-			var err error
-			n, admitted, err = admitMute(want, "unmute", reservation)
+			n, admitted, err = admitMute(want, "unmute", reservation, protectMute)
 			if err != nil {
 				return err
 			}
@@ -349,7 +354,7 @@ func (s *session) Mute(ctx context.Context, on bool) error {
 				return nil
 			}
 		}
-		return s.mute(ctx, on, want, n)
+		return s.mute(ctx, on, want, n, protectMute)
 	})
 }
 
@@ -361,15 +366,15 @@ func muteOrderBusy(err error) error {
 	return device.Wrap(device.ErrCantDo, "mute ordering lock is busy; try again", errors.Join(device.ErrVolumePolicy, err))
 }
 
-func admitMute(want, what string, reservation config.WantReservation) (int64, bool, error) {
-	n, admitted, err := config.AdmitWant(want, what, reservation)
+func admitMute(want, what string, reservation config.WantReservation, protectMute bool) (int64, bool, error) {
+	n, admitted, err := config.AdmitWant(want, what, reservation, protectMute)
 	if err != nil {
 		err = muteOrderBusy(err)
 	}
 	return n, admitted, err
 }
 
-func (s *session) mute(ctx context.Context, on bool, want string, n int64) error {
+func (s *session) mute(ctx context.Context, on bool, want string, n int64, protectMute bool) error {
 	wait, cancel := context.WithTimeout(ctx, lockWait)
 	unlock, err := config.LockState(wait, "lg-"+s.tv.host+".lock")
 	cancel()
@@ -382,7 +387,7 @@ func (s *session) mute(ctx context.Context, on bool, want string, n int64) error
 	// unmute, active contention means a newer mute may be admitting.
 	var orderingErr error
 	superseded := func() bool {
-		newer, err := config.CheckAskedSince(want, n)
+		newer, err := config.CheckAskedSince(want, n, protectMute)
 		if !on && errors.Is(err, config.ErrWantBusy) {
 			orderingErr = muteOrderBusy(err)
 			return true
