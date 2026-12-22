@@ -1,6 +1,6 @@
 # Renaming Beam to Rimokon
 
-Status: **proposed**, for the owner's approval. The name was chosen on 2026-12-22.
+Status: **proposed**, for the owner's approval. The name was chosen on 2026-12-22; it ships in v0.13.0.
 
 ## Why
 
@@ -53,8 +53,7 @@ These checks are not a legal clearance.
 2. Rename the repositories on GitHub (Settings, then Rename): `beam-tv` → `rimokon`, `omarchy-beam-plugin` → `omarchy-rimokon-plugin`. Every clone, worktree and agent keeps working through the redirects.
 3. Claim the AUR names by publishing the new packages (from the R3 PR), and file the merge request for the old ones.
 
-**Then five PRs, each off fresh main, each fully tested:**
-- **R1: module path and package folders.** Mechanical only, no behaviour change. CI must be byte-identical in behaviour.
+**Then five PRs, each fully tested.** The behaviour changes (R2 to R4) come first and can run in parallel. They keep the old module path, so they don't conflict with the open feature PRs. The mechanical sweeps (R1, R5) go last, once v0.13.0's other PRs have merged, so they're one clean pass and nothing else has to be rebased on top of them.
 - **R2: the command and the bridges.**
   - The `rimokon` binary and the `beam` link with its terminal-only notice.
   - The settings-folder fallback and `settings move`.
@@ -62,17 +61,18 @@ These checks are not a legal clearance.
   - Contract tests for every bridge: old folder, old variables, old header, old command name, and a managed (linked) folder that's never moved.
 - **R3: packaging.** AUR (new plus transitional), Homebrew renames, the Nix alias, the .deb/.rpm names, and installer clean-up of old links and units. The packaging checks prove that an upgrade from the old package ends with exactly one working install.
 - **R4: the apps.** The Omarchy plugin id and mirror, the Mac app name and scheme (same bundle id), the extension, the skill and the i18n strings (en and ar).
-- **R5: words and look.** README, docs, the site on `rimokon.dev`, help text, the logo and wordmark (per docs/design.md), and the notes.
+- **R1: module path and package folders.** Mechanical only, with no behaviour change. It goes last of the code PRs.
+- **R5: words and look.** README, docs, the site on `rimokon.dev`, help text, the logo and wordmark (per docs/design.md), and the notes. It goes in the same final pass as R1, and the CI check for stray "Beam" lands with it.
 
 **Bridge removal:** in one PR, no sooner than two releases and 60 days after the rename release. It drops `beam`, the old folder, the old variables, `beam://` and the old header. `rimokon doctor` warns about each of these through the bridge period.
 
 ## Releases
 
-Recommended:
-- **v0.13.0 ships as planned**, but nothing is announced: no posts, no video (#194), no outreach.
-- **v0.14.0 is the rename release**, made of R1 to R5.
-- **The outreach happens after v0.14.0**, under the new name.
-- **The .deb/.rpm packages (#657)** wait for v0.14.0, so they never exist as `beam-tv`. If they ship earlier, R3 adds `Replaces`.
+Decided by the owner on 2026-12-22: **v0.13.0 ships under the new name**, as the rename and outreach release.
+- **v0.12.0 goes first, under the old name**, with no announcement.
+- **v0.13.0 contains R1 to R5** plus the outreach work already planned for it: the site and README (#641, #642), the packages (#657), Moonlight setup (#662), the measured footprint (#675) and SECURITY.md (#683).
+- **The .deb/.rpm packages (#657) are first published as `rimokon`,** so no `beam-tv` package ever exists.
+- **The announcement follows the v0.13.0 tag.**
 
 ## The owner's own machine
 
