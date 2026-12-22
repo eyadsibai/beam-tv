@@ -332,8 +332,15 @@ esac`, len(data), digest, len(data), digest, data, data, data))
 
 func TestCIMediaArchiveCachePrecedesBoundedProvisioning(t *testing.T) {
 	root := packagingRoot(t)
-	workflow := packagingRead(t, filepath.Join(root, ".github", "workflows", "ci.yml"))
-	for _, tc := range []struct{ job, step string }{{"contract-go", "FFmpeg, ffprobe and yt-dlp"}, {"contract-one-loopback", "FFmpeg, ffprobe and yt-dlp"}, {"go", "ffmpeg and yt-dlp"}, {"e2e", "ffmpeg, yt-dlp and user namespaces"}} {
+	for _, tc := range []struct{ workflow, job, step string }{
+		{"ci.yml", "contract-go", "FFmpeg, ffprobe and yt-dlp"},
+		{"ci.yml", "contract-one-loopback", "FFmpeg, ffprobe and yt-dlp"},
+		{"ci.yml", "go", "ffmpeg and yt-dlp"},
+		{"ci.yml", "e2e", "ffmpeg, yt-dlp and user namespaces"},
+		{"ci.yml", "release-arm64", "Prepare sealed native contract tools"},
+		{"emulators.yml", "tvs", "ffmpeg (to make test videos, and for cast)"},
+	} {
+		workflow := packagingRead(t, filepath.Join(root, ".github", "workflows", tc.workflow))
 		job := nativeJob(t, workflow, tc.job)
 		before, after, found := strings.Cut(job, "      - name: "+tc.step+"\n")
 		if !found || !strings.Contains(before, "uses: ./.github/actions/apt-media-cache") {
@@ -359,18 +366,19 @@ func TestMediaAptCacheKeySeparatesSourcesArchitectureAndVersions(t *testing.T) {
 	}
 	root := t.TempDir()
 	bin := packagingTools(t, "bash", "mkdir", "sha256sum", "sort", "cat")
-	for _, name := range []string{"apt-cache", "dpkg", "dpkg-query"} {
-		fixture := map[string]string{"apt-cache": "candidate", "dpkg": "arch", "dpkg-query": "installed"}[name]
+	for _, name := range []string{"apt-cache", "dpkg", "dpkg-query", "date"} {
+		fixture := map[string]string{"apt-cache": "candidate", "dpkg": "arch", "dpkg-query": "installed", "date": "day"}[name]
 		testFile(t, filepath.Join(bin, name), "#!/bin/sh\ncat \"$APT_KEY_TEST_ROOT/"+fixture+"\"\n", 0700)
 	}
-	for name, value := range map[string]string{"os-release": "ID=ubuntu\nVERSION_ID=24.04\n", "sources.list": "deb http://archive.ubuntu.com/ubuntu noble main\n", "candidate": "ffmpeg 1\n", "installed": "libfixture 1\n", "arch": "amd64\n"} {
+	for name, value := range map[string]string{"os-release": "ID=ubuntu\nVERSION_ID=24.04\n", "sources.list": "deb http://archive.ubuntu.com/ubuntu noble main\n", "candidate": "ffmpeg 1\n", "installed": "libfixture 1\n", "arch": "amd64\n", "day": "2026-12-22\n"} {
 		testFile(t, filepath.Join(root, name), value, 0600)
 	}
 	script := filepath.Join(packagingRoot(t), ".github", "apt-media-cache-key.sh")
 	output := filepath.Join(root, "output")
+	job := "contract-go"
 	key := func() (prefix, full string) {
 		testFile(t, output, "", 0600)
-		result := runPackaging(t, root, bin, []string{"APT_KEY_TEST_ROOT=" + root, "APT_CONFIG_ROOT=" + root, "APT_OS_RELEASE=" + filepath.Join(root, "os-release"), "RUNNER_TEMP=" + root, "GITHUB_OUTPUT=" + output}, true, script)
+		result := runPackaging(t, root, bin, []string{"APT_KEY_TEST_ROOT=" + root, "APT_CONFIG_ROOT=" + root, "APT_OS_RELEASE=" + filepath.Join(root, "os-release"), "RUNNER_TEMP=" + root, "GITHUB_OUTPUT=" + output, "GITHUB_JOB=" + job}, true, script)
 		if result.code != 0 {
 			t.Fatalf("cache key: %s", result.out)
 		}
@@ -389,6 +397,19 @@ func TestMediaAptCacheKeySeparatesSourcesArchitectureAndVersions(t *testing.T) {
 		return prefix, full
 	}
 	prefix, first := key()
+	if p, same := key(); p != prefix || same != first {
+		t.Fatal("the same job, date and package inventory must reuse its exact cache key")
+	}
+	testFile(t, filepath.Join(root, "day"), "2026-12-23\n", 0600)
+	if p, nextDay := key(); p != prefix || nextDay == first {
+		t.Error("a new UTC day must allow refreshing the cache with the same runner inventory")
+	}
+	testFile(t, filepath.Join(root, "day"), "2026-12-22\n", 0600)
+	job = "tvs"
+	if p, otherJob := key(); p != prefix || otherJob == first {
+		t.Error("another provisioning job must be able to save its own archive inventory")
+	}
+	job = "contract-go"
 	testFile(t, filepath.Join(root, "candidate"), "ffmpeg 2\n", 0600)
 	p, second := key()
 	if p != prefix || second == first {

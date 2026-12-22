@@ -15,11 +15,15 @@ source_hash=$({
 } | sha256sum)
 versions=$({
   # The runner's package candidates and installed versions can change between
-  # image updates. A new exact key retains the older, hash-checked restore key.
+  # image updates. Give each provisioning job its own complete archive set.
+  printf 'job=%s\n' "${GITHUB_JOB:-local}"
   apt-cache policy ffmpeg yt-dlp
   dpkg-query -W -f '${Package}\t${Architecture}\t${Version}\n' | sort
 } | sha256sum)
 prefix="beam-ci-media-apt-v1-$arch-${source_hash%% *}-"
+# Cache entries are immutable. A daily bucket lets fresh repository metadata
+# repopulate the cache even before the runner image's inventory changes.
+day=$(date -u +%F)
 path="$RUNNER_TEMP/beam-apt-media-archives"
 mkdir -p -- "$path"
-printf 'path=%s\nprefix=%s\nkey=%s%s\n' "$path" "$prefix" "$prefix" "${versions%% *}" >> "$GITHUB_OUTPUT"
+printf 'path=%s\nprefix=%s\nkey=%s%s\n' "$path" "$prefix" "$prefix" "$day-${versions%% *}" >> "$GITHUB_OUTPUT"

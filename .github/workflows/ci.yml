@@ -536,7 +536,12 @@ jobs:
         with:
           go-version: '1.27.5'
           cache: false
+      - uses: ./.github/actions/apt-media-cache
+        id: media-archives
       - name: Prepare sealed native contract tools
+        timeout-minutes: 12
+        env:
+          APT_ARCHIVE_CACHE: ${{ steps.media-archives.outputs.path }}
         run: |
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           sudo sysctl -w net.ipv4.ip_local_reserved_ports=47984,47989,47990,48010
