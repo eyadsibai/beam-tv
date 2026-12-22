@@ -5,14 +5,17 @@ package beam
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/contract"
 	"github.com/eyadsibai/beam-tv/core/internal/drivers/chromecast"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/castv2"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/jsonv"
 	castsim "github.com/eyadsibai/beam-tv/core/internal/sim/cast"
 )
@@ -248,4 +251,204 @@ func TestScreenCheckDoesNotStopUnannouncedReplacementCast(t *testing.T) {
 		t.Fatal("screen check affected unannounced replacement")
 	}
 	noScreenResidue(t, h)
+}
+
+func TestScreenCheckOwnedCastFinishesLoadOnCancel(t *testing.T) {
+	for _, replace := range []bool{false, true} {
+		t.Run(fmt.Sprintf("replacement=%t", replace), func(t *testing.T) {
+			h := contract.New(t)
+			device := contract.NewSim(t, func() (contract.Simulator, error) {
+				return castsim.Start(castsim.Options{Host: contract.Loopback(t, castsim.CastPort, castsim.HTTPSPort, castsim.HTTPPort)})
+			})
+			local := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("fixture")) }))
+			t.Cleanup(local.Close)
+			ctx, end := context.WithTimeout(context.Background(), 20*time.Second)
+			defer end()
+			session, err := chromecast.Connect(ctx, device.Host())
+			must(t, err)
+			t.Cleanup(session.Close)
+			device.Set(map[string]any{"hold_load_reply": true})
+			loading, cancel := context.WithCancel(ctx)
+			defer cancel()
+			type result struct {
+				owner *chromecast.OwnedVideo
+				err   error
+			}
+			done := make(chan result, 1)
+			go func() {
+				owner, err := session.LoadOwnedVideo(loading, local.URL+"/white.mp4", "White")
+				done <- result{owner, err}
+			}()
+			h.Within(5*time.Second, "pattern loaded without reply", func() bool { var state castOwnershipState; device.State(&state); return state.Media.State == "PLAYING" })
+			cancel()
+			// No reply has been sent yet. The canceled caller must retain the
+			// bounded in-flight LOAD until it learns which media it started.
+			select {
+			case got := <-done:
+				t.Fatalf("lost LOAD identity before reply: %v", got.err)
+			case <-time.After(250 * time.Millisecond):
+			}
+			if replace {
+				device.Set(map[string]any{"foreign": "load"})
+			}
+			var before castOwnershipState
+			device.State(&before)
+			device.Set(map[string]any{"hold_load_reply": false})
+			got := <-done
+			if got.owner == nil || !errors.Is(got.err, context.Canceled) {
+				t.Fatalf("canceled load did not return its proven identity: %v", got.err)
+			}
+			stopErr := got.owner.Control(ctx, "stop")
+			var after castOwnershipState
+			device.State(&after)
+			if replace {
+				if !errors.Is(stopErr, chromecast.ErrOwnedMediaReplaced) || after.Media.State != "PLAYING" || after.Media.Session != before.Media.Session || after.count("STOP") != before.count("STOP") {
+					t.Fatal("cleanup stopped replacement after canceled LOAD")
+				}
+			} else if stopErr != nil || after.Media.State != "" || after.count("STOP") != before.count("STOP")+1 {
+				t.Fatalf("cleanup failed to stop proven pattern: %v", stopErr)
+			}
+		})
+	}
+}
+
+func TestScreenCheckCastFinishedPatternCanContinueOrStop(t *testing.T) {
+	for _, action := range []string{"next", "stop"} {
+		t.Run(action, func(t *testing.T) {
+			h := contract.New(t)
+			device := contract.NewSim(t, func() (contract.Simulator, error) {
+				return castsim.Start(castsim.Options{Host: contract.Loopback(t, castsim.CastPort, castsim.HTTPSPort, castsim.HTTPPort)})
+			})
+			h = h.With("NO_PROXY="+device.Host(), "no_proxy="+device.Host())
+			h.ConfigTOML("default = 'casttv'\n[cast]\ndlna_port = 0\n[tv.casttv]\nkind = 'chromecast'\nhost = " + contract.TOMLString(device.Host()) + "\n")
+			h.Stub("ffmpeg", `for path do :; done; printf 'simulated pattern' > "$path"`)
+			p := h.Start("test-screen")
+			waitScreen(t, h, p, "White")
+			p.Write("prev\n")
+			waitScreen(t, h, p, "Moving gradient")
+			device.Set(map[string]any{"finish": true})
+			var before castOwnershipState
+			device.State(&before)
+			if before.Media.State != "" {
+				t.Fatal("moving pattern did not finish in simulator")
+			}
+			p.Write(action + "\n")
+			if action == "next" {
+				h.Within(10*time.Second, "white pattern after finished gradient", func() bool { return p.Ended() || strings.Count(p.Out(), "1/9: White") == 2 })
+				if p.Ended() {
+					t.Fatalf("next after finished pattern ended the check: %s / %s", p.Out(), p.Err())
+				}
+				// Another sender did not replace the media: next should load
+				// the new pattern without issuing STOP for the finished one.
+				var advanced castOwnershipState
+				device.State(&advanced)
+				if advanced.Media.State != "PAUSED" || advanced.count("STOP") != before.count("STOP") {
+					t.Fatal("next failed to show the new pattern without stopping finished media")
+				}
+				device.Set(map[string]any{"finish": true})
+				p.Write("stop\n")
+			}
+			p.CloseInput()
+			if result := p.Wait(); result.Code != 0 || result.Err != "" {
+				t.Fatalf("finished pattern stop: %+v", result)
+			}
+			var after castOwnershipState
+			device.State(&after)
+			if after.count("STOP") != before.count("STOP") {
+				t.Fatal("sent STOP to a finished Cast session")
+			}
+			noScreenResidue(t, h)
+		})
+	}
+}
+
+func TestScreenCheckCastInterruptDuringLoad(t *testing.T) {
+	h := contract.New(t)
+	device := contract.NewSim(t, func() (contract.Simulator, error) {
+		return castsim.Start(castsim.Options{Host: contract.Loopback(t, castsim.CastPort, castsim.HTTPSPort, castsim.HTTPPort)})
+	})
+	h = h.With("NO_PROXY="+device.Host(), "no_proxy="+device.Host())
+	h.ConfigTOML("default = 'casttv'\n[cast]\ndlna_port = 0\n[tv.casttv]\nkind = 'chromecast'\nhost = " + contract.TOMLString(device.Host()) + "\n")
+	h.Stub("ffmpeg", `for path do :; done; printf 'simulated pattern' > "$path"`)
+	device.Set(map[string]any{"hold_load_reply": true})
+	p := h.Start("test-screen")
+	h.Within(15*time.Second, "pattern playing before LOAD response", func() bool { var state castOwnershipState; device.State(&state); return state.Media.State == "PLAYING" })
+	p.Signal(syscall.SIGINT)
+	// Deliberately keep the reply pending through the interrupt, as on a
+	// receiver which takes a moment to acknowledge LOAD. The direct
+	// canceled-context test above covers the exact ordering as well.
+	time.Sleep(time.Second)
+	if p.Ended() {
+		t.Fatalf("screen check exited before delayed reply: %s", p.Err())
+	}
+	device.Set(map[string]any{"hold_load_reply": false})
+	if result := p.Wait(); result.Code != -int(syscall.SIGINT) || strings.Contains(result.Err, "couldn't confirm the TV's current video") {
+		t.Fatalf("canceled screen check: %+v", result)
+	}
+	var after castOwnershipState
+	device.State(&after)
+	if after.Media.State != "" || after.count("STOP") != 1 {
+		t.Fatal("interrupt didn't stop the confirmed pattern")
+	}
+	noScreenResidue(t, h)
+}
+
+func TestScreenCheckOwnedCastLoadTimeoutDoesNotStopUnconfirmedMedia(t *testing.T) {
+	for _, interrupt := range []bool{false, true} {
+		t.Run(fmt.Sprintf("interrupt=%t", interrupt), func(t *testing.T) {
+			h := contract.New(t)
+			device := contract.NewSim(t, func() (contract.Simulator, error) {
+				return castsim.Start(castsim.Options{Host: contract.Loopback(t, castsim.CastPort, castsim.HTTPSPort, castsim.HTTPPort)})
+			})
+			local := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("fixture")) }))
+			t.Cleanup(local.Close)
+			ctx, end := context.WithTimeout(context.Background(), 15*time.Second)
+			defer end()
+			// The connection copies the protocol timeout at Dial. Reduce it in
+			// this test only so an unanswered LOAD remains a bounded witness.
+			old := castv2.RequestTimeout
+			castv2.RequestTimeout = 2 * time.Second
+			session, err := chromecast.Connect(ctx, device.Host())
+			castv2.RequestTimeout = old
+			must(t, err)
+			t.Cleanup(session.Close)
+			device.Set(map[string]any{"hold_load_reply": true})
+			loading, cancel := context.WithCancel(ctx)
+			defer cancel()
+			type result struct {
+				owner *chromecast.OwnedVideo
+				err   error
+			}
+			done := make(chan result, 1)
+			go func() {
+				owner, err := session.LoadOwnedVideo(loading, local.URL+"/white.mp4", "White")
+				done <- result{owner, err}
+			}()
+			h.Within(time.Second, "pattern loaded without reply", func() bool { var state castOwnershipState; device.State(&state); return state.Media.State == "PLAYING" })
+			if interrupt {
+				cancel()
+			}
+			var got result
+			select {
+			case got = <-done:
+			case <-time.After(5 * time.Second):
+				t.Fatal("unanswered LOAD outlived its protocol timeout")
+			}
+			want := chromecast.ErrOwnedMediaUnconfirmed
+			if interrupt {
+				want = context.Canceled
+			}
+			if got.owner != nil || !errors.Is(got.err, want) {
+				t.Fatalf("unanswered LOAD returned unproved ownership or wrong error: %v", got.err)
+			}
+			if err := got.owner.Control(ctx, "stop"); !errors.Is(err, chromecast.ErrOwnedMediaUnconfirmed) {
+				t.Fatalf("unproved cleanup: %v", err)
+			}
+			var after castOwnershipState
+			device.State(&after)
+			if after.Media.State != "PLAYING" || after.count("STOP") != 0 {
+				t.Fatal("unanswered LOAD triggered a STOP")
+			}
+		})
+	}
 }

@@ -250,6 +250,12 @@ func (s *Sim) applyLocked(p *py.Object) error {
 			*field.value = py.Truthy(p.Get(field.key))
 		}
 	}
+	if p.Has("hold_load_reply") {
+		s.holdLoadReply = py.Truthy(p.Get("hold_load_reply"))
+		if !s.holdLoadReply {
+			s.releaseLoadRepliesLocked()
+		}
+	}
 	if p.Has("drop_after") {
 		s.dropAfter = update.dropAfter
 	}

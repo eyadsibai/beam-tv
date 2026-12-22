@@ -21,8 +21,8 @@ func TestOwnedMediaPinnedWireAfterObservation(t *testing.T) {
 				receive := func(session, transport string) {
 					c.handle(Message{Source: Platform, Dest: Sender, Namespace: NSReceiver, Payload: fmt.Sprintf(`{"type":"RECEIVER_STATUS","status":{"applications":[{"appId":%q,"sessionId":%q,"transportId":%q}]}}`, MediaReceiver, session, transport)})
 				}
-				media := func(request, id int, content string) {
-					c.handle(Message{Source: "app", Dest: Sender, Namespace: NSMedia, Payload: fmt.Sprintf(`{"type":"MEDIA_STATUS","requestId":%d,"status":[{"mediaSessionId":%d,"media":{"contentId":%q},"playerState":"PLAYING"}]}`, request, id, content)})
+				media := func(dest string, request, id int, content string) {
+					c.handle(Message{Source: "app", Dest: dest, Namespace: NSMedia, Payload: fmt.Sprintf(`{"type":"MEDIA_STATUS","requestId":%d,"status":[{"mediaSessionId":%d,"media":{"contentId":%q},"playerState":"PLAYING"}]}`, request, id, content)})
 				}
 				const content = "http://127.0.0.1/pattern"
 				receive("old-session", "app")
@@ -43,8 +43,12 @@ func TestOwnedMediaPinnedWireAfterObservation(t *testing.T) {
 				}
 				// Another transport must not be able to satisfy this request even
 				// if a stale or unrelated response carries the same request ID.
-				c.handle(Message{Source: "different-transport", Dest: Sender, Namespace: NSMedia, Payload: fmt.Sprintf(`{"type":"MEDIA_STATUS","requestId":%d,"status":[{"mediaSessionId":99,"media":{"contentId":"foreign"}}]}`, requestID(parsePayload(m.Payload)))})
-				media(requestID(parsePayload(m.Payload)), 7, content)
+				id := requestID(parsePayload(m.Payload))
+				c.handle(Message{Source: "different-transport", Dest: "*", Namespace: NSMedia, Payload: fmt.Sprintf(`{"type":"MEDIA_STATUS","requestId":%d,"status":[{"mediaSessionId":99,"media":{"contentId":"foreign"}}]}`, id)})
+				c.handle(Message{Source: "app", Dest: "*", Namespace: NSReceiver, Payload: fmt.Sprintf(`{"type":"MEDIA_STATUS","requestId":%d,"status":[{"mediaSessionId":99,"media":{"contentId":"foreign"}}]}`, id)})
+				c.handle(Message{Source: "app", Dest: "*", Namespace: NSMedia, Payload: fmt.Sprintf(`{"type":"MEDIA_STATUS","requestId":%d.5,"status":[{"mediaSessionId":99,"media":{"contentId":"foreign"}}]}`, id)})
+				c.handle(Message{Source: "app", Dest: "other-sender", Namespace: NSMedia, Payload: fmt.Sprintf(`{"type":"MEDIA_STATUS","requestId":%d,"status":[{"mediaSessionId":99,"media":{"contentId":"foreign"}}]}`, id)})
+				media("*", id, 7, content)
 				owner := <-loaded
 				if err := <-loadErr; err != nil {
 					t.Fatal(err)
@@ -58,7 +62,7 @@ func TestOwnedMediaPinnedWireAfterObservation(t *testing.T) {
 				// Another transport must not be able to satisfy this request even
 				// if a stale or unrelated response carries the same request ID.
 				c.handle(Message{Source: "different-transport", Dest: Sender, Namespace: NSMedia, Payload: fmt.Sprintf(`{"type":"MEDIA_STATUS","requestId":%d,"status":[{"mediaSessionId":99,"media":{"contentId":"foreign"}}]}`, requestID(parsePayload(m.Payload)))})
-				media(requestID(parsePayload(m.Payload)), 7, content)
+				media(Sender, requestID(parsePayload(m.Payload)), 7, content)
 				if err := <-checked; err != nil {
 					t.Fatal(err)
 				}
@@ -70,7 +74,7 @@ func TestOwnedMediaPinnedWireAfterObservation(t *testing.T) {
 						t.Error("same transport with a new app session was accepted")
 					}
 				}
-				media(0, 8, content)
+				media(Sender, 0, 8, content)
 				sent := make(chan error, 1)
 				go func() { _, err := owner.send(ctx, command); sent <- err }()
 				m, kind = next(t, theirs)
@@ -114,7 +118,7 @@ func TestOwnedMediaIdentityRequiresCompleteReply(t *testing.T) {
 // to the ownership query, even if its payload describes the same video.
 func TestOwnedMediaRejectsMisassociatedStatus(t *testing.T) {
 	for _, command := range []string{"PAUSE", "STOP"} {
-		for _, mode := range []string{"fractional request ID", "other destination"} {
+		for _, mode := range []string{"fractional request ID", "other destination", "broadcast destination"} {
 			t.Run(command+"/"+mode, func(t *testing.T) {
 				t.Parallel()
 				c, theirs := piped(t)
@@ -133,10 +137,13 @@ func TestOwnedMediaRejectsMisassociatedStatus(t *testing.T) {
 				}
 				id := requestID(parsePayload(m.Payload))
 				dest, wireID := Sender, fmt.Sprint(id)
-				if mode == "fractional request ID" {
+				switch mode {
+				case "fractional request ID":
 					wireID += ".5"
-				} else {
+				case "other destination":
 					dest = "other-sender"
+				case "broadcast destination":
+					dest = "*"
 				}
 				// Never answer the actual request. This status is stale or
 				// malformed even though it happens to name the owned media.
@@ -153,5 +160,87 @@ func TestOwnedMediaRejectsMisassociatedStatus(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestOwnedMediaAcceptsNumberedBroadcastControlReply(t *testing.T) {
+	for _, command := range []string{"PAUSE", "STOP"} {
+		t.Run(command, func(t *testing.T) {
+			c, theirs := piped(t)
+			c.handle(Message{Source: Platform, Dest: Sender, Namespace: NSReceiver, Payload: fmt.Sprintf(`{"type":"RECEIVER_STATUS","status":{"applications":[{"appId":%q,"sessionId":"s","transportId":"app"}]}}`, MediaReceiver)})
+			owner := &OwnedMedia{conn: c, app: MediaReceiver, transport: "app", appSession: "s", content: "pattern", mediaSession: 7}
+			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+			defer cancel()
+			done := make(chan error, 1)
+			go func() { done <- owner.Control(ctx, command) }()
+			if _, kind := next(t, theirs); kind != "CONNECT" {
+				t.Fatalf("expected CONNECT, got %s", kind)
+			}
+			m, kind := next(t, theirs)
+			if kind != "GET_STATUS" {
+				t.Fatalf("expected GET_STATUS, got %s", kind)
+			}
+			const status = `[{"mediaSessionId":7,"media":{"contentId":"pattern"}}]`
+			c.handle(Message{Source: "app", Dest: Sender, Namespace: NSMedia, Payload: fmt.Sprintf(`{"type":"MEDIA_STATUS","requestId":%d,"status":%s}`, requestID(parsePayload(m.Payload)), status)})
+			m, kind = next(t, theirs)
+			if kind != command {
+				t.Fatalf("expected %s, got %s", command, kind)
+			}
+			reply := status
+			if command == "STOP" {
+				reply = "[]"
+			}
+			c.handle(Message{Source: "app", Dest: "*", Namespace: NSMedia, Payload: fmt.Sprintf(`{"type":"MEDIA_STATUS","requestId":%d,"status":%s}`, requestID(parsePayload(m.Payload)), reply)})
+			if err := <-done; err != nil {
+				t.Fatalf("numbered broadcast %s response rejected: %v", command, err)
+			}
+		})
+	}
+}
+
+func TestOwnedMediaWildcardLoadStillChecksContent(t *testing.T) {
+	c, theirs := piped(t)
+	c.handle(Message{Source: Platform, Dest: Sender, Namespace: NSReceiver, Payload: fmt.Sprintf(`{"type":"RECEIVER_STATUS","status":{"applications":[{"appId":%q,"sessionId":"s","transportId":"app"}]}}`, MediaReceiver)})
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		_, err := c.LoadOwned(ctx, c.Receiver(), Video{URL: "pattern", Mime: "video/mp4"})
+		done <- err
+	}()
+	if _, kind := next(t, theirs); kind != "CONNECT" {
+		t.Fatalf("expected CONNECT, got %s", kind)
+	}
+	m, kind := next(t, theirs)
+	if kind != "LOAD" {
+		t.Fatalf("expected LOAD, got %s", kind)
+	}
+	c.handle(Message{Source: "app", Dest: "*", Namespace: NSMedia, Payload: fmt.Sprintf(`{"type":"MEDIA_STATUS","requestId":%d,"status":[{"mediaSessionId":8,"media":{"contentId":"another video"}}]}`, requestID(parsePayload(m.Payload)))})
+	if err := <-done; !errors.Is(err, ErrOwnedMediaReplaced) {
+		t.Fatalf("foreign wildcard LOAD reply: %v", err)
+	}
+}
+
+func TestOwnedMediaEmptyStatusDoesNotHideForeignContentWithoutSessionID(t *testing.T) {
+	c, theirs := piped(t)
+	c.handle(Message{Source: Platform, Dest: Sender, Namespace: NSReceiver, Payload: fmt.Sprintf(`{"type":"RECEIVER_STATUS","status":{"applications":[{"appId":%q,"sessionId":"s","transportId":"app"}]}}`, MediaReceiver)})
+	owner := &OwnedMedia{conn: c, app: MediaReceiver, transport: "app", appSession: "s", content: "pattern", mediaSession: 7}
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	// A partial unsolicited status can name another video without a session
+	// ID. The later empty reply must not hide that replacement evidence.
+	c.handle(Message{Source: "app", Dest: Sender, Namespace: NSMedia, Payload: `{"type":"MEDIA_STATUS","requestId":0,"status":[{"mediaSessionId":null,"media":{"contentId":"foreign"}}]}`})
+	done := make(chan error, 1)
+	go func() { done <- owner.Check(ctx) }()
+	if _, kind := next(t, theirs); kind != "CONNECT" {
+		t.Fatalf("expected CONNECT, got %s", kind)
+	}
+	m, kind := next(t, theirs)
+	if kind != "GET_STATUS" {
+		t.Fatalf("expected GET_STATUS, got %s", kind)
+	}
+	c.handle(Message{Source: "app", Dest: Sender, Namespace: NSMedia, Payload: fmt.Sprintf(`{"type":"MEDIA_STATUS","requestId":%d,"status":[]}`, requestID(parsePayload(m.Payload)))})
+	if err := <-done; !errors.Is(err, ErrOwnedMediaReplaced) {
+		t.Fatalf("empty response hid foreign content: %v", err)
 	}
 }

@@ -7,11 +7,12 @@ import (
 	"strconv"
 )
 
-// ErrOwnedMediaReplaced and ErrOwnedMediaUnconfirmed distinguish a replacement
-// from the absence of enough identity information to issue a guarded command.
+// These errors distinguish a replaced video, a finished session, and the
+// absence of enough identity information to issue a guarded command.
 var (
 	ErrOwnedMediaReplaced    = errors.New("another video or app replaced the owned media")
 	ErrOwnedMediaUnconfirmed = errors.New("couldn't confirm the owned media")
+	ErrOwnedMediaFinished    = errors.New("the owned media finished")
 )
 
 // OwnedMedia identifies the exact load, including the connection and app
@@ -109,6 +110,21 @@ func (o *OwnedMedia) Check(ctx context.Context) error {
 	if err != nil {
 		return ErrOwnedMediaUnconfirmed
 	}
+	o.conn.mu.Lock()
+	defer o.conn.mu.Unlock()
+	if err := o.checkAppLocked(); err != nil {
+		return err
+	}
+	ms := o.conn.media[o.transport]
+	// An explicit empty status from the same app means it has no media.
+	// Do not treat a cached old session as proof to stop it, and do not
+	// overlook a replacement notification processed after the empty reply.
+	if rows, ok := answer["status"].([]any); Type(answer) == "MEDIA_STATUS" && ok && len(rows) == 0 {
+		if ms != nil && (ms.HasSession && ms.SessionID != o.mediaSession || ms.ContentID != "" && ms.ContentID != o.content) {
+			return ErrOwnedMediaReplaced
+		}
+		return ErrOwnedMediaFinished
+	}
 	id, content, ok := mediaIdentity(answer)
 	if !ok {
 		return ErrOwnedMediaUnconfirmed
@@ -116,12 +132,6 @@ func (o *OwnedMedia) Check(ctx context.Context) error {
 	if id != o.mediaSession || content != o.content {
 		return ErrOwnedMediaReplaced
 	}
-	o.conn.mu.Lock()
-	defer o.conn.mu.Unlock()
-	if err := o.checkAppLocked(); err != nil {
-		return err
-	}
-	ms := o.conn.media[o.transport]
 	if ms == nil || !ms.HasSession || ms.ContentID == "" {
 		return ErrOwnedMediaUnconfirmed
 	}
@@ -131,10 +141,12 @@ func (o *OwnedMedia) Check(ctx context.Context) error {
 	return nil
 }
 
-// Control pauses or stops this exact load. Even if the receiver changes after
+// Control addresses the bound media session. Even if the receiver changes after
 // Check has returned, the outgoing frame retains the original app/media IDs
 // and transport. The receiver must reject an obsolete session instead of
-// applying the action to its newly selected video.
+// applying the action to a newly selected session. A receiver may change a
+// queued item inside the same media session; the protocol has no atomic
+// content-ID comparison in the command itself.
 func (o *OwnedMedia) Control(ctx context.Context, command string) error {
 	if command != "PAUSE" && command != "STOP" {
 		return errors.New("unsupported owned media command")
@@ -144,12 +156,12 @@ func (o *OwnedMedia) Control(ctx context.Context, command string) error {
 	}
 	_, err := o.send(ctx, command)
 	if err != nil {
+		if checkErr := o.Check(ctx); checkErr != nil {
+			return checkErr
+		}
 		var refused RefusedError
 		if errors.As(err, &refused) && refused.Reason == "INVALID_MEDIA_SESSION_ID" {
 			return ErrOwnedMediaReplaced
-		}
-		if checkErr := o.Check(ctx); checkErr != nil {
-			return checkErr
 		}
 	}
 	return err
@@ -162,14 +174,17 @@ func (o *OwnedMedia) send(ctx context.Context, command string) (Payload, error) 
 }
 
 // request accepts an answer only from the bound app transport and media
-// namespace, addressed to this sender with the exact integer request ID. An
+// namespace, with the exact integer request ID. Cast receivers can broadcast
+// numbered LOAD/PAUSE/STOP replies, but GET_STATUS must answer this sender. An
 // ownership proof cannot use the ordinary request matcher's numeric coercion.
 func (o *OwnedMedia) request(ctx context.Context, p Payload) (Payload, error) {
 	c := o.conn
 	id := c.newID()
 	p["requestId"] = id
+	command := Type(p)
+	broadcastReply := command == "LOAD" || command == "PAUSE" || command == "STOP"
 	answer, err := c.Await(ctx, c.request, func(m Message, got Payload) bool {
-		if m.Source != o.transport || m.Dest != Sender || m.Namespace != NSMedia {
+		if m.Source != o.transport || m.Namespace != NSMedia || (m.Dest != Sender && !(broadcastReply && m.Dest == "*")) {
 			return false
 		}
 		n, ok := got["requestId"].(json.Number)

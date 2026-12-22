@@ -68,6 +68,8 @@ type Sim struct {
 	historyBytes                                                                          int
 	refuseMedia                                                                           string // optional refusal reason for PLAY, PAUSE, STOP and SEEK
 	ignoreMediaStatus                                                                     bool   // GET_STATUS receives no reply; media control still works
+	holdLoadReply                                                                         bool
+	heldLoads                                                                             map[*connection]heldLoadReply
 }
 
 // Start binds all three ports before returning.
@@ -255,6 +257,7 @@ func (s *Sim) resetLocked() {
 	s.refuseLoad, s.refuseVolume, s.noMDX, s.noPong, s.dropAfter = false, false, false, false, 0
 	s.refuseMedia = ""
 	s.ignoreMediaStatus = false
+	s.holdLoadReply, s.heldLoads = false, nil
 	s.clearLocked()
 }
 
