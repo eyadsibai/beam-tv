@@ -87,7 +87,7 @@ func TestHelpTopics(t *testing.T) {
 	for _, tc := range []struct{ topic, detail string }{
 		{"version", "--version"}, {"setup", "beam setup"}, {"tvs", "--json"}, {"speakers", "--json"},
 		{"use", "<tv>"}, {"link", "none"}, {"forget", "pairing key"}, {"discover", "--json"},
-		{"adapters", "--json"}, {"status", "--json"}, {"doctor", "--json"}, {"logs", "--bundle"},
+		{"adapters", "--json"}, {"status", "--json"}, {"doctor", "--json"}, {"explain", "--json"}, {"logs", "--bundle"},
 		{"log", "--stdin"}, {"on", "Wake-on-LAN"}, {"off", "Wake-on-LAN"}, {"tv", "beam tv"},
 		{"youtube", "--on-tv"}, {"apps", "--refresh"}, {"app", "--params"}, {"close", "--home"},
 		{"input", "HDMI"}, {"key", "--hold"}, {"notify", "<message>"}, {"open", "--stdin"},

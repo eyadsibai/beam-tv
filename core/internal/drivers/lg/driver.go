@@ -498,12 +498,6 @@ func (s *session) SetInput(ctx context.Context, in device.Input) error {
 	return err
 }
 
-// Notify shows a message on the TV, as a toast.
-func (s *session) Notify(ctx context.Context, msg string) error {
-	_, err := s.call("ssap://system.notifications/createToast", map[string]any{"message": msg})
-	return err
-}
-
 // Open opens a link in the TV's web browser, noting what was on screen for close.
 func (s *session) Open(ctx context.Context, url string) error {
 	before, err := foregroundOrBlank(s.tv, 2*time.Second)

@@ -1,5 +1,8 @@
 cast — our own caster for the living-room TV: a queue, resume, links, transcoding.
 
+  beam cast --plan [--json] <file> [--to A,B | --all]
+                                  preview media playback decisions offline
+
   cast play <file|dir|url>...     replace the queue with these and start playing
   cast play --folder <file>       play a file, then the rest of its folder in order
   cast play --library <id>...     play from a Jellyfin or Plex library (`beam library search`);
