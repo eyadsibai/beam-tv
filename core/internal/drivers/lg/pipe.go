@@ -362,7 +362,7 @@ var pipeGridGatherWait = 350 * time.Millisecond
 // runPipe is the pipe on an open connection: commands from in, what changes to out. It
 // returns nil when in ends, ctx.Err() when ctx is done, and the error to say when the TV
 // goes away (errTVGone) or a request fails.
-func runPipe(ctx context.Context, tv *TV, in io.Reader, out io.Writer) error {
+func runPipe(ctx context.Context, tv *TV, in io.Reader, out io.Writer, wakeOnOpen bool) error {
 	sock, err := tv.buttonsCtx(ctx)
 	if err != nil {
 		return err
@@ -466,6 +466,7 @@ func runPipe(ctx context.Context, tv *TV, in io.Reader, out io.Writer) error {
 			}
 			id, _ := msg.Get("id").(string)
 			payload := payloadOf(msg)
+			wake := false
 			p.mu.Lock()
 			switch id {
 			case "kbd":
@@ -480,6 +481,10 @@ func runPipe(ctx context.Context, tv *TV, in io.Reader, out io.Writer) error {
 				if st := payload.Get("state"); py.Truthy(st) && py.Str(st) != p.power {
 					p.power = py.Str(st)
 					p.emit(obj("power", p.power))
+					if wakeOnOpen {
+						wakeOnOpen = false
+						wake = p.power != "Active" && p.power != "Screen Off"
+					}
 				}
 			case "vol":
 				p.sayVolume(payload)
@@ -499,6 +504,13 @@ func runPipe(ctx context.Context, tv *TV, in io.Reader, out io.Writer) error {
 				}
 			}
 			p.mu.Unlock()
+			if wake && ctx.Err() == nil {
+				// This uses the same configuration snapshot as the connected
+				// session. A refusal to wake doesn't end an otherwise live pipe.
+				if _, err := tv.conf.wake(); err != nil {
+					fmt.Fprintf(tv.stderr(), "lgtv pipe: wake: %s\n", err)
+				}
+			}
 		}
 	}()
 

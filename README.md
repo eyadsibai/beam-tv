@@ -102,6 +102,8 @@ On [Omarchy](https://omarchy.org) Beam adds a bar widget, and on a Mac a menu-ba
 
 The same remote window on both desktops, and one in the terminal (`beam remote`). Arrow keys drive the round D-pad, and <kbd>?</kbd> lists every key.
 
+While the desktop remote is connected to an LG TV, its own remote's volume and mute changes appear at once. The Mac menu panel also updates when it shows that TV. Linked speaker controls continue to show the speaker's level.
+
 - **A touchpad for the TV's pointer** (LG). Drag to move, click to select. On Android TV, which has no pointer, swipes move the focus and a click is OK.
 - **Type on the TV from a real keyboard** (LG, Android TV), into the TV's search boxes. On LG, `gridtype` also types on Plex's, Prime Video's and Shahid's own letter grids by computer vision, in English and Arabic.
 - **Your favourite apps, one tap away** (LG, Samsung, Android TV). Pick them once (`apps = ["Netflix", "YouTube", "Shahid", "Plex"]`) and the Omarchy remote, the Mac app and `beam web` show the same buttons, only for the apps the current TV can open. `beam apps` says which; `beam apps --all` lists the apps on the TV (on Android TV, with network debugging set up; without it, only the apps Beam knows by name). [More](docs/using-beam.md#app-buttons-your-favourites).
@@ -136,6 +138,8 @@ Casting works with most smart TVs, even ones Beam has no remote for, and plays i
   <br>
   <sub>The same window in the Mac app</sub>
 </p>
+
+Check the physical TV panel for burn-in and stuck pixels with [`beam test-screen`](docs/using-beam.md#check-the-tv-panel-visually). It shows solid colours and a moving pattern for you to inspect.
 
 ### Your TV as a wireless 4K monitor
 

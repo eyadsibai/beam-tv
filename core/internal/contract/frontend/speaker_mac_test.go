@@ -14,7 +14,7 @@ func TestMacSpeakerOnlyViews(t *testing.T) {
 		want []string
 	}{
 		{"PanelView.swift", []string{"if store.speakerMode", "SpeakerControls()", "DevicePicker()"}},
-		{"RemoteView.swift", []string{"if store.speakerMode", "SpeakerControls()", "else if store.loaded", "TVRemoteView()", "DevicePicker(confirmSwitch: true)"}},
+		{"RemoteView.swift", []string{"if store.speakerMode", "SpeakerControls()", "else if store.loaded", "TVRemoteView(menuStore: menuStore)", "DevicePicker(confirmSwitch: true)"}},
 		{"BeamApp.swift", []string{`Window("Beam remote", id: "remote")`, "store.speakerMode && store.tvs.isEmpty"}},
 		{"Store.swift", []string{"SpeakerOutput.statusArgs", "SpeakerOutput.initialSelection", "speakerOutput?.transportArgs", "guard !speakerMode", "guard revision == selectionRevision", "pinned(words, to: tvID)"}},
 	} {
@@ -52,7 +52,7 @@ func TestMacSpeakerPickerLeavesTVDefaultAlone(t *testing.T) {
 // not change the output of a running window.
 func TestMacSpeakerRemoteOwnsItsSelection(t *testing.T) {
 	app := read(t, "macos", "Sources", "Beam", "BeamApp.swift")
-	if !strings.Contains(app, "RemoteWindow(initialSpeakerID: store.selectedSpeakerID)") {
+	if !strings.Contains(app, "RemoteWindow(initialSpeakerID: store.selectedSpeakerID, menuStore: store)") {
 		t.Error("the remote uses the shared panel selection")
 	}
 	remote := read(t, "macos", "Sources", "Beam", "RemoteView.swift")
@@ -107,13 +107,13 @@ func TestMacCastKeepsSearchDuringSpeakerSwitch(t *testing.T) {
 // CLI default changes before the pipe or action is dispatched.
 func TestMacSpeakerToTVHandoffPinsTV(t *testing.T) {
 	store := read(t, "macos", "Sources", "Beam", "Store.swift")
-	for _, want := range []string{"boundTVID = tv.id", "func tvArgs(", "tvArgs(SpeakerOutput.statusArgs(selected))", `s.obj("tv").str("id") != boundTVID`} {
+	for _, want := range []string{"boundTVID = tv.id", "func tvArgs(", `tvArgs(SpeakerOutput.statusArgs(selected) + ["--target"])`, `s.obj("tv").str("id") != boundTVID`} {
 		if !strings.Contains(store, want) {
 			t.Errorf("Store.swift lacks %s", want)
 		}
 	}
 	remote := read(t, "macos", "Sources", "Beam", "RemoteSession.swift")
-	for _, want := range []string{`tvArgs(["tv", "pipe"])`, `tvArgs(["tv", "on"])`, `tvArgs(["tv", "youtube", "--stdin"])`, "mayWakeOnPipeOpen", `targetTVID = store?.boundTVID ?? ""`} {
+	for _, want := range []string{`pipeArgs(args)`, `pipeArgs(["tv", "on"])`, `tvArgs(["tv", "youtube", "--stdin"])`, "mayWakeOnPipeOpen", `targetTVID = store?.boundTVID ?? ""`, `pinned(words, to: pipeTVID)`, `pipeTVID = targetProtocol ? (store?.tvID ?? targetTVID) : targetTVID`} {
 		if !strings.Contains(remote, want) {
 			t.Errorf("RemoteSession.swift lacks %s", want)
 		}
