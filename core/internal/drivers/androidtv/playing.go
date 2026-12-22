@@ -11,7 +11,7 @@ import (
 	"unicode"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
-	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/textfmt"
 )
 
 // What plays, as `dumpsys media_session` says it, written against AOSP's own output:
@@ -37,7 +37,7 @@ type mediaSession struct {
 // (userId=N)", ok false for any other line. An app picks the tag, and it may hold spaces
 // ("My Player") or slashes, so the same tag on both sides marks where the package is.
 func recordPackage(line string) (pkg string, ok bool) {
-	line = py.RStrip(line)
+	line = textfmt.RStrip(line)
 	i := strings.LastIndex(line, " (userId=")
 	if i < 0 || !strings.HasSuffix(line, ")") {
 		return "", false
@@ -55,7 +55,7 @@ func recordPackage(line string) (pkg string, ok bool) {
 		if tag == "" || sp < 0 || !wordsAndDots(left[sp+1:]) {
 			continue
 		}
-		if before, ok := strings.CutSuffix(left[:sp], tag); ok && py.Strip(before) == "" {
+		if before, ok := strings.CutSuffix(left[:sp], tag); ok && textfmt.Strip(before) == "" {
 			return left[sp+1:], true
 		}
 	}
@@ -65,7 +65,7 @@ func recordPackage(line string) (pkg string, ok bool) {
 // wordsAndDots: a letter, then letters, digits, _ and dots (a package, or near one).
 func wordsAndDots(s string) bool {
 	for i, r := range s {
-		if i == 0 && !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z') || r != '.' && !py.IsWordChar(r) {
+		if i == 0 && !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z') || r != '.' && !textfmt.IsWordChar(r) {
 			return false
 		}
 	}
@@ -91,7 +91,7 @@ func intIn(re *regexp.Regexp, s string) int64 {
 // clean is text an app set, minus control characters: it ends up in terminals and the bar,
 // so an escape sequence in a title mustn't reach them.
 func clean(s string) string {
-	return py.Strip(strings.Map(func(r rune) rune {
+	return textfmt.Strip(strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) {
 			return -1
 		}
@@ -120,7 +120,7 @@ func parseDescription(text string) (title, subtitle string) {
 func parseMediaSessions(text string) []*mediaSession {
 	var out []*mediaSession
 	var cur *mediaSession
-	for _, line := range py.SplitLines(text) {
+	for _, line := range textfmt.SplitLines(text) {
 		if pkg, ok := recordPackage(line); ok {
 			cur = nil
 			if packageRe.MatchString(pkg) {
@@ -132,7 +132,7 @@ func parseMediaSessions(text string) []*mediaSession {
 		if cur == nil {
 			continue
 		}
-		s := py.Strip(line)
+		s := textfmt.Strip(line)
 		switch {
 		case strings.HasPrefix(s, "active="):
 			cur.active = s == "active=true"
@@ -157,7 +157,7 @@ func parseMediaSessions(text string) []*mediaSession {
 // parseUptime is /proc/uptime's first number in ms (Android's elapsedRealtime, which a
 // session's updated counts in), 0 when it isn't one.
 func parseUptime(line string) int64 {
-	f := py.Fields(line)
+	f := textfmt.Fields(line)
 	if len(f) == 0 {
 		return 0
 	}
@@ -212,7 +212,7 @@ func (t *adbTV) nowPlaying(ctx context.Context, timeout time.Duration) (*device.
 	if err != nil {
 		return nil, err
 	}
-	return playingFrom(py.DecodeReplace(o.stdout), knownLabels()), nil
+	return playingFrom(textfmt.DecodeReplace(o.stdout), knownLabels()), nil
 }
 
 var noMediaCommandRe = regexp.MustCompile(`(?i)error|unknown|can't find|no shell command`)

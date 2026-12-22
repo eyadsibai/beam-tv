@@ -12,8 +12,9 @@ import (
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
 	"github.com/eyadsibai/beam-tv/core/internal/drivers/androidtv/remotev2"
-	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/jsonv"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/textfmt"
 )
 
 // beam pair [address]: pair this machine with the TV, as androidtv pair did. The TV shows
@@ -64,7 +65,7 @@ func (d *Driver) PairWithCode(ctx context.Context, address string, in io.Reader,
 		case errors.As(err, &status): // the TV said no
 			why = fmt.Sprintf("Received status: %d", status.Status)
 		case errors.Is(err, remotev2.ErrNoResponse): // the library's words, its 10 s a float
-			why = "No response from the Android TV within " + py.FloatRepr(stepTimeout.Seconds()) + " seconds"
+			why = "No response from the Android TV within " + jsonv.FloatRepr(stepTimeout.Seconds()) + " seconds"
 		case errors.Is(err, remotev2.ErrPairingClosed):
 			why = "Connection has been lost"
 		}
@@ -97,7 +98,7 @@ func (d *Driver) PairWithCode(ctx context.Context, address string, in io.Reader,
 		if !ok {
 			return "", device.Errorf(device.ErrCantDo, "no code given")
 		}
-		err := p.Finish(ctx, py.Strip(code))
+		err := p.Finish(ctx, textfmt.Strip(code))
 		if err == nil {
 			paired = true
 			break

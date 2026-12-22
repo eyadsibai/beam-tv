@@ -15,9 +15,9 @@ import (
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
-	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/installhint"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/runtime"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/textfmt"
 )
 
 // bus is the HDMI-CEC bus as the driver uses it, held open for a command's steps (a key
@@ -68,7 +68,7 @@ func lock(ctx context.Context, w waits) (unlock func(), err error) {
 
 // osError is how Python says an OSError ("[Errno 13] Permission denied: '...'").
 func osError(err error) string {
-	if s, ok := py.OSError(err); ok {
+	if s, ok := textfmt.OSError(err); ok {
 		return s
 	}
 	return err.Error()
@@ -78,7 +78,7 @@ func osError(err error) string {
 func execError(err error) string {
 	var pe *os.PathError
 	if errors.As(err, &pe) {
-		return osError(err) + ": " + py.Repr(pe.Path)
+		return osError(err) + ": " + textfmt.Repr(pe.Path)
 	}
 	return osError(err)
 }
@@ -124,12 +124,12 @@ func (d *Driver) openFailure(lines []string) error {
 			continue
 		}
 		failed = true
-		diagnostic := py.Strip(strings.TrimPrefix(py.Strip(line), "ERROR:"))
+		diagnostic := textfmt.Strip(strings.TrimPrefix(textfmt.Strip(line), "ERROR:"))
 		absent = absent || diagnostic == "autodetect FAILED" || diagnostic == "no serial port given. trying autodetect: FAILED"
 		// With auto, libcec names the concrete port it found when opening
 		// fails. Do not claim detection from a generic failure or "auto".
 		if port, ok := strings.CutPrefix(diagnostic, "unable to open the device on port "); ok {
-			port = py.Strip(port)
+			port = textfmt.Strip(port)
 			detected = detected || adapterRE.MatchString(port) && !strings.EqualFold(port, "auto")
 		}
 	}
@@ -196,14 +196,14 @@ func (d *Driver) runOnce(ctx context.Context, command string, wait secs) ([]stri
 		cmd.Process.Kill()
 		<-done
 		verb, _, _ := strings.Cut(strings.TrimLeft(command, " "), " ")
-		return nil, device.Wrap(device.ErrNoAnswer, fmt.Sprintf("cec-client didn't finish %s within %ss", py.Repr(verb), limit), ErrAdapterTimeout)
+		return nil, device.Wrap(device.ErrNoAnswer, fmt.Sprintf("cec-client didn't finish %s within %ss", textfmt.Repr(verb), limit), ErrAdapterTimeout)
 	}
-	lines := py.SplitLines(universal(stdout.String()))
-	if why := d.openFailure(append(lines, py.SplitLines(universal(stderr.String()))...)); why != nil {
+	lines := textfmt.SplitLines(universal(stdout.String()))
+	if why := d.openFailure(append(lines, textfmt.SplitLines(universal(stderr.String()))...)); why != nil {
 		return nil, why
 	}
 	if err != nil {
-		last := py.Strip(universal(stderr.String()))
+		last := textfmt.Strip(universal(stderr.String()))
 		if len(lines) > 0 {
 			last = lines[len(lines)-1]
 		}
@@ -295,7 +295,7 @@ func (d *Driver) open(ctx context.Context) (*cecClient, error) {
 		c.cmd.Wait()
 		close(c.exited)
 	}()
-	if _, err := c.answer(ctx, d.waits.open, "opening the adapter", func(l string) bool { return py.Strip(l) == prompt }); err != nil {
+	if _, err := c.answer(ctx, d.waits.open, "opening the adapter", func(l string) bool { return textfmt.Strip(l) == prompt }); err != nil {
 		c.close()
 		return nil, err
 	}
@@ -328,7 +328,7 @@ func (c *cecClient) answer(ctx context.Context, wait secs, what string, last fun
 			if last(line) {
 				return append(out, line), nil
 			}
-			if py.Strip(line) == prompt {
+			if textfmt.Strip(line) == prompt {
 				continue
 			}
 			out = append(out, line)
@@ -341,7 +341,7 @@ func (c *cecClient) answer(ctx context.Context, wait secs, what string, last fun
 
 // run sends one command (and `self` after it) and returns the lines it printed.
 func (c *cecClient) run(ctx context.Context, command string) ([]string, error) {
-	isSelf := py.Strip(command) == "self"
+	isSelf := textfmt.Strip(command) == "self"
 	send := command + "\n"
 	if !isSelf {
 		send += "self\n"

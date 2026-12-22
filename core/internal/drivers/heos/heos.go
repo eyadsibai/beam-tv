@@ -20,7 +20,8 @@ import (
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
 	"github.com/eyadsibai/beam-tv/core/internal/drivers/speakerutil"
-	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/jsonv"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/textfmt"
 )
 
 func init() { device.RegisterSpeaker("heos", New) }
@@ -53,7 +54,7 @@ func New(c device.SpeakerConfig) (device.Speaker, error) {
 	}
 	pid := c.Field("pid")
 	if pid != "" && !pidPattern.MatchString(pid) {
-		return nil, errors.New("not a HEOS player id: " + py.Repr(pid))
+		return nil, errors.New("not a HEOS player id: " + textfmt.Repr(pid))
 	}
 	return &Speaker{info: device.Info{Kind: "heos", Name: c.Name, Host: c.Host}, host: c.Host, port: port, pid: pid}, nil
 }
@@ -90,10 +91,10 @@ func (s *Speaker) findPlayer(c *conn) (string, error) {
 	if !ok {
 		return "", speakerutil.Fail(device.ErrBadReply, s.host+" answered get_players with no list of players", nil)
 	}
-	var players, mine []*py.Object
+	var players, mine []*jsonv.Object
 	for _, v := range list {
-		p := py.AsObject(v)
-		if !pidPattern.MatchString(py.Str(p.Get("pid"))) {
+		p := jsonv.AsObject(v)
+		if !pidPattern.MatchString(jsonv.Str(p.Get("pid"))) {
 			continue
 		}
 		players = append(players, p)
@@ -103,19 +104,19 @@ func (s *Speaker) findPlayer(c *conn) (string, error) {
 	}
 	switch {
 	case len(mine) == 1:
-		return py.Str(mine[0].Get("pid")), nil
+		return jsonv.Str(mine[0].Get("pid")), nil
 	case len(players) == 1:
-		return py.Str(players[0].Get("pid")), nil
+		return jsonv.Str(players[0].Get("pid")), nil
 	case len(players) == 0:
 		return "", speakerutil.Fail(device.ErrBadReply, s.host+" has no HEOS players", nil)
 	}
 	names := make([]string, len(players))
 	for i, p := range players {
 		name := ""
-		if v := p.Get("name"); py.Truthy(v) {
-			name = speakerutil.Printable(py.Str(v))
+		if v := p.Get("name"); jsonv.Truthy(v) {
+			name = speakerutil.Printable(jsonv.Str(v))
 		}
-		names[i] = fmt.Sprintf("%s (pid=%s)", name, py.Str(p.Get("pid")))
+		names[i] = fmt.Sprintf("%s (pid=%s)", name, jsonv.Str(p.Get("pid")))
 	}
 	return "", speakerutil.Fail(device.ErrCantDo, fmt.Sprintf("several HEOS players and none at %s: %s; set pid = \"<id>\" in its [speaker.<name>] table",
 		s.host, strings.Join(names, ", ")), nil)
@@ -136,7 +137,7 @@ func (s *Speaker) level(c *conn, pid string) (device.Volume, error) {
 	if err != nil {
 		return device.Volume{}, err
 	}
-	n, ok := py.Int(fields["level"]) // ("" when it isn't there)
+	n, ok := textfmt.Int(fields["level"]) // ("" when it isn't there)
 	if !ok {
 		return device.Volume{}, speakerutil.Fail(device.ErrBadReply, s.host+" answered get_volume without a volume", nil)
 	}

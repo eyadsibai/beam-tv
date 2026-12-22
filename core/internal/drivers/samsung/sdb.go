@@ -14,8 +14,8 @@ import (
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
-	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/discover"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/textfmt"
 )
 
 const sdbPort = "26101"
@@ -118,6 +118,6 @@ func parseSDBApps(raw string) ([]device.App, error) {
 	if count != rows {
 		return nil, errors.New("sdb app count doesn't match its rows")
 	}
-	sort.SliceStable(list, func(i, j int) bool { return py.Lower(list[i].Name) < py.Lower(list[j].Name) })
+	sort.SliceStable(list, func(i, j int) bool { return textfmt.Lower(list[i].Name) < textfmt.Lower(list[j].Name) })
 	return list, nil
 }
