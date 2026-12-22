@@ -97,7 +97,7 @@ type parsedControl struct {
 	volume, dropAfter                        int
 	duration, speed                          float64
 	appID, playingURL, playingState, foreign string
-	refuseMedia                              string
+	refuseMedia, foreignControlReply         string
 	playing, refuse                          bool
 }
 
@@ -152,6 +152,13 @@ func (s *Sim) parseControlLocked(p *py.Object) (parsedControl, error) {
 			return update, errors.New("refuse_media is a reason string")
 		}
 		update.refuseMedia = reason
+	}
+	if p.Has("foreign_control_reply") {
+		command, ok := p.Get("foreign_control_reply").(string)
+		if !ok || (command != "" && command != "PAUSE" && command != "STOP") {
+			return update, errors.New("foreign_control_reply is PAUSE, STOP or empty")
+		}
+		update.foreignControlReply = command
 	}
 	if v := p.Get("playing"); py.Truthy(v) {
 		playing := py.AsObject(v)
@@ -261,6 +268,9 @@ func (s *Sim) applyLocked(p *py.Object) error {
 	}
 	if p.Has("refuse_media") {
 		s.refuseMedia = update.refuseMedia
+	}
+	if p.Has("foreign_control_reply") {
+		s.foreignControlReply = update.foreignControlReply
 	}
 	s.refuse = update.refuse
 	if p.Has("refuse") && s.refuse {

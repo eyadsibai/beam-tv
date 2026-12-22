@@ -404,6 +404,15 @@ func (s *Sim) mediaCommandLocked(c *connection, kind string, rid any, p *py.Obje
 		refuse("INVALID_MEDIA_SESSION_ID")
 		return true
 	}
+	if s.foreignControlReply == kind {
+		s.foreignControlReply = ""
+		// Another sender's numbered broadcast arrives first. The original
+		// pinned command is refused because the receiver has changed media.
+		s.foreignLocked(false)
+		s.sendToLocked(c, s.app.transport, "*", castv2.NSMedia, s.mediaLocked(rid))
+		refuse("INVALID_MEDIA_SESSION_ID")
+		return true
+	}
 	if s.refuseMedia != "" {
 		refuse(s.refuseMedia)
 		return true

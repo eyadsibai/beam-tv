@@ -3,9 +3,11 @@
 package beam
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -13,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/eyadsibai/beam-tv/core/internal/caster"
 	"github.com/eyadsibai/beam-tv/core/internal/contract"
 	"github.com/eyadsibai/beam-tv/core/internal/drivers/chromecast"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/castv2"
@@ -449,6 +452,58 @@ func TestScreenCheckOwnedCastLoadTimeoutDoesNotStopUnconfirmedMedia(t *testing.T
 			if after.Media.State != "PLAYING" || after.count("STOP") != 0 {
 				t.Fatal("unanswered LOAD triggered a STOP")
 			}
+		})
+	}
+}
+
+func TestScreenCheckCastForeignControlReplyDoesNotRestoreForeground(t *testing.T) {
+	for _, collision := range []bool{true, false} {
+		t.Run(fmt.Sprintf("foreign=%t", collision), func(t *testing.T) {
+			h := contract.New(t)
+			device := contract.NewSim(t, func() (contract.Simulator, error) {
+				return castsim.Start(castsim.Options{Host: contract.Loopback(t, castsim.CastPort, castsim.HTTPSPort, castsim.HTTPPort)})
+			})
+			h.ConfigTOML("[cast]\ndlna_port = 0\n")
+			h.Stub("ffmpeg", `for path do :; done; printf 'simulated pattern' > "$path"`)
+			// Run the production foreground check in-process so the restoration
+			// callback is observable, using only this test's settings and tools.
+			for key, value := range map[string]string{"HOME": h.Dir, "PATH": h.Path("bin"), "TMPDIR": h.Path("tmp"), "XDG_CONFIG_HOME": h.Path("config"), "XDG_STATE_HOME": h.Path("state"), "XDG_CACHE_HOME": h.Path("cache"), "XDG_RUNTIME_DIR": h.Path("run"), "BEAM_NO_DISCOVERY": "1", "DLNA_PORT": "0", "NO_PROXY": device.Host(), "no_proxy": device.Host()} {
+				t.Setenv(key, value)
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			defer cancel()
+			in, write := io.Pipe()
+			defer in.Close()
+			defer write.Close()
+			var output bytes.Buffer
+			restored := false
+			done := make(chan error, 1)
+			go func() {
+				done <- caster.ScreenCheck(ctx, device.Host(), true, false, in, &output, func(context.Context) caster.ScreenForeground {
+					return caster.ScreenForeground{Current: func(context.Context) (string, error) { return "cast-foreground", nil }, Restore: func(context.Context) error { restored = true; return nil }}
+				})
+			}()
+			h.Within(10*time.Second, "screen pattern paused", func() bool { var state castOwnershipState; device.State(&state); return state.Media.State == "PAUSED" })
+			if collision {
+				device.Set(map[string]any{"foreign_control_reply": "STOP"})
+			}
+			_, err := write.Write([]byte("stop\n"))
+			must(t, err)
+			write.Close()
+			must(t, <-done)
+			var after castOwnershipState
+			device.State(&after)
+			if collision {
+				if restored {
+					t.Fatal("foreign broadcast caused restoration over another sender's video")
+				}
+				if after.Media.State != "PLAYING" || !strings.Contains(output.String(), "Another video or app replaced the pattern") {
+					t.Fatalf("foreign session was not preserved: %s, %s", after.Media.State, output.String())
+				}
+			} else if !restored || after.Media.State != "" || after.count("STOP") != 1 {
+				t.Fatal("a confirmed owned stop did not restore the foreground")
+			}
+			noScreenResidue(t, h)
 		})
 	}
 }

@@ -62,23 +62,39 @@ func mediaIdentity(p Payload) (int, string, bool) {
 		return 0, "", false
 	}
 	st := asPayload(rows[0])
-	n, ok := st["mediaSessionId"].(json.Number)
+	id, ok := mediaSessionID(st)
 	if !ok {
 		return 0, "", false
 	}
+	content := ""
+	for _, media := range mediaRecords(st) {
+		if raw := media["contentId"]; raw != nil {
+			text, ok := raw.(string)
+			if !ok || (content != "" && text != "" && text != content) {
+				return 0, "", false
+			}
+			if text != "" {
+				content = text
+			}
+		}
+	}
+	return id, content, content != ""
+}
+
+func mediaSessionID(st Payload) (int, bool) {
+	n, ok := st["mediaSessionId"].(json.Number)
+	if !ok {
+		return 0, false
+	}
 	id, err := strconv.ParseInt(n.String(), 10, 32)
-	if err != nil || id < 0 {
-		return 0, "", false
-	}
-	media := obj(st, "media")
-	if len(media) == 0 {
-		media = obj(obj(st, "extendedStatus"), "media")
-	}
-	content := str(media, "contentId")
-	if content == "" {
-		return 0, "", false
-	}
-	return int(id), content, true
+	return int(id), err == nil && id >= 0
+}
+
+// ExtendedStatus can describe a transition alongside the ordinary media.
+// Consider both records when validating ownership; conflicting content is
+// not proof of the selected load.
+func mediaRecords(st Payload) [2]Payload {
+	return [2]Payload{obj(st, "media"), obj(obj(st, "extendedStatus"), "media")}
 }
 
 // checkAppLocked compares the three parts of the app instance atomically.
@@ -103,17 +119,23 @@ func (o *OwnedMedia) checkApp() error {
 // and media snapshot together. The ordinary cached status intentionally keeps
 // old fields after an empty list; that is insufficient proof for ownership.
 func (o *OwnedMedia) Check(ctx context.Context) error {
+	_, err := o.status(ctx)
+	return err
+}
+
+// status asks the app directly and returns only a confirmed owned snapshot.
+func (o *OwnedMedia) status(ctx context.Context) (Payload, error) {
 	if err := o.checkApp(); err != nil {
-		return err
+		return nil, err
 	}
 	answer, err := o.request(ctx, Payload{"type": "GET_STATUS"})
 	if err != nil {
-		return ErrOwnedMediaUnconfirmed
+		return nil, ErrOwnedMediaUnconfirmed
 	}
 	o.conn.mu.Lock()
 	defer o.conn.mu.Unlock()
 	if err := o.checkAppLocked(); err != nil {
-		return err
+		return nil, err
 	}
 	ms := o.conn.media[o.transport]
 	// An explicit empty status from the same app means it has no media.
@@ -121,24 +143,25 @@ func (o *OwnedMedia) Check(ctx context.Context) error {
 	// overlook a replacement notification processed after the empty reply.
 	if rows, ok := answer["status"].([]any); Type(answer) == "MEDIA_STATUS" && ok && len(rows) == 0 {
 		if ms != nil && (ms.HasSession && ms.SessionID != o.mediaSession || ms.ContentID != "" && ms.ContentID != o.content) {
-			return ErrOwnedMediaReplaced
+			return nil, ErrOwnedMediaReplaced
 		}
-		return ErrOwnedMediaFinished
+		return nil, ErrOwnedMediaFinished
 	}
 	id, content, ok := mediaIdentity(answer)
 	if !ok {
-		return ErrOwnedMediaUnconfirmed
+		return nil, ErrOwnedMediaUnconfirmed
 	}
 	if id != o.mediaSession || content != o.content {
-		return ErrOwnedMediaReplaced
+		return nil, ErrOwnedMediaReplaced
 	}
 	if ms == nil || !ms.HasSession || ms.ContentID == "" {
-		return ErrOwnedMediaUnconfirmed
+		return nil, ErrOwnedMediaUnconfirmed
 	}
 	if ms.SessionID != o.mediaSession || ms.ContentID != o.content {
-		return ErrOwnedMediaReplaced
+		return nil, ErrOwnedMediaReplaced
 	}
-	return nil
+	rows, _ := answer["status"].([]any) // mediaIdentity proved one row
+	return asPayload(rows[0]), nil
 }
 
 // Control addresses the bound media session. Even if the receiver changes after
@@ -154,7 +177,7 @@ func (o *OwnedMedia) Control(ctx context.Context, command string) error {
 	if err := o.Check(ctx); err != nil {
 		return err
 	}
-	_, err := o.send(ctx, command)
+	answer, err := o.send(ctx, command)
 	if err != nil {
 		if checkErr := o.Check(ctx); checkErr != nil {
 			return checkErr
@@ -163,8 +186,69 @@ func (o *OwnedMedia) Control(ctx context.Context, command string) error {
 		if errors.As(err, &refused) && refused.Reason == "INVALID_MEDIA_SESSION_ID" {
 			return ErrOwnedMediaReplaced
 		}
+		return err
 	}
-	return err
+	if err := o.checkControlReply(answer); err != nil {
+		return err
+	}
+	// Broadcast request IDs are local to each sender. Even an empty or
+	// partial reply might belong to another command. A new directed status
+	// must confirm the outcome before reporting success or restoring an app.
+	status, err := o.status(ctx)
+	if command == "STOP" && errors.Is(err, ErrOwnedMediaFinished) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	state := str(status, "playerState")
+	if command == "PAUSE" && state == "PAUSED" {
+		return nil
+	}
+	if state == "IDLE" {
+		if command == "STOP" && str(status, "idleReason") == "CANCELLED" {
+			return nil
+		}
+		return ErrOwnedMediaFinished
+	}
+	return ErrOwnedMediaUnconfirmed
+}
+
+// checkControlReply refuses any known foreign identity in a numbered media
+// response. Partial and empty statuses still require directed confirmation.
+func (o *OwnedMedia) checkControlReply(answer Payload) error {
+	rows, ok := answer["status"].([]any)
+	if Type(answer) != "MEDIA_STATUS" || !ok || len(rows) > 1 {
+		return ErrOwnedMediaUnconfirmed
+	}
+	if len(rows) == 0 {
+		return nil
+	}
+	st := asPayload(rows[0])
+	if st == nil {
+		return ErrOwnedMediaUnconfirmed
+	}
+	if st["mediaSessionId"] != nil {
+		id, ok := mediaSessionID(st)
+		if !ok {
+			return ErrOwnedMediaUnconfirmed
+		}
+		if id != o.mediaSession {
+			return ErrOwnedMediaReplaced
+		}
+	}
+	for _, media := range mediaRecords(st) {
+		if raw := media["contentId"]; raw != nil {
+			content, ok := raw.(string)
+			if !ok {
+				return ErrOwnedMediaUnconfirmed
+			}
+			if content != "" && content != o.content {
+				return ErrOwnedMediaReplaced
+			}
+		}
+	}
+	return nil
 }
 
 // send does not call MediaCommand or sessionRequest: each selects IDs from

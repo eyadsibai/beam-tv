@@ -102,6 +102,7 @@ func TestOwnedMediaIdentityRequiresCompleteReply(t *testing.T) {
 		`{"type":"MEDIA_STATUS","status":[{"media":{"contentId":"pattern"}}]}`,
 		`{"type":"MEDIA_STATUS","status":[{"mediaSessionId":"7","media":{"contentId":"pattern"}}]}`,
 		`{"type":"MEDIA_STATUS","status":[{"mediaSessionId":7.5,"media":{"contentId":"pattern"}}]}`,
+		`{"type":"MEDIA_STATUS","status":[{"mediaSessionId":7,"media":{"contentId":"pattern"},"extendedStatus":{"media":{"contentId":"foreign"}}}]}`,
 		`{"type":"MEDIA_STATUS","status":[{"mediaSessionId":7,"media":{"contentId":"pattern"}},{"mediaSessionId":8,"media":{"contentId":"else"}}]}`,
 	} {
 		if _, _, ok := mediaIdentity(parsePayload(body)); ok {
@@ -164,15 +165,36 @@ func TestOwnedMediaRejectsMisassociatedStatus(t *testing.T) {
 }
 
 func TestOwnedMediaAcceptsNumberedBroadcastControlReply(t *testing.T) {
-	for _, command := range []string{"PAUSE", "STOP"} {
-		t.Run(command, func(t *testing.T) {
+	const playing = `[{"mediaSessionId":7,"media":{"contentId":"pattern"},"playerState":"PLAYING"}]`
+	const paused = `[{"mediaSessionId":7,"media":{"contentId":"pattern"},"playerState":"PAUSED"}]`
+	const foreign = `[{"mediaSessionId":8,"media":{"contentId":"foreign"},"playerState":"PLAYING"}]`
+	const stopped = `[{"mediaSessionId":7,"media":{"contentId":"pattern"},"playerState":"IDLE","idleReason":"CANCELLED"}]`
+	const finished = `[{"mediaSessionId":7,"media":{"contentId":"pattern"},"playerState":"IDLE","idleReason":"FINISHED"}]`
+	for _, row := range []struct {
+		name, command, reply, observed string
+		want                           error
+		misaddressed                   bool
+	}{
+		{"confirmed pause", "PAUSE", paused, paused, nil, false},
+		{"confirmed stop", "STOP", "[]", "[]", nil, false},
+		{"confirmed idle stop", "STOP", stopped, stopped, nil, false},
+		{"finished while stopping", "STOP", stopped, finished, ErrOwnedMediaFinished, false},
+		{"finished while pausing", "PAUSE", paused, "[]", ErrOwnedMediaFinished, false},
+		{"partial pause", "PAUSE", `[{"mediaSessionId":7,"playerState":"PAUSED"}]`, paused, nil, false},
+		{"pause still playing", "PAUSE", paused, playing, ErrOwnedMediaUnconfirmed, false},
+		{"stop still playing", "STOP", "[]", playing, ErrOwnedMediaUnconfirmed, false},
+		{"pause foreign outcome", "PAUSE", paused, foreign, ErrOwnedMediaReplaced, false},
+		{"stop foreign outcome", "STOP", "[]", foreign, ErrOwnedMediaReplaced, false},
+		{"stop no strict confirmation", "STOP", "[]", "[]", ErrOwnedMediaUnconfirmed, true},
+	} {
+		t.Run(row.name, func(t *testing.T) {
 			c, theirs := piped(t)
 			c.handle(Message{Source: Platform, Dest: Sender, Namespace: NSReceiver, Payload: fmt.Sprintf(`{"type":"RECEIVER_STATUS","status":{"applications":[{"appId":%q,"sessionId":"s","transportId":"app"}]}}`, MediaReceiver)})
 			owner := &OwnedMedia{conn: c, app: MediaReceiver, transport: "app", appSession: "s", content: "pattern", mediaSession: 7}
-			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 			defer cancel()
 			done := make(chan error, 1)
-			go func() { done <- owner.Control(ctx, command) }()
+			go func() { done <- owner.Control(ctx, row.command) }()
 			if _, kind := next(t, theirs); kind != "CONNECT" {
 				t.Fatalf("expected CONNECT, got %s", kind)
 			}
@@ -180,19 +202,44 @@ func TestOwnedMediaAcceptsNumberedBroadcastControlReply(t *testing.T) {
 			if kind != "GET_STATUS" {
 				t.Fatalf("expected GET_STATUS, got %s", kind)
 			}
-			const status = `[{"mediaSessionId":7,"media":{"contentId":"pattern"}}]`
-			c.handle(Message{Source: "app", Dest: Sender, Namespace: NSMedia, Payload: fmt.Sprintf(`{"type":"MEDIA_STATUS","requestId":%d,"status":%s}`, requestID(parsePayload(m.Payload)), status)})
+			c.handle(Message{Source: "app", Dest: Sender, Namespace: NSMedia, Payload: fmt.Sprintf(`{"type":"MEDIA_STATUS","requestId":%d,"status":%s}`, requestID(parsePayload(m.Payload)), playing)})
 			m, kind = next(t, theirs)
-			if kind != command {
-				t.Fatalf("expected %s, got %s", command, kind)
+			if kind != row.command {
+				t.Fatalf("expected %s, got %s", row.command, kind)
 			}
-			reply := status
-			if command == "STOP" {
-				reply = "[]"
+			c.handle(Message{Source: "app", Dest: "*", Namespace: NSMedia, Payload: fmt.Sprintf(`{"type":"MEDIA_STATUS","requestId":%d,"status":%s}`, requestID(parsePayload(m.Payload)), row.reply)})
+			// A numbered command reply may belong to a concurrent sender. Do
+			// not complete a control until a separately addressed GET_STATUS
+			// confirms its result, particularly before restoring foreground.
+			type replyFrame struct {
+				message Message
+				err     error
 			}
-			c.handle(Message{Source: "app", Dest: "*", Namespace: NSMedia, Payload: fmt.Sprintf(`{"type":"MEDIA_STATUS","requestId":%d,"status":%s}`, requestID(parsePayload(m.Payload)), reply)})
-			if err := <-done; err != nil {
-				t.Fatalf("numbered broadcast %s response rejected: %v", command, err)
+			received := make(chan replyFrame, 1)
+			go func() {
+				theirs.SetReadDeadline(time.Now().Add(3 * time.Second))
+				m, err := ReadFrame(theirs)
+				received <- replyFrame{m, err}
+			}()
+			select {
+			case err := <-done:
+				t.Fatalf("control completed before strict outcome confirmation: %v", err)
+			case seen := <-received:
+				if seen.err != nil {
+					t.Fatal(seen.err)
+				}
+				p := parsePayload(seen.message.Payload)
+				if Type(p) != "GET_STATUS" {
+					t.Fatalf("expected outcome GET_STATUS, got %s", Type(p))
+				}
+				destination := Sender
+				if row.misaddressed {
+					destination = "*"
+				}
+				c.handle(Message{Source: "app", Dest: destination, Namespace: NSMedia, Payload: fmt.Sprintf(`{"type":"MEDIA_STATUS","requestId":%d,"status":%s}`, requestID(p), row.observed)})
+			}
+			if err := <-done; !errors.Is(err, row.want) {
+				t.Fatalf("confirmed %s: got %v, want %v", row.command, err, row.want)
 			}
 		})
 	}
@@ -242,5 +289,63 @@ func TestOwnedMediaEmptyStatusDoesNotHideForeignContentWithoutSessionID(t *testi
 	c.handle(Message{Source: "app", Dest: Sender, Namespace: NSMedia, Payload: fmt.Sprintf(`{"type":"MEDIA_STATUS","requestId":%d,"status":[]}`, requestID(parsePayload(m.Payload)))})
 	if err := <-done; !errors.Is(err, ErrOwnedMediaReplaced) {
 		t.Fatalf("empty response hid foreign content: %v", err)
+	}
+}
+
+// Another sender's broadcast can reuse our numeric request ID. A successful
+// ownership check authorizes only the pinned command, not a foreign result.
+func TestOwnedControlRejectsForeignBroadcastResult(t *testing.T) {
+	for _, command := range []string{"PAUSE", "STOP"} {
+		for _, row := range []struct{ name, status string }{
+			{"foreign media", `[{"mediaSessionId":8,"media":{"contentId":"foreign"},"playerState":"PLAYING"}]`},
+			{"foreign ID only", `[{"mediaSessionId":8,"playerState":"IDLE"}]`},
+			{"foreign content only", `[{"media":{"contentId":"foreign"},"playerState":"PAUSED"}]`},
+			{"same session different content", `[{"mediaSessionId":7,"media":{"contentId":"foreign"},"playerState":"PAUSED"}]`},
+			{"foreign extended content", `[{"mediaSessionId":7,"media":{"contentId":"pattern"},"extendedStatus":{"media":{"contentId":"foreign"}}}]`},
+		} {
+			t.Run(command+"/"+row.name, func(t *testing.T) {
+				c, theirs := piped(t)
+				c.handle(Message{Source: Platform, Dest: Sender, Namespace: NSReceiver, Payload: fmt.Sprintf(`{"type":"RECEIVER_STATUS","status":{"applications":[{"appId":%q,"sessionId":"s","transportId":"app"}]}}`, MediaReceiver)})
+				owner := &OwnedMedia{conn: c, app: MediaReceiver, appSession: "s", transport: "app", content: "pattern", mediaSession: 7}
+				ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+				defer cancel()
+				done := make(chan error, 1)
+				go func() { done <- owner.Control(ctx, command) }()
+				if _, kind := next(t, theirs); kind != "CONNECT" {
+					t.Fatalf("expected CONNECT, got %s", kind)
+				}
+				m, kind := next(t, theirs)
+				if kind != "GET_STATUS" {
+					t.Fatalf("expected GET_STATUS, got %s", kind)
+				}
+				c.handle(Message{Source: "app", Dest: Sender, Namespace: NSMedia, Payload: fmt.Sprintf(`{"type":"MEDIA_STATUS","requestId":%d,"status":[{"mediaSessionId":7,"media":{"contentId":"pattern"},"playerState":"PLAYING"}]}`, requestID(parsePayload(m.Payload)))})
+				m, kind = next(t, theirs)
+				if kind != command {
+					t.Fatalf("expected %s, got %s", command, kind)
+				}
+				c.handle(Message{Source: "app", Dest: "*", Namespace: NSMedia, Payload: fmt.Sprintf(`{"type":"MEDIA_STATUS","requestId":%d,"status":%s}`, requestID(parsePayload(m.Payload)), row.status)})
+				// A known foreign reply should be refused immediately. Observe
+				// any subsequent request too, so a planted missing check fails
+				// at the wire event without blocking the simulated connection.
+				unexpected := make(chan Message, 1)
+				go func() {
+					m, err := ReadFrame(theirs)
+					if err == nil {
+						unexpected <- m
+					}
+				}()
+				select {
+				case err := <-done:
+					if !errors.Is(err, ErrOwnedMediaReplaced) {
+						t.Fatalf("foreign broadcast confirmed %s: %v", command, err)
+					}
+				case m := <-unexpected:
+					p := parsePayload(m.Payload)
+					t.Errorf("sent %s after an explicitly foreign control reply", Type(p))
+					c.handle(Message{Source: "app", Dest: Sender, Namespace: NSMedia, Payload: fmt.Sprintf(`{"type":"MEDIA_STATUS","requestId":%d,"status":%s}`, requestID(p), row.status)})
+					<-done
+				}
+			})
+		}
 	}
 }
