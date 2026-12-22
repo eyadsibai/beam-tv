@@ -1,9 +1,14 @@
-package py
+// Package weburl splits, joins and quotes links by fixed rules (CPython's urllib.parse,
+// which Beam's first versions used), so a link is read, and an error about one is said,
+// the same way everywhere.
+package weburl
 
 import (
 	"errors"
 	"net/netip"
 	"strings"
+
+	"github.com/eyadsibai/beam-tv/core/internal/shared/text"
 )
 
 // URL is what urllib.parse.urlsplit returns; nil-able parts are pointers in Python
@@ -89,7 +94,7 @@ func checkBracketedNetloc(netloc string) error {
 	}
 	addr, err := netip.ParseAddr(host)
 	if err != nil {
-		return errors.New(Repr(host) + " does not appear to be an IPv4 or IPv6 address")
+		return errors.New(text.Repr(host) + " does not appear to be an IPv4 or IPv6 address")
 	}
 	if addr.Is4() {
 		return errors.New("An IPv4 address cannot be in brackets")
@@ -111,9 +116,9 @@ func (u URL) Hostname() string {
 	}
 	h, zone, ok := strings.Cut(host, "%")
 	if ok {
-		return Lower(h) + "%" + zone
+		return text.Lower(h) + "%" + zone
 	}
-	return Lower(h)
+	return text.Lower(h)
 }
 
 var usesRelative = set("", "ftp", "http", "gopher", "nntp", "imap", "wais", "file", "https", "shttp", "mms",
@@ -276,7 +281,7 @@ func Unquote(s string) string {
 			out = append(out, s[i])
 		}
 	}
-	return DecodeReplace(out)
+	return text.DecodeReplace(out)
 }
 
 func unhex(c byte) int {

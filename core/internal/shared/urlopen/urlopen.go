@@ -44,23 +44,6 @@ func (e URLError) Error() string { return "<urlopen error " + e.Reason + ">" }
 // which urlopen lets through as it is.
 var ErrClosed = errors.New("Remote end closed connection without response")
 
-// deadlineConn sets a deadline before each read and write: a timeout as Python's socket
-// timeout is, per operation, not for the whole request.
-type deadlineConn struct {
-	net.Conn
-	timeout time.Duration
-}
-
-func (c deadlineConn) Read(b []byte) (int, error) {
-	c.Conn.SetReadDeadline(time.Now().Add(c.timeout))
-	return c.Conn.Read(b)
-}
-
-func (c deadlineConn) Write(b []byte) (int, error) {
-	c.Conn.SetWriteDeadline(time.Now().Add(c.timeout))
-	return c.Conn.Write(b)
-}
-
 // Client is an HTTP client whose timeout is per operation, as a Python socket's is. It
 // takes the proxy from the environment, as urllib does, and follows the redirects urllib
 // does, except that nothing a request carries goes to another origin (redirect).
@@ -77,7 +60,7 @@ func ClientBy(dialer netdial.Dialer) *http.Client {
 				if err != nil {
 					return nil, err
 				}
-				return deadlineConn{c, timeout}, nil
+				return netdial.WithIOTimeout(c, timeout), nil
 			})
 		},
 		TLSHandshakeTimeout: timeout,

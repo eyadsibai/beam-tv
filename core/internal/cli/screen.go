@@ -20,6 +20,7 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/shared/image"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/installhint"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/netdial"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/proc"
 )
 
 // What goes to the TV's screen and comes back from it: beam open, type, gridtype, shot
@@ -539,7 +540,7 @@ func (o *peekViewerExit) failure() error {
 func watchPeekViewer(viewer *exec.Cmd, stopStarting func()) *peekViewerExit {
 	observation := &peekViewerExit{done: make(chan struct{})}
 	go func() {
-		observation.err = waitPeekViewerExit(viewer.Process.Pid)
+		observation.err = proc.WaitExit(viewer.Process.Pid, "viewer")
 		close(observation.done)
 		stopStarting()
 	}()

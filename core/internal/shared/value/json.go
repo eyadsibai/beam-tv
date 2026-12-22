@@ -1,4 +1,4 @@
-package py
+package value
 
 import (
 	"fmt"
@@ -38,7 +38,7 @@ func DumpsObjects(rows [][]Item) string {
 			case string:
 				b.WriteString(DumpsString(v))
 			default:
-				panic(fmt.Sprintf("py.DumpsObjects: %T", v))
+				panic(fmt.Sprintf("value.DumpsObjects: %T", v))
 			}
 		}
 		b.WriteByte('}')

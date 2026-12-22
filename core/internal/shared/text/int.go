@@ -1,4 +1,4 @@
-package py
+package text
 
 import (
 	"math/big"
