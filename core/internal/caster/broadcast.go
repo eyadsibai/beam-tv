@@ -346,7 +346,7 @@ func (g *broadcast) savePosition() {
 		g.mu.Unlock()
 		return
 	}
-	at, length := lead.at, g.length
+	at, length := lead.sure(), g.length
 	if lead.jump || lead.jumping {
 		at = g.from
 	}
@@ -536,9 +536,11 @@ type member struct {
 	mode           string // direct, stream, app (a Cast device's YouTube app) or tvapp (a TV's own)
 	at, length     float64
 	offset         float64   // where in the video its conversion starts
+	ahead          float64   // how much of at is only what status counted to, as it was paused: sure is without it (#645)
 	seen           time.Time // when it was at `at`
 	stand          time.Time // when an LG's PLAYING after the load was believed, its clock at 0:00 since (standsFor); from a resume, as if then
 	held           bool      // paused in such a stand: a TV clock behind at isn't where it is
+	goesOn         time.Time // after a seek it took as it played, or a resume: when it counts on from, through graceSeek (#645)
 	flow           flowClock // zero when position comes from the TV clock
 	model          string
 	ips            []string
@@ -570,8 +572,17 @@ func (m *member) now() (state, message string) {
 	return m.state, m.message
 }
 
-// where is its position at this moment. The lock is held.
-func (m *member) where() float64 {
+// sure is where the TV last said it was, or was taken to, without what status has counted on to
+// since: that's to show. What's kept to resume from, whether the video is over and where other TVs
+// are taken go by this. The lock is held.
+func (m *member) sure() float64 { return m.at - m.ahead }
+
+// where is its position at this moment, for others to be taken to: from sure, on by the time since,
+// however long the TV doesn't say where it is. The lock is held.
+func (m *member) where() float64 { return m.ranOn(m.sure()) }
+
+// ranOn is where it is now if it was at `at` when seen. The lock is held.
+func (m *member) ranOn(at float64) float64 {
 	now := m.g.now()
 	played := max(0, now.Sub(m.seen))
 	if !m.flow.until.IsZero() {
@@ -580,21 +591,24 @@ func (m *member) where() float64 {
 	if !m.stand.IsZero() { // up to standsFor from the stand's start, a resume's too
 		played = min(played, max(0, standsFor-m.seen.Sub(m.stand)))
 	}
-	return m.advanced(played)
+	return m.advanced(at, played)
 }
 
-// shown is where clients are told it is: where the TV last said, or while an LG's clock stands at
-// 0:00 after the load, as it plays, where it is since its PLAYING was believed (#636). The lock
-// is held.
+// shown is where clients are told it is: where the TV last said; or while an LG's clock stands at
+// 0:00 after the load, as it plays, where it is since its PLAYING was believed (#636); or through
+// graceSeek after a seek it took as it played or a resume, where it is since, up to seekRunsFor
+// (#645). The lock is held.
 func (m *member) shown() float64 {
-	if !m.stand.IsZero() {
-		return m.where()
+	switch {
+	case !m.stand.IsZero():
+		return m.ranOn(m.at)
+	case !m.goesOn.IsZero():
+		return m.advanced(m.at, min(max(0, m.g.now().Sub(m.goesOn)), seekRunsFor))
 	}
 	return m.at
 }
 
-func (m *member) advanced(played time.Duration) float64 {
-	at := m.at
+func (m *member) advanced(at float64, played time.Duration) float64 {
 	if m.state == "playing" {
 		at += played.Seconds()
 	}
@@ -647,7 +661,9 @@ func (m *member) do(change func()) {
 func (m *member) set(state, message string) { m.do(func() { m.state, m.message = state, message }) }
 func (m *member) note(message string)       { m.do(func() { m.message = message }) }
 func (m *member) moved(at float64) {
-	m.do(func() { m.at, m.seen, m.stand, m.held = at, m.g.now(), time.Time{}, false })
+	m.do(func() {
+		m.at, m.ahead, m.seen, m.stand, m.held, m.goesOn = at, 0, m.g.now(), time.Time{}, false, time.Time{}
+	})
 }
 
 // fail ends it here with an error: the status has why. The log has the TV and what kind of
@@ -838,7 +854,7 @@ func (m *member) starting() {
 	m.idles, m.unknowns = 0, 0
 	m.deadline, m.graceEnd, m.clock, m.stuck = m.g.now().Add(startWait), m.g.now().Add(graceLoad), clockWatch{}, false
 	m.do(func() {
-		m.flow, m.stand, m.held = flowClock{}, time.Time{}, false
+		m.flow, m.stand, m.held, m.goesOn = flowClock{}, time.Time{}, false, time.Time{}
 		m.state, m.message = "starting", "Starting on the TV…"
 	})
 }
@@ -864,7 +880,7 @@ func (m *member) load(joining bool) error {
 				m.own = sent
 			}
 		}
-		m.handed, m.at, m.seen, m.length = true, at, g.now(), v.length
+		m.handed, m.at, m.ahead, m.seen, m.length = true, at, 0, g.now(), v.length
 		m.mode, m.offset, m.pending = "direct", 0, at
 		h = handed{title: g.title, seekable: true, until: g.ctx}
 		if v.convert != nil {
@@ -930,6 +946,8 @@ func (m *member) catchUp() error {
 	default:
 		if m.tv.screen.seek(to) {
 			m.moved(to)
+			// it plays on from there, though for graceSeek what the TV says isn't believed (#645)
+			m.do(func() { m.goesOn = g.now().Add(seekLag(m.lg())) })
 		}
 		m.graceEnd = g.now().Add(graceSeek)
 		m.clock.sameSince = time.Time{}
@@ -941,8 +959,11 @@ func (m *member) catchUp() error {
 			m.graceEnd = g.now().Add(graceSeek)
 			m.clock.sameSince = time.Time{}
 			m.do(func() {
-				standing := !m.stand.IsZero()
-				m.at, m.seen, m.stand, m.held = m.where(), g.now(), time.Time{}, standing
+				standing, sure, at := !m.stand.IsZero(), m.where(), m.shown()
+				if !standing && m.goesOn.IsZero() {
+					at = sure
+				}
+				m.at, m.ahead, m.seen, m.stand, m.held, m.goesOn = at, at-sure, g.now(), time.Time{}, standing, time.Time{}
 			})
 			m.set("paused", "")
 		} else if !paused && m.state == "paused" {
@@ -954,6 +975,8 @@ func (m *member) catchUp() error {
 				if m.held { // it goes on from where it was said to be, while the LG's clock stands:
 					// as if the stand had begun so long before, so it ends standsFor after that
 					m.stand, m.held = now.Add(-time.Duration((m.at-m.offset)*float64(time.Second))), false
+				} else if !m.stuck { // it plays on from there at once, though for graceSeek what the TV says isn't believed (#645)
+					m.goesOn = now
 				}
 				if m.stuck {
 					m.flow.resumeUntil = now.Add(flowGap)
@@ -1055,7 +1078,7 @@ func (m *member) look() {
 		fetched := m.fetched()
 		m.do(func() {
 			now := g.now()
-			m.at = m.advanced(m.flow.observe(fetched, m.seen, now))
+			m.at = m.advanced(m.at, m.flow.observe(fetched, m.seen, now))
 			m.seen = now
 		})
 	}
@@ -1091,7 +1114,11 @@ func (m *member) look() {
 			m.stuck = true
 		}
 		m.do(func() {
-			if !standing {
+			if !standing && !m.stand.IsZero() {
+				if l.state == "PAUSED_PLAYBACK" && m.state == "playing" { // from its own remote: where it was said to be (#645)
+					at := m.shown()
+					m.at, m.ahead, m.seen, m.held = at, m.ahead+at-m.at, now, true
+				}
 				m.stand = time.Time{}
 			}
 			if m.held && known && m.offset+at >= m.at-1 {
@@ -1106,22 +1133,24 @@ func (m *member) look() {
 				m.state = "paused"
 			}
 			if stalled {
-				m.at, m.seen = m.offset+at+estimate.Seconds(), now
+				m.at, m.ahead, m.seen, m.goesOn = m.offset+at+estimate.Seconds(), 0, now, time.Time{}
 				if m.length > 0 {
 					m.at = min(m.at, m.length)
 				}
 				m.flow = flowClock{until: fetched.Last.Add(flowGap)}
 			} else if known && !m.stuck && !standing && !m.held { // (paused in a stand, a TV clock still at 0:00 isn't where it is)
-				m.at, m.seen = m.offset+at, now
+				m.at, m.ahead, m.seen, m.goesOn = m.offset+at, 0, now, time.Time{} // what it says goes again (#645)
 				m.flow = flowClock{}
+			} else if known && m.held && m.ahead > 0 { // status stands there still; the TV has said where it is
+				m.ahead = m.at - (m.offset + at)
 			}
 			if length > 0 && m.mode != "stream" {
 				m.length = length
 			}
 		})
 	case l.state == "STOPPED" || l.state == "NO_MEDIA_PRESENT":
-		if !m.stand.IsZero() {
-			m.do(func() { m.stand = time.Time{} }) // it goes by the TV's clock again (#636)
+		if !m.stand.IsZero() || !m.goesOn.IsZero() {
+			m.do(func() { m.stand, m.goesOn = time.Time{}, time.Time{} }) // it goes by the TV's clock again (#636, #645)
 		}
 		if !settled {
 			return
@@ -1172,7 +1201,7 @@ func (m *member) over(l looked) {
 	}
 	m.g.mu.Lock()
 	sent := m.g.formats[m.cast()].sent
-	nearEnd := m.length > 0 && m.at >= m.length-30 && m.positionTrusted(m.g.now())
+	nearEnd := m.length > 0 && m.sure() >= m.length-30 && m.positionTrusted(m.g.now())
 	m.g.mu.Unlock()
 	all := m.own != nil && m.own.Done()
 	if m.mode == "stream" && m.own == nil {
