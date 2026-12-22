@@ -264,10 +264,10 @@ func TestNetwork_BesideAMediaServerAndABrowser(t *testing.T) {
 func TestNetwork_TwoSearchesAtOnce(t *testing.T) {
 	h := newHome(t)
 	b := h.beside("before", nil, 2, answerLate, h.on())
-	if !slices.EqualFunc(b.found, [][]found{both(), both()}, slices.Equal) {
-		t.Errorf("found %+v", b.found)
+	if len(b.found) != 2 || !((len(b.found[0]) == 0 && slices.Equal(b.found[1], both())) || (len(b.found[1]) == 0 && slices.Equal(b.found[0], both()))) {
+		t.Errorf("want one complete search and one skipped search: %+v", b.found)
 	}
-	if !b.from[8765] || len(b.from) < 2 {
+	if !b.from[8765] || len(b.from) != 1 {
 		t.Errorf("searched from %v", b.from)
 	}
 }

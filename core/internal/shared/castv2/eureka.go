@@ -28,10 +28,16 @@ const eurekaPath = "/setup/eureka_info?params=device_info,name"
 // Info is the device's own description: its name and model, as pychromecast's
 // get_device_info reads them ("Unknown Chromecast" and "Unknown model name" where it
 // leaves them out; a name that isn't text is ""). NameKnown says whether the device
-// supplied a non-empty text name, even if that name equals the default.
+// supplied a non-empty text name, even if that name equals the default. ModelKnown
+// similarly identifies a supplied model. VideoKnown records an explicit display
+// capability; UDN is the device's unauthenticated claim.
 type Info struct {
 	Name, Model string
 	NameKnown   bool
+	ModelKnown  bool
+	VideoKnown  bool
+	Video       bool
+	UDN         string
 }
 
 // DeviceInfo is the device's name and model from its eureka_info page: over HTTPS on
@@ -70,6 +76,11 @@ func parseInfo(st map[string]any) Info {
 		}
 		if v, ok := di["model_name"]; ok {
 			info.Model = text(v)
+			info.ModelKnown = info.Model != ""
+		}
+		info.UDN = text(di["ssdp_udn"])
+		if capabilities, ok := di["capabilities"].(map[string]any); ok {
+			info.Video, info.VideoKnown = capabilities["display_supported"].(bool)
 		}
 	}
 	return info
@@ -115,10 +126,15 @@ func eurekaGet(ctx context.Context, addr, hostHeader string, secure bool) (map[s
 	if _, err := io.WriteString(conn, req); err != nil {
 		return nil, err
 	}
-	resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
+	// Discovery can query any device answering a Cast probe. Bound the raw
+	// response headers before parsing, and then replenish the same reader
+	// for the separately bounded body (including bytes buffered by the parser).
+	limited := &io.LimitedReader{R: conn, N: 64 << 10}
+	resp, err := http.ReadResponse(bufio.NewReader(limited), nil)
 	if err != nil {
 		return nil, err
 	}
+	limited.N = 1 << 20
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return nil, statusError(resp.StatusCode)

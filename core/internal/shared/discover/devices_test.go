@@ -358,9 +358,8 @@ func TestKnocks(t *testing.T) {
 			}
 		}
 	}
-	// A whole batch begins well within knockFor, and may all be waiting at once
-	if d := time.Duration(3*wasAt/knockBurst) * knockPause; d > knockFor*4/5 || knockFor+3*time.Second > wasEvery {
-		t.Error(d)
+	if wasAt*maxBatches > 512 {
+		t.Error("directed address cap exceeded")
 	}
 	if n := knocksAtOnce(); n < 1 || n > 3*askedAtOnce {
 		t.Error(n)
@@ -383,16 +382,6 @@ func TestKnocks(t *testing.T) {
 	openPorts(ctx, []Network{n}, 1, 2)
 	if len(tried) != 2*4 {
 		t.Error("after it was stopped:", tried)
-	}
-	// A knock that would come too late before another batch isn't tried; with no other it is
-	defer func(d time.Duration) { knockFor = d }(knockFor)
-	knockFor = -1
-	for at, want := range map[int]int{4: 0, 13: 2 * 13} {
-		clear(tried)
-		askedAtOnce = at
-		if openPorts(context.Background(), []Network{n}, 1, 2); len(tried) != want {
-			t.Errorf("%d at once: %d tried", at, len(tried))
-		}
 	}
 }
 

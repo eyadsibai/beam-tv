@@ -3,10 +3,12 @@ package cli
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/netip"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/eyadsibai/beam-tv/core/internal/py"
@@ -129,6 +131,22 @@ func search(ctx context.Context, want string, stderr io.Writer) []discover.Devic
 	var devices []discover.Device
 	var short discover.Shortfall
 	if err == nil {
+		// Limit explicit searches per profile, without making a second setup or
+		// discover wait for all of the first search's network timeouts.
+		lockCtx, cancel := context.WithTimeout(ctx, 20*time.Millisecond)
+		unlock, lockErr := config.LockState(lockCtx, "discovery.lock")
+		cancel()
+		if lockErr != nil {
+			if ctx.Err() == nil {
+				if errors.Is(lockErr, context.DeadlineExceeded) {
+					fmt.Fprintln(stderr, "beam: another network search is running; try again when it finishes")
+				} else {
+					fmt.Fprintln(stderr, "beam: couldn't start the network search:", lockErr)
+				}
+			}
+			return nil
+		}
+		defer unlock()
 		devices, short, err = discover.Find(ctx, nets)
 	}
 	if ctx.Err() != nil {
@@ -156,6 +174,9 @@ func unasked(short discover.Shortfall) (says string) {
 	if short.Unasked > 0 {
 		says += fmt.Sprintf("beam: this computer's networks are large together: %d addresses weren't asked one by one; "+
 			"if a device is missing, search again (each time it starts at another place) or run: beam setup <its address>\n", short.Unasked)
+	}
+	if short.TimedOut {
+		says += "beam: the network search reached its time limit; if a device is missing, run: beam setup <its address>\n"
 	}
 	return says
 }

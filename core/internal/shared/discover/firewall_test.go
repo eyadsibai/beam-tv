@@ -1,0 +1,201 @@
+//go:build linux || darwin
+
+package discover
+
+import (
+	"bytes"
+	"context"
+	"net"
+	"net/netip"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	castsim "github.com/eyadsibai/beam-tv/core/internal/sim/cast"
+)
+
+// Android TV can advertise only its Android remote service, without Google Cast.
+func TestFirewallDiscoveryAndroidWithoutCast(t *testing.T) {
+	n := loopbackNet(t)
+	oldSSDP, oldMDNS := ssdpSweep, mdnsSweep
+	defer func() { ssdpSweep, mdnsSweep = oldSSDP, oldMDNS }()
+	owner := wire("Bedroom." + AndroidTVService)
+	txt := []byte("bt=aa:bb:cc:dd:ee:ff")
+	answer := message(
+		rr(wire(AndroidTVService), typePTR, owner),
+		rr(owner, typeSRV, append([]byte{0, 0, 0, 0, 0x19, 0x42}, wire("elsewhere.local")...)),
+		rr(owner, typeTXT, append([]byte{byte(len(txt))}, txt...)),
+	)
+	ssdpSweep = quick(device(t, "127.77.0.2", 0, func(int, []byte) []string { return nil }))
+	mdnsSweep = quick(device(t, "127.77.0.2", 0, func(_ int, packet []byte) []string {
+		if bytes.Equal(packet, question(AndroidTVService)) {
+			return []string{string(answer)}
+		}
+		return nil
+	}))
+	got, _, err := Find(context.Background(), []Network{n})
+	if err != nil || len(got) != 1 || got[0].IP != "127.77.0.2" || got[0].Kind != "androidtv" || got[0].Name != "Bedroom" || !got[0].CanControl {
+		t.Fatalf("Android service not found at its answering address: %+v, %v", got, err)
+	}
+}
+
+// No UDP announcement or SSDP description is required to find a Cast display
+// that has a listening Cast port and answers the setup API's display capability.
+func TestFirewallDiscoveryCastWithoutMulticast(t *testing.T) {
+	n := loopbackNet(t)
+	oldSSDP, oldMDNS := ssdpSweep, mdnsSweep
+	defer func() { ssdpSweep, mdnsSweep = oldSSDP, oldMDNS }()
+	ssdpSweep = quick(device(t, "127.77.0.2", 0, func(int, []byte) []string { return nil }))
+	mdnsSweep = quick(device(t, "127.77.0.2", 0, func(int, []byte) []string { return nil }))
+	sim, err := castsim.Start(castsim.Options{Host: "127.77.0.3"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sim.Close()
+	got, _, err := Find(context.Background(), []Network{n})
+	if err != nil || len(got) != 1 || got[0].IP != sim.Host() || got[0].Kind != "chromecast" || got[0].Name != castsim.Name || got[0].Model != castsim.Model || !got[0].CanCast {
+		t.Fatalf("Cast setup API display not discovered: %+v, %v", got, err)
+	}
+	state := sim.State()
+	if messages, _ := state.Get("messages").([]any); len(messages) != 0 {
+		t.Fatal("discovery opened the Cast control protocol")
+	}
+}
+
+func TestFirewallDiscoveryProbeBounds(t *testing.T) {
+	if n := knocksAtOnce(); n > 256 {
+		t.Errorf("at most 256 simultaneous TCP connections, got %d", n)
+	}
+	if n := maxBatches * askedAtOnce; n > 512 {
+		t.Errorf("at most 512 directed addresses in a search, got %d", n)
+	}
+}
+
+func TestFirewallDiscoveryAndroidClaimIsUntrusted(t *testing.T) {
+	ip := netip.MustParseAddr("127.77.0.2")
+	answers := []Answer{{From: ip, Services: []Service{
+		{Type: AndroidTVService, Name: "Different service", Port: 1234, TXT: map[string]string{"bt": "aa:bb:cc:dd:ee:ff"}},
+		{Type: AndroidTVService, Name: "Room", Port: androidPort, TXT: map[string]string{"bt": "ff:ff:ff:ff:ff:ff"}},
+	}}}
+	got := Androids(answers)
+	if len(got) != 1 || got[ip].Name != "Room" || got[ip].AdvertisedMAC != "" {
+		t.Fatalf("invalid service or multicast hardware address was trusted: %+v", got)
+	}
+	answers[0].Services[1].TXT["bt"] = "AA:BB:CC:DD:EE:FF"
+	if got := Androids(answers)[ip]; got.AdvertisedMAC != "aa:bb:cc:dd:ee:ff" {
+		t.Fatalf("missing unverified Android advertisement: %+v", got)
+	}
+}
+
+// With at most 512 addresses overall, a slow first group must not cause the
+// other ports or the next group to be skipped while staying inside the deadline.
+func TestFirewallDiscoverySlowKnocksStillAskEachPort(t *testing.T) {
+	n := loopbackNet(t)
+	oldAt, oldEvery, oldKnock := askedAtOnce, batchEvery, knock
+	defer func() { askedAtOnce, batchEvery, knock = oldAt, oldEvery, oldKnock }()
+	askedAtOnce, batchEvery = 1, 5*time.Millisecond
+	release := make(chan struct{})
+	timer := time.AfterFunc(1100*time.Millisecond, func() { close(release) })
+	defer timer.Stop()
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+	defer cancel()
+	var mu sync.Mutex
+	var tried []string
+	knock = func(ctx context.Context, _, addr string) (net.Conn, error) {
+		mu.Lock()
+		tried = append(tried, addr)
+		mu.Unlock()
+		select {
+		case <-release:
+		case <-ctx.Done():
+		}
+		return nil, errOff
+	}
+	openPorts(ctx, []Network{n}, lgPort, samsungPort, androidPort, castPort)
+	if len(tried) != 2*4 {
+		t.Errorf("slow first group skipped ports: %d tried, want 8", len(tried))
+	}
+}
+
+func TestFirewallDiscoveryWholeSearchDeadline(t *testing.T) {
+	n := loopbackNet(t)
+	oldSSDP, oldMDNS, oldKnock := ssdpSweep, mdnsSweep, knock
+	defer func() { ssdpSweep, mdnsSweep, knock = oldSSDP, oldMDNS, oldKnock }()
+	ssdpSweep = quick(device(t, "127.77.0.2", 0, func(int, []byte) []string { return nil }))
+	mdnsSweep = quick(device(t, "127.77.0.2", 0, func(int, []byte) []string { return nil }))
+	knock = func(ctx context.Context, _, addr string) (net.Conn, error) {
+		if deadline, ok := ctx.Deadline(); !ok || time.Until(deadline) > discoveryTimeout {
+			t.Errorf("probe %s lacks the whole-search deadline", addr)
+		}
+		return nil, errOff
+	}
+	Find(context.Background(), []Network{n})
+}
+
+func TestFirewallDiscoveryKeepsObservedRepliesAtDeadline(t *testing.T) {
+	n := loopbackNet(t)
+	oldSSDP, oldMDNS, oldKnock := ssdpSweep, mdnsSweep, knock
+	defer func() { ssdpSweep, mdnsSweep, knock = oldSSDP, oldMDNS, oldKnock }()
+	ssdpSweep = quick(device(t, "127.77.0.2", 0, func(int, []byte) []string { return nil }))
+	owner := wire("Room." + AndroidTVService)
+	answer := message(rr(wire(AndroidTVService), typePTR, owner),
+		rr(owner, typeSRV, append([]byte{0, 0, 0, 0, 0x19, 0x42}, wire("room.local")...)))
+	const devices = 5
+	port := 0
+	for _, ip := range []string{"127.77.0.2", "127.77.0.3", "127.77.0.4", "127.77.0.5", "127.77.0.6"} {
+		port = device(t, ip, port, func(_ int, packet []byte) []string {
+			if bytes.Equal(packet, question(AndroidTVService)) {
+				return []string{string(answer)}
+			}
+			return nil
+		})
+	}
+	mdnsSweep = quick(port)
+	var active atomic.Int32
+	knock = func(ctx context.Context, _, _ string) (net.Conn, error) {
+		if ctx.Err() != nil {
+			t.Error("a new port probe started after cancellation")
+		}
+		active.Add(1)
+		defer active.Add(-1)
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 800*time.Millisecond)
+	defer cancel()
+	got, _, err := Find(ctx, []Network{n})
+	if err != nil || len(got) != devices {
+		t.Errorf("deadline discarded received Android advertisements: %d of %d (%v)", len(got), devices, err)
+	}
+	for _, d := range got {
+		if d.Kind != "androidtv" {
+			t.Errorf("unexpected observed device type %q", d.Kind)
+		}
+	}
+	if active.Load() != 0 {
+		t.Errorf("%d port probes outlived the search", active.Load())
+	}
+}
+
+func TestFirewallDiscoveryCanceledSendDoesNotWrite(t *testing.T) {
+	receiver, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer receiver.Close()
+	sender, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sender.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := send(ctx, sender, []byte("test"), receiver.LocalAddr().(*net.UDPAddr).AddrPort(), time.Now().Add(time.Second)); err != context.Canceled {
+		t.Errorf("canceled send: %v", err)
+	}
+	receiver.SetReadDeadline(time.Now().Add(50 * time.Millisecond))
+	if n, _, err := receiver.ReadFromUDP(make([]byte, 16)); err == nil {
+		t.Errorf("a canceled search sent %d bytes", n)
+	}
+}
