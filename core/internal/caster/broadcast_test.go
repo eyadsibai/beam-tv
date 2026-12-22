@@ -1719,6 +1719,9 @@ func TestABroadcastLGsClockStandingMidPlayRunsOn(t *testing.T) {
 				last = got
 			}
 			w.put(func() { w.tvs["a"].say.state = "LG_TRANSITIONING" })
+			// before the wall's clock moves: a look still bringing PLAYING at 10 would otherwise
+			// land a second on, and the run-on count from there
+			w.lookedAt("a")
 			for i := 1; i <= 5; i++ {
 				w.put(func() { w.tvs["b"].at = float64(10 + i) })
 				w.pass(time.Second)
