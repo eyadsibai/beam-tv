@@ -976,8 +976,7 @@ func playingTo12(t *testing.T, k *table, kind string) *stage {
 }
 
 // steady says what's wrong with readings of status a quarter second apart: a step back, a jump on
-// of more than 1 s, or the same position for more than 2 s, a second of it as it waits for a TV
-// that's a second behind (#645, #666).
+// of more than 1 s, or the same position for more than 1.5 s (#645, #666).
 func steady(read []float64) string {
 	same := 0
 	for i := 1; i < len(read); i++ {
@@ -987,7 +986,7 @@ func steady(read []float64) string {
 		case read[i] > read[i-1]+1:
 			return fmt.Sprintf("on from %g to %g", read[i-1], read[i])
 		case read[i] == read[i-1]:
-			if same++; same >= 8 {
+			if same++; same >= 6 {
 				return fmt.Sprintf("at %g for %g s", read[i], float64(same+1)/4)
 			}
 		default:
@@ -1055,8 +1054,8 @@ func TestASeeksCountGoesOnThroughALookWithNoPosition(t *testing.T) {
 			if wrong := steady(read[:22]); wrong != "" { // up to 5.5 s, before the count's cap
 				t.Errorf("%s: %s", wrong, strings.Join(said, ", "))
 			}
-			if end := read[len(read)-1]; end != 126 {
-				t.Errorf("10 s after the seek, with no position said: at %g, want the cap's 126: %s", end, strings.Join(said, ", "))
+			if end, want := read[len(read)-1], 120+6*seekPace(kind == "lg"); end != want {
+				t.Errorf("10 s after the seek, with no position said: at %g, want the cap's %g: %s", end, want, strings.Join(said, ", "))
 			}
 		})
 	}
@@ -1091,7 +1090,7 @@ func TestAPauseInASeeksGraceStopsWhereStatusSaid(t *testing.T) {
 			tv := seekPlaying(t, k, kind, 120)
 			k.after(3 * time.Second)
 			position := func() float64 { st := k.Status(); return number(st.as(k.clock).Get("position")) }
-			want := math.Floor(123 - seekLag(kind == "lg").Seconds())
+			want := math.Floor(120 + 3*seekPace(kind == "lg"))
 			k.do("pause", nil)
 			if got := position(); k.state != "paused" || got != want {
 				t.Fatalf("paused 3 s after the seek: %s at %g, want %g", k.state, got, want)

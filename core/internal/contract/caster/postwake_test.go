@@ -188,8 +188,7 @@ func TestAStandIsTimedNotCounted(t *testing.T) {
 // (as it's over 10 s in), and after a seek to 0:20, cast status goes on from there, though the
 // caster doesn't believe the TV for 4 s: read each quarter second for 8 s, it's never ahead of
 // the time since the seek, never more than 1.5 s from the TV's own clock, never steps back, and
-// never stands for more than 3 s: a second as it counts, and two at most as it waits for a TV that's
-// a second behind (#666).
+// never stands for more than 1.5 s (#666).
 func TestLGCastStatusGoesOnAfterASeek(t *testing.T) {
 	f := bareFixture(t)
 	sim, err := lg.Start(lg.Options{Host: contract.Loopback(t, lg.Ports...), DLNA: true, LoadTransition: lg.RealLoad()})
@@ -218,7 +217,7 @@ func TestLGCastStatusGoesOnAfterASeek(t *testing.T) {
 			line := fmt.Sprintf("%v at %.2fs (the TV: %v)", st["position"], elapsed, played)
 			read = append(read, line)
 			if st["state"] != "playing" || num(st["index"]) != 0 || at > move.to+elapsed+0.5 || math.Abs(at-played) > 1.5 ||
-				at < last || stands.read(at, asked, answered) > 3*time.Second {
+				at < last || stands.read(at, asked, answered) > 1500*time.Millisecond {
 				off = append(off, line)
 			}
 			last = at

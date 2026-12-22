@@ -83,21 +83,22 @@ const standsFor = 8 * time.Second
 // played on.
 const seekRunsFor = graceSeek + 2*time.Second
 
-// seekLag is how long after a TV takes a seek status counts on from (#645). After prev started a
-// video over on the real LG (a seek to 0:00), its clock read where it was taken plus the time
-// since about 1.5 s after it took the seek (1.3-1.9 s in a second capture). Counted from half a
-// second after, status is 1 s ahead of what the TV says in whole seconds when it goes over to
-// the TV's clock after graceSeek (counted from the seek, 2 s at times), and it stands at the
-// target for no more than about 1 s at first. What the LG said during the grace isn't known, as the caster didn't read it then.
+// seekPace is how fast status counts on from where a TV was taken, through graceSeek (#645). The
+// real LG's clock goes on about 1.5 s after it took the seek (1.3-1.9 s in a second capture, to
+// 0:00 after prev): it's that far behind when the caster believes it again, 4 to 5 s after the seek,
+// at its next look. So status takes that up on the way, evenly: 3 s in 4.5. It's at most a second
+// from what the TV says all along, and shows no second for longer than 1.5 s, as the LG itself
+// does for 2.5 s. Counted at full speed, from half a second after the seek, it was 1 to 2 s ahead by
+// then: it had to go back a second, or stand for up to 3 s until the TV was there (#666).
 // The DLNA, Samsung and Cast simulators go on at once, and no capture shows another TV lag: for
-// them, none. A resume has no lag on any of them: the real LG (2026-12-22, 3 rounds) said
+// them, at full speed. A resume has no lag on any of them: the real LG (2026-12-22, 3 rounds) said
 // TRANSITIONING at the paused second about 0.4 s after cast resume, then PLAYING a second on
 // about 0.9 s after it, and on each second after that.
-func seekLag(lg bool) time.Duration {
+func seekPace(lg bool) float64 {
 	if lg {
-		return 500 * time.Millisecond
+		return 1 - 1500.0/float64((graceSeek+500*time.Millisecond).Milliseconds())
 	}
-	return 0
+	return 1
 }
 
 // news is whether a TV that says PLAYING while it starts, since seconds after the load, is

@@ -544,6 +544,7 @@ type member struct {
 	held           bool      // a TV clock behind at isn't where it is: paused in such a stand, or it came back behind midRun's count
 	heldMid        bool      // held is from midRun's count, not a stand at 0:00: a resume holds on
 	goesOn         time.Time // after a seek it took as it played, or a resume: when it counts on from, through graceSeek (#645)
+	sought         bool      // that's a seek
 	pausing        pausing   // how it comes to the TV's second, paused (#666)
 	flow           flowClock // zero when position comes from the TV clock
 	model          string
@@ -615,7 +616,11 @@ func (m *member) shown() float64 {
 	case !m.stand.IsZero() || !m.midRun.IsZero():
 		return m.ranOn(m.at)
 	case !m.goesOn.IsZero():
-		return m.advanced(m.at, min(max(0, m.g.now().Sub(m.goesOn)), seekRunsFor))
+		played := min(max(0, m.g.now().Sub(m.goesOn)), seekRunsFor)
+		if m.sought {
+			played = time.Duration(float64(played) * seekPace(m.lg()))
+		}
+		return m.advanced(m.at, played)
 	}
 	return m.at
 }
@@ -963,7 +968,7 @@ func (m *member) catchUp() error {
 			m.moved(to)
 			m.clock.from = to - m.offset // the jump there isn't its clock moving
 			// it plays on from there, though for graceSeek what the TV says isn't believed (#645)
-			m.do(func() { m.goesOn = g.now().Add(seekLag(m.lg())) })
+			m.do(func() { m.goesOn, m.sought = g.now(), true })
 		}
 		m.graceEnd = g.now().Add(graceSeek)
 		m.clock.sameSince = time.Time{}
@@ -1000,7 +1005,7 @@ func (m *member) catchUp() error {
 					// as if the stand had begun so long before, so it ends standsFor after that
 					m.stand, m.held = now.Add(-time.Duration((m.at-m.offset)*float64(time.Second))), false
 				} else if !m.held && !m.stuck { // it plays on from there at once, though for graceSeek what the TV says isn't believed (#645)
-					m.goesOn = now
+					m.goesOn, m.sought = now, false
 					m.at, m.ahead = max(m.at, m.sure()), max(m.ahead, 0) // (as for the queue's player: #666)
 				}
 				if m.stuck {

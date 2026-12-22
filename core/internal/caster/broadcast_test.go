@@ -1975,8 +1975,8 @@ func TestABroadcastSeeksCountGoesNoFurtherThanItsCap(t *testing.T) {
 		w.pass(time.Second)
 		w.lookedAt("a", "b")
 	}
-	if a, b := w.place("a"), w.place("b"); a != 126 || b != 126 { // the grace, and 2 s more
-		t.Errorf("10 s after the seek, no answer: at %d and %d, not 126", a, b)
+	if a, b := w.place("a"), w.place("b"); a != 124 || b != 126 { // the grace, and 2 s more, at the LG's own pace
+		t.Errorf("10 s after the seek, no answer: at %d and %d, not 124 and 126", a, b)
 	}
 }
 

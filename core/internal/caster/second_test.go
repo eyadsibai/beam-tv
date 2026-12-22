@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"math/rand"
+	"strings"
 	"testing"
 	"time"
 )
@@ -255,6 +257,51 @@ func TestAPauseSettlesOnTheTVsWord(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// Whatever a paused TV says and when, its second coming on by up to two or a look missing it, status
+// moves at most once in a pause, and never back.
+func TestAPausedStatusMovesOnceAtMost(t *testing.T) {
+	for _, kind := range asOne {
+		t.Run(kind.name, func(t *testing.T) {
+			moved := 0
+			for seed := range int64(300) {
+				r := rand.New(rand.NewSource(seed))
+				f := kind.at(t, false)
+				for range 9 {
+					f.act("plays")
+				}
+				from := f.tv.at
+				f.do("pause", 0)
+				last, moves, off := from, 0, float64(r.Intn(3)-1)
+				var said []string
+				for look := range 12 {
+					if off < 2 && r.Intn(4) == 0 {
+						off++
+					}
+					f.tv.at, f.tv.unknown = from+off, r.Intn(5) == 0
+					f.tv.say.state = "PAUSED_PLAYBACK"
+					if look < 4 {
+						f.tv.say.state = []string{"PAUSED_PLAYBACK", "PAUSED_PLAYBACK", "PLAYING", "?"}[r.Intn(4)]
+					}
+					f.look()
+					said = append(said, fmt.Sprintf("%s %+g (known %t)", f.tv.say.state, off, !f.tv.unknown))
+					got, _ := f.at()
+					if got != last {
+						moves++
+					}
+					if f.doing() != "paused" || got < last || moves > 1 {
+						t.Fatalf("seed %d: %s at %+g, from %+g, moved %d times: %s", seed, f.doing(), got-from, last-from, moves, strings.Join(said, ", "))
+					}
+					last = got
+				}
+				moved += moves
+			}
+			if moved == 0 {
+				t.Error("it never moved: nothing was tested")
+			}
+		})
 	}
 }
 
@@ -593,6 +640,40 @@ func TestAWaitForTheTVEndsBeforeTheNextLook(t *testing.T) {
 	}
 }
 
+// After a seek an LG's clock goes on 1.5 s late. Status takes that up through the grace, and comes
+// to the TV's second as it's believed again, whenever in the second after the grace the look falls:
+// it doesn't go back, is within a second of the TV's, and stands no longer than 1.5 s anywhere.
+func TestAnLGsSeekComesToItsClock(t *testing.T) {
+	for hundredths := 5; hundredths <= 100; hundredths += 5 {
+		t.Run(fmt.Sprintf("a look %d hundredths after the grace", hundredths), func(t *testing.T) {
+			k := newTable(t)
+			tv := playingTo12(t, k, "lg")
+			k.after(graceLoad)
+			tv.length, k.length = 7200, 7200
+			k.do("seek", nil, "600")
+			began, last, since := k.clock, 600, k.clock
+			look := began.Add(graceSeek + time.Duration(hundredths)*10*time.Millisecond)
+			for k.clock.Before(began.Add(12 * time.Second)) {
+				k.clock = k.clock.Add(10 * time.Millisecond)
+				tv.at = 600 + math.Floor(max(0, k.clock.Sub(began).Seconds()-1.5)+1e-9)
+				if !k.clock.Before(look) {
+					k.after(0)
+					look = look.Add(time.Second)
+				}
+				got := k.shows()
+				if off := float64(got) - tv.at; got < last || math.Abs(off) > 1 {
+					t.Fatalf("%s after the seek: from %d to %d, the TV at %g", k.clock.Sub(began), last, got, tv.at)
+				}
+				if got != last {
+					last, since = got, k.clock
+				} else if stood := k.clock.Sub(since); stood > 1510*time.Millisecond {
+					t.Fatalf("%s after the seek: at %d for %s, the TV at %g", k.clock.Sub(began), got, stood, tv.at)
+				}
+			}
+		})
+	}
+}
+
 // A Cast device says where it is to the millisecond: status goes by that, not by its own count.
 func TestACastDevicesPlaceIsExact(t *testing.T) {
 	k, tv, _, _ := into(t, "dlna", 0, time.Second)
@@ -635,13 +716,13 @@ func TestABroadcastPausedAheadOfTheTVStays(t *testing.T) {
 	}
 	f.do("seek", 600)
 	f.tv.say.state = "PLAYING"
-	for _, f.tv.at = range []float64{600, 600, 601, 602} {
+	for _, f.tv.at = range []float64{600, 600, 601, 601} {
 		f.look()
 	}
 	was, _ := f.at()
-	f.tv.at, f.tv.say.state = 603, "PAUSED_PLAYBACK"
+	f.tv.at, f.tv.say.state = 602, "PAUSED_PLAYBACK"
 	f.look()
-	if got, _ := f.at(); f.doing() != "paused" || math.Floor(got) != 604 || got < was || f.sure() != 603 {
-		t.Errorf("%s at %g, from %g; what's kept goes by %g, the TV at 603", f.doing(), got, was, f.sure())
+	if got, _ := f.at(); f.doing() != "paused" || math.Floor(got) != 603 || got < was || f.sure() != 602 {
+		t.Errorf("%s at %g, from %g; what's kept goes by %g, the TV at 602", f.doing(), got, was, f.sure())
 	}
 }

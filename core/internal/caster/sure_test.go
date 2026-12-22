@@ -211,8 +211,8 @@ func TestABroadcastGoesOnFromALeaderThatDoesntSayWhere(t *testing.T) {
 				w.do("pause", nil)
 				w.states("a paused", "b paused")
 			}
-			if a := w.place("a"); a != 126 {
-				t.Errorf("30 s after the seek to 120, with no position said: status at %d, not its cap's 126", a)
+			if a := w.place("a"); a != 124 {
+				t.Errorf("30 s after the seek to 120, with no position said: status at %d, not its cap's 124", a)
 			}
 			w.put(func() { w.tvs["b"].told = nil })
 			w.do(tc.cmd[0], nil, tc.cmd[1:]...)
