@@ -392,7 +392,7 @@ beam <tv> <command>         the same, naming the TV first: beam bedroom vol 20 (
 
 beam version | --version   installed Beam version
 beam setup [ip]             find the TVs and speakers on the network, pair, name and save them
-beam settings migrate [--print]  convert the former plain config (v0.11.0 only)
+beam settings migrate [--print]  convert a plain config from before v0.11.0
 beam tvs | speakers         what's set up (* marks the TV commands go to)
 beam tvs [--json]           machine-readable list; beam speakers also accepts --json
 beam use <tv>               make this the TV commands go to
@@ -431,7 +431,7 @@ beam sonos <command>        Sonos control: volume [N], relative_volume N, mute [
                             whole group through its coordinator
 beam vol [N|up|down]        volume: the TV's own, or the speaker linked to it
                             (Sonos, Denon/Marantz HEOS or Yamaha MusicCast)
-beam mute | unmute
+beam mute | unmute          mute or unmute the TV or linked speaker
 beam remote                 a remote in this terminal: arrows, OK, back, home, volume,
                             typing where the TV takes it, and on LG its pointer (q quits)
 beam pipe                   one connection driven from stdin, for the bar widget: keys,
