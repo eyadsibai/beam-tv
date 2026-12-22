@@ -48,13 +48,19 @@ final class ShellTestProgress: @unchecked Sendable {
     }
 }
 
+// Deliberately block a thread, including its queue, to prove the watchdog
+// does not depend on the async executor for progress.
+private func stallForWatchdogWitness() -> Never {
+    DispatchSemaphore(value: 0).wait()
+    exit(1)
+}
+
 // The wrapper requires this deliberate stall to report its active case and
 // exit with 124 before it runs the real suite. It exercises the same watchdog.
 if CommandLine.arguments.count == 2 && CommandLine.arguments[1] == "--watchdog-witness" {
     let progress = ShellTestProgress(seconds: 1)
     progress.begin("diagnostic stall witness")
-    DispatchSemaphore(value: 0).wait()
-    exit(1)
+    stallForWatchdogWitness()
 }
 let progress = ShellTestProgress(seconds: 180)
 
