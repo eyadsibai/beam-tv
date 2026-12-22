@@ -206,3 +206,98 @@ func TestPluginRenameWithoutRunningShellKeepsLayout(t *testing.T) {
 		})
 	}
 }
+
+// An already enabled replacement may have been placed by "plugin add --enable"
+// before migration. That default entry must never replace the former widget's
+// customized position or settings.
+func TestPluginRenameWithBothWidgets(t *testing.T) {
+	const prefix = `{"version":1,"bar":{"layout":{`
+	const suffix = `}},"other":{"keep":true}}`
+	const oldLeft = `"left":[{"id":"clock"},{"id":"eyad.beam","mediaKeys":false,"title":"Den","refreshIntervalSec":42},{"id":"volume"}]`
+	const newLeft = `"left":[{"id":"clock"},{"id":"eyad.rimokon","mediaKeys":false,"title":"Den","refreshIntervalSec":42},{"id":"volume"}]`
+	const right = `"right":[{"id":"omarchy.tray"},{"id":"network"}]`
+	const newDefault = `"right":[{"id":"omarchy.tray"},{"id":"eyad.rimokon"},{"id":"network"}]`
+	const newExplicitDefaults = `"right":[{"id":"omarchy.tray"},{"id":"eyad.rimokon","mediaKeys":true,"hideWhenUnreachable":false,"title":"Living room","refreshIntervalSec":30},{"id":"network"}]`
+	const newCustom = `"right":[{"id":"omarchy.tray"},{"id":"eyad.rimokon","title":"Kitchen"},{"id":"network"}]`
+	const oldDefault = `"right":[{"id":"omarchy.tray"},{"id":"eyad.beam"},{"id":"network"}]`
+	const newMoved = `"right":[{"id":"omarchy.tray"},{"id":"network"},{"id":"eyad.rimokon"}]`
+	for _, tc := range []struct {
+		name, initial, withoutNew, want string
+		actions                         []string
+		fail                            bool
+	}{
+		{"new at default", prefix + oldLeft + "," + newDefault + suffix, prefix + oldLeft + "," + right + suffix, prefix + newLeft + "," + right + suffix, []string{"disable new", "replace old"}, false},
+		{"new with explicit defaults", prefix + oldLeft + "," + newExplicitDefaults + suffix, prefix + oldLeft + "," + right + suffix, prefix + newLeft + "," + right + suffix, []string{"disable new", "replace old"}, false},
+		{"new customized", prefix + `"left":[{"id":"eyad.rimokon","title":"Kitchen"}],` + oldDefault + suffix, "", prefix + `"left":[{"id":"eyad.rimokon","title":"Kitchen"}],` + right + suffix, []string{"disable old"}, false},
+		{"both customized", prefix + oldLeft + "," + newCustom + suffix, "", prefix + oldLeft + "," + newCustom + suffix, nil, true},
+		{"both positioned", prefix + oldLeft + "," + newMoved + suffix, "", prefix + oldLeft + "," + newMoved + suffix, nil, true},
+	} {
+		for _, offline := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/offline=%t", tc.name, offline), func(t *testing.T) {
+				f := newFixture(t)
+				installOldPlugin(t, f, false)
+				layout := tc.initial
+				var actions []string
+				path := f.homePath(".config/omarchy/shell.json")
+				if offline {
+					writeFile(t, path, layout, 0600)
+				}
+				f.commands.omarchyRun = func(c Command) error {
+					if offline {
+						fmt.Fprint(c.Stderr, "omarchy-shell is not running\n")
+						return fakeExit(1)
+					}
+					switch strings.Join(c.Args, " ") {
+					case "shell rescanPlugins":
+					case "plugin list --json":
+						fmt.Fprintf(c.Stdout, `[{"id":"eyad.beam","enabled":%t},{"id":"eyad.rimokon","enabled":%t}]`, strings.Contains(layout, `"eyad.beam"`), strings.Contains(layout, `"eyad.rimokon"`))
+					case "shell listShellConfig":
+						fmt.Fprint(c.Stdout, layout)
+					case "plugin disable eyad.rimokon":
+						actions = append(actions, "disable new")
+						layout = tc.withoutNew
+					case "bar set eyad.beam id eyad.rimokon":
+						actions = append(actions, "replace old")
+						layout = tc.want
+					case "plugin disable eyad.beam":
+						actions = append(actions, "disable old")
+						// Model the old slot disappearing, never the new copy.
+						if tc.name == "new at default" {
+							layout = prefix + `"left":[{"id":"clock"},{"id":"volume"}],` + newDefault + suffix
+						} else if tc.fail {
+							layout = prefix + `"left":[{"id":"clock"},{"id":"volume"}],` + newCustom + suffix
+						} else {
+							layout = tc.want
+						}
+					default:
+						t.Fatalf("unexpected Omarchy call %v", c.Args)
+					}
+					return nil
+				}
+				code := f.run()
+				if (code != 0) != tc.fail {
+					t.Errorf("exit %d, want failure=%v: %s", code, tc.fail, f.err.String())
+				}
+				if offline {
+					data, err := os.ReadFile(path)
+					if err != nil {
+						t.Fatal(err)
+					}
+					layout = string(data)
+				} else if !slices.Equal(actions, tc.actions) {
+					t.Errorf("mutations %v, want %v", actions, tc.actions)
+				}
+				sameLayout(t, layout, tc.want)
+				if tc.fail && !strings.Contains(f.err.String(), "both widgets") {
+					t.Errorf("missing actionable ambiguity diagnostic: %s", f.err.String())
+				}
+				if !tc.fail {
+					f.wantCode(0)
+					if !offline && !slices.Equal(actions, tc.actions) {
+						t.Errorf("rerun mutated widget layout: %v", actions)
+					}
+				}
+			})
+		}
+	}
+}

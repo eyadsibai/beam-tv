@@ -162,19 +162,35 @@ esac
 
 func TestPluginMirrorStageRejectsSymlinksBeforeCredentials(t *testing.T) {
 	script := mirrorStep(t, "Stage verified plugin files")
-	for _, bad := range []string{"", "LICENSE", "assets/omarchy-panel.png", ".config/omarchy/plugins/eyad.rimokon/unsafe", "gitlink"} {
+	const manifest = ".config/omarchy/plugins/eyad.rimokon/manifest.json"
+	for _, bad := range []string{"", "LICENSE", "assets/omarchy-panel.png", ".config/omarchy/plugins/eyad.rimokon/unsafe", manifest, "gitlink", "missing manifest", "wrong manifest ID", "malformed manifest", "trailing malformed JSON", "extra JSON document"} {
 		t.Run(bad, func(t *testing.T) {
 			dir, home := t.TempDir(), t.TempDir()
-			tools := packagingTools(t, "bash", "git", "find", "mktemp", "cp", "cat")
-			for _, path := range []string{"LICENSE", "assets/omarchy-panel.png", ".config/omarchy/plugins/eyad.rimokon/manifest.json"} {
+			tools := packagingTools(t, "bash", "git", "find", "mktemp", "cp", "cat", "jq")
+			for _, path := range []string{"LICENSE", "assets/omarchy-panel.png"} {
 				ciWorkflowWrite(t, dir, path, "safe fixture\n")
 			}
+			ciWorkflowWrite(t, dir, manifest, `{"id":"eyad.rimokon"}`)
 			ciWorkflowGit(t, home, dir, "init", "-q")
 			ciWorkflowGit(t, home, dir, "add", ".")
 			ciWorkflowGit(t, home, dir, "commit", "-q", "-m", "fixture")
-			if bad == "gitlink" {
+			switch bad {
+			case "":
+			case "gitlink":
 				ciWorkflowGit(t, home, dir, "update-index", "--add", "--cacheinfo", "160000,0123456789012345678901234567890123456789,.config/omarchy/plugins/eyad.rimokon/submodule")
-			} else if bad != "" {
+			case "missing manifest":
+				if err := os.Remove(filepath.Join(dir, manifest)); err != nil {
+					t.Fatal(err)
+				}
+			case "wrong manifest ID":
+				ciWorkflowWrite(t, dir, manifest, `{"id":"eyad.beam"}`)
+			case "malformed manifest":
+				ciWorkflowWrite(t, dir, manifest, "{")
+			case "trailing malformed JSON":
+				ciWorkflowWrite(t, dir, manifest, `{"id":"eyad.rimokon"} {`)
+			case "extra JSON document":
+				ciWorkflowWrite(t, dir, manifest, `{"id":"eyad.rimokon"} {}`)
+			default:
 				sentinel := filepath.Join(home, "synthetic-key")
 				testFile(t, sentinel, "must never be copied\n", 0600)
 				_ = os.Remove(filepath.Join(dir, bad))
@@ -299,5 +315,37 @@ func TestPluginMirrorLegacyStageRejectsSymlinks(t *testing.T) {
 				t.Fatalf("unsafe legacy source accepted: %+v, %q", r, got)
 			}
 		})
+	}
+}
+
+// The new mirror starts as a separate empty repository. Exercise the exact
+// deploy script against a bare local repository, without any real credentials
+// or non-file transport, and verify a recovery run does not duplicate a commit.
+func TestPluginMirrorBootstrapsEmptyLocalRepository(t *testing.T) {
+	script := mirrorStep(t, "Push the plugin folder to the mirror")
+	remote := filepath.Join(t.TempDir(), "mirror.git")
+	ciWorkflowGit(t, t.TempDir(), filepath.Dir(remote), "init", "--bare", "-b", "main", remote)
+	stage := t.TempDir()
+	const manifest = `{"id":"eyad.rimokon"}`
+	ciWorkflowWrite(t, stage, "manifest.json", manifest)
+	ciWorkflowWrite(t, stage, "README.md", "Rimokon widget\n")
+	tools := packagingTools(t, "bash", "git", "mkdir", "chmod", "find", "rm", "cp")
+	env := []string{"MIRROR=" + remote, "STAGED=" + stage, "DEPLOY_KEY=synthetic-fixture", "TAG=v0.13.0", "VERIFIED_SHA=0123456789012345678901234567890123456789",
+		"GIT_CONFIG_NOSYSTEM=1", "GIT_ALLOW_PROTOCOL=file"}
+	var first string
+	for i := range 2 {
+		r := runPackaging(t, t.TempDir(), tools, env, false, "-e", "-c", script)
+		if r.code != 0 {
+			t.Fatalf("deploy %d: %+v", i, r)
+		}
+		r = runPackaging(t, t.TempDir(), tools, env, false, "-e", "-c", `git --git-dir="$MIRROR" show main:manifest.json; printf '\n'; git --git-dir="$MIRROR" rev-parse main`)
+		if r.code != 0 || !strings.HasPrefix(r.out, manifest+"\n") {
+			t.Fatalf("wrong mirror identity: %+v", r)
+		}
+		if i == 0 {
+			first = r.out
+		} else if r.out != first {
+			t.Errorf("recovery changed the published commit: %q, want %q", r.out, first)
+		}
 	}
 }

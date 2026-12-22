@@ -47,11 +47,20 @@ func InstallAndMigrate(ctx context.Context, home string, run Runner) error {
 		addCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
 		out, err := run(addCtx, "omarchy", "plugin", "add", Repo, "--yes")
 		cancel()
-		if err != nil {
+		// Omarchy installs the files before asking its shell to rescan. When
+		// that is the only failed step, the exact new manifest proves the
+		// installation succeeded and the saved layout can still be migrated.
+		if err != nil && !(Installed(home, ID) && shellNotRunning(out)) {
 			return fmt.Errorf("couldn't add %s: %w: %s", ID, err, strings.TrimSpace(string(out)))
 		}
 	}
 	return Migrate(ctx, home, run)
+}
+
+func shellNotRunning(out []byte) bool {
+	message := strings.TrimSpace(string(out))
+	last := message[strings.LastIndexByte(message, '\n')+1:]
+	return last == "omarchy-shell is not running"
 }
 
 type barLayout struct {
@@ -105,6 +114,71 @@ func (l barLayout) find(id string) (slot, bool) {
 	return slot{}, false
 }
 
+// A string or an object carrying only the ID has no per-widget settings.
+func (l barLayout) plain(s slot) bool {
+	if !s.object {
+		return true
+	}
+	var fields map[string]json.RawMessage
+	return json.Unmarshal(l.entries[s.section][s.index], &fields) == nil && len(fields) == 1
+}
+
+// The v0.12 and v0.13 widget manifests share these setting defaults.
+// Omarchy may persist them explicitly even when the user hasn't customized
+// the widget. Unknown fields are treated as custom.
+func (l barLayout) defaultSettings(s slot) bool {
+	if !s.object {
+		return true
+	}
+	var fields map[string]any
+	if err := json.Unmarshal(l.entries[s.section][s.index], &fields); err != nil {
+		return false
+	}
+	defaults := map[string]any{
+		"refreshIntervalSec":  float64(30),
+		"hideWhenUnreachable": false,
+		"mediaKeys":           true,
+		"title":               "Living room",
+	}
+	delete(fields, "id")
+	for key, value := range fields {
+		if expected, ok := defaults[key]; !ok || value != expected {
+			return false
+		}
+	}
+	return true
+}
+
+// Omarchy's default right-hand placement is immediately after its tray, or
+// the section's end if there is no tray. An entry elsewhere may have been
+// deliberately moved, even when it has no custom settings.
+func (l barLayout) defaultSlot(s slot) bool {
+	if s.section != "right" || !l.defaultSettings(s) {
+		return false
+	}
+	entries := l.entries[s.section]
+	for i, entry := range entries {
+		if id, _ := entryID(entry); id == "omarchy.tray" {
+			return s.index == i+1
+		}
+	}
+	return s.index == len(entries)-1
+}
+
+// An unattended upgrade can discard a default copy, but never choose between
+// two separately customized widgets. Also recognize a previously interrupted
+// string-entry migration: it inserted a plain new ID immediately before old.
+func (l barLayout) preferLegacy(old, replacement slot) (bool, error) {
+	if l.defaultSlot(replacement) {
+		return true, nil
+	}
+	if l.defaultSlot(old) || (!old.object && l.plain(replacement) &&
+		old.section == replacement.section && old.index == replacement.index+1) {
+		return false, nil
+	}
+	return false, fmt.Errorf("both widgets have settings or a chosen bar position; disable the unwanted widget in Omarchy, then run rimokon --widget-migrate")
+}
+
 // moveSaved changes only the old widget entry, keeping its position, settings
 // and all other JSON. This is used only when the shell cannot be running.
 func moveSaved(raw []byte) ([]byte, error) {
@@ -112,11 +186,18 @@ func moveSaved(raw []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	_, old := l.find(LegacyID)
-	if !old {
+	old, exists := l.find(LegacyID)
+	if !exists {
 		return raw, nil
 	}
-	_, found := l.find(ID)
+	keepOld := true
+	if replacement, exists := l.find(ID); exists {
+		keepOld, err = l.preferLegacy(old, replacement)
+		if err != nil {
+			return nil, err
+		}
+	}
+	found := !keepOld
 	for _, section := range barSections {
 		entries := l.entries[section]
 		if entries == nil {
@@ -125,6 +206,9 @@ func moveSaved(raw []byte) ([]byte, error) {
 		updated := make([]json.RawMessage, 0, len(entries))
 		for _, entry := range entries {
 			id, object := entryID(entry)
+			if id == ID && keepOld {
+				continue
+			}
 			if id == LegacyID {
 				if found {
 					continue
@@ -240,7 +324,7 @@ func Migrate(ctx context.Context, home string, run Runner) error {
 	}
 	out, err := call("omarchy-shell", "shell", "rescanPlugins")
 	if err != nil {
-		if strings.Contains(string(out), "not running") {
+		if shellNotRunning(out) {
 			return migrateSaved(home)
 		}
 		return err
@@ -283,7 +367,33 @@ func Migrate(ctx context.Context, home string, run Runner) error {
 	if !found {
 		return nil
 	}
-	_, newFound := layout.find(ID)
+	replacement, newFound := layout.find(ID)
+	if newFound {
+		keepOld, err := layout.preferLegacy(old, replacement)
+		if err != nil {
+			return err
+		}
+		if keepOld {
+			// Only remove the default copy. The old configured slot remains
+			// active until the ordinary, already-verified replacement below.
+			if _, err := call("omarchy", "plugin", "disable", ID); err != nil {
+				return err
+			}
+			out, err = call("omarchy-shell", "shell", "listShellConfig")
+			if err != nil {
+				return err
+			}
+			layout, err = readLayout(out)
+			if err != nil {
+				return err
+			}
+			old, found = layout.find(LegacyID)
+			_, newFound = layout.find(ID)
+			if !found || newFound {
+				return fmt.Errorf("couldn't confirm the default replacement was removed while the former widget remains")
+			}
+		}
+	}
 	if !newFound {
 		if old.object {
 			if _, err := call("omarchy", "bar", "set", LegacyID, "id", ID); err != nil {

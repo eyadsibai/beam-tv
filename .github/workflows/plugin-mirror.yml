@@ -119,9 +119,10 @@ jobs:
           for dir in .config .config/omarchy .config/omarchy/plugins "$plugin" assets; do
             [[ -d "$dir" && ! -L "$dir" ]]
           done
-          for file in LICENSE assets/omarchy-panel.png; do
+          for file in LICENSE assets/omarchy-panel.png "$plugin/manifest.json"; do
             [[ -f "$file" && ! -L "$file" ]]
           done
+          jq -es 'length == 1 and .[0].id == "eyad.rimokon"' "$plugin/manifest.json" >/dev/null
           [[ -z "$(find "$plugin" ! -type f ! -type d -print -quit)" ]]
           # A submodule may check out as an empty directory. It is not a
           # regular file from this release's own source.
@@ -170,7 +171,8 @@ jobs:
 
           Upgrading the old widget? After updating Rimokon, run `rimokon --widget-migrate`
           instead. It installs the new widget and keeps the old widget’s bar position and
-          settings. Old `omarchy-shell eyad.beam` shortcuts still work.
+          settings. If both widgets have custom settings or positions, disable the one
+          you do not want before migrating. Old `omarchy-shell eyad.beam` shortcuts still work.
 
           See the [v0.12 design preview](https://github.com/eyadsibai/beam-tv/blob/main/docs/design/remote-controls.md)
           for the planned panel, Remote and Cast. The usage below describes the current plugin.
@@ -242,7 +244,7 @@ jobs:
           [[ -z "$(find "$stage" ! -type f ! -type d -print -quit)" ]]
           patch="$PWD/.github/legacy-plugin/widget.patch"
           (cd "$stage" && git apply --no-index "$patch")
-          test "$(jq -er .id "$stage/manifest.json")" = eyad.beam
+          jq -es 'length == 1 and .[0].id == "eyad.beam"' "$stage/manifest.json" >/dev/null
           cp .github/legacy-plugin/README.md "$stage/README.md"
           cp LICENSE "$stage/"
           cp assets/omarchy-panel.png "$stage/preview.png"

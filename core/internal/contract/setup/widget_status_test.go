@@ -4,6 +4,7 @@ package setup
 
 import (
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/eyadsibai/beam-tv/core/internal/contract"
@@ -85,5 +86,60 @@ func TestWidgetMigrateAddsNewMirrorBeforeReplacingSlot(t *testing.T) {
 	h.Beam("--widget-migrate").Want(0, "Rimokon widget is installed; existing bar settings kept.\n", "")
 	if data, err := os.ReadFile(h.Path("changes")); err != nil || string(data) != "add\nrescan\nreplace\nrescan\n" {
 		t.Errorf("rerun %q (%v)", data, err)
+	}
+}
+
+func TestWidgetMigrateContinuesAfterOfflinePluginAdd(t *testing.T) {
+	const old = `{"bar":{"layout":{"left":[{"id":"eyad.beam","mediaKeys":false}]}}}`
+	const migrated = `eyad.rimokon`
+	for _, tc := range []struct {
+		name, manifest, diagnostic string
+		wantSuccess                bool
+	}{
+		{"installed but shell offline", `{"id":"eyad.rimokon"}`, "omarchy-shell is not running", true},
+		{"installed but rescan failed", `{"id":"eyad.rimokon"}`, "omarchy-shell is not responding", false},
+		{"missing manifest", "", "omarchy-shell is not running", false},
+		{"wrong manifest", `{"id":"eyad.beam"}`, "omarchy-shell is not running", false},
+		{"different final error", `{"id":"eyad.rimokon"}`, "omarchy-shell is not running\nclone failed", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := contract.New(t)
+			h.ConfigTOML(`invalid = [`)
+			layout := ".config/omarchy/shell.json"
+			if err := os.MkdirAll(h.Path(".config/omarchy"), 0700); err != nil {
+				t.Fatal(err)
+			}
+			h.File(layout, old, 0600)
+			h.Stub("omarchy", `test "$*" = 'plugin add https://github.com/eyadsibai/omarchy-rimokon-plugin --yes' || exit 99
+echo add >> "$HOME/adds"
+mkdir -p "$HOME/.config/omarchy/plugins/eyad.rimokon"
+printf '%s' '`+tc.manifest+`' > "$HOME/.config/omarchy/plugins/eyad.rimokon/manifest.json"
+printf '%s\n' '`+tc.diagnostic+`' >&2
+exit 1`)
+			h.Stub("omarchy-shell", `test "$*" = 'shell rescanPlugins' || exit 99
+echo 'omarchy-shell is not running' >&2
+exit 1`)
+			r := h.Beam("--widget-migrate")
+			if (r.Code == 0) != tc.wantSuccess {
+				t.Errorf("exit %d, want success=%t: %s", r.Code, tc.wantSuccess, r.Err)
+			}
+			raw, err := os.ReadFile(h.Path(layout))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !tc.wantSuccess {
+				if string(raw) != old {
+					t.Errorf("failed add changed layout: %s", raw)
+				}
+				return
+			}
+			if !strings.Contains(string(raw), migrated) || strings.Contains(string(raw), "eyad.beam") || !strings.Contains(string(raw), `"mediaKeys": false`) {
+				t.Errorf("offline migration lost the slot or settings: %s", raw)
+			}
+			h.Beam("--widget-migrate").Want(0, "Rimokon widget is installed; existing bar settings kept.\n", "")
+			if adds, err := os.ReadFile(h.Path("adds")); err != nil || string(adds) != "add\n" {
+				t.Errorf("reinstalled on rerun: %q (%v)", adds, err)
+			}
+		})
 	}
 }
