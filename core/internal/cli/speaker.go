@@ -197,10 +197,12 @@ func (c *speakerCommand) mute(ctx context.Context, on bool) int {
 }
 
 // sonosOwn are the beam sonos commands Beam does itself; the rest go to soco-cli.
-var sonosOwn = map[string]bool{"volume": true, "relative_volume": true, "mute": true, "playback": true}
+var sonosOwn = map[string]bool{"volume": true, "relative_volume": true, "mute": true, "playback": true,
+	"state": true, "play": true, "pause": true, "stop": true, "track": true}
 
 // sonos is beam sonos: the speaker picked, linked, or the only one set up, which must be a
-// Sonos; then Beam's own volume, relative_volume, mute and playback. Anything else is
+// Sonos; then Beam's own volume, relative_volume, mute, playback and native group
+// transport commands. Anything else is
 // soco-cli's.
 func (b *beam) sonos(ctx context.Context, args []string, spk *config.Dict) int {
 	name, host, kind := "", "", ""
@@ -225,7 +227,7 @@ func (b *beam) sonos(ctx context.Context, args []string, spk *config.Dict) int {
 		return b.die("the Sonos has no address; set host in its [speaker.<name>] table")
 	}
 	if len(args) == 0 || args[0] == "" {
-		return b.die("usage: beam sonos volume [N] | relative_volume N | mute [on|off] | playback")
+		return b.die("usage: beam sonos volume [N] | relative_volume N | mute [on|off] | playback | state | play | pause | stop | track")
 	}
 	if !sonosOwn[args[0]] {
 		return b.soco(host, args)
@@ -258,6 +260,21 @@ var sonosUsage = map[string]string{
 func (c *speakerCommand) sonosCommand(ctx context.Context, cmd device.SonosCommander, name string, args []string) int {
 	var err error
 	switch {
+	case name == "state" || name == "play" || name == "pause" || name == "stop" || name == "track":
+		if len(args) != 0 {
+			fmt.Fprintf(c.stderr, "Error: Action '%s' takes no parameter(s)\n", name)
+			return 1
+		}
+		out, err := cmd.TransportCommand(ctx, name)
+		if err != nil {
+			fmt.Fprintln(withoutControls{c.stderr}, "Error:", err)
+			c.logErr = c.logged(err, " (its message is on stderr)")
+			return 1
+		}
+		if _, err := fmt.Fprint(withoutControls{c.stdout}, out); err != nil {
+			return 1
+		}
+		return 0
 	case name == "volume" && len(args) == 0:
 		var v device.Volume
 		if v, err = c.sp.Volume(ctx); err == nil {
