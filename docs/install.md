@@ -141,7 +141,7 @@ To update: `git pull && ./install.sh`. This rebuilds the Go executable, refreshe
 - It **never overwrites** a file that isn't already its own: it skips it and tells you. `./install.sh --force` replaces such files, keeping the old one as `<file>.bak`.
 - Running it again removes files that were deleted from the repo.
 - `./install.sh --dev` links the plugin's files instead of copying them, so your edits show up on the bar as you save (for working on the plugin).
-- `./install.sh --uninstall` disarms saved recurring schedules and stops their Beam-owned timer before removing what it installed, menu entries included. Your settings in `~/.config/beam` are kept.
+- `./install.sh --uninstall` disarms saved recurring schedules and stops their Beam-owned timer before removing what it installed, menu entries included. If the timer or saved schedules cannot be disarmed, the installer warns and continues. Follow the printed `systemctl --user disable --now beam-schedule.timer` instruction before reinstalling, then review the saved schedules. An active timer owned by another store must be stopped from that store first. Your settings in `~/.config/beam` are kept.
 - `./install.sh --build-only` only builds the Go program into the checkout's `.local/bin`, and touches nothing in your home folder: for a setup (such as home-manager) that links the checkout's files itself, to run after a `git pull`.
 
 Before uninstalling a package on Linux, use `beam schedule list` and `beam schedule disable ID` for each schedule (or `beam schedule remove ID`). This disarms the saved schedules and stops Beam's timer when the last one is disabled. Do this as the user who enabled the schedules.

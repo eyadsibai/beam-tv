@@ -432,7 +432,7 @@ func (s *session) stopSchedules(ctx context.Context) error {
 	}
 	store := schedule.Store{Dir: filepath.Join(base, "beam", "schedule")}
 	timer := schedule.Systemd{Dir: store.Dir}
-	return store.DisableAll(ctx, func() error {
+	err = store.DisableAll(ctx, func() error {
 		return timer.StopUsing(ctx, func(ctx context.Context, args ...string) ([]byte, error) {
 			path, err := s.Commands.LookPath("systemctl")
 			if err != nil {
@@ -443,6 +443,13 @@ func (s *session) stopSchedules(ctx context.Context) error {
 			return out.Bytes(), err
 		})
 	})
+	if errors.Is(err, schedule.ErrForeignTimer) {
+		return fmt.Errorf("%w; use that store's XDG_STATE_HOME and stop its timer before uninstalling", err)
+	}
+	if err != nil {
+		fmt.Fprintf(s.Err, "Warning: couldn't fully disarm beam-schedule.timer (%v). Stop it by hand if needed: systemctl --user disable --now beam-schedule.timer. Review saved schedules before reinstalling.\n", err)
+	}
+	return nil
 }
 
 func (s *session) menu(ctx context.Context, verb string) {

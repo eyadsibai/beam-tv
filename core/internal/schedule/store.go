@@ -398,23 +398,35 @@ func (s Store) Review(ctx context.Context, verify func(Plan) error) error {
 	})
 }
 
-// DisableAll is the uninstall boundary. All saved schedules are disarmed
-// before the timer and its launcher are removed, including valid schedules
-// whose next occurrence is far away. A later add cannot reactivate them.
+// DisableAll is the uninstall boundary. Attempt to stop the owned timer even
+// if its saved schedules cannot be read. Disarm readable schedules even if
+// systemd is unavailable, so a later install cannot reactivate them. An active
+// timer known to belong to a different store must be left entirely alone.
 func (s Store) DisableAll(ctx context.Context, stop func() error) error {
 	if _, err := os.Lstat(s.Dir); errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
-	return s.locked(ctx, func(rows []Record) error {
-		if err := stop(); err != nil {
-			return err
-		}
-		if !active(rows) && !slices.ContainsFunc(rows, func(r Record) bool { return r.invalidChanged }) {
-			return nil
-		}
-		for i := range rows {
-			rows[i].Enabled = false
-		}
-		return s.write(rows)
-	})
+	if _, err := runtime.PrivateDir(s.Dir); err != nil {
+		return err
+	}
+	unlock, err := runtime.LockContext(ctx, filepath.Join(s.Dir, ".lock"), 45*time.Second)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	rows, readErr := s.read()
+	stopErr := stop()
+	if errors.Is(stopErr, ErrForeignTimer) {
+		return stopErr
+	}
+	if readErr != nil {
+		return errors.Join(readErr, stopErr)
+	}
+	if !active(rows) && !slices.ContainsFunc(rows, func(r Record) bool { return r.invalidChanged }) {
+		return stopErr
+	}
+	for i := range rows {
+		rows[i].Enabled = false
+	}
+	return errors.Join(stopErr, s.write(rows))
 }

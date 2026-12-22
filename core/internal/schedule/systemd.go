@@ -31,6 +31,9 @@ Unit=beam-schedule.service
 WantedBy=timers.target
 `
 
+// ErrForeignTimer indicates that the active timer belongs to a different store.
+var ErrForeignTimer = errors.New("won't stop a systemd timer belonging to another store")
+
 type Systemd struct{ Dir, Launcher string }
 
 // quoteSystemd encodes one systemd word, including literal percent specifiers.
@@ -167,8 +170,11 @@ func (s Systemd) StopUsing(ctx context.Context, run func(context.Context, ...str
 		return err
 	}
 	actual, err := filepath.EvalSymlinks(fragment)
-	if err != nil || actual != ours {
-		return errors.New("won't stop a systemd timer belonging to another store")
+	if err != nil {
+		return errors.New("couldn't verify the systemd user timer's ownership")
+	}
+	if actual != ours {
+		return ErrForeignTimer
 	}
 	stop, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()

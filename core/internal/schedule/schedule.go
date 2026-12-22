@@ -92,13 +92,23 @@ func (r Rule) occurs(day time.Time, loc *time.Location) time.Time {
 	return first
 }
 
-// Next returns the first future occurrence (if any), past the last claimed date.
+// Ignore a claim more than one civil day in the future. A badly set clock
+// must not suppress an otherwise valid recurring schedule for years.
+func relevantClaim(day time.Time, claimed string) string {
+	if claimed > day.AddDate(0, 0, 1).Format("2006-01-02") {
+		return ""
+	}
+	return claimed
+}
+
+// Next returns the first future occurrence (if any), past the relevant claim.
 func (r Rule) Next(after time.Time, claimed string) time.Time {
 	loc, err := time.LoadLocation(r.Zone)
 	if err != nil {
 		return time.Time{}
 	}
 	day := civilDay(after.In(loc))
+	claimed = relevantClaim(day, claimed)
 	if previous, err := time.Parse("2006-01-02", claimed); err == nil && !previous.Before(day) {
 		day = previous.AddDate(0, 0, 1)
 	}
@@ -112,13 +122,14 @@ func (r Rule) Next(after time.Time, claimed string) time.Time {
 }
 
 // Due returns the local occurrence date when now is within the grace period.
-// Only dates after the last claim can run, even after the wall clock goes back.
+// Only dates after the relevant claim can run, even after small clock corrections.
 func (r Rule) Due(now, created time.Time, claimed string) string {
 	loc, err := time.LoadLocation(r.Zone)
 	if err != nil {
 		return ""
 	}
 	day := civilDay(now.In(loc))
+	claimed = relevantClaim(day, claimed)
 	for _, d := range []time.Time{day, day.AddDate(0, 0, -1)} {
 		date := d.Format("2006-01-02")
 		if date <= claimed {

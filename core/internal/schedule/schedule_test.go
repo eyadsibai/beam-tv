@@ -71,6 +71,32 @@ func TestGraceAndDuplicateLocalTime(t *testing.T) {
 	}
 }
 
+func TestFutureClaimAfterBadClockDoesNotBlockSchedule(t *testing.T) {
+	r, err := ParseRule("daily", "23:00", "UTC")
+	if err != nil {
+		t.Fatal(err)
+	}
+	created := instant("2026-03-01T00:00:00Z")
+	at := instant("2026-03-05T23:00:00Z")
+	for _, claim := range []string{"2030-01-01", "2026-03-07"} {
+		if got := r.Due(at, created, claim); got != "2026-03-05" {
+			t.Errorf("future claim %s stopped today's occurrence: %q", claim, got)
+		}
+		if got := r.Next(at.Add(-time.Second), claim); !got.Equal(at) {
+			t.Errorf("future claim %s hid the next occurrence: %s", claim, got)
+		}
+	}
+	for _, claim := range []string{"2026-03-05", "2026-03-06"} {
+		if got := r.Due(at, created, claim); got != "" {
+			t.Errorf("recent claim %s allowed a replay: %q", claim, got)
+		}
+		day, _ := time.Parse("2006-01-02", claim)
+		if got := r.Next(at.Add(-time.Second), claim); !got.Equal(day.AddDate(0, 0, 1).Add(23 * time.Hour)) {
+			t.Errorf("recent claim %s did not advance next occurrence: %s", claim, got)
+		}
+	}
+}
+
 func TestRuleRefusesInvalidInputs(t *testing.T) {
 	for _, c := range [][3]string{{"monthly", "12:00", "UTC"}, {"daily", "24:00", "UTC"}, {"daily", "1:00", "UTC"}, {"daily", "12:00", "Local"}, {"daily", "12:00", "/etc/localtime"}, {"daily", "12:00", "No/Such_Zone"}} {
 		if _, err := ParseRule(c[0], c[1], c[2]); err == nil {
