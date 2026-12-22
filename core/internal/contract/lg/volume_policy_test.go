@@ -271,3 +271,100 @@ quiet_hours=[{from=%q,to=%q,max=25}]
 		t.Errorf("sequence wasn't repaired: %q %v %v", data, err, parseErr)
 	}
 }
+
+// A stopped process can hold the intent file lock independently of the
+// volume-policy.lock or the per-TV command lock. Mute must still work,
+// while an unmute with uncertain order must stop before a write.
+func TestVolumePolicyLGIntentLockUnavailable(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		args      []string
+		muted     bool
+		wantMuted bool
+		code      int
+		err       string
+	}{
+		{"mute", []string{"mute"}, false, true, 0, "^$"},
+		{"unmute", []string{"unmute"}, true, true, 1, ".*mute ordering lock.*\\n"},
+		{"toggle", []string{"key", "MUTE"}, true, true, 1, ".*mute ordering lock.*\\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newTV(t)
+			h.appendConfig(tvCaps)
+			h.sim.Set(to{"volume": 12, "muted": tc.muted})
+			path := h.Path("state/beam/lg-" + h.host + ".want")
+			if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+				t.Fatal(err)
+			}
+			lock, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0600)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer lock.Close()
+			if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+				t.Fatal(err)
+			}
+			p := h.start(tc.args...)
+			h.Within(5*time.Second, "command completes with intent lock unavailable", p.Ended)
+			p.Wait().WantMatch(tc.code, "^$", tc.err)
+			h.wantVolume(12, tc.wantMuted)
+		})
+	}
+}
+
+func TestVolumePolicyLGIntentLockLostBeforeUnmute(t *testing.T) {
+	h := newTV(t)
+	h.appendConfig(tvCaps)
+	h.sim.Set(to{"volume": 12, "muted": true})
+	path := h.Path("state/beam/lg-" + h.host)
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		t.Fatal(err)
+	}
+	tvLock, err := os.OpenFile(path+".lock", os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tvLock.Close()
+	if err := syscall.Flock(int(tvLock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		t.Fatal(err)
+	}
+	p := h.startAsked("unmute")
+	intent, err := os.OpenFile(path+".want", os.O_RDWR, 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer intent.Close()
+	h.Within(5*time.Second, "admitted intent lock available", func() bool {
+		return syscall.Flock(int(intent.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) == nil
+	})
+	if err := syscall.Flock(int(tvLock.Fd()), syscall.LOCK_UN); err != nil {
+		t.Fatal(err)
+	}
+	h.Within(5*time.Second, "unmute refuses after admitted intent becomes busy", p.Ended)
+	p.Wait().WantMatch(1, "^$", ".*mute ordering lock.*\n")
+	h.wantVolume(12, true)
+}
+
+func TestVolumePolicyLGIntentLockLostDuringRetry(t *testing.T) {
+	h := newTV(t)
+	h.withMAC()
+	h.appendConfig(tvCaps)
+	h.sim.Set(to{"power": "off", "volume": 12, "muted": true})
+	h.with(noWOL).Beam("on").Want(0, woken, "")
+	h.sim.Set(to{"power": "on", "errors": to{"ssap://audio/setMute": postWakeRefusal}})
+	p := h.with("LGTV_DEBUG=1").start("unmute")
+	h.Until("first unmute refusal", func() bool { return strings.Contains(p.Err(), "audio isn't ready yet") || p.Ended() })
+	path := h.Path("state/beam/lg-" + h.host + ".want")
+	intent, err := os.OpenFile(path, os.O_RDWR, 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer intent.Close()
+	h.Within(5*time.Second, "intent lock available during retry", func() bool {
+		return syscall.Flock(int(intent.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) == nil
+	})
+	h.sim.Set(to{"errors": to{}})
+	h.Within(5*time.Second, "unmute retry refuses after intent becomes busy", p.Ended)
+	p.Wait().WantMatch(1, "^$", "(?s).*mute ordering lock.*\n")
+	h.wantVolume(12, true)
+}

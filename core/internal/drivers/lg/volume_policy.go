@@ -2,6 +2,7 @@ package lg
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
@@ -86,7 +87,11 @@ func (s *session) policyKey(ctx context.Context, name string, flush func() error
 					n = config.Want(want, "toggle")
 				} else {
 					var admitted bool
-					n, admitted = config.AdmitWant(want, "toggle", reservation)
+					var err error
+					n, admitted, err = admitMute(want, "toggle", reservation)
+					if err != nil {
+						return err
+					}
 					if !admitted {
 						return nil
 					}
@@ -103,11 +108,19 @@ func (s *session) policyKey(ctx context.Context, name string, flush func() error
 			}
 			if want != "" {
 				var admitted bool
-				n, admitted = config.AdmitWant(want, "toggle", reservation)
+				var err error
+				n, admitted, err = admitMute(want, "toggle", reservation)
+				if err != nil {
+					return err
+				}
 				if !admitted {
 					return nil
 				}
-				if config.AskedSince(want, n) {
+				newer, err := config.CheckAskedSince(want, n)
+				if errors.Is(err, config.ErrWantBusy) {
+					return muteOrderBusy(err)
+				}
+				if newer {
 					return nil
 				}
 			}

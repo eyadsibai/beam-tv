@@ -133,6 +133,7 @@ type WantReservation struct {
 	sequence int64
 	before   int64
 	recorded bool
+	busy     bool
 }
 
 // ReserveWant gives a request its place in order without admitting it.
@@ -142,11 +143,14 @@ func ReserveWant(name string) WantReservation {
 	if err == nil {
 		defer f.Close()
 	} else {
+		if errors.Is(err, ErrWantBusy) {
+			return WantReservation{busy: true}
+		}
 		// The state may be read-only. Retain any readable admitted
 		// sequence, even when we cannot record a reservation.
 		data, err = readWant(name)
 		if err != nil {
-			return WantReservation{}
+			return WantReservation{busy: errors.Is(err, ErrWantBusy)}
 		}
 	}
 	last, _ := wanted(data)
@@ -201,15 +205,24 @@ func writeWantSequence(name string, n int64) error {
 // request is still live or has already been sent. If the state is unwritable,
 // use main's best-effort behavior: zero means no intent recorded. Callers
 // must still check the volume policy before sending an unmute.
-func AdmitWant(name, what string, r WantReservation) (int64, bool) {
+func AdmitWant(name, what string, r WantReservation) (int64, bool, error) {
+	if r.busy {
+		return 0, false, ErrWantBusy
+	}
 	if r.sequence == 0 {
-		return 0, true
+		return 0, true, nil
 	}
 	f, data, err := lockWant(name, false)
 	if err == nil {
 		defer f.Close()
 	} else {
-		data, _ = readWant(name)
+		if errors.Is(err, ErrWantBusy) {
+			return 0, false, err
+		}
+		data, err = readWant(name)
+		if errors.Is(err, ErrWantBusy) {
+			return 0, false, err
+		}
 	}
 	last, pid := wanted(data)
 	// When a sidecar was lost or could not be written, a sequence can
@@ -222,33 +235,41 @@ func AdmitWant(name, what string, r WantReservation) (int64, bool) {
 	fields := strings.Fields(string(data))
 	laterMute := last > r.before && len(fields) >= 2 && fields[len(fields)-1] == "mute"
 	if (last >= r.sequence || uncertain && last > r.before || laterMute) && (pid == 0 || alive(pid)) {
-		return 0, false
+		return 0, false, nil
 	}
 	if f == nil || writeWant(f, r.sequence, what) != nil {
-		return 0, true
+		return 0, true, nil
 	}
-	return r.sequence, true
+	return r.sequence, true, nil
 }
 
 // AskedSince is whether a command asked after the one Want gave n, and is still there to
 // do it: one killed while it waited doesn't count.
 func AskedSince(name string, n int64) bool {
-	f, err := os.Open(filepath.Join(StateDir(), name))
+	newer, _ := CheckAskedSince(name, n)
+	return newer
+}
+
+// CheckAskedSince distinguishes contention from an unavailable intent file.
+// An unmute can decline to proceed when a newer request might be admitting.
+func CheckAskedSince(name string, n int64) (bool, error) {
+	if n <= 0 {
+		return false, nil
+	}
+	data, err := readWant(name)
 	if err != nil {
-		return false
+		return false, err
 	}
-	defer f.Close()
-	if flockWait(f, syscall.LOCK_SH) != nil {
-		return false
-	}
-	data, _ := io.ReadAll(f)
 	last, pid := wanted(data)
-	return n > 0 && last > n && (pid == 0 || alive(pid)) // 0: sent, or no pid noted
+	return last > n && (pid == 0 || alive(pid)), nil
 }
 
 // Settled marks request n, when it's still the last one asked, as sent: its pid goes (0),
 // so the commands that asked before it skip theirs even after it has exited.
 func Settled(name string, n int64) {
+	if n <= 0 {
+		return
+	}
 	f, err := os.OpenFile(filepath.Join(StateDir(), name), os.O_RDWR, 0)
 	if err != nil {
 		return
@@ -296,10 +317,22 @@ func alive(pid int64) bool {
 	return err == nil || err == syscall.EPERM
 }
 
+// ErrWantBusy indicates active contention, as distinct from state that cannot
+// be written. A direct mute can proceed without ordering; a request that
+// could unmute must not race a newer admitted action.
+var ErrWantBusy = errors.New("mute ordering lock is busy")
+
 func flockWait(f *os.File, how int) error {
+	deadline := time.Now().Add(250 * time.Millisecond)
 	for {
-		if err := syscall.Flock(int(f.Fd()), how); err != syscall.EINTR {
+		err := syscall.Flock(int(f.Fd()), how|syscall.LOCK_NB)
+		if err != syscall.EINTR && err != syscall.EWOULDBLOCK {
 			return err
 		}
+		left := time.Until(deadline)
+		if left <= 0 {
+			return ErrWantBusy
+		}
+		time.Sleep(min(left, 10*time.Millisecond))
 	}
 }

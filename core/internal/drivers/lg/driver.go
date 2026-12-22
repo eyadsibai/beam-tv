@@ -340,7 +340,11 @@ func (s *session) Mute(ctx context.Context, on bool) error {
 	return target.MuteVolume(ctx, on, s.policyVolume, func(_ int, _ bool) error {
 		if !on {
 			var admitted bool
-			n, admitted = config.AdmitWant(want, "unmute", reservation)
+			var err error
+			n, admitted, err = admitMute(want, "unmute", reservation)
+			if err != nil {
+				return err
+			}
 			if !admitted {
 				return nil
 			}
@@ -353,6 +357,18 @@ func (s *session) muteIntentFile() string {
 	return "lg-" + s.tv.host + ".want"
 }
 
+func muteOrderBusy(err error) error {
+	return device.Wrap(device.ErrCantDo, "mute ordering lock is busy; try again", errors.Join(device.ErrVolumePolicy, err))
+}
+
+func admitMute(want, what string, reservation config.WantReservation) (int64, bool, error) {
+	n, admitted, err := config.AdmitWant(want, what, reservation)
+	if err != nil {
+		err = muteOrderBusy(err)
+	}
+	return n, admitted, err
+}
+
 func (s *session) mute(ctx context.Context, on bool, want string, n int64) error {
 	wait, cancel := context.WithTimeout(ctx, lockWait)
 	unlock, err := config.LockState(wait, "lg-"+s.tv.host+".lock")
@@ -362,14 +378,26 @@ func (s *session) mute(ctx context.Context, on bool, want string, n int64) error
 	} else {
 		defer unlock()
 	}
-	if config.AskedSince(want, n) {
-		return nil // never sent: the later one asked speaks for both
+	// A direct mute can still be sent if ordering is unavailable. For
+	// unmute, active contention means a newer mute may be admitting.
+	var orderingErr error
+	superseded := func() bool {
+		newer, err := config.CheckAskedSince(want, n)
+		if !on && errors.Is(err, config.ErrWantBusy) {
+			orderingErr = muteOrderBusy(err)
+			return true
+		}
+		return newer
+	}
+	if superseded() {
+		return orderingErr // a known later request speaks for both
 	}
 	// Refused after a wake, and replaced while it waited to retry, it wasn't taken:
 	// ErrSuperseded, which beam says and exits 1 for
-	err = s.audioWrite(ctx, "ssap://audio/setMute", map[string]any{"mute": on}, func() bool {
-		return config.AskedSince(want, n)
-	})
+	err = s.audioWrite(ctx, "ssap://audio/setMute", map[string]any{"mute": on}, superseded)
+	if orderingErr != nil {
+		return orderingErr
+	}
 	if err != nil {
 		return err
 	}
