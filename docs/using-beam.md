@@ -73,6 +73,10 @@ After a Beam upgrade, `beam cast add` waits for the previous queued video to res
 
 On an LG TV that has just woken, casting retries renderer discovery within a minute even when the TV already answers normal controls. For a minute after a Beam wake request, an audio write rejected with error 19 is retried for up to 15 seconds. Other refusals are reported immediately. A converted stream keeps showing its estimated playback position while the TV reports a frozen clock and continues fetching the stream. When its own clock moves again, Beam follows that clock. Use `beam seek 0:30` to jump to thirty seconds; seeking, pausing or advancing an empty queue reports that nothing is playing.
 
+For web links, Beam uses the cookies yt-dlp supplies for each selected stream. Each cookie stays within the original media host and port, subject to its domain, path, expiry and HTTPS restrictions. The usual HTTP-to-HTTPS upgrade on standard ports is allowed. A site's page host or another CDN host cannot receive these cookies just because it belongs to the link. This also applies to redirects and HLS entries. Beam keeps the cookies in the private relay, off ffmpeg's command line, the cast status and logs.
+
+When yt-dlp's usual choice is segmented DASH, Beam asks once for the best available file or HLS format using the same codec preferences and resolution limits. Beam reports a known reduction in resolution or frame rate, or a change from HDR to SDR, during preparation and in the log. If yt-dlp still finds only segmented DASH, Beam reports that it cannot play the link.
+
 ### One video on several TVs
 
 A broadcast plays one video, a file or a link, on several TVs at once, whatever their make:

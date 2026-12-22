@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/urlopen"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/youtube"
 )
@@ -150,6 +151,10 @@ func (p *preparer) prepareFor(ctx context.Context, it item, link *found, target 
 	case "library":
 		v, err = p.fromLibrary(ctx, it, target, asked, resume, dir, encoder, note)
 	case "url":
+		if link.qualityNotice != "" {
+			note(link.qualityNotice)
+			beamlog.LogSafe("cast", "WARN", link.qualityNotice, "")
+		}
 		v = p.link(it, link, target, resume, encoder)
 	default:
 		v, err = p.file(ctx, it, target, resume, dir, encoder, note)

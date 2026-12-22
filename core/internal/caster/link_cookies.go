@@ -1,0 +1,274 @@
+package caster
+
+import (
+	"net/http"
+	"net/netip"
+	"net/url"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/eyadsibai/beam-tv/core/internal/py"
+)
+
+// yt-dlp serializes the cookies for a selected format as consecutive
+// name=value; Domain=...; Path=...; Secure; Expires=<epoch>; Version=...
+// groups. A raw Cookie header has no scope and cannot be used for this.
+func linkHeaders(headers *py.Object) *py.Object {
+	if headers == nil {
+		return nil
+	}
+	out := py.NewObject()
+	for _, name := range headers.Keys {
+		if !strings.EqualFold(name, "Cookie") && !strings.EqualFold(name, "Cookie2") {
+			out.Set(name, headers.Get(name))
+		}
+	}
+	if !py.Truthy(out) {
+		return nil
+	}
+	return out
+}
+
+// Split at attribute separators, never at a semicolon within a quoted value.
+// Reject control characters, ambiguous quoting and excessive input as a whole.
+func cookieFields(raw string) []string {
+	if len(raw) > 64<<10 {
+		return nil
+	}
+	var fields []string
+	start := 0
+	quoted, escaped := false, false
+	for i := 0; i < len(raw); i++ {
+		ch := raw[i]
+		if ch < 0x20 || ch == 0x7f {
+			return nil
+		}
+		switch {
+		case escaped:
+			escaped = false
+		case quoted && ch == '\\':
+			escaped = true
+		case ch == '"':
+			quoted = !quoted
+		case ch == ';' && !quoted:
+			fields = append(fields, strings.TrimLeft(raw[start:i], " "))
+			start = i + 1
+		}
+	}
+	if quoted || escaped {
+		return nil
+	}
+	return append(fields, strings.TrimLeft(raw[start:], " "))
+}
+
+func cookieDomain(domain, host string) bool {
+	domain = asciiLower(strings.TrimPrefix(domain, "."))
+	host = asciiLower(host)
+	if domain == "" {
+		return false
+	}
+	if _, err := netip.ParseAddr(host); err == nil {
+		return host == domain
+	}
+	return host == domain || strings.HasSuffix(host, "."+domain)
+}
+
+func cookieDefaultPath(u *url.URL) string {
+	path := u.EscapedPath()
+	i := strings.LastIndexByte(path, '/')
+	if i <= 0 {
+		return "/"
+	}
+	return path[:i]
+}
+
+func cookiePath(path, request string) bool {
+	if request == "" {
+		request = "/"
+	}
+	return request == path || strings.HasPrefix(request, path) &&
+		(strings.HasSuffix(path, "/") || request[len(path)] == '/')
+}
+
+func cookieAttribute(name string) bool {
+	switch name {
+	case "domain", "path", "secure", "expires", "version", "httponly", "max-age", "samesite", "comment", "commenturl", "port", "discard", "partitioned", "priority":
+		return true
+	}
+	return false
+}
+
+// Cookies are private to the media format that supplied them. Unscoped or
+// malformed groups are dropped. A missing Path gets the RFC default for that
+// media URL. Only the original media host (with relay's same-port/upgrade
+// rule) can ever receive these cookies, even when Domain is broader.
+type extractedCookies struct {
+	scoped        []http.Cookie
+	values        []string
+	unknownValues bool
+}
+
+func linkCookies(raw any, media string) extractedCookies {
+	var result extractedCookies
+	if raw == nil {
+		return result
+	}
+	data, ok := raw.(string)
+	if !ok {
+		result.unknownValues = true
+		return result
+	}
+	fields := cookieFields(data)
+	if fields == nil {
+		result.unknownValues = true
+		return result
+	}
+	u, _ := url.Parse(media)
+	var err error
+	var current *http.Cookie
+	var invalid bool
+	seen := map[string]bool{}
+	commit := func() {
+		if current == nil || invalid || u == nil || !cookieDomain(current.Domain, u.Hostname()) {
+			return
+		}
+		if !seen["path"] {
+			current.Path = cookieDefaultPath(u)
+		}
+		if !strings.HasPrefix(current.Path, "/") || current.Valid() != nil {
+			return
+		}
+		current.Raw = ""
+		result.scoped = append(result.scoped, *current)
+	}
+	for _, field := range fields {
+		if field == "" {
+			continue
+		}
+		name, value, hasValue := strings.Cut(field, "=")
+		name = asciiLower(strings.TrimSpace(name))
+		if !cookieAttribute(name) {
+			if !hasValue {
+				// A bare token cannot start a new cookie. Treat an
+				// unknown flag as a malformed restriction on this one.
+				invalid = true
+				result.unknownValues = true
+				continue
+			}
+			commit()
+			current, err = http.ParseSetCookie(field)
+			invalid = err != nil
+			if invalid {
+				result.unknownValues = true
+			} else if current.Value != "" {
+				result.values = append(result.values, current.Value)
+			}
+			seen = map[string]bool{}
+			continue
+		}
+		if current == nil || invalid {
+			continue
+		}
+		if seen[name] {
+			invalid = true
+			continue
+		}
+		seen[name] = true
+		switch name {
+		case "domain":
+			current.Domain = value
+			invalid = !hasValue || value == ""
+		case "path":
+			current.Path = value
+			invalid = !hasValue || !strings.HasPrefix(value, "/")
+		case "secure":
+			current.Secure = true
+			invalid = hasValue
+		case "expires":
+			seconds, err := strconv.ParseInt(value, 10, 64)
+			invalid = !hasValue || err != nil || seconds <= 0 || seconds > 253402300799 // through year 9999
+			if !invalid {
+				current.Expires = time.Unix(seconds, 0)
+			}
+		case "version":
+			// yt-dlp uses this for the old Netscape/RFC cookies. It
+			// changes neither the cookie's scope nor its value.
+			invalid = !hasValue || value != "0" && value != "1"
+		default:
+			// yt-dlp doesn't emit these attributes. Refusing the
+			// group is safer than silently dropping a restriction.
+			invalid = true
+		}
+	}
+	commit()
+	return result
+}
+
+// Raw Cookie headers from older extractors are discarded as request headers,
+// but their values are still private if the extractor echoes them in a title.
+func headerCookieValues(headers *py.Object) extractedCookies {
+	var result extractedCookies
+	if headers == nil {
+		return result
+	}
+	for _, name := range headers.Keys {
+		if !strings.EqualFold(name, "Cookie") && !strings.EqualFold(name, "Cookie2") {
+			continue
+		}
+		raw, ok := headers.Get(name).(string)
+		if !ok || len(raw) > 64<<10 {
+			result.unknownValues = true
+			continue
+		}
+		if strings.TrimSpace(raw) == "" {
+			continue
+		}
+		cookies, err := http.ParseCookie(raw)
+		if err != nil {
+			result.unknownValues = true
+			continue
+		}
+		for _, c := range cookies {
+			if c.Value != "" {
+				result.values = append(result.values, c.Value)
+			}
+		}
+	}
+	return result
+}
+
+func hideCookieValues(title string, values []string) string {
+	// Long values first, so a shorter cookie cannot leave a fragment of
+	// a longer one visible. A single replacement pass avoids recursion.
+	seen := map[string]bool{}
+	var forms []string
+	for _, value := range values {
+		for _, form := range []string{value, url.QueryEscape(value), url.PathEscape(value)} {
+			if !seen[form] {
+				seen[form] = true
+				forms = append(forms, form)
+			}
+		}
+	}
+	sort.SliceStable(forms, func(i, j int) bool { return len(forms[i]) > len(forms[j]) })
+	var pairs []string
+	for _, form := range forms {
+		pairs = append(pairs, form, "…")
+	}
+	return strings.NewReplacer(pairs...).Replace(title)
+}
+
+// addLinkCookies is called just before each outgoing request, after every
+// redirect and for each HLS entry. The media origin is checked by the relay.
+// Use the logical URL here, even when its connection was pinned to an IP.
+func addLinkCookies(req *http.Request, to *url.URL, cookies []http.Cookie, now time.Time) {
+	for i := range cookies {
+		c := &cookies[i]
+		if cookieDomain(c.Domain, to.Hostname()) && cookiePath(c.Path, to.EscapedPath()) &&
+			(!c.Secure || to.Scheme == "https") && (c.Expires.IsZero() || now.Before(c.Expires)) {
+			req.AddCookie(c)
+		}
+	}
+}
