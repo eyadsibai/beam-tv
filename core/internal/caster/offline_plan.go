@@ -140,8 +140,18 @@ func OfflinePlan(ctx context.Context, snapshot config.DispatchSettings, tv *conf
 		plan.Refuse("local video file is missing")
 		return plan, 1
 	}
-	if err == nil && st.IsDir() || flags["--folder"] {
+	if err != nil {
+		unknownMedia(&plan, "the local media file could not be inspected")
+		return plan, 0
+	}
+	if st.IsDir() || flags["--folder"] {
 		unknownMedia(&plan, "the folder's video list needs runtime resolution")
+		return plan, 0
+	}
+	// Do not open a known special file. The probe independently checks the
+	// open descriptor in case the file changes after this stat.
+	if !st.Mode().IsRegular() {
+		unknownMedia(&plan, "the local media source is not a regular file")
 		return plan, 0
 	}
 	if plan.DASH {

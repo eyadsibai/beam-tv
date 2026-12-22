@@ -3,6 +3,7 @@
 package beam
 
 import (
+	"fmt"
 	"os"
 	"reflect"
 	"strings"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/contract"
+	"github.com/eyadsibai/beam-tv/core/internal/sim/lg"
 )
 
 // ffprobe has HOME=/dev/null, so the usual forbidden tool's HOME-relative
@@ -56,20 +58,57 @@ func TestCastPlanRefusesSceneCollision(t *testing.T) {
 	// A scene takes precedence over the TV of the same name in execution.
 	// An apparently read-only cast request must run neither.
 	must(t, os.MkdirAll(h.Path("config/beam/scenes"), 0700))
-	h.File("config/beam/scenes/den", "cast stop\n", 0o600)
+	h.File("config/beam/scenes/den", "use box\n", 0o600)
 	before := explainFiles(t, h)
 	for _, args := range [][]string{
 		{"den", "cast", "--plan", "movie.mp4"},
 		{"den", "cast", "stop", "--plan"},
 		{"--plan", "cast", "movie.mp4"},
+		{"den", "--plan", "cast", "movie.mp4"},
+		{"--plan", "den", "cast", "movie.mp4"},
+		{"den", "tv", "--plan", "cast", "movie.mp4"},
+		{"den", "--plan"},
+		{"den", "unknown", "cast", "--plan"},
 	} {
 		r := h.Beam(args...)
-		if r.Code != 2 || !strings.Contains(r.Err, "--plan") {
-			t.Errorf("ambiguous plan was not refused: exit %d", r.Code)
+		if r.Code != 2 || !strings.Contains(r.Out+r.Err, "--plan") {
+			t.Errorf("ambiguous plan %q was not refused: exit %d", args, r.Code)
 		}
 	}
 	if !reflect.DeepEqual(before, explainFiles(t, h)) {
 		t.Fatal("ambiguous plan wrote state")
+	}
+}
+
+func TestExplainRefusesSceneCollision(t *testing.T) {
+	h := newCastPlan(t)
+	forbidOfflineProbe(h)
+	must(t, os.MkdirAll(h.Path("config/beam/scenes"), 0700))
+	h.File("config/beam/scenes/den", "use box\n", 0600)
+	before := explainFiles(t, h)
+	r := h.Beam("den", "explain", "--json", "vol", "20")
+	plan := readExplain(t, r, 2)
+	if plan.Complete || !strings.Contains(plan.Error, "scene") {
+		t.Error("ambiguous explain did not return a safe refusal")
+	}
+	if !reflect.DeepEqual(before, explainFiles(t, h)) {
+		t.Fatal("ambiguous explain ran a scene and changed settings")
+	}
+}
+
+func TestCastPlanSceneCollisionReturnsJSON(t *testing.T) {
+	h := newCastPlan(t)
+	forbidOfflineProbe(h)
+	must(t, os.MkdirAll(h.Path("config/beam/scenes"), 0700))
+	h.File("config/beam/scenes/den", "use box\n", 0600)
+	before := explainFiles(t, h)
+	r := h.Beam("den", "cast", "--plan", "--json", h.Path("movie.mp4"))
+	plan := readCastPlan(t, r, 2)
+	if plan.Complete || !strings.Contains(plan.Error, "scene") {
+		t.Error("ambiguous cast plan did not return a safe refusal")
+	}
+	if !reflect.DeepEqual(before, explainFiles(t, h)) {
+		t.Fatal("ambiguous cast plan ran a scene and changed settings")
 	}
 }
 
@@ -188,5 +227,34 @@ func TestExplainUnpairedAndroidTV(t *testing.T) {
 	}
 	if !reflect.DeepEqual(before, explainFiles(t, h)) {
 		t.Fatal("explaining with identity files changed state")
+	}
+}
+
+func TestPlanWordRemainsLiteralText(t *testing.T) {
+	h := contract.New(t)
+	host := contract.Loopback(t, lg.Ports...)
+	tv := contract.NewSim(t, func() (contract.Simulator, error) {
+		return lg.Start(lg.Options{Host: host})
+	})
+	h.ConfigTOML(fmt.Sprintf("default='den'\n[tv.den]\nkind='lg'\nhost=%q\n", host))
+	h.ForbidTools("cast", "ffprobe")
+	if r := h.Beam("pair"); r.Code != 0 {
+		t.Fatalf("pair fixture: exit %d, stderr %q", r.Code, r.Err)
+	}
+	for _, args := range [][]string{
+		{"type", "--plan", "cast", "explain"},
+		{"den", "type", "--plan", "cast", "explain"},
+		{"tv", "type", "--plan", "cast", "explain"},
+	} {
+		tv.Set(map[string]any{"text": "", "clear": true})
+		r := h.Beam(args...)
+		if r.Code != 0 {
+			t.Fatalf("literal text refused: exit %d, stderr %q", r.Code, r.Err)
+		}
+		var state lg.State
+		tv.State(&state)
+		if state.Text != "--plan cast explain" {
+			t.Fatalf("literal command did not reach the TV: %q", state.Text)
+		}
 	}
 }

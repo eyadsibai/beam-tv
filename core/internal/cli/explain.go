@@ -43,6 +43,10 @@ func (b *beam) explain(args []string, positional string) int {
 
 func (b *beam) makeExplainPlan(args []string, positional string) (planning.Plan, int) {
 	plan := planning.New("unknown")
+	if positional != "" && safeScene(positional) {
+		plan.Refuse("TV selector also names a scene; use -t TV with beam explain")
+		return plan, 2
+	}
 	snapshot, err := config.ReadDispatchSettings()
 	if err != nil {
 		var legacy config.LegacyConfig

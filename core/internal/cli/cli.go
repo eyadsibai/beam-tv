@@ -430,7 +430,7 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	if len(words) > 0 && words[0] == "explain" {
 		return b.explain(words[1:], "")
 	}
-	if len(words) > 1 && words[1] == "explain" && !isCommand(words[0]) && !safeScene(words[0]) {
+	if len(words) > 1 && words[1] == "explain" && !isCommand(words[0]) {
 		return b.explain(words[2:], words[0])
 	}
 	if len(words) == 1 && (words[0] == "version" || words[0] == "--version") {

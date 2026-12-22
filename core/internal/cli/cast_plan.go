@@ -15,7 +15,7 @@ import (
 // Recognize a plan before settings, dispatch and logging. A misplaced plan
 // flag must never turn a queue control into a real command.
 func (b *beam) castPlanRequest(ctx context.Context, words []string) (int, bool) {
-	if len(words) < 2 || !caster.HasPlanFlag(words) {
+	if len(words) == 0 || !caster.HasPlanFlag(words) {
 		return 0, false
 	}
 	positional := ""
@@ -23,10 +23,17 @@ func (b *beam) castPlanRequest(ctx context.Context, words []string) (int, bool) 
 		positional, words = words[0], words[1:]
 	}
 	if len(words) > 1 && words[0] == "cast" && words[1] == "--plan" &&
-		(positional == "" || !strings.HasPrefix(positional, "-") && !safeScene(positional)) {
+		(positional == "" || !strings.HasPrefix(positional, "-")) {
 		return b.castPlan(ctx, words[2:], positional), true
 	}
-	if words[0] == "cast" || words[0] == "seek" || len(words) > 1 && words[0] == "tv" && words[1] == "cast" {
+	// Unknown words can dispatch scenes, whose extra arguments do not
+	// prevent execution. Refuse an ambiguous planning request before any
+	// such dispatch, while retaining literal text arguments to commands.
+	if len(words) == 0 ||
+		positional != "" && (strings.HasPrefix(positional, "-") || safeScene(positional)) ||
+		!isCommand(words[0]) ||
+		words[0] == "cast" || words[0] == "seek" ||
+		len(words) > 1 && words[0] == "tv" && (words[1] == "cast" || caster.HasPlanFlag(words[1:2])) {
 		b.logAs = "-"
 		fmt.Fprintln(b.stderr, "beam: use beam cast --plan FILE; --plan is only accepted at the start of cast's arguments")
 		return 2, true
@@ -47,6 +54,10 @@ func (b *beam) castPlan(ctx context.Context, args []string, positional string) i
 
 func (b *beam) makeCastPlan(ctx context.Context, args []string, positional string) (planning.Plan, int) {
 	p := planning.New("cast")
+	if positional != "" && safeScene(positional) {
+		p.Refuse("TV selector also names a scene; use -t TV with beam cast --plan")
+		return p, 2
+	}
 	snapshot, err := config.ReadDispatchSettings()
 	if err != nil {
 		var legacy config.LegacyConfig
