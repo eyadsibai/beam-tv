@@ -6,11 +6,14 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
 	"github.com/eyadsibai/beam-tv/core/internal/drivers/speakerutil"
@@ -257,31 +260,40 @@ type address struct {
 
 // knockOnAll says which TVs and speakers take a connection. They're all tried at once, so a
 // few that are off cost one wait, not one each.
-func (d *Doctor) knockOnAll(ctx context.Context, h house) map[address]bool {
-	all := map[address]bool{}
+func (d *Doctor) knockOnAll(ctx context.Context, h house) map[address]portReply {
+	all := map[address]bool{} // whether a TV at this port has a saved MAC to compare
 	for _, tv := range h.tvs {
 		ports, _ := portsOf(tv)
 		for _, p := range ports {
-			all[address{tv.Value("host"), p}] = true
+			a := address{tv.Value("host"), p}
+			all[a] = all[a] || config.NormMAC(tv.Value("mac")) != ""
 		}
 	}
 	for _, sp := range h.speakers {
-		all[address{sp.Value("host"), speakerPort(sp)}] = true
+		a := address{sp.Value("host"), speakerPort(sp)}
+		if _, already := all[a]; !already {
+			all[a] = false
+		}
 	}
-	answered := map[address]bool{}
+	answered := map[address]portReply{}
 	var mu sync.Mutex
 	var wg sync.WaitGroup
-	for a := range all {
+	for a, compareMAC := range all {
 		if a.host == "" || a.port == 0 {
 			continue
 		}
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			yes := d.answers(ctx, a.host, a.port)
+			reply := d.probe(ctx, a.host, a.port)
+			// Compare only a numeric connected peer's local neighbour cache.
+			// No ARP scan, DNS lookup or TV protocol request is needed.
+			if ip, err := netip.ParseAddr(reply.peer); reply.open && compareMAC && err == nil && !ip.Unmap().IsLoopback() {
+				reply.mac = d.mac(reply.peer)
+			}
 			mu.Lock()
 			defer mu.Unlock()
-			answered[a] = yes
+			answered[a] = reply
 		}()
 	}
 	wg.Wait()
@@ -292,7 +304,7 @@ func (d *Doctor) knockOnAll(ctx context.Context, h house) map[address]bool {
 func paired(tv *config.Dict) (is, known bool) {
 	there := func(path string) bool {
 		st, err := os.Stat(path)
-		return err == nil && st.Mode().IsRegular()
+		return err == nil && st.Mode().IsRegular() && st.Size() > 0
 	}
 	name := tv.Value("name")
 	switch tv.Value("kind") {
@@ -307,7 +319,7 @@ func paired(tv *config.Dict) (is, known bool) {
 	return false, false
 }
 
-func (d *Doctor) checkTV(r *Report, tv *config.Dict, answered map[address]bool) {
+func (d *Doctor) checkTV(r *Report, tv *config.Dict, answered map[address]portReply) {
 	name, kind, host := tv.Value("name"), tv.Value("kind"), tv.Value("host")
 	group := "tv " + name
 	if kind == "cec" {
@@ -317,10 +329,28 @@ func (d *Doctor) checkTV(r *Report, tv *config.Dict, answered map[address]bool) 
 	if host == "" || tvPorts[kind] == nil && kind != "dlna" {
 		return // checkConfig said what's wrong
 	}
-	if is, known := paired(tv); is {
-		r.add(group, OK, "paired", "", "")
-	} else if known {
-		r.add(group, Fail, "paired", "no pairing key", "beam setup   (pairs it; accept the prompt on the TV)")
+	ports, portsOK := portsOf(tv)
+	var replies []portReply
+	for _, p := range ports {
+		replies = append(replies, answered[address{host, p}])
+	}
+	identity := tvIdentity(tv.Value("mac"), replies)
+	if is, known := paired(tv); known {
+		// A saved key says nothing about whether the TV still accepts it.
+		// Pairing to a possibly reassigned address could affect another TV.
+		if is {
+			detail := "local pairing key file present; TV acceptance not checked"
+			if identity != otherMAC {
+				detail += "; if the TV refuses it, confirm its address, then: beam -t " + name + " pair"
+			}
+			r.add(group, OK, "paired", detail, "")
+		} else {
+			fix := "with the TV on, confirm its address, then: beam -t " + name + " pair   (accept the prompt on the TV)"
+			if identity == otherMAC {
+				fix = "confirm the TV's address before pairing; beam setup finds its new address"
+			}
+			r.add(group, Fail, "paired", "no pairing key saved on this computer", fix)
+		}
 	}
 	if kind == "androidtv" && config.FlagOn(tv.Value("adb")) { // optional, so a missing adb only loses its extras
 		if d.which("adb") {
@@ -335,42 +365,135 @@ func (d *Doctor) checkTV(r *Report, tv *config.Dict, answered map[address]bool) 
 		r.add(group, Skip, "answers", host+": a casting-only TV is checked when you cast", "")
 		return
 	}
-	ports, ok := portsOf(tv)
-	if !ok {
+	if !portsOK {
 		r.add(group, Skip, "answers", "its api_port field isn't a port number (see config)", "")
 		return
 	}
 	on := false
-	for _, p := range ports {
-		on = on || answered[address{host, p}]
+	for _, reply := range replies {
+		on = on || reply.open
 	}
-	mac := tv.Value("mac") != ""
-	switch {
-	case on:
-		r.add(group, OK, "answers", host, "")
-	case kind == "chromecast": // no standby to wake it from: it's off with its TV
-		r.add(group, Warn, "answers", host+" doesn't answer: its TV is off, or it has a new address",
-			"turn its TV on; if it is, beam setup finds its new address")
-	case mac:
-		r.add(group, Warn, "answers", host+" doesn't answer: off, asleep or a new address",
-			"beam -t "+name+" tv on   (wakes it); if it's on, beam setup finds its new address")
+	mac := config.NormMAC(tv.Value("mac")) != ""
+	if !on {
+		status, detail, fix := unreachableTV(name, kind, host, mac, commonFailure(replies))
+		r.add(group, status, "answers", detail, fix)
+		return
+	}
+	switch identity {
+	case otherMAC:
+		r.add(group, Warn, "answers", host+" accepts a TCP connection, but its neighbour MAC differs; the address may belong to another device or a changed network interface",
+			"confirm the TV's address, then: beam setup")
+		return
+	case sameMAC:
+		r.add(group, OK, "answers", host+" accepts a TCP connection; neighbour MAC matches the saved one", "")
 	default:
-		r.add(group, Fail, "answers", host+" doesn't answer, and with no MAC address Beam can't wake it",
-			"turn the TV on, then: beam setup   (saves its address and MAC)")
+		r.add(group, OK, "answers", host+" accepts a TCP connection; device identity not checked", "")
 	}
-	if on && kind != "chromecast" && !mac {
+	if kind != "chromecast" && !mac {
 		r.add(group, Warn, "can be woken", "no MAC address saved, so `beam tv on` can't wake it from standby",
 			"run beam setup while the TV is on")
 	}
 }
 
-func checkSpeakers(r *Report, speakers []*config.Dict, answered map[address]bool) {
+type identityEvidence int
+
+const (
+	noIdentity identityEvidence = iota
+	sameMAC
+	otherMAC
+)
+
+// tvIdentity compares only MACs actually observed for connected ports. The
+// neighbour cache is evidence about the address, not proof of a TV identity.
+func tvIdentity(saved string, replies []portReply) identityEvidence {
+	known := config.NormMAC(saved)
+	if known == "" {
+		return noIdentity
+	}
+	result := noIdentity
+	for _, reply := range replies {
+		if observed := config.NormMAC(reply.mac); reply.open && observed != "" {
+			if known != observed {
+				return otherMAC
+			}
+			result = sameMAC
+		}
+	}
+	return result
+}
+
+type portFailure int
+
+const (
+	unknownFailure portFailure = iota
+	noName
+	noRoute
+	deniedPort
+	refusedPort
+)
+
+func failedPort(err error) portFailure {
+	var dns *net.DNSError
+	switch {
+	case errors.As(err, &dns) && dns.IsNotFound:
+		return noName
+	case errors.Is(err, syscall.ENETUNREACH):
+		return noRoute
+	case errors.Is(err, syscall.EACCES) || errors.Is(err, syscall.EPERM):
+		return deniedPort
+	case errors.Is(err, syscall.ECONNREFUSED):
+		return refusedPort
+	default:
+		return unknownFailure
+	}
+}
+
+// Different failures on alternative ports support no single explanation.
+func commonFailure(replies []portReply) portFailure {
+	if len(replies) == 0 {
+		return unknownFailure
+	}
+	first := failedPort(replies[0].err)
+	for _, reply := range replies[1:] {
+		if failedPort(reply.err) != first {
+			return unknownFailure
+		}
+	}
+	return first
+}
+
+func unreachableTV(name, kind, host string, mac bool, why portFailure) (Status, string, string) {
+	switch why {
+	case noName:
+		return Fail, "can't resolve " + host, "check the TV's address or hostname; beam setup if it changed"
+	case noRoute:
+		return Fail, "no network route to " + host, "connect to the TV's network and check its address"
+	case deniedPort:
+		return Fail, "TCP connection to " + host + " was denied", "check network permissions or firewall rules for TV control"
+	}
+	status, fix := Fail, "turn the TV on; check its network and current address, then beam setup"
+	if kind == "chromecast" {
+		status, fix = Warn, "turn its TV on; check the TV's network and current address; beam setup if it changed"
+	} else if mac {
+		status, fix = Warn, "if it's asleep, beam -t "+name+" tv on; if it's on, check its network and address; beam setup if it changed"
+	}
+	detail := host + " doesn't answer: can't tell whether it's off, asleep, at a new address, or blocked by the network or a firewall"
+	if why == refusedPort {
+		detail = host + ": TCP connection refused; a control service or firewall may be rejecting it"
+	}
+	if !mac && kind != "chromecast" {
+		detail += "; no MAC address saved, so Beam can't wake it"
+	}
+	return status, detail, fix
+}
+
+func checkSpeakers(r *Report, speakers []*config.Dict, answered map[address]portReply) {
 	for _, sp := range speakers {
 		host, p := sp.Value("host"), speakerPort(sp)
 		if host == "" || p == 0 || speakerPorts[sp.Value("kind")] == 0 {
 			continue // checkConfig said what's wrong
 		}
-		if answered[address{host, p}] {
+		if answered[address{host, p}].open {
 			r.add("speaker "+sp.Value("name"), OK, "answers", host+" ("+sp.Value("kind")+")", "")
 		} else {
 			r.add("speaker "+sp.Value("name"), Fail, "answers", host+" doesn't answer",
