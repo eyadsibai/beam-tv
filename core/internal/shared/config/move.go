@@ -93,6 +93,35 @@ func ledOut(dir string) (link, to string, err error) {
 	return link, to, err
 }
 
+// move gives the folder its new name and leaves the old one as a link to it, in one step where
+// the file system can: the new name is made a link to itself first, which naming.There takes
+// for nothing, and the two are swapped. Elsewhere there's a moment with no old name.
+func (o oldFolder) move() (moved bool, err error) {
+	if isLink(o.now) { // left by one that was stopped before the swap: stays let no other through
+		if err := os.Remove(o.now); err != nil {
+			return false, err
+		}
+	}
+	if err := os.Symlink(naming.New, o.now); err != nil {
+		return false, err
+	}
+	if exchange(o.before, o.now) == nil {
+		return true, nil
+	}
+	if err := os.Remove(o.now); err != nil {
+		return false, err
+	}
+	if err := rename(o.before, o.now); err != nil {
+		return false, err
+	}
+	if err := os.Symlink(naming.New, o.before); errors.Is(err, fs.ErrExist) {
+		return true, fmt.Errorf("a Beam that was running has made %s again: stop it, then remove that folder", o.before)
+	} else if err != nil {
+		return true, fmt.Errorf("moved, but %s couldn't be left as a link: %w", o.before, err)
+	}
+	return true, nil
+}
+
 // MoveFolders gives the settings, state and cache folders their new name, saying so on out. A
 // folder keeps its files and who may read them. The old name is left as a link to the new one:
 // a program of before the rename, or one started by an older Beam, goes on finding the same
@@ -115,15 +144,12 @@ func MoveFolders(out io.Writer) (left []error, err error) {
 			left = append(left, fmt.Errorf("%w; %s", why, o.instead()))
 			continue
 		}
-		if err := rename(o.before, o.now); err != nil {
-			left = append(left, err)
-			continue
+		moved, err := o.move()
+		if moved {
+			fmt.Fprintf(out, "moved %s to %s\n", o.before, o.now)
 		}
-		fmt.Fprintf(out, "moved %s to %s\n", o.before, o.now)
-		if err := os.Symlink(naming.New, o.before); errors.Is(err, fs.ErrExist) {
-			left = append(left, fmt.Errorf("a Beam that was running has made %s again: stop it, then remove that folder", o.before))
-		} else if err != nil {
-			left = append(left, fmt.Errorf("moved, but %s couldn't be left as a link: %w", o.before, err))
+		if err != nil {
+			left = append(left, err)
 		}
 	}
 	return left, nil

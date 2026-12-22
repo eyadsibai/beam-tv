@@ -289,6 +289,66 @@ func TestSettingsMoveLeavesManagedFolders(t *testing.T) {
 	}
 }
 
+// Someone goes back to the Beam of before once the folders have moved: it reads and writes the
+// same settings, keys and state by the old name, and this one sees what it wrote.
+func TestSettingsMoveThenTheOldName(t *testing.T) {
+	h := upgraded(t)
+	before := h.Before()
+	before.Beam("tv", "host").Want(0, "127.0.0.2\n", "")
+	if r := h.Run("rimokon", "settings", "move"); r.Code != 0 {
+		t.Fatalf("settings move: %+v", r)
+	}
+	before.Beam("tv", "host").Want(0, "127.0.0.2\n", "")
+	before.Beam("use", "bed").Want(0, "commands now go to bed\n", "")
+	h.Beam("tv", "host").Want(0, "127.0.0.3\n", "")
+	h.Beam("use", "living").Want(0, "commands now go to living\n", "")
+	before.Beam("tv", "host").Want(0, "127.0.0.2\n", "")
+
+	// A file it makes new, and one it replaces, are where the new name has them
+	file(t, h, "config/beam/keys/bed.lg-client-key", "another")
+	file(t, h, "config/beam/keys/living.lg-client-key", "a-newer-key")
+	for name, want := range map[string]string{"bed": "another", "living": "a-newer-key"} {
+		got, err := os.ReadFile(h.Path("config/rimokon/keys", name+".lg-client-key"))
+		if err != nil || string(got) != want {
+			t.Errorf("%s's key by the new name: %q, %v", name, got, err)
+		}
+	}
+	for _, base := range []string{"config", "state", "cache"} {
+		wantLink(t, h, base+"/beam", "rimokon") // still: nothing put a folder in its place
+	}
+}
+
+// home-manager links the settings folder alone; state and cache are ordinary folders. Those two
+// move, the settings stay, and everything goes on through both names.
+func TestSettingsMoveWithOnlyTheSettingsLinked(t *testing.T) {
+	h := upgraded(t)
+	must(t, os.MkdirAll(h.Path("dotfiles"), 0o700))
+	must(t, os.Rename(h.Path("config/beam"), h.Path("dotfiles/beam")))
+	must(t, os.Symlink(h.Path("dotfiles/beam"), h.Path("config/beam")))
+	before := h.Before()
+	for range 2 { // and again: still nothing to do about the settings
+		r := h.Run("rimokon", "settings", "move")
+		if r.Code != 1 {
+			t.Errorf("settings move: %+v", r)
+		}
+		mustSay(t, r.Err, h.Path("config/beam"), "dotfiles")
+		wantLink(t, h, "config/beam", h.Path("dotfiles/beam"))
+		wantLink(t, h, "state/beam", "rimokon")
+		wantLink(t, h, "cache/beam", "rimokon")
+		wantThere(t, h, false, "config/rimokon")
+		wantThere(t, h, true, "state/rimokon/learned", "cache/rimokon/thumbs/a.jpg")
+	}
+	h.Beam("use", "bed").Want(0, "commands now go to bed\n", "")
+	before.Beam("tv", "host").Want(0, "127.0.0.3\n", "")
+	before.Beam("use", "living").Want(0, "commands now go to living\n", "")
+	h.Beam("tv", "host").Want(0, "127.0.0.2\n", "")
+	text, err := os.ReadFile(h.Path("dotfiles/beam/config.toml"))
+	must(t, err)
+	mustSay(t, string(text), "living")
+	wantLink(t, h, "config/beam", h.Path("dotfiles/beam"))
+	wantThere(t, h, false, "config/rimokon")
+}
+
 func TestSettingsMoveWaitsForTheCastService(t *testing.T) {
 	h := upgraded(t)
 	must(t, os.MkdirAll(h.Path("run/cast"), 0o700))

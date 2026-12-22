@@ -48,8 +48,12 @@ func Path(base string) string {
 	return now
 }
 
-// There says whether something has this path, if only a link that leads nowhere.
+// There says whether something has this path, if only a link that leads nowhere. A link to
+// itself is nothing: `settings move` makes one of the new name just before it swaps the two.
 func There(path string) bool {
+	if to, err := os.Readlink(path); err == nil && to == filepath.Base(path) {
+		return false
+	}
 	_, err := os.Lstat(path)
 	return err == nil || !errors.Is(err, os.ErrNotExist) && !errors.Is(err, syscall.ENOTDIR)
 }

@@ -17,6 +17,9 @@ func TestPath(t *testing.T) {
 		{"the old one", func(_, before string) error { return os.Mkdir(before, 0o700) }, true},
 		{"the new one", func(now, _ string) error { return os.Mkdir(now, 0o700) }, false},
 		{"both", func(now, before string) error { return cmpErr(os.Mkdir(now, 0o700), os.Mkdir(before, 0o700)) }, false},
+		{"the new one, a link to itself", func(now, before string) error {
+			return cmpErr(os.Symlink("rimokon", now), os.Mkdir(before, 0o700))
+		}, true},
 		{"the old one, a link to nothing", func(_, before string) error { return os.Symlink("gone", before) }, true},
 		{"the new one, a link to nothing", func(now, before string) error {
 			return cmpErr(os.Symlink("gone", now), os.Mkdir(before, 0o700))

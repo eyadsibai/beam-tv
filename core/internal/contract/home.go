@@ -214,6 +214,20 @@ func (h *Home) Without(names ...string) *Home {
 	return &without
 }
 
+// Before is the home as a Beam from before the rename has it: it only knows its folders by the
+// old name, whatever is there under the new one. (Its own XDG folders each hold only `beam`, a
+// link to the home's.)
+func (h *Home) Before() *Home {
+	h.t.Helper()
+	var env []string
+	for _, d := range []struct{ name, base string }{{"XDG_CONFIG_HOME", "config"}, {"XDG_STATE_HOME", "state"}, {"XDG_CACHE_HOME", "cache"}} {
+		h.must(os.MkdirAll(h.Path("before", d.base), 0o700))
+		h.must(os.Symlink(h.Path(d.base, "beam"), h.Path("before", d.base, "beam")))
+		env = append(env, d.name+"="+h.Path("before", d.base))
+	}
+	return h.With(env...)
+}
+
 // Input is the home with this as what Beam's runs read on stdin (nothing, otherwise).
 func (h *Home) Input(text string) *Home {
 	with := *h

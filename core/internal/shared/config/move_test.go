@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -24,6 +25,9 @@ func movable(t *testing.T) (config string) {
 // An older Beam that was running makes its folder again, just as it was moved from under it.
 func TestMoveFoldersSaysWhenTheOldOneIsBack(t *testing.T) {
 	base := movable(t)
+	swap := exchange
+	t.Cleanup(func() { exchange = swap })
+	exchange = func(string, string) error { return syscall.ENOSYS }
 	real := rename
 	t.Cleanup(func() { rename = real })
 	rename = func(from, to string) error {
@@ -38,6 +42,97 @@ func TestMoveFoldersSaysWhenTheOldOneIsBack(t *testing.T) {
 	}
 	if got := ConfigDir(); got != filepath.Join(base, "rimokon") {
 		t.Errorf("the folder in use: %s", got)
+	}
+}
+
+// Whoever looks for the folder while it's moved finds it, by the old name too: a Beam from
+// before the rename, still running, never finds none and makes its own.
+func TestMoveFoldersNeverLosesTheOldName(t *testing.T) {
+	a, b := filepath.Join(t.TempDir(), "a"), filepath.Join(t.TempDir(), "b")
+	for _, dir := range []string{a, b} {
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := exchange(a, b); err != nil {
+		if os.Getenv("CI") != "" || os.Getenv("BEAM_CONTRACT_STRICT") != "" {
+			t.Fatalf("two folders can't be swapped: %v", err)
+		}
+		t.Skipf("two folders can't be swapped here: %v", err) // a package's build, on any file system
+	}
+	for range 200 {
+		before := filepath.Join(movable(t), "beam")
+		file := filepath.Join(before, "config.toml")
+		if err := os.WriteFile(file, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		looking, stop, missing := make(chan struct{}), make(chan struct{}), make(chan int)
+		go func() {
+			for n, first := 0, true; ; first = false {
+				if _, err := os.Stat(file); err != nil {
+					n++
+				}
+				if first {
+					close(looking)
+				}
+				select {
+				case <-stop:
+					missing <- n
+					return
+				default:
+				}
+			}
+		}()
+		<-looking
+		left, err := MoveFolders(&bytes.Buffer{})
+		close(stop)
+		if n := <-missing; n > 0 {
+			t.Fatalf("the old name led nowhere %d times", n)
+		}
+		if err != nil || len(left) > 0 {
+			t.Fatalf("left %v, %v", left, err)
+		}
+		if to, err := os.Readlink(before); err != nil || to != "rimokon" {
+			t.Fatalf("the old name leads to %q (%v)", to, err)
+		}
+	}
+}
+
+// Stopped just before the swap, it's as if it hadn't begun, and running it again does it.
+func TestMoveFoldersAfterStoppingBeforeTheSwap(t *testing.T) {
+	base := movable(t)
+	before, now := filepath.Join(base, "beam"), filepath.Join(base, "rimokon")
+	if err := os.Symlink("rimokon", now); err != nil {
+		t.Fatal(err)
+	}
+	if got := ConfigDir(); got != before {
+		t.Errorf("the folder in use is %s", got)
+	}
+	if left, err := MoveFolders(&bytes.Buffer{}); err != nil || len(left) > 0 {
+		t.Fatalf("left %v, %v", left, err)
+	}
+	if st, err := os.Lstat(now); err != nil || !st.IsDir() {
+		t.Errorf("the new folder: %v, %v", st, err)
+	}
+	if to, _ := os.Readlink(before); to != "rimokon" {
+		t.Errorf("the old name leads to %q", to)
+	}
+}
+
+// Where the file system can't swap them, it's moved and the link made after.
+func TestMoveFoldersWithoutASwap(t *testing.T) {
+	base := movable(t)
+	real := exchange
+	t.Cleanup(func() { exchange = real })
+	exchange = func(string, string) error { return syscall.EINVAL }
+	if left, err := MoveFolders(&bytes.Buffer{}); err != nil || len(left) > 0 {
+		t.Fatalf("left %v, %v", left, err)
+	}
+	if st, err := os.Lstat(filepath.Join(base, "rimokon")); err != nil || !st.IsDir() {
+		t.Errorf("the new folder: %v, %v", st, err)
+	}
+	if to, _ := os.Readlink(filepath.Join(base, "beam")); to != "rimokon" {
+		t.Errorf("the old name leads to %q", to)
 	}
 }
 
