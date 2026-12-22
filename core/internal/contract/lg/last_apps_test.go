@@ -308,7 +308,7 @@ func TestLGPublicKeysAndNotify(t *testing.T) {
 	h.sim.Set(to{"errors": to{"ssap://com.webos.service.networkinput/getPointerInputSocket": "401 insufficient permissions"}})
 	h.Home.Beam("key", "up").Want(1, "", "lgtv: key failed: 401 insufficient permissions\n")
 	h.sim.Set(to{"errors": to{}})
-	h.Home.Beam("notify").Want(1, "", "lgtv: usage: beam tv notify <message>\n")
+	h.Home.Beam("notify").Want(1, "", notifyUsage)
 	if got := h.state().Toasts; len(got) != 0 {
 		t.Errorf("toasts = %q", got)
 	}
@@ -318,7 +318,7 @@ func TestLGPublicKeysAndNotify(t *testing.T) {
 		t.Errorf("toasts = %q", got)
 	}
 	h.sim.Set(to{"errors": to{"ssap://system.notifications/createToast": "401 insufficient permissions"}})
-	h.Home.Beam("notify", "hi").Want(1, "", "lgtv: notify failed: 401 insufficient permissions\n")
+	h.Home.Beam("notify", "hi").Want(1, "", "lgtv: notify failed: the TV refused the notification\n")
 }
 
 func TestLGPublicApps_ScreenOffAndTVOff(t *testing.T) {
@@ -330,9 +330,12 @@ func TestLGPublicApps_ScreenOffAndTVOff(t *testing.T) {
 		t.Errorf("app %q, keys %q, power %q", s.App, s.Keys, s.Power)
 	}
 	h.sim.Set(to{"power": "off"})
-	for _, args := range [][]string{{"app"}, {"app", "netflix"}, {"close", "netflix"}, {"close"}, {"input"}, {"input", "2"}, {"key", "up"}, {"key"}, {"notify", "hi"}, {"notify"}} {
+	for _, args := range [][]string{{"app"}, {"app", "netflix"}, {"close", "netflix"}, {"close"}, {"input"}, {"input", "2"}, {"key", "up"}, {"key"}} {
 		h.Home.Beam(args...).WantMatch(1, "", unreachable(h.host))
 	}
+	h.Home.Beam("notify", "hi").Want(1, "", "lgtv: the TV couldn't be reached; no notification sent\n")
+	h.Home.Beam("notify").Want(1, "", notifyUsage)
+	h.wantPower("off")
 }
 
 func TestLGPublicApps_LinkedSpeaker(t *testing.T) {
@@ -378,10 +381,11 @@ func TestLGPublicApps_ChooseTV(t *testing.T) {
 func TestLGPublicApps_CastingOnlyTV(t *testing.T) {
 	h := newTV(t)
 	h.tvs("living", tvSettings("living", "lg", h.host), tvSettings("box", "dlna", "127.0.0.9"))
-	for _, args := range [][]string{{"box", "app", "netflix"}, {"-t", "box", "input"}, {"box", "key", "up"}, {"box", "notify", "x"}, {"box", "close", "netflix"}} {
+	for _, args := range [][]string{{"box", "app", "netflix"}, {"-t", "box", "input"}, {"box", "key", "up"}, {"box", "close", "netflix"}} {
 		p := h.Home.Beam(args...)
 		if p.Code != 1 || !strings.Contains(p.Err, "is set up for casting only") {
 			t.Errorf("beam %v: exit %d, stderr %q", args, p.Code, p.Err)
 		}
 	}
+	h.Home.Beam("box", "notify", "x").Want(2, "", "beam: the box (dlna) can't show a message\n")
 }

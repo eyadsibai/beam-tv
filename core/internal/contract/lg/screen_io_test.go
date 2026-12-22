@@ -49,7 +49,7 @@ func TestScreenKeysAndNotify(t *testing.T) {
 	if got := h.state().Toasts; !slices.Equal(got, []string{"dinner is ready"}) {
 		t.Errorf("toasts = %q", got)
 	}
-	h.Beam("tv", "notify").Want(1, "", "lgtv: usage: beam tv notify <message>\n")
+	h.Beam("tv", "notify").Want(1, "", notifyUsage)
 }
 
 func TestScreenTyping(t *testing.T) {
