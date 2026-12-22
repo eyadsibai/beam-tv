@@ -175,10 +175,8 @@ func (b *beam) sleepOff(ctx context.Context, name, token string) int {
 	snapshot, err := config.ReadDispatchSettings()
 	if err != nil {
 		// Until the settings can be read, we cannot tell whether the TV was replaced.
-		// Retain ordinary retries for a repairable error, but migration requires the user.
-		if status := b.failed(err); status == config.LegacyConfigExit {
-			return status
-		}
+		// Retain ordinary retries for a repairable error.
+		b.failed(err)
 		return 1
 	}
 	s := snapshot.Values

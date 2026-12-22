@@ -2,7 +2,7 @@
 
 ## Configuration
 
-Beam reads `~/.config/beam/config.toml` (or `$XDG_CONFIG_HOME/beam/config.toml`). `beam setup` writes TV and speaker tables, and you can edit the file by hand. Run `beam help config` for a quick reference to the file and the migration command. See [the example](../examples/config.toml).
+Beam reads `~/.config/beam/config.toml` (or `$XDG_CONFIG_HOME/beam/config.toml`). `beam setup` writes TV and speaker tables, and you can edit the file by hand. Run `beam help config` for a quick reference to the file. See [the example](../examples/config.toml).
 
 ```toml
 default = "living_room"
@@ -46,24 +46,13 @@ Use literal TOML strings, numbers, booleans and arrays. `#` starts a comment out
 
 Settings changes preserve unrelated comments and use atomic replacement. If an edit cannot preserve the document safely, Beam asks you to edit it yourself. After an interrupted write, the next settings change removes Beam's abandoned temporary copies while holding the settings lock.
 
-### Upgrading to v0.11.0
+<a id="upgrading-to-v0110"></a>
 
-Convert the previous plain user settings file explicitly. The original `config` remains untouched as your backup.
+### Upgrading to v0.12.0
 
-```sh
-beam settings migrate
-```
+If you still use the former plain `~/.config/beam/config`, upgrade through Beam 0.11.x first and follow [the v0.11.0 conversion instructions](release-notes/v0.11.0.md#changes-needing-action). Once your new `config.toml` is in place, upgrade to v0.12.0.
 
-If your configuration is managed by home-manager or is read-only, generate the converted TOML in a separate private file.
-
-```sh
-umask 077
-beam settings migrate --print > "$HOME/config.toml.review"
-```
-
-Review the output, then save it as a new `config.toml` at `~/.config/beam/config.toml` (or link a new file from your managed source there). Keep the old `config` as your backup, with its original contents. With home-manager, if ordinary migration has already created a regular TOML file, copy that file into your dotfiles first, then remove the regular `~/.config/beam/config.toml` before running `home-manager switch` to install the managed link.
-
-The converter reads only the former user file. It ignores the process environment and the learned file. It keeps old comments in the untouched backup because they may contain secrets, so review and restore any comments you want in the new file. It refuses shell expressions, reserved process-only keys and saved secrets and reports the offending line without revealing the value. Put secrets in their existing private key storage or the process environment. The converter cannot overwrite existing TOML or write through a managed directory link. Ordinary commands use TOML exclusively. If only the former file exists, ordinary settings-dependent commands exit 78 with conversion instructions. `beam doctor` exits 78 with the same instructions before running its checks. Help, version, menu installation/removal/printing and the converter still work. Background workers can use this exit status to stop without a restart loop. If a service has stopped with exit 78, start it again after conversion. **The converter and old-file message will be removed in v0.12.0.**
+Beam v0.12.0 ignores the former `config` file and leaves it untouched. `beam doctor` reports the ignored path once when it exists, even if there is also an active TOML file. The learned file and private pairing keys remain in use.
 
 ### Settings and precedence
 

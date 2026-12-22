@@ -4,7 +4,7 @@ Setting up, several TVs and speakers, scenes, media keys, your phone as a remote
 
 ## First run
 
-If you are upgrading from a previous plain settings file, [convert it first](configuration.md#upgrading-to-v0110) using `beam settings migrate`.
+If you still have a former plain settings file, [upgrade through Beam 0.11.x first](configuration.md#upgrading-to-v0120).
 
 Turn the TV on, then:
 
@@ -353,7 +353,7 @@ claude mcp add beam -- beam mcp
 
 | Area | Commands |
 |---|---|
-| Setting up | `beam setup` finds, pairs and names your TVs and speakers; `beam tvs`, `beam use`, `beam link`, `beam forget`. `beam settings migrate [--print]` converts the former config in v0.11.0 ([conversion guide](configuration.md#upgrading-to-v0110)) |
+| Setting up | `beam setup` finds, pairs and names your TVs and speakers; `beam tvs`, `beam use`, `beam link`, `beam forget`. |
 | Checking | `beam version` identifies the installed build. `beam doctor` checks the whole setup (tools, config, pairing, each TV and speaker, casting and the firewall, the wireless screen) and says what to fix; it changes nothing |
 | The remote | `beam on`, `off`, `vol`, `input`, `app`, `close`, `key`, `notify`, `play`, `pause`, `stop`, `ff`, `rew`, `type` (and on LG `gridtype`, for Plex's, Prime Video's and Shahid's own letter grid), `open <url>` (the TV's browser), `pair`, `beam youtube`, and `beam remote`, a full remote in the terminal (with a mouse pointer on LG). `beam tv --help` lists what your TV can do. Over HDMI-CEC (Linux): power, volume, keys and `beam input`, which switches the TV to this computer |
 | App buttons | `beam apps` lists your favourite apps (`apps` in config.toml) and which of them the current TV can open ([more](#app-buttons-your-favourites)); `beam apps --all` lists the apps on the TV (on Android TV, with network debugging) |
@@ -383,7 +383,6 @@ beam <tv> <command>         the same, naming the TV first: beam bedroom vol 20 (
 
 beam version | --version   installed Beam version
 beam setup [ip]             find the TVs and speakers on the network, pair, name and save them
-beam settings migrate [--print]  convert the former plain config (v0.11.0 only)
 beam tvs | speakers         what's set up (* marks the TV commands go to)
 beam tvs [--json]           machine-readable list; beam speakers also accepts --json
 beam use <tv>               make this the TV commands go to

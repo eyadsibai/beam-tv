@@ -1,7 +1,7 @@
 //go:build linux || darwin
 
-// Package config exercises the TOML settings reader, validation, and the
-// v0.11.0 explicit legacy converter. The learned file remains plain text.
+// Package config exercises the TOML settings reader and validation.
+// The learned file remains plain text.
 package config
 
 import (

@@ -241,7 +241,6 @@
   "service.browse.videos": "Videos",
   "service.checking": "Checking…",
   "service.failed": "%1 failed",
-  "service.migrationRequired": "The old settings format is no longer read. Run beam settings migrate (or: beam settings migrate --print).",
   "service.missingCli": "Beam isn't installed yet · open the panel to install it",
   "service.needZenity": "Install zenity to browse for videos",
   "service.needsSetup": "No TV set up · run beam setup",

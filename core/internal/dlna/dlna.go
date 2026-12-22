@@ -61,10 +61,6 @@ func Main(args []string) int {
 			return 2
 		}
 		fmt.Fprintf(os.Stderr, "dlna: %s\n", err)
-		var legacy config.LegacyConfig
-		if errors.As(err, &legacy) {
-			return config.LegacyConfigExit
-		}
 		return 1
 	}
 	return 0

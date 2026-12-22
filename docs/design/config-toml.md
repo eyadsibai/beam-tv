@@ -1,6 +1,6 @@
 # Beam settings in TOML
 
-Approved for [#326](https://github.com/eyadsibai/beam-tv/issues/326), v0.11.0, with the maintainer’s [final conversion policy](https://github.com/eyadsibai/beam-tv/pull/620#issuecomment-7893704731). The user configuration is TOML only. The one-time converter and old-file stop message are temporary for v0.11.0 and will be removed in v0.12.0.
+Approved for [#326](https://github.com/eyadsibai/beam-tv/issues/326), v0.11.0, with the maintainer’s [final conversion policy](https://github.com/eyadsibai/beam-tv/pull/620#issuecomment-7893704731). The user configuration is TOML only. This is the historical design for v0.11.0. The one-time converter and old-file stop message were retired in v0.12.0; see [current configuration guidance](../configuration.md#upgrading-to-v0120).
 
 ## 1. File and schema
 

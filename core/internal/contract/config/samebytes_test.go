@@ -43,8 +43,7 @@ dlna_port = 8765
 `
 
 // Native TOML documents with aliases, empty tables, additional words and
-// literal non-ASCII strings. Duplicate legacy keys and old name= overrides
-// have separate converter coverage.
+// literal non-ASCII strings.
 var configs = map[string]string{
 	"the usual":         usual,
 	"aliases and case":  "default = 'webos'\n[tv.a]\nkind = 'webOS'\nhost = '127.0.0.32'\n[tv.b]\nkind = 'TIZEN'\nhost = '127.0.0.31'\n[tv.c]\nkind = 'hdmi'\n",
@@ -54,7 +53,7 @@ var configs = map[string]string{
 	"text":              "[tv.a]\nextra.room = 'télé'\nextra.x = '\"q\"'\nextra.y = '\\z' # a note, é ü\nkind = 'lg'\nhost = '127.0.0.33'\n[speaker.s]\nzone = 'zone2'\nkind = 'YAMAHA'\nhost = '127.0.0.41'\n",
 }
 
-// TOML permits CRLF; legacy CR-only line boundaries are covered by the converter.
+// TOML permits CRLF.
 var crlfConfigs = map[string]string{
 	"CRLF":            "default = 'b'\r\n[tv.a]\r\nkind = 'lg'\r\nhost = '127.0.0.20' # x\r\n[tv.b]\r\nkind = 'lg'\r\n[speaker.s]\r\nkind = 'sonos'\r\nhost = '127.0.0.40'\r\n[speaker.den]\r\nkind = 'heos'\r\nhost = '127.0.0.41'\r\n",
 	"CRLF, the usual": strings.ReplaceAll(usual, "\n", "\r\n"),

@@ -234,34 +234,7 @@ func TestBundleRedactsNamesInCommentedNativeTables(t *testing.T) {
 	}
 }
 
-func TestBundleRedactsLegacyDeviceNamesEvenIfConversionWouldFail(t *testing.T) {
-	home := sandbox(t)
-	dir := filepath.Join(home, "config", "beam")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	// Only the names are needed, even if this old file cannot be converted.
-	const old = "BEAM_TV_old_room='lg receiver'\n# BEAM_SPEAKER_old_amp='heos amp'\nBEAM_SONOS_old_arc=$(false)\n"
-	write(t, filepath.Join(dir, "config"), old)
-	const log = "old_room old_amp old_arc receiver amp"
-	got, err := BundleLines(log, false)
-	if err == nil || len(got) != 1 || got[0] != "tv1 speaker1 speaker2 receiver amp" {
-		t.Errorf("legacy names: %q, error %v", got, err)
-	}
-	if got := read(t, filepath.Join(dir, "config")); got != old {
-		t.Error("the old settings were changed")
-	}
-	if _, err := os.Stat(filepath.Join(dir, "config.toml")); !os.IsNotExist(err) {
-		t.Errorf("unexpected TOML settings: %v", err)
-	}
-	// After conversion the old file is a backup, never a settings source.
-	write(t, filepath.Join(dir, "config.toml"), "# no TVs or speakers\n")
-	if got := bundled(log, false); len(got) != 1 || got[0] != log {
-		t.Errorf("read device names from the backup: %q", got)
-	}
-}
-
-func TestBundleWithLegacyFIFOStillReturns(t *testing.T) {
+func TestBundleIgnoresRetiredConfigFIFO(t *testing.T) {
 	home := sandbox(t)
 	dir := filepath.Join(home, "config", "beam")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -271,8 +244,8 @@ func TestBundleWithLegacyFIFOStillReturns(t *testing.T) {
 		t.Fatal(err)
 	}
 	// There is no writer. A bundle must be possible even when the old path
-	// cannot provide names. In particular it must not wait for a FIFO writer.
-	if got, err := BundleLines("old_room", false); err == nil || len(got) != 1 || got[0] != "old_room" {
+	// is a FIFO. It must not wait for a writer or report a settings error.
+	if got, err := BundleLines("old_room", false); err != nil || len(got) != 1 || got[0] != "old_room" {
 		t.Errorf("unreadable legacy path: %q, error %v", got, err)
 	}
 }

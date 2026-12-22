@@ -119,5 +119,4 @@ Settings: ~/.config/beam/config.toml (TOML; `beam setup` writes the TV and speak
   [speaker.arc]
   kind = "sonos"
   host = "<ip>"
-  beam settings migrate [--print]  convert the former plain config (v0.11.0 only)
 Pairing keys are in ~/.config/beam/keys/, readable only by you.

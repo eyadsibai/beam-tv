@@ -204,11 +204,6 @@ FloatingWindow {
     onStarted: startedAt = Date.now()
     onExited: function(code) {
       if (code !== 0) win.svc.logFailure(command, code, "")
-      if (code === 78) {
-        restartWatch.stop()
-        win.cs = ({ state: "error", message: strings.t("service.migrationRequired"), queue: [], index: -1, position: 0, duration: 0 })
-        return
-      }
       restartWatch.interval = code !== 0 && Date.now() - startedAt < 10000 ? Math.min(restartWatch.interval * 2, 60000) : 2000
       if (win.visible) restartWatch.restart()
     }

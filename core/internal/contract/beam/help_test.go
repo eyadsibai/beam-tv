@@ -98,7 +98,7 @@ func TestHelpTopics(t *testing.T) {
 		{"cast", "--transcode"}, {"seek", "M:SS"}, {"videos", "JSON"}, {"gui", "caster"},
 		{"library", "--api-key"}, {"screen", "--mode"}, {"headless", "--mode"}, {"devmode", "--quiet"},
 		{"wait-tv", "seconds"}, {"firewall", "remove"}, {"scenes", "scenes"}, {"mpris", "MPRIS"},
-		{"menu", "print"}, {"web", "--new-token"}, {"mcp", "MCP"}, {"settings", "--print"},
+		{"menu", "print"}, {"web", "--new-token"}, {"mcp", "MCP"},
 		{"help", "beam help all"},
 	} {
 		t.Run(tc.topic, func(t *testing.T) {
@@ -133,7 +133,7 @@ func TestConfigHelpAndTopicsWithoutSettings(t *testing.T) {
 		if r.Code != 0 || r.Err != "" {
 			t.Fatalf("config help: %+v", r)
 		}
-		for _, want := range []string{"config.toml", "[tv.living_room]", "[speaker.arc]", "docs/configuration.md", "beam settings migrate", "cast.dlna_port", "screen.mode", "video_dirs", "library.<name>", "log.debug", "web.port", "discovery.disabled", "environment"} {
+		for _, want := range []string{"config.toml", "[tv.living_room]", "[speaker.arc]", "docs/configuration.md", "cast.dlna_port", "screen.mode", "video_dirs", "library.<name>", "log.debug", "web.port", "discovery.disabled", "environment"} {
 			if !strings.Contains(r.Out, want) {
 				t.Errorf("config help lost %q", want)
 			}
@@ -153,7 +153,7 @@ func TestConfigHelpAndTopicsWithoutSettings(t *testing.T) {
 		if r.Code != 0 || r.Err != "" {
 			t.Errorf("help completion: %+v", r)
 		}
-		for _, topic := range []string{"all", "config", "on", "cast", "help", "settings"} {
+		for _, topic := range []string{"all", "config", "on", "cast", "help"} {
 			if !strings.Contains("\n"+r.Out, "\n"+topic+"\n") {
 				t.Errorf("missing completion topic %q", topic)
 			}
@@ -197,7 +197,7 @@ func TestHelpTopicsRetainCatalog(t *testing.T) {
 	if all.Code != 0 || all.Err != "" {
 		t.Fatalf("help all: %+v", all)
 	}
-	for _, topic := range []string{"logs", "settings", "devmode", "menu", "wait-tv", "log"} {
+	for _, topic := range []string{"logs", "devmode", "menu", "wait-tv", "log"} {
 		t.Run(topic, func(t *testing.T) {
 			r := h.Beam("help", topic)
 			if r.Code != 0 || r.Err != "" {

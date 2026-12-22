@@ -136,7 +136,6 @@ Settings: ~/.config/beam/config.toml (TOML; `beam setup` writes the TV and speak
   [speaker.arc]
   kind = "sonos"
   host = "<ip>"
-  beam settings migrate [--print]  convert the former plain config (v0.11.0 only)
 Pairing keys are in ~/.config/beam/keys/, readable only by you.
 
 Other settings (see the documentation for all fields and defaults):
@@ -152,5 +151,4 @@ Other settings (see the documentation for all fields and defaults):
   [environment]              permitted environment overrides as strings
 Missing apps or video_dirs uses the defaults; an empty array selects none.
 
-See docs/configuration.md for every setting. For an old config, run beam settings migrate
-(or beam settings migrate --print for managed dotfiles).
+See docs/configuration.md for every setting.

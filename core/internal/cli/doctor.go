@@ -13,9 +13,6 @@ import (
 // doctor is beam doctor [--json] (internal/doctor). It reads the config itself, so it can say
 // what's wrong with one that stops every other command.
 func (b *beam) doctor(ctx context.Context, args []string) int {
-	if err := config.LegacyPending(); err != nil {
-		return b.failed(err)
-	}
 	if len(args) > 1 || len(args) == 1 && args[0] != "--json" {
 		fmt.Fprintln(b.stderr, "usage: beam doctor [--json]")
 		return 2

@@ -113,7 +113,7 @@ func TestSleepOffWithSettingsThatArentPlain(t *testing.T) {
 	}
 }
 
-func TestSleepOffRequiresExplicitMigration(t *testing.T) {
+func TestSleepOffIgnoresRetiredConfig(t *testing.T) {
 	home, run := sleepHome(t, "[tv.living]\nkind = 'lg'\nhost = '127.0.0.8'\n")
 	if code, out, errs := run("-t", "living", "tv", "off", "--in", "5"); code != 0 {
 		t.Fatal(code, out, errs)
@@ -126,7 +126,7 @@ func TestSleepOffRequiresExplicitMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	code, out, errs := run(sleeptimer.Hidden, "off", "living", tok)
-	if code != config.LegacyConfigExit || out != "" || !strings.Contains(errs, "beam settings migrate (or: beam settings migrate --print)") {
+	if code != 2 || out != "" || !strings.Contains(errs, "its TV isn't set up any more") {
 		t.Errorf("exit %d, %q, %q", code, out, errs)
 	}
 }

@@ -38,7 +38,7 @@ func inNixStore(path string) bool {
 // is written through, so this asks about the file it points to and its folder.
 func ConfigWritable() bool {
 	f := resolve(ConfigFile())
-	if inNixStore(f) || f == resolve(legacyFile()) || f == resolve(LearnedFile()) {
+	if inNixStore(f) || f == resolve(filepath.Join(ConfigDir(), "config")) || f == resolve(LearnedFile()) {
 		return false
 	}
 	if _, err := os.Stat(f); err == nil {
@@ -101,7 +101,7 @@ func resolve(p string) string {
 
 // lockSettings holds Beam's settings lock (state/beam/settings.lock) until the returned
 // function is called. Never twice at once in one command: flock would wait on itself, so what
-// holds it already (migrate.go) uses changeHeld.
+// holds it already uses changeHeld.
 func lockSettings() (func(), error) {
 	d := StateDir()
 	if err := os.MkdirAll(d, 0o700); err != nil { // the log's folder too: yours alone, as the bash beam made it

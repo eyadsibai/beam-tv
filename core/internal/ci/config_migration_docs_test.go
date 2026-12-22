@@ -6,17 +6,13 @@ import (
 	"testing"
 )
 
-// The print-only migration must identify the new logical destination, so
-// users with managed config links do not replace the former plain file.
-func TestMigrationDocsNameTheNewManagedConfig(t *testing.T) {
+func TestRetiredConverterDocsDescribeUpgradePath(t *testing.T) {
 	root := packagingRoot(t)
-	for _, path := range []string{"docs/configuration.md", "docs/release-notes/v0.11.0.md", "docs/install.md"} {
+	for _, path := range []string{"README.md", "docs/configuration.md", "docs/install.md", "docs/using-beam.md", "docs/troubleshooting.md", "skills/beam/SKILL.md", "site/index.html", "docs/release-notes/v0.12.0.md"} {
 		t.Run(path, func(t *testing.T) {
 			text := packagingRead(t, filepath.Join(root, path))
-			for _, phrase := range []string{"beam settings migrate --print", "new `config.toml`", "`~/.config/beam/config.toml`", "old `config`"} {
-				if !strings.Contains(text, phrase) {
-					t.Errorf("missing migration guidance %q", phrase)
-				}
+			if !strings.Contains(text, "0.11.x") || strings.Contains(text, "beam settings migrate") {
+				t.Errorf("%s must describe the intermediate release without a removed command", path)
 			}
 		})
 	}

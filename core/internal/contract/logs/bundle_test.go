@@ -138,22 +138,21 @@ func TestBundle_YourNameAndNamesInOtherWords(t *testing.T) {
 	}
 }
 
-func TestBundle_RedactsNamesBeforeMigration(t *testing.T) {
+func TestBundle_IgnoresRetiredConfig(t *testing.T) {
 	h := newHome(t)
 	const oldPath = "config/beam/config"
-	const old = "BEAM_TV_old_room='lg 127.0.0.20'\nBEAM_SPEAKER_old_amp='heos 127.0.0.30'\nBEAM_SONOS_old_arc=127.0.0.40\n"
+	const old = "BEAM_TV_retired_room='lg 127.0.0.20'\n"
+	h.put([]string{entry(1, "cast", "INFO", "retired_room at 127.0.0.20")})
+	before := h.Path("before.txt")
+	h.Beam("logs", "--bundle", before).Want(0, "wrote "+before+": look it over, then attach it\n", "")
 	h.File(oldPath, old, 0o600)
-	h.put([]string{entry(1, "cast", "INFO", "old_room old_amp old_arc at 127.0.0.20")})
-	out := h.Path("b.txt")
-	h.Beam("logs", "--bundle", out).Want(0, "wrote "+out+": look it over, then attach it\n", "")
-	text := h.read("b.txt")
-	if got, want := past(text, 5), entry(1, "cast", "INFO", "tv1 speaker1 speaker2 at ip1"); got != want {
-		t.Errorf("the bundle's lines are\n%s\nwant\n%s", got, want)
-	}
-	if !strings.Contains(text, "other names and host names of one word may remain") {
-		t.Error("the bundle omitted the warning about partial redaction")
+	after := h.Path("after.txt")
+	h.Beam("logs", "--bundle", after).Want(0, "wrote "+after+": look it over, then attach it\n", "")
+	// Ignore only the timestamp in the bundle header.
+	if got, want := past(h.read("after.txt"), 1), past(h.read("before.txt"), 1); got != want {
+		t.Error("the retired file changed the bundle")
 	}
 	if h.exists(config) || h.read(oldPath) != old {
-		t.Error("writing the bundle migrated the settings")
+		t.Error("writing the bundle changed the retired file")
 	}
 }

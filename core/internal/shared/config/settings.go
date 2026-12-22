@@ -291,7 +291,7 @@ func utf8Error(data []byte) (start, end int, reason string) {
 }
 
 // ReadSettings reads a TOML user document. The machine-written learned file
-// is read only by ReadDispatchSettings, and the legacy user file only by the converter.
+// is read separately by ReadDispatchSettings.
 func ReadSettings(path string) (*Dict, error) {
 	if !strings.HasSuffix(path, ".toml") {
 		return nil, fmt.Errorf("settings file must be TOML: %s", path)
@@ -328,7 +328,7 @@ func isName(s string) bool {
 }
 
 // Settings is every saved setting: the learned file overridden by the config, TVs field
-// by field. Only the explicit converter reads the former user file.
+// by field.
 func Settings() (*Dict, error) {
 	snapshot, err := ReadDispatchSettings()
 	return snapshot.Values, err
@@ -369,9 +369,6 @@ func MergeTV(learned, conf *Dict) *Dict {
 // Setting is a setting from the environment first, then the saved settings; def when
 // neither has a non-empty value.
 func Setting(name, def string) (string, error) {
-	if err := requireTOML(); err != nil {
-		return "", err
-	}
 	if v := os.Getenv(name); v != "" {
 		return v, nil
 	}
