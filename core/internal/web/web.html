@@ -16,12 +16,13 @@
 /* The fonts come from Beam itself: the page asks no other server for them */
 @font-face{font-family:Rounded;font-weight:500;font-display:swap;src:url(/fonts/latin-500) format("woff2");unicode-range:U+20-7E,U+A0-FF,U+2013-2014,U+2018-2019,U+201C-201D,U+2026,U+2212}
 @font-face{font-family:Rounded;font-weight:800;font-display:swap;src:url(/fonts/latin-800) format("woff2");unicode-range:U+20-7E,U+A0-FF,U+2013-2014,U+2018-2019,U+201C-201D,U+2026,U+2212}
-@font-face{font-family:Rounded;font-weight:400 800;font-display:swap;src:url(/fonts/arabic) format("woff2");unicode-range:U+600-6FF,U+200C-200F}
+/* A family of its own: Chrome picks a face by weight first, and would never come to this one */
+@font-face{font-family:RoundedArabic;font-weight:400 800;font-display:swap;src:url(/fonts/arabic) format("woff2");unicode-range:U+600-6FF,U+200C-200F}
 /* Celadon by day, aubergine at night. Orange is for power, and for the edge of an error */
 :root{
   --bg:#bcdccb; --ink:#3a1238; --soft:#5a3557; --key:#f3faf5; --pad:#9cc4af;
   --strong:#3a1238; --on-strong:#f3faf5; --power:#ff5a36; --on-power:#3a1238;
-  --font:Rounded,ui-rounded,ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans",Arial,sans-serif;
+  --font:Rounded,RoundedArabic,ui-rounded,ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans",Arial,sans-serif;
   color-scheme:light;
 }
 @media (prefers-color-scheme:dark){:root{
@@ -63,28 +64,30 @@ header{display:flex;align-items:center;gap:12px}
 .bar i{display:block;height:100%;width:0;background:var(--ink);border-radius:5px}
 .transport{display:flex;justify-content:center;gap:12px}
 .transport .round{width:48px;height:48px}
+@media (max-width:359px){.transport{gap:2px}}
 .ring{display:flex;justify-content:space-between}
 .side{display:flex;flex-direction:column;justify-content:space-between}
 .side button{background:none;padding:0;min-height:0;border-radius:18px;font-size:.88rem;display:grid;justify-items:center;gap:3px}
 .side button i{width:52px;height:52px;border-radius:50%;background:var(--key);display:grid;place-items:center}
 .side button:active{color:inherit}
 .side button:active i{background:var(--strong);color:var(--on-strong)}
-.pad{position:relative;width:min(54vw,210px);aspect-ratio:1;border-radius:50%;background:var(--pad);flex:none}
+/* It gives way to the keys beside it, whose names grow with the text */
+.pad{position:relative;flex:0 1 min(54vw,210px);min-width:130px;align-self:center;aspect-ratio:1;border-radius:50%;background:var(--pad)}
 .pad button{position:absolute;background:none;min-height:0;padding:0;width:32%;height:32%;border-radius:50%;display:grid;place-items:center}
 .pad svg{width:30px;height:30px}
 .pad button:active{background:var(--key);color:var(--ink)}
 .pad .up{top:0;left:34%}.pad .down{bottom:0;left:34%}.pad .left{left:0;top:34%}.pad .right{right:0;top:34%}
-.pad .ok{top:31%;left:31%;width:38%;height:38%;background:var(--strong);color:var(--on-strong);font-size:1.3rem}
+.pad .ok{top:31%;left:31%;width:38%;height:38%;background:var(--strong);color:var(--on-strong);font-size:min(1.3rem,28px)}
 .vol{display:flex;align-items:center;gap:12px}
 /* One rocker key, like the logo's */
-.rocker{flex:1;min-width:0;display:flex;align-items:center;justify-content:space-between;height:64px;border-radius:32px;background:var(--strong);color:var(--on-strong)}
-.rocker button{width:68px;height:64px;padding:0;border-radius:32px;background:none;color:inherit;display:grid;place-items:center;flex:none}
+.rocker{flex:1;min-width:0;display:flex;align-items:center;justify-content:space-between;min-height:64px;border-radius:32px;background:var(--strong);color:var(--on-strong)}
+.rocker button{width:68px;min-height:64px;align-self:stretch;padding:0;border-radius:32px;background:none;color:inherit;display:grid;place-items:center;flex:none}
 .rocker button:active{background:var(--key);color:var(--ink)}
 .rocker svg{width:28px;height:28px}
 .rocker div{text-align:center;min-width:0;line-height:1.15}
 .rocker b{display:block;font-weight:800;font-size:1.45rem;font-variant-numeric:tabular-nums}
 .rocker span{display:block;font-size:.82rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.chips{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;margin:0 -18px;padding:0 18px}
+.chips{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;margin:-6px -18px;padding:6px 18px}
 .chips::-webkit-scrollbar{display:none}
 .chips button{flex:none;max-width:80vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .row{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:8px}
@@ -219,7 +222,7 @@ header{display:flex;align-items:center;gap:12px}
   </section>
   <p class="muted" id="foot">Beam</p>
 </main>
-<div id="toast" role="status" hidden></div>
+<div id="toast" role="status" dir="auto" hidden></div>
 <script>
 "use strict";
 const $ = (id) => document.getElementById(id);
@@ -490,7 +493,7 @@ async function search() {
   box.replaceChildren(...j.data.map((v) => {
     const b = el("button", { type: "button" });
     b.append(el("img", { src: `https://i.ytimg.com/vi/${v.id}/mqdefault.jpg`, alt: "", loading: "lazy" }));
-    const t = el("div");
+    const t = el("div", { dir: "auto" }); // the title's, and the channel goes with it
     t.append(el("b", {}, v.title || v.id), el("span", {}, [v.channel, v.duration ? clock(v.duration) : ""].filter(Boolean).join(" · ")));
     b.append(t);
     b.addEventListener("click", async () => { if (await act("youtube", { id: v.id })) { box.hidden = true; $("text").value = ""; } });

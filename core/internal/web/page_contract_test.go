@@ -135,3 +135,29 @@ func TestPage_NamesNoFontHost(t *testing.T) {
 		}
 	}
 }
+
+// Chrome picks one face of a family by weight before it looks at unicode-range, so an Arabic
+// face that shares the Latin ones' family and has other weights is never used.
+func TestPage_ArabicHasAFontFamilyOfItsOwn(t *testing.T) {
+	face := regexp.MustCompile(`@font-face\{font-family:([^;]+);[^}]*url\(/fonts/([a-z0-9-]+)\)`)
+	family := map[string]string{}
+	for _, m := range face.FindAllStringSubmatch(pageText(t), -1) {
+		family[m[2]] = m[1]
+	}
+	arabic, latin := family["arabic"], family["latin-500"]
+	if arabic == "" || latin == "" || arabic == latin || family["latin-800"] != latin {
+		t.Fatalf("the faces' families: %v", family)
+	}
+	if want := "--font:" + latin + "," + arabic + ","; !strings.Contains(pageText(t), want) {
+		t.Errorf("the page's fonts don't start with %q", want)
+	}
+}
+
+// A name or message in Arabic goes from right to left, its punctuation too.
+func TestPage_TextFromOutsideHasItsOwnDirection(t *testing.T) {
+	for _, want := range []string{`id="toast" role="status" dir="auto"`, `const t = el("div", { dir: "auto" })`} {
+		if !strings.Contains(pageText(t), want) {
+			t.Errorf("the page has no %s", want)
+		}
+	}
+}
