@@ -561,7 +561,7 @@ func (b *beam) run(ctx context.Context, args []string) int {
 		}
 		return 2
 	}
-	if notifying && tv == nil && b.wantTV != "" {
+	if notifying && notificationFromStdin(notifyArgs) && tv == nil && b.wantTV != "" {
 		fmt.Fprintln(b.stderr, "beam: no configured TV matches the notification target")
 		return 2
 	}

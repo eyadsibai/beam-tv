@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"io"
@@ -50,12 +51,20 @@ func notificationText(args []string, stdin io.Reader) (string, error) {
 	if len(args) != 1 {
 		return "", errNotifyUsage
 	}
-	// Four bytes per rune, up to one line ending, and one extra byte to
-	// detect truncation. A second line is invalid, not silently dropped.
+	// Four bytes per rune, up to one line ending and one extra byte. Read
+	// only through the first newline, even while a writer keeps stdin open.
+	// Refuse any extra input already buffered with that line.
 	const maxBytes = notifyMaxRunes * utf8.UTFMax
-	data, err := io.ReadAll(io.LimitReader(stdin, maxBytes+3))
-	if err != nil {
+	reader := bufio.NewReaderSize(stdin, maxBytes+3)
+	data, err := reader.ReadSlice('\n')
+	if errors.Is(err, bufio.ErrBufferFull) {
+		return "", errNotifyLong
+	}
+	if err != nil && !errors.Is(err, io.EOF) {
 		return "", errors.New("can't read notification from stdin")
+	}
+	if reader.Buffered() != 0 {
+		return "", errNotifyText
 	}
 	msg := string(data)
 	if strings.HasSuffix(msg, "\n") {
@@ -95,7 +104,12 @@ func (c *command) notify(ctx context.Context, args []string) int {
 		}
 		return c.usage(err.Error())
 	}
-	if err := n.Notify(ctx, msg); err != nil {
+	if notificationFromStdin(args) {
+		err = n.NotifyDirect(ctx, msg)
+	} else {
+		err = n.Notify(ctx, msg)
+	}
+	if err != nil {
 		c.logErr = "notification failed"
 		return c.gone("notify", err)
 	}

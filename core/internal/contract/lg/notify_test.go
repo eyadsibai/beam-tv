@@ -14,13 +14,12 @@ import (
 )
 
 const (
-	notifyTarget  = "beam: notify --stdin needs an explicit, exact TV name (-t NAME)\n"
-	notifyUsage   = "lgtv: usage: beam tv notify <message> | --stdin\n"
-	notifyText    = "lgtv: notification must be one non-blank line of printable UTF-8 text\n"
-	notifyLong    = "lgtv: notification must be at most 160 characters\n"
-	notifyOff     = "lgtv: the TV's screen is not on; no notification sent\n"
-	notifyUnknown = "lgtv: can't confirm the TV's screen is on; no notification sent\n"
-	notifyPair    = "lgtv: not paired with the TV; pair it first with beam pair\n"
+	notifyTarget = "beam: notify --stdin needs an explicit, exact TV name (-t NAME)\n"
+	notifyUsage  = "lgtv: usage: beam tv notify <message> | --stdin\n"
+	notifyText   = "lgtv: notification must be one non-blank line of printable UTF-8 text\n"
+	notifyLong   = "lgtv: notification must be at most 160 characters\n"
+	notifyOff    = "lgtv: the TV's screen is not on; no notification sent\n"
+	notifyPair   = "lgtv: not paired with the TV; pair it first with beam pair\n"
 )
 
 func TestNotifyStdinExactTarget(t *testing.T) {
@@ -107,9 +106,11 @@ func TestNotifyRequiresVisiblePowerAndExistingPairing(t *testing.T) {
 		}
 	}
 	h.sim.Set(to{"power": "Active", "errors": to{"ssap://com.webos.service.tvpower/power/getPowerState": "401 insufficient permissions"}})
-	h.Beam("notify", "hello").Want(1, "", notifyUnknown)
-	if len(h.state().Toasts) != 0 {
-		t.Error("notification sent without a known power state")
+	h.Beam("notify", "hello").Want(0, "", "")
+	h.sim.Set(to{"errors": to{"ssap://com.webos.service.tvpower/power/getPowerState": "404 unavailable"}})
+	h.input("hello\n").Beam("-t", "living", "notify", "--stdin").Want(0, "", "")
+	if len(h.state().Toasts) != 2 {
+		t.Error("unknown power state refused a notification")
 	}
 	h.sim.Set(to{"errors": to{}})
 	before := h.state()
@@ -118,7 +119,7 @@ func TestNotifyRequiresVisiblePowerAndExistingPairing(t *testing.T) {
 	h.File(key, "\n", 0o600)
 	h.Beam("notify", "hello").Want(1, "", notifyPair)
 	if got := h.state(); got.Registrations != before.Registrations || got.Prompts != before.Prompts ||
-		got.Paired != before.Paired || len(got.Toasts) != 0 || got.Power != "Active" {
+		got.Paired != before.Paired || len(got.Toasts) != len(before.Toasts) || got.Power != "Active" {
 		t.Error("an unpaired notification contacted or paired the TV")
 	}
 }
@@ -163,12 +164,12 @@ func TestNotifyUnsupportedDriversNeverConnect(t *testing.T) {
 	}
 }
 
-// A dropped handshake must not try another connection or send a late toast.
+// A dropped private stdin handshake must not try another connection or send a late toast.
 func TestNotifyDoesNotRetryAStalledHandshake(t *testing.T) {
 	h := newTV(t)
 	before := h.state()
 	h.sim.Set(to{"stall_handshakes": 1})
-	h.Beam("notify", "hello").Want(1, "", "lgtv: the TV couldn't be reached; no notification sent\n")
+	h.input("hello\n").Beam("-t", "living", "notify", "--stdin").Want(1, "", "lgtv: the TV couldn't be reached; no notification sent\n")
 	if got := h.state(); got.Stalled != 1 || got.Registrations != before.Registrations ||
 		got.Prompts != before.Prompts || len(got.Toasts) != 0 {
 		t.Error("a stalled notification was retried")
@@ -193,9 +194,9 @@ func TestNotifyMissingTargetNeverFallsBack(t *testing.T) {
 	h := newTV(t)
 	before := h.state()
 	empty := contract.New(t)
-	empty.With("LGTV_HOST="+h.host).Beam("-t", "missing", "notify", "hello").
-		Want(2, "", "beam: no configured TV matches the notification target\n")
-	empty.Beam("notify", "hello").Want(1, "", "lgtv: set the TV's host first; no notification sent\n")
+	empty.With("LGTV_HOST="+h.host).Beam("-t", "missing", "notify", "--stdin").
+		Want(2, "", notifyTarget)
+	empty.Beam("notify", "hello").Want(1, "", "lgtv: can't find the TV (LGwebOSTV.local); set LGTV_HOST\n")
 	if got := h.state(); got.Registrations != before.Registrations || len(got.Toasts) != 0 {
 		t.Error("missing notification target reached another TV")
 	}
@@ -212,5 +213,58 @@ func TestNotifyImplicitTargetDoesNotWaitForStdin(t *testing.T) {
 	p.Wait().Want(2, "", notifyTarget)
 	if got := h.state(); got.Registrations != before.Registrations || len(got.Toasts) != 0 {
 		t.Error("a notification with no explicit target reached a TV")
+	}
+}
+
+func TestNotifyArgvRetriesStalledHandshake(t *testing.T) {
+	h := newTV(t)
+	h.sim.Set(to{"stall_handshakes": 1})
+	h.Beam("notify", "hello").Want(0, "", "")
+	if got := h.state(); got.Stalled != 1 || !slices.Equal(got.Toasts, []string{"hello"}) {
+		t.Error("ordinary notification did not recover from a stalled handshake")
+	}
+}
+
+func TestNotifyStdinFinishesOnLineWhilePipeRemainsOpen(t *testing.T) {
+	h := newTV(t)
+	p := h.Start("-t", "living", "notify", "--stdin")
+	p.Write("hello\n")
+	h.Within(5*time.Second, "notification completes at the line ending", p.Ended)
+	p.CloseInput()
+	p.Wait().Want(0, "", "")
+	if !slices.Equal(h.state().Toasts, []string{"hello"}) {
+		t.Error("notification did not deliver the first line")
+	}
+}
+
+func TestNotifyArgvExplicitHostUsesItsOwnPairing(t *testing.T) {
+	h := newTV(t)
+	h.tvs("living", tvSettings("living", "lg", nowhere))
+	override := h.with("LGTV_HOST=" + h.host)
+	override.Beam("tv", "vol").Want(0, "volume:  12 \n", prompt)
+	before := h.state()
+	override.Beam("notify", "hello").Want(0, "", "")
+	if got := h.state(); got.Prompts != before.Prompts || !slices.Equal(got.Toasts, []string{"hello"}) {
+		t.Error("argument notification ignored LGTV_HOST or paired again")
+	}
+	// With no saved TVs, the ordinary selection path still uses LGTV_HOST,
+	// including an explicit name when there is no saved inventory to resolve.
+	h.tvs("")
+	override.Beam("-t", "missing", "notify", "second").Want(0, "", "")
+	if got := h.state(); got.Prompts != before.Prompts || !slices.Equal(got.Toasts, []string{"hello", "second"}) {
+		t.Error("ordinary notification did not retain the explicit-host fallback")
+	}
+}
+
+func TestNotifyStdinRefusesBufferedSecondLineWhilePipeRemainsOpen(t *testing.T) {
+	h := newTV(t)
+	before := h.state()
+	p := h.Start("-t", "living", "notify", "--stdin")
+	p.Write("hello\nsecond line\n")
+	h.Within(5*time.Second, "notification refuses buffered extra input", p.Ended)
+	p.CloseInput()
+	p.Wait().Want(1, "", notifyText)
+	if got := h.state(); got.Registrations != before.Registrations || len(got.Toasts) != 0 {
+		t.Error("multi-line private notification reached the TV")
 	}
 }
