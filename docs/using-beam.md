@@ -153,6 +153,30 @@ The timer keeps running after you close the terminal. On Linux it's a systemd us
 
 `beam status` shows it (`sleep:   off in 32 min`), and so does `beam status --json`, as `sleep_at` (when, with the time zone) and `sleep_in` (seconds left) on the TV. While it runs, the Omarchy panel, the Mac menu-bar app and the phone remote say *Off in 32 min* and can cancel it.
 
+### Recurring schedules (Linux)
+
+A computer running a systemd user manager can run an action at the same local time each day, on weekdays or on weekends. For example, turn the living-room TV off at 23:00 every weekday:
+
+```sh
+beam schedule add weekdays 23:00 --zone Europe/London -t =living off
+beam schedule add daily 08:00 --zone Europe/London -s =kitchen vol 20
+beam schedule add weekends 20:00 --zone Europe/London -t =living scene movie
+beam schedule list
+beam schedule list --json
+beam schedule disable ID
+beam schedule remove ID
+```
+
+`daily`, `weekdays` and `weekends` use a 24-hour clock. `--zone` pins a named time zone, or Beam uses the computer's named zone when it can identify it. If it cannot, supply `--zone`, such as `UTC` or `Europe/London`. Changing the computer's time zone later does not move existing schedules. A skipped local time at the spring daylight-saving change is skipped. A repeated local time in autumn runs once at its first occurrence.
+
+Use exact saved device names. `-t =living vol 20` sets the TV's own volume. Use `-s =kitchen` for the named speaker, including one linked to a TV. The default TV, prefixes and temporary address overrides are never used. Devices need a saved address, and HDMI-CEC needs an explicit adapter. A scheduled scene uses the explicit target on each line or the target given when adding the schedule. A scene without a root target needs explicit targets in all its actions. Beam pins every target's settings and the contents of all scenes it runs, including nested scenes. If any change or disappear, the schedule needs review. Remove it and add it again after checking the new target or scene.
+
+The permitted unattended actions are `on`, `off`, `mute`, `unmute`, absolute `vol N` (0–100), TV media `play`, `pause`, `stop`, `wait-tv [seconds]` (up to 60 seconds), and `app NAME` for apps in Beam's catalog on LG, Samsung or Android TV. Actions must be supported by the selected device. For speakers use volume or mute. Scenes may contain these commands and nested named scenes. Arbitrary text, links, casting, app parameters and shell commands cannot be scheduled. Pair the TV before scheduling it.
+
+The schedules are kept privately in `$XDG_STATE_HOME/beam/schedule` (normally `~/.local/state/beam/schedule`). A systemd user timer invokes Beam once a minute. It evaluates the current occurrence and allows up to 60 seconds of start jitter. If the computer is asleep, off, logged out without a running user manager, or busy past that grace, the occurrence is skipped. Future occurrences still run. Beam records each claim before sending actions, prevents simultaneous schedule workers, and does not retry a failed or uncertain action. An interrupted claim appears as `claimed` in the last result; it is not replayed. Disabling or removing stops future occurrences. An already claimed action may finish.
+
+This suits a computer that stays on. For always-on automation, triggers or more complex conditions consider [Home Assistant](https://github.com/eyadsibai/beam-tv/issues/49). Recurring schedules currently require Linux and systemd; the schedule list is available as JSON for future desktop and web integration. macOS acceptance is pending before those UI changes.
+
 ### See the TV's screen from the laptop
 
 On an LG TV, or an Android TV with [network debugging](#android-tv-network-debugging-adb), `beam shot` saves a screenshot to `~/Pictures` (`beam shot - | wl-copy` copies it instead), and `beam peek` opens a window that follows the TV's screen at about one frame a second (it needs `mpv` with `--input-ipc-client` support). The camera and eye buttons at the top of the Remote window do the same. The TV hides protected video (Netflix, Prime Video, live TV, HDMI inputs) from both, so those come out black.
@@ -454,6 +478,9 @@ beam wait-tv [secs]         wait until the TV answers (default 40s)
 beam firewall [remove]      let the TV reach this machine for casting (asks for sudo)
 beam <scene>                run ~/.config/beam/scenes/<scene> (one beam command per line)
 beam scenes                 list scenes
+beam schedule add daily|weekdays|weekends HH:MM [--zone ZONE] [-t =TV|-s =SPEAKER] ACTION
+beam schedule list [--json] show recurring schedules (Linux)
+beam schedule disable|remove ID
 beam mpris                  show TV playback and casting as a media player (MPRIS), so
                             media keys and the desktop's player widget control the TV
 beam menu [install|remove]  add a TV submenu to the Omarchy menu (Super+Space)

@@ -30,7 +30,7 @@ import (
 )
 
 // commandWords contains every public command, so a command is never taken for a TV name.
-var commandWords = []string{"", "-h", "--help", "help", "version", "--version", "settings", "setup", "discover", "tvs", "speakers", "scenes",
+var commandWords = []string{"", "-h", "--help", "help", "version", "--version", "settings", "setup", "discover", "tvs", "speakers", "scenes", "schedule",
 	"use", "link", "forget", "status", "tv", "on", "off", "apps", "sonos", "vol", "volume", "mute", "unmute",
 	"pipe", "remote", "app", "close", "input", "key", "notify", "open", "type", "gridtype", "shot", "peek",
 	"play", "pause", "stop", "ff", "rew", "pair", "cast", "seek", "videos", "library", "gui", "screen", "headless", "devmode", "wait-tv", "firewall",
@@ -470,6 +470,9 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	}
 	if b.mcpForm(words) {
 		return b.mcp(ctx)
+	}
+	if len(words) > 0 && words[0] == "schedule" {
+		return b.scheduleCommand(ctx, words[1:])
 	}
 	if len(words) > 0 && words[0] == sleeptimer.Hidden { // nor has the bash beam this
 		return b.sleepHidden(ctx, words[1:])

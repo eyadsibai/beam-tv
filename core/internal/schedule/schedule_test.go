@@ -1,0 +1,223 @@
+package schedule
+
+import (
+	"context"
+	"errors"
+	"os"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+func TestMain(m *testing.M) { os.Setenv("BEAM_NO_DISCOVERY", "1"); os.Exit(m.Run()) }
+
+func instant(s string) time.Time {
+	t, err := time.Parse(time.RFC3339, s)
+	if err != nil {
+		panic(err)
+	}
+	return t
+}
+
+func TestCivilOccurrences(t *testing.T) {
+	cases := []struct{ days, clock, zone, after, next string }{
+		{"weekdays", "23:00", "UTC", "2026-03-06T23:01:00Z", "2026-03-09T23:00:00Z"},
+		{"daily", "02:30", "America/New_York", "2026-03-07T08:00:00Z", "2026-03-09T06:30:00Z"},
+		{"daily", "01:30", "America/New_York", "2026-11-01T00:00:00Z", "2026-11-01T05:30:00Z"},
+		{"daily", "01:30", "America/New_York", "2026-11-01T05:31:00Z", "2026-11-02T06:30:00Z"},
+		{"weekends", "12:00", "Asia/Riyadh", "2026-03-09T00:00:00Z", "2026-03-14T09:00:00Z"},
+	}
+	for _, c := range cases {
+		r, err := ParseRule(c.days, c.clock, c.zone)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if next := r.Next(instant(c.after), ""); !next.Equal(instant(c.next)) {
+			t.Errorf("%v after %s: next %s, want %s", r, c.after, next, c.next)
+		}
+	}
+}
+
+func TestGraceAndDuplicateLocalTime(t *testing.T) {
+	r, err := ParseRule("daily", "01:30", "America/New_York")
+	if err != nil {
+		t.Fatal(err)
+	}
+	created := instant("2026-10-30T00:00:00Z")
+	for _, c := range []struct{ now, claimed, want string }{
+		{"2026-11-01T05:29:59Z", "", ""},
+		{"2026-11-01T05:30:00Z", "", "2026-11-01"},
+		{"2026-11-01T05:31:00Z", "", "2026-11-01"},
+		{"2026-11-01T05:31:01Z", "", ""},
+		{"2026-11-01T06:30:00Z", "", ""},
+		{"2026-11-01T05:30:01Z", "2026-11-01", ""},
+		{"2026-10-31T05:30:00Z", "2026-11-01", ""},
+	} {
+		if got := r.Due(instant(c.now), created, c.claimed); got != c.want {
+			t.Errorf("%s claim %q: got %q want %q", c.now, c.claimed, got, c.want)
+		}
+	}
+	r, _ = ParseRule("daily", "23:59", "UTC")
+	if got := r.Due(instant("2026-03-07T00:00:00Z"), instant("2026-03-01T00:00:00Z"), ""); got != "2026-03-06" {
+		t.Fatalf("midnight grace got %q", got)
+	}
+	if got := r.Due(instant("2026-03-06T23:59:30Z"), instant("2026-03-06T23:59:10Z"), ""); got != "" {
+		t.Fatal("new schedule ran an occurrence before creation")
+	}
+}
+
+func TestRuleRefusesInvalidInputs(t *testing.T) {
+	for _, c := range [][3]string{{"monthly", "12:00", "UTC"}, {"daily", "24:00", "UTC"}, {"daily", "1:00", "UTC"}, {"daily", "12:00", "Local"}, {"daily", "12:00", "/etc/localtime"}, {"daily", "12:00", "No/Such_Zone"}} {
+		if _, err := ParseRule(c[0], c[1], c[2]); err == nil {
+			t.Errorf("accepted %v", c)
+		}
+	}
+}
+
+func examplePlan() Plan {
+	return Plan{Actions: []Action{{Target: Target{Type: "tv", Name: "living", Revision: strings.Repeat("a", 64)}, Command: "off"}}}
+}
+
+func TestDurableClaimBeforeActionAndNoRetry(t *testing.T) {
+	ctx := context.Background()
+	s := Store{Dir: t.TempDir()}
+	r, _ := ParseRule("daily", "23:00", "UTC")
+	created := instant("2026-03-01T22:00:00Z")
+	if _, err := s.Add(ctx, r, examplePlan(), created, nil); err != nil {
+		t.Fatal(err)
+	}
+	at := instant("2026-03-01T23:00:01Z")
+	var calls atomic.Int32
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	done := make(chan error, 1)
+	go func() {
+		done <- s.RunDue(ctx, func() time.Time { return at }, func(context.Context, Plan) error {
+			calls.Add(1)
+			rows, err := s.List(ctx)
+			if err != nil || len(rows) != 1 || rows[0].LastClaim != "2026-03-01" || rows[0].LastResult != "claimed" {
+				t.Errorf("claim not durable before action: %+v, %v", rows, err)
+			}
+			close(entered)
+			<-release
+			return errors.New("ambiguous delivery")
+		})
+	}()
+	<-entered
+	if err := s.RunDue(ctx, func() time.Time { return at }, func(context.Context, Plan) error { calls.Add(1); return nil }); err != nil {
+		t.Fatal(err)
+	}
+	close(release)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	// A new Store models the next worker process, seeing the durable state.
+	again := Store{Dir: s.Dir}
+	if err := again.RunDue(ctx, func() time.Time { return at.Add(20 * time.Second) }, func(context.Context, Plan) error { calls.Add(1); return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if calls.Load() != 1 {
+		t.Fatalf("occurrence ran %d times", calls.Load())
+	}
+	rows, _ := again.List(ctx)
+	if rows[0].LastResult != "failed" {
+		t.Fatalf("result %q", rows[0].LastResult)
+	}
+}
+
+func TestChangedTargetAndRemoval(t *testing.T) {
+	ctx := context.Background()
+	s := Store{Dir: t.TempDir()}
+	r, _ := ParseRule("daily", "23:00", "UTC")
+	created := instant("2026-03-01T22:00:00Z")
+	a, err := s.Add(ctx, r, examplePlan(), created, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := s.Add(ctx, r, examplePlan(), created, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Change(ctx, b.ID, true, nil); err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	if err := s.RunDue(ctx, func() time.Time { return instant("2026-03-01T23:00:00Z") }, func(context.Context, Plan) error { calls++; return ErrChanged }); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := s.List(ctx)
+	if err != nil || len(rows) != 1 || rows[0].ID != a.ID || rows[0].Enabled || rows[0].LastResult != "needs review" || calls != 1 {
+		t.Fatalf("rows=%+v calls=%d err=%v", rows, calls, err)
+	}
+	if err := s.RunDue(ctx, func() time.Time { return instant("2026-03-02T23:00:00Z") }, func(context.Context, Plan) error { calls++; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if calls != 1 {
+		t.Fatal("changed target ran again")
+	}
+}
+
+func TestReviewDisablesChangedPlanBeforeItIsDue(t *testing.T) {
+	ctx := context.Background()
+	s := Store{Dir: t.TempDir()}
+	r, _ := ParseRule("daily", "23:00", "UTC")
+	if _, err := s.Add(ctx, r, examplePlan(), instant("2026-03-01T22:00:00Z"), nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Review(ctx, func(Plan) error { return ErrChanged }); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := s.List(ctx)
+	if err != nil || len(rows) != 1 || rows[0].Enabled || rows[0].LastResult != "needs review" || rows[0].LastClaim != "" {
+		t.Fatalf("changed plan held before due: %+v, %v", rows, err)
+	}
+}
+
+func TestClaimSurvivesInterruptedWorker(t *testing.T) {
+	ctx := context.Background()
+	s := Store{Dir: t.TempDir()}
+	r, _ := ParseRule("daily", "23:00", "UTC")
+	rec, err := s.Add(ctx, r, examplePlan(), instant("2026-03-01T22:00:00Z"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Simulate a process that persisted the claim, then died before recording a result.
+	rec.LastClaim, rec.LastResult = "2026-03-01", "claimed"
+	if err := s.write([]Record{rec}); err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	if err := s.RunDue(ctx, func() time.Time { return instant("2026-03-01T23:00:30Z") }, func(context.Context, Plan) error { calls++; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if calls != 0 {
+		t.Fatal("interrupted occurrence was replayed")
+	}
+}
+
+func TestCorruptStateCannotExposeUnreviewedArguments(t *testing.T) {
+	ctx := context.Background()
+	s := Store{Dir: t.TempDir()}
+	r, _ := ParseRule("daily", "23:00", "UTC")
+	rec, err := s.Add(ctx, r, examplePlan(), instant("2026-03-01T22:00:00Z"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec.Plan.Actions[0].Command = "app"
+	rec.Plan.Actions[0].App = "unreviewed argument"
+	if err := s.write([]Record{rec}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.List(ctx); err == nil {
+		t.Fatal("corrupt argument was accepted")
+	}
+	rec.Plan = examplePlan()
+	rec.LastResult = "unreviewed result"
+	if err := s.write([]Record{rec}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.List(ctx); err == nil {
+		t.Fatal("corrupt result was accepted")
+	}
+}

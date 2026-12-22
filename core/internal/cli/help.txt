@@ -19,6 +19,7 @@ More
   screen     the TV as a wireless extra screen
   library    cast from Jellyfin or Plex
   scenes     run several commands at once
+  schedule   run recurring actions (Linux)
   web        a remote for your phone
   mcp        let AI apps control the TV
   logs       what Beam did, for bug reports
