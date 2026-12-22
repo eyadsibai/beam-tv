@@ -25,6 +25,7 @@ import (
 	_ "github.com/eyadsibai/beam-tv/core/internal/drivers/samsung"    // registers the samsung driver
 	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/naming"
 	"github.com/eyadsibai/beam-tv/core/internal/sleeptimer"
 	"github.com/eyadsibai/beam-tv/core/internal/version"
 )
@@ -125,7 +126,7 @@ func executablePath() string {
 }
 
 // invocationPath keeps the user's stable beam entry (for example Homebrew's bin/beam).
-// The tv-screen entry uses the sibling beam executable.
+// The tv-screen entry uses the sibling one, by either name.
 func invocationPath() string {
 	path, err := exec.LookPath(os.Args[0])
 	if err != nil {
@@ -136,7 +137,7 @@ func invocationPath() string {
 		return ""
 	}
 	if filepath.Base(path) == "tv-screen" {
-		path = filepath.Join(filepath.Dir(path), "beam")
+		path = naming.Path(filepath.Dir(path))
 	}
 	return path
 }

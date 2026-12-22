@@ -1,10 +1,14 @@
 # fish completion for beam (Beam: https://github.com/eyadsibai/beam-tv)
 
-function __beam_config
+function __beam_config # rimokon's folder, or beam's while that's the only one there (as beam itself picks it)
+    set -l dir $HOME/.config
     if set -q XDG_CONFIG_HOME; and test -n "$XDG_CONFIG_HOME"
-        echo $XDG_CONFIG_HOME/beam/config.toml
+        set dir $XDG_CONFIG_HOME
+    end
+    if not test -e $dir/rimokon; and test -e $dir/beam
+        echo $dir/beam/config.toml
     else
-        echo $HOME/.config/beam/config.toml
+        echo $dir/rimokon/config.toml
     end
 end
 
@@ -347,7 +351,7 @@ complete -c beam -n __beam_needs_command -a cast -d 'Play videos on the TV'
 complete -c beam -n __beam_needs_command -a seek -d "Jump to a point in what's cast"
 complete -c beam -n __beam_needs_command -a videos -d 'Recent videos, as JSON'
 complete -c beam -n __beam_needs_command -a gui -d 'Open the caster window'
-complete -c beam -n __beam_needs_command -a settings -d 'Convert the former config to TOML'
+complete -c beam -n __beam_needs_command -a settings -d 'Move the folders to their new name, or convert the former config'
 complete -c beam -n __beam_needs_command -a library -d 'A Jellyfin or Plex library to cast from'
 complete -c beam -n __beam_needs_command -a screen -d 'The TV as a wireless screen'
 complete -c beam -n __beam_needs_command -a headless -d 'Just the virtual TV monitor'
@@ -394,6 +398,7 @@ complete -c beam -n '__beam_at cast; and not __beam_cast_sub' -l library -d 'Ite
 complete -c beam -n '__beam_at cast; and not __beam_cast_sub' -l to -x -a '(__beam_tvs)' -d 'On these TVs at once (commas between)'
 complete -c beam -n '__beam_at cast; and not __beam_cast_sub' -l all -d 'On every TV at once'
 complete -c beam -n '__beam_at settings 0' -a migrate -d 'Convert the former config'
+complete -c beam -n '__beam_at settings 0' -a move -d 'Give the folders their new name'
 complete -c beam -n '__beam_at settings; and contains -- (__beam_args)[2] migrate' -l print -d 'Print the conversion without writing'
 complete -c beam -n '__beam_at library 0' -a add -d 'Set up a Jellyfin or Plex server'
 complete -c beam -n '__beam_at library 0' -a list -d 'The libraries set up'

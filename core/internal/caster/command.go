@@ -686,11 +686,7 @@ func thumbPath(path string) string {
 		return ""
 	}
 	sum := sha1.Sum(fmt.Appendf(nil, "%s\x00%d\x00%d", path, st.Size(), st.ModTime().UnixNano()))
-	base := os.Getenv("XDG_CACHE_HOME")
-	if base == "" {
-		base = py.ExpandUser("~/.cache")
-	}
-	return filepath.Join(base, "beam", "thumbs", hex.EncodeToString(sum[:])+".jpg")
+	return filepath.Join(config.CacheDir(), "thumbs", hex.EncodeToString(sum[:])+".jpg")
 }
 
 // thumbs makes the pictures that are missing, and prints each video that has one as it goes: as

@@ -1,0 +1,418 @@
+//go:build linux || darwin
+
+// Package renamed is the contract on Beam's new name, Rimokon: every old name (the command, the
+// folders, the variables) goes on working, and none of it asks for a TV to be paired again. The
+// other suites' homes are an upgraded install's, with the old folders; these make their own.
+package renamed
+
+import (
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/eyadsibai/beam-tv/core/internal/contract"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/runtime"
+)
+
+func TestMain(m *testing.M) { contract.Main(m, nil) }
+
+const notice = "beam is now rimokon"
+
+const twoTVs = "default = 'living'\n[tv.living]\nkind = 'dlna'\nhost = '127.0.0.2'\n[tv.bed]\nkind = 'dlna'\nhost = '127.0.0.3'\n"
+
+func must(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// fresh is a home with none of Beam's folders, old or new.
+func fresh(t *testing.T) *contract.Home {
+	t.Helper()
+	t.Parallel()
+	h := contract.New(t)
+	for _, dir := range []string{"config/beam", "state/beam", "cache/beam"} {
+		if err := os.Remove(h.Path(dir)); err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+	}
+	return h
+}
+
+// upgraded is a home from before the rename: settings, a key, state and cache.
+func upgraded(t *testing.T) *contract.Home {
+	t.Helper()
+	h := fresh(t)
+	file(t, h, "config/beam/config.toml", twoTVs)
+	file(t, h, "config/beam/keys/living.lg-client-key", "a-key")
+	file(t, h, "state/beam/learned", "")
+	file(t, h, "cache/beam/thumbs/a.jpg", "a picture")
+	for _, dir := range []string{"config/beam", "config/beam/keys", "state/beam"} {
+		must(t, os.Chmod(h.Path(dir), 0o700))
+	}
+	return h
+}
+
+func file(t *testing.T, h *contract.Home, name, text string) {
+	t.Helper()
+	must(t, os.MkdirAll(filepath.Dir(h.Path(name)), 0o700))
+	h.File(name, text, 0o600)
+}
+
+func isThere(h *contract.Home, name string) bool {
+	_, err := os.Lstat(h.Path(name))
+	return err == nil
+}
+
+func wantThere(t *testing.T, h *contract.Home, there bool, names ...string) {
+	t.Helper()
+	for _, name := range names {
+		if isThere(h, name) != there {
+			t.Errorf("%s is there: %t, want %t", name, !there, there)
+		}
+	}
+}
+
+func wantMode(t *testing.T, h *contract.Home, name string, mode os.FileMode) {
+	t.Helper()
+	st, err := os.Lstat(h.Path(name))
+	must(t, err)
+	if st.Mode().Perm() != mode {
+		t.Errorf("%s is %o, want %o", name, st.Mode().Perm(), mode)
+	}
+}
+
+func wantLink(t *testing.T, h *contract.Home, name, to string) {
+	t.Helper()
+	if got, err := os.Readlink(h.Path(name)); err != nil || got != to {
+		t.Errorf("%s leads to %q (%v), want %q", name, got, err, to)
+	}
+}
+
+func mustSay(t *testing.T, text string, parts ...string) {
+	t.Helper()
+	for _, part := range parts {
+		if !strings.Contains(text, part) {
+			t.Errorf("%q isn't in:\n%s", part, text)
+		}
+	}
+}
+
+// ---------- the command ----------
+
+func TestCommandNames(t *testing.T) {
+	h := upgraded(t)
+	version := h.Beam("version")
+	h.Run("rimokon", "version").Want(0, version.Out, "")
+	h.Run("beam", "version").Want(0, version.Out, "") // no terminal: scripts, the bar and MCP see no change
+
+	// As it will be installed: rimokon is the program, beam a link to it
+	must(t, os.Remove(h.Path("install/bin/rimokon")))
+	must(t, os.Rename(h.Path("install/bin/beam"), h.Path("install/bin/rimokon")))
+	must(t, os.Symlink("rimokon", h.Path("install/bin/beam")))
+	h.Run("rimokon", "version").Want(0, version.Out, "")
+	h.Run("beam", "tv", "host").Want(0, "127.0.0.2\n", "")
+	h.Run("rimokon", "tv", "host").Want(0, "127.0.0.2\n", "")
+}
+
+func TestNoticeOnATerminal(t *testing.T) {
+	h := upgraded(t)
+	file(t, h, "config/beam/scenes/hosts", "tv host\n-t bed tv host\n")
+	for _, c := range []struct {
+		script string
+		says   int
+	}{
+		{"beam tv host", 1},
+		{"rimokon tv host", 0},
+		{"beam hosts", 1}, // not again for each of a scene's lines
+		{"rimokon hosts", 0},
+		{"beam --complete tvs", 0},
+		{"beam living --complete tvs", 0},
+		{"beam tv host 2>/dev/null", 0},
+		{"beam tv host 2>&1 | cat", 0},
+		{"cast --help >/dev/null", 0},
+	} {
+		tm := h.ScriptInTerminal(c.script)
+		tm.End()
+		if got := strings.Count(tm.Screen(), notice); got != c.says {
+			t.Errorf("%s: the notice is there %d times, want %d:\n%s", c.script, got, c.says, tm.Screen())
+		}
+	}
+}
+
+// ---------- the folders ----------
+
+func TestFreshInstallUsesTheNewNames(t *testing.T) {
+	h := fresh(t)
+	h.Beam("setup", "--help")
+	h.Beam("status")
+	wantThere(t, h, true, "state/rimokon")
+	wantThere(t, h, false, "state/beam", "config/beam", "cache/beam")
+}
+
+// Each folder goes by its own: what one is called says nothing of the others.
+func TestFolders(t *testing.T) {
+	const inOld, inNew = "127.0.0.2\n", "127.0.0.3\n"
+	conf := func(host string) string {
+		return "default = 'den'\n[tv.den]\nkind = 'dlna'\nhost = '" + strings.TrimSpace(host) + "'\n"
+	}
+	for _, c := range []struct {
+		name       string
+		old, new   bool // the settings folder
+		state      string
+		host, logs string
+	}{
+		{"old settings and state", true, false, "beam", inOld, "state/beam/beam.log"},
+		{"old settings, no state", true, false, "", inOld, "state/rimokon/beam.log"},
+		{"new settings, old state", false, true, "beam", inNew, "state/beam/beam.log"},
+		{"both", true, true, "rimokon", inNew, "state/rimokon/beam.log"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			h := fresh(t)
+			if c.old {
+				file(t, h, "config/beam/config.toml", conf(inOld))
+			}
+			if c.new {
+				file(t, h, "config/rimokon/config.toml", conf(inNew))
+			}
+			if c.state != "" {
+				must(t, os.MkdirAll(h.Path("state", c.state), 0o700))
+			}
+			h.Beam("tv", "host").Want(0, c.host, "")
+			wantThere(t, h, true, c.logs)
+			wantThere(t, h, c.old, "config/beam")
+			wantThere(t, h, c.new, "config/rimokon")
+			if filepath.Dir(c.logs) != "state/beam" {
+				wantThere(t, h, false, "state/beam")
+			} else {
+				wantThere(t, h, false, "state/rimokon")
+			}
+		})
+	}
+}
+
+// ---------- settings move ----------
+
+func TestSettingsMove(t *testing.T) {
+	h := upgraded(t)
+	r := h.Run("rimokon", "settings", "move")
+	if r.Code != 0 || r.Err != "" {
+		t.Fatalf("settings move: %+v", r)
+	}
+	for _, base := range []string{"config", "state", "cache"} {
+		mustSay(t, r.Out, h.Path(base, "rimokon"))
+		wantLink(t, h, base+"/beam", "rimokon") // for a program of before, still running
+	}
+	wantMode(t, h, "config/rimokon", 0o700)
+	wantMode(t, h, "config/rimokon/keys", 0o700)
+	wantMode(t, h, "config/rimokon/config.toml", 0o600)
+	wantMode(t, h, "config/rimokon/keys/living.lg-client-key", 0o600)
+	wantThere(t, h, true, "cache/rimokon/thumbs/a.jpg")
+	h.Beam("use", "bed").Want(0, "commands now go to bed\n", "")
+	h.Beam("tv", "host").Want(0, "127.0.0.3\n", "")
+
+	again := h.Run("rimokon", "settings", "move")
+	if again.Code != 0 || again.Err != "" {
+		t.Errorf("settings move, again: %+v", again)
+	}
+	mustSay(t, again.Out, "nothing to move")
+}
+
+// Stopped between two folders, or before the link was made, it goes on where it was.
+func TestSettingsMoveAfterAnInterruption(t *testing.T) {
+	h := upgraded(t)
+	must(t, os.Rename(h.Path("config/beam"), h.Path("config/rimokon")))
+	h.Beam("tv", "host").Want(0, "127.0.0.2\n", "")
+	if r := h.Run("rimokon", "settings", "move"); r.Code != 0 || r.Err != "" {
+		t.Fatalf("settings move: %+v", r)
+	}
+	wantThere(t, h, true, "config/rimokon/config.toml", "state/rimokon/learned", "cache/rimokon/thumbs/a.jpg")
+	wantLink(t, h, "state/beam", "rimokon")
+}
+
+func TestSettingsMoveNeverOverwrites(t *testing.T) {
+	h := upgraded(t)
+	file(t, h, "config/rimokon/config.toml", "# mine\n")
+	r := h.Run("rimokon", "settings", "move")
+	if r.Code != 1 {
+		t.Errorf("settings move with both there: %+v", r)
+	}
+	mustSay(t, r.Err, h.Path("config/beam"), h.Path("config/rimokon"), "both")
+	for name, want := range map[string]string{"config/beam/config.toml": twoTVs, "config/rimokon/config.toml": "# mine\n"} {
+		if got, err := os.ReadFile(h.Path(name)); err != nil || string(got) != want {
+			t.Errorf("%s: %q (%v)", name, got, err)
+		}
+	}
+	wantThere(t, h, true, "state/rimokon/learned") // the others are moved all the same
+}
+
+// A folder that's a link, or whose files are, is another tool's (home-manager, stow): moved, it
+// would be made again under the old name.
+func TestSettingsMoveLeavesManagedFolders(t *testing.T) {
+	for _, linked := range []string{"the folder", "a file", "a scene"} {
+		t.Run(linked, func(t *testing.T) {
+			h := upgraded(t)
+			switch linked {
+			case "the folder":
+				must(t, os.MkdirAll(h.Path("dotfiles"), 0o700))
+				must(t, os.Rename(h.Path("config/beam"), h.Path("dotfiles/beam")))
+				must(t, os.Symlink(h.Path("dotfiles/beam"), h.Path("config/beam")))
+			case "a file":
+				file(t, h, "dotfiles/config.toml", twoTVs)
+				must(t, os.Remove(h.Path("config/beam/config.toml")))
+				must(t, os.Symlink(h.Path("dotfiles/config.toml"), h.Path("config/beam/config.toml")))
+			case "a scene":
+				file(t, h, "dotfiles/movie", "tv host\n")
+				must(t, os.MkdirAll(h.Path("config/beam/scenes"), 0o700))
+				must(t, os.Symlink("../../../dotfiles/movie", h.Path("config/beam/scenes/movie")))
+			}
+			before, err := os.Lstat(h.Path("config/beam"))
+			must(t, err)
+			r := h.Run("rimokon", "settings", "move")
+			if r.Code != 1 {
+				t.Errorf("settings move: %+v", r)
+			}
+			mustSay(t, r.Err, h.Path("config/beam"), h.Path("config/rimokon"), "dotfiles")
+			after, err := os.Lstat(h.Path("config/beam"))
+			must(t, err)
+			if !os.SameFile(before, after) {
+				t.Error("the folder was moved")
+			}
+			wantThere(t, h, false, "config/rimokon")
+			wantThere(t, h, true, "state/rimokon/learned")
+			h.Beam("tv", "host").Want(0, "127.0.0.2\n", "")
+		})
+	}
+}
+
+func TestSettingsMoveWaitsForTheCastService(t *testing.T) {
+	h := upgraded(t)
+	must(t, os.MkdirAll(h.Path("run/cast"), 0o700))
+	unlock, err := runtime.Lock(h.Path("run/cast/service.lock"), 0) // as the service holds it
+	must(t, err)
+	r := h.Run("rimokon", "settings", "move")
+	if r.Code != 1 || r.Out != "" {
+		t.Errorf("settings move while the cast service runs: %+v", r)
+	}
+	mustSay(t, r.Err, "cast service", "cast quit")
+	wantThere(t, h, false, "config/rimokon", "state/rimokon", "cache/rimokon")
+	unlock()
+	if r := h.Run("rimokon", "settings", "move"); r.Code != 0 {
+		t.Errorf("settings move once it has ended: %+v", r)
+	}
+}
+
+func TestSettingsMoveUsage(t *testing.T) {
+	h := upgraded(t)
+	if r := h.Run("rimokon", "settings", "move", "now"); r.Code != 2 {
+		t.Errorf("settings move now: %+v", r)
+	}
+	r := h.Run("rimokon", "settings", "--help")
+	mustSay(t, r.Out, "settings move", "settings migrate")
+	wantThere(t, h, false, "config/rimokon")
+}
+
+// ---------- the variables ----------
+
+func TestVariables(t *testing.T) {
+	h := upgraded(t)
+	file(t, h, "config/beam/scenes/hosts", "tv host\n-t living tv host\n")
+	const living, bed = "127.0.0.2\n", "127.0.0.3\n"
+	for _, c := range []struct {
+		name string
+		env  []string
+		args []string
+		want string
+	}{
+		{"the old one", []string{"BEAM_TV=bed"}, []string{"tv", "host"}, bed},
+		{"the new one", []string{"RIMOKON_TV=bed"}, []string{"tv", "host"}, bed},
+		{"both: the new one", []string{"BEAM_TV=living", "RIMOKON_TV=bed"}, []string{"tv", "host"}, bed},
+		{"an empty new one is set", []string{"BEAM_TV=bed", "RIMOKON_TV="}, []string{"tv", "host"}, living},
+		{"-t over the new one", []string{"RIMOKON_TV=bed"}, []string{"-t", "living", "tv", "host"}, living},
+		// What Beam tells the programs it runs isn't undone by the one it was given itself
+		{"a scene's lines", []string{"RIMOKON_TV=bed"}, []string{"hosts"}, bed + living},
+		{"a scene for another TV", []string{"RIMOKON_TV=bed"}, []string{"-t", "living", "hosts"}, living + living},
+	} {
+		r := h.With(c.env...).Beam(c.args...)
+		hosts := regexp.MustCompile("(?m)^> .*\n").ReplaceAllString(r.Out, "") // (a scene says each line)
+		if r.Code != 0 || hosts != c.want || r.Err != "" {
+			t.Errorf("%s: %+v, want %q", c.name, r, c.want)
+		}
+	}
+}
+
+// ---------- doctor ----------
+
+func TestDoctorNamesWhatIsOld(t *testing.T) {
+	h := upgraded(t)
+	unit := "config/systemd/user/devmode.service"
+	file(t, h, unit, "[Service]\nExecStart=/usr/bin/beam devmode renew\n")
+	r := h.With("BEAM_TV=living").Run("beam", "doctor")
+	mustSay(t, r.Out, h.Path("config/beam"), h.Path("state/beam"), h.Path("cache/beam"), "rimokon settings move",
+		"BEAM_TV", "RIMOKON_TV", "devmode.service runs beam", "run as beam")
+	if !strings.Contains(r.Out, "BEAM_NO_DISCOVERY") {
+		t.Errorf("every old variable that's set is named:\n%s", r.Out)
+	}
+
+	h.Run("rimokon", "settings", "move")
+	file(t, h, unit, "[Service]\nExecStart=/usr/bin/rimokon devmode renew\n")
+	r = h.With("RIMOKON_TV=living", "RIMOKON_NO_DISCOVERY=1").Without("BEAM_NO_DISCOVERY").Run("rimokon", "doctor")
+	if strings.Contains(r.Out, "old name") || strings.Contains(r.Out, "RIMOKON_") {
+		t.Errorf("nothing is old here:\n%s", r.Out)
+	}
+}
+
+func TestDoctorSaysBothFoldersAreThere(t *testing.T) {
+	h := upgraded(t)
+	file(t, h, "config/rimokon/config.toml", twoTVs)
+	r := h.Run("rimokon", "doctor")
+	mustSay(t, r.Out, "both "+h.Path("config/beam")+" and "+h.Path("config/rimokon")+" are there")
+}
+
+// ---------- while other commands run ----------
+
+// Commands that change the settings while they're moved wait for the same lock, before and
+// after: no change is lost, and none makes the old folder again.
+func TestSettingsMoveWhileOthersWrite(t *testing.T) {
+	h := upgraded(t)
+	var running []*contract.Process
+	for i := range 12 {
+		if i == 6 {
+			running = append(running, h.Program("rimokon", "settings", "move"))
+		}
+		p := h.Start("use", []string{"living", "bed"}[i%2])
+		p.CloseInput()
+		running = append(running, p)
+	}
+	for _, p := range running {
+		if r := p.Wait(); r.Code != 0 {
+			t.Errorf("%+v", r)
+		}
+	}
+	wantLink(t, h, "config/beam", "rimokon")
+	wantLink(t, h, "state/beam", "rimokon")
+	h.Beam("use", "bed")
+	h.Beam("tv", "host").Want(0, "127.0.0.3\n", "")
+	if left, _ := filepath.Glob(h.Path("config/rimokon/.*")); len(left) > 0 {
+		t.Errorf("left behind: %q", left)
+	}
+}
+
+// A change to the settings that's half made is waited for.
+func TestSettingsMoveTakesTheSettingsLock(t *testing.T) {
+	h := upgraded(t)
+	unlock, err := runtime.Lock(h.Path("state/beam/settings.lock"), 0)
+	must(t, err)
+	p := h.Program("rimokon", "settings", "move")
+	time.Sleep(500 * time.Millisecond)
+	wantThere(t, h, false, "config/rimokon", "state/rimokon")
+	unlock()
+	if r := p.Wait(); r.Code != 0 {
+		t.Errorf("once it's free: %+v", r)
+	}
+	wantThere(t, h, true, "config/rimokon", "state/rimokon")
+}

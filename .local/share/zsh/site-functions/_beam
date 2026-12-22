@@ -5,7 +5,11 @@
 #   fpath=(~/.local/share/zsh/site-functions $fpath)
 # (Homebrew's and the AUR package's copies are found by themselves.)
 
-_beam_config() { print -r -- ${XDG_CONFIG_HOME:-$HOME/.config}/beam/config.toml }
+_beam_config() {  # rimokon's folder, or beam's while that's the only one there (as beam itself picks it)
+  local dir=${XDG_CONFIG_HOME:-$HOME/.config}
+  if [[ ! -e $dir/rimokon && -e $dir/beam ]]; then dir+=/beam; else dir+=/rimokon; fi
+  print -r -- $dir/config.toml
+}
 
 # The TVs and the speakers set up, as beam lists them, from the settings' text: a Tab never runs the config
 _beam_tvs() { command beam --complete tvs 2>/dev/null </dev/null | awk '{ sub(/^\*/, ""); print $1 }' }
@@ -176,7 +180,7 @@ _beam_main() {
     'remote:a remote in this terminal' 'pipe:a live connection for the bar'
     'cast:play videos on the TV' "seek:jump to a point in what's cast"
     'videos:recent videos, as JSON' 'gui:open the caster window'
-    'settings:convert the former config to TOML'
+    'settings:move the folders to their new name, or convert the former config'
     'library:a Jellyfin or Plex library to cast from'
     'screen:the TV as a wireless screen' 'headless:just the virtual TV monitor'
     'test-screen:show patterns for a visual screen check'
@@ -282,7 +286,7 @@ _beam_main() {
       fi ;;
     settings)
       if (( n == 1 )); then
-        compadd migrate
+        compadd migrate move
       elif [[ $words[i+1] == migrate && $PREFIX == -* ]]; then
         compadd -- --print
       fi ;;

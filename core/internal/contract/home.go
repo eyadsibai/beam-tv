@@ -65,7 +65,8 @@ func New(t testing.TB) *Home {
 		"DBUS_SESSION_BUS_ADDRESS": "unix:path=" + h.Path("run/bus"), "DBUS_SYSTEM_BUS_ADDRESS": "unix:path=" + h.Path("run/bus"),
 		"http_proxy": deadProxy, "https_proxy": deadProxy, "HTTP_PROXY": deadProxy, "HTTPS_PROXY": deadProxy,
 	}
-	for _, d := range []string{"bin", "tmp", "run", "config/beam", "install/bin"} {
+	// An upgraded install: its folders have the old name (contract/renamed has the new one's)
+	for _, d := range []string{"bin", "tmp", "run", "config/beam", "state/beam", "cache/beam", "install/bin"} {
 		h.must(os.MkdirAll(h.Path(d), 0o700))
 	}
 	t.Cleanup(func() {
@@ -76,7 +77,7 @@ func New(t testing.TB) *Home {
 	t.Cleanup(h.check)
 
 	h.must(installBeam(beam, h.Path("install/bin/beam")))
-	for _, name := range []string{"beam", "cast", "dlna", "tv-screen"} {
+	for _, name := range []string{"beam", "rimokon", "cast", "dlna", "tv-screen"} {
 		if name != "beam" {
 			h.must(os.Symlink("beam", h.Path("install/bin", name)))
 		}

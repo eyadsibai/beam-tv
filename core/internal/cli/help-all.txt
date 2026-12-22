@@ -142,6 +142,7 @@ Settings: ~/.config/beam/config.toml (TOML; `beam setup` writes the TV and speak
   kind = "sonos"
   host = "<ip>"
   beam settings migrate [--print]  convert a plain config from before v0.11.0
+  beam settings move          give the settings, state and cache folders their new name, rimokon
 Pairing keys are in ~/.config/beam/keys/, readable only by you.
 
 Other settings (see the documentation for all fields and defaults):

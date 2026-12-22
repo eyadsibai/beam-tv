@@ -308,7 +308,7 @@ When `beam web` isn't running, the extension says so (*start it with `beam web`*
 
 **The bookmarklet**, for a browser without the extension: after pairing, the options page shows a **Send to TV** link to drag to the bookmarks bar. Clicking it opens a small window from `beam web` with the page and the same choices. It carries no key: open `beam web`'s link once in that browser, which signs it in as it does a phone.
 
-Scripts can use the same endpoint, `POST /cast` with the key in the `X-Beam-Token` header and a JSON body `{"url": ..., "mode": "now"|"queue", "tv": NAME, "start": SECONDS}` (or `"all": true` instead of `tv`: every TV at once); [the extension's README](../extension/README.md#the-api-it-uses) has the details. A YouTube link's own `t=` (`t=90`, `t=1m30s`) also works with `beam cast`: the video starts there.
+Scripts can use the same endpoint, `POST /cast` with the key in the `X-Rimokon-Token` header (or `X-Beam-Token`, as before) and a JSON body `{"url": ..., "mode": "now"|"queue", "tv": NAME, "start": SECONDS}` (or `"all": true` instead of `tv`: every TV at once); [the extension's README](../extension/README.md#the-api-it-uses) has the details. A YouTube link's own `t=` (`t=90`, `t=1m30s`) also works with `beam cast`: the video starts there.
 
 ### From an AI agent
 
@@ -399,6 +399,7 @@ beam <tv> <command>         the same, naming the TV first: beam bedroom vol 20 (
 beam version | --version   installed Beam version
 beam setup [ip]             find the TVs and speakers on the network, pair, name and save them
 beam settings migrate [--print]  convert a plain config from before v0.11.0
+beam settings move          give the settings, state and cache folders their new name, rimokon
 beam tvs | speakers         what's set up (* marks the TV commands go to)
 beam tvs [--json]           machine-readable list; beam speakers also accepts --json
 beam use <tv>               make this the TV commands go to

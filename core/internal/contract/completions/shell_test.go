@@ -178,7 +178,7 @@ func checkShell(t *testing.T, h *shellHome, c complete) {
 	matches(t, c, "beam -t office help confi", "config")
 	matches(t, c, "beam help test-sc", "test-screen")
 	matches(t, c, "beam test-screen --panel", "--panel-care")
-	matches(t, c, "beam settings ", "migrate")
+	matches(t, c, "beam settings ", "migrate move")
 	matches(t, c, "beam settings migrate --", "--print")
 	exact(t, "beam -t", c("beam -t "), tvs)
 	exact(t, "beam --tv", c("beam --tv "), tvs)
@@ -273,6 +273,12 @@ func checkShell(t *testing.T, h *shellHome, c complete) {
 		subset(t, line, got, words(only["lg"]))
 		noneOf(t, line, got, words(only["androidtv"]))
 	}
+
+	// The scenes are the new folder's once it's there. The callers look again after this.
+	if len(c("beam mov")) == 0 {
+		t.Error("beam mov, with the old folder: no scene")
+	}
+	must(t, os.Rename(h.Path("config/beam"), h.Path("config/rimokon")))
 }
 
 func fileNames(s set) set {

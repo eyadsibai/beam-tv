@@ -28,9 +28,10 @@ func TestAnExtensionMayAskAndReadTheAnswers(t *testing.T) {
 		}
 		equals(t, got, headers{
 			"Access-Control-Allow-Origin": origin, "Vary": "Origin", "Access-Control-Allow-Methods": "GET, POST",
-			"Access-Control-Allow-Headers": "Content-Type, X-Beam-Token", "Access-Control-Max-Age": "600",
+			"Access-Control-Allow-Headers": "Content-Type, X-Rimokon-Token, X-Beam-Token", "Access-Control-Max-Age": "600",
 			"Access-Control-Allow-Private-Network": "true",
 		})
+		equals(t, w.req("GET", "/tvs", nil, headers{"Origin": origin, "X-Rimokon-Token": w.token}).code, 200)
 		r = w.req("GET", "/tvs", nil, headers{"Origin": origin, "X-Beam-Token": w.token})
 		equals(t, r.code, 200)
 		equals(t, r.head.Get("Access-Control-Allow-Origin"), origin)

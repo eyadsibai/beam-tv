@@ -36,7 +36,11 @@ _beam_cmds="help version setup settings tvs speakers use link forget discover ad
   open type gridtype shot peek play pause stop ff rew pair remote pipe cast seek
   videos gui library screen headless devmode wait-tv firewall scenes mpris menu web mcp youtube test-screen"
 
-_beam_config() { printf '%s\n' "${XDG_CONFIG_HOME:-$HOME/.config}/beam/config.toml"; }
+_beam_config() {  # rimokon's folder, or beam's while that's the only one there (as beam itself picks it)
+  local dir=${XDG_CONFIG_HOME:-$HOME/.config}
+  if [[ ! -e $dir/rimokon && -e $dir/beam ]]; then dir+=/beam; else dir+=/rimokon; fi
+  printf '%s\n' "$dir/config.toml"
+}
 
 # The TVs and the speakers set up, as beam lists them, from the settings' text: a Tab never runs the config
 _beam_tvs() { command beam --complete tvs 2>/dev/null </dev/null | awk '{ sub(/^\*/, ""); print $1 }'; }
@@ -229,7 +233,7 @@ _beam() {
       fi ;;
     settings)
       if ((n == 1)); then
-        _beam_reply "migrate"
+        _beam_reply "migrate move"
       elif [[ ${COMP_WORDS[i+1]} == migrate && $_beam_cur == -* ]]; then
         _beam_reply "--print"
       fi ;;

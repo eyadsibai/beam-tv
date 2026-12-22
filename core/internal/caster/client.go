@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/runtime"
 )
 
 // client is cast's side of the socket: it finds the service, starts it, and replaces one from
@@ -386,3 +387,17 @@ func (c *client) watch(out io.Writer) error {
 
 // writerOnly keeps io.Copy from splicing: each line goes out as it comes.
 type writerOnly struct{ io.Writer }
+
+// Pause keeps a cast service from starting until resume is called, for what mustn't be done
+// under one. running: there's one already, and nothing is held.
+func Pause() (resume func(), running bool, err error) {
+	dir, err := runtime.Find("cast")
+	if err != nil || dir == "" {
+		return func() {}, false, err
+	}
+	unlock, err := runtime.Lock(lockIn(dir), time.Second) // (a client that asks holds it for a moment)
+	if errors.Is(err, runtime.ErrBusy) {
+		return nil, true, nil
+	}
+	return unlock, false, err
+}

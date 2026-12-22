@@ -42,7 +42,7 @@ func TestMain(m *testing.M) {
 }
 
 const (
-	playerName  = "org.mpris.MediaPlayer2.beam_tv"
+	playerName  = "org.mpris.MediaPlayer2.rimokon"
 	bridgeName  = "io.github.beamtv.MprisBridge" // held for as long as it runs: one a session
 	path        = dbus.ObjectPath("/org/mpris/MediaPlayer2")
 	rootIface   = "org.mpris.MediaPlayer2"
