@@ -204,3 +204,33 @@ func TestSubtitleOffsetPreservesNonCueAndUnrepresentableTiming(t *testing.T) {
 		t.Errorf("got %q; want %q", got, want)
 	}
 }
+
+func TestSubtitleOffsetKeywordCueIdentifiers(t *testing.T) {
+	for _, id := range []string{"STYLE", "REGION", "WEBVTT", "WEBVTT chapter"} {
+		t.Run(id, func(t *testing.T) {
+			original := []byte("WEBVTT\n\n" + id + "\n00:01.000 --> 00:02.000\nText\n")
+			want := "WEBVTT\n\n" + id + "\n00:00:00.500 --> 00:00:01.500\nText\n"
+			if got := string(ShiftSubs(original, 0.5)); got != want {
+				t.Errorf("shift: %q, want %q", got, want)
+			}
+			if got := string(renderOffset(t, subtitleOffset(-500), original, 0)); got != want {
+				t.Errorf("offset: %q, want %q", got, want)
+			}
+		})
+	}
+}
+
+func TestSubtitleOffsetVTTInlineTimestamps(t *testing.T) {
+	const original = "WEBVTT\n\n00:01.000 --> 00:03.000\nStart <00:01.500>one <00:02.500>two\n"
+	const later = "WEBVTT\n\n00:00:02.000 --> 00:00:04.000\nStart <00:00:02.500>one <00:00:03.500>two\n"
+	const clipped = "WEBVTT\n\n00:00:00.000 --> 00:00:01.000\nStart one <00:00:00.500>two\n"
+	if got := string(renderOffset(t, subtitleOffset(1000), []byte(original), 0)); got != later {
+		t.Errorf("later: %q", got)
+	}
+	if got := string(renderOffset(t, subtitleOffset(-2000), []byte(original), 0)); got != clipped {
+		t.Errorf("clipped: %q", got)
+	}
+	if got := string(ShiftSubs([]byte(original), 2)); got != clipped {
+		t.Errorf("converted: %q", got)
+	}
+}
