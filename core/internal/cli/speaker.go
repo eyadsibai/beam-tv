@@ -133,8 +133,8 @@ func (c *speakerCommand) vol(ctx context.Context, args []string) int {
 
 // askSpeaker asks the speaker for beam status, on the side: its answer comes on said, empty
 // when it has none (a failure is reported as a part missing, and only logged), or when no
-// speaker is picked or linked.
-func (b *command) askSpeaker(ctx context.Context) (said <-chan device.SpeakerStatus) {
+// speaker is picked or linked. The second result reports native play/pause support.
+func (b *command) askSpeaker(ctx context.Context) (<-chan device.SpeakerStatus, bool) {
 	ch := make(chan device.SpeakerStatus, 1)
 	cfg, ok := speakerOf(b.spk)
 	var c *speakerCommand
@@ -146,7 +146,7 @@ func (b *command) askSpeaker(ctx context.Context) (said <-chan device.SpeakerSta
 	}
 	if !ok || c.setup != nil {
 		ch <- device.SpeakerStatus{}
-		return ch
+		return ch, false
 	}
 	go func() {
 		st, err := c.sp.Status(ctx)
@@ -155,7 +155,16 @@ func (b *command) askSpeaker(ctx context.Context) (said <-chan device.SpeakerSta
 		}
 		ch <- st
 	}()
-	return ch
+	return ch, speakerCanPlayPause(cfg.Kind, c.sp)
+}
+
+// speakerCanPlayPause reports whether Beam has native transport commands for
+// this speaker. A playback status alone does not imply transport controls.
+func speakerCanPlayPause(kind string, sp device.Speaker) bool {
+	_, ok := sp.(interface {
+		TransportCommand(context.Context, string) (string, error)
+	})
+	return kind == "sonos" && ok
 }
 
 // speakerLine is the speaker's line in beam status. A Sonos's always has its two parts;
@@ -188,10 +197,12 @@ func (c *speakerCommand) mute(ctx context.Context, on bool) int {
 }
 
 // sonosOwn are the beam sonos commands Beam does itself; the rest go to soco-cli.
-var sonosOwn = map[string]bool{"volume": true, "relative_volume": true, "mute": true, "playback": true}
+var sonosOwn = map[string]bool{"volume": true, "relative_volume": true, "mute": true, "playback": true,
+	"state": true, "play": true, "pause": true, "stop": true, "track": true}
 
 // sonos is beam sonos: the speaker picked, linked, or the only one set up, which must be a
-// Sonos; then Beam's own volume, relative_volume, mute and playback. Anything else is
+// Sonos; then Beam's own volume, relative_volume, mute, playback and native group
+// transport commands. Anything else is
 // soco-cli's.
 func (b *beam) sonos(ctx context.Context, args []string, spk *config.Dict) int {
 	name, host, kind := "", "", ""
@@ -216,7 +227,7 @@ func (b *beam) sonos(ctx context.Context, args []string, spk *config.Dict) int {
 		return b.die("the Sonos has no address; set host in its [speaker.<name>] table")
 	}
 	if len(args) == 0 || args[0] == "" {
-		return b.die("usage: beam sonos volume [N] | relative_volume N | mute [on|off] | playback")
+		return b.die("usage: beam sonos volume [N] | relative_volume N | mute [on|off] | playback | state | play | pause | stop | track")
 	}
 	if !sonosOwn[args[0]] {
 		return b.soco(host, args)
@@ -249,6 +260,21 @@ var sonosUsage = map[string]string{
 func (c *speakerCommand) sonosCommand(ctx context.Context, cmd device.SonosCommander, name string, args []string) int {
 	var err error
 	switch {
+	case name == "state" || name == "play" || name == "pause" || name == "stop" || name == "track":
+		if len(args) != 0 {
+			fmt.Fprintf(c.stderr, "Error: Action '%s' takes no parameter(s)\n", name)
+			return 1
+		}
+		out, err := cmd.TransportCommand(ctx, name)
+		if err != nil {
+			fmt.Fprintln(withoutControls{c.stderr}, "Error:", err)
+			c.logErr = c.logged(err, " (its message is on stderr)")
+			return 1
+		}
+		if _, err := fmt.Fprint(withoutControls{c.stdout}, out); err != nil {
+			return 1
+		}
+		return 0
 	case name == "volume" && len(args) == 0:
 		var v device.Volume
 		if v, err = c.sp.Volume(ctx); err == nil {

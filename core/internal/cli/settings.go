@@ -115,7 +115,7 @@ func (b *beam) own(words []string) (code int, done bool) {
 }
 
 func (b *beam) settingsMigration(args []string) int {
-	const usage = "beam settings migrate [--print]\nConvert the former plain config to config.toml once. --print writes only the conversion to stdout. The converter is removed in v0.12.0.\n"
+	const usage = "beam settings migrate [--print]\nConvert the former plain config to config.toml once. --print writes only the conversion to stdout. The converter will be removed in a later release.\n"
 	if len(args) == 0 || args[0] == "--help" || args[0] == "-h" || len(args) == 2 && args[0] == "migrate" && (args[1] == "--help" || args[1] == "-h") {
 		fmt.Fprint(b.stdout, usage)
 		return 0

@@ -19,7 +19,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
-	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/jsonv"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/textfmt"
 )
 
 // Dial is net.Dialer's DialContext.
@@ -119,7 +120,7 @@ func Printable(s string) string {
 	space := false
 	for _, r := range s {
 		was := space
-		if space = py.IsSpace(r); space {
+		if space = textfmt.IsSpace(r); space {
 			r = ' '
 		}
 		if space && was || !unicode.IsPrint(r) {
@@ -127,7 +128,7 @@ func Printable(s string) string {
 		}
 		b.WriteRune(r)
 	}
-	return py.Strip(b.String())
+	return textfmt.Strip(b.String())
 }
 
 var hostName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.-]{0,252}$`)
@@ -140,7 +141,7 @@ func CheckHost(host string) (string, error) {
 		return ip.String(), nil
 	}
 	if !hostName.MatchString(host) || strings.Contains(host, "..") {
-		return "", Fail(device.ErrCantDo, "not a host name or IP address: "+py.Repr(host), nil)
+		return "", Fail(device.ErrCantDo, "not a host name or IP address: "+textfmt.Repr(host), nil)
 	}
 	return host, nil
 }
@@ -153,7 +154,7 @@ var errnoPrefix = regexp.MustCompile(`^\[Errno -?\d+\] `)
 // Why is an operating system's failure as Python's OSError.strerror says it ("Connection
 // refused"); false for an error that isn't one.
 func Why(err error) (string, bool) {
-	s, ok := py.OSError(err)
+	s, ok := textfmt.OSError(err)
 	return errnoPrefix.ReplaceAllString(s, ""), ok
 }
 
@@ -172,34 +173,34 @@ func Port(c device.SpeakerConfig, def int) (int, error) {
 	if s == "" {
 		return def, nil
 	}
-	if n, ok := py.Int(s); ok && py.IsDigits(s) && n.Sign() > 0 && n.IsInt64() && n.Int64() < 65536 {
+	if n, ok := textfmt.Int(s); ok && textfmt.IsDigits(s) && n.Sign() > 0 && n.IsInt64() && n.Int64() < 65536 {
 		return int(n.Int64()), nil
 	}
-	return 0, errors.New("not a port: " + py.Repr(s))
+	return 0, errors.New("not a port: " + textfmt.Repr(s))
 }
 
 // JSONObject is a reply that is one JSON object, as json.loads reads its bytes: UTF-8, with
 // a byte order mark or without, and no whole number longer than Python's int() takes. nil
 // when it's anything else.
-func JSONObject(b []byte) *py.Object {
+func JSONObject(b []byte) *jsonv.Object {
 	b = bytes.TrimPrefix(b, []byte{0xEF, 0xBB, 0xBF})
 	if !utf8.Valid(b) {
 		return nil
 	}
-	v, _ := py.Load(b) // (nil when it isn't JSON)
+	v, _ := jsonv.Load(b) // (nil when it isn't JSON)
 	if hasLongInt(v) {
 		return nil
 	}
-	return py.AsObject(v)
+	return jsonv.AsObject(v)
 }
 
 func hasLongInt(v any) bool {
 	switch v := v.(type) {
-	case py.Number:
-		return !v.IsFloat() && len(strings.TrimPrefix(string(v), "-")) > py.MaxIntDigits
+	case jsonv.Number:
+		return !v.IsFloat() && len(strings.TrimPrefix(string(v), "-")) > textfmt.MaxIntDigits
 	case []any:
 		return slices.ContainsFunc(v, hasLongInt)
-	case *py.Object:
+	case *jsonv.Object:
 		return slices.ContainsFunc(v.Keys, func(k string) bool { return hasLongInt(v.Get(k)) })
 	}
 	return false

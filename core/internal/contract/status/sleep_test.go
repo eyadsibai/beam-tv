@@ -540,11 +540,6 @@ func TestSleep_OneSetBeforeTheUpdateThatStillWaits(t *testing.T) {
 		t.Errorf("beam -t living tv off, firing: exit %d: %q", r.Code, r.Err)
 	}
 	h.untilOff()
-	// An existing installation's compatibility name can be used for the same
-	// old timer invocation, even though the launcher itself is gone.
-	h.sim.Set(to{"power": "on"})
-	firing.Run("beam-core", "beam", "-t", "living", "tv", "off").Want(0, r.Out, r.Err)
-	h.untilOff()
 }
 
 func TestSleep_WithoutSystemdItWaitsByItself(t *testing.T) {

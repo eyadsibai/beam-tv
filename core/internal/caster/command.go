@@ -432,7 +432,7 @@ func tvHost(ctx context.Context, name string) (string, error) {
 	}
 	limited, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(limited, "beam", "tv", "host")
+	cmd := beamCommand(limited, "tv", "host")
 	cmd.WaitDelay = time.Second
 	cmd.Env = beamEnv(name)
 	var said bytes.Buffer

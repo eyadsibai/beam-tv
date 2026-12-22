@@ -172,6 +172,7 @@ type followed struct {
 	look   func() // a second goes by, then a look
 	settle func() bool
 	at     func() (status, commands float64) // where clients, and commands, are told it is
+	sure   func() float64                    // where what can't be undone goes by
 	doing  func() string
 	counts func() (midRun, held, stuck bool)
 }
@@ -197,6 +198,7 @@ func playerAt(t *testing.T, stream bool) followed {
 		look:   func() { fetch.Last, fetch.Bytes = k.clock.Add(time.Second), fetch.Bytes+1024; k.after(time.Second) },
 		settle: func() bool { return k.clock.After(k.graceEnd) },
 		at:     func() (float64, float64) { return number(k.Status().State.Get("position")), k.where() },
+		sure:   k.sure,
 		doing:  func() string { return k.state },
 		counts: func() (bool, bool, bool) { return !k.midRun.IsZero(), k.held, k.stuck },
 	}
@@ -235,6 +237,7 @@ func memberAt(_ *testing.T, stream bool) followed {
 		},
 		settle: func() bool { return now.After(m.graceEnd) },
 		at:     func() (float64, float64) { return m.shown(), m.where() },
+		sure:   m.sure,
 		doing:  func() string { return m.state },
 		counts: func() (bool, bool, bool) { return !m.midRun.IsZero(), m.held, m.stuck },
 	}
@@ -332,7 +335,8 @@ func TestAnLGsHoldEndsAsTheStreamTakesOver(t *testing.T) {
 
 // Whatever an LG says, and is told: once a look past a command's grace has read its clock, status
 // is no further from that than runOn. In a conversion that's so too, but for when the clock has
-// stood so long that where it is goes by the stream. Commands go from no further either.
+// stood so long that where it is goes by the stream. Commands go from no further either, and what
+// can't be undone goes by the clock itself.
 func TestAnLGsStatusStaysByItsClock(t *testing.T) {
 	inStream := []string{"plays", "stands", "loads", "loads on", "catches up", "unknown", "no answer", "paused", "slips", "pause", "resume"}
 	direct := append([]string{"rewound", "wound on", "seek back", "slow seek back", "seek on"}, inStream...)
@@ -372,6 +376,10 @@ func TestAnLGsStatusStaysByItsClock(t *testing.T) {
 								t.Fatalf("seed %d: %s, status at %g and commands at %g, the TV at %g, after: %s", seed, f.doing(), status, commands, f.tv.at,
 									strings.Join(script[max(0, len(script)-25):], ", "))
 							}
+							if sure := f.sure(); sure != f.tv.at {
+								t.Fatalf("seed %d: %s, what's kept goes by %g, the TV at %g, after: %s", seed, f.doing(), sure, f.tv.at,
+									strings.Join(script[max(0, len(script)-25):], ", "))
+							}
 							if strings.HasPrefix(what, "seek") || what == "rewound" || what == "wound on" || what == "slow seek back" {
 								break
 							}
@@ -393,4 +401,181 @@ func one(is bool) int {
 		return 1
 	}
 	return 0
+}
+
+// What an LG's run-on counted to, and the hold after it, never decide what can't be undone: the
+// place kept to resume from is where the TV last said it was, and a stop from its remote isn't the
+// end while that's before the last 30 s. A pause in either changes neither.
+func TestAnLGsRunOnDecidesNothingLasting(t *testing.T) {
+	for _, tc := range []string{"counting", "holding", "paused as it counts", "paused as it holds", "paused from its remote",
+		"paused from its remote, not saying where", "resumed as it holds"} {
+		t.Run(tc, func(t *testing.T) {
+			for _, over := range []bool{false, true} {
+				k, tv := midPlayAt(t, 500)
+				tv.length = 600
+				last := 539.0 // the last minute is from 540
+				if over {
+					last = 569 // the end is from 570
+				}
+				for _, tv.at = range []float64{last - 1, last} {
+					k.says(tv, "PLAYING", 1)
+				}
+				k.says(tv, "LG_TRANSITIONING", 4)
+				switch tc {
+				case "holding":
+					k.says(tv, "PLAYING", 1)
+				case "paused as it holds":
+					k.says(tv, "PLAYING", 1)
+					k.do("pause", nil)
+				case "paused as it counts":
+					k.do("pause", nil)
+				case "paused from its remote, not saying where":
+					tv.unknown = true
+					k.says(tv, "PAUSED_PLAYBACK", 1)
+				case "paused from its remote":
+					k.says(tv, "PAUSED_PLAYBACK", 1)
+				case "resumed as it holds":
+					k.do("pause", nil)
+					k.after(graceSeek + time.Second)
+					k.do("resume", nil)
+					k.says(tv, "PLAYING", 6)
+				}
+				st := k.Status()
+				if got := number(st.State.Get("position")); got < last+4 {
+					t.Fatalf("the TV at %g: status at %g", last, got)
+				}
+				src := k.current().Src
+				if !over {
+					k.do("stop", nil)
+					if got := k.positions.Saved(src); got != int(last) {
+						t.Errorf("stopped, the TV at %g: it would resume from %d", last, got)
+					}
+					continue
+				}
+				tv.say = looked{state: "STOPPED"} // from its own remote
+				k.after(graceSeek + time.Second)
+				for range looksIdle {
+					k.after(time.Second)
+				}
+				k.is("stopped", "Stopped on the TV")
+			}
+		})
+	}
+}
+
+// The same in a broadcast.
+func TestABroadcastLGsRunOnDecidesNothingLasting(t *testing.T) {
+	for _, tc := range []string{"counting", "holding", "paused as it counts", "paused as it holds", "paused from its remote",
+		"paused from its remote, not saying where", "resumed as it holds"} {
+		t.Run(tc, func(t *testing.T) {
+			for _, over := range []bool{false, true} {
+				w := wallMid(t)
+				last := 539.0
+				if over {
+					last = 569
+				}
+				for _, at := range []float64{last - 1, last} {
+					w.goesTo(at, "a", "b")
+					w.lookedAt("a", "b")
+				}
+				w.stands("LG_TRANSITIONING", 4)
+				pause := func() {
+					w.do("pause", nil)
+					w.states("a paused")
+				}
+				switch tc {
+				case "holding":
+					w.stands("PLAYING", 1)
+				case "paused as it holds":
+					w.stands("PLAYING", 1)
+					pause()
+				case "paused as it counts":
+					pause()
+				case "paused from its remote, not saying where":
+					w.put(func() { w.tvs["a"].unknown = true })
+					w.stands("PAUSED_PLAYBACK", 1)
+				case "paused from its remote":
+					w.stands("PAUSED_PLAYBACK", 1)
+				case "resumed as it holds":
+					pause()
+					w.pass(graceSeek + time.Second)
+					w.lookedAt("a")
+					w.do("resume", nil)
+					w.states("a playing")
+					w.pass(graceSeek + time.Second)
+					w.lookedAt("a")
+				}
+				w.lgAt("where status is", int(last)+4)
+				if !over {
+					src := w.group.item.Src
+					w.do("stop", nil)
+					if got := w.positions.Saved(src); got != int(last) {
+						t.Errorf("stopped, the TV at %g: it would resume from %d", last, got)
+					}
+					continue
+				}
+				w.pass(graceSeek + time.Second)
+				w.put(func() { w.tvs["a"].say.state = "STOPPED" })
+				w.states("a stopped")
+			}
+		})
+	}
+}
+
+// An LG that held after a run-on, then plays a video whose clock stands at 0:00 after the load:
+// paused from its remote there, status holds as in any such stand, and goes on from there.
+func TestAnLGsStandAfterAnEarlierHold(t *testing.T) {
+	k := newTable(t)
+	tv := midPlay(t, k)
+	k.says(tv, "LG_TRANSITIONING", 5)
+	k.says(tv, "PLAYING", 1)
+	k.statusAt("held", "playing", 8)
+	k.do("play", on("192.0.2.1"), k.film("b.mp4"))
+	k.settle()
+	tv.at = 0
+	k.says(tv, "PLAYING", 9)
+	k.statusAt("its clock at 0:00", "playing", 6)
+	k.says(tv, "PAUSED_PLAYBACK", 1)
+	k.statusAt("paused from its remote", "paused", 7)
+	k.after(graceSeek)
+	k.statusAt("paused, the TV at 0:00", "paused", 7)
+	k.do("resume", nil)
+	k.says(tv, "PLAYING", 1)
+	k.statusAt("resumed", "playing", 8)
+}
+
+// The same for a broadcast's: here a conversion that's loaded again after a hold keeps what the
+// hold was of.
+func TestABroadcastLGsStandAfterAnEarlierHold(t *testing.T) {
+	stand := time.Unix(1_800_000_000, 0)
+	now := stand
+	g := &broadcast{now: func() time.Time { return now }, ctx: context.Background(), changed: func() {}, formats: map[bool]*format{false: {}}}
+	screen := &stage{say: looked{state: "PLAYING"}, at: 11}
+	m := &member{g: g, tv: tv{screen: screen}, kind: "lg", via: "dlna", state: "playing", mode: "direct", at: 11, seen: now, length: 600}
+	m.clock.observe(10, now)
+	look := func(state string, looks int) {
+		for range looks {
+			now = now.Add(time.Second)
+			screen.say.state = state
+			m.look()
+		}
+	}
+	look("PLAYING", 1)
+	look("LG_TRANSITIONING", 4)
+	look("PLAYING", 1)
+	if !m.held {
+		t.Fatal("status doesn't hold")
+	}
+	m.starting() // loaded again, and it plays, its clock at 0:00
+	screen.at, m.graceEnd = 0, now
+	m.do(func() { m.state, m.at, m.seen, m.stand = "playing", 0, now, now })
+	look("PLAYING", 6)
+	look("PAUSED_PLAYBACK", 1)
+	if got := m.shown(); m.state != "paused" || got != 7 {
+		t.Errorf("paused from its remote at 7: %s at %g", m.state, got)
+	}
+	look("PAUSED_PLAYBACK", 3)
+	if got := m.shown(); got != 7 {
+		t.Errorf("paused, the TV at 0:00: at %g", got)
+	}
 }

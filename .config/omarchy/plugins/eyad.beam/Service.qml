@@ -26,7 +26,7 @@ Item {
   property bool missingCli: false
   // Probe status at the normal backed-off interval to notice explicit conversion.
   property bool migrationPending: false
-  // No TV has been set up yet (`beam setup` never ran).
+  // No device has been set up yet (`beam setup` never ran).
   readonly property bool needsSetup: loaded && setup.configured === false
   property var setup: ({})
   // Every TV set up (`beam tvs`), for switching between them when there's more than one
@@ -39,6 +39,9 @@ Item {
   property int _screenActive: -1
 
   readonly property bool tvReachable: tv.reachable === true
+  // A speaker-only home is configured, but has no target for TV commands.
+  // A saved standby TV or a reachable explicit host is still a valid target.
+  readonly property bool canControlTV: loaded && !missingCli && !migrationPending && (tvs.length > 0 || tvReachable)
   readonly property bool tvOn: _tvPower === -1 ? tv.on === true : _tvPower === 1
   // An LG TV in Screen Off: on, the sound playing, the panel dark. The power switch shows
   // it on, and turns the TV off; the panel's screen row (and a button in the remote)
@@ -169,7 +172,7 @@ Item {
     if (missingCli) return strings.t("service.missingCli")
     if (!loaded) return strings.t("service.checking")
     if (needsSetup) return strings.t("service.needsSetup")
-    var parts = [tvSummary]
+    var parts = canControlTV ? [tvSummary] : []
     // Only mention the speaker when one is set up.
     if (hasSonos) {
       if (sonosReachable) parts.push(sonosMuted ? strings.t("service.speakerMuted").arg(speakerBrand) : strings.t("service.speakerVolume").arg(speakerBrand).arg(Commons.I18n.formatNumber(volume)))
@@ -200,7 +203,7 @@ Item {
   function refreshApps(force) {
     var key = _appsKey
     if (key !== _appsFor) apps = []   // another TV: none of the old buttons may apply
-    if (missingCli) return
+    if (!canControlTV) return
     if (appsProcess.running) { if (force) _appsForcePending = true; return }
     // Once a minute; at once when a list made while the TV was away can now be checked
     // (not again and again for a TV that answers but won't list its apps)
@@ -259,6 +262,7 @@ Item {
   // Long-running actions (power, scenes, playback): one at a time. Returns whether it
   // started, so a caller shows its result early only for an action that's really running.
   function run(args, label, kind) {
+    if (!canControlTV && ["power", "screen", "app", "key", "sleep", "use"].indexOf(kind) >= 0) return false
     if (actionProcess.running) {
       actionStatus = strings.t("service.stillRunning").arg(runningLabel)
       statusClear.restart()
@@ -331,6 +335,19 @@ Item {
     if (hasSonos) sonos = Object.assign({}, sonos, { muted: !sonosMuted })
     else tv = Object.assign({}, tv, { muted: !muted })
     runVolume([muted ? "mute" : "unmute"])
+  }
+  // The TV's own volume and mute, from the remote's pipe the moment they change on the TV
+  // (#617). Only the TV's: with a speaker linked, the level shown stays the speaker's; a
+  // level being set (_volume) shows until the next status, and a mute on its way stays.
+  function applyTvVolume(level, isMuted) {
+    var change = { volume: level }
+    if (!_muteInFlight()) change.muted = isMuted
+    tv = Object.assign({}, tv, change)
+  }
+  // A mute or unmute the bar sent that hasn't ended, or one waiting its turn
+  function _muteInFlight() {
+    var isMute = function(word) { return word === "mute" || word === "unmute" }
+    return (volumeProcess.running && isMute(volumeProcess.command[1])) || (!!_pendingVolume && isMute(_pendingVolume[0]))
   }
   function runVolume(args) {
     lastError = ""   // the next action clears an earlier one's failure

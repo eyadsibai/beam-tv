@@ -195,7 +195,7 @@ func (c *command) tvStatusResult(ctx context.Context, out, stderr io.Writer) (de
 // is. A busy or stalled HDMI-CEC adapter is an error after the rest is said;
 // ordinary TV and speaker failures remain informational.
 func (c *command) status(ctx context.Context) int {
-	said := c.askSpeaker(ctx)
+	said, _ := c.askSpeaker(ctx)
 	_, err := c.tvStatusResult(ctx, c.stdout, c.stderr)
 	for _, s := range c.timers(ctx) {
 		if s.TV == c.tv {

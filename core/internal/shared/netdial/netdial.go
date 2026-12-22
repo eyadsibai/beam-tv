@@ -35,7 +35,8 @@ var asksGetent = goOnly
 
 // Dialer is net.Dialer, with the names only the system knows.
 type Dialer struct {
-	Timeout time.Duration // for the lookup and the connection together; 0 is the context's alone
+	Timeout   time.Duration // for the lookup and the connection together; 0 is the context's alone
+	LocalAddr net.Addr      // optional source address, as in net.Dialer
 	// ControlContext is net.Dialer's: asked about each address as it's about to be connected to,
 	// however it was found. An error from it, and the next is tried.
 	ControlContext func(ctx context.Context, network, address string, c syscall.RawConn) error
@@ -43,7 +44,7 @@ type Dialer struct {
 
 // DialContext connects to addr, as net.Dialer's does.
 func (d Dialer) DialContext(ctx context.Context, network, addr string) (net.Conn, error) {
-	plain := net.Dialer{Timeout: d.Timeout, ControlContext: d.ControlContext}
+	plain := net.Dialer{Timeout: d.Timeout, LocalAddr: d.LocalAddr, ControlContext: d.ControlContext}
 	switch network {
 	case "unix", "unixgram", "unixpacket": // these addresses are paths, even with a colon
 		return plain.DialContext(ctx, network, addr)
@@ -355,7 +356,7 @@ func (d Dialer) dialEach(ctx context.Context, network string, ips []net.IPAddr, 
 	var conn net.Conn
 	var err error
 	for i, ip := range ips { // getent gives one at least
-		plain := net.Dialer{ControlContext: d.ControlContext}
+		plain := net.Dialer{LocalAddr: d.LocalAddr, ControlContext: d.ControlContext}
 		if end, ok := ctx.Deadline(); ok {
 			plain.Timeout = time.Until(end) / time.Duration(len(ips)-i)
 		}
