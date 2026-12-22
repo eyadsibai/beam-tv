@@ -324,21 +324,50 @@ var ErrUnconfirmed = errors.New("sent; the TV hasn't confirmed it yet")
 // the last one asked wins: one that finds a later request
 // (lg-<host>.want) when its turn comes leaves the TV to it.
 func (s *session) Mute(ctx context.Context, on bool) error {
-	what := "unmute"
+	target := s.AudioDestination()
+	want := s.muteIntentFile()
+	var n int64
 	if on {
-		what = "mute"
+		// A safe explicit mute must be visible even before the policy lock
+		// is available, so it can supersede a refused unmute's retry.
+		n = config.Want(want, "mute")
+	} else {
+		// Preserve request order, without canceling any admitted action
+		// until this potentially unsafe unmute is authorized.
+		n = config.ReserveWant(want)
+		if n == 0 {
+			limited, err := target.HasQuietHours(ctx)
+			if err != nil {
+				return err
+			}
+			if limited {
+				return muteReservationError(nil)
+			}
+		}
 	}
-	want, n := s.muteIntent(what)
-	return s.AudioDestination().MuteVolume(ctx, on, s.policyVolume, func(_ int, _ bool) error {
+	return target.MuteVolume(ctx, on, s.policyVolume, func(_ int, active bool) error {
+		if !on {
+			if n == 0 && active {
+				return muteReservationError(nil)
+			}
+			admitted, err := config.AdmitWant(want, "unmute", n)
+			if err != nil {
+				return muteReservationError(err)
+			}
+			if !admitted {
+				return nil
+			}
+		}
 		return s.mute(ctx, on, want, n)
 	})
 }
 
-// Register the request before it waits for either lock. A superseded
-// post-wake retry must see later requests even while the policy lock is held.
-func (s *session) muteIntent(what string) (string, int64) {
-	want := "lg-" + s.tv.host + ".want"
-	return want, config.Want(want, what)
+func (s *session) muteIntentFile() string {
+	return "lg-" + s.tv.host + ".want"
+}
+
+func muteReservationError(cause error) error {
+	return device.Wrap(device.ErrCantDo, "can't safely order mute request; try again", errors.Join(device.ErrVolumePolicy, cause))
 }
 
 func (s *session) mute(ctx context.Context, on bool, want string, n int64) error {

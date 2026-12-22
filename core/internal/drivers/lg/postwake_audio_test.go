@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -398,20 +399,32 @@ quiet_hours=[{from="00:00",to="12:00",max=25},{from="12:00",to="00:00",max=25}]
 		t.Fatal(err)
 	}
 	var sent atomic.Int32
+	accepted := config.Want(want, "mute")
 	done := make(chan error, 1)
 	go func() { done <- s.policyKey(ctx, "MUTE", nil, func() error { sent.Add(1); return nil }) }()
 	path := filepath.Join(config.StateDir(), want)
-	// Registration must happen before waiting on the held policy lock.
+	// The raw toggle reserves its order before waiting, but must not
+	// supersede the already-admitted mute until the toggle is authorized.
 	for {
 		data, _ := os.ReadFile(path)
-		if strings.Contains(string(data), "toggle") {
-			break
+		fields := strings.Fields(string(data))
+		if len(fields) > 0 {
+			n, _ := strconv.ParseInt(fields[0], 10, 64)
+			reserved, _ := os.ReadFile(path + ".seq")
+			v, _ := strconv.ParseInt(strings.TrimSpace(string(reserved)), 10, 64)
+			high := max(n, v)
+			if high > accepted {
+				if n != accepted {
+					t.Error("unvalidated raw toggle superseded admitted mute")
+				}
+				break
+			}
 		}
 		select {
 		case <-ctx.Done():
 			unlock()
 			<-done
-			t.Fatal("raw intent not recorded before lock")
+			t.Fatal("raw intent not reserved before lock")
 		case <-time.After(10 * time.Millisecond):
 		}
 	}
@@ -426,5 +439,56 @@ quiet_hours=[{from="00:00",to="12:00",max=25},{from="12:00",to="00:00",max=25}]
 	data, err := os.ReadFile(path)
 	if err != nil || !strings.HasSuffix(string(data), " 0 toggle\n") {
 		t.Fatalf("raw intent not settled: %q, %v", data, err)
+	}
+}
+
+func TestVolumePolicyLGFailedReservationCannotSendGuardedUnmute(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	t.Setenv("BEAM_NO_DISCOVERY", "1")
+	if err := os.MkdirAll(config.ConfigDir(), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(config.ConfigFile(), []byte(`[tv.den]
+kind="lg"
+host="127.0.0.1"
+[volume_limits]
+timezone="UTC"
+[volume_limits.tv.den]
+quiet_hours=[{from="00:00",to="12:00",max=25},{from="12:00",to="00:00",max=25}]
+`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	p := &postWakeAudioPeer{volume: 12, muted: true, ready: true}
+	s, srv := postWakeAudioSession(t, p)
+	want := s.muteIntentFile()
+	accepted := config.Want(want, "mute")
+	if accepted == 0 {
+		t.Fatal("couldn't record safe mute")
+	}
+	before, err := os.ReadFile(filepath.Join(config.StateDir(), want))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// An invalid sequence path makes reservation fail while the historical
+	// admitted intent is still readable. A guarded action must not proceed
+	// with uncertain ordering.
+	if err := os.MkdirAll(filepath.Join(config.StateDir(), want+".seq"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Mute(t.Context(), false); !errors.Is(err, device.ErrVolumePolicy) {
+		t.Errorf("unguarded unmute after failed reservation: %v", err)
+	}
+	if err := s.policyKey(t.Context(), "MUTE", nil, func() error { t.Error("unguarded raw toggle sent"); return nil }); !errors.Is(err, device.ErrVolumePolicy) {
+		t.Errorf("raw toggle after failed reservation: %v", err)
+	}
+	if got, err := os.ReadFile(filepath.Join(config.StateDir(), want)); err != nil || string(got) != string(before) {
+		t.Errorf("admitted intent changed: %q %v", got, err)
+	}
+	for _, msg := range srv.Messages() {
+		if strings.Contains(msg, "audio/setMute") {
+			t.Errorf("guarded write reached TV: %s", msg)
+		}
 	}
 }

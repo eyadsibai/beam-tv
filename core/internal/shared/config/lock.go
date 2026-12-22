@@ -2,6 +2,8 @@ package config
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"io"
 	"math"
 	"os"
@@ -44,33 +46,144 @@ func LockState(ctx context.Context, name string) (func(), error) {
 	}
 }
 
-// Want notes what a command wants in state/beam/<name> ("<n> <what>", n one more than the
-// last; the Python tools keep the same file) and returns n: of the commands waiting for a
-// lock, the one that asked last decides (AskedSince). 0 when it can't be noted.
-func Want(name, what string) int64 {
+// lockWant holds the accepted intent file's lock. Reservations share it so
+// allocating a sequence and promoting it cannot interleave with another Want.
+func lockWant(name string, create bool) (*os.File, []byte, error) {
 	d := StateDir()
-	if os.MkdirAll(d, 0o777) != nil {
-		return 0
+	flags := os.O_RDWR
+	if create {
+		if err := os.MkdirAll(d, 0o777); err != nil {
+			return nil, nil, err
+		}
+		flags |= os.O_CREATE
 	}
-	f, err := os.OpenFile(filepath.Join(d, name), os.O_RDWR|os.O_CREATE, 0o666)
+	f, err := os.OpenFile(filepath.Join(d, name), flags, 0o666)
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := flockWait(f, syscall.LOCK_EX); err != nil {
+		f.Close()
+		return nil, nil, err
+	}
+	data, err := io.ReadAll(f)
+	if err != nil {
+		f.Close()
+		return nil, nil, err
+	}
+	return f, data, nil
+}
+
+// The sequence sidecar is only a high-water mark, never an admitted intent.
+// Replacing it atomically leaves an earlier accepted .want untouched even
+// when a process dies while reserving its place.
+func wantSequence(name string) (int64, error) {
+	data, err := os.ReadFile(filepath.Join(StateDir(), name+".seq"))
+	if errors.Is(err, os.ErrNotExist) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	n, err := strconv.ParseInt(strings.TrimSpace(string(data)), 10, 64)
+	if err != nil || n < 0 {
+		return 0, errors.New("invalid mute request sequence")
+	}
+	return n, nil
+}
+
+func nextWant(name string, data []byte) (int64, error) {
+	last, _ := wanted(data)
+	reserved, err := wantSequence(name)
+	if err != nil {
+		return 0, err
+	}
+	latest := max(last, reserved)
+	if latest == math.MaxInt64 {
+		return 0, errors.New("mute request sequence exhausted")
+	}
+	return latest + 1, nil
+}
+
+func writeWant(f *os.File, n int64, what string) error {
+	line := strconv.FormatInt(n, 10) + " " + strconv.Itoa(os.Getpid()) + " " + what + "\n"
+	if err := f.Truncate(0); err != nil {
+		return err
+	}
+	_, err := f.WriteAt([]byte(line), 0)
+	return err
+}
+
+// Want immediately admits a command. Older commands see it in AskedSince.
+// A failure to note the intent returns zero, as before.
+func Want(name, what string) int64 {
+	f, data, err := lockWant(name, true)
 	if err != nil {
 		return 0
 	}
 	defer f.Close()
-	if flockWait(f, syscall.LOCK_EX) != nil {
-		return 0
-	}
-	data, _ := io.ReadAll(f)
-	last, _ := wanted(data)
-	n := last + 1
-	if f.Truncate(0) != nil {
-		return 0
-	}
-	line := strconv.FormatInt(n, 10) + " " + strconv.Itoa(os.Getpid()) + " " + what + "\n"
-	if _, err := f.WriteAt([]byte(line), 0); err != nil {
+	n, err := nextWant(name, data)
+	if err != nil || writeWant(f, n, what) != nil {
 		return 0
 	}
 	return n
+}
+
+// ReserveWant gives a request its place in order without admitting it.
+// A discarded or interrupted reservation never supersedes an admitted one.
+func ReserveWant(name string) int64 {
+	f, data, err := lockWant(name, true)
+	if err != nil {
+		return 0
+	}
+	defer f.Close()
+	n, err := nextWant(name, data)
+	if err != nil {
+		return 0
+	}
+	path := filepath.Join(StateDir(), name+".seq")
+	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".")
+	if err != nil {
+		return 0
+	}
+	defer os.Remove(tmp.Name())
+	_, err = fmt.Fprintln(tmp, n)
+	if closeErr := tmp.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil || rename(tmp.Name(), path) != nil {
+		return 0
+	}
+	return n
+}
+
+// AdmitWant promotes an authorized reservation unless a newer admitted
+// request is still live or has already been sent. The check and promotion
+// take place under the same file lock. A failed reservation retains Want's
+// best-effort behavior (zero means no intent recorded).
+func AdmitWant(name, what string, n int64) (bool, error) {
+	if n == 0 {
+		return true, nil
+	}
+	f, data, err := lockWant(name, false)
+	if err != nil {
+		return false, err
+	}
+	defer f.Close()
+	last, pid := wanted(data)
+	if last >= n && (pid == 0 || alive(pid)) {
+		return false, nil
+	}
+	reserved, err := wantSequence(name)
+	if err != nil {
+		return false, err
+	}
+	if n > reserved {
+		return false, errors.New("mute request reservation is no longer available")
+	}
+	if err := writeWant(f, n, what); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // AskedSince is whether a command asked after the one Want gave n, and is still there to

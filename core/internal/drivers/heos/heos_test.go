@@ -38,6 +38,11 @@ func serve(t *testing.T, replies map[string]string) *server {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return serveListener(t, l, replies)
+}
+
+func serveListener(t *testing.T, l net.Listener, replies map[string]string) *server {
+	t.Helper()
 	s := &server{port: l.Addr().(*net.TCPAddr).Port}
 	t.Cleanup(func() { l.Close() })
 	go func() {
@@ -478,5 +483,75 @@ func TestVolumePolicyHEOSDoesNotWriteAfterCancellation(t *testing.T) {
 	_, _, err := c.command("player/set_mute", "pid", "1", "state", "on")
 	if nc.writes != 0 || !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled operation wrote %d times, err %v", nc.writes, err)
+	}
+}
+
+func TestVolumePolicyHEOSControlsSamePIDThroughAnotherController(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(dir, "config"))
+	t.Setenv("XDG_STATE_HOME", filepath.Join(dir, "state"))
+	t.Setenv("BEAM_NO_DISCOVERY", "1")
+	if err := os.MkdirAll(config.ConfigDir(), 0700); err != nil {
+		t.Fatal(err)
+	}
+	replies := map[string]string{"get_volume": reply("get_volume", "pid=123&level=40")}
+	// HEOS controllers can both address a player by its PID. The target
+	// address is the controller's, not necessarily that player's address.
+	den := serve(t, replies)
+	aliasHost := "::1"
+	l, err := net.Listen("tcp6", "[::1]:0")
+	if err != nil {
+		aliasHost = "127.0.0.2"
+		l, err = net.Listen("tcp4", "127.0.0.2:0")
+	}
+	if err != nil {
+		t.Skip("needs a second loopback address")
+	}
+	alias := serveListener(t, l, replies)
+	settings := fmt.Sprintf(`[speaker.den]
+kind="heos"
+host="127.0.0.1"
+port=%d
+pid="123"
+[speaker.alias]
+kind="heos"
+host=%q
+port=%d
+pid="123"
+[volume_limits]
+timezone="UTC"
+[volume_limits.speaker.den]
+quiet_hours=[{from="00:00",to="12:00",max=25},{from="12:00",to="00:00",max=25}]
+`, den.port, aliasHost, alias.port)
+	if err := os.WriteFile(config.ConfigFile(), []byte(settings), 0600); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	controller := open(t, aliasHost, alias.port, "pid", "123")
+	if err := controller.SetVolume(ctx, device.VolumeChange{To: 80}); !errors.Is(err, device.ErrVolumePolicy) {
+		t.Errorf("same player volume through alias: %v", err)
+	}
+	if err := controller.Mute(ctx, false); !errors.Is(err, device.ErrVolumePolicy) {
+		t.Errorf("same player unmute through alias: %v", err)
+	}
+	if got := alias.said(); !reflect.DeepEqual(got, []string{"get_volume?pid=123"}) {
+		t.Errorf("unsafe commands reached the second controller: %v", got)
+	}
+	if err := controller.SetVolume(ctx, device.VolumeChange{Step: -5}); err != nil {
+		t.Errorf("safe down: %v", err)
+	}
+	if err := controller.Mute(ctx, true); err != nil {
+		t.Errorf("safe mute: %v", err)
+	}
+	other := open(t, aliasHost, alias.port, "pid", "124")
+	if err := other.SetVolume(ctx, device.VolumeChange{To: 80}); err != nil {
+		t.Errorf("other confirmed player: %v", err)
+	}
+	if want := []string{"get_volume?pid=123", "volume_down?pid=123&step=5", "set_mute?pid=123&state=on", "set_volume?pid=124&level=80"}; !reflect.DeepEqual(alias.said(), want) {
+		t.Errorf("second controller commands: %v, want %v", alias.said(), want)
+	}
+	if got := den.said(); len(got) != 0 {
+		t.Errorf("sent commands to unselected controller: %v", got)
 	}
 }

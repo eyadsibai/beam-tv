@@ -302,3 +302,40 @@ quiet_hours=[{from="00:00",to="12:00",max=25},{from="12:00",to="00:00",max=25}]
 		t.Fatalf("alias cap: %v", err)
 	}
 }
+
+func TestVolumePolicyHEOSPlayerIdentityAcrossControllers(t *testing.T) {
+	for _, tc := range []struct {
+		name, savedPID, targetPID, targetHost string
+		allowed                               bool
+	}{
+		{"same PID another controller", "123", "123", "127.0.0.3", false},
+		{"same numerical PID", "00123", "123", "127.0.0.3", false},
+		{"same Unicode decimal PID", "١٢٣", "123", "127.0.0.3", false},
+		{"separate PID same controller", "123", "124", "127.0.0.2", true},
+		{"separate PID other controller", "123", "124", "127.0.0.3", true},
+		{"implicit capped PID other controller", "", "123", "127.0.0.3", false},
+		{"unknown destination PID", "123", "", "127.0.0.3", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			volumePolicyHome(t, `[speaker.den]
+kind="heos"
+host="127.0.0.2"
+pid="`+tc.savedPID+`"
+[volume_limits]
+timezone="UTC"
+[volume_limits.speaker.den]
+quiet_hours=[{from="00:00",to="12:00",max=25},{from="12:00",to="00:00",max=25}]
+`)
+			target := AudioTarget{Output: "speaker", Info: Info{Kind: "heos", Host: tc.targetHost}, Channel: tc.targetPID}
+			sent := false
+			err := target.ChangeVolume(context.Background(), VolumeChange{To: 80}, 1, nil, func(VolumeChange, int, bool) error { sent = true; return nil })
+			if tc.allowed {
+				if !sent || err != nil {
+					t.Errorf("separate player must remain unrestricted: sent=%t err=%v", sent, err)
+				}
+			} else if sent || !errors.Is(err, ErrVolumePolicy) {
+				t.Errorf("alias bypassed cap: sent=%t err=%v", sent, err)
+			}
+		})
+	}
+}

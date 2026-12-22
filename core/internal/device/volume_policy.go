@@ -11,6 +11,7 @@ import (
 
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/netdial"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/textfmt"
 )
 
 // AudioTarget identifies the destination after routing. A TV's linked speaker
@@ -111,12 +112,16 @@ func (target AudioTarget) matches(ctx context.Context, record *config.Dict) (mat
 			return false, true
 		}
 	case "heos":
-		// An implicit player is resolved by the driver, but a saved record
-		// without a player ID cannot distinguish possible matches.
-		pid := record.Value("pid")
-		if pid != "" && target.Channel != "" && pid != target.Channel {
-			return false, true
+		// HEOS controllers address a player by its unique numeric PID,
+		// including players whose own address differs from the controller.
+		// An implicit configured PID cannot rule out a match even when the
+		// controller addresses differ. Keep its rule conservatively.
+		pid, pidKnown := textfmt.Int(record.Value("pid"))
+		actual, actualKnown := textfmt.Int(target.Channel)
+		if !pidKnown || !actualKnown {
+			return false, false
 		}
+		return pid.Cmp(actual) == 0, true
 	}
 	if target.ConfirmedName && target.Kind == kind && target.Name == record.Value("name") {
 		return true, true

@@ -70,7 +70,11 @@ func (s *session) policyKey(ctx context.Context, name string, flush func() error
 		var want string
 		var n int64
 		if limited {
-			want, n = s.muteIntent("toggle")
+			want = s.muteIntentFile()
+			n = config.ReserveWant(want)
+			if n == 0 {
+				return muteReservationError(nil)
+			}
 		}
 		return target.ToggleMute(ctx, func(ctx context.Context) (device.Volume, bool, error) {
 			if err := before(); err != nil {
@@ -80,7 +84,19 @@ func (s *session) policyKey(ctx context.Context, name string, flush func() error
 		}, func(on, explicit bool) error {
 			if explicit {
 				if want == "" {
-					want, n = s.muteIntent("toggle")
+					want = s.muteIntentFile()
+					n = config.Want(want, "toggle")
+					if !on && n == 0 {
+						return muteReservationError(nil)
+					}
+				} else {
+					admitted, err := config.AdmitWant(want, "toggle", n)
+					if err != nil {
+						return muteReservationError(err)
+					}
+					if !admitted {
+						return nil
+					}
 				}
 				return s.mute(ctx, on, want, n)
 			}
@@ -92,8 +108,17 @@ func (s *session) policyKey(ctx context.Context, name string, flush func() error
 			if err := target.CheckUnmuteRetry(ctx, s.policyVolume); err != nil {
 				return err
 			}
-			if want != "" && config.AskedSince(want, n) {
-				return nil
+			if want != "" {
+				admitted, err := config.AdmitWant(want, "toggle", n)
+				if err != nil {
+					return muteReservationError(err)
+				}
+				if !admitted {
+					return nil
+				}
+				if config.AskedSince(want, n) {
+					return nil
+				}
 			}
 			if err := send(); err != nil {
 				return err

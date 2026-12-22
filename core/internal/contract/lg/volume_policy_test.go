@@ -5,6 +5,7 @@ package lg
 import (
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -134,4 +135,73 @@ func TestVolumePolicyLGPreservesMuteSupersession(t *testing.T) {
 	older.Wait().WantMatch(1, "^$", "(?s).*superseded by a later mute/unmute.*\n")
 	newer.Wait().Want(0, "", "")
 	h.wantVolume(12, true)
+}
+
+// A pending guarded request may reserve a sequence before admission. The
+// largest sequence (including reservations) witnesses that the later
+// command reached the policy gate while the safe mute was retrying.
+func (h *home) muteSequence() int64 {
+	path := h.Path("state/beam/lg-" + h.host + ".want")
+	data, _ := os.ReadFile(path)
+	fields := strings.Fields(string(data))
+	var n int64
+	if len(fields) > 0 {
+		n, _ = strconv.ParseInt(fields[0], 10, 64)
+	}
+	reserved, _ := os.ReadFile(path + ".seq")
+	sequence, _ := strconv.ParseInt(strings.TrimSpace(string(reserved)), 10, 64)
+	return max(n, sequence)
+}
+
+func TestVolumePolicyLGDeniedActionCannotCancelSafeMute(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		args  []string
+		muted bool
+	}{
+		{"explicit unmute", []string{"unmute"}, false},
+		{"raw toggle", []string{"key", "MUTE"}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newTV(t)
+			h.withMAC()
+			h.appendConfig(tvCaps)
+			h.sim.Set(to{"power": "off", "muted": tc.muted, "volume": 40})
+			h.with(noWOL).Beam("on").Want(0, woken, "")
+			h.sim.Set(to{"power": "on", "errors": to{"ssap://audio/setMute": postWakeRefusal}})
+			older := h.with("LGTV_DEBUG=1").start("mute")
+			h.Until("mute refused before retry", func() bool { return strings.Contains(older.Err(), "audio isn't ready yet") || older.Ended() })
+			before := h.muteSequence()
+			newer := h.start(tc.args...)
+			h.Until("later action reaches policy gate", func() bool { return h.muteSequence() > before || newer.Ended() })
+			h.sim.Set(to{"errors": to{}})
+			a, b := older.Wait(), newer.Wait()
+			if b.Code == 0 || !strings.Contains(b.Err, "volume limit is 25 right now") {
+				t.Errorf("unsafe action not refused: %+v", b)
+			}
+			if a.Code != 0 || !h.state().Muted {
+				t.Errorf("denied action canceled safe mute: exit=%d err=%s muted=%t", a.Code, a.Err, h.state().Muted)
+			}
+		})
+	}
+}
+
+func TestVolumePolicyLGAdmitsLaterSafeUnmuteInOrder(t *testing.T) {
+	h := newTV(t)
+	h.withMAC()
+	h.appendConfig(tvCaps)
+	h.sim.Set(to{"power": "off", "muted": false, "volume": 12})
+	h.with(noWOL).Beam("on").Want(0, woken, "")
+	h.sim.Set(to{"power": "on", "errors": to{"ssap://audio/setMute": postWakeRefusal}})
+	holding := h.with("LGTV_DEBUG=1").start("mute")
+	h.Until("mute refused before retry", func() bool { return strings.Contains(holding.Err(), "audio isn't ready yet") || holding.Ended() })
+	before := h.muteSequence()
+	unmute := h.start("unmute")
+	h.Until("safe unmute reserves its order", func() bool { return h.muteSequence() > before || unmute.Ended() })
+	h.sim.Set(to{"errors": to{}})
+	// The admitted safe mute finishes, then the validated unmute takes effect.
+	a, b := holding.Wait(), unmute.Wait()
+	if a.Code != 0 || b.Code != 0 || h.state().Muted {
+		t.Fatalf("admitted mute and unmute did not complete in order: %+v %+v muted=%t", a, b, h.state().Muted)
+	}
 }
