@@ -1,6 +1,6 @@
 # Renaming Beam to Rimokon
 
-Status: **proposed**, for the owner's approval. The name was chosen on 2026-12-22; it ships in v0.13.0.
+Status: **approved** by the owner on 2026-12-22. It ships in v0.13.0.
 
 ## Why
 
@@ -69,7 +69,7 @@ These checks are not a legal clearance.
 ## Releases
 
 Decided by the owner on 2026-12-22: **v0.13.0 ships under the new name**, as the rename and outreach release.
-- **v0.12.0 goes first, under the old name**, with no announcement.
+- **v0.12.0 went first, under the old name** (2026-12-22), with no announcement.
 - **v0.13.0 contains R1 to R5** plus the outreach work already planned for it: the site and README (#641, #642), the packages (#657), Moonlight setup (#662), the measured footprint (#675) and SECURITY.md (#683).
 - **The .deb/.rpm packages (#657) are first published as `rimokon`,** so no `beam-tv` package ever exists.
 - **The announcement follows the v0.13.0 tag.**
@@ -86,6 +86,6 @@ All of these keep working through the bridge until changed.
 ## Checks before the rename release
 
 - A fresh install on Arch, macOS (Homebrew), Nix, Ubuntu, Debian and Fedora gives `rimokon` working and `beam` as a link.
-- An upgrade from v0.13.x on each: settings, keys, pairings and the bar keep working with no action, and `doctor` says what to move.
+- An upgrade from v0.12.0 on each: settings, keys, pairings and the bar keep working with no action, and `doctor` says what to move.
 - A real LG check (with the owner's OK) shows no re-pairing.
 - Nothing in the repository says "Beam" outside the bridge code, the compatibility tests, the pairing names and the release notes. A CI check enforces this.
