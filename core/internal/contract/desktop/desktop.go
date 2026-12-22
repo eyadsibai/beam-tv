@@ -12,7 +12,8 @@
 //
 // Hang: [<the start of a command line>, "before" or "after", seconds] makes the next run that
 // matches wait there, before doing its part or after, so a test can kill what's going on then
-// ($SCREEN_DESKTOP/hanging appears as it starts to wait).
+// ($SCREEN_DESKTOP/hanging appears as it starts to wait). Instead of seconds, "release"
+// holds the stand-in until the test removes that marker.
 package desktop
 
 import (
@@ -621,6 +622,8 @@ func Main(name string, args []string) int {
 		// What ran it, before "hanging" says it waits: one killed after that is seen to go
 		parent := syscall.Getppid()
 		var wait time.Duration
+		var untilRelease bool
+		marker := filepath.Join(folder, "hanging")
 		err := Locked(folder, func() error {
 			st, err := Load(folder)
 			if err != nil {
@@ -632,17 +635,26 @@ func Main(name string, args []string) int {
 			}
 			seconds, _ := h[2].(float64)
 			wait = time.Duration(seconds * float64(time.Second))
+			untilRelease = h[2] == "release"
 			st.Hang = nil
 			if err := st.Save(folder); err != nil {
 				return err
 			}
-			return os.WriteFile(filepath.Join(folder, "hanging"), nil, 0o600)
+			return os.WriteFile(marker, nil, 0o600)
 		})
 		if err != nil {
 			fmt.Fprintln(os.Stderr, name+":", err)
 			os.Exit(2)
 		}
-		for end := time.Now().Add(wait); time.Now().Before(end); {
+		for end := time.Now().Add(wait); untilRelease || time.Now().Before(end); {
+			if untilRelease {
+				if _, err := os.Stat(marker); os.IsNotExist(err) {
+					break
+				} else if err != nil {
+					fmt.Fprintln(os.Stderr, name+":", err)
+					os.Exit(2)
+				}
+			}
 			time.Sleep(20 * time.Millisecond)
 			if syscall.Getppid() != parent { // what ran it was killed outright: so is this
 				os.Exit(137)

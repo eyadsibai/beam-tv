@@ -133,6 +133,8 @@ Casting works with most smart TVs, even ones Beam has no remote for, and plays i
   <sub>The same window in the Mac app</sub>
 </p>
 
+Check the physical TV panel for burn-in and stuck pixels with [`beam test-screen`](docs/using-beam.md#check-the-tv-panel-visually). It shows solid colours and a moving pattern for you to inspect.
+
 ### Your TV as a wireless 4K monitor
 
 `beam screen` streams your desktop to an LG or Android TV over Wi-Fi.

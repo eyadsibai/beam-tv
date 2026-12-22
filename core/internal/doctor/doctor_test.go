@@ -3,6 +3,7 @@ package doctor
 import (
 	"context"
 	"errors"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -26,6 +28,8 @@ type lab struct {
 	t     *testing.T
 	tools map[string]bool
 	open  map[string]bool // "host:port"
+	fail  map[string]error
+	macs  map[string]string
 	mu    sync.Mutex
 	tried []string // the ports knocked on
 	ran   []string
@@ -38,7 +42,7 @@ func newLab(t *testing.T, conf string) *lab {
 		"XDG_RUNTIME_DIR": home + "/run", "BEAM_TV": "", "DLNA_PORT": "", "BEAM_NO_DISCOVERY": "1"} {
 		t.Setenv(k, v)
 	}
-	l := &lab{t: t, open: map[string]bool{}, tools: map[string]bool{}}
+	l := &lab{t: t, open: map[string]bool{}, fail: map[string]error{}, macs: map[string]string{}, tools: map[string]bool{}}
 	for _, tool := range []string{"python3", "uv", "jq", "ffmpeg", "yt-dlp", "systemctl"} {
 		l.tools[tool] = true
 	}
@@ -47,13 +51,14 @@ func newLab(t *testing.T, conf string) *lab {
 		Command: func(w string) bool { return w == "web" },
 		DevMode: func(context.Context, *config.Dict) (string, bool) { t.Error("LG was asked"); return "", false },
 		which:   func(p string) bool { return l.tools[p] },
-		answers: func(_ context.Context, host string, port int) bool {
+		probe: func(_ context.Context, host string, port int) portReply {
 			l.mu.Lock()
 			defer l.mu.Unlock()
 			at := net.JoinHostPort(host, strconv.Itoa(port))
 			l.tried = append(l.tried, at)
-			return l.open[at]
+			return portReply{open: l.open[at], peer: host, err: l.fail[at]}
 		},
+		mac: func(host string) string { return l.macs[host] },
 		run: func(_ context.Context, program string, args ...string) (string, error) {
 			l.ran = append(l.ran, strings.Join(append([]string{program}, args...), " "))
 			return "", nil
@@ -262,6 +267,266 @@ host = "192.0.2.15"
 		"192.0.2.2:8001", "192.0.2.2:8002", "192.0.2.4:6466", "192.0.2.5:8009"}
 	if slices.Sort(want); !slices.Equal(l.tried, want) {
 		t.Errorf("knocked on\n%v, not\n%v", l.tried, want)
+	}
+}
+
+func TestTVDiagnosisDoesNotMistakeSilenceOrALocalKeyForProof(t *testing.T) {
+	l := newLab(t, `[tv.den]
+kind = "lg"
+host = "192.0.2.1"
+mac = "aa:bb:cc:dd:ee:ff"
+[tv.box]
+kind = "samsung"
+host = "192.0.2.2"
+`)
+	l.write(filepath.Join(config.KeysDir(), "den.lg-client-key"), "saved")
+	if c := l.check("tv den", "answers"); c.Status != Warn || !strings.Contains(c.Detail, "can't tell") || !strings.Contains(c.Detail, "network") || !strings.Contains(c.Fix, "beam -t den tv on") {
+		t.Errorf("silence has no definite cause: %+v", c)
+	}
+	if c := l.check("tv den", "paired"); c.Status != OK || !strings.Contains(c.Detail, "acceptance not checked") || !strings.Contains(c.Detail, "beam -t den pair") {
+		t.Errorf("a saved key does not prove the TV remembers us: %+v", c)
+	}
+	if c := l.check("tv box", "paired"); c.Status != Fail || !strings.Contains(c.Fix, "beam -t box pair") || !strings.Contains(c.Fix, "confirm its address") {
+		t.Errorf("missing local key needs the named TV's pairing step: %+v", c)
+	}
+	l.write(filepath.Join(config.KeysDir(), "den.lg-client-key"), "")
+	if c := l.check("tv den", "paired"); c.Status != Fail || !strings.Contains(c.Fix, "beam -t den pair") {
+		t.Errorf("an empty file is not a key: %+v", c)
+	}
+	l.open["192.0.2.1:3001"] = true
+	if c := l.check("tv den", "answers"); c.Status != OK || !strings.Contains(c.Detail, "TCP") || !strings.Contains(c.Detail, "identity not checked") {
+		t.Errorf("a port answering does not prove the device's identity: %+v", c)
+	}
+}
+
+func TestTVDiagnosisUsesNetworkAndIdentityEvidence(t *testing.T) {
+	l := newLab(t, `[tv.den]
+kind = "lg"
+host = "192.0.2.1"
+mac = "aa:bb:cc:dd:ee:ff"
+[tv.box]
+kind = "samsung"
+host = "192.0.2.2"
+mac = "aa:bb:cc:dd:ee:ff"
+[tv.droid]
+kind = "androidtv"
+host = "not-there.example"
+[tv.cast]
+kind = "chromecast"
+host = "192.0.2.4"
+`)
+	l.fail["192.0.2.1:3001"], l.fail["192.0.2.1:3000"] = syscall.ENETUNREACH, syscall.ENETUNREACH
+	l.fail["192.0.2.2:8002"], l.fail["192.0.2.2:8001"] = syscall.EACCES, syscall.EPERM
+	l.fail["not-there.example:6466"] = &net.DNSError{IsNotFound: true}
+	l.fail["192.0.2.4:8009"] = syscall.ECONNREFUSED
+	for _, tc := range []struct{ name, detail, fix string }{
+		{"den", "no network route", "connect to the TV's network"},
+		{"box", "denied", "network permissions or firewall"},
+		{"droid", "can't resolve", "address or hostname"},
+		{"cast", "connection refused", "check the TV's network"},
+	} {
+		if c := l.check("tv "+tc.name, "answers"); !strings.Contains(c.Detail, tc.detail) || !strings.Contains(c.Fix, tc.fix) || strings.Contains(c.Fix, "beam firewall") {
+			t.Errorf("%s did not report the socket evidence: %+v", tc.name, c)
+		}
+	}
+	// A different error on one of the two ports is not proof of a local route
+	// failure. Neither a live TCP port nor a stale MAC establishes the TV's kind.
+	l.fail["192.0.2.1:3000"] = context.DeadlineExceeded
+	if c := l.check("tv den", "answers"); !strings.Contains(c.Detail, "can't tell") || strings.Contains(c.Detail, "no network route") {
+		t.Errorf("mixed failures were overinterpreted: %+v", c)
+	}
+	// A mismatched cached identity at the connected peer is a reason not to
+	// suggest either waking or pairing there. The report doesn't reveal MACs.
+	l.open["192.0.2.1:3001"] = true
+	l.macs["192.0.2.1"] = "02:00:00:00:00:01"
+	if c := l.check("tv den", "answers"); c.Status != Warn || !strings.Contains(c.Detail, "may belong to another device") || !strings.Contains(c.Fix, "beam setup") || strings.Contains(c.Fix, " on") {
+		t.Errorf("different neighbour MAC: %+v", c)
+	}
+	if c := l.check("tv den", "paired"); strings.Contains(c.Fix, "pair") && !strings.Contains(c.Fix, "address") {
+		t.Errorf("pairing hint ignored the possible wrong device: %+v", c)
+	}
+	if output := l.Run(context.Background()).Text(); strings.Contains(output, "02:00:00:00:00:01") || strings.Contains(output, "aa:bb:cc:dd:ee:ff") {
+		t.Errorf("diagnostic exposed MAC addresses")
+	}
+	l.macs["192.0.2.1"] = "AA-BB-CC-DD-EE-FF"
+	if c := l.check("tv den", "answers"); c.Status != OK || !strings.Contains(c.Detail, "MAC matches") {
+		t.Errorf("matching normalized neighbour MAC: %+v", c)
+	}
+}
+
+func TestDoctorComparesEachTVWithItsOwnWholeMAC(t *testing.T) {
+	l := newLab(t, `[tv.den]
+kind = "lg"
+host = "192.0.2.1"
+mac = "aa:bb:cc:dd:ee:01"
+[tv.alias]
+kind = "lg"
+host = "192.0.2.1"
+[tv.bed]
+kind = "lg"
+host = "192.0.2.2"
+mac = "02:00:00:00:00:02"
+[tv.no_mac]
+kind = "lg"
+host = "192.0.2.3"
+`)
+	l.open["192.0.2.1:3001"] = true
+	l.open["192.0.2.2:3001"] = true
+	l.open["192.0.2.3:3001"] = true
+	// The vendor prefix agrees, but the device-specific half differs.
+	l.macs["192.0.2.1"] = "aa:bb:cc:dd:ee:02"
+	l.macs["192.0.2.2"] = "02:00:00:00:00:02"
+	l.macs["192.0.2.3"] = "02:00:00:00:00:03"
+	var looked []string
+	l.mac = func(peer string) string {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		looked = append(looked, peer)
+		return l.macs[peer]
+	}
+	for _, want := range []struct {
+		name, detail string
+		status       Status
+	}{
+		{"den", "may belong to another device", Warn},
+		{"bed", "MAC matches", OK},
+		{"alias", "identity not checked", OK},
+		{"no_mac", "identity not checked", OK},
+	} {
+		if got := l.check("tv "+want.name, "answers"); got.Status != want.status || !strings.Contains(got.Detail, want.detail) {
+			t.Errorf("%s: %+v, want %s and %q", want.name, got, want.status, want.detail)
+		}
+	}
+	// Explicitly put the TV with no MAC last at this shared address. The
+	// need to examine its neighbour cache must survive either TV order.
+	h, err := readHouse()
+	if err != nil {
+		t.Fatal(err)
+	}
+	slices.SortFunc(h.tvs, func(a, b *config.Dict) int {
+		return strings.Compare(b.Value("name"), a.Value("name"))
+	})
+	for range 2 {
+		looked = nil
+		replies := l.knockOnAll(context.Background(), h)
+		if got := tvIdentity("aa:bb:cc:dd:ee:01", []portReply{replies[address{"192.0.2.1", 3001}]}); got != otherMAC {
+			t.Errorf("shared port lost the neighbour comparison: %v", got)
+		}
+		slices.Sort(looked)
+		if !slices.Equal(looked, []string{"192.0.2.1", "192.0.2.2"}) {
+			t.Errorf("neighbour lookups: %v", looked)
+		}
+		slices.Reverse(h.tvs)
+	}
+}
+
+func TestDoctorNeverSuggestsPairingAtAnUncertainAddress(t *testing.T) {
+	l := newLab(t, `[tv.den]
+kind = "lg"
+host = "192.0.2.1"
+mac = "aa:bb:cc:dd:ee:01"
+`)
+	l.open["192.0.2.1:3001"] = true
+	l.macs["192.0.2.1"] = "aa:bb:cc:dd:ee:02"
+	for _, saved := range []bool{false, true} {
+		if saved {
+			l.write(filepath.Join(config.KeysDir(), "den.lg-client-key"), "saved")
+		}
+		c := l.check("tv den", "paired")
+		if strings.Contains(c.Detail+c.Fix, "beam -t den pair") {
+			t.Errorf("saved=%t: the address mismatch makes pairing unsafe: %+v", saved, c)
+		}
+		if !saved && !strings.Contains(c.Fix, "confirm the TV's address") {
+			t.Errorf("missing key and uncertain address: %+v", c)
+		}
+		if saved && !strings.Contains(c.Detail, "acceptance not checked") {
+			t.Errorf("saved key and uncertain address: %+v", c)
+		}
+	}
+}
+
+func TestDoctorKeepsHostUnreachableTimeoutAndTemporaryDNSAmbiguous(t *testing.T) {
+	l := newLab(t, `[tv.den]
+kind = "lg"
+host = "192.0.2.1"
+mac = "aa:bb:cc:dd:ee:01"
+`)
+	for _, err := range []error{
+		syscall.EHOSTUNREACH,
+		syscall.ETIMEDOUT,
+		context.DeadlineExceeded,
+		&net.DNSError{IsTimeout: true, IsTemporary: true},
+		&net.DNSError{IsTemporary: true},
+	} {
+		l.fail["192.0.2.1:3001"] = err
+		l.fail["192.0.2.1:3000"] = err
+		if c := l.check("tv den", "answers"); c.Status != Warn || !strings.Contains(c.Detail, "can't tell") || !strings.Contains(c.Detail, "off") || !strings.Contains(c.Detail, "network or a firewall") {
+			t.Errorf("%T %v gives no definite cause: %+v", err, err, c)
+		}
+	}
+}
+
+func TestDoctorLooksUpOnlyTheConnectedNumericPeer(t *testing.T) {
+	l := newLab(t, `[tv.den]
+kind = "lg"
+host = "den.example"
+mac = "aa:bb:cc:dd:ee:ff"
+[tv.bed]
+kind = "lg"
+host = "192.0.2.8"
+mac = "aa:bb:cc:dd:ee:ff"
+`)
+	l.probe = func(_ context.Context, host string, port int) portReply {
+		if host == "den.example" && port == 3001 {
+			return portReply{open: true, peer: "192.0.2.44"}
+		}
+		return portReply{err: context.DeadlineExceeded}
+	}
+	var looked []string
+	l.mac = func(peer string) string {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		looked = append(looked, peer)
+		return "02:00:00:00:00:01"
+	}
+	if c := l.check("tv den", "answers"); c.Status != Warn || !strings.Contains(c.Detail, "may belong to another device") {
+		t.Errorf("did not compare connected peer: %+v", c)
+	}
+	if !slices.Equal(looked, []string{"192.0.2.44"}) {
+		t.Errorf("neighbour cache looked up %v, want only the connected numeric peer", looked)
+	}
+}
+
+func TestProbePortClosesWithoutSendingACommand(t *testing.T) {
+	l, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	if err := l.SetDeadline(time.Now().Add(3 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	read := make(chan error, 1)
+	go func() {
+		c, err := l.AcceptTCP()
+		if err != nil {
+			read <- err
+			return
+		}
+		defer c.Close()
+		if err := c.SetReadDeadline(time.Now().Add(3 * time.Second)); err != nil {
+			read <- err
+			return
+		}
+		var buf [1]byte
+		_, err = c.Read(buf[:])
+		read <- err
+	}()
+	if reply := probePort(context.Background(), "127.0.0.1", l.Addr().(*net.TCPAddr).Port); !reply.open || reply.err != nil || reply.peer != "127.0.0.1" {
+		t.Errorf("unexpected port reply: %+v", reply)
+	}
+	if err := <-read; !errors.Is(err, io.EOF) {
+		t.Errorf("the port probe must close without writing: read returned %v", err)
 	}
 }
 
