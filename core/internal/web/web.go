@@ -50,9 +50,9 @@ var fonts embed.FS
 //go:embed send.html
 var sendPage []byte
 
-const icon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14"
-fill="#080b17"/><rect x="10" y="14" width="44" height="28" rx="4" fill="none" stroke="#a78bfa" stroke-width="4"/>
-<path d="M24 50h16" stroke="#22d3ee" stroke-width="4" stroke-linecap="round"/></svg>`
+const icon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="125" fill="#3A1238"/>
+<g transform="translate(69 69) scale(3.74) translate(-10 -13)" fill="none" stroke="#FF5A36" stroke-width="24" stroke-linecap="round">
+<path d="M36 28V62"/><path d="M84 28V60C84 82 72 94 52 98"/></g></svg>`
 
 const (
 	// Name is how the server calls itself (the Server header).
