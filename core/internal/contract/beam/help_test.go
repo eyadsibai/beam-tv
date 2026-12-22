@@ -238,10 +238,10 @@ func TestSelectedCasterHelpIsDispatched(t *testing.T) {
 }
 
 // Every row of the command catalog and of the other-settings block whose label is shorter
-// than 29 characters has its description on the same line, starting in column 31. A longer
-// label puts its description on the next line instead; a row with neither a double space nor
-// a next line for its description (one space before the description) has it in column 31
-// too (#644). The config example between them isn't a table and is left out.
+// than 29 characters has its description on the same line, starting in column 31; so may one of
+// 29, a single space before it. A longer label puts its description on the next line instead
+// (#644). The config example between them
+// isn't a table and is left out.
 func TestFullHelpAlignment(t *testing.T) {
 	t.Parallel()
 	h := contract.New(t)
@@ -249,8 +249,21 @@ func TestFullHelpAlignment(t *testing.T) {
 	if r.Code != 0 || r.Err != "" {
 		t.Fatalf("help all: %+v", r)
 	}
+	bad, rows := misaligned(r.Out)
+	for _, line := range bad {
+		t.Errorf("description should start in column 31: %q", line)
+	}
+	// The catalog has about fifty short rows and the settings block seven.
+	if rows["catalog"] < 40 || rows["settings"] < 5 {
+		t.Errorf("rows checked: %v", rows)
+	}
+}
+
+// misaligned is the rows of the full help whose description isn't where it should be, and how
+// many rows with short labels each block has.
+func misaligned(help string) (bad []string, rows map[string]int) {
 	block, rows := "catalog", map[string]int{}
-	lines := strings.Split(r.Out, "\n")
+	lines := strings.Split(help, "\n")
 	for n, line := range lines {
 		switch {
 		case strings.HasPrefix(line, "Settings:"):
@@ -265,24 +278,69 @@ func TestFullHelpAlignment(t *testing.T) {
 		if block == "" || len(line) < 3 || !strings.HasPrefix(line, "  ") || line[2] == ' ' {
 			continue
 		}
-		label := line
-		if i := strings.Index(line[2:], "  "); i >= 0 {
-			label = line[:2+i]
-		} else if n+1 < len(lines) && strings.HasPrefix(lines[n+1], strings.Repeat(" ", 30)) {
-			continue // a long label, its description on the next line
-		} else {
-			label = "" // a description after a single space: it starts in column 31 too
+		gap := strings.Index(line[2:], "  ")
+		if gap < 0 { // no description on it, or one a single space away
+			if len(line) > 30 && line[29] == ' ' && !describes(line[:29]) {
+				continue // its label ends in column 29
+			}
+			below := n+1 < len(lines) && strings.HasPrefix(lines[n+1], strings.Repeat(" ", 30))
+			if !below || len(line) < 29 || describes(line) {
+				bad = append(bad, line)
+			}
+			continue
 		}
+		label := line[:2+gap]
 		if len(label) >= 29 {
 			continue
 		}
 		rows[block]++
-		if len(line) <= 30 || line[29] != ' ' || line[30] == ' ' {
-			t.Errorf("description should start in column 31: %q", line)
+		if len(line) <= 30 || strings.TrimLeft(line[len(label):], " ") != line[30:] {
+			bad = append(bad, line)
 		}
 	}
-	// The catalog has about fifty short rows and the settings block seven.
-	if rows["catalog"] < 40 || rows["settings"] < 5 {
-		t.Errorf("rows checked: %v", rows)
+	return bad, rows
+}
+
+// describes is whether a row with no double space has a description's words after its label: a
+// label has at most three plain words, none after a <> or [] argument but for those after a "|".
+func describes(row string) bool {
+	words := strings.Fields(row)
+	for i, word := range words {
+		if i == 0 || words[i-1] == "|" || !plainWord.MatchString(word) {
+			continue
+		}
+		if i >= 3 || strings.ContainsAny(words[i-1][:1], "<[") {
+			return true
+		}
+	}
+	return false
+}
+
+var plainWord = regexp.MustCompile(`^[a-z]+[,;:.]?$`)
+
+func TestMisalignedHelpRows(t *testing.T) {
+	t.Parallel()
+	const below = "\n                              its description"
+	for _, tc := range []struct {
+		name, row string
+		bad       bool
+	}{
+		{"in column 31", "  beam scenes                 list scenes", false},
+		{"a label of 29", "  beam cast <file|dir|url>... play videos on the TV", false},
+		{"in column 30", "  beam scenes                list scenes", true},
+		{"in column 32", "  beam scenes                  list scenes", true},
+		{"one space", "  [environment] permitted environment overrides as strings", true},
+		{"one space, a word in column 31", "  [environment] certain extra environment overrides", true},
+		{"one space, wrapped", "  beam shot [file|-] a screenshot of the TV" + below, true},
+		{"five spaces", "  [environment]     permitted environment overrides as strings", true},
+		{"five spaces, a word in column 31", "  [environment]     permitted environment overrides", true},
+		{"a short label, described below", "  beam mute | unmute" + below, true},
+		{"no description", "  beam scenes", true},
+		{"a long label, described below", "  beam youtube search [--on-tv] <query>" + below, false},
+		{"a long label of choices", "  beam play | pause | stop | ff | rew" + below, false},
+	} {
+		if bad, _ := misaligned(tc.row); len(bad) > 0 != tc.bad {
+			t.Errorf("%s: misaligned %t, want %t: %q", tc.name, !tc.bad, tc.bad, tc.row)
+		}
 	}
 }
