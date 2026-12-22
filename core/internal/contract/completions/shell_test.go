@@ -228,7 +228,8 @@ func checkShell(t *testing.T, h *shellHome, c complete) {
 	noneOf(t, "beam cast", c("beam cast "), castInternal)
 	line := "beam cast " + h.Path("videos/mo")
 	subset(t, line, fileNames(c(line)), words("movie.mkv"))
-	matches(t, c, "beam cast --", castOptions)
+	matches(t, c, "beam cast --", castOptions+" --plan")
+	matches(t, c, "beam cast --plan --", castOptions+" --json")
 	matches(t, c, "beam cast play --", castOptions)
 	matches(t, c, "beam -t box cast status --", "--json")
 

@@ -424,6 +424,12 @@ func (b *beam) run(ctx context.Context, args []string) int {
 		fmt.Fprintf(b.stderr, "beam: %s needs a %s name\n", option, target)
 		return 2
 	}
+	if len(words) > 1 && words[0] == "cast" && words[1] == "--plan" {
+		return b.castPlan(ctx, words[2:], "")
+	}
+	if len(words) > 2 && words[1] == "cast" && words[2] == "--plan" && !isCommand(words[0]) && !safeScene(words[0]) {
+		return b.castPlan(ctx, words[3:], words[0])
+	}
 	if len(words) > 0 && words[0] == "explain" {
 		return b.explain(words[1:], "")
 	}
@@ -578,21 +584,10 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	}
 	audioCommand := o == opVol || o == opMute || o == opUnmute
 	standaloneSpeaker := false
-	// A speaker-only home has an audio output even without a TV link. Choose
-	// the same first speaker for unqualified status/volume/mute as the panel.
-	// An explicit LGTV_HOST still selects a TV, even without a saved TV table.
-	if tv == nil && b.wantTV == "" && s.Value("BEAM_TV") == "" && spk == nil && wantSp == "" && !toolCmd &&
-		(o == opStatusJSON || audioCommand) {
-		host := os.Getenv("LGTV_HOST")
-		if value, ok := snapshot.Environment.Get("LGTV_HOST"); ok {
-			host = value
-		}
-		if host == "" {
-			names, all := config.Speakers(s)
-			if len(names) > 0 {
-				spk = all[names[0]]
-				standaloneSpeaker = true
-			}
+	if !toolCmd && (o == opStatusJSON || audioCommand) {
+		if speaker := planning.StandaloneSpeaker(snapshot, b.wantTV, wantSp, tv, spk); speaker != nil {
+			spk = speaker
+			standaloneSpeaker = true
 		}
 	}
 	if !tvKinds[kind] { // a kind there isn't: said before any command, a scene's too

@@ -23,19 +23,24 @@ type Plan struct {
 	Schema   int      `json:"schema"`
 	Command  string   `json:"command"`
 	Complete bool     `json:"complete"`
+	HDR      bool     `json:"hdr,omitempty"`
+	DASH     bool     `json:"dash,omitempty"`
 	Targets  []Target `json:"targets"`
 	Notes    []string `json:"notes,omitempty"`
 	Error    string   `json:"error,omitempty"`
 }
 
 type Target struct {
-	SelectedName  string `json:"selected_name,omitempty"`
-	Role          string `json:"role"`
-	Name          string `json:"name"`
-	Kind          string `json:"kind"`
-	Selection     string `json:"selection"`
-	AddressSource string `json:"address_source"`
-	Capability    string `json:"capability"`
+	SelectedName  string   `json:"selected_name,omitempty"`
+	Role          string   `json:"role"`
+	Name          string   `json:"name"`
+	Kind          string   `json:"kind"`
+	Selection     string   `json:"selection"`
+	AddressSource string   `json:"address_source"`
+	Capability    string   `json:"capability"`
+	Mode          string   `json:"mode,omitempty"`
+	Reason        string   `json:"reason,omitempty"`
+	ForcedBy      []string `json:"forced_by,omitempty"`
 }
 
 func New(command string) Plan {
@@ -67,9 +72,21 @@ func (p Plan) Write(out io.Writer, asJSON bool) error {
 			name = "(address or device to be determined)"
 		}
 		fmt.Fprintf(&text, "  %s %s (%s); %s; %s; %s\n", t.Role, name, t.Kind, strings.ReplaceAll(t.Selection, "_", " "), t.AddressSource, t.Capability)
+		if t.Mode != "" {
+			fmt.Fprintf(&text, "    %s: %s\n", t.Mode, t.Reason)
+			if len(t.ForcedBy) > 0 {
+				fmt.Fprintln(&text, "    conversion required by:", strings.Join(t.ForcedBy, ", "))
+			}
+		}
 		if t.SelectedName != "" {
 			fmt.Fprintln(&text, "    selected by name:", t.SelectedName)
 		}
+	}
+	if p.HDR {
+		fmt.Fprintln(&text, "HDR source")
+	}
+	if p.DASH {
+		fmt.Fprintln(&text, "DASH source")
 	}
 	if p.Error != "" {
 		fmt.Fprintln(&text, p.Error)
@@ -84,9 +101,8 @@ func (p Plan) Write(out io.Writer, asJSON bool) error {
 	return err
 }
 
-// SpeakerChoice resolves the dispatch's explicit speaker, config fallback and
-// linked speaker in their existing order. Both the ordinary dispatcher and
-// explain use this same function.
+// SpeakerWant returns the effective explicit selector, before linked-speaker
+// fallback. Both dispatch and offline planning use this precedence.
 func SpeakerWant(want string, settings *config.Dict) string {
 	if want == "" {
 		want = settings.Value("BEAM_SPEAKER")
@@ -103,6 +119,7 @@ func SpeakerWant(want string, settings *config.Dict) string {
 	return want
 }
 
+// SpeakerChoice resolves the effective selector or linked speaker.
 func SpeakerChoice(want string, tv, settings *config.Dict) (*config.Dict, string, error) {
 	want = SpeakerWant(want, settings)
 	sp, err := config.ResolveSpeaker(want, tv, settings, false)
@@ -122,6 +139,19 @@ func SpeakerChoice(want string, tv, settings *config.Dict) (*config.Dict, string
 		return sp, "address", nil
 	}
 	return sp, "prefix", nil
+}
+
+// StandaloneSpeaker chooses the first speaker in a speaker-only home, for
+// the same unqualified status and audio operations as ordinary dispatch.
+func StandaloneSpeaker(snapshot config.DispatchSettings, wantTV, wantSp string, tv, sp *config.Dict) *config.Dict {
+	if tv != nil || wantTV != "" || snapshot.Values.Value("BEAM_TV") != "" || sp != nil || wantSp != "" || ValueAfterExport(snapshot, "LGTV_HOST") != "" {
+		return nil
+	}
+	names, all := config.Speakers(snapshot.Values)
+	if len(names) == 0 {
+		return nil
+	}
+	return all[names[0]]
 }
 
 // SonosChoice is Beam's historical fallback when no linked/explicit speaker

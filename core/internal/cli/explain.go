@@ -143,8 +143,29 @@ func (b *beam) explainWords(words []string, snapshot config.DispatchSettings, ou
 	}
 	o, rest := parse(words)
 	tool := tvForm(words) && !tvOnOff(words)
+	audioCommand := o == opVol || o == opMute || o == opUnmute
+	standalone := false
+	wantSp := planning.SpeakerWant(b.wantSp, s)
+	if !tool && (o == opStatusJSON || audioCommand) {
+		if speaker := planning.StandaloneSpeaker(snapshot, b.wantTV, wantSp, tv, sp); speaker != nil {
+			sp, spWhy, standalone = speaker, "first_speaker", true
+		}
+	}
 	_, hasSpeaker := speakerOf(sp)
-	if speakerOperation(o, hasSpeaker) {
+	if audioCommand && sp != nil && !hasSpeaker && (standalone || strings.HasPrefix(wantSp, "=")) {
+		plan.Refuse("the selected speaker has no address")
+		return plan, 1
+	}
+	if standalone && o == opStatusJSON && !hasSpeaker {
+		kind := or(sp.Value("kind"), "sonos")
+		if _, ok := speakerVoices[kind]; !ok {
+			kind = "unknown"
+		}
+		plan.Targets = append(plan.Targets, planning.SpeakerTarget(sp, s, spWhy, kind))
+		plan.Incomplete("the selected speaker has no address")
+		return plan, 0
+	}
+	if speakerOperation(o, hasSpeaker) || standalone && o == opStatusJSON {
 		if o == opSonos && len(rest) > 0 && sonosOwn[rest[0]] {
 			plan.Verb = rest[0]
 		}

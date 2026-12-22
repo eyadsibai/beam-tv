@@ -79,6 +79,8 @@ HDMI-CEC), speakers and casting.
   beam pipe                   one connection driven from stdin, for the bar widget: keys,
                               pointer and text in, what changes on the TV out as JSON lines
   beam cast <file|dir|url>... play videos on the TV, with subtitles, in a queue that resumes
+  beam cast --plan [--json] <file> [--to A,B | --all]
+                              preview media and target decisions offline
                               (--stdin: one a line on stdin, kept out of the process list)
   beam cast pause|resume|toggle|next|prev|jump <n>|restart|stop|status|quit|...
                               control what's being cast and its queue (all: beam cast --help)

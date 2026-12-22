@@ -266,7 +266,7 @@ _beam_main() {
         'quit:stop playback and the background service')
       names=(${queue%%:*})
       if [[ $PREFIX == -* ]] && (( n == 1 )); then
-        compadd -- --transcode --no-subs --folder --library --stdin --to --all
+        compadd -- --plan --transcode --no-subs --folder --library --stdin --to --all
       elif (( n == 1 )); then
         _describe -t commands 'cast command' queue
         _files
@@ -276,6 +276,7 @@ _beam_main() {
         _beam_tool cast
       elif [[ $PREFIX == -* ]]; then
         compadd -- --transcode --no-subs --folder --library --stdin --to --all
+        if [[ $words[i+1] == --plan ]]; then compadd -- --json; fi
       else
         _files
       fi ;;

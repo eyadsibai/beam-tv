@@ -386,6 +386,8 @@ complete -c beam -n '__beam_at youtube; and contains -- (__beam_args)[2] search'
 complete -c beam -n '__beam_at youtube; and contains -- (__beam_args)[2] search' -l stdin -d 'The search from stdin'
 complete -c beam -n '__beam_at cast 0' -a "$__beam_cast_cmds" -d 'Queue command'
 complete -c beam -n '__beam_at cast; and not __beam_cast_sub' -F
+complete -c beam -n '__beam_at cast 0' -l plan -d 'Preview media and targets offline'
+complete -c beam -n '__beam_at cast; and contains -- --plan (__beam_args)' -l json -d 'Print the plan as JSON'
 complete -c beam -n '__beam_at cast; and not __beam_cast_sub' -l transcode -d 'Always convert with ffmpeg'
 complete -c beam -n '__beam_at cast; and not __beam_cast_sub' -l no-subs -d 'No subtitles'
 complete -c beam -n '__beam_at cast; and not __beam_cast_sub' -l folder -d 'Then the rest of its folder'

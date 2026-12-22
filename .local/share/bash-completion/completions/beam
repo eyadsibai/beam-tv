@@ -213,7 +213,7 @@ _beam() {
     cast) # beam cast <file|dir|url>... plays; beam cast pause, next, ... are cast's own
       if ((n == 1)); then
         if [[ $_beam_cur == -* ]]; then
-          _beam_reply "--transcode --no-subs --folder --library --stdin --to --all"
+          _beam_reply "--plan --transcode --no-subs --folder --library --stdin --to --all"
         else
           _beam_reply "$_beam_beam_cast_cmds"
           local f
@@ -225,7 +225,11 @@ _beam() {
       elif [[ ${COMP_WORDS[COMP_CWORD-1]} == --to ]]; then
         _beam_reply "$(_beam_tvs)"
       elif [[ $_beam_cur == -* ]]; then
-        _beam_reply "--transcode --no-subs --folder --library --stdin --to --all"
+        if [[ ${COMP_WORDS[i+1]} == --plan ]]; then
+          _beam_reply "--json --transcode --no-subs --folder --library --stdin --to --all"
+        else
+          _beam_reply "--transcode --no-subs --folder --library --stdin --to --all"
+        fi
       fi ;;
     settings)
       if ((n == 1)); then

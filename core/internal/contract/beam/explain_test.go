@@ -114,6 +114,9 @@ func TestExplainRoutesLikeExecution(t *testing.T) {
 		{"host override", setup(""), "tv", "bedroom", "exact", "LGTV_HOST", []string{"-t", "bedguest", "tv", "vol", "27"}, []string{"LGTV_HOST=" + host}, 0},
 		{"ambiguous TV", setup(""), "", "", "", "", []string{"-t", "bed", "vol", "27"}, nil, 2},
 		{"removed TV", setup(""), "", "", "", "", []string{"-t", "removed", "vol", "27"}, nil, 2},
+		{"standalone default", fmt.Sprintf("[speaker.arc]\nkind='sonos'\nhost=%q\n", host), "speaker", "arc", "first_speaker", "configured", []string{"vol", "27"}, nil, 0},
+		{"exact TV selector", setup(""), "tv", "bedroom", "exact", "configured", []string{"-t", "=bedroom", "vol", "27"}, nil, 0},
+		{"exact speaker selector", setup(""), "speaker", "arc", "exact", "configured", []string{"-s", "=arc", "vol", "27"}, nil, 0},
 		{"speaker only", fmt.Sprintf("[speaker.arc]\nkind='sonos'\nhost=%q\n", host), "speaker", "arc", "exact", "configured", []string{"-s", "arc", "vol", "27"}, nil, 0},
 		{"sole Sonos", fmt.Sprintf("[speaker.arc]\nkind='sonos'\nhost=%q\n", host), "speaker", "arc", "only_speaker", "configured", []string{"sonos", "volume", "27"}, nil, 0},
 	} {
@@ -331,5 +334,17 @@ func TestExplainLearnedFieldCannotMisnameAnotherRoom(t *testing.T) {
 		if plan.Complete || len(plan.Targets) != 1 || plan.Targets[0].Name != "" {
 			t.Errorf("learned field misnamed a room: %+v", plan)
 		}
+	}
+}
+
+func TestExplainStandaloneStatusWithoutHost(t *testing.T) {
+	h := contract.New(t)
+	h.ConfigTOML("[speaker.arc]\nkind='sonos'\n")
+	p := readExplain(t, h.Beam("explain", "--json", "status", "--json"), 0)
+	if p.Complete || len(p.Targets) != 1 || p.Targets[0].Role != "speaker" || p.Targets[0].Name != "arc" || p.Targets[0].AddressSource != "unconfigured" {
+		t.Errorf("speaker-only status plan: %+v", p)
+	}
+	if r := h.Beam("status", "--json"); r.Code != 0 {
+		t.Fatalf("actual status exit %d", r.Code)
 	}
 }
