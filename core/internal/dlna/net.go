@@ -16,23 +16,6 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/shared/netdial"
 )
 
-// deadlineConn gives every read and write its own timeout, as a Python socket's
-// settimeout does (urllib's timeout is per operation, not for the whole request).
-type deadlineConn struct {
-	net.Conn
-	timeout time.Duration
-}
-
-func (c deadlineConn) Read(b []byte) (int, error) {
-	c.Conn.SetReadDeadline(time.Now().Add(c.timeout))
-	return c.Conn.Read(b)
-}
-
-func (c deadlineConn) Write(b []byte) (int, error) {
-	c.Conn.SetWriteDeadline(time.Now().Add(c.timeout))
-	return c.Conn.Write(b)
-}
-
 // replyLimit is the most of any reply from the TV that dlna reads (Python's REPLY_LIMIT):
 // far more than a real TV sends, so a reply that never ends can't fill the memory.
 const replyLimit = 256 * 1024
@@ -52,7 +35,7 @@ func transport(timeout time.Duration) *http.Transport {
 			if err != nil {
 				return nil, err
 			}
-			return deadlineConn{c, timeout}, nil
+			return netdial.WithIOTimeout(c, timeout), nil
 		},
 		DisableCompression: true,
 		DisableKeepAlives:  true,
