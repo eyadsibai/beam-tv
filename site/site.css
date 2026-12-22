@@ -31,6 +31,7 @@ body {margin:0;font:500 18px/1.6 Rounded,RoundedArabic,ui-rounded,system-ui,-app
 h1,h2,h3,p,ul,ol,dl,dd,pre,figure {margin:0}
 h1,h2,h3 {font-weight:800;line-height:1.08;letter-spacing:-.03em;text-wrap:balance}
 h1 {font-size:clamp(46px,7.4vw,106px);line-height:1;letter-spacing:-.04em}
+.keep {white-space:nowrap}
 h2 {font-size:clamp(40px,5.6vw,80px);line-height:1.02;letter-spacing:-.035em}
 h3 {font-size:clamp(25px,2.2vw,32px);letter-spacing:-.02em}
 p {text-wrap:pretty}
