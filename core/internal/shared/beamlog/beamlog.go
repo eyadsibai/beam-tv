@@ -531,7 +531,7 @@ func LogSafe(component, level, safe, message string) {
 
 // commands are beam's own commands (the bash beam's is_command).
 var commands = map[string]bool{"-h": true, "--help": true, "help": true, "version": true, "--version": true, "settings": true, "setup": true, "discover": true,
-	"tvs": true, "speakers": true, "scenes": true, "use": true, "link": true, "forget": true, "status": true,
+	"tvs": true, "speakers": true, "scenes": true, "use": true, "link": true, "forget": true, "status": true, "explain": true,
 	"tv": true, "on": true, "off": true, "apps": true, "sonos": true, "vol": true, "volume": true, "mute": true,
 	"unmute": true, "cast": true, "seek": true, "videos": true, "library": true, "gui": true, "screen": true,
 	"headless": true, "devmode": true, "wait-tv": true, "firewall": true, "mpris": true, "menu": true, "adapters": true,
