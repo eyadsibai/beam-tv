@@ -54,6 +54,10 @@ Use `beam` in scripts and managed links; the former `beam-core` compatibility na
 
 Run `beam --help` (or just `beam`) for a short guide grouped by task. Use `beam help cast` or `beam cast --help` for one command’s options, `beam help all` for every command, and `beam help config` for the TOML settings.
 
+Check which device a command will reach using `beam explain bedroom vol 20`. It reads the settings and reports the route without contacting the TV or speaker. `--json` gives a versioned plan for other tools.
+
+Preview a local video with `beam cast --plan movie.mp4` (add `--to living,bedroom` or `--all` to compare TVs). The plan reads local media metadata and explains direct playback, repackaging or conversion. `--json` returns the versioned plan. Put `--plan` immediately after `cast`. Queue controls reject it.
+
 ### Movie night in four lines
 
 Beam keeps your TV and speaker names in [one TOML settings file](docs/configuration.md#configuration), `~/.config/beam/config.toml`. A [scene](docs/using-beam.md#scenes) is a separate text file with one Beam command per line.
