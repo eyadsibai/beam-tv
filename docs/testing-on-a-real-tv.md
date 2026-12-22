@@ -83,6 +83,7 @@ When testing a v0.12 panel, Remote or Cast implementation, also run the [design 
 | Do | You should see or hear | Put back |
 |---|---|---|
 | `beam cast <a video of yours>` | It plays smoothly, the whole picture fits, and the sound matches the lips | `beam cast stop`: the app from before comes back |
+| `beam cast <an album of MP3, M4A and FLAC files>` | Each track plays as sound only, title and embedded cover where the TV supports them. Pause, resume, seek and next/prev work, including conversion of FLAC. Note codec refusals, gaps between tracks and whether LG screen-off playback keeps playing after next | `beam cast stop` and turn the screen back on if needed |
 | `beam cast 'https://www.youtube.com/watch?v=LXb3EKWsInQ'` (4K60) | Smooth motion, no stutter, colours as on YouTube; `beam cast status` counts up | `beam cast stop` |
 | `beam vol up`, then `beam vol down` | The TV's volume bar, and the sound one step louder, then back | `beam vol <what it was>` |
 | `beam notify 'تجربة بيم ١٢٣'` | The notice reads right to left, with the digits ١٢٣, and no boxes | Nothing: it goes by itself |

@@ -91,10 +91,10 @@ func TestWordsMissingFiles(t *testing.T) {
 	f.File("Videos/empty/.hidden.mp4", "x", 0o600)
 	f.File("Videos/empty/notes.txt", "x", 0o600)
 	f.fails("no such file: gone.mp4", "play", "gone.mp4")
-	f.fails("no videos in "+empty, "play", empty)
+	f.fails("no videos or music in "+empty, "play", empty)
 	good := f.video("a.mp4", nil, nil)
 	f.Input(good+"\n/secret/gone.mp4\n").Run("cast", "play", "--stdin").Want(1, "", "cast: no such file: line 2 of stdin\n")
-	f.Input(empty+"\n").Run("cast", "add", good, "--stdin").Want(1, "", "cast: no videos in line 1 of stdin\n")
+	f.Input(empty+"\n").Run("cast", "add", good, "--stdin").Want(1, "", "cast: no videos or music in line 1 of stdin\n")
 }
 
 func TestWordsTVWithNoAddress(t *testing.T) {

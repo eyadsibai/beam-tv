@@ -547,11 +547,11 @@ enum BeamLog {
 
     // The redactor: held to tests/redact_corpus.json as the Go one is.
     static let exts = "m3u8|m3u|mkv|mka|mp4|m4v|m4a|m2v|mov|avi|webm|webp|wmv|wma|flv|flac|f4v|mpeg|mpg|m2ts|mts|ts|"
-        + "3gp|ogv|ogg|ogm|opus|vob|iso|rmvb|divx|xvid|asf|mxf|mp3|aac|ac3|eac3|dts|ape|aiff|aif|wav|"
+        + "3gp|ogv|ogg|oga|ogm|opus|vob|iso|rmvb|divx|xvid|asf|mxf|mp3|aac|ac3|eac3|dts|ape|aiff|aif|wav|"
         + "srt|ass|ssa|vtt|sub|sup|idx|jpeg|jpg|png|gif|heic|pls|cue|nfo|txt|pdf|zip|rar|7z|part|torrent"
     static let control = #"[\x00-\x1f\x7f-\x9f\u2028\u2029]+"#
     static let tail = #"(?i)(no such file or directory|no such subtitle file|no such directory|no such file|"#
-        + #"has no file for|no videos in|not a file|not a video|screenshot to|can't read|cannot read|couldn't read|"#
+        + #"has no file for|no videos in|no videos or music in|not a file|not a video|screenshot to|can't read|cannot read|couldn't read|"#
         + #"can't open|cannot open|couldn't open|can't play|couldn't play)(:? )"#
     // Keep the comma first: ICU reads a character class starting with [: as POSIX syntax.
     static let protocolWord = #"[ (](?:net/http|(?:HTTP|RTSP)/[0-9](?:\.[0-9x])?)[,;:.)]? "#

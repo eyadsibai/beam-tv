@@ -116,6 +116,7 @@ Casting works with most smart TVs, even ones Beam has no remote for, and plays i
 
 - **A queue that survives restarts**, and it resumes where you stopped. Control it from any terminal: `beam cast pause`, `beam cast next`, `beam cast status`.
 - **Several TVs at once**, of any make: `beam cast movie.mkv --to living,bedroom`, or `--all` for every TV. A file that needs converting is converted once for all of them. `beam cast pause`, `seek` and `stop` then go to every TV, and `beam cast resync` lines them up again: each TV buffers on its own, so they drift a second or two apart. A YouTube link opens in the YouTube app of each LG, Samsung or Google Cast TV, and the others get a cast. The Cast windows and `beam web` have an *All TVs* choice.
+- **Local music** uses the same playback queue with `beam cast song.mp3` or `beam cast ~/Music/album`. MP3 and AAC in M4A go directly. Other audio, including FLAC, converts to an audio-only MP3 stream.
 - **Subtitles** from `.srt` files or the video itself.
 - **Web links**: YouTube and most video sites, not just files. On a Google Cast device, YouTube links open in its own YouTube app.
 - **Send to TV from the browser**: a Firefox and Chrome [extension](extension/README.md) (and a bookmarklet) sends the page you're on, or a link or video on it, to the TV or its queue in a click, through `beam web`. On YouTube it starts where you are.

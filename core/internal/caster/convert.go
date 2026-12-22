@@ -121,11 +121,12 @@ func encoderWorks(ctx context.Context, args ...string) bool {
 	return err == nil && r.code == 0
 }
 
-// Conversion is how ffmpeg turns a video into a stream its TV plays.
+// Conversion is how ffmpeg turns media into a stream its TV plays.
 type Conversion struct {
 	Inputs   []string // a file, or a link's picture and perhaps its sound, at the relay's addresses
 	Live     bool     // it can't be started further in
 	MP4      bool     // in fragments, for a Cast device; else Matroska
+	Music    bool     // only the audio track, in an MP3 stream
 	Pre      []string // the encoder's device, before the inputs
 	Video    []string
 	Fallback []string // Video on the CPU, for when the graphics card's encoder fails; nil when there's no other way
@@ -137,6 +138,9 @@ type Conversion struct {
 var relayOnly = []string{"-protocol_whitelist", "http,tcp,crypto,data"}
 
 func (c *Conversion) mime() string {
+	if c.Music {
+		return "audio/mpeg"
+	}
 	if c.MP4 {
 		return "video/mp4"
 	}
@@ -162,6 +166,9 @@ func (c *Conversion) Args(at float64, onCPU bool) []string {
 			args = append(args, "-ss", py.FloatRepr(at))
 		}
 		args = append(args, "-i", in)
+	}
+	if c.Music {
+		return slices.Concat(args, []string{"-map", "0:a:0", "-vn"}, c.Audio, []string{"-f", "mp3", "pipe:1"})
 	}
 	sound := "0:a:0?"
 	if len(c.Inputs) > 1 {

@@ -73,6 +73,21 @@ After a Beam upgrade, `beam cast add` waits for the previous queued video to res
 
 On an LG TV that has just woken, casting retries renderer discovery within a minute even when the TV already answers normal controls. For a minute after a Beam wake request, an audio write rejected with error 19 is retried for up to 15 seconds. Other refusals are reported immediately. A converted stream keeps showing its estimated playback position while the TV reports a frozen clock and continues fetching the stream. When its own clock moves again, Beam follows that clock. Use `beam seek 0:30` to jump to thirty seconds; seeking, pausing or advancing an empty queue reports that nothing is playing.
 
+### Cast local music
+
+```sh
+beam cast song.mp3
+beam cast ~/Music/album          # files in this folder, in natural track order
+beam cast --folder ~/Music/album/track2.m4a
+beam cast pause
+beam cast seek 0:30
+beam cast next
+```
+
+Local music uses the same queue, playback controls and resume position as video. A folder includes both video and music files, sorted naturally, without hidden files or subfolders. MP3 and AAC in M4A, with the matching codec and container, are sent directly. Attached album artwork stays in the original file. Raw AAC, FLAC, WAV, Ogg audio, Opus, AIFF and WMA are converted to a stereo MP3 stream with ffmpeg. `--transcode` also forces conversion. Converted music seeks by reopening the stream at the requested position.
+
+The receiver uses the audio media type and the file name as its title. The TV's player decides how to display the title or cover artwork. Subtitles are ignored for audio-only files. Local file playback uses DLNA or Google Cast. Actual TV codec and player compatibility, cover display and screen-off playback vary by model and still need hardware checks.
+
 ### One video on several TVs
 
 A broadcast plays one video, a file or a link, on several TVs at once, whatever their make:

@@ -268,6 +268,7 @@ func TestFileAndFolderErrorsKeepOnlyTheirReasonInTheLog(t *testing.T) {
 	cases := []struct{ message, want string }{
 		{"no such file: " + filepath.Join(home, "Videos "+marker, marker+" film.mkv"), "no such file: …"},
 		{"no videos in " + filepath.Join(home, "empty "+marker), "no videos in …"},
+		{"no videos or music in " + filepath.Join(home, "empty "+marker), "no videos or music in …"},
 	}
 	for _, c := range cases {
 		Log("cast", "ERROR", c.message)

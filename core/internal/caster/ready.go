@@ -173,6 +173,19 @@ func (p *preparer) file(ctx context.Context, it item, target Target, resume int,
 		return nil, err
 	}
 	v := &prepared{length: info.Duration, resume: resume}
+	music := info.audioOnly()
+	if isAudioFile(it.Src) || music {
+		if !music {
+			return nil, &Error{"not an audio-only file", "not an audio-only file"}
+		}
+		if it.Transcode || !info.directMusic(it.Src) {
+			v.convert = &Conversion{Inputs: []string{it.Src}, Music: true,
+				Audio: []string{"-c:a", "libmp3lame", "-b:a", "320k", "-ar", "48000", "-ac", "2"}}
+		} else {
+			v.file = it.Src
+		}
+		return v, nil
+	}
 	if it.Subs {
 		note("Looking for subtitles…")
 		v.subs = FindSubs(ctx, it.Src, info, dir)
