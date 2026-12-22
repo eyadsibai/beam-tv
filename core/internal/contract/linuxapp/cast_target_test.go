@@ -110,6 +110,9 @@ case "$1" in`, 1)
 		end := time.Now().Add(10 * time.Second)
 		for time.Now().Before(end) {
 			for _, row := range rows()[mark:] {
+				if strings.Contains(row, "synthetic-private") || strings.Contains(row, "/videos/Fixture.mp4") || strings.Contains(s.calls()[callMark:], "synthetic-private") || strings.Contains(s.calls()[callMark:], "/videos/Fixture.mp4") {
+					t.Fatal("cast media appeared in command arguments")
+				}
 				target, command, ok := strings.Cut(row, "|")
 				if ok && command == words {
 					if target != "bedroom" {

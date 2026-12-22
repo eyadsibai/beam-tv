@@ -13,6 +13,9 @@ import qs.Beam
 ShellRoot {
   id: app
 
+  // A package update must not reload the session and forget an accepted TV switch.
+  Component.onCompleted: Quickshell.watchFiles = false
+
   property bool remoteOpen: Quickshell.env("BEAM_WINDOW") !== "cast"
   property bool casterOpen: Quickshell.env("BEAM_WINDOW") === "cast"
   onRemoteOpenChanged: { if (!remoteOpen) remoteHeld = false; quitIfDone() }
