@@ -1,0 +1,95 @@
+package cli
+
+import (
+	"context"
+	"errors"
+	"io"
+	"os"
+	"slices"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/eyadsibai/beam-tv/core/internal/device"
+)
+
+const notifyMaxRunes = 160
+
+func notifyForm(words []string) ([]string, bool) {
+	if len(words) > 0 && words[0] == "tv" {
+		words = words[1:]
+	}
+	if len(words) > 0 && words[0] == "notify" {
+		return words[1:], true
+	}
+	return nil, false
+}
+
+func notificationFromStdin(args []string) bool {
+	return len(args) > 0 && args[0] != "--" && slices.Contains(args, "--stdin")
+}
+
+var (
+	errNotifyUsage = errors.New("notification usage")
+	errNotifyText  = errors.New("notification must be one non-blank line of printable UTF-8 text")
+	errNotifyLong  = errors.New("notification must be at most 160 characters")
+)
+
+func notificationText(args []string, stdin io.Reader) (string, error) {
+	var msg string
+	if notificationFromStdin(args) {
+		if len(args) != 1 {
+			return "", errNotifyUsage
+		}
+		// Four bytes per rune, up to one line ending, and one extra byte to
+		// detect truncation. A second line is invalid, not silently dropped.
+		const maxBytes = notifyMaxRunes * utf8.UTFMax
+		data, err := io.ReadAll(io.LimitReader(stdin, maxBytes+3))
+		if err != nil {
+			return "", errors.New("can't read notification from stdin")
+		}
+		msg = string(data)
+		if strings.HasSuffix(msg, "\n") {
+			msg = strings.TrimSuffix(strings.TrimSuffix(msg, "\n"), "\r")
+		}
+		if len(msg) > maxBytes {
+			return "", errNotifyLong
+		}
+	} else {
+		if len(args) > 0 && args[0] == "--" {
+			args = args[1:]
+		}
+		if len(args) == 0 {
+			return "", errNotifyUsage
+		}
+		msg = strings.Join(args, " ")
+	}
+	if !utf8.ValidString(msg) || strings.TrimSpace(msg) == "" || strings.ContainsFunc(msg, func(r rune) bool { return !unicode.IsPrint(r) }) {
+		return "", errNotifyText
+	}
+	if utf8.RuneCountInString(msg) > notifyMaxRunes {
+		return "", errNotifyLong
+	}
+	return msg, nil
+}
+
+// notify validates private text before any device connection. The optional
+// driver capability owns the on-screen check and the non-pairing connection.
+func (c *command) notify(ctx context.Context, args []string) int {
+	n, ok := c.drv.(device.Notifier)
+	if !ok {
+		return c.cantDo("show a message")
+	}
+	msg, err := notificationText(args, os.Stdin)
+	if err != nil {
+		if errors.Is(err, errNotifyUsage) {
+			return c.usage(c.voice().usage("notify"))
+		}
+		return c.usage(err.Error())
+	}
+	if err := n.Notify(ctx, msg); err != nil {
+		c.logErr = "notification failed"
+		return c.gone("notify", err)
+	}
+	return 0
+}

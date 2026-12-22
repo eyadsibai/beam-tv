@@ -27,7 +27,7 @@ func TestVoiceLG(t *testing.T) {
 			"app":      "usage: beam tv app <name|id> [--params JSON]",
 			"close":    "usage: beam tv close [--home] <name|id>",
 			"key":      "usage: beam tv key UP|DOWN|LEFT|RIGHT|ENTER|BACK|HOME|EXIT|MENU|INFO|VOLUMEUP|... (several allowed)",
-			"notify":   "usage: beam tv notify <message>",
+			"notify":   "usage: beam tv notify <message> | --stdin",
 			"open":     "usage: beam tv open <url> | --stdin",
 			"type":     "usage: beam tv type [--enter] <text> | --stdin   (with the TV's keyboard open)",
 			"gridtype": "usage: beam tv gridtype [--replace] <text>   (Plex, Prime Video or Shahid, search open)",

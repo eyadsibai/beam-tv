@@ -550,7 +550,8 @@ TV's volume, beam vol the speaker's). On an LG webOS TV:
                                  the results on the TV's own screen
                                  open, youtube and ytsearch take --stdin instead: the link
                                  or search on stdin's first line
-  beam tv notify <message>       show a toast on the TV
+  beam tv notify <message> | --stdin  show a toast on the TV (up to 160 printable characters)
+                                      --stdin requires an explicit, exact TV name; paired and screen on
   beam tv shot [file|-]          save a screenshot of the TV
   beam tv peek [secs]            watch the TV's screen in a window (mpv)
   beam tv key <KEY>...           press remote keys (UP DOWN LEFT RIGHT ENTER BACK HOME ...)

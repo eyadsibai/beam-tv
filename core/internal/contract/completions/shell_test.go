@@ -250,6 +250,9 @@ func checkShell(t *testing.T, h *shellHome, c complete) {
 	for _, line := range []string{lg + " youtube --", android + " open --", android + " ytsearch --", samsung + " youtube --", "beam tv youtube --", "beam youtube --"} {
 		matches(t, c, line, "--stdin")
 	}
+	matches(t, c, "beam -t living_room notify --", "--stdin")
+	matches(t, c, "beam -t living_room tv notify --", "--stdin")
+	matches(t, c, "beam -t samsung notify --", "")
 	matches(t, c, lg+" ytsearch --", "--stdin --on-tv")
 	matches(t, c, "beam youtube search --", "--stdin --on-tv")
 	matches(t, c, "beam youtube ", "search")

@@ -151,6 +151,7 @@ complete -c __beam_lg -n __fish_use_subcommand -a open -d 'Open a URL in the TV 
 complete -c __beam_lg -n __fish_use_subcommand -a youtube -d 'Play a YouTube video'
 complete -c __beam_lg -n __fish_use_subcommand -a ytsearch -d 'Search YouTube'
 complete -c __beam_lg -n __fish_use_subcommand -a notify -d 'Show a toast on the TV'
+complete -c __beam_lg -n '__fish_seen_subcommand_from notify' -l stdin -d 'Read the message on stdin'
 complete -c __beam_lg -n __fish_use_subcommand -a shot -d 'Save a screenshot of the TV'
 complete -c __beam_lg -n __fish_use_subcommand -a peek -d 'Watch the TV\'s screen in a window'
 complete -c __beam_lg -n __fish_use_subcommand -a key -d 'Press remote keys'

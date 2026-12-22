@@ -309,6 +309,18 @@ In Claude Code:
 
 For other agents that read `SKILL.md` files, `npx skills add eyadsibai/beam-tv`, or copy the `skills/beam` folder into the agent's skills folder: it's in the repo, at `/usr/share/beam-tv/skills/beam` from the AUR, and at `$(brew --prefix)/share/beam-tv/skills/beam` from Homebrew. Beam itself has to be installed and set up (`beam setup`) first.
 
+#### Show a message on an LG TV
+
+`beam notify "Dinner is ready"` sends a toast to an LG TV. Only an agent or user who has chosen an exact configured TV name can use the stdin form. For example, replace living with its name:
+
+```sh
+printf '%s\n' "Your attention is needed" | beam -t living notify --stdin
+```
+
+A message is one line of up to 160 printable Unicode characters. For an argument message beginning with an option, put `--` before it. Use fixed text suitable for a shared screen. Never include secrets or file contents. Stdin keeps it out of the process arguments, and Beam keeps notification text out of its logs.
+
+The TV must already be paired and its screen on. Beam does not wake it, pair automatically, or try another TV. If webOS has forgotten a saved key, it may display a pairing prompt; Beam closes the connection without accepting it. A failed notification exits 1, and an unsupported TV kind or an inexact stdin target exits 2. The stdin form does not use the default TV, a name prefix, or a kind as the target. It is a command-line feature.
+
 #### Any MCP app: `beam mcp`
 
 Apps that don't load skills, such as Claude Desktop, Cursor and VS Code, can use Beam through MCP instead. `beam mcp` is a small MCP server that the app starts itself; you don't run it. It gives the app these tools: `status`, `list_tvs`, `list_speakers`, `power_on`, `power_off`, `volume`, `open_app`, `press_key`, `type_text`, `run_scene`, `cast`, `cast_control` (pause, resume, next, prev, stop, status), `youtube_search` and `youtube_play`. `list_tvs` and `list_speakers` take no arguments, and `cast_control` acts on the one cast queue wherever it plays; the others take an optional `tv`, the name of one of your TVs. Each one runs the matching `beam` command and checks its arguments first: only your own TVs and scenes, keys from the remote's list, volume 0 to 100, and a video file to cast that exists (or a web link).
@@ -416,6 +428,7 @@ beam key <key>...           press remote keys: up, down, left, right, enter, bac
 beam key --hold <duration> <key>
                             hold one key on a supported TV
 beam notify <message>       show a message on the TV (LG)
+                            -t <tv> notify --stdin reads one line (up to 160 printable characters)
 beam sonos <command>        Sonos control: volume [N], relative_volume N, mute [on|off],
                             playback; with soco-cli installed, any of its commands too
                             state, play, pause, stop and track also work without it, on the
