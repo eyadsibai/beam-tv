@@ -399,7 +399,9 @@ Item {
     if (!videosProcess.running) videosProcess.running = true
   }
 
-  function castCmd(args) { if (canControlTV) Quickshell.execDetached(["cast"].concat(args)) }
+  // The process inherited the TV named when the app first opened. A later
+  // accepted switch must retarget every cast command, including queue control.
+  function castCmd(args) { if (canControlTV) Quickshell.execDetached(beam(["cast"].concat(args))) }
   // `cast play|add` with files, folders or links. They go on its stdin, one a line, never in
   // its arguments: any program on this computer can read those, and a link may carry a token.
   function castInput(args, targets) {
@@ -413,8 +415,9 @@ Item {
       return
     }
     var job = stdinJob.createObject(root, {
-      // A new cast plays on the TV the app controls; add goes to the queue wherever it plays
-      command: args[0] === "play" && target ? beam(["cast"].concat(args, ["--stdin"])) : ["cast"].concat(args, ["--stdin"]),
+      // Pin both play and add when this job is accepted. The daemon
+      // can start a stopped queue on the selected TV.
+      command: beam(["cast"].concat(args, ["--stdin"])),
       input: targets.join("\n") + "\n"
     })
     if (job) { stdinJobs++; job.running = true }
