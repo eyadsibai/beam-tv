@@ -71,6 +71,11 @@ func (d *Driver) dial(ctx context.Context) (*castv2.Conn, error) {
 
 // session is a connection to the device, for one command.
 type session struct {
+	// What a Cast device can't do at all.
+	device.NoKeys
+	device.NoApps
+	device.NoInputs
+
 	host string
 	c    *castv2.Conn
 }
@@ -227,30 +232,6 @@ func (s *session) Media(ctx context.Context, action string) error {
 		return mediaFailed(s.c, st.TransportID, action, action, err)
 	}
 	return nil
-}
-
-// What a Cast device can't do at all.
-
-func (s *session) Key(ctx context.Context, key device.Key) error {
-	return device.Unsupported("press keys")
-}
-func (s *session) Apps(ctx context.Context) ([]device.App, error) {
-	return nil, device.Unsupported("list its apps")
-}
-func (s *session) Launch(ctx context.Context, app device.App, params device.Params) error {
-	return device.Unsupported("open apps")
-}
-func (s *session) Quit(ctx context.Context, app device.App) error {
-	return device.Unsupported("close apps")
-}
-func (s *session) Foreground(ctx context.Context) (device.App, error) {
-	return device.App{}, device.Unsupported("say which app is on screen")
-}
-func (s *session) Inputs(ctx context.Context) ([]device.Input, error) {
-	return nil, device.Unsupported("list its inputs")
-}
-func (s *session) SetInput(ctx context.Context, input device.Input) error {
-	return device.Unsupported("switch inputs")
 }
 
 // PlayYouTube plays a YouTube video (a link, or its id) in the device's YouTube app: it

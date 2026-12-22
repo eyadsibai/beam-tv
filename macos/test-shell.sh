@@ -4,5 +4,5 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 out=$(mktemp -d)
-swiftc -o "$out/shelltests" Sources/Beam/Shell.swift Sources/Beam/Pin.swift Sources/Beam/ActionError.swift Tests/ShellTests/main.swift
+swiftc -o "$out/shelltests" Sources/Beam/Shell.swift Sources/Beam/Pin.swift Sources/Beam/ActionError.swift Sources/Beam/SpeakerOutput.swift Tests/ShellTests/main.swift
 "$out/shelltests"

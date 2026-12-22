@@ -23,7 +23,7 @@ screencapture -x "$out/screen-panel.png"
 click_icon; sleep 1
 
 open beam://remote; sleep 4
-id=$(wid "TV remote"); [[ -n $id ]] && screencapture -x -l"$id" "$out/remote.png"
+id=$(wid "Beam remote"); [[ -n $id ]] && screencapture -x -l"$id" "$out/remote.png"
 open beam://cast; sleep 5
 id=$(wid "Cast"); [[ -n $id ]] && screencapture -x -l"$id" "$out/cast.png"
 screencapture -x "$out/screen.png"

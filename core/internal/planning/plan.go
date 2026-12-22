@@ -87,7 +87,7 @@ func (p Plan) Write(out io.Writer, asJSON bool) error {
 // SpeakerChoice resolves the dispatch's explicit speaker, config fallback and
 // linked speaker in their existing order. Both the ordinary dispatcher and
 // explain use this same function.
-func SpeakerChoice(want string, tv, settings *config.Dict) (*config.Dict, string, error) {
+func SpeakerWant(want string, settings *config.Dict) string {
 	if want == "" {
 		want = settings.Value("BEAM_SPEAKER")
 	}
@@ -100,6 +100,11 @@ func SpeakerChoice(want string, tv, settings *config.Dict) (*config.Dict, string
 	if want == "" {
 		want = os.Getenv("BEAM_SONOS")
 	}
+	return want
+}
+
+func SpeakerChoice(want string, tv, settings *config.Dict) (*config.Dict, string, error) {
+	want = SpeakerWant(want, settings)
 	sp, err := config.ResolveSpeaker(want, tv, settings, false)
 	if err != nil || sp == nil {
 		return sp, "", err
@@ -108,7 +113,7 @@ func SpeakerChoice(want string, tv, settings *config.Dict) (*config.Dict, string
 		return sp, "linked", nil
 	}
 	name := sp.Value("name")
-	if name == want {
+	if name == strings.TrimPrefix(want, "=") {
 		return sp, "exact", nil
 	}
 	// An address (possibly kind:address) can resolve a saved speaker.
@@ -145,7 +150,7 @@ func TVSelection(want string, tv, settings *config.Dict) string {
 		}
 		return "default"
 	}
-	if want == tv.Value("name") {
+	if strings.TrimPrefix(want, "=") == tv.Value("name") {
 		return "exact"
 	}
 	if config.TVKinds[strings.ToLower(want)] == tv.Value("kind") {

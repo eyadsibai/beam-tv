@@ -30,16 +30,23 @@ func (c *command) statusJSON(ctx context.Context, tv *config.Dict) int {
 		reachable   bool
 		screen, slp any
 	)
-	said := c.askSpeaker(ctx)
-	wg.Add(3)
-	go func() {
-		defer wg.Done()
-		_, reachable = c.tvStatus(ctx, &lines, io.Discard)
-	}()
-	go func() {
-		defer wg.Done()
-		screen = c.screenStatus()
-	}()
+	snames, sall := config.Speakers(c.settings)
+	speakerOnly := tv == nil && len(snames) > 0
+	said, canPlayPause := c.askSpeaker(ctx)
+	wg.Add(1)
+	screen = py.NewObject()
+	// LGTV_HOST can explicitly select an unconfigured TV. Keep honoring it.
+	if !speakerOnly || os.Getenv("LGTV_HOST") != "" {
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			_, reachable = c.tvStatus(ctx, &lines, io.Discard)
+		}()
+		go func() {
+			defer wg.Done()
+			screen = c.screenStatus()
+		}()
+	}
 	go func() {
 		defer wg.Done()
 		slp = c.sleeping(ctx)
@@ -91,7 +98,7 @@ func (c *command) statusJSON(ctx context.Context, tv *config.Dict) int {
 	}
 	speaker := py.NewObject().Set("id", speakerID).Set("kind", spk.Kind).Set("host", spk.Host).
 		Set("reachable", level100 != nil).Set("volume", level100).Set("muted", st.Volume.Muted).
-		Set("playback", noSpaces(st.Playback))
+		Set("playback", noSpaces(st.Playback)).Set("can_play_pause", canPlayPause)
 	tvs := []any{}
 	names, all := config.TVs(c.settings)
 	for _, n := range names {
@@ -108,14 +115,13 @@ func (c *command) statusJSON(ctx context.Context, tv *config.Dict) int {
 			Set("current", name == c.tv).Set("sleep_at", sleepOf(name, "sleep_at")).Set("sleep_in", sleepOf(name, "sleep_in")))
 	}
 	speakers := []any{}
-	snames, sall := config.Speakers(c.settings)
 	for _, n := range snames {
 		d := sall[n]
 		speakers = append(speakers, py.NewObject().Set("id", valueOrNull(d, "name")).Set("kind", valueOrNull(d, "kind")).
 			Set("host", valueOrNull(d, "host")).Set("current", d.Value("name") == speakerID))
 	}
 	out := py.NewObject().Set("tv", t).Set("speaker", speaker).Set("screen", screen).
-		Set("setup", py.NewObject().Set("configured", tv != nil)).
+		Set("setup", py.NewObject().Set("configured", tv != nil || len(snames) > 0)).
 		Set("tvs", tvs).Set("speakers", speakers).Set("scenes", scenes()).Set("sonos", speaker)
 	io.WriteString(c.stdout, jqDump(out))
 	return 0

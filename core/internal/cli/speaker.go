@@ -134,8 +134,8 @@ func (c *speakerCommand) vol(ctx context.Context, args []string) int {
 
 // askSpeaker asks the speaker for beam status, on the side: its answer comes on said, empty
 // when it has none (a failure is reported as a part missing, and only logged), or when no
-// speaker is picked or linked.
-func (b *command) askSpeaker(ctx context.Context) (said <-chan device.SpeakerStatus) {
+// speaker is picked or linked. The second result reports native play/pause support.
+func (b *command) askSpeaker(ctx context.Context) (<-chan device.SpeakerStatus, bool) {
 	ch := make(chan device.SpeakerStatus, 1)
 	cfg, ok := speakerOf(b.spk)
 	var c *speakerCommand
@@ -147,7 +147,7 @@ func (b *command) askSpeaker(ctx context.Context) (said <-chan device.SpeakerSta
 	}
 	if !ok || c.setup != nil {
 		ch <- device.SpeakerStatus{}
-		return ch
+		return ch, false
 	}
 	go func() {
 		st, err := c.sp.Status(ctx)
@@ -156,7 +156,16 @@ func (b *command) askSpeaker(ctx context.Context) (said <-chan device.SpeakerSta
 		}
 		ch <- st
 	}()
-	return ch
+	return ch, speakerCanPlayPause(cfg.Kind, c.sp)
+}
+
+// speakerCanPlayPause reports whether Beam has native transport commands for
+// this speaker. A playback status alone does not imply transport controls.
+func speakerCanPlayPause(kind string, sp device.Speaker) bool {
+	_, ok := sp.(interface {
+		TransportCommand(context.Context, string) (string, error)
+	})
+	return kind == "sonos" && ok
 }
 
 // speakerLine is the speaker's line in beam status. A Sonos's always has its two parts;
