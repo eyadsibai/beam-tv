@@ -672,7 +672,12 @@ func TestAnLGsClockStandingMidPlayRunsOn(t *testing.T) {
 			tv.say.state = "LG_TRANSITIONING"
 			for i := 1; i <= tc.stands; i++ {
 				k.after(time.Second)
-				step(fmt.Sprintf("%d s into LG_TRANSITIONING at 0:03", i), min(3+float64(i), 3+runOn.Seconds()))
+				want := min(3+float64(i), 3+runOn.Seconds())
+				step(fmt.Sprintf("%d s into LG_TRANSITIONING at 0:03", i), want)
+				// watchers are told it too, a look at a time, as polling clients count it
+				if st := k.Status(); number(st.State.Get("position")) != want {
+					t.Errorf("%d s into LG_TRANSITIONING: watchers told %v, want %g", i, st.State.Get("position"), want)
+				}
 			}
 			tv.say.state, tv.at = "PLAYING", tc.then
 			k.after(time.Second)
