@@ -14,27 +14,43 @@ import (
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/shared/apps"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/runtime"
 )
 
 type Record struct {
-	ID         string    `json:"id"`
-	Rule       Rule      `json:"rule"`
-	Plan       Plan      `json:"plan"`
-	Created    time.Time `json:"created"`
-	Enabled    bool      `json:"enabled"`
-	LastClaim  string    `json:"last_claim,omitempty"`
-	LastResult string    `json:"last_result,omitempty"`
+	ID             string          `json:"id"`
+	Rule           Rule            `json:"rule"`
+	Plan           Plan            `json:"plan"`
+	Created        time.Time       `json:"created"`
+	Enabled        bool            `json:"enabled"`
+	LastClaim      string          `json:"last_claim,omitempty"`
+	LastResult     string          `json:"last_result,omitempty"`
+	invalid        json.RawMessage // uninterpreted record retained until the user removes it
+	invalidChanged bool            // disarm and mark for review on the next state write
 }
 
-type Store struct{ Dir string }
+type Store struct {
+	Dir  string
+	warn func(id, result string)
+}
 
-func UserStore() Store { return Store{Dir: filepath.Join(config.StateDir(), "schedule")} }
+func UserStore() Store {
+	return Store{Dir: filepath.Join(config.StateDir(), "schedule"), warn: func(id, result string) {
+		beamlog.LogSafe("schedule", "WARN", "schedule "+id+" "+result, "")
+	}}
+}
+
+func (s Store) warnResult(id, result string) {
+	if s.warn != nil && (result == "failed" || result == "needs review") {
+		s.warn(id, result)
+	}
+}
 
 type fileState struct {
-	Version int      `json:"version"`
-	Records []Record `json:"records"`
+	Version int               `json:"version"`
+	Records []json.RawMessage `json:"records"`
 }
 
 var idPattern = regexp.MustCompile(`^[a-f0-9]{24}$`)
@@ -55,7 +71,8 @@ func (p Plan) valid() bool {
 		}
 	}
 	for _, a := range p.Actions {
-		if (a.Target.Type != "tv" && a.Target.Type != "speaker") || !config.IsName(a.Target.Name) || !revisionPattern.MatchString(a.Target.Revision) {
+		if (a.Target.Type != "tv" && a.Target.Type != "speaker") || !config.IsName(a.Target.Name) || !revisionPattern.MatchString(a.Target.Revision) ||
+			a.Target.MACRevision != "" && !revisionPattern.MatchString(a.Target.MACRevision) {
 			return false
 		}
 		switch a.Command {
@@ -101,30 +118,79 @@ func (s Store) read() ([]Record, error) {
 		return nil, errors.New("Beam's schedule file is invalid")
 	}
 	seen := map[string]bool{}
-	for _, r := range saved.Records {
-		_, err := ParseRule(r.Rule.Days, r.Rule.Clock, r.Rule.Zone)
-		if !idPattern.MatchString(r.ID) || seen[r.ID] || err != nil || !r.Plan.valid() || r.Created.IsZero() {
+	rows := make([]Record, 0, len(saved.Records))
+	for _, raw := range saved.Records {
+		// A valid unique ID is required even for an unsupported record: it
+		// is the only safe handle with which the user can remove it.
+		var id struct {
+			ID string `json:"id"`
+		}
+		if json.Unmarshal(raw, &id) != nil || !idPattern.MatchString(id.ID) || seen[id.ID] {
 			return nil, errors.New("Beam's schedule file is invalid")
 		}
-		if r.LastClaim != "" {
-			if _, err := time.Parse("2006-01-02", r.LastClaim); err != nil {
+		seen[id.ID] = true
+		var r Record
+		decodeErr := json.Unmarshal(raw, &r)
+		if decodeErr != nil || !r.valid() {
+			// Do not expose or execute rejected actions. Preserve their raw
+			// records on unrelated writes, so they can still be inspected or
+			// removed by ID; a bad record never blocks a valid neighbour.
+			var fields map[string]json.RawMessage
+			if err := json.Unmarshal(raw, &fields); err != nil {
 				return nil, errors.New("Beam's schedule file is invalid")
 			}
+			dirty := string(fields["enabled"]) != "false" || string(fields["last_result"]) != `"needs review"`
+			fields["enabled"] = json.RawMessage("false")
+			fields["last_result"] = json.RawMessage(`"needs review"`)
+			disarmed, err := json.Marshal(fields)
+			if err != nil {
+				return nil, err
+			}
+			safe := Record{ID: id.ID, LastResult: "needs review", invalid: disarmed, invalidChanged: dirty}
+			if _, err := ParseRule(r.Rule.Days, r.Rule.Clock, r.Rule.Zone); err == nil {
+				safe.Rule = r.Rule
+			}
+			r = safe
 		}
-		switch r.LastResult {
-		case "", "claimed", "succeeded", "failed", "needs review":
-		default:
-			return nil, errors.New("Beam's schedule file is invalid")
-		}
-		seen[r.ID] = true
+		rows = append(rows, r)
 	}
-	return saved.Records, nil
+	return rows, nil
+}
+
+func (r Record) valid() bool {
+	_, err := ParseRule(r.Rule.Days, r.Rule.Clock, r.Rule.Zone)
+	if err != nil || !r.Plan.valid() || r.Created.IsZero() {
+		return false
+	}
+	if r.LastClaim != "" {
+		if _, err := time.Parse("2006-01-02", r.LastClaim); err != nil {
+			return false
+		}
+	}
+	switch r.LastResult {
+	case "", "claimed", "succeeded", "failed", "needs review":
+		return true
+	default:
+		return false
+	}
 }
 
 // write publishes a synced record before the caller can send an action. Both
 // data and the directory entry are synced so a power loss cannot rewind a claim.
 func (s Store) write(records []Record) error {
-	data, err := json.Marshal(fileState{Version: 1, Records: records})
+	saved := fileState{Version: 1, Records: make([]json.RawMessage, 0, len(records))}
+	for _, r := range records {
+		if r.invalid != nil {
+			saved.Records = append(saved.Records, r.invalid)
+			continue
+		}
+		data, err := json.Marshal(r)
+		if err != nil {
+			return err
+		}
+		saved.Records = append(saved.Records, data)
+	}
+	data, err := json.Marshal(saved)
 	if err != nil {
 		return err
 	}
@@ -291,7 +357,11 @@ func (s Store) RunDue(ctx context.Context, now func() time.Time, run func(contex
 			if result == "needs review" {
 				rows[idx].Enabled = false
 			}
-			return s.write(rows)
+			if err := s.write(rows); err != nil {
+				return err
+			}
+			s.warnResult(claimed.ID, result)
+			return nil
 		}); err != nil {
 			return fmt.Errorf("recording schedule result: %w", err)
 		}
@@ -303,17 +373,48 @@ func (s Store) RunDue(ctx context.Context, now func() time.Time, run func(contex
 // it is due. Verification is local and has no device effects.
 func (s Store) Review(ctx context.Context, verify func(Plan) error) error {
 	return s.locked(ctx, func(rows []Record) error {
-		changed := false
+		var stopped []string
 		for i := range rows {
+			if rows[i].invalidChanged {
+				stopped = append(stopped, rows[i].ID)
+				continue
+			}
 			if rows[i].Enabled && errors.Is(verify(rows[i].Plan), ErrChanged) {
 				rows[i].Enabled = false
 				rows[i].LastResult = "needs review"
-				changed = true
+				stopped = append(stopped, rows[i].ID)
 			}
 		}
-		if changed {
-			return s.write(rows)
+		if len(stopped) == 0 {
+			return nil
+		}
+		if err := s.write(rows); err != nil {
+			return err
+		}
+		for _, id := range stopped {
+			s.warnResult(id, "needs review")
 		}
 		return nil
+	})
+}
+
+// DisableAll is the uninstall boundary. All saved schedules are disarmed
+// before the timer and its launcher are removed, including valid schedules
+// whose next occurrence is far away. A later add cannot reactivate them.
+func (s Store) DisableAll(ctx context.Context, stop func() error) error {
+	if _, err := os.Lstat(s.Dir); errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	return s.locked(ctx, func(rows []Record) error {
+		if err := stop(); err != nil {
+			return err
+		}
+		if !active(rows) && !slices.ContainsFunc(rows, func(r Record) bool { return r.invalidChanged }) {
+			return nil
+		}
+		for i := range rows {
+			rows[i].Enabled = false
+		}
+		return s.write(rows)
 	})
 }

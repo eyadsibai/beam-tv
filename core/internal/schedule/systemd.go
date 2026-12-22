@@ -130,6 +130,16 @@ func (s Systemd) Install(ctx context.Context) error {
 	return callSystemctl(ctx, "enable", "--now", timerPath)
 }
 func (s Systemd) Stop(ctx context.Context) error {
+	return s.StopUsing(ctx, func(ctx context.Context, args ...string) ([]byte, error) {
+		cmd := exec.CommandContext(ctx, "systemctl", args...)
+		cmd.WaitDelay = time.Second
+		return cmd.Output()
+	})
+}
+
+// StopUsing allows the installer to use the same ownership check with its
+// explicit process environment, including a fixture runner in tests.
+func (s Systemd) StopUsing(ctx context.Context, run func(context.Context, ...string) ([]byte, error)) error {
 	if goruntime.GOOS != "linux" {
 		return nil
 	}
@@ -144,9 +154,7 @@ func (s Systemd) Stop(ctx context.Context) error {
 	// not be stopped by a remove/disable in this store.
 	check, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(check, "systemctl", "--user", "show", "--property=FragmentPath", "--value", "beam-schedule.timer")
-	cmd.WaitDelay = time.Second
-	out, err := cmd.Output()
+	out, err := run(check, "--user", "show", "--property=FragmentPath", "--value", "beam-schedule.timer")
 	if err != nil {
 		return errors.New("couldn't check the systemd user timer")
 	}
@@ -162,5 +170,10 @@ func (s Systemd) Stop(ctx context.Context) error {
 	if err != nil || actual != ours {
 		return errors.New("won't stop a systemd timer belonging to another store")
 	}
-	return callSystemctl(ctx, "disable", "--now", "beam-schedule.timer")
+	stop, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	if _, err := run(stop, "--user", "disable", "--now", "beam-schedule.timer"); err != nil {
+		return errors.New("couldn't update the systemd user timer; recurring schedules require a running systemd user manager")
+	}
+	return nil
 }

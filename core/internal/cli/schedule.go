@@ -107,7 +107,11 @@ func (b *beam) scheduleCommand(ctx context.Context, args []string) int {
 		}); err != nil {
 			return b.die("couldn't check scheduled settings")
 		}
-		if err := store.RunDue(ctx, time.Now, runSchedulePlan); err != nil {
+		now := b.scheduleClock
+		if now == nil {
+			now = time.Now
+		}
+		if err := store.RunDue(ctx, now, runSchedulePlan); err != nil {
 			return b.die("couldn't run Beam schedules")
 		}
 		if err := store.StopIfIdle(ctx, func() error { return timer.Stop(ctx) }); err != nil {
@@ -252,24 +256,29 @@ func scheduleDevice(s *config.Dict, sel schedule.Selection) *config.Dict {
 	}
 	return nil
 }
-func revisionOf(d *config.Dict, typ string) string {
-	fields := map[string]string{}
-	for _, k := range d.Keys() {
-		fields[k] = d.Value(k)
+func targetOf(d *config.Dict, sel schedule.Selection) schedule.Target {
+	identity := sleeptimer.TVOf(d)
+	// The digest includes the receiver kind. For speakers that share one
+	// address, the configured endpoint and room/zone distinguish receivers.
+	digest := func(parts ...string) string {
+		data, _ := json.Marshal(parts)
+		hash := sha256.Sum256(data)
+		return hex.EncodeToString(hash[:])
 	}
-	// Include the sleep timer's identity, plus every saved effective field.
-	// A changed address, MAC, adapter, speaker link or port needs review.
-	var identity any
-	if typ == "tv" {
-		identity = sleeptimer.TVOf(d)
+	target := schedule.Target{Type: sel.Type, Name: sel.Name}
+	if sel.Type == "speaker" {
+		target.Revision = digest(identity.Kind, identity.Host, d.Value("port"), d.Value("pid"), d.Value("zone"))
+	} else {
+		target.Revision = digest(identity.Kind, identity.Host)
+		if identity.Kind != "cec" && identity.MAC != "" {
+			target.MACRevision = digest(identity.Kind, identity.MAC)
+		}
 	}
-	data, _ := json.Marshal(struct {
-		Type     string
-		Fields   map[string]string
-		Identity any
-	}{typ, fields, identity})
-	hash := sha256.Sum256(data)
-	return hex.EncodeToString(hash[:])
+	return target
+}
+
+func sameScheduleAction(was, now schedule.Action) bool {
+	return was.Target.Same(now.Target) && was.Command == now.Command && was.Level == now.Level && was.App == now.App
 }
 
 func bindScheduleAction(s *config.Dict, sel schedule.Selection, words []string) (schedule.Action, error) {
@@ -290,7 +299,7 @@ func bindScheduleAction(s *config.Dict, sel schedule.Selection, words []string) 
 	if len(words) == 0 {
 		return schedule.Action{}, errors.New("a schedule needs an action")
 	}
-	a := schedule.Action{Target: schedule.Target{Type: sel.Type, Name: sel.Name, Revision: revisionOf(d, sel.Type)}, Command: words[0]}
+	a := schedule.Action{Target: targetOf(d, sel), Command: words[0]}
 	arg := words[1:]
 	invalid := errors.New("unsupported scheduled action; see beam help schedule")
 	switch a.Command {
@@ -459,7 +468,7 @@ func actionWords(a schedule.Action) []string {
 func validateSchedule(s *config.Dict, plan schedule.Plan) error {
 	if plan.Scene != "" {
 		fresh, err := compileSchedule(s, plan.Root, []string{"scene", plan.Scene})
-		if err != nil || !maps.Equal(plan.Revisions, fresh.Revisions) || !slices.Equal(plan.Actions, fresh.Actions) {
+		if err != nil || !maps.Equal(plan.Revisions, fresh.Revisions) || !slices.EqualFunc(plan.Actions, fresh.Actions, sameScheduleAction) {
 			return schedule.ErrChanged
 		}
 		return nil
@@ -469,7 +478,7 @@ func validateSchedule(s *config.Dict, plan schedule.Plan) error {
 	}
 	a := plan.Actions[0]
 	fresh, err := bindScheduleAction(s, schedule.Selection{Type: a.Target.Type, Name: a.Target.Name}, actionWords(a))
-	if err != nil || fresh != a {
+	if err != nil || !sameScheduleAction(a, fresh) {
 		return schedule.ErrChanged
 	}
 	return nil
@@ -516,6 +525,12 @@ func onlyScheduledEnv(d *config.Dict, typ string) (func(), error) {
 }
 
 func runSchedulePlan(ctx context.Context, plan schedule.Plan) error {
+	return runSchedulePlanWithClock(ctx, plan, time.Now)
+}
+
+func runSchedulePlanWithClock(ctx context.Context, plan schedule.Plan, now func() time.Time) error {
+	// Drop the monotonic component: the wall clock includes time asleep.
+	deadline := now().Round(0).Add(2 * time.Minute)
 	s, err := config.Settings()
 	if err != nil {
 		return errors.New("couldn't read scheduled settings")
@@ -528,6 +543,9 @@ func runSchedulePlan(ctx context.Context, plan schedule.Plan) error {
 	for _, a := range plan.Actions {
 		if err := ctx.Err(); err != nil {
 			return err
+		}
+		if !now().Round(0).Before(deadline) {
+			return errors.New("scheduled scene exceeded its wall-clock limit")
 		}
 		d := scheduleDevice(s, schedule.Selection{Type: a.Target.Type, Name: a.Target.Name})
 		if err := runScheduleAction(ctx, d, a); err != nil {

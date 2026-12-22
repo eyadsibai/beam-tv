@@ -3,13 +3,17 @@
 package installer
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
+
+	"github.com/eyadsibai/beam-tv/core/internal/schedule"
 )
 
 // Command is one external operation the checkout installer needs.
@@ -30,6 +34,7 @@ type Commands interface {
 // supplies the streams and process adapter (tests use no external commands).
 type Environment struct {
 	Source, Home, OmarchyPath string
+	StateHome                 string // XDG_STATE_HOME from the supplied environment
 	Out, Err                  io.Writer
 	Commands                  Commands
 	// BuiltExecutable is the verified executable of a current-source
@@ -171,6 +176,9 @@ func (s *session) run(ctx context.Context) (int, error) {
 		return 1, err
 	}
 	if s.mode == uninstall {
+		if err := s.stopSchedules(ctx); err != nil {
+			return 1, err
+		}
 		if err := s.prune(files, true); err != nil {
 			return 1, err
 		}
@@ -405,6 +413,36 @@ func (s *session) isOmarchy() bool {
 		}
 	}
 	return false
+}
+
+// stopSchedules disarms the saved schedules before deleting their launcher.
+// The systemd ownership check uses the installer's explicit command runner;
+// neither an ambient config nor another user's timer is selected.
+func (s *session) stopSchedules(ctx context.Context) error {
+	if runtime.GOOS != "linux" {
+		return nil
+	}
+	base := s.StateHome
+	if base == "" {
+		base = s.home(".local/state")
+	}
+	base, err := filepath.Abs(base)
+	if err != nil {
+		return err
+	}
+	store := schedule.Store{Dir: filepath.Join(base, "beam", "schedule")}
+	timer := schedule.Systemd{Dir: store.Dir}
+	return store.DisableAll(ctx, func() error {
+		return timer.StopUsing(ctx, func(ctx context.Context, args ...string) ([]byte, error) {
+			path, err := s.Commands.LookPath("systemctl")
+			if err != nil {
+				return nil, err
+			}
+			var out bytes.Buffer
+			err = s.exec(ctx, path, "", args, &out, io.Discard)
+			return out.Bytes(), err
+		})
+	})
 }
 
 func (s *session) menu(ctx context.Context, verb string) {

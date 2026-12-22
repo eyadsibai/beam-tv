@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -14,6 +15,7 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/device"
 	driverlg "github.com/eyadsibai/beam-tv/core/internal/drivers/lg"
 	"github.com/eyadsibai/beam-tv/core/internal/schedule"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 	simlg "github.com/eyadsibai/beam-tv/core/internal/sim/lg"
 	simsonos "github.com/eyadsibai/beam-tv/core/internal/sim/sonos"
@@ -74,6 +76,84 @@ func TestSchedulePinsExactTargetAndNestedScene(t *testing.T) {
 	s, _ = config.Settings()
 	if err := validateSchedule(s, plan); !errors.Is(err, schedule.ErrChanged) {
 		t.Fatalf("forgotten speaker: %v", err)
+	}
+}
+
+func TestScheduleRetainsDeviceIdentityAcrossLearnedChanges(t *testing.T) {
+	const original = `[tv.living]
+kind='lg'
+host='127.0.0.80'
+mac='aa:bb:cc:dd:ee:ff'
+[speaker.sound]
+kind='sonos'
+host='127.0.0.82'
+[tv.cec]
+kind='cec'
+host='/dev/cec0'
+addr=0
+[tv.android]
+kind='androidtv'
+host='127.0.0.83'
+adb=true
+adbport=5555
+`
+	home := sandbox(t, original)
+	settings, err := config.Settings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, command, from, to string
+		changed                 bool
+	}{
+		{"same LG at new address", "-t =living mute", "127.0.0.80", "127.0.0.81", false},
+		{"same MAC written differently", "-t =living mute", "aa:bb:cc:dd:ee:ff", "AA-BB-CC-DD-EE-FF", false},
+		{"replacement at same host", "-t =living mute", "aa:bb:cc:dd:ee:ff", "aa:bb:cc:dd:ee:01", true},
+		{"other kind", "-t =living mute", "kind='lg'", "kind='samsung'", true},
+		{"learned ancillary port", "-t =android mute", "adbport=5555", "adbport=5566", false},
+		{"unknown MAC uses address", "-t =android mute", "127.0.0.83", "127.0.0.84", true},
+		{"known MAC becomes absent at same address", "-t =living mute", "mac='aa:bb:cc:dd:ee:ff'", "", false},
+		{"speaker address changed", "-s =sound mute", "127.0.0.82", "127.0.0.85", true},
+		{"CEC adapter changed", "-t =cec off", "/dev/cec0", "/dev/cec1", true},
+		{"CEC logical target changed", "-t =cec off", "addr=0", "addr=1", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			plan, err := compileSchedule(settings, schedule.Selection{}, strings.Fields(tc.command))
+			if err != nil {
+				t.Fatal(err)
+			}
+			rewrite(t, home, strings.Replace(original, tc.from, tc.to, 1))
+			fresh, err := config.Settings()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := validateSchedule(fresh, plan); (err != nil) != tc.changed {
+				t.Fatalf("validate = %v, changed = %t", err, tc.changed)
+			}
+		})
+	}
+	path := filepath.Join(home, "config", "beam", "scenes", "quiet")
+	if err := os.WriteFile(path, []byte("-t =living mute\n-s =sound vol 20\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	plan, err := compileSchedule(settings, schedule.Selection{}, strings.Fields("scene quiet"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rewrite(t, home, strings.Replace(original, "127.0.0.80", "127.0.0.81", 1))
+	fresh, err := config.Settings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := validateSchedule(fresh, plan); err != nil {
+		t.Fatal("scene's learned address change:", err)
+	}
+	encoded, err := json.Marshal(plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(encoded), "127.0.0.") || strings.Contains(string(encoded), "aa:bb:cc") {
+		t.Fatal("stored schedule exposed receiver identity")
 	}
 }
 
@@ -290,5 +370,112 @@ func TestScheduleJSONIncludesZeroVolume(t *testing.T) {
 	}
 	if code, out, errs := run("schedule", "list", "--json"); code != 0 || !strings.Contains(out, `"level":0`) {
 		t.Fatalf("zero level missing: %d %s %s", code, out, errs)
+	}
+}
+
+func TestScheduleWorkerReviewsRunsAndStopsIdleTimer(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("Linux worker")
+	}
+	home, run := sleepHome(t, scheduleConfig)
+	bin := os.Getenv("PATH")
+	logPath := filepath.Join(home, "systemctl.log")
+	if err := os.WriteFile(filepath.Join(bin, "systemctl"), []byte("#!/bin/sh\nif [ \"$2\" = show ]; then printf '%s\\n' \"$XDG_STATE_HOME/beam/schedule/beam-schedule.timer\"; else printf '%s\\n' \"$@\" >> \"$HOME/systemctl.log\"; fi\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	sound, err := simsonos.Start(simsonos.Options{Host: "127.0.0.82"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { sound.Close() })
+	// Install the fake owned timer through the public command.
+	if code, _, stderr := run("schedule", "add", "daily", "22:00", "--zone", "UTC", "-t", "=living", "mute"); code != 0 {
+		t.Fatal(stderr)
+	}
+	store := schedule.UserStore()
+	rows, err := store.List(t.Context())
+	if err != nil || len(rows) != 1 {
+		t.Fatal(rows, err)
+	}
+	changedID := rows[0].ID
+	settings, err := config.Settings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := compileSchedule(settings, schedule.Selection{}, strings.Fields("-s =sound vol 19"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := time.Date(2030, 1, 2, 23, 0, 0, 0, time.UTC)
+	rule, _ := schedule.ParseRule("daily", "23:00", "UTC")
+	good, err := store.Add(t.Context(), rule, plan, at.Add(-time.Hour), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rewrite(t, home, strings.Replace(scheduleConfig, "127.0.0.80", "127.0.0.83", 1))
+	worker := func() {
+		var out, errs bytes.Buffer
+		b := &beam{executable: filepath.Join(bin, "beam"), stdout: &out, stderr: &errs, scheduleClock: func() time.Time { return at }}
+		if code := b.run(t.Context(), []string{"schedule", "--worker"}); code != 0 {
+			t.Fatalf("worker %d: %s", code, errs.String())
+		}
+	}
+	worker()
+	rows, err = store.List(t.Context())
+	if err != nil || len(rows) != 2 {
+		t.Fatal(rows, err)
+	}
+	if rows[0].ID != changedID || rows[0].Enabled || rows[0].LastResult != "needs review" || rows[1].ID != good.ID || rows[1].LastResult != "succeeded" || sound.State().Volume != 19 {
+		t.Fatalf("worker skipped review or run: %+v", rows)
+	}
+	log, dataErr := os.ReadFile(beamlog.Path())
+	if dataErr != nil || !strings.Contains(string(log), changedID+" needs review") || strings.Contains(string(log), "127.0.0.") {
+		t.Fatalf("missing or unsafe review warning: %v", dataErr)
+	}
+	if err := store.Change(t.Context(), good.ID, true, nil); err != nil {
+		t.Fatal(err)
+	}
+	worker()
+	calls, err := os.ReadFile(logPath)
+	if err != nil || !strings.Contains(string(calls), "disable\n--now\nbeam-schedule.timer") {
+		t.Fatal("worker didn't stop the idle timer")
+	}
+	// The same review must be logged only once, even on a subsequent tick.
+	log, err = os.ReadFile(beamlog.Path())
+	if err != nil || strings.Count(string(log), changedID+" needs review") != 1 {
+		t.Fatal("review warning repeated")
+	}
+}
+
+func TestSchedulePlanWillNotRunAnotherActionAfterWallClockJump(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("simulator fixture")
+	}
+	home := sandbox(t, scheduleConfig)
+	sound, err := simsonos.Start(simsonos.Options{Host: "127.0.0.82"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { sound.Close() })
+	if err := os.WriteFile(filepath.Join(home, "config", "beam", "scenes", "quiet"), []byte("-s =sound vol 19\n-s =sound mute\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := config.Settings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := compileSchedule(s, schedule.Selection{}, strings.Fields("scene quiet"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := time.Date(2030, 1, 2, 23, 0, 0, 0, time.UTC)
+	now := func() time.Time {
+		if sound.State().Volume == 19 {
+			return at.Add(time.Hour)
+		}
+		return at
+	}
+	if err := runSchedulePlanWithClock(t.Context(), plan, now); err == nil || sound.State().Volume != 19 || sound.State().Muted {
+		t.Fatal("scene continued after its wall-clock deadline")
 	}
 }

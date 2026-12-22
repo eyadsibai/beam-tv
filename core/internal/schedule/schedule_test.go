@@ -2,12 +2,16 @@ package schedule
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
 )
 
 func TestMain(m *testing.M) { os.Setenv("BEAM_NO_DISCOVERY", "1"); os.Exit(m.Run()) }
@@ -198,29 +202,137 @@ func TestClaimSurvivesInterruptedWorker(t *testing.T) {
 	}
 }
 
-func TestCorruptStateCannotExposeUnreviewedArguments(t *testing.T) {
-	ctx := context.Background()
+func TestCorruptRecordDoesNotStopOtherSchedulesOrExposeArguments(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		corrupt func(*Record)
+	}{
+		{"unrecognised app", func(r *Record) { r.Plan.Actions[0].Command = "app"; r.Plan.Actions[0].App = "unreviewed argument" }},
+		{"unrecognised result", func(r *Record) { r.LastResult = "unreviewed result" }},
+		{"invalid MAC digest", func(r *Record) { r.Plan.Actions[0].Target.MACRevision = "invalid digest" }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := t.Context()
+			s := Store{Dir: t.TempDir()}
+			r, _ := ParseRule("daily", "23:00", "UTC")
+			created := instant("2026-03-01T22:00:00Z")
+			bad, err := s.Add(ctx, r, examplePlan(), created, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			good, err := s.Add(ctx, r, examplePlan(), created, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			tc.corrupt(&bad)
+			if err := s.write([]Record{bad, good}); err != nil {
+				t.Fatal(err)
+			}
+			rows, err := s.List(ctx)
+			if err != nil || len(rows) != 2 {
+				t.Fatalf("list: %v %v", rows, err)
+			}
+			if rows[0].Enabled || rows[0].LastResult != "needs review" || len(rows[0].Plan.Actions) != 0 {
+				t.Fatal("invalid plan was exposed or active")
+			}
+			calls := 0
+			if err := s.RunDue(ctx, func() time.Time { return instant("2026-03-01T23:00:00Z") }, func(_ context.Context, p Plan) error {
+				calls++
+				if p.Actions[0].Command != "off" {
+					t.Error("invalid action was run")
+				}
+				return nil
+			}); err != nil || calls != 1 {
+				t.Fatalf("valid plan blocked: %v (%d calls)", err, calls)
+			}
+			if err := s.Change(ctx, bad.ID, true, nil); err != nil {
+				t.Fatal(err)
+			}
+			rows, err = s.List(ctx)
+			if err != nil || len(rows) != 1 || rows[0].ID != good.ID || rows[0].LastResult != "succeeded" {
+				t.Fatalf("rows: %+v %v", rows, err)
+			}
+		})
+	}
+}
+
+// A record with an unrecognised or malformed action must stay disarmed
+// even if a later build can read it again. Preserve the raw action for review.
+func TestReviewPersistsDisarmedInvalidRecord(t *testing.T) {
+	ctx := t.Context()
 	s := Store{Dir: t.TempDir()}
 	r, _ := ParseRule("daily", "23:00", "UTC")
-	rec, err := s.Add(ctx, r, examplePlan(), instant("2026-03-01T22:00:00Z"), nil)
+	bad, err := s.Add(ctx, r, examplePlan(), instant("2026-03-01T22:00:00Z"), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	rec.Plan.Actions[0].Command = "app"
-	rec.Plan.Actions[0].App = "unreviewed argument"
-	if err := s.write([]Record{rec}); err != nil {
+	data, err := json.Marshal(bad)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.List(ctx); err == nil {
-		t.Fatal("corrupt argument was accepted")
-	}
-	rec.Plan = examplePlan()
-	rec.LastResult = "unreviewed result"
-	if err := s.write([]Record{rec}); err != nil {
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(data, &raw); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.List(ctx); err == nil {
-		t.Fatal("corrupt result was accepted")
+	raw["plan"] = json.RawMessage(`"malformed but removable"`)
+	data, err = json.Marshal(map[string]any{"version": 1, "records": []any{raw}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(s.Dir, "schedules.json")
+	if err := os.WriteFile(path, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Review(ctx, func(Plan) error { t.Error("invalid plan was reviewed as executable"); return nil }); err != nil {
+		t.Fatal(err)
+	}
+	data, err = os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var saved struct {
+		Records []struct {
+			Enabled    bool
+			LastResult string `json:"last_result"`
+			Plan       json.RawMessage
+		}
+	}
+	if err := json.Unmarshal(data, &saved); err != nil || len(saved.Records) != 1 {
+		t.Fatal(err)
+	}
+	got := saved.Records[0]
+	if got.Enabled || got.LastResult != "needs review" || string(got.Plan) != `"malformed but removable"` {
+		t.Fatal("unreadable plan was not durably disarmed and preserved")
+	}
+	if err := s.Change(ctx, bad.ID, true, nil); err != nil {
+		t.Fatal(err)
+	}
+	if rows, err := s.List(ctx); err != nil || len(rows) != 0 {
+		t.Fatal(rows, err)
+	}
+}
+
+func TestFailedOccurrenceLogsOnlyIDAndResult(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_STATE_HOME", filepath.Join(home, "state"))
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, "config"))
+	t.Setenv("BEAM_NO_DISCOVERY", "1")
+	s := UserStore()
+	r, _ := ParseRule("daily", "23:00", "UTC")
+	at := instant("2026-03-01T23:00:00Z")
+	row, err := s.Add(t.Context(), r, examplePlan(), at.Add(-time.Hour), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := s.RunDue(t.Context(), func() time.Time { return at }, func(context.Context, Plan) error { return errors.New("untrusted reply with private fixture text") }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	log, err := os.ReadFile(beamlog.Path())
+	if err != nil || strings.Count(string(log), row.ID+" failed") != 1 || strings.Contains(string(log), "private fixture text") || !strings.Contains(string(log), " WARN ") {
+		t.Fatalf("failed run warning missing or unsafe: %v", err)
 	}
 }
 

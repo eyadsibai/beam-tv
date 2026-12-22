@@ -132,14 +132,27 @@ func (r Rule) Due(now, created time.Time, claimed string) string {
 	return ""
 }
 
-// Target is the type, exact saved name and revision of the receiver's settings.
-// Only the digest is stored; addresses, pairing material and other fields are
-// never copied into the schedule file.
+// Target retains only digests of the receiver's kind/address and, if known,
+// kind/MAC. The name and type must agree. A known MAC can establish the same
+// TV at a new address; if either MAC is unknown, compare its address instead.
+// Neither the address nor the MAC is copied into the schedule file.
 type Target struct {
-	Type     string `json:"type"`
-	Name     string `json:"name"`
-	Revision string `json:"revision"`
+	Type        string `json:"type"`
+	Name        string `json:"name"`
+	Revision    string `json:"revision"`
+	MACRevision string `json:"mac_revision,omitempty"`
 }
+
+func (was Target) Same(now Target) bool {
+	if was.Type != now.Type || was.Name != now.Name {
+		return false
+	}
+	if was.MACRevision != "" && now.MACRevision != "" {
+		return was.MACRevision == now.MACRevision
+	}
+	return was.Revision == now.Revision
+}
+
 type Action struct {
 	Target  Target `json:"target"`
 	Command string `json:"command"`
