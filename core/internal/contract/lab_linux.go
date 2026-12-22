@@ -17,7 +17,6 @@ import (
 	"syscall"
 	"testing"
 	"time"
-	"unsafe"
 )
 
 // The lab is this test binary again, as labName, in new user, network and mount namespaces
@@ -94,13 +93,8 @@ func startLab(t testing.TB, layout, ip string, ready time.Duration) *Network {
 		defer parent.Close()
 		n.cmd.ExtraFiles = []*os.File{parent}
 	}
-	n.cmd.SysProcAttr = &syscall.SysProcAttr{
-		Cloneflags:  syscall.CLONE_NEWUSER | syscall.CLONE_NEWNET | syscall.CLONE_NEWNS,
-		UidMappings: []syscall.SysProcIDMap{{ContainerID: os.Getuid(), HostID: os.Getuid(), Size: 1}},
-		GidMappings: []syscall.SysProcIDMap{{ContainerID: os.Getgid(), HostID: os.Getgid(), Size: 1}},
-		AmbientCaps: []uintptr{sysAdmin, netAdmin},
-		Setpgid:     true,
-	}
+	n.cmd.SysProcAttr = namespacedAttr()
+	n.cmd.SysProcAttr.Setpgid = true
 	n.cmd.Stderr = &n.said
 	in, err := n.cmd.StdinPipe()
 	if err != nil {
@@ -239,19 +233,8 @@ func labSetUp(layout, ip string) error {
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("ip: %v: %s", err, out)
 	}
-	for _, path := range append(covered(), "/etc/ufw") { // and the firewall's rules, for beam firewall
-		info, err := os.Stat(path)
-		if errors.Is(err, os.ErrNotExist) {
-			continue
-		}
-		if err == nil && info.IsDir() {
-			err = syscall.Mount("none", path, "tmpfs", 0, "")
-		} else if err == nil {
-			err = syscall.Mount("/dev/null", path, "", syscall.MS_BIND, "")
-		}
-		if err != nil {
-			return fmt.Errorf("covering %s: %w", path, err)
-		}
+	if err := cover(append(covered(), "/etc/ufw")); err != nil { // and the firewall's rules, for beam firewall
+		return err
 	}
 	if layout == "loopback" {
 		links, routes, err := labRead(ip)
@@ -267,19 +250,9 @@ func labSetUp(layout, ip string) error {
 			return fmt.Errorf("allowing low ports in the loopback lab: %w", err)
 		}
 	}
-	// What runs here is an ordinary user's, as beam is, and can't become more (a real sudo,
-	// run by mistake, gets nothing)
-	if _, _, e := syscall.RawSyscall6(syscall.SYS_PRCTL, noNewPrivs, 1, 0, 0, 0, 0); e != 0 {
-		return fmt.Errorf("no_new_privs: %w", e)
-	}
-	if _, _, e := syscall.RawSyscall6(syscall.SYS_PRCTL, prAmbient, clearAll, 0, 0, 0, 0); e != 0 {
-		return fmt.Errorf("prctl: %w", e)
-	}
-	// None kept to be inherited either: an executable with file capabilities could take them
-	header := struct{ version, pid uint32 }{capabilityV3, 0}
-	var none [2]struct{ effective, permitted, inheritable uint32 }
-	if _, _, e := syscall.RawSyscall(syscall.SYS_CAPSET, uintptr(unsafe.Pointer(&header)), uintptr(unsafe.Pointer(&none[0])), 0); e != 0 {
-		return fmt.Errorf("capset: %w", e)
+	// What runs here is an ordinary user's, as beam is, and can't become more
+	if err := dropPowers(true); err != nil {
+		return err
 	}
 	self, err := os.Executable()
 	if err != nil {

@@ -4,6 +4,8 @@ Send the page you're on to the TV in one click: a YouTube video, any of the [sit
 
 It talks to [`beam web`](../docs/using-beam.md#from-your-phone), which runs on the computer that runs Beam, so start that first. The browser can be on that computer or any other on the same Wi-Fi.
 
+For planned changes to the destination shown for Play and Queue, see the [v0.12 remote design](../docs/design/remote-controls.md#keep-the-clients-native).
+
 ## Install (Firefox, Chrome, Edge, Brave)
 
 It isn't in the add-on stores yet, so load it from this folder:

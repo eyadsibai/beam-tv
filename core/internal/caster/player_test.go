@@ -51,6 +51,7 @@ type stage struct {
 	noSeeks int
 	closed  chan bool
 	slow    time.Duration // how long it takes to say where it is
+	unknown bool          // it doesn't say where it is
 }
 
 func (s *stage) tell(what string) { s.told = append(s.told, what) }
@@ -71,7 +72,7 @@ func (s *stage) place() (float64, bool, float64) {
 	if s.slow > 0 && s.t != nil {
 		s.t.clock = s.t.clock.Add(s.slow)
 	}
-	return s.at, true, s.length
+	return s.at, !s.unknown, s.length
 }
 func (s *stage) answers(context.Context) bool { return !s.off }
 func (s *stage) close()                       { s.closed <- true }

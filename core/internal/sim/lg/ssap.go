@@ -388,12 +388,10 @@ func (s *Sim) request(ws *simkit.WS, id any, uri string, p *py.Object, isObject 
 		})
 		return true
 	case "ssap://com.webos.service.tvpower/power/turnOffScreen":
-		s.st.Power = screenOff
-		s.notify(powerState)
+		s.setPower(screenOff)
 		return ok()
 	case "ssap://com.webos.service.tvpower/power/turnOnScreen":
-		s.st.Power = active
-		s.notify(powerState)
+		s.setPower(active)
 		return ok()
 	case "ssap://system/turnOff":
 		ok()

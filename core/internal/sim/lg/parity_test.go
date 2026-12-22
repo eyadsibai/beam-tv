@@ -35,6 +35,13 @@ import (
 //   - An address past this machine is refused, but for tv-emulator's 192.0.2.0/24 with Join or WOL.
 //   - In Active Standby, getForegroundAppInfo has no app, as a real LG's (#628); the Python one
 //     answered the app it had before. testdata/recorded.txt has the appId "" in those replies.
+//   - A getForegroundAppInfo subscriber is told appId "" right after the power change into
+//     Active Standby, and the app it had again on the wake, before the power change to Active:
+//     this matches the real TV, 2026-12-21 capture (#632). The Python one told it neither;
+//     testdata/youtube.txt, set.txt and power.txt have the two notices, edited in by hand.
+//     turnOnScreen and turnOffScreen out of standby name the app first too, as a wake does
+//     (not captured). And "Active Standby" over /_sim/set while in it says nothing; the
+//     Python one said Active, then Active Standby.
 //
 // And what it does as the Python one did, though a real TV may not:
 //
