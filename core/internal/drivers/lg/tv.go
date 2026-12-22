@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/netip"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -63,21 +65,23 @@ func (e tvError) Error() string { return e.text }
 
 // TV is an SSAP connection to the TV.
 type TV struct {
-	conf        tvConf
-	host        string
-	port        string // the TV's TLS port, 3001 (tests change it)
-	forcePair   bool
-	ws          *ws.Conn
-	n           int
-	mu          sync.Mutex
-	pending     map[string]chan message
-	pipePending map[string]struct{}
-	pipeAcked   chan struct{} // closed once all outstanding pipe requests have replies
-	events      chan message  // what no request waits for: subscriptions, other replies
-	done        chan struct{}
-	readErr     error
-	times       [3]time.Time
-	say         io.Writer // where prompts go (os.Stderr when nil)
+	conf             tvConf
+	host             string
+	port             string // the TV's TLS port, 3001 (tests change it)
+	forcePair        bool
+	fixedHost        bool
+	guestVolumeLimit *int
+	ws               *ws.Conn
+	n                int
+	mu               sync.Mutex
+	pending          map[string]chan message
+	pipePending      map[string]struct{}
+	pipeAcked        chan struct{} // closed once all outstanding pipe requests have replies
+	events           chan message  // what no request waits for: subscriptions, other replies
+	done             chan struct{}
+	readErr          error
+	times            [3]time.Time
+	say              io.Writer // where prompts go (os.Stderr when nil)
 }
 
 // connect opens wss://host:3001 and starts reading it.
@@ -306,9 +310,15 @@ func (tv *TV) registerWithin(ctx context.Context, quiet bool) error {
 func (tv *TV) register(quiet bool) error {
 	payload := map[string]any{"forcePairing": false, "pairingType": "PROMPT",
 		"manifest": map[string]any{"manifestVersion": 1, "appVersion": "1.1", "permissions": permissions}}
-	keyfile, err := tv.conf.keyFile()
-	if err != nil {
-		return err
+	var keyfile string
+	if tv.fixedHost {
+		keyfile = pair.Path("lg", tv.conf.name, "client-key")
+	} else {
+		var err error
+		keyfile, err = tv.conf.keyFile()
+		if err != nil {
+			return err
+		}
 	}
 	if data, err := os.ReadFile(keyfile); err == nil && !tv.forcePair {
 		payload["client-key"] = py.Strip(string(data))
@@ -341,6 +351,13 @@ func (tv *TV) awaitRegistration(quiet bool, keyfile string, wait time.Duration) 
 		}
 		if msg.Get("type") == "registered" {
 			key, _ := py.AsObject(msg.Get("payload")).Get("client-key").(string)
+			if tv.fixedHost {
+				saved, ok := pair.Load(keyfile)
+				if !ok || saved == "" || saved != py.Strip(key) {
+					return errNotPaired
+				}
+				return nil // a restricted connection may only use the saved pairing
+			}
 			if err := pair.Save(keyfile, key); err != nil {
 				return fmt.Errorf("can't save the pairing key: %v", err)
 			}
@@ -497,8 +514,10 @@ func (tv *TV) subscribe(id, uri string) error {
 }
 
 // buttons opens the pointer/button socket for remote-key presses.
-func (tv *TV) buttons() (*ws.Conn, error) {
-	p, err := tv.call("ssap://com.webos.service.networkinput/getPointerInputSocket", nil)
+func (tv *TV) buttons() (*ws.Conn, error) { return tv.buttonsWithin(context.Background()) }
+
+func (tv *TV) buttonsWithin(ctx context.Context) (*ws.Conn, error) {
+	p, err := tv.callWithin(ctx, "ssap://com.webos.service.networkinput/getPointerInputSocket", nil, 15*time.Second)
 	if err != nil {
 		return nil, err
 	}
@@ -509,7 +528,18 @@ func (tv *TV) buttons() (*ws.Conn, error) {
 	if strings.HasPrefix(path, "ws://") { // newer firmware only serves TLS on 3001
 		path = "wss://" + strings.Replace(path[5:], ":3000/", ":3001/", 1)
 	}
-	return openWS(context.Background(), path, 10*time.Second, "pointer socket")
+	if tv.fixedHost {
+		parsed, err := url.Parse(path)
+		if err != nil {
+			return nil, errors.New("invalid pointer endpoint")
+		}
+		host, err := netip.ParseAddr(parsed.Hostname())
+		want, e := netip.ParseAddr(tv.host)
+		if err != nil || e != nil || host.Unmap() != want.Unmap() || parsed.Scheme != "wss" || parsed.Port() != tv.port || parsed.User != nil {
+			return nil, errors.New("pointer endpoint is not the configured TV")
+		}
+	}
+	return openWS(ctx, path, 10*time.Second, "pointer socket")
 }
 
 // buttonsCtx is buttons, given up on when ctx is done first: it returns ctx.Err() at

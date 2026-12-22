@@ -281,6 +281,24 @@ When the TV can play the file as it is, it fetches it from the server itself, so
 
 The [v0.12 design reference](design/remote-controls.md#try-the-design) includes a [phone preview](https://eyadsibai.github.io/beam-tv/remote-study.html?platform=phone) with sample devices. It works without your private link.
 
+#### Guest passes
+
+Leave `beam web` running on your trusted Wi-Fi. In a second terminal on the same computer, create a pass for an exact TV name from `beam tvs`:
+
+```sh
+beam web --guest --tv living --expires 3h --max-vol 40
+beam web --guest-list
+beam web --guest-revoke ID
+```
+
+The first command prints a private guest link and, with `qrencode`, a QR code. Share that link with the visitor. It offers the arrows, OK and Back, playback controls and the TV's own volume and mute. Every action goes to that TV. The maximum limits volume increases and unmute from the guest remote. Beam refuses unsafe audio changes when the TV cannot report a reliable level. Android TVs use relative volume keys and cannot safely raise the volume with a guest limit, so that action is refused. Owners using other remotes can still change the TV's volume. Guests can navigate what the TV itself displays, so use its own parental or app controls as needed.
+
+A guest pass requires a configured TV with a fixed IP address. LG and Samsung need their saved pairing key. Android TV needs its saved pairing identity and MAC, and Google Cast and DLNA need a saved MAC. When a recorded identity cannot be verified, Beam refuses the control. HDMI-CEC does not have an individual network endpoint for a guest pass. A conflicting address override is also refused.
+
+The guest link grants no access to Beam's other rooms or speaker controls, power, app or input actions, scenes, library or casting queue, typed text or files, settings, or the browser extension. A linked speaker is never selected for guest audio. `--guest-list` prints opaque IDs, TV names, limits and expiry times. The link is only printed when created. Use its ID with `--guest-revoke` to end it. A pass also ends at its expiry, a detected change to its TV's settings or pairing, `beam web --new-token`, or a server restart. Already open pages stop accepting controls. If you used `--host` or `--port` to start the server, give the same options to the guest management commands. Only the local computer can manage passes. Those commands use a single-use proof of the administrator credential, so they do not send the administrator key to the local HTTP port.
+
+Like the owner remote, this uses plain HTTP on a network you trust. Anyone who gets the guest link can use it until it ends. A recorded MAC helps identify the configured TV and is not authentication against a hostile network.
+
 ### From the browser
 
 The **Send to TV** extension, for Firefox and Chrome (and Edge, Brave and other Chromium browsers), sends the page you're on to the TV in a click: a YouTube video, any site yt-dlp plays, or a plain video file. Its button picks the TV and plays now or adds to the queue, and on a YouTube video it can start where you are. Right-click a link or a video for **Send to TV** or **Add to the TV's queue**.
@@ -458,6 +476,8 @@ beam mpris                  show TV playback and casting as a media player (MPRI
                             media keys and the desktop's player widget control the TV
 beam menu [install|remove]  add a TV submenu to the Omarchy menu (Super+Space)
 beam web [--port N] [--host ADDR] [--new-token]
+beam web --guest --tv NAME --expires DURATION --max-vol N
+beam web --guest-list | --guest-revoke ID
                             a remote for phones and tablets on your network: prints a
                             private link (and a QR code with qrencode); Ctrl+C stops it
 beam help <command>         details and options for one command

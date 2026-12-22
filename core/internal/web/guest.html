@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Beam guest remote</title>
+  <style>
+    body {
+      background: #080b17;
+      color: #e5e7eb;
+      font: 16px system-ui;
+      margin: 0 auto;
+      max-width: 26rem;
+      padding: 1.25rem;
+    }
+    h1 { font-size: 1.3rem; }
+    p { color: #aab6ce; }
+    button {
+      background: #20293b;
+      color: inherit;
+      border: 1px solid #42516b;
+      border-radius: .7rem;
+      padding: 1rem;
+      font: inherit;
+      min-height: 3rem;
+    }
+    button:disabled { opacity: .45; }
+    button:focus-visible { outline: 2px solid #22d3ee; }
+    section {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: .5rem;
+      margin: 1rem 0;
+    }
+    .dpad button:first-child { grid-column: 2; }
+    .dpad button:nth-child(2) { grid-column: 1; }
+    .dpad button:nth-child(5) { grid-column: 2; }
+  </style>
+</head>
+<body>
+  <h1>Guest remote</h1>
+  <p id="tv"></p>
+  <p id="volume"></p>
+  <p id="message" role="status">Connecting…</p>
+  <section class="dpad" aria-label="Navigation">
+    <button data-key="up" aria-label="Up">↑</button>
+    <button data-key="left" aria-label="Left">←</button>
+    <button data-key="ok">OK</button>
+    <button data-key="right" aria-label="Right">→</button>
+    <button data-key="down" aria-label="Down">↓</button>
+    <button data-key="back">Back</button>
+  </section>
+  <section aria-label="Playback">
+    <button data-cmd="rew">Rewind</button>
+    <button data-cmd="play">Play</button>
+    <button data-cmd="ff">Forward</button>
+    <button data-cmd="pause">Pause</button>
+    <button data-cmd="stop">Stop</button>
+  </section>
+  <section aria-label="Volume">
+    <button data-step="down" aria-label="Volume down">−</button>
+    <button data-mute="true">Mute</button>
+    <button data-step="up" aria-label="Volume up">+</button>
+    <button data-mute="false">Unmute</button>
+  </section>
+  <script>
+    const controls = [...document.querySelectorAll('button')];
+    const message = document.getElementById('message');
+    let ended = false, busy = false, timer;
+
+    function end() {
+      ended = true;
+      clearInterval(timer);
+      message.textContent = 'This guest pass has ended.';
+      controls.forEach(button => button.disabled = true);
+    }
+
+    async function request(action, body) {
+      const response = await fetch('/guest/api/' + action, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(body)
+      });
+      if (response.status === 403) {
+        end();
+        return null;
+      }
+      return await response.json();
+    }
+
+    async function status() {
+      if (ended || busy) return;
+      busy = true;
+      try {
+        const reply = await request('status', {});
+        if (!reply) return;
+        if (!reply.ok) {
+          message.textContent = reply.error;
+          return;
+        }
+        const data = reply.data;
+        document.getElementById('tv').textContent = data.tv + ' · ends ' + new Date(data.expires).toLocaleTimeString();
+        document.getElementById('volume').textContent = 'Volume ' + (data.volume === null ? 'unknown' : data.volume) + ' / ' + data.max_volume;
+        document.querySelector('[data-step=up]').disabled = data.volume === null || data.volume >= data.max_volume;
+        document.querySelector('[data-mute=false]').disabled = data.volume === null || data.volume > data.max_volume;
+        message.textContent = '';
+      } catch {
+        message.textContent = 'The remote could not connect.';
+      } finally {
+        busy = false;
+      }
+    }
+
+    controls.forEach(button => button.addEventListener('click', async () => {
+      if (ended || busy) return;
+      busy = true;
+      const {key, cmd, step, mute} = button.dataset;
+      try {
+        const action = key ? 'key' : cmd ? 'media' : 'volume';
+        const body = key ? {key} : cmd ? {cmd} : step ? {step} : {mute: mute === 'true'};
+        const reply = await request(action, body);
+        if (reply) message.textContent = reply.ok ? '' : reply.error;
+      } catch {
+        message.textContent = 'The remote could not connect.';
+      } finally {
+        busy = false;
+      }
+    }));
+
+    status();
+    timer = setInterval(status, 3000);
+  </script>
+</body>
+</html>

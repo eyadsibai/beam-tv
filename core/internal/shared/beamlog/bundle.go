@@ -52,7 +52,7 @@ var (
 	// What beam web answers: the paths its log lines may name (internal/web's routes)
 	webLineRe = regexp.MustCompile(`^(?:GET|POST|HEAD|PUT|DELETE|OPTIONS|PATCH|-) (?:/api/(?:app|cast|key|link|log|` +
 		`media|power|scene|search|sleep|status|tvsearch|type|use|volume|youtube)|/manifest\.webmanifest|/icon\.svg|` +
-		`/cast|/send|/tvs|/|\(a path\)|-) \p{Nd}{3} in `)
+		`/guest(?:/owner|/api/(?:status|key|media|volume))?|/cast|/send|/tvs|/|\(a path\)|-) \p{Nd}{3} in `)
 )
 
 // replaceWhole replaces each match of re (made by between) in s with what by gives for it.

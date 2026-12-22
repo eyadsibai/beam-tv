@@ -36,15 +36,25 @@ options:
   --port PORT  port to listen on (default: BEAM_WEB_PORT, or 8770)
   --new-token  make a new link; phones must open it again
 
+Guest passes (run beam web first):
+  --guest --tv NAME --expires DURATION --max-vol N
+               give one TV a temporary, restricted remote link
+  --guest-list  list active passes by ID
+  --guest-revoke ID  end a pass immediately
+
 The Send to TV browser extension and bookmarklet pair with the link this
 prints, and send the page you're on to the TV through it (extension/README.md
 in the repo).
 `
 
 type webOptions struct {
-	help, newToken bool
-	host           string
-	port           int // 0: the config's
+	help, newToken                bool
+	host                          string
+	port                          int // 0: the config's
+	guestAction, guestTV, guestID string
+	guestExpiry                   time.Duration
+	guestMax                      int
+	guestMaxSet                   bool
 }
 
 func parseWeb(args []string) (o webOptions, err error) {
@@ -57,6 +67,42 @@ func parseWeb(args []string) (o webOptions, err error) {
 			return webOptions{help: true}, nil
 		case name == "--new-token" && !joined:
 			o.newToken = true
+		case (name == "--guest" || name == "--guest-list") && !joined:
+			if o.guestAction != "" {
+				return o, fmt.Errorf("choose one guest pass command")
+			}
+			o.guestAction = map[string]string{"--guest": "create", "--guest-list": "list"}[name]
+		case name == "--tv" || name == "--expires" || name == "--max-vol" || name == "--guest-revoke":
+			if !joined {
+				if len(args) == 0 || strings.HasPrefix(args[0], "-") {
+					return o, fmt.Errorf("argument %s: expected one argument", name)
+				}
+				value, args = args[0], args[1:]
+			}
+			switch name {
+			case "--tv":
+				o.guestTV = strings.TrimPrefix(value, "=")
+				if o.guestTV == "" {
+					return o, fmt.Errorf("--tv needs an exact TV name")
+				}
+			case "--expires":
+				o.guestExpiry, err = time.ParseDuration(value)
+				if err != nil || o.guestExpiry <= 0 {
+					return o, fmt.Errorf("--expires must be a positive duration, such as 3h")
+				}
+			case "--max-vol":
+				o.guestMax, err = strconv.Atoi(value)
+				if err != nil || o.guestMax < 0 || o.guestMax > 100 {
+					return o, fmt.Errorf("--max-vol must be 0 to 100")
+				}
+				o.guestMaxSet = true
+			case "--guest-revoke":
+				if o.guestAction != "" {
+					return o, fmt.Errorf("choose one guest pass command")
+				}
+				o.guestAction = "revoke"
+				o.guestID = value
+			}
 		case name == "--host" || name == "--port":
 			if !joined {
 				if len(args) == 0 || strings.HasPrefix(args[0], "-") {
@@ -72,6 +118,19 @@ func parseWeb(args []string) (o webOptions, err error) {
 		default:
 			return o, fmt.Errorf("unrecognized arguments: %s", strings.Join(append([]string{arg}, args...), " "))
 		}
+	}
+	if o.guestAction != "" && o.newToken {
+		return o, fmt.Errorf("--new-token cannot be combined with guest commands")
+	}
+	if o.guestAction == "create" {
+		if o.guestTV == "" || o.guestExpiry <= 0 || !o.guestMaxSet {
+			return o, fmt.Errorf("--guest needs --tv, --expires and --max-vol")
+		}
+	} else if o.guestTV != "" || o.guestExpiry != 0 || o.guestMaxSet {
+		return o, fmt.Errorf("--tv, --expires and --max-vol need --guest")
+	}
+	if o.guestAction == "revoke" && o.guestID == "" {
+		return o, fmt.Errorf("--guest-revoke needs a pass ID")
 	}
 	return o, nil
 }
@@ -116,6 +175,9 @@ func (b *beam) web(ctx context.Context, tv string, args []string) int {
 	host := o.host
 	if host == "" {
 		host = lanAddress()
+	}
+	if o.guestAction != "" {
+		return b.webGuest(ctx, host, o)
 	}
 	if b.wantTV == "" {
 		tv = "" // it follows the current one
@@ -190,14 +252,18 @@ func (b *beam) webEnv(tv string) []string {
 // it on stdin: any program on this computer can read a command's line.
 func (b *beam) showLink(ctx context.Context, link, stops string) {
 	fmt.Fprintf(b.stdout, "\nOpen this on your phone (on the same Wi-Fi):\n\n  %s\n\n", link)
+	b.webQR(ctx, link)
+	fmt.Fprint(b.stdout, "Keep the link to yourself: it's the key to the remote. On the phone, add the page to\n"+
+		"the home screen. To send pages from a browser, paste it into the Send to TV extension.\n"+
+		"`beam web --new-token` signs every phone and browser out."+stops+"\n\n")
+}
+
+func (b *beam) webQR(ctx context.Context, link string) {
 	if qr, err := exec.LookPath("qrencode"); err == nil {
 		c := exec.CommandContext(ctx, qr, "-t", "ANSIUTF8", "-m", "2")
 		c.Stdin, c.Stdout, c.Stderr = strings.NewReader(link), b.stdout, b.stderr
 		c.Run()
 	}
-	fmt.Fprint(b.stdout, "Keep the link to yourself: it's the key to the remote. On the phone, add the page to\n"+
-		"the home screen. To send pages from a browser, paste it into the Send to TV extension.\n"+
-		"`beam web --new-token` signs every phone and browser out."+stops+"\n\n")
 }
 
 // lanAddress is the address that other devices on the network reach this computer at.

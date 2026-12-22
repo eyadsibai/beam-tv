@@ -22,9 +22,11 @@ func init() { device.Register("lg", New) }
 // Driver is an LG webOS TV, as set up (or, with none set up, the one LGTV_HOST or mDNS
 // finds).
 type Driver struct {
-	conf tvConf
-	info device.Info
-	port string // the TV's TLS port: 3001 (tests change it)
+	conf             tvConf
+	info             device.Info
+	port             string // the TV's TLS port: 3001 (tests change it)
+	fixedHost        bool
+	guestVolumeLimit *int
 	// Stderr is where the pairing prompt's "Accept the pairing prompt on the TV..." goes.
 	Stderr io.Writer
 }
@@ -32,7 +34,7 @@ type Driver struct {
 // New is the driver for an LG TV as set up. A Config of another kind (or none) is an LG
 // TV that isn't set up: LGTV_HOST or mDNS finds it.
 func New(c device.Config) device.Driver {
-	return &Driver{conf: confOf(c), info: device.Info{Kind: "lg", Name: c.Name, Host: c.Host}, port: "3001"}
+	return &Driver{conf: confOf(c), info: device.Info{Kind: "lg", Name: c.Name, Host: c.Host}, port: "3001", fixedHost: c.FixedHost, guestVolumeLimit: c.GuestVolumeLimit}
 }
 
 // Info says which TV this is.
@@ -122,7 +124,15 @@ func (d *Driver) lightScreen(ctx context.Context) bool {
 
 // Host is the TV's address as a connection finds it (beam tv host): LGTV_HOST, else the
 // saved one while it answers, else mDNS's when it's this TV, else the saved one.
-func (d *Driver) Host(ctx context.Context) (string, error) { return d.conf.findHost() }
+func (d *Driver) Host(ctx context.Context) (string, error) {
+	if d.fixedHost {
+		if d.conf.host == "" {
+			return "", errNoTV
+		}
+		return d.conf.host, nil
+	}
+	return d.conf.findHost()
+}
 
 // Off says the TV set up (or LGTV_HOST) doesn't take a connection on its port (the one
 // Connect uses) within 0.7 s.
@@ -133,11 +143,11 @@ func (d *Driver) Connect(ctx context.Context, mode device.PairMode) (device.Sess
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	host, err := d.conf.findHost()
+	host, err := d.Host(ctx)
 	if err != nil {
 		return nil, err
 	}
-	tv := &TV{conf: d.conf, host: host, port: d.port, forcePair: mode == device.PairAgain, say: d.Stderr}
+	tv := &TV{conf: d.conf, host: host, port: d.port, forcePair: mode == device.PairAgain, say: d.Stderr, fixedHost: d.fixedHost, guestVolumeLimit: d.guestVolumeLimit}
 	if mode == device.PairNever {
 		if err := tv.connectWithin(ctx, 14*time.Second); err != nil {
 			return nil, device.Wrap(device.ErrUnreachable, "", err)
@@ -240,12 +250,19 @@ func (s *session) Power(ctx context.Context, on bool) error {
 // Volume is the TV's volume and whether it's muted, from getVolume's answer (newer
 // firmware puts it in volumeStatus).
 func (s *session) Volume(ctx context.Context) (device.Volume, error) {
+	if s.tv.fixedHost {
+		return s.volumeWithin(ctx, 15*time.Second)
+	}
 	return s.volume(15 * time.Second)
 }
 
 // volume is Volume, waiting up to wait for the answer.
 func (s *session) volume(wait time.Duration) (device.Volume, error) {
-	v, err := s.tv.callWait("ssap://audio/getVolume", nil, wait)
+	return s.volumeWithin(context.Background(), wait)
+}
+
+func (s *session) volumeWithin(ctx context.Context, wait time.Duration) (device.Volume, error) {
+	v, err := s.tv.callWithin(ctx, "ssap://audio/getVolume", nil, wait)
 	err = typed(err)
 	if err != nil {
 		return device.Volume{}, err
@@ -316,6 +333,18 @@ func (s *session) Mute(ctx context.Context, on bool) error {
 	if config.AskedSince(want, n) {
 		return nil // never sent: the later one asked speaks for both
 	}
+	if s.tv.guestVolumeLimit != nil && !on {
+		if err != nil {
+			return err
+		} // no unmute after failing to acquire the audio lock
+		v, err := s.Volume(ctx)
+		if err != nil {
+			return err
+		}
+		if !v.Known || v.Level < 0 || v.Level > *s.tv.guestVolumeLimit {
+			return device.Errorf(device.ErrRefused, "the TV did not report a volume within the guest limit")
+		}
+	}
 	// Refused after a wake, and replaced while it waited to retry, it wasn't taken:
 	// ErrSuperseded, which beam says and exits 1 for
 	err = s.audioWrite(ctx, "ssap://audio/setMute", map[string]any{"mute": on}, func() bool {
@@ -333,7 +362,13 @@ func (s *session) Mute(ctx context.Context, on bool) error {
 		if left <= 0 {
 			return ErrUnconfirmed
 		}
-		v, err := s.volume(min(time.Second, left))
+		var v device.Volume
+		var err error
+		if s.tv.fixedHost {
+			v, err = s.volumeWithin(ctx, min(time.Second, left))
+		} else {
+			v, err = s.volume(min(time.Second, left))
+		}
 		if err != nil {
 			debug(fmt.Sprintf("reading the mute back: %v", err))
 			return ErrUnconfirmed // refused, no answer, the connection gone: no way to tell
@@ -356,11 +391,24 @@ func (s *session) Mute(ctx context.Context, on bool) error {
 // are the shared vocabulary's (UP, ENTER, VOLUMEUP, ...).
 func (s *session) Key(ctx context.Context, key device.Key) error {
 	if s.sock == nil {
-		sock, err := s.tv.buttons()
+		var sock *ws.Conn
+		var err error
+		if s.tv.fixedHost {
+			sock, err = s.tv.buttonsWithin(ctx)
+		} else {
+			sock, err = s.tv.buttons()
+		}
 		if err != nil {
 			return typed(err)
 		}
 		s.sock = sock
+	}
+	if s.tv.fixedHost {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		stop := context.AfterFunc(ctx, s.sock.Abort)
+		defer stop()
 	}
 	if err := press(s.sock, strings.ToUpper(string(key))); err != nil {
 		return typed(errLost{err})
@@ -569,6 +617,10 @@ func (s *session) Media(ctx context.Context, action string) error {
 	uri, ok := media[action]
 	if !ok {
 		return device.Errorf(device.ErrCantDo, "no media control called "+action)
+	}
+	if s.tv.fixedHost {
+		_, err := s.tv.callWithin(ctx, "ssap://media.controls/"+uri, nil, 15*time.Second)
+		return typed(err)
 	}
 	_, err := s.call("ssap://media.controls/"+uri, nil)
 	return err

@@ -47,11 +47,12 @@ const wakeNote = "wake packet sent (needs TV setting: General > Network > Expert
 // Driver is a Samsung TV as set up (BEAM_TV_<name>="samsung <host> mac=..."), or the one
 // SAMSUNGTV_HOST names for this command.
 type Driver struct {
-	info device.Info
-	name string // its name in the settings; "" for none (its token is then samsung.samsung-token)
-	host string // its address as set up
-	mac  string // its MAC address as set up (Wake-on-LAN)
-	sdb  bool   // use an already connected Tizen developer bridge to list apps
+	info      device.Info
+	name      string // its name in the settings; "" for none (its token is then samsung.samsung-token)
+	host      string // its address as set up
+	fixedHost bool
+	mac       string // its MAC address as set up (Wake-on-LAN)
+	sdb       bool   // use an already connected Tizen developer bridge to list apps
 	// The TV's ports (tests change them)
 	infoPort, tlsPort string
 	// The volume and mute, over DLNA (tests change them)
@@ -67,7 +68,7 @@ type Driver struct {
 
 // New is the driver for a Samsung TV as set up.
 func New(c device.Config) device.Driver {
-	return &Driver{info: device.Info{Kind: "samsung", Name: c.Name, Host: c.Host}, name: c.Name, host: c.Host,
+	return &Driver{info: device.Info{Kind: "samsung", Name: c.Name, Host: c.Host}, name: c.Name, host: c.Host, fixedHost: c.FixedHost,
 		mac: c.Field("mac"), sdb: config.FlagOn(c.Field("sdb")), infoPort: infoPort, tlsPort: tlsPort,
 		volume: dlna.Volume, setVolume: dlna.SetVolume, setMute: dlna.SetMute}
 }
@@ -79,11 +80,11 @@ func (d *Driver) Info() device.Info { return d.info }
 func override() string { return os.Getenv("SAMSUNGTV_HOST") }
 
 // elsewhere says whether SAMSUNGTV_HOST points at another TV than the one set up.
-func (d *Driver) elsewhere() bool { return override() != "" && override() != d.host }
+func (d *Driver) elsewhere() bool { return !d.fixedHost && override() != "" && override() != d.host }
 
 // address is the TV to talk to: SAMSUNGTV_HOST, else the one set up.
 func (d *Driver) address() (string, error) {
-	if h := override(); h != "" {
+	if h := override(); !d.fixedHost && h != "" {
 		return h, nil
 	}
 	if d.host == "" {

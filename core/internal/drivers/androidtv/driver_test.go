@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"os"
@@ -1374,5 +1375,33 @@ func TestInfoIsALongPressOfOK(t *testing.T) {
 	eventually(t, "KEYCODE_INFO", func() bool { return len(sim.State().Keys) > before })
 	if k := sim.State().Keys[before:]; len(k) != 1 || k[0].Code != codes(t, "INFO")[0] || k[0].Direction != int(remotev2.Short) {
 		t.Errorf("KEYCODE_INFO: the TV got %+v", k)
+	}
+}
+
+func TestGuestMuteRefusesUnknownOrAboveCapAndCanceledKeys(t *testing.T) {
+	for _, level := range []any{nil, 41} {
+		t.Run(fmt.Sprint(level), func(t *testing.T) {
+			sim, original := aTV(t, nil)
+			limit := 40
+			d := New(device.Config{Name: "living", Kind: "androidtv", Host: sim.Host(), Fields: original.fields, FixedHost: true, GuestVolumeLimit: &limit}).(*Driver)
+			set(t, sim, map[string]any{"volume": level, "muted": true, "clear": true})
+			s := open(t, d)
+			defer s.Close()
+			if err := s.Mute(t.Context(), false); err == nil {
+				t.Error("guest unmute was accepted without a safe level")
+			}
+			ctx, cancel := context.WithCancel(t.Context())
+			cancel()
+			if err := s.Key(ctx, "UP"); !errors.Is(err, context.Canceled) {
+				t.Errorf("canceled guest key: %v", err)
+			}
+			if err := s.Media(ctx, "play"); !errors.Is(err, context.Canceled) {
+				t.Errorf("canceled guest media: %v", err)
+			}
+			s.Close()
+			if keys := pressed(sim); len(keys) != 0 {
+				t.Errorf("unsafe guest keys reached the TV: %v", keys)
+			}
+		})
 	}
 }

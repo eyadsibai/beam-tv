@@ -835,3 +835,35 @@ func TestOddAddressesNeverSayTheToken(t *testing.T) {
 		t.Errorf("url.Error: %v", err)
 	}
 }
+
+func TestGuestHandshakeNeverReplacesTheSavedPairing(t *testing.T) {
+	for _, reply := range []string{"saved-token", "different-token"} {
+		name := "same"
+		if strings.HasPrefix(reply, "different") {
+			name = "changed"
+		}
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "token")
+			if err := os.WriteFile(path, []byte("saved-token"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			before, err := os.Stat(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ch := &channel{msgs: make(chan string, 1), done: make(chan struct{})}
+			raw, _ := json.Marshal(map[string]any{"event": "ms.channel.connect", "data": map[string]any{"token": reply}})
+			ch.msgs <- string(raw)
+			s := &session{d: &Driver{fixedHost: true}, mode: device.PairNever}
+			_, err = s.handshake(t.Context(), ch, time.Second, path)
+			if (reply == "saved-token" && err != nil) || (reply != "saved-token" && !errors.Is(err, device.ErrNotPaired)) {
+				t.Fatalf("restricted handshake result: %v", err)
+			}
+			after, statErr := os.Stat(path)
+			data, readErr := os.ReadFile(path)
+			if statErr != nil || readErr != nil || string(data) != "saved-token" || !os.SameFile(before, after) {
+				t.Fatal("restricted handshake wrote the pairing file")
+			}
+		})
+	}
+}

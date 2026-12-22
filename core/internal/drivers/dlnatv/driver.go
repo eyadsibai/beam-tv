@@ -26,7 +26,7 @@ type Driver struct {
 // its address instead (as the bash beam took it).
 func New(c device.Config) device.Driver {
 	host := os.Getenv("CAST_HOST")
-	if host == "" {
+	if c.FixedHost || host == "" {
 		host = c.Host
 	}
 	return &Driver{name: c.Name, host: host}

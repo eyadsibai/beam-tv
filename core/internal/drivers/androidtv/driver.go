@@ -68,11 +68,13 @@ var (
 // Driver is an Android TV as set up (BEAM_TV_<name>="androidtv <host> mac=..."), or the
 // one ANDROIDTV_HOST names for this command.
 type Driver struct {
-	info   device.Info
-	host   string            // its address as set up
-	fields map[string]string // its line's k=v fields
-	stderr io.Writer         // where what the TV reported goes (Prompter); nil: nowhere
-	dbg    *adbTV            // the TV over adb, once it has answered (adbDevice)
+	info             device.Info
+	host             string // its address as set up
+	fixedHost        bool
+	guestVolumeLimit *int
+	fields           map[string]string // its line's k=v fields
+	stderr           io.Writer         // where what the TV reported goes (Prompter); nil: nowhere
+	dbg              *adbTV            // the TV over adb, once it has answered (adbDevice)
 }
 
 // New is the driver for an Android TV as set up.
@@ -81,7 +83,7 @@ func New(c device.Config) device.Driver {
 	for k, v := range c.Fields {
 		f[k] = v
 	}
-	return &Driver{info: device.Info{Kind: "androidtv", Name: c.Name, Host: c.Host}, host: c.Host, fields: f}
+	return &Driver{info: device.Info{Kind: "androidtv", Name: c.Name, Host: c.Host}, host: c.Host, fields: f, fixedHost: c.FixedHost, guestVolumeLimit: c.GuestVolumeLimit}
 }
 
 // Info says which TV this is.
@@ -95,11 +97,11 @@ func (d *Driver) PromptTo(w io.Writer) { d.stderr = w }
 func override() string { return os.Getenv("ANDROIDTV_HOST") }
 
 // elsewhere says whether ANDROIDTV_HOST points at another TV than the one set up.
-func (d *Driver) elsewhere() bool { return override() != "" && override() != d.host }
+func (d *Driver) elsewhere() bool { return !d.fixedHost && override() != "" && override() != d.host }
 
 // address is the TV to talk to: ANDROIDTV_HOST, else the one set up.
 func (d *Driver) address() (string, error) {
-	if h := override(); h != "" {
+	if h := override(); !d.fixedHost && h != "" {
 		return h, nil
 	}
 	if d.host == "" {

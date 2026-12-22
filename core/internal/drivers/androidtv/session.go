@@ -189,6 +189,9 @@ func (s *session) Volume(ctx context.Context) (device.Volume, error) {
 
 // SetVolume steps it once (the protocol has only the volume keys), or to a level.
 func (s *session) SetVolume(ctx context.Context, change device.VolumeChange) error {
+	if s.d.fixedHost && ctx.Err() != nil {
+		return ctx.Err()
+	}
 	switch {
 	case change.Step > 0:
 		return s.send(remotev2.KeyVolumeUp)
@@ -241,7 +244,16 @@ func (s *session) SetLevel(ctx context.Context, to int) (int, error) {
 
 // Mute presses VOLUME_MUTE, which toggles: unless the TV said it's that way already.
 func (s *session) Mute(ctx context.Context, on bool) error {
-	if v := s.volume(ctx); v != nil && v.Muted == on {
+	v := s.volume(ctx)
+	if s.d.guestVolumeLimit != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if v == nil || v.Level < 0 || (!on && v.Level > *s.d.guestVolumeLimit) {
+			return device.Errorf(device.ErrRefused, "the TV did not report a safe guest volume")
+		}
+	}
+	if v != nil && v.Muted == on {
 		return nil
 	}
 	return s.send(remotev2.KeyVolumeMute)
@@ -259,6 +271,9 @@ func (s *session) PacesKeys() {}
 
 // Key presses a key by beam's name for it, or Android's (keyCode), then waits keyGap.
 func (s *session) Key(ctx context.Context, k device.Key) error {
+	if s.d.fixedHost && ctx.Err() != nil {
+		return ctx.Err()
+	}
 	if err := s.press(string(k)); err != nil {
 		return err
 	}
@@ -330,6 +345,9 @@ func raise(sig syscall.Signal) { _ = syscall.Kill(os.Getpid(), sig) } // (it can
 
 // Media presses a media key: play, pause, stop, ff, rew, next or prev (device.MediaKeys).
 func (s *session) Media(ctx context.Context, action string) error {
+	if s.d.fixedHost && ctx.Err() != nil {
+		return ctx.Err()
+	}
 	name, ok := mediaVerbs[action]
 	if !ok {
 		return device.Unsupported(action)

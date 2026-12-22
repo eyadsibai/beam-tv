@@ -34,6 +34,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/eyadsibai/beam-tv/core/internal/device"
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
 )
@@ -65,8 +66,10 @@ var extensionOrigin = regexp.MustCompile(`^(chrome-extension|moz-extension)://[A
 
 // Server answers the phones, the extension and anyone else who finds it.
 type Server struct {
-	Beam  *Beam
-	Token *Token
+	Beam         *Beam
+	Token        *Token
+	guests       guestBook
+	guestConnect func(context.Context, device.Config) (device.Session, error) // tests
 
 	patience time.Duration // for a connection that sends nothing, or less than it said (10 s)
 	keyNow   func() string // the key as it is now, instead of Token's (a test's)
@@ -96,6 +99,7 @@ func (s *Server) Serve(ctx context.Context, l net.Listener) error {
 	srv.SetKeepAlivesEnabled(false)
 	done := make(chan struct{})
 	defer close(done)
+	defer s.guests.close()
 	go func() {
 		idle := time.NewTicker(10 * time.Second)
 		defer idle.Stop()
@@ -104,6 +108,7 @@ func (s *Server) Serve(ctx context.Context, l net.Listener) error {
 			case <-idle.C:
 				s.Beam.closeIdlePipe()
 			case <-ctx.Done():
+				s.guests.close()
 				srv.Close()
 				return
 			case <-done:
@@ -185,7 +190,7 @@ func logRequest(method, path string, code int, began time.Time, from string) {
 		level = "ERROR"
 	case code >= 400 && code != 403 && code != 404:
 		level = "WARN"
-	case method == "GET", path == "/api/status":
+	case method == "GET", path == "/api/status", path == "/guest/api/status":
 		level = "DEBUG"
 	}
 	if host, _, err := net.SplitHostPort(from); err == nil {
@@ -228,6 +233,10 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		}
 		panic(http.ErrAbortHandler) // the connection ends here
 	}()
+	if q.path == "/guest" || strings.HasPrefix(q.path, "/guest/") {
+		q.guest()
+		return
+	}
 	switch r.Method {
 	case "GET":
 		q.get()
@@ -302,11 +311,7 @@ func same(a, b string) bool { return subtle.ConstantTimeCompare([]byte(a), []byt
 // start_url, the cookie). Read twice, one checked with the old key could hand out the new one.
 func (q *request) key() string {
 	if !q.keyRead {
-		if q.s.keyNow != nil {
-			q.theKey = q.s.keyNow()
-		} else {
-			q.theKey = q.s.Token.Get()
-		}
+		q.theKey = q.s.currentKey()
 		q.keyRead = true
 	}
 	return q.theKey

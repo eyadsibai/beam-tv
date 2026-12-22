@@ -333,3 +333,40 @@ func TestPostWakeAudioDeadlineKeepsSupersessionAndUncertainty(t *testing.T) {
 		})
 	}
 }
+
+func TestGuestUnmuteRechecksVolumeAndNeverRetriesRefusedWrite(t *testing.T) {
+	t.Run("above cap after waiting", func(t *testing.T) {
+		t.Setenv("XDG_STATE_HOME", t.TempDir())
+		p := &postWakeAudioPeer{ready: true, volume: 41, muted: true}
+		s, srv := postWakeAudioSession(t, p)
+		maxVolume := 40
+		s.tv.guestVolumeLimit = &maxVolume
+		s.tv.fixedHost = true
+		if err := s.Mute(t.Context(), false); !errors.Is(err, device.ErrRefused) {
+			t.Fatalf("unmute above cap: %v", err)
+		}
+		postWakeURIs(t, srv, 0, "ssap://audio/getVolume")
+	})
+	t.Run("refusal after wake", func(t *testing.T) {
+		p := &postWakeAudioPeer{volume: 20, muted: true}
+		p.refuse = func(id string) map[string]any {
+			p.ready = true
+			p.volume = 65
+			return map[string]any{"type": "error", "id": id, "error": "19 Invalid Parameters requested"}
+		}
+		s, srv := postWakeAudioSession(t, p)
+		noteTestWake(t, s)
+		maxVolume := 40
+		s.tv.guestVolumeLimit = &maxVolume
+		s.tv.fixedHost = true
+		if err := s.Mute(t.Context(), false); !errors.Is(err, device.ErrRefused) {
+			t.Fatalf("guest unmute retry: %v", err)
+		}
+		postWakeURIs(t, srv, 0, "ssap://audio/getVolume", "ssap://audio/setMute")
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		if !p.muted {
+			t.Fatal("a retry unmuted the TV after its volume exceeded the cap")
+		}
+	})
+}

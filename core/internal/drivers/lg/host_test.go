@@ -1,6 +1,7 @@
 package lg
 
 import (
+	"context"
 	"errors"
 	"io/fs"
 	"os"
@@ -143,5 +144,18 @@ func TestAKeyPairedThroughLGTVHostIsMovedOnceTheTVIsSetUp(t *testing.T) {
 	t.Setenv("LGTV_HOST", "10.0.0.9")
 	if same, _ := c.keyFile(); same != own {
 		t.Errorf("keyFile = %q, want %q", same, own)
+	}
+}
+
+func TestFixedHostNeverFollowsDiscoveryOrOverride(t *testing.T) {
+	const host = "127.0.0.2"
+	asked := network(t, "127.0.0.3", map[string]string{"127.0.0.3": "aa:bb:cc:dd:ee:ff"})
+	d := New(device.Config{Kind: "lg", Name: "guest", Host: host, FixedHost: true, Fields: map[string]string{"mac": "aa:bb:cc:dd:ee:ff"}}).(*Driver)
+	if got, err := d.Host(context.Background()); got != host || err != nil || len(*asked) != 0 {
+		t.Fatalf("fixed TV host = %q, %v; discovery calls = %d", got, err, len(*asked))
+	}
+	t.Setenv("LGTV_HOST", "127.0.0.4")
+	if got, err := d.Host(context.Background()); got != host || err != nil {
+		t.Fatalf("fixed TV took an override: %q, %v", got, err)
 	}
 }

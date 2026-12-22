@@ -19,6 +19,8 @@ import (
 type Config struct {
 	Name, Kind, Host string
 	Fields           map[string]string // the k=v fields (mac=, speaker=, ...)
+	FixedHost        bool              // never rediscover or connect to another endpoint (restricted guest controls)
+	GuestVolumeLimit *int              // restricted guest: recheck a delayed unmute at the actual write
 }
 
 // Field is one of the k=v fields, "" when it isn't set.

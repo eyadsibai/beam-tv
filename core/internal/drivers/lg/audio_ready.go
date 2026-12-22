@@ -76,7 +76,7 @@ var ErrSuperseded = errors.New("superseded by a later mute/unmute")
 // wake. A successful write, a lost reply or a different refusal is final.
 func (s *session) audioWrite(ctx context.Context, uri string, payload any, superseded func() bool) error {
 	_, err := s.tv.callWithin(ctx, uri, payload, 15*time.Second)
-	if !audioNotReady(err) {
+	if s.tv.guestVolumeLimit != nil || !audioNotReady(err) { // a restricted write is never retried after its volume check
 		return typed(err)
 	}
 	last := err

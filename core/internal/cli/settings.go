@@ -185,6 +185,13 @@ func (b *beam) settingsCommand(cmd string, args []string, snapshot config.Dispat
 	s := snapshot.Values
 	b.settings = s
 	switch cmd {
+	case "web":
+		// A guest pass is selected by its own exact TV or opaque ID. Listing and
+		// revoking must work even when the current TV/speaker was forgotten.
+		if o, _ := parseWeb(args); o.guestAction != "" {
+			b.exportSnapshot(snapshot.Environment, nil)
+			return exit(b.web(context.Background(), "", args))
+		}
 	case "tvs", "speakers": // they need no current TV: one that's gone marks none
 		os.Setenv("BEAM_TV", cmp.Or(b.wantTV, s.Value("BEAM_TV")))
 		if cmd == "tvs" {

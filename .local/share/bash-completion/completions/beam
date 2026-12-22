@@ -201,7 +201,7 @@ _beam() {
     devmode) ((n == 1)) && _beam_reply "renew status fetch set gui" ;;
     firewall) ((n == 1)) && _beam_reply "remove" ;;
     menu) ((n == 1)) && _beam_reply "install remove" ;;
-    web) _beam_reply "--port --new-token --host" ;;
+    web) _beam_reply "--port --new-token --host --guest --tv --expires --max-vol --guest-list --guest-revoke" ;;
     mcp) _beam_reply "--help" ;;
     youtube) # beam youtube <url|id> | --stdin, or beam youtube search [--on-tv] <query> | --stdin
       if ((n == 1)); then

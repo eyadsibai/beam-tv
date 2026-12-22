@@ -246,7 +246,7 @@ _beam_main() {
       _beam_tool $tool ;;
     firewall) (( n == 1 )) && compadd remove ;;
     menu) (( n == 1 )) && compadd install remove ;;
-    web) compadd -- --port --new-token --host ;;
+    web) compadd -- --port --new-token --host --guest --tv --expires --max-vol --guest-list --guest-revoke ;;
     mcp) compadd -- --help ;;
     youtube) # beam youtube <url|id> | --stdin, or beam youtube search [--on-tv] <query> | --stdin
       if (( n == 1 )); then

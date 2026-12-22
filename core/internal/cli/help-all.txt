@@ -112,6 +112,10 @@ HDMI-CEC), speakers and casting.
   beam web [--port N] [--host ADDR] [--new-token]
                               a remote for phones and tablets on your network: prints a
                               private link (and a QR code with qrencode); Ctrl+C stops it
+  beam web --guest --tv NAME --expires DURATION --max-vol N
+                              give one TV a time-limited guest link
+  beam web --guest-list       list active guest pass IDs
+  beam web --guest-revoke ID  end a guest pass immediately
   beam mcp                    an MCP server on stdin/stdout, so AI apps (Claude Desktop,
                               Cursor, VS Code, ...) can control the TV; the app starts it
 

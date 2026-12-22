@@ -3,6 +3,7 @@ package web
 import (
 	"crypto/rand"
 	"encoding/base64"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -40,6 +41,15 @@ func LoadToken(renew bool) (*Token, error) {
 	}
 	t.value = value
 	t.seen, _ = os.Stat(t.path)
+	return t, nil
+}
+
+// ExistingToken reads the administrator credential without creating or rotating one.
+func ExistingToken() (*Token, error) {
+	t := &Token{path: filepath.Join(config.StateDir(), "web-token")}
+	if !t.read() {
+		return nil, errors.New("run beam web first")
+	}
 	return t, nil
 }
 
