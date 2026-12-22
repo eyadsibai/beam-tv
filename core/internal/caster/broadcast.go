@@ -537,6 +537,7 @@ type member struct {
 	at, length     float64
 	offset         float64   // where in the video its conversion starts
 	ahead          float64   // how much of at is only what status counted to, as it was paused: sure is without it (#645)
+	on             float64   // how much further than sure it had played on to when beam paused it, for others to be taken to (#666)
 	seen           time.Time // when it was at `at`
 	stand          time.Time // when an LG's PLAYING after the load was believed, its clock at 0:00 since (standsFor); from a resume, as if then
 	wentOn         time.Time // the look the TV's clock last moved at, whatever later looks said (zero: not seen to)
@@ -582,13 +583,13 @@ func (m *member) now() (state, message string) {
 func (m *member) sure() float64 { return m.at - m.ahead }
 
 // where is its position at this moment, for others to be taken to: from sure, on by the time since,
-// however long the TV doesn't say where it is; or where it holds, until the TV's clock comes on to
-// it, as clients are told (#664). The lock is held.
+// however long the TV doesn't say where it is, but for a pause; or where it holds, until the TV's
+// clock comes on to it, as clients are told (#664). The lock is held.
 func (m *member) where() float64 {
 	if m.held {
 		return m.at
 	}
-	return m.ranOn(m.sure())
+	return m.ranOn(m.sure() + m.on)
 }
 
 // ranOn is where it is now if it was at `at` when seen. The lock is held.
@@ -679,7 +680,7 @@ func (m *member) set(state, message string) { m.do(func() { m.state, m.message =
 func (m *member) note(message string)       { m.do(func() { m.message = message }) }
 func (m *member) moved(at float64) {
 	m.do(func() {
-		m.at, m.ahead, m.seen, m.stand, m.held = at, 0, m.g.now(), time.Time{}, false
+		m.at, m.ahead, m.on, m.seen, m.stand, m.held = at, 0, 0, m.g.now(), time.Time{}, false
 		m.midRun, m.wentOn, m.goesOn = time.Time{}, time.Time{}, time.Time{}
 		m.pausing = pausing{open: true}
 	})
@@ -900,7 +901,7 @@ func (m *member) load(joining bool) error {
 				m.own = sent
 			}
 		}
-		m.handed, m.at, m.ahead, m.seen, m.length = true, at, 0, g.now(), v.length
+		m.handed, m.at, m.ahead, m.on, m.seen, m.length = true, at, 0, 0, g.now(), v.length
 		m.mode, m.offset, m.pending = "direct", 0, at
 		h = handed{title: g.title, seekable: true, until: g.ctx}
 		if v.convert != nil {
@@ -984,14 +985,14 @@ func (m *member) catchUp() error {
 				standing, counting := !m.stand.IsZero(), !m.midRun.IsZero() || m.held // (it holds where the count came to)
 				followed = followed && m.goesOn.IsZero() && !standing && !counting && !m.stuck
 				m.pausing = pausing{open: true, early: followed}
-				sure, at := m.where(), m.shown()
+				at, sure, where := m.shown(), m.sure(), m.where()
 				switch {
-				case counting: // sure is still where the TV said
-					sure = m.sure()
-				case !standing && m.goesOn.IsZero(): // it stays there; the TV has said only its last second (#666)
-					at, sure = sure, m.sure()
+				case standing:
+					sure = where
+				case !counting && m.goesOn.IsZero(): // it stays there; the TV has said only its last second (#666)
+					at = where
 				}
-				m.at, m.ahead, m.seen, m.held, m.heldMid = at, at-sure, g.now(), standing || counting, counting
+				m.at, m.ahead, m.on, m.seen, m.held, m.heldMid = at, at-sure, where-sure, g.now(), standing || counting, counting
 				m.stand, m.midRun, m.goesOn = time.Time{}, time.Time{}, time.Time{}
 			})
 			m.set("paused", "")
@@ -1121,7 +1122,7 @@ func (m *member) look() {
 				if at, known, _ := m.tv.screen.place(); known {
 					m.do(func() {
 						if shown, goes := m.pausing.at(m.at, m.offset+at, false); goes {
-							m.at, m.ahead = shown, shown-(m.offset+at)
+							m.at, m.ahead, m.on = shown, shown-(m.offset+at), 0
 						}
 					})
 				}
@@ -1182,7 +1183,7 @@ func (m *member) look() {
 			if mid {
 				if m.midRun.IsZero() {
 					m.midRun, m.seen = m.wentOn, m.wentOn
-					m.at, m.ahead = m.offset+at, 0 // (a hold may have ended in this look, or a wait)
+					m.at, m.ahead, m.on = m.offset+at, 0, 0 // (a hold may have ended in this look, or a wait)
 				}
 			} else if !m.midRun.IsZero() && (known || l.state == "PAUSED_PLAYBACK") {
 				counted := m.where()
@@ -1200,14 +1201,14 @@ func (m *member) look() {
 				m.state = "paused"
 			}
 			if stalled {
-				m.at, m.ahead, m.seen, m.held, m.goesOn = m.offset+at+estimate.Seconds(), 0, now, false, time.Time{}
+				m.at, m.ahead, m.on, m.seen, m.held, m.goesOn = m.offset+at+estimate.Seconds(), 0, 0, now, false, time.Time{}
 				if m.length > 0 {
 					m.at = min(m.at, m.length)
 				}
 				m.flow = flowClock{until: fetched.Last.Add(flowGap)}
 			} else if known && !m.stuck && !standing && !m.held && !mid { // (paused in a stand, a TV clock still at 0:00 isn't where it is)
 				tv := m.offset + at
-				m.at, m.ahead, m.seen, m.goesOn = tv, 0, now, time.Time{} // what it says goes again (#645)
+				m.at, m.ahead, m.on, m.seen, m.goesOn = tv, 0, 0, now, time.Time{} // what it says goes again (#645)
 				// to the second it says, as for the queue's player (#666)
 				switch {
 				case m.state == "paused" && paused:

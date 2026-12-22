@@ -726,3 +726,71 @@ func TestABroadcastPausedAheadOfTheTVStays(t *testing.T) {
 		t.Errorf("%s at %g, from %g; what's kept goes by %g, the TV at 602", f.doing(), got, was, f.sure())
 	}
 }
+
+// Paused from beam, a broadcast's other TVs are taken to where its leader had played on to, however
+// long ago it last said where it is, until it says again: what's kept is by its word all along.
+func TestABroadcastPausedGoesOnFromWhereItPlayedTo(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		played float64 // since the leader last said where it is
+	}{{"half a second", 0.5}, {"20 s, not saying where", 20}} {
+		t.Run(tc.name, func(t *testing.T) {
+			now := time.Unix(1_800_000_000, 0)
+			g := &broadcast{now: func() time.Time { return now }, ctx: context.Background(), changed: func() {}, formats: map[bool]*format{false: {}}}
+			screen := &stage{say: looked{state: "PLAYING"}, unknown: true}
+			m := &member{g: g, tv: tv{screen: screen}, kind: "lg", via: "dlna", state: "playing", mode: "direct", at: 500, seen: now, length: 7200}
+			g.members = []*member{m}
+			is := func(when string, where, sure float64) {
+				t.Helper()
+				if got, kept := g.where(m), m.sure(); got != where || kept != sure {
+					t.Errorf("%s: others taken to %g, want %g; what's kept goes by %g, want %g", when, got, where, kept, sure)
+				}
+			}
+			do := func(paused bool) {
+				g.paused, g.pauses = paused, g.pauses+1
+				if err := m.catchUp(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for left := tc.played; left > 0; left-- {
+				now = now.Add(time.Duration(min(left, 1) * float64(time.Second)))
+				m.look()
+			}
+			to := 500 + tc.played
+			is("playing", to, 500)
+			do(true)
+			is("paused", to, 500)
+			now = now.Add(graceSeek + time.Second)
+			m.look()
+			is("paused, still not saying where", to, 500)
+			do(false)
+			now = now.Add(2 * time.Second)
+			is("resumed, 2 s on", to+2, 500)
+			do(true)
+			is("paused again", to+2, 500)
+			screen.unknown, screen.at, screen.say.state = false, 530, "PAUSED_PLAYBACK"
+			now = now.Add(graceSeek + time.Second)
+			m.look()
+			is("it says where", 530, 530)
+			do(false)
+			now = now.Add(graceSeek + time.Second)
+			screen.at, screen.say.state = 535, "PLAYING"
+			m.look()
+			now = now.Add(500 * time.Millisecond)
+			do(true)
+			is("paused as it's followed", 535.5, 535)
+			now = now.Add(time.Second) // in the grace
+			screen.at, screen.say.state = 536, "PAUSED_PLAYBACK"
+			m.look()
+			is("it says where, in the grace", 536, 536)
+			do(false)
+			now = now.Add(3 * time.Second)
+			do(true)
+			g.from, m.jump = 100, true // a seek
+			if err := m.catchUp(); err != nil {
+				t.Fatal(err)
+			}
+			is("taken elsewhere", 100, 100)
+		})
+	}
+}
