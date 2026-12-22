@@ -4,5 +4,17 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 out=$(mktemp -d)
+trap 'rm -rf -- "$out"' EXIT
 swiftc -o "$out/shelltests" Sources/Beam/Shell.swift Sources/Beam/Pin.swift Sources/Beam/ActionError.swift Sources/Beam/SpeakerOutput.swift Tests/ShellTests/main.swift
+# A deliberately stalled case must fail with its own name before the full
+# suite runs. Native Swift CI exercises the watchdog itself on every run.
+witness_status=0
+"$out/shelltests" --watchdog-witness > "$out/watchdog.log" 2>&1 || witness_status=$?
+cat "$out/watchdog.log"
+if [[ $witness_status != 124 ]] ||
+    ! grep -Fxq 'START diagnostic stall witness' "$out/watchdog.log" ||
+    ! grep -Fxq 'FAIL ShellTests watchdog timed out while running: diagnostic stall witness' "$out/watchdog.log"; then
+    echo "ShellTests watchdog witness failed (exit $witness_status)" >&2
+    exit 1
+fi
 "$out/shelltests"
