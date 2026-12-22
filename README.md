@@ -37,7 +37,7 @@ Beam is free and open source. It talks straight to your TVs and speakers over yo
 
 Install Beam with `brew install eyadsibai/tap/beam-tv` on macOS, `yay -S beam-tv-bin` on Arch or `nix profile install github:eyadsibai/beam-tv` with Nix. See [Install](#install) for other Linux distributions, the Mac app and building from source.
 
-If you are upgrading from an earlier version with a plain config, [convert it once](docs/configuration.md#upgrading-to-v0110) with `beam settings migrate` before using settings-dependent commands. The converter is available in v0.11.0 and will be removed in v0.12.0.
+If you are upgrading from an earlier version with a plain config, [convert it once](docs/configuration.md#upgrading-to-v0110) with `beam settings migrate` before using settings-dependent commands. The converter arrived in v0.11.0 and will be removed in a later release.
 
 Turn on your TVs and run `beam setup`: it finds your TVs and speakers in about 4 seconds, then pairs and names the one you pick. Run it again for each of the others. Then check which TV Beam controls when you don't name one.
 
