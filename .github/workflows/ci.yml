@@ -83,6 +83,9 @@ jobs:
           test -e .git
           go -C core test -count=1 ./internal/ci -run '^(TestRepositoryHasNoPython|TestNoPythonGuardFixtures)$'
 
+      - name: Documents say Rimokon, not Beam
+        run: go -C core test -count=1 ./internal/ci -run '^(TestDocumentsSayRimokon|TestDocumentsOldNameCheckFindsAPlantedBeam)$'
+
       - name: Go test discovery guard
         run: go -C core test -count=1 ./internal/ci -run '^(TestEveryGoTestPackageDisablesDiscovery|TestDiscoveryGuardFixtures)$'
 
