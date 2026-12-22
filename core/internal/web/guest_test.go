@@ -321,3 +321,34 @@ func TestGuestRequestTimeoutDoesNotEndItsPass(t *testing.T) {
 		t.Fatal("a canceled request was mistaken for an ended guest pass")
 	}
 }
+
+func TestGuestOwnerNonceCacheIsBoundedAndPrunesExpiredEntries(t *testing.T) {
+	s, key := guestFixture(t)
+	s.guests.refresh(s.currentKey)
+	instance, err := s.guests.instance()
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	s.guests.ownerNonces = map[[32]byte]time.Time{}
+	for i := range maxOwnerNonces {
+		digest := sha256.Sum256([]byte(strconv.Itoa(i)))
+		s.guests.ownerNonces[digest] = now.Add(time.Minute)
+	}
+	body := []byte(`{"action":"list"}`)
+	proof, err := GuestOwnerProof(key.Load().(string), instance, body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := s.guests.authorizeOwner(s.currentKey, proof, body); ok {
+		t.Fatal("owner nonce cache accepted more entries than its bound")
+	}
+	expired := sha256.Sum256([]byte("0"))
+	s.guests.ownerNonces[expired] = now.Add(-time.Second)
+	if _, ok := s.guests.authorizeOwner(s.currentKey, proof, body); !ok {
+		t.Fatal("expired cache entry was not reclaimed")
+	}
+	if len(s.guests.ownerNonces) != maxOwnerNonces {
+		t.Fatal("nonce cache exceeded its bound")
+	}
+}

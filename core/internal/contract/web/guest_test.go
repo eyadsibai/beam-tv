@@ -101,7 +101,9 @@ func TestGuestPassControlsOneTV(t *testing.T) {
 	equals(t, w.req("POST", "/guest/api/status", object{}, guest).object(t)["data"].(object)["volume"], float64(11))
 	listed := w.guestOwnerReq(object{"action": "list"})
 	equals(t, listed.code, 200)
-	contains(t, string(listed.body), id)
+	if !strings.Contains(string(listed.body), id) {
+		t.Fatal("guest pass list omitted its ID")
+	}
 	lacks(t, string(listed.body), key)
 	equals(t, w.guestOwnerReq(object{"action": "revoke", "id": id}).code, 200)
 	equals(t, w.req("POST", "/guest/api/key", object{"key": "up"}, guest).code, 403)
