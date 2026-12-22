@@ -507,12 +507,17 @@ func TestVariables(t *testing.T) {
 
 func TestDoctorNamesWhatIsOld(t *testing.T) {
 	h := upgraded(t)
-	unit := "config/systemd/user/devmode.service"
-	file(t, h, unit, "[Service]\nExecStart=/usr/bin/beam devmode renew\n")
+	unit := func(by string) {}
+	if goruntime.GOOS == "linux" { // doctor reads systemd's units there alone
+		unit = func(by string) {
+			file(t, h, "config/systemd/user/devmode.service", "[Service]\nExecStart=/usr/bin/"+by+" devmode renew\n")
+		}
+	}
+	unit("beam")
 	r := h.With("BEAM_TV=living").Run("beam", "doctor")
 	mustSay(t, r.Out, h.Path("config/beam"), h.Path("state/beam"), h.Path("cache/beam"), "beam settings move",
 		"BEAM_TV", "RIMOKON_TV", "run as beam")
-	if goruntime.GOOS == "linux" { // systemd's units are there alone
+	if goruntime.GOOS == "linux" {
 		mustSay(t, r.Out, "devmode.service runs beam")
 	}
 	if by := h.Run("rimokon", "doctor").Out; !strings.Contains(by, "rimokon settings move") || strings.Contains(by, "→ beam settings move") {
@@ -523,7 +528,7 @@ func TestDoctorNamesWhatIsOld(t *testing.T) {
 	}
 
 	h.Run("rimokon", "settings", "move")
-	file(t, h, unit, "[Service]\nExecStart=/usr/bin/rimokon devmode renew\n")
+	unit("rimokon")
 	r = h.With("RIMOKON_TV=living", "RIMOKON_NO_DISCOVERY=1").Without("BEAM_NO_DISCOVERY").Run("rimokon", "doctor")
 	if strings.Contains(r.Out, "old name") || strings.Contains(r.Out, "RIMOKON_") {
 		t.Errorf("nothing is old here:\n%s", r.Out)
