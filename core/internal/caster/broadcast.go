@@ -1160,7 +1160,7 @@ func (m *member) look() {
 				(!m.midRun.IsZero() || !m.wentOn.IsZero() && now.Sub(m.wentOn) <= runOn) // (one that stood longer had stopped)
 			if mid {
 				if m.midRun.IsZero() {
-					m.midRun, m.seen = m.wentOn, m.wentOn
+					m.midRun, m.seen, m.ahead = m.wentOn, m.wentOn, 0 // (a hold may have ended in this look)
 				}
 			} else if !m.midRun.IsZero() && (known || l.state == "PAUSED_PLAYBACK") {
 				counted := m.where()

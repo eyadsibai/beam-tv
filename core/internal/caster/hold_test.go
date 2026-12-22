@@ -579,3 +579,37 @@ func TestABroadcastLGsStandAfterAnEarlierHold(t *testing.T) {
 		t.Errorf("paused, the TV at 0:00: at %g", got)
 	}
 }
+
+// An LG still loading whose clock comes on right to where status holds has said it's there: what's
+// kept, and where commands go from, are by that, in the look it does so at and as it runs on again.
+func TestAnLGsHoldEndsAsItLoadsOn(t *testing.T) {
+	for _, kind := range []struct {
+		name string
+		at   func(*testing.T, bool) followed
+	}{{"player", playerAt}, {"broadcast", memberAt}} {
+		t.Run(kind.name, func(t *testing.T) {
+			f := kind.at(t, false)
+			for range 9 {
+				f.act("plays")
+			}
+			for range 4 {
+				f.act("loads")
+			}
+			f.act("plays")
+			if _, held, _ := f.counts(); !held {
+				t.Fatal("status doesn't hold")
+			}
+			status, _ := f.at()
+			f.tv.at, f.tv.say.state = status, "LG_TRANSITIONING"
+			for i := range 3 {
+				f.look()
+				if got := f.sure(); got != f.tv.at {
+					t.Errorf("look %d: what's kept goes by %g, the TV at %g", i, got, f.tv.at)
+				}
+				if status, commands := f.at(); commands < status || commands > status+1 {
+					t.Errorf("look %d: status at %g, commands go from %g", i, status, commands)
+				}
+			}
+		})
+	}
+}
