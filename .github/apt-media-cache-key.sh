@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# The Linux media package cache is only an accelerator. apt-install.sh checks
+# every restored archive against the freshly authenticated package plan.
+set -euo pipefail
+export LC_ALL=C
+sources=${APT_CONFIG_ROOT:-/etc/apt}
+os_release=${APT_OS_RELEASE:-/etc/os-release}
+arch=$(dpkg --print-architecture)
+[[ $arch =~ ^[a-z0-9]+$ ]]
+source_hash=$({
+  sha256sum -- "$os_release"
+  for file in "$sources/sources.list" "$sources/apt-mirrors.txt" "$sources/sources.list.d/"*.list "$sources/sources.list.d/"*.sources; do
+    if [[ -f $file ]]; then sha256sum -- "$file"; fi
+  done
+} | sha256sum)
+versions=$({
+  # The runner's package candidates and installed versions can change between
+  # image updates. A new exact key retains the older, hash-checked restore key.
+  apt-cache policy ffmpeg yt-dlp
+  dpkg-query -W -f '${Package}\t${Architecture}\t${Version}\n' | sort
+} | sha256sum)
+prefix="beam-ci-media-apt-v1-$arch-${source_hash%% *}-"
+path="$RUNNER_TEMP/beam-apt-media-archives"
+mkdir -p -- "$path"
+printf 'path=%s\nprefix=%s\nkey=%s%s\n' "$path" "$prefix" "$prefix" "${versions%% *}" >> "$GITHUB_OUTPUT"

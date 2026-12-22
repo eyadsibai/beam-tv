@@ -1,0 +1,17 @@
+name: Restore Ubuntu media package archives
+description: Reuse complete media package downloads after apt verifies them against updated repository metadata.
+outputs:
+  path:
+    description: Runner-owned cache of completed deb files
+    value: ${{ steps.inventory.outputs.path }}
+runs:
+  using: composite
+  steps:
+    - id: inventory
+      shell: bash
+      run: .github/apt-media-cache-key.sh
+    - uses: actions/cache@v4
+      with:
+        path: ${{ steps.inventory.outputs.path }}/*.deb
+        key: ${{ steps.inventory.outputs.key }}
+        restore-keys: ${{ steps.inventory.outputs.prefix }}

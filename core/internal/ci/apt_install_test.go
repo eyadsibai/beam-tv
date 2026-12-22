@@ -1,6 +1,7 @@
 package ci
 
 import (
+	"crypto/sha256"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -45,7 +46,7 @@ func newAptFixture(t *testing.T) *aptFixture {
 	} else if err != nil {
 		t.Fatal(err)
 	}
-	f.bin = packagingTools(t, "bash", "env", "grep", "mv", "sleep", "timeout", "wc")
+	f.bin = packagingTools(t, "bash", "env", "grep", "mv", "sleep", "timeout", "wc", "mkdir", "mktemp", "chmod", "rm", "cp", "sha256sum", "stat", "cat")
 	packagingMkdir(t, f.sources)
 	f.stub("sudo", `exec "$@"`)
 	f.stub("dpkg-query", `for p; do :; done; [ -e "$APT_TEST_ROOT/has-$p" ] && echo installed`)
@@ -64,7 +65,11 @@ func (f *aptFixture) apt(fails int, lacks string) {
 	f.t.Helper()
 	f.stub("apt-get", fmt.Sprintf(`echo "$*" >> "$APT_TEST_LOG"
 [ "$(wc -l < "$APT_TEST_LOG")" -gt %d ] || exit 100
-case "$*" in *" install "*) for p; do [ "$p" = %q ] && exit 100; : > "$APT_TEST_ROOT/has-${p##*/}"; done ;; esac`, fails, lacks))
+case "$*" in
+ *" install "*) for p; do [ "$p" = %q ] && exit 100; done
+   case "$*" in *" --download-only "*) exit 0 ;; esac
+   for p; do : > "$APT_TEST_ROOT/has-${p##*/}"; done ;;
+esac`, fails, lacks))
 }
 
 var aptCommand = regexp.MustCompile(`(update|install).*`)
@@ -111,7 +116,7 @@ func TestAptFromUbuntuAlone(t *testing.T) {
 		want = append(want, name+".disabled")
 	}
 	code, out, asked := f.install("--no-install-recommends", "ffmpeg", "yt-dlp")
-	expectApt(t, code, out, asked, 0, []string{"update", "install -y --download-only --no-install-recommends ffmpeg yt-dlp", "install -y --no-install-recommends ffmpeg yt-dlp"})
+	expectApt(t, code, out, asked, 0, []string{"update", "install -y --download-only --no-install-recommends ffmpeg yt-dlp", "install -y --no-download --no-install-recommends ffmpeg yt-dlp"})
 	entries, err := os.ReadDir(f.sources)
 	if err != nil {
 		t.Fatal(err)
@@ -143,7 +148,7 @@ func TestAptTriesAgain(t *testing.T) {
 	f := newAptFixture(t)
 	f.apt(2, "")
 	code, out, asked := f.install("zsh")
-	expectApt(t, code, out, asked, 0, []string{"update", "update", "update", "install -y --download-only zsh", "install -y zsh"})
+	expectApt(t, code, out, asked, 0, []string{"update", "update", "update", "install -y --download-only zsh", "install -y --no-download zsh"})
 	f.apt(9, "")
 	code, out, asked = f.install("zsh")
 	expectApt(t, code, out, asked, 1, []string{"update", "update", "update"})
@@ -165,7 +170,7 @@ case "$*" in *" install "*) for p; do : > "$APT_TEST_ROOT/has-${p##*/}"; done ;;
 exit 0`)
 	start := time.Now()
 	code, out, asked := f.install("APT_TRY_SECONDS=1", "zsh")
-	expectApt(t, code, out, asked, 0, []string{"update", "update", "install -y --download-only zsh", "install -y --download-only zsh", "install -y zsh"})
+	expectApt(t, code, out, asked, 0, []string{"update", "update", "install -y --download-only zsh", "install -y --download-only zsh", "install -y --no-download zsh"})
 	if took := time.Since(start); took > 15*time.Second {
 		t.Fatalf("a stalled try held it for %s", took)
 	}
@@ -177,9 +182,237 @@ exit 0`)
 func TestAptMissingPackageFailsByName(t *testing.T) {
 	f := newAptFixture(t)
 	f.apt(0, "ffmpeg")
+	testFile(t, filepath.Join(f.root, "has-zsh"), "", 0o600)
 	code, out, _ := f.install("zsh", "ffmpeg")
 	if code != 1 || !strings.Contains(out, "::error::not installed: ffmpeg\n") {
 		t.Fatalf("exit %d: %s", code, out)
+	}
+}
+
+func TestAptFailedAcquisitionNeverInstalls(t *testing.T) {
+	f := newAptFixture(t)
+	f.stub("apt-get", `echo "$*" >> "$APT_TEST_LOG"
+case "$*" in *" --download-only "*) exit 100 ;; *" install "*) : > "$APT_TEST_ROOT/has-ffmpeg" ;; esac`)
+	code, out, asked := f.install("ffmpeg")
+	expectApt(t, code, out, asked, 1, []string{"update", "install -y --download-only ffmpeg", "install -y --download-only ffmpeg", "install -y --download-only ffmpeg"})
+	if !strings.Contains(out, "ffmpeg") || !strings.Contains(out, "not installed") {
+		t.Fatal(out)
+	}
+}
+
+func TestAptBoundsAcquisitionAcrossRetries(t *testing.T) {
+	f := newAptFixture(t)
+	f.stub("apt-get", `echo "$*" >> "$APT_TEST_LOG"
+case "$*" in *" update") sleep 1 ;; *" --download-only "*) exec sleep 30 ;; *" install "*) exit 99 ;; esac`)
+	start := time.Now()
+	code, out, asked := f.install("APT_TRY_SECONDS=3", "APT_ACQUIRE_SECONDS=2", "ffmpeg")
+	if code != 1 || time.Since(start) > 15*time.Second || len(asked) > 2 || strings.Contains(out, "timed out after 3 s") || !strings.Contains(out, "not installed: ffmpeg") {
+		t.Fatalf("acquisition budget: exit %d calls %v elapsed %s\n%s", code, asked, time.Since(start), out)
+	}
+}
+
+func TestAptBoundsStalledOfflineConfiguration(t *testing.T) {
+	f := newAptFixture(t)
+	f.stub("apt-get", `echo "$*" >> "$APT_TEST_LOG"
+case "$*" in *" --download-only "*) exit 0 ;; *" install "*) exec sleep 8 ;; esac`)
+	start := time.Now()
+	code, out, asked := f.install("APT_CONFIGURE_SECONDS=1", "ffmpeg")
+	if code != 1 || time.Since(start) > 15*time.Second || !slices.Contains(asked, "install -y --no-download ffmpeg") || !strings.Contains(out, "timed out after 1 s") || !strings.Contains(out, "not installed: ffmpeg") {
+		t.Fatalf("configuration budget: exit %d calls %v elapsed %s\n%s", code, asked, time.Since(start), out)
+	}
+}
+
+func TestAptVerifiesCachedArchiveAgainstAuthenticatedPlan(t *testing.T) {
+	for _, tc := range []struct {
+		name              string
+		corrupt, noSHA256 bool
+	}{{"valid", false, false}, {"equal-size corrupt", true, false}, {"no SHA256", false, true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newAptFixture(t)
+			cache, archives := filepath.Join(f.root, "cache"), filepath.Join(f.root, "archives")
+			packagingMkdir(t, cache)
+			packagingMkdir(t, archives)
+			const filename = "ffmpeg_1_amd64.deb"
+			const good = "good fixture bytes"
+			bad := "evil fixture bytes"
+			if !tc.corrupt {
+				bad = good
+			}
+			testFile(t, filepath.Join(cache, filename), bad, 0600)
+			digest := sha256.Sum256([]byte(good))
+			hash := fmt.Sprintf("SHA256:%x", digest)
+			if tc.noSHA256 {
+				hash = "MD5Sum:0123456789abcdef0123456789abcdef"
+			}
+			f.stub("apt-get", fmt.Sprintf(`echo "$*" >> "$APT_TEST_LOG"
+for arg; do case "$arg" in Dir::Cache::archives=*) archive=${arg#*=} ;; esac; done
+case "$*" in
+ *" --print-uris "*) printf "'https://example.invalid/ffmpeg.deb' %%s %%s %%s\n" %q %d %q ;;
+ *" --download-only "*)
+   [ -n "$archive" ] || exit 99
+   if [ -f "$archive/%s" ]; then
+     [ "$(cat "$archive/%s")" = %q ] || exit 99
+     echo hit > "$APT_TEST_ROOT/cache-result"
+   else
+     echo fetched > "$APT_TEST_ROOT/cache-result"
+     printf %%s %q > "$archive/%s"
+   fi ;;
+ *" --no-download "*) [ "$(cat "$archive/%s")" = %q ] && : > "$APT_TEST_ROOT/has-ffmpeg" ;;
+ *" install "*) exit 99 ;;
+esac`, filename, len(good), hash, filename, filename, good, good, filename, filename, good))
+			code, out, _ := f.install("APT_ARCHIVE_CACHE="+cache, "APT_ARCHIVES_ROOT="+archives, "ffmpeg")
+			if code != 0 {
+				t.Fatal(out)
+			}
+			want := "hit\n"
+			if tc.corrupt || tc.noSHA256 {
+				want = "fetched\n"
+			}
+			if got := packagingRead(t, filepath.Join(f.root, "cache-result")); got != want {
+				t.Errorf("cache handling %q, want %q", got, want)
+			}
+			entriesInPlan := "1"
+			if tc.noSHA256 {
+				entriesInPlan = "0"
+			}
+			if !strings.Contains(out, "APT archive plan has "+entriesInPlan+" SHA256 entries") {
+				t.Fatal("unexpected package plan diagnostics")
+			}
+			if got := packagingRead(t, filepath.Join(cache, filename)); got != good {
+				t.Error("cache retained an invalid package")
+			}
+			entries, err := os.ReadDir(archives)
+			if err != nil || len(entries) != 0 {
+				t.Fatal("temporary apt archives were not removed", err)
+			}
+		})
+	}
+}
+
+func TestAptKeepsCompletedAndPartialDownloadsForRetry(t *testing.T) {
+	f := newAptFixture(t)
+	cache, archives := filepath.Join(f.root, "cache"), filepath.Join(f.root, "archives")
+	packagingMkdir(t, cache)
+	packagingMkdir(t, archives)
+	const data = "fixture archive"
+	digest := fmt.Sprintf("%x", sha256.Sum256([]byte(data)))
+	f.stub("apt-get", fmt.Sprintf(`echo "$*" >> "$APT_TEST_LOG"
+for arg; do case "$arg" in Dir::Cache::archives=*) archive=${arg#*=} ;; esac; done
+case "$*" in
+ *" --print-uris "*) printf "'https://example.invalid/one.deb' one_1_amd64.deb %d SHA256:%s\n'https://example.invalid/two.deb' two_1_amd64.deb %d SHA256:%s\n" ;;
+ *" --download-only "*)
+   [ -n "$archive" ] || exit 99
+   if [ ! -e "$APT_TEST_ROOT/attempt" ]; then
+     : > "$APT_TEST_ROOT/attempt"
+     mkdir -p "$archive/partial"
+     printf %%s %q > "$archive/one_1_amd64.deb"
+     printf partial > "$archive/partial/two_1_amd64.deb"
+     exit 100
+   fi
+   [ "$(cat "$archive/one_1_amd64.deb")" = %q ] || exit 99
+   [ "$(cat "$archive/partial/two_1_amd64.deb")" = partial ] || exit 99
+   printf %%s %q > "$archive/two_1_amd64.deb" ;;
+ *" --no-download "*) : > "$APT_TEST_ROOT/has-ffmpeg" ;;
+ *" install "*) exit 99 ;;
+esac`, len(data), digest, len(data), digest, data, data, data))
+	code, out, _ := f.install("APT_ARCHIVE_CACHE="+cache, "APT_ARCHIVES_ROOT="+archives, "ffmpeg")
+	if code != 0 {
+		t.Fatal(out)
+	}
+	for _, name := range []string{"one_1_amd64.deb", "two_1_amd64.deb"} {
+		if got := packagingRead(t, filepath.Join(cache, name)); got != data {
+			t.Errorf("archive %s wasn't saved", name)
+		}
+	}
+	entries, err := os.ReadDir(cache)
+	if err != nil || len(entries) != 2 {
+		t.Fatal("partial or scratch file escaped into the persistent cache")
+	}
+}
+
+func TestCIMediaArchiveCachePrecedesBoundedProvisioning(t *testing.T) {
+	root := packagingRoot(t)
+	workflow := packagingRead(t, filepath.Join(root, ".github", "workflows", "ci.yml"))
+	for _, tc := range []struct{ job, step string }{{"contract-go", "FFmpeg, ffprobe and yt-dlp"}, {"contract-one-loopback", "FFmpeg, ffprobe and yt-dlp"}, {"go", "ffmpeg and yt-dlp"}, {"e2e", "ffmpeg, yt-dlp and user namespaces"}} {
+		job := nativeJob(t, workflow, tc.job)
+		before, after, found := strings.Cut(job, "      - name: "+tc.step+"\n")
+		if !found || !strings.Contains(before, "uses: ./.github/actions/apt-media-cache") {
+			t.Errorf("%s must restore media archives before provisioning", tc.job)
+			continue
+		}
+		step, _, _ := strings.Cut(after, "\n      - ")
+		if !strings.Contains(step, "timeout-minutes: 12") || !strings.Contains(step, "APT_ARCHIVE_CACHE: ${{ steps.media-archives.outputs.path }}") {
+			t.Errorf("%s missing bounded cache-backed provisioning", tc.job)
+		}
+	}
+	action := packagingRead(t, filepath.Join(root, ".github", "actions", "apt-media-cache", "action.yml"))
+	for _, want := range []string{"uses: actions/cache@v4", "path: ${{ steps.inventory.outputs.path }}/*.deb", "key: ${{ steps.inventory.outputs.key }}", "restore-keys: ${{ steps.inventory.outputs.prefix }}", ".github/apt-media-cache-key.sh"} {
+		if !strings.Contains(action, want) {
+			t.Errorf("media cache is missing %s", want)
+		}
+	}
+}
+
+func TestMediaAptCacheKeySeparatesSourcesArchitectureAndVersions(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("apt is Linux's")
+	}
+	root := t.TempDir()
+	bin := packagingTools(t, "bash", "mkdir", "sha256sum", "sort", "cat")
+	for _, name := range []string{"apt-cache", "dpkg", "dpkg-query"} {
+		fixture := map[string]string{"apt-cache": "candidate", "dpkg": "arch", "dpkg-query": "installed"}[name]
+		testFile(t, filepath.Join(bin, name), "#!/bin/sh\ncat \"$APT_KEY_TEST_ROOT/"+fixture+"\"\n", 0700)
+	}
+	for name, value := range map[string]string{"os-release": "ID=ubuntu\nVERSION_ID=24.04\n", "sources.list": "deb http://archive.ubuntu.com/ubuntu noble main\n", "candidate": "ffmpeg 1\n", "installed": "libfixture 1\n", "arch": "amd64\n"} {
+		testFile(t, filepath.Join(root, name), value, 0600)
+	}
+	script := filepath.Join(packagingRoot(t), ".github", "apt-media-cache-key.sh")
+	output := filepath.Join(root, "output")
+	key := func() (prefix, full string) {
+		testFile(t, output, "", 0600)
+		result := runPackaging(t, root, bin, []string{"APT_KEY_TEST_ROOT=" + root, "APT_CONFIG_ROOT=" + root, "APT_OS_RELEASE=" + filepath.Join(root, "os-release"), "RUNNER_TEMP=" + root, "GITHUB_OUTPUT=" + output}, true, script)
+		if result.code != 0 {
+			t.Fatalf("cache key: %s", result.out)
+		}
+		for _, line := range strings.Split(packagingRead(t, output), "\n") {
+			k, v, _ := strings.Cut(line, "=")
+			switch k {
+			case "prefix":
+				prefix = v
+			case "key":
+				full = v
+			}
+		}
+		if prefix == "" || full == "" || !strings.HasPrefix(full, prefix) {
+			t.Fatal("missing cache key or restore prefix")
+		}
+		return prefix, full
+	}
+	prefix, first := key()
+	testFile(t, filepath.Join(root, "candidate"), "ffmpeg 2\n", 0600)
+	p, second := key()
+	if p != prefix || second == first {
+		t.Fatal("version changes must change the exact key but retain the verified-restore prefix")
+	}
+	testFile(t, filepath.Join(root, "installed"), "libfixture 2\n", 0600)
+	p, third := key()
+	if p != prefix || third == second {
+		t.Fatal("installed inventory changes must change the exact key")
+	}
+	testFile(t, filepath.Join(root, "sources.list"), "deb http://archive.ubuntu.com/ubuntu noble universe\n", 0600)
+	p, _ = key()
+	if p == prefix {
+		t.Fatal("different repository sources shared a restore prefix")
+	}
+	testFile(t, filepath.Join(root, "arch"), "arm64\n", 0600)
+	next, _ := key()
+	if next == p {
+		t.Fatal("architectures shared a restore prefix")
+	}
+	testFile(t, filepath.Join(root, "os-release"), "ID=ubuntu\nVERSION_ID=26.04\n", 0600)
+	p, _ = key()
+	if p == next {
+		t.Fatal("different operating system versions shared a restore prefix")
 	}
 }
 
