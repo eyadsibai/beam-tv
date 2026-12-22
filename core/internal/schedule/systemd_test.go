@@ -250,7 +250,7 @@ func TestSystemdRefreshesWorkerOrRebindsInactiveStore(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			home := t.TempDir()
 			t.Setenv("HOME", home)
-			t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, "first % profile"))
+			t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, `first %% "profile"\settings`))
 			t.Setenv("XDG_STATE_HOME", filepath.Join(home, "state"))
 			t.Setenv("XDG_RUNTIME_DIR", filepath.Join(home, "run"))
 			t.Setenv("PATH", home)
@@ -322,16 +322,139 @@ fi
 // Only a single generated quoted assignment establishes each binding. An
 // alternate shell-like quoting form must not hide another systemd assignment.
 func TestWorkerFoldersRefusesAmbiguousEnvironment(t *testing.T) {
-	base := "Environment=\"XDG_CONFIG_HOME=/settings\"\nEnvironment=\"XDG_STATE_HOME=/state\"\n"
-	for _, extra := range []string{
-		"Environment=`PATH=/bin XDG_CONFIG_HOME=/other`\n",
-		"Environment=XDG_CONFIG_HOME=/other\n",
-		"EnvironmentFile=/other\n",
-		"UnsetEnvironment=XDG_CONFIG_HOME\n",
-		"Environment=\"XDG_CONFIG_HOME=/other\"\n",
+	home := t.TempDir()
+	settings, state := filepath.Join(home, `settings %% "profile"\path`), filepath.Join(home, "state")
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", settings)
+	t.Setenv("XDG_STATE_HOME", state)
+	t.Setenv("XDG_RUNTIME_DIR", filepath.Join(home, "run"))
+	t.Setenv("PATH", home)
+	launcher := filepath.Join(home, `beam %"moved"\binary`)
+	if err := os.WriteFile(launcher, nil, 0700); err != nil {
+		t.Fatal(err)
+	}
+	base, err := (Systemd{Launcher: launcher}).serviceUnit()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if folders, ok := workerFolders(base); !ok || folders != [2]string{settings, state} {
+		t.Fatalf("generated binding not preserved: %v", folders)
+	}
+	pathWord, err := quoteSystemd("PATH=" + home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pathLine := "Environment=" + pathWord + "\n"
+	const noDiscovery = "Environment=\"BEAM_NO_DISCOVERY=1\"\n"
+	for _, tc := range []struct {
+		name, unit string
+	}{
+		{"alternate quoting", strings.Replace(base, pathLine, "Environment=`PATH=/bin XDG_CONFIG_HOME=/other`\n", 1)},
+		{"unquoted assignment", base + "Environment=XDG_CONFIG_HOME=/other\n"},
+		{"external file", base + "EnvironmentFile=/other\n"},
+		{"unset", base + "UnsetEnvironment=XDG_CONFIG_HOME\n"},
+		{"duplicate config", base + "Environment=\"XDG_CONFIG_HOME=/other\"\n"},
+		{"duplicate path", base + "Environment=\"PATH=/other\"\n"},
+		{"unknown variable", base + "Environment=\"UNKNOWN=/other\"\n"},
+		{"discovery enabled", strings.Replace(base, noDiscovery, "Environment=\"BEAM_NO_DISCOVERY=0\"\n", 1)},
+		{"discovery omitted", strings.Replace(base, noDiscovery, "", 1)},
 	} {
-		if _, ok := workerFolders(base + extra); ok {
-			t.Fatalf("accepted an unverified environment directive: %q", extra)
+		t.Run(tc.name, func(t *testing.T) {
+			if _, ok := workerFolders(tc.unit); ok {
+				t.Fatal("accepted an unverified environment directive")
+			}
+		})
+	}
+}
+
+func TestSystemdRefusesUnverifiedWorkerBinding(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("Linux scheduler")
+	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, "selected"))
+	t.Setenv("XDG_STATE_HOME", filepath.Join(home, "state"))
+	t.Setenv("XDG_RUNTIME_DIR", filepath.Join(home, "run"))
+	t.Setenv("PATH", home)
+	if err := os.WriteFile(filepath.Join(home, "systemctl"), []byte("#!/bin/sh\nprintf 'call\\n' >> \"$HOME/calls\"\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	launcher := filepath.Join(home, "beam")
+	if err := os.WriteFile(launcher, nil, 0700); err != nil {
+		t.Fatal(err)
+	}
+	svc := Systemd{Dir: filepath.Join(home, "state", "beam", "schedule"), Launcher: launcher}
+	store := Store{Dir: svc.Dir}
+	rule, err := ParseRule("daily", "23:00", "UTC")
+	if err != nil {
+		t.Fatal(err)
+	}
+	add := func() error {
+		_, err := store.Add(t.Context(), rule, examplePlan(), time.Now(), func() error { return svc.Install(t.Context()) })
+		return err
+	}
+	if err := add(); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(svc.Dir, "beam-schedule.service")
+	prior, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var configLine string
+	for _, line := range strings.Split(string(prior), "\n") {
+		if strings.HasPrefix(line, `Environment="XDG_CONFIG_HOME=`) {
+			configLine = line + "\n"
+			break
+		}
+	}
+	if configLine == "" {
+		t.Fatal("no config assignment")
+	}
+	// Systemd ignores Environment in [Unit] and other sections, and
+	// continuations can turn a seemingly separate assignment into part of
+	// a different directive. A refresh must not guess the active binding.
+	withoutConfig := strings.Replace(string(prior), configLine, "", 1)
+	beforeCalls, err := os.ReadFile(filepath.Join(home, "calls"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", home+string(os.PathListSeparator)+filepath.Join(home, "venv"))
+	cases := []struct {
+		name, unit string
+	}{
+		{"unit section", strings.Replace(withoutConfig, "[Unit]\n", "[Unit]\n"+configLine, 1)},
+		{"unknown section", withoutConfig + "[Other]\n" + configLine},
+		{"malformed section", strings.Replace(string(prior), "[Service]", "[Service", 1)},
+		{"repeated service section", withoutConfig + "[Service]\n" + configLine},
+		{"continued directive", strings.Replace(string(prior), configLine, "Description=continued \\\n"+configLine, 1)},
+		{"reset", string(prior) + "Environment=\n"},
+		{"external file", string(prior) + "EnvironmentFile=/other\n"},
+		{"unset", string(prior) + "UnsetEnvironment=XDG_CONFIG_HOME\n"},
+	}
+	for _, tc := range cases {
+		if !t.Run(tc.name, func(t *testing.T) {
+			if err := os.WriteFile(path, []byte(tc.unit), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if err := add(); err == nil {
+				t.Fatal("active schedules were rebound from an unverified settings folder")
+			}
+			after, err := os.ReadFile(path)
+			if err != nil || string(after) != tc.unit {
+				t.Fatal("unverified service replaced")
+			}
+			afterCalls, err := os.ReadFile(filepath.Join(home, "calls"))
+			if err != nil || string(afterCalls) != string(beforeCalls) {
+				t.Fatal("unverified service reloaded")
+			}
+			rows, err := store.List(t.Context())
+			if err != nil || len(rows) != 1 || !rows[0].Enabled {
+				t.Fatal("unverified worker changed saved schedules")
+			}
+		}) {
+			return
 		}
 	}
 }
