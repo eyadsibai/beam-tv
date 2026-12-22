@@ -61,8 +61,11 @@ Run `rimokon setup` again for each other TV. It saves the speakers it finds by i
 Two commands show what would happen, without contacting any TV or speaker. Both take `--json` for other programs:
 
 ```sh
-rimokon explain bedroom vol 20                            # which device a command would reach
-rimokon cast --plan movie.mp4 --to living,bedroom         # would each TV play this file as it is?
+# which device would this command reach?
+rimokon explain bedroom vol 20
+
+# would each TV play this file as it is?
+rimokon cast --plan movie.mp4 --to living,bedroom
 ```
 
 Put `--plan` right after `cast`. It doesn't work with the queue's commands.
@@ -181,7 +184,7 @@ We test on a real LG TV. The other kinds are tested with emulators and simulator
 
 | Feature | LG webOS (2014+) | Samsung Tizen (2016+) | Android TV / Google TV | Chromecast, Nest displays | Other DLNA TVs | Plugged in, over HDMI-CEC (Linux) | Needs |
 |---|---|---|---|---|---|---|---|
-| Found automatically by `rimokon setup` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ with a CEC adapter | TV on, same network (not a guest network); for HDMI-CEC, `libcec` and an adapter ([setup](docs/install.md#a-tv-over-hdmi-cec)) |
+| Found by `rimokon setup` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ with a CEC adapter | TV on, same network (not a guest network); for HDMI-CEC, `libcec` and an adapter ([setup](docs/install.md#a-tv-over-hdmi-cec)) |
 | Power, inputs, apps, keys, terminal remote | ✅ | ✅ | ✅ | No | No | Power, keys, and switching to this computer; no apps | Pair once (accept the prompt, or type the code, on the TV); HDMI-CEC needs no pairing |
 | Volume and mute | ✅ | ✅ | ✅ | ✅ | Most, while casting | Up, down and mute; a level through an audio system | Nothing extra |
 | Turn on from the laptop | ✅ | ✅ | ✅ most models | Casting turns the TV on (HDMI-CEC) | No | ✅ | The TV's "Turn on via Wi-Fi / network standby" setting, or CEC on in its settings |
@@ -296,6 +299,8 @@ To update: `git pull && ./install.sh`; the caster's background service picks up 
 - **[Testing on a real TV](docs/testing-on-a-real-tv.md)**: the automated checks on your own TV, and what to check by eye and ear
 
 ## Contributing
+
+New here? Start with the [contributor jobs](CONTRIBUTING.md#contributor-jobs), and comment on the issue before you start.
 
 Issues and pull requests are welcome, especially [reports of which TV models work](https://github.com/eyadsibai/rimokon/issues/new?template=tv_report.yml) (Android TV ones most of all), [letter-grid layouts for more apps](https://github.com/eyadsibai/rimokon/issues/new?template=grid_layout.yml), and more TV brands (Roku and Fire TV are next). Before opening a PR, check formatting with `gofmt -l core`, run `go vet ./...` and `GOOS=darwin go vet ./...` from `core/`, and follow the sealed race and contract test instructions in CONTRIBUTING.md. A change people will notice also updates the README or [the guides](docs/), [the agent skill](skills/rimokon/SKILL.md) and, if it shows there, [the website](site/index.html), in the same PR. [CONTRIBUTING.md](CONTRIBUTING.md) explains how Rimokon is put together and how it's tested.
 

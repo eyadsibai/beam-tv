@@ -29,7 +29,7 @@ Packages:
 
 Rimokon and `rimokon doctor` suggest how to install a missing tool on your system. If Rimokon can't identify your distribution, it shows the commands it knows for that tool.
 
-The Homebrew formula, the AUR package and the Nix flake install the same required programs. What each one is for:
+The Homebrew formula, the AUR package and the Nix flake install the same required programs.
 
 ### What each program is for
 
@@ -165,13 +165,11 @@ Every command completes its subcommands, remote keys, and your TV, speaker and s
 
 Beam is now called Rimokon. It's the same program: your TVs stay paired, and your settings and scenes keep working. The `beam` command still works too, and reminds you of the new name. Update it the way you installed it:
 
-| You installed it with | Run |
-|---|---|
-| The AUR | `yay -S rimokon-bin` (or `rimokon`, to build it from source). Say yes when it asks to replace the old package |
-| Homebrew | `brew update && brew upgrade`. It moves the commands and the Mac app to their new names |
-| Nix | `nix profile remove beam-tv`, then `nix profile install github:eyadsibai/rimokon`. In your own flake, change the input's address to that one |
-| `install.sh` | In your checkout: `git remote set-url origin https://github.com/eyadsibai/rimokon.git`, then `git pull && ./install.sh` |
-| The Omarchy bar widget | It has a new home, so an update alone doesn't move you. Run `omarchy plugin update eyad.beam`, open the widget's panel, and run the command it shows. Your widget keeps its place and settings |
+- **The AUR:** `yay -S rimokon-bin` (or `rimokon`, to build it from source). Say yes when it asks to replace the old package.
+- **Homebrew:** `brew update && brew upgrade`. It moves the commands and the Mac app to their new names.
+- **Nix:** `nix profile remove beam-tv`, then `nix profile install github:eyadsibai/rimokon`. In your own flake, change the input's address to that one.
+- **`install.sh`:** in your checkout, run `git remote set-url origin https://github.com/eyadsibai/rimokon.git`, then `git pull && ./install.sh`.
+- **The Omarchy bar widget:** it has a new home, so an update alone doesn't move you. Run `omarchy plugin update eyad.beam`, open the widget's panel, and run the command it shows. Your widget keeps its place and settings.
 
 When you like, run `rimokon settings move` once to give your settings folder the new name too. [What it does, and what else has a new name](configuration.md#the-new-name-rimokon).
 

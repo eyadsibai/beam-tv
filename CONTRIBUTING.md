@@ -12,6 +12,19 @@ Everyone taking part follows the [code of conduct](CODE_OF_CONDUCT.md). Found a 
 
 For changes to the panel, Remote or Cast, start with the [approved v0.12 design](docs/design/remote-controls.md). Link the relevant [action](docs/design/remote-controls.md#what-goes-where) in your PR and show which device received the command. For layout changes, include English and Arabic views. Keep the [interactive example](site/remote-study.html) and the brief in sync when a design decision changes.
 
+## Contributor jobs
+
+Good places to start. Please comment on the issue before you start, so two people don't do the same work.
+
+| Area | Difficulty | What to do |
+| --- | --- | --- |
+| Your own TV | Easy | [Report what works on your model](https://github.com/eyadsibai/rimokon/issues/new?template=tv_report.yml) |
+| On-screen keyboards | Easy | [Send the letter grid of an app](https://github.com/eyadsibai/rimokon/issues/new?template=grid_layout.yml). You need an LG TV with that app |
+| Android TV | Easy, help wanted | [#82: check on a real TV what the emulator showed](https://github.com/eyadsibai/rimokon/issues/82). You need an Android TV or Google TV |
+| Android TV emulator | Small, good first issue | [#83: try it on macOS and arm64 Linux](https://github.com/eyadsibai/rimokon/issues/83). You need one of them; [how it works](#the-android-tv-emulator) |
+
+The last two are labelled `status: on hold`, so ask there first. More may be open under [good first issue](https://github.com/eyadsibai/rimokon/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22) and [help wanted](https://github.com/eyadsibai/rimokon/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22help%20wanted%22). Leave the ones labelled `status: in progress`: someone is already on them.
+
 ## How Rimokon is put together
 
 The single Go executable `rimokon` handles every TV, speaker, caster and screen command. Compatibility names also work as links to the same executable and list their commands with `--help`:
