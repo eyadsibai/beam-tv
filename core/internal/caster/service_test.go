@@ -48,25 +48,17 @@ func TestMain(m *testing.M) {
 		}
 		if os.Getenv("CASTER_TEST_CAST") == "elsewhere" { // one that serves a TV, at a socket this test's clients don't know of (client_test.go)
 			// Stop identifies a caster by the numeric port across all addresses.
-			// Hold the wildcard listener itself, including both families when
-			// supported, so another test cannot own the same port. Disable
-			// SO_REUSEADDR (macOS can permit a second specific-address bind).
-			lc := net.ListenConfig{Control: func(_, _ string, c syscall.RawConn) error {
-				var optionErr error
-				if err := c.Control(func(fd uintptr) {
-					optionErr = syscall.SetsockoptInt(int(fd), syscall.SOL_SOCKET, syscall.SO_REUSEADDR, 0)
-				}); err != nil {
-					return err
-				}
-				return optionErr
-			}}
-			l, err := lc.Listen(context.Background(), "tcp", net.JoinHostPort("", os.Getenv("DLNA_PORT")))
+			// Hold a wildcard listener for each supported address family so
+			// another test cannot own the same port.
+			listeners, err := reserveElsewherePort(os.Getenv("DLNA_PORT"), listenElsewhere)
 			if err != nil {
 				os.Exit(3)
 			}
-			fmt.Println(l.Addr().(*net.TCPAddr).Port)
+			fmt.Println(listeners[0].Addr().(*net.TCPAddr).Port)
 			time.Sleep(time.Minute)
-			l.Close()
+			for _, l := range listeners {
+				l.Close()
+			}
 			os.Exit(0)
 		}
 		if ms, _ := strconv.Atoi(os.Getenv("CASTER_TEST_LATE")); ms > 0 && len(os.Args) > 1 && os.Args[1] == "daemon" {
@@ -88,6 +80,51 @@ func TestMain(m *testing.M) {
 	}
 	os.Setenv("BEAM_NO_DISCOVERY", "1")
 	os.Exit(offTheNetwork(m.Run))
+}
+
+func listenElsewhere(network, address string) (net.Listener, error) {
+	// macOS can permit a second specific-address bind with SO_REUSEADDR.
+	lc := net.ListenConfig{Control: func(_, _ string, c syscall.RawConn) error {
+		var optionErr error
+		if err := c.Control(func(fd uintptr) {
+			optionErr = syscall.SetsockoptInt(int(fd), syscall.SOL_SOCKET, syscall.SO_REUSEADDR, 0)
+		}); err != nil {
+			return err
+		}
+		return optionErr
+	}}
+	return lc.Listen(context.Background(), network, address)
+}
+
+func unavailableListener(err error) bool {
+	return errors.Is(err, syscall.EAFNOSUPPORT) || errors.Is(err, syscall.EPROTONOSUPPORT) || errors.Is(err, syscall.EADDRNOTAVAIL)
+}
+
+func reserveElsewherePort(port string, listen func(network, address string) (net.Listener, error)) ([]net.Listener, error) {
+	// A generic tcp wildcard need not reserve both families. Pick the port
+	// on IPv4, then hold the same numeric port on an explicit IPv6-only
+	// listener. Leave IPv4 open throughout, including the second bind.
+	for range 10 {
+		v4, err := listen("tcp4", net.JoinHostPort("", port))
+		if err != nil {
+			return nil, err
+		}
+		chosen := strconv.Itoa(v4.Addr().(*net.TCPAddr).Port)
+		v6, err := listen("tcp6", net.JoinHostPort("", chosen))
+		if err == nil {
+			return []net.Listener{v4, v6}, nil
+		}
+		if unavailableListener(err) {
+			return []net.Listener{v4}, nil
+		}
+		v4.Close()
+		if (port != "0" && port != "") || !errors.Is(err, syscall.EADDRINUSE) {
+			return nil, err
+		}
+		// An ephemeral IPv4 port can already belong to another IPv6
+		// listener. Pick a fresh ephemeral port and try both again.
+	}
+	return nil, errors.New("couldn't reserve a port on both address families")
 }
 
 // pretend is a player whose videos play at once, at 3:20 of 10:00.

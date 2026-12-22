@@ -520,6 +520,124 @@ func TestProgramName(t *testing.T) {
 	}
 }
 
+func needIPv6Loopback(t *testing.T) {
+	t.Helper()
+	l, err := net.Listen("tcp6", "[::1]:0")
+	if unavailableListener(err) {
+		t.Skip("IPv6 loopback is unavailable")
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.Close()
+}
+
+func TestElsewherePortReservesBothFamilies(t *testing.T) {
+	needIPv6Loopback(t)
+	// Darwin can choose an IPv4-only socket for a generic wildcard bind.
+	// Reproduce that choice on any platform with real sockets.
+	listeners, err := reserveElsewherePort("0", func(network, address string) (net.Listener, error) {
+		if network == "tcp" {
+			network = "tcp4"
+		}
+		return listenElsewhere(network, address)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range listeners {
+		defer l.Close()
+	}
+	port := strconv.Itoa(listeners[0].Addr().(*net.TCPAddr).Port)
+	for _, at := range []struct{ network, host string }{{"tcp4", "127.0.0.1"}, {"tcp6", "::1"}} {
+		other, err := net.Listen(at.network, net.JoinHostPort(at.host, port))
+		if err == nil {
+			other.Close()
+			t.Errorf("a competing %s listener took the reserved numeric port", at.network)
+		} else if !errors.Is(err, syscall.EADDRINUSE) {
+			t.Errorf("checking %s reservation: %v", at.network, err)
+		}
+	}
+}
+
+func TestElsewherePortRetriesEphemeralFamilyConflict(t *testing.T) {
+	needIPv6Loopback(t)
+	var first net.Listener
+	var ipv6Attempts int
+	listeners, err := reserveElsewherePort("0", func(network, address string) (net.Listener, error) {
+		if network == "tcp6" {
+			ipv6Attempts++
+			if ipv6Attempts == 1 {
+				return nil, syscall.EADDRINUSE
+			}
+		}
+		l, err := listenElsewhere(network, address)
+		if first == nil && err == nil {
+			first = l
+		}
+		return l, err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range listeners {
+		defer l.Close()
+	}
+	if ipv6Attempts < 2 || len(listeners) != 2 {
+		t.Fatalf("didn't retry the second family: %d IPv6 attempts, %d listeners", ipv6Attempts, len(listeners))
+	}
+	if err := first.Close(); !errors.Is(err, net.ErrClosed) {
+		t.Errorf("first failed reservation wasn't released: %v", err)
+	}
+}
+
+func TestElsewherePortSecondFamilyFailure(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		err  error
+		keep bool
+	}{
+		{"unsupported IPv6", syscall.EAFNOSUPPORT, true},
+		{"fixed port conflict", syscall.EADDRINUSE, false},
+		{"unexpected failure", syscall.EACCES, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			v4, err := listenElsewhere("tcp4", ":0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer v4.Close()
+			port := strconv.Itoa(v4.Addr().(*net.TCPAddr).Port)
+			calls := 0
+			listeners, err := reserveElsewherePort(port, func(network, address string) (net.Listener, error) {
+				calls++
+				if address != ":"+port || calls > 2 {
+					t.Fatalf("fixed port changed or retried: %s, %s", network, address)
+				}
+				if network == "tcp4" {
+					return v4, nil
+				}
+				return nil, tc.err
+			})
+			if tc.keep {
+				if err != nil || len(listeners) != 1 || listeners[0] != v4 {
+					t.Fatalf("IPv4 reservation should survive unavailable IPv6: %v", err)
+				}
+				if err := v4.Close(); err != nil {
+					t.Fatalf("valid listener was closed: %v", err)
+				}
+			} else {
+				if !errors.Is(err, tc.err) || len(listeners) != 0 || calls != 2 {
+					t.Fatalf("fixed-port failure should be propagated: %v, calls=%d", err, calls)
+				}
+				if err := v4.Close(); !errors.Is(err, net.ErrClosed) {
+					t.Fatalf("failed reservation wasn't released: %v", err)
+				}
+			}
+		})
+	}
+}
+
 // TestStopSaysWhatItCantReach: a service that plays, with its socket in another runtime folder.
 func TestStopSaysWhatItCantReach(t *testing.T) {
 	t.Parallel()
@@ -535,7 +653,7 @@ func TestStopSaysWhatItCantReach(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { cmd.Process.Kill(); cmd.Wait() })
-	// The child binds :0 and reports the port while its listener is still open.
+	// The child binds :0 and reports the port while its listeners are still open.
 	line, err := bufio.NewReader(out).ReadString('\n')
 	port, parseErr := strconv.Atoi(strings.TrimSpace(line))
 	if err != nil || parseErr != nil || port <= 0 {
@@ -546,8 +664,11 @@ func TestStopSaysWhatItCantReach(t *testing.T) {
 	// probe: the fixture must identify the child unambiguously.
 	for _, at := range []struct{ network, host string }{{"tcp4", "127.0.0.2"}, {"tcp6", "::1"}} {
 		available, err := net.Listen(at.network, net.JoinHostPort(at.host, "0"))
-		if err != nil {
+		if unavailableListener(err) {
 			continue // this loopback address/family is unavailable here
+		}
+		if err != nil {
+			t.Fatal(err)
 		}
 		available.Close()
 		other, err := net.Listen(at.network, net.JoinHostPort(at.host, strconv.Itoa(port)))
