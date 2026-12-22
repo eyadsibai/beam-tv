@@ -388,7 +388,7 @@ beam <tv> <command>         the same, naming the TV first: beam bedroom vol 20 (
 
 beam version | --version   installed Beam version
 beam setup [ip]             find the TVs and speakers on the network, pair, name and save them
-beam settings migrate [--print]  convert the former plain config (v0.11.0 only)
+beam settings migrate [--print]  convert a plain config from before v0.11.0
 beam tvs | speakers         what's set up (* marks the TV commands go to)
 beam tvs [--json]           machine-readable list; beam speakers also accepts --json
 beam use <tv>               make this the TV commands go to
