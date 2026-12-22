@@ -130,9 +130,23 @@ func ShiftSubs(data []byte, by float64) []byte {
 	if by <= 0 {
 		return data
 	}
+	return shiftSubtitleCues(data, -by)
+}
+
+// shiftSubtitleCues moves timestamps by a signed number of seconds. Both
+// the existing conversion start and a per-item delay can use the same cue
+// parsing, clipping and formatting.
+func shiftSubtitleCues(data []byte, delta float64) []byte {
 	var out []string
 	for _, block := range blankRe.Split(subText(data), -1) {
 		lines := strings.Split(block, "\n")
+		first := strings.TrimSpace(lines[0])
+		if first == "STYLE" || first == "REGION" || first == "NOTE" || first == "WEBVTT" ||
+			strings.HasPrefix(first, "WEBVTT ") || strings.HasPrefix(first, "WEBVTT\t") ||
+			strings.HasPrefix(first, "NOTE ") || strings.HasPrefix(first, "NOTE\t") {
+			out = append(out, block)
+			continue
+		}
 		i := slices.IndexFunc(lines, func(l string) bool { return strings.Contains(l, "-->") })
 		if i < 0 { // the WEBVTT header, a NOTE or a STYLE block: kept as it is
 			out = append(out, block)
@@ -144,7 +158,14 @@ func ShiftSubs(data []byte, by float64) []byte {
 			out = append(out, block)
 			continue
 		}
-		start, end := cueSeconds(a)-by, cueSeconds(subTimeRe.FindStringSubmatch(to))-by
+		start, end := cueSeconds(a)+delta, cueSeconds(subTimeRe.FindStringSubmatch(to))+delta
+		if math.IsNaN(start) || math.IsNaN(end) || math.IsInf(start, 0) || math.IsInf(end, 0) ||
+			end < start || math.RoundToEven(max(start, end)*1000) >= float64(math.MaxInt64) {
+			// Preserve malformed or unrepresentable cues; never turn a
+			// timestamp into a negative integer through overflow.
+			out = append(out, block)
+			continue
+		}
 		if end <= 0 {
 			continue // over before the stream starts
 		}
