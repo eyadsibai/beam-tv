@@ -596,3 +596,45 @@ func TestSettingsMoveLinksNoFolderThatWasNotThere(t *testing.T) {
 	wantLink(t, h, "config/beam", "rimokon")
 	wantThere(t, h, false, "state/beam", "cache/beam")
 }
+
+// No cast can start during the move, though none has run since the boot: the run folder is made
+// for the lock.
+func TestSettingsMoveKeepsACastFromStarting(t *testing.T) {
+	h := upgraded(t)
+	const lock = "run/cast/service.lock"
+	settings, err := runtime.Lock(h.Path("state/beam/settings.lock"), 0) // the move waits here
+	must(t, err)
+	p := h.Program("rimokon", "settings", "move")
+	busy := func() bool {
+		if !isThere(h, lock) {
+			return false
+		}
+		unlock, err := runtime.Lock(h.Path(lock), 0) // as a service would take it
+		if err == nil {
+			unlock()
+		}
+		return err != nil
+	}
+	held := false
+	for end := time.Now().Add(5 * time.Second); !held && time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+		held = busy()
+	}
+	settings()
+	if r := p.Wait(); r.Code != 0 {
+		t.Errorf("settings move: %+v", r)
+	}
+	if !held {
+		t.Error("a cast service could start during the move")
+	}
+	if busy() {
+		t.Error("none can start after it")
+	}
+}
+
+func TestSettingsMoveMakesNothingWhenThereIsNothingToMove(t *testing.T) {
+	h := fresh(t)
+	if r := h.Run("rimokon", "settings", "move"); r.Code != 0 || !strings.Contains(r.Out, "nothing to move") {
+		t.Errorf("settings move with nothing to move: %+v", r)
+	}
+	wantThere(t, h, false, "run/cast", "state/rimokon", "state/beam")
+}

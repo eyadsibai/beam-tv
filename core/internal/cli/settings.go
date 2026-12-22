@@ -130,6 +130,10 @@ func (b *beam) settingsMove(args []string) int {
 		fmt.Fprint(b.stderr, settingsMoveUsage)
 		return 2
 	}
+	if !config.FoldersToMove() { // looked at first: nothing is made for a move that isn't
+		fmt.Fprintln(b.stdout, "nothing to move: no folder has the old name")
+		return 0
+	}
 	resume, running, err := caster.Pause()
 	if err != nil {
 		return b.failed(err)

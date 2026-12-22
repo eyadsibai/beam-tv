@@ -206,3 +206,34 @@ func TestMoveFoldersOverOneThatFillsUp(t *testing.T) {
 		t.Errorf("the old folder: %v, %v", st, err)
 	}
 }
+
+// Two of the folders may be in the same place: that one is moved, and named, once.
+func TestMoveFoldersInOnePlace(t *testing.T) {
+	for _, by := range []string{"path", "link"} {
+		t.Run(by, func(t *testing.T) {
+			base := movable(t)
+			if err := os.WriteFile(filepath.Join(base, "beam", "config.toml"), nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			state := base
+			if by == "link" {
+				state = filepath.Join(filepath.Dir(base), "same")
+				if err := os.Symlink(base, state); err != nil {
+					t.Fatal(err)
+				}
+			}
+			t.Setenv("XDG_STATE_HOME", state)
+			if said := OldFolders(); len(said) != 1 {
+				t.Errorf("doctor names %d: %v", len(said), said)
+			}
+			var out bytes.Buffer
+			left, err := MoveFolders(&out)
+			if err != nil || len(left) > 0 || strings.Count(out.String(), "moved ") != 1 {
+				t.Errorf("said %q, left %v, %v", out.String(), left, err)
+			}
+			if to, err := os.Readlink(filepath.Join(base, "beam")); to != "rimokon" {
+				t.Errorf("the old name leads to %q (%v)", to, err)
+			}
+		})
+	}
+}

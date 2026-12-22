@@ -54,7 +54,7 @@ Both need the key (the `X-Rimokon-Token` header, or the remote's cookie from a p
 From a script (bash; the key and the link stay off curl's command line, which other programs can read):
 
 ```sh
-curl -H @<(printf 'X-Rimokon-Token: %s\nContent-Type: application/json\n' "$(< ~/.local/state/rimokon/web-token)") \
+curl -H @<(printf 'X-Rimokon-Token: %s\nContent-Type: application/json\n' "$(cat ~/.local/state/{rimokon,beam}/web-token 2>/dev/null | head -n 1)") \
   --data @- http://192.0.2.20:8770/cast <<'EOF'
 {"url": "https://www.youtube.com/watch?v=aqz-KE-bpKQ", "mode": "queue"}
 EOF
