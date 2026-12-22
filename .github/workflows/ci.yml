@@ -307,10 +307,10 @@ jobs:
     needs: plan
     if: ${{ !cancelled() && needs.plan.outputs.full != 'false' }}
     runs-on: ubuntu-24.04
-    # Measured for #611: the step took 4m43s on main before it; with the real-TV runner's new
-    # simulator journeys (shorter waits on the simulator), core/internal/e2e/real takes about
-    # 5 min under -race on 4 CPUs, after about 2 min for the other suites: about 8 in all.
-    timeout-minutes: 15
+    # #686: the simulator step takes 11–12 min; slow Ubuntu mirrors held up apt
+    # for 8–12 min and exhausted the old job budget before the tests finished.
+    # Allow for preparation and keep the fifteen-minute test limit on the step.
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
@@ -326,6 +326,7 @@ jobs:
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
       - name: End-to-end tests against the simulator
+        timeout-minutes: 15
         env:
           BEAM_CONTRACT_STRICT: "1"
         run: tests/e2e/run -v

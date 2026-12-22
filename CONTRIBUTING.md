@@ -133,6 +133,23 @@ BEAM_NO_DISCOVERY=1 BEAM_CONTRACT_STRICT=1 BEAM_TEST_OWN_NETWORK=1 BEAM_BIN=/abs
 
 The Go contracts and native unit packages contain the former standalone test cases. The required Linux `test` gate includes the full native Go race job, the build and vet on go.mod's minimum Go (`go-minimum`), the release-artifact contract job, the one-loopback job, simulator E2E, the distro matrix and the release's arm64 contract run (`release-arm64`) whenever the plan schedules them. `release-arm64` runs the release workflow's own arm64 steps on an arm64 runner: nightly and by hand, and on a pull request that changes `release.yml` or `ci.yml`. Like the macOS jobs, it stays off ordinary pull requests and pushes. A release already needs a nightly or manual CI run on the tagged commit for the macOS jobs; that run includes `release-arm64`, so check that it passed before tagging, or the tag is still the first arm64 test of what was merged since the last nightly. Packaging checks exercise the same checked native artifact. There is no separate development-language test planner; `contract-shards` plans the native contract packages.
 
+CI job times vary with runner load, caches and mirrors. The following are approximate runner times from the [22 December 2026 main CI run](https://github.com/eyadsibai/beam-tv/actions/runs/51038894081), its [preceding run](https://github.com/eyadsibai/beam-tv/actions/runs/51037797376) and the [nightly run](https://github.com/eyadsibai/beam-tv/actions/runs/50956378704), before later sharding changes. They exclude queue time.
+
+| Job | Observed runner time |
+|---|---|
+| `plan`, `test`, `macos` gates | Seconds |
+| `checks`, `go-minimum` | 2–3 min, about 1 min respectively |
+| `go` | 15–18 min |
+| `contract-go`, `release-arm64` | 9–10 min each |
+| `contract-one-loopback` | 28–30 min |
+| `e2e` | 11–13 min |
+| `distros` | 1–4 min per image |
+| `nix` | 50–53 min on the sampled main runs, 1 min on the nightly |
+| `macos-unit`, `macos-contract-go` | 1–27 min and 11–18 min per shard, respectively, before rebalancing |
+| `macos-app`, `homebrew` | About 2 min each |
+
+On slow mirror days the E2E apt step alone has taken 8–12 min ([#686](https://github.com/eyadsibai/beam-tv/issues/686)). Its job allows 30 min, with a separate 15 min limit on the simulator tests so package preparation does not consume their time. The tests run sealed against simulators.
+
 The CI and release workflows pin the same Go patch version. `go-minimum` builds and vets the code, tests and macOS files included, with exactly the release in `core/go.mod`'s `go` line (through `GOTOOLCHAIN`), so a call into a newer standard library fails the pull request. Raising that line on purpose means raising the job's `GOTOOLCHAIN` with it; `internal/ci` keeps the two equal. The release workflow checks Linux CI on the tag, runs the sealed contracts and package smoke checks on both native Linux binaries, and attaches those artifacts and the macOS archive with SHA256SUMS before publishing. The AUR check runs on every change because the source tests and installer read across the tree.
 
 A manual new release run for an already-published tag is expected to fail by design: the macOS archive is not byte-reproducible, and older tags lack tag CI. Recover by rerunning the original release workflow's failed jobs, retaining its verified artifacts. Published assets may never be replaced with differing bytes; changes that require different artifacts need a new tag.
