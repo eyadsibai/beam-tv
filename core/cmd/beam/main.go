@@ -89,7 +89,9 @@ func self(exe string) []string {
 
 func main() {
 	if exe, err := os.Executable(); err == nil {
-		sleeptimer.Self = self(exe)
+		if me := self(exe); len(me) > 0 {
+			sleeptimer.Self, caster.Self = me, me[0]
+		}
 	}
 	os.Exit(run(os.Args))
 }

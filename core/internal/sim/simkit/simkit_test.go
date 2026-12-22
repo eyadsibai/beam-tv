@@ -11,7 +11,6 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"os"
 	"runtime"
 	"strings"
 	"syscall"
@@ -293,45 +292,72 @@ func TestSSDP_FreePortsDiffer(t *testing.T) {
 	}
 }
 
-// A media server that has 1900 on every address, and shares it, is no reason not to start.
+// A media server that shares a UDP port on every address must not stop a
+// simulator from hearing SSDP on its own address. The port is test-owned:
+// other test packages can use the real SSDP port for as long as they need.
 func TestListenSSDP_Shared(t *testing.T) {
-	simtest.Alone(t)
-	server, err := listenUDP("0.0.0.0", ssdpPort)
-	// Other packages' tests, run at the same time by go test ./..., hold 1900 on an address of
-	// their own without sharing it, for a moment or for a test: contract.Loopback's check that
-	// it's free, internal/dlna's stand-in TVs. One gap is enough.
-	for end := time.Now().Add(30 * time.Second); errors.Is(err, syscall.EADDRINUSE) && time.Now().Before(end); {
-		time.Sleep(20 * time.Millisecond)
-		server, err = listenUDP("0.0.0.0", ssdpPort)
-	}
-	if err != nil {
-		// Then no simulator can start on this machine either; CI's has no such program
-		if os.Getenv("CI") == "" {
-			t.Skipf("a program here has UDP 1900 and doesn't share it: %v", err)
-		}
-		t.Fatalf("%v; UDP 1900 is held by (/proc/net/udp):\n%s", err, holding1900())
-	}
-	defer server.Close()
-	s, err := ListenSSDP("127.0.0.1", "")
+	server, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4zero})
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.Close()
-}
-
-// holding1900 is the sockets on UDP 1900 now, as /proc/net/udp lists them (port 076C).
-func holding1900() string {
-	b, err := os.ReadFile("/proc/net/udp")
+	defer server.Close()
+	// Allocate the port exclusively first, then enable sharing on the open
+	// socket. Closing it and rebinding that port would introduce a race.
+	raw, err := server.SyscallConn()
 	if err != nil {
-		return err.Error()
+		t.Fatal(err)
 	}
-	var held []string
-	for _, line := range strings.Split(string(b), "\n") {
-		if f := strings.Fields(line); len(f) > 1 && strings.HasSuffix(f[1], ":076C") {
-			held = append(held, line)
-		}
+	var optionErr error
+	if err := raw.Control(func(fd uintptr) {
+		optionErr = syscall.SetsockoptInt(int(fd), syscall.SOL_SOCKET, syscall.SO_REUSEADDR, 1)
+	}); err != nil {
+		t.Fatal(err)
 	}
-	return strings.Join(held, "\n")
+	if optionErr != nil {
+		t.Fatal(optionErr)
+	}
+	port := server.LocalAddr().(*net.UDPAddr).Port
+	if port == 0 || port == ssdpPort {
+		t.Fatalf("expected a fresh fixture port, got %d", port)
+	}
+	s, err := ListenSSDPOn("127.0.0.1", port, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if s.Port() != port {
+		t.Fatalf("simulator listens on %d, want shared port %d", s.Port(), port)
+	}
+	s.Serve("sim", SSDPAnswer{"urn:x:1", "http://x/", "uuid:1"})
+	c, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	if err := c.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.WriteToUDP([]byte("M-SEARCH * HTTP/1.1\r\nST: urn:x:1\r\n\r\n"), &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: port}); err != nil {
+		t.Fatal(err)
+	}
+	buf := make([]byte, 2048)
+	n, from, err := c.ReadFromUDP(buf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !from.IP.Equal(net.IPv4(127, 0, 0, 1)) || from.Port != port || !strings.Contains(string(buf[:n]), "USN: uuid:1::urn:x:1\r\n") {
+		t.Errorf("simulator did not answer on its shared port: %s %q", from, buf[:n])
+	}
+	// Both sockets must have coexisted throughout the exchange.
+	var shared int
+	if err := raw.Control(func(fd uintptr) {
+		shared, optionErr = syscall.GetsockoptInt(int(fd), syscall.SOL_SOCKET, syscall.SO_REUSEADDR)
+	}); err != nil {
+		t.Fatalf("wildcard listener is no longer open: %v", err)
+	}
+	if optionErr != nil || shared == 0 {
+		t.Fatalf("wildcard listener no longer shares the port: reuseaddr=%d, err=%v", shared, optionErr)
+	}
 }
 
 func TestSeconds(t *testing.T) {
