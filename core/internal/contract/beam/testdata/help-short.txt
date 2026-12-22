@@ -23,6 +23,7 @@ More
   web        a remote for your phone
   mcp        let AI apps control the TV
   logs       what Beam did, for bug reports
+  explain    show where a command would go
 
 Pick a TV for one command:  beam bedroom off   (or -t bedroom)
 
