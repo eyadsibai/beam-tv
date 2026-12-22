@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/logo.svg" width="112" alt="Beam logo: a beam of light landing on a TV screen">
+  <img src="assets/logo.svg" width="112" alt="The logo: the Japanese letter ri, drawn as two keys of a remote control">
 </p>
 
 <h1 align="center">Beam</h1>
@@ -20,13 +20,13 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/eyadsibai/beam-tv/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/eyadsibai/beam-tv/ci.yml?branch=main&label=CI&labelColor=15120F" alt="CI status"></a>
-  <a href="https://github.com/eyadsibai/beam-tv/releases"><img src="https://img.shields.io/github/v/release/eyadsibai/beam-tv?label=release&labelColor=15120F&color=FCBA43" alt="Latest release"></a>
-  <img src="https://img.shields.io/badge/platform-Linux%20%7C%20macOS-FCBA43?labelColor=15120F" alt="Platforms: Linux and macOS">
-  <a href="docs/using-beam.md#from-an-ai-agent"><img src="https://img.shields.io/badge/AI%20agents-skill%20included-FCBA43?labelColor=15120F" alt="AI agents: skill included"></a>
-  <a href="#on-a-mac-with-homebrew"><img src="https://img.shields.io/badge/Homebrew-eyadsibai%2Ftap-FCBA43?logo=homebrew&logoColor=F4F0E7&labelColor=15120F" alt="Homebrew: eyadsibai/tap"></a>
-  <a href="https://aur.archlinux.org/packages/beam-tv-bin"><img src="https://img.shields.io/aur/version/beam-tv-bin?label=AUR&labelColor=15120F&color=FCBA43" alt="AUR package: beam-tv-bin"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-FCBA43?labelColor=15120F" alt="License: MIT"></a>
+  <a href="https://github.com/eyadsibai/beam-tv/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/eyadsibai/beam-tv/ci.yml?branch=main&label=CI&labelColor=3A1238" alt="CI status"></a>
+  <a href="https://github.com/eyadsibai/beam-tv/releases"><img src="https://img.shields.io/github/v/release/eyadsibai/beam-tv?label=release&labelColor=3A1238&color=BCDCCB" alt="Latest release"></a>
+  <img src="https://img.shields.io/badge/platform-Linux%20%7C%20macOS-BCDCCB?labelColor=3A1238" alt="Platforms: Linux and macOS">
+  <a href="docs/using-beam.md#from-an-ai-agent"><img src="https://img.shields.io/badge/AI%20agents-skill%20included-BCDCCB?labelColor=3A1238" alt="AI agents: skill included"></a>
+  <a href="#on-a-mac-with-homebrew"><img src="https://img.shields.io/badge/Homebrew-eyadsibai%2Ftap-BCDCCB?logo=homebrew&logoColor=F3FAF5&labelColor=3A1238" alt="Homebrew: eyadsibai/tap"></a>
+  <a href="https://aur.archlinux.org/packages/beam-tv-bin"><img src="https://img.shields.io/aur/version/beam-tv-bin?label=AUR&labelColor=3A1238&color=BCDCCB" alt="AUR package: beam-tv-bin"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-BCDCCB?labelColor=3A1238" alt="License: MIT"></a>
 </p>
 
 **One command for movie night.** With the [movie scene](#movie-night-in-four-lines) below, `beam movie` wakes the living room TV, sets the volume on its linked soundbar and opens Plex. Run the same scene from the Omarchy bar, the Mac menu bar or [your phone's browser](docs/using-beam.md#from-your-phone). You can also [ask an AI agent](docs/using-beam.md#from-an-ai-agent) to run it.

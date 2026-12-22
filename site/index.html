@@ -3,211 +3,198 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Beam — Your computer is the TV remote</title>
-<meta name="description" content="Control TVs and speakers from Linux and macOS. Cast films, type on the TV and turn a TV into a wireless monitor with Beam, a free, open-source remote.">
-<meta name="color-scheme" content="dark">
-<meta name="theme-color" content="#0E0C09">
+<title>Rimokon: every TV at home, one remote</title>
+<meta name="description" content="Turn on your TVs, set the volume and send them a film, from your terminal, your desktop bar or your phone. Free and open source, for Linux and macOS.">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#bcdccb" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#240a23" media="(prefers-color-scheme: dark)">
 <link rel="icon" href="assets/favicon.svg" sizes="any" type="image/svg+xml">
-<link rel="canonical" href="https://eyadsibai.github.io/beam-tv/">
+<link rel="canonical" href="https://rimokon.dev/">
 <meta property="og:type" content="website">
-<meta property="og:site_name" content="Beam">
-<meta property="og:title" content="Beam — Your computer is the TV remote">
-<meta property="og:description" content="Control TVs and speakers from Linux and macOS. Cast films, type on the TV and turn a TV into a wireless monitor with Beam, a free, open-source remote.">
-<meta property="og:url" content="https://eyadsibai.github.io/beam-tv/">
-<meta property="og:image" content="https://eyadsibai.github.io/beam-tv/assets/social.png">
+<meta property="og:site_name" content="Rimokon">
+<meta property="og:title" content="Rimokon: every TV at home, one remote">
+<meta property="og:description" content="Turn on your TVs, set the volume and send them a film, from your terminal, your desktop bar or your phone. Free and open source, for Linux and macOS.">
+<meta property="og:url" content="https://rimokon.dev/">
+<meta property="og:image" content="https://rimokon.dev/assets/social.png">
 <meta property="og:image:width" content="1280">
 <meta property="og:image:height" content="640">
-<meta property="og:image:alt" content="The Beam logo, a beam of light landing on a TV screen, with the line: Your computer is the remote.">
+<meta property="og:image:alt" content="The Rimokon logo, two keys of a remote with plus and minus signs, beside the words: Every TV at home, one remote.">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Beam — Your computer is the TV remote">
-<meta name="twitter:description" content="Control TVs and speakers from Linux and macOS. Cast films, type on the TV and turn a TV into a wireless monitor with Beam, a free, open-source remote.">
-<meta name="twitter:image" content="https://eyadsibai.github.io/beam-tv/assets/social.png">
-<meta name="twitter:image:alt" content="The Beam logo, a beam of light landing on a TV screen, with the line: Your computer is the remote.">
+<meta name="twitter:title" content="Rimokon: every TV at home, one remote">
+<meta name="twitter:description" content="Turn on your TVs, set the volume and send them a film, from your terminal, your desktop bar or your phone. Free and open source, for Linux and macOS.">
+<meta name="twitter:image" content="https://rimokon.dev/assets/social.png">
+<meta name="twitter:image:alt" content="The Rimokon logo, two keys of a remote with plus and minus signs, beside the words: Every TV at home, one remote.">
 <script type="application/ld+json">
-{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Beam","description":"Control TVs and speakers from Linux and macOS. Cast films, type on the TV and turn a TV into a wireless monitor with Beam, a free, open-source remote.","url":"https://eyadsibai.github.io/beam-tv/","image":"https://eyadsibai.github.io/beam-tv/assets/social.png","applicationCategory":"MultimediaApplication","operatingSystem":"Linux, macOS 13 or newer","softwareRequirements":"Go-built Beam executable; FFmpeg for casting","license":"https://opensource.org/licenses/MIT","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"downloadUrl":"https://github.com/eyadsibai/beam-tv/releases","sameAs":"https://github.com/eyadsibai/beam-tv"}
+{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Rimokon","alternateName":["リモコン","ريموكون"],"description":"Turn on your TVs, set the volume and send them a film, from your terminal, your desktop bar or your phone. Free and open source, for Linux and macOS.","url":"https://rimokon.dev/","image":"https://rimokon.dev/assets/social.png","applicationCategory":"MultimediaApplication","operatingSystem":"Linux, macOS 13 or newer","softwareRequirements":"FFmpeg for casting","license":"https://opensource.org/licenses/MIT","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"downloadUrl":"https://github.com/eyadsibai/rimokon/releases","sameAs":"https://github.com/eyadsibai/rimokon"}
 </script>
-<link rel="stylesheet" href="beam.css">
-<script defer src="beam.js"></script>
+<link rel="preload" href="fonts/latin-800.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="site.css">
+<script defer src="site.js"></script>
 </head>
 <body id="top">
 <a class="skip" href="#main">Skip to content</a>
 <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-  <symbol id="diagonal" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></symbol>
-  <symbol id="down" viewBox="0 0 24 24"><path d="M12 3v15m-6-5 6 6 6-6"/></symbol>
-  <symbol id="right" viewBox="0 0 24 24"><path d="M3 12h17m-7-7 7 7-7 7"/></symbol>
-  <symbol id="copy" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v10a1 1 0 0 0 1 1h1"/></symbol>
-  <symbol id="chevron" viewBox="0 0 24 24"><path d="m6 14 6-6 6 6"/></symbol>
-  <symbol id="play" viewBox="0 0 24 24"><path d="M7 4v16l13-8z" fill="currentColor"/></symbol>
-  <symbol id="pause" viewBox="0 0 24 24"><path d="M8 5v14m8-14v14" stroke-width="5" stroke-linecap="butt"/></symbol>
-  <symbol id="sound" viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3zm13 0a5 5 0 0 1 0 6m3-9a9 9 0 0 1 0 12"/></symbol>
-  <symbol id="mute" viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3zm13 1 5 5m0-5-5 5"/></symbol>
-  <symbol id="power" viewBox="0 0 24 24"><path d="M12 2v10M6.5 5a9 9 0 1 0 11 0"/></symbol>
-  <symbol id="monitor" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="14" rx="2"/><path d="M12 18v3m-4 0h8"/></symbol>
-  <symbol id="cast-icon" viewBox="0 0 24 24"><path d="M2 8V4h20v16h-7M2 11a9 9 0 0 1 9 9m-9-5a5 5 0 0 1 5 5m-5-1v1"/></symbol>
-  <symbol id="terminal" viewBox="0 0 24 24"><path d="m4 5 7 7-7 7m9 0h8"/></symbol>
+  <symbol id="ri" viewBox="22 14 76 98"><path fill="none" stroke="currentColor" stroke-width="24" stroke-linecap="round" d="M36 28V62M84 28V60C84 82 72 94 52 98"/></symbol>
+  <symbol id="plus" viewBox="0 0 24 24"><path d="M3 12h18M12 3v18"/></symbol>
+  <symbol id="minus" viewBox="0 0 24 24"><path d="M3 12h18"/></symbol>
+  <symbol id="play" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="currentColor"/></symbol>
+  <symbol id="pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14" stroke-width="4.5"/></symbol>
+  <symbol id="sound" viewBox="0 0 24 24"><path d="M3 9v6h4l5 4V5L7 9zM16 9.5a4 4 0 0 1 0 5M19 7a8 8 0 0 1 0 10"/></symbol>
+  <symbol id="mute" viewBox="0 0 24 24"><path d="M3 9v6h4l5 4V5L7 9zM16 9l5 6M21 9l-5 6"/></symbol>
+  <symbol id="power" viewBox="0 0 24 24"><path d="M12 3v8M6.3 6.7a8 8 0 1 0 11.4 0"/></symbol>
 </svg>
-<header class="mast">
+<header class="mast celadon">
  <div class="wrap">
-  <a class="brand" href="#top"><img src="assets/logo.svg" width="32" height="32" alt=""><img src="assets/wordmark.svg" width="56" height="16" alt="Beam"></a>
-  <nav aria-label="Sections" id="nav">
-   <a href="#remote">Remote</a><a href="#cast">Cast</a><a href="#screen">Display</a><a href="#tvs">Compatibility</a><a href="https://github.com/eyadsibai/beam-tv/blob/main/docs/using-beam.md">Docs <svg class="i" aria-hidden="true"><use href="#diagonal"/></svg></a>
-  </nav>
-  <div class="mast-actions"><a class="gh" aria-label="GitHub" href="https://github.com/eyadsibai/beam-tv"><svg width="17" height="17" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>GitHub</a>
-   <a class="small-cta" href="#install">Install <svg class="i" aria-hidden="true"><use href="#down"/></svg></a>
-   <button class="menu" aria-controls="nav" aria-expanded="false" aria-label="Toggle navigation" hidden><svg class="i" aria-hidden="true"><path d="M3 8h18M3 16h18"/></svg></button>
-  </div>
+  <a class="brand" href="#top" aria-label="Rimokon"><svg aria-hidden="true" viewBox="0 0 440 118"><use href="#ri" x="0" y="4" width="85" height="110"/><path transform="translate(118 93) scale(.84)" d="M12.2 0C10.7 0 9.4 -0.6 8.3 -1.7C7.1 -2.8 6.6 -4.2 6.6 -5.7L6.6 -46.3C6.6 -47.8 7.1 -49.2 8.3 -50.3C9.4 -51.4 10.7 -52 12.2 -52L17.1 -52C18.6 -52 20 -51.4 21 -50.3C22.1 -49.2 22.7 -47.8 22.7 -46.3L22.7 -42.1C22.7 -42 22.7 -42 22.8 -42C22.9 -42 23 -42 23 -42.1C27.1 -47.6 32.9 -50.9 40.3 -51.8C41.8 -52 43.1 -51.5 44.3 -50.4C45.4 -49.3 45.9 -47.9 45.9 -46.3L45.9 -45.5C45.9 -44 45.4 -42.6 44.3 -41.5C43.1 -40.4 41.8 -39.7 40.2 -39.6C34.8 -39 30.6 -37.1 27.6 -34C24.7 -31 23.2 -26.9 23.2 -22L23.2 -5.7C23.2 -4.2 22.6 -2.8 21.5 -1.7C20.5 -0.6 19.1 0 17.6 0ZM61.3 0C59.8 0 58.4 -0.6 57.3 -1.7C56.2 -2.8 55.6 -4.2 55.6 -5.7L55.6 -46.3C55.6 -47.8 56.2 -49.2 57.3 -50.3C58.4 -51.4 59.8 -52 61.3 -52L66.9 -52C68.4 -52 69.8 -51.4 70.9 -50.3C72 -49.2 72.6 -47.8 72.6 -46.3L72.6 -5.7C72.6 -4.2 72 -2.8 70.9 -1.7C69.8 -0.6 68.4 0 66.9 0ZM61.3 -62C59.8 -62 58.4 -62.6 57.3 -63.7C56.2 -64.8 55.6 -66.2 55.6 -67.7L55.6 -69.3C55.6 -70.8 56.2 -72.2 57.3 -73.3C58.4 -74.4 59.8 -75 61.3 -75L66.9 -75C68.4 -75 69.8 -74.4 70.9 -73.3C72 -72.2 72.6 -70.8 72.6 -69.3L72.6 -67.7C72.6 -66.2 72 -64.8 70.9 -63.7C69.8 -62.6 68.4 -62 66.9 -62ZM90 0C88.5 0 87.1 -0.6 86 -1.7C84.9 -2.8 84.3 -4.2 84.3 -5.7L84.3 -46.3C84.3 -47.8 84.9 -49.2 86 -50.3C87.1 -51.4 88.5 -52 90 -52L93.7 -52C95.3 -52 96.7 -51.4 97.8 -50.3C98.9 -49.3 99.5 -47.9 99.6 -46.3L99.7 -45.4C99.7 -45.3 99.7 -45.3 99.8 -45.3C99.9 -45.3 100 -45.3 100 -45.4C103.9 -50.5 108.4 -53 113.5 -53C116.6 -53 119 -52.4 120.8 -51.3C122.6 -50.3 124.3 -48.3 125.8 -45.5C125.8 -45.4 125.9 -45.3 126 -45.3L126.2 -45.5C130.8 -50.5 135.6 -53 140.6 -53C146.3 -53 150.4 -51.5 152.9 -48.5C155.4 -45.4 156.7 -40.3 156.7 -33L156.7 -5.7C156.7 -4.2 156.1 -2.8 155 -1.7C153.9 -0.6 152.5 0 151 0L146.6 0C145.1 0 143.7 -0.6 142.6 -1.7C141.5 -2.8 140.9 -4.2 140.9 -5.7L140.9 -32C140.9 -35.6 140.5 -38 139.7 -39.2C138.9 -40.3 137.4 -40.9 135.2 -40.9C133.7 -40.9 132.2 -40.3 130.8 -39C129.3 -37.7 128.6 -36.5 128.6 -35.3L128.6 -5.7C128.6 -4.2 128 -2.8 126.9 -1.7C125.8 -0.6 124.4 0 122.9 0L118.5 0C117 0 115.6 -0.6 114.5 -1.7C113.4 -2.8 112.8 -4.2 112.8 -5.7L112.8 -32C112.8 -35.6 112.4 -38 111.6 -39.2C110.9 -40.3 109.4 -40.9 107.2 -40.9C105.7 -40.9 104.2 -40.3 102.7 -39C101.2 -37.7 100.5 -36.5 100.5 -35.3L100.5 -5.7C100.5 -4.2 99.9 -2.8 98.8 -1.7C97.7 -0.6 96.3 0 94.8 0ZM195.6 -38C193.9 -40.5 191.4 -41.7 188.1 -41.7C184.8 -41.7 182.3 -40.5 180.6 -38C179 -35.5 178.2 -31.5 178.2 -26C178.2 -20.5 179 -16.5 180.6 -14C182.3 -11.5 184.8 -10.3 188.1 -10.3C191.4 -10.3 193.9 -11.5 195.6 -14C197.2 -16.5 198 -20.5 198 -26C198 -31.5 197.2 -35.5 195.6 -38ZM207.4 -6.1C202.8 -1.4 196.4 1 188.1 1C179.8 1 173.4 -1.4 168.8 -6.1C164.2 -10.8 161.9 -17.5 161.9 -26C161.9 -34.5 164.2 -41.2 168.8 -45.9C173.4 -50.6 179.8 -53 188.1 -53C196.4 -53 202.8 -50.6 207.4 -45.9C212 -41.2 214.3 -34.5 214.3 -26C214.3 -17.5 212 -10.8 207.4 -6.1ZM226.1 0C224.6 0 223.3 -0.6 222.2 -1.7C221 -2.8 220.5 -4.2 220.5 -5.7L220.5 -69.3C220.5 -70.8 221 -72.2 222.2 -73.3C223.3 -74.4 224.6 -75 226.1 -75L231 -75C232.5 -75 233.9 -74.4 234.9 -73.3C236.1 -72.2 236.6 -70.8 236.6 -69.3L236.6 -32.4C236.6 -32.3 236.6 -32.3 236.7 -32.3L236.9 -32.4L249.4 -47.6C251.8 -50.5 254.9 -52 258.6 -52L265.8 -52C266.9 -52 267.7 -51.5 268.2 -50.5C268.7 -49.5 268.5 -48.6 267.8 -47.7L250.7 -27.6C250.4 -27.2 250.4 -26.8 250.7 -26.3L268 -4.4C268.7 -3.5 268.7 -2.5 268.2 -1.5C267.7 -0.5 266.9 0 265.8 0L258.6 0C254.9 0 251.8 -1.5 249.5 -4.5L236.9 -20.9C236.8 -21 236.8 -21 236.7 -21C236.6 -21 236.6 -21 236.6 -20.9L236.6 -5.7C236.6 -4.2 236.1 -2.8 234.9 -1.7C233.9 -0.6 232.5 0 231 0ZM301 -38C299.3 -40.5 296.8 -41.7 293.5 -41.7C290.2 -41.7 287.7 -40.5 286 -38C284.4 -35.5 283.6 -31.5 283.6 -26C283.6 -20.5 284.4 -16.5 286 -14C287.7 -11.5 290.2 -10.3 293.5 -10.3C296.8 -10.3 299.3 -11.5 301 -14C302.6 -16.5 303.4 -20.5 303.4 -26C303.4 -31.5 302.6 -35.5 301 -38ZM312.8 -6.1C308.2 -1.4 301.8 1 293.5 1C285.2 1 278.8 -1.4 274.2 -6.1C269.6 -10.8 267.3 -17.5 267.3 -26C267.3 -34.5 269.6 -41.2 274.2 -45.9C278.8 -50.6 285.2 -53 293.5 -53C301.8 -53 308.2 -50.6 312.8 -45.9C317.4 -41.2 319.7 -34.5 319.7 -26C319.7 -17.5 317.4 -10.8 312.8 -6.1ZM331 0C329.5 0 328.2 -0.6 327.1 -1.7C325.9 -2.8 325.4 -4.2 325.4 -5.7L325.4 -46.3C325.4 -47.8 325.9 -49.2 327.1 -50.3C328.2 -51.4 329.5 -52 331 -52L335.1 -52C336.7 -52 338.1 -51.4 339.1 -50.3C340.3 -49.3 340.8 -47.9 340.9 -46.3L341 -45.5C341 -45.4 341 -45.4 341.1 -45.4L341.3 -45.6C345.6 -50.5 350.8 -53 356.9 -53C363 -53 367.3 -51.3 370 -47.8C372.7 -44.4 374 -38.6 374 -30.3L374 -5.7C374 -4.2 373.5 -2.8 372.4 -1.7C371.3 -0.6 369.9 0 368.4 0L364 0C362.5 0 361.1 -0.6 360 -1.7C358.9 -2.8 358.3 -4.2 358.3 -5.7L358.3 -29.8C358.3 -33.8 357.8 -36.5 356.7 -38C355.6 -39.5 353.7 -40.3 350.9 -40.3C348.6 -40.3 346.4 -39.3 344.4 -37.4C342.5 -35.5 341.5 -33.5 341.5 -31.3L341.5 -5.7C341.5 -4.2 341 -2.8 339.9 -1.7C338.8 -0.6 337.4 0 335.9 0ZM0 -107.5"/></svg></a>
+  <nav aria-label="Sections" id="nav"><a href="#remote">Remotes</a><a href="#cast">Casting</a><a href="#tvs">Your TV</a><a href="#install">Install</a><a href="https://github.com/eyadsibai/rimokon/blob/main/docs/using-beam.md">Guide</a><a href="https://github.com/eyadsibai/rimokon">GitHub</a></nav>
+  <button class="menu" aria-controls="nav" aria-expanded="false" hidden>Menu</button>
  </div>
 </header>
 <main id="main">
- <section class="hero wrap" aria-labelledby="headline">
+<section class="hero celadon" aria-labelledby="headline">
+ <div class="wrap">
+  <h1 id="headline">Every TV at home, <br>one remote.</h1>
   <div class="pitch">
-   <p class="label"><span class="signal" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span> Free &amp; open source</p>
-   <h1 id="headline">Your computer<br>is the <span>remote.<svg viewBox="0 0 300 20" aria-hidden="true" preserveAspectRatio="none"><path d="M2 13C65 3 173 2 242 6Q296 8 298 13Q173 6 35 17L5 18Z"/></svg></span></h1>
-   <p class="lede">Control your TVs and speakers from Linux or macOS. Cast a film, type a search, or turn your TV into a second screen.</p>
-   <div class="actions">
-    <a class="cta" href="#install">Install Beam <svg class="i" aria-hidden="true"><use href="#down"/></svg></a>
-    <a class="quiet" href="#tvs">Check my TV <svg class="i" aria-hidden="true"><use href="#right"/></svg></a>
-   </div>
+   <p class="lede">Turn on your TVs, set the volume and send them a film, from your terminal, your desktop bar or your phone.</p>
+   <p class="actions"><a class="go" href="#install">Install Rimokon</a> <a href="#tvs">Check your TV</a></p>
+   <p class="fine">Free and open source, for Linux and macOS.</p>
   </div>
-  <div class="stage" id="demo" role="group" aria-label="Simulated living room TV and interactive remote">
+  <div class="demo" id="demo" role="group" aria-label="A sample TV and a remote to try">
    <div class="set">
     <div class="glass">
-     <img src="img/lake.svg" width="960" height="540" fetchpriority="high" alt="An illustrated canoe on a mountain lake at sunset">
+     <img src="img/sea.svg" width="960" height="540" alt="The sample film: a small ferry crossing a night sea under a full moon">
+     <img class="boat" src="img/boat.svg" width="240" height="150" alt="">
      <div class="osd" hidden></div>
-     <div class="scrub" hidden><span></span></div>
-     <span class="standby">Standby</span>
+     <div class="scrub"><span></span></div>
+     <span class="standby">Off</span>
     </div>
    </div>
-   <div class="handset" inert aria-label="Try the remote" role="group">
-    <button data-key="power" aria-label="Turn off TV" title="Turn off TV"><svg class="i" aria-hidden="true"><use href="#power"/></svg></button>
-    <div class="wheel">
-     <button data-key="up" title="Volume up" aria-label="Volume up"><svg class="i" aria-hidden="true"><use href="#chevron"/></svg></button>
-     <button data-key="back" title="Back 10 seconds" aria-label="Back 10 seconds"><svg class="i" aria-hidden="true"><use href="#chevron"/></svg></button>
-     <button data-key="toggle" id="demo-toggle" aria-label="Play demo" title="Play demo"><svg class="i" aria-hidden="true"><use href="#play"/></svg></button>
-     <button data-key="forward" title="Forward 10 seconds" aria-label="Forward 10 seconds"><svg class="i" aria-hidden="true"><use href="#chevron"/></svg></button>
-     <button data-key="down" title="Volume down" aria-label="Volume down"><svg class="i" aria-hidden="true"><use href="#chevron"/></svg></button>
+   <p class="readout"><code id="command">rimokon cast crossing.mkv</code><span class="hint" hidden>Press a key to see its command. This TV is a sample.</span></p>
+   <div class="handset" inert role="group" aria-label="Remote">
+    <div class="letter">
+     <svg class="ri" aria-hidden="true"><use href="#ri"/></svg>
+     <button class="k1 up" data-key="up" aria-label="Volume up"><svg class="i" aria-hidden="true"><use href="#plus"/></svg></button>
+     <span class="k1 value" aria-hidden="true"><b id="v-vol">28</b>volume</span>
+     <button class="k1 down" data-key="down" aria-label="Volume down"><svg class="i" aria-hidden="true"><use href="#minus"/></svg></button>
+     <button class="k2 up" data-key="forward" aria-label="Forward 10 seconds"><svg class="i" aria-hidden="true"><use href="#plus"/></svg></button>
+     <span class="k2 value" aria-hidden="true"><b id="v-at">1:24</b>film</span>
+     <button class="k2 down" data-key="back" aria-label="Back 10 seconds"><svg class="i" aria-hidden="true"><use href="#minus"/></svg></button>
     </div>
-    <button data-key="sound" title="Mute" aria-label="Mute"><svg class="i" aria-hidden="true"><use href="#sound"/></svg></button>
-    <span class="grip" aria-hidden="true"></span>
+    <div class="keys">
+     <button data-key="power" aria-label="Turn off the TV"><svg class="i" aria-hidden="true"><use href="#power"/></svg></button>
+     <button data-key="toggle" aria-label="Play"><svg class="i" aria-hidden="true"><use href="#play"/></svg></button>
+     <button data-key="sound" aria-label="Mute"><svg class="i" aria-hidden="true"><use href="#sound"/></svg></button>
+    </div>
    </div>
-   <div class="readout"><span aria-hidden="true">$</span> <code id="command">beam cast lake.mp4</code><b aria-hidden="true"></b></div>
-   <span class="invite" hidden>Try the remote<svg viewBox="0 0 66 40" aria-hidden="true"><path d="M2 34Q45 36 58 6M42 12 59 4 62 22"/></svg></span>
   </div>
- </section>
- <div class="brands wrap" aria-label="Supported devices and sound systems">
-  <span>Works with</span>
-  <div><b>LG <em>webOS</em></b><b>SAMSUNG</b><b>Google TV</b><b>Chromecast</b><b>DLNA</b><b>SONOS</b><b>HEOS</b><b>YAMAHA</b></div>
  </div>
- <section id="remote" class="chapter wrap" aria-labelledby="remote-title">
-  <div class="chapter-head">
-   <div><p class="label"><svg class="i" aria-hidden="true"><use href="#terminal"/></svg> beam remote</p>
-   <h2 id="remote-title">Pick your remote.</h2></div>
-   <p>Open it from your desktop, your phone or a terminal. Use the arrow keys to move around, press Enter to choose and type with a real keyboard.</p>
-  </div>
-  <div class="platforms choice" data-switch>
-   <div class="switcher" aria-label="Choose a remote" role="group">
-    <button data-show="omarchy" aria-pressed="true">Omarchy</button>
-    <button data-show="macos">macOS</button>
-    <button data-show="phone">Phone</button>
-    <button data-show="browser">Browser</button>
-    <button data-show="terminal-view">Terminal</button>
-   </div>
-   <article id="omarchy" class="showcase">
-    <div><h3>One click from the bar.</h3>
-     <p>Click the TV icon for power, volume and scenes. Scroll on it to change the volume or middle-click to mute. Press Enter for the full remote.</p>
-     <p>Move the pointer on an LG, swipe between items on Android TV or tap a favourite app. The panel and windows also work in Arabic.</p>
-     <a href="https://github.com/eyadsibai/beam-tv/blob/main/docs/omarchy-and-mac.md">Set up the Omarchy plugin ↗</a>
-     <button id="gif-toggle" class="quiet" hidden>Play recording</button>
+</section>
+
+<section id="remote" class="mist" aria-labelledby="remote-title">
+ <div class="wrap">
+  <p class="works">It works with LG webOS, Samsung, Android TV and Google TV, Chromecast, other DLNA TVs and HDMI-CEC, and sets the volume on Sonos, HEOS and Yamaha MusicCast speakers. <a href="#tvs">See what each one can do</a></p>
+  <div class="remotes choice" data-switch>
+   <div class="side">
+    <h2 id="remote-title">Pick your remote</h2>
+    <div class="switcher big" role="group" aria-label="Choose a remote">
+     <button data-show="phone" aria-pressed="true">Phone</button>
+     <button data-show="omarchy">Omarchy bar</button>
+     <button data-show="macos">Mac menu bar</button>
+     <button data-show="browser">Browser</button>
+     <button data-show="terminal-view">Terminal</button>
     </div>
-    <figure class="duo"><img src="assets/omarchy-panel.png" alt="Beam’s Omarchy bar panel" width="607" height="478" loading="lazy"><img id="remote-gif" src="img/remote-still.png" data-anim="assets/remote.gif" width="400" height="678" alt="The Omarchy remote with touchpad, app keys and navigation ring" loading="lazy"></figure>
+   </div>
+   <div class="stage">
+   <article id="phone">
+    <figure class="tall"><picture><source srcset="assets/web-remote-night.png" media="(prefers-color-scheme: dark)"><img src="assets/web-remote.png" width="390" height="844" alt="The phone remote: power, what is casting, a round pad, volume, scenes and apps" loading="lazy"></picture></figure>
+    <div class="say"><h3>Pass it around</h3><p>Run <code>rimokon web</code> on your computer and scan the code it prints with any phone or tablet on your Wi-Fi. There is no app to install, and you can save the page to the home screen.</p>
+    <p>Set the volume, send a video link, start a scene or cancel a sleep timer. Only the private link opens it, so keep that to yourself and use a network you trust. <a href="https://github.com/eyadsibai/rimokon/blob/main/docs/using-beam.md#from-your-phone">Connect a phone</a></p></div>
    </article>
-   <article id="macos" class="showcase">
-    <div><h3>Keep it in the menu bar.</h3><p>Switch devices, adjust volume and check what’s playing from the Mac menu bar. Open a separate window for the remote or your video library. Speakers work on their own, even without a TV, with volume, mute and playback controls when supported. On an LG, volume changes made with the TV’s own remote show up at once.</p>
-     <p>In Shortcuts and scripts, <code>open beam://remote</code> brings up Remote and <code>open beam://cast</code> opens Cast.</p>
-     <a href="https://github.com/eyadsibai/beam-tv/blob/main/docs/omarchy-and-mac.md#on-a-mac-the-menu-bar-app">Get the Mac app ↗</a></div>
-    <figure class="duo"><img src="assets/mac-panel.png" alt="Beam’s native macOS menu" width="320" height="357" loading="lazy"><img src="assets/mac-remote.png" alt="The Mac remote window" width="512" height="786" loading="lazy"></figure>
+   <article id="omarchy">
+    <figure class="duo"><img src="assets/omarchy-panel.png" alt="The panel on the Omarchy bar: two TVs, the volume, and the way into the remote" width="607" height="478" loading="lazy"><img id="remote-gif" src="img/remote-still.png" data-anim="assets/remote.gif" width="400" height="678" alt="The Omarchy remote window: a touchpad, app keys and a round pad" loading="lazy"></figure>
+    <div class="say"><h3>One click from the bar</h3><p>Click the TV icon for power, volume and scenes. Scroll on it to change the volume, or middle-click to mute. Press Enter for the full remote. <button id="gif-toggle" class="text" hidden>Play the recording</button></p>
+    <p>Move the pointer on an LG, swipe between items on Android TV, or tap a favourite app. The panel and windows also work in Arabic. <a href="https://github.com/eyadsibai/rimokon/blob/main/docs/omarchy-and-mac.md">Set up the Omarchy plugin</a></p></div>
    </article>
-   <article id="phone" class="showcase">
-    <div><h3>Pass the remote around.</h3><p>Run <code>beam web</code> on your computer. Open the private link on a phone or tablet on your Wi-Fi. Save it to the home screen for next time.</p>
-     <p>Control the volume, send a video link, start a scene or cancel a sleep timer. Keep the link private and use a network you trust.</p>
-     <a href="https://github.com/eyadsibai/beam-tv/blob/main/docs/using-beam.md#from-your-phone">Connect your phone ↗</a></div>
-    <figure><img src="assets/web-remote.png" width="390" height="844" alt="The phone remote with volume, power, scenes and playback controls" loading="lazy"></figure>
+   <article id="macos">
+    <figure class="duo"><img src="assets/mac-panel.png" alt="The Mac menu: two TVs, the volume, scenes and what is casting" width="320" height="357" loading="lazy"><img src="assets/mac-remote.png" alt="The Mac remote window" width="512" height="786" loading="lazy"></figure>
+    <div class="say"><h3>Always in the menu bar</h3><p>Switch devices, set the volume and see what is playing. Open a window for the remote or for your videos. Speakers work on their own, even in a home without a TV.</p>
+    <p>On an LG, volume changes made with the TV’s own remote show up at once. <code>open rimokon://remote</code> and <code>open rimokon://cast</code> open the windows from Shortcuts and scripts. <a href="https://github.com/eyadsibai/rimokon/blob/main/docs/omarchy-and-mac.md#on-a-mac-the-menu-bar-app">Get the Mac app</a></p></div>
    </article>
-   <article id="browser" class="showcase">
-    <div><h3>From this tab to your TV.</h3><p>Pair the Send to TV extension with <code>beam web</code>. Pick a TV and play the current page now, or add it to the queue. On YouTube you can start at the current timestamp.</p>
-     <p>Right-click a link or video to send it directly. Load the extension in Chromium or Firefox, or use the bookmarklet in another browser.</p>
-     <a href="https://github.com/eyadsibai/beam-tv/tree/main/extension#readme">Install the extension ↗</a></div>
-    <figure><img src="img/extension.png" width="680" height="588" alt="The Send to TV popup with a sample YouTube tab, TV picker, start time and queue button" loading="lazy"></figure>
+   <article id="browser">
+    <figure><img src="img/extension.png" width="680" height="588" alt="The Send to TV popup, with a sample YouTube tab, a TV to choose and a button for the queue" loading="lazy"></figure>
+    <div class="say"><h3>From this tab to the TV</h3><p>Pair the Send to TV extension with <code>rimokon web</code>. Play the page you are on, or add it to the queue. On YouTube it can start where you are.</p>
+    <p>Right-click a link or a video to send just that. It loads in Chromium and Firefox, and there is a bookmarklet for other browsers. <a href="https://github.com/eyadsibai/rimokon/tree/main/extension#readme">Install the extension</a></p></div>
    </article>
-   <article id="terminal-view" class="showcase">
-    <div><h3>Stay on the keyboard.</h3><p>Run <code>beam remote</code> in your terminal for navigation, volume and playback. Send a single command when you already know what you want.</p><p>LG and Android TV support typing. On Linux, <code>beam mpris</code> connects playback to your desktop media keys.</p><a href="https://github.com/eyadsibai/beam-tv/blob/main/docs/using-beam.md">Read the command guide ↗</a></div>
-    <div class="code"><div class="code-top">Shell</div><pre><span class="c"># Open the TV’s app</span>
-beam app youtube
+   <article id="terminal-view">
+    <pre class="slab"><span class="c"># Open an app on the TV</span>
+rimokon app youtube
 
-<span class="c"># Type into a focused search field</span>
-beam type --enter "mountains"
+<span class="c"># Type into the search field that has the focus</span>
+rimokon type --enter "mountains"
 
-<span class="c"># Turn off in 45 minutes</span>
-beam tv off --in 45m</pre></div>
+<span class="c"># Turn the TV off in 45 minutes</span>
+rimokon tv off --in 45m</pre>
+    <div class="say"><h3>Stay on the keyboard</h3><p><code>rimokon remote</code> gives you arrows, OK, volume and playback in the terminal. When you know what you want, send one command.</p>
+    <p>Typing works on LG and Android TV. On Linux, <code>rimokon mpris</code> connects the TV to your keyboard’s media keys. <a href="https://github.com/eyadsibai/rimokon/blob/main/docs/using-beam.md">Read the guide</a></p></div>
    </article>
+   </div>
   </div>
-  <aside class="preview">
-   <div><p class="label">Design preview · v0.12</p><h3>Try the next set of controls.</h3><p>Switch rooms, pause a film or adjust a speaker using simulated devices. Try the phone remote in Arabic or a <a href="remote-study.html?platform=windows">Windows tray concept</a> for a future port. See the <a href="https://github.com/eyadsibai/beam-tv/blob/main/docs/design/remote-controls.md">design reference</a>.</p></div>
-   <a href="remote-study.html" class="quiet">Open interactive preview <svg class="i" aria-hidden="true"><use href="#right"/></svg></a>
-  </aside>
- </section>
- <section id="cast" class="chapter wrap split" aria-labelledby="cast-title">
-  <div class="feature">
-   <p class="label"><svg class="i" aria-hidden="true"><use href="#cast-icon"/></svg> beam cast</p>
-   <h2 id="cast-title">Pick up where <br>you left off.</h2>
-   <p>Add a film to the queue, paste a link or browse Plex and Jellyfin. Beam remembers your place between sessions.</p>
-   <details open><summary>Files, links and subtitles</summary><p>Send a file, folder or supported web link. Beam can convert video as it streams and use embedded or separate <code>.srt</code> subtitles.</p></details>
-   <details><summary>One film on several TVs</summary><p>Use <code>beam cast movie.mkv --all</code> for a single video on multiple TVs. Pause, resume and seek together. Group playback has no queue or library.</p></details>
-   <details><summary>Volume on the right speaker</summary><p>Link your TV to Sonos, HEOS or MusicCast. Then <code>beam vol 28</code> adjusts the linked output. Your speaker must already be playing the TV’s audio.</p></details>
-   <details><summary>Preview a cast</summary><p>Use <code>beam cast --plan movie.mp4</code> to preview media playback decisions offline. Put <code>--plan</code> immediately after <code>cast</code>.</p></details>
-   <details><summary>Check the TV panel</summary><p><code>beam test-screen</code> shows solid colours and a moving gradient for you to inspect for burn-in and stuck pixels. <a href="https://github.com/eyadsibai/beam-tv/blob/main/docs/using-beam.md#check-the-tv-panel-visually">How to use it ↗</a></p></details>
+ </div>
+</section>
+
+<section id="cast" class="ink" aria-labelledby="cast-title">
+ <div class="wrap">
+  <div class="lead"><h2 id="cast-title">Pick up where <br>you left off</h2>
+  <p>Send a film, paste a link, or browse Plex and Jellyfin. The queue survives a restart, and each film starts again where you stopped.</p></div>
+  <div class="split">
+   <div class="choice" data-switch>
+    <figure id="cast-omarchy"><img src="assets/omarchy-cast.png" width="1600" height="1056" alt="The Cast window on Omarchy: a video library, what is playing and the queue" loading="lazy"></figure>
+    <figure id="cast-mac"><img src="assets/mac-cast.png" width="1012" height="624" alt="The Cast window on a Mac: a film, its timeline and the queue" loading="lazy"></figure>
+    <div class="switcher" role="group" aria-label="Which Cast window"><button data-show="cast-omarchy" aria-pressed="true">On Omarchy</button><button data-show="cast-mac">On a Mac</button></div>
+   </div>
+   <div>
+    <details open><summary>Files, links and subtitles</summary><p>Send a file, a folder or a web link. Rimokon converts what the TV can’t play while it streams, and uses subtitles from the video or from an <code>.srt</code> file.</p></details>
+    <details><summary>One film on several TVs</summary><p><code>rimokon cast movie.mkv --all</code> plays one video on every TV. Pause, resume and seek go to all of them. Playing to a group has no queue or library.</p></details>
+    <details><summary>Sound from the right speaker</summary><p>Link a TV to its Sonos, HEOS or MusicCast speaker, and <code>rimokon vol 28</code> sets that speaker. It must already be playing the TV’s sound.</p></details>
+    <details><summary>Check first, without a TV</summary><p><code>rimokon cast --plan movie.mp4</code> says how a video would play: as it is, repackaged or converted. It works offline. Put <code>--plan</code> right after <code>cast</code>.</p></details>
+    <details><summary>Look for burn-in</summary><p><code>rimokon test-screen</code> shows solid colours and a moving gradient, so you can look for burn-in and stuck pixels. <a href="https://github.com/eyadsibai/rimokon/blob/main/docs/using-beam.md#check-the-tv-panel-visually">How to use it</a></p></details>
+   </div>
   </div>
-  <div class="choice cast-shots" data-switch>
-   <div class="switcher" role="group" aria-label="Cast screenshots"><button data-show="cast-mac" aria-pressed="true">macOS</button><button data-show="cast-omarchy">Omarchy</button></div>
-   <figure id="cast-mac"><img src="assets/mac-cast.png" width="1012" height="624" alt="Beam Cast on macOS, showing a film, timeline and queue" loading="lazy"></figure>
-   <figure id="cast-omarchy"><img src="assets/omarchy-cast.png" width="1600" height="1056" alt="The Omarchy video library and Cast window" loading="lazy"></figure>
-  </div>
- </section>
- <section id="screen" class="chapter wrap split reverse" aria-labelledby="screen-title">
-  <div class="feature">
-   <p class="label"><svg class="i" aria-hidden="true"><use href="#monitor"/></svg> beam screen</p>
-   <h2 id="screen-title">A second screen <br>over Wi-Fi.</h2>
-   <p>Extend your Linux desktop onto an LG or Android TV at up to 4K, or mirror your laptop for everyone in the room. Beam can route audio to the TV and restore the previous app when you finish.</p>
-   <details><summary>What you’ll need</summary><p>Extend and mirror need Hyprland, Sunshine on Linux and Moonlight on the TV. LG also needs Developer Mode and renewal. Android TV can launch directly with network debugging. Start with <code>beam screen setup</code>.</p></details>
-   <a href="https://github.com/eyadsibai/beam-tv/blob/main/docs/wireless-screen.md">Set up a wireless display ↗</a>
+ </div>
+</section>
+
+<section id="screen" class="celadon" aria-labelledby="screen-title">
+ <div class="wrap split flip">
+  <div><h2 id="screen-title">Your TV, as a second screen</h2>
+   <p>Add an LG or Android TV to your Linux desktop over Wi-Fi, at up to 4K, or show the same picture on both. Rimokon can send the sound to the TV too, and goes back to the app that was open when you finish.</p>
+   <details><summary>What you need</summary><p>Hyprland and Sunshine on Linux, and Moonlight on the TV. An LG also needs Developer Mode, renewed from time to time. An Android TV opens straight into the stream with network debugging on. Start with <code>rimokon screen setup</code>. <a href="https://github.com/eyadsibai/rimokon/blob/main/docs/wireless-screen.md">Set up a wireless screen</a></p></details>
   </div>
   <div class="display-demo choice" data-switch>
-   <div class="switcher" role="group" aria-label="Wireless display mode"><button data-show="extend" aria-pressed="true">Extend</button><button data-show="mirror">Mirror</button></div>
-   <div class="displays" aria-hidden="true"><div class="workstation"><div class="editor"><span></span><i></i><i></i><i></i><i></i><i></i></div></div><div class="second"><img width="960" height="540" loading="lazy" alt="" src="img/lake.svg"></div></div>
-   <p id="extend"><code>beam screen extend</code> Keep working while the film plays.</p>
-   <p id="mirror"><code>beam screen mirror</code> Show the same picture on both screens.</p>
+   <div class="displays" aria-hidden="true"><div class="laptop"><div class="desk"><i></i><i></i><i></i><i></i></div><img src="img/sea.svg" width="960" height="540" alt="" loading="lazy"></div><div class="tv"><img src="img/sea.svg" width="960" height="540" alt="" loading="lazy"><img class="boat" src="img/boat.svg" width="240" height="150" alt="" loading="lazy"></div></div>
+   <div class="switcher" role="group" aria-label="Wireless screen mode"><button data-show="extend" aria-pressed="true">Extend</button><button data-show="mirror">Mirror</button></div>
+   <p id="extend"><code>rimokon screen extend</code> Keep working while the film plays on the TV.</p>
+   <p id="mirror"><code>rimokon screen mirror</code> Show the same picture on both.</p>
   </div>
- </section>
- <section id="script" class="chapter wrap split" aria-labelledby="script-title">
-  <div class="feature">
-   <p class="label"><svg class="i" aria-hidden="true"><use href="#terminal"/></svg> beam movie</p>
-   <h2 id="script-title">Movie night <br>in four lines.</h2>
-   <p>If your TV has Plex, save these lines as <code>~/.config/beam/scenes/movie</code>. Choose a comfortable volume. Run <code>beam movie</code> to wake the TV, set the sound and open Plex.</p>
-   <p id="agents">Trigger scenes from the bar, your phone or an AI assistant. Beam includes an <a href="https://github.com/eyadsibai/beam-tv/blob/main/docs/using-beam.md#from-an-ai-agent">agent skill</a> and an <a href="https://github.com/eyadsibai/beam-tv/blob/main/docs/using-beam.md#any-mcp-app-beam-mcp">MCP server</a>.</p>
-  </div>
-  <div>
-   <div class="code scene"><div class="code-top"><span>~/.config/beam/scenes/movie</span><button type="button" class="copy" data-copy="movie-scene" hidden>Copy</button></div>
-<pre id="movie-scene">tv on
+ </div>
+</section>
+
+<section id="script" class="key" aria-labelledby="script-title">
+ <div class="wrap">
+  <div class="lead"><h2 id="script-title">Movie night <br>is four lines</h2>
+  <p>With Plex on your TV, save these as <code>~/.config/rimokon/scenes/movie</code> and pick a volume that suits the room. Then <code>rimokon movie</code> runs them, from the terminal, the bar or your phone.</p></div>
+  <div class="scene"><pre id="movie-scene">tv on
 wait-tv
 vol 28
 tv app plex</pre>
-   </div>
-   <details><summary>Target a different room</summary><pre>beam tvs
-beam bedroom on
-beam -t bedroom cast movie.mkv
-beam use bedroom
-beam link kitchen
-beam -s kitchen vol 20</pre><p>Give each TV and speaker a name in <code>~/.config/beam/config.toml</code>. This example shows the links between them.</p><pre>default = "living_room"
+  <ul aria-label="What each line does"><li>Wakes the TV</li><li>Waits until it answers</li><li>Sets the volume</li><li>Opens Plex</li></ul></div>
+  <button type="button" class="copy" data-copy="movie-scene" hidden>Copy the scene</button>
+  <p class="ask" id="agents">Or ask an AI assistant for movie night. Rimokon comes with <a href="https://github.com/eyadsibai/rimokon/blob/main/docs/using-beam.md#from-an-ai-agent">a skill for agents</a> and <a href="https://github.com/eyadsibai/rimokon/blob/main/docs/using-beam.md#any-mcp-app-beam-mcp">an MCP server</a>.</p>
+  <details><summary>Target a different room</summary><pre>rimokon tvs
+rimokon bedroom on
+rimokon -t bedroom cast movie.mkv
+rimokon use bedroom
+rimokon link kitchen
+rimokon -s kitchen vol 20</pre><p>Give each TV and speaker a name in <code>~/.config/rimokon/config.toml</code>. This example shows the links between them.</p><pre>default = "living_room"
 
 [tv.living_room]
 kind = "lg"
@@ -225,24 +212,24 @@ host = "&lt;ip&gt;"
 
 [speaker.den]
 kind = "heos"
-host = "&lt;ip&gt;"</pre><p><code>beam setup</code> writes the file. Pairing keys live separately in <code>~/.config/beam/keys/</code>. Upgrading from the old plain settings file? Run <code>beam settings migrate</code> once. For managed configs, save the output of <code>beam settings migrate --print</code> as a new <code>~/.config/beam/config.toml</code>, or link it there. The converter will be removed in a later release.</p></details>
-   <details><summary>More commands</summary><p><code>beam --help</code> shows the short guide grouped by task. Run <code>beam help cast</code> or <code>beam cast --help</code> for a command’s options, <code>beam help all</code> for the complete list, and <code>beam help config</code> for the TOML settings. <code>beam help &lt;Tab&gt;</code> offers help topics. Use <code>beam explain bedroom vol 20</code> to check which device a command will reach.</p><dl class="tools">
-    <div><dt>beam tv</dt><dd>The remote, whatever the TV: power, volume, inputs, apps, keys, typing and YouTube, and a sleep timer (<code>beam tv off --in 45m</code>). On LG also a mouse pointer and screenshots. Android TV needs no developer mode; turning on its network debugging (ADB) adds screenshots, every app on the TV's home screen, and what's playing.</dd></div>
-    <div><dt>beam app</dt><dd>Open an app by name (<code>beam app netflix</code>; <code>beam apps --all</code> lists the TV's apps), and <code>beam close netflix</code> goes back to what was on before. <code>beam input 2</code> switches to HDMI 2, and <code>beam key</code> presses the remote's buttons.</dd></div>
-    <div><dt>beam type</dt><dd>Type into the TV's keyboard (<code>beam type --enter "dune"</code>); on LG, <code>beam gridtype</code> types on Plex's, Prime Video's and Shahid's own letter grid. <code>beam open</code> opens a link in the TV's browser, and <code>beam play</code>, <code>pause</code>, <code>stop</code>, <code>ff</code> and <code>rew</code> are the media keys.</dd></div>
-    <div><dt>beam remote</dt><dd>The remote in your terminal: arrows, OK, back, home, volume, typing on the TV, and on LG its mouse pointer.</dd></div>
-    <div><dt>beam cast</dt><dd>Files, folders, web links and your Jellyfin or Plex library, with subtitles, a queue and resume. <code>beam seek 0:30</code> jumps to thirty seconds. On LG, Beam waits for the renderer to come up after a wake.</dd></div>
-    <div><dt>beam vol</dt><dd>The TV's volume, or the speaker it's linked to: a Sonos, a Denon or Marantz (HEOS), or a Yamaha (MusicCast). In a speaker-only setup, ordinary volume and mute commands follow the first speaker. Beam briefly retries LG audio writes refused just after a wake.</dd></div>
-    <div><dt>beam screen</dt><dd>On Linux, an LG or Android TV as a wireless extra monitor, or mirroring this one.</dd></div>
-    <div><dt>beam setup</dt><dd>Finds your TVs and speakers, pairs them and names them. <code>beam tvs</code> lists them. <code>beam version</code> identifies the installed build, and <code>beam doctor</code> checks the whole setup and says what to fix. <code>beam logs</code> shows what every part of Beam did and why something failed, from the bar and the remotes too, with no links or searches in it.</dd></div>
-    <div><dt>beam mpris</dt><dd>On Linux, puts the TV in your desktop's media keys and player widget.</dd></div></dl><p><a href="https://github.com/eyadsibai/beam-tv/blob/main/docs/install.md#tab-completion">Enable tab completion ↗</a></p></details>
-  </div>
- </section>
- <section id="tvs" class="chapter wrap" aria-labelledby="tvs-title">
-  <div class="chapter-head">
-   <div><p class="label"><svg class="i" aria-hidden="true"><use href="#monitor"/></svg> beam discover</p><h2 id="tvs-title">Will it work with my TV?</h2></div>
-   <p>Pick a TV to see the controls it supports and what you need to enable them. Beam also controls Sonos, Denon and Marantz HEOS, and Yamaha MusicCast speakers.</p>
-  </div>
+host = "&lt;ip&gt;"</pre><p><code>rimokon setup</code> writes the file. Pairing keys live separately in <code>~/.config/rimokon/keys/</code>. Upgrading from the old plain settings file? Run <code>rimokon settings migrate</code> once. For managed configs, save the output of <code>rimokon settings migrate --print</code> as a new <code>~/.config/rimokon/config.toml</code>, or link it there. The converter will be removed in a later release.</p><p>Not sure which device a command will reach? <code>rimokon explain bedroom vol 20</code> tells you, without contacting it.</p></details>
+  <details><summary>More commands</summary><p><code>rimokon --help</code> shows the short guide grouped by task. Run <code>rimokon help cast</code> or <code>rimokon cast --help</code> for a command’s options, <code>rimokon help all</code> for the complete list, and <code>rimokon help config</code> for the TOML settings. <code>rimokon help &lt;Tab&gt;</code> offers help topics.</p><dl class="tools">
+    <div><dt>rimokon tv</dt><dd>The remote, whatever the TV: power, volume, inputs, apps, keys, typing and YouTube, and a sleep timer (<code>rimokon tv off --in 45m</code>). On LG also a mouse pointer and screenshots. Android TV needs no developer mode; turning on its network debugging (ADB) adds screenshots, every app on the TV’s home screen, and what’s playing.</dd></div>
+    <div><dt>rimokon app</dt><dd>Open an app by name (<code>rimokon app netflix</code>; <code>rimokon apps --all</code> lists the TV’s apps), and <code>rimokon close netflix</code> goes back to what was on before. <code>rimokon input 2</code> switches to HDMI 2, and <code>rimokon key</code> presses the remote’s buttons.</dd></div>
+    <div><dt>rimokon type</dt><dd>Type into the TV’s keyboard (<code>rimokon type --enter "dune"</code>); on LG, <code>rimokon gridtype</code> types on Plex’s, Prime Video’s and Shahid’s own letter grid. <code>rimokon open</code> opens a link in the TV’s browser, and <code>rimokon play</code>, <code>pause</code>, <code>stop</code>, <code>ff</code> and <code>rew</code> are the media keys.</dd></div>
+    <div><dt>rimokon remote</dt><dd>The remote in your terminal: arrows, OK, back, home, volume, typing on the TV, and on LG its mouse pointer.</dd></div>
+    <div><dt>rimokon cast</dt><dd>Files, folders, web links and your Jellyfin or Plex library, with subtitles, a queue and resume. <code>rimokon seek 0:30</code> jumps to thirty seconds. On LG, Rimokon waits for the renderer to come up after a wake.</dd></div>
+    <div><dt>rimokon vol</dt><dd>The TV’s volume, or the speaker it’s linked to: a Sonos, a Denon or Marantz (HEOS), or a Yamaha (MusicCast). In a speaker-only setup, ordinary volume and mute commands follow the first speaker. Rimokon briefly retries LG audio writes refused just after a wake.</dd></div>
+    <div><dt>rimokon screen</dt><dd>On Linux, an LG or Android TV as a wireless extra monitor, or mirroring this one.</dd></div>
+    <div><dt>rimokon setup</dt><dd>Finds your TVs and speakers, pairs them and names them. <code>rimokon tvs</code> lists them. <code>rimokon version</code> identifies the installed build, and <code>rimokon doctor</code> checks the whole setup and says what to fix. <code>rimokon logs</code> shows what every part of Rimokon did and why something failed, from the bar and the remotes too, with no links or searches in it.</dd></div>
+    <div><dt>rimokon mpris</dt><dd>On Linux, puts the TV in your desktop’s media keys and player widget.</dd></div></dl><p><a href="https://github.com/eyadsibai/rimokon/blob/main/docs/install.md#tab-completion">Enable tab completion</a></p><p>Not sure which device a command will reach? <code>rimokon explain bedroom vol 20</code> tells you, without contacting it.</p></details>
+ </div>
+</section>
+
+<section id="tvs" class="mist" aria-labelledby="tvs-title">
+ <div class="wrap">
+  <div class="lead"><h2 id="tvs-title">Will it work <br>with my TV?</h2>
+  <p>Pick your TV to see what works on it and what you need. Rimokon also sets the volume on Sonos, Denon and Marantz HEOS, and Yamaha MusicCast speakers.</p></div>
   <div class="compat">
     <fieldset class="pick">
       <legend class="vh">Show the column for</legend>
@@ -258,114 +245,115 @@ host = "&lt;ip&gt;"</pre><p><code>beam setup</code> writes the file. Pairing key
       <table>
         <thead><tr><th scope="col">Feature</th><th scope="col" class="lg">LG webOS <small>2014 and newer</small></th><th scope="col" class="ss">Samsung Tizen <small>2016 and newer</small></th><th scope="col" class="atv">Android TV <small>and Google TV</small></th><th scope="col" class="cc">Chromecast <small>and Nest displays</small></th><th scope="col" class="dlna">Other TVs <small>with DLNA</small></th><th scope="col" class="cec">HDMI-CEC <small>on Linux</small></th><th scope="col">Needs</th></tr></thead>
         <tbody>
-          <tr><th scope="row">Found automatically by <code>beam setup</code></th><td class="lg y">Yes</td><td class="ss y">Yes</td><td class="atv y">Yes</td><td class="cc y">Yes</td><td class="dlna y">Yes</td><td class="cec y">Yes<small><span class="vh">, </span>with a CEC adapter</small></td><td class="need">TV on, same network (not a guest network). For HDMI-CEC, <code>libcec</code></td></tr>
+          <tr><th scope="row">Found automatically by <code>rimokon setup</code></th><td class="lg y">Yes</td><td class="ss y">Yes</td><td class="atv y">Yes</td><td class="cc y">Yes</td><td class="dlna y">Yes</td><td class="cec y">Yes<small><span class="vh">, </span>with a CEC adapter</small></td><td class="need">TV on, same network (not a guest network). For HDMI-CEC, <code>libcec</code></td></tr>
           <tr><th scope="row">Power, inputs, apps, keys, terminal remote</th><td class="lg y">Yes</td><td class="ss y">Yes</td><td class="atv y">Yes</td><td class="cc n">No</td><td class="dlna n">No</td><td class="cec p">Some<small><span class="vh">, </span>power, keys, input; no apps</small></td><td class="need">Pair once: accept the prompt, or type the code, on the TV. HDMI-CEC needs no pairing</td></tr>
           <tr><th scope="row">Volume and mute</th><td class="lg y">Yes</td><td class="ss y">Yes</td><td class="atv y">Yes</td><td class="cc y">Yes</td><td class="dlna p">Most<small><span class="vh">, </span>while casting</small></td><td class="cec y">Yes<small><span class="vh">, </span>up, down, mute</small></td><td class="need">Nothing extra</td></tr>
-          <tr><th scope="row">Turn on from the laptop</th><td class="lg y">Yes</td><td class="ss y">Yes</td><td class="atv y">Yes<small><span class="vh">, </span>most models</small></td><td class="cc p">Casting turns<small><span class="vh"> </span>its TV on</small></td><td class="dlna n">No</td><td class="cec y">Yes</td><td class="need">The TV's "Turn on via Wi-Fi / network standby" setting, or CEC on</td></tr>
-          <tr><th scope="row">Typing into the TV's search boxes</th><td class="lg y">Yes</td><td class="ss n">No</td><td class="atv y">Yes</td><td class="cc n">No</td><td class="dlna n">No</td><td class="cec n">No</td><td class="need">Nothing extra</td></tr>
+          <tr><th scope="row">Turn on from the laptop</th><td class="lg y">Yes</td><td class="ss y">Yes</td><td class="atv y">Yes<small><span class="vh">, </span>most models</small></td><td class="cc p">Partly<small><span class="vh">, </span>casting turns its TV on</small></td><td class="dlna n">No</td><td class="cec y">Yes</td><td class="need">The TV’s “Turn on via Wi-Fi / network standby” setting, or CEC on</td></tr>
+          <tr><th scope="row">Typing into the TV’s search boxes</th><td class="lg y">Yes</td><td class="ss n">No</td><td class="atv y">Yes</td><td class="cc n">No</td><td class="dlna n">No</td><td class="cec n">No</td><td class="need">Nothing extra</td></tr>
           <tr><th scope="row">Remote window on the Omarchy bar</th><td class="lg y">Yes<small><span class="vh">, </span>touchpad too</small></td><td class="ss n">No</td><td class="atv y">Yes<small><span class="vh">, </span>the touchpad moves the focus</small></td><td class="cc n">No</td><td class="dlna n">No</td><td class="cec y">Yes<small><span class="vh">, </span>keys</small></td><td class="need">Omarchy</td></tr>
-          <tr><th scope="row">YouTube playback</th><td class="lg y">Yes<small><span class="vh">, </span>with live position and seeking</small></td><td class="ss y">Yes</td><td class="atv y">Yes</td><td class="cc y">Yes<small><span class="vh">, </span>in its YouTube app</small></td><td class="dlna n">No</td><td class="cec n">No</td><td class="need">Nothing extra</td></tr>
-          <tr><th scope="row">What's playing and where, in any app, and seeking</th><td class="lg p">YouTube only</td><td class="ss n">No</td><td class="atv y">Yes<small><span class="vh">, </span>with ADB; no seek bar</small></td><td class="cc n">No</td><td class="dlna n">No</td><td class="cec n">No</td><td class="need">Android TV: network debugging (ADB)</td></tr>
+          <tr><th scope="row">YouTube playback</th><td class="lg y">Yes<small><span class="vh">, </span>with live position and seeking</small></td><td class="ss y">Yes</td><td class="atv y">Yes</td><td class="cc y">Yes<small><span class="vh">, </span>in its YouTube app, with position and seeking</small></td><td class="dlna n">No</td><td class="cec n">No</td><td class="need">Nothing extra</td></tr>
+          <tr><th scope="row">What’s playing and where, in any app, and seeking</th><td class="lg p">YouTube only</td><td class="ss n">No</td><td class="atv y">Yes<small><span class="vh">, </span>with ADB; no seek bar</small></td><td class="cc n">No</td><td class="dlna n">No</td><td class="cec n">No</td><td class="need">Android TV: network debugging (ADB)</td></tr>
           <tr><th scope="row">List the installed apps, open any by name</th><td class="lg y">Yes</td><td class="ss p">Some models</td><td class="atv y">Yes<small><span class="vh">, </span>with ADB</small></td><td class="cc n">No</td><td class="dlna n">No</td><td class="cec n">No</td><td class="need">Android TV: network debugging (ADB)</td></tr>
-          <tr><th scope="row">Cast files and web links (<code>beam cast</code>)</th><td class="lg y">Yes</td><td class="ss y">Yes<small><span class="vh">, </span>most models</small></td><td class="atv p">Many models<small><span class="vh"> (</span>Sony, Philips, TCL<span class="vh">)</span></small></td><td class="cc y">Yes<small><span class="vh">, </span>over Google Cast</small></td><td class="dlna y">Yes<small><span class="vh">, </span>most models</small></td><td class="cec n">No</td><td class="need">Comes with the Homebrew and AUR packages</td></tr>
-          <tr><th scope="row">Type on Plex, Prime Video and Shahid's own keyboards (<code>gridtype</code>)</th><td class="lg y">Yes</td><td class="ss n">No</td><td class="atv n">Not needed<small><span class="vh">: </span>typing reaches the apps' search fields</small></td><td class="cc n">No</td><td class="dlna n">No</td><td class="cec n">No</td><td class="need">Layouts tuned to current app versions</td></tr>
-          <tr><th scope="row">See the TV's screen on the laptop (<code>beam shot</code>, <code>beam peek</code>)</th><td class="lg y">Yes</td><td class="ss n">No</td><td class="atv y">Yes<small><span class="vh">, </span>with ADB</small></td><td class="cc n">No</td><td class="dlna n">No</td><td class="cec n">No</td><td class="need"><code>mpv</code> with <code>--input-ipc-client</code> support for <code>peek</code>; protected video shows black. Android TV: network debugging (ADB)</td></tr>
-          <tr><th scope="row">The TV as a wireless screen (<code>beam screen</code>)</th><td class="lg y">Yes</td><td class="ss n">No</td><td class="atv y">Yes<small><span class="vh">, </span>straight into the stream with ADB</small></td><td class="cc n">No</td><td class="dlna n">No</td><td class="cec n">No</td><td class="need">Linux, Sunshine on the laptop, Moonlight on the TV</td></tr>
+          <tr><th scope="row">Cast files and web links (<code>rimokon cast</code>)</th><td class="lg y">Yes</td><td class="ss y">Yes<small><span class="vh">, </span>most models</small></td><td class="atv y">Yes<small><span class="vh">, </span>most, over Google Cast; some others over DLNA</small></td><td class="cc y">Yes<small><span class="vh">, </span>over Google Cast</small></td><td class="dlna y">Yes<small><span class="vh">, </span>most models</small></td><td class="cec n">No</td><td class="need">Comes with the Homebrew, AUR and Nix packages</td></tr>
+          <tr><th scope="row">Type on Plex, Prime Video and Shahid’s own keyboards (<code>gridtype</code>)</th><td class="lg y">Yes</td><td class="ss n">No</td><td class="atv n">Not needed<small><span class="vh">: </span>typing reaches the apps’ search fields</small></td><td class="cc n">No</td><td class="dlna n">No</td><td class="cec n">No</td><td class="need">Layouts tuned to current app versions</td></tr>
+          <tr><th scope="row">See the TV’s screen on the laptop (<code>rimokon shot</code>, <code>rimokon peek</code>)</th><td class="lg y">Yes</td><td class="ss n">No</td><td class="atv y">Yes<small><span class="vh">, </span>with ADB</small></td><td class="cc n">No</td><td class="dlna n">No</td><td class="cec n">No</td><td class="need"><code>mpv</code> with <code>--input-ipc-client</code> support for <code>peek</code>; protected video shows black. Android TV: network debugging (ADB)</td></tr>
+          <tr><th scope="row">The TV as a wireless screen (<code>rimokon screen</code>)</th><td class="lg y">Yes</td><td class="ss n">No</td><td class="atv y">Yes<small><span class="vh">, </span>straight into the stream with ADB</small></td><td class="cc n">No</td><td class="dlna n">No</td><td class="cec n">No</td><td class="need">Linux, Sunshine on the laptop, Moonlight on the TV</td></tr>
         </tbody>
       </table>
     </div>
   </div>
   <details><summary>Model limitations and hardware testing</summary>
-   <p>Beam is developed on an LG webOS TV with an Intel Arc laptop on Omarchy. Android TV support has been tested on the Google TV emulator. Reports from real TVs help fill in the gaps.</p>
+   <p>Rimokon is developed on an LG webOS TV with an Intel Arc laptop on Omarchy. Android TV support has been tested on the Google TV emulator. Google Cast support is new, and the HEOS and MusicCast speakers haven’t been tried on real hardware yet. Reports from real TVs help fill in the gaps.</p>
    <ul class="nots">
           <li>Roku and Fire TV support is planned.</li>
-          <li>On a Samsung, it can't type into the TV's search boxes, and the remote window on the Omarchy bar doesn't work with it. The terminal remote does.</li>
+          <li>On a Samsung, it can’t type into the TV’s search boxes, and the remote window on the Omarchy bar doesn’t work with it. The terminal remote does.</li>
           <li>A TV that only speaks DLNA gets no remote. Casting works on most of them, and so does the volume while casting.</li>
           <li>A Chromecast or a Nest display gets casting, YouTube and the volume, but no remote: it has no keys of its own to press.</li>
-          <li>When a YouTube link plays in a Cast device's YouTube app and the app goes on to the next video by itself, Beam doesn't notice: the TV plays the new video while Beam still shows the queued one.</li>
-          <li>The wireless screen needs an LG or Android TV and a Linux laptop. It doesn't run on macOS.</li>
-          <li>Typing on Plex's, Prime Video's and Shahid's own keyboards, and messages on the TV's screen, are for LG only. On Android TV, screenshots, the installed apps and what's playing need its network debugging (ADB).</li>
-          <li>Over HDMI-CEC there are no apps, typing or casting, and each TV takes the keys it chooses. It needs Linux and a CEC adapter, and it hasn't been tried on a real TV yet.</li></ul>
-   <p><a href="https://github.com/eyadsibai/beam-tv/issues/new?template=tv_report.yml">Report how your TV worked ↗</a></p>
+          <li>When a YouTube link plays in a Cast device’s YouTube app and the app goes on to the next video by itself, Rimokon doesn’t notice: the TV plays the new video while Rimokon still shows the queued one.</li>
+          <li>The wireless screen needs an LG or Android TV and a Linux laptop. It doesn’t run on macOS.</li>
+          <li>Typing on Plex’s, Prime Video’s and Shahid’s own keyboards, and messages on the TV’s screen, are for LG only. On Android TV, screenshots, the installed apps and what’s playing need its network debugging (ADB).</li>
+          <li>Over HDMI-CEC there are no apps, typing or casting, and each TV takes the keys it chooses. It needs Linux and a CEC adapter, and it hasn’t been tried on a real TV yet.</li></ul>
+   <p><a href="https://github.com/eyadsibai/rimokon/issues/new?template=tv_report.yml">Report how your TV worked</a></p>
   </details>
- </section>
- <section id="install" class="chapter wrap" aria-labelledby="install-title">
-  <div class="chapter-head">
-   <div><p class="label"><svg class="i" aria-hidden="true"><use href="#down"/></svg> Get started</p><h2 id="install-title">Install Beam.</h2></div>
-   <p>Choose your system. Turn on the TV and connect it to the same home network as your computer. Then run the commands below.</p>
-  </div>
-  <div class="setup">
+ </div>
+</section>
+
+<section id="install" class="celadon" aria-labelledby="install-title">
+ <div class="wrap">
+  <div class="lead"><h2 id="install-title">Install Rimokon</h2>
+  <p>Turn on the TV, and connect it to the same home network as your computer. Then choose your system.</p></div>
+  <div class="split">
    <div class="choice methods" data-switch>
-    <div class="switcher" role="group" aria-label="Installation method">
-     <button data-show="get-brew" aria-pressed="true">macOS</button><button data-show="get-aur">Arch / Omarchy</button><button data-show="get-nix">Nix</button><button data-show="get-src">Source</button>
-    </div>
+    <div class="switcher" role="group" aria-label="Your system"><button data-show="get-brew" aria-pressed="true">macOS</button><button data-show="get-aur">Arch and Omarchy</button><button data-show="get-nix">Nix</button><button data-show="get-src">From source</button></div>
     <article id="get-brew">
-     <p id="in-brew">Choose one Homebrew install on macOS 13 or later.</p>
-     <div class="code"><div class="code-top"><span>Menu-bar app and commands</span><button class="copy" data-copy="in-brew-app" hidden>Copy</button></div>
-<pre id="in-brew-app">brew install --cask eyadsibai/tap/beam</pre></div>
-     <p>Or install only the commands.</p>
-     <div class="code"><div class="code-top"><span>Commands only</span><button class="copy" data-copy="in-brew-cli" hidden>Copy</button></div>
-<pre id="in-brew-cli">brew install eyadsibai/tap/beam-tv</pre></div>
-     <p>Run <code>beam setup</code> after installing. Allow incoming connections when prompted so the TV can fetch your video.</p>
+     <p id="in-brew">The menu-bar app and the commands, on macOS 13 or later:</p>
+     <div class="slab"><pre id="in-brew-app">brew install --cask eyadsibai/tap/rimokon</pre><button class="copy" data-copy="in-brew-app" hidden>Copy</button></div>
+     <p>Or only the commands:</p>
+     <div class="slab"><pre id="in-brew-cli">brew install eyadsibai/tap/rimokon</pre><button class="copy" data-copy="in-brew-cli" hidden>Copy</button></div>
+     <p>Then run <code>rimokon setup</code>. If macOS asks about incoming connections, allow them, so the TV can fetch your video.</p>
     </article>
     <article id="get-aur">
-     <div class="code"><div class="code-top"><span>Arch Linux · AUR</span><button class="copy" data-copy="in-aur" hidden>Copy</button></div>
-<pre id="in-aur">yay -S beam-tv-bin
-beam setup</pre></div>
-     <p>Use <a href="https://aur.archlinux.org/packages/beam-tv-bin">beam-tv-bin</a> for the prebuilt release or <a href="https://aur.archlinux.org/packages/beam-tv">beam-tv</a> to build locally. You can also use <code>paru</code>.</p>
-     <p>On Omarchy 4.6 or newer, setup offers to install the bar widget. To add it separately, run the following command.</p>
-     <div class="code"><div class="code-top"><span>Omarchy plugin</span><button class="copy" data-copy="in-plugin" hidden>Copy</button></div>
-<pre id="in-plugin">omarchy plugin add https://github.com/eyadsibai/omarchy-beam-plugin --enable</pre></div>
+     <div class="slab"><pre id="in-aur">yay -S rimokon-bin
+rimokon setup</pre><button class="copy" data-copy="in-aur" hidden>Copy</button></div>
+     <p><a href="https://aur.archlinux.org/packages/rimokon-bin">rimokon-bin</a> is the finished release, and <a href="https://aur.archlinux.org/packages/rimokon">rimokon</a> builds it on your computer. <code>paru</code> works too.</p>
+     <p>On Omarchy 4.6 or newer, setup offers to add the bar widget. To add it yourself:</p>
+     <div class="slab"><pre id="in-plugin">omarchy plugin add https://github.com/eyadsibai/omarchy-rimokon-plugin --enable</pre><button class="copy" data-copy="in-plugin" hidden>Copy</button></div>
     </article>
     <article id="get-nix">
-     <div class="code"><div class="code-top"><span>Nix · Linux or macOS</span><button class="copy" data-copy="in-nix" hidden>Copy</button></div>
-<pre id="in-nix">nix profile install github:eyadsibai/beam-tv
-beam setup</pre></div>
-     <p>The flake includes dependencies and shell completions. For a trial without installation, use <code>nix run github:eyadsibai/beam-tv -- setup</code>.</p>
+     <div class="slab"><pre id="in-nix">nix profile install github:eyadsibai/rimokon
+rimokon setup</pre><button class="copy" data-copy="in-nix" hidden>Copy</button></div>
+     <p>For Linux and macOS, with shell completions. To try it without installing, run <code>nix run github:eyadsibai/rimokon -- setup</code>.</p>
     </article>
     <article id="get-src">
-     <div class="code"><div class="code-top"><span>Source · Linux or macOS</span><button class="copy" data-copy="in-src" hidden>Copy</button></div>
-<pre id="in-src">git clone https://github.com/eyadsibai/beam-tv.git ~/dev/beam-tv
-~/dev/beam-tv/install.sh
-beam setup</pre></div>
-     <p>Install Go 1.24 or newer and the <a href="https://github.com/eyadsibai/beam-tv/blob/main/docs/install.md#what-you-need">required packages</a>. Include <code>~/.local/bin</code> on your PATH. Update with <code>git pull &amp;&amp; ./install.sh</code> from the checkout.</p>
+     <div class="slab"><pre id="in-src">git clone https://github.com/eyadsibai/rimokon.git ~/dev/rimokon
+~/dev/rimokon/install.sh
+rimokon setup</pre><button class="copy" data-copy="in-src" hidden>Copy</button></div>
+     <p>You need Go 1.24 or newer and <a href="https://github.com/eyadsibai/rimokon/blob/main/docs/install.md#what-you-need">a few packages</a>, with <code>~/.local/bin</code> on your PATH. To update, run <code>git pull &amp;&amp; ./install.sh</code> in that folder.</p>
     </article>
-    <p class="distros">Ubuntu, Debian or Fedora? <a href="https://github.com/eyadsibai/beam-tv/blob/main/docs/install.md#ubuntu-debian-fedora">See the distro instructions ↗</a></p>
+    <p>On Ubuntu, Debian or Fedora, <a href="https://github.com/eyadsibai/rimokon/blob/main/docs/install.md#ubuntu-debian-fedora">follow these steps</a>.</p>
+    <p class="was">Rimokon used to be called Beam. The <code>beam</code> command still works.</p>
    </div>
    <div class="pairing">
-    <h3>Pair your first TV.</h3>
-    <ol><li>Choose your TV from the list in <code>beam setup</code>.</li><li>Accept the prompt on the TV or enter the pairing code. Link your speaker if you use one.</li><li>Run <code>beam status</code> to check the connection and <code>beam remote</code> to try the keys.</li></ol>
-    <p>Need help? Run <code>beam doctor</code> for diagnostics and <code>beam version</code> for your installed build.</p>
+    <h3>Then pair your first TV</h3>
+    <ol><li>Choose your TV from the list in <code>rimokon setup</code>.</li><li>Accept the prompt on the TV, or type the code it shows. Link your speaker if you use one.</li><li>Run <code>rimokon status</code> to check the connection, and <code>rimokon remote</code> to try the keys.</li></ol>
+    <p>If something is wrong, <code>rimokon doctor</code> checks the setup and says what to fix. <code>rimokon version</code> shows what you have installed.</p>
    </div>
   </div>
-  <details><summary>See an example setup session</summary><pre><span class="p">$ </span>beam setup
-<span class="c">searching the network for TVs and speakers...</span>
 
-  1) LG webOS TV OLED83C1PVA — 192.168.1.20  (LG webOS: full control)
-  2) BRAVIA 4K VH2 — 192.168.1.31  (Android/Google TV: full control)
+  <details><summary>See a first setup</summary><pre class="out"><b>rimokon setup</b>
+searching the network for TVs and speakers...
 
-Which TV? [1-2] 1
+  1) LG webOS TV — 127.0.0.1  (LG webOS: full control)
+
+name for LG webOS TV (127.0.0.1)? (one word, like living_room) [lg] <b>living_room</b>
+setting up LG webOS TV (127.0.0.1) as living_room
 connecting (if the TV asks whether to allow this machine, accept it)...
-use the Sonos Arc Ultra at 192.168.1.40 for volume? [Y/n]
-<span class="warn">your firewall (ufw) would block casting;</span> allow the TV to reach this machine? (asks for sudo) [Y/n]
-<span class="ok">done.</span> Try: beam status</pre></details>
-  <p>No Beam account, cloud relay or analytics. Beam connects directly to your TVs and speakers. Online features contact the services listed below.</p>
+Accept the pairing prompt on the TV...
+
+* living_room    lg         127.0.0.1
+
+<b>rimokon status</b>
+power:   Active
+app:     com.webos.app.livetv
+volume:  12</pre><p>Recorded with the simulated TV that Rimokon is tested on, so the address is this computer’s own. Yours will show your TV’s.</p></details>
+  <h3 class="apart">Between you and your TV</h3>
+  <p class="apart">No account, no cloud relay, no analytics. Rimokon talks straight to your TVs and speakers over your home network. Online features, such as YouTube, contact the services listed below.</p>
   <details id="network"><summary>What happens on your network?</summary><dl class="net">
-    <div><dt>Keys</dt><dd>Pairing keys, tokens and the Android TV certificate are stored in <code>~/.config/beam/keys/</code>, readable only by you. Anyone with them can control your TV.</dd></div>
-    <div><dt>Your network</dt><dd>Beam talks to your TVs directly on your home network. TVs use self-signed certificates there, so Beam doesn't check them.</dd></div>
-    <div><dt>Casting</dt><dd>While casting, Beam shares only the video that's playing, at an unguessable address, and only with the TV it's casting to. A Jellyfin or Plex server's token goes only to that server and the TV; Beam never prints it, and never keeps your password.</dd></div>
-    <div><dt>Pasted links</dt><dd>A link can carry an access token, and other programs on your computer can read a command line. The remote, the caster, the Mac app, <code>beam web</code> and <code>beam mcp</code> hand links and searches to Beam on stdin, and Beam passes them on to yt-dlp and ffmpeg the same way, so the link stays out of every command line.</dd></div>
-    <div><dt>The phone remote</dt><dd><code>beam web</code> answers only phones that opened its private link, runs a fixed list of Beam commands, and can't open or list your files. It's plain HTTP, so use it on a Wi-Fi you trust; <code>beam web --new-token</code> signs every phone out, even while it's running.</dd></div>
-    <div><dt>The browser extension</dt><dd>It sends the key in a header and the link in the request's body, only to the <code>beam web</code> you paired, and needs no access to your sites. <code>beam web</code> answers its <code>/cast</code> only for browser extensions, never for another website.</dd></div>
-    <div><dt>The internet</dt><dd>YouTube searches, video IDs, thumbnails and playback session requests go to YouTube. Web video links are resolved and fetched from their sites using yt-dlp and FFmpeg. A configured Jellyfin or Plex server receives library requests and its token. <code>beam devmode</code> sends the LG Developer Mode session token to LG for status and renewal. Installation and updates contact the relevant software repositories. TV apps can also contact their own services.</dd></div></dl><p><a href="https://github.com/eyadsibai/beam-tv/blob/main/docs/configuration.md#security-notes">Read the security notes ↗</a></p></details>
- </section>
+    <div><dt>Keys</dt><dd>Pairing keys, tokens and the Android TV certificate are stored in <code>~/.config/rimokon/keys/</code>, readable only by you. Anyone with them can control your TV.</dd></div>
+    <div><dt>Your network</dt><dd>Rimokon talks to your TVs directly on your home network. TVs use self-signed certificates there, so Rimokon doesn’t check them.</dd></div>
+    <div><dt>Casting</dt><dd>While casting, Rimokon shares only the video that’s playing, at an unguessable address, and only with the TV it’s casting to. A Jellyfin or Plex server’s token goes only to that server and the TV; Rimokon never prints it, and never keeps your password.</dd></div>
+    <div><dt>Pasted links</dt><dd>A link can carry an access token, and other programs on your computer can read a command line. The remote, the caster, the Mac app, <code>rimokon web</code> and <code>rimokon mcp</code> hand links and searches to Rimokon on stdin, and Rimokon passes them on to yt-dlp and ffmpeg the same way, so the link stays out of every command line.</dd></div>
+    <div><dt>The phone remote</dt><dd><code>rimokon web</code> answers only phones that opened its private link, runs a fixed list of Rimokon commands, and can’t open or list your files. It’s plain HTTP, so use it on a Wi-Fi you trust; <code>rimokon web --new-token</code> signs every phone out, even while it’s running.</dd></div>
+    <div><dt>The browser extension</dt><dd>It sends the key in a header and the link in the request’s body, only to the <code>rimokon web</code> you paired, and needs no access to your sites. <code>rimokon web</code> answers its <code>/cast</code> only for browser extensions, never for another website.</dd></div>
+    <div><dt>The internet</dt><dd>YouTube searches, video IDs, thumbnails and playback session requests go to YouTube. Web video links are resolved and fetched from their sites using yt-dlp and FFmpeg. A configured Jellyfin or Plex server receives library requests and its token. <code>rimokon devmode</code> sends the LG Developer Mode session token to LG for status and renewal. Installation and updates contact the relevant software repositories. TV apps can also contact their own services.</dd></div></dl><p><a href="https://github.com/eyadsibai/rimokon/blob/main/docs/configuration.md#security-notes">Read the security notes</a></p></details>
+ </div>
+</section>
 </main>
-<footer><div class="wrap">
- <div><a class="brand" href="#top"><img src="assets/logo.svg" width="32" height="32" alt=""><img src="assets/wordmark.svg" width="56" height="16" alt="Beam"></a> <p>By <a href="https://github.com/eyadsibai">Eyad Sibai</a> · <a href="https://github.com/eyadsibai/beam-tv/blob/main/LICENSE">MIT license</a></p><p>Beam is independent and not affiliated with, sponsored or endorsed by the makers of the TVs and speakers it supports.</p></div>
- <nav aria-label="More about Beam">
-  <a href="https://github.com/eyadsibai/beam-tv">GitHub ↗</a><a href="https://github.com/eyadsibai/beam-tv/releases">Releases</a><a href="https://github.com/eyadsibai/beam-tv/issues">Issues</a>
-  <a href="https://github.com/eyadsibai/beam-tv/blob/main/CONTRIBUTING.md#contributor-jobs">Contributor jobs</a><a href="https://github.com/eyadsibai/beam-tv/blob/main/docs/design/remote-controls.md">Design reference</a><a href="#top">Back to top ↑</a>
- </nav>
+<footer class="ink"><div class="wrap">
+ <p class="names"><span>rimokon</span> <svg role="img" aria-label="リモコン" viewBox="-2 -110 398 120"><path fill="currentColor" d="M77.7 -76.3C79.2 -76.3 80.6 -75.7 81.7 -74.6C82.8 -73.5 83.4 -72.2 83.4 -70.7L83.4 -48.2C83.4 -31.7 79.5 -19.1 71.5 -10.4C63.6 -1.7 51.4 3.8 34.9 5.9C33.3 6.1 31.8 5.7 30.5 4.8C29.2 3.9 28.4 2.6 28.1 1L27.3 -2.6C27 -4.1 27.3 -5.4 28.2 -6.6C29.1 -7.9 30.3 -8.6 31.8 -8.9C44.7 -10.9 53.7 -14.8 58.6 -20.5C63.5 -26.1 66 -35.3 66 -47.8L66 -70.7C66 -72.2 66.6 -73.5 67.7 -74.6C68.8 -75.7 70.2 -76.3 71.7 -76.3ZM22.3 -30.8C20.8 -30.8 19.4 -31.4 18.3 -32.5C17.2 -33.6 16.6 -35 16.6 -36.5L16.6 -70.7C16.6 -72.2 17.2 -73.5 18.3 -74.6C19.4 -75.7 20.8 -76.3 22.3 -76.3L27.9 -76.3C29.4 -76.3 30.8 -75.7 31.9 -74.6C33 -73.5 33.6 -72.2 33.6 -70.7L33.6 -36.5C33.6 -35 33 -33.6 31.9 -32.5C30.8 -31.4 29.4 -30.8 27.9 -30.8ZM112.2 -30.5C110.7 -30.5 109.3 -31.1 108.2 -32.2C107.1 -33.3 106.5 -34.7 106.5 -36.2L106.5 -39.3C106.5 -40.8 107.1 -42.2 108.2 -43.3C109.3 -44.4 110.7 -45 112.2 -45L132.5 -45C133 -45 133.3 -45.3 133.3 -45.9L133.3 -59.2C133.3 -59.8 133 -60.1 132.5 -60.1L121 -60.1C119.5 -60.1 118.1 -60.7 117 -61.8C115.9 -62.9 115.3 -64.3 115.3 -65.8L115.3 -69.3C115.3 -70.8 115.9 -72.2 117 -73.3C118.1 -74.4 119.5 -75 121 -75L179 -75C180.5 -75 181.9 -74.4 183 -73.3C184.1 -72.2 184.7 -70.8 184.7 -69.3L184.7 -65.8C184.7 -64.3 184.1 -62.9 183 -61.8C181.9 -60.7 180.5 -60.1 179 -60.1L152 -60.1C151.5 -60.1 151.2 -59.8 151.2 -59.2L151.2 -45.9C151.2 -45.3 151.5 -45 152 -45L187.8 -45C189.3 -45 190.7 -44.4 191.8 -43.3C192.9 -42.2 193.5 -40.8 193.5 -39.3L193.5 -36.2C193.5 -34.7 192.9 -33.3 191.8 -32.2C190.7 -31.1 189.3 -30.5 187.8 -30.5L152 -30.5C151.5 -30.5 151.2 -30.2 151.2 -29.6L151.2 -21.6C151.2 -16.7 151.8 -13.7 153.1 -12.4C154.4 -11.2 157.4 -10.6 162.2 -10.6C168.1 -10.6 173.9 -10.8 179.8 -11.2C181.3 -11.3 182.7 -10.8 183.8 -9.8C184.9 -8.7 185.5 -7.4 185.6 -5.9L185.7 -2.3C185.8 -0.8 185.3 0.6 184.2 1.8C183.1 3 181.8 3.6 180.3 3.7C173.1 4.1 165.9 4.3 158.8 4.3C148.9 4.3 142.1 2.5 138.6 -1C135.1 -4.5 133.3 -11.2 133.3 -21.2L133.3 -29.6C133.3 -30.2 133 -30.5 132.5 -30.5ZM218.3 0.2C216.8 0.2 215.4 -0.4 214.3 -1.5C213.3 -2.6 212.7 -4 212.7 -5.5L212.7 -8.7C212.7 -10.2 213.3 -11.5 214.3 -12.6C215.4 -13.7 216.8 -14.3 218.3 -14.3L268.6 -14.3C269.2 -14.3 269.5 -14.6 269.5 -15.2L269.5 -56.8C269.5 -57.4 269.2 -57.7 268.6 -57.7L218.3 -57.7C216.8 -57.7 215.4 -58.3 214.3 -59.3C213.3 -60.4 212.7 -61.8 212.7 -63.3L212.7 -66.5C212.7 -68 213.3 -69.4 214.3 -70.5C215.4 -71.6 216.8 -72.2 218.3 -72.2L280 -72.2C281.5 -72.2 282.9 -71.6 284 -70.5C285.1 -69.4 285.7 -68 285.7 -66.5L285.7 -5.5C285.7 -4 285.1 -2.6 284 -1.5C282.9 -0.4 281.5 0.2 280 0.2ZM317.7 -59.1C316.3 -59.8 315.4 -60.8 314.9 -62.3C314.4 -63.8 314.6 -65.2 315.3 -66.5L317.6 -71C318.3 -72.4 319.5 -73.3 321 -73.8C322.5 -74.3 323.9 -74.3 325.4 -73.6C332.3 -70.3 339.3 -66.8 346.5 -63.1C347.9 -62.4 348.8 -61.3 349.3 -59.8C349.7 -58.3 349.5 -56.8 348.8 -55.5L346.2 -51C345.5 -49.7 344.4 -48.8 342.9 -48.3C341.4 -47.8 339.9 -48 338.5 -48.7C331.6 -52.3 324.6 -55.8 317.7 -59.1ZM388.7 -64C390.2 -63.7 391.4 -62.8 392.3 -61.5C393.2 -60.2 393.4 -58.8 393.1 -57.3C389.2 -39.8 381.5 -26.1 370 -16.4C358.5 -6.7 342.8 -0.6 322.9 1.9C321.3 2.1 319.9 1.7 318.6 0.8C317.3 -0.2 316.6 -1.5 316.3 -3.1L315.6 -7.7C315.3 -9.2 315.7 -10.5 316.6 -11.8C317.5 -13 318.8 -13.7 320.3 -13.9C336.6 -16.2 349.3 -21 358.3 -28.4C367.4 -35.8 373.9 -46.6 377.6 -60.7C378 -62.2 378.9 -63.4 380.2 -64.3C381.5 -65.1 382.9 -65.3 384.4 -65ZM0 -107.5"/></svg> <span lang="ar" dir="rtl">ريموكون</span></p>
+ <p class="meaning">Rimokon is the everyday Japanese word for a remote control.</p>
+ <div class="ends"><nav aria-label="More about Rimokon"><a href="https://github.com/eyadsibai/rimokon">GitHub</a><a href="https://github.com/eyadsibai/rimokon/releases">Releases</a><a href="https://github.com/eyadsibai/rimokon/issues">Issues</a><a href="https://github.com/eyadsibai/rimokon/blob/main/CONTRIBUTING.md#contributor-jobs">Help out</a><a href="https://github.com/eyadsibai/rimokon/blob/main/docs/design.md">Design</a><a href="remote-study.html">Remote design preview</a></nav>
+ <p>By <a href="https://github.com/eyadsibai">Eyad Sibai</a>, under the <a href="https://github.com/eyadsibai/rimokon/blob/main/LICENSE">MIT license</a>. Rimokon is independent, and not affiliated with, sponsored or endorsed by the makers of the TVs and speakers it supports.</p></div>
 </div></footer>
 <p class="vh" id="live" role="status"></p>
 </body>

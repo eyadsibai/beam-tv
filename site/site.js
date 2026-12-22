@@ -8,11 +8,11 @@ function announce(text) {
   return () => { if (id === announcement) live.textContent = ''; };
 }
 
-// All demo state is local to this page. No connection to Beam or a real TV.
+// All demo state is local to this page. Nothing here reaches Rimokon or a real TV.
 function demoRemote() {
   const demo = document.querySelector('#demo');
   demo.querySelector('.handset').inert = false;
-  demo.querySelector('.invite').hidden = false;
+  demo.querySelector('.hint').hidden = false;
   const button = key => demo.querySelector('[data-key="' + key + '"]');
   const osd = demo.querySelector('.osd');
   const scrub = demo.querySelector('.scrub');
@@ -21,15 +21,14 @@ function demoRemote() {
   let timer, messageTimer;
   function label(key, text, icon) {
     const el = button(key);
-    el.title = text;
     el.setAttribute('aria-label', text);
     if (icon) el.querySelector('use').setAttribute('href', '#' + icon);
   }
   function update() {
     demo.classList.toggle('off', !on);
     demo.classList.toggle('playing', playing);
-    label('power', on ? 'Turn off TV' : 'Turn on TV');
-    label('toggle', playing ? 'Pause demo' : 'Play demo', playing ? 'pause' : 'play');
+    label('power', on ? 'Turn off the TV' : 'Turn on the TV');
+    label('toggle', playing ? 'Pause' : 'Play', playing ? 'pause' : 'play');
     label('sound', muted ? 'Unmute' : 'Mute', muted ? 'mute' : 'sound');
     for (const control of demo.querySelectorAll('button')) {
       control.disabled = !on && control !== button('power');
@@ -47,7 +46,13 @@ function demoRemote() {
     drawTime();
   }
   function drawTime() {
-    scrub.firstElementChild.style.width = (at / duration * 100) + '%';
+    // The ferry crosses as the film plays
+    demo.style.setProperty('--at', at / duration);
+    demo.querySelector('#v-at').textContent = clock();
+    demo.querySelector('#v-vol').textContent = volume;
+  }
+  function clock() {
+    return Math.floor(at / 60) + ':' + String(at % 60).padStart(2, '0');
   }
   function act(key) {
     if (!on && key !== 'power') return;
@@ -58,7 +63,7 @@ function demoRemote() {
         playing = false;
         if (!on && demo.contains(document.activeElement)) button('power').focus();
         command = on ? 'on' : 'off';
-        text = on ? 'TV on' : 'Standby';
+        text = on ? 'TV on' : 'TV off';
         break;
       case 'toggle':
         playing = !playing;
@@ -69,7 +74,7 @@ function demoRemote() {
       case 'down':
         volume = Math.max(0, Math.min(100, volume + (key === 'up' ? 2 : -2)));
         command = 'vol ' + volume;
-        text = 'Volume ' + volume + (muted ? ' · Muted' : '');
+        text = 'Volume ' + volume + (muted ? ', muted' : '');
         break;
       case 'sound':
         muted = !muted;
@@ -80,11 +85,11 @@ function demoRemote() {
       case 'back':
         at = Math.max(0, Math.min(duration, at + (key === 'forward' ? 10 : -10)));
         command = 'cast seek ' + (key === 'forward' ? '+10' : '-10');
-        text = Math.floor(at / 60) + ':' + String(at % 60).padStart(2, '0') + ' / 5:00';
+        text = clock() + ' of 5:00';
         break;
     }
     update();
-    document.querySelector('#command').textContent = 'beam ' + command;
+    document.querySelector('#command').textContent = 'rimokon ' + command;
     announce(text);
     clearTimeout(messageTimer);
     osd.textContent = text;
@@ -132,7 +137,7 @@ function recording() {
   const button = document.querySelector('#gif-toggle');
   button.hidden = false;
   function play(moving) {
-    button.textContent = moving ? 'Pause recording' : 'Play recording';
+    button.textContent = moving ? 'Pause the recording' : 'Play the recording';
     button.setAttribute('aria-pressed', String(moving));
     image.src = moving ? image.dataset.anim : still;
   }
@@ -154,7 +159,7 @@ function choices() {
       button.setAttribute('aria-controls', panel.id);
       button.setAttribute('aria-pressed', String(selected));
     }
-    if (group.classList.contains('platforms') && value !== 'omarchy') stopRecording();
+    if (group.classList.contains('remotes') && value !== 'omarchy') stopRecording();
   }
   for (const group of groups) {
     const first = group.querySelector('[aria-pressed=true]');
@@ -192,8 +197,7 @@ function clipboard() {
     const code = document.getElementById(button.dataset.copy);
     let timer;
     button.hidden = false;
-    button.innerHTML = '<svg class="i" aria-hidden="true"><use href="#copy"/></svg><span>Copy</span>';
-    const label = button.querySelector('span');
+    const label = button, name = button.textContent;
     button.addEventListener('click', async () => {
       clearTimeout(timer);
       let clearAnnouncement;
@@ -207,7 +211,7 @@ function clipboard() {
         clearAnnouncement = announce('Text selected. Use your keyboard to copy it.');
       }
       clearTimeout(timer);
-      timer = setTimeout(() => { label.textContent = 'Copy'; clearAnnouncement(); }, 2000);
+      timer = setTimeout(() => { label.textContent = name; clearAnnouncement(); }, 2000);
     });
   }
 }

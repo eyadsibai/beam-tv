@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 150">
+<title>A small ferry</title>
+<path fill="#240a23" d="M58 26a10 10 0 0 1 10-10h10a10 10 0 0 1 10 10v24H58zM36 62a14 14 0 0 1 14-14h112a14 14 0 0 1 14 14v34H36zM10 92h220a8 8 0 0 1 7.5 11l-9 25a30 30 0 0 1-28 20H46a30 30 0 0 1-28-19L3 103a8 8 0 0 1 7-11z"/>
+<path fill="none" stroke="#bcdccb" stroke-width="12" stroke-linecap="round" d="M60 71v5M88 71v5M116 71v5M144 71v5"/>
+<path fill="none" stroke="#240a23" stroke-width="7" stroke-linecap="round" d="M200 92V50"/>
+</svg>

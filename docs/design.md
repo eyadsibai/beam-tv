@@ -1,151 +1,142 @@
-# Beam’s design system
+# Rimokon’s design system
 
-Beam controls televisions and speakers from a computer. The [site](../site/index.html) should show a visitor what they can do, let them try it and help them find the right install command. The [controls reference](design/remote-controls.md) describes the planned panel, Remote and Cast across platforms, with [interactive examples and screenshots](design/remote-controls.md#try-the-design) and a [Windows tray concept](design/remote-controls.md#windows-tray-preview).
+Rimokon is a remote control for the TVs and speakers in a home. It should look like one: a few big rounded keys in two colours, on something you would leave on the sofa. The [site](../site/index.html), the phone remote and the logo share the same shapes, colours and type.
 
-![Beam on desktop with a lake playing on the illustrated TV, a remote you can press and a command underneath](design/after-desktop.png)
+| By day | At night |
+|---|---|
+| ![The first screen by day: the headline, a TV showing a ferry at sea, and the logo as a large remote, on pale green](design/after-desktop.png) | ![The same screen at night, on dark aubergine](design/after-desktop-night.png) |
 
-[Mobile layout](design/after-mobile.png) · [Website styles](../site/beam.css) · [Interactions](../site/beam.js) · [Control previews](../site/remote-study.html)
+On a phone: [by day](design/after-mobile.png), [at night](design/after-mobile-night.png). Before the change: [desktop](design/before-desktop.png), [phone](design/before-mobile.png), [logo](design/before-logo-sizes.png), [social card](design/before-social.png).
 
-## The room and the screen
+Files: [site.css](../site/site.css), [site.js](../site/site.js), [the pictures](../assets) and [the preview of the remotes](../site/remote-study.html). The phone remote carries its own copy of the colours and fonts, in [web.html](../core/internal/web/web.html), because it is served without the site.
 
-Use a dark room, cream type and one warm accent. Keep the strongest colour on the picture and on actions. A visitor should be able to see the command change when they press a button and recognize the same controls later in the tour.
+## Principles
 
-- **Picture.** The original [lake illustration](../site/img/lake.svg) uses a limited set of warm inks. A canoe, ridgelines and progressively smaller trees give it depth at phone size. Use this artwork again in the display example so switching from Extend to Mirror has an obvious effect.
-- **Hardware.** The set has a thin bezel, a deeper chin and two feet. Give the handset a distinct silhouette and use a restrained shadow and a raised edge to distinguish its keys. Reserve this depth for the illustrated hardware. Separate reading sections with space and rules.
-- **Product images.** Keep screenshots in the app’s own colours. Pair the panel with its matching remote. The browser example shows the existing extension popup rendered with a sample page and devices. A screenshot should never look like an active form. Put its explanation and next action alongside it.
-- **Accent.** Use amber for the primary action, focus, an active control, Beam commands and two pen marks, the headline underline and the arrow to the remote. Status colours always have a text equivalent.
-- **Voice.** Explain the task first. Use the exact commands and prerequisites in [the guides](using-beam.md). A person with a Samsung TV should discover the typing limitation before installing. A person on macOS should know the wireless screen requires Linux.
-
-## Current product and plans
-
-The main tour and compatibility table describe the released product. Keep planned controls in a labelled preview and link to [the decision](design/remote-controls.md). Windows is a [tray concept](design/remote-controls.md#windows-tray-preview). Until the port ships, keep it out of install options and platform metadata. Screenshots of the phone remote and browser extension illustrate two different workflows.
-
-| Visitor’s question | Place on the site | What to preserve |
-| --- | --- | --- |
-| What can I do from my desk? | Opening | Working playback, volume, mute and power keys with a matching command |
-| Where do I control it? | Remote | Omarchy, macOS, phone, browser extension and terminal examples |
-| What can I send? | Cast and Display | Files, links, queues, speakers, display modes and their requirements |
-| How do I automate it? | Movie scene | A copyable scene, named devices, configuration, the agent skill and MCP |
-| Will my devices work? | Compatibility | All models side by side or a single family with the setup column |
-| How do I get started? | Install | Platform commands, pairing, diagnostics and network behaviour |
-
-The interactive TV uses local sample state. [The recorded walkthrough](https://github.com/eyadsibai/beam-tv/issues/194) still needs footage from a real setup. [Performance and comparison work](https://github.com/eyadsibai/beam-tv/issues/195) needs measurements on hardware. Publish figures only with the setup, version and measurement method.
+1. **The logo is the remote.** On the first screen its plus and minus keys work. Nothing else on the page competes with that.
+2. **Persimmon means “do this”.** It is for the one main action: Install on the site, Power on the phone remote. If two things on a screen are persimmon, one of them is wrong. The app icon is the only other place for it.
+3. **Bands and keys, not cards.** A page is a stack of flat bands of colour. Things you press are round. No shadows, no gradients, no thin outlines.
+4. **It follows the visitor.** Celadon by day, aubergine at night, from their system setting. There is no switch.
+5. **Commands are words.** They are set in the page’s own type, in bold. No terminal windows, no monospaced labels.
+6. **Say what it does.** Openings, previews and the social card name no TV brand. Brands are for compatibility facts, and every fact is also in the README or the guides.
 
 ## Colour
 
-The website’s custom properties live in [beam.css](../site/beam.css). Use the same brand colours in the logo, social artwork and README badges. The illustration can use additional shades for terrain and reflections.
+| Name | Value | Use |
+|---|---|---|
+| Celadon | `#BCDCCB` | The ground by day. Marks and the pressed key at night |
+| Aubergine | `#3A1238` | Text, keys and the logo by day. Raised surfaces at night |
+| Persimmon | `#FF5A36` | The one main action, and the app icon |
+| Key | `#9CC4AF` | A quieter ground: the round pad, dividing lines |
+| Mist | `#F3FAF5` | Keys and the lightest band by day. Text at night |
 
-| Token | Value | Role |
-| --- | --- | --- |
-| `--room` | `#0E0C09` | Page background |
-| `--pit` | `#060504` | Standby screen and text on the main action |
-| `--wall` | `#15120F` | Examples, screenshots and table header |
-| `--raise` | `#25221E` | Hovered controls |
-| `--line` | `#322E2A` | Decorative dividers |
-| `--line-2` | `#646059` | Outlines and illustrated displays |
-| `--ink` | `#F4F0E7` | Titles, links, commands |
-| `--soft` | `#C6C0B7` | Body text |
-| `--dim` | `#9D978F` | Secondary notes and captions |
-| `--beam` | `#FCBA43` | Actions, focus and selections |
-| `--beam-hi` | `#FBE6B3` | Hovered primary controls |
-| `--ok` | `#75D78D` | Confirmed support or success |
-| `--warn` | `#FB864D` | A setup warning |
-| `--err` | `#F66D67` | An error |
+Four shades of aubergine support them: `#240A23` is the ground at night, `#4A2148` a key at night, `#6B3F68` a dividing line at night and `#5A3557` quiet text by day. Quiet text at night is `#CDB9CC` or `#DCCFDB`.
 
-### Contrast
+A band sets its colours once, with a class (`celadon`, `mist`, `key` or `ink`), and everything in it uses the names below. Use the names, not the values, so night keeps working.
 
-Check text against the surface where it appears. These ratios use the sRGB values above.
+| Name | What it colours |
+|---|---|
+| `--bg`, `--ink`, `--soft` | The ground, text, quiet text |
+| `--key` | Something you can press |
+| `--strong`, `--on-strong` | Something pressed or chosen, and the text on it |
+| `--pad`, `--line` | A larger surface, a dividing line |
 
-| | `--pit` | `--room` | `--wall` | `--raise` |
-|---|---|---|---|---|
-| `--ink` | 17.9 | 17.2 | 16.4 | 13.9 |
-| `--soft` | 11.3 | 10.8 | 10.3 | 8.8 |
-| `--dim` | 7.0 | 6.8 | 6.5 | 5.5 |
-| `--beam` | 11.9 | 11.4 | 10.9 | 9.2 |
-| `--ok` | 11.5 | 11.0 | 10.5 | 8.9 |
-| `--warn` | 8.4 | 8.0 | 7.7 | 6.5 |
-| `--err` | 7.1 | 6.8 | 6.5 | 5.5 |
+Contrast (WCAG AA asks for 4.5 for text):
 
-## Type and space
+| By day | Ratio | At night | Ratio |
+|---|---|---|---|
+| Aubergine on mist | 15.0 | Mist on `#240A23` | 17.3 |
+| Aubergine on celadon | 10.8 | Mist on aubergine | 15.0 |
+| Aubergine on key | 8.3 | Mist on `#4A2148` | 12.4 |
+| Quiet text on celadon | 6.8 | Quiet text on `#240A23` | 10.0 |
+| Aubergine on persimmon | 5.1 | Aubergine on persimmon | 5.1 |
 
-Use the system sans-serif for reading, navigation and headlines. Commands, file paths and the small section labels use the reader’s monospace font. The site loads no font files.
+Text on persimmon is aubergine. White on it is too faint.
 
-| Element | Treatment |
-| --- | --- |
-| Headline | Two lines. Desktop size up to 74px, weight 730, tracking −0.05em. Keep the pen stroke attached to the final word. |
-| Section heading | 34–56px, weight 680, short enough for a single thought |
-| Feature heading | 24–32px, weight 680 |
-| Body and lead | 16–20px with 1.58–1.65 line spacing |
-| Code and controls | 14–16px. Use larger type for the four-line scene. |
-| Captions and table notes | 12–14px with sufficient contrast |
+## Type
 
-Use `--page` for the 76rem maximum width, `--gutter` for the viewport edges, `--gap` between columns and `--space` for section padding. Use the 8px `--r` for primary actions. Larger radii belong to equipment and media. The opening gives the TV a little over half the desktop width. At 900px or less, stack the copy, then the demo. Keep the main action and compatibility link together where they fit.
+- **M PLUS Rounded 1c** for English, in two weights: 500 to read, 800 for headings, commands, links and buttons.
+- **Baloo Bhaijaan 2** for Arabic.
 
-## Interaction
+Both are under the [SIL Open Font License](../site/fonts/OFL.txt). The site serves its own subsets from `site/fonts` and asks no font host. The Arabic file is fetched only when a page has Arabic on it. The Japanese name is drawn as an outline, so it needs no font.
 
-- The TV starts still. Press the centre key to play or pause. The side keys seek ten seconds, the top and bottom keys adjust volume. Power and mute have separate buttons. The same arrow keys work when the remote has focus. Disable the other controls in standby.
-- Respect reduced motion. Keep the Omarchy recording still until someone plays it. Leaving its view stops the recording. The example TV can advance its timeline without moving the artwork.
-- Use labelled buttons with a visible focus ring and a pressed state for choosing a platform or mode. Preserve direct links such as `#browser`, `#agents`, `#in-brew` and `#network`. With scripts disabled, the examples and installation commands remain readable.
-- Compatibility rows have a shared baseline. Keep the feature column and header visible while scrolling. Only the table may scroll sideways. Choosing a TV family keeps the feature, answer and requirements on screen together.
-- Copy only the contents of the command block. Keep commentary, prompts and optional plugin commands separate. If clipboard access fails, select the command and tell the reader to copy it.
-- The page, artwork and interactions are local static files. Avoid analytics, third-party embeds, device discovery and requests to a running Beam instance.
+Headings are tight (letter spacing −0.03 to −0.04em) and set in sentence case. Reading text is 17–20px with lines of up to about 75 characters. Don’t put small labels above headings, and don’t set anything in capitals.
 
 ## The logo
 
-![Beam on white and dark backgrounds, including the favicon at actual size and enlarged five times, both one-colour marks and the wordmark](design/logo-sizes.png)
+![The logo on its tile, the app icon, the one-colour mark, the wordmark and the tab icon at 32 and 16 pixels, on light and dark](design/logo-sizes.png)
 
-A cream dot sends a wedge of amber light to the TV. A narrow gap around the dot keeps it distinct from the light. The illustrated TV in the opening uses the same amber and cream.
+It is リ (*ri*, the first letter of リモコン), drawn as two rocker keys: two strokes 24 units wide, with round ends.
 
-| Where | Artwork | How to use it |
-|---|---|---|
-| README, site header and Mac app | [Full logo](../assets/logo.svg) | Keep the dark tile on light and dark pages. The README uses 112px and the site header uses 40px on desktop and 33px on phones. |
-| Browser tab | [Favicon](../assets/favicon.svg) | Drawn on a 16px grid. At 16px and 32px the screen, light and dot carry the shape. The bezel, stand and power light would crowd it. |
-| Website and social card | [Wordmark](../assets/wordmark.svg) | The sloping middle stroke of the B follows the beam. Use the cream letters on a dark background. In the header, leave 8px between the logo and the wordmark (68px on desktop and 58px on phones). Give the link one accessible name with `alt="Beam"` on the wordmark and `alt=""` on the logo. |
-| One-colour print or template icons | [Black](../assets/logo-black.svg) or [white](../assets/logo-white.svg) | Use black on light, white on dark. The gaps are transparent so the screen and light stay separate in one ink. |
+```svg
+<path d="M36 28V62M84 28V60C84 82 72 94 52 98" fill="none" stroke-width="24" stroke-linecap="round"/>
+```
 
-The full logo uses a 512-unit grid. The tile is `--wall`, the dot `--ink`, the beam `--beam` and the screen `--beam-hi`. The bezel and stand use `--line-2` and turn brown (`#634617`) where the light crosses them. Keep each fill flat.
+| Where | File |
+|---|---|
+| README and anywhere square | [logo.svg](../assets/logo.svg), [logo.png](../assets/logo.png) |
+| Mac app, browser extension, any app launcher | [app-icon.svg](../assets/app-icon.svg) |
+| Browser tab | [favicon.svg](../assets/favicon.svg): the mark fills more of the tile, so it reads at 16px |
+| Beside the name | [wordmark.svg](../assets/wordmark.svg), and [wordmark-night.svg](../assets/wordmark-night.svg) on dark |
+| One ink | [logo-black.svg](../assets/logo-black.svg), [logo-white.svg](../assets/logo-white.svg) |
+| Link previews | [social.svg](../assets/social.svg), [social.png](../assets/social.png) |
 
-The social card has its own copy of the logo and wordmark in [social.svg](../assets/social.svg) so it renders on its own. Keep those shapes and the headline underline in sync with the site. On the card the room replaces the tile, so use `--room` for the gap around the dot. After changing the artwork, regenerate the card and the Mac icon.
+Plus and minus signs may go on the keys when the mark is 200px or larger. Smaller, leave them off. Don’t tilt it, outline it or change the gap between the keys.
+
+The name is written `rimokon` in the wordmark and Rimokon in text. All lettering in these files is outlined, so they look the same without the fonts.
+
+After changing a drawing, make the PNG files again:
 
 ```sh
-# the social card: GitHub's preview and the site's og:image (the text needs JetBrains Mono installed)
-rsvg-convert -w 1280 -h 640 assets/social.svg -o assets/social.png
+rsvg-convert -w 1280 assets/social.svg -o assets/social.png
+rsvg-convert -w 512 assets/logo.svg -o assets/logo.png
 
-# the Mac app's icon: the logo at 824px, centred on a clear 1024px square
-rsvg-convert -w 824 -h 824 assets/logo.svg -o /tmp/logo-824.png
-magick -size 1024x1024 xc:none /tmp/logo-824.png -geometry +100+100 -composite -strip macos/AppIcon.png
+# the Mac icon: 824px, centred on a clear 1024px square
+rsvg-convert -w 824 assets/app-icon.svg -o /tmp/icon.png
+magick -size 1024x1024 xc:none /tmp/icon.png -geometry +100+100 -composite -strip macos/AppIcon.png
+
+# the extension: 48 and 128 from the app icon; 16 and 32 have the tab icon’s larger mark
+for s in 48 128; do rsvg-convert -w $s assets/app-icon.svg -o extension/icons/beam-$s.png; done
+sed 's/#BCDCCB/#3A1238/;s/stroke="#3A1238"/stroke="#FF5A36"/' assets/favicon.svg > /tmp/small.svg
+for s in 16 32; do rsvg-convert -w $s /tmp/small.svg -o extension/icons/beam-$s.png; done
 ```
+
+## The site
+
+| The visitor asks | Where |
+|---|---|
+| What is it? | The first screen, with a TV and a remote to try |
+| Where do I press? | Phone, Omarchy, Mac, browser and terminal, one at a time |
+| What can I send? | Casting, and the TV as a second screen |
+| Can I automate it? | The four-line scene, other rooms, more commands |
+| Will my TV do? | The compatibility table, whole or for one TV |
+| How do I start? | Install, pairing, what happens on the network |
+
+- **The sample TV** plays *The Last Crossing*, a ferry drawn with the logo’s own strokes ([sea](../site/img/sea.svg), [boat](../site/img/boat.svg)). The boat’s place on the water is the place in the film, so seeking can be seen. The page says it is a sample.
+- **Pictures of the apps** are real and keep the app’s own colours. Text shown as output was really printed. The example setup was recorded against the simulated TV used by the tests, and says so.
+- **Addresses** of a real network never appear.
+- **Movement** only answers a press. With reduced motion there is none.
+- **Without scripts** everything can still be read, and the keys do nothing.
+- **Links to one part** (`#browser`, `#in-brew`, `#network`, `#agents`) open whatever is hiding it. Keep these names.
+- **Planned things** stay out of the tour. The [preview of the remotes](../site/remote-study.html) belongs to its [decision record](design/remote-controls.md) and draws each system’s own look inside this one.
 
 ## The README
 
-GitHub strips CSS from a README. Use the logo and badges to carry the brand colours.
-
-- Badges use `labelColor=15120F` (`--wall`) and the accent `FCBA43` as their colour. shields.io sets dark text on the amber by itself.
-- A badge that reports a state keeps the state's own colour. The CI badge sets only `labelColor`, so it is still green when the tests pass and red when they don't.
-- Screenshots keep the colours of the app they show.
+Badges use `labelColor=3A1238` and the colour `BCDCCB`. A badge that reports a state, such as CI, keeps the state’s own colour.
 
 ## Checking a change
 
-To preview locally, copy `site/` and `assets/` into the same directory layout as [the Pages workflow](../.github/workflows/pages.yml).
+There is no build step. Lay the site out as [the Pages workflow](../.github/workflows/pages.yml) does, and serve that folder with any static file server:
 
 ```sh
-out=$(mktemp -d) && cp -R site/. "$out/" && cp -R assets "$out/assets" && xdg-open "$out/index.html"   # `open` on a Mac
+out=$(mktemp -d) && cp -R site/. "$out/" && cp -R assets "$out/assets" && echo "$out"
 ```
 
-Check the assembled site on a narrow phone, a tablet and a desktop. Refresh [the desktop capture](design/after-desktop.png) at 1440 × 940 and [the mobile capture](design/after-mobile.png) at 390 × 850 when the opening changes.
+At 390 and 1440px, by day and at night:
 
-1. Use the remote by mouse and keyboard. Check power, muted volume, playback, seek and reduced motion.
-2. Switch through every client. Start and stop the Omarchy recording. Verify Cast screenshots, Extend and Mirror, and the Windows concept link.
-3. Select each TV family and scroll the table on a phone. Check that the page width stays fixed.
-4. Copy the movie scene and each install block. Test denied clipboard access as well. Follow a direct link to a hidden example.
-5. Check the navigation and the guides without JavaScript. Open the network panel in developer tools and check that the tour loads only local assets.
+1. Press every key on the first screen, with the mouse and with the keyboard. The arrow keys work once a key has the focus.
+2. Open every remote, install method and TV. Only the table may scroll sideways.
+3. Tab through the page: each stop has a visible ring.
+4. Turn on reduced motion, then turn off scripts.
+5. In the network panel, every request goes to the site itself.
 
-When the logo changes, refresh `docs/design/logo-sizes.png` and inspect the favicon at actual size and enlarged with nearest-neighbour sampling.
-
-```sh
-for s in 32 128; do rsvg-convert -w "$s" assets/logo.svg -o "/tmp/logo-$s.png"; done
-for s in 16 32; do rsvg-convert -w "$s" assets/favicon.svg -o "/tmp/favicon-$s.png"; done
-magick /tmp/favicon-16.png -sample 500% /tmp/favicon-detail.png
-```
-
-The Pages workflow copies the directory as written. Keep the site free of a build step.
+Take the pictures in `docs/design` again when the first screen changes: 1440 × 940 and 390 × 850.
