@@ -75,11 +75,13 @@ It is リ (*ri*, the first letter of リモコン), drawn as two rocker keys: tw
 | Where | File |
 |---|---|
 | README and anywhere square | [logo.svg](../assets/logo.svg), [logo.png](../assets/logo.png) |
-| Mac app, browser extension, any app launcher | [app-icon.svg](../assets/app-icon.svg) |
-| Browser tab | [favicon.svg](../assets/favicon.svg): the mark fills more of the tile, so it reads at 16px |
+| Mac app, browser extension, the phone remote’s tab and home screen, any app launcher | [app-icon.svg](../assets/app-icon.svg) |
+| The website’s browser tab | [favicon.svg](../assets/favicon.svg): the mark fills more of the tile, so it reads at 16px |
 | Beside the name | [wordmark.svg](../assets/wordmark.svg), and [wordmark-night.svg](../assets/wordmark-night.svg) on dark |
 | One ink | [logo-black.svg](../assets/logo-black.svg), [logo-white.svg](../assets/logo-white.svg) |
 | Link previews | [social.svg](../assets/social.svg), [social.png](../assets/social.png) |
+
+`beam web` carries its own copy of the app icon, in [web.go](../core/internal/web/web.go).
 
 Plus and minus signs may go on the keys when the mark is 200px or larger. Smaller, leave them off. Don’t tilt it, outline it or change the gap between the keys.
 
