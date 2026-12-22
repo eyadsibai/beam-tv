@@ -46,11 +46,12 @@ ShellRoot {
   }
 
   // The touchpad's speed, kept between openings. The bar plugin kept it in
-  // eyad-beam-remote.json: read that one until this app has saved its own.
+  // eyad-beam-remote.json: read that one until this app has saved its own. beam says
+  // which state folder is in use (BEAM_APP_STATE), as it can have either of two names.
   readonly property string stateHome: Quickshell.env("XDG_STATE_HOME") || (Quickshell.env("HOME") + "/.local/state")
   FileView {
     id: remoteState
-    path: app.stateHome + "/beam/remote.json"
+    path: (Quickshell.env("BEAM_APP_STATE") || (app.stateHome + "/beam")) + "/remote.json"
     blockLoading: true
     printErrors: false
   }
