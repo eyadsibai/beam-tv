@@ -476,9 +476,10 @@ type PeekChecker interface {
 	CheckPeek(ctx context.Context) error
 }
 
-// Notifier is a Session that shows a message on the TV.
+// Notifier is a Driver that shows a message on the TV.
 type Notifier interface {
 	Notify(ctx context.Context, msg string) error
+	NotifyDirect(ctx context.Context, msg string) error // the exact saved address only
 }
 
 // Event is something that changed on the TV: one of the fields is set.
