@@ -347,6 +347,7 @@ connecting (if the TV asks whether to allow this machine, accept it)...
 use the Sonos Arc Ultra at 192.168.1.40 for volume? [Y/n]
 <span class="warn">your firewall (ufw) would block casting;</span> allow the TV to reach this machine? (asks for sudo) [Y/n]
 <span class="ok">done.</span> Try: beam status</pre></details>
+  <p>No Beam account, cloud relay or analytics. Beam connects directly to your TVs and speakers. Online features contact the services listed below.</p>
   <details id="network"><summary>What happens on your network?</summary><dl class="net">
     <div><dt>Keys</dt><dd>Pairing keys, tokens and the Android TV certificate are stored in <code>~/.config/beam/keys/</code>, readable only by you. Anyone with them can control your TV.</dd></div>
     <div><dt>Your network</dt><dd>Beam talks to your TVs directly on your home network. TVs use self-signed certificates there, so Beam doesn't check them.</dd></div>
@@ -354,14 +355,14 @@ use the Sonos Arc Ultra at 192.168.1.40 for volume? [Y/n]
     <div><dt>Pasted links</dt><dd>A link can carry an access token, and other programs on your computer can read a command line. The remote, the caster, the Mac app, <code>beam web</code> and <code>beam mcp</code> hand links and searches to Beam on stdin, and Beam passes them on to yt-dlp and ffmpeg the same way, so the link stays out of every command line.</dd></div>
     <div><dt>The phone remote</dt><dd><code>beam web</code> answers only phones that opened its private link, runs a fixed list of Beam commands, and can't open or list your files. It's plain HTTP, so use it on a Wi-Fi you trust; <code>beam web --new-token</code> signs every phone out, even while it's running.</dd></div>
     <div><dt>The browser extension</dt><dd>It sends the key in a header and the link in the request's body, only to the <code>beam web</code> you paired, and needs no access to your sites. <code>beam web</code> answers its <code>/cast</code> only for browser extensions, never for another website.</dd></div>
-    <div><dt>The internet</dt><dd><code>beam devmode</code> talks to LG's developer servers to renew the session. Besides installing, nothing else leaves your LAN except the YouTube and web-video requests you ask for. While the remote window is open and an LG TV is showing YouTube, Beam links to YouTube the way a phone&#39;s cast button does, to show what&#39;s playing and where.</dd></div></dl><p><a href="https://github.com/eyadsibai/beam-tv/blob/main/docs/configuration.md#security-notes">Read the security notes ↗</a></p></details>
+    <div><dt>The internet</dt><dd>YouTube searches, video IDs, thumbnails and playback session requests go to YouTube. Web video links are resolved and fetched from their sites using yt-dlp and FFmpeg. A configured Jellyfin or Plex server receives library requests and its token. <code>beam devmode</code> sends the LG Developer Mode session token to LG for status and renewal. Installation and updates contact the relevant software repositories. TV apps can also contact their own services.</dd></div></dl><p><a href="https://github.com/eyadsibai/beam-tv/blob/main/docs/configuration.md#security-notes">Read the security notes ↗</a></p></details>
  </section>
 </main>
 <footer><div class="wrap">
- <div><a class="brand" href="#top"><img src="assets/logo.svg" width="32" height="32" alt=""><img src="assets/wordmark.svg" width="56" height="16" alt="Beam"></a> <p>By <a href="https://github.com/eyadsibai">Eyad Sibai</a> · <a href="https://github.com/eyadsibai/beam-tv/blob/main/LICENSE">MIT license</a></p></div>
+ <div><a class="brand" href="#top"><img src="assets/logo.svg" width="32" height="32" alt=""><img src="assets/wordmark.svg" width="56" height="16" alt="Beam"></a> <p>By <a href="https://github.com/eyadsibai">Eyad Sibai</a> · <a href="https://github.com/eyadsibai/beam-tv/blob/main/LICENSE">MIT license</a></p><p>Beam is independent and not affiliated with, sponsored or endorsed by the makers of the TVs and speakers it supports.</p></div>
  <nav aria-label="More about Beam">
   <a href="https://github.com/eyadsibai/beam-tv">GitHub ↗</a><a href="https://github.com/eyadsibai/beam-tv/releases">Releases</a><a href="https://github.com/eyadsibai/beam-tv/issues">Issues</a>
-  <a href="https://github.com/eyadsibai/beam-tv/blob/main/docs/design/remote-controls.md">Design reference</a><a href="#top">Back to top ↑</a>
+  <a href="https://github.com/eyadsibai/beam-tv/blob/main/CONTRIBUTING.md#contributor-jobs">Contributor jobs</a><a href="https://github.com/eyadsibai/beam-tv/blob/main/docs/design/remote-controls.md">Design reference</a><a href="#top">Back to top ↑</a>
  </nav>
 </div></footer>
 <p class="vh" id="live" role="status"></p>
