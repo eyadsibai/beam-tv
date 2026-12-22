@@ -1,16 +1,25 @@
 # fish completion for beam (Beam: https://github.com/eyadsibai/beam-tv)
 
-function __beam_config # rimokon's folder, or beam's while the other isn't there or is empty (as beam itself picks it)
+# As beam picks it (naming.Path): rimokon's folder, or beam's while the other isn't there or is empty.
+# A link by the new name is in use wherever it leads, but for one to itself (settings move makes one).
+function __beam_config
     set -l dir $HOME/.config
     if set -q XDG_CONFIG_HOME; and test -n "$XDG_CONFIG_HOME"
         set dir $XDG_CONFIG_HOME
     end
-    set -l new $dir/rimokon/*
-    if test -e $dir/beam; and test (count $new) -eq 0
-        echo $dir/beam/config.toml
-    else
-        echo $dir/rimokon/config.toml
+    set -l name rimokon
+    set -l new $dir/rimokon
+    if test -e $dir/beam; or test -L $dir/beam
+        if test -L $new
+            test (command readlink $new) = rimokon; and set name beam
+        else if not test -e $new
+            set name beam
+        else if test -d $new; and test -r $new
+            set -l files (command ls -A $new 2>/dev/null)
+            test (count $files) -eq 0; and set name beam
+        end
     end
+    echo $dir/$name/config.toml
 end
 
 # The TVs and the speakers set up, as beam lists them, from the settings' text: a Tab never runs the config

@@ -5,11 +5,19 @@
 #   fpath=(~/.local/share/zsh/site-functions $fpath)
 # (Homebrew's and the AUR package's copies are found by themselves.)
 
-_beam_config() {  # rimokon's folder, or beam's while the other isn't there or is empty (as beam itself picks it)
-  local dir=${XDG_CONFIG_HOME:-$HOME/.config}
-  local -a new=($dir/rimokon/*(DN))
-  if [[ -e $dir/beam ]] && (( ! $#new )); then dir+=/beam; else dir+=/rimokon; fi
-  print -r -- $dir/config.toml
+# As beam picks it (naming.Path): rimokon's folder, or beam's while the other isn't there or is empty.
+# A link by the new name is in use wherever it leads, but for one to itself (settings move makes one).
+_beam_config() {
+  local dir=${XDG_CONFIG_HOME:-$HOME/.config} name=rimokon
+  local new=$dir/rimokon
+  if [[ -e $dir/beam || -L $dir/beam ]]; then
+    if [[ -L $new ]]; then
+      [[ $(command readlink "$new") == rimokon ]] && name=beam
+    elif [[ ! -e $new ]] || [[ -d $new && -r $new && -z $(command ls -A "$new" 2>/dev/null) ]]; then
+      name=beam
+    fi
+  fi
+  print -r -- $dir/$name/config.toml
 }
 
 # The TVs and the speakers set up, as beam lists them, from the settings' text: a Tab never runs the config

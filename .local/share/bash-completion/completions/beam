@@ -36,10 +36,19 @@ _beam_cmds="help version setup settings tvs speakers use link forget discover ad
   open type gridtype shot peek play pause stop ff rew pair remote pipe cast seek
   videos gui library screen headless devmode wait-tv firewall scenes mpris menu web mcp youtube test-screen"
 
-_beam_config() {  # rimokon's folder, or beam's while the other isn't there or is empty (as beam itself picks it)
-  local dir=${XDG_CONFIG_HOME:-$HOME/.config}
-  if [[ -e $dir/beam ]] && ! compgen -G "$dir/rimokon/*" >/dev/null; then dir+=/beam; else dir+=/rimokon; fi
-  printf '%s\n' "$dir/config.toml"
+# As beam picks it (naming.Path): rimokon's folder, or beam's while the other isn't there or is empty.
+# A link by the new name is in use wherever it leads, but for one to itself (settings move makes one).
+_beam_config() {
+  local dir=${XDG_CONFIG_HOME:-$HOME/.config} name=rimokon
+  local new=$dir/rimokon
+  if [[ -e $dir/beam || -L $dir/beam ]]; then
+    if [[ -L $new ]]; then
+      [[ $(command readlink "$new") == rimokon ]] && name=beam
+    elif [[ ! -e $new ]] || [[ -d $new && -r $new && -z $(command ls -A "$new" 2>/dev/null) ]]; then
+      name=beam
+    fi
+  fi
+  printf '%s\n' "$dir/$name/config.toml"
 }
 
 # The TVs and the speakers set up, as beam lists them, from the settings' text: a Tab never runs the config

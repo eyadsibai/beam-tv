@@ -52,7 +52,7 @@ Beam is now called Rimokon, and the command is `rimokon`. Every old name goes on
 
 - **The command:** `beam` runs the same program. On a terminal it says "beam is now rimokon" first; scripts see no change.
 - **The folders:** settings (with the pairing keys), state and cache are each in a `rimokon` folder, such as `~/.config/rimokon`. Where there's only a `beam` one, that's used as it is. If both are there, the `rimokon` one is used, unless it's empty.
-- **Environment variables:** `RIMOKON_TV` and the rest work like `BEAM_TV` and the rest. If both are set, the new one wins, even when it's empty.
+- **Environment variables:** `RIMOKON_TV` and the rest work like `BEAM_TV` and the rest. If both are set, the new one wins, even when it's empty. An older Beam knows only the `BEAM_` names: if you go back to one, use those again, in `config.toml`'s `[environment]` too.
 
 To rename the folders, run this once:
 

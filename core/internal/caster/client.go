@@ -389,11 +389,12 @@ func (c *client) watch(out io.Writer) error {
 type writerOnly struct{ io.Writer }
 
 // Pause keeps a cast service from starting until resume is called, for what mustn't be done
-// under one. running: there's one already, and nothing is held.
+// under one. running: there's one already, and nothing is held. The folder for the lock is made if
+// it isn't there (since a boot, say), as a service would make it.
 func Pause() (resume func(), running bool, err error) {
-	dir, err := runtime.Find("cast")
-	if err != nil || dir == "" {
-		return func() {}, false, err
+	dir, err := runtime.Dir("cast")
+	if err != nil {
+		return nil, false, err
 	}
 	unlock, err := runtime.Lock(lockIn(dir), time.Second) // (a client that asks holds it for a moment)
 	if errors.Is(err, runtime.ErrBusy) {

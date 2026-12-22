@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 
@@ -20,10 +21,14 @@ type oldFolder struct {
 	there             bool
 }
 
-// folders are the settings, state and cache folders, by both names, whatever is there.
+// folders are the settings, state and cache folders, by both names, whatever is there. Those in
+// the same place (XDG_STATE_HOME may be XDG_CONFIG_HOME's folder) are one, by the first's name.
 func folders() (all []oldFolder) {
 	for _, f := range []struct{ what, dir string }{{"settings", ConfigDir()}, {"state", StateDir()}, {"cache", CacheDir()}} {
 		base := filepath.Dir(f.dir)
+		if slices.ContainsFunc(all, func(o oldFolder) bool { return naming.Same(filepath.Dir(o.now), base) }) {
+			continue
+		}
 		all = append(all, oldFolder{what: f.what, before: filepath.Join(base, naming.Old), now: filepath.Join(base, naming.New)})
 	}
 	return all
@@ -151,19 +156,19 @@ func (o oldFolder) link() error {
 	return nil
 }
 
+// FoldersToMove says whether MoveFolders has anything to do.
+func FoldersToMove() bool { return len(unlinked()) > 0 || len(oldFolders()) > 0 }
+
 // MoveFolders gives the settings, state and cache folders their new name, saying so on out. A
 // folder keeps its files and who may read them. The old name is left as a link to the new one:
 // a program of before the rename, or one started by an older Beam, goes on finding the same
 // files and the same locks, rather than making a folder of its own. It holds the settings lock,
 // so no change to the settings is half made. Each folder is moved in one step, so after an
 // interruption the rest can be moved by running it again, which also makes a link that's
-// missing. What it couldn't do is in left.
+// missing. What it couldn't do is in left. It's for when there's something to do (FoldersToMove):
+// the lock is in the state folder, which it makes if there's none.
 func MoveFolders(out io.Writer) (left []error, err error) {
 	moved := unlinked() // before the settings lock, which makes a state folder when there's none
-	if len(moved) == 0 && len(oldFolders()) == 0 {
-		fmt.Fprintln(out, "nothing to move: no folder has the old name")
-		return nil, nil
-	}
 	unlock, err := lockSettings()
 	if err != nil {
 		return nil, err
