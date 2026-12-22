@@ -113,9 +113,9 @@ func (s *session) Mute(ctx context.Context, on bool) error {
 	return toolErr(dlna.SetMute(ctx, s.host, on))
 }
 
-// Power and Foreground are the rest a TV set up for casting only can't do (the stubs in
-// session have the others): beam says so before asking (the dlna voice's wrapper), so
-// none of them is reached from beam's commands.
+// Power and Foreground (in its own words, not NoApps's) are the rest a TV set up for
+// casting only can't do (the stubs in session have the others): beam says so before
+// asking (the dlna voice's wrapper), so none of them is reached from beam's commands.
 func (s *session) Power(context.Context, bool) error { return device.Unsupported("turn on or off") }
 func (s *session) Foreground(context.Context) (device.App, error) {
 	return device.App{}, device.Unsupported("say what's on screen")
