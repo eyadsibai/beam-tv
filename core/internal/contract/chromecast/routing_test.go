@@ -12,7 +12,7 @@ func TestRouting_Unsupported(t *testing.T) {
 	h := newCast(t)
 	for _, args := range [][]string{
 		{"key", "up"}, {"app", "netflix"}, {"input"}, {"input", "hdmi1"}, {"open", "http://x"},
-		{"type", "hi"}, {"notify", "hi"}, {"close", "x"}, {"pipe"}, {"remote"}, {"pair"},
+		{"type", "hi"}, {"close", "x"}, {"pipe"}, {"remote"}, {"pair"},
 		{"shot"}, {"peek"}, {"gridtype", "a"}, {"ff"}, {"rew"}, {"tv", "key", "up"},
 		{"tv", "apps"}, {"tv", "bogus"},
 	} {
@@ -22,6 +22,7 @@ func TestRouting_Unsupported(t *testing.T) {
 		}
 		h.Beam(args...).Want(1, "", cant(word))
 	}
+	h.Beam("notify", "hi").Want(2, "", "beam: the kitchen (chromecast) can't show a message\n")
 	h.wantNoMessages()
 	for _, args := range [][]string{{"apps", "--all"}, {"apps", "--all", "--json"}} {
 		h.Beam(args...).Want(2, "", "beam: the kitchen (chromecast) can't list its apps\n")

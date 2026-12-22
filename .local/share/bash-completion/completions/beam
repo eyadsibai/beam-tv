@@ -101,6 +101,7 @@ _beam_tool() {
         screen) ((n == 1)) && _beam_reply "off on" ;;
         find) [[ $tool == cectv ]] && ((n == 1)) && _beam_reply "--json" ;;
         type) if [[ $tool == androidtv ]]; then _beam_reply "--enter --adb"; else _beam_reply "--enter"; fi ;;
+        notify) [[ $tool == lgtv ]] && ((n == 1)) && [[ $_beam_cur == -* ]] && _beam_reply "--stdin" ;;
         open|youtube) [[ $tool != cectv ]] && ((n == 1)) && [[ $_beam_cur == -* ]] && _beam_reply "--stdin" ;;
         ytsearch) [[ $tool != cectv && $_beam_cur == -* ]] && ((n <= 2)) &&
                     if [[ $tool == lgtv ]]; then _beam_reply "--stdin --on-tv"; else _beam_reply "--stdin"; fi ;;
