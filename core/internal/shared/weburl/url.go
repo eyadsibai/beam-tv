@@ -8,7 +8,7 @@ import (
 	"net/netip"
 	"strings"
 
-	"github.com/eyadsibai/beam-tv/core/internal/shared/text"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/textfmt"
 )
 
 // URL is what urllib.parse.urlsplit returns; nil-able parts are pointers in Python
@@ -94,7 +94,7 @@ func checkBracketedNetloc(netloc string) error {
 	}
 	addr, err := netip.ParseAddr(host)
 	if err != nil {
-		return errors.New(text.Repr(host) + " does not appear to be an IPv4 or IPv6 address")
+		return errors.New(textfmt.Repr(host) + " does not appear to be an IPv4 or IPv6 address")
 	}
 	if addr.Is4() {
 		return errors.New("An IPv4 address cannot be in brackets")
@@ -116,9 +116,9 @@ func (u URL) Hostname() string {
 	}
 	h, zone, ok := strings.Cut(host, "%")
 	if ok {
-		return text.Lower(h) + "%" + zone
+		return textfmt.Lower(h) + "%" + zone
 	}
-	return text.Lower(h)
+	return textfmt.Lower(h)
 }
 
 var usesRelative = set("", "ftp", "http", "gopher", "nntp", "imap", "wais", "file", "https", "shttp", "mms",
@@ -281,7 +281,7 @@ func Unquote(s string) string {
 			out = append(out, s[i])
 		}
 	}
-	return text.DecodeReplace(out)
+	return textfmt.DecodeReplace(out)
 }
 
 func unhex(c byte) int {

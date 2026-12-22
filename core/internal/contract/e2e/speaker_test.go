@@ -484,3 +484,24 @@ func TestSpeakerJourneyBarVolume(t *testing.T) {
 	want(t, view.Reachable, false)
 	want(t, view.Volume, float64(0))
 }
+
+// With a speaker linked, the bar's pipe still says the TV's own volume when it changes on
+// the TV, and nothing is sent to the speaker, whose level stays the one the bar shows; the
+// bar applies the line to the TV only (plugin's TestVolume_ThePipesVolumeLineIsTheTVsOnly) (#617).
+func TestSpeakerJourneyPipeSaysTheTVsVolumeOnly(t *testing.T) {
+	h := newSpeakerJourney(t)
+	before := sound(h.den)
+	p := h.Start("tv", "pipe")
+	h.Within(15*time.Second, "the pipe to open", func() bool { return strings.Contains(p.Out(), `{"power": "Active"}`) })
+	h.setTV(map[string]any{"volume": 31, "muted": true})
+	h.Within(2*time.Second, "the TV's volume line", func() bool { return strings.Contains(p.Out(), `{"volume": 31, "muted": true}`+"\n") })
+	p.CloseInput()
+	p.Wait().Want(0, p.Out(), "")
+	want(t, sound(h.den), before)
+	for _, a := range h.den.State().Actions {
+		if strings.HasPrefix(a.Action, "Set") {
+			t.Errorf("the speaker was sent %s", a.Action)
+		}
+	}
+	want(t, barView(h.statusJSON()), barSound{true, "Sonos", true, before.Muted, float64(before.Volume)})
+}

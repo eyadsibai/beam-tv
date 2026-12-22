@@ -31,7 +31,7 @@ func newClient(dir, stateDir string, stderr io.Writer) *client {
 	self := thisInstall()
 	return &client{dir: dir, stateDir: stateDir, self: self, stderr: stderr,
 		start: func(*os.File) *exec.Cmd {
-			return &exec.Cmd{Path: self.Script, Args: []string{"cast", "daemon"}} // beam-core goes by the name it's run as
+			return &exec.Cmd{Path: self.Script, Args: []string{"cast", "daemon"}} // beam goes by the name it's run as
 		},
 		helloWait: 8 * time.Second, // one from before hello answers from its player, which can be busy
 		stopWait:  5 * time.Second, startWait: 12 * time.Second, heldWait: 8 * time.Second, takeoverWait: 2 * time.Minute}

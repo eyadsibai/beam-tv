@@ -182,7 +182,7 @@ func TestStatus_WithADBInStandby(t *testing.T) {
 // noSpeaker is the speaker part of status --json when there's none.
 func noSpeaker() obj {
 	return obj{{"id", ""}, {"kind", ""}, {"host", ""}, {"reachable", false}, {"volume", nil}, {"muted", false},
-		{"playback", ""}}
+		{"playback", ""}, {"can_play_pause", false}}
 }
 
 // statusJSON is beam status --json, with these changes to the TV's part (and host the TV's
