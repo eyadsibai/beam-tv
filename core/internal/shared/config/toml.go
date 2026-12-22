@@ -329,6 +329,14 @@ func parseTOML(path, text string) (*Dict, error) {
 			}
 			continue
 		}
+		if key == "volume_limits" {
+			policy, invalid := parseVolumeLimits(value, order)
+			if invalid != nil {
+				return bad(invalid...)
+			}
+			out.volumeLimits = policy
+			continue
+		}
 		if key == "environment" {
 			m, ok := value.(map[string]any)
 			if !ok {

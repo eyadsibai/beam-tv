@@ -1,0 +1,194 @@
+package device
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+)
+
+const caps = `
+[tv.den]
+kind = "lg"
+host = "127.0.0.2"
+
+[tv.other]
+kind = "lg"
+host = "127.0.0.3"
+
+[speaker.arc]
+kind = "sonos"
+host = "127.0.0.4"
+
+[speaker.alias]
+kind = "sonos"
+host = "127.0.0.4"
+
+[volume_limits]
+timezone = "UTC"
+[volume_limits.tv.den]
+quiet_hours = [{from="00:00", to="12:00", max=25}, {from="12:00", to="00:00", max=25}]
+[volume_limits.speaker.arc]
+quiet_hours = [{from="00:00", to="12:00", max=30}, {from="12:00", to="00:00", max=30}]
+[volume_limits.speaker.alias]
+quiet_hours = [{from="00:00", to="12:00", max=20}, {from="12:00", to="00:00", max=20}]
+`
+
+func volumePolicyHome(t *testing.T, text string) {
+	t.Helper()
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(dir, "config"))
+	t.Setenv("XDG_STATE_HOME", filepath.Join(dir, "state"))
+	t.Setenv("BEAM_NO_DISCOVERY", "1")
+	if err := os.MkdirAll(config.ConfigDir(), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(config.ConfigFile(), []byte(text), 0600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestVolumePolicyChecksResolvedOutputAndLowestAliasCap(t *testing.T) {
+	volumePolicyHome(t, caps)
+	ctx := context.Background()
+	read := func(context.Context) (Volume, error) { return Volume{Level: 20, Known: true}, nil }
+	for _, tc := range []struct {
+		name    string
+		target  AudioTarget
+		to      int
+		allowed bool
+	}{
+		{"named TV", AudioTarget{Output: "tv", Info: Info{Kind: "lg", Name: "den", Host: "127.0.0.2"}}, 26, false},
+		{"direct target", AudioTarget{Output: "tv", Info: Info{Kind: "lg", Host: "127.0.0.2"}}, 25, true},
+		{"direct target over limit", AudioTarget{Output: "tv", Info: Info{Kind: "lg", Host: "127.0.0.2"}}, 26, false},
+		{"override uses actual output", AudioTarget{Output: "tv", Info: Info{Kind: "lg", Name: "den", Host: "127.0.0.3"}}, 26, true},
+		{"linked speaker", AudioTarget{Output: "speaker", Info: Info{Kind: "sonos", Name: "arc", Host: "127.0.0.4"}}, 21, false},
+		{"speaker alias at cap", AudioTarget{Output: "speaker", Info: Info{Kind: "sonos", Name: "alias", Host: "127.0.0.4"}}, 20, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sent := false
+			err := tc.target.ChangeVolume(ctx, VolumeChange{To: tc.to}, 5, read, func(VolumeChange, int, bool) error {
+				sent = true
+				return nil
+			})
+			if sent != tc.allowed || (err == nil) != tc.allowed {
+				t.Fatalf("sent=%t err=%v, allowed=%t", sent, err, tc.allowed)
+			}
+			if err != nil && !strings.Contains(err.Error(), "volume limit") {
+				t.Fatalf("unclear refusal: %v", err)
+			}
+		})
+	}
+}
+
+func TestVolumePolicyChecksRelativeAndUnmute(t *testing.T) {
+	volumePolicyHome(t, caps)
+	ctx := context.Background()
+	target := AudioTarget{Output: "speaker", Info: Info{Kind: "sonos", Host: "127.0.0.4"}}
+	for _, tc := range []struct {
+		name    string
+		before  Volume
+		err     error
+		change  VolumeChange
+		points  int
+		mute    *bool
+		allowed bool
+		want    VolumeChange
+	}{
+		{"up to cap", Volume{Level: 15, Known: true}, nil, VolumeChange{Step: 5}, 1, nil, true, VolumeChange{To: 20}},
+		{"up crosses cap", Volume{Level: 16, Known: true}, nil, VolumeChange{Step: 5}, 1, nil, false, VolumeChange{}},
+		{"down above cap", Volume{Level: 40, Known: true}, nil, VolumeChange{Step: -5}, 1, nil, true, VolumeChange{Step: -5}},
+		{"unknown down", Volume{}, nil, VolumeChange{Step: -5}, 1, nil, true, VolumeChange{Step: -5}},
+		{"unknown up", Volume{}, nil, VolumeChange{Step: 5}, 1, nil, false, VolumeChange{}},
+		{"step cannot be bounded", Volume{Level: 10, Known: true}, nil, VolumeChange{Step: 1}, 0, nil, false, VolumeChange{}},
+		{"step-only absolute increase", Volume{Level: 10, Known: true}, nil, VolumeChange{To: 12}, 0, nil, false, VolumeChange{}},
+		{"step-only absolute decrease", Volume{Level: 25, Known: true}, nil, VolumeChange{To: 15}, 0, nil, true, VolumeChange{To: 15}},
+		{"read failure", Volume{}, errors.New("read error"), VolumeChange{Step: 5}, 1, nil, false, VolumeChange{}},
+		{"unmute safe", Volume{Level: 20, Known: true}, nil, VolumeChange{}, 1, boolPtr(false), true, VolumeChange{}},
+		{"unmute unsafe", Volume{Level: 21, Known: true}, nil, VolumeChange{}, 1, boolPtr(false), false, VolumeChange{}},
+		{"unmute unknown", Volume{}, nil, VolumeChange{}, 1, boolPtr(false), false, VolumeChange{}},
+		{"mute unknown", Volume{}, nil, VolumeChange{}, 1, boolPtr(true), true, VolumeChange{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			read := func(context.Context) (Volume, error) { return tc.before, tc.err }
+			sent := false
+			var got VolumeChange
+			var err error
+			if tc.mute == nil {
+				err = target.ChangeVolume(ctx, tc.change, tc.points, read, func(ch VolumeChange, _ int, _ bool) error {
+					sent, got = true, ch
+					return nil
+				})
+			} else {
+				err = target.MuteVolume(ctx, *tc.mute, read, func() error {
+					sent = true
+					return nil
+				})
+			}
+			if sent != tc.allowed || (err == nil) != tc.allowed || got != tc.want {
+				t.Fatalf("sent=%t got=%+v err=%v; want allowed=%t change=%+v", sent, got, err, tc.allowed, tc.want)
+			}
+		})
+	}
+}
+
+func boolPtr(b bool) *bool { return &b }
+
+func TestVolumePolicySerializesAliasIncreases(t *testing.T) {
+	volumePolicyHome(t, caps)
+	ctx := context.Background()
+	level := 10
+	read := func(context.Context) (Volume, error) {
+		return Volume{Level: level, Known: true}, nil
+	}
+	send := func(ch VolumeChange, _ int, _ bool) error {
+		level = ch.To
+		return nil
+	}
+	first := AudioTarget{Output: "speaker", Info: Info{Kind: "sonos", Name: "arc", Host: "127.0.0.4"}}
+	second := AudioTarget{Output: "speaker", Info: Info{Kind: "sonos", Name: "alias", Host: "127.0.0.4"}}
+	err := first.ChangeVolume(ctx, VolumeChange{Step: 10}, 1, func(ctx context.Context) (Volume, error) {
+		// While the first request is between reading and writing, another
+		// addressed alias cannot acquire the same output's lock.
+		cancelled, cancel := context.WithCancel(ctx)
+		cancel()
+		err := second.ChangeVolume(cancelled, VolumeChange{Step: 10}, 1, func(context.Context) (Volume, error) {
+			t.Fatal("second mutation read while first held the lock")
+			return Volume{}, nil
+		}, send)
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("second request while locked: %v", err)
+		}
+		return read(ctx)
+	}, send)
+	if err != nil || level != 20 {
+		t.Fatalf("first request: %v, level %d", err, level)
+	}
+	if err := second.ChangeVolume(ctx, VolumeChange{Step: 10}, 1, read, send); err == nil || level != 20 {
+		t.Fatalf("second increase after the first: %v, level %d", err, level)
+	}
+}
+
+func TestVolumePolicyNoRulesKeepsOriginalRequest(t *testing.T) {
+	volumePolicyHome(t, "")
+	target := AudioTarget{Output: "tv", Info: Info{Kind: "lg", Name: "den", Host: "127.0.0.2"}}
+	sent := false
+	err := target.ChangeVolume(context.Background(), VolumeChange{Step: 1}, 0, func(context.Context) (Volume, error) {
+		t.Fatal("volume read without rules")
+		return Volume{}, nil
+	}, func(ch VolumeChange, _ int, _ bool) error {
+		sent = true
+		if ch.Step != 1 {
+			t.Fatal("request changed without rules")
+		}
+		return nil
+	})
+	if err != nil || !sent {
+		t.Fatalf("sent=%t err=%v", sent, err)
+	}
+}
