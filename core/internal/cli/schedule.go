@@ -89,37 +89,41 @@ func (b *beam) scheduleCommand(ctx context.Context, args []string) int {
 		}
 		fmt.Fprintf(b.stdout, "%sd schedule %s\n", args[0], args[1])
 		return 0
-	case "--worker":
-		if goruntime.GOOS != "linux" {
-			return b.die("recurring schedules currently require Linux with a systemd user manager")
-		}
-		if len(args) != 1 {
-			return bad(errors.New(scheduleUsage))
-		}
-		ctx, cancel := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
-		defer cancel()
-		if err := store.Review(ctx, func(plan schedule.Plan) error {
-			settings, err := config.Settings()
-			if err != nil {
-				return err
-			} // temporary unreadability remains retryable next occurrence
-			return validateSchedule(settings, plan)
-		}); err != nil {
-			return b.die("couldn't check scheduled settings")
-		}
-		now := b.scheduleClock
-		if now == nil {
-			now = time.Now
-		}
-		if err := store.RunDue(ctx, now, runSchedulePlan); err != nil {
-			return b.die("couldn't run Beam schedules")
-		}
-		if err := store.StopIfIdle(ctx, func() error { return timer.Stop(ctx) }); err != nil {
-			return b.die("couldn't stop the idle schedule timer")
-		}
-		return 0
 	}
 	return bad(errors.New(scheduleUsage))
+}
+
+// scheduleWorker runs only through the private timer protocol so a rollback
+// to an older Beam cannot dispatch a scene with the worker's name.
+func (b *beam) scheduleWorker(ctx context.Context) int {
+	b.logAs = "-"
+	store := schedule.UserStore()
+	timer := schedule.Systemd{Dir: store.Dir, Launcher: b.launcher()}
+	if goruntime.GOOS != "linux" {
+		return b.die("recurring schedules currently require Linux with a systemd user manager")
+	}
+	ctx, cancel := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
+	defer cancel()
+	if err := store.Review(ctx, func(plan schedule.Plan) error {
+		settings, err := config.Settings()
+		if err != nil {
+			return err
+		} // temporary unreadability remains retryable next occurrence
+		return validateSchedule(settings, plan)
+	}); err != nil {
+		return b.die("couldn't check scheduled settings")
+	}
+	now := b.scheduleClock
+	if now == nil {
+		now = time.Now
+	}
+	if err := store.RunDue(ctx, now, runSchedulePlan); err != nil {
+		return b.die("couldn't run Beam schedules")
+	}
+	if err := store.StopIfIdle(ctx, func() error { return timer.Stop(ctx) }); err != nil {
+		return b.die("couldn't stop the idle schedule timer")
+	}
+	return 0
 }
 
 type scheduleActionView struct {
@@ -548,15 +552,19 @@ func runSchedulePlanWithClock(ctx context.Context, plan schedule.Plan, now func(
 			return errors.New("scheduled scene exceeded its wall-clock limit")
 		}
 		d := scheduleDevice(s, schedule.Selection{Type: a.Target.Type, Name: a.Target.Name})
+		// Capture the matching timer before sending off. A timer set or
+		// replaced while the device answers is a separate user action.
+		off := a.Target.Type == "tv" && a.Command == "off"
+		var cancellation sleeptimer.Cancellation
+		var captureErr error
+		if off {
+			cancellation, captureErr = sleeptimer.CaptureCancellation(a.Target.Name, sleeptimer.TVOf(d))
+		}
 		if err := runScheduleAction(ctx, d, a); err != nil {
 			return errors.New("scheduled action failed")
 		}
-		// Like a normal beam off, the completed action has done the sleep
-		// timer's work. Don't leave another off armed after the TV comes back.
-		if a.Target.Type == "tv" && a.Command == "off" {
-			if _, err := sleeptimer.Cancel(ctx, a.Target.Name); err != nil {
-				return errors.New("scheduled off could not cancel the sleep timer")
-			}
+		if off && (captureErr != nil || cancellation.Cancel(ctx) != nil) {
+			return schedule.ErrSleepCleanup
 		}
 	}
 	return nil

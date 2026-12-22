@@ -7,6 +7,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestSystemdRecurringTimer(t *testing.T) {
@@ -45,7 +46,7 @@ func TestSystemdRecurringTimer(t *testing.T) {
 			t.Errorf("missing %q in timer", want)
 		}
 	}
-	for _, want := range []string{"Type=oneshot", "ExecStart=:\"", "beam %% dollar $ path\" schedule --worker", "XDG_STATE_HOME=", "BEAM_NO_DISCOVERY=1"} {
+	for _, want := range []string{"Type=oneshot", "ExecStart=:\"", "beam %% dollar $ path\" --sleep-timer schedule-worker", "XDG_STATE_HOME=", "BEAM_NO_DISCOVERY=1"} {
 		if !strings.Contains(string(service), want) {
 			t.Errorf("missing %q in service", want)
 		}
@@ -106,5 +107,71 @@ func TestStopRefusesForeignTimer(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, "stopped")); !os.IsNotExist(err) {
 		t.Fatal("stop reached foreign timer")
+	}
+}
+
+func TestSystemdDoesNotReplaceBoundProfile(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("Linux scheduler")
+	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, "first"))
+	t.Setenv("XDG_STATE_HOME", filepath.Join(home, "state"))
+	t.Setenv("XDG_RUNTIME_DIR", filepath.Join(home, "run"))
+	t.Setenv("PATH", home)
+	if err := os.WriteFile(filepath.Join(home, "systemctl"), []byte("#!/bin/sh\nprintf '%s\n' \"$*\" >> \"$HOME/calls\"\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	launcher := filepath.Join(home, "beam")
+	if err := os.WriteFile(launcher, nil, 0700); err != nil {
+		t.Fatal(err)
+	}
+	s := Systemd{Dir: filepath.Join(home, "state", "beam", "schedule"), Launcher: launcher}
+	store := Store{Dir: s.Dir}
+	rule, _ := ParseRule("daily", "23:00", "UTC")
+	add := func() error {
+		_, err := store.Add(t.Context(), rule, examplePlan(), time.Now(), func() error { return s.Install(t.Context()) })
+		return err
+	}
+	if err := add(); err != nil {
+		t.Fatal(err)
+	}
+	if err := add(); err != nil {
+		t.Fatalf("same profile could not add another schedule: %v", err)
+	}
+	service := filepath.Join(s.Dir, "beam-schedule.service")
+	before, err := os.ReadFile(service)
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls, err := os.ReadFile(filepath.Join(home, "calls"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, "second"))
+	if err := add(); err == nil || !strings.Contains(err.Error(), "another") {
+		t.Fatalf("another settings profile should be refused: %v", err)
+	}
+	after, err := os.ReadFile(service)
+	if err != nil || string(after) != string(before) {
+		t.Fatal("existing worker profile was overwritten")
+	}
+	afterCalls, err := os.ReadFile(filepath.Join(home, "calls"))
+	if err != nil || string(afterCalls) != string(calls) {
+		t.Fatal("incompatible profile changed systemd")
+	}
+	rows, err := store.List(t.Context())
+	if err != nil || len(rows) != 2 || !rows[0].Enabled || !rows[1].Enabled {
+		t.Fatal("incompatible profile changed saved schedules")
+	}
+	if err := os.Remove(service); err != nil {
+		t.Fatal(err)
+	}
+	if err := add(); err == nil {
+		t.Fatal("active schedules with a missing service were rebound to another profile")
+	}
+	if _, err := os.Stat(service); !os.IsNotExist(err) {
+		t.Fatal("a missing unverified worker binding was recreated")
 	}
 }

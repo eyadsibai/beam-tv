@@ -419,9 +419,15 @@ func TestScheduleWorkerReviewsRunsAndStopsIdleTimer(t *testing.T) {
 	worker := func() {
 		var out, errs bytes.Buffer
 		b := &beam{executable: filepath.Join(bin, "beam"), stdout: &out, stderr: &errs, scheduleClock: func() time.Time { return at }}
-		if code := b.run(t.Context(), []string{"schedule", "--worker"}); code != 0 {
+		if code := b.run(t.Context(), []string{"--sleep-timer", "schedule-worker"}); code != 0 {
 			t.Fatalf("worker %d: %s", code, errs.String())
 		}
+	}
+	if code, _, _ := run("schedule", "--worker"); code != 2 {
+		t.Fatal("old public worker invocation should be refused")
+	}
+	if code, _, _ := run("--sleep-timer", "schedule-worker", "extra"); code != 2 {
+		t.Fatal("private worker invocation accepted extra arguments")
 	}
 	worker()
 	rows, err = store.List(t.Context())
@@ -616,5 +622,135 @@ func TestScheduleWaitTVRequiresAStatusReply(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestScheduledOffLeavesAnotherSleepTimerAlone(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("Linux timer")
+	}
+	for _, tc := range []struct {
+		name, sleepingHost string
+		otherProfile       bool
+	}{
+		{"same name different TV", "127.0.0.81", false},
+		{"same TV different profile", "127.0.0.80", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			home, run := sleepHome(t, scheduleConfig)
+			sleepConfig := strings.Replace(scheduleConfig, "127.0.0.80", tc.sleepingHost, 1)
+			if tc.otherProfile {
+				dir := filepath.Join(home, "other-config", "beam")
+				if err := os.MkdirAll(dir, 0700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(dir, "config.toml"), []byte(sleepConfig), 0600); err != nil {
+					t.Fatal(err)
+				}
+				t.Setenv("XDG_CONFIG_HOME", filepath.Dir(dir))
+			} else {
+				rewrite(t, home, sleepConfig)
+			}
+			if code, _, errs := run("-t", "living", "off", "--in", "5m"); code != 0 {
+				t.Fatal(errs)
+			}
+			tok := token(t, home)
+			t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, "config"))
+			rewrite(t, home, scheduleConfig)
+			tv, err := simlg.Start(simlg.Options{Host: "127.0.0.80"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { tv.Close() })
+			drv := driverlg.New(device.Config{Kind: "lg", Name: "living", Host: "127.0.0.80"})
+			sess, err := drv.Connect(t.Context(), device.PairIfNeeded)
+			if err != nil {
+				t.Fatal(err)
+			}
+			sess.Close()
+			s, err := config.Settings()
+			if err != nil {
+				t.Fatal(err)
+			}
+			plan, err := compileSchedule(s, schedule.Selection{}, strings.Fields("-t =living off"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := runSchedulePlan(t.Context(), plan); err != nil {
+				t.Fatal(err)
+			}
+			if tv.State().Power == "Active" {
+				t.Fatal("scheduled off did not turn its own TV off")
+			}
+			if _, ok := sleeptimer.Current("living", tok); !ok {
+				t.Fatal("scheduled off cancelled another TV or profile's timer")
+			}
+		})
+	}
+}
+
+func TestScheduledOffRecordsCleanupFailureSeparately(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("Linux timer")
+	}
+	home, run := sleepHome(t, scheduleConfig)
+	tv, err := simlg.Start(simlg.Options{Host: "127.0.0.80"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { tv.Close() })
+	drv := driverlg.New(device.Config{Kind: "lg", Name: "living", Host: "127.0.0.80"})
+	sess, err := drv.Connect(t.Context(), device.PairIfNeeded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sess.Close()
+	if code, _, errs := run("-t", "living", "off", "--in", "5m"); code != 0 {
+		t.Fatal(errs)
+	}
+	// The timer record is inaccessible: old Cancel silently treated a read
+	// failure as no timer. The delivery itself can still succeed.
+	path := filepath.Join(home, "run", "beam-sleep", "living.json")
+	if err := os.Rename(path, path+".saved"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(path, 0700); err != nil {
+		t.Fatal(err)
+	}
+	settings, err := config.Settings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := compileSchedule(settings, schedule.Selection{}, strings.Fields("-t =living off"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := schedule.UserStore()
+	rule, _ := schedule.ParseRule("daily", "23:00", "UTC")
+	at := time.Date(2030, 1, 2, 23, 0, 0, 0, time.UTC)
+	row, err := store.Add(t.Context(), rule, plan, at.Add(-time.Hour), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.RunDue(t.Context(), func() time.Time { return at }, runSchedulePlan); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := store.List(t.Context())
+	const partial = "off delivered; sleep timer cleanup failed"
+	if err != nil || len(rows) != 1 || rows[0].LastResult != partial || !rows[0].Enabled || tv.State().Power == "Active" {
+		t.Fatalf("off delivery and cleanup need distinct outcomes: %+v %v", rows, err)
+	}
+	log, err := os.ReadFile(beamlog.Path())
+	if err != nil || !strings.Contains(string(log), row.ID+" "+partial) {
+		t.Fatal("partial outcome was not logged")
+	}
+	if err := tv.Set(map[string]any{"power": "Active"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.RunDue(t.Context(), func() time.Time { return at.Add(30 * time.Second) }, runSchedulePlan); err != nil {
+		t.Fatal(err)
+	}
+	if tv.State().Power != "Active" {
+		t.Fatal("uncertain cleanup caused off to be replayed")
 	}
 }

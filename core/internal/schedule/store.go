@@ -19,6 +19,12 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/shared/runtime"
 )
 
+const sleepCleanupResult = "off delivered; sleep timer cleanup failed"
+
+// ErrSleepCleanup identifies a completed off action whose matching timer
+// could not be safely revoked. It is recorded distinctly and never retried.
+var ErrSleepCleanup = errors.New(sleepCleanupResult)
+
 type Record struct {
 	ID             string          `json:"id"`
 	Rule           Rule            `json:"rule"`
@@ -43,7 +49,7 @@ func UserStore() Store {
 }
 
 func (s Store) warnResult(id, result string) {
-	if s.warn != nil && (result == "failed" || result == "needs review") {
+	if s.warn != nil && (result == "failed" || result == "needs review" || result == sleepCleanupResult) {
 		s.warn(id, result)
 	}
 }
@@ -168,7 +174,7 @@ func (r Record) valid() bool {
 		}
 	}
 	switch r.LastResult {
-	case "", "claimed", "succeeded", "failed", "needs review":
+	case "", "claimed", "succeeded", "failed", "needs review", sleepCleanupResult:
 		return true
 	default:
 		return false
@@ -345,6 +351,8 @@ func (s Store) RunDue(ctx context.Context, now func() time.Time, run func(contex
 		result := "succeeded"
 		if errors.Is(err, ErrChanged) {
 			result = "needs review"
+		} else if errors.Is(err, ErrSleepCleanup) {
+			result = sleepCleanupResult
 		} else if err != nil {
 			result = "failed"
 		}
