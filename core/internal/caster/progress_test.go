@@ -739,6 +739,36 @@ func TestStatusGoesOnThroughASeeksGrace(t *testing.T) {
 	}
 }
 
+// After a seek's grace, a look that says PLAYING but not where it is (a GetPositionInfo that
+// failed, or a reply without one) doesn't take status back to where the seek took it: it counts
+// on, up to seekRunsFor, as for a broadcast (#645).
+func TestASeeksCountGoesOnThroughALookWithNoPosition(t *testing.T) {
+	for _, kind := range []string{"lg", "dlna"} {
+		t.Run(kind, func(t *testing.T) {
+			k := newTable(t)
+			tv := seekPlaying(t, k, kind, 120)
+			tv.unknown = true
+			var read []float64
+			var said []string
+			for quarter := 1; quarter <= 40; quarter++ {
+				k.after(250 * time.Millisecond)
+				st := k.Status()
+				got := number(st.as(k.clock).Get("position"))
+				read, said = append(read, got), append(said, fmt.Sprintf("%g at %gs", got, float64(quarter)/4))
+				if quarter > 1 && got < read[quarter-2] {
+					t.Fatalf("back from %g to %g: %s", read[quarter-2], got, strings.Join(said, ", "))
+				}
+			}
+			if wrong := steady(read[:22]); wrong != "" { // up to 5.5 s, before the count's cap
+				t.Errorf("%s: %s", wrong, strings.Join(said, ", "))
+			}
+			if end := read[len(read)-1]; end != 126 {
+				t.Errorf("10 s after the seek, with no position said: at %g, want the cap's 126: %s", end, strings.Join(said, ", "))
+			}
+		})
+	}
+}
+
 // Through a seek's grace, a TV that doesn't answer doesn't stop status counting on, but it goes
 // no further than seekRunsFor from where it was taken. Once the TV is believed again, a TV slow
 // to answer runs on runOn, as before the seek (#645).

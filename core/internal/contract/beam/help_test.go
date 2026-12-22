@@ -239,8 +239,9 @@ func TestSelectedCasterHelpIsDispatched(t *testing.T) {
 
 // Every row of the command catalog and of the other-settings block whose label is shorter
 // than 29 characters has its description on the same line, starting in column 31. A longer
-// label puts its description on the next line instead. The config example between them
-// isn't a table and is left out.
+// label puts its description on the next line instead; a row with neither a double space nor
+// a next line for its description (one space before the description) has it in column 31
+// too (#644). The config example between them isn't a table and is left out.
 func TestFullHelpAlignment(t *testing.T) {
 	t.Parallel()
 	h := contract.New(t)
@@ -249,7 +250,8 @@ func TestFullHelpAlignment(t *testing.T) {
 		t.Fatalf("help all: %+v", r)
 	}
 	block, rows := "catalog", map[string]int{}
-	for _, line := range strings.Split(r.Out, "\n") {
+	lines := strings.Split(r.Out, "\n")
+	for n, line := range lines {
 		switch {
 		case strings.HasPrefix(line, "Settings:"):
 			block = ""
@@ -266,6 +268,10 @@ func TestFullHelpAlignment(t *testing.T) {
 		label := line
 		if i := strings.Index(line[2:], "  "); i >= 0 {
 			label = line[:2+i]
+		} else if n+1 < len(lines) && strings.HasPrefix(lines[n+1], strings.Repeat(" ", 30)) {
+			continue // a long label, its description on the next line
+		} else {
+			label = "" // a description after a single space: it starts in column 31 too
 		}
 		if len(label) >= 29 {
 			continue

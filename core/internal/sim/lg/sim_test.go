@@ -1279,8 +1279,8 @@ func TestARendererTakenElsewhereGoesOnLateAsARealLG(t *testing.T) {
 }
 
 // Resumed, the renderer goes on as a real LG's did (2026-12-22, 3 rounds): it says TRANSITIONING
-// at the paused second for Resume, then PLAYING, its clock going on at once. Without Resume it
-// says PLAYING at once.
+// at the paused second for Resume, though its clock goes on at once, then PLAYING. Without
+// Resume it says PLAYING at once.
 func TestARendererResumesAsARealLG(t *testing.T) {
 	load := Load{Stopped: 100 * time.Millisecond, Unknown: 100 * time.Millisecond, Running: 100 * time.Millisecond,
 		Resume: 500 * time.Millisecond}
@@ -1304,8 +1304,15 @@ func TestARendererResumesAsARealLG(t *testing.T) {
 				reply, _ := askDMR(t, s, "GetPositionInfo", "")
 				return replyField(reply, "RelTime") >= "0:00:02"
 			})
+			// paused 0.75 s past a whole second: it pauses at the whole second (the clock keeps
+			// whole seconds), so it says the paused one through the TRANSITIONING all the same
+			eventually(t, "its clock at 3 s", func() bool {
+				reply, _ := askDMR(t, s, "GetPositionInfo", "")
+				return replyField(reply, "RelTime") >= "0:00:03"
+			})
+			time.Sleep(750 * time.Millisecond)
 			askDMR(t, s, "Pause", "")
-			time.Sleep(1200 * time.Millisecond)
+			time.Sleep(500 * time.Millisecond)
 			reply, _ := askDMR(t, s, "GetPositionInfo", "")
 			paused := replyField(reply, "RelTime")
 			askDMR(t, s, "Play", "<Speed>1</Speed>")

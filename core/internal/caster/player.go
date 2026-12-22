@@ -944,7 +944,9 @@ func (p *queuePlayer) Poll() {
 			p.stuck = false // its clock runs after all
 		}
 		follow, read := settled, halfway(asked, now)
-		p.runsFrom, p.goesOn = time.Time{}, time.Time{} // what it says goes again (#645)
+		if known || p.goesOn.IsZero() { // what it says goes again; with no position said, a seek's or resume's count goes on, as for a broadcast (#645)
+			p.runsFrom, p.goesOn = time.Time{}, time.Time{}
+		}
 		if p.held && known && p.offset+at >= p.at-1 {
 			p.held = false // the TV's clock has come on to where status said
 		}
