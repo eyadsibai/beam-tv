@@ -182,3 +182,19 @@ type Plan struct {
 }
 
 var ErrChanged = errors.New("scheduled target or scene changed; review it and add the schedule again")
+var ErrUnavailable = errors.New("scheduled settings or scene temporarily unavailable")
+
+// expired reports whether an occurrence already observed by this worker is
+// past its grace period. A backwards wall-clock step cannot expire it.
+func (r Rule) expired(date string, now time.Time) bool {
+	loc, err := time.LoadLocation(r.Zone)
+	if err != nil {
+		return false
+	}
+	day, err := time.Parse("2006-01-02", date)
+	if err != nil {
+		return false
+	}
+	at := r.occurs(day, loc)
+	return !at.IsZero() && now.After(at.Add(grace))
+}

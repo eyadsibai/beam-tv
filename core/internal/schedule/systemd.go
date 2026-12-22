@@ -32,7 +32,7 @@ WantedBy=timers.target
 `
 
 // ErrForeignTimer indicates that the active timer belongs to a different store.
-var ErrForeignTimer = errors.New("won't stop a systemd timer belonging to another store")
+var ErrForeignTimer = errors.New("won't change a systemd unit belonging to another store")
 
 type Systemd struct{ Dir, Launcher string }
 
@@ -56,7 +56,17 @@ func (s Systemd) serviceUnit() (string, error) {
 	}
 	var b strings.Builder
 	b.WriteString(generated + "[Unit]\nDescription=Run Beam schedules\n\n[Service]\nType=oneshot\nTimeoutStartSec=5min\n")
-	fmt.Fprintf(&b, "ExecStart=:%s schedule --worker\n", launcher)
+	if strings.ContainsAny(s.Launcher, `"\`) {
+		// systemd refuses quotes and backslashes in the executable field
+		// even after valid word escaping. Pass the absolute path as an
+		// argument to env, without invoking a shell or expanding a variable.
+		if strings.Contains(s.Launcher, "=") {
+			return "", errors.New("a schedule launcher with quotes or backslashes cannot also contain an equals sign")
+		}
+		fmt.Fprintf(&b, "ExecStart=:/usr/bin/env -- %s schedule --worker\n", launcher)
+	} else {
+		fmt.Fprintf(&b, "ExecStart=:%s schedule --worker\n", launcher)
+	}
 	// Pin the paths of this user and store. Never pass arbitrary Beam
 	// environment settings, address overrides, tokens, or secret arguments.
 	vars := [][2]string{{"HOME", os.Getenv("HOME")}, {"XDG_CONFIG_HOME", filepath.Dir(config.ConfigDir())}, {"XDG_STATE_HOME", filepath.Dir(config.StateDir())}, {"XDG_RUNTIME_DIR", os.Getenv("XDG_RUNTIME_DIR")}, {"PATH", os.Getenv("PATH")}, {"BEAM_NO_DISCOVERY", "1"}}
@@ -132,12 +142,14 @@ func (s Systemd) Install(ctx context.Context) error {
 	}
 	return callSystemctl(ctx, "enable", "--now", timerPath)
 }
+func systemctlOutput(ctx context.Context, args ...string) ([]byte, error) {
+	cmd := exec.CommandContext(ctx, "systemctl", args...)
+	cmd.WaitDelay = time.Second
+	return cmd.Output()
+}
+
 func (s Systemd) Stop(ctx context.Context) error {
-	return s.StopUsing(ctx, func(ctx context.Context, args ...string) ([]byte, error) {
-		cmd := exec.CommandContext(ctx, "systemctl", args...)
-		cmd.WaitDelay = time.Second
-		return cmd.Output()
-	})
+	return s.StopUsing(ctx, systemctlOutput)
 }
 
 // StopUsing allows the installer to use the same ownership check with its
@@ -150,35 +162,87 @@ func (s Systemd) StopUsing(ctx context.Context, run func(context.Context, ...str
 	if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
-	if err := safeUnit(path); err != nil {
+	linked, err := ownedUnit(ctx, path, run)
+	if err != nil || !linked {
 		return err
 	}
-	// The same unit name in a different store (or a user-created unit) must
-	// not be stopped by a remove/disable in this store.
+	return disableUnit(ctx, run, "--now", "beam-schedule.timer")
+}
+
+// Remove is used only after the last schedule has been removed. Check both
+// fragments before changing either one, so a foreign service is left alone.
+func (s Systemd) Remove(ctx context.Context) error {
+	if goruntime.GOOS != "linux" {
+		return nil
+	}
+	timer := filepath.Join(s.Dir, "beam-schedule.timer")
+	service := filepath.Join(s.Dir, "beam-schedule.service")
+	_, timerErr := os.Lstat(timer)
+	_, serviceErr := os.Lstat(service)
+	if errors.Is(timerErr, os.ErrNotExist) && errors.Is(serviceErr, os.ErrNotExist) {
+		return nil
+	}
+	timerLinked, err := ownedUnit(ctx, timer, systemctlOutput)
+	if err != nil {
+		return err
+	}
+	serviceLinked, err := ownedUnit(ctx, service, systemctlOutput)
+	if err != nil {
+		return err
+	}
+	if timerLinked {
+		if err := disableUnit(ctx, systemctlOutput, "--now", filepath.Base(timer)); err != nil {
+			return err
+		}
+	}
+	if serviceLinked {
+		if err := disableUnit(ctx, systemctlOutput, filepath.Base(service)); err != nil {
+			return err
+		}
+	}
+	for _, path := range []string{timer, service} {
+		if err := safeUnit(path); err != nil {
+			return err
+		}
+		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
+	return callSystemctl(ctx, "daemon-reload")
+}
+
+func ownedUnit(ctx context.Context, path string, run func(context.Context, ...string) ([]byte, error)) (bool, error) {
+	if err := safeUnit(path); err != nil {
+		return false, err
+	}
 	check, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	out, err := run(check, "--user", "show", "--property=FragmentPath", "--value", "beam-schedule.timer")
+	out, err := run(check, "--user", "show", "--property=FragmentPath", "--value", filepath.Base(path))
 	if err != nil {
-		return errors.New("couldn't check the systemd user timer")
+		return false, errors.New("couldn't check the systemd user timer")
 	}
 	fragment := strings.TrimSpace(string(out))
 	if fragment == "" {
-		return nil
+		return false, nil
 	}
 	ours, err := filepath.EvalSymlinks(path)
 	if err != nil {
-		return err
+		return false, ErrForeignTimer
 	}
 	actual, err := filepath.EvalSymlinks(fragment)
 	if err != nil {
-		return errors.New("couldn't verify the systemd user timer's ownership")
+		return false, errors.New("couldn't verify the systemd user timer's ownership")
 	}
 	if actual != ours {
-		return ErrForeignTimer
+		return false, ErrForeignTimer
 	}
+	return true, nil
+}
+
+func disableUnit(ctx context.Context, run func(context.Context, ...string) ([]byte, error), args ...string) error {
 	stop, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	if _, err := run(stop, "--user", "disable", "--now", "beam-schedule.timer"); err != nil {
+	if _, err := run(stop, append([]string{"--user", "disable"}, args...)...); err != nil {
 		return errors.New("couldn't update the systemd user timer; recurring schedules require a running systemd user manager")
 	}
 	return nil

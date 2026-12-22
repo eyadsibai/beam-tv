@@ -197,7 +197,7 @@ func TestReviewDisablesChangedPlanBeforeItIsDue(t *testing.T) {
 	if _, err := s.Add(ctx, r, examplePlan(), instant("2026-03-01T22:00:00Z"), nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Review(ctx, func(Plan) error { return ErrChanged }); err != nil {
+	if err := s.Review(ctx, func(p Plan) (Plan, error) { return p, ErrChanged }); err != nil {
 		t.Fatal(err)
 	}
 	rows, err := s.List(ctx)
@@ -309,7 +309,7 @@ func TestReviewPersistsDisarmedInvalidRecord(t *testing.T) {
 	if err := os.WriteFile(path, data, 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Review(ctx, func(Plan) error { t.Error("invalid plan was reviewed as executable"); return nil }); err != nil {
+	if err := s.Review(ctx, func(p Plan) (Plan, error) { t.Error("invalid plan was reviewed as executable"); return p, nil }); err != nil {
 		t.Fatal(err)
 	}
 	data, err = os.ReadFile(path)
@@ -411,7 +411,7 @@ func TestTimerFailureLeavesNoUnsafeSchedule(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Change(ctx, rec.ID, false, fail); err == nil {
+	if err := s.Change(ctx, rec.ID, false, func(bool) error { return fail() }); err == nil {
 		t.Fatal("stop failure was hidden")
 	}
 	rows, _ = s.List(ctx)
@@ -433,11 +433,45 @@ func TestCompletionDoesNotClearReviewRequestedDuringAction(t *testing.T) {
 		done <- s.RunDue(ctx, func() time.Time { return instant("2026-03-01T23:00:00Z") }, func(context.Context, Plan) error { close(entered); <-release; return nil })
 	}()
 	<-entered
-	err := s.Review(ctx, func(Plan) error { return ErrChanged })
+	err := s.Review(ctx, func(p Plan) (Plan, error) { return p, ErrChanged })
 	close(release)
 	workerErr := <-done
 	rows, listErr := s.List(ctx)
 	if err != nil || workerErr != nil || listErr != nil || len(rows) != 1 || rows[0].Enabled || rows[0].LastResult != "needs review" {
 		t.Fatalf("completion hid review: %+v %v %v %v", rows, err, workerErr, listErr)
+	}
+}
+
+func TestSchedule726MissedQueueOccurrenceIsRecorded(t *testing.T) {
+	ctx := t.Context()
+	store := Store{Dir: t.TempDir()}
+	rule, _ := ParseRule("daily", "23:00", "UTC")
+	created := instant("2026-03-01T22:00:00Z")
+	for range 2 {
+		if _, err := store.Add(ctx, rule, examplePlan(), created, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	at := instant("2026-03-01T23:00:01Z")
+	calls := 0
+	if err := store.RunDue(ctx, func() time.Time { return at }, func(context.Context, Plan) error {
+		calls++
+		at = at.Add(61 * time.Second)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := store.List(ctx)
+	if err != nil || len(rows) != 2 || calls != 1 || rows[1].LastClaim != "2026-03-01" || rows[1].LastResult != "missed" || !rows[1].Enabled {
+		t.Fatalf("queue elapsed: %v, calls %d, rows %+v", err, calls, rows)
+	}
+	// A clock correction cannot replay the consumed missed occurrence.
+	at = instant("2026-03-01T23:00:20Z")
+	if err := store.RunDue(ctx, func() time.Time { return at }, func(context.Context, Plan) error { calls++; return nil }); err != nil || calls != 1 {
+		t.Fatalf("same-date replay: %v, calls %d", err, calls)
+	}
+	at = instant("2026-03-02T23:00:01Z")
+	if err := store.RunDue(ctx, func() time.Time { return at }, func(context.Context, Plan) error { calls++; return nil }); err != nil || calls != 3 {
+		t.Fatalf("next-date run: %v, calls %d", err, calls)
 	}
 }

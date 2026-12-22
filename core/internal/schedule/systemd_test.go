@@ -2,7 +2,9 @@ package schedule
 
 import (
 	"context"
+	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -106,5 +108,77 @@ func TestStopRefusesForeignTimer(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, "stopped")); !os.IsNotExist(err) {
 		t.Fatal("stop reached foreign timer")
+	}
+}
+
+func TestSchedule726SpecialLauncherPassesSystemdParser(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("Linux systemd parser")
+	}
+	analyze, err := exec.LookPath("systemd-analyze")
+	if err != nil {
+		t.Skip("systemd-analyze unavailable")
+	}
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(dir, "config"))
+	t.Setenv("XDG_STATE_HOME", filepath.Join(dir, "state"))
+	launcher := filepath.Join(dir, `beam "quoted" \path % $ ;`)
+	if err := os.WriteFile(launcher, []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	unit, err := (Systemd{Dir: dir, Launcher: launcher}).serviceUnit()
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "beam-schedule.service")
+	if err := os.WriteFile(path, []byte(unit), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.CommandContext(t.Context(), analyze, "verify", "--man=no", path)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("generated service rejected by real parser: %v\n%s", err, out)
+	}
+}
+
+func TestSchedule726RemovalRefusesForeignServiceBeforeDisablingTimer(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("Linux systemd units")
+	}
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	t.Setenv("PATH", dir)
+	for name, text := range map[string]string{"beam-schedule.timer": timerUnit, "beam-schedule.service": generated + "[Service]\n"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	foreign := filepath.Join(dir, "foreign.service")
+	if err := os.WriteFile(foreign, []byte("foreign"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	script := `#!/bin/sh
+if [ "$2" = show ]; then
+  case "$5" in
+    beam-schedule.timer) printf '%s\n' "$HOME/beam-schedule.timer" ;;
+    beam-schedule.service) printf '%s\n' "$HOME/foreign.service" ;;
+  esac
+else
+  printf called > "$HOME/changed"
+fi
+`
+	if err := os.WriteFile(filepath.Join(dir, "systemctl"), []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := (Systemd{Dir: dir}).Remove(t.Context()); !errors.Is(err, ErrForeignTimer) {
+		t.Fatalf("foreign service: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "changed")); !os.IsNotExist(err) {
+		t.Fatal("systemctl mutated units before checking ownership")
+	}
+	for _, name := range []string{"beam-schedule.timer", "beam-schedule.service", "foreign.service"} {
+		if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

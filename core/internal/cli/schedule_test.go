@@ -479,3 +479,251 @@ func TestSchedulePlanWillNotRunAnotherActionAfterWallClockJump(t *testing.T) {
 		t.Fatal("scene continued after its wall-clock deadline")
 	}
 }
+
+func TestSchedule726TemporaryInputsDoNotDisarm(t *testing.T) {
+	peer, err := simlg.Start(simlg.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer peer.Close()
+	home := sandbox(t, strings.Replace(scheduleConfig, "127.0.0.80", peer.Host(), 1))
+	paired, err := driverlg.New(device.Config{Kind: "lg", Name: "living", Host: peer.Host()}).Connect(t.Context(), device.PairAgain)
+	if err != nil {
+		t.Fatal(err)
+	}
+	paired.Close()
+	store := schedule.UserStore()
+	outer := filepath.Join(home, "config", "beam", "scenes", "outer")
+	inner := filepath.Join(home, "config", "beam", "scenes", "inner")
+	if err := os.WriteFile(outer, []byte("inner\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(inner, []byte("-t =living mute\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	settings, err := config.Settings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := compileSchedule(settings, schedule.Selection{}, []string{"scene", "outer"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rule, _ := schedule.ParseRule("daily", "12:00", "UTC")
+	created := time.Date(2026, 3, 1, 11, 0, 0, 0, time.UTC)
+	if _, err = store.Add(t.Context(), rule, plan, created, nil); err != nil {
+		t.Fatal(err)
+	}
+	for i, path := range []string{inner, config.ConfigFile()} {
+		if err := os.Rename(path, path+".offline"); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.Review(t.Context(), func(p schedule.Plan) (schedule.Plan, error) {
+			s, err := config.Settings()
+			if err != nil {
+				return p, err
+			}
+			return refreshSchedule(s, p)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		at := created.Add(time.Duration(i)*24*time.Hour + time.Hour)
+		if err := store.RunDue(t.Context(), func() time.Time { return at }, runSchedulePlan); err != nil {
+			t.Fatal(err)
+		}
+		rows, err := store.List(t.Context())
+		if err != nil || len(rows) != 1 || !rows[0].Enabled || rows[0].LastResult != "unavailable" || rows[0].LastClaim != at.Format("2006-01-02") {
+			t.Fatalf("temporary input %d: %+v %v", i, rows, err)
+		}
+		if err := os.Rename(path+".offline", path); err != nil {
+			t.Fatal(err)
+		}
+		calls := 0
+		if err := store.RunDue(t.Context(), func() time.Time { return at.Add(time.Second) }, func(context.Context, schedule.Plan) error { calls++; return nil }); err != nil || calls != 0 {
+			t.Fatalf("replay: %v calls %d", err, calls)
+		}
+	}
+	at := created.Add(49 * time.Hour)
+	if err := store.RunDue(t.Context(), func() time.Time { return at }, runSchedulePlan); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := store.List(t.Context())
+	if err != nil || rows[0].LastResult != "succeeded" || !rows[0].Enabled || !peer.State().Muted {
+		t.Fatalf("restored input did not run: %+v %v", rows, err)
+	}
+}
+
+func TestSchedule726RejectsExplicitWaitsBeyondBudget(t *testing.T) {
+	home := sandbox(t, scheduleConfig)
+	path := filepath.Join(home, "config", "beam", "scenes", "long")
+	settings, err := config.Settings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		scene string
+		ok    bool
+	}{
+		{"-t =living wait-tv 60\n-t =living wait-tv 60\n", true},
+		{"-t =living wait-tv 60\n-t =living wait-tv 60\n-t =living wait-tv 1\n", false},
+	} {
+		if err := os.WriteFile(path, []byte(tc.scene), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		_, err := compileSchedule(settings, schedule.Selection{}, []string{"scene", "long"})
+		if (err == nil) != tc.ok {
+			t.Errorf("wait budget: %v, want accepted=%t", err, tc.ok)
+		}
+	}
+}
+
+func TestSchedule726LearnsMissingMACThenFollowsSameIdentity(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("multi-address simulator fixture")
+	}
+	home, _ := sleepHome(t, scheduleConfig)
+	old, err := simlg.Start(simlg.Options{Host: "127.0.0.80", MAC: simlg.DefaultMAC})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer old.Close()
+	moved, err := simlg.Start(simlg.Options{Host: "127.0.0.81", MAC: simlg.DefaultMAC})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer moved.Close()
+	settings, err := config.Settings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := compileSchedule(settings, schedule.Selection{}, []string{"-t", "=living", "mute"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plan.Actions[0].Target.MACRevision != "" {
+		t.Fatal("fixture already had a MAC")
+	}
+	store := schedule.UserStore()
+	rule, _ := schedule.ParseRule("daily", "12:00", "UTC")
+	at := time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC)
+	if _, err := store.Add(t.Context(), rule, plan, at.Add(-time.Hour), nil); err != nil {
+		t.Fatal(err)
+	}
+	// The normal learning event is directed to the exact old endpoint.
+	if err := config.SaveTVMAC("living", "lg", old.Host(), simlg.DefaultMAC); err != nil {
+		t.Fatal(err)
+	}
+	worker := func() {
+		var out, errs bytes.Buffer
+		b := &beam{stdout: &out, stderr: &errs, scheduleClock: func() time.Time { return at.Add(-time.Minute) }}
+		if code := b.run(t.Context(), []string{"schedule", "--worker"}); code != 0 {
+			t.Fatalf("worker review exit %d: %s", code, errs.String())
+		}
+	}
+	worker()
+	rows, err := store.List(t.Context())
+	if err != nil || len(rows) != 1 || rows[0].Plan.Actions[0].Target.MACRevision == "" || rows[0].Plan.Actions[0].Target.Revision != plan.Actions[0].Target.Revision {
+		t.Fatalf("learned digest missing or address changed: %+v %v", rows, err)
+	}
+	data, err := os.ReadFile(filepath.Join(store.Dir, "schedules.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), old.Host()) || strings.Contains(string(data), simlg.DefaultMAC) {
+		t.Fatal("raw identity in schedule")
+	}
+	// The same named TV is now present at the new address and independently
+	// paired there. The old occupant must receive no schedule action.
+	conf := strings.Replace(scheduleConfig, "127.0.0.80", "127.0.0.81", 1)
+	conf = strings.Replace(conf, "host = '127.0.0.81'\n[tv.other]", "host = '127.0.0.81'\nmac = '"+simlg.DefaultMAC+"'\n[tv.other]", 1)
+	rewrite(t, home, conf)
+	cfg := device.Config{Kind: "lg", Name: "living", Host: moved.Host(), Fields: map[string]string{"mac": simlg.DefaultMAC}}
+	sess, err := driverlg.New(cfg).Connect(t.Context(), device.PairAgain)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sess.Close()
+	worker()
+	if err := store.RunDue(t.Context(), func() time.Time { return at }, runSchedulePlan); err != nil {
+		t.Fatal(err)
+	}
+	rows, err = store.List(t.Context())
+	if err != nil || !rows[0].Enabled || rows[0].LastResult != "succeeded" || !moved.State().Muted || old.State().Muted {
+		t.Fatalf("move not followed safely: %+v err=%v moved=%t old=%t", rows, err, moved.State().Muted, old.State().Muted)
+	}
+	rewrite(t, home, strings.Replace(conf, simlg.DefaultMAC, "02:00:00:00:00:01", 1))
+	worker()
+	rows, err = store.List(t.Context())
+	if err != nil || rows[0].Enabled || rows[0].LastResult != "needs review" {
+		t.Fatalf("replacement not refused: %+v %v", rows, err)
+	}
+}
+
+func TestSchedule726RemovalCleansOnlyLastOwnedUnits(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("Linux schedule units")
+	}
+	home, run := sleepHome(t, scheduleConfig)
+	bin := os.Getenv("PATH")
+	log := filepath.Join(home, "systemctl.log")
+	script := `#!/bin/sh
+printf '%s\n' "$@" >> "$HOME/systemctl.log"
+if [ "$2" = show ]; then
+  case "$5" in
+    beam-schedule.timer) printf '%s\n' "$XDG_STATE_HOME/beam/schedule/beam-schedule.timer" ;;
+    beam-schedule.service) printf '%s\n' "$XDG_STATE_HOME/beam/schedule/beam-schedule.service" ;;
+  esac
+fi
+`
+	if err := os.WriteFile(filepath.Join(bin, "systemctl"), []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if code, _, stderr := run("schedule", "add", "daily", "22:00", "--zone", "UTC", "-t", "=living", "mute"); code != 0 {
+			t.Fatal(stderr)
+		}
+	}
+	store := schedule.UserStore()
+	rows, err := store.List(t.Context())
+	if err != nil || len(rows) != 2 {
+		t.Fatal(rows, err)
+	}
+	for i, r := range rows {
+		if code, _, stderr := run("schedule", "remove", r.ID); code != 0 {
+			t.Fatal(stderr)
+		}
+		for _, unit := range []string{"beam-schedule.timer", "beam-schedule.service"} {
+			_, err := os.Stat(filepath.Join(store.Dir, unit))
+			if i == 0 && err != nil || i == 1 && !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("unit %s after removal %d: %v", unit, i, err)
+			}
+		}
+	}
+	calls, err := os.ReadFile(log)
+	if err != nil || !strings.Contains(string(calls), "disable\nbeam-schedule.service\n") || !strings.Contains(string(calls), "disable\n--now\nbeam-schedule.timer\n") {
+		t.Fatalf("owned links not disabled: %q %v", calls, err)
+	}
+}
+
+func TestSchedule726ListShowsMissedOccurrence(t *testing.T) {
+	sandbox(t, scheduleConfig)
+	var out, errs bytes.Buffer
+	b := &beam{stdout: &out, stderr: &errs}
+	settings, err := config.Settings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := compileSchedule(settings, schedule.Selection{}, []string{"-t", "=living", "mute"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := time.Now().Add(-time.Hour)
+	rows := []schedule.Record{{ID: "test-record", Rule: schedule.Rule{Days: "daily", Clock: "12:00", Zone: "UTC"}, Plan: plan, Created: at, Enabled: true, LastClaim: at.Format("2006-01-02"), LastResult: "missed"}}
+	if code := b.showSchedules(rows, false); code != 0 || !strings.Contains(out.String(), "last: missed") {
+		t.Fatalf("list exit %d, output %q", code, out.String())
+	}
+	out.Reset()
+	if code := b.showSchedules(rows, true); code != 0 || !strings.Contains(out.String(), `"last_result":"missed"`) {
+		t.Fatalf("json exit %d, output %q", code, out.String())
+	}
+}
