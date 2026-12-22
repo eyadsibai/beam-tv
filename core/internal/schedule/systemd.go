@@ -197,20 +197,35 @@ func (s Systemd) StopUsing(ctx context.Context, run func(context.Context, ...str
 	if fragment == "" {
 		return nil
 	}
-	actual, err := filepath.EvalSymlinks(fragment)
-	if err != nil {
+	if !filepath.IsAbs(fragment) {
 		return errors.New("couldn't verify the systemd user timer's ownership")
 	}
-	ours, err := filepath.EvalSymlinks(path)
-	if errors.Is(err, os.ErrNotExist) {
-		// The active fragment exists but our store contains no timer.
-		return ErrForeignTimer
+	ours, ownErr := filepath.EvalSymlinks(path)
+	actual, actualErr := filepath.EvalSymlinks(fragment)
+	// systemd may retain the loaded path after a unit file is removed.
+	// Compare those locations even when one file is missing; never stop
+	// a same-location unit unless its generated file is still verifiable.
+	if errors.Is(ownErr, os.ErrNotExist) {
+		ours, err = resolveMissingUnitPath(path)
+		if err != nil {
+			return err
+		}
+	} else if ownErr != nil {
+		return ownErr
 	}
-	if err != nil {
-		return err
+	if errors.Is(actualErr, os.ErrNotExist) {
+		actual, err = resolveMissingUnitPath(fragment)
+		if err != nil {
+			return err
+		}
+	} else if actualErr != nil {
+		return errors.New("couldn't verify the systemd user timer's ownership")
 	}
 	if actual != ours {
 		return ErrForeignTimer
+	}
+	if ownErr != nil || actualErr != nil {
+		return errors.New("couldn't verify the systemd user timer's ownership")
 	}
 	if err := safeUnit(path); err != nil {
 		return err
@@ -221,4 +236,22 @@ func (s Systemd) StopUsing(ctx context.Context, run func(context.Context, ...str
 		return errors.New("couldn't update the systemd user timer; recurring schedules require a running systemd user manager")
 	}
 	return nil
+}
+
+// resolveMissingUnitPath resolves existing parent links while preserving a
+// missing suffix, for comparing a loaded FragmentPath to the expected unit.
+func resolveMissingUnitPath(path string) (string, error) {
+	resolved, err := filepath.EvalSymlinks(path)
+	if !errors.Is(err, os.ErrNotExist) {
+		return resolved, err
+	}
+	parent := filepath.Dir(path)
+	if parent == path {
+		return "", err
+	}
+	resolved, err = resolveMissingUnitPath(parent)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(resolved, filepath.Base(path)), nil
 }

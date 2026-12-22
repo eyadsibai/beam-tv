@@ -2,6 +2,7 @@ package schedule
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -173,5 +174,43 @@ func TestSystemdDoesNotReplaceBoundProfile(t *testing.T) {
 	}
 	if _, err := os.Stat(service); !os.IsNotExist(err) {
 		t.Fatal("a missing unverified worker binding was recreated")
+	}
+}
+
+func TestStopUsingMissingFragmentWithLinkedStateParent(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("Linux scheduler")
+	}
+	home := t.TempDir()
+	real := filepath.Join(home, "real-state")
+	if err := os.Mkdir(real, 0700); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(home, "state")
+	if err := os.Symlink(real, link); err != nil {
+		t.Fatal(err)
+	}
+	own := filepath.Join(real, "beam", "schedule", "beam-schedule.timer")
+	s := Systemd{Dir: filepath.Join(link, "beam", "schedule")}
+	for _, tc := range []struct {
+		name, fragment string
+		foreign        bool
+	}{
+		{"same missing location", own, false},
+		{"other missing location", filepath.Join(home, "other", "beam", "schedule", "beam-schedule.timer"), true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			calls := 0
+			err := s.StopUsing(t.Context(), func(_ context.Context, args ...string) ([]byte, error) {
+				calls++
+				if len(args) < 2 || args[1] != "show" {
+					t.Fatal("tried to stop an unverified loaded timer")
+				}
+				return []byte(tc.fragment + "\n"), nil
+			})
+			if err == nil || errors.Is(err, ErrForeignTimer) != tc.foreign || calls != 1 {
+				t.Fatalf("wrong ownership classification: %v, calls=%d", err, calls)
+			}
+		})
 	}
 }

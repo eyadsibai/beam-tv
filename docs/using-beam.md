@@ -162,9 +162,9 @@ The timer keeps running after you close the terminal. On Linux it's a systemd us
 A computer running a systemd user manager can run an action at the same local time each day, on weekdays or on weekends. For example, turn the living-room TV off at 23:00 every weekday:
 
 ```sh
-beam schedule add weekdays 23:00 --zone Europe/London -t =living off
-beam schedule add daily 08:00 --zone Europe/London -s =kitchen vol 20
-beam schedule add weekends 20:00 --zone Europe/London -t =living scene movie
+beam schedule add weekdays 23:00 --zone Europe/London -t '=living' off
+beam schedule add daily 08:00 --zone Europe/London -s '=kitchen' vol 20
+beam schedule add weekends 20:00 --zone Europe/London -t '=living' scene movie
 beam schedule list
 beam schedule list --json
 beam schedule disable ID
@@ -173,7 +173,7 @@ beam schedule remove ID
 
 `daily`, `weekdays` and `weekends` use a 24-hour clock. `--zone` pins a named time zone, or Beam uses the computer's named zone when it can identify it. If it cannot, supply `--zone`, such as `UTC` or `Europe/London`. Changing the computer's time zone later does not move existing schedules. A skipped local time at the spring daylight-saving change is skipped. A repeated local time in autumn runs once at its first occurrence.
 
-Use exact saved device names. `-t =living vol 20` sets the TV's own volume. Use `-s =kitchen` for the named speaker, including one linked to a TV. The default TV, prefixes and temporary address overrides are never used. Devices need a saved address, and HDMI-CEC needs an explicit adapter. A scheduled scene uses the explicit target on each line or the target given when adding the schedule. A scene without a root target needs explicit targets in all its actions. Beam pins each receiver's name, kind and identity, and the contents of all scenes it runs, including nested scenes. A TV with the same known MAC can move to a new address. If either MAC is unknown, the address must agree. HDMI-CEC must keep its adapter and logical target. The worker checks these identities and scene contents each minute and again before an occurrence. If the receiver or scene changes or disappears, the schedule needs review. An unsupported saved record is also marked needs review; other schedules keep running. Remove it by ID and add it again after checking the receiver or scene.
+Use exact saved device names. `-t '=living' vol 20` sets the TV's own volume. Use `-s '=kitchen'` for the named speaker, including one linked to a TV. The default TV, prefixes and temporary address overrides are never used. Devices need a saved address, and HDMI-CEC needs an explicit adapter. A scheduled scene uses the explicit target on each line or the target given when adding the schedule. A scene without a root target needs explicit targets in all its actions. Beam pins each receiver's name, kind and identity, and the contents of all scenes it runs, including nested scenes. A TV with the same known MAC can move to a new address. If either MAC is unknown, the address must agree. HDMI-CEC must keep its adapter and logical target. The worker checks these identities and scene contents each minute and again before an occurrence. If the receiver or scene changes or disappears, the schedule needs review. An unsupported saved record is also marked needs review; other schedules keep running. Remove it by ID and add it again after checking the receiver or scene.
 
 The permitted unattended actions are `on`, `off`, `mute`, `unmute`, absolute `vol N` (0–100), TV media `play`, `pause`, `stop`, `wait-tv [seconds]` (up to 60 seconds), and `app NAME` for apps in Beam's catalog on LG, Samsung or Android TV. Actions must be supported by the selected device. For speakers use volume or mute. Scenes may contain these commands and nested named scenes. Arbitrary text, links, casting, app parameters and shell commands cannot be scheduled. Pair the TV before scheduling it.
 
