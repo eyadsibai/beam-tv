@@ -522,6 +522,8 @@ func TestVolumePolicyLGLaterKilledUnmuteDoesNotCancelMute(t *testing.T) {
 }
 
 func TestVolumePolicyLGPipeKeepsLastGoodSettings(t *testing.T) {
+	const invalid = "[volume_limits\nsecret = 'fixture-private-value'"
+	const warning = "lgtv pipe: config.toml could not be read; using last valid volume settings\n"
 	for _, limited := range []bool{false, true} {
 		t.Run(fmt.Sprint("limited=", limited), func(t *testing.T) {
 			h := newTV(t)
@@ -530,25 +532,31 @@ func TestVolumePolicyLGPipeKeepsLastGoodSettings(t *testing.T) {
 				h.sim.Set(to{"volume": 25})
 			}
 			p := h.pipe("tv").opened()
-			h.ConfigTOML("[volume_limits")
+			h.ConfigTOML(invalid)
 			p.send("key VOLUMEUP", "key LEFT")
 			h.Until("pipe continues after invalid settings", func() bool { return slices.Contains(h.state().Keys, "LEFT") || p.Ended() })
 			if p.Ended() {
 				t.Fatalf("pipe disconnected: %s", p.Err())
 			}
+			wantErr := warning
 			if limited {
 				h.wantVolume(25, false)
+				wantErr += "lgtv pipe: key: volume limit is 25 right now\n"
 				if !strings.Contains(p.Err(), "volume limit is 25 right now") {
 					t.Errorf("missing prior cap refusal: %s", p.Err())
 				}
 			} else {
 				h.wantVolume(13, false)
-				if p.Err() != "" {
-					t.Errorf("old no-rules key complained: %s", p.Err())
-				}
 				if !slices.Contains(h.state().Keys, "VOLUMEUP") {
 					t.Fatal("no-rules volume key did not reach TV")
 				}
+			}
+			p.send("key VOLUMEDOWN", "key UP")
+			h.Until("another key during the same invalid edit", func() bool { return slices.Contains(h.state().Keys, "UP") || p.Ended() })
+			if limited {
+				h.wantVolume(24, false)
+			} else {
+				h.wantVolume(12, false)
 			}
 			h.ConfigTOML("default='living'\n" + tvSettings("living", "lg", h.host) + strings.ReplaceAll(tvCaps, "max=25", "max=10"))
 			p.send("key VOLUMEUP", "key RIGHT")
@@ -556,9 +564,14 @@ func TestVolumePolicyLGPipeKeepsLastGoodSettings(t *testing.T) {
 			if p.Ended() || !strings.Contains(p.Err(), "volume limit is 10 right now") {
 				t.Fatalf("new cap not applied: %s", p.Err())
 			}
+			wantErr += "lgtv pipe: key: volume limit is 10 right now\n"
+			h.ConfigTOML(invalid)
+			p.send("key VOLUMEUP", "key HOME")
+			h.Until("pipe keeps the new rule during a second invalid edit", func() bool { return slices.Contains(h.state().Keys, "HOME") || p.Ended() })
+			wantErr += warning + "lgtv pipe: key: volume limit is 10 right now\n"
 			p.CloseInput()
-			if result := p.Wait(); result.Code != 0 {
-				t.Errorf("pipe exit: %+v", result)
+			if result := p.Wait(); result.Code != 0 || result.Err != wantErr {
+				t.Errorf("pipe exit=%d stderr=%q, want exit=0 stderr=%q", result.Code, result.Err, wantErr)
 			}
 		})
 	}

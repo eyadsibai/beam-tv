@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"io"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -40,8 +41,21 @@ type AudioTarget struct {
 // a live connection. Always try the current file, so a completed edit is
 // effective without reconnecting. A failed read cannot erase an active cap.
 type AudioPolicySettings struct {
-	mu   sync.Mutex
-	last *config.Dict
+	mu            sync.Mutex
+	last          *config.Dict
+	warning       io.Writer
+	warningPrefix string
+	warned        bool
+}
+
+// WarnOnInvalidConfig reports a failed refresh on the pipe's stderr, keeping
+// the protocol and last valid policy intact. Never print the parse error:
+// it may contain user settings. A valid read ends the warning episode.
+func (settings *AudioPolicySettings) WarnOnInvalidConfig(w io.Writer, prefix string) {
+	settings.mu.Lock()
+	defer settings.mu.Unlock()
+	settings.warning = w
+	settings.warningPrefix = prefix
 }
 
 // Prime takes the initial snapshot while the connection is established.
@@ -55,15 +69,27 @@ func (settings *AudioPolicySettings) snapshot() (*config.Dict, error) {
 		return config.Settings()
 	}
 	settings.mu.Lock()
-	defer settings.mu.Unlock()
 	current, err := config.Settings()
 	if err == nil {
 		settings.last = current
+		settings.warned = false
+		settings.mu.Unlock()
 		return current, nil
 	}
 	if settings.last != nil {
-		return settings.last, nil
+		last := settings.last
+		w, prefix := settings.warning, settings.warningPrefix
+		warn := w != nil && !settings.warned
+		if warn {
+			settings.warned = true
+		}
+		settings.mu.Unlock()
+		if warn {
+			fmt.Fprintf(w, "%s: config.toml could not be read; using last valid volume settings\n", prefix)
+		}
+		return last, nil
 	}
+	settings.mu.Unlock()
 	return nil, Wrap(ErrCantDo, "volume settings unavailable; fix config.toml", errors.Join(ErrVolumePolicy, err))
 }
 

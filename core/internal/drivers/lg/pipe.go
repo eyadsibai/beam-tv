@@ -363,6 +363,7 @@ var pipeGridGatherWait = 350 * time.Millisecond
 // returns nil when in ends, ctx.Err() when ctx is done, and the error to say when the TV
 // goes away (errTVGone) or a request fails.
 func runPipe(ctx context.Context, tv *TV, in io.Reader, out io.Writer, wakeOnOpen bool) error {
+	tv.audioSettings.WarnOnInvalidConfig(tv.stderr(), "lgtv pipe")
 	sock, err := tv.buttonsCtx(ctx)
 	if err != nil {
 		return err

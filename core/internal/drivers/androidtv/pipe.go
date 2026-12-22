@@ -150,6 +150,7 @@ func (p *pipe) say(format string, a ...any) {
 
 // Pipe runs the pipe (device.Piper).
 func (s *session) Pipe(ctx context.Context, in io.Reader, out io.Writer) (err error) {
+	s.audioSettings.WarnOnInvalidConfig(s.d.stderr, "androidtv pipe")
 	start := time.Now()
 	beamlog.LogSafe("beam-core", "INFO", "androidtv pipe: opened for the TV", "")
 	defer func() {
