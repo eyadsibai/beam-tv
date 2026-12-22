@@ -154,6 +154,15 @@ func TestSystemdDoesNotReplaceBoundProfile(t *testing.T) {
 	if err := add(); err == nil || !strings.Contains(err.Error(), "another") {
 		t.Fatalf("another settings profile should be refused: %v", err)
 	}
+	// The state folder is part of the worker binding too, even when the
+	// selected schedule directory is the same.
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, "first"))
+	t.Setenv("XDG_STATE_HOME", filepath.Join(home, "other-state"))
+	if err := add(); err == nil || !strings.Contains(err.Error(), "another") {
+		t.Fatalf("another state profile should be refused: %v", err)
+	}
+	t.Setenv("XDG_STATE_HOME", filepath.Join(home, "state"))
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, "second"))
 	after, err := os.ReadFile(service)
 	if err != nil || string(after) != string(before) {
 		t.Fatal("existing worker profile was overwritten")
@@ -165,6 +174,22 @@ func TestSystemdDoesNotReplaceBoundProfile(t *testing.T) {
 	rows, err := store.List(t.Context())
 	if err != nil || len(rows) != 2 || !rows[0].Enabled || !rows[1].Enabled {
 		t.Fatal("incompatible profile changed saved schedules")
+	}
+	// If the former unit's binding is ambiguous, it must not authorize a
+	// different profile by selecting just its final assignment.
+	second, err := quoteSystemd("XDG_CONFIG_HOME=" + filepath.Join(home, "second"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ambiguous := string(before) + "Environment=" + second + "\n"
+	if err := os.WriteFile(service, []byte(ambiguous), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := add(); err == nil {
+		t.Fatal("ambiguous worker binding allowed another profile")
+	}
+	if after, err := os.ReadFile(service); err != nil || string(after) != ambiguous {
+		t.Fatal("ambiguous worker binding was overwritten")
 	}
 	if err := os.Remove(service); err != nil {
 		t.Fatal(err)
@@ -212,5 +237,101 @@ func TestStopUsingMissingFragmentWithLinkedStateParent(t *testing.T) {
 				t.Fatalf("wrong ownership classification: %v, calls=%d", err, calls)
 			}
 		})
+	}
+}
+
+// The settings and learned-state folders identify the store. Launcher and PATH
+// are refreshed when another schedule is added, and an inactive store can be reused.
+func TestSystemdRefreshesWorkerOrRebindsInactiveStore(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("Linux scheduler")
+	}
+	for _, name := range []string{"path changed", "launcher moved", "disabled records", "all records removed"} {
+		t.Run(name, func(t *testing.T) {
+			home := t.TempDir()
+			t.Setenv("HOME", home)
+			t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, "first % profile"))
+			t.Setenv("XDG_STATE_HOME", filepath.Join(home, "state"))
+			t.Setenv("XDG_RUNTIME_DIR", filepath.Join(home, "run"))
+			t.Setenv("PATH", home)
+			const manager = `#!/bin/sh
+if [ "$2" = show ]; then
+	printf '%s\n' "$XDG_STATE_HOME/beam/schedule/beam-schedule.timer"
+elif [ "$2" = daemon-reload ]; then
+	while IFS= read -r line; do printf '%s\n' "$line"; done < "$XDG_STATE_HOME/beam/schedule/beam-schedule.service" > "$HOME/reloaded"
+fi
+`
+			if err := os.WriteFile(filepath.Join(home, "systemctl"), []byte(manager), 0700); err != nil {
+				t.Fatal(err)
+			}
+			launcher := filepath.Join(home, "beam")
+			if err := os.WriteFile(launcher, nil, 0700); err != nil {
+				t.Fatal(err)
+			}
+			timer := Systemd{Dir: filepath.Join(home, "state", "beam", "schedule"), Launcher: launcher}
+			store := Store{Dir: timer.Dir}
+			rule, _ := ParseRule("daily", "23:00", "UTC")
+			add := func() Record {
+				t.Helper()
+				record, err := store.Add(t.Context(), rule, examplePlan(), time.Now(), func() error { return timer.Install(t.Context()) })
+				if err != nil {
+					t.Fatalf("couldn't add schedule: %v", err)
+				}
+				return record
+			}
+			first := add()
+			switch name {
+			case "path changed":
+				t.Setenv("PATH", filepath.Join(home, "venv")+string(os.PathListSeparator)+home)
+			case "launcher moved":
+				timer.Launcher = filepath.Join(home, "moved beam")
+				if err := os.Rename(launcher, timer.Launcher); err != nil {
+					t.Fatal(err)
+				}
+			case "disabled records", "all records removed":
+				if err := store.Change(t.Context(), first.ID, name == "all records removed", func() error { return timer.Stop(t.Context()) }); err != nil {
+					t.Fatal(err)
+				}
+				t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, "second"))
+			}
+			second := add()
+			path := filepath.Join(timer.Dir, "beam-schedule.service")
+			got, err := os.ReadFile(path)
+			want, unitErr := timer.serviceUnit()
+			if err != nil || unitErr != nil || string(got) != want {
+				t.Fatalf("worker service did not refresh: %v %v", err, unitErr)
+			}
+			if loaded, err := os.ReadFile(filepath.Join(home, "reloaded")); err != nil || string(loaded) != want {
+				t.Fatal("systemd did not reload the refreshed worker")
+			}
+			rows, err := store.List(t.Context())
+			if err != nil || len(rows) == 0 || rows[len(rows)-1].ID != second.ID || !rows[len(rows)-1].Enabled {
+				t.Fatalf("new schedule was not armed: %+v %v", rows, err)
+			}
+			if name == "all records removed" {
+				if len(rows) != 1 {
+					t.Fatal("removed records were restored")
+				}
+			} else if len(rows) != 2 || rows[0].ID != first.ID || rows[0].Enabled != (name != "disabled records") {
+				t.Fatal("refresh changed the existing schedule's state")
+			}
+		})
+	}
+}
+
+// Only a single generated quoted assignment establishes each binding. An
+// alternate shell-like quoting form must not hide another systemd assignment.
+func TestWorkerFoldersRefusesAmbiguousEnvironment(t *testing.T) {
+	base := "Environment=\"XDG_CONFIG_HOME=/settings\"\nEnvironment=\"XDG_STATE_HOME=/state\"\n"
+	for _, extra := range []string{
+		"Environment=`PATH=/bin XDG_CONFIG_HOME=/other`\n",
+		"Environment=XDG_CONFIG_HOME=/other\n",
+		"EnvironmentFile=/other\n",
+		"UnsetEnvironment=XDG_CONFIG_HOME\n",
+		"Environment=\"XDG_CONFIG_HOME=/other\"\n",
+	} {
+		if _, ok := workerFolders(base + extra); ok {
+			t.Fatalf("accepted an unverified environment directive: %q", extra)
+		}
 	}
 }

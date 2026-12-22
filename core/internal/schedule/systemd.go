@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	goruntime "runtime"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -86,6 +87,51 @@ func (s Systemd) serviceUnit() (string, error) {
 	return b.String(), nil
 }
 
+// workerFolders extracts the settings and learned-state binding from a
+// generated service. PATH, the launcher and other invocation details may
+// change. Refuse ambiguous or externally supplied environment bindings.
+func workerFolders(service string) (folders [2]string, ok bool) {
+	for _, line := range strings.Split(service, "\n") {
+		directive, value, found := strings.Cut(strings.TrimSpace(line), "=")
+		if !found {
+			continue
+		}
+		switch strings.TrimSpace(directive) {
+		case "EnvironmentFile", "PassEnvironment", "UnsetEnvironment":
+			return folders, false
+		case "Environment":
+			value = strings.TrimSpace(value)
+			if !strings.HasPrefix(value, `"`) {
+				return folders, false
+			}
+			assignment, err := strconv.Unquote(value)
+			if err != nil {
+				return folders, false
+			}
+			key, folder, found := strings.Cut(assignment, "=")
+			if !found {
+				return folders, false
+			}
+			var idx int
+			switch key {
+			case "XDG_CONFIG_HOME":
+				idx = 0
+			case "XDG_STATE_HOME":
+				idx = 1
+			default:
+				continue
+			}
+			if folder == "" || folders[idx] != "" {
+				return folders, false
+			}
+			// Compare the generated spelling, including systemd's escaped
+			// percent specifiers, instead of interpreting alternate encodings.
+			folders[idx] = value
+		}
+	}
+	return folders, folders[0] != "" && folders[1] != ""
+}
+
 func safeUnit(path string) error {
 	info, err := os.Lstat(path)
 	if errors.Is(err, os.ErrNotExist) {
@@ -129,30 +175,31 @@ func (s Systemd) Install(ctx context.Context) error {
 			return err
 		}
 	}
-	// All records in this store run through one pinned service. Refuse a
-	// different binding before changing either unit, and keep the existing
-	// service intact even if saving a subsequent schedule fails.
+	// Store.Add holds the store lock during Install. Existing enabled rows
+	// must keep their settings and state folders, even when the executable
+	// has moved or PATH has changed. An inactive store can be rebound.
+	rows, err := (Store{Dir: s.Dir}).read()
+	if err != nil {
+		return err
+	}
 	previous, err := os.ReadFile(servicePath)
-	switch {
-	case err == nil:
-		if string(previous) != service {
-			return errors.New("this schedule store is bound to another worker environment; use its original settings profile, launcher and PATH, or stop its timer before switching to a separate XDG_STATE_HOME")
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if active(rows) && string(previous) != service {
+		old, oldOK := workerFolders(string(previous))
+		next, nextOK := workerFolders(service)
+		if !oldOK || !nextOK {
+			return errors.New("the schedule store has active schedules but no verified worker binding; review and disable them before installing a new worker")
 		}
-	case errors.Is(err, os.ErrNotExist):
-		// A missing unit is not proof that already armed schedules belong
-		// to this profile. Store.Add holds the store lock during Install.
-		rows, err := (Store{Dir: s.Dir}).read()
-		if err != nil {
-			return err
+		if old != next {
+			return errors.New("this schedule store is bound to another settings or state folder; use its original profile or disable all its schedules before changing it")
 		}
-		if active(rows) {
-			return errors.New("the schedule store has active schedules but no worker binding; review and disable them before installing a new worker")
-		}
+	}
+	if string(previous) != service {
 		if err := config.WritePrivate(servicePath, []byte(service)); err != nil {
 			return err
 		}
-	default:
-		return err
 	}
 	if err := config.WritePrivate(timerPath, []byte(timerUnit)); err != nil {
 		return err
