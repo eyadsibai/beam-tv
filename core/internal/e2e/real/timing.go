@@ -24,6 +24,10 @@ const (
 	timingGap = 250 * time.Millisecond
 )
 
+// timingSettles is how long it plays before the sampling: past the caster's doubt of the TV after
+// its load and the seek.
+var timingSettles = 7 * time.Second
+
 // timing watches a cast's position: beam cast status beside the TV's own word (#666).
 type timing struct {
 	r      *runner
@@ -124,7 +128,7 @@ func castTiming(actions func(context.Context, *timing) error) func(context.Conte
 			return err
 		}
 		m := &timing{r: r, began: time.Now()}
-		if err = m.then(ctx, 7*time.Second, "seek", "30"); err != nil {
+		if err = m.then(ctx, timingSettles, "seek", "30"); err != nil {
 			return err
 		}
 		err = m.sample(ctx, player, actions)

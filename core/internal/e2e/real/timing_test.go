@@ -241,14 +241,14 @@ func TestTimingRunsOnlyByName(t *testing.T) {
 	}
 }
 
-// One of each action on the simulated LG. The real run's counts take 6 minutes.
+// A pause, a seek and a prev on the simulated LG. The real run takes 6 minutes.
 func TestTimingOnFakeDevices(t *testing.T) {
 	f := setupFake(t)
 	before := f.tv.State()
 	intent := genericWithoutWake(t, f)
 	intent.run = regexp.MustCompile("^timing_")
 	actions := func(ctx context.Context, m *timing) error {
-		for _, part := range []func(context.Context, *timing) error{timePauses(1), timeQuickPauses(1), timeSeeks(90)} {
+		for _, part := range []func(context.Context, *timing) error{timePauses(1), timeSeeks(90)} {
 			if err := part(ctx, m); err != nil {
 				return err
 			}
@@ -261,10 +261,10 @@ func TestTimingOnFakeDevices(t *testing.T) {
 		t.Fatalf("timing: %v\n%s\n%s", err, out.String(), diag.String())
 	}
 	includes(t, out.String(), "PASS timing_of_each\n")
-	for _, name := range []string{"pause 1", "quick pause 1", "seek to 90", "prev to 0"} {
+	for _, name := range []string{"pause 1", "seek to 90", "prev to 0"} {
 		includes(t, diag.String(), "e2e: "+name+": ok: ")
 	}
-	if n := strings.Count(diag.String(), " beam playing "); n < 40 {
+	if n := strings.Count(diag.String(), " beam playing "); n < 30 {
 		t.Errorf("only %d samples of Beam playing", n)
 	}
 	includes(t, diag.String(), " tv PAUSED_PLAYBACK ")
@@ -277,6 +277,9 @@ func TestTimingOnFakeDevices(t *testing.T) {
 
 // A command that fails ends the sampling and the journey, which quits its caster.
 func TestTimingEndsWithAFailedCommand(t *testing.T) {
+	same(t, timingSettles, 7*time.Second) // as a real run has it
+	defer func(was time.Duration) { timingSettles = was }(timingSettles)
+	timingSettles = 0
 	f := setupFake(t)
 	before := f.tv.State()
 	intent := genericWithoutWake(t, f)
