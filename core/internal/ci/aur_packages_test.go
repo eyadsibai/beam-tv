@@ -234,21 +234,23 @@ func TestAURWidgetMessageOnlyNamesShippedPlugin(t *testing.T) {
 		{`{"id":"eyad.rimokon"}`, "omarchy plugin enable eyad.rimokon", "omarchy plugin enable eyad.beam"},
 		{"", "rimokon setup", "omarchy plugin enable"},
 	} {
-		t.Run(tc.manifest, func(t *testing.T) {
-			dir, tools := t.TempDir(), packagingTools(t, "bash", "grep", "cat")
-			manifest := filepath.Join(dir, "manifest.json")
-			if tc.manifest != "" {
-				testFile(t, manifest, tc.manifest, 0600)
-			}
-			r := runPackaging(t, dir, tools, nil, false, "-e", "-c", `source "$1"; package_widget_message "$2" upgrade`, "_", aurFile(t, "rimokon.install"), manifest)
-			if r.code != 0 || !strings.Contains(r.out, tc.want) || strings.Contains(r.out, tc.absent) {
-				t.Fatalf("widget message = %+v, want %q, absent %q", r, tc.want, tc.absent)
-			}
-			removal := strings.Contains(r.out, "remove or disable eyad.beam")
-			if removal != strings.Contains(tc.manifest, "eyad.rimokon") {
-				t.Errorf("old widget removal must only follow a renamed widget: %q", r.out)
-			}
-		})
+		for _, mode := range []string{"install", "upgrade"} {
+			t.Run(mode+"/"+tc.manifest, func(t *testing.T) {
+				dir, tools := t.TempDir(), packagingTools(t, "bash", "grep", "cat")
+				manifest := filepath.Join(dir, "manifest.json")
+				if tc.manifest != "" {
+					testFile(t, manifest, tc.manifest, 0600)
+				}
+				r := runPackaging(t, dir, tools, nil, false, "-e", "-c", `source "$1"; package_widget_message "$2" "$3"`, "_", aurFile(t, "rimokon.install"), manifest, mode)
+				if r.code != 0 || !strings.Contains(r.out, tc.want) || strings.Contains(r.out, tc.absent) {
+					t.Fatalf("widget message = %+v, want %q, absent %q", r, tc.want, tc.absent)
+				}
+				removal := strings.Contains(r.out, "remove or disable eyad.beam")
+				if removal != strings.Contains(tc.manifest, "eyad.rimokon") {
+					t.Errorf("old widget removal must only follow a renamed widget: %q", r.out)
+				}
+			})
+		}
 	}
 }
 

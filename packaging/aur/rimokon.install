@@ -13,8 +13,8 @@ package_widget_message() {
   printf '==> Omarchy bar remote:      To install the packaged widget yourself, create ~/.config/omarchy/plugins/%s,\n' "$id"
   printf '%s\n' '                             copy /usr/share/rimokon/omarchy-plugin/. into it, and run'
   printf '                             omarchy plugin enable %s.\n' "$id"
-  if [[ $id == eyad.rimokon && $mode == upgrade ]]; then
-    printf '%s\n' '==> Omarchy plugin upgrade: Once the replacement widget is enabled, remove or disable eyad.beam to avoid two bar widgets.'
+  if [[ $id == eyad.rimokon ]]; then
+    printf '==> Omarchy plugin %s: If you have the old eyad.beam widget, remove or disable eyad.beam once the replacement is enabled.\n' "$mode"
   fi
 }
 
