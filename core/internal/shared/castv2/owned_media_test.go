@@ -19,10 +19,10 @@ func TestOwnedMediaPinnedWireAfterObservation(t *testing.T) {
 				ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 				defer cancel()
 				receive := func(session, transport string) {
-					c.handle(Message{Source: Platform, Namespace: NSReceiver, Payload: fmt.Sprintf(`{"type":"RECEIVER_STATUS","status":{"applications":[{"appId":%q,"sessionId":%q,"transportId":%q}]}}`, MediaReceiver, session, transport)})
+					c.handle(Message{Source: Platform, Dest: Sender, Namespace: NSReceiver, Payload: fmt.Sprintf(`{"type":"RECEIVER_STATUS","status":{"applications":[{"appId":%q,"sessionId":%q,"transportId":%q}]}}`, MediaReceiver, session, transport)})
 				}
 				media := func(request, id int, content string) {
-					c.handle(Message{Source: "app", Namespace: NSMedia, Payload: fmt.Sprintf(`{"type":"MEDIA_STATUS","requestId":%d,"status":[{"mediaSessionId":%d,"media":{"contentId":%q},"playerState":"PLAYING"}]}`, request, id, content)})
+					c.handle(Message{Source: "app", Dest: Sender, Namespace: NSMedia, Payload: fmt.Sprintf(`{"type":"MEDIA_STATUS","requestId":%d,"status":[{"mediaSessionId":%d,"media":{"contentId":%q},"playerState":"PLAYING"}]}`, request, id, content)})
 				}
 				const content = "http://127.0.0.1/pattern"
 				receive("old-session", "app")
@@ -43,7 +43,7 @@ func TestOwnedMediaPinnedWireAfterObservation(t *testing.T) {
 				}
 				// Another transport must not be able to satisfy this request even
 				// if a stale or unrelated response carries the same request ID.
-				c.handle(Message{Source: "different-transport", Namespace: NSMedia, Payload: fmt.Sprintf(`{"type":"MEDIA_STATUS","requestId":%d,"status":[{"mediaSessionId":99,"media":{"contentId":"foreign"}}]}`, requestID(parsePayload(m.Payload)))})
+				c.handle(Message{Source: "different-transport", Dest: Sender, Namespace: NSMedia, Payload: fmt.Sprintf(`{"type":"MEDIA_STATUS","requestId":%d,"status":[{"mediaSessionId":99,"media":{"contentId":"foreign"}}]}`, requestID(parsePayload(m.Payload)))})
 				media(requestID(parsePayload(m.Payload)), 7, content)
 				owner := <-loaded
 				if err := <-loadErr; err != nil {
@@ -57,7 +57,7 @@ func TestOwnedMediaPinnedWireAfterObservation(t *testing.T) {
 				}
 				// Another transport must not be able to satisfy this request even
 				// if a stale or unrelated response carries the same request ID.
-				c.handle(Message{Source: "different-transport", Namespace: NSMedia, Payload: fmt.Sprintf(`{"type":"MEDIA_STATUS","requestId":%d,"status":[{"mediaSessionId":99,"media":{"contentId":"foreign"}}]}`, requestID(parsePayload(m.Payload)))})
+				c.handle(Message{Source: "different-transport", Dest: Sender, Namespace: NSMedia, Payload: fmt.Sprintf(`{"type":"MEDIA_STATUS","requestId":%d,"status":[{"mediaSessionId":99,"media":{"contentId":"foreign"}}]}`, requestID(parsePayload(m.Payload)))})
 				media(requestID(parsePayload(m.Payload)), 7, content)
 				if err := <-checked; err != nil {
 					t.Fatal(err)
@@ -82,7 +82,7 @@ func TestOwnedMediaPinnedWireAfterObservation(t *testing.T) {
 				if kind != command || m.Dest != "app" || request["sessionId"] != "old-session" || session.Value != 7 {
 					t.Errorf("retargeted command after confirmation: kind=%s, session=%v, mediaID=%v", kind, request["sessionId"], session.Value)
 				}
-				c.handle(Message{Source: "app", Namespace: NSMedia, Payload: fmt.Sprintf(`{"type":"INVALID_REQUEST","requestId":%d,"reason":"INVALID_MEDIA_SESSION_ID"}`, requestID(request))})
+				c.handle(Message{Source: "app", Dest: Sender, Namespace: NSMedia, Payload: fmt.Sprintf(`{"type":"INVALID_REQUEST","requestId":%d,"reason":"INVALID_MEDIA_SESSION_ID"}`, requestID(request))})
 				if err := <-sent; !errors.As(err, new(RefusedError)) {
 					t.Fatalf("expected refusal of old session, got %v", err)
 				}
@@ -107,5 +107,51 @@ func TestOwnedMediaIdentityRequiresCompleteReply(t *testing.T) {
 	id, content, ok := mediaIdentity(parsePayload(`{"type":"MEDIA_STATUS","status":[{"mediaSessionId":7,"extendedStatus":{"media":{"contentId":"pattern"}}}]}`))
 	if !ok || id != 7 || content != "pattern" {
 		t.Fatal("extended media identity not recognized")
+	}
+}
+
+// A status carrying an unrelated request ID or recipient is not a response
+// to the ownership query, even if its payload describes the same video.
+func TestOwnedMediaRejectsMisassociatedStatus(t *testing.T) {
+	for _, command := range []string{"PAUSE", "STOP"} {
+		for _, mode := range []string{"fractional request ID", "other destination"} {
+			t.Run(command+"/"+mode, func(t *testing.T) {
+				t.Parallel()
+				c, theirs := piped(t)
+				c.handle(Message{Source: Platform, Dest: Sender, Namespace: NSReceiver, Payload: fmt.Sprintf(`{"type":"RECEIVER_STATUS","status":{"applications":[{"appId":%q,"sessionId":"old-session","transportId":"app"}]}}`, MediaReceiver)})
+				owner := &OwnedMedia{conn: c, app: MediaReceiver, transport: "app", appSession: "old-session", content: "pattern", mediaSession: 7}
+				ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+				defer cancel()
+				done := make(chan error, 1)
+				go func() { done <- owner.Control(ctx, command) }()
+				if _, kind := next(t, theirs); kind != "CONNECT" {
+					t.Fatalf("expected CONNECT, got %s", kind)
+				}
+				m, kind := next(t, theirs)
+				if kind != "GET_STATUS" {
+					t.Fatalf("expected GET_STATUS, got %s", kind)
+				}
+				id := requestID(parsePayload(m.Payload))
+				dest, wireID := Sender, fmt.Sprint(id)
+				if mode == "fractional request ID" {
+					wireID += ".5"
+				} else {
+					dest = "other-sender"
+				}
+				// Never answer the actual request. This status is stale or
+				// malformed even though it happens to name the owned media.
+				c.handle(Message{Source: "app", Dest: dest, Namespace: NSMedia, Payload: fmt.Sprintf(`{"type":"MEDIA_STATUS","requestId":%s,"status":[{"mediaSessionId":7,"media":{"contentId":"pattern"}}]}`, wireID)})
+				theirs.SetReadDeadline(time.Now().Add(2500 * time.Millisecond))
+				out, err := ReadFrame(theirs)
+				if err == nil {
+					p := parsePayload(out.Payload)
+					t.Errorf("sent %s on %s although no matching status reply arrived", Type(p), mode)
+					c.handle(Message{Source: "app", Dest: Sender, Namespace: NSMedia, Payload: fmt.Sprintf(`{"type":"MEDIA_STATUS","requestId":%d,"status":[]}`, requestID(p))})
+				}
+				if err := <-done; !errors.Is(err, ErrOwnedMediaUnconfirmed) {
+					t.Errorf("unconfirmed control returned %v", err)
+				}
+			})
+		}
 	}
 }

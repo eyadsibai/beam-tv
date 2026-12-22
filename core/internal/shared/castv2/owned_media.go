@@ -162,14 +162,22 @@ func (o *OwnedMedia) send(ctx context.Context, command string) (Payload, error) 
 }
 
 // request accepts an answer only from the bound app transport and media
-// namespace. This matters for an ownership proof even though ordinary Cast
-// operations have historically matched just the request ID.
+// namespace, addressed to this sender with the exact integer request ID. An
+// ownership proof cannot use the ordinary request matcher's numeric coercion.
 func (o *OwnedMedia) request(ctx context.Context, p Payload) (Payload, error) {
 	c := o.conn
 	id := c.newID()
 	p["requestId"] = id
 	answer, err := c.Await(ctx, c.request, func(m Message, got Payload) bool {
-		return m.Source == o.transport && m.Namespace == NSMedia && requestID(got) == id
+		if m.Source != o.transport || m.Dest != Sender || m.Namespace != NSMedia {
+			return false
+		}
+		n, ok := got["requestId"].(json.Number)
+		if !ok {
+			return false
+		}
+		replied, err := n.Int64()
+		return err == nil && replied == int64(id)
 	}, func(ctx context.Context) error { return c.Send(ctx, o.transport, NSMedia, p) })
 	if err != nil {
 		return nil, err
