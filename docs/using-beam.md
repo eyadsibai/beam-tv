@@ -42,6 +42,14 @@ beam tv vol 20
 beam cast ~/Videos/some-movie.mkv
 ```
 
+### Check where a command would go
+
+Run `beam explain bedroom vol 20` before changing the volume. Beam uses the same TV names, unique prefixes, default TV, linked speaker and `-t` / `-s` options as the actual command. For example, `beam explain bedroom tv vol 20` shows the TV's own volume route. `beam explain --json -t bedroom vol 20` prints the same plan in JSON.
+
+The planner reads the settings and uses the current environment. It never discovers, contacts, pairs, wakes or changes a device, runs a child command, or writes settings, learned state or a log. It reports an address override by its variable name and omits actual addresses, command arguments, links and secrets. An ambiguous or missing configured selection is a refusal. Availability and arguments are checked during execution. When capability depends on runtime state, the plan is incomplete.
+
+The JSON has schema version `1`, a `command` and `verb`, `complete`, and a list of `targets`. Each target gives its role, configured name (if known), kind, selection reason, address source and capability. An address override that points elsewhere also reports the originally selected name. Incomplete and refused plans have a false `complete`. The `notes` explain unknowns, and `error` describes a refusal. Keep the plan and execution separate when using it in automation.
+
 ## Using Beam
 
 ### Several TVs and speakers

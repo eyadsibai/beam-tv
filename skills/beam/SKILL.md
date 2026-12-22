@@ -18,6 +18,7 @@ beam tvs --json        # [{"name", "kind", "host", "mac", "speaker" or "sonos", 
 beam speakers --json   # [{"name", "kind", "host"}]: the speakers; kind sonos, heos or musiccast
 beam scenes            # the user's scenes, one name per line
 beam status            # power, app on screen, volume (and the linked speaker's)
+beam explain --json bedroom vol 20 # offline route and capability plan, without acting
 ```
 
 After waking an LG TV, allow time for casting and audio readiness. Beam retries explicit audio error 19 for up to 15 seconds within the first minute after a wake request.

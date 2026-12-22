@@ -338,6 +338,13 @@ func ResolveSpeaker(want string, tv *Dict, s *Dict, onlyIfOne bool) (*Dict, erro
 	return nil, nil
 }
 
+// SpeakerIsAddress reports whether the speaker selector is an address according
+// to ResolveSpeaker's grammar, including normalized IPv6 and kind:address.
+func SpeakerIsAddress(want string) bool {
+	_, _, isAddr, err := speakerAddress(want)
+	return err == nil && isAddr
+}
+
 // speakerAddress is tvcommon.speaker_address: want as an address (-s 192.168.1.41,
 // -s den.local), kind "" then, or as kind:address (-s heos:192.168.1.41). isAddr is
 // false when it's neither (a name, then); err when a kind's address isn't a host.

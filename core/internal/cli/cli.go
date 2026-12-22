@@ -23,6 +23,7 @@ import (
 	_ "github.com/eyadsibai/beam-tv/core/internal/drivers/dlnatv"     // registers the dlna driver
 	_ "github.com/eyadsibai/beam-tv/core/internal/drivers/lg"         // registers the lg driver
 	_ "github.com/eyadsibai/beam-tv/core/internal/drivers/samsung"    // registers the samsung driver
+	"github.com/eyadsibai/beam-tv/core/internal/planning"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 	"github.com/eyadsibai/beam-tv/core/internal/sleeptimer"
@@ -31,7 +32,7 @@ import (
 
 // commandWords contains every public command, so a command is never taken for a TV name.
 var commandWords = []string{"", "-h", "--help", "help", "version", "--version", "settings", "setup", "discover", "tvs", "speakers", "scenes",
-	"use", "link", "forget", "status", "tv", "on", "off", "apps", "sonos", "vol", "volume", "mute", "unmute",
+	"use", "link", "forget", "status", "explain", "tv", "on", "off", "apps", "sonos", "vol", "volume", "mute", "unmute",
 	"pipe", "remote", "app", "close", "input", "key", "notify", "open", "type", "gridtype", "shot", "peek",
 	"play", "pause", "stop", "ff", "rew", "pair", "cast", "seek", "videos", "library", "gui", "screen", "headless", "devmode", "wait-tv", "firewall",
 	"mpris", "menu", "web", "doctor", "mcp", "youtube", "logs", "log", "adapters"}
@@ -423,6 +424,12 @@ func (b *beam) run(ctx context.Context, args []string) int {
 		fmt.Fprintf(b.stderr, "beam: %s needs a %s name\n", option, target)
 		return 2
 	}
+	if len(words) > 0 && words[0] == "explain" {
+		return b.explain(words[1:], "")
+	}
+	if len(words) > 1 && words[1] == "explain" && !isCommand(words[0]) && !safeScene(words[0]) {
+		return b.explain(words[2:], words[0])
+	}
 	if len(words) == 1 && (words[0] == "version" || words[0] == "--version") {
 		fmt.Fprintln(b.stdout, "Beam "+version.Current())
 		return 0
@@ -552,20 +559,11 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	if b.inScene {
 		b.wantTV = b.sceneTV
 	}
-	// With no -s and none in the environment, the bash beam's resolution sees the speaker
-	// the config (or the learned file) names, as it has sourced them by then
-	wantSp := b.wantSp
-	if wantSp == "" {
-		wantSp = s.Value("BEAM_SPEAKER")
-	}
-	if wantSp == "" {
-		wantSp = s.Value("BEAM_SONOS")
-	}
 	kind := ""
 	if tv != nil {
 		kind = tv.Value("kind")
 	}
-	spk, err := config.ResolveSpeaker(wantSp, tv, s, false)
+	spk, _, err := planning.SpeakerChoice(b.wantSp, tv, s)
 	if err != nil {
 		// A speaker that isn't there: the bash beam says so before any command (tvcommon
 		// env), whatever the command and the TV
@@ -629,7 +627,7 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	// The speaker's commands need no TV of Go's kind, nor any TV: beam sonos, and vol, mute
 	// and unmute with a speaker (one with an address: without, they're the TV's)
 	spkCfg, hasSpeaker := speakerOf(spk)
-	if o == opSonos || hasSpeaker && (o == opVol || o == opMute || o == opUnmute) {
+	if speakerOperation(o, hasSpeaker) {
 		b.exportSnapshot(snapshot.Environment, tv)
 		if o == opSonos {
 			return b.sonos(ctx, rest, spk)

@@ -14,6 +14,7 @@ import (
 	_ "github.com/eyadsibai/beam-tv/core/internal/drivers/heos"      // registers the heos speaker driver
 	_ "github.com/eyadsibai/beam-tv/core/internal/drivers/musiccast" // registers the musiccast speaker driver
 	_ "github.com/eyadsibai/beam-tv/core/internal/drivers/sonos"     // registers the sonos speaker driver
+	"github.com/eyadsibai/beam-tv/core/internal/planning"
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
@@ -201,15 +202,15 @@ func (b *beam) sonos(ctx context.Context, args []string, spk *config.Dict) int {
 		name, host, kind = spk.Value("name"), spk.Value("host"), or(spk.Value("kind"), "sonos")
 	}
 	if host == "" { // none linked or picked: the only one set up (its kind as written)
-		names, all := config.Speakers(b.settings)
-		switch len(names) {
-		case 0:
-			return b.die("no speaker set up (beam setup finds them)")
-		case 1:
-			host, kind = all[names[0]].Value("host"), all[names[0]].Value("kind")
-		default:
+		choice, _ := planning.SonosChoice(spk, b.settings)
+		if choice == nil {
+			names, _ := config.Speakers(b.settings)
+			if len(names) == 0 {
+				return b.die("no speaker set up (beam setup finds them)")
+			}
 			return b.die(fmt.Sprintf("which speaker? beam -s <name> ... (%s)", strings.Join(names, ", ")))
 		}
+		host, kind = choice.Value("host"), choice.Value("kind")
 	}
 	if kind != "sonos" {
 		return b.die(fmt.Sprintf("%s is a %s speaker, not a Sonos; beam vol and beam mute work on it", or(name, host), kind))
