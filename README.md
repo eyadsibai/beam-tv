@@ -48,13 +48,19 @@ Choose one method, then [pair your TV](#first-run). Already set up? [Start a fil
 
 ### On a Mac, with Homebrew
 
-On macOS 13 or later, install the menu-bar app and command-line tools together.
+On macOS 13 or later, choose one of these two Homebrew packages. The menu-bar app includes the commands.
 
 ```sh
 brew install --cask eyadsibai/tap/beam
 ```
 
-For the commands alone, run `brew install eyadsibai/tap/beam-tv`. Allow incoming connections when macOS asks so the TV can fetch your video.
+Or install only the commands.
+
+```sh
+brew install eyadsibai/tap/beam-tv
+```
+
+Allow incoming connections when macOS asks so the TV can fetch your video.
 
 ### On Arch / Omarchy, from the AUR
 
