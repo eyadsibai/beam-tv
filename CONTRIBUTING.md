@@ -71,7 +71,7 @@ Keep the upstream license, grammar and Go source unchanged.
 | `core/internal/mcp` | `beam mcp`, the MCP server for AI apps. `mcp.json` is what it says of its tools, and what it checks their arguments against. It runs `beam` for each, with `shared/command` |
 | `core/internal/web` | `beam web`, the remote for phones, and what the browser extension talks to. `web.html` and `send.html` are its pages, built into the program. `actions.go` is all that the page may have Beam do: each action checks its whole request and runs one `beam` or `cast` command |
 | `core/internal/dlna` | `dlna`, and the DLNA library the drivers call (volume, mute, state, seek), which returns errors instead of exiting |
-| `core/internal/py` | The bits of Python's behaviour the output depends on (`repr`, `str.lower`, `shlex.quote`, `json.dumps`, `urljoin`, how an `OSError` prints, ...), so Go prints the same bytes from frozen compatibility fixtures |
+| `core/internal/shared/text`, `value`, `weburl` | The fixed rules Beam's output follows, so it keeps the same bytes: `text` for whitespace, lower case, quoting, decoding, digits, stdin lines and how an OS error prints; `value` for JSON read and printed with its keys in order; `weburl` for splitting, joining and quoting links. They follow CPython's rules, held to a frozen transcript (`text/testdata`). `core/internal/py` only forwards to them until its last importers move (#613) |
 
 To add a TV or speaker driver, start from [core/DRIVERS.md](core/DRIVERS.md): the interfaces, the wording table, the contract tests and the rules that keep tests off real devices.
 

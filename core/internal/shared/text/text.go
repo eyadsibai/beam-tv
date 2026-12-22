@@ -1,8 +1,9 @@
-// Package py holds the few pieces of Python's behaviour that Beam's output depends on:
-// what counts as whitespace and as a line break, str.lower, repr, shlex.quote, json.dumps,
-// urllib.parse's splitting and joining, and how OSError prints. The Go tools must print
-// the same bytes the Python ones did, so these follow CPython, not Go's own conventions.
-package py
+// Package text holds Beam's rules for text: what counts as whitespace and as a line break,
+// lower case, quoting for messages and for a shell, decoding bytes that aren't UTF-8,
+// digits of any script, numbers as a command line takes them, a line from stdin, how an
+// OS error and a path are written. Scripts and the bar parse what Beam prints, so these
+// rules are fixed: they follow CPython's, as Beam's first versions did, not Go's own.
+package text
 
 import (
 	"fmt"
