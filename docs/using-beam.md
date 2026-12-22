@@ -71,13 +71,13 @@ beam forget bedroom        # remove a TV, its pairing key and its sleep timer
 
 A speaker on its own is a complete setup. Use `beam -s kitchen vol 20`, `beam -s kitchen mute` and `beam -s kitchen unmute` without a TV. In a speaker-only home, `beam status --json` reports `setup.configured: true`, all configured speakers in `speakers`, and the first configured speaker in `speaker` unless `-s` picks another. Ordinary `beam vol`, `beam mute` and `beam unmute` follow that same first speaker. An explicit `LGTV_HOST` still selects the TV. The `speaker.can_play_pause` flag reports whether native transport commands are available. The Mac app can select any configured speaker independently of the TV. With no saved TV and no reachable explicit TV host, the Omarchy panel offers audio controls and hides the TV remote.
 
-For scripts that have saved a full device name, use `-t =living_room` or `-s =kitchen` to require that exact name. If it is removed, Beam refuses the command instead of matching a different name by prefix.
+For scripts that have saved a full device name, use `-t =living_room` or `-s =kitchen` to require that exact name. To save the default TV, `beam use =living_room` also requires the full name. If it is removed, Beam refuses the command instead of matching a different name by prefix.
 
 `beam use`, `beam forget` and `-t` take a TV's name or a unique start of it. A name that isn't set up, or the start of several, is refused: Beam lists the TVs there are (or the ones that match), exits 2 and changes nothing. `beam use` and `beam forget` work even when the current TV in your config is gone, so they can put that right.
 
 Linking doesn't move the TV's sound: the speaker must already play it (an HDMI ARC soundbar or receiver, or a TV that streams to it); `beam link` only sends `beam vol` / `mute` / `unmute` there. When no speaker is linked or picked, `beam vol` / `mute` / `unmute` control the TV's own speakers. A Sonos, a Denon or Marantz (HEOS) or a Yamaha (MusicCast) needs nothing extra: Beam speaks to each itself. `beam speakers` lists them with their kind, and `beam sonos ...` provides native volume, relative volume, mute, playback, state, play, pause, stop and track commands. The last five act through the coordinator when the selected Sonos room is grouped. Other Sonos commands pass through to the optional `soco-cli` executable.
 
-On the Omarchy bar, the panel shows a switcher once there's more than one TV. Scenes can name TVs too: a line in a scene is any `beam` command, so `-t bedroom tv off` works there.
+On the Omarchy bar, the panel shows a switcher once there's more than one TV: it picks the TV the panel controls, and its **Make default** does what `beam use` does ([more](omarchy-and-mac.md#on-the-omarchy-bar)). Scenes can name TVs too: a line in a scene is any `beam` command, so `-t bedroom tv off` works there.
 
 After a Beam upgrade, `beam cast add` waits for the previous queued video to resume on its TV before adding the next one. If resuming fails, the add is refused. Use `beam cast status` to see what is playing. If an add goes unanswered, check the queue with `beam cast status` before retrying. An older service with a broadcast still playing keeps playing when you try to add. Use `beam cast stop` or explicitly start another video with `beam cast play` to replace it.
 
@@ -213,7 +213,7 @@ What to expect:
 
 ### The touchpad on an Android TV
 
-Android TV has no pointer, so in the Remote window (on Omarchy and the Mac) the touchpad moves the focus instead: swipe for arrow keys, click for OK, right-click for Back, and scroll a row at a time. The speed (`[` and `]`) sets how far a swipe goes for each arrow. It needs nothing extra.
+Android TV has no pointer, so in the Remote window (on Linux and the Mac) the touchpad moves the focus instead: swipe for arrow keys, click for OK, right-click for Back, and scroll a row at a time. The speed (`[` and `]`) sets how far a swipe goes for each arrow. It needs nothing extra.
 
 The Info key (ⓘ, and `beam tv key info`) is a long press of OK on an Android TV, as on Google's own remotes, which have no Info key: Google TV uses it for the details and actions of what's selected. `beam tv key KEYCODE_INFO` sends Android's own Info key, which few apps act on. Over HDMI-CEC the Remote window greys its Info key out, as no TV is documented to act on it.
 
@@ -286,9 +286,9 @@ beam cast --library jellyfin:5c0e…  # play one (the id from the first column)
 beam cast --folder --library jellyfin:5c0e…   # an episode, then the rest of its season
 ```
 
-`--json` gives each item's `id`, `src` (what `beam cast` and `cast play` take: `library:<name>:<id>`), `title`, `year`, `show`, `season`, `episode`, `duration`, `position` (where you stopped), `subtitles`, `thumb` (a thumbnail Beam saved in `~/.cache/beam/thumbs`), `added` (when it was added to the server, in Unix seconds) and `stream` (the server's direct-play address, without the token). A query that starts with `-` goes after `--`: `beam library search -- -30-`. With `--stdin`, the query is the first line of stdin instead, kept out of the process list (the Omarchy caster and the Mac app search that way).
+`--json` gives each item's `id`, `src` (what `beam cast` and `cast play` take: `library:<name>:<id>`), `title`, `year`, `show`, `season`, `episode`, `duration`, `position` (where you stopped), `subtitles`, `thumb` (a thumbnail Beam saved in `~/.cache/beam/thumbs`), `added` (when it was added to the server, in Unix seconds) and `stream` (the server's direct-play address, without the token). A query that starts with `-` goes after `--`: `beam library search -- -30-`. With `--stdin`, the query is the first line of stdin instead, kept out of the process list (the Linux caster and the Mac app search that way).
 
-When the TV can play the file as it is, it fetches it from the server itself, so seeking is as quick as with a file of your own; anything else, and anything from an `https://` server (TVs' players rarely speak HTTPS) or one added as `localhost`, streams through Beam and is converted as for a link. External subtitles come along. Playing an item again resumes where you stopped in Beam, or else where the server says you stopped (Beam doesn't report your position back to the server). In the Cast window on Omarchy and the Mac, the switch above the search box picks *This computer* or a library (`l` on Omarchy), and the search goes to the server. If the caster was running when you updated Beam to a version with libraries, run `beam cast quit` once, so the new one takes over.
+When the TV can play the file as it is, it fetches it from the server itself, so seeking is as quick as with a file of your own; anything else, and anything from an `https://` server (TVs' players rarely speak HTTPS) or one added as `localhost`, streams through Beam and is converted as for a link. External subtitles come along. Playing an item again resumes where you stopped in Beam, or else where the server says you stopped (Beam doesn't report your position back to the server). In the Cast window on Linux and the Mac, the switch above the search box picks *This computer* or a library (`l` on Linux), and the search goes to the server. If the caster was running when you updated Beam to a version with libraries, run `beam cast quit` once, so the new one takes over.
 
 ### From your phone
 
@@ -405,7 +405,7 @@ claude mcp add beam -- beam mcp
 | Phones | `beam web` serves a remote page to phones and tablets on your Wi-Fi ([more](#from-your-phone)) |
 | Browsers | The Send to TV extension and bookmarklet send the page you're on to the TV through `beam web` ([more](#from-the-browser)) |
 | AI agents | Ask Claude Code or another agent to do any of this; [the skill](#from-an-ai-agent) teaches it the commands, and `beam mcp` serves them to MCP apps such as Claude Desktop and Cursor |
-| Windows | The [Omarchy bar widget](omarchy-and-mac.md#on-the-omarchy-bar) with a floating remote and caster, in English and Arabic, and the [Mac menu-bar app](omarchy-and-mac.md#on-a-mac-the-menu-bar-app) |
+| Windows | The [remote and caster windows on Linux](omarchy-and-mac.md#the-remote-and-the-caster-on-linux) (`beam remote --window`, with Quickshell) and the [Omarchy bar widget](omarchy-and-mac.md#on-the-omarchy-bar) that opens them, in English and Arabic, and the [Mac menu-bar app](omarchy-and-mac.md#on-a-mac-the-menu-bar-app) |
 
 <details>
 <summary>Command reference (see <code>beam help all</code> for every command)</summary>
@@ -463,6 +463,10 @@ beam vol [N|up|down]        volume: the TV's own, or the speaker linked to it
 beam mute | unmute          mute or unmute the TV or linked speaker
 beam remote                 a remote in this terminal: arrows, OK, back, home, volume,
                             typing where the TV takes it, and on LG its pointer (q quits)
+beam remote --window [--toggle]
+                            the remote in a window of its own (Linux, with Quickshell);
+                            --toggle closes it when it's open, and --window --check says
+                            whether it can open here
 beam pipe                   one connection driven from stdin, for the bar widget: keys,
                             pointer and text in, what changes on the TV out as JSON lines
 beam cast <file|dir|url>... play videos on the TV, with subtitles, in a queue that resumes
@@ -475,7 +479,9 @@ beam cast <file|url> --to A,B | --all
 beam seek <secs|M:SS|H:MM:SS>
                             jump to a point in what's being cast
 beam videos                 recent videos to cast, as JSON (for the bar widget)
-beam gui                    open the caster window (library, queue, links)
+beam cast --window          the caster window: library, queue, links (Linux, with
+                            Quickshell)
+beam gui                    the caster window too
 beam library add <jellyfin|plex> <url>
                             set up a Jellyfin or Plex server to cast from (signs in once)
 beam library search <query> [--json]

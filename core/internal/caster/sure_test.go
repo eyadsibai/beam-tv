@@ -4,8 +4,11 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/eyadsibai/beam-tv/core/internal/py"
 )
 
 // Status counts on through a seek's or resume's grace, and as an LG's clock stands: that's to
@@ -191,14 +194,17 @@ func TestABroadcastRemotePauseInAStandKeepsTheTVsPlace(t *testing.T) {
 // further than its cap, but the others are taken to where it has played on to since.
 func TestABroadcastGoesOnFromALeaderThatDoesntSayWhere(t *testing.T) {
 	for _, tc := range []struct {
-		name   string
-		cmd    []string
-		paused bool
-		want   string
+		name string
+		cmd  []string
+		then string // after those 30 s
+		want string
 	}{
-		{"resync", []string{"resync"}, false, "seek 150"},
-		{"a seek by so much", []string{"seek", "+10"}, false, "seek 160"},
-		{"paused, then a seek by so much", []string{"seek", "+10"}, true, "seek 160"},
+		{"resync", []string{"resync"}, "", "seek 150"},
+		{"a seek by so much", []string{"seek", "+10"}, "", "seek 160"},
+		{"paused, then resync", []string{"resync"}, "paused", "seek 150"},
+		{"paused, then a seek by so much", []string{"seek", "+10"}, "paused", "seek 160"},
+		{"resumed, then resync", []string{"resync"}, "resumed", "seek 155"},
+		{"resumed, then a seek by so much", []string{"seek", "+10"}, "resumed", "seek 165"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w := wallSeeks(t, 120)
@@ -207,12 +213,18 @@ func TestABroadcastGoesOnFromALeaderThatDoesntSayWhere(t *testing.T) {
 				w.pass(time.Second)
 				w.lookedAt("a")
 			}
-			if tc.paused {
+			if tc.then != "" {
 				w.do("pause", nil)
 				w.states("a paused", "b paused")
 			}
 			if a := w.place("a"); a != 126 {
 				t.Errorf("30 s after the seek to 120, with no position said: status at %d, not its cap's 126", a)
+			}
+			if tc.then == "resumed" {
+				w.pass(graceSeek + time.Second)
+				w.do("resume", nil)
+				w.states("a playing", "b playing")
+				w.pass(5 * time.Second)
 			}
 			w.put(func() { w.tvs["b"].told = nil })
 			w.do(tc.cmd[0], nil, tc.cmd[1:]...)
@@ -227,6 +239,12 @@ func TestABroadcastGoesOnFromALeaderThatDoesntSayWhere(t *testing.T) {
 
 // A TV that joins late starts there too.
 func TestABroadcastsLateTVJoinsALeaderThatDoesntSayWhere(t *testing.T) {
+	for then, want := range map[string]string{"playing": "seek 130", "found while paused": "seek 130", "resumed": "seek 135"} {
+		t.Run(then, func(t *testing.T) { lateTVJoins(t, then, want) })
+	}
+}
+
+func lateTVJoins(t *testing.T, then, want string) {
 	w, to := newWall(t, "a lg", "b dlna")
 	w.tvs["b"].late = make(chan bool)
 	w.do("play", to, w.film("a.mp4"))
@@ -240,9 +258,29 @@ func TestABroadcastsLateTVJoinsALeaderThatDoesntSayWhere(t *testing.T) {
 		w.pass(time.Second)
 		w.lookedAt("a")
 	}
-	w.tvs["b"].late <- true
+	if then != "playing" {
+		w.do("pause", nil)
+		w.states("a paused")
+		w.pass(graceSeek + time.Second)
+	}
+	if then == "found while paused" { // it waits for the resume
+		w.tvs["b"].late <- true
+		w.until("b waiting", func() bool {
+			return strings.Contains(py.Dumps(w.Status().State, true), "Waiting: the broadcast is paused")
+		})
+	}
+	if then != "playing" {
+		w.do("resume", nil)
+		w.states("a playing")
+	}
+	if then == "resumed" {
+		w.pass(5 * time.Second)
+	}
+	if then != "found while paused" {
+		w.tvs["b"].late <- true
+	}
 	w.states("b playing")
-	w.told("b", "load", "seek 130")
+	w.told("b", "load", want)
 }
 
 // Once the TV says where it is after such a pause, or is taken elsewhere, that's the place, and

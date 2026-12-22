@@ -17,7 +17,7 @@ import (
 // doubles. A speaker-only status must never start a TV command through either
 // the switch, keyboard/IPC handlers, or the remote's pipe.
 func TestSpeakerOnlyPanelNeverStartsTVCommands(t *testing.T) {
-	service, panel, remote := qml(t, "Service"), qml(t, "Panel"), qml(t, "RemoteWindow")
+	service, panel, remote := qml(t, "Service"), qml(t, "Panel"), appQML(t, "RemoteWindow")
 	var source strings.Builder
 	for _, name := range []string{"needsSetup", "tvReachable", "canControlTV"} {
 		prefix := "readonly property bool " + name + ": "
@@ -32,15 +32,18 @@ func TestSpeakerOnlyPanelNeverStartsTVCommands(t *testing.T) {
 	for _, name := range []string{"toggleTvPower", "toggleScreen"} {
 		source.WriteString(lineWith(t, service, "function "+name+"()") + "\n")
 	}
-	for _, name := range []string{"primaryAction", "openRemote", "toggleRemote", "openCaster"} {
+	for _, name := range []string{"primaryAction", "openWindow", "openCheckedWindow"} {
 		source.WriteString(qmlFunction(t, panel, name) + "\n}\n")
+	}
+	for _, name := range []string{"openRemote", "toggleRemote", "openCaster"} {
+		source.WriteString(lineWith(t, panel, "function "+name+"()") + "\n")
 	}
 	switchBlock := suffix(t, panel, "id: powerSwitch")
 	source.WriteString("function powerEnabled() { return " + strings.TrimSpace(strings.SplitN(lineWith(t, switchBlock, "enabled:"), "enabled:", 2)[1]) + "; }\n")
 	audio := suffix(t, panel, "// The speaker when one is set up")
 	source.WriteString("function audioVisible() { return " + strings.TrimSpace(strings.SplitN(lineWith(t, audio, "visible:"), "visible:", 2)[1]) + "; }\n")
 	pipe := suffix(t, remote, "id: pipe")
-	source.WriteString("var pipeCommand = " + strings.TrimSpace(strings.SplitN(lineWith(t, pipe, "command:"), "command:", 2)[1]) + ";\n")
+	source.WriteString("function pipeCommand() { return " + strings.TrimSpace(strings.SplitN(lineWith(t, pipe, "command:"), "command:", 2)[1]) + "; }\n")
 	source.WriteString("function pipeRuns() { return " + strings.TrimSpace(strings.SplitN(lineWith(t, pipe, "running:"), "running:", 2)[1]) + "; }\n")
 	const mock = `
 var loaded = true, missingCli = false, migrationPending = false;
@@ -50,15 +53,19 @@ var setup = status.setup, tv = status.tv, tvs = status.tvs;
 var _tvPower = -1, _screenActive = -1, sleepEnd = 0, screenActive = false;
 var runningLabel = '', actionKind = '', actionStatus = '', lastError = '';
 String.prototype.arg = function() {return String(this);};
-var starts = [], strings = {t(x) {return x;}}, timer = {restart() {}, stop() {}};
+function targeted(args) {return args;}
+function targetedFor(name,args) {return args;}
+var target = "", starts = [], strings = {t(x) {return x;}}, timer = {restart() {}, stop() {}};
 var statusClear = timer, errorHold = timer, powerSettle = timer, screenSettle = timer;
 var tvOn = false;
 var actionProcess = {command: [], get running() {return false;}, set running(v) {if (v) starts.push(this.command.join(' '));}};
 var media = {get missingCli() {return missingCli;}, get needsSetup() {return needsSetup;}, get canControlTV() {return globalThis.canControlTV;}};
-var win = {visible: true, svc: media};
-var remoteActive = false, remoteLoader = {get active() {return remoteActive;}, set active(v) {remoteActive = v; if (v && pipeRuns()) starts.push(pipeCommand.join(' '));}};
-var casterLoader = {set active(v) {if (v) starts.push('cast window');}};
-var root = {close() {}, runInstall() {starts.push('install');}, runSetup() {starts.push('setup');}, openRemote, toggleRemote};
+var win = {visible: true, svc: media, get live() {return this.visible && media.canControlTV;}};
+var windowOpen = {command: [], get running() {return false;}, set running(v) {if (v) starts.push(this.command.join(' '));}};
+media.targeted = args => args;
+win.svc.beam = args => ["beam"].concat(args);
+var root = {close() {}, open() {}, runInstall() {starts.push('install');}, runSetup() {starts.push('setup');},
+  openRemote, toggleRemote, checkWindows() {openCheckedWindow();}, beamStamp: "checked", windowProblem: "", requestedWindow: "", openingWindow: false};
 function check(want, description) {
   if (JSON.stringify(starts) !== JSON.stringify(want)) throw new Error(description + ': ' + JSON.stringify(starts));
   starts = [];
@@ -68,20 +75,22 @@ function check(want, description) {
 toggleTvPower(); setTvPower(false); primaryAction(); toggleRemote(); openRemote();
 toggleScreen(); setScreenLayout('mirror'); toggleHeadless(); openCaster();
 check([], 'speaker-only status started TV commands');
-if (powerEnabled() || remoteActive || pipeRuns()) throw new Error('speaker-only TV controls enabled');
+if (powerEnabled() || pipeRuns()) throw new Error('speaker-only TV controls enabled');
 if (!audioVisible()) throw new Error('speaker-only audio controls hidden');
 
 // A saved but sleeping TV is valid, as is a reachable explicit host override.
 for (const status of [{tvs:[{id:'den'}], tv:{reachable:false}}, {tvs:[], tv:{reachable:true}}]) {
-  tvs = status.tvs; tv = status.tv;
+  tvs = status.tvs; tv = status.tv; target = tvs.length ? tvs[0].id : "";
   if (!powerEnabled()) throw new Error('TV power disabled for a valid TV');
   setTvPower(true); setTvPower(false); primaryAction();
-  check(['beam tv on','beam tv off','beam tv pipe'], 'normal TV controls');
-  remoteActive = false;
+  check(['beam tv on','beam tv off','beam remote --window'], 'normal TV controls');
+  root.openingWindow = false;
 }
 // Losing the last TV also makes an already-created remote's pipe ineligible.
-tvs = []; tv = {reachable:false};
+tvs = []; tv = {reachable:false}; target = "";
 if (pipeRuns()) throw new Error('remote pipe eligible after removing last TV');
+root.requestedWindow = "remote"; root.openingWindow = false;
+openCheckedWindow(); check([], 'late window check must not launch after the last TV was removed');
 `
 	node, err := exec.LookPath("node")
 	contract.Need(t, err == nil, "needs node")
