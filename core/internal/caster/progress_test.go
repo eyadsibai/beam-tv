@@ -928,7 +928,6 @@ func TestASeeksOrResumesGraceIsPublishedAsItCounts(t *testing.T) {
 			k := newTable(t)
 			if c.seek {
 				seekPlaying(t, k, c.kind, 120)
-				k.tvs["192.0.2.1"].unknown = true // else it goes by the TV's clock
 			} else {
 				playingTo12(t, k, c.kind)
 				k.do("pause", nil)
@@ -936,6 +935,7 @@ func TestASeeksOrResumesGraceIsPublishedAsItCounts(t *testing.T) {
 				k.do("resume", nil)
 				k.tvs["192.0.2.1"].say = looked{state: "PLAYING"}
 			}
+			k.tvs["192.0.2.1"].unknown = true // else it goes by the TV's clock
 			for range 3 {
 				k.after(time.Second)
 			}

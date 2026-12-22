@@ -362,25 +362,26 @@ func TestASeekWhilePausedIsSettledAfterTheGrace(t *testing.T) {
 	}
 }
 
-// A pause soon after a resume or a seek isn't settled by what the TV says in
-// its grace: that may be from before. It's settled once the grace is over.
-func TestAPauseInAnotherGraceIsSettledAfterIt(t *testing.T) {
+// A pause soon after a seek isn't settled by what the TV says in its grace: that may be from before.
+// It's settled once the grace is over. So is one after that, resumed and paused again.
+func TestAPauseInASeeksGraceIsSettledAfterIt(t *testing.T) {
 	for _, kind := range asOne {
-		for _, tc := range []string{"a resume", "a seek"} {
-			t.Run(kind.name+", "+tc, func(t *testing.T) {
+		for _, again := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, resumed and paused again: %t", kind.name, again), func(t *testing.T) {
 				f := kind.at(t, false)
 				for range 9 {
 					f.act("plays")
 				}
-				if tc == "a seek" {
-					f.do("seek", f.tv.at-1) // the TV still says where it was, a second or two ahead
-				} else {
-					f.do("pause", 0)
-					f.do("resume", 0)
-				}
+				f.do("pause", 0)
+				f.do("resume", 0)
+				f.do("seek", f.tv.at-1) // the TV still says where it was, a second or two ahead
 				f.tv.say.state = "PLAYING"
 				f.look()
 				f.do("pause", 0)
+				if again {
+					f.do("resume", 0)
+					f.do("pause", 0)
+				}
 				was, _ := f.at()
 				f.tv.say.state, f.tv.at = "PAUSED_PLAYBACK", math.Floor(was)+1 // from before, or not: it can't be told
 				for range 3 {
@@ -393,6 +394,41 @@ func TestAPauseInAnotherGraceIsSettledAfterIt(t *testing.T) {
 				f.look()
 				if got, _ := f.at(); got != f.tv.at || f.sure() != f.tv.at {
 					t.Errorf("after it: at %g, what's kept at %g, the TV at %g", got, f.sure(), f.tv.at)
+				}
+			})
+		}
+	}
+}
+
+// A pause soon after a resume is settled at the TV's word. Where it was paused before, it has been:
+// that doesn't take status back, nor keep it from the TV's second once it says it.
+func TestAPauseSoonAfterAResumeIsSettledAtOnce(t *testing.T) {
+	for _, kind := range asOne {
+		for _, looked := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, a look in the pause before: %t", kind.name, looked), func(t *testing.T) {
+				f := kind.at(t, false)
+				for range 9 {
+					f.act("plays")
+				}
+				f.do("pause", 0)
+				if looked {
+					f.tv.say.state = "PAUSED_PLAYBACK"
+					f.look()
+				}
+				f.do("resume", 0)
+				f.tv.say.state = "TRANSITIONING"
+				f.look()
+				f.do("pause", 0)
+				f.tv.say.state = "PAUSED_PLAYBACK" // still, where it was
+				was, _ := f.at()
+				f.look()
+				if got, _ := f.at(); got != was {
+					t.Errorf("as the TV says where it was, %g: from %g to %g", f.tv.at, was, got)
+				}
+				f.tv.at = math.Floor(was) + 1
+				f.look()
+				if got, _ := f.at(); got != f.tv.at || f.sure() != f.tv.at {
+					t.Errorf("at %g, what's kept at %g, the TV at %g", got, f.sure(), f.tv.at)
 				}
 			})
 		}

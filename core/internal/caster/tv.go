@@ -108,6 +108,11 @@ type taken struct {
 	from, on float64   // the old place then: no further back than from, no further on than on
 }
 
+// resumedAt is instead a resume from there, where a TV said it was paused: it was nowhere else.
+func resumedAt(to float64, now time.Time) taken {
+	return taken{to: to, when: now, from: math.Inf(1), on: math.Inf(-1)}
+}
+
 // takes is a seek after this one, the TV being somewhere from least to most as it took it. If it
 // wasn't seen to run after this one, it may still be at the place before both.
 func (s taken) takes(to, least, most float64, now time.Time) taken {
@@ -126,6 +131,18 @@ func (s taken) says(tv float64, now time.Time) (runs, waits bool) {
 	}
 	past := math.Floor(tv) - math.Floor(s.to)
 	return past >= 1 && past <= since+1, past == 0
+}
+
+// goesOnFrom is where status counts on from, resumed at shown, for a TV that last said it was at tv:
+// from the start of that second, if it said so as it was paused (said), or is an LG. The real one
+// goes on from the start of its own, 0 to 0.8 s late (16 resumes, 2026-12-22); others may go on from
+// inside it, but late too. What status is ahead by would add up with each resume (#666). behind is
+// whether the TV has yet to come to that second.
+func goesOnFrom(shown, tv float64, said, lg bool) (at float64, behind bool) {
+	if said || lg {
+		shown = math.Floor(shown)
+	}
+	return shown, said && shown > math.Floor(tv)
 }
 
 // easePace is how fast status counts when it has come to a second the TV isn't at yet: the TV

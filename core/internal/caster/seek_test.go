@@ -236,6 +236,8 @@ func TestWhatATVSaysAfterASeek(t *testing.T) {
 	one := taken{}.takes(100, 300, 301, now)
 	back := taken{}.takes(100, 102, 103, now)
 	on := taken{}.takes(100, 97, 98, now)
+	resumed, near := resumedAt(100, now), resumedAt(1, now)
+	after := resumed.takes(50, 100, 101, now)
 	twice := taken{}.takes(400, 98, 99, now.Add(-2*time.Second)).takes(100, 400, 401, now)
 	for _, tc := range []struct {
 		name        string
@@ -256,6 +258,13 @@ func TestWhatATVSaysAfterASeek(t *testing.T) {
 		{"a little on: there, and past the old one", on, 500 * time.Millisecond, 100, false, true},
 		{"a little on: there, or the old one", on, time.Second, 100, false, false},
 		{"a little on: past it, or the old one", on, 2 * time.Second, 101, false, false},
+		{"resumed, there still", resumed, time.Second, 100, false, true},
+		{"resumed, a second on", resumed, 500 * time.Millisecond, 101, true, false},
+		{"resumed, two on in half of one", resumed, 500 * time.Millisecond, 102, false, false},
+		{"resumed, and taken back: past it", after, time.Second, 51, true, false},
+		{"resumed, and taken back: its old place", after, time.Second, 101, false, false},
+		{"resumed near the start, a second on", near, time.Second, 2, true, false},
+		{"resumed, a second back", resumed, time.Second, 99, false, false},
 		{"there, or where it was two seeks ago", twice, time.Second, 101, false, false},
 		{"past both", twice, 1500 * time.Millisecond, 103, false, false},
 	} {

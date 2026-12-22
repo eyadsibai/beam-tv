@@ -368,19 +368,22 @@ func stays(shown, tv float64) bool { return math.Abs(math.Floor(shown)-math.Floo
 
 // pausing is how a paused status comes to the TV's own second (#666). That's final once the TV
 // itself says it's paused: if it's one ahead of where status was, status goes to it, once, and never
-// back a second. Usually that's a look after the pause, in its grace. But soon after a load, a seek
-// or a resume a TV may still say what it did before (that it's paused, too, or its old place), which
-// can't be told from the new; and an LG's clock that stands isn't where it is. Then, and for
-// anything further off, status waits for the grace to end.
+// back a second. Usually that's a look after the pause, in its grace. But soon after a load or a
+// seek a TV may still say its old place, which can't be told from the new; and an LG's clock that
+// stands isn't where it is. Then, and for anything further off, status waits for the grace to end.
 type pausing struct {
 	open  bool // status may still go on to the TV's second
 	early bool // and as soon as the TV says it's paused
+
+	said bool    // the TV has said where it's paused
+	tv   float64 // there
 }
 
 // at is where status goes from shown, a TV that's paused saying tv, over: the pause's grace is; and
 // whether what the TV says goes, for what's kept.
 func (w *pausing) at(shown, tv float64, over bool) (at float64, goes bool) {
 	on := math.Floor(tv) - math.Floor(shown)
+	w.said, w.tv = true, tv
 	move := w.open && on == 1 || over && !stays(shown, tv)
 	if over || move {
 		w.open = false
@@ -503,8 +506,9 @@ func (p *queuePlayer) Do(cmd string, args []any, opts *py.Object) error {
 		case p.state == "paused":
 			p.tick()
 			p.tv.screen.play(30 * time.Second)
-			held := p.held
+			held, pausing := p.held, p.pausing
 			p.set("playing", "")
+			p.pausing = pausing // for a pause soon after
 			now := p.now()
 			switch {
 			case held && p.heldMid: // it holds there until the TV's clock comes on to it
@@ -516,6 +520,19 @@ func (p *queuePlayer) Do(cmd string, args []any, opts *py.Object) error {
 			case !p.stuck: // it plays on from there at once, though for graceSeek what the TV says isn't believed (#645)
 				p.at, p.ahead = max(p.at, p.sure()), max(p.ahead, 0) // (it may be paused a second further on than status: #666)
 				p.goesOn, p.runsFrom, p.taken = now, now, taken{}
+				if p.tv.cast() {
+					break
+				}
+				tv := p.sure()
+				if p.pausing.said { // then it's believed as soon as its clock runs on from there
+					tv = p.pausing.tv
+					p.taken = resumedAt(tv, now)
+				}
+				at, behind := goesOnFrom(p.at, tv, p.pausing.said, p.tv.lg)
+				p.at, p.ahead = at, max(0, at-tv)
+				if behind {
+					p.ease(tv, at, now, true)
+				}
 			}
 			p.graceEnd = now.Add(graceSeek)
 			p.loadGrace, p.clock.sameSince = false, time.Time{}
@@ -975,7 +992,10 @@ func (p *queuePlayer) inHD() bool {
 func (p *queuePlayer) pause() {
 	p.tick()
 	standing, counting := !p.stand.IsZero(), p.counting()
-	followed := p.now().After(p.graceEnd) && p.goesOn.IsZero() && !standing && !counting && !p.stuck
+	heard := p.now().After(p.graceEnd) && p.goesOn.IsZero()
+	if !p.goesOn.IsZero() { // resumed, and paused again: it may still mean the pause before, but it has been there
+		heard = p.pausing.early
+	}
 	ahead := p.ahead
 	p.tv.screen.pause()
 	p.stops() // where status says (#636, #664, #645, #666)
@@ -983,7 +1003,7 @@ func (p *queuePlayer) pause() {
 		p.ahead = ahead
 	}
 	p.set("paused", "")
-	p.pausing = pausing{open: true, early: followed}
+	p.pausing = pausing{open: true, early: heard && !standing && !counting && !p.stuck}
 	p.held, p.heldMid = standing || counting, counting
 	p.graceEnd = p.now().Add(graceSeek)
 	p.loadGrace, p.clock.sameSince = false, time.Time{}
@@ -1204,6 +1224,7 @@ func (p *queuePlayer) Poll() {
 				p.settles(tv, true)
 			default: // just now, on its own remote
 				p.goesTo(tv)
+				p.pausing.said, p.pausing.tv = true, tv
 				if shown > tv && stays(shown, tv) {
 					p.at, p.ahead = shown, shown-tv
 				}

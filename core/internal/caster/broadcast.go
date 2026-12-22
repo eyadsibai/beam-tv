@@ -989,14 +989,17 @@ func (m *member) catchUp() error {
 	if m.owes && m.going() {
 		m.owes = false
 		if paused && m.state == "playing" {
-			followed := g.now().After(m.graceEnd)
+			settled := g.now().After(m.graceEnd)
 			m.tv.screen.pause()
 			m.graceEnd = g.now().Add(graceSeek)
 			m.clock.sameSince = time.Time{}
 			m.do(func() {
 				standing, counting := !m.stand.IsZero(), !m.midRun.IsZero() || m.held // (it holds where the count came to)
-				followed = followed && m.goesOn.IsZero() && !standing && !counting && !m.stuck
-				m.pausing = pausing{open: true, early: followed}
+				heard := settled && m.goesOn.IsZero()
+				if !m.goesOn.IsZero() { // as for the queue's player
+					heard = m.pausing.early
+				}
+				m.pausing = pausing{open: true, early: heard && !standing && !counting && !m.stuck}
 				at, sure, where := m.shown(), m.sure(), m.where()
 				switch {
 				case standing:
@@ -1020,6 +1023,18 @@ func (m *member) catchUp() error {
 				} else if !m.held && !m.stuck { // it plays on from there at once, though for graceSeek what the TV says isn't believed (#645)
 					m.goesOn, m.taken = now, taken{}
 					m.at, m.ahead = max(m.at, m.sure()), max(m.ahead, 0) // (as for the queue's player: #666)
+					if !m.cast() {
+						tv := m.sure()
+						if m.pausing.said {
+							tv, m.on = m.pausing.tv, 0
+							m.taken = resumedAt(tv, now)
+						}
+						at, behind := goesOnFrom(m.at, tv, m.pausing.said, m.lg())
+						m.at, m.ahead = at, max(0, at-tv)
+						if behind {
+							m.ease(tv, at, now, true)
+						}
+					}
 				}
 				if m.stuck {
 					m.flow.resumeUntil = now.Add(flowGap)
@@ -1234,6 +1249,9 @@ func (m *member) look() {
 				}
 				m.state = "playing"
 			} else if l.state == "PAUSED_PLAYBACK" {
+				if m.state == "playing" {
+					m.pausing = pausing{}
+				}
 				m.state = "paused"
 			}
 			if stalled {
@@ -1254,7 +1272,7 @@ func (m *member) look() {
 					m.at, _ = m.pausing.at(shown, tv, true)
 					m.ahead = m.at - tv
 				case m.state == "paused": // just now, on its own remote
-					m.pausing = pausing{}
+					m.pausing = pausing{said: true, tv: tv}
 					if shown > tv && stays(shown, tv) {
 						m.at, m.ahead = shown, shown-tv
 					}
