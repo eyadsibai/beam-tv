@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
-	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/textfmt"
 )
 
 func TestCheckHost(t *testing.T) {
@@ -139,7 +139,7 @@ func TestTransportOutOfTime(t *testing.T) {
 }
 
 func TestJSONObject(t *testing.T) {
-	long := strings.Repeat("1", py.MaxIntDigits)
+	long := strings.Repeat("1", textfmt.MaxIntDigits)
 	for _, in := range []string{`{"a": 1}`, `{"a": [{"b": -` + long + `}]}`, `{"a": 1` + long + `.5}`, "\xef\xbb\xbf{\"a\": 1} \n"} {
 		if o := JSONObject([]byte(in)); !o.Has("a") {
 			t.Errorf("%q: %v", in, o)

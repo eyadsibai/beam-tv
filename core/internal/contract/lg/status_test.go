@@ -6,6 +6,7 @@ package lg
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -262,5 +263,21 @@ func TestSleepTimer_ButNotWhenItsTheTimerTurningItOff(t *testing.T) {
 	h.untilOff()
 	if !exists(rec) {
 		t.Error("the timer is gone")
+	}
+}
+
+// A level outside 0-100 from the TV isn't one: beam says it doesn't know it, as when the
+// TV leaves it out, instead of passing it on to the bar (#643)
+func TestStatus_ALevelOutOfRangeIsUnknown(t *testing.T) {
+	h := newTV(t)
+	for _, level := range []int{150, 101, -1} {
+		h.sim.Set(to{"volume": level})
+		h.Beam("tv", "vol").Want(0, "volume:  ? \n", "")
+		h.Beam("status").Want(0, strings.Replace(status, "volume:  12 ", "volume:  ? ", 1), "")
+		h.Beam("status", "--json").Want(0, h.statusJSON(`"volume": 12,`, `"volume": null,`), "")
+	}
+	for _, level := range []int{0, 100} {
+		h.sim.Set(to{"volume": level})
+		h.Beam("tv", "vol").Want(0, fmt.Sprintf("volume:  %d \n", level), "")
 	}
 }

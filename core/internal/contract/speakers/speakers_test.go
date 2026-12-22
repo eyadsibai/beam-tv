@@ -256,18 +256,19 @@ func closedPort(t *testing.T) int {
 // The status JSON, as jq prints it: these fields in this order.
 
 type speakerJSON struct {
-	ID        string `json:"id"`
-	Kind      string `json:"kind"`
-	Host      string `json:"host"`
-	Reachable bool   `json:"reachable"`
-	Volume    *int   `json:"volume"`
-	Muted     bool   `json:"muted"`
-	Playback  string `json:"playback"`
+	ID           string `json:"id"`
+	Kind         string `json:"kind"`
+	Host         string `json:"host"`
+	Reachable    bool   `json:"reachable"`
+	Volume       *int   `json:"volume"`
+	Muted        bool   `json:"muted"`
+	Playback     string `json:"playback"`
+	CanPlayPause bool   `json:"can_play_pause"`
 }
 
 // speaker is the "speaker" object: volume -1 for one that didn't say it.
 func speaker(id, kind string, volume int, muted bool, playback string) speakerJSON {
-	s := speakerJSON{ID: id, Kind: kind, Host: loopback, Muted: muted, Playback: playback}
+	s := speakerJSON{ID: id, Kind: kind, Host: loopback, Muted: muted, Playback: playback, CanPlayPause: kind == "sonos"}
 	if volume >= 0 {
 		s.Volume, s.Reachable = &volume, true
 	}

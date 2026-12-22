@@ -11,8 +11,8 @@ import (
 	"unicode"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
-	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/term"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/textfmt"
 )
 
 // beam remote: the remote in a terminal.
@@ -110,7 +110,7 @@ func terminalReads(in io.Reader) func() (string, error) {
 		if err != nil {
 			return "", err
 		}
-		return py.DecodeIgnore(buf[:n]), nil
+		return textfmt.DecodeIgnore(buf[:n]), nil
 	}
 }
 

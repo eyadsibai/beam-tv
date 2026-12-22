@@ -32,9 +32,9 @@ import (
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
 	"github.com/eyadsibai/beam-tv/core/internal/drivers/androidtv/remotev2"
-	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/textfmt"
 )
 
 func init() { device.Register("androidtv", New) }
@@ -311,7 +311,7 @@ func (d *Driver) remember(h string) {
 // osText is an OS error as Python says it ("[Errno 13] Permission denied"), without the
 // path Go's own message would name.
 func osText(err error) string {
-	if s, ok := py.OSError(err); ok {
+	if s, ok := textfmt.OSError(err); ok {
 		return s
 	}
 	return err.Error()

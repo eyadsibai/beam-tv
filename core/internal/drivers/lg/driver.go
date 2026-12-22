@@ -256,6 +256,13 @@ func (s *session) volumeState(ctx context.Context, wait time.Duration) (device.V
 	if err != nil {
 		return device.Volume{}, false, err
 	}
+	return volumeOf(v)
+}
+
+// volumeOf reads getVolume's answer, a reply or what its subscribers hear: the level and
+// whether it's muted, in volumeStatus (webOS 5 and later) or at the top (before). A level
+// that isn't a whole number from 0 to 100 isn't known.
+func volumeOf(v *py.Object) (device.Volume, error) {
 	st := v
 	if v.Has("volumeStatus") {
 		if st = py.AsObject(v.Get("volumeStatus")); st == nil {
@@ -270,7 +277,7 @@ func (s *session) volumeState(ctx context.Context, wait time.Duration) (device.V
 	}
 	vol := device.Volume{Muted: py.Truthy(muted)}
 	if n, ok := st.Get("volume").(py.Number); ok {
-		if level, isInt := pyInt(string(n)); isInt {
+		if level, isInt := pyInt(string(n)); isInt && level >= 0 && level <= 100 {
 			vol.Level, vol.Known = level, true
 		}
 	}

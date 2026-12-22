@@ -1,6 +1,6 @@
-// The CPython transcript holds text, value and weburl to the same recorded results, so
+// The CPython transcript holds textfmt, jsonv and weburl to the same recorded results, so
 // their checks against it are here together, outside the three packages.
-package text_test
+package textfmt_test
 
 import (
 	"encoding/json"
@@ -9,8 +9,8 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/eyadsibai/beam-tv/core/internal/shared/text"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/value"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/jsonv"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/textfmt"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/weburl"
 )
 
@@ -88,16 +88,16 @@ func TestTextHelpersMatchPython(t *testing.T) {
 		t.Fatal("incomplete CPython text transcript")
 	}
 	for i, s := range o.Inputs {
-		root, ext := text.Splitext(s)
-		fields := text.Fields(s)
+		root, ext := textfmt.Splitext(s)
+		fields := textfmt.Fields(s)
 		if fields == nil {
 			fields = []string{}
 		}
-		lines := text.SplitLines(s)
+		lines := textfmt.SplitLines(s)
 		if lines == nil {
 			lines = []string{}
 		}
-		got := []any{text.Strip(s), text.RStrip(s), fields, lines, text.Lower(s), text.Repr(s), text.ShellQuote(s), value.DumpsString(s), weburl.Quote(s), []string{root, ext}, text.IsDigits(s)}
+		got := []any{textfmt.Strip(s), textfmt.RStrip(s), fields, lines, textfmt.Lower(s), textfmt.Repr(s), textfmt.ShellQuote(s), jsonv.DumpsString(s), weburl.Quote(s), []string{root, ext}, textfmt.IsDigits(s)}
 		compareCPython(t, s, got, o.Expected[i])
 	}
 }
@@ -155,12 +155,12 @@ func TestValuesMatchPython(t *testing.T) {
 		t.Fatal("incomplete CPython value transcript")
 	}
 	for i, d := range o.Inputs {
-		v, err := value.Load([]byte(d))
+		v, err := jsonv.Load([]byte(d))
 		if err != nil {
 			t.Errorf("%s: %v", d, err)
 			continue
 		}
-		got := []any{value.Str(v), value.Repr(v), value.Dumps(v, true), value.Dumps(v, false), value.Truthy(v)}
+		got := []any{jsonv.Str(v), jsonv.Repr(v), jsonv.Dumps(v, true), jsonv.Dumps(v, false), jsonv.Truthy(v)}
 		compareCPython(t, d, got, o.Expected[i])
 	}
 }

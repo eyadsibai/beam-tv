@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
-	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/textfmt"
 )
 
 func init() { device.Register("cec", New) }
@@ -55,7 +55,7 @@ func (d *Driver) adapter() (string, error) {
 		a = "auto"
 	}
 	if !adapterRE.MatchString(a) {
-		return "", device.Errorf(device.ErrCantDo, py.Repr(a)+" isn't an adapter cec-client knows; see: beam adapters")
+		return "", device.Errorf(device.ErrCantDo, textfmt.Repr(a)+" isn't an adapter cec-client knows; see: beam adapters")
 	}
 	return a, nil
 }
@@ -77,7 +77,7 @@ func (d *Driver) tvAddress() (int, error) {
 // pyIntBase0 is Python's int(s, 0): white space around, a sign, a 0x, 0o or 0b prefix (or
 // none: decimal, without leading zeros), _ between digits.
 func pyIntBase0(s string) (int, bool) {
-	t := py.Strip(s)
+	t := textfmt.Strip(s)
 	neg := false
 	if t != "" && (t[0] == '+' || t[0] == '-') {
 		neg, t = t[0] == '-', t[1:]
@@ -108,7 +108,7 @@ func pyIntBase0(s string) (int, bool) {
 		v := -1
 		switch {
 		case base == 10:
-			v = py.DigitValue(r)
+			v = textfmt.DigitValue(r)
 		case r >= '0' && r <= '9':
 			v = int(r - '0')
 		case r >= 'a' && r <= 'f':
@@ -191,6 +191,11 @@ func (d *Driver) Connect(ctx context.Context, mode device.PairMode) (device.Sess
 
 // session is cec-client held open while a command needs it.
 type session struct {
+	// HDMI-CEC has no apps or inputs to list: beam says the TV can't (its own SetInput
+	// switches the TV to this computer).
+	device.NoApps
+	device.NoInputs
+
 	d *Driver
 	b bus
 }
@@ -471,28 +476,6 @@ func (s *session) pressOn(ctx context.Context, b bus, names []string) error {
 		}
 	}
 	return nil
-}
-
-// HDMI-CEC has no apps or inputs to list: beam says the TV can't.
-
-func (s *session) Apps(ctx context.Context) ([]device.App, error) {
-	return nil, device.Unsupported("list its apps")
-}
-
-func (s *session) Launch(ctx context.Context, app device.App, params device.Params) error {
-	return device.Unsupported("open apps")
-}
-
-func (s *session) Quit(ctx context.Context, app device.App) error {
-	return device.Unsupported("close apps")
-}
-
-func (s *session) Foreground(ctx context.Context) (device.App, error) {
-	return device.App{}, device.Unsupported("say which app is on screen")
-}
-
-func (s *session) Inputs(ctx context.Context) ([]device.Input, error) {
-	return nil, device.Unsupported("list its inputs")
 }
 
 // SetInput switches the TV to this computer, the one input HDMI-CEC can pick.

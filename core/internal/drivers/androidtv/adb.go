@@ -13,10 +13,10 @@ import (
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
-	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/discover"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/installhint"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/textfmt"
 )
 
 // Android TV over ADB on the network: the optional extras for a TV whose network debugging
@@ -114,7 +114,9 @@ type adbOut struct {
 }
 
 // both is stdout then stderr, as text.
-func (o adbOut) both() string { return py.DecodeReplace(o.stdout) + py.DecodeReplace(o.stderr) }
+func (o adbOut) both() string {
+	return textfmt.DecodeReplace(o.stdout) + textfmt.DecodeReplace(o.stderr)
+}
 
 // runAdb runs adb with these arguments: what it said, or why it couldn't run or finish.
 func runAdb(ctx context.Context, timeout time.Duration, argv ...string) (adbOut, error) {
@@ -155,15 +157,15 @@ func runAdb(ctx context.Context, timeout time.Duration, argv ...string) (adbOut,
 
 func checkAdbHost(h string) error {
 	if !adbHostRe.MatchString(h) {
-		return errAdb("not a TV address: " + py.Repr(h))
+		return errAdb("not a TV address: " + textfmt.Repr(h))
 	}
 	return nil
 }
 
 func checkAdbPort(s string) (int, error) {
-	n, ok := py.Int(s)
+	n, ok := textfmt.Int(s)
 	if !ok || !n.IsInt64() || n.Int64() <= 0 || n.Int64() >= 65536 {
-		return 0, errAdb("not a port: " + py.Repr(s))
+		return 0, errAdb("not a port: " + textfmt.Repr(s))
 	}
 	return int(n.Int64()), nil
 }
@@ -173,7 +175,7 @@ func checkAdbPort(s string) (int, error) {
 func shellLine(words []string) string {
 	q := make([]string, len(words))
 	for i, w := range words {
-		q[i] = py.ShellQuote(w)
+		q[i] = textfmt.ShellQuote(w)
 	}
 	return strings.Join(q, " ")
 }
@@ -183,8 +185,8 @@ func shellLine(words []string) string {
 // parseDevices is `adb devices`: the state by serial (device, unauthorized, offline, ...).
 func parseDevices(text string) map[string]string {
 	out := map[string]string{}
-	for _, line := range py.SplitLines(text) {
-		f := py.Fields(line)
+	for _, line := range textfmt.SplitLines(text) {
+		f := textfmt.Fields(line)
 		if len(f) >= 2 && !strings.HasPrefix(line, "List of") && !strings.HasPrefix(line, "*") {
 			out[f[0]] = f[1]
 		}
@@ -195,7 +197,7 @@ func parseDevices(text string) map[string]string {
 // lastLine is the last line of what adb or the TV said, minus control characters: it ends
 // up in a terminal and the log.
 func lastLine(text string) string {
-	lines := py.SplitLines(py.Strip(text))
+	lines := textfmt.SplitLines(textfmt.Strip(text))
 	if len(lines) == 0 {
 		return ""
 	}
@@ -205,14 +207,14 @@ func lastLine(text string) string {
 // parseConnect is `adb connect`'s answer: an older adb exits 0 even when it fails.
 func parseConnect(text string) (ok bool, msg string) {
 	msg = lastLine(text)
-	low := py.Lower(msg)
+	low := textfmt.Lower(msg)
 	return (strings.HasPrefix(low, "connected to") || strings.HasPrefix(low, "already connected to")) &&
 		!strings.Contains(low, "fail"), msg
 }
 
 func parsePair(text string) (ok bool, msg string) {
 	msg = lastLine(text)
-	return strings.HasPrefix(py.Lower(msg), "successfully paired"), msg
+	return strings.HasPrefix(textfmt.Lower(msg), "successfully paired"), msg
 }
 
 var mdnsRe = regexp.MustCompile(`_adb-tls-connect\._tcp\.?\s+(\S+):(\d+)\s*$`)
@@ -220,7 +222,7 @@ var mdnsRe = regexp.MustCompile(`_adb-tls-connect\._tcp\.?\s+(\S+):(\d+)\s*$`)
 // parseMDNS is the wireless-debugging port `adb mdns services` lists for host, 0 for none:
 // "<name>\t_adb-tls-connect._tcp[.]\t<ip>:<port>".
 func parseMDNS(text, host string) int {
-	for _, line := range py.SplitLines(text) {
+	for _, line := range textfmt.SplitLines(text) {
 		if m := mdnsRe.FindStringSubmatch(line); m != nil && m[1] == host {
 			if n, err := checkAdbPort(m[2]); err == nil {
 				return n
@@ -232,8 +234,8 @@ func parseMDNS(text, host string) int {
 
 // errorFor is what an adb failure's stderr (or a state adb lists) means.
 func (t *adbTV) errorFor(stderr string) *adbErr {
-	s := py.Strip(stderr)
-	low := py.Lower(s)
+	s := textfmt.Strip(stderr)
+	low := textfmt.Lower(s)
 	has := func(words ...string) bool {
 		for _, w := range words {
 			if strings.Contains(low, w) {
@@ -284,7 +286,7 @@ func (t *adbTV) state(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return parseDevices(py.DecodeReplace(o.stdout))[t.serial()], nil
+	return parseDevices(textfmt.DecodeReplace(o.stdout))[t.serial()], nil
 }
 
 // connect makes sure adb talks to the TV, connecting if it doesn't.
@@ -299,7 +301,7 @@ func (t *adbTV) connect(ctx context.Context) error {
 			return err
 		}
 		if ok, msg := parseConnect(o.both()); !ok {
-			if strings.Contains(py.Lower(msg), "authenticate") {
+			if strings.Contains(textfmt.Lower(msg), "authenticate") {
 				e := errUnauthorized(fmt.Sprintf("the TV at %s needs pairing first (Android 11+ wireless debugging): %s",
 					t.serial(), t.beam("setup")))
 				e.pairing = true
@@ -343,7 +345,7 @@ func (t *adbTV) run(ctx context.Context, timeout time.Duration, argv ...string) 
 	if err != nil {
 		return o, err
 	}
-	if errs := py.DecodeReplace(o.stderr); !o.ok && adbErrorRe.MatchString(errs) {
+	if errs := textfmt.DecodeReplace(o.stderr); !o.ok && adbErrorRe.MatchString(errs) {
 		return o, t.errorFor(errs)
 	}
 	return o, nil
@@ -353,13 +355,13 @@ func (t *adbTV) run(ctx context.Context, timeout time.Duration, argv ...string) 
 // commands say they failed only on stderr.
 func (t *adbTV) shell(ctx context.Context, words ...string) (out, errs string, err error) {
 	o, err := t.run(ctx, t.timeout, "shell", shellLine(words))
-	return py.DecodeReplace(o.stdout), py.DecodeReplace(o.stderr), err
+	return textfmt.DecodeReplace(o.stdout), textfmt.DecodeReplace(o.stderr), err
 }
 
 // adbPair pairs with Android 11+ wireless debugging, by the code the TV shows.
 func adbPair(ctx context.Context, host string, port int, code string) (ok bool, msg string, err error) {
-	code = py.Strip(code)
-	if len([]rune(code)) != 6 || !py.IsDigits(code) {
+	code = textfmt.Strip(code)
+	if len([]rune(code)) != 6 || !textfmt.IsDigits(code) {
 		return false, "", errAdb("the pairing code is the 6 digits the TV shows")
 	}
 	if err := checkAdbHost(host); err != nil {
@@ -383,7 +385,7 @@ func adbMDNSPort(ctx context.Context, host string, timeout time.Duration) int {
 	if err != nil {
 		return 0
 	}
-	return parseMDNS(py.DecodeReplace(o.stdout), host)
+	return parseMDNS(textfmt.DecodeReplace(o.stdout), host)
 }
 
 // ---------- installed apps ----------
@@ -404,7 +406,7 @@ func parseComponents(text string) []string {
 // parsePackages is the packages in `pm list packages` ("package:com.example.app" a line).
 func parsePackages(text string) []string {
 	return packagesOf(text, func(line string) string {
-		name, _ := strings.CutPrefix(py.Strip(line), "package:")
+		name, _ := strings.CutPrefix(textfmt.Strip(line), "package:")
 		return name
 	})
 }
@@ -412,7 +414,7 @@ func parsePackages(text string) []string {
 func packagesOf(text string, name func(line string) string) []string {
 	var out []string
 	seen := map[string]bool{}
-	for _, line := range py.SplitLines(text) {
+	for _, line := range textfmt.SplitLines(text) {
 		if p := name(line); packageRe.MatchString(p) && !seen[p] {
 			seen[p] = true
 			out = append(out, p)
@@ -465,12 +467,12 @@ func labelFor(pkg string, known map[string]string) string {
 
 func (t *adbTV) installed(ctx context.Context, pkg string) (bool, error) {
 	out, _, err := t.shell(ctx, "pm", "path", pkg)
-	return strings.HasPrefix(py.Strip(out), "package:"), err
+	return strings.HasPrefix(textfmt.Strip(out), "package:"), err
 }
 
 func checkPackage(pkg string) error {
 	if !packageRe.MatchString(pkg) {
-		return errAdb("not a package name: " + py.Repr(pkg))
+		return errAdb("not a package name: " + textfmt.Repr(pkg))
 	}
 	return nil
 }
@@ -538,7 +540,7 @@ func (t *adbTV) screencap(ctx context.Context) ([]byte, error) {
 	if !bytes.HasPrefix(o.stdout, pngMagic) {
 		msg := "the TV didn't send a picture"
 		if len(o.stdout) > 0 {
-			msg += ": " + clean(py.DecodeReplace(o.stdout[:min(200, len(o.stdout))]))
+			msg += ": " + clean(textfmt.DecodeReplace(o.stdout[:min(200, len(o.stdout))]))
 		}
 		return nil, errAdb(msg)
 	}

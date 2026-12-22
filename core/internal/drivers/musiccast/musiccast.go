@@ -18,7 +18,8 @@ import (
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
 	"github.com/eyadsibai/beam-tv/core/internal/drivers/speakerutil"
-	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/jsonv"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/textfmt"
 )
 
 func init() { device.RegisterSpeaker("musiccast", New) }
@@ -59,7 +60,7 @@ func (s *Speaker) Info() device.Info { return s.info }
 func (s *Speaker) begin(ctx context.Context) (context.Context, context.CancelFunc, error) {
 	if !zones[s.zone] {
 		return nil, nil, speakerutil.Fail(device.ErrCantDo,
-			fmt.Sprintf("not a MusicCast zone: %s (main, zone2, zone3 or zone4)", py.Repr(s.zone)), nil)
+			fmt.Sprintf("not a MusicCast zone: %s (main, zone2, zone3 or zone4)", textfmt.Repr(s.zone)), nil)
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	return ctx, cancel, nil
@@ -128,7 +129,7 @@ func clamp(n *big.Int) int {
 
 // scale is the zone's range, from getFeatures' range_step (spec 4.2), else from 0 to its
 // status's max_volume.
-func (s *Speaker) scale(ctx context.Context, status *py.Object) (scale, error) {
+func (s *Speaker) scale(ctx context.Context, status *jsonv.Object) (scale, error) {
 	features, err := s.get(ctx, "system/getFeatures")
 	if err != nil {
 		return scale{}, err
@@ -138,7 +139,7 @@ func (s *Speaker) scale(ctx context.Context, status *py.Object) (scale, error) {
 		return scale{}, err
 	}
 	for _, v := range zoneList {
-		z := py.AsObject(v)
+		z := jsonv.AsObject(v)
 		if z.Get("id") != any(s.zone) {
 			continue
 		}
@@ -147,7 +148,7 @@ func (s *Speaker) scale(ctx context.Context, status *py.Object) (scale, error) {
 			return scale{}, err
 		}
 		for _, v := range ranges {
-			r := py.AsObject(v)
+			r := jsonv.AsObject(v)
 			if r.Get("id") != any("volume") {
 				continue
 			}
@@ -185,7 +186,7 @@ func (s *Speaker) list(v any, what string) ([]any, error) {
 }
 
 // volume is the zone's volume, with its status and its range.
-func (s *Speaker) volume(ctx context.Context) (int, *py.Object, scale, error) {
+func (s *Speaker) volume(ctx context.Context) (int, *jsonv.Object, scale, error) {
 	status, err := s.get(ctx, s.zone+"/getStatus")
 	if err != nil {
 		return 0, nil, scale{}, err
@@ -295,7 +296,7 @@ func (s *Speaker) Status(ctx context.Context) (device.SpeakerStatus, error) {
 		Answered: device.SpeakerAnswered{Volume: true, Mute: true}}, nil
 }
 
-func (s *Speaker) muted(status *py.Object) (bool, error) {
+func (s *Speaker) muted(status *jsonv.Object) (bool, error) {
 	on, ok := status.Get("mute").(bool)
 	if !ok {
 		return false, speakerutil.Fail(device.ErrBadReply, s.host+" answered getStatus without its mute (MusicCast)", nil)

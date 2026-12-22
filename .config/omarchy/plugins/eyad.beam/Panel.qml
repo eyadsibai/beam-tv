@@ -43,6 +43,10 @@ Panel {
   Service {
     id: media
     settings: root.settings
+    onCanControlTVChanged: if (!canControlTV) {
+      remoteLoader.active = false
+      casterLoader.active = false
+    }
   }
 
   // The widget added before Beam itself: Install Beam runs this in a terminal. Omarchy is
@@ -98,6 +102,7 @@ Panel {
 
   // The caster window (CastWindow.qml): library, links, now playing and the queue.
   function openCaster() {
+    if (!media.canControlTV) return
     root.close()
     casterLoader.active = true
   }
@@ -136,6 +141,7 @@ Panel {
     else root.openRemote()
   }
   function openRemote() {
+    if (!media.canControlTV) return
     root.close()
     remoteLoader.active = true
   }
@@ -256,7 +262,7 @@ Panel {
             title: root.title
             meta: media.missingCli ? strings.t("panel.notInstalled")
                 : media.needsSetup ? strings.t("panel.noTv")
-                : media.tvSummary
+                : media.canControlTV ? media.tvSummary : media.summary
             foreground: root.foreground
             fontFamily: root.fontFamily
             iconOpacity: media.tvOn ? 1.0 : 0.5
@@ -273,7 +279,8 @@ Panel {
               ToggleSwitch {
                 id: powerSwitch
                 checked: media.tvOn
-                enabled: !media.missingCli && !media.needsSetup
+                visible: media.canControlTV
+                enabled: media.canControlTV
                 busy: media.busy && media.actionKind === "power"
                 foreground: hero.foreground
                 onToggled: media.toggleTvPower()
@@ -289,7 +296,7 @@ Panel {
 
           // Screen Off (LG): the sound plays with the panel dark; a click brings the picture back
           ActionRow {
-            visible: media.tvScreenOff && !media.missingCli && !media.needsSetup
+            visible: media.canControlTV && media.tvScreenOff
             width: parent.width
             glyph: "󰶐"
             label: strings.t("panel.screenOff.label")
@@ -308,7 +315,7 @@ Panel {
 
           // The sleep timer, while one runs: when the TV turns off, and a way to stop it
           ActionRow {
-            visible: media.sleeping && !media.missingCli && !media.needsSetup
+            visible: media.canControlTV && media.sleeping
             width: parent.width
             glyph: "󰒲"
             label: media.sleepSummary
@@ -441,11 +448,11 @@ Panel {
             }
           }
 
-          PanelSeparator { visible: !media.missingCli && !media.needsSetup; foreground: root.foreground }
+          PanelSeparator { visible: media.canControlTV; foreground: root.foreground }
 
           ActionRow {
             // The wireless screen streams over the network; a TV over HDMI-CEC is on the cable already
-            visible: !media.missingCli && !media.needsSetup && (media.tv.backend !== "cec" || media.screenActive)
+            visible: media.canControlTV && (media.tv.backend !== "cec" || media.screenActive)
             width: parent.width
             glyph: "󰍹"
             label: !media.screenActive ? strings.t("panel.screen.extend")
@@ -493,7 +500,7 @@ Panel {
           }
 
           ActionRow {
-            visible: !media.missingCli && !media.needsSetup
+            visible: media.canControlTV
             width: parent.width
             glyph: "󰑔"
             label: strings.t("panel.remote")

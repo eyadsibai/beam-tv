@@ -12,7 +12,7 @@ import (
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
 	"github.com/eyadsibai/beam-tv/core/internal/drivers/androidtv/remotev2"
-	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/textfmt"
 )
 
 // session is one remote connection to the TV, as androidtv's TV(): it says what the TV
@@ -318,7 +318,7 @@ func (s *session) press(ctx context.Context, name string) error {
 		if strings.Contains(strings.ToLower(name), "text:") {
 			name = "text:..."
 		}
-		return device.Errorf(device.ErrCantDo, "unknown key "+py.Repr(name))
+		return device.Errorf(device.ErrCantDo, "unknown key "+textfmt.Repr(name))
 	}
 	return s.policyKey(ctx, code)
 }
@@ -424,7 +424,7 @@ func (s *session) SetInput(ctx context.Context, in device.Input) error {
 	}
 	v := 0
 	for _, r := range n {
-		if v = v*10 + py.DigitValue(r); v > 4 { // (what isn't a digit is -1: never from 1 to 4)
+		if v = v*10 + textfmt.DigitValue(r); v > 4 { // (what isn't a digit is -1: never from 1 to 4)
 			break
 		}
 	}
@@ -434,7 +434,7 @@ func (s *session) SetInput(ctx context.Context, in device.Input) error {
 	name := "TV_INPUT_HDMI_" + n
 	code, ok := keyCode(name)
 	if !ok { // "04": a number from 1 to 4, but no key of that name
-		return device.Errorf(device.ErrCantDo, "unknown key "+py.Repr(name))
+		return device.Errorf(device.ErrCantDo, "unknown key "+textfmt.Repr(name))
 	}
 	return s.send(code)
 }

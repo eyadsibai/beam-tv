@@ -12,7 +12,7 @@ import (
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
 	"github.com/eyadsibai/beam-tv/core/internal/dlna"
-	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/textfmt"
 )
 
 func init() { device.Register("dlna", New) }
@@ -55,7 +55,14 @@ func toolErr(err error) error {
 	return &device.ToolError{Tool: "dlna", Err: err}
 }
 
-type session struct{ host string }
+type session struct {
+	// What a TV set up for casting only can't do (Power and Foreground below too).
+	device.NoKeys
+	device.NoApps
+	device.NoInputs
+
+	host string
+}
 
 func (s *session) Close() error { return nil }
 
@@ -76,12 +83,12 @@ func (s *session) Status(ctx context.Context) (device.Status, error) {
 
 // level is the volume the dlna tool printed: its digits, or "?" when the TV didn't say.
 func level(text string) device.Volume {
-	if text == "?" || !py.IsDigits(text) {
+	if text == "?" || !textfmt.IsDigits(text) {
 		return device.Volume{}
 	}
 	n := 0
 	for _, r := range text {
-		n = min(n*10+py.DigitValue(r), 1<<30)
+		n = min(n*10+textfmt.DigitValue(r), 1<<30)
 	}
 	return device.Volume{Level: n, Known: true}
 }
@@ -110,27 +117,13 @@ func (s *session) Mute(ctx context.Context, on bool) error {
 	})
 }
 
-// The rest a TV set up for casting only can't do: beam says so before asking (the dlna
-// voice's wrapper), so these are never reached from beam's commands.
-func (s *session) Power(context.Context, bool) error     { return device.Unsupported("turn on or off") }
-func (s *session) Key(context.Context, device.Key) error { return device.Unsupported("press keys") }
-func (s *session) Apps(context.Context) ([]device.App, error) {
-	return nil, device.Unsupported("list its apps")
-}
-func (s *session) Launch(context.Context, device.App, device.Params) error {
-	return device.Unsupported("open apps")
-}
-func (s *session) Quit(context.Context, device.App) error { return device.Unsupported("close apps") }
+// Power and Foreground (in its own words, not NoApps's) are the rest a TV set up for
+// casting only can't do (the stubs in session have the others): beam says so before
+// asking (the dlna voice's wrapper), so none of them is reached from beam's commands.
+func (s *session) Power(context.Context, bool) error { return device.Unsupported("turn on or off") }
 func (s *session) Foreground(context.Context) (device.App, error) {
 	return device.App{}, device.Unsupported("say what's on screen")
 }
-func (s *session) Inputs(context.Context) ([]device.Input, error) {
-	return nil, device.Unsupported("list its inputs")
-}
-func (s *session) SetInput(context.Context, device.Input) error {
-	return device.Unsupported("switch inputs")
-}
-
 func (s *session) audioTarget() device.AudioTarget {
 	return device.AudioTarget{Output: "tv", Info: device.Info{Kind: "dlna", Host: s.host}}
 }

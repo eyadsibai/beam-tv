@@ -184,8 +184,9 @@ type Knocker interface {
 
 // Piper is a Session that runs beam pipe, the bar's live connection: commands from in,
 // one a line (keys, pointer, text, wake), and what changes on the TV (power, app,
-// keyboard, playing, grid typing) to out as JSON lines. It ends when in does (nil), when
-// ctx is done (at once, whatever it waits on), or when the TV goes away (an error).
+// keyboard, playing, grid typing, and LG's own volume and mute) to out as JSON lines. It
+// ends when in does (nil), when ctx is done (at once, whatever it waits on), or when the
+// TV goes away (an error).
 // Nothing reads in after it returns: an *os.File's read is ended then. A read blocked
 // on another kind of reader can't be ended from here; it's left to end when that read
 // returns, and what it read is dropped. LG's pipe is its driver's own, until its pointer

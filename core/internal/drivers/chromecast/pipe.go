@@ -12,9 +12,10 @@ import (
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
-	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/castv2"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/jsonv"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/textfmt"
 )
 
 // goodbye is how long leaving the device may take (chromecast.py's disconnect(timeout=2);
@@ -158,11 +159,11 @@ type caster struct {
 }
 
 // do runs one request: the fields of its reply, if any.
-func (s *caster) do(ctx context.Context, req *py.Object) (*py.Object, error) {
+func (s *caster) do(ctx context.Context, req *jsonv.Object) (*jsonv.Object, error) {
 	cmd, _ := req.Get("cmd").(string)
 	need := map[string]string{"load": "url", "youtube": "video", "seek": "t"}[cmd]
 	if need != "" && !req.Has(need) {
-		return nil, badRequest{py.Repr(need)}
+		return nil, badRequest{textfmt.Repr(need)}
 	}
 	c, up := s.link.conn()
 	switch cmd {
@@ -171,7 +172,7 @@ func (s *caster) do(ctx context.Context, req *py.Object) (*py.Object, error) {
 	case "load":
 		return nil, s.load(ctx, c, req)
 	case "youtube":
-		if err := playYouTube(ctx, c, py.Str(req.Get("video"))); err != nil {
+		if err := playYouTube(ctx, c, jsonv.Str(req.Get("video"))); err != nil {
 			return nil, err
 		}
 		s.app, s.expected = castv2.YouTubeApp, ""
@@ -191,21 +192,21 @@ func (s *caster) do(ctx context.Context, req *py.Object) (*py.Object, error) {
 				return "", nil, err
 			}
 			t = max(0, t)
-			return "seek " + py.FloatRepr(t), castv2.Payload{"currentTime": t, "resumeState": "PLAYBACK_START"}, nil
+			return "seek " + jsonv.FloatRepr(t), castv2.Payload{"currentTime": t, "resumeState": "PLAYBACK_START"}, nil
 		})
 	case "volume":
 		return s.volume(ctx, c, req.Get("level"))
 	case "mute":
-		on := !req.Has("on") || py.Truthy(req.Get("on"))
+		on := !req.Has("on") || jsonv.Truthy(req.Get("on"))
 		return nil, (&session{host: s.link.host, c: c}).Mute(ctx, on)
 	}
-	return nil, errors.New("unknown command " + py.ValueRepr(req.Get("cmd")))
+	return nil, errors.New("unknown command " + jsonv.Repr(req.Get("cmd")))
 }
 
 // status is the device's state, in DLNA's words, as far as it's about what we sent it.
-func (s *caster) status(ctx context.Context, c *castv2.Conn, up bool) *py.Object {
+func (s *caster) status(ctx context.Context, c *castv2.Conn, up bool) *jsonv.Object {
 	st := c.Receiver()
-	out := py.NewObject().Set("connected", up).Set("app", st.DisplayName).Set("app_id", st.AppID).
+	out := jsonv.NewObject().Set("connected", up).Set("app", st.DisplayName).Set("app_id", st.AppID).
 		Set("volume", level(st)).Set("muted", st.Muted).Set("name", s.name)
 	if !up {
 		return out.Set("state", "?").Set("position", 0).Set("duration", 0).Set("idle_reason", nil)
@@ -256,32 +257,32 @@ func tenths(n castv2.Number) any {
 		return 0
 	}
 	if n.Whole {
-		return py.Number(strconv.FormatFloat(n.Value, 'f', 0, 64))
+		return jsonv.Number(strconv.FormatFloat(n.Value, 'f', 0, 64))
 	}
 	f, _ := strconv.ParseFloat(strconv.FormatFloat(n.Value, 'f', 1, 64), 64)
-	return py.Number(py.FloatRepr(f))
+	return jsonv.Number(jsonv.FloatRepr(f))
 }
 
 // load plays a link on the Default Media Receiver, started if it isn't on.
-func (s *caster) load(ctx context.Context, c *castv2.Conn, req *py.Object) error {
+func (s *caster) load(ctx context.Context, c *castv2.Conn, req *jsonv.Object) error {
 	url, _ := req.Get("url").(string)
 	if !strings.HasPrefix(url, "http://") {
 		return errors.New("only http:// links from this machine are sent")
 	}
-	v := castv2.Video{URL: url, Mime: "video/mp4", Live: py.Truthy(req.Get("live"))}
+	v := castv2.Video{URL: url, Mime: "video/mp4", Live: jsonv.Truthy(req.Get("live"))}
 	for _, f := range []struct {
 		key string
 		to  *string
 	}{{"mime", &v.Mime}, {"title", &v.Title}, {"subs", &v.Subtitles}} {
-		if given := req.Get(f.key); py.Truthy(given) {
+		if given := req.Get(f.key); jsonv.Truthy(given) {
 			text, ok := given.(string)
 			if !ok {
-				return badRequest{py.Repr(f.key) + " isn't text"}
+				return badRequest{textfmt.Repr(f.key) + " isn't text"}
 			}
 			*f.to = text
 		}
 	}
-	if given := req.Get("start"); py.Truthy(given) {
+	if given := req.Get("start"); jsonv.Truthy(given) {
 		start, err := toFloat(given)
 		if err != nil {
 			return badRequest{err.Error()}
@@ -352,7 +353,7 @@ func media(ctx context.Context, c *castv2.Conn, cmd string, build func() (string
 }
 
 // volume sets the level, when there is one, and says what the volume is.
-func (s *caster) volume(ctx context.Context, c *castv2.Conn, want any) (*py.Object, error) {
+func (s *caster) volume(ctx context.Context, c *castv2.Conn, want any) (*jsonv.Object, error) {
 	if want != nil {
 		n, err := toLevel(want)
 		if err != nil {
@@ -363,7 +364,7 @@ func (s *caster) volume(ctx context.Context, c *castv2.Conn, want any) (*py.Obje
 		}
 	}
 	st := c.Receiver()
-	return py.NewObject().Set("volume", level(st)).Set("muted", st.Muted), nil
+	return jsonv.NewObject().Set("volume", level(st)).Set("muted", st.Muted), nil
 }
 
 // pyType is type(v).__name__ for a JSON value that isn't a number or a string.
@@ -386,7 +387,7 @@ func toLevel(v any) (int, error) {
 			return 1, nil
 		}
 		return 0, nil
-	case py.Number:
+	case jsonv.Number:
 		if !t.IsFloat() {
 			n, _ = new(big.Int).SetString(string(t), 10)
 			break
@@ -398,8 +399,8 @@ func toLevel(v any) (int, error) {
 		return int(max(0, min(100, f))), nil
 	case string:
 		var ok bool
-		if n, ok = py.Int(t); !ok {
-			return 0, errors.New("invalid literal for int() with base 10: " + py.Repr(t))
+		if n, ok = textfmt.Int(t); !ok {
+			return 0, errors.New("invalid literal for int() with base 10: " + textfmt.Repr(t))
 		}
 	default:
 		return 0, errors.New("int() argument must be a string, a bytes-like object or a real number, not '" + pyType(v) + "'")
@@ -422,12 +423,12 @@ func toFloat(v any) (float64, error) {
 		if t {
 			f = 1
 		}
-	case py.Number:
+	case jsonv.Number:
 		f = t.Float()
 	case string:
 		var ok bool
-		if f, ok = py.ParseFloat(t); !ok {
-			return 0, errors.New("could not convert string to float: " + py.Repr(t))
+		if f, ok = textfmt.ParseFloat(t); !ok {
+			return 0, errors.New("could not convert string to float: " + textfmt.Repr(t))
 		}
 	default:
 		return 0, errors.New("float() argument must be a string or a real number, not '" + pyType(v) + "'")

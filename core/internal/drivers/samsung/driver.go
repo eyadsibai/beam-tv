@@ -27,9 +27,9 @@ import (
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
 	"github.com/eyadsibai/beam-tv/core/internal/dlna"
-	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/jsonv"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/wol"
 )
 
@@ -98,7 +98,7 @@ func (d *Driver) Host(ctx context.Context) (string, error) { return d.address() 
 // remember saves the TV's address and the MAC address its REST info gives, unless
 // SAMSUNGTV_HOST is in use: that one command is about another TV, which mustn't replace
 // or add to the one set up.
-func (d *Driver) remember(dev *py.Object) {
+func (d *Driver) remember(dev *jsonv.Object) {
 	if override() != "" {
 		return
 	}
@@ -179,7 +179,7 @@ func (d *Driver) TurnOff(ctx context.Context) (string, error) {
 
 // poweredOn says whether a device description says the TV is on. Older TVs leave
 // PowerState out, but they answer at all only while they're on.
-func poweredOn(dev *py.Object) bool {
+func poweredOn(dev *jsonv.Object) bool {
 	if !dev.Has("PowerState") {
 		return true
 	}
@@ -219,12 +219,12 @@ func (s *session) Status(ctx context.Context) (device.Status, error) {
 	if in.dev.Has("modelName") {
 		model = in.dev.Get("modelName")
 	}
-	st.Name = py.Str(name) + " " + py.Str(model)
+	st.Name = jsonv.Str(name) + " " + jsonv.Str(model)
 	var power any = "on"
 	if in.dev.Has("PowerState") {
 		power = in.dev.Get("PowerState")
 	}
-	st.Power, st.Answered.Power = py.Str(power), true
+	st.Power, st.Answered.Power = jsonv.Str(power), true
 	if power != "on" {
 		return st, device.Errorf(device.ErrOff, "the TV at "+h+" isn't on")
 	}

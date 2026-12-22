@@ -10,8 +10,8 @@ import (
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
-	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/term"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/textfmt"
 )
 
 // beam remote over HDMI-CEC (cectv remote before it): keys from the terminal, a press
@@ -77,7 +77,7 @@ func (s *session) Remote(ctx context.Context, tty *os.File, out io.Writer) error
 		if err != nil || n <= 0 {
 			return nil // the terminal went away (cectv read nothing from it, for good)
 		}
-		k := py.DecodeIgnore(buf[:n])
+		k := textfmt.DecodeIgnore(buf[:n])
 		switch k {
 		case "q", "\x03", "\x04":
 			return nil
