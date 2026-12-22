@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/netip"
 	"os"
 	"strings"
 	"sync"
@@ -372,7 +373,16 @@ func (s *session) Mute(ctx context.Context, on bool) error {
 }
 
 func (s *session) muteIntentFile() string {
-	return "lg-" + s.tv.host + ".want"
+	host := s.tv.host
+	target := s.AudioDestination()
+	if settings, err := target.SettingsSnapshot(); err == nil && settings.VolumeLimits() != nil {
+		// Safe mute may proceed when the output policy lock is held. All
+		// aliases must then preserve the same request order as well.
+		if addr, err := netip.ParseAddr(target.LockHost); err == nil {
+			host = addr.Unmap().String()
+		}
+	}
+	return "lg-" + host + ".want"
 }
 
 func muteOrderBusy(err error) error {
@@ -389,10 +399,11 @@ func admitMute(want, what string, reservation config.WantReservation, protectMut
 
 func (s *session) mute(ctx context.Context, on bool, want string, n int64, protectMute bool) error {
 	wait, cancel := context.WithTimeout(ctx, lockWait)
-	unlock, err := config.LockState(wait, "lg-"+s.tv.host+".lock")
+	lock := strings.TrimSuffix(want, ".want") + ".lock"
+	unlock, err := config.LockState(wait, lock)
 	cancel()
 	if err != nil {
-		debug(fmt.Sprintf("couldn't lock lg-%s.lock: %v", s.tv.host, err))
+		debug(fmt.Sprintf("couldn't lock %s: %v", lock, err))
 	} else {
 		defer unlock()
 	}
