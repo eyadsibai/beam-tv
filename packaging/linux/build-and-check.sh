@@ -18,7 +18,14 @@ if [[ ! $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+([-][A-Za-z0-9.-]+)?([+][A-Za-z0-9.-]+)?
 fi
 root=$(cd "$(dirname "$0")/../.." && pwd -P)
 cd "$root"
-export ARCH="$arch" VERSION="${tag#v}" BEAM_BINARY="$dist/beam-linux-$arch"
+# R3 also preserves the old raw executable filename for older installers.
+release_binary="rimokon-linux-$arch"
+if [[ ! -e $dist/$release_binary ]]; then
+    release_binary="beam-linux-$arch"
+elif [[ -e $dist/beam-linux-$arch ]]; then
+    cmp "$dist/$release_binary" "$dist/beam-linux-$arch"
+fi
+export ARCH="$arch" VERSION="${tag#v}" BEAM_BINARY="$dist/$release_binary"
 export BEAM_NO_DISCOVERY=1
 [[ -f $BEAM_BINARY && -x $BEAM_BINARY && ! -L $BEAM_BINARY ]]
 SOURCE_DATE_EPOCH=$(git show -s --format=%ct HEAD)
@@ -27,8 +34,11 @@ export SOURCE_DATE_EPOCH
 scratch=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/beam-packages.XXXXXX")
 trap 'rm -rf -- "$scratch"' EXIT
 # The executable dispatches on its invocation name, not the release filename.
-ln -s "$BEAM_BINARY" "$scratch/beam"
-[[ $("$scratch/beam" version) == "Beam $tag" ]]
+ln -s "$BEAM_BINARY" "$scratch/rimokon"
+case $("$scratch/rimokon" version) in
+    "Beam $tag"|"Rimokon $tag") ;;
+    *) echo "unexpected release version" >&2; exit 1 ;;
+esac
 # The packager is a build-time tool only, pinned and verified by Go's module
 # checksum database. The standalone Beam executable is never rebuilt here.
 GOBIN="$scratch" go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.48.0
@@ -39,12 +49,19 @@ cp packaging/linux/check-installed.sh "$scratch/verify/"
 # access the mounted children, even if Docker uses a user namespace.
 chmod 755 "$scratch/verify"
 
+# This predecessor is used only inside the verification containers. The
+# beam-tv Debian/RPM package was never published.
+printf '#!/bin/sh\nexit 9\n' > "$scratch/verify/old-beam"
+export UPGRADE_FIXTURE="$scratch/verify/old-beam"
 for format in deb rpm; do
     "$scratch/nfpm" package --config packaging/linux/nfpm.yaml --packager "$format" \
-        --target "$dist/beam-linux-$arch.$format"
-    test -s "$dist/beam-linux-$arch.$format"
+        --target "$dist/rimokon-linux-$arch.$format"
+    test -s "$dist/rimokon-linux-$arch.$format"
+    "$scratch/nfpm" package --config packaging/linux/upgrade-fixture.yaml --packager "$format" \
+        --target "$scratch/verify/legacy.$format"
+    test -s "$scratch/verify/legacy.$format"
 done
-(cd "$dist" && sha256sum "beam-linux-$arch.deb" "beam-linux-$arch.rpm") > "$scratch/verify/SHA256SUMS"
+(cd "$dist" && sha256sum "rimokon-linux-$arch.deb" "rimokon-linux-$arch.rpm") > "$scratch/verify/SHA256SUMS"
 
 # Run the package manager and the installed application in the same clean
 # container. No network, user config, daemon sockets or release token enter it.
@@ -56,5 +73,5 @@ for image in ubuntu:24.04 debian:stable fedora:latest; do
     docker run --rm --init --network none \
         --mount "type=bind,src=$dist,dst=/packages,readonly" \
         --mount "type=bind,src=$scratch/verify,dst=/verify,readonly" \
-        "$image" /bin/bash /verify/check-installed.sh "$tag" "$arch" "$format"
+        "$image" /bin/bash /verify/check-installed.sh "$tag" "$arch" "$format" "$release_binary"
 done

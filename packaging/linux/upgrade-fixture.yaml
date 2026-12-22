@@ -1,0 +1,23 @@
+# Synthetic predecessor for the verification container only, never released.
+name: beam-tv
+arch: ${ARCH}
+platform: linux
+version: 0.12.0
+release: 1
+maintainer: Fixture
+description: Disposable package rename fixture.
+license: MIT
+contents:
+  - src: ${UPGRADE_FIXTURE}
+    dst: /usr/bin/beam
+    expand: true
+    file_info:
+      mode: 0755
+  - src: /usr/bin/beam
+    dst: /usr/bin/cast
+    type: symlink
+  - src: ${UPGRADE_FIXTURE}
+    dst: /usr/share/doc/beam-tv/upgrade-fixture
+    expand: true
+    file_info:
+      mode: 0644

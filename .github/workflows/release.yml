@@ -54,12 +54,12 @@ jobs:
           # Historical tags before v0.13 keep their original assets. Every
           # subsequent release requires all of the native packaging inputs.
           present=0
-          for input in nfpm.yaml build-and-check.sh check-installed.sh; do
+          for input in nfpm.yaml upgrade-fixture.yaml build-and-check.sh check-installed.sh; do
             if [ -f "packaging/linux/$input" ]; then
               present=$((present + 1))
             fi
           done
-          if [ "$present" -eq 3 ]; then
+          if [ "$present" -eq 4 ]; then
             echo "packages=yes" >> "$GITHUB_OUTPUT"
           elif [ "$present" -ne 0 ]; then
             echo "incomplete native package inputs in the approved tag" >&2
@@ -231,7 +231,7 @@ jobs:
           assets=("$program-linux-amd64" "$program-linux-arm64" Beam-macOS.zip)
           case "$PACKAGE_RELEASE" in
             yes)
-              for asset in beam-linux-amd64.deb beam-linux-arm64.deb beam-linux-amd64.rpm beam-linux-arm64.rpm; do
+              for asset in rimokon-linux-amd64.deb rimokon-linux-arm64.deb rimokon-linux-amd64.rpm rimokon-linux-arm64.rpm; do
                 test -s "$asset"
                 assets+=("$asset")
               done ;;

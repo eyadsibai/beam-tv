@@ -502,8 +502,8 @@ func TestReleasePublisherGuardsPublicAssets(t *testing.T) {
 			}
 			eligibility := tc.packages
 			if strings.HasPrefix(eligibility, "yes") {
-				for _, name := range []string{"beam-linux-amd64.deb", "beam-linux-arm64.deb", "beam-linux-amd64.rpm", "beam-linux-arm64.rpm"} {
-					if tc.packages == "yes-missing" && name == "beam-linux-arm64.rpm" {
+				for _, name := range []string{"rimokon-linux-amd64.deb", "rimokon-linux-arm64.deb", "rimokon-linux-amd64.rpm", "rimokon-linux-arm64.rpm"} {
+					if tc.packages == "yes-missing" && name == "rimokon-linux-arm64.rpm" {
 						continue
 					}
 					testFile(t, filepath.Join(assets, name), name, 0600)
@@ -561,7 +561,7 @@ esac
 				if err != nil {
 					t.Fatal(err)
 				}
-				for _, name := range []string{"beam-linux-amd64.deb", "beam-linux-arm64.deb", "beam-linux-amd64.rpm", "beam-linux-arm64.rpm"} {
+				for _, name := range []string{"rimokon-linux-amd64.deb", "rimokon-linux-arm64.deb", "rimokon-linux-amd64.rpm", "rimokon-linux-arm64.rpm"} {
 					if !strings.Contains(string(sums), "  "+name+"\n") {
 						t.Errorf("missing checksum for %s", name)
 					}

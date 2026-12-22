@@ -24,7 +24,7 @@ func linuxPackageMockShebang(t *testing.T) string {
 
 func TestLinuxReleasePackagesAreVerifiedBeforeUpload(t *testing.T) {
 	w := ciWorkflowRead(t, ".github/workflows/release.yml")
-	ciWorkflowContains(t, "package eligibility from approved tag", w.jobs["linux-ci"], "packages: ${{ steps.verify.outputs.packages }}", "nfpm.yaml build-and-check.sh check-installed.sh", "packaging/linux/$input")
+	ciWorkflowContains(t, "package eligibility from approved tag", w.jobs["linux-ci"], "packages: ${{ steps.verify.outputs.packages }}", "nfpm.yaml upgrade-fixture.yaml build-and-check.sh check-installed.sh", "packaging/linux/$input")
 	build := w.jobs["linux"]
 	ciWorkflowContains(t, "native package build", build, "name: Build and verify Linux packages", "needs.linux-ci.outputs.packages == 'yes'", "packaging/linux/build-and-check.sh")
 	verify := strings.Index(build, "packaging/linux/build-and-check.sh")
@@ -32,14 +32,14 @@ func TestLinuxReleasePackagesAreVerifiedBeforeUpload(t *testing.T) {
 		t.Error("native packages must be verified before upload")
 	}
 	publish := w.jobs["release"]
-	ciWorkflowContains(t, "required release packages", publish, "PACKAGE_RELEASE: ${{ needs.linux-ci.outputs.packages }}", "beam-linux-amd64.deb", "beam-linux-arm64.deb", "beam-linux-amd64.rpm", "beam-linux-arm64.rpm", `sha256sum "${assets[@]}" > SHA256SUMS`)
+	ciWorkflowContains(t, "required release packages", publish, "PACKAGE_RELEASE: ${{ needs.linux-ci.outputs.packages }}", "rimokon-linux-amd64.deb", "rimokon-linux-arm64.deb", "rimokon-linux-amd64.rpm", "rimokon-linux-arm64.rpm", `sha256sum "${assets[@]}" > SHA256SUMS`)
 }
 
 func TestNativePackageEligibilityFailsClosed(t *testing.T) {
 	shebang := linuxPackageMockShebang(t)
 	w := ciWorkflowRead(t, ".github/workflows/release.yml")
 	script := ciWorkflowScript(t, proofStep(t, w.jobs["linux-ci"], "Require successful Linux CI on the tag"))
-	paths := []string{"nfpm.yaml", "build-and-check.sh", "check-installed.sh"}
+	paths := []string{"nfpm.yaml", "upgrade-fixture.yaml", "build-and-check.sh", "check-installed.sh"}
 	for _, tc := range []struct {
 		tag   string
 		files int
@@ -47,11 +47,11 @@ func TestNativePackageEligibilityFailsClosed(t *testing.T) {
 	}{
 		{"v0.12.3", 0, "no"},
 		{"v0.12.3", 1, ""},
-		{"v0.12.3", 3, "yes"},
+		{"v0.12.3", 3, ""}, {"v0.12.3", 4, "yes"},
 		{"v0.13.0", 0, ""},
 		{"v0.13.0", 1, ""},
 		{"v0.13.0", 2, ""},
-		{"v0.13.0", 3, "yes"},
+		{"v0.13.0", 3, ""}, {"v0.13.0", 4, "yes"},
 		{"v0.13.0-rc.1", 0, ""},
 		{"v1.0.0", 0, ""},
 	} {
@@ -98,12 +98,12 @@ func TestLinuxPackageWorkflowCannotPublish(t *testing.T) {
 
 func TestLinuxPackageContentsAndIsolatedChecks(t *testing.T) {
 	spec := ciPlanRead(t, "packaging/linux/nfpm.yaml")
-	ciWorkflowContains(t, "package spec", spec, "name: beam-tv", "arch: ${ARCH}", "version: ${VERSION}", "recommends:", "  - ffmpeg", "  - yt-dlp", "dst: /usr/bin/beam", "dst: /usr/bin/cast", "dst: /usr/bin/dlna", "dst: /usr/bin/tv-screen", "/usr/share/bash-completion/completions/beam", "/usr/share/fish/vendor_completions.d/", "/usr/share/zsh/site-functions/_beam")
+	ciWorkflowContains(t, "package spec", spec, "name: rimokon", "provides:\n  - beam-tv", "conflicts:\n  - beam-tv", "replaces:\n  - beam-tv", "arch: ${ARCH}", "version: ${VERSION}", "recommends:", "  - ffmpeg", "  - yt-dlp", "dst: /usr/bin/rimokon", "src: /usr/bin/rimokon\n    dst: /usr/bin/beam\n    type: symlink", "dst: /usr/bin/cast", "dst: /usr/bin/dlna", "dst: /usr/bin/tv-screen", "/usr/share/bash-completion/completions/beam", "/usr/share/fish/vendor_completions.d/", "/usr/share/zsh/site-functions/_beam")
 	ciWorkflowExcludes(t, "package spec", spec, "depends:", "python", "beam-core")
 	build := ciPlanRead(t, "packaging/linux/build-and-check.sh")
-	ciWorkflowContains(t, "package build and checks", build, "github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.48.0", "SOURCE_DATE_EPOCH", "ubuntu:24.04", "debian:stable", "fedora:latest", "--network none", "dst=/packages,readonly", "dst=/verify,readonly", "lg-sim", `sha256sum "beam-linux-$arch.deb" "beam-linux-$arch.rpm"`)
+	ciWorkflowContains(t, "package build and checks", build, "github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.48.0", "SOURCE_DATE_EPOCH", "ubuntu:24.04", "debian:stable", "fedora:latest", "--network none", "dst=/packages,readonly", "dst=/verify,readonly", "lg-sim", `sha256sum "rimokon-linux-$arch.deb" "rimokon-linux-$arch.rpm"`)
 	check := ciPlanRead(t, "packaging/linux/check-installed.sh")
-	ciWorkflowContains(t, "installed package smoke", check, "dpkg -i", "rpm -U --nosignature", "BEAM_NO_DISCOVERY=1", "/usr/bin/beam", "beam --help", "beam version", "beam tv vol 21", "beam tv status", `sha256sum < "/packages/beam-linux-$arch"`, "sha256sum < /usr/bin/beam", `[[ $release_sum == "$installed_sum" ]]`)
+	ciWorkflowContains(t, "installed package smoke", check, "dpkg -i", "rpm -U --nosignature", "BEAM_NO_DISCOVERY=1", "/usr/bin/rimokon", "rimokon --help", "rimokon version", "beam version", "rimokon tv vol 21", "beam tv status", `sha256sum < "/packages/$release_binary"`, "sha256sum < /usr/bin/rimokon", "dpkg -r rimokon", "rpm -e rimokon", "legacy.$format", "upgrade-fixture", `[[ $release_sum == "$installed_sum" ]]`)
 	verify := strings.Index(check, "sha256sum -c /verify/SHA256SUMS")
 	if verify < 0 || verify > strings.Index(check, "rpm -U") || verify > strings.Index(check, "dpkg -i") {
 		t.Error("check both package digests before installing either package")
@@ -132,7 +132,7 @@ func TestLinuxPackageBuildRefusesFailedChecks(t *testing.T) {
 				testFile(t, filepath.Join(dir, name), shebang+"set -eu\n"+body, 0700)
 			}
 			write("beam-linux-amd64", `[[ $1 == version && $BEAM_NO_DISCOVERY == 1 ]]
-[[ ${0##*/} == beam ]]
+[[ ${0##*/} == rimokon ]]
 echo 'Beam v0.13.0'`)
 			write("uname", "echo x86_64")
 			write("git", "echo 1700000000")
@@ -143,8 +143,13 @@ echo 'Beam v0.13.0'`)
     cat > "$GOBIN/nfpm" <<'NFPM'
 `+shebang+`set -eu
 [[ $1 == package && $2 == --config && $4 == --packager && $6 == --target ]]
-echo "$5" >> "$FIXTURE/calls"
-[[ $5 != "$FAILURE" ]]
+if [[ $3 == packaging/linux/upgrade-fixture.yaml ]]; then
+    [[ $7 == */verify/legacy.$5 && $7 != "$FIXTURE/legacy.$5" ]]
+else
+    [[ $3 == packaging/linux/nfpm.yaml && $7 == "$FIXTURE/rimokon-linux-amd64.$5" ]]
+    echo "$5" >> "$FIXTURE/calls"
+    [[ $5 != "$FAILURE" ]]
+fi
 echo package > "$7"
 NFPM
     chmod +x "$GOBIN/nfpm"
@@ -156,7 +161,7 @@ fi`)
 [[ $7 == *,dst=/packages,readonly && $9 == *,dst=/verify,readonly ]]
 verify=${9#*,src=}
 verify=${verify%,dst=/verify,readonly}
-[[ -s $verify/SHA256SUMS ]]
+[[ -s $verify/SHA256SUMS && -s $verify/legacy.deb && -s $verify/legacy.rpm ]]
 echo "${10}" >> "$FIXTURE/calls"
 [[ ${10} != "$FAILURE" ]]`)
 			env := append(os.Environ(), "PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"), "RUNNER_TEMP="+dir, "FIXTURE="+dir, "FAILURE="+tc.failure)
@@ -173,9 +178,9 @@ func TestLinuxInstallDocsPreferReleasePackages(t *testing.T) {
 	doc := ciPlanRead(t, "docs/install.md")
 	_, section, _ := strings.Cut(doc, "## Ubuntu, Debian, Fedora")
 	section, _, _ = strings.Cut(section, "\n## ")
-	ciWorkflowContains(t, "install docs", section, "beam-linux-amd64.deb", "beam-linux-amd64.rpm", "beam-linux-arm64", "recommends", "yt-dlp", "ffmpeg")
+	ciWorkflowContains(t, "install docs", section, "rimokon-linux-amd64.deb", "rimokon-linux-amd64.rpm", "rimokon-linux-arm64", "recommends", "yt-dlp", "ffmpeg")
 	ciWorkflowExcludes(t, "install docs", section, "no `.deb`", "python3", "Python 3.")
-	if strings.Index(section, "beam-linux-amd64.deb") > strings.Index(section, "nix profile install") {
+	if strings.Index(section, "rimokon-linux-amd64.deb") > strings.Index(section, "nix profile install") {
 		t.Error("packages must be the first install route")
 	}
 	readme := ciPlanRead(t, "README.md")
