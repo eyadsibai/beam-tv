@@ -175,6 +175,16 @@ func (p *Player) GoesOnLate(d time.Duration) {
 	}
 }
 
+// GoesOnWhole has the clock of the video that's playing go on from the start of the second it was
+// at when its clock last started: as an LG's does after a resume.
+func (p *Player) GoesOnWhole() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.transport == "PLAYING" {
+		p.base = p.base.Truncate(time.Second)
+	}
+}
+
 // State is a copy of its state.
 func (p *Player) State() PlayerState {
 	p.mu.Lock()
