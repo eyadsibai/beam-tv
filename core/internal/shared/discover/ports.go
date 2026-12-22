@@ -26,6 +26,7 @@ const (
 	knockBurst          = 8
 	knockPause          = 4 * time.Millisecond
 	maxKnockConnections = 256
+	neighborCooldown    = 3 * time.Second
 )
 
 // knock connects to a port; tests replace it.
@@ -47,30 +48,37 @@ func openPorts(ctx context.Context, nets []Network, ports ...int) map[netip.Addr
 	if len(all) == 0 || len(ports) == 0 {
 		return found
 	}
-	probeBatch := func(batch []target, p int) bool {
+	probeBatch := func(batch []target, p int) (time.Time, bool) {
+		var started sync.WaitGroup
 		begun := 0
 		for _, t := range batch {
 			if ctx.Err() != nil {
-				return false
+				return time.Time{}, false
 			}
 			if !Allowed(t.addr.String()) {
 				continue
 			}
 			if begun++; begun%knockBurst == 0 && sleep(ctx, knockPause) != nil {
-				return false
+				return time.Time{}, false
 			}
 			select {
 			case slots <- struct{}{}:
 			case <-ctx.Done():
-				return false
+				return time.Time{}, false
 			}
 			wg.Add(1)
+			started.Add(1)
 			go func() {
 				defer func() { <-slots; wg.Done() }()
 				if ctx.Err() != nil {
+					started.Done()
 					return
 				}
-				c, err := knock(ctx, "tcp4", net.JoinHostPort(t.addr.String(), strconv.Itoa(p)))
+				address := net.JoinHostPort(t.addr.String(), strconv.Itoa(p))
+				// Signal at the dial boundary, not on completion. The
+				// next batch must account for late-starting probes.
+				started.Done()
+				c, err := knock(ctx, "tcp4", address)
 				if err != nil {
 					return
 				}
@@ -83,13 +91,28 @@ func openPorts(ctx context.Context, nets []Network, ports ...int) map[netip.Addr
 				found[t.addr][p] = true
 			}()
 		}
-		return true
+		started.Wait()
+		return time.Now(), true
 	}
 	// Schedule the first port at every selected address before spending
-	// slots on optional ports. Follow UDP's original batch spacing.
+	// slots on optional ports. A slow first batch can start its last
+	// connections late; the next must cool down after those starts too.
+	var lastStarted time.Time
 	for b, batch := range all {
 		begin := start.Add(time.Duration(b) * batchEvery)
-		if sleep(ctx, time.Until(begin)) != nil || !probeBatch(batch, ports[0]) {
+		if b > 0 {
+			// Include one pacing pause as margin for the handoff from
+			// the start barrier to the actual dial call.
+			if cooled := lastStarted.Add(neighborCooldown + knockPause); cooled.After(begin) {
+				begin = cooled
+			}
+		}
+		if sleep(ctx, time.Until(begin)) != nil {
+			return found
+		}
+		var ok bool
+		lastStarted, ok = probeBatch(batch, ports[0])
+		if !ok {
 			return found
 		}
 	}
@@ -101,19 +124,18 @@ func openPorts(ctx context.Context, nets []Network, ports ...int) map[netip.Addr
 	// cache would exceed the directed-address cap in a three-second window.
 	// Wait for the current attempts and the neighbor cooldown, only if the
 	// optional probe budget permits. In-flight ports can still overlap.
-	const cooldown = 3 * time.Second
 	for b := len(all) - 1; b >= 0; b-- {
 		if b != len(all)-1 {
 			wg.Wait()
-			if deadline, ok := ctx.Deadline(); ok && time.Until(deadline) <= cooldown {
+			if deadline, ok := ctx.Deadline(); ok && time.Until(deadline) <= neighborCooldown {
 				return found
 			}
-			if sleep(ctx, cooldown) != nil {
+			if sleep(ctx, neighborCooldown) != nil {
 				return found
 			}
 		}
 		for _, p := range ports[1:] {
-			if !probeBatch(all[b], p) {
+			if _, ok := probeBatch(all[b], p); !ok {
 				return found
 			}
 		}

@@ -262,12 +262,19 @@ func TestFirewallDiscoveryTCPBatchPressure(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
 		ports []int
+		mixed bool
 	}{
-		{"first port only", []int{lgPort}},
-		{"all ports", []int{lgPort, samsungPort, androidPort, castPort}},
+		{"first port only", []int{lgPort}, false},
+		{"all ports", []int{lgPort, samsungPort, androidPort, castPort}, false},
+		{"mixed primary response times", []int{lgPort}, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			n := network("127.77.2.1", "127.77.0.0/22")
+			all, _ := batches([]Network{n})
+			first := map[string]bool{}
+			for _, target := range all[0] {
+				first[target.addr.String()] = true
+			}
 			old := knock
 			defer func() { knock = old }()
 			type attempt struct {
@@ -288,6 +295,12 @@ func TestFirewallDiscoveryTCPBatchPressure(t *testing.T) {
 					primary[host] = true
 				}
 				mu.Unlock()
+				// The first batch's filtered ports stall. The second
+				// batch's closed ports return immediately, so it can
+				// consume the remaining slots faster than a stalled batch.
+				if tc.mixed && !first[host] {
+					return nil, errOff
+				}
 				wait, cancel := context.WithTimeout(ctx, knockWait)
 				defer cancel()
 				<-wait.Done()
@@ -314,6 +327,53 @@ func TestFirewallDiscoveryTCPBatchPressure(t *testing.T) {
 				t.Errorf("TCP pressure: %d distinct addresses in one 3-second window; cap %d", maxSeen, askedAtOnce)
 			}
 		})
+	}
+}
+
+// The next primary batch must cool down after the previous starts, without
+// requiring its connections to finish. The first fake waits for the second.
+func TestFirewallDiscoveryPrimaryCooldownWaitsForStarts(t *testing.T) {
+	n := loopbackNet(t)
+	oldAt, oldEvery, oldKnock := askedAtOnce, batchEvery, knock
+	defer func() { askedAtOnce, batchEvery, knock = oldAt, oldEvery, oldKnock }()
+	askedAtOnce, batchEvery = 1, 5*time.Millisecond
+	all, _ := batches([]Network{n})
+	first := all[0][0].addr.String()
+	firstStarted := make(chan time.Time, 1)
+	secondStarted := make(chan time.Time, 1)
+	second := make(chan struct{})
+	knock = func(ctx context.Context, _, address string) (net.Conn, error) {
+		host, _, err := net.SplitHostPort(address)
+		if err != nil {
+			return nil, err
+		}
+		if host == first {
+			firstStarted <- time.Now()
+			select {
+			case <-second:
+			case <-ctx.Done():
+			}
+		} else {
+			secondStarted <- time.Now()
+			close(second)
+		}
+		return nil, errOff
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	openPorts(ctx, []Network{n}, lgPort)
+	select {
+	case firstAt := <-firstStarted:
+		select {
+		case secondAt := <-secondStarted:
+			if secondAt.Sub(firstAt) < 3*time.Second {
+				t.Errorf("next batch started before cooldown: %v", secondAt.Sub(firstAt))
+			}
+		default:
+			t.Error("next batch waited for a preceding connection to finish")
+		}
+	default:
+		t.Error("first batch did not start")
 	}
 }
 
@@ -352,7 +412,7 @@ func TestFirewallDiscoverySlowKnocksStillAskEachPort(t *testing.T) {
 	release := make(chan struct{})
 	timer := time.AfterFunc(1100*time.Millisecond, func() { close(release) })
 	defer timer.Stop()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
 	var mu sync.Mutex
 	var tried []string
