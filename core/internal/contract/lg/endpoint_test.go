@@ -219,7 +219,6 @@ func TestLGWakeTargetRefusesChangedReceiver(t *testing.T) {
 	if len(markers) != 0 {
 		t.Fatal("opening the remote woke a different off receiver")
 	}
-
 }
 
 // The saved record stays the same when the environment override selects a

@@ -23,7 +23,7 @@ func TestMacPipeVolumeSimulator(t *testing.T) {
 	if os.Getenv("BEAM_MAC_SWIFT_VOLUME") != "1" {
 		t.Skip("run through macos/test-shell.sh with the Swift toolchain")
 	}
-	h := contract.New(t)
+	h := contract.New(t).With("BEAM_TEST_NO_WOL=1")
 	sim := contract.NewSim(t, func() (contract.Simulator, error) {
 		return lg.Start(lg.Options{Host: contract.Loopback(t, lg.Ports...)})
 	})
@@ -51,8 +51,7 @@ case "$*" in
     fi
     if [ -f "$HOME/legacy-status" ]; then
       rm "$HOME/legacy-status"
-      "$HOME/install/bin/beam" "$@" | sed -E 's/, "endpoint": "[^"]+", "wake_target": "[^"]+"//'
-      exit $?
+      exec "$HOME/install/bin/beam" status --json
     fi
     if [ -f "$HOME/hold-reconcile" ]; then
       rm "$HOME/hold-reconcile"
@@ -255,4 +254,9 @@ fi`)
 	if result.Code != 0 || !strings.Contains(result.Out, "PASS volume and mute from pipe") {
 		t.Fatalf("Mac volume pipe: exit %d\n%s\n%s", result.Code, result.Out, result.Err)
 	}
+	state := lgSim.State()
+	if len(state.Keys) != 1 || state.Keys[0] != "UP" || len(state.Pointer) != 0 || state.Text != "" {
+		t.Fatal("an unverified command was replayed after matching the receiver")
+	}
+
 }
