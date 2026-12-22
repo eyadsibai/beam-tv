@@ -136,6 +136,7 @@ FloatingWindow {
   }
   property bool restarting: false
   function wakeTv() {
+    if (!svc.canControlTV) return
     waking = true
     wakeGiveUp.restart()
     run(["beam", "tv", "on"])
@@ -513,7 +514,7 @@ FloatingWindow {
   Process {
     id: pipe
     command: ["beam", "tv", "pipe"]
-    running: win.visible
+    running: win.visible && win.svc.canControlTV
     stdinEnabled: true
     stdout: SplitParser {
       onRead: function(line) {
@@ -571,6 +572,11 @@ FloatingWindow {
         win.error = strings.t("service.migrationRequired")
         return
       }
+      if (!win.svc.canControlTV) {
+        win.restarting = false
+        reconnect.stop()
+        return
+      }
       if (win.restarting) { win.restarting = false; if (win.visible) pipe.running = true; return }
       if (code !== 0) {
         let lines = String(win.pipeErrors || "").trim().split("\n")
@@ -581,7 +587,7 @@ FloatingWindow {
       if (win.visible) reconnect.restart()
     }
   }
-  Timer { id: reconnect; interval: 3000; onTriggered: if (win.visible) pipe.running = true }
+  Timer { id: reconnect; interval: 3000; onTriggered: if (win.visible && win.svc.canControlTV) pipe.running = true }
 
   Timer {
     id: moveFlush

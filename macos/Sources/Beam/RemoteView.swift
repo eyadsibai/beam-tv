@@ -1,8 +1,50 @@
 import AppKit
 import SwiftUI
 
-/// The remote: the Linux remote's layout, keys and touchpad, in a Mac window.
+/// The panel seeds a new Remote, but cannot change an open window's speaker.
+@MainActor
+struct RemoteWindow: View {
+    @StateObject private var store: Store
+
+    init(initialSpeakerID: String?) {
+        _store = StateObject(wrappedValue: Store(initialSpeakerID: initialSpeakerID, pollWhenIdle: false))
+    }
+
+    var body: some View {
+        RemoteView().environmentObject(store)
+    }
+}
+
+/// Only the selected output's controls are mounted in the window.
 struct RemoteView: View {
+    @EnvironmentObject var store: Store
+
+    var body: some View {
+        if store.speakerMode {
+            VStack(alignment: .leading, spacing: 14) {
+                DevicePicker(confirmSwitch: true)
+                SpeakerControls()
+                Spacer()
+            }
+            .padding(18)
+            .onAppear { store.watching += 1 }
+            .onDisappear { store.watching -= 1 }
+        } else if store.loaded && store.configured {
+            TVRemoteView()
+        } else {
+            VStack(alignment: .leading, spacing: 14) {
+                DevicePicker(confirmSwitch: true)
+                Text(store.configured ? store.statusLine : "Set up a TV or speaker first")
+            }
+            .padding(18)
+            .onAppear { store.watching += 1 }
+            .onDisappear { store.watching -= 1 }
+        }
+    }
+}
+
+/// The remote: the Linux remote's layout, keys and touchpad, in a Mac window.
+private struct TVRemoteView: View {
     @EnvironmentObject var store: Store
     @StateObject private var session = RemoteSession()
     @State private var typed = ""
@@ -18,6 +60,7 @@ struct RemoteView: View {
         ZStack {
             VStack(spacing: 12) {
                 header
+                DevicePicker(confirmSwitch: true)
                 volume
                 if !store.scenes.isEmpty { scenes }
                 if cec {
@@ -79,7 +122,7 @@ struct RemoteView: View {
             if !cec {
                 Button {
                     store.newAction()
-                    Shell.fire("beam", ["tv", "peek"], timeout: nil)
+                    Shell.fire("beam", store.tvArgs(["tv", "peek"]), timeout: nil)
                 } label: { Image(systemName: "eye") }
                     .buttonStyle(.borderless).help("See the TV's screen")
             }
