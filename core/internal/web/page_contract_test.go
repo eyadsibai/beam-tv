@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -98,5 +99,39 @@ console.log(JSON.stringify([same, box.n, box.kids]));
 	want := []any{float64(1), float64(2), []any{"a", "b"}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("rebuild returned %v, want %v", got, want)
+	}
+}
+
+// A button that shows only an icon has nothing to read out without a label, and an icon
+// whose name is mistyped shows as an empty button.
+func TestPage_EveryIconIsDrawnAndEveryIconButtonIsNamed(t *testing.T) {
+	text := pageText(t)
+	used := regexp.MustCompile(`#i-([a-z]+)`).FindAllStringSubmatch(text, -1)
+	if len(used) < 15 {
+		t.Fatalf("found only %d icons", len(used))
+	}
+	for _, m := range used {
+		if !strings.Contains(text, `<symbol id="i-`+m[1]+`"`) {
+			t.Errorf("no icon is drawn for %q", m[1])
+		}
+	}
+	tags := regexp.MustCompile(`<[^>]+>`)
+	buttons := regexp.MustCompile(`(?s)<button([^>]*)>(.*?)</button>`).FindAllStringSubmatch(text, -1)
+	if len(buttons) < 20 {
+		t.Fatalf("found only %d buttons", len(buttons))
+	}
+	for _, b := range buttons {
+		if strings.TrimSpace(tags.ReplaceAllString(b[2], "")) == "" && !strings.Contains(b[1], "aria-label=") {
+			t.Errorf("a button has no name: %s", b[0])
+		}
+	}
+}
+
+// The page asks no other server for anything but YouTube's search pictures.
+func TestPage_NamesNoFontHost(t *testing.T) {
+	for _, m := range regexp.MustCompile(`url\(([^)]*)\)`).FindAllStringSubmatch(pageText(t), -1) {
+		if !strings.HasPrefix(m[1], "/fonts/") {
+			t.Errorf("the page loads %s", m[1])
+		}
 	}
 }
