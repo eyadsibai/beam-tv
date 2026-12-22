@@ -3,9 +3,10 @@ import Quickshell
 import Quickshell.Io
 import qs.Commons as Commons
 
-// State and actions for the living-room widget. Everything goes through the
+// State and actions for the living-room widget's panel. Everything goes through the
 // `beam` command (~/.local/bin/beam), so the widget follows the default TV and the
-// speaker in ~/.config/beam/config.toml like the terminal does.
+// speaker in ~/.config/beam/config.toml like the terminal does. The remote and the caster
+// are Beam's own app (apps/linux in beam-tv), which beam remote --window opens.
 Item {
   id: root
 
@@ -35,13 +36,14 @@ Item {
   // Optimistic values so controls react immediately; -1 / "" means "follow
   // the last status".
   property int _volume: -1
+  property int _muted: -1
   property int _tvPower: -1
   property int _screenActive: -1
 
   readonly property bool tvReachable: tv.reachable === true
   // A speaker-only home is configured, but has no target for TV commands.
   // A saved standby TV or a reachable explicit host is still a valid target.
-  readonly property bool canControlTV: loaded && !missingCli && !migrationPending && (tvs.length > 0 || tvReachable)
+  readonly property bool canControlTV: loaded && !missingCli && !migrationPending && (target ? tvs.some(function(t) { return t.id === target }) : tvReachable)
   readonly property bool tvOn: _tvPower === -1 ? tv.on === true : _tvPower === 1
   // An LG TV in Screen Off: on, the sound playing, the panel dark. The power switch shows
   // it on, and turns the TV off; the panel's screen row (and a button in the remote)
@@ -54,8 +56,11 @@ Item {
   readonly property bool hasSonos: !!sonos.host
   // What to call it: the brand people see on the box
   readonly property string speakerBrand: ({ heos: "HEOS", musiccast: "MusicCast" })[String(sonos.kind || "")] || "Sonos"
+  // In a speaker-only home, pin the selected speaker just as a TV is pinned.
+  readonly property string standaloneSpeaker: !target && hasSonos ? String(sonos.id || "") : ""
+  readonly property bool canControlAudio: canControlTV || (loaded && !missingCli && !migrationPending && standaloneSpeaker !== "")
   readonly property bool volumeReachable: hasSonos ? sonosReachable : tvOn
-  readonly property bool muted: hasSonos ? sonosMuted : tv.muted === true
+  readonly property bool muted: _muted >= 0 ? _muted === 1 : (hasSonos ? sonosMuted : tv.muted === true)
   readonly property var _reportedVolume: hasSonos ? sonos.volume : tv.volume
   readonly property int volume: _volume >= 0 ? _volume : (_reportedVolume === undefined || _reportedVolume === null ? 0 : _reportedVolume)
   // A TV over HDMI-CEC reports a level only through an audio system (a soundbar or receiver);
@@ -104,22 +109,6 @@ Item {
   // What the running action is, for showing a spinner in the right place:
   // "power", "screen", "scene", "key", or "" when nothing runs.
   property string actionKind: ""
-
-  // Casting goes through the cast service (~/.local/bin/cast), which keeps playing
-  // when the panel closes. `cast watch` streams its state while the panel is open.
-  property var videos: []
-  property var cs: ({ state: "idle", queue: [], index: -1, position: 0, duration: 0 })
-  property bool watchCast: false
-  readonly property bool casting: ["preparing", "starting", "playing", "paused"].indexOf(cs.state) >= 0
-  readonly property string castPath: String(cs.src || "")
-  readonly property string castName: String(cs.title || "")
-  readonly property string castState: cs.state === "error" ? "failed" : (cs.state === "playing" || cs.state === "paused" ? cs.state : "starting")
-  readonly property string castMessage: String(cs.message || "")
-  readonly property int castPosition: cs.position || 0
-  readonly property int castDuration: cs.duration || 0
-  readonly property bool castSubtitles: cs.subtitles === true
-  readonly property int queueLength: cs.queue ? cs.queue.length : 0
-  readonly property bool hasNext: cs.index + 1 < queueLength
 
   readonly property int refreshIntervalSec: {
     var n = parseInt(String(settings && settings.refreshIntervalSec !== undefined ? settings.refreshIntervalSec : 30), 10)
@@ -183,42 +172,59 @@ Item {
     return parts.join(" · ")
   }
 
-  function refresh() {
-    if (statusProcess.running) return
-    statusProcess.running = true
+  // ---- which TV: the panel controls the TV picked in it, apart from the saved default ----
+  // It starts on the default (beam status names it) and follows it until a TV is picked.
+  // Picking one changes only what the panel controls; Make default (beam use) is its own
+  // action. Every command names the TV it is for, so one the user started for a TV goes to
+  // that TV even if another is picked before it runs.
+  property string selected: ""
+  readonly property string target: selected || String(tv.id || "")
+  readonly property string defaultTv: String((tvs.filter(function(t) { return t.default === true })[0] || {}).id || "")
+  readonly property bool canMakeDefault: target !== "" && defaultTv !== "" && target !== defaultTv
+  function targetedFor(name, args) { return name ? ["-t", "=" + name].concat(args) : args }
+  function targeted(args) { return targetedFor(target, args) }
+  // What to call a TV on screen: its name, with spaces for _. Names are [a-z0-9_], so no two
+  // TVs read the same. The Linux app's copy is the same.
+  function tvLabel(id) { return String(id || "").replace(/_/g, " ") }
+  readonly property string targetLabel: tvLabel(target)
+  function selectTv(id) {
+    if (!id || id === target) return
+    // A level still waiting to be sent goes to the TV it was set for, before it is forgotten
+    if (volumeDebounce.running) {
+      volumeDebounce.stop()
+      runVolume(["vol", String(_volume)], _volumeFor, _volumeSpeakerFor)
+    }
+    selected = id
+    // Nothing known of the old TV may show under the new one's name
+    tv = ({ id: id })
+    sonos = ({})
+    _volume = -1
+    _muted = -1
+    _tvPower = -1
+    sleepEnd = 0
+    powerSettle.stop()
+    refresh()
+  }
+  function makeDefault() {
+    if (!canMakeDefault) return
+    run(["use", "=" + target], strings.t("service.action.useTv").arg(tvLabel(target)), "use", true)
   }
 
-  // The app buttons: your favourites (apps in config.toml) the current TV can open, from `beam apps
-  // --json`. Asked again when the TV changes, when the remote opens, and while the panel
-  // or remote is open (fastPolling), when the TV answers after a list made without it or
-  // at most once a minute (beam keeps the TV's own list for 10 minutes).
-  property var apps: []
-  property string _appsFor: ""      // the TV the buttons are for
-  property bool _appsChecked: false
-  property double _appsAt: 0
-  property bool _appsMadeReachable: false   // the TV answered when the list was made
-  property bool _appsForcePending: false    // asked for while one ran (apps in config.toml may have changed)
-  readonly property var appButtons: apps.filter(function(a) { return a.available === true && a.id })
-  readonly property string _appsKey: String(tv.id || "") + "/" + String(tv.backend || "")
-  function refreshApps(force) {
-    var key = _appsKey
-    if (key !== _appsFor) apps = []   // another TV: none of the old buttons may apply
-    if (!canControlTV) return
-    if (appsProcess.running) { if (force) _appsForcePending = true; return }
-    // Once a minute; at once when a list made while the TV was away can now be checked
-    // (not again and again for a TV that answers but won't list its apps)
-    var stale = fastPolling && (Date.now() - _appsAt > 60000 || (!_appsChecked && tvReachable && !_appsMadeReachable))
-    if (!force && key === _appsFor && !stale) return
-    appsProcess.forKey = key
-    appsProcess.madeReachable = tvReachable
-    // Pinned to the TV the status named, so a switch in the meantime can't answer for another
-    appsProcess.command = tv.id ? ["beam", "-t", String(tv.id), "apps", "--json"] : ["beam", "apps", "--json"]
-    appsProcess.running = true
+  function refresh() {
+    if (statusProcess.running) {
+      if (statusProcess.forSelected !== selected) _refreshAgain = true
+      return
+    }
+    statusProcess.forSelected = selected
+    statusProcess.command = ["beam"].concat(targetedFor(selected, ["status", "--json"]))
+    statusProcess.running = true
   }
+  property bool _refreshAgain: false
 
   // Migration requires user action; ordinary status errors retain the polling cadence.
   // Display localized messages without copying private stderr.
   function statusFailure(code) {
+    if (code === 2) loaded = false
     if (code === 78) {
       migrationPending = true
       missedPolls = Math.min(missedPolls + 1, 5)
@@ -234,10 +240,7 @@ Item {
       return
     }
     // A successful status means the active settings are usable again.
-    if (migrationPending) {
-      migrationPending = false
-      if (watchCast) castWatchRestart.restart()
-    }
+    migrationPending = false
     tv = parsed.tv || {}
     setup = parsed.setup || {}
     tvs = parsed.tvs || []
@@ -250,18 +253,18 @@ Item {
     sleepEnd = !isNaN(at) ? at : typeof tv.sleep_in === "number" ? now + tv.sleep_in * 1000 : 0
     loaded = true
     if (_volume >= 0 && !volumeProcess.running && !volumeDebounce.running) _volume = -1
+    if (_muted >= 0 && !volumeProcess.running) _muted = -1
     if (_tvPower !== -1 && (tv.on === true) === (_tvPower === 1)) _tvPower = -1
     if (_screenActive !== -1 && (screen.active === true) === (_screenActive === 1)) _screenActive = -1
     // An action's failure stays said for a while (holdError): the status doesn't clear it
     if (!actionProcess.running && !volumeProcess.running && !errorHold.running) lastError = ""
-    refreshApps(false)
     // Nothing answered: ask less and less often (see the poll timer), from home or not.
     missedPolls = anyReachable ? 0 : Math.min(missedPolls + 1, 5)
   }
 
   // Long-running actions (power, scenes, playback): one at a time. Returns whether it
   // started, so a caller shows its result early only for an action that's really running.
-  function run(args, label, kind) {
+  function run(args, label, kind, untargeted) {
     if (!canControlTV && ["power", "screen", "app", "key", "sleep", "use"].indexOf(kind) >= 0) return false
     if (actionProcess.running) {
       actionStatus = strings.t("service.stillRunning").arg(runningLabel)
@@ -273,7 +276,7 @@ Item {
     actionStatus = strings.t("service.running").arg(runningLabel)
     lastError = ""
     errorHold.stop()
-    actionProcess.command = ["beam"].concat(args)
+    actionProcess.command = ["beam"].concat(untargeted ? args : targeted(args))
     actionProcess.running = true
     return true
   }
@@ -287,11 +290,6 @@ Item {
     powerSettle.restart()
   }
   function toggleTvPower() { setTvPower(!tvOn) }
-  // An app button: opened on the TV its list was made for (refreshApps pins it the same
-  // way), and a failure said, as any action's
-  function openApp(id, label) {
-    run(tv.id ? ["-t", String(tv.id), "tv", "app", id] : ["tv", "app", id], strings.t("service.action.openApp").arg(label), "app")
-  }
   function setScreen(on) {
     if (!run(["screen", on ? "on" : "off"], strings.t(on ? "service.action.screenOn" : "service.action.screenOff"), "screen")) return
     _screenActive = on ? 1 : 0
@@ -311,83 +309,82 @@ Item {
     _screenActive = on ? 1 : 0
     screenSettle.restart()
   }
-  // Make another TV the one the widget (and `beam`) controls
-  function useTv(id) { run(["use", id], strings.t("service.action.useTv").arg(id), "use") }
   function runScene(name) { run([name], strings.t("service.action.scene").arg(name), "scene") }
   // Screen Off: the picture back, the sound as it was (beam tv screen on, LG)
   function screenOnTv() { run(["tv", "screen", "on"], strings.t("service.action.tvScreenOn"), "power") }
   function cancelSleep() {
     if (run(["tv", "off", "--cancel"], strings.t("service.action.cancelSleep"), "sleep")) sleepEnd = 0
   }
-  function tvKey(action) { run(["tv", action], action.charAt(0).toUpperCase() + action.slice(1), "key") }
-
   // Volume/mute have their own process so they work while a scene runs.
+  // Each goes to the TV it was set for, even when another is picked before it's sent.
   function setVolume(v) {
+    if (!canControlAudio) return
     _volume = Math.max(0, Math.min(100, Math.round(v)))
+    _volumeFor = target
+    _volumeSpeakerFor = standaloneSpeaker
     volumeDebounce.restart()
   }
+  property string _volumeFor: ""
+  property string _volumeSpeakerFor: ""
   function nudgeVolume(delta) {
+    if (!canControlAudio) return
     if (volumeLevel) setVolume(volume + delta)
-    else if (volumeProcess.running) _pendingSteps += delta > 0 ? 1 : -1   // every press counts
+    else if (volumeProcess.running) {
+      if (_pendingSteps !== 0 && _stepsFor !== target) _pendingSteps = 0   // presses for a TV no longer picked
+      _pendingSteps += delta > 0 ? 1 : -1   // every press counts
+      _stepsFor = target
+    }
     else runVolume(["vol", delta > 0 ? "up" : "down"])
   }
   function toggleMute() {
-    if (hasSonos) sonos = Object.assign({}, sonos, { muted: !sonosMuted })
-    else tv = Object.assign({}, tv, { muted: !muted })
-    runVolume([muted ? "mute" : "unmute"])
+    if (!canControlAudio) return
+    var next = !muted
+    _muted = next ? 1 : 0
+    runVolume([next ? "mute" : "unmute"])
   }
-  // The TV's own volume and mute, from the remote's pipe the moment they change on the TV
-  // (#617). Only the TV's: with a speaker linked, the level shown stays the speaker's; a
-  // level being set (_volume) shows until the next status, and a mute on its way stays.
-  function applyTvVolume(level, isMuted) {
-    var change = { volume: level }
-    if (!_muteInFlight()) change.muted = isMuted
-    tv = Object.assign({}, tv, change)
+  // The remote sends the TV's own volume over local IPC. Never use it for
+  // another picked TV or for the linked speaker's displayed level and mute.
+  function applyTvVolume(name, level, isMuted) {
+    if (!canControlTV || !name || name !== target || name !== tv.id ||
+        !Number.isInteger(level) || level < 0 || level > 100) return
+    tv = Object.assign({}, tv, { volume: level, muted: isMuted })
   }
-  // A mute or unmute the bar sent that hasn't ended, or one waiting its turn
-  function _muteInFlight() {
-    var isMute = function(word) { return word === "mute" || word === "unmute" }
-    return (volumeProcess.running && isMute(volumeProcess.command[1])) || (!!_pendingVolume && isMute(_pendingVolume[0]))
+  function rollbackVolume(args, name, speaker) {
+    if (name !== target || speaker !== standaloneSpeaker) return
+    let pending = _pendingVolume
+    let here = pending && pending.target === name && pending.speaker === speaker
+    const isMute = function(word) { return word === "mute" || word === "unmute" }
+    if (isMute(args[0])) {
+      if (!here || !isMute(pending.args[0])) _muted = -1
+    } else if (args[0] === "vol") {
+      let newerSlider = volumeDebounce.running && _volumeFor === name && _volumeSpeakerFor === speaker
+      if (!newerSlider && (!here || pending.args[0] !== "vol")) _volume = -1
+    }
   }
-  function runVolume(args) {
+  function runVolume(args, forTarget, forSpeaker) {
+    if (forTarget === undefined && !canControlAudio) return
+    var name = forTarget === undefined ? target : forTarget
+    var speaker = forTarget === undefined ? standaloneSpeaker : (forSpeaker || "")
     lastError = ""   // the next action clears an earlier one's failure
     errorHold.stop()
-    if (volumeProcess.running) { _pendingVolume = args; return }
-    volumeProcess.command = ["beam"].concat(args)
+    if (volumeProcess.running) { _pendingVolume = { args: args, target: name, speaker: speaker }; return }
+    volumeProcess.forTarget = name
+    volumeProcess.forSpeaker = speaker
+    volumeProcess.args = args
+    volumeProcess.command = ["beam"].concat(speaker ? ["-s", "=" + speaker].concat(args) : targetedFor(name, args))
     volumeProcess.running = true
   }
-  property var _pendingVolume: null
+  property var _pendingVolume: null   // { args, target, speaker }
   property int _pendingSteps: 0   // vol up (+) and down (-) presses waiting, when there's no level to set
+  property string _stepsFor: ""   // the TV they're for
 
-  function refreshVideos() {
-    if (!videosProcess.running) videosProcess.running = true
-  }
-
-  function castCmd(args) { Quickshell.execDetached(["cast"].concat(args)) }
-  // `cast play|add` with files, folders or links. They go on its stdin, one a line, never in
-  // its arguments: any program on this computer can read those, and a link may carry a token.
-  function castInput(args, targets) {
-    if (!targets || targets.length === 0) return
-    lastError = ""   // the next action clears an earlier one's failure
-    errorHold.stop()
-    // One a line: a name with a line break in it would become two (beam cast in a terminal can)
-    if (targets.some(function(t) { return /[\r\n]/.test(t) })) {
-      root.holdError(strings.t("service.castLineBreak"))
-      return
-    }
-    var job = stdinJob.createObject(root, {
-      command: ["cast"].concat(args, ["--stdin"]),
-      input: targets.join("\n") + "\n"
-    })
-    if (job) job.running = true
-  }
   // ---- beam's log (beam logs) ----
   // A process the plugin ran failed: the words of its command that are plainly command words
   // (never a file, a link, a search or anything that went on its stdin), its exit code and
   // the last line it said on stderr, as a plugin line in beam's log. beam's own commands log
   // themselves too; this says the bar ran it, and catches what isn't beam.
-  // Words beam and its tools take as commands (tvcommon.COMMAND_WORDS, and beam log_name's
-  // lists): only these are named; anything else (a title, a word of a search) is "…"
+  // Words Beam recognizes as commands: only these are named; anything else (a title,
+  // a word of a search) is "…"
   readonly property var knownWords: [
     "--all", "--audio", "--extend", "--help", "--json", "--library", "--mirror", "--mode",
     "--no-audio", "--pos", "--scale", "--stdin", "--version", "-f", "-h", "-n", "adapters", "adb", "add", "app", "apps",
@@ -475,88 +472,12 @@ Item {
     }
   }
 
-  function cast(path) { if (path) castInput(["play"], [path]) }
-  // ---- pasted links: core/internal/shared/youtube's rules; core/internal/contract/frontend checks the JavaScript copies agree ----
-  // What a box holds: "" (not a link), "web" (any other link: cast it), "youtube" (a video:
-  // the TV's YouTube app) or "youtubeNoVideo" (a YouTube link with no video in it).
-  function linkKind(text) {
-    var t = String(text || "").trim()
-    if (!/^https?:\/\/\S+$/i.test(t)) return ""
-    if (!/^https?:\/\/([a-z0-9-]+\.)*(youtube\.com|youtu\.be|youtube-nocookie\.com)(:[0-9]+)?([\/?#]|$)/i.test(t)) return "web"
-    return youTubeVideoId(t) !== "" ? "youtube" : "youtubeNoVideo"
-  }
-  // The video id in a YouTube link, or "". Ids are ASCII, and keep their case (the key before
-  // one, as the host, is any case); /embed/videoseries is a playlist.
-  function youTubeVideoId(text) {
-    var re = /(?:[?&][vV]=|[yY][oO][uU][tT][uU]\.[bB][eE]\/|\/[sS][hH][oO][rR][tT][sS]\/|\/[eE][mM][bB][eE][dD]\/|\/[lL][iI][vV][eE]\/)([A-Za-z0-9_-]{11})(?![A-Za-z0-9_-])/g
-    var t = String(text || ""), m
-    while ((m = re.exec(t)) !== null)
-      if (m[1] !== "videoseries") return m[1]
-    return ""
-  }
-  // Why a YouTube link has no video: "playlist", "channel", "cut" (its id is cut short or garbled),
-  // "page" (YouTube's home, a feed or another page) or "other" (not a YouTube link)
-  function youTubeNoVideoReason(text) {
-    var t = String(text || "")
-    if (!/^\s*https?:\/\/([a-z0-9-]+\.)*(youtube\.com|youtu\.be|youtube-nocookie\.com)(:[0-9]+)?([\/?#]|\s*$)/i.test(t)) return "other"
-    if (/[?&]list=/.test(t)) return "playlist"
-    if (/youtube\.com\/(@|channel\/|c\/|user\/)/i.test(t)) return "channel"
-    var re = /(?:[?&][vV]=|[yY][oO][uU][tT][uU]\.[bB][eE]\/|\/[sS][hH][oO][rR][tT][sS]\/|\/[eE][mM][bB][eE][dD]\/|\/[lL][iI][vV][eE]\/)([A-Za-z0-9_-]+)/g
-    var m
-    while ((m = re.exec(t)) !== null)
-      if (m[1] !== "videoseries") return "cut"
-    return "page"
-  }
-  // ---- pasted links: end ----
-  // Why a YouTube link has nothing to play, in the bar's language
-  function youTubeNoVideoMessage(text) { return strings.t("remote.link.noVideo." + youTubeNoVideoReason(text)) }
-
-  // A YouTube link from the caster: the video plays in the TV's YouTube app, as from the
-  // remote. The link goes on stdin, never in the arguments. How it goes shows in youtubeStatus
-  // (the TV turning on, "pick an account"), apart from the bar's actions, so neither
-  // overwrites the other. False when it didn't start: one is starting already (it says so).
-  property string youtubeStatus: ""
-  function playYouTubeLink(link) {
-    if (!link) return false
-    if (youtubeProcess.running) {
-      youtubeStatus = strings.t("service.youtube.busy")
-      return false
-    }
-    youtubeStatus = strings.t("remote.yt.startingLink")
-    lastError = ""
-    errorHold.stop()
-    youtubeProcess.input = link
-    youtubeProcess.stdinEnabled = true
-    youtubeProcess.running = true
-    return true
-  }
-  function stopCast() { castCmd(["stop"]) }
-  function seekCast(secs) { castCmd(["seek", String(Math.max(0, Math.round(secs)))]) }
-  function toggleCast() { castCmd(["toggle"]) }
-  function nextCast() { castCmd(["next"]) }
-
-  function browseVideo() {
-    if (!browseProcess.running) browseProcess.running = true
-  }
-
-  function formatTime(secs) {
-    if (secs < 0) return "–:––"
-    var h = Math.floor(secs / 3600), m = Math.floor(secs / 60) % 60, s = secs % 60
-    var mm = h > 0 && m < 10 ? "0" + m : String(m)
-    return (h > 0 ? h + ":" : "") + mm + ":" + (s < 10 ? "0" : "") + s
-  }
-
-  function formatSize(bytes) {
-    if (bytes >= 1073741824) return strings.t("service.size.gb").arg(Commons.I18n.formatNumber(bytes / 1073741824, 1))
-    if (bytes >= 1048576) return strings.t("service.size.mb").arg(Commons.I18n.formatNumber(Math.round(bytes / 1048576)))
-    return strings.t("service.size.kb").arg(Commons.I18n.formatNumber(Math.max(1, Math.round(bytes / 1024))))
-  }
-
   // Polls in a row where neither the TV, the speaker nor the screen answered (at most 5).
   property int missedPolls: 0
   // Every refreshIntervalSec while something answers; while nothing does (the TV is
   // unplugged, or this laptop is away from home), twice as long after each miss, up
-  // to 5 minutes. Opening the panel or the remote polls every 5s unless conversion is needed.
+  // to 5 minutes. Opening the panel polls every 5s unless conversion is needed (the remote
+  // app polls on its own).
   readonly property int pollIntervalSec: fastPolling && !migrationPending ? 5
       : Math.min(Math.max(refreshIntervalSec, 300), refreshIntervalSec * Math.pow(2, missedPolls))
 
@@ -571,7 +492,7 @@ Item {
   Timer {
     id: volumeDebounce
     interval: 150
-    onTriggered: root.runVolume(["vol", String(root._volume)])
+    onTriggered: root.runVolume(["vol", String(root._volume)], root._volumeFor, root._volumeSpeakerFor)
   }
 
   // The TV takes a while to wake or sleep; stop pretending after 45s.
@@ -584,89 +505,6 @@ Item {
     id: screenSettle
     interval: 45000
     onTriggered: { root._screenActive = -1; root.refresh() }
-  }
-
-  Process {
-    id: videosProcess
-    command: ["cast", "videos"]
-    stdout: StdioCollector { id: videosOut; waitForEnd: true }
-    onExited: function(code) {
-      if (code !== 0) root.logFailure(command, code, "")
-      if (code !== 0) return
-      try {
-        let rows = JSON.parse(videosOut.text)
-        root.videos = Array.isArray(rows) ? rows.slice(0, 500) : []
-      } catch (e) {
-        root.videos = []
-      }
-    }
-  }
-
-  Process {
-    id: castWatch
-    command: ["cast", "watch"]
-    running: root.watchCast && !root.migrationPending
-    stdout: SplitParser {
-      onRead: function(line) {
-        try { root.cs = JSON.parse(line) } catch (e) {}
-      }
-    }
-    // cast watch ends when the cast service quits (idle for an hour, `cast quit`);
-    // keep following it while someone's watching, as the cast window does.
-    // One that fails at once (cast missing, a broken install) is started again less and
-    // less often, up to once a minute; one that ran a while starts over at 2 s.
-    property real startedAt: 0
-    onStarted: startedAt = Date.now()
-    onExited: function(code) {
-      if (code !== 0) root.logFailure(command, code, "")
-      if (code === 78) {
-        root.migrationPending = true
-        castWatchRestart.stop()
-        return
-      }
-      if (root.migrationPending) return
-      castWatchRestart.interval = code !== 0 && Date.now() - startedAt < 10000
-        ? Math.min(castWatchRestart.interval * 2, 60000) : 2000
-      if (root.watchCast) castWatchRestart.restart()
-    }
-  }
-  Timer { id: castWatchRestart; interval: 2000; onTriggered: castWatch.running = Qt.binding(function() { return root.watchCast && !root.migrationPending }) }
-
-  // One castInput command: it writes its input, closes stdin and goes once it has exited,
-  // or once it has failed to start (cast missing), which never emits exited.
-  Component {
-    id: stdinJob
-    Process {
-      property string input: ""
-      property bool began: false
-      stdinEnabled: true
-      onStarted: { began = true; write(input); stdinEnabled = false }
-      onExited: function(code) { if (code !== 0) root.logFailure(command, code, ""); destroy() }
-      onRunningChanged: if (!running && !began) destroy()
-    }
-  }
-
-  // GTK file chooser for videos outside the usual folders.
-  Process {
-    id: browseProcess
-    property bool exited: false
-    command: ["zenity", "--file-selection", "--title=" + strings.t("service.browse.title"),
-      "--file-filter=" + strings.t("service.browse.videos") + " | *.mp4 *.mkv *.webm *.mov *.m4v *.avi *.ts *.MP4 *.MKV *.MOV",
-      "--file-filter=" + strings.t("service.browse.all") + " | *"]
-    stdout: StdioCollector { id: browseOut; waitForEnd: true }
-    onRunningChanged: {
-      if (running) exited = false
-      // A missing zenity binary never emits onExited.
-      else if (!exited) Qt.callLater(function() {
-        if (!browseProcess.exited) { root.lastError = strings.t("service.needZenity"); root.log("WARN", "zenity isn't installed") }
-      })
-    }
-    onExited: function(code) {
-      if (code !== 0) root.logFailure(command, code, "")
-      exited = true
-      var path = String(browseOut.text || "").trim()
-      if (code === 0 && path !== "") root.cast(path)
-    }
   }
 
   Timer { id: statusClear; interval: 3000; onTriggered: root.actionStatus = "" }
@@ -684,9 +522,10 @@ Item {
   Process {
     id: statusProcess
     property bool exited: false
+    property string forSelected: ""   // the pick it asked about: a reply for an earlier one is dropped
     command: ["beam", "status", "--json"]
     stdout: StdioCollector { id: statusOut; waitForEnd: true }
-    stderr: StdioCollector { waitForEnd: true }
+    stderr: StdioCollector { id: statusErr; waitForEnd: true }
     onRunningChanged: {
       if (running) exited = false
       // A command that isn't on PATH never starts, so it never emits onExited.
@@ -698,32 +537,24 @@ Item {
       if (code !== 0) root.logFailure(command, code, "")
       exited = true
       root.missingCli = false
+      if (forSelected !== root.selected) {
+        root._refreshAgain = false
+        Qt.callLater(root.refresh)
+        return
+      }
       if (code === 0) root.applyStatus(statusOut.text)
+      else if (code === 2 && root.selected !== "" && /^beam: no TV called /m.test(String(statusErr.text || ""))) {
+        // The TV picked is no longer set up (beam forget): back to the default. Exit 2 is
+        // also settings beam can't read; the pick stays through that, and it is said.
+        root.loaded = false
+        root.tv = ({})
+        root.sonos = ({})
+        root.selected = ""
+        Qt.callLater(root.refresh)
+        return
+      }
       else root.statusFailure(code)
-    }
-  }
-
-  Process {
-    id: appsProcess
-    property string forKey: ""
-    property bool madeReachable: false
-    stdout: StdioCollector { id: appsOut; waitForEnd: true }
-    onExited: function(code) {
-      if (code !== 0) root.logFailure(command, code, "")
-      var again = root._appsForcePending
-      root._appsForcePending = false
-      // The TV changed while this ran: its buttons are for the old one. Ask for the new one.
-      if (forKey !== root._appsKey) { Qt.callLater(function() { root.refreshApps(true) }); return }
-      if (again) Qt.callLater(function() { root.refreshApps(true) })
-      root._appsAt = Date.now()
-      root._appsFor = forKey
-      root._appsMadeReachable = madeReachable
-      if (code !== 0) return
-      try {
-        let parsed = JSON.parse(appsOut.text)
-        root.apps = Array.isArray(parsed.apps) ? parsed.apps : []
-        root._appsChecked = parsed.checked === true
-      } catch (e) {}
+      if (root._refreshAgain) { root._refreshAgain = false; Qt.callLater(root.refresh) }
     }
   }
 
@@ -754,49 +585,26 @@ Item {
   }
 
   Process {
-    id: youtubeProcess
-    property string input: ""
-    command: ["beam", "tv", "youtube", "--stdin"]
-    onStarted: { write(input + "\n"); stdinEnabled = false }
-    // What holds it up, as the remote shows it
-    stdout: SplitParser {
-      onRead: function(line) {
-        if (/turning it on/.test(line)) root.youtubeStatus = strings.t("remote.yt.waking")
-        else if (/who's watching/.test(line)) root.youtubeStatus = strings.t("remote.yt.pickAccount")
-      }
-    }
-    stderr: StdioCollector { id: youtubeErr; waitForEnd: true }
-    onExited: function(code) {
-      if (code !== 0) root.logFailure(command, code, youtubeErr.text)
-      if (code !== 0) {
-        let lines = String(youtubeErr.text || "").trim().split("\n")
-        root.holdError(lines[lines.length - 1] || strings.t("service.failed").arg(strings.t("service.action.youtube")))
-        root.youtubeStatus = ""
-      } else {
-        root.youtubeStatus = strings.t("remote.yt.playing")
-        youtubeStatusClear.restart()
-      }
-    }
-  }
-  Timer { id: youtubeStatusClear; interval: 5000; onTriggered: if (!youtubeProcess.running) root.youtubeStatus = "" }
-
-  Process {
     id: volumeProcess
+    property string forTarget: ""
+    property string forSpeaker: ""
+    property var args: []
     stderr: StdioCollector { id: volumeErr; waitForEnd: true }
     onExited: function(code) {
       if (code !== 0) root.logFailure(command, code, volumeErr.text)
       if (code !== 0) {
         let lines = String(volumeErr.text || "").trim().split("\n")
         root.holdError(lines[lines.length - 1] || (root.hasSonos ? strings.t("service.speakerNoAnswer").arg(root.speakerBrand) : strings.t("service.tvNoAnswer")))
+        root.rollbackVolume(volumeProcess.args, volumeProcess.forTarget, volumeProcess.forSpeaker)
       }
       if (root._pendingVolume) {
         let next = root._pendingVolume
         root._pendingVolume = null
-        root.runVolume(next)
+        root.runVolume(next.args, next.target, next.speaker)
       } else if (root._pendingSteps !== 0) {
         let up = root._pendingSteps > 0
         root._pendingSteps += up ? -1 : 1
-        root.runVolume(["vol", up ? "up" : "down"])
+        root.runVolume(["vol", up ? "up" : "down"], root._stepsFor)
       } else {
         delayedRefresh.restart()
       }

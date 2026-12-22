@@ -128,8 +128,13 @@ func changeTV(want string, do func(c *change, name string, s *Dict) error) (name
 		if err != nil {
 			return err
 		}
-		names, _ := TVs(s)
-		if name, err = Pick(want, names, "TV"); err != nil {
+		names, devices := TVs(s)
+		if exact, ok := strings.CutPrefix(want, "="); ok {
+			if _, err = exactDevice(exact, names, devices, "TV"); err != nil {
+				return err
+			}
+			name = exact
+		} else if name, err = Pick(want, names, "TV"); err != nil {
 			return err
 		}
 		return do(c, name, s)
