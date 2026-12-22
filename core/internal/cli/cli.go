@@ -424,11 +424,8 @@ func (b *beam) run(ctx context.Context, args []string) int {
 		fmt.Fprintf(b.stderr, "beam: %s needs a %s name\n", option, target)
 		return 2
 	}
-	if len(words) > 1 && words[0] == "cast" && words[1] == "--plan" {
-		return b.castPlan(ctx, words[2:], "")
-	}
-	if len(words) > 2 && words[1] == "cast" && words[2] == "--plan" && !isCommand(words[0]) && !safeScene(words[0]) {
-		return b.castPlan(ctx, words[3:], words[0])
+	if code, done := b.castPlanRequest(ctx, words); done {
+		return code
 	}
 	if len(words) > 0 && words[0] == "explain" {
 		return b.explain(words[1:], "")

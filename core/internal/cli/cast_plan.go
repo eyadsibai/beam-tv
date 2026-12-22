@@ -3,12 +3,36 @@ package cli
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/eyadsibai/beam-tv/core/internal/caster"
 	"github.com/eyadsibai/beam-tv/core/internal/planning"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 )
+
+// Recognize a plan before settings, dispatch and logging. A misplaced plan
+// flag must never turn a queue control into a real command.
+func (b *beam) castPlanRequest(ctx context.Context, words []string) (int, bool) {
+	if len(words) < 2 || !caster.HasPlanFlag(words) {
+		return 0, false
+	}
+	positional := ""
+	if !isCommand(words[0]) {
+		positional, words = words[0], words[1:]
+	}
+	if len(words) > 1 && words[0] == "cast" && words[1] == "--plan" &&
+		(positional == "" || !strings.HasPrefix(positional, "-") && !safeScene(positional)) {
+		return b.castPlan(ctx, words[2:], positional), true
+	}
+	if words[0] == "cast" || words[0] == "seek" || len(words) > 1 && words[0] == "tv" && words[1] == "cast" {
+		b.logAs = "-"
+		fmt.Fprintln(b.stderr, "beam: use beam cast --plan FILE; --plan is only accepted at the start of cast's arguments")
+		return 2, true
+	}
+	return 0, false
+}
 
 func (b *beam) castPlan(ctx context.Context, args []string, positional string) int {
 	b.logAs = "-"

@@ -46,6 +46,12 @@ type command struct {
 // Main runs cast with its arguments (without the program name) and returns the exit code. play
 // makes the service's player.
 func Main(args []string, library Library, play func(s *Service, stateDir string) player) int {
+	// The compatibility executable cannot plan; don't log, start a service,
+	// or send a command that the caller believed would be read-only.
+	if HasPlanFlag(args) {
+		fmt.Fprintln(os.Stderr, "cast: --plan is only available as beam cast --plan FILE")
+		return 2
+	}
 	word := "(no arguments)"
 	if len(args) > 0 {
 		word = "…"

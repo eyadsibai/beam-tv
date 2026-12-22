@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/eyadsibai/beam-tv/core/internal/drivers/androidtv"
 	"github.com/eyadsibai/beam-tv/core/internal/planning"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 )
@@ -267,6 +268,13 @@ func (b *beam) explainWords(words []string, snapshot config.DispatchSettings, ou
 	switch o {
 	case opVol, opMute, opUnmute, opOn, opOff, opStatus, opStatusJSON, opTVStatus, opToolStatus:
 		target.Capability = "supported"
+		if kind == "androidtv" {
+			if androidtv.HasIdentityFiles() {
+				plan.Incomplete("the Android TV's pairing must be verified at execution")
+			} else {
+				plan.Incomplete("the Android TV remote needs pairing")
+			}
+		}
 	default:
 		plan.Incomplete("command capability depends on the selected TV and its runtime state")
 	}

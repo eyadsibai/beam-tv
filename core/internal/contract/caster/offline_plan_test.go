@@ -8,8 +8,10 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func TestCastOfflinePlanProbesRealMediaWithoutFetching(t *testing.T) {
@@ -38,5 +40,29 @@ func TestCastOfflinePlanProbesRealMediaWithoutFetching(t *testing.T) {
 	must(t, os.WriteFile(manifest, []byte("#EXTM3U\n#EXT-X-TARGETDURATION:5\n#EXTINF:5,\n"+s.URL+"/piece.ts\n#EXT-X-ENDLIST\n"), 0o600))
 	if p := plan(manifest); p["complete"] != false || obj(p["targets"].([]any)[0])["mode"] != "unknown" || calls.Load() != 0 {
 		t.Fatalf("a disguised remote playlist was resolved: %v (requests %d)", p, calls.Load())
+	}
+}
+
+// The compatibility executable has no offline plan command. Refuse a plan
+// flag even on commands that historically ignored extra arguments, before
+// creating a runtime directory or starting the service.
+func TestCastAliasRefusesPlanFlag(t *testing.T) {
+	for _, args := range [][]string{{"stop", "--plan"}, {"next", "--plan"}, {"resume", "--plan"}, {"--plan", "movie.mp4"}, {"daemon", "--plan"}} {
+		t.Run(args[0], func(t *testing.T) {
+			f := bareFixture(t)
+			f.configure(tvConfig{"living", "lg", "127.0.0.9"})
+			f.ForbidTools("beam", "ffprobe", "ffmpeg")
+			p := f.Program("cast", args...)
+			f.Within(15*time.Second, "cast alias to refuse --plan", p.Ended)
+			r := p.Wait()
+			if r.Code != 2 || !strings.Contains(r.Err, "--plan") {
+				t.Fatalf("misplaced plan flag: exit %d, stdout %q, stderr %q", r.Code, r.Out, r.Err)
+			}
+			for _, path := range []string{"run/cast", "state/cast", "state/beam/beam.log"} {
+				if _, err := os.Stat(f.Path(path)); !os.IsNotExist(err) {
+					t.Errorf("cast alias created %s", path)
+				}
+			}
+		})
 	}
 }

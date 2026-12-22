@@ -18,6 +18,14 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 )
 
+// HasPlanFlag recognizes an intended offline request, even when the flag
+// has been put in the wrong place or given an unsupported value.
+func HasPlanFlag(args []string) bool {
+	return slices.ContainsFunc(args, func(arg string) bool {
+		return arg == "--plan" || strings.HasPrefix(arg, "--plan=")
+	})
+}
+
 // OfflinePlan describes the same decisions Prepare makes, using settings and
 // one bounded local probe. Receiver models, availability and hardware encoder
 // selection can only be determined during execution.
@@ -113,7 +121,7 @@ func OfflinePlan(ctx context.Context, snapshot config.DispatchSettings, tv *conf
 			break
 		}
 	}
-	if flags["--stdin"] || flags["--folder"] || flags["--library"] {
+	if flags["--stdin"] || flags["--library"] {
 		unknownMedia(&plan, "input contents need runtime resolution")
 		return plan, 0
 	}
@@ -122,11 +130,33 @@ func OfflinePlan(ctx context.Context, snapshot config.DispatchSettings, tv *conf
 	path, _, _ := strings.Cut(source, "?")
 	path, _, _ = strings.Cut(path, "#")
 	plan.DASH = strings.EqualFold(filepath.Ext(path), ".mpd")
-	if looksLikeURL(source) || isLibrary(source) || !IsVideo(source) || plan.DASH {
+	if looksLikeURL(source) || isLibrary(source) {
 		unknownMedia(&plan, "links, library items and manifests are resolved only at execution")
 		return plan, 0
 	}
-	info, err := probeLocal(ctx, py.ExpandUser(source))
+	local := py.ExpandUser(source)
+	st, err := os.Stat(local)
+	if errors.Is(err, os.ErrNotExist) {
+		plan.Refuse("local video file is missing")
+		return plan, 1
+	}
+	if err == nil && st.IsDir() || flags["--folder"] {
+		unknownMedia(&plan, "the folder's video list needs runtime resolution")
+		return plan, 0
+	}
+	if plan.DASH {
+		unknownMedia(&plan, "manifests are resolved only at execution")
+		return plan, 0
+	}
+	if !IsVideo(source) {
+		unknownMedia(&plan, "the local media format needs runtime resolution")
+		return plan, 0
+	}
+	info, err := probeLocal(ctx, local)
+	if errors.Is(err, os.ErrNotExist) {
+		plan.Refuse("local video file is missing")
+		return plan, 1
+	}
 	plan.HDR = info.HDR
 	video, audio := info.first("video"), info.first("audio")
 	if err != nil || info.Format == "" || video == nil || video.Codec == "" || audio != nil && audio.Codec == "" {

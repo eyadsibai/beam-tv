@@ -84,7 +84,7 @@ printf '%s\n' '`+tc.probe+`'`)
 
 func TestCastPlanNeverFetchesOrLeaks(t *testing.T) {
 	h := newCastPlan(t)
-	h.ForbidTools("ffprobe")
+	forbidOfflineProbe(h)
 	const secret = "fixture-private-token"
 	before := explainFiles(t, h)
 	for _, args := range [][]string{
@@ -134,7 +134,8 @@ func TestCastPlanRefusesUntrustedBroadcastRecordName(t *testing.T) {
 	must(t, os.MkdirAll(h.Path("state/beam"), 0o700))
 	h.File("state/beam/learned", "BEAM_TV_living='lg 127.0.0.9 name="+secret+"'\n", 0o600)
 	h.File("movie.mp4", "fixture", 0o600)
-	h.ForbidTools("ffprobe", "cast", "ffmpeg")
+	h.ForbidTools("cast", "ffmpeg")
+	forbidOfflineProbe(h)
 	before := explainFiles(t, h)
 	r := h.Beam("cast", "--plan", "--json", "--to", "living", h.Path("movie.mp4"))
 	if !reflect.DeepEqual(before, explainFiles(t, h)) {

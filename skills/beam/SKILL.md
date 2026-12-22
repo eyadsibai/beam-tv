@@ -22,6 +22,8 @@ beam explain --json bedroom vol 20 # offline route and capability plan, without 
 beam cast --plan --json movie.mp4 --to living,bedroom # local media plan, no device contact
 ```
 
+Put `--plan` immediately after `cast`, including when using a TV selector. A misplaced flag is refused before dispatch. Queue controls reject it.
+
 After waking an LG TV, allow time for casting and audio readiness. Beam retries explicit audio error 19 for up to 15 seconds within the first minute after a wake request.
 
 For a missing tool, use the install hint that Beam or `beam doctor` gives for this computer. If Beam lists several commands, first identify the system and then use its command.
