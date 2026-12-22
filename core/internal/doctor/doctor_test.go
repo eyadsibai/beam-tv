@@ -354,6 +354,118 @@ host = "192.0.2.4"
 	}
 }
 
+func TestDoctorComparesEachTVWithItsOwnWholeMAC(t *testing.T) {
+	l := newLab(t, `[tv.den]
+kind = "lg"
+host = "192.0.2.1"
+mac = "aa:bb:cc:dd:ee:01"
+[tv.alias]
+kind = "lg"
+host = "192.0.2.1"
+[tv.bed]
+kind = "lg"
+host = "192.0.2.2"
+mac = "02:00:00:00:00:02"
+[tv.no_mac]
+kind = "lg"
+host = "192.0.2.3"
+`)
+	l.open["192.0.2.1:3001"] = true
+	l.open["192.0.2.2:3001"] = true
+	l.open["192.0.2.3:3001"] = true
+	// The vendor prefix agrees, but the device-specific half differs.
+	l.macs["192.0.2.1"] = "aa:bb:cc:dd:ee:02"
+	l.macs["192.0.2.2"] = "02:00:00:00:00:02"
+	l.macs["192.0.2.3"] = "02:00:00:00:00:03"
+	var looked []string
+	l.mac = func(peer string) string {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		looked = append(looked, peer)
+		return l.macs[peer]
+	}
+	for _, want := range []struct {
+		name, detail string
+		status       Status
+	}{
+		{"den", "may belong to another device", Warn},
+		{"bed", "MAC matches", OK},
+		{"alias", "identity not checked", OK},
+		{"no_mac", "identity not checked", OK},
+	} {
+		if got := l.check("tv "+want.name, "answers"); got.Status != want.status || !strings.Contains(got.Detail, want.detail) {
+			t.Errorf("%s: %+v, want %s and %q", want.name, got, want.status, want.detail)
+		}
+	}
+	// Explicitly put the TV with no MAC last at this shared address. The
+	// need to examine its neighbour cache must survive either TV order.
+	h, err := readHouse()
+	if err != nil {
+		t.Fatal(err)
+	}
+	slices.SortFunc(h.tvs, func(a, b *config.Dict) int {
+		return strings.Compare(b.Value("name"), a.Value("name"))
+	})
+	for range 2 {
+		looked = nil
+		replies := l.knockOnAll(context.Background(), h)
+		if got := tvIdentity("aa:bb:cc:dd:ee:01", []portReply{replies[address{"192.0.2.1", 3001}]}); got != otherMAC {
+			t.Errorf("shared port lost the neighbour comparison: %v", got)
+		}
+		slices.Sort(looked)
+		if !slices.Equal(looked, []string{"192.0.2.1", "192.0.2.2"}) {
+			t.Errorf("neighbour lookups: %v", looked)
+		}
+		slices.Reverse(h.tvs)
+	}
+}
+
+func TestDoctorNeverSuggestsPairingAtAnUncertainAddress(t *testing.T) {
+	l := newLab(t, `[tv.den]
+kind = "lg"
+host = "192.0.2.1"
+mac = "aa:bb:cc:dd:ee:01"
+`)
+	l.open["192.0.2.1:3001"] = true
+	l.macs["192.0.2.1"] = "aa:bb:cc:dd:ee:02"
+	for _, saved := range []bool{false, true} {
+		if saved {
+			l.write(filepath.Join(config.KeysDir(), "den.lg-client-key"), "saved")
+		}
+		c := l.check("tv den", "paired")
+		if strings.Contains(c.Detail+c.Fix, "beam -t den pair") {
+			t.Errorf("saved=%t: the address mismatch makes pairing unsafe: %+v", saved, c)
+		}
+		if !saved && !strings.Contains(c.Fix, "confirm the TV's address") {
+			t.Errorf("missing key and uncertain address: %+v", c)
+		}
+		if saved && !strings.Contains(c.Detail, "acceptance not checked") {
+			t.Errorf("saved key and uncertain address: %+v", c)
+		}
+	}
+}
+
+func TestDoctorKeepsHostUnreachableTimeoutAndTemporaryDNSAmbiguous(t *testing.T) {
+	l := newLab(t, `[tv.den]
+kind = "lg"
+host = "192.0.2.1"
+mac = "aa:bb:cc:dd:ee:01"
+`)
+	for _, err := range []error{
+		syscall.EHOSTUNREACH,
+		syscall.ETIMEDOUT,
+		context.DeadlineExceeded,
+		&net.DNSError{IsTimeout: true, IsTemporary: true},
+		&net.DNSError{IsTemporary: true},
+	} {
+		l.fail["192.0.2.1:3001"] = err
+		l.fail["192.0.2.1:3000"] = err
+		if c := l.check("tv den", "answers"); c.Status != Warn || !strings.Contains(c.Detail, "can't tell") || !strings.Contains(c.Detail, "off") || !strings.Contains(c.Detail, "network or a firewall") {
+			t.Errorf("%T %v gives no definite cause: %+v", err, err, c)
+		}
+	}
+}
+
 func TestDoctorLooksUpOnlyTheConnectedNumericPeer(t *testing.T) {
 	l := newLab(t, `[tv.den]
 kind = "lg"
