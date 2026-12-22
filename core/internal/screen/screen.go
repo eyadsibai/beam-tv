@@ -143,7 +143,10 @@ type Screen struct {
 
 	waits atomic.Pointer[string] // what's being put back now, for Nudged
 
-	hurry float64 // the limits of undo.go, as a part of their length (tests; 0 is all of it)
+	hurry float64 // the lock wait limits, as a part of their length (tests; 0 is all of it)
+
+	// Tests can expire deadlines on fake events instead of wall time.
+	testTimeout func(context.Context, time.Duration) (context.Context, context.CancelFunc)
 }
 
 const (

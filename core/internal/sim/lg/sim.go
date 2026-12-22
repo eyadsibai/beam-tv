@@ -105,9 +105,19 @@ type Options struct {
 //
 // From STOPPED until Settle after it says PLAYING, each AVTransport reply takes Slow, though it
 // says what it did when it was asked.
+//
+// A video it has played before loads another way, when Again or Still is set. A file goes by its
+// name, the last part of its /file/<token>/<name> address, as the caster gives each load a token
+// of its own; any other address (a conversion's, which names every video video.mkv, with where
+// it starts and when) goes by all of it:
+//   - Again: STOPPED, with the video before's;
+//   - Still: then PLAYING, though GetPositionInfo says 0:00; then the clock as it is, which
+//     started Behind after the PLAYING (its DLNA clock lags the picture). Its replies aren't
+//     slow.
 type Load struct {
 	Stale, Stopped, Unknown, Running time.Duration
 	Slow, Settle                     time.Duration
+	Again, Still, Behind             time.Duration
 }
 
 // RealLoad is what a real LG does (#629): its renderer answered PLAYING for the video before
@@ -115,16 +125,28 @@ type Load struct {
 // looked at, once a second: so 1.5 s here), STOPPED, TRANSITIONING without a duration for 3-4
 // s, then with it and its clock running, then PLAYING at 2-3 s; its replies took 0.5-2 s while
 // it loaded, and about 50 ms otherwise.
+//
+// A video it had played before (#636: jump 1 back to the first video, a second next, and every
+// load of a second run with the same two files) said STOPPED for 1-2 s, then PLAYING, with no
+// TRANSITIONING; its screen showed the video's clock at 0:01-0:02 3 s after the move, but its
+// GetPositionInfo said 0:00 for about 7 s after the caster first saw PLAYING, then 4, 5, 6: its
+// DLNA clock about 3 s behind that PLAYING, 2 s behind the picture. So here its clock starts
+// 2.5 s after the PLAYING, and says 4.5 once it's no longer 0:00.
 func RealLoad() Load {
 	return Load{Stale: 1500 * time.Millisecond, Stopped: 500 * time.Millisecond, Unknown: 3500 * time.Millisecond,
-		Running: 2500 * time.Millisecond, Slow: time.Second, Settle: 3 * time.Second}
+		Running: 2500 * time.Millisecond, Slow: time.Second, Settle: 3 * time.Second,
+		Again: time.Second, Still: 7 * time.Second, Behind: 2500 * time.Millisecond}
 }
 
 // Scaled is l with every time multiplied by by: a load as a real LG's, faster.
 func (l Load) Scaled(by float64) Load {
 	f := func(d time.Duration) time.Duration { return time.Duration(float64(d) * by) }
-	return Load{Stale: f(l.Stale), Stopped: f(l.Stopped), Unknown: f(l.Unknown), Running: f(l.Running), Slow: f(l.Slow), Settle: f(l.Settle)}
+	return Load{Stale: f(l.Stale), Stopped: f(l.Stopped), Unknown: f(l.Unknown), Running: f(l.Running), Slow: f(l.Slow), Settle: f(l.Settle),
+		Again: f(l.Again), Still: f(l.Still), Behind: f(l.Behind)}
 }
+
+// again is whether a video it has played before loads as Again and Still have it.
+func (l Load) again() bool { return l.Again > 0 || l.Still > 0 }
 
 func (l Load) on() bool { return l != Load{} }
 
@@ -277,6 +299,7 @@ type Sim struct {
 	dlnaReadyAt  time.Time       // renderer availability after a full wake
 	audioReadyAt time.Time       // audio write availability after wake
 	loading      loading         // the load under way (Options.LoadTransition)
+	played       map[string]bool // the videos its renderer has been told to play, by file name
 	goOff        func()
 	running      map[string]bool
 	searched     bool // YouTubeSearch is one, though it may be ""
@@ -511,7 +534,9 @@ func (s *Sim) State() State {
 func (s *Sim) ClockStands(on bool) { s.player.ClockStands(on) }
 
 // Loading is where its renderer is in the load Options.LoadTransition has it go through:
-// "stale", "stopped", "unknown" or "running" (as Load has them), or "" when it isn't loading.
+// "stale", "stopped", "unknown" or "running" (as Load has them); for a video it has played
+// before, "stopped" or "still" (PLAYING, its clock said to be at 0:00); or "" when it isn't
+// loading.
 func (s *Sim) Loading() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -594,7 +619,7 @@ func (s *Sim) clear() {
 	s.st.DevMode, s.more.devEcho = DevModeState{}, false
 	s.actions = []string{}
 	s.player.Clear()
-	s.loading = loading{}
+	s.loading, s.played = loading{}, map[string]bool{}
 }
 
 // forgetYouTube is what's left of it once it stops.
@@ -751,16 +776,15 @@ func (s *Sim) set(changes *py.Object) error {
 	if app != "" {
 		s.foreground(app)
 	}
-	switch power {
-	case "":
-	case off:
+	switch {
+	case power == "" || power == s.st.Power: // a repeat changes nothing, and says nothing
+	case power == off:
 		s.turnOff()
 	default:
 		s.wake()
 		// A wake that couldn't listen (a port in use) leaves it off, so a later one tries again
 		if power != "on" && s.st.Power != off && s.st.Power != power {
-			s.st.Power = power
-			s.notify(powerState)
+			s.setPower(power)
 		}
 	}
 	if forget {
@@ -912,7 +936,7 @@ func (s *Sim) turnOff() {
 	s.tell(powerState, "state", active, "processing", "Request Power Off")
 	s.tell(powerState, "state", activeStandby)
 	if s.st.QuickStart {
-		s.st.Power = activeStandby
+		s.standby()
 		return
 	}
 	s.st.Power = off
@@ -925,12 +949,34 @@ func (s *Sim) turnOff() {
 	s.tv.Stop()
 }
 
+// standby is Quick Start+'s Active Standby, which has no app on screen: a real LG tells its
+// app subscribers appId "" right after the power change (#632).
+func (s *Sim) standby() {
+	s.st.Power = activeStandby
+	s.notify(foregroundApp)
+}
+
+// setPower moves it between Active, Screen Off and Active Standby, and tells subscribers.
+// Into Active Standby, appId "" comes after the power. Out of it, the app it had comes
+// before the power: a real LG's wake was captured doing that (#632). The screen requests
+// out of standby weren't captured; they do as a wake does.
+func (s *Sim) setPower(power string) {
+	was := s.st.Power
+	s.st.Power = power
+	if was == activeStandby && power != activeStandby {
+		s.notify(foregroundApp)
+	}
+	s.notify(powerState)
+	if power == activeStandby && was != activeStandby {
+		s.notify(foregroundApp)
+	}
+}
+
 // wake turns it on, if it's off or in standby.
 func (s *Sim) wake() {
 	if s.st.Power == activeStandby {
-		s.st.Power = active
 		s.audioReadyAt = time.Now().Add(s.opts.AudioWakeDelay)
-		s.notify(powerState)
+		s.setPower(active)
 	}
 	if s.st.Power != off || s.closed {
 		return

@@ -85,33 +85,8 @@ func TestARendererLoadsAsARealLG(t *testing.T) {
 	}
 	t.Cleanup(func() { s.Close() })
 	video := func(name string) string { return "http://" + s.Host() + ":9/" + name }
-	ask := func(action, args string) (string, time.Duration) {
-		t.Helper()
-		urn := simkit.AVTransport
-		req, err := http.NewRequestWithContext(t.Context(), "POST", "http://"+s.Host()+":1817/dmr/control/AVTransport",
-			strings.NewReader(`<u:`+action+` xmlns:u="`+urn+`"><InstanceID>0</InstanceID>`+args+`</u:`+action+`>`))
-		if err != nil {
-			t.Fatal(err)
-		}
-		req.Header.Set("SOAPAction", `"`+urn+"#"+action+`"`)
-		began := time.Now()
-		resp, err := http.DefaultClient.Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer resp.Body.Close()
-		b, _ := io.ReadAll(resp.Body)
-		if resp.StatusCode != 200 {
-			t.Fatalf("%s: %d %s", action, resp.StatusCode, b)
-		}
-		return string(b), time.Since(began)
-	}
-	field := func(reply, name string) string {
-		if m := regexp.MustCompile(`<` + name + `>([^<]*)</` + name + `>`).FindStringSubmatch(reply); m != nil {
-			return m[1]
-		}
-		return "?"
-	}
+	ask := func(action, args string) (string, time.Duration) { t.Helper(); return askDMR(t, s, action, args) }
+	field := replyField
 	// play loads a video and follows it until a while after it plays, asking for its state and
 	// its position by turns. It says what each said, in order, the same in a row once.
 	play := func(name string) (states, places []string) {
@@ -178,6 +153,134 @@ func TestARendererLoadsAsARealLG(t *testing.T) {
 	}
 	if reply, took := ask("GetTransportInfo", ""); field(reply, "CurrentTransportState") != "PLAYING" || took >= load.Slow {
 		t.Errorf("after a resume: %s in %s, want PLAYING at once", field(reply, "CurrentTransportState"), took)
+	}
+}
+
+// askDMR asks its renderer's AVTransport: what it said, and how long it took to.
+func askDMR(t *testing.T, s *Sim, action, args string) (string, time.Duration) {
+	t.Helper()
+	urn := simkit.AVTransport
+	req, err := http.NewRequestWithContext(t.Context(), "POST", "http://"+s.Host()+":1817/dmr/control/AVTransport",
+		strings.NewReader(`<u:`+action+` xmlns:u="`+urn+`"><InstanceID>0</InstanceID>`+args+`</u:`+action+`>`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("SOAPAction", `"`+urn+"#"+action+`"`)
+	began := time.Now()
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != 200 {
+		t.Fatalf("%s: %d %s", action, resp.StatusCode, b)
+	}
+	return string(b), time.Since(began)
+}
+
+// replyField is the text of a reply's element name, or "?".
+func replyField(reply, name string) string {
+	if m := regexp.MustCompile(`<` + name + `>([^<]*)</` + name + `>`).FindStringSubmatch(reply); m != nil {
+		return m[1]
+	}
+	return "?"
+}
+
+// A video the renderer has played before, by its file name, loads as a real LG's did (#636):
+// STOPPED, then PLAYING with no TRANSITIONING, its clock running though it says 0:00 for Still;
+// then the clock as it is, which started Behind after the PLAYING. Its replies aren't slow. A load without Again or Still loads it as
+// the first time, and another file is loaded as the first time.
+func TestARendererLoadsAVideoItHasPlayedAgainAsARealLG(t *testing.T) {
+	load := Load{Stale: 300 * time.Millisecond, Stopped: 300 * time.Millisecond, Unknown: 400 * time.Millisecond,
+		Running: 400 * time.Millisecond, Slow: 150 * time.Millisecond, Settle: 300 * time.Millisecond,
+		Again: 600 * time.Millisecond, Still: 2000 * time.Millisecond, Behind: 500 * time.Millisecond}
+	for _, tc := range []struct {
+		name string
+		load Load
+		want []string // what it says as it loads the first video again
+	}{{"again", load, []string{"STOPPED", "PLAYING"}}, {"not set", Load{Stale: load.Stale, Stopped: load.Stopped,
+		Unknown: load.Unknown, Running: load.Running}, []string{"PLAYING", "STOPPED", "TRANSITIONING", "PLAYING"}}} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, err := Start(Options{DLNA: true, LoadTransition: tc.load})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { s.Close() })
+			// each load has an address of its own, as the caster's do
+			video := func(token, name string) string {
+				return "http://" + s.Host() + ":9/file/" + token + "/" + name + "?n=1"
+			}
+			give := func(uri string) {
+				askDMR(t, s, "SetAVTransportURI", "<CurrentURI>"+html.EscapeString(uri)+"</CurrentURI><CurrentURIMetaData>"+
+					html.EscapeString(`<res duration="0:00:40.000">`+html.EscapeString(uri)+`</res>`)+"</CurrentURIMetaData>")
+				askDMR(t, s, "Play", "<Speed>1</Speed>")
+			}
+			// follow asks by turns until it has played for a while: what it said, the same in a
+			// row once; where it said it was then, and first after 0:00; and how far its own
+			// clock was on at most while it said 0:00. quick: none of its replies may be slow.
+			follow := func(uri string, played time.Duration, quick bool) (states []string, at, first string, behind time.Duration) {
+				give(uri)
+				began := time.Now()
+				for time.Since(began) < played {
+					reply, took := askDMR(t, s, "GetTransportInfo", "")
+					if took >= load.Slow && quick {
+						t.Errorf("%s took %s", replyField(reply, "CurrentTransportState"), took)
+					}
+					if state := replyField(reply, "CurrentTransportState"); len(states) == 0 || states[len(states)-1] != state {
+						states = append(states, state)
+					}
+					reply, _ = askDMR(t, s, "GetPositionInfo", "")
+					at = replyField(reply, "RelTime")
+					if first == "" && at != "0:00:00" {
+						first = at
+					}
+					if own := s.Played(); at == "0:00:00" && own > 0 && strings.HasSuffix(replyField(reply, "TrackURI"), uri[strings.LastIndexByte(uri, '/'):]) {
+						behind = max(behind, time.Duration(own)*time.Second)
+					}
+					time.Sleep(50 * time.Millisecond)
+				}
+				return states, at, first, behind
+			}
+			if states, _, _, _ := follow(video("t1", "a.mp4"), 2500*time.Millisecond, false); !slices.Equal(states, []string{"STOPPED", "TRANSITIONING", "PLAYING"}) {
+				t.Errorf("its first load of a.mp4 said %q", states)
+			}
+			if states, _, _, _ := follow(video("t2", "b.mp4"), 2500*time.Millisecond, false); !slices.Equal(states, []string{"PLAYING", "STOPPED", "TRANSITIONING", "PLAYING"}) {
+				t.Errorf("its first load of b.mp4 said %q", states)
+			}
+			states, at, first, behind := follow(video("t3", "a.mp4"), load.Again+load.Still+1200*time.Millisecond, tc.name == "again")
+			if !slices.Equal(states, tc.want) {
+				t.Errorf("a.mp4 again, at a new address, said %q, want %q", states, tc.want)
+			}
+			if tc.name != "again" {
+				return
+			}
+			if s.Loading() != "" || at < "0:00:01" {
+				t.Errorf("a while after its clock stood: %s, at %s", s.Loading(), at)
+			}
+			if behind < time.Second {
+				t.Errorf("its clock never ran while it said 0:00 (%s behind at most)", behind)
+			}
+			// its clock started Behind after its PLAYING: 1.5 s once Still is over, not 2
+			if first != "0:00:01" {
+				t.Errorf("once its clock stood for Still, it said %s first, want 0:00:01", first)
+			}
+			// a conversion's address names every video alike: each is a first load
+			stream := func(token string, n int) string {
+				return fmt.Sprintf("http://%s:9/stream/%s/video.mkv?t=0&n=%d", s.Host(), token, n)
+			}
+			for i, uri := range []string{stream("s1", 1), stream("s2", 2)} {
+				if states, _, _, _ := follow(uri, 2500*time.Millisecond, false); !slices.Contains(states, "TRANSITIONING") {
+					t.Errorf("conversion %d (another video) said %q, not as a first load", i+1, states)
+				}
+			}
+			give(video("t4", "a.mp4"))
+			time.Sleep(load.Again + 100*time.Millisecond)
+			if reply, _ := askDMR(t, s, "GetPositionInfo", ""); s.Loading() != "still" || replyField(reply, "RelTime") != "0:00:00" ||
+				replyField(reply, "TrackDuration") != "0:00:40.000" || !strings.HasSuffix(replyField(reply, "TrackURI"), "/t4/a.mp4?n=1") {
+				t.Errorf("while its clock stands (%s): %s", s.Loading(), reply)
+			}
+		})
 	}
 }
 
@@ -978,4 +1081,147 @@ func TestActiveStandbyHasNoForegroundApp(t *testing.T) {
 	}
 	c.Send(ask)
 	hear(t, c, `"appId": "`+first+`"`)
+}
+
+// #632: a real LG tells a getForegroundAppInfo subscriber about Quick Start+'s Active Standby
+// both ways (captured 2026-12-21). Into standby, appId "" comes right after the power change;
+// woken, the app it had comes first, and the power after it.
+func TestActiveStandbyTellsForegroundAppSubscribers(t *testing.T) {
+	simtest.Turn(t)
+	into := map[string]func(*testing.T, *Sim, *ws.Conn) error{
+		"system/turnOff": func(t *testing.T, _ *Sim, c *ws.Conn) error {
+			c.Send(request("system/turnOff", "{}"))
+			hear(t, c, `"returnValue": true`)
+			return nil
+		},
+		"set off": func(_ *testing.T, s *Sim, _ *ws.Conn) error { return s.Set(map[string]any{"power": "off"}) },
+	}
+	for name, off := range into {
+		t.Run(name, func(t *testing.T) {
+			s := tvOn(t)
+			first := s.State().App
+			if err := s.Set(map[string]any{"quick_start": true}); err != nil {
+				t.Fatal(err)
+			}
+			c := dial(t, s)
+			subscribeTo(t, c, "app", foregroundApp)
+			subscribeTo(t, c, "power", powerState)
+			if err := off(t, s, c); err != nil {
+				t.Fatal(err)
+			}
+			heard(t, c, "power Active (Request Power Off)", "power Active Standby", "app ")
+			if err := s.Set(map[string]any{"power": "on"}); err != nil {
+				t.Fatal(err)
+			}
+			heard(t, c, "app "+first, "power Active")
+		})
+	}
+	t.Run("set Active Standby", func(t *testing.T) {
+		s := tvOn(t)
+		first := s.State().App
+		c := dial(t, s)
+		subscribeTo(t, c, "app", foregroundApp)
+		subscribeTo(t, c, "power", powerState)
+		if err := s.Set(map[string]any{"power": activeStandby}); err != nil {
+			t.Fatal(err)
+		}
+		heard(t, c, "power Active Standby", "app ")
+		if err := s.Set(map[string]any{"power": active}); err != nil {
+			t.Fatal(err)
+		}
+		heard(t, c, "app "+first, "power Active")
+	})
+	// A repeat changes nothing, and says nothing
+	t.Run("set Active Standby again", func(t *testing.T) {
+		s := tvOn(t)
+		c := dial(t, s)
+		if err := s.Set(map[string]any{"power": activeStandby}); err != nil {
+			t.Fatal(err)
+		}
+		subscribeTo(t, c, "app", foregroundApp)
+		subscribeTo(t, c, "power", powerState)
+		if err := s.Set(map[string]any{"power": activeStandby}); err != nil {
+			t.Fatal(err)
+		}
+		heard(t, c)
+		if power := s.State().Power; power != activeStandby {
+			t.Errorf("power %q", power)
+		}
+	})
+	// The screen requests out of standby name the app again too, before the power, as a wake
+	// does; no real TV was captured doing this.
+	t.Run("screen requests", func(t *testing.T) {
+		s := tvOn(t)
+		first := s.State().App
+		c := dial(t, s)
+		subscribeTo(t, c, "app", foregroundApp)
+		subscribeTo(t, c, "power", powerState)
+		for verb, power := range map[string]string{"turnOnScreen": active, "turnOffScreen": screenOff} {
+			if err := s.Set(map[string]any{"power": activeStandby}); err != nil {
+				t.Fatal(err)
+			}
+			heard(t, c, "power Active Standby", "app ")
+			c.Send(request("com.webos.service.tvpower/power/"+verb, `{"standbyMode": "active"}`))
+			heard(t, c, "app "+first, "power "+power, "reply")
+			if err := s.Set(map[string]any{"power": active}); err != nil {
+				t.Fatal(err)
+			}
+			if power == screenOff {
+				heard(t, c, "power Active")
+			}
+		}
+		// Out of standby, they say the power only, as before
+		c.Send(request("com.webos.service.tvpower/power/turnOffScreen", `{"standbyMode": "active"}`))
+		heard(t, c, "power Screen Off", "reply")
+	})
+}
+
+func subscribeTo(t *testing.T, c *ws.Conn, id, uri string) {
+	t.Helper()
+	c.Send(`{"id": "` + id + `", "type": "subscribe", "uri": "` + uri + `"}`)
+	hear(t, c, `"subscribed"`)
+}
+
+// heard reads what subscribers were told, in order, as "app <appId>" or "power <state>", or
+// "reply" for the answer to a request; and then that nothing more was said, by a request
+// whose answer comes after all that was.
+func heard(t *testing.T, c *ws.Conn, want ...string) {
+	t.Helper()
+	c.Send(`{"id": "nothing more", "type": "request", "uri": "` + powerState + `"}`)
+	want = append(want, "nothing more")
+	var got []string
+	for len(got) == 0 || got[len(got)-1] != "nothing more" {
+		msg, err := c.Recv()
+		if err != nil {
+			t.Fatalf("after %q: %v; want %q", got, err, want)
+		}
+		var m struct {
+			ID      string `json:"id"`
+			Payload struct {
+				AppID      *string `json:"appId"`
+				State      string  `json:"state"`
+				Processing string  `json:"processing"`
+			} `json:"payload"`
+		}
+		if err := json.Unmarshal([]byte(msg), &m); err != nil {
+			t.Fatalf("%q: %v", msg, err)
+		}
+		switch p := m.Payload; {
+		case m.ID == "r":
+			got = append(got, "reply")
+		case m.ID == "nothing more":
+			got = append(got, m.ID)
+		case m.ID == "app" && p.AppID != nil:
+			got = append(got, "app "+*p.AppID)
+		case m.ID == "power" && p.Processing != "":
+			got = append(got, "power "+p.State+" ("+p.Processing+")")
+		case m.ID == "power":
+			got = append(got, "power "+p.State)
+		default:
+			got = append(got, msg)
+		}
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("heard %q, want %q", got, want)
+	}
 }
