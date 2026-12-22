@@ -214,4 +214,9 @@ func TestWhichTV_StatusJSONSaysTheSavedDefault(t *testing.T) {
 	if got := defaults(nil, "-t", "living", "status", "--json"); !maps.Equal(got, map[string]bool{"living": false, "bedroom": true}) {
 		t.Errorf("after beam use bedroom: defaults %v", got)
 	}
+	// A saved default that names no TV set up: none is the default, as plain beam refuses
+	h.tvs("attic", tvSettings("living", "lg", h.host), tvSettings("bedroom", "lg", h.host2))
+	if got := defaults(nil, "-t", "living", "status", "--json"); !maps.Equal(got, map[string]bool{"living": false, "bedroom": false}) {
+		t.Errorf("default = attic: defaults %v", got)
+	}
 }

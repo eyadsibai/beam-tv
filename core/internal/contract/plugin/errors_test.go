@@ -30,8 +30,10 @@ func TestStatusError_OnlyTheMigrationDiagnosticIsShown(t *testing.T) {
 		t.Run(folder.name, func(t *testing.T) {
 			service := folder.qml(t, "Service")
 			process := indentedBlock(t, service, "  Process {\n    id: statusProcess\n")
-			contains(t, process, "stderr: StdioCollector { waitForEnd: true }",
-				"else root.statusFailure(code)",
+			// stderr is read only to tell a TV no longer set up from other failures; never shown
+			matches(t, process, `stderr: StdioCollector \{ (id: statusErr; )?waitForEnd: true \}`)
+			excludes(t, service, "= statusErr.text", "lastError = String(statusErr")
+			contains(t, process, "else root.statusFailure(code)",
 				`root.logFailure(command, code, "")`,
 				"root.applyStatus(statusOut.text)")
 			failure := indentedBlock(t, service, "  function statusFailure(code) {")

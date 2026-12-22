@@ -27,6 +27,9 @@ func qmlBlock(t *testing.T, src, start, indent string) string {
 	if at < 0 {
 		t.Fatalf("no %q in the bar's Service", start)
 	}
+	if line, _, _ := strings.Cut(src[at:], "\n"); strings.Count(line, "{") == strings.Count(line, "}") {
+		return line // a function on one line
+	}
 	end := strings.Index(src[at:], "\n"+indent+"}\n")
 	if end < 0 {
 		t.Fatalf("no end of %q", start)
@@ -45,7 +48,7 @@ const timer = () => ({ running: false, restart() { this.running = true }, stop()
 const volumeDebounce = timer(), powerSettle = timer(), screenSettle = timer(), statusClear = timer(), errorHold = timer(), delayedRefresh = timer();
 const actionProcess = { running: false, command: null }, volumeProcess = { running: false, command: null };
 const statusProcess = { running: false, command: null, forSelected: "", exited: false };
-const volumeErr = { text: "" };
+const volumeErr = { text: "" }, statusErr = { text: "" };
 const root = { selected: "", tv: { id: "den" }, sonos: {}, tvs: [{ id: "den", kind: "lg", default: true }, { id: "bedroom", kind: "lg", default: false }],
   _volume: -1, _tvPower: -1, _screenActive: -1, sleepEnd: 0, lastError: "", heldError: "", actionStatus: "", runningLabel: "", actionKind: "",
   _refreshAgain: false, _volumeFor: "", _pendingVolume: null, _pendingSteps: 0, _stepsFor: "", speakerBrand: "Sonos",
@@ -142,7 +145,7 @@ want("a level for the TV picked now", volumeProcess.command, ["beam", "-t", "den
 
 func TestBarDropsAStatusForAnEarlierPick(t *testing.T) {
 	runNode(t, barScript(t, `
-let applied = 0; root.applyStatus = function() { applied++ };
+let applied = 0, failed = []; root.applyStatus = function() { applied++ }; root.statusFailure = function(code) { failed.push(code) };
 root.selectTv("bedroom");
 statusProcess.running = true;
 root.selected = "den";
@@ -152,6 +155,12 @@ want("bedroom's answer isn't den's", applied, 0);
 want("asked again", later.length, 1);
 later.shift()();
 want("for den", statusProcess.command, ["beam", "-t", "den", "status", "--json"]);
+statusErr.text = "beam: /home/x/.config/beam/config.toml:3: invalid TOML settings\n";
+statusExited(2);
+want("settings beam can't read keep the pick", root.selected, "den");
+want("and say so", failed, [2]);
+later.length = 0;
+statusErr.text = "beam: no TV called 'den' (known: bedroom)\n";
 statusExited(2);
 want("a TV no longer set up: back to the default", root.selected, "");
 `))
@@ -165,10 +174,7 @@ func TestTVNamesShowTheSameEverywhere(t *testing.T) {
 	}
 	runNode(t, barScript(t, `
 want("its name, spaced", root.tvLabel("living_room"), "living room");
-root.tvs = [{ id: "living_room", kind: "lg" }, { id: "Living_Room", kind: "samsung" }, { id: "den", kind: "roku" }, { id: "Den", kind: "roku" }];
-want("the same name: with its kind", root.tvLabel("Living_Room"), "Living Room · samsung");
-want("the other one", root.tvLabel("living_room"), "living room · lg");
-want("the same kind too: as written", root.tvLabel("Den"), "Den");
+want("none", root.tvLabel(""), "");
 root.selected = "den";
 want("the heading", root.targetLabel, "den");
 `))

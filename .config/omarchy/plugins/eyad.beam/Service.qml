@@ -176,18 +176,9 @@ Item {
   readonly property bool canMakeDefault: target !== "" && defaultTv !== "" && target !== defaultTv
   function targetedFor(name, args) { return name ? ["-t", name].concat(args) : args }
   function targeted(args) { return targetedFor(target, args) }
-  // What to call a TV on screen: its name, with spaces for _, and its kind (or the name as
-  // written) when another TV would be called the same. The Linux app's copy is the same.
-  function tvLabel(id) {
-    var name = String(id || "")
-    if (name === "") return ""
-    var shown = name.replace(/_/g, " ")
-    var same = (tvs || []).filter(function(t) { return String(t.id || "").replace(/_/g, " ").toLowerCase() === shown.toLowerCase() })
-    if (same.length < 2) return shown
-    var mine = same.filter(function(t) { return t.id === name })[0] || {}
-    var kinds = same.filter(function(t) { return t.kind === mine.kind })
-    return kinds.length < 2 && mine.kind ? shown + " · " + mine.kind : name
-  }
+  // What to call a TV on screen: its name, with spaces for _. Names are [a-z0-9_], so no two
+  // TVs read the same. The Linux app's copy is the same.
+  function tvLabel(id) { return String(id || "").replace(/_/g, " ") }
   readonly property string targetLabel: tvLabel(target)
   function selectTv(id) {
     if (!id || id === target) return
@@ -494,7 +485,7 @@ Item {
     property string forSelected: ""   // the pick it asked about: a reply for an earlier one is dropped
     command: ["beam", "status", "--json"]
     stdout: StdioCollector { id: statusOut; waitForEnd: true }
-    stderr: StdioCollector { waitForEnd: true }
+    stderr: StdioCollector { id: statusErr; waitForEnd: true }
     onRunningChanged: {
       if (running) exited = false
       // A command that isn't on PATH never starts, so it never emits onExited.
@@ -512,8 +503,9 @@ Item {
         return
       }
       if (code === 0) root.applyStatus(statusOut.text)
-      else if (code === 2 && root.selected !== "") {
-        // The TV picked is no longer set up (beam forget): back to the default
+      else if (code === 2 && root.selected !== "" && /^beam: no TV called /m.test(String(statusErr.text || ""))) {
+        // The TV picked is no longer set up (beam forget): back to the default. Exit 2 is
+        // also settings beam can't read; the pick stays through that, and it is said.
         root.selected = ""
         Qt.callLater(root.refresh)
         return

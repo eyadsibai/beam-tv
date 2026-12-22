@@ -96,11 +96,15 @@ func (c *command) statusJSON(ctx context.Context, tv *config.Dict) int {
 	names, all := config.TVs(c.settings)
 	// The saved default, apart from the TV this reports on (-t or BEAM_TV can pick another):
 	// the bar's picker controls one TV and offers to make it the default.
+	// With none saved it is the first, as for plain beam; one saved that names no TV, or the
+	// start of several, makes none the default, as plain beam refuses it.
 	saved := c.settings.Value("BEAM_TV")
-	if name, err := config.Pick(saved, names, "TV"); saved != "" && err == nil {
-		saved = name
-	} else if len(names) > 0 {
+	if saved == "" && len(names) > 0 {
 		saved = names[0]
+	} else if name, err := config.Pick(saved, names, "TV"); err == nil {
+		saved = name
+	} else {
+		saved = ""
 	}
 	for _, n := range names {
 		d := all[n]
