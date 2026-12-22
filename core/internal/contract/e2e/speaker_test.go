@@ -454,15 +454,27 @@ func TestSpeakerJourneyBarVolume(t *testing.T) {
 			"readonly property bool hasSonos: !!sonos.host",
 			"readonly property var _reportedVolume: hasSonos ? sonos.volume : tv.volume",
 			"readonly property bool volumeReachable: hasSonos ? sonosReachable : tvOn",
-			`onTriggered: root.runVolume(["vol", String(root._volume)], root._volumeFor)`, // to the TV it was set for
-			`runVolume([muted ? "mute" : "unmute"])`,
+			"readonly property bool muted: _muted >= 0 ? _muted === 1 : (hasSonos ? sonosMuted : tv.muted === true)",
+			// A linked speaker follows its selected TV. A speaker-only home's
+			// delayed and queued edits instead retain that exact speaker.
+			`readonly property string standaloneSpeaker: !target && hasSonos ? String(sonos.id || "") : ""`,
+			"_volumeSpeakerFor = standaloneSpeaker",
+			`onTriggered: root.runVolume(["vol", String(root._volume)], root._volumeFor, root._volumeSpeakerFor)`,
+			`root.runVolume(next.args, next.target, next.speaker)`,
+			`volumeProcess.command = ["beam"].concat(speaker ? ["-s", "=" + speaker].concat(args) : targetedFor(name, args))`,
+			`function targetedFor(name, args) { return name ? ["-t", "=" + name].concat(args) : args }`,
+			// Both surfaces show an immediate mute change, but a refusal
+			// restores the reported value unless a newer mute was accepted.
+			"var next = !muted",
+			"_muted = next ? 1 : 0",
+			`runVolume([next ? "mute" : "unmute"])`,
+			`root.rollbackVolume(volumeProcess.args, volumeProcess.forTarget, volumeProcess.forSpeaker)`,
+			"if (name !== target || speaker !== standaloneSpeaker) return",
+			"if (!here || !isMute(pending.args[0])) _muted = -1",
 		} {
-			contains(t, string(service), line)
-		}
-		if path == app {
-			contains(t, string(service), "readonly property bool muted: _muted >= 0 ? _muted === 1 : (hasSonos ? sonosMuted : tv.muted === true)")
-		} else {
-			contains(t, string(service), "readonly property bool muted: hasSonos ? sonosMuted : tv.muted === true")
+			if !strings.Contains(string(service), line) {
+				t.Errorf("%s/Service.qml does not contain %q", path, line)
+			}
 		}
 		contains(t, strings.ReplaceAll(string(service), "'", `"`), `command: ["beam", "status", "--json"]`)
 	}
