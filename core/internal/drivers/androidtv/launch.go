@@ -9,8 +9,8 @@ import (
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
 	"github.com/eyadsibai/beam-tv/core/internal/drivers/androidtv/remotev2"
-	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/apps"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/textfmt"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/wol"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/youtube"
 )
@@ -32,13 +32,13 @@ const refusalChecks = 21
 // "" for the package itself, "the link" for a link, which may carry a token.
 func (d *Driver) findApp(words []string) (device.App, error) {
 	name := strings.Join(words, " ")
-	want := strings.ReplaceAll(py.Lower(name), " ", "")
+	want := strings.ReplaceAll(textfmt.Lower(name), " ", "")
 	if a := apps.Find(name); a != nil && a.AndroidTV != "" {
 		return device.App{ID: a.AndroidTV}, nil
 	}
 	var starts []string
 	for _, a := range apps.Known("androidtv") {
-		if strings.HasPrefix(strings.ReplaceAll(py.Lower(a.Label), " ", ""), want) {
+		if strings.HasPrefix(strings.ReplaceAll(textfmt.Lower(a.Label), " ", ""), want) {
 			starts = append(starts, a.AndroidTV)
 		}
 	}
@@ -54,7 +54,7 @@ func (d *Driver) findApp(words []string) (device.App, error) {
 	}
 	return device.App{}, device.Errorf(device.ErrCantDo, fmt.Sprintf("no app called %s that Beam knows; "+
 		"give its package name (e.g. com.example.app; see: %s), or set up network debugging "+
-		"(%s) so any installed app opens by name", py.Repr(name), d.beam("tv apps"), d.beam("tv adb setup")))
+		"(%s) so any installed app opens by name", textfmt.Repr(name), d.beam("tv apps"), d.beam("tv adb setup")))
 }
 
 // hasScheme says whether a link starts with a URL scheme, as urlparse finds one: a letter,

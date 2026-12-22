@@ -1,4 +1,4 @@
-package value
+package jsonv
 
 import (
 	"fmt"
@@ -38,7 +38,7 @@ func DumpsObjects(rows [][]Item) string {
 			case string:
 				b.WriteString(DumpsString(v))
 			default:
-				panic(fmt.Sprintf("value.DumpsObjects: %T", v))
+				panic(fmt.Sprintf("jsonv.DumpsObjects: %T", v))
 			}
 		}
 		b.WriteByte('}')

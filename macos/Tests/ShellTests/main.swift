@@ -312,9 +312,39 @@ do {
 }
 
 // pinned: an app button goes to the TV its list was made for (#303)
-check(pinned(["tv", "app", "com.netflix.ninja"], to: "living") == ["-t", "living", "tv", "app", "com.netflix.ninja"],
+check(pinned(["tv", "app", "com.netflix.ninja"], to: "living") == ["-t", "=living", "tv", "app", "com.netflix.ninja"],
       "pinned: -t and the TV first (got \(pinned(["tv", "app", "com.netflix.ninja"], to: "living")))")
 check(pinned(["apps", "--json"], to: "") == ["apps", "--json"], "pinned: no TV named, beam's own (got \(pinned(["apps", "--json"], to: "")))")
+
+// A speaker is an independent output. Status, volume and transport stay pinned to it.
+do {
+    let arc = SpeakerOutput(["id": "arc", "kind": "sonos", "reachable": true, "volume": 25,
+                             "can_play_pause": true, "playback": ""])
+    let den = SpeakerOutput(["id": "den", "kind": "heos", "reachable": true, "volume": 30,
+                             "can_play_pause": false, "playback": "PLAYING"])
+    let study = SpeakerOutput(["id": "study", "kind": "musiccast", "reachable": true, "volume": 50,
+                               "playback": "PLAYING"])
+    check(arc.canPlayPause && arc.playback.isEmpty, "native transport works without a reported playback state")
+    check(!den.canPlayPause && !study.canPlayPause, "playback state alone cannot enable transport")
+    check(arc.args(["vol", "34"]) == ["-s", "=arc", "vol", "34"], "volume stays pinned to arc")
+    check(den.args(["mute"]) == ["-s", "=den", "mute"], "mute stays pinned to den")
+    check(arc.transportArgs("play") == ["-s", "=arc", "sonos", "play"], "play stays pinned to arc")
+    check(arc.transportArgs("pause") == ["-s", "=arc", "sonos", "pause"], "pause stays pinned to arc")
+    check(den.transportArgs("play") == nil && study.transportArgs("pause") == nil, "unsupported commands are unavailable")
+    check(SpeakerOutput.statusArgs("arc") == ["-s", "=arc", "status", "--json"], "poll the selected speaker")
+    check(SpeakerOutput.statusArgs(nil) == ["status", "--json"], "TV status is unchanged")
+    check(SpeakerEntry(["name": "den", "kind": "heos"]).id == "den", "config-only speaker inventory uses name")
+    check(SpeakerOutput.initialSelection(nil, hasTVs: false, speakers: [den.entry], reported: den) == "den",
+          "a speaker-only setup selects the reported speaker")
+    check(SpeakerOutput.initialSelection(nil, hasTVs: true, speakers: [den.entry], reported: den) == nil,
+          "a linked speaker must not change the TV selection")
+    check(SpeakerOutput.initialSelection("den", hasTVs: true, speakers: [den.entry], reported: arc) == "den",
+          "a poll of another device must not replace a selected speaker")
+    check(SpeakerOutput.initialSelection("arc", hasTVs: false, speakers: [den.entry], reported: den) == "arc",
+          "a forgotten speaker keeps its identity until explicit selection")
+    check(SpeakerOutput.initialSelection("arc", hasTVs: true, speakers: [den.entry], reported: den) == "arc",
+          "a forgotten speaker in a mixed setup does not silently return to TV")
+}
 
 // ActionError: an action's failure is said until the next action, or for 8 s; nothing else clears it (#303)
 do {

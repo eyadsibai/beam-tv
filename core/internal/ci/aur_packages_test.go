@@ -274,7 +274,12 @@ func TestAURInstallFilesLaysOutBeam(t *testing.T) {
 	if err != nil || !license.Mode().IsRegular() {
 		t.Fatalf("license missing: %v", err)
 	}
-	for _, tool := range []string{"beam", "beam-core", "cast", "dlna", "tv-screen"} {
+	for _, path := range []string{filepath.Join(pkgdir, "usr/bin/beam-core"), filepath.Join(lib, "beam-core")} {
+		if _, err := os.Lstat(path); !os.IsNotExist(err) {
+			t.Errorf("retired packaged alias %s exists: %v", path, err)
+		}
+	}
+	for _, tool := range []string{"beam", "cast", "dlna", "tv-screen"} {
 		path := filepath.Join(pkgdir, "usr", "bin", tool)
 		if got, err := os.Readlink(path); err != nil || got != "/usr/lib/beam-tv/bin/"+tool {
 			t.Errorf("%s link = %q, %v", tool, got, err)
@@ -334,5 +339,63 @@ func TestNixVersionNamesRevision(t *testing.T) {
 	declaration := regexp.MustCompile(`(?m)^\s*version = [^;]+;`).FindString(flake)
 	if !strings.Contains(declaration, "self.shortRev") || !strings.Contains(declaration, "self.dirtyShortRev") || strings.Contains(declaration, "lastModifiedDate") {
 		t.Errorf("Nix version does not identify its commit: %q", declaration)
+	}
+}
+
+func TestOtherPackagesRetireBeamCoreLink(t *testing.T) {
+	root := packagingRoot(t)
+	for _, tc := range []struct {
+		path    string
+		retired []string
+	}{
+		{"flake.nix", []string{"ln -s beam $out/bin/beam-core", "for t in beam-core $tools"}},
+		{"packaging/homebrew/beam-tv.rb", []string{`tools + ["beam-core"]`}},
+	} {
+		text := packagingRead(t, filepath.Join(root, tc.path))
+		for _, old := range tc.retired {
+			if strings.Contains(text, old) {
+				t.Errorf("%s installs the retired alias: %q", tc.path, old)
+			}
+		}
+	}
+}
+
+// The Mac permission instructions must name the executable shipped by Brew
+// and the release. Keep this check runnable on Linux as well.
+func TestMacFirewallNamesInstalledBeam(t *testing.T) {
+	source := packagingRead(t, filepath.Join(packagingRoot(t), "core/internal/cli/firewall.go"))
+	if strings.Contains(source, "allow beam-core for casting") || !strings.Contains(source, "allow beam for casting") {
+		t.Error("the Mac firewall advice must name beam")
+	}
+}
+
+// These clients ship separately from the executable. A surviving reference
+// to the old command could pass Go tests and fail after a package upgrade.
+func TestShippedClientsDoNotReferenceBeamCore(t *testing.T) {
+	root := packagingRoot(t)
+	for _, dir := range []string{".config/omarchy/plugins/eyad.beam", ".config/fish/completions", "macos/Sources/Beam", "extension", "examples/systemd", "apps/linux"} {
+		path := filepath.Join(root, dir)
+		if dir == "apps/linux" {
+			if _, err := os.Stat(path); os.IsNotExist(err) {
+				continue // the Linux app is not present on every release branch
+			}
+		}
+		if err := filepath.WalkDir(path, func(path string, entry fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if !entry.Type().IsRegular() {
+				return nil
+			}
+			switch filepath.Ext(path) {
+			case ".qml", ".swift", ".fish", ".sh", ".js", ".json", ".html", ".go", ".cpp", ".h", ".service", ".timer":
+				if strings.Contains(packagingRead(t, path), "beam-core") {
+					t.Errorf("retired beam-core reference in %s", path)
+				}
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

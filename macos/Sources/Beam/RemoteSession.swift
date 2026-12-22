@@ -47,14 +47,20 @@ final class RemoteSession: ObservableObject {
     // that a TV turned off with the remote open stays off, and isn't woken again and again.
     private var wakeDecided = false
 
+    private var targetTVID = ""
+    private var wakeOnOpen = true
+    private func tvArgs(_ words: [String]) -> [String] { pinned(words, to: targetTVID) }
+
     func start() {
         wanted = true
         guard pipe == nil || !(pipe?.running ?? false) else { return }
+        targetTVID = store?.boundTVID ?? ""
+        wakeOnOpen = store?.mayWakeOnPipeOpen ?? true
         let p = LineProcess(onLine: { [weak self] line in self?.take(line) },
                             onErrLine: { [weak self] line in self?.refused(line) },
                             onExit: { [weak self] code, reason in self?.ended(code, reason) })
         pipe = p
-        p.start("beam", ["tv", "pipe"], stdin: true)
+        p.start("beam", tvArgs(["tv", "pipe"]), stdin: true)
         flush = Timer.scheduledTimer(withTimeInterval: 0.03, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.flushPointer() }
         }
@@ -83,8 +89,8 @@ final class RemoteSession: ObservableObject {
             wakeDecided = true
             // With Quick Start+ an off TV still answers; opening the remote wakes it. In
             // Screen Off the TV is on with its panel dark (#131): that stays as it is
-            if power != "Active" && power != "Screen Off" {
-                Shell.fire("beam", ["tv", "on"])
+            if wakeOnOpen && power != "Active" && power != "Screen Off" {
+                Shell.fire("beam", tvArgs(["tv", "on"]))
                 pipe?.write("wake")
             }
         }
@@ -208,7 +214,7 @@ final class RemoteSession: ObservableObject {
             else if self.ytResults.isEmpty { self.ytStatus = "Nothing found" }
         })
         search = s
-        s.start("beam", ["tv", "ytsearch", "--stdin"], input: q + "\n")  // not in the arguments: see Shell.run
+        s.start("beam", tvArgs(["tv", "ytsearch", "--stdin"]), input: q + "\n")  // not in the arguments: see Shell.run
     }
 
     /// The TV's own YouTube app searches, and its results fill the TV's screen, to pick with
@@ -222,7 +228,7 @@ final class RemoteSession: ObservableObject {
         ytStatus = "Searching in the TV's YouTube app…"
         Task {
             // Up to about 140 s: waking the TV, YouTube starting and settling
-            let r = await Shell.run("beam", ["youtube", "search", "--on-tv", "--stdin"], timeout: 180, input: q + "\n")
+            let r = await Shell.run("beam", tvArgs(["youtube", "search", "--on-tv", "--stdin"]), timeout: 180, input: q + "\n")
             // Its last line says how it went: shown, the viewer left YouTube, or not known
             let said = r.out.split(separator: "\n").last.map(String.init) ?? ""
             ytStatus = !r.ok ? r.reason
@@ -258,7 +264,7 @@ final class RemoteSession: ObservableObject {
         })
         youtube?.stop()
         youtube = p
-        p.start("beam", ["tv", "youtube", "--stdin"], input: input + "\n")  // not in the arguments: see Shell.run
+        p.start("beam", tvArgs(["tv", "youtube", "--stdin"]), input: input + "\n")  // not in the arguments: see Shell.run
     }
 
     /// A pasted link: a YouTube video in the TV's YouTube app (where the TV has one: tvKind),
@@ -282,7 +288,13 @@ final class RemoteSession: ObservableObject {
             let run = linkRun
             ytStatus = "Casting the link…"
             Task {
-                let r = await Shell.run("cast", ["play", "--stdin"], timeout: 120, input: link + "\n")
+                let target = tvArgs(["cast", "play", "--stdin"])
+                let r: Shell.Result
+                if target.first == "-t" {
+                    r = await Shell.run("beam", target, timeout: 120, input: link + "\n")
+                } else {
+                    r = await Shell.run("cast", ["play", "--stdin"], timeout: 120, input: link + "\n")
+                }
                 guard run == linkRun else { return }   // a newer link or video since
                 ytStatus = r.ok ? "" : r.reason
             }

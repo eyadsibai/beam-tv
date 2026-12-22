@@ -15,11 +15,12 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/jsonv"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/netdial"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/pair"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/textfmt"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/ws"
 )
 
@@ -54,7 +55,7 @@ func client(host string, timeout time.Duration) *http.Client {
 // info is the TV's REST device info: its "device" (empty when there's none), and whether
 // it sent one, a device description.
 type info struct {
-	dev       *py.Object
+	dev       *jsonv.Object
 	described bool
 }
 
@@ -80,15 +81,15 @@ func (d *Driver) deviceInfo(ctx context.Context, host string, wait time.Duration
 	if err != nil {
 		return info{}, false
 	}
-	v, err := py.Load(body)
-	o, isObject := v.(*py.Object)
+	v, err := jsonv.Load(body)
+	o, isObject := v.(*jsonv.Object)
 	if err != nil || !isObject {
 		return info{}, false
 	}
-	if dev, ok := o.Get("device").(*py.Object); ok {
+	if dev, ok := o.Get("device").(*jsonv.Object); ok {
 		return info{dev: dev, described: true}, true
 	}
-	return info{dev: py.NewObject()}, true
+	return info{dev: jsonv.NewObject()}, true
 }
 
 // What samsungtvws said of a REST request that failed: the words samsungtv printed.
@@ -121,11 +122,11 @@ func (d *Driver) appRequest(ctx context.Context, method, host, id string) (any, 
 		if connected && (ws.IsTimeout(err) || errors.Is(err, context.DeadlineExceeded)) {
 			// requests' ReadTimeout, which samsungtvws let through as it was
 			return nil, fmt.Errorf("HTTPSConnectionPool(host=%s, port=%s): Read timed out. (read timeout=%d)",
-				py.Repr(host), d.tlsPort, int(restWait/time.Second))
+				textfmt.Repr(host), d.tlsPort, int(restWait/time.Second))
 		}
 		return nil, errors.New(restUnreachable)
 	}
-	v, err := py.Load(body)
+	v, err := jsonv.Load(body)
 	if err != nil {
 		return nil, errors.New(restNotJSON)
 	}
@@ -135,12 +136,12 @@ func (d *Driver) appRequest(ctx context.Context, method, host, id string) (any, 
 // notFound says whether an app request's answer is the TV's 404: {"code": 404, ...} or
 // {"status": 404, ...}.
 func notFound(v any) bool {
-	o, ok := v.(*py.Object)
+	o, ok := v.(*jsonv.Object)
 	if !ok {
 		return false
 	}
 	for _, k := range []string{"code", "status"} {
-		if n, ok := o.Get(k).(py.Number); ok && n.Float() == 404 {
+		if n, ok := o.Get(k).(jsonv.Number); ok && n.Float() == 404 {
 			return true
 		}
 	}
@@ -151,7 +152,7 @@ func notFound(v any) bool {
 // "running" or "visible", or with its id.
 func (d *Driver) installed(ctx context.Context, host, id string) bool {
 	v, err := d.appRequest(ctx, http.MethodGet, host, id)
-	o, ok := v.(*py.Object)
+	o, ok := v.(*jsonv.Object)
 	if err != nil || !ok {
 		return false
 	}
@@ -235,7 +236,7 @@ func (d *Driver) tighten() {
 // osText is an OS error as Python prints it ("[Errno 13] Permission denied"), without the
 // path Go's own message would name.
 func osText(err error) string {
-	if s, ok := py.OSError(err); ok {
+	if s, ok := textfmt.OSError(err); ok {
 		return s
 	}
 	var errno syscall.Errno

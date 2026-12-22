@@ -125,7 +125,7 @@ func executablePath() string {
 }
 
 // invocationPath keeps the user's stable beam entry (for example Homebrew's bin/beam).
-// The compatibility entry beam-core and tv-screen use the sibling beam executable.
+// The tv-screen entry uses the sibling beam executable.
 func invocationPath() string {
 	path, err := exec.LookPath(os.Args[0])
 	if err != nil {
@@ -135,7 +135,7 @@ func invocationPath() string {
 	if err != nil {
 		return ""
 	}
-	if filepath.Base(path) == "beam-core" || filepath.Base(path) == "tv-screen" {
+	if filepath.Base(path) == "tv-screen" {
 		path = filepath.Join(filepath.Dir(path), "beam")
 	}
 	return path
@@ -577,6 +577,25 @@ func (b *beam) run(ctx context.Context, args []string) int {
 		}
 		return b.failed(err)
 	}
+	audioCommand := o == opVol || o == opMute || o == opUnmute
+	standaloneSpeaker := false
+	// A speaker-only home has an audio output even without a TV link. Choose
+	// the same first speaker for unqualified status/volume/mute as the panel.
+	// An explicit LGTV_HOST still selects a TV, even without a saved TV table.
+	if tv == nil && b.wantTV == "" && s.Value("BEAM_TV") == "" && spk == nil && wantSp == "" && !toolCmd &&
+		(o == opStatusJSON || audioCommand) {
+		host := os.Getenv("LGTV_HOST")
+		if value, ok := snapshot.Environment.Get("LGTV_HOST"); ok {
+			host = value
+		}
+		if host == "" {
+			names, all := config.Speakers(s)
+			if len(names) > 0 {
+				spk = all[names[0]]
+				standaloneSpeaker = true
+			}
+		}
+	}
 	if !tvKinds[kind] { // a kind there isn't: said before any command, a scene's too
 		fmt.Fprintf(b.stderr, "beam: TV '%s' has an unknown kind '%s' (lg, samsung, androidtv, chromecast, dlna or cec)\n",
 			tv.Value("name"), kind)
@@ -629,7 +648,12 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	// The speaker's commands need no TV of Go's kind, nor any TV: beam sonos, and vol, mute
 	// and unmute with a speaker (one with an address: without, they're the TV's)
 	spkCfg, hasSpeaker := speakerOf(spk)
-	if o == opSonos || hasSpeaker && (o == opVol || o == opMute || o == opUnmute) {
+	if audioCommand && spk != nil && !hasSpeaker && (standaloneSpeaker || strings.HasPrefix(wantSp, "=")) {
+		name := spk.Value("name")
+		b.logErr = "selected speaker has no address"
+		return b.die(fmt.Sprintf("speaker '%s' has no address; set host in its [speaker.%s] table", name, name))
+	}
+	if o == opSonos || hasSpeaker && audioCommand {
 		b.exportSnapshot(snapshot.Environment, tv)
 		if o == opSonos {
 			return b.sonos(ctx, rest, spk)
