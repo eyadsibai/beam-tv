@@ -4,7 +4,7 @@ import (
 	"strings"
 
 	"github.com/eyadsibai/beam-tv/core/internal/drivers/androidtv/remotev2"
-	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/textfmt"
 )
 
 // keys are the key names lgtv and samsungtv take (and the bar's remote sends), as Android's,
@@ -45,5 +45,5 @@ func keyCode(name string) (remotev2.KeyCode, bool) {
 // keyName is a key's name as keyCode and isInfo read it: upper case, without the spaces around
 // it, and without KEYCODE_, which android says it had (Android's own name, then).
 func keyName(name string) (n string, android bool) {
-	return strings.CutPrefix(strings.ToUpper(py.Strip(name)), "KEYCODE_")
+	return strings.CutPrefix(strings.ToUpper(textfmt.Strip(name)), "KEYCODE_")
 }

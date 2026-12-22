@@ -230,7 +230,7 @@ func installBeam(source *os.File, dest string) error {
 	if err = os.Chmod(dest, 0o700); err != nil {
 		return err
 	}
-	for _, name := range []string{"beam-core", "cast", "dlna", "tv-screen"} {
+	for _, name := range []string{"cast", "dlna", "tv-screen"} {
 		if err = os.Symlink("beam", filepath.Join(dir, name)); err != nil {
 			return err
 		}

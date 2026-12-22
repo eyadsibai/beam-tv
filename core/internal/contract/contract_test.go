@@ -159,7 +159,12 @@ func TestInstalledBinaryAndAliases(t *testing.T) {
 	if !beam.Mode().IsRegular() || beam.Mode()&0o111 == 0 {
 		t.Fatalf("the installed beam is not an executable file: %s", beam.Mode())
 	}
-	for _, name := range []string{"beam", "beam-core", "cast", "dlna", "tv-screen"} {
+	for _, dir := range []string{"bin", "install/bin"} {
+		if _, err := os.Lstat(h.Path(dir, "beam-core")); !os.IsNotExist(err) {
+			t.Errorf("retired alias in %s: %v", dir, err)
+		}
+	}
+	for _, name := range []string{"beam", "cast", "dlna", "tv-screen"} {
 		link, err := os.Stat(h.Path("bin", name))
 		h.must(err)
 		if !os.SameFile(beam, link) {
@@ -171,9 +176,8 @@ func TestInstalledBinaryAndAliases(t *testing.T) {
 		t.Fatalf("installed beam --help: %+v", help)
 	}
 	h.Run("beam", "--help").Want(help.Code, help.Out, help.Err)
-	h.Run("beam-core", "beam", "--help").Want(help.Code, help.Out, help.Err)
 	for _, name := range []string{"cast", "dlna", "tv-screen"} {
-		want := h.Run("beam-core", name, "--help")
+		want := h.Run("../install/bin/"+name, "--help")
 		if !strings.Contains(want.Out+want.Err, strings.TrimPrefix(name, "tv-")) {
 			t.Errorf("%s --help did not identify the tool: %+v", name, want)
 		}

@@ -214,7 +214,8 @@ func TestHostedCheckoutInstaller(t *testing.T) {
 		wantCheckoutCapability(t, f.source)
 		wantAbsent(t, f.homePath(capabilityDir))
 		wantAbsent(t, share)
-		for _, name := range []string{"beam", "beam-core", "cast", "dlna", "tv-screen"} {
+		wantAbsent(t, f.homePath(".local/bin/beam-core"))
+		for _, name := range []string{"beam", "cast", "dlna", "tv-screen"} {
 			path := f.homePath(".local/bin/" + name)
 			wantLink(t, path, f.srcPath(".local/bin/"+name))
 			if resolved, err := filepath.EvalSymlinks(path); err != nil || resolved != f.srcPath(beamRel) {

@@ -22,7 +22,7 @@ func TestPanicIsLoggedWithoutPrivateValues(t *testing.T) {
 			t.Error("top-level panic escaped")
 		}
 	}()
-	if got := run([]string{"beam-core", "panic-fixture"}); got != 1 {
+	if got := run([]string{"panic-fixture"}); got != 1 {
 		t.Errorf("panic exit = %d", got)
 	}
 	data, err := os.ReadFile(beamlog.Path())

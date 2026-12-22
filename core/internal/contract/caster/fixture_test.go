@@ -67,6 +67,7 @@ func bareFixture(t *testing.T) *fixture {
 	must(t, os.MkdirAll(f.Path("tv-hosts"), 0o700))
 	// Calls the daemon makes for TV addressing, wake and app playback. The public
 	// command itself is always the installed executable (Home.Beam or Home.Run("cast")).
+	f.Home = f.Home.With("BEAM_SELF=" + f.Path("bin/beam"))
 	f.Stub("beam", `printf '%s|%s\n' "${BEAM_TV-}" "$*" >> "$HOME/beam-runs"
 if [ "$*" = "tv host" ]; then cat "$HOME/tv-hosts/${BEAM_TV:-current}" 2>/dev/null; exit; fi
 [ "$*" != "tv youtube --stdin" ] || cat >> "$HOME/beam-runs"
