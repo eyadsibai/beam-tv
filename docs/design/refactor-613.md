@@ -71,7 +71,7 @@ Confirmed clones (the finder also hit key tables and string lists; those are lef
 
 - **`internal/py`**: 1,487 lines that reproduce Python's behaviour (`py.Object`, `py.Dumps`, `py.Strip`, `py.Repr`, `py.Truthy` and more). 147 source files in 44 packages import it, with 1,466 call sites; 13 of the 22 `shared` packages depend on it. It is the largest old name, and the code depends on what it does: byte-for-byte JSON and text output.
 - **Comments.** 692 lines in 174 source files describe code by the old programs ("as the bash beam did", "lgtv's words", "tvcommon.py's"). `cli` has 127, `shared/config` 52, `drivers/samsung` 37, `drivers/cec` 37 and `drivers/lg` 33.
-- **Identifiers and files.** `cli`: `bashDie`, `bashReadLine`, `bashSpace`, `bashQuote`, and the `voice` table whose `tool` field holds `lgtv`, `samsungtv` and `chromecast`. `atvemulatorhelper`: `pythonSpace`. `contract/desktop`: `InstallLegacyScreen`. Files: `drivers/lg/lgtv.go` (the LG apps and screen) and `sim/simkit/pyhttp.go`.
+- **Identifiers and files.** `cli`: `bashDie`, `bashReadLine`, `bashSpace`, `bashQuote`, and the `voice` table whose `tool` field holds `lgtv`, `samsungtv` and `chromecast`. `atvemulatorhelper`: `pythonSpace`. `contract/desktop`: `InstallLegacyScreen`. Files: `drivers/lg/lgtv.go` (the LG apps and screen; `apps.go` since B) and `sim/simkit/pyhttp.go`.
 - **Strings users see.** `lgtv: …` and `samsungtv: …` error prefixes, `LGTV_HOST`, `beam-core` as the log's component and as a shipped link, and `lgtv-peek-` temp dirs. These are behaviour. This plan keeps them (question 2 and 3).
 
 ### Awkward dependencies
@@ -99,8 +99,8 @@ core/internal/
   drivers/<kind>/             one package per TV or speaker kind
   drivers/speaker/            what the speaker drivers share (was speakerutil)
   shared/
-    value/                    the JSON value model: Object, Number, Load, Dumps, Truthy, Str (from py)
-    text/                     Beam's text rules: Strip, Fields, Lower, Repr, ShellQuote, decoding,
+    jsonv/                    the JSON value model: Object, Number, Load, Dumps, Truthy, Str (from py)
+    textfmt/                  Beam's text rules: Strip, Fields, Lower, Repr, ShellQuote, decoding,
                               digits, Int, ParseFloat, stdin lines, OS error text, paths (from py)
     weburl/                   SplitURL, Join, Quote, Unquote, CheckNetloc (from py)
     dlna/                     the DLNA library: SSDP, player, MIME, net (from internal/dlna)
@@ -143,6 +143,17 @@ Why this order:
 - **#621 (remove `beam settings migrate`, v0.12) deletes `shared/config/legacy.go`.** No PR here touches it.
 
 A to F is about 6 PRs over the v0.11.0 milestone. If you prefer fewer and bigger PRs, B and C can go together, and so can D and F.
+
+### Changes since approval
+
+- **Package names.** A shipped `shared/text` and `shared/value`. Moving the drivers off `py` showed that those names collide with ordinary locals and functions called `text` and `value`, in about 65 and 44 of `py`'s 159 importers. B renames them `shared/textfmt` and `shared/jsonv`, before anything but `py` imports them.
+- **B is split.** Thirteen open PRs touched B's packages on 22 December 2026. B now does only what none of them touches:
+  - the "can't" stubs. They replace 18 methods; the rest have their own wording or apply only sometimes.
+  - the package rename above.
+  - moving Android TV, CEC, Chromecast, DLNA, Samsung, HEOS, MusicCast and `speakerutil` off `py`.
+  - renaming `lgtv.go` to `apps.go`, and its grab-bag test file `lgtv_test.go` to `lg_test.go`.
+- **B2 waits for #643, #650, #649 and #662.** It takes the rest of B: the address-override table, the CLI's driver errors, the DLNA library split, `speakerutil`'s rename, LG and Sonos off `py`, and the comments.
+- **The shared remote loop is dropped.** The four remotes' setups interleave different steps: Android connects mid-setup, and LG restores the terminal under its lock. Their read loops also differ on purpose: CEC polls and retries on bus errors, and Android types text and ends when the TV goes away. A helper would save about four lines each.
 
 ## 4. What is deliberately left alone
 

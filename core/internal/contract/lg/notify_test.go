@@ -52,6 +52,12 @@ func TestNotifyStdinExactTarget(t *testing.T) {
 	if got := stateOf(t, h.sim2).Toasts; !slices.Equal(got, []string{msg, msg}) {
 		t.Errorf("named target toasts = %q", got)
 	}
+	// Main now supports the explicit exact-name selector. It is also valid
+	// for a private notification, without making a prefix valid.
+	h.input(msg).Beam("-t", "=bedroom", "notify", "--stdin").Want(0, "", "")
+	if got := stateOf(t, h.sim2).Toasts; !slices.Equal(got, []string{msg, msg, msg}) {
+		t.Errorf("exact selector target toasts = %q", got)
+	}
 }
 
 func TestNotifyValidatesBeforeConnecting(t *testing.T) {

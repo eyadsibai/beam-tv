@@ -85,8 +85,7 @@ enum Shell {
                 err.stream({ errBytes.append($0) }, eof: { done.leave() })
                 child.wait { _ in done.leave() }
 
-                // Not just the process we started: `beam` is a bash script, and
-                // what it runs (beam-core, or a Python tool such as cast) holds our pipes open, so
+                // A child of the command we started may hold our pipes open, so
                 // they would never reach their end.
                 let killer = DispatchWorkItem {
                     // Claim before signalling: a command that exits 0 on SIGTERM

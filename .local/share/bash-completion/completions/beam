@@ -34,7 +34,7 @@ _beam_beam_dlna_cmds="status host vol volume mute unmute cast"  # beam tv, on a 
 _beam_beam_chromecast_cmds="status host on vol volume mute unmute play pause stop youtube cast"  # beam tv, on a Chromecast
 _beam_cmds="help version setup settings tvs speakers use link forget discover adapters doctor logs log status on off tv apps app close input key notify sonos vol volume mute unmute
   open type gridtype shot peek play pause stop ff rew pair remote pipe cast seek
-  videos gui library screen headless devmode wait-tv firewall scenes mpris menu web mcp youtube"
+  videos gui library screen headless devmode wait-tv firewall scenes mpris menu web mcp youtube test-screen"
 
 _beam_config() { printf '%s\n' "${XDG_CONFIG_HOME:-$HOME/.config}/beam/config.toml"; }
 
@@ -196,6 +196,7 @@ _beam() {
     discover|adapters|doctor|status) _beam_reply "--json" ;;
     apps) _beam_reply "--json --refresh --all" ;;
     logs) _beam_reply "-f -n --component --level --bundle --keep-ips --debug-on --debug-off --path" ;;
+    test-screen) _beam_reply "--panel-care" ;;
     vol) ((n == 1)) && _beam_reply "up down" ;;
     app|close|input|key|notify|open|type|gridtype) _beam_tool "$(_beam_tv_tool "$tv")" "$i" ;; # as beam tv <command>
     headless) _beam_tool tv-screen "$i" ;; # beam headless ... is tv-screen headless ...

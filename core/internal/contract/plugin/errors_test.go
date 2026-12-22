@@ -154,6 +154,6 @@ func TestActionError_MacOSRemoteActionsClearThePreviousError(t *testing.T) {
 	}
 	remote := read(t, contract.Repo("macos", "Sources", "Beam", "RemoteView.swift"))
 	contains(t, remote, "session.store = store")
-	matches(t, remote, `store\.newAction\(\)\s+Shell\.fire\("beam", \["tv", "peek"\]`)
+	matches(t, remote, `store\.newAction\(\)\s+Shell\.fire\("beam", store\.tvArgs\(\["tv", "peek"\]\)`)
 	contains(t, read(t, contract.Repo("macos", "Sources", "Beam", "BeamApp.swift")), "Caster(store: store)")
 }

@@ -169,9 +169,9 @@ func TestDarwinNixCoreChecksCollectAllPackages(t *testing.T) {
 	const want = `runHook preCheck
           export GOFLAGS="''${GOFLAGS//-trimpath/}"
           export BEAM_TEST_PS="${procps}/bin/ps"
-          go test -count=1 -vet=off -p 1 -ldflags="''${ldflags[*]}" ./...
+          go test -count=1 -v -vet=off -p 1 -ldflags="''${ldflags[*]}" ./...
           runHook postCheck`
 	if !found || !end || !ok || !closed || strings.TrimSpace(phase) != want {
-		t.Errorf("Darwin core must test every applicable package serially with the builder's flags and hooks; got %q", phase)
+		t.Errorf("Darwin core must report every applicable package and test timing serially with the builder's flags and hooks; got %q", phase)
 	}
 }

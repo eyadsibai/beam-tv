@@ -130,6 +130,34 @@ func TestScreenPipeChanges(t *testing.T) {
 	})
 }
 
+// Volume and mute changed on the TV's own remote reach a running pipe at once, not at
+// the bar's next status poll (5 s, or minutes while it backs off); the level it had when
+// the pipe opened is no change (#617).
+func TestScreenPipeVolumeChanges(t *testing.T) {
+	screenAliases(t, func(h *home, prefix []string) {
+		p := h.pipe(prefix...).opened()
+		// The level it starts from is asked for last, and it says no line for that: a change
+		// before then would be where it starts
+		h.Until("the pipe to ask for the volume", func() bool {
+			return h.sim.Simulator.(*lg.Sim).Subscribed("ssap://audio/getVolume")
+		})
+		for _, event := range []struct {
+			values to
+			line   string
+		}{
+			{to{"volume": 30}, "{\"volume\": 30, \"muted\": false}"},
+			{to{"muted": true}, "{\"volume\": 30, \"muted\": true}"},
+			{to{"volume": 31, "muted": false}, "{\"volume\": 31, \"muted\": false}"},
+		} {
+			h.sim.Set(event.values)
+			p.expect(2*time.Second, event.line)
+		}
+		p.send("key VOLUMEDOWN") // the TV says its own keys' changes too
+		p.expect(2*time.Second, "{\"volume\": 30, \"muted\": false}")
+		p.close() // and nothing more: no line for the level the pipe opened with
+	})
+}
+
 func TestScreenPipeGrid(t *testing.T) {
 	screenAliases(t, func(h *home, prefix []string) {
 		p := h.pipe(prefix...).opened()

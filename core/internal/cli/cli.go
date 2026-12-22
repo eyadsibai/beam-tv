@@ -34,7 +34,7 @@ var commandWords = []string{"", "-h", "--help", "help", "version", "--version", 
 	"use", "link", "forget", "status", "tv", "on", "off", "apps", "sonos", "vol", "volume", "mute", "unmute",
 	"pipe", "remote", "app", "close", "input", "key", "notify", "open", "type", "gridtype", "shot", "peek",
 	"play", "pause", "stop", "ff", "rew", "pair", "cast", "seek", "videos", "library", "gui", "screen", "headless", "devmode", "wait-tv", "firewall",
-	"mpris", "menu", "web", "doctor", "mcp", "youtube", "logs", "log", "adapters"}
+	"mpris", "menu", "web", "doctor", "mcp", "youtube", "logs", "log", "adapters", "test-screen"}
 
 func isCommand(word string) bool {
 	for _, c := range commandWords {
@@ -126,7 +126,7 @@ func executablePath() string {
 }
 
 // invocationPath keeps the user's stable beam entry (for example Homebrew's bin/beam).
-// The compatibility entry beam-core and tv-screen use the sibling beam executable.
+// The tv-screen entry uses the sibling beam executable.
 func invocationPath() string {
 	path, err := exec.LookPath(os.Args[0])
 	if err != nil {
@@ -136,7 +136,7 @@ func invocationPath() string {
 	if err != nil {
 		return ""
 	}
-	if filepath.Base(path) == "beam-core" || filepath.Base(path) == "tv-screen" {
+	if filepath.Base(path) == "tv-screen" {
 		path = filepath.Join(filepath.Dir(path), "beam")
 	}
 	return path
@@ -219,6 +219,7 @@ const (
 	opGridType
 	opShot
 	opPeek
+	opTestScreen
 	opMedia
 	opPair
 	opDevmode
@@ -371,6 +372,8 @@ func parse(words []string) (op, []string) {
 		return opShot, args
 	case "peek":
 		return opPeek, args
+	case "test-screen":
+		return opTestScreen, args
 	case "play", "pause", "stop", "ff", "rew":
 		return opMedia, words // the action first
 	case "pair":
@@ -543,9 +546,11 @@ func (b *beam) run(ctx context.Context, args []string) int {
 		(!isCommand(words[0]) || words[0] == "youtube" && len(words) == 1)
 	own := ownCommand(words) // beam help, beam menu: for any TV, once the settings are read
 	notifyArgs, notifying := notifyForm(words)
-	if notifying && notificationFromStdin(notifyArgs) {
+	privateNotification := notifying && notificationFromStdin(notifyArgs)
+	if privateNotification {
 		_, tvs := config.TVs(s)
-		if b.explicitTV == "" || tvs[b.explicitTV] == nil {
+		name := strings.TrimPrefix(b.explicitTV, "=")
+		if name == "" || tvs[name] == nil {
 			fmt.Fprintln(b.stderr, "beam: notify --stdin needs an explicit, exact TV name (-t NAME)")
 			return 2
 		}
@@ -561,7 +566,7 @@ func (b *beam) run(ctx context.Context, args []string) int {
 		}
 		return 2
 	}
-	if notifying && notificationFromStdin(notifyArgs) && tv == nil && b.wantTV != "" {
+	if privateNotification && tv == nil && b.wantTV != "" {
 		fmt.Fprintln(b.stderr, "beam: no configured TV matches the notification target")
 		return 2
 	}
@@ -592,6 +597,25 @@ func (b *beam) run(ctx context.Context, args []string) int {
 			return 2
 		}
 		return b.failed(err)
+	}
+	audioCommand := o == opVol || o == opMute || o == opUnmute
+	standaloneSpeaker := false
+	// A speaker-only home has an audio output even without a TV link. Choose
+	// the same first speaker for unqualified status/volume/mute as the panel.
+	// An explicit LGTV_HOST still selects a TV, even without a saved TV table.
+	if tv == nil && b.wantTV == "" && s.Value("BEAM_TV") == "" && spk == nil && wantSp == "" && !toolCmd &&
+		(o == opStatusJSON || audioCommand) {
+		host := os.Getenv("LGTV_HOST")
+		if value, ok := snapshot.Environment.Get("LGTV_HOST"); ok {
+			host = value
+		}
+		if host == "" {
+			names, all := config.Speakers(s)
+			if len(names) > 0 {
+				spk = all[names[0]]
+				standaloneSpeaker = true
+			}
+		}
 	}
 	if !tvKinds[kind] { // a kind there isn't: said before any command, a scene's too
 		fmt.Fprintf(b.stderr, "beam: TV '%s' has an unknown kind '%s' (lg, samsung, androidtv, chromecast, dlna or cec)\n",
@@ -649,7 +673,12 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	// The speaker's commands need no TV of Go's kind, nor any TV: beam sonos, and vol, mute
 	// and unmute with a speaker (one with an address: without, they're the TV's)
 	spkCfg, hasSpeaker := speakerOf(spk)
-	if o == opSonos || hasSpeaker && (o == opVol || o == opMute || o == opUnmute) {
+	if audioCommand && spk != nil && !hasSpeaker && (standaloneSpeaker || strings.HasPrefix(wantSp, "=")) {
+		name := spk.Value("name")
+		b.logErr = "selected speaker has no address"
+		return b.die(fmt.Sprintf("speaker '%s' has no address; set host in its [speaker.%s] table", name, name))
+	}
+	if o == opSonos || hasSpeaker && audioCommand {
 		b.exportSnapshot(snapshot.Environment, tv)
 		if o == opSonos {
 			return b.sonos(ctx, rest, spk)
@@ -714,6 +743,9 @@ func (b *beam) run(ctx context.Context, args []string) int {
 		tvName = tv.Value("name")
 	}
 	c := &command{beam: b, drv: drv, tv: tvName, kind: kind, spk: spk}
+	if o == opTestScreen {
+		return c.testScreen(ctx, rest, tv)
+	}
 	return c.dispatch(ctx, o, rest, tv, verb, toolVerb)
 }
 

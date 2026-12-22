@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// TestMain never runs the tests when something starts this program as it would start beam-core
+// TestMain never runs the tests when something starts this program as it would start beam
 // (beam ..., --sleep-timer ...): os.Executable() is the tests here, and a sleep timer that ran
 // it started them all again, timers and all, without end.
 func TestMain(m *testing.M) {

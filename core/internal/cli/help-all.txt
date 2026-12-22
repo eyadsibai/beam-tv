@@ -3,6 +3,7 @@ HDMI-CEC), speakers and casting.
 
   beam [-t TV] [-s SPEAKER] <command>
                               -t picks a TV and -s a speaker by name for this command
+                              -t =NAME or -s =NAME requires the exact configured name
                               (or BEAM_TV= / BEAM_SPEAKER= in the environment; BEAM_SONOS= too)
   beam <tv> <command>         the same, naming the TV first: beam bedroom vol 20 (the start
                               of its name does, when no other TV's starts the same: beam bed off)
@@ -65,6 +66,9 @@ HDMI-CEC), speakers and casting.
                               ~/Pictures/tv-<time>.png; - writes a PNG to stdout)
   beam peek [secs]            watch the TV's screen in a window (mpv), a new frame every
                               secs (default 1); protected video (Netflix, live TV) is black
+  beam test-screen [--panel-care]
+                              show solid colours and a moving pattern for a visual screen check;
+                              next/prev/stop in the terminal; --panel-care opens LG settings
   beam pair                   pair with the TV again (accept the prompt on the TV)
   beam sonos <command>        Sonos control: volume [N], relative_volume N, mute [on|off],
                               playback; with soco-cli installed, any of its commands too
@@ -72,8 +76,7 @@ HDMI-CEC), speakers and casting.
                               whole group through its coordinator
   beam vol [N|up|down]        volume: the TV's own, or the speaker linked to it
                               (Sonos, Denon/Marantz HEOS or Yamaha MusicCast)
-  beam mute | unmute
-                              mute or unmute the TV or linked speaker
+  beam mute | unmute          mute or unmute the TV or linked speaker
   beam remote                 a remote in this terminal: arrows, OK, back, home, volume,
                               typing where the TV takes it, and on LG its pointer (q quits)
   beam pipe                   one connection driven from stdin, for the bar widget: keys,
@@ -140,7 +143,7 @@ Settings: ~/.config/beam/config.toml (TOML; `beam setup` writes the TV and speak
   [speaker.arc]
   kind = "sonos"
   host = "<ip>"
-  beam settings migrate [--print]  convert the former plain config (v0.11.0 only)
+  beam settings migrate [--print]  convert a plain config from before v0.11.0
 Pairing keys are in ~/.config/beam/keys/, readable only by you.
 
 Other settings (see the documentation for all fields and defaults):
@@ -153,7 +156,7 @@ Other settings (see the documentation for all fields and defaults):
   discovery.disabled          boolean; skip discovery
   log.debug, log.max_bytes    log settings
   web.port                    phone remote's port
-  [environment]              permitted environment overrides as strings
+  [environment]               permitted environment overrides as strings
 Missing apps or video_dirs uses the defaults; an empty array selects none.
 
 See docs/configuration.md for every setting. For an old config, run beam settings migrate

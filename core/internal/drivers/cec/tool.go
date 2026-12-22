@@ -12,7 +12,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
-	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/jsonv"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/textfmt"
 )
 
 // cectv's own commands (device.ToolCommander): find [--json] lists the adapters on this
@@ -35,7 +36,7 @@ func (d *Driver) ToolCommand(ctx context.Context, verb string, args []string, ou
 	case "find":
 		return d.find(ctx, args, out)
 	}
-	return device.Errorf(device.ErrCantDo, "unknown command "+py.Repr(verb)+"; see: beam tv --help")
+	return device.Errorf(device.ErrCantDo, "unknown command "+textfmt.Repr(verb)+"; see: beam tv --help")
 }
 
 // find lists the adapters cec-client finds (cec-client -l, with the adapter held, as no
@@ -91,7 +92,7 @@ func (d *Driver) find(ctx context.Context, args []string, out io.Writer) error {
 		for i, a := range found {
 			list[i] = a
 		}
-		fmt.Fprintln(out, py.Dumps(list, true))
+		fmt.Fprintln(out, jsonv.Dumps(list, true))
 		return nil
 	}
 	if len(found) == 0 {
@@ -101,7 +102,7 @@ func (d *Driver) find(ctx context.Context, args []string, out io.Writer) error {
 	for _, a := range found {
 		port, _ := a.Get("com_port").(string)
 		kind, _ := a.Get("type").(string)
-		fmt.Fprintln(out, py.RStrip(ljust(port, 16)+" "+kind))
+		fmt.Fprintln(out, textfmt.RStrip(ljust(port, 16)+" "+kind))
 	}
 	return nil
 }
@@ -114,23 +115,23 @@ var adapterFields = map[string]string{"com port": "com_port", "vendor id": "vend
 // parseAdapters is the adapters in `cec-client -l` (libcec's ListDevices): a block of
 // "key: value" lines each, starting with "device:", the fields in the order they came.
 // Only those with a com port (what cec-client takes as its port) that could be one.
-func parseAdapters(text string) []*py.Object {
-	var found []*py.Object
-	var cur *py.Object
-	for _, line := range py.SplitLines(text) {
+func parseAdapters(text string) []*jsonv.Object {
+	var found []*jsonv.Object
+	var cur *jsonv.Object
+	for _, line := range textfmt.SplitLines(text) {
 		k, v, sep := cutColon(line)
 		if !sep {
 			continue
 		}
-		k, v = py.Strip(k), py.Strip(v)
+		k, v = textfmt.Strip(k), textfmt.Strip(v)
 		if k == "device" {
-			cur = py.NewObject()
+			cur = jsonv.NewObject()
 			found = append(found, cur)
 		} else if key, ok := adapterFields[k]; ok && cur != nil {
 			cur.Set(key, v)
 		}
 	}
-	var out []*py.Object
+	var out []*jsonv.Object
 	for _, a := range found {
 		if port, _ := a.Get("com_port").(string); port != "" && adapterRE.MatchString(port) {
 			out = append(out, a)
