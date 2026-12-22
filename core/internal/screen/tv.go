@@ -47,7 +47,7 @@ func (s *Screen) tv(ctx context.Context, patience time.Duration, do func(context
 	if ctx.Err() != nil { // after a signal the TV is let be
 		return
 	}
-	ctx, stop := context.WithTimeout(ctx, s.limited(patience))
+	ctx, stop := s.withTimeout(ctx, patience)
 	defer stop()
 	do(ctx)
 }
@@ -128,7 +128,7 @@ func (s *Screen) wakeTV(ctx context.Context) {
 		return
 	}
 	all := ctx
-	ctx, stop := context.WithTimeout(all, s.paced(wakePatience)) // for each thing asked of it too
+	ctx, stop := s.withTimeout(all, s.paced(wakePatience)) // for each thing asked of it too
 	defer stop()
 	s.tv(ctx, onPatience, s.TV.Wake)
 	s.say("waiting for the TV...")

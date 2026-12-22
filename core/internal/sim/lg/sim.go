@@ -776,16 +776,15 @@ func (s *Sim) set(changes *py.Object) error {
 	if app != "" {
 		s.foreground(app)
 	}
-	switch power {
-	case "":
-	case off:
+	switch {
+	case power == "" || power == s.st.Power: // a repeat changes nothing, and says nothing
+	case power == off:
 		s.turnOff()
 	default:
 		s.wake()
 		// A wake that couldn't listen (a port in use) leaves it off, so a later one tries again
 		if power != "on" && s.st.Power != off && s.st.Power != power {
-			s.st.Power = power
-			s.notify(powerState)
+			s.setPower(power)
 		}
 	}
 	if forget {
@@ -937,7 +936,7 @@ func (s *Sim) turnOff() {
 	s.tell(powerState, "state", active, "processing", "Request Power Off")
 	s.tell(powerState, "state", activeStandby)
 	if s.st.QuickStart {
-		s.st.Power = activeStandby
+		s.standby()
 		return
 	}
 	s.st.Power = off
@@ -950,12 +949,34 @@ func (s *Sim) turnOff() {
 	s.tv.Stop()
 }
 
+// standby is Quick Start+'s Active Standby, which has no app on screen: a real LG tells its
+// app subscribers appId "" right after the power change (#632).
+func (s *Sim) standby() {
+	s.st.Power = activeStandby
+	s.notify(foregroundApp)
+}
+
+// setPower moves it between Active, Screen Off and Active Standby, and tells subscribers.
+// Into Active Standby, appId "" comes after the power. Out of it, the app it had comes
+// before the power: a real LG's wake was captured doing that (#632). The screen requests
+// out of standby weren't captured; they do as a wake does.
+func (s *Sim) setPower(power string) {
+	was := s.st.Power
+	s.st.Power = power
+	if was == activeStandby && power != activeStandby {
+		s.notify(foregroundApp)
+	}
+	s.notify(powerState)
+	if power == activeStandby && was != activeStandby {
+		s.notify(foregroundApp)
+	}
+}
+
 // wake turns it on, if it's off or in standby.
 func (s *Sim) wake() {
 	if s.st.Power == activeStandby {
-		s.st.Power = active
 		s.audioReadyAt = time.Now().Add(s.opts.AudioWakeDelay)
-		s.notify(powerState)
+		s.setPower(active)
 	}
 	if s.st.Power != off || s.closed {
 		return
