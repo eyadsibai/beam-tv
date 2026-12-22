@@ -1,8 +1,8 @@
-// Package value is the JSON value model Beam reads and prints: Load gives nil, bool,
+// Package jsonv is the JSON value model Beam reads and prints: Load gives nil, bool,
 // Number, string, []any and *Object, an object that keeps its keys in order. Repr, Str and
 // Dumps print a value, and Truthy tests it, by fixed rules (CPython's, which Beam's first
 // versions used), so that what Beam prints keeps the same bytes.
-package value
+package jsonv
 
 import (
 	"bytes"
@@ -15,7 +15,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/eyadsibai/beam-tv/core/internal/shared/text"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/textfmt"
 )
 
 // JSON as Python's json module reads it: Load gives nil, bool, Number, string, []any and
@@ -264,7 +264,7 @@ func Repr(v any) string {
 	case Number:
 		return t.String()
 	case string:
-		return text.Repr(t)
+		return textfmt.Repr(t)
 	case []any:
 		parts := make([]string, len(t))
 		for i, x := range t {
@@ -274,7 +274,7 @@ func Repr(v any) string {
 	case *Object:
 		parts := make([]string, 0, len(t.Keys))
 		for _, k := range t.Keys {
-			parts = append(parts, text.Repr(k)+": "+Repr(t.Vals[k]))
+			parts = append(parts, textfmt.Repr(k)+": "+Repr(t.Vals[k]))
 		}
 		return "{" + strings.Join(parts, ", ") + "}"
 	}
@@ -341,7 +341,7 @@ func dump(b *strings.Builder, v any, asciiOnly bool) {
 		}
 		b.WriteByte('}')
 	default:
-		panic(fmt.Sprintf("value.Dumps: %T", v))
+		panic(fmt.Sprintf("jsonv.Dumps: %T", v))
 	}
 }
 
