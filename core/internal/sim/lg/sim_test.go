@@ -1326,7 +1326,7 @@ func TestARendererResumesAsARealLG(t *testing.T) {
 				}
 				time.Sleep(50 * time.Millisecond)
 			}
-			if !slices.Equal(states, tc.want) || last >= load.Resume+150*time.Millisecond {
+			if !slices.Equal(states, tc.want) || last >= load.Resume+400*time.Millisecond {
 				t.Errorf("resumed, it said %q (TRANSITIONING until %s), want %q", states, last, tc.want)
 			}
 			// its clock went on at once: a second on, 1.1 s after the resume

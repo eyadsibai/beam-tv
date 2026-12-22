@@ -624,6 +624,35 @@ func TestAStandIsPublishedAsItCounts(t *testing.T) {
 	}
 }
 
+// Watchers are told where it is as status counts on through a seek's or a resume's grace, a
+// look at a time, not where the seek took it or the resume went on from (#645).
+func TestASeeksOrResumesGraceIsPublishedAsItCounts(t *testing.T) {
+	for _, c := range []struct {
+		kind  string
+		seek  bool
+		after float64 // where watchers are told it is 3 s on
+	}{{"lg", true, 122}, {"dlna", true, 123}, {"lg", false, 15}, {"dlna", false, 15}} {
+		t.Run(fmt.Sprint(c.kind, map[bool]string{true: " seek", false: " resume"}[c.seek]), func(t *testing.T) {
+			k := newTable(t)
+			if c.seek {
+				seekPlaying(t, k, c.kind, 120)
+			} else {
+				playingTo12(t, k, c.kind)
+				k.do("pause", nil)
+				k.after(graceSeek + time.Second)
+				k.do("resume", nil)
+				k.tvs["192.0.2.1"].say = looked{state: "PLAYING"}
+			}
+			for range 3 {
+				k.after(time.Second)
+			}
+			if got := number(k.Status().State.Get("position")); got != c.after {
+				t.Errorf("3 s on: watchers are told %g, want %g", got, c.after)
+			}
+		})
+	}
+}
+
 // seekPlaying has the table play a video on a TV of this kind, its clock running to 12 s, then
 // seek to `to`. It returns once the TV has taken the seek.
 func seekPlaying(t *testing.T, k *table, kind string, to float64) *stage {

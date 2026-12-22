@@ -196,8 +196,8 @@ func (p *queuePlayer) Status() status {
 		queue = append(queue, py.NewObject().Set("title", i.Title).Set("src", i.Src).Set("kind", i.Kind).Set("duration", i.Duration))
 	}
 	position := p.at
-	if p.state == "playing" && !p.stand.IsZero() {
-		position = p.where() // watchers are told it as status counts on, a look at a time (#636)
+	if p.state == "playing" && (!p.stand.IsZero() || !p.goesOn.IsZero()) {
+		position = p.where() // watchers are told it as status counts on, a look at a time (#636, #645)
 	}
 	st := status{Host: p.tv.host, TV: p.tv.name, Via: p.tv.via, State: py.NewObject().
 		Set("state", p.state).Set("message", p.message).Set("index", p.index).
