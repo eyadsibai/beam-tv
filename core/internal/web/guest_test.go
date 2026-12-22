@@ -352,3 +352,34 @@ func TestGuestOwnerNonceCacheIsBoundedAndPrunesExpiredEntries(t *testing.T) {
 		t.Fatal("nonce cache exceeded its bound")
 	}
 }
+
+func TestGuestCastAudioFailsClosedUntilExactLevelIsAvailable(t *testing.T) {
+	for _, limit := range []int{40, 100} {
+		// The Cast driver currently rounds a fractional level down and reports
+		// its default 100 as known on absent state. Neither can prove a cap.
+		pass := &guestPass{MaxVolume: limit}
+		f := &guestFakeSession{volume: device.Volume{Known: true, Level: limit}}
+		status := guestEffect(t.Context(), f, pass, "chromecast", "status", object{}, func() bool { return true })
+		if !status.ok || status.data.(object)["volume"] != nil {
+			t.Fatal("Cast default/rounded level was presented as an exact level")
+		}
+		for _, body := range []object{{"mute": false}, {"step": "up"}, {"step": "down"}} {
+			f := &guestFakeSession{volume: device.Volume{Known: true, Level: limit, Muted: true}}
+			result := guestEffect(t.Context(), f, pass, "chromecast", "volume", body, func() bool { return true })
+			if result.ok || f.writes.Load() != 0 {
+				t.Fatalf("Cast guest applied an audio write without an exact level at cap %d", limit)
+			}
+		}
+	}
+}
+
+func TestGuestSamsungMaximumIsUnknownUntilRawDLNALevelIsAvailable(t *testing.T) {
+	// The ordinary Samsung DLNA reader clamps every reported value above 100.
+	// At a guest cap of 100 the displayed value cannot prove an unmute is safe.
+	pass := &guestPass{MaxVolume: 100}
+	f := &guestFakeSession{volume: device.Volume{Known: true, Level: 100, Muted: true}}
+	result := guestEffect(t.Context(), f, pass, "samsung", "volume", object{"mute": false}, func() bool { return true })
+	if result.ok || f.writes.Load() != 0 {
+		t.Fatal("guest unmuted a Samsung without an exact maximum level")
+	}
+}

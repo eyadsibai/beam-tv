@@ -675,7 +675,13 @@ func guestEffect(ctx context.Context, s device.Session, pass *guestPass, kind, a
 		if !check() {
 			return answer{msg: "this guest pass has ended"}
 		}
-		known := e == nil && vol.Known && vol.Level >= 0 && vol.Level <= 100
+		// Cast's ordinary display level rounds fractions and synthesizes a
+		// default for an absent level. Until #267's shared exact state is
+		// available, that reading cannot prove a guest's cap.
+		// The ordinary Samsung DLNA reader also clamps malformed values
+		// above 100, so its maximum display value cannot prove a cap.
+		ambiguous := kind == "chromecast" || kind == "samsung" && vol.Level == 100
+		known := !ambiguous && e == nil && vol.Known && vol.Level >= 0 && vol.Level <= 100
 		if action == "status" {
 			data := object{"tv": pass.TV, "expires": pass.Expires, "max_volume": pass.MaxVolume, "volume": nil}
 			if known {
