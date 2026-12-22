@@ -64,7 +64,11 @@ func (d *Driver) Notify(ctx context.Context, msg string) error {
 		if errors.Is(err, errNotPaired) {
 			return notPaired
 		}
-		return device.Wrap(device.ErrNotPaired, "can't confirm pairing with the TV; no notification sent", err)
+		kind := device.ErrNoAnswer
+		if errors.Is(err, device.ErrBadReply) {
+			kind = device.ErrBadReply
+		}
+		return device.Wrap(kind, "can't confirm pairing with the TV; no notification sent", err)
 	}
 	p, err := tv.callWithin(ctx, "ssap://com.webos.service.tvpower/power/getPowerState", nil, 3*time.Second)
 	if err != nil {
@@ -112,12 +116,25 @@ func (tv *TV) registerForNotification(ctx context.Context, savedKey string) erro
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if msg == nil || msg.Get("type") != "registered" || msg.Get("id") != "register" {
-		return errNotPaired
+	if msg == nil {
+		return errNoAnswer
 	}
-	key, _ := payloadOf(msg).Get("client-key").(string)
-	if key != savedKey {
-		return errNotPaired
+	if msg.Get("id") != "register" {
+		return device.ErrBadReply
 	}
-	return nil
+	switch msg.Get("type") {
+	case "registered":
+		key, _ := payloadOf(msg).Get("client-key").(string)
+		if key == savedKey {
+			return nil
+		}
+		return errNotPaired
+	case "error":
+		return errNotPaired
+	case "response":
+		if payloadOf(msg).Get("pairingType") == "PROMPT" {
+			return errNotPaired
+		}
+	}
+	return device.ErrBadReply
 }

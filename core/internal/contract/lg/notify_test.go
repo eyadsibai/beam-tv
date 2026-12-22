@@ -69,8 +69,6 @@ func TestNotifyValidatesBeforeConnecting(t *testing.T) {
 	// Reject a mixed argv and stdin message and preserve old argv words.
 	h.input("message").Beam("-t", "living", "notify", "--stdin", "extra").Want(1, "", notifyUsage)
 	h.input("message").Beam("-t", "living", "notify", "extra", "--stdin").Want(1, "", notifyUsage)
-	h.Beam("notify", "bad\nline").Want(1, "", notifyText)
-	h.Beam("notify", strings.Repeat("a", 161)).Want(1, "", notifyLong)
 	h.Beam("notify").Want(1, "", notifyUsage)
 	if got := h.state(); got.Registrations != before.Registrations || len(got.Toasts) != 0 {
 		t.Error("invalid notification reached the TV")
@@ -78,7 +76,16 @@ func TestNotifyValidatesBeforeConnecting(t *testing.T) {
 	msg := strings.Repeat("界", 160)
 	h.input(msg+"\r\n").Beam("-t", "living", "notify", "--stdin").Want(0, "", "")
 	h.Beam("notify", "dinner", "is", "ready").Want(0, "", "")
-	if got := h.state().Toasts; !slices.Equal(got, []string{msg, "dinner is ready"}) {
+	var wants = []string{msg, "dinner is ready"}
+	for _, text := range []string{"العربية\u200f مرحبا", "می\u200cتوانم", "👩\u200d👧", "hello\u00a0world"} {
+		h.input(text+"\n").Beam("-t", "living", "notify", "--stdin").Want(0, "", "")
+		wants = append(wants, text)
+	}
+	for _, text := range []string{"line one\nline two", strings.Repeat("a", 161)} {
+		h.Beam("notify", text).Want(0, "", "")
+		wants = append(wants, text)
+	}
+	if got := h.state().Toasts; !slices.Equal(got, wants) {
 		t.Errorf("valid messages = %q", got)
 	}
 }
@@ -173,7 +180,7 @@ func TestNotifyHelpDoesNotContactTV(t *testing.T) {
 	before := h.state()
 	for _, args := range [][]string{{"notify", "--help"}, {"tv", "notify", "--help"}, {"help", "notify"}} {
 		got := h.Beam(args...)
-		if got.Code != 0 || got.Err != "" || !strings.Contains(got.Out, "--stdin") || !strings.Contains(got.Out, "160 printable") {
+		if got.Code != 0 || got.Err != "" || !strings.Contains(got.Out, "--stdin") || !strings.Contains(got.Out, "--stdin reads one line (up to 160 characters)") {
 			t.Errorf("notify help: exit %d, stdout %q stderr %q", got.Code, got.Out, got.Err)
 		}
 	}

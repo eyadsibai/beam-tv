@@ -317,7 +317,7 @@ For other agents that read `SKILL.md` files, `npx skills add eyadsibai/beam-tv`,
 printf '%s\n' "Your attention is needed" | beam -t living notify --stdin
 ```
 
-A message is one line of up to 160 printable Unicode characters. For an argument message beginning with an option, put `--` before it. Use fixed text suitable for a shared screen. Never include secrets or file contents. Stdin keeps it out of the process arguments, and Beam keeps notification text out of its logs.
+The stdin message must be one non-blank line of up to 160 Unicode characters. Ordinary Unicode spaces, joiners and direction marks are allowed. Control characters, line and paragraph separators, and bidi embeddings, overrides and isolates are refused. The argument form keeps its existing message text, including longer and multi-line messages. For an argument message beginning with an option, put `--` before it. Use fixed text suitable for a shared screen. Never include secrets or file contents. Stdin keeps it out of the process arguments, and Beam keeps notification text out of its logs.
 
 The TV must already be paired and its screen on. Beam does not wake it, pair automatically, or try another TV. If webOS has forgotten a saved key, it may display a pairing prompt. Beam closes the connection without accepting it and leaves the pairing file untouched. A failed notification exits 1, and an unsupported TV kind or an inexact stdin target exits 2. The stdin form requires the exact configured TV name on the command line.
 
@@ -428,7 +428,7 @@ beam key <key>...           press remote keys: up, down, left, right, enter, bac
 beam key --hold <duration> <key>
                             hold one key on a supported TV
 beam notify <message>       show a message on the TV (LG)
-                            -t <tv> notify --stdin reads one line (up to 160 printable characters)
+                            -t <tv> notify --stdin reads one line (up to 160 characters)
 beam sonos <command>        Sonos control: volume [N], relative_volume N, mute [on|off],
                             playback; with soco-cli installed, any of its commands too
                             state, play, pause, stop and track also work without it, on the

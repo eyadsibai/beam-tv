@@ -51,7 +51,7 @@ HDMI-CEC), speakers and casting.
   beam key --hold <duration> <key>
                               hold one key on a supported TV (for example: --hold 1s RIGHT)
   beam notify <message>       show a message on the TV (LG)
-                              -t <tv> notify --stdin reads one line (up to 160 printable characters)
+                              -t <tv> notify --stdin reads one line (up to 160 characters)
                               the TV must already be paired and its screen on
   beam open <url>             open a link in the TV's web browser (--stdin: the link on stdin)
   beam type [--enter] <text>  type into the TV's on-screen keyboard (a search box, say);

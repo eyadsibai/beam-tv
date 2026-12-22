@@ -158,3 +158,45 @@ func TestNotifyRejectsAReplacementRegistrationKey(t *testing.T) {
 		})
 	}
 }
+
+// No registration reply says nothing about whether the TV retains our key.
+func TestNotifyDistinguishesKeyRefusalFromMissingReply(t *testing.T) {
+	for _, tc := range []struct {
+		name, reply string
+		close       bool
+		kind        error
+	}{
+		{"silence", "", false, device.ErrNoAnswer},
+		{"disconnect", "", true, device.ErrNoAnswer},
+		{"unrelated", `{"type":"registered","id":"elsewhere","payload":{"client-key":"k"}}`, false, device.ErrBadReply},
+		{"unclear", `{"type":"response","id":"register","payload":{"returnValue":true}}`, false, device.ErrBadReply},
+		{"prompt", `{"type":"response","id":"register","payload":{"pairingType":"PROMPT"}}`, false, device.ErrNotPaired},
+		{"refused", `{"type":"error","id":"register","error":"401 denied"}`, false, device.ErrNotPaired},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+			t.Setenv("LGTV_HOST", "")
+			srv := wstest.NewTLS(t, func(c *wstest.Conn, text string) {
+				if tc.close {
+					c.Frame(wstest.OpClose, true, nil)
+				} else if tc.reply != "" {
+					c.Text(tc.reply)
+				}
+			})
+			host, port, err := net.SplitHostPort(strings.TrimPrefix(srv.URL, "https://"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			conf := tvConf{name: "living", host: host}
+			freshKey(t, conf, time.Now())
+			d := &Driver{conf: conf, port: port}
+			err = d.Notify(t.Context(), "hello")
+			if !errors.Is(err, tc.kind) || strings.Contains(err.Error(), "pair it first") != (tc.kind == device.ErrNotPaired) {
+				t.Errorf("notification error = %v, want %v", err, tc.kind)
+			}
+			if len(srv.Messages()) != 1 {
+				t.Error("continued after registration failed")
+			}
+		})
+	}
+}
