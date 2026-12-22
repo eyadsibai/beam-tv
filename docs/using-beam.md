@@ -327,6 +327,18 @@ In Claude Code:
 
 For other agents that read `SKILL.md` files, `npx skills add eyadsibai/beam-tv`, or copy the `skills/beam` folder into the agent's skills folder: it's in the repo, at `/usr/share/beam-tv/skills/beam` from the AUR, and at `$(brew --prefix)/share/beam-tv/skills/beam` from Homebrew. Beam itself has to be installed and set up (`beam setup`) first.
 
+#### Show a message on an LG TV
+
+`beam notify "Dinner is ready"` sends a toast to an LG TV. To send a message on stdin, replace `living` in the example with the TV's exact configured name.
+
+```sh
+printf '%s\n' "Your attention is needed" | beam -t living notify --stdin
+```
+
+The stdin message must be one non-blank line of up to 160 Unicode characters. Beam acts when the line ends, even if stdin stays open, and refuses additional input already buffered with the line. Ordinary Unicode spaces, joiners and direction marks are allowed. Control characters, line and paragraph separators, and bidi embeddings, overrides and isolates are refused. The argument form keeps its existing message text, including longer and multi-line messages. For an argument message beginning with an option, put `--` before it. Use fixed text suitable for a shared screen. Never include secrets or file contents. Stdin keeps it out of the process arguments, and Beam keeps notification text out of its logs.
+
+The TV must already be paired. Beam refuses if it reports that it is off, in standby or has its screen off. A TV that does not answer the power-state query can still display a message. Neither form wakes or pairs the TV automatically. The stdin form connects only to the exact saved address, without a connection retry or discovery. The ordinary argument form uses the usual LG host resolution, including `LGTV_HOST`, a confirmed address change and the normal connection retry. If webOS has forgotten a saved key, it may display a pairing prompt. Beam closes the connection without accepting it and leaves the pairing file untouched. A failed notification exits 1, and an unsupported TV kind or an inexact stdin target exits 2. The stdin form requires the exact configured TV name on the command line (`-t NAME` or `-t =NAME`).
+
 #### Any MCP app: `beam mcp`
 
 Apps that don't load skills, such as Claude Desktop, Cursor and VS Code, can use Beam through MCP instead. `beam mcp` is a small MCP server that the app starts itself; you don't run it. It gives the app these tools: `status`, `list_tvs`, `list_speakers`, `power_on`, `power_off`, `volume`, `open_app`, `press_key`, `type_text`, `run_scene`, `cast`, `cast_control` (pause, resume, next, prev, stop, status), `youtube_search` and `youtube_play`. `list_tvs` and `list_speakers` take no arguments, and `cast_control` acts on the one cast queue wherever it plays; the others take an optional `tv`, the name of one of your TVs. Each one runs the matching `beam` command and checks its arguments first: only your own TVs and scenes, keys from the remote's list, volume 0 to 100, and a video file to cast that exists (or a web link).
@@ -435,6 +447,7 @@ beam key <key>...           press remote keys: up, down, left, right, enter, bac
 beam key --hold <duration> <key>
                             hold one key on a supported TV
 beam notify <message>       show a message on the TV (LG)
+                            -t <tv> notify --stdin reads one line (up to 160 characters)
 beam sonos <command>        Sonos control: volume [N], relative_volume N, mute [on|off],
                             playback; with soco-cli installed, any of its commands too
                             state, play, pause, stop and track also work without it, on the

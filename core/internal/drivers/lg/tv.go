@@ -91,12 +91,17 @@ func (tv *TV) connectWithin(ctx context.Context, deadline time.Duration) error {
 	if err != nil {
 		return err
 	}
+	tv.startReading(ws)
+	return nil
+}
+
+// startReading attaches a connected SSAP socket and starts its message reader.
+func (tv *TV) startReading(ws *ws.Conn) {
 	tv.ws = ws
 	tv.pending = map[string]chan message{}
 	tv.events = make(chan message, 1024)
 	tv.done = make(chan struct{})
 	go tv.read()
-	return nil
 }
 
 func (tv *TV) read() {
@@ -302,11 +307,15 @@ func (tv *TV) registerWithin(ctx context.Context, quiet bool) error {
 	return err
 }
 
-// register pairs, or shows the saved key. quiet: only with a saved key, and errNotPaired
-// rather than a prompt on the TV. Other failures are the message to die with.
-func (tv *TV) register(quiet bool) error {
-	payload := map[string]any{"forcePairing": false, "pairingType": "PROMPT",
+func registrationPayload() map[string]any {
+	return map[string]any{"forcePairing": false, "pairingType": "PROMPT",
 		"manifest": map[string]any{"manifestVersion": 1, "appVersion": "1.1", "permissions": permissions}}
+}
+
+// register pairs, or shows the saved key. Quiet registration stops on the first
+// reply if the saved key is refused, without waiting for a pairing prompt.
+func (tv *TV) register(quiet bool) error {
+	payload := registrationPayload()
 	keyfile, err := tv.conf.keyFile()
 	if err != nil {
 		return err

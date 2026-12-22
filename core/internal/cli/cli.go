@@ -53,6 +53,7 @@ type beam struct {
 	serves         bool     // it runs until it's stopped: a signal is how it ends, and no error
 	stdout, stderr io.Writer
 	wantTV, wantSp string
+	explicitTV     string // the literal TV selector passed on the command line, before prefix matching
 	// A scene's line for the scene's TV (BEAM_SCENE_TV, from sceneLine): sceneTV is the TV the
 	// scene was told, none for the current one, which its commands go by once BEAM_TV's found
 	inScene  bool
@@ -162,6 +163,7 @@ func (b *beam) beamNow() string {
 
 // options reads global options before the command. A missing value returns false.
 func (b *beam) options(args []string) (rest []string, ok bool) {
+	b.explicitTV = ""
 	b.wantTV = os.Getenv("BEAM_TV")
 	b.wantSp = os.Getenv("BEAM_SPEAKER")
 	if b.wantSp == "" {
@@ -175,13 +177,14 @@ func (b *beam) options(args []string) (rest []string, ok bool) {
 				return nil, false
 			}
 			if a == "-t" || a == "--tv" {
-				b.wantTV = args[1]
+				b.wantTV, b.explicitTV = args[1], args[1]
 			} else {
 				b.wantSp = args[1]
 			}
 			args = args[2:]
 		case strings.HasPrefix(a, "--tv="):
 			b.wantTV, args = a[len("--tv="):], args[1:]
+			b.explicitTV = b.wantTV
 		case strings.HasPrefix(a, "--speaker=") || strings.HasPrefix(a, "--sonos="):
 			b.wantSp, args = a[strings.IndexByte(a, '=')+1:], args[1:]
 		default:
@@ -510,6 +513,7 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	// when the word isn't a command or a scene
 	if len(words) > 1 && !isCommand(words[0]) && !isScene(words[0]) {
 		if name, ok := config.TVNamed(words[0], s); ok {
+			b.explicitTV = words[0]
 			b.wantTV, words = name, words[1:]
 		}
 	}
@@ -541,6 +545,16 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	scene := o == opNone && !toolCmd && !screenCmd && len(words) > 0 &&
 		(!isCommand(words[0]) || words[0] == "youtube" && len(words) == 1)
 	own := ownCommand(words) // beam help, beam menu: for any TV, once the settings are read
+	notifyArgs, notifying := notifyForm(words)
+	privateNotification := notifying && notificationFromStdin(notifyArgs)
+	if privateNotification {
+		_, tvs := config.TVs(s)
+		name := strings.TrimPrefix(b.explicitTV, "=")
+		if name == "" || tvs[name] == nil {
+			fmt.Fprintln(b.stderr, "beam: notify --stdin needs an explicit, exact TV name (-t NAME)")
+			return 2
+		}
+	}
 	tv, err := config.ResolveTV(b.wantTV, s)
 	if err != nil {
 		// A TV that isn't there (a LookupError, its only error): the bash beam says so before
@@ -550,6 +564,10 @@ func (b *beam) run(ctx context.Context, args []string) int {
 		if errors.As(err, &lookup) {
 			b.logErr = lookup.ForLog() // the log's line doesn't list the TVs there are
 		}
+		return 2
+	}
+	if privateNotification && tv == nil && b.wantTV != "" {
+		fmt.Fprintln(b.stderr, "beam: no configured TV matches the notification target")
 		return 2
 	}
 	if b.inScene {
@@ -603,6 +621,10 @@ func (b *beam) run(ctx context.Context, args []string) int {
 		fmt.Fprintf(b.stderr, "beam: TV '%s' has an unknown kind '%s' (lg, samsung, androidtv, chromecast, dlna or cec)\n",
 			tv.Value("name"), kind)
 		return 1
+	}
+	if notifying && kind != "" && kind != "lg" {
+		fmt.Fprintf(b.stderr, "beam: the %s (%s) can't show a message\n", tv.Value("name"), kind)
+		return 2
 	}
 	if tvHelpRequested(words) {
 		fmt.Fprintln(b.stdout, strings.TrimSuffix(tvHelpForKind(kind), "\n"))
