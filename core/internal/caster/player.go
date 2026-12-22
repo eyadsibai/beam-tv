@@ -57,6 +57,7 @@ type queuePlayer struct {
 	resumed    int
 	pending    float64 // where to jump once it plays, when
 	jumps      bool    // it's to
+	owes       bool    // a pause came before it plays: to be made once it does (#684)
 	subs       bool    // it has subtitles
 
 	seen            bool // it has played
@@ -394,22 +395,14 @@ func (p *queuePlayer) Do(cmd string, args []any, opts *py.Object) error {
 		if len(p.items) == 0 {
 			return refusal("nothing is playing")
 		}
-		if p.state == "playing" {
-			p.tick()
-			standing, counting, was := !p.stand.IsZero(), p.counting(), p.at
-			if standing || counting || !p.goesOn.IsZero() { // where status says, as an LG's clock stands (#636, #664) or after a seek or resume (#645)
-				p.at = p.where()
-			}
-			if !standing {
-				p.ahead += p.at - was
-			}
-			p.tv.screen.pause()
-			p.set("paused", "")
-			p.held, p.heldMid = standing || counting, counting
-			p.graceEnd = p.now().Add(graceSeek)
-			p.loadGrace, p.clock.sameSince = false, time.Time{}
+		switch p.state {
+		case "playing":
+			p.pause()
+		case "preparing", "starting": // once it plays: before that a TV takes no pause (#684)
+			p.owes = true
 		}
 	case "resume":
+		p.owes = false
 		switch {
 		case p.state == "paused":
 			p.tick()
@@ -437,7 +430,7 @@ func (p *queuePlayer) Do(cmd string, args []any, opts *py.Object) error {
 			p.start(max(0, p.index), false, to)
 		}
 	case "toggle":
-		if p.state == "playing" {
+		if p.state == "playing" || (p.state == "preparing" || p.state == "starting") && !p.owes {
 			return p.Do("pause", nil, opts)
 		}
 		return p.Do("resume", nil, opts)
@@ -643,6 +636,7 @@ func (p *queuePlayer) takeBack() {
 // address, its name for beam, and the way videos reach it); nil stays on the queue's.
 func (p *queuePlayer) start(n int, fromStart bool, to *py.Object) {
 	p.halt()
+	p.owes = false
 	if host := text(to.Get("host")); host != "" {
 		via := "dlna"
 		if text(to.Get("via")) == "chromecast" {
@@ -880,6 +874,23 @@ func (p *queuePlayer) inHD() bool {
 	return true
 }
 
+// pause has the TV pause what it plays.
+func (p *queuePlayer) pause() {
+	p.tick()
+	standing, counting, was := !p.stand.IsZero(), p.counting(), p.at
+	if standing || counting || !p.goesOn.IsZero() { // where status says, as an LG's clock stands (#636, #664) or after a seek or resume (#645)
+		p.at = p.where()
+	}
+	if !standing {
+		p.ahead += p.at - was
+	}
+	p.tv.screen.pause()
+	p.set("paused", "")
+	p.held, p.heldMid = standing || counting, counting
+	p.graceEnd = p.now().Add(graceSeek)
+	p.loadGrace, p.clock.sameSince = false, time.Time{}
+}
+
 var relativeRe = regexp.MustCompile(`^[+-][0-9]{1,9}$`)
 
 func (p *queuePlayer) seek(where string) error {
@@ -990,6 +1001,10 @@ func (p *queuePlayer) Poll() {
 	p.unknowns = 0
 	if p.state == "starting" {
 		p.pollStart(l)
+		if p.owes && p.state == "playing" {
+			p.owes = false
+			p.pause()
+		}
 		return
 	}
 	settled := now.After(p.graceEnd)
