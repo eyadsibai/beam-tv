@@ -4,6 +4,9 @@ Copyright 2016 The Rounded M+ Project Authors.
 arabic.woff2: Baloo Bhaijaan 2 1.701, cut down to Arabic.
 Copyright 2019 The Baloo 2 Project Authors (https://github.com/EkType/Baloo2)
 
+code.woff2: M PLUS 1 Code 1.100, cut down to Latin.
+Copyright 2021 The M+ FONTS Project Authors (https://github.com/coz-m/MPLUS_FONTS)
+
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:
 http://scripts.sil.org/OFL

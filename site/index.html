@@ -37,6 +37,8 @@
   <symbol id="ri" viewBox="22 14 76 98"><path fill="none" stroke="currentColor" stroke-width="24" stroke-linecap="round" d="M36 28V62M84 28V60C84 82 72 94 52 98"/></symbol>
   <symbol id="plus" viewBox="0 0 24 24"><path d="M3 12h18M12 3v18"/></symbol>
   <symbol id="minus" viewBox="0 0 24 24"><path d="M3 12h18"/></symbol>
+  <symbol id="forward" viewBox="0 0 24 24"><path d="M13 7v10l7-5zM4 7v10l7-5z" fill="currentColor"/></symbol>
+  <symbol id="back" viewBox="0 0 24 24"><path d="M11 7v10l-7-5zM20 7v10l-7-5z" fill="currentColor"/></symbol>
   <symbol id="play" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="currentColor"/></symbol>
   <symbol id="pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14" stroke-width="4.5"/></symbol>
   <symbol id="sound" viewBox="0 0 24 24"><path d="M3 9v6h4l5 4V5L7 9zM16 9.5a4 4 0 0 1 0 5M19 7a8 8 0 0 1 0 10"/></symbol>
@@ -65,7 +67,7 @@
      <img src="img/sea.svg" width="960" height="540" alt="The sample film: a small ferry crossing a night sea under a full moon">
      <img class="boat" src="img/boat.svg" width="240" height="150" alt="">
      <div class="osd" hidden></div>
-     <div class="scrub"><span></span></div>
+     <div class="scrub"><div><span></span></div></div>
      <span class="standby">Off</span>
     </div>
    </div>
@@ -76,9 +78,9 @@
      <button class="k1 up" data-key="up" aria-label="Volume up"><svg class="i" aria-hidden="true"><use href="#plus"/></svg></button>
      <span class="k1 value" aria-hidden="true"><b id="v-vol">28</b>volume</span>
      <button class="k1 down" data-key="down" aria-label="Volume down"><svg class="i" aria-hidden="true"><use href="#minus"/></svg></button>
-     <button class="k2 up" data-key="forward" aria-label="Forward 10 seconds"><svg class="i" aria-hidden="true"><use href="#plus"/></svg></button>
+     <button class="k2 up" data-key="forward" aria-label="Forward 10 seconds"><svg class="i seek" aria-hidden="true"><use href="#forward"/></svg></button>
      <span class="k2 value" aria-hidden="true"><b id="v-at">1:24</b>film</span>
-     <button class="k2 down" data-key="back" aria-label="Back 10 seconds"><svg class="i" aria-hidden="true"><use href="#minus"/></svg></button>
+     <button class="k2 down" data-key="back" aria-label="Back 10 seconds"><svg class="i seek" aria-hidden="true"><use href="#back"/></svg></button>
     </div>
     <div class="keys">
      <button data-key="power" aria-label="Turn off the TV"><svg class="i" aria-hidden="true"><use href="#power"/></svg></button>

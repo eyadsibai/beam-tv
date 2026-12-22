@@ -16,7 +16,7 @@ Files: [site.css](../site/site.css), [site.js](../site/site.js), [the pictures](
 2. **Persimmon means “do this”.** It is for the one main action: Install on the site, Power on the phone remote. If two things on a screen are persimmon, one of them is wrong. The app icon is the only other place for it.
 3. **Bands and keys, not cards.** A page is a stack of flat bands of colour. Things you press are round. No shadows, no gradients, no thin outlines.
 4. **It follows the visitor.** Celadon by day, aubergine at night, from their system setting. There is no switch.
-5. **Commands are words.** They are set in the page’s own type, in bold. No terminal windows, no monospaced labels.
+5. **Commands are words.** They are set in M PLUS 1 Code, so l and 1, or - and --, can’t be mixed up. Everything else stays in the rounded type. No terminal windows, no monospaced labels.
 6. **Say what it does.** Openings, previews and the social card name no TV brand. Brands are for compatibility facts, and every fact is also in the README or the guides.
 
 ## Colour
@@ -54,10 +54,11 @@ Text on persimmon is aubergine. White on it is too faint.
 
 ## Type
 
-- **M PLUS Rounded 1c** for English, in two weights: 500 to read, 800 for headings, commands, links and buttons.
+- **M PLUS Rounded 1c** for English, in two weights: 500 to read, 800 for headings, links and buttons.
+- **M PLUS 1 Code**, in bold, for what people type or copy: install lines, terminal blocks, commands in a sentence and the command under the sample TV. Its joined-up letters are off.
 - **Baloo Bhaijaan 2** for Arabic.
 
-Both are under the [SIL Open Font License](../site/fonts/OFL.txt). The site serves its own subsets from `site/fonts` and asks no font host. The Arabic file is fetched only when a page has Arabic on it. The Japanese name is drawn as an outline, so it needs no font.
+All three are under the [SIL Open Font License](../site/fonts/OFL.txt). The site serves its own subsets from `site/fonts` and asks no font host. The Arabic file is fetched only when a page has Arabic on it. The Japanese name is drawn as an outline, so it needs no font.
 
 Headings are tight (letter spacing −0.03 to −0.04em) and set in sentence case. Reading text is 17–20px with lines of up to about 75 characters. Don’t put small labels above headings, and don’t set anything in capitals.
 
@@ -111,7 +112,7 @@ for s in 16 32; do rsvg-convert -w $s /tmp/small.svg -o extension/icons/beam-$s.
 | Will my TV do? | The compatibility table, whole or for one TV |
 | How do I start? | Install, pairing, what happens on the network |
 
-- **The sample TV** plays *The Last Crossing*, a ferry drawn with the logo’s own strokes ([sea](../site/img/sea.svg), [boat](../site/img/boat.svg)). The boat’s place on the water is the place in the film, so seeking can be seen. The page says it is a sample.
+- **The sample TV** plays *The Last Crossing*, a ferry drawn with the logo’s own strokes ([sea](../site/img/sea.svg), [boat](../site/img/boat.svg)). The boat’s place on the water is the place in the film, so seeking can be seen. The progress bar has a plain dark band under the water. The left key has + and − for the volume. The right key has forward and back arrows, the same signs as the phone remote. The page says it is a sample.
 - **Pictures of the apps** are real and keep the app’s own colours. Text shown as output was really printed. The example setup was recorded against the simulated TV used by the tests, and says so.
 - **Addresses** of a real network never appear.
 - **Movement** only answers a press. With reduced motion there is none.

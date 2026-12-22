@@ -1,6 +1,7 @@
 /* Rimokon's website. What the colours, type and shapes are for: docs/design.md */
 @font-face {font-family:Rounded;font-weight:500;font-display:swap;src:url(fonts/latin-500.woff2) format("woff2");unicode-range:U+20-7E,U+A0-FF,U+2013-2014,U+2018-2019,U+201C-201D,U+2026,U+2212}
 @font-face {font-family:Rounded;font-weight:800;font-display:swap;src:url(fonts/latin-800.woff2) format("woff2");unicode-range:U+20-7E,U+A0-FF,U+2013-2014,U+2018-2019,U+201C-201D,U+2026,U+2212}
+@font-face {font-family:Code;font-weight:100 700;font-display:swap;src:url(fonts/code.woff2) format("woff2");unicode-range:U+20-7E,U+A0-FF,U+2013-2014,U+2018-2019,U+201C-201D,U+2026}
 /* Fetched only for the Arabic on the page */
 @font-face {font-family:RoundedArabic;font-weight:400 800;font-display:swap;src:url(fonts/arabic.woff2) format("woff2");unicode-range:U+600-6FF,U+200C-200F}
 
@@ -33,8 +34,8 @@ h1 {font-size:clamp(46px,7.4vw,106px);line-height:1;letter-spacing:-.04em}
 h2 {font-size:clamp(40px,5.6vw,80px);line-height:1.02;letter-spacing:-.035em}
 h3 {font-size:clamp(25px,2.2vw,32px);letter-spacing:-.02em}
 p {text-wrap:pretty}
-/* Commands are words you type, so they get the page's own type, not a terminal's */
-code,pre {font:inherit;font-weight:800;letter-spacing:.005em}
+/* What you type or copy: l and 1, - and -- must be easy to tell apart. No joined-up letters */
+code,pre {font-family:Code,ui-monospace,"SF Mono",Menlo,Consolas,"DejaVu Sans Mono",monospace;font-size:1.08em;font-weight:700;letter-spacing:0;font-variant-ligatures:none}
 code {overflow-wrap:anywhere}
 a {color:inherit;font-weight:800;text-decoration-thickness:2px;text-underline-offset:4px}
 a:hover {text-decoration-thickness:4px}
@@ -77,16 +78,18 @@ nav a:hover {text-decoration:underline;text-decoration-thickness:3px}
 .set {grid-area:t;background:#3a1238;border-radius:30px;padding:14px;align-self:start}
 .glass {position:relative;overflow:hidden;border-radius:17px;background:#240a23}
 .glass>img:first-child {width:100%}
-.boat {position:absolute;width:21%;bottom:22%;left:0;translate:calc(var(--at,.28) * 380% - 5%) 0;transition:translate .5s cubic-bezier(.3,.7,.3,1)}
+.boat {position:absolute;width:21%;bottom:24%;left:0;translate:calc(var(--at,.28) * 380% - 5%) 0;transition:translate .5s cubic-bezier(.3,.7,.3,1)}
 .playing .boat {animation:bob 3s ease-in-out infinite alternate}
 @keyframes bob {to {transform:translateY(5%) rotate(-1.5deg)}}
 .standby {position:absolute;inset:0;display:none;place-content:center;font-weight:800;color:#cdb9cc;background:#240a23}
 .off .standby {display:grid}
 .osd {position:absolute;top:6%;left:4%;font-weight:800;font-size:clamp(16px,1.7vw,24px);line-height:1.2;color:#3a1238;background:#f3faf5;padding:.45em .9em;border-radius:2em}
-.scrub {position:absolute;inset:auto 4% 6%;height:10px;border-radius:5px;background:#f3faf5}
-.scrub span {display:block;width:calc(var(--at,.28) * 100%);height:100%;min-width:10px;border-radius:5px;background:#3a1238;transition:width .5s cubic-bezier(.3,.7,.3,1)}
+/* A plain band of its own, so the bar never sits on the water */
+.scrub {position:absolute;inset:auto 0 0;height:15%;padding-inline:5%;display:flex;align-items:center;background:#240a23}
+.scrub>div {flex:1;height:10px;border-radius:5px;background:#6b3f68}
+.scrub span {display:block;width:calc(var(--at,.28) * 100%);height:100%;min-width:10px;border-radius:5px;background:#bcdccb;transition:width .5s cubic-bezier(.3,.7,.3,1)}
 .readout {grid-area:c;margin-top:18px;display:flex;flex-wrap:wrap;align-items:center;gap:8px 18px}
-.readout code {background:var(--key);font-size:clamp(17px,1.5vw,21px);line-height:1.3;padding:13px 24px;border-radius:28px}
+.readout code {background:var(--key);font-size:clamp(18px,1.6vw,23px);line-height:1.3;padding:13px 24px;border-radius:28px}
 .hint {font-size:16px;color:var(--soft)}
 .handset {grid-area:r;justify-self:end;width:100%;align-self:start}
 .letter {position:relative;aspect-ratio:76/98;container-type:inline-size;color:var(--strong)}
@@ -94,6 +97,7 @@ nav a:hover {text-decoration:underline;text-decoration-thickness:3px}
 .letter button,.value {position:absolute;color:var(--on-strong);width:31.6%;display:grid;place-items:center}
 .letter button {aspect-ratio:1;border-radius:50%}
 .letter .i {width:15cqw;height:15cqw;stroke-width:4.5;padding:1.5cqw;border-radius:50%}
+.letter .seek {stroke-width:2;width:17cqw;height:17cqw}
 .letter button:hover .i {scale:1.18}
 .letter button:active .i {scale:.86}
 .letter button:focus-visible {outline:3px solid var(--on-strong);outline-offset:-5cqw;border-radius:50%}
@@ -181,7 +185,7 @@ pre {white-space:pre-wrap;overflow-wrap:anywhere;tab-size:2}
 /* The scene is the picture of this band */
 .scene {display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);gap:0 clamp(32px,6vw,96px)}
 .scene {--row:clamp(44px,7.8vw,112px)}
-.scene pre {font-size:calc(var(--row) * .77);line-height:var(--row);letter-spacing:-.035em;white-space:pre}
+.scene pre {font-size:calc(var(--row) * .77);line-height:var(--row);letter-spacing:-.03em;white-space:pre}
 .scene ul {list-style:none;padding:0}
 .scene li {height:var(--row);display:flex;align-items:center;font-size:clamp(18px,1.7vw,24px)}
 .copy {background:var(--strong);color:var(--on-strong);font-size:17px;line-height:1.2;padding:14px 22px;border-radius:26px;flex:none}
@@ -252,6 +256,8 @@ footer {padding-block:var(--band) 56px}
 
 @media (min-width:901px) {.menu {display:none}}
 /* Room for the whole table: no scrolling inside it, and its head follows the page */
+/* Narrower, all TVs scroll in their own area so their names stay on top. The fade says there is more */
+@media (max-width:1369px) {.compat:has(#tv-all:checked) .tbl::after {content:"";position:sticky;bottom:0;left:0;z-index:4;display:block;height:64px;background:linear-gradient(transparent,var(--bg));pointer-events:none}}
 @media (min-width:1370px) {.tbl {overflow:visible;max-height:none}}
 @media (max-width:1100px) {
   .hero .wrap {grid-template-columns:minmax(0,1fr) clamp(220px,30vw,300px);grid-template-areas:"h h" "p p" "t r" "c r"}
@@ -282,7 +288,7 @@ footer {padding-block:var(--band) 56px}
   .fine {margin-top:16px}
   .set {border-radius:22px;padding:10px}
   .glass {border-radius:13px}
-  .scrub {height:7px}
+  .scrub>div {height:7px}
   .readout {margin-top:14px}
   .handset {display:grid;grid-template-columns:minmax(0,248px) auto;justify-content:center;align-items:center;gap:34px;margin-top:26px;justify-self:stretch}
   .keys {flex-direction:column;margin:0}
