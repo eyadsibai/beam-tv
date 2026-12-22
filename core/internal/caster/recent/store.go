@@ -119,7 +119,7 @@ func (p *Session) Confirm(ctx context.Context, target Target) error {
 		return nil
 	}
 	return p.store.withState(ctx, false, func(st *state, now time.Time) (bool, error) {
-		if !st.Enabled || confirmedAt.Before(st.EnabledAt) || !confirmedAt.After(now.Add(-retention)) {
+		if !st.Enabled || confirmedAt.Before(st.EnabledAt) || !confirmedAt.After(st.ClearedAt) || !confirmedAt.After(now.Add(-retention)) {
 			return false, nil
 		}
 		row := record{
@@ -156,7 +156,7 @@ func (s *Store) List(ctx context.Context) (Snapshot, error) {
 // explicitly keep or purge prior records; keeping them still allows replay.
 func (s *Store) SetEnabled(ctx context.Context, enabled, purge bool) error {
 	return s.withState(ctx, enabled, func(st *state, now time.Time) (bool, error) {
-		changed := st.Enabled != enabled || purge && len(st.Records) != 0
+		changed := st.Enabled != enabled || purge
 		if enabled && !st.Enabled {
 			st.EnabledAt = now
 		} else if !enabled {
@@ -164,7 +164,7 @@ func (s *Store) SetEnabled(ctx context.Context, enabled, purge bool) error {
 		}
 		st.Enabled = enabled
 		if purge {
-			st.Records = nil
+			st.clear(now)
 		}
 		return changed, nil
 	})
@@ -182,10 +182,11 @@ func (s *Store) Remove(ctx context.Context, id string) error {
 }
 
 func (s *Store) Clear(ctx context.Context) error {
-	return s.withState(ctx, false, func(st *state, _ time.Time) (bool, error) {
-		changed := len(st.Records) > 0
-		st.Records = nil
-		return changed, nil
+	return s.withState(ctx, false, func(st *state, now time.Time) (bool, error) {
+		st.clear(now)
+		// Even an empty existing history might have a pending confirmation.
+		// Persist the clear boundary before releasing the store lock.
+		return true, nil
 	})
 }
 
@@ -244,9 +245,19 @@ type record struct {
 
 type state struct {
 	EnabledAt time.Time `json:"enabled_at"`
+	ClearedAt time.Time `json:"cleared_at"`
 	Enabled   bool      `json:"enabled"`
 	Records   []record  `json:"records"`
 	Version   int       `json:"version"`
+}
+
+// clear advances the deletion watermark even when there are no rows. A
+// clock adjustment must not move it back and admit previously cleared events.
+func (st *state) clear(now time.Time) {
+	if now.After(st.ClearedAt) {
+		st.ClearedAt = now
+	}
+	st.Records = nil
 }
 
 func privateFile(path string) error {
@@ -290,7 +301,7 @@ func (st state) valid() bool {
 	}
 	seen := make(map[string]bool, len(st.Records))
 	for _, r := range st.Records {
-		if !validID(r.ID) || seen[r.ID] || r.PlayedAt.IsZero() ||
+		if !validID(r.ID) || seen[r.ID] || !r.PlayedAt.After(st.ClearedAt) ||
 			!validTarget(r.Target) || r.Device != r.Target.Name || !validSource(r.Source) ||
 			r.Title != r.Source.Title || r.Title != displayTitle(r.Source) {
 			return false

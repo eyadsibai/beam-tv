@@ -85,16 +85,15 @@ func echoes(title, private string) bool {
 func echoesURL(title, raw string) bool {
 	u, err := url.Parse(raw)
 	if err != nil || u.Host == "" {
-		return echoes(title, raw)
+		// A library's saved identity can be an opaque ID or an address.
+		// An address that no longer parses may still hold credentials.
+		return strings.Contains(raw, "://") || echoes(title, raw)
 	}
 	if echoes(title, raw) || echoes(title, u.Hostname()) || echoes(title, u.RawQuery) || echoes(title, u.Fragment) {
 		return true
 	}
-	if u.User != nil {
-		password, _ := u.User.Password()
-		if echoes(title, u.User.Username()) || echoes(title, password) || echoes(title, u.User.String()) {
-			return true
-		}
+	if u.User != nil && echoesUserinfo(title, raw, u.User) {
+		return true
 	}
 	for _, rawPath := range []string{u.Path, u.EscapedPath()} {
 		for _, part := range strings.Split(rawPath, "/") {
@@ -103,7 +102,35 @@ func echoesURL(title, raw string) bool {
 			}
 		}
 	}
-	return echoesQuery(title, u.RawQuery) || echoesQuery(title, u.Fragment)
+	return echoesQuery(title, u.RawQuery) || echoesQuery(title, u.Fragment) || echoesQuery(title, u.EscapedFragment())
+}
+
+// Compare the decoded credentials, the canonical encoding, and each raw
+// authority component. url.Userinfo.String can normalize percent escapes;
+// a title might echo the exact original spelling of just one credential.
+func echoesUserinfo(title, raw string, user *url.Userinfo) bool {
+	password, _ := user.Password()
+	if echoes(title, user.Username()) || echoes(title, password) {
+		return true
+	}
+	_, authority, ok := strings.Cut(raw, "://")
+	if !ok {
+		return true
+	}
+	if i := strings.IndexAny(authority, "/?#"); i >= 0 {
+		authority = authority[:i]
+	}
+	end := strings.LastIndexByte(authority, '@')
+	if end < 0 {
+		return true
+	}
+	for _, credentials := range []string{user.String(), authority[:end]} {
+		name, pass, _ := strings.Cut(credentials, ":")
+		if echoes(title, name) || echoes(title, pass) {
+			return true
+		}
+	}
+	return false
 }
 
 func echoesQuery(title, query string) bool {
@@ -113,11 +140,23 @@ func echoesQuery(title, query string) bool {
 	if err != nil {
 		return true
 	}
-	for _, vs := range values {
+	for key, vs := range values {
+		if echoes(title, key) || echoes(title, url.QueryEscape(key)) {
+			return true
+		}
 		for _, value := range vs {
 			if echoes(title, value) || echoes(title, url.QueryEscape(value)) {
 				return true
 			}
+		}
+	}
+	// ParseQuery decodes individual components. Preserve their original
+	// spellings too: an unreserved character can be percent-escaped, and
+	// spaces can be encoded with either a plus or %20.
+	for _, entry := range strings.Split(query, "&") {
+		key, value, _ := strings.Cut(entry, "=")
+		if echoes(title, key) || echoes(title, value) {
+			return true
 		}
 	}
 	return false
