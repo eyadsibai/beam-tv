@@ -18,7 +18,7 @@ const (
 	linkEnd   = "// ---- pasted links: end ----"
 )
 
-var linkServicePath = []string{".config", "omarchy", "plugins", "eyad.beam", "Service.qml"}
+var linkServicePath = []string{"apps", "linux", "Service.qml"}
 var linkWebPath = []string{"core", "internal", "web", "web.html"}
 
 // Read the actual files in the checkout. A symlink to an old installation or
@@ -90,7 +90,7 @@ console.log(JSON.stringify(cases.map((c) => {
 	for _, tc := range []struct {
 		name string
 		path []string
-	}{{"bar", linkServicePath}, {"web", linkWebPath}} {
+	}{{"linux-app", linkServicePath}, {"web", linkWebPath}} {
 		t.Run(tc.name, func(t *testing.T) {
 			var got []map[string]string
 			decode(t, node(t, data, "-e", noFetch+"\n"+linkBlock(t, tc.path)+"\n"+check), &got)
@@ -108,8 +108,8 @@ console.log(JSON.stringify(cases.map((c) => {
 }
 
 func TestPastedLinksShareTheSameJavaScript(t *testing.T) {
-	if bar, web := linkBlock(t, linkServicePath), linkBlock(t, linkWebPath); bar != web {
-		t.Error("the bar and beam web's pasted-link JavaScript differ")
+	if app, web := linkBlock(t, linkServicePath), linkBlock(t, linkWebPath); app != web {
+		t.Error("the Linux app and beam web's pasted-link JavaScript differ")
 	}
 }
 

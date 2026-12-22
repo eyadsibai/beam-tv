@@ -148,6 +148,7 @@ func TestStatus_JSONListsWhatsSetUp(t *testing.T) {
       "speaker": "x",
       "sonos": "x",
       "current": false,
+      "default": false,
       "sleep_at": null,
       "sleep_in": null
     },
@@ -158,6 +159,7 @@ func TestStatus_JSONListsWhatsSetUp(t *testing.T) {
       "speaker": "",
       "sonos": "",
       "current": false,
+      "default": false,
       "sleep_at": null,
       "sleep_in": null
     }
