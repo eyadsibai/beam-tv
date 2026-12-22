@@ -352,23 +352,17 @@ func TestKnocks(t *testing.T) {
 	for b, batch := range want {
 		for _, h := range batch {
 			for _, port := range []string{":1", ":2"} {
-				earliest := time.Duration(b) * batchEvery
-				if port == ":2" {
-					earliest = batchEvery // first pass across both batches before the optional port
-					if b == 0 {
-						earliest += 3 * time.Second // cool down the last batch before revisiting the first
-					}
-				}
-				if at, ok := tried[h.addr.String()+port]; !ok || at < earliest || port == ":1" && b == 0 && at > batchEvery {
+				if at, ok := tried[h.addr.String()+port]; !ok || at < time.Duration(b)*batchEvery || b == 0 && at > batchEvery {
 					t.Errorf("batch %d: %s%s at %v, %v", b, h.addr, port, at, ok)
 				}
 			}
 		}
 	}
-	if wasAt*maxBatches > 1024 {
-		t.Error("directed address cap exceeded")
+	// A whole batch begins well within knockFor, and may all be waiting at once
+	if d := time.Duration(4*wasAt/knockBurst) * knockPause; d > knockFor*4/5 || knockFor+3*time.Second > wasEvery {
+		t.Error(d)
 	}
-	if n := knocksAtOnce(); n < 1 || n > 3*askedAtOnce {
+	if n := knocksAtOnce(); n < 1 || n > 4*askedAtOnce {
 		t.Error(n)
 	}
 	// Once it's stopped, the next batch isn't begun
@@ -387,8 +381,18 @@ func TestKnocks(t *testing.T) {
 	}
 	time.AfterFunc(100*time.Millisecond, stop)
 	openPorts(ctx, []Network{n}, 1, 2)
-	if len(tried) != 4 {
+	if len(tried) != 2*4 {
 		t.Error("after it was stopped:", tried)
+	}
+	// A knock that would come too late before another batch isn't tried; with no other it is
+	defer func(d time.Duration) { knockFor = d }(knockFor)
+	knockFor = -1
+	for at, want := range map[int]int{4: 0, 13: 2 * 13} {
+		clear(tried)
+		askedAtOnce = at
+		if openPorts(context.Background(), []Network{n}, 1, 2); len(tried) != want {
+			t.Errorf("%d at once: %d tried", at, len(tried))
+		}
 	}
 }
 

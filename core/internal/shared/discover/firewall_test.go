@@ -5,11 +5,16 @@ package discover
 import (
 	"bytes"
 	"context"
+	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/netip"
+	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -38,6 +43,63 @@ func TestFirewallDiscoveryAndroidWithoutCast(t *testing.T) {
 	got, _, err := Find(context.Background(), []Network{n})
 	if err != nil || len(got) != 1 || got[0].IP != "127.77.0.2" || got[0].Kind != "androidtv" || got[0].Name != "Bedroom" || !got[0].CanControl {
 		t.Fatalf("Android service not found at its answering address: %+v, %v", got, err)
+	}
+}
+
+// An Android Remote advertisement supplements discovery, but cannot relabel a
+// device which already has a distinct TV or speaker kind.
+func TestFirewallDiscoveryAndroidDoesNotOverrideKnownDevices(t *testing.T) {
+	n := loopbackNet(t)
+	oldSSDP, oldMDNS, oldKnock, oldAsker := ssdpSweep, mdnsSweep, knock, asker
+	defer func() { ssdpSweep, mdnsSweep, knock, asker = oldSSDP, oldMDNS, oldKnock, oldAsker }()
+	owner := wire("Wrong room." + AndroidTVService)
+	answer := message(rr(wire(AndroidTVService), typePTR, owner),
+		rr(owner, typeSRV, append([]byte{0, 0, 0, 0, 0x19, 0x42}, wire("room.local")...)))
+	fixtures := []struct {
+		ip, kind, name, description string
+	}{
+		{"127.77.0.2", "lg", "LG room", "<manufacturer>LG Electronics</manufacturer><serviceType>AVTransport</serviceType>"},
+		{"127.77.0.3", "samsung", "Samsung room", "<manufacturer>Samsung</manufacturer>"},
+		{"127.77.0.4", "sonos", "Sonos room", "<manufacturer>Sonos</manufacturer>"},
+		{"127.77.0.5", "heos", "HEOS room", "<deviceType>urn:schemas-denon-com:device:ACT-Denon:1</deviceType>"},
+		{"127.77.0.6", "musiccast", "MusicCast room", "<yamaha:X_yxcControlURL>/YamahaExtendedControl/v1/</yamaha:X_yxcControlURL>"},
+	}
+	ssdpPort, mdnsPort := 0, 0
+	for _, fixture := range fixtures {
+		ssdpPort = device(t, fixture.ip, ssdpPort, func(int, []byte) []string {
+			return []string{"LOCATION: http://" + fixture.ip + "/describe\r\n"}
+		})
+		mdnsPort = device(t, fixture.ip, mdnsPort, func(_ int, packet []byte) []string {
+			if bytes.Equal(packet, question(AndroidTVService)) {
+				return []string{string(answer)}
+			}
+			return nil
+		})
+	}
+	ssdpSweep, mdnsSweep = quick(ssdpPort), quick(mdnsPort)
+	knock = func(context.Context, string, string) (net.Conn, error) { return nil, errOff }
+	asker = &http.Client{Transport: discoveryRoundTripper(func(r *http.Request) (*http.Response, error) {
+		for _, fixture := range fixtures {
+			if r.URL.Hostname() == fixture.ip && r.URL.Path == "/describe" {
+				body := "<friendlyName>" + fixture.name + "</friendlyName>" + fixture.description
+				return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
+			}
+		}
+		return nil, errOff
+	})}
+	got, _, err := Find(t.Context(), []Network{n})
+	if err != nil || len(got) != len(fixtures) {
+		t.Fatalf("discovery missed a known device: %+v, %v", got, err)
+	}
+	byIP := map[string]Device{}
+	for _, d := range got {
+		byIP[d.IP] = d
+	}
+	for _, fixture := range fixtures {
+		d := byIP[fixture.ip]
+		if d.Kind != fixture.kind || d.Name != fixture.name {
+			t.Errorf("Android advertisement overrode %s: %+v", fixture.kind, d)
+		}
 	}
 }
 
@@ -173,12 +235,11 @@ func TestFirewallDiscoveryPortProbesLeaveTimeForMetadata(t *testing.T) {
 	Find(context.Background(), []Network{n})
 }
 
-// A firewall-filtered /22 can spend the whole socket budget on unanswered
-// ports. Every eligible address must get the first native port attempt before
-// later optional ports use the remaining slots.
+// A receiver that only answers its control port must still be found in the
+// other half of a firewall-filtered /22.
 func TestFirewallDiscoveryPortWindowReachesFarAddress(t *testing.T) {
 	loopbackNet(t)
-	if knocksAtOnce() < maxKnockConnections {
+	if knocksAtOnce() < 4*askedAtOnce {
 		t.Skip("file-descriptor limit below the fixture's socket budget")
 	}
 	n := network("127.77.2.1", "127.77.0.0/22")
@@ -220,8 +281,8 @@ func TestFirewallDiscoveryPortWindowReachesFarAddress(t *testing.T) {
 	}
 }
 
-// Small networks fit all their attempts in the socket cap. Scheduling the
-// primary port first must not force its connections to finish before others.
+// Small networks fit all their attempts in the socket cap. Port probes do
+// not wait for already-started connections to finish.
 func TestFirewallDiscoverySmallPortPassesOverlap(t *testing.T) {
 	n := loopbackNet(t)
 	ports := []int{lgPort, samsungPort, androidPort, castPort}
@@ -251,12 +312,71 @@ func TestFirewallDiscoverySmallPortPassesOverlap(t *testing.T) {
 	}
 }
 
-// The directed batch cap protects the machine's neighbor cache. A second
-// TCP port pass must not revisit early addresses while the later batch is
-// still within the neighbor retry window.
+// Filtered TCP ports take their full dial timeout. The existing sweep window
+// must still allow all four ports on every eligible address, even on a /22.
+func TestFirewallDiscoveryFourPortsEveryAddress(t *testing.T) {
+	var limit syscall.Rlimit
+	if syscall.Getrlimit(syscall.RLIMIT_NOFILE, &limit) == nil && limit.Cur < uint64(4*askedAtOnce+256) {
+		t.Skip("file-descriptor limit below a full four-port batch")
+	}
+	for _, bits := range []int{24, 23, 22} {
+		t.Run(fmt.Sprintf("/%d", bits), func(t *testing.T) {
+			own := netip.MustParseAddr("127.77.2.1")
+			prefix := netip.PrefixFrom(own, bits).Masked()
+			n := Network{Own: own, Link: prefix, Search: prefix}
+			ports := []int{lgPort, samsungPort, androidPort, castPort}
+			hosts := n.hosts()
+			old := knock
+			defer func() { knock = old }()
+			var mu sync.Mutex
+			tried := map[string]int{}
+			knock = func(ctx context.Context, _, address string) (net.Conn, error) {
+				mu.Lock()
+				tried[address]++
+				mu.Unlock()
+				wait, cancel := context.WithTimeout(ctx, knockWait)
+				defer cancel()
+				<-wait.Done()
+				return nil, wait.Err()
+			}
+			budget := 3400 * time.Millisecond
+			if bits == 22 {
+				budget = portProbeTimeout
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), budget)
+			defer cancel()
+			start := time.Now()
+			if found := openPorts(ctx, []Network{n}, ports...); len(found) != 0 {
+				t.Errorf("filtered probes gave a false device: %v", found)
+			}
+			for _, port := range ports {
+				count := 0
+				for _, a := range hosts {
+					address := net.JoinHostPort(a.String(), strconv.Itoa(port))
+					if n := tried[address]; n > 0 {
+						count++
+						if n != 1 {
+							t.Errorf("%s tried %d times", address, n)
+						}
+					}
+				}
+				if count != len(hosts) {
+					t.Errorf("port %d reached %d/%d addresses in %v", port, count, len(hosts), time.Since(start))
+				}
+			}
+			if want := len(hosts) * len(ports); len(tried) != want {
+				t.Errorf("tried %d distinct address/port pairs, want %d", len(tried), want)
+			}
+			t.Logf("%d attempts completed in %v", len(tried), time.Since(start))
+		})
+	}
+}
+
+// The directed batch cap protects the machine's neighbor cache. A full
+// batch starts all its TCP attempts within a second, four seconds apart.
 func TestFirewallDiscoveryTCPBatchPressure(t *testing.T) {
 	loopbackNet(t)
-	if knocksAtOnce() < maxKnockConnections {
+	if knocksAtOnce() < 4*askedAtOnce {
 		t.Skip("file-descriptor limit below the fixture's socket budget")
 	}
 	for _, tc := range []struct {
@@ -330,56 +450,9 @@ func TestFirewallDiscoveryTCPBatchPressure(t *testing.T) {
 	}
 }
 
-// The next primary batch must cool down after the previous starts, without
-// requiring its connections to finish. The first fake waits for the second.
-func TestFirewallDiscoveryPrimaryCooldownWaitsForStarts(t *testing.T) {
-	n := loopbackNet(t)
-	oldAt, oldEvery, oldKnock := askedAtOnce, batchEvery, knock
-	defer func() { askedAtOnce, batchEvery, knock = oldAt, oldEvery, oldKnock }()
-	askedAtOnce, batchEvery = 1, 5*time.Millisecond
-	all, _ := batches([]Network{n})
-	first := all[0][0].addr.String()
-	firstStarted := make(chan time.Time, 1)
-	secondStarted := make(chan time.Time, 1)
-	second := make(chan struct{})
-	knock = func(ctx context.Context, _, address string) (net.Conn, error) {
-		host, _, err := net.SplitHostPort(address)
-		if err != nil {
-			return nil, err
-		}
-		if host == first {
-			firstStarted <- time.Now()
-			select {
-			case <-second:
-			case <-ctx.Done():
-			}
-		} else {
-			secondStarted <- time.Now()
-			close(second)
-		}
-		return nil, errOff
-	}
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-	defer cancel()
-	openPorts(ctx, []Network{n}, lgPort)
-	select {
-	case firstAt := <-firstStarted:
-		select {
-		case secondAt := <-secondStarted:
-			if secondAt.Sub(firstAt) < 3*time.Second {
-				t.Errorf("next batch started before cooldown: %v", secondAt.Sub(firstAt))
-			}
-		default:
-			t.Error("next batch waited for a preceding connection to finish")
-		}
-	default:
-		t.Error("first batch did not start")
-	}
-}
-
 func TestFirewallDiscoveryProbeBounds(t *testing.T) {
-	if n := knocksAtOnce(); n > 256 {
-		t.Errorf("at most 256 simultaneous TCP connections, got %d", n)
+	if n := knocksAtOnce(); n > 4*askedAtOnce {
+		t.Errorf("at most four ports per batch simultaneously, got %d", n)
 	}
 	if n := maxBatches * askedAtOnce; n > 1024 {
 		t.Errorf("at most 1024 directed addresses in a search, got %d", n)
@@ -399,36 +472,6 @@ func TestFirewallDiscoveryAndroidClaimIsUntrusted(t *testing.T) {
 	answers[0].Services[1].TXT["bt"] = "AA:BB:CC:DD:EE:FF"
 	if got := Androids(answers)[ip]; got.AdvertisedMAC != "aa:bb:cc:dd:ee:ff" {
 		t.Fatalf("missing unverified Android advertisement: %+v", got)
-	}
-}
-
-// A slow first group must not cause the other ports or the next group to
-// be skipped while staying inside the optional probe deadline.
-func TestFirewallDiscoverySlowKnocksStillAskEachPort(t *testing.T) {
-	n := loopbackNet(t)
-	oldAt, oldEvery, oldKnock := askedAtOnce, batchEvery, knock
-	defer func() { askedAtOnce, batchEvery, knock = oldAt, oldEvery, oldKnock }()
-	askedAtOnce, batchEvery = 1, 5*time.Millisecond
-	release := make(chan struct{})
-	timer := time.AfterFunc(1100*time.Millisecond, func() { close(release) })
-	defer timer.Stop()
-	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
-	defer cancel()
-	var mu sync.Mutex
-	var tried []string
-	knock = func(ctx context.Context, _, addr string) (net.Conn, error) {
-		mu.Lock()
-		tried = append(tried, addr)
-		mu.Unlock()
-		select {
-		case <-release:
-		case <-ctx.Done():
-		}
-		return nil, errOff
-	}
-	openPorts(ctx, []Network{n}, lgPort, samsungPort, androidPort, castPort)
-	if len(tried) != 2*4 {
-		t.Errorf("slow first group skipped ports: %d tried, want 8", len(tried))
 	}
 }
 
