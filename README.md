@@ -106,7 +106,7 @@ To update a source install, run `git pull && ./install.sh` inside the checkout. 
 
 **Upgrading to v0.11?** If you have a plain `config` file, run [`beam settings migrate`](docs/configuration.md#upgrading-to-v0110) first to create `config.toml`. The converter arrived in v0.11.0 and will be removed in a later release.
 
-Turn on the TV and connect it to the same home network as your computer.
+Connect your TV or speaker to the same home network as your computer. Turn the TV on before pairing.
 
 ```sh
 beam setup
@@ -119,6 +119,8 @@ beam tvs       # the star marks the selected TV
 beam status    # check power, app and volume
 beam remote    # open the terminal remote
 ```
+
+You can also set up speakers without a TV. Choose one in the Mac app’s device picker for volume, mute and supported playback controls, or use `beam -s <speaker> vol 20`. In a speaker-only home, ordinary volume and mute commands and the Omarchy panel audio controls go to the first configured speaker. The panel hides TV controls until a TV is set up or an explicit TV host answers.
 
 If discovery misses a device, [pair by IP address](docs/using-beam.md#first-run) or run `beam doctor`. [Check what Beam does on your network](docs/configuration.md#security-notes).
 
@@ -272,6 +274,8 @@ FFmpeg handles casting. Add [`yt-dlp`](docs/install.md#what-each-program-is-for)
 On **Linux with Hyprland**, use `beam screen extend` for a separate workspace or `beam screen mirror` to show your laptop screen. Beam can route audio to the TV and restore the previous app when you stop.
 
 Run [`beam screen setup`](docs/wireless-screen.md) to pair Sunshine on your computer with Moonlight on an LG or Android TV. LG requires Developer Mode.
+
+Use `beam` in scripts and managed links; the former `beam-core` compatibility name was retired in v0.12.0.
 
 Run `beam --help` (or just `beam`) for a short guide grouped by task. Use `beam help cast` or `beam cast --help` for one command’s options, `beam help all` for every command, and `beam help config` for the TOML settings.
 
