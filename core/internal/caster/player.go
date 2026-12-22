@@ -51,6 +51,7 @@ type queuePlayer struct {
 	getting sync.WaitGroup // the attempts still at work
 
 	at, length float64 // seconds; length is 0 when unknown
+	ahead      float64 // how much of at is only what status counted to, as it was paused: sure is without it (#645)
 	mode       string  // direct, stream, or app
 	offset     float64 // where in the video a conversion starts
 	resumed    int
@@ -70,6 +71,7 @@ type queuePlayer struct {
 	runsFrom        time.Time  // when at was where the TV was, its clock running on (zero: not seen to)
 	stand           time.Time  // when an LG's PLAYING after the load was believed, its clock at 0:00 since (standsFor)
 	held            bool       // paused in such a stand: a TV clock behind at isn't where it is
+	goesOn          time.Time  // after a seek a playing TV took, or a resume: when status counts on from, through graceSeek (#645)
 	saved           time.Time
 	saveFailed      bool
 }
@@ -195,8 +197,8 @@ func (p *queuePlayer) Status() status {
 		queue = append(queue, py.NewObject().Set("title", i.Title).Set("src", i.Src).Set("kind", i.Kind).Set("duration", i.Duration))
 	}
 	position := p.at
-	if p.state == "playing" && !p.stand.IsZero() {
-		position = p.where() // watchers are told it as status counts on, a look at a time (#636)
+	if p.state == "playing" && (!p.stand.IsZero() || !p.goesOn.IsZero()) {
+		position = p.where() // watchers are told it as status counts on, a look at a time (#636, #645)
 	}
 	st := status{Host: p.tv.host, TV: p.tv.name, Via: p.tv.via, State: py.NewObject().
 		Set("state", p.state).Set("message", p.message).Set("index", p.index).
@@ -211,8 +213,9 @@ func (p *queuePlayer) Status() status {
 }
 
 // where is where it is now, as status says: where the TV last said, run on while it plays and
-// the TV is slow to say again (#629), or while an LG's clock stands at 0:00 after a load (#636).
-// Where a seek by so much, or prev, goes from; a pause too, in such a stand.
+// the TV is slow to say again (#629), while an LG's clock stands at 0:00 after a load (#636), or
+// from where a seek took it or a resume went on, through graceSeek (#645). Where a seek by so
+// much, or prev, goes from; a pause too, in such a stand or grace.
 func (p *queuePlayer) where() float64 {
 	if p.state != "playing" || p.runsFrom.IsZero() {
 		return p.at
@@ -220,11 +223,21 @@ func (p *queuePlayer) where() float64 {
 	return runsOn(p.at, p.runsFrom, p.length, p.now(), p.runsUpTo())
 }
 
+// goesTo is for a place the TV said, or was taken to: nothing of it is status's own count.
+func (p *queuePlayer) goesTo(at float64) { p.at, p.ahead = at, 0 }
+
+// sure is where the TV last said it was, or was taken to, without what status has counted on to
+// since: that's to show. What's kept to resume from, and whether the video is over, go by this.
+func (p *queuePlayer) sure() float64 { return p.at - p.ahead }
+
 // runsUpTo is how far status runs on from runsFrom: from an LG's first PLAYING, its clock
-// standing, standsFor; runOn from any other.
+// standing, standsFor; from a seek or resume, seekRunsFor; runOn from any other.
 func (p *queuePlayer) runsUpTo() time.Duration {
-	if !p.stand.IsZero() {
+	switch {
+	case !p.stand.IsZero():
 		return standsFor
+	case !p.goesOn.IsZero():
+		return seekRunsFor
 	}
 	return runOn
 }
@@ -252,7 +265,7 @@ func halfway(asked, answered time.Time) time.Time { return asked.Add(answered.Su
 func (p *queuePlayer) set(state, message string) {
 	if state != p.state {
 		beamlog.LogSafe("cast", "INFO", state+p.place(), "")
-		p.runsFrom, p.stand, p.held = time.Time{}, time.Time{}, false
+		p.runsFrom, p.stand, p.held, p.goesOn = time.Time{}, time.Time{}, false, time.Time{}
 	}
 	p.state, p.message = state, message
 }
@@ -335,9 +348,12 @@ func (p *queuePlayer) Do(cmd string, args []any, opts *py.Object) error {
 		}
 		if p.state == "playing" {
 			p.tick()
-			standing := !p.stand.IsZero()
-			if standing { // where status says, as an LG's clock stands (#636)
+			standing, was := !p.stand.IsZero(), p.at
+			if standing || !p.goesOn.IsZero() { // where status says, as an LG's clock stands (#636) or after a seek or resume (#645)
 				p.at = p.where()
+			}
+			if !standing {
+				p.ahead += p.at - was
 			}
 			p.tv.screen.pause()
 			p.set("paused", "")
@@ -355,7 +371,10 @@ func (p *queuePlayer) Do(cmd string, args []any, opts *py.Object) error {
 			now := p.now()
 			if held { // it goes on from where status said, while the LG's clock stands still
 				p.stand = now.Add(-time.Duration((p.at - p.offset) * float64(time.Second)))
-				p.at, p.runsFrom = p.offset, p.stand
+				p.goesTo(p.offset)
+				p.runsFrom = p.stand
+			} else if !p.stuck { // it plays on from there at once, though for graceSeek what the TV says isn't believed (#645)
+				p.goesOn, p.runsFrom = now, now
 			}
 			p.graceEnd = now.Add(graceSeek)
 			p.loadGrace, p.clock.sameSince = false, time.Time{}
@@ -536,7 +555,8 @@ func (p *queuePlayer) move(from, to int) {
 
 // forget is what was known of the video that was last on.
 func (p *queuePlayer) forget() {
-	p.at, p.length, p.mode, p.offset, p.resumed, p.pending = 0, 0, "", 0, 0, 0
+	p.goesTo(0)
+	p.length, p.mode, p.offset, p.resumed, p.pending = 0, "", 0, 0, 0
 	p.jumps, p.subs, p.seen, p.idles, p.unknowns = false, false, false, 0, 0
 }
 
@@ -699,7 +719,8 @@ func (p *queuePlayer) send(a *attempt) {
 		it.Title = v.title
 	}
 	it.Duration, p.length = int(v.length), v.length
-	p.resumed, p.at, p.subs = v.resume, float64(v.resume), v.subs != ""
+	p.goesTo(float64(v.resume))
+	p.resumed, p.subs = v.resume, v.subs != ""
 	switch {
 	case v.app != "":
 		p.mode = "app"
@@ -834,7 +855,7 @@ func (p *queuePlayer) seek(where string) error {
 		if p.attempt.video.live() { // where the stream is now, which is its start for the TV
 			to = 0
 		}
-		p.at = to
+		p.goesTo(to)
 		p.give(p.attempt)
 		p.offset = p.at
 		if p.load() {
@@ -847,7 +868,11 @@ func (p *queuePlayer) seek(where string) error {
 		p.pending, p.jumps = p.at, true
 	default: // where it is, until the TV has taken the jump
 		if p.tv.screen.seek(to) {
-			p.at, p.runsFrom, p.stand, p.held = to, time.Time{}, time.Time{}, false
+			p.goesTo(to)
+			p.runsFrom, p.stand, p.held, p.goesOn = time.Time{}, time.Time{}, false, time.Time{}
+			// it plays on from there, though for graceSeek what the TV says isn't believed (#645)
+			p.goesOn = p.now().Add(seekLag(p.tv.lg))
+			p.runsFrom = p.goesOn
 		}
 		p.graceEnd = p.now().Add(graceSeek)
 		p.loadGrace, p.clock.sameSince = false, time.Time{}
@@ -860,10 +885,10 @@ func (p *queuePlayer) savePosition() {
 	if c == nil || !p.seen || p.state != "playing" && p.state != "paused" || !p.positionTrusted() {
 		return
 	}
-	if p.length > 0 && p.at > p.length-resumeTail {
+	if at := p.sure(); p.length > 0 && at > p.length-resumeTail {
 		p.kept(p.positions.Forget(c.Src))
 	} else {
-		p.kept(p.positions.Remember(c.Src, p.at, p.length))
+		p.kept(p.positions.Remember(c.Src, at, p.length))
 	}
 }
 
@@ -883,14 +908,19 @@ func (p *queuePlayer) Poll() {
 	}
 	l := p.tv.screen.look()
 	switch {
-	case l.state == "?" && !p.stand.IsZero(): // as an LG's clock stands, status counts on still (#636)
+	case l.state == "?" && (!p.stand.IsZero() || !p.goesOn.IsZero()): // as an LG's clock stands, or after a seek or resume, status counts on still (#636, #645)
 	case l.state == "?":
 		p.runsFrom = time.Time{}
 	case l.state == "STOPPED" || l.state == "NO_MEDIA_PRESENT":
 		p.runsFrom, p.stand = time.Time{}, time.Time{} // and it goes by the TV's clock again
-	case l.state == "PAUSED_PLAYBACK" && !p.stand.IsZero() && !now.After(p.graceEnd):
-		// as a TV still says what it did before a resume: once settled, a pause ends the stand
+	case l.state == "PAUSED_PLAYBACK" && (!p.stand.IsZero() || !p.goesOn.IsZero()) && !now.After(p.graceEnd):
+		// as a TV still says what it did before a resume or seek: once settled, a pause ends the count
 	case l.state == "PAUSED_PLAYBACK":
+		if !p.stand.IsZero() && p.state == "playing" { // from its own remote: where status said (#645)
+			was := p.at
+			p.at = p.where()
+			p.ahead += p.at - was
+		}
 		p.runsFrom = time.Time{} // (a pause the load grace defers stands still too)
 	}
 	if l.state == "?" {
@@ -919,7 +949,9 @@ func (p *queuePlayer) Poll() {
 			if l.state == "PLAYING" && p.state == "paused" {
 				p.set("playing", "")
 			} else if l.state == "PAUSED_PLAYBACK" && p.state == "playing" {
+				standing := !p.stand.IsZero()
 				p.set("paused", "")
+				p.held = standing // as a pause from beam: its clock at 0:00 isn't where it is
 			}
 		}
 		asked := p.now()
@@ -929,7 +961,9 @@ func (p *queuePlayer) Poll() {
 			p.stuck = false // its clock runs after all
 		}
 		follow, read := settled, halfway(asked, now)
-		p.runsFrom = time.Time{}
+		if known || p.goesOn.IsZero() { // what it says goes again; with no position said, a seek's or resume's count goes on, as for a broadcast (#645)
+			p.runsFrom, p.goesOn = time.Time{}, time.Time{}
+		}
 		if p.held && known && p.offset+at >= p.at-1 {
 			p.held = false // the TV's clock has come on to where status said
 		}
@@ -944,14 +978,17 @@ func (p *queuePlayer) Poll() {
 				follow = at <= max(0, p.at-p.offset)+elapsed+1
 			}
 			if follow && !p.held { // (paused in a stand, a TV clock still at 0:00 isn't where it is: #636)
-				p.at = p.offset + at
+				p.goesTo(p.offset + at)
 				if advanced { // it goes on from there, until the next look says where it is
 					p.runsFrom = read
 				}
+			} else if p.held && p.ahead > 0 { // status stands there still; the TV has said where it is
+				p.ahead = p.at - (p.offset + at)
 			}
 		}
 		if p.standing(l, at, known, now) { // its clock stands at 0:00 after the load, as it plays
-			p.at, p.runsFrom = p.offset, p.stand
+			p.goesTo(p.offset)
+			p.runsFrom = p.stand
 		}
 		if settled && length > 0 && p.mode != "stream" {
 			p.length = length
@@ -1146,7 +1183,7 @@ func (p *queuePlayer) refused() *Error {
 // over is for a TV that has stopped: at the end of the video, or because somebody stopped it or
 // another app took over.
 func (p *queuePlayer) over(l looked) {
-	nearEnd := p.length > 0 && p.at >= p.length-30 && p.positionTrusted()
+	nearEnd := p.length > 0 && p.sure() >= p.length-30 && p.positionTrusted()
 	// A DLNA TV doesn't say which: near the end, or with all of a conversion sent, it's the end
 	ended := nearEnd || p.mode == "stream" && p.attempt.sent.Done()
 	if p.tv.cast() { // a Cast device does, but for its YouTube app, which may not

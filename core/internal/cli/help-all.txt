@@ -71,8 +71,7 @@ HDMI-CEC), speakers and casting.
                               whole group through its coordinator
   beam vol [N|up|down]        volume: the TV's own, or the speaker linked to it
                               (Sonos, Denon/Marantz HEOS or Yamaha MusicCast)
-  beam mute | unmute
-                              mute or unmute the TV or linked speaker
+  beam mute | unmute          mute or unmute the TV or linked speaker
   beam remote                 a remote in this terminal: arrows, OK, back, home, volume,
                               typing where the TV takes it, and on LG its pointer (q quits)
   beam pipe                   one connection driven from stdin, for the bar widget: keys,
@@ -152,7 +151,7 @@ Other settings (see the documentation for all fields and defaults):
   discovery.disabled          boolean; skip discovery
   log.debug, log.max_bytes    log settings
   web.port                    phone remote's port
-  [environment]              permitted environment overrides as strings
+  [environment]               permitted environment overrides as strings
 Missing apps or video_dirs uses the defaults; an empty array selects none.
 
 See docs/configuration.md for every setting. For an old config, run beam settings migrate
