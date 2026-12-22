@@ -4,6 +4,7 @@ package samsung
 
 import (
 	"fmt"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -118,4 +119,22 @@ quiet_hours=[{from=%q,to=%q,max=25}]
 	h.Beam("key", "--hold", "300ms", "VOLUMEUP").WantMatch(1, "^$", ".*volume limit.*hold.*\n")
 	h.wantPrompts(0)
 	h.wantKeys()
+}
+
+func TestVolumePolicySamsungLockUnavailable(t *testing.T) {
+	h := newTV(t)
+	h.volumePolicyConfig(reviewCaps)
+	if err := os.MkdirAll(h.Path("state/beam/volume-policy.lock"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	h.sim.Set(to{"volume": 20, "muted": false})
+	h.Beam("vol", "down").Want(0, "", "")
+	h.Beam("mute").Want(0, "", "")
+	for _, args := range [][]string{{"vol", "up"}, {"unmute"}, {"key", "MUTE"}} {
+		h.Beam(args...).WantMatch(1, "^$", ".*volume policy lock.*\n")
+	}
+	h.wantKeys("KEY_VOLDOWN")
+	if !h.state().Muted {
+		t.Fatal("mute not applied")
+	}
 }

@@ -442,7 +442,7 @@ quiet_hours=[{from="00:00",to="12:00",max=25},{from="12:00",to="00:00",max=25}]
 	}
 }
 
-func TestVolumePolicyLGFailedReservationCannotSendGuardedUnmute(t *testing.T) {
+func TestVolumePolicyLGBadSequenceStillChecksLimit(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
@@ -467,28 +467,85 @@ quiet_hours=[{from="00:00",to="12:00",max=25},{from="12:00",to="00:00",max=25}]
 	if accepted == 0 {
 		t.Fatal("couldn't record safe mute")
 	}
-	before, err := os.ReadFile(filepath.Join(config.StateDir(), want))
-	if err != nil {
+	// A nonempty directory cannot be atomically replaced. Safe unmute
+	// still checks the cap and uses the accepted intent where possible.
+	if err := os.MkdirAll(filepath.Join(config.StateDir(), want+".seq", "keep"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	// An invalid sequence path makes reservation fail while the historical
-	// admitted intent is still readable. A guarded action must not proceed
-	// with uncertain ordering.
-	if err := os.MkdirAll(filepath.Join(config.StateDir(), want+".seq"), 0700); err != nil {
-		t.Fatal(err)
+	if err := s.Mute(t.Context(), false); err != nil {
+		t.Errorf("safe unmute after failed reservation: %v", err)
 	}
-	if err := s.Mute(t.Context(), false); !errors.Is(err, device.ErrVolumePolicy) {
-		t.Errorf("unguarded unmute after failed reservation: %v", err)
+	p.mu.Lock()
+	if p.muted {
+		t.Error("safe unmute left TV muted")
 	}
-	if err := s.policyKey(t.Context(), "MUTE", nil, func() error { t.Error("unguarded raw toggle sent"); return nil }); !errors.Is(err, device.ErrVolumePolicy) {
-		t.Errorf("raw toggle after failed reservation: %v", err)
+	p.muted, p.volume = true, 40
+	p.mu.Unlock()
+	before := len(srv.Messages())
+	if err := s.Mute(t.Context(), false); !errors.Is(err, device.ErrVolumePolicy) || !strings.Contains(err.Error(), "volume limit is 25 right now") {
+		t.Errorf("unsafe unmute: %v", err)
 	}
-	if got, err := os.ReadFile(filepath.Join(config.StateDir(), want)); err != nil || string(got) != string(before) {
-		t.Errorf("admitted intent changed: %q %v", got, err)
+	if err := s.policyKey(t.Context(), "MUTE", nil, func() error { t.Error("unguarded raw toggle sent"); return nil }); !errors.Is(err, device.ErrVolumePolicy) || !strings.Contains(err.Error(), "volume limit is 25 right now") {
+		t.Errorf("unsafe raw toggle: %v", err)
 	}
-	for _, msg := range srv.Messages() {
+	for _, msg := range srv.Messages()[before:] {
 		if strings.Contains(msg, "audio/setMute") {
 			t.Errorf("guarded write reached TV: %s", msg)
 		}
+	}
+	p.mu.Lock()
+	p.volume = 12
+	p.mu.Unlock()
+	if err := s.policyKey(t.Context(), "MUTE", nil, func() error { t.Error("expected explicit unmute"); return nil }); err != nil {
+		t.Errorf("safe raw toggle: %v", err)
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.muted {
+		t.Error("safe raw toggle left TV muted")
+	}
+}
+
+// The ordering file may be unavailable while the policy lock survives.
+// Best effort here does not bypass the actual volume-cap check.
+func TestVolumePolicyLGUnwritableIntentStillChecksLimit(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	t.Setenv("BEAM_NO_DISCOVERY", "1")
+	if err := os.MkdirAll(config.ConfigDir(), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(config.ConfigFile(), []byte(`[tv.den]
+kind="lg"
+host="127.0.0.1"
+[volume_limits]
+timezone="UTC"
+[volume_limits.tv.den]
+quiet_hours=[{from="00:00",to="12:00",max=25},{from="12:00",to="00:00",max=25}]
+`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	p := &postWakeAudioPeer{volume: 12, muted: true, ready: true}
+	s, _ := postWakeAudioSession(t, p)
+	if err := os.MkdirAll(filepath.Join(config.StateDir(), s.muteIntentFile()), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Mute(t.Context(), false); err != nil {
+		t.Fatalf("safe unmute without ordering: %v", err)
+	}
+	p.mu.Lock()
+	if p.muted {
+		t.Error("safe unmute left TV muted")
+	}
+	p.muted, p.volume = true, 40
+	p.mu.Unlock()
+	if err := s.Mute(t.Context(), false); !errors.Is(err, device.ErrVolumePolicy) {
+		t.Errorf("unsafe unmute without ordering: %v", err)
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if !p.muted {
+		t.Error("unsafe unmute reached TV")
 	}
 }

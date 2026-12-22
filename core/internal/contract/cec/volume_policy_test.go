@@ -3,6 +3,7 @@
 package cec
 
 import (
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -71,5 +72,30 @@ quiet_hours=[{from="00:00",to="12:00",max=25},{from="12:00",to="00:00",max=25}]
 	}
 	if !slices.Contains(h.sent(), "tx 40:44:65") {
 		t.Fatalf("explicit TV mute not sent: %v", h.sent())
+	}
+}
+
+func TestVolumePolicyCECLockUnavailable(t *testing.T) {
+	h := newTV(t, "auto")
+	h.ConfigTOML(`default="desk"
+[tv.desk]
+kind="cec"
+host="auto"
+[volume_limits]
+timezone="UTC"
+[volume_limits.tv.desk]
+quiet_hours=[{from="00:00",to="12:00",max=25},{from="12:00",to="00:00",max=25}]
+`)
+	if err := os.MkdirAll(h.Path("state/beam/volume-policy.lock"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	h.With(audio20).Beam("vol", "down").Want(0, "", "")
+	h.Beam("mute").Want(0, "", "")
+	h.With(audio20).Beam("mute").WantMatch(1, "^$", ".*volume policy lock.*\n")
+	h.With(audio20).Beam("unmute").WantMatch(1, "^$", ".*volume policy lock.*\n")
+	h.With(audio20).Beam("key", "MUTE").WantMatch(1, "^$", ".*volume policy lock.*\n")
+	sent := h.sent()
+	if !slices.Contains(sent, "voldown") || !slices.Contains(sent, "tx 40:44:65") || slices.Contains(sent, "mute") {
+		t.Fatalf("wrong mute/down writes: %v", sent)
 	}
 }

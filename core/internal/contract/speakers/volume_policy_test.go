@@ -2,7 +2,10 @@
 
 package speakers
 
-import "testing"
+import (
+	"os"
+	"testing"
+)
 
 const speakerCaps = `
 [volume_limits]
@@ -154,4 +157,27 @@ app_startup={netflix=20}
 	if app := tvState(h).App; app == "netflix" {
 		t.Fatal("launched at rounded speaker level")
 	}
+}
+
+func TestVolumePolicySpeakerLockUnavailable(t *testing.T) {
+	h := newHome(t)
+	h.configured("arc", h.speakerLines(), speakerCaps)
+	if err := os.MkdirAll(h.Path("state/beam/volume-policy.lock"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, speaker := range []string{"arc", "den", "study"} {
+		if speaker == "study" {
+			h.Beam("-s", speaker, "vol", "down").WantMatch(1, "^$", ".*volume policy lock.*\n")
+		} else {
+			h.Beam("-s", speaker, "vol", "down").Want(0, "", "")
+		}
+		h.Beam("-s", speaker, "mute").Want(0, "", "")
+		h.Beam("-s", speaker, "unmute").WantMatch(1, "^$", ".*volume policy lock.*\n")
+		h.Beam("-s", speaker, "vol", "up").WantMatch(1, "^$", ".*volume policy lock.*\n")
+	}
+	heosLevel, heosMuted := h.heosVolume()
+	if h.sonosVolume() != 20 || !h.sonos.State().Muted || heosLevel != 25 || !heosMuted || !h.zone("main").Mute || h.zone("main").Volume != 80 {
+		t.Fatalf("safe speaker writes missing or unsafe writes reached speaker: sonos=%d/%t HEOS=%d/%t MusicCast=%+v", h.sonosVolume(), h.sonos.State().Muted, heosLevel, heosMuted, h.zone("main"))
+	}
+	h.tvUntouched()
 }

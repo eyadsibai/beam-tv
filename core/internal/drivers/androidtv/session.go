@@ -261,9 +261,9 @@ func (s *session) setLevel(ctx context.Context, to int, limited bool) (int, erro
 // Mute presses VOLUME_MUTE, which toggles: unless the TV said it's that way already.
 func (s *session) Mute(ctx context.Context, on bool) error {
 	return s.withMuteSession(ctx, func(ctx context.Context, current *session, hasQuietHours bool) error {
-		return current.AudioDestination().MuteVolume(ctx, on, current.Volume, func(cap int, active bool) error {
+		return current.AudioDestination().MuteVolumeWithFallback(ctx, on, current.Volume, func(cap int, active bool) error {
 			return current.mute(ctx, on, cap, active, hasQuietHours)
-		})
+		}, nil)
 	})
 }
 

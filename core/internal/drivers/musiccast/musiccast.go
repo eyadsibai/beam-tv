@@ -227,7 +227,7 @@ func (s *Speaker) audioTarget() device.AudioTarget {
 
 // SetVolume sets the zone's volume to a percentage of its range, or moves it by Step.
 func (s *Speaker) SetVolume(ctx context.Context, change device.VolumeChange) error {
-	return s.audioTarget().ChangeVolume(ctx, change, 1, s.Volume, func(ch device.VolumeChange, cap int, active bool) error {
+	return s.audioTarget().ChangeVolumeViaAbsolute(ctx, change, 1, s.Volume, func(ch device.VolumeChange, cap int, active bool) error {
 		return s.setVolume(ctx, ch, cap, active)
 	})
 }

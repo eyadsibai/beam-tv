@@ -118,7 +118,7 @@ func (s *session) Volume(ctx context.Context) (device.Volume, error) {
 
 // SetVolume sets a level from 0 to 100, or steps by 5 from the level it has.
 func (s *session) SetVolume(ctx context.Context, ch device.VolumeChange) error {
-	return s.audioTarget().ChangeVolume(ctx, ch, 5, s.policyVolume, func(change device.VolumeChange, cap int, active bool) error {
+	return s.audioTarget().ChangeVolumeViaAbsolute(ctx, ch, 5, s.policyVolume, func(change device.VolumeChange, cap int, active bool) error {
 		if active && change.Step != 0 {
 			current, err := s.policyVolume(ctx)
 			if err != nil {

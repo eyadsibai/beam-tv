@@ -3,10 +3,12 @@ package device
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 )
@@ -337,5 +339,92 @@ quiet_hours=[{from="00:00",to="12:00",max=25},{from="12:00",to="00:00",max=25}]
 				t.Errorf("alias bypassed cap: sent=%t err=%v", sent, err)
 			}
 		})
+	}
+}
+
+func TestVolumePolicyUnavailableLock(t *testing.T) {
+	for _, unavailable := range []string{"held", "directory"} {
+		t.Run(unavailable, func(t *testing.T) {
+			for _, quiet := range []bool{true, false} {
+				t.Run(fmt.Sprint("quiet=", quiet), func(t *testing.T) {
+					settings := caps
+					if !quiet {
+						// A future window is guaranteed inactive for the run.
+						from := time.Now().UTC().Add(12 * time.Hour)
+						window := fmt.Sprintf(`{from=%q,to=%q,max=25}`, from.Format("15:04"), from.Add(time.Hour).Format("15:04"))
+						settings = strings.ReplaceAll(settings, `{from="00:00", to="12:00", max=25}, {from="12:00", to="00:00", max=25}`, window)
+					}
+					volumePolicyHome(t, settings)
+					if unavailable == "held" {
+						unlock, err := config.LockState(t.Context(), volumePolicyLock)
+						if err != nil {
+							t.Fatal(err)
+						}
+						t.Cleanup(unlock)
+					} else if err := os.MkdirAll(filepath.Join(config.StateDir(), volumePolicyLock), 0700); err != nil {
+						t.Fatal(err)
+					}
+					target := AudioTarget{Output: "tv", Info: Info{Kind: "lg", Host: "127.0.0.2"}}
+					read := func(context.Context) (Volume, error) { return Volume{Level: 12, Known: true, Muted: true}, nil }
+					for _, tc := range []struct {
+						name string
+						safe bool
+						run  func(context.Context, func() error) error
+					}{
+						{"down", true, func(ctx context.Context, send func() error) error {
+							return target.ChangeVolume(ctx, VolumeChange{Step: -1}, 1, read, func(VolumeChange, int, bool) error { return send() })
+						}},
+						{"mute", true, func(ctx context.Context, send func() error) error {
+							return target.MuteVolume(ctx, true, read, func(int, bool) error { return send() })
+						}},
+						{"up", false, func(ctx context.Context, send func() error) error {
+							return target.ChangeVolume(ctx, VolumeChange{Step: 1}, 1, read, func(VolumeChange, int, bool) error { return send() })
+						}},
+						{"unmute", false, func(ctx context.Context, send func() error) error {
+							return target.MuteVolume(ctx, false, read, func(int, bool) error { return send() })
+						}},
+						{"toggle", false, func(ctx context.Context, send func() error) error {
+							return target.ToggleMute(ctx, func(ctx context.Context) (Volume, bool, error) { v, e := read(ctx); return v, true, e }, func(bool, bool) error { return send() })
+						}},
+					} {
+						t.Run(tc.name, func(t *testing.T) {
+							ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+							defer cancel()
+							sent := false
+							err := tc.run(ctx, func() error { sent = true; return nil })
+							if tc.safe {
+								if !sent || err != nil {
+									t.Errorf("safe command unavailable: sent=%t err=%v", sent, err)
+								}
+							} else if sent || !errors.Is(err, ErrVolumePolicy) || !strings.Contains(err.Error(), "volume policy lock") || ctx.Err() != nil {
+								t.Errorf("unsafe command must promptly refuse: sent=%t err=%v context=%v", sent, err, ctx.Err())
+							}
+						})
+					}
+				})
+			}
+		})
+	}
+}
+
+func TestVolumePolicyNoRulesIgnoresUnavailableLock(t *testing.T) {
+	volumePolicyHome(t, "")
+	if err := os.MkdirAll(filepath.Join(config.StateDir(), volumePolicyLock), 0700); err != nil {
+		t.Fatal(err)
+	}
+	target := AudioTarget{Output: "tv", Info: Info{Kind: "lg", Host: "127.0.0.2"}}
+	count := 0
+	for _, step := range []int{-1, 1} {
+		if err := target.ChangeVolume(t.Context(), VolumeChange{Step: step}, 1, nil, func(VolumeChange, int, bool) error { count++; return nil }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, on := range []bool{true, false} {
+		if err := target.MuteVolume(t.Context(), on, nil, func(int, bool) error { count++; return nil }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if count != 4 {
+		t.Errorf("no-policy commands sent %d times", count)
 	}
 }

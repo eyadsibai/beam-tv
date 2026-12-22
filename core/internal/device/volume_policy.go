@@ -183,7 +183,18 @@ func (target AudioTarget) cap(ctx context.Context, settings *config.Dict, now ti
 	return cap, active
 }
 
-func (target AudioTarget) guarded(ctx context.Context, mutate func(cap int, active bool) error) error {
+// A bounded wait protects every potentially louder or ambiguous operation.
+// Direct reductions can use a shorter wait and proceed without the advisory
+// lock. The request's own cancellation still takes precedence.
+const (
+	volumePolicyWait     = 2 * time.Second
+	safeVolumePolicyWait = 250 * time.Millisecond
+)
+
+type volumeMutation func(cap int, active bool) error
+type policyFallback func(cap int, active bool, lockErr error) error
+
+func (target AudioTarget) guarded(ctx context.Context, mutate volumeMutation, fallback policyFallback) error {
 	settings, err := config.Settings()
 	if err != nil {
 		return err
@@ -191,14 +202,25 @@ func (target AudioTarget) guarded(ctx context.Context, mutate func(cap int, acti
 	if settings.VolumeLimits() == nil {
 		return mutate(0, false)
 	}
-	return WithVolumePolicy(ctx, func(ctx context.Context) error {
+	apply := func(ctx context.Context) error {
 		// Read again under the lock; rules may have changed while waiting.
 		cap, active, err := target.currentCap(ctx)
 		if err != nil {
 			return err
 		}
 		return mutate(cap, active)
-	})
+	}
+	var onUnavailable func(error) error
+	if fallback != nil {
+		onUnavailable = func(lockErr error) error {
+			cap, active, err := target.currentCap(ctx)
+			if err != nil {
+				return err
+			}
+			return fallback(cap, active, lockErr)
+		}
+	}
+	return withVolumePolicy(ctx, apply, onUnavailable)
 }
 
 type volumePolicyLockKey struct{}
@@ -207,15 +229,32 @@ type volumePolicyLockKey struct{}
 // such as setting a startup volume and launching its app. The callback passes
 // its context to nested guarded writes so they do not take the lock twice.
 func WithVolumePolicy(ctx context.Context, run func(context.Context) error) error {
+	return withVolumePolicy(ctx, run, nil)
+}
+
+func withVolumePolicy(ctx context.Context, run func(context.Context) error, fallback func(error) error) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	if ctx.Value(volumePolicyLockKey{}) != nil {
 		return run(ctx)
 	}
-	unlock, err := config.LockState(ctx, volumePolicyLock)
+	interval := volumePolicyWait
+	if fallback != nil {
+		interval = safeVolumePolicyWait
+	}
+	wait, cancel := context.WithTimeout(ctx, interval)
+	unlock, err := config.LockState(wait, volumePolicyLock)
+	cancel()
 	if err != nil {
-		return err
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		refusal := Wrap(ErrCantDo, "volume policy lock unavailable; try again", errors.Join(ErrVolumePolicy, err))
+		if fallback != nil {
+			return fallback(refusal)
+		}
+		return refusal
 	}
 	defer unlock()
 	return run(context.WithValue(ctx, volumePolicyLockKey{}, true))
@@ -267,6 +306,20 @@ func knownLevel(ctx context.Context, read volumeReader, cap int) (int, error) {
 // maps a positive relative change to an exact absolute change. Zero means
 // that the driver's volume can only be stepped and no upward bound is known.
 func (target AudioTarget) ChangeVolume(ctx context.Context, change VolumeChange, points int, read volumeReader, send func(VolumeChange, int, bool) error) error {
+	return target.changeVolume(ctx, change, points, read, send, true)
+}
+
+// ChangeVolumeViaAbsolute is for a driver whose decrement reads the current
+// level and sends an absolute write. It cannot safely bypass a busy lock.
+func (target AudioTarget) ChangeVolumeViaAbsolute(ctx context.Context, change VolumeChange, points int, read volumeReader, send func(VolumeChange, int, bool) error) error {
+	return target.changeVolume(ctx, change, points, read, send, false)
+}
+
+func (target AudioTarget) changeVolume(ctx context.Context, change VolumeChange, points int, read volumeReader, send func(VolumeChange, int, bool) error, directDown bool) error {
+	var fallback policyFallback
+	if directDown && change.Step < 0 {
+		fallback = func(cap int, active bool, _ error) error { return send(change, cap, active) }
+	}
 	return target.guarded(ctx, func(cap int, active bool) error {
 		if !active || change.Step < 0 {
 			return send(change, cap, active)
@@ -303,12 +356,24 @@ func (target AudioTarget) ChangeVolume(ctx context.Context, change VolumeChange,
 			return capRefusal(cap)
 		}
 		return send(VolumeChange{To: level + change.Step*points}, cap, active)
-	})
+	}, fallback)
 }
 
 // MuteVolume allows explicit muting regardless of the current cap. Unmuting
 // requires a known level at or below an active cap.
 func (target AudioTarget) MuteVolume(ctx context.Context, on bool, read volumeReader, send func(int, bool) error) error {
+	return target.MuteVolumeWithFallback(ctx, on, read, send, func(cap int, active bool, _ error) error {
+		return send(cap, active)
+	})
+}
+
+// MuteVolumeWithFallback lets toggle-based drivers handle an unavailable lock
+// without claiming their mute toggle is always a safe reduction. A nil
+// fallback requires the lock. Unmute always requires it.
+func (target AudioTarget) MuteVolumeWithFallback(ctx context.Context, on bool, read volumeReader, send func(int, bool) error, fallback func(int, bool, error) error) error {
+	if !on {
+		fallback = nil
+	}
 	return target.guarded(ctx, func(cap int, active bool) error {
 		if !active || on {
 			return send(cap, active)
@@ -325,7 +390,7 @@ func (target AudioTarget) MuteVolume(ctx context.Context, on bool, read volumeRe
 			return capRefusal(cap)
 		}
 		return send(cap, active)
-	})
+	}, fallback)
 }
 
 // CheckVolumeRetry rechecks the current cap immediately before resending
@@ -392,7 +457,7 @@ func (target AudioTarget) ToggleMute(ctx context.Context, read func(context.Cont
 			return capRefusal(cap)
 		}
 		return send(!vol.Muted, muteKnown)
-	})
+	}, nil)
 }
 
 // AppStartup finds the rule for the actual TV, including addressed aliases.

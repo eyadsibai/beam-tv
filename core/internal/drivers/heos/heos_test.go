@@ -555,3 +555,39 @@ quiet_hours=[{from="00:00",to="12:00",max=25},{from="12:00",to="00:00",max=25}]
 		t.Errorf("sent commands to unselected controller: %v", got)
 	}
 }
+
+func TestVolumePolicyHEOSLargeStepNeedsLock(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(dir, "config"))
+	t.Setenv("XDG_STATE_HOME", filepath.Join(dir, "state"))
+	t.Setenv("BEAM_NO_DISCOVERY", "1")
+	if err := os.MkdirAll(config.ConfigDir(), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(config.ConfigFile(), []byte(`[speaker.den]
+kind="heos"
+host="127.0.0.1"
+pid="1"
+[volume_limits]
+timezone="UTC"
+[volume_limits.speaker.den]
+quiet_hours=[{from="00:00",to="12:00",max=25},{from="12:00",to="00:00",max=25}]
+`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(config.StateDir(), "volume-policy.lock"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	srv := serve(t, map[string]string{"get_volume": reply("get_volume", "pid=1&level=50")})
+	sp := open(t, "127.0.0.1", srv.port, "pid", "1")
+	if err := sp.SetVolume(t.Context(), device.VolumeChange{Step: -5}); err != nil {
+		t.Fatal(err)
+	}
+	if err := sp.SetVolume(t.Context(), device.VolumeChange{Step: -20}); !errors.Is(err, device.ErrVolumePolicy) {
+		t.Errorf("large read/absolute decrement: %v", err)
+	}
+	if got := srv.said(); !reflect.DeepEqual(got, []string{"volume_down?pid=1&step=5"}) {
+		t.Errorf("wire commands: %v", got)
+	}
+}

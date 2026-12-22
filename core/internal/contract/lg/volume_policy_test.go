@@ -3,10 +3,13 @@
 package lg
 
 import (
+	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -203,5 +206,68 @@ func TestVolumePolicyLGAdmitsLaterSafeUnmuteInOrder(t *testing.T) {
 	a, b := holding.Wait(), unmute.Wait()
 	if a.Code != 0 || b.Code != 0 || h.state().Muted {
 		t.Fatalf("admitted mute and unmute did not complete in order: %+v %+v muted=%t", a, b, h.state().Muted)
+	}
+}
+
+func TestVolumePolicyLGLockUnavailable(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		held bool
+	}{
+		{"held", true}, {"unwritable", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newTV(t)
+			h.appendConfig(tvCaps)
+			path := h.Path("state/beam/volume-policy.lock")
+			if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+				t.Fatal(err)
+			}
+			if tc.held {
+				lock, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0600)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer lock.Close()
+				if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+					t.Fatal(err)
+				}
+			} else if err := os.Mkdir(path, 0700); err != nil {
+				t.Fatal(err)
+			}
+			h.sim.Set(to{"volume": 20, "muted": false})
+			for _, args := range [][]string{{"mute"}, {"vol", "down"}} {
+				p := h.start(args...)
+				h.Within(8*time.Second, "safe command completes with lock unavailable", p.Ended)
+				p.Wait().Want(0, "", "")
+			}
+			h.wantVolume(19, true)
+			for _, args := range [][]string{{"unmute"}, {"vol", "up"}, {"key", "MUTE"}} {
+				p := h.start(args...)
+				h.Within(8*time.Second, "unsafe command refuses with lock unavailable", p.Ended)
+				p.Wait().WantMatch(1, "^$", ".*volume policy lock.*\n")
+			}
+			h.wantVolume(19, true)
+		})
+	}
+}
+
+func TestVolumePolicyLGBadSequenceOutsideQuietHours(t *testing.T) {
+	h := newTV(t)
+	from := time.Now().UTC().Add(12 * time.Hour)
+	h.appendConfig(fmt.Sprintf(`
+[volume_limits]
+timezone="UTC"
+[volume_limits.tv.living]
+quiet_hours=[{from=%q,to=%q,max=25}]
+`, from.Format("15:04"), from.Add(time.Hour).Format("15:04")))
+	h.sim.Set(to{"volume": 40, "muted": true})
+	path := h.Path("state/beam/lg-" + h.host + ".want.seq")
+	h.File("state/beam/lg-"+h.host+".want.seq", "broken", 0600)
+	h.Beam("unmute").Want(0, "", "")
+	h.wantVolume(40, false)
+	data, err := os.ReadFile(path)
+	if n, parseErr := strconv.ParseInt(strings.TrimSpace(string(data)), 10, 64); err != nil || parseErr != nil || n <= 0 {
+		t.Errorf("sequence wasn't repaired: %q %v %v", data, err, parseErr)
 	}
 }

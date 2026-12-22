@@ -389,8 +389,21 @@ func (s *session) Mute(ctx context.Context, on bool) error {
 	if _, err := s.bus(ctx); err != nil {
 		return err
 	}
-	return s.audioTarget().MuteVolume(ctx, on, s.Volume, func(_ int, _ bool) error {
+	return s.audioTarget().MuteVolumeWithFallback(ctx, on, s.Volume, func(_ int, _ bool) error {
 		return s.mute(ctx, on)
+	}, func(_ int, _ bool, lockErr error) error {
+		b, err := s.bus(ctx)
+		if err != nil {
+			return err
+		}
+		_, hasAVR, err := b.audio(ctx)
+		if err != nil {
+			return err
+		}
+		if hasAVR {
+			return lockErr // An AVR mute is a toggle.
+		}
+		return s.press(ctx, []string{"MUTEON"})
 	})
 }
 

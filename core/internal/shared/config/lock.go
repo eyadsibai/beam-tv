@@ -76,28 +76,26 @@ func lockWant(name string, create bool) (*os.File, []byte, error) {
 // The sequence sidecar is only a high-water mark, never an admitted intent.
 // Replacing it atomically leaves an earlier accepted .want untouched even
 // when a process dies while reserving its place.
-func wantSequence(name string) (int64, error) {
-	data, err := os.ReadFile(filepath.Join(StateDir(), name+".seq"))
-	if errors.Is(err, os.ErrNotExist) {
-		return 0, nil
+func wantSequence(name string) int64 {
+	path := filepath.Join(StateDir(), name+".seq")
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() {
+		return 0
 	}
+	data, err := os.ReadFile(path)
 	if err != nil {
-		return 0, err
+		return 0
 	}
 	n, err := strconv.ParseInt(strings.TrimSpace(string(data)), 10, 64)
-	if err != nil || n < 0 {
-		return 0, errors.New("invalid mute request sequence")
+	if err != nil || n < 0 || n == math.MaxInt64 {
+		return 0
 	}
-	return n, nil
+	return n
 }
 
 func nextWant(name string, data []byte) (int64, error) {
 	last, _ := wanted(data)
-	reserved, err := wantSequence(name)
-	if err != nil {
-		return 0, err
-	}
-	latest := max(last, reserved)
+	latest := max(last, wantSequence(name))
 	if latest == math.MaxInt64 {
 		return 0, errors.New("mute request sequence exhausted")
 	}
@@ -128,62 +126,108 @@ func Want(name, what string) int64 {
 	return n
 }
 
+// WantReservation preserves request order without superseding an admitted
+// action. If the sidecar cannot be written, the admitted sequence observed
+// at reservation still lets us avoid overriding a later admitted action.
+type WantReservation struct {
+	sequence int64
+	before   int64
+	recorded bool
+}
+
 // ReserveWant gives a request its place in order without admitting it.
 // A discarded or interrupted reservation never supersedes an admitted one.
-func ReserveWant(name string) int64 {
+func ReserveWant(name string) WantReservation {
 	f, data, err := lockWant(name, true)
-	if err != nil {
-		return 0
+	if err == nil {
+		defer f.Close()
+	} else {
+		// The state may be read-only. Retain any readable admitted
+		// sequence, even when we cannot record a reservation.
+		data, err = readWant(name)
+		if err != nil {
+			return WantReservation{}
+		}
 	}
-	defer f.Close()
+	last, _ := wanted(data)
 	n, err := nextWant(name, data)
 	if err != nil {
-		return 0
+		return WantReservation{}
 	}
+	r := WantReservation{sequence: n, before: last}
+	if f != nil {
+		r.recorded = writeWantSequence(name, n) == nil
+	}
+	return r
+}
+
+func readWant(name string) ([]byte, error) {
+	f, err := os.Open(filepath.Join(StateDir(), name))
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	if err := flockWait(f, syscall.LOCK_SH); err != nil {
+		return nil, err
+	}
+	return io.ReadAll(f)
+}
+
+func writeWantSequence(name string, n int64) error {
 	path := filepath.Join(StateDir(), name+".seq")
 	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".")
 	if err != nil {
-		return 0
+		return err
 	}
 	defer os.Remove(tmp.Name())
 	_, err = fmt.Fprintln(tmp, n)
 	if closeErr := tmp.Close(); err == nil {
 		err = closeErr
 	}
-	if err != nil || rename(tmp.Name(), path) != nil {
-		return 0
+	if err != nil {
+		return err
 	}
-	return n
+	// A damaged sequence may be a directory. Replace only an empty
+	// directory at this exact state path; preserve any other contents.
+	if st, err := os.Lstat(path); err == nil && st.IsDir() {
+		if err := os.Remove(path); err != nil {
+			return err
+		}
+	}
+	return rename(tmp.Name(), path)
 }
 
 // AdmitWant promotes an authorized reservation unless a newer admitted
-// request is still live or has already been sent. The check and promotion
-// take place under the same file lock. A failed reservation retains Want's
-// best-effort behavior (zero means no intent recorded).
-func AdmitWant(name, what string, n int64) (bool, error) {
-	if n == 0 {
-		return true, nil
+// request is still live or has already been sent. If the state is unwritable,
+// use main's best-effort behavior: zero means no intent recorded. Callers
+// must still check the volume policy before sending an unmute.
+func AdmitWant(name, what string, r WantReservation) (int64, bool) {
+	if r.sequence == 0 {
+		return 0, true
 	}
 	f, data, err := lockWant(name, false)
-	if err != nil {
-		return false, err
+	if err == nil {
+		defer f.Close()
+	} else {
+		data, _ = readWant(name)
 	}
-	defer f.Close()
 	last, pid := wanted(data)
-	if last >= n && (pid == 0 || alive(pid)) {
-		return false, nil
+	// When a sidecar was lost or could not be written, a sequence can
+	// have been reused. Do not override an admitted request that changed
+	// since the reservation if the recorded ordering is uncertain.
+	uncertain := !r.recorded || r.sequence > wantSequence(name)
+	// An explicit mute is admitted immediately, never reserved. A changed
+	// explicit mute after our reservation is therefore newer even if a
+	// repaired sidecar has since caught up to the old sequence number.
+	fields := strings.Fields(string(data))
+	laterMute := last > r.before && len(fields) >= 2 && fields[len(fields)-1] == "mute"
+	if (last >= r.sequence || uncertain && last > r.before || laterMute) && (pid == 0 || alive(pid)) {
+		return 0, false
 	}
-	reserved, err := wantSequence(name)
-	if err != nil {
-		return false, err
+	if f == nil || writeWant(f, r.sequence, what) != nil {
+		return 0, true
 	}
-	if n > reserved {
-		return false, errors.New("mute request reservation is no longer available")
-	}
-	if err := writeWant(f, n, what); err != nil {
-		return false, err
-	}
-	return true, nil
+	return r.sequence, true
 }
 
 // AskedSince is whether a command asked after the one Want gave n, and is still there to

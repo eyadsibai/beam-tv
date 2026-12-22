@@ -2,7 +2,10 @@
 
 package dlna
 
-import "testing"
+import (
+	"os"
+	"testing"
+)
 
 func TestVolumePolicyDLNA(t *testing.T) {
 	tv := newRenderer(t)
@@ -30,4 +33,23 @@ quiet_hours=[{from="00:00",to="12:00",max=20},{from="12:00",to="00:00",max=20}]
 	h.dlna("mute", "off").Want(1, "", "dlna: volume limit is 20 right now\n")
 	h.dlna("volume", "20").Want(0, "", "")
 	h.r.took(t, "GetVolume", "SetVolume DesiredVolume=20")
+}
+
+func TestVolumePolicyDLNALockUnavailable(t *testing.T) {
+	h := newTool(t)
+	h.ConfigTOML("default='box'\n[tv.box]\nkind='dlna'\nhost='" + h.r.host + "'\n" + `
+[volume_limits]
+timezone="UTC"
+[volume_limits.tv.box]
+quiet_hours=[{from="00:00",to="12:00",max=25},{from="12:00",to="00:00",max=25}]
+`)
+	if err := os.MkdirAll(h.Path("state/beam/volume-policy.lock"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	h.Beam("mute").Want(0, "", "")
+	h.dlna("mute", "on").Want(0, "", "")
+	h.Beam("unmute").WantMatch(1, "^$", ".*volume policy lock.*\n")
+	h.dlna("mute", "off").WantMatch(1, "^$", ".*volume policy lock.*\n")
+	h.Beam("vol", "20").WantMatch(1, "^$", ".*volume policy lock.*\n")
+	h.r.took(t, "SetMute DesiredMute=1", "SetMute DesiredMute=1")
 }

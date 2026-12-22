@@ -156,7 +156,12 @@ func (s *Speaker) audioTarget(pid string) device.AudioTarget {
 func (s *Speaker) SetVolume(ctx context.Context, change device.VolumeChange) error {
 	return s.player(ctx, func(c *conn, pid string) error {
 		read := func(context.Context) (device.Volume, error) { return s.level(c, pid) }
-		return s.audioTarget(pid).ChangeVolume(c.ctx, change, 1, read, func(ch device.VolumeChange, _ int, _ bool) error {
+		target := s.audioTarget(pid)
+		guard := target.ChangeVolume
+		if change.Step < -10 {
+			guard = target.ChangeVolumeViaAbsolute
+		}
+		return guard(c.ctx, change, 1, read, func(ch device.VolumeChange, _ int, _ bool) error {
 			return s.setVolume(c, pid, ch)
 		})
 	})

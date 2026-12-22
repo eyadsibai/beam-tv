@@ -43,18 +43,18 @@ func TestWantReservationKeepsAdmittedOrder(t *testing.T) {
 	first := ReserveWant(name)
 	second := ReserveWant(name)
 	data, err := os.ReadFile(path)
-	if err != nil || string(data) != "7 mute\n" || first != 8 || second != 9 || AskedSince(name, 7) {
-		t.Fatalf("reservations changed accepted intent: %q %v (%d,%d)", data, err, first, second)
+	if err != nil || string(data) != "7 mute\n" || first.sequence != 8 || second.sequence != 9 || !first.recorded || !second.recorded || AskedSince(name, 7) {
+		t.Fatalf("reservations changed accepted intent: %q %v (%d,%d)", data, err, first.sequence, second.sequence)
 	}
-	if ok, err := AdmitWant(name, "unmute", first); err != nil || !ok {
-		t.Fatalf("admit first: %v %v", ok, err)
+	if n, ok := AdmitWant(name, "unmute", first); n != first.sequence || !ok {
+		t.Fatalf("admit first: %d %v", n, ok)
 	}
-	Settled(name, first)
-	if ok, err := AdmitWant(name, "toggle", second); err != nil || !ok {
-		t.Fatalf("admit second: %v %v", ok, err)
+	Settled(name, first.sequence)
+	if n, ok := AdmitWant(name, "toggle", second); n != second.sequence || !ok {
+		t.Fatalf("admit second: %d %v", n, ok)
 	}
-	Settled(name, second)
-	if !AskedSince(name, first) || AskedSince(name, second) {
+	Settled(name, second.sequence)
+	if !AskedSince(name, first.sequence) || AskedSince(name, second.sequence) {
 		t.Fatal("accepted ordering was lost")
 	}
 	data, err = os.ReadFile(path)
@@ -64,7 +64,7 @@ func TestWantReservationKeepsAdmittedOrder(t *testing.T) {
 	// A process can exit after reserving but before admission. Its stale
 	// reservation cannot supersede a newer accepted explicit mute.
 	abandoned := ReserveWant(name)
-	if abandoned != 10 || AskedSince(name, second) {
+	if abandoned.sequence != 10 || AskedSince(name, second.sequence) {
 		t.Fatal("abandoned reservation became accepted")
 	}
 	newest := Want(name, "mute")
@@ -72,11 +72,11 @@ func TestWantReservationKeepsAdmittedOrder(t *testing.T) {
 	if newest != 11 {
 		t.Fatalf("new accepted sequence: %d", newest)
 	}
-	if ok, err := AdmitWant(name, "unmute", abandoned); err != nil || ok {
-		t.Fatalf("stale admission: %v %v", ok, err)
+	if n, ok := AdmitWant(name, "unmute", abandoned); n != 0 || ok {
+		t.Fatalf("stale admission: %d %v", n, ok)
 	}
-	if ok, err := AdmitWant(name, "toggle", second); err != nil || ok {
-		t.Fatalf("old admission: %v %v", ok, err)
+	if n, ok := AdmitWant(name, "toggle", second); n != 0 || ok {
+		t.Fatalf("old admission: %d %v", n, ok)
 	}
 	if got, _ := os.ReadFile(path); string(got) != "11 0 mute\n" {
 		t.Fatalf("stale reservation replaced mute: %q", got)
@@ -99,8 +99,8 @@ func TestWantInterruptedReservationPreservesAdmittedRequest(t *testing.T) {
 		t.Fatal(err)
 	}
 	pending := ReserveWant(name)
-	if pending != accepted+1 {
-		t.Fatalf("pending sequence %d", pending)
+	if pending.sequence != accepted+1 {
+		t.Fatalf("pending sequence %d", pending.sequence)
 	}
 	// Fail the atomic replacement at the same boundary where an interrupted
 	// process could leave a temporary file. Accepted state remains intact.
@@ -108,15 +108,15 @@ func TestWantInterruptedReservationPreservesAdmittedRequest(t *testing.T) {
 	rename = func(_, _ string) error { return errors.New("interrupted reservation") }
 	failed := ReserveWant(name)
 	rename = original
-	if failed != 0 {
-		t.Fatalf("failed reservation was issued as %d", failed)
+	if failed.recorded || failed.sequence != pending.sequence+1 {
+		t.Fatalf("failed reservation should be unrecorded: %+v", failed)
 	}
 	after, err := os.ReadFile(path)
 	if err != nil || string(after) != string(before) || AskedSince(name, accepted) {
 		t.Fatalf("interrupted reservation changed mute: %q %v", after, err)
 	}
 	seq, err := os.ReadFile(path + ".seq")
-	if err != nil || strings.TrimSpace(string(seq)) != strconv.FormatInt(pending, 10) {
+	if err != nil || strings.TrimSpace(string(seq)) != strconv.FormatInt(pending.sequence, 10) {
 		t.Fatalf("previous reservation lost: %q %v", seq, err)
 	}
 	if files, err := filepath.Glob(filepath.Join(StateDir(), "."+name+".seq.*")); err != nil || len(files) != 0 {
@@ -124,10 +124,143 @@ func TestWantInterruptedReservationPreservesAdmittedRequest(t *testing.T) {
 	}
 	// A successful request after failure proves the file lock was released.
 	newest := Want(name, "mute")
-	if newest != pending+1 {
+	if newest != pending.sequence+1 {
 		t.Fatalf("lock or sequence stranded: %d", newest)
 	}
-	if ok, err := AdmitWant(name, "unmute", pending); err != nil || ok {
-		t.Fatalf("stale pending action was admitted: %v %v", ok, err)
+	if n, ok := AdmitWant(name, "unmute", pending); n != 0 || ok {
+		t.Fatalf("stale pending action was admitted: %d %v", n, ok)
+	}
+}
+
+func TestWantReservationRecoversBadSequence(t *testing.T) {
+	for _, bad := range []string{"", "broken", "9223372036854775807", "directory", "unreadable"} {
+		t.Run(bad, func(t *testing.T) {
+			dir := t.TempDir()
+			t.Setenv("HOME", dir)
+			t.Setenv("XDG_STATE_HOME", filepath.Join(dir, "state"))
+			t.Setenv("BEAM_NO_DISCOVERY", "1")
+			const name = "lg-test.want"
+			path := filepath.Join(StateDir(), name)
+			accepted := Want(name, "mute")
+			if accepted == 0 {
+				t.Fatal("could not record mute")
+			}
+			switch bad {
+			case "directory":
+				if err := os.Mkdir(path+".seq", 0700); err != nil {
+					t.Fatal(err)
+				}
+			case "unreadable":
+				if err := os.Symlink("missing", path+".seq"); err != nil {
+					t.Fatal(err)
+				}
+			default:
+				if err := os.WriteFile(path+".seq", []byte(bad), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			pending := ReserveWant(name)
+			if pending.sequence != accepted+1 {
+				t.Fatalf("reservation after bad sequence: %d, want %d", pending.sequence, accepted+1)
+			}
+			if AskedSince(name, accepted) {
+				t.Fatal("reservation became admitted")
+			}
+			newest := Want(name, "mute")
+			if newest <= pending.sequence {
+				t.Fatalf("new mute did not advance sequence: %d <= %d", newest, pending.sequence)
+			}
+			if n, ok := AdmitWant(name, "unmute", pending); n != 0 || ok {
+				t.Fatalf("stale reservation admitted: %d %v", n, ok)
+			}
+			seq, err := os.ReadFile(path + ".seq")
+			if err != nil || strings.TrimSpace(string(seq)) != strconv.FormatInt(pending.sequence, 10) {
+				t.Fatalf("bad sequence wasn't replaced: %q %v", seq, err)
+			}
+		})
+	}
+}
+
+func TestWantUnrecordedReservationDoesNotOverrideNewMute(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	t.Setenv("XDG_STATE_HOME", filepath.Join(dir, "state"))
+	t.Setenv("BEAM_NO_DISCOVERY", "1")
+	const name = "lg-test.want"
+	path := filepath.Join(StateDir(), name)
+	old := Want(name, "mute")
+	if err := os.MkdirAll(path+".seq/keep", 0700); err != nil {
+		t.Fatal(err)
+	}
+	r := ReserveWant(name)
+	if r.recorded || r.sequence != old+1 {
+		t.Fatalf("fallback reservation: %+v", r)
+	}
+	newest := Want(name, "mute")
+	if newest != r.sequence {
+		t.Fatalf("expected newer mute to reuse unrecorded sequence: %d", newest)
+	}
+	// Even if the number was reused, it belongs to the newer mute now.
+	// The pending unmute cannot overwrite it.
+	if n, ok := AdmitWant(name, "unmute", r); n != 0 || ok {
+		t.Fatalf("unrecorded reservation overwrote new mute: %d %v", n, ok)
+	}
+	// A newly reserved and authorized unmute is still possible.
+	current := ReserveWant(name)
+	if n, ok := AdmitWant(name, "unmute", current); n != newest+1 || !ok {
+		t.Fatalf("new unmute refused: %d %v", n, ok)
+	}
+}
+
+func TestWantLostSequenceCannotReorderEarlierReservation(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	t.Setenv("XDG_STATE_HOME", filepath.Join(dir, "state"))
+	t.Setenv("BEAM_NO_DISCOVERY", "1")
+	const name = "lg-test.want"
+	path := filepath.Join(StateDir(), name)
+	old := Want(name, "mute")
+	_ = ReserveWant(name)
+	earlier := ReserveWant(name)
+	if earlier.sequence != old+2 {
+		t.Fatal("could not reserve two requests")
+	}
+	if err := os.WriteFile(path+".seq", nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	newest := Want(name, "mute")
+	if newest != old+1 || newest >= earlier.sequence {
+		t.Fatalf("newer mute must witness reused lower sequence: %d", newest)
+	}
+	if n, ok := AdmitWant(name, "unmute", earlier); n != 0 || ok {
+		t.Fatalf("lost sequence let old request override new mute: %d %v", n, ok)
+	}
+}
+
+func TestWantResequenceCannotHideLaterExplicitMute(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	t.Setenv("XDG_STATE_HOME", filepath.Join(dir, "state"))
+	t.Setenv("BEAM_NO_DISCOVERY", "1")
+	const name = "lg-test.want"
+	path := filepath.Join(StateDir(), name)
+	old := Want(name, "mute")
+	_ = ReserveWant(name)
+	earlier := ReserveWant(name)
+	if earlier.sequence != old+2 {
+		t.Fatal("could not reserve two requests")
+	}
+	if err := os.WriteFile(path+".seq", nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	newest := Want(name, "mute")
+	// Another reservation now restores the sidecar to the old pending
+	// number. The new explicit mute is nonetheless later than earlier.
+	another := ReserveWant(name)
+	if newest != old+1 || another.sequence != earlier.sequence {
+		t.Fatalf("sequence reuse not witnessed: %d %+v", newest, another)
+	}
+	if n, ok := AdmitWant(name, "unmute", earlier); n != 0 || ok {
+		t.Fatalf("old reservation overwrote later explicit mute: %d %v", n, ok)
 	}
 }

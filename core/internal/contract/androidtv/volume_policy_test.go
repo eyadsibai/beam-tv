@@ -3,6 +3,7 @@
 package androidtv
 
 import (
+	"os"
 	"strings"
 	"testing"
 )
@@ -80,4 +81,40 @@ quiet_hours=[{from="00:00",to="12:00",max=20},{from="12:00",to="00:00",max=20}]
 	if !h.state().Muted {
 		t.Fatal("unsafe unmute changed state")
 	}
+}
+
+func TestVolumePolicyAndroidUnavailableLock(t *testing.T) {
+	h := newTV(t)
+	h.ConfigTOML("default='living'\n" + h.table("living", line{}) + `
+[volume_limits]
+timezone="UTC"
+[volume_limits.tv.living]
+quiet_hours=[{from="00:00",to="12:00",max=25},{from="12:00",to="00:00",max=25}]
+`)
+	if err := os.MkdirAll(h.Path("state/beam/volume-policy.lock"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	h.Beam("vol", "down").Want(0, "", "")
+	for _, args := range [][]string{{"vol", "up"}, {"unmute"}, {"mute"}, {"key", "MUTE"}} {
+		h.Beam(args...).WantMatch(1, "^$", ".*volume policy lock.*\n")
+	}
+	h.wantKeys("VOLUME_DOWN")
+}
+
+func TestVolumePolicyAndroidUnrelatedRulesStillNeedLockForMute(t *testing.T) {
+	h := newTV(t)
+	h.ConfigTOML("default='living'\n" + h.table("living", line{}) + `
+[tv.other]
+kind="cec"
+host="auto"
+[volume_limits]
+timezone="UTC"
+[volume_limits.tv.other]
+quiet_hours=[{from="00:00",to="12:00",max=25},{from="12:00",to="00:00",max=25}]
+`)
+	if err := os.MkdirAll(h.Path("state/beam/volume-policy.lock"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	h.Beam("mute").WantMatch(1, "^$", ".*volume policy lock.*\n")
+	h.wantKeys()
 }

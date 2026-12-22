@@ -327,6 +327,7 @@ func (s *session) Mute(ctx context.Context, on bool) error {
 	target := s.AudioDestination()
 	want := s.muteIntentFile()
 	var n int64
+	var reservation config.WantReservation
 	if on {
 		// A safe explicit mute must be visible even before the policy lock
 		// is available, so it can supersede a refused unmute's retry.
@@ -334,26 +335,12 @@ func (s *session) Mute(ctx context.Context, on bool) error {
 	} else {
 		// Preserve request order, without canceling any admitted action
 		// until this potentially unsafe unmute is authorized.
-		n = config.ReserveWant(want)
-		if n == 0 {
-			limited, err := target.HasQuietHours(ctx)
-			if err != nil {
-				return err
-			}
-			if limited {
-				return muteReservationError(nil)
-			}
-		}
+		reservation = config.ReserveWant(want)
 	}
-	return target.MuteVolume(ctx, on, s.policyVolume, func(_ int, active bool) error {
+	return target.MuteVolume(ctx, on, s.policyVolume, func(_ int, _ bool) error {
 		if !on {
-			if n == 0 && active {
-				return muteReservationError(nil)
-			}
-			admitted, err := config.AdmitWant(want, "unmute", n)
-			if err != nil {
-				return muteReservationError(err)
-			}
+			var admitted bool
+			n, admitted = config.AdmitWant(want, "unmute", reservation)
 			if !admitted {
 				return nil
 			}
@@ -364,10 +351,6 @@ func (s *session) Mute(ctx context.Context, on bool) error {
 
 func (s *session) muteIntentFile() string {
 	return "lg-" + s.tv.host + ".want"
-}
-
-func muteReservationError(cause error) error {
-	return device.Wrap(device.ErrCantDo, "can't safely order mute request; try again", errors.Join(device.ErrVolumePolicy, cause))
 }
 
 func (s *session) mute(ctx context.Context, on bool, want string, n int64) error {
