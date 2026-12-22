@@ -139,6 +139,7 @@
   "remote.speakerMute": "Mute the %1 (m)",
   "remote.speakerUnmute": "Unmute the %1 (m)",
   "remote.status.setup": "Run beam setup",
+  "remote.status.noTV": "No TV. Run beam setup",
   "remote.status.connecting": "Connecting…",
   "remote.status.off": "The TV is off (%1)",
   "remote.status.offUnreachable": "The TV is off",

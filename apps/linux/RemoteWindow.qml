@@ -783,17 +783,20 @@ FloatingWindow {
                 textFormat: Text.PlainText
                 Layout.fillWidth: true
                 elide: Text.ElideRight
-                text: win.svc.needsSetup ? strings.t("remote.status.setup")
+                text: win.svc.migrationPending ? strings.t("service.migrationRequired")
                     : win.waking && (win.tvOff || !win.connected) ? strings.t("remote.status.waking")
                     : win.tvOff ? (win.power === "off" ? strings.t("remote.status.offUnreachable") : strings.t("remote.status.off").arg(win.power))
                     : win.error !== "" ? win.error
                     : win.keyError !== "" ? win.keyError
                     : win.svc.lastError !== "" ? win.svc.lastError
                     : win.svc.actionStatus !== "" ? win.svc.actionStatus
+                    : !win.svc.canControlTV && win.svc.needsSetup ? strings.t("remote.status.setup")
+                    : win.svc.loaded && !win.svc.canControlTV && win.svc.tvs.length === 0 ? strings.t("remote.status.noTV")
                     : win.screenOff ? strings.t("remote.status.screenOff")
                     : win.connected ? (win.svc.appName ? strings.t("remote.status.onApp").arg(win.svc.appName) : strings.t("remote.status.on"))
                     : strings.t("remote.status.connecting")
-                color: win.waking && (win.tvOff || !win.connected) ? win.accent
+                color: win.svc.migrationPending ? win.urgent
+                     : win.waking && (win.tvOff || !win.connected) ? win.accent
                      : win.error !== "" || win.keyError !== "" || win.tvOff || win.svc.lastError !== "" ? win.urgent : win.dim
                 font.family: win.fontFamily
                 font.pixelSize: Style.font.bodySmall

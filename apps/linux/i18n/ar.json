@@ -147,6 +147,7 @@
   "remote.speakerMute": "كتم صوت %1 (m)",
   "remote.speakerUnmute": "إلغاء كتم صوت %1 (m)",
   "remote.status.setup": "شغّل beam setup",
+  "remote.status.noTV": "لا يوجد تلفاز. شغّل beam setup",
   "remote.status.connecting": "جارٍ الاتصال…",
   "remote.status.off": "التلفاز مطفأ (%1)",
   "remote.status.offUnreachable": "التلفاز مطفأ",

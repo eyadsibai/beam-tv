@@ -54,8 +54,9 @@ func TestHandoffPackageFilesChangedKeepsAcceptedTV(t *testing.T) {
 	s.pressReaches("OK", "bedroom", "den")
 }
 
-func TestRemoteWithoutSetupShowsSetupHelp(t *testing.T) {
-	s := newSmoke(t)
+func (s *smoke) withStatusLabelProbe() {
+	s.t.Helper()
+	t := s.t
 	s.withProbes()
 	// Probe the actual visible status label in the scratch copy, without
 	// changing production IPC or making a user-facing test hook.
@@ -85,12 +86,17 @@ func TestRemoteWithoutSetupShowsSetupHelp(t *testing.T) {
 	}
 	text = strings.Replace(string(data), "    function state(): string {", `    function testSetupStatus(): string { return String(media.needsSetup) + "|" + (remoteLoader.item ? remoteLoader.item.testStatusLabel() : "") }
     function testCastWithoutTV(): void { media.castCmd(["next"]) }
+    function testRefresh(): void { media.refresh() }
     function state(): string {`, 1)
 	if err := os.WriteFile(shellPath, []byte(text), 0600); err != nil {
 		t.Fatal(err)
 	}
-	s.write("status.json", `{"tv":{},"speaker":{},"screen":{},"setup":{"configured":false},"scenes":[],"tvs":[]}`, 0600)
-	s.start("remote", "BEAM_TV=")
+}
+
+const unconfiguredStatus = `{"tv":{},"speaker":{},"screen":{},"setup":{"configured":false},"scenes":[],"tvs":[]}`
+
+func (s *smoke) setupLabel() string {
+	s.t.Helper()
 	deadline := time.Now().Add(15 * time.Second)
 	var got string
 	for time.Now().Before(deadline) {
@@ -101,7 +107,15 @@ func TestRemoteWithoutSetupShowsSetupHelp(t *testing.T) {
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	if !strings.Contains(got, "beam setup") {
+	return got
+}
+
+func TestRemoteWithoutSetupShowsSetupHelp(t *testing.T) {
+	s := newSmoke(t)
+	s.withStatusLabelProbe()
+	s.write("status.json", unconfiguredStatus, 0600)
+	s.start("remote", "BEAM_TV=")
+	if got := s.setupLabel(); got != "true|Run beam setup" {
 		t.Errorf("unconfigured remote help: %q; want beam setup", got)
 	}
 	mark := len(s.calls())
@@ -109,5 +123,102 @@ func TestRemoteWithoutSetupShowsSetupHelp(t *testing.T) {
 	time.Sleep(500 * time.Millisecond)
 	if strings.Contains(s.calls()[mark:], "cast next") {
 		t.Error("unconfigured remote started a cast control")
+	}
+}
+
+func (s *smoke) withMigrationStatusFixture() {
+	s.t.Helper()
+	t := s.t
+	// Return a real exit code 78 from the fake CLI after the initial
+	// successful unconfigured status. A recovery restores the setup hint.
+	needle := `if [ -e "$HOME/refuse-status" ]; then`
+	if strings.Count(fakeBeam, needle) != 1 {
+		t.Fatal("missing status refusal fixture")
+	}
+	s.write("bin/beam", strings.Replace(fakeBeam, needle,
+		`if [ -e "$HOME/review-migrate" ]; then echo migration >&2; exit 78; fi
+    `+needle, 1), 0755)
+}
+
+func TestRemoteSetupGuidanceYieldsToStatusErrors(t *testing.T) {
+	s := newSmoke(t)
+	s.withStatusLabelProbe()
+	s.withMigrationStatusFixture()
+	s.write("status.json", unconfiguredStatus, 0600)
+	s.start("remote", "BEAM_TV=")
+	if got := s.setupLabel(); got != "true|Run beam setup" {
+		t.Fatalf("initial unconfigured status: %q", got)
+	}
+	for _, tc := range []struct{ marker, message string }{
+		{"review-migrate", "beam settings migrate"},
+		{"refuse-status", "beam status failed"},
+	} {
+		s.write(tc.marker, "", 0600)
+		s.call("testRefresh")
+		s.waitFor("status error", func(state appState) bool { return strings.Contains(state.LastError, tc.message) })
+		label, err := s.ipc("testSetupStatus")
+		if err != nil || !strings.Contains(label, tc.message) {
+			t.Errorf("actual status error %q masked by label %q (%v)", tc.message, label, err)
+		}
+		if err := os.Remove(filepath.Join(s.home, tc.marker)); err != nil {
+			t.Fatal(err)
+		}
+		s.call("testRefresh")
+		s.waitFor("status recovered", func(state appState) bool { return state.LastError == "" })
+		if got := s.setupLabel(); got != "true|Run beam setup" {
+			t.Errorf("setup guidance did not recover: %q", got)
+		}
+	}
+}
+
+func TestRemoteSpeakerOnlyShowsNoTVGuidance(t *testing.T) {
+	s := newSmoke(t)
+	s.withStatusLabelProbe()
+	s.write("status.json", `{"tv":{"id":"","reachable":false},"speaker":{"id":"audio","kind":"sonos","host":"127.0.0.1","reachable":true,"volume":25},"tvs":[],"setup":{"configured":true}}`, 0600)
+	s.start("remote", "BEAM_TV=")
+	s.waitFor("configured speaker without a TV", func(state appState) bool { return state.Volume == 25 && !state.CanControlTV && !state.Connected })
+	label, err := s.ipc("testSetupStatus")
+	if err != nil || label != "false|No TV. Run beam setup" {
+		t.Errorf("speaker-only remote status: %q (%v)", label, err)
+	}
+	s.call("testFailure", "volume")
+	requireCalls(t, s, "beam -s =audio vol 34")
+	s.call("testCastWithoutTV")
+	s.quit()
+	for _, call := range []string{"tv pipe", "tv on", "cast next"} {
+		if strings.Contains(s.calls(), call) {
+			t.Errorf("speaker-only app attempted %s", call)
+		}
+	}
+}
+
+func TestRemoteMigrationTakesPriorityDuringWake(t *testing.T) {
+	s := newSmoke(t)
+	s.withStatusLabelProbe()
+	s.withMigrationStatusFixture()
+	s.write("power-living_room", "Suspend", 0600)
+	s.start("remote")
+	// The actual pipe reports standby, so waking or TV-off status has
+	// priority in the normal connection lifecycle.
+	s.waitFor("standby TV pipe", func(state appState) bool { return state.Connected })
+	deadline := time.Now().Add(10 * time.Second)
+	standby := false
+	for time.Now().Before(deadline) {
+		label, err := s.ipc("testSetupStatus")
+		if err == nil && (strings.Contains(label, "Turning the TV on") || strings.Contains(label, "The TV is off")) {
+			standby = true
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	if !standby {
+		t.Fatal("standby fixture did not produce its usual power label")
+	}
+	s.write("review-migrate", "", 0600)
+	s.call("testRefresh")
+	s.waitFor("migration needed", func(state appState) bool { return strings.Contains(state.LastError, "beam settings migrate") })
+	label, err := s.ipc("testSetupStatus")
+	if err != nil || !strings.Contains(label, "beam settings migrate") {
+		t.Fatalf("previous power state masked migration: %q (%v)", label, err)
 	}
 }

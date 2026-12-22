@@ -70,7 +70,7 @@ The widget is a single icon, so it fits a vertical bar (at the left or right) as
 
 While a [sleep timer](using-beam.md#a-sleep-timer) runs (`beam tv off --in 45m`), the panel says when the TV turns off, *Off in 32 min*, with a button to cancel it, and the widget's tooltip says so too.
 
-Until a TV is set up, the widget's panel offers **Set up your TV**, which runs `beam setup` for you.
+Until a TV is set up, the widget's panel offers **Set up your TV**, which runs `beam setup` for you. Opening the standalone Remote with no TV configured shows the setup command. If you have only a speaker, its volume controls still work and you can add a TV with `beam setup`.
 
 ### <a name="keys-the-menu-and-the-media-keys"></a>Keys and the menu
 
