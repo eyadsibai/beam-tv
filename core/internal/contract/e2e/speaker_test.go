@@ -444,7 +444,7 @@ func barView(status map[string]any) barSound {
 func TestSpeakerJourneyBarVolume(t *testing.T) {
 	h := newSpeakerJourney(t)
 	before := tvSound(h)
-	plugin := filepath.Join("..", "..", "..", "..", ".config/omarchy/plugins/eyad.beam")
+	plugin := filepath.Join("..", "..", "..", "..", ".config/omarchy/plugins/eyad.rimokon")
 	service, err := os.ReadFile(filepath.Join(plugin, "Service.qml"))
 	must(t, err)
 	for _, line := range []string{

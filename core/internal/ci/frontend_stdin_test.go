@@ -204,7 +204,7 @@ func sourceOrder(t *testing.T, text, first, second string) {
 }
 
 const (
-	qmlFrontend = "../../../.config/omarchy/plugins/eyad.beam"
+	qmlFrontend = "../../../.config/omarchy/plugins/eyad.rimokon"
 	macFrontend = "../../../macos/Sources/Beam"
 )
 

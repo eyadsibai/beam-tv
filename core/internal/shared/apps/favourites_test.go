@@ -149,7 +149,7 @@ func TestScreenName(t *testing.T) {
 // for while one runs runs after it.
 func TestTheRemotes(t *testing.T) {
 	root := filepath.Join("..", "..", "..", "..")
-	plugin := filepath.Join(root, ".config", "omarchy", "plugins", "eyad.beam")
+	plugin := filepath.Join(root, ".config", "omarchy", "plugins", "eyad.rimokon")
 	read := func(path string) string {
 		b, err := os.ReadFile(path)
 		if os.IsNotExist(err) {

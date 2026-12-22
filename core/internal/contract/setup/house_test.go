@@ -337,7 +337,7 @@ func TestSetup_AFirewallThatCantBeChanged(t *testing.T) {
 	}
 }
 
-const pluginRepo = "https://github.com/eyadsibai/omarchy-beam-plugin"
+const pluginRepo = "https://github.com/eyadsibai/omarchy-rimokon-plugin"
 
 func TestSetup_TheBarWidgetIsOffered(t *testing.T) {
 	h := newHome(t)

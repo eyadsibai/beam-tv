@@ -24,6 +24,7 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/discover"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/omarchy"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/pair"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/term"
 )
@@ -932,53 +933,18 @@ func (b *beam) offerFirewall(ctx context.Context, names []string) error {
 	return ctx.Err()
 }
 
-const pluginRepo = "https://github.com/eyadsibai/omarchy-beam-plugin"
-
-type widgetState uint8
-
-const (
-	widgetUnknown widgetState = iota
-	widgetMissing
-	widgetDisabled
-	widgetEnabled
-)
-
-// omarchyWidget asks only for the plugin list. An unavailable or malformed list
-// cannot establish whether the widget needs installation or enabling.
-func omarchyWidget(ctx context.Context) widgetState {
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	list := exec.CommandContext(ctx, "omarchy", "plugin", "list", "--json")
-	list.WaitDelay = time.Second
-	out, err := list.Output()
-	var plugins []struct {
-		ID      any `json:"id"`
-		Enabled any `json:"enabled"`
-		State   any `json:"state"`
-	}
-	if err != nil || json.Unmarshal(out, &plugins) != nil || plugins == nil {
-		return widgetUnknown
-	}
-	state := widgetMissing
-	for _, p := range plugins {
-		if p.ID != "eyad.beam" {
-			continue
-		}
-		if p.Enabled == true || p.State == "enabled" {
-			return widgetEnabled
-		}
-		state = widgetDisabled
-	}
-	return state
-}
-
 // widgetStatus is the installer's silent widget predicate, independent of TV settings.
-func (b *beam) widgetStatus(ctx context.Context) int {
+func (b *beam) widgetStatus(ctx context.Context, showID bool) int {
 	b.logAs = "-"
-	switch omarchyWidget(ctx) {
-	case widgetEnabled:
+	id, state := omarchy.Read(ctx).Preferred()
+	if showID {
+		fmt.Fprintln(b.stdout, id)
 		return 0
-	case widgetMissing, widgetDisabled:
+	}
+	switch state {
+	case omarchy.Enabled:
+		return 0
+	case omarchy.Missing, omarchy.Disabled:
 		return 1
 	default:
 		return 2
@@ -993,13 +959,14 @@ func (b *beam) offerWidget(ctx context.Context) error {
 	if !onTerminal(os.Stdin) || !onTerminal(os.Stdout) {
 		return nil
 	}
-	args := []string{"plugin", "add", pluginRepo, "--enable"}
+	args := []string{"plugin", "add", omarchy.Repo, "--enable"}
 	question := "add Beam's widget to the Omarchy bar?"
-	switch omarchyWidget(ctx) {
-	case widgetUnknown, widgetEnabled:
+	id, state := omarchy.Read(ctx).Preferred()
+	switch state {
+	case omarchy.Unknown, omarchy.Enabled:
 		return ctx.Err()
-	case widgetDisabled:
-		args, question = []string{"plugin", "enable", "eyad.beam"}, "put Beam's widget on the Omarchy bar?"
+	case omarchy.Disabled:
+		args, question = []string{"plugin", "enable", id}, "put Beam's widget on the Omarchy bar?"
 	}
 	cmd := "omarchy " + strings.Join(args, " ")
 	fmt.Fprintln(b.stdout)

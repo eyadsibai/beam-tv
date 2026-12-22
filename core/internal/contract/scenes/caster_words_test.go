@@ -173,3 +173,17 @@ func TestCasterExecutableTextWrappers(t *testing.T) {
 		})
 	}
 }
+
+func TestCasterGUIUsesEnabledPluginDuringRename(t *testing.T) {
+	for _, tc := range []struct{ list, want string }{
+		{`[{"id":"eyad.rimokon","enabled":true}]`, "eyad.rimokon"},
+		{`[{"id":"eyad.rimokon","enabled":false},{"id":"eyad.beam","enabled":true}]`, "eyad.beam"},
+	} {
+		t.Run(tc.want, func(t *testing.T) {
+			h := contract.New(t)
+			h.Stub("omarchy", `test "$*" = 'plugin list --json' || exit 99; echo '`+tc.list+`'`)
+			h.Stub("omarchy-shell", `printf '%s\n' "$*"`)
+			h.Beam("gui").Want(0, tc.want+" caster\n", "")
+		})
+	}
+}

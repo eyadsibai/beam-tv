@@ -1,10 +1,10 @@
 name: Plugin mirror
 
 # Copies the bar plugin into its own repo, so Omarchy users can install it with
-#   omarchy plugin add https://github.com/eyadsibai/omarchy-beam-plugin
+#   omarchy plugin add https://github.com/eyadsibai/omarchy-rimokon-plugin
 # (`omarchy plugin add` needs manifest.json at the top of the repo).
 #
-# One-time setup: create the empty repo eyadsibai/omarchy-beam-plugin, add a
+# One-time setup: create the empty repo eyadsibai/omarchy-rimokon-plugin, add a
 # deploy key with write access to it, and save the private key here as the secret
 # PLUGIN_MIRROR_DEPLOY_KEY. Without the secret this workflow does nothing.
 
@@ -12,7 +12,7 @@ on:
   push:
     branches: [main]
     paths:
-      - ".config/omarchy/plugins/eyad.beam/**"
+      - ".config/omarchy/plugins/eyad.rimokon/**"
       - "LICENSE"
       - "assets/omarchy-panel.png"
       - ".github/workflows/plugin-mirror.yml"
@@ -28,7 +28,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       DEPLOY_KEY: ${{ secrets.PLUGIN_MIRROR_DEPLOY_KEY }}
-      MIRROR: git@github.com:eyadsibai/omarchy-beam-plugin.git
+      MIRROR: git@github.com:eyadsibai/omarchy-rimokon-plugin.git
     steps:
       - uses: actions/checkout@v4
         if: env.DEPLOY_KEY != ''
@@ -44,13 +44,13 @@ jobs:
 
           git clone "$MIRROR" mirror || { mkdir mirror && git -C mirror init -b main && git -C mirror remote add origin "$MIRROR"; }
           find mirror -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
-          cp -r .config/omarchy/plugins/eyad.beam/. mirror/
+          cp -r .config/omarchy/plugins/eyad.rimokon/. mirror/
           cp LICENSE mirror/
           cp assets/omarchy-panel.png mirror/preview.png
           cat > mirror/README.md <<'MD'
-          # Beam TV: Omarchy bar remote for your TV
+          # Rimokon: Omarchy bar remote for your TV
 
-          ![The Beam panel](preview.png)
+          ![The Rimokon panel](preview.png)
 
           The Omarchy bar widget from [beam-tv](https://github.com/eyadsibai/beam-tv):
           TV power and volume, a full remote with a touchpad and typing, casting videos, the TV as a
@@ -58,17 +58,17 @@ jobs:
 
           ## Dependencies
 
-          The widget drives the `beam` command. Install the two in either order:
+          The widget drives Rimokon (the `beam` command remains compatible during the rename). Install the two in either order:
 
-          - **Beam first:** install it, then run `beam setup`. It sets up your TV and, on Omarchy,
+          - **Rimokon first:** install it, then run `beam setup`. It sets up your TV and, on Omarchy,
             offers to put this widget on the bar (it asks first).
           - **The widget first:** add it (below). Until `beam` is there, its panel shows
-            **Install Beam**, which opens a terminal running `yay -S --needed beam-tv-bin` (or paru;
+            **Install Rimokon**, which opens a terminal running `yay -S --needed rimokon-bin` (or paru;
             Nix or Homebrew off Arch);
             then **Set up your TV** runs `beam setup`.
 
           ```sh
-          yay -S beam-tv-bin        # Arch / Omarchy (AUR); Homebrew and Nix work too
+          yay -S rimokon-bin        # Arch / Omarchy (AUR); Homebrew and Nix work too
           beam setup
           ```
 
@@ -79,8 +79,11 @@ jobs:
           ## Install
 
           ```sh
-          omarchy plugin add https://github.com/eyadsibai/omarchy-beam-plugin --enable
+          omarchy plugin add https://github.com/eyadsibai/omarchy-rimokon-plugin --enable
           ```
+
+          Upgrading from the old plugin? Enable `eyad.rimokon` successfully before disabling
+          `eyad.beam`. Your devices and touchpad settings remain the same.
 
           See the [v0.12 design preview](https://github.com/eyadsibai/beam-tv/blob/main/docs/design/remote-controls.md)
           for the planned panel, Remote and Cast. The usage below describes the current plugin.
@@ -96,7 +99,7 @@ jobs:
           ## Remove
 
           ```sh
-          omarchy plugin remove eyad.beam
+          omarchy plugin remove eyad.rimokon
           ```
 
           That disables the widget and deletes its folder. The widget keeps one small file of its own,
@@ -106,13 +109,10 @@ jobs:
           rm -f "${XDG_STATE_HOME:-$HOME/.local/state}/eyad-beam-remote.json"
           ```
 
-          Beam itself stays until you uninstall the package (`yay -R beam-tv-bin`, or see beam-tv's
-          README for the other installs). Uninstalling keeps your settings in `~/.config/beam`; to
-          remove those too:
-
-          ```sh
-          rm -rf ~/.config/beam
-          ```
+          Rimokon itself stays until you uninstall the package (`yay -R rimokon-bin`, or see beam-tv's
+          README for the other installs). Uninstalling keeps your settings in `~/.config/rimokon`
+          (or the existing `~/.config/beam`). Delete that settings folder only if you want to
+          remove your saved devices and pairing keys as well.
 
           The widget changes your settings only when you ask it to: picking a TV in the panel makes it
           your default TV (the same as `beam use`), and `beam setup` runs only when you click Set up.
@@ -131,5 +131,5 @@ jobs:
           git add -A
           if git diff --cached --quiet; then echo "mirror is up to date"; exit 0; fi
           git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
-            commit -q -m "Sync eyad.beam from eyadsibai/beam-tv@${GITHUB_SHA::7}"
+            commit -q -m "Sync eyad.rimokon from eyadsibai/beam-tv@${GITHUB_SHA::7}"
           git push origin HEAD:main

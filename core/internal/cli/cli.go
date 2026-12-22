@@ -465,8 +465,13 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	if len(words) == 1 && words[0] == "cast" && config.LegacyPending() != nil {
 		return b.casterWords(ctx, words)
 	}
-	if len(words) == 1 && words[0] == "--widget-status" {
-		return b.widgetStatus(ctx)
+	if len(words) > 0 && words[0] == "--widget-status" {
+		if len(words) == 1 {
+			return b.widgetStatus(ctx, false)
+		}
+		if len(words) == 2 && words[1] == "id" {
+			return b.widgetStatus(ctx, true)
+		}
 	}
 	if adaptersForm(words) { // does not need settings
 		return b.adapters(ctx, words[1:])

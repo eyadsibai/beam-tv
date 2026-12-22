@@ -19,8 +19,9 @@ enum Shell {
     }
 
     /// The full path of a command on our PATH, or nil.
-    static func which(_ name: String) -> String? {
-        for dir in path.split(separator: ":") {
+    static func which(_ name: String, searchPath: String = Shell.path) -> String? {
+        if name == "beam", let preferred = which("rimokon", searchPath: searchPath) { return preferred }
+        for dir in searchPath.split(separator: ":") {
             let candidate = "\(dir)/\(name)"
             if FileManager.default.isExecutableFile(atPath: candidate) { return candidate }
         }
@@ -266,7 +267,8 @@ private final class Child: @unchecked Sendable {
         posix_spawnattr_setsigmask(&attr, &none)
         posix_spawnattr_setsigdefault(&attr, &defaults)
 
-        let argv: [UnsafeMutablePointer<CChar>?] = (["/usr/bin/env", tool] + args).map { strdup($0) } + [nil]
+        let executable = tool == "beam" ? (Shell.which(tool) ?? tool) : tool
+        let argv: [UnsafeMutablePointer<CChar>?] = (["/usr/bin/env", executable] + args).map { strdup($0) } + [nil]
         let envp: [UnsafeMutablePointer<CChar>?] = Shell.environment.map { strdup("\($0.key)=\($0.value)") } + [nil]
         defer { for p in argv + envp { free(p) } }
 
@@ -525,11 +527,20 @@ extension Dictionary where Key == String, Value == Any {
 enum BeamLog {
     static let maxSize = 1024 * 1024
 
+    static func stateDirectory(base: String) -> String {
+        let new = (base as NSString).appendingPathComponent("rimokon")
+        let old = (base as NSString).appendingPathComponent("beam")
+        var isDirectory: ObjCBool = false
+        if FileManager.default.fileExists(atPath: new, isDirectory: &isDirectory) && isDirectory.boolValue { return new }
+        if FileManager.default.fileExists(atPath: old, isDirectory: &isDirectory) && isDirectory.boolValue { return old }
+        return new
+    }
+
     static var path: String {
         let env = ProcessInfo.processInfo.environment
         let base = env["XDG_STATE_HOME"].flatMap { $0.isEmpty ? nil : $0 }
             ?? (NSHomeDirectory() as NSString).appendingPathComponent(".local/state")
-        return (base as NSString).appendingPathComponent("beam/beam.log")
+        return (stateDirectory(base: base) as NSString).appendingPathComponent("beam.log")
     }
 
     /// The words of a command for the log: the tool, then those that are plainly command words

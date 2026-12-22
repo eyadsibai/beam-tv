@@ -238,6 +238,9 @@ func (s *session) run(ctx context.Context) (int, error) {
 	if err := ctx.Err(); err != nil {
 		return 1, err
 	}
+	if err := s.migratePlugin(ctx); err != nil {
+		return 1, err
+	}
 	s.menu(ctx, "install")
 	if err := ctx.Err(); err != nil {
 		return 1, err
@@ -261,7 +264,7 @@ func (s *session) run(ctx context.Context) (int, error) {
 	}
 	fmt.Fprintf(s.Out, "Installed Beam into %s\n", s.displayHome)
 	if showHint {
-		fmt.Fprintln(s.Out, "Put the remote on the bar: omarchy plugin enable eyad.beam")
+		fmt.Fprintln(s.Out, "Put the remote on the bar: omarchy plugin enable eyad.rimokon")
 	}
 	if !s.dev {
 		fmt.Fprintln(s.Out, "After a git pull, run ./install.sh again to update the bar plugin.")

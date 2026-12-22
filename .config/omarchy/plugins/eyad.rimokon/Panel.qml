@@ -12,8 +12,8 @@ import qs.Ui
 // speaker's volume, middle-click mutes it, right-click refreshes.
 Panel {
   id: root
-  moduleName: "eyad.beam"
-  ipcTarget: "eyad.beam"
+  moduleName: "eyad.rimokon"
+  ipcTarget: "eyad.rimokon"
   manageIpc: false
 
   readonly property color foreground: bar ? bar.foreground : Commons.Color.foreground
@@ -50,14 +50,14 @@ Panel {
   }
 
   // The widget added before Beam itself: Install Beam runs this in a terminal. Omarchy is
-  // Arch, so the AUR package (beam-tv-bin) with yay or paru; elsewhere Nix or Homebrew when
+  // Arch, so the AUR package (rimokon-bin) with yay or paru; elsewhere Nix or Homebrew when
   // there, else the install guide. Fixed text: nothing from outside goes into it.
   readonly property string installCommand: "if command -v pacman >/dev/null; then"
-    + " if command -v yay >/dev/null; then yay -S --needed beam-tv-bin;"
-    + " elif command -v paru >/dev/null; then paru -S --needed beam-tv-bin;"
-    + " else echo 'Install beam-tv-bin from the AUR: https://aur.archlinux.org/packages/beam-tv-bin'; false; fi;"
+    + " if command -v yay >/dev/null; then yay -S --needed rimokon-bin;"
+    + " elif command -v paru >/dev/null; then paru -S --needed rimokon-bin;"
+    + " else echo 'Install rimokon-bin from the AUR: https://aur.archlinux.org/packages/rimokon-bin'; false; fi;"
     + " elif command -v nix >/dev/null; then nix profile install github:eyadsibai/beam-tv;"
-    + " elif command -v brew >/dev/null; then brew install eyadsibai/tap/beam-tv;"
+    + " elif command -v brew >/dev/null; then brew install eyadsibai/tap/rimokon;"
     + " else echo 'See https://github.com/eyadsibai/beam-tv#install'; false; fi"
   function runInstall() {
     root.close()

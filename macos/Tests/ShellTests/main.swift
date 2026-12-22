@@ -40,12 +40,30 @@ func eventually(_ seconds: Double, _ cond: () -> Bool) async -> Bool {
 
 // Even the first failing Shell.run must write only to a scratch log.
 let logHome = NSTemporaryDirectory() + "beamlog-\(UUID().uuidString)"
-let logPath = logHome + "/beam/beam.log"
+let logPath = logHome + "/rimokon/beam.log"
 try FileManager.default.createDirectory(atPath: logHome, withIntermediateDirectories: true,
                                       attributes: [.posixPermissions: 0o700])
 guard setenv("XDG_STATE_HOME", logHome, 1) == 0, unsetenv("BEAM_LOG_MAX") == 0 else {
     print("FAIL could not set up the scratch log environment")
     exit(1)
+}
+
+// Both state-folder names may exist during the rename; new installs create
+// only the new directory and old-only installs continue using their log.
+let folders = logHome + "/folders"
+try FileManager.default.createDirectory(atPath: folders, withIntermediateDirectories: true)
+check(BeamLog.stateDirectory(base: folders) == folders + "/rimokon", "new state uses rimokon")
+try FileManager.default.createDirectory(atPath: folders + "/beam", withIntermediateDirectories: false)
+check(BeamLog.stateDirectory(base: folders) == folders + "/beam", "old-only state uses beam")
+try FileManager.default.createDirectory(atPath: folders + "/rimokon", withIntermediateDirectories: false)
+check(BeamLog.stateDirectory(base: folders) == folders + "/rimokon", "both state directories prefer rimokon")
+let tools = logHome + "/tools"
+try FileManager.default.createDirectory(atPath: tools, withIntermediateDirectories: false)
+for tool in ["beam", "rimokon"] {
+    let executable = tools + "/" + tool
+    try Data("#!/bin/sh\nexit 0\n".utf8).write(to: URL(fileURLWithPath: executable))
+    try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: executable)
+    check(Shell.which("beam", searchPath: tools) == executable, "prefer available \(tool) CLI")
 }
 
 // Shell.run

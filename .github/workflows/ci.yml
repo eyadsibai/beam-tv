@@ -142,7 +142,7 @@ jobs:
           test -L "$home/.local/share/bash-completion/completions/cast"
           test -L "$home/.config/fish/completions/beam.fish"
           # The plugin is a copy (omarchy plugin validate refuses symlinks), with the menu block
-          plugin="$home/.config/omarchy/plugins/eyad.beam"
+          plugin="$home/.config/omarchy/plugins/eyad.rimokon"
           test -f "$plugin/manifest.json"
           test -f "$plugin/i18n/en.json"
           test -z "$(find "$plugin" -type l)"
@@ -910,11 +910,11 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Build Beam.app
+      - name: Build Rimokon.app
         run: macos/build-app.sh
 
       - name: Zip it
-        run: cd macos/build && ditto -c -k --keepParent Beam.app Beam-macOS.zip
+        run: cd macos/build && ditto -c -k --keepParent Rimokon.app Beam-macOS.zip
 
       - uses: actions/upload-artifact@v4
         with:

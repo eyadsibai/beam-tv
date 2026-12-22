@@ -137,7 +137,7 @@ Item {
     id: mprisProcess
     command: ["beam", "mpris"]
     running: root.mediaKeys && !root.missingCli && !root.migrationPending && !root.mprisWaiting && root.mprisFailures < 6
-    stderr: SplitParser { onRead: function(line) { console.log("eyad.beam: " + line) } }
+    stderr: SplitParser { onRead: function(line) { console.log("eyad.rimokon: " + line) } }
     onExited: function(code) {
       if (code !== 0) root.logFailure(command, code, "")
       if (code === 78) {

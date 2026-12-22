@@ -6,8 +6,8 @@ import (
 )
 
 func TestLegacyMigrationStopsPersistentWorkers(t *testing.T) {
-	remote := remoteSource(t, ".config/omarchy/plugins/eyad.beam/RemoteWindow.qml")
-	cast := remoteSource(t, ".config/omarchy/plugins/eyad.beam/CastWindow.qml")
+	remote := remoteSource(t, ".config/omarchy/plugins/eyad.rimokon/RemoteWindow.qml")
+	cast := remoteSource(t, ".config/omarchy/plugins/eyad.rimokon/CastWindow.qml")
 	unit := remoteSource(t, "examples/systemd/beam-mpris.service")
 	for _, tc := range []struct{ name, text, stop, retry string }{
 		{"remote", remote, "if (code === 78)", "if (win.visible) reconnect.restart()"},

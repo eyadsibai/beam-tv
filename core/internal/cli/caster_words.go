@@ -12,6 +12,7 @@ import (
 
 	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
 	proc "github.com/eyadsibai/beam-tv/core/internal/shared/command"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/omarchy"
 )
 
 // casterWords runs the desktop caster or the separate cast command with the selected TV's
@@ -20,7 +21,7 @@ func (b *beam) casterWords(ctx context.Context, words []string) int {
 	args := words[1:]
 	switch words[0] {
 	case "gui":
-		return b.foregroundCommand(ctx, "omarchy-shell", "eyad.beam", "caster")
+		return b.foregroundCommand(ctx, "omarchy-shell", omarchy.PreferredID(ctx), "caster")
 	case "seek":
 		if len(args) != 1 {
 			return b.die("usage: beam seek <secs|M:SS|H:MM:SS>")

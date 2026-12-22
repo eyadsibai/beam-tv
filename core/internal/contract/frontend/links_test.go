@@ -18,7 +18,7 @@ const (
 	linkEnd   = "// ---- pasted links: end ----"
 )
 
-var linkServicePath = []string{".config", "omarchy", "plugins", "eyad.beam", "Service.qml"}
+var linkServicePath = []string{".config", "omarchy", "plugins", "eyad.rimokon", "Service.qml"}
 var linkWebPath = []string{"core", "internal", "web", "web.html"}
 
 // Read the actual files in the checkout. A symlink to an old installation or
