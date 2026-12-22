@@ -71,3 +71,15 @@ printf '%s\n' 'fixture detail' >&2`)
 		t.Fatal("BEAM_DEBUG did not write the downloader's debug detail")
 	}
 }
+
+// The guide's newer private-notification example pipes one line to an
+// explicitly named, already paired TV. Exercise the shell pipeline as written.
+func TestDocumentedNotifyCommands(t *testing.T) {
+	h := newTV(t)
+	h.Beam("notify", "Dinner is ready").Want(0, "", "")
+	h.Script(`set -o pipefail; printf '%s\n' "Your attention is needed" | beam -t living notify --stdin`).Wait().Want(0, "", "")
+	h.Beam("notify", "--", "-example").Want(0, "", "")
+	if got := h.state().Toasts; !slices.Equal(got, []string{"Dinner is ready", "Your attention is needed", "-example"}) {
+		t.Fatal("the documented notifications did not reach the selected TV")
+	}
+}

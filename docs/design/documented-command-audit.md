@@ -89,7 +89,7 @@ audit uses a loopback simulator, never that address.
 | 42 | `beam screen setup` | R:145, U:380, W:581 | beam screen setup | ../docs-example-audit/logs/screensetup.log:TestAsks_TheTest; TestChecks_EverythingInPlace; TestAsks_ItPairs; TestAsks_TheRenewalTimerIsTurnedOn (4e0f5560, owner run) | Exit 0; Exact interactive screen setup with LG+Sunshine fakes: checks, optional test on/off, pairing PIN, timer fake. Real app installation/pairing/login/timer host changes deferred. |
 | 43 | `beam tv playing` | R:160, U:182, U:379 | beam tv playing [--json] | androidtv/TestPlaying, TestStatus_JSONWithADBPlaying | 0; ADB stand-in media-session title, state and position. No real streaming app. |
 | 44 | `beam cast` | R:162, U:279, U:311, U:374, W:692 | beam cast (without source) | castlauncher/TestBeamCastDispatch | 1 with usage, as expected for command-name reference; --help exits 0. |
-| 45 | `beam notify` | R:164 | beam notify dinner is ready; beam notify | lg/TestLGPublicKeysAndNotify | 0 for a message, simulator toast; 1 for missing message. Prose command family only. |
+| 45 | `beam notify` | R:164 | beam notify dinner is ready; beam notify | lg/TestLGPublicKeysAndNotify | 0 for a message to a paired, on LG simulator; 1 for missing message. The main refresh below includes the private stdin form. |
 | 46 | `beam tv adb setup` | R:168, U:126, U:176, U:192, C:106 | beam tv adb setup | docs-example-108/androidtv.log:TestDocsAuditADBSetupInteractive (125ca182) | Exit 0; Exact beam tv adb setup in fixture PTY; Network debugging enters default port; Wireless debugging enters separate synthetic pairing/connection ports and pair code, fake adb pair/connect and adb config fields asserted. Real Android TV settings and adb authorization prompts deferred; no native adb contacts. |
 | 47 | `beam vol` | R:170, U:62, U:68, U:68, U:377 | beam tv vol 20; beam vol 25; beam vol; beam vol up/down | lg/TestDocumentedRemoteKeyAndTypingCommands, TestSound_Volume, TestSound_Steps; speakers/TestDocsExampleSpeakerOnlyAndVolumeAlias | 0; queried and adjusted simulator volume, exact 20/25 and steps; speaker output separately tested. |
 | 48 | `beam mute` | R:170, U:62, U:377, U:377 | beam mute; beam unmute | lg/TestSound_MuteAndUnmute; speakers/TestSonosCommand_Mute, TestDocsExampleSpeakerOnlyAndVolumeAlias | 0; actual simulator mute/unmute checked. |
@@ -209,7 +209,7 @@ audit uses a loopback simulator, never that address.
 | 162 | `beam input [<n\|name>]` | U:429 | beam input; beam input 2 | lg/TestLGPublicInputs; samsung/TestInputs_HDMIN; androidtv/TestKeys_Input | 0; LG lists inputs and switches to HDMI 2, Samsung/Android input commands checked against simulators. |
 | 163 | `beam key <key>...` | U:430 | beam tv key DOWN ENTER; beam key &lt;key...&gt;; beam type --enter dune | lg/TestDocumentedRemoteKeyAndTypingCommands, TestLGPublicKeysAndNotify | 0; simulator receives DOWN/ENTER; exact text and Enter observed. Bare key is usage error. |
 | 164 | `beam key --hold <duration> <key>` | U:431 | beam tv key --hold 1s RIGHT | samsung/TestDocumentedHoldKey, TestHoldKey_SendsPressAndRelease | 0; native Samsung simulator records press and release. |
-| 165 | `beam notify <message>` | U:433 | beam notify dinner is ready; beam notify | lg/TestLGPublicKeysAndNotify | 0 for a message, simulator toast; 1 for missing message. Prose command family only. |
+| 165 | `beam notify <message>` | U:433 | beam notify dinner is ready; beam notify | lg/TestLGPublicKeysAndNotify | 0 for a message to a paired, on LG simulator; 1 for missing message. The main refresh below includes the private stdin form. |
 | 166 | `beam sonos <command>` | U:434 | beam sonos volume / relative_volume / mute / state / play / pause / stop / track | Same native Sonos tests as row 70; owner logs/speakers.log, extra2.log | PASS 0; coordinator-aware transport and track; documented optional delegation fake (final-coverage.log). |
 | 167 | `beam vol [N\|up\|down]` | U:438 | beam tv vol 20; beam vol 25; beam vol; beam vol up/down | lg/TestDocumentedRemoteKeyAndTypingCommands, TestSound_Volume, TestSound_Steps; speakers/TestDocsExampleSpeakerOnlyAndVolumeAlias | 0; queried and adjusted simulator volume, exact 20/25 and steps; speaker output separately tested. |
 | 168 | `beam mute \| unmute` | U:440 | beam mute; beam unmute | lg/TestSound_MuteAndUnmute; speakers/TestSonosCommand_Mute, TestDocsExampleSpeakerOnlyAndVolumeAlias | 0; actual simulator mute/unmute checked. |
@@ -305,6 +305,28 @@ The command-reference shortcuts `off`, `pause`, `seek`,
 The cast queue uses temporary files and the native simulators; the
 receiver/media-tool fixtures supply local media bytes in place of a
 person's video or external service.
+
+## Refresh for main `0fc4ffff`
+
+Main added private LG notification input in #707 after the original 237-form
+inventory. The new usage-guide and skill examples have their own executable
+fixture, `lg/TestDocumentedNotifyCommands`:
+
+| Added example | Result |
+|---|---|
+| `beam notify "Dinner is ready"` | Exit 0 and the paired, on LG simulator receives the exact toast. |
+| `printf '%s\n' "Your attention is needed" \| beam -t living notify --stdin` | Exit 0 and the same named simulator receives the exact line from the shell pipeline. |
+| `beam notify -- "-example"` (option-leading argument variant) | Exit 0 and the simulator receives the message with its initial dash. |
+
+The merged `lg/TestNotify*` contracts also check exact-name selection,
+validation and refusal, privacy, pairing, reported off screens, and the
+no-wake path. The earlier references to notification commands remain valid
+with these updated prerequisites. The main branch's newer documentation
+and completion entries are preserved. Removing the exact name from the
+documented stdin example made the test fail with exit 2; restoring it
+passed. After the refresh all 25 added tests across 11 contract packages,
+the scoped notification/help/completion contracts and CLI tests, and
+Linux/Darwin vet passed sealed.
 
 ## Reproduction and remaining hardware proof
 
