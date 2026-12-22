@@ -17,7 +17,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/subtle"
-	_ "embed"
+	"embed"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -40,6 +40,12 @@ import (
 
 //go:embed web.html
 var page []byte
+
+// The remote's fonts (their licence is fonts/OFL.txt), served from here so that the page
+// asks no other server for them.
+//
+//go:embed fonts/*.woff2
+var fonts embed.FS
 
 //go:embed send.html
 var sendPage []byte
@@ -391,13 +397,20 @@ func (q *request) get() {
 			start = "/?t=" + q.key()
 		}
 		body, _ := json.Marshal(object{"name": "Beam", "short_name": "Beam", "start_url": start, "display": "standalone",
-			"background_color": "#080b17", "theme_color": "#080b17",
+			"background_color": "#bcdccb", "theme_color": "#bcdccb",
 			"icons": []object{{"src": "/icon.svg", "sizes": "any", "type": "image/svg+xml"}}})
 		q.send(200, body, "application/manifest+json")
 	case "/icon.svg":
 		q.send(200, []byte(icon), "image/svg+xml")
 	case "/":
 		q.home()
+	case "/fonts/latin-500", "/fonts/latin-800", "/fonts/arabic":
+		font, err := fonts.ReadFile(q.path[1:] + ".woff2")
+		if err != nil {
+			q.text(404, "not found")
+			return
+		}
+		q.send(200, font, "font/woff2", "Cache-Control", "max-age=604800")
 	default:
 		q.text(404, "not found")
 	}
@@ -421,7 +434,7 @@ func (q *request) home() {
 		return
 	}
 	q.send(200, page, "text/html; charset=utf-8",
-		"Content-Security-Policy", csp+" https://i.ytimg.com; manifest-src 'self'")
+		"Content-Security-Policy", csp+" https://i.ytimg.com; manifest-src 'self'; font-src 'self'")
 }
 
 func (q *request) post() {
