@@ -105,11 +105,12 @@ func TestSetup(t *testing.T) {
 	}
 }
 
-// Nothing of a TV that isn't there after all stays (127.0.0.9: nobody listens).
+// Nothing of a TV that isn't there after all stays (the local TCP ports refuse).
 func TestSetupOfOneThatDoesntAnswer(t *testing.T) {
+	refuseLocalPorts(t, "127.0.0.1", 3001, 8001, 8002, 6466, 6467)
 	for _, kind := range []string{"lg", "samsung", "androidtv"} {
-		for _, conf := range []string{"", "[tv.box]\nkind = 'dlna'\nhost = '192.0.2.40'\n", "[tv.old]\nkind = '" + kind + "'\nhost = '127.0.0.9'\nspeaker = 'den'\n"} {
-			setupBox(t, conf, discover.Device{IP: "127.0.0.9", Kind: kind, Name: "TV"})
+		for _, conf := range []string{"", "[tv.box]\nkind = 'dlna'\nhost = '192.0.2.40'\n", "[tv.old]\nkind = '" + kind + "'\nhost = '127.0.0.1'\nspeaker = 'den'\n"} {
+			setupBox(t, conf, discover.Device{IP: "127.0.0.1", Kind: kind, Name: "TV"})
 			code, _, errs, _ := runBeam(t, "setup")
 			if got := configNow(t); code != 1 || got != conf || !strings.Contains(errs, "run beam setup again\n") {
 				t.Errorf("%s: exit %d, %q\n%s", kind, code, got, errs)
@@ -180,21 +181,22 @@ func TestSetupOfASlowAndroidTV(t *testing.T) {
 // A TV of another kind at a saved one's address isn't that one: without a terminal to ask on it
 // gets a name of its own. The next time, that's the one it's known by.
 func TestSetupOfAnotherTVAtTheAddress(t *testing.T) {
-	const old = "default = 'den'\n[tv.den]\nmac = '02:00:00:00:00:09'\nspeaker = 'kit'\nkind = 'lg'\nhost = '127.0.0.9'\n"
-	tv := discover.Device{IP: "127.0.0.9", Kind: "samsung", Name: "TV"}
+	refuseLocalPorts(t, "127.0.0.1", 3001, 8001, 8002)
+	const old = "default = 'den'\n[tv.den]\nmac = '02:00:00:00:00:09'\nspeaker = 'kit'\nkind = 'lg'\nhost = '127.0.0.1'\n"
+	tv := discover.Device{IP: "127.0.0.1", Kind: "samsung", Name: "TV"}
 	setupBox(t, old, tv)
 	// Nobody answers there, so it isn't paired
-	if code, _, errs, _ := runBeam(t, "setup"); code != 1 || !strings.Contains(errs, "setting up TV (127.0.0.9) as samsung\n") || configNow(t) != old {
+	if code, _, errs, _ := runBeam(t, "setup"); code != 1 || !strings.Contains(errs, "setting up TV (127.0.0.1) as samsung\n") || configNow(t) != old {
 		t.Errorf("exit %d\n%s\n%s", code, errs, configNow(t))
 	}
-	s := readTestSettings(t, old+"[tv.samsung]\nkind = 'samsung'\nhost = '127.0.0.9'\n")
+	s := readTestSettings(t, old+"[tv.samsung]\nkind = 'samsung'\nhost = '127.0.0.1'\n")
 	for kind, want := range map[string]string{"samsung": "samsung", "lg": "den", "androidtv": "den"} {
-		if got := namesOf(s)(discover.Device{IP: "127.0.0.9", Kind: kind}); got != want {
+		if got := namesOf(s)(discover.Device{IP: "127.0.0.1", Kind: kind}); got != want {
 			t.Errorf("%s is %s", kind, got)
 		}
 	}
-	s = readTestSettings(t, "[tv.hall]\nkind = 'samsung'\nhost = '127.0.0.9'\n[tv.den]\nhost = '127.0.0.9'\n")
-	if got := namesOf(s)(discover.Device{IP: "127.0.0.9", Kind: "lg"}); got != "den" {
+	s = readTestSettings(t, "[tv.hall]\nkind = 'samsung'\nhost = '127.0.0.1'\n[tv.den]\nhost = '127.0.0.1'\n")
+	if got := namesOf(s)(discover.Device{IP: "127.0.0.1", Kind: "lg"}); got != "den" {
 		t.Errorf("a TV saved without its kind is an LG: got %s", got)
 	}
 }
