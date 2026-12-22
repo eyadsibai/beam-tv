@@ -16,7 +16,7 @@
 
       # The Go program (core/): one program, beam, with compatibility names. The pinned TOML dependency is
       # vendored in core/vendor for an offline build.
-      beamCore = { lib, stdenv, buildGoModule, bashInteractive, jq, dbus, iproute2, ffmpeg-headless, openssl, gitMinimal, lsof, procps, nodejs, fish, zsh, yt-dlp }:
+      beamCore = { lib, stdenv, buildGoModule, bashInteractive, jq, dbus, iproute2, util-linux, ffmpeg-headless, openssl, gitMinimal, lsof, procps, nodejs, fish, zsh, yt-dlp }:
         buildGoModule ({
           pname = "beam";
           inherit version;
@@ -47,6 +47,11 @@
           env.BEAM_CONTRACT_STRICT = "1";
           # They need a network of their own; a builder that can't give one (macOS) runs none of them
           env.BEAM_TEST_OWN_NETWORK = "0";
+          # Linux's builder gives one, so they run here too. The settings' full-disk test mounts a
+          # disk of its own with util-linux's unshare and mount, by path: util-linux stays off the
+          # tests' PATH
+          env.BEAM_TEST_UNSHARE = lib.optionalString stdenv.hostPlatform.isLinux "${util-linux}/bin/unshare";
+          env.BEAM_TEST_MOUNT = lib.optionalString stdenv.hostPlatform.isLinux "${util-linux}/bin/mount";
           __darwinAllowLocalNetworking = true;
           meta = {
             description = "Beam's Go program";
