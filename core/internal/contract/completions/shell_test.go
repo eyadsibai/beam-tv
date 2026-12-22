@@ -218,6 +218,8 @@ func checkShell(t *testing.T, h *shellHome, c complete) {
 	subset(t, "beam -t desk tv key", c("beam -t desk tv key "), words("PLAYPAUSE GUIDE"))
 	matches(t, c, cec+" find --", "--json")
 	matches(t, c, "beam adapters --", "--json")
+	matches(t, c, "beam expl", "explain")
+	matches(t, c, "beam explain --", "--json")
 	matches(t, c, samsung+" find --", "")
 	subset(t, samsung+" key", c(samsung+" key "), words("SOURCE RETURN CHUP"))
 	matches(t, c, samsung+" vol ", "up down")
@@ -228,7 +230,8 @@ func checkShell(t *testing.T, h *shellHome, c complete) {
 	noneOf(t, "beam cast", c("beam cast "), castInternal)
 	line := "beam cast " + h.Path("videos/mo")
 	subset(t, line, fileNames(c(line)), words("movie.mkv"))
-	matches(t, c, "beam cast --", castOptions+" --window")
+	matches(t, c, "beam cast --", castOptions+" --plan --window")
+	matches(t, c, "beam cast --plan --", castOptions+" --json")
 	// The standalone Linux windows get window-only options.
 	matches(t, c, "beam remote --", "--window")
 	matches(t, c, "beam remote --window --", "--toggle --check")

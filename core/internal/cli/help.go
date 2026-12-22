@@ -70,6 +70,9 @@ func (b *beam) commandHelp(words []string) (int, bool) {
 	case "config":
 		_, settings, _ := strings.Cut(allHelpText, "\nSettings:")
 		fmt.Fprint(b.stdout, "Settings:"+settings)
+	case "explain":
+		b.logAs = "-"
+		fmt.Fprint(b.stdout, explainHelp)
 	case "apps":
 		fmt.Fprint(b.stdout, appsHelp)
 	case "setup":

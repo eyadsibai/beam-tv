@@ -1,0 +1,377 @@
+package cli
+
+import (
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/eyadsibai/beam-tv/core/internal/drivers/androidtv"
+	"github.com/eyadsibai/beam-tv/core/internal/planning"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+)
+
+const explainHelp = `beam explain [--json] <command...>
+Show the TV or speaker a command would go to and why, without running it.
+Use the same TV names, -t, -s and environment overrides as a normal command.
+The plan marks what cannot be known from settings alone. Arguments and
+addresses are omitted. --json prints the versioned plan for other tools.
+`
+
+// speakerOperation is the same routing predicate used by ordinary dispatch:
+// explicit beam tv volume stays on the TV, because it is parsed after this.
+func speakerOperation(o op, hasSpeaker bool) bool {
+	return o == opSonos || hasSpeaker && (o == opVol || o == opMute || o == opUnmute)
+}
+
+func (b *beam) explain(args []string, positional string) int {
+	b.logAs = "-"
+	if len(args) == 1 && slices.Contains([]string{"--help", "-h"}, args[0]) {
+		fmt.Fprint(b.stdout, explainHelp)
+		return 0
+	}
+	asJSON := len(args) > 0 && args[0] == "--json"
+	if asJSON {
+		args = args[1:]
+	}
+	plan, code := b.makeExplainPlan(args, positional)
+	if err := plan.Write(b.stdout, asJSON); err != nil {
+		return 1
+	}
+	return code
+}
+
+func (b *beam) makeExplainPlan(args []string, positional string) (planning.Plan, int) {
+	plan := planning.New("unknown")
+	if positional != "" && safeScene(positional) {
+		plan.Refuse("TV selector also names a scene; use -t TV with beam explain")
+		return plan, 2
+	}
+	snapshot, err := config.ReadDispatchSettings()
+	if err != nil {
+		var legacy config.LegacyConfig
+		if errors.As(err, &legacy) {
+			plan.Refuse("settings need migration; run beam settings migrate")
+			return plan, config.LegacyConfigExit
+		}
+		// A parse error can quote an entire secret-bearing value.
+		plan.Refuse("settings cannot be read or validated")
+		var plain config.NotPlain
+		var utf config.NotUTF8
+		if errors.As(err, &plain) || errors.As(err, &utf) {
+			return plan, 2
+		}
+		return plan, 1
+	}
+
+	// The real option parser already handles aliases and precedence.
+	// The outer positional selector is resolved by the same name-only
+	// rule as beam <tv> <command>, before inner options can override it.
+	if positional != "" {
+		name, ok := config.TVNamed(positional, snapshot.Values)
+		if !ok {
+			plan.Refuse("TV selection is missing or ambiguous")
+			return plan, 1
+		}
+		b.wantTV = name
+	}
+	var outer []string
+	if b.wantTV != "" {
+		outer = append(outer, "-t", b.wantTV)
+	}
+	if b.wantSp != "" {
+		outer = append(outer, "-s", b.wantSp)
+	}
+	inner := beam{}
+	words, ok := inner.options(append(outer, args...))
+	if !ok || len(words) == 0 {
+		plan.Refuse("a command and all selector values are required")
+		return plan, 2
+	}
+	if inner.wantTV != b.wantTV {
+		positional = ""
+	}
+	return inner.explainWords(words, snapshot, positional)
+}
+
+// explainWords uses the ordinary parsers, config selectors and routing
+// predicate. It never calls a driver constructor, dispatch, exportSnapshot,
+// a scene runner or a child command.
+func (b *beam) explainWords(words []string, snapshot config.DispatchSettings, outerName string) (planning.Plan, int) {
+	plan := planning.New("unknown")
+	s := snapshot.Values
+	wantTV := b.wantTV
+	positional := outerName != ""
+	if positional {
+		wantTV = outerName
+	}
+	if len(words) > 1 && !isCommand(words[0]) && !safeScene(words[0]) {
+		if name, ok := config.TVNamed(words[0], s); ok {
+			wantTV = words[0]
+			positional = true
+			b.wantTV, words = name, words[1:]
+		}
+	}
+	if isCommand(words[0]) {
+		plan.Command, plan.Verb = words[0], words[0]
+	}
+	if isOwn(words) ||
+		slices.Contains([]string{"help", "-h", "--help", "version", "--version", "mpris", "scenes", "adapters", "mcp", "explain"}, words[0]) {
+		plan.Incomplete("this command depends on local settings or runtime state")
+		return plan, 0
+	}
+	tv, err := config.ResolveTV(b.wantTV, s)
+	if err != nil {
+		plan.Refuse(selectionError("TV", err))
+		return plan, 2
+	}
+	sp, spWhy, err := planning.SpeakerChoice(b.wantSp, tv, s)
+	if err != nil {
+		plan.Refuse(selectionError("speaker", err))
+		return plan, 2
+	}
+	kind := ""
+	if tv != nil {
+		kind = tv.Value("kind")
+	}
+	if !tvKinds[kind] {
+		plan.Refuse("the selected TV has an unknown kind")
+		return plan, 1
+	}
+	if ownCommand(words) != "" {
+		plan.Incomplete("this command depends on local settings or runtime state")
+		return plan, 0
+	}
+	selection := planning.TVSelection(wantTV, tv, s)
+	if positional && tv != nil && wantTV != tv.Value("name") {
+		selection = "prefix"
+	}
+	o, rest := parse(words)
+	tool := tvForm(words) && !tvOnOff(words)
+	audioCommand := o == opVol || o == opMute || o == opUnmute
+	standalone := false
+	wantSp := planning.SpeakerWant(b.wantSp, s)
+	if !tool && (o == opStatusJSON || audioCommand) {
+		if speaker := planning.StandaloneSpeaker(snapshot, b.wantTV, wantSp, tv, sp); speaker != nil {
+			sp, spWhy, standalone = speaker, "first_speaker", true
+		}
+	}
+	_, hasSpeaker := speakerOf(sp)
+	if audioCommand && sp != nil && !hasSpeaker && (standalone || strings.HasPrefix(wantSp, "=")) {
+		plan.Refuse("the selected speaker has no address")
+		return plan, 1
+	}
+	if standalone && o == opStatusJSON && !hasSpeaker {
+		kind := or(sp.Value("kind"), "sonos")
+		if _, ok := speakerVoices[kind]; !ok {
+			kind = "unknown"
+		}
+		plan.Targets = append(plan.Targets, planning.SpeakerTarget(sp, s, spWhy, kind))
+		plan.Incomplete("the selected speaker has no address")
+		return plan, 0
+	}
+	if speakerOperation(o, hasSpeaker) || standalone && o == opStatusJSON {
+		if o == opSonos && len(rest) > 0 && sonosOwn[rest[0]] {
+			plan.Verb = rest[0]
+		}
+		return explainSpeaker(plan, o, rest, sp, spWhy, s)
+	}
+	defaultLG := kind == ""
+	if defaultLG {
+		kind = "lg"
+	}
+	if o == opDevmode && b.wantTV == "" && len(rest) > 0 && rest[0] == "renew" {
+		names, tvs := config.TVs(s)
+		for _, name := range names {
+			if candidate := tvs[name]; candidate.Value("kind") == "lg" {
+				plan.Targets = append(plan.Targets, planning.TVTarget(snapshot, candidate, "renewal_candidate", "lg"))
+			}
+		}
+		if len(plan.Targets) > 0 {
+			plan.Incomplete("the saved LG sessions determine which renewal candidates are used")
+			return plan, 0
+		}
+	}
+	if words[0] == "cast" || words[0] == "seek" || words[0] == "gui" || tool && len(words) > 1 && words[1] == "cast" {
+		plan.Incomplete("casting targets depend on the caster's options and media capabilities")
+		return plan, 0
+	}
+	if o == opYoutubeSearch && (!slices.Contains(rest, "--on-tv") || kind != "lg") {
+		plan.Incomplete("search depends on the local search provider")
+		return plan, 0
+	}
+	if screenForm(words) {
+		plan.Targets = append(plan.Targets, planning.TVTarget(snapshot, tv, selection, kind))
+		plan.Incomplete("wireless screen setup and availability depend on local and TV state")
+		return plan, 0
+	}
+	verb := words[0]
+	if tvForm(words) {
+		verb = ""
+		if len(words) > 1 {
+			verb = words[1]
+		}
+	}
+	if tool {
+		o, rest = parseTool(kind, words[1:])
+	}
+	// The actual verb is useful to the reader. A tool's unknown or
+	// free-form argument is never copied into the plan.
+	if tvForm(words) && knownTVVerb(verb) {
+		plan.Verb = verb
+	}
+	if o == opNone && !tool {
+		if safeScene(words[0]) {
+			plan.Command = "scene"
+			plan.Incomplete("a scene needs its own step-by-step plan")
+			return plan, 0
+		}
+		plan.Refuse("unknown command or scene")
+		return plan, 1
+	}
+	// Execution opens the default LG driver without configured Name/Host
+	// when the settings did not name a kind.
+	if defaultLG {
+		tv = nil
+		selection = "discovery"
+	}
+	target := planning.TVTarget(snapshot, tv, selection, kind)
+	if o == opDevmode && kind != "lg" {
+		target.Capability = "unsupported"
+		plan.Targets = append(plan.Targets, target)
+		plan.Refuse("Developer Mode is for LG webOS TVs")
+		return plan, 1
+	}
+	voice := voiceOf(kind)
+	if tool || reachesTool(o) {
+		if cant, _, refused := voice.refuses(verb); refused {
+			target.Capability = "unsupported"
+			plan.Targets = append(plan.Targets, target)
+			plan.Refuse("the selected TV kind does not support this command")
+			if cant != "" {
+				return plan, 2
+			}
+			return plan, 1
+		}
+	}
+	if voice.wrapper != "" && toWrapper(o) && !voice.wraps[verb] {
+		target.Capability = "unsupported"
+		plan.Targets = append(plan.Targets, target)
+		plan.Refuse("the selected TV kind does not support this command")
+		return plan, 1
+	}
+	if o == opTVUnknown || o == opNone && tool || o == opAppsAll && voice.noAppList {
+		target.Capability = "unsupported"
+		plan.Targets = append(plan.Targets, target)
+		plan.Refuse("the selected TV kind does not support this command")
+		if o == opAppsAll {
+			return plan, 2
+		}
+		return plan, 1
+	}
+	switch o {
+	case opVol, opMute, opUnmute, opOn, opOff, opStatus, opStatusJSON, opTVStatus, opToolStatus:
+		target.Capability = "supported"
+		if kind == "androidtv" {
+			if androidtv.HasIdentityFiles() {
+				plan.Incomplete("the Android TV's pairing must be verified at execution")
+			} else {
+				plan.Incomplete("the Android TV remote needs pairing")
+			}
+		}
+	default:
+		plan.Incomplete("command capability depends on the selected TV and its runtime state")
+	}
+	if target.AddressSource == "unconfigured" {
+		plan.Incomplete("the TV address has to be found at execution")
+	} else if target.AddressSource == "configured" && target.Name == "" {
+		plan.Incomplete("the configured TV name cannot be determined")
+	}
+	plan.Targets = append(plan.Targets, target)
+	if (o == opStatus || o == opStatusJSON) && hasSpeaker {
+		cfg, _ := speakerOf(sp)
+		speaker := planning.SpeakerTarget(sp, s, spWhy, cfg.Kind)
+		if _, ok := speakerVoices[cfg.Kind]; ok {
+			speaker.Capability = "supported"
+		} else {
+			plan.Incomplete("the speaker kind is unknown")
+			speaker.Kind = "unknown"
+		}
+		if speaker.Name == "" && speaker.Selection != "address" {
+			plan.Incomplete("the configured speaker name cannot be determined")
+		}
+		plan.Targets = append(plan.Targets, speaker)
+	}
+	return plan, 0
+}
+
+func knownTVVerb(verb string) bool {
+	if isCommand(verb) && verb != "" {
+		return true
+	}
+	return slices.Contains([]string{"host", "foreground", "playing", "find", "adb", "moonlight", "hdmi", "launch", "ytsearch", "next", "prev"}, verb)
+}
+
+func explainSpeaker(plan planning.Plan, o op, args []string, sp *config.Dict, reason string, s *config.Dict) (planning.Plan, int) {
+	only := false
+	if o == opSonos {
+		sp, only = planning.SonosChoice(sp, s)
+		if sp == nil {
+			plan.Refuse("pick a speaker or set one up")
+			return plan, 1
+		}
+		if only {
+			reason = "only_speaker"
+		}
+	}
+	cfg, has := speakerOf(sp)
+	if only {
+		cfg.Kind = sp.Value("kind")
+	}
+	if !has {
+		plan.Refuse("the selected speaker has no address")
+		return plan, 1
+	}
+	target := planning.SpeakerTarget(sp, s, reason, cfg.Kind)
+	if _, ok := speakerVoices[cfg.Kind]; !ok {
+		target.Kind = "unknown"
+		target.Capability = "unsupported"
+		plan.Targets = append(plan.Targets, target)
+		plan.Refuse("the selected speaker has an unknown kind")
+		return plan, 1
+	}
+	if o == opSonos {
+		if cfg.Kind != "sonos" || len(args) == 0 {
+			target.Capability = "unsupported"
+			plan.Targets = append(plan.Targets, target)
+			plan.Refuse("the selected speaker or Sonos command is invalid")
+			return plan, 1
+		}
+		if !sonosOwn[args[0]] {
+			plan.Incomplete("this Sonos command depends on the optional tool")
+		} else {
+			target.Capability = "supported"
+		}
+	} else {
+		target.Capability = "supported"
+	}
+	if target.Name == "" && target.Selection != "address" {
+		plan.Incomplete("the configured speaker name cannot be determined")
+	}
+	plan.Targets = append(plan.Targets, target)
+	return plan, 0
+}
+
+// Unknown selectors and malformed settings can contain free-form secrets.
+// Emit only the error category; configured names are in the successful plan.
+func selectionError(what string, err error) string {
+	var lookup config.LookupError
+	if errors.As(err, &lookup) && strings.HasPrefix(lookup.Why, "several match:") {
+		return what + " selection is ambiguous"
+	}
+	return what + " selection is missing or invalid"
+}
+
+func safeScene(word string) bool {
+	return word != "" && word != "." && word != ".." && !strings.ContainsAny(word, "/\\\x00") && isScene(word)
+}

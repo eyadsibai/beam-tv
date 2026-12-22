@@ -20,6 +20,8 @@ HDMI-CEC), speakers and casting.
                               plugged into is controlled through
   beam status [--json]        TV power/app/volume + speaker volume (--json: for the bar widget)
   beam doctor [--json]        check the whole setup and say what to fix (changes nothing)
+  beam explain [--json] <command...>
+                              show the intended target and capability without running the command
   beam logs [-f] [-n N] [--component NAME] [--level LEVEL]
                               what Beam did and why it failed, from the bar, the remotes, the
                               Mac app and AI apps too (~/.local/state/beam/beam.log)
@@ -87,6 +89,8 @@ HDMI-CEC), speakers and casting.
   beam pipe                   one connection driven from stdin, for the bar widget: keys,
                               pointer and text in, what changes on the TV out as JSON lines
   beam cast <file|dir|url>... play videos on the TV, with subtitles, in a queue that resumes
+  beam cast --plan [--json] <file> [--to A,B | --all]
+                              preview media and target decisions offline
                               (--stdin: one a line on stdin, kept out of the process list)
   beam cast pause|resume|toggle|next|prev|jump <n>|restart|stop|status|quit|...
                               control what's being cast and its queue (all: beam cast --help)
