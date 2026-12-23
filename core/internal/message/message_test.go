@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"image"
 	"image/color"
+	"image/draw"
 	"image/png"
 	"os"
 	"os/exec"
@@ -421,5 +422,36 @@ func TestFontNameTableBounds(t *testing.T) {
 	}
 	if got, err := fontName(data, 1); err != nil || got.postscript != arabicPS {
 		t.Fatal("collection name table", got, err)
+	}
+}
+
+func TestInkBoundsIncludesEveryPixelWithSubimageStride(t *testing.T) {
+	bg := color.RGBA{0xbc, 0xdc, 0xcb, 255}
+	for _, makeImage := range []func(image.Rectangle) draw.Image{
+		func(r image.Rectangle) draw.Image {
+			return image.NewRGBA(r).SubImage(image.Rect(9, 11, 14, 15)).(draw.Image)
+		},
+		func(r image.Rectangle) draw.Image {
+			return image.NewNRGBA(r).SubImage(image.Rect(9, 11, 14, 15)).(draw.Image)
+		},
+	} {
+		img := makeImage(image.Rect(5, 7, 20, 22))
+		r := img.Bounds()
+		draw.Draw(img, r, image.NewUniform(bg), image.Point{}, draw.Src)
+		if got := inkBounds(img, bg); !got.Empty() {
+			t.Fatal("uniform image has ink", got)
+		}
+		for y := r.Min.Y; y < r.Max.Y; y++ {
+			for x := r.Min.X; x < r.Max.X; x++ {
+				point := image.Pt(x, y)
+				// A one-channel, one-value difference is still visible ink.
+				img.Set(x, y, color.RGBA{bg.R, bg.G, bg.B - 1, bg.A})
+				want := image.Rectangle{Min: point, Max: point.Add(image.Pt(1, 1))}
+				if got := inkBounds(img, bg); got != want {
+					t.Fatalf("%T ignored pixel %v: got %v, want %v", img, point, got, want)
+				}
+				img.Set(x, y, bg)
+			}
+		}
 	}
 }

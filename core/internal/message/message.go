@@ -178,16 +178,31 @@ func inkBounds(img image.Image, bg color.RGBA) image.Rectangle {
 	rect := img.Bounds()
 	minX, minY, maxX, maxY := rect.Max.X, rect.Max.Y, rect.Min.X, rect.Min.Y
 	r0, g0, b0, _ := bg.RGBA()
+	rgba, rgbFrame := img.(*image.RGBA)
 	for y := rect.Min.Y; y < rect.Max.Y; y++ {
-		for x := rect.Min.X; x < rect.Max.X; x++ {
-			r, g, b, _ := img.At(x, y).RGBA()
-			if r == r0 && g == g0 && b == b0 {
-				continue
+		first, last := rect.Max.X, rect.Min.X
+		if rgbFrame {
+			// FFmpeg's rgb24 PNG decodes to RGBA. Inspect every pixel
+			// directly, accounting for stride and non-zero image origins.
+			at := rgba.PixOffset(rect.Min.X, y)
+			row := rgba.Pix[at : at+4*rect.Dx()]
+			for i := 0; i < len(row); i += 4 {
+				if row[i] != bg.R || row[i+1] != bg.G || row[i+2] != bg.B {
+					x := rect.Min.X + i/4
+					first, last = min(first, x), x+1
+				}
 			}
-			minX = min(minX, x)
-			minY = min(minY, y)
-			maxX = max(maxX, x+1)
-			maxY = max(maxY, y+1)
+		} else {
+			for x := rect.Min.X; x < rect.Max.X; x++ {
+				r, g, b, _ := img.At(x, y).RGBA()
+				if r != r0 || g != g0 || b != b0 {
+					first, last = min(first, x), x+1
+				}
+			}
+		}
+		if last > first {
+			minX, minY = min(minX, first), min(minY, y)
+			maxX, maxY = max(maxX, last), max(maxY, y+1)
 		}
 	}
 	if maxX <= minX || maxY <= minY {
