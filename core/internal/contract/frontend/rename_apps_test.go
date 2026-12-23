@@ -66,4 +66,9 @@ func TestMacStateBridgeChecksForContent(t *testing.T) {
 	if !ok || !end || !strings.Contains(body, "contentsOfDirectory") || !strings.Contains(body, "!entries.isEmpty") {
 		t.Error("Mac log selection accepts an empty Rimokon state folder")
 	}
+	for _, witness := range []string{"lstat(", "destinationOfSymbolicLink", "st_dev", "st_ino", "ENOENT", "ENOTDIR"} {
+		if !strings.Contains(body, witness) {
+			t.Errorf("Mac log selection omits R2 state-folder bridge case %s", witness)
+		}
+	}
 }
