@@ -19,18 +19,16 @@ func TestCIUpgradesFromAPublishedProgram(t *testing.T) {
 		t.Fatal("contract-go doesn't run the upgrade suite")
 	}
 	step, _, _ = strings.Cut(step, "\n      - ")
-	last := -1
-	for _, want := range []string{
-		"https://github.com/eyadsibai/beam-tv/releases/download/v0.12.0/beam-linux-amd64",
-		`echo "$SHA256  $RUNNER_TEMP/v0.12.0" | sha256sum --check --strict`,
-		`RIMOKON_FROM="$RUNNER_TEMP/v0.12.0" BEAM_BIN="$GITHUB_WORKSPACE/.local/bin/beam" BEAM_CONTRACT_STRICT=1 BEAM_TEST_OWN_NETWORK=1`,
-		"go test -count=1 -v -parallel 12 ./internal/contract/upgrade\n",
-	} {
-		at := strings.Index(step+"\n", want)
-		if at <= last {
-			t.Errorf("the upgrade step is missing %q, or has it out of order", want)
-		}
-		last = at
+	// All of it, line by line: a line that's commented out or followed by || true isn't the same
+	_, script, _ := strings.Cut(step, "        run: |\n")
+	script, _, _ = strings.Cut(script, "\n\n")
+	want := `          curl -fsSL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/v0.12.0" \
+            https://github.com/eyadsibai/beam-tv/releases/download/v0.12.0/beam-linux-amd64
+          echo "$SHA256  $RUNNER_TEMP/v0.12.0" | sha256sum --check --strict
+          RIMOKON_FROM="$RUNNER_TEMP/v0.12.0" BEAM_BIN="$GITHUB_WORKSPACE/.local/bin/beam" BEAM_CONTRACT_STRICT=1 BEAM_TEST_OWN_NETWORK=1 \
+            go test -count=1 -v -parallel 12 ./internal/contract/upgrade`
+	if script != want {
+		t.Errorf("the upgrade step runs\n%s\nnot\n%s", script, want)
 	}
 	if !regexp.MustCompile(`(?m)^          SHA256: [0-9a-f]{64}$`).MatchString(step) {
 		t.Error("the published program's hash isn't pinned")
@@ -38,7 +36,7 @@ func TestCIUpgradesFromAPublishedProgram(t *testing.T) {
 	if strings.Contains(step, "if:") || strings.Contains(step, "continue-on-error:") {
 		t.Error("the upgrade suite must run and report failure")
 	}
-	// contract/caster takes 9 to 9.5 min of go test's 10: nothing more beside it
+	// contract/caster takes 9 to 9.5 min: nothing more beside it
 	if strings.Contains(contracts, "RIMOKON_FROM") {
 		t.Error("the upgrade suite runs beside the other contracts")
 	}

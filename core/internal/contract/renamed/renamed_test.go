@@ -493,6 +493,34 @@ func TestSettingsMoveWithTheRemoteOpen(t *testing.T) {
 	h.Beam("tv", "host").Want(0, "127.0.0.2\n", "")
 }
 
+// Of two moves at once, the one that waited for the other says there's nothing left to move.
+func TestSettingsMoveTwiceAtOnce(t *testing.T) {
+	h := upgraded(t)
+	must(t, os.MkdirAll(h.Path("run/cast"), 0o700))
+	unlock, err := runtime.Lock(h.Path("run/cast/service.lock"), 0) // both wait here
+	must(t, err)
+	one, two := h.Program("rimokon", "settings", "move"), h.Program("rimokon", "settings", "move")
+	time.Sleep(time.Second)
+	if one.Ended() || two.Ended() {
+		t.Error("a move didn't wait")
+	}
+	unlock()
+	moved := 0
+	for _, r := range []*contract.Result{one.Wait(), two.Wait()} {
+		if r.Code != 0 || r.Err != "" {
+			t.Errorf("settings move: %+v", r)
+		}
+		if strings.Contains(r.Out, h.Path("config/rimokon")) {
+			moved++
+		} else if !strings.Contains(r.Out, "nothing to move") {
+			t.Errorf("the other move said %q", r.Out)
+		}
+	}
+	if moved != 1 {
+		t.Errorf("%d moves say they moved the folders", moved)
+	}
+}
+
 func TestSettingsMoveUsage(t *testing.T) {
 	h := upgraded(t)
 	if r := h.Run("rimokon", "settings", "move", "now"); r.Code != 2 {

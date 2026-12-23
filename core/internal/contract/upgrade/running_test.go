@@ -92,7 +92,7 @@ func TestACastGoesOn(t *testing.T) {
 	r.ok("rimokon", "cast", "next")
 	r.Until("the second", func() bool { d := r.state().DLNA; return d.URI != link && d.State == "PLAYING" })
 	r.ok("rimokon", "cast", "quit")
-	r.Until("the service to end", func() bool { return r.Run("rimokon", "settings", "move").Code == 0 })
+	r.ok("rimokon", "settings", "move")
 	r.ok("beam", "cast", "play", r.Path(film))
 	r.playing("the film, again")
 	r.Until("the film to go on from where it was", func() bool { return r.at() >= 1195 })
@@ -338,16 +338,19 @@ func (r *room) awake() {
 	}
 }
 
-// once is that the TV goes off by itself, and then stays on when it's turned on again.
-func (r *room) once(within time.Duration) {
+// once is that the TV goes off by itself, and then stays on when it's turned on again. It gives when
+// the TV was first seen off.
+func (r *room) once(within time.Duration) (went time.Time) {
 	r.t.Helper()
 	r.Within(within, "the timer to turn the TV off", func() bool { return off(r.state()) })
+	went = time.Now()
 	r.awake()
 	for end := time.Now().Add(8 * time.Second); time.Now().Before(end); pause(100 * time.Millisecond) {
 		if off(r.state()) {
 			r.t.Fatal("the TV was turned off a second time")
 		}
 	}
+	return went
 }
 
 func TestASleepTimer(t *testing.T) {
@@ -454,13 +457,13 @@ func TestAnEvening(t *testing.T) {
 	k.run("beam")
 	const was = "org.mpris.MediaPlayer2.beam_tv"
 	r.Until("the player", func() bool { return slices.Contains(k.names(), was) })
-	r.ok("beam", "tv", "off", "--in", "25s")
 	set := time.Now()
+	r.ok("beam", "tv", "off", "--in", "25s")
 	r.upgrade()
 	ph.works("upgraded")
 	k.toggles(was, "upgraded")
 	r.ok("rimokon", "cast", "quit")
-	r.Until("the folders to be moved", func() bool { return r.Run("rimokon", "settings", "move").Code == 0 })
+	r.ok("rimokon", "settings", "move")
 	ph.works("moved")
 	r.ok("beam", "cast", "play", r.Path(second))
 	r.playing("the second film, by the new service")
@@ -471,8 +474,7 @@ func TestAnEvening(t *testing.T) {
 	if off(r.state()) {
 		t.Error("the TV is off already")
 	}
-	r.once(60 * time.Second)
-	if took := time.Since(set); took < 25*time.Second {
+	if took := r.once(60 * time.Second).Sub(set); took < 25*time.Second {
 		t.Errorf("the TV went off after %v", took)
 	}
 	r.notAskedAgain()

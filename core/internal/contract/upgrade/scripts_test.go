@@ -162,8 +162,12 @@ func lostOf(was, now string) (lost []string, ok bool) {
 		switch a := a.(type) {
 		case map[string]any:
 			b, is := b.(map[string]any)
+			if !is {
+				lost = append(lost, at)
+				return
+			}
 			for k, v := range a {
-				if _, has := b[k]; !is || !has {
+				if _, has := b[k]; !has {
 					lost = append(lost, at+"."+k)
 				} else {
 					walk(at+"."+k, v, b[k])
@@ -203,4 +207,24 @@ func changed(was, now string) string {
 		}
 	}
 	return strings.Join(out, "\n")
+}
+
+func TestLostOf(t *testing.T) {
+	said := func(json string) string { return "exit 0\nstdout: " + json + "\nstderr: " }
+	for _, c := range []struct {
+		was, now string
+		lost     int
+	}{
+		{`{"screen": {}}`, `{"screen": {}, "new": 1}`, 0},
+		{`{"screen": {}}`, `{"screen": {"new": 1}}`, 0},
+		{`{"screen": {}}`, `{"screen": null}`, 1},
+		{`{"screen": {"on": true}}`, `{"screen": []}`, 1},
+		{`{"screen": []}`, `{"screen": null}`, 1},
+		{`{"screen": {"on": true}}`, `{"screen": {"on": false}}`, 1},
+		{`{"screen": {"on": true}}`, `{"screen": {}}`, 1},
+	} {
+		if lost, ok := lostOf(said(c.was), said(c.now)); !ok || len(lost) != c.lost {
+			t.Errorf("%s, now %s: lost %q, %t", c.was, c.now, lost, ok)
+		}
+	}
 }

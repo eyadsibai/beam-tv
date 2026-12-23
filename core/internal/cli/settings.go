@@ -131,8 +131,9 @@ func (b *beam) settingsMove(args []string) int {
 		fmt.Fprint(b.stderr, settingsMoveUsage)
 		return 2
 	}
+	const nothing = "nothing to move: no folder has the old name"
 	if !config.FoldersToMove() { // looked at first: nothing is made for a move that isn't
-		fmt.Fprintln(b.stdout, "nothing to move: no folder has the old name")
+		fmt.Fprintln(b.stdout, nothing)
 		return 0
 	}
 	resume, err := caster.Pause()
@@ -145,6 +146,10 @@ func (b *beam) settingsMove(args []string) int {
 		return b.failed(err)
 	}
 	defer resume()
+	if !config.FoldersToMove() { // another move was at it meanwhile
+		fmt.Fprintln(b.stdout, nothing)
+		return 0
+	}
 	left, err := config.MoveFolders(b.stdout)
 	if err != nil {
 		return b.failed(err)

@@ -154,12 +154,16 @@ func (o *other) ended() bool {
 // hello asks a service who it is. One from before hello answers with an error, and its state;
 // one that says nothing has said nothing.
 func (c *client) hello(conn *net.UnixConn) *other {
+	return c.helloBy(conn, time.Now().Add(c.helloWait))
+}
+
+func (c *client) helloBy(conn *net.UnixConn, deadline time.Time) *other {
 	o := &other{pid: peerPID(conn)}
 	if o.pid > 0 {
 		// Taken while it holds the other end, and before it answers: so it's that process
 		o.proc, _ = os.FindProcess(o.pid)
 	}
-	conn.SetDeadline(time.Now().Add(c.helloWait))
+	conn.SetDeadline(deadline)
 	says, said, err := askWhether(conn, py.NewObject().Set("cmd", "hello"))
 	if o.says = says; says == nil {
 		o.says = py.NewObject()
@@ -431,7 +435,7 @@ func (c *client) pause(wait time.Duration) (resume func(), err error) {
 		if conn == nil { // it's starting, or ending
 			continue
 		}
-		o := c.hello(conn)
+		o := c.helloBy(conn, minTime(end, time.Now().Add(c.helloWait)))
 		switch {
 		case active(o.state):
 			return nil, ErrPlaying

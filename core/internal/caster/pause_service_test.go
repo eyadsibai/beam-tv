@@ -3,6 +3,7 @@ package caster
 import (
 	"errors"
 	"io"
+	"net"
 	"os"
 	"sync"
 	"testing"
@@ -138,6 +139,40 @@ func TestPauseWaitsForAServiceThatsOnItsWay(t *testing.T) {
 			t.Errorf("%v", err)
 		}
 	})
+}
+
+// One that takes the client in and says nothing isn't waited for past Pause's own time.
+func TestPauseGivesUpInTime(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	unlock, err := runtime.Lock(lockIn(h.runFolder()), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unlock()
+	l, err := net.Listen("unix", socketIn(h.run))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			defer c.Close()
+		}
+	}()
+	c := h.client(io.Discard)
+	c.helloWait = 10 * time.Second
+	begun := time.Now()
+	if _, err := c.pause(time.Second); !errors.Is(err, ErrServiceStays) {
+		t.Errorf("%v, not %v", err, ErrServiceStays)
+	}
+	if took := time.Since(begun); took > 5*time.Second {
+		t.Errorf("it took %s", took)
+	}
 }
 
 // A window that has cast watch running starts another service as soon as the first has ended: that
