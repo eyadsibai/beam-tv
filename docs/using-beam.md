@@ -181,6 +181,34 @@ Finish any cast and run `beam cast quit` first. The check uses the same casting 
 
 On LG, `beam test-screen --panel-care` opens the TV's settings so you can find the OLED or panel-care page, if your model provides it. You decide whether to run that TV's own panel-care operation.
 
+### Preview a full-screen message
+
+Save a 1920×1080 PNG on this computer with FFmpeg and libass. No TV connection
+or settings are required. English, Arabic and mixed sentences use the bundled
+rounded fonts. Long text wraps, then gets smaller to fit; an overflowing
+message is refused.
+
+```sh
+rimokon message --save dinner.png "Dinner is ready!"
+rimokon message --save dinner-ar.png --size large --font rounded "العشاء جاهز"
+rimokon message --save bedtime.png --size medium --color '#BCDCCB' --background '#3A1238' "Bedtime in 10 minutes"
+printf '%s\n' 'العشاء جاهز — Dinner is ready' | rimokon message --save mixed.png --stdin
+```
+
+Use `--size small|medium|large` (large by default), `--font rounded` (default),
+the name of an installed font (requires the fontconfig `fc-match` command),
+or a `.ttf`, `.otf` or `.ttc` file (up to 32 MiB, the first face of a
+collection). Choose text and background colours in `#RRGGBB` format, with a
+contrast ratio of at least 4.5:1. The default text is plum on mint. The bundled
+Latin and Arabic subsets match the remote; other glyphs may use a system
+font. The preview accepts at most 1,200 characters and 24 explicit lines.
+Use `--stdin` to keep the original text out of the process list; subtitle
+text and private renderer diagnostics are temporary, and an existing PNG
+or link is never overwritten.
+
+This is the local picture preview. Playback, duration and restoration of
+the previous TV activity are planned separately.
+
 ### Android TV: network debugging (ADB)
 
 An Android TV works without anything extra: power, keys, apps, typing and YouTube go over the protocol Google's own phone remote uses. Turning on the TV's **network debugging** adds more, the way LG's Developer Mode does for LG. It's optional; `beam setup` asks about it after pairing, and `beam tv adb setup` walks you through it any time:

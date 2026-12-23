@@ -95,6 +95,8 @@ If a command fails with "isn't available on ..." or "unknown command", tell the 
 
 For a visual screen check, tell the user to run `beam test-screen` in a terminal, after finishing any cast and running `beam cast quit`. They step through generated patterns by typing next or prev and stop when done. It cannot diagnose or repair panel defects. On LG, `beam test-screen --panel-care` opens settings for the user to choose the TV's own panel care.
 
+For a local message picture, use `rimokon message --save picture.png --stdin` and pass the text on stdin. FFmpeg with libass renders the PNG without reading the TV settings or connecting to a device. Choose `--size small|medium|large`, `--font rounded` or a custom font, and contrasting hex colours if requested. This command currently saves a preview only.
+
 ## Ask before you run these
 
 These change more than the TV in front of the user, need a person, or can't be undone:

@@ -88,6 +88,7 @@ HDMI-CEC), speakers and casting.
                               another TV asks before it switches
   beam pipe                   one connection driven from stdin, for the bar widget: keys,
                               pointer and text in, what changes on the TV out as JSON lines
+  beam message --save <png>   save a local full-screen message preview (FFmpeg with libass)
   beam cast <file|dir|url>... play videos on the TV, with subtitles, in a queue that resumes
   beam cast --plan [--json] <file> [--to A,B | --all]
                               preview media and target decisions offline

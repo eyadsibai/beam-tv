@@ -75,7 +75,7 @@ func TestAllHelpPreservesPreviousGuidance(t *testing.T) {
 			t.Errorf("help all lost %q", line)
 		}
 	}
-	for _, entry := range []string{"beam help <command>", "beam log ", "beam --complete ", "beam --widget-status", "beam --sleep-timer"} {
+	for _, entry := range []string{"beam help <command>", "beam message --save", "beam log ", "beam --complete ", "beam --widget-status", "beam --sleep-timer"} {
 		if !strings.Contains(r.Out, entry) {
 			t.Errorf("help all omitted %q", entry)
 		}
@@ -99,7 +99,7 @@ func TestHelpTopics(t *testing.T) {
 		{"library", "--api-key"}, {"screen", "--mode"}, {"headless", "--mode"}, {"devmode", "--quiet"},
 		{"wait-tv", "seconds"}, {"firewall", "remove"}, {"scenes", "scenes"}, {"mpris", "MPRIS"},
 		{"menu", "print"}, {"web", "--new-token"}, {"mcp", "MCP"}, {"settings", "--print"},
-		{"help", "beam help all"},
+		{"help", "beam help all"}, {"message", "--save"},
 	} {
 		t.Run(tc.topic, func(t *testing.T) {
 			h := contract.New(t)

@@ -1,0 +1,305 @@
+// Package message renders a local, full-screen message picture. It does not
+// read Beam settings, find a receiver, serve media, or control a device.
+package message
+
+import (
+	"bytes"
+	"context"
+	"embed"
+	"errors"
+	"fmt"
+	"image"
+	"image/color"
+	"image/draw"
+	"image/png"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+)
+
+const (
+	Width  = 1920
+	Height = 1080
+	safeX  = 144
+	safeY  = 96
+	// Render beyond the display edges so ink outside the safe area remains
+	// visible to the fit check, including a line wider than the wrap area.
+	probeWidth        = 3840
+	probeHeight       = 2160
+	minimumSize       = 52
+	MaxTextBytes      = 8192
+	maxRunes          = 1200
+	defaultInk        = "#3A1238"
+	defaultBackground = "#BCDCCB"
+	latinFont         = "Rounded Mplus 1c ExtraBold"
+	arabicFont        = "Baloo Bhaijaan 2 ExtraBold"
+)
+
+//go:embed fonts/*.ttf fonts/OFL.txt
+var bundled embed.FS
+
+type Options struct{ Text, Size, Font, Color, Background string }
+type Picture struct {
+	Image      image.Image
+	Ink        image.Rectangle
+	FontPixels int
+}
+
+func colour(s, fallback string) (color.RGBA, error) {
+	if s == "" {
+		s = fallback
+	}
+	if len(s) != 7 || s[0] != '#' {
+		return color.RGBA{}, errors.New("colours must be #RRGGBB")
+	}
+	n, err := strconv.ParseUint(s[1:], 16, 24)
+	if err != nil {
+		return color.RGBA{}, errors.New("colours must be #RRGGBB")
+	}
+	return color.RGBA{uint8(n >> 16), uint8(n >> 8), uint8(n), 255}, nil
+}
+
+func validated(o Options) (Options, color.RGBA, color.RGBA, int, error) {
+	var zero color.RGBA
+	if len(o.Text) > MaxTextBytes || !utf8.ValidString(o.Text) || utf8.RuneCountInString(o.Text) > maxRunes {
+		return o, zero, zero, 0, errors.New("message text is too long or is not valid UTF-8")
+	}
+	o.Text = strings.ReplaceAll(strings.ReplaceAll(o.Text, "\r\n", "\n"), "\r", "\n")
+	if strings.TrimSpace(o.Text) == "" || strings.ContainsFunc(o.Text, func(r rune) bool { return unicode.IsControl(r) && r != '\n' && r != '\t' }) {
+		return o, zero, zero, 0, errors.New("message needs non-empty text without control characters")
+	}
+	if strings.Count(o.Text, "\n") > 23 {
+		return o, zero, zero, 0, errors.New("message has too many lines")
+	}
+	size := 140
+	switch o.Size {
+	case "", "large":
+	case "medium":
+		size = 104
+	case "small":
+		size = 76
+	default:
+		return o, zero, zero, 0, errors.New("size must be small, medium or large")
+	}
+	ink, err := colour(o.Color, defaultInk)
+	if err != nil {
+		return o, zero, zero, 0, err
+	}
+	bg, err := colour(o.Background, defaultBackground)
+	if err != nil {
+		return o, zero, zero, 0, err
+	}
+	if contrast(ink, bg) < 4.5 {
+		return o, zero, zero, 0, errors.New("choose text and background colours with at least 4.5:1 contrast")
+	}
+	return o, ink, bg, size, nil
+}
+
+// ASS has its own escapes. A word joiner after a literal backslash prevents
+// the N/n/h escape from taking effect; libass supports escaped braces. The
+// only override tags in this file are generated from the pinned font names.
+func isArabic(r rune) bool {
+	return unicode.Is(unicode.Arabic, r) || r >= 0x0600 && r <= 0x06ff
+}
+
+func dialogue(text, font string, rounded bool) string {
+	var b strings.Builder
+	current := font
+	for _, r := range text {
+		wanted := current
+		if rounded {
+			switch {
+			case isArabic(r):
+				wanted = arabicFont
+			case !unicode.IsMark(r) && !unicode.Is(unicode.Cf, r):
+				// The Arabic web subset lacks ASCII space and punctuation.
+				wanted = latinFont
+			}
+		}
+		if wanted != current {
+			fmt.Fprintf(&b, `{\fn%s}`, wanted)
+			current = wanted
+		}
+		switch r {
+		case '\\':
+			b.WriteRune('\\')
+			b.WriteRune('\u2060')
+		case '{', '}':
+			b.WriteRune('\\')
+			b.WriteRune(r)
+		case '\n':
+			b.WriteString(`\N`)
+		case '\t':
+			b.WriteString(`\h\h\h\h`)
+		default:
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+func assColour(c color.RGBA) string { return fmt.Sprintf("&H00%02X%02X%02X", c.B, c.G, c.R) }
+func subtitle(text, font string, rounded bool, ink color.RGBA, size int) string {
+	return fmt.Sprintf(`[Script Info]
+ScriptType: v4.00+
+PlayResX: %d
+PlayResY: %d
+WrapStyle: 0
+ScaledBorderAndShadow: yes
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Message,%s,%d,%s,%s,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,5,%d,%d,%d,-1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 0,0:00:00.00,0:00:02.00,Message,,0,0,0,,%s
+`, probeWidth, probeHeight, font, size, assColour(ink), assColour(ink), (probeWidth-Width)/2+safeX, (probeWidth-Width)/2+safeX, (probeHeight-Height)/2+safeY, dialogue(text, font, rounded))
+}
+
+func writeBackground(dir string, bg color.RGBA) error {
+	img := image.NewRGBA(image.Rect(0, 0, probeWidth, probeHeight))
+	draw.Draw(img, img.Bounds(), image.NewUniform(bg), image.Point{}, draw.Src)
+	f, err := os.OpenFile(filepath.Join(dir, "background.png"), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		return err
+	}
+	err = (&png.Encoder{CompressionLevel: png.BestSpeed}).Encode(f, img)
+	return errors.Join(err, f.Close())
+}
+
+func inkBounds(img image.Image, bg color.RGBA) image.Rectangle {
+	rect := img.Bounds()
+	minX, minY, maxX, maxY := rect.Max.X, rect.Max.Y, rect.Min.X, rect.Min.Y
+	r0, g0, b0, _ := bg.RGBA()
+	for y := rect.Min.Y; y < rect.Max.Y; y++ {
+		for x := rect.Min.X; x < rect.Max.X; x++ {
+			r, g, b, _ := img.At(x, y).RGBA()
+			if r == r0 && g == g0 && b == b0 {
+				continue
+			}
+			minX = min(minX, x)
+			minY = min(minY, y)
+			maxX = max(maxX, x+1)
+			maxY = max(maxY, y+1)
+		}
+	}
+	if maxX <= minX || maxY <= minY {
+		return image.Rectangle{}
+	}
+	return image.Rect(minX, minY, maxX, maxY)
+}
+
+// ffmpeg receives only fixed local file names and a fixed filter. Its output
+// may quote a subtitle or a private font path on error, so it stays private.
+func renderFrame(ctx context.Context, ffmpeg, dir string) (image.Image, string, error) {
+	cmd := exec.CommandContext(ctx, ffmpeg, "-hide_banner", "-loglevel", "info", "-nostdin", "-threads", "1", "-filter_threads", "1", "-i", "background.png", "-vf", "format=rgb24,ass=filename=message.ass:fontsdir=fonts:shaping=complex", "-frames:v", "1", "-pix_fmt", "rgb24", "-threads", "1", "-y", "rendered.png")
+	cmd.Dir = dir
+	// FFREPORT enables a report even without the -report switch. Keep all
+	// diagnostics private, including when the caller has enabled that option.
+	cmd.Env = slices.DeleteFunc(os.Environ(), func(entry string) bool { return strings.HasPrefix(entry, "FFREPORT=") })
+	var diagnostics bytes.Buffer
+	cmd.Stdout = io.Discard
+	cmd.Stderr = &boundedLog{dst: &diagnostics, left: 128 << 10}
+	if err := cmd.Run(); err != nil {
+		if ctx.Err() != nil {
+			return nil, "", ctx.Err()
+		}
+		return nil, "", errors.New("FFmpeg could not render the picture; FFmpeg with libass is required")
+	}
+	f, err := os.Open(filepath.Join(dir, "rendered.png"))
+	if err != nil {
+		return nil, "", errors.New("FFmpeg did not produce the picture")
+	}
+	defer f.Close()
+	img, err := png.Decode(f)
+	if err != nil || img.Bounds() != image.Rect(0, 0, probeWidth, probeHeight) {
+		return nil, "", errors.New("FFmpeg returned an invalid picture")
+	}
+	return img, diagnostics.String(), nil
+}
+
+type boundedLog struct {
+	dst  io.Writer
+	left int
+}
+
+func (w *boundedLog) Write(p []byte) (int, error) {
+	n := len(p)
+	if w.left > 0 {
+		p = p[:min(len(p), w.left)]
+		_, _ = w.dst.Write(p)
+		w.left -= len(p)
+	}
+	return n, nil
+}
+
+func Render(ctx context.Context, opts Options) (Picture, error) {
+	opts, ink, bg, size, err := validated(opts)
+	if err != nil {
+		return Picture{}, err
+	}
+	ffmpeg, err := exec.LookPath("ffmpeg")
+	if err != nil {
+		return Picture{}, errors.New("FFmpeg with libass is required to render a message")
+	}
+	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
+	defer cancel()
+	dir, err := os.MkdirTemp("", "rimokon-message-")
+	if err != nil {
+		return Picture{}, errors.New("could not create a private picture directory")
+	}
+	defer os.RemoveAll(dir)
+	fonts, err := prepareFonts(ctx, dir, opts.Font)
+	if err != nil {
+		return Picture{}, err
+	}
+	if err := writeBackground(dir, bg); err != nil {
+		return Picture{}, errors.New("could not prepare the picture")
+	}
+	crop := image.Rect((probeWidth-Width)/2, (probeHeight-Height)/2, (probeWidth+Width)/2, (probeHeight+Height)/2)
+	safe := crop.Inset(0)
+	safe.Min.X += safeX
+	safe.Max.X -= safeX
+	safe.Min.Y += safeY
+	safe.Max.Y -= safeY
+	for {
+		if err := ctx.Err(); err != nil {
+			return Picture{}, err
+		}
+		data := subtitle(opts.Text, fonts.primary.name, fonts.arabic != nil, ink, size)
+		if err := os.WriteFile(filepath.Join(dir, "message.ass"), []byte(data), 0600); err != nil {
+			return Picture{}, errors.New("could not prepare the message text")
+		}
+		img, trace, err := renderFrame(ctx, ffmpeg, dir)
+		if err != nil {
+			return Picture{}, err
+		}
+		// Reject silently substituted primary faces. Other glyphs can use
+		// libass's fallback for which the supplied face has no coverage.
+		latin := fonts.arabic == nil || strings.ContainsFunc(opts.Text, func(r rune) bool {
+			return !isArabic(r) && !unicode.IsSpace(r) && !unicode.IsMark(r) && !unicode.Is(unicode.Cf, r)
+		})
+		arabic := fonts.arabic != nil && strings.ContainsFunc(opts.Text, isArabic)
+		if latin && !selectedFace(trace, fonts.primary) || arabic && !selectedFace(trace, *fonts.arabic) {
+			return Picture{}, errors.New("FFmpeg could not use the requested message font")
+		}
+		bounds := inkBounds(img, bg)
+		if !bounds.Empty() && bounds.In(safe) {
+			out := image.NewRGBA(image.Rect(0, 0, Width, Height))
+			draw.Draw(out, out.Bounds(), img, crop.Min, draw.Src)
+			return Picture{out, bounds.Sub(crop.Min), size}, nil
+		}
+		if size == minimumSize {
+			break
+		}
+		size = max(minimumSize, size-12)
+	}
+	return Picture{}, errors.New("message does not fit on the screen at a readable size; shorten it")
+}

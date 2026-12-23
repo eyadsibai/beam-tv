@@ -36,7 +36,7 @@ var commandWords = []string{"", "-h", "--help", "help", "version", "--version", 
 	"use", "link", "forget", "status", "explain", "tv", "on", "off", "apps", "sonos", "vol", "volume", "mute", "unmute",
 	"pipe", "remote", "app", "close", "input", "key", "notify", "open", "type", "gridtype", "shot", "peek",
 	"play", "pause", "stop", "ff", "rew", "pair", "cast", "seek", "videos", "library", "gui", "screen", "headless", "devmode", "wait-tv", "firewall",
-	"mpris", "menu", "web", "doctor", "mcp", "youtube", "logs", "log", "adapters", "test-screen"}
+	"mpris", "menu", "web", "doctor", "mcp", "youtube", "logs", "log", "adapters", "test-screen", "message"}
 
 func isCommand(word string) bool {
 	for _, c := range commandWords {
@@ -432,6 +432,9 @@ func (b *beam) run(ctx context.Context, args []string) int {
 		}
 		fmt.Fprintf(b.stderr, "beam: %s needs a %s name\n", option, target)
 		return 2
+	}
+	if len(words) > 0 && words[0] == "message" {
+		return b.messagePicture(ctx, words[1:])
 	}
 	if code, done := b.castPlanRequest(ctx, words); done {
 		return code

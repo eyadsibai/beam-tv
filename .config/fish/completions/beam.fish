@@ -352,6 +352,13 @@ complete -c beam -n __beam_needs_command -a shot -d 'A screenshot of the TV'
 complete -c beam -n __beam_needs_command -a peek -d "Watch the TV's screen in a window"
 complete -c beam -n __beam_needs_command -a test-screen -d 'Show patterns for a visual screen check'
 complete -c beam -n '__beam_at test-screen' -l panel-care -d 'Open LG TV settings'
+complete -c beam -n __beam_needs_command -a message -d 'Save a local message picture'
+complete -c beam -n '__beam_at message' -l save -r -F -d 'Save the PNG'
+complete -c beam -n '__beam_at message' -l size -r -a 'small medium large'
+complete -c beam -n '__beam_at message' -l font -r -F -a rounded
+complete -c beam -n '__beam_at message' -l color -r -d 'Text colour (#RRGGBB)'
+complete -c beam -n '__beam_at message' -l background -r -d 'Background colour (#RRGGBB)'
+complete -c beam -n '__beam_at message' -l stdin -d 'Read message text from stdin'
 complete -c beam -n __beam_needs_command -a play -d Play
 complete -c beam -n __beam_needs_command -a pause -d Pause
 complete -c beam -n __beam_needs_command -a stop -d Stop

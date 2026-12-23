@@ -85,6 +85,9 @@ func (b *beam) commandHelp(words []string) (int, bool) {
 		fmt.Fprint(b.stdout, mcpHelp)
 	case "mpris":
 		fmt.Fprint(b.stdout, mpris.Help)
+	case "message":
+		b.logAs = "-"
+		fmt.Fprint(b.stdout, messageHelp())
 	case "logs", "log", "settings", "devmode", "menu", "wait-tv":
 		return b.helpWithUsage(topic), true
 	case "cast":
