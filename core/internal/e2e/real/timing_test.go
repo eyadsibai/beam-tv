@@ -207,6 +207,71 @@ func TestTimingJudgesASeek(t *testing.T) {
 	}
 }
 
+func TestTimingJudgesASeekThenAPause(t *testing.T) {
+	// A seek to 90 at 0, taken at 0.5; paused at 1.6 and resumed at 4.6, done by 4.8; to 12.
+	tvAt := func(now float64) (string, int) {
+		switch {
+		case now < 0.5:
+			return "PLAYING", 37
+		case now < 1.6:
+			return "PLAYING", 90 + int(now-0.5)
+		case now < 4.6:
+			return "PAUSED_PLAYBACK", 91
+		}
+		return "PLAYING", 91 + int(math.Max(0, now-5))
+	}
+	samples := func(at func(float64) (string, int)) []timingSample {
+		var out []timingSample
+		for now := 0.0; now < 12; now += 0.25 {
+			state, second := at(now)
+			out = append(out, timingSample{now, state, second})
+		}
+		return out
+	}
+	good := func(now float64) (string, int) {
+		state, second := tvAt(now)
+		if state == "PAUSED_PLAYBACK" {
+			return "paused", second
+		}
+		return "playing", second
+	}
+	off := func(from, to float64, by int) func(float64) (string, int) {
+		return func(now float64) (string, int) {
+			state, second := good(now)
+			if now >= from && now < to {
+				second += by
+			}
+			return state, second
+		}
+	}
+	for _, c := range []struct {
+		name string
+		beam func(float64) (string, int)
+		tv   func(float64) (string, int)
+		ok   bool
+	}{
+		{"with the TV", good, tvAt, true},
+		{"a second on from the pause", func(now float64) (string, int) {
+			state, second := good(now)
+			if now >= 1 {
+				second = max(92, 93+int(math.Floor(now-6.2)))
+			}
+			return state, second
+		}, tvAt, true},
+		{"back as it's paused", off(1.25, 1.75, 1), tvAt, false},
+		{"back in the pause", off(1.6, 3, 1), tvAt, false},
+		{"back as it's resumed", off(1, 4.6, 1), tvAt, false},
+		{"back once it plays", off(7, 7.5, 2), tvAt, false},
+		{"three on from there", off(5, 12, 3), tvAt, false},
+		{"the TV never paused", good, func(now float64) (string, int) { _, at := tvAt(now); return "PLAYING", at }, false},
+		{"the TV never goes on", good, func(now float64) (string, int) { return tvAt(math.Min(now, 4)) }, false},
+	} {
+		if text, ok := judgeSeekThenPause(samples(c.beam), samples(c.tv), 0, 4.6, 4.8, 12, 90); ok != c.ok {
+			t.Errorf("%s: %t: %s", c.name, ok, text)
+		}
+	}
+}
+
 func TestTimingRunsOnlyByName(t *testing.T) {
 	r := &runner{root: "/private/scratch", intent: Intent{generic: true}}
 	clip := filepath.Join(r.root, "Videos", timingClipName)
@@ -230,7 +295,7 @@ func TestTimingRunsOnlyByName(t *testing.T) {
 			t.Errorf("allowed %q", args)
 		}
 	}
-	for pattern, want := range map[string]int{"cast": 0, "timing": 3, "timing_of_pauses": 1, "timing_of_quick": 1, "timing_of_seeks": 1} {
+	for pattern, want := range map[string]int{"cast": 0, "timing": 4, "timing_of_pauses": 1, "timing_of_quick": 1, "timing_of_seeks": 2, "timing_of_seeks_then": 1} {
 		got := 0
 		for _, j := range selectJourneys(genericJourneys, regexp.MustCompile(pattern)) {
 			if strings.HasPrefix(j.name, "timing_") {
@@ -241,14 +306,14 @@ func TestTimingRunsOnlyByName(t *testing.T) {
 	}
 }
 
-// A pause, a seek and a prev on the simulated LG. The real run takes 6 minutes.
+// A pause, a seek, a prev, and a pause soon after a seek on the simulated LG. The real run takes 7 minutes.
 func TestTimingOnFakeDevices(t *testing.T) {
 	f := setupFake(t)
 	before := f.tv.State()
 	intent := genericWithoutWake(t, f)
 	intent.run = regexp.MustCompile("^timing_")
 	actions := func(ctx context.Context, m *timing) error {
-		for _, part := range []func(context.Context, *timing) error{timePauses(1), timeSeeks(90)} {
+		for _, part := range []func(context.Context, *timing) error{timePauses(1), timeSeeks(90), timeSeeksThenPauses(120)} {
 			if err := part(ctx, m); err != nil {
 				return err
 			}
@@ -261,7 +326,7 @@ func TestTimingOnFakeDevices(t *testing.T) {
 		t.Fatalf("timing: %v\n%s\n%s", err, out.String(), diag.String())
 	}
 	includes(t, out.String(), "PASS timing_of_each\n")
-	for _, name := range []string{"pause 1", "seek to 90", "prev to 0"} {
+	for _, name := range []string{"pause 1", "seek to 90", "prev to 0", "seek to 120, then a pause"} {
 		includes(t, diag.String(), "e2e: "+name+": ok: ")
 	}
 	if n := strings.Count(diag.String(), " beam playing "); n < 30 {

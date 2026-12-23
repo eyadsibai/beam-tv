@@ -104,12 +104,41 @@ func timeSeeks(targets ...int) func(context.Context, *timing) error {
 	}
 }
 
+// timeSeeksThenPauses seeks to each target, pauses 1 to 2 s later and resumes 3 s after that, while
+// the caster still doubts the TV each time.
+func timeSeeksThenPauses(targets ...int) func(context.Context, *timing) error {
+	return func(ctx context.Context, m *timing) error {
+		for i, target := range targets {
+			from := m.now()
+			if err := m.then(ctx, time.Second+time.Duration(i)*250*time.Millisecond, "seek", strconv.Itoa(target)); err != nil {
+				return err
+			}
+			if err := m.then(ctx, 3*time.Second, "pause"); err != nil {
+				return err
+			}
+			resumed, err := m.do(ctx, "resume")
+			if err != nil {
+				return err
+			}
+			done := m.now()
+			if err = m.r.pause(ctx, 7*time.Second); err != nil {
+				return err
+			}
+			to := m.now()
+			m.checks = append(m.checks, timingCheck{fmt.Sprintf("seek to %d, then a pause", target), func(beam, tv []timingSample) (string, bool) {
+				return judgeSeekThenPause(beam, tv, from, resumed, done, to, target)
+			}})
+		}
+		return nil
+	}
+}
+
 // castTiming casts a silent clip and samples where Beam and the TV say it is, four times a second,
 // through what actions does; then judges each action. It runs only when BEAM_E2E_RUN names it.
 func castTiming(actions func(context.Context, *timing) error) func(context.Context, *runner, io.Writer) error {
 	return func(ctx context.Context, r *runner, diagnostic io.Writer) (err error) {
 		if r.intent.run == nil {
-			return skipped{"set BEAM_E2E_RUN=timing to authorize the checks of cast status against the TV's own clock (about 6 minutes)"}
+			return skipped{"set BEAM_E2E_RUN=timing to authorize the checks of cast status against the TV's own clock (about 7 minutes)"}
 		}
 		video, err := r.clip(ctx, timingClipName, timingClipSeconds)
 		if err != nil {

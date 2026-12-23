@@ -83,14 +83,16 @@ func judgePause(beam, tv []timingSample, from, to, stepBy float64) (string, bool
 	return fmt.Sprintf("Beam %s; the TV paused after %.1f s, at %s", strings.Join(said, ", "), paused[0].at-from, strings.Join(tvSaid, ", ")), ok
 }
 
+// near is whether a sample is where a seek to target took it, or up to 20 s on.
+func near(s timingSample, target int) bool { return s.second >= target && s.second < target+20 }
+
 // judgeSeek is whether status followed the TV through a seek to target, asked for at from, done at
 // done and watched until to: from when it shows the new place, it never goes back and shows no second for
 // long (or than the TV's own clock does). Once the TV's clock has moved on from the target, it's
 // within a second of it.
 func judgeSeek(beam, tv []timingSample, from, done, to float64, target int) (string, bool) {
-	there := func(s timingSample) bool { return s.second >= target && s.second < target+20 }
 	arrived := func(samples []timingSample) []timingSample {
-		if i := slices.IndexFunc(samples, there); i >= 0 {
+		if i := slices.IndexFunc(samples, func(s timingSample) bool { return near(s, target) }); i >= 0 {
 			return samples[i:]
 		}
 		return nil
@@ -104,23 +106,18 @@ func judgeSeek(beam, tv []timingSample, from, done, to float64, target int) (str
 	if len(shown) == 0 || len(running) == 0 {
 		return fmt.Sprintf("not seen to play on from there: %d samples of Beam's, %d of the TV's", len(shown), len(running)), false
 	}
-	var back []string
-	for i := 1; i < len(shown); i++ {
-		if a, b := shown[i-1].second, shown[i].second; b < a {
-			back = append(back, fmt.Sprintf("%d to %d", a, b))
-		}
-	}
+	back := wentBack(shown)
 	held, tvHeld := longest(shown, to), longest(said, to)
 	least, most, compared := math.MaxInt, math.MinInt, 0
 	far, farFor := 0, 0.0
 	for i, s := range running {
-		near := slices.MinFunc(shown, func(a, b timingSample) int {
+		closest := slices.MinFunc(shown, func(a, b timingSample) int {
 			return int(math.Copysign(1, math.Abs(a.at-s.at)-math.Abs(b.at-s.at)))
 		})
-		if math.Abs(near.at-s.at) >= 0.3 {
+		if math.Abs(closest.at-s.at) >= 0.3 {
 			continue
 		}
-		off := near.second - s.second
+		off := closest.second - s.second
 		least, most, compared = min(least, off), max(most, off), compared+1
 		if off < -1 || off > 1 {
 			far++
@@ -143,5 +140,37 @@ func judgeSeek(beam, tv []timingSample, from, done, to float64, target int) (str
 		text += ", back from " + strings.Join(back, ", ")
 	}
 	ok := len(back) == 0 && held <= max(longestSecond, tvHeld+0.25) && least >= -2 && most <= 2 && (far <= 1 || farFor <= twoOff)
+	return text, ok
+}
+
+// wentBack says where the second went back from one sample to the next.
+func wentBack(samples []timingSample) []string {
+	var back []string
+	for i := 1; i < len(samples); i++ {
+		if a, b := samples[i-1].second, samples[i].second; b < a {
+			back = append(back, fmt.Sprintf("%d to %d", a, b))
+		}
+	}
+	return back
+}
+
+// judgeSeekThenPause is whether status followed a seek to target, asked for at from, a pause soon
+// after it and a resume, asked for at resumed and done at done, watched until to: it never goes back
+// from when it shows the new place, and follows the resumed TV as it would a seek to where that paused.
+func judgeSeekThenPause(beam, tv []timingSample, from, resumed, done, to float64, target int) (string, bool) {
+	paused := saying(between(tv, from, resumed), "PAUSED_PLAYBACK")
+	if len(paused) == 0 {
+		return "the TV wasn't seen paused", false
+	}
+	shown := slices.DeleteFunc(between(beam, from, to), func(s timingSample) bool { return s.second < 0 })
+	if i := slices.IndexFunc(shown, func(s timingSample) bool { return near(s, target) }); i >= 0 {
+		shown = shown[i:]
+	}
+	at := paused[len(paused)-1].second
+	text, ok := judgeSeek(beam, tv, resumed, done, to, at)
+	text = fmt.Sprintf("the TV paused at %d; resumed: %s", at, text)
+	if back := wentBack(shown); len(back) > 0 {
+		return text + "; in all, back from " + strings.Join(back, ", "), false
+	}
 	return text, ok
 }

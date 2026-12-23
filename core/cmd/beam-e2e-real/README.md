@@ -48,9 +48,9 @@ separately authorized journeys. Each requires its own flag:
   It copies the saved token into scratch if present. The old opt-out
   `BEAM_E2E_SKIP_DEVMODE=1` suppresses this case.
 
-Three more run only when `BEAM_E2E_RUN` names them, as `BEAM_E2E_RUN=timing`
-does: `timing_of_pauses`, `timing_of_quick_pauses` and `timing_of_seeks`, about
-6 minutes in all (1 to 2 each). They check `cast status` against the TV's own
+Four more run only when `BEAM_E2E_RUN` names them, as `BEAM_E2E_RUN=timing`
+does: `timing_of_pauses`, `timing_of_quick_pauses`, `timing_of_seeks` and
+`timing_of_seeks_then_pauses`, about 7 minutes in all (1 to 2 each). They check `cast status` against the TV's own
 clock (#666). Each casts a silent 200-second clip, and asks Beam and the TV's
 DLNA player where it is four times a second as it:
 
@@ -63,6 +63,10 @@ DLNA player where it is four times a second as it:
   never goes back, and shows no second for over 1.9 s (or the TV's own longest).
   Once the TV plays past the target, status is within a second of it. One sample
   may be two off, or more of them for half a second in all.
+- seeks four times, each with a pause 1 to 2 s later and a resume 3 s after that.
+  Status never goes back, and follows the resumed TV as it does after a seek. An
+  LG that starts 0.8 s late both times takes it back by two seconds, once: a
+  known limit of #730, not a new fault.
 
 Every sample goes to standard error as
 `e2e: sample <seconds> <beam or tv> <state> <second>`, then a line for each
