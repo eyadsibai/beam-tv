@@ -70,30 +70,32 @@ On a Mac, allow incoming connections for `rimokon` when macOS asks so the TV can
 
 ## Ubuntu, Debian, Fedora
 
-Since v0.13.0, Rimokon has a `.deb` and an `.rpm`. Download the one for your computer and the file `SHA256SUMS` from the [release page](https://github.com/eyadsibai/rimokon/releases/latest): `rimokon-linux-amd64` is for 64-bit Intel and AMD, `rimokon-linux-arm64` for 64-bit ARM. Then, in the download folder:
+Since v0.13.0, Rimokon has a `.deb` and an `.rpm`. Download the one for your computer and the file `SHA256SUMS` from the [release page](https://github.com/eyadsibai/rimokon/releases/latest): `rimokon-linux-amd64` is for 64-bit Intel and AMD, `rimokon-linux-arm64` for 64-bit ARM. Then, in the download folder (for ARM, write `arm64` instead of `amd64`, both times):
 
 **Ubuntu or Debian:**
 
 ```sh
-sha256sum --check --ignore-missing SHA256SUMS && sudo apt install ./rimokon-linux-amd64.deb
+grep ' rimokon-linux-amd64\.deb$' SHA256SUMS | sha256sum --check && sudo apt install ./rimokon-linux-amd64.deb
 rimokon setup
 ```
 
 **Fedora:**
 
 ```sh
-sha256sum --check --ignore-missing SHA256SUMS && sudo dnf install ./rimokon-linux-amd64.rpm
+grep ' rimokon-linux-amd64\.rpm$' SHA256SUMS | sha256sum --check && sudo dnf install ./rimokon-linux-amd64.rpm
 rimokon setup
 ```
 
-The `.rpm` isn't signed. If Fedora refuses it for that ([its signature policy](https://fedoraproject.org/wiki/Changes/Enforcing_signature_checking_by_default)), check the sum again and install it with `sha256sum --check --ignore-missing SHA256SUMS && sudo rpm -U --nosignature ./rimokon-linux-amd64.rpm`. Install the media tools separately then.
+The `.rpm` isn't signed. If Fedora refuses it for that ([its signature policy](https://fedoraproject.org/wiki/Changes/Enforcing_signature_checking_by_default)), check the sum again and install it with `grep ' rimokon-linux-amd64\.rpm$' SHA256SUMS | sha256sum --check && sudo rpm -U --nosignature ./rimokon-linux-amd64.rpm`. Install the media tools separately then.
 
 **Did you install from source before?** Take that out first:
 
 1. If a sleep timer is set, let it end, or cancel it with `beam tv off --cancel` and set it again afterwards. It runs the old program, so without it the TV wouldn't turn off.
 2. Run `./install.sh --uninstall` in your old checkout. It removes the links and menu entries, and keeps your settings, keys and state.
-3. If you copied the media keys' service yourself, remove that copy: `rm ~/.config/systemd/user/beam-mpris.service && systemctl --user daemon-reload`.
-4. Install the package. `command -v rimokon` and `command -v beam` should both answer with `/usr/bin`. If they say `~/.local/bin`, an old link is still there.
+3. If you copied our services into `~/.config/systemd/user/` yourself, turn off the ones you used: `systemctl --user disable --now beam-mpris.service` (or `rimokon-mpris.service`) for the media keys, `systemctl --user disable --now lgtv-devmode-renew.timer` for LG's Developer Mode.
+4. Save any changes you made to those copies, then remove them, or they'd be used instead of the package's: `rm -f ~/.config/systemd/user/{beam-mpris,rimokon-mpris}.service ~/.config/systemd/user/lgtv-devmode-renew.{service,timer} && systemctl --user daemon-reload`.
+5. Install the package. `command -v rimokon` and `command -v beam` should both answer with `/usr/bin`. If they say `~/.local/bin`, an old link is still there.
+6. Turn on the services you used again: `systemctl --user enable --now rimokon-mpris.service`, and for LG's Developer Mode `systemctl --user enable --now lgtv-devmode-renew.timer`.
 
 **What's in them:** the program, tab completion, the agent skill and two user services, which are off until you turn them on: the media keys (`systemctl --user enable --now rimokon-mpris.service`) and the renewal of LG's Developer Mode (`systemctl --user enable --now lgtv-devmode-renew.timer`).
 

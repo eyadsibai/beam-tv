@@ -263,7 +263,7 @@ This is `rimokon mpris`. On Omarchy, the bar widget runs it for you; turn it off
 systemctl --user enable --now rimokon-mpris.service
 ```
 
-(Did you install from source before? A copy left in `~/.config/systemd/user/` would run in place of the package's. Remove it, by either name, and restart: `rm -f ~/.config/systemd/user/{rimokon,beam}-mpris.service`, then `systemctl --user daemon-reload && systemctl --user restart rimokon-mpris.service`.)
+(Did you install from source before? A copy left in `~/.config/systemd/user/` would run in place of the package's. Turn it off under the name it has, `systemctl --user disable --now beam-mpris.service` or `rimokon-mpris.service`, and save any changes you made to it. Then remove it and turn on the package's: `rm -f ~/.config/systemd/user/{beam-mpris,rimokon-mpris}.service && systemctl --user daemon-reload && systemctl --user enable --now rimokon-mpris.service`.)
 
 **From a source checkout**, copy it in first:
 

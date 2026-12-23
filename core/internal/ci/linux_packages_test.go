@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -205,4 +206,27 @@ func TestLinuxInstallDocsPreferReleasePackages(t *testing.T) {
 	readme, _, _ = strings.Cut(readme, "\n### ")
 	ciWorkflowContains(t, "README install route", readme, ".deb", ".rpm", "release")
 	ciWorkflowExcludes(t, "README install route", readme, "no `.deb`")
+}
+
+// With --ignore-missing, sha256sum is content when the package has no line in
+// SHA256SUMS but another file there does. So each command takes the line of the
+// package it installs, and stops without one.
+func TestPackageInstallsCheckTheirOwnFile(t *testing.T) {
+	installs := regexp.MustCompile(`sudo (?:apt install|dnf install|rpm -U --nosignature) \./(rimokon-linux-\w+)\.(deb|rpm)`)
+	found := 0
+	for name, text := range installPages(t) {
+		if strings.Contains(text, "--ignore-missing") {
+			t.Errorf("%s: --ignore-missing passes when the package's own checksum is missing", name)
+		}
+		for _, m := range installs.FindAllStringSubmatchIndex(text, -1) {
+			found++
+			check := fmt.Sprintf(`grep ' %s\.%s$' SHA256SUMS | sha256sum --check && `, text[m[2]:m[3]], text[m[4]:m[5]])
+			if !strings.HasSuffix(text[:m[0]], check) {
+				t.Errorf("%s: %q must come right after %q", name, text[m[0]:m[1]], check)
+			}
+		}
+	}
+	if found == 0 {
+		t.Error("no command installs a .deb or .rpm")
+	}
 }

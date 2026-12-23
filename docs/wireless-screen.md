@@ -69,13 +69,13 @@ After that, `rimokon screen on` opens Moonlight and you pick this computer and *
 
 Sideloaded apps on LG TVs stop working when the 1000-hour Developer Mode session expires. First save the TV's Developer Mode token, either with `rimokon devmode fetch` (reads it over SSH; set up webOS Dev Manager first, `rimokon devmode gui`) or `rimokon devmode set <token>`. When the TV's address is configured or given by `LGTV_HOST`, fetch requires that exact address in webOS Dev Manager and refuses an override that disagrees with the configured address. When `rimokon devmode status` shows the session, install the weekly renewal timer.
 
-**From the AUR package**, which installs the timer, just enable it:
+**From the AUR, `.deb` or `.rpm` package**, which installs the timer, just enable it:
 
 ```sh
 systemctl --user enable --now lgtv-devmode-renew.timer
 ```
 
-(A copy in `~/.config/systemd/user/` from an earlier source install would override the package's and run a program that's no longer there: remove it, `rm ~/.config/systemd/user/lgtv-devmode-renew.*`, then `systemctl --user daemon-reload`.)
+(Did you install from source before? A copy left in `~/.config/systemd/user/` would run in place of the package's. Turn it off, `systemctl --user disable --now lgtv-devmode-renew.timer`, and save any changes you made to it. Then remove it and turn on the package's: `rm -f ~/.config/systemd/user/lgtv-devmode-renew.{service,timer} && systemctl --user daemon-reload && systemctl --user enable --now lgtv-devmode-renew.timer`.)
 
 **From a source checkout**, copy the units in first:
 
