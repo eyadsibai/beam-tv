@@ -23,7 +23,7 @@ import (
 func TestMain(m *testing.M) { contract.Main(m, nil) }
 
 func pluginPath(parts ...string) string {
-	return contract.Repo(append([]string{".config", "omarchy", "plugins", "eyad.beam"}, parts...)...)
+	return contract.Repo(append([]string{".config", "omarchy", "plugins", "eyad.rimokon"}, parts...)...)
 }
 
 func read(t *testing.T, path string) string {

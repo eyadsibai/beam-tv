@@ -138,7 +138,7 @@ final class Store: ObservableObject {
     var failing: Bool { !actionError.shown().isEmpty || !lastError.isEmpty }
 
     var statusLine: String {
-        if missingCLI { return "The beam command isn't installed" }
+        if missingCLI { return "The rimokon command isn't installed" }
         if !busy.isEmpty { return busy }
         if !actionError.shown().isEmpty { return actionError.shown() }
         if !lastError.isEmpty { return lastError }
@@ -554,5 +554,5 @@ final class Store: ObservableObject {
         newAction()
         Shell.fire("beam", tvArgs(["tv", action]))
     }
-    func setup() { Shell.inTerminal("beam setup") }
+    func setup() { Shell.inTerminal("\(Shell.which("rimokon") == nil ? "beam" : "rimokon") setup") }
 }

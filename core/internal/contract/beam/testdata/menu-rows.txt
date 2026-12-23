@@ -1,6 +1,6 @@
   "tv": {"icon":"󰔂","label":"TV","description":"Living-room TV, casting and the TV as a screen","when":"command -v beam >/dev/null"},
-  "tv.remote": {"icon":"󰑔","label":"Remote","when":"[[ -f $HOME/.config/omarchy/plugins/eyad.beam/manifest.json ]]","action":"omarchy-shell eyad.beam remote"},
-  "tv.cast": {"icon":"󰐊","label":"Cast a Video","when":"[[ -f $HOME/.config/omarchy/plugins/eyad.beam/manifest.json ]]","action":"omarchy-shell eyad.beam caster"},
+  "tv.remote": {"icon":"󰑔","label":"Remote","when":"[[ -f $HOME/.config/omarchy/plugins/eyad.rimokon/manifest.json || -f $HOME/.config/omarchy/plugins/eyad.beam/manifest.json ]]","action":"id=$(beam --widget-status id 2>/dev/null) || id=eyad.beam; omarchy-shell \"$id\" remote"},
+  "tv.cast": {"icon":"󰐊","label":"Cast a Video","when":"[[ -f $HOME/.config/omarchy/plugins/eyad.rimokon/manifest.json || -f $HOME/.config/omarchy/plugins/eyad.beam/manifest.json ]]","action":"id=$(beam --widget-status id 2>/dev/null) || id=eyad.beam; omarchy-shell \"$id\" caster"},
   "tv.on": {"icon":"󰐥","label":"Turn TV On","action":"out=$(beam tv on 2>&1) || notify-send -u critical TV \"$(tail -n1 <<<\"$out\")\""},
   "tv.off": {"icon":"󰤂","label":"Turn TV Off","action":"out=$(beam tv off 2>&1) || notify-send -u critical TV \"$(tail -n1 <<<\"$out\")\""},
   "tv.screen": {"icon":"󰍹","label":"TV as a Screen","when":"command -v sunshine >/dev/null"},

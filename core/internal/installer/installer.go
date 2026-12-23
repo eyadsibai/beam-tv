@@ -190,7 +190,7 @@ func (s *session) run(ctx context.Context) (int, error) {
 		if err := ctx.Err(); err != nil {
 			return 1, err
 		}
-		fmt.Fprintf(s.Out, "Uninstalled Beam from %s (your settings in ~/.config/beam are kept)\n", s.displayHome)
+		fmt.Fprintf(s.Out, "Uninstalled Rimokon from %s (your settings are kept, in ~/.config/rimokon or ~/.config/beam)\n", s.displayHome)
 		return 0, nil
 	}
 	if s.dev {
@@ -244,6 +244,10 @@ func (s *session) run(ctx context.Context) (int, error) {
 	if err := ctx.Err(); err != nil {
 		return 1, err
 	}
+	if err := s.migratePlugin(ctx); err != nil {
+		fmt.Fprintf(s.Err, "couldn't migrate the Omarchy widget: %v\n", err)
+		s.skipped = true
+	}
 	s.menu(ctx, "install")
 	if err := ctx.Err(); err != nil {
 		return 1, err
@@ -265,9 +269,9 @@ func (s *session) run(ctx context.Context) (int, error) {
 	if err := ctx.Err(); err != nil {
 		return 1, err
 	}
-	fmt.Fprintf(s.Out, "Installed Beam into %s\n", s.displayHome)
+	fmt.Fprintf(s.Out, "Installed Rimokon into %s\n", s.displayHome)
 	if showHint {
-		fmt.Fprintln(s.Out, "Put the remote on the bar: omarchy plugin enable eyad.beam")
+		fmt.Fprintln(s.Out, "Put the remote on the bar: omarchy plugin enable eyad.rimokon")
 	}
 	if !s.dev {
 		fmt.Fprintln(s.Out, "After a git pull, run ./install.sh again to update the bar plugin.")
@@ -311,7 +315,7 @@ func (s *session) build(ctx context.Context) bool {
 	if s.BuiltExecutable == "" {
 		goPath, err = s.Commands.LookPath("go")
 		if err != nil {
-			fmt.Fprintln(s.Err, "install.sh: Beam needs Go 1.24 or newer to build Beam.")
+			fmt.Fprintln(s.Err, "install.sh: Rimokon needs Go 1.24 or newer to build Rimokon.")
 			fmt.Fprintln(s.Err, "Install Go (https://go.dev/dl/, or your distribution's golang package), then run ./install.sh again. Nothing was installed.")
 			return false
 		}
@@ -387,9 +391,9 @@ func (s *session) build(ctx context.Context) bool {
 
 func (s *session) reportBuildFailure(beam string) {
 	if info, statErr := os.Stat(beam); statErr == nil && info.Mode().Perm()&0o111 != 0 {
-		fmt.Fprintln(s.Err, "install.sh: couldn't build Beam (go's errors are above), so this update wasn't applied: the binary and the install from before stay; Beam needs Go 1.24 or newer")
+		fmt.Fprintln(s.Err, "install.sh: couldn't build Rimokon (go's errors are above), so this update wasn't applied: the binary and the install from before stay; Rimokon needs Go 1.24 or newer")
 	} else {
-		fmt.Fprintln(s.Err, "install.sh: couldn't build Beam (go's errors are above), so nothing was installed; Beam needs Go 1.24 or newer")
+		fmt.Fprintln(s.Err, "install.sh: couldn't build Rimokon (go's errors are above), so nothing was installed; Rimokon needs Go 1.24 or newer")
 	}
 }
 

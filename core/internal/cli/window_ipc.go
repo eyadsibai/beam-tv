@@ -29,7 +29,7 @@ func OpenWindow(args []string) int {
 		return 2
 	}
 	if runtime.GOOS == "darwin" {
-		fmt.Fprintln(os.Stderr, "beam: on a Mac, the remote and the caster are in the Mac app (Beam, in the menu bar)")
+		fmt.Fprintln(os.Stderr, "beam: on a Mac, the remote and the caster are in the Mac app (Rimokon, in the menu bar)")
 		return 1
 	}
 	entry, err := exec.LookPath(os.Args[0])
@@ -43,7 +43,7 @@ func OpenWindow(args []string) int {
 			return launchWindow(context.Background(), dir, args[0], args[1:], windowDevice{}, os.Environ(), windowToolBin(dir, invocationPath(), executablePath()), os.Stdout, os.Stderr)
 		}
 	}
-	fmt.Fprintln(os.Stderr, "beam: the remote app isn't installed (share/beam-tv/apps/linux); update or reinstall Beam")
+	fmt.Fprintln(os.Stderr, "beam: the remote app isn't installed (share/beam-tv/apps/linux); update or reinstall Rimokon")
 	return 5
 }
 
@@ -213,7 +213,7 @@ func askFor(ctx context.Context, command func(context.Context, ...string) *exec.
 	}
 	var reply windowReply
 	if json.Unmarshal(bytes.TrimSpace(out), &reply) != nil || reply.ID != id {
-		fmt.Fprintln(stderr, "beam: the Beam app that's running is older than this beam and can't be told which TV to use; close its windows, then run this again")
+		fmt.Fprintln(stderr, "beam: the Rimokon app that's running is older than this beam and can't be told which TV to use; close its windows, then run this again")
 		return 1
 	}
 	what := map[string]string{"remote": "the remote", "cast": "the caster"}[window]

@@ -15,7 +15,7 @@ func TestMacSpeakerOnlyViews(t *testing.T) {
 	}{
 		{"PanelView.swift", []string{"if store.speakerMode", "SpeakerControls()", "DevicePicker()"}},
 		{"RemoteView.swift", []string{"if store.speakerMode", "SpeakerControls()", "else if store.loaded", "TVRemoteView(menuStore: menuStore)", "DevicePicker(confirmSwitch: true)"}},
-		{"BeamApp.swift", []string{`Window("Beam remote", id: "remote")`, "store.speakerMode && store.tvs.isEmpty"}},
+		{"BeamApp.swift", []string{`Window("Rimokon remote", id: "remote")`, "store.speakerMode && store.tvs.isEmpty"}},
 		{"Store.swift", []string{"SpeakerOutput.statusArgs", "SpeakerOutput.initialSelection", "speakerOutput?.transportArgs", "guard !speakerMode", "guard revision == selectionRevision", "pinned(words, to: tvID)"}},
 	} {
 		source := read(t, "macos", "Sources", "Beam", test.file)
@@ -25,7 +25,7 @@ func TestMacSpeakerOnlyViews(t *testing.T) {
 			}
 		}
 	}
-	if !strings.Contains(read(t, "macos", "ci-stub", "screenshots.sh"), `wid "Beam remote"`) {
+	if !strings.Contains(read(t, "macos", "ci-stub", "screenshots.sh"), `wid "Rimokon remote"`) {
 		t.Error("Mac CI screenshot title does not match the Remote window")
 	}
 }

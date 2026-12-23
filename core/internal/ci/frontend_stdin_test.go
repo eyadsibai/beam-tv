@@ -204,13 +204,13 @@ func sourceOrder(t *testing.T, text, first, second string) {
 }
 
 const (
-	qmlFrontend = "../../../.config/omarchy/plugins/eyad.beam"
+	qmlFrontend = "../../../.config/omarchy/plugins/eyad.rimokon"
 	appFrontend = "../../../apps/linux"
 	macFrontend = "../../../macos/Sources/Beam"
 )
 
 func TestPluginKeepsPastedValuesOffArgv(t *testing.T) {
-	for _, dir := range []string{qmlFrontend, appFrontend, filepath.Join(appFrontend, "Beam")} {
+	for _, dir := range []string{qmlFrontend, appFrontend, filepath.Join(appFrontend, "Rimokon")} {
 		for _, file := range frontendSources(t, dir, ".qml") {
 			t.Run(filepath.Base(dir)+"/"+filepath.Base(file), func(t *testing.T) {
 				src := qmlWithoutLineComments(frontendSource(t, dir, filepath.Base(file)))

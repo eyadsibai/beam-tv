@@ -10,9 +10,9 @@ import (
 func TestAPackageWithoutTheWindowsSaysSo(t *testing.T) {
 	for bin, says := range map[string]string{
 		"/usr/bin":              "aren't in the .deb and .rpm packages yet",
-		"/usr/lib/beam-tv/bin":  "update or reinstall Beam",
-		"/usr/local/bin":        "update or reinstall Beam",
-		"/home/me/dev/beam/bin": "update or reinstall Beam",
+		"/usr/lib/beam-tv/bin":  "update or reinstall Rimokon",
+		"/usr/local/bin":        "update or reinstall Rimokon",
+		"/home/me/dev/beam/bin": "update or reinstall Rimokon",
 	} {
 		got := missingWindowApp(bin)
 		if !strings.Contains(got, says) || strings.Contains(got, "reinstall") != (bin != "/usr/bin") {
