@@ -1575,7 +1575,7 @@ func TestABroadcastLGsStandingClockRunsOn(t *testing.T) {
 			continue
 		}
 		want := s - 2 // from when its PLAYING was believed
-		if s >= 10 {
+		if s > 10 {   // (at 10 it's a second behind the count, which waits for it: #666)
 			want = s - 3
 		}
 		if got, b := w.place("a"), w.place("b"); text(w.row("a").Get("state")) != "playing" || got != want || b != 0 {
@@ -1787,10 +1787,7 @@ func TestABroadcastLGsClockStandingMidPlayRunsOn(t *testing.T) {
 				w.put(func() { w.tvs["a"].at = at })
 				w.pass(time.Second)
 				w.lookedAt("a")
-				want := 15
-				if at >= 14 {
-					want = int(at)
-				}
+				want := max(15, int(at))
 				step(fmt.Sprintf("the TV at %g", at), want)
 			}
 		})
@@ -1909,7 +1906,10 @@ func TestABroadcastLGPausedMidPlayStaysWhereItWas(t *testing.T) {
 			w.lgAt("resumed, the TV at 0:10", want)
 			w.goesTo(float64(want-1), "a")
 			w.lookedAt("a")
-			w.lgAt("the TV has come on to it", want-1)
+			w.lgAt("the TV has come on to it, within a second", want)
+			w.goesTo(want+1, "a")
+			w.lookedAt("a")
+			w.lgAt("the TV past it", want+1)
 		})
 	}
 }
