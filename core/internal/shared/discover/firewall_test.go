@@ -127,6 +127,7 @@ func TestFirewallDiscoveryCastWithoutMulticast(t *testing.T) {
 }
 
 func TestCastSetupKeepsOnlyAnExistingDisplayAdvertisementID(t *testing.T) {
+	loopbackNet(t) // skips where only 127.0.0.1 is there
 	sim, err := castsim.Start(castsim.Options{Host: "127.77.0.3"})
 	if err != nil {
 		t.Fatal(err)

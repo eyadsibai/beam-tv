@@ -11,6 +11,7 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/caster"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/library"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/naming"
 	"github.com/eyadsibai/beam-tv/core/internal/sleeptimer"
 )
 
@@ -130,18 +131,25 @@ func (b *beam) settingsMove(args []string) int {
 		fmt.Fprint(b.stderr, settingsMoveUsage)
 		return 2
 	}
+	const nothing = "nothing to move: no folder has the old name"
 	if !config.FoldersToMove() { // looked at first: nothing is made for a move that isn't
-		fmt.Fprintln(b.stdout, "nothing to move: no folder has the old name")
+		fmt.Fprintln(b.stdout, nothing)
 		return 0
 	}
-	resume, running, err := caster.Pause()
-	if err != nil {
+	resume, err := caster.Pause()
+	switch {
+	case errors.Is(err, caster.ErrPlaying):
+		return b.die(err.Error() + ", and the cast service uses these folders: end it first (" + naming.Command() + " cast quit), then run this again")
+	case errors.Is(err, caster.ErrServiceStays):
+		return b.die(err.Error() + ", and it uses these folders: finish the check, or run " + naming.Command() + " cast quit, then run this again")
+	case err != nil:
 		return b.failed(err)
 	}
-	if running {
-		return b.die("the cast service is running, and uses these folders: end it first (beam cast quit), then run this again")
-	}
 	defer resume()
+	if !config.FoldersToMove() { // another move was at it meanwhile
+		fmt.Fprintln(b.stdout, nothing)
+		return 0
+	}
 	left, err := config.MoveFolders(b.stdout)
 	if err != nil {
 		return b.failed(err)
