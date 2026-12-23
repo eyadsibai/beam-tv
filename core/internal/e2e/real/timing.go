@@ -21,6 +21,7 @@ import (
 	"unicode"
 
 	"github.com/eyadsibai/beam-tv/core/internal/dlna"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/naming"
 )
 
 const (
@@ -257,13 +258,18 @@ func timeCast(ctx context.Context, r *runner, diagnostic io.Writer, explains boo
 }
 
 // timingLogs are the caster's own log, and Beam's.
-var timingLogs = []struct{ name, path string }{{"cast log", "state/cast/daemon.log"}, {"beam log", "state/beam/beam.log"}}
+func (r *runner) timingLogs() []timingLog {
+	state := filepath.Join(r.root, "state")
+	return []timingLog{{"cast log", filepath.Join(state, "cast", "daemon.log")}, {"beam log", filepath.Join(naming.Path(state), "beam.log")}}
+}
+
+type timingLog struct{ name, path string }
 
 // logged is how long each log is.
 func (r *runner) logged() []int {
 	var out []int
-	for _, l := range timingLogs {
-		text, _ := os.ReadFile(filepath.Join(r.root, l.path)) // none yet: nothing is in it
+	for _, l := range r.timingLogs() {
+		text, _ := os.ReadFile(l.path) // none yet: nothing is in it
 		out = append(out, len(text))
 	}
 	return out
@@ -277,8 +283,8 @@ func (r *runner) explain(ctx context.Context, out io.Writer, from []int) {
 		fmt.Fprintf(out, "e2e: the TV: %s\n", r.hidden(err.Error()))
 	}
 	const most = 1000
-	for i, l := range timingLogs {
-		text, err := os.ReadFile(filepath.Join(r.root, l.path))
+	for i, l := range r.timingLogs() {
+		text, err := os.ReadFile(l.path)
 		if err != nil {
 			fmt.Fprintf(out, "e2e: %s: there's none\n", l.name)
 			continue

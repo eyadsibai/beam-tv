@@ -404,7 +404,7 @@ func TestTimingOfAStartThatHangs(t *testing.T) {
 	}
 	includes(t, out.String(), "FAIL timing_starts\n")
 	for _, want := range []string{
-		"e2e: the TV: power \"Active\", app com.webos.app.livetv\n", "e2e: beam log: ",
+		"e2e: the TV: power \"Active\", app com.webos.app.livetv\n",
 		"starting: the TV says TRANSITIONING, at 0:00\n", " Play: answered after 0.",
 		"e2e: start 1: WRONG: ", "e2e: start 2: WRONG: ",
 	} {
@@ -418,6 +418,9 @@ func TestTimingOfAStartThatHangs(t *testing.T) {
 		if n := len(regexp.MustCompile(want).FindAllString(diag.String(), -1)); n < 6 { // two starts, 5 s each
 			t.Errorf("%d lines of %s\n%s", n, want, diag.String())
 		}
+	}
+	if !regexp.MustCompile(`(?m)^e2e: beam log: \S+ cast INFO \[\d+\] `).MatchString(diag.String()) {
+		t.Errorf("no line of Beam's own log\n%s", diag.String())
 	}
 	if strings.Contains(out.String()+diag.String(), f.tv.Host()) {
 		t.Error("the output gives the TV's address")
