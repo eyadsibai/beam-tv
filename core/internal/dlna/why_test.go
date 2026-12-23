@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -14,8 +15,9 @@ import (
 // What Why says of a command that went wrong can go in a log: no address, and none of the TV's own
 // words, which may hold a link.
 func TestWhyHasNoAddress(t *testing.T) {
-	answer := http.HandlerFunc(nil)
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { answer(w, r) }))
+	var answers atomic.Pointer[http.HandlerFunc]
+	answer := func(h http.HandlerFunc) { answers.Store(&h) }
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { (*answers.Load())(w, r) }))
 	defer srv.Close()
 	fault := func(body string) http.HandlerFunc {
 		return func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(500); io.WriteString(w, body) }
@@ -28,17 +30,18 @@ func TestWhyHasNoAddress(t *testing.T) {
 		{"a page", "no http://192.0.2.7/file/secret", "HTTP 500"},
 		{"an odd code", "<errorCode>http://192.0.2.7</errorCode>", "HTTP 500"},
 	} {
-		if answer = fault(tc.body); why(5*time.Second) != tc.want {
-			t.Errorf("%s: %q, want %q", tc.name, why(5*time.Second), tc.want)
+		answer(fault(tc.body))
+		if got := why(5 * time.Second); got != tc.want {
+			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
 		}
 	}
 	held := make(chan struct{})
-	answer = func(http.ResponseWriter, *http.Request) { <-held }
+	answer(func(http.ResponseWriter, *http.Request) { <-held })
 	if got := why(100 * time.Millisecond); got != "no answer" {
 		t.Errorf("held: %q", got)
 	}
 	close(held)
-	answer = func(w http.ResponseWriter, _ *http.Request) { panic(http.ErrAbortHandler) }
+	answer(func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) })
 	if got := why(5 * time.Second); got != "the TV hung up" {
 		t.Errorf("hung up: %q", got)
 	}
