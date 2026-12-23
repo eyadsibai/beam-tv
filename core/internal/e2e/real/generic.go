@@ -42,7 +42,7 @@ var genericJourneys = append(append([]journey{}, directedJourneys...),
 	journey{"timing_of_starts", castStarts(3)},
 	journey{"timing_of_pauses", castTiming(timePauses(10))},
 	journey{"timing_of_quick_pauses", castTiming(timeQuickPauses(3))},
-	journey{"timing_of_seeks", castTiming(timeSeeks(90, 40, 120, 60, 150, 80, 130, 35, 110, 70))},
+	journey{"timing_of_seeks", castTiming(timeSeeks(90, 40, 120, 60, 150, 80, 130, 35, 117, 70))},
 	journey{"timing_of_seeks_then_pauses", castTiming(timeSeeksThenPauses(90, 40, 120, 60))},
 )
 

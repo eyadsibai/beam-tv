@@ -27,6 +27,9 @@ import (
 const (
 	timingClipName    = "beam-e2e-timing.mp4"
 	timingClipSeconds = 200
+	// timingKeyframes is how far apart its keyframes are, in seconds: an LG may land a seek on the one
+	// before its target (#781).
+	timingKeyframes = 10
 	// timingGap is how often Beam and the TV are each asked where the video is.
 	timingGap = 250 * time.Millisecond
 )
@@ -53,6 +56,9 @@ type timing struct {
 	tv      []timingSample
 	lines   []timingLine
 	checks  []timingCheck
+	asked   []timingCommand // what do ran
+	logged  []int           // how long each log was as it began
+	told    bool            // the logs have been printed
 }
 
 // timingLine is what's printed of a sample.
@@ -169,7 +175,11 @@ func castTiming(actions func(context.Context, *timing) error) func(context.Conte
 		if m == nil {
 			return err
 		}
-		return errors.Join(err, m.judge(diagnostic)) // what it did before a failure too
+		wrong := m.judge(diagnostic) // what it did before a failure too
+		if wrong != nil {
+			m.explain(ctx, diagnostic)
+		}
+		return errors.Join(err, wrong)
 	})
 }
 
@@ -234,8 +244,7 @@ func timeCast(ctx context.Context, r *runner, diagnostic io.Writer, explains boo
 		return nil, err
 	}
 	defer func() { err = errors.Join(err, r.castCleanup(ctx)) }()
-	logged := r.logged()
-	m = &timing{r: r, began: time.Now()}
+	m = &timing{r: r, logged: r.logged(), began: time.Now()}
 	err = m.sample(ctx, player, func(ctx context.Context, m *timing) error {
 		if _, err := r.okWithin(ctx, 120*time.Second, "cast", video); err != nil {
 			return err
@@ -251,8 +260,8 @@ func timeCast(ctx context.Context, r *runner, diagnostic io.Writer, explains boo
 	if err == nil {
 		err = stopCast(ctx, r)
 	}
-	if (err != nil || explains) && ctx.Err() == nil {
-		r.explain(ctx, diagnostic, logged)
+	if err != nil || explains {
+		m.explain(ctx, diagnostic)
 	}
 	return m, err
 }
@@ -275,8 +284,14 @@ func (r *runner) logged() []int {
 	return out
 }
 
-// explain prints the TV's power and app, and what the logs have had since from, with no address.
-func (r *runner) explain(ctx context.Context, out io.Writer, from []int) {
+// explain prints the TV's power and app, and what the logs have had since it began, with no address:
+// once.
+func (m *timing) explain(ctx context.Context, out io.Writer) {
+	if m.told || ctx.Err() != nil {
+		return
+	}
+	m.told = true
+	r, from := m.r, m.logged
 	if tv, err := r.status(ctx); err == nil {
 		fmt.Fprintf(out, "e2e: the TV: power %q, app %s\n", tv.reportedPower, tv.App)
 	} else {
@@ -439,6 +454,7 @@ func (m *timing) say(l timingLine) {
 // do runs one beam cast command, and gives when it began.
 func (m *timing) do(ctx context.Context, words ...string) (float64, error) {
 	from := m.now()
+	m.asked = append(m.asked, timingCommand{from, words[0]})
 	_, err := m.r.okWithin(ctx, 60*time.Second, append([]string{"cast"}, words...)...)
 	return from, err
 }
@@ -474,11 +490,15 @@ func (m *timing) watchSeek(ctx context.Context, name string, target int, wait ti
 	return nil
 }
 
-// print writes a line for each sample, in order.
+// print writes a line for each sample, in order, then one for each pause Beam wasn't asked for: from
+// the TV's own remote, say.
 func (m *timing) print(out io.Writer) {
 	slices.SortStableFunc(m.lines, func(a, b timingLine) int { return cmp.Compare(a.at, b.at) })
 	for _, l := range m.lines {
 		fmt.Fprintf(out, "e2e: sample %.2f %s\n", l.at, l.text)
+	}
+	for _, s := range unaskedPauses(m.tv, m.asked) {
+		fmt.Fprintf(out, "e2e: the TV paused by itself %.2f s in, at %d: Beam wasn't asked to\n", s.at, s.second)
 	}
 }
 

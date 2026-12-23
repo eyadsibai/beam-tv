@@ -65,7 +65,10 @@ DLNA player where it is four times a second as it:
 - seeks ten times, five forward and five back, then runs `cast prev`. Status
   never goes back, and shows no second for over 1.9 s (or the TV's own longest).
   Once the TV plays past the target, status is within a second of it. One sample
-  may be two off, or more of them for half a second in all.
+  may be two off, or more of them for half a second in all. The clip has a keyframe
+  every 10 s, and two targets, 35 and 117, are between them: a TV may land on the
+  one before. Status then has to go there, once, within 2.5 s of the TV saying so
+  (an LG fails this until #781 is done).
 - seeks four times, each with a pause 1 to 2 s later and a resume 3 s after that.
   Status never goes back, and follows the resumed TV as it does after a seek. An
   LG that starts 0.8 s late both times takes it back by two seconds, once: a
@@ -73,13 +76,14 @@ DLNA player where it is four times a second as it:
 
 Every sample goes to standard error as
 `e2e: sample <seconds> <beam or tv> <state> <second> <seconds to answer>`, then a
-line for each action, `ok` or `WRONG`. The TV has two answers, `0.12+0.03`: its
+line for each action, `ok` or `WRONG`. A pause nobody asked Beam for, from the TV's
+own remote say, gets a line too. The TV has two answers, `0.12+0.03`: its
 state, then its position. The samples begin with the load, once a second until it
 plays; until then `app` lines have the app on screen and the TV's power.
 
 A cast has 75 s to play, as Beam's own error comes at 60 s: without that error, the
-TV didn't answer in time. The casters run with `CAST_DEBUG=1`. If anything fails,
-and after each of the three starts, the TV's power and app follow, and what
+TV didn't answer in time. The casters run with `CAST_DEBUG=1`. If anything fails
+or is `WRONG`, and after each of the three starts, the TV's power and app follow, and what
 `daemon.log` and `beam.log` have had since the load, with the TV's answer to Play.
 Keep it all with `2>timing.log`. None of it gives an IPv4 address, a MAC or the
 TV's address.

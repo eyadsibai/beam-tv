@@ -10,12 +10,14 @@ import (
 	"io"
 	"math"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/eyadsibai/beam-tv/core/internal/dlna"
 	"github.com/eyadsibai/beam-tv/core/internal/sim/lg"
 )
 
@@ -99,6 +101,78 @@ func TestTimingVerdictsOnARealLG(t *testing.T) {
 		}
 		same(t, wrong, 7)
 	})
+	// 30ac76e1 on 2026-12-23: seek 35 landed on the keyframe before, at 30, and status went there
+	// 3.3 s later (#781); then the TV was paused by itself, at 116 (#782). The seek's own start and
+	// end weren't kept: here they're from the samples around it.
+	t.Run("a seek between keyframes, and a pause of its own", func(t *testing.T) {
+		r := readRecorded(t, "keyframe")
+		e := r.events[0]
+		text, ok := judgeSeek(r.beam, r.tv, e.from, e.done, e.from+7.5, 35)
+		same(t, ok, false)
+		includes(t, text, "the TV landed at 30, Beam went there after 3.3 s")
+		unasked := unaskedPauses(r.tv, []timingCommand{{e.from, "seek"}})
+		same(t, len(unasked), 1)
+		same(t, unasked[0].second, 116)
+	})
+}
+
+// A TV may say the target of a seek first, and then the keyframe before it, where it goes on from:
+// status may go back once then, soon.
+func TestTimingJudgesASeekToAKeyframe(t *testing.T) {
+	from := func(at0, second float64) func(float64) int {
+		return func(at float64) int { return int(second + at - at0) }
+	}
+	tv := func(says float64) []timingSample { // 35 until says, then 30 and on
+		return each(8, "PLAYING", func(at float64) int {
+			if at < says {
+				return 35
+			}
+			return from(says, 30)(at)
+		})
+	}
+	beam := func(goes float64, then func(float64) int) []timingSample {
+		return each(8, "playing", func(at float64) int {
+			if at < goes {
+				return from(0, 35)(at)
+			}
+			return then(at)
+		})
+	}
+	for _, c := range []struct {
+		name     string
+		beam, tv []timingSample
+		ok       bool
+	}{
+		{"soon after it", beam(2.5, from(1, 30)), tv(1), true},
+		{"the TV never says the target", beam(1.5, from(0, 30)), tv(0), true},
+		{"late", beam(4.5, from(1, 30)), tv(1), false},
+		{"never", beam(9, nil), tv(1), false},
+		{"back twice", beam(2.5, func(at float64) int { return from(1, 30)(at) - int(at/6)*2 }), tv(1), false},
+		{"to another place", beam(2.5, from(1, 27)), tv(1), false},
+		{"though the TV stayed", beam(2.5, from(1, 30)), each(8, "PLAYING", from(0, 35)), false},
+	} {
+		if text, ok := judgeSeek(c.beam, c.tv, 0, 0, 8, 35); ok != c.ok {
+			t.Errorf("%s: %t: %s", c.name, ok, text)
+		}
+	}
+}
+
+// A pause nobody asked Beam for is told apart from one it was.
+func TestTimingTellsAPauseOfTheTVsOwn(t *testing.T) {
+	var tv []timingSample
+	for i, state := range []string{"PLAYING", "PAUSED_PLAYBACK", "TRANSITIONING", "PLAYING", "TRANSITIONING", "PAUSED_PLAYBACK", "PAUSED_PLAYBACK"} {
+		tv = append(tv, timingSample{float64(i), state, 10 + i})
+	}
+	seconds := func(commands ...timingCommand) (out []int) {
+		for _, s := range unaskedPauses(tv, commands) {
+			out = append(out, s.second)
+		}
+		return out
+	}
+	same(t, seconds(timingCommand{0.5, "pause"}, timingCommand{1.5, "resume"}, timingCommand{3.5, "seek"}), []int{15})
+	same(t, seconds(timingCommand{0.5, "pause"}, timingCommand{1.5, "resume"}, timingCommand{3.5, "pause"}), []int(nil))
+	same(t, seconds(timingCommand{0.5, "pause"}, timingCommand{0.6, "seek"}, timingCommand{1.5, "prev"}, timingCommand{3.5, "pause"}, timingCommand{3.6, "seek"}), []int(nil))
+	same(t, seconds(), []int{11, 15})
 }
 
 // each samples what says gives, every quarter second from 0 to end.
@@ -356,6 +430,51 @@ func TestTimingOnFakeDevices(t *testing.T) {
 		t.Error("the output gives the TV's address")
 	}
 	same(t, f.tv.State().Volume, before.Volume)
+	f.verify(t, before)
+}
+
+// A TV paused by somebody else: the log says so, and what's judged wrong gets the caster's log.
+func TestTimingOfATVPausedByItself(t *testing.T) {
+	f := setupFake(t)
+	before := f.tv.State()
+	intent := genericWithoutWake(t, f)
+	intent.run = regexp.MustCompile("^timing_")
+	keyframes := ""
+	actions := func(ctx context.Context, m *timing) error {
+		cmd := exec.CommandContext(ctx, "ffprobe", "-v", "error", "-select_streams", "v", "-skip_frame", "nokey", "-show_entries", "frame=pts_time", "-of", "csv=p=0",
+			filepath.Join(m.r.root, "Videos", timingClipName))
+		out, err := cmd.Output()
+		if err != nil {
+			return err
+		}
+		keyframes = strings.Join(strings.Fields(strings.ReplaceAll(string(out), ",", " ")), " ")
+		player, err := dlna.FindPlayer(ctx, f.tv.Host(), 0)
+		if err != nil {
+			return err
+		}
+		if err = player.Pause(ctx); err != nil {
+			return err
+		}
+		if err = m.r.pause(ctx, time.Second); err != nil {
+			return err
+		}
+		return m.watchSeek(ctx, "seek to 70", 70, 3*time.Second, "seek", "70")
+	}
+	var out, diag bytes.Buffer
+	err := runJourneys(context.Background(), intent, f.sources, f.parent, &out, &diag, []journey{{"timing_paused", castTiming(actions)}})
+	if err == nil || !strings.Contains(err.Error(), "seek to 70: ") {
+		t.Fatalf("%v\n%s", err, diag.String())
+	}
+	if !regexp.MustCompile(`(?m)^e2e: the TV paused by itself \d+\.\d\d s in, at \d+: Beam wasn't asked to$`).MatchString(diag.String()) {
+		t.Errorf("nothing says the TV paused\n%s", diag.String())
+	}
+	includes(t, diag.String(), "e2e: seek to 70: WRONG: ")
+	same(t, strings.Count(diag.String(), " Play: answered after "), 1)
+	var want []string
+	for at := 0; at < timingClipSeconds; at += timingKeyframes {
+		want = append(want, fmt.Sprintf("%d.000000", at))
+	}
+	same(t, keyframes, strings.Join(want, " "))
 	f.verify(t, before)
 }
 

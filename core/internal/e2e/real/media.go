@@ -96,8 +96,12 @@ func (r *runner) clip(ctx context.Context, name string, seconds int) (string, er
 		sound = "anullsrc=duration=" + length
 	}
 	argv := []string{filepath.Join(r.root, "tools", "ffmpeg"), "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=duration=" + length + ":size=320x240:rate=25",
-		"-f", "lavfi", "-i", sound, "-c:v", "libx264", "-pix_fmt", "yuv420p",
-		"-c:a", "aac", "-shortest", "-movflags", "+faststart", path}
+		"-f", "lavfi", "-i", sound, "-c:v", "libx264", "-pix_fmt", "yuv420p"}
+	if name == timingClipName { // its keyframes are where the seeks' judge has them
+		apart := strconv.Itoa(25 * timingKeyframes)
+		argv = append(argv, "-g", apart, "-keyint_min", apart, "-sc_threshold", "0")
+	}
+	argv = append(argv, "-c:a", "aac", "-shortest", "-movflags", "+faststart", path)
 	deadline, cancel := context.WithTimeout(ctx, 120*time.Second)
 	defer cancel()
 	p, err := r.procs.start(deadline, argv, environment(r.env), childIO{})

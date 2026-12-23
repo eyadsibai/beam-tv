@@ -23,7 +23,40 @@ const (
 	// twoOff is how long it may be two seconds from the TV after a seek, in all: an LG's own clock
 	// jumps two at times. A single sample may be, however long the TV took to say the next.
 	twoOff = 0.5
+	// landsIn is how soon status goes to where a seek landed, when the TV says that's before the
+	// target: the TV's clock goes on by a second, and status looks once a second.
+	landsIn = 2.5
 )
+
+// timingCommand is a beam cast command, and when it began.
+type timingCommand struct {
+	at   float64
+	word string
+}
+
+// unaskedPauses are the TV's first samples of each pause nobody asked Beam for.
+func unaskedPauses(tv []timingSample, commands []timingCommand) []timingSample {
+	var out []timingSample
+	was := false
+	for _, s := range tv {
+		asked := false
+		for _, c := range commands {
+			if c.at <= s.at && c.word != "seek" { // a seek leaves a paused TV paused
+				asked = c.word == "pause"
+			}
+		}
+		switch s.state {
+		case "PLAYING":
+			was = false
+		case "PAUSED_PLAYBACK":
+			if !was && !asked {
+				out = append(out, s)
+			}
+			was = true
+		}
+	}
+	return out
+}
 
 // between are the samples from one moment to another.
 func between(samples []timingSample, from, to float64) []timingSample {
@@ -89,7 +122,8 @@ func near(s timingSample, target int) bool { return s.second >= target && s.seco
 // judgeSeek is whether status followed the TV through a seek to target, asked for at from, done at
 // done and watched until to: from when it shows the new place, it never goes back and shows no second for
 // long (or than the TV's own clock does). Once the TV's clock has moved on from the target, it's
-// within a second of it.
+// within a second of it. A TV may land on the keyframe before the target instead, perhaps saying the
+// target first: then status goes there, once and soon, and is judged from there.
 func judgeSeek(beam, tv []timingSample, from, done, to float64, target int) (string, bool) {
 	arrived := func(samples []timingSample) []timingSample {
 		if i := slices.IndexFunc(samples, func(s timingSample) bool { return near(s, target) }); i >= 0 {
@@ -99,12 +133,35 @@ func judgeSeek(beam, tv []timingSample, from, done, to float64, target int) (str
 	}
 	shown := arrived(saying(between(beam, from, to), "playing"))
 	said := arrived(saying(between(tv, from, to), "PLAYING"))
+	landing := ""
+	if all := saying(between(tv, from, to), "PLAYING"); len(all) > 0 {
+		i := slices.IndexFunc(all, func(s timingSample) bool { return s.second < target && s.second >= target-timingKeyframes })
+		if i >= 0 {
+			at := all[i]
+			back := slices.IndexFunc(shown, func(s timingSample) bool { return s.at > at.at-0.3 && s.second < target })
+			for j := 1; back < 0 && j < len(shown); j++ {
+				if shown[j].second < shown[j-1].second {
+					back = j
+				}
+			}
+			landing = fmt.Sprintf("the TV landed at %d, ", at.second)
+			if back < 0 {
+				return landing + "Beam never went there", false
+			}
+			took := shown[back].at - at.at
+			landing += fmt.Sprintf("Beam went there after %.1f s: ", took)
+			if took > landsIn {
+				return landing + "too late", false
+			}
+			target, shown, said = at.second, shown[back:], all[i:]
+		}
+	}
 	running := said
 	for len(running) > 0 && running[0].second <= target {
 		running = running[1:]
 	}
 	if len(shown) == 0 || len(running) == 0 {
-		return fmt.Sprintf("not seen to play on from there: %d samples of Beam's, %d of the TV's", len(shown), len(running)), false
+		return landing + fmt.Sprintf("not seen to play on from there: %d samples of Beam's, %d of the TV's", len(shown), len(running)), false
 	}
 	back := wentBack(shown)
 	held, tvHeld := longest(shown, to), longest(said, to)
@@ -127,14 +184,14 @@ func judgeSeek(beam, tv []timingSample, from, done, to float64, target int) (str
 		}
 	}
 	if compared == 0 {
-		return "no sample of Beam's is near one of the TV's", false
+		return landing + "no sample of Beam's is near one of the TV's", false
 	}
 	early, late := math.Inf(1), math.Inf(-1)
 	for _, s := range changes(running) {
 		lag := s.at - done - float64(s.second-target)
 		early, late = min(early, lag), max(late, lag)
 	}
-	text := fmt.Sprintf("longest second %.1f s (the TV's %.1f), Beam %+d to %+d of the TV (over one off in %d of %d samples), the TV's clock %.1f to %.1f s late",
+	text := landing + fmt.Sprintf("longest second %.1f s (the TV's %.1f), Beam %+d to %+d of the TV (over one off in %d of %d samples), the TV's clock %.1f to %.1f s late",
 		held, tvHeld, least, most, far, compared, early, late)
 	if len(back) > 0 {
 		text += ", back from " + strings.Join(back, ", ")
