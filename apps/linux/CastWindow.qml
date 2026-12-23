@@ -31,7 +31,7 @@ FloatingWindow {
   // A switch to another TV is being asked about here (the tests read it)
   readonly property bool promptShown: switchPrompt.visible
   readonly property color urgent: Style.urgent
-  readonly property color dim: Qt.darker(foreground, 1.55)
+  readonly property color dim: Style.quietFor(foreground, 1.55)
   readonly property string fontFamily: Style.font.family
   readonly property var fakeBar: QtObject {
     readonly property color foreground: win.foreground
@@ -989,7 +989,7 @@ FloatingWindow {
       textFormat: Text.PlainText
       text: "󰕧"
       color: win.foreground
-      opacity: 0.35
+      opacity: Style.iconOpacity(0.35)
       font.family: win.fontFamily
       font.pixelSize: th.glyphSize
     }
@@ -1008,12 +1008,12 @@ FloatingWindow {
       visible: th.playing
       anchors.centerIn: parent
       width: Style.space(24); height: width; radius: width / 2
-      color: Qt.rgba(0, 0, 0, 0.55)
+      color: Style.badge
       Text {
         anchors.centerIn: parent
         textFormat: Text.PlainText
         text: "󰐊"
-        color: "white"
+        color: Style.badgeInk
         font.family: win.fontFamily
         font.pixelSize: Style.font.bodySmall
       }

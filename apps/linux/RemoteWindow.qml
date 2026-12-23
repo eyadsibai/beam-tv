@@ -38,7 +38,7 @@ FloatingWindow {
   // A switch to another TV is being asked about here (the tests read it)
   readonly property bool promptShown: switchPrompt.visible
   readonly property color urgent: Style.urgent
-  readonly property color dim: Qt.darker(foreground, 1.55)
+  readonly property color dim: Style.quietFor(foreground, 1.55)
   readonly property color faint: Qt.rgba(foreground.r, foreground.g, foreground.b, 0.12)
   readonly property string fontFamily: Style.font.family
 
@@ -764,7 +764,7 @@ FloatingWindow {
               textFormat: Text.PlainText
               text: "󰔂"
               color: win.foreground
-              opacity: win.tvUp ? 1 : 0.5
+              opacity: win.tvUp ? 1 : Style.iconOpacity(0.5)
               font.family: win.fontFamily
               font.pixelSize: Style.font.display
             }
@@ -830,6 +830,7 @@ FloatingWindow {
             }
             ToggleSwitch {
               id: powerSwitch
+              mainAction: true
               checked: win.tvUp
               busy: win.waking || (win.svc.busy && win.svc.actionKind === "power")
               foreground: win.foreground
@@ -1303,7 +1304,7 @@ FloatingWindow {
               textFormat: Text.PlainText
               text: "\u{F0D76}"
               color: win.padOn ? win.accent : win.foreground
-              opacity: win.padOn ? 0.55 : 0.14
+              opacity: Style.iconOpacity(win.padOn ? 0.55 : 0.14)
               font.family: win.fontFamily
               font.pixelSize: Style.space(56)
             }
@@ -1329,7 +1330,7 @@ FloatingWindow {
               textFormat: Text.PlainText
               text: strings.t("remote.pad.speedShort").arg(I18n.formatNumber(win.speed, win.speed % 1 ? 1 : 0))
               color: win.speed !== 1 ? win.accent : win.dim
-              opacity: win.speed !== 1 || win.padOn ? 1 : 0.6
+              opacity: win.speed !== 1 || win.padOn ? 1 : Style.textOpacity(0.6)
               font.family: win.fontFamily
               font.pixelSize: Style.font.caption
             }
@@ -2025,7 +2026,7 @@ FloatingWindow {
       scale: rk.down ? 0.93 : 1
       Behavior on scale { NumberAnimation { duration: Style.duration(90); easing.type: Easing.OutCubic } }
       color: rk.emphasized
-        ? Qt.rgba(win.accent.r, win.accent.g, win.accent.b, rk.down ? 0.34 : rkMouse.containsMouse ? 0.26 : 0.18)
+        ? Style.mainKeyFill(rk.down ? 0.34 : rkMouse.containsMouse ? 0.26 : 0.18)
         : Qt.rgba(win.foreground.r, win.foreground.g, win.foreground.b,
                   rk.down ? Style.pressedFillAlpha : rkMouse.containsMouse ? Style.hoverFillAlpha * 1.6
                   : rk.flat ? 0 : Style.normalFillAlpha)
@@ -2036,7 +2037,7 @@ FloatingWindow {
       anchors.centerIn: parent
       textFormat: Text.PlainText
       text: rk.label !== "" ? rk.label : rk.glyph
-      color: rk.emphasized ? win.accent : win.foreground
+      color: rk.emphasized ? Style.mainKeyInk : win.foreground
       font.family: win.fontFamily
       font.pixelSize: rk.label !== "" ? Style.font.title : Math.round(rk.size * 0.42)
       font.bold: rk.label !== ""

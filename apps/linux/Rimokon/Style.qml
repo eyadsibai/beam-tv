@@ -3,13 +3,13 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 
-// Beam's look: colours, type, spacing, corners and motion, for the remote and the caster.
+// Rimokon's look: colours, type, spacing, corners and motion, for the remote and the caster.
 //
 // Inside Omarchy it follows the current Omarchy theme, as the shell's own Style and Color
 // do: the palette from the theme's colors.toml, type, spacing and control states from its
 // shell.toml (with ~/.config/omarchy/shell.toml on top), and corners and motion from
-// Hyprland. So the app looks as the bar plugin's windows did. Anywhere else it uses Beam's
-// own default look (docs/design.md's palette), with the same shapes.
+// Hyprland. So the app looks as the bar plugin's windows did. Anywhere else it has Rimokon's
+// own colours (docs/design.md), by day or at night as the desktop says, with the same shapes.
 QtObject {
   id: root
 
@@ -19,14 +19,40 @@ QtObject {
   readonly property bool omarchy: colorsFile.found
 
   // ---- colours ----
-  // Beam's palette, for outside Omarchy: the page, its cream ink, the amber beam
-  readonly property var defaults: ({
-    foreground: "#e8e3da", background: "#0e0c09", accent: "#fcba43", urgent: "#f66d67"
-  })
-  property color foreground: defaults.foreground
-  property color background: defaults.background
-  property color accent: defaults.accent
-  property color urgent: defaults.urgent
+  // Rimokon's own, for outside Omarchy: celadon by day, aubergine at night (and when the
+  // desktop doesn't say), changing with the desktop's setting. The accent and what goes on it
+  // are the phone remote's for a chosen or pressed key (--strong, --on-strong in web.html).
+  // An error is in the full ink, where other status text is quiet: it isn't persimmon, which
+  // is Power's alone.
+  readonly property bool day: Qt.styleHints.colorScheme === Qt.Light
+  readonly property var own: day
+    ? ({ foreground: "#3a1238", background: "#bcdccb", accent: "#3a1238", urgent: "#3a1238", quiet: "#5a3557", accentInk: "#f3faf5" })
+    : ({ foreground: "#f3faf5", background: "#240a23", accent: "#bcdccb", urgent: "#f3faf5", quiet: "#cdb9cc", accentInk: "#3a1238" })
+  // Omarchy's, from its theme (loadColors)
+  property var theme: ({})
+  readonly property color foreground: omarchy ? theme.foreground : own.foreground
+  readonly property color background: omarchy ? theme.background : own.background
+  readonly property color accent: omarchy ? theme.accent : own.accent
+  readonly property color urgent: omarchy ? theme.urgent : own.urgent
+  // Power, outside Omarchy: the one main action
+  readonly property color power: "#ff5a36"
+  readonly property color powerInk: "#3a1238"
+
+  // Quieter text: the foreground darkened by `factor` in Omarchy. By day that would make dark
+  // text stronger, so Rimokon's own look has a colour for it.
+  function quietFor(fg, factor) { return omarchy ? Qt.darker(fg, factor) : own.quiet }
+  function disabledFor(fg) { return omarchy ? Qt.darker(fg, 2.0) : alpha(fg, 0.45) }
+  // How far something fades back, but never so far that Rimokon's own colours can't be read:
+  // an icon keeps 3 to 1 against its ground, text stays whole
+  function iconOpacity(o) { return omarchy ? o : Math.max(o, 0.6) }
+  function textOpacity(o) { return omarchy ? o : 1 }
+  // The main keys (OK, play): a tint and an outline of the accent in Omarchy, else filled
+  // with it, as on the phone remote
+  function mainKeyFill(a) { return omarchy ? alpha(accent, a) : alpha(accent, 1 - (a - 0.18)) }
+  readonly property color mainKeyInk: omarchy ? accent : own.accentInk
+  // The play sign over a video's picture
+  readonly property color badge: omarchy ? Qt.rgba(0, 0, 0, 0.55) : own.accent
+  readonly property color badgeInk: omarchy ? "white" : own.accentInk
 
   // Tooltips: [tooltip] in the theme's shell.toml, else the palette
   readonly property color tooltipBackground: roleColor(shellValues["tooltip.background"], background)
@@ -143,10 +169,12 @@ QtObject {
       let m = line.match(/^\s*([A-Za-z0-9_-]+)\s*=\s*["']?(#[0-9A-Fa-f]{6})["']?\s*(#.*)?$/)
       if (m) named[m[1]] = m[2]
     })
-    foreground = named.foreground || named.color7 || "#cacccc"
-    background = named.background || named.color0 || "#101315"
-    accent = named.accent || named.color4 || "#cacccc"
-    urgent = named.red || named.color1 || "#a55555"
+    theme = {
+      foreground: named.foreground || named.color7 || "#cacccc",
+      background: named.background || named.color0 || "#101315",
+      accent: named.accent || named.color4 || "#cacccc",
+      urgent: named.red || named.color1 || "#a55555"
+    }
   }
   // shell.toml as "section.key" -> the raw value
   function parseShell(raw) {
@@ -170,14 +198,8 @@ QtObject {
     path: root.themeDir + "/colors.toml"
     watchChanges: true
     printErrors: false
-    onLoaded: { found = true; root.loadColors(text()) }
-    onLoadFailed: {
-      found = false
-      root.foreground = root.defaults.foreground
-      root.background = root.defaults.background
-      root.accent = root.defaults.accent
-      root.urgent = root.defaults.urgent
-    }
+    onLoaded: { root.loadColors(text()); found = true }
+    onLoadFailed: found = false
     onFileChanged: reload()
   }
   property FileView shellFile: FileView {
