@@ -370,6 +370,7 @@ func TestTimingEndsWithAFailedCommand(t *testing.T) {
 	var out, diag bytes.Buffer
 	began := time.Now()
 	err := runJourneys(context.Background(), intent, f.sources, f.parent, &out, &diag, []journey{{"timing_fails", castTiming(func(ctx context.Context, m *timing) error {
+		m.checks = append(m.checks, timingCheck{"before it", func(beam, _ []timingSample) (string, bool) { return "judged", len(beam) > 0 }})
 		_, err := m.do(ctx, "toggle") // not one of its commands
 		return err
 	})}})
@@ -380,6 +381,7 @@ func TestTimingEndsWithAFailedCommand(t *testing.T) {
 		t.Errorf("it took %s", took)
 	}
 	includes(t, out.String(), "FAIL timing_fails\n")
+	includes(t, diag.String(), "e2e: before it: ok: judged\n") // what it did before that is judged still
 	includes(t, diag.String(), "e2e: sample ")
 	f.verify(t, before)
 }
