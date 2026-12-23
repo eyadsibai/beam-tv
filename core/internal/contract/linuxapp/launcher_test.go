@@ -89,7 +89,7 @@ func TestWindowAfterTVPick(t *testing.T) {
 		wantChoicesSaid(t, h, tc.args, tc.want, tc.said)
 	}
 	_ = os.Remove(h.Path("choices"))
-	h.Beam("attic", "remote", "--window").Want(1, "", "beam: no TV named attic (beam tvs lists them)\n")
+	h.Beam("attic", "remote", "--window").Want(1, "", "beam: no TV named attic (rimokon tvs lists them)\n")
 	h.Beam("-t", "attic", "remote", "--window").Want(2, "", "beam: no TV called 'attic' (known: den, bedroom)\n")
 	if _, err := os.Stat(h.Path("choices")); !os.IsNotExist(err) {
 		t.Errorf("unknown TV reached the app: %v", err)
@@ -123,7 +123,7 @@ func TestWindowRejectsInvalidSettingsBeforeDispatch(t *testing.T) {
 func TestWindowWaitsForSettingsMigration(t *testing.T) {
 	h := choicesHome(t)
 	h.File("config/beam/config", "BEAM_TV=den\nBEAM_TV_den=\"lg 127.250.250.250\"\n", 0o600)
-	want := "beam: the old settings format is no longer read; run: beam settings migrate (or: beam settings migrate --print)\n"
+	want := "beam: the old settings format is no longer read; run: rimokon settings migrate (or: rimokon settings migrate --print)\n"
 	for _, args := range [][]string{{"gui"}, {"remote", "--window"}, {"cast", "--window", "--toggle"}, {"-t", "den", "remote", "--window"}, {"den", "remote", "--window"}} {
 		h.Beam(args...).Want(78, "", want)
 	}
@@ -133,9 +133,9 @@ func TestWindowWaitsForSettingsMigration(t *testing.T) {
 }
 func TestWindowUsage(t *testing.T) {
 	h := choicesHome(t)
-	h.Beam("remote", "--window", "--big").Want(2, "", "usage: beam remote --window [--toggle | --check]\n")
-	h.Beam("cast", "--window", "--toggle", "--check").Want(2, "", "usage: beam cast --window [--toggle | --check]\n")
-	h.Beam("gui", "ignored", "extra argument").Want(1, "", "beam: usage: beam gui   (the caster window, as beam cast --window)\n")
+	h.Beam("remote", "--window", "--big").Want(2, "", "usage: rimokon remote --window [--toggle | --check]\n")
+	h.Beam("cast", "--window", "--toggle", "--check").Want(2, "", "usage: rimokon cast --window [--toggle | --check]\n")
+	h.Beam("gui", "ignored", "extra argument").Want(1, "", "beam: usage: rimokon gui   (the caster window, as rimokon cast --window)\n")
 	if _, err := os.Stat(h.Path("choices")); !os.IsNotExist(err) {
 		t.Errorf("bad options reached the app: %v", err)
 	}
@@ -183,7 +183,7 @@ func TestWindowFindsCheckoutApp(t *testing.T) {
 	alias := contract.Repo("apps", "linux", "open-window")
 	target, err := os.Readlink(alias)
 	if err != nil || target != "../../.local/bin/beam" {
-		t.Fatalf("checkout app lacks its native Beam alias: %q (%v)", target, err)
+		t.Fatalf("checkout app lacks its native Rimokon alias: %q (%v)", target, err)
 	}
 	app := h.Path("apps/linux") // relative to the scratch executable in install/bin
 	if err := os.MkdirAll(app, 0700); err != nil {
@@ -238,7 +238,7 @@ case $(cat "$HOME/answer") in
   old) echo "Function not found." ;;
   hung) exit 3 ;;
 esac`)
-	const old = "beam: the Rimokon app that's running is older than this beam and can't be told which TV to use; close its windows, then run this again\n"
+	const old = "beam: the Rimokon app that's running is older than this rimokon and can't be told which TV to use; close its windows, then run this again\n"
 	for _, tc := range []struct {
 		answer, window string
 		code           int

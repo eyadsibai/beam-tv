@@ -77,7 +77,7 @@ func (b *beam) own(words []string) (code int, done bool) {
 		return b.library(args), true
 	case "tvs", "speakers", "discover":
 		if len(args) > 1 || len(args) == 1 && args[0] != "--json" {
-			fmt.Fprintf(b.stderr, "beam: usage: beam %s [--json]\n", cmd)
+			fmt.Fprintf(b.stderr, "%s: usage: rimokon %s [--json]\n", naming.Command(), cmd)
 			return 2, true
 		}
 	case "setup":
@@ -91,15 +91,15 @@ func (b *beam) own(words []string) (code int, done bool) {
 		}
 	case "firewall":
 		if len(args) > 0 && args[0] != "add" && args[0] != "remove" {
-			return b.die("usage: beam firewall [remove]"), true
+			return b.die("usage: rimokon firewall [remove]"), true
 		}
 	case "use":
 		if len(args) != 1 {
-			return b.die("usage: beam use <tv>   (see: beam tvs)"), true
+			return b.die("usage: rimokon use <tv>   (see: rimokon tvs)"), true
 		}
 	case "forget":
 		if len(args) != 1 {
-			return b.die("usage: beam forget <tv>"), true
+			return b.die("usage: rimokon forget <tv>"), true
 		}
 	}
 	if snapshot == nil {
@@ -119,7 +119,7 @@ func (b *beam) own(words []string) (code int, done bool) {
 	return 0, true
 }
 
-const settingsMoveUsage = "beam settings move\nGive the settings, state and cache folders their new name, rimokon. The old name stays as a link. A folder your dotfiles manage is left alone.\n"
+const settingsMoveUsage = "rimokon settings move\nGive the settings, state and cache folders their new name, rimokon. The old name stays as a link. A folder your dotfiles manage is left alone.\n"
 
 // settingsMove is beam settings move (config.MoveFolders).
 func (b *beam) settingsMove(args []string) int {
@@ -139,9 +139,9 @@ func (b *beam) settingsMove(args []string) int {
 	resume, err := caster.Pause()
 	switch {
 	case errors.Is(err, caster.ErrPlaying):
-		return b.die(err.Error() + ", and the cast service uses these folders: end it first (" + naming.Command() + " cast quit), then run this again")
+		return b.die(err.Error() + ", and the cast service uses these folders: end it first (rimokon cast quit), then run this again")
 	case errors.Is(err, caster.ErrServiceStays):
-		return b.die(err.Error() + ", and it uses these folders: finish the check, or run " + naming.Command() + " cast quit, then run this again")
+		return b.die(err.Error() + ", and it uses these folders: finish the check, or run rimokon cast quit, then run this again")
 	case err != nil:
 		return b.failed(err)
 	}
@@ -155,7 +155,7 @@ func (b *beam) settingsMove(args []string) int {
 		return b.failed(err)
 	}
 	for _, why := range left {
-		fmt.Fprintln(b.stderr, "beam: "+why.Error())
+		fmt.Fprintln(b.stderr, naming.Command()+": "+why.Error())
 	}
 	if len(left) > 0 {
 		return 1
@@ -164,7 +164,7 @@ func (b *beam) settingsMove(args []string) int {
 }
 
 func (b *beam) settingsMigration(args []string) int {
-	const usage = settingsMoveUsage + "beam settings migrate [--print]\nConvert the former plain config to config.toml once. --print writes only the conversion to stdout. The converter will be removed in a later release.\n"
+	const usage = settingsMoveUsage + "rimokon settings migrate [--print]\nConvert the former plain config to config.toml once. --print writes only the conversion to stdout. The converter will be removed in a later release.\n"
 	if len(args) == 0 || args[0] == "--help" || args[0] == "-h" || len(args) == 2 && args[0] == "migrate" && (args[1] == "--help" || args[1] == "-h") {
 		fmt.Fprint(b.stdout, usage)
 		return 0
@@ -228,7 +228,7 @@ func exit(code int) error {
 }
 
 // errNoTV is beam link's with no TV to link.
-var errNoTV = errors.New("no TV set up yet; run: beam setup")
+var errNoTV = errors.New("no TV set up yet; run: rimokon setup")
 
 func (b *beam) settingsCommand(cmd string, args []string, snapshot config.DispatchSettings) error {
 	s := snapshot.Values
@@ -237,11 +237,11 @@ func (b *beam) settingsCommand(cmd string, args []string, snapshot config.Dispat
 	case "tvs", "speakers": // they need no current TV: one that's gone marks none
 		if len(args) == 0 {
 			if names, _ := config.TVs(s); cmd == "tvs" && len(names) == 0 {
-				fmt.Fprintln(b.stderr, "beam: no TV is set up yet; run: beam setup")
+				fmt.Fprintln(b.stderr, naming.Command()+": no TV is set up yet; run: rimokon setup")
 				return nil
 			}
 			if names, _ := config.Speakers(s); cmd == "speakers" && len(names) == 0 {
-				fmt.Fprintln(b.stderr, "beam: no speaker is set up yet; run: beam setup")
+				fmt.Fprintln(b.stderr, naming.Command()+": no speaker is set up yet; run: rimokon setup")
 				return nil
 			}
 		}
@@ -280,7 +280,7 @@ func (b *beam) settingsCommand(cmd string, args []string, snapshot config.Dispat
 			fmt.Fprintf(b.stdout, "forgot %s\n", name)
 			// Its timer isn't for another TV that's given the name
 			if _, err := sleeptimer.Cancel(context.Background(), name); err != nil {
-				fmt.Fprintf(b.stderr, "beam: its sleep timer is still there: %s\n", err)
+				fmt.Fprintf(b.stderr, "%s: its sleep timer is still there: %s\n", naming.Command(), err)
 			}
 		}
 		return err
@@ -313,7 +313,7 @@ func (b *beam) settingsCommand(cmd string, args []string, snapshot config.Dispat
 		return b.discover(len(args) == 1, s)
 	}
 	if len(args) != 1 {
-		return errors.New("usage: beam link <speaker|none>   (see: beam speakers)")
+		return errors.New("usage: rimokon link <speaker|none>   (see: rimokon speakers)")
 	}
 	if tv.Value("name") == "" {
 		return errNoTV
@@ -335,17 +335,17 @@ func (b *beam) failed(err error) int {
 	}
 	var legacy config.LegacyConfig
 	if errors.As(err, &legacy) {
-		fmt.Fprintf(b.stderr, "beam: %s\n", err)
+		fmt.Fprintf(b.stderr, "%s: %s\n", naming.Command(), err)
 		b.logErr = "settings migration required"
 		return config.LegacyConfigExit
 	}
 	var notPlain config.NotPlain
 	if errors.As(err, &notPlain) { // (what it says of the line, the log has none of)
-		fmt.Fprintf(b.stderr, "beam: %s\n", err)
+		fmt.Fprintf(b.stderr, "%s: %s\n", naming.Command(), err)
 		b.logErr = notPlain.ForLog()
 		return 2
 	}
-	fmt.Fprintf(b.stderr, "beam: %s\n", strings.Trim(config.Describe(err), "'"))
+	fmt.Fprintf(b.stderr, "%s: %s\n", naming.Command(), strings.Trim(config.Describe(err), "'"))
 	var lookup config.LookupError
 	var readOnly config.ReadOnlyConfig
 	var notText config.NotUTF8

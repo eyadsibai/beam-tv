@@ -91,7 +91,7 @@ func TestDarwinNixDLNAArtifactCoverage(t *testing.T) {
 		}
 		_, checks, found := strings.Cut(text, "      checks = forAllSystems (pkgs: {")
 		checks, _, end = strings.Cut(checks, "\n      formatter = ")
-		if !found || !end || !strings.Contains(checks, `beam-tv = self.packages.${pkgs.stdenv.hostPlatform.system}.default;`) ||
+		if !found || !end || !strings.Contains(checks, `beam-core = pkgs.callPackage beamCore { tested = true; };`) ||
 			!strings.Contains(checks, `// pkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isDarwin {`) ||
 			!strings.Contains(checks, `beam-darwin-dlna = pkgs.callPackage darwinDlnaCheck {
           beam-core = self.packages.${pkgs.stdenv.hostPlatform.system}.beam-core;
@@ -121,7 +121,11 @@ func TestDarwinNixDLNAArtifactCoverage(t *testing.T) {
 		}
 		const nativeCheck = `nix build --option sandbox relaxed -L ".#checks.$(nix eval --impure --raw --expr builtins.currentSystem).beam-darwin-dlna"`
 		const defaultBuild = `nix build --option sandbox false -L .#beam-tv`
-		proofAt, buildAt := strings.Index(check, nativeCheck), strings.Index(check, defaultBuild)
+		const tests = `nix build --option sandbox false --max-jobs 1 --no-link -L ".#checks.$system.beam-core" ".#checks.$system.beam-tv"`
+		proofAt, buildAt, testsAt := strings.Index(check, nativeCheck), strings.Index(check, defaultBuild), strings.Index(check, tests)
+		if testsAt < 0 || buildAt <= testsAt {
+			t.Error("the Mac must run the Nix checks' tests before it builds the package that people install")
+		}
 		if !strings.Contains(setup, "uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086") ||
 			!strings.Contains(setup, "sandbox = relaxed") ||
 			!strings.Contains(check, `go -C core test -count=1 -v ./internal/contract -run '^TestDarwinNixWitness'`) || proofAt < 0 {
@@ -132,7 +136,7 @@ func TestDarwinNixDLNAArtifactCoverage(t *testing.T) {
 			return
 		}
 		for _, want := range []string{
-			`./result/bin/beam help | grep -q 'beam help <command>'`,
+			`./result/bin/beam help | grep -q 'rimokon help <command>'`,
 			`packaged=$(readlink ./result/lib/beam-tv/bin/beam)`,
 			`core="$(nix path-info .#beam-core)/bin/beam"`,
 			`test "$packaged" = "$core"`,

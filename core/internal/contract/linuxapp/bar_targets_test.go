@@ -157,7 +157,7 @@ later.shift()();
 want("for den", statusProcess.command, ["beam", "-t", "=den", "status", "--json"]);
 statusErr.text = "beam: /home/x/.config/beam/config.toml:3: invalid TOML settings\n";
 statusExited(2);
-want("settings beam can't read keep the pick", root.selected, "den");
+want("settings rimokon can't read keep the pick", root.selected, "den");
 want("and say so", failed, [2]);
 later.length = 0;
 statusErr.text = "beam: no TV called 'den' (known: bedroom)\n";

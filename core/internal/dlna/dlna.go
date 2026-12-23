@@ -45,7 +45,7 @@ const usage = `dlna — talk to any DLNA/UPnP TV (LG, Samsung, ...).
 
 The TV fetches the file from this machine on TCP port $DLNA_PORT (default 8765) and
 answers discovery on UDP to the same port, so a firewall must allow both:
-  sudo ufw allow from <tv-ip> to any port 8765      (or just: beam firewall)
+  sudo ufw allow from <tv-ip> to any port 8765      (or just: rimokon firewall)
 `
 
 var stdout io.Writer = os.Stdout
@@ -303,7 +303,7 @@ func between(s, open, close string, sameLine bool, all bool) []string {
 // ErrDiscoveryTimeout is a missing SSDP reply, rather than an invalid description
 // or a service the TV explicitly doesn't offer.
 var ErrDiscoveryTimeout = errors.New("didn't answer DLNA discovery. Is the TV on? If it is, the firewall is\n" +
-	"probably dropping the reply. Fix it once with:  beam firewall")
+	"probably dropping the reply. Fix it once with:  rimokon firewall")
 
 // cutShort is a step that failed as its time ran out: it says what the step said, and is the
 // context's error for errors.Is.

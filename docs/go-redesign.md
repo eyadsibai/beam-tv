@@ -1,5 +1,7 @@
 # One `beam`: the Go redesign
 
+> Rimokon was called Beam when this was written, and the old name is kept here.
+
 The historical Go port notes below record the design and intermediate states of the 2026 redesign. The earlier shell-based settings reads, edit checks, auto-imports and fallback modes were retired. As of v0.11.0, [configuration](configuration.md) uses TOML exclusively, with an explicit temporary converter and no automatic old-layout migration.
 
 Status at approval on 2026-12-11: only the LG code that would become the first driver had been built.

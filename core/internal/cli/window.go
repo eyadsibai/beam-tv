@@ -9,6 +9,7 @@ import (
 	"runtime"
 
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/naming"
 )
 
 // windowForm recognizes the desktop window commands before connecting to a device.
@@ -23,7 +24,7 @@ func (b *beam) windowForm(ctx context.Context, words []string) (int, bool) {
 	}
 	if len(words) > 0 && words[0] == "gui" {
 		if len(words) != 1 {
-			return b.die("usage: beam gui   (the caster window, as beam cast --window)"), true
+			return b.die("usage: rimokon gui   (the caster window, as rimokon cast --window)"), true
 		}
 		words = []string{"cast", "--window"}
 	} else if !isWindow(words) {
@@ -43,7 +44,7 @@ func (b *beam) windowForm(ctx context.Context, words []string) (int, bool) {
 		if positional != "" {
 			name, ok := config.TVNamed(positional, snapshot.Values)
 			if !ok {
-				return b.die("no TV named " + positional + " (beam tvs lists them)"), true
+				return b.die("no TV named " + positional + " (rimokon tvs lists them)"), true
 			}
 			b.wantTV = name
 			if tv, err := config.ResolveTV(name, snapshot.Values); err == nil && tv != nil {
@@ -57,7 +58,7 @@ func (b *beam) windowForm(ctx context.Context, words []string) (int, bool) {
 				_, err = config.Pick(b.wantTV, nil, "TV")
 			}
 			if err != nil {
-				fmt.Fprintf(b.stderr, "beam: %s\n", err)
+				fmt.Fprintf(b.stderr, "%s: %s\n", naming.Command(), err)
 				var lookup config.LookupError
 				if errors.As(err, &lookup) {
 					b.logErr = lookup.ForLog()
@@ -80,7 +81,7 @@ func validWindowArgs(args []string) bool {
 // openWindow finds the app's QML beside the program, or at the explicit override.
 func (b *beam) openWindow(ctx context.Context, window string, args []string) int {
 	if !validWindowArgs(args) {
-		fmt.Fprintf(b.stderr, "usage: beam %s --window [--toggle | --check]\n", window)
+		fmt.Fprintf(b.stderr, "usage: rimokon %s --window [--toggle | --check]\n", window)
 		return 2
 	}
 	if runtime.GOOS == "darwin" {
@@ -112,7 +113,7 @@ func (b *beam) openWindow(ctx context.Context, window string, args []string) int
 			return launchWindow(ctx, app, window, args, device, env, windowToolBin(app, b.startedAs, executable), b.stdout, b.stderr)
 		}
 	}
-	fmt.Fprintln(b.stderr, "beam: "+missingWindowApp(bin))
+	fmt.Fprintln(b.stderr, naming.Command()+": "+missingWindowApp(bin))
 	return 5
 }
 
@@ -120,7 +121,7 @@ func (b *beam) openWindow(ctx context.Context, window string, args []string) int
 // packages put the program itself in /usr/bin, and they don't have the app: a reinstall wouldn't help.
 func missingWindowApp(bin string) string {
 	if bin == "/usr/bin" {
-		return "the remote and caster windows aren't in the .deb and .rpm packages yet (https://github.com/eyadsibai/beam-tv/issues/773); for a remote in a browser, run: rimokon web"
+		return "the remote and caster windows aren't in the .deb and .rpm packages yet (https://github.com/eyadsibai/rimokon/issues/773); for a remote in a browser, run: rimokon web"
 	}
 	return "the remote app isn't installed (share/beam-tv/apps/linux); update or reinstall Rimokon"
 }

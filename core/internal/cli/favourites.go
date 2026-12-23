@@ -14,6 +14,7 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/apps"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/naming"
 )
 
 // beam apps [--json] [--refresh]: your favourite apps (apps in config.toml), and which of them the TV can
@@ -25,16 +26,16 @@ const (
 	appsAskFor   = 20 * time.Second // how long a TV may take to list them
 )
 
-var appsUsage = "usage: beam apps [--json] [--refresh]   (or: beam apps --all [--json])"
+var appsUsage = "usage: rimokon apps [--json] [--refresh]   (or: rimokon apps --all [--json])"
 
-var appsHelp = fmt.Sprintf(`beam apps [--json] [--refresh]
+var appsHelp = fmt.Sprintf(`rimokon apps [--json] [--refresh]
 
-Your favourite apps (apps in ~/.config/beam/config.toml, default
+Your favourite apps (apps in ~/.config/rimokon/config.toml, default
 "%s") and which of them the current TV can open.
 The remotes show a button for each one it can. --refresh asks the TV again
 instead of using the list it gave in the last %d minutes.
 
-beam apps --all [--json] lists the apps on the TV instead (Android TV: with network debugging).
+rimokon apps --all [--json] lists the apps on the TV instead (Android TV: with network debugging).
 `, strings.Join(apps.DefaultFavourites, ", "), int(appsCacheFor/time.Minute))
 
 // isFavourites says whether beam apps' arguments ask for the favourites: anything but --all.
@@ -57,7 +58,7 @@ func (b *beam) favourites(ctx context.Context, tv *config.Dict, args []string) i
 				fmt.Fprint(b.stdout, appsHelp)
 				return 0
 			}
-			fmt.Fprintf(b.stderr, "beam: %s\n", appsUsage)
+			fmt.Fprintf(b.stderr, "%s: %s\n", naming.Command(), appsUsage)
 			return 2
 		}
 	}

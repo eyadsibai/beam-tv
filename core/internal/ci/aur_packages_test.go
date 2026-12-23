@@ -134,10 +134,20 @@ func TestOtherPackagesDoNotWrapOptionalOrTestTools(t *testing.T) {
 	}
 }
 
+// Arch's makepkg makes a -debug package beside each by default, and yay installs it. Any two of
+// those have the same file, so a move between the names would fail.
+func TestAURPackagesHaveNoDebugPackages(t *testing.T) {
+	for _, pkg := range allAURPackages {
+		packagingRequireAll(t, unquoteFields(packageField(aurPKGBUILD(t, pkg), "options")), "!debug")
+	}
+}
+
+// Any two of them are the same program in the same places. The old names have no version there:
+// those packages go on getting every release.
 func TestAURPackagesReplaceEachOtherAndOldGitPackage(t *testing.T) {
-	for _, pkg := range aurPackages {
+	for _, pkg := range allAURPackages {
 		var want []string
-		for _, other := range append(slices.Clone(aurPackages), "beam-tv-git", "beam-tv<0.13.0", "beam-tv-bin<0.13.0") {
+		for _, other := range append(slices.Clone(allAURPackages), "beam-tv-git") {
 			if other != pkg {
 				want = append(want, other)
 			}
@@ -454,8 +464,8 @@ func TestReleaseBuildsEmbedBeamVersion(t *testing.T) {
 }
 
 func TestVersionIsDocumented(t *testing.T) {
-	for _, path := range []string{"README.md", "docs/using-beam.md", "skills/beam/SKILL.md", "site/index.html"} {
-		if text := packagingRead(t, filepath.Join(packagingRoot(t), path)); !strings.Contains(text, "beam version") {
+	for _, path := range []string{"README.md", "docs/using-beam.md", "skills/rimokon/SKILL.md", "site/index.html"} {
+		if text := packagingRead(t, filepath.Join(packagingRoot(t), path)); !strings.Contains(text, "rimokon version") && !strings.Contains(text, "beam version") {
 			t.Errorf("%s omits the installed version command", path)
 		}
 	}
@@ -491,8 +501,8 @@ func TestOtherPackagesRetireBeamCoreLink(t *testing.T) {
 // and the release. Keep this check runnable on Linux as well.
 func TestMacFirewallNamesInstalledBeam(t *testing.T) {
 	source := packagingRead(t, filepath.Join(packagingRoot(t), "core/internal/cli/firewall.go"))
-	if strings.Contains(source, "allow beam-core for casting") || !strings.Contains(source, "allow beam for casting") {
-		t.Error("the Mac firewall advice must name beam")
+	if strings.Contains(source, "allow beam for casting") || !strings.Contains(source, "allow rimokon for casting") {
+		t.Error("the Mac firewall advice must name rimokon")
 	}
 }
 

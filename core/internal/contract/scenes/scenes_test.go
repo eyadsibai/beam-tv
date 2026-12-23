@@ -1,7 +1,7 @@
 //go:build linux || darwin
 
-// Package scenes is beam's contract on scenes: beam <scene> runs ~/.config/beam/scenes/<scene>,
-// a beam command a line, and beam scenes lists them. What each prints, its exit code, and what
+// Package scenes is beam's contract on scenes: rimokon <scene> runs ~/.config/beam/scenes/<scene>,
+// a beam command a line, and rimokon scenes lists them. What each prints, its exit code, and what
 // its lines ran, checked by a stand-in for cast.
 package scenes
 

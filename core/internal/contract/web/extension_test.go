@@ -185,7 +185,7 @@ func TestTheTVList(t *testing.T) {
 	}))
 	for _, odd := range []string{"not json", "5"} {
 		w.answer(object{"beam tvs --json": odd})
-		jsonEqual(t, w.req("GET", "/tvs", nil, h).object(t), object{"ok": false, "error": "beam tvs didn't return its usual JSON", "data": nil})
+		jsonEqual(t, w.req("GET", "/tvs", nil, h).object(t), object{"ok": false, "error": "rimokon tvs didn't return its usual JSON", "data": nil})
 	}
 }
 
@@ -222,7 +222,7 @@ func TestTheExampleFindsTheKey(t *testing.T) {
 			if c.link {
 				must(t, os.Symlink("rimokon", h.Path(".local/state/beam")))
 			}
-			h.Run("bash", "-c", string(header[1])).Want(0, "X-Beam-Token: key-of-"+c.want+"\nContent-Type: application/json\n", "")
+			h.Run("bash", "-c", string(header[1])).Want(0, "X-Rimokon-Token: key-of-"+c.want+"\nContent-Type: application/json\n", "")
 		})
 	}
 }

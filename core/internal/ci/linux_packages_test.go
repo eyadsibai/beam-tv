@@ -1,10 +1,12 @@
 package ci
 
 import (
+	"cmp"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -72,7 +74,7 @@ esac`, 0700)
 			if tc.files == len(paths) { // the rename's inputs are TestRimokonReleaseRequiresCompleteRenameInputs's
 				for _, name := range []string{
 					"packaging/aur/rimokon/PKGBUILD", "packaging/aur/rimokon-bin/PKGBUILD", "packaging/aur/beam-tv/PKGBUILD", "packaging/aur/beam-tv-bin/PKGBUILD",
-					"packaging/aur/install-files.sh", "packaging/aur/check-files.sh", "packaging/aur/check-arm64.sh", "packaging/aur/rimokon.install",
+					"packaging/aur/install-files.sh", "packaging/aur/check-files.sh", "packaging/aur/check-arm64.sh", "packaging/aur/rimokon.install", "packaging/aur/beam-tv.install",
 					"packaging/homebrew/Formula/rimokon.rb", "packaging/homebrew/Casks/rimokon.rb", "packaging/homebrew/tap.sh", "examples/systemd/rimokon-mpris.service",
 				} {
 					if err := os.MkdirAll(filepath.Join(dir, filepath.Dir(name)), 0700); err != nil {
@@ -120,6 +122,7 @@ func TestLinuxPackageContentsAndIsolatedChecks(t *testing.T) {
 	if verify < 0 || verify > strings.Index(check, "rpm -U") || verify > strings.Index(check, "dpkg -i") {
 		t.Error("check both package digests before installing either package")
 	}
+	ciWorkflowContains(t, "the installed program's name", check, `[[ $canonical_version == "Rimokon $tag" ]]`)
 	ciWorkflowExcludes(t, "package checks", check, "beam setup", "install.sh", "sudo", "--nodigest", "--nodeps", "--nogpgcheck")
 }
 
@@ -129,14 +132,16 @@ func TestLinuxPackageBuildRefusesFailedChecks(t *testing.T) {
 	shebang := linuxPackageMockShebang(t)
 	const all = "deb\nrpm\nubuntu:24.04\ndebian:stable\nfedora:latest\n"
 	for _, tc := range []struct {
-		failure, calls string
+		failure, calls, version string
 	}{
-		{"", all},
-		{"deb", "deb\n"},
-		{"rpm", "deb\nrpm\n"},
-		{"ubuntu:24.04", "deb\nrpm\nubuntu:24.04\n"},
-		{"debian:stable", "deb\nrpm\nubuntu:24.04\ndebian:stable\n"},
-		{"fedora:latest", all},
+		{"", all, ""},
+		{"the old name", "", "Beam v0.13.0"},
+		{"another version", "", "Rimokon v0.12.0"},
+		{"deb", "deb\n", ""},
+		{"rpm", "deb\nrpm\n", ""},
+		{"ubuntu:24.04", "deb\nrpm\nubuntu:24.04\n", ""},
+		{"debian:stable", "deb\nrpm\nubuntu:24.04\ndebian:stable\n", ""},
+		{"fedora:latest", all, ""},
 	} {
 		t.Run(tc.failure, func(t *testing.T) {
 			dir := t.TempDir()
@@ -145,7 +150,7 @@ func TestLinuxPackageBuildRefusesFailedChecks(t *testing.T) {
 			}
 			write("beam-linux-amd64", `[[ $1 == version && $BEAM_NO_DISCOVERY == 1 ]]
 [[ ${0##*/} == rimokon ]]
-echo 'Beam v0.13.0'`)
+echo "$VERSION_LINE"`)
 			write("uname", "echo x86_64")
 			write("git", "echo 1700000000")
 			if _, err := exec.LookPath("sha256sum"); err != nil {
@@ -176,7 +181,8 @@ verify=${verify%,dst=/verify,readonly}
 [[ -s $verify/SHA256SUMS && -s $verify/legacy.deb && -s $verify/legacy.rpm ]]
 echo "${10}" >> "$FIXTURE/calls"
 [[ ${10} != "$FAILURE" ]]`)
-			env := append(os.Environ(), "PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"), "RUNNER_TEMP="+dir, "FIXTURE="+dir, "FAILURE="+tc.failure)
+			env := append(os.Environ(), "PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"), "RUNNER_TEMP="+dir, "FIXTURE="+dir, "FAILURE="+tc.failure, "VERSION_LINE="+cmp.Or(tc.version, "Rimokon v0.13.0"))
+			testFile(t, filepath.Join(dir, "calls"), "", 0600)
 			code, out, errOut := ciWorkflowRunScript(t, dir, `bash "$SOURCE" v0.13.0 amd64 "$FIXTURE"`, append(env, "SOURCE="+filepath.Join(packagingRoot(t), "packaging/linux/build-and-check.sh")))
 			calls, err := os.ReadFile(filepath.Join(dir, "calls"))
 			if err != nil || string(calls) != tc.calls || (code == 0) != (tc.failure == "") {
@@ -194,5 +200,33 @@ func TestLinuxInstallDocsPreferReleasePackages(t *testing.T) {
 	ciWorkflowExcludes(t, "install docs", section, "no `.deb`", "python3", "Python 3.")
 	if strings.Index(section, "rimokon-linux-amd64.deb") > strings.Index(section, "nix profile install") {
 		t.Error("packages must be the first install route")
+	}
+	readme := ciPlanRead(t, "README.md")
+	_, readme, _ = strings.Cut(readme, "### On Ubuntu, Debian or Fedora")
+	readme, _, _ = strings.Cut(readme, "\n### ")
+	ciWorkflowContains(t, "README install route", readme, ".deb", ".rpm", "release")
+	ciWorkflowExcludes(t, "README install route", readme, "no `.deb`")
+}
+
+// With --ignore-missing, sha256sum is content when the package has no line in
+// SHA256SUMS but another file there does. So each command takes the line of the
+// package it installs, and stops without one.
+func TestPackageInstallsCheckTheirOwnFile(t *testing.T) {
+	installs := regexp.MustCompile(`sudo (?:apt install|dnf install|rpm -U --nosignature) \./(rimokon-linux-\w+)\.(deb|rpm)`)
+	found := 0
+	for name, text := range installPages(t) {
+		if strings.Contains(text, "--ignore-missing") {
+			t.Errorf("%s: --ignore-missing passes when the package's own checksum is missing", name)
+		}
+		for _, m := range installs.FindAllStringSubmatchIndex(text, -1) {
+			found++
+			check := fmt.Sprintf(`grep ' %s\.%s$' SHA256SUMS | sha256sum --check && `, text[m[2]:m[3]], text[m[4]:m[5]])
+			if !strings.HasSuffix(text[:m[0]], check) {
+				t.Errorf("%s: %q must come right after %q", name, text[m[0]:m[1]], check)
+			}
+		}
+	}
+	if found == 0 {
+		t.Error("no command installs a .deb or .rpm")
 	}
 }

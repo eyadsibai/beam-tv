@@ -55,7 +55,7 @@ func (d *Driver) adapter() (string, error) {
 		a = "auto"
 	}
 	if !adapterRE.MatchString(a) {
-		return "", device.Errorf(device.ErrCantDo, textfmt.Repr(a)+" isn't an adapter cec-client knows; see: beam adapters")
+		return "", device.Errorf(device.ErrCantDo, textfmt.Repr(a)+" isn't an adapter cec-client knows; see: rimokon adapters")
 	}
 	return a, nil
 }
@@ -165,7 +165,7 @@ func (d *Driver) TurnOff(ctx context.Context) (string, error) {
 // that's the only input there is to pick (design #102, Q4).
 func (d *Driver) ActiveSource(ctx context.Context, args []string) (string, error) {
 	if len(args) > 0 {
-		return "", device.Errorf(device.ErrCantDo, "over HDMI-CEC, input switches the TV to this computer: beam input")
+		return "", device.Errorf(device.ErrCantDo, "over HDMI-CEC, input switches the TV to this computer: rimokon input")
 	}
 	if _, err := d.runOnce(ctx, "as", d.waits.active); err != nil {
 		return "", err

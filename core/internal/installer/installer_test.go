@@ -102,7 +102,7 @@ func (f *fakeCommands) Run(ctx context.Context, c Command) error {
 			}
 			return nil
 		}
-		f.t.Fatalf("unexpected Beam command: %v", c.Args)
+		f.t.Fatalf("unexpected Rimokon command: %v", c.Args)
 	case "/fixture-tools/omarchy", "/fixture-tools/omarchy-shell":
 		if f.omarchyRun != nil {
 			return f.omarchyRun(c)
@@ -198,7 +198,7 @@ func newFixture(t *testing.T) *fixture {
 	writeFile(t, f.srcPath(".local/share/zsh/site-functions/_beam"), "zsh\n", 0o644)
 	writeFile(t, f.srcPath(plugin+"/Service.qml"), "plugin\n", 0o644)
 	writeFile(t, f.srcPath(plugin+"/tools/run"), "tool\n", 0o755)
-	f.commands = &fakeCommands{t: t, src: f.src, home: f.home, tools: map[string]bool{"go": true}, buildOutput: "new beam\n"}
+	f.commands = &fakeCommands{t: t, src: f.src, home: f.home, tools: map[string]bool{"go": true}, buildOutput: "new rimokon\n"}
 	f.env = Environment{Source: f.src, Home: f.home, Out: &f.out, Err: &f.err, Commands: f.commands}
 	return f
 }
@@ -243,10 +243,10 @@ func TestOptionsAndBuildOnly(t *testing.T) {
 	f.commands.tools["omarchy-restart-shell"] = true
 	f.commands.restartErr = fakeExit(9)
 	f.wantCode(0, "--uninstall", "--force", "--dev", "--build-only")
-	if f.out.String() != "built beam\n" || f.err.Len() != 0 || len(f.commands.commands) != 1 {
+	if f.out.String() != "built rimokon\n" || f.err.Len() != 0 || len(f.commands.commands) != 1 {
 		t.Fatalf("build-only: %q, %q, %v", f.out.String(), f.err.String(), f.commandNames())
 	}
-	wantFile(t, f.srcPath(".local/bin/beam"), "new beam\n")
+	wantFile(t, f.srcPath(".local/bin/beam"), "new rimokon\n")
 	entries, err := os.ReadDir(f.home)
 	if err != nil || len(entries) != 0 {
 		t.Fatalf("build-only changed its home: %v (%v)", entries, err)
@@ -259,10 +259,10 @@ func TestBuildSuccessAndFailures(t *testing.T) {
 		name, old, wantErr string
 		missingGo, fail    bool
 	}{
-		{"update", "old beam\n", "", false, false},
-		{"failed update", "old beam\n", "install.sh: couldn't build Rimokon (go's errors are above), so this update wasn't applied: the binary and the install from before stay; Rimokon needs Go 1.24 or newer\n", false, true},
+		{"update", "old rimokon\n", "", false, false},
+		{"failed update", "old rimokon\n", "install.sh: couldn't build Rimokon (go's errors are above), so this update wasn't applied: the binary and the install from before stay; Rimokon needs Go 1.24 or newer\n", false, true},
 		{"failed first build", "", "install.sh: couldn't build Rimokon (go's errors are above), so nothing was installed; Rimokon needs Go 1.24 or newer\n", false, true},
-		{"without Go", "old beam\n", "install.sh: Rimokon needs Go 1.24 or newer to build Rimokon.\nInstall Go (https://go.dev/dl/, or your distribution's golang package), then run ./install.sh again. Nothing was installed.\n", true, false},
+		{"without Go", "old rimokon\n", "install.sh: Rimokon needs Go 1.24 or newer to build Rimokon.\nInstall Go (https://go.dev/dl/, or your distribution's golang package), then run ./install.sh again. Nothing was installed.\n", true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newFixture(t)
@@ -290,8 +290,8 @@ func TestBuildSuccessAndFailures(t *testing.T) {
 				wantAbsent(t, f.homePath(".local"))
 			} else {
 				f.wantCode(0, "--build-only")
-				wantFile(t, beam, "new beam\n")
-				if f.out.String() != "built beam\n" || f.err.Len() != 0 {
+				wantFile(t, beam, "new rimokon\n")
+				if f.out.String() != "built rimokon\n" || f.err.Len() != 0 {
 					t.Errorf("build success: %q, %q", f.out.String(), f.err.String())
 				}
 			}
@@ -459,7 +459,7 @@ func TestOmarchyActionsAndFailures(t *testing.T) {
 	}
 	f.commands.menuErr = fakeExit(5)
 	f.wantCode(0)
-	if !strings.Contains(f.err.String(), "couldn't update the Omarchy menu (beam menu install)\n") {
+	if !strings.Contains(f.err.String(), "couldn't update the Omarchy menu (rimokon menu install)\n") {
 		t.Errorf("menu failure: %q", f.err.String())
 	}
 	f.commands.restartErr = fakeExit(9)
@@ -579,7 +579,7 @@ func TestPluginOwnershipAndFileSymlinkCopy(t *testing.T) {
 func TestBuildCanceledAfterProducerKeepsPreviousExecutable(t *testing.T) {
 	f := newFixture(t)
 	f.wantCode(0, "--build-only")
-	f.commands.buildOutput = "newer beam\n"
+	f.commands.buildOutput = "newer rimokon\n"
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	f.commands.afterBuild = cancel
@@ -588,7 +588,7 @@ func TestBuildCanceledAfterProducerKeepsPreviousExecutable(t *testing.T) {
 	if got := Run(ctx, f.env, []string{"--build-only"}); got != 1 {
 		t.Errorf("canceled successful producer: exit %d, want 1", got)
 	}
-	wantFile(t, f.srcPath(beamRel), "new beam\n")
+	wantFile(t, f.srcPath(beamRel), "new rimokon\n")
 	wantCapability(t, f)
 	wantAbsent(t, f.srcPath(beamRel+".new"))
 }

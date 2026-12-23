@@ -201,14 +201,14 @@ func TestHelpNeverActs(t *testing.T) {
 		}
 		must(t, os.MkdirAll(h.Path("config/beam/scenes"), 0o700))
 		h.File("config/beam/scenes/movie", "tv off\n", 0600)
-		const sceneHelp = "beam <scene> runs the commands in a saved scene (beam scenes lists them).\n"
+		const sceneHelp = "rimokon <scene> runs the commands in a saved scene (rimokon scenes lists them).\n"
 		for _, words := range [][]string{{"movie"}, {"-t", "living", "movie"}, {"living", "movie"}, {"liv", "movie"}} {
 			checkHelpDoesNothing(t, h, state, words, sceneHelp)
 		}
 		before := state()
 		configBefore := helpConfigState(t, h)
 		for _, flag := range []string{"--help", "-h"} {
-			h.Beam("living", "unknownscene", flag).Want(2, "", "beam: no such command: unknownscene; beam help all lists them\n")
+			h.Beam("living", "unknownscene", flag).Want(2, "", "beam: no such command: unknownscene; rimokon help all lists them\n")
 		}
 		if !reflect.DeepEqual(before, state()) || !reflect.DeepEqual(configBefore, helpConfigState(t, h)) {
 			t.Fatal("unknown scene help contacted a simulator or changed settings")

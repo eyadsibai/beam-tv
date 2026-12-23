@@ -377,7 +377,7 @@ func (s *session) build(ctx context.Context) bool {
 		fmt.Fprintln(s.Err, err)
 	}
 	if err == nil {
-		fmt.Fprintln(s.Out, "built beam")
+		fmt.Fprintln(s.Out, "built rimokon")
 		return true
 	}
 	if info, statErr := os.Lstat(stage); statErr == nil && !info.IsDir() {
@@ -426,6 +426,6 @@ func (s *session) menu(ctx context.Context, verb string) {
 		return
 	}
 	if err := s.exec(ctx, s.source(beamRel), "", []string{"menu", verb}, s.Out, s.Err); err != nil {
-		fmt.Fprintf(s.Err, "couldn't update the Omarchy menu (beam menu %s)\n", verb)
+		fmt.Fprintf(s.Err, "couldn't update the Omarchy menu (rimokon menu %s)\n", verb)
 	}
 }

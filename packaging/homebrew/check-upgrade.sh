@@ -54,6 +54,13 @@ git clone -q https://github.com/eyadsibai/homebrew-tap.git "$tap"
 git -C "$tap" checkout -q -B main "$published"
 git -C "$tap" config user.name test
 git -C "$tap" config user.email test@example.invalid
+# An archive's folder has the repository's name, so renaming that gave v0.12.0's archive another
+# checksum than the one it was published with
+old=$tap/Formula/beam-tv.rb
+curl -fsSL --retry 5 -o "$scratch/published.tar.gz" "$(sed -n 's/^  url "\(.*\)"$/\1/p' "$old")"
+sed "s|^  sha256 \".*\"|  sha256 \"$(sha "$scratch/published.tar.gz")\"|" "$old" >"$scratch/local.rb"
+cp "$scratch/local.rb" "$old"
+git -C "$tap" diff --quiet || git -C "$tap" commit -qam "v0.12.0, as its archive is now"
 
 step "v0.12.0, by its full name as the README has it"
 # What the machine came with stays as it is: a plain upgrade would take all of it along
@@ -95,6 +102,7 @@ for file in "$tap"/Formula/*.rb "$tap"/Casks/*.rb; do
   sed -e "s|^  url \".*\.tar\.gz\"|  url \"file://$source\"|" \
     -e "s|^  url \".*\.zip\"|  url \"file://$scratch/Rimokon-macOS.zip\"|" "$file" >"$scratch/local.rb"
   cp "$scratch/local.rb" "$file"
+  grep -Fq "  url \"file://$scratch/" "$file" || fail "$(basename "$file") would be downloaded"
 done
 git -C "$tap" add -A
 git -C "$tap" commit -qm "rimokon $version"

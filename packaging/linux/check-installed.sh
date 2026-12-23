@@ -183,15 +183,12 @@ test -s /usr/share/rimokon/skills/rimokon/SKILL.md
 [[ $(readlink /usr/share/beam-tv/skills/beam/SKILL.md) == /usr/share/rimokon/skills/rimokon/SKILL.md ]]
 
 rimokon --help > "$HOME/help"
-grep -Eq '(beam|rimokon) help <command>' "$HOME/help"
+grep -q 'rimokon help <command>' "$HOME/help"
 beam --help > "$HOME/beam-help" 2>"$HOME/beam-help.err"
 [[ ! -s $HOME/beam-help.err ]]
 [[ $(sha256sum < "$HOME/help") == "$(sha256sum < "$HOME/beam-help")" ]]
 canonical_version=$(rimokon version)
-case "$canonical_version" in
-    "Beam $tag"|"Rimokon $tag") ;;
-    *) exit 1 ;;
-esac
+[[ $canonical_version == "Rimokon $tag" ]]
 # The bridge must be silent for scripts, and run the same program.
 [[ $(beam version 2>"$HOME/beam-version.err") == "$canonical_version" ]]
 [[ ! -s $HOME/beam-version.err ]]

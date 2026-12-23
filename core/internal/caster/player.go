@@ -829,7 +829,7 @@ func (p *queuePlayer) ready(a *attempt, was tv, it item) {
 	defer func() { // a fault in one video's getting ready doesn't take the service with it
 		if r := recover(); r != nil {
 			p.crash("prepare", r, debug.Stack())
-			failed(errors.New("something went wrong in Beam; see: beam logs"))
+			failed(errors.New("something went wrong in Rimokon; see: rimokon logs"))
 		}
 	}()
 	if was.host == "" { // the client didn't say: it's older, or found no TV
@@ -1374,7 +1374,7 @@ func (p *queuePlayer) pollStart(l looked) {
 	case now.After(p.deadline) && fetched.Bytes > 0: // so it isn't the firewall
 		p.fail(errors.New("The TV fetched the start of the video but didn't play it"))
 	case now.After(p.deadline):
-		p.fail(errors.New("The TV didn't start playing. If it never fetched the video, run: beam firewall"))
+		p.fail(errors.New("The TV didn't start playing. If it never fetched the video, run: rimokon firewall"))
 	}
 }
 

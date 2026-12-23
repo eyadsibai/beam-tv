@@ -151,7 +151,7 @@ func TestLegacyUserConfigDiagnostic(t *testing.T) {
 	}
 	l.write(filepath.Join(config.ConfigDir(), "config"), "BEAM_TV_a='lg 192.0.2.1'\n")
 	want := Check{Group: "config", Title: "config", Status: Fail,
-		Detail: "the old settings format is no longer read; run: beam settings migrate (or: beam settings migrate --print)"}
+		Detail: "the old settings format is no longer read; run: rimokon settings migrate (or: rimokon settings migrate --print)"}
 	if got := l.check(want.Group, want.Title); got != want {
 		t.Errorf("got %+v, want %+v", got, want)
 	}
@@ -280,17 +280,17 @@ kind = "samsung"
 host = "192.0.2.2"
 `)
 	l.write(filepath.Join(config.KeysDir(), "den.lg-client-key"), "saved")
-	if c := l.check("tv den", "answers"); c.Status != Warn || !strings.Contains(c.Detail, "can't tell") || !strings.Contains(c.Detail, "network") || !strings.Contains(c.Fix, "beam -t den tv on") {
+	if c := l.check("tv den", "answers"); c.Status != Warn || !strings.Contains(c.Detail, "can't tell") || !strings.Contains(c.Detail, "network") || !strings.Contains(c.Fix, "rimokon -t den tv on") {
 		t.Errorf("silence has no definite cause: %+v", c)
 	}
-	if c := l.check("tv den", "paired"); c.Status != OK || !strings.Contains(c.Detail, "acceptance not checked") || !strings.Contains(c.Detail, "beam -t den pair") {
+	if c := l.check("tv den", "paired"); c.Status != OK || !strings.Contains(c.Detail, "acceptance not checked") || !strings.Contains(c.Detail, "rimokon -t den pair") {
 		t.Errorf("a saved key does not prove the TV remembers us: %+v", c)
 	}
-	if c := l.check("tv box", "paired"); c.Status != Fail || !strings.Contains(c.Fix, "beam -t box pair") || !strings.Contains(c.Fix, "confirm its address") {
+	if c := l.check("tv box", "paired"); c.Status != Fail || !strings.Contains(c.Fix, "rimokon -t box pair") || !strings.Contains(c.Fix, "confirm its address") {
 		t.Errorf("missing local key needs the named TV's pairing step: %+v", c)
 	}
 	l.write(filepath.Join(config.KeysDir(), "den.lg-client-key"), "")
-	if c := l.check("tv den", "paired"); c.Status != Fail || !strings.Contains(c.Fix, "beam -t den pair") {
+	if c := l.check("tv den", "paired"); c.Status != Fail || !strings.Contains(c.Fix, "rimokon -t den pair") {
 		t.Errorf("an empty file is not a key: %+v", c)
 	}
 	l.open["192.0.2.1:3001"] = true
@@ -325,7 +325,7 @@ host = "192.0.2.4"
 		{"droid", "can't resolve", "address or hostname"},
 		{"cast", "connection refused", "check the TV's network"},
 	} {
-		if c := l.check("tv "+tc.name, "answers"); !strings.Contains(c.Detail, tc.detail) || !strings.Contains(c.Fix, tc.fix) || strings.Contains(c.Fix, "beam firewall") {
+		if c := l.check("tv "+tc.name, "answers"); !strings.Contains(c.Detail, tc.detail) || !strings.Contains(c.Fix, tc.fix) || strings.Contains(c.Fix, "rimokon firewall") {
 			t.Errorf("%s did not report the socket evidence: %+v", tc.name, c)
 		}
 	}
@@ -339,7 +339,7 @@ host = "192.0.2.4"
 	// suggest either waking or pairing there. The report doesn't reveal MACs.
 	l.open["192.0.2.1:3001"] = true
 	l.macs["192.0.2.1"] = "02:00:00:00:00:01"
-	if c := l.check("tv den", "answers"); c.Status != Warn || !strings.Contains(c.Detail, "may belong to another device") || !strings.Contains(c.Fix, "beam setup") || strings.Contains(c.Fix, " on") {
+	if c := l.check("tv den", "answers"); c.Status != Warn || !strings.Contains(c.Detail, "may belong to another device") || !strings.Contains(c.Fix, "rimokon setup") || strings.Contains(c.Fix, " on") {
 		t.Errorf("different neighbour MAC: %+v", c)
 	}
 	if c := l.check("tv den", "paired"); strings.Contains(c.Fix, "pair") && !strings.Contains(c.Fix, "address") {
@@ -433,7 +433,7 @@ mac = "aa:bb:cc:dd:ee:01"
 			l.write(filepath.Join(config.KeysDir(), "den.lg-client-key"), "saved")
 		}
 		c := l.check("tv den", "paired")
-		if strings.Contains(c.Detail+c.Fix, "beam -t den pair") {
+		if strings.Contains(c.Detail+c.Fix, "rimokon -t den pair") {
 			t.Errorf("saved=%t: the address mismatch makes pairing unsafe: %+v", saved, c)
 		}
 		if !saved && !strings.Contains(c.Fix, "confirm the TV's address") {
@@ -572,7 +572,7 @@ func TestTheFirewallsLine(t *testing.T) {
 		t.Errorf("%+v", c)
 	}
 	l.write(rules, "")
-	if c := l.check("casting", title); c.Status != Fail || c.Fix != "beam -t tv firewall" ||
+	if c := l.check("casting", title); c.Status != Fail || c.Fix != "rimokon -t tv firewall" ||
 		c.Detail != "ufw blocks 192.0.2.10 from fetching what's cast (port 8765)" {
 		t.Errorf("%+v", c)
 	}
@@ -709,8 +709,8 @@ func TestUFWVerdict(t *testing.T) {
 		{"deny any 8765 0.0.0.0/0 any 192.0.2.10 in_eth0\n" + allow, "192.0.2.10", "8765", unsettled},
 		{"deny any 8765 192.0.2.5 any 192.0.2.10 in\n" + allow, "192.0.2.10", "8765", unsettled},
 		{"deny any 8765 0.0.0.0/0 5000 192.0.2.10 in\n" + allow, "192.0.2.10", "8765", unsettled},
-		{"deny tcp 8765 0.0.0.0/0 any 0.0.0.0/0 Beam - in\n" + allow, "192.0.2.10", "8765", unsettled},
-		{"deny tcp Beam 0.0.0.0/0 any 0.0.0.0/0 in\n" + allow, "192.0.2.10", "8765", unsettled},
+		{"deny tcp 8765 0.0.0.0/0 any 0.0.0.0/0 Rimokon - in\n" + allow, "192.0.2.10", "8765", unsettled},
+		{"deny tcp Rimokon 0.0.0.0/0 any 0.0.0.0/0 in\n" + allow, "192.0.2.10", "8765", unsettled},
 		// a TV saved by its name, or a port that isn't one: a rule may be about it
 		{allow, "tv.local", "8765", unsettled},
 		{allow, "192.0.2.10", "x", unsettled},
@@ -764,7 +764,7 @@ func TestTheLogIsTheOneBeamStartedWith(t *testing.T) {
 			said = append(said, c.Title+" "+c.Detail)
 		}
 	}
-	want := []string{"log " + state + "/beam/beam.log  (beam logs; beam logs --bundle for a bug report)",
+	want := []string{"log " + state + "/beam/beam.log  (rimokon logs; rimokon logs --bundle for a bug report)",
 		"error at " + now[11:] + " cast: [2] real"}
 	if !slices.Equal(said, want) {
 		t.Errorf("%q, want %q", said, want)
@@ -820,17 +820,17 @@ func TestDevMode(t *testing.T) {
 	}{
 		{"Developer Mode session: 31:12:00 remaining\n", true, OK, "Developer Mode session: 31:12:00 remaining", ""},
 		{"a warning\nlgtv: LG refused the Developer Mode token (expired)\n", false, Fail, "lgtv: LG refused the Developer Mode token (expired)",
-			"turn Developer Mode on again on the TV, reinstall Moonlight, then: beam -t tv devmode fetch"},
+			"turn Developer Mode on again on the TV, reinstall Moonlight, then: rimokon -t tv devmode fetch"},
 		{"lgtv: LGTV_DEVMODE_TOKEN doesn't look like an LG Developer Mode token; unset LGTV_DEVMODE_TOKEN or set it to the token\n", false, Fail,
 			"lgtv: LGTV_DEVMODE_TOKEN doesn't look like an LG Developer Mode token; unset LGTV_DEVMODE_TOKEN or set it to the token",
 			"unset LGTV_DEVMODE_TOKEN, or set it to the token"},
-		{"lgtv: " + tokenFile + " doesn't look like an LG Developer Mode token; run `beam tv devmode fetch` (after adding the TV in `beam tv devmode gui`) or `beam tv devmode set <token>`\n", false, Fail,
-			"lgtv: " + tokenFile + " doesn't look like an LG Developer Mode token; run `beam tv devmode fetch` (after adding the TV in `beam tv devmode gui`) or `beam tv devmode set <token>`",
-			"beam -t tv devmode fetch"},
+		{"lgtv: " + tokenFile + " doesn't look like an LG Developer Mode token; run `rimokon tv devmode fetch` (after adding the TV in `rimokon tv devmode gui`) or `rimokon tv devmode set <token>`\n", false, Fail,
+			"lgtv: " + tokenFile + " doesn't look like an LG Developer Mode token; run `rimokon tv devmode fetch` (after adding the TV in `rimokon tv devmode gui`) or `rimokon tv devmode set <token>`",
+			"rimokon -t tv devmode fetch"},
 		{"lgtv: [Errno 13] Permission denied: '" + tokenFile + "'\n", false, Fail,
 			"lgtv: [Errno 13] Permission denied: '" + tokenFile + "'",
 			"check permissions on " + tokenFile},
-		{"", false, Warn, "couldn't check the session with LG (no answer)", "try again later: beam doctor"}, // it took too long
+		{"", false, Warn, "couldn't check the session with LG (no answer)", "try again later: rimokon doctor"}, // it took too long
 	} {
 		l.DevMode = func(ctx context.Context, tv *config.Dict) (string, bool) {
 			if at, ok := ctx.Deadline(); !ok || time.Until(at) > lgLimit || tv.Value("name") != "tv" {
@@ -860,68 +860,68 @@ func TestDevMode(t *testing.T) {
 
 func TestUnitsThatRunACommandThatsGone(t *testing.T) {
 	for line, runs := range map[string]bool{
-		"ExecStart=lgtv off":                                   true,
-		"ExecStart=/usr/bin/lgtv off":                          true,
-		`ExecStart="/home/a b/lgtv" off`:                       true,
-		"ExecStop=-+/usr/bin/lgtv off":                         true,
-		"ExecStart=/usr/bin/env LGTV_HOST=tv lgtv off":         true,
-		"ExecStart=timeout -k 1 5s lgtv off":                   true,
-		"ExecStart=/bin/true ; /usr/bin/lgtv off":              true,
-		"ExecStart=/bin/sh -c 'sleep 1; lgtv off'":             true,
-		"ExecStart=bash -lc 'ping -c1 tv && exec lgtv off'":    true,
-		"ExecStart=sh -c 'if true; then X=1 lgtv off; fi'":     true,
-		"ExecStart=sh -c 'sleep 1; \\\n  lgtv off'":            true, // a line that goes on
-		"ExecStart=sh -c 'echo a#1; lgtv off'":                 true,
-		"ExecStart=lgtv off 'tv":                               true, // quotes that don't close
-		"ExecStart=sh -c 'lgtv \"off'":                         false,
-		"ExecStart=sh -c":                                      false,
-		"ExecStart=":                                           false,
-		`ExecStart=/usr/bin/beam notify "lgtv is gone"`:        false,
-		"ExecStart=/usr/bin/beam notify lgtv":                  false,
-		"ExecStart=/usr/bin/cat /usr/share/doc/lgtv":           false,
-		"ExecStart=/opt/bin/run-lgtv on":                       false,
-		"ExecStart=sh -c 'beam notify \"bye; lgtv is gone\"'":  false,
-		"ExecStart=sh -c 'echo lgtv off'":                      false,
-		"ExecStart=sh /home/u/lgtv":                            false, // a script's name: no -c
-		"ExecStart=sh /home/u/run 'lgtv off'":                  false,
-		"ExecStart=sh -c 'sleep 1; %h/.local/bin/lgtv off'":    true,
-		"ExecStart=\nExecStart=/usr/bin/lgtv off":              true, // an empty one doesn't take the next line with it
-		"ExecStartPre=\nExecStart=%h/.local/bin/lgtv off":      true,
-		"ExecStart =\t-lgtv off":                               true,
-		"ExecStart=sh -c 'command -v lgtv || beam tv off'":     false, // asking whether there's one
-		"ExecStart=sh -c 'command -V lgtv'":                    false,
-		"ExecStart=sh -c 'command -v lgtv && lgtv off'":        true,
-		"ExecStart=sh -c 'command lgtv off'":                   true,
-		"ExecStart=sh -c 'command -p lgtv off'":                true,
-		"ExecStart=sh -c 'if lgtv status; then true; fi'":      true,
-		"ExecStart=sh -c 'if a; then b; elif lgtv on; fi'":     true,
-		"ExecStart=sh -c 'if a; then b; else lgtv off; fi'":    true,
-		"ExecStart=sh -c 'while lgtv status; do sleep 1;done'": true,
-		"ExecStart=sh -c 'until lgtv status; do sleep 1;done'": true,
-		"ExecStart=sh -c 'for i in 1 2; do lgtv off; done'":    true,
-		"ExecStart=sh -c '! lgtv status'":                      true,
-		"ExecStart=sh -c '{ lgtv off; }'":                      true,
-		"ExecStart=sh -c '(lgtv off)'":                         true,
-		"ExecStart=nohup lgtv off":                             true,
-		"ExecStart=setsid lgtv off":                            true,
-		"ExecStart=time -v lgtv off":                           true,
-		"ExecStart=nice -n 5 lgtv off":                         true,
-		"ExecStart=/usr/bin/sudo lgtv off":                     true,
-		"ExecCondition=lgtv off":                               true,
-		"ExecStartPre=lgtv off":                                true,
-		"ExecStartPost=lgtv off":                               true,
-		"ExecReload=lgtv off":                                  true,
-		"ExecStopPost=lgtv off":                                true,
-		"ExecStart=@lgtv off":                                  true,
-		"ExecStart=!lgtv off":                                  true,
-		"ExecStart=:lgtv off":                                  true,
-		"ExecStart=|lgtv off":                                  true,
-		"ExecStart=sh -ce 'lgtv off'":                          true, // only a -c (or -lc, -ce) has a script after it
-		"ExecStart=bash -x 'lgtv off'":                         false,
-		"ExecStart=bash --norc 'lgtv off'":                     false,
-		"ExecSearchPath=/opt/lgtv":                             false,
-		"# ExecStart=lgtv off":                                 false,
-		"Description=lgtv off":                                 false,
+		"ExecStart=lgtv off":                                     true,
+		"ExecStart=/usr/bin/lgtv off":                            true,
+		`ExecStart="/home/a b/lgtv" off`:                         true,
+		"ExecStop=-+/usr/bin/lgtv off":                           true,
+		"ExecStart=/usr/bin/env LGTV_HOST=tv lgtv off":           true,
+		"ExecStart=timeout -k 1 5s lgtv off":                     true,
+		"ExecStart=/bin/true ; /usr/bin/lgtv off":                true,
+		"ExecStart=/bin/sh -c 'sleep 1; lgtv off'":               true,
+		"ExecStart=bash -lc 'ping -c1 tv && exec lgtv off'":      true,
+		"ExecStart=sh -c 'if true; then X=1 lgtv off; fi'":       true,
+		"ExecStart=sh -c 'sleep 1; \\\n  lgtv off'":              true, // a line that goes on
+		"ExecStart=sh -c 'echo a#1; lgtv off'":                   true,
+		"ExecStart=lgtv off 'tv":                                 true, // quotes that don't close
+		"ExecStart=sh -c 'lgtv \"off'":                           false,
+		"ExecStart=sh -c":                                        false,
+		"ExecStart=":                                             false,
+		`ExecStart=/usr/bin/beam notify "lgtv is gone"`:          false,
+		"ExecStart=/usr/bin/beam notify lgtv":                    false,
+		"ExecStart=/usr/bin/cat /usr/share/doc/lgtv":             false,
+		"ExecStart=/opt/bin/run-lgtv on":                         false,
+		"ExecStart=sh -c 'rimokon notify \"bye; lgtv is gone\"'": false,
+		"ExecStart=sh -c 'echo lgtv off'":                        false,
+		"ExecStart=sh /home/u/lgtv":                              false, // a script's name: no -c
+		"ExecStart=sh /home/u/run 'lgtv off'":                    false,
+		"ExecStart=sh -c 'sleep 1; %h/.local/bin/lgtv off'":      true,
+		"ExecStart=\nExecStart=/usr/bin/lgtv off":                true, // an empty one doesn't take the next line with it
+		"ExecStartPre=\nExecStart=%h/.local/bin/lgtv off":        true,
+		"ExecStart =\t-lgtv off":                                 true,
+		"ExecStart=sh -c 'command -v lgtv || beam tv off'":       false, // asking whether there's one
+		"ExecStart=sh -c 'command -V lgtv'":                      false,
+		"ExecStart=sh -c 'command -v lgtv && lgtv off'":          true,
+		"ExecStart=sh -c 'command lgtv off'":                     true,
+		"ExecStart=sh -c 'command -p lgtv off'":                  true,
+		"ExecStart=sh -c 'if lgtv status; then true; fi'":        true,
+		"ExecStart=sh -c 'if a; then b; elif lgtv on; fi'":       true,
+		"ExecStart=sh -c 'if a; then b; else lgtv off; fi'":      true,
+		"ExecStart=sh -c 'while lgtv status; do sleep 1;done'":   true,
+		"ExecStart=sh -c 'until lgtv status; do sleep 1;done'":   true,
+		"ExecStart=sh -c 'for i in 1 2; do lgtv off; done'":      true,
+		"ExecStart=sh -c '! lgtv status'":                        true,
+		"ExecStart=sh -c '{ lgtv off; }'":                        true,
+		"ExecStart=sh -c '(lgtv off)'":                           true,
+		"ExecStart=nohup lgtv off":                               true,
+		"ExecStart=setsid lgtv off":                              true,
+		"ExecStart=time -v lgtv off":                             true,
+		"ExecStart=nice -n 5 lgtv off":                           true,
+		"ExecStart=/usr/bin/sudo lgtv off":                       true,
+		"ExecCondition=lgtv off":                                 true,
+		"ExecStartPre=lgtv off":                                  true,
+		"ExecStartPost=lgtv off":                                 true,
+		"ExecReload=lgtv off":                                    true,
+		"ExecStopPost=lgtv off":                                  true,
+		"ExecStart=@lgtv off":                                    true,
+		"ExecStart=!lgtv off":                                    true,
+		"ExecStart=:lgtv off":                                    true,
+		"ExecStart=|lgtv off":                                    true,
+		"ExecStart=sh -ce 'lgtv off'":                            true, // only a -c (or -lc, -ce) has a script after it
+		"ExecStart=bash -x 'lgtv off'":                           false,
+		"ExecStart=bash --norc 'lgtv off'":                       false,
+		"ExecSearchPath=/opt/lgtv":                               false,
+		"# ExecStart=lgtv off":                                   false,
+		"Description=lgtv off":                                   false,
 	} {
 		want := []string{"lgtv"}
 		if !runs {
@@ -948,7 +948,7 @@ func TestUnitsThatRunACommandThatsGone(t *testing.T) {
 func TestDoctorReportsBeamVersion(t *testing.T) {
 	l := newLab(t, "")
 	if c := l.check("beam", "version"); c.Status != OK || c.Detail == "" {
-		t.Errorf("missing Beam version: %+v", c)
+		t.Errorf("missing Rimokon version: %+v", c)
 	}
 }
 
@@ -980,8 +980,8 @@ quiet_hours=[{from="00:00",to="12:00",max=30}]
 		}
 	}
 	want := []Check{
-		{Group: "config", Status: Warn, Title: "volume limits", Detail: "[volume_limits.speaker.arcc] names an unknown speaker; this limit is not applied", Fix: "use a name from beam speakers"},
-		{Group: "config", Status: Warn, Title: "volume limits", Detail: "[volume_limits.tv.livng] names an unknown TV; this limit is not applied", Fix: "use a name from beam tvs"},
+		{Group: "config", Status: Warn, Title: "volume limits", Detail: "[volume_limits.speaker.arcc] names an unknown speaker; this limit is not applied", Fix: "use a name from rimokon speakers"},
+		{Group: "config", Status: Warn, Title: "volume limits", Detail: "[volume_limits.tv.livng] names an unknown TV; this limit is not applied", Fix: "use a name from rimokon tvs"},
 	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("warnings: %+v, want %+v", got, want)
@@ -992,14 +992,14 @@ quiet_hours=[{from="00:00",to="12:00",max=30}]
 // or only names beam, isn't.
 func TestUnitsThatRunBeam(t *testing.T) {
 	for line, runs := range map[string]bool{
-		"ExecStart=/usr/bin/beam devmode renew":               true,
-		"ExecStart=sh -c 'command -v lgtv || beam tv off'":    true,
-		"ExecStart=/usr/bin/env BEAM_TV=living beam tv off":   true,
-		"ExecStart=/usr/bin/rimokon devmode renew":            false,
-		"ExecStart=/usr/bin/rimokon notify beam":              false,
-		"ExecStart=/usr/lib/beam/helper":                      false,
-		"Description=beam devmode renew":                      false,
-		"ExecStart=/usr/bin/notify-send 'beam devmode renew'": false,
+		"ExecStart=/usr/bin/beam devmode renew":                  true,
+		"ExecStart=sh -c 'command -v lgtv || beam tv off'":       true,
+		"ExecStart=/usr/bin/env BEAM_TV=living beam tv off":      true,
+		"ExecStart=/usr/bin/rimokon devmode renew":               false,
+		"ExecStart=/usr/bin/rimokon notify rimokon":              false,
+		"ExecStart=/usr/lib/beam/helper":                         false,
+		"Description=rimokon devmode renew":                      false,
+		"ExecStart=/usr/bin/notify-send 'rimokon devmode renew'": false,
 	} {
 		var want []string
 		if runs {

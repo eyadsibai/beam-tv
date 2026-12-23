@@ -29,7 +29,7 @@ for t in ffmpeg ffprobe; do
 done
 run_beam() { PATH="$lib:$home/tools" "$@"; }
 run_beam "$lib/rimokon" --help >"$home/beam-help"
-grep -Eq '(beam|rimokon) help <command>' "$home/beam-help"
+grep -q 'rimokon help <command>' "$home/beam-help"
 run_beam "$lib/beam" --help >"$home/alias-help" 2>"$home/alias-err"
 [[ ! -s $home/alias-err ]]
 cmp "$home/beam-help" "$home/alias-help"

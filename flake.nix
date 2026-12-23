@@ -16,7 +16,8 @@
 
       # The Go program (core/): one program, beam, with compatibility names. The pinned TOML dependency is
       # vendored in core/vendor for an offline build.
-      beamCore = { lib, stdenv, buildGoModule, bashInteractive, jq, dbus, iproute2, util-linux, ffmpeg-headless, openssl, gitMinimal, lsof, procps, nodejs, fish, zsh, yt-dlp }:
+      beamCore = { lib, stdenv, buildGoModule, bashInteractive, jq, dbus, iproute2, util-linux, ffmpeg-headless, openssl, gitMinimal, lsof, procps, nodejs, fish, zsh, yt-dlp
+                 , tested ? false }:
         buildGoModule ({
           pname = "beam";
           inherit version;
@@ -26,6 +27,9 @@
           ldflags = [ "-s" "-w" "-X" "github.com/eyadsibai/beam-tv/core/internal/version.release=${version}" ];
           # Match release builds and their Linux getent resolver fallback.
           env.CGO_ENABLED = "0";
+          # Installing builds the program and no more: its tests take 20 minutes or more, and some go by
+          # the clock, which a slow or busy computer fails. The flake's checks run them.
+          doCheck = tested;
           # The caster's contracts take about 10 minutes on a hosted runner, where go test ends a
           # package by itself
           checkFlags = [ "-timeout=30m" ];
@@ -57,7 +61,7 @@
           __darwinAllowLocalNetworking = true;
           meta = {
             description = "Beam's Go program";
-            homepage = "https://github.com/eyadsibai/beam-tv";
+            homepage = "https://github.com/eyadsibai/rimokon";
             license = lib.licenses.mit;
             mainProgram = "beam";
             platforms = systems;
@@ -68,14 +72,15 @@
       # subtitles) without ffplay's GUI libraries. yt-dlp is optional and found on the user's PATH.
       package = { lib, stdenvNoCC, makeBinaryWrapper, bashInteractive, jq, ffmpeg-headless, gitMinimal, nodejs, fish, zsh, yt-dlp
                 , coreutils, iproute2, openssl, procps, util-linux, beam-core
-                , go, dbus, glibc ? null }:
+                , go, dbus, glibc ? null, tested ? false }:
         stdenvNoCC.mkDerivation {
           pname = "rimokon";
           inherit version;
           src = lib.cleanSource ./.;
 
           nativeBuildInputs = [ makeBinaryWrapper ];
-          doCheck = true;
+          # As with beam-core: the checks' one is tested, against the same beam-core that's installed
+          doCheck = tested;
           # The tests start HTTP servers on 127.0.0.1, which the macOS sandbox blocks otherwise
           __darwinAllowLocalNetworking = true;
           # procps: native emulator launcher tests inspect their own process arguments with ps
@@ -211,7 +216,7 @@
 
           meta = {
             description = "Control LG, Samsung, Android/Google and DLNA TVs, Sonos, HEOS and MusicCast speakers and casting";
-            homepage = "https://github.com/eyadsibai/beam-tv";
+            homepage = "https://github.com/eyadsibai/rimokon";
             license = lib.licenses.mit;
             mainProgram = "rimokon";
             platforms = systems;
@@ -305,7 +310,12 @@
       });
 
       checks = forAllSystems (pkgs: {
-        beam-tv = self.packages.${pkgs.stdenv.hostPlatform.system}.default;
+        # The Go tests of the source, then the contracts against the very program that's installed
+        beam-core = pkgs.callPackage beamCore { tested = true; };
+        beam-tv = pkgs.callPackage package {
+          beam-core = self.packages.${pkgs.stdenv.hostPlatform.system}.beam-core;
+          tested = true;
+        };
       } // pkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isDarwin {
         beam-darwin-dlna = pkgs.callPackage darwinDlnaCheck {
           beam-core = self.packages.${pkgs.stdenv.hostPlatform.system}.beam-core;

@@ -61,7 +61,7 @@ func TestSpeakerLinked_BusyStatusStillSaysTimerAndSpeaker(t *testing.T) {
 	// timer's identity JSON. Both the adapter and the timer remain scratch.
 	h.ConfigTOML("default = 'desk'\n[tv.desk]\nspeaker = 'den'\nkind = 'cec'\nhost = '127.0.0.1'\n[speaker.den]\nkind = 'heos'\nhost = '127.0.0.9'\n")
 	h.Beam("tv", "off", "--in", "45m").WantMatch(0,
-		`^desk turns off in 45 min, at [0-9]{2}:[0-9]{2} \(cancel: beam -t desk tv off --cancel\)\n$`, "")
+		`^desk turns off in 45 min, at [0-9]{2}:[0-9]{2} \(cancel: rimokon -t desk tv off --cancel\)\n$`, "")
 	defer func() { h.Beam("tv", "off", "--cancel").Want(0, "cancelled desk's sleep timer\n", "") }()
 	release := h.holdAdapter()
 	defer release()
@@ -192,8 +192,8 @@ func TestAdaptersCommand_WhateverIsSetUp(t *testing.T) {
 
 func TestAdaptersCommand_Usage(t *testing.T) {
 	h := newTV(t, "auto")
-	h.Beam("adapters", "x").Want(2, "", "beam: usage: beam adapters [--json]\n")
-	h.Beam("adapters", "--json", "x").Want(2, "", "beam: usage: beam adapters [--json]\n")
+	h.Beam("adapters", "x").Want(2, "", "beam: usage: rimokon adapters [--json]\n")
+	h.Beam("adapters", "--json", "x").Want(2, "", "beam: usage: rimokon adapters [--json]\n")
 	h.wantUntouched()
 }
 

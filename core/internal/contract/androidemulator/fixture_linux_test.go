@@ -235,7 +235,7 @@ func inspectEmulator(cache, procRoot, ours string) (emulatorIdentity, error) {
 	base := filepath.Base(args[0])
 	if !(strings.Contains(base, "qemu") || strings.Contains(base, "emulator")) ||
 		!has("-avd", "beam-atv") || !has("-port", strconv.Itoa(console)) {
-		return identity, fmt.Errorf("the recorded process is not the Beam SDK emulator")
+		return identity, fmt.Errorf("the recorded process is not the Rimokon SDK emulator")
 	}
 	after, err := processStart(proc)
 	if err != nil {
@@ -348,7 +348,7 @@ func newEmulator(t *testing.T) *emulator {
 		"ADB_SERVER_SOCKET=tcp:127.0.0.1:5037", "BEAM_NO_DISCOVERY=1"}
 	avdReply := e.adbRun("emu", "avd", "name").ok(t)
 	if !beamAVDReply(avdReply) {
-		t.Fatalf("the SDK console does not identify the Beam AVD (reply %d bytes, %d CRLF lines)", len(avdReply), strings.Count(avdReply, "\r\n"))
+		t.Fatalf("the SDK console does not identify the Rimokon AVD (reply %d bytes, %d CRLF lines)", len(avdReply), strings.Count(avdReply, "\r\n"))
 	}
 	// Only the fixed, validated response is printed for the hosted witness.
 	t.Logf("verified SDK console response %q", avdReply)

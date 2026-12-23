@@ -288,14 +288,14 @@
   "a comment after a value, learned: -t a link den": {
     "Code": 2,
     "Out": "",
-    "Err": "beam: no speaker called 'den' (known: none yet; run: beam setup)\n",
+    "Err": "beam: no speaker called 'den' (known: none yet; run: rimokon setup)\n",
     "Config": "video_dirs = ['a#b'] # c\n[tv.a]\nkind = 'lg'\nhost = '127.0.0.20' # one\n",
     "Learned": "BEAM_TV_z=\"lg 127.0.0.50 mac=aa:bb:cc:dd:ee:ff\"\n# BEAM_TV=z"
   },
   "a comment after a value, learned: -t a link s": {
     "Code": 2,
     "Out": "",
-    "Err": "beam: no speaker called 's' (known: none yet; run: beam setup)\n",
+    "Err": "beam: no speaker called 's' (known: none yet; run: rimokon setup)\n",
     "Config": "video_dirs = ['a#b'] # c\n[tv.a]\nkind = 'lg'\nhost = '127.0.0.20' # one\n",
     "Learned": "BEAM_TV_z=\"lg 127.0.0.50 mac=aa:bb:cc:dd:ee:ff\"\n# BEAM_TV=z"
   },
@@ -323,7 +323,7 @@
   "a comment after a value, learned: link den": {
     "Code": 2,
     "Out": "",
-    "Err": "beam: no speaker called 'den' (known: none yet; run: beam setup)\n",
+    "Err": "beam: no speaker called 'den' (known: none yet; run: rimokon setup)\n",
     "Config": "video_dirs = ['a#b'] # c\n[tv.a]\nkind = 'lg'\nhost = '127.0.0.20' # one\n",
     "Learned": "BEAM_TV_z=\"lg 127.0.0.50 mac=aa:bb:cc:dd:ee:ff\"\n# BEAM_TV=z"
   },
@@ -365,13 +365,13 @@
   "a comment after a value: -t a link den": {
     "Code": 2,
     "Out": "",
-    "Err": "beam: no speaker called 'den' (known: none yet; run: beam setup)\n",
+    "Err": "beam: no speaker called 'den' (known: none yet; run: rimokon setup)\n",
     "Config": "video_dirs = ['a#b'] # c\n[tv.a]\nkind = 'lg'\nhost = '127.0.0.20' # one\n"
   },
   "a comment after a value: -t a link s": {
     "Code": 2,
     "Out": "",
-    "Err": "beam: no speaker called 's' (known: none yet; run: beam setup)\n",
+    "Err": "beam: no speaker called 's' (known: none yet; run: rimokon setup)\n",
     "Config": "video_dirs = ['a#b'] # c\n[tv.a]\nkind = 'lg'\nhost = '127.0.0.20' # one\n"
   },
   "a comment after a value: forget a": {
@@ -395,7 +395,7 @@
   "a comment after a value: link den": {
     "Code": 2,
     "Out": "",
-    "Err": "beam: no speaker called 'den' (known: none yet; run: beam setup)\n",
+    "Err": "beam: no speaker called 'den' (known: none yet; run: rimokon setup)\n",
     "Config": "video_dirs = ['a#b'] # c\n[tv.a]\nkind = 'lg'\nhost = '127.0.0.20' # one\n"
   },
   "a comment after a value: link none": {
@@ -431,14 +431,14 @@
   "a shell's words in a comment, learned: -t a link den": {
     "Code": 2,
     "Out": "",
-    "Err": "beam: no speaker called 'den' (known: none yet; run: beam setup)\n",
+    "Err": "beam: no speaker called 'den' (known: none yet; run: rimokon setup)\n",
     "Config": "# X=$(pass show tv) `x` \"\n[tv.a]\nkind = 'lg'\nhost = '127.0.0.20'\n",
     "Learned": "BEAM_TV_z=\"lg 127.0.0.50 mac=aa:bb:cc:dd:ee:ff\"\n# BEAM_TV=z"
   },
   "a shell's words in a comment, learned: -t a link s": {
     "Code": 2,
     "Out": "",
-    "Err": "beam: no speaker called 's' (known: none yet; run: beam setup)\n",
+    "Err": "beam: no speaker called 's' (known: none yet; run: rimokon setup)\n",
     "Config": "# X=$(pass show tv) `x` \"\n[tv.a]\nkind = 'lg'\nhost = '127.0.0.20'\n",
     "Learned": "BEAM_TV_z=\"lg 127.0.0.50 mac=aa:bb:cc:dd:ee:ff\"\n# BEAM_TV=z"
   },
@@ -466,7 +466,7 @@
   "a shell's words in a comment, learned: link den": {
     "Code": 2,
     "Out": "",
-    "Err": "beam: no speaker called 'den' (known: none yet; run: beam setup)\n",
+    "Err": "beam: no speaker called 'den' (known: none yet; run: rimokon setup)\n",
     "Config": "# X=$(pass show tv) `x` \"\n[tv.a]\nkind = 'lg'\nhost = '127.0.0.20'\n",
     "Learned": "BEAM_TV_z=\"lg 127.0.0.50 mac=aa:bb:cc:dd:ee:ff\"\n# BEAM_TV=z"
   },
@@ -508,13 +508,13 @@
   "a shell's words in a comment: -t a link den": {
     "Code": 2,
     "Out": "",
-    "Err": "beam: no speaker called 'den' (known: none yet; run: beam setup)\n",
+    "Err": "beam: no speaker called 'den' (known: none yet; run: rimokon setup)\n",
     "Config": "# X=$(pass show tv) `x` \"\n[tv.a]\nkind = 'lg'\nhost = '127.0.0.20'\n"
   },
   "a shell's words in a comment: -t a link s": {
     "Code": 2,
     "Out": "",
-    "Err": "beam: no speaker called 's' (known: none yet; run: beam setup)\n",
+    "Err": "beam: no speaker called 's' (known: none yet; run: rimokon setup)\n",
     "Config": "# X=$(pass show tv) `x` \"\n[tv.a]\nkind = 'lg'\nhost = '127.0.0.20'\n"
   },
   "a shell's words in a comment: forget a": {
@@ -538,7 +538,7 @@
   "a shell's words in a comment: link den": {
     "Code": 2,
     "Out": "",
-    "Err": "beam: no speaker called 'den' (known: none yet; run: beam setup)\n",
+    "Err": "beam: no speaker called 'den' (known: none yet; run: rimokon setup)\n",
     "Config": "# X=$(pass show tv) `x` \"\n[tv.a]\nkind = 'lg'\nhost = '127.0.0.20'\n"
   },
   "a shell's words in a comment: link none": {
@@ -574,14 +574,14 @@
   "a variable in single quotes, learned: -t a link den": {
     "Code": 2,
     "Out": "",
-    "Err": "beam: no speaker called 'den' (known: none yet; run: beam setup)\n",
+    "Err": "beam: no speaker called 'den' (known: none yet; run: rimokon setup)\n",
     "Config": "video_dirs = ['$NOWHERE $(x) `y`']\n[tv.a]\nkind = 'lg'\nhost = '127.0.0.20'\n",
     "Learned": "BEAM_TV_z=\"lg 127.0.0.50 mac=aa:bb:cc:dd:ee:ff\"\n# BEAM_TV=z"
   },
   "a variable in single quotes, learned: -t a link s": {
     "Code": 2,
     "Out": "",
-    "Err": "beam: no speaker called 's' (known: none yet; run: beam setup)\n",
+    "Err": "beam: no speaker called 's' (known: none yet; run: rimokon setup)\n",
     "Config": "video_dirs = ['$NOWHERE $(x) `y`']\n[tv.a]\nkind = 'lg'\nhost = '127.0.0.20'\n",
     "Learned": "BEAM_TV_z=\"lg 127.0.0.50 mac=aa:bb:cc:dd:ee:ff\"\n# BEAM_TV=z"
   },
@@ -609,7 +609,7 @@
   "a variable in single quotes, learned: link den": {
     "Code": 2,
     "Out": "",
-    "Err": "beam: no speaker called 'den' (known: none yet; run: beam setup)\n",
+    "Err": "beam: no speaker called 'den' (known: none yet; run: rimokon setup)\n",
     "Config": "video_dirs = ['$NOWHERE $(x) `y`']\n[tv.a]\nkind = 'lg'\nhost = '127.0.0.20'\n",
     "Learned": "BEAM_TV_z=\"lg 127.0.0.50 mac=aa:bb:cc:dd:ee:ff\"\n# BEAM_TV=z"
   },
@@ -651,13 +651,13 @@
   "a variable in single quotes: -t a link den": {
     "Code": 2,
     "Out": "",
-    "Err": "beam: no speaker called 'den' (known: none yet; run: beam setup)\n",
+    "Err": "beam: no speaker called 'den' (known: none yet; run: rimokon setup)\n",
     "Config": "video_dirs = ['$NOWHERE $(x) `y`']\n[tv.a]\nkind = 'lg'\nhost = '127.0.0.20'\n"
   },
   "a variable in single quotes: -t a link s": {
     "Code": 2,
     "Out": "",
-    "Err": "beam: no speaker called 's' (known: none yet; run: beam setup)\n",
+    "Err": "beam: no speaker called 's' (known: none yet; run: rimokon setup)\n",
     "Config": "video_dirs = ['$NOWHERE $(x) `y`']\n[tv.a]\nkind = 'lg'\nhost = '127.0.0.20'\n"
   },
   "a variable in single quotes: forget a": {
@@ -681,7 +681,7 @@
   "a variable in single quotes: link den": {
     "Code": 2,
     "Out": "",
-    "Err": "beam: no speaker called 'den' (known: none yet; run: beam setup)\n",
+    "Err": "beam: no speaker called 'den' (known: none yet; run: rimokon setup)\n",
     "Config": "video_dirs = ['$NOWHERE $(x) `y`']\n[tv.a]\nkind = 'lg'\nhost = '127.0.0.20'\n"
   },
   "a variable in single quotes: link none": {
@@ -717,14 +717,14 @@
   "aliases and case, learned: -t a link den": {
     "Code": 2,
     "Out": "",
-    "Err": "beam: no speaker called 'den' (known: none yet; run: beam setup)\n",
+    "Err": "beam: no speaker called 'den' (known: none yet; run: rimokon setup)\n",
     "Config": "default = 'webos'\n[tv.a]\nkind = 'webOS'\nhost = '127.0.0.32'\n[tv.b]\nkind = 'TIZEN'\nhost = '127.0.0.31'\n[tv.c]\nkind = 'hdmi'\n",
     "Learned": "BEAM_TV_z=\"lg 127.0.0.50 mac=aa:bb:cc:dd:ee:ff\"\n# BEAM_TV=z"
   },
   "aliases and case, learned: -t a link s": {
     "Code": 2,
     "Out": "",
-    "Err": "beam: no speaker called 's' (known: none yet; run: beam setup)\n",
+    "Err": "beam: no speaker called 's' (known: none yet; run: rimokon setup)\n",
     "Config": "default = 'webos'\n[tv.a]\nkind = 'webOS'\nhost = '127.0.0.32'\n[tv.b]\nkind = 'TIZEN'\nhost = '127.0.0.31'\n[tv.c]\nkind = 'hdmi'\n",
     "Learned": "BEAM_TV_z=\"lg 127.0.0.50 mac=aa:bb:cc:dd:ee:ff\"\n# BEAM_TV=z"
   },
@@ -794,13 +794,13 @@
   "aliases and case: -t a link den": {
     "Code": 2,
     "Out": "",
-    "Err": "beam: no speaker called 'den' (known: none yet; run: beam setup)\n",
+    "Err": "beam: no speaker called 'den' (known: none yet; run: rimokon setup)\n",
     "Config": "default = 'webos'\n[tv.a]\nkind = 'webOS'\nhost = '127.0.0.32'\n[tv.b]\nkind = 'TIZEN'\nhost = '127.0.0.31'\n[tv.c]\nkind = 'hdmi'\n"
   },
   "aliases and case: -t a link s": {
     "Code": 2,
     "Out": "",
-    "Err": "beam: no speaker called 's' (known: none yet; run: beam setup)\n",
+    "Err": "beam: no speaker called 's' (known: none yet; run: rimokon setup)\n",
     "Config": "default = 'webos'\n[tv.a]\nkind = 'webOS'\nhost = '127.0.0.32'\n[tv.b]\nkind = 'TIZEN'\nhost = '127.0.0.31'\n[tv.c]\nkind = 'hdmi'\n"
   },
   "aliases and case: forget a": {
@@ -824,7 +824,7 @@
   "aliases and case: link den": {
     "Code": 2,
     "Out": "",
-    "Err": "beam: no speaker called 'den' (known: none yet; run: beam setup)\n",
+    "Err": "beam: no speaker called 'den' (known: none yet; run: rimokon setup)\n",
     "Config": "default = 'webos'\n[tv.a]\nkind = 'webOS'\nhost = '127.0.0.32'\n[tv.b]\nkind = 'TIZEN'\nhost = '127.0.0.31'\n[tv.c]\nkind = 'hdmi'\n"
   },
   "aliases and case: link none": {
@@ -860,14 +860,14 @@
   "export and tabs, learned: -t a link den": {
     "Code": 2,
     "Out": "",
-    "Err": "beam: no speaker called 'den' (known: none yet; run: beam setup)\n",
+    "Err": "beam: no speaker called 'den' (known: none yet; run: rimokon setup)\n",
     "Config": "\tdefault = 'a'\t# a note with a ' \n[tv.a]\nkind = 'lg'\nhost = '127.0.0.20'\n",
     "Learned": "BEAM_TV_z=\"lg 127.0.0.50 mac=aa:bb:cc:dd:ee:ff\"\n# BEAM_TV=z"
   },
   "export and tabs, learned: -t a link s": {
     "Code": 2,
     "Out": "",
-    "Err": "beam: no speaker called 's' (known: none yet; run: beam setup)\n",
+    "Err": "beam: no speaker called 's' (known: none yet; run: rimokon setup)\n",
     "Config": "\tdefault = 'a'\t# a note with a ' \n[tv.a]\nkind = 'lg'\nhost = '127.0.0.20'\n",
     "Learned": "BEAM_TV_z=\"lg 127.0.0.50 mac=aa:bb:cc:dd:ee:ff\"\n# BEAM_TV=z"
   },
@@ -895,7 +895,7 @@
   "export and tabs, learned: link den": {
     "Code": 2,
     "Out": "",
-    "Err": "beam: no speaker called 'den' (known: none yet; run: beam setup)\n",
+    "Err": "beam: no speaker called 'den' (known: none yet; run: rimokon setup)\n",
     "Config": "\tdefault = 'a'\t# a note with a ' \n[tv.a]\nkind = 'lg'\nhost = '127.0.0.20'\n",
     "Learned": "BEAM_TV_z=\"lg 127.0.0.50 mac=aa:bb:cc:dd:ee:ff\"\n# BEAM_TV=z"
   },
@@ -937,13 +937,13 @@
   "export and tabs: -t a link den": {
     "Code": 2,
     "Out": "",
-    "Err": "beam: no speaker called 'den' (known: none yet; run: beam setup)\n",
+    "Err": "beam: no speaker called 'den' (known: none yet; run: rimokon setup)\n",
     "Config": "\tdefault = 'a'\t# a note with a ' \n[tv.a]\nkind = 'lg'\nhost = '127.0.0.20'\n"
   },
   "export and tabs: -t a link s": {
     "Code": 2,
     "Out": "",
-    "Err": "beam: no speaker called 's' (known: none yet; run: beam setup)\n",
+    "Err": "beam: no speaker called 's' (known: none yet; run: rimokon setup)\n",
     "Config": "\tdefault = 'a'\t# a note with a ' \n[tv.a]\nkind = 'lg'\nhost = '127.0.0.20'\n"
   },
   "export and tabs: forget a": {
@@ -967,7 +967,7 @@
   "export and tabs: link den": {
     "Code": 2,
     "Out": "",
-    "Err": "beam: no speaker called 'den' (known: none yet; run: beam setup)\n",
+    "Err": "beam: no speaker called 'den' (known: none yet; run: rimokon setup)\n",
     "Config": "\tdefault = 'a'\t# a note with a ' \n[tv.a]\nkind = 'lg'\nhost = '127.0.0.20'\n"
   },
   "export and tabs: link none": {
@@ -1003,14 +1003,14 @@
   "last legacy value, learned: -t a link den": {
     "Code": 2,
     "Out": "",
-    "Err": "beam: no speaker called 'den' (known: none yet; run: beam setup)\n",
+    "Err": "beam: no speaker called 'den' (known: none yet; run: rimokon setup)\n",
     "Config": "default = 'b'\n[tv.a]\nkind = 'samsung'\nhost = '127.0.0.22'\n[tv.b]\nkind = 'lg'\nhost = '127.0.0.21'\n",
     "Learned": "BEAM_TV_z=\"lg 127.0.0.50 mac=aa:bb:cc:dd:ee:ff\"\n# BEAM_TV=z"
   },
   "last legacy value, learned: -t a link s": {
     "Code": 2,
     "Out": "",
-    "Err": "beam: no speaker called 's' (known: none yet; run: beam setup)\n",
+    "Err": "beam: no speaker called 's' (known: none yet; run: rimokon setup)\n",
     "Config": "default = 'b'\n[tv.a]\nkind = 'samsung'\nhost = '127.0.0.22'\n[tv.b]\nkind = 'lg'\nhost = '127.0.0.21'\n",
     "Learned": "BEAM_TV_z=\"lg 127.0.0.50 mac=aa:bb:cc:dd:ee:ff\"\n# BEAM_TV=z"
   },
@@ -1038,7 +1038,7 @@
   "last legacy value, learned: link den": {
     "Code": 2,
     "Out": "",
-    "Err": "beam: no speaker called 'den' (known: none yet; run: beam setup)\n",
+    "Err": "beam: no speaker called 'den' (known: none yet; run: rimokon setup)\n",
     "Config": "default = 'b'\n[tv.a]\nkind = 'samsung'\nhost = '127.0.0.22'\n[tv.b]\nkind = 'lg'\nhost = '127.0.0.21'\n",
     "Learned": "BEAM_TV_z=\"lg 127.0.0.50 mac=aa:bb:cc:dd:ee:ff\"\n# BEAM_TV=z"
   },
@@ -1080,13 +1080,13 @@
   "last legacy value: -t a link den": {
     "Code": 2,
     "Out": "",
-    "Err": "beam: no speaker called 'den' (known: none yet; run: beam setup)\n",
+    "Err": "beam: no speaker called 'den' (known: none yet; run: rimokon setup)\n",
     "Config": "default = 'b'\n[tv.a]\nkind = 'samsung'\nhost = '127.0.0.22'\n[tv.b]\nkind = 'lg'\nhost = '127.0.0.21'\n"
   },
   "last legacy value: -t a link s": {
     "Code": 2,
     "Out": "",
-    "Err": "beam: no speaker called 's' (known: none yet; run: beam setup)\n",
+    "Err": "beam: no speaker called 's' (known: none yet; run: rimokon setup)\n",
     "Config": "default = 'b'\n[tv.a]\nkind = 'samsung'\nhost = '127.0.0.22'\n[tv.b]\nkind = 'lg'\nhost = '127.0.0.21'\n"
   },
   "last legacy value: forget a": {
@@ -1110,7 +1110,7 @@
   "last legacy value: link den": {
     "Code": 2,
     "Out": "",
-    "Err": "beam: no speaker called 'den' (known: none yet; run: beam setup)\n",
+    "Err": "beam: no speaker called 'den' (known: none yet; run: rimokon setup)\n",
     "Config": "default = 'b'\n[tv.a]\nkind = 'samsung'\nhost = '127.0.0.22'\n[tv.b]\nkind = 'lg'\nhost = '127.0.0.21'\n"
   },
   "last legacy value: link none": {
@@ -1146,14 +1146,14 @@
   "no newline at the end, learned: -t a link den": {
     "Code": 2,
     "Out": "",
-    "Err": "beam: no speaker called 'den' (known: none yet; run: beam setup)\n",
+    "Err": "beam: no speaker called 'den' (known: none yet; run: rimokon setup)\n",
     "Config": "default = 'a'\n[tv.a]\nkind = 'lg'\nhost = '127.0.0.20'",
     "Learned": "BEAM_TV_z=\"lg 127.0.0.50 mac=aa:bb:cc:dd:ee:ff\"\n# BEAM_TV=z"
   },
   "no newline at the end, learned: -t a link s": {
     "Code": 2,
     "Out": "",
-    "Err": "beam: no speaker called 's' (known: none yet; run: beam setup)\n",
+    "Err": "beam: no speaker called 's' (known: none yet; run: rimokon setup)\n",
     "Config": "default = 'a'\n[tv.a]\nkind = 'lg'\nhost = '127.0.0.20'",
     "Learned": "BEAM_TV_z=\"lg 127.0.0.50 mac=aa:bb:cc:dd:ee:ff\"\n# BEAM_TV=z"
   },
@@ -1181,7 +1181,7 @@
   "no newline at the end, learned: link den": {
     "Code": 2,
     "Out": "",
-    "Err": "beam: no speaker called 'den' (known: none yet; run: beam setup)\n",
+    "Err": "beam: no speaker called 'den' (known: none yet; run: rimokon setup)\n",
     "Config": "default = 'a'\n[tv.a]\nkind = 'lg'\nhost = '127.0.0.20'",
     "Learned": "BEAM_TV_z=\"lg 127.0.0.50 mac=aa:bb:cc:dd:ee:ff\"\n# BEAM_TV=z"
   },
@@ -1223,13 +1223,13 @@
   "no newline at the end: -t a link den": {
     "Code": 2,
     "Out": "",
-    "Err": "beam: no speaker called 'den' (known: none yet; run: beam setup)\n",
+    "Err": "beam: no speaker called 'den' (known: none yet; run: rimokon setup)\n",
     "Config": "default = 'a'\n[tv.a]\nkind = 'lg'\nhost = '127.0.0.20'"
   },
   "no newline at the end: -t a link s": {
     "Code": 2,
     "Out": "",
-    "Err": "beam: no speaker called 's' (known: none yet; run: beam setup)\n",
+    "Err": "beam: no speaker called 's' (known: none yet; run: rimokon setup)\n",
     "Config": "default = 'a'\n[tv.a]\nkind = 'lg'\nhost = '127.0.0.20'"
   },
   "no newline at the end: forget a": {
@@ -1253,7 +1253,7 @@
   "no newline at the end: link den": {
     "Code": 2,
     "Out": "",
-    "Err": "beam: no speaker called 'den' (known: none yet; run: beam setup)\n",
+    "Err": "beam: no speaker called 'den' (known: none yet; run: rimokon setup)\n",
     "Config": "default = 'a'\n[tv.a]\nkind = 'lg'\nhost = '127.0.0.20'"
   },
   "no newline at the end: link none": {
@@ -1432,14 +1432,14 @@
   "other fields, learned: -t a link den": {
     "Code": 2,
     "Out": "",
-    "Err": "beam: no speaker called 'den' (known: none yet; run: beam setup)\n",
+    "Err": "beam: no speaker called 'den' (known: none yet; run: rimokon setup)\n",
     "Config": "[tv.a]\nextra.current = 'x'\nextra.zz = '1'\nmac = ''\ncast = 'c-1'\nspeaker = 's'\nkind = 'lg'\nhost = '127.0.0.20'\n",
     "Learned": "BEAM_TV_z=\"lg 127.0.0.50 mac=aa:bb:cc:dd:ee:ff\"\n# BEAM_TV=z"
   },
   "other fields, learned: -t a link s": {
     "Code": 2,
     "Out": "",
-    "Err": "beam: no speaker called 's' (known: none yet; run: beam setup)\n",
+    "Err": "beam: no speaker called 's' (known: none yet; run: rimokon setup)\n",
     "Config": "[tv.a]\nextra.current = 'x'\nextra.zz = '1'\nmac = ''\ncast = 'c-1'\nspeaker = 's'\nkind = 'lg'\nhost = '127.0.0.20'\n",
     "Learned": "BEAM_TV_z=\"lg 127.0.0.50 mac=aa:bb:cc:dd:ee:ff\"\n# BEAM_TV=z"
   },
@@ -1467,7 +1467,7 @@
   "other fields, learned: link den": {
     "Code": 2,
     "Out": "",
-    "Err": "beam: no speaker called 'den' (known: none yet; run: beam setup)\n",
+    "Err": "beam: no speaker called 'den' (known: none yet; run: rimokon setup)\n",
     "Config": "[tv.a]\nextra.current = 'x'\nextra.zz = '1'\nmac = ''\ncast = 'c-1'\nspeaker = 's'\nkind = 'lg'\nhost = '127.0.0.20'\n",
     "Learned": "BEAM_TV_z=\"lg 127.0.0.50 mac=aa:bb:cc:dd:ee:ff\"\n# BEAM_TV=z"
   },
@@ -1509,13 +1509,13 @@
   "other fields: -t a link den": {
     "Code": 2,
     "Out": "",
-    "Err": "beam: no speaker called 'den' (known: none yet; run: beam setup)\n",
+    "Err": "beam: no speaker called 'den' (known: none yet; run: rimokon setup)\n",
     "Config": "[tv.a]\nextra.current = 'x'\nextra.zz = '1'\nmac = ''\ncast = 'c-1'\nspeaker = 's'\nkind = 'lg'\nhost = '127.0.0.20'\n"
   },
   "other fields: -t a link s": {
     "Code": 2,
     "Out": "",
-    "Err": "beam: no speaker called 's' (known: none yet; run: beam setup)\n",
+    "Err": "beam: no speaker called 's' (known: none yet; run: rimokon setup)\n",
     "Config": "[tv.a]\nextra.current = 'x'\nextra.zz = '1'\nmac = ''\ncast = 'c-1'\nspeaker = 's'\nkind = 'lg'\nhost = '127.0.0.20'\n"
   },
   "other fields: forget a": {
@@ -1539,7 +1539,7 @@
   "other fields: link den": {
     "Code": 2,
     "Out": "",
-    "Err": "beam: no speaker called 'den' (known: none yet; run: beam setup)\n",
+    "Err": "beam: no speaker called 'den' (known: none yet; run: rimokon setup)\n",
     "Config": "[tv.a]\nextra.current = 'x'\nextra.zz = '1'\nmac = ''\ncast = 'c-1'\nspeaker = 's'\nkind = 'lg'\nhost = '127.0.0.20'\n"
   },
   "other fields: link none": {
@@ -1575,14 +1575,14 @@
   "quotes side by side, learned: -t a link den": {
     "Code": 2,
     "Out": "",
-    "Err": "beam: no speaker called 'den' (known: none yet; run: beam setup)\n",
+    "Err": "beam: no speaker called 'den' (known: none yet; run: rimokon setup)\n",
     "Config": "tv.'a'.kind = 'lg'\ntv.'a'.host = '127.0.0.20'\ntv.b.kind = 'lg'\ntv.b.host = '127.0.0.21'\ntv.b.extra.note = \"it's\"\n",
     "Learned": "BEAM_TV_z=\"lg 127.0.0.50 mac=aa:bb:cc:dd:ee:ff\"\n# BEAM_TV=z"
   },
   "quotes side by side, learned: -t a link s": {
     "Code": 2,
     "Out": "",
-    "Err": "beam: no speaker called 's' (known: none yet; run: beam setup)\n",
+    "Err": "beam: no speaker called 's' (known: none yet; run: rimokon setup)\n",
     "Config": "tv.'a'.kind = 'lg'\ntv.'a'.host = '127.0.0.20'\ntv.b.kind = 'lg'\ntv.b.host = '127.0.0.21'\ntv.b.extra.note = \"it's\"\n",
     "Learned": "BEAM_TV_z=\"lg 127.0.0.50 mac=aa:bb:cc:dd:ee:ff\"\n# BEAM_TV=z"
   },
@@ -1610,7 +1610,7 @@
   "quotes side by side, learned: link den": {
     "Code": 2,
     "Out": "",
-    "Err": "beam: no speaker called 'den' (known: none yet; run: beam setup)\n",
+    "Err": "beam: no speaker called 'den' (known: none yet; run: rimokon setup)\n",
     "Config": "tv.'a'.kind = 'lg'\ntv.'a'.host = '127.0.0.20'\ntv.b.kind = 'lg'\ntv.b.host = '127.0.0.21'\ntv.b.extra.note = \"it's\"\n",
     "Learned": "BEAM_TV_z=\"lg 127.0.0.50 mac=aa:bb:cc:dd:ee:ff\"\n# BEAM_TV=z"
   },
@@ -1652,13 +1652,13 @@
   "quotes side by side: -t a link den": {
     "Code": 2,
     "Out": "",
-    "Err": "beam: no speaker called 'den' (known: none yet; run: beam setup)\n",
+    "Err": "beam: no speaker called 'den' (known: none yet; run: rimokon setup)\n",
     "Config": "tv.'a'.kind = 'lg'\ntv.'a'.host = '127.0.0.20'\ntv.b.kind = 'lg'\ntv.b.host = '127.0.0.21'\ntv.b.extra.note = \"it's\"\n"
   },
   "quotes side by side: -t a link s": {
     "Code": 2,
     "Out": "",
-    "Err": "beam: no speaker called 's' (known: none yet; run: beam setup)\n",
+    "Err": "beam: no speaker called 's' (known: none yet; run: rimokon setup)\n",
     "Config": "tv.'a'.kind = 'lg'\ntv.'a'.host = '127.0.0.20'\ntv.b.kind = 'lg'\ntv.b.host = '127.0.0.21'\ntv.b.extra.note = \"it's\"\n"
   },
   "quotes side by side: forget a": {
@@ -1682,7 +1682,7 @@
   "quotes side by side: link den": {
     "Code": 2,
     "Out": "",
-    "Err": "beam: no speaker called 'den' (known: none yet; run: beam setup)\n",
+    "Err": "beam: no speaker called 'den' (known: none yet; run: rimokon setup)\n",
     "Config": "tv.'a'.kind = 'lg'\ntv.'a'.host = '127.0.0.20'\ntv.b.kind = 'lg'\ntv.b.host = '127.0.0.21'\ntv.b.extra.note = \"it's\"\n"
   },
   "quotes side by side: link none": {

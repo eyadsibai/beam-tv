@@ -59,6 +59,14 @@ func InstallAndMigrate(ctx context.Context, home string, run Runner) (onBar bool
 	return Migrate(ctx, home, run)
 }
 
+// Stopped is whether Omarchy's shell isn't running, so that a command that asks it can't work yet.
+func Stopped(ctx context.Context, run Runner) bool {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	out, err := run(ctx, "omarchy-shell", "shell", "rescanPlugins")
+	return err != nil && shellNotRunning(out)
+}
+
 func shellNotRunning(out []byte) bool {
 	message := strings.TrimSpace(string(out))
 	last := message[strings.LastIndexByte(message, '\n')+1:]

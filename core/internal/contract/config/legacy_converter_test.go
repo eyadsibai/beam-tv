@@ -130,7 +130,7 @@ func TestLegacyConfigCommandBoundary(t *testing.T) {
 	}
 	for _, args := range [][]string{{"tvs"}, {"status"}, {"--complete", "tvs"}, {"doctor"}} {
 		got := h.Beam(args...)
-		if got.Code != 78 || !strings.Contains(got.Err, "beam settings migrate (or: beam settings migrate --print)") || strings.Count(got.Err, "old settings format") != 1 {
+		if got.Code != 78 || !strings.Contains(got.Err, "rimokon settings migrate (or: rimokon settings migrate --print)") || strings.Count(got.Err, "old settings format") != 1 {
 			t.Errorf("%v: exit %d, stdout %q, stderr %q", args, got.Code, got.Out, got.Err)
 		}
 	}
@@ -141,7 +141,7 @@ func TestLegacyConfigCommandBoundary(t *testing.T) {
 	}
 	for _, argv := range [][]string{{"dlna", "state", "127.0.0.1"}, {"cast", "status"}, {"tv-screen", "status"}} {
 		got := h.With("DLNA_PORT=invalid").Run(argv[0], argv[1:]...)
-		if got.Code != 78 || !strings.Contains(got.Err, "beam settings migrate (or: beam settings migrate --print)") {
+		if got.Code != 78 || !strings.Contains(got.Err, "rimokon settings migrate (or: rimokon settings migrate --print)") {
 			t.Errorf("%v: %d %q", argv, got.Code, got.Err)
 		}
 	}
@@ -316,7 +316,7 @@ var notPlain = []struct {
 	{"a command, the old way", "H=`echo 127.0.0.20`\nBEAM_VIDEO_DIRS=\"$H\"\n", 1},
 	{"more than a name", "H=films-x\nBEAM_VIDEO_DIRS=\"${H%-x}\"\nCAST_DIR=\"${N:-x}\"\n", 2},
 	{"a variable set nowhere", "BEAM_VIDEO_DIRS=\"$NOWHERE\"\n", 1},
-	{"a variable only beam has", "BEAM_VIDEO_DIRS=\"$CONF\"\n", 1},
+	{"a variable only rimokon has", "BEAM_VIDEO_DIRS=\"$CONF\"\n", 1},
 	{"one set after it", "BEAM_VIDEO_DIRS=\"$R\"\nR=tv\n", 1},
 	{"one of bash's own", "BEAM_VIDEO_DIRS=\"$UID\"\n", 1},
 	{"an if", "if [ -n \"$HOME\" ]; then\n  H=one\nelse\n  H=two\nfi\nBEAM_VIDEO_DIRS=\"$H\"\n", 1},

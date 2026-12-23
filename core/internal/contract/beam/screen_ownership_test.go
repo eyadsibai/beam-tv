@@ -620,6 +620,28 @@ func TestScreenCheckCastInterruptWhileItWaits(t *testing.T) {
 	noScreenResidue(t, h)
 }
 
+// When the pattern can't be stopped after a Ctrl-C, it says so by the name it was run as.
+func TestScreenCheckSaysWhichProgramLeftThePattern(t *testing.T) {
+	for _, name := range []string{"beam", "rimokon"} {
+		t.Run(name, func(t *testing.T) {
+			h := contract.New(t)
+			device := contract.NewSim(t, func() (contract.Simulator, error) {
+				return castsim.Start(castsim.Options{Host: contract.Loopback(t, castsim.CastPort, castsim.HTTPSPort, castsim.HTTPPort)})
+			})
+			h = h.With("NO_PROXY="+device.Host(), "no_proxy="+device.Host())
+			h.ConfigTOML("default = 'casttv'\n[cast]\ndlna_port = 0\n[tv.casttv]\nkind = 'chromecast'\nhost = " + contract.TOMLString(device.Host()) + "\n")
+			h.Stub("ffmpeg", `for path do :; done; printf 'simulated pattern' > "$path"`)
+			device.Set(map[string]any{"slow_stop": 600})
+			p := h.Script("exec " + name + " test-screen")
+			waitScreen(t, h, p, "White")
+			p.Signal(syscall.SIGINT)
+			if result := p.Wait(); !strings.HasPrefix(result.Err, name+": ") || !strings.Contains(result.Err, "couldn't stop the screen pattern on the TV") {
+				t.Errorf("%+v", result)
+			}
+		})
+	}
+}
+
 // A TV whose previous app is known gets it back when the check ends while the pattern is still to be
 // paused: at a Ctrl-C, and when the TV never pauses. (#751)
 func TestScreenCheckCastRestoresTheAppWhenPauseDoesntCome(t *testing.T) {

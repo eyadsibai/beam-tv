@@ -5,7 +5,7 @@ version: ${VERSION}
 release: 1
 maintainer: Eyad Sibai <eyad.alsibai@gmail.com>
 description: Control TVs and speakers, and cast media from the desktop.
-homepage: https://github.com/eyadsibai/beam-tv
+homepage: https://github.com/eyadsibai/rimokon
 license: MIT
 section: utils
 priority: optional

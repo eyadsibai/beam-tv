@@ -118,7 +118,7 @@ func TestLGTVPower_Screen(t *testing.T) {
 	h.Beam("tv", "screen", "on").Want(0, "", "")
 	h.wantPower("Active")
 	for _, args := range [][]string{{"tv", "screen"}, {"tv", "screen", "dim"}} {
-		h.Beam(args...).Want(1, "", "lgtv: usage: beam tv screen off|on\n")
+		h.Beam(args...).Want(1, "", "lgtv: usage: rimokon tv screen off|on\n")
 	}
 }
 
@@ -189,7 +189,7 @@ func TestLGTVSound_LevelsAndSteps(t *testing.T) {
 	}
 	// The seal interprets 1.5 as a numeric IP address outside loopback.
 	for _, bad := range []string{"loud", "-5", "127.5"} {
-		h.Beam("tv", "vol", bad).Want(1, "", "lgtv: usage: beam tv vol [N|up|down]\n")
+		h.Beam("tv", "vol", bad).Want(1, "", "lgtv: usage: rimokon tv vol [N|up|down]\n")
 	}
 }
 
@@ -233,7 +233,7 @@ func TestLGTVInputs_Connected(t *testing.T) {
 func TestLGTVInputs_SwitchAndUnknown(t *testing.T) {
 	h := newTV(t)
 	for _, arg := range []string{"9", "dvd"} {
-		h.Beam("tv", "input", arg).Want(1, "", "lgtv: no input matching '"+arg+"'; see: beam tv input\n")
+		h.Beam("tv", "input", arg).Want(1, "", "lgtv: no input matching '"+arg+"'; see: rimokon tv input\n")
 		h.baseWantApp(liveTV)
 	}
 	for _, c := range []struct{ arg, input, label string }{
@@ -266,7 +266,7 @@ func TestLGTVErrors_NoTVSetUp(t *testing.T) {
 		t.Run(cmd, func(t *testing.T) {
 			h := newTV(t)
 			h.tvs("")
-			h.Home.Beam("tv", cmd).Want(1, "", "beam: no TV is set up yet; run: beam setup\n")
+			h.Home.Beam("tv", cmd).Want(1, "", "beam: no TV is set up yet; run: rimokon setup\n")
 		})
 	}
 }

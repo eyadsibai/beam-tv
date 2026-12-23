@@ -261,7 +261,7 @@ func (c *command) driverApps(ctx context.Context, l device.AppLister, asJSON boo
 	return 0
 }
 
-const tvYtsearchUsage = "usage: beam tv ytsearch [--on-tv] <query> | --stdin"
+const tvYtsearchUsage = "usage: rimokon tv ytsearch [--on-tv] <query> | --stdin"
 
 // tvYtsearch is beam tv ytsearch [--on-tv] <query> | --stdin: a YouTube search listed
 // here, one JSON line per video, or with --on-tv on the TV's own screen.
@@ -341,7 +341,7 @@ func (c *command) screen(ctx context.Context, args []string) int {
 		return c.cantDo("turn its screen off or on")
 	}
 	if len(args) == 0 || args[0] != "on" && args[0] != "off" {
-		return c.usage("usage: beam tv screen off|on")
+		return c.usage("usage: rimokon tv screen off|on")
 	}
 	if err := b.Screen(ctx, args[0] == "on"); err != nil {
 		return c.gone("screen", err)
@@ -457,12 +457,12 @@ func (c *command) tvCast(args []string) int {
 	if errors.As(err, &errno) {
 		why = py.Strerror(errno)
 	}
-	return c.usage(fmt.Sprintf("can't run cast, Beam's player (%s); is Beam installed? (see: beam doctor)", why))
+	return c.usage(fmt.Sprintf("can't run cast, Rimokon's player (%s); is Rimokon installed? (see: rimokon doctor)", why))
 }
 
 // tvUnknown is a beam tv <command> there's no such command for.
 func (c *command) tvUnknown(args []string) int {
-	return c.usage(fmt.Sprintf("unknown command %s; see: beam tv --help", py.Repr(args[0])))
+	return c.usage(fmt.Sprintf("unknown command %s; see: rimokon tv --help", py.Repr(args[0])))
 }
 
 func (c *command) tvHelp() int {
@@ -477,98 +477,102 @@ func tvHelpForKind(kind string) string {
 	return tvHelpText
 }
 
-const dlnaHelp = `beam tv — a TV set up for DLNA casting.
+const dlnaHelp = `rimokon tv — a TV set up for DLNA casting.
 
-  beam tv status               player state and volume
-  beam tv host                 the TV's address
-  beam tv vol [N]              show or set the volume (alias: volume)
-  beam tv mute | unmute        mute or unmute
-  beam tv cast <file|dir|url>...  play videos (see: beam cast --help)
+  rimokon tv status            player state and volume
+  rimokon tv host              the TV's address
+  rimokon tv vol [N]           show or set the volume (alias: volume)
+  rimokon tv mute | unmute     mute or unmute
+  rimokon tv cast <file|dir|url>...  play videos (see: rimokon cast --help)
 `
 
-const chromecastHelp = `beam tv — a Google Cast device.
+const chromecastHelp = `rimokon tv — a Google Cast device.
 
-  beam tv status               the app on it and its volume
-  beam tv host                 the TV's address
-  beam tv on                   check that it answers
-  beam tv vol [N|up|down]      show or set the volume (alias: volume)
-  beam tv mute | unmute        mute or unmute
-  beam tv play | pause | stop  control playback
-  beam tv youtube <url|id>     play a YouTube video
-  beam tv cast <file|dir|url>...  play videos (see: beam cast --help)
+  rimokon tv status            the app on it and its volume
+  rimokon tv host              the TV's address
+  rimokon tv on                check that it answers
+  rimokon tv vol [N|up|down]   show or set the volume (alias: volume)
+  rimokon tv mute | unmute     mute or unmute
+  rimokon tv play | pause | stop  control playback
+  rimokon tv youtube <url|id>  play a YouTube video
+  rimokon tv cast <file|dir|url>...  play videos (see: rimokon cast --help)
 `
 
 // samsungHelp is samsungtv --help, with beam tv's name for each command.
-const samsungHelp = `beam tv — the TV's own commands, whatever speaker is linked (beam tv vol is the
-TV's volume, beam vol the speaker's). On a Samsung Tizen TV (2016+):
+const samsungHelp = `rimokon tv — the TV's own commands, whatever speaker is linked (rimokon tv vol is the
+TV's volume, rimokon vol the speaker's). On a Samsung Tizen TV (2016+):
 
-  beam tv status               model, power state, volume
-  beam tv on | off             power on (Wake-on-LAN) / off
-  beam tv vol [N|up|down]      show or set volume
-  beam tv mute | unmute
-  beam tv play|pause|stop|ff|rew
-  beam tv input [N]            open the source menu, or jump to HDMI N (not every model)
-  beam tv apps [--json]        list apps (or the IDs Beam knows if the TV won't list them)
-  beam tv app <name|id>        launch an app (e.g. beam tv app netflix)
-  beam tv open <url>           open a URL in the TV browser
-  beam tv youtube <url|id>     play a video in the YouTube app
+  rimokon tv status            model, power state, volume
+  rimokon tv on | off          power on (Wake-on-LAN) / off
+  rimokon tv vol [N|up|down]   show or set volume
+  rimokon tv mute | unmute
+  rimokon tv play|pause|stop|ff|rew
+  rimokon tv input [N]         open the source menu, or jump to HDMI N (not every model)
+  rimokon tv apps [--json]     list apps (or the IDs Rimokon knows if the TV won't list them)
+  rimokon tv app <name|id>     launch an app (e.g. rimokon tv app netflix)
+  rimokon tv open <url>        open a URL in the TV browser
+  rimokon tv youtube <url|id>  play a video in the YouTube app
                                open and youtube take --stdin instead: the link on stdin's
                                first line, kept out of the process list
-  beam tv key <KEY>...         press remote keys (UP DOWN LEFT RIGHT ENTER RETURN HOME ...)
-  beam tv remote               interactive remote in this terminal
-  beam tv cast <file|url>...   play videos on the TV (beam cast)
-  beam tv pair [ip]            (re)pair; accept the prompt on the TV. With an address: the
+  rimokon tv key <KEY>...      press remote keys (UP DOWN LEFT RIGHT ENTER RETURN HOME ...)
+  rimokon tv remote            interactive remote in this terminal
+  rimokon tv cast <file|url>...  play videos on the TV (rimokon cast)
+  rimokon tv pair [ip]         (re)pair; accept the prompt on the TV. With an address: the
                                TV there, which becomes the current one once it's paired
-  beam tv find                 look for TVs on the local network (beam discover)
-  beam tv host                 print the TV's address
+  rimokon tv find              look for TVs on the local network (rimokon discover)
+  rimokon tv host              print the TV's address
 
-Not available on Samsung: notify, screen, close, type, gridtype, shot, peek, pipe. Other
-kinds of TV have their own set: see beam --help. SAMSUNGTV_HOST overrides a Samsung TV's
+Not available on Samsung: notify, alert, screen, close, type, gridtype, shot, peek, pipe. Other
+kinds of TV have their own set: see rimokon --help. SAMSUNGTV_HOST overrides a Samsung TV's
 address.
 `
 
-const tvHelpText = `beam tv — the TV's own commands, whatever speaker is linked (beam tv vol is the
-TV's volume, beam vol the speaker's). On an LG webOS TV:
+const tvHelpText = `rimokon tv — the TV's own commands, whatever speaker is linked (rimokon tv vol is the
+TV's volume, rimokon vol the speaker's). On an LG webOS TV:
 
-  beam tv status                 power state, foreground app, volume
-  beam tv on | off               power on (Wake-on-LAN) / off
-  beam tv screen off|on          blank the panel, keep sound (and back)
-  beam tv vol [N|up|down]        show or set volume
-  beam tv mute | unmute
-  beam tv play|pause|stop|ff|rew media controls
-  beam tv input [N|name]         list inputs, or switch (beam tv input 2 = HDMI 2)
-  beam tv apps [--json]          list installed apps
-  beam tv app <name|id> [--params JSON]
+  rimokon tv status              power state, foreground app, volume
+  rimokon tv on | off            power on (Wake-on-LAN) / off
+  rimokon tv screen off|on       blank the panel, keep sound (and back)
+  rimokon tv vol [N|up|down]     show or set volume
+  rimokon tv mute | unmute
+  rimokon tv play|pause|stop|ff|rew  media controls
+  rimokon tv input [N|name]      list inputs, or switch (rimokon tv input 2 = HDMI 2)
+  rimokon tv apps [--json]       list installed apps
+  rimokon tv app <name|id> [--params JSON]
                                  launch an app; --params passes launch parameters
-  beam tv close [--home] <name|id>
-                                 close an app; the TV goes back to what Beam opened it over
+  rimokon tv close [--home] <name|id>
+                                 close an app; the TV goes back to what Rimokon opened it over
                                  (--home: to the Home screen)
-  beam tv foreground             print the id of the app on screen
-  beam tv open <url>             open a URL in the TV browser
-  beam tv youtube <url|id>       play a video in the YouTube app
-  beam tv ytsearch [--on-tv] <query>
+  rimokon tv foreground          print the id of the app on screen
+  rimokon tv open <url>          open a URL in the TV browser
+  rimokon tv youtube <url|id>    play a video in the YouTube app
+  rimokon tv ytsearch [--on-tv] <query>
                                  search YouTube: one JSON line per video, or with --on-tv
                                  the results on the TV's own screen
                                  open, youtube and ytsearch take --stdin instead: the link
                                  or search on stdin's first line
-  beam tv notify <message> | --stdin
+  rimokon tv notify <message> | --stdin
                                  show a toast on the TV
                                  the TV must already be paired and its screen on
                                  --stdin reads one line (up to 160 characters)
                                  and requires an explicit, exact TV name
-  beam tv shot [file|-]          save a screenshot of the TV
-  beam tv peek [secs]            watch the TV's screen in a window (mpv)
-  beam tv key <KEY>...           press remote keys (UP DOWN LEFT RIGHT ENTER BACK HOME ...)
-  beam tv type [--enter] <text>  type into the TV's on-screen keyboard
-  beam tv gridtype [--replace] <text>
+  rimokon tv alert [--for <duration>] <message> | --stdin
+                                 a small window with an OK button, low on the screen,
+                                 on an already paired TV; --for closes just this one
+                                 --stdin requires an explicit, exact TV name
+  rimokon tv shot [file|-]       save a screenshot of the TV
+  rimokon tv peek [secs]         watch the TV's screen in a window (mpv)
+  rimokon tv key <KEY>...        press remote keys (UP DOWN LEFT RIGHT ENTER BACK HOME ...)
+  rimokon tv type [--enter] <text>  type into the TV's on-screen keyboard
+  rimokon tv gridtype [--replace] <text>
                                  type on Plex's, Prime Video's or Shahid's own letter grid
-  beam tv remote                 interactive remote in this terminal
-  beam tv pipe                   one connection driven from stdin, for the remotes
-  beam tv cast <file|url>...     play videos on the TV (beam cast)
-  beam tv devmode [renew|status|fetch|set <tok>|gui]
+  rimokon tv remote              interactive remote in this terminal
+  rimokon tv pipe                one connection driven from stdin, for the remotes
+  rimokon tv cast <file|url>...  play videos on the TV (rimokon cast)
+  rimokon tv devmode [renew|status|fetch|set <tok>|gui]
                                  keep LG Developer Mode's timer alive (for Moonlight)
-  beam tv pair                   (re)pair; accept the prompt on the TV
-  beam tv host                   print the TV's address
+  rimokon tv pair                (re)pair; accept the prompt on the TV
+  rimokon tv host                print the TV's address
 
-Other kinds of TV have their own set: see beam --help. LGTV_HOST overrides an LG TV's address.
+Other kinds of TV have their own set: see rimokon --help. LGTV_HOST overrides an LG TV's address.
 `

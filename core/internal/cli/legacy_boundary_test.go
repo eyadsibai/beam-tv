@@ -29,15 +29,15 @@ func TestOldSettingsHelpAndPermanentExit(t *testing.T) {
 		args []string
 		want string
 	}{
-		{[]string{"--help"}, "beam help config"},
-		{[]string{"help", "config"}, "beam settings migrate"},
-		{[]string{"desk", "--help"}, "beam help config"},
+		{[]string{"--help"}, "rimokon help config"},
+		{[]string{"help", "config"}, "rimokon settings migrate"},
+		{[]string{"desk", "--help"}, "rimokon help config"},
 		{[]string{"menu", "print"}, "\"tv.remote\""},
-		{[]string{"version"}, "Beam "},
-		{[]string{"settings", "migrate", "--help"}, "beam settings migrate"},
-		{[]string{"apps", "--help"}, "beam apps"},
-		{[]string{"apps", "help"}, "beam apps"},
-		{[]string{"tv", "--help"}, "beam tv"},
+		{[]string{"version"}, "Rimokon "},
+		{[]string{"settings", "migrate", "--help"}, "rimokon settings migrate"},
+		{[]string{"apps", "--help"}, "rimokon apps"},
+		{[]string{"apps", "help"}, "rimokon apps"},
+		{[]string{"tv", "--help"}, "rimokon tv"},
 		{[]string{"cast", "--help"}, "cast help"},
 		{[]string{"help", "cast"}, "--transcode"},
 		{[]string{"cast", "help"}, "cast help"},
@@ -45,9 +45,9 @@ func TestOldSettingsHelpAndPermanentExit(t *testing.T) {
 		{[]string{"screen", "help"}, "tv-screen"},
 		{[]string{"headless", "--help"}, "tv-screen"},
 		{[]string{"headless", "help"}, "tv-screen"},
-		{[]string{"setup", "--help"}, "beam setup"},
-		{[]string{"library", "--help"}, "beam library"},
-		{[]string{"wait-tv", "--help"}, "usage: beam wait-tv"},
+		{[]string{"setup", "--help"}, "rimokon setup"},
+		{[]string{"library", "--help"}, "rimokon library"},
+		{[]string{"wait-tv", "--help"}, "usage: rimokon wait-tv"},
 	} {
 		if code, out, errs, _ := runBeam(t, tc.args...); code != 0 || !strings.Contains(out, tc.want) || errs != "" {
 			t.Errorf("beam %v: exit %d, stdout %q, stderr %q", tc.args, code, out, errs)
@@ -57,8 +57,8 @@ func TestOldSettingsHelpAndPermanentExit(t *testing.T) {
 		args []string
 		want string
 	}{
-		{[]string{"cast"}, "usage: beam cast"},
-		{[]string{"wait-tv", "help"}, "usage: beam wait-tv"},
+		{[]string{"cast"}, "usage: rimokon cast"},
+		{[]string{"wait-tv", "help"}, "usage: rimokon wait-tv"},
 	} {
 		if code, out, errs, _ := runBeam(t, tc.args...); code != 1 || out != "" || !strings.Contains(errs, tc.want) {
 			t.Errorf("beam %v: exit %d, stdout %q, stderr %q", tc.args, code, out, errs)
@@ -83,7 +83,7 @@ func TestOldSettingsHelpAndPermanentExit(t *testing.T) {
 		actions = append(actions, []string{"mpris"})
 	}
 	for _, args := range actions {
-		if code, out, errs, _ := runBeam(t, args...); code != config.LegacyConfigExit || out != "" || strings.Count(errs, "beam settings migrate (or: beam settings migrate --print)") != 1 {
+		if code, out, errs, _ := runBeam(t, args...); code != config.LegacyConfigExit || out != "" || strings.Count(errs, "rimokon settings migrate (or: rimokon settings migrate --print)") != 1 {
 			t.Errorf("beam %v: exit %d, stdout %q, stderr %q", args, code, out, errs)
 		}
 	}

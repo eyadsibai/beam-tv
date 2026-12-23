@@ -10,7 +10,7 @@ sed -e 's/^CARCH=.*/CARCH="aarch64"/' \
     -e 's/^CHOST=.*/CHOST="aarch64-unknown-linux-gnu"/' \
     /etc/makepkg.conf > "$scratch/makepkg.conf"
 PKGDEST="$scratch" makepkg --config "$scratch/makepkg.conf" --nodeps --noconfirm
-archives=("$scratch"/rimokon-bin-*-aarch64.pkg.tar.zst)
+archives=("$scratch"/*-bin-*-aarch64.pkg.tar.zst)
 [[ ${#archives[@]} == 1 && -f ${archives[0]} ]]
 mkdir "$scratch/stage"
 bsdtar -xf "${archives[0]}" -C "$scratch/stage"

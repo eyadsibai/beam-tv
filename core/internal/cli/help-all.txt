@@ -1,152 +1,159 @@
-beam — your TVs (LG, Samsung, Android/Google TV, Chromecast, any DLNA TV, or one plugged in over
+rimokon — your TVs (LG, Samsung, Android/Google TV, Chromecast, any DLNA TV, or one plugged in over
 HDMI-CEC), speakers and casting.
 
-  beam [-t TV] [-s SPEAKER] <command>
+  rimokon [-t TV] [-s SPEAKER] <command>
                               -t picks a TV and -s a speaker by name for this command
                               -t =NAME or -s =NAME requires the exact configured name
-                              (or BEAM_TV= / BEAM_SPEAKER= in the environment; BEAM_SONOS= too)
-  beam <tv> <command>         the same, naming the TV first: beam bedroom vol 20 (the start
-                              of its name does, when no other TV's starts the same: beam bed off)
+                              (or RIMOKON_TV= / RIMOKON_SPEAKER= in the environment; RIMOKON_SONOS= too)
+  rimokon <tv> <command>      the same, naming the TV first: rimokon bedroom vol 20 (the start
+                              of its name does, when no other TV's starts the same: rimokon bed off)
 
-  beam version | --version    installed Beam version
-  beam setup [ip]             find the TVs and speakers on the network, pair, name and save them
-  beam tvs | speakers         what's set up (* marks the TV commands go to)
-  beam tvs [--json]           machine-readable list; beam speakers also accepts --json
-  beam use <tv>               make this the TV commands go to
-  beam link <speaker|none>    send the current TV's volume and mute to this speaker
-  beam forget <tv>            remove a TV, its pairing key and its sleep timer
-  beam discover [--json]      just list the TVs and speakers found on the network
-  beam adapters [--json]      the HDMI-CEC adapters on this computer (Linux): what a TV it's
+  rimokon version | --version  installed Rimokon version
+  rimokon setup [ip]          find the TVs and speakers on the network, pair, name and save them
+  rimokon tvs | speakers      what's set up (* marks the TV commands go to)
+  rimokon tvs [--json]        machine-readable list; rimokon speakers also accepts --json
+  rimokon use <tv>            make this the TV commands go to
+  rimokon link <speaker|none>  send the current TV's volume and mute to this speaker
+  rimokon forget <tv>         remove a TV, its pairing key and its sleep timer
+  rimokon discover [--json]   just list the TVs and speakers found on the network
+  rimokon adapters [--json]   the HDMI-CEC adapters on this computer (Linux): what a TV it's
                               plugged into is controlled through
-  beam status [--json]        TV power/app/volume + speaker volume (--json: for the bar widget)
-  beam doctor [--json]        check the whole setup and say what to fix (changes nothing)
-  beam explain [--json] <command...>
+  rimokon status [--json]     TV power/app/volume + speaker volume (--json: for the bar widget)
+  rimokon doctor [--json]     check the whole setup and say what to fix (changes nothing)
+  rimokon explain [--json] <command...>
                               show the intended target and capability without running the command
-  beam logs [-f] [-n N] [--component NAME] [--level LEVEL]
-                              what Beam did and why it failed, from the bar, the remotes, the
-                              Mac app and AI apps too (~/.local/state/beam/beam.log)
-  beam logs --bundle [FILE] [--keep-ips]
+  rimokon logs [-f] [-n N] [--component NAME] [--level LEVEL]
+                              what Rimokon did and why it failed, from the bar, the remotes, the
+                              Mac app and AI apps too (~/.local/state/rimokon/beam.log)
+  rimokon logs --bundle [FILE] [--keep-ips]
                               the log for a bug report, with your home, user name, addresses
                               (IPv4 kept with --keep-ips), host names and TV names taken out
-  beam logs --debug-on|--debug-off
-                              DEBUG lines in the log, kept on (or BEAM_DEBUG=1 for one command)
-  beam on | off               turn the TV on (Wake-on-LAN where it needs it) or off
-  beam tv <args>              the remote: on, off, key, app, input, youtube, ... (beam tv --help)
-  beam tv off --in <time>     a sleep timer: turn the TV off in 90s, 45m, 1h30m or N minutes,
+  rimokon logs --debug-on|--debug-off
+                              DEBUG lines in the log, kept on (or RIMOKON_DEBUG=1 for one command)
+  rimokon on | off            turn the TV on (Wake-on-LAN where it needs it) or off
+  rimokon tv <args>           the remote: on, off, key, app, input, youtube, ... (rimokon tv --help)
+  rimokon tv off --in <time>  a sleep timer: turn the TV off in 90s, 45m, 1h30m or N minutes,
                               even after the terminal closes (a new one replaces it)
-  beam tv off --cancel        stop the TV's sleep timer
-  beam youtube <url|id>       play a YouTube video on the TV (--stdin: the link on stdin)
-  beam youtube search [--on-tv] <query>
+  rimokon tv off --cancel     stop the TV's sleep timer
+  rimokon youtube <url|id>    play a YouTube video on the TV (--stdin: the link on stdin)
+  rimokon youtube search [--on-tv] <query>
                               search YouTube: one JSON line per video (any TV, or none), or
                               with --on-tv, in the TV's own YouTube app, its results filling
                               the screen to pick with the arrows (LG); --stdin takes the search
                               from stdin
-  beam apps [--json] [--refresh]
+  rimokon apps [--json] [--refresh]
                               your favourite apps (apps in config.toml) and which of them this TV can open
-  beam apps --all [--json]    the apps on the TV (--json: [{"id", "title"}]; Android TV: with network debugging)
-  beam app [<name|id>] [--params JSON]
-                              open an app on the TV (beam app netflix); on LG, with no name,
+  rimokon apps --all [--json]  the apps on the TV (--json: [{"id", "title"}]; Android TV: with network debugging)
+  rimokon app [<name|id>] [--params JSON]
+                              open an app on the TV (rimokon app netflix); on LG, with no name,
                               list the TV's apps
-  beam close [--home] <app>   close an app; when it was on screen, go back to what was on
-                              before beam opened it (--home: stay on the Home screen)
-  beam input [<n|name>]       list the TV's inputs, or switch to one (beam input 2: HDMI 2)
-  beam key <key>...           press remote keys: up, down, left, right, enter, back, home, ...
-  beam key --hold <duration> <key>
+  rimokon close [--home] <app>  close an app; when it was on screen, go back to what was on
+                              before rimokon opened it (--home: stay on the Home screen)
+  rimokon input [<n|name>]    list the TV's inputs, or switch to one (rimokon input 2: HDMI 2)
+  rimokon key <key>...        press remote keys: up, down, left, right, enter, back, home, ...
+  rimokon key --hold <duration> <key>
                               hold one key on a supported TV (for example: --hold 1s RIGHT)
-  beam notify <message>       show a message on the TV (LG)
+  rimokon notify <message>    show a message on the TV (LG)
                               -t <tv> notify --stdin reads one line (up to 160 characters)
                               the TV must be paired; a known off screen is refused
-  beam open <url>             open a link in the TV's web browser (--stdin: the link on stdin)
-  beam type [--enter] <text>  type into the TV's on-screen keyboard (a search box, say);
+  rimokon alert [--for <duration>] <message>
+                              a small window with an OK button, low on the screen (LG);
+                              it stays until someone presses OK
+                              --for closes it after a duration (e.g. 30s)
+                              -t <tv> alert --stdin reads one line (up to 160 characters)
+                              use -- before a literal message starting with a dash
+                              the TV must already be paired; never wakes the TV
+  rimokon open <url>          open a link in the TV's web browser (--stdin: the link on stdin)
+  rimokon type [--enter] <text>  type into the TV's on-screen keyboard (a search box, say);
                               --enter presses Enter after; --stdin takes the text from stdin
-  beam gridtype [--replace] <text>
+  rimokon gridtype [--replace] <text>
                               type on Plex's, Prime Video's or Shahid's own letter grid, their
                               search open (LG); --replace clears their search box first
-  beam play | pause | stop | ff | rew
+  rimokon play | pause | stop | ff | rew
                               the TV's media keys
-  beam shot [file|-]          a screenshot of the TV (PNG, or JPEG for a .jpg; default
+  rimokon shot [file|-]       a screenshot of the TV (PNG, or JPEG for a .jpg; default
                               ~/Pictures/tv-<time>.png; - writes a PNG to stdout)
-  beam peek [secs]            watch the TV's screen in a window (mpv), a new frame every
+  rimokon peek [secs]         watch the TV's screen in a window (mpv), a new frame every
                               secs (default 1); protected video (Netflix, live TV) is black
-  beam test-screen [--panel-care]
+  rimokon test-screen [--panel-care]
                               show solid colours and a moving pattern for a visual screen check;
                               next/prev/stop in the terminal; --panel-care opens LG settings
-  beam pair                   pair with the TV again (accept the prompt on the TV)
-  beam sonos <command>        Sonos control: volume [N], relative_volume N, mute [on|off],
+  rimokon pair                pair with the TV again (accept the prompt on the TV)
+  rimokon sonos <command>     Sonos control: volume [N], relative_volume N, mute [on|off],
                               playback; with soco-cli installed, any of its commands too
                               state, play, pause, stop and track also work without it, on the
                               whole group through its coordinator
-  beam vol [N|up|down]        volume: the TV's own, or the speaker linked to it
+  rimokon vol [N|up|down]     volume: the TV's own, or the speaker linked to it
                               (Sonos, Denon/Marantz HEOS or Yamaha MusicCast)
-  beam mute | unmute          mute or unmute the TV or linked speaker
-  beam remote                 a remote in this terminal: arrows, OK, back, home, volume,
+  rimokon mute | unmute       mute or unmute the TV or linked speaker
+  rimokon remote              a remote in this terminal: arrows, OK, back, home, volume,
                               typing where the TV takes it, and on LG its pointer (q quits)
-  beam remote --window [--toggle]
+  rimokon remote --window [--toggle]
                               the remote in a window of its own (Linux, with Quickshell);
                               --toggle closes it when it's open, and --window --check says
                               whether it can open here; with -t NAME, one already running on
                               another TV asks before it switches
-  beam pipe                   one connection driven from stdin, for the bar widget: keys,
+  rimokon pipe                one connection driven from stdin, for the bar widget: keys,
                               pointer and text in, what changes on the TV out as JSON lines
-  beam cast <file|dir|url>... play videos on the TV, with subtitles, in a queue that resumes
-  beam cast --plan [--json] <file> [--to A,B | --all]
+  rimokon cast <file|dir|url>...  play videos on the TV, with subtitles, in a queue that resumes
+  rimokon cast --plan [--json] <file> [--to A,B | --all]
                               preview media and target decisions offline
                               (--stdin: one a line on stdin, kept out of the process list)
-  beam cast pause|resume|toggle|next|prev|jump <n>|restart|stop|status|quit|...
-                              control what's being cast and its queue (all: beam cast --help)
-  beam cast --library <id>... play from a Jellyfin or Plex library (ids from beam library)
-  beam cast <file|url> --to A,B | --all
+  rimokon cast pause|resume|toggle|next|prev|jump <n>|restart|stop|status|quit|...
+                              control what's being cast and its queue (all: rimokon cast --help)
+  rimokon cast --library <id>...  play from a Jellyfin or Plex library (ids from rimokon library)
+  rimokon cast <file|url> --to A,B | --all
                               one video on several TVs at once, or on every TV, of any make;
                               pause, seek, stop then go to all of them, and resync lines them up
-  beam seek <secs|M:SS|H:MM:SS>
+  rimokon seek <secs|M:SS|H:MM:SS>
                               jump to a point in what's being cast
-  beam videos                 recent videos to cast, as JSON (for the bar widget)
-  beam cast --window          the caster window: library, queue, links (Linux, with Quickshell)
-  beam gui                    open the caster window (library, queue, links)
-  beam library add <jellyfin|plex> <url>
+  rimokon videos              recent videos to cast, as JSON (for the bar widget)
+  rimokon cast --window       the caster window: library, queue, links (Linux, with Quickshell)
+  rimokon gui                 open the caster window (library, queue, links)
+  rimokon library add <jellyfin|plex> <url>
                               set up a Jellyfin or Plex server to cast from (signs in once)
-  beam library search <query> [--json]
-                              find movies and episodes there, to play with beam cast --library
-  beam library recent [--json]  what was added last; beam library list, remove <name>
-  beam screen [on|off|toggle|extend|mirror|audio|headless|status|setup|pair]
+  rimokon library search <query> [--json]
+                              find movies and episodes there, to play with rimokon cast --library
+  rimokon library recent [--json]  what was added last; rimokon library list, remove <name>
+  rimokon screen [on|off|toggle|extend|mirror|audio|headless|status|setup|pair]
                               an LG or Android TV as a wireless 4K extra screen, or mirroring
                               this one (Sunshine + Moonlight)
-  beam screen setup           the screen's one-time setup, guided: checks each piece, says
-                              what's next, pairs (beam screen pair: type the TV's PIN here)
-  beam headless [on|off|toggle]
+  rimokon screen setup        the screen's one-time setup, guided: checks each piece, says
+                              what's next, pairs (rimokon screen pair: type the TV's PIN here)
+  rimokon headless [on|off|toggle]
                               toggle just the virtual Hyprland `TV` monitor
-  beam devmode [renew|status|fetch|set <tok>|gui]
+  rimokon devmode [renew|status|fetch|set <tok>|gui]
                               LG Developer Mode session renewal & webOS Dev Manager
-  beam wait-tv [secs]         wait until the TV answers (default 40s)
-  beam firewall [remove]      let the TV reach this machine for casting (asks for sudo)
-  beam <scene>                run ~/.config/beam/scenes/<scene> (one beam command per line)
-  beam scenes                 list scenes
-  beam mpris                  show TV playback and casting as a media player (MPRIS), so
+  rimokon wait-tv [secs]      wait until the TV answers (default 40s)
+  rimokon firewall [remove]   let the TV reach this machine for casting (asks for sudo)
+  rimokon <scene>             run ~/.config/rimokon/scenes/<scene> (one rimokon command per line)
+  rimokon scenes              list scenes
+  rimokon mpris               show TV playback and casting as a media player (MPRIS), so
                               media keys and the desktop's player widget control the TV
-  beam menu [install|remove]  add a TV submenu to the Omarchy menu (Super+Space)
-  beam web [--port N] [--host ADDR] [--new-token]
+  rimokon menu [install|remove]  add a TV submenu to the Omarchy menu (Super+Space)
+  rimokon web [--port N] [--host ADDR] [--new-token]
                               a remote for phones and tablets on your network: prints a
                               private link (and a QR code with qrencode); Ctrl+C stops it
-  beam mcp                    an MCP server on stdin/stdout, so AI apps (Claude Desktop,
+  rimokon mcp                 an MCP server on stdin/stdout, so AI apps (Claude Desktop,
                               Cursor, VS Code, ...) can control the TV; the app starts it
 
-  beam help <command>         details and options for one command (or beam <command> --help)
+  rimokon help <command>      details and options for one command (or rimokon <command> --help)
                               --help and -h after a command show help without acting.
-                              Use -- before literal text (beam tv type -- --help)
-  beam help all               every command, including advanced ones
-  beam help config            the config file
-  beam volume [N|up|down]     alias for beam vol
-  beam log COMPONENT LEVEL [--stdin|MESSAGE...]
-                              write a line to Beam's log (for external components)
-  beam --complete tvs|speakers|libraries|help
+                              Use -- before literal text (rimokon tv type -- --help)
+  rimokon help all            every command, including advanced ones
+  rimokon help config         the config file
+  rimokon volume [N|up|down]  alias for rimokon vol
+  rimokon log COMPONENT LEVEL [--stdin|MESSAGE...]
+                              write a line to Rimokon's log (for external components)
+  rimokon --complete tvs|speakers|libraries|help
                               list candidates for shell completion
-  beam --widget-status [id]   status or selected plugin ID for the desktop widget
-  beam --widget-migrate       switch the former Omarchy widget to Rimokon
-  beam --sleep-timer status [--json]
-                              internal sleep-timer worker interface (use beam tv off --in
+  rimokon --widget-status [id]  status or selected plugin ID for the desktop widget
+  rimokon --widget-migrate    switch the former Omarchy widget to Rimokon
+  rimokon --sleep-timer status [--json]
+                              internal sleep-timer worker interface (use rimokon tv off --in
                               or --cancel to manage the timer)
 
-Settings: ~/.config/beam/config.toml (TOML; `beam setup` writes the TV and speaker tables):
+Settings: ~/.config/rimokon/config.toml (TOML; `rimokon setup` writes the TV and speaker tables):
   default = "living_room"
   apps = ["Netflix", "YouTube", "Shahid", "Plex"]
   [tv.living_room]
@@ -156,9 +163,10 @@ Settings: ~/.config/beam/config.toml (TOML; `beam setup` writes the TV and speak
   [speaker.arc]
   kind = "sonos"
   host = "<ip>"
-  beam settings migrate [--print]  convert a plain config from before v0.11.0
-  beam settings move          give the settings, state and cache folders their new name, rimokon
-Pairing keys are in ~/.config/beam/keys/, readable only by you.
+  rimokon settings migrate [--print]  convert a plain config from before v0.11.0
+  rimokon settings move       give the settings, state and cache folders their new name, rimokon
+Pairing keys are in ~/.config/rimokon/keys/, readable only by you.
+If you had Beam, these folders are called beam until you run rimokon settings move.
 
 Other settings (see the documentation for all fields and defaults):
   video_dirs                  array of video directories
@@ -173,5 +181,5 @@ Other settings (see the documentation for all fields and defaults):
   [environment]               permitted environment overrides as strings
 Missing apps or video_dirs uses the defaults; an empty array selects none.
 
-See docs/configuration.md for every setting. For an old config, run beam settings migrate
-(or beam settings migrate --print for managed dotfiles).
+See docs/configuration.md for every setting. For an old config, run rimokon settings migrate
+(or rimokon settings migrate --print for managed dotfiles).

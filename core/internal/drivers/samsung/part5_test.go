@@ -82,7 +82,7 @@ func TestPairAtFailing(t *testing.T) {
 		{"denied", "", "pairing failed: {'event': 'ms.channel.unauthorized', 'from': 'host'}\n" + PairingHelp,
 			func(tv *fakeTV) { tv.deny = "ms.channel.unauthorized" }, true},
 		{"an override", "127.0.0.1", "SAMSUNGTV_HOST and an address to pair both name a TV; " +
-			"unset SAMSUNGTV_HOST, or run beam pair without an address", func(*fakeTV) {}, false},
+			"unset SAMSUNGTV_HOST, or run rimokon pair without an address", func(*fakeTV) {}, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			fresh(t, elsewhere)
@@ -131,7 +131,7 @@ func TestPairAtThatCantBeSaved(t *testing.T) {
 			config.WritePrivate(tok, []byte(old))
 		}
 		line, err := tv.driver().PairAt(context.Background(), "127.0.0.1", &bytes.Buffer{})
-		if err == nil || line != "" || !strings.HasPrefix(err.Error(), "can't save the TV in Beam's settings: ") ||
+		if err == nil || line != "" || !strings.HasPrefix(err.Error(), "can't save the TV in Rimokon's settings: ") ||
 			strings.Contains(err.Error(), "12345678") {
 			t.Errorf("%q %v", line, err)
 		}
@@ -151,7 +151,7 @@ func TestPairAtWithAReadOnlyConfig(t *testing.T) {
 	}
 	for conf, more := range map[string]string{
 		elsewhere: "\nyour config (CONFIG) is read-only and still picks living: set default = \"samsung\" in that file, or name the TV " +
-			"(beam -t samsung ...)",
+			"(rimokon -t samsung ...)",
 		strings.TrimPrefix(elsewhere, "default = \"living\"\n"): "", // it picks none: what Beam learned does
 	} {
 		fresh(t, conf)
@@ -245,7 +245,7 @@ func TestAppsWithNoAddress(t *testing.T) {
 	d := newFakeTV(t).driver()
 	d.host = ""
 	list, err := connect(t, d).Apps(context.Background())
-	if len(list) != 0 || err == nil || errors.Is(err, device.ErrUnsupported) || err.Error() != "no TV set up yet. Run: beam setup" {
+	if len(list) != 0 || err == nil || errors.Is(err, device.ErrUnsupported) || err.Error() != "no TV set up yet. Run: rimokon setup" {
 		t.Errorf("%v %v", list, err)
 	}
 }
@@ -263,7 +263,7 @@ func TestHost(t *testing.T) {
 	}
 	t.Setenv("SAMSUNGTV_HOST", "")
 	d.host = ""
-	if _, err := d.Host(context.Background()); err == nil || err.Error() != "no TV set up yet. Run: beam setup" {
+	if _, err := d.Host(context.Background()); err == nil || err.Error() != "no TV set up yet. Run: rimokon setup" {
 		t.Errorf("none set up: %v", err)
 	}
 }

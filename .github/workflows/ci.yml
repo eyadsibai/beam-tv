@@ -89,6 +89,9 @@ jobs:
           test -e .git
           go -C core test -count=1 ./internal/ci -run '^(TestRepositoryHasNoPython|TestNoPythonGuardFixtures)$'
 
+      - name: Documents say Rimokon, not Beam
+        run: go -C core test -count=1 ./internal/ci -run '^(TestDocumentsSayRimokon|TestDocumentsOldNameCheckFindsAPlantedBeam)$'
+
       - name: Go test discovery guard
         run: go -C core test -count=1 ./internal/ci -run '^(TestEveryGoTestPackageDisablesDiscovery|TestDiscoveryGuardFixtures)$'
 
@@ -713,7 +716,7 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          nix flake check --all-systems --print-build-logs 2>&1 | tee "$RUNNER_TEMP/nix-flake-check.log"
+          nix flake check --all-systems --max-jobs 1 --print-build-logs 2>&1 | tee "$RUNNER_TEMP/nix-flake-check.log"
       - name: Retain Nix failure log
         if: failure()
         uses: actions/upload-artifact@v4
@@ -730,11 +733,10 @@ jobs:
       - name: Build and run
         run: |
           set -o pipefail
-          nix build .#checks.x86_64-linux.beam-tv
-          # This derivation requires the private test network before it can succeed.
-          # A trusted cached result proves the same check even when its log is unavailable.
+          nix build .#default
+          # What people install: built without the tests, which nix flake check runs against it.
           # Read all output so a successful producer cannot get SIGPIPE from grep.
-          ./result/bin/beam help | grep -F 'beam help <command>' >/dev/null
+          ./result/bin/beam help | grep -F 'rimokon help <command>' >/dev/null
           ./result/bin/cast --help | grep -F 'cast play' >/dev/null
           ./result/bin/dlna --help | grep -F 'dlna seek' >/dev/null
           ./result/bin/tv-screen --help
@@ -821,10 +823,13 @@ jobs:
         shell: bash
         run: |
           go -C core test -count=1 -v ./internal/contract -run '^TestDarwinNixWitness'
-          # Build the ordinary wrapper and its core under Darwin's default first.
+          # The tests first, one build at a time: many of them go by the clock.
+          system=$(nix eval --impure --raw --expr builtins.currentSystem)
+          nix build --option sandbox false --max-jobs 1 --no-link -L ".#checks.$system.beam-core" ".#checks.$system.beam-tv"
+          # Build the ordinary wrapper and its core under Darwin's default, as people get them.
           # Only the dedicated artifact contract needs the custom sandbox.
           nix build --option sandbox false -L .#beam-tv
-          ./result/bin/beam help | grep -q 'beam help <command>'
+          ./result/bin/beam help | grep -q 'rimokon help <command>'
           packaged=$(readlink ./result/lib/beam-tv/bin/beam)
           core="$(nix path-info .#beam-core)/bin/beam"
           test "$packaged" = "$core"
@@ -991,7 +996,7 @@ jobs:
         if: strategy.job-index == 1
         run: |
           export HOME=$(mktemp -d)
-          .local/bin/beam help | grep -q 'beam help <command>'
+          .local/bin/beam help | grep -q 'rimokon help <command>'
           .local/bin/beam tvs
           .local/bin/beam firewall | grep -q 'macOS'
           if .local/bin/beam screen status 2>/dev/null; then echo 'beam screen should refuse on macOS'; exit 1; fi

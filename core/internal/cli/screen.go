@@ -674,7 +674,7 @@ func (c *command) peekIn(ctx context.Context, sh peeker, mpv string, every time.
 		}
 		// An older mpv refuses the option that ends it with beam; anything else is mpv's to say
 		if strings.Contains(said.String(), "input-ipc-client") {
-			return c.usage("mpv didn't start; beam peek needs mpv with --input-ipc-client support"), nil
+			return c.usage("mpv didn't start; rimokon peek needs mpv with --input-ipc-client support"), nil
 		}
 		return c.usage("mpv didn't start"), nil
 	}

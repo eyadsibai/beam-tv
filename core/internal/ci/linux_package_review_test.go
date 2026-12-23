@@ -65,11 +65,12 @@ func TestLinuxNativePackageUpgradeFromSourceIsDocumented(t *testing.T) {
 	_, section, _ := strings.Cut(doc, "## Ubuntu, Debian, Fedora")
 	section, _, _ = strings.Cut(section, "\n## ")
 	ciWorkflowContains(t, "source installation transition", section,
-		"install.sh --uninstall", "settings, keys and state", "~/.local/bin", "command -v rimokon", "rimokon-mpris.service", "lgtv-devmode-renew.timer", "rm ~/.config/systemd/user/beam-mpris.service")
+		"install.sh --uninstall", "settings, keys and state", "~/.local/bin", "command -v rimokon", "rimokon-mpris.service", "lgtv-devmode-renew.timer", "disable --now beam-mpris.service", "disable --now lgtv-devmode-renew.timer",
+		"rm -f ~/.config/systemd/user/{beam-mpris,rimokon-mpris}.service ~/.config/systemd/user/lgtv-devmode-renew.{service,timer} && systemctl --user daemon-reload")
 	if timer := strings.Index(section, "If a sleep timer is set"); timer < 0 || timer > strings.Index(section, "install.sh --uninstall") {
 		t.Error("a sleep timer runs the old program: say so before the removal command")
 	}
-	ciWorkflowContains(t, "since when there are packages", section, "come with v0.13.0")
+	ciWorkflowContains(t, "since when there are packages", section, "Since v0.13.0")
 	ciWorkflowContains(t, "what the packages leave out", section, "`rimokon remote --window`", "issues/773", "`rimokon web`")
 }
 

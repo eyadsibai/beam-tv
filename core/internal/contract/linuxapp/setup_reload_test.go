@@ -115,8 +115,8 @@ func TestRemoteWithoutSetupShowsSetupHelp(t *testing.T) {
 	s.withStatusLabelProbe()
 	s.write("status.json", unconfiguredStatus, 0600)
 	s.start("remote", "BEAM_TV=")
-	if got := s.setupLabel(); got != "true|Run beam setup" {
-		t.Errorf("unconfigured remote help: %q; want beam setup", got)
+	if got := s.setupLabel(); got != "true|Run rimokon setup" {
+		t.Errorf("unconfigured remote help: %q; want rimokon setup", got)
 	}
 	mark := len(s.calls())
 	s.call("testCastWithoutTV")
@@ -146,12 +146,12 @@ func TestRemoteSetupGuidanceYieldsToStatusErrors(t *testing.T) {
 	s.withMigrationStatusFixture()
 	s.write("status.json", unconfiguredStatus, 0600)
 	s.start("remote", "BEAM_TV=")
-	if got := s.setupLabel(); got != "true|Run beam setup" {
+	if got := s.setupLabel(); got != "true|Run rimokon setup" {
 		t.Fatalf("initial unconfigured status: %q", got)
 	}
 	for _, tc := range []struct{ marker, message string }{
-		{"review-migrate", "beam settings migrate"},
-		{"refuse-status", "beam status failed"},
+		{"review-migrate", "rimokon settings migrate"},
+		{"refuse-status", "rimokon status failed"},
 	} {
 		s.write(tc.marker, "", 0600)
 		s.call("testRefresh")
@@ -165,7 +165,7 @@ func TestRemoteSetupGuidanceYieldsToStatusErrors(t *testing.T) {
 		}
 		s.call("testRefresh")
 		s.waitFor("status recovered", func(state appState) bool { return state.LastError == "" })
-		if got := s.setupLabel(); got != "true|Run beam setup" {
+		if got := s.setupLabel(); got != "true|Run rimokon setup" {
 			t.Errorf("setup guidance did not recover: %q", got)
 		}
 	}
@@ -178,7 +178,7 @@ func TestRemoteSpeakerOnlyShowsNoTVGuidance(t *testing.T) {
 	s.start("remote", "BEAM_TV=")
 	s.waitFor("configured speaker without a TV", func(state appState) bool { return state.Volume == 25 && !state.CanControlTV && !state.Connected })
 	label, err := s.ipc("testSetupStatus")
-	if err != nil || label != "false|No TV. Run beam setup" {
+	if err != nil || label != "false|No TV. Run rimokon setup" {
 		t.Errorf("speaker-only remote status: %q (%v)", label, err)
 	}
 	s.call("testFailure", "volume")
@@ -216,9 +216,9 @@ func TestRemoteMigrationTakesPriorityDuringWake(t *testing.T) {
 	}
 	s.write("review-migrate", "", 0600)
 	s.call("testRefresh")
-	s.waitFor("migration needed", func(state appState) bool { return strings.Contains(state.LastError, "beam settings migrate") })
+	s.waitFor("migration needed", func(state appState) bool { return strings.Contains(state.LastError, "rimokon settings migrate") })
 	label, err := s.ipc("testSetupStatus")
-	if err != nil || !strings.Contains(label, "beam settings migrate") {
+	if err != nil || !strings.Contains(label, "rimokon settings migrate") {
 		t.Fatalf("previous power state masked migration: %q (%v)", label, err)
 	}
 }

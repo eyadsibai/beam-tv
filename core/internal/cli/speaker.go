@@ -18,6 +18,7 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/naming"
 )
 
 // The speakers: beam vol, mute and unmute through the speaker linked to the TV (or picked
@@ -215,20 +216,20 @@ func (b *beam) sonos(ctx context.Context, args []string, spk *config.Dict) int {
 		if choice == nil {
 			names, _ := config.Speakers(b.settings)
 			if len(names) == 0 {
-				return b.die("no speaker set up (beam setup finds them)")
+				return b.die("no speaker set up (rimokon setup finds them)")
 			}
-			return b.die(fmt.Sprintf("which speaker? beam -s <name> ... (%s)", strings.Join(names, ", ")))
+			return b.die(fmt.Sprintf("which speaker? rimokon -s <name> ... (%s)", strings.Join(names, ", ")))
 		}
 		host, kind = choice.Value("host"), choice.Value("kind")
 	}
 	if kind != "sonos" {
-		return b.die(fmt.Sprintf("%s is a %s speaker, not a Sonos; beam vol and beam mute work on it", or(name, host), kind))
+		return b.die(fmt.Sprintf("%s is a %s speaker, not a Sonos; rimokon vol and rimokon mute work on it", or(name, host), kind))
 	}
 	if host == "" { // a line with no address: soco-cli would look for a speaker itself
 		return b.die("the Sonos has no address; set host in its [speaker.<name>] table")
 	}
 	if len(args) == 0 || args[0] == "" {
-		return b.die("usage: beam sonos volume [N] | relative_volume N | mute [on|off] | playback | state | play | pause | stop | track")
+		return b.die("usage: rimokon sonos volume [N] | relative_volume N | mute [on|off] | playback | state | play | pause | stop | track")
 	}
 	if !sonosOwn[args[0]] {
 		if !b.sonosDelegationAllowed(args) {
@@ -253,10 +254,10 @@ func (b *beam) sonos(ctx context.Context, args []string, spk *config.Dict) int {
 
 // sonosUsage gives the usage of each supported Sonos command.
 var sonosUsage = map[string]string{
-	"volume":          "beam sonos volume [N]",
-	"relative_volume": "beam sonos relative_volume N",
-	"mute":            "beam sonos mute [on|off]",
-	"playback":        "beam sonos playback",
+	"volume":          "rimokon sonos volume [N]",
+	"relative_volume": "rimokon sonos relative_volume N",
+	"mute":            "rimokon sonos mute [on|off]",
+	"playback":        "rimokon sonos playback",
 }
 
 // sonosCommand is one of beam sonos's own commands: its arguments checked before the
@@ -326,7 +327,7 @@ func onOff(on bool) string {
 
 // die says msg as the bash beam's die does: "beam: <msg>", exit 1.
 func (b *beam) die(msg string) int {
-	fmt.Fprintf(b.stderr, "beam: %s\n", msg)
+	fmt.Fprintf(b.stderr, "%s: %s\n", naming.Command(), msg)
 	return 1
 }
 

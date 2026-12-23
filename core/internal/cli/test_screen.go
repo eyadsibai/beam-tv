@@ -11,6 +11,7 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/caster"
 	"github.com/eyadsibai/beam-tv/core/internal/device"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/naming"
 )
 
 func (c *command) testScreen(ctx context.Context, args []string, tv *config.Dict) (code int) {
@@ -20,13 +21,13 @@ func (c *command) testScreen(ctx context.Context, args []string, tv *config.Dict
 		}
 	}()
 	if len(args) > 1 || len(args) == 1 && args[0] != "--panel-care" {
-		fmt.Fprintln(c.stderr, "beam: usage: beam test-screen [--panel-care]")
+		fmt.Fprintln(c.stderr, naming.Command()+": usage: rimokon test-screen [--panel-care]")
 		return 2
 	}
 	kind := c.drv.Info().Kind
 	if len(args) == 1 {
 		if kind != "lg" {
-			return c.cantDo("open panel care settings with beam")
+			return c.cantDo("open panel care settings with rimokon")
 		}
 		_, unlock, err := caster.LockScreenCheck()
 		if err != nil {
@@ -64,7 +65,7 @@ func (c *command) testScreen(ctx context.Context, args []string, tv *config.Dict
 		}
 	}
 	if host == "" {
-		return c.die("no TV address; run: beam setup")
+		return c.die("no TV address; run: rimokon setup")
 	}
 	useCast := kind == "chromecast" || kind == "androidtv" && tv != nil &&
 		!slices.Contains([]string{"", "0", "no", "off", "false", "dlna"}, strings.ToLower(tv.Value("cast")))
@@ -74,7 +75,7 @@ func (c *command) testScreen(ctx context.Context, args []string, tv *config.Dict
 			return c.die(err.Error())
 		}
 		if err != nil && err != ctx.Err() {
-			fmt.Fprintln(c.stderr, "beam:", err)
+			fmt.Fprintf(c.stderr, "%s: %v\n", naming.Command(), err)
 		}
 		return 0
 	})

@@ -451,7 +451,7 @@ func TestATVThatDoesntStart(t *testing.T) {
 	k.after(60 * time.Second)
 	k.is("starting", "Starting on the TV…")
 	k.after(time.Second)
-	k.is("error", "The TV didn't start playing. If it never fetched the video, run: beam firewall")
+	k.is("error", "The TV didn't start playing. If it never fetched the video, run: rimokon firewall")
 	k.told(k.tvs["192.0.2.1"], "load", "stop")
 }
 
@@ -1212,7 +1212,7 @@ func TestAReplacedCommandWakesNothing(t *testing.T) {
 		t.Error(err)
 	}
 	if len(k.posted) != 0 {
-		t.Error("beam was run")
+		t.Error("rimokon was run")
 	}
 }
 

@@ -50,7 +50,7 @@ func TestForget_WhenKeysCantBeListedOrRemoved(t *testing.T) {
 		must(t, os.WriteFile(den2Key, []byte("other"), 0o600))
 
 		h.Beam("forget", "den").WantMatch(1, "",
-			regexp.QuoteMeta("beam: can't remove "+denKey+": ")+`.+; fix that and run beam forget again\n`)
+			regexp.QuoteMeta("beam: can't remove "+denKey+": ")+`.+; fix that and run rimokon forget again\n`)
 		if got := readText(t, h.Path("config/beam/config.toml")); got != conf {
 			t.Errorf("config changed on failure:\n%s", got)
 		}
@@ -100,7 +100,7 @@ func TestForget_WhenKeysCantBeListedOrRemoved(t *testing.T) {
 			t.Cleanup(func() { os.Chmod(keysDir, 0o700) })
 			wantErr := "beam: can't read " + keysDir + ": permission denied\n"
 			if c.mode != 0 {
-				wantErr = "beam: can't remove " + denKey + ": permission denied; fix that and run beam forget again\n"
+				wantErr = "beam: can't remove " + denKey + ": permission denied; fix that and run rimokon forget again\n"
 			}
 			h.Beam("forget", "den").Want(1, "", wantErr)
 			if got := readText(t, h.Path("config/beam/config.toml")); got != conf {

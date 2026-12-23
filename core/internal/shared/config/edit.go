@@ -52,7 +52,7 @@ func (e Unremovable) Error() string {
 		return fmt.Sprintf("can't remove %s: %s (and couldn't put the settings back: %s; remove %s yourself before setting up a TV with that name)",
 			e.Path, pathErr(e.Err), e.Rollback, e.Path)
 	}
-	return fmt.Sprintf("can't remove %s: %s; fix that and run beam forget again", e.Path, pathErr(e.Err))
+	return fmt.Sprintf("can't remove %s: %s; fix that and run rimokon forget again", e.Path, pathErr(e.Err))
 }
 
 func (e Unremovable) Unwrap() []error {

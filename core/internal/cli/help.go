@@ -9,6 +9,7 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/caster"
 	"github.com/eyadsibai/beam-tv/core/internal/mpris"
 	"github.com/eyadsibai/beam-tv/core/internal/screen"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/naming"
 )
 
 //go:embed help.txt
@@ -17,7 +18,7 @@ var helpText string
 //go:embed help-all.txt
 var allHelpText string
 
-const devmodeUsage = "usage: beam devmode [renew [--quiet] | status | fetch | set <token> | gui]"
+const devmodeUsage = "usage: rimokon devmode [renew [--quiet] | status | fetch | set <token> | gui]"
 
 func (b *beam) help() int {
 	fmt.Fprint(b.stdout, helpText)
@@ -25,7 +26,7 @@ func (b *beam) help() int {
 }
 
 func (b *beam) sceneHelp() int {
-	fmt.Fprintln(b.stdout, "beam <scene> runs the commands in a saved scene (beam scenes lists them).")
+	fmt.Fprintln(b.stdout, "rimokon <scene> runs the commands in a saved scene (rimokon scenes lists them).")
 	return 0
 }
 
@@ -74,7 +75,7 @@ func helpWords(words []string) []string {
 	if topic == "tv" && len(words) > 2 {
 		// These commands have public help topics of their own.
 		switch words[1] {
-		case "notify", "devmode":
+		case "notify", "alert", "devmode":
 			topic = words[1]
 		}
 	}
@@ -167,9 +168,9 @@ func (b *beam) helpWithUsage(topic string) int {
 	case "devmode":
 		fmt.Fprintln(b.stdout, devmodeUsage)
 	case "menu":
-		fmt.Fprintln(b.stdout, "usage: beam menu [install|remove|print]")
+		fmt.Fprintln(b.stdout, "usage: rimokon menu [install|remove|print]")
 	case "wait-tv":
-		fmt.Fprintln(b.stdout, "usage: beam wait-tv [seconds] (default 40s)")
+		fmt.Fprintln(b.stdout, "usage: rimokon wait-tv [seconds] (default 40s)")
 	}
 	if code == 0 {
 		fmt.Fprint(b.stdout, helpDetails(topic))
@@ -178,8 +179,8 @@ func (b *beam) helpWithUsage(topic string) int {
 }
 
 func (b *beam) noSuchHelp(topic string) int {
-	fmt.Fprintf(b.stderr, "beam: no such command: %s; beam help all lists them\n", topic)
-	b.logErr = "no such command; beam help all lists them"
+	fmt.Fprintf(b.stderr, "%s: no such command: %s; rimokon help all lists them\n", naming.Command(), topic)
+	b.logErr = "no such command; rimokon help all lists them"
 	return 2
 }
 
@@ -208,7 +209,7 @@ func helpDetails(topic string) string {
 	var out strings.Builder
 	include := false
 	for _, line := range strings.Split(allHelpText, "\n") {
-		if entry, ok := strings.CutPrefix(line, "  beam "); ok {
+		if entry, ok := strings.CutPrefix(line, "  rimokon "); ok {
 			command, _, _ := strings.Cut(entry, " ")
 			include = command == topic
 		} else if !strings.HasPrefix(line, "    ") {

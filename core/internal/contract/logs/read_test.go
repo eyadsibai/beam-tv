@@ -55,7 +55,7 @@ func TestRead_NothingLoggedYet(t *testing.T) {
 	if help.Code != 0 || help.Err != "" || !strings.HasPrefix(help.Out, logsUsage+"the log: "+path+" (and beam.log.1, the one before)\n") {
 		t.Errorf("logs help: %+v", help)
 	}
-	for _, want := range []string{"--bundle", "IPv4 kept with --keep-ips", "BEAM_DEBUG=1"} {
+	for _, want := range []string{"--bundle", "IPv4 kept with --keep-ips", "RIMOKON_DEBUG=1"} {
 		if !strings.Contains(help.Out, want) {
 			t.Errorf("logs help is missing %q", want)
 		}

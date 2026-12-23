@@ -217,7 +217,7 @@ func LockScreenCheck() (string, func(), error) {
 	}
 	unlock, err := (&Service{dir: dir}).claim(0)
 	if errors.Is(err, errAnother) || errors.Is(err, errSilent) {
-		return "", nil, errors.New("a caster session is running; finish playback and run beam cast quit before the screen check")
+		return "", nil, errors.New("a caster session is running; finish playback and run rimokon cast quit before the screen check")
 	}
 	return dir, unlock, err
 }

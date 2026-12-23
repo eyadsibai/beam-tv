@@ -16,21 +16,22 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/library"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/naming"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/term"
 )
 
 // beam library: media servers set up, searched and forgotten, as library.py did it but for
 // what docs/go-redesign.md lists; internal/contract/library holds Beam to that behavior.
 
-const libraryHelp = `  beam library add jellyfin URL [--name NAME] [--user USER] [--api-key]
+const libraryHelp = `  rimokon library add jellyfin URL [--name NAME] [--user USER] [--api-key]
                                  sign in once (the password is asked without echo and never
-                                 saved), or paste an API key; Beam keeps only the token
-  beam library add plex URL [--name NAME]
+                                 saved), or paste an API key; Rimokon keeps only the token
+  rimokon library add plex URL [--name NAME]
                                  paste a Plex token (asked without echo)
-  beam library list [--json]     the libraries set up
-  beam library remove NAME       forget one, and its token
-  beam library search [--json] [--library NAME] [--limit N] [--] QUERY | --stdin
-  beam library recent [--json] [--library NAME] [--limit N]
+  rimokon library list [--json]  the libraries set up
+  rimokon library remove NAME    forget one, and its token
+  rimokon library search [--json] [--library NAME] [--limit N] [--] QUERY | --stdin
+  rimokon library recent [--json] [--library NAME] [--limit N]
                                  videos to cast: movies and episodes (a matching show brings
                                  its episodes), newest first for recent; after --, the
                                  query is all words, even ones that start with -
@@ -61,7 +62,7 @@ func (b *beam) library(args []string) int {
 	case "search", "recent":
 		err = b.libraryBrowse(ctx, cmd, args)
 	default:
-		err = fmt.Errorf("unknown command %s (beam library --help)", py.Repr(cmd))
+		err = fmt.Errorf("unknown command %s (rimokon library --help)", py.Repr(cmd))
 	}
 	var code stopped
 	if errors.As(err, &code) {
@@ -69,7 +70,7 @@ func (b *beam) library(args []string) int {
 	}
 	if err != nil {
 		if text := err.Error(); text != "" {
-			fmt.Fprintf(b.stderr, "beam: %s\n", text)
+			fmt.Fprintf(b.stderr, "%s: %s\n", naming.Command(), text)
 		}
 		b.logErr = cmp.Or(b.logErr, library.LogText(err))
 		return 1
@@ -84,7 +85,7 @@ func (b *beam) library(args []string) int {
 func (b *beam) untilStopped(ctx context.Context, do func(context.Context) error) (err error) {
 	code := b.stoppablyThen(ctx, holdForCleanUp, func(ctx context.Context) int {
 		if err = do(ctx); errors.Is(err, errCancelled) && ctx.Err() != nil {
-			fmt.Fprintf(b.stderr, "beam: %v\n", err)
+			fmt.Fprintf(b.stderr, "%s: %v\n", naming.Command(), err)
 		}
 		return 0
 	})
@@ -193,12 +194,12 @@ func readLine(ctx context.Context, from io.Reader) (string, error) {
 
 // unknownOption names an option library doesn't have.
 func unknownOption(o string) error {
-	return fmt.Errorf("unknown option %s (beam library --help)", py.Repr(o))
+	return fmt.Errorf("unknown option %s (rimokon library --help)", py.Repr(o))
 }
 
 func (b *beam) libraryAdd(ctx context.Context, args []string) (err error) {
 	if len(args) < 2 || !slices.Contains(library.Kinds, args[0]) {
-		return errors.New("usage: beam library add jellyfin|plex URL [--name NAME] [--user USER] [--api-key]")
+		return errors.New("usage: rimokon library add jellyfin|plex URL [--name NAME] [--user USER] [--api-key]")
 	}
 	l := library.Library{Kind: args[0], Name: args[0]}
 	if l.URL, err = library.CheckURL(args[1]); err != nil {
@@ -243,7 +244,7 @@ func (b *beam) libraryAdd(ctx context.Context, args []string) (err error) {
 	// Questions and password sign-in are outside the lock. Check a pasted token inside
 	// it, so an earlier library operation cannot revoke it between validation and saving.
 	// Even a failed check may have a password session to clean up.
-	const cleanupWarning = "beam: couldn't clean up the Jellyfin sign-in; check Dashboard > Devices"
+	cleanupWarning := naming.Command() + ": couldn't clean up the Jellyfin sign-in; check Dashboard > Devices"
 	lockCtx := ctx
 	if session && s != nil {
 		lockCtx = context.WithoutCancel(ctx)
@@ -283,9 +284,9 @@ func (b *beam) libraryAdd(ctx context.Context, args []string) (err error) {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(b.stdout, "added %s as the library %s (saved in %s); try: beam library recent\n", called, l.Name, where)
+	fmt.Fprintf(b.stdout, "added %s as the library %s (saved in %s); try: rimokon library recent\n", called, l.Name, where)
 	if previous != nil && previous.SignOutIfUnusedHeld(context.WithoutCancel(ctx)) != nil {
-		fmt.Fprintln(b.stderr, "beam: couldn't clean up the previous Jellyfin sign-in; check Dashboard > Devices")
+		fmt.Fprintln(b.stderr, naming.Command()+": couldn't clean up the previous Jellyfin sign-in; check Dashboard > Devices")
 	}
 	return nil
 }
@@ -321,7 +322,7 @@ func (b *beam) signIn(ctx context.Context, l library.Library, user string) (*lib
 func (b *beam) libraryList(args []string) error {
 	asJSON := len(args) == 1 && args[0] == "--json"
 	if len(args) > 0 && !asJSON {
-		return errors.New("usage: beam library list [--json]")
+		return errors.New("usage: rimokon library list [--json]")
 	}
 	libs := library.AllFrom(b.settings)
 	if asJSON {
@@ -333,7 +334,7 @@ func (b *beam) libraryList(args []string) error {
 		return nil
 	}
 	if len(libs) == 0 {
-		fmt.Fprintln(b.stdout, "no library set up; add one: beam library add jellyfin|plex URL")
+		fmt.Fprintln(b.stdout, "no library set up; add one: rimokon library add jellyfin|plex URL")
 	}
 	for _, l := range libs {
 		note := ""
@@ -347,7 +348,7 @@ func (b *beam) libraryList(args []string) error {
 
 func (b *beam) libraryRemove(ctx context.Context, args []string) error {
 	if len(args) != 1 {
-		return errors.New("usage: beam library remove NAME")
+		return errors.New("usage: rimokon library remove NAME")
 	}
 	unlock, err := library.LockMutation(ctx)
 	if err != nil {
@@ -375,8 +376,8 @@ func (b *beam) libraryRemove(ctx context.Context, args []string) error {
 		left = s.SignOutIfUnusedHeld(ctx)
 	}
 	if left != nil {
-		fmt.Fprintf(b.stderr, "beam: couldn't sign Beam out of %s (%v); its session stays until you end it there: "+
-			"Dashboard > Devices\n", l.URL, left)
+		fmt.Fprintf(b.stderr, "%s: couldn't sign Rimokon out of %s (%v); its session, called Beam there, stays until you end it there: "+
+			"Dashboard > Devices\n", naming.Command(), l.URL, left)
 	}
 	return nil
 }
@@ -415,7 +416,7 @@ func (b *beam) libraryBrowse(ctx context.Context, cmd string, args []string) err
 			words = append(words, a)
 		}
 	}
-	usage := errors.New("usage: beam library search [--json] [--library NAME] [--] QUERY | --stdin")
+	usage := errors.New("usage: rimokon library search [--json] [--library NAME] [--] QUERY | --stdin")
 	if fromStdin {
 		if len(words) > 0 {
 			return usage
@@ -452,7 +453,7 @@ func (b *beam) libraryRows(ctx context.Context, cmd string, libs []library.Libra
 			return ctx.Err()
 		}
 		if err != nil {
-			fmt.Fprintf(b.stderr, "beam: %s: %v\n", l.Name, err)
+			fmt.Fprintf(b.stderr, "%s: %s: %v\n", naming.Command(), l.Name, err)
 			failed = err
 			continue
 		}

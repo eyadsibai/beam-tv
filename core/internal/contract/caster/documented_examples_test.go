@@ -87,7 +87,7 @@ func TestDocumentedLibraryCommands(t *testing.T) {
 	}))
 	t.Cleanup(f.server.Close)
 	f.add()
-	f.Beam("cast", "--library", "jf:m…").Want(1, "", "cast: not a library item: jf:m… (see: beam library search)\n")
+	f.Beam("cast", "--library", "jf:m…").Want(1, "", "cast: not a library item: jf:m… (see: rimokon library search)\n")
 	f.Beam("cast", "--library", "jf:m1").Want(0, "", "")
 	f.until(object{"state": "playing", "src": "library:jf:m1"})
 	f.Beam("cast", "--folder", "--library", "jf:e2").Want(0, "", "")

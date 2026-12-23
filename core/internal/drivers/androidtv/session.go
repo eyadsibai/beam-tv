@@ -441,7 +441,7 @@ func (s *session) InputMenu(ctx context.Context) error {
 }
 
 // inputUsage is what androidtv input said for an input it can't switch to.
-const inputUsage = "usage: beam tv input [1-4]"
+const inputUsage = "usage: rimokon tv input [1-4]"
 
 // SetInput switches to HDMI 1 to 4 (beam input <n> asks for "HDMI_<n>", n as typed), as
 // androidtv input <n>: TV_INPUT_HDMI_<n>, n as typed, for a number from 1 to 4.

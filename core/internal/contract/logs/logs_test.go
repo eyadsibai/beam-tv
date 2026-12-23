@@ -36,8 +36,8 @@ const (
 	learned = state + "/learned"
 )
 
-const logUsage = "beam: usage: beam log COMPONENT DEBUG|INFO|WARN|ERROR --stdin | MESSAGE...\n"
-const logsUsage = "usage: beam logs [-n N] [-f] [--component NAME] [--level DEBUG|INFO|WARN|ERROR] | " +
+const logUsage = "beam: usage: rimokon log COMPONENT DEBUG|INFO|WARN|ERROR --stdin | MESSAGE...\n"
+const logsUsage = "usage: rimokon logs [-n N] [-f] [--component NAME] [--level DEBUG|INFO|WARN|ERROR] | " +
 	"--bundle [FILE] [--keep-ips] | --debug-on | --debug-off | --path\n"
 
 // line is one of the log's: its time (UTC), part and level, pid and message.

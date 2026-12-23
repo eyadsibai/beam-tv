@@ -427,7 +427,7 @@ var Signals = []struct {
 }{{syscall.SIGINT, 130}, {syscall.SIGTERM, 143}, {syscall.SIGHUP, 129}}
 
 // Waits is what a command says that waited over two seconds for another to finish.
-const Waits = "tv-screen: waiting for another beam screen command to finish\n"
+const Waits = "tv-screen: waiting for another rimokon screen command to finish\n"
 
 // InItsTurn is err without the line of a command that waited for another: on a busy computer a
 // shorter wait becomes one, and that's right to say (once: a second one stays).

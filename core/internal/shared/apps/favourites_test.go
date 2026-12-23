@@ -74,7 +74,7 @@ func rows(names []string, tv *TV, listed []Listed, checked bool) map[string]stri
 func TestCheck(t *testing.T) {
 	lg := &TV{"living", "lg"}
 	sam := &TV{"sam", "samsung"}
-	notKnown := "-not an app Beam knows on Android TV; add its package name to apps in config.toml"
+	notKnown := "-not an app Rimokon knows on Android TV; add its package name to apps in config.toml"
 	for _, c := range []struct {
 		what string
 		got  map[string]string
@@ -89,7 +89,7 @@ func TestCheck(t *testing.T) {
 			[]Listed{{"3201907018807", "Netflix"}, {"1234", "Shahid"}}, true),
 			map[string]string{"Netflix": "3201907018807", "Shahid": "1234", "Plex": "-not installed on the TV"}},
 		{"a Samsung TV that won't list", rows([]string{"Netflix", "Shahid", "3201234567890", "org.example.app"}, sam, nil, false),
-			map[string]string{"Netflix": "Netflix", "Shahid": "-the TV didn't list its apps, and Beam doesn't know this one's ID",
+			map[string]string{"Netflix": "Netflix", "Shahid": "-the TV didn't list its apps, and Rimokon doesn't know this one's ID",
 				"3201234567890": "3201234567890", "org.example.app": "org.example.app"}},
 		{"an ID given by itself", rows([]string{"11101200001"}, sam,
 			[]Listed{{"3201907018807", "Netflix"}, {"11101200001", "Netflix"}}, true),
@@ -106,8 +106,8 @@ func TestCheck(t *testing.T) {
 			map[string]string{"Netflix": "-HDMI-CEC can't open apps", "com.example.app": "-HDMI-CEC can't open apps"}},
 		{"Google Cast", rows([]string{"Netflix"}, &TV{"kitchen", "chromecast"}, nil, true),
 			map[string]string{"Netflix": "-a Google Cast device can't open apps"}},
-		{"no TV", rows([]string{"Netflix"}, nil, nil, true), map[string]string{"Netflix": "-no TV set up (beam setup)"}},
-		{"a kind Beam doesn't know", rows([]string{"Netflix"}, &TV{"x", "roku"}, nil, true),
+		{"no TV", rows([]string{"Netflix"}, nil, nil, true), map[string]string{"Netflix": "-no TV set up (rimokon setup)"}},
+		{"a kind Rimokon doesn't know", rows([]string{"Netflix"}, &TV{"x", "roku"}, nil, true),
 			map[string]string{"Netflix": "-unknown kind of TV 'roku'"}},
 	} {
 		if !reflect.DeepEqual(c.got, c.want) {

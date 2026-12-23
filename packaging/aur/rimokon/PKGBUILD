@@ -1,12 +1,12 @@
 # Maintainer: Eyad Sibai <eyadsibai at users dot noreply dot github dot com>
 # Built from a release's source. The release workflow (.github/workflows/release.yml) fills in
-# pkgver and the checksum for each tag; beam-tv-bin is the same package, prebuilt.
+# pkgver and the checksum for each tag; rimokon-bin is the same package, prebuilt.
 pkgname=rimokon
 pkgver=0.0.0
 pkgrel=1
 pkgdesc="Rimokon: control LG, Samsung, Android/Google, Chromecast and DLNA TVs, Sonos, casting and a wireless 4K second screen from Linux"
 arch=('x86_64' 'aarch64')
-url="https://github.com/eyadsibai/beam-tv"
+url="https://github.com/eyadsibai/rimokon"
 license=('MIT')
 depends=('ffmpeg')
 optdepends=(
@@ -26,9 +26,10 @@ optdepends=(
 )
 makedepends=('go')
 provides=("beam-tv=$pkgver" "beam-tv-bin=$pkgver")
-# Versioned names allow the final dependency-only bridge packages to coexist.
-conflicts=('rimokon-bin' 'beam-tv-git' 'beam-tv<0.13.0' 'beam-tv-bin<0.13.0')
-replaces=('beam-tv<0.13.0' 'beam-tv-bin<0.13.0')
+# beam-tv and beam-tv-bin are this program under its old name, and get every release too.
+conflicts=('rimokon-bin' 'beam-tv-git' 'beam-tv' 'beam-tv-bin')
+replaces=('beam-tv' 'beam-tv-bin')
+options=('!debug')   # two names' -debug packages would have the same file
 install=rimokon.install
 source=("rimokon-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
 sha256sums=('SKIP')

@@ -160,7 +160,7 @@ func TestSpeakerJourneyPickSpeaker(t *testing.T) {
 	contains(t, r.Err, "no speaker called 'attic'")
 	r = h.Beam("sonos", "volume")
 	want(t, r.Code, 1)
-	contains(t, r.Err, "which speaker? beam -s <name> ... (den, kitchen)")
+	contains(t, r.Err, "which speaker? rimokon -s <name> ... (den, kitchen)")
 	vols(31, 27)
 }
 
@@ -196,10 +196,10 @@ func TestSpeakerJourneyBeamSonosOwnCommands(t *testing.T) {
 		args []string
 		err  string
 	}{
-		{[]string{"sonos"}, "usage: beam sonos volume [N]"},
+		{[]string{"sonos"}, "usage: rimokon sonos volume [N]"},
 		{[]string{"sonos", "volume", "-5"}, "usage: volume [0-100]"},
 		{[]string{"sonos", "relative_volume", "x"}, "usage: relative_volume <+/-N>"},
-		{[]string{"sonos", "mute", "maybe"}, "usage: beam sonos mute [on|off]"},
+		{[]string{"sonos", "mute", "maybe"}, "usage: rimokon sonos mute [on|off]"},
 	} {
 		before := len(h.den.State().Actions)
 		r := h.Beam(c.args...)
@@ -361,7 +361,7 @@ func TestSpeakerJourneySocoPassthrough(t *testing.T) {
 	must(t, os.Remove(h.Path("bin/sonos")))
 	r = h.Beam("sonos", "start")
 	want(t, r.Code, 1)
-	contains(t, r.Err, "beam sonos knows volume, relative_volume, mute, playback, state, play, pause, stop and track; for 'start', install soco-cli")
+	contains(t, r.Err, "rimokon sonos knows volume, relative_volume, mute, playback, state, play, pause, stop and track; for 'start', install soco-cli")
 	h.ok("sonos", "stop")
 	want(t, h.den.State().Playback, "STOPPED")
 }

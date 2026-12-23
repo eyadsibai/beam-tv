@@ -8,7 +8,7 @@ This archived widget still works with Beam and the `beam` compatibility command 
 
 ![The Beam panel](preview.png)
 
-The Omarchy bar widget from [beam-tv](https://github.com/eyadsibai/beam-tv):
+The Omarchy bar widget from [Rimokon](https://github.com/eyadsibai/rimokon):
 TV power and volume, a full remote with a touchpad and typing, casting videos, the TV as a
 wireless screen, and media keys, for LG webOS, Samsung Tizen, Android/Google and DLNA TVs.
 
@@ -28,7 +28,7 @@ yay -S beam-tv-bin        # Arch / Omarchy (AUR); Homebrew and Nix work too
 beam setup
 ```
 
-Other ways to install are in beam-tv's [install steps](https://github.com/eyadsibai/beam-tv#install).
+Other ways to install are in Rimokon's [install steps](https://github.com/eyadsibai/rimokon#install).
 Optional extras, such as Moonlight for the TV as a screen or soco-cli for a Sonos, are listed
 in the same place.
 
@@ -38,7 +38,7 @@ in the same place.
 omarchy plugin add https://github.com/eyadsibai/omarchy-beam-plugin --enable
 ```
 
-See the [v0.12 design preview](https://github.com/eyadsibai/beam-tv/blob/main/docs/design/remote-controls.md)
+See the [v0.12 design preview](https://github.com/eyadsibai/rimokon/blob/main/docs/design/remote-controls.md)
 for the planned panel, Remote and Cast. The usage below describes the current plugin.
 
 ## Usage
@@ -62,7 +62,7 @@ the remote's touchpad speed; delete it too if you like:
 rm -f "${XDG_STATE_HOME:-$HOME/.local/state}/eyad-beam-remote.json" "${XDG_STATE_HOME:-$HOME/.local/state}/beam/remote.json" "${XDG_STATE_HOME:-$HOME/.local/state}/rimokon/remote.json"
 ```
 
-Beam itself stays until you uninstall the package (`yay -R beam-tv-bin`, or see beam-tv's
+Beam itself stays until you uninstall the package (`yay -Rs beam-tv-bin`, or see Rimokon's
 README for the other installs). Uninstalling keeps your settings in `~/.config/beam` or `~/.config/rimokon`. Delete the folder you actually use only if you also want to remove saved devices and pairing keys.
 
 The widget changes your settings only when you ask it to: picking a TV in the panel makes it
@@ -74,5 +74,5 @@ and `ffmpeg` may still show local file paths in the process list.
 
 ## License and issues
 
-MIT, see [LICENSE](LICENSE). This repo is a copy made automatically from beam-tv; send issues
-and pull requests [there](https://github.com/eyadsibai/beam-tv/issues).
+MIT, see [LICENSE](LICENSE). This repo is a copy made automatically from Rimokon; send issues
+and pull requests [there](https://github.com/eyadsibai/rimokon/issues).

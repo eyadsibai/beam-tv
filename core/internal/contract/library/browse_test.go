@@ -299,9 +299,9 @@ func TestBrowse_WhatsRefused(t *testing.T) {
 		stderr string
 	}{
 		{[]string{"search"}, searchUsage}, {[]string{"search", " "}, searchUsage}, {[]string{"search", "--stdin", "x"}, searchUsage},
-		{[]string{"search", "--wide", "x"}, "beam: unknown option '--wide' (beam library --help)\n"},
-		{[]string{"search", "x", "--library"}, "beam: unknown option '--library' (beam library --help)\n"},
-		{[]string{"recent", "--stdin"}, "beam: unknown option '--stdin' (beam library --help)\n"},
+		{[]string{"search", "--wide", "x"}, "beam: unknown option '--wide' (rimokon library --help)\n"},
+		{[]string{"search", "x", "--library"}, "beam: unknown option '--library' (rimokon library --help)\n"},
+		{[]string{"recent", "--stdin"}, "beam: unknown option '--stdin' (rimokon library --help)\n"},
 		{[]string{"recent", "--limit", "few"}, "beam: --limit takes a number\n"},
 		{[]string{"recent", "--library", "tv"}, "beam: no library called 'tv' (known: jf, px)\n"},
 	} {

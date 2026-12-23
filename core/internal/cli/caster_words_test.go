@@ -19,13 +19,13 @@ func TestForegroundCommandWithAnEmptyPATHEntry(t *testing.T) {
 		b := &beam{stdout: &bytes.Buffer{}, stderr: &errs}
 		return b.foregroundCommand(context.Background(), "cast", "pause"), errs.String()
 	}
-	if code, errs := run(); code != 127 || errs != "beam: cast: command not found\n" {
+	if code, errs := run(); code != 127 || errs != "rimokon: cast: command not found\n" {
 		t.Errorf("none: exit %d, %q", code, errs)
 	}
 	if err := os.WriteFile("cast", []byte("#!/bin/sh\nexit 0\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if code, errs := run(); code != 126 || errs != "beam: cast: Permission denied\n" {
+	if code, errs := run(); code != 126 || errs != "rimokon: cast: Permission denied\n" {
 		t.Errorf("one that can't be run: exit %d, %q", code, errs)
 	}
 }

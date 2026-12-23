@@ -177,7 +177,7 @@ func ended(pid int) bool {
 // a moment after the TV is off.
 func (h sleepHome) untilEnded(pid int) {
 	h.t.Helper()
-	h.Within(30*time.Second, "the sleep timer's beam to end", func() bool { return ended(pid) })
+	h.Within(30*time.Second, "the sleep timer's rimokon to end", func() bool { return ended(pid) })
 }
 
 // timer is a TV's sleep timer as beam status --json has it; nil, nil without one.
@@ -244,7 +244,7 @@ func (h sleepHome) wantFired(code int) {
 	}
 }
 
-const in45 = `living turns off in 45 min, at \d\d:\d\d \(cancel: beam -t living tv off --cancel\)\n`
+const in45 = `living turns off in 45 min, at \d\d:\d\d \(cancel: rimokon -t living tv off --cancel\)\n`
 
 func TestSleep_SetShownAndCancelled(t *testing.T) {
 	h := newSleep(t)
@@ -284,7 +284,7 @@ func TestSleep_SetShownAndCancelled(t *testing.T) {
 	}
 	at := slices.Index(args, "--")
 	if at < 0 || len(args[at+1:]) != 5 || args[at+1] != h.Path("install/bin/beam") || !slices.Equal(args[at+2:at+5], []string{"--sleep-timer", "fire", "living"}) {
-		t.Errorf("systemd-run didn't target the installed Go beam for the timer: %q", args)
+		t.Errorf("systemd-run didn't target the installed Go rimokon for the timer: %q", args)
 	}
 	h.Beam("tv", "off", "--cancel").Want(0, "cancelled living's sleep timer\n", "")
 	h.wantStopped(name)
@@ -311,21 +311,21 @@ func TestSleep_WhatsRefused(t *testing.T) {
 		{"1.5h", "'1.5h' " + times}, {"0", "the time must be more than zero"}, {"25h", "the longest sleep timer is 24h"}} {
 		h.Beam("tv", "off", "--in", c.said).Want(2, "", "beam: "+c.why+"\n")
 	}
-	usage := "usage: beam tv off --in <time>   (90s, 45m, 1h30m, or a number of minutes)"
+	usage := "usage: rimokon tv off --in <time>   (90s, 45m, 1h30m, or a number of minutes)"
 	for _, c := range []struct {
 		args []string
 		why  string
 	}{{[]string{"--in"}, usage}, {[]string{"--in", "1h", "30m"}, usage},
-		{[]string{"--in=1h", "30m"}, "usage: beam tv off --in <time>"}, {[]string{"--cancel", "now"}, "usage: beam tv off --cancel"}} {
+		{[]string{"--in=1h", "30m"}, "usage: rimokon tv off --in <time>"}, {[]string{"--cancel", "now"}, "usage: rimokon tv off --cancel"}} {
 		h.Beam(append([]string{"tv", "off"}, c.args...)...).Want(1, "", "beam: "+c.why+"\n")
 	}
-	h.Beam("-t", "box", "tv", "off", "--in", "1h").Want(1, "", "beam: box is set up for casting only, so beam can't turn it off\n")
-	h.Beam("-t", "kitchen", "tv", "off", "--in", "1h").Want(1, "", "beam: kitchen is a Google Cast device, which beam can't turn off\n")
+	h.Beam("-t", "box", "tv", "off", "--in", "1h").Want(1, "", "beam: box is set up for casting only, so rimokon can't turn it off\n")
+	h.Beam("-t", "kitchen", "tv", "off", "--in", "1h").Want(1, "", "beam: kitchen is a Google Cast device, which rimokon can't turn off\n")
 	if units, _ := os.ReadDir(h.Path("units")); len(units) > 0 {
 		t.Errorf("systemd has timers: %v", units)
 	}
 	h.write("")
-	h.Beam("tv", "off", "--in", "1h").Want(1, "", "beam: no TV set up yet; run: beam setup\n")
+	h.Beam("tv", "off", "--in", "1h").Want(1, "", "beam: no TV set up yet; run: rimokon setup\n")
 }
 
 func TestSleep_ItTurnsOffTheTVItWasSetFor(t *testing.T) {

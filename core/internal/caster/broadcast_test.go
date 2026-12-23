@@ -395,7 +395,7 @@ func TestAFaultInOneTVsPart(t *testing.T) {
 			t.Error(crashed)
 		}
 	})
-	if m := text(w.row("b").Get("message")); m != "something went wrong in Beam; see: beam logs" {
+	if m := text(w.row("b").Get("message")); m != "something went wrong in Rimokon; see: rimokon logs" {
 		t.Error(m)
 	}
 	w.do("play", to, "/films/a secret.mp4")

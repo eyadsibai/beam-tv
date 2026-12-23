@@ -149,7 +149,7 @@ func (g *broadcast) start() {
 func (g *broadcast) ready(cast bool, note func(string)) (*format, error) {
 	f := g.formats[cast]
 	f.once.Do(func() {
-		f.err = errors.New("something went wrong in Beam; see: beam logs") // unless it gets to the end of this
+		f.err = errors.New("something went wrong in Rimokon; see: rimokon logs") // unless it gets to the end of this
 		f.err = g.make(f, cast, note)
 	})
 	if g.ctx.Err() != nil {
@@ -744,7 +744,7 @@ func (m *member) run() {
 		if r := recover(); r != nil {
 			m.g.crash("broadcast", r, debug.Stack())
 			m.giveUp()
-			m.set("error", "something went wrong in Beam; see: beam logs")
+			m.set("error", "something went wrong in Rimokon; see: rimokon logs")
 		}
 	}()
 	if err := m.begin(); err != nil {
@@ -1167,7 +1167,7 @@ func (m *member) look() {
 				m.fail(errors.New("The TV fetched the start of the video but didn't play it"), "didn't start")
 				return
 			}
-			m.fail(errors.New("The TV didn't start playing. If it never fetched the video, run: beam firewall"), "didn't start")
+			m.fail(errors.New("The TV didn't start playing. If it never fetched the video, run: rimokon firewall"), "didn't start")
 		}
 		return
 	}

@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/naming"
 )
 
 // beam adapters [--json]: the HDMI-CEC adapters on this computer, one a line (its port, for
@@ -18,7 +19,7 @@ func adaptersForm(words []string) bool { return len(words) > 0 && words[0] == "a
 // adapter: a signal that ends beam stops it first.
 func (b *beam) adapters(ctx context.Context, args []string) int {
 	if len(args) > 1 || len(args) == 1 && args[0] != "--json" {
-		fmt.Fprintln(b.stderr, "beam: usage: beam adapters [--json]")
+		fmt.Fprintln(b.stderr, naming.Command()+": usage: rimokon adapters [--json]")
 		return 2
 	}
 	drv, err := device.Open(device.Config{Kind: "cec"})
@@ -32,7 +33,7 @@ func (b *beam) adapters(ctx context.Context, args []string) int {
 		}
 	}
 	if err != nil {
-		fmt.Fprintf(b.stderr, "beam: %v\n", err)
+		fmt.Fprintf(b.stderr, "%s: %v\n", naming.Command(), err)
 		return 1
 	}
 	return 0

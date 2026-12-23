@@ -35,10 +35,7 @@ scratch=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/beam-packages.XXXXXX")
 trap 'rm -rf -- "$scratch"' EXIT
 # The executable dispatches on its invocation name, not the release filename.
 ln -s "$PACKAGE_BINARY" "$scratch/rimokon"
-case $("$scratch/rimokon" version) in
-    "Beam $tag"|"Rimokon $tag") ;;
-    *) echo "unexpected release version" >&2; exit 1 ;;
-esac
+[[ $("$scratch/rimokon" version) == "Rimokon $tag" ]] || { echo "unexpected release version" >&2; exit 1; }
 # The packager is a build-time tool only, pinned and verified by Go's module
 # checksum database. The standalone Beam executable is never rebuilt here.
 GOBIN="$scratch" go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.48.0

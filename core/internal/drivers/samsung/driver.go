@@ -87,7 +87,7 @@ func (d *Driver) address() (string, error) {
 		return h, nil
 	}
 	if d.host == "" {
-		return "", device.Errorf(device.ErrCantDo, "no TV set up yet. Run: beam setup")
+		return "", device.Errorf(device.ErrCantDo, "no TV set up yet. Run: rimokon setup")
 	}
 	return d.host, nil
 }
@@ -144,7 +144,7 @@ func (d *Driver) sendWake(h string) error {
 			"address, which is only saved for the configured TV (SAMSUNGTV_HOST points elsewhere)", h))
 	}
 	if d.mac == "" {
-		return device.Errorf(device.ErrCantDo, "no MAC address saved yet; run beam status once while the TV is on")
+		return device.Errorf(device.ErrCantDo, "no MAC address saved yet; run rimokon status once while the TV is on")
 	}
 	if err := wol.Send(d.mac, h); err != nil {
 		return device.Wrap(device.ErrCantDo, err.Error(), err)
@@ -209,7 +209,7 @@ func (s *session) Status(ctx context.Context) (device.Status, error) {
 	}
 	in, ok := s.d.deviceInfo(ctx, h, 3*time.Second)
 	if !ok {
-		return st, device.Errorf(device.ErrUnreachable, fmt.Sprintf("TV at %s not reachable. Is it on? Try: beam on", h))
+		return st, device.Errorf(device.ErrUnreachable, fmt.Sprintf("TV at %s not reachable. Is it on? Try: rimokon on", h))
 	}
 	s.d.remember(in.dev)
 	name, model := any("?"), any("")

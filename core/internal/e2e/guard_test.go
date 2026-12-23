@@ -150,7 +150,7 @@ func TestProfileCopyRefusesLegacyOnlyConfig(t *testing.T) {
 			t.Error("the profile reader was called for an old-only source")
 			return Profiles{}, nil
 		})
-	if err == nil || !strings.Contains(err.Error(), "beam settings migrate (or: beam settings migrate --print)") {
+	if err == nil || !strings.Contains(err.Error(), "rimokon settings migrate (or: rimokon settings migrate --print)") {
 		t.Fatalf("want the migration instructions: %v", err)
 	}
 	got, err := os.ReadFile(legacy)

@@ -60,8 +60,8 @@ func TestPluginMirrorRefusesUnpublishedOrUntrustedRelease(t *testing.T) {
 	script := mirrorStep(t, "Verify the published release")
 	const sha = "0123456789012345678901234567890123456789"
 	const tagSHA = "1234567890123456789012345678901234567890"
-	const repo = "eyadsibai/beam-tv"
-	const run = `{"conclusion":"success","status":"completed","event":"push","path":".github/workflows/release.yml","head_repository":{"full_name":"eyadsibai/beam-tv"},"head_branch":"v1.2.3","head_sha":"` + sha + `"}`
+	const repo = "eyadsibai/rimokon"
+	const run = `{"conclusion":"success","status":"completed","event":"push","path":".github/workflows/release.yml","head_repository":{"full_name":"eyadsibai/rimokon"},"head_branch":"v1.2.3","head_sha":"` + sha + `"}`
 	direct := `{"ref":"refs/tags/v1.2.3","object":{"type":"commit","sha":"` + sha + `"}}`
 	annotated := `{"ref":"refs/tags/v1.2.3","object":{"type":"tag","sha":"` + tagSHA + `"}}`
 	peeled := `{"object":{"type":"commit","sha":"` + sha + `"}}`
@@ -176,10 +176,10 @@ func TestPluginMirrorRefusesUnpublishedOrUntrustedRelease(t *testing.T) {
 			testFile(t, filepath.Join(dir, "outputs"), "", 0600)
 			shell := "#!" + filepath.Join(tools, "bash") + "\nset -eu\n"
 			testFile(t, filepath.Join(tools, "gh"), shell+`case "$1:$2" in
-  api:repos/eyadsibai/beam-tv/git/ref/tags/v1.2.3|api:repos/eyadsibai/beam-tv/git/ref/tags/v0.12.0) test -n "$TAG_JSON"; printf '%s\n' "$TAG_JSON" ;;
-  api:repos/eyadsibai/beam-tv/git/tags/1234567890123456789012345678901234567890) printf '%s\n' "$PEELED" ;;
-  api:repos/eyadsibai/beam-tv/actions/workflows/release.yml/runs\?*) printf '%s\n' "$PRIOR_RUNS" ;;
-  api:repos/eyadsibai/beam-tv/releases/latest) test -n "$PUBLISHED"; printf '%s\n' "$PUBLISHED" ;;
+  api:repos/eyadsibai/rimokon/git/ref/tags/v1.2.3|api:repos/eyadsibai/rimokon/git/ref/tags/v0.12.0) test -n "$TAG_JSON"; printf '%s\n' "$TAG_JSON" ;;
+  api:repos/eyadsibai/rimokon/git/tags/1234567890123456789012345678901234567890) printf '%s\n' "$PEELED" ;;
+  api:repos/eyadsibai/rimokon/actions/workflows/release.yml/runs\?*) printf '%s\n' "$PRIOR_RUNS" ;;
+  api:repos/eyadsibai/rimokon/releases/latest) test -n "$PUBLISHED"; printf '%s\n' "$PUBLISHED" ;;
   release:download)
     while [[ "$1" != --output ]]; do shift; done
     printf '%s' "$MANIFEST" > "$2" ;;
@@ -291,10 +291,10 @@ func TestPluginMirrorRecheckRejectsMovedOrOldTag(t *testing.T) {
   *) exit 99 ;;
 esac
 `, 0700)
-			testFile(t, filepath.Join(tools, "gh"), shell+`[[ "$*" = "api repos/eyadsibai/beam-tv/releases/latest" ]]
+			testFile(t, filepath.Join(tools, "gh"), shell+`[[ "$*" = "api repos/eyadsibai/rimokon/releases/latest" ]]
 printf '%s\n' "$RELEASE_FIXTURE"
 `, 0700)
-			r := runPackaging(t, dir, tools, []string{"HEAD_FIXTURE=" + tc.head, "REFS_FIXTURE=" + tc.refs, "RELEASE_FIXTURE=" + tc.release, "TAG=v1.2.3", "VERIFIED_SHA=" + sha, "GITHUB_REPOSITORY=eyadsibai/beam-tv"}, false, "-e", "-c", script)
+			r := runPackaging(t, dir, tools, []string{"HEAD_FIXTURE=" + tc.head, "REFS_FIXTURE=" + tc.refs, "RELEASE_FIXTURE=" + tc.release, "TAG=v1.2.3", "VERIFIED_SHA=" + sha, "GITHUB_REPOSITORY=eyadsibai/rimokon"}, false, "-e", "-c", script)
 			if (r.code == 0) != tc.want {
 				t.Errorf("recheck acceptance=%v want %v: %+v", r.code == 0, tc.want, r)
 			}

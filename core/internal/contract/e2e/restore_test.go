@@ -262,7 +262,7 @@ func runDrillChild(t *testing.T, how string) {
 sleep 4
 exec "$HOME/install/bin/beam" vol `+strconv.Itoa(speaker.Volume+7))
 		c.inflight = h.Program("slow-beam")
-		h.Until("the slow beam run to start", func() bool { _, err := os.Stat(h.Path("slow-speaker-started")); return err == nil })
+		h.Until("the slow rimokon run to start", func() bool { _, err := os.Stat(h.Path("slow-speaker-started")); return err == nil })
 	default:
 		midJourney()
 	}

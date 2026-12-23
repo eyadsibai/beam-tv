@@ -85,7 +85,7 @@ func runOn(t *testing.T, s device.Session, f func(c *command) int) (code int, st
 func TestTypeWarnsWithoutTheKeyboardAndTypesAnyway(t *testing.T) {
 	tv := &screenTV{}
 	code, out, errOut := runOn(t, tv, func(c *command) int { return c.typeText(context.Background(), []string{"hello", "world"}) })
-	if code != 0 || out != "" || errOut != "lgtv: warning: "+noKeyboard("beam tv")+"\n" {
+	if code != 0 || out != "" || errOut != "lgtv: warning: "+noKeyboard("rimokon tv")+"\n" {
 		t.Errorf("exit %d, %q, %q", code, out, errOut)
 	}
 	tv.keyboard = true
@@ -95,7 +95,7 @@ func TestTypeWarnsWithoutTheKeyboardAndTypesAnyway(t *testing.T) {
 	if want := []string{`type "hello world" false`, `type "" true`}; strings.Join(tv.did, "|") != strings.Join(want, "|") {
 		t.Errorf("typed %q", tv.did)
 	}
-	usage := "lgtv: usage: beam tv type [--enter] <text> | --stdin   (with the TV's keyboard open)\n"
+	usage := "lgtv: usage: rimokon tv type [--enter] <text> | --stdin   (with the TV's keyboard open)\n"
 	for _, args := range [][]string{nil, {"--stdin", "x"}} {
 		if code, _, errOut := runOn(t, tv, func(c *command) int { return c.typeText(context.Background(), args) }); code != 1 || errOut != usage {
 			t.Errorf("%q: exit %d, %q", args, code, errOut)
@@ -125,10 +125,10 @@ func TestOpenGridtypeAndMedia(t *testing.T) {
 		f   func(c *command) int
 		err string
 	}{
-		{func(c *command) int { return c.open(bg, nil) }, "lgtv: usage: beam tv open <url> | --stdin\n"},
-		{func(c *command) int { return c.open(bg, []string{"a", "b"}) }, "lgtv: usage: beam tv open <url> | --stdin\n"},
+		{func(c *command) int { return c.open(bg, nil) }, "lgtv: usage: rimokon tv open <url> | --stdin\n"},
+		{func(c *command) int { return c.open(bg, []string{"a", "b"}) }, "lgtv: usage: rimokon tv open <url> | --stdin\n"},
 		{func(c *command) int { return c.gridType(bg, nil) },
-			"lgtv: usage: beam tv gridtype [--replace] <text>   (Plex, Prime Video or Shahid, search open)\n"},
+			"lgtv: usage: rimokon tv gridtype [--replace] <text>   (Plex, Prime Video or Shahid, search open)\n"},
 		{func(c *command) int { return c.media(bg, "ff") }, "lgtv: ff failed: 404 no such service\n"},
 	} {
 		if code, _, errOut := runOn(t, tv, c.f); code != 1 || errOut != c.err {
@@ -152,7 +152,7 @@ func TestWhatATVCantDo(t *testing.T) {
 		{func(c *command) int { return c.media(bg, "play") }, "play"},
 		{func(c *command) int { return c.devmodeOn(bg, c.drv, nil) }, "renew a developer mode"},
 	} {
-		if code, _, errOut := runOn(t, bareTV{}, c.f); code != 2 || errOut != "beam: the den (fake) can't "+c.what+"\n" {
+		if code, _, errOut := runOn(t, bareTV{}, c.f); code != 2 || errOut != "rimokon: the den (fake) can't "+c.what+"\n" {
 			t.Errorf("exit %d, %q", code, errOut)
 		}
 	}
@@ -190,7 +190,7 @@ func TestShot(t *testing.T) {
 	if code, out, _ := runOn(t, tv, func(c *command) int { return c.shot(bg, []string{"-"}) }); code != 0 || !strings.HasPrefix(out, "\x89PNG") {
 		t.Errorf("to stdout: exit %d, %q", code, out[:min(8, len(out))])
 	}
-	if code, _, errOut := runOn(t, tv, func(c *command) int { return c.shot(bg, []string{"tv.gif"}) }); code != 1 || errOut != "lgtv: beam tv shot saves a .png or a .jpg\n" {
+	if code, _, errOut := runOn(t, tv, func(c *command) int { return c.shot(bg, []string{"tv.gif"}) }); code != 1 || errOut != "lgtv: rimokon tv shot saves a .png or a .jpg\n" {
 		t.Errorf("a .gif: exit %d, %q", code, errOut)
 	}
 	tv.shotErr = device.Wrap(device.ErrNoAnswer, "the TV didn't answer", nil)
@@ -220,7 +220,7 @@ func TestPeekUsage(t *testing.T) {
 	t.Setenv("PATH", t.TempDir()) // no mpv
 	bg := context.Background()
 	tv := &screenTV{}
-	if code, _, errOut := runOn(t, tv, func(c *command) int { return c.peek(bg, []string{"soon"}) }); code != 1 || errOut != "lgtv: usage: beam tv peek [seconds between frames]\n" {
+	if code, _, errOut := runOn(t, tv, func(c *command) int { return c.peek(bg, []string{"soon"}) }); code != 1 || errOut != "lgtv: usage: rimokon tv peek [seconds between frames]\n" {
 		t.Errorf("exit %d, %q", code, errOut)
 	}
 	if code, _, errOut := runOn(t, tv, func(c *command) int { return c.peek(bg, nil) }); code != 1 || errOut != "lgtv: peek needs mpv to show the TV's screen ("+installhint.MPV.Hint()+")\n" {
@@ -303,7 +303,7 @@ func TestDevmodeRenewsEveryLGTV(t *testing.T) {
 		t.Errorf("no token, quiet: exit %d, %q, %q", code, out, errOut)
 	}
 	if code, _, errOut := runBeam("devmode", "frob"); code != 1 ||
-		errOut != "lgtv: usage: beam tv devmode [renew [--quiet] | status | fetch | set <token> | gui]\n" {
+		errOut != "lgtv: usage: rimokon tv devmode [renew [--quiet] | status | fetch | set <token> | gui]\n" {
 		t.Errorf("frob: exit %d, %q", code, errOut)
 	}
 	if _, err := os.Stat(filepath.Join(home, "config", "beam", "keys", "box.lg-devmode-token")); errors.Is(err, os.ErrNotExist) {

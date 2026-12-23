@@ -39,7 +39,7 @@ func TestExternalStartSignalIsNotLost(t *testing.T) {
 		signum, started, err := runStoppable(child)
 		if signum != 0 {
 			endBySignal(signum)
-			t.Fatal("Beam survived the signal")
+			t.Fatal("Rimokon survived the signal")
 		}
 		t.Fatalf("external child did not stop by signal: started %v, %v", started, err)
 	}

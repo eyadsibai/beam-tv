@@ -296,7 +296,7 @@ func TestAnAddressItCantListenOn(t *testing.T) {
 	}
 	// this test has it
 	want := fmt.Sprintf("can't listen on 127.0.0.1 port %d (Address already in use): %s (process %d) has the port. "+
-		"Stop it, or set DLNA_PORT to a free port and run: cast quit; beam firewall", s.Port, filepath.Base(os.Args[0]), os.Getpid())
+		"Stop it, or set DLNA_PORT to a free port and run: cast quit; rimokon firewall", s.Port, filepath.Base(os.Args[0]), os.Getpid())
 	if runtime.GOOS == "linux" {
 		want = strings.Replace(want, "(Address", "([Errno 98] Address", 1)
 	} else {
