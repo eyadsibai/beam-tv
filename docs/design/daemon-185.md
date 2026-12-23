@@ -10,32 +10,21 @@ corrected measurement report in #687 should land before this design is approved.
 
 ## Decision from the measurements
 
-The pre-rename #687 study, following #656, ran the actual bar mute and
-unmute commands and the remote's UP action in their respective workloads. The
-following values describe the complete sealed three-trial dataset on CPUs 0–2
-(120 action samples and about 60 seconds idle per row).
+The [original UP-only study](https://github.com/eyadsibai/rimokon/blob/da5d87d17dcef1dd64071217a723265292153a4f/docs/design/daemon-185-measurements.md#results)
+measured revision `e1ca63f3` on CPUs 8–11. It used UP even for the bar.
+That workload can show the cost of starting processes and opening sessions,
+but it cannot tell us how long a bar mute action takes. Use the corrected
+bar workload in #687 and the published v0.13.0 comparison in #675 before
+deciding on a service.
 
-| Workload | Approach | Action median / p95 (ms) | Registered sessions/min | Voluntary switches/min | Mean idle RSS (MiB) |
-| --- | --- | ---: | ---: | ---: | ---: |
-| `bar` | `today` | 10.43 / 12.59 | 12 | 3,084 | 0.03 |
-| `bar` | `coalesced` | 11.69 / 14.16 | 12 | 3,130 | 0.03 |
-| `bar` | `service` | 1.53 / 1.68 | 0 | 378 | 14.09 |
-| `both-windows` | `today` | 1.27 / 1.33 | 24 | 8,966 | 48.56 |
-| `both-windows` | `coalesced` | 1.27 / 1.35 | 12 | 5,877 | 48.58 |
-| `both-windows` | `service` | 1.25 / 1.31 | 0 | 809 | 45.10 |
-
-The fixed one-second stagger is the best case for two readers because one fetch
-serves both polls inside a two-second cache. With uniformly distributed relative
-phases of independent five-second timers, the shorter cyclic gap is under two
-seconds for four fifths of phases. The expected saving under that model is
-about 40% of fetches. The measured best case halves idle registrations and
-reduces the voluntary switch proxy by about 34%. A single bar reader has no
-idle sharing opportunity. The service prototype trims about 9 ms from median
-bar action latency at about 14 MiB extra idle RSS. The existing remote pipe
-already has a roughly 1.3 ms median UP latency. The service's clean restart with
-both windows open takes about 25 ms versus about 38 ms for the existing pipe.
-The prototype's status client runs inside the uncounted harness, so launching
-a lightweight CLI client on each poll would give back much of its savings.
+Two readers polling every five seconds, staggered by one second, shared
+a two-second snapshot. In this best case, the original study observed
+24 new registrations per minute with separate reads and 12 with shared reads.
+For independent uniform phases, the shorter gap is under two seconds for
+four fifths of phases. Sharing one of two reads in those cases would save
+about 40% of fetches. A single reader has no sharing opportunity.
+The service prototype's status client ran inside the uncounted harness.
+Starting a CLI client on each poll would use some of the apparent savings.
 
 Use a coalesced status snapshot first. Keep the CLI, remote pipe and caster
 independent. Compare the resulting production path against a service with the
@@ -115,6 +104,11 @@ and `rimokon mcp` on their existing direct routes until the same contract is wir
   paths, typed text, links and command arguments out of snapshots and logs.
   If runtime storage is missing or unusable, collect fresh status in the caller.
   Keep settings errors visible, even with a cached snapshot.
+- Track generations by physical device, including linked outputs. Each cached
+  or in-flight snapshot records all the TV and speaker generations it depends
+  on. Check them on reuse and under the publication lock. A speaker change
+  invalidates every room that uses it, even when the composite keys differ.
+  Discard any collection that crossed a generation change.
 - Invalidate by identity before and after mutations to TV, speaker, cast,
   settings and sleep state, including pipe actions. Invalidate on a relevant
   event and when the effective config changes. Separate the refresh lock from
@@ -140,6 +134,11 @@ runtime files, interrupted writers, speaker-only setups and a linked speaker.
 Compare byte-compatible legacy JSON fields and capability fixtures. Bound waits
 and assert that a read never triggers wake or pairing. Include desktop-initiated
 and direct CLI mutations, even when an action fails after reaching a device.
+
+Test two TVs sharing a speaker. Cache both rooms and hold a refresh for the
+second room in flight. Mute through the first. Neither cache may return the
+old value and the delayed refresh must not republish it. An unrelated room
+should remain reusable.
 
 Run a new interleaved comparison after this phase. It must count every CLI or
 client process, include both blocked/unavailable and responsive devices, and

@@ -16,7 +16,6 @@ Run the commands below from `core/` at the pinned pre-rename commit under a veri
 export GOTOOLCHAIN=local GOPROXY=off GOFLAGS=-mod=vendor CGO_ENABLED=0
 cli="./$(dirname "$(git grep -l 'cli.Main,' -- 'cmd/*/main.go')")"
 test -f "$cli/main.go" || exit 1
-export BEAM_CONTRACT_STRICT=1
 # Use the discovery switch from the historical CLI in addition to isolation.
 export "$(basename "$cli" | tr a-z A-Z)_NO_DISCOVERY=1"
 export GOCACHE="$scratch/build-cache" GOMODCACHE="$scratch/mod-cache"

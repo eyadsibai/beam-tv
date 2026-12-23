@@ -27,11 +27,11 @@ The actual classic receiver output was 242,546 stereo frames (5.500 s including 
 
 ## Reproduce the local test
 
-All commands are a study recipe. Keep source, builds, receiver output, fixtures and any third-party client environment under a private scratch directory such as `$HOME/.cache/rimokon-scratch/airplay-38`. `ns.sh` must seal all receiver and client runs, with scratch HOME and XDG directories, RIMOKON_NO_DISCOVERY=1, nice 19 and at most four CPUs. Verify the test network contains only loopback before starting the receiver. The later PTP test creates two additional private namespaces and connects them only to each other using a virtual link. The scripts use explicit fixture endpoints. Do not use an address from the real Rimokon configuration. Launch the scratch test script from its own worktree using a local isolation wrapper. Set `NS_WRAPPER` to its absolute path. Set the real home out of scope inside the script before starting the fixture, and unset ambient PulseAudio, PipeWire and D-Bus addresses.
+All commands are a study recipe. Keep source, builds, receiver output, fixtures and any third-party client environment under a private scratch directory such as `$HOME/.cache/rimokon-scratch/airplay-38`. `ns.sh` must seal all receiver and client runs, with scratch HOME and XDG directories, RIMOKON_NO_DISCOVERY=1, nice 19 and at most four CPUs. Verify the test network contains only loopback before starting the receiver. The later PTP test creates two additional private namespaces and connects them only to each other using a virtual link. The scripts use explicit fixture endpoints. Do not use an address from the real Rimokon configuration. After preparing the tools below, save the classic receiver block as `$scratch/run.sh`. Launch it from its own worktree using a local isolation wrapper. Set `NS_WRAPPER` to its absolute path. Set the real home out of scope inside the script before starting the fixture, and unset ambient PulseAudio, PipeWire and D-Bus addresses.
 
 ```bash
 NS_DIR=/path/to/rimokon-worktree nice -n19 taskset -c 0-3 \
-  bash "$NS_WRAPPER" bash "$scratch/run.sh"
+  bash "$NS_WRAPPER" bash "$scratch/run.sh" "$scratch"
 ```
 
 ### Tool inputs
@@ -83,22 +83,61 @@ Use the receiver and NQPTP binaries directly from their build trees. AirPlay 2 S
 
 ### Audio input and receiver output
 
-Generate a file from FFmpeg's synthetic sine source inside the seal. No audio-device input format is used.
+Save this complete classic receiver and sender script as `$scratch/run.sh`.
+The prepared scratch directory contains the classic build in `shairport-sync/`,
+the virtual environment in `client/` and the `libprefix/` build above.
+Run it with the isolation wrapper shown earlier. Check the printed capture
+path with the waveform program below. No microphone or audio device is used.
 
 ```bash
+# run.sh — pass the absolute scratch path as argument 1.
+set -euo pipefail
+umask 077
+scratch=$1
+[[ $scratch = /* && $(ip -o link show | awk -F': ' '{print $2}') = lo ]]
+unset PULSE_SERVER PIPEWIRE_REMOTE DBUS_SESSION_BUS_ADDRESS DBUS_SYSTEM_BUS_ADDRESS
+export RIMOKON_NO_DISCOVERY=1
+export LD_LIBRARY_PATH="$scratch/libprefix/lib:$scratch/libprefix/lib64"
+run=$(mktemp -d "$scratch/classic.XXXXXXXX")
+export HOME="$run/home" XDG_CONFIG_HOME="$run/config" XDG_CACHE_HOME="$run/cache"
+export XDG_STATE_HOME="$run/state" XDG_DATA_HOME="$run/data" XDG_RUNTIME_DIR="$run/run"
+mkdir -p "$HOME" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME" "$XDG_STATE_HOME" \
+  "$XDG_DATA_HOME" "$XDG_RUNTIME_DIR"
 ffmpeg -nostdin -hide_banner -loglevel error -y -f lavfi \
   -i 'sine=frequency=997:sample_rate=44100:duration=4' \
   -ac 2 -c:a pcm_s16le "$scratch/tone.wav"
-```
-
-The classic receiver configuration specifies `name = "Rimokon lab"`, `output_backend = "stdout"`, `mdns_backend = "metadata"`, `address = "127.0.0.1"`, `port = 5000`, `ignore_volume_control = "yes"` under `general`. Its `stdout` block sets `output_rate = 44100`, `output_format = "S16_LE"`, `output_channels = 2`. Its `metadata` block sets `enabled = "yes"` and points `pipe_name` at a private FIFO in scratch. Create the FIFO (mode 0600), start a reader into a private file, and launch the receiver in the foreground as a background child of the test script. Redirect its stdout to the PCM file, its stderr to a private log. The script traps exit to terminate the reader and receiver. Wait for the exact bound listener before connecting. A loopback-only Shairport instance can take ten seconds to synthesize a device identity without a physical interface.
-
-```bash
-# Only inside the sealed test script, after checking loopback and readiness.
-"$scratch/client/bin/atvremote" --manual --id rimokon-local --name Rimokon-lab \
-  --address 127.0.0.1 --port 5000 --protocol raop \
+cat > "$run/receiver.conf" <<CONFIG
+general = { name = "Rimokon lab"; output_backend = "stdout";
+  mdns_backend = "metadata"; address = "127.0.0.1"; port = 5000;
+  ignore_volume_control = "yes"; };
+stdout = { output_rate = 44100; output_format = "S16_LE"; output_channels = 2; };
+metadata = { enabled = "yes"; pipe_name = "$run/meta.fifo"; };
+CONFIG
+mkfifo -m 600 "$run/meta.fifo"
+cat "$run/meta.fifo" > "$run/metadata.xml" &
+reader=$!
+"$scratch/shairport-sync/shairport-sync" -c "$run/receiver.conf" \
+  > "$run/capture.pcm" 2> "$run/receiver.log" &
+receiver=$!
+cleanup() {
+  kill "$receiver" "$reader" 2>/dev/null || true
+  wait "$receiver" "$reader" 2>/dev/null || true
+}
+trap cleanup EXIT
+trap 'exit 1' INT TERM
+listening() { ss -H -ltn 'sport = :5000' | grep -Fq '127.0.0.1:5000'; }
+for ((i=0; i<200; i++)); do
+  listening && break
+  kill -0 "$receiver"
+  sleep 0.1
+done
+listening
+timeout 30 "$scratch/client/bin/atvremote" --manual --id rimokon-local \
+  --name Rimokon-lab --address 127.0.0.1 --port 5000 --protocol raop \
   --service-properties ':cn=0,1:et=0,1:sr=44100:ss=16:ch=2:tp=UDP:pw=false' \
-  "stream_file=$scratch/tone.wav"
+  "stream_file=$scratch/tone.wav" > "$run/sender.log" 2>&1
+sleep 1
+printf 'Check the captured PCM at %s\n' "$run/capture.pcm"
 ```
 
 For the password case, restart the receiver with a synthetic password in its private config, change `pw=false` to `pw=true`, and provide a wrong test-only password and then the correct test-only password using pyatv's `--raop-password`. Check that the first command yields a receiver 401, nonzero exit and zero output bytes before the second one can run. Real credentials must use private storage rather than argv or logs in a future Rimokon implementation.
@@ -128,18 +167,49 @@ test -z "$(ip route show default)"
 
 Use the official airplay-cli release binary only after verifying its digest above and checking `--check` prints the pinned version. Feed it the same synthetic tone as raw PCM (not a desktop recording). Extract both the advertised feature mask (`ft`) and model (`am`) from the owned receiver's `_raop._tcp` metadata. The model is relevant to clock readiness. In the negative attempt with the mask alone, native PTP session and stream setup succeeded but the sender reported a stalled clock and the test stopped before sending audio. NQPTP passively follows clock broadcasts, and the sender recognizes this behavior specifically for `ShairportSync`. Supplying the actual advertised model (rather than inventing a clock-ready delay) selected that readiness rule on the successful run.
 
+Run the next block in a separate Bash script so its exit trap only owns the
+sender. Use a fresh scratch directory with no existing command FIFO. Pass
+`scratch`, `features` and `model` through the environment from the isolated
+sender namespace. The receiver supervisor owns and reaps the receiver, its
+metadata reader and NQPTP after the script exits, including on failure.
+
 ```bash
-# In the private sender namespace after receiver readiness. No real credentials.
+# In the private sender namespace after receiver readiness.
+set -euo pipefail
 ffmpeg -nostdin -hide_banner -loglevel error -y -i "$scratch/tone.wav" \
   -f s16le "$scratch/tone.raw"
-"$scratch/cliairplay" --protocol airplay2 --ap2-native --timing ptp \
+log="$scratch/ptp-sender.log"
+fifo="$scratch/ptp-command.fifo"
+[[ ! -e $fifo && ! -L $fifo ]]
+timeout 45 "$scratch/cliairplay" --protocol airplay2 --ap2-native --timing ptp \
   --volume 100 --if 192.0.2.1 --port 7000 --name 'Rimokon lab AP2' \
-  --txt "features=$features" --am "$model" \
-  --cmdpipe "$scratch/ptp-command.fifo" 192.0.2.2 \
-  < "$scratch/tone.raw" > "$scratch/ptp-sender.log" 2>&1
+  --txt "features=$features" --am "$model" --cmdpipe "$fifo" 192.0.2.2 \
+  < "$scratch/tone.raw" > "$log" 2>&1 &
+sender=$!
+trap 'kill "$sender" 2>/dev/null || true; wait "$sender" 2>/dev/null || true' EXIT
+await_status() {
+  for ((i=0; i<150; i++)); do
+    grep -q "$1" "$log" && return 0
+    kill -0 "$sender" || return 1
+    sleep 0.1
+  done
+  return 1
+}
+await_status '\[STATUS\] connected'
+await_status '\[STATUS\] audio buffered_ms='
+await_status 'clock_ready.*state=ready'
+[[ -p $fifo ]]
+timeout 2 bash -c 'printf "START_UNIX_MS=0\nACTION=START\n" > "$1"' bash "$fifo"
+await_status '\[STATUS\] started'
+await_status '\[STATUS\] eof'
+sleep 2
+timeout 2 bash -c 'printf "ACTION=STOP\n" > "$1"' bash "$fifo"
+wait "$sender"
+trap - EXIT
+grep -Fq '[STATUS] stopped' "$log"
 ```
 
-Run the sender as an owned background child. Wait with a bounded deadline for `[STATUS] connected`, `[STATUS] audio buffered_ms=...`, and the PTP `clock_ready` report with `state=ready`. In this experiment that state was projected about 800 ms after connect, with zero probe exchanges as expected for Shairport Sync. Write `START_UNIX_MS=0` and `ACTION=START` to the command FIFO. Wait for the acknowledged start and EOF, allow the final buffered audio to drain, then send `ACTION=STOP` and verify it exits 0 with `[STATUS] stopped`. Check the receiver's independently captured PCM as below. Do not assume that every receiver behaves like this passive PTP implementation or that the projected clock readiness proves acoustic synchronization. [Sender command protocol and readiness behavior](https://github.com/music-assistant/airplay-cli/blob/4ac72b24eda698b0e4bf65c2e3ee66d59f05967e/README.md)
+In this experiment clock readiness was projected about 800 ms after connect, with zero probe exchanges as expected for Shairport Sync. Write `START_UNIX_MS=0` and `ACTION=START` to the command FIFO. Wait for the acknowledged start and EOF, allow the final buffered audio to drain, then send `ACTION=STOP` and verify it exits 0 with `[STATUS] stopped`. Check the receiver's independently captured PCM as below. Do not assume that every receiver behaves like this passive PTP implementation or that the projected clock readiness proves acoustic synchronization. [Sender command protocol and readiness behavior](https://github.com/music-assistant/airplay-cli/blob/4ac72b24eda698b0e4bf65c2e3ee66d59f05967e/README.md)
 
 ### Waveform check
 

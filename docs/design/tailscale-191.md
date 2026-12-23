@@ -22,7 +22,17 @@ Reach an explicitly configured device over a trusted route from another location
 | Pairing | Only an explicit directed setup/pair action. Explain that someone at the TV may need to accept a prompt or enter a code. Never forward saved credentials to another candidate. |
 | HDMI-CEC | Works on the physically attached Rimokon machine. Remote control of that machine is a separate, owner-configured path. |
 
-A web remote running on the home Rimokon machine is an alternative for casting files that are already available there. Bind it only to an explicitly permitted interface, keep its private access link, and retain the existing security boundary. A Tailscale connection protects traffic between tailnet peers. The TV-control or media leg beyond a subnet router still has its own protocol and access constraints.
+The web remote cannot browse local files. To play a file stored at home,
+start it on the home machine or run a preconfigured scene for that file.
+The remote can control the existing queue or submit a web link.
+
+Before using the web remote, verify encryption from the browser to the Rimokon host.
+For example, use an authenticated private tunnel terminating on that same
+host and forward to a loopback listener. A tailnet route through a separate
+subnet router can leave the last LAN hop in plaintext. Do not send the
+reusable sign-in token over that path. Keep the link private and restrict
+access to the intended devices. Leave web access disabled if the full path
+cannot be protected.
 
 ## Routing, setup and wake
 
