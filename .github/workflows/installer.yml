@@ -162,7 +162,7 @@ jobs:
       - name: Build the Nix package
         shell: bash
         run: |
-          nix build .#checks.x86_64-linux.beam-tv
+          nix build .#default
       - uses: actions/setup-go@v5
         with:
           go-version: '1.27.5'

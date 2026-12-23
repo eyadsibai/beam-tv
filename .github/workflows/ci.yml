@@ -713,7 +713,7 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          nix flake check --all-systems --print-build-logs 2>&1 | tee "$RUNNER_TEMP/nix-flake-check.log"
+          nix flake check --all-systems --max-jobs 1 --print-build-logs 2>&1 | tee "$RUNNER_TEMP/nix-flake-check.log"
       - name: Retain Nix failure log
         if: failure()
         uses: actions/upload-artifact@v4
@@ -730,7 +730,7 @@ jobs:
       - name: Build and run
         run: |
           set -o pipefail
-          nix build .#checks.x86_64-linux.beam-tv
+          nix build .#default
           # This derivation requires the private test network before it can succeed.
           # A trusted cached result proves the same check even when its log is unavailable.
           # Read all output so a successful producer cannot get SIGPIPE from grep.
@@ -821,7 +821,10 @@ jobs:
         shell: bash
         run: |
           go -C core test -count=1 -v ./internal/contract -run '^TestDarwinNixWitness'
-          # Build the ordinary wrapper and its core under Darwin's default first.
+          # The tests first, one build at a time: many of them go by the clock.
+          system=$(nix eval --impure --raw --expr builtins.currentSystem)
+          nix build --option sandbox false --max-jobs 1 --no-link -L ".#checks.$system.beam-core" ".#checks.$system.beam-tv"
+          # Build the ordinary wrapper and its core under Darwin's default, as people get them.
           # Only the dedicated artifact contract needs the custom sandbox.
           nix build --option sandbox false -L .#beam-tv
           ./result/bin/beam help | grep -q 'beam help <command>'

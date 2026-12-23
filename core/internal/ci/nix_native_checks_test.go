@@ -65,11 +65,11 @@ func TestNixNativeChecks(t *testing.T) {
 	if !found {
 		t.Fatal("missing separate Darwin core check phase")
 	}
-	// Linux retains buildGoModule's default checks. Only Darwin selects its
+	// Linux retains buildGoModule's default checks, in the flake's checks. Only Darwin selects its
 	// separate full serial phase; the wrapper remains an independent witness.
 	ciWorkflowExcludes(t, "Nix core", core, "checkPhase =", "python3", "doCheck = false")
 	ciWorkflowContains(t, "Nix core", core,
-		"buildGoModule ({",
+		"buildGoModule ({", "tested ? false }:", "doCheck = tested;",
 		"} // lib.optionalAttrs stdenv.hostPlatform.isDarwin (darwinCoreChecks procps));",
 		"nativeCheckInputs = [ bashInteractive jq ffmpeg-headless openssl gitMinimal nodejs fish zsh yt-dlp ]",
 		"lib.optionals stdenv.hostPlatform.isLinux [ dbus iproute2 ]",
@@ -82,7 +82,7 @@ func TestNixNativeChecks(t *testing.T) {
 	ciWorkflowExcludes(t, "Nix wrapper", packageBlock, "python3", "doCheck = false", "BEAM_TEST_PS")
 	ciWorkflowContains(t, "Nix wrapper", packageBlock,
 		"nativeCheckInputs = [ bashInteractive jq ffmpeg-headless gitMinimal openssl procps go nodejs fish zsh yt-dlp ]",
-		"nativeBuildInputs = [ makeBinaryWrapper ];", "doCheck = true;",
+		"nativeBuildInputs = [ makeBinaryWrapper ];", "tested ? false }:", "doCheck = tested;",
 		"UNSHARE=${util-linux}/bin/unshare IP=${iproute2}/bin/ip sh tests/own-network.sh",
 		"command -v node >/dev/null", "command -v fish >/dev/null", "command -v zsh >/dev/null",
 		"command -v ffmpeg >/dev/null", "command -v ffprobe >/dev/null",
