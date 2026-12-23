@@ -258,11 +258,27 @@ jobs:
       - name: Shells for completion contracts
         run: .github/apt-install.sh fish zsh
 
+      # contract/caster takes 9 to 9.5 min, too near go test's own limit of 10.
       - name: Go contract tests against the release-style beam
         working-directory: core
         run: |
           BEAM_BIN="$GITHUB_WORKSPACE/.local/bin/beam" BEAM_CONTRACT_STRICT=1 BEAM_TEST_OWN_NETWORK=1 \
-            go test -count=1 -v ./internal/contract/...
+            go test -timeout 15m -count=1 -v ./internal/contract/...
+
+      # An upgrade as a person does it, with the last release's own program, which contract/upgrade
+      # skips without. After the contracts, not beside them, which would slow contract/caster more.
+      # Its tests mostly wait, so more of them run at once than CPUs.
+      - name: Upgrade from v0.12.0's published program
+        timeout-minutes: 8
+        working-directory: core
+        env:
+          SHA256: 19247e0049d5fdc54895a129da51ea13a985df11d6ca9266fc7d2805d3d8b34c
+        run: |
+          curl -fsSL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/v0.12.0" \
+            https://github.com/eyadsibai/beam-tv/releases/download/v0.12.0/beam-linux-amd64
+          echo "$SHA256  $RUNNER_TEMP/v0.12.0" | sha256sum --check --strict
+          RIMOKON_FROM="$RUNNER_TEMP/v0.12.0" BEAM_BIN="$GITHUB_WORKSPACE/.local/bin/beam" BEAM_CONTRACT_STRICT=1 BEAM_TEST_OWN_NETWORK=1 \
+            go test -count=1 -v -parallel 12 ./internal/contract/upgrade
 
       # Exercise the LG and DLNA simulators' fixed ports in two independent
       # contract processes on the same runner (#143). The suites each require
