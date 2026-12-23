@@ -173,6 +173,8 @@ app_startup = { netflix = 20 }
 quiet_hours = [{ from = "23:00", to = "07:00", max = 20 }]
 ```
 
+**On Android TV and over HDMI-CEC, the volume can only go down during quiet hours,** even when it's far below the limit ([#789](https://github.com/eyadsibai/rimokon/issues/789)). Rimokon can only press the volume keys there, and can't be sure how far one press goes.
+
 - **Time zone:** a name such as `Europe/London`, or `UTC`. Summer and winter time are followed.
 - **Quiet hours:** times are 24-hour `HH:MM`, and levels are whole numbers from 0 to 100. The limit starts at `from` and ends just before `to`, which may be the next morning. The two can't be the same. Where two overlap, the lower limit counts.
 - **App startup:** the volume that `rimokon app` sets before it opens the app, on the TV or on the speaker linked to it. The app IDs are in `rimokon apps --all`. If exactly that volume can't be set, the app doesn't open, and you see why. Listing apps and ordinary playback don't change the volume.
@@ -181,22 +183,22 @@ What a limit does:
 
 - **It counts for whatever plays the sound.** When `living` is linked to `soundbar`, `rimokon vol` follows the soundbar's limits and `rimokon tv vol` the TV's. If the same device has two names, the lower limit counts.
 - **It refuses, it doesn't adjust.** Asking for more than the limit gives an error that names the highest level allowed. When quiet hours begin or end, Rimokon doesn't change the volume by itself.
-- **Quieter always works** where the device allows it: turning the volume down, and mute. Unmuting is refused when Rimokon can't be sure that the level is within the limit.
+- **Quieter works** where the device allows it: a step down, a number within the limit, and mute. Unmuting is refused when Rimokon can't be sure that the level is within the limit.
 - **It holds for every way to use Rimokon:** scenes, the remote windows, the phone, the media keys and AI agents. It can't hold for the TV's own remote, the TV's apps or other programs.
-- **One change at a time:** while limits are set, two commands never change the same device's volume at once. A command that could make it louder waits up to two seconds, then asks you to try again. Other TVs and speakers don't wait.
+- **Commands take turns:** while limits are set, changes to the same device's volume wait for each other, up to two seconds. After that you're asked to try again. Turning down a step and muting don't wait for long where the device has its own command for it. Other TVs and speakers don't wait.
 
 Some devices need more care:
 
 | Device | What's different |
 | --- | --- |
 | Samsung | Holding volume up or mute is refused whenever the TV has quiet hours, at any time of day: the TV repeats the key itself. |
-| HDMI-CEC | During quiet hours, the raw keys for mute and "restore volume" are refused. The audio system's report doesn't say how loud the TV is. |
-| Android TV | Its mute key only switches between on and off, so Rimokon asks the TV for its state first. |
+| HDMI-CEC | `rimokon mute` works. The raw key that switches mute on and off, and "restore volume", are refused during quiet hours, because the audio system's report doesn't say how loud the TV is. Without an audio system, unmuting is refused too. |
+| Android TV | During quiet hours, an app with a startup volume opens only if the TV is at that volume or louder. The mute key only switches between on and off, so Rimokon asks the TV for its state first. |
 | HEOS | Set `pid` for each speaker with quiet hours. Until Rimokon knows it, the limit may count for another HEOS player too. |
 | MusicCast | Each zone can have its own limit. |
-| Sonos | With quiet hours for any Sonos, commands that go to `soco-cli` are refused unless they only read, such as `list_queue`. Rimokon's own Sonos commands work. |
+| Sonos | With quiet hours for any Sonos, commands that go to `soco-cli` are refused unless they only read, such as `list_queue`. Rimokon's own Sonos commands work, within the limits. |
 
-If a table names a TV or speaker you don't have, `rimokon doctor` says so: that limit does nothing. The LG and Android remotes keep the last good rules while there's a mistake in `config.toml`, and say so once.
+If a table names a TV or speaker you don't have, `rimokon doctor` says so: that limit does nothing. The LG and Android remotes keep the last good rules while there's a mistake in `config.toml`.
 
 ### Discovery, debugging and proxies
 
