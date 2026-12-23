@@ -49,7 +49,7 @@ func requireNixNativeChecks(t *testing.T) {
 		// strict, the settings' full-disk test fails without them (#610)
 		"BEAM_TEST_UNSHARE=${util-linux}/bin/unshare", "BEAM_TEST_MOUNT=${util-linux}/bin/mount",
 		"CGO_ENABLED=0", "GOPROXY=off", "GOTOOLCHAIN=local",
-		"${go}/bin/go -C core test -count=1 -v ./internal/contract/...")
+		"${go}/bin/go -C core test -timeout 15m -count=1 -v ./internal/contract/...")
 	ciWorkflowExcludes(t, "Nix checks", phase, "unittest discover", "python3 ", "|| true")
 }
 
