@@ -252,6 +252,37 @@ func TestASocketThatWasCleanedAway(t *testing.T) {
 	}
 }
 
+// TestAnIdleOneWhoseSocketGoesEnds, whenever that is: also between its two looks at it (#783), which
+// it's hit in some of these rounds. It doesn't make another, as one that plays does.
+func TestAnIdleOneWhoseSocketGoesEnds(t *testing.T) {
+	again := 0
+	for range 500 {
+		t.Run("", func(t *testing.T) {
+			s, _, ended := within(t, &pretend{state: "idle", index: -1}, func(s *Service) { s.tick, s.lookEvery = time.Microsecond, 0 })
+			time.Sleep(2 * time.Millisecond) // it looks all the time now
+			if err := os.Remove(s.socket()); err != nil {
+				t.Fatal(err)
+			}
+			for end := time.Now().Add(20 * time.Second); time.Now().Before(end); time.Sleep(time.Millisecond) {
+				select {
+				case err := <-ended:
+					ended <- err // for its cleanup
+					return
+				default:
+				}
+				if _, err := os.Stat(s.socket()); err == nil {
+					again++
+					return
+				}
+			}
+			t.Error("it goes on without a socket")
+		})
+	}
+	if again > 0 {
+		t.Errorf("%d of 500 made another", again)
+	}
+}
+
 // TestOneThatHoldsTheLockOutOfReach: stop says so, and a new service says why it can't start.
 func TestOneThatHoldsTheLockOutOfReach(t *testing.T) {
 	t.Parallel()
