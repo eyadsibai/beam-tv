@@ -168,7 +168,7 @@ func TestTVCommands_StatusWithLinkedSpeaker(t *testing.T) {
 func TestTVCommands_AScenesLines(t *testing.T) {
 	h := newTV(t)
 	h.scene("evening", "# an evening in\nvol 20\nnotify hello\ntv screen off\n")
-	h.Home.Beam("evening").Want(0, "> rimokon vol 20\n> rimokon notify hello\n> rimokon tv screen off\n", "")
+	h.Home.Beam("evening").Want(0, "> beam vol 20\n> beam notify hello\n> beam tv screen off\n", "")
 	if s := h.state(); s.Volume != 20 || !reflect.DeepEqual(s.Toasts, []string{"hello"}) || s.Power != "Screen Off" {
 		t.Errorf("the TV: volume %d, toasts %q, power %q; want 20, [hello], Screen Off", s.Volume, s.Toasts, s.Power)
 	}

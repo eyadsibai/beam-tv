@@ -353,7 +353,7 @@ func TestYouTubeSearch_ASceneCalledYouTubeStillRunsAloneAndIsWarnedAbout(t *test
 	const warn = "beam: the scene 'youtube' has the name of a rimokon command: 'rimokon youtube' with nothing after it " +
 		"still runs it, but rimokon web and the MCP server hide it; rename it: mv "
 	r := h.yt().Home.Beam("youtube")
-	if r.Code != 0 || r.Out != "> rimokon vol 20\n" || !strings.HasPrefix(r.Err, warn) {
+	if r.Code != 0 || r.Out != "> beam vol 20\n" || !strings.HasPrefix(r.Err, warn) {
 		t.Errorf("beam youtube: exit %d, %q, %q", r.Code, r.Out, r.Err)
 	}
 	h.wantVolume(20, false)

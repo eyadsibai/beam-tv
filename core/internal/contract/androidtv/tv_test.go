@@ -101,7 +101,7 @@ func TestCommands_AScene(t *testing.T) {
 	h := newTV(t)
 	must(t, os.MkdirAll(h.Path("config/beam/scenes"), 0o700))
 	h.File("config/beam/scenes/movie", "tv vol 27\nkey up\napp netflix\n", 0o600)
-	h.Beam("movie").Want(0, "> rimokon tv vol 27\n27\n> rimokon key up\n> rimokon app netflix\n", "")
+	h.Beam("movie").Want(0, "> beam tv vol 27\n27\n> beam key up\n> beam app netflix\n", "")
 	s := h.state()
 	if ks := h.keys(); s.Volume == nil || *s.Volume != 27 || len(ks) == 0 || ks[len(ks)-1] != "DPAD_UP" {
 		t.Errorf("the TV is at %v, got the keys %q", s.Volume, ks)

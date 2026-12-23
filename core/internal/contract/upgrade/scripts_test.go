@@ -62,7 +62,6 @@ var lines = []string{
 	"cast play /nowhere/film.mp4",
 	"cast stop",
 	"cast nosuch",
-	"dlna",
 	"tv-screen status",
 	"beam --complete tvs",
 	"beam tv off --in 45m >/dev/null; beam tv off --cancel",
@@ -74,6 +73,7 @@ var lines = []string{
 	"beam --help >/dev/null",
 	"beam tv --help >/dev/null",
 	"beam mpris --help >/dev/null",
+	"dlna >/dev/null",
 	"beam settings nosuch 2>/dev/null",
 	"beam settings migrate 2>/dev/null",
 	"beam off; beam status --json | jq .tv; beam on",
@@ -83,6 +83,10 @@ var lines = []string{
 var ways = map[string]string{"a script": "", "cron": "from-cron "}
 
 type said struct{ line, text string }
+
+// advice is the new name inside an error: what to run says rimokon now, whichever name was run. A line
+// still starts with the name that was run, which programs look for.
+var advice = regexp.MustCompile(`(?m)(.)\brimokon\b`)
 
 // say runs each of the lines, and gives what it said with what's this home's own taken out.
 func (r *room) say(way string) (all []said) {
@@ -95,7 +99,7 @@ func (r *room) say(way string) (all []said) {
 			script = way + "'" + strings.ReplaceAll(line, "'", `'\''`) + "'"
 		}
 		res := h.Script(script).Wait()
-		text := fmt.Sprintf("exit %d\nstdout: %s\nstderr: %s", res.Code, res.Out, res.Err)
+		text := fmt.Sprintf("exit %d\nstdout: %s\nstderr: %s", res.Code, res.Out, advice.ReplaceAllString(res.Err, "${1}beam"))
 		for _, own := range [][2]string{{r.Dir, "~"}, {fmt.Sprintf("%-15s", r.tv.Host()), "THE-TV"}, {r.tv.Host(), "THE-TV"}} {
 			text = strings.ReplaceAll(text, own[0], own[1])
 		}
@@ -107,7 +111,8 @@ func (r *room) say(way string) (all []said) {
 	return all
 }
 
-// What a script gets from beam is what it got before: the same output, errors and exit codes.
+// What a script gets from beam is what it got before: the same output, errors (but for the name in their
+// advice) and exit codes.
 func TestScriptsSeeNoChange(t *testing.T) {
 	for name, way := range ways {
 		for _, moved := range []bool{false, true} {
@@ -225,6 +230,18 @@ func TestLostOf(t *testing.T) {
 	} {
 		if lost, ok := lostOf(said(c.was), said(c.now)); !ok || len(lost) != c.lost {
 			t.Errorf("%s, now %s: lost %q, %t", c.was, c.now, lost, ok)
+		}
+	}
+}
+
+func TestOnlyAdviceMayHaveTheNewName(t *testing.T) {
+	const was = "beam: no TV; run: beam setup\nlgtv: see: beam tv --help\n"
+	for now, same := range map[string]bool{
+		"beam: no TV; run: rimokon setup\nlgtv: see: rimokon tv --help\n":    true,
+		"rimokon: no TV; run: rimokon setup\nlgtv: see: rimokon tv --help\n": false,
+	} {
+		if got := advice.ReplaceAllString(now, "${1}beam") == was; got != same {
+			t.Errorf("%q: taken for the same: %t, want %t", now, got, same)
 		}
 	}
 }

@@ -92,7 +92,7 @@ func (b *beam) sceneOrUnknown(ctx context.Context, name string, tv *config.Dict)
 		return code
 	}
 	for _, l := range lines {
-		fmt.Fprintf(b.stdout, "> rimokon %s\n", l.shown)
+		fmt.Fprintf(b.stdout, "> %s %s\n", naming.Command(), l.shown) // stdout: a script that runs beam reads what it always did
 		if code := b.sceneLine(name, l.words, ownRun(l.words[0]), tv); code != 0 {
 			if b.endBy == 0 {
 				verb, _ := beamlog.Name(pastOptions(l.words), isScene)

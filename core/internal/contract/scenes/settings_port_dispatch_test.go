@@ -35,7 +35,7 @@ func TestAnotherSpeakerNames(t *testing.T) {
 			}
 			h.Stub("cast", `echo "$BEAM_SPEAKER $*" >>'`+h.Path("runs")+`'`)
 			scene(t, h, "movie", "cast pause\n-s den cast next\n--speaker=arc cast stop\n")
-			out := "> rimokon cast pause\n> rimokon -s den cast next\n> rimokon --speaker=arc cast stop\n"
+			out := "> beam cast pause\n> beam -s den cast next\n> beam --speaker=arc cast stop\n"
 			h.Beam("movie").Want(0, out, "")
 			wantRan(t, h, " pause", "den next", "arc stop")
 			h.Beam("-s", "arc", "movie").Want(0, out, "")
@@ -160,7 +160,7 @@ func TestSceneOnATV(t *testing.T) {
 	h.ConfigTOML("default = 'living'\n[tv.living]\nkind = 'lg'\nhost = '" + (sim.Host()) + "'\n")
 	h.Beam("vol").Want(0, "volume:  12 \n", "Accept the pairing prompt on the TV...\n")
 	scene(t, h, "evening", "vol 9\nmute\ntv off\n")
-	h.Beam("evening").WantMatch(0, `> rimokon vol 9\n(.*\n)*?> rimokon mute\n(.*\n)*?> rimokon tv off\n`, `\A\z`)
+	h.Beam("evening").WantMatch(0, `> beam vol 9\n(.*\n)*?> beam mute\n(.*\n)*?> beam tv off\n`, `\A\z`)
 	var state lg.State
 	sim.State(&state)
 	if state.Volume != 9 || !state.Muted {

@@ -40,7 +40,7 @@ func TestSceneSpeakerOverridesSavedDefault(t *testing.T) {
 		{h.With("BEAM_SONOS=bedroom"), []string{"movie"}},
 	} {
 		must(t, sim.Set(map[string]any{"volume": 25, "clear": true}))
-		tc.home.Beam(tc.args...).Want(0, "> rimokon vol 20\n", "")
+		tc.home.Beam(tc.args...).Want(0, "> beam vol 20\n", "")
 		if got := sim.State(); got.Volume != 20 || len(got.Actions) != 1 || got.Actions[0].Action != "SetVolume" {
 			t.Errorf("beam %v: selected speaker volume %d, actions %+v", tc.args, got.Volume, got.Actions)
 		}
@@ -82,7 +82,7 @@ func TestSceneLaunchAndLinkedSpeakerSelection(t *testing.T) {
 	}
 
 	scene(t, h, "movie", "app netflix\nvol 20\n")
-	h.Beam("movie").Want(0, "> rimokon app netflix\nlaunched Netflix\n> rimokon vol 20\n", "")
+	h.Beam("movie").Want(0, "> beam app netflix\nlaunched Netflix\n> beam vol 20\n", "")
 	var s lg.State
 	tv.State(&s)
 	if s.App != "netflix" || s.Volume != 12 || spk.State().Volume != 20 {
@@ -130,7 +130,7 @@ func TestSceneDevModeRenewSelectsOnlyLGs(t *testing.T) {
 	for _, kind := range []string{"samsung 127.0.0.11", "cec auto", "dlna 127.0.0.11"} {
 		configure("den", kind)
 		scene(t, h, "renew", "devmode renew\n")
-		h.Beam("renew").Want(0, "> rimokon devmode renew\n"+renewal+renewal, "")
+		h.Beam("renew").Want(0, "> beam devmode renew\n"+renewal+renewal, "")
 		if got := drain(); !slices.Equal(got, want) {
 			t.Errorf("default %s: requests %q, want %q", kind, got, want)
 		}
@@ -147,7 +147,7 @@ func TestSceneDevModeRenewSelectsOnlyLGs(t *testing.T) {
 	} {
 		configure(tc.current, "cec auto")
 		scene(t, h, "renew", tc.line+"\n")
-		h.Beam(tc.args...).Want(1, "> rimokon "+tc.line+"\n", refused)
+		h.Beam(tc.args...).Want(1, "> beam "+tc.line+"\n", refused)
 		if got := drain(); len(got) != 0 {
 			t.Errorf("non-LG scene %q %v: unexpectedly renewed %q", tc.line, tc.args, got)
 		}
@@ -166,7 +166,7 @@ func TestSceneSleepTimerForms(t *testing.T) {
 	for i, set := range []string{"off --in 5", "off --in=5", "tv off --in 5"} {
 		cancel := []string{"off --cancel", "tv off --cancel", "tv off --cancel"}[i]
 		scene(t, h, "later", set+"\n")
-		h.Beam("later").WantMatch(0, regexp.QuoteMeta("> rimokon "+set+"\n")+
+		h.Beam("later").WantMatch(0, regexp.QuoteMeta("> beam "+set+"\n")+
 			`living turns off in 5 min, at \d\d:\d\d \(cancel: rimokon -t living tv off --cancel\)
 `, "")
 		data, err := os.ReadFile(record)
@@ -180,7 +180,7 @@ func TestSceneSleepTimerForms(t *testing.T) {
 			t.Errorf("%s saved timer %+v, want living 300 seconds", set, got)
 		}
 		scene(t, h, "awake", cancel+"\n")
-		h.Beam("awake").Want(0, "> rimokon "+cancel+"\ncancelled living's sleep timer\n", "")
+		h.Beam("awake").Want(0, "> beam "+cancel+"\ncancelled living's sleep timer\n", "")
 		if _, err := os.Stat(record); !os.IsNotExist(err) {
 			t.Errorf("%s left the timer: %v", cancel, err)
 		}

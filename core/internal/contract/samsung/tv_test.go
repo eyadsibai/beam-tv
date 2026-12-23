@@ -103,7 +103,7 @@ func TestTVCommands_AScene(t *testing.T) {
 	h := newTV(t)
 	must(t, os.Mkdir(h.Path("config/beam/scenes"), 0o700))
 	h.File("config/beam/scenes/movie", "tv vol 21\nkey up\napp netflix\n", 0o600)
-	h.Home.Beam("movie").Want(0, "> rimokon tv vol 21\n> rimokon key up\n> rimokon app netflix\nlaunched Netflix\n", "")
+	h.Home.Beam("movie").Want(0, "> beam tv vol 21\n> beam key up\n> beam app netflix\nlaunched Netflix\n", "")
 	if v := h.state().Volume; v != 21 {
 		t.Errorf("the volume is %d, want 21", v)
 	}
