@@ -346,15 +346,21 @@ printf "%s\n" "${COMPREPLY[@]}"
 		return h.capture("bash", line, append(env, "BASH_COMPLETIONS="+contract.Repo(bashDir))...)
 	}
 	checkShell(t, h, c)
+	exact(t, "rimokon -t", c("rimokon -t "), tvs)
+	exact(t, "rimokon help", c("rimokon help "), c("beam help "))
 	subset(t, "beam mov", c("beam mov"), set{`movie\ night`: true})
 	exact(t, "beam --tv=", c("beam --tv="), tvs)
 	matches(t, c, "beam --tv=of", "office")
 }
 
 func TestBashEachCommandHasAFile(t *testing.T) {
+	h := newShellHome(t)
+	if r := h.Run("bash", "-c", `source "$1" && complete -p rimokon && complete -p beam`, "_", contract.Repo(bashDir, "rimokon")); r.Code != 0 {
+		t.Fatalf("both command names must register: %d, %q", r.Code, r.Err)
+	}
 	beam, err := filepath.EvalSymlinks(contract.Repo(bashDir, "beam"))
 	must(t, err)
-	for _, tool := range tools {
+	for _, tool := range append(slices.Clone(tools), "rimokon") {
 		path, err := filepath.EvalSymlinks(contract.Repo(bashDir, tool))
 		must(t, err)
 		if path != beam {
@@ -366,19 +372,25 @@ func TestBashEachCommandHasAFile(t *testing.T) {
 func TestFish(t *testing.T) {
 	h := newShellHome(t)
 	h.installShell("fish")
-	for _, tool := range tools {
+	for _, tool := range append(slices.Clone(tools), "rimokon") {
 		st, err := os.Stat(contract.Repo(fishDir, tool+".fish"))
 		must(t, err)
 		if !st.Mode().IsRegular() {
 			t.Errorf("fish completion for %s isn't a file", tool)
 		}
 	}
+	// Fish autoloads only the selected command's file. That file must work
+	// independently of beam's normal registration having been loaded before.
+	h.Stub("capture-fish", `exec fish --no-config -c 'source "$argv[1]"; complete -C "$argv[2]"' "$FISH_COMPLETION" "$1"`)
+	exact(t, "independent rimokon.fish", h.capture("fish", "rimokon -t ", "FISH_COMPLETION="+contract.Repo(fishDir, "rimokon.fish")), tvs)
 	h.Stub("capture-fish", `cd "${COMPLETE_CWD:-$HOME/cwd}" || exit 1
 exec fish --no-config -c 'for f in "$argv[1]"/*.fish; source $f; end; complete -C "$argv[2]"' "$FISH_COMPLETIONS" "$1"`)
 	c := func(line string, env ...string) set {
 		return h.capture("fish", line, append(env, "FISH_COMPLETIONS="+contract.Repo(fishDir))...)
 	}
 	checkShell(t, h, c)
+	exact(t, "rimokon -t", c("rimokon -t "), tvs)
+	exact(t, "rimokon help", c("rimokon help "), c("beam help "))
 	subset(t, "beam mov", c("beam mov"), set{"movie night": true})
 	noneOf(t, "tv-screen --audio", c("tv-screen --audio "), words("on extend"))
 	line := "beam shot " + h.Path("videos/mo")
@@ -390,12 +402,15 @@ func TestZsh(t *testing.T) {
 	h := newShellHome(t)
 	h.installShell("zsh")
 	h.Run("zsh", "-n", contract.Repo(zshDir, "_beam")).Want(0, "", "")
+	h.Run("zsh", "-n", contract.Repo(zshDir, "_rimokon")).Want(0, "", "")
 	h.Stub("capture-zsh", `cd "${COMPLETE_CWD:-$HOME/cwd}" || exit 1
 exec zsh -f "$ZSH_CAPTURE" "$ZSH_COMPLETIONS" "$1"`)
 	c := func(line string, env ...string) set {
 		return h.capture("zsh", line, append(env, "ZSH_CAPTURE="+contract.Repo("tests/zsh_complete.zsh"), "ZSH_COMPLETIONS="+contract.Repo(zshDir))...)
 	}
 	checkShell(t, h, c)
+	exact(t, "rimokon -t", c("rimokon -t "), tvs)
+	exact(t, "rimokon help", c("rimokon help "), c("beam help "))
 	subset(t, "beam mov", c("beam mov"), set{`movie\ night`: true})
 }
 

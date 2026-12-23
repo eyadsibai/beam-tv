@@ -209,6 +209,8 @@ func TestHostedCheckoutInstaller(t *testing.T) {
 	t.Run("install_and_uninstall_prune_our_folders", func(t *testing.T) {
 		f := hostedInstallerFixtureFor(t, artifact)
 		share := f.homePath(".local/share/beam")
+		writeFile(t, f.homePath(".config/beam/config.toml"), "[tv.den]\nkind = 'lg'\nhost = '192.0.2.1'\n", 0600)
+		writeFile(t, f.homePath(".config/beam/keys/sentinel"), "paired\n", 0600)
 		symlink(t, f.srcPath(".local/share/beam/tvcommon.py"), filepath.Join(share, "tvcommon.py"))
 		f.ok()
 		wantCheckoutCapability(t, f.source)
@@ -222,8 +224,24 @@ func TestHostedCheckoutInstaller(t *testing.T) {
 				t.Errorf("alias %s resolves to %q (%v)", name, resolved, err)
 			}
 		}
+		wantLink(t, f.homePath(rimokonRel), f.srcPath(beamRel))
+		for _, path := range []string{
+			".local/share/bash-completion/completions/rimokon",
+			".local/share/zsh/site-functions/_rimokon",
+			".config/fish/completions/rimokon.fish",
+		} {
+			wantLink(t, f.homePath(path), f.srcPath(path))
+			if _, err := os.Stat(f.homePath(path)); err != nil {
+				t.Errorf("installed completion %s: %v", path, err)
+			}
+		}
+		wantAbsent(t, f.homePath(".config/rimokon"))
+		wantFile(t, f.homePath(".config/beam/keys/sentinel"), "paired\n")
 		f.removeStub("go")
 		f.ok("--uninstall")
+		wantAbsent(t, f.homePath(rimokonRel))
+		wantAbsent(t, f.homePath(".config/rimokon"))
+		wantFile(t, f.homePath(".config/beam/keys/sentinel"), "paired\n")
 		wantCheckoutCapability(t, f.source)
 		wantAbsent(t, f.homePath(plugin))
 		wantAbsent(t, f.homePath(beamRel))
@@ -305,7 +323,9 @@ func TestHostedCheckoutInstaller(t *testing.T) {
 		restarted := f.homePath("restarted")
 		f.stub("omarchy-restart-shell", ": > "+shellWord(restarted)+"\n")
 		menu := f.homePath(".config/omarchy/extensions/omarchy-menu.jsonc")
+		writeFile(t, f.homePath(".config/beam/config.toml"), "[tv.den]\nkind = 'lg'\nhost = '192.0.2.1'\n", 0600)
 		f.ok()
+		wantAbsent(t, f.homePath(".config/rimokon"))
 		if data, err := os.ReadFile(menu); err != nil || !strings.Contains(string(data), "beam-tv") {
 			t.Errorf("menu was not installed: %q (%v)", data, err)
 		}

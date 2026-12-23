@@ -32,6 +32,7 @@ done. Try: rimokon status
 - It writes it all to `~/.config/rimokon/config.toml` ([Configuration](configuration.md#configuration)).
 - It works with a host firewall on, and it is safe to run again, to add another TV, say.
 - Nothing found? See [Troubleshooting](troubleshooting.md#troubleshooting); you can also give the TV's address: `rimokon setup 192.0.2.20`. `rimokon discover` just lists what's on the network.
+- Android TVs and Google Cast displays are found even when your firewall drops the answers to a search. A Cast speaker isn't listed as a TV. Only one search runs at a time: a second one says so and ends with exit code 1. [How the search works](configuration.md#discovery-debugging-and-proxies).
 - On Linux with `libcec` installed, it also offers the TV this computer is plugged into, over HDMI-CEC, with no network ([what that needs](install.md#a-tv-over-hdmi-cec)).
 
 Then try:

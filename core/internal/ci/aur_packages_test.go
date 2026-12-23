@@ -1,6 +1,7 @@
 package ci
 
 import (
+	"encoding/json"
 	"fmt"
 	"io/fs"
 	"os"
@@ -13,7 +14,7 @@ import (
 	"testing"
 )
 
-var aurPackages = []string{"beam-tv-bin", "beam-tv"}
+var aurPackages = []string{"rimokon-bin", "rimokon"}
 var quotedFieldItem = regexp.MustCompile(`'[^']*'|"[^"]*"`)
 
 // packageField reads the quoted items as the PKGBUILD writes them (one per
@@ -71,8 +72,8 @@ func packagingSortedSet(values []string) []string {
 func TestAURPackagesNeedSamePrograms(t *testing.T) {
 	// The same Beam, so both packages have the same dependency arrays.
 	for _, name := range []string{"depends", "optdepends"} {
-		want := packageField(aurPKGBUILD(t, "beam-tv"), name)
-		got := packageField(aurPKGBUILD(t, "beam-tv-bin"), name)
+		want := packageField(aurPKGBUILD(t, "rimokon"), name)
+		got := packageField(aurPKGBUILD(t, "rimokon-bin"), name)
 		if len(want) == 0 || !slices.Equal(got, want) {
 			t.Errorf("%s: beam-tv-bin %q, beam-tv %q", name, got, want)
 		}
@@ -91,25 +92,20 @@ func TestAURDefaultInstallKeepsFFmpegAndOptionalExtractor(t *testing.T) {
 				pkg, _, _ := strings.Cut(item, ":")
 				optional = append(optional, pkg)
 			}
-			packagingRequireAll(t, optional, "yt-dlp", "iproute2", "quickshell")
+			packagingRequireAll(t, optional, "yt-dlp", "iproute2", "quickshell", "ttf-jetbrains-mono-nerd")
 		})
 	}
-	check := packageField(aurPKGBUILD(t, "beam-tv"), "checkdepends")
-	if check == nil {
-		t.Fatal("source builds must declare their test dependencies")
+	if packageField(aurPKGBUILD(t, "rimokon"), "checkdepends") != nil {
+		t.Error("fast source check should not require full-CI dependencies")
 	}
-	want := []string{"jq", "iproute2", "openssl", "dbus", "git", "nodejs", "fish", "zsh", "procps-ng"}
-	if got := packagingSortedSet(unquoteFields(check)); !slices.Equal(got, packagingSortedSet(want)) {
-		t.Errorf("source checkdepends = %q, want %q", got, want)
-	}
-	if packageField(aurPKGBUILD(t, "beam-tv-bin"), "checkdepends") != nil {
+	if packageField(aurPKGBUILD(t, "rimokon-bin"), "checkdepends") != nil {
 		t.Error("prebuilt package unexpectedly declares test dependencies")
 	}
 }
 
 func TestOtherPackagesDoNotWrapOptionalOrTestTools(t *testing.T) {
 	root := packagingRoot(t)
-	brew := packagingRead(t, filepath.Join(root, "packaging", "homebrew", "beam-tv.rb"))
+	brew := packagingRead(t, filepath.Join(root, "packaging", "homebrew", "Formula", "rimokon.rb"))
 	var deps []string
 	for _, m := range regexp.MustCompile(`(?m)^  depends_on "([^"]+)"(.*)$`).FindAllStringSubmatch(brew, -1) {
 		if m[2] == "" {
@@ -141,7 +137,7 @@ func TestOtherPackagesDoNotWrapOptionalOrTestTools(t *testing.T) {
 func TestAURPackagesReplaceEachOtherAndOldGitPackage(t *testing.T) {
 	for _, pkg := range aurPackages {
 		var want []string
-		for _, other := range append(slices.Clone(aurPackages), "beam-tv-git") {
+		for _, other := range append(slices.Clone(aurPackages), "beam-tv-git", "beam-tv<0.13.0", "beam-tv-bin<0.13.0") {
 			if other != pkg {
 				want = append(want, other)
 			}
@@ -158,8 +154,8 @@ func TestAURReleaseWorkflowLinesToFillIn(t *testing.T) {
 		pkg      string
 		prefixes []string
 	}{
-		{"beam-tv", []string{"pkgver=", "sha256sums="}},
-		{"beam-tv-bin", []string{"pkgver=", "sha256sums=", "sha256sums_x86_64=", "sha256sums_aarch64="}},
+		{"rimokon", []string{"pkgver=", "sha256sums="}},
+		{"rimokon-bin", []string{"pkgver=", "sha256sums=", "sha256sums_x86_64=", "sha256sums_aarch64="}},
 	} {
 		text := aurPKGBUILD(t, tc.pkg)
 		for _, prefix := range tc.prefixes {
@@ -170,16 +166,17 @@ func TestAURReleaseWorkflowLinesToFillIn(t *testing.T) {
 		}
 	}
 	workflow := packagingRead(t, filepath.Join(packagingRoot(t), ".github", "workflows", "release.yml"))
-	for _, asset := range []string{"beam-linux-amd64", "beam-linux-arm64"} {
+	for _, asset := range []string{"rimokon-linux-amd64", "rimokon-linux-arm64"} {
 		packagingRequireContains(t, workflow, asset)
-		packagingRequireContains(t, aurPKGBUILD(t, "beam-tv-bin"), asset)
+		packagingRequireContains(t, aurPKGBUILD(t, "rimokon-bin"), asset)
 	}
 }
 
 func TestReleaseLayoutComesFromCheckedOutTag(t *testing.T) {
 	workflow := packagingRead(t, filepath.Join(packagingRoot(t), ".github", "workflows", "release.yml"))
 	// Execute just the two local layout selection blocks, never a release step.
-	selections := regexp.MustCompile(`(?ms)^          if \[ -d core/cmd/beam \]; then\n.*?^          fi$`).FindAllString(workflow, -1)
+	selections := regexp.MustCompile(`(?ms)^          if \[ -f packaging/aur/rimokon/PKGBUILD \]; then\n.*?^          fi$`).FindAllString(workflow, -1)
+	selections = slices.DeleteFunc(selections, func(block string) bool { return !strings.Contains(block, "program=rimokon") })
 	if len(selections) != 2 {
 		t.Fatalf("found %d layout selections, want 2", len(selections))
 	}
@@ -188,14 +185,18 @@ func TestReleaseLayoutComesFromCheckedOutTag(t *testing.T) {
 		// The regex matches the YAML block's ten-space indentation.
 		script := strings.TrimPrefix(strings.ReplaceAll(selection, "\n          ", "\n"), "          ") + `
 printf "%s\n" "$program"`
-		for _, program := range []string{"beam", "beam-core", ""} {
+		for _, program := range []string{"rimokon", "beam", "beam-core", ""} {
 			name := program
 			if name == "" {
 				name = "missing"
 			}
 			t.Run(fmt.Sprintf("selection%d/%s", i+1, name), func(t *testing.T) {
 				dir := t.TempDir()
-				if program != "" {
+				if program == "rimokon" {
+					packagingMkdir(t, filepath.Join(dir, "packaging", "aur", "rimokon"))
+					testFile(t, filepath.Join(dir, "packaging", "aur", "rimokon", "PKGBUILD"), "fixture", 0600)
+					packagingMkdir(t, filepath.Join(dir, "core", "cmd", "beam"))
+				} else if program != "" {
 					packagingMkdir(t, filepath.Join(dir, "core", "cmd", program))
 				}
 				result := runPackaging(t, dir, tools, nil, false, "-e", "-c", script)
@@ -209,22 +210,59 @@ printf "%s\n" "$program"`
 			})
 		}
 	}
-	packagingRequireContains(t, workflow, "beam-core-linux-amd64", "beam-core-linux-arm64", "beam-linux-amd64", "beam-linux-arm64", `if [ "$RELEASE_PROGRAM" = beam ]; then`, "usr/lib/beam-tv/bin/beam-core")
+	packagingRequireContains(t, workflow, "beam-core-linux-amd64", "beam-core-linux-arm64", "beam-linux-amd64", "beam-linux-arm64", `elif [ "$RELEASE_PROGRAM" = beam ]; then`, "usr/lib/beam-tv/bin/beam-core")
 }
 
 func TestAURUpgradeMessageExplainsPersistedMenuRows(t *testing.T) {
-	tools := packagingTools(t, "bash", "cat")
-	result := runPackaging(t, t.TempDir(), tools, nil, false, "-c", `source "$1"; post_upgrade`, "_", aurFile(t, "beam-tv.install"))
+	tools := packagingTools(t, "bash", "cat", "grep")
+	result := runPackaging(t, t.TempDir(), tools, nil, false, "-c", `source "$1"; post_upgrade`, "_", aurFile(t, "rimokon.install"))
 	if result.code != 0 {
 		t.Fatal(result.err)
 	}
-	packagingRequireContains(t, result.out, "Keep jq installed until", "beam menu install as your normal user", "rolling back", "reinstall jq")
+	packagingRequireContains(t, result.out, "Keep jq installed until", "rimokon menu install as your normal user", "rolling back", "reinstall jq", "rimokon remote --window, rimokon cast --window", "ttf-jetbrains-mono-nerd", "/usr/share/rimokon/skills/rimokon/SKILL.md")
+	if strings.Contains(result.out, "cp -r /usr/share/rimokon/skills/rimokon") {
+		t.Error("copying the skill directory would copy a dangling relative symlink")
+	}
+	if strings.Contains(result.out, "omarchy-rimokon-plugin") {
+		t.Error("package hook names a mirror that may not have been published")
+	}
+}
+
+func TestAURWidgetMessageOnlyNamesShippedPlugin(t *testing.T) {
+	for _, tc := range []struct{ manifest, want, absent string }{
+		{`{"id":"eyad.beam"}`, "omarchy plugin enable eyad.beam", "eyad.rimokon"},
+		{`{"id":"eyad.rimokon"}`, "omarchy plugin enable eyad.rimokon", "omarchy plugin enable eyad.beam"},
+		{"", "rimokon setup", "omarchy plugin enable"},
+	} {
+		t.Run(tc.manifest, func(t *testing.T) {
+			dir, tools := t.TempDir(), packagingTools(t, "bash", "grep", "cat")
+			manifest := filepath.Join(dir, "manifest.json")
+			if tc.manifest != "" {
+				testFile(t, manifest, tc.manifest, 0600)
+			}
+			r := runPackaging(t, dir, tools, nil, false, "-e", "-c", `source "$1"; package_widget_message "$2"`, "_", aurFile(t, "rimokon.install"), manifest)
+			if r.code != 0 || !strings.Contains(r.out, tc.want) || strings.Contains(r.out, tc.absent) {
+				t.Fatalf("widget message = %+v, want %q, absent %q", r, tc.want, tc.absent)
+			}
+			// Only a renamed widget has an old one to replace, and it's said first: enabling the
+			// new one and removing the old one loses the old one's place and settings.
+			before, _, _ := strings.Cut(r.out, "omarchy plugin enable")
+			if strings.Contains(before, "rimokon --widget-migrate") != strings.Contains(tc.manifest, "eyad.rimokon") {
+				t.Errorf("when to run rimokon --widget-migrate: %q", r.out)
+			}
+			for _, loses := range []string{"remove", "disable"} {
+				if strings.Contains(r.out, loses) {
+					t.Errorf("the message says to %s a widget: %q", loses, r.out)
+				}
+			}
+		})
+	}
 }
 
 func TestAURPackagesShareInstallMessage(t *testing.T) {
-	want := packagingRead(t, aurFile(t, "beam-tv.install"))
+	want := packagingRead(t, aurFile(t, "rimokon.install"))
 	for _, name := range aurPackages {
-		if got := packagingRead(t, aurFile(t, name, "beam-tv.install")); got != want {
+		if got := packagingRead(t, aurFile(t, name, "rimokon.install")); got != want {
 			t.Errorf("%s: install message differs from common hook", name)
 		}
 	}
@@ -242,13 +280,52 @@ func TestAURInstallFilesLaysOutBeam(t *testing.T) {
 	testFile(t, beam, "#!/bin/sh\n", 0o600)
 	// This is the package() layout helper, not install.sh. The only destination
 	// is a temporary package tree, and the input program is a dummy file.
-	tools := packagingTools(t, "bash", "install", "ln", "find", "sed")
-	result := runPackaging(t, packagingRoot(t), tools, nil, false, aurFile(t, "install-files.sh"), pkgdir, beam, "beam-tv-bin")
+	tools := packagingTools(t, "bash", "install", "ln", "find", "sed", "mkdir", "cat", "grep")
+	home := t.TempDir()
+	xdg := filepath.Join(home, "managed-config")
+	for _, dir := range []string{filepath.Join(home, ".config"), xdg} {
+		packagingMkdir(t, filepath.Join(dir, "beam", "keys"))
+		testFile(t, filepath.Join(dir, "beam", "keys", "sentinel"), "paired", 0600)
+	}
+	env := []string{"HOME=" + home, "XDG_CONFIG_HOME=" + xdg}
+	result := runPackaging(t, packagingRoot(t), tools, env, false, aurFile(t, "install-files.sh"), pkgdir, beam, "rimokon-bin")
 	if result.code != 0 {
 		t.Fatalf("install-files.sh: %+v", result)
 	}
+	hook := runPackaging(t, packagingRoot(t), tools, env, false, "-c", `source "$1"; post_install; post_upgrade`, "_", aurFile(t, "rimokon.install"))
+	if hook.code != 0 {
+		t.Fatalf("package hook: %+v", hook)
+	}
+	manifestPath := filepath.Join(pkgdir, "usr/share/beam-tv/omarchy-plugin/manifest.json")
+	var installedPlugin struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal([]byte(packagingRead(t, manifestPath)), &installedPlugin); err != nil {
+		t.Fatal(err)
+	}
+	widget := runPackaging(t, packagingRoot(t), tools, env, false, "-e", "-c", `source "$1"; package_widget_message "$2"`, "_", aurFile(t, "rimokon.install"), manifestPath)
+	if widget.code != 0 || !strings.Contains(widget.out, "omarchy plugin enable "+installedPlugin.ID) ||
+		strings.Contains(widget.out, "rimokon --widget-migrate") != (installedPlugin.ID == "eyad.rimokon") {
+		t.Errorf("installed widget %q got incorrect instructions: %+v", installedPlugin.ID, widget)
+	}
+	for _, dir := range []string{filepath.Join(home, ".config"), xdg} {
+		if _, err := os.Lstat(filepath.Join(dir, "rimokon")); !os.IsNotExist(err) {
+			t.Fatalf("package or hook created new settings directory: %v", err)
+		}
+		if got := packagingRead(t, filepath.Join(dir, "beam", "keys", "sentinel")); got != "paired" {
+			t.Fatalf("legacy pairing changed: %q", got)
+		}
+	}
+	if err := filepath.WalkDir(pkgdir, func(path string, entry fs.DirEntry, err error) error {
+		if err == nil && (strings.HasSuffix(path, "/.config/rimokon") || strings.HasSuffix(path, "/etc/xdg/rimokon")) {
+			t.Errorf("package contains a new settings directory: %s", path)
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
 	lib := filepath.Join(pkgdir, "usr", "lib", "beam-tv", "bin")
-	installed := filepath.Join(lib, "beam")
+	installed := filepath.Join(lib, "rimokon")
 	info, err := os.Lstat(installed)
 	if err != nil {
 		t.Fatal(err)
@@ -270,7 +347,7 @@ func TestAURInstallFilesLaysOutBeam(t *testing.T) {
 	if _, err := os.Lstat(filepath.Join(examples, "config")); !os.IsNotExist(err) {
 		t.Errorf("legacy settings example exists: %v", err)
 	}
-	license, err := os.Stat(filepath.Join(pkgdir, "usr", "share", "licenses", "beam-tv-bin", "LICENSE"))
+	license, err := os.Stat(filepath.Join(pkgdir, "usr", "share", "licenses", "rimokon-bin", "LICENSE"))
 	if err != nil || !license.Mode().IsRegular() {
 		t.Fatalf("license missing: %v", err)
 	}
@@ -279,13 +356,13 @@ func TestAURInstallFilesLaysOutBeam(t *testing.T) {
 			t.Errorf("retired packaged alias %s exists: %v", path, err)
 		}
 	}
-	for _, tool := range []string{"beam", "cast", "dlna", "tv-screen"} {
+	for _, tool := range []string{"rimokon", "beam", "cast", "dlna", "tv-screen"} {
 		path := filepath.Join(pkgdir, "usr", "bin", tool)
 		if got, err := os.Readlink(path); err != nil || got != "/usr/lib/beam-tv/bin/"+tool {
 			t.Errorf("%s link = %q, %v", tool, got, err)
 		}
-		if tool != "beam" {
-			if got, err := os.Readlink(filepath.Join(lib, tool)); err != nil || got != "beam" {
+		if tool != "rimokon" {
+			if got, err := os.Readlink(filepath.Join(lib, tool)); err != nil || got != "rimokon" {
 				t.Errorf("lib %s link = %q, %v", tool, got, err)
 			}
 		}
@@ -324,14 +401,37 @@ func TestAURInstallFilesLaysOutBeam(t *testing.T) {
 			t.Errorf("%s: installed contents differ from the app source", name)
 		}
 	}
+	desktop := filepath.Join(packagingRoot(t), ".local/share/applications/rimokon.desktop")
+	if _, err := os.Stat(desktop); err == nil {
+		path := filepath.Join(pkgdir, "usr/share/applications/rimokon.desktop")
+		if packagingRead(t, path) != packagingRead(t, desktop) {
+			t.Error("installed desktop entry differs from the source")
+		}
+	} else if !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
 	resolved, err := filepath.EvalSymlinks(filepath.Join(lib, "../../../share/beam-tv/apps/linux"))
 	resolvedApp, appErr := filepath.EvalSymlinks(app)
 	if err != nil || appErr != nil || resolved != resolvedApp {
 		t.Errorf("application directory relative to the installed binary: %q, %v; expected %q, %v", resolved, err, resolvedApp, appErr)
 	}
 
-	unit := packagingRead(t, filepath.Join(pkgdir, "usr", "lib", "systemd", "user", "beam-mpris.service"))
-	packagingRequireContains(t, unit, "\nExecStart=/usr/bin/beam mpris\n")
+	skills := filepath.Join(pkgdir, "usr/share/beam-tv/skills")
+	if legacy, err := os.Lstat(filepath.Join(skills, "beam")); err != nil || !legacy.IsDir() {
+		t.Fatalf("old packaged skill must remain a real directory: %v", err)
+	}
+	if link, err := os.Readlink(filepath.Join(skills, "rimokon")); err != nil || link != "beam" {
+		t.Fatalf("new skill should be a link to the preserved directory: %q, %v", link, err)
+	}
+	sourceSkill := filepath.Join(packagingRoot(t), "skills/rimokon/SKILL.md")
+	if _, err := os.Stat(sourceSkill); os.IsNotExist(err) {
+		sourceSkill = filepath.Join(packagingRoot(t), "skills/beam/SKILL.md")
+	}
+	if packagingRead(t, filepath.Join(skills, "rimokon/SKILL.md")) != packagingRead(t, sourceSkill) {
+		t.Error("installed skill is not the current source skill")
+	}
+	unit := packagingRead(t, filepath.Join(pkgdir, "usr", "lib", "systemd", "user", "rimokon-mpris.service"))
+	packagingRequireContains(t, unit, "\nExecStart=/usr/bin/rimokon mpris\n")
 }
 
 func TestNativeContributorAndAURDocumentation(t *testing.T) {
@@ -340,13 +440,13 @@ func TestNativeContributorAndAURDocumentation(t *testing.T) {
 		t.Error("contributor checks should name Go checks")
 	}
 	aur := packagingRead(t, aurFile(t, "README.md"))
-	if !strings.Contains(aur, "beam-linux-") || strings.Contains(aur, "the `beam-core` the release attached") {
+	if !strings.Contains(aur, "rimokon-linux-") || strings.Contains(aur, "the `beam-core` the release attached") {
 		t.Error("AUR documentation still names the legacy artifact")
 	}
 }
 
 func TestReleaseBuildsEmbedBeamVersion(t *testing.T) {
-	for _, path := range []string{".github/workflows/release.yml", "flake.nix", "packaging/aur/beam-tv/PKGBUILD", "packaging/homebrew/beam-tv.rb"} {
+	for _, path := range []string{".github/workflows/release.yml", "flake.nix", "packaging/aur/rimokon/PKGBUILD", "packaging/homebrew/Formula/rimokon.rb"} {
 		if source := packagingRead(t, filepath.Join(packagingRoot(t), path)); !strings.Contains(source, "internal/version.release=") {
 			t.Errorf("%s does not set the Beam version at build time", path)
 		}
@@ -376,7 +476,7 @@ func TestOtherPackagesRetireBeamCoreLink(t *testing.T) {
 		retired []string
 	}{
 		{"flake.nix", []string{"ln -s beam $out/bin/beam-core", "for t in beam-core $tools"}},
-		{"packaging/homebrew/beam-tv.rb", []string{`tools + ["beam-core"]`}},
+		{"packaging/homebrew/Formula/rimokon.rb", []string{`tools + ["beam-core"]`}},
 	} {
 		text := packagingRead(t, filepath.Join(root, tc.path))
 		for _, old := range tc.retired {

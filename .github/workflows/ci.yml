@@ -101,7 +101,7 @@ jobs:
           curl -fsSL --retry 3 -o "$archive" https://github.com/koalaman/shellcheck/releases/download/v0.11.0/shellcheck-v0.11.0.linux.x86_64.tar.xz
           printf '%s  %s\n' 8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198 "$archive" | sha256sum -c -
           tar -xJf "$archive" -C "$RUNNER_TEMP" shellcheck-v0.11.0/shellcheck
-          "$RUNNER_TEMP/shellcheck-v0.11.0/shellcheck" scripts/tv-emulator tests/e2e/run scripts/distro-check install.sh packaging/aur/install-files.sh packaging/aur/check-files.sh .local/share/bash-completion/completions/beam tests/own-network.sh .github/ci-plan.sh .github/apt-install.sh .github/apt-media-cache-key.sh .github/linux-check.sh
+          "$RUNNER_TEMP/shellcheck-v0.11.0/shellcheck" scripts/tv-emulator tests/e2e/run scripts/distro-check install.sh packaging/aur/install-files.sh packaging/aur/check-files.sh packaging/aur/check-upgrade.sh packaging/aur/check-arm64.sh .local/share/bash-completion/completions/beam tests/own-network.sh .github/ci-plan.sh .github/apt-install.sh .github/apt-media-cache-key.sh .github/linux-check.sh
 
       # Quickshell's modules aren't available here, so qmllint can't resolve types;
       # qmlformat still parses every file and fails on syntax errors. (The linux-app job
@@ -594,10 +594,15 @@ jobs:
           TAG: v0.0.0-ci
         run: |
           # A manual rerun of an older tag uses that tag's layout and asset name.
-          if [ -d core/cmd/beam ]; then
+          if [ -f packaging/aur/rimokon/PKGBUILD ]; then
+            program=rimokon
+            source_program=beam
+          elif [ -d core/cmd/beam ]; then
             program=beam
+            source_program=beam
           elif [ -d core/cmd/beam-core ]; then
             program=beam-core
+            source_program=beam-core
           else
             echo "no Beam command in the checked-out tag" >&2
             exit 1
@@ -605,22 +610,32 @@ jobs:
           mkdir dist
           (cd core && CGO_ENABLED=0 GOOS=linux GOARCH=$ARCH go build -trimpath \
             -ldflags="-s -w -X github.com/eyadsibai/beam-tv/core/internal/version.release=$TAG" \
-            -o "../dist/$program-linux-$ARCH" "./cmd/$program")
-          if [ "$program" = beam ]; then
+            -o "../dist/$program-linux-$ARCH" "./cmd/$source_program")
+          case "$program" in
+          beam|rimokon)
+            package=beam-tv-bin
+            if [ "$program" = rimokon ]; then package=rimokon-bin; fi
             stage=$(mktemp -d "$RUNNER_TEMP/beam-release.XXXXXX")
             trap 'rm -rf -- "$stage"' EXIT
-            bash packaging/aur/install-files.sh "$stage" "$PWD/dist/$program-linux-$ARCH" beam-tv-bin
-            testbin="$stage/usr/lib/beam-tv/bin/beam"
+            bash packaging/aur/install-files.sh "$stage" "$PWD/dist/$program-linux-$ARCH" "$package"
+            testbin="$stage/usr/lib/beam-tv/bin/$program"
             cmp "$testbin" "dist/$program-linux-$ARCH"
             BEAM_BIN="$testbin" BEAM_CONTRACT_STRICT=1 BEAM_TEST_OWN_NETWORK=1 \
               go -C core test -timeout 25m -count=1 -v ./internal/contract/...
             bash packaging/aur/check-files.sh "$stage"
             cmp "$testbin" "dist/$program-linux-$ARCH"
-          else
+            if [ "$program" = rimokon ]; then
+              cp "dist/$program-linux-$ARCH" "dist/beam-linux-$ARCH"
+              cmp "dist/$program-linux-$ARCH" "dist/beam-linux-$ARCH"
+            fi
+            ;;
+          beam-core)
             # The historical beam-core has its own invocation name.
             ln -s "$PWD/dist/$program-linux-$ARCH" "$RUNNER_TEMP/beam-core"
             "$RUNNER_TEMP/beam-core" --help
-          fi
+            ;;
+          *) exit 1 ;;
+          esac
 
   # Mirrors docs/install.md, "Ubuntu, Debian, Fedora": scripts/distro-check runs that
   # section's own commands, unchanged but for cloning this checkout, as a new user with sudo
@@ -686,6 +701,11 @@ jobs:
           path: ${{ runner.temp }}/nix-flake-check.log
           if-no-files-found: ignore
           retention-days: 7
+      - name: Old Nix attribute still selects the same package
+        run: |
+          canonical=$(nix eval --raw .#packages.x86_64-linux.rimokon.drvPath)
+          legacy=$(nix eval --raw .#packages.x86_64-linux.beam-tv.drvPath)
+          test "$canonical" = "$legacy"
       - name: Build and run
         run: |
           set -o pipefail
@@ -1036,32 +1056,20 @@ jobs:
           name: Beam-macOS-screenshots
           path: shots/
 
-  # The Homebrew formula, installed from this checkout as `brew install --HEAD`
-  # would from GitHub, then its own test.
+  # The published v0.12.0, upgraded to this checkout with a plain `brew upgrade`: the commands
+  # and the app
   homebrew:
     needs: plan
     if: ${{ !cancelled() && needs.plan.outputs.mac != 'false' }}
     runs-on: macos-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
       # Advisory: brew style holds a tap to homebrew-core's rules (Sorbet sigils, the newest helpers)
       - name: Style
         continue-on-error: true
-        run: brew style packaging/homebrew/beam-tv.rb packaging/homebrew/beam.rb
+        run: brew style packaging/homebrew/Formula/rimokon.rb packaging/homebrew/Casks/rimokon.rb
 
-      - name: Install and test the formula
-        run: |
-          git branch -f ci-head HEAD
-          brew tap-new --no-git beam/local
-          tap="$(brew --repository)/Library/Taps/beam/homebrew-local"
-          sed -e "s|head \"https://github.com/eyadsibai/beam-tv.git\", branch: \"main\"|head \"file://$PWD\", branch: \"ci-head\", using: :git|" \
-            packaging/homebrew/beam-tv.rb > "$tap/Formula/beam-tv.rb"
-          grep -n 'head ' "$tap/Formula/beam-tv.rb"
-          brew install --HEAD beam/local/beam-tv
-          # brew test needs the formula's actual current dependencies
-          deps=$(brew deps beam/local/beam-tv); [ -n "$deps" ] && brew upgrade $deps || true
-          brew test beam/local/beam-tv
-          beam help | head -3
-          file "$(brew --prefix beam-tv)/libexec/.local/bin/beam"
-
+      - name: Upgrade from v0.12.0, then move to the new name
+        run: packaging/homebrew/check-upgrade.sh

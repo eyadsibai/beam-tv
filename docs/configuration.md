@@ -156,6 +156,14 @@ A speaker table can be configured on its own. No TV table or default TV is requi
 
 ### Discovery, debugging and proxies
 
+Rimokon searches the network only when you run `rimokon discover` or `rimokon setup`. A search takes at most twelve seconds, and works like this:
+
+- **Asking everyone:** it sends the usual searches (SSDP and mDNS), as other apps do.
+- **Asking one by one:** it also asks the addresses near this computer directly, so a firewall that drops the answers to a search doesn't hide a TV. This covers a private IPv4 network up to a /22, or the /24 around this computer when the network is larger, and up to 1,024 addresses in all. If there are more, each search starts at another place. It tries four ports on each: 3001 (LG), 8001 (Samsung), 6466 (Android TV) and 8009 (Google Cast).
+- **Not asked:** networks of containers, virtual machines and VPNs, tailnets included. For a TV that a search can't reach, give its address: `rimokon setup <its address>`.
+- **A Cast display found only by its address** is listed with casting. Its own ID isn't trusted, so setup asks you before it takes the place of a TV you saved.
+- **One search at a time:** a second one says that another is running and ends with exit code 1, without a list.
+
 - Set `disabled = true` under `[discovery]` or run a command with `RIMOKON_NO_DISCOVERY=1` to disable discovery. This stops mDNS, searches by `rimokon discover` and undirected `rimokon setup`, and Wake-on-LAN broadcast beyond this computer. TVs and speakers explicitly addressed in settings or the process environment still work, as does directed setup against a loopback simulator. This setting is not a network sandbox and does not restrict explicitly addressed devices or external tools such as soco-cli. Tests set it by default and use [sealed networks](../CONTRIBUTING.md#tests) for discovery tests.
 - `LGTV_DEBUG=1 rimokon tv status` prints LG connection, pairing and command timings to stderr for one invocation. Use `RIMOKON_DEBUG=1 rimokon <command>` for one invocation's detailed log. For persistent DEBUG logging, run `rimokon logs --debug-on` or set `debug = true` under `[log]`. Use `rimokon logs --debug-off` to turn it off.
 - Proxy variables are `http_proxy`, `https_proxy`, `ftp_proxy`, `all_proxy`, `no_proxy` or their uppercase forms. Keep credentials in the private process environment. When only the proxy can resolve a name (for instance split DNS), use `proxy_dns = true` under `[cast]` or the environment override `CAST_PROXY_DNS=1`. Rimokon gives those names to the proxy and cannot check where they resolve. Other names still use the addresses Rimokon checked. See [troubleshooting](troubleshooting.md) for the restrictions.

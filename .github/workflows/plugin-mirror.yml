@@ -86,8 +86,12 @@ jobs:
           jq -e --arg tag "$tag" '.tag_name == $tag and .draft == false and (.published_at | type == "string" and length > 0)' <<<"$release" >/dev/null
           receipt=$(mktemp -d "$RUNNER_TEMP/beam-mirror-assets.XXXXXX")
           trap 'rm -rf "$receipt"' EXIT
-          for asset in beam-linux-amd64 beam-linux-arm64 Beam-macOS.zip SHA256SUMS; do
-            digest=$(jq -er --arg asset "$asset" '[.assets[] | select(.name == $asset and .size > 0 and .state == "uploaded")] | if length == 1 then .[0].digest else empty end' <<<"$release")
+          required=(rimokon-linux-amd64 rimokon-linux-arm64 Rimokon-macOS.zip)
+          if [[ "$tag" =~ ^v0\.([0-9]|1[012])\.[0-9]+([-+].*)?$ ]]; then
+            required=(beam-linux-amd64 beam-linux-arm64 Beam-macOS.zip)
+          fi
+          for asset in "${required[@]}" SHA256SUMS; do
+            digest=$(jq -er --arg asset "$asset" '[.assets[] | select(.name == $asset)] | if length == 1 and (.[0].size | type == "number" and . > 0) and .[0].state == "uploaded" then .[0].digest else empty end' <<<"$release")
             [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
             if [[ "$asset" = SHA256SUMS ]]; then
               gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern "$asset" --output "$receipt/SHA256SUMS"
@@ -97,9 +101,19 @@ jobs:
               printf '%s  %s\n' "${digest#sha256:}" "$asset" >>"$receipt/expected"
             fi
           done
-          sort "$receipt/expected" >"$receipt/expected.sorted"
-          sort "$receipt/SHA256SUMS" >"$receipt/actual.sorted"
-          cmp -s "$receipt/expected.sorted" "$receipt/actual.sorted"
+          # SHA256SUMS also contains other shipped assets. Check every required
+          # filename exactly once against GitHub's digest and refuse malformed
+          # lines. Other well-formed entries (for example the Linux packages)
+          # do not affect the plugin's receipt.
+          awk '
+            FNR == NR { expected[substr($0, 67)] = substr($0, 1, 64); next }
+            {
+              hash = substr($0, 1, 64); separator = substr($0, 65, 2); name = substr($0, 67)
+              if (length(hash) != 64 || hash ~ /[^0-9a-f]/ || (separator != "  " && separator != " *") || name == "") exit 1
+              if (name in expected && (++seen[name] != 1 || hash != expected[name])) exit 1
+            }
+            END { for (name in expected) if (seen[name] != 1) exit 1 }
+          ' "$receipt/expected" "$receipt/SHA256SUMS"
           printf 'tag=%s\nsha=%s\n' "$tag" "$sha" >>"$GITHUB_OUTPUT"
 
       - uses: actions/checkout@v4

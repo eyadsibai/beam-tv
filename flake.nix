@@ -67,7 +67,7 @@
                 , coreutils, iproute2, openssl, procps, util-linux, beam-core
                 , go, dbus, glibc ? null }:
         stdenvNoCC.mkDerivation {
-          pname = "beam-tv";
+          pname = "rimokon";
           inherit version;
           src = lib.cleanSource ./.;
 
@@ -132,9 +132,10 @@
             lib=$out/lib/beam-tv
             mkdir -p $lib/bin
             ln -s ${beam-core}/bin/beam $lib/bin/beam
-            tools="beam cast dlna${lib.optionalString stdenvNoCC.hostPlatform.isLinux " tv-screen"}"
+            ln -s ${beam-core}/bin/beam $lib/bin/rimokon
+            tools="rimokon beam cast dlna${lib.optionalString stdenvNoCC.hostPlatform.isLinux " tv-screen"}"
             for t in $tools; do
-              [ "$t" = beam ] || ln -s beam $lib/bin/$t
+              [ "$t" = beam ] || [ "$t" = rimokon ] || ln -s beam $lib/bin/$t
               makeWrapper "$lib/bin/$t" "$out/bin/$t" \
                 --prefix PATH : $out/bin:${lib.makeBinPath [ ffmpeg-headless ]} \
                 --suffix PATH : ${lib.makeBinPath ([ coreutils ] ++ lib.optionals stdenvNoCC.hostPlatform.isLinux [ glibc.getent ])} \
@@ -146,15 +147,24 @@
             install -Dm644 .local/share/bash-completion/completions/beam $bashc/beam
             for t in $tools; do [ $t = beam ] || ln -s beam $bashc/$t; done
             install -Dm644 .local/share/zsh/site-functions/_beam $out/share/zsh/site-functions/_beam
+            ln -s _beam $out/share/zsh/site-functions/_rimokon
             for t in $tools; do
+              [ "$t" != rimokon ] || continue
               install -Dm644 .config/fish/completions/$t.fish $out/share/fish/vendor_completions.d/$t.fish
             done
+
+            ln -s beam.fish $out/share/fish/vendor_completions.d/rimokon.fish
 
             share=$out/share/beam-tv
             install -Dm644 -t $share/examples examples/config.toml
             install -Dm644 -t $share/examples/scenes examples/scenes/*
             # The agent skill, for AI agents to drive Beam (copy it into the agent's skills folder)
-            install -Dm644 -t $share/skills/beam skills/beam/SKILL.md
+            skill=skills/rimokon/SKILL.md
+            [ -f "$skill" ] || skill=skills/beam/SKILL.md
+            install -Dm644 -t $share/skills/beam "$skill"
+            ln -s beam $share/skills/rimokon
+            ln -s beam-tv $out/share/rimokon
+            ln -s beam-tv $out/lib/rimokon
             install -Dm644 -t $share/doc README.md LICENSE
 
             ${lib.optionalString stdenvNoCC.hostPlatform.isLinux ''
@@ -164,6 +174,10 @@
               mkdir -p $share/apps
               cp -r apps/linux $share/apps/linux
               ln -sfn ../../../../lib/beam-tv/bin/beam $share/apps/linux/open-window
+              desktop=.local/share/applications/rimokon.desktop
+              if [ -f "$desktop" ]; then
+                install -Dm644 "$desktop" $out/share/applications/rimokon.desktop
+              fi
               # Omarchy bar plugin: per user, copied in by the user
               mkdir -p $share/omarchy-plugin
               plugin=.config/omarchy/plugins/eyad.rimokon
@@ -171,8 +185,10 @@
               cp -r "$plugin"/. $share/omarchy-plugin/
               # systemd user units
               install -Dm644 -t $out/share/systemd/user \
-                examples/systemd/lgtv-devmode-renew.{service,timer} examples/systemd/beam-mpris.service
-              substituteInPlace $out/share/systemd/user/*.service --replace-fail '%h/.local/bin/beam' "$out/bin/beam"
+                examples/systemd/lgtv-devmode-renew.{service,timer} examples/systemd/rimokon-mpris.service
+              substituteInPlace $out/share/systemd/user/lgtv-devmode-renew.service --replace-fail '%h/.local/bin/beam' "$out/bin/rimokon"
+              substituteInPlace $out/share/systemd/user/rimokon-mpris.service --replace-fail '%h/.local/bin/rimokon' "$out/bin/rimokon"
+              ln -s rimokon-mpris.service $out/share/systemd/user/beam-mpris.service
             ''}
 
             runHook postInstall
@@ -194,7 +210,7 @@
             description = "Control LG, Samsung, Android/Google and DLNA TVs, Sonos, HEOS and MusicCast speakers and casting";
             homepage = "https://github.com/eyadsibai/beam-tv";
             license = lib.licenses.mit;
-            mainProgram = "beam";
+            mainProgram = "rimokon";
             platforms = systems;
           };
         };
@@ -266,19 +282,21 @@
     {
       overlays.default = final: _prev: {
         beam-core = final.callPackage beamCore { };
-        beam-tv = final.callPackage package { beam-core = final.callPackage beamCore { }; };
+        rimokon = final.callPackage package { beam-core = final.callPackage beamCore { }; };
+        beam-tv = final.rimokon;
       };
 
       packages = forAllSystems (pkgs: rec {
         beam-core = pkgs.callPackage beamCore { };
-        beam-tv = pkgs.callPackage package { inherit beam-core; };
-        default = beam-tv;
+        rimokon = pkgs.callPackage package { inherit beam-core; };
+        beam-tv = rimokon;
+        default = rimokon;
       });
 
       apps = forAllSystems (pkgs: {
         default = {
           type = "app";
-          program = "${self.packages.${pkgs.stdenv.hostPlatform.system}.default}/bin/beam";
+          program = "${self.packages.${pkgs.stdenv.hostPlatform.system}.default}/bin/rimokon";
           meta.description = "Beam's command line";
         };
       });

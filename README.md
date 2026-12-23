@@ -46,7 +46,7 @@ First [install Rimokon](#install). On a Mac that's `brew install eyadsibai/tap/r
 Then turn on your TV and run:
 
 ```sh
-rimokon setup     # finds your TVs and speakers in about 4 seconds, and pairs the one you pick
+rimokon setup     # finds your TVs and speakers in a few seconds, and pairs the one you pick
 rimokon status    # is the TV on, what's it showing, how loud is it
 ```
 

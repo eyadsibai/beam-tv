@@ -41,7 +41,7 @@ func setupBox(t *testing.T, conf string, devices ...discover.Device) {
 	}
 	was := findDevices
 	t.Cleanup(func() { findDevices = was })
-	findDevices = func(context.Context, string, io.Writer) []discover.Device { return devices }
+	findDevices = func(context.Context, string, io.Writer) ([]discover.Device, error) { return devices, nil }
 }
 
 func configNow(t *testing.T) string {

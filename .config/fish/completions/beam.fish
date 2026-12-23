@@ -438,3 +438,6 @@ complete -c beam -n '__beam_at tv; and not __beam_sleep_args' -a '(__beam_delega
 complete -c beam -n '__beam_sleep_args' -l in -x -a '15m 30m 45m 1h 1h30m 2h' -d 'Turn the TV off after this long'
 complete -c beam -n '__beam_sleep_args' -l cancel -d "Stop the TV's sleep timer"
 complete -c beam -n '__beam_at screen' -a '(__beam_delegate tv-screen)'
+
+# Both public command names share the same completion rules.
+complete -c rimokon -w beam
