@@ -3,56 +3,37 @@
 package web
 
 import (
-	"net"
 	"slices"
-	"strconv"
 	"strings"
 	"syscall"
 	"testing"
-	"time"
 
 	"github.com/eyadsibai/rimokon/core/internal/contract"
 )
 
-func exactDocWeb(t *testing.T, address string, configPort int, args ...string) *remote {
+// exactDocWeb runs an example with its own port, the default one.
+func exactDocWeb(t *testing.T, args ...string) *remote {
 	t.Helper()
 	w := newRemote(t)
-	if configPort != 0 {
-		w.ConfigTOML(config + "[web]\nport = " + strconv.Itoa(configPort) + "\n")
-	}
-	w.address = address
-	p := w.Home.Start(args...)
-	w.proc = p
-	p.CloseInput()
-	t.Cleanup(func() {
-		if !p.Ended() {
-			p.Signal(syscall.SIGTERM)
-		}
-		w.Until("exact web to end", p.Ended)
-		p.Wait()
-	})
-	w.Within(20*time.Second, "exact web HTTP to answer", func() bool {
-		if p.Ended() {
-			t.Fatalf("exact web ended before listening exit %d", p.Wait().Code)
-		}
-		r, e := w.client.Get(w.baseURL() + "/icon.svg")
-		if e != nil {
-			return false
-		}
-		r.Body.Close()
-		return r.StatusCode == 200
-	})
-	w.rememberToken()
-	w.Until("link without exposing token", func() bool { return strings.Contains(p.Out(), w.baseURL()+"/?t=") })
-	w.standIn()
+	w.address = "127.0.0.1:8770"
+	w.proc = w.Home.Start(args...)
+	w.proc.CloseInput()
+	w.docAnswers()
 	return w
+}
+
+func (w *remote) docAnswers() {
+	w.t.Helper()
+	w.comesUp()
+	w.Until("link without exposing token", func() bool { return strings.Contains(w.proc.Out(), w.baseURL()+"/?t=") })
+	w.standIn()
 }
 
 func TestDocsExactWebAndToken(t *testing.T) {
 	if !contract.E2ENetwork() {
 		t.Skip("the default port 8770 needs a verified private loopback network")
 	}
-	w := exactDocWeb(t, "127.0.0.1:8770", 0, "web")
+	w := exactDocWeb(t, "web")
 	w.accepted("media", object{"cmd": "play"})
 	w.lastCommand([]string{"beam", "tv", "play"}, "")
 	old := w.cookie()
@@ -73,7 +54,7 @@ func TestDocsExactBedroomWeb(t *testing.T) {
 	if !contract.E2ENetwork() {
 		t.Skip("the default port 8770 needs a verified private loopback network")
 	}
-	w := exactDocWeb(t, "127.0.0.1:8770", 0, "-t", "bedroom", "web")
+	w := exactDocWeb(t, "-t", "bedroom", "web")
 	w.accepted("media", object{"cmd": "play"})
 	w.lastCommand([]string{"beam", "-t", "bedroom", "tv", "play"}, "")
 	equals(t, w.refused("use", object{"tv": "living"}), "this page is pinned to bedroom (rimokon -t)")
@@ -82,15 +63,18 @@ func TestDocsExactBedroomWeb(t *testing.T) {
 func TestDocsWebPortAndLoopback(t *testing.T) {
 	for _, host := range []string{"", "127.0.0.1"} {
 		t.Run(host, func(t *testing.T) {
-			addr := freeAddress(t, "127.0.0.1")
-			_, port, e := net.SplitHostPort(addr)
-			must(t, e)
-			args := docWebPortArgs(port, host, contract.E2ENetwork())
-			cfgPort := 8771
-			if port == "8771" {
-				cfgPort = 8772
-			}
-			w := exactDocWeb(t, addr, cfgPort, args...)
+			w := newRemote(t)
+			w.proc, w.address = w.WebOnFreePort("127.0.0.1", func(port string) *contract.Process {
+				other := "8771"
+				if port == other {
+					other = "8772"
+				}
+				w.ConfigTOML(config + "[web]\nport = " + other + "\n")
+				p := w.Home.Start(docWebPortArgs(port, host, contract.E2ENetwork())...)
+				p.CloseInput()
+				return p
+			})
+			w.docAnswers()
 			equals(t, w.stop(syscall.SIGINT), 0)
 		})
 	}

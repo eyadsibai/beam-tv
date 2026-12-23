@@ -16,6 +16,8 @@ contents:
   - src: /usr/bin/beam
     dst: /usr/bin/cast
     type: symlink
+    file_info:
+      mode: 0777
   - src: ${UPGRADE_FIXTURE}
     dst: /usr/share/beam-tv/upgrade-fixture
     expand: true

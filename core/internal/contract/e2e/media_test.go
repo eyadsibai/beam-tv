@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -17,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/eyadsibai/rimokon/core/internal/contract"
 	"github.com/eyadsibai/rimokon/core/internal/sim/lg"
 )
 
@@ -107,9 +109,15 @@ const extensionOrigin = "chrome-extension://abcdefghijklmnopabcdefghijklmnop"
 
 func (h *journey) startWeb() (int, string) {
 	h.t.Helper()
-	port := freePort(h.t)
-	p := h.Start("web", "--host", "127.0.0.1", "--port", strconv.Itoa(port))
-	p.CloseInput()
+	p, address := h.WebOnFreePort("127.0.0.1", func(port string) *contract.Process {
+		p := h.Start("web", "--host", "127.0.0.1", "--port", port)
+		p.CloseInput()
+		return p
+	})
+	_, digits, err := net.SplitHostPort(address)
+	must(h.t, err)
+	port, err := strconv.Atoi(digits)
+	must(h.t, err)
 	h.t.Cleanup(func() {
 		if !p.Ended() {
 			p.Signal(syscall.SIGTERM)

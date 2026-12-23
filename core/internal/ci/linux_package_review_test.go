@@ -3,6 +3,7 @@ package ci
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"testing"
@@ -155,5 +156,26 @@ func TestLinuxPackageRemovalSnapshotDetectsChanges(t *testing.T) {
 				t.Fatalf("exit %d, stdout %q, stderr %q", code, out, errOut)
 			}
 		})
+	}
+}
+
+// Without a mode, nfpm takes a link's from its target on the computer that builds: with Rimokon
+// installed there, the .deb got an empty folder for skills/beam instead of the link.
+func TestLinuxPackageLinksDontDependOnTheBuilder(t *testing.T) {
+	for _, name := range []string{"nfpm.yaml", "upgrade-fixture.yaml"} {
+		links := 0
+		for _, entry := range regexp.MustCompile(`(?m)^  - `).Split(ciPlanRead(t, "packaging/linux/"+name), -1) {
+			entry = "\n    " + entry // its first key looks like the others
+			if !strings.Contains(entry, "\n    type: symlink\n") {
+				continue
+			}
+			links++
+			if !strings.Contains(entry, "\n    file_info:\n      mode: 0777\n") {
+				t.Errorf("%s: this link has no mode of its own:%s", name, entry)
+			}
+		}
+		if links == 0 {
+			t.Errorf("%s: found no links, so this checked nothing", name)
+		}
 	}
 }
