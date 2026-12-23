@@ -110,13 +110,14 @@ func TestOpenGridtypeAndMedia(t *testing.T) {
 		func(c *command) int { return c.open(bg, []string{"https://example.com/x?a=1"}) },
 		func(c *command) int { return c.gridType(bg, []string{"--replace", "dune", "two"}) },
 		func(c *command) int { return c.gridType(bg, []string{"x"}) },
+		func(c *command) int { return c.gridType(bg, []string{"--", "--help", "--replace"}) },
 		func(c *command) int { return c.media(bg, "pause") },
 	} {
 		if code, out, errOut := runOn(t, tv, f); code != 0 || out != "" || errOut != "" {
 			t.Errorf("exit %d, %q, %q", code, out, errOut)
 		}
 	}
-	want := []string{"open https://example.com/x?a=1", `gridtype "dune two" true`, `gridtype "x" false`, "pause"}
+	want := []string{"open https://example.com/x?a=1", `gridtype "dune two" true`, `gridtype "x" false`, `gridtype "--help --replace" false`, "pause"}
 	if strings.Join(tv.did, "|") != strings.Join(want, "|") {
 		t.Errorf("did %q", tv.did)
 	}

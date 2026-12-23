@@ -52,7 +52,7 @@ If setup missed your TV, try its address directly with `beam setup <TV IP>`. Run
 
 Use `beam` in scripts and managed links; the former `beam-core` compatibility name was retired in v0.12.0.
 
-Run `beam --help` (or just `beam`) for a short guide grouped by task. Use `beam help cast` or `beam cast --help` for one command’s options, `beam help all` for every command, and `beam help config` for the TOML settings.
+Run `beam --help` (or just `beam`) for a short guide grouped by task. Use `beam help cast` or `beam cast --help` for one command’s options, `beam help all` for every command, and `beam help config` for the TOML settings. Append `--help` or `-h` to a command to see its options without running it.
 
 Check which device a command will reach using `beam explain bedroom vol 20`. It reads the settings and reports the route without contacting the TV or speaker. `--json` gives a versioned plan for other tools.
 

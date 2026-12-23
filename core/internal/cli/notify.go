@@ -27,7 +27,8 @@ func notifyForm(words []string) ([]string, bool) {
 }
 
 func notificationFromStdin(args []string) bool {
-	return len(args) > 0 && args[0] != "--" && slices.Contains(args, "--stdin")
+	before, _ := splitAtDelimiter(args)
+	return slices.Contains(before, "--stdin")
 }
 
 var (
@@ -40,9 +41,8 @@ func notificationText(args []string, stdin io.Reader) (string, error) {
 	if !notificationFromStdin(args) {
 		// Keep the existing argument-message form. The restrictions on a
 		// private agent-supplied line apply only to the stdin form.
-		if len(args) > 0 && args[0] == "--" {
-			args = args[1:]
-		}
+		before, literal := splitAtDelimiter(args)
+		args = append(slices.Clone(before), literal...)
 		if len(args) == 0 {
 			return "", errNotifyUsage
 		}

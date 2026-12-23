@@ -231,6 +231,8 @@ func TestSelectedCasterHelpIsDispatched(t *testing.T) {
 	h.Stub("cast", `printf 'caster %s: %s\n' "$BEAM_TV" "$*"`)
 	h.Beam("-t", "bedroom", "cast", "--help").Want(0, "caster bedroom: --help\n", "")
 	h.Beam("bedroom", "cast", "--help").Want(0, "caster bedroom: --help\n", "")
+	h.Beam("-t", "bedroom", "cast", "stop", "--help").Want(0, "caster bedroom: --help\n", "")
+	h.Beam("bedroom", "cast", "play", "movie.mp4", "-h").Want(0, "caster bedroom: -h\n", "")
 	r := h.Beam("help", "cast")
 	if r.Code != 0 || r.Err != "" || !strings.Contains(r.Out, "--transcode") {
 		t.Errorf("help cast: %+v", r)

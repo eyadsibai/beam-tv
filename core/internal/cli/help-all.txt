@@ -131,6 +131,8 @@ HDMI-CEC), speakers and casting.
                               Cursor, VS Code, ...) can control the TV; the app starts it
 
   beam help <command>         details and options for one command (or beam <command> --help)
+                              --help and -h after a command show help without acting.
+                              Use -- before literal text (beam tv type -- --help)
   beam help all               every command, including advanced ones
   beam help config            the config file
   beam volume [N|up|down]     alias for beam vol

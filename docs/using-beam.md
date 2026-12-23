@@ -385,7 +385,7 @@ claude mcp add beam -- beam mcp
 
 ## Everything Beam does
 
-`beam`, `beam --help` and `beam help` show the short guide grouped by Everyday, Your TVs and speakers, and More. For full options use `beam help <command>` or `beam <command> --help` (for example, `beam help cast`). `beam help all` lists every command, and `beam help config` explains the TOML settings.
+`beam`, `beam --help` and `beam help` show the short guide grouped by Everyday, Your TVs and speakers, and More. For full options use `beam help <command>` or `beam <command> --help` (for example, `beam help cast`). `beam help all` lists every command, and `beam help config` explains the TOML settings. `--help` and `-h` show help without contacting a device, even after a subcommand such as `beam tv off --help`. To type, notify or search for a literal help flag, put `--` before the text (for example, `beam tv type -- --help`).
 
 | Area | Commands |
 |---|---|
