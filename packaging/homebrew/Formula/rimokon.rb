@@ -3,11 +3,11 @@
 # .github/workflows/release.yml does that for each tag.
 class Rimokon < Formula
   desc "Control LG, Samsung, Android/Google and DLNA TVs and network speakers"
-  homepage "https://github.com/eyadsibai/beam-tv"
-  url "https://github.com/eyadsibai/beam-tv/archive/refs/tags/v0.0.0.tar.gz"
+  homepage "https://github.com/eyadsibai/rimokon"
+  url "https://github.com/eyadsibai/rimokon/archive/refs/tags/v0.0.0.tar.gz"
   sha256 "0000000000000000000000000000000000000000000000000000000000000000"
   license "MIT"
-  head "https://github.com/eyadsibai/beam-tv.git", branch: "main"
+  head "https://github.com/eyadsibai/rimokon.git", branch: "main"
 
   # The same programs as the AUR package and the Nix flake; docs/install.md says what each is for
   depends_on "go" => :build
@@ -74,7 +74,7 @@ class Rimokon < Formula
 
       The menu-bar app: brew install --cask eyadsibai/tap/rimokon
 
-      Let an AI agent drive Beam: in Claude Code, /plugin marketplace add eyadsibai/beam-tv
+      Let an AI agent drive Beam: in Claude Code, /plugin marketplace add eyadsibai/rimokon
       then /plugin install beam@beam-tv (or copy #{opt_share}/rimokon/skills/rimokon/SKILL.md
       into your agent's skills/rimokon folder if it is not installed already).
     EOS

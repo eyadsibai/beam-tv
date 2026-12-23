@@ -30,7 +30,7 @@ options:
 Tools: status, list_tvs, list_speakers, power_on, power_off, volume, open_app,
 press_key, type_text, run_scene, cast, cast_control, youtube_search,
 youtube_play. Setup snippets:
-https://github.com/eyadsibai/beam-tv/blob/main/docs/using-beam.md#from-an-ai-agent
+https://github.com/eyadsibai/rimokon/blob/main/docs/using-beam.md#from-an-ai-agent
 `
 
 // mcpForm says whether the words are beam mcp, or beam <tv> mcp, which picks that TV. They're the

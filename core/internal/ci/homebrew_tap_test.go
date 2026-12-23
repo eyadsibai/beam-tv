@@ -59,7 +59,7 @@ func TestHomebrewTapKeepsTheOldNames(t *testing.T) {
 		}
 	}
 	for _, name := range []string{"Formula/rimokon.rb", "Formula/beam-tv.rb"} {
-		packagingRequireContains(t, read(name), `url "https://github.com/eyadsibai/beam-tv/archive/refs/tags/v0.13.0.tar.gz"`, `sha256 "`+tapSourceSHA+`"`)
+		packagingRequireContains(t, read(name), `url "https://github.com/eyadsibai/rimokon/archive/refs/tags/v0.13.0.tar.gz"`, `sha256 "`+tapSourceSHA+`"`)
 	}
 	for _, name := range []string{"Casks/rimokon.rb", "Casks/beam.rb"} {
 		packagingRequireContains(t, read(name), `version "0.13.0"`, `sha256 "`+tapAppSHA+`"`, `app "Rimokon.app"`)
@@ -194,7 +194,7 @@ func TestReleasePublishesBothHomebrewNames(t *testing.T) {
 clone) mkdir tap; echo readme > tap/README.md;;
 push) echo Casks/* Formula/* README.md > "$PUSHED";;
 esac`, 0700)
-			r := runPackaging(t, root, tools, []string{"TAP_KEY=key", "TAG=v0.13.0", "GITHUB_REPOSITORY=eyadsibai/beam-tv", "PUSHED=" + pushed}, true, "-e", "-c", script)
+			r := runPackaging(t, root, tools, []string{"TAP_KEY=key", "TAG=v0.13.0", "GITHUB_REPOSITORY=eyadsibai/rimokon", "PUSHED=" + pushed}, true, "-e", "-c", script)
 			got, _ := os.ReadFile(pushed)
 			if strings.TrimSpace(string(got)) != tc.want || (r.code == 0) != (tc.want != "") {
 				t.Errorf("pushed %q, want %q: %+v", got, tc.want, r)

@@ -57,9 +57,9 @@ Panel {
     + " if command -v yay >/dev/null; then yay -S --needed rimokon-bin;"
     + " elif command -v paru >/dev/null; then paru -S --needed rimokon-bin;"
     + " else echo 'Install rimokon-bin from the AUR: https://aur.archlinux.org/packages/rimokon-bin'; false; fi;"
-    + " elif command -v nix >/dev/null; then nix profile install github:eyadsibai/beam-tv;"
+    + " elif command -v nix >/dev/null; then nix profile install github:eyadsibai/rimokon;"
     + " elif command -v brew >/dev/null; then brew install eyadsibai/tap/rimokon;"
-    + " else echo 'See https://github.com/eyadsibai/beam-tv#install'; false; fi"
+    + " else echo 'See https://github.com/eyadsibai/rimokon#install'; false; fi"
   function runInstall() {
     root.close()
     Quickshell.execDetached(["omarchy-launch-floating-terminal-with-presentation", root.installCommand])

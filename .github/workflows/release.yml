@@ -70,6 +70,18 @@ jobs:
           done
           echo "renamed=yes" >> "$GITHUB_OUTPUT"
 
+      # A tag from before the repository has its new name would publish packages that nobody can
+      # download, and checksums that the rename then changes.
+      - name: Require the repository to have the packages' address
+        if: steps.verify.outputs.renamed == 'yes'
+        run: |
+          for path in packaging/aur/{rimokon,rimokon-bin,beam-tv,beam-tv-bin}/PKGBUILD packaging/homebrew/{Formula,Casks}/rimokon.rb; do
+            if ! grep -Eq "\"https://github\.com/$GITHUB_REPOSITORY[\"/]" "$path"; then
+              echo "$path has another address than $GITHUB_REPOSITORY: rename the repository first" >&2
+              exit 1
+            fi
+          done
+
   # Each tag's release runs on its own: a later tag never cancels or replaces it.
   macos:
     needs: linux-ci
@@ -382,6 +394,10 @@ jobs:
                 -e "s/^sha256sums_x86_64=.*/sha256sums_x86_64=('$amd64')/" \
                 -e "s/^sha256sums_aarch64=.*/sha256sums_aarch64=('$arm64')/" \
               packaging/aur/$p/PKGBUILD > /home/builder/$p/PKGBUILD
+            # (sed says nothing when a line isn't there, and SKIP would publish it without a checksum)
+            if grep -nE "pkgver=0\.0\.0|'SKIP'" /home/builder/$p/PKGBUILD; then
+              echo "$p: these lines weren't filled in" >&2; exit 1
+            fi
             cp "packaging/aur/$install_file" /home/builder/$p/
           done
           if [ "$program" = rimokon ]; then

@@ -1,4 +1,4 @@
-# fish completion for beam (Beam: https://github.com/eyadsibai/beam-tv)
+# fish completion for beam (Beam: https://github.com/eyadsibai/rimokon)
 
 # As beam picks it (naming.Path): rimokon's folder, or beam's while the other isn't there or is empty.
 # A link by the new name is in use wherever it leads, but for one to itself (settings move makes one).

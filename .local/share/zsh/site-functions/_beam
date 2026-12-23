@@ -1,5 +1,5 @@
 #compdef beam rimokon cast tv-screen dlna
-# zsh completion for Beam: https://github.com/eyadsibai/beam-tv
+# zsh completion for Beam: https://github.com/eyadsibai/rimokon
 #
 # Put this folder on fpath before compinit, e.g. in ~/.zshrc:
 #   fpath=(~/.local/share/zsh/site-functions $fpath)

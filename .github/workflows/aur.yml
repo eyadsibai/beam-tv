@@ -50,12 +50,14 @@ jobs:
             cp /home/builder/rimokon-$v.tar.gz /home/builder/rimokon-$v-x86_64 /home/builder/$p/
             sed -i -e "s/^pkgver=.*/pkgver=$v/" -e "s|^source=.*|source=(rimokon-$v.tar.gz)|" \
               -e "s|^source_x86_64=.*|source_x86_64=(rimokon-$v-x86_64)|" /home/builder/$p/PKGBUILD
+            grep -Fxq "source=(rimokon-$v.tar.gz)" /home/builder/$p/PKGBUILD  # not the published one
           done
           (cd core && CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags='-s -w' -o /home/builder/rimokon-$v-aarch64 ./cmd/beam)
           cp -RL packaging/aur/rimokon-bin /home/builder/rimokon-bin-arm64
           cp /home/builder/rimokon-$v.tar.gz /home/builder/rimokon-$v-aarch64 /home/builder/rimokon-bin-arm64/
           sed -i -e "s/^pkgver=.*/pkgver=$v/" -e "s|^source=.*|source=(rimokon-$v.tar.gz)|" \
             -e "s|^source_aarch64=.*|source_aarch64=(rimokon-$v-aarch64)|" /home/builder/rimokon-bin-arm64/PKGBUILD
+          grep -Fxq "source_aarch64=(rimokon-$v-aarch64)" /home/builder/rimokon-bin-arm64/PKGBUILD
           for p in beam-tv beam-tv-bin; do
             cp -RL packaging/aur/$p /home/builder/$p
           done

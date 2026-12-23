@@ -5,7 +5,7 @@ pkgver=0.13.0
 pkgrel=1
 pkgdesc="Transition from beam-tv-bin to rimokon-bin"
 arch=('any')
-url="https://github.com/eyadsibai/beam-tv"
+url="https://github.com/eyadsibai/rimokon"
 license=('MIT')
 depends=('rimokon-bin')
 

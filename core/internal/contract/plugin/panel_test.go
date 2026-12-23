@@ -116,14 +116,14 @@ func TestInstallBeam_ArchTakesTheAURPackage(t *testing.T) {
 
 func TestInstallBeam_ElsewhereNixThenHomebrewThenTheGuide(t *testing.T) {
 	calls, _ := runInstall(t, []string{"nix", "brew"}, 0)
-	equal(t, "package manager", calls, []string{"nix profile install github:eyadsibai/beam-tv"})
+	equal(t, "package manager", calls, []string{"nix profile install github:eyadsibai/rimokon"})
 	calls, _ = runInstall(t, []string{"brew"}, 0)
 	equal(t, "package manager", calls, []string{"brew install eyadsibai/tap/rimokon"})
 	calls, out := runInstall(t, nil, 1)
 	if len(calls) != 0 {
 		t.Errorf("unexpected package manager calls: %v", calls)
 	}
-	contains(t, out, "https://github.com/eyadsibai/beam-tv#install")
+	contains(t, out, "https://github.com/eyadsibai/rimokon#install")
 }
 
 func TestInstallBeam_ThePanelInstallsInsteadOfLinking(t *testing.T) {

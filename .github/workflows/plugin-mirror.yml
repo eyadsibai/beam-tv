@@ -151,7 +151,7 @@ jobs:
 
           ![The Rimokon panel](preview.png)
 
-          The Omarchy bar widget from [beam-tv](https://github.com/eyadsibai/beam-tv):
+          The Omarchy bar widget from [Rimokon](https://github.com/eyadsibai/rimokon):
           TV power and volume, the TV as a wireless screen, and media keys, for LG webOS, Samsung
           Tizen, Android/Google and DLNA TVs, and the way into Rimokon's full remote (a touchpad and
           typing) and its caster. Those two windows are Rimokon's own Linux app, which comes with
@@ -173,7 +173,7 @@ jobs:
           rimokon setup
           ```
 
-          Other ways to install are in beam-tv's [install steps](https://github.com/eyadsibai/beam-tv#install).
+          Other ways to install are in Rimokon's [install steps](https://github.com/eyadsibai/rimokon#install).
           Optional extras, such as Moonlight for the TV as a screen or soco-cli for a Sonos, are listed
           in the same place.
 
@@ -188,7 +188,7 @@ jobs:
           settings. If both widgets have custom settings or positions, disable the one
           you do not want before migrating. Old `omarchy-shell eyad.beam` shortcuts still work.
 
-          See the [v0.12 design preview](https://github.com/eyadsibai/beam-tv/blob/main/docs/design/remote-controls.md)
+          See the [v0.12 design preview](https://github.com/eyadsibai/rimokon/blob/main/docs/design/remote-controls.md)
           for the planned panel, Remote and Cast. The usage below describes the current plugin.
 
           ## Usage
@@ -215,7 +215,7 @@ jobs:
           ```
 
           Rimokon itself stays until you uninstall the package (`yay -R rimokon-bin`, or `yay -Rs beam-tv-bin`
-          if you had Beam before and still have that package; see beam-tv's README for the other installs).
+          if you had Beam before and still have that package; see Rimokon's README for the other installs).
           Uninstalling keeps the settings in `~/.config/rimokon` or the existing `~/.config/beam`. Delete
           the settings folder you actually use only if you also want to remove your saved devices and pairing keys.
 
@@ -228,9 +228,9 @@ jobs:
 
           ## License and issues
 
-          MIT, see [LICENSE](LICENSE). This repo is a copy made automatically from each beam-tv
+          MIT, see [LICENSE](LICENSE). This repo is a copy made automatically from each Rimokon
           release, so the widget matches the `rimokon` that release ships; send issues
-          and pull requests [there](https://github.com/eyadsibai/beam-tv/issues).
+          and pull requests [there](https://github.com/eyadsibai/rimokon/issues).
           MD
 
           printf 'path=%s\n' "$stage" >>"$GITHUB_OUTPUT"
@@ -303,7 +303,7 @@ jobs:
           git add -A
           if git diff --cached --quiet; then echo "mirror is up to date"; exit 0; fi
           git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
-            commit -q -m "Sync eyad.rimokon from eyadsibai/beam-tv ${TAG} (${VERIFIED_SHA::7})"
+            commit -q -m "Sync eyad.rimokon from eyadsibai/rimokon ${TAG} (${VERIFIED_SHA::7})"
           git push origin HEAD:main
 
       - name: Recheck final legacy release

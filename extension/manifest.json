@@ -4,7 +4,7 @@
   "short_name": "Send to TV",
   "version": "0.1.0",
   "description": "Send the page you're on, or a link or video on it, to your TV through Rimokon’s web server.",
-  "homepage_url": "https://github.com/eyadsibai/beam-tv/tree/main/extension",
+  "homepage_url": "https://github.com/eyadsibai/rimokon/tree/main/extension",
   "icons": {
     "16": "icons/beam-16.png",
     "32": "icons/beam-32.png",

@@ -2,8 +2,8 @@
   "name": "beam",
   "description": "Control your LG, Samsung, Android TV / Google TV and DLNA TVs and Sonos, HEOS and MusicCast speakers through Rimokon: power, volume, apps, YouTube, casting, scenes.",
   "author": { "name": "Eyad Sibai" },
-  "homepage": "https://eyadsibai.github.io/beam-tv/",
-  "repository": "https://github.com/eyadsibai/beam-tv",
+  "homepage": "https://rimokon.dev/",
+  "repository": "https://github.com/eyadsibai/rimokon",
   "license": "MIT",
   "keywords": ["tv", "smart-tv", "lg", "samsung", "android-tv", "sonos", "heos", "musiccast", "casting"]
 }

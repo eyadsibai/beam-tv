@@ -54,7 +54,7 @@
           __darwinAllowLocalNetworking = true;
           meta = {
             description = "Beam's Go program";
-            homepage = "https://github.com/eyadsibai/beam-tv";
+            homepage = "https://github.com/eyadsibai/rimokon";
             license = lib.licenses.mit;
             mainProgram = "beam";
             platforms = systems;
@@ -208,7 +208,7 @@
 
           meta = {
             description = "Control LG, Samsung, Android/Google and DLNA TVs, Sonos, HEOS and MusicCast speakers and casting";
-            homepage = "https://github.com/eyadsibai/beam-tv";
+            homepage = "https://github.com/eyadsibai/rimokon";
             license = lib.licenses.mit;
             mainProgram = "rimokon";
             platforms = systems;
