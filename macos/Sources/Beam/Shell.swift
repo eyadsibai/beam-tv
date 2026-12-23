@@ -530,10 +530,29 @@ enum BeamLog {
     static func stateDirectory(base: String) -> String {
         let new = (base as NSString).appendingPathComponent("rimokon")
         let old = (base as NSString).appendingPathComponent("beam")
-        var isDirectory: ObjCBool = false
-        if let entries = try? FileManager.default.contentsOfDirectory(atPath: new), !entries.isEmpty { return new }
-        if FileManager.default.fileExists(atPath: old, isDirectory: &isDirectory) && isDirectory.boolValue { return old }
-        return new
+        let files = FileManager.default
+        // Mirror naming.Path in the Go CLI, including managed symlinks and
+        // the self-link placeholder used during settings move.
+        func there(_ path: String) -> Bool {
+            if let target = try? files.destinationOfSymbolicLink(atPath: path),
+               target == (path as NSString).lastPathComponent { return false }
+            var info = stat()
+            if lstat(path, &info) == 0 { return true }
+            return errno != ENOENT && errno != ENOTDIR
+        }
+        func inUse(_ path: String) -> Bool {
+            guard there(path) else { return false }
+            var info = stat()
+            if lstat(path, &info) != 0 || (info.st_mode & mode_t(S_IFMT)) != mode_t(S_IFDIR) { return true }
+            guard let entries = try? files.contentsOfDirectory(atPath: path) else { return true }
+            return !entries.isEmpty
+        }
+        func same(_ first: String, _ second: String) -> Bool {
+            var a = stat(), b = stat()
+            return Darwin.stat(first, &a) == 0 && Darwin.stat(second, &b) == 0 &&
+                a.st_dev == b.st_dev && a.st_ino == b.st_ino
+        }
+        return !inUse(new) && there(old) && !same(old, new) ? old : new
     }
 
     static var path: String {

@@ -57,12 +57,22 @@ From a script (bash; the key and the link stay off curl's command line, which ot
 
 ```sh
 state=${XDG_STATE_HOME:-$HOME/.local/state}
-if [[ -d $state/rimokon && -n $(find "$state/rimokon" -mindepth 1 -maxdepth 1 -print -quit 2>/dev/null) ]]; then
-  state=$state/rimokon
-elif [[ -d $state/beam ]]; then
-  state=$state/beam
-else
-  state=$state/rimokon
+old=$state/beam
+new=$state/rimokon
+there() {
+  if [[ -L $1 && $(readlink "$1") == "${1##*/}" ]]; then return 1; fi
+  [[ -e $1 || -L $1 ]]
+}
+in_use() {
+  there "$1" || return 1
+  [[ -d $1 && ! -L $1 ]] || return 0
+  local first
+  first=$(find "$1" -mindepth 1 -maxdepth 1 -print -quit 2>/dev/null) || return 0
+  [[ -n $first ]]
+}
+state=$new
+if ! in_use "$new" && there "$old" && [[ ! $old -ef $new ]]; then
+  state=$old
 fi
 curl -H @<(printf 'X-Beam-Token: %s\nContent-Type: application/json\n' "$(< "$state/web-token")") \
   --data @- http://192.0.2.20:8770/cast <<'EOF'

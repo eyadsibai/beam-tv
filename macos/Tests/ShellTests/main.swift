@@ -115,6 +115,31 @@ try FileManager.default.createDirectory(atPath: folders + "/rimokon", withInterm
 check(BeamLog.stateDirectory(base: folders) == folders + "/beam", "empty new state must not replace old pairing state")
 try Data("fixture".utf8).write(to: URL(fileURLWithPath: folders + "/rimokon/beam.log"))
 check(BeamLog.stateDirectory(base: folders) == folders + "/rimokon", "nonempty new state takes precedence")
+let stateFiles = FileManager.default
+let newState = folders + "/rimokon"
+let oldState = folders + "/beam"
+try stateFiles.removeItem(atPath: newState)
+try stateFiles.createDirectory(atPath: folders + "/managed", withIntermediateDirectories: false)
+try stateFiles.createSymbolicLink(atPath: newState, withDestinationPath: "managed")
+check(BeamLog.stateDirectory(base: folders) == newState, "empty managed symlink takes precedence")
+try stateFiles.removeItem(atPath: newState)
+try stateFiles.createSymbolicLink(atPath: newState, withDestinationPath: "absent")
+check(BeamLog.stateDirectory(base: folders) == newState, "dangling managed symlink takes precedence")
+try stateFiles.removeItem(atPath: newState)
+try stateFiles.createSymbolicLink(atPath: newState, withDestinationPath: "rimokon")
+check(BeamLog.stateDirectory(base: folders) == oldState, "self-link move placeholder keeps old state")
+try stateFiles.removeItem(atPath: newState)
+try stateFiles.removeItem(atPath: oldState)
+try stateFiles.createSymbolicLink(atPath: oldState, withDestinationPath: "absent")
+check(BeamLog.stateDirectory(base: folders) == oldState, "dangling old state is recognized")
+try stateFiles.removeItem(atPath: oldState)
+try stateFiles.createDirectory(atPath: newState, withIntermediateDirectories: false)
+try stateFiles.createSymbolicLink(atPath: oldState, withDestinationPath: "rimokon")
+check(BeamLog.stateDirectory(base: folders) == newState, "aliases to same state directory choose new name")
+try stateFiles.removeItem(atPath: oldState)
+try stateFiles.removeItem(atPath: newState)
+try Data("fixture".utf8).write(to: URL(fileURLWithPath: newState))
+check(BeamLog.stateDirectory(base: folders) == newState, "new non-directory path still takes precedence")
 let tools = logHome + "/tools"
 try FileManager.default.createDirectory(atPath: tools, withIntermediateDirectories: false)
 for tool in ["beam", "rimokon"] {

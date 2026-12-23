@@ -5,10 +5,12 @@ package frontend
 import (
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/eyadsibai/beam-tv/core/internal/contract"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/naming"
 )
 
 func TestRimokonAppIdentityBridge(t *testing.T) {
@@ -66,6 +68,11 @@ func TestMacStateBridgeChecksForContent(t *testing.T) {
 	if !ok || !end || !strings.Contains(body, "contentsOfDirectory") || !strings.Contains(body, "!entries.isEmpty") {
 		t.Error("Mac log selection accepts an empty Rimokon state folder")
 	}
+	for _, witness := range []string{"lstat(", "destinationOfSymbolicLink", "st_dev", "st_ino", "ENOENT", "ENOTDIR"} {
+		if !strings.Contains(body, witness) {
+			t.Errorf("Mac log selection omits R2 state-folder bridge case %s", witness)
+		}
+	}
 }
 
 func TestExtensionScriptKeepsOldStateWhenNewFolderIsEmpty(t *testing.T) {
@@ -87,4 +94,67 @@ func TestExtensionScriptKeepsOldStateWhenNewFolderIsEmpty(t *testing.T) {
 	h.Run("bash", "-c", script).Want(0, h.Path("state/beam")+"\n", "")
 	h.File("state/rimokon/web-token", "fixture-token", 0600)
 	h.Run("bash", "-c", script).Want(0, h.Path("state/rimokon")+"\n", "")
+}
+
+// R2 defines a single active state directory. The README's curl script must
+// read the same directory as the Go binary even during a folder move.
+func TestExtensionScriptStateBridgeMatchesGo(t *testing.T) {
+	docs := read(t, "extension", "README.md")
+	_, snippet, ok := strings.Cut(docs, "state=${XDG_STATE_HOME:-$HOME/.local/state}\n")
+	snippet, _, end := strings.Cut(snippet, "\ncurl -H")
+	if !ok || !end {
+		t.Fatal("missing state directory selection in script example")
+	}
+	script := "state=${XDG_STATE_HOME:-$HOME/.local/state}\n" + snippet + "\nprintf '%s\\n' \"$state\""
+	for _, scenario := range []string{"empty new", "new nonempty", "new empty symlink", "new dangling symlink", "new self placeholder", "old dangling symlink", "old points at new", "new file", "no directories"} {
+		t.Run(scenario, func(t *testing.T) {
+			h := contract.New(t)
+			base := h.Path("state")
+			old, new := filepath.Join(base, "beam"), filepath.Join(base, "rimokon")
+			mkdir := func(path string) {
+				t.Helper()
+				if err := os.MkdirAll(path, 0700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			remove := func(path string) {
+				t.Helper()
+				if err := os.RemoveAll(path); err != nil {
+					t.Fatal(err)
+				}
+			}
+			link := func(target, path string) {
+				t.Helper()
+				if err := os.Symlink(target, path); err != nil {
+					t.Fatal(err)
+				}
+			}
+			switch scenario {
+			case "empty new":
+				mkdir(new)
+			case "new nonempty":
+				mkdir(new)
+				h.File("state/rimokon/web-token", "fixture-token", 0600)
+			case "new empty symlink":
+				mkdir(filepath.Join(base, "managed"))
+				link("managed", new)
+			case "new dangling symlink":
+				link("absent", new)
+			case "new self placeholder":
+				link("rimokon", new)
+			case "old dangling symlink":
+				remove(old)
+				link("absent", old)
+			case "old points at new":
+				remove(old)
+				mkdir(new)
+				link("rimokon", old)
+			case "new file":
+				h.File("state/rimokon", "fixture", 0600)
+			case "no directories":
+				remove(old)
+			}
+			h.Run("bash", "-c", script).Want(0, naming.Path(base)+"\n", "")
+		})
+	}
 }
