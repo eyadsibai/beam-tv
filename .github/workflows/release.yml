@@ -61,7 +61,7 @@ jobs:
           fi
           for path in packaging/aur/{rimokon,rimokon-bin,beam-tv,beam-tv-bin}/PKGBUILD \
             packaging/aur/{install-files.sh,check-files.sh,check-arm64.sh,rimokon.install} \
-            packaging/homebrew/{Formula/rimokon.rb,Casks/rimokon.rb,formula_renames.json,cask_renames.json} \
+            packaging/homebrew/{Formula/rimokon.rb,Casks/rimokon.rb,tap.sh} \
             examples/systemd/rimokon-mpris.service; do
             if [ ! -f "$path" ]; then
               echo "missing rename input in approved tag: $path" >&2
@@ -537,6 +537,7 @@ jobs:
           TAP_KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
           TAG: ${{ inputs.tag || github.ref_name }}
         run: |
+          set -o pipefail
           if [ -z "$TAP_KEY" ]; then echo "no HOMEBREW_TAP_DEPLOY_KEY secret; skipping the tap"; exit 0; fi
           # Whatever tag started this job, the tap gets the latest release: redoing an older one
           # can't move it back, and a newer tag's replaced job isn't lost.
@@ -555,13 +556,7 @@ jobs:
           fi
           # The latest release's own job may still be uploading its app: wait for it a little.
           app_asset=Beam-macOS.zip
-          formula=packaging/homebrew/beam-tv.rb
-          cask=packaging/homebrew/beam.rb
-          if [ -f packaging/homebrew/Formula/rimokon.rb ]; then
-            app_asset=Rimokon-macOS.zip
-            formula=packaging/homebrew/Formula/rimokon.rb
-            cask=packaging/homebrew/Casks/rimokon.rb
-          fi
+          if [ -f packaging/homebrew/tap.sh ]; then app_asset=Rimokon-macOS.zip; fi
           mkdir -p macos/build
           for try in 1 2 3 4 5; do
             gh release download "$TAG" --pattern "$app_asset" --dir macos/build --clobber && break
@@ -577,19 +572,18 @@ jobs:
           src_sha=$(curl -fsSL "$tarball" | shasum -a 256 | cut -d' ' -f1)
           app_sha=$(shasum -a 256 "macos/build/$app_asset" | cut -d' ' -f1)
           git clone git@github.com:eyadsibai/homebrew-tap.git tap
-          mkdir -p tap/Formula tap/Casks
-          sed -e "s|refs/tags/v0.0.0.tar.gz|refs/tags/$TAG.tar.gz|" -e "s|sha256 \"0*\"|sha256 \"$src_sha\"|" \
-            "$formula" > "tap/Formula/$(basename "$formula")"
-          sed -e "s|version \"0.0.0\"|version \"$version\"|" -e "s|sha256 \"0*\"|sha256 \"$app_sha\"|" \
-            "$cask" > "tap/Casks/$(basename "$cask")"
-          if [ "$app_asset" = Rimokon-macOS.zip ]; then
-            for mapping in formula_renames.json cask_renames.json; do
-              if [ ! -f "tap/$mapping" ]; then printf '{}\n' > "tap/$mapping"; fi
-              jq -e -s 'if all(.[]; type == "object") then .[0] * .[1] else error("expected rename map objects") end' \
-                "tap/$mapping" "packaging/homebrew/$mapping" > "tap/$mapping.new"
-              mv "tap/$mapping.new" "tap/$mapping"
+          if [ -f packaging/homebrew/tap.sh ]; then
+            # Under both names, or people who have beam-tv stay where they are (tap.sh says why)
+            bash packaging/homebrew/tap.sh tap "$version" "$src_sha" "$app_sha"
+            for package in Formula/rimokon Formula/beam-tv Casks/rimokon Casks/beam; do
+              ruby -c "tap/$package.rb"
             done
-            git -C tap rm --ignore-unmatch Formula/beam-tv.rb Casks/beam.rb
+          else  # v0.12 and older
+            mkdir -p tap/Formula tap/Casks
+            sed -e "s|refs/tags/v0.0.0.tar.gz|refs/tags/$TAG.tar.gz|" -e "s|sha256 \"0*\"|sha256 \"$src_sha\"|" \
+              packaging/homebrew/beam-tv.rb > tap/Formula/beam-tv.rb
+            sed -e "s|version \"0.0.0\"|version \"$version\"|" -e "s|sha256 \"0*\"|sha256 \"$app_sha\"|" \
+              packaging/homebrew/beam.rb > tap/Casks/beam.rb
           fi
           cd tap
           git config user.name "github-actions[bot]"

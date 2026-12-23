@@ -1,11 +1,11 @@
 package ci
 
 import (
-	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -37,16 +37,6 @@ func TestRimokonArchRenameBridge(t *testing.T) {
 
 func TestRimokonPackageRenameArtifacts(t *testing.T) {
 	root := packagingRoot(t)
-	for name, want := range map[string]map[string]string{
-		"formula_renames.json": {"beam-tv": "rimokon"},
-		"cask_renames.json":    {"beam": "rimokon"},
-	} {
-		data, err := os.ReadFile(filepath.Join(root, "packaging/homebrew", name))
-		var got map[string]string
-		if err != nil || json.Unmarshal(data, &got) != nil || !reflect.DeepEqual(got, want) {
-			t.Errorf("%s must retain old name mapping: %s (%v)", name, data, err)
-		}
-	}
 	brew := packagingRead(t, filepath.Join(root, "packaging/homebrew/Formula/rimokon.rb"))
 	packagingRequireContains(t, brew, "class Rimokon < Formula", "bin_dir/\"rimokon\"", "%w[rimokon beam cast dlna]", `(share/"beam-tv/apps").install "apps/linux"`, `(share/"beam-tv/apps/linux").install_symlink`, `assert_path_exists share/"beam-tv/apps/linux/shell.qml"`)
 	cask := packagingRead(t, filepath.Join(root, "packaging/homebrew/Casks/rimokon.rb"))
@@ -56,7 +46,6 @@ func TestRimokonPackageRenameArtifacts(t *testing.T) {
 	w := ciWorkflowRead(t, ".github/workflows/release.yml")
 	ciWorkflowContains(t, "compatible asset verification", w.jobs["release"], "rimokon-linux-amd64", "rimokon-linux-arm64", "beam-linux-amd64", "beam-linux-arm64", "Rimokon-macOS.zip", "Beam-macOS.zip", "cmp")
 	ciWorkflowContains(t, "new package publisher", w.jobs["aur"], "rimokon rimokon-bin", "beam-tv beam-tv-bin", "git ls-remote")
-	ciWorkflowContains(t, "brew rename setup", w.jobs["tap"], "formula_renames.json", "cask_renames.json", "Formula/rimokon.rb", "Casks/rimokon.rb")
 	unit := packagingRead(t, filepath.Join(root, "examples/systemd/rimokon-mpris.service"))
 	packagingRequireContains(t, unit, "ExecStart=%h/.local/bin/rimokon mpris", "Alias=beam-mpris.service")
 }
@@ -74,7 +63,13 @@ func TestRimokonBinaryPackageKeepsVerifiedBytes(t *testing.T) {
 
 func TestRimokonHostedPackageUpgrade(t *testing.T) {
 	w := ciWorkflowRead(t, ".github/workflows/ci.yml")
-	ciWorkflowContains(t, "Homebrew local upgrade fixture", w.jobs["homebrew"], "brew install --formula beam/local/beam-tv", "formula_renames.json", "brew migrate --formula beam/local/beam-tv", "brew upgrade --formula --build-from-source beam/local/rimokon", "brew test beam/local/rimokon")
+	ciWorkflowContains(t, "Homebrew local upgrade fixture", w.jobs["homebrew"], "run: packaging/homebrew/check-upgrade.sh")
+	// A name or a flag after upgrade would hide that a plain one does nothing (homebrew_tap_test.go)
+	check := "\n" + packagingRead(t, filepath.Join(packagingRoot(t), "packaging/homebrew/check-upgrade.sh"))
+	packagingRequireContains(t, check, "\nbrew install eyadsibai/tap/beam-tv\n", "\nbrew update\nbrew upgrade\n", "  brew install --cask eyadsibai/tap/beam\n")
+	if strings.Contains(check, "brew migrate") || regexp.MustCompile(`brew trust [^|]`).MatchString(check) {
+		t.Error("the Homebrew check does what nobody who upgrades does")
+	}
 	ciWorkflowContains(t, "Nix old and new attributes", w.jobs["nix"], "packages.x86_64-linux.rimokon.drvPath", "packages.x86_64-linux.beam-tv.drvPath")
 }
 
@@ -98,7 +93,7 @@ func TestRimokonReleaseRequiresCompleteRenameInputs(t *testing.T) {
 			"packaging/aur/beam-tv/PKGBUILD", "packaging/aur/beam-tv-bin/PKGBUILD",
 			"packaging/aur/install-files.sh", "packaging/aur/check-files.sh", "packaging/aur/check-arm64.sh", "packaging/aur/rimokon.install",
 			"packaging/homebrew/Formula/rimokon.rb", "packaging/homebrew/Casks/rimokon.rb",
-			"packaging/homebrew/formula_renames.json", "packaging/homebrew/cask_renames.json",
+			"packaging/homebrew/tap.sh",
 			"examples/systemd/rimokon-mpris.service",
 		}},
 	} {

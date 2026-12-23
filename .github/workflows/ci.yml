@@ -1052,8 +1052,8 @@ jobs:
           name: Beam-macOS-screenshots
           path: shots/
 
-  # Install an older fixture, then migrate and upgrade it to this checkout
-  # through the same local tap metadata and source formula used in releases.
+  # The published v0.12.0, upgraded to this checkout with a plain `brew upgrade`: the commands
+  # and the app
   homebrew:
     needs: plan
     if: ${{ !cancelled() && needs.plan.outputs.mac != 'false' }}
@@ -1066,49 +1066,5 @@ jobs:
         continue-on-error: true
         run: brew style packaging/homebrew/Formula/rimokon.rb packaging/homebrew/Casks/rimokon.rb
 
-      - name: Migrate, upgrade and test the formula
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: "1"
-        shell: bash
-        run: |
-          set -euo pipefail
-          brew tap-new --no-git beam/local
-          tap="$(brew --repository)/Library/Taps/beam/homebrew-local"
-          scratch=$(mktemp -d)
-          trap 'rm -rf "$scratch"' EXIT
-          mkdir -p "$scratch/beam-tv-0.12.0"
-          printf '#!/bin/sh\nprintf "old fixture\\n"\n' > "$scratch/beam-tv-0.12.0/beam"
-          chmod +x "$scratch/beam-tv-0.12.0/beam"
-          tar -czf "$scratch/beam-tv-0.12.0.tar.gz" -C "$scratch" beam-tv-0.12.0
-          old_sha=$(shasum -a 256 "$scratch/beam-tv-0.12.0.tar.gz" | cut -d ' ' -f1)
-          cat > "$tap/Formula/beam-tv.rb" <<RUBY
-          class BeamTv < Formula
-            desc "Old package layout for the upgrade test"
-            homepage "https://github.com/eyadsibai/beam-tv"
-            url "file://$scratch/beam-tv-0.12.0.tar.gz"
-            sha256 "$old_sha"
-            license "MIT"
-            def install
-              bin.install "beam"
-            end
-          end
-          RUBY
-          brew install --formula beam/local/beam-tv
-          test "$(beam)" = "old fixture"
-          git archive --format=tar.gz --prefix=rimokon-0.13.0/ HEAD > "$scratch/rimokon-0.13.0.tar.gz"
-          new_sha=$(shasum -a 256 "$scratch/rimokon-0.13.0.tar.gz" | cut -d ' ' -f1)
-          sed -e "s|https://github.com/eyadsibai/beam-tv/archive/refs/tags/v0.0.0.tar.gz|file://$scratch/rimokon-0.13.0.tar.gz|" \
-            -e "s|sha256 \"[0-9a-f]*\"|sha256 \"$new_sha\"|" \
-            packaging/homebrew/Formula/rimokon.rb > "$tap/Formula/rimokon.rb"
-          cp packaging/homebrew/formula_renames.json packaging/homebrew/cask_renames.json "$tap/"
-          mkdir -p "$tap/Casks"
-          cp packaging/homebrew/Casks/rimokon.rb "$tap/Casks/"
-          rm "$tap/Formula/beam-tv.rb"
-          brew migrate --formula beam/local/beam-tv
-          brew upgrade --formula --build-from-source beam/local/rimokon
-          brew test beam/local/rimokon
-          canonical=$(brew --prefix beam/local/rimokon)
-          legacy=$(brew --prefix beam/local/beam-tv)
-          test "$canonical" = "$legacy"
-          test "$(command -v rimokon)" -ef "$(command -v beam)"
-          file "$(brew --prefix beam/local/rimokon)/libexec/.local/bin/rimokon"
+      - name: Upgrade from v0.12.0, then move to the new name
+        run: packaging/homebrew/check-upgrade.sh

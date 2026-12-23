@@ -1,7 +1,7 @@
 name: AUR
 
 # Checks that the AUR packages (beam-tv-bin and beam-tv) build from this checkout, as if it
-# were a release. The full core tests and package installer read across the tree;
+# were a release. The core tests here and the package installer read across the tree;
 # all changes trigger this check so new inputs cannot silently escape it.
 # The release workflow (release.yml) builds and pushes them for each tag.
 
@@ -22,6 +22,8 @@ concurrency:
 jobs:
   aur:
     runs-on: ubuntu-latest
+    env:
+      VERSION: 0.13.0 # the release that this checkout is packaged as
     container:
       image: archlinux:base-devel
       # An init as process 1, as a real system has: the caster's service leaves its client, and
@@ -40,7 +42,7 @@ jobs:
           useradd -m builder
           # beam-tv and beam-tv-bin as a release of this checkout: its source as GitHub's tag
           # tarball has it, and beam built as the release workflow builds it
-          v=0.13.0
+          v=$VERSION
           git archive --prefix=rimokon-$v/ -o /home/builder/rimokon-$v.tar.gz HEAD
           (cd core && CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o /home/builder/rimokon-$v-x86_64 ./cmd/beam)
           for p in rimokon rimokon-bin; do
@@ -80,11 +82,15 @@ jobs:
             done'
       - name: Verify arm64 finished binary package bytes
         run: su builder -c 'bash "$GITHUB_WORKSPACE/packaging/aur/check-arm64.sh" "$HOME/rimokon-bin-arm64"'
-      - name: Full native suite on Arch
+      # Arch's shells, FFmpeg, D-Bus, Node and Go are newer than Ubuntu's, where ci.yml runs every
+      # test. The rest need namespaces that this container can't make.
+      - name: Tests that use Arch's own tools
         run: |
           su builder -c 'set -e
-            cd ~/rimokon/src/rimokon-0.13.0/core
-            BEAM_NO_DISCOVERY=1 go test ./...'
+            cd ~/rimokon/src/rimokon-$VERSION/core
+            BEAM_NO_DISCOVERY=1 BEAM_CONTRACT_STRICT=1 go test -timeout 25m \
+              ./internal/caster ./internal/ci ./internal/installer ./internal/mpris ./internal/shared/dbus \
+              ./internal/contract/completions ./internal/contract/mpris'
       - name: Verify package rename upgrades
         run: |
           for p in beam-tv beam-tv-bin; do

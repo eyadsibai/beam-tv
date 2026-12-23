@@ -9,6 +9,7 @@ cask "rimokon" do
   desc "Menu-bar remote for LG, Samsung, Android/Google and DLNA TVs and Sonos"
   homepage "https://github.com/eyadsibai/beam-tv"
 
+  conflicts_with cask: "eyadsibai/tap/beam"
   depends_on formula: "eyadsibai/tap/rimokon"
   depends_on macos: ">= :ventura"
 

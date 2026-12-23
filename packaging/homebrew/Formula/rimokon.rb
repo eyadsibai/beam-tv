@@ -9,6 +9,9 @@ class Rimokon < Formula
   license "MIT"
   head "https://github.com/eyadsibai/beam-tv.git", branch: "main"
 
+  # The package of the old name has the same programs (tap.sh makes it from this file)
+  conflicts_with "eyadsibai/tap/beam-tv", because: "both install rimokon and beam"
+
   # The same programs as the AUR package and the Nix flake; docs/install.md says what each is for
   depends_on "go" => :build
   depends_on "ffmpeg"
@@ -45,7 +48,7 @@ class Rimokon < Formula
     skill = Pathname.new("skills/beam/SKILL.md") unless skill.file?
     (data/"skills/beam").install skill
     ln_s "beam", data/"skills/rimokon"
-    ln_s "beam-tv", pkgshare
+    ln_s "beam-tv", share/"rimokon"
     # The remote app, Linux only (a Quickshell app: beam remote --window, beam cast --window).
     # beam finds it at ../../../share/beam-tv/apps/linux from libexec/.local/bin.
     if OS.linux?
@@ -72,7 +75,7 @@ class Rimokon < Formula
       The menu-bar app: brew install --cask eyadsibai/tap/rimokon
 
       Let an AI agent drive Beam: in Claude Code, /plugin marketplace add eyadsibai/beam-tv
-      then /plugin install beam@beam-tv (or copy #{opt_pkgshare}/skills/rimokon/SKILL.md
+      then /plugin install beam@beam-tv (or copy #{opt_share}/rimokon/skills/rimokon/SKILL.md
       into your agent's skills/rimokon folder if it is not installed already).
     EOS
   end
@@ -103,8 +106,8 @@ class Rimokon < Formula
     assert_match "_beam", (bash_completion/"cast").read
     assert_path_exists fish_completion/"beam.fish"
     assert_path_exists fish_completion/"rimokon.fish"
-    assert_path_exists pkgshare/"skills/rimokon/SKILL.md"
-    assert_equal (share/"beam-tv/skills/beam").realpath, (pkgshare/"skills/rimokon").realpath
+    assert_path_exists share/"rimokon/skills/rimokon/SKILL.md"
+    assert_equal (share/"beam-tv/skills/beam").realpath, (share/"rimokon/skills/rimokon").realpath
     refute_path_exists testpath/"config/rimokon"
     assert_equal "paired\n", (testpath/"config/beam/keys/sentinel").read
     if OS.linux?

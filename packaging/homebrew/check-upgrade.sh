@@ -1,0 +1,101 @@
+#!/usr/bin/env bash
+# Upgrades the real v0.12.0 from Homebrew to this checkout as people do, with a plain
+# `brew update` and `brew upgrade`, then moves to the new name by the commands that the old
+# package shows. On a Mac, the app too. It installs and removes packages and leaves its files
+# behind, so it runs only on GitHub or in a container.
+set -euo pipefail
+[[ ${GITHUB_ACTIONS:-} == true || -e /run/.containerenv || -e /.dockerenv ]] ||
+  { echo "check-upgrade.sh: only on GitHub or in a container" >&2; exit 1; }
+cd "$(dirname "$0")/../.."
+# The tap as it was when v0.12.0 was the latest release
+published=352eb3402be502dcef61558788f526089e1536b0
+version=0.13.0
+mac=; [[ $(uname) != Darwin ]] || mac=1
+export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_AUTOREMOVE=1 BEAM_NO_DISCOVERY=1
+unset HOMEBREW_NO_REQUIRE_TAP_TRUST
+step() { printf '\n== %s\n' "$*"; }
+fail() { echo "check-upgrade.sh: $*" >&2; exit 1; }
+sha() { shasum -a 256 "$1" | cut -d' ' -f1; }
+installed() { [[ $(brew list "--$1" --versions "$2") == "$2 $3" ]] || fail "$1 $2 isn't at $3"; }
+same_program() { [[ $(command -v rimokon) -ef $(command -v beam) ]] || fail "rimokon and beam aren't the same program"; }
+untrusted() { if brew trust | grep -Eq '/rimokon$'; then fail "$*"; fi; }
+
+scratch=$(mktemp -d)
+tap=$scratch/tap
+git clone -q https://github.com/eyadsibai/homebrew-tap.git "$tap"
+git -C "$tap" checkout -q -B main "$published"
+git -C "$tap" config user.name test
+git -C "$tap" config user.email test@example.invalid
+
+step "v0.12.0, by its full name as the README has it"
+# What the machine came with stays as it is: a plain upgrade would take all of it along
+for kind in formula ${mac:+cask}; do
+  while read -r name; do
+    brew pin "--$kind" "$name" >/dev/null 2>&1 || echo "not pinned: $name"
+  done < <(brew list "--$kind" -1)
+done
+brew tap eyadsibai/tap "$tap"
+brew install eyadsibai/tap/beam-tv
+installed formula beam-tv 0.12.0
+[[ $(beam version) == *v0.12.0 ]] || fail "beam isn't v0.12.0"
+if [[ $mac ]]; then
+  brew install --cask eyadsibai/tap/beam
+  installed cask beam 0.12.0
+  [[ -d /Applications/Beam.app ]] || fail "no Beam.app"
+fi
+
+step "publish this checkout as v$version, as release.yml does"
+# (Homebrew reads the version from this name)
+source=$scratch/rimokon-$version.tar.gz
+git archive --format=tar.gz --prefix="rimokon-$version/" -o "$source" HEAD
+if [[ $mac ]]; then
+  # v0.12.0's app under the new name: this checks the packages; the macos-app job builds the app
+  ditto -x -k "$(brew --cache --cask eyadsibai/tap/beam)" "$scratch"
+  mv "$scratch/Beam.app" "$scratch/Rimokon.app"
+  ditto -c -k --keepParent "$scratch/Rimokon.app" "$scratch/Rimokon-macOS.zip"
+else
+  echo "no app on Linux" >"$scratch/Rimokon-macOS.zip"
+fi
+bash packaging/homebrew/tap.sh "$tap" "$version" "$(sha "$source")" "$(sha "$scratch/Rimokon-macOS.zip")"
+for file in "$tap"/Formula/*.rb "$tap"/Casks/*.rb; do
+  sed -e "s|^  url \".*\.tar\.gz\"|  url \"file://$source\"|" \
+    -e "s|^  url \".*\.zip\"|  url \"file://$scratch/Rimokon-macOS.zip\"|" "$file" >"$scratch/local.rb"
+  cp "$scratch/local.rb" "$file"
+done
+git -C "$tap" add -A
+git -C "$tap" commit -qm "rimokon $version"
+
+step "brew update, brew upgrade"
+untrusted "rimokon is trusted before the upgrade, so this would prove nothing"
+brew update
+brew upgrade
+[[ $(beam version) == *"v$version" ]] || fail "brew upgrade left $(beam version)"
+installed formula beam-tv "$version"
+same_program
+if [[ $mac ]]; then
+  installed cask beam "$version"
+  [[ -d /Applications/Rimokon.app && ! -e /Applications/Beam.app ]] || fail "Rimokon.app didn't replace Beam.app"
+fi
+untrusted "the upgrade needed rimokon to be trusted"
+brew test eyadsibai/tap/beam-tv
+
+step "the new name, by the commands that the old package shows"
+# Nothing of the tap is trusted, as for someone new
+brew untrust --formula eyadsibai/tap/beam-tv
+shown=$tap/Formula/beam-tv.rb want=2
+if [[ $mac ]]; then
+  brew untrust --cask eyadsibai/tap/beam
+  shown=$tap/Casks/beam.rb want=4
+fi
+grep -E '^ +brew (un)?install --(formula|cask) (eyadsibai/tap/)?(beam|beam-tv|rimokon)$' "$shown" >"$scratch/commands"
+[[ $(wc -l <"$scratch/commands") -eq $want ]] || fail "$shown doesn't show the $want commands"
+bash -euxo pipefail "$scratch/commands" </dev/null
+installed formula rimokon "$version"
+if brew list --formula -1 | grep -Fxq beam-tv; then fail "beam-tv is still installed"; fi
+if [[ $mac ]]; then
+  installed cask rimokon "$version"
+  [[ -d /Applications/Rimokon.app ]] || fail "no Rimokon.app"
+fi
+same_program
+brew test eyadsibai/tap/rimokon
+printf '\nv0.12.0 upgrades to v%s, and moves to the new name\n' "$version"

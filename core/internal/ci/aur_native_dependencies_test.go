@@ -22,12 +22,11 @@ func TestAURCurrentCheckToolsAreProvisioned(t *testing.T) {
 		t.Fatal("AUR test tools step does not install the tools")
 	}
 	tools := strings.Fields(command)
-	// Preserve the full Arch test environment even though the source package
-	// only checks fast native units locally.
+	// The strict Arch tests need them all: the source package only checks fast units itself.
 	declared := []string{"go", "ffmpeg", "jq", "iproute2", "openssl", "dbus", "git", "nodejs", "fish", "zsh", "procps-ng"}
 	for _, tool := range declared {
 		if !slices.Contains(tools, tool) {
-			t.Errorf("full Arch CI requires %s but CI does not provision it", tool)
+			t.Errorf("the Arch tests require %s but CI does not provision it", tool)
 		}
 	}
 	for _, tool := range []string{"python", "python3", "uv", "yt-dlp"} {

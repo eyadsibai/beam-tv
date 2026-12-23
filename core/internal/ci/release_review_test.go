@@ -12,7 +12,7 @@ import (
 	"testing"
 )
 
-// Both AUR packages consume the source tree (including the full Go suite and
+// Both AUR packages consume the source tree (including the Go tests and
 // install-files.sh inputs). An unrestricted change trigger remains correct if a
 // future source or packaging script reads another path.
 func TestAURWorkflowCoversAllSourceInputs(t *testing.T) {
@@ -343,16 +343,21 @@ func TestNixWrapperIncludesLinuxGetent(t *testing.T) {
 	ciWorkflowContains(t, "Nix wrapper", wrapper, "lib.optionals stdenvNoCC.hostPlatform.isLinux [ glibc.getent ]", "--suffix PATH : ${lib.makeBinPath", "doInstallCheck = stdenvNoCC.hostPlatform.isLinux;", "installCheckPhase", "${glibc.getent}/bin/getent", "grep -aF", "${glibc.getent}/bin/getent --version")
 }
 
-func TestAURCheckCommentMatchesNativeSuite(t *testing.T) {
+func TestAURTestsAreStrictAndThePackageCheckIsShort(t *testing.T) {
 	pkg := aurPKGBUILD(t, "rimokon")
 	_, body, _ := strings.Cut(pkg, "check() {")
 	check, _, _ := strings.Cut(body, "\n}")
 	ciWorkflowContains(t, "short source package check", check, "./rimokon version", `"v$pkgver"`, "go test ./internal/version ./internal/shared/apps ./internal/shared/config", "BEAM_NO_DISCOVERY=1")
 	ciWorkflowExcludes(t, "short source package check", check, "go test ./...")
 	job := ciWorkflowRead(t, ".github/workflows/aur.yml").jobs["aur"]
-	full := proofStep(t, job, "Full native suite on Arch")
-	ciWorkflowContains(t, "full Arch CI check", full, "BEAM_NO_DISCOVERY=1 go test ./...")
-	ciWorkflowExcludes(t, "full Arch CI check", full, "continue-on-error:", "        if:", "|| true")
+	// They must not pass by skipping, nor stop at go test's ten minutes: ci.yml has every test
+	arch := proofStep(t, job, "Tests that use Arch's own tools")
+	ciWorkflowContains(t, "Arch tests", arch, "BEAM_NO_DISCOVERY=1 BEAM_CONTRACT_STRICT=1 go test -timeout 25m", "rimokon-$VERSION/core",
+		"./internal/caster ", "./internal/ci ", "./internal/installer ", "./internal/mpris ", "./internal/shared/dbus ", "./internal/contract/completions ", "./internal/contract/mpris'")
+	ciWorkflowExcludes(t, "Arch tests", arch, "continue-on-error:", "        if:", "|| true")
+	if n := strings.Count(job, "0.13.0"); n != 1 {
+		t.Errorf("the AUR job has its version %d times, want once, as VERSION", n)
+	}
 }
 
 func TestLinuxReleaseGateRequiresAllExactTagJobs(t *testing.T) {
