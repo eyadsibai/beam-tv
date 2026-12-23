@@ -1,5 +1,5 @@
 // Package mpris is beam mpris, the media keys: the TV on the session bus as a media player
-// (MPRIS, org.mpris.MediaPlayer2.beam_tv) while there's something on it to control, so
+// (MPRIS, org.mpris.MediaPlayer2.rimokon) while there's something on it to control, so
 // desktop media keys, playerctl and bar widgets control it: what the caster plays, through
 // the caster, and otherwise a media app in front on the TV, through beam tv. It runs `beam`
 // and `cast` as programs, as mpris.py did; the D-Bus client is internal/shared/dbus.
@@ -33,7 +33,7 @@ control what's on the TV:
     screen, an HDMI input, or Moonlight): play/pause/stop and fast-forward /
     rewind (as next / previous) through ` + "`beam tv`" + `.
 
-The player (org.mpris.MediaPlayer2.beam_tv) is only on the bus while there's
+The player (org.mpris.MediaPlayer2.rimokon) is only on the bus while there's
 something on the TV to control, so the laptop's own players keep the media keys
 the rest of the time. A second copy exits quietly. Settings come from
 ~/.config/beam/config.toml: default selects the TV (dlna, chromecast: casting
@@ -43,7 +43,7 @@ offered here, since ` + "`beam vol`" + ` would change the speaker.
 `
 
 const (
-	busName    = "org.mpris.MediaPlayer2.beam_tv"
+	busName    = "org.mpris.MediaPlayer2.rimokon"
 	lockName   = "io.github.beamtv.MprisBridge" // held for life: one bridge per session
 	objectPath = "/org/mpris/MediaPlayer2"
 	noTrack    = "/org/mpris/MediaPlayer2/TrackList/NoTrack"

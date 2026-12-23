@@ -1697,7 +1697,7 @@ func TestALinkThatLeadsHomeWakesNoTV(t *testing.T) {
 		if k.state != "error" || !strings.HasPrefix(k.message, c.message) || len(k.runs) != 0 {
 			t.Errorf("%s: %s (%s), ran %q", c.found, k.state, k.message, k.runs)
 		}
-		log, _ := os.ReadFile(filepath.Join(k.dir, "state", "beam", "beam.log"))
+		log, _ := os.ReadFile(filepath.Join(k.dir, "state", "rimokon", "beam.log"))
 		if !strings.Contains(string(log), "error (url, 1 of 1): "+c.log) || strings.Contains(string(log), "127.0.0.1") || strings.Contains(string(log), "::1") {
 			t.Errorf("log: %s", log)
 		}

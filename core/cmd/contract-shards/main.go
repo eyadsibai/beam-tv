@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/eyadsibai/beam-tv/core/internal/shared/naming"
 )
 
 const rootPackage = "github.com/eyadsibai/beam-tv/core/internal/contract"
@@ -48,6 +50,7 @@ var seconds = map[string]int{
 	"mpris":          1,
 	"plugin":         1,
 	"refusals":       2,
+	"renamed":        3,
 	"samsung":        334,
 	"scenes":         5,
 	"screen":         1,
@@ -169,7 +172,7 @@ func run(args []string) error {
 
 	// A missing BEAM_BIN must not silently exercise another source build.
 	artifact := os.Getenv("BEAM_BIN")
-	if !filepath.IsAbs(artifact) || filepath.Base(artifact) != "beam" || os.Getenv("BEAM_CONTRACT_STRICT") != "1" {
+	if !filepath.IsAbs(artifact) || !naming.IsCommand(filepath.Base(artifact)) || os.Getenv("BEAM_CONTRACT_STRICT") != "1" {
 		return fmt.Errorf("run needs BEAM_CONTRACT_STRICT=1 and BEAM_BIN set to the absolute path of the built beam")
 	}
 	cmd = exec.Command("go", append([]string{"test", "-count=1", "-p", "1", "-timeout", "30m", "-v"}, packages...)...)

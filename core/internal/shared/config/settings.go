@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/naming"
 )
 
 // Prefixes of the TV and speaker settings.
@@ -40,26 +41,30 @@ func home() string {
 	return "/"
 }
 
-// ConfigDir is $XDG_CONFIG_HOME/beam, or ~/.config/beam.
-func ConfigDir() string {
-	base := os.Getenv("XDG_CONFIG_HOME")
+// folder is Beam's in what the variable says, or in this one of the home folder's:
+// naming.Path says by which name.
+func folder(variable string, orInHome ...string) string {
+	base := os.Getenv(variable)
 	if base == "" {
-		base = filepath.Join(home(), ".config")
+		base = filepath.Join(append([]string{home()}, orInHome...)...)
 	}
-	return filepath.Join(base, "beam")
+	return naming.Path(base)
 }
 
-// ConfigFile is the user settings file, ~/.config/beam/config.toml.
+// ConfigDir is $XDG_CONFIG_HOME/rimokon, or ~/.config/rimokon; beam there before the rename.
+func ConfigDir() string { return folder("XDG_CONFIG_HOME", ".config") }
+
+// StateDir is ~/.local/state/rimokon, or beam: what the tools learn and remember between runs.
+func StateDir() string { return folder("XDG_STATE_HOME", ".local", "state") }
+
+// CacheDir is ~/.cache/rimokon, or beam: pictures, which can go at any time.
+func CacheDir() string { return folder("XDG_CACHE_HOME", ".cache") }
+
+// ConfigFile is the user settings file, config.toml in ConfigDir.
 func ConfigFile() string { return filepath.Join(ConfigDir(), "config.toml") }
 
 // LearnedFile is where what the tools learn goes when the config is read-only.
-func LearnedFile() string {
-	base := os.Getenv("XDG_STATE_HOME")
-	if base == "" {
-		base = filepath.Join(home(), ".local", "state")
-	}
-	return filepath.Join(base, "beam", "learned")
-}
+func LearnedFile() string { return filepath.Join(StateDir(), "learned") }
 
 // ParseSettings reads KEY=value lines as the shell reads them (quotes, export, $VAR),
 // skipping comments and lines that don't parse.

@@ -90,7 +90,8 @@ type argv struct {
 }
 
 func beamArgv(h *Home, args []string) argv {
-	return argv{what: "beam " + strings.Join(args, " "), args: append([]string{h.Path("install/bin/beam")}, args...)}
+	// (by its new name: as beam it would say so on the terminal first)
+	return argv{what: "beam " + strings.Join(args, " "), args: append([]string{h.Path("install/bin/rimokon")}, args...)}
 }
 
 // terminal starts beam in a terminal: reads is whether what's written there is read, and
