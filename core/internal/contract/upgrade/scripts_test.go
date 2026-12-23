@@ -16,7 +16,7 @@ import (
 // lines are what's in people's scripts and crontabs: beam by its old name, with its old
 // variables. They're run in this order, in two homes that are the same but for the program.
 var lines = []string{
-	"beam version >/dev/null",
+	"beam version",
 	"beam tv host",
 	"BEAM_TV=bed beam tv host",
 	"BEAM_TV=nosuch beam tv host",
@@ -64,9 +64,12 @@ var lines = []string{
 	"cast nosuch",
 	"tv-screen status",
 	"beam --complete tvs",
-	"beam tv off --in 45m >/dev/null; beam tv off --cancel",
+	"beam tv off --in 45m",
+	"beam tv off --cancel",
 	"beam tv off --in never",
-	"beam mcp < ask | jq -c '[.result.tools[].name]'",
+	"beam mcp < ask | jq -c '[.result.tools[]|{(.name): true}]|add'", // by name: a new tool may stand between them
+	"beam mcp nosuch",
+	"beam web --port x",
 	"beam doctor >/dev/null 2>&1",
 	// Help and usage have new words. The exit codes are the same
 	"beam >/dev/null 2>&1",
@@ -77,6 +80,24 @@ var lines = []string{
 	"beam settings nosuch 2>/dev/null",
 	"beam settings migrate 2>/dev/null",
 	"beam off; beam status --json | jq .tv; beam on",
+}
+
+// known is the one thing that a line's output says in another way since, and nothing else in it may differ.
+var known = map[string]struct{ was, now *regexp.Regexp }{
+	"beam version": {regexp.MustCompile(`stdout: Beam v\S+`), regexp.MustCompile(`stdout: Rimokon (v|devel-)\S+`)},
+	"beam tv off --in 45m": {regexp.MustCompile(`\(cancel: beam -t living tv off --cancel\)`),
+		regexp.MustCompile(`\(cancel: rimokon -t living tv off --cancel\)`)},
+}
+
+// asKnown has the same words for a line's known change in what both said. ok is false when either
+// doesn't say it once: then it isn't the known change.
+func asKnown(line, was, now string) (a, b string, ok bool) {
+	k, is := known[line]
+	if !is {
+		return was, now, true
+	}
+	once := func(re *regexp.Regexp, text string) bool { return len(re.FindAllString(text, -1)) == 1 }
+	return k.was.ReplaceAllString(was, "(known)"), k.now.ReplaceAllString(now, "(known)"), once(k.was, was) && once(k.now, now)
 }
 
 // Ways the lines are run: a script's, and cron's, which has next to nothing in its environment.
@@ -127,6 +148,11 @@ func TestScriptsSeeNoChange(t *testing.T) {
 				}
 				a, b := was.say(way), now.say(way)
 				for i := range a {
+					var ok bool
+					if a[i].text, b[i].text, ok = asKnown(a[i].line, a[i].text, b[i].text); !ok {
+						t.Errorf("$ %s\nits known change isn't there:\n%s", a[i].line, changed(a[i].text, b[i].text))
+						continue
+					}
 					if a[i].text == b[i].text {
 						continue
 					}
@@ -230,6 +256,30 @@ func TestLostOf(t *testing.T) {
 	} {
 		if lost, ok := lostOf(said(c.was), said(c.now)); !ok || len(lost) != c.lost {
 			t.Errorf("%s, now %s: lost %q, %t", c.was, c.now, lost, ok)
+		}
+	}
+}
+
+func TestAKnownChangeIsAllThatMayDiffer(t *testing.T) {
+	const line = "beam version"
+	for _, c := range []struct {
+		was, now string
+		same     bool
+	}{
+		{"stdout: Beam v0.12.0\n", "stdout: Rimokon v0.13.0\n", true},
+		{"stdout: Beam v0.12.0\n", "stdout: Rimokon devel-6ef84f484e0c+dirty\n", true},
+		{"stdout: Beam v0.12.0\n", "stdout: Rimokon v0.13.0 (new)\n", false},
+		{"stdout: Beam v0.12.0\n", "stdout: Beam v0.13.0\n", false},
+		{"stdout: Beam v0.12.0\n", "stdout: \n", false},
+	} {
+		a, b, ok := asKnown(line, c.was, c.now)
+		if same := ok && a == b; same != c.same {
+			t.Errorf("%q, now %q: the same: %t, want %t", c.was, c.now, same, c.same)
+		}
+	}
+	for line := range known {
+		if !slices.Contains(lines, line) {
+			t.Errorf("%q isn't one of the lines", line)
 		}
 	}
 }

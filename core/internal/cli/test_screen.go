@@ -75,7 +75,7 @@ func (c *command) testScreen(ctx context.Context, args []string, tv *config.Dict
 			return c.die(err.Error())
 		}
 		if err != nil && err != ctx.Err() {
-			fmt.Fprintln(c.stderr, "beam:", err)
+			fmt.Fprintf(c.stderr, "%s: %v\n", naming.Command(), err)
 		}
 		return 0
 	})

@@ -17,6 +17,7 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 	proc "github.com/eyadsibai/beam-tv/core/internal/shared/command"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/naming"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/netdial"
 	"github.com/eyadsibai/beam-tv/core/internal/web"
 )
@@ -91,7 +92,7 @@ func port(s string) (int, error) {
 func (b *beam) webFirst(args []string) (code int, done bool) {
 	o, err := parseWeb(args)
 	if err != nil {
-		fmt.Fprintf(b.stderr, "%srimokon web: error: %s\n", webUsage, err)
+		fmt.Fprintf(b.stderr, "%s%s web: error: %s\n", webUsage, naming.Command(), err)
 		b.logErr = "wrong options"
 		return 2, true
 	}
@@ -122,7 +123,7 @@ func (b *beam) web(ctx context.Context, tv string, args []string) int {
 	}
 	l, err := net.Listen("tcp", net.JoinHostPort(host, strconv.Itoa(o.port)))
 	if err != nil && !webRunsAt(host, o.port) {
-		fmt.Fprintf(b.stderr, "rimokon web: can't listen on %s:%d (%s); try --port\n", host, o.port, proc.Why(err))
+		fmt.Fprintf(b.stderr, "%s web: can't listen on %s:%d (%s); try --port\n", naming.Command(), host, o.port, proc.Why(err))
 		b.logErr = "can't listen: " + proc.Why(err)
 		return 1
 	}

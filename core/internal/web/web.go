@@ -36,6 +36,7 @@ import (
 
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/naming"
 )
 
 //go:embed web.html
@@ -229,7 +230,7 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		}
 		if p != http.ErrAbortHandler {
 			// Not the request: its address may carry the key
-			fmt.Fprintf(os.Stderr, "rimokon web: error: %v\n%s", p, debug.Stack())
+			fmt.Fprintf(os.Stderr, "%s web: error: %v\n%s", naming.Command(), p, debug.Stack())
 			beamlog.LogSafe("web", "ERROR", "error in a request", fmt.Sprint(p))
 		}
 		panic(http.ErrAbortHandler) // the connection ends here

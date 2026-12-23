@@ -30,6 +30,7 @@ import (
 
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/naming"
 	"github.com/eyadsibai/beam-tv/core/internal/version"
 )
 
@@ -338,7 +339,7 @@ func (s *Server) call(id json.RawMessage, params map[string]json.RawMessage, now
 func (s *Server) run(ctx context.Context, t *tool, args *py.Object) (o outcome) {
 	defer func() {
 		if p := recover(); p != nil {
-			fmt.Fprintf(os.Stderr, "rimokon mcp: error in %s: %v\n", t.name, p)
+			fmt.Fprintf(os.Stderr, "%s mcp: error in %s: %v\n", naming.Command(), t.name, p)
 			beamlog.LogSafe("mcp", "ERROR", "error in "+t.name, fmt.Sprint(p))
 			o = outcome{t.name + ": internal error", true}
 		}

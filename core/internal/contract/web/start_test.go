@@ -153,16 +153,19 @@ func TestAPortThatIsTaken(t *testing.T) {
 	must(t, os.MkdirAll(filepath.Dir(w.Path(tokenFile)), 0o700))
 	const token = "the-key-the-phones-have-now\n"
 	w.File(tokenFile, token, 0o600)
-	for _, args := range [][]string{nil, {"--new-token"}} {
+	for _, c := range []struct {
+		name string // the program's: what it says starts with it
+		args []string
+	}{{"beam", nil}, {"rimokon", []string{"--new-token"}}} {
 		l, err := net.Listen("tcp4", "127.0.0.1:0")
 		must(t, err)
 		defer l.Close()
 		address := l.Addr().String()
 		_, port, err := net.SplitHostPort(address)
 		must(t, err)
-		p := w.Beam(append([]string{"web", "--host", "127.0.0.1", "--port", port}, args...)...)
+		p := w.Run(c.name, append([]string{"web", "--host", "127.0.0.1", "--port", port}, c.args...)...)
 		equals(t, p.Code, 1)
-		if p.Out != "" || p.Err != "rimokon web: can't listen on "+address+" (Address already in use); try --port\n" {
+		if p.Out != "" || p.Err != c.name+" web: can't listen on "+address+" (Address already in use); try --port\n" {
 			t.Fatal("unexpected output for an occupied port")
 		}
 		if read(t, w.Path(tokenFile)) != token {
@@ -197,7 +200,9 @@ func TestTheHelpAndWrongOptions(t *testing.T) {
 		{[]string{"--port"}, "argument --port: expected one argument"},
 		{[]string{"now"}, "unrecognized arguments: now"},
 	} {
-		w.Beam(append([]string{"web"}, tc.args...)...).Want(2, "", usage+"rimokon web: error: "+tc.why+"\n")
+		for _, name := range []string{"beam", "rimokon"} { // the usage has the new name; the error, the one that was run
+			w.Run(name, append([]string{"web"}, tc.args...)...).Want(2, "", usage+name+" web: error: "+tc.why+"\n")
+		}
 	}
 }
 

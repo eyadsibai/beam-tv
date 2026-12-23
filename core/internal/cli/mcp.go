@@ -12,6 +12,7 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/mcp"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/naming"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/term"
 )
 
@@ -62,12 +63,12 @@ func (b *beam) mcp(ctx context.Context) int {
 			fmt.Fprint(b.stdout, mcpHelp)
 			return 0
 		}
-		fmt.Fprintf(b.stderr, "usage: rimokon mcp [-h]\nrimokon mcp: error: unrecognized arguments: %s\n", strings.Join(args, " "))
+		fmt.Fprintf(b.stderr, "usage: rimokon mcp [-h]\n%s mcp: error: unrecognized arguments: %s\n", naming.Command(), strings.Join(args, " "))
 		b.logErr = "unrecognized arguments"
 		return 2
 	}
 	if _, err := term.Get(os.Stdin.Fd()); err == nil {
-		fmt.Fprintln(b.stderr, "rimokon mcp: this is an MCP server: an AI app starts it and talks to it on stdin. See rimokon mcp --help.")
+		fmt.Fprintln(b.stderr, naming.Command()+" mcp: this is an MCP server: an AI app starts it and talks to it on stdin. See rimokon mcp --help.")
 		beamlog.LogSafe("mcp", "WARN", "started in a terminal", "")
 	}
 	b.serves = true
