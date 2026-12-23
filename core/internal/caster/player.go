@@ -60,6 +60,7 @@ type queuePlayer struct {
 	jumps      bool    // it's to
 	owes       bool    // a pause came before it plays: to be made once it does (#684)
 	subs       bool    // it has subtitles
+	waits      bool    // paused before it was got ready: the TV has nothing of it (wait)
 
 	seen            bool // it has played
 	idles, unknowns int  // looks in a row that found the TV stopped, or got no answer
@@ -421,7 +422,7 @@ func (p *queuePlayer) set(state, message string) {
 		p.midRun, p.wentOn, p.goesOn = time.Time{}, time.Time{}, time.Time{}
 		p.pausing = pausing{}
 	}
-	p.state, p.message = state, message
+	p.state, p.message, p.waits = state, message, false
 }
 
 func (p *queuePlayer) place() string {
@@ -509,6 +510,8 @@ func (p *queuePlayer) Do(cmd string, args []any, opts *py.Object) error {
 	case "resume":
 		p.owes = false
 		switch {
+		case p.waits:
+			p.start(p.index, false, nil)
 		case p.state == "paused":
 			p.tick()
 			p.tv.screen.play(30 * time.Second)
@@ -691,6 +694,8 @@ func (p *queuePlayer) remove(n int) {
 	switch {
 	case n < p.index:
 		p.index--
+	case current && p.waits && n < len(p.items):
+		p.wait(n)
 	case current && was && n < len(p.items):
 		p.start(n, false, nil)
 	case current:
@@ -1013,12 +1018,18 @@ func (p *queuePlayer) pause() {
 
 var relativeRe = regexp.MustCompile(`^[+-][0-9]{1,9}$`)
 
+// forward is whether a seek is by so much forward.
+func forward(where string) bool { return relativeRe.MatchString(where) && where[0] == '+' }
+
 // noJump is what a TV did, when it refused one.
 const noJump = " didn't take the jump"
 
 func (p *queuePlayer) seek(where string) error {
 	if p.state != "playing" && p.state != "paused" && p.state != "starting" {
 		return nil
+	}
+	if p.waits {
+		return refusal("that video is waiting to start; resume it first")
 	}
 	to := p.where()
 	if relativeRe.MatchString(where) {
@@ -1055,24 +1066,30 @@ func (p *queuePlayer) seek(where string) error {
 		if !p.tv.screen.seek(to) { // it goes on as it was, and what the TV says is believed (#782)
 			return refusal("the TV" + noJump)
 		}
-		now := p.now()
-		if p.goesOn.IsZero() {
-			p.taken = taken{}
-		}
-		p.taken = p.taken.takes(to, p.sure(), p.where(), now)
-		p.goesTo(to)
-		p.runsFrom, p.stand, p.held = time.Time{}, time.Time{}, false
-		p.midRun, p.wentOn = time.Time{}, time.Time{}
-		p.pausing = pausing{open: true}
-		p.clock.from = to - p.offset // the jump there isn't its clock moving
-		// it plays on from there, though what the TV says isn't believed until its clock is seen
-		// to run from there, or graceSeek is over (#645, #666)
-		p.goesOn = now.Add(seekLag(p.tv.lg))
-		p.runsFrom = p.goesOn
-		p.graceEnd = p.now().Add(graceSeek)
-		p.loadGrace, p.clock.sameSince = false, time.Time{}
+		p.jumped(to)
+		p.taken.onward = forward(where)
 	}
 	return nil
+}
+
+// jumped is for a playing or paused TV that has taken a jump.
+func (p *queuePlayer) jumped(to float64) {
+	now := p.now()
+	if p.goesOn.IsZero() {
+		p.taken = taken{}
+	}
+	p.taken = p.taken.takes(to, p.sure(), p.where(), now)
+	p.goesTo(to)
+	p.runsFrom, p.stand, p.held = time.Time{}, time.Time{}, false
+	p.midRun, p.wentOn = time.Time{}, time.Time{}
+	p.pausing = pausing{open: true}
+	p.clock.from = to - p.offset // the jump there isn't its clock moving
+	// it plays on from there, though what the TV says isn't believed until its clock is seen
+	// to run from there, or graceSeek is over (#645, #666)
+	p.goesOn = now.Add(seekLag(p.tv.lg))
+	p.runsFrom = p.goesOn
+	p.graceEnd = p.now().Add(graceSeek)
+	p.loadGrace, p.clock.sameSince = false, time.Time{}
 }
 
 func (p *queuePlayer) savePosition() {
@@ -1094,7 +1111,7 @@ func (p *queuePlayer) Poll() {
 		p.group.tick()
 		return
 	}
-	if p.state != "starting" && p.state != "playing" && p.state != "paused" {
+	if p.state != "starting" && p.state != "playing" && p.state != "paused" || p.waits {
 		return
 	}
 	now := p.now()
@@ -1180,6 +1197,13 @@ func (p *queuePlayer) Poll() {
 				p.ease(p.sure(), shown, read, true)
 			}
 			if !runs {
+				break
+			}
+			if to, ok := p.taken.further(p.length); ok && p.tv.screen.seek(to) {
+				p.log("INFO", "the TV landed before where it was; on to "+clock(to))
+				p.goesTo(p.offset + at) // that's its old place now
+				p.runsFrom, p.goesOn = time.Time{}, time.Time{}
+				p.jumped(to)
 				break
 			}
 			settled, p.graceEnd = true, time.Time{} // it's at the new place: it's followed from here, as in normal play
@@ -1464,12 +1488,25 @@ func (p *queuePlayer) over(l looked) {
 // finished is a video seen to its end: on to the next.
 func (p *queuePlayer) finished() {
 	p.kept(p.positions.Forget(p.current().Src))
-	if p.index+1 < len(p.items) {
+	switch {
+	case p.index+1 >= len(p.items):
+		p.takeBack()
+		p.set("idle", "Finished")
+	case p.owes: // a pause came before it was seen to play: whoever asked expects no more to play (#721)
+		p.wait(p.index + 1)
+	default:
 		p.start(p.index+1, false, nil)
-		return
 	}
+}
+
+// wait stops the queue at a video that hasn't been got ready, paused, until it's played.
+func (p *queuePlayer) wait(n int) {
 	p.takeBack()
-	p.set("idle", "Finished")
+	p.forget()
+	p.index = n
+	p.set("paused", "")
+	p.waits = true
+	p.saveQueue()
 }
 
 // ---------- the end ----------

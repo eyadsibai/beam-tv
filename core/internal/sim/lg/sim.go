@@ -123,8 +123,10 @@ type Options struct {
 // LG's picture went on before its DLNA clock did; the simulator has no picture of its own.
 //
 // Taken elsewhere by a Seek as it plays, its clock (and Played) goes on from there SeekBehind
-// after the Seek. Resumed (a Play while PAUSED_PLAYBACK), it says TRANSITIONING for Resume, its
-// clock going on at once from the start of the second it was paused in.
+// after the Seek. With Keyframes, how far apart the video's are, it goes on from the one before the
+// target instead, and says the target until then: a real LG did, 0.7 s after a Seek to 0:35 (#781).
+// RealLoad has none, as the simulator can't know the video's. Resumed (a Play while
+// PAUSED_PLAYBACK), it says TRANSITIONING for Resume, its clock going on at once from the start of the second it was paused in.
 //
 // Held is how long its answer to the Play that starts a video takes, though the video loads and
 // plays: then an error, as an LG's is (dlna.Player.Play).
@@ -133,6 +135,7 @@ type Load struct {
 	Slow, Settle                     time.Duration
 	Again, Still, Behind             time.Duration
 	SeekBehind, Resume, Held         time.Duration
+	Keyframes                        time.Duration
 }
 
 // RealLoad is what a real LG does (#629): its renderer answered PLAYING for the video before
@@ -168,7 +171,7 @@ func RealLoad() Load {
 func (l Load) Scaled(by float64) Load {
 	f := func(d time.Duration) time.Duration { return time.Duration(float64(d) * by) }
 	return Load{Stale: f(l.Stale), Stopped: f(l.Stopped), Unknown: f(l.Unknown), Running: f(l.Running), Slow: f(l.Slow), Settle: f(l.Settle),
-		Again: f(l.Again), Still: f(l.Still), Behind: f(l.Behind), SeekBehind: f(l.SeekBehind), Resume: f(l.Resume), Held: f(l.Held)}
+		Again: f(l.Again), Still: f(l.Still), Behind: f(l.Behind), SeekBehind: f(l.SeekBehind), Resume: f(l.Resume), Held: f(l.Held), Keyframes: l.Keyframes}
 }
 
 // again is whether a video it has played before loads as Again and Still have it.

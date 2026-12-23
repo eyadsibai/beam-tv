@@ -103,11 +103,25 @@ func seekLag(lg bool) time.Duration {
 // one that says PLAYING past the new place, no further than it can have played since, and where the
 // old one can't be by now, runs from there: it's followed at once (#666). In 11 seeks of the real
 // LG, no answer after the seek gave the old place.
+//
+// It may land on the keyframe before instead: the real LG (2026-12-23), told to go to 0:35, said that
+// for 0.7 s, then 0:30, and went on from there. So one that says an earlier second, no further back
+// than keyframes are apart, and then goes on from it, runs from there (#781).
 type taken struct {
 	to       float64   // the place
 	when     time.Time // zero: none
 	from, on float64   // the old place then: no further back than from, no further on than on
+	was      float64   // where status had it then
+	seek     bool      // not a resume
+	onward   bool      // one by so much forward: never to go back (further)
+	there    bool      // it has said it's at the new place, so what it says next isn't the old one
+	landed   float64   // the earlier second it has said
+	landedAt time.Time // when it first did (zero: it hasn't)
 }
+
+// keyframes is how far apart a video's keyframes are at most, in seconds: x264 and x265 have one
+// every 250 frames unless told otherwise, 10.4 s of a film.
+const keyframes = 12
 
 // resumedAt is instead a resume from there, where a TV said it was paused: it was nowhere else.
 func resumedAt(to float64, now time.Time) taken {
@@ -115,23 +129,51 @@ func resumedAt(to float64, now time.Time) taken {
 }
 
 // takes is a seek after this one, the TV being somewhere from least to most as it took it. If it
-// wasn't seen to run after this one, it may still be at the place before both.
+// wasn't seen to run after this one, it may still be at the place before both, or on the keyframe
+// before this one's.
 func (s taken) takes(to, least, most float64, now time.Time) taken {
+	next := taken{to: to, when: now, was: most, seek: true}
 	if !s.when.IsZero() {
 		least, most = min(least, s.from), max(most, s.on+now.Sub(s.when).Seconds())
+		if s.seek {
+			least = min(least, s.to-keyframes)
+		}
 	}
-	return taken{to: to, when: now, from: least, on: most}
+	next.from, next.on = least, most
+	return next
 }
 
-// says is what a PLAYING at tv tells of it: that the TV's clock runs from the new place; or that
-// it's there, and hasn't gone on. Neither, when that may be the old place still, or for no seek.
-func (s taken) says(tv float64, now time.Time) (runs, waits bool) {
+// says is what a PLAYING at tv tells of it: that the TV's clock runs from the new place, or from the
+// keyframe before; or that it's there, and hasn't gone on. Neither, when that may be the old place
+// still, or for no seek.
+func (s *taken) says(tv float64, now time.Time) (runs, waits bool) {
 	since := now.Sub(s.when).Seconds()
-	if tv >= s.from-1 && tv <= s.on+since+1 {
+	past, on := math.Floor(tv)-math.Floor(s.to), math.Floor(tv)-math.Floor(s.landed)
+	if past < 0 && !s.landedAt.IsZero() && on >= 1 && on <= now.Sub(s.landedAt).Seconds()+1 {
+		return true, false // it may have come to its old place since, but it wasn't there as it landed
+	}
+	old := !s.there && tv <= s.on+since+1
+	if s.seek && past < 0 && past >= -keyframes && !(old && tv >= math.Floor(s.from)) && (s.landedAt.IsZero() || on < 0) {
+		s.landed, s.landedAt = tv, now
+	}
+	if past < 0 || old && tv >= s.from-1 {
 		return false, false
 	}
-	past := math.Floor(tv) - math.Floor(s.to)
+	s.there, s.landedAt = s.seek, time.Time{} // whatever it said before, it's there
 	return past >= 1 && past <= since+1, past == 0
+}
+
+// further is where to take a TV that landed before where it was, though it was asked to go on by so
+// much: twice as far from there, which is past the next keyframe for +5 or more, if they're
+// 10 s apart. Whoever asked would only ask again. Once: wherever that lands, it stays. Not in a
+// broadcast, where one TV could go on without the others. ok is false when it needn't, or when that's
+// past the end.
+func (s taken) further(length float64) (to float64, ok bool) {
+	if !s.onward || s.landedAt.IsZero() || s.landed >= math.Floor(s.was) || s.to <= s.was {
+		return 0, false
+	}
+	to = s.to + s.to - math.Floor(s.landed)
+	return to, length <= 0 || to <= length-3
 }
 
 // goesOnFrom is where status counts on from, resumed at shown, for a TV that last said it was at tv:

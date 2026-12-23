@@ -67,8 +67,7 @@ DLNA player where it is four times a second as it:
   Once the TV plays past the target, status is within a second of it. One sample
   may be two off, or more of them for half a second in all. The clip has a keyframe
   every 10 s, and two targets, 35 and 117, are between them: a TV may land on the
-  one before. Status then has to go there, once, within 2.5 s of the TV saying so
-  (an LG fails this until #781 is done).
+  one before. Status then has to go there, once, within 2.5 s of the TV saying so.
 - seeks four times, each with a pause 1 to 2 s later and a resume 3 s after that.
   Status never goes back, and follows the resumed TV as it does after a seek. An
   LG that starts 0.8 s late both times takes it back by two seconds, once: a

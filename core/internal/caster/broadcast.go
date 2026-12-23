@@ -1003,18 +1003,7 @@ func (m *member) catchUp() error {
 		m.moved(to)
 	default:
 		if m.tv.screen.seek(to) {
-			now := g.now()
-			if m.goesOn.IsZero() {
-				m.taken = taken{}
-			}
-			m.do(func() { m.taken = m.taken.takes(to, m.sure(), max(m.where(), m.shown()), now) })
-			m.moved(to)
-			m.clock.from = to - m.offset // the jump there isn't its clock moving
-			// it plays on from there, though what the TV says isn't believed until its clock is seen
-			// to run from there, or graceSeek is over (#645, #666)
-			m.do(func() { m.goesOn = now.Add(seekLag(m.lg())) })
-			m.doubts()
-			m.clock.sameSince = time.Time{}
+			m.jumped(to)
 		} else { // it goes on as it was, and what the TV says is believed (#782)
 			m.do(func() { m.refusedJump = true })
 		}
@@ -1076,6 +1065,23 @@ func (m *member) catchUp() error {
 	}
 	m.do(func() { m.turn, m.jumping = turn, false })
 	return nil
+}
+
+// jumped is for a TV that has taken a jump, as the queue's player's.
+func (m *member) jumped(to float64) {
+	g := m.g
+	now := g.now()
+	if m.goesOn.IsZero() {
+		m.taken = taken{}
+	}
+	m.do(func() { m.taken = m.taken.takes(to, m.sure(), max(m.where(), m.shown()), now) })
+	m.moved(to)
+	m.clock.from = to - m.offset // the jump there isn't its clock moving
+	// it plays on from there, though what the TV says isn't believed until its clock is seen
+	// to run from there, or graceSeek is over (#645, #666)
+	m.do(func() { m.goesOn = now.Add(seekLag(m.lg())) })
+	m.doubts()
+	m.clock.sameSince = time.Time{}
 }
 
 // look follows the TV, as the queue's player follows its own.
@@ -1182,7 +1188,8 @@ func (m *member) look() {
 		if early { // as for the queue's player (#666)
 			if at, known, length = m.tv.screen.place(); known {
 				now := g.now()
-				runs, waits := m.taken.says(m.offset+at, now)
+				var runs, waits bool
+				m.do(func() { runs, waits = m.taken.says(m.offset+at, now) })
 				if waits {
 					m.do(func() {
 						if shown := m.shown(); math.Floor(shown) > math.Floor(m.sure()) {

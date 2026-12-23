@@ -378,6 +378,34 @@ func TestDLNAFetchRecordsFailureWhenPeerCloses(t *testing.T) {
 	})
 }
 
+// With Keyframes, a Seek between them has the renderer say the target for SeekBehind, then go on from
+// the keyframe before it, as a real LG did (#781).
+func TestASeekLandsOnAKeyframe(t *testing.T) {
+	s, err := Start(Options{DLNA: true, LoadTransition: Load{SeekBehind: 700 * time.Millisecond, Keyframes: 10 * time.Second}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	askDMR(t, s, "SetAVTransportURI", "<CurrentURI>http://"+s.Host()+":9/file/t1/a.mp4</CurrentURI><CurrentURIMetaData></CurrentURIMetaData>")
+	askDMR(t, s, "Play", "")
+	for _, to := range []struct {
+		target string
+		want   []string
+	}{{"0:00:35", []string{"0:00:35", "0:00:30", "0:00:31"}}, {"0:00:40", []string{"0:00:40", "0:00:41"}}} {
+		askDMR(t, s, "Seek", "<Unit>REL_TIME</Unit><Target>"+to.target+"</Target>")
+		var said []string
+		for began := time.Now(); time.Since(began) < 2*time.Second; time.Sleep(20 * time.Millisecond) {
+			reply, _ := askDMR(t, s, "GetPositionInfo", "")
+			if at := replyField(reply, "RelTime"); len(said) == 0 || at != said[len(said)-1] {
+				said = append(said, at)
+			}
+		}
+		if !slices.Equal(said, to.want) {
+			t.Errorf("taken to %s it said %q, not %q", to.target, said, to.want)
+		}
+	}
+}
+
 // Told to refuse a Seek, or while it's paused with PausedSeekRefused, the renderer stays where it is.
 func TestRefusedSeeks(t *testing.T) {
 	s, err := Start(Options{DLNA: true, PausedSeekRefused: true})
