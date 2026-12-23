@@ -295,6 +295,7 @@ func (s *Sim) transition(action, body, from string, status int, reply *string) {
 		l.resumed = time.Time{}
 		if from == "PAUSED_PLAYBACK" && load.Resume > 0 {
 			l.resumed = time.Now()
+			s.player.GoesOnWhole()
 		}
 		if from != "PAUSED_PLAYBACK" && from != "PLAYING" {
 			name := named(l.now.uri)

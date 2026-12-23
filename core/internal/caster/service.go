@@ -60,6 +60,7 @@ type status struct {
 	at, length float64
 	runs       time.Time
 	upTo       time.Duration
+	pace       float64 // seconds of it in one (seekPace)
 }
 
 // runOn is the furthest a status goes on from where the TV was last seen, while the next look
@@ -72,16 +73,16 @@ func (s *status) as(now time.Time) *py.Object {
 		return s.State
 	}
 	o := &py.Object{Keys: slices.Clone(s.State.Keys), Vals: maps.Clone(s.State.Vals)}
-	return o.Set("position", int(runsOn(s.at, s.runs, s.length, now, s.upTo)))
+	return o.Set("position", int(runsOn(s.at, s.runs, s.length, now, s.upTo, s.pace)))
 }
 
 // runsOn is where a video is at now that was at at when runs, its clock running on: up to upTo
-// later (0: runOn), and no further than length (0: not known).
-func runsOn(at float64, runs time.Time, length float64, now time.Time, upTo time.Duration) float64 {
+// later (0: runOn), at pace, and no further than length (0: not known).
+func runsOn(at float64, runs time.Time, length float64, now time.Time, upTo time.Duration, pace float64) float64 {
 	if upTo <= 0 {
 		upTo = runOn
 	}
-	at += min(max(0, now.Sub(runs)), upTo).Seconds()
+	at += min(max(0, now.Sub(runs)), upTo).Seconds() * pace
 	if length > 0 {
 		at = min(at, length)
 	}
