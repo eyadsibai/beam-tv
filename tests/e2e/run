@@ -67,17 +67,18 @@ elif [[ -n $native ]]; then filter=(-run "$native")
 fi
 
 tmp="$(mktemp -d)"
-active_pid=""
+active_pids=()
 # shellcheck disable=SC2329 # invoked by the signal/exit traps
 stop_active() {
-  if [[ -n $active_pid ]]; then
-    # This is our direct, still-running child; do not signal a stale PID.
-    if [[ " $(jobs -pr) " == *" $active_pid "* ]]; then
-      kill -KILL "$active_pid" 2>/dev/null || true
+  local pid
+  for pid in "${active_pids[@]}"; do
+    # Each is our direct child; do not signal a stale PID.
+    if [[ " $(jobs -pr) " =~ [[:space:]]"$pid"[[:space:]] ]]; then
+      kill -KILL "$pid" 2>/dev/null || true
     fi
-    wait "$active_pid" 2>/dev/null || true
-    active_pid=""
-  fi
+  done
+  for pid in "${active_pids[@]}"; do wait "$pid" 2>/dev/null || true; done
+  active_pids=()
 }
 # shellcheck disable=SC2329 # invoked by the EXIT trap
 cleanup() {
@@ -108,9 +109,9 @@ supervisor=(setpriv --pdeathsig KILL unshare --user --map-current-user --pid --f
 run_supervised() {
   local status=0
   "${supervisor[@]}" "$@" &
-  active_pid=$!
-  wait "$active_pid" || status=$?
-  active_pid=""
+  active_pids=("$!")
+  wait "$!" || status=$?
+  active_pids=()
   return "$status"
 }
 if ! run_supervised true; then
@@ -134,7 +135,10 @@ ln -s "$artifact" "$tmp/native/beam"
 optional_soco=${BEAM_E2E_SOCO_CLI:-}
 cd "$ROOT/core"
 
-run_suite() {
+# start_suite starts one in the background, as this shell's own child (a
+# subshell would outlive a SIGKILL of this one). finish_suite waits for it.
+declare -A suite_pid
+start_suite() {
   local kind=$1
   shift
   local -a child_env=(env
@@ -144,27 +148,29 @@ run_suite() {
     "BEAM_BIN=$tmp/native/beam" BEAM_E2E_SIM=1 BEAM_CONTRACT_STRICT=1
     BEAM_TEST_OWN_NETWORK=1 BEAM_NO_DISCOVERY=1
   )
-  local -a markers
-  if [[ $kind == directed ]]; then
+  if [[ $kind != native ]]; then
     child_env+=(BEAM_E2E_REAL_TEST_SIM=1)
-    markers=(TestDirectedAcceptanceAllJourneysOnFakeDevices TestDirectedSpeakerModeOnFakeDevices TestGenericAllAlreadyOnJourneysOnFakeDevices)
-  else
-    if [[ ${GITHUB_ACTIONS:-} != true && -n $optional_soco ]]; then
-      child_env+=("BEAM_E2E_SOCO_CLI=$optional_soco")
-    fi
-    markers=(TestPowerOnWithWakeOnLAN TestSpeakerJourneySocoPassthrough TestSigtermWithABeamRunInFlight)
+  elif [[ ${GITHUB_ACTIONS:-} != true && -n $optional_soco ]]; then
+    child_env+=("BEAM_E2E_SOCO_CLI=$optional_soco")
   fi
-  local status=0
   # The job's own limit is the one that counts: e2e/real alone takes near go test's default 10 min
   # under -race (459 s on main before #629's LG load)
-  run_supervised "${child_env[@]}" go test -race -count=1 -p 1 -timeout 20m -v "$@" "${filter[@]}" >"$tmp/$kind.log" 2>&1 || status=$?
+  "${supervisor[@]}" "${child_env[@]}" go test -race -count=1 -p 1 -timeout 20m -v "${filter[@]}" "$@" >"$tmp/$kind.log" 2>&1 &
+  suite_pid[$kind]=$!
+  active_pids+=("$!")
+}
+# finish_suite takes the suite's name, then the tests it must have passed.
+finish_suite() {
+  local kind=$1 status=0
+  shift
+  wait "${suite_pid[$kind]}" || status=$?
   cat "$tmp/$kind.log" || return 1
   if ((status != 0)); then return "$status"; fi
   # The full suite, and every hosted run, must exercise its real synthetic
   # fixtures. A deliberately filtered local run may select other cases.
   if [[ ${GITHUB_ACTIONS:-} != true ]] && ((${#filter[@]} != 0)); then return 0; fi
   local test
-  for test in "${markers[@]}"; do
+  for test in "$@"; do
     if ! grep -q "^--- PASS: $test (" "$tmp/$kind.log"; then
       echo "$kind synthetic E2E did not pass $test" >&2
       return 1
@@ -174,6 +180,23 @@ run_suite() {
 
 native_status=0
 directed_status=0
-run_suite native ./internal/e2e ./internal/contract/e2e || native_status=$?
-run_suite directed ./internal/e2e/real || directed_status=$?
-exit "$((native_status != 0 ? native_status : directed_status))"
+timing_status=0
+start_suite native ./internal/e2e ./internal/contract/e2e
+finish_suite native TestPowerOnWithWakeOnLAN TestSpeakerJourneySocoPassthrough TestSigtermWithABeamRunInFlight || native_status=$?
+# The timing checks (#666) mostly wait on a video's own clock. A cast needs its
+# own port, so they can't share a network with other casts: they run beside the
+# directed suite, in a network of their own.
+timing='^TestTiming'
+beside=()
+if ((${#filter[@]} == 0)); then
+  beside=(-skip "$timing")
+  start_suite timing -run "$timing" ./internal/e2e/real
+fi
+start_suite directed "${beside[@]}" ./internal/e2e/real
+finish_suite directed TestDirectedAcceptanceAllJourneysOnFakeDevices TestDirectedSpeakerModeOnFakeDevices TestGenericAllAlreadyOnJourneysOnFakeDevices || directed_status=$?
+if ((${#beside[@]})); then
+  finish_suite timing TestTimingOnFakeDevices TestTimingEndsWithAFailedCommand || timing_status=$?
+fi
+for status in "$native_status" "$directed_status" "$timing_status"; do
+  if ((status != 0)); then exit "$status"; fi
+done

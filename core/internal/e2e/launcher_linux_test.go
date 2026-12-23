@@ -10,7 +10,9 @@ import (
 
 // Exercise the actual shell runner with a private PATH. Go only records
 // invocations, and the old Python entrypoint is a failure tripwire.
-func TestNativeE2ERunnerRequiresBothSealedSuites(t *testing.T) {
+// The timing suite, which mostly waits, runs beside the directed one in a
+// network of its own, except when a filter chooses the tests.
+func TestNativeE2ERunnerRequiresItsSealedSuites(t *testing.T) {
 	for _, tc := range []struct {
 		name, hosted, nativeExit, directedExit, missing, real, soco string
 		args                                                        []string
@@ -24,6 +26,9 @@ func TestNativeE2ERunnerRequiresBothSealedSuites(t *testing.T) {
 		{"native marker missing", "true", "0", "0", "native", "", "", []string{"-v"}, 1, true, ""},
 		{"restoration marker missing", "true", "0", "0", "restoration", "", "", []string{"-v"}, 1, true, ""},
 		{"directed marker missing", "true", "0", "0", "directed", "", "", []string{"-v"}, 1, true, ""},
+		{"timing marker missing", "true", "0", "0", "timing", "", "", []string{"-v"}, 1, true, ""},
+		{"timing failure", "true", "0", "0", "timing fails", "", "", []string{"-v"}, 9, true, ""},
+		{"directed and timing fail", "true", "0", "8", "timing fails", "", "", []string{"-v"}, 8, true, ""},
 		{"both fail", "true", "7", "8", "", "", "", []string{"-v"}, 7, true, ""},
 		{"local full", "", "0", "0", "", "", "/chosen-soco", []string{"-v"}, 0, true, ""},
 		{"local k filter", "", "0", "0", "both", "", "", []string{"-k", "vol_ume"}, 0, true, "(?i)(volume)"},
@@ -57,7 +62,7 @@ func TestNativeE2ERunnerRequiresBothSealedSuites(t *testing.T) {
 			if err := os.WriteFile(script, wrapper, 0o700); err != nil {
 				t.Fatal(err)
 			}
-			for _, tool := range []string{"bash", "readlink", "dirname", "mktemp", "chmod", "mkdir", "rm", "ln", "cat", "grep", "env", "true"} {
+			for _, tool := range []string{"bash", "readlink", "dirname", "mktemp", "chmod", "mkdir", "rm", "ln", "cat", "grep", "env", "true", "sleep"} {
 				path, err := exec.LookPath(tool)
 				if err != nil {
 					t.Skipf("the shell launcher needs %s", tool)
@@ -91,7 +96,30 @@ fi
 [[ "$BEAM_BIN" = /*/beam && "$(<"$BEAM_BIN")" = "release artifact" ]]
 if [[ "$*" == *"./internal/e2e/real"* ]]; then
   [[ "$BEAM_E2E_REAL_TEST_SIM" = 1 && -z "${BEAM_E2E_SOCO_CLI:-}" ]]
+  # Each of the two that run together waits for the other to start.
+  beside() {
+    printf started > "$WITNESS.$1"
+    for ((i=0; i<100; i++)); do
+      if [[ -e "$WITNESS.$2" ]]; then return; fi
+      sleep 0.05
+    done
+    printf 'unexpected wait: %s ran without %s\n' "$1" "$2" >> "$WITNESS"
+  }
+  if [[ "$*" == *" -run ^TestTiming ./internal/e2e/real" ]]; then
+    printf 'timing verified\n' >> "$WITNESS"
+    beside timing directed
+    if [[ "$MISSING" = "timing fails" ]]; then exit 9; fi
+    if [[ "$MISSING" != timing ]]; then
+      printf '%s\n' '--- PASS: TestTimingOnFakeDevices (1.00s)' '--- PASS: TestTimingEndsWithAFailedCommand (1.00s)'
+    fi
+    exit 0
+  fi
   printf 'directed verified\n' >> "$WITNESS"
+  if [[ "$*" == *" -skip ^TestTiming ./internal/e2e/real" ]]; then
+    beside directed timing
+  elif [[ "$*" != *" -run "* ]]; then
+    printf 'unexpected timing tests in the directed suite\n' >> "$WITNESS"
+  fi
   if [[ "$MISSING" != directed && "$MISSING" != both ]]; then
     printf '%s\n' '--- PASS: TestDirectedAcceptanceAllJourneysOnFakeDevices (1.00s)' '--- PASS: TestDirectedSpeakerModeOnFakeDevices (1.00s)' '--- PASS: TestGenericAllAlreadyOnJourneysOnFakeDevices (1.00s)'
   fi
@@ -160,6 +188,9 @@ exec "$@"`)
 			if strings.Contains(got, "native verified") != tc.wantRun ||
 				strings.Contains(got, "directed verified") != tc.wantRun {
 				t.Errorf("unexpected native suite execution: %s", got)
+			}
+			if strings.Contains(got, "timing verified") != (tc.wantRun && tc.filter == "") {
+				t.Errorf("unexpected timing suite execution: %s", got)
 			}
 			if tc.filter != "" && strings.Count(got, "-run "+tc.filter) != 2 {
 				t.Errorf("filter missing from independent native suites: %s", got)
