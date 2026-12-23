@@ -166,10 +166,19 @@ Every command completes its subcommands, remote keys, and your TV, speaker and s
 Beam is now called Rimokon. It's the same program: your TVs stay paired, and your settings and scenes keep working. The `beam` command still works too, and reminds you of the new name. Update it the way you installed it:
 
 - **The AUR:** `yay -S rimokon-bin` (or `rimokon`, to build it from source). Say yes when it asks to replace the old package.
-- **Homebrew:** `brew update && brew upgrade`. It moves the commands and the Mac app to their new names.
+- **Homebrew:** `brew update` and `brew upgrade` are all you need. The `beam-tv` formula and the `beam` cask go on getting updates. To move to the new names, with your settings and TVs as they are:
+
+  ```sh
+  brew uninstall --cask beam                    # only with the menu-bar app
+  brew uninstall --formula --force beam-tv
+  brew install --formula eyadsibai/tap/rimokon
+  brew install --cask eyadsibai/tap/rimokon     # only with the menu-bar app
+  ```
+
 - **Nix:** `nix profile remove beam-tv`, then `nix profile install github:eyadsibai/rimokon`. In your own flake, change the input's address to that one.
 - **`install.sh`:** in your checkout, run `git remote set-url origin https://github.com/eyadsibai/rimokon.git`, then `git pull && ./install.sh`.
-- **The Omarchy bar widget:** it has a new home, so an update alone doesn't move you. Run `omarchy plugin update eyad.beam`, open the widget's panel, and run the command it shows. Your widget keeps its place and settings.
+- **The Omarchy bar widget:** it has a new home, so an update alone doesn't move you. Update Rimokon first, then run `omarchy plugin update eyad.beam`, open the widget's panel, and run the command it shows. Your widget keeps its place and settings.
+- **If the Mac app starts at login:** remove Beam in System Settings > General > Login Items, and add Rimokon. The Mac keeps the old entry, which no longer opens anything.
 
 When you like, run `rimokon settings move` once to give your settings folder the new name too. [What it does, and what else has a new name](configuration.md#the-new-name-rimokon).
 
