@@ -1017,6 +1017,9 @@ func (p *queuePlayer) pause() {
 
 var relativeRe = regexp.MustCompile(`^[+-][0-9]{1,9}$`)
 
+// noJump is what a TV did, when it refused one.
+const noJump = " didn't take the jump"
+
 func (p *queuePlayer) seek(where string) error {
 	if p.state != "playing" && p.state != "paused" && p.state != "starting" {
 		return nil
@@ -1053,22 +1056,23 @@ func (p *queuePlayer) seek(where string) error {
 		p.at = to
 		p.pending, p.jumps = p.at, true
 	default: // where it is, until the TV has taken the jump
-		if p.tv.screen.seek(to) {
-			now := p.now()
-			if p.goesOn.IsZero() {
-				p.taken = taken{}
-			}
-			p.taken = p.taken.takes(to, p.sure(), p.where(), now)
-			p.goesTo(to)
-			p.runsFrom, p.stand, p.held = time.Time{}, time.Time{}, false
-			p.midRun, p.wentOn = time.Time{}, time.Time{}
-			p.pausing = pausing{open: true}
-			p.clock.from = to - p.offset // the jump there isn't its clock moving
-			// it plays on from there, though what the TV says isn't believed until its clock is seen
-			// to run from there, or graceSeek is over (#645, #666)
-			p.goesOn = now.Add(seekLag(p.tv.lg))
-			p.runsFrom = p.goesOn
+		if !p.tv.screen.seek(to) { // it goes on as it was, and what the TV says is believed (#782)
+			return refusal("the TV" + noJump)
 		}
+		now := p.now()
+		if p.goesOn.IsZero() {
+			p.taken = taken{}
+		}
+		p.taken = p.taken.takes(to, p.sure(), p.where(), now)
+		p.goesTo(to)
+		p.runsFrom, p.stand, p.held = time.Time{}, time.Time{}, false
+		p.midRun, p.wentOn = time.Time{}, time.Time{}
+		p.pausing = pausing{open: true}
+		p.clock.from = to - p.offset // the jump there isn't its clock moving
+		// it plays on from there, though what the TV says isn't believed until its clock is seen
+		// to run from there, or graceSeek is over (#645, #666)
+		p.goesOn = now.Add(seekLag(p.tv.lg))
+		p.runsFrom = p.goesOn
 		p.graceEnd = p.now().Add(graceSeek)
 		p.loadGrace, p.clock.sameSince = false, time.Time{}
 	}

@@ -432,8 +432,7 @@ func (g *broadcast) seek(where string) error {
 	if length > 0 {
 		to = min(to, length-3)
 	}
-	g.seekTo(max(0, to), nil)
-	return nil
+	return g.seekTo(max(0, to), nil)
 }
 
 // resync takes the others to where the leader is.
@@ -450,13 +449,13 @@ func (g *broadcast) resync() error {
 	}
 	g.mu.Unlock()
 	g.log("INFO", "broadcast: resync to "+clock(to)+", where "+lead.name+" is")
-	g.seekTo(to, stays)
-	return nil
+	return g.seekTo(to, stays)
 }
 
 // seekTo takes every TV there, but for one that stays where it is. A conversion starts over from
-// there, once for each format; a TV that hasn't got the video yet starts there.
-func (g *broadcast) seekTo(to float64, stays *member) {
+// there, once for each format; a TV that hasn't got the video yet starts there. It names those that
+// refuse.
+func (g *broadcast) seekTo(to float64, stays *member) error {
 	g.mu.Lock()
 	g.from = to
 	for _, f := range g.formats {
@@ -472,9 +471,22 @@ func (g *broadcast) seekTo(to float64, stays *member) {
 	}
 	for _, m := range g.members {
 		m.jump = m != stays // one that hasn't got the video forgets it, and starts there
+		m.refusedJump = false
 	}
 	g.mu.Unlock()
 	g.wait(g.caughtUp, g.pace.command)
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	var refused []string
+	for _, m := range g.members {
+		if m.refusedJump {
+			refused = append(refused, m.name)
+		}
+	}
+	if len(refused) > 0 {
+		return refusal(strings.Join(refused, ", ") + noJump)
+	}
+	return nil
 }
 
 // stop stops every TV, and lets go of all that the broadcast holds. One that's still getting
@@ -558,6 +570,7 @@ type member struct {
 	following      bool
 	jump           bool // to g.from
 	jumping        bool // it's on its way there
+	refusedJump    bool // the TV didn't take the last one
 	turn           int
 	left           bool
 }
@@ -995,9 +1008,11 @@ func (m *member) catchUp() error {
 			// it plays on from there, though what the TV says isn't believed until its clock is seen
 			// to run from there, or graceSeek is over (#645, #666)
 			m.do(func() { m.goesOn = now.Add(seekLag(m.lg())) })
+			m.graceEnd = g.now().Add(graceSeek)
+			m.clock.sameSince = time.Time{}
+		} else { // it goes on as it was, and what the TV says is believed (#782)
+			m.do(func() { m.refusedJump = true })
 		}
-		m.graceEnd = g.now().Add(graceSeek)
-		m.clock.sameSince = time.Time{}
 	}
 	if m.owes && m.going() {
 		m.owes = false

@@ -13,6 +13,7 @@ import (
 	"math"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"regexp"
 	"runtime"
@@ -159,6 +160,16 @@ func TestARendererLoadsAsARealLG(t *testing.T) {
 // askDMR asks its renderer's AVTransport: what it said, and how long it took to.
 func askDMR(t *testing.T, s *Sim, action, args string) (string, time.Duration) {
 	t.Helper()
+	status, reply, took := tellDMR(t, s, action, args)
+	if status != 200 {
+		t.Fatalf("%s: %d %s", action, status, reply)
+	}
+	return reply, took
+}
+
+// tellDMR is askDMR for one the renderer may refuse.
+func tellDMR(t *testing.T, s *Sim, action, args string) (int, string, time.Duration) {
+	t.Helper()
 	urn := simkit.AVTransport
 	req, err := http.NewRequestWithContext(t.Context(), "POST", "http://"+s.Host()+":1817/dmr/control/AVTransport",
 		strings.NewReader(`<u:`+action+` xmlns:u="`+urn+`"><InstanceID>0</InstanceID>`+args+`</u:`+action+`>`))
@@ -173,10 +184,7 @@ func askDMR(t *testing.T, s *Sim, action, args string) (string, time.Duration) {
 	}
 	defer resp.Body.Close()
 	b, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode != 200 {
-		t.Fatalf("%s: %d %s", action, resp.StatusCode, b)
-	}
-	return string(b), time.Since(began)
+	return resp.StatusCode, string(b), time.Since(began)
 }
 
 // replyField is the text of a reply's element name, or "?".
@@ -324,6 +332,38 @@ func eventually(t *testing.T, what string, is func() bool) {
 			t.Fatal("never: " + what)
 		}
 	}
+}
+
+// Told to refuse a Seek, or while it's paused with PausedSeekRefused, the renderer stays where it is.
+func TestRefusedSeeks(t *testing.T) {
+	s, err := Start(Options{DLNA: true, PausedSeekRefused: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	seek := func(want int) {
+		t.Helper()
+		if got, _, _ := tellDMR(t, s, "Seek", "<Unit>REL_TIME</Unit><Target>0:01:00</Target>"); got != want {
+			t.Errorf("it answered %d, not %d", got, want)
+		}
+	}
+	video := httptest.NewServer(http.NotFoundHandler())
+	defer video.Close()
+	askDMR(t, s, "SetAVTransportURI", "<CurrentURI>"+video.URL+"/a.mp4</CurrentURI><CurrentURIMetaData></CurrentURIMetaData>")
+	askDMR(t, s, "Play", "")
+	s.RefuseSeeks(1)
+	seek(500)
+	if at := s.Played(); at >= 60 {
+		t.Error("it went to", at)
+	}
+	seek(200)
+	if at := s.Played(); at < 60 {
+		t.Error("it stayed at", at)
+	}
+	askDMR(t, s, "Pause", "")
+	seek(500)
+	askDMR(t, s, "Play", "")
+	seek(200)
 }
 
 // button_delay holds a button on the pointer socket back, so what comes over SSAP after it is
