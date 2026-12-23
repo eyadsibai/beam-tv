@@ -94,10 +94,7 @@ func TestAlertPrivateRefusalAndOtherTVs(t *testing.T) {
 	h.sim.Set(to{"errors": to{}})
 	before := h.state()
 	h.tvs("box", tvSettings("box", "androidtv", h.host))
-	r = h.Beam("alert", "hello")
-	if r.Code != 2 || !strings.Contains(r.Err, "message") || !strings.Contains(r.Err, "can't") {
-		t.Errorf("unsupported alert: %d %q", r.Code, r.Err)
-	}
+	h.Beam("alert", "hello").Want(2, "", "beam: the box (androidtv) can't show an alert; that works on an LG only\n")
 	if h.state().Registrations != before.Registrations {
 		t.Fatal("unsupported alert contacted a TV")
 	}

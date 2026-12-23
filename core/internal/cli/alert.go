@@ -182,7 +182,7 @@ func (b *beam) alert(ctx context.Context, args []string, snapshot config.Dispatc
 		return 2
 	}
 	if kind := tv.Value("kind"); kind != "lg" {
-		fmt.Fprintf(b.stderr, "beam: the %s (%s) can't show an alert; use the full-screen message command when available\n", tv.Value("name"), kind)
+		fmt.Fprintf(b.stderr, "beam: the %s (%s) can't show an alert; that works on an LG only\n", tv.Value("name"), kind)
 		return 2
 	}
 	msg, err := alertMessage(a, os.Stdin)
