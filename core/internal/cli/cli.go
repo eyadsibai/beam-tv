@@ -34,7 +34,7 @@ import (
 // commandWords contains every public command, so a command is never taken for a TV name.
 var commandWords = []string{"", "-h", "--help", "help", "version", "--version", "settings", "setup", "discover", "tvs", "speakers", "scenes",
 	"use", "link", "forget", "status", "explain", "tv", "on", "off", "apps", "sonos", "vol", "volume", "mute", "unmute",
-	"pipe", "remote", "app", "close", "input", "key", "notify", "open", "type", "gridtype", "shot", "peek",
+	"pipe", "remote", "app", "close", "input", "key", "notify", "alert", "open", "type", "gridtype", "shot", "peek",
 	"play", "pause", "stop", "ff", "rew", "pair", "cast", "seek", "videos", "library", "gui", "screen", "headless", "devmode", "wait-tv", "firewall",
 	"mpris", "menu", "web", "doctor", "mcp", "youtube", "logs", "log", "adapters", "test-screen"}
 
@@ -58,6 +58,7 @@ type beam struct {
 	windowKind     string // the kind of the TV a window command names (window.go)
 	windowDefault  string // the default TV a new window app starts on, when none is named
 	explicitTV     string // the literal TV selector passed on the command line, before prefix matching
+	explicitTVSet  bool   // an explicit selector may be empty
 	// A scene's line for the scene's TV (BEAM_SCENE_TV, from sceneLine): sceneTV is the TV the
 	// scene was told, none for the current one, which its commands go by once BEAM_TV's found
 	inScene  bool
@@ -167,7 +168,7 @@ func (b *beam) beamNow() string {
 
 // options reads global options before the command. A missing value returns false.
 func (b *beam) options(args []string) (rest []string, ok bool) {
-	b.explicitTV = ""
+	b.explicitTV, b.explicitTVSet = "", false
 	b.wantTV = os.Getenv("BEAM_TV")
 	b.wantSp = os.Getenv("BEAM_SPEAKER")
 	if b.wantSp == "" {
@@ -181,14 +182,14 @@ func (b *beam) options(args []string) (rest []string, ok bool) {
 				return nil, false
 			}
 			if a == "-t" || a == "--tv" {
-				b.wantTV, b.explicitTV = args[1], args[1]
+				b.wantTV, b.explicitTV, b.explicitTVSet = args[1], args[1], true
 			} else {
 				b.wantSp = args[1]
 			}
 			args = args[2:]
 		case strings.HasPrefix(a, "--tv="):
 			b.wantTV, args = a[len("--tv="):], args[1:]
-			b.explicitTV = b.wantTV
+			b.explicitTV, b.explicitTVSet = b.wantTV, true
 		case strings.HasPrefix(a, "--speaker=") || strings.HasPrefix(a, "--sonos="):
 			b.wantSp, args = a[strings.IndexByte(a, '=')+1:], args[1:]
 		default:
@@ -525,11 +526,25 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	}
 	s := snapshot.Values
 	b.settings = s
+	if alertArgs, ok := alertForm(words); ok {
+		return b.alert(ctx, alertArgs, snapshot)
+	}
+	if len(words) > 1 && !isCommand(words[0]) {
+		if alertArgs, ok := alertForm(words[1:]); ok {
+			b.words = words[1:]
+			if b.explicitTVSet && strings.TrimPrefix(b.explicitTV, "=") != words[0] {
+				fmt.Fprintln(b.stderr, "beam: alert needs one exact TV name")
+				return 2
+			}
+			b.explicitTV, b.wantTV, b.explicitTVSet = words[0], words[0], true
+			return b.alert(ctx, alertArgs, snapshot)
+		}
+	}
 	// beam <tv> <command>: a TV's name (or a unique prefix of one) before the command,
 	// when the word isn't a command or a scene
 	if len(words) > 1 && !isCommand(words[0]) && !isScene(words[0]) {
 		if name, ok := config.TVNamed(words[0], s); ok {
-			b.explicitTV = words[0]
+			b.explicitTV, b.explicitTVSet = words[0], true
 			b.wantTV, words = name, words[1:]
 		}
 	}

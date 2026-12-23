@@ -56,6 +56,13 @@ HDMI-CEC), speakers and casting.
   beam notify <message>       show a message on the TV (LG)
                               -t <tv> notify --stdin reads one line (up to 160 characters)
                               the TV must be paired; a known off screen is refused
+  beam alert [--title <title>] [--for <duration>] <message>
+                              a message with an OK button (LG); stays until dismissed
+                              --for closes this alert after a duration (e.g. 30s)
+                              -t <tv> alert --stdin reads one line; title and message
+                              may each be up to 160 characters
+                              use -- before a literal message starting with a dash
+                              the TV must already be paired; never wakes the TV
   beam open <url>             open a link in the TV's web browser (--stdin: the link on stdin)
   beam type [--enter] <text>  type into the TV's on-screen keyboard (a search box, say);
                               --enter presses Enter after; --stdin takes the text from stdin

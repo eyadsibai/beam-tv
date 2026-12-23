@@ -237,6 +237,7 @@ type State struct {
 	Keys          []string  `json:"keys"`     // the pointer socket's buttons, and the keyboard's "ENTER"
 	Pointer       []Pointer `json:"pointer"`
 	Toasts        []string  `json:"toasts"`
+	Alerts        []Alert   `json:"alerts,omitempty"` // alerts still visible
 	Launches      []Launch  `json:"launches"`
 	Media         []string  `json:"media"` // "play", "pause", ...
 	Paired        int       `json:"paired"`
@@ -262,6 +263,14 @@ type State struct {
 	QuickStart      bool              `json:"quick_start"`
 	DevMode         DevModeState      `json:"devmode"`
 	DLNA            *DLNAState        `json:"dlna"` // nil without Options.DLNA
+}
+
+// Alert is a visible notification with its own closeable identifier.
+type Alert struct {
+	ID      string `json:"id"`
+	Title   string `json:"title,omitempty"`
+	Message string `json:"message"`
+	Button  string `json:"button"`
 }
 
 // DIALState is the DIAL server's, and YouTube's as it knows it.
@@ -333,6 +342,7 @@ type Sim struct {
 	actions        []string // the SOAP actions of both DLNA services
 	sockets        map[*simkit.WS]string
 	subs           []subscription
+	alertSerial    uint64 // never reuse an ID after an alert is closed
 	lastUnanswered string // the last SSAP request it intentionally left without an answer
 }
 
@@ -593,6 +603,7 @@ func (s *Sim) state() State {
 	st := s.st
 	st.Paired = len(s.keys)
 	st.Keys, st.Pointer, st.Toasts = slices.Clone(st.Keys), slices.Clone(st.Pointer), slices.Clone(st.Toasts)
+	st.Alerts = slices.Clone(st.Alerts)
 	st.Launches, st.Media, st.Inputs = slices.Clone(st.Launches), slices.Clone(st.Media), maps.Clone(st.Inputs)
 	st.DIAL.Log, st.Unanswered = slices.Clone(st.DIAL.Log), append([]string{}, st.Unanswered...)
 	st.Running = slices.Sorted(maps.Keys(s.running))

@@ -26,7 +26,7 @@ func (b *beam) help() int {
 
 // Keep TV help specific to the selected TV, including the -t and named-TV forms.
 func tvHelpWords(words []string) []string {
-	if len(words) == 3 && words[0] == "tv" && words[1] == "notify" && (words[2] == "--help" || words[2] == "-h") {
+	if len(words) == 3 && words[0] == "tv" && (words[1] == "notify" || words[1] == "alert") && (words[2] == "--help" || words[2] == "-h") {
 		return words[1:]
 	}
 	if len(words) == 2 && words[0] == "help" && words[1] == "tv" {
