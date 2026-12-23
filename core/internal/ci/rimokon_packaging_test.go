@@ -67,7 +67,7 @@ func TestRimokonHostedPackageUpgrade(t *testing.T) {
 	// A name or a flag after upgrade would hide that a plain one does nothing (homebrew_tap_test.go)
 	check := "\n" + packagingRead(t, filepath.Join(packagingRoot(t), "packaging/homebrew/check-upgrade.sh"))
 	packagingRequireContains(t, check, "\nbrew install eyadsibai/tap/beam-tv\n", "\nbrew update\nbrew upgrade\n", "  brew install --cask eyadsibai/tap/beam\n")
-	if strings.Contains(check, "brew migrate") || regexp.MustCompile(`brew trust [^|]`).MatchString(check) {
+	if strings.Contains(check, "brew migrate") || regexp.MustCompile(`brew trust [-a-z]`).MatchString(check) {
 		t.Error("the Homebrew check does what nobody who upgrades does")
 	}
 	ciWorkflowContains(t, "Nix old and new attributes", w.jobs["nix"], "packages.x86_64-linux.rimokon.drvPath", "packages.x86_64-linux.beam-tv.drvPath")

@@ -549,9 +549,10 @@ jobs:
       # With one address, the suites that need a TV's fixed ports take turns across packages,
       # so a package's time is mostly its wait for the others: contract/lg alone takes some 4-5
       # minutes, and passed Go's default 10 here once the LG screen suites came (#403)
+      # and contract/caster some 29 (40 leaves it room)
       - name: Contract tests in Go, with one loopback address, as on a Mac
         working-directory: core
-        run: BEAM_CONTRACT_STRICT=1 BEAM_TEST_OWN_NETWORK=1 BEAM_TEST_ONE_LOOPBACK=1 go test -timeout 30m ./internal/contract/...
+        run: BEAM_CONTRACT_STRICT=1 BEAM_TEST_OWN_NETWORK=1 BEAM_TEST_ONE_LOOPBACK=1 go test -timeout 40m ./internal/contract/...
 
   # The release's arm64 build and sealed contract run (release.yml, its linux job): the same steps,
   # on the same runner (#610). Nightly and by hand, and on a pull request that changes the release
