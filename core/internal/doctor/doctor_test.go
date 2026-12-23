@@ -927,7 +927,8 @@ func TestUnitsThatRunACommandThatsGone(t *testing.T) {
 		if !runs {
 			want = nil
 		}
-		if got := unitRuns("[Service]\n" + line + "\n"); !slices.Equal(got, want) {
+		got := slices.DeleteFunc(unitRuns("[Service]\n"+line+"\n"), func(name string) bool { return name == "beam" }) // (below)
+		if !slices.Equal(got, want) {
 			t.Errorf("%q: %v, not %v", line, got, want)
 		}
 	}
@@ -948,5 +949,28 @@ func TestDoctorReportsBeamVersion(t *testing.T) {
 	l := newLab(t, "")
 	if c := l.check("beam", "version"); c.Status != OK || c.Detail == "" {
 		t.Errorf("missing Beam version: %+v", c)
+	}
+}
+
+// A unit that runs beam works for now, and is said to have the old name; one that runs rimokon,
+// or only names beam, isn't.
+func TestUnitsThatRunBeam(t *testing.T) {
+	for line, runs := range map[string]bool{
+		"ExecStart=/usr/bin/beam devmode renew":               true,
+		"ExecStart=sh -c 'command -v lgtv || beam tv off'":    true,
+		"ExecStart=/usr/bin/env BEAM_TV=living beam tv off":   true,
+		"ExecStart=/usr/bin/rimokon devmode renew":            false,
+		"ExecStart=/usr/bin/rimokon notify beam":              false,
+		"ExecStart=/usr/lib/beam/helper":                      false,
+		"Description=beam devmode renew":                      false,
+		"ExecStart=/usr/bin/notify-send 'beam devmode renew'": false,
+	} {
+		var want []string
+		if runs {
+			want = []string{"beam"}
+		}
+		if got := unitRuns("[Service]\n" + line + "\n"); !slices.Equal(got, want) {
+			t.Errorf("%q: %v, not %v", line, got, want)
+		}
 	}
 }

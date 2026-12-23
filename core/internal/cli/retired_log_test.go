@@ -211,7 +211,7 @@ func TestRetiredLogWriteThenReadCLI(t *testing.T) {
 	if got := strings.TrimSuffix(wantLogCLI(t, "", "logs", "-n", "1").out, "\n"); got == "" || strings.Contains(got, "\n") {
 		t.Error("read -n 1 did not return one line")
 	}
-	if got := strings.TrimSpace(wantLogCLI(t, "", "logs", "--path").out); got != filepath.Join(home, "state/beam/beam.log") {
+	if got := strings.TrimSpace(wantLogCLI(t, "", "logs", "--path").out); got != filepath.Join(home, "state/rimokon/beam.log") {
 		t.Errorf("log path: %q", got)
 	}
 }
@@ -220,7 +220,7 @@ func TestRetiredLogBundleCLI(t *testing.T) {
 	home := retiredLogSandbox(t, "[tv.den]\nkind = 'lg'\nhost = '10.0.0.7'\n")
 	t.Setenv("USER", "pat")
 	t.Setenv("LOGNAME", "pat")
-	log := filepath.Join(home, "state/beam/beam.log")
+	log := filepath.Join(home, "state/rimokon/beam.log")
 	bundle := func(name string, flags ...string) string {
 		t.Helper()
 		out := filepath.Join(home, name)

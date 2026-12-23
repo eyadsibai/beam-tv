@@ -28,6 +28,7 @@ jobs:
     outputs:
       sha: ${{ steps.verify.outputs.sha }}
       packages: ${{ steps.verify.outputs.packages }}
+      renamed: ${{ steps.verify.outputs.renamed }}
     permissions:
       actions: read
       contents: read
@@ -70,6 +71,25 @@ jobs:
             echo "the approved tag must include native package inputs" >&2
             exit 1
           fi
+          # Last in this step: for an old tag it ends here.
+          # Historical releases retain their original package names. Every
+          # v0.13+ tag must include the complete rename inputs.
+          if [[ "$TAG" =~ ^v0\.([0-9]|1[012])\.[0-9]+([-+].*)?$ ]]; then
+            if [ ! -f packaging/aur/rimokon/PKGBUILD ]; then
+              echo "renamed=no" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
+          for path in packaging/aur/{rimokon,rimokon-bin,beam-tv,beam-tv-bin}/PKGBUILD \
+            packaging/aur/{install-files.sh,check-files.sh,check-arm64.sh,rimokon.install} \
+            packaging/homebrew/{Formula/rimokon.rb,Casks/rimokon.rb,tap.sh} \
+            examples/systemd/rimokon-mpris.service; do
+            if [ ! -f "$path" ]; then
+              echo "missing rename input in approved tag: $path" >&2
+              exit 1
+            fi
+          done
+          echo "renamed=yes" >> "$GITHUB_OUTPUT"
 
   # Each tag's release runs on its own: a later tag never cancels or replaces it.
   macos:
@@ -103,12 +123,24 @@ jobs:
       - name: Build Beam.app
         run: |
           macos/build-app.sh
-          cd macos/build && ditto -c -k --keepParent Beam.app Beam-macOS.zip
+          if [ -f packaging/homebrew/Casks/rimokon.rb ]; then
+            cd macos/build
+            test -d Rimokon.app
+            ditto -c -k --keepParent Rimokon.app Rimokon-macOS.zip
+            # Older downloads expect the old top-level app name. The app
+            # inside both archives has identical contents and bundle ID.
+            legacy=$(mktemp -d "$RUNNER_TEMP/beam-app.XXXXXX")
+            trap 'rm -rf "$legacy"' EXIT
+            ditto Rimokon.app "$legacy/Beam.app"
+            ditto -c -k --keepParent "$legacy/Beam.app" "$PWD/Beam-macOS.zip"
+          else
+            cd macos/build && ditto -c -k --keepParent Beam.app Beam-macOS.zip
+          fi
 
       - uses: actions/upload-artifact@v4
         with:
           name: release-macos
-          path: macos/build/Beam-macOS.zip
+          path: macos/build/*-macOS.zip
           if-no-files-found: error
 
   # Both architectures test their actual release binary on a native runner.
@@ -150,10 +182,15 @@ jobs:
           TAG: ${{ inputs.tag || github.ref_name }}
         run: |
           # A manual rerun of an older tag uses that tag's layout and asset name.
-          if [ -d core/cmd/beam ]; then
+          if [ -f packaging/aur/rimokon/PKGBUILD ]; then
+            program=rimokon
+            source_program=beam
+          elif [ -d core/cmd/beam ]; then
             program=beam
+            source_program=beam
           elif [ -d core/cmd/beam-core ]; then
             program=beam-core
+            source_program=beam-core
           else
             echo "no Beam command in the checked-out tag" >&2
             exit 1
@@ -161,22 +198,32 @@ jobs:
           mkdir dist
           (cd core && CGO_ENABLED=0 GOOS=linux GOARCH=$ARCH go build -trimpath \
             -ldflags="-s -w -X github.com/eyadsibai/beam-tv/core/internal/version.release=$TAG" \
-            -o "../dist/$program-linux-$ARCH" "./cmd/$program")
-          if [ "$program" = beam ]; then
+            -o "../dist/$program-linux-$ARCH" "./cmd/$source_program")
+          case "$program" in
+          beam|rimokon)
+            package=beam-tv-bin
+            if [ "$program" = rimokon ]; then package=rimokon-bin; fi
             stage=$(mktemp -d "$RUNNER_TEMP/beam-release.XXXXXX")
             trap 'rm -rf -- "$stage"' EXIT
-            bash packaging/aur/install-files.sh "$stage" "$PWD/dist/$program-linux-$ARCH" beam-tv-bin
-            testbin="$stage/usr/lib/beam-tv/bin/beam"
+            bash packaging/aur/install-files.sh "$stage" "$PWD/dist/$program-linux-$ARCH" "$package"
+            testbin="$stage/usr/lib/beam-tv/bin/$program"
             cmp "$testbin" "dist/$program-linux-$ARCH"
             BEAM_BIN="$testbin" BEAM_CONTRACT_STRICT=1 BEAM_TEST_OWN_NETWORK=1 \
               go -C core test -timeout 25m -count=1 -v ./internal/contract/...
             bash packaging/aur/check-files.sh "$stage"
             cmp "$testbin" "dist/$program-linux-$ARCH"
-          else
+            if [ "$program" = rimokon ]; then
+              cp "dist/$program-linux-$ARCH" "dist/beam-linux-$ARCH"
+              cmp "dist/$program-linux-$ARCH" "dist/beam-linux-$ARCH"
+            fi
+            ;;
+          beam-core)
             # The historical beam-core has its own invocation name.
             ln -s "$PWD/dist/$program-linux-$ARCH" "$RUNNER_TEMP/beam-core"
             "$RUNNER_TEMP/beam-core" --help
-          fi
+            ;;
+          *) exit 1 ;;
+          esac
       - name: Build and verify Linux packages
         if: needs.linux-ci.outputs.packages == 'yes'
         env:
@@ -213,6 +260,7 @@ jobs:
           TAG: ${{ inputs.tag || github.ref_name }}
           APPROVED_SHA: ${{ needs.linux-ci.outputs.sha }}
           PACKAGE_RELEASE: ${{ needs.linux-ci.outputs.packages }}
+          RENAME_RELEASE: ${{ needs.linux-ci.outputs.renamed }}
         run: |
           set -euo pipefail
           cd dist
@@ -224,7 +272,11 @@ jobs:
               exit 1
             fi
           }
-          if [ -f beam-linux-amd64 ]; then program=beam; else program=beam-core; fi
+          case "$RENAME_RELEASE" in
+            yes) program=rimokon ;;
+            no) if [ -f beam-linux-amd64 ]; then program=beam; else program=beam-core; fi ;;
+            *) echo "missing approved package rename status" >&2; exit 1 ;;
+          esac
           test -s "$program-linux-amd64"
           test -s "$program-linux-arm64"
           test -s Beam-macOS.zip
@@ -238,12 +290,20 @@ jobs:
             no) ;;
             *) echo "missing approved tag package eligibility" >&2; exit 1 ;;
           esac
+          if [ "$program" = rimokon ]; then
+            test -s Rimokon-macOS.zip
+            cmp rimokon-linux-amd64 beam-linux-amd64
+            cmp rimokon-linux-arm64 beam-linux-arm64
+            assets+=(beam-linux-amd64 beam-linux-arm64 Rimokon-macOS.zip)
+          fi
           sha256sum "${assets[@]}" > SHA256SUMS
           sha256sum -c SHA256SUMS
           assets+=(SHA256SUMS)
           require_tag
           if ! release=$(gh release view "$TAG" --json isDraft,assets); then
-            gh release create "$TAG" --verify-tag --draft --title "Beam ${TAG#v}" --generate-notes
+            title=Beam
+            [ "$program" != rimokon ] || title=Rimokon
+            gh release create "$TAG" --verify-tag --draft --title "$title ${TAG#v}" --generate-notes
             release=$(gh release view "$TAG" --json isDraft,assets)
           fi
           jq -e '(.isDraft | type) == "boolean" and (.assets | type) == "array"' >/dev/null <<<"$release"
@@ -314,7 +374,13 @@ jobs:
           fi
           [ -x packaging/aur/install-files.sh ] || { echo "$TAG predates the release packages"; exit 1; }
           # The selected latest tag can differ from the one that started the workflow.
-          if [ -d core/cmd/beam ]; then
+          primary="beam-tv beam-tv-bin"
+          install_file=beam-tv.install
+          if [ -f packaging/aur/rimokon/PKGBUILD ]; then
+            program=rimokon
+            primary="rimokon rimokon-bin"
+            install_file=rimokon.install
+          elif [ -d core/cmd/beam ]; then
             program=beam
           elif [ -d core/cmd/beam-core ]; then
             program=beam-core
@@ -323,7 +389,12 @@ jobs:
             exit 1
           fi
           echo "RELEASE_PROGRAM=$program" >> "$GITHUB_ENV"
-          if [ "$program" = beam ]; then
+          echo "AUR_PRIMARY_PACKAGES=$primary" >> "$GITHUB_ENV"
+          echo "AUR_INSTALL_FILE=$install_file" >> "$GITHUB_ENV"
+          if [ "$program" = rimokon ]; then
+            amd64_asset=rimokon-linux-amd64
+            arm64_asset=rimokon-linux-arm64
+          elif [ "$program" = beam ]; then
             amd64_asset=beam-linux-amd64
             arm64_asset=beam-linux-arm64
           else
@@ -341,15 +412,23 @@ jobs:
           arm64=$(awk -v asset="$arm64_asset" '$2==asset{print $1}' <<<"$sums")
           [ -n "$src" ] && [ -n "$amd64" ] && [ -n "$arm64" ] || { echo "missing a checksum"; exit 1; }
           useradd -m builder
-          for p in beam-tv beam-tv-bin; do
+          for p in $primary; do
             mkdir -p /home/builder/$p
             sed -e "s/^pkgver=.*/pkgver=${TAG#v}/" \
                 -e "s/^sha256sums=.*/sha256sums=('$src')/" \
                 -e "s/^sha256sums_x86_64=.*/sha256sums_x86_64=('$amd64')/" \
                 -e "s/^sha256sums_aarch64=.*/sha256sums_aarch64=('$arm64')/" \
               packaging/aur/$p/PKGBUILD > /home/builder/$p/PKGBUILD
-            cp packaging/aur/beam-tv.install /home/builder/$p/
+            cp "packaging/aur/$install_file" /home/builder/$p/
           done
+          if [ "$program" = rimokon ]; then
+            cp -r /home/builder/rimokon-bin /home/builder/rimokon-bin-arm64
+            # The owner publishes these two final legacy metapackages.
+            for p in beam-tv beam-tv-bin; do
+              mkdir -p /home/builder/$p
+              cp packaging/aur/$p/PKGBUILD /home/builder/$p/
+            done
+          fi
           chown -R builder: /home/builder
       - name: Provision selected AUR package dependencies
         shell: bash
@@ -360,7 +439,9 @@ jobs:
           field='^[[:space:]]*([[:alnum:]_]+)[[:space:]]*=[[:space:]]*(.*)$'
           declare -a deps=()
           declare -A seen=()
-          for package in beam-tv beam-tv-bin; do
+          primary=${AUR_PRIMARY_PACKAGES:-beam-tv beam-tv-bin}
+          case "$primary" in "beam-tv beam-tv-bin"|"rimokon rimokon-bin") ;; *) exit 1 ;; esac
+          for package in $primary; do
             # Only the unprivileged builder sources the selected trusted recipe.
             # Both directory names here are fixed literals, not tag/user input.
             if ! info=$(su builder -c "cd /home/builder/$package && makepkg --printsrcinfo"); then
@@ -406,11 +487,20 @@ jobs:
       - name: Build both packages
         run: |
           su builder -c 'set -e
-            for p in beam-tv beam-tv-bin; do
+            for p in $AUR_PRIMARY_PACKAGES; do
               cd ~/$p
               makepkg --nodeps --noconfirm
               makepkg --printsrcinfo > .SRCINFO
-              if [ "$RELEASE_PROGRAM" = beam ]; then
+              if [ "$RELEASE_PROGRAM" = rimokon ]; then
+                tar -tf "$p"-[0-9]*.pkg.tar.zst | grep -qx "usr/lib/beam-tv/bin/rimokon"
+                stage=$(mktemp -d)
+                tar -xf "$p"-[0-9]*.pkg.tar.zst -C "$stage"
+                bash "$GITHUB_WORKSPACE/packaging/aur/check-files.sh" "$stage"
+                if [ "$p" = rimokon-bin ]; then
+                  cmp "$stage/usr/lib/beam-tv/bin/rimokon" src/rimokon-*-"$(uname -m)"
+                fi
+                rm -rf "$stage"
+              elif [ "$RELEASE_PROGRAM" = beam ]; then
                 tar -tf "$p"-[0-9]*.pkg.tar.zst | grep -qx "usr/lib/beam-tv/bin/beam"
                 stage=$(mktemp -d)
                 tar -xf "$p"-[0-9]*.pkg.tar.zst -C "$stage"
@@ -421,7 +511,19 @@ jobs:
                 tar -tf "$p"-[0-9]*.pkg.tar.zst | grep -qx "usr/bin/beam"
               fi
               grep -m1 pkgver .SRCINFO
-            done'
+            done
+            if [ "$RELEASE_PROGRAM" = rimokon ]; then
+              for p in beam-tv beam-tv-bin; do
+                cd ~/$p
+                makepkg --nodeps --noconfirm
+                makepkg --printsrcinfo > .SRCINFO
+              done
+            fi'
+      - name: Verify arm64 finished binary package bytes
+        run: |
+          if [ "$RELEASE_PROGRAM" = rimokon ]; then
+            su builder -c 'bash "$GITHUB_WORKSPACE/packaging/aur/check-arm64.sh" "$HOME/rimokon-bin-arm64"'
+          fi
       - name: Push to the AUR
         env:
           AUR_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
@@ -431,14 +533,26 @@ jobs:
           # The AUR's host key, as published on aur.archlinux.org (SHA256:RFzBCUItH9LZS0cKB5UE6ceAYhBD5C8GeOBip8Z11+4).
           echo "aur.archlinux.org ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEuBKrPzbawxA/k2g6NcyV5jmqwJ2s+zpgZGZ7tpLIcN" > ~/.ssh/known_hosts
           export GIT_SSH_COMMAND="ssh -i $HOME/.ssh/aur -o IdentitiesOnly=yes -o UserKnownHostsFile=$HOME/.ssh/known_hosts -o StrictHostKeyChecking=yes"
-          for p in beam-tv beam-tv-bin; do
-            # A name the AUR doesn't have yet is created by the first push
+          if [ "$RELEASE_PROGRAM" = rimokon ]; then
+            # Owner claims each new name. Never create the repositories or
+            # publish the final transitional packages from this workflow.
+            for p in rimokon rimokon-bin; do
+              rc=0
+              git ls-remote --exit-code "ssh://aur@aur.archlinux.org/$p.git" HEAD >/dev/null || rc=$?
+              case "$rc" in
+                0) ;;
+                2) echo "Owner must publish $p first; skipping AUR publication"; exit 0 ;;
+                *) exit "$rc" ;;
+              esac
+            done
+          fi
+          for p in $AUR_PRIMARY_PACKAGES; do
             git clone "ssh://aur@aur.archlinux.org/$p.git" "aur-$p"
-            cp /home/builder/$p/PKGBUILD /home/builder/$p/beam-tv.install /home/builder/$p/.SRCINFO "aur-$p/"
+            cp /home/builder/$p/PKGBUILD "/home/builder/$p/$AUR_INSTALL_FILE" /home/builder/$p/.SRCINFO "aur-$p/"
             (cd "aur-$p"
               git config user.name "github-actions[bot]"
               git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-              git add PKGBUILD beam-tv.install .SRCINFO
+              git add PKGBUILD "$AUR_INSTALL_FILE" .SRCINFO
               git commit -m "$p $(grep -m1 'pkgver =' .SRCINFO | cut -d' ' -f3)" || exit 0
               git push origin HEAD:master)
           done
@@ -460,6 +574,7 @@ jobs:
           TAP_KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
           TAG: ${{ inputs.tag || github.ref_name }}
         run: |
+          set -o pipefail
           if [ -z "$TAP_KEY" ]; then echo "no HOMEBREW_TAP_DEPLOY_KEY secret; skipping the tap"; exit 0; fi
           # Whatever tag started this job, the tap gets the latest release: redoing an older one
           # can't move it back, and a newer tag's replaced job isn't lost.
@@ -477,10 +592,12 @@ jobs:
             TAG=$latest
           fi
           # The latest release's own job may still be uploading its app: wait for it a little.
+          app_asset=Beam-macOS.zip
+          if [ -f packaging/homebrew/tap.sh ]; then app_asset=Rimokon-macOS.zip; fi
           mkdir -p macos/build
           for try in 1 2 3 4 5; do
-            gh release download "$TAG" --pattern Beam-macOS.zip --dir macos/build --clobber && break
-            [ "$try" = 5 ] && { echo "$TAG has no Beam-macOS.zip"; exit 1; }
+            gh release download "$TAG" --pattern "$app_asset" --dir macos/build --clobber && break
+            [ "$try" = 5 ] && { echo "$TAG has no $app_asset"; exit 1; }
             sleep 60
           done
           mkdir -p ~/.ssh && printf '%s\n' "$TAP_KEY" > ~/.ssh/tap && chmod 600 ~/.ssh/tap
@@ -490,13 +607,21 @@ jobs:
           version=${TAG#v}
           tarball="https://github.com/${GITHUB_REPOSITORY}/archive/refs/tags/$TAG.tar.gz"
           src_sha=$(curl -fsSL "$tarball" | shasum -a 256 | cut -d' ' -f1)
-          app_sha=$(shasum -a 256 macos/build/Beam-macOS.zip | cut -d' ' -f1)
+          app_sha=$(shasum -a 256 "macos/build/$app_asset" | cut -d' ' -f1)
           git clone git@github.com:eyadsibai/homebrew-tap.git tap
-          mkdir -p tap/Formula tap/Casks
-          sed -e "s|refs/tags/v0.0.0.tar.gz|refs/tags/$TAG.tar.gz|" -e "s|sha256 \"0*\"|sha256 \"$src_sha\"|" \
-            packaging/homebrew/beam-tv.rb > tap/Formula/beam-tv.rb
-          sed -e "s|version \"0.0.0\"|version \"$version\"|" -e "s|sha256 \"0*\"|sha256 \"$app_sha\"|" \
-            packaging/homebrew/beam.rb > tap/Casks/beam.rb
+          if [ -f packaging/homebrew/tap.sh ]; then
+            # Under both names, or people who have beam-tv stay where they are (tap.sh says why)
+            bash packaging/homebrew/tap.sh tap "$version" "$src_sha" "$app_sha"
+            for package in Formula/rimokon Formula/beam-tv Casks/rimokon Casks/beam; do
+              ruby -c "tap/$package.rb"
+            done
+          else  # v0.12 and older
+            mkdir -p tap/Formula tap/Casks
+            sed -e "s|refs/tags/v0.0.0.tar.gz|refs/tags/$TAG.tar.gz|" -e "s|sha256 \"0*\"|sha256 \"$src_sha\"|" \
+              packaging/homebrew/beam-tv.rb > tap/Formula/beam-tv.rb
+            sed -e "s|version \"0.0.0\"|version \"$version\"|" -e "s|sha256 \"0*\"|sha256 \"$app_sha\"|" \
+              packaging/homebrew/beam.rb > tap/Casks/beam.rb
+          fi
           cd tap
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

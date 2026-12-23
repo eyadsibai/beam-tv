@@ -302,7 +302,7 @@ func TestDoctor_UnitsRunningToolsThatAreGone(t *testing.T) {
 	h := doctorHome(t, doctorTV)
 	root := h.Path("config/systemd/user")
 	for path, body := range map[string]string{
-		"fine.service":                "[Service]\nExecStart=beam -t androidtv tv off\nExecStop=beam notify 'lgtv is gone'\n",
+		"fine.service":                "[Service]\nExecStart=rimokon -t androidtv tv off\nExecStop=rimokon notify 'lgtv is gone'\n",
 		"both.service":                "[Service]\nExecStart=sh -c 'sleep 1; %h/bin/androidtv off'\nExecStop=-lgtv off\n",
 		"bed.service.d/override.conf": "[Service]\nExecStart=\nExecStart=/usr/bin/env A=1 samsungtv off\n",
 		"service.d/tv.conf":           "[Service]\nExecStartPre=@cectv on\n",

@@ -36,15 +36,8 @@ const textMax = 500   // characters of a message kept
 const inputMax = 4000 // characters of free text looked at
 const repeatSecs = 60 // the same line again within this is left out
 
-// Path is the log: $XDG_STATE_HOME/beam/beam.log (~/.local/state when it isn't set).
-func Path() string {
-	base := os.Getenv("XDG_STATE_HOME")
-	if base == "" {
-		home, _ := os.UserHomeDir()
-		base = filepath.Join(home, ".local", "state")
-	}
-	return filepath.Join(base, "beam", "beam.log")
-}
+// Path is the log, beam.log in Beam's state folder (config.StateDir).
+func Path() string { return filepath.Join(config.StateDir(), "beam.log") }
 
 // The redactor's rules, in order, held to tests/redact_corpus.json as the Swift ones are.
 const exts = "m3u8|m3u|mkv|mka|mp4|m4v|m4a|m2v|mov|avi|webm|webp|wmv|wma|flv|flac|f4v|mpeg|mpg|m2ts|mts|ts|" +
@@ -531,7 +524,7 @@ func LogSafe(component, level, safe, message string) {
 
 // commands are beam's own commands (the bash beam's is_command).
 var commands = map[string]bool{"-h": true, "--help": true, "help": true, "version": true, "--version": true, "settings": true, "setup": true, "discover": true,
-	"tvs": true, "speakers": true, "scenes": true, "use": true, "link": true, "forget": true, "status": true,
+	"tvs": true, "speakers": true, "scenes": true, "use": true, "link": true, "forget": true, "status": true, "explain": true,
 	"tv": true, "on": true, "off": true, "apps": true, "sonos": true, "vol": true, "volume": true, "mute": true,
 	"unmute": true, "cast": true, "seek": true, "videos": true, "library": true, "gui": true, "screen": true,
 	"headless": true, "devmode": true, "wait-tv": true, "firewall": true, "mpris": true, "menu": true, "adapters": true,

@@ -1,11 +1,25 @@
 # fish completion for beam (Beam: https://github.com/eyadsibai/beam-tv)
 
+# As beam picks it (naming.Path): rimokon's folder, or beam's while the other isn't there or is empty.
+# A link by the new name is in use wherever it leads, but for one to itself (settings move makes one).
 function __beam_config
+    set -l dir $HOME/.config
     if set -q XDG_CONFIG_HOME; and test -n "$XDG_CONFIG_HOME"
-        echo $XDG_CONFIG_HOME/beam/config.toml
-    else
-        echo $HOME/.config/beam/config.toml
+        set dir $XDG_CONFIG_HOME
     end
+    set -l name rimokon
+    set -l new $dir/rimokon
+    if test -e $dir/beam; or test -L $dir/beam
+        if test -L $new
+            test (command readlink $new) = rimokon; and set name beam
+        else if not test -e $new
+            set name beam
+        else if test -d $new; and test -r $new
+            set -l files (command ls -A $new 2>/dev/null)
+            test (count $files) -eq 0; and set name beam
+        end
+    end
+    echo $dir/$name/config.toml
 end
 
 # The TVs and the speakers set up, as beam lists them, from the settings' text: a Tab never runs the config
@@ -315,6 +329,8 @@ complete -c beam -n __beam_needs_command -a log -d 'Write a log line'
 complete -c beam -n __beam_needs_command -a logs -d 'What Beam did and why it failed'
 complete -c beam -n '__beam_at logs' -a '-f -n --component --level --bundle --keep-ips --debug-on --debug-off --path'
 complete -c beam -n __beam_needs_command -a status -d 'TV power, app and volume'
+complete -c beam -n __beam_needs_command -a explain -d 'Show the intended target without running a command'
+complete -c beam -n '__beam_at explain 0' -l json -d 'Print the plan as JSON'
 complete -c beam -n __beam_needs_command -a on -d 'Turn the TV on'
 complete -c beam -n __beam_needs_command -a off -d 'Turn the TV off'
 complete -c beam -n __beam_needs_command -a tv -d 'Control the TV'
@@ -348,7 +364,7 @@ complete -c beam -n __beam_needs_command -a cast -d 'Play videos on the TV'
 complete -c beam -n __beam_needs_command -a seek -d "Jump to a point in what's cast"
 complete -c beam -n __beam_needs_command -a videos -d 'Recent videos, as JSON'
 complete -c beam -n __beam_needs_command -a gui -d 'Open the caster window'
-complete -c beam -n __beam_needs_command -a settings -d 'Convert the former config to TOML'
+complete -c beam -n __beam_needs_command -a settings -d 'Move the folders to their new name, or convert the former config'
 complete -c beam -n __beam_needs_command -a library -d 'A Jellyfin or Plex library to cast from'
 complete -c beam -n __beam_needs_command -a screen -d 'The TV as a wireless screen'
 complete -c beam -n __beam_needs_command -a headless -d 'Just the virtual TV monitor'
@@ -386,15 +402,21 @@ complete -c beam -n '__beam_at youtube 0' -l stdin -d 'The link from stdin'
 complete -c beam -n '__beam_at youtube; and contains -- (__beam_args)[2] search' -l on-tv -d 'Show the results on the TV (LG)'
 complete -c beam -n '__beam_at youtube; and contains -- (__beam_args)[2] search' -l stdin -d 'The search from stdin'
 complete -c beam -n '__beam_at cast 0' -a "$__beam_cast_cmds" -d 'Queue command'
-complete -c beam -n '__beam_at cast; and not __beam_cast_sub' -F
-complete -c beam -n '__beam_at cast; and not __beam_cast_sub' -l transcode -d 'Always convert with ffmpeg'
-complete -c beam -n '__beam_at cast; and not __beam_cast_sub' -l no-subs -d 'No subtitles'
-complete -c beam -n '__beam_at cast; and not __beam_cast_sub' -l folder -d 'Then the rest of its folder'
-complete -c beam -n '__beam_at cast; and not __beam_cast_sub' -l stdin -d 'Files and links from stdin, one a line'
-complete -c beam -n '__beam_at cast; and not __beam_cast_sub' -l library -d 'Items from a Jellyfin or Plex library'
-complete -c beam -n '__beam_at cast; and not __beam_cast_sub' -l to -x -a '(__beam_tvs)' -d 'On these TVs at once (commas between)'
-complete -c beam -n '__beam_at cast; and not __beam_cast_sub' -l all -d 'On every TV at once'
+complete -c beam -n '__beam_at remote 0; or __beam_at cast 0' -l window -d 'In a window of its own (Linux, with Quickshell)'
+complete -c beam -n '__beam_at remote 1; or __beam_at cast 1; and contains -- (__beam_args)[2] --window' -l toggle -d 'Close it when it is open'
+complete -c beam -n '__beam_at remote 1; or __beam_at cast 1; and contains -- (__beam_args)[2] --window' -l check -d 'Say whether it can open here'
+complete -c beam -n '__beam_at cast; and not __beam_cast_sub; and not contains -- --window (__beam_args)' -F
+complete -c beam -n '__beam_at cast 0' -l plan -d 'Preview media and targets offline'
+complete -c beam -n '__beam_at cast; and contains -- --plan (__beam_args); and not contains -- --window (__beam_args)' -l json -d 'Print the plan as JSON'
+complete -c beam -n '__beam_at cast; and not __beam_cast_sub; and not contains -- --window (__beam_args)' -l transcode -d 'Always convert with ffmpeg'
+complete -c beam -n '__beam_at cast; and not __beam_cast_sub; and not contains -- --window (__beam_args)' -l no-subs -d 'No subtitles'
+complete -c beam -n '__beam_at cast; and not __beam_cast_sub; and not contains -- --window (__beam_args)' -l folder -d 'Then the rest of its folder'
+complete -c beam -n '__beam_at cast; and not __beam_cast_sub; and not contains -- --window (__beam_args)' -l stdin -d 'Files and links from stdin, one a line'
+complete -c beam -n '__beam_at cast; and not __beam_cast_sub; and not contains -- --window (__beam_args)' -l library -d 'Items from a Jellyfin or Plex library'
+complete -c beam -n '__beam_at cast; and not __beam_cast_sub; and not contains -- --window (__beam_args)' -l to -x -a '(__beam_tvs)' -d 'On these TVs at once (commas between)'
+complete -c beam -n '__beam_at cast; and not __beam_cast_sub; and not contains -- --window (__beam_args)' -l all -d 'On every TV at once'
 complete -c beam -n '__beam_at settings 0' -a migrate -d 'Convert the former config'
+complete -c beam -n '__beam_at settings 0' -a move -d 'Give the folders their new name'
 complete -c beam -n '__beam_at settings; and contains -- (__beam_args)[2] migrate' -l print -d 'Print the conversion without writing'
 complete -c beam -n '__beam_at library 0' -a add -d 'Set up a Jellyfin or Plex server'
 complete -c beam -n '__beam_at library 0' -a list -d 'The libraries set up'
@@ -416,3 +438,6 @@ complete -c beam -n '__beam_at tv; and not __beam_sleep_args' -a '(__beam_delega
 complete -c beam -n '__beam_sleep_args' -l in -x -a '15m 30m 45m 1h 1h30m 2h' -d 'Turn the TV off after this long'
 complete -c beam -n '__beam_sleep_args' -l cancel -d "Stop the TV's sleep timer"
 complete -c beam -n '__beam_at screen' -a '(__beam_delegate tv-screen)'
+
+# Both public command names share the same completion rules.
+complete -c rimokon -w beam

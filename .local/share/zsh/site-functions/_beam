@@ -1,11 +1,24 @@
-#compdef beam cast tv-screen dlna
+#compdef beam rimokon cast tv-screen dlna
 # zsh completion for Beam: https://github.com/eyadsibai/beam-tv
 #
 # Put this folder on fpath before compinit, e.g. in ~/.zshrc:
 #   fpath=(~/.local/share/zsh/site-functions $fpath)
 # (Homebrew's and the AUR package's copies are found by themselves.)
 
-_beam_config() { print -r -- ${XDG_CONFIG_HOME:-$HOME/.config}/beam/config.toml }
+# As beam picks it (naming.Path): rimokon's folder, or beam's while the other isn't there or is empty.
+# A link by the new name is in use wherever it leads, but for one to itself (settings move makes one).
+_beam_config() {
+  local dir=${XDG_CONFIG_HOME:-$HOME/.config} name=rimokon
+  local new=$dir/rimokon
+  if [[ -e $dir/beam || -L $dir/beam ]]; then
+    if [[ -L $new ]]; then
+      [[ $(command readlink "$new") == rimokon ]] && name=beam
+    elif [[ ! -e $new ]] || [[ -d $new && -r $new && -z $(command ls -A "$new" 2>/dev/null) ]]; then
+      name=beam
+    fi
+  fi
+  print -r -- $dir/$name/config.toml
+}
 
 # The TVs and the speakers set up, as beam lists them, from the settings' text: a Tab never runs the config
 _beam_tvs() { command beam --complete tvs 2>/dev/null </dev/null | awk '{ sub(/^\*/, ""); print $1 }' }
@@ -165,7 +178,7 @@ _beam_main() {
   cmds=('help:command help and settings' 'version:installed Beam version' 'setup:find, pair, name and save TVs and speakers' 'tvs:the TVs set up'
     'speakers:the speakers set up' 'use:make this the TV commands go to'
     "link:send the TV's volume and mute to this speaker" 'forget:remove a TV'
-    'discover:list the TVs and speakers on the network' 'adapters:list the HDMI-CEC adapters on this computer' 'doctor:check the setup and say what to fix' 'log:write a log line' 'logs:what Beam did and why it failed' 'status:TV power, app and volume'
+    'discover:list the TVs and speakers on the network' 'adapters:list the HDMI-CEC adapters on this computer' 'doctor:check the setup and say what to fix' 'log:write a log line' 'logs:what Beam did and why it failed' 'status:TV power, app and volume' 'explain:show the intended target without running a command'
     'on:turn the TV on' 'off:turn the TV off' 'tv:control the TV' "apps:your favourite apps and which this TV can open" 'sonos:control the Sonos speaker' 'vol:volume: the TV, or its speaker' 'volume:alias for vol'
     mute unmute 'app:open an app (no name: list them)' 'close:close an app, back to what was on'
     "input:list the TV's inputs, or switch to one" 'key:press remote keys' 'notify:a message on the TV'
@@ -176,7 +189,7 @@ _beam_main() {
     'remote:a remote in this terminal' 'pipe:a live connection for the bar'
     'cast:play videos on the TV' "seek:jump to a point in what's cast"
     'videos:recent videos, as JSON' 'gui:open the caster window'
-    'settings:convert the former config to TOML'
+    'settings:move the folders to their new name, or convert the former config'
     'library:a Jellyfin or Plex library to cast from'
     'screen:the TV as a wireless screen' 'headless:just the virtual TV monitor'
     'test-screen:show patterns for a visual screen check'
@@ -230,6 +243,7 @@ _beam_main() {
     use|forget) (( n == 1 )) && compadd -- ${(f)"$(_beam_tvs)"} ;;
     link) (( n == 1 )) && compadd -- ${(f)"$(_beam_speakers)"} none ;;
     discover|adapters|doctor|status) compadd -- --json ;;
+    explain) (( n == 1 )) && compadd -- --json ;;
     apps) compadd -- --json --refresh --all ;;
     logs) compadd -- -f -n --component --level --bundle --keep-ips --debug-on --debug-off --path ;;
     test-screen) compadd -- --panel-care ;;
@@ -256,6 +270,9 @@ _beam_main() {
       elif [[ $words[i+1] == search && $PREFIX == -* ]]; then
         compadd -- --on-tv --stdin
       fi ;;
+    remote) # beam remote, or beam remote --window [--toggle | --check] (Linux, with Quickshell)
+      if (( n == 1 )); then compadd -- --window
+      elif (( n == 2 )) && [[ $words[i+1] == --window ]]; then compadd -- --toggle --check; fi ;;
     cast) # beam cast <file|dir|url>... plays; beam cast pause, next, ... are cast's own
       local -a queue names
       queue=('play:replace the queue with these and play' 'add:add to the end of the queue' pause resume
@@ -266,8 +283,10 @@ _beam_main() {
         "status:what's playing" "resync:in a broadcast, every TV to the leader's position"
         'quit:stop playback and the background service')
       names=(${queue%%:*})
-      if [[ $PREFIX == -* ]] && (( n == 1 )); then
-        compadd -- --transcode --no-subs --folder --library --stdin --to --all
+      if (( n == 2 )) && [[ $words[i+1] == --window ]]; then
+        compadd -- --toggle --check
+      elif [[ $PREFIX == -* ]] && (( n == 1 )); then
+        compadd -- --plan --transcode --no-subs --folder --library --stdin --to --all --window
       elif (( n == 1 )); then
         _describe -t commands 'cast command' queue
         _files
@@ -277,12 +296,13 @@ _beam_main() {
         _beam_tool cast
       elif [[ $PREFIX == -* ]]; then
         compadd -- --transcode --no-subs --folder --library --stdin --to --all
+        if [[ $words[i+1] == --plan ]]; then compadd -- --json; fi
       else
         _files
       fi ;;
     settings)
       if (( n == 1 )); then
-        compadd migrate
+        compadd migrate move
       elif [[ $words[i+1] == migrate && $PREFIX == -* ]]; then
         compadd -- --print
       fi ;;
@@ -323,6 +343,6 @@ _beam_main() {
 }
 
 case $service in
-  beam) _beam_main ;;
+  beam|rimokon) _beam_main ;;
   *) _beam_tool $service ;;
 esac

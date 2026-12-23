@@ -19,7 +19,8 @@ import (
 )
 
 // The Go caster's help differs where it describes when the service starts and
-// the accepted seek formats. The frozen Python capture itself stays as recorded.
+// the accepted seek formats and offline media plan. The frozen Python capture
+// itself stays as recorded.
 const (
 	helpNow = "owns the TV. If no service is running, `status`, `stop`,\n" +
 		"`quit`, `videos` and `thumbs` leave it that way. `status` can replace an idle service from\n" +
@@ -46,7 +47,7 @@ func TestViaWarnsAboutNativeCastField(t *testing.T) {
 }
 
 // TestWordsAsThePythonCast: what cast says by itself, with no service to ask, is the Python one's
-// to the letter, but for that paragraph of the help. Its words are in testdata/python-words.json,
+// to the letter, with the intentional help differences applied below. Its words are in testdata/python-words.json,
 // one for each check below in turn, the test's folder written <dir>: they were taken from it while
 // it was here.
 func TestWordsAsThePythonCast(t *testing.T) {
@@ -91,6 +92,7 @@ func TestWordsAsThePythonCast(t *testing.T) {
 			got = strings.Replace(got, helpNow, helpWas, 1)
 			want = strings.Replace(want, "or its line says cast=", "or its TV table has a cast field", 1)
 			want = strings.Replace(want, "cast seek <secs|H:MM:SS|+N|-N>  jump", "cast seek <secs|M:SS|H:MM:SS|+N|-N>\n                                  jump", 1)
+			want = strings.Replace(want, "\n\n  cast play <file|dir|url>...", "\n\n  beam cast --plan [--json] <file> [--to A,B | --all]\n                                  preview media playback decisions offline\n\n  cast play <file|dir|url>...", 1)
 		}
 		if got != want {
 			t.Errorf("cast %q %q %q\nGo:     %s\nPython: %s", args, env, stdin, got, want)
@@ -201,7 +203,7 @@ echo picture > "$out"
 					t.Errorf("cast %s created an error file on success: %v", word, err)
 				}
 			}
-			log, err := os.ReadFile(h.path("state/beam/beam.log"))
+			log, err := os.ReadFile(h.path("state/rimokon/beam.log"))
 			if err != nil || strings.Contains(string(log), private) {
 				t.Errorf("listing diagnostics in beam.log: %q, %v", log, err)
 			}
@@ -239,7 +241,7 @@ func thumbOf(t *testing.T, path, cache string) string {
 		t.Fatal(err)
 	}
 	sum := sha1.Sum([]byte(path + "\x00" + strconv.FormatInt(st.Size(), 10) + "\x00" + strconv.FormatInt(st.ModTime().UnixNano(), 10)))
-	return filepath.Join(cache, "beam", "thumbs", hex.EncodeToString(sum[:])+".jpg")
+	return filepath.Join(cache, "rimokon", "thumbs", hex.EncodeToString(sum[:])+".jpg")
 }
 
 // shelf is a library with one season in it.
@@ -409,8 +411,8 @@ func TestInBeamsLog(t *testing.T) {
 	t.Parallel()
 	h := newHome(t)
 	log := func() string {
-		data, _ := os.ReadFile(h.path("state/beam/beam.log"))
-		os.Remove(h.path("state/beam/beam.log"))
+		data, _ := os.ReadFile(h.path("state/rimokon/beam.log"))
+		os.Remove(h.path("state/rimokon/beam.log"))
 		return string(data)
 	}
 	gone := "play"
