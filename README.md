@@ -206,7 +206,7 @@ yay -S beam-tv-bin                          # or paru -S beam-tv-bin
 beam setup                                  # on Omarchy, it offers to add the bar widget
 ```
 
-On Omarchy, Beam and its bar widget can come in either order. Install Beam first and `beam setup` offers to put the widget on the bar (it asks first). Or add the widget first, with `omarchy plugin add https://github.com/eyadsibai/omarchy-rimokon-plugin --enable`: until the CLI is there, its panel shows **Install Rimokon**, which runs `yay -S --needed rimokon-bin` in a terminal (or `paru`, or Nix or Homebrew off Arch). Upgrading the old widget? After updating, run `rimokon --widget-migrate` to keep its place and settings.
+On Omarchy, Beam and its bar widget can come in either order. Install Beam first and `beam setup` offers to put the widget on the bar (it asks first). Or add the widget first, with `omarchy plugin add https://github.com/eyadsibai/omarchy-beam-plugin --enable`: until the CLI is there, its panel shows **Install Rimokon**, which runs `yay -S --needed rimokon-bin` in a terminal (or `paru`, or Nix or Homebrew off Arch). Upgrading the old widget? After updating, run `rimokon --widget-migrate` to keep its place and settings.
 
 There are two packages; pick one:
 

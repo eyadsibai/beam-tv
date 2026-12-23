@@ -57,7 +57,7 @@ Rimokon (the `rimokon` command) and the widget install separately, in either ord
 The widget comes from its own repo, which is copied from each Rimokon release (not from every change), so it matches the `beam` that release ships; `omarchy plugin update eyad.rimokon` keeps it current. If the widget is ever newer than your `beam`, or Quickshell is missing, its panel says so under **Remote** ("Update Rimokon to open the remote and the caster", "The remote needs Quickshell") instead of opening nothing:
 
 ```sh
-omarchy plugin add https://github.com/eyadsibai/omarchy-rimokon-plugin --enable
+omarchy plugin add https://github.com/eyadsibai/omarchy-beam-plugin --enable
 ```
 
 After `install.sh`, which copied the plugin in, put the widget on the bar once instead:
@@ -121,7 +121,7 @@ The device picker lists all speakers, including those linked to a TV. Selecting 
   <img src="../assets/mac-cast.png" width="640" alt="The Cast window in the Mac app: a video library with thumbnails, now playing and the queue">
 </p>
 
-`brew install --cask eyadsibai/tap/rimokon` installs it (with the commands). From a source checkout, `macos/build-app.sh --install` builds `~/Applications/Rimokon.app` instead (needs Xcode's command-line tools); it isn't notarized, so the first time, right-click it and choose Open. `open rimokon://remote` and `open rimokon://cast` open its windows from scripts and Shortcuts. The former `beam://` links still work. The bundle identifier stays `tv.beam.Beam`, preserving the app’s settings and permissions.
+`brew install --cask eyadsibai/tap/beam` installs it (with the commands). From a source checkout, `macos/build-app.sh --install` builds `~/Applications/Rimokon.app` instead (needs Xcode's command-line tools); it isn't notarized, so the first time, right-click it and choose Open. `open rimokon://remote` and `open rimokon://cast` open its windows from scripts and Shortcuts. The former `beam://` links still work. The bundle identifier stays `tv.beam.Beam`, preserving the app’s settings and permissions.
 
 ## Preview the v0.12 controls
 
