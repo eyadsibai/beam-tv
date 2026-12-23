@@ -201,8 +201,8 @@ func TestCIWorkflowSchedulingPolicy(t *testing.T) {
 	t.Run("one_loopback_beside_go", func(t *testing.T) {
 		job := w.jobs["contract-one-loopback"]
 		ciWorkflowExcludes(t, "normal Go", w.jobs["go"], "BEAM_TEST_ONE_LOOPBACK")
-		if !regexp.MustCompile(`(?m)^        run: BEAM_CONTRACT_STRICT=1 BEAM_TEST_OWN_NETWORK=1 BEAM_TEST_ONE_LOOPBACK=1 go test -timeout [0-9]+m \./internal/contract/\.\.\.$`).MatchString(job) {
-			t.Error("one-loopback contracts need their own strict timed command")
+		if !regexp.MustCompile(`(?m)^        run: BEAM_CONTRACT_STRICT=1 BEAM_TEST_OWN_NETWORK=1 BEAM_TEST_ONE_LOOPBACK=1 go test -timeout 40m \./internal/contract/\.\.\.$`).MatchString(job) {
+			t.Error("one-loopback contracts need their own strict command, with 40 minutes: contract/caster takes 29 of them")
 		}
 		ciWorkflowContains(t, "one-loopback", job, "        working-directory: core\n",
 			"sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0\n",

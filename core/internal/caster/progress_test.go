@@ -244,8 +244,8 @@ func TestStatusGoesOnWhileTheTVIsSlowToAnswer(t *testing.T) {
 	k.after(graceSeek + time.Second) // the TV has taken it
 	tv.at = 106
 	k.after(time.Second)
-	k.do("pause", nil)
-	if got := position(3 * time.Second); k.state != "paused" || got != 106 {
+	k.do("pause", nil) // where status was, halfway through the TV's answer and on (#666)
+	if got := position(3 * time.Second); k.state != "paused" || got != 107 {
 		t.Errorf("paused: %s at %g", k.state, got)
 	}
 }
@@ -407,12 +407,15 @@ func TestAnLGsStandingClockAfterALoadRunsOn(t *testing.T) {
 				case tc == "its clock stands too long" && s > (stillPlaying+standsFor).Seconds():
 					want = 0 // what it says goes, once that's too long
 				}
+				if tc == "its clock moves" && s == 7 { // a second behind the count, which waits for it (#666)
+					want++
+				}
 				if got := position(); k.state != "playing" || got != want {
 					t.Errorf("%g s after the TV first said PLAYING, at 0:00 (%g): %s at %g, want %g", s, tv.at, k.state, got, want)
 				}
 				if tc == "its clock moves" && s == 7 { // the hand-over runs on from that look, too
-					if st := k.Status(); number(st.as(k.clock.Add(1500*time.Millisecond)).Get("position")) != 5 {
-						t.Errorf("1.5 s after the TV's clock said 4: %v", st.as(k.clock.Add(1500*time.Millisecond)).Get("position"))
+					if st := k.Status(); number(st.as(k.clock.Add(1400*time.Millisecond)).Get("position")) != 5 {
+						t.Errorf("1.4 s after the TV's clock said 4: %v", st.as(k.clock.Add(1400*time.Millisecond)).Get("position"))
 					}
 				}
 				if (tc == "a look with no answer" || tc == "a look that doesn't say where") && s == 6 {
@@ -665,7 +668,7 @@ func TestAnLGsClockStandingMidPlayRunsOn(t *testing.T) {
 				if k.state != "playing" || got != want {
 					t.Errorf("%s: %s at %g, want %g", when, k.state, got, want)
 				}
-				if got < last-1 {
+				if got < last {
 					t.Errorf("%s: status went back from %g to %g", when, last, got)
 				}
 				last = got
@@ -692,7 +695,7 @@ func TestAnLGsClockStandingMidPlayRunsOn(t *testing.T) {
 					tv.at = at
 					k.after(time.Second)
 					want := counted
-					if at >= counted-1 {
+					if at > counted {
 						want = at
 					}
 					step(fmt.Sprintf("the TV at %g", at), want)
@@ -714,9 +717,9 @@ func TestAnotherTVsClockStandingMidPlayStands(t *testing.T) {
 		k.after(time.Second)
 	}
 	tv.say.state = "TRANSITIONING"
-	for range 3 {
+	for range 3 { // status had come to 4 as a look found it standing, and stays there (#666)
 		k.after(time.Second)
-		if st := k.Status(); number(st.as(k.clock).Get("position")) != 3 {
+		if st := k.Status(); number(st.as(k.clock).Get("position")) != 4 || k.sure() != 3 {
 			t.Fatalf("a DLNA TV loading at 0:03 went on to %v", st.as(k.clock).Get("position"))
 		}
 	}
@@ -768,7 +771,7 @@ func TestAnLGsRunOnCountsFromItsClocksLastMove(t *testing.T) {
 		at      float64 // where its clock goes from 0:03
 		playing int     // for so many looks, as it says PLAYING
 		want    float64 // 1 s into LG_TRANSITIONING
-	}{{"one look more", 4, 2, 6}, {"longer than runOn", 4, 7, 4}, {"taken back", 1, 1, 1}} {
+	}{{"one look more", 4, 2, 6}, {"longer than runOn", 4, 7, 5}, {"taken back", 1, 1, 1}} {
 		t.Run(tc.name, func(t *testing.T) {
 			k := newTable(t)
 			tv := midPlay(t, k)
@@ -780,7 +783,11 @@ func TestAnLGsRunOnCountsFromItsClocksLastMove(t *testing.T) {
 			k.says(tv, "PLAYING", 1)
 			tv.at = tc.at
 			k.says(tv, "PLAYING", tc.playing)
-			k.statusAt("PLAYING, its clock standing", "playing", tc.at)
+			stood := tc.at
+			if tc.playing > 1 { // status had come to the next second by then, and stays there (#666)
+				stood++
+			}
+			k.statusAt("PLAYING, its clock standing", "playing", stood)
 			k.says(tv, "LG_TRANSITIONING", 1)
 			k.statusAt("1 s into LG_TRANSITIONING", "playing", tc.want)
 		})
@@ -821,7 +828,10 @@ func TestAnLGPausedMidPlayStaysWhereItWas(t *testing.T) {
 			}
 			tv.at = 7
 			k.after(time.Second)
-			k.statusAt("the TV has come on to it", "playing", 7)
+			k.statusAt("the TV has come on to it, within a second", "playing", 8)
+			tv.at = 9
+			k.after(time.Second)
+			k.statusAt("the TV past it", "playing", 9)
 		})
 	}
 }
@@ -925,6 +935,7 @@ func TestASeeksOrResumesGraceIsPublishedAsItCounts(t *testing.T) {
 				k.do("resume", nil)
 				k.tvs["192.0.2.1"].say = looked{state: "PLAYING"}
 			}
+			k.tvs["192.0.2.1"].unknown = true // else it goes by the TV's clock
 			for range 3 {
 				k.after(time.Second)
 			}
@@ -965,13 +976,13 @@ func playingTo12(t *testing.T, k *table, kind string) *stage {
 	return tv
 }
 
-// steady says what's wrong with readings of status a quarter second apart: a step back of more
-// than 1 s, a jump on of more than 1 s, or the same position for more than 1.5 s (#645).
+// steady says what's wrong with readings of status a quarter second apart: a step back, a jump on
+// of more than 1 s, or the same position for more than 1.5 s (#645, #666).
 func steady(read []float64) string {
 	same := 0
 	for i := 1; i < len(read); i++ {
 		switch {
-		case read[i] < read[i-1]-1:
+		case read[i] < read[i-1]:
 			return fmt.Sprintf("back from %g to %g", read[i-1], read[i])
 		case read[i] > read[i-1]+1:
 			return fmt.Sprintf("on from %g to %g", read[i-1], read[i])

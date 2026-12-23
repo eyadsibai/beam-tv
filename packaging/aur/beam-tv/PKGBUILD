@@ -44,7 +44,8 @@ check() {
   # Run the native Go suite on the source-package builder with discovery disabled.
   # The fixtures themselves enforce their platform and private-network requirements.
   cd "$pkgname-$pkgver/core"
-  BEAM_NO_DISCOVERY=1 go test ./...
+  # A package has 10 minutes by default, which the caster's contract tests nearly take.
+  BEAM_NO_DISCOVERY=1 go test ./... -timeout 25m
 }
 
 package() {
