@@ -23,6 +23,8 @@ type TV struct {
 	App       string `json:"app"`
 }
 
+const lgHome = "com.webos.app.home"
+
 var standby = regexp.MustCompile(`(?i)standby|suspend|^off$`)
 
 func (tv TV) IsOn() bool { return tv.Reachable && !standby.MatchString(tv.Power) }
@@ -275,7 +277,10 @@ func (r *Restorer) putBack(ctx context.Context, s *SavedTV) error {
 		} else if s.App != "" && tv.App != s.App && appDeadline.Err() == nil {
 			if !appRequested || appErr != nil {
 				args := []string{"tv", "app", s.App}
-				if strings.HasPrefix(s.App, "com.webos.app.hdmi") {
+				if s.App == lgHome {
+					// Not every LG lists its Home screen, and `tv app` then opens another app
+					args = []string{"tv", "key", "HOME"}
+				} else if strings.HasPrefix(s.App, "com.webos.app.hdmi") {
 					args = []string{"tv", "input", "HDMI_" + strings.TrimPrefix(s.App, "com.webos.app.hdmi")}
 				}
 				appErr = r.control.Run(appDeadline, args...)

@@ -130,9 +130,9 @@ func TestGenericAllAlreadyOnJourneysOnFakeDevices(t *testing.T) {
 	if err := RunDirected(context.Background(), intent, f.sources, f.parent, &out, &diag); err != nil {
 		t.Fatalf("generic acceptance: %v\n%s\n%s", err, out.String(), diag.String())
 	}
-	passed, skipped := 19, 15
+	passed, skipped := 19, 16
 	if runtime.GOOS == "linux" { // without wake, no real sleep timer
-		passed, skipped = 18, 16
+		passed, skipped = 18, 17
 	}
 	same(t, strings.Count(out.String(), "PASS "), passed+1)
 	same(t, strings.Count(out.String(), "SKIP "), skipped)

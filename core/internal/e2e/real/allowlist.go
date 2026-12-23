@@ -188,6 +188,10 @@ func allowedSpeakerJourneyArgs(r *runner, args []string) bool {
 				if slices.Equal(args, []string{"tv", "input", "HDMI_" + strings.TrimPrefix(saved.App, "com.webos.app.hdmi")}) {
 					return true
 				}
+			} else if saved.App == "com.webos.app.home" {
+				if slices.Equal(args, []string{"tv", "key", "HOME"}) {
+					return true
+				}
 			} else if slices.Equal(args, []string{"tv", "app", saved.App}) {
 				return true
 			}

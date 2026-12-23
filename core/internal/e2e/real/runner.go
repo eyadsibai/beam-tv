@@ -609,6 +609,8 @@ func decodeStatus(text, selected string) (statusSnapshot, error) {
 		on, power = true, "Active"
 	case "screen off":
 		on, power = true, "Screen Off"
+	case "screen saver": // on, and gone at the first command; nothing of it is put back
+		on, power = true, "Screen Saver"
 	case "":
 		if *tv.Reachable {
 			return statusSnapshot{}, errors.New("the reachable LG did not report its power")

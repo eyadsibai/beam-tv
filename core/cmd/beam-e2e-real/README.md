@@ -19,7 +19,7 @@ restoration after each journey and after signals.
 | --- | --- |
 | Directed LG, 21 journeys | `BEAM_E2E_WOL=1` (IPv4 and saved unicast MAC required) |
 | Directed Sonos, 8 journeys | `BEAM_E2E_SPEAKER=<saved Sonos name>` with an already-on LG |
-| Generic LG, 34 journeys | `BEAM_E2E_GENERIC=1`; LG must already be on if WOL is not authorized |
+| Generic LG, 35 journeys | `BEAM_E2E_GENERIC=1`; LG must already be on if WOL is not authorized |
 
 The generic mode retains the simulator-only skips and additionally supports
 separately authorized journeys. Each requires its own flag:
@@ -48,12 +48,15 @@ separately authorized journeys. Each requires its own flag:
   It copies the saved token into scratch if present. The old opt-out
   `BEAM_E2E_SKIP_DEVMODE=1` suppresses this case.
 
-Four more run only when `BEAM_E2E_RUN` names them, as `BEAM_E2E_RUN=timing`
-does: `timing_of_pauses`, `timing_of_quick_pauses`, `timing_of_seeks` and
-`timing_of_seeks_then_pauses`, about 7 minutes in all (1 to 2 each). They check `cast status` against the TV's own
+Five more run only when `BEAM_E2E_RUN` names them, as `BEAM_E2E_RUN=timing`
+does: `timing_of_starts`, `timing_of_pauses`, `timing_of_quick_pauses`,
+`timing_of_seeks` and `timing_of_seeks_then_pauses`, about 8 minutes in all
+(1 to 2 each). They check `cast status` against the TV's own
 clock (#666). Each casts a silent 200-second clip, and asks Beam and the TV's
 DLNA player where it is four times a second as it:
 
+- starts three times in a row, each with a new caster, and gives the seconds
+  until status says playing and until the TV's clock moves.
 - pauses ten times in normal play. Status may move on once in a pause, by a
   second and within 2 s; it never goes back, and ends on the TV's second or the
   one after.
@@ -70,7 +73,10 @@ DLNA player where it is four times a second as it:
 
 Every sample goes to standard error as
 `e2e: sample <seconds> <beam or tv> <state> <second>`, then a line for each
-action, `ok` or `WRONG`. Keep them with `2>timing.log`. None gives an address.
+action, `ok` or `WRONG`. The samples begin with the load, once a second until it
+plays. If a cast doesn't play within 60 s, or anything else fails, the TV's power
+and app and the end of the caster's log follow them. Keep it all with
+`2>timing.log`. None of it gives an IPv4 address, a MAC or the TV's address.
 
 Without `BEAM_E2E_WOL=1`, the generic runner refuses power cycles and removes
 the saved MAC from its scratch profile. Beam learns the MAC again from the

@@ -15,6 +15,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/eyadsibai/beam-tv/core/internal/sim/lg"
 )
 
 // recorded is a run on the real LG with #730's eb754a7a (2026-12-22), before its last change to
@@ -284,6 +286,9 @@ func TestTimingRunsOnlyByName(t *testing.T) {
 	if err := castTiming(timePauses(1))(context.Background(), r, io.Discard); err == nil || !strings.Contains(err.Error(), "BEAM_E2E_RUN=timing") {
 		t.Errorf("a run that chose no journey: %v", err)
 	}
+	if err := castStarts(1)(context.Background(), r, io.Discard); err == nil || !strings.Contains(err.Error(), "BEAM_E2E_RUN=timing") {
+		t.Errorf("starts in a run that chose no journey: %v", err)
+	}
 	r.intent.run = regexp.MustCompile("timing")
 	for _, args := range commands {
 		if !allowedArgs(r, args) {
@@ -295,7 +300,7 @@ func TestTimingRunsOnlyByName(t *testing.T) {
 			t.Errorf("allowed %q", args)
 		}
 	}
-	for pattern, want := range map[string]int{"cast": 0, "timing": 4, "timing_of_pauses": 1, "timing_of_quick": 1, "timing_of_seeks": 2, "timing_of_seeks_then": 1} {
+	for pattern, want := range map[string]int{"cast": 0, "timing": 5, "timing_of_starts": 1, "timing_of_pauses": 1, "timing_of_quick": 1, "timing_of_seeks": 2, "timing_of_seeks_then": 1} {
 		got := 0
 		for _, j := range selectJourneys(genericJourneys, regexp.MustCompile(pattern)) {
 			if strings.HasPrefix(j.name, "timing_") {
@@ -321,7 +326,7 @@ func TestTimingOnFakeDevices(t *testing.T) {
 		return nil
 	}
 	var out, diag bytes.Buffer
-	err := runJourneys(context.Background(), intent, f.sources, f.parent, &out, &diag, []journey{{"timing_of_each", castTiming(actions)}})
+	err := runJourneys(context.Background(), intent, f.sources, f.parent, &out, &diag, []journey{{"timing_of_each", castTiming(actions)}, {"timing_starts", castStarts(2)}})
 	if err != nil {
 		t.Fatalf("timing: %v\n%s\n%s", err, out.String(), diag.String())
 	}
@@ -333,6 +338,19 @@ func TestTimingOnFakeDevices(t *testing.T) {
 		t.Errorf("only %d samples of Beam playing", n)
 	}
 	includes(t, diag.String(), " tv PAUSED_PLAYBACK ")
+	includes(t, out.String(), "PASS timing_starts\n")
+	for i := range 2 {
+		if !regexp.MustCompile(fmt.Sprintf(`e2e: start %d: ok: cast status said playing after \d+\.\d s; the TV's clock moved by \d+\.\d s\n`, i+1)).MatchString(diag.String()) {
+			t.Errorf("start %d isn't timed", i+1)
+		}
+	}
+	// Sampled from the load on: the TV says what it does before Beam says playing.
+	if tv, playing := strings.Index(diag.String(), " tv "), strings.Index(diag.String(), " beam playing "); tv < 0 || playing < tv {
+		t.Error("no sample of the TV before the cast played")
+	}
+	if strings.Contains(diag.String(), "e2e: cast log: ") {
+		t.Error("the caster's log is given though nothing failed")
+	}
 	if strings.Contains(out.String()+diag.String(), f.tv.Host()) {
 		t.Error("the output gives the TV's address")
 	}
@@ -364,4 +382,46 @@ func TestTimingEndsWithAFailedCommand(t *testing.T) {
 	includes(t, out.String(), "FAIL timing_fails\n")
 	includes(t, diag.String(), "e2e: sample ")
 	f.verify(t, before)
+}
+
+// A start the TV never finishes says what Beam and the TV said from the load on, and the caster's
+// log, with no address; the starts after it are tried too.
+func TestTimingOfAStartThatHangs(t *testing.T) {
+	same(t, timingStarts, 60*time.Second) // as a real run has it
+	defer func(was time.Duration) { timingStarts = was }(timingStarts)
+	timingStarts = 5 * time.Second
+	f := setupFakeLoading(t, "living", lg.Load{Unknown: time.Hour})
+	before := f.tv.State()
+	intent := genericWithoutWake(t, f)
+	intent.run = regexp.MustCompile("^timing_")
+	var out, diag bytes.Buffer
+	err := runJourneys(context.Background(), intent, f.sources, f.parent, &out, &diag, []journey{{"timing_starts", castStarts(2)}})
+	if err == nil {
+		t.Fatalf("a cast that never played passed\n%s", diag.String())
+	}
+	includes(t, out.String(), "FAIL timing_starts\n")
+	for _, want := range []string{
+		" beam starting 0\n", " tv TRANSITIONING ", "e2e: the TV: power \"Active\", app ", "e2e: cast log: ",
+		"e2e: start 1: WRONG: ", "e2e: start 2: WRONG: ",
+	} {
+		includes(t, diag.String(), want)
+	}
+	if strings.Contains(out.String()+diag.String(), f.tv.Host()) {
+		t.Error("the output gives the TV's address")
+	}
+	f.verify(t, before)
+}
+
+func TestCastLogHasNoAddress(t *testing.T) {
+	r := &runner{root: "/private/scratch"}
+	r.selection.TV.Host = "fd00::20"
+	for line, want := range map[string]string{
+		"GET http://192.0.2.20:8765/file/a from 192.0.2.7": "GET http://<address>:8765/file/a from <address>",
+		"the TV at [fd00::20]:9197":                        "the TV at [<address>]:9197",
+		"mac 02:00:00:00:00:99, 02-00-00-00-00-99":         "mac <address>, <address>",
+		"/private/scratch/state/cast at 10:58:01":          "<scratch>/state/cast at 10:58:01",
+		"a\x1b[31mred": "a [31mred",
+	} {
+		same(t, r.hidden(line), want)
+	}
 }

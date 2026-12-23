@@ -9,10 +9,16 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
+	"unicode"
 
 	"github.com/eyadsibai/beam-tv/core/internal/dlna"
 )
@@ -28,14 +34,22 @@ const (
 // its load and the seek.
 var timingSettles = 7 * time.Second
 
+// timingStarts is how long a cast may take to play, as cast status has it.
+var timingStarts = 60 * time.Second
+
+// timingHolds is how long a cast that's timed as it starts plays on: past an LG's clock at 0:00.
+const timingHolds = 5 * time.Second
+
 // timing watches a cast's position: beam cast status beside the TV's own word (#666).
 type timing struct {
-	r      *runner
-	began  time.Time
-	mu     sync.Mutex
-	beam   []timingSample
-	tv     []timingSample
-	checks []timingCheck
+	r       *runner
+	began   time.Time
+	sent    atomic.Bool // beam cast has answered: there's a service to ask
+	playing atomic.Bool // cast status has said so once
+	mu      sync.Mutex
+	beam    []timingSample
+	tv      []timingSample
+	checks  []timingCheck
 }
 
 // timingCheck is what to judge once the sampling is over.
@@ -133,41 +147,134 @@ func timeSeeksThenPauses(targets ...int) func(context.Context, *timing) error {
 	}
 }
 
-// castTiming casts a silent clip and samples where Beam and the TV say it is, four times a second,
-// through what actions does; then judges each action. It runs only when BEAM_E2E_RUN names it.
+// castTiming casts a silent clip and samples where Beam and the TV say it is, through what actions
+// does; then judges each action. It runs only when BEAM_E2E_RUN names it.
 func castTiming(actions func(context.Context, *timing) error) func(context.Context, *runner, io.Writer) error {
-	return func(ctx context.Context, r *runner, diagnostic io.Writer) (err error) {
+	return timed(func(ctx context.Context, r *runner, diagnostic io.Writer) error {
+		m, err := timeCast(ctx, r, diagnostic, func(ctx context.Context, m *timing) error {
+			if err := m.then(ctx, timingSettles, "seek", "30"); err != nil {
+				return err
+			}
+			return actions(ctx, m)
+		})
+		if m == nil {
+			return err
+		}
+		return errors.Join(err, m.judge(diagnostic)) // what it did before a failure too
+	})
+}
+
+// castStarts casts n times in a row, each with a service of its own, and says how long each took to
+// play. One that doesn't isn't the last: the next may.
+func castStarts(n int) func(context.Context, *runner, io.Writer) error {
+	return timed(func(ctx context.Context, r *runner, diagnostic io.Writer) error {
+		var failed []error
+		for i := range n {
+			var played float64
+			m, err := timeCast(ctx, r, diagnostic, func(ctx context.Context, m *timing) error {
+				played = m.now()
+				return m.r.pause(ctx, timingHolds)
+			})
+			if ctx.Err() != nil {
+				return errors.Join(append(failed, ctx.Err())...)
+			}
+			name := fmt.Sprintf("start %d", i+1)
+			if err != nil {
+				fmt.Fprintf(diagnostic, "e2e: %s: WRONG: it didn't play\n", name)
+				failed = append(failed, fmt.Errorf("%s: %w", name, err))
+				continue
+			}
+			clock := "the TV's clock didn't move"
+			for _, s := range saying(m.tv, "PLAYING") {
+				if s.second > 0 {
+					clock = fmt.Sprintf("the TV's clock moved by %.1f s", s.at)
+					break
+				}
+			}
+			fmt.Fprintf(diagnostic, "e2e: %s: ok: cast status said playing after %.1f s; %s\n", name, played, clock)
+		}
+		return errors.Join(failed...)
+	})
+}
+
+// timed is a journey that runs only when BEAM_E2E_RUN names it.
+func timed(run func(context.Context, *runner, io.Writer) error) func(context.Context, *runner, io.Writer) error {
+	return func(ctx context.Context, r *runner, diagnostic io.Writer) error {
 		if r.intent.run == nil {
-			return skipped{"set BEAM_E2E_RUN=timing to authorize the checks of cast status against the TV's own clock (about 7 minutes)"}
+			return skipped{"set BEAM_E2E_RUN=timing to authorize the checks of cast status against the TV's own clock (about 8 minutes)"}
 		}
-		video, err := r.clip(ctx, timingClipName, timingClipSeconds)
-		if err != nil {
-			return err
-		}
-		// The reply comes to the port the firewall opens, so before the caster has it.
-		player, err := r.findPlayer(ctx)
-		if err != nil {
-			return err
-		}
-		defer func() { err = errors.Join(err, r.castCleanup(ctx)) }()
-		if _, err = r.okWithin(ctx, 120*time.Second, "cast", video); err != nil {
-			return err
-		}
-		if _, err = waitPlaying(ctx, r, 60*time.Second); err != nil {
-			return err
-		}
-		m := &timing{r: r, began: time.Now()}
-		if err = m.then(ctx, timingSettles, "seek", "30"); err != nil {
-			return err
-		}
-		err = m.sample(ctx, player, actions)
-		m.print(diagnostic)
-		if err != nil {
-			return err
-		}
-		return errors.Join(m.judge(diagnostic), stopCast(ctx, r))
+		return run(ctx, r, diagnostic)
 	}
 }
+
+// timeCast casts the clip, does then once it plays, and stops it. It asks Beam and the TV where they
+// are from the load on, four times a second once it plays and once a second before that, and prints
+// what they said. When something fails it prints the TV's power and app and the caster's log too.
+func timeCast(ctx context.Context, r *runner, diagnostic io.Writer, then func(context.Context, *timing) error) (m *timing, err error) {
+	video, err := r.clip(ctx, timingClipName, timingClipSeconds)
+	if err != nil {
+		return nil, err
+	}
+	// The reply comes to the port the firewall opens, so before the caster has it.
+	player, err := r.findPlayer(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Join(err, r.castCleanup(ctx)) }()
+	m = &timing{r: r, began: time.Now()}
+	err = m.sample(ctx, player, func(ctx context.Context, m *timing) error {
+		if _, err := r.okWithin(ctx, 120*time.Second, "cast", video); err != nil {
+			return err
+		}
+		m.sent.Store(true)
+		if _, err := waitPlaying(ctx, r, timingStarts); err != nil {
+			return err
+		}
+		m.playing.Store(true)
+		return then(ctx, m)
+	})
+	m.print(diagnostic)
+	if err != nil {
+		if ctx.Err() == nil {
+			r.explain(ctx, diagnostic)
+		}
+		return m, err
+	}
+	return m, stopCast(ctx, r)
+}
+
+// explain prints the TV's power and app, and the end of the caster's log, with no address.
+func (r *runner) explain(ctx context.Context, out io.Writer) {
+	if tv, err := r.status(ctx); err == nil {
+		fmt.Fprintf(out, "e2e: the TV: power %q, app %s\n", tv.reportedPower, tv.App)
+	}
+	text, err := os.ReadFile(filepath.Join(r.root, "state", "cast", "daemon.log"))
+	if err != nil {
+		fmt.Fprintln(out, "e2e: the caster left no log")
+		return
+	}
+	lines := strings.Split(strings.TrimSpace(strings.ToValidUTF8(string(text), "?")), "\n")
+	for _, l := range lines[max(0, len(lines)-200):] {
+		fmt.Fprintf(out, "e2e: cast log: %s\n", r.hidden(l))
+	}
+}
+
+// hidden is a line of a log with no address, scratch folder or control character.
+func (r *runner) hidden(line string) string {
+	line = strings.ReplaceAll(line, r.root, "<scratch>")
+	if r.selection.TV.Host != "" {
+		line = strings.ReplaceAll(line, r.selection.TV.Host, "<address>") // it may be IPv6
+	}
+	return strings.Map(func(c rune) rune {
+		if unicode.IsControl(c) {
+			return ' '
+		}
+		return c
+	}, anAddress.ReplaceAllString(line, "<address>"))
+}
+
+// anAddress is an IPv4 address or a MAC.
+var anAddress = regexp.MustCompile(`\b(\d{1,3}(\.\d{1,3}){3}|[0-9A-Fa-f]{2}([:-][0-9A-Fa-f]{2}){5})\b`)
 
 // findPlayer finds the TV's player, to ask it where it is. Its errors give no address.
 func (r *runner) findPlayer(ctx context.Context) (*dlna.Player, error) {
@@ -193,7 +300,11 @@ func (m *timing) sample(ctx context.Context, player *dlna.Player, actions func(c
 		go func() {
 			defer both.Done()
 			for sampling.Err() == nil {
-				next := time.Now().Add(timingGap)
+				gap := timingGap
+				if !m.playing.Load() {
+					gap = time.Second // what may be a slow load isn't asked more than the caster asks
+				}
+				next := time.Now().Add(gap)
 				if err := ask(); err != nil && sampling.Err() == nil {
 					stop(err)
 				}
@@ -202,6 +313,9 @@ func (m *timing) sample(ctx context.Context, player *dlna.Player, actions func(c
 		}()
 	}
 	every(func() error {
+		if !m.sent.Load() {
+			return nil
+		}
 		p, err := m.r.start(sampling, []string{"cast", "status", "--json"}, nil, childIO{})
 		if err != nil {
 			return err // another device at the TV's address, say: nothing more is asked of it
@@ -229,10 +343,7 @@ func (m *timing) sample(ctx context.Context, player *dlna.Player, actions func(c
 		}
 		return nil
 	})
-	err := m.r.pause(sampling, time.Second)
-	if err == nil {
-		err = actions(sampling, m)
-	}
+	err := actions(sampling, m)
 	if cause := context.Cause(sampling); cause != nil {
 		err = cause
 	}
