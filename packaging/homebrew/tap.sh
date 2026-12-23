@@ -8,6 +8,7 @@
 # (formula_renames.json): Homebrew trusts each package of a tap by its name, and trust doesn't
 # follow a rename, so `brew upgrade` would leave everybody on v0.12.0 without a word.
 set -euo pipefail
+# (--force, as brew keeps older versions beside the new one where its clean-up is off)
 here=$(cd "$(dirname "$0")" && pwd)
 die() { echo "tap.sh: $*" >&2; exit 1; }
 
@@ -47,7 +48,7 @@ put "$old" "  def caveats
     <<~EOS
       Beam is now Rimokon. This package has the same programs, so nothing changes until
       you move to the new name. Your settings and TVs stay when you do:
-        brew uninstall --formula beam-tv
+        brew uninstall --formula --force beam-tv
         brew install --formula eyadsibai/tap/rimokon
       With the menu-bar app, follow \`brew info --cask eyadsibai/tap/beam\` instead.
 
@@ -69,7 +70,7 @@ put "$old" '  zap trash: "~/Library/Preferences/tv.beam.Beam.plist"
     Beam is now Rimokon, and this app is Rimokon.app. To move to the new name, with
     your settings and TVs as they are:
       brew uninstall --cask beam
-      brew uninstall --formula beam-tv
+      brew uninstall --formula --force beam-tv
       brew install --formula eyadsibai/tap/rimokon
       brew install --cask eyadsibai/tap/rimokon
   EOS

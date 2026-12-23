@@ -9,12 +9,12 @@ class Rimokon < Formula
   license "MIT"
   head "https://github.com/eyadsibai/beam-tv.git", branch: "main"
 
-  # The package of the old name has the same programs (tap.sh makes it from this file)
-  conflicts_with "eyadsibai/tap/beam-tv", because: "both install rimokon and beam"
-
   # The same programs as the AUR package and the Nix flake; docs/install.md says what each is for
   depends_on "go" => :build
   depends_on "ffmpeg"
+
+  # The package of the old name has the same programs (tap.sh makes it from this file)
+  conflicts_with "eyadsibai/tap/beam-tv", because: "both install rimokon and beam"
 
   def install
     tools = %w[rimokon beam cast dlna]

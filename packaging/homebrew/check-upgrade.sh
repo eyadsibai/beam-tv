@@ -12,24 +12,38 @@ published=352eb3402be502dcef61558788f526089e1536b0
 version=0.13.0
 mac=; [[ $(uname) != Darwin ]] || mac=1
 export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_AUTOREMOVE=1 BEAM_NO_DISCOVERY=1
+# The harder case, which GitHub's Macs have anyway: v0.12.0 stays beside the new version
+export HOMEBREW_NO_INSTALL_CLEANUP=1
 unset HOMEBREW_NO_REQUIRE_TAP_TRUST
 step() { printf '\n== %s\n' "$*"; }
 fail() { echo "check-upgrade.sh: $*" >&2; exit 1; }
 sha() { shasum -a 256 "$1" | cut -d' ' -f1; }
-installed() { [[ $(brew list "--$1" --versions "$2") == "$2 $3" ]] || fail "$1 $2 isn't at $3"; }
-same_program() { [[ $(command -v rimokon) -ef $(command -v beam) ]] || fail "rimokon and beam aren't the same program"; }
-untrusted() { if brew trust | grep -Eq '/rimokon$'; then fail "$*"; fi; }
+# installed KIND NAME VERSION: it's there, and a formula's is the one in use. Older ones may be too.
+installed() {
+  local listed used
+  listed=$(brew list "--$1" --versions "$2") || true
+  [[ " $listed " == *" $3 "* ]] || fail "$1 $2 isn't at $3; brew lists: $listed"
+  [[ $1 == formula ]] || return 0
+  used=$(readlink "$(brew --prefix)/opt/$2") || true
+  [[ ${used##*/} == "$3" ]] || fail "$2 $3 isn't the version in use: $used; brew lists: $listed"
+}
+says() { [[ $("$1" version) == *"v$2" ]] || fail "$1 isn't v$2: $("$1" version)"; }
+same_program() {
+  [[ $(command -v rimokon) -ef $(command -v beam) ]] ||
+    fail "rimokon and beam aren't the same program: $(ls -l "$(brew --prefix)/bin/rimokon" "$(brew --prefix)/bin/beam" 2>&1)"
+}
+untrusted() { if brew trust | grep -Eq '/rimokon$'; then brew trust >&2; fail "$*"; fi; }
 
 # The app: its processes, by the folder they run from
 app_runs() { pgrep -fl '/Applications/(Beam|Rimokon)\.app/Contents/MacOS/' || true; }
 login_items() { osascript -e 'tell application "System Events" to get the path of every login item' 2>&1 || true; }
 one_rimokon_app() {
-  [[ -d /Applications/Rimokon.app && ! -e /Applications/Beam.app ]] || fail "$1: Rimokon.app didn't replace Beam.app"
+  [[ -d /Applications/Rimokon.app && ! -e /Applications/Beam.app ]] || fail "$1: Rimokon.app didn't replace Beam.app: $(ls -d /Applications/{Beam,Rimokon}.app 2>&1)"
   open /Applications/Rimokon.app
   sleep 10
   app_runs
   [[ $(app_runs | wc -l) -eq 1 && $(app_runs) == */Applications/Rimokon.app/* ]] || fail "$1: not one app, from Rimokon.app"
-  [[ $(defaults read tv.beam.Beam upgradeCheck) == kept ]] || fail "$1: the app's settings are gone"
+  [[ $(defaults read tv.beam.Beam upgradeCheck) == kept ]] || fail "$1: the app's settings are gone: $(defaults read tv.beam.Beam 2>&1)"
   # (only shown: a runner may not let us add one)
   echo "login items: $(login_items)"
 }
@@ -51,7 +65,7 @@ done
 brew tap eyadsibai/tap "$tap"
 brew install eyadsibai/tap/beam-tv
 installed formula beam-tv 0.12.0
-[[ $(beam version) == *v0.12.0 ]] || fail "beam isn't v0.12.0"
+says beam 0.12.0
 if [[ $mac ]]; then
   brew install --cask eyadsibai/tap/beam
   installed cask beam 0.12.0
@@ -90,7 +104,7 @@ step "brew update, brew upgrade"
 untrusted "rimokon is trusted before the upgrade, so this would prove nothing"
 brew update
 brew upgrade
-[[ $(beam version) == *"v$version" ]] || fail "brew upgrade left $(beam version)"
+says beam "$version"
 installed formula beam-tv "$version"
 same_program
 if [[ $mac ]]; then
@@ -108,11 +122,14 @@ if [[ $mac ]]; then
   brew untrust --cask eyadsibai/tap/beam
   shown=$tap/Casks/beam.rb want=4
 fi
-grep -E '^ +brew (un)?install --(formula|cask) (eyadsibai/tap/)?(beam|beam-tv|rimokon)$' "$shown" >"$scratch/commands"
-[[ $(wc -l <"$scratch/commands") -eq $want ]] || fail "$shown doesn't show the $want commands"
+grep -E '^ +brew (un)?install --(formula|cask) (--force )?(eyadsibai/tap/)?(beam|beam-tv|rimokon)$' "$shown" >"$scratch/commands"
+[[ $(wc -l <"$scratch/commands") -eq $want ]] || fail "$shown doesn't show the $want commands, but: $(cat "$scratch/commands")"
 bash -euxo pipefail "$scratch/commands" </dev/null
 installed formula rimokon "$version"
-if brew list --formula -1 | grep -Fxq beam-tv; then fail "beam-tv is still installed"; fi
+says rimokon "$version"
+for old in formula:beam-tv ${mac:+cask:beam}; do
+  if brew list "--${old%%:*}" -1 | grep -Fx "${old#*:}"; then fail "$old is still installed"; fi
+done
 if [[ $mac ]]; then
   installed cask rimokon "$version"
   one_rimokon_app "the new cask"
