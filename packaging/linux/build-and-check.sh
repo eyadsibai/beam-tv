@@ -25,16 +25,16 @@ if [[ ! -e $dist/$release_binary ]]; then
 elif [[ -e $dist/beam-linux-$arch ]]; then
     cmp "$dist/$release_binary" "$dist/beam-linux-$arch"
 fi
-export ARCH="$arch" VERSION="${tag#v}" RIMOKON_BINARY="$dist/$release_binary"
+export ARCH="$arch" VERSION="${tag#v}" PACKAGE_BINARY="$dist/$release_binary"
 export BEAM_NO_DISCOVERY=1
-[[ -f $RIMOKON_BINARY && -x $RIMOKON_BINARY && ! -L $RIMOKON_BINARY ]]
+[[ -f $PACKAGE_BINARY && -x $PACKAGE_BINARY && ! -L $PACKAGE_BINARY ]]
 SOURCE_DATE_EPOCH=$(git show -s --format=%ct HEAD)
 export SOURCE_DATE_EPOCH
 
 scratch=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/beam-packages.XXXXXX")
 trap 'rm -rf -- "$scratch"' EXIT
 # The executable dispatches on its invocation name, not the release filename.
-ln -s "$RIMOKON_BINARY" "$scratch/rimokon"
+ln -s "$PACKAGE_BINARY" "$scratch/rimokon"
 case $("$scratch/rimokon" version) in
     "Beam $tag"|"Rimokon $tag") ;;
     *) echo "unexpected release version" >&2; exit 1 ;;
