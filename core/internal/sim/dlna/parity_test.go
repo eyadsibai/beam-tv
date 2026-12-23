@@ -64,6 +64,7 @@ type requestRecord struct{ path, source, byteRange string }
 type transcript struct {
 	t                    *testing.T
 	host, address, media string
+	closedMedia          string
 	client               *http.Client
 	out                  strings.Builder
 	mediaMu              sync.Mutex
@@ -90,6 +91,7 @@ func scenario(t *testing.T, host string, port int) string {
 	}))
 	defer media.Close()
 	p.media = media.URL
+	p.closedMedia = simtest.CloseOnAccept(t)
 	avt := simkit.AVTransport
 	rc := simkit.RenderingControl
 
@@ -174,7 +176,7 @@ func scenario(t *testing.T, host string, port int) string {
 	do("Play", "")
 	p.waitFetched(3)
 	do("Stop", "")
-	setURI("http://127.0.0.1:1/closed", "")
+	setURI("http://"+p.closedMedia+"/closed", "")
 	do("Play", "")
 	p.waitFetched(4)
 	do("Stop", "")
@@ -203,7 +205,7 @@ func scenario(t *testing.T, host string, port int) string {
 func (p *transcript) say(format string, args ...any) {
 	s := fmt.Sprintf(format, args...)
 	s = strings.NewReplacer(p.address, "HOST:PORT", p.media, "MEDIA", strings.TrimPrefix(p.media, "http://"), "MEDIAHOST",
-		"127.0.0.1:1", "CLOSED:1", "uuid:"+simkit.UUID("dlna-sim-"+p.host), "UUID", p.host, "HOST").Replace(s)
+		p.closedMedia, "CLOSED:1", "uuid:"+simkit.UUID("dlna-sim-"+p.host), "UUID", p.host, "HOST").Replace(s)
 	p.out.WriteString(s + "\n")
 }
 

@@ -326,6 +326,50 @@ func eventually(t *testing.T, what string, is func() bool) {
 	}
 }
 
+func TestDLNAFetchRecordsFailureWhenPeerCloses(t *testing.T) {
+	s := newSim(Options{Host: "127.0.0.1", DLNA: true})
+	t.Cleanup(s.player.Close)
+	l, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	link := "http://" + l.Addr().String() + "/none"
+	if status, body := s.player.Do("SetAVTransportURI", "<CurrentURI>"+link+"</CurrentURI>"); status != 200 {
+		t.Fatalf("load: %d %s", status, body)
+	}
+	if status, body := s.player.Do("Play", ""); status != 200 {
+		t.Fatalf("play: %d %s", status, body)
+	}
+	if err := l.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	conn, err := l.Accept()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if err := conn.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	line, err := bufio.NewReader(conn).ReadString('\n')
+	if err != nil || line != "GET /none HTTP/1.1\r\n" {
+		t.Fatalf("media request: %q (%v)", line, err)
+	}
+	// The real media fetch is waiting on a live connection. The LG state
+	// does not count it as a failure yet. Closing it makes the result
+	// visible without waiting for the fetch's 20-second deadline.
+	if fetches := s.State().DLNA.Fetches; len(fetches) != 0 {
+		t.Fatalf("fetch completed before the peer closed: %v", fetches)
+	}
+	if err := conn.Close(); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "failed video fetch recorded", func() bool {
+		return slices.Equal(s.State().DLNA.Fetches, []int{0})
+	})
+}
+
 // button_delay holds a button on the pointer socket back, so what comes over SSAP after it is
 // pressed first: two connections, which the TV needn't take in the order they were sent.
 func TestButtonDelay(t *testing.T) {

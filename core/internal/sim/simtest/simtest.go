@@ -60,6 +60,35 @@ import (
 
 var update = flag.Bool("update", false, "unsupported: simulator transcripts are frozen")
 
+// CloseOnAccept reserves an IPv4 loopback address until test cleanup and
+// closes every incoming connection without an HTTP response. A failed media
+// fetch then completes independently of the OS's refused-port behavior.
+func CloseOnAccept(t *testing.T) string {
+	t.Helper()
+	l, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		for {
+			conn, err := l.Accept()
+			if err != nil {
+				done <- err
+				return
+			}
+			conn.Close()
+		}
+	}()
+	t.Cleanup(func() {
+		l.Close()
+		if err := <-done; !errors.Is(err, net.ErrClosed) {
+			t.Errorf("failed-media listener: %v", err)
+		}
+	})
+	return l.Addr().String()
+}
+
 // Step is one thing a client does. In Path, Body and Text, {host} is the TV's address,
 // {media} a web server with a video, and {token:N} the Nth token the TV has issued, from 1 (or
 // another of TV.Random's).
