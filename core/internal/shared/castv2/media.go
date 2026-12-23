@@ -170,6 +170,11 @@ type Video struct {
 // pychromecast's play_media: a RefusedError when the app refuses it. The links hold the
 // caster's token, so no error or log line may have them.
 func (c *Conn) Load(ctx context.Context, transport string, v Video) error {
+	_, err := c.sessionRequest(ctx, transport, loadPayload(v))
+	return err
+}
+
+func loadPayload(v Video) Payload {
 	metadata := Payload{}
 	if v.Title != "" {
 		metadata = Payload{"title": v.Title, "metadataType": 0}
@@ -188,8 +193,7 @@ func (c *Conn) Load(ctx context.Context, transport string, v Video) error {
 		media["textTrackStyle"] = Payload{"backgroundColor": "#FFFFFF00", "edgeType": "OUTLINE", "edgeColor": "#000000FF"}
 		p["activeTrackIds"] = []any{1}
 	}
-	_, err := c.sessionRequest(ctx, transport, p)
-	return err
+	return p
 }
 
 // AskMedia asks the app at transport for its media status without waiting for it: Media
