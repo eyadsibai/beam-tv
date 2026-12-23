@@ -129,18 +129,27 @@ type phone struct {
 
 func (r *room) web(name string) *phone {
 	r.t.Helper()
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	must(r.t, err)
-	ph := &phone{r: r, address: l.Addr().String()}
-	l.Close()
-	ph.serve(name)
+	ph := &phone{r: r}
+	p, address := r.WebOnFreePort("127.0.0.1", func(port string) *contract.Process { return ph.start(name, port) })
+	ph.address = address
+	ph.serves(name, p)
 	return ph
 }
 
+// serve starts it again where the phone's link has it.
 func (ph *phone) serve(name string) {
 	ph.r.t.Helper()
 	_, port, _ := net.SplitHostPort(ph.address)
-	p := ph.r.Program(name, "web", "--host", "127.0.0.1", "--port", port)
+	ph.serves(name, ph.start(name, port))
+}
+
+func (ph *phone) start(name, port string) *contract.Process {
+	ph.r.t.Helper()
+	return ph.r.Program(name, "web", "--host", "127.0.0.1", "--port", port)
+}
+
+func (ph *phone) serves(name string, p *contract.Process) {
+	ph.r.t.Helper()
 	ph.server = p
 	ph.r.t.Cleanup(ph.stop)
 	ph.r.Until("beam web to answer", func() bool {
