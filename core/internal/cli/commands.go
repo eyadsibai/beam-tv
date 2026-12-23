@@ -51,6 +51,10 @@ func (c *command) report(w io.Writer, cmd string, err error, asFailed bool) int 
 	if what, ok := unsupported(err); ok {
 		return c.cantDoTo(w, what)
 	}
+	if errors.Is(err, device.ErrNoTV) && c.tv == "" {
+		c.noTV(w)
+		return 1
+	}
 	var te *device.ToolError
 	if errors.As(err, &te) { // another tool's failure, said in its voice (samsungtv's dlna)
 		fmt.Fprintln(w, te)
@@ -62,6 +66,15 @@ func (c *command) report(w io.Writer, cmd string, err error, asFailed bool) int 
 		c.voice().say(w, err)
 	}
 	return 1
+}
+
+// noTV says that no TV is set up, and that so there's none by the name asked for.
+func (c *command) noTV(w io.Writer) {
+	called := ""
+	if c.beam != nil && c.wantTV != "" {
+		called = "no TV called " + c.wantTV + ": "
+	}
+	fmt.Fprintf(w, "beam: %sno TV is set up yet; run: beam setup\n", called)
 }
 
 // unsupported is what the TV can't do, from the ErrUnsupported *device.Error in err's
