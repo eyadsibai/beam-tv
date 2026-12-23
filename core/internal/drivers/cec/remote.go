@@ -87,10 +87,12 @@ func (s *session) Remote(ctx context.Context, tty *os.File, out io.Writer) error
 			continue
 		}
 		used = time.Now()
-		if err := s.press(ctx, []string{name}); err != nil { // press has let the adapter go
+		if err := s.policyPress(ctx, name); err != nil { // press has let the adapter go
 			switch {
 			case ctx.Err() != nil:
 				return ctx.Err()
+			case errors.Is(err, device.ErrVolumePolicy):
+				// The next key can still be safe.
 			case errors.Is(err, device.ErrCantDo): // set up wrong (addr=, the adapter's name, cec-client not installed): cectv's die()
 				return err
 			}

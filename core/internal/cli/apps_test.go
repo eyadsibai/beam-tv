@@ -51,7 +51,7 @@ func TestFindApp(t *testing.T) {
 		"video":    {ID: "amazon", Name: "Prime Video"},
 		"cdp":      {ID: "cdp-30", Name: "Plex"},
 		"com.x.y":  {ID: "com.x.y", Name: "com.x.y"}, // an id the list leaves out, by its id here
-		"Com.X.Y":  {ID: "com.x.y", Name: "com.x.y"},
+		"Com.X.Y":  {ID: "Com.X.Y", Name: "Com.X.Y"}, // preserve the spelling of an unlisted ID
 		"dup":      {ID: "dup", Name: ""},
 		"Plex":     {ID: "cdp-30", Name: "Plex"},
 		"prime vi": {ID: "amazon", Name: "Prime Video"},

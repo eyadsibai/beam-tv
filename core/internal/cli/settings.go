@@ -235,6 +235,16 @@ func (b *beam) settingsCommand(cmd string, args []string, snapshot config.Dispat
 	b.settings = s
 	switch cmd {
 	case "tvs", "speakers": // they need no current TV: one that's gone marks none
+		if len(args) == 0 {
+			if names, _ := config.TVs(s); cmd == "tvs" && len(names) == 0 {
+				fmt.Fprintln(b.stderr, "beam: no TV is set up yet; run: beam setup")
+				return nil
+			}
+			if names, _ := config.Speakers(s); cmd == "speakers" && len(names) == 0 {
+				fmt.Fprintln(b.stderr, "beam: no speaker is set up yet; run: beam setup")
+				return nil
+			}
+		}
 		os.Setenv("BEAM_TV", cmp.Or(b.wantTV, s.Value("BEAM_TV")))
 		if cmd == "tvs" {
 			return config.ListTVsFrom(s, len(args) == 1, b.stdout)

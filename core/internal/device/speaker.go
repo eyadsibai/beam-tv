@@ -20,6 +20,13 @@ type SpeakerConfig struct {
 // Field is one of the k=v fields, "" when it isn't set.
 func (c SpeakerConfig) Field(k string) string { return c.Fields[k] }
 
+// SpeakerAudioOutput resolves a speaker's actual output before a multi-step
+// operation. The returned speaker keeps that destination (e.g. HEOS PID)
+// for every subsequent write and read.
+type SpeakerAudioOutput interface {
+	AudioOutput(ctx context.Context) (AudioTarget, Speaker, error)
+}
+
 // Speaker is a speaker a TV's sound goes to (Sonos, HEOS, MusicCast). Each call is a
 // request of its own: there's no session to open or close.
 //

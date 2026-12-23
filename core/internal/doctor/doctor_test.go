@@ -952,6 +952,42 @@ func TestDoctorReportsBeamVersion(t *testing.T) {
 	}
 }
 
+func TestVolumePolicyDoctorWarnsForUnknownTargets(t *testing.T) {
+	l := newLab(t, `default="living"
+[tv.living]
+kind="lg"
+host="127.0.0.1"
+[speaker.arc]
+kind="sonos"
+host="127.0.0.2"
+[volume_limits]
+timezone="UTC"
+[volume_limits.tv.livng]
+quiet_hours=[{from="00:00",to="12:00",max=25}]
+[volume_limits.speaker.arcc]
+quiet_hours=[{from="00:00",to="12:00",max=25}]
+[volume_limits.tv.living]
+quiet_hours=[{from="00:00",to="12:00",max=30}]
+[volume_limits.speaker.arc]
+quiet_hours=[{from="00:00",to="12:00",max=30}]
+`)
+	var report Report
+	l.checkConfig(&report)
+	var got []Check
+	for _, c := range report.Checks {
+		if c.Title == "volume limits" {
+			got = append(got, c)
+		}
+	}
+	want := []Check{
+		{Group: "config", Status: Warn, Title: "volume limits", Detail: "[volume_limits.speaker.arcc] names an unknown speaker; this limit is not applied", Fix: "use a name from beam speakers"},
+		{Group: "config", Status: Warn, Title: "volume limits", Detail: "[volume_limits.tv.livng] names an unknown TV; this limit is not applied", Fix: "use a name from beam tvs"},
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("warnings: %+v, want %+v", got, want)
+	}
+}
+
 // A unit that runs beam works for now, and is said to have the old name; one that runs rimokon,
 // or only names beam, isn't.
 func TestUnitsThatRunBeam(t *testing.T) {

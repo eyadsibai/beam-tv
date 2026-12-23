@@ -41,7 +41,7 @@ If you are upgrading from an earlier version with a plain config, [convert it on
 
 Turn on your TVs and run `beam setup`: it searches for your TVs and speakers, then pairs and names the one you pick. The discovery scan usually takes a few seconds, with a twelve-second network search budget. Run it again for each of the others. Then check which TV Beam controls when you don't name one.
 
-This scan combines SSDP, Android TV and Cast mDNS, and bounded queries to nearby device ports. Directed discovery covers a connected network up to a /22, so it can find supported TVs even when the firewall drops some SSDP replies. Casting still requires the TV to reach this computer.
+This scan combines SSDP, Android TV, Cast, Sonos and HEOS mDNS, and bounded queries to nearby device ports. Directed discovery covers a connected network up to a /22 and checks reachable Sonos, HEOS and MusicCast descriptions, so it can find supported TVs and speakers even when the firewall drops some SSDP replies. Casting still requires the TV to reach this computer.
 
 ```sh
 beam tvs       # see which TV is selected
@@ -54,7 +54,7 @@ If setup missed your TV, try its address directly with `beam setup <TV IP>`. Run
 
 Use `beam` in scripts and managed links; the former `beam-core` compatibility name was retired in v0.12.0.
 
-Run `beam --help` (or just `beam`) for a short guide grouped by task. Use `beam help cast` or `beam cast --help` for one command’s options, `beam help all` for every command, and `beam help config` for the TOML settings.
+Run `beam --help` (or just `beam`) for a short guide grouped by task. Use `beam help cast` or `beam cast --help` for one command’s options, `beam help all` for every command, and `beam help config` for the TOML settings. Append `--help` or `-h` to a command to see its options without running it.
 
 Check which device a command will reach using `beam explain bedroom vol 20`. It reads the settings and reports the route without contacting the TV or speaker. `--json` gives a versioned plan for other tools.
 
@@ -73,7 +73,7 @@ vol 28
 tv app plex
 ```
 
-Now run `beam movie`. Beam waits for the TV to wake before it sets the volume and opens Plex. If a [linked speaker](docs/using-beam.md#several-tvs-and-speakers) plays the TV's sound, `vol` controls that speaker. Otherwise it controls the TV.
+Now run `beam movie`. Beam waits for the TV to wake before it sets the volume and opens Plex. If a [linked speaker](docs/using-beam.md#several-tvs-and-speakers) plays the TV's sound, `vol` controls that speaker. Otherwise it controls the TV. Set optional [quiet-hour limits and app startup levels](docs/configuration.md#volume-limits) to keep volume changes within the levels you choose. An app with a configured startup level opens only after Beam confirms that level. Each TV or speaker has its own volume-policy lock. Direct mute and native volume down remain available even when that output is busy.
 
 ## What it does
 
@@ -108,7 +108,7 @@ While the desktop remote is connected to an LG TV, its own remote's volume and m
 
 - **A touchpad for the TV's pointer** (LG). Drag to move, click to select. On Android TV, which has no pointer, swipes move the focus and a click is OK.
 - **Type on the TV from a real keyboard** (LG, Android TV), into the TV's search boxes. On LG, `gridtype` also types on Plex's, Prime Video's and Shahid's own letter grids by computer vision, in English and Arabic.
-- **Your favourite apps, one tap away** (LG, Samsung, Android TV). Pick them once (`apps = ["Netflix", "YouTube", "Shahid", "Plex"]`) and the Omarchy remote, the Mac app and `beam web` show the same buttons, only for the apps the current TV can open. `beam apps` says which; `beam apps --all` lists the apps on the TV (on Android TV, with network debugging set up; without it, only the apps Beam knows by name). [More](docs/using-beam.md#app-buttons-your-favourites).
+- **Your favourite apps, one tap away** (LG, Samsung, Android TV). Pick them once (`apps = ["Netflix", "YouTube", "Shahid", "Plex"]`) and the Omarchy remote, the Mac app and `beam web` show the same buttons, only for the apps the current TV can open. `beam apps` says which; `beam apps --all` lists the apps on the TV (on Android TV, with network debugging set up; without it, only the apps Beam knows by name). On LG, search by part of an app name, including dots, or give a full ID to open Home or an HDMI input even if it is missing from the launcher. [More](docs/using-beam.md#app-buttons-your-favourites).
 - **YouTube** (LG, Samsung, Android TV). Play any video on the TV. The remote window searches YouTube, and a YouTube link pasted into any of its boxes (or the caster's, or `beam web`'s) opens in the TV's YouTube app (from its `t=` start time, on LG and Android TV), and on LG you also get the live position and seeking, and can show a search's results on the TV itself, full screen, to pick with the arrows (Shift+Enter in the remote, or `beam youtube search --on-tv "query"`). On an Android TV with network debugging, the position of whatever plays, in any app, and seeking.
 - **See the TV's screen from your desk** (LG, Android TV with network debugging). `beam shot` saves a screenshot of the TV, and `beam peek` opens a window that follows its screen.
 - **A sleep timer**. `beam tv off --in 45m` turns the TV off later, even after you close the terminal; the bar widget, the Mac app and the phone remote show it and can cancel it.

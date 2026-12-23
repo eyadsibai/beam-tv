@@ -12,7 +12,7 @@ Turn the TV on, then:
 beam setup
 ```
 
-It searches your network (about 4 seconds), lists the TVs and speakers (Sonos, Denon/Marantz HEOS, Yamaha MusicCast) it finds, and sets up the one you pick:
+It searches your network (usually a few seconds), lists the TVs and speakers (Sonos, Denon/Marantz HEOS, Yamaha MusicCast) it finds, and sets up the one you pick:
 
 ```text
 searching the network for TVs and speakers...
@@ -32,7 +32,7 @@ done. Try: beam status
 - It writes it all to `~/.config/beam/config.toml` ([Configuration](configuration.md#configuration)).
 - It works with a host firewall on, and it is safe to run again, to add another TV, say.
 - Nothing found? See [Troubleshooting](troubleshooting.md#troubleshooting); you can also give the TV's address: `beam setup 192.168.1.20`. `beam discover` just lists what's on the network.
-- Plain `beam discover` and `beam setup` combine repeated SSDP and mDNS queries with a bounded probe of supported TV control ports. A second search exits with status 1 while the first holds its lock, and does not print an empty result list. Android TVs can advertise their own remote service without Google Cast. If multicast is blocked, a reachable Cast device can also supply its name, model and display capability through its setup API. An audio-only Cast device is not listed as a TV. A display reported only by the setup API is identified by its address when you choose it, and its claimed UUID cannot stand in for confirmation of a saved TV's identity.
+- Plain `beam discover` and `beam setup` combine repeated SSDP and mDNS queries with a bounded probe of supported TV and speaker ports. A second search exits with status 1 while the first holds its lock, and does not print an empty result list. Android TVs can advertise their own remote service without Google Cast. If multicast is blocked, a reachable Cast device can also supply its name, model and display capability through its setup API. An audio-only Cast device is not listed as a TV. A display reported only by the setup API is identified by its address when you choose it, and its claimed UUID cannot stand in for confirmation of a saved TV's identity. Sonos and HEOS can also answer their own mDNS services. Sonos, HEOS and MusicCast are found by their own read-only descriptions when SSDP does not get through; an open port alone does not identify a speaker. Confirmed Sonos and HEOS groups appear once, and a saved speaker that the search did not find stays in your settings.
 - On Linux with `libcec` installed, it also offers the TV this computer is plugged into, over HDMI-CEC, with no network ([what that needs](install.md#a-tv-over-hdmi-cec)).
 
 Then try:
@@ -82,7 +82,7 @@ On the Omarchy bar, the panel shows a switcher once there's more than one TV: it
 
 After a Beam upgrade, `beam cast add another.mkv` waits for the previous queued video to resume on its TV before adding the next one. If resuming fails, the add is refused. Use `beam cast status` to see what is playing. If an add goes unanswered, check the queue with `beam cast status` before retrying. An older service with a broadcast still playing keeps playing when you try to add. Use `beam cast stop` or explicitly start another video with `beam cast play movie.mkv` to replace it.
 
-On an LG TV that has just woken, casting retries renderer discovery within a minute even when the TV already answers normal controls. For a minute after a Beam wake request, an audio write rejected with error 19 is retried for up to 15 seconds. Other refusals are reported immediately. A converted stream keeps showing its estimated playback position while the TV reports a frozen clock and continues fetching the stream. When its own clock moves again, Beam follows that clock. Use `beam seek 0:30` to jump to thirty seconds; seeking, pausing or advancing an empty queue reports that nothing is playing.
+On an LG TV that has just woken, casting retries renderer discovery within a minute even when the TV already answers normal controls. For a minute after a Beam wake request, an audio write rejected with error 19 is retried for up to 15 seconds. Other refusals are reported immediately. A converted stream keeps showing its estimated playback position while the TV reports a frozen clock and continues fetching the stream. When its own clock moves again, Beam follows that clock. Use `beam seek 0:30` to jump to thirty seconds; seeking, pausing or advancing an empty queue reports that nothing is playing. If you pause a very short video on a Cast device before Beam has seen it play, and it's already over, the queue stops at the next one, paused, until you resume it. When the TV refuses a jump, the command says `the TV didn't take the jump` (a broadcast names the TVs) and ends with 1; the video goes on where it was. An LG TV can only start at a keyframe, so a jump may land some seconds before the time you asked for; `cast status` then goes to where the TV is. When a jump by so much forward, such as `beam cast seek +10`, lands before where you were, Beam takes the TV on once more; a broadcast's TVs stay where they land, together.
 
 ### One video on several TVs
 
@@ -134,13 +134,19 @@ favourites (apps) on living_room (lg)
   --  Plex             not installed on the TV
 ```
 
-`beam app NAME` opens any app the same way, favourite or not. `beam apps --all` lists the apps on the TV (`--json`: `[{"id", "title"}]`), and on LG `beam app` alone does too. On LG that's every app. On Samsung it's the TV's own list, and when the TV won't give one, `beam apps --all` says it can't list its apps rather than guess. On Android TV it needs network debugging (`beam tv adb setup`) and lists the apps with a TV launcher entry (before Android 9, the apps installed beside the system's); without it, `beam apps --all` lists only the apps Beam knows by name, and `--json` fails.
+`beam app NAME` opens any app the same way, favourite or not. `beam apps --all` lists the apps on the TV (`--json`: `[{"id", "title"}]`), and on LG `beam app` alone does too. On LG that includes the apps in the TV's launcher. Some system apps, including Home and HDMI inputs, can be omitted from that list. On Samsung it's the TV's own list, and when the TV won't give one, `beam apps --all` says it can't list its apps rather than guess. On Android TV it needs network debugging (`beam tv adb setup`) and lists the apps with a TV launcher entry (before Android 9, the apps installed beside the system's); without it, `beam apps --all` lists only the apps Beam knows by name, and `--json` fails.
+
+On LG, `beam app com.webos.app.home` opens Home by ID, even if it is missing from the list. `beam app` and `beam close` use an exact listed name or ID first. Then they look for the text inside an app name. A single dotted token that matches no name is sent as the ID exactly as typed, before searching inside other IDs. Use an undotted part of an ID, such as `cdp-`, for ID search. Android TV similarly checks known display names before an explicit package name or link, and keeps other name spellings for subsequent lookup.
 
 On Samsung, `beam app NAME` wakes a TV with a saved MAC address before looking up the app, and waits up to a minute for it to come on. If nothing answers at the TV's address even after the wake packet, it gives up after about 20 seconds: check the address, and that the TV is on the network. Turn on **Power On with Mobile** in the TV's network settings. Use `beam tv key --hold 1s RIGHT` to let the TV repeat a key for a second. The duration accepts units such as `ms` and `s`, up to 30 seconds.
 
 If a Samsung pairing prompt doesn't appear, open **Settings > General > External Device Manager > Device Connect Manager > Device List**, remove Beam, then run `beam pair` again. Beam gives you up to 45 seconds to answer after the remote connection opens.
 
 On Samsung models that provide an app inventory in Developer Mode, add `sdb = true` to the TV's table in the config to have `beam apps --all` read it. Put Tizen Studio's `sdb` on `PATH` and connect from that computer with `sdb connect TV_IP:26101` using the address in Beam's config. This uses your existing SDB connection. Some sideloaded apps have only a Tizen ID in the inventory.
+
+### Volume limits and app startup levels
+
+Set optional [quiet-hour rules](configuration.md#volume-limits) for each TV or speaker in `config.toml`. Beam refuses unsafe increases and unmute with a message naming the cap. If another audio command is holding the same physical output's policy lock, potentially louder or ambiguous commands refuse after a short wait. Direct mute and native volume-down commands can still go through. Other TVs and speakers have their own locks. The LG and Android remotes keep the last valid rules if an edit to config.toml is temporarily invalid. The remote reports the invalid edit once and stays connected. A scene, remote button or other Beam client obeys the same rules. Configure an app's startup level to set its volume before opening it. If the startup level cannot be set and confirmed exactly, the app does not launch. A Samsung held volume-up or mute key is refused on an output with quiet hours configured. See the [device-specific limits](configuration.md#volume-limits).
 
 ### Scenes
 
@@ -406,7 +412,7 @@ claude mcp add beam -- beam mcp
 
 ## Everything Beam does
 
-`beam`, `beam --help` and `beam help` show the short guide grouped by Everyday, Your TVs and speakers, and More. For full options use `beam help <command>` or `beam <command> --help` (for example, `beam help cast`). `beam help all` lists every command, and `beam help config` explains the TOML settings.
+`beam`, `beam --help` and `beam help` show the short guide grouped by Everyday, Your TVs and speakers, and More. For full options use `beam help <command>` or `beam <command> --help` (for example, `beam help cast`). `beam help all` lists every command, and `beam help config` explains the TOML settings. `--help` and `-h` show help without contacting a device, even after a subcommand such as `beam tv off --help`. To type, notify or search for a literal help flag, put `--` before the text (for example, `beam tv type -- --help`).
 
 | Area | Commands |
 |---|---|
@@ -417,7 +423,7 @@ claude mcp add beam -- beam mcp
 | Casting | `beam cast` plays files, folders and links with subtitles, in a queue that resumes, over DLNA or Google Cast; `beam cast pause`, `resume`, `next`, `prev`, `seek`, `status`, `stop` and `quit` control it (to cast a file with one of those names, write `./next`). `--to living,bedroom` or `--all` plays one video on several TVs at once ([more](#one-video-on-several-tvs)) |
 | Media servers | `beam library add jellyfin URL` or `beam library add plex URL` once, then `beam library search arrival`, `beam library recent` and `beam cast --library ID` ([more](#from-jellyfin-or-plex)) |
 | Sleep timer | `beam tv off --in 45m` turns the TV off later (`90s`, `45m`, `1h30m`, or a number of minutes), even after the terminal closes; `beam tv off --cancel` stops it ([more](#a-sleep-timer)) |
-| Sound | `beam vol`, `beam mute`: the TV's speaker, or the speaker linked to it (Sonos, HEOS, MusicCast). On an LG TV, after the write is accepted, `beam mute` and `beam unmute` wait (up to 3 seconds) until the TV says it took the change, so a mute and an unmute straight after it end unmuted; when the TV doesn't say in time, they print `mute sent; the TV hasn't confirmed it yet`. Straight after a wake an LG can refuse the change for a few seconds, and Beam tries again; one replaced by a later mute or unmute meanwhile prints `mute superseded by a later mute/unmute` and exits 1 |
+| Sound | `beam vol`, `beam mute`: the TV's speaker, or the speaker linked to it (Sonos, HEOS, MusicCast). On an LG TV, after the write is accepted, `beam mute` and `beam unmute` wait (up to 3 seconds) until the TV says it took the change, so a mute and an unmute straight after it end unmuted; when the TV doesn't say in time, they print `mute sent; the TV hasn't confirmed it yet`. Straight after a wake an LG can refuse the change for a few seconds, and Beam tries again; one replaced by a later admitted mute or unmute meanwhile prints `mute superseded by a later mute/unmute` and exits 1. An action refused by a volume limit cannot cancel a pending safe mute |
 | Seeing the TV | `beam shot` saves a screenshot, `beam peek` follows the screen in a window (LG, and Android TV with [network debugging](#android-tv-network-debugging-adb)) |
 | What's playing | `beam tv playing`, `beam tv seek` (Android TV with network debugging; on LG, YouTube's position shows in the remote) |
 | The wireless screen | `beam screen extend` or `mirror`, `beam screen off` (Linux, and an LG or Android TV; `beam screen setup` checks and pairs; [setup](wireless-screen.md#the-tv-as-a-wireless-screen)) |

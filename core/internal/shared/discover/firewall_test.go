@@ -240,7 +240,7 @@ func TestFirewallDiscoveryPortProbesLeaveTimeForMetadata(t *testing.T) {
 // other half of a firewall-filtered /22.
 func TestFirewallDiscoveryPortWindowReachesFarAddress(t *testing.T) {
 	loopbackNet(t)
-	if knocksAtOnce() < 4*askedAtOnce {
+	if knocksAtOnce(4) < 4*askedAtOnce {
 		t.Skip("file-descriptor limit below the fixture's socket budget")
 	}
 	n := network("127.77.2.1", "127.77.0.0/22")
@@ -288,7 +288,7 @@ func TestFirewallDiscoverySmallPortPassesOverlap(t *testing.T) {
 	n := loopbackNet(t)
 	ports := []int{lgPort, samsungPort, androidPort, castPort}
 	want := int32(len(n.hosts()) * len(ports))
-	if knocksAtOnce() < int(want) {
+	if knocksAtOnce(4) < int(want) {
 		t.Skip("file-descriptor limit below the fixture's socket budget")
 	}
 	old := knock
@@ -381,7 +381,7 @@ func TestFirewallDiscoveryFourPortsEveryAddress(t *testing.T) {
 // batch starts all its TCP attempts within a second, four seconds apart.
 func TestFirewallDiscoveryTCPBatchPressure(t *testing.T) {
 	loopbackNet(t)
-	if knocksAtOnce() < 4*askedAtOnce {
+	if knocksAtOnce(4) < 4*askedAtOnce {
 		t.Skip("file-descriptor limit below the fixture's socket budget")
 	}
 	for _, tc := range []struct {
@@ -456,8 +456,10 @@ func TestFirewallDiscoveryTCPBatchPressure(t *testing.T) {
 }
 
 func TestFirewallDiscoveryProbeBounds(t *testing.T) {
-	if n := knocksAtOnce(); n > 4*askedAtOnce {
-		t.Errorf("at most four ports per batch simultaneously, got %d", n)
+	for _, ports := range []int{4, 7} {
+		if n := knocksAtOnce(ports); n > ports*askedAtOnce {
+			t.Errorf("at most %d ports per batch simultaneously, got %d connections", ports, n)
+		}
 	}
 	if n := maxBatches * askedAtOnce; n > 1024 {
 		t.Errorf("at most 1024 directed addresses in a search, got %d", n)
@@ -577,5 +579,30 @@ func TestFirewallDiscoveryCanceledSendDoesNotWrite(t *testing.T) {
 	receiver.SetReadDeadline(time.Now().Add(50 * time.Millisecond))
 	if n, _, err := receiver.ReadFromUDP(make([]byte, 16)); err == nil {
 		t.Errorf("a canceled search sent %d bytes", n)
+	}
+}
+
+// A system's timer may wake late, as a busy Mac's does: 5 ms for the 3 that were asked. That mustn't
+// add up, or the time is over before the last ports are asked on a large network (#780). After a
+// longer stop the knocks don't all come at once either.
+func TestKnocksKeepToTheClock(t *testing.T) {
+	start := time.Unix(1000, 0)
+	now, next, late := start, start, 2300*time.Microsecond
+	for range 7 * askedAtOnce / knockBurst { // as many as a whole batch of seven ports has
+		next = nextBurst(next, now)
+		if next.After(now) {
+			now = next.Add(late)
+		}
+	}
+	if took := now.Sub(start); took > 750*time.Millisecond {
+		t.Errorf("a batch's knocks took %v with a timer that wakes late, of the %v there are", took, knockFor)
+	}
+	now = now.Add(400 * time.Millisecond)
+	atOnce := 0
+	for next = nextBurst(next, now); !next.After(now); next = nextBurst(next, now) {
+		atOnce++
+	}
+	if atOnce > 10 {
+		t.Errorf("%d bursts without a pause after a stop of 400 ms, want at most 10", atOnce)
 	}
 }

@@ -408,19 +408,6 @@ func isScene(word string) bool {
 	return err == nil && st.Mode().IsRegular()
 }
 
-// devmodeHelp handles help before a developer-mode operation can contact the TV,
-// renew a session, write a token or start a graphical manager.
-func (b *beam) devmodeHelp(words []string) bool {
-	if len(words) > 0 && words[0] == "tv" {
-		words = words[1:]
-	}
-	if len(words) < 2 || words[0] != "devmode" || !slices.ContainsFunc(words[1:], func(word string) bool { return word == "--help" || word == "-h" }) {
-		return false
-	}
-	fmt.Fprintln(b.stdout, devmodeUsage)
-	return true
-}
-
 func (b *beam) run(ctx context.Context, args []string) int {
 	words, ok := b.options(args)
 	b.words = words
@@ -432,6 +419,10 @@ func (b *beam) run(ctx context.Context, args []string) int {
 		}
 		fmt.Fprintf(b.stderr, "beam: %s needs a %s name\n", option, target)
 		return 2
+	}
+	words = helpWords(words)
+	if len(words) > 1 && !isCommand(words[0]) && helpFlag(words[1:]) != "" && isScene(words[0]) {
+		return b.sceneHelp()
 	}
 	if code, done := b.castPlanRequest(ctx, words); done {
 		return code
@@ -446,7 +437,6 @@ func (b *beam) run(ctx context.Context, args []string) int {
 		fmt.Fprintln(b.stdout, "Beam "+version.Current())
 		return 0
 	}
-	words = tvHelpWords(words)
 	if code, done := b.commandHelp(words); done {
 		return code
 	}
@@ -474,9 +464,6 @@ func (b *beam) run(ctx context.Context, args []string) int {
 		if words[0] == "cast" && words[1] == "quit" {
 			return b.casterWords(ctx, words)
 		}
-	}
-	if b.devmodeHelp(words) {
-		return 0
 	}
 	if len(words) == 1 && words[0] == "cast" && config.LegacyPending() != nil {
 		return b.casterWords(ctx, words)
@@ -515,9 +502,20 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	}
 	snapshot, err := config.ReadDispatchSettings()
 	if err != nil {
+		// An unreadable config cannot resolve a positional TV name. The
+		// requested command's help is still available without selecting it.
+		if len(words) > 2 && !isCommand(words[0]) && isCommand(words[1]) && helpFlag(words[1:]) != "" {
+			words = helpWords(words[1:])
+			if code, done := b.commandHelp(words); done {
+				return code
+			}
+		}
 		if tvHelpRequested(words) {
 			fmt.Fprint(b.stdout, tvHelpText)
 			return 0
+		}
+		if casterHelpRequested(words) {
+			return b.casterWords(ctx, words)
 		}
 		if ownCommand(words) == "help" {
 			return b.help()
@@ -542,12 +540,15 @@ func (b *beam) run(ctx context.Context, args []string) int {
 		}
 	}
 	b.words = words
-	words = tvHelpWords(words)
+	words = helpWords(words)
 	if code, done := b.commandHelp(words); done {
 		return code
 	}
-	if b.devmodeHelp(words) {
-		return 0
+	if len(words) > 1 && !isCommand(words[0]) && helpFlag(words[1:]) != "" {
+		if isScene(words[0]) {
+			return b.sceneHelp()
+		}
+		return b.noSuchHelp(words[0])
 	}
 	if len(words) > 0 && words[0] == "scenes" { // before the TV: it needs none, nor one that's there
 		return b.listScenes()
@@ -580,6 +581,20 @@ func (b *beam) run(ctx context.Context, args []string) int {
 		}
 	}
 	tv, err := config.ResolveTV(b.wantTV, s)
+	if tvHelpRequested(words) {
+		kind := ""
+		if err == nil && tv != nil {
+			kind = tv.Value("kind")
+		}
+		fmt.Fprintln(b.stdout, strings.TrimSuffix(tvHelpForKind(kind), "\n"))
+		return 0
+	}
+	if casterHelpRequested(words) {
+		if err == nil {
+			b.exportSnapshot(snapshot.Environment, tv)
+		}
+		return b.casterWords(ctx, words)
+	}
 	if err != nil {
 		// A TV that isn't there (a LookupError, its only error): the bash beam says so before
 		// any command (tvcommon env), a scene's too, and before a speaker that isn't there
@@ -631,10 +646,6 @@ func (b *beam) run(ctx context.Context, args []string) int {
 		fmt.Fprintf(b.stderr, "beam: the %s (%s) can't show a message\n", tv.Value("name"), kind)
 		return 2
 	}
-	if tvHelpRequested(words) {
-		fmt.Fprintln(b.stdout, strings.TrimSuffix(tvHelpForKind(kind), "\n"))
-		return 0
-	}
 	if own != "" {
 		b.logAs = "beam"
 		if own == "help" {
@@ -667,7 +678,8 @@ func (b *beam) run(ctx context.Context, args []string) int {
 		return b.casterWords(ctx, words)
 	}
 	// beam youtube search, listed here, needs no TV; on the TV's screen, an LG TV's alone
-	if o == opYoutubeSearch && (!slices.Contains(rest, "--on-tv") || kind != "" && kind != "lg") {
+	searchArgs, _ := splitAtDelimiter(rest)
+	if o == opYoutubeSearch && (!slices.Contains(searchArgs, "--on-tv") || kind != "" && kind != "lg") {
 		b.exportSnapshot(snapshot.Environment, tv)
 		return b.searchAnywhere(ctx, rest, kind)
 	}

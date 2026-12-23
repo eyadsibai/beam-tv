@@ -103,6 +103,7 @@ func (b *beam) searchAnywhere(ctx context.Context, args []string, kind string) i
 // usage.
 func (b *beam) searchArgs(args []string) (q string, onTV, ok bool) {
 	fromStdin := false
+	args, literal := splitAtDelimiter(args)
 	var words []string
 	for _, a := range args {
 		switch a {
@@ -114,6 +115,7 @@ func (b *beam) searchArgs(args []string) (q string, onTV, ok bool) {
 			words = append(words, a)
 		}
 	}
+	words = append(words, literal...)
 	q = strings.Join(words, " ")
 	if fromStdin {
 		if len(words) > 0 {

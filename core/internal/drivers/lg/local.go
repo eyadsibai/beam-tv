@@ -43,7 +43,11 @@ func (c tvConf) wake() (string, error) {
 		return "", wakeOverrideError(override())
 	}
 	if c.mac == "" {
-		return "", device.Errorf(device.ErrCantDo, "no MAC address saved yet; run any beam command once while the TV is on")
+		const why = "no MAC address saved yet; run any beam command once while the TV is on"
+		if c.name == "" && c.host == "" { // none is set up
+			return "", device.Wrap(device.ErrCantDo, why, device.ErrNoTV)
+		}
+		return "", device.Errorf(device.ErrCantDo, why)
 	}
 	if err := sendWOL(c.mac, c.host); err != nil {
 		return "", err

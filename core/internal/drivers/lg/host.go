@@ -88,7 +88,7 @@ func sameTV(host, mac string) bool {
 }
 
 // errNoTV is no LG TV set up, none given by LGTV_HOST, and none found by mDNS.
-var errNoTV = device.Errorf(device.ErrUnreachable, "can't find the TV ("+mdnsName+"); set LGTV_HOST")
+var errNoTV = device.Wrap(device.ErrUnreachable, "can't find the TV ("+mdnsName+"); set LGTV_HOST", device.ErrNoTV)
 
 // findHost is the TV's address: LGTV_HOST, else the saved one while it answers, else
 // LGwebOSTV.local when it's this TV (by its MAC), else the saved one (maybe in standby).

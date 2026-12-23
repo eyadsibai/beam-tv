@@ -26,6 +26,9 @@
           ldflags = [ "-s" "-w" "-X" "github.com/eyadsibai/beam-tv/core/internal/version.release=${version}" ];
           # Match release builds and their Linux getent resolver fallback.
           env.CGO_ENABLED = "0";
+          # The caster's contracts take about 10 minutes on a hosted runner, where go test ends a
+          # package by itself
+          checkFlags = [ "-timeout=30m" ];
           # The tests' simulated TVs (core/cmd/*-sim): built and tested, not shipped
           postInstall = ''
             rm $out/bin/*-sim $out/bin/contract-shards
@@ -119,7 +122,7 @@
                 BEAM_TEST_UNSHARE=${util-linux}/bin/unshare BEAM_TEST_MOUNT=${util-linux}/bin/mount \
                 PATH="${lib.makeBinPath [ dbus iproute2 ]}:$PATH" \
                 CGO_ENABLED=0 GOCACHE="$TMPDIR/beam-go-cache" GOPROXY=off GOTOOLCHAIN=local \
-                ${go}/bin/go -C core test -timeout 15m -count=1 -v ./internal/contract/...
+                ${go}/bin/go -C core test -timeout 30m -count=1 -v ./internal/contract/...
             ''}
             runHook postCheck
           '';

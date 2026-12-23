@@ -159,14 +159,15 @@ func (b *beam) setUp(ctx context.Context, want string) error {
 		return ctx.Err()
 	}
 	if want != "" {
-		found = slices.DeleteFunc(found, func(d discover.Device) bool { return d.IP != want })
-		if len(found) == 0 {
-			return b.quit("%s didn't answer as a TV or speaker. Is it on, and on this network?", discover.Clean(want))
-		}
+		found = slices.DeleteFunc(found, func(d discover.Device) bool { return !d.AtAddress(want) })
 	}
 	s, err := config.Settings()
 	if err != nil {
 		return err
+	}
+	b.reportMissingSpeakers(s, found, want)
+	if want != "" && len(found) == 0 {
+		return b.quit("%s didn't answer as a TV or speaker. Is it on, and on this network?", discover.Clean(want))
 	}
 	setUpAs := namesOf(s)
 	var tvs, speakers []discover.Device // the speakers: new ones
@@ -830,6 +831,24 @@ func (b *beam) onHDMI(ctx context.Context) []discover.Device {
 		found = append(found, discover.Device{IP: a.Port, Kind: "cec", Name: "HDMI-CEC", Model: discover.Clean(a.Type), CanControl: true})
 	}
 	return found
+}
+
+// A missing speaker may be asleep or hidden by a firewall. Its saved
+// settings (including any TV link) still belong to the user.
+func (b *beam) reportMissingSpeakers(s *config.Dict, found []discover.Device, want string) {
+	names, speakers := config.Speakers(s)
+	for _, name := range names {
+		sp := speakers[name]
+		host := sp.Value("host")
+		if want != "" && host != want {
+			continue
+		}
+		if !slices.ContainsFunc(found, func(d discover.Device) bool {
+			return isSpeaker(d) && d.Kind == sp.Value("kind") && d.AtAddress(host)
+		}) {
+			fmt.Fprintf(b.stdout, "saved speaker '%s' wasn't found; keeping it\n", discover.Clean(name))
+		}
+	}
 }
 
 // saveSpeakers saves the speakers found that aren't yet, each named after its room.

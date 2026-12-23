@@ -12,20 +12,25 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/shared/netdial"
 )
 
-// The ports TVs are controlled at, which tell of one that answers no search.
+// The TV and speaker ports, which can lead to a device that answers no search.
 const (
-	lgPort      = 3001
-	samsungPort = 8001
-	androidPort = 6466
+	lgPort        = 3001
+	samsungPort   = 8001
+	androidPort   = 6466
+	sonosPort     = 1400
+	heosPort      = 1255
+	musicCastPort = 80
 )
 
 const (
 	// Long enough for a lost first request: TCP sends it again after a second
 	knockWait = 1300 * time.Millisecond
-	// The knocks begin this many at a time, knockPause apart: those of a whole batch, four for
-	// each address, in 0.8 s
-	knockBurst = 8
+	// The knocks begin this many at a time, knockPause apart: those of a whole batch, seven for
+	// each address, in 0.7 s
+	knockBurst = 16
 	knockPause = 3 * time.Millisecond
+	// knockCatchUp is how much of a delay is made up for, without pauses
+	knockCatchUp = 8 * knockPause
 )
 
 // knockFor is how long after a batch's first knock its last one begins at the latest, when
@@ -43,7 +48,7 @@ func openPorts(ctx context.Context, nets []Network, ports ...int) map[netip.Addr
 		mu    sync.Mutex
 		wg    sync.WaitGroup
 		found = map[netip.Addr]map[int]bool{}
-		slots = make(chan struct{}, knocksAtOnce())
+		slots = make(chan struct{}, knocksAtOnce(len(ports)))
 		start = time.Now()
 	)
 	all, _ := batches(nets)
@@ -53,7 +58,7 @@ func openPorts(ctx context.Context, nets []Network, ports ...int) map[netip.Addr
 		if sleep(ctx, time.Until(begin)) != nil {
 			break
 		}
-		begun := 0
+		begun, burst := 0, time.Now()
 		for _, p := range ports {
 			for _, t := range batch {
 				if ctx.Err() != nil {
@@ -62,8 +67,11 @@ func openPorts(ctx context.Context, nets []Network, ports ...int) map[netip.Addr
 				if !Allowed(t.addr.String()) {
 					continue
 				}
-				if begun++; begun%knockBurst == 0 && sleep(ctx, knockPause) != nil {
-					break
+				if begun++; begun%knockBurst == 0 {
+					burst = nextBurst(burst, time.Now())
+					if sleep(ctx, time.Until(burst)) != nil {
+						break
+					}
 				}
 				select {
 				case slots <- struct{}{}:
@@ -101,11 +109,22 @@ func openPorts(ctx context.Context, nets []Network, ports ...int) map[netip.Addr
 // knocksAtOnce is how many connections may be tried at a time: those of a whole batch, or as
 // many as the files this program may have open leave, with room for the sweeps' sockets. With
 // few, a batch that another follows may end before every port was tried.
-func knocksAtOnce() int {
+func knocksAtOnce(ports int) int {
 	var l syscall.Rlimit
-	most := 4 * askedAtOnce
+	most := ports * askedAtOnce
 	if syscall.Getrlimit(syscall.RLIMIT_NOFILE, &l) != nil || l.Cur > uint64(most+256) {
 		return most
 	}
-	return max(32, int(l.Cur)-256)
+	return min(most, max(32, int(l.Cur)-256))
+}
+
+// nextBurst is when the knocks after a burst may begin, going by when that one could rather than by
+// when it did: a timer that wakes late then doesn't make the whole batch late. What was missed is
+// made up for a few bursts at a time.
+func nextBurst(last, now time.Time) time.Time {
+	next := last.Add(knockPause)
+	if most := now.Add(-knockCatchUp); next.Before(most) {
+		return most
+	}
+	return next
 }

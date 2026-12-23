@@ -201,8 +201,8 @@ func TestCIWorkflowSchedulingPolicy(t *testing.T) {
 	t.Run("one_loopback_beside_go", func(t *testing.T) {
 		job := w.jobs["contract-one-loopback"]
 		ciWorkflowExcludes(t, "normal Go", w.jobs["go"], "BEAM_TEST_ONE_LOOPBACK")
-		if !regexp.MustCompile(`(?m)^        run: BEAM_CONTRACT_STRICT=1 BEAM_TEST_OWN_NETWORK=1 BEAM_TEST_ONE_LOOPBACK=1 go test -timeout 40m \./internal/contract/\.\.\.$`).MatchString(job) {
-			t.Error("one-loopback contracts need their own strict command, with 40 minutes: contract/caster takes 29 of them")
+		if err := validateCasterContractMatrix(job, "loopback"); err != nil {
+			t.Error(err)
 		}
 		ciWorkflowContains(t, "one-loopback", job, "        working-directory: core\n",
 			"sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0\n",
@@ -220,8 +220,10 @@ func TestCIWorkflowSchedulingPolicy(t *testing.T) {
 		}
 	})
 	t.Run("packaged_go_artifacts", func(t *testing.T) {
+		if err := validateCasterContractMatrix(w.jobs["contract-go"], "normal"); err != nil {
+			t.Error(err)
+		}
 		for _, tc := range []struct{ name, body, artifact string }{
-			{"Linux CI", w.jobs["contract-go"], `"$GITHUB_WORKSPACE/.local/bin/beam"`},
 			{"Nix", ciNixCheckPhase(t), "${beam-core}/bin/beam"},
 		} {
 			var runs [][]string
@@ -256,7 +258,7 @@ func TestCIWorkflowSchedulingPolicy(t *testing.T) {
 		step, _, _ := strings.Cut(tail, "\n      - ")
 		const selected = "^(TestStatus|TestStatus_JSONNamesTheAppOnScreen|TestStatusJSON|TestVolume)$"
 		ciWorkflowContains(t, "overlapping fixed-port check", step,
-			"if: needs.plan.outputs.twice != 'false'", "working-directory: core", "BEAM_BIN: ${{ github.workspace }}/.local/bin/beam",
+			"if: needs.plan.outputs.twice != 'false' && matrix.shard == 'other'", "working-directory: core", "BEAM_BIN: ${{ github.workspace }}/.local/bin/beam",
 			`BEAM_CONTRACT_STRICT: "1"`, `BEAM_TEST_OWN_NETWORK: "1"`, "selected='"+selected+"'", "& one=$!", "& two=$!", "wait \"$one\" || status=1", "wait \"$two\" || status=1", "exit \"$status\"")
 		ciWorkflowExcludes(t, "overlapping fixed-port check", step, "BEAM_IMPL", "test-shards.py")
 		if strings.Count(step, `go test -count=1 -p 1 -v -run "$selected" ./internal/contract/lg ./internal/contract/dlna`) != 2 {
@@ -432,7 +434,7 @@ func TestCIWorkflowRequiredGateVerdicts(t *testing.T) {
 		for _, values := range []map[string]string{ok, arm, docs, draft} {
 			assert(t, "test", values, true)
 			for _, job := range []string{"plan", "checks", "go", "go_minimum", "linux_app", "contract_go", "contract_one_loopback", "e2e", "distros", "release_arm64"} {
-				for _, result := range []string{"failure", "cancelled", "skipped", "success"} {
+				for _, result := range []string{"failure", "cancelled", "skipped", "success", ""} {
 					if result != values[job] {
 						assert(t, "test", ciGateChanged(values, job, result), false)
 					}

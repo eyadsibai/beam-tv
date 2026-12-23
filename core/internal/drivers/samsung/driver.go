@@ -280,7 +280,9 @@ func (s *session) SetVolume(ctx context.Context, c device.VolumeChange) error {
 	if err != nil {
 		return err
 	}
-	return dlnaErr(s.d.setVolume(ctx, h, c.To))
+	return s.audioTarget(h).ChangeVolume(ctx, c, 1, s.policyVolume, func(ch device.VolumeChange, _ int, _ bool) error {
+		return dlnaErr(s.d.setVolume(ctx, h, ch.To))
+	})
 }
 
 // Mute mutes or unmutes over DLNA: KEY_MUTE would toggle.
@@ -289,7 +291,9 @@ func (s *session) Mute(ctx context.Context, on bool) error {
 	if err != nil {
 		return err
 	}
-	return dlnaErr(s.d.setMute(ctx, h, on))
+	return s.audioTarget(h).MuteVolume(ctx, on, s.policyVolume, func(_ int, _ bool) error {
+		return dlnaErr(s.d.setMute(ctx, h, on))
+	})
 }
 
 // Key presses a remote key: the shared names, or a Samsung KEY_ code.
@@ -303,6 +307,15 @@ func (d *Driver) HoldKey(ctx context.Context, key device.Key, duration time.Dura
 	s := &session{d: d, mode: device.PairIfNeeded}
 	defer s.Close()
 	code := keyCode(string(key))
+	return s.policyKey(ctx, code, true, func() error {
+		return s.holdKey(ctx, code, duration)
+	})
+}
+
+func (s *session) holdKey(ctx context.Context, code string, duration time.Duration) error {
+	if err := s.checkHeldAudioKey(ctx, code); err != nil {
+		return err
+	}
 	c, err := s.sendKey(ctx, "Press", code)
 	if err != nil {
 		return s.keyErr(err)
