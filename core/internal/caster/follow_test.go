@@ -142,3 +142,122 @@ func TestAStandInAStreamGoesOnPastALookWithNoAnswer(t *testing.T) {
 		}
 	}
 }
+
+// As soon as the leader has taken a jump, what goes by its place counts on from there with it: not
+// only once it's looked at next.
+func TestTheLeadersPlaceGoesOnAsSoonAsItHasJumped(t *testing.T) {
+	m, _, now := playing("dlna")
+	m.g.from, m.order.jump = 100, true
+	if err := m.catchUp(); err != nil {
+		t.Fatal(err)
+	}
+	*now = now.Add(2 * time.Second)
+	m.do(func() {
+		if at := m.g.where(m); at <= 100 {
+			t.Errorf("2 s after its jump to 100 the leader is at %g", at)
+		}
+	})
+}
+
+// unlockedStage is a TV that's never to be asked or told anything while the broadcast's lock is held:
+// status and every command would wait for a slow TV's answer.
+type unlockedStage struct {
+	*stage
+	t     *testing.T
+	m     *member
+	asked map[string]int
+}
+
+func (s unlockedStage) free(what string) {
+	s.asked[what]++
+	if !s.m.g.mu.TryLock() { // nothing else runs here that could hold it
+		s.t.Fatalf("%s: under the lock", what)
+	}
+	s.m.g.mu.Unlock()
+}
+
+func (s unlockedStage) load(v handed) error { s.free("load"); return s.stage.load(v) }
+func (s unlockedStage) stop()               { s.free("stop"); s.stage.stop() }
+func (s unlockedStage) pause()              { s.free("pause"); s.stage.pause() }
+func (s unlockedStage) play(w time.Duration) {
+	s.free("play")
+	s.stage.play(w)
+	s.stage.say.state = "PLAYING"
+}
+func (s unlockedStage) seek(to float64) bool { s.free("seek"); return s.stage.seek(to) }
+func (s unlockedStage) look() looked         { s.free("look"); return s.stage.look() }
+func (s unlockedStage) place() (float64, bool, float64) {
+	s.free("place")
+	return s.stage.place()
+}
+
+// A TV in a broadcast is asked and told things without the lock, whatever it's doing.
+func TestABroadcastsTVIsNeverAskedUnderTheLock(t *testing.T) {
+	for _, kind := range []string{"dlna", "lg", "chromecast"} {
+		t.Run(kind, func(t *testing.T) {
+			m, screen, now := playing(kind)
+			if kind == "chromecast" {
+				m.via = kind
+				m.g.formats[true] = m.g.formats[false]
+			}
+			s := unlockedStage{stage: screen, t: t, m: m, asked: map[string]int{}}
+			m.tv.screen = s
+			looks := func(state string, seconds int) {
+				screen.say = looked{state: state}
+				for range seconds {
+					*now = now.Add(time.Second)
+					if state == "PLAYING" {
+						screen.at++
+					}
+					m.look()
+				}
+			}
+			does := func(command func(g *broadcast)) {
+				m.g.mu.Lock()
+				command(m.g)
+				m.g.mu.Unlock()
+				if err := m.catchUp(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			jump := func(to float64) { does(func(g *broadcast) { g.from, m.order.jump = to, true }) }
+			pauses := func(is bool) { does(func(g *broadcast) { g.paused = is; g.pauses++ }) }
+
+			looks("PLAYING", 10)
+			for _, soon := range []int{1, 10} { // in the grace of what it was last told, and after it
+				jump(1000)
+				looks("PLAYING", soon)
+				pauses(true)
+				looks("PAUSED_PLAYBACK", soon)
+				pauses(false)
+				looks("PLAYING", soon)
+				looks("TRANSITIONING", soon)
+				looks("LG_TRANSITIONING", soon)
+				looks("?", 1)
+				looks("PLAYING", soon)
+			}
+			screen.noSeeks = 1
+			jump(2000)
+			looks("PLAYING", 10)
+			m.g.from = 300 // and handed the video anew
+			if err := m.load(false); err != nil {
+				t.Fatal(err)
+			}
+			looks("TRANSITIONING", 2)
+			jump(400)
+			looks("PLAYING", 12)
+			if m.state != "playing" {
+				t.Fatal(m.state, m.message)
+			}
+			looks("STOPPED", 12)
+			if m.going() {
+				t.Error("it's stopped, but", m.state)
+			}
+			for _, what := range []string{"load", "pause", "play", "seek", "look", "place"} {
+				if s.asked[what] == 0 {
+					t.Errorf("%s was never tried", what)
+				}
+			}
+		})
+	}
+}
