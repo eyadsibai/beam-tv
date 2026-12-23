@@ -447,7 +447,8 @@ func TestSettingsMoveWithOnlyTheSettingsLinked(t *testing.T) {
 	wantThere(t, h, false, "config/rimokon")
 }
 
-func TestSettingsMoveWaitsForTheCastService(t *testing.T) {
+// One that holds its lock and can't be asked what it's doing may be playing: the folders stay.
+func TestSettingsMoveLeavesAServiceItCantReach(t *testing.T) {
 	h := upgraded(t)
 	must(t, os.MkdirAll(h.Path("run/cast"), 0o700))
 	unlock, err := runtime.Lock(h.Path("run/cast/service.lock"), 0) // as the service holds it
@@ -462,6 +463,34 @@ func TestSettingsMoveWaitsForTheCastService(t *testing.T) {
 	if r := h.Run("rimokon", "settings", "move"); r.Code != 0 {
 		t.Errorf("settings move once it has ended: %+v", r)
 	}
+}
+
+// The remote's window runs cast watch, and again 2 s after it has ended (Service.qml), which starts
+// the service again. With nothing playing, the move ends that service by itself; the window goes on
+// after it, and no folder by the old name is made again.
+func TestSettingsMoveWithTheRemoteOpen(t *testing.T) {
+	h := upgraded(t)
+	window := h.Script("while [ ! -e closed ]; do cast watch >>seen; echo ended >>seen; sleep 2; done")
+	seen := func() string { text, _ := os.ReadFile(h.Path("seen")); return string(text) }
+	t.Cleanup(func() {
+		file(t, h, "closed", "")
+		h.Run("rimokon", "cast", "quit")
+		window.Wait()
+	})
+	h.Until("the window to have the state", func() bool { return strings.Contains(seen(), `"idle"`) })
+	r := h.Run("rimokon", "settings", "move")
+	if r.Code != 0 || r.Err != "" {
+		t.Fatalf("settings move with the window open: %+v", r)
+	}
+	h.Until("the window to have the state again", func() bool {
+		_, after, ended := strings.Cut(seen(), "ended\n")
+		return ended && strings.Contains(after, `"idle"`)
+	})
+	for _, dir := range []string{"config", "state", "cache"} {
+		wantLink(t, h, dir+"/beam", "rimokon")
+	}
+	wantThere(t, h, true, "config/rimokon/keys/living.lg-client-key", "state/rimokon/learned", "cache/rimokon/thumbs/a.jpg")
+	h.Beam("tv", "host").Want(0, "127.0.0.2\n", "")
 }
 
 func TestSettingsMoveUsage(t *testing.T) {
