@@ -422,8 +422,7 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	}
 	words = helpWords(words)
 	if len(words) > 1 && !isCommand(words[0]) && helpFlag(words[1:]) != "" && isScene(words[0]) {
-		fmt.Fprintln(b.stdout, "beam <scene> runs the commands in a saved scene (beam scenes lists them).")
-		return 0
+		return b.sceneHelp()
 	}
 	if code, done := b.castPlanRequest(ctx, words); done {
 		return code
@@ -538,6 +537,9 @@ func (b *beam) run(ctx context.Context, args []string) int {
 		return code
 	}
 	if len(words) > 1 && !isCommand(words[0]) && helpFlag(words[1:]) != "" {
+		if isScene(words[0]) {
+			return b.sceneHelp()
+		}
 		return b.noSuchHelp(words[0])
 	}
 	if len(words) > 0 && words[0] == "scenes" { // before the TV: it needs none, nor one that's there

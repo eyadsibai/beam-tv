@@ -24,6 +24,11 @@ func (b *beam) help() int {
 	return 0
 }
 
+func (b *beam) sceneHelp() int {
+	fmt.Fprintln(b.stdout, "beam <scene> runs the commands in a saved scene (beam scenes lists them).")
+	return 0
+}
+
 // splitAtDelimiter separates command options from literal operands following --.
 func splitAtDelimiter(args []string) (before, literal []string) {
 	if i := slices.Index(args, "--"); i >= 0 {
