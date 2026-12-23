@@ -83,6 +83,7 @@ func (s *Sim) serveCast(raw, tlsConn net.Conn) {
 }
 
 func (s *Sim) dropLocked(c *connection) {
+	delete(s.heldLoads, c)
 	if s.conns[c] {
 		delete(s.conns, c)
 		close(c.done)
@@ -129,6 +130,10 @@ func (s *Sim) queueLocked(c *connection, frame []byte) {
 }
 
 func (s *Sim) sendLocked(c *connection, source, namespace string, obj *py.Object) {
+	s.sendToLocked(c, source, c.peer, namespace, obj)
+}
+
+func (s *Sim) sendToLocked(c *connection, source, dest, namespace string, obj *py.Object) {
 	if !s.conns[c] || c.draining {
 		return
 	}
@@ -137,12 +142,37 @@ func (s *Sim) sendLocked(c *connection, source, namespace string, obj *py.Object
 		s.dropLocked(c)
 		return
 	}
-	frame, err := (castv2.Message{Source: source, Dest: c.peer, Namespace: namespace, Payload: payload.String()}).Frame()
+	frame, err := (castv2.Message{Source: source, Dest: dest, Namespace: namespace, Payload: payload.String()}).Frame()
 	if err != nil {
 		s.dropLocked(c)
 		return
 	}
 	s.queueLocked(c, frame)
+}
+
+// The LOAD takes effect immediately, but its reply can be held until a test
+// releases it. Keep the original transport and payload, even if media changes.
+type heldLoadReply struct {
+	source  string
+	payload *py.Object
+}
+
+func (s *Sim) loadReplyLocked(c *connection, reply *py.Object) {
+	if s.holdLoadReply {
+		if s.heldLoads == nil {
+			s.heldLoads = map[*connection]heldLoadReply{}
+		}
+		s.heldLoads[c] = heldLoadReply{s.app.transport, reply}
+		return
+	}
+	// Cast receivers can address the numbered LOAD response to everyone.
+	s.sendToLocked(c, s.app.transport, "*", castv2.NSMedia, reply)
+}
+func (s *Sim) releaseLoadRepliesLocked() {
+	for c, reply := range s.heldLoads {
+		s.sendToLocked(c, reply.source, "*", castv2.NSMedia, reply.payload)
+	}
+	s.heldLoads = nil
 }
 
 func (s *Sim) pinger(c *connection) {
@@ -326,7 +356,9 @@ func (s *Sim) mediaCommandLocked(c *connection, kind string, rid any, p *py.Obje
 	refuse := func(why string) { send(simkit.Dict("type", "INVALID_REQUEST", "requestId", rid, "reason", why)) }
 	switch kind {
 	case "GET_STATUS":
-		send(s.mediaLocked(rid))
+		if !s.ignoreMediaStatus {
+			send(s.mediaLocked(rid))
+		}
 		return true
 	case "LOAD":
 		info := py.NewObject()
@@ -359,7 +391,7 @@ func (s *Sim) mediaCommandLocked(c *connection, kind string, rid any, p *py.Obje
 		}
 		s.media = &media{id: s.nextLocked(), info: info, duration: timing.duration, state: state, at: timing.start, since: time.Now(), active: active}
 		s.lastIdle = nil
-		send(s.mediaLocked(rid))
+		s.loadReplyLocked(c, s.mediaLocked(rid))
 		s.broadcastMediaLocked(c)
 		return true
 	case "PLAY", "PAUSE", "STOP", "SEEK":
@@ -372,8 +404,35 @@ func (s *Sim) mediaCommandLocked(c *connection, kind string, rid any, p *py.Obje
 		refuse("INVALID_MEDIA_SESSION_ID")
 		return true
 	}
+	if s.foreignControlReply == kind {
+		s.foreignControlReply = ""
+		// Another sender's numbered broadcast arrives first. The original
+		// pinned command is refused because the receiver has changed media.
+		s.foreignLocked(false)
+		s.sendToLocked(c, s.app.transport, "*", castv2.NSMedia, s.mediaLocked(rid))
+		refuse("INVALID_MEDIA_SESSION_ID")
+		return true
+	}
 	if s.refuseMedia != "" {
 		refuse(s.refuseMedia)
+		return true
+	}
+	if wait := map[string]float64{"PAUSE": s.slowPause, "STOP": s.slowStop}[kind]; wait > 0 {
+		// It's taken, but the status is as before until then
+		time.AfterFunc(time.Duration(wait*float64(time.Second)), func() {
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			if s.closed || s.media != m {
+				return
+			}
+			if kind == "STOP" {
+				s.endLocked("CANCELLED")
+			} else {
+				m.at, m.since, m.state = s.positionLocked(), time.Now(), "PAUSED"
+			}
+			s.broadcastMediaLocked(nil)
+		})
+		send(s.mediaLocked(rid))
 		return true
 	}
 	if kind == "STOP" {

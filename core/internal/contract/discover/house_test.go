@@ -51,9 +51,10 @@ func TestHouse_EveryKindAsJSON(t *testing.T) {
 			t.Errorf("%s heard %v, want %v", ip, got, all)
 		}
 	}
-	// One question: PTR, class IN, with the bit that asks for the answer to come straight back
+	// Both service questions: PTR, class IN, asking for the answer to come straight back.
 	q := hex.EncodeToString(castQuestion)
-	if got := questions(r.Heard["192.0.2.14"]); !maps.Equal(got, map[[2]string]bool{{"multicast", q}: true, {"unicast", q}: true}) {
+	a := hex.EncodeToString(androidQuestion)
+	if got := questions(r.Heard["192.0.2.14"]); !maps.Equal(got, map[[2]string]bool{{"multicast", q}: true, {"unicast", q}: true, {"multicast", a}: true, {"unicast", a}: true}) {
 		t.Errorf("192.0.2.14 was asked %v", got)
 	}
 }

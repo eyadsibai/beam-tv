@@ -359,10 +359,10 @@ func TestKnocks(t *testing.T) {
 		}
 	}
 	// A whole batch begins well within knockFor, and may all be waiting at once
-	if d := time.Duration(3*wasAt/knockBurst) * knockPause; d > knockFor*4/5 || knockFor+3*time.Second > wasEvery {
+	if d := time.Duration(4*wasAt/knockBurst) * knockPause; d > knockFor*4/5 || knockFor+3*time.Second > wasEvery {
 		t.Error(d)
 	}
-	if n := knocksAtOnce(); n < 1 || n > 3*askedAtOnce {
+	if n := knocksAtOnce(); n < 1 || n > 4*askedAtOnce {
 		t.Error(n)
 	}
 	// Once it's stopped, the next batch isn't begun

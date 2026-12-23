@@ -104,7 +104,7 @@ The following table maps the former setting names to TOML keys. Existing environ
 | `TV_SCREEN_POS` | `screen.pos` | string | `auto-right`; retain other position forms |
 | `TV_SCREEN_AUDIO` | `screen.audio` | string | `tv` (default) or `local` |
 | `BEAM_NO_DISCOVERY` | `discovery.disabled` | boolean | false; see the discovery notes below |
-| `BEAM_LOG_DEBUG` | `log.debug` | boolean | false; `beam logs --debug-on/off` changes it |
+| `BEAM_LOG_DEBUG` | `log.debug` | boolean | false; `beam logs --debug-on` or `beam logs --debug-off` changes it |
 | `BEAM_LOG_MAX` | `log.max_bytes` | integer | 1048576; positive maximum log size, from `shared/beamlog` |
 | `BEAM_WEB_PORT` | `web.port` | integer | 8770; 1–65535; `beam web --port` still wins |
 | `http_proxy`, `https_proxy`, `ftp_proxy`, `all_proxy`, `no_proxy` and their exact uppercase forms | `environment.<exact key>` | string | Preserve distinct casing and values, including when both cases are supplied |
@@ -132,7 +132,7 @@ An Android TV can use Google Cast instead of DLNA when `cast` contains its Cast 
 
 ### Speakers and library servers
 
-A speaker table can be configured on its own. No TV table or default TV is required to use the speaker with `beam -s <name>` or the Mac app.
+A speaker table can be configured on its own. No TV table or default TV is required to use the speaker with a command such as `beam -s arc vol 20` (use its configured name), or with the Mac app.
 
 | Old word | TOML key | Type | Meaning |
 |---|---|---|---|
@@ -155,6 +155,8 @@ A speaker table can be configured on its own. No TV table or default TV is requi
 - Pairing keys and library tokens remain in the private `keys/` directory next to the user config. Keep them out of dotfiles. Restart a running caster with `beam cast quit` to apply changed caster settings. After upgrading or moving the checkout, the caster notices its old service and restarts when safe.
 
 ### Discovery, debugging and proxies
+
+The multi-device scan runs only when you ask with `beam discover` or `beam setup`. The direct sweep covers a connected private IPv4 network up to a /22, or its local /24 if it is larger. It directs UDP queries to up to 1,024 addresses in two batches across all networks. When all eligible addresses fit within that limit, the local /24 is queried first. If more addresses are available, the starting place changes between searches. TCP probes ask LG port 3001, Samsung 8001, Android TV 6466 and Google Cast 8009 in the same four-second batches as the UDP sweep. Each connection has up to 1.3 seconds, with at most 2,048 simultaneous connections (fewer when the file-descriptor limit requires it). When a second batch follows, the first stops starting probes after one second. A low file-descriptor limit can leave some ports untried. The TCP stage has a 7.4-second budget. Discovery and metadata requests together have a twelve-second budget. After SSDP two-address confirmation, up to 32 discovered addresses are enriched at once. The read-only Cast setup API lookup has up to four seconds across HTTPS port 8443 and HTTP port 8008. A display found only by this API is reported with cast capability, without assigning its unauthenticated UUID to a saved TV. The saved-device checks and interactive setup that follow the scan have their own waits. Multicast replies can still identify a device elsewhere on that connected network for directed verification. Known container, VM and VPN interfaces (including tailnets) are excluded. A second scan in the same Beam profile reports that one is already running and exits with status 1, without a device list. If the state directory or lock cannot be written, the search continues without a lock. A device outside this scope can still be addressed explicitly with `beam setup <its address>` when the configured route and discovery setting permit it. These scans are independent of the usual directed commands for a configured device.
 
 - Set `disabled = true` under `[discovery]` or run a command with `BEAM_NO_DISCOVERY=1` to disable discovery. This stops mDNS, searches by `beam discover` and undirected `beam setup`, and Wake-on-LAN broadcast beyond this computer. TVs and speakers explicitly addressed in settings or the process environment still work, as does directed setup against a loopback simulator. This setting is not a network sandbox and does not restrict explicitly addressed devices or external tools such as soco-cli. Tests set it by default and use [sealed networks](../CONTRIBUTING.md#tests) for discovery tests.
 - `LGTV_DEBUG=1 beam tv status` prints LG connection, pairing and command timings to stderr for one invocation. Use `BEAM_DEBUG=1 beam <command>` for one invocation's detailed log. For persistent DEBUG logging, run `beam logs --debug-on` or set `debug = true` under `[log]`. Use `beam logs --debug-off` to turn it off.
