@@ -1,0 +1,199 @@
+package caster
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/eyadsibai/rimokon/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/shared/config"
+)
+
+// ---------- the queue's file ----------
+
+func (p *queuePlayer) loadQueue() {
+	data, err := os.ReadFile(p.queueFile)
+	if err != nil {
+		return
+	}
+	v, err := py.LoadText(data)
+	if err != nil {
+		return
+	}
+	o := py.AsObject(v)
+	list, _ := o.Get("items").([]any)
+	for _, x := range list {
+		i := py.AsObject(x)
+		src := text(i.Get("src"))
+		if src == "" {
+			continue
+		}
+		it := item{Src: src, Kind: text(i.Get("kind")), Title: text(i.Get("title")), Server: text(i.Get("server")),
+			Transcode: py.Truthy(i.Get("transcode")), Subs: !i.Has("subs") || py.Truthy(i.Get("subs")), Duration: int(number(i.Get("duration")))}
+		if it.Kind != "url" && it.Kind != "library" {
+			it.Kind = "file"
+		}
+		if isLibrary(src) { // queued by a cast from before libraries, which took them for files
+			it.Kind = "library"
+		}
+		p.items = append(p.items, it)
+	}
+	if o.Has("index") {
+		p.index = max(-1, min(int(number(o.Get("index"))), len(p.items)-1))
+	}
+}
+
+func (p *queuePlayer) saveQueue() {
+	items := []any{}
+	for _, i := range p.items {
+		o := py.NewObject().Set("src", i.Src).Set("kind", i.Kind).Set("title", i.Title).Set("transcode", i.Transcode).
+			Set("subs", i.Subs).Set("duration", i.Duration)
+		if i.Server != "" {
+			o.Set("server", i.Server)
+		}
+		items = append(items, o)
+	}
+	p.kept(config.WritePrivate(p.queueFile, []byte(py.Dumps(py.NewObject().Set("items", items).Set("index", p.index), true))))
+}
+
+// kept logs, once, that the queue or a position couldn't be written: the video goes on.
+func (p *queuePlayer) kept(err error) {
+	if err != nil && !p.saveFailed {
+		p.log("WARN", "can't keep the queue and where videos were stopped: "+err.Error())
+	}
+	p.saveFailed = err != nil
+}
+
+// ---------- changing it ----------
+
+// numbered is a video's place in the queue, from a number counted from 1; ok is false when
+// there's no such place.
+func (p *queuePlayer) numbered(args []any, n int) (at int, ok bool, err error) {
+	s, err := argument(args, n)
+	if err != nil {
+		return 0, false, err
+	}
+	at, err = strconv.Atoi(py.Strip(s))
+	if errors.Is(err, strconv.ErrRange) {
+		return 0, false, nil
+	} else if err != nil {
+		return 0, false, refusal("can't read " + py.Repr(s) + " as a video's number; cast status lists them")
+	}
+	return at - 1, at >= 1 && at <= len(p.items), nil
+}
+
+func (p *queuePlayer) add(instead bool, args []any, opts *py.Object) error {
+	var items []item
+	for i := range args {
+		src, err := argument(args, i)
+		if err != nil {
+			return err
+		}
+		items = append(items, p.newItem(src, opts))
+	}
+	if len(items) == 0 {
+		return refusal("there's nothing to play")
+	}
+	if !instead && len(p.items) > 0 {
+		first := len(p.items)
+		p.items = append(p.items, items...)
+		if resting(p.state) {
+			p.start(first, false, opts)
+		}
+		p.saveQueue()
+		return nil
+	}
+	start := int(number(opts.Get("start")))
+	if start < 0 || start >= len(items) {
+		return refusal(fmt.Sprintf("there's no video %d to start with", start+1))
+	}
+	if instead {
+		p.savePosition()
+	}
+	p.items, p.index = items, -1
+	p.start(start, false, opts)
+	return nil
+}
+
+func (p *queuePlayer) newItem(src string, opts *py.Object) item {
+	it := item{Src: src, Kind: "file", Title: src[strings.LastIndexByte(src, '/')+1:],
+		Transcode: py.Truthy(opts.Get("transcode")), Subs: !py.Truthy(opts.Get("no_subs"))}
+	switch {
+	case isLibrary(src):
+		it.Kind, it.Title = "library", src
+		if t := text(py.AsObject(opts.Get("titles")).Get(src)); t != "" {
+			it.Title = t
+		}
+		if p.library != nil {
+			it.Server, _ = p.library.Server(src) // which one: "" isn't checked later
+		}
+	case IsURL(src):
+		it.Kind, it.Title = "url", LinkTitle(src)
+	}
+	return it
+}
+
+func (p *queuePlayer) remove(n int) {
+	current, was := n == p.index, active(p.state)
+	if current {
+		p.savePosition()
+		p.halt()
+	}
+	p.items = slices.Delete(p.items, n, n+1)
+	switch {
+	case n < p.index:
+		p.index--
+	case current && p.waits && n < len(p.items):
+		p.wait(n)
+	case current && was && n < len(p.items):
+		p.start(n, false, nil)
+	case current:
+		p.index = min(n, len(p.items)-1)
+		p.forget()
+		p.set("idle", "")
+	}
+	p.saveQueue()
+}
+
+func (p *queuePlayer) move(from, to int) {
+	it := p.items[from]
+	p.items = slices.Insert(slices.Delete(p.items, from, from+1), to, it)
+	switch { // the one that plays goes on being it
+	case p.index == from:
+		p.index = to
+	case from < p.index && to >= p.index:
+		p.index--
+	case from > p.index && to <= p.index && p.index >= 0:
+		p.index++
+	}
+	p.saveQueue()
+}
+
+// ---------- going on to the next ----------
+
+// finished is a video seen to its end: on to the next.
+func (p *queuePlayer) finished() {
+	p.kept(p.positions.Forget(p.current().Src))
+	switch {
+	case p.index+1 >= len(p.items):
+		p.takeBack()
+		p.set("idle", "Finished")
+	case p.owes: // a pause came before it was seen to play: whoever asked expects no more to play (#721)
+		p.wait(p.index + 1)
+	default:
+		p.start(p.index+1, false, nil)
+	}
+}
+
+// wait stops the queue at a video that hasn't been got ready, paused, until it's played.
+func (p *queuePlayer) wait(n int) {
+	p.takeBack()
+	p.forget()
+	p.index = n
+	p.set("paused", "")
+	p.waits = true
+	p.saveQueue()
+}
