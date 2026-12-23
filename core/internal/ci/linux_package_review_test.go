@@ -32,8 +32,8 @@ func TestLinuxPackageReviewContents(t *testing.T) {
 		ciWorkflowContains(t, "user service", spec, "dst: /usr/lib/systemd/user/"+unit)
 	}
 	build := ciPlanRead(t, "packaging/linux/build-and-check.sh")
-	ciWorkflowContains(t, "stage user services", build, "SYSTEMD_UNITS", "%h/.local/bin/beam", "/usr/bin/rimokon", "Alias=beam-mpris.service")
-	ciWorkflowContains(t, "verify installed user services", check, "ExecStart=/usr/bin/rimokon mpris", "ExecStart=/usr/bin/rimokon devmode renew --quiet", "Alias=beam-mpris.service")
+	ciWorkflowContains(t, "stage user services", build, "SYSTEMD_UNITS", "%h/.local/bin/beam", "/usr/bin/rimokon", "examples/systemd/rimokon-mpris.service")
+	ciWorkflowContains(t, "verify installed user services", check, "ExecStart=/usr/bin/rimokon mpris", "ExecStart=/usr/bin/rimokon devmode renew --quiet", "Alias=beam-mpris.service", "aren't in the .deb and .rpm packages yet")
 	ciWorkflowExcludes(t, "package service lifecycle", build+check, "systemctl --user", "systemctl enable", "systemctl start")
 	for _, dir := range []string{
 		"/usr/share/beam-tv", "/usr/share/beam-tv/skills", "/usr/share/beam-tv/skills/beam", "/usr/share/doc/rimokon", "/usr/share/licenses/rimokon",
@@ -65,7 +65,8 @@ func TestLinuxNativePackageUpgradeFromSourceIsDocumented(t *testing.T) {
 	_, section, _ := strings.Cut(doc, "## Ubuntu, Debian, Fedora")
 	section, _, _ = strings.Cut(section, "\n## ")
 	ciWorkflowContains(t, "source installation transition", section,
-		"install.sh --uninstall", "settings, keys and state", "~/.local/bin", "command -v rimokon", "rimokon-mpris.service", "lgtv-devmode-renew.timer")
+		"install.sh --uninstall", "settings, keys and state", "~/.local/bin", "command -v rimokon", "rimokon-mpris.service", "lgtv-devmode-renew.timer", "rm ~/.config/systemd/user/beam-mpris.service")
+	ciWorkflowContains(t, "what the packages leave out", section, "`rimokon remote --window`", "issues/773", "`rimokon web`")
 }
 
 // Execute the exact small, read-only lifecycle checks from the real container

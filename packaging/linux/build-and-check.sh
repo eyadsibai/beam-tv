@@ -49,11 +49,8 @@ cp packaging/linux/check-installed.sh "$scratch/verify/"
 # the old media service name remains a compatibility alias.
 export SYSTEMD_UNITS="$scratch/systemd"
 mkdir "$SYSTEMD_UNITS"
-sed 's|%h/.local/bin/beam|/usr/bin/rimokon|g; s|%h/.local/bin/rimokon|/usr/bin/rimokon|g' \
-    examples/systemd/beam-mpris.service > "$SYSTEMD_UNITS/rimokon-mpris.service"
-if ! grep -Fxq 'Alias=beam-mpris.service' "$SYSTEMD_UNITS/rimokon-mpris.service"; then
-    printf '\nAlias=beam-mpris.service\n' >> "$SYSTEMD_UNITS/rimokon-mpris.service"
-fi
+sed 's|%h/.local/bin/rimokon|/usr/bin/rimokon|g' \
+    examples/systemd/rimokon-mpris.service > "$SYSTEMD_UNITS/rimokon-mpris.service"
 sed 's|%h/.local/bin/beam|/usr/bin/rimokon|g; s|%h/.local/bin/rimokon|/usr/bin/rimokon|g' \
     examples/systemd/lgtv-devmode-renew.service > "$SYSTEMD_UNITS/lgtv-devmode-renew.service"
 # mktemp creates a private directory. The container's root must be able to

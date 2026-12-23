@@ -199,6 +199,15 @@ for tool in cast dlna tv-screen; do
     "$tool" --help > "$HOME/$tool-help"
     test -s "$HOME/$tool-help"
 done
+# The package has no windows (#773): the commands say so, and nothing that a reinstall would mend.
+for window in remote cast; do
+    code=0
+    rimokon "$window" --window > "$HOME/window" 2>&1 || code=$?
+    [[ $code == 5 ]]
+    grep -Fq "aren't in the .deb and .rpm packages yet" "$HOME/window"
+    if grep -q reinstall "$HOME/window"; then exit 1; fi
+done
+rimokon web --help >/dev/null # which it names instead
 # No setup/discovery, and no TV outside the container's private loopback.
 /verify/lg-sim --host 127.0.0.1 > "$HOME/lg-sim.log" 2>&1 &
 sim_pid=$!
