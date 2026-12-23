@@ -5,6 +5,7 @@ package linuxapp
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"os/exec"
@@ -157,6 +158,151 @@ func TestHandoffSameTVRaisesTheWindow(t *testing.T) {
 	s.pressReaches("RIGHT", "den", "bedroom")
 	if strings.Contains(s.calls(), "-t =bedroom") {
 		t.Errorf("asked about den, something went to bedroom:\n%s", s.calls())
+	}
+}
+
+// Run the actual plugin's shortcut handlers with a successful capability check
+// and the bar's selected TV. The app still receives the real CLI IPC request.
+func panelShortcut(t *testing.T, tv string) []string {
+	t.Helper()
+	source := panelSource(t)
+	body := func(signature, end string) string {
+		t.Helper()
+		_, text, ok := strings.Cut(source, signature)
+		if !ok {
+			t.Fatalf("missing %s", signature)
+		}
+		text, _, ok = strings.Cut(text, end)
+		if !ok {
+			t.Fatalf("missing end of %s", signature)
+		}
+		return text
+	}
+	node, err := exec.LookPath("node")
+	contract.Need(t, err == nil, "needs node for the panel IPC handler")
+	selected, err := json.Marshal(tv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := `const media={canControlTV:true,targeted(args){return ["-t","="+` + string(selected) + `].concat(args)}};
+const windowOpen={running:false};
+const root={windowProblem:"",beamStamp:"checked",requestedWindow:"",requestedToggle:false,openingWindow:false,
+  open(){throw Error("panel reopened")},close(){},checkWindows(){},toggleRemote};
+function openWindow(window,toggle){` + body("function openWindow(window, toggle) {", "\n  }") + `}
+function complete(){` + body("function openCheckedWindow() {", "\n  }") + `}
+function toggleRemote(){` + body("function toggleRemote() {", "}") + `}
+function shortcut(){` + body("function remote(): void {", "}") + `}
+shortcut(); complete();
+if (!windowOpen.running) throw Error("shortcut did not request the window");
+console.log(JSON.stringify(windowOpen.command));`
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, node, "-")
+	cmd.Env = []string{"HOME=" + t.TempDir(), "BEAM_NO_DISCOVERY=1"}
+	cmd.Stdin = strings.NewReader(script)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("shortcut handler: %v\n%s", err, out)
+	}
+	var argv []string
+	if err := json.Unmarshal(out, &argv); err != nil || len(argv) == 0 || argv[0] != "beam" {
+		t.Fatalf("shortcut command %q: %v", out, err)
+	}
+	return argv[1:]
+}
+
+func TestHandoffBarShortcutClosesRemoteOnAnotherTV(t *testing.T) {
+	s, beam := newHandoff(t, false)
+	s.onDen(beam)
+	// Leave Cast on den so we can observe the state after the Remote closes.
+	s.wantBeam(beam, []string{"-t", "den", "cast", "--window"}, 0, "the caster is controlling den\n", "")
+	s.waitFor("both windows", func(state appState) bool { return slices.Equal(state.Windows, []string{"remote", "cast"}) })
+	// Account for the initial remote's actions before measuring later ones.
+	requireCalls(t, s, "beam -t =den tv pipe", "beam -t =den apps --json")
+	args := panelShortcut(t, "bedroom")
+	s.wantBeam(beam, args, 0, "", "")
+	state := s.waitFor("shortcut closed the remote", func(state appState) bool { return slices.Equal(state.Windows, []string{"cast"}) })
+	if state.Target != "den" || state.Pending != "" {
+		t.Fatalf("closing moved the app or asked a question: %#v", state)
+	}
+	// Pressing it when closed still asks before switching to the bar's selected TV.
+	mark := len(s.calls())
+	s.wantBeam(beam, args, 0, askBedroom, "")
+	state = s.waitFor("switch question", func(state appState) bool { return state.Pending == "bedroom" && state.Prompts.Remote })
+	id := state.PendingID
+	// The next press closes even while a question is present, discarding that request.
+	s.wantBeam(beam, args, 0, "", "")
+	state = s.waitFor("shortcut closed the waiting remote", func(state appState) bool { return slices.Equal(state.Windows, []string{"cast"}) && state.Pending == "" })
+	if state.Target != "den" || state.Requests[id] != "superseded" {
+		t.Fatalf("closed question was not discarded: %#v", state)
+	}
+	if out, err := s.ipc("answer", id, "true"); err != nil || out != "none" {
+		t.Errorf("a closed question could still be accepted: %q (%v)", out, err)
+	}
+	if strings.Contains(s.calls(), "-t =bedroom") {
+		t.Errorf("shortcut contacted the unselected TV:\n%s", s.calls())
+	}
+	for _, line := range s.callsSince(mark) {
+		if strings.Contains(line, "tv pipe") || strings.Contains(line, "apps --json") || strings.Contains(line, "tv on") {
+			t.Errorf("closing the held question started a remote operation: %q", line)
+		}
+	}
+	// A normal toggle can open the window again without inheriting the hold.
+	s.wantBeam(beam, []string{"remote", "--window", "--toggle"}, 0, "", "")
+	s.waitFor("remote reopened on den", func(state appState) bool { return state.Connected && state.Target == "den" && state.Pending == "" })
+	s.pressReaches("RIGHT", "den", "bedroom")
+}
+
+func TestHandoffBarShortcutClosesLastRemote(t *testing.T) {
+	s, beam := newHandoff(t, false)
+	s.start("remote", "BEAM_TV=den")
+	s.waitFor("remote on den", func(state appState) bool { return state.Connected && state.Target == "den" })
+	s.wantBeam(beam, panelShortcut(t, "bedroom"), 0, "", "")
+	s.waitExit()
+	if strings.Contains(s.calls(), "-t =bedroom") {
+		t.Errorf("closing the last window contacted bedroom:\n%s", s.calls())
+	}
+}
+
+func TestHandoffUnnamedToggleCancelsHeldRemoteQuestion(t *testing.T) {
+	s, beam := newHandoff(t, false)
+	s.onDen(beam)
+	s.wantBeam(beam, []string{"-t", "den", "cast", "--window"}, 0, "the caster is controlling den\n", "")
+	s.waitFor("both windows", func(state appState) bool { return slices.Equal(state.Windows, []string{"remote", "cast"}) })
+	requireCalls(t, s, "beam -t =den tv pipe", "beam -t =den apps --json")
+	args := []string{"remote", "--window", "--toggle"}
+	s.wantBeam(beam, args, 0, "", "")
+	s.waitFor("only cast remains", func(state appState) bool { return slices.Equal(state.Windows, []string{"cast"}) })
+	mark := len(s.calls())
+	s.wantBeam(beam, []string{"-t", "bedroom", "remote", "--window"}, 0, askBedroom, "")
+	question := s.waitFor("held question", func(state appState) bool { return state.Pending == "bedroom" && state.Prompts.Remote })
+	s.wantBeam(beam, args, 0, "", "")
+	state := s.waitFor("only cast remains", func(state appState) bool { return slices.Equal(state.Windows, []string{"cast"}) })
+	if state.Pending != "" || state.Requests[question.PendingID] != "superseded" {
+		t.Fatalf("untargeted shortcut closed remote window but left its question actionable: pending=%q outcome=%q", state.Pending, state.Requests[question.PendingID])
+	}
+	if out, err := s.ipc("answer", question.PendingID, "true"); err != nil || out != "none" {
+		t.Errorf("closed question was still accepted: %q (%v)", out, err)
+	}
+	for _, line := range s.callsSince(mark) {
+		if strings.Contains(line, "-t =bedroom") || strings.Contains(line, "tv pipe") || strings.Contains(line, "apps --json") || strings.Contains(line, "tv on") {
+			t.Errorf("untargeted closing started a remote operation: %q", line)
+		}
+	}
+	s.wantBeam(beam, args, 0, "", "")
+	s.waitFor("remote reopened on den", func(state appState) bool { return state.Connected && state.Target == "den" && state.Pending == "" })
+	s.pressReaches("RIGHT", "den", "bedroom")
+	// A question asked by the caster belongs to that window and must survive
+	// closing the remote, so it can still be answered there.
+	s.wantBeam(beam, []string{"-t", "bedroom", "cast", "--window"}, 0, "the caster asks whether to switch from den to bedroom; it stays on den until you accept\n", "")
+	question = s.waitFor("caster question", func(state appState) bool { return state.Pending == "bedroom" && state.Prompts.Cast })
+	s.wantBeam(beam, args, 0, "", "")
+	state = s.waitFor("cast with its own question", func(state appState) bool { return slices.Equal(state.Windows, []string{"cast"}) })
+	if state.PendingID != question.PendingID || state.Requests[question.PendingID] != "prompt" {
+		t.Fatalf("closing remote discarded caster question: %#v", state)
+	}
+	if out, err := s.ipc("answer", question.PendingID, "false"); err != nil || out != "declined" {
+		t.Errorf("caster question could not be declined: %q (%v)", out, err)
 	}
 }
 

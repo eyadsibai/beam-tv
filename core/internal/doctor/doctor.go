@@ -21,6 +21,7 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/discover"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/naming"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/netdial"
 	"github.com/eyadsibai/beam-tv/core/internal/version"
 )
@@ -150,6 +151,7 @@ func (d *Doctor) Run(ctx context.Context) *Report {
 		d.checkScreen(ctx, r, h.tvs)
 	}
 	checkLog(r, logPath)
+	checkNames(r, naming.StillUsed())
 	return r
 }
 

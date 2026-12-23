@@ -230,7 +230,7 @@ func TestSpeakerErrorsLogBeamsWordsOnly(t *testing.T) {
 		b.logErr != "the Sonos didn't answer (its message is on stderr)" {
 		t.Errorf("exit %d %q, logged %q", code, errs, b.logErr)
 	}
-	log, err := os.ReadFile(filepath.Join(home, "state", "beam", "beam.log"))
+	log, err := os.ReadFile(filepath.Join(home, "state", "rimokon", "beam.log"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -353,7 +353,7 @@ func TestSpeakerPyErrorsLogBeamsWordsOnly(t *testing.T) {
 			t.Errorf("%s: exit %d %q, logged %q", id, code, errs, b.logErr)
 		}
 	}
-	log, err := os.ReadFile(filepath.Join(home, "state", "beam", "beam.log"))
+	log, err := os.ReadFile(filepath.Join(home, "state", "rimokon", "beam.log"))
 	if err != nil || !strings.Contains(string(log), " speaker DEBUG [") || strings.Contains(string(log), "secret") {
 		t.Errorf("%v, the log:\n%s", err, log)
 	}

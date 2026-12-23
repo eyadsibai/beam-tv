@@ -203,7 +203,7 @@ echo picture > "$out"
 					t.Errorf("cast %s created an error file on success: %v", word, err)
 				}
 			}
-			log, err := os.ReadFile(h.path("state/beam/beam.log"))
+			log, err := os.ReadFile(h.path("state/rimokon/beam.log"))
 			if err != nil || strings.Contains(string(log), private) {
 				t.Errorf("listing diagnostics in beam.log: %q, %v", log, err)
 			}
@@ -241,7 +241,7 @@ func thumbOf(t *testing.T, path, cache string) string {
 		t.Fatal(err)
 	}
 	sum := sha1.Sum([]byte(path + "\x00" + strconv.FormatInt(st.Size(), 10) + "\x00" + strconv.FormatInt(st.ModTime().UnixNano(), 10)))
-	return filepath.Join(cache, "beam", "thumbs", hex.EncodeToString(sum[:])+".jpg")
+	return filepath.Join(cache, "rimokon", "thumbs", hex.EncodeToString(sum[:])+".jpg")
 }
 
 // shelf is a library with one season in it.
@@ -411,8 +411,8 @@ func TestInBeamsLog(t *testing.T) {
 	t.Parallel()
 	h := newHome(t)
 	log := func() string {
-		data, _ := os.ReadFile(h.path("state/beam/beam.log"))
-		os.Remove(h.path("state/beam/beam.log"))
+		data, _ := os.ReadFile(h.path("state/rimokon/beam.log"))
+		os.Remove(h.path("state/rimokon/beam.log"))
 		return string(data)
 	}
 	gone := "play"

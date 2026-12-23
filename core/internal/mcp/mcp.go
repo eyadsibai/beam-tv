@@ -71,7 +71,7 @@ var mcpJSON []byte
 type object = map[string]any
 
 var (
-	serverInfo   = object{"name": "beam", "title": "Beam", "version": version.Current()}
+	serverInfo   = object{"name": "rimokon", "title": "Rimokon", "version": version.Current()}
 	capabilities = object{"tools": object{"listChanged": false}}
 )
 

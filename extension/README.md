@@ -56,15 +56,7 @@ Before sending a link, the extension negotiates the header with a read-only `GET
 From a script (bash; the key and the link stay off curl's command line, which other programs can read):
 
 ```sh
-state=${XDG_STATE_HOME:-$HOME/.local/state}
-if [[ -d $state/rimokon && -n $(find "$state/rimokon" -mindepth 1 -maxdepth 1 -print -quit 2>/dev/null) ]]; then
-  state=$state/rimokon
-elif [[ -d $state/beam ]]; then
-  state=$state/beam
-else
-  state=$state/rimokon
-fi
-curl -H @<(printf 'X-Beam-Token: %s\nContent-Type: application/json\n' "$(< "$state/web-token")") \
+curl -H @<(printf 'X-Beam-Token: %s\nContent-Type: application/json\n' "$(cat ~/.local/state/{rimokon,beam}/web-token 2>/dev/null | head -n 1)") \
   --data @- http://192.0.2.20:8770/cast <<'EOF'
 {"url": "https://www.youtube.com/watch?v=aqz-KE-bpKQ", "mode": "queue"}
 EOF
