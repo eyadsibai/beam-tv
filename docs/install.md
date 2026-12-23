@@ -29,7 +29,7 @@ Packages:
 
 Rimokon and `rimokon doctor` suggest how to install a missing tool on your system. If Rimokon can't identify your distribution, it shows the commands it knows for that tool.
 
-The Homebrew formula, the AUR package and the Nix flake install the same required programs.
+The Homebrew formula, the AUR package and the Nix flake bring Rimokon and FFmpeg. The `.deb` and `.rpm` recommend FFmpeg and yt-dlp.
 
 ### What each program is for
 
@@ -50,7 +50,7 @@ The Homebrew formula, the AUR package and the Nix flake install the same require
 | `qrencode` | optional: the QR code `rimokon web` shows | `qrencode` | `qrencode` | — |
 | `sonos` (soco-cli) | optional: `rimokon sonos` commands beyond volume, relative volume, mute, playback, state, play, pause, stop and track | `soco-cli` | — | — |
 
-The AUR package lists the optional ones as optional dependencies; with Homebrew or Nix, install the ones you want alongside. FFmpeg remains a default dependency and some distributions, including Arch, may bring Python through FFmpeg’s other dependencies.
+The AUR package lists the optional ones as optional dependencies; with Homebrew or Nix, install the ones you want alongside. FFmpeg remains a default dependency in Homebrew, AUR and Nix. Some distributions, including Arch, may bring Python through FFmpeg’s other dependencies.
 
 **Updating or rolling back on Omarchy:** When you upgrade from a release whose menu entries use jq, keep jq installed until each affected user has run `rimokon menu install` as their normal user. This writes the TV menu again and removes the jq requirement. If you roll back to an older release, reinstall jq (`sudo pacman -S --needed jq`) and run `rimokon menu install` with that release as your normal user to restore its predicates.
 
@@ -70,13 +70,46 @@ On a Mac, allow incoming connections for `rimokon` when macOS asks so the TV can
 
 ## Ubuntu, Debian, Fedora
 
-There's no `.deb` or `.rpm` yet ([#105](https://github.com/eyadsibai/rimokon/issues/105)). Three routes work today:
+Since v0.13.0, Rimokon has a `.deb` and an `.rpm`. Download the one for your computer and the file `SHA256SUMS` from the [release page](https://github.com/eyadsibai/rimokon/releases/latest): `rimokon-linux-amd64` is for 64-bit Intel and AMD, `rimokon-linux-arm64` for 64-bit ARM. Then, in the download folder:
+
+**Ubuntu or Debian:**
+
+```sh
+sha256sum --check --ignore-missing SHA256SUMS && sudo apt install ./rimokon-linux-amd64.deb
+rimokon setup
+```
+
+**Fedora:**
+
+```sh
+sha256sum --check --ignore-missing SHA256SUMS && sudo dnf install ./rimokon-linux-amd64.rpm
+rimokon setup
+```
+
+The `.rpm` isn't signed. If Fedora refuses it for that ([its signature policy](https://fedoraproject.org/wiki/Changes/Enforcing_signature_checking_by_default)), check the sum again and install it with `sha256sum --check --ignore-missing SHA256SUMS && sudo rpm -U --nosignature ./rimokon-linux-amd64.rpm`. Install the media tools separately then.
+
+**Did you install from source before?** Take that out first:
+
+1. If a sleep timer is set, let it end, or cancel it with `beam tv off --cancel` and set it again afterwards. It runs the old program, so without it the TV wouldn't turn off.
+2. Run `./install.sh --uninstall` in your old checkout. It removes the links and menu entries, and keeps your settings, keys and state.
+3. If you copied the media keys' service yourself, remove that copy: `rm ~/.config/systemd/user/beam-mpris.service && systemctl --user daemon-reload`.
+4. Install the package. `command -v rimokon` and `command -v beam` should both answer with `/usr/bin`. If they say `~/.local/bin`, an old link is still there.
+
+**What's in them:** the program, tab completion, the agent skill and two user services, which are off until you turn them on: the media keys (`systemctl --user enable --now rimokon-mpris.service`) and the renewal of LG's Developer Mode (`systemctl --user enable --now lgtv-devmode-renew.timer`).
+
+**What isn't in them yet:** the remote and caster windows ([#773](https://github.com/eyadsibai/rimokon/issues/773)). `rimokon remote --window` and `rimokon cast --window` say so. You do have the remote in the terminal (`rimokon remote`), casting (`rimokon cast`) and `rimokon web`, a remote in the browser of your computer or phone. The Nix and Homebrew packages (below) have the windows, for a computer with [Quickshell](https://quickshell.org).
+
+**FFmpeg and yt-dlp** come along as recommended packages. FFmpeg is needed for casting, and yt-dlp for web links and for listing YouTube search results. Without them: `sudo apt install --no-install-recommends ./rimokon-linux-amd64.deb`, or `sudo dnf install --setopt=install_weak_deps=False ./rimokon-linux-amd64.rpm`. Ubuntu's and Debian's yt-dlp is often too old. If web links fail, put a [current one](https://github.com/yt-dlp/yt-dlp/releases/latest) (`yt-dlp_linux`, or `yt-dlp_linux_aarch64`) at `~/.local/bin/yt-dlp`, make it executable, and update it with `yt-dlp -U`.
+
+**To update,** install the file of the new release the same way. CI tries both packages in fresh Ubuntu 24.04, Debian stable and Fedora containers, on both kinds of computer.
+
+There are three other ways:
 
 - **[Nix](../README.md#with-nix)**: `nix profile install github:eyadsibai/rimokon` brings Rimokon and FFmpeg. Install Nix first with [its installer](https://nixos.org/download/), and turn on flakes ([Determinate's installer](https://determinate.systems/nix-installer/) does that for you).
 - **[Homebrew on Linux](https://docs.brew.sh/Homebrew-on-Linux)**: `brew install eyadsibai/tap/rimokon` brings Rimokon and FFmpeg too, as on a Mac.
 - **From source, with `install.sh`**: use your distribution’s packages, as below.
 
-CI runs the two blocks below, as they are, in fresh `ubuntu:24.04`, `debian:stable` and `fedora:latest` containers on every change (`scripts/distro-check`).
+CI also runs the two source-install blocks below, as they are, in fresh `ubuntu:24.04`, `debian:stable` and `fedora:latest` containers on every change (`scripts/distro-check`).
 
 **Ubuntu 24.04 or newer, Debian 13 or newer** (Debian 12: see below the block):
 
@@ -112,7 +145,7 @@ sudo dnf swap ffmpeg-free ffmpeg --allowerasing
 
 Either way:
 
-- **`~/.local/bin` on your `PATH`.** `install.sh` links the commands there. Fedora's, Ubuntu's and Debian's default shell setup add it once the folder exists, so open a new terminal after the first install.
+- **From source, `~/.local/bin` on your `PATH`.** `install.sh` links the commands there. Fedora's, Ubuntu's and Debian's default shell setup add it once the folder exists, so open a new terminal after the first install.
 - **Optional web extraction and listed YouTube search.** Install a current [yt-dlp](https://github.com/yt-dlp/yt-dlp#installation) if you want these features. Arch and Homebrew offer `yt-dlp` separately. For a YouTube link processed by yt-dlp, it also needs a JavaScript runtime: [Deno](https://docs.deno.com/runtime/getting_started/installation/) (`curl -fsSL https://deno.land/install.sh | sh`). Without it, a YouTube link may cast in a lower quality or not at all; other sites and your own files don't need it.
 - **Without Omarchy, `install.sh`** links the commands and their tab completion for bash, zsh and fish. It also copies the Omarchy bar plugin into `~/.config/omarchy/plugins`, which nothing reads unless you run Omarchy, and leaves out the Omarchy menu and the bar restart when Omarchy isn't there. Nothing it installs needs Hyprland; only `rimokon screen` (`tv-screen`) does, with Sunshine.
 - **Optional extras** from the [table above](#what-each-program-is-for): on Ubuntu and Debian, `sudo apt install avahi-utils adb cec-utils mpv qrencode`; on Fedora, `sudo dnf install avahi-tools android-tools libcec mpv qrencode`.

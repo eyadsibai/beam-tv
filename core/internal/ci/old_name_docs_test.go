@@ -61,6 +61,7 @@ var oldNamePhrases = []struct{ file, words, why string }{
 	{"docs/design.md", `extension/icons/beam-`, "the icon files keep their names"},
 	{"docs/install.md", `the name before Beam`, "for people from omarchy-tv-remote, two names ago"},
 	{"docs/install.md", `Beam v0\.10 or older`, "the versions with the plain settings file"},
+	{"docs/install.md", "`beam tv off --cancel`|`command -v beam`|`rm ~/.config/systemd/user/beam-mpris.service", "what a source install from before the new name has"},
 	{"docs/configuration.md", `Beam is now called Rimokon`, "says what happened to the name"},
 	{"docs/configuration.md", "`beam` runs the same program", "the old command works for now"},
 	{"docs/configuration.md", `beam is now rimokon`, "what the old command prints"},

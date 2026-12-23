@@ -27,6 +27,7 @@ jobs:
     timeout-minutes: 100
     outputs:
       sha: ${{ steps.verify.outputs.sha }}
+      packages: ${{ steps.verify.outputs.packages }}
       renamed: ${{ steps.verify.outputs.renamed }}
     permissions:
       actions: read
@@ -51,6 +52,26 @@ jobs:
           git show "$GITHUB_WORKFLOW_SHA:.github/linux-check.sh" > "$checker"
           bash "$checker" "$target" "$TAG"
           echo "sha=$target" >> "$GITHUB_OUTPUT"
+          # Historical tags before v0.13 keep their original assets. Every
+          # subsequent release requires all of the native packaging inputs.
+          present=0
+          for input in nfpm.yaml upgrade-fixture.yaml build-and-check.sh check-installed.sh; do
+            if [ -f "packaging/linux/$input" ]; then
+              present=$((present + 1))
+            fi
+          done
+          if [ "$present" -eq 4 ]; then
+            echo "packages=yes" >> "$GITHUB_OUTPUT"
+          elif [ "$present" -ne 0 ]; then
+            echo "incomplete native package inputs in the approved tag" >&2
+            exit 1
+          elif [[ "$TAG" =~ ^v0\.([0-9]|1[012])\.[0-9]+([-+].*)?$ ]]; then
+            echo "packages=no" >> "$GITHUB_OUTPUT"
+          else
+            echo "the approved tag must include native package inputs" >&2
+            exit 1
+          fi
+          # Last in this step: for an old tag it ends here.
           # Historical releases retain their original package names. Every
           # v0.13+ tag must include the complete rename inputs.
           if [[ "$TAG" =~ ^v0\.([0-9]|1[012])\.[0-9]+([-+].*)?$ ]]; then
@@ -215,6 +236,12 @@ jobs:
             ;;
           *) exit 1 ;;
           esac
+      - name: Build and verify Linux packages
+        if: needs.linux-ci.outputs.packages == 'yes'
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          bash packaging/linux/build-and-check.sh "$TAG" "$ARCH" "$PWD/dist"
       - uses: actions/upload-artifact@v4
         with:
           name: release-linux-${{ matrix.arch }}
@@ -244,6 +271,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
           TAG: ${{ inputs.tag || github.ref_name }}
           APPROVED_SHA: ${{ needs.linux-ci.outputs.sha }}
+          PACKAGE_RELEASE: ${{ needs.linux-ci.outputs.packages }}
           RENAME_RELEASE: ${{ needs.linux-ci.outputs.renamed }}
         run: |
           set -euo pipefail
@@ -265,6 +293,15 @@ jobs:
           test -s "$program-linux-arm64"
           test -s Beam-macOS.zip
           assets=("$program-linux-amd64" "$program-linux-arm64" Beam-macOS.zip)
+          case "$PACKAGE_RELEASE" in
+            yes)
+              for asset in rimokon-linux-amd64.deb rimokon-linux-arm64.deb rimokon-linux-amd64.rpm rimokon-linux-arm64.rpm; do
+                test -s "$asset"
+                assets+=("$asset")
+              done ;;
+            no) ;;
+            *) echo "missing approved tag package eligibility" >&2; exit 1 ;;
+          esac
           if [ "$program" = rimokon ]; then
             test -s Rimokon-macOS.zip
             cmp rimokon-linux-amd64 beam-linux-amd64

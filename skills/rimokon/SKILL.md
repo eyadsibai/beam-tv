@@ -9,6 +9,8 @@ Rimokon is a single Go command-line program on the user's machine, with drivers 
 
 If `rimokon` isn't on `PATH`, try `beam`: that was its name before version 0.13. Use it in place of `rimokon`, and suggest an update. If neither is there, Rimokon isn't installed: say so and point to https://github.com/eyadsibai/rimokon#install. Don't install it yourself.
 
+On Ubuntu, Debian and Fedora there are `.deb` and `.rpm` packages on the release page. Someone who changes from a source install to a package follows the steps in [the install guide](../../docs/install.md#ubuntu-debian-fedora), so that settings and pairings stay.
+
 Apps that can't load this skill (Claude Desktop, Cursor, VS Code) can use `rimokon mcp`, an MCP server with the same commands as tools: https://github.com/eyadsibai/rimokon/blob/main/docs/using-beam.md#any-mcp-app-rimokon-mcp. It's for the user to add to their app; don't run it yourself, since it waits on stdin for a client.
 
 ## First, look

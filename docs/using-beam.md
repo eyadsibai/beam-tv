@@ -246,7 +246,7 @@ On Linux, while something plays on the TV (an app like YouTube or Netflix is ope
 
 This is `rimokon mpris`. On Omarchy, the bar widget runs it for you; turn it off with the widget's *Media keys control the TV* setting. Without Omarchy, run it as a user service.
 
-**From the AUR package**, which installs the service, just enable it:
+**From the AUR, `.deb` or `.rpm` package**, which installs the service, just enable it:
 
 ```sh
 systemctl --user enable --now rimokon-mpris.service
