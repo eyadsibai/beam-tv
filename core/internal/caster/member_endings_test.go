@@ -93,3 +93,27 @@ func TestAMemberStartsFurtherIn(t *testing.T) {
 		}
 	}
 }
+
+// A file's length is what the TV says; and an LG that was taken back isn't seen to run on from there,
+// so as it says it's loading, its clock standing, it isn't counted on (#664).
+func TestAMemberGoesByWhatTheTVSays(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	screen := &stage{say: looked{state: "PLAYING"}, length: 600}
+	g := &broadcast{now: func() time.Time { return now }, ctx: context.Background(), changed: func() {}}
+	m := &member{g: g, tv: tv{screen: screen}, kind: "lg", via: "dlna", state: "playing", on: memberOn{mode: "direct"}, pos: memberPosition{seen: now}}
+	looks := func(state string, at float64) float64 {
+		now = now.Add(time.Second)
+		screen.say.state, screen.at = state, at
+		m.look()
+		return m.shown()
+	}
+	looks("PLAYING", 10)
+	looks("PLAYING", 11)
+	if m.on.length != 600 {
+		t.Errorf("it's %g s long, the TV says 600", m.on.length)
+	}
+	looks("PLAYING", 3)
+	if got := looks("LG_TRANSITIONING", 3); got != 3 {
+		t.Errorf("taken back to 0:03, and loading there: at %g", got)
+	}
+}

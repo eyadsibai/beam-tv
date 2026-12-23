@@ -916,6 +916,75 @@ func TestAnLGsRunOnIsntCountedTwiceInAStream(t *testing.T) {
 	}
 }
 
+// The time a stream's TV clock stood before a pause isn't time it played on: once it's resumed, the
+// clock stands anew, and status goes by the stream only after 5 s more of that.
+func TestAPauseStartsAStandingClockAnew(t *testing.T) {
+	k := newTable(t)
+	streaming(k, 0)
+	tv := k.tvs["192.0.2.1"]
+	k.do("play", on("192.0.2.1"), k.film("old.mp4"))
+	k.settle()
+	if k.on.mode != "stream" {
+		t.Fatal("it's", k.on.mode)
+	}
+	read := pulling(t, tv.last.url)
+	tv.say = looked{state: "TRANSITIONING"}
+	k.second(read)
+	tv.say = looked{state: "PLAYING"}
+	for s := 0.0; s <= 10; s++ {
+		tv.at = s
+		k.second(read)
+	}
+	for range 3 { // it stands at 0:10, not long enough to go by the stream
+		k.second(read)
+	}
+	k.do("pause", nil)
+	k.do("resume", nil)
+	tv.say = looked{state: "PLAYING"}
+	for range int(graceSeek.Seconds()) + 2 { // the grace, and a look or two that go by the TV again
+		k.second(read)
+	}
+	if k.heard.stuck {
+		t.Error("just resumed, its place goes by the stream")
+	}
+	k.statusAt("2 s after the grace, its clock at 0:10", "playing", 10)
+	for range 5 {
+		k.second(read)
+	}
+	if !k.heard.stuck {
+		t.Error("its clock has stood for 5 s as it plays, and its place doesn't go by the stream")
+	}
+}
+
+// Another video starts at its own place: status doesn't show the last one's while it's got ready,
+// nor count on from when an LG first said that one played, its clock standing (#636).
+func TestAnotherVideoForgetsWhereTheLastOneWas(t *testing.T) {
+	k := newTable(t)
+	playingTo12(t, k, "dlna")
+	k.do("add", nil, k.film("b.mp4"))
+	k.do("next", nil)
+	k.statusAt("the next one is got ready", "preparing", 0)
+	if k.on != (queueOn{}) {
+		t.Errorf("it has of the last one: %+v", k.on)
+	}
+
+	k = newTable(t)
+	tv := standIn(t, k)
+	for k.state != "playing" {
+		k.after(time.Second)
+	}
+	k.after(time.Second)
+	k.statusAt("the LG's clock stands at 0:00", "playing", 1)
+	k.do("prev", nil)
+	k.settle()
+	k.says(tv, "TRANSITIONING", 1)
+	k.says(tv, "PLAYING", 1)
+	for range 3 {
+		k.says(tv, "PLAYING", 1)
+		k.statusAt("the one before, loading and then at 0:00", "playing", 0)
+	}
+}
+
 // Watchers are told where it is as status counts on through a seek's or a resume's grace, a
 // look at a time, not where the seek took it or the resume went on from (#645).
 func TestASeeksOrResumesGraceIsPublishedAsItCounts(t *testing.T) {
