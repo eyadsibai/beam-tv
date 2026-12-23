@@ -1,5 +1,5 @@
 # Maintainer: Eyad Sibai <eyadsibai at users dot noreply dot github dot com>
-# A release, prebuilt: the support files from its source and the Go program (beam) that the
+# A release, prebuilt: the support files from its source and the Go program that the
 # release workflow built and attached. That workflow fills in pkgver and the checksums for
 # each tag. Nothing is compiled or tested on install; CI tested this tag.
 pkgname=rimokon-bin
@@ -26,9 +26,10 @@ optdepends=(
   'quickshell: the remote and caster windows (rimokon remote --window, rimokon cast --window)'
   'ttf-jetbrains-mono-nerd: icon glyphs in the standalone remote and caster windows'
 )
+# beam-tv and beam-tv-bin are this program under its old name, and get every release too.
 provides=("rimokon=$pkgver" "beam-tv=$pkgver" "beam-tv-bin=$pkgver")
-conflicts=('rimokon' 'beam-tv-git' 'beam-tv<0.13.0' 'beam-tv-bin<0.13.0')
-replaces=('beam-tv<0.13.0' 'beam-tv-bin<0.13.0')
+conflicts=('rimokon' 'beam-tv-git' 'beam-tv' 'beam-tv-bin')
+replaces=('beam-tv' 'beam-tv-bin')
 options=('!debug' '!strip')   # keep the exact verified release bytes
 install=rimokon.install
 source=("$_pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")

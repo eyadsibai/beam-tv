@@ -7,7 +7,8 @@ name: Release
 # Actions > Release > Run workflow verifies an existing release by tag and
 # fills in missing assets; published assets are immutable.
 # The Linux beam builds are attached too, and, when the AUR_SSH_PRIVATE_KEY secret is
-# set, the AUR packages beam-tv (built from the source) and beam-tv-bin (prebuilt) follow.
+# set, the AUR packages follow: rimokon (built from the source) and rimokon-bin (prebuilt), and
+# the same two under their old names, beam-tv and beam-tv-bin.
 on:
   push:
     tags: ["v*"]
@@ -81,7 +82,7 @@ jobs:
             fi
           fi
           for path in packaging/aur/{rimokon,rimokon-bin,beam-tv,beam-tv-bin}/PKGBUILD \
-            packaging/aur/{install-files.sh,check-files.sh,check-arm64.sh,rimokon.install} \
+            packaging/aur/{install-files.sh,check-files.sh,check-arm64.sh,rimokon.install,beam-tv.install} \
             packaging/homebrew/{Formula/rimokon.rb,Casks/rimokon.rb,tap.sh} \
             examples/systemd/rimokon-mpris.service; do
             if [ ! -f "$path" ]; then
@@ -347,7 +348,7 @@ jobs:
             fi
           fi
 
-  # The AUR's beam-tv and beam-tv-bin follow the latest release, as the tap does
+  # The AUR's packages follow the latest release, as the tap does
   aur:
     needs: release
     runs-on: ubuntu-latest
@@ -387,11 +388,9 @@ jobs:
           [ -x packaging/aur/install-files.sh ] || { echo "$TAG predates the release packages"; exit 1; }
           # The selected latest tag can differ from the one that started the workflow.
           primary="beam-tv beam-tv-bin"
-          install_file=beam-tv.install
           if [ -f packaging/aur/rimokon/PKGBUILD ]; then
             program=rimokon
-            primary="rimokon rimokon-bin"
-            install_file=rimokon.install
+            primary="rimokon rimokon-bin beam-tv beam-tv-bin"
           elif [ -d core/cmd/beam ]; then
             program=beam
           elif [ -d core/cmd/beam-core ]; then
@@ -402,7 +401,6 @@ jobs:
           fi
           echo "RELEASE_PROGRAM=$program" >> "$GITHUB_ENV"
           echo "AUR_PRIMARY_PACKAGES=$primary" >> "$GITHUB_ENV"
-          echo "AUR_INSTALL_FILE=$install_file" >> "$GITHUB_ENV"
           if [ "$program" = rimokon ]; then
             amd64_asset=rimokon-linux-amd64
             arm64_asset=rimokon-linux-arm64
@@ -435,14 +433,11 @@ jobs:
             if grep -nE "pkgver=0\.0\.0|'SKIP'" /home/builder/$p/PKGBUILD; then
               echo "$p: these lines weren't filled in" >&2; exit 1
             fi
-            cp "packaging/aur/$install_file" /home/builder/$p/
+            cp "packaging/aur/${p%-bin}.install" /home/builder/$p/
           done
           if [ "$program" = rimokon ]; then
-            cp -r /home/builder/rimokon-bin /home/builder/rimokon-bin-arm64
-            # The owner publishes these two final legacy metapackages.
-            for p in beam-tv beam-tv-bin; do
-              mkdir -p /home/builder/$p
-              cp packaging/aur/$p/PKGBUILD /home/builder/$p/
+            for p in rimokon-bin beam-tv-bin; do
+              cp -r /home/builder/$p /home/builder/$p-arm64
             done
           fi
           chown -R builder: /home/builder
@@ -456,7 +451,7 @@ jobs:
           declare -a deps=()
           declare -A seen=()
           primary=${AUR_PRIMARY_PACKAGES:-beam-tv beam-tv-bin}
-          case "$primary" in "beam-tv beam-tv-bin"|"rimokon rimokon-bin") ;; *) exit 1 ;; esac
+          case "$primary" in "beam-tv beam-tv-bin"|"rimokon rimokon-bin beam-tv beam-tv-bin") ;; *) exit 1 ;; esac
           for package in $primary; do
             # Only the unprivileged builder sources the selected trusted recipe.
             # Both directory names here are fixed literals, not tag/user input.
@@ -512,9 +507,10 @@ jobs:
                 stage=$(mktemp -d)
                 tar -xf "$p"-[0-9]*.pkg.tar.zst -C "$stage"
                 bash "$GITHUB_WORKSPACE/packaging/aur/check-files.sh" "$stage"
-                if [ "$p" = rimokon-bin ]; then
+                case "$p" in *-bin)
                   cmp "$stage/usr/lib/beam-tv/bin/rimokon" src/rimokon-*-"$(uname -m)"
-                fi
+                  ;;
+                esac
                 rm -rf "$stage"
               elif [ "$RELEASE_PROGRAM" = beam ]; then
                 tar -tf "$p"-[0-9]*.pkg.tar.zst | grep -qx "usr/lib/beam-tv/bin/beam"
@@ -527,18 +523,13 @@ jobs:
                 tar -tf "$p"-[0-9]*.pkg.tar.zst | grep -qx "usr/bin/beam"
               fi
               grep -m1 pkgver .SRCINFO
-            done
-            if [ "$RELEASE_PROGRAM" = rimokon ]; then
-              for p in beam-tv beam-tv-bin; do
-                cd ~/$p
-                makepkg --nodeps --noconfirm
-                makepkg --printsrcinfo > .SRCINFO
-              done
-            fi'
+            done'
       - name: Verify arm64 finished binary package bytes
         run: |
           if [ "$RELEASE_PROGRAM" = rimokon ]; then
-            su builder -c 'bash "$GITHUB_WORKSPACE/packaging/aur/check-arm64.sh" "$HOME/rimokon-bin-arm64"'
+            for p in rimokon-bin beam-tv-bin; do
+              P=$p su builder -c 'bash "$GITHUB_WORKSPACE/packaging/aur/check-arm64.sh" "$HOME/$P-arm64"'
+            done
           fi
       - name: Push to the AUR
         env:
@@ -549,29 +540,21 @@ jobs:
           # The AUR's host key, as published on aur.archlinux.org (SHA256:RFzBCUItH9LZS0cKB5UE6ceAYhBD5C8GeOBip8Z11+4).
           echo "aur.archlinux.org ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEuBKrPzbawxA/k2g6NcyV5jmqwJ2s+zpgZGZ7tpLIcN" > ~/.ssh/known_hosts
           export GIT_SSH_COMMAND="ssh -i $HOME/.ssh/aur -o IdentitiesOnly=yes -o UserKnownHostsFile=$HOME/.ssh/known_hosts -o StrictHostKeyChecking=yes"
-          if [ "$RELEASE_PROGRAM" = rimokon ]; then
-            # Owner claims each new name. Never create the repositories or
-            # publish the final transitional packages from this workflow.
-            for p in rimokon rimokon-bin; do
-              rc=0
-              git ls-remote --exit-code "ssh://aur@aur.archlinux.org/$p.git" HEAD >/dev/null || rc=$?
-              case "$rc" in
-                0) ;;
-                2) echo "Owner must publish $p first; skipping AUR publication"; exit 0 ;;
-                *) exit "$rc" ;;
-              esac
-            done
-          fi
+          # A name that's new to the AUR clones as an empty repository, and the first push creates it.
           for p in $AUR_PRIMARY_PACKAGES; do
             git clone "ssh://aur@aur.archlinux.org/$p.git" "aur-$p"
-            cp /home/builder/$p/PKGBUILD "/home/builder/$p/$AUR_INSTALL_FILE" /home/builder/$p/.SRCINFO "aur-$p/"
+            files=(PKGBUILD "${p%-bin}.install" .SRCINFO)
+            for f in "${files[@]}"; do cp "/home/builder/$p/$f" "aur-$p/"; done
             (cd "aur-$p"
               git config user.name "github-actions[bot]"
               git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-              git add PKGBUILD "$AUR_INSTALL_FILE" .SRCINFO
-              git commit -m "$p $(grep -m1 'pkgver =' .SRCINFO | cut -d' ' -f3)" || exit 0
-              git push origin HEAD:master)
+              git add "${files[@]}"
+              if git diff --cached --quiet; then echo "$p is published already"; exit 0; fi
+              git commit -m "$p $(grep -m1 'pkgver =' .SRCINFO | cut -d' ' -f3)")
           done
+          # Nothing is sent before each of them can be reached and pushed to
+          for p in $AUR_PRIMARY_PACKAGES; do git -C "aur-$p" push --dry-run origin HEAD:master; done
+          for p in $AUR_PRIMARY_PACKAGES; do git -C "aur-$p" push origin HEAD:master; done
 
   # The tap follows the latest release, one update at a time. A tap job still waiting can be
   # replaced by another tag's, so whichever runs puts the latest release in, not its own tag.

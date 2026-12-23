@@ -48,11 +48,12 @@ Settings changes preserve unrelated comments and use atomic replacement. If an e
 
 ### The new name, Rimokon
 
-Beam is now called Rimokon, and the command is `rimokon`. Every old name goes on working for now, and no TV needs pairing again:
+Beam is now called Rimokon, and the command is `rimokon`. The old command, folders and variables go on working for now, and no TV needs pairing again:
 
-- **The command:** `beam` runs the same program. On a terminal it says "beam is now rimokon" first; scripts see no change. If you go back to v0.12.0, a sleep timer set as `rimokon` that isn't due yet won't turn the TV off: set it again.
+- **The command:** `beam` runs the same program. On a terminal it says "beam is now rimokon" first. Scripts go on working, but can notice this: `beam version` starts with `Rimokon`, and the advice in messages says `rimokon`. If you go back to v0.12.0, a sleep timer set as `rimokon` that isn't due yet won't turn the TV off: set it again.
 - **The folders:** settings (with the pairing keys), state and cache are each in a `rimokon` folder, such as `~/.config/rimokon`. Where there's only a `beam` one, that's used as it is. If both are there, the `rimokon` one is used, unless it's empty.
 - **Environment variables:** `RIMOKON_TV` and the rest work like `BEAM_TV` and the rest. If both are set, the new one wins, even when it's empty. An older Beam knows only the `BEAM_` names: if you go back to one, use those again, in `config.toml`'s `[environment]` too.
+- **Media players (Linux):** they see it as `rimokon` instead of `beam_tv`, so a script that uses `playerctl` now needs `playerctl -p rimokon`.
 
 To rename the folders, run this once:
 

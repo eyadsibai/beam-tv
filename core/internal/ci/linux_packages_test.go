@@ -74,7 +74,7 @@ esac`, 0700)
 			if tc.files == len(paths) { // the rename's inputs are TestRimokonReleaseRequiresCompleteRenameInputs's
 				for _, name := range []string{
 					"packaging/aur/rimokon/PKGBUILD", "packaging/aur/rimokon-bin/PKGBUILD", "packaging/aur/beam-tv/PKGBUILD", "packaging/aur/beam-tv-bin/PKGBUILD",
-					"packaging/aur/install-files.sh", "packaging/aur/check-files.sh", "packaging/aur/check-arm64.sh", "packaging/aur/rimokon.install",
+					"packaging/aur/install-files.sh", "packaging/aur/check-files.sh", "packaging/aur/check-arm64.sh", "packaging/aur/rimokon.install", "packaging/aur/beam-tv.install",
 					"packaging/homebrew/Formula/rimokon.rb", "packaging/homebrew/Casks/rimokon.rb", "packaging/homebrew/tap.sh", "examples/systemd/rimokon-mpris.service",
 				} {
 					if err := os.MkdirAll(filepath.Join(dir, filepath.Dir(name)), 0700); err != nil {

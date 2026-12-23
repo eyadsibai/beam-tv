@@ -33,7 +33,7 @@ These checks are not a legal clearance.
 | Command | `beam` (plus `cast`, `dlna`, `tv-screen`) | `rimokon` (plus the same three) | `beam` stays as a link to the same binary. On a terminal only, it prints one line: "beam is now rimokon". Scripts and the bar see no change. |
 | Settings, keys, state | `~/.config/beam`, `~/.local/state/beam`, `~/.cache/beam` | `~/.config/rimokon` and the matching state and cache folders | If the new folder is missing and the old one exists, the old one is used as it is, and `rimokon doctor` says so. `rimokon settings move` renames the folder (keys keep 0700/0600). A linked, home-manager-managed folder is never moved: Beam prints what to change in the dotfiles. |
 | Environment | `BEAM_TV`, `BEAM_NO_DISCOVERY` … (178 names) | `RIMOKON_TV`, `RIMOKON_NO_DISCOVERY` … | Both are read. The new name wins if both are set. Test-only variables are renamed outright. |
-| Arch (AUR) | `beam-tv-bin`, `beam-tv` | `rimokon-bin`, `rimokon` | New packages have `provides`, `conflicts` and `replaces` for the old names. The old packages get a last release that depends on the new one, then an AUR merge request. |
+| Arch (AUR) | `beam-tv-bin`, `beam-tv` | `rimokon-bin`, `rimokon` | New packages have `provides`, `conflicts` and `replaces` for the old names. The old packages stay full packages of the same version under their old names, and their messages say how to move. A last release that only depends on the new package was the first plan. It can't work: pacman asks whether to remove the old package, `yay --noconfirm` (Omarchy's update) answers no, and then none of the AUR's packages is updated. The AUR merge request waits until the old names are given up. |
 | Homebrew | formula `beam-tv`, cask `beam` | formula `rimokon`, cask `rimokon` | The old formula and cask stay in the tap, made from the new ones, at the same version and with the same programs. `brew upgrade` keeps updating them, and their messages show how to move. They aren't renames, because Homebrew trusts each package of a tap by its name: a renamed one isn't trusted, and `brew upgrade` skips it without a word. |
 | Nix | `packages.*.beam-tv` | `packages.*.rimokon` | The old attribute stays as an alias. |
 | .deb / .rpm (#657) | `beam-tv` | `rimokon` | `Replaces`, `Conflicts` and `Provides: beam-tv`. Better still: rename before #657 first publishes, so no `beam-tv` package ever exists. |
@@ -51,7 +51,7 @@ These checks are not a legal clearance.
 **Owner's steps first (only the owner can do these):**
 1. Buy `rimokon.dev`, and `rimokon.tv` if wanted. Point the domain at GitHub Pages.
 2. Rename `beam-tv` to `rimokon` on GitHub (Settings, then Rename); clones, worktrees and agents keep working through its redirect. Publish the separate `omarchy-rimokon-plugin` mirror at v0.13.0, update `omarchy-beam-plugin` once with its legacy identity and migration notice, then archive the old plugin repo.
-3. Claim the AUR names by publishing the new packages (from the R3 PR), and file the merge request for the old ones.
+3. Nothing on the AUR: the release publishes the packages under both names, and the first push of a name creates it. The old ones stay, so there's no merge request yet.
 
 **Then five PRs, each fully tested.** The behaviour changes (R2 to R4) come first and can run in parallel. They keep the old module path, so they don't conflict with the open feature PRs. The mechanical sweeps (R1, R5) go last, once v0.13.0's other PRs have merged, so they're one clean pass and nothing else has to be rebased on top of them.
 - **R2: the command and the bridges.**
@@ -59,7 +59,7 @@ These checks are not a legal clearance.
   - The settings-folder fallback and `settings move`.
   - Dual environment names, `rimokon://`, `X-Rimokon-Token`, and the MCP and MPRIS names.
   - Contract tests for every bridge: old folder, old variables, old header, old command name, and a managed (linked) folder that's never moved.
-- **R3: packaging.** AUR (new plus transitional), the Homebrew formula and cask under both names, the Nix alias, the .deb/.rpm names, and installer clean-up of old links and units. The packaging checks prove that an upgrade from the old package ends with exactly one working install.
+- **R3: packaging.** AUR (both names, the same package), the Homebrew formula and cask under both names, the Nix alias, the .deb/.rpm names, and installer clean-up of old links and units. The packaging checks prove that an upgrade from the old package ends with exactly one working install.
 - **R4: the apps.** The Omarchy plugin id and mirror, the Mac app name and scheme (same bundle id), the extension, the skill and the i18n strings (en and ar).
 - **R1: module path and package folders.** Mechanical only, with no behaviour change. It goes last of the code PRs.
 - **R5: words and look.** README, docs, the site on `rimokon.dev`, help text, the logo and wordmark (per docs/design.md), and the notes. It goes in the same final pass as R1, and the CI check for stray "Beam" lands with it.

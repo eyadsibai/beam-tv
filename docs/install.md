@@ -200,7 +200,7 @@ Every command completes its subcommands, remote keys, and your TV, speaker and s
 
 Beam is now called Rimokon. It's the same program: your TVs stay paired, and your settings and scenes keep working. The `beam` command still works too, and reminds you of the new name. Update it the way you installed it:
 
-- **The AUR:** `yay -S rimokon-bin` (or `rimokon`, to build it from source). Say yes when it asks to replace the old package.
+- **The AUR:** update as you always do. The `beam-tv-bin` and `beam-tv` packages go on getting every release, now with the `rimokon` command too. To move to the new name whenever you like: `yay -S rimokon-bin` (or `rimokon`, to build it from source). Type `y` when it asks to remove the old package: just pressing Enter means no.
 - **Homebrew:** `brew update` and `brew upgrade` are all you need. The `beam-tv` formula and the `beam` cask go on getting updates. To move to the new names, with your settings and TVs as they are:
 
   ```sh
