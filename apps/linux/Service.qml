@@ -709,7 +709,7 @@ Item {
       onExited: function(code) {
         if (code !== 0) {
           root.logFailure(command, code, jumpErr.text)
-          var lines = String(jumpErr.text || "").trim().split("\n")
+          let lines = String(jumpErr.text || "").trim().split("\n")
           root.holdError(lines[lines.length - 1] || strings.t("service.failed").arg("cast"))
         }
         destroy()
