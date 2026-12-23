@@ -115,3 +115,80 @@ func TestAlertValidatesTextBeforeOpeningPairing(t *testing.T) {
 		}
 	}
 }
+
+func TestAlertOnlyAcceptsEvidenceOfItsOwnDismissal(t *testing.T) {
+	const own = "com.webos.service.apiadapter-7"
+	const private = "Private message"
+	for _, tc := range []struct {
+		name, replyType string
+		payload         map[string]any
+		success         bool
+	}{
+		{"normal", "response", map[string]any{"returnValue": true}, true},
+		{"own success", "response", map[string]any{"returnValue": true, "alertId": own}, true},
+		{"foreign success", "response", map[string]any{"returnValue": true, "alertId": "another"}, false},
+		{"own dismissal", "response", map[string]any{"returnValue": false, "errorCode": -1, "errorText": "Alert already dismissed", "alertId": own}, true},
+		{"unknown", "response", map[string]any{"returnValue": false, "errorCode": -1, "errorText": "Unknown alert", "alertId": own}, false},
+		{"foreign dismissal", "response", map[string]any{"returnValue": false, "errorCode": -1, "errorText": "Alert already dismissed", "alertId": "another"}, false},
+		{"dismissal missing ID", "response", map[string]any{"returnValue": false, "errorCode": -1, "errorText": "Alert already dismissed"}, false},
+		{"wrong code", "response", map[string]any{"returnValue": false, "errorCode": 401, "errorText": "Alert already dismissed", "alertId": own}, false},
+		{"wrong reply type", "error", map[string]any{"returnValue": false, "errorCode": -1, "errorText": "Alert already dismissed", "alertId": own}, false},
+		{"other refusal", "response", map[string]any{"returnValue": false, "errorCode": -1, "errorText": "Alert already dismissed " + private, "alertId": own}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+			t.Setenv("LGTV_HOST", "")
+			srv := wstest.NewTLS(t, func(c *wstest.Conn, text string) {
+				var req struct{ Type, ID, URI string }
+				if json.Unmarshal([]byte(text), &req) != nil {
+					return
+				}
+				reply := map[string]any{"type": "response", "id": req.ID}
+				switch {
+				case req.Type == "register":
+					reply["type"] = "registered"
+					reply["payload"] = map[string]any{"client-key": "k"}
+				case req.URI == notifyPowerURI:
+					reply["payload"] = map[string]any{"returnValue": true, "state": "Active"}
+				case req.URI == "ssap://system.notifications/createAlert":
+					reply["payload"] = map[string]any{"returnValue": true, "alertId": own}
+				case req.URI == "ssap://system.notifications/closeAlert":
+					reply["type"], reply["payload"] = tc.replyType, tc.payload
+				default:
+					reply["type"] = "error"
+				}
+				data, _ := json.Marshal(reply)
+				c.Text(string(data))
+			})
+			host, port, err := net.SplitHostPort(strings.TrimPrefix(srv.URL, "https://"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			conf := tvConf{name: "living", host: host}
+			freshKey(t, conf, time.Now())
+			d := &Driver{conf: conf, port: port}
+			err = d.Alert(t.Context(), "Private title", private, "OK", time.Millisecond)
+			if tc.success {
+				if err != nil {
+					t.Errorf("own close/dismissal failed: %v", err)
+				}
+			} else if !errors.Is(err, device.ErrNoAnswer) || strings.Contains(err.Error(), private) {
+				t.Errorf("unexpected close result: %v", err)
+			}
+			got := srv.Messages()
+			if len(got) != 4 {
+				t.Fatalf("sent %d requests, expected one register, power, create and close", len(got))
+			}
+			var close struct {
+				URI     string
+				Payload map[string]any
+			}
+			if err := json.Unmarshal([]byte(got[3]), &close); err != nil {
+				t.Fatal(err)
+			}
+			if close.URI != "ssap://system.notifications/closeAlert" || len(close.Payload) != 1 || close.Payload["alertId"] != own {
+				t.Error("timer did not address only its own alert")
+			}
+		})
+	}
+}

@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
+	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/textfmt"
 )
 
@@ -74,10 +75,26 @@ func (d *Driver) Alert(ctx context.Context, title, msg, label string, duration t
 		}
 		closeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), wait)
 		defer cancel()
-		reply, err = tv.callWithin(closeCtx, "ssap://system.notifications/closeAlert", map[string]string{"alertId": id}, wait)
-		if err != nil || reply.Get("returnValue") != true {
+		closed, err := tv.callReplyWithin(closeCtx, "ssap://system.notifications/closeAlert", map[string]string{"alertId": id}, wait)
+		if err != nil || !alertClosed(closed, id) {
 			return device.Errorf(device.ErrNoAnswer, "the TV didn't acknowledge closing this alert; it may still be open")
 		}
 		return nil
 	})
+}
+
+// An ordinary close acknowledgement may omit the ID. A refusal is evidence
+// of a viewer dismissal only if it explicitly identifies our alert and
+// matches the simulated dismissal response (commercial LG hardware pending).
+func alertClosed(reply message, id string) bool {
+	if reply == nil || reply.Get("type") != "response" {
+		return false
+	}
+	payload := payloadOf(reply)
+	if payload.Get("returnValue") == true {
+		return !payload.Has("alertId") || payload.Get("alertId") == id
+	}
+	return !reply.Has("error") && payload.Get("returnValue") == false &&
+		payload.Get("alertId") == id && payload.Get("errorCode") == py.Number("-1") &&
+		payload.Get("errorText") == "Alert already dismissed"
 }

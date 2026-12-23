@@ -498,12 +498,19 @@ func (s *Sim) request(ws *simkit.WS, id any, uri string, p *py.Object, isObject 
 		s.st.Alerts = append(s.st.Alerts, alert)
 		return ok("alertId", alert.ID)
 	case "ssap://system.notifications/closeAlert":
-		id, isText := p.Get("alertId").(string)
+		alertID, isText := p.Get("alertId").(string)
 		if !isText || len(p.Keys) != 1 {
 			return refuse(-1, "Invalid alert identifier")
 		}
-		at := slices.IndexFunc(s.st.Alerts, func(alert Alert) bool { return alert.ID == id })
+		at := slices.IndexFunc(s.st.Alerts, func(alert Alert) bool { return alert.ID == alertID })
 		if at < 0 {
+			if s.dismissedAlerts[alertID] {
+				// Explicit simulator evidence of an early viewer dismissal.
+				// The commercial LG response still needs a hardware check.
+				ws.SendJSON(simkit.Dict("type", "response", "id", id, "payload",
+					simkit.Dict("returnValue", false, "errorCode", -1, "errorText", "Alert already dismissed", "alertId", alertID)))
+				return true
+			}
 			return refuse(-1, "Unknown alert")
 		}
 		s.st.Alerts = slices.Delete(s.st.Alerts, at, at+1)

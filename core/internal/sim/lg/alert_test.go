@@ -85,3 +85,59 @@ func TestAlertOwnIDAndSafePayload(t *testing.T) {
 		t.Fatal("refused creation changed open alerts")
 	}
 }
+
+func TestViewerDismissalIsDistinguishedFromUnknownAlert(t *testing.T) {
+	simtest.Turn(t)
+	s := tvOn(t)
+	c := dial(t, s)
+	ask := func(uri string, payload map[string]any) map[string]any {
+		t.Helper()
+		data, err := json.Marshal(payload)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := c.Send(request(uri, string(data))); err != nil {
+			t.Fatal(err)
+		}
+		var reply struct{ Payload map[string]any }
+		if err := json.Unmarshal([]byte(hear(t, c, "returnValue")), &reply); err != nil {
+			t.Fatal(err)
+		}
+		return reply.Payload
+	}
+	open := func() string {
+		t.Helper()
+		p := ask("system.notifications/createAlert", map[string]any{
+			"message": "Example", "buttons": []map[string]string{{"label": "OK"}},
+		})
+		id, ok := p["alertId"].(string)
+		if p["returnValue"] != true || !ok || id == "" {
+			t.Fatal("simulator failed to create an alert")
+		}
+		return id
+	}
+	first, second := open(), open()
+	if err := s.Set(map[string]any{"dismiss_alert": "missing"}); err == nil {
+		t.Fatal("viewer dismissed an unknown alert")
+	}
+	if got := s.State().Alerts; len(got) != 2 {
+		t.Fatal("unknown dismissal changed open alerts")
+	}
+	if err := s.Set(map[string]any{"dismiss_alert": second}); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.State().Alerts; len(got) != 1 || got[0].ID != first {
+		t.Fatal("viewer did not dismiss exactly the requested alert")
+	}
+	p := ask("system.notifications/closeAlert", map[string]any{"alertId": second})
+	if p["returnValue"] != false || p["errorCode"] != float64(-1) || p["errorText"] != "Alert already dismissed" || p["alertId"] != second {
+		t.Errorf("missing explicit dismissal evidence: %v", p)
+	}
+	p = ask("system.notifications/closeAlert", map[string]any{"alertId": "missing"})
+	if p["returnValue"] != false || p["errorText"] == "Alert already dismissed" || p["alertId"] != nil {
+		t.Errorf("an unknown ID was reported as dismissed: %v", p)
+	}
+	if got := s.State().Alerts; len(got) != 1 || got[0].ID != first {
+		t.Fatal("checking dismissal altered another alert")
+	}
+}

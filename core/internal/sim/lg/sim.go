@@ -344,6 +344,8 @@ type Sim struct {
 	subs           []subscription
 	alertSerial    uint64 // never reuse an ID after an alert is closed
 	lastUnanswered string // the last SSAP request it intentionally left without an answer
+
+	dismissedAlerts map[string]bool // IDs dismissed by the viewer, for a later timed close
 }
 
 // settings are what only /_sim/set sees.
@@ -706,6 +708,7 @@ func checkPairing(v string) error {
 //   - "devmode_token": "<token>": the Developer Mode session token LG's server accepts;
 //     "devmode_echo": true: its refusal says the token back, as sent and as the link spelled it;
 //   - "name" and "model": the ones in its descriptions;
+//   - "dismiss_alert": an open alert ID the viewer dismisses with OK;
 //   - "forget": true: every client it knew is a new one; "clear": true: what clients did goes.
 func (s *Sim) Set(changes map[string]any) error {
 	o, err := simkit.Changes(changes)
@@ -720,7 +723,7 @@ func (s *Sim) set(changes *py.Object) error {
 	defer s.mu.Unlock()
 	st, more := s.st, s.more
 	st.Inputs = maps.Clone(st.Inputs)
-	var power, app string
+	var power, app, dismissedAlert string
 	var forget, clearLog bool
 	for _, k := range changes.Keys {
 		var err error
@@ -790,6 +793,15 @@ func (s *Sim) set(changes *py.Object) error {
 			err = simkit.SetText(k, v, &more.name)
 		case "model":
 			err = simkit.SetText(k, v, &more.model)
+		case "dismiss_alert":
+			if err = simkit.SetText(k, v, &dismissedAlert); err == nil {
+				at := slices.IndexFunc(st.Alerts, func(alert Alert) bool { return alert.ID == dismissedAlert })
+				if at < 0 {
+					err = errors.New("dismiss_alert: unknown open alert")
+				} else {
+					st.Alerts = slices.Delete(slices.Clone(st.Alerts), at, at+1)
+				}
+			}
 		case "forget":
 			err = simkit.SetBool(k, v, &forget)
 		case "clear":
@@ -805,6 +817,12 @@ func (s *Sim) set(changes *py.Object) error {
 	// as webOS does; as is a new sound output
 	heard := st.Volume != s.st.Volume || st.Muted != s.st.Muted || changes.Has("sound_output")
 	s.st, s.more = st, more
+	if dismissedAlert != "" {
+		if s.dismissedAlerts == nil {
+			s.dismissedAlerts = make(map[string]bool)
+		}
+		s.dismissedAlerts[dismissedAlert] = true
+	}
 	if changes.Has("muted") {
 		s.muting++
 	}

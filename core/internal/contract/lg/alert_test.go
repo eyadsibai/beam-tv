@@ -279,3 +279,32 @@ func TestAlertPreservesScenePrecedence(t *testing.T) {
 		t.Fatal("explicit alert target ran a scene")
 	}
 }
+
+func TestTimedAlertDismissedByViewerIsSuccessful(t *testing.T) {
+	h := newTV(t)
+	h.Beam("alert", "Keep this alert").Want(0, "", "")
+	first := h.state().Alerts
+	if len(first) != 1 {
+		t.Fatal("first alert did not appear")
+	}
+	msg := "Private timed message"
+	p := h.Start("-t", "=living", "alert", "--for", "5s", "--stdin")
+	p.Write(msg + "\n")
+	h.Within(5*time.Second, "timed alert appears before its deadline", func() bool {
+		return len(h.state().Alerts) == 2
+	})
+	timed := h.state().Alerts[1]
+	h.sim.Set(to{"dismiss_alert": timed.ID})
+	if !reflect.DeepEqual(h.state().Alerts, first) {
+		t.Fatal("simulated viewer did not dismiss only the timed alert")
+	}
+	p.CloseInput()
+	r := p.Wait()
+	r.Want(0, "", "")
+	if !reflect.DeepEqual(h.state().Alerts, first) || len(h.state().Keys) != 0 {
+		t.Fatal("timer touched the remaining alert or sent a key")
+	}
+	if strings.Contains(r.Out+r.Err+h.read("state/beam/beam.log"), msg) {
+		t.Fatal("timed alert text escaped")
+	}
+}

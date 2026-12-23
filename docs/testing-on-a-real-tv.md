@@ -90,7 +90,9 @@ Hardware acceptance for #771 is pending. Run these only with the viewer's permis
 | Show an untimed alert, then a second timed alert if the TV allows several | Expiry removes only the second alert, never dismisses the first or changes the app | Press OK on remaining alerts |
 | Start a timed alert, interrupt it with Ctrl-C | It closes its own alert or reports that it may still be open | Press OK if still open |
 | With the panel already off, try an alert | A refusal, no wake or new pairing | Restore the original panel state |
-| Dismiss a timed alert before expiry | Record the reply to a later close of that ID, and verify that it never dismisses another alert | Nothing if already dismissed |
+| Dismiss a timed alert before expiry, with another open if supported | Record the actual later close reply for that ID and the CLI exit code. Only the timed alert must be dismissed. Verify that a genuine already-dismissed response succeeds and unrelated close refusals still fail. | Dismiss any remaining alert |
+
+The simulator's explicit early-dismissal response has `returnValue: false`, `errorCode: -1`, `errorText: "Alert already dismissed"` and the same `alertId`. This response belongs to the simulator. The commercial LG SSAP response remains unverified. The [webOS OSE close-alert reference](https://www.webosose.org/docs/reference/ls2-api/com-webos-notification/#closealert) does not establish the commercial TV's early-dismissal error. Record evidence before adapting the recognition rule. A generic unknown-ID or permission error is insufficient.
 
 Replace `living` with the exact configured LG name. Check the log for private message or title contents after these synthetic tests.
 
