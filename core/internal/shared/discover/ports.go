@@ -29,6 +29,8 @@ const (
 	// each address, in 0.7 s
 	knockBurst = 16
 	knockPause = 3 * time.Millisecond
+	// knockCatchUp is how much of a delay is made up for, without pauses
+	knockCatchUp = 8 * knockPause
 )
 
 // knockFor is how long after a batch's first knock its last one begins at the latest, when
@@ -56,7 +58,7 @@ func openPorts(ctx context.Context, nets []Network, ports ...int) map[netip.Addr
 		if sleep(ctx, time.Until(begin)) != nil {
 			break
 		}
-		begun := 0
+		begun, burst := 0, time.Now()
 		for _, p := range ports {
 			for _, t := range batch {
 				if ctx.Err() != nil {
@@ -65,8 +67,11 @@ func openPorts(ctx context.Context, nets []Network, ports ...int) map[netip.Addr
 				if !Allowed(t.addr.String()) {
 					continue
 				}
-				if begun++; begun%knockBurst == 0 && sleep(ctx, knockPause) != nil {
-					break
+				if begun++; begun%knockBurst == 0 {
+					burst = nextBurst(burst, time.Now())
+					if sleep(ctx, time.Until(burst)) != nil {
+						break
+					}
 				}
 				select {
 				case slots <- struct{}{}:
@@ -111,4 +116,15 @@ func knocksAtOnce(ports int) int {
 		return most
 	}
 	return min(most, max(32, int(l.Cur)-256))
+}
+
+// nextBurst is when the knocks after a burst may begin, going by when that one could rather than by
+// when it did: a timer that wakes late then doesn't make the whole batch late. What was missed is
+// made up for a few bursts at a time.
+func nextBurst(last, now time.Time) time.Time {
+	next := last.Add(knockPause)
+	if most := now.Add(-knockCatchUp); next.Before(most) {
+		return most
+	}
+	return next
 }
