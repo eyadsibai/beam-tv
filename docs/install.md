@@ -201,13 +201,28 @@ Every command completes its subcommands, remote keys, and your TV, speaker and s
 Beam is now called Rimokon. It's the same program: your TVs stay paired, and your settings and scenes keep working. The `beam` command still works too, and reminds you of the new name. Update it the way you installed it:
 
 - **The AUR:** update as you always do. The `beam-tv-bin` and `beam-tv` packages go on getting every release, now with the `rimokon` command too. To move to the new name whenever you like: `yay -S rimokon-bin` (or `rimokon`, to build it from source). Type `y` when it asks to remove the old package: just pressing Enter means no.
-- **Homebrew:** `brew update` and `brew upgrade` are all you need. The `beam-tv` formula and the `beam` cask go on getting updates. To move to the new names, with your settings and TVs as they are:
+- **Homebrew:**
 
   ```sh
-  brew uninstall --cask beam                    # only with the menu-bar app
+  brew update
+  brew trust eyadsibai/tap
+  brew upgrade
+  ```
+
+  Newer versions of Homebrew skip packages from a tap you haven't trusted, and don't tell you: without the second line you may stay on v0.12.0. You need it only once. It lets Homebrew use the package files from Rimokon's tap. The `beam-tv` formula and the `beam` cask go on getting updates. To move to the new names, with your settings and TVs as they are:
+
+  ```sh
   brew uninstall --formula --force beam-tv
   brew install --formula eyadsibai/tap/rimokon
-  brew install --cask eyadsibai/tap/rimokon     # only with the menu-bar app
+  ```
+
+  With the menu-bar app, run these four instead:
+
+  ```sh
+  brew uninstall --cask beam
+  brew uninstall --formula --force beam-tv
+  brew install --formula eyadsibai/tap/rimokon
+  brew install --cask eyadsibai/tap/rimokon
   ```
 
 - **Nix:** `nix profile remove beam-tv`, then `nix profile install github:eyadsibai/rimokon`. In your own flake, change the input's address to that one.
