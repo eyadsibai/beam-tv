@@ -134,6 +134,14 @@ func TestOtherPackagesDoNotWrapOptionalOrTestTools(t *testing.T) {
 	}
 }
 
+// Arch's makepkg makes a -debug package beside each by default, and yay installs it. Any two of
+// those have the same file, so a move between the names would fail.
+func TestAURPackagesHaveNoDebugPackages(t *testing.T) {
+	for _, pkg := range allAURPackages {
+		packagingRequireAll(t, unquoteFields(packageField(aurPKGBUILD(t, pkg), "options")), "!debug")
+	}
+}
+
 // Any two of them are the same program in the same places. The old names have no version there:
 // those packages go on getting every release.
 func TestAURPackagesReplaceEachOtherAndOldGitPackage(t *testing.T) {
