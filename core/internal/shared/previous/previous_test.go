@@ -17,7 +17,7 @@ func TestRecords(t *testing.T) {
 	state := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("XDG_STATE_HOME", state)
-	file := filepath.Join(state, "beam", "lg-previous.json")
+	file := filepath.Join(state, "rimokon", "lg-previous.json")
 	living := Store{Kind: "lg", Key: "living"}
 	living.Note("netflix", "com.webos.app.livetv")
 	living.Note("plex", "netflix")
@@ -95,7 +95,7 @@ func TestAMangledFileGoesHome(t *testing.T) {
 	state := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("XDG_STATE_HOME", state)
-	file := filepath.Join(state, "beam", "lg-previous.json")
+	file := filepath.Join(state, "rimokon", "lg-previous.json")
 	os.MkdirAll(filepath.Dir(file), 0o700)
 	s := Store{Kind: "lg", Key: "lg"}
 	for _, text := range []string{"{not json", "[1, 2]", `{"lg": "netflix"}`,

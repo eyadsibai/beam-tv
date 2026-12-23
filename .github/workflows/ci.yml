@@ -868,6 +868,15 @@ jobs:
           go test -race -count=1 -v ./internal/ci -run '^(TestAURPackagesNeedSamePrograms|TestAURDefaultInstallKeepsFFmpegAndOptionalExtractor|TestOtherPackagesDoNotWrapOptionalOrTestTools|TestAURPackagesReplaceEachOtherAndOldGitPackage|TestAURReleaseWorkflowLinesToFillIn|TestReleaseLayoutComesFromCheckedOutTag|TestAURUpgradeMessageExplainsPersistedMenuRows|TestAURPackagesShareInstallMessage)$'
           go test -race -count=1 -v ./internal/shared/youtube -run '^TestLinkCases$'
 
+      - name: Settings folders move on a Mac's file system
+        if: strategy.job-index == 1
+        working-directory: core
+        env:
+          BEAM_NO_DISCOVERY: "1"
+          BEAM_CONTRACT_STRICT: "1"
+        run: |
+          go test -race -count=1 -v ./internal/shared/config -run '^TestMoveFolders'
+
   macos-contract-go:
     name: macos-contract-go (${{ matrix.shard }}/3)
     needs: plan

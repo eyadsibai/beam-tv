@@ -366,7 +366,7 @@ func TestTheTVsAndThePreflight(t *testing.T) {
 	r := w.request("OPTIONS", "/cast", extension, "", nil)
 	r.want(t, 204, "")
 	for header, want := range map[string]string{"Access-Control-Allow-Origin": extension,
-		"Access-Control-Allow-Methods": "GET, POST", "Access-Control-Allow-Headers": "Content-Type, X-Beam-Token"} {
+		"Access-Control-Allow-Methods": "GET, POST", "Access-Control-Allow-Headers": "Content-Type, X-Rimokon-Token, X-Beam-Token"} {
 		if got := r.head.Get(header); got != want {
 			t.Errorf("%s = %q, want %q", header, got, want)
 		}
