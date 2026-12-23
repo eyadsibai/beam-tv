@@ -6,13 +6,13 @@ The remote and caster windows on Linux, the bar widget on Omarchy, and the menu-
 
 Rimokon comes with a remote app for Linux: a floating **remote** (touchpad, buttons, [your favourite apps](using-beam.md#app-buttons-your-favourites), live typing, YouTube search, scenes, a TV screenshot and live view) and a **caster** (your video library or a Jellyfin or Plex one, links, the queue, resume). Open them from a terminal, a key binding or the bar widget:
 
-```sh
-rimokon remote --window # the remote
-rimokon cast --window   # the caster (rimokon gui too)
-rimokon remote --window --toggle   # open it, or close it when it's open
-rimokon -t bedroom remote --window # for another TV (rimokon bedroom remote --window too); a running one asks first
-rimokon remote --window --check    # can it open here? says why not
-```
+| Command | What it does |
+|---|---|
+| `rimokon remote --window` | Opens the remote |
+| `rimokon cast --window` | Opens the caster (so does `rimokon gui`) |
+| `rimokon remote --window --toggle` | Opens the remote, or closes it when it's open |
+| `rimokon -t bedroom remote --window` | Opens it for another TV (so does `rimokon bedroom remote --window`). A remote that's already open asks first |
+| `rimokon remote --window --check` | Says whether it can open here, and if not, why |
 
 The app needs [Quickshell](https://quickshell.org) (the `qs` command): it runs on Arch (`pacman -S quickshell`), on Omarchy (which has it already), with Nix, and anywhere else Quickshell is installed. The AUR, Nix and Homebrew (on Linux) packages ship the app in `share/rimokon/apps/linux`, without Quickshell itself; a source checkout runs it from `apps/linux`. A remote for Ubuntu, Debian and Fedora is planned separately ([#162](https://github.com/eyadsibai/rimokon/issues/162)); there, `rimokon web` (the remote in a phone's browser) and `rimokon remote` in a terminal work today.
 

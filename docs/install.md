@@ -101,7 +101,7 @@ The `.rpm` isn't signed. If Fedora refuses it for that ([its signature policy](h
 
 **What isn't in them yet:** the remote and caster windows ([#773](https://github.com/eyadsibai/rimokon/issues/773)). `rimokon remote --window` and `rimokon cast --window` say so. You do have the remote in the terminal (`rimokon remote`), casting (`rimokon cast`) and `rimokon web`, a remote in the browser of your computer or phone. The Nix and Homebrew packages (below) have the windows, for a computer with [Quickshell](https://quickshell.org).
 
-**FFmpeg and yt-dlp** come along as recommended packages. FFmpeg is needed for casting, and yt-dlp for web links and for listing YouTube search results. Without them: `sudo apt install --no-install-recommends ./rimokon-linux-amd64.deb`, or `sudo dnf install --setopt=install_weak_deps=False ./rimokon-linux-amd64.rpm`. Ubuntu's and Debian's yt-dlp is often too old. If web links fail, put a [current one](https://github.com/yt-dlp/yt-dlp/releases/latest) (`yt-dlp_linux`, or `yt-dlp_linux_aarch64`) at `~/.local/bin/yt-dlp`, make it executable, and update it with `yt-dlp -U`.
+**FFmpeg and yt-dlp** come along as recommended packages. FFmpeg is needed for casting, and yt-dlp for web links and for listing YouTube search results. On a Fedora that hasn't been updated for a while, FFmpeg can stay out without a word: run `sudo dnf upgrade` before you install Rimokon, or `sudo dnf install ffmpeg-free` afterwards. To install without the two: `sudo apt install --no-install-recommends ./rimokon-linux-amd64.deb`, or `sudo dnf install --setopt=install_weak_deps=False ./rimokon-linux-amd64.rpm`. Ubuntu's and Debian's yt-dlp is often too old. If web links fail, put a [current one](https://github.com/yt-dlp/yt-dlp/releases/latest) (`yt-dlp_linux`, or `yt-dlp_linux_aarch64`) at `~/.local/bin/yt-dlp`, make it executable, and update it with `yt-dlp -U`.
 
 **To update,** install the file of the new release the same way. CI tries both packages in fresh Ubuntu 24.04, Debian stable and Fedora containers, on both kinds of computer.
 
@@ -180,6 +180,19 @@ To update: `git pull && ./install.sh`. This rebuilds the Go executable, refreshe
 - `./install.sh --dev` links the plugin's files instead of copying them, so your edits show up on the bar as you save (for working on the plugin).
 - `./install.sh --uninstall` removes what it installed, menu entries included. Your settings in `~/.config/rimokon` are kept.
 - `./install.sh --build-only` only builds the Go program into the checkout's `.local/bin`, and touches nothing in your home folder: for a setup (such as home-manager) that links the checkout's files itself, to run after a `git pull`.
+
+## Removing Rimokon
+
+| Installed with | Remove it with |
+|---|---|
+| Homebrew | `brew uninstall --formula rimokon`, and the menu-bar app with `brew uninstall --cask rimokon` |
+| The AUR | `yay -R rimokon-bin` (or `rimokon`) |
+| The `.deb` | `sudo apt remove rimokon` |
+| The `.rpm` | `sudo dnf remove rimokon` |
+| Nix | `nix profile remove rimokon` |
+| `install.sh` | `./install.sh --uninstall` in your checkout |
+
+Your settings and pairings stay, so a later install finds them again.
 
 ## Tab completion
 

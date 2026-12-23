@@ -74,7 +74,7 @@ class Rimokon < Formula
 
       The menu-bar app: brew install --cask eyadsibai/tap/rimokon
 
-      Let an AI agent drive Beam: in Claude Code, /plugin marketplace add eyadsibai/rimokon
+      Let an AI agent drive Rimokon: in Claude Code, /plugin marketplace add eyadsibai/rimokon
       then /plugin install beam@beam-tv (or copy #{opt_share}/rimokon/skills/rimokon/SKILL.md
       into your agent's skills/rimokon folder if it is not installed already).
     EOS

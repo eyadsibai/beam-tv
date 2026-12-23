@@ -477,6 +477,27 @@ func TestNixVersionNamesRevision(t *testing.T) {
 	if !strings.Contains(declaration, "self.shortRev") || !strings.Contains(declaration, "self.dirtyShortRev") || strings.Contains(declaration, "lastModifiedDate") {
 		t.Errorf("Nix version does not identify its commit: %q", declaration)
 	}
+	// A flake can't see its tag, so the release is the newest one with notes (#803)
+	ciWorkflowContains(t, "Nix version", declaration, `"${release}+${`)
+	ciWorkflowContains(t, "Nix release", flake, "builtins.readDir ./docs/release-notes", "builtins.compareVersions a b > 0")
+	notes, err := os.ReadDir(filepath.Join(packagingRoot(t), "docs/release-notes"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range notes {
+		if !regexp.MustCompile(`^v\d+\.\d+\.\d+\.md$`).MatchString(n.Name()) {
+			t.Errorf("docs/release-notes/%s: Nix takes the names in this folder for releases", n.Name())
+		}
+	}
+}
+
+func TestHomebrewHintsSayRimokon(t *testing.T) {
+	formula := packagingRead(t, filepath.Join(packagingRoot(t), "packaging/homebrew/Formula/rimokon.rb"))
+	_, hints, _ := strings.Cut(formula, "def caveats")
+	hints, _, _ = strings.Cut(hints, "\n    EOS")
+	if !strings.Contains(hints, "rimokon setup") || strings.Contains(hints, "Beam") {
+		t.Errorf("the formula's hints say Beam, or aren't found:\n%s", hints)
+	}
 }
 
 func TestOtherPackagesRetireBeamCoreLink(t *testing.T) {

@@ -46,9 +46,11 @@ First [install Rimokon](#install). On a Mac that's `brew install eyadsibai/tap/r
 Then turn on your TV and run:
 
 ```sh
-rimokon setup     # finds your TVs and speakers in a few seconds, and pairs the one you pick
-rimokon status    # is the TV on, what's it showing, how loud is it
+rimokon setup
+rimokon status
 ```
+
+The first finds your TVs and speakers in a few seconds, and pairs the one you pick. The second says whether the TV is on, what it's showing and how loud it is.
 
 Run `rimokon setup` again for each other TV. It saves the speakers it finds by itself. `rimokon tvs` lists your TVs and marks the one commands go to when you don't name one.
 
@@ -58,13 +60,15 @@ Run `rimokon setup` again for each other TV. It saves the speakers it finds by i
 - **Only speakers, no TV?** That works too: `rimokon -s <speaker> vol 20`. Without a name, volume and mute go to the first speaker you set up. The Omarchy panel then shows only the speaker's controls, and the Mac app lists speakers in its device picker.
 - **Coming from v0.10 or older?** [Convert your settings once](docs/configuration.md#upgrading-to-v0110) with `rimokon settings migrate`. A later release will remove this converter.
 
-Two commands show what would happen, without contacting any TV or speaker. Both take `--json` for other programs:
+Two commands show what would happen, without contacting any TV or speaker. Both take `--json` for other programs. This one says which device a command would reach:
 
 ```sh
-# which device would this command reach?
 rimokon explain bedroom vol 20
+```
 
-# would each TV play this file as it is?
+And this one says whether each TV would play a file as it is:
+
+```sh
 rimokon cast --plan movie.mp4 --to living,bedroom
 ```
 
@@ -87,15 +91,15 @@ Now run `rimokon movie`. Rimokon waits for the TV to wake before it sets the vol
 
 ## What it does
 
-```sh
-rimokon on                      # wake the selected TV
-rimokon bedroom on              # or another one, by name
-rimokon cast ~/Videos/movie.mkv # play a file with subtitles, seeking and resume
-rimokon cast movie.mkv --all    # or play it on every TV that can cast
-rimokon youtube dQw4w9WgXcQ     # play a YouTube video
-rimokon vol 25                  # set the volume
-rimokon screen extend           # add a wireless screen on Linux with Hyprland
-```
+| Command | What it does |
+|---|---|
+| `rimokon on` | Wakes the selected TV |
+| `rimokon bedroom on` | Wakes another one, by name |
+| `rimokon cast ~/Videos/movie.mkv` | Plays a file, with subtitles, seeking and resume |
+| `rimokon cast movie.mkv --all` | Plays it on every TV that can cast |
+| `rimokon youtube dQw4w9WgXcQ` | Plays a YouTube video |
+| `rimokon vol 25` | Sets the volume |
+| `rimokon screen extend` | Adds a wireless screen, on Linux with Hyprland |
 
 On Linux Rimokon has a remote app (`rimokon remote --window`, with [Quickshell](https://quickshell.org): Arch, Omarchy, Nix), which the [Omarchy](https://omarchy.org) bar widget opens, and on a Mac a menu-bar app, each with a full remote (a touchpad, typing, YouTube search) and a caster window. A remote for Ubuntu, Debian and Fedora is planned separately ([#162](https://github.com/eyadsibai/rimokon/issues/162)):
 
@@ -243,9 +247,11 @@ Homebrew brings the packages Rimokon needs, and `brew upgrade` keeps both curren
 ### On Arch / Omarchy, from the AUR
 
 ```sh
-yay -S rimokon-bin # or paru -S rimokon-bin
-rimokon setup      # on Omarchy, it offers to add the bar widget
+yay -S rimokon-bin
+rimokon setup
 ```
+
+`paru -S rimokon-bin` works too.
 
 On Omarchy, Rimokon and its bar widget can come in either order. Install Rimokon first and `rimokon setup` offers to put the widget on the bar (it asks first). Or add the widget first, with `omarchy plugin add https://github.com/eyadsibai/omarchy-rimokon-plugin --enable`: until Rimokon is there, its panel shows **Install Rimokon**, which runs `yay -S --needed rimokon-bin` in a terminal (or `paru`, or Nix or Homebrew off Arch).
 

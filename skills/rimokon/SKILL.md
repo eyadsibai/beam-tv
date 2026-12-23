@@ -15,14 +15,14 @@ Apps that can't load this skill (Claude Desktop, Cursor, VS Code) can use `rimok
 
 ## First, look
 
-```sh
-rimokon tvs --json      # [{"name", "kind", "host", "mac", "speaker" or "sonos", "current"}]: the TVs set up
-rimokon speakers --json # [{"name", "kind", "host"}]: the speakers; kind sonos, heos or musiccast
-rimokon scenes          # the user's scenes, one name per line
-rimokon status          # power, app on screen, volume (and the linked speaker's)
-rimokon explain --json bedroom vol 20 # offline route and capability plan, without acting
-rimokon cast --plan --json movie.mp4 --to living,bedroom # local media plan, no device contact
-```
+| Command | What it gives |
+|---|---|
+| `rimokon tvs --json` | The TVs set up: `[{"name", "kind", "host", "mac", "speaker" or "sonos", "current"}]` |
+| `rimokon speakers --json` | The speakers: `[{"name", "kind", "host"}]`; kind is sonos, heos or musiccast |
+| `rimokon scenes` | The user's scenes, one name per line |
+| `rimokon status` | Power, the app on screen, volume (and the linked speaker's) |
+| `rimokon explain --json bedroom vol 20` | The route and capabilities a command would use, offline and without acting |
+| `rimokon cast --plan --json movie.mp4 --to living,bedroom` | How each TV would play a file, without contacting any device |
 
 Put `--plan` immediately after `cast`, including when using a TV selector. A misplaced flag is refused before dispatch. Queue controls reject it. If a TV and a scene have the same name, put `-t TV` before `explain` or `cast --plan`.
 
