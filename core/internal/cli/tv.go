@@ -270,6 +270,7 @@ func (c *command) tvYtsearch(ctx context.Context, args []string) int {
 	if _, ok := c.voice().usages["ytsearch"]; ok {
 		usage = c.voice().usage("ytsearch")
 	}
+	args, literal := splitAtDelimiter(args)
 	onTV := slices.Contains(args, "--on-tv")
 	var words []string
 	for _, a := range args {
@@ -280,7 +281,7 @@ func (c *command) tvYtsearch(ctx context.Context, args []string) int {
 	var query string
 	switch {
 	case slices.Contains(words, "--stdin"):
-		if len(words) != 1 {
+		if len(words) != 1 || len(literal) != 0 {
 			return c.usage(usage)
 		}
 		q, err := py.StdinLine(os.Stdin, false)
@@ -288,10 +289,10 @@ func (c *command) tvYtsearch(ctx context.Context, args []string) int {
 			return c.usage(err.Error())
 		}
 		query = q
-	case len(words) == 0:
+	case len(words) == 0 && len(literal) == 0:
 		return c.usage(usage)
 	default:
-		query = strings.Join(words, " ")
+		query = strings.Join(append(words, literal...), " ")
 	}
 	if youtube.IsLink(query) { // a search for the words of a link finds junk
 		c.say(youtube.ErrLink)

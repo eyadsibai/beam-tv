@@ -76,7 +76,7 @@ Use `beam version` to identify the installed build when reporting a bug. When a 
 | Movie night (a scene) | `beam <scene>` (names from `beam scenes`; read it first, see below) |
 | Use the TV as a second screen | `beam screen on` (Linux with Hyprland, an LG or Android TV; see below) |
 
-Use `beam --help` for the short, grouped guide, `beam help all` for every command, `beam help <command>` or `beam <command> --help` for its full options, and `beam help config` for TOML settings. For the selected TV’s own commands use `beam tv --help`; for the screen compatibility command use `tv-screen --help`. Read the relevant help before using an unfamiliar option.
+Use `beam --help` for the short, grouped guide, `beam help all` for every command, `beam help <command>` or `beam <command> --help` for its full options, and `beam help config` for TOML settings. For the selected TV’s own commands use `beam tv --help`; for the screen compatibility command use `tv-screen --help`. Read the relevant help before using an unfamiliar option. A help flag before `--` asks for help without running the operation, including nested commands. For literal text that looks like a help flag, use `--stdin` where supported, or put `--` before a non-private argument.
 
 If live typing in the Omarchy remote is paused after a disconnect, have the user check and clear the TV field, copy the draft if needed, then click **Start fresh** after reconnecting. Delivery of the previous edits is uncertain.
 

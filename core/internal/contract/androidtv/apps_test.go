@@ -283,6 +283,13 @@ func TestTyping_Stdin(t *testing.T) {
 	h.wantEdits(edit{"  two  spaces ", 14, 14, 1})
 }
 
+func TestTyping_LiteralHelpFlag(t *testing.T) {
+	h := newTV(t)
+	h.Beam("tv", "type", "--", "--help", "--enter").Want(0, "", "")
+	h.wantEdits(edit{"--help --enter", 14, 14, 1})
+	h.wantKeys()
+}
+
 func TestTyping_Usage(t *testing.T) {
 	h := newTV(t)
 	h.Beam("type").Want(1, "", errf("usage: beam tv type [--enter] [--adb] <text> | --stdin"))
