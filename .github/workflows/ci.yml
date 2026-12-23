@@ -1045,7 +1045,7 @@ jobs:
           for r in $RESULTS; do [ "$r" = "$want" ] || exit 1; done
 
   # The menu-bar app: built here because SwiftUI only builds on a Mac. The
-  # zipped Beam.app is kept with the run, to download and try.
+  # zipped Rimokon.app is kept with the run, to download and try.
   macos-app:
     needs: plan
     if: ${{ !cancelled() && needs.plan.outputs.mac != 'false' }}
@@ -1059,12 +1059,12 @@ jobs:
         run: macos/build-app.sh
 
       - name: Zip it
-        run: cd macos/build && ditto -c -k --keepParent Rimokon.app Beam-macOS.zip
+        run: cd macos/build && ditto -c -k --keepParent Rimokon.app Rimokon-macOS.zip
 
       - uses: actions/upload-artifact@v4
         with:
-          name: Beam-macOS
-          path: macos/build/Beam-macOS.zip
+          name: Rimokon-macOS
+          path: macos/build/Rimokon-macOS.zip
 
       # A look at it, with a stand-in beam: the panel, the remote and the caster
       - name: Screenshots
@@ -1074,7 +1074,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: Beam-macOS-screenshots
+          name: Rimokon-macOS-screenshots
           path: shots/
 
   # The published v0.12.0, upgraded to this checkout with a plain `brew upgrade`: the commands
