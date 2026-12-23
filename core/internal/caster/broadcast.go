@@ -55,7 +55,6 @@ type broadcast struct {
 	title  string
 	length float64
 	from   float64 // where a TV that's handed the video now starts
-	onward bool    // the last seek is by so much forward (taken)
 	paused bool
 	pauses int // how often it was paused, or went on
 	turn   int // of the commands: a member has its own, which says how far it has got
@@ -433,9 +432,6 @@ func (g *broadcast) seek(where string) error {
 	if length > 0 {
 		to = min(to, length-3)
 	}
-	g.mu.Lock()
-	g.onward = forward(where)
-	g.mu.Unlock()
 	return g.seekTo(max(0, to), nil)
 }
 
@@ -451,7 +447,6 @@ func (g *broadcast) resync() error {
 	if lead.mode == "stream" || lead.jump { // the conversion starts over, for it too; or it isn't there yet
 		stays = nil
 	}
-	g.onward = false
 	g.mu.Unlock()
 	g.log("INFO", "broadcast: resync to "+clock(to)+", where "+lead.name+" is")
 	return g.seekTo(to, stays)
@@ -1009,7 +1004,6 @@ func (m *member) catchUp() error {
 	default:
 		if m.tv.screen.seek(to) {
 			m.jumped(to)
-			m.do(func() { m.taken.onward = g.onward })
 		} else { // it goes on as it was, and what the TV says is believed (#782)
 			m.do(func() { m.refusedJump = true })
 		}
@@ -1204,12 +1198,6 @@ func (m *member) look() {
 					})
 				}
 				if runs {
-					if to, ok := m.taken.further(m.length); ok && m.tv.screen.seek(to) {
-						g.log("INFO", "broadcast: "+m.name+" landed before where it was; on to "+clock(to))
-						m.moved(m.offset + at) // that's its old place now
-						m.jumped(to)
-						return
-					}
 					settled, m.graceEnd = true, time.Time{}
 				}
 			}

@@ -141,7 +141,7 @@ var followers = []struct {
 			do: func(cmd string) {
 				where, seek := strings.CutPrefix(cmd, "seek ")
 				if by, _ := strconv.ParseFloat(where, 64); seek {
-					if g.onward = forward(where); g.onward {
+					if forward(where) {
 						by += m.where()
 					}
 					g.from, m.jump = by, true

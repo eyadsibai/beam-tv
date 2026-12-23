@@ -165,8 +165,9 @@ func (s *taken) says(tv float64, now time.Time) (runs, waits bool) {
 
 // further is where to take a TV that landed before where it was, though it was asked to go on by so
 // much: twice as far from there, which is past the next keyframe for +5 or more, if they're
-// 10 s apart. Whoever asked would only ask again. Once: wherever that lands, it stays. ok is false when it
-// needn't, or when that's past the end.
+// 10 s apart. Whoever asked would only ask again. Once: wherever that lands, it stays. Not in a
+// broadcast, where one TV could go on without the others. ok is false when it needn't, or when that's
+// past the end.
 func (s taken) further(length float64) (to float64, ok bool) {
 	if !s.onward || s.landedAt.IsZero() || s.landed >= math.Floor(s.was) || s.to <= s.was {
 		return 0, false

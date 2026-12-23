@@ -135,7 +135,7 @@ func (k *onKeyframes) lands() (told float64) {
 
 // +5 that lands before where it was is taken on, past the next keyframe (#781).
 func TestAJumpOnThatLandsBeforeGoesOn(t *testing.T) {
-	for i, f := range followers {
+	for i, f := range followers[:1] { // (a broadcast's TVs stay together)
 		t.Run(f.name, func(t *testing.T) {
 			k := newOnKeyframes(t, i, 10)
 			k.do("seek +5")
@@ -157,7 +157,7 @@ func TestAJumpOnThatLandsBeforeGoesOn(t *testing.T) {
 
 // Only once: when that lands before where it was too, the TV stays there, and status says so.
 func TestAJumpOnGoesOnOnce(t *testing.T) {
-	for i, f := range followers {
+	for i, f := range followers[:1] { // (a broadcast's TVs stay together)
 		t.Run(f.name, func(t *testing.T) {
 			k := newOnKeyframes(t, i, 10)
 			k.do("seek +1")
@@ -213,27 +213,26 @@ func TestAJumpOnThatLandsRightIsOver(t *testing.T) {
 	}
 }
 
-// A broadcast's +5 is one so much forward, and what follows it isn't.
-func TestABroadcastKnowsAJumpOn(t *testing.T) {
+// A broadcast's TVs stay where +5 lands them: each went by its own place, and one could go on without
+// the others.
+func TestABroadcastsJumpOnKeepsItsTVsTogether(t *testing.T) {
 	w, to := newWall(t, "a sony", "b sony")
 	w.plays(to, w.film("a.mp4"))
 	w.states("a playing", "b playing")
 	w.pass(graceLoad + time.Second)
-	w.goesTo(33, "a", "b")
+	w.put(func() { w.tvs["a"].at, w.tvs["b"].at = 31, 30 })
 	w.lookedAt("a", "b")
-	for _, c := range []struct {
-		cmd  []string
-		want bool
-	}{{[]string{"seek", "+5"}, true}, {[]string{"resync"}, false}, {[]string{"seek", "+5"}, true}, {[]string{"seek", "35"}, false}, {[]string{"seek", "-5"}, false}} {
-		w.do(c.cmd[0], nil, c.cmd[1:]...)
-		w.group.mu.Lock()
-		for _, m := range w.group.members {
-			if got := m.taken.onward; got != c.want && !(c.cmd[0] == "resync" && m.name == "a") { // (the leader stays)
-				t.Errorf("%q: %s: %t", c.cmd, m.name, got)
-			}
-		}
-		w.group.mu.Unlock()
+	w.put(func() { w.tvs["a"].told, w.tvs["b"].told = nil, nil })
+	w.do("seek", nil, "+5")
+	for _, at := range []float64{36, 30, 31, 32, 33} {
+		w.goesTo(at, "a", "b")
+		w.lookedAt("a", "b")
 	}
+	if a, b := w.place("a"), w.place("b"); a != 33 || b != 33 {
+		t.Errorf("at %d and %d, both TVs at 33", a, b)
+	}
+	w.told("a", "seek 36")
+	w.told("b", "seek 36")
 }
 
 // What a TV says in turn, a second apart, tells that it runs from the keyframe before, or not.
