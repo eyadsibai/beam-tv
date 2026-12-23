@@ -30,6 +30,7 @@ optdepends=(
 )
 makedepends=('go')
 conflicts=('beam-tv-bin' 'beam-tv-git' 'rimokon' 'rimokon-bin')
+options=('!debug')   # two names' -debug packages would have the same file
 install=beam-tv.install
 source=("rimokon-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
 sha256sums=('SKIP')

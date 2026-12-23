@@ -29,6 +29,7 @@ provides=("beam-tv=$pkgver" "beam-tv-bin=$pkgver")
 # beam-tv and beam-tv-bin are this program under its old name, and get every release too.
 conflicts=('rimokon-bin' 'beam-tv-git' 'beam-tv' 'beam-tv-bin')
 replaces=('beam-tv' 'beam-tv-bin')
+options=('!debug')   # two names' -debug packages would have the same file
 install=rimokon.install
 source=("rimokon-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
 sha256sums=('SKIP')
