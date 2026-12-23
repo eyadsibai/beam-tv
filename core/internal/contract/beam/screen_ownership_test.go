@@ -619,3 +619,55 @@ func TestScreenCheckCastInterruptWhileItWaits(t *testing.T) {
 	}
 	noScreenResidue(t, h)
 }
+
+// A TV whose previous app is known gets it back when the check ends while the pattern is still to be
+// paused: at a Ctrl-C, and when the TV never pauses. (#751)
+func TestScreenCheckCastRestoresTheAppWhenPauseDoesntCome(t *testing.T) {
+	for _, interrupt := range []bool{true, false} {
+		t.Run(fmt.Sprintf("interrupt=%t", interrupt), func(t *testing.T) {
+			h := contract.New(t)
+			device := contract.NewSim(t, func() (contract.Simulator, error) {
+				return castsim.Start(castsim.Options{Host: contract.Loopback(t, castsim.CastPort, castsim.HTTPSPort, castsim.HTTPPort)})
+			})
+			h.ConfigTOML("[cast]\ndlna_port = 0\n")
+			h.Stub("ffmpeg", `for path do :; done; printf 'simulated pattern' > "$path"`)
+			for key, value := range map[string]string{"HOME": h.Dir, "PATH": h.Path("bin"), "TMPDIR": h.Path("tmp"), "XDG_CONFIG_HOME": h.Path("config"), "XDG_STATE_HOME": h.Path("state"), "XDG_CACHE_HOME": h.Path("cache"), "XDG_RUNTIME_DIR": h.Path("run"), "BEAM_NO_DISCOVERY": "1", "DLNA_PORT": "0", "NO_PROXY": device.Host(), "no_proxy": device.Host()} {
+				t.Setenv(key, value)
+			}
+			device.Set(map[string]any{"slow_pause": 600})
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			in, write := io.Pipe()
+			defer in.Close()
+			defer write.Close()
+			var output bytes.Buffer
+			restored := 0
+			done := make(chan error, 1)
+			go func() {
+				done <- caster.ScreenCheck(ctx, device.Host(), true, false, in, &output, func(context.Context) caster.ScreenForeground {
+					return caster.ScreenForeground{Current: func(context.Context) (string, error) { return "cast-foreground", nil }, Restore: func(context.Context) error { restored++; return nil }}
+				})
+			}()
+			if interrupt {
+				h.Within(20*time.Second, "PAUSE", func() bool { var state castOwnershipState; device.State(&state); return state.count("PAUSE") == 1 })
+				cancel()
+			}
+			want := "the TV couldn't hold the solid pattern"
+			if interrupt {
+				want = context.Canceled.Error()
+			}
+			if err := <-done; err == nil || err.Error() != want {
+				t.Errorf("it ended with %q, want %q", err, want)
+			}
+			if restored != 1 {
+				t.Errorf("the app was put back %d times", restored)
+			}
+			var after castOwnershipState
+			device.State(&after)
+			if after.Media.State != "" || after.count("STOP") != 1 {
+				t.Errorf("the TV is at %q, told to stop %d times", after.Media.State, after.count("STOP"))
+			}
+			noScreenResidue(t, h)
+		})
+	}
+}

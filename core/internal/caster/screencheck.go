@@ -412,6 +412,12 @@ func ScreenCheck(ctx context.Context, host string, useCast, lg bool, in io.Reade
 		if err := waitPattern(ctx, receiver, lg); err != nil {
 			return err
 		}
+		// Before the pause, which may not come: the clean-up goes by it
+		if foreground.Current != nil {
+			if app, err := foreground.Current(ctx); err == nil {
+				shown = app
+			}
+		}
 		if !p.moving {
 			if err := receiver.pause(ctx); err != nil {
 				if ctx.Err() != nil {
@@ -431,11 +437,6 @@ func ScreenCheck(ctx context.Context, host string, useCast, lg bool, in io.Reade
 					return err
 				}
 				return errors.New("the TV couldn't hold the solid pattern")
-			}
-		}
-		if foreground.Current != nil {
-			if app, err := foreground.Current(ctx); err == nil {
-				shown = app
 			}
 		}
 		fmt.Fprintf(out, "%d/%d: %s\n", index+1, len(screenPatterns), p.title)
