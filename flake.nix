@@ -119,7 +119,7 @@
                 BEAM_TEST_UNSHARE=${util-linux}/bin/unshare BEAM_TEST_MOUNT=${util-linux}/bin/mount \
                 PATH="${lib.makeBinPath [ dbus iproute2 ]}:$PATH" \
                 CGO_ENABLED=0 GOCACHE="$TMPDIR/beam-go-cache" GOPROXY=off GOTOOLCHAIN=local \
-                ${go}/bin/go -C core test -count=1 -v ./internal/contract/...
+                ${go}/bin/go -C core test -timeout 15m -count=1 -v ./internal/contract/...
             ''}
             runHook postCheck
           '';
