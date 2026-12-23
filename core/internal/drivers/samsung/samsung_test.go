@@ -18,10 +18,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/device"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/ws/wstest"
+	"github.com/eyadsibai/rimokon/core/internal/device"
+	"github.com/eyadsibai/rimokon/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
+	"github.com/eyadsibai/rimokon/core/internal/shared/ws/wstest"
 )
 
 // fakeTV is a Samsung TV on 127.0.0.1: the REST device info (plain HTTP), the apps' REST
@@ -811,7 +811,7 @@ func TestConnectWaits(t *testing.T) {
 func TestOddAddressesNeverSayTheToken(t *testing.T) {
 	fresh(t, living)
 	t.Setenv("BEAM_DEBUG", "1")
-	log := beamlog.Path()
+	log := rimokonlog.Path()
 	for _, h := range []string{"fe80::1%lo", "a b", "a%zz", "1.2.3.4%"} {
 		d := New(device.Config{Name: "living", Kind: "samsung", Host: h}).(*Driver)
 		d.infoPort, d.tlsPort = "1", "1"

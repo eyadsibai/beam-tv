@@ -10,9 +10,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/eyadsibai/beam-tv/core/internal/device"
-	heosdriver "github.com/eyadsibai/beam-tv/core/internal/drivers/heos"
-	musiccastdriver "github.com/eyadsibai/beam-tv/core/internal/drivers/musiccast"
+	"github.com/eyadsibai/rimokon/core/internal/device"
+	heosdriver "github.com/eyadsibai/rimokon/core/internal/drivers/heos"
+	musiccastdriver "github.com/eyadsibai/rimokon/core/internal/drivers/musiccast"
 )
 
 // The HEOS driver also supports volume steps larger than the CLI's five points.

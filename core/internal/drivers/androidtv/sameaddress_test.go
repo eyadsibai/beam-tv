@@ -4,7 +4,7 @@ import (
 	"os"
 	"testing"
 
-	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 )
 
 // Pairing a TV at the address another TV had leaves that one's MAC alone: a line that saved

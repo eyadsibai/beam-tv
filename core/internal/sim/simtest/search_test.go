@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/sim/simkit"
+	"github.com/eyadsibai/rimokon/core/internal/sim/simkit"
 )
 
 // TestSearchSlowReader: every answer to a search is told, however long the test takes to read

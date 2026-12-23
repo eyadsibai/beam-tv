@@ -15,10 +15,10 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/py"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/discover"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/urlopen"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/youtube"
+	"github.com/eyadsibai/rimokon/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/shared/discover"
+	"github.com/eyadsibai/rimokon/core/internal/shared/urlopen"
+	"github.com/eyadsibai/rimokon/core/internal/shared/youtube"
 )
 
 // Driving the YouTube app the way a phone's cast button does (ytlounge.py): DIAL (the TV's

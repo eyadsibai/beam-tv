@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/contract"
+	"github.com/eyadsibai/rimokon/core/internal/contract"
 )
 
 const (

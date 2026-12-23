@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/device"
+	"github.com/eyadsibai/rimokon/core/internal/device"
 )
 
 // TV is the TV's end of it, for one Beam can wake and open Moonlight on (an LG or Android TV).

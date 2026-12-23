@@ -19,10 +19,10 @@ import (
 // oneLoopbackVar has a Linux run act as macOS does, with only 127.0.0.1: a test that starts
 // two simulators then fails there too (it would wait for its own turn on a Mac), and CI's
 // Linux jobs can say so before a Mac does.
-const oneLoopbackVar = "BEAM_TEST_ONE_LOOPBACK"
+const oneLoopbackVar = "RIMOKON_TEST_ONE_LOOPBACK"
 
 // OneLoopback is whether simulators have only 127.0.0.1, one test at a time: on macOS, and
-// on Linux with BEAM_TEST_ONE_LOOPBACK=1. A test with two simulators can't run then.
+// on Linux with RIMOKON_TEST_ONE_LOOPBACK=1. A test with two simulators can't run then.
 func OneLoopback() bool { return runtime.GOOS != "linux" || os.Getenv(oneLoopbackVar) == "1" }
 
 // TwoSimulators is the reason a test with two simulators skips when there's one loopback

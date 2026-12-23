@@ -11,14 +11,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/py"
 )
 
 const (
-	mpvStandInMode  = "BEAM_TEST_MPV_STANDIN"
-	mpvStandInReady = "BEAM_TEST_MPV_READY"
-	mpvStandInTrace = "BEAM_TEST_MPV_TRACE"
-	mpvStandInStop  = "BEAM_TEST_MPV_STOP"
+	mpvStandInMode  = "RIMOKON_TEST_MPV_STANDIN"
+	mpvStandInReady = "RIMOKON_TEST_MPV_READY"
+	mpvStandInTrace = "RIMOKON_TEST_MPV_TRACE"
+	mpvStandInStop  = "RIMOKON_TEST_MPV_STOP"
 )
 
 type mpvStandIn struct {

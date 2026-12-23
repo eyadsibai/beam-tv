@@ -5,9 +5,9 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/eyadsibai/beam-tv/core/internal/device"
-	"github.com/eyadsibai/beam-tv/core/internal/doctor"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/device"
+	"github.com/eyadsibai/rimokon/core/internal/doctor"
+	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 )
 
 // doctor is beam doctor [--json] (internal/doctor). It reads the config itself, so it can say

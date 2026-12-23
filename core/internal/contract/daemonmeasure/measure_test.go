@@ -15,8 +15,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/contract"
-	"github.com/eyadsibai/beam-tv/core/internal/sim/lg"
+	"github.com/eyadsibai/rimokon/core/internal/contract"
+	"github.com/eyadsibai/rimokon/core/internal/sim/lg"
 )
 
 func TestMain(m *testing.M) { contract.Main(m, contract.Programs{brokerName: runBroker}) }
@@ -321,7 +321,7 @@ func (w *workload) measure(duration time.Duration, samples int) result {
 func settings(t *testing.T) (time.Duration, int, int) {
 	t.Helper()
 	seconds, samples, repeats := 20, 40, 3
-	for name, target := range map[string]*int{"BEAM_MEASURE_IDLE_SECONDS": &seconds, "BEAM_MEASURE_KEYS": &samples, "BEAM_MEASURE_REPEATS": &repeats} {
+	for name, target := range map[string]*int{"RIMOKON_MEASURE_IDLE_SECONDS": &seconds, "RIMOKON_MEASURE_KEYS": &samples, "RIMOKON_MEASURE_REPEATS": &repeats} {
 		if value := os.Getenv(name); value != "" {
 			parsed, err := strconv.Atoi(value)
 			if err != nil || parsed < 1 || parsed > 600 {
@@ -334,7 +334,7 @@ func settings(t *testing.T) (time.Duration, int, int) {
 }
 
 func TestDaemonMeasurement(t *testing.T) {
-	if os.Getenv("BEAM_DAEMON_MEASURE") != "1" {
+	if os.Getenv("RIMOKON_DAEMON_MEASURE") != "1" {
 		t.Skip("opt-in daemon measurements")
 	}
 	if !measurementNetwork() {

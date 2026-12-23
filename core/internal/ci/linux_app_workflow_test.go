@@ -19,10 +19,10 @@ func TestLinuxAppWorkflowRunsNativeTests(t *testing.T) {
 		`if: ${{ !cancelled() && needs.plan.outputs.code != 'false' }}`,
 		`container: archlinux:latest`,
 		`pacman -Syu --noconfirm --needed quickshell qt6-declarative go nodejs jq git ttf-dejavu`,
-		`CGO_ENABLED=0 go build -trimpath -o ../.local/bin/beam ./cmd/beam`,
-		`BEAM_BIN: ${{ github.workspace }}/.local/bin/beam`,
-		`BEAM_CONTRACT_STRICT: "1"`,
-		`BEAM_LINUX_APP_QS_REQUIRED: "1"`,
+		`CGO_ENABLED=0 go build -trimpath -o ../.local/bin/beam ./cmd/rimokon`,
+		`RIMOKON_BIN: ${{ github.workspace }}/.local/bin/beam`,
+		`RIMOKON_CONTRACT_STRICT: "1"`,
+		`RIMOKON_LINUX_APP_QS_REQUIRED: "1"`,
 		`go test -count=1 -v ./internal/contract/linuxapp ./internal/contract/plugin`,
 	} {
 		if !strings.Contains(job, want) {
@@ -65,7 +65,7 @@ func TestLinuxAppWorkflowBuildsTrustedCheckout(t *testing.T) {
 	home := t.TempDir()
 	module := filepath.Join(root, "core")
 	ciWorkflowWrite(t, root, "core/go.mod", "module example.invalid/beam-fixture\n\ngo 1.24.0\n")
-	ciWorkflowWrite(t, root, "core/cmd/beam/main.go", "package main\nfunc main() {}\n")
+	ciWorkflowWrite(t, root, "core/cmd/rimokon/main.go", "package main\nfunc main() {}\n")
 	packagingMkdir(t, filepath.Join(root, ".local", "bin"))
 	ciWorkflowGit(t, home, root, "init", "-q")
 	ciWorkflowGit(t, home, root, "add", "core")

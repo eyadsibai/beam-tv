@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 )
 
 // The identity is the one androidtvremote2's generate_selfsigned_cert makes.

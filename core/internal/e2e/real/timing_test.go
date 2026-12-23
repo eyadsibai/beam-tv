@@ -17,8 +17,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/dlna"
-	"github.com/eyadsibai/beam-tv/core/internal/sim/lg"
+	"github.com/eyadsibai/rimokon/core/internal/dlna"
+	"github.com/eyadsibai/rimokon/core/internal/sim/lg"
 )
 
 // recorded is a run on the real LG with #730's eb754a7a (2026-12-22), before its last change to
@@ -357,10 +357,10 @@ func TestTimingRunsOnlyByName(t *testing.T) {
 			t.Errorf("allowed %q in a run that chose no journey", args)
 		}
 	}
-	if err := castTiming(timePauses(1))(context.Background(), r, io.Discard); err == nil || !strings.Contains(err.Error(), "BEAM_E2E_RUN=timing") {
+	if err := castTiming(timePauses(1))(context.Background(), r, io.Discard); err == nil || !strings.Contains(err.Error(), "RIMOKON_E2E_RUN=timing") {
 		t.Errorf("a run that chose no journey: %v", err)
 	}
-	if err := castStarts(1)(context.Background(), r, io.Discard); err == nil || !strings.Contains(err.Error(), "BEAM_E2E_RUN=timing") {
+	if err := castStarts(1)(context.Background(), r, io.Discard); err == nil || !strings.Contains(err.Error(), "RIMOKON_E2E_RUN=timing") {
 		t.Errorf("starts in a run that chose no journey: %v", err)
 	}
 	r.intent.run = regexp.MustCompile("timing")

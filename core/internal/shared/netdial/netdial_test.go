@@ -22,7 +22,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/py"
 )
 
 // dns is what the stand-in DNS server does with a question: "no" (no such name), "silent",

@@ -5,7 +5,7 @@ package samsung
 import (
 	"testing"
 
-	"github.com/eyadsibai/beam-tv/core/internal/sim/samsung"
+	"github.com/eyadsibai/rimokon/core/internal/sim/samsung"
 )
 
 func TestDocumentedHoldKey(t *testing.T) {

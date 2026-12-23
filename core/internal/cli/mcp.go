@@ -9,11 +9,11 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/eyadsibai/beam-tv/core/internal/mcp"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/naming"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/term"
+	"github.com/eyadsibai/rimokon/core/internal/mcp"
+	"github.com/eyadsibai/rimokon/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/shared/naming"
+	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
+	"github.com/eyadsibai/rimokon/core/internal/shared/term"
 )
 
 // beam mcp: the MCP server (internal/mcp), which an AI app starts. It reads no settings, so it
@@ -69,7 +69,7 @@ func (b *beam) mcp(ctx context.Context) int {
 	}
 	if _, err := term.Get(os.Stdin.Fd()); err == nil {
 		fmt.Fprintln(b.stderr, naming.Command()+" mcp: this is an MCP server: an AI app starts it and talks to it on stdin. See rimokon mcp --help.")
-		beamlog.LogSafe("mcp", "WARN", "started in a terminal", "")
+		rimokonlog.LogSafe("mcp", "WARN", "started in a terminal", "")
 	}
 	b.serves = true
 	return b.stoppably(ctx, func(ctx context.Context) int {

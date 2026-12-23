@@ -51,7 +51,7 @@ func TestDedicatedInstallerWorkflow(t *testing.T) {
 	}
 	for _, trigger := range []string{pr, pushes} {
 		for _, changed := range []string{
-			"install.sh", "core/internal/installer/**", "core/cmd/beam/installer_entry*.go", "core/cmd/beam/main.go",
+			"install.sh", "core/internal/installer/**", "core/cmd/rimokon/installer_entry*.go", "core/cmd/rimokon/main.go",
 			"core/internal/ci/installer_workflow_test.go", ".github/workflows/installer.yml",
 			"core/go.mod", "core/go.sum", ".local/bin/**", ".config/omarchy/plugins/**", "flake.nix", "flake.lock", "nix/**", "packaging/**",
 		} {
@@ -66,7 +66,7 @@ func TestDedicatedInstallerWorkflow(t *testing.T) {
 	}{
 		{"checkout", "/.local/bin/beam", "      - name: Build release-style Beam\n", []string{
 			"runs-on: ${{ matrix.os }}", "os: [ubuntu-latest, macos-latest]", "fail-fast: false",
-			"uses: actions/setup-go@v5", "brew install bash", "bash --version", "CGO_ENABLED=0 go build -trimpath -o ../.local/bin/beam ./cmd/beam",
+			"uses: actions/setup-go@v5", "brew install bash", "bash --version", "CGO_ENABLED=0 go build -trimpath -o ../.local/bin/beam ./cmd/rimokon",
 		}},
 		{"nix", "/result/lib/beam-tv/bin/beam", "      - name: Build the Nix package\n", []string{
 			"runs-on: ubuntu-latest", "uses: cachix/install-nix-action@v31", "uses: DeterminateSystems/magic-nix-cache-action@v15",
@@ -99,8 +99,8 @@ func TestDedicatedInstallerWorkflow(t *testing.T) {
 			}
 			for _, want := range []string{
 				"        working-directory: core\n",
-				`          BEAM_INSTALLER_HOSTED: "1"` + "\n",
-				"          BEAM_INSTALLER_TEST_BEAM: ${{ github.workspace }}" + check.artifact + "\n",
+				`          RIMOKON_INSTALLER_HOSTED: "1"` + "\n",
+				"          RIMOKON_INSTALLER_TEST_BEAM: ${{ github.workspace }}" + check.artifact + "\n",
 				"        shell: bash\n",
 				"          go test -count=1 -v ./internal/installer -run '^TestHostedCheckoutInstaller$' 2>&1 | tee \"$log\"",
 			} {

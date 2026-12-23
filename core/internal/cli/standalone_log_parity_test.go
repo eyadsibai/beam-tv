@@ -11,7 +11,7 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
+	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
 )
 
 type logCLIResult struct {
@@ -20,7 +20,7 @@ type logCLIResult struct {
 }
 
 // Call Main so the assertion observes the real command's logging, rather than
-// a test calling beamlog.Command with the expected command name and exit code.
+// a test calling rimokonlog.Command with the expected command name and exit code.
 func runLogCLI(t *testing.T, input string, args ...string) logCLIResult {
 	t.Helper()
 	folder := t.TempDir()
@@ -65,7 +65,7 @@ func runLogCLI(t *testing.T, input string, args ...string) logCLIResult {
 
 func logCLIText(t *testing.T) string {
 	t.Helper()
-	b, err := os.ReadFile(beamlog.Path())
+	b, err := os.ReadFile(rimokonlog.Path())
 	if err != nil && !os.IsNotExist(err) {
 		t.Fatal(err)
 	}
@@ -285,7 +285,7 @@ func TestStandaloneExternalChildExitBySignalIsLogged(t *testing.T) {
 	t.Setenv("PATH", bin)
 	for _, signum := range []syscall.Signal{syscall.SIGKILL, syscall.SIGABRT} {
 		logCLIStub(t, bin, "cast", fmt.Sprintf("ulimit -c 0; kill -%d $$", int(signum)))
-		if err := os.Remove(beamlog.Path()); err != nil && !os.IsNotExist(err) {
+		if err := os.Remove(rimokonlog.Path()); err != nil && !os.IsNotExist(err) {
 			t.Fatal(err)
 		}
 		r := runLogCLI(t, "", "cast", "pause")

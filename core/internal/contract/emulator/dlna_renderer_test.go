@@ -21,8 +21,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/contract"
-	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/contract"
+	"github.com/eyadsibai/rimokon/core/internal/py"
 )
 
 const (
@@ -407,8 +407,8 @@ func dlnaMediaHome(t *testing.T) (*contract.Home, string) {
 	for _, name := range []string{"ffmpeg", "ffprobe"} {
 		path, err := exec.LookPath(name)
 		if err != nil {
-			if os.Getenv("BEAM_EMU_REQUIRE") == "1" {
-				t.Fatalf("needs %s, and BEAM_EMU_REQUIRE=1 says not to skip", name)
+			if os.Getenv("RIMOKON_EMU_REQUIRE") == "1" {
+				t.Fatalf("needs %s, and RIMOKON_EMU_REQUIRE=1 says not to skip", name)
 			}
 			t.Skipf("needs %s", name)
 		}
@@ -437,8 +437,8 @@ func dlnaClip(t *testing.T, h *contract.Home, media, name string, seconds, tone 
 	guard(t)
 	ffmpeg, err := exec.LookPath("ffmpeg")
 	if err != nil {
-		if os.Getenv("BEAM_EMU_REQUIRE") == "1" {
-			t.Fatal("needs ffmpeg, and BEAM_EMU_REQUIRE=1 says not to skip")
+		if os.Getenv("RIMOKON_EMU_REQUIRE") == "1" {
+			t.Fatal("needs ffmpeg, and RIMOKON_EMU_REQUIRE=1 says not to skip")
 		}
 		t.Skip("needs ffmpeg")
 	}
@@ -470,9 +470,9 @@ func TestDLNAGeneratedMediaKeepsScratchHomeSealed(t *testing.T) {
 
 func TestDLNAEmulatorPIDFilesNameDevicesInNamespace(t *testing.T) {
 	Need(t, DLNA, dlnaPort)
-	dir := os.Getenv("BEAM_EMULATOR_DIR")
+	dir := os.Getenv("RIMOKON_EMULATOR_DIR")
 	if dir == "" {
-		t.Skip("BEAM_EMULATOR_DIR isn't set")
+		t.Skip("RIMOKON_EMULATOR_DIR isn't set")
 	}
 	here, err := os.Readlink("/proc/self/ns/net")
 	if err != nil {
@@ -503,7 +503,7 @@ func TestDLNAEmulatorPIDFilesNameDevicesInNamespace(t *testing.T) {
 
 func TestDLNAEmulatorDevicesDoNotHoldLifecycleLock(t *testing.T) {
 	Need(t, DLNA, dlnaPort)
-	dir := os.Getenv("BEAM_EMULATOR_DIR")
+	dir := os.Getenv("RIMOKON_EMULATOR_DIR")
 	if dir == "" {
 		t.Skip("no tv-emulator lock file")
 	}

@@ -12,9 +12,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/eyadsibai/beam-tv/core/internal/device"
-	"github.com/eyadsibai/beam-tv/core/internal/drivers/speakerutil"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/netdial"
+	"github.com/eyadsibai/rimokon/core/internal/device"
+	"github.com/eyadsibai/rimokon/core/internal/drivers/speakerutil"
+	"github.com/eyadsibai/rimokon/core/internal/shared/netdial"
 )
 
 // transportFault retains the protocol code that soco-cli displays. The older

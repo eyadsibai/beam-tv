@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/py"
 )
 
 // Device is a TV or a speaker found on the network. Its texts are what it says about itself.

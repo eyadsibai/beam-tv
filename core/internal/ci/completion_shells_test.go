@@ -24,7 +24,7 @@ func TestLinuxCompletionContractsProvisionShells(t *testing.T) {
 		t.Run(tc.job, func(t *testing.T) {
 			job := nativeJob(t, string(workflow), tc.job)
 			before, run, found := strings.Cut(job, "\n      - name: "+tc.execution+"\n")
-			if !found || !strings.Contains(strings.SplitN(run, "\n      - ", 2)[0], "BEAM_CONTRACT_STRICT") {
+			if !found || !strings.Contains(strings.SplitN(run, "\n      - ", 2)[0], "RIMOKON_CONTRACT_STRICT") {
 				t.Fatal("missing strict Go contract execution")
 			}
 			_, step, found := strings.Cut(before, provision)

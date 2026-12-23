@@ -20,8 +20,8 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
-	beamruntime "github.com/eyadsibai/beam-tv/core/internal/shared/runtime"
+	"github.com/eyadsibai/rimokon/core/internal/shared/config"
+	beamruntime "github.com/eyadsibai/rimokon/core/internal/shared/runtime"
 )
 
 // Profile is the relevant part of a row returned by beam tvs/speakers --json.
@@ -124,7 +124,7 @@ func selectProfiles(profiles Profiles, host, wantSpeaker string) (Selection, err
 		linked = tv.Sonos
 	}
 	if linked != "" && linked != wantSpeaker {
-		return Selection{}, fmt.Errorf("%s sends its volume to %s, not %s: name that one in BEAM_E2E_SPEAKER", tv.Name, linked, wantSpeaker)
+		return Selection{}, fmt.Errorf("%s sends its volume to %s, not %s: name that one in RIMOKON_E2E_SPEAKER", tv.Name, linked, wantSpeaker)
 	}
 	if speaker.Host == "" {
 		return Selection{}, fmt.Errorf("%s has no address in the saved settings", wantSpeaker)

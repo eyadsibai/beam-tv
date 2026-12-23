@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/eyadsibai/beam-tv/core/internal/device"
+	"github.com/eyadsibai/rimokon/core/internal/device"
 )
 
 const trackSeed = `<DIDL-Lite xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/" xmlns:r="urn:schemas-rinconnetworks-com:metadata-1-0/"><item><dc:title>Fixture</dc:title><dc:creator>Artist</dc:creator><upnp:album>Album</upnp:album><r:streamContent>TYPE=SNG|TITLE Fixture|ARTIST Artist</r:streamContent><r:radioShowMd>Show,1</r:radioShowMd></item></DIDL-Lite>`

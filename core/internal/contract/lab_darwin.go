@@ -6,7 +6,7 @@ import "testing"
 const labName = "beam-contract-lab"
 
 // Lab is a network of its own, with the house's networks on it. macOS has no network
-// namespaces, so it can't be made there, and the test skips, under BEAM_CONTRACT_STRICT too.
+// namespaces, so it can't be made there, and the test skips, under RIMOKON_CONTRACT_STRICT too.
 func Lab(t testing.TB) *Network {
 	t.Helper()
 	t.Skip("the lab needs Linux's network namespaces")

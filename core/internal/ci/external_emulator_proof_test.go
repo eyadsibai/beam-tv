@@ -41,21 +41,21 @@ func TestAndroidExternalProofSharesOneSealedEmulator(t *testing.T) {
 	preparation := proofStep(t, job, "Prepare SDK and test tools")
 	proofLines(t, preparation,
 		`scripts/android-tv-emulator setup`,
-		`(cd core && go build -o ../.local/bin/beam ./cmd/beam)`,
-		`echo "BEAM_BIN=$GITHUB_WORKSPACE/.local/bin/beam" >> "$GITHUB_ENV"`,
-		`echo "BEAM_ATV_CACHE=$BEAM_ATV_CACHE" >> "$GITHUB_ENV"`,
+		`(cd core && go build -o ../.local/bin/beam ./cmd/rimokon)`,
+		`echo "RIMOKON_BIN=$GITHUB_WORKSPACE/.local/bin/beam" >> "$GITHUB_ENV"`,
+		`echo "RIMOKON_ATV_CACHE=$RIMOKON_ATV_CACHE" >> "$GITHUB_ENV"`,
 	)
 	sealed := proofStep(t, job, "Android emulator in sealed loopback")
 	proofLines(t, sealed,
-		`BEAM_PROOF_PARENT_NET="$(readlink /proc/self/ns/net)"`,
-		`export BEAM_PROOF_PARENT_NET`,
+		`RIMOKON_PROOF_PARENT_NET="$(readlink /proc/self/ns/net)"`,
+		`export RIMOKON_PROOF_PARENT_NET`,
 		`payload="$(mktemp "$RUNNER_TEMP/beam-atv-payload.XXXXXX")"`,
 		`proof="$(mktemp "$RUNNER_TEMP/beam-atv-proof.XXXXXX")"`,
 		`trap 'rm -f -- "$payload" "$proof"' EXIT`,
-		`export BEAM_ATV_PROOF_FILE="$proof"`,
+		`export RIMOKON_ATV_PROOF_FILE="$proof"`,
 		`logs="$(mktemp -d "$RUNNER_TEMP/beam-atv-logs.XXXXXX")"`,
-		`export BEAM_ATV_LOG_DIR="$logs"`,
-		`echo "BEAM_ATV_LOG_DIR=$logs" >> "$GITHUB_ENV"`,
+		`export RIMOKON_ATV_LOG_DIR="$logs"`,
+		`echo "RIMOKON_ATV_LOG_DIR=$logs" >> "$GITHUB_ENV"`,
 		`cat > "$payload" <<'SEALED'`,
 		`setpriv --pdeathsig KILL unshare --user --map-root-user --net --mount --pid --fork --kill-child --mount-proc \`,
 		`mount --make-rprivate /`,
@@ -82,14 +82,14 @@ func TestAndroidExternalProofSharesOneSealedEmulator(t *testing.T) {
 		`echo "::error::Android native payload did not complete pairing and saved-key reuse"`,
 		`exit 1`,
 	)
-	const guard = `(cd core && BEAM_ANDROID_EMULATOR_GUARD_CHECK=1 go test -count=1 -v ./internal/contract/androidemulator -run '^TestSealedLoopbackGuard$')`
+	const guard = `(cd core && RIMOKON_ANDROID_EMULATOR_GUARD_CHECK=1 go test -count=1 -v ./internal/contract/androidemulator -run '^TestSealedLoopbackGuard$')`
 	const start = `HOME="$emulator_home" scripts/android-tv-emulator start --headless`
-	const offline = `export GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local BEAM_CONTRACT_STRICT=1`
+	const offline = `export GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local RIMOKON_CONTRACT_STRICT=1`
 	const client = `go test -race -count=1 -v ./internal/contract/androidemulator -run '^TestAndroidSDKEmulator$'`
 	proofLines(t, payload,
 		`actual_net="$(readlink /proc/self/ns/net)"`,
-		`test -n "$BEAM_PROOF_PARENT_NET"`,
-		`test "$actual_net" != "$BEAM_PROOF_PARENT_NET"`,
+		`test -n "$RIMOKON_PROOF_PARENT_NET"`,
+		`test "$actual_net" != "$RIMOKON_PROOF_PARENT_NET"`,
 		`awk '/^(CapEff|CapPrm|CapInh|CapAmb):/ {if ($2 != "0000000000000000") exit 1; n++} END {if (n != 4) exit 1}' /proc/self/status`,
 		`awk '/^NoNewPrivs:/ {ok=($2==1)} END {exit !ok}' /proc/self/status`,
 		offline,
@@ -98,24 +98,24 @@ func TestAndroidExternalProofSharesOneSealedEmulator(t *testing.T) {
 		`a start-server`,
 		`ss -Htln 'sport = :5037' | awk '$4 == "127.0.0.1:5037" {local=1} $4 !~ /^(127\.0\.0\.1|\[::1\]):5037$/ {bad=1} END {exit !local || bad}'`,
 		guard, start, `trap cleanup EXIT`,
-		`emulator_home="$BEAM_ATV_CACHE/android-home"`, `chmod 700 "$BEAM_ATV_CACHE" "$emulator_home"`,
+		`emulator_home="$RIMOKON_ATV_CACHE/android-home"`, `chmod 700 "$RIMOKON_ATV_CACHE" "$emulator_home"`,
 		`token="$emulator_home/.emulator_console_auth_token"`,
 		`home_private && [[ -f "$token" && ! -L "$token" && -O "$token" && -s "$token" && $(stat -c '%a' -- "$token") == 600 ]]`,
 		`home_private && { [[ ! -e "$token" && ! -L "$token" ]] || token_private; }`,
 		`if ! token_private; then`,
 		`a() { token_or_missing && HOME="$emulator_home" timeout --kill-after=5s 20s scripts/android-tv-emulator adb "$@"; }`,
 		`token_private && HOME="$emulator_home" timeout --kill-after=5s 20s scripts/android-tv-emulator status || true`,
-		`test -x "$BEAM_ATV_CACHE/sdk/emulator/emulator"`,
-		`test -x "$BEAM_ATV_CACHE/sdk/platform-tools/adb"`,
-		`test -f "$BEAM_ATV_CACHE/sdk/system-images/android-$BEAM_ATV_API_LEVEL/$BEAM_ATV_TAG/$BEAM_ATV_ABI/system.img"`,
-		`if (cd core && BEAM_ANDROID_EMULATOR_TEST=1 BEAM_EMULATOR_HOME="$RUNNER_TEMP/beam-emulator-go" go test -race -count=1 -v ./internal/contract/androidemulator -run '^TestAndroidSDKEmulator$'); then`,
-		`if (cd core && BEAM_ANDROID_EMULATOR_TEST=1 BEAM_ANDROID_EMULATOR_REUSE_ONLY=1 BEAM_EMULATOR_HOME="$RUNNER_TEMP/beam-emulator-go" go test -race -count=1 -v ./internal/contract/androidemulator -run '^TestAndroidSDKEmulator$'); then`,
+		`test -x "$RIMOKON_ATV_CACHE/sdk/emulator/emulator"`,
+		`test -x "$RIMOKON_ATV_CACHE/sdk/platform-tools/adb"`,
+		`test -f "$RIMOKON_ATV_CACHE/sdk/system-images/android-$RIMOKON_ATV_API_LEVEL/$RIMOKON_ATV_TAG/$RIMOKON_ATV_ABI/system.img"`,
+		`if (cd core && RIMOKON_ANDROID_EMULATOR_TEST=1 RIMOKON_EMULATOR_HOME="$RUNNER_TEMP/beam-emulator-go" go test -race -count=1 -v ./internal/contract/androidemulator -run '^TestAndroidSDKEmulator$'); then`,
+		`if (cd core && RIMOKON_ANDROID_EMULATOR_TEST=1 RIMOKON_ANDROID_EMULATOR_REUSE_ONLY=1 RIMOKON_EMULATOR_HOME="$RUNNER_TEMP/beam-emulator-go" go test -race -count=1 -v ./internal/contract/androidemulator -run '^TestAndroidSDKEmulator$'); then`,
 		`mark go-pair`, `mark go-reuse`, `if ((result == 0)); then mark complete; fi`,
-		`printf '%s\n' "$1" >> "$BEAM_ATV_PROOF_FILE"`,
+		`printf '%s\n' "$1" >> "$RIMOKON_ATV_PROOF_FILE"`,
 		`HOME="$emulator_home" timeout --kill-after=5s 50s scripts/android-tv-emulator stop || { ((status != 0)) || status=1; }`, `exit "$result"`,
 	)
 	const privateToken = `if ! token_private; then echo "invalid emulator console token metadata"; exit 1; fi`
-	if strings.Count(payload, privateToken) != 2 || !strings.Contains(payload, privateToken+"\n          if (cd core && BEAM_ANDROID_EMULATOR_TEST=1 ") || !strings.Contains(payload, privateToken+"\n            if (cd core && BEAM_ANDROID_EMULATOR_TEST=1 BEAM_ANDROID_EMULATOR_REUSE_ONLY=1 ") {
+	if strings.Count(payload, privateToken) != 2 || !strings.Contains(payload, privateToken+"\n          if (cd core && RIMOKON_ANDROID_EMULATOR_TEST=1 ") || !strings.Contains(payload, privateToken+"\n            if (cd core && RIMOKON_ANDROID_EMULATOR_TEST=1 RIMOKON_ANDROID_EMULATOR_REUSE_ONLY=1 ") {
 		t.Error("validate private console token metadata before both native clients")
 	}
 	adbStart := strings.Index(payload, "a start-server")
@@ -136,7 +136,7 @@ func TestAndroidExternalProofSharesOneSealedEmulator(t *testing.T) {
 		`path: ${{ steps.emulator_logs.outputs.path }}`,
 	)
 	outside := strings.Replace(job, payload, "", 1)
-	for _, forbidden := range []string{"scripts/android-tv-emulator start", "scripts/android-tv-emulator adb", "scripts/android-tv-emulator stop", "BEAM_ANDROID_EMULATOR_TEST=1"} {
+	for _, forbidden := range []string{"scripts/android-tv-emulator start", "scripts/android-tv-emulator adb", "scripts/android-tv-emulator stop", "RIMOKON_ANDROID_EMULATOR_TEST=1"} {
 		if strings.Contains(outside, forbidden) {
 			t.Errorf("device command escapes the sealed payload: %q", forbidden)
 		}
@@ -151,11 +151,11 @@ func TestVividAndRendererKeepTheirActualExternalProofs(t *testing.T) {
 	tvs := nativeJob(t, string(workflow), "tvs")
 	proofLines(t, proofStep(t, tvs, "Start the TVs"), `run: scripts/tv-emulator all start`)
 	proofLines(t, proofStep(t, tvs, "Beam against the simulated TVs and renderer"),
-		`BEAM_EMU_REQUIRE: "1"`, `BEAM_CONTRACT_STRICT: "1"`,
+		`RIMOKON_EMU_REQUIRE: "1"`, `RIMOKON_CONTRACT_STRICT: "1"`,
 		`set -euo pipefail`,
 		`proof="$(mktemp "$RUNNER_TEMP/beam-emulator-helpers.XXXXXX")"`,
 		`trap 'rm -f -- "$proof"' EXIT`,
-		`BEAM_BIN="$PWD/.local/bin/beam" scripts/tv-emulator run bash -c 'cd core && go test -race -count=1 -v ./internal/contract/emulator' | tee "$proof"`,
+		`RIMOKON_BIN="$PWD/.local/bin/beam" scripts/tv-emulator run bash -c 'cd core && go test -race -count=1 -v ./internal/contract/emulator' | tee "$proof"`,
 		`for test in \`,
 		`TestEmulatorClientHomeDropsAmbientTargets \`,
 		`TestEmulatorClientNeedMissingDeviceVerdict \`,
@@ -171,12 +171,12 @@ func TestVividAndRendererKeepTheirActualExternalProofs(t *testing.T) {
 	bus := proofStep(t, cec, "A TV on the bus")
 	proofLines(t, loader,
 		`snapshot="$(bash .github/vivid-devices.sh cec)"`,
-		`echo "BEAM_CEC_VIVID_IDENTITIES=$snapshot" >> "$GITHUB_ENV"`,
+		`echo "RIMOKON_CEC_VIVID_IDENTITIES=$snapshot" >> "$GITHUB_ENV"`,
 		`sudo chmod a+rw "${adapters[@]}"`,
 	)
 	proofLines(t, bus,
 		`snapshot="$(bash .github/vivid-devices.sh cec)"`,
-		`if [[ $snapshot != "$BEAM_CEC_VIVID_IDENTITIES" ]]; then`,
+		`if [[ $snapshot != "$RIMOKON_CEC_VIVID_IDENTITIES" ]]; then`,
 		`video_snapshot="$(bash .github/vivid-devices.sh video)"`,
 		`controls="$(sudo v4l2-ctl -d /dev/video0 --list-ctrls-menus)"`,
 		`sudo v4l2-ctl -d /dev/video0 --set-ctrl hdmi_000_0_is_connected_to=2`,
@@ -189,14 +189,14 @@ func TestVividAndRendererKeepTheirActualExternalProofs(t *testing.T) {
 	}
 	proofLines(t, proofStep(t, cec, "Prepare Beam and libCEC"),
 		`if: steps.vivid.outputs.loaded == '1'`, `id: cec_tools`,
-		`(cd core && go build -o ../.local/bin/beam ./cmd/beam)`,
+		`(cd core && go build -o ../.local/bin/beam ./cmd/rimokon)`,
 		`libcec=$(nix build --no-link --print-out-paths --inputs-from . "nixpkgs#libcec^bin")`,
 		`echo "$libcec/bin" >> "$GITHUB_PATH"`,
-		`echo "BEAM_BIN=$GITHUB_WORKSPACE/.local/bin/beam" >> "$GITHUB_ENV"`,
+		`echo "RIMOKON_BIN=$GITHUB_WORKSPACE/.local/bin/beam" >> "$GITHUB_ENV"`,
 	)
 	const enabled = `if: ${{ !cancelled() && steps.cec_tools.outcome == 'success' }}`
 	nativeStep := proofStep(t, cec, "Native vivid CEC contracts")
-	proofLines(t, nativeStep, enabled, `BEAM_CEC_VIVID: "1"`,
+	proofLines(t, nativeStep, enabled, `RIMOKON_CEC_VIVID: "1"`,
 		`run: cd core && go test -race -count=1 -v ./internal/contract/cecvivid`,
 	)
 	if !strings.Contains(cec, "    continue-on-error: true\n") || strings.Contains(nativeStep, "continue-on-error:") {

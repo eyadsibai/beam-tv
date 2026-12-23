@@ -21,7 +21,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/shared/castv2"
+	"github.com/eyadsibai/rimokon/core/internal/shared/castv2"
 )
 
 // Apps are the apps the device knows: id -> name and namespaces.

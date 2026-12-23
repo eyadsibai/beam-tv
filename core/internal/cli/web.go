@@ -14,12 +14,12 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/py"
-	proc "github.com/eyadsibai/beam-tv/core/internal/shared/command"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/naming"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/netdial"
-	"github.com/eyadsibai/beam-tv/core/internal/web"
+	"github.com/eyadsibai/rimokon/core/internal/py"
+	proc "github.com/eyadsibai/rimokon/core/internal/shared/command"
+	"github.com/eyadsibai/rimokon/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/shared/naming"
+	"github.com/eyadsibai/rimokon/core/internal/shared/netdial"
+	"github.com/eyadsibai/rimokon/core/internal/web"
 )
 
 // beam web: the remote for phones and tablets (internal/web). Here are its options, the address it

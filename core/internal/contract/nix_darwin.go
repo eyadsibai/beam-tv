@@ -11,7 +11,7 @@ import (
 	"syscall"
 )
 
-const nixDarwinWitnessVar = "BEAM_NIX_DARWIN_WITNESS"
+const nixDarwinWitnessVar = "RIMOKON_NIX_DARWIN_WITNESS"
 const nixDarwinWitnessName = "-beam-darwin-dlna-sandbox-witness"
 
 func verifyDarwinNixSandbox(witness, beam string) error {
@@ -25,7 +25,7 @@ func verifyDarwinNixSandbox(witness, beam string) error {
 	}
 	if filepath.Clean(beam) != beam || filepath.Base(beam) != "beam" || filepath.Base(filepath.Dir(beam)) != "bin" ||
 		filepath.Dir(filepath.Dir(filepath.Dir(beam))) != "/nix/store" {
-		return errors.New("the Darwin Nix check requires the actual Nix-built BEAM_BIN")
+		return errors.New("the Darwin Nix check requires the actual Nix-built RIMOKON_BIN")
 	}
 	if err := verifyNixWitnessFile(witness); err != nil {
 		return err

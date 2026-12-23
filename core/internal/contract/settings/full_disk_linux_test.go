@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/eyadsibai/beam-tv/core/internal/contract"
+	"github.com/eyadsibai/rimokon/core/internal/contract"
 )
 
 // diskTool is util-linux's name, by the path in env when the run gives one (the Nix check: its
@@ -22,7 +22,7 @@ func diskTool(t *testing.T, env, name string) string {
 }
 
 func TestSettingsFileOnAFullDisk(t *testing.T) {
-	unshare, mount := diskTool(t, "BEAM_TEST_UNSHARE", "unshare"), diskTool(t, "BEAM_TEST_MOUNT", "mount")
+	unshare, mount := diskTool(t, "RIMOKON_TEST_UNSHARE", "unshare"), diskTool(t, "RIMOKON_TEST_MOUNT", "mount")
 	h := newHome(t)
 	const text = "default = 'den'\n[tv.den]\nkind = 'lg'\nhost = '127.0.0.20'\n[tv.loft]\nkind = 'lg'\nhost = '127.0.0.21'\n"
 	home := h.With("TEST_UNSHARE="+unshare, "TEST_MOUNT="+mount, "TEST_CONFIG="+text)

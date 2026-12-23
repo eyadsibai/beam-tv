@@ -15,9 +15,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/pbwire"
-	"github.com/eyadsibai/beam-tv/core/internal/sim/atvremote"
+	"github.com/eyadsibai/rimokon/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/shared/pbwire"
+	"github.com/eyadsibai/rimokon/core/internal/sim/atvremote"
 )
 
 func startSim(t *testing.T, opts atvremote.Options) *atvremote.Sim {

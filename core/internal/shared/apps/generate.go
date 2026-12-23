@@ -10,7 +10,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/eyadsibai/beam-tv/core/internal/shared/apps/ucdgen"
+	"github.com/eyadsibai/rimokon/core/internal/shared/apps/ucdgen"
 )
 
 func main() {

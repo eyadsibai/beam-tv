@@ -42,7 +42,7 @@ func verifyEmulatorHolder(record emulatorHolder, current, holder, start, command
 
 func privateEmulatorRecord(dir string) (emulatorHolder, error) {
 	if !filepath.IsAbs(dir) {
-		return emulatorHolder{}, fmt.Errorf("BEAM_EMULATOR_DIR must be absolute")
+		return emulatorHolder{}, fmt.Errorf("RIMOKON_EMULATOR_DIR must be absolute")
 	}
 	info, err := os.Lstat(dir)
 	if err != nil {
@@ -214,14 +214,14 @@ func CheckEmulatorNetwork() error {
 		return fmt.Errorf("run the emulator tests through scripts/tv-emulator run")
 	}
 	for key, want := range map[string]string{
-		"BEAM_EMU_COMPUTER": EmulatorComputer, "BEAM_EMU_DLNA": EmulatorDLNA,
-		"BEAM_EMU_LG": EmulatorLG, "BEAM_EMU_SAMSUNG": EmulatorSamsung, "BEAM_EMU_ROKU": EmulatorRoku,
+		"RIMOKON_EMU_COMPUTER": EmulatorComputer, "RIMOKON_EMU_DLNA": EmulatorDLNA,
+		"RIMOKON_EMU_LG": EmulatorLG, "RIMOKON_EMU_SAMSUNG": EmulatorSamsung, "RIMOKON_EMU_ROKU": EmulatorRoku,
 	} {
 		if v, ok := os.LookupEnv(key); ok && v != want {
 			return fmt.Errorf("unexpected %s value", key)
 		}
 	}
-	record, err := privateEmulatorRecord(os.Getenv("BEAM_EMULATOR_DIR"))
+	record, err := privateEmulatorRecord(os.Getenv("RIMOKON_EMULATOR_DIR"))
 	if err != nil {
 		return err
 	}

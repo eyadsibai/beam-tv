@@ -76,7 +76,7 @@ exit "$PROBE_EXIT"
 			cmd := exec.Command(self, "-test.run=^TestNativeE2ERunnerReapsDescendantsOnOuterDeath$", "-test.v")
 			cmd.Env = []string{
 				"HOME=" + root, "TMPDIR=" + root, "PATH=" + tools, "BEAM_NO_DISCOVERY=1", "GORACE=atexit_sleep_ms=0",
-				"GITHUB_ACTIONS=" + tc.hosted, "BEAM_CONTRACT_STRICT=" + tc.strict, "BEAM_TEST_OWN_NETWORK=" + tc.own,
+				"GITHUB_ACTIONS=" + tc.hosted, "RIMOKON_CONTRACT_STRICT=" + tc.strict, "RIMOKON_TEST_OWN_NETWORK=" + tc.own,
 				"LC_ALL=POSIX", "PROBE_WITNESS=" + witness, "PROBE_DIAGNOSTIC=" + tc.diagnostic, "PROBE_EXIT=" + tc.probeExit,
 			}
 			out, err := cmd.CombinedOutput()
@@ -105,7 +105,7 @@ exit "$PROBE_EXIT"
 // Exercise the wrapper's actual kernel supervisor with an owned fake Go
 // command whose descendant holds a scratch lock. No Beam or device is run.
 func TestNativeE2ERunnerReapsDescendantsOnOuterDeath(t *testing.T) {
-	if os.Getenv("BEAM_TEST_OWN_NETWORK") == "0" {
+	if os.Getenv("RIMOKON_TEST_OWN_NETWORK") == "0" {
 		t.Skip("the packager's build omits namespace integration")
 	}
 	paths := map[string]string{}
@@ -198,7 +198,7 @@ exit 88
 				cmd.Env = []string{
 					"PATH=" + tools, "HOME=" + root, "TMPDIR=" + root,
 					"HOLD_PHASE=" + phase, "LOCK_FILE=" + lockPath, "READY_FILE=" + readyPath,
-					"BEAM_CONTRACT_STRICT=1",
+					"RIMOKON_CONTRACT_STRICT=1",
 				}
 				started := "started"
 				if phase == "two suites" {
@@ -209,7 +209,7 @@ exit 88
 					if err := os.WriteFile(artifact, []byte("release artifact"), 0o700); err != nil {
 						t.Fatal(err)
 					}
-					cmd.Env = append(cmd.Env, "BEAM_E2E_BEAM="+artifact)
+					cmd.Env = append(cmd.Env, "RIMOKON_E2E_BEAM="+artifact)
 				}
 				if err := cmd.Start(); err != nil {
 					t.Fatal(err)
@@ -277,7 +277,7 @@ exit 88
 // supervisor. A package check may also run in GitHub Actions without
 // having permission to create user or PID namespaces.
 func supervisorRequired() bool {
-	return os.Getenv("BEAM_CONTRACT_STRICT") != "" || os.Getenv("BEAM_TEST_OWN_NETWORK") == "1"
+	return os.Getenv("RIMOKON_CONTRACT_STRICT") != "" || os.Getenv("RIMOKON_TEST_OWN_NETWORK") == "1"
 }
 
 func supervisorToolUnavailable(t *testing.T, reason string) {

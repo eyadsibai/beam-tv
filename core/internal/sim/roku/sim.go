@@ -51,8 +51,8 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/eyadsibai/beam-tv/core/internal/py"
-	"github.com/eyadsibai/beam-tv/core/internal/sim/simkit"
+	"github.com/eyadsibai/rimokon/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/sim/simkit"
 )
 
 // Its ports, a Roku's own. FreePort, in Options, is one nobody has.

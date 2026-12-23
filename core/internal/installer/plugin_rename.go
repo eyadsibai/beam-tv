@@ -5,7 +5,7 @@ import (
 	"context"
 	"os"
 
-	"github.com/eyadsibai/beam-tv/core/internal/shared/omarchy"
+	"github.com/eyadsibai/rimokon/core/internal/shared/omarchy"
 )
 
 const oldPluginRel = pluginsRoot + "/" + omarchy.LegacyID

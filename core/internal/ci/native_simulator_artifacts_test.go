@@ -11,7 +11,7 @@ func TestNativeCIHasNoRetiredSimulatorStaging(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"stage-test-simulators.sh", "BEAM_SIM_DIR"} {
+	for _, name := range []string{"stage-test-simulators.sh", "RIMOKON_SIM_DIR"} {
 		if strings.Contains(string(workflow), name) {
 			t.Errorf("retired Python fixture staging still appears in CI: %s", name)
 		}
@@ -24,7 +24,7 @@ func TestNativeTestExecutablesAreNotShippedByNix(t *testing.T) {
 	if !strings.Contains(flake, "rm $out/bin/*-sim $out/bin/contract-shards") {
 		t.Error("native simulators and the Go contract shard planner must remain test-only")
 	}
-	ciWorkflowExcludes(t, "Nix checks", ciNixCheckPhase(t), "stage-test-simulators.sh", "BEAM_SIM_DIR")
+	ciWorkflowExcludes(t, "Nix checks", ciNixCheckPhase(t), "stage-test-simulators.sh", "RIMOKON_SIM_DIR")
 }
 
 // The wrapper is built with stdenvNoCC. Native checks must use the same
@@ -45,7 +45,7 @@ func TestNixWrapperNativeChecksRunWithoutACompiler(t *testing.T) {
 		}
 	}
 	for _, want := range []string{"CGO_ENABLED=0", "GOPROXY=off", "GOTOOLCHAIN=local",
-		"BEAM_NO_DISCOVERY=1", "BEAM_CONTRACT_STRICT=1", "BEAM_BIN=${beam-core}/bin/beam", `GOCACHE="$TMPDIR/beam-go-cache"`} {
+		"BEAM_NO_DISCOVERY=1", "RIMOKON_CONTRACT_STRICT=1", "RIMOKON_BIN=${beam-core}/bin/beam", `GOCACHE="$TMPDIR/beam-go-cache"`} {
 		if !exported[want] {
 			t.Errorf("Nix must export %s before its native checks", want)
 		}
