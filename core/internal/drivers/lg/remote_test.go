@@ -114,12 +114,12 @@ func TestWaitFor(t *testing.T) {
 func TestAltKeysDoNothing(t *testing.T) {
 	r, pointer, ssap := fakeRemote(t)
 	keys, _ := splitKeys([]byte("\x1bq\x1bh\x1bc"), false)
-	if quit, err := r.keys(keys); quit || err != nil || r.mouse {
+	if quit, err := r.keys(context.Background(), keys); quit || err != nil || r.mouse {
 		t.Fatal(quit, err, r.mouse)
 	}
 	r.typing = true
 	keys, _ = splitKeys([]byte("\x1bé"), false)
-	if quit, err := r.keys(keys); quit || err != nil || !r.typing {
+	if quit, err := r.keys(context.Background(), keys); quit || err != nil || !r.typing {
 		t.Fatal(quit, err, r.typing)
 	}
 	time.Sleep(200 * time.Millisecond)
@@ -165,7 +165,7 @@ func TestRemoteKeys(t *testing.T) {
 	// two arrows in one read are two presses; c starts mouse mode, whose moves in a row
 	// go as one; Escape goes back to remote keys
 	keys, _ := splitKeys([]byte("\x1b[A\x1b[Ac\x1b[C\x1b[1;2B\r\x1b"), false)
-	if quit, err := r.keys(keys); quit || err != nil {
+	if quit, err := r.keys(context.Background(), keys); quit || err != nil {
 		t.Fatal(quit, err)
 	}
 	want := []string{"type:button\nname:UP\n\n", "type:button\nname:UP\n\n",
@@ -176,7 +176,7 @@ func TestRemoteKeys(t *testing.T) {
 	if r.mouse {
 		t.Error("Escape didn't end mouse mode")
 	}
-	if quit, _ := r.keys([]string{"m", "q", "h"}); !quit {
+	if quit, _ := r.keys(context.Background(), []string{"m", "q", "h"}); !quit {
 		t.Error("q doesn't quit")
 	}
 	if got := waitMessages(t, pointer, len(want)+1); got[len(got)-1] != "type:button\nname:MUTE\n\n" || len(got) != len(want)+1 {
@@ -188,7 +188,7 @@ func TestRemoteTyping(t *testing.T) {
 	r, pointer, ssap := fakeRemote(t)
 	// Tab types; what's typed (or pasted) in a row is one insert, and q is a letter then
 	keys, _ := splitKeys([]byte("\tqué\x1b[B\x7f\r\x1b"), false) // a lone Escape, its wait over
-	if quit, err := r.keys(append(keys, "m")); quit || err != nil {
+	if quit, err := r.keys(context.Background(), append(keys, "m")); quit || err != nil {
 		t.Fatal(quit, err)
 	}
 	got := waitMessages(t, ssap, 3)
@@ -203,7 +203,7 @@ func TestRemoteTyping(t *testing.T) {
 		t.Errorf("pointer socket got %q", got)
 	}
 	for _, k := range []string{"\x03", "\x04"} {
-		if quit, _ := r.keys([]string{"\t", k}); !quit {
+		if quit, _ := r.keys(context.Background(), []string{"\t", k}); !quit {
 			t.Errorf("%q doesn't quit while typing", k)
 		}
 	}

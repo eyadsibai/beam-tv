@@ -80,6 +80,10 @@ Use `beam --help` for the short, grouped guide, `beam help all` for every comman
 
 If live typing in the Omarchy remote is paused after a disconnect, have the user check and clear the TV field, copy the draft if needed, then click **Start fresh** after reconnecting. Delivery of the previous edits is uncertain.
 
+## Volume limits
+
+The user can configure `volume_limits` (a named time zone, per-TV/speaker `quiet_hours`, and per-TV app ID `app_startup`) in `config.toml` in the active settings folder (`~/.config/rimokon`, or an existing `~/.config/beam`). See [configuration](../../docs/configuration.md#volume-limits). Respect the limit refusals. With configured volume limits, a busy lock for the same physical output may briefly delay or refuse an increase, unmute, toggle or read-then-set volume step. Direct mute and native volume-down remain available. An unknown policy table name is reported by `beam doctor`; a live LG or Android remote keeps its last valid settings during a temporary parse failure. The pipe warns once per invalid edit and stays connected. If setting and confirming an exact app startup level fails, the app does not launch. Do not hold a Samsung volume-up or mute key on an output with quiet hours configured. Set explicit HEOS player IDs in the speaker tables to distinguish capped players across controller addresses. Volume commands target the linked speaker unless the TV's own audio is requested with `beam tv vol`, `beam tv mute` or `beam tv unmute`. Unknown soco-cli mutations are refused when Sonos quiet-hour rules are configured. Physical remotes and other applications are outside Beam's control.
+
 ## What each kind of TV can do
 
 - **LG** (`kind: lg`): everything above, plus `beam notify "text"` (a toast on the TV), `screen off|on` (blank the panel, keep the sound; `beam status --json` then says `"on": true, "screen_off": true`, and `beam tv on` turns the screen back on), `shot FILE` (screenshot to a PNG), `open URL` (the TV browser), `youtube search --on-tv` (YouTube's results on the TV's screen).

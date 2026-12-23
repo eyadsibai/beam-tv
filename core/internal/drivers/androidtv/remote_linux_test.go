@@ -135,7 +135,7 @@ func TestKeysFrom(t *testing.T) {
 	run := func(reads ...string) (string, error) {
 		i := 0
 		var out strings.Builder
-		err := s.keysFrom(readerFunc(func(b []byte) (int, error) {
+		err := s.keysFrom(context.Background(), readerFunc(func(b []byte) (int, error) {
 			if i == len(reads) {
 				return 0, io.EOF
 			}
@@ -189,7 +189,7 @@ func TestKeysFrom(t *testing.T) {
 		err  error
 		want string
 	}{{syscall.EIO, ""}, {io.EOF, ""}, {syscall.EBADF, "can't read the terminal: Bad file descriptor"}} {
-		err := s.keysFrom(readerFunc(func([]byte) (int, error) { return 0, c.err }), io.Discard)
+		err := s.keysFrom(context.Background(), readerFunc(func([]byte) (int, error) { return 0, c.err }), io.Discard)
 		if c.want == "" && err != nil || c.want != "" && (err == nil || !strings.HasPrefix(err.Error(), c.want[:24])) {
 			t.Errorf("%v: %v", c.err, err)
 		}

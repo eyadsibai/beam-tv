@@ -19,6 +19,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/eyadsibai/beam-tv/core/internal/device"
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/netdial"
@@ -103,7 +104,11 @@ func run(ctx context.Context, a []string) error {
 		return seek(ctx, a[1], t, port)
 	case len(a) >= 1 && a[0] == "volume" && (len(a) == 2 || len(a) == 3 && py.IsDigits(a[2])):
 		if len(a) == 3 {
-			return setVolume(ctx, a[1], clampVolume(digitsValue(a[2])), port)
+			target := toolAudioTarget(a[1])
+			change := device.VolumeChange{To: clampVolume(digitsValue(a[2]))}
+			return target.ChangeVolume(ctx, change, 1, policyVolumeAt(a[1], port), func(ch device.VolumeChange, _ int, _ bool) error {
+				return setVolume(ctx, a[1], ch.To, port)
+			})
 		}
 		v, err := volumeText(ctx, a[1], port)
 		if err != nil {
@@ -111,11 +116,32 @@ func run(ctx context.Context, a []string) error {
 		}
 		fmt.Fprintln(stdout, v)
 	case len(a) == 3 && a[0] == "mute" && (a[2] == "on" || a[2] == "off"):
-		return setMute(ctx, a[1], a[2] == "on", port)
+		target := toolAudioTarget(a[1])
+		on := a[2] == "on"
+		return target.MuteVolume(ctx, on, policyVolumeAt(a[1], port), func(_ int, _ bool) error {
+			return setMute(ctx, a[1], on, port)
+		})
 	default:
 		return errUsage
 	}
 	return nil
+}
+
+// Compatibility tool commands have their own direct entry point; guard
+// those mutations too. Library operations remain under their driver's guard.
+func toolAudioTarget(host string) device.AudioTarget {
+	return device.AudioTarget{Output: "tv", Info: device.Info{Kind: "dlna", Host: host}}
+}
+
+func policyVolumeAt(host string, port int) func(context.Context) (device.Volume, error) {
+	return func(ctx context.Context) (device.Volume, error) {
+		text, err := volumeText(ctx, host, port)
+		if err != nil || text == "?" {
+			return device.Volume{}, err
+		}
+		n := digitsValue(text)
+		return device.Volume{Level: int(n), Known: n >= 0 && n <= 100}, nil
+	}
 }
 
 // readPort is $DLNA_PORT or the setting, 8765 by default: the TCP port the TV fetches
@@ -557,6 +583,16 @@ func Volume(ctx context.Context, host string) (level int, known bool, err error)
 		return 0, false, err
 	}
 	return clampVolume(digitsValue(v)), true, nil
+}
+
+// VolumeForPolicy retains whether the device reported a valid 0-100 level.
+// The ordinary Volume API clamps out-of-range replies for display compatibility.
+func VolumeForPolicy(ctx context.Context, host string) (device.Volume, error) {
+	port, err := readPort()
+	if err != nil {
+		return device.Volume{}, err
+	}
+	return policyVolumeAt(host, port)(ctx)
 }
 
 // VolumeText is the TV's volume as the dlna tool prints it: the digits of its

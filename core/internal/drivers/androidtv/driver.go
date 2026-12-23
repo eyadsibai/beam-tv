@@ -241,11 +241,15 @@ func (d *Driver) open(ctx context.Context) (*session, error) { return d.openIn(c
 // openIn connects to the TV, as androidtv's TV(): the address, the certificate, the ports;
 // then the connection, within wait; then the device check; then a moment's pause.
 func (d *Driver) openIn(ctx context.Context, wait time.Duration) (*session, error) {
-	tighten()
 	h, err := d.address()
 	if err != nil {
 		return nil, err
 	}
+	return d.openAt(ctx, h, wait)
+}
+
+func (d *Driver) openAt(ctx context.Context, h string, wait time.Duration) (*session, error) {
+	tighten()
 	c, err := d.client()
 	if err != nil {
 		return nil, err
@@ -254,7 +258,8 @@ func (d *Driver) openIn(ctx context.Context, wait time.Duration) (*session, erro
 	if err != nil {
 		return nil, err
 	}
-	s := &session{d: d, host: h}
+	s := &session{d: d, host: h, audioSettings: &device.AudioPolicySettings{}}
+	s.audioSettings.Prime()
 	cctx, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
 	beamlog.LogSafe("beam-core", "DEBUG", "androidtv: connecting", h)

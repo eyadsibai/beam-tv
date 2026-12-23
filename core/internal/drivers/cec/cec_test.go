@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/runtime"
 )
 
@@ -551,5 +553,115 @@ func TestCant(t *testing.T) {
 	}
 	if _, err := s.Inputs(ctx); !errors.Is(err, device.ErrUnsupported) {
 		t.Errorf("Inputs: %v", err)
+	}
+}
+
+// audioChangedBus reports a safe AVR initially and a different state on the
+// later read at the write. It records every attempted effect without hardware.
+type audioChangedBus struct {
+	bus
+	second         audio
+	present        bool
+	reads, effects int
+}
+
+func (b *audioChangedBus) audio(context.Context) (audio, bool, error) {
+	b.reads++
+	if b.reads == 1 {
+		return audio{20, true}, true, nil
+	}
+	return b.second, b.present, nil
+}
+func (b *audioChangedBus) muteToggle(context.Context) (audio, bool, error) {
+	b.effects++
+	return audio{20, false}, true, nil
+}
+func (b *audioChangedBus) tx(context.Context, string) error  { b.effects++; return nil }
+func (b *audioChangedBus) self(context.Context) (int, error) { return 4, nil }
+func TestVolumePolicyCECRechecksActualMuteDestination(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(dir, "config"))
+	t.Setenv("XDG_STATE_HOME", filepath.Join(dir, "state"))
+	t.Setenv("BEAM_NO_DISCOVERY", "1")
+	if err := os.MkdirAll(config.ConfigDir(), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(config.ConfigFile(), []byte(`[tv.den]
+kind="cec"
+host="auto"
+[volume_limits]
+timezone="UTC"
+[volume_limits.tv.den]
+quiet_hours=[{from="00:00",to="12:00",max=25},{from="12:00",to="00:00",max=25}]
+`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, present := range []bool{false, true} {
+		for _, raw := range []bool{false, true} {
+			b := &audioChangedBus{second: audio{30, true}, present: present}
+			s := &session{d: driver("auto"), b: b}
+			var err error
+			if raw {
+				err = s.Key(context.Background(), "MUTE")
+			} else {
+				err = s.Mute(context.Background(), false)
+			}
+			if !errors.Is(err, device.ErrVolumePolicy) || b.effects != 0 {
+				t.Errorf("AVR present=%t key=%t: %v, effects=%d", present, raw, err, b.effects)
+			}
+		}
+	}
+}
+
+type quietTransitionBus struct {
+	bus
+	level, steps int
+	enterQuiet   func()
+}
+
+func (b *quietTransitionBus) audio(context.Context) (audio, bool, error) {
+	return audio{level: b.level}, true, nil
+}
+func (b *quietTransitionBus) volStep(_ context.Context, up bool) (audio, bool, error) {
+	b.steps++
+	if up {
+		b.level += 2
+	} else {
+		b.level -= 2
+	}
+	if b.steps == 1 {
+		b.enterQuiet()
+	}
+	return audio{level: b.level}, true, nil
+}
+func TestVolumePolicyCECStopsIncreaseWhenQuietStarts(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(dir, "config"))
+	t.Setenv("XDG_STATE_HOME", filepath.Join(dir, "state"))
+	t.Setenv("BEAM_NO_DISCOVERY", "1")
+	if err := os.MkdirAll(config.ConfigDir(), 0700); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	settings := `[tv.den]
+kind="cec"
+host="auto"
+[volume_limits]
+timezone="UTC"
+[volume_limits.tv.den]
+`
+	write := func(windows string) {
+		if err := os.WriteFile(config.ConfigFile(), []byte(settings+windows), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(fmt.Sprintf(`quiet_hours=[{from=%q,to=%q,max=25}]`, now.Add(time.Hour).Format("15:04"), now.Add(2*time.Hour).Format("15:04")))
+	b := &quietTransitionBus{level: 20, enterQuiet: func() { write(`quiet_hours=[{from="00:00",to="12:00",max=25},{from="12:00",to="00:00",max=25}]`) }}
+	s := &session{d: driver("auto"), b: b}
+	_, err := s.SetLevel(context.Background(), 30)
+	if !errors.Is(err, device.ErrVolumePolicy) || b.steps != 1 {
+		t.Fatalf("future cap: %v, steps=%d", err, b.steps)
 	}
 }
