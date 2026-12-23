@@ -24,8 +24,8 @@ func TestMacPipeVolumeSimulator(t *testing.T) {
 	h, sim := macAudioFixture(t)
 	// Hold an actual sampled status result, and the mute commands until the
 	// Swift test has observed the competing volume event. Every write then
-	// reaches the simulator through the installed beam.
-	h.Stub("beam", `wait_for() {
+	// reaches the simulator through the installed beam. The app runs rimokon when it is there.
+	h.Stub("rimokon", `wait_for() {
   i=0
   while [ ! -f "$1" ] && [ "$i" -lt 500 ]; do sleep 0.02; i=$((i+1)); done
   [ -f "$1" ]
