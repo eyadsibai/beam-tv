@@ -1,14 +1,130 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"fmt"
+	"os"
 	"slices"
 
 	"github.com/eyadsibai/rimokon/core/internal/device"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 	"github.com/eyadsibai/rimokon/core/internal/shared/naming"
 )
+
+// carryOut does what the command line asks, for the TV and the speaker settled on.
+func (b *beam) carryOut(ctx context.Context, r *request) int {
+	words, kind := r.words, r.kind
+	switch ownCommand(words) { // for any TV, once the settings are read
+	case "help":
+		b.logAs = "beam"
+		return b.help()
+	case "menu":
+		b.logAs = "beam"
+		return b.menu(words[1:])
+	}
+	if r.scene {
+		return b.sceneOrUnknown(ctx, words[0], r.tv)
+	}
+	if r.tool && r.verb() == "find" && kind == "samsung" {
+		b.exportFor(r)
+		// Samsung's wrapper called beam discover without forwarding arguments.
+		if err := b.discover(false, r.snapshot.Values); err != nil {
+			return b.failed(err)
+		}
+		return 0
+	}
+	// The Cast/DLNA tools historically use the caster's ordinary commands here,
+	// including queue control. Other tools' tv cast always plays the arguments.
+	if r.tool && r.verb() == "cast" && (kind == "chromecast" || kind == "dlna") {
+		b.exportFor(r)
+		if kind == "dlna" && os.Getenv("CAST_HOST") == "" && os.Getenv("BEAM_TV_HOST") == "" {
+			return b.die(fmt.Sprintf("set the TV's host in %s (or run: rimokon setup)", config.ConfigFile()))
+		}
+		return b.casterWords(ctx, words[1:])
+	}
+	if r.caster {
+		b.exportFor(r)
+		return b.casterWords(ctx, words)
+	}
+	// beam youtube search, listed here, needs no TV; on the TV's screen, an LG TV's alone
+	searchArgs, _ := splitAtDelimiter(r.rest)
+	if r.op == opYoutubeSearch && (!slices.Contains(searchArgs, "--on-tv") || kind != "" && kind != "lg") {
+		b.exportFor(r)
+		return b.searchAnywhere(ctx, r.rest, kind)
+	}
+	if r.screen { // whatever the TV: the desktop's half is the same for them all
+		b.exportFor(r)
+		return b.screenOn(ctx, words, r.tv)
+	}
+	// The speaker's commands need no TV of Go's kind, nor any TV: beam sonos, and vol, mute
+	// and unmute with a speaker (one with an address: without, they're the TV's)
+	if r.speaker.noAddress(r.line) {
+		name := r.speaker.picked.Value("name")
+		b.logErr = "selected speaker has no address"
+		return b.die(fmt.Sprintf("speaker '%s' has no address; set host in its [speaker.%s] table", name, name))
+	}
+	if cfg, has := speakerOf(r.speaker.picked); speakerOperation(r.op, has) {
+		b.exportFor(r)
+		return b.onSpeaker(ctx, r, cfg)
+	}
+	return b.onTV(ctx, r)
+}
+
+// onSpeaker does the speaker's command, at cfg.
+func (b *beam) onSpeaker(ctx context.Context, r *request, cfg device.SpeakerConfig) int {
+	if r.op == opSonos {
+		return b.sonos(ctx, r.rest, r.speaker.picked)
+	}
+	c, ok := b.openSpeaker(cfg)
+	if !ok {
+		return b.speakerSetupError(cfg)
+	}
+	if r.op == opVol {
+		return c.vol(ctx, r.rest)
+	}
+	return c.mute(ctx, r.op == opMute)
+}
+
+// onTV does the TV's command, whatever speaker is linked (beam tv vol, and the pipe's and the
+// remote's volume keys), but for beam status, which has a line for the speaker too. With no TV
+// set up, LGTV_HOST or mDNS locates an LG TV.
+func (b *beam) onTV(ctx context.Context, r *request) int {
+	words, o, rest, kind := r.words, r.op, r.rest, r.kind
+	// beam devmode is an LG TV's, whatever the current TV: renew with no TV named renews
+	// every LG TV's token, and the rest is said to be LG's alone (devmode)
+	if o == opDevmode && kind != "" && kind != "lg" {
+		b.exportFor(r)
+		return (&command{beam: b, tv: r.tv.Value("name"), kind: kind}).devmode(ctx, rest)
+	}
+	if r.tool {
+		o, rest = parseTool(cmp.Or(kind, "lg"), words[1:])
+	}
+	if o == opNone && !r.tool {
+		if words[0] == "apps" {
+			fmt.Fprintln(b.stderr, naming.Command()+": usage: rimokon apps --all [--json]   (or: rimokon apps [--json] [--refresh])")
+			return 2
+		}
+		return b.die(fmt.Sprintf("unknown command or scene '%s' (rimokon --help, rimokon scenes)", words[0]))
+	}
+	b.exportFor(r)
+	cfg, name := device.Config{Kind: "lg"}, ""
+	if r.tv != nil {
+		name = r.tv.Value("name")
+	}
+	if kind != "" {
+		cfg = tvConfig(name, r.tv)
+	}
+	drv, err := device.Open(cfg)
+	if err != nil {
+		return b.failed(err)
+	}
+	c := &command{beam: b, drv: drv, tv: name, kind: kind, spk: r.speaker.picked}
+	if o == opTestScreen {
+		return c.testScreen(ctx, rest, r.tv)
+	}
+	return c.dispatch(ctx, o, rest, r.tv, r.verb(), r.tool || reachesTool(o))
+}
 
 // dispatch runs the command o for the TV c has open, once nothing about its kind refuses it:
 // where it runs (device.Supporter: HDMI-CEC needs Linux), then, when the command is the TV's

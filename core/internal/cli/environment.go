@@ -27,6 +27,9 @@ func (b *beam) exportSnapshot(environment *config.Dict, tv *config.Dict) {
 	b.exportSelection(tv)
 }
 
+// exportFor is exportSnapshot, for what r is for.
+func (b *beam) exportFor(r *request) { b.exportSnapshot(r.snapshot.Environment, r.tv) }
+
 func (b *beam) exportSelection(tv *config.Dict) {
 	if b.wantSp != "" {
 		os.Setenv("BEAM_SPEAKER", b.wantSp)

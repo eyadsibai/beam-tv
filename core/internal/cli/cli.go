@@ -4,7 +4,6 @@ package cli
 import (
 	"cmp"
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -15,14 +14,12 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/eyadsibai/rimokon/core/internal/device"
 	_ "github.com/eyadsibai/rimokon/core/internal/drivers/androidtv"  // registers the androidtv driver
 	_ "github.com/eyadsibai/rimokon/core/internal/drivers/cec"        // registers the cec driver
 	_ "github.com/eyadsibai/rimokon/core/internal/drivers/chromecast" // registers the chromecast driver
 	_ "github.com/eyadsibai/rimokon/core/internal/drivers/dlnatv"     // registers the dlna driver
 	_ "github.com/eyadsibai/rimokon/core/internal/drivers/lg"         // registers the lg driver
 	_ "github.com/eyadsibai/rimokon/core/internal/drivers/samsung"    // registers the samsung driver
-	"github.com/eyadsibai/rimokon/core/internal/planning"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 	"github.com/eyadsibai/rimokon/core/internal/shared/naming"
 	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
@@ -204,8 +201,27 @@ func isScene(word string) bool {
 	return err == nil && st.Mode().IsRegular()
 }
 
+// run is one command line, in four steps: which words are the command, an answer that needs no
+// settings, what the settings say it's for, and doing it.
 func (b *beam) run(ctx context.Context, args []string) int {
-	words, ok := b.options(args)
+	words, ok := b.commandLine(args)
+	if !ok {
+		return 2
+	}
+	if code, done := b.withoutSettings(ctx, words); done {
+		return code
+	}
+	r, code := b.settle(ctx, words)
+	if r == nil {
+		return code
+	}
+	return b.carryOut(ctx, r)
+}
+
+// commandLine is the command's words, past the options; false when an option has no value, which
+// it says.
+func (b *beam) commandLine(args []string) (words []string, ok bool) {
+	words, ok = b.options(args)
 	b.words = words
 	if !ok {
 		option := args[len(args)-1]
@@ -214,366 +230,120 @@ func (b *beam) run(ctx context.Context, args []string) int {
 			target = "TV"
 		}
 		fmt.Fprintf(b.stderr, "%s: %s needs a %s name\n", naming.Command(), option, target)
-		return 2
+		return nil, false
 	}
-	words = helpWords(words)
+	return helpWords(words), true
+}
+
+// withoutSettings answers what doesn't depend on the TV or the speaker: help, the version, windows,
+// and the commands that read the settings themselves, so that they can say what's wrong with them.
+func (b *beam) withoutSettings(ctx context.Context, words []string) (code int, done bool) {
 	if len(words) > 1 && !isCommand(words[0]) && helpFlag(words[1:]) != "" && isScene(words[0]) {
-		return b.sceneHelp()
+		return b.sceneHelp(), true
 	}
 	if code, done := b.castPlanRequest(ctx, words); done {
-		return code
+		return code, true
 	}
-	if alertArgs, ok, err := b.alertWords(words, isScene); ok {
-		if alertHelpRequested(alertArgs) {
-			fmt.Fprint(b.stdout, helpDetails("alert"))
-			return 0
-		}
-		if err != nil {
-			fmt.Fprintln(b.stderr, naming.Command()+": "+err.Error())
-			return 2
-		}
-		snapshot, err := config.ReadDispatchSettings()
-		if err != nil {
-			return b.failed(err)
-		}
-		b.settings = snapshot.Values
-		return b.alert(ctx, alertArgs, snapshot)
+	if args, ok, err := b.alertWords(words, isScene); ok {
+		return b.alertCommand(ctx, args, err), true
 	}
 	if len(words) > 0 && words[0] == "explain" {
-		return b.explain(words[1:], "")
+		return b.explain(words[1:], ""), true
 	}
 	if len(words) > 1 && words[1] == "explain" && !isCommand(words[0]) {
-		return b.explain(words[2:], words[0])
+		return b.explain(words[2:], words[0]), true
 	}
 	if len(words) == 1 && (words[0] == "version" || words[0] == "--version") {
 		fmt.Fprintln(b.stdout, "Rimokon "+version.Current())
-		return 0
+		return 0, true
 	}
 	if code, done := b.commandHelp(words); done {
-		return code
+		return code, true
 	}
-	if ownCommand(words) == "help" && config.LegacyPending() != nil {
-		return b.help()
-	}
-	// Help does not need the former settings. Preserve the kind-specific help
-	// when a native config is available; with only legacy settings use defaults.
-	if len(words) == 2 && config.LegacyPending() != nil {
-		if slices.Contains([]string{"-h", "--help", "help"}, words[1]) {
-			switch words[0] {
-			case "tv":
-				fmt.Fprint(b.stdout, tvHelpText)
-				return 0
-			case "cast":
-				return b.casterWords(ctx, words)
-			case "wait-tv":
-				return b.waitTV(ctx, "", words[1:])
-			default:
-				if !strings.HasPrefix(words[0], "-") && !isCommand(words[0]) && !isScene(words[0]) {
-					return b.help()
-				}
-			}
+	if config.LegacyPending() != nil {
+		if code, done := b.beforeMigration(ctx, words); done {
+			return code, true
 		}
-		if words[0] == "cast" && words[1] == "quit" {
-			return b.casterWords(ctx, words)
-		}
-	}
-	if len(words) == 1 && words[0] == "cast" && config.LegacyPending() != nil {
-		return b.casterWords(ctx, words)
 	}
 	if code, done := b.windowForm(ctx, words); done {
-		return code
+		return code, true
 	}
 	if len(words) == 1 && words[0] == "--widget-migrate" {
-		return b.widgetMigrate(ctx)
+		return b.widgetMigrate(ctx), true
 	}
 	if len(words) > 0 && words[0] == "--widget-status" {
 		if len(words) == 1 {
-			return b.widgetStatus(ctx, false)
+			return b.widgetStatus(ctx, false), true
 		}
 		if len(words) == 2 && words[1] == "id" {
-			return b.widgetStatus(ctx, true)
+			return b.widgetStatus(ctx, true), true
 		}
 	}
-	if adaptersForm(words) { // does not need settings
-		return b.adapters(ctx, words[1:])
+	if adaptersForm(words) {
+		return b.adapters(ctx, words[1:]), true
 	}
 	if b.mcpForm(words) {
-		return b.mcp(ctx)
+		return b.mcp(ctx), true
 	}
-	if len(words) > 0 && words[0] == sleeptimer.Hidden { // nor has the bash beam this
-		return b.sleepHidden(ctx, words[1:])
+	if len(words) > 0 && words[0] == sleeptimer.Hidden {
+		return b.sleepHidden(ctx, words[1:]), true
 	}
 	if len(words) > 0 && words[0] == "mpris" {
-		return b.mpris(words[1:])
+		return b.mpris(words[1:]), true
 	}
 	if len(words) == 2 && words[0] == "--complete" {
-		return b.complete(words[1])
+		return b.complete(words[1]), true
 	}
-	if code, done := b.own(words); done { // the settings and the log (settings.go, logs.go)
-		return code
+	return b.own(words) // the settings and the log (settings.go, logs.go)
+}
+
+// alertCommand is beam alert <args>; wrong is what's the matter with them.
+func (b *beam) alertCommand(ctx context.Context, args []string, wrong error) int {
+	if alertHelpRequested(args) {
+		fmt.Fprint(b.stdout, helpDetails("alert"))
+		return 0
+	}
+	if wrong != nil {
+		fmt.Fprintln(b.stderr, naming.Command()+": "+wrong.Error())
+		return 2
 	}
 	snapshot, err := config.ReadDispatchSettings()
 	if err != nil {
-		// An unreadable config cannot resolve a positional TV name. The
-		// requested command's help is still available without selecting it.
-		if len(words) > 2 && !isCommand(words[0]) && isCommand(words[1]) && helpFlag(words[1:]) != "" {
-			words = helpWords(words[1:])
-			if code, done := b.commandHelp(words); done {
-				return code
+		return b.failed(err)
+	}
+	b.settings = snapshot.Values
+	return b.alert(ctx, args, snapshot)
+}
+
+// beforeMigration is what works with only the former settings there: help, for no kind of TV in
+// particular, and stopping a cast.
+func (b *beam) beforeMigration(ctx context.Context, words []string) (code int, done bool) {
+	if ownCommand(words) == "help" {
+		return b.help(), true
+	}
+	if len(words) == 1 && words[0] == "cast" {
+		return b.casterWords(ctx, words), true
+	}
+	if len(words) != 2 {
+		return 0, false
+	}
+	if slices.Contains([]string{"-h", "--help", "help"}, words[1]) {
+		switch words[0] {
+		case "tv":
+			fmt.Fprint(b.stdout, tvHelpText)
+			return 0, true
+		case "cast":
+			return b.casterWords(ctx, words), true
+		case "wait-tv":
+			return b.waitTV(ctx, "", words[1:]), true
+		default:
+			if !strings.HasPrefix(words[0], "-") && !isCommand(words[0]) && !isScene(words[0]) {
+				return b.help(), true
 			}
 		}
-		if tvHelpRequested(words) {
-			fmt.Fprint(b.stdout, tvHelpText)
-			return 0
-		}
-		if casterHelpRequested(words) {
-			return b.casterWords(ctx, words)
-		}
-		if ownCommand(words) == "help" {
-			return b.help()
-		}
-		// Upgrades and uninstalls update the menu even if migration is pending.
-		// With native settings, retain the usual TV and speaker validation.
-		var legacy config.LegacyConfig
-		if ownCommand(words) == "menu" && errors.As(err, &legacy) {
-			b.logAs = "beam"
-			return b.menu(words[1:])
-		}
-		return b.failed(err)
 	}
-	s := snapshot.Values
-	b.settings = s
-	// beam <tv> <command>: a TV's name (or a unique prefix of one) before the command,
-	// when the word isn't a command or a scene
-	if len(words) > 1 && !isCommand(words[0]) && !isScene(words[0]) {
-		if name, ok := config.TVNamed(words[0], s); ok {
-			b.explicitTV, b.explicitTVSet = words[0], true
-			b.wantTV, words = name, words[1:]
-		}
+	if words[0] == "cast" && words[1] == "quit" {
+		return b.casterWords(ctx, words), true
 	}
-	b.words = words
-	words = helpWords(words)
-	if code, done := b.commandHelp(words); done {
-		return code
-	}
-	if len(words) > 1 && !isCommand(words[0]) && helpFlag(words[1:]) != "" {
-		if isScene(words[0]) {
-			return b.sceneHelp()
-		}
-		return b.noSuchHelp(words[0])
-	}
-	if len(words) > 0 && words[0] == "scenes" { // before the TV: it needs none, nor one that's there
-		return b.listScenes()
-	}
-	if adaptersForm(words) { // beam desk adapters: the computer's, whatever the TV
-		return b.adapters(ctx, words[1:])
-	}
-	if len(words) > 0 && words[0] == "mpris" { // beam living mpris: the media keys, for that TV
-		return b.mpris(words[1:])
-	}
-	o, rest := parse(words)
-	// beam tv <command> but on and off (beam's own, for every kind): below, by kind
-	toolCmd := tvForm(words) && !tvOnOff(words)
-	screenCmd := screenForm(words)
-	casterCmd := len(words) > 0 && (words[0] == "cast" || words[0] == "seek" || words[0] == "gui")
-	// beam <scene>, or a word that's neither a command nor a scene: said once the TV and the
-	// speaker are worked out, as the bash beam does. (beam youtube alone, with a scene called
-	// youtube, runs it)
-	scene := o == opNone && !toolCmd && !screenCmd && len(words) > 0 &&
-		(!isCommand(words[0]) || words[0] == "youtube" && len(words) == 1)
-	own := ownCommand(words) // beam help, beam menu: for any TV, once the settings are read
-	notifyArgs, notifying := notifyForm(words)
-	privateNotification := notifying && notificationFromStdin(notifyArgs)
-	if privateNotification {
-		_, tvs := config.TVs(s)
-		name := strings.TrimPrefix(b.explicitTV, "=")
-		if name == "" || tvs[name] == nil {
-			fmt.Fprintln(b.stderr, naming.Command()+": notify --stdin needs an explicit, exact TV name (-t NAME)")
-			return 2
-		}
-	}
-	tv, err := config.ResolveTV(b.wantTV, s)
-	if tvHelpRequested(words) {
-		kind := ""
-		if err == nil && tv != nil {
-			kind = tv.Value("kind")
-		}
-		fmt.Fprintln(b.stdout, strings.TrimSuffix(tvHelpForKind(kind), "\n"))
-		return 0
-	}
-	if casterHelpRequested(words) {
-		if err == nil {
-			b.exportSnapshot(snapshot.Environment, tv)
-		}
-		return b.casterWords(ctx, words)
-	}
-	if err != nil {
-		// A TV that isn't there (a LookupError, its only error): the bash beam says so before
-		// any command (tvcommon env), a scene's too, and before a speaker that isn't there
-		fmt.Fprintf(b.stderr, "%s: %s\n", naming.Command(), err)
-		var lookup config.LookupError
-		if errors.As(err, &lookup) {
-			b.logErr = lookup.ForLog() // the log's line doesn't list the TVs there are
-		}
-		return 2
-	}
-	if privateNotification && tv == nil && b.wantTV != "" {
-		fmt.Fprintln(b.stderr, naming.Command()+": no configured TV matches the notification target")
-		return 2
-	}
-	if b.inScene {
-		b.wantTV = b.sceneTV
-	}
-	kind := ""
-	if tv != nil {
-		kind = tv.Value("kind")
-	}
-	wantSp := planning.SpeakerWant(b.wantSp, s)
-	spk, _, err := planning.SpeakerChoice(wantSp, tv, s)
-	if err != nil {
-		// A speaker that isn't there: the bash beam says so before any command (tvcommon
-		// env), whatever the command and the TV
-		var lookup config.LookupError
-		if errors.As(err, &lookup) {
-			fmt.Fprintf(b.stderr, "%s: %s\n", naming.Command(), err.Error())
-			b.logErr = lookup.ForLog() // nor the speakers
-			return 2
-		}
-		return b.failed(err)
-	}
-	audioCommand := o == opVol || o == opMute || o == opUnmute
-	standaloneSpeaker := false
-	if !toolCmd && (o == opStatusJSON || audioCommand) {
-		if speaker := planning.StandaloneSpeaker(snapshot, b.wantTV, wantSp, tv, spk); speaker != nil {
-			spk = speaker
-			standaloneSpeaker = true
-		}
-	}
-	if !tvKinds[kind] { // a kind there isn't: said before any command, a scene's too
-		fmt.Fprintf(b.stderr, "%s: TV '%s' has an unknown kind '%s' (lg, samsung, androidtv, chromecast, dlna or cec)\n", naming.Command(),
-			tv.Value("name"), kind)
-		return 1
-	}
-	if notifying && kind != "" && kind != "lg" {
-		fmt.Fprintf(b.stderr, "%s: the %s (%s) can't show a message\n", naming.Command(), tv.Value("name"), kind)
-		return 2
-	}
-	if own != "" {
-		b.logAs = "beam"
-		if own == "help" {
-			return b.help()
-		}
-		return b.menu(words[1:])
-	}
-	if scene {
-		return b.sceneOrUnknown(ctx, words[0], tv)
-	}
-	if toolCmd && len(words) > 1 && kind == "samsung" && words[1] == "find" {
-		b.exportSnapshot(snapshot.Environment, tv)
-		// Samsung's wrapper called beam discover without forwarding arguments.
-		if err := b.discover(false, s); err != nil {
-			return b.failed(err)
-		}
-		return 0
-	}
-	// The Cast/DLNA tools historically use the caster's ordinary commands here,
-	// including queue control. Other tools' tv cast always plays the arguments.
-	if toolCmd && len(words) > 1 && words[1] == "cast" && (kind == "chromecast" || kind == "dlna") {
-		b.exportSnapshot(snapshot.Environment, tv)
-		if kind == "dlna" && os.Getenv("CAST_HOST") == "" && os.Getenv("BEAM_TV_HOST") == "" {
-			return b.die(fmt.Sprintf("set the TV's host in %s (or run: rimokon setup)", config.ConfigFile()))
-		}
-		return b.casterWords(ctx, words[1:])
-	}
-	if casterCmd {
-		b.exportSnapshot(snapshot.Environment, tv)
-		return b.casterWords(ctx, words)
-	}
-	// beam youtube search, listed here, needs no TV; on the TV's screen, an LG TV's alone
-	searchArgs, _ := splitAtDelimiter(rest)
-	if o == opYoutubeSearch && (!slices.Contains(searchArgs, "--on-tv") || kind != "" && kind != "lg") {
-		b.exportSnapshot(snapshot.Environment, tv)
-		return b.searchAnywhere(ctx, rest, kind)
-	}
-	if screenCmd { // whatever the TV: the desktop's half is the same for them all
-		b.exportSnapshot(snapshot.Environment, tv)
-		return b.screenOn(ctx, words, tv)
-	}
-	// The speaker's commands need no TV of Go's kind, nor any TV: beam sonos, and vol, mute
-	// and unmute with a speaker (one with an address: without, they're the TV's)
-	spkCfg, hasSpeaker := speakerOf(spk)
-	if audioCommand && spk != nil && !hasSpeaker && (standaloneSpeaker || strings.HasPrefix(wantSp, "=")) {
-		name := spk.Value("name")
-		b.logErr = "selected speaker has no address"
-		return b.die(fmt.Sprintf("speaker '%s' has no address; set host in its [speaker.%s] table", name, name))
-	}
-	if speakerOperation(o, hasSpeaker) {
-		b.exportSnapshot(snapshot.Environment, tv)
-		if o == opSonos {
-			return b.sonos(ctx, rest, spk)
-		}
-		c, ok := b.openSpeaker(spkCfg)
-		if !ok {
-			return b.speakerSetupError(spkCfg)
-		}
-		if o == opVol {
-			return c.vol(ctx, rest)
-		}
-		return c.mute(ctx, o == opMute)
-	}
-	// The rest is the TV's, whatever speaker is linked (beam tv vol, and the pipe's and the
-	// remote's volume keys), but for beam status, which has a line for the speaker too.
-	// With no TV set up, LGTV_HOST or mDNS locates an LG TV.
-	// beam devmode is an LG TV's, whatever the current TV: renew with no TV named renews
-	// every LG TV's token, and the rest is said to be LG's alone (devmode)
-	if o == opDevmode && kind != "" && kind != "lg" {
-		b.exportSnapshot(snapshot.Environment, tv)
-		return (&command{beam: b, tv: tv.Value("name"), kind: kind}).devmode(ctx, rest)
-	}
-	tk := kind
-	if tk == "" {
-		tk = "lg"
-	}
-	if toolCmd {
-		o, rest = parseTool(tk, words[1:])
-	}
-	if len(words) == 0 {
-		return b.help()
-	}
-	verb := words[0]
-	if tvForm(words) { // beam tv alone isn't a command called tv: the tool's help, by kind
-		verb = ""
-		if len(words) > 1 {
-			verb = words[1]
-		}
-	}
-	toolVerb := toolCmd || reachesTool(o)
-	if o == opNone && !toolCmd {
-		if words[0] == "apps" {
-			fmt.Fprintln(b.stderr, naming.Command()+": usage: rimokon apps --all [--json]   (or: rimokon apps [--json] [--refresh])")
-			return 2
-		}
-		return b.die(fmt.Sprintf("unknown command or scene '%s' (rimokon --help, rimokon scenes)", words[0]))
-	}
-	b.exportSnapshot(snapshot.Environment, tv)
-	cfg := device.Config{Kind: "lg"}
-	if kind != "" {
-		cfg = device.Config{Name: tv.Value("name"), Kind: kind, Host: tv.Value("host"), Fields: map[string]string{}}
-		for _, k := range tv.Keys() {
-			cfg.Fields[k] = tv.Value(k)
-		}
-	}
-	drv, err := device.Open(cfg)
-	if err != nil {
-		return b.failed(err)
-	}
-	tvName := ""
-	if tv != nil {
-		tvName = tv.Value("name")
-	}
-	c := &command{beam: b, drv: drv, tv: tvName, kind: kind, spk: spk}
-	if o == opTestScreen {
-		return c.testScreen(ctx, rest, tv)
-	}
-	return c.dispatch(ctx, o, rest, tv, verb, toolVerb)
+	return 0, false
 }

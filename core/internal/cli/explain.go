@@ -129,7 +129,8 @@ func (b *beam) explainWords(words []string, snapshot config.DispatchSettings, ou
 		plan.Refuse(selectionError("TV", err))
 		return plan, 2
 	}
-	sp, spWhy, err := planning.SpeakerChoice(b.wantSp, tv, s)
+	l := classify(words)
+	speaker, err := b.speakerFor(l, snapshot, tv)
 	if err != nil {
 		plan.Refuse(selectionError("speaker", err))
 		return plan, 2
@@ -150,21 +151,13 @@ func (b *beam) explainWords(words []string, snapshot config.DispatchSettings, ou
 	if positional && tv != nil && wantTV != tv.Value("name") {
 		selection = "prefix"
 	}
-	o, rest := parse(words)
-	tool := tvForm(words) && !tvOnOff(words)
-	audioCommand := o == opVol || o == opMute || o == opUnmute
-	standalone := false
-	wantSp := planning.SpeakerWant(b.wantSp, s)
-	if !tool && (o == opStatusJSON || audioCommand) {
-		if speaker := planning.StandaloneSpeaker(snapshot, b.wantTV, wantSp, tv, sp); speaker != nil {
-			sp, spWhy, standalone = speaker, "first_speaker", true
-		}
-	}
-	_, hasSpeaker := speakerOf(sp)
-	if audioCommand && sp != nil && !hasSpeaker && (standalone || strings.HasPrefix(wantSp, "=")) {
+	o, rest, tool := l.op, l.rest, l.tool
+	sp, spWhy, standalone := speaker.picked, speaker.why, speaker.standalone
+	if speaker.noAddress(l) {
 		plan.Refuse("the selected speaker has no address")
 		return plan, 1
 	}
+	_, hasSpeaker := speakerOf(sp)
 	if standalone && o == opStatusJSON && !hasSpeaker {
 		kind := or(sp.Value("kind"), "sonos")
 		if _, ok := speakerVoices[kind]; !ok {
@@ -196,7 +189,7 @@ func (b *beam) explainWords(words []string, snapshot config.DispatchSettings, ou
 			return plan, 0
 		}
 	}
-	if words[0] == "cast" || words[0] == "seek" || words[0] == "gui" || tool && len(words) > 1 && words[1] == "cast" {
+	if l.caster || tool && l.verb() == "cast" {
 		plan.Incomplete("casting targets depend on the caster's options and media capabilities")
 		return plan, 0
 	}
@@ -204,18 +197,12 @@ func (b *beam) explainWords(words []string, snapshot config.DispatchSettings, ou
 		plan.Incomplete("search depends on the local search provider")
 		return plan, 0
 	}
-	if screenForm(words) {
+	if l.screen {
 		plan.Targets = append(plan.Targets, planning.TVTarget(snapshot, tv, selection, kind))
 		plan.Incomplete("wireless screen setup and availability depend on local and TV state")
 		return plan, 0
 	}
-	verb := words[0]
-	if tvForm(words) {
-		verb = ""
-		if len(words) > 1 {
-			verb = words[1]
-		}
-	}
+	verb := l.verb()
 	if tool {
 		o, rest = parseTool(kind, words[1:])
 	}
