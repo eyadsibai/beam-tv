@@ -1,9 +1,13 @@
 package ci
 
 import (
+	"cmp"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -166,38 +170,192 @@ func TestHomebrewTapRefusesWhatItCantFillIn(t *testing.T) {
 	}
 }
 
-// The release's step, with stand-ins for gh, curl, git and ruby.
-func TestReleasePublishesBothHomebrewNames(t *testing.T) {
-	script := ciWorkflowScript(t, proofStep(t, ciWorkflowRead(t, ".github/workflows/release.yml").jobs["tap"], "Update the Homebrew tap"))
-	script = strings.ReplaceAll(script, "sleep", ":")
+// releaseTapStep is a step of the release's tap job: its name, the variables it's given and its shell.
+type releaseTapStep struct {
+	name, env, script string
+}
+
+func releaseTapSteps(t *testing.T) (steps []releaseTapStep) {
+	t.Helper()
+	for _, step := range strings.Split(ciWorkflowRead(t, ".github/workflows/release.yml").jobs["tap"], "\n      - name: ")[1:] {
+		name, body, _ := strings.Cut(step, "\n")
+		env, _, _ := strings.Cut(body, "        run: |\n")
+		steps = append(steps, releaseTapStep{name, env, ciWorkflowScript(t, body)})
+	}
+	return steps
+}
+
+const releaseTapKey = "${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}"
+
+// The rest runs what's in the release's checkout (tap.sh, and Ruby on the packages): not with
+// the key, which only the push needs.
+func TestOnlyThePushToTheTapHasItsKey(t *testing.T) {
+	w := ciWorkflowRead(t, ".github/workflows/release.yml")
+	secret := regexp.MustCompile(`secrets\.HOMEBREW_TAP_DEPLOY_KEY|secrets\[|toJSON\(secrets\)|secrets: inherit`)
+	// Whether there is a key isn't the key
+	said := strings.ReplaceAll(w.raw, "${{ secrets.HOMEBREW_TAP_DEPLOY_KEY != '' }}", "")
+	if n := len(secret.FindAllString(said, -1)); n != 1 {
+		t.Errorf("release.yml has the tap's key in %d places, want one", n)
+	}
+	var with []string
+	for _, step := range releaseTapSteps(t) {
+		if !strings.Contains(step.env, "TAP_KEY: "+releaseTapKey+"\n") {
+			continue
+		}
+		with = append(with, step.name)
+		for _, other := range []string{"packaging", "ruby", "tap.sh", "gh ", "curl", "git clone", "git checkout", "git commit"} {
+			if strings.Contains(step.script, other) {
+				t.Errorf("step %q has the tap's key and runs more than the push: %s", step.name, other)
+			}
+		}
+	}
+	if !reflect.DeepEqual(with, []string{"Push to the Homebrew tap"}) {
+		t.Errorf("the steps with the tap's key are %q", with)
+	}
+}
+
+// The release's steps in their order, each with the variables it's given and no more. The git
+// commands are real, in folders of the test's own, but for the clone (of a folder here), the
+// fetch and the push: those are only written down, and nothing is sent anywhere.
+func TestReleaseUpdatesTheHomebrewTap(t *testing.T) {
+	const (
+		oldNames  = "Casks/beam.rb Formula/beam-tv.rb"
+		bothNames = "Casks/beam.rb Casks/rimokon.rb Formula/beam-tv.rb Formula/rimokon.rb"
+		noKey     = "no HOMEBREW_TAP_DEPLOY_KEY secret; skipping the tap\n"
+	)
 	for _, tc := range []struct {
-		name, curl, ruby string
-		want             string
+		name, tag, latest string
+		curl, ruby, key   string // what these stand-ins end with, and the secret
+		packages          string // that are pushed, at the latest version ("": nothing is)
+		code              int
+		says              string
 	}{
-		{"published", "0", "0", "Casks/beam.rb Casks/rimokon.rb Formula/beam-tv.rb Formula/rimokon.rb README.md"},
-		{"the source can't be downloaded", "22", "0", ""},
-		{"a package that isn't Ruby", "0", "1", ""},
+		{name: "a release", tag: "v0.13.0", latest: "v0.13.0", packages: bothNames},
+		{name: "one before the new name", tag: "v0.12.0", latest: "v0.12.0", packages: oldNames},
+		{name: "v0.12 again, after v0.13", tag: "v0.12.0", latest: "v0.13.0", packages: bothNames, says: "v0.12.0 isn't the latest release; updating the tap to v0.13.0\n"},
+		{name: "v0.11 again, after v0.12", tag: "v0.11.0", latest: "v0.12.0", packages: oldNames, says: "v0.11.0 isn't the latest release; updating the tap to v0.12.0\n"},
+		{name: "v0.13 again, after v0.13.1", tag: "v0.13.0", latest: "v0.13.1", packages: bothNames, says: "v0.13.0 isn't the latest release; updating the tap to v0.13.1\n"},
+		{name: "no key", tag: "v0.13.0", latest: "v0.13.0", key: "none", says: noKey},
+		{name: "the source can't be downloaded", tag: "v0.13.0", latest: "v0.13.0", curl: "22", code: 22},
+		{name: "a package that isn't Ruby", tag: "v0.13.0", latest: "v0.13.0", ruby: "1", code: 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			root, tools := t.TempDir(), packagingTools(t, "bash", "dirname", "basename", "mkdir", "cp", "chmod", "cut", "sed")
-			packagingMkdir(t, filepath.Join(root, "packaging"))
+			root, home, pushed := t.TempDir(), t.TempDir(), filepath.Join(t.TempDir(), "pushed")
+			git := func(dir string, args ...string) { t.Helper(); ciWorkflowGit(t, home, dir, args...) }
+
+			git(root, "init", "-q", "-b", "main")
+			ciWorkflowWrite(t, root, "packaging/homebrew/beam-tv.rb", "class BeamTv < Formula\n  url \"https://example.invalid/archive/refs/tags/v0.0.0.tar.gz\"\n  sha256 \""+strings.Repeat("0", 64)+"\"\nend\n")
+			ciWorkflowWrite(t, root, "packaging/homebrew/beam.rb", "cask \"beam\" do\n  version \"0.0.0\"\n  sha256 \""+strings.Repeat("0", 64)+"\"\nend\n")
+			git(root, "add", "-A")
+			git(root, "commit", "-qm", "before the new name")
+			git(root, "tag", "v0.11.0")
+			git(root, "tag", "v0.12.0")
+			git(root, "rm", "-rq", "packaging")
 			if err := os.CopyFS(filepath.Join(root, "packaging/homebrew"), os.DirFS(homebrewFile(t))); err != nil {
 				t.Fatal(err)
 			}
-			pushed := filepath.Join(root, "pushed")
-			shell := "#!" + filepath.Join(tools, "bash") + "\nset -eu\n"
-			testFile(t, filepath.Join(tools, "gh"), shell+`case "$2" in view) echo v0.13.0;; download) [[ "$*" = *Rimokon-macOS.zip* ]]; echo app > macos/build/Rimokon-macOS.zip;; esac`, 0700)
-			testFile(t, filepath.Join(tools, "curl"), shell+`[[ "$*" = *v0.13.0.tar.gz ]]; echo source; exit `+tc.curl, 0700)
-			testFile(t, filepath.Join(tools, "shasum"), shell+`[[ "$1 $2" = "-a 256" ]]; read -r line < "${3:-/dev/stdin}"; case "$line" in source) echo `+tapSourceSHA+`;; app) echo `+tapAppSHA+`;; esac`, 0700)
-			testFile(t, filepath.Join(tools, "ruby"), shell+`[[ $1 = -c && -s $2 ]]; exit `+tc.ruby, 0700)
-			testFile(t, filepath.Join(tools, "git"), shell+`case "$1" in
-clone) mkdir tap; echo readme > tap/README.md;;
-push) echo Casks/* Formula/* README.md > "$PUSHED";;
+			git(root, "add", "-A")
+			git(root, "commit", "-qm", "both names")
+			git(root, "tag", "v0.13.0")
+			git(root, "tag", "v0.13.1")
+			git(root, "checkout", "-q", tc.tag)
+
+			remote := t.TempDir()
+			git(remote, "init", "-q", "-b", "main")
+			ciWorkflowWrite(t, remote, "README.md", "readme\n")
+			git(remote, "add", "-A")
+			git(remote, "commit", "-qm", "the tap")
+
+			tools := packagingTools(t, "bash", "dirname", "basename", "mkdir", "cp", "chmod", "cut", "sed", "cat")
+			realGit, err := exec.LookPath("git")
+			if err != nil {
+				t.Fatal(err)
+			}
+			tool := func(name, script string) {
+				testFile(t, filepath.Join(tools, name), "#!"+filepath.Join(tools, "bash")+`
+set -eu
+if [[ -n ${TAP_KEY:-} ]]; then echo "`+name+` $* had the tap's key" >> "$PUSHED.key"; fi
+`+script, 0700)
+			}
+			tool("sleep", "")
+			tool("gh", `case "$2" in
+view) echo "$LATEST";;
+download)
+  app=Beam-macOS.zip; [[ $LATEST = v0.13.* ]] && app=Rimokon-macOS.zip
+  [[ "$*" = "release download $LATEST --pattern $app "* ]]; echo app > "macos/build/$app";;
+esac`)
+			tool("curl", `[[ "$*" = *"/refs/tags/$LATEST.tar.gz" ]]; echo source; exit `+cmp.Or(tc.curl, "0"))
+			tool("shasum", `[[ "$1 $2" = "-a 256" ]]; read -r line < "${3:-/dev/stdin}"; case "$line" in source) echo `+tapSourceSHA+`;; app) echo `+tapAppSHA+`;; esac`)
+			tool("ruby", `[[ $1 = -c && -s $2 ]]; exit `+cmp.Or(tc.ruby, "0"))
+			testFile(t, filepath.Join(tools, "git"), "#!"+filepath.Join(tools, "bash")+`
+set -eu
+case "$1" in
+clone) echo "$2" > "$PUSHED.cloned"; exec "`+realGit+`" clone -q "$REMOTE" "$3";;
+fetch) [[ "$*" = "fetch --depth 1 origin tag $LATEST" ]];;
+push)
+  shift
+  [[ $GIT_SSH_COMMAND = "ssh -i $HOME/.ssh/tap -o IdentitiesOnly=yes -o UserKnownHostsFile=$HOME/.ssh/known_hosts -o StrictHostKeyChecking=yes" ]]
+  [[ $(cat "$HOME/.ssh/tap") = a-key && $(cat "$HOME/.ssh/known_hosts") = "github.com ssh-ed25519 "* ]]
+  echo "$*" > "$PUSHED";;
+*) if [[ -n ${TAP_KEY:-} ]]; then echo "git $* had the tap's key" >> "$PUSHED.key"; fi
+  exec "`+realGit+`" "$@";;
 esac`, 0700)
-			r := runPackaging(t, root, tools, []string{"TAP_KEY=key", "TAG=v0.13.0", "GITHUB_REPOSITORY=eyadsibai/rimokon", "PUSHED=" + pushed}, true, "-e", "-c", script)
-			got, _ := os.ReadFile(pushed)
-			if strings.TrimSpace(string(got)) != tc.want || (r.code == 0) != (tc.want != "") {
-				t.Errorf("pushed %q, want %q: %+v", got, tc.want, r)
+
+			key := map[string]string{"": "a-key"}[tc.key]
+			values := map[string]string{
+				"${{ github.token }}":                          "a-token",
+				"${{ inputs.tag || github.ref_name }}":         tc.tag,
+				releaseTapKey:                                  key,
+				"${{ secrets.HOMEBREW_TAP_DEPLOY_KEY != '' }}": strconv.FormatBool(key != ""),
+			}
+			code, out := 0, ""
+			for _, step := range releaseTapSteps(t) {
+				env := append(ciPlanEnv(home), "GITHUB_REPOSITORY=eyadsibai/rimokon", "PUSHED="+pushed, "REMOTE="+remote, "LATEST="+tc.latest, "PATH="+tools)
+				for _, v := range ciStepEnv.FindAllStringSubmatch(step.env, -1) {
+					value, ok := values[v[2]]
+					if !ok {
+						t.Fatalf("step %q has %s, which this test doesn't know", step.name, v[0])
+					}
+					env = append(env, v[1]+"="+value)
+				}
+				r := runPackaging(t, root, tools, env, true, "-e", "-c", step.script)
+				if code, out = r.code, out+r.out; code != 0 {
+					break
+				}
+			}
+			if code != tc.code || tc.says != "" && !strings.Contains(out, tc.says) {
+				t.Errorf("ended with %d, want %d, and said %q; want %q in it", code, tc.code, out, tc.says)
+			}
+			if had, err := os.ReadFile(pushed + ".key"); err == nil {
+				t.Errorf("not the push, and it had the key:\n%s", had)
+			}
+			if tc.packages == "" {
+				if got, err := os.ReadFile(pushed); err == nil {
+					t.Errorf("pushed %q", got)
+				}
+				return
+			}
+			if got := packagingRead(t, pushed+".cloned"); got != "https://github.com/eyadsibai/homebrew-tap.git\n" {
+				t.Errorf("cloned %q: that needs the key", got)
+			}
+			if got := packagingRead(t, pushed); got != "--no-verify git@github.com:eyadsibai/homebrew-tap.git HEAD\n" {
+				t.Errorf("pushed %q", got)
+			}
+			// What was pushed is the clone's commit
+			version := strings.TrimPrefix(tc.latest, "v")
+			show := exec.Command(realGit, "-C", filepath.Join(root, "tap"), "show", "--format=%s", "--name-only", "HEAD")
+			show.Env = ciPlanEnv(home)
+			committed, err := show.Output()
+			if err != nil || strings.Join(strings.Fields(string(committed)), " ") != "beam-tv "+version+" "+tc.packages {
+				t.Errorf("committed %q (%v), want beam-tv %s with %s", committed, err, version, tc.packages)
+			}
+			for _, name := range strings.Fields(tc.packages) {
+				text := packagingRead(t, filepath.Join(root, "tap", name))
+				want := []string{"refs/tags/" + tc.latest + ".tar.gz", `sha256 "` + tapSourceSHA + `"`}
+				if strings.HasPrefix(name, "Casks/") {
+					want = []string{`version "` + version + `"`, `sha256 "` + tapAppSHA + `"`}
+				}
+				packagingRequireContains(t, text, want...)
 			}
 		})
 	}
