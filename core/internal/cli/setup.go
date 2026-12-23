@@ -964,7 +964,11 @@ func (b *beam) widgetMigrate(ctx context.Context) int {
 		return b.die(err.Error())
 	}
 	if !onBar {
-		fmt.Fprintln(b.stdout, "Rimokon widget is installed, but it isn't on the bar. To put it there: omarchy plugin enable "+omarchy.ID)
+		how := "To put it there: "
+		if omarchy.Stopped(ctx, omarchy.Run) {
+			how = "Start Omarchy's shell, then run: "
+		}
+		fmt.Fprintln(b.stdout, "Rimokon widget is installed, but it isn't on the bar. "+how+"omarchy plugin enable "+omarchy.ID)
 		return 0
 	}
 	fmt.Fprintln(b.stdout, "Rimokon widget is installed; existing bar settings kept.")

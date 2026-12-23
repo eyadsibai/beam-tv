@@ -149,6 +149,7 @@ exit 1`)
 func TestWidgetMigrateSaysWhenNothingIsOnTheBar(t *testing.T) {
 	const (
 		notOnBar = "Rimokon widget is installed, but it isn't on the bar. To put it there: omarchy plugin enable eyad.rimokon\n"
+		stopped  = "Rimokon widget is installed, but it isn't on the bar. Start Omarchy's shell, then run: omarchy plugin enable eyad.rimokon\n"
 		kept     = "Rimokon widget is installed; existing bar settings kept.\n"
 		offline  = `echo 'omarchy-shell is not running' >&2; exit 1`
 	)
@@ -157,8 +158,8 @@ func TestWidgetMigrateSaysWhenNothingIsOnTheBar(t *testing.T) {
 		{"no widget", `[{"id":"eyad.rimokon","enabled":false}]`, `{"bar":{"layout":{"left":[{"id":"clock"}]}}}`, online, notOnBar},
 		{"old one switched off", `[{"id":"eyad.beam","enabled":false},{"id":"eyad.rimokon","enabled":false}]`, `{"bar":{"layout":{"left":[{"id":"clock"}]}}}`, online, notOnBar},
 		{"already moved", `[{"id":"eyad.rimokon","enabled":true}]`, `{"bar":{"layout":{"left":[{"id":"eyad.rimokon"}]}}}`, online, kept},
-		{"shell stopped, none saved", "", "", offline, notOnBar},
-		{"shell stopped, not in the layout", "", `{"bar":{"layout":{"left":[{"id":"clock"}]}}}`, offline, notOnBar},
+		{"shell stopped, none saved", "", "", offline, stopped},
+		{"shell stopped, not in the layout", "", `{"bar":{"layout":{"left":[{"id":"clock"}]}}}`, offline, stopped},
 		{"shell stopped, already moved", "", `{"bar":{"layout":{"left":["eyad.rimokon"]}}}`, offline, kept},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
