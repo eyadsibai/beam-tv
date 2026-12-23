@@ -134,10 +134,12 @@ func TestOtherPackagesDoNotWrapOptionalOrTestTools(t *testing.T) {
 	}
 }
 
+// Any two of them are the same program in the same places. The old names have no version there:
+// those packages go on getting every release.
 func TestAURPackagesReplaceEachOtherAndOldGitPackage(t *testing.T) {
-	for _, pkg := range aurPackages {
+	for _, pkg := range allAURPackages {
 		var want []string
-		for _, other := range append(slices.Clone(aurPackages), "beam-tv-git", "beam-tv<0.13.0", "beam-tv-bin<0.13.0") {
+		for _, other := range append(slices.Clone(allAURPackages), "beam-tv-git") {
 			if other != pkg {
 				want = append(want, other)
 			}

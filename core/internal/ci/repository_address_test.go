@@ -92,12 +92,12 @@ func TestReleaseStopsOnAnAURPackageItCantFillIn(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir, home := t.TempDir(), t.TempDir()
-			for _, p := range []string{"rimokon", "rimokon-bin"} {
+			for _, p := range allAURPackages {
 				text := packagingRead(t, aurFile(t, p, "PKGBUILD"))
 				ciWorkflowWrite(t, dir, "packaging/aur/"+p+"/PKGBUILD", strings.Replace(text, tc.line, tc.instead, 1))
+				ciWorkflowWrite(t, dir, "packaging/aur/"+strings.TrimSuffix(p, "-bin")+".install", "")
 			}
-			ciWorkflowWrite(t, dir, "packaging/aur/rimokon.install", "")
-			env := []string{"PATH=" + os.Getenv("PATH"), "TAG=v0.13.0", "primary=rimokon rimokon-bin", "install_file=rimokon.install", "src=aa", "amd64=bb", "arm64=cc"}
+			env := []string{"PATH=" + os.Getenv("PATH"), "TAG=v0.13.0", "primary=" + strings.Join(allAURPackages, " "), "src=aa", "amd64=bb", "arm64=cc"}
 			code, out, errs := ciWorkflowRunScript(t, dir, strings.ReplaceAll(loop, "/home/builder", home), env)
 			if (code != 0) != tc.stops {
 				t.Errorf("exit %d, want it to stop: %t\n%s%s", code, tc.stops, out, errs)

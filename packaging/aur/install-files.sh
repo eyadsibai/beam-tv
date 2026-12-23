@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# The package() step of the AUR packages (beam-tv and beam-tv-bin), run from the
+# The package() step of the AUR packages (rimokon and rimokon-bin, and their old names), run from the
 # top of Beam's source: install-files.sh <pkgdir> <beam> <pkgname>
-# <beam> is the Go program, built (beam-tv) or downloaded (beam-tv-bin).
+# <beam> is the Go program, built or downloaded (the -bin packages).
 set -euo pipefail
 pkgdir=$1 beam=$2 pkgname=$3
 name="beam-tv"

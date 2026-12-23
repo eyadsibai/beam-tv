@@ -10,27 +10,61 @@ import (
 	"testing"
 )
 
-func TestRimokonArchRenameBridge(t *testing.T) {
-	for _, pkg := range []string{"rimokon", "rimokon-bin"} {
-		t.Run(pkg, func(t *testing.T) {
-			spec := aurPKGBUILD(t, pkg)
-			for _, old := range []string{"beam-tv", "beam-tv-bin"} {
-				if !strings.Contains(spec, old+"=$pkgver") ||
-					!strings.Contains(spec, old+"<0.13.0") {
-					t.Errorf("%s must provide and replace the pre-rename %s", pkg, old)
-				}
-				packagingRequireAll(t, unquoteFields(packageField(spec, "replaces")), old+"<0.13.0")
-				packagingRequireAll(t, unquoteFields(packageField(spec, "conflicts")), old+"<0.13.0")
-			}
-		})
+// The new packages take the old ones' place when someone asks for them.
+func TestRimokonArchPackagesStandInForTheOldOnes(t *testing.T) {
+	for _, pkg := range aurPackages {
+		spec := aurPKGBUILD(t, pkg)
+		for _, old := range []string{"beam-tv", "beam-tv-bin"} {
+			packagingRequireAll(t, unquoteFields(packageField(spec, "provides")), old+"=$pkgver")
+			packagingRequireAll(t, unquoteFields(packageField(spec, "replaces")), old)
+		}
 	}
-	// Unversioned conflicts would prevent the dependency-only transition
-	// package from coexisting with its replacement.
-	for old, replacement := range map[string]string{"beam-tv": "rimokon", "beam-tv-bin": "rimokon-bin"} {
+}
+
+// oldAURPackages are the names from before the rename, with the package that each is the same as.
+var oldAURPackages = map[string]string{"beam-tv": "rimokon", "beam-tv-bin": "rimokon-bin"}
+
+// Omarchy updates the AUR's packages with yay --noconfirm, which answers no when pacman asks
+// whether to remove a package. An old package that only depends on the new one would need that,
+// and would end everybody's update, other packages' too. So each stays a package of its own.
+func TestOldAURPackagesAreTheSameProgramUnderTheirOldName(t *testing.T) {
+	own := regexp.MustCompile(`(?m)^(?:#.*|(?:pkgname|pkgdesc|provides|conflicts|replaces|install)=.*)\n`)
+	for old, renamed := range oldAURPackages {
 		text := aurPKGBUILD(t, old)
-		if !reflect.DeepEqual(unquoteFields(packageField(text, "depends")), []string{replacement}) ||
-			strings.Contains(text, "install-files.sh") || strings.Contains(text, "go build") {
-			t.Errorf("%s must be a dependency-only transition", old)
+		if got, want := own.ReplaceAllString(text, ""), own.ReplaceAllString(aurPKGBUILD(t, renamed), ""); got != want {
+			t.Errorf("%s differs from %s in more than its name:\n%s\nwant\n%s", old, renamed, got, want)
+		}
+		packagingRequireContains(t, text, "\npkgname="+old+"\n", "\ninstall=beam-tv.install\n")
+		if deps := unquoteFields(packageField(text, "depends")); !reflect.DeepEqual(deps, []string{"ffmpeg"}) {
+			t.Errorf("%s depends on %q: an update would have to bring another package in its place", old, deps)
+		}
+		if packageField(text, "replaces") != nil {
+			t.Errorf("%s would take the new package's place", old)
+		}
+	}
+}
+
+// Their message is the new packages', and says where to find those.
+func TestOldAURPackagesSayTheNewName(t *testing.T) {
+	const says = `==> Beam is now called Rimokon. This package goes on getting every release under the old name.
+==> To move to the new name whenever you like: yay -S rimokon-bin (or rimokon, built from source).
+`
+	tools := packagingTools(t, "bash", "cat", "grep")
+	for _, hook := range []string{"post_install", "post_upgrade"} {
+		run := func(file string) string {
+			r := runPackaging(t, t.TempDir(), tools, nil, false, "-e", "-c", `source "$1"; `+hook, "_", aurFile(t, file))
+			if r.code != 0 {
+				t.Fatalf("%s of %s: %+v", hook, file, r)
+			}
+			return r.out
+		}
+		if got, want := run("beam-tv.install"), run("rimokon.install")+says; got != want {
+			t.Errorf("%s of the old packages says\n%s\nwant\n%s", hook, got, want)
+		}
+	}
+	for old := range oldAURPackages {
+		if got, err := os.Readlink(aurFile(t, old, "beam-tv.install")); err != nil || got != "../beam-tv.install" {
+			t.Errorf("%s hasn't the old packages' message: %q, %v", old, got, err)
 		}
 	}
 }
@@ -45,7 +79,7 @@ func TestRimokonPackageRenameArtifacts(t *testing.T) {
 	packagingRequireContains(t, nix, "pname = \"rimokon\";", "mainProgram = \"rimokon\";", "beam-tv = rimokon;", "default = rimokon;", "$lib/bin/rimokon")
 	w := ciWorkflowRead(t, ".github/workflows/release.yml")
 	ciWorkflowContains(t, "compatible asset verification", w.jobs["release"], "rimokon-linux-amd64", "rimokon-linux-arm64", "beam-linux-amd64", "beam-linux-arm64", "Rimokon-macOS.zip", "Beam-macOS.zip", "cmp")
-	ciWorkflowContains(t, "new package publisher", w.jobs["aur"], "rimokon rimokon-bin", "beam-tv beam-tv-bin", "git ls-remote")
+	ciWorkflowContains(t, "new package publisher", w.jobs["aur"], `primary="rimokon rimokon-bin beam-tv beam-tv-bin"`)
 	unit := packagingRead(t, filepath.Join(root, "examples/systemd/rimokon-mpris.service"))
 	packagingRequireContains(t, unit, "ExecStart=%h/.local/bin/rimokon mpris", "Alias=beam-mpris.service")
 }
@@ -91,7 +125,7 @@ func TestRimokonReleaseRequiresCompleteRenameInputs(t *testing.T) {
 		{name: "complete", tag: "v0.13.0", want: "packages=yes\nrenamed=yes\n", files: []string{
 			"packaging/aur/rimokon/PKGBUILD", "packaging/aur/rimokon-bin/PKGBUILD",
 			"packaging/aur/beam-tv/PKGBUILD", "packaging/aur/beam-tv-bin/PKGBUILD",
-			"packaging/aur/install-files.sh", "packaging/aur/check-files.sh", "packaging/aur/check-arm64.sh", "packaging/aur/rimokon.install",
+			"packaging/aur/install-files.sh", "packaging/aur/check-files.sh", "packaging/aur/check-arm64.sh", "packaging/aur/rimokon.install", "packaging/aur/beam-tv.install",
 			"packaging/homebrew/Formula/rimokon.rb", "packaging/homebrew/Casks/rimokon.rb",
 			"packaging/homebrew/tap.sh",
 			"examples/systemd/rimokon-mpris.service",
