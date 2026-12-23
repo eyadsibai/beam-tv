@@ -216,7 +216,7 @@ func TestCheckingDebugSettingsDoesNotMigrateOldConfig(t *testing.T) {
 	if read(t, conf) != confText || read(t, legacy) != legacyText {
 		t.Fatal("checking debugging changed settings")
 	}
-	if _, err := os.Stat(filepath.Join(home, "state", "beam", "learned")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(home, "state", "rimokon", "learned")); !os.IsNotExist(err) {
 		t.Fatalf("checking debugging migrated settings: %v", err)
 	}
 }
