@@ -342,3 +342,25 @@ func TestTyping_WithADBTextADBCantType(t *testing.T) {
 	h.wantEdits(edit{"héllo", 5, 5, 1})
 	h.wantADB()
 }
+
+func TestApps_ExplicitPackageIsNotAKnownName(t *testing.T) {
+	h := newTV(t)
+	// The dotted name is a valid package, even though removing punctuation
+	// would make it the title of an app in Beam's catalogue.
+	h.Beam("tv", "app", "Prime.Video").Want(0, "", "")
+	h.wantLaunches(market + "Prime.Video")
+	if s := h.state(); s.App != "Prime.Video" {
+		t.Errorf("opened %q instead of the explicit package", s.App)
+	}
+	h.Beam("app", "Prime Video").Want(0, "", "")
+	h.Beam("app", "Prime V").Want(0, "", "")
+	h.Beam("app", "spotify:").Want(0, "", "")
+	h.wantLaunches(market+"Prime.Video", market+"com.amazon.amazonvideo.livingroom", market+"com.amazon.amazonvideo.livingroom", "spotify:")
+}
+
+func TestApps_CloseExplicitPackageIsNotAKnownName(t *testing.T) {
+	h := newTV(t)
+	h.withADB(nil)
+	h.Beam("tv", "close", "Prime.Video").Want(0, "closed Prime.Video\n", "")
+	h.wantADB(append(h.connectCalls(), h.shell("am force-stop Prime.Video"))...)
+}

@@ -620,6 +620,8 @@ func TestFindApp(t *testing.T) {
 	for words, want := range map[string]device.App{"netflix": {ID: "com.netflix.ninja"}, "Prime Video": {ID: "com.amazon.amazonvideo.livingroom"},
 		"jelly": {ID: "org.jellyfin.androidtv"}, "Prime V": {ID: "com.amazon.amazonvideo.livingroom"},
 		"com.example.app": {ID: "com.example.app"}, "spotify:track:x": {ID: "spotify:track:x", Name: "the link"},
+		"Prime.Video": {ID: "Prime.Video"}, "spotify:": {ID: "spotify:", Name: "the link"},
+		"youtube.leanback.v4":      {ID: "com.google.android.youtube.tv"},
 		"1.x:y":                    {ID: "1.x:y"},
 		"https://example.com/?t=s": {ID: "https://example.com/?t=s", Name: "the link"}} {
 		if a, err := (&Driver{}).findApp(strings.Fields(words)); err != nil || a != want {

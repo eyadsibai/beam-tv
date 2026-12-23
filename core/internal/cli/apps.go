@@ -127,10 +127,10 @@ func (c *command) appsAll(ctx context.Context, asJSON bool) int {
 	return 0
 }
 
-// findApp is the app best matching the words: an id or name exactly (any case), then one
-// containing them, then, for a word with a dot, an id the TV's list leaves out (an input:
-// com.webos.app.hdmi1). apps is the list if asked already. code is the exit code when
-// there's none (said already).
+// findApp is the app best matching the words: an id or name exactly (any case),
+// then a single dotted id the TV's list leaves out (Home or an HDMI input), then
+// a name or id containing the words. apps is the list if asked already. code is
+// the exit code when there's none (said already).
 func (c *command) findApp(ctx context.Context, s device.Session, name string, words []string, apps []device.App) (app device.App, code int) {
 	q := py.Lower(strings.Join(words, " "))
 	if py.Strip(q) == "" {
@@ -147,13 +147,13 @@ func (c *command) findApp(ctx context.Context, s device.Session, name string, wo
 			return a, 0
 		}
 	}
+	if strings.Contains(q, ".") && !strings.Contains(q, " ") {
+		return device.App{ID: q, Name: label(s, q, apps)}, 0
+	}
 	for _, a := range apps {
 		if strings.Contains(py.Lower(a.Name), q) || strings.Contains(py.Lower(a.ID), q) {
 			return a, 0
 		}
-	}
-	if strings.Contains(q, ".") && !strings.Contains(q, " ") {
-		return device.App{ID: q, Name: label(s, q, apps)}, 0
 	}
 	return app, c.usage(fmt.Sprintf("no app matching %s; see: %s apps", py.Repr(q), c.voice().named()))
 }

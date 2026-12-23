@@ -63,10 +63,14 @@ func inputApp(id string) string {
 }
 
 func (s *Sim) launchPoints() []app {
+	points := launchPoints
 	if s.opts.Moonlight {
-		return append(slices.Clip(launchPoints), app{"com.limelight.webos", "Moonlight"})
+		points = append(slices.Clip(points), app{"com.limelight.webos", "Moonlight"})
 	}
-	return launchPoints
+	if s.opts.HomeDashboard {
+		points = append(slices.Clip(points), app{"com.webos.app.homeconnect", "Home Dashboard"})
+	}
+	return points
 }
 
 func randomHex(n int) string {
