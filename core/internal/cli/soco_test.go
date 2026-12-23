@@ -206,7 +206,7 @@ func TestStatusWithASpeaker(t *testing.T) {
 
 	t.Setenv("BEAM_LOG_DEBUG", "1")
 	log := func() string {
-		file := filepath.Join(home, "state", "beam", "beam.log")
+		file := filepath.Join(home, "state", "rimokon", "beam.log")
 		b, _ := os.ReadFile(file)
 		os.Remove(file)
 		return string(b)

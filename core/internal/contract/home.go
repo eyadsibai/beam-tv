@@ -65,7 +65,8 @@ func New(t testing.TB) *Home {
 		"DBUS_SESSION_BUS_ADDRESS": "unix:path=" + h.Path("run/bus"), "DBUS_SYSTEM_BUS_ADDRESS": "unix:path=" + h.Path("run/bus"),
 		"http_proxy": deadProxy, "https_proxy": deadProxy, "HTTP_PROXY": deadProxy, "HTTPS_PROXY": deadProxy,
 	}
-	for _, d := range []string{"bin", "tmp", "run", "config/beam", "install/bin"} {
+	// An upgraded install: its folders have the old name (contract/renamed has the new one's)
+	for _, d := range []string{"bin", "tmp", "run", "config/beam", "state/beam", "cache/beam", "install/bin"} {
 		h.must(os.MkdirAll(h.Path(d), 0o700))
 	}
 	t.Cleanup(func() {
@@ -76,7 +77,7 @@ func New(t testing.TB) *Home {
 	t.Cleanup(h.check)
 
 	h.must(installBeam(beam, h.Path("install/bin/beam")))
-	for _, name := range []string{"beam", "cast", "dlna", "tv-screen"} {
+	for _, name := range []string{"beam", "rimokon", "cast", "dlna", "tv-screen"} {
 		if name != "beam" {
 			h.must(os.Symlink("beam", h.Path("install/bin", name)))
 		}
@@ -211,6 +212,20 @@ func (h *Home) Without(names ...string) *Home {
 		delete(without.env, name)
 	}
 	return &without
+}
+
+// Before is the home as a Beam from before the rename has it: it only knows its folders by the
+// old name, whatever is there under the new one. (Its own XDG folders each hold only `beam`, a
+// link to the home's.)
+func (h *Home) Before() *Home {
+	h.t.Helper()
+	var env []string
+	for _, d := range []struct{ name, base string }{{"XDG_CONFIG_HOME", "config"}, {"XDG_STATE_HOME", "state"}, {"XDG_CACHE_HOME", "cache"}} {
+		h.must(os.MkdirAll(h.Path("before", d.base), 0o700))
+		h.must(os.Symlink(h.Path(d.base, "beam"), h.Path("before", d.base, "beam")))
+		env = append(env, d.name+"="+h.Path("before", d.base))
+	}
+	return h.With(env...)
 }
 
 // Input is the home with this as what Beam's runs read on stdin (nothing, otherwise).

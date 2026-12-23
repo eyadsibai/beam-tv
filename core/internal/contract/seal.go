@@ -22,6 +22,7 @@ import (
 
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/naming"
 	"github.com/pelletier/go-toml/v2"
 )
 
@@ -59,7 +60,7 @@ var buses = []string{"DBUS_SESSION_BUS_ADDRESS", "DBUS_SYSTEM_BUS_ADDRESS"}
 // unseals is a script that changes what is checked here, for what it runs.
 var unseals = regexp.MustCompile(`\b(?:` + sealedNames + `)\+?=`)
 
-var sealedNameList = slices.Concat(folders, buses, leadsOut, []string{"BEAM_NO_DISCOVERY", hyprland, pretendDesktop})
+var sealedNameList = slices.Concat(folders, buses, leadsOut, []string{"BEAM_NO_DISCOVERY", "RIMOKON_NO_DISCOVERY", hyprland, pretendDesktop})
 
 var sealedNames = strings.Join(sealedNameList, "|")
 
@@ -102,9 +103,23 @@ var realTools = sync.OnceValue(func() map[string]string {
 	return at
 })
 
+// asRead is the environment as beam reads it: RIMOKON_X is BEAM_X, and wins.
+func asRead(env map[string]string) map[string]string {
+	out := maps.Clone(env)
+	for name, value := range env {
+		if as := naming.Variable(name); as != name {
+			delete(out, name)
+			out[as] = value
+		}
+	}
+	return out
+}
+
 // sealed is nil when a run in this home with these arguments, this on stdin and this
-// environment can reach only the home and loopback.
-func sealed(home string, args []string, input string, env map[string]string, lab *Network) error {
+// environment can reach only the home and loopback. The run gets the variables by both names:
+// beam reads the new one's (asRead), and a script or an older beam the old one's (raw).
+func sealed(home string, args []string, input string, raw map[string]string, lab *Network) error {
+	env := asRead(raw)
 	r := rules{lab: lab != nil && lab.checked}
 	if emulatorMode {
 		if err := CheckEmulatorNetwork(); err != nil {
@@ -138,8 +153,13 @@ func sealed(home string, args []string, input string, env map[string]string, lab
 	if dir, ok := env[pretendDesktop]; ok && !inside(home, dir) {
 		return fmt.Errorf("%s is %q, outside the scratch home", pretendDesktop, dir)
 	}
-	if off := env["BEAM_NO_DISCOVERY"]; off != "1" && !(r.lab && off == "") {
-		return fmt.Errorf("BEAM_NO_DISCOVERY is %q: beam would search the network", env["BEAM_NO_DISCOVERY"])
+	searches := func(off string) bool { return off != "1" && !(r.lab && off == "") }
+	off := env["BEAM_NO_DISCOVERY"]
+	if old, set := raw["BEAM_NO_DISCOVERY"]; set && !searches(off) {
+		off = old
+	}
+	if searches(off) {
+		return fmt.Errorf("BEAM_NO_DISCOVERY is %q: beam would search the network", off)
 	}
 	programs, err := os.ReadDir(env["PATH"])
 	if err != nil {
@@ -152,8 +172,8 @@ func sealed(home string, args []string, input string, env map[string]string, lab
 		}
 		return fmt.Errorf("%s on the PATH is %s, neither the plain tool of that name nor a stand-in", p.Name(), path)
 	}
-	for name, value := range env {
-		if err := cmp.Or(r.onlyLoopback(value), r.safeSetting(name, value)); err != nil {
+	for name, value := range raw { // whichever of the two names is read
+		if err := cmp.Or(r.onlyLoopback(value), r.safeSetting(naming.Variable(name), value)); err != nil {
 			return fmt.Errorf("%s: %w", name, err)
 		}
 	}
@@ -178,7 +198,7 @@ func (r rules) sealedFiles(home string) error {
 		home = resolved
 	}
 	programs := []string{filepath.Join(home, "bin"), filepath.Join(home, "install")} // checked above, or the checkout's
-	path := filepath.Join(home, "config", "beam", "config.toml")
+	path := filepath.Join(naming.Path(filepath.Join(home, "config")), "config.toml") // the one that beam reads
 	target, _ := filepath.EvalSymlinks(path)
 	err := filepath.WalkDir(home, func(path string, d os.DirEntry, err error) error {
 		switch {

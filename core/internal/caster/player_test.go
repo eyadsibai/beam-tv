@@ -814,7 +814,7 @@ func TestAFileItCantRead(t *testing.T) {
 	k.do("play", on("192.0.2.1"), filepath.Join(k.dir, "nothing.mp4"))
 	k.settle()
 	k.is("error", "file is gone: "+filepath.Join(k.dir, "nothing.mp4"))
-	log, _ := os.ReadFile(filepath.Join(k.dir, "state", "beam", "beam.log"))
+	log, _ := os.ReadFile(filepath.Join(k.dir, "state", "rimokon", "beam.log"))
 	if !strings.Contains(string(log), "error (file, 1 of 1): can't read the file") ||
 		!strings.Contains(string(log), "error (file, 1 of 1): the file is gone") || strings.Contains(string(log), ".mp4") {
 		t.Errorf("%s", log)

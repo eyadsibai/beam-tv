@@ -164,7 +164,7 @@ func TestInstalledBinaryAndAliases(t *testing.T) {
 			t.Errorf("retired alias in %s: %v", dir, err)
 		}
 	}
-	for _, name := range []string{"beam", "cast", "dlna", "tv-screen"} {
+	for _, name := range []string{"beam", "rimokon", "cast", "dlna", "tv-screen"} {
 		link, err := os.Stat(h.Path("bin", name))
 		h.must(err)
 		if !os.SameFile(beam, link) {
@@ -236,6 +236,7 @@ func TestAnUnsealedRunIsRefused(t *testing.T) {
 		"config":      {func(h *Home) *Home { return h.With("XDG_CONFIG_HOME=" + outside) }, "XDG_CONFIG_HOME is"},
 		"runtime dir": {func(h *Home) *Home { return h.With("XDG_RUNTIME_DIR=") }, "XDG_RUNTIME_DIR is"},
 		"a folder's link": {func(h *Home) *Home {
+			h.must(os.RemoveAll(h.Path("state")))
 			h.must(os.Symlink(outside, h.Path("state")))
 			return h
 		}, "XDG_STATE_HOME is"},

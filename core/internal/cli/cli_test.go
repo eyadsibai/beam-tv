@@ -348,7 +348,7 @@ func TestStatusHelpers(t *testing.T) {
 // A command gets its line in the log, preserving the existing component and redaction.
 func TestMainLogsTheCommand(t *testing.T) {
 	home := sandbox(t, "[tv.living]\nmac = 'aa:bb:cc:dd:ee:ff'\nkind = 'lg'\nhost = '127.0.0.1'\n")
-	log := filepath.Join(home, "state", "beam", "beam.log")
+	log := filepath.Join(home, "state", "rimokon", "beam.log")
 	stderr := os.Stderr
 	devnull, _ := os.Open(os.DevNull)
 	os.Stderr = devnull
@@ -374,7 +374,7 @@ func TestBrokenInstallLogsTheVerbOnly(t *testing.T) {
 	os.Stderr = devnull
 	code := Main([]string{"cast", "/home/me/secret film.mkv"})
 	os.Stderr = stderr
-	b, _ := os.ReadFile(filepath.Join(home, "state", "beam", "beam.log"))
+	b, _ := os.ReadFile(filepath.Join(home, "state", "rimokon", "beam.log"))
 	if code != 127 || strings.Contains(string(b), "secret") || !strings.Contains(string(b), "] cast: exit 127") {
 		t.Errorf("exit %d, log %q", code, b)
 	}

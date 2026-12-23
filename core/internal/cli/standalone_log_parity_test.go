@@ -119,7 +119,7 @@ func TestStandaloneStatusToleratesUnreachableDevicesWithoutErrorLog(t *testing.T
 	if strings.Contains(log, " ERROR ") {
 		t.Fatal("a tolerated status failure reached the error log")
 	}
-	left, err := filepath.Glob(filepath.Join(home, "state", "beam", ".err.*"))
+	left, err := filepath.Glob(filepath.Join(home, "state", "rimokon", ".err.*"))
 	if err != nil || len(left) != 0 {
 		t.Fatalf("status left error files: %v, %v", left, err)
 	}
