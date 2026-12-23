@@ -34,5 +34,6 @@ func (s *session) migratePlugin(ctx context.Context) error {
 		err = s.exec(ctx, path, "", args, &out, &out)
 		return out.Bytes(), err
 	}
-	return omarchy.Migrate(ctx, s.Home, run)
+	_, err := omarchy.Migrate(ctx, s.Home, run)
+	return err
 }

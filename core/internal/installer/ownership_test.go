@@ -206,7 +206,7 @@ func TestCanonicalHomeReachesInstallerChild(t *testing.T) {
 	f.wantCode(0)
 	wantFile(t, receipt, actual+"\n")
 	wantLink(t, filepath.Join(actual, beamRel), f.srcPath(beamRel))
-	if !strings.Contains(f.out.String(), "Installed Beam into "+rawHome+"\n") {
+	if !strings.Contains(f.out.String(), "Installed Rimokon into "+rawHome+"\n") {
 		t.Errorf("changed supplied HOME display: %q", f.out.String())
 	}
 }

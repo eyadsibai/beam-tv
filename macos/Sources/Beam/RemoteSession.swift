@@ -98,7 +98,7 @@ final class RemoteSession: ObservableObject {
         audioTarget = nil
         targetProtocol = store?.tvKind == "lg"
         if targetProtocol && store?.pipeTargetSupported != true {
-            error = "Update beam to verify this LG remote connection."
+            error = "Update Rimokon to verify this LG remote connection."
             return
         }
         pipeTVID = targetProtocol ? (store?.tvID ?? targetTVID) : targetTVID

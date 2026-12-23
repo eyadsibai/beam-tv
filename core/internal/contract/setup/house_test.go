@@ -342,7 +342,7 @@ const pluginRepo = "https://github.com/eyadsibai/omarchy-rimokon-plugin"
 func TestSetup_TheBarWidgetIsOffered(t *testing.T) {
 	h := newHome(t)
 	h.Stub("omarchy", `echo "$*" >> '`+h.Path("omarchy-runs")+"'\n"+`[ "$1 $2" = "plugin list" ] && echo "[]"`+"\nexit 0")
-	ask := "add Beam's widget to the Omarchy bar? (omarchy plugin add " + pluginRepo + " --enable) [Y/n] "
+	ask := "add Rimokon's widget to the Omarchy bar? (omarchy plugin add " + pluginRepo + " --enable) [Y/n] "
 	h.setup([]contract.Device{bravia}, nil) // nobody to ask
 	if ran := h.lines("omarchy-runs"); len(ran) > 0 {
 		t.Errorf("with nobody to ask, omarchy ran %q", ran)
@@ -361,14 +361,14 @@ func TestSetup_ABarWidgetThatsThereButOff(t *testing.T) {
 	h := newHome(t)
 	runs := h.Path("omarchy-runs")
 	h.Stub("omarchy", `echo "$*" >> '`+runs+"'\n"+`[ "$1 $2" = "plugin list" ] || exit 1`+"\n"+
-		`echo '[{"id": "eyad.beam", "enabled": false}]'`)
-	ask := "put Beam's widget on the Omarchy bar? (omarchy plugin enable eyad.beam) [Y/n] "
+		`echo '[{"id": "eyad.rimokon", "enabled": false}]'`)
+	ask := "put Rimokon's widget on the Omarchy bar? (omarchy plugin enable eyad.rimokon) [Y/n] "
 	r := h.setup([]contract.Device{bravia}, []contract.Answer{asked("name for Bravia", ""), asked(ask, "Y")})
 	ended(t, r)
-	if ran := h.lines("omarchy-runs"); !slices.Equal(ran, []string{"plugin list --json", "plugin enable eyad.beam"}) {
+	if ran := h.lines("omarchy-runs"); !slices.Equal(ran, []string{"plugin list --json", "plugin enable eyad.rimokon"}) {
 		t.Errorf("omarchy ran %q", ran)
 	}
-	if !strings.Contains(r.Out, "beam: that didn't work; try: omarchy plugin enable eyad.beam\n") {
+	if !strings.Contains(r.Out, "beam: that didn't work; try: omarchy plugin enable eyad.rimokon\n") {
 		t.Errorf("the terminal shows %q", r.Out)
 	}
 	h.Stub("omarchy", `echo "$*" >> '`+runs+"'\n"+`echo '[{"id": "eyad.beam", "enabled": true}]'`)
@@ -387,7 +387,7 @@ func TestSetup_ABarWidgetThatsThereButOff(t *testing.T) {
 func TestSetup_ABarWidgetThatCantBeAdded(t *testing.T) {
 	h := newHome(t)
 	h.Stub("omarchy", `[ "$1 $2" = "plugin list" ] && echo "[]" || { echo "no network" >&2; exit 1; }`)
-	r := h.setup([]contract.Device{bravia}, []contract.Answer{asked("name for Bravia", ""), asked("add Beam's widget to the Omarchy bar?", "y")})
+	r := h.setup([]contract.Device{bravia}, []contract.Answer{asked("name for Bravia", ""), asked("add Rimokon's widget to the Omarchy bar?", "y")})
 	ended(t, r) // the TV is set up all the same
 	if !strings.Contains(r.Out, "\nno network\nbeam: that didn't work; try: omarchy plugin add "+pluginRepo+" --enable\n") {
 		t.Errorf("the terminal shows %q", r.Out)
@@ -412,5 +412,27 @@ func TestSetup_HelpSearchesNothing(t *testing.T) {
 	want(t, h.setup([]contract.Device{bravia}, nil, "--help"), 0, regexp.MustCompile(`\Abeam setup \[ip\] `), "")
 	if heard := h.heard["192.0.2.9"].SSDP; len(heard) > 0 {
 		t.Errorf("Bravia heard %v", heard)
+	}
+}
+
+// The old widget is archived: one that's switched off is never offered again, the new one is.
+func TestSetup_AnArchivedWidgetThatsOffIsNotOffered(t *testing.T) {
+	for _, tc := range []struct{ name, list, ask, run string }{
+		{"only the old one", `[{"id":"eyad.beam","enabled":false}]`,
+			"add Rimokon's widget to the Omarchy bar? (omarchy plugin add " + pluginRepo + " --enable) [Y/n] ",
+			"plugin add " + pluginRepo + " --enable"},
+		{"the new one is there too", `[{"id":"eyad.beam","enabled":false},{"id":"eyad.rimokon","enabled":false}]`,
+			"put Rimokon's widget on the Omarchy bar? (omarchy plugin enable eyad.rimokon) [Y/n] ",
+			"plugin enable eyad.rimokon"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHome(t)
+			h.Stub("omarchy", `echo "$*" >> '`+h.Path("omarchy-runs")+"'\n"+
+				`if [ "$1 $2" = "plugin list" ]; then echo '`+tc.list+`'; fi`)
+			ended(t, h.setup([]contract.Device{bravia}, []contract.Answer{asked("name for Bravia", ""), asked(tc.ask, "y")}))
+			if ran := h.lines("omarchy-runs"); !slices.Equal(ran, []string{"plugin list --json", tc.run}) {
+				t.Errorf("omarchy ran %q", ran)
+			}
+		})
 	}
 }

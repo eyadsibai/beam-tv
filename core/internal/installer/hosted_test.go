@@ -285,7 +285,7 @@ func TestHostedCheckoutInstaller(t *testing.T) {
 		menu := f.homePath(".config/omarchy/extensions/omarchy-menu.jsonc")
 		for range 2 {
 			result := f.ok()
-			if !strings.Contains(result.out, "Installed Beam") || strings.Contains(result.out+result.err, "Omarchy menu") || strings.Contains(result.out, "omarchy plugin enable") {
+			if !strings.Contains(result.out, "Installed Rimokon") || strings.Contains(result.out+result.err, "Omarchy menu") || strings.Contains(result.out, "omarchy plugin enable") {
 				t.Errorf("unexpected Omarchy interaction: %q, %q", result.out, result.err)
 			}
 			wantAbsent(t, menu)

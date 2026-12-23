@@ -58,19 +58,16 @@ func (p Plugins) State(id string) State {
 }
 
 // Preferred chooses the enabled replacement ahead of the old plugin. The old
-// plugin remains the route when a replacement has been installed but not enabled.
+// plugin remains the route while it's the enabled one. Switched off, it counts as
+// missing: it's archived, so nothing may offer to turn it on again.
 func (p Plugins) Preferred() (string, State) {
-	for _, state := range []State{Enabled, Disabled} {
-		for _, id := range []string{ID, LegacyID} {
-			if p.State(id) == state {
-				return id, state
-			}
-		}
+	if p.State(ID) != Enabled && p.State(LegacyID) == Enabled {
+		return LegacyID, Enabled
 	}
 	if p == nil {
 		return LegacyID, Unknown
 	}
-	return ID, Missing
+	return ID, p.State(ID)
 }
 
 func Read(ctx context.Context) Plugins {

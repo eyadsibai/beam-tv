@@ -138,7 +138,7 @@ final class Store: ObservableObject {
     var failing: Bool { !actionError.shown().isEmpty || !lastError.isEmpty }
 
     var statusLine: String {
-        if missingCLI { return "The beam command isn't installed" }
+        if missingCLI { return "The rimokon command isn't installed" }
         if !busy.isEmpty { return busy }
         if !actionError.shown().isEmpty { return actionError.shown() }
         if !lastError.isEmpty { return lastError }

@@ -45,7 +45,7 @@ over HDMI-CEC. Set up one TV or all of them; run it again any time to add anothe
 found? The TV must be on and on the same network as this machine
 (not a guest network); you can also give its address: beam setup 192.168.1.20, even when
 it's on another network of your home that this machine can reach
-On Omarchy, without Beam's bar widget, it then offers to put it on the bar (asks first).
+On Omarchy, without Rimokon's bar widget, it then offers to put it on the bar (asks first).
 `
 
 // kindWords say what Beam can do with each kind of TV, in setup's list ("": casting only).
@@ -955,17 +955,22 @@ func (b *beam) widgetStatus(ctx context.Context, showID bool) int {
 func (b *beam) widgetMigrate(ctx context.Context) int {
 	b.logAs = "-"
 	home, err := os.UserHomeDir()
+	onBar := false
 	if err == nil {
-		err = omarchy.InstallAndMigrate(ctx, home, omarchy.Run)
+		onBar, err = omarchy.InstallAndMigrate(ctx, home, omarchy.Run)
 	}
 	if err != nil {
 		return b.die(err.Error())
+	}
+	if !onBar {
+		fmt.Fprintln(b.stdout, "Rimokon widget is installed, but it isn't on the bar. To put it there: omarchy plugin enable "+omarchy.ID)
+		return 0
 	}
 	fmt.Fprintln(b.stdout, "Rimokon widget is installed; existing bar settings kept.")
 	return 0
 }
 
-// offerWidget offers to put Beam's widget on Omarchy's bar, where it isn't yet (Beam installed
+// offerWidget offers to put Rimokon's widget on Omarchy's bar, where it isn't yet (Rimokon installed
 // first, from the AUR say). Only in a terminal (in and out: omarchy plugin add and enable ask
 // their own questions there) and only on a yes, so the bar's config is never changed unasked;
 // nothing at all when Omarchy's shell can't be asked.
@@ -974,13 +979,13 @@ func (b *beam) offerWidget(ctx context.Context) error {
 		return nil
 	}
 	args := []string{"plugin", "add", omarchy.Repo, "--enable"}
-	question := "add Beam's widget to the Omarchy bar?"
+	question := "add Rimokon's widget to the Omarchy bar?"
 	id, state := omarchy.Read(ctx).Preferred()
 	switch state {
 	case omarchy.Unknown, omarchy.Enabled:
 		return ctx.Err()
 	case omarchy.Disabled:
-		args, question = []string{"plugin", "enable", id}, "put Beam's widget on the Omarchy bar?"
+		args, question = []string{"plugin", "enable", id}, "put Rimokon's widget on the Omarchy bar?"
 	}
 	cmd := "omarchy " + strings.Join(args, " ")
 	fmt.Fprintln(b.stdout)

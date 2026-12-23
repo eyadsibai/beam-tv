@@ -224,7 +224,7 @@ struct VolumePipeTests {
         let legacyRemote = RemoteSession()
         legacyRemote.store = legacy
         legacyRemote.start()
-        try check(!legacyRemote.connected && !legacyRemote.pipeReady && legacyRemote.error.contains("Update beam"), "old CLI enabled an unverified LG pipe")
+        try check(!legacyRemote.connected && !legacyRemote.pipeReady && legacyRemote.error.contains("Update Rimokon"), "old CLI enabled an unverified LG pipe")
         legacyRemote.stop()
     }
 

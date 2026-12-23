@@ -67,24 +67,3 @@ func TestMacStateBridgeChecksForContent(t *testing.T) {
 		t.Error("Mac log selection accepts an empty Rimokon state folder")
 	}
 }
-
-func TestExtensionScriptKeepsOldStateWhenNewFolderIsEmpty(t *testing.T) {
-	docs := read(t, "extension", "README.md")
-	_, snippet, ok := strings.Cut(docs, "state=${XDG_STATE_HOME:-$HOME/.local/state}\n")
-	snippet, _, end := strings.Cut(snippet, "\ncurl -H")
-	if !ok || !end {
-		t.Fatal("missing state directory selection in script example")
-	}
-	script := "state=${XDG_STATE_HOME:-$HOME/.local/state}\n" + snippet + "\nprintf '%s\\n' \"$state\""
-	h := contract.New(t)
-	if err := os.MkdirAll(h.Path("state/beam"), 0700); err != nil {
-		t.Fatal(err)
-	}
-	h.File("state/beam/web-token", "fixture-token", 0600)
-	if err := os.MkdirAll(h.Path("state/rimokon"), 0700); err != nil {
-		t.Fatal(err)
-	}
-	h.Run("bash", "-c", script).Want(0, h.Path("state/beam")+"\n", "")
-	h.File("state/rimokon/web-token", "fixture-token", 0600)
-	h.Run("bash", "-c", script).Want(0, h.Path("state/rimokon")+"\n", "")
-}

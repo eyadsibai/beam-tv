@@ -40,10 +40,11 @@ func Installed(home, id string) bool {
 // InstallAndMigrate is the explicit upgrade command shown by the old mirror.
 // Adding the new plugin without enabling it leaves the old layout untouched
 // until Migrate can preserve its actual placement.
-func InstallAndMigrate(ctx context.Context, home string, run Runner) error {
+// onBar is Migrate's: whether the widget is on the bar afterwards.
+func InstallAndMigrate(ctx context.Context, home string, run Runner) (onBar bool, err error) {
 	if !Installed(home, ID) {
 		if _, err := os.Lstat(filepath.Dir(manifestPath(home, ID))); !os.IsNotExist(err) {
-			return fmt.Errorf("the %s plugin folder exists but has no matching manifest", ID)
+			return false, fmt.Errorf("the %s plugin folder exists but has no matching manifest", ID)
 		}
 		addCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
 		out, err := run(addCtx, "omarchy", "plugin", "add", Repo, "--yes")
@@ -52,7 +53,7 @@ func InstallAndMigrate(ctx context.Context, home string, run Runner) error {
 		// that is the only failed step, the exact new manifest proves the
 		// installation succeeded and the saved layout can still be migrated.
 		if err != nil && !(Installed(home, ID) && shellNotRunning(out)) {
-			return fmt.Errorf("couldn't add %s: %w: %s", ID, err, strings.TrimSpace(string(out)))
+			return false, fmt.Errorf("couldn't add %s: %w: %s", ID, err, strings.TrimSpace(string(out)))
 		}
 	}
 	return Migrate(ctx, home, run)
@@ -281,61 +282,69 @@ func moveSaved(home string, raw []byte) ([]byte, error) {
 	return append(data, '\n'), nil
 }
 
-func migrateSaved(home string) error {
+func migrateSaved(home string) (onBar bool, err error) {
 	path := filepath.Join(home, ".config", "omarchy", "shell.json")
 	info, err := os.Lstat(path)
 	if os.IsNotExist(err) {
-		return nil
+		return false, nil
 	}
 	if err != nil {
-		return err
+		return false, err
 	}
 	parent, err := filepath.EvalSymlinks(filepath.Dir(path))
 	if err != nil || parent != filepath.Dir(path) || !info.Mode().IsRegular() {
-		return fmt.Errorf("Omarchy shell settings are managed; start the shell and run rimokon --widget-migrate")
+		return false, fmt.Errorf("Omarchy shell settings are managed; start the shell and run rimokon --widget-migrate")
 	}
 	old, err := os.ReadFile(path)
 	if err != nil {
-		return err
+		return false, err
 	}
 	data, err := moveSaved(home, old)
 	if err != nil {
-		return err
+		return false, err
 	}
+	l, err := readLayout(data)
+	if err != nil {
+		return false, err
+	}
+	_, onBar = l.find(ID)
 	if bytes.Equal(data, old) {
-		return nil
+		return onBar, nil
 	}
 	stage, err := os.CreateTemp(parent, ".shell-rename-")
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer os.Remove(stage.Name())
 	defer stage.Close()
 	if err := stage.Chmod(info.Mode().Perm()); err != nil {
-		return err
+		return false, err
 	}
 	if _, err := stage.Write(data); err != nil {
-		return err
+		return false, err
 	}
 	if err := stage.Sync(); err != nil {
-		return err
+		return false, err
 	}
 	if err := stage.Close(); err != nil {
-		return err
+		return false, err
 	}
 	// A concurrent edit or a managed-file replacement must not be overwritten.
 	current, err := os.Lstat(path)
 	if err != nil {
-		return err
+		return false, err
 	}
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if !os.SameFile(info, current) || !bytes.Equal(raw, old) {
-		return fmt.Errorf("Omarchy shell settings changed during migration; try again")
+		return false, fmt.Errorf("Omarchy shell settings changed during migration; try again")
 	}
-	return os.Rename(stage.Name(), path)
+	if err := os.Rename(stage.Name(), path); err != nil {
+		return false, err
+	}
+	return onBar, nil
 }
 
 // Migrate swaps one enabled widget for the other. Omarchy's bar setter changes
@@ -343,9 +352,10 @@ func migrateSaved(home string) error {
 // not revive the old one. A string entry has no settings, so insert the new
 // widget at its old index before removing the original. Never disable old
 // before the new manifest is discovered and its placement confirmed.
-func Migrate(ctx context.Context, home string, run Runner) error {
+// onBar is whether the new widget is on the bar afterwards: with neither there, nothing was moved.
+func Migrate(ctx context.Context, home string, run Runner) (onBar bool, err error) {
 	if !Installed(home, ID) {
-		return fmt.Errorf("the %s plugin is not installed", ID)
+		return false, fmt.Errorf("the %s plugin is not installed", ID)
 	}
 	call := func(tool string, args ...string) ([]byte, error) {
 		attempt, cancel := context.WithTimeout(ctx, 5*time.Second)
@@ -361,7 +371,7 @@ func Migrate(ctx context.Context, home string, run Runner) error {
 		if shellNotRunning(out) {
 			return migrateSaved(home)
 		}
-		return err
+		return false, err
 	}
 	list := func() Plugins {
 		out, err := call("omarchy", "plugin", "list", "--json")
@@ -378,99 +388,100 @@ func Migrate(ctx context.Context, home string, run Runner) error {
 			break
 		}
 		if plugins == nil {
-			return fmt.Errorf("couldn't read the Omarchy plugin list; leaving %s as it was", LegacyID)
+			return false, fmt.Errorf("couldn't read the Omarchy plugin list; leaving %s as it was", LegacyID)
 		}
 		select {
 		case <-ctx.Done():
-			return ctx.Err()
+			return false, ctx.Err()
 		case <-time.After(50 * time.Millisecond):
 		}
 	}
 	if state := plugins.State(ID); state != Enabled && state != Disabled {
-		return fmt.Errorf("Omarchy did not discover %s; leaving %s as it was", ID, LegacyID)
+		return false, fmt.Errorf("Omarchy did not discover %s; leaving %s as it was", ID, LegacyID)
 	}
 	out, err = call("omarchy-shell", "shell", "listShellConfig")
 	if err != nil {
-		return err
+		return false, err
 	}
 	layout, err := readLayout(out)
 	if err != nil {
-		return err
+		return false, err
 	}
 	old, found := layout.find(LegacyID)
 	if !found {
-		return nil
+		_, onBar := layout.find(ID)
+		return onBar, nil
 	}
 	replacement, newFound := layout.find(ID)
 	if newFound {
 		keepOld, err := layout.preferLegacy(home, old, replacement)
 		if err != nil {
-			return err
+			return false, err
 		}
 		if keepOld {
 			// Only remove the default copy. The old configured slot remains
 			// active until the ordinary, already-verified replacement below.
 			if _, err := call("omarchy", "plugin", "disable", ID); err != nil {
-				return err
+				return false, err
 			}
 			out, err = call("omarchy-shell", "shell", "listShellConfig")
 			if err != nil {
-				return err
+				return false, err
 			}
 			layout, err = readLayout(out)
 			if err != nil {
-				return err
+				return false, err
 			}
 			old, found = layout.find(LegacyID)
 			_, newFound = layout.find(ID)
 			if !found || newFound {
-				return fmt.Errorf("couldn't confirm the default replacement was removed while the former widget remains")
+				return false, fmt.Errorf("couldn't confirm the default replacement was removed while the former widget remains")
 			}
 		}
 	}
 	if !newFound {
 		if old.object {
 			if _, err := call("omarchy", "bar", "set", LegacyID, "id", ID); err != nil {
-				return err
+				return false, err
 			}
 		} else {
 			if _, err := call("omarchy", "plugin", "enable", ID, "--section", old.section, "--index", strconv.Itoa(old.index)); err != nil {
-				return err
+				return false, err
 			}
 		}
 	}
 	plugins = list()
 	if plugins.State(ID) != Enabled {
-		return fmt.Errorf("couldn't confirm %s is enabled; leaving the former widget installed", ID)
+		return false, fmt.Errorf("couldn't confirm %s is enabled; leaving the former widget installed", ID)
 	}
 	// An in-place swap made the old entry disappear. String/duplicate layouts
 	// may still have an old entry, which can only be removed after the check.
 	out, err = call("omarchy-shell", "shell", "listShellConfig")
 	if err != nil {
-		return err
+		return false, err
 	}
 	layout, err = readLayout(out)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if _, found := layout.find(LegacyID); found {
 		if _, err := call("omarchy", "plugin", "disable", LegacyID); err != nil {
-			return err
+			return false, err
 		}
 		out, err = call("omarchy-shell", "shell", "listShellConfig")
 		if err != nil {
-			return err
+			return false, err
 		}
 		layout, err = readLayout(out)
 		if err != nil {
-			return err
+			return false, err
 		}
 	}
 	if _, found := layout.find(LegacyID); found {
-		return fmt.Errorf("couldn't confirm %s is disabled", LegacyID)
+		return false, fmt.Errorf("couldn't confirm %s is disabled", LegacyID)
 	}
 	if _, found := layout.find(ID); !found {
-		return fmt.Errorf("couldn't confirm %s is on the bar", ID)
+		return false, fmt.Errorf("couldn't confirm %s is on the bar", ID)
 	}
-	return nil
+	return true, nil
 }

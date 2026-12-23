@@ -37,7 +37,7 @@ func TestThePageNeedsTheLink(t *testing.T) {
 	}
 	r = w.req("GET", "/", nil, headers{"Cookie": "a=1; beam_web=" + w.token + "; b=2"})
 	equals(t, r.code, 200)
-	contains(t, string(r.body), "<title>Beam</title>")
+	contains(t, string(r.body), "<title>Rimokon</title>")
 	lacks(t, string(r.body), w.token)
 	equals(t, r.head.Get("Content-Security-Policy"), "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src 'self' https://i.ytimg.com; manifest-src 'self'; font-src 'self'")
 }
@@ -79,7 +79,7 @@ func TestTheManifestTheIconAndTheSendPageArePublic(t *testing.T) {
 	}
 	delete(manifest, "start_url")
 	jsonEqual(t, manifest, object{
-		"name": "Beam", "short_name": "Beam", "display": "standalone",
+		"name": "Rimokon", "short_name": "Rimokon", "display": "standalone",
 		"background_color": "#bcdccb", "theme_color": "#bcdccb",
 		"icons": []object{{"src": "/icon.svg", "sizes": "any", "type": "image/svg+xml"}},
 	})

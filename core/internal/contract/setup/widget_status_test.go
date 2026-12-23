@@ -143,3 +143,40 @@ exit 1`)
 		})
 	}
 }
+
+// With no widget on the bar there's no place or setting to keep: the command says so, and how to
+// put the new one there. An old widget that was switched off is not switched on.
+func TestWidgetMigrateSaysWhenNothingIsOnTheBar(t *testing.T) {
+	const (
+		notOnBar = "Rimokon widget is installed, but it isn't on the bar. To put it there: omarchy plugin enable eyad.rimokon\n"
+		kept     = "Rimokon widget is installed; existing bar settings kept.\n"
+		offline  = `echo 'omarchy-shell is not running' >&2; exit 1`
+	)
+	online := `case "$*" in 'shell rescanPlugins') ;; 'shell listShellConfig') cat "$HOME/layout.json";; *) exit 99;; esac`
+	for _, tc := range []struct{ name, list, layout, shell, want string }{
+		{"no widget", `[{"id":"eyad.rimokon","enabled":false}]`, `{"bar":{"layout":{"left":[{"id":"clock"}]}}}`, online, notOnBar},
+		{"old one switched off", `[{"id":"eyad.beam","enabled":false},{"id":"eyad.rimokon","enabled":false}]`, `{"bar":{"layout":{"left":[{"id":"clock"}]}}}`, online, notOnBar},
+		{"already moved", `[{"id":"eyad.rimokon","enabled":true}]`, `{"bar":{"layout":{"left":[{"id":"eyad.rimokon"}]}}}`, online, kept},
+		{"shell stopped, none saved", "", "", offline, notOnBar},
+		{"shell stopped, not in the layout", "", `{"bar":{"layout":{"left":[{"id":"clock"}]}}}`, offline, notOnBar},
+		{"shell stopped, already moved", "", `{"bar":{"layout":{"left":["eyad.rimokon"]}}}`, offline, kept},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := contract.New(t)
+			h.File("layout.json", tc.layout, 0600)
+			if err := os.MkdirAll(h.Path(".config/omarchy/plugins/eyad.rimokon"), 0700); err != nil {
+				t.Fatal(err)
+			}
+			h.File(".config/omarchy/plugins/eyad.rimokon/manifest.json", `{"id":"eyad.rimokon"}`, 0600)
+			if tc.layout != "" {
+				h.File(".config/omarchy/shell.json", tc.layout, 0600)
+			}
+			h.Stub("omarchy", `test "$*" = 'plugin list --json' || { echo "$*" >> "$HOME/changes"; exit 99; }; printf '%s\n' '`+tc.list+`'`)
+			h.Stub("omarchy-shell", tc.shell)
+			h.Beam("--widget-migrate").Want(0, tc.want, "")
+			if changes, err := os.ReadFile(h.Path("changes")); !os.IsNotExist(err) {
+				t.Errorf("changed the plugins: %q (%v)", changes, err)
+			}
+		})
+	}
+}

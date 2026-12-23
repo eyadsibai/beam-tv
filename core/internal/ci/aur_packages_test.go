@@ -314,7 +314,7 @@ func TestAURInstallFilesLaysOutBeam(t *testing.T) {
 	if launcher, err := os.Stat(openWindow); err != nil || launcher.Mode().Perm()&0o100 == 0 || !os.SameFile(launcher, info) {
 		t.Fatalf("open-window does not resolve to the installed executable: %v", err)
 	}
-	for _, name := range []string{"shell.qml", "RemoteWindow.qml", "CastWindow.qml", "Beam/Style.qml", "i18n/ar.json"} {
+	for _, name := range []string{"shell.qml", "RemoteWindow.qml", "CastWindow.qml", "Rimokon/Style.qml", "i18n/ar.json"} {
 		file := filepath.Join(app, name)
 		stat, err := os.Lstat(file)
 		if err != nil || !stat.Mode().IsRegular() || stat.Mode().Perm()&0o111 != 0 {
