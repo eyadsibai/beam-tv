@@ -148,7 +148,7 @@ _beam_tool() {
     lgtv:type) compadd -- --enter ;;
     androidtv:type) compadd -- --enter --adb ;;
     lgtv:ytsearch) (( n <= 2 )) && [[ $PREFIX == -* ]] && compadd -- --stdin --on-tv ;;
-    lgtv:alert) [[ $PREFIX == -* ]] && compadd -- --stdin --title --for ;;
+    lgtv:alert) [[ $PREFIX == -* ]] && compadd -- --stdin --for ;;
     lgtv:notify|lgtv:open|lgtv:youtube|samsungtv:open|samsungtv:youtube|androidtv:open|androidtv:youtube|androidtv:ytsearch)
       (( n == 1 )) && [[ $PREFIX == -* ]] && compadd -- --stdin ;;
     androidtv:adb) (( n == 1 )) && compadd status setup pair connect off ;;

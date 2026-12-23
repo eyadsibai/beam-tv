@@ -512,11 +512,7 @@ func (s *Sim) request(ws *simkit.WS, id any, uri string, p *py.Object, isObject 
 		at := slices.IndexFunc(s.st.Alerts, func(alert Alert) bool { return alert.ID == alertID })
 		if at < 0 {
 			if s.dismissedAlerts[alertID] {
-				// Explicit simulator evidence of an early viewer dismissal.
-				// The commercial LG response still needs a hardware check.
-				ws.SendJSON(simkit.Dict("type", "response", "id", id, "payload",
-					simkit.Dict("returnValue", false, "errorCode", -1, "errorText", "Alert already dismissed", "alertId", alertID)))
-				return true
+				return ok() // as the real LG (webOS 6, 2026-12-23)
 			}
 			return refuse(-1, "Unknown alert")
 		}
@@ -809,14 +805,14 @@ func (s *Sim) abort(w http.ResponseWriter) {
 }
 
 // The simulator models the one-button, action-free SSAP form used by Beam.
-// Additional actions and unsupported payload fields are refused.
+// Additional actions and fields are refused: a title too, which the real LG takes but doesn't show.
 func alertPayload(p *py.Object) (Alert, bool) {
 	var a Alert
 	if !p.Has("message") || !p.Has("buttons") {
 		return a, false
 	}
 	for _, key := range p.Keys {
-		if key != "title" && key != "message" && key != "buttons" {
+		if key != "message" && key != "buttons" {
 			return a, false
 		}
 	}
@@ -824,12 +820,6 @@ func alertPayload(p *py.Object) (Alert, bool) {
 	a.Message, ok = p.Get("message").(string)
 	if !ok || a.Message == "" {
 		return a, false
-	}
-	if p.Has("title") {
-		a.Title, ok = p.Get("title").(string)
-		if !ok {
-			return a, false
-		}
 	}
 	buttons, ok := p.Get("buttons").([]any)
 	if !ok || len(buttons) != 1 {

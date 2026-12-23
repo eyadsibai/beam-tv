@@ -18,12 +18,12 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/shared/textfmt"
 )
 
-const alertUsage = "usage: beam alert [--title TITLE] [--for DURATION] [--stdin | MESSAGE]"
+const alertUsage = "usage: beam alert [--for DURATION] [--stdin | MESSAGE]"
 
 type alertOptions struct {
-	title, message string
-	duration       time.Duration
-	stdin          bool
+	message  string
+	duration time.Duration
+	stdin    bool
 }
 
 func alertForm(words []string) ([]string, bool) {
@@ -73,15 +73,6 @@ func parseAlert(args []string) (alertOptions, error) {
 	var a alertOptions
 	for len(args) > 0 {
 		switch args[0] {
-		case "--title":
-			if len(args) < 2 || a.title != "" {
-				return a, errors.New(alertUsage)
-			}
-			a.title = args[1]
-			if err := validAlertText(a.title); err != nil {
-				return a, err
-			}
-			args = args[2:]
 		case "--for":
 			if len(args) < 2 || a.duration != 0 {
 				return a, errors.New(alertUsage)
@@ -214,7 +205,7 @@ func (b *beam) alert(ctx context.Context, args []string, snapshot config.Dispatc
 	}
 	c := &command{beam: b, drv: drv, tv: cfg.Name, kind: cfg.Kind}
 	return b.stoppably(ctx, func(ctx context.Context) int {
-		if err := alert.Alert(ctx, a.title, msg, alertLabel(msg), a.duration); err != nil {
+		if err := alert.Alert(ctx, msg, alertLabel(msg), a.duration); err != nil {
 			c.logErr = "alert failed"
 			return c.gone("alert", err)
 		}

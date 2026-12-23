@@ -482,10 +482,10 @@ type Notifier interface {
 	NotifyDirect(ctx context.Context, msg string) error // the exact saved address only
 }
 
-// Alerter creates a modal, action-free notification on a paired TV.
+// Alerter shows a small window with one button, which only closes it, on a paired TV.
 // The driver accepts a fixed localized label and owns the remote alert ID.
 type Alerter interface {
-	Alert(ctx context.Context, title, msg, label string, duration time.Duration) error
+	Alert(ctx context.Context, msg, label string, duration time.Duration) error
 }
 
 // Event is something that changed on the TV: one of the fields is set.

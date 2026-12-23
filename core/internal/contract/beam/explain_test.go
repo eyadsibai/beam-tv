@@ -357,7 +357,7 @@ func TestExplainAlertIsExactIncompleteAndPrivate(t *testing.T) {
 	h.ConfigTOML("default = 'living'\n[tv.living]\nkind = 'lg'\nhost = '127.0.0.9'\n[tv.box]\nkind = 'androidtv'\nhost = '127.0.0.10'\n")
 	before := explainFiles(t, h)
 	const private = "SYNTHETIC_PRIVATE_ALERT"
-	r := h.Beam("explain", "--json", "-t", "living", "alert", "--title", private, private)
+	r := h.Beam("explain", "--json", "-t", "living", "alert", "--for", "30s", private)
 	plan := readExplain(t, r, 0)
 	if plan.Command != "alert" || plan.Complete || len(plan.Targets) != 1 || plan.Targets[0].Name != "living" ||
 		plan.Targets[0].Capability != "supported" || plan.Targets[0].Selection != "exact" {

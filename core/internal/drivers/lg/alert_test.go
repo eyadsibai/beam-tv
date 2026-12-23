@@ -57,7 +57,7 @@ func TestAlertChecksReplyIDAndSendsOnlyOwnClose(t *testing.T) {
 			conf := tvConf{name: "living", host: host}
 			freshKey(t, conf, time.Now())
 			d := &Driver{conf: conf, port: port}
-			err = d.Alert(t.Context(), "Private title", "Private message", "OK", time.Millisecond)
+			err = d.Alert(t.Context(), "Private message", "OK", time.Millisecond)
 			if tc.wantClose && err != nil || !tc.wantClose && !errors.Is(err, device.ErrBadReply) {
 				t.Errorf("unexpected alert result: %v", err)
 			}
@@ -76,7 +76,7 @@ func TestAlertChecksReplyIDAndSendsOnlyOwnClose(t *testing.T) {
 			if err := json.Unmarshal([]byte(got[2]), &creation); err != nil {
 				t.Fatal(err)
 			}
-			want := map[string]any{"title": "Private title", "message": "Private message", "buttons": []any{map[string]any{"label": "OK"}}}
+			want := map[string]any{"message": "Private message", "buttons": []any{map[string]any{"label": "OK"}}}
 			expectedBytes, _ := json.Marshal(want)
 			actualBytes, _ := json.Marshal(creation.Payload)
 			if creation.URI != "ssap://system.notifications/createAlert" || string(expectedBytes) != string(actualBytes) {
@@ -102,21 +102,21 @@ func TestAlertValidatesTextBeforeOpeningPairing(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("LGTV_HOST", "")
 	d := &Driver{conf: tvConf{name: "living", host: "127.0.0.1"}, port: "1"}
-	for _, tc := range []struct{ title, message, label string }{
-		{"", "bad\u202e text", "OK"},
-		{"bad\n title", "message", "OK"},
-		{"", strings.Repeat("x", 161), "OK"},
-		{"", " ", "OK"},
-		{"", "message", "Run"},
+	for _, tc := range []struct{ message, label string }{
+		{"bad\u202e text", "OK"},
+		{strings.Repeat("x", 161), "OK"},
+		{" ", "OK"},
+		{"message", "Run"},
 	} {
-		err := d.Alert(t.Context(), tc.title, tc.message, tc.label, 0)
+		err := d.Alert(t.Context(), tc.message, tc.label, 0)
 		if !errors.Is(err, device.ErrCantDo) {
 			t.Errorf("invalid alert reached pairing lookup: %v", err)
 		}
 	}
 }
 
-func TestAlertOnlyAcceptsEvidenceOfItsOwnDismissal(t *testing.T) {
+// The real LG says returnValue true, also for a window the viewer has closed (#771). Anything else is a failure.
+func TestAlertOnlyAcceptsAnAcknowledgedClose(t *testing.T) {
 	const own = "com.webos.service.apiadapter-7"
 	const private = "Private message"
 	for _, tc := range []struct {
@@ -127,13 +127,10 @@ func TestAlertOnlyAcceptsEvidenceOfItsOwnDismissal(t *testing.T) {
 		{"normal", "response", map[string]any{"returnValue": true}, true},
 		{"own success", "response", map[string]any{"returnValue": true, "alertId": own}, true},
 		{"foreign success", "response", map[string]any{"returnValue": true, "alertId": "another"}, false},
-		{"own dismissal", "response", map[string]any{"returnValue": false, "errorCode": -1, "errorText": "Alert already dismissed", "alertId": own}, true},
-		{"unknown", "response", map[string]any{"returnValue": false, "errorCode": -1, "errorText": "Unknown alert", "alertId": own}, false},
-		{"foreign dismissal", "response", map[string]any{"returnValue": false, "errorCode": -1, "errorText": "Alert already dismissed", "alertId": "another"}, false},
-		{"dismissal missing ID", "response", map[string]any{"returnValue": false, "errorCode": -1, "errorText": "Alert already dismissed"}, false},
-		{"wrong code", "response", map[string]any{"returnValue": false, "errorCode": 401, "errorText": "Alert already dismissed", "alertId": own}, false},
-		{"wrong reply type", "error", map[string]any{"returnValue": false, "errorCode": -1, "errorText": "Alert already dismissed", "alertId": own}, false},
-		{"other refusal", "response", map[string]any{"returnValue": false, "errorCode": -1, "errorText": "Alert already dismissed " + private, "alertId": own}, false},
+		{"refused", "response", map[string]any{"returnValue": false, "errorCode": -1, "errorText": "Alert already dismissed", "alertId": own}, false},
+		{"refused, with text", "response", map[string]any{"returnValue": false, "errorCode": -1, "errorText": "Unknown alert " + private}, false},
+		{"an error", "error", map[string]any{"returnValue": true, "alertId": own}, false},
+		{"no answer in it", "response", map[string]any{}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("XDG_CONFIG_HOME", t.TempDir())
@@ -167,10 +164,10 @@ func TestAlertOnlyAcceptsEvidenceOfItsOwnDismissal(t *testing.T) {
 			conf := tvConf{name: "living", host: host}
 			freshKey(t, conf, time.Now())
 			d := &Driver{conf: conf, port: port}
-			err = d.Alert(t.Context(), "Private title", private, "OK", time.Millisecond)
+			err = d.Alert(t.Context(), private, "OK", time.Millisecond)
 			if tc.success {
 				if err != nil {
-					t.Errorf("own close/dismissal failed: %v", err)
+					t.Errorf("own close failed: %v", err)
 				}
 			} else if !errors.Is(err, device.ErrNoAnswer) || strings.Contains(err.Error(), private) {
 				t.Errorf("unexpected close result: %v", err)

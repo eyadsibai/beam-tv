@@ -19,13 +19,13 @@ func TestAlertOwnExpiryAndCancel(t *testing.T) {
 	if len(first) != 1 || first[0].Message != "First alert" || first[0].Button != "OK" {
 		t.Fatalf("first alert: %+v", first)
 	}
-	p := h.Start("-t", "=living", "alert", "--title", "Kitchen", "--for", "2s", "--stdin")
+	p := h.Start("-t", "=living", "alert", "--for", "2s", "--stdin")
 	p.Write("العشاء جاهز\n")
 	h.Within(5*time.Second, "second alert is open", func() bool {
 		return len(h.state().Alerts) == 2
 	})
 	second := h.state().Alerts[1]
-	if second.Title != "Kitchen" || second.Message != "العشاء جاهز" || second.Button != "موافق" || second.ID == first[0].ID {
+	if second.Message != "العشاء جاهز" || second.Button != "موافق" || second.ID == first[0].ID {
 		t.Errorf("second alert: %+v", second)
 	}
 	p.CloseInput()
@@ -53,13 +53,13 @@ func TestAlertRefusesBeforeAnyDeviceMutation(t *testing.T) {
 	h := newTV(t)
 	before := h.state()
 	for _, args := range [][]string{
-		{"alert", "bad\ntext"}, {"alert", "--title", "bad\x1btitle", "hello"},
+		{"alert", "bad\ntext"},
 		{"alert", "--for", "0s", "hello"}, {"alert", "--for", "-1s", "hello"},
 		{"alert", "--for", "invalid", "hello"}, {"alert", "--action", "arbitrary"},
 		{"alert", "--stdin"}, {"-t", "liv", "alert", "--stdin"},
 		{"-t", "living", "alert", "--stdin", "extra"},
 		{"alert", "hello", "--stdin"},
-		{"alert", strings.Repeat("界", 161)}, {"alert", "--title", " ", "hello"},
+		{"alert", strings.Repeat("界", 161)}, {"alert", "--title", "Kitchen", "hello"}, // the TV shows no title
 	} {
 		if r := h.input("private\n").Beam(args...); r.Code == 0 {
 			t.Errorf("invalid alert accepted: %v", args)
@@ -84,14 +84,12 @@ func TestAlertRefusesBeforeAnyDeviceMutation(t *testing.T) {
 
 func TestAlertPrivateRefusalAndOtherTVs(t *testing.T) {
 	h := newTV(t)
-	msg, title := "Synthetic private alert", "Synthetic title"
-	h.sim.Set(to{"errors": to{"ssap://system.notifications/createAlert": "rejected " + msg + " " + title}})
-	r := h.input(msg+"\n").with("BEAM_DEBUG=1", "LGTV_DEBUG=1").Beam("-t", "living", "alert", "--stdin", "--title", title)
+	msg := "Synthetic private alert"
+	h.sim.Set(to{"errors": to{"ssap://system.notifications/createAlert": "rejected " + msg}})
+	r := h.input(msg+"\n").with("BEAM_DEBUG=1", "LGTV_DEBUG=1").Beam("-t", "living", "alert", "--stdin")
 	r.Want(1, "", "lgtv: alert failed: the TV refused the alert\n")
-	for _, s := range []string{msg, title} {
-		if strings.Contains(r.Out+r.Err+h.read("state/beam/beam.log"), s) {
-			t.Error("alert text escaped")
-		}
+	if strings.Contains(r.Out+r.Err+h.read("state/beam/beam.log"), msg) {
+		t.Error("alert text escaped")
 	}
 	h.sim.Set(to{"errors": to{}})
 	before := h.state()
@@ -139,10 +137,13 @@ func TestAlertExactTargetAndHelp(t *testing.T) {
 	}
 	for _, args := range [][]string{{"alert", "--help"}, {"help", "alert"}, {"tv", "alert", "--help"}, {"bedroom", "alert", "--help"}} {
 		r := h.Beam(args...)
-		for _, option := range []string{"--title", "--for", "--stdin"} {
-			if r.Code != 0 || !strings.Contains(r.Out, option) {
-				t.Errorf("help %v: %d %q %q", args, r.Code, r.Out, r.Err)
+		for _, part := range []string{"--for", "--stdin", "small window", "low on the screen", "OK button"} {
+			if r.Code != 0 || !strings.Contains(r.Out, part) {
+				t.Errorf("help %v has no %q: %d %q %q", args, part, r.Code, r.Out, r.Err)
 			}
+		}
+		if strings.Contains(r.Out, "--title") {
+			t.Errorf("help %v offers a title: %q", args, r.Out)
 		}
 	}
 	h.with("LC_ALL=ar_SA.UTF-8").input("--stdin\n").Beam("-t", "bedroom", "alert", "--stdin").Want(0, "", "")
@@ -175,16 +176,14 @@ func TestAlertDoesNotMigrateAnOverrideKey(t *testing.T) {
 
 func TestAlertPrivateSuccessAndLostConnection(t *testing.T) {
 	h := newTV(t)
-	msg, title := "Private message", "Private caption"
-	r := h.input(msg+"\n").with("BEAM_DEBUG=1", "LGTV_DEBUG=1").Beam("-t", "living", "alert", "--title", title, "--stdin")
+	msg := "Private message"
+	r := h.input(msg+"\n").with("BEAM_DEBUG=1", "LGTV_DEBUG=1").Beam("-t", "living", "alert", "--stdin")
 	r.Want(0, "", "")
 	if len(h.state().Alerts) != 1 {
 		t.Fatal("alert was not created")
 	}
-	for _, text := range []string{msg, title} {
-		if strings.Contains(r.Out+r.Err+h.read("state/beam/beam.log"), text) {
-			t.Error("alert text escaped a successful invocation")
-		}
+	if strings.Contains(r.Out+r.Err+h.read("state/beam/beam.log"), msg) {
+		t.Error("alert text escaped a successful invocation")
 	}
 	p := h.start("alert", "--for", "1m", "Timed")
 	h.Within(5*time.Second, "timed alert is open", func() bool { return len(h.state().Alerts) == 2 })
@@ -250,11 +249,11 @@ func TestAlertLateHelpDoesNotContactTV(t *testing.T) {
 		{"alert", "hello", "--help"},
 		{"tv", "alert", "hello", "-h"},
 		{"living", "alert", "hello", "--help"},
-		{"alert", "--title", "Kitchen", "hello", "-h"},
-		{"tv", "alert", "--title", "Kitchen", "-h", "hello"},
+		{"alert", "--for", "30s", "hello", "-h"},
+		{"tv", "alert", "--for", "30s", "-h", "hello"},
 	} {
 		r := h.Beam(args...)
-		if r.Code != 0 || !strings.Contains(r.Out, "--title") || !strings.Contains(r.Out, "--for") || r.Err != "" {
+		if r.Code != 0 || !strings.Contains(r.Out, "--for") || r.Err != "" {
 			t.Errorf("late alert help: %d %q %q", r.Code, r.Out, r.Err)
 		}
 	}

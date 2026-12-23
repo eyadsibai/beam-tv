@@ -9,23 +9,22 @@ import (
 	"unicode/utf8"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
-	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/textfmt"
 )
 
 // Alert uses only the exact saved pairing and address. Its only mutation is
 // the fixed one-button notification and, if requested, closing its own ID.
-func (d *Driver) Alert(ctx context.Context, title, msg, label string, duration time.Duration) error {
+func (d *Driver) Alert(ctx context.Context, msg, label string, duration time.Duration) error {
 	if label != "OK" && label != "موافق" {
 		return device.Errorf(device.ErrCantDo, "invalid alert button")
 	}
 	if duration < 0 {
 		return device.Errorf(device.ErrCantDo, "invalid alert duration")
 	}
-	if !textfmt.IsNotificationLine(msg) || title != "" && !textfmt.IsNotificationLine(title) {
+	if !textfmt.IsNotificationLine(msg) {
 		return device.Errorf(device.ErrCantDo, "alert text must be one non-blank line of printable UTF-8 text")
 	}
-	if utf8.RuneCountInString(msg) > textfmt.NotificationMaxRunes || utf8.RuneCountInString(title) > textfmt.NotificationMaxRunes {
+	if utf8.RuneCountInString(msg) > textfmt.NotificationMaxRunes {
 		return device.Errorf(device.ErrCantDo, "alert text must be at most 160 characters")
 	}
 	keyFile := func() (string, error) { return d.conf.keyFileWithMove(false) }
@@ -34,9 +33,6 @@ func (d *Driver) Alert(ctx context.Context, title, msg, label string, duration t
 			return err
 		}
 		payload := map[string]any{"message": msg, "buttons": []any{map[string]string{"label": label}}}
-		if title != "" {
-			payload["title"] = title
-		}
 		// Once sent, learn the ID even if cancelled, so we can close it.
 		// The request itself is still bounded by the ordinary RPC deadline.
 		createCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
@@ -73,28 +69,13 @@ func (d *Driver) Alert(ctx context.Context, title, msg, label string, duration t
 			// MCP's subprocess stops after three seconds of grace.
 			wait = 2 * time.Second
 		}
+		// The real LG says returnValue true too when the viewer has closed the window already (#771).
 		closeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), wait)
 		defer cancel()
-		closed, err := tv.callReplyWithin(closeCtx, "ssap://system.notifications/closeAlert", map[string]string{"alertId": id}, wait)
-		if err != nil || !alertClosed(closed, id) {
+		closed, err := tv.callWithin(closeCtx, "ssap://system.notifications/closeAlert", map[string]string{"alertId": id}, wait)
+		if err != nil || closed.Get("returnValue") != true || closed.Has("alertId") && closed.Get("alertId") != id {
 			return device.Errorf(device.ErrNoAnswer, "the TV didn't acknowledge closing this alert; it may still be open")
 		}
 		return nil
 	})
-}
-
-// An ordinary close acknowledgement may omit the ID. A refusal is evidence
-// of a viewer dismissal only if it explicitly identifies our alert and
-// matches the simulated dismissal response (commercial LG hardware pending).
-func alertClosed(reply message, id string) bool {
-	if reply == nil || reply.Get("type") != "response" {
-		return false
-	}
-	payload := payloadOf(reply)
-	if payload.Get("returnValue") == true {
-		return !payload.Has("alertId") || payload.Get("alertId") == id
-	}
-	return !reply.Has("error") && payload.Get("returnValue") == false &&
-		payload.Get("alertId") == id && payload.Get("errorCode") == py.Number("-1") &&
-		payload.Get("errorText") == "Alert already dismissed"
 }

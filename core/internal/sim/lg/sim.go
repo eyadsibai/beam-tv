@@ -279,7 +279,6 @@ type State struct {
 // Alert is a visible notification with its own closeable identifier.
 type Alert struct {
 	ID      string `json:"id"`
-	Title   string `json:"title,omitempty"`
 	Message string `json:"message"`
 	Button  string `json:"button"`
 }

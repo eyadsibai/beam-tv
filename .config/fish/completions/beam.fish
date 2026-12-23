@@ -167,7 +167,6 @@ complete -c __beam_lg -n __fish_use_subcommand -a notify -d 'Show a toast on the
 complete -c __beam_lg -n '__fish_seen_subcommand_from notify' -l stdin -d 'Read the message on stdin'
 complete -c __beam_lg -n __fish_use_subcommand -a alert -d 'Show a message with an OK button'
 complete -c __beam_lg -n '__fish_seen_subcommand_from alert' -l stdin -d 'Read the message on stdin'
-complete -c __beam_lg -n '__fish_seen_subcommand_from alert' -l title -r -d 'Alert title'
 complete -c __beam_lg -n '__fish_seen_subcommand_from alert' -l for -r -d 'Close after a duration'
 complete -c __beam_lg -n __fish_use_subcommand -a shot -d 'Save a screenshot of the TV'
 complete -c __beam_lg -n __fish_use_subcommand -a peek -d 'Watch the TV\'s screen in a window'

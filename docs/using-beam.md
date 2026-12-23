@@ -374,26 +374,26 @@ The TV must already be paired. Beam refuses if it reports that it is off, in sta
 
 #### Show an alert with an OK button (LG)
 
-An alert uses LG's modal notification service. It remains until someone presses OK, or until the requested duration expires.
+An alert is a small window with an OK button, low on the screen. It stays until someone presses OK, or until the time you give is over. LG decides its size and place.
 
 ```sh
 beam alert "Dinner is ready!"
-beam alert --title "Kitchen" "العشاء جاهز"
+beam alert "العشاء جاهز"
 beam alert --for 30s "The washing machine is done"
 printf '%s\n' "Your attention is needed" | beam -t living alert --stdin --for 30s
 ```
 
-Use the exact configured TV name for a named target. If a scene has the same name, use `-t NAME`. The ordinary form uses the configured default when no TV is named. The stdin form requires an explicit exact name. Both use the saved address and pairing key, refuse a known off screen, and never discover, wake or pair a TV. If the TV has forgotten its key, a pairing prompt may appear. Beam closes the connection without accepting it or rewriting keys. There is one action-free OK button, labelled in Arabic for Arabic text or an Arabic message locale. Title and message each must be a non-blank line of up to 160 Unicode characters. Give `--` before a message that begins with an option.
+Use the exact configured TV name for a named target. If a scene has the same name, use `-t NAME`. The ordinary form uses the configured default when no TV is named. The stdin form requires an explicit exact name. Both use the saved address and pairing key, refuse a known off screen, and never discover, wake or pair a TV. If the TV has forgotten its key, a pairing prompt may appear. Beam closes the connection without accepting it or rewriting keys. The one button only closes the window; it says OK in Arabic for Arabic text or an Arabic message locale. The message must be a non-blank line of up to 160 Unicode characters. Give `--` before a message that begins with a dash.
 
-With `--for`, keep the command running. It closes its own alert ID on expiry and attempts to close it if interrupted. If the TV disconnects, the command reports that the alert may still be open. Close it on the TV. If someone dismisses it first, an acknowledgement or explicit confirmation that this exact alert was already dismissed counts as success. Other refusals still fail. The simulator covers that confirmation. The exact commercial LG response to an early dismissal remains to be checked on hardware. Use text suitable for everyone who can see the screen. The message can be sent on stdin to keep it out of argv. A CLI `--title` is visible in argv, so keep sensitive text out of it. Beam does not log the title or message. Other TV kinds refuse the alert and point toward the planned full-screen message command. Invalid or missing exact targets and unsupported TV kinds exit 2. Other refusals exit 1.
+With `--for`, keep the command running. It closes only its own window when the time is over, and tries to if interrupted. If someone has pressed OK before that, the command still ends well. If the TV disconnects or doesn't confirm the close, the command reports that the alert may still be open. Close it on the TV. Use text suitable for everyone who can see the screen. Send the message on stdin to keep it out of the computer's process list; Beam doesn't log it. Other TV kinds refuse the alert and point toward the planned full-screen message command. Invalid or missing exact targets and unsupported TV kinds exit 2. Other refusals exit 1.
 
-Use `beam -t living explain alert --stdin` to inspect the intended alert without reading its text or contacting the TV. The plan remains incomplete until pairing and the screen can be checked. The simulator covers the fixed, action-free payload and timed close. Real LG acceptance of the title, button, text lengths, Arabic layout and continued video playback is pending the [by-hand checks](testing-on-a-real-tv.md#lg-alerts).
+Use `beam -t living explain alert --stdin` to inspect the intended alert without reading its text or contacting the TV. The plan remains incomplete until pairing and the screen can be checked. What a real LG does with alerts, and what hasn't been tried yet, is in the [by-hand checks](testing-on-a-real-tv.md#lg-alerts).
 
 #### Any MCP app: `beam mcp`
 
 Apps that don't load skills, such as Claude Desktop, Cursor and VS Code, can use Beam through MCP instead. `beam mcp` is a small MCP server that the app starts itself; you don't run it. It gives the app these tools: `status`, `list_tvs`, `list_speakers`, `power_on`, `power_off`, `volume`, `open_app`, `press_key`, `type_text`, `alert`, `run_scene`, `cast`, `cast_control` (pause, resume, next, prev, stop, status), `youtube_search` and `youtube_play`. `list_tvs` and `list_speakers` take no arguments, and `cast_control` acts on the one cast queue wherever it plays; the alert tool requires an exact named LG TV. Other tools take an optional `tv`, the name of one of your TVs. Each one runs the matching `beam` command and checks its arguments first: only your own TVs and scenes, keys from the remote's list, volume 0 to 100, and a video file to cast that exists (or a web link).
 
-The `alert` tool provides `tv`, `message` and optional `seconds` (1–30). It sends the message through stdin to the exact configured LG and waits for a timed close. The title option is available in the terminal command. Ask before showing an alert the user did not request.
+The `alert` tool provides `tv`, `message` and optional `seconds` (1–30). It sends the message through stdin to the exact configured LG and waits for a timed close. Ask before showing an alert the user did not request.
 
 Turning a TV off (`power_off`) and running a scene carry MCP's hint that they change things, which apps use to decide when to ask you first; whether yours asks depends on the app and its settings. Turning the TV on, the volume and casting don't carry it. There are no tools for the wireless screen, Developer Mode, setup or the firewall.
 
@@ -501,8 +501,8 @@ beam key --hold <duration> <key>
                             hold one key on a supported TV
 beam notify <message>       show a toast on the TV (LG)
                             -t <tv> notify --stdin reads one line (up to 160 characters)
-beam alert [--title <title>] [--for <duration>] <message>
-                            show one OK button on a paired LG TV
+beam alert [--for <duration>] <message>
+                            a small window with an OK button, low on the screen (LG)
                             --stdin requires an explicit exact TV name
 beam sonos <command>        Sonos control: volume [N], relative_volume N, mute [on|off],
                             playback; with soco-cli installed, any of its commands too
