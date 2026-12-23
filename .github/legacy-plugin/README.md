@@ -62,7 +62,7 @@ the remote's touchpad speed; delete it too if you like:
 rm -f "${XDG_STATE_HOME:-$HOME/.local/state}/eyad-beam-remote.json" "${XDG_STATE_HOME:-$HOME/.local/state}/beam/remote.json" "${XDG_STATE_HOME:-$HOME/.local/state}/rimokon/remote.json"
 ```
 
-Beam itself stays until you uninstall the package (`yay -R beam-tv-bin`, or see beam-tv's
+Beam itself stays until you uninstall the package (`yay -Rs beam-tv-bin`, or see beam-tv's
 README for the other installs). Uninstalling keeps your settings in `~/.config/beam` or `~/.config/rimokon`. Delete the folder you actually use only if you also want to remove saved devices and pairing keys.
 
 The widget changes your settings only when you ask it to: picking a TV in the panel makes it

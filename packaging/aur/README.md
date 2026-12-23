@@ -12,11 +12,11 @@ The previous beam-tv-git package still conflicts with both new packages.
 The new packages share rimokon.install and install-files.sh. The release
 workflow fills the version and checksums from the CI-approved tag before building.
 A local source build runs a short version and native unit check. The AUR
-verification workflow preserves the full native suite on Arch. It also builds
-the primary and transition recipes, installs a v0.12 layout fixture in a
-disposable Arch container, and checks the package manager's replacement in
-both simultaneous-install argument orders and a primary-first upgrade. The
-finished prebuilt packages must contain the exact release executable on both
+workflow runs the test packages that use Arch's own tools; the rest of the
+suite runs in ci.yml. The workflow also builds the primary and transition
+recipes, installs a v0.12 layout fixture in a disposable Arch container, and
+checks the package manager's replacement in both simultaneous-install argument
+orders and a primary-first upgrade. The finished prebuilt packages must contain the exact release executable on both
 architectures. The arm64 comparison packages the original arm64 asset without
 running it on x86_64; the native release job tests that binary.
 

@@ -214,10 +214,10 @@ jobs:
           rm -f "${XDG_STATE_HOME:-$HOME/.local/state}/rimokon/remote.json" "${XDG_STATE_HOME:-$HOME/.local/state}/beam/remote.json" "${XDG_STATE_HOME:-$HOME/.local/state}/eyad-beam-remote.json"
           ```
 
-          Rimokon itself stays until you uninstall the package (`yay -R rimokon-bin`, or see beam-tv's
-          README for the other installs). Uninstalling keeps the settings in `~/.config/rimokon` or the existing
-          `~/.config/beam`. Delete the settings folder you actually use only if you also want
-          to remove your saved devices and pairing keys.
+          Rimokon itself stays until you uninstall the package (`yay -R rimokon-bin`, or `yay -Rs beam-tv-bin`
+          if you had Beam before and still have that package; see beam-tv's README for the other installs).
+          Uninstalling keeps the settings in `~/.config/rimokon` or the existing `~/.config/beam`. Delete
+          the settings folder you actually use only if you also want to remove your saved devices and pairing keys.
 
           The widget changes your settings only when you ask it to: picking a TV changes only the panel; **Make default**
           makes it your default TV (the same as `rimokon use`), and `rimokon setup` runs only when you click Set up.
