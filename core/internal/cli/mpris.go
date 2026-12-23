@@ -33,7 +33,7 @@ func (b *beam) mpris(args []string) int {
 	snapshot, err := config.ReadDispatchSettings()
 	if err != nil {
 		if errors.As(err, &notPlain) {
-			fmt.Fprintln(b.stderr, "rimokon mpris: "+err.Error())
+			fmt.Fprintln(b.stderr, naming.Command()+" mpris: "+err.Error())
 			b.logErr = notPlain.ForLog()
 			return 2
 		}

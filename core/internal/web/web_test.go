@@ -23,6 +23,7 @@ import (
 
 	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/naming"
 )
 
 // What the server does for a phone is in core/internal/contract/web. Here is what takes a
@@ -363,6 +364,40 @@ func TestAStopEndsWhatRuns(t *testing.T) {
 		if syscall.Kill(pid, 0) == nil {
 			syscall.Kill(pid, syscall.SIGKILL)
 			t.Errorf("%s still runs", what)
+		}
+	}
+}
+
+// What it prints of a fault starts with the name the program was run as.
+func TestAFaultSaysWhichProgram(t *testing.T) {
+	t.Setenv("BEAM_STARTED", "1")
+	defer naming.Start(naming.New, nil, os.Stderr)
+	for _, name := range []string{naming.Old, naming.New} {
+		naming.Start(name, nil, os.Stderr)
+		_, b := newFake(t)
+		b.run1 = func([]string, time.Duration, string) (bool, string) { panic("a fault") }
+		token, _ := LoadToken(false)
+		r := httptest.NewRequest("POST", "http://127.0.0.1:8770/api/media?t="+token.Get(), strings.NewReader(`{"cmd": "play"}`))
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("X-Beam-Token", token.Get())
+		said, err := os.Create(filepath.Join(t.TempDir(), "stderr"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		stderr := os.Stderr
+		os.Stderr = said
+		func() {
+			defer func() {
+				os.Stderr = stderr
+				if p := recover(); p != http.ErrAbortHandler {
+					t.Errorf("it ended by %v", p)
+				}
+			}()
+			(&Server{Beam: b, Token: token}).handle(httptest.NewRecorder(), r)
+		}()
+		said.Close()
+		if got, _ := os.ReadFile(said.Name()); !strings.HasPrefix(string(got), name+" web: error: a fault\n") {
+			t.Errorf("run as %s: %.200q", name, got)
 		}
 	}
 }

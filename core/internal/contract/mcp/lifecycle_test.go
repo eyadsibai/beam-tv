@@ -176,7 +176,23 @@ func TestMCPHelpAndExtraArguments(t *testing.T) {
 			t.Errorf("mcp --help omitted %q: %s", phrase, r.Out)
 		}
 	}
-	f.With("COLUMNS=80").Beam("mcp", "serve").Want(2, "", "usage: rimokon mcp [-h]\nrimokon mcp: error: unrecognized arguments: serve\n")
+	for _, name := range []string{"beam", "rimokon"} {
+		f.With("COLUMNS=80").Run(name, "mcp", "serve").Want(2, "", "usage: rimokon mcp [-h]\n"+name+" mcp: error: unrecognized arguments: serve\n")
+	}
+}
+
+// Started by hand, in a terminal, it says what it is.
+func TestMCPInATerminal(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	for _, name := range []string{"beam", "rimokon"} {
+		tm := f.OutputTerminal(name, "mcp")
+		tm.Type("\x04") // the end of its input
+		r := tm.End()
+		if want := name + " mcp: this is an MCP server: an AI app starts it and talks to it on stdin. See rimokon mcp --help.\n"; r.Code != 0 || r.Err != want {
+			t.Errorf("%s mcp: exit %d, stderr %q, want %q", name, r.Code, r.Err, want)
+		}
+	}
 }
 
 func TestMCPLogRecordsTheCommandWithoutPrivateArguments(t *testing.T) {
