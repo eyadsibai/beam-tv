@@ -50,9 +50,9 @@ func TestLists_NothingSetUp(t *testing.T) {
 		} else {
 			h.write("", nil)
 		}
-		h.Beam("tvs").Want(0, "", "")
+		h.Beam("tvs").Want(0, "", "beam: no TV is set up yet; run: beam setup\n")
 		h.Beam("tvs", "--json").Want(0, "[]\n", "")
-		h.Beam("speakers").Want(0, "\n", "") // one empty line
+		h.Beam("speakers").Want(0, "", "beam: no speaker is set up yet; run: beam setup\n")
 		h.Beam("speakers", "--json").Want(0, "[]\n", "")
 	}
 }
