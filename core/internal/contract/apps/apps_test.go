@@ -313,8 +313,9 @@ func TestApps_HelpAndWhatsRefused(t *testing.T) {
 	for _, help := range []string{"--help", "-h", "help"} {
 		h.Beam("apps", help).Want(0, appsHelp, "")
 	}
+	h.Beam("apps", "--refresh", "--help").Want(0, appsHelp, "") // help never acts, wherever it stands (#764)
 	// What it says differs (the Python named itself): a usage, exit 2
-	for _, args := range [][]string{{"--yaml"}, {"--json", "x"}, {"--refresh", "--help"}} {
+	for _, args := range [][]string{{"--yaml"}, {"--json", "x"}} {
 		r := h.Beam(append([]string{"apps"}, args...)...)
 		if r.Code != 2 || r.Out != "" || r.Err == "" {
 			t.Errorf("beam apps %s: exit %d, stdout %q, stderr %q", strings.Join(args, " "), r.Code, r.Out, r.Err)
