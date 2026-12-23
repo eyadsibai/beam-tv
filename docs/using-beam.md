@@ -200,7 +200,8 @@ the name of an installed font (requires the fontconfig `fc-match` command),
 or a `.ttf`, `.otf` or `.ttc` file (up to 32 MiB, the first face of a
 collection). Choose text and background colours in `#RRGGBB` format, with a
 contrast ratio of at least 4.5:1. The default text is plum on mint. The bundled
-Latin and Arabic subsets match the remote; other glyphs may use a system
+rounded typefaces match the remote. Baloo Bhaijaan 2 renders Arabic punctuation
+and digits at the same weight as the letters. Other glyphs may use a system
 font. The preview accepts at most 1,200 characters and 24 explicit lines.
 Use `--stdin` to keep the original text out of the process list; subtitle
 text and private renderer diagnostics are temporary, and an existing PNG

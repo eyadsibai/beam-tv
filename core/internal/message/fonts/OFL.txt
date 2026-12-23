@@ -1,7 +1,7 @@
 RoundedMplus1c-ExtraBold.ttf: M PLUS Rounded 1c 1.060, cut down to Latin.
 Copyright 2016 The Rounded M+ Project Authors.
 
-BalooBhaijaan2-ExtraBold.ttf: Baloo Bhaijaan 2 1.701, cut down to Arabic.
+BalooBhaijaan2-ExtraBold.ttf: Baloo Bhaijaan 2 1.701.
 Copyright 2019 The Baloo 2 Project Authors (https://github.com/EkType/Baloo2)
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.

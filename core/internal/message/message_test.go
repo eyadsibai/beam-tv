@@ -58,7 +58,7 @@ func TestDefaultPicturePaletteAndSofaBounds(t *testing.T) {
 			t.Fatalf("background %v", got)
 		}
 	}
-	if p.Ink.Empty() || !p.Ink.In(image.Rect(144, 96, 1776, 984)) || p.Ink.Dy() < 70 {
+	if p.Ink.Empty() || !p.Ink.In(image.Rect(96, 96, 1824, 984)) || p.Ink.Dy() < 70 {
 		t.Fatalf("unsafe or tiny ink bounds %v", p.Ink)
 	}
 	if abs(p.Ink.Min.X+p.Ink.Max.X-1920) > 60 || abs(p.Ink.Min.Y+p.Ink.Max.Y-1080) > 90 {
@@ -85,13 +85,13 @@ func TestArabicShapingAndMixedPicture(t *testing.T) {
 		t.Fatalf("Arabic did not join: %v vs %v", joined.Ink, separate.Ink)
 	}
 	mixed := picture(t, Options{Text: "العشاء جاهز — Dinner is ready!"})
-	if mixed.Ink.Dx() < joined.Ink.Dx()*2 || !mixed.Ink.In(image.Rect(144, 96, 1776, 984)) {
+	if mixed.Ink.Dx() < joined.Ink.Dx()*2 || !mixed.Ink.In(image.Rect(96, 96, 1824, 984)) {
 		t.Fatalf("mixed bounds %v", mixed.Ink)
 	}
 }
 func TestLongMessageWrapsAndShrinks(t *testing.T) {
 	p := picture(t, Options{Text: strings.Repeat("Dinner is ready. Please come to the table. ", 7)})
-	if p.FontPixels >= 140 || p.FontPixels < 52 || p.Ink.Dy() < 250 || !p.Ink.In(image.Rect(144, 96, 1776, 984)) {
+	if p.FontPixels >= 140 || p.FontPixels < 52 || p.Ink.Dy() < 250 || !p.Ink.In(image.Rect(96, 96, 1824, 984)) {
 		t.Fatalf("long text didn't fit readably: %d %v", p.FontPixels, p.Ink)
 	}
 }
@@ -117,7 +117,8 @@ func TestBundledFacesAreReallyUsed(t *testing.T) {
 	if err := writeBackground(dir, bg); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "message.ass"), []byte(subtitle("العشاء جاهز — Dinner is ready!", fonts.primary.name, fonts.arabic != nil, ink, 140)), 0600); err != nil {
+	data, _, _ := subtitle("العشاء جاهز — Dinner is ready!", fonts.primary.name, fonts.arabic != nil, ink, 140)
+	if err := os.WriteFile(filepath.Join(dir, "message.ass"), []byte(data), 0600); err != nil {
 		t.Fatal(err)
 	}
 	ffmpeg, _ := exec.LookPath("ffmpeg")
@@ -212,7 +213,7 @@ func TestSparseLinesStayVisibleOrAreRefused(t *testing.T) {
 		}
 		previous = visible
 	}
-	if groups != 3 || !p.Ink.In(image.Rect(144, 96, 1776, 984)) {
+	if groups != 3 || !p.Ink.In(image.Rect(96, 96, 1824, 984)) {
 		t.Fatalf("some sparse lines escaped the picture: %d rows, %v", groups, p.Ink)
 	}
 }
@@ -403,7 +404,15 @@ func TestFontCollectionSelectsRequestedFace(t *testing.T) {
 	}
 	t.Setenv("FONTCONFIG_FILE", config)
 	second := picture(t, Options{Text: "سلام", Font: arabicFont})
-	base = picture(t, Options{Text: "سلام"})
+	arabicBytes, err := bundled.ReadFile("fonts/" + arabicPS + ".ttf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	single := filepath.Join(t.TempDir(), "arabic.ttf")
+	if err := os.WriteFile(single, arabicBytes, 0600); err != nil {
+		t.Fatal(err)
+	}
+	base = picture(t, Options{Text: "سلام", Font: single})
 	if second.Ink != base.Ink {
 		t.Fatal("collection did not select its named second face")
 	}
@@ -452,6 +461,126 @@ func TestInkBoundsIncludesEveryPixelWithSubimageStride(t *testing.T) {
 				}
 				img.Set(x, y, bg)
 			}
+		}
+	}
+}
+
+func TestMessageSizesUseTheScreenWidth(t *testing.T) {
+	bgWidth := Width
+	for _, tc := range []struct {
+		size                   string
+		minPercent, maxPercent int
+	}{
+		{"large", 86, 90},
+		{"medium", 63, 70},
+		{"small", 45, 51},
+	} {
+		p := picture(t, Options{Text: "Dinner is ready!", Size: tc.size})
+		percent := 100 * p.Ink.Dx() / bgWidth
+		t.Logf("%s: %.1f%% of picture width (%v)", tc.size, 100*float64(p.Ink.Dx())/float64(bgWidth), p.Ink)
+		if percent < tc.minPercent || percent > tc.maxPercent {
+			t.Errorf("%s fills %d%% of the picture width, want %d-%d%%; ink %v", tc.size, percent, tc.minPercent, tc.maxPercent, p.Ink)
+		}
+		if !p.Ink.In(image.Rect(96, 96, 1824, 984)) {
+			t.Fatalf("unsafe %s bounds %v", tc.size, p.Ink)
+		}
+	}
+}
+
+func TestRoundedArabicMatchesLatinOpticalHeight(t *testing.T) {
+	bg := color.RGBA{0xbc, 0xdc, 0xcb, 255}
+	p := picture(t, Options{Text: "جاهز      Ready"})
+	frame := p.Image.(*image.RGBA)
+	longest := 0
+	split := 0
+	gap := 0
+	for x := p.Ink.Min.X; x < p.Ink.Max.X; x++ {
+		if inkBounds(frame.SubImage(image.Rect(x, p.Ink.Min.Y, x+1, p.Ink.Max.Y)), bg).Empty() {
+			gap++
+			if gap > longest {
+				longest = gap
+				split = x - gap/2
+			}
+		} else {
+			gap = 0
+		}
+	}
+	left := inkBounds(frame.SubImage(image.Rect(p.Ink.Min.X, p.Ink.Min.Y, split, p.Ink.Max.Y)), bg)
+	right := inkBounds(frame.SubImage(image.Rect(split, p.Ink.Min.Y, p.Ink.Max.X, p.Ink.Max.Y)), bg)
+	if longest < 30 || left.Empty() || right.Empty() {
+		t.Fatalf("expected two distinct runs, got %v and %v (gap %d)", left, right, longest)
+	}
+	ratio := 100 * right.Dy() / left.Dy()
+	t.Logf("Arabic: %d%% of Latin ink height, Latin %v, Arabic %v", ratio, left, right)
+	if ratio < 90 || ratio > 115 {
+		t.Errorf("Arabic optical height %d%% of Latin height, want 90-115%%; Latin %v, Arabic %v", ratio, left, right)
+	}
+}
+
+func TestArabicPunctuationAndDigitsUseTheArabicFace(t *testing.T) {
+	requireAss(t)
+	dir := t.TempDir()
+	ctx := context.Background()
+	fonts, err := prepareFonts(ctx, dir, "rounded")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bg := color.RGBA{0xbc, 0xdc, 0xcb, 255}
+	ink := color.RGBA{0x3a, 0x12, 0x38, 255}
+	if err := writeBackground(dir, bg); err != nil {
+		t.Fatal(err)
+	}
+	text := "العشاء جاهز! الساعة 8:30، هل حضرت؟"
+	ass, latin, arabic := subtitle(text, fonts.primary.name, true, ink, 160)
+	if latin || !arabic {
+		t.Fatalf("Arabic punctuation/digits escaped to a Latin run")
+	}
+	if err := os.WriteFile(filepath.Join(dir, "message.ass"), []byte(ass), 0600); err != nil {
+		t.Fatal(err)
+	}
+	ffmpeg, _ := exec.LookPath("ffmpeg")
+	_, trace, err := renderFrame(ctx, ffmpeg, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !selectedFace(trace, *fonts.arabic) {
+		t.Fatal("Arabic face wasn't selected")
+	}
+	for _, line := range strings.Split(trace, "\n") {
+		if strings.Contains(line, "Glyph ") && strings.Contains(line, "not found") {
+			t.Error("Arabic punctuation or digits needed a fallback glyph")
+		}
+		if strings.Contains(line, "fontselect:") && !strings.Contains(line, " -> "+arabicPS+", ") {
+			t.Error("Arabic letters, digits or punctuation were rendered by another face")
+		}
+	}
+}
+
+func TestMediumBedtimeWrapsAtBalancedWords(t *testing.T) {
+	bg := color.RGBA{0x3a, 0x12, 0x38, 255}
+	opts := Options{Text: "Bedtime in 10 minutes", Size: "medium", Color: "#BCDCCB", Background: "#3A1238"}
+	p := picture(t, opts)
+	img := p.Image.(*image.RGBA)
+	var rows []image.Rectangle
+	start := -1
+	for y := p.Ink.Min.Y; y <= p.Ink.Max.Y; y++ {
+		visible := y < p.Ink.Max.Y && !inkBounds(img.SubImage(image.Rect(p.Ink.Min.X, y, p.Ink.Max.X, y+1)), bg).Empty()
+		if visible && start < 0 {
+			start = y
+		}
+		if !visible && start >= 0 {
+			rows = append(rows, inkBounds(img.SubImage(image.Rect(p.Ink.Min.X, start, p.Ink.Max.X, y)), bg))
+			start = -1
+		}
+	}
+	if len(rows) != 2 {
+		t.Fatalf("bedtime should wrap into two balanced lines: %v", rows)
+	}
+	for i, text := range []string{"Bedtime in", "10 minutes"} {
+		opts.Text = text
+		wordLine := picture(t, opts)
+		if abs(rows[i].Dx()-wordLine.Ink.Dx()) > 4 {
+			t.Errorf("line %d does not contain the intended words: width %d, want %d", i+1, rows[i].Dx(), wordLine.Ink.Dx())
 		}
 	}
 }

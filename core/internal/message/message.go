@@ -27,19 +27,20 @@ import (
 const (
 	Width  = 1920
 	Height = 1080
-	safeX  = 144
+	safeX  = 96
 	safeY  = 96
 	// Render beyond the display edges so ink outside the safe area remains
 	// visible to the fit check, including a line wider than the wrap area.
-	probeWidth        = 3840
-	probeHeight       = 2160
-	minimumSize       = 52
-	MaxTextBytes      = 8192
-	maxRunes          = 1200
-	defaultInk        = "#3A1238"
-	defaultBackground = "#BCDCCB"
-	latinFont         = "Rounded Mplus 1c ExtraBold"
-	arabicFont        = "Baloo Bhaijaan 2 ExtraBold"
+	probeWidth         = 3840
+	probeHeight        = 2160
+	minimumSize        = 52
+	MaxTextBytes       = 8192
+	maxRunes           = 1200
+	defaultInk         = "#3A1238"
+	defaultBackground  = "#BCDCCB"
+	latinFont          = "Rounded Mplus 1c ExtraBold"
+	arabicFont         = "Baloo Bhaijaan 2 ExtraBold"
+	arabicScalePercent = 140
 )
 
 //go:embed fonts/*.ttf fonts/OFL.txt
@@ -75,19 +76,25 @@ func validated(o Options) (Options, color.RGBA, color.RGBA, int, error) {
 	if strings.TrimSpace(o.Text) == "" || strings.ContainsFunc(o.Text, func(r rune) bool { return unicode.IsControl(r) && r != '\n' && r != '\t' }) {
 		return o, zero, zero, 0, errors.New("message needs non-empty text without control characters")
 	}
-	if strings.Count(o.Text, "\n") > 23 {
+	lines := strings.Count(o.Text, "\n") + 1
+	if lines > 24 {
 		return o, zero, zero, 0, errors.New("message has too many lines")
 	}
-	size := 140
+	size := 296
 	switch o.Size {
 	case "", "large":
 	case "medium":
-		size = 104
+		size = 222
 	case "small":
-		size = 76
+		size = 160
 	default:
 		return o, zero, zero, 0, errors.New("size must be small, medium or large")
 	}
+	// Start explicit multi-line text at a size that keeps even wide
+	// line spacing in the overscan measurement canvas. Otherwise a
+	// distant line can disappear completely while the center appears to
+	// fit; the actual ink check below still decides whether to shrink.
+	size = min(size, max(minimumSize, probeHeight/(2*lines)))
 	ink, err := colour(o.Color, defaultInk)
 	if err != nil {
 		return o, zero, zero, 0, err
@@ -104,48 +111,80 @@ func validated(o Options) (Options, color.RGBA, color.RGBA, int, error) {
 
 // ASS has its own escapes. A word joiner after a literal backslash prevents
 // the N/n/h escape from taking effect; libass supports escaped braces. The
-// only override tags in this file are generated from the pinned font names.
+// only override tags in this file are generated font names and sizes.
 func isArabic(r rune) bool {
 	return unicode.Is(unicode.Arabic, r) || r >= 0x0600 && r <= 0x06ff
 }
 
-func dialogue(text, font string, rounded bool) string {
+func dialogue(text, font string, rounded bool, size int) (string, bool, bool) {
 	var b strings.Builder
 	current := font
-	for _, r := range text {
-		wanted := current
-		if rounded {
-			switch {
-			case isArabic(r):
-				wanted = arabicFont
-			case !unicode.IsMark(r) && !unicode.Is(unicode.Cf, r):
-				// The Arabic web subset lacks ASCII space and punctuation.
-				wanted = latinFont
+	var latinUsed, arabicUsed bool
+	for i, line := range strings.Split(text, "\n") {
+		if i > 0 {
+			b.WriteString(`\N`)
+		}
+		// Leading punctuation and digits belong to the first script in
+		// this line. Later neutral characters stay with the preceding
+		// script, including ASCII punctuation and numbers in Arabic.
+		arabic := false
+		for _, r := range line {
+			if isArabic(r) || unicode.IsLetter(r) {
+				arabic = isArabic(r)
+				break
 			}
 		}
-		if wanted != current {
-			fmt.Fprintf(&b, `{\fn%s}`, wanted)
-			current = wanted
-		}
-		switch r {
-		case '\\':
-			b.WriteRune('\\')
-			b.WriteRune('\u2060')
-		case '{', '}':
-			b.WriteRune('\\')
-			b.WriteRune(r)
-		case '\n':
-			b.WriteString(`\N`)
-		case '\t':
-			b.WriteString(`\h\h\h\h`)
-		default:
-			b.WriteRune(r)
+		for _, r := range line {
+			if isArabic(r) || unicode.IsLetter(r) {
+				arabic = isArabic(r)
+			}
+			wanted := font
+			if rounded && arabic {
+				wanted = arabicFont
+			}
+			if wanted != current {
+				pixels := size
+				if wanted == arabicFont {
+					// Baloo Bhaijaan 2 has a smaller visible glyph height
+					// than M PLUS Rounded at the same nominal size.
+					pixels = size * arabicScalePercent / 100
+				}
+				fmt.Fprintf(&b, `{\fn%s\fs%d}`, wanted, pixels)
+				current = wanted
+			}
+			if !unicode.IsSpace(r) && !unicode.Is(unicode.Cf, r) {
+				if rounded && arabic {
+					arabicUsed = true
+				} else {
+					latinUsed = true
+				}
+			}
+			switch r {
+			case '\\':
+				b.WriteRune('\\')
+				b.WriteRune('\u2060')
+			case '{', '}':
+				b.WriteRune('\\')
+				b.WriteRune(r)
+			case '\t':
+				b.WriteString(`\h\h\h\h`)
+			default:
+				b.WriteRune(r)
+			}
 		}
 	}
-	return b.String()
+	return b.String(), latinUsed, arabicUsed
 }
+
 func assColour(c color.RGBA) string { return fmt.Sprintf("&H00%02X%02X%02X", c.B, c.G, c.R) }
-func subtitle(text, font string, rounded bool, ink color.RGBA, size int) string {
+func subtitle(text, font string, rounded bool, ink color.RGBA, size int) (string, bool, bool) {
+	message, latin, arabic := dialogue(text, font, rounded, size)
+	// An entirely Arabic message starts in Baloo's face as well as
+	// using it for every visible glyph. No Latin punctuation fallback.
+	styleFont, styleSize := font, size
+	if arabic && !latin {
+		styleFont, styleSize = arabicFont, size*arabicScalePercent/100
+	}
 	return fmt.Sprintf(`[Script Info]
 ScriptType: v4.00+
 PlayResX: %d
@@ -160,7 +199,7 @@ Style: Message,%s,%d,%s,%s,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,5,%d,
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 Dialogue: 0,0:00:00.00,0:00:02.00,Message,,0,0,0,,%s
-`, probeWidth, probeHeight, font, size, assColour(ink), assColour(ink), (probeWidth-Width)/2+safeX, (probeWidth-Width)/2+safeX, (probeHeight-Height)/2+safeY, dialogue(text, font, rounded))
+`, probeWidth, probeHeight, styleFont, styleSize, assColour(ink), assColour(ink), (probeWidth-Width)/2+safeX, (probeWidth-Width)/2+safeX, (probeHeight-Height)/2+safeY, message), latin, arabic
 }
 
 func writeBackground(dir string, bg color.RGBA) error {
@@ -288,7 +327,7 @@ func Render(ctx context.Context, opts Options) (Picture, error) {
 		if err := ctx.Err(); err != nil {
 			return Picture{}, err
 		}
-		data := subtitle(opts.Text, fonts.primary.name, fonts.arabic != nil, ink, size)
+		data, latin, arabic := subtitle(opts.Text, fonts.primary.name, fonts.arabic != nil, ink, size)
 		if err := os.WriteFile(filepath.Join(dir, "message.ass"), []byte(data), 0600); err != nil {
 			return Picture{}, errors.New("could not prepare the message text")
 		}
@@ -298,10 +337,6 @@ func Render(ctx context.Context, opts Options) (Picture, error) {
 		}
 		// Reject silently substituted primary faces. Other glyphs can use
 		// libass's fallback for which the supplied face has no coverage.
-		latin := fonts.arabic == nil || strings.ContainsFunc(opts.Text, func(r rune) bool {
-			return !isArabic(r) && !unicode.IsSpace(r) && !unicode.IsMark(r) && !unicode.Is(unicode.Cf, r)
-		})
-		arabic := fonts.arabic != nil && strings.ContainsFunc(opts.Text, isArabic)
 		if latin && !selectedFace(trace, fonts.primary) || arabic && !selectedFace(trace, *fonts.arabic) {
 			return Picture{}, errors.New("FFmpeg could not use the requested message font")
 		}
@@ -314,7 +349,7 @@ func Render(ctx context.Context, opts Options) (Picture, error) {
 		if size == minimumSize {
 			break
 		}
-		size = max(minimumSize, size-12)
+		size = max(minimumSize, size-max(12, size/10))
 	}
 	return Picture{}, errors.New("message does not fit on the screen at a readable size; shorten it")
 }
