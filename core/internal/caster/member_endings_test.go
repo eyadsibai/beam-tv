@@ -44,10 +44,10 @@ func TestHowAMemberEnds(t *testing.T) {
 			screen := &stage{}
 			g := &broadcast{now: func() time.Time { return now }, ctx: context.Background(), server: &Server{}, changed: func() {}, log: func(string, string) {},
 				formats: map[bool]*format{false: {sent: sent}, true: {sent: sent}}}
-			m := &member{g: g, name: "a", tv: tv{screen: screen}, via: c.via, ips: []string{ip}}
+			m := &member{g: g, name: "a", tv: tv{screen: screen}, via: c.via, device: memberDevice{ips: []string{ip}}}
 			g.members = []*member{m}
 			m.starting()
-			m.mode, m.length = c.mode, 600
+			m.on.mode, m.on.length = c.mode, 600
 			if c.state == "playing" {
 				m.set("playing", "")
 			}
@@ -80,13 +80,13 @@ func TestAMemberStartsFurtherIn(t *testing.T) {
 		screen := &stage{say: looked{state: "PLAYING"}, noSeeks: refusals}
 		g := &broadcast{now: func() time.Time { return now }, ctx: context.Background(), server: &Server{}, changed: func() {}, log: func(string, string) {},
 			formats: map[bool]*format{false: {}}}
-		m := &member{g: g, name: "a", tv: tv{screen: screen}, via: "dlna", mode: "direct", length: 600}
+		m := &member{g: g, name: "a", tv: tv{screen: screen}, via: "dlna", on: memberOn{mode: "direct", length: 600}}
 		g.members = []*member{m}
 		m.starting()
-		m.at, m.pending = 200, 200
+		m.pos.at, m.asked.pending = 200, 200
 		m.look()
-		if m.state != "playing" || m.at != 200 || m.pending != 0 || !m.owes {
-			t.Errorf("refused %d times: %s at %g, to start at %g, owes %v", refusals, m.state, m.at, m.pending, m.owes)
+		if m.state != "playing" || m.pos.at != 200 || m.asked.pending != 0 || !m.asked.owes {
+			t.Errorf("refused %d times: %s at %g, to start at %g, owes %v", refusals, m.state, m.pos.at, m.asked.pending, m.asked.owes)
 		}
 		if told := slices.Repeat([]string{"seek 200"}, want); !slices.Equal(screen.told, told) {
 			t.Errorf("refused %d times: the TV was told %q, want %q", refusals, screen.told, told)

@@ -61,10 +61,10 @@ func (p *queuePlayer) saveQueue() {
 
 // kept logs, once, that the queue or a position couldn't be written: the video goes on.
 func (p *queuePlayer) kept(err error) {
-	if err != nil && !p.saveFailed {
+	if err != nil && !p.saves.failed {
 		p.log("WARN", "can't keep the queue and where videos were stopped: "+err.Error())
 	}
-	p.saveFailed = err != nil
+	p.saves.failed = err != nil
 }
 
 // ---------- changing it ----------
@@ -146,7 +146,7 @@ func (p *queuePlayer) remove(n int) {
 	switch {
 	case n < p.index:
 		p.index--
-	case current && p.waits && n < len(p.items):
+	case current && p.asked.waits && n < len(p.items):
 		p.wait(n)
 	case current && was && n < len(p.items):
 		p.start(n, false, nil)
@@ -181,7 +181,7 @@ func (p *queuePlayer) finished() {
 	case p.index+1 >= len(p.items):
 		p.takeBack()
 		p.set("idle", "Finished")
-	case p.owes: // a pause came before it was seen to play: whoever asked expects no more to play (#721)
+	case p.asked.owes: // a pause came before it was seen to play: whoever asked expects no more to play (#721)
 		p.wait(p.index + 1)
 	default:
 		p.start(p.index+1, false, nil)
@@ -194,6 +194,6 @@ func (p *queuePlayer) wait(n int) {
 	p.forget()
 	p.index = n
 	p.set("paused", "")
-	p.waits = true
+	p.asked.waits = true
 	p.saveQueue()
 }

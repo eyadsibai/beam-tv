@@ -442,7 +442,7 @@ func TestALateStop(t *testing.T) {
 		t.Error("the next didn't wait for the first: it may be the first that stays")
 	}
 	a.holds <- true // the first
-	w.until("it to go", func() bool { was.g.mu.Lock(); defer was.g.mu.Unlock(); return was.left })
+	w.until("it to go", func() bool { was.g.mu.Lock(); defer was.g.mu.Unlock(); return was.part.left })
 	w.until("the next", func() (is bool) { w.put(func() { is = len(a.told) >= 2 }); return is }) // what, w.told says
 	a.holds <- true
 	w.states("a playing")
@@ -464,9 +464,9 @@ func TestStoppingWhileItWaitsItsTurn(t *testing.T) {
 	w.until("the load", func() (is bool) { w.put(func() { is = len(a.told) == 1 }); return is })
 	w.do("play", to, w.film("b.mp4"))
 	next := w.group.members[0]
-	w.until("its turn to come", func() bool { next.g.mu.Lock(); defer next.g.mu.Unlock(); return next.handed })
+	w.until("its turn to come", func() bool { next.g.mu.Lock(); defer next.g.mu.Unlock(); return next.part.handed })
 	w.do("stop", nil)
-	w.until("it to go", func() bool { next.g.mu.Lock(); defer next.g.mu.Unlock(); return next.left })
+	w.until("it to go", func() bool { next.g.mu.Lock(); defer next.g.mu.Unlock(); return next.part.left })
 	w.told("a", "load", "stop")
 	a.holds <- true // the first is there only now, and so is its stop
 	w.until("its stop", func() (is bool) { w.put(func() { is = len(a.told) == 1 }); return is })
@@ -724,7 +724,7 @@ func TestStoppingWhileOneIsHandedTheVideo(t *testing.T) {
 		w.told("a", "load")
 		close(a.holds)
 		g := w.group
-		w.until("it to go", func() bool { g.mu.Lock(); defer g.mu.Unlock(); return g.members[0].left })
+		w.until("it to go", func() bool { g.mu.Lock(); defer g.mu.Unlock(); return g.members[0].part.left })
 		w.told("a", "stop")
 	}
 }
@@ -849,13 +849,13 @@ func TestAJumpWhileADeviceFetches(t *testing.T) {
 	g := w.newBroadcast(w.newItem(w.film("old.mp4"), to), to, true)
 	defer g.cancel()
 	m := g.members[0]
-	m.tv.screen, m.state, m.jump = a, "starting", true
-	m.deadline = w.at.Add(time.Hour)
+	m.tv.screen, m.state, m.order.jump = a, "starting", true
+	m.heard.deadline = w.at.Add(time.Hour)
 	w.put(func() { a.say = looked{state: "STOPPED", why: "ERROR"} })
 	if m.look(); m.state != "starting" {
 		t.Error(m.state, m.message)
 	}
-	m.jump = false
+	m.order.jump = false
 	if m.look(); m.state != "error" {
 		t.Error(m.state)
 	}
@@ -1632,8 +1632,8 @@ func TestABroadcastLGsStandInAStream(t *testing.T) {
 	g := &broadcast{now: func() time.Time { return now }, ctx: context.Background(),
 		formats: map[bool]*format{false: {sent: sent}}, changed: func() {}}
 	m := &member{g: g, tv: tv{screen: &stage{say: looked{state: "PLAYING"}}}, kind: "lg", via: "dlna", state: "playing",
-		mode: "stream", seen: stand, stand: stand, length: 600, ips: []string{flowFixtureIP}}
-	m.clock.observe(0, stand.Add(stillPlaying)) // as it was taken to play, its clock at 0:00
+		on: memberOn{mode: "stream", length: 600}, pos: memberPosition{seen: stand, stand: stand}, device: memberDevice{ips: []string{flowFixtureIP}}}
+	m.heard.clock.observe(0, stand.Add(stillPlaying)) // as it was taken to play, its clock at 0:00
 	for s := 1; s <= int(standsFor.Seconds()); s++ {
 		now = stand.Add(time.Duration(s) * time.Second)
 		fetch.Last, fetch.Bytes = now, fetch.Bytes+1024

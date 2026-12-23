@@ -10,11 +10,13 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/py"
 )
 
-// forget is what was known of the video that was last on.
+// forget is what was known of the video that was last on, and of a jump to its place. A pause that's
+// owed stays: the same video may be tried another way.
 func (p *queuePlayer) forget() {
-	p.goesTo(0)
-	p.length, p.mode, p.offset, p.resumed, p.pending = 0, "", 0, 0, 0
-	p.jumps, p.subs, p.seen, p.idles, p.unknowns = false, false, false, 0, 0
+	p.on = queueOn{}
+	p.pos.goesTo(0)
+	p.asked.pending, p.asked.jumps = 0, false
+	p.heard.idles, p.heard.unknowns = 0, 0
 }
 
 // halt stops the TV, and getting ready or sending whatever we were.
@@ -49,7 +51,7 @@ func (p *queuePlayer) takeBack() {
 // address, its name for beam, and the way videos reach it); nil stays on the queue's.
 func (p *queuePlayer) start(n int, fromStart bool, to *py.Object) {
 	p.halt()
-	p.owes = false
+	p.asked.owes = false
 	if host := text(to.Get("host")); host != "" {
 		via := "dlna"
 		if text(to.Get("via")) == "chromecast" {
@@ -176,19 +178,19 @@ func (p *queuePlayer) send(a *attempt) {
 	if v.title != "" {
 		it.Title = v.title
 	}
-	it.Duration, p.length = int(v.length), v.length
-	p.goesTo(float64(v.resume))
-	p.resumed, p.subs = v.resume, v.subs != ""
+	it.Duration, p.on.length = int(v.length), v.length
+	p.pos.goesTo(float64(v.resume))
+	p.on.resumed, p.on.subs = v.resume, v.subs != ""
 	switch {
 	case v.app != "":
-		p.mode = "app"
+		p.on.mode = "app"
 	case v.convert != nil:
-		p.mode, p.offset = "stream", float64(v.resume)
+		p.on.mode, p.on.offset = "stream", float64(v.resume)
 	default:
-		p.mode = "direct"
+		p.on.mode = "direct"
 	}
 	if v.convert == nil {
-		p.pending, p.jumps = float64(v.resume), v.resume > 0
+		p.asked.pending, p.asked.jumps = float64(v.resume), v.resume > 0
 	}
 	p.saveQueue()
 	if err := p.serve(a); err != nil {
@@ -197,7 +199,7 @@ func (p *queuePlayer) send(a *attempt) {
 	}
 	if p.load() {
 		p.set("starting", "Starting on the TV…")
-		p.deadline, p.clock, p.stuck = p.now().Add(startWait), clockWatch{}, false
+		p.heard.starts(p.now().Add(startWait))
 	}
 }
 
@@ -240,7 +242,7 @@ func (p *queuePlayer) load() bool {
 	case v.remote != "":
 		h.url, h.mime, h.seekable = v.remote, v.mime, true
 	case v.convert != nil:
-		h.url, h.mime, h.live = a.base+a.sent.StreamPath(int(p.offset), p.now().Nanosecond()), v.convert.mime(), v.convert.Live
+		h.url, h.mime, h.live = a.base+a.sent.StreamPath(int(p.on.offset), p.now().Nanosecond()), v.convert.mime(), v.convert.Live
 	default:
 		h.url, h.mime, h.seekable = a.base+a.sent.FilePath(), MIME(v.file), true
 	}
@@ -249,21 +251,20 @@ func (p *queuePlayer) load() bool {
 		if p.tv.cast() {
 			ext = "vtt"
 		}
-		h.subs = a.base + a.sent.SubsPath(ext, p.offset)
+		h.subs = a.base + a.sent.SubsPath(ext, p.on.offset)
 	}
-	if p.tv.cast() && p.mode == "direct" { // it can start further in by itself
-		h.start, p.jumps = p.pending, false
+	if p.tv.cast() && p.on.mode == "direct" { // it can start further in by itself
+		h.start, p.asked.jumps = p.asked.pending, false
 	}
 	err := p.tv.screen.load(h)
 	switch {
 	case err == nil:
-		p.graceEnd = p.now().Add(graceLoad)
-		p.loadGrace = true
+		p.heard.loaded(p.now())
 		return true
 	case v.app != "": // its YouTube app didn't take it: as any other link, then
 		again := *c
 		again.noApp = true
-		p.getReady("Streaming the link instead…", again, int(p.at))
+		p.getReady("Streaming the link instead…", again, int(p.pos.at))
 	case p.tv.cast() && p.inHD():
 	case p.tv.cast():
 		p.fail(errors.New("The Cast device refused the video: " + err.Error()))
@@ -276,7 +277,7 @@ func (p *queuePlayer) load() bool {
 // inHD is for a video that went to a Cast device as it is, above 1080p, and didn't play: it's
 // converted to 1080p, now and from now on. False when that isn't why.
 func (p *queuePlayer) inHD() bool {
-	a, c, at := p.attempt, p.current(), int(p.at)
+	a, c, at := p.attempt, p.current(), int(p.pos.at)
 	if c.hd || !a.video.uhd {
 		return false
 	}

@@ -122,7 +122,7 @@ func (p *queuePlayer) newBroadcast(it item, to *py.Object, fromStart bool) *broa
 		if m.host == "" {
 			continue
 		}
-		m.ips = []string{m.host}
+		m.device.ips = []string{m.host}
 		m.tv = tv{name: m.name, host: m.host, via: via}
 		g.members = append(g.members, m)
 	}
@@ -171,8 +171,8 @@ func (g *broadcast) make(f *format, cast bool, note func(string)) error {
 			case <-soon.Done():
 			}
 			g.mu.Lock()
-			if m.answered {
-				target = target.And(CastTarget(m.model, m.kind))
+			if m.device.answered {
+				target = target.And(CastTarget(m.device.model, m.kind))
 			}
 			g.mu.Unlock()
 		}
@@ -217,7 +217,7 @@ func (g *broadcast) send(f *format, cast bool) {
 		var expect [][]string
 		for _, m := range g.members {
 			if m.cast() == cast && !ended(m.state) {
-				expect = append(expect, m.ips)
+				expect = append(expect, m.device.ips)
 			}
 		}
 		s.Shared = share(s.Convert, g.server, g.from, expect, g.log)
@@ -238,7 +238,7 @@ func (g *broadcast) leader() *member {
 	now := g.now()
 	for _, going := range []bool{true, false} {
 		for _, m := range g.members {
-			if m.mode != "tvapp" && (going && m.going() && m.positionTrusted(now) || !going && m.state == "starting") {
+			if m.on.mode != "tvapp" && (going && m.going() && m.positionTrusted(now) || !going && m.state == "starting") {
 				return m
 			}
 		}
@@ -291,11 +291,11 @@ func (g *broadcast) status() status {
 	rows := []any{}
 	for _, m := range g.members {
 		state, message := m.now()
-		rows = append(rows, row(m.name, m.kind, m.via, state, message, m.mode, m.shown(), m.length))
+		rows = append(rows, row(m.name, m.kind, m.via, state, message, m.on.mode, m.shown(), m.on.length))
 	}
 	length := g.length
 	if length == 0 {
-		length = lead.length
+		length = lead.on.length
 	}
 	subs := false
 	for _, f := range g.formats {
@@ -305,7 +305,7 @@ func (g *broadcast) status() status {
 		Set("state", state).Set("message", message).Set("index", 0).
 		Set("title", g.title).Set("src", g.item.Src).Set("kind", g.item.Kind).
 		Set("position", int(lead.shown())).Set("duration", int(length)).
-		Set("mode", lead.mode).Set("subtitles", subs).Set("resumed_from", g.began).Set("via", lead.via).
+		Set("mode", lead.on.mode).Set("subtitles", subs).Set("resumed_from", g.began).Set("via", lead.via).
 		Set("queue", []any{py.NewObject().Set("title", g.title).Set("src", g.item.Src).Set("kind", g.item.Kind).Set("duration", int(length))}).
 		Set("group", append(rows, g.skipped...)).Set("leader", leads)}
 }
@@ -316,7 +316,7 @@ func (g *broadcast) tick() {
 	g.mu.Lock()
 	state, _ := g.overall()
 	lead := g.leader()
-	all := !slices.ContainsFunc(g.members, func(m *member) bool { return !m.left })
+	all := !slices.ContainsFunc(g.members, func(m *member) bool { return !m.part.left })
 	g.mu.Unlock()
 	if all {
 		defer g.release()
@@ -347,11 +347,11 @@ func (g *broadcast) savePosition() {
 		return
 	}
 	at, length := lead.sure(), g.length
-	if lead.jump || lead.jumping {
+	if lead.order.jump || lead.order.jumping {
 		at = g.from
 	}
 	if length == 0 {
-		length = lead.length
+		length = lead.on.length
 	}
 	g.mu.Unlock()
 	if length > 0 && at > length-resumeTail {
@@ -387,7 +387,9 @@ func (g *broadcast) wait(done func(*member) bool, limit time.Duration) {
 
 // caughtUp says whether a member has done what the commands so far asked. One that isn't playing
 // yet looks when it gets there.
-func (g *broadcast) caughtUp(m *member) bool { return m.left || !m.following || m.turn == g.turn }
+func (g *broadcast) caughtUp(m *member) bool {
+	return m.part.left || !m.part.following || m.order.turn == g.turn
+}
 
 // pause pauses every TV, or has them go on. One that's still getting ready waits when paused,
 // and joins where the others are.
@@ -417,7 +419,7 @@ func (g *broadcast) seek(where string) error {
 	}
 	length := g.length
 	if lead := g.leader(); length == 0 && lead != nil {
-		length = lead.length
+		length = lead.on.length
 	}
 	g.mu.Unlock()
 	if relativeRe.MatchString(where) {
@@ -443,7 +445,7 @@ func (g *broadcast) resync() error {
 		return refusal("no TV in the broadcast is playing yet")
 	}
 	to, stays := g.where(lead), lead
-	if lead.mode == "stream" || lead.jump { // the conversion starts over, for it too; or it isn't there yet
+	if lead.on.mode == "stream" || lead.order.jump { // the conversion starts over, for it too; or it isn't there yet
 		stays = nil
 	}
 	g.mu.Unlock()
@@ -469,8 +471,8 @@ func (g *broadcast) seekTo(to float64, stays *member) error {
 		}
 	}
 	for _, m := range g.members {
-		m.jump = m != stays // one that hasn't got the video forgets it, and starts there
-		m.refusedJump = false
+		m.order.jump = m != stays // one that hasn't got the video forgets it, and starts there
+		m.order.refusedJump = false
 	}
 	g.mu.Unlock()
 	g.wait(g.caughtUp, g.pace.command)
@@ -478,7 +480,7 @@ func (g *broadcast) seekTo(to float64, stays *member) error {
 	defer g.mu.Unlock()
 	var refused []string
 	for _, m := range g.members {
-		if m.refusedJump {
+		if m.order.refusedJump {
 			refused = append(refused, m.name)
 		}
 	}
@@ -496,7 +498,7 @@ func (g *broadcast) stop(limit time.Duration) {
 	}
 	g.savePosition()
 	g.cancel()
-	g.wait(func(m *member) bool { return m.left }, limit)
+	g.wait(func(m *member) bool { return m.part.left }, limit)
 	g.release()
 }
 

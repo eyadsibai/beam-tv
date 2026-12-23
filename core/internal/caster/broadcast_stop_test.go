@@ -75,7 +75,7 @@ func TestTheSharedConversionAfterAStop(t *testing.T) {
 	w.do("stop", nil)
 	w.states("a stopped", "b stopped")
 	close(w.tvs["b"].late) // b answers now, after the stop
-	w.until("b to go", func() bool { g.mu.Lock(); defer g.mu.Unlock(); return g.members[1].left })
+	w.until("b to go", func() bool { g.mu.Lock(); defer g.mu.Unlock(); return g.members[1].part.left })
 	w.told("a", "load", "stop")
 	w.told("b")
 	if r := sent.Shared.attach("192.0.2.2", func() {}); r != nil {

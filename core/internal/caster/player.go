@@ -48,39 +48,35 @@ type queuePlayer struct {
 	attempt *attempt       // the newest; its video is what the TV has, once it's been sent
 	getting sync.WaitGroup // the attempts still at work
 
-	at, length float64 // seconds; length is 0 when unknown
-	ahead      float64 // how much of at is only what status counted to, as it was paused: sure is without it (#645)
-	mode       string  // direct, stream, or app
-	offset     float64 // where in the video a conversion starts
-	resumed    int
-	pending    float64 // where to jump once it plays, when
-	jumps      bool    // it's to
-	owes       bool    // a pause came before it plays: to be made once it does (#684)
-	subs       bool    // it has subtitles
-	waits      bool    // paused before it was got ready: the TV has nothing of it (wait)
+	on    queueOn
+	asked queueAsked
+	heard heard
+	pos   queuePosition
+	saves queueSaves
+}
 
-	seen            bool // it has played
-	idles, unknowns int  // looks in a row that found the TV stopped, or got no answer
-	graceEnd        time.Time
-	loadGrace       bool // a newly loaded video can prove its position during this grace
-	deadline        time.Time
-	clock           clockWatch // while starting
-	stuck           bool       // its TV's clock stands still as it plays, so at is the stream's own (tick)
-	flow            flowClock  // how far the stream can support the local estimate
-	ticked          time.Time  // when at was last moved on, for that
-	runsFrom        time.Time  // when at was where the TV was, its clock running on (zero: not seen to)
-	stand           time.Time  // when an LG's PLAYING after the load was believed, its clock at 0:00 since (standsFor)
-	wentOn          time.Time  // the look the TV's clock last moved at, whatever later looks said (zero: not seen to)
-	midRun          time.Time  // that look, as an LG says it's loading mid-play, its clock standing: runsFrom is it too (#664)
-	held            bool       // a TV clock behind at isn't where it is: paused in such a stand, or it came back behind midRun's count
-	heldMid         bool       // held is from midRun's count, not a stand at 0:00: a resume holds on
-	goesOn          time.Time  // after a seek a playing TV took, or a resume: when status counts on from, through graceSeek (#645)
-	taken           taken      // the seek it's from, if it's from one
-	eases           bool       // status counts at easePace, so the TV catches up (#666)
-	easesTo         float64    // no further than here
-	pausing         pausing
-	saved           time.Time
-	saveFailed      bool
+// queueOn is how the TV has the video that's on. A video that's got ready starts it over (forget).
+type queueOn struct {
+	mode    string  // direct, stream, or app
+	offset  float64 // where in the video a conversion starts
+	length  float64 // seconds; 0 when unknown
+	resumed int     // where it was started from, seconds
+	subs    bool    // it has subtitles
+	played  bool    // it has played
+}
+
+// queueAsked is what commands asked for that the TV hasn't done yet.
+type queueAsked struct {
+	pending float64 // where to jump once it plays, when
+	jumps   bool    // it's to; until another video is got ready (forget)
+	owes    bool    // a pause came before it plays: to be made once it does (#684), unless it's started again or resumed
+	waits   bool    // paused before it was got ready: the TV has nothing of it (wait), until another state (set)
+}
+
+// queueSaves is of the queue and of where videos were stopped, whichever video is on.
+type queueSaves struct {
+	last   time.Time
+	failed bool // so that's logged once
 }
 
 // attempt is one try at playing a video, from getting it ready to the end of it on the TV.
@@ -148,18 +144,18 @@ func (p *queuePlayer) Status() status {
 	for _, i := range p.items {
 		queue = append(queue, py.NewObject().Set("title", i.Title).Set("src", i.Src).Set("kind", i.Kind).Set("duration", i.Duration))
 	}
-	position := p.at
-	if p.state == "playing" && (!p.stand.IsZero() || !p.midRun.IsZero() || !p.goesOn.IsZero()) {
+	position := p.pos.at
+	if p.state == "playing" && (!p.pos.stand.IsZero() || !p.pos.midRun.IsZero() || !p.pos.goesOn.IsZero()) {
 		position = p.where() // watchers are told it as status counts on, a look at a time (#636, #664, #645)
 	}
 	st := status{Host: p.tv.host, TV: p.tv.name, Via: p.tv.via, State: py.NewObject().
 		Set("state", p.state).Set("message", p.message).Set("index", p.index).
 		Set("title", cur.Title).Set("src", cur.Src).Set("kind", cur.Kind).
-		Set("position", int(position)).Set("duration", int(p.length)).
-		Set("mode", p.mode).Set("subtitles", p.subs).Set("resumed_from", p.resumed).
+		Set("position", int(position)).Set("duration", int(p.on.length)).
+		Set("mode", p.on.mode).Set("subtitles", p.on.subs).Set("resumed_from", p.on.resumed).
 		Set("via", p.tv.via).Set("queue", queue)}
-	if p.state == "playing" && !p.runsFrom.IsZero() {
-		st.at, st.runs, st.length, st.upTo, st.pace = p.at, p.runsFrom, p.length, p.runsUpTo(), p.runsAt()
+	if p.state == "playing" && !p.pos.runsFrom.IsZero() {
+		st.at, st.runs, st.length, st.upTo, st.pace = p.pos.at, p.pos.runsFrom, p.on.length, p.runsUpTo(), p.runsAt()
 	}
 	return st
 }
@@ -169,11 +165,10 @@ func (p *queuePlayer) Status() status {
 func (p *queuePlayer) set(state, message string) {
 	if state != p.state {
 		rimokonlog.LogSafe("cast", "INFO", state+p.place(), "")
-		p.runsFrom, p.stand, p.held = time.Time{}, time.Time{}, false
-		p.midRun, p.wentOn, p.goesOn = time.Time{}, time.Time{}, time.Time{}
-		p.pausing = pausing{}
+		p.pos.stopsCounting()
+		p.heard.wentOn = time.Time{}
 	}
-	p.state, p.message, p.waits = state, message, false
+	p.state, p.message, p.asked.waits = state, message, false
 }
 
 func (p *queuePlayer) place() string {
@@ -240,55 +235,54 @@ func (p *queuePlayer) Do(cmd string, args []any, opts *py.Object) error {
 		case "playing":
 			p.pause()
 		case "preparing", "starting": // once it plays: before that a TV takes no pause (#684)
-			p.owes = true
+			p.asked.owes = true
 		}
 	case "resume":
-		p.owes = false
+		p.asked.owes = false
 		switch {
-		case p.waits:
+		case p.asked.waits:
 			p.start(p.index, false, nil)
 		case p.state == "paused":
 			p.tick()
 			p.tv.screen.play(30 * time.Second)
-			held, pausing := p.held, p.pausing
+			held, pausing := p.pos.held, p.pos.pausing
 			p.set("playing", "")
-			p.pausing = pausing // for a pause soon after
+			p.pos.pausing = pausing // for a pause soon after
 			now := p.now()
 			switch {
-			case held && p.heldMid: // it holds there until the TV's clock comes on to it
-				p.held = true
+			case held && p.pos.heldMid: // it holds there until the TV's clock comes on to it
+				p.pos.held = true
 			case held: // it goes on from where status said, while the LG's clock stands still
-				p.stand = now.Add(-time.Duration((p.at - p.offset) * float64(time.Second)))
-				p.goesTo(p.offset)
-				p.runsFrom = p.stand
-			case !p.stuck: // it plays on from there at once, though for graceSeek what the TV says isn't believed (#645)
-				p.at, p.ahead = max(p.at, p.sure()), max(p.ahead, 0) // (it may be paused a second further on than status: #666)
-				p.goesOn, p.runsFrom, p.taken = now, now, taken{}
+				p.pos.stand = now.Add(-time.Duration((p.pos.at - p.on.offset) * float64(time.Second)))
+				p.pos.goesTo(p.on.offset)
+				p.pos.runsFrom = p.pos.stand
+			case !p.heard.stuck: // it plays on from there at once, though for graceSeek what the TV says isn't believed (#645)
+				p.pos.at, p.pos.ahead = max(p.pos.at, p.sure()), max(p.pos.ahead, 0) // (it may be paused a second further on than status: #666)
+				p.pos.goesOn, p.pos.runsFrom, p.pos.taken = now, now, taken{}
 				if p.tv.cast() {
 					break
 				}
 				tv := p.sure()
-				if p.pausing.said { // then it's believed as soon as its clock runs on from there
-					tv = p.pausing.tv
-					p.taken = resumedAt(tv, now)
+				if p.pos.pausing.said { // then it's believed as soon as its clock runs on from there
+					tv = p.pos.pausing.tv
+					p.pos.taken = resumedAt(tv, now)
 				}
-				at, behind := goesOnFrom(p.at, tv, p.pausing.said, p.tv.lg)
-				p.at, p.ahead = at, max(0, at-tv)
+				at, behind := goesOnFrom(p.pos.at, tv, p.pos.pausing.said, p.tv.lg)
+				p.pos.at, p.pos.ahead = at, max(0, at-tv)
 				if behind {
 					p.ease(tv, at, now, true)
 				}
 			}
-			p.graceEnd = now.Add(graceSeek)
-			p.loadGrace, p.clock.sameSince = false, time.Time{}
-			if p.stuck {
-				p.ticked = now
-				p.flow.resumeUntil = now.Add(flowGap)
+			p.heard.doubts(now.Add(graceSeek))
+			if p.heard.stuck {
+				p.pos.ticked = now
+				p.pos.flow.resumeUntil = now.Add(flowGap)
 			}
 		case resting(p.state) && len(p.items) > 0:
 			p.start(max(0, p.index), false, to)
 		}
 	case "toggle":
-		if p.state == "playing" || (p.state == "preparing" || p.state == "starting") && !p.owes {
+		if p.state == "playing" || (p.state == "preparing" || p.state == "starting") && !p.asked.owes {
 			return p.Do("pause", nil, opts)
 		}
 		return p.Do("resume", nil, opts)
@@ -371,18 +365,17 @@ func (p *queuePlayer) Do(cmd string, args []any, opts *py.Object) error {
 // pause has the TV pause what it plays.
 func (p *queuePlayer) pause() {
 	p.tick()
-	standing, counting := !p.stand.IsZero(), p.counting()
-	heard := p.now().After(p.graceEnd) && p.goesOn.IsZero()
-	if !p.goesOn.IsZero() { // resumed, and paused again: it may still mean the pause before, but it has been there
-		heard = p.pausing.early
+	standing, counting := !p.pos.stand.IsZero(), p.counting()
+	heard := p.now().After(p.heard.graceEnd) && p.pos.goesOn.IsZero()
+	if !p.pos.goesOn.IsZero() { // resumed, and paused again: it may still mean the pause before, but it has been there
+		heard = p.pos.pausing.early
 	}
 	p.tv.screen.pause()
 	p.stops() // where status says (#636, #664, #645, #666)
 	p.set("paused", "")
-	p.pausing = pausing{open: true, early: heard && !standing && !counting && !p.stuck}
-	p.held, p.heldMid = standing || counting, counting
-	p.graceEnd = p.now().Add(graceSeek)
-	p.loadGrace, p.clock.sameSince = false, time.Time{}
+	p.pos.pausing = pausing{open: true, early: heard && !standing && !counting && !p.heard.stuck}
+	p.pos.held, p.pos.heldMid = standing || counting, counting
+	p.heard.doubts(p.now().Add(graceSeek))
 }
 
 var relativeRe = regexp.MustCompile(`^[+-][0-9]{1,9}$`)
@@ -397,7 +390,7 @@ func (p *queuePlayer) seek(where string) error {
 	if p.state != "playing" && p.state != "paused" && p.state != "starting" {
 		return nil
 	}
-	if p.waits {
+	if p.asked.waits {
 		return refusal("that video is waiting to start; resume it first")
 	}
 	to := p.where()
@@ -411,32 +404,32 @@ func (p *queuePlayer) seek(where string) error {
 		}
 		to = float64(t)
 	}
-	if p.length > 0 {
-		to = min(to, p.length-3)
+	if p.on.length > 0 {
+		to = min(to, p.on.length-3)
 	}
 	to = max(0, to)
 	switch {
-	case p.mode == "stream": // a conversion starts over, from there
+	case p.on.mode == "stream": // a conversion starts over, from there
 		if p.attempt.video.live() { // where the stream is now, which is its start for the TV
 			to = 0
 		}
-		p.goesTo(math.Floor(to)) // where its address has it start, and its subtitles
+		p.pos.goesTo(math.Floor(to)) // where its address has it start, and its subtitles
 		p.give(p.attempt)
-		p.offset = p.at
+		p.on.offset = p.pos.at
 		if p.load() {
-			p.idles, p.unknowns = 0, 0
+			p.heard.idles, p.heard.unknowns = 0, 0
 			p.set("starting", "Jumping…")
-			p.deadline, p.clock, p.stuck = p.now().Add(jumpWait), clockWatch{}, false
+			p.heard.starts(p.now().Add(jumpWait))
 		}
 	case p.state == "starting": // once it plays: before that a TV takes no seek
-		p.at = to
-		p.pending, p.jumps = p.at, true
+		p.pos.at = to
+		p.asked.pending, p.asked.jumps = p.pos.at, true
 	default: // where it is, until the TV has taken the jump
 		if !p.tv.screen.seek(to) { // it goes on as it was, and what the TV says is believed (#782)
 			return refusal("the TV" + noJump)
 		}
 		p.jumped(to)
-		p.taken.onward = forward(where)
+		p.pos.taken.onward = forward(where)
 	}
 	return nil
 }
@@ -444,21 +437,20 @@ func (p *queuePlayer) seek(where string) error {
 // jumped is for a playing or paused TV that has taken a jump.
 func (p *queuePlayer) jumped(to float64) {
 	now := p.now()
-	if p.goesOn.IsZero() {
-		p.taken = taken{}
+	if p.pos.goesOn.IsZero() {
+		p.pos.taken = taken{}
 	}
-	p.taken = p.taken.takes(to, p.sure(), p.where(), now)
-	p.goesTo(to)
-	p.runsFrom, p.stand, p.held = time.Time{}, time.Time{}, false
-	p.midRun, p.wentOn = time.Time{}, time.Time{}
-	p.pausing = pausing{open: true}
-	p.clock.from = to - p.offset // the jump there isn't its clock moving
+	p.pos.taken = p.pos.taken.takes(to, p.sure(), p.where(), now)
+	p.pos.goesTo(to)
+	p.pos.stopsCounting()
+	p.pos.pausing.open = true
+	p.heard.wentOn = time.Time{}
+	p.heard.clock.from = to - p.on.offset // the jump there isn't its clock moving
 	// it plays on from there, though what the TV says isn't believed until its clock is seen
 	// to run from there, or graceSeek is over (#645, #666)
-	p.goesOn = now.Add(seekLag(p.tv.lg))
-	p.runsFrom = p.goesOn
-	p.graceEnd = p.now().Add(graceSeek)
-	p.loadGrace, p.clock.sameSince = false, time.Time{}
+	p.pos.goesOn = now.Add(seekLag(p.tv.lg))
+	p.pos.runsFrom = p.pos.goesOn
+	p.heard.doubts(p.now().Add(graceSeek))
 }
 
 // ---------- the end ----------

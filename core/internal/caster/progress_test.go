@@ -23,8 +23,8 @@ func TestPlayingStreamWithFrozenClock(t *testing.T) {
 	for range 22 {
 		k.second(read)
 	}
-	if !k.stuck || k.at < 15 || k.at > 24 {
-		t.Errorf("playing with flowing conversion and frozen clock: position %g, local estimate %v", k.at, k.stuck)
+	if !k.heard.stuck || k.pos.at < 15 || k.pos.at > 24 {
+		t.Errorf("playing with flowing conversion and frozen clock: position %g, local estimate %v", k.pos.at, k.heard.stuck)
 	}
 	k.do("seek", nil, "120")
 	tv.say, tv.at = looked{state: "PLAYING"}, 1
@@ -32,14 +32,14 @@ func TestPlayingStreamWithFrozenClock(t *testing.T) {
 	for range 22 {
 		k.second(read)
 	}
-	if !k.stuck || k.at < 135 || k.at > 144 {
-		t.Errorf("position after a stream jump: %g, local estimate %v", k.at, k.stuck)
+	if !k.heard.stuck || k.pos.at < 135 || k.pos.at > 144 {
+		t.Errorf("position after a stream jump: %g, local estimate %v", k.pos.at, k.heard.stuck)
 	}
 	// A real clock that resumes should replace the estimate.
 	tv.at = 25
 	k.second(read)
-	if k.stuck || k.at != 145 {
-		t.Errorf("resumed TV clock: %g, local estimate %v", k.at, k.stuck)
+	if k.heard.stuck || k.pos.at != 145 {
+		t.Errorf("resumed TV clock: %g, local estimate %v", k.pos.at, k.heard.stuck)
 	}
 }
 
@@ -50,21 +50,21 @@ func TestBroadcastPlayingStreamWithFrozenClock(t *testing.T) {
 	g := &broadcast{now: func() time.Time { return now }, ctx: context.Background(),
 		formats: map[bool]*format{false: {sent: sent}}, changed: func() {}}
 	screen := &stage{say: looked{state: "PLAYING"}, at: 1}
-	m := &member{g: g, tv: tv{screen: screen}, state: "playing", mode: "stream",
-		at: 1, seen: now, length: 600, ips: []string{flowFixtureIP}}
+	m := &member{g: g, tv: tv{screen: screen}, state: "playing", on: memberOn{mode: "stream", length: 600},
+		pos: memberPosition{at: 1, seen: now}, device: memberDevice{ips: []string{flowFixtureIP}}}
 	for range 22 {
 		now = now.Add(time.Second)
 		fetch.Last, fetch.Bytes = now, fetch.Bytes+1024
 		m.look()
 	}
-	if !m.stuck || m.at < 15 || m.at > 24 {
-		t.Errorf("broadcast receiver with frozen clock: position %g, local estimate %v", m.at, m.stuck)
+	if !m.heard.stuck || m.pos.at < 15 || m.pos.at > 24 {
+		t.Errorf("broadcast receiver with frozen clock: position %g, local estimate %v", m.pos.at, m.heard.stuck)
 	}
-	before := m.at
+	before := m.pos.at
 	now = now.Add(20 * time.Second)
 	m.look()
-	if m.positionTrusted(now) || m.at > before+flowGap.Seconds() {
-		t.Errorf("stalled broadcast stream remained trusted: %g after %g", m.at, before)
+	if m.positionTrusted(now) || m.pos.at > before+flowGap.Seconds() {
+		t.Errorf("stalled broadcast stream remained trusted: %g after %g", m.pos.at, before)
 	}
 }
 
@@ -87,8 +87,8 @@ func TestQueueStatusFollowsNewVideoClockDuringLoadGrace(t *testing.T) {
 			t.Errorf("status after loading %s: %s", title, textOut.String())
 		}
 		k.after(graceLoad + time.Second)
-		if k.length != 123 {
-			t.Errorf("duration after load grace: %g, want 123", k.length)
+		if k.on.length != 123 {
+			t.Errorf("duration after load grace: %g, want 123", k.on.length)
 		}
 	}
 	k.do("next", nil)
@@ -114,15 +114,15 @@ func TestLoadGraceRejectsThePreviousVideosClock(t *testing.T) {
 			k.after(time.Second)
 			tv.say, tv.at = looked{state: state}, 301
 			k.after(time.Second)
-			if k.at != 0 {
-				t.Errorf("accepted the previous video's position: %g", k.at)
+			if k.pos.at != 0 {
+				t.Errorf("accepted the previous video's position: %g", k.pos.at)
 			}
 			tv.at = 0
 			k.after(time.Second)
 			tv.at = 1
 			k.after(time.Second)
-			if k.at != 1 {
-				t.Errorf("did not follow the new video's clock: %g", k.at)
+			if k.pos.at != 1 {
+				t.Errorf("did not follow the new video's clock: %g", k.pos.at)
 			}
 		})
 	}
@@ -153,19 +153,19 @@ func TestAStalePlayingAfterALoadIsntTheNewVideo(t *testing.T) {
 			tv.say, tv.at = looked{state: say.state}, say.at
 			k.after(time.Second)
 			if k.state != "starting" {
-				t.Fatalf("after %s, the TV saying %s at %g: %s at %g", move, say.state, say.at, k.state, k.at)
+				t.Fatalf("after %s, the TV saying %s at %g: %s at %g", move, say.state, say.at, k.state, k.pos.at)
 			}
 		}
 		tv.say, tv.at = looked{state: "PLAYING"}, 3
 		k.after(time.Second)
-		if k.state != "playing" || k.at != 3 {
-			t.Errorf("after %s, the TV playing at 3: %s at %g", move, k.state, k.at)
+		if k.state != "playing" || k.pos.at != 3 {
+			t.Errorf("after %s, the TV playing at 3: %s at %g", move, k.state, k.pos.at)
 		}
 		for want := 4.0; want <= 6; want++ {
 			tv.at = want
 			k.after(time.Second)
-			if k.at != want {
-				t.Errorf("after %s: at %g, the TV at %g", move, k.at, want)
+			if k.pos.at != want {
+				t.Errorf("after %s: at %g, the TV at %g", move, k.pos.at, want)
 			}
 		}
 	}
@@ -226,11 +226,11 @@ func TestStatusGoesOnWhileTheTVIsSlowToAnswer(t *testing.T) {
 			t.Errorf("%s after the TV said 10, 2 s to say it: at %g, want %g", c.later, got, c.want)
 		}
 	}
-	tv.length, k.length = 13, 13
+	tv.length, k.on.length = 13, 13
 	if got := position(time.Minute); got != 13 {
 		t.Errorf("past the end: %g", got)
 	}
-	tv.length, k.length = 600, 600
+	tv.length, k.on.length = 600, 600
 	k.after(time.Second) // still at 10: its clock stands
 	if got := position(3 * time.Second); got != 10 {
 		t.Errorf("a clock that stands went on: %g", got)
@@ -284,8 +284,8 @@ func TestAPauseInTheLoadGraceStandsStill(t *testing.T) {
 	k.after(time.Second)
 	tv.at = 1
 	k.after(time.Second)
-	if st := k.Status(); k.state != "playing" || st.runs.IsZero() || !k.clock.Before(k.graceEnd) {
-		t.Fatalf("not playing on in the load grace: %s, from %v, grace to %v at %v", k.state, st.runs, k.graceEnd, k.clock)
+	if st := k.Status(); k.state != "playing" || st.runs.IsZero() || !k.clock.Before(k.heard.graceEnd) {
+		t.Fatalf("not playing on in the load grace: %s, from %v, grace to %v at %v", k.state, st.runs, k.heard.graceEnd, k.clock)
 	}
 	tv.say.state = "PAUSED_PLAYBACK"
 	k.after(time.Second)
@@ -455,8 +455,8 @@ func TestAnLGsStandingClockRunsOnInAStream(t *testing.T) {
 	tv := k.tvs["192.0.2.1"]
 	k.do("play", on("192.0.2.1"), k.film("old.mp4"))
 	k.settle()
-	if k.mode != "stream" {
-		t.Fatal("it's", k.mode)
+	if k.on.mode != "stream" {
+		t.Fatal("it's", k.on.mode)
 	}
 	read := pulling(t, tv.last.url)
 	tv.say, tv.at = looked{state: "STOPPED"}, 0
@@ -775,7 +775,7 @@ func TestAnLGsRunOnCountsFromItsClocksLastMove(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			k := newTable(t)
 			tv := midPlay(t, k)
-			for tv.at = 0; k.clock.Before(k.graceEnd); { // past the load's grace
+			for tv.at = 0; k.clock.Before(k.heard.graceEnd); { // past the load's grace
 				tv.at++
 				k.says(tv, "PLAYING", 1)
 			}
@@ -892,8 +892,8 @@ func TestAnLGsRunOnIsntCountedTwiceInAStream(t *testing.T) {
 	tv := k.tvs["192.0.2.1"]
 	k.do("play", on("192.0.2.1"), k.film("old.mp4"))
 	k.settle()
-	if k.mode != "stream" {
-		t.Fatal("it's", k.mode)
+	if k.on.mode != "stream" {
+		t.Fatal("it's", k.on.mode)
 	}
 	read := pulling(t, tv.last.url)
 	tv.say = looked{state: "TRANSITIONING"}
