@@ -22,7 +22,7 @@ func simulatorOnly(reason string) func(context.Context, *runner, io.Writer) erro
 	return func(context.Context, *runner, io.Writer) error { return skipped{reason} }
 }
 
-// The generic real-TV suite is the directed journeys and thirteen more. Its
+// The generic real-TV suite is the directed journeys and fifteen more. Its
 // power journeys require the same wake opt-in. The screenshot, public
 // YouTube, 4K, peek and Developer Mode cases are individually authorized;
 // the four simulator-only cases skip, and the timing ones run only when
