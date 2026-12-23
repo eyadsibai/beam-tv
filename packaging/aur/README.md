@@ -28,7 +28,7 @@ contain the exact release executable on both architectures. The arm64
 comparison packages the original arm64 asset without running it on x86_64; the
 native release job tests that binary.
 
-The owner claims the two new AUR names by publishing their first packages. Until
-then the release workflow publishes none of the four. After that it publishes
-all four, and stops before the first if the AUR won't let it push one of them.
+The release workflow publishes all four with the deployment key. The first push
+of a name creates it. It stops before the first if the AUR won't let it push
+one of them.
 Without the deployment key it builds and verifies but does not publish.

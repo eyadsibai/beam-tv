@@ -51,7 +51,7 @@ These checks are not a legal clearance.
 **Owner's steps first (only the owner can do these):**
 1. Buy `rimokon.dev`, and `rimokon.tv` if wanted. Point the domain at GitHub Pages.
 2. Rename `beam-tv` to `rimokon` on GitHub (Settings, then Rename); clones, worktrees and agents keep working through its redirect. Publish the separate `omarchy-rimokon-plugin` mirror at v0.13.0, update `omarchy-beam-plugin` once with its legacy identity and migration notice, then archive the old plugin repo.
-3. Claim the AUR names by publishing the new packages (from the R3 PR), as the first push of a name creates it. The old ones stay, so there's no merge request yet.
+3. Nothing on the AUR: the release publishes the packages under both names, and the first push of a name creates it. The old ones stay, so there's no merge request yet.
 
 **Then five PRs, each fully tested.** The behaviour changes (R2 to R4) come first and can run in parallel. They keep the old module path, so they don't conflict with the open feature PRs. The mechanical sweeps (R1, R5) go last, once v0.13.0's other PRs have merged, so they're one clean pass and nothing else has to be rebased on top of them.
 - **R2: the command and the bridges.**

@@ -152,15 +152,15 @@ func TestReleaseFailsWhenTheAURRefusesAPackage(t *testing.T) {
 	}
 }
 
-// The first publication of a name is the owner's.
-func TestReleaseLeavesTheFirstAURPublicationToTheOwner(t *testing.T) {
+// The first push of a name creates it, so the release publishes the new names itself.
+func TestReleaseCreatesTheNewAURNames(t *testing.T) {
 	code, said, versions := aurPublish(t, func(string, string) {})
-	if code != 0 || !strings.Contains(said, "Owner must publish rimokon first") {
-		t.Errorf("exit %d: %s", code, said)
-	}
 	for p, v := range versions {
-		if v == "0.13.0" {
-			t.Errorf("%s was published", p)
+		if v != "0.13.0" {
+			t.Errorf("%s is at %q on the AUR", p, v)
 		}
+	}
+	if code != 0 {
+		t.Errorf("exit %d: %s", code, said)
 	}
 }
