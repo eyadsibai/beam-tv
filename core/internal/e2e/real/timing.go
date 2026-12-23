@@ -34,8 +34,9 @@ const (
 // its load and the seek.
 var timingSettles = 7 * time.Second
 
-// timingStarts is how long a cast may take to play, as cast status has it.
-var timingStarts = 60 * time.Second
+// timingStarts is how long a cast may take to play, as cast status has it: past Beam's own error,
+// which comes 60 s after the load, unless the TV doesn't answer.
+var timingStarts = 75 * time.Second
 
 // timingHolds is how long a cast that's timed as it starts plays on: past an LG's clock at 0:00.
 const timingHolds = 5 * time.Second
@@ -49,7 +50,14 @@ type timing struct {
 	mu      sync.Mutex
 	beam    []timingSample
 	tv      []timingSample
+	lines   []timingLine
 	checks  []timingCheck
+}
+
+// timingLine is what's printed of a sample.
+type timingLine struct {
+	at   float64
+	text string
 }
 
 // timingCheck is what to judge once the sampling is over.
@@ -151,7 +159,7 @@ func timeSeeksThenPauses(targets ...int) func(context.Context, *timing) error {
 // does; then judges each action. It runs only when BEAM_E2E_RUN names it.
 func castTiming(actions func(context.Context, *timing) error) func(context.Context, *runner, io.Writer) error {
 	return timed(func(ctx context.Context, r *runner, diagnostic io.Writer) error {
-		m, err := timeCast(ctx, r, diagnostic, func(ctx context.Context, m *timing) error {
+		m, err := timeCast(ctx, r, diagnostic, false, func(ctx context.Context, m *timing) error {
 			if err := m.then(ctx, timingSettles, "seek", "30"); err != nil {
 				return err
 			}
@@ -171,7 +179,7 @@ func castStarts(n int) func(context.Context, *runner, io.Writer) error {
 		var failed []error
 		for i := range n {
 			var played float64
-			m, err := timeCast(ctx, r, diagnostic, func(ctx context.Context, m *timing) error {
+			m, err := timeCast(ctx, r, diagnostic, true, func(ctx context.Context, m *timing) error {
 				played = m.now()
 				return m.r.pause(ctx, timingHolds)
 			})
@@ -180,7 +188,7 @@ func castStarts(n int) func(context.Context, *runner, io.Writer) error {
 			}
 			name := fmt.Sprintf("start %d", i+1)
 			if err != nil {
-				fmt.Fprintf(diagnostic, "e2e: %s: WRONG: it didn't play\n", name)
+				fmt.Fprintf(diagnostic, "e2e: %s: WRONG: %s\n", name, r.hidden(err.Error()))
 				failed = append(failed, fmt.Errorf("%s: %w", name, err))
 				continue
 			}
@@ -197,20 +205,24 @@ func castStarts(n int) func(context.Context, *runner, io.Writer) error {
 	})
 }
 
-// timed is a journey that runs only when BEAM_E2E_RUN names it.
+// timed is a journey that runs only when BEAM_E2E_RUN names it. Its casters log what the TV says as
+// a cast starts (CAST_DEBUG).
 func timed(run func(context.Context, *runner, io.Writer) error) func(context.Context, *runner, io.Writer) error {
 	return func(ctx context.Context, r *runner, diagnostic io.Writer) error {
 		if r.intent.run == nil {
 			return skipped{"set BEAM_E2E_RUN=timing to authorize the checks of cast status against the TV's own clock (about 8 minutes)"}
 		}
+		r.env["CAST_DEBUG"] = "1"
+		defer delete(r.env, "CAST_DEBUG")
 		return run(ctx, r, diagnostic)
 	}
 }
 
 // timeCast casts the clip, does then once it plays, and stops it. It asks Beam and the TV where they
-// are from the load on, four times a second once it plays and once a second before that, and prints
-// what they said. When something fails it prints the TV's power and app and the caster's log too.
-func timeCast(ctx context.Context, r *runner, diagnostic io.Writer, then func(context.Context, *timing) error) (m *timing, err error) {
+// are from the load on, four times a second once it plays and once a second before that, then with the
+// app on screen, and prints what they said. It prints the TV's power and app and the logs too, when
+// something fails or explains is true.
+func timeCast(ctx context.Context, r *runner, diagnostic io.Writer, explains bool, then func(context.Context, *timing) error) (m *timing, err error) {
 	video, err := r.clip(ctx, timingClipName, timingClipSeconds)
 	if err != nil {
 		return nil, err
@@ -221,6 +233,7 @@ func timeCast(ctx context.Context, r *runner, diagnostic io.Writer, then func(co
 		return nil, err
 	}
 	defer func() { err = errors.Join(err, r.castCleanup(ctx)) }()
+	logged := r.logged()
 	m = &timing{r: r, began: time.Now()}
 	err = m.sample(ctx, player, func(ctx context.Context, m *timing) error {
 		if _, err := r.okWithin(ctx, 120*time.Second, "cast", video); err != nil {
@@ -234,28 +247,53 @@ func timeCast(ctx context.Context, r *runner, diagnostic io.Writer, then func(co
 		return then(ctx, m)
 	})
 	m.print(diagnostic)
-	if err != nil {
-		if ctx.Err() == nil {
-			r.explain(ctx, diagnostic)
-		}
-		return m, err
+	if err == nil {
+		err = stopCast(ctx, r)
 	}
-	return m, stopCast(ctx, r)
+	if (err != nil || explains) && ctx.Err() == nil {
+		r.explain(ctx, diagnostic, logged)
+	}
+	return m, err
 }
 
-// explain prints the TV's power and app, and the end of the caster's log, with no address.
-func (r *runner) explain(ctx context.Context, out io.Writer) {
+// timingLogs are the caster's own log, and Beam's.
+var timingLogs = []struct{ name, path string }{{"cast log", "state/cast/daemon.log"}, {"beam log", "state/beam/beam.log"}}
+
+// logged is how long each log is.
+func (r *runner) logged() []int {
+	var out []int
+	for _, l := range timingLogs {
+		text, _ := os.ReadFile(filepath.Join(r.root, l.path)) // none yet: nothing is in it
+		out = append(out, len(text))
+	}
+	return out
+}
+
+// explain prints the TV's power and app, and what the logs have had since from, with no address.
+func (r *runner) explain(ctx context.Context, out io.Writer, from []int) {
 	if tv, err := r.status(ctx); err == nil {
 		fmt.Fprintf(out, "e2e: the TV: power %q, app %s\n", tv.reportedPower, tv.App)
+	} else {
+		fmt.Fprintf(out, "e2e: the TV: %s\n", r.hidden(err.Error()))
 	}
-	text, err := os.ReadFile(filepath.Join(r.root, "state", "cast", "daemon.log"))
-	if err != nil {
-		fmt.Fprintln(out, "e2e: the caster left no log")
-		return
-	}
-	lines := strings.Split(strings.TrimSpace(strings.ToValidUTF8(string(text), "?")), "\n")
-	for _, l := range lines[max(0, len(lines)-200):] {
-		fmt.Fprintf(out, "e2e: cast log: %s\n", r.hidden(l))
+	const most = 1000
+	for i, l := range timingLogs {
+		text, err := os.ReadFile(filepath.Join(r.root, l.path))
+		if err != nil {
+			fmt.Fprintf(out, "e2e: %s: there's none\n", l.name)
+			continue
+		}
+		if len(text) >= from[i] { // else it has started again
+			text = text[from[i]:]
+		}
+		lines := strings.Split(strings.TrimSpace(strings.ToValidUTF8(string(text), "?")), "\n")
+		if len(lines) > most {
+			fmt.Fprintf(out, "e2e: %s: %d lines left out\n", l.name, len(lines)-most)
+			lines = lines[len(lines)-most:]
+		}
+		for _, line := range lines {
+			fmt.Fprintf(out, "e2e: %s: %s\n", l.name, r.hidden(line))
+		}
 	}
 }
 
@@ -291,7 +329,8 @@ func (r *runner) findPlayer(ctx context.Context) (*dlna.Player, error) {
 	return nil, errors.New("finding the TV's player: " + r.diagnostic(Result{Err: err.Error()}))
 }
 
-// sample asks Beam and the TV where the video is, each on its own, while actions runs.
+// sample asks Beam and the TV where the video is, each on its own, while actions runs; and until it
+// plays, which app is on screen.
 func (m *timing) sample(ctx context.Context, player *dlna.Player, actions func(context.Context, *timing) error) error {
 	sampling, stop := context.WithCancelCause(ctx)
 	var both sync.WaitGroup
@@ -329,17 +368,38 @@ func (m *timing) sample(ctx context.Context, player *dlna.Player, actions func(c
 		if err != nil {
 			return err
 		}
-		m.add(&m.beam, timingSample{(from + m.now()) / 2, s.State, s.Position})
+		to := m.now()
+		m.add(&m.beam, "beam", timingSample{(from + to) / 2, s.State, s.Position}, fmt.Sprintf("%.2f", to-from))
 		return nil
 	})
 	every(func() error {
 		from, second := m.now(), -1
 		state := player.State(sampling)
+		said := m.now()
 		if at, known, _ := player.Position(sampling); known {
 			second = int(at)
 		}
 		if sampling.Err() == nil {
-			m.add(&m.tv, timingSample{(from + m.now()) / 2, state, second})
+			to := m.now()
+			m.add(&m.tv, "tv", timingSample{(from + to) / 2, state, second}, fmt.Sprintf("%.2f+%.2f", said-from, to-said))
+		}
+		return nil
+	})
+	every(func() error {
+		if m.playing.Load() {
+			return nil // another question to the TV would only be in the way of the clock's
+		}
+		from := m.now()
+		tv, err := m.r.status(sampling)
+		if errors.Is(err, errDifferentMAC) {
+			return err
+		}
+		app := fmt.Sprintf("app %s %q", tv.App, tv.reportedPower)
+		if err != nil {
+			app = "app ? (" + m.r.hidden(err.Error()) + ")"
+		}
+		if to := m.now(); sampling.Err() == nil {
+			m.say(timingLine{(from + to) / 2, fmt.Sprintf("%s %.2f", app, to-from)})
 		}
 		return nil
 	})
@@ -352,10 +412,22 @@ func (m *timing) sample(ctx context.Context, player *dlna.Player, actions func(c
 	return err
 }
 
-func (m *timing) add(to *[]timingSample, s timingSample) {
+// add takes a sample, and its line: when, who, the state, the second, and how long it took to say.
+func (m *timing) add(to *[]timingSample, who string, s timingSample, took string) {
+	second := "-"
+	if s.second >= 0 {
+		second = strconv.Itoa(s.second)
+	}
+	m.say(timingLine{s.at, fmt.Sprintf("%s %.20s %s %s", who, s.state, second, took)})
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	*to = append(*to, s)
+}
+
+func (m *timing) say(l timingLine) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.lines = append(m.lines, l)
 }
 
 // do runs one beam cast command, and gives when it began.
@@ -396,28 +468,11 @@ func (m *timing) watchSeek(ctx context.Context, name string, target int, wait ti
 	return nil
 }
 
-// print writes a line for each sample, in order: when, who, the state and the second.
+// print writes a line for each sample, in order.
 func (m *timing) print(out io.Writer) {
-	type line struct {
-		at   float64
-		text string
-	}
-	var lines []line
-	for _, side := range []struct {
-		who     string
-		samples []timingSample
-	}{{"beam", m.beam}, {"tv", m.tv}} {
-		for _, s := range side.samples {
-			second := "-"
-			if s.second >= 0 {
-				second = strconv.Itoa(s.second)
-			}
-			lines = append(lines, line{s.at, fmt.Sprintf("e2e: sample %.2f %s %.20s %s", s.at, side.who, s.state, second)})
-		}
-	}
-	slices.SortStableFunc(lines, func(a, b line) int { return cmp.Compare(a.at, b.at) })
-	for _, l := range lines {
-		fmt.Fprintln(out, l.text)
+	slices.SortStableFunc(m.lines, func(a, b timingLine) int { return cmp.Compare(a.at, b.at) })
+	for _, l := range m.lines {
+		fmt.Fprintf(out, "e2e: sample %.2f %s\n", l.at, l.text)
 	}
 }
 

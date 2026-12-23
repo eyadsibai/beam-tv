@@ -398,7 +398,7 @@ func soap(ctx context.Context, ctrl, service, action string, args []arg, timeout
 	if err != nil {
 		var he *httpError
 		if errors.As(err, &he) {
-			return "", fmt.Errorf("TV rejected %s: %s", action, py.Head(py.DecodeIgnore(he.body), 300))
+			return "", &rejected{fmt.Sprintf("TV rejected %s: %s", action, py.Head(py.DecodeIgnore(he.body), 300)), he}
 		}
 		return "", fmt.Errorf("TV didn't answer %s: %w", action, err)
 	}

@@ -348,9 +348,10 @@ func TestTimingOnFakeDevices(t *testing.T) {
 	if tv, playing := strings.Index(diag.String(), " tv "), strings.Index(diag.String(), " beam playing "); tv < 0 || playing < tv {
 		t.Error("no sample of the TV before the cast played")
 	}
-	if strings.Contains(diag.String(), "e2e: cast log: ") {
-		t.Error("the caster's log is given though nothing failed")
-	}
+	// The starts give the caster's log each time, to compare with one that hangs; the rest only on a failure.
+	timed, starts, _ := strings.Cut(diag.String(), "seek to 120, then a pause: ok")
+	same(t, strings.Contains(timed, "e2e: cast log: "), false)
+	same(t, strings.Count(starts, " Play: answered after "), 2)
 	if strings.Contains(out.String()+diag.String(), f.tv.Host()) {
 		t.Error("the output gives the TV's address")
 	}
@@ -389,7 +390,7 @@ func TestTimingEndsWithAFailedCommand(t *testing.T) {
 // A start the TV never finishes says what Beam and the TV said from the load on, and the caster's
 // log, with no address; the starts after it are tried too.
 func TestTimingOfAStartThatHangs(t *testing.T) {
-	same(t, timingStarts, 60*time.Second) // as a real run has it
+	same(t, timingStarts, 75*time.Second) // as a real run has it: past Beam's own error, at 60 s
 	defer func(was time.Duration) { timingStarts = was }(timingStarts)
 	timingStarts = 5 * time.Second
 	f := setupFakeLoading(t, "living", lg.Load{Unknown: time.Hour})
@@ -403,13 +404,65 @@ func TestTimingOfAStartThatHangs(t *testing.T) {
 	}
 	includes(t, out.String(), "FAIL timing_starts\n")
 	for _, want := range []string{
-		" beam starting 0\n", " tv TRANSITIONING ", "e2e: the TV: power \"Active\", app ", "e2e: cast log: ",
+		"e2e: the TV: power \"Active\", app com.webos.app.livetv\n", "e2e: beam log: ",
+		"starting: the TV says TRANSITIONING, at 0:00\n", " Play: answered after 0.",
 		"e2e: start 1: WRONG: ", "e2e: start 2: WRONG: ",
 	} {
 		includes(t, diag.String(), want)
 	}
+	// Each second: what Beam says; what the TV says, and how long its two answers took; the app.
+	for _, want := range []string{
+		`(?m)^e2e: sample \d+\.\d\d beam starting 0 \d\.\d\d$`, `(?m)^e2e: sample \d+\.\d\d tv TRANSITIONING 0 \d\.\d\d\+\d\.\d\d$`,
+		`(?m)^e2e: sample \d+\.\d\d app com\.webos\.app\.livetv "Active" \d\.\d\d$`,
+	} {
+		if n := len(regexp.MustCompile(want).FindAllString(diag.String(), -1)); n < 6 { // two starts, 5 s each
+			t.Errorf("%d lines of %s\n%s", n, want, diag.String())
+		}
+	}
 	if strings.Contains(out.String()+diag.String(), f.tv.Host()) {
 		t.Error("the output gives the TV's address")
+	}
+	f.verify(t, before)
+}
+
+// The check waits for Beam's own error, which comes 60 s after the load: with it, the TV answered.
+func TestTimingWaitsForBeamsOwnError(t *testing.T) {
+	f := setupFakeLoading(t, "living", lg.Load{Unknown: time.Hour})
+	before := f.tv.State()
+	intent := genericWithoutWake(t, f)
+	intent.run = regexp.MustCompile("^timing_")
+	var out, diag bytes.Buffer
+	err := runJourneys(context.Background(), intent, f.sources, f.parent, &out, &diag, []journey{{"timing_starts", castStarts(1)}})
+	if err == nil || !strings.Contains(err.Error(), "The TV didn't start playing") {
+		t.Fatalf("%v\n%s", err, diag.String())
+	}
+	includes(t, diag.String(), " Play: answered after 0.")
+	if !regexp.MustCompile(`e2e: start 1: WRONG: .*The TV didn't start playing`).MatchString(diag.String()) {
+		t.Errorf("the start doesn't say why\n%s", diag.String())
+	}
+	f.verify(t, before)
+}
+
+// An LG may hold Play for 30 s, answer 500, and play all along: the cast plays, and the log has it.
+func TestTimingOfAPlayTheTVHolds(t *testing.T) {
+	f := setupFakeLoading(t, "living", lg.Load{Held: 30 * time.Second})
+	before := f.tv.State()
+	intent := genericWithoutWake(t, f)
+	intent.run = regexp.MustCompile("^timing_")
+	held := timed(func(ctx context.Context, r *runner, diagnostic io.Writer) error {
+		_, err := timeCast(ctx, r, diagnostic, true, func(ctx context.Context, m *timing) error { return m.r.pause(ctx, 31*time.Second) })
+		return err
+	})
+	var out, diag bytes.Buffer
+	err := runJourneys(context.Background(), intent, f.sources, f.parent, &out, &diag, []journey{{"timing_held", held}})
+	if err != nil {
+		t.Fatalf("%v\n%s", err, diag.String())
+	}
+	if !regexp.MustCompile(` Play: HTTP 500, UPnP error 501 after 30\.\ds\n`).MatchString(diag.String()) {
+		t.Errorf("the log hasn't the TV's answer\n%s", diag.String())
+	}
+	if !regexp.MustCompile(`sample \d\.\d\d beam playing `).MatchString(diag.String()) {
+		t.Errorf("it wasn't playing within 10 s\n%s", diag.String())
 	}
 	f.verify(t, before)
 }

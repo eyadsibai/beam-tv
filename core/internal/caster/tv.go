@@ -3,6 +3,7 @@ package caster
 import (
 	"context"
 	"errors"
+	"fmt"
 	"math"
 	"slices"
 	"time"
@@ -295,6 +296,7 @@ func (c *clockWatch) note(l looked, log func(level, line string)) {
 type dlnaScreen struct {
 	p          *dlna.Player
 	unlessOver func(play, stop func())
+	log        func(level, line string) // CAST_DEBUG: the TV's answers to Play (nil: not logged)
 }
 
 func (s *dlnaScreen) load(v handed) error {
@@ -308,7 +310,17 @@ func (s *dlnaScreen) load(v handed) error {
 func (s *dlnaScreen) stop()  { s.p.Stop(context.Background()) }
 func (s *dlnaScreen) pause() { s.p.Pause(context.Background()) }
 func (s *dlnaScreen) play(wait time.Duration) {
-	go s.unlessOver(func() { s.p.Play(context.Background(), wait) }, s.stop)
+	go s.unlessOver(func() {
+		asked := time.Now()
+		err := s.p.Play(context.Background(), wait)
+		if s.log != nil { // only that: a TV may answer an error, and play (dlna.Player.Play)
+			said := "answered"
+			if err != nil {
+				said = dlna.Why(err)
+			}
+			s.log("DEBUG", fmt.Sprintf("Play: %s after %.1fs", said, time.Since(asked).Seconds()))
+		}
+	}, s.stop)
 }
 func (s *dlnaScreen) seek(to float64) bool             { return s.p.Seek(context.Background(), int64(to)) == nil }
 func (s *dlnaScreen) look() looked                     { return looked{state: s.p.State(context.Background())} }
@@ -426,14 +438,18 @@ func (f *finder) searchPort() int {
 	return f.port()
 }
 
-func newFinder(port func() int, log func(level, line string)) *finder {
+func newFinder(port func() int, log func(level, line string), debug bool) *finder {
+	var answers func(level, line string)
+	if debug {
+		answers = log
+	}
 	return &finder{port: port, settle: 3 * time.Second, facing: dlna.Facing, stands: dlna.Addresses, beam: runBeam,
 		dlna: func(ctx context.Context, host string, port int) (screen, error) {
 			p, err := dlna.FindPlayer(ctx, host, port)
 			if err != nil {
 				return nil, err
 			}
-			return &dlnaScreen{p: p}, nil
+			return &dlnaScreen{p: p, log: answers}, nil
 		},
 		cast: func(ctx context.Context, host string) (screen, string, error) {
 			s, err := chromecast.Connect(ctx, host)
