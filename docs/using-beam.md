@@ -32,6 +32,7 @@ done. Try: beam status
 - It writes it all to `~/.config/beam/config.toml` ([Configuration](configuration.md#configuration)).
 - It works with a host firewall on, and it is safe to run again, to add another TV, say.
 - Nothing found? See [Troubleshooting](troubleshooting.md#troubleshooting); you can also give the TV's address: `beam setup 192.168.1.20`. `beam discover` just lists what's on the network.
+- Plain `beam discover` and `beam setup` combine repeated SSDP and mDNS queries with a bounded probe of supported TV control ports. A second search exits with status 1 while the first holds its lock, and does not print an empty result list. Android TVs can advertise their own remote service without Google Cast. If multicast is blocked, a reachable Cast device can also supply its name, model and display capability through its setup API. An audio-only Cast device is not listed as a TV. A display reported only by the setup API is identified by its address when you choose it, and its claimed UUID cannot stand in for confirmation of a saved TV's identity.
 - On Linux with `libcec` installed, it also offers the TV this computer is plugged into, over HDMI-CEC, with no network ([what that needs](install.md#a-tv-over-hdmi-cec)).
 
 Then try:
