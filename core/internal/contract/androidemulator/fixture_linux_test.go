@@ -139,7 +139,7 @@ func explicitPath(t *testing.T, name string) string {
 
 func openBeamArtifact(binary string) (*os.File, error) {
 	if !filepath.IsAbs(binary) || filepath.Base(binary) != "beam" {
-		return nil, fmt.Errorf("BEAM_BIN must name an absolute executable file called rimokon")
+		return nil, fmt.Errorf("BEAM_BIN must name an absolute executable file called beam")
 	}
 	artifact, err := os.OpenFile(binary, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {

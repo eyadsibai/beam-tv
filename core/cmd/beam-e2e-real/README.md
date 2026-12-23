@@ -187,7 +187,7 @@ after a wake.
   comes too soon for that; the LG caster contract test checks it.
 - The power-off journey also requires `tv vol` to fail, while the TV doesn't
   answer, within 25 s (the LG driver waits 14 s for a connection) and with
-  "Is it on? Try: beam on" said once: no retry loop.
+  "Is it on? Try: rimokon on" said once: no retry loop.
 - `sound_right_after_wake_on_lan` (wake required) leaves the TV off for a
   minute, runs `beam on` and `wait-tv 40`, then at once `vol` (at the level it
   had), `mute`, `unmute` and `status`. At most one may fail, with a one-line
