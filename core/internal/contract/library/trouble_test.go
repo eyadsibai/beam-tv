@@ -65,6 +65,9 @@ func TestThumbnails_ARowWithoutOne(t *testing.T) {
 func TestThumbnails_TheCacheCantBeWritten(t *testing.T) {
 	l := newLibraries(t)
 	l.putOnly("jf")
+	if err := os.RemoveAll(l.h.Path("cache")); err != nil {
+		t.Fatal(err)
+	}
 	l.write(l.h.Path("cache"), "a file")
 	wantNoThumbs(t, l.rows(l.h, "recent"))
 }

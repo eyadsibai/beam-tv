@@ -74,6 +74,7 @@ func TestUnasked(t *testing.T) {
 		says  []string
 	}{
 		{discover.Shortfall{PortTaken: true}, nil},
+		{discover.Shortfall{TimedOut: true}, []string{"time limit"}},
 		{discover.Shortfall{Outside: 3840}, []string{"3840 addresses"}},
 		{discover.Shortfall{Unasked: 7}, []string{"7 addresses"}},
 		{discover.Shortfall{Outside: 3840, Unasked: 7}, []string{"3840 addresses", "7 addresses"}},

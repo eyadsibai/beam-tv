@@ -219,12 +219,17 @@ port = %d
 		}
 		screen = "screen:\n  - wireless screen: " + detail + "  → " + fix + "\n"
 	}
-	h.Beam("doctor").Want(0, doctorVersionHeader(t, h.Home)+"config:\n  ✓ config: 2 TVs, 1 speaker\n  ✓ commands go to: bedroom\n"+
+	// With nothing left that has the old name, none is mentioned
+	if r := h.Run("rimokon", "settings", "move"); r.Code != 0 {
+		t.Fatalf("settings move: %+v", r)
+	}
+	now := h.With("RIMOKON_NO_DISCOVERY=1").Without("BEAM_NO_DISCOVERY")
+	now.Run("rimokon", "doctor").Want(0, doctorVersionHeader(t, h.Home)+"config:\n  ✓ config: 2 TVs, 1 speaker\n  ✓ commands go to: bedroom\n"+
 		"tools:\n  ✓ ffmpeg\n  ✓ yt-dlp\n"+
 		"tv bedroom:\n  ✓ paired: local pairing key file present; TV acceptance not checked; if the TV refuses it, confirm its address, then: beam -t bedroom pair\n  ✓ answers: "+h.here+" accepts a TCP connection; device identity not checked\n"+
 		"tv box:\n  - answers: "+h.here+": a casting-only TV is checked when you cast\n"+
 		"speaker den:\n  ✓ answers: "+h.here+" (heos)\n"+casting+screen+
-		"log:\n  ✓ log: "+h.Path("state/beam/beam.log")+"  (beam logs; beam logs --bundle for a bug report)\nall good\n", "")
+		"log:\n  ✓ log: "+h.Path("state/rimokon/beam.log")+"  (beam logs; beam logs --bundle for a bug report)\nall good\n", "")
 
 }
 

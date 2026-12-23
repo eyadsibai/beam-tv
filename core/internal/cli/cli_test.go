@@ -219,12 +219,12 @@ func TestDiscoverSettingsGuard(t *testing.T) {
 	for _, args := range [][]string{{"discover"}, {"tv", "find"}} {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {
 			called := false
-			findDevices = func(context.Context, string, io.Writer) []discover.Device {
+			findDevices = func(context.Context, string, io.Writer) ([]discover.Device, error) {
 				called = true
 				if got := os.Getenv("BEAM_NO_DISCOVERY"); got != "1" {
 					t.Errorf("search saw BEAM_NO_DISCOVERY=%q, want saved value 1", got)
 				}
-				return nil
+				return nil, nil
 			}
 			code, out, errs, _ := runBeam(t, args...)
 			if !called || code != 0 || out != "nothing found (see: beam setup --help)\n" ||
@@ -348,7 +348,7 @@ func TestStatusHelpers(t *testing.T) {
 // A command gets its line in the log, preserving the existing component and redaction.
 func TestMainLogsTheCommand(t *testing.T) {
 	home := sandbox(t, "[tv.living]\nmac = 'aa:bb:cc:dd:ee:ff'\nkind = 'lg'\nhost = '127.0.0.1'\n")
-	log := filepath.Join(home, "state", "beam", "beam.log")
+	log := filepath.Join(home, "state", "rimokon", "beam.log")
 	stderr := os.Stderr
 	devnull, _ := os.Open(os.DevNull)
 	os.Stderr = devnull
@@ -374,7 +374,7 @@ func TestBrokenInstallLogsTheVerbOnly(t *testing.T) {
 	os.Stderr = devnull
 	code := Main([]string{"cast", "/home/me/secret film.mkv"})
 	os.Stderr = stderr
-	b, _ := os.ReadFile(filepath.Join(home, "state", "beam", "beam.log"))
+	b, _ := os.ReadFile(filepath.Join(home, "state", "rimokon", "beam.log"))
 	if code != 127 || strings.Contains(string(b), "secret") || !strings.Contains(string(b), "] cast: exit 127") {
 		t.Errorf("exit %d, log %q", code, b)
 	}
