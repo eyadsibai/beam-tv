@@ -142,7 +142,10 @@ func unbrokenGap(text string, rounded bool) int {
 		case r == ' ' || r == '\u00a0':
 			span += space
 			special = special || r != ' '
-		case unicode.IsSpace(r):
+		case unicode.IsSpace(r),
+			// Unicode blank glyphs outside the White_Space property:
+			// braille blank and the four Hangul fillers.
+			r == '\u2800', r == '\u115f', r == '\u1160', r == '\u3164', r == '\uffa0':
 			span += 200
 			special = true
 		case unicode.Is(unicode.Cf, r) || unicode.IsMark(r):

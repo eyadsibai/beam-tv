@@ -610,6 +610,7 @@ func TestPicturePaletteIncludesExactOpaqueInk(t *testing.T) {
 }
 
 func TestHorizontalWhitespaceCannotHideWholeRows(t *testing.T) {
+	requireAss(t)
 	bg := color.RGBA{0xbc, 0xdc, 0xcb, 255}
 	for _, tc := range []struct {
 		name, gap string
@@ -624,6 +625,11 @@ func TestHorizontalWhitespaceCannotHideWholeRows(t *testing.T) {
 		{"NARROW NBSP", strings.Repeat("\u202f", 200), true},
 		{"IDEOGRAPHIC SPACE", strings.Repeat("\u3000", 200), true},
 		{"WORD JOINER", strings.Repeat(" \u2060", 200), true},
+		{"BRAILLE BLANK", strings.Repeat("\u2800", 100), true},
+		{"HANGUL FILLER", strings.Repeat("\u3164", 100), true},
+		{"HANGUL CHOSEONG FILLER", strings.Repeat("\u115f", 100), true},
+		{"HANGUL JUNGSEONG FILLER", strings.Repeat("\u1160", 100), true},
+		{"HALFWIDTH HANGUL FILLER", strings.Repeat("\uffa0", 100), true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p, err := Render(context.Background(), Options{Text: "A" + tc.gap + "B\nVisible"})
