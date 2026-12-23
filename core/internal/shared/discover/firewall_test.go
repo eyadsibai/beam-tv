@@ -581,3 +581,28 @@ func TestFirewallDiscoveryCanceledSendDoesNotWrite(t *testing.T) {
 		t.Errorf("a canceled search sent %d bytes", n)
 	}
 }
+
+// A system's timer may wake late, as a busy Mac's does: 5 ms for the 3 that were asked. That mustn't
+// add up, or the time is over before the last ports are asked on a large network (#780). After a
+// longer stop the knocks don't all come at once either.
+func TestKnocksKeepToTheClock(t *testing.T) {
+	start := time.Unix(1000, 0)
+	now, next, late := start, start, 2300*time.Microsecond
+	for range 7 * askedAtOnce / knockBurst { // as many as a whole batch of seven ports has
+		next = nextBurst(next, now)
+		if next.After(now) {
+			now = next.Add(late)
+		}
+	}
+	if took := now.Sub(start); took > 750*time.Millisecond {
+		t.Errorf("a batch's knocks took %v with a timer that wakes late, of the %v there are", took, knockFor)
+	}
+	now = now.Add(400 * time.Millisecond)
+	atOnce := 0
+	for next = nextBurst(next, now); !next.After(now); next = nextBurst(next, now) {
+		atOnce++
+	}
+	if atOnce > 10 {
+		t.Errorf("%d bursts without a pause after a stop of 400 ms, want at most 10", atOnce)
+	}
+}
