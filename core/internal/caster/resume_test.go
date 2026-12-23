@@ -156,6 +156,86 @@ func TestAResumeGoesByWhereTheTVWasPaused(t *testing.T) {
 	}
 }
 
+// A TV that didn't answer for a while may be further on than status when beam pauses it. Paused,
+// status doesn't leap there in the grace; but resumed then, the TV goes on from where it said it
+// was, and that's kept, not a place that only status came to (#666).
+func TestAResumeKeepsNoPlaceTheTVNeverSaid(t *testing.T) {
+	for _, kind := range asOne {
+		for _, on := range []float64{10, 50} { // as it played on, or was taken on by its own remote
+			t.Run(fmt.Sprintf("%s, %g s on", kind.name, on), func(t *testing.T) {
+				f := kind.at(t, false)
+				for range 9 {
+					f.act("plays")
+				}
+				for range 10 {
+					f.act("no answer")
+				}
+				f.do("pause", 0)
+				f.tv.say.state = "PAUSED_PLAYBACK"
+				f.tv.at += on
+				f.look()
+				f.do("resume", 0)
+				if got, _ := f.at(); f.sure() != f.tv.at || got != f.tv.at {
+					t.Errorf("resumed: at %g, what's kept at %g; the TV at %g", got, f.sure(), f.tv.at)
+				}
+				f.tv.say.state = "PLAYING"
+				for range 3 {
+					f.tv.at++
+					f.look()
+					if got, _ := f.at(); f.sure() != f.tv.at || got < f.tv.at || got >= f.tv.at+2 {
+						t.Errorf("it runs: at %g, what's kept at %g; the TV at %g", got, f.sure(), f.tv.at)
+					}
+				}
+			})
+		}
+	}
+}
+
+// Where it says it's paused just after a seek back may be from before the seek, though it was
+// believed at once in the pause before that: a resume doesn't go on from there (#666).
+func TestAResumeAfterASeekIsntFromTheOldPlace(t *testing.T) {
+	for _, kind := range asOne {
+		t.Run(kind.name, func(t *testing.T) {
+			f := kind.at(t, false)
+			for range 9 {
+				f.act("plays")
+			}
+			f.act("pause")
+			f.do("resume", 0)
+			old := f.tv.at
+			f.do("seek", old-30)
+			f.do("pause", 0)
+			f.tv.say.state, f.tv.at = "PAUSED_PLAYBACK", old
+			f.look()
+			f.do("resume", 0)
+			if got, _ := f.at(); f.sure() != old-30 || got < old-30 || got > old-28 {
+				t.Errorf("resumed: at %g, what's kept at %g; it was taken from %g to %g", got, f.sure(), old, old-30)
+			}
+		})
+	}
+}
+
+// An LG goes on from the start of its second: a place inside one that beam asked for, or counted
+// to, isn't where it was paused, as only what it says then is (#666).
+func TestGoesOnFrom(t *testing.T) {
+	for _, c := range []struct {
+		shown, tv float64
+		said, lg  bool
+		at        float64
+		behind    bool
+	}{
+		{1035.4, 1035.4, false, true, 1035, false},
+		{1035.4, 1035.4, false, false, 1035.4, false},
+		{1005.4, 1010, true, true, 1010, false},
+		{1005.4, 1010, true, false, 1010, false},
+		{1006.4, 1005, true, true, 1006, true},
+	} {
+		if at, behind := goesOnFrom(c.shown, c.tv, c.said, c.lg); at != c.at || behind != c.behind {
+			t.Errorf("goesOnFrom(%g, %g, %t, %t) = %g, %t", c.shown, c.tv, c.said, c.lg, at, behind)
+		}
+	}
+}
+
 // Where a TV said it was paused is of no account in a later pause, in which it doesn't say.
 func TestALaterPauseForgetsWhereTheTVWasPaused(t *testing.T) {
 	for _, kind := range asOne {

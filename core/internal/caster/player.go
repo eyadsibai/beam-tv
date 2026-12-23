@@ -245,6 +245,8 @@ func (p *queuePlayer) runsUpTo() time.Duration {
 	switch {
 	case !p.stand.IsZero():
 		return standsFor
+	case !p.midRun.IsZero(): // from its last moving look, however far on status was
+		return max(1, runOn-time.Duration(p.ahead*float64(time.Second)))
 	case p.eases:
 		return easesFor(p.at, p.easesTo)
 	case !p.goesOn.IsZero():
@@ -306,8 +308,12 @@ func (p *queuePlayer) midStands(l looked, known bool, at float64, now time.Time)
 		!p.stand.IsZero() || p.wentOn.IsZero() || now.Sub(p.wentOn) > runOn { // (one that stood longer than that had stopped)
 		return false
 	}
+	shown := p.where()
 	p.midRun, p.runsFrom = p.wentOn, p.wentOn
 	p.goesTo(p.offset + at)
+	if lead := shown - p.at; shown > p.where() { // it stays there until the count has come to it (#666)
+		p.at, p.ahead, p.runsFrom = shown, lead, p.wentOn.Add(time.Duration(lead*float64(time.Second)))
+	}
 	return true
 }
 
