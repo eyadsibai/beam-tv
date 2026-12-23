@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/sim/sonos"
+	"github.com/eyadsibai/rimokon/core/internal/sim/sonos"
 )
 
 type speakerSound struct {

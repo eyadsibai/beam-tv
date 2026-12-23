@@ -170,7 +170,7 @@ func TestBootstrapCompilerFailureAndAtomicOldBinary(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeFile(t, filepath.Join(tools, "go"), "#!"+sh+"\n"+`[ "$1" = build ] && [ "$2" = -trimpath ] && [ "$3" = -o ] && [ "$4" = "$bootstrap/beam" ] && [ "$5" = ./cmd/beam ] && [ "$PWD" = "$src/core" ] || exit 64
+	writeFile(t, filepath.Join(tools, "go"), "#!"+sh+"\n"+`[ "$1" = build ] && [ "$2" = -trimpath ] && [ "$3" = -o ] && [ "$4" = "$bootstrap/beam" ] && [ "$5" = ./cmd/rimokon ] && [ "$PWD" = "$src/core" ] || exit 64
 printf 'dummy bootstrap\n' > "$4"
 if [ "$FAIL_BUILD" = 1 ]; then printf 'dummy compiler failure\n' >&2; exit 7; fi
 `, 0o755)
@@ -240,14 +240,14 @@ func TestBootstrapMissingCompilerDiagnosticsAndDispatch(t *testing.T) {
 // TestBootstrapSignalFixture is a separate process only when explicitly
 // selected by the parent test. The receipt is written after signal.Notify, and
 // the cleanup receipt only after the test-controlled release.
-const bootstrapSignalFixture = "BEAM_BOOTSTRAP_SIGNAL_FIXTURE"
+const bootstrapSignalFixture = "RIMOKON_BOOTSTRAP_SIGNAL_FIXTURE"
 
 func TestBootstrapSignalFixture(t *testing.T) {
 	mode := os.Getenv(bootstrapSignalFixture)
 	if mode == "" {
 		t.Skip("subprocess fixture")
 	}
-	root := os.Getenv("BEAM_BOOTSTRAP_SIGNAL_ROOT")
+	root := os.Getenv("RIMOKON_BOOTSTRAP_SIGNAL_ROOT")
 	if mode == "leader" || strings.HasPrefix(mode, "leader-detached") {
 		if err := os.WriteFile(filepath.Join(root, "leader"), []byte(strconv.Itoa(os.Getpid())+"\n"), 0o600); err != nil {
 			t.Fatal(err)
@@ -308,7 +308,7 @@ func TestBootstrapSignalFixture(t *testing.T) {
 				t.Fatal(err)
 			}
 			fmt.Fprintln(os.Stderr, "fixture cleanup diagnostic")
-			if os.Getenv("BEAM_INSTALLER_EXIT_ZERO") != "1" {
+			if os.Getenv("RIMOKON_INSTALLER_EXIT_ZERO") != "1" {
 				os.Exit(128 + int(sig.(syscall.Signal)))
 			}
 			return
@@ -412,8 +412,8 @@ exit 7
 			defer cancel()
 			cmd := exec.CommandContext(ctx, bash, "--noprofile", "--norc", "-euo", "pipefail", "-c", script, "fixture")
 			cmd.Env = []string{"PATH=" + tools, "HOME=" + root, "bootstrap=" + root, "directory=" + root, "child_tool=" + testExecutable(t),
-				bootstrapSignalFixture + "=" + tc.mode, "BEAM_BOOTSTRAP_SIGNAL_ROOT=" + root,
-				"BEAM_INSTALLER_EXIT_ZERO=" + tc.returnZero, "BEAM_INSTALLER_RECEIPT=" + ready, "BEAM_INSTALLER_CLEANED=" + cleaned, "BEAM_INSTALLER_RELEASE=" + release,
+				bootstrapSignalFixture + "=" + tc.mode, "RIMOKON_BOOTSTRAP_SIGNAL_ROOT=" + root,
+				"RIMOKON_INSTALLER_EXIT_ZERO=" + tc.returnZero, "RIMOKON_INSTALLER_RECEIPT=" + ready, "RIMOKON_INSTALLER_CLEANED=" + cleaned, "RIMOKON_INSTALLER_RELEASE=" + release,
 				"PS_MODE=" + tc.psMode, "PS_RECEIPT=" + filepath.Join(root, "ps.receipt")}
 			if tc.defaultWorker {
 				cmd.Env = append(cmd.Env, helperMode+"=group-parent")
@@ -654,7 +654,7 @@ func TestBootstrapLeavesDetachedGroupsAlone(t *testing.T) {
 			defer cancel()
 			cmd := exec.CommandContext(ctx, bash, "--noprofile", "--norc", "-euo", "pipefail", "-c", script, "fixture")
 			cmd.Env = []string{"PATH=" + tools, "HOME=" + root, "bootstrap=" + root, "directory=" + root, "child_tool=" + testExecutable(t),
-				bootstrapSignalFixture + "=" + mode, "BEAM_BOOTSTRAP_SIGNAL_ROOT=" + root}
+				bootstrapSignalFixture + "=" + mode, "RIMOKON_BOOTSTRAP_SIGNAL_ROOT=" + root}
 			if err := cmd.Start(); err != nil {
 				t.Fatal(err)
 			}

@@ -38,8 +38,8 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/eyadsibai/beam-tv/core/internal/py"
-	"github.com/eyadsibai/beam-tv/core/internal/sim/simkit"
+	"github.com/eyadsibai/rimokon/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/sim/simkit"
 )
 
 // DefaultPort is the CLI's, a real speaker's. ControlPort is the endpoints for tests': no

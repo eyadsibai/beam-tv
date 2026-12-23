@@ -21,9 +21,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/naming"
+	"github.com/eyadsibai/rimokon/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/shared/naming"
+	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
 )
 
 // What the server does for a phone is in core/internal/contract/web. Here is what takes a
@@ -417,7 +417,7 @@ func TestAFaultInARequestIsLoggedWithoutIt(t *testing.T) {
 		a.Body.Close()
 		t.Errorf("answered %d", a.StatusCode)
 	}
-	log, _ := os.ReadFile(beamlog.Path())
+	log, _ := os.ReadFile(rimokonlog.Path())
 	if !strings.Contains(string(log), "error in a request: a fault") || strings.Contains(string(log), token.Get()) {
 		t.Errorf("the log: %s", log)
 	}
@@ -570,7 +570,7 @@ func TestTheBundleKnowsTheRoutes(t *testing.T) {
 	t.Setenv("LOGNAME", "pat") // and a user's name that's no word in a path
 	for _, path := range append([]string{"(a path)"}, slices.Collect(maps.Keys(routes))...) {
 		line := "2026-12-11T10:00:02.000+0000 web INFO [1] POST " + path + " 200 in 0.01s from 10.0.0.9"
-		got, err := beamlog.BundleLines(line+"\n", false)
+		got, err := rimokonlog.BundleLines(line+"\n", false)
 		if err != nil || len(got) != 1 || !strings.Contains(got[0], " POST "+path+" 200 in 0.01s") {
 			t.Errorf("%s: %q %v", path, got, err)
 		}

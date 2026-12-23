@@ -350,7 +350,7 @@ func (s *session) build(ctx context.Context) bool {
 				fmt.Fprintln(s.Err, err)
 			}
 		} else {
-			err = s.exec(ctx, goPath, s.source("core"), []string{"build", "-trimpath", "-o", stage, "./cmd/beam"}, s.Out, s.Err)
+			err = s.exec(ctx, goPath, s.source("core"), []string{"build", "-trimpath", "-o", stage, "./cmd/rimokon"}, s.Out, s.Err)
 		}
 		if err == nil {
 			if err = ctx.Err(); err != nil {

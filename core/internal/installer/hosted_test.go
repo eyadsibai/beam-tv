@@ -17,7 +17,7 @@ import (
 // specifically opted-in hosted job with an exact prebuilt artifact runs these
 // round trips. Ordinary Go tests, including sealed local runs, always skip.
 func hostedInstallerAllowed() bool {
-	return os.Getenv("GITHUB_ACTIONS") == "true" && os.Getenv("BEAM_INSTALLER_HOSTED") == "1"
+	return os.Getenv("GITHUB_ACTIONS") == "true" && os.Getenv("RIMOKON_INSTALLER_HOSTED") == "1"
 }
 
 func hostedInstallerArtifact(t *testing.T) string {
@@ -25,9 +25,9 @@ func hostedInstallerArtifact(t *testing.T) string {
 	if !hostedInstallerAllowed() {
 		t.Skip("real installer acceptance runs only in the explicitly opted-in hosted job")
 	}
-	path := os.Getenv("BEAM_INSTALLER_TEST_BEAM")
+	path := os.Getenv("RIMOKON_INSTALLER_TEST_BEAM")
 	if !filepath.IsAbs(path) || !executable(path) {
-		t.Fatal("hosted installer acceptance needs an absolute executable BEAM_INSTALLER_TEST_BEAM")
+		t.Fatal("hosted installer acceptance needs an absolute executable RIMOKON_INSTALLER_TEST_BEAM")
 	}
 	return path
 }
@@ -40,7 +40,7 @@ func TestHostedInstallerGate(t *testing.T) {
 		{"", "", false}, {"true", "", false}, {"", "1", false}, {"true", "1", true}, {"false", "1", false},
 	} {
 		t.Setenv("GITHUB_ACTIONS", tc.github)
-		t.Setenv("BEAM_INSTALLER_HOSTED", tc.opt)
+		t.Setenv("RIMOKON_INSTALLER_HOSTED", tc.opt)
 		if got := hostedInstallerAllowed(); got != tc.want {
 			t.Errorf("hosted gate %q/%q = %v, want %v", tc.github, tc.opt, got, tc.want)
 		}
@@ -116,7 +116,7 @@ func hostedInstallerFixtureFor(t *testing.T, artifact string) *hostedInstallerFi
 		"XDG_CONFIG_HOME=" + filepath.Join(f.home, ".config"), "XDG_STATE_HOME=" + filepath.Join(f.home, ".local/state"),
 		"XDG_CACHE_HOME=" + filepath.Join(f.home, ".cache"), "XDG_DATA_HOME=" + filepath.Join(f.home, ".local/share"),
 		"XDG_RUNTIME_DIR=" + filepath.Join(f.home, "run"), "TMPDIR=" + filepath.Join(root, "tmp"), "BEAM_NO_DISCOVERY=1",
-		helperMode + "=hosted-copy", "BEAM_INSTALLER_HOSTED_ARTIFACT=" + artifact,
+		helperMode + "=hosted-copy", "RIMOKON_INSTALLER_HOSTED_ARTIFACT=" + artifact,
 	}
 	return f
 }

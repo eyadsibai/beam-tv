@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/contract/desktop"
+	"github.com/eyadsibai/rimokon/core/internal/contract/desktop"
 )
 
 // In a terminal, what it offers is done after a yes.

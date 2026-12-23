@@ -8,7 +8,7 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/eyadsibai/beam-tv/core/internal/shared/term"
+	"github.com/eyadsibai/rimokon/core/internal/shared/term"
 )
 
 // ErrNoAnswer: the answers ended (Ctrl-D, or the end of stdin).

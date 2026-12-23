@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/sim/simkit"
+	"github.com/eyadsibai/rimokon/core/internal/sim/simkit"
 )
 
 // Wrap the existing fake AVTransport in real loopback HTTP so the Player

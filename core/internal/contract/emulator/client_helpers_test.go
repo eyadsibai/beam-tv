@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/contract"
+	"github.com/eyadsibai/rimokon/core/internal/contract"
 )
 
 // These client witnesses need the verified fixture created by the emulator
@@ -113,10 +113,10 @@ func TestEmulatorClientNeedMissingDeviceVerdict(t *testing.T) {
 	port := addr.(*syscall.SockaddrInet4).Port
 	for _, tc := range []struct{ name, required, kind, message string }{
 		{"optional", "0", "skip", "; start it with scripts/tv-emulator"},
-		{"required", "1", "fail", ", and BEAM_EMU_REQUIRE=1:"},
+		{"required", "1", "fail", ", and RIMOKON_EMU_REQUIRE=1:"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			t.Setenv("BEAM_EMU_REQUIRE", tc.required)
+			t.Setenv("RIMOKON_EMU_REQUIRE", tc.required)
 			v := &clientVerdict{TB: t}
 			done := make(chan struct{})
 			go func() {

@@ -16,10 +16,10 @@ import (
 //
 //   - on GitHub's runners they run all the same, held by seal.go alone: no TV is near them;
 //   - in `go test ./...`, which is everybody's way to test the Go core, they run no tests, and
-//     go test says so ("no tests to run"); BEAM_TEST_OWN_NETWORK=0 does that however they're
+//     go test says so ("no tests to run"); RIMOKON_TEST_OWN_NETWORK=0 does that however they're
 //     run, for a packager's build;
-//   - otherwise they fail, and say why. With BEAM_TEST_OWN_NETWORK=1 they always do, on CI too.
-const needVar = "BEAM_TEST_OWN_NETWORK"
+//   - otherwise they fail, and say why. With RIMOKON_TEST_OWN_NETWORK=1 they always do, on CI too.
+const needVar = "RIMOKON_TEST_OWN_NETWORK"
 
 const howToRun = `contract: these tests run the real beam, so they only run in a network of their own, where no TV of yours is.
 contract: run them on a Linux that allows user namespaces (a container or a virtual machine will do), or push a draft PR: GitHub runs them.`

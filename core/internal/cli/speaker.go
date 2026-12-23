@@ -10,15 +10,15 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/eyadsibai/beam-tv/core/internal/device"
-	_ "github.com/eyadsibai/beam-tv/core/internal/drivers/heos"      // registers the heos speaker driver
-	_ "github.com/eyadsibai/beam-tv/core/internal/drivers/musiccast" // registers the musiccast speaker driver
-	_ "github.com/eyadsibai/beam-tv/core/internal/drivers/sonos"     // registers the sonos speaker driver
-	"github.com/eyadsibai/beam-tv/core/internal/planning"
-	"github.com/eyadsibai/beam-tv/core/internal/py"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/naming"
+	"github.com/eyadsibai/rimokon/core/internal/device"
+	_ "github.com/eyadsibai/rimokon/core/internal/drivers/heos"      // registers the heos speaker driver
+	_ "github.com/eyadsibai/rimokon/core/internal/drivers/musiccast" // registers the musiccast speaker driver
+	_ "github.com/eyadsibai/rimokon/core/internal/drivers/sonos"     // registers the sonos speaker driver
+	"github.com/eyadsibai/rimokon/core/internal/planning"
+	"github.com/eyadsibai/rimokon/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/shared/naming"
+	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
 )
 
 // The speakers: beam vol, mute and unmute through the speaker linked to the TV (or picked
@@ -86,7 +86,7 @@ func (c *speakerCommand) logged(err error, more string) string {
 		what = "can't be used as it's set up"
 	}
 	said := fmt.Sprintf("the %s %s%s", c.voice.name, what, more)
-	beamlog.LogSafe(c.voice.tool, "DEBUG", "failed", said)
+	rimokonlog.LogSafe(c.voice.tool, "DEBUG", "failed", said)
 	return said
 }
 

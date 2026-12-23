@@ -24,9 +24,9 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/eyadsibai/beam-tv/core/internal/py"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
 )
 
 // SrcPrefix starts an item's name, as the queue and the saved positions have it:
@@ -240,7 +240,7 @@ func (l Library) savedCredentials(o *py.Object) (token, deviceID string) {
 		return "", ""
 	}
 	token = py.Str(o.Get("token"))
-	beamlog.NoteSecret(token)
+	rimokonlog.NoteSecret(token)
 	if l.Kind == "jellyfin" && o.Get("session") == true {
 		id, _ := o.Get("device_id").(string)
 		if decoded, err := hex.DecodeString(id); len(decoded) == 16 && err == nil {

@@ -12,7 +12,7 @@
 # (core/internal/contract/namespace_linux.go).
 #
 # The command runs with the same user and group ids. Where namespaces aren't allowed, an
-# ordinary manual run proceeds with a warning. BEAM_TEST_OWN_NETWORK=1 requires the network:
+# ordinary manual run proceeds with a warning. RIMOKON_TEST_OWN_NETWORK=1 requires the network:
 # this is used by the Nix checks so a successful derivation proves its tests were isolated.
 # UNSHARE and IP name the programs to use (default: unshare and ip on PATH)
 set -eu
@@ -21,7 +21,7 @@ ip=${IP:-ip}
 ports=47984,47989,47990,48010
 if ! "$unshare" --user --map-root-user --net true 2>/dev/null; then
   echo "own-network.sh: no network of its own here (unshare --user --net isn't allowed); Sunshine's ports aren't kept free" >&2
-  if [ "${BEAM_TEST_OWN_NETWORK:-0}" != 0 ]; then
+  if [ "${RIMOKON_TEST_OWN_NETWORK:-0}" != 0 ]; then
     exit 1
   fi
   exec "$@"

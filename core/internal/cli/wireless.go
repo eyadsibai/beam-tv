@@ -14,11 +14,11 @@ import (
 	"sync/atomic"
 	"syscall"
 
-	"github.com/eyadsibai/beam-tv/core/internal/device"
-	"github.com/eyadsibai/beam-tv/core/internal/screen"
-	"github.com/eyadsibai/beam-tv/core/internal/screensetup"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/naming"
+	"github.com/eyadsibai/rimokon/core/internal/device"
+	"github.com/eyadsibai/rimokon/core/internal/screen"
+	"github.com/eyadsibai/rimokon/core/internal/screensetup"
+	"github.com/eyadsibai/rimokon/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/shared/naming"
 )
 
 // beam screen, beam headless and the compatibility tv-screen command share the screen

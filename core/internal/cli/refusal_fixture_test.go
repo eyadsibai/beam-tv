@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/sim/simkit"
-	"github.com/eyadsibai/beam-tv/core/internal/sim/simtest"
+	"github.com/eyadsibai/rimokon/core/internal/sim/simkit"
+	"github.com/eyadsibai/rimokon/core/internal/sim/simtest"
 )
 
 // These tests exercise a TV that the OS refuses to connect to. A loopback

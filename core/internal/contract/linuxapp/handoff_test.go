@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/contract"
+	"github.com/eyadsibai/rimokon/core/internal/contract"
 )
 
 // The running app and beam's -t: two TVs of the same kind, each a simulated receiver (the

@@ -18,7 +18,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/py"
 )
 
 // The player with a TV and a clock of the tests' own. What it does with a (simulated) TV over

@@ -26,7 +26,7 @@ import (
 // (no_new_privs), and checks the namespace (labcheck.go). Only then does it say "ready", and
 // only then does the test get its *Network. A check that fails fails the test: a lab never
 // runs anything unsealed. One that can't be made at all (no user namespaces) skips the test,
-// or fails it under BEAM_CONTRACT_STRICT=1.
+// or fails it under RIMOKON_CONTRACT_STRICT=1.
 //
 // The test asks it for a run a line at a time (labAsk, in JSON): it puts the devices on the
 // network, runs the program, takes them off, and says how it ended and what each heard.

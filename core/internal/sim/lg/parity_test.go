@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/contract"
-	"github.com/eyadsibai/beam-tv/core/internal/sim/simkit"
-	"github.com/eyadsibai/beam-tv/core/internal/sim/simtest"
+	"github.com/eyadsibai/rimokon/core/internal/contract"
+	"github.com/eyadsibai/rimokon/core/internal/sim/simkit"
+	"github.com/eyadsibai/rimokon/core/internal/sim/simtest"
 )
 
 // This simulator answers as the former Python one did: testdata retains its replies to the

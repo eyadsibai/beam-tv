@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/device"
+	"github.com/eyadsibai/rimokon/core/internal/device"
 )
 
 // notHere is a driver that doesn't work on this system (HDMI-CEC off Linux).

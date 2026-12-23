@@ -14,13 +14,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/py"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 )
 
 // What Go decides is compared with what the Python `cast` did, on a wide table of videos. Its
 // answers are in testdata/golden.json, taken from it while it was here: every one of the small
-// tables, and of the big one a sample and a checksum of the whole. BEAM_GOLDEN=write writes Go's
+// tables, and of the big one a sample and a checksum of the whole. RIMOKON_GOLDEN=write writes Go's
 // own there, so that a change made on purpose shows in the file's diff. The file says whose they
 // are.
 
@@ -333,7 +333,7 @@ func canonical(t *testing.T, v any) string {
 const goldenFile = "testdata/golden.json"
 
 // rewrite is asked in a test, not before them: go test then knows not to answer from its cache.
-func rewrite() bool { return os.Getenv("BEAM_GOLDEN") == "write" }
+func rewrite() bool { return os.Getenv("RIMOKON_GOLDEN") == "write" }
 
 // golden is the file: each small table's answers; of the videos, one in sampleEvery, and the
 // SHA-256 of all of them, a line each.

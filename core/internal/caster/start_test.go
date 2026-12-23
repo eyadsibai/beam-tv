@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
+	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
 )
 
 func TestStartLogKeepsUnknownTransportStateOutOfBeamLog(t *testing.T) {
@@ -27,7 +27,7 @@ func TestStartLogKeepsUnknownTransportStateOutOfBeamLog(t *testing.T) {
 	logger := serviceLog{w: io.Discard}
 	watch.note(looked{state: "LG_TRANSITIONING"}, logger.line)
 	watch.note(looked{state: private}, logger.line)
-	log, err := os.ReadFile(beamlog.Path())
+	log, err := os.ReadFile(rimokonlog.Path())
 	if err != nil {
 		t.Fatal(err)
 	}

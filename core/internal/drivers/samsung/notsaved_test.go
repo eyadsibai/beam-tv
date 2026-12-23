@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/jsonv"
+	"github.com/eyadsibai/rimokon/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/shared/jsonv"
+	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
 )
 
 // TestAnAddressTheConfigCantTakeIsInTheLog: settings become nonplain after dispatch,
@@ -28,7 +28,7 @@ func TestAnAddressTheConfigCantTakeIsInTheLog(t *testing.T) {
 	for range 2 {
 		(&Driver{host: "192.0.2.2"}).remember(jsonv.NewObject())
 	}
-	b, _ := os.ReadFile(beamlog.Path())
+	b, _ := os.ReadFile(rimokonlog.Path())
 	const want = "samsung: the TV's address isn't saved, so it may be looked for each time: " +
 		"the config isn't changed: line 1 of config.toml is invalid TOML\n"
 	if s := string(b); strings.Count(s, "\n") != 1 || !strings.Contains(s, " INFO ") || !strings.HasSuffix(s, want) {

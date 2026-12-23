@@ -54,8 +54,8 @@ jobs:
         run: |
           mkdir dist
           (cd core && CGO_ENABLED=0 GOOS=linux GOARCH=$ARCH go build -trimpath \
-            -ldflags="-s -w -X github.com/eyadsibai/beam-tv/core/internal/version.release=$TAG" \
-            -o "../dist/rimokon-linux-$ARCH" ./cmd/beam)
+            -ldflags="-s -w -X github.com/eyadsibai/rimokon/core/internal/version.release=$TAG" \
+            -o "../dist/rimokon-linux-$ARCH" ./cmd/rimokon)
       - name: Build and verify Linux packages
         run: bash packaging/linux/build-and-check.sh "$TAG" "$ARCH" "$PWD/dist"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

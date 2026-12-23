@@ -45,7 +45,7 @@ func TestBootstrapStagesExecutableInCheckout(t *testing.T) {
 				// The source's absolute staging invariant is tested on every
 				// platform above. A sealed Linux run may also supply a private
 				// noexec mount to verify the actual exec permission boundary.
-				base := os.Getenv("BEAM_INSTALLER_TEST_NOEXEC_DIR")
+				base := os.Getenv("RIMOKON_INSTALLER_TEST_NOEXEC_DIR")
 				if base == "" {
 					t.Skip("needs a private noexec temporary mount")
 				}
@@ -220,7 +220,7 @@ func fixtureBootstrapHandoff(t *testing.T, f *fixture, caller, tmp, fail string)
 		t.Fatal(err)
 	}
 	buildReceipt, launchReceipt := filepath.Join(caller, "compiled"), filepath.Join(caller, "launched")
-	writeFile(t, filepath.Join(tools, "go"), "#!"+sh+"\n"+`[ "$1" = build ] && [ "$2" = -trimpath ] && [ "$3" = -o ] && [ "$5" = ./cmd/beam ] || exit 64
+	writeFile(t, filepath.Join(tools, "go"), "#!"+sh+"\n"+`[ "$1" = build ] && [ "$2" = -trimpath ] && [ "$3" = -o ] && [ "$5" = ./cmd/rimokon ] || exit 64
 mkdir -p "${4%/*}"
 printf '%s\n' "$4" "$PWD" "$TMPDIR" > "$BUILD_RECEIPT"
 printf '#!%s\n' "$FIXTURE_SH" > "$4"

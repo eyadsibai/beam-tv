@@ -6,10 +6,10 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/eyadsibai/beam-tv/core/internal/caster"
-	"github.com/eyadsibai/beam-tv/core/internal/mpris"
-	"github.com/eyadsibai/beam-tv/core/internal/screen"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/naming"
+	"github.com/eyadsibai/rimokon/core/internal/caster"
+	"github.com/eyadsibai/rimokon/core/internal/mpris"
+	"github.com/eyadsibai/rimokon/core/internal/screen"
+	"github.com/eyadsibai/rimokon/core/internal/shared/naming"
 )
 
 //go:embed help.txt

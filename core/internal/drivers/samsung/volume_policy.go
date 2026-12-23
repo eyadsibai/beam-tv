@@ -3,8 +3,8 @@ package samsung
 import (
 	"context"
 
-	"github.com/eyadsibai/beam-tv/core/internal/device"
-	"github.com/eyadsibai/beam-tv/core/internal/dlna"
+	"github.com/eyadsibai/rimokon/core/internal/device"
+	"github.com/eyadsibai/rimokon/core/internal/dlna"
 )
 
 func (s *session) audioTarget(host string) device.AudioTarget {

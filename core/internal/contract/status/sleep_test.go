@@ -19,7 +19,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/contract"
+	"github.com/eyadsibai/rimokon/core/internal/contract"
 )
 
 // sleepHome is living, with the others set up, and systemd's stand-ins: systemd-run keeps

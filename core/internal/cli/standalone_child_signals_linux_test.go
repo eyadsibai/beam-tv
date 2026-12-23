@@ -30,7 +30,7 @@ func waitChildMarker(t *testing.T, path string) {
 }
 
 func TestExternalStartSignalIsNotLost(t *testing.T) {
-	const childVar = "BEAM_TEST_START_SIGNAL"
+	const childVar = "RIMOKON_TEST_START_SIGNAL"
 	if ready := os.Getenv(childVar); ready != "" {
 		if err := os.WriteFile(ready, nil, 0o600); err != nil {
 			t.Fatal(err)
@@ -98,9 +98,9 @@ func TestExternalStartSignalIsNotLost(t *testing.T) {
 }
 
 func TestExternalForegroundCtrlCReachesChildOnceWithRedirectedStdin(t *testing.T) {
-	const modeVar = "BEAM_TEST_CTRLC_CHILD"
-	const readyVar = "BEAM_TEST_CTRLC_READY"
-	const gotVar = "BEAM_TEST_CTRLC_COUNT"
+	const modeVar = "RIMOKON_TEST_CTRLC_CHILD"
+	const readyVar = "RIMOKON_TEST_CTRLC_READY"
+	const gotVar = "RIMOKON_TEST_CTRLC_COUNT"
 	switch os.Getenv(modeVar) {
 	case "counter":
 		sigs := make(chan os.Signal, 10)

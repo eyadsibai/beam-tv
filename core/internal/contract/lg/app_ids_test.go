@@ -7,7 +7,7 @@ import (
 	"slices"
 	"testing"
 
-	lgsim "github.com/eyadsibai/beam-tv/core/internal/sim/lg"
+	lgsim "github.com/eyadsibai/rimokon/core/internal/sim/lg"
 )
 
 const homeDashboard = "com.webos.app.homeconnect"

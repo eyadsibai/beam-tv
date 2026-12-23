@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/contract/desktop"
+	"github.com/eyadsibai/rimokon/core/internal/contract/desktop"
 )
 
 // ---------- the virtual monitor: making it, its mode, and finding Hyprland ----------

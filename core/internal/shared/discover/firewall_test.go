@@ -18,7 +18,7 @@ import (
 	"testing"
 	"time"
 
-	castsim "github.com/eyadsibai/beam-tv/core/internal/sim/cast"
+	castsim "github.com/eyadsibai/rimokon/core/internal/sim/cast"
 )
 
 // Android TV can advertise only its Android remote service, without Google Cast.

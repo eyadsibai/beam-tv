@@ -9,7 +9,7 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/py"
 )
 
 // What the tools save as they learn: tvcommon.py's save_tv_conf and what it writes
