@@ -136,13 +136,17 @@ func (s taken) says(tv float64, now time.Time) (runs, waits bool) {
 // goesOnFrom is where status counts on from, resumed at shown, for a TV that last said it was at tv:
 // from the start of that second, if it said so as it was paused (said), or is an LG. The real one
 // goes on from the start of its own, 0 to 0.8 s late (16 resumes, 2026-12-22); others may go on from
-// inside it, but late too. What status is ahead by would add up with each resume (#666). behind is
-// whether the TV has yet to come to that second.
+// inside it, but late too. What status is ahead by would add up with each resume (#666). A TV that
+// said it was paused further on goes on from there: it may not have answered for a while before.
+// behind is whether the TV has yet to come to that second.
 func goesOnFrom(shown, tv float64, said, lg bool) (at float64, behind bool) {
 	if said || lg {
 		shown = math.Floor(shown)
 	}
-	return shown, said && shown > math.Floor(tv)
+	if !said {
+		return shown, false
+	}
+	return max(shown, tv), shown > math.Floor(tv)
 }
 
 // easePace is how fast status counts when it has come to a second the TV isn't at yet: the TV
