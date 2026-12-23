@@ -91,10 +91,9 @@ step "publish this checkout as v$version, as release.yml does"
 source=$scratch/rimokon-$version.tar.gz
 git archive --format=tar.gz --prefix="rimokon-$version/" -o "$source" HEAD
 if [[ $mac ]]; then
-  # v0.12.0's app under the new name: this checks the packages; the macos-app job builds the app
-  ditto -x -k "$(brew --cache --cask eyadsibai/tap/beam)" "$scratch"
-  mv "$scratch/Beam.app" "$scratch/Rimokon.app"
-  ditto -c -k --keepParent "$scratch/Rimokon.app" "$scratch/Rimokon-macOS.zip"
+  # as release.yml does it
+  macos/build-app.sh
+  ditto -c -k --keepParent macos/build/Rimokon.app "$scratch/Rimokon-macOS.zip"
 else
   echo "no app on Linux" >"$scratch/Rimokon-macOS.zip"
 fi

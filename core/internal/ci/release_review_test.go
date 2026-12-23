@@ -258,6 +258,7 @@ func linuxTagJobs(t *testing.T) []string {
 	ci := ciWorkflowRead(t, ".github/workflows/ci.yml")
 	runner := regexp.MustCompile(`(?m)^    runs-on: (\S+)$`)
 	matrixImages := regexp.MustCompile(`(?m)^      matrix:\n        image: (\[.*\])\n    [^ ]`)
+	matrixShards := regexp.MustCompile(`(?m)^      matrix:\n        shard: (\[.*\])\n    [^ ]`)
 	var jobs []string
 	for name, body := range ci.jobs {
 		run := runner.FindStringSubmatch(body)
@@ -281,15 +282,20 @@ func linuxTagJobs(t *testing.T) []string {
 			t.Fatalf("CI job %s has a custom check name; update Linux tag gate derivation", name)
 		}
 		if strings.Contains(body, "\n      matrix:") {
-			// Currently the only Linux matrix is the distro image list. Fail
-			// closed on new matrix formats until their check names are covered.
-			images := matrixImages.FindStringSubmatch(body)
-			if name != "distros" || len(images) != 2 {
+			// Derive every actual matrix check. Fail closed on unknown formats.
+			var matches []string
+			switch name {
+			case "distros":
+				matches = matrixImages.FindStringSubmatch(body)
+			case "contract-go", "contract-one-loopback":
+				matches = matrixShards.FindStringSubmatch(body)
+			}
+			if len(matches) != 2 {
 				t.Fatalf("CI job %s has an unrecognized matrix", name)
 			}
 			var values []string
-			if err := json.Unmarshal([]byte(images[1]), &values); err != nil || len(values) == 0 {
-				t.Fatalf("CI distro image matrix: %v", err)
+			if err := json.Unmarshal([]byte(matches[1]), &values); err != nil || len(values) == 0 {
+				t.Fatalf("CI job %s matrix: %v", name, err)
 			}
 			for _, v := range values {
 				jobs = append(jobs, fmt.Sprintf("%s (%s)", name, v))
@@ -368,10 +374,11 @@ func TestLinuxReleaseGateRequiresAllExactTagJobs(t *testing.T) {
 	const sha = "0123456789abcdef0123456789abcdef01234567"
 	const tag = "v0.10.1"
 	jobs := linuxTagJobs(t)
-	for _, tc := range []struct {
+	type gateCase struct {
 		name, runTag, head, failed, conclusion string
 		pass                                   bool
-	}{
+	}
+	cases := []gateCase{
 		{"exact tag", tag, sha, "", "", true},
 		{"another tag", "v0.10.0", sha, "", "", false},
 		{"another commit", tag, "other", "", "", false},
@@ -379,7 +386,15 @@ func TestLinuxReleaseGateRequiresAllExactTagJobs(t *testing.T) {
 		{"skipped distro", tag, sha, "distros (fedora:latest)", "skipped", false},
 		{"missing Nix", tag, sha, "nix", "missing", false},
 		{"wrong job head", tag, sha, "go", "wrong-head", false},
-	} {
+	}
+	for _, job := range jobs {
+		if strings.HasPrefix(job, "contract-go (") || strings.HasPrefix(job, "contract-one-loopback (") {
+			for _, outcome := range []string{"failure", "skipped", "missing", "cancelled"} {
+				cases = append(cases, gateCase{job + " " + outcome, tag, sha, job, outcome, false})
+			}
+		}
+	}
+	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := fakeGitHub(t)
 			fixtureRows(t, filepath.Join(dir, "runs"), []fixtureObject{{"id": 12, "head_sha": tc.head, "head_branch": tc.runTag, "event": "push", "status": "completed", "run_attempt": 1}})

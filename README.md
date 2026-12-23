@@ -54,7 +54,7 @@ Run `rimokon setup` again for each other TV. It saves the speakers it finds by i
 
 - **Setup missed your TV?** Give it the TV's address: `rimokon setup <TV IP>`.
 - **Something doesn't work?** `rimokon doctor` checks your setup, and [`rimokon logs`](docs/using-beam.md#the-log) shows what failed. `rimokon version` says which version you have.
-- **Looking for a command?** `rimokon --help` is a short guide. `rimokon help cast` explains one command, `rimokon help all` lists every one, and `rimokon help config` is about the settings.
+- **Looking for a command?** `rimokon --help` is a short guide. `rimokon help cast` explains one command, as `--help` after any command does, `rimokon help all` lists every one, and `rimokon help config` is about the settings.
 - **Only speakers, no TV?** That works too: `rimokon -s <speaker> vol 20`. Without a name, volume and mute go to the first speaker you set up. The Omarchy panel then shows only the speaker's controls, and the Mac app lists speakers in its device picker.
 - **Coming from v0.10 or older?** [Convert your settings once](docs/configuration.md#upgrading-to-v0110) with `rimokon settings migrate`. A later release will remove this converter.
 
@@ -122,6 +122,7 @@ While the desktop remote is connected to an LG TV, its own remote's volume and m
 - **YouTube** (LG, Samsung, Android TV). Play any video on the TV. The remote window searches YouTube, and a YouTube link pasted into any of its boxes (or the caster's, or `rimokon web`'s) opens in the TV's YouTube app (from its `t=` start time, on LG and Android TV), and on LG you also get the live position and seeking, and can show a search's results on the TV itself, full screen, to pick with the arrows (Shift+Enter in the remote, or `rimokon youtube search --on-tv "query"`). On an Android TV with network debugging, the position of whatever plays, in any app, and seeking.
 - **See the TV's screen from your desk** (LG, Android TV with network debugging). `rimokon shot` saves a screenshot of the TV, and `rimokon peek` opens a window that follows its screen.
 - **A sleep timer**. `rimokon tv off --in 45m` turns the TV off later, even after you close the terminal; the bar widget, the Mac app and the phone remote show it and can cancel it.
+- **Quiet hours**. Set the loudest volume for the night, for each TV or speaker. [How to set them](docs/configuration.md#volume-limits).
 - **Media keys** (Linux). While something plays on the TV, your keyboard's play/pause, next and previous control it.
 
 Power, inputs, apps and keys work on LG, Samsung and Android TV, each with a remote in the terminal. On Linux and the Omarchy bar, the remote window works with LG and Android TV, touchpad included. Over HDMI-CEC, power, volume and the keys the TV accepts work through the cable.

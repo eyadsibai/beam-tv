@@ -48,7 +48,7 @@ The Homebrew formula, the AUR package and the Nix flake bring Rimokon and FFmpeg
 | `mpv` | optional: `rimokon peek`, watching the TV's screen | `mpv` | `mpv` | — |
 | `ssh` | optional: `rimokon devmode fetch` reads LG Developer Mode's token | `openssh` | built in | — |
 | `qrencode` | optional: the QR code `rimokon web` shows | `qrencode` | `qrencode` | — |
-| `sonos` (soco-cli) | optional: `rimokon sonos` commands beyond volume, relative volume, mute, playback, state, play, pause, stop and track | `soco-cli` | — | — |
+| `sonos` (soco-cli) | optional: `rimokon sonos` commands beyond volume, relative volume, mute, playback, state, play, pause, stop and track (with [volume limits](configuration.md#volume-limits) for a Sonos, only those that read) | `soco-cli` | — | — |
 
 The AUR package lists the optional ones as optional dependencies; with Homebrew or Nix, install the ones you want alongside. FFmpeg remains a default dependency in Homebrew, AUR and Nix. Some distributions, including Arch, may bring Python through FFmpeg’s other dependencies.
 

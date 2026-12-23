@@ -202,7 +202,7 @@ func TestNotifyMissingTargetNeverFallsBack(t *testing.T) {
 	empty := contract.New(t)
 	empty.With("LGTV_HOST="+h.host).Beam("-t", "missing", "notify", "--stdin").
 		Want(2, "", notifyTarget)
-	empty.Beam("notify", "hello").Want(1, "", "lgtv: can't find the TV (LGwebOSTV.local); set LGTV_HOST\n")
+	empty.Beam("notify", "hello").Want(1, "", "beam: no TV is set up yet; run: rimokon setup\n")
 	if got := h.state(); got.Registrations != before.Registrations || len(got.Toasts) != 0 {
 		t.Error("missing notification target reached another TV")
 	}

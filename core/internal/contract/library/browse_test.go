@@ -133,6 +133,18 @@ func TestBrowse_SearchJellyfin(t *testing.T) {
 	l.wantIDs([]string{"jf:m1", "jf:e1"}, "search", "--limit", "2", "zanzibar")
 }
 
+func TestBrowse_SearchLiteralHelpFlag(t *testing.T) {
+	l := newLibraries(t)
+	l.putOnly("jf")
+	l.beam(l.h, "search", "--", "--help").WantMatch(0, `(?s).*jf:m1.*`, "")
+	for _, ask := range l.jf.requests() {
+		if ask.Path == "/Items" && ask.Query.Get("searchTerm") == "--help" {
+			return
+		}
+	}
+	t.Fatal("the library didn't receive the literal help flag as its search term")
+}
+
 func TestBrowse_SearchPlex(t *testing.T) {
 	l := newLibraries(t)
 	l.putOnly("px")

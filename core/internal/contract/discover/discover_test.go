@@ -279,6 +279,8 @@ func or(s, otherwise string) string {
 // to come straight back.
 var castQuestion = slices.Concat([]byte{0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0}, dnsName("_googlecast._tcp.local"), []byte{0, 12, 0x80, 1})
 var androidQuestion = slices.Concat([]byte{0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0}, dnsName("_androidtvremote2._tcp.local"), []byte{0, 12, 0x80, 1})
+var sonosQuestion = slices.Concat([]byte{0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0}, dnsName("_sonos._tcp.local"), []byte{0, 12, 0x80, 1})
+var heosQuestion = slices.Concat([]byte{0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0}, dnsName("_heos-audio._tcp.local"), []byte{0, 12, 0x80, 1})
 
 func castDevice(ip string, c cast) contract.Device {
 	return contract.Device{IP: ip, MDNS: [][]byte{c.answer()}}

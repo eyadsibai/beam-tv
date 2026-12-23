@@ -55,7 +55,7 @@ Use `rimokon version` to identify the installed build when reporting a bug. When
 | Open Netflix (any app) | `rimokon app netflix` (see the names with `rimokon apps --all`). On Samsung it first wakes a TV that's off, when its MAC address is saved: it prints "the TV is off: turning it on" and waits up to a minute for it, or gives up after about 20 seconds if nothing answers at that address at all |
 | Close it | `rimokon close netflix`. On LG, if it was on screen and Rimokon opened it over another app or input in the last 12 hours, the TV goes back to that one, best effort (if the TV didn't say what was on, or won't reopen it, it stays at Home); otherwise it shows its Home screen (`--home` skips going back). One closed in the background leaves the screen as it is |
 | Which of my apps can this TV open? | `rimokon apps` (`--json`: `{"tv", "kind", "checked", "apps": [{"name", "label", "id", "available", "reason"}]}`); open one with `rimokon app <id>` |
-| The apps on the TV | `rimokon apps --all` (`--json`: `[{"id", "title"}]`). LG: every app. Samsung: the TV's own list, or "can't list its apps" when it won't give one; with `sdb = true` in the TV's settings table, Developer Mode's inventory through Tizen Studio's `sdb` (connected to the TV beforehand). Android TV: with network debugging, the apps with a TV launcher entry (before Android 9, the non-system ones); without it, only the apps Rimokon knows by name (the list isn't complete), and `--json` fails |
+| The apps on the TV | `rimokon apps --all` (`--json`: `[{"id", "title"}]`). LG: the apps in the launcher, which can leave out Home and the HDMI inputs: open those by their exact ID, `rimokon app com.webos.app.home`. Samsung: the TV's own list, or "can't list its apps" when it won't give one; with `sdb = true` in the TV's settings table, Developer Mode's inventory through Tizen Studio's `sdb` (connected to the TV beforehand). Android TV: with network debugging, the apps with a TV launcher entry (before Android 9, the non-system ones); without it, only the apps Rimokon knows by name (the list isn't complete), and `--json` fails |
 | Change the app buttons on the remotes | The user's favourites are `apps = ["Netflix", "YouTube", "Shahid", "Plex"]` at the root of `~/.config/rimokon/config.toml` before the first table; show them the key to change rather than editing the file |
 | Pause / play / stop | `rimokon pause` / `rimokon play` / `rimokon stop` |
 | Press remote buttons | `rimokon key HOME`, `rimokon key DOWN DOWN ENTER` (`BACK`, `UP`, `LEFT`, `RIGHT`, ...). On Samsung, `rimokon key --hold 1s RIGHT` holds one down so the TV repeats it (`ms` or `s`, up to `30s`); Ctrl-C releases it early |
@@ -78,7 +78,7 @@ Use `rimokon version` to identify the installed build when reporting a bug. When
 | Movie night (a scene) | `rimokon <scene>` (names from `rimokon scenes`; read it first, see below) |
 | Use the TV as a second screen | `rimokon screen on` (Linux with Hyprland, an LG or Android TV; see below) |
 
-Use `rimokon --help` for the short, grouped guide, `rimokon help all` for every command, `rimokon help <command>` or `rimokon <command> --help` for its full options, and `rimokon help config` for TOML settings. For the selected TV’s own commands use `rimokon tv --help`; for the screen compatibility command use `tv-screen --help`. Read the relevant help before using an unfamiliar option.
+Use `rimokon --help` for the short, grouped guide, `rimokon help all` for every command, `rimokon help <command>` or `rimokon <command> --help` for its full options, and `rimokon help config` for TOML settings. For the selected TV’s own commands use `rimokon tv --help`; for the screen compatibility command use `tv-screen --help`. Read the relevant help before using an unfamiliar option. With `--help` after it, a command only shows its help. For text that looks like it, put `--` before the text, or use `--stdin`.
 
 If live typing in the Omarchy remote is paused after a disconnect, have the user check and clear the TV field, copy the draft if needed, then click **Start fresh** after reconnecting. Delivery of the previous edits is uncertain.
 
@@ -112,6 +112,10 @@ These change more than the TV in front of the user, need a person, or can't be u
 - `rimokon menu install|remove`, `rimokon devmode set`: change the desktop or the TV's developer settings.
 - `rimokon tv off` when the user didn't ask for it, e.g. while tidying up after a scene.
 - A scene you haven't read. A scene is a file of `rimokon` commands (`~/.config/rimokon/scenes/NAME`): read it before running it, and any scene it runs in turn (a line that's just a scene's name), and if any of them holds a command on this list, ask first.
+
+## Volume limits
+
+The user can set quiet hours (the loudest volume for a TV or speaker between two times) and the volume an app starts with: [volume limits](../../docs/configuration.md#volume-limits). When a command is refused because of one, tell the user the highest level allowed. Don't look for a way around it, with `soco-cli` or `curl` say, and don't change the limits unless the user asks. If it says that another command is busy with the device, try once more after a few seconds. On a Samsung with quiet hours, don't hold volume up or mute.
 
 ## Don't run these
 

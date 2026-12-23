@@ -283,6 +283,13 @@ func TestTyping_Stdin(t *testing.T) {
 	h.wantEdits(edit{"  two  spaces ", 14, 14, 1})
 }
 
+func TestTyping_LiteralHelpFlag(t *testing.T) {
+	h := newTV(t)
+	h.Beam("tv", "type", "--", "--help", "--enter").Want(0, "", "")
+	h.wantEdits(edit{"--help --enter", 14, 14, 1})
+	h.wantKeys()
+}
+
 func TestTyping_Usage(t *testing.T) {
 	h := newTV(t)
 	h.Beam("type").Want(1, "", errf("usage: rimokon tv type [--enter] [--adb] <text> | --stdin"))
@@ -341,4 +348,27 @@ func TestTyping_WithADBTextADBCantType(t *testing.T) {
 	h.Beam("type", "héllo").Want(0, "", "")
 	h.wantEdits(edit{"héllo", 5, 5, 1})
 	h.wantADB()
+}
+
+func TestApps_ExplicitPackageIsNotAKnownName(t *testing.T) {
+	h := newTV(t)
+	// The dotted name is a valid package, even though removing punctuation
+	// would make it the title of an app in Beam's catalogue.
+	h.Beam("tv", "app", "Prime.Video").Want(0, "", "")
+	h.wantLaunches(market + "Prime.Video")
+	if s := h.state(); s.App != "Prime.Video" {
+		t.Errorf("opened %q instead of the explicit package", s.App)
+	}
+	h.Beam("app", "Prime Video").Want(0, "", "")
+	h.Beam("app", "Prime V").Want(0, "", "")
+	h.Beam("app", "Tube Music").Want(0, "", "")
+	h.Beam("app", "spotify:").Want(0, "", "")
+	h.wantLaunches(market+"Prime.Video", market+"com.amazon.amazonvideo.livingroom", market+"com.amazon.amazonvideo.livingroom", market+"com.google.android.youtube.tvmusic", "spotify:")
+}
+
+func TestApps_CloseExplicitPackageIsNotAKnownName(t *testing.T) {
+	h := newTV(t)
+	h.withADB(nil)
+	h.Beam("tv", "close", "Prime.Video").Want(0, "closed Prime.Video\n", "")
+	h.wantADB(append(h.connectCalls(), h.shell("am force-stop Prime.Video"))...)
 }

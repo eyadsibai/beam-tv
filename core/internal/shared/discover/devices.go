@@ -14,15 +14,21 @@ import (
 
 // Device is a TV or a speaker found on the network. Its texts are what it says about itself.
 type Device struct {
-	IP            string
-	Kind          string // lg, samsung, androidtv, chromecast, dlna (TVs); sonos, heos, musiccast (speakers)
-	Name          string
-	Maker         string
-	Model         string
-	CanCast       bool
-	CanControl    bool
-	Cast          string // its Google Cast id, "yes" when it gives none, "" when it's no Cast device with a screen
-	AdvertisedMAC string `json:"-"` // unauthenticated Android mDNS claim; never a saved or verified identity
+	IP              string
+	Kind            string // lg, samsung, androidtv, chromecast, dlna (TVs); sonos, heos, musiccast (speakers)
+	Name            string
+	Maker           string
+	Model           string
+	CanCast         bool
+	CanControl      bool
+	Cast            string   // its Google Cast id, "yes" when it gives none, "" when it's no Cast device with a screen
+	AdvertisedMAC   string   `json:"-"` // unauthenticated Android mDNS claim; never a saved or verified identity
+	MemberAddresses []string `json:"-"` // independently confirmed group members, for matching saved speakers
+}
+
+// AtAddress checks this row or its confirmed group members.
+func (d Device) AtAddress(address string) bool {
+	return d.IP == address || slices.Contains(d.MemberAddresses, address)
 }
 
 // Shortfall is what a search couldn't do.
@@ -43,8 +49,8 @@ const (
 	portProbeTimeout = 7400 * time.Millisecond
 )
 
-// Find looks for TVs and speakers on nets, three ways at once: by SSDP, by mDNS (Google Cast and Android Remote)
-// and at the ports TVs are controlled at. TVs that can be controlled come first, then those
+// Find looks for TVs and speakers on nets, three ways at once: by SSDP, by mDNS (Google Cast, Android Remote, Sonos and HEOS)
+// and at the ports TVs and speakers are controlled at. TVs that can be controlled come first, then those
 // that can only be cast to, then speakers, each by address. The error, when neither search
 // could ask anything, comes with what the ports told.
 func Find(ctx context.Context, nets []Network) (found []Device, short Shortfall, err error) {
@@ -62,6 +68,7 @@ func Find(ctx context.Context, nets []Network) (found []Device, short Shortfall,
 		said            map[netip.Addr]*heard
 		casts           map[netip.Addr]Cast
 		androids        map[netip.Addr]Android
+		speakerAds      map[netip.Addr]speakerHints
 		open            map[netip.Addr]map[int]bool
 		ssdpErr, dnsErr error
 	)
@@ -70,14 +77,15 @@ func Find(ctx context.Context, nets []Network) (found []Device, short Shortfall,
 	go func() {
 		defer wg.Done()
 		var answers []Answer
-		answers, short.Unasked, dnsErr = Browse(ctx, nets, CastService, AndroidTVService)
+		answers, short.Unasked, dnsErr = Browse(ctx, nets, CastService, AndroidTVService, SonosService, HEOSService)
 		casts = Casts(answers)
 		androids = Androids(answers)
+		speakerAds = speakerAdvertisements(answers)
 	}()
 	go func() {
 		defer wg.Done()
 		defer stopProbes()
-		open = openPorts(probeCtx, nets, lgPort, samsungPort, androidPort, castPort)
+		open = openPorts(probeCtx, nets, lgPort, samsungPort, androidPort, castPort, sonosPort, heosPort, musicCastPort)
 	}()
 	wg.Wait()
 	var described map[netip.Addr]description
@@ -98,12 +106,39 @@ func Find(ctx context.Context, nets []Network) (found []Device, short Shortfall,
 	for ip := range open {
 		seen[ip] = true
 	}
+	for ip := range speakerAds {
+		seen[ip] = true
+	}
 	var ips []netip.Addr
 	for ip := range seen {
 		ips = append(ips, ip)
 	}
-	slices.SortFunc(ips, netip.Addr.Compare)
+	// A common HTTP port must not delay existing TV descriptions or the
+	// stronger Sonos and HEOS hints. Keep each class in address order.
+	priority := func(ip netip.Addr) int {
+		if _, had := casts[ip]; had {
+			return 0
+		}
+		if _, had := androids[ip]; had {
+			return 0
+		}
+		ports := open[ip]
+		if said[ip] != nil || ports[lgPort] || ports[samsungPort] || ports[androidPort] || ports[castPort] {
+			return 0
+		}
+		if _, had := speakerAds[ip]; had || ports[sonosPort] || ports[heosPort] {
+			return 1
+		}
+		return 2
+	}
+	slices.SortFunc(ips, func(a, b netip.Addr) int {
+		if c := cmp.Compare(priority(a), priority(b)); c != 0 {
+			return c
+		}
+		return a.Compare(b)
+	})
 	found = make([]Device, len(ips))
+	groups := make([]speakerGroup, len(ips))
 	slots := make(chan struct{}, 32)
 	// The deadline bounds network I/O, not the assembly of replies already received.
 	// Each worker stops enrichment on cancellation and still classifies the facts it has.
@@ -127,6 +162,7 @@ func Find(ctx context.Context, nets []Network) (found []Device, short Shortfall,
 			}
 			cast = setupCast(ctx, ip, cast, open[ip][castPort])
 			kind := kindOf(h, open[ip], desc, cast)
+			kind, desc, groups[i] = speakerDescription(ctx, ip, kind, desc, open[ip], speakerAds[ip])
 			android, advertised := androids[ip]
 			if advertised && (kind == "" || kind == "chromecast" || kind == "dlna") {
 				kind = "androidtv"
@@ -153,8 +189,15 @@ func Find(ctx context.Context, nets []Network) (found []Device, short Shortfall,
 	}
 	wg.Wait()
 	short.TimedOut = ctx.Err() == context.DeadlineExceeded && caller.Err() == nil
-	found = slices.DeleteFunc(found, func(d Device) bool { return d.Kind == "" })
-	slices.SortStableFunc(found, func(a, b Device) int { return cmp.Compare(order[a.Kind], order[b.Kind]) })
+	found = collapseSpeakerGroups(found, groups)
+	slices.SortFunc(found, func(a, b Device) int {
+		if c := cmp.Compare(order[a.Kind], order[b.Kind]); c != 0 {
+			return c
+		}
+		first, _ := netip.ParseAddr(a.IP)
+		second, _ := netip.ParseAddr(b.IP)
+		return first.Compare(second)
+	})
 	if ssdpErr != nil && dnsErr != nil {
 		return found, short, ssdpErr
 	}

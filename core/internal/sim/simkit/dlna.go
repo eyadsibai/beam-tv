@@ -102,6 +102,7 @@ type Player struct {
 	transport, uri, duration string
 	playedAt                 time.Time
 	base                     time.Duration // where playback was when its clock last started
+	asked                    time.Duration // where it says it is until its clock starts (LandsOn; 0: at base)
 	actions                  []string
 	times                    []Seconds
 	fetches                  []*Fetch
@@ -175,6 +176,16 @@ func (p *Player) GoesOnLate(d time.Duration) {
 	}
 }
 
+// LandsOn has the video that's playing go on from at, d from now, and say until then that it's where
+// it was just taken: as an LG does whose Seek lands on the keyframe before (#781).
+func (p *Player) LandsOn(at, d time.Duration) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.transport == "PLAYING" {
+		p.asked, p.base, p.playedAt = p.base, at, p.now().Add(d)
+	}
+}
+
 // GoesOnWhole has the clock of the video that's playing go on from the start of the second it was
 // at when its clock last started: as an LG's does after a resume.
 func (p *Player) GoesOnWhole() {
@@ -201,7 +212,12 @@ func (p *Player) State() PlayerState {
 }
 
 // position is where playback is, in whole seconds as a TV says it (p.mu held).
-func (p *Player) position() int { return int(p.played() / time.Second) }
+func (p *Player) position() int {
+	if p.asked > 0 && p.transport == "PLAYING" && p.now().Before(p.playedAt) {
+		return int(p.asked / time.Second)
+	}
+	return int(p.played() / time.Second)
+}
 
 // played is where playback is, up to the duration if the metadata gave one (p.mu held).
 func (p *Player) played() time.Duration {
@@ -247,6 +263,9 @@ func (p *Player) Do(action, body string) (int, string) {
 	p.actions, p.times = append(p.actions, action), append(p.times, Seconds(Monotonic()))
 	if !slices.Contains(playerActions, action) {
 		return 500, Fault(401, "Invalid Action")
+	}
+	if !strings.HasPrefix(action, "Get") {
+		p.asked = 0
 	}
 	out := ""
 	switch action {

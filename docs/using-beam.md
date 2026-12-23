@@ -12,7 +12,7 @@ Turn the TV on, then:
 rimokon setup
 ```
 
-It searches your network (about 4 seconds), lists the TVs and speakers (Sonos, Denon/Marantz HEOS, Yamaha MusicCast) it finds, and sets up the one you pick:
+It searches your network (usually a few seconds), lists the TVs and speakers (Sonos, Denon/Marantz HEOS, Yamaha MusicCast) it finds, and sets up the one you pick:
 
 ```text
 searching the network for TVs and speakers...
@@ -32,7 +32,7 @@ done. Try: rimokon status
 - It writes it all to `~/.config/rimokon/config.toml` ([Configuration](configuration.md#configuration)).
 - It works with a host firewall on, and it is safe to run again, to add another TV, say.
 - Nothing found? See [Troubleshooting](troubleshooting.md#troubleshooting); you can also give the TV's address: `rimokon setup 192.0.2.20`. `rimokon discover` just lists what's on the network.
-- Android TVs and Google Cast displays are found even when your firewall drops the answers to a search. A Cast speaker isn't listed as a TV. Only one search runs at a time: a second one says so and ends with exit code 1. [How the search works](configuration.md#discovery-debugging-and-proxies).
+- Android TVs, Google Cast displays and Sonos, HEOS and MusicCast speakers are found even when your firewall drops the answers to a search. A Cast speaker isn't listed as a TV. Only one search runs at a time: a second one says so and ends with exit code 1. [How the search works](configuration.md#discovery-debugging-and-proxies).
 - On Linux with `libcec` installed, it also offers the TV this computer is plugged into, over HDMI-CEC, with no network ([what that needs](install.md#a-tv-over-hdmi-cec)).
 
 Then try:
@@ -84,6 +84,10 @@ After a Rimokon upgrade, `rimokon cast add another.mkv` waits for the previous q
 
 On an LG TV that has just woken, casting retries renderer discovery within a minute even when the TV already answers normal controls. For a minute after a Rimokon wake request, an audio write rejected with error 19 is retried for up to 15 seconds. Other refusals are reported immediately. A converted stream keeps showing its estimated playback position while the TV reports a frozen clock and continues fetching the stream. When its own clock moves again, Rimokon follows that clock. Use `rimokon seek 0:30` to jump to thirty seconds; seeking, pausing or advancing an empty queue reports that nothing is playing.
 
+- **A jump the TV refuses:** the command says `the TV didn't take the jump` and ends with exit code 1. With several TVs it names them. The video goes on where it was.
+- **A jump on an LG TV** can land some seconds before the time you asked for, because the TV can only start at certain pictures of the video (keyframes). `rimokon cast status` then shows where the TV really is. If a jump forward, such as `rimokon cast seek +10`, lands before where you were, Rimokon tries once more. With several TVs it doesn't, so that they stay together.
+- **A pause that comes too late:** if you pause a very short video on a Cast device and it's already over, the queue stops at the next video, paused, until you resume it.
+
 ### One video on several TVs
 
 A broadcast plays one video, a file or a link, on several TVs at once, whatever their make:
@@ -134,13 +138,20 @@ favourites (apps) on living_room (lg)
   --  Plex             not installed on the TV
 ```
 
-`rimokon app NAME` opens any app the same way, favourite or not. `rimokon apps --all` lists the apps on the TV (`--json`: `[{"id", "title"}]`), and on LG `rimokon app` alone does too. On LG that's every app. On Samsung it's the TV's own list, and when the TV won't give one, `rimokon apps --all` says it can't list its apps rather than guess. On Android TV it needs network debugging (`rimokon tv adb setup`) and lists the apps with a TV launcher entry (before Android 9, the apps installed beside the system's); without it, `rimokon apps --all` lists only the apps Rimokon knows by name, and `--json` fails.
+`rimokon app NAME` opens any app the same way, favourite or not. `rimokon apps --all` lists the apps on the TV (`--json`: `[{"id", "title"}]`), and on LG `rimokon app` alone does too. On LG those are the apps in the TV's launcher; it can leave out Home and the HDMI inputs. On Samsung it's the TV's own list, and when the TV won't give one, `rimokon apps --all` says it can't list its apps rather than guess. On Android TV it needs network debugging (`rimokon tv adb setup`) and lists the apps with a TV launcher entry (before Android 9, the apps installed beside the system's); without it, `rimokon apps --all` lists only the apps Rimokon knows by name, and `--json` fails.
+
+You can also give a part of the name, or the app's ID. On LG, `rimokon app com.webos.app.home` opens Home even when it isn't in the list. A name or ID that matches exactly comes first, then a part of a name. A word with a dot in it that no name has is taken as an ID, exactly as you typed it.
 
 On Samsung, `rimokon app NAME` wakes a TV with a saved MAC address before looking up the app, and waits up to a minute for it to come on. If nothing answers at the TV's address even after the wake packet, it gives up after about 20 seconds: check the address, and that the TV is on the network. Turn on **Power On with Mobile** in the TV's network settings. Use `rimokon tv key --hold 1s RIGHT` to let the TV repeat a key for a second. The duration accepts units such as `ms` and `s`, up to 30 seconds.
 
 If a Samsung pairing prompt doesn't appear, open **Settings > General > External Device Manager > Device Connect Manager > Device List**, remove **Beam**, then run `rimokon pair` again. (That's the name Samsung TVs know this computer by, from before Beam became Rimokon. It stays, so that no TV has to be paired again.) Rimokon gives you up to 45 seconds to answer after the remote connection opens.
 
 On Samsung models that provide an app inventory in Developer Mode, add `sdb = true` to the TV's table in the config to have `rimokon apps --all` read it. Put Tizen Studio's `sdb` on `PATH` and connect from that computer with `sdb connect TV_IP:26101` using the address in Rimokon's config. This uses your existing SDB connection. Some sideloaded apps have only a Tizen ID in the inventory.
+
+### Volume limits and app startup levels
+
+Rimokon can keep the volume down at night. Set the loudest volume for a TV or speaker between two times, and every command, scene and remote of Rimokon's keeps to it: a request for more is refused, with the highest level allowed. You can also give an app the volume it starts with. [How to set them](configuration.md#volume-limits).
+
 
 ### Scenes
 
@@ -406,7 +417,7 @@ claude mcp add rimokon -- rimokon mcp
 
 ## Everything Rimokon does
 
-`rimokon`, `rimokon --help` and `rimokon help` show the short guide grouped by Everyday, Your TVs and speakers, and More. For full options use `rimokon help <command>` or `rimokon <command> --help` (for example, `rimokon help cast`). `rimokon help all` lists every command, and `rimokon help config` explains the TOML settings.
+`rimokon`, `rimokon --help` and `rimokon help` show the short guide grouped by Everyday, Your TVs and speakers, and More. For full options use `rimokon help <command>` or `rimokon <command> --help` (for example, `rimokon help cast`). `rimokon help all` lists every command, and `rimokon help config` explains the TOML settings. With `--help` or `-h` after it, a command only shows its help and does nothing, `rimokon tv off --help` too. To type the text itself, put `--` before it: `rimokon tv type -- --help`.
 
 | Area | Commands |
 |---|---|
@@ -417,7 +428,7 @@ claude mcp add rimokon -- rimokon mcp
 | Casting | `rimokon cast` plays files, folders and links with subtitles, in a queue that resumes, over DLNA or Google Cast; `rimokon cast pause`, `resume`, `next`, `prev`, `seek`, `status`, `stop` and `quit` control it (to cast a file with one of those names, write `./next`). `--to living,bedroom` or `--all` plays one video on several TVs at once ([more](#one-video-on-several-tvs)) |
 | Media servers | `rimokon library add jellyfin URL` or `rimokon library add plex URL` once, then `rimokon library search arrival`, `rimokon library recent` and `rimokon cast --library ID` ([more](#from-jellyfin-or-plex)) |
 | Sleep timer | `rimokon tv off --in 45m` turns the TV off later (`90s`, `45m`, `1h30m`, or a number of minutes), even after the terminal closes; `rimokon tv off --cancel` stops it ([more](#a-sleep-timer)) |
-| Sound | `rimokon vol`, `rimokon mute`: the TV's speaker, or the speaker linked to it (Sonos, HEOS, MusicCast). On an LG TV, after the write is accepted, `rimokon mute` and `rimokon unmute` wait (up to 3 seconds) until the TV says it took the change, so a mute and an unmute straight after it end unmuted; when the TV doesn't say in time, they print `mute sent; the TV hasn't confirmed it yet`. Straight after a wake an LG can refuse the change for a few seconds, and Rimokon tries again; one replaced by a later mute or unmute meanwhile prints `mute superseded by a later mute/unmute` and exits 1 |
+| Sound | `rimokon vol`, `rimokon mute`: the TV's speaker, or the speaker linked to it (Sonos, HEOS, MusicCast). On an LG TV, after the write is accepted, `rimokon mute` and `rimokon unmute` wait (up to 3 seconds) until the TV says it took the change, so a mute and an unmute straight after it end unmuted; when the TV doesn't say in time, they print `mute sent; the TV hasn't confirmed it yet`. Straight after a wake an LG can refuse the change for a few seconds, and Rimokon tries again; one replaced by a later mute or unmute meanwhile prints `mute superseded by a later mute/unmute` and exits 1. A command that a [volume limit](configuration.md#volume-limits) refuses doesn't stop an earlier mute |
 | Seeing the TV | `rimokon shot` saves a screenshot, `rimokon peek` follows the screen in a window (LG, and Android TV with [network debugging](#android-tv-network-debugging-adb)) |
 | What's playing | `rimokon tv playing`, `rimokon tv seek` (Android TV with network debugging; on LG, YouTube's position shows in the remote) |
 | The wireless screen | `rimokon screen extend` or `mirror`, `rimokon screen off` (Linux, and an LG or Android TV; `rimokon screen setup` checks and pairs; [setup](wireless-screen.md#the-tv-as-a-wireless-screen)) |

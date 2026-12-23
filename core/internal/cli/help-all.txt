@@ -131,6 +131,8 @@ HDMI-CEC), speakers and casting.
                               Cursor, VS Code, ...) can control the TV; the app starts it
 
   rimokon help <command>      details and options for one command (or rimokon <command> --help)
+                              --help and -h after a command show help without acting.
+                              Use -- before literal text (rimokon tv type -- --help)
   rimokon help all            every command, including advanced ones
   rimokon help config         the config file
   rimokon volume [N|up|down]  alias for rimokon vol

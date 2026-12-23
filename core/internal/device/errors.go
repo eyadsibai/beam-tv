@@ -29,6 +29,9 @@ var (
 	// ErrSaid is a command that failed and has said all there is to say (a status that
 	// prints "no"): beam exits 1 and adds nothing.
 	ErrSaid = errors.New("failed, as already said")
+	// ErrNoTV is no TV set up, and none found without that. It's under an Error of another
+	// kind; beam says it in its own words, whatever the command (#784).
+	ErrNoTV = errors.New("no TV is set up")
 )
 
 // Error is a driver's failure: its kind (one of the Err values above), what to tell the

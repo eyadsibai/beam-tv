@@ -196,6 +196,19 @@ func (k *table) do(cmd string, opts *py.Object, args ...string) {
 	}
 }
 
+// refused is a jump the TV doesn't take, which the command says.
+func (k *table) refused(cmd string, args ...string) {
+	k.t.Helper()
+	var list []any
+	for _, a := range args {
+		list = append(list, a)
+	}
+	var no refusal
+	if err := k.Do(cmd, list, nil); !errors.As(err, &no) || no != "the TV didn't take the jump" {
+		k.t.Errorf("%s %q: %v", cmd, args, err)
+	}
+}
+
 // settle does what's posted until the video is ready, or has failed.
 func (k *table) settle() {
 	k.t.Helper()
@@ -843,10 +856,47 @@ func TestARefusedJump(t *testing.T) {
 	tv.at, tv.length = 100, 600
 	k.after(time.Second)
 	tv.noSeeks = 1
-	k.do("seek", nil, "200")
+	k.refused("seek", "200")
 	k.do("stop", nil)
 	if at := k.positions.Saved(a); at != 100 {
 		t.Error("it goes on from", at)
+	}
+}
+
+// Nor does it hold up what the TV says: a pause from its own remote shows at the next look (#782), with
+// no 4 s of not believing it. It's the same for a jump to the start, and for a paused TV.
+func TestARefusedJumpHidesNothing(t *testing.T) {
+	for _, words := range [][]string{{"seek", "70"}, {"seek", "+30"}, {"prev"}} {
+		for _, paused := range []bool{false, true} {
+			k := newTable(t)
+			tv := k.plays(on("192.0.2.1"), k.film("a.mp4"))
+			tv.at, tv.length = 116, 600
+			k.after(graceLoad)
+			if paused {
+				k.do("pause", nil)
+				k.after(graceSeek + time.Second)
+			}
+			state, at := k.state, k.at
+			tv.noSeeks = 1
+			k.refused(words[0], words[1:]...)
+			if k.state != state || k.at != at || !k.now().After(k.graceEnd) {
+				t.Errorf("%q, paused %t: it's %s at %v, not %s at %v; its grace ends at %v", words, paused, k.state, k.at, state, at, k.graceEnd)
+			}
+			tv.say = looked{state: "PAUSED_PLAYBACK"}
+			for range 2 {
+				k.after(time.Second)
+			}
+			k.is("paused", "")
+			if got, _ := k.Status().State.Get("position").(int); got != 116 && got != 117 { // a second ahead at most, as after any pause
+				t.Errorf("%q, paused %t: status says %d", words, paused, got)
+			}
+			tv.say = looked{state: "PLAYING"}
+			k.after(time.Second)
+			k.do("seek", nil, "70") // and the next one goes there
+			if k.at != 70 {
+				t.Errorf("%q, paused %t: then it's at %v", words, paused, k.at)
+			}
+		}
 	}
 }
 

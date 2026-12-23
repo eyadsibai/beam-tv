@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"os"
@@ -19,6 +20,7 @@ import (
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
 	"github.com/eyadsibai/beam-tv/core/internal/drivers/androidtv/remotev2"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/apps"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 	"github.com/eyadsibai/beam-tv/core/internal/sim/atvremote"
 )
@@ -616,10 +618,32 @@ func TestClose(t *testing.T) {
 	s.Close() // nowhere to say it
 }
 
+func TestFindAppDottedDisplayName(t *testing.T) {
+	// The static catalogue currently has no dotted display names. Add a
+	// fixture proving that a literal-looking substring can name an app.
+	old := apps.Catalog
+	apps.Catalog = append(append([]apps.App(nil), old...),
+		apps.App{Label: "Watcha.TV Films", AndroidTV: "com.example.watcha"})
+	t.Cleanup(func() { apps.Catalog = old })
+	for query, want := range map[string]string{
+		"watcha.tv":           "com.example.watcha",
+		"WATCHA.TV":           "com.example.watcha",
+		"com.Example.Missing": "com.Example.Missing",
+		"Prime.Video":         "Prime.Video",
+	} {
+		a, err := (&Driver{}).findApp([]string{query})
+		if err != nil || a.ID != want {
+			t.Errorf("%q: got %v, %v; want %q", query, a, err, want)
+		}
+	}
+}
+
 func TestFindApp(t *testing.T) {
 	for words, want := range map[string]device.App{"netflix": {ID: "com.netflix.ninja"}, "Prime Video": {ID: "com.amazon.amazonvideo.livingroom"},
 		"jelly": {ID: "org.jellyfin.androidtv"}, "Prime V": {ID: "com.amazon.amazonvideo.livingroom"},
 		"com.example.app": {ID: "com.example.app"}, "spotify:track:x": {ID: "spotify:track:x", Name: "the link"},
+		"Prime.Video": {ID: "Prime.Video"}, "spotify:": {ID: "spotify:", Name: "the link"},
+		"youtube.leanback.v4":      {ID: "com.google.android.youtube.tv"},
 		"1.x:y":                    {ID: "1.x:y"},
 		"https://example.com/?t=s": {ID: "https://example.com/?t=s", Name: "the link"}} {
 		if a, err := (&Driver{}).findApp(strings.Fields(words)); err != nil || a != want {
@@ -1374,5 +1398,119 @@ func TestInfoIsALongPressOfOK(t *testing.T) {
 	eventually(t, "KEYCODE_INFO", func() bool { return len(sim.State().Keys) > before })
 	if k := sim.State().Keys[before:]; len(k) != 1 || k[0].Code != codes(t, "INFO")[0] || k[0].Direction != int(remotev2.Short) {
 		t.Errorf("KEYCODE_INFO: the TV got %+v", k)
+	}
+}
+
+func TestVolumePolicyMuteDoesNotTrustAnOldSession(t *testing.T) {
+	sim, d := aTV(t, nil)
+	if err := os.MkdirAll(config.ConfigDir(), 0700); err != nil {
+		t.Fatal(err)
+	}
+	settings := fmt.Sprintf(`[tv.living]
+kind="androidtv"
+host=%q
+[volume_limits]
+timezone="UTC"
+[volume_limits.tv.living]
+quiet_hours=[{from="00:00",to="12:00",max=20},{from="12:00",to="00:00",max=20}]
+`, sim.Host())
+	if err := os.WriteFile(config.ConfigFile(), []byte(settings), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, raw := range []bool{false, true} {
+		set(t, sim, map[string]any{"clear": true, "volume": 25, "muted": false})
+		s := open(t, d)
+		v, err := s.Volume(bg)
+		if err != nil || !v.Known || v.Muted {
+			t.Fatalf("initial volume: %+v %v", v, err)
+		}
+		// The old session retains its report while the TV changes its mute
+		// state and stops reporting volume. A toggle would now unmute it.
+		set(t, sim, map[string]any{"volume": nil, "muted": true})
+		if raw {
+			err = s.Key(bg, "MUTE")
+		} else {
+			err = s.Mute(bg, true)
+		}
+		s.Close()
+		if !errors.Is(err, device.ErrVolumePolicy) || !sim.State().Muted || len(pressed(sim)) != 0 {
+			t.Errorf("raw=%t sent a toggle from an old report: %v, muted=%t keys=%v", raw, err, sim.State().Muted, pressed(sim))
+		}
+	}
+}
+
+func TestVolumePolicyAndroidStopsAnIncreaseWhenQuietHoursStart(t *testing.T) {
+	sim, d := aTV(t, nil)
+	s := open(t, d)
+	defer s.Close()
+	stepGap = time.Second
+	if err := os.MkdirAll(config.ConfigDir(), 0700); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	settings := fmt.Sprintf(`[tv.living]
+kind="androidtv"
+host=%q
+[volume_limits]
+timezone="UTC"
+[volume_limits.tv.living]
+`, sim.Host())
+	write := func(windows string) {
+		path := config.ConfigFile() + ".test"
+		if err := os.WriteFile(path, []byte(settings+windows), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(path, config.ConfigFile()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(fmt.Sprintf(`quiet_hours=[{from=%q,to=%q,max=25}]`, now.Add(time.Hour).Format("15:04"), now.Add(2*time.Hour).Format("15:04")))
+	ctx, cancel := context.WithTimeout(bg, 10*time.Second)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { _, err := s.SetLevel(ctx, 29); done <- err }()
+	end := time.Now().Add(3 * time.Second)
+	for len(pressed(sim)) == 0 && time.Now().Before(end) {
+		time.Sleep(time.Millisecond)
+	}
+	if len(pressed(sim)) == 0 {
+		cancel()
+		<-done
+		t.Fatal("first permitted key did not arrive")
+	}
+	write(`quiet_hours=[{from="00:00",to="12:00",max=25},{from="12:00",to="00:00",max=25}]`)
+	if err := <-done; !errors.Is(err, device.ErrVolumePolicy) {
+		t.Errorf("want policy refusal at next upward key: %v", err)
+	}
+	if keys := pressed(sim); len(keys) != 1 {
+		t.Errorf("sent %v: later keys crossed the new cap", keys)
+	}
+}
+
+func TestVolumePolicyMuteRefusesAStaleReportWhenLimitsAppear(t *testing.T) {
+	sim, d := aTV(t, nil)
+	if err := os.MkdirAll(config.ConfigDir(), 0700); err != nil {
+		t.Fatal(err)
+	}
+	set(t, sim, map[string]any{"clear": true, "volume": 25, "muted": false})
+	s := open(t, d)
+	defer s.Close()
+	v, err := s.Volume(bg)
+	if err != nil || !v.Known || v.Muted {
+		t.Fatalf("initial volume: %+v %v", v, err)
+	}
+	// The route selected the existing connection before the limit was
+	// configured. Its report is now stale; a toggle would unmute the TV.
+	set(t, sim, map[string]any{"volume": nil, "muted": true})
+	settings := fmt.Sprintf("[tv.living]\nkind=\"androidtv\"\nhost=%q\n[volume_limits]\ntimezone=\"UTC\"\n[volume_limits.tv.living]\nquiet_hours=[{from=\"00:00\",to=\"12:00\",max=20},{from=\"12:00\",to=\"00:00\",max=20}]\n", sim.Host())
+	if err := os.WriteFile(config.ConfigFile(), []byte(settings), 0600); err != nil {
+		t.Fatal(err)
+	}
+	err = s.mute(bg, true, 0, false, false)
+	if err == nil {
+		eventually(t, "the unsafe mute toggle", func() bool { return len(pressed(sim)) > 0 })
+	}
+	if !errors.Is(err, device.ErrVolumePolicy) || !sim.State().Muted || len(pressed(sim)) != 0 {
+		t.Errorf("stale policy decision allowed a toggle: %v, muted=%t keys=%v", err, sim.State().Muted, pressed(sim))
 	}
 }

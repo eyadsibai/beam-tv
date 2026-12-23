@@ -4,7 +4,7 @@ set -euo pipefail
 repo=${GITHUB_REPOSITORY:?GITHUB_REPOSITORY is required}
 sha=${1:?commit is required}
 tag=${2:?tag is required}
-required='["plan","checks","go","go-minimum","linux-app","contract-go","contract-one-loopback","e2e","distros (ubuntu:24.04)","distros (debian:stable)","distros (fedora:latest)","nix","test"]'
+required='["plan","checks","go","go-minimum","linux-app","contract-go (other)","contract-go (caster-1)","contract-go (caster-2)","contract-one-loopback (other)","contract-one-loopback (caster-1)","contract-one-loopback (caster-2)","e2e","distros (ubuntu:24.04)","distros (debian:stable)","distros (fedora:latest)","nix","test"]'
 
 # The tag and CI workflows start together, so allow time for the check run to
 # appear and finish. A failed, completed run must be rerun before publication.

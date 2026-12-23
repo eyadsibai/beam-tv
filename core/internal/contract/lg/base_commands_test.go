@@ -266,7 +266,7 @@ func TestLGTVErrors_NoTVSetUp(t *testing.T) {
 		t.Run(cmd, func(t *testing.T) {
 			h := newTV(t)
 			h.tvs("")
-			h.Home.Beam("tv", cmd).Want(1, "", "lgtv: can't find the TV (LGwebOSTV.local); set LGTV_HOST\n")
+			h.Home.Beam("tv", cmd).Want(1, "", "beam: no TV is set up yet; run: rimokon setup\n")
 		})
 	}
 }

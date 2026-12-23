@@ -63,21 +63,22 @@ func (e tvError) Error() string { return e.text }
 
 // TV is an SSAP connection to the TV.
 type TV struct {
-	conf        tvConf
-	host        string
-	port        string // the TV's TLS port, 3001 (tests change it)
-	forcePair   bool
-	ws          *ws.Conn
-	n           int
-	mu          sync.Mutex
-	pending     map[string]chan message
-	pipePending map[string]struct{}
-	pipeAcked   chan struct{} // closed once all outstanding pipe requests have replies
-	events      chan message  // what no request waits for: subscriptions, other replies
-	done        chan struct{}
-	readErr     error
-	times       [3]time.Time
-	say         io.Writer // where prompts go (os.Stderr when nil)
+	conf          tvConf
+	host          string
+	port          string // the TV's TLS port, 3001 (tests change it)
+	forcePair     bool
+	ws            *ws.Conn
+	n             int
+	mu            sync.Mutex
+	pending       map[string]chan message
+	pipePending   map[string]struct{}
+	pipeAcked     chan struct{} // closed once all outstanding pipe requests have replies
+	events        chan message  // what no request waits for: subscriptions, other replies
+	done          chan struct{}
+	readErr       error
+	times         [3]time.Time
+	say           io.Writer // where prompts go (os.Stderr when nil)
+	audioSettings device.AudioPolicySettings
 }
 
 // connect opens wss://host:3001 and starts reading it.

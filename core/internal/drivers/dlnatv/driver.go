@@ -106,11 +106,15 @@ func (s *session) SetVolume(ctx context.Context, ch device.VolumeChange) error {
 	if ch.Step != 0 {
 		return device.Unsupported("step its volume")
 	}
-	return toolErr(dlna.SetVolume(ctx, s.host, ch.To))
+	return s.audioTarget().ChangeVolume(ctx, ch, 1, s.policyVolume, func(change device.VolumeChange, _ int, _ bool) error {
+		return toolErr(dlna.SetVolume(ctx, s.host, change.To))
+	})
 }
 
 func (s *session) Mute(ctx context.Context, on bool) error {
-	return toolErr(dlna.SetMute(ctx, s.host, on))
+	return s.audioTarget().MuteVolume(ctx, on, s.policyVolume, func(_ int, _ bool) error {
+		return toolErr(dlna.SetMute(ctx, s.host, on))
+	})
 }
 
 // Power and Foreground (in its own words, not NoApps's) are the rest a TV set up for
@@ -119,4 +123,12 @@ func (s *session) Mute(ctx context.Context, on bool) error {
 func (s *session) Power(context.Context, bool) error { return device.Unsupported("turn on or off") }
 func (s *session) Foreground(context.Context) (device.App, error) {
 	return device.App{}, device.Unsupported("say what's on screen")
+}
+func (s *session) audioTarget() device.AudioTarget {
+	return device.AudioTarget{Output: "tv", Info: device.Info{Kind: "dlna", Host: s.host}}
+}
+
+func (s *session) policyVolume(ctx context.Context) (device.Volume, error) {
+	vol, err := dlna.VolumeForPolicy(ctx, s.host)
+	return vol, toolErr(err)
 }

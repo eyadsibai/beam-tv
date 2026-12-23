@@ -168,6 +168,16 @@ func TestActionError_CastInputHoldsTheLineBreakError(t *testing.T) {
 	matches(t, indentedBlock(t, appQML(t, "Service"), "  function castInput(args, targets) {"), `root\.holdError\(strings\.t\("service\.castLineBreak"\)\)\s*\n\s*return`)
 }
 
+// A jump the TV refuses (#782) shows in the caster's window. Any other command goes on by itself.
+func TestActionError_ARefusedJumpShows(t *testing.T) {
+	service := appQML(t, "Service")
+	start := indentedBlock(t, service, "  function castCmd(args) {")
+	contains(t, start, `args[0] !== "seek" && args[0] !== "prev"`, "errorHold.stop()", "jumpJob.createObject(")
+	matches(t, start, `\blastError = ""`)
+	job := indentedBlock(t, service, "  Component {\n    id: jumpJob\n")
+	contains(t, job, "root.holdError(lines[lines.length - 1] ||", "root.logFailure(command, code, jumpErr.text)", "destroy()")
+}
+
 func swiftFunction(t *testing.T, text, name string) string {
 	t.Helper()
 	start := regexp.MustCompile(`(?m)^    (?:private )?func ` + regexp.QuoteMeta(name) + `\(`).FindStringIndex(text)
