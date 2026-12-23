@@ -85,8 +85,8 @@ Hardware acceptance for #771 is pending. Run these only with the viewer's permis
 | Do | You should see or hear | Put back |
 |---|---|---|
 | While a video plays, `beam -t living alert --title "Kitchen" "Dinner is ready"` | A centred alert, title and message visible, exactly one OK button, playback and sound continuing | Press OK on the TV |
-| `beam -t living alert --title "Kitchen" --for 10s "العشاء جاهز ١٢٣"` | Right-to-left text, digits and Arabic OK label; only this alert closes after 10 seconds; no extra button or app action | Dismiss with OK if it stays open |
-| Send a 160-character example and a long title (within 160 characters) | Record whether the TV rejects, truncates or wraps the text; verify the actual usable title/message limit | Press OK |
+| `beam -t living alert --title "Kitchen" --for 10s "العشاء جاهز ١٢٣"` | Right-to-left text, digits and Arabic OK label. Only this alert closes after 10 seconds. No extra button or app action. | Dismiss with OK if it stays open |
+| Send a 160-character example and a long title (within 160 characters) | Record whether the TV rejects, truncates or wraps the text. Verify the actual usable title/message limit. | Press OK |
 | Show an untimed alert, then a second timed alert if the TV allows several | Expiry removes only the second alert, never dismisses the first or changes the app | Press OK on remaining alerts |
 | Start a timed alert, interrupt it with Ctrl-C | It closes its own alert or reports that it may still be open | Press OK if still open |
 | With the panel already off, try an alert | A refusal, no wake or new pairing | Restore the original panel state |

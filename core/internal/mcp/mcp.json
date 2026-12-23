@@ -170,7 +170,7 @@
     {
       "name": "alert",
       "title": "Show an alert",
-      "description": "Show one message with an OK button on a named, already paired LG TV without waking or pairing it. Use text appropriate for a shared screen. By default it stays until dismissed; optionally close it after up to 30 seconds. Use a known exact TV name and ask before displaying a message the user didn't request.",
+      "description": "Show one message with an OK button on a named, already paired LG TV without waking or pairing it. Use text appropriate for a shared screen. By default it stays until dismissed. Optionally close it after up to 30 seconds. Use a known exact TV name and ask before displaying a message the user didn't request.",
       "inputSchema": {
         "type": "object",
         "properties": {

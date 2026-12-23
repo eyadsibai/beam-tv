@@ -437,6 +437,22 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	if code, done := b.castPlanRequest(ctx, words); done {
 		return code
 	}
+	if alertArgs, ok, err := b.alertWords(words, isScene); ok {
+		if alertHelpRequested(alertArgs) {
+			fmt.Fprint(b.stdout, helpDetails("alert"))
+			return 0
+		}
+		if err != nil {
+			fmt.Fprintln(b.stderr, "beam: "+err.Error())
+			return 2
+		}
+		snapshot, err := config.ReadDispatchSettings()
+		if err != nil {
+			return b.failed(err)
+		}
+		b.settings = snapshot.Values
+		return b.alert(ctx, alertArgs, snapshot)
+	}
 	if len(words) > 0 && words[0] == "explain" {
 		return b.explain(words[1:], "")
 	}
@@ -526,20 +542,6 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	}
 	s := snapshot.Values
 	b.settings = s
-	if alertArgs, ok := alertForm(words); ok {
-		return b.alert(ctx, alertArgs, snapshot)
-	}
-	if len(words) > 1 && !isCommand(words[0]) {
-		if alertArgs, ok := alertForm(words[1:]); ok {
-			b.words = words[1:]
-			if b.explicitTVSet && strings.TrimPrefix(b.explicitTV, "=") != words[0] {
-				fmt.Fprintln(b.stderr, "beam: alert needs one exact TV name")
-				return 2
-			}
-			b.explicitTV, b.wantTV, b.explicitTVSet = words[0], words[0], true
-			return b.alert(ctx, alertArgs, snapshot)
-		}
-	}
 	// beam <tv> <command>: a TV's name (or a unique prefix of one) before the command,
 	// when the word isn't a command or a scene
 	if len(words) > 1 && !isCommand(words[0]) && !isScene(words[0]) {

@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
+	"github.com/eyadsibai/beam-tv/core/internal/planning"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/textfmt"
 )
@@ -33,6 +34,39 @@ func alertForm(words []string) ([]string, bool) {
 		return words[1:], true
 	}
 	return nil, false
+}
+
+// alertWords recognizes an alert invocation, including an exact positional
+// TV selector. Neither an empty nor a conflicting selector may use a default.
+func (b *beam) alertWords(words []string, scene func(string) bool) ([]string, bool, error) {
+	if args, ok := alertForm(words); ok {
+		return args, true, nil
+	}
+	if len(words) > 1 && !isCommand(words[0]) && !scene(words[0]) {
+		if args, ok := alertForm(words[1:]); ok {
+			b.words = words[1:]
+			if b.explicitTVSet && strings.TrimPrefix(b.explicitTV, "=") != words[0] {
+				return args, true, errors.New("alert needs one exact TV name")
+			}
+			b.explicitTV, b.wantTV, b.explicitTVSet = words[0], words[0], true
+			return args, true, nil
+		}
+	}
+	return nil, false, nil
+}
+
+// A help flag anywhere before the literal text separator must not display an
+// alert. This also lets help work with missing or malformed settings.
+func alertHelpRequested(args []string) bool {
+	for _, word := range args {
+		if word == "--" {
+			break
+		}
+		if word == "--help" || word == "-h" {
+			return true
+		}
+	}
+	return false
 }
 
 func parseAlert(args []string) (alertOptions, error) {
@@ -119,19 +153,9 @@ func alertLabel(msg string) string {
 	return "OK"
 }
 
-// The alert route requires a saved TV and never resolves an address by discovery.
-// A private stdin alert requires an explicit exact name before reading input.
-func (b *beam) alert(ctx context.Context, args []string, snapshot config.DispatchSettings) int {
-	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
-		fmt.Fprint(b.stdout, helpDetails("alert"))
-		return 0
-	}
-	a, err := parseAlert(args)
-	if err != nil {
-		fmt.Fprintln(b.stderr, "beam: "+err.Error())
-		return 1
-	}
-	s := snapshot.Values
+// alertTarget selects the same exact configured record for display and
+// offline explanation. Learned words must not replace its actual name.
+func (b *beam) alertTarget(s *config.Dict, stdin bool) (*config.Dict, error) {
 	names, tvs := config.TVs(s)
 	selector := b.wantTV
 	if b.explicitTVSet {
@@ -139,18 +163,31 @@ func (b *beam) alert(ctx context.Context, args []string, snapshot config.Dispatc
 	} else if selector == "" {
 		selector = s.Value("BEAM_TV")
 	}
-	var tv *config.Dict
-	if b.explicitTVSet || selector != "" {
-		tv = tvs[strings.TrimPrefix(selector, "=")]
-	} else if len(names) != 0 {
-		tv = tvs[names[0]]
+	name := strings.TrimPrefix(selector, "=")
+	if !b.explicitTVSet && selector == "" && len(names) != 0 {
+		name = names[0]
 	}
-	if a.stdin && (!b.explicitTVSet || tv == nil) {
-		fmt.Fprintln(b.stderr, "beam: alert --stdin needs an explicit, exact TV name (-t NAME)")
-		return 2
+	tv := tvs[name]
+	if stdin && (!b.explicitTVSet || tv == nil) {
+		return nil, errors.New("alert --stdin needs an explicit, exact TV name (-t NAME)")
 	}
 	if tv == nil {
-		fmt.Fprintln(b.stderr, "beam: alert needs an exact configured TV; run beam tvs or beam setup")
+		return nil, errors.New("alert needs an exact configured TV; run beam tvs or beam setup")
+	}
+	tv = tv.Copy()
+	tv.Set("name", name)
+	return tv, nil
+}
+
+func (b *beam) alert(ctx context.Context, args []string, snapshot config.DispatchSettings) int {
+	a, err := parseAlert(args)
+	if err != nil {
+		fmt.Fprintln(b.stderr, "beam: "+err.Error())
+		return 1
+	}
+	tv, err := b.alertTarget(snapshot.Values, a.stdin)
+	if err != nil {
+		fmt.Fprintln(b.stderr, "beam: "+err.Error())
 		return 2
 	}
 	if kind := tv.Value("kind"); kind != "lg" {
@@ -183,4 +220,77 @@ func (b *beam) alert(ctx context.Context, args []string, snapshot config.Dispatc
 		}
 		return 0
 	})
+}
+
+// explainAlert uses the alert's exact selection rather than the normal
+// prefix and kind resolver. It never reads stdin, a pairing key, or the TV.
+func (b *beam) explainAlert(args []string, positional string, snapshot config.DispatchSettings) (planning.Plan, int, bool) {
+	var inner beam
+	var outer []string
+	if b.explicitTVSet {
+		outer = append(outer, "-t", b.explicitTV)
+	}
+	if positional != "" {
+		outer = append(outer, "-t", positional)
+	}
+	words, ok := inner.options(append(outer, args...))
+	if !ok {
+		return planning.Plan{}, 0, false
+	}
+	rest, alert, err := inner.alertWords(words, safeScene)
+	if !alert {
+		return planning.Plan{}, 0, false
+	}
+	plan := planning.New("alert")
+	if alertHelpRequested(rest) {
+		plan.Incomplete("help only; no alert would be sent")
+		return plan, 0, true
+	}
+	if err != nil {
+		plan.Refuse(err.Error())
+		return plan, 2, true
+	}
+	if b.explicitTVSet && positional != "" && strings.TrimPrefix(b.explicitTV, "=") != positional {
+		plan.Refuse("alert needs one exact TV name")
+		return plan, 2, true
+	}
+	a, err := parseAlert(rest)
+	if err != nil {
+		plan.Refuse(err.Error())
+		return plan, 1, true
+	}
+	tv, err := inner.alertTarget(snapshot.Values, a.stdin)
+	if err != nil {
+		plan.Refuse(err.Error())
+		return plan, 2, true
+	}
+	kind := tv.Value("kind")
+	if !tvKinds[kind] || kind == "" {
+		plan.Refuse("the selected TV has no supported kind")
+		return plan, 2, true
+	}
+	target := planning.Target{Role: "tv", Name: tv.Value("name"), Kind: kind,
+		Selection:     planning.TVSelection(inner.wantTV, tv, snapshot.Values),
+		AddressSource: "unconfigured", Capability: "supported"}
+	host := tv.Value("host")
+	if host != "" {
+		target.AddressSource = "configured"
+	}
+	if kind != "lg" {
+		target.Capability = "unsupported"
+		plan.Targets = append(plan.Targets, target)
+		plan.Refuse("this TV can't display an alert")
+		return plan, 2, true
+	}
+	plan.Targets = append(plan.Targets, target)
+	if override := planning.ValueAfterExport(snapshot, "LGTV_HOST"); override != "" && override != host {
+		plan.Refuse("LGTV_HOST points at a different TV")
+		return plan, 1, true
+	}
+	if host == "" || strings.ContainsAny(host, "/@?#") {
+		plan.Refuse("the TV needs a valid saved address")
+		return plan, 1, true
+	}
+	plan.Incomplete("pairing and screen state must be checked when the alert is sent")
+	return plan, 0, true
 }

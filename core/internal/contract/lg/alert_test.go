@@ -229,3 +229,53 @@ func TestAlertForgottenPairingDoesNotAcceptNewKey(t *testing.T) {
 		t.Fatal("alert paired anew or sent a message with a forgotten key")
 	}
 }
+
+func TestAlertUsesTheActualConfiguredRecordName(t *testing.T) {
+	h := newTV(t)
+	h.ConfigTOML("default = 'living'\n")
+	// The learned record's old-format words may include a name= field.
+	// That field must not change which saved pairing belongs to this TV.
+	h.File("state/beam/learned", "BEAM_TV_living='lg "+h.host+" name=other'\n", 0600)
+	saved := h.read(key)
+	h.Beam("-t", "living", "alert", "hello").Want(0, "", "")
+	if len(h.state().Alerts) != 1 || h.read(key) != saved {
+		t.Fatal("alert failed to use the configured TV's saved key")
+	}
+}
+
+func TestAlertLateHelpDoesNotContactTV(t *testing.T) {
+	h := newTV(t)
+	before := h.state()
+	for _, args := range [][]string{
+		{"alert", "hello", "--help"},
+		{"tv", "alert", "hello", "-h"},
+		{"living", "alert", "hello", "--help"},
+		{"alert", "--title", "Kitchen", "hello", "-h"},
+		{"tv", "alert", "--title", "Kitchen", "-h", "hello"},
+	} {
+		r := h.Beam(args...)
+		if r.Code != 0 || !strings.Contains(r.Out, "--title") || !strings.Contains(r.Out, "--for") || r.Err != "" {
+			t.Errorf("late alert help: %d %q %q", r.Code, r.Out, r.Err)
+		}
+	}
+	if got := h.state(); got.Registrations != before.Registrations || len(got.Alerts) != 0 {
+		t.Fatal("asking for help contacted the TV")
+	}
+	h.Beam("alert", "--", "--help").Want(0, "", "")
+	if got := h.state(); len(got.Alerts) != 1 || got.Alerts[0].Message != "--help" {
+		t.Fatal("literal help text did not display")
+	}
+}
+
+func TestAlertPreservesScenePrecedence(t *testing.T) {
+	h := newTV(t)
+	h.scene("living", "key HOME\n")
+	h.Beam("living", "alert", "Private example").Want(0, "> beam key HOME\n", "")
+	if got := h.state(); len(got.Alerts) != 0 || len(got.Keys) != 1 || got.Keys[0] != "HOME" {
+		t.Fatalf("scene precedence changed: keys=%v alerts=%d", got.Keys, len(got.Alerts))
+	}
+	h.Beam("-t", "living", "alert", "Private example").Want(0, "", "")
+	if got := h.state(); len(got.Alerts) != 1 || len(got.Keys) != 1 {
+		t.Fatal("explicit alert target ran a scene")
+	}
+}
