@@ -35,7 +35,7 @@ func TestWrite_AnUnwritableLogBreaksNoCommand(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.Home.Beam("frobnicate").Want(1, "", "beam: unknown command or scene 'frobnicate' (beam --help, beam scenes)\n")
-	h.Home.Beam("tvs").Want(0, "", "")
+	h.Home.Beam("tvs").Want(0, "", "beam: no TV is set up yet; run: beam setup\n")
 }
 
 func TestWrite_WhatIsPrivateStaysOut(t *testing.T) {
