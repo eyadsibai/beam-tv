@@ -43,7 +43,7 @@ func TestTVYouTubeSearchStdinRemainsPrivate(t *testing.T) {
 		"cat > \"$HOME/yt-query\"\n"+
 		"printf '%s\\n' '{\"entries\": [{\"id\": \"dQw4w9WgXcQ\", \"title\": \"found\"}]}'\n")
 	got := h.input(standaloneStdinLink+"\n").Beam("tv", "ytsearch", "--stdin")
-	got.Want(1, "", "lgtv: that's a link, not a search: play it with beam tv youtube (a YouTube video) or beam cast (any other link)\n")
+	got.Want(1, "", "lgtv: that's a link, not a search: play it with rimokon tv youtube (a YouTube video) or rimokon cast (any other link)\n")
 	if _, err := os.Stat(h.Path("yt-argv")); !os.IsNotExist(err) {
 		t.Errorf("a pasted link invoked yt-dlp: %v", err)
 	}
@@ -75,7 +75,7 @@ func TestTVYouTubeSearchStdinRemainsPrivate(t *testing.T) {
 	h.input(strings.Repeat("x", py.StdinLineMax+10)).Beam("youtube", "search", "--stdin").
 		Want(2, "", "beam: the line on stdin is longer than 16 KB\n")
 	h.input(" HTTPS://youtu.be/dQw4w9WgXcQ?si=s3cret-t0ken \n").Beam("tv", "ytsearch", "--stdin").
-		Want(1, "", "lgtv: that's a link, not a search: play it with beam tv youtube (a YouTube video) or beam cast (any other link)\n")
+		Want(1, "", "lgtv: that's a link, not a search: play it with rimokon tv youtube (a YouTube video) or rimokon cast (any other link)\n")
 	if _, err := os.Stat(h.Path("yt-argv")); !os.IsNotExist(err) {
 		t.Errorf("invalid input invoked yt-dlp: %v", err)
 	}

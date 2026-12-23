@@ -473,7 +473,7 @@ func TestSceneUsingPlainSettingsCanRunLibrary(t *testing.T) {
 	}
 	l.h.File("config/beam/scenes/library-example", "library list --json\n", 0o600)
 	r := l.h.Beam("library-example")
-	const command = "> beam library list --json\n"
+	const command = "> rimokon library list --json\n"
 	var rows []object
 	if data, ok := strings.CutPrefix(r.Out, command); r.Code != 0 || r.Err != "" || !ok ||
 		json.Unmarshal([]byte(data), &rows) != nil || len(rows) != 2 || rows[0]["name"] != "jf" {

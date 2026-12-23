@@ -29,7 +29,7 @@ for t in ffmpeg ffprobe; do
 done
 run_beam() { PATH="$lib:$home/tools" "$@"; }
 run_beam "$lib/beam" --help >"$home/beam-help"
-grep -q 'beam help <command>' "$home/beam-help"
+grep -q 'rimokon help <command>' "$home/beam-help"
 for t in cast dlna tv-screen; do
   run_beam "$lib/$t" --help >"$home/tool-help"
   test -s "$home/tool-help"

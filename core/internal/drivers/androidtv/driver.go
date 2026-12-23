@@ -103,7 +103,7 @@ func (d *Driver) address() (string, error) {
 		return h, nil
 	}
 	if d.host == "" {
-		return "", device.Errorf(device.ErrCantDo, "no TV set up yet. Run: beam setup")
+		return "", device.Errorf(device.ErrCantDo, "no TV set up yet. Run: rimokon setup")
 	}
 	return d.host, nil
 }
@@ -186,9 +186,9 @@ var writePrivate = config.WritePrivate
 // beam pair or beam tv would go to, whatever its kind.
 func beamOn(name, words string) string {
 	if name == "" {
-		return "beam " + words
+		return "rimokon " + words
 	}
-	return "beam -t " + name + " " + words
+	return "rimokon -t " + name + " " + words
 }
 
 func (d *Driver) beam(words string) string { return beamOn(d.info.Name, words) }
@@ -209,7 +209,7 @@ func unreachable(h, why string, err error) error {
 		why = "no answer"
 	}
 	return device.Wrap(device.ErrUnreachable,
-		fmt.Sprintf("TV at %s not reachable (%s). Is it on? Try: beam on", h, why), err)
+		fmt.Sprintf("TV at %s not reachable (%s). Is it on? Try: rimokon on", h, why), err)
 }
 
 // why is what a failed connection says, in androidtvremote2's words where the Python tool

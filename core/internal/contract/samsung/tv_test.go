@@ -24,7 +24,7 @@ func TestTVCommands_AppsWithNoAddress(t *testing.T) {
 	h := newTV(t)
 	h.ConfigTOML("default = 'living'\n[tv.living]\nkind = 'samsung'\n")
 	for _, args := range [][]string{{"tv", "apps"}, {"tv", "apps", "--json"}, {"apps", "--all"}} {
-		h.Beam(args...).Want(1, "", "samsungtv: no TV set up yet. Run: beam setup\n")
+		h.Beam(args...).Want(1, "", "samsungtv: no TV set up yet. Run: rimokon setup\n")
 	}
 }
 
@@ -75,7 +75,7 @@ func TestTVCommands_Help(t *testing.T) {
 	}
 	h.Home.Beam("tv").Want(0, help, "")
 	h.Beam("tv", "help").Want(0, help, "")
-	h.Beam("tv", "frob").Want(1, "", "samsungtv: unknown command 'frob'; see: beam tv --help\n")
+	h.Beam("tv", "frob").Want(1, "", "samsungtv: unknown command 'frob'; see: rimokon tv --help\n")
 }
 
 func TestTVCommands_Host(t *testing.T) {
@@ -85,7 +85,7 @@ func TestTVCommands_Host(t *testing.T) {
 }
 
 func TestTVCommands_Cast(t *testing.T) {
-	newTV(t).Beam("tv", "cast").Want(1, "", "samsungtv: usage: beam tv cast <file|dir|url>...   (see: cast --help)\n")
+	newTV(t).Beam("tv", "cast").Want(1, "", "samsungtv: usage: rimokon tv cast <file|dir|url>...   (see: cast --help)\n")
 }
 
 func TestTVCommands_FindIsBeamDiscover(t *testing.T) {
@@ -103,7 +103,7 @@ func TestTVCommands_AScene(t *testing.T) {
 	h := newTV(t)
 	must(t, os.Mkdir(h.Path("config/beam/scenes"), 0o700))
 	h.File("config/beam/scenes/movie", "tv vol 21\nkey up\napp netflix\n", 0o600)
-	h.Home.Beam("movie").Want(0, "> beam tv vol 21\n> beam key up\n> beam app netflix\nlaunched Netflix\n", "")
+	h.Home.Beam("movie").Want(0, "> rimokon tv vol 21\n> rimokon key up\n> rimokon app netflix\nlaunched Netflix\n", "")
 	if v := h.state().Volume; v != 21 {
 		t.Errorf("the volume is %d, want 21", v)
 	}

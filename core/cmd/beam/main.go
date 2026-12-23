@@ -61,7 +61,7 @@ func run(argv []string) (code int) {
 				}
 			}
 			beamlog.LogSafe("beam-core", "ERROR", message, "")
-			fmt.Fprintln(os.Stderr, "beam: unexpected internal error; see beam logs")
+			fmt.Fprintln(os.Stderr, naming.Command()+": unexpected internal error; see rimokon logs")
 			code = 1
 		}
 	}()
@@ -73,7 +73,7 @@ func run(argv []string) (code int) {
 	if tool, ok := tools[name]; ok {
 		return tool(args)
 	}
-	fmt.Fprintf(os.Stderr, "beam: no tool called %s (it has: %s)\n", name, names())
+	fmt.Fprintf(os.Stderr, "%s: no tool called %s (it has: %s)\n", naming.Command(), name, names())
 	return 127
 }
 

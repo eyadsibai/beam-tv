@@ -18,8 +18,8 @@ func TestFetchDevmodeTokenSelectsTheRightHost(t *testing.T) {
 	const secondKey = "synthetic-second-key"
 	const firstToken = "firstToken123"
 	const secondToken = "secondToken123"
-	const conflict = "LGTV_HOST points at a different TV than the configured LG TV; unset LGTV_HOST or select the matching TV with `beam -t <tv> tv devmode fetch`"
-	const noMatch = "no webOS Dev Manager device for '%s' in %s; add the selected TV in `beam tv devmode gui` first, or pass its token directly with `beam tv devmode set <token>`"
+	const conflict = "LGTV_HOST points at a different TV than the configured LG TV; unset LGTV_HOST or select the matching TV with `rimokon -t <tv> tv devmode fetch`"
+	const noMatch = "no webOS Dev Manager device for '%s' in %s; add the selected TV in `rimokon tv devmode gui` first, or pass its token directly with `rimokon tv devmode set <token>`"
 	for _, tc := range []struct {
 		name, host, override string
 		missingKey           bool

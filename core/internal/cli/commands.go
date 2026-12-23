@@ -19,6 +19,7 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/drivers/lg"
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/naming"
 	"github.com/eyadsibai/beam-tv/core/internal/sleeptimer"
 )
 
@@ -227,7 +228,7 @@ func (c *command) on(ctx context.Context) int {
 		}
 		s, code := c.connect(ctx, c.stderr)
 		if code != 0 {
-			fmt.Fprintf(c.stderr, "beam: "+v.notOn+"\n", c.drv.Info().Host)
+			fmt.Fprintf(c.stderr, naming.Command()+": "+v.notOn+"\n", c.drv.Info().Host)
 			return 1
 		}
 		defer s.Close()
@@ -287,7 +288,7 @@ func (c *command) off(ctx context.Context) int {
 func (c *command) vol(ctx context.Context, args []string) int {
 	v := c.voice()
 	if v.badVolume != "" && len(args) > 1 {
-		fmt.Fprintln(c.stderr, "beam: usage: beam vol [N|up|down]") // the tool printed its whole help
+		fmt.Fprintln(c.stderr, naming.Command()+": usage: rimokon vol [N|up|down]") // the tool printed its whole help
 		return 2
 	}
 	if v.toolVol && !(len(args) == 0 || len(args) == 1 && py.IsDigits(args[0])) {
@@ -295,7 +296,7 @@ func (c *command) vol(ctx context.Context, args []string) int {
 			v.say(c.stderr, err)
 			return 1
 		}
-		fmt.Fprintln(c.stderr, "beam: DLNA volume takes a number from 0 to 100")
+		fmt.Fprintln(c.stderr, naming.Command()+": DLNA volume takes a number from 0 to 100")
 		return 2
 	}
 	if len(args) > 0 && v.argsFirst && args[0] != "up" && args[0] != "+" && args[0] != "down" && args[0] != "-" {
@@ -674,6 +675,6 @@ func (c *command) cantDo(what string) int { return c.cantDoTo(c.stderr, what) }
 
 func (c *command) cantDoTo(w io.Writer, what string) int {
 	info := c.drv.Info()
-	fmt.Fprintf(w, "beam: the %s (%s) can't %s\n", or(info.Name, "TV"), info.Kind, what)
+	fmt.Fprintf(w, "%s: the %s (%s) can't %s\n", naming.Command(), or(info.Name, "TV"), info.Kind, what)
 	return 2
 }

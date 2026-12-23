@@ -164,7 +164,7 @@ func (d *Driver) ListApps(ctx context.Context, installed bool) ([]device.App, st
 		for _, a := range apps.Known("androidtv") {
 			out = append(out, device.App{ID: a.AndroidTV, Name: a.Label})
 		}
-		return out, "(the apps Beam knows by name; with network debugging it lists what's installed: " +
+		return out, "(the apps Rimokon knows by name; with network debugging it lists what's installed: " +
 			d.beam("tv adb setup") + ")", nil
 	}
 	t, err := d.adbDevice(ctx, what, adbTimeout)
@@ -410,7 +410,7 @@ func (d *Driver) ToolCommand(ctx context.Context, verb string, args []string, ou
 // moonlight is beam tv moonlight [<host-uuid> <app-id>] (OpenMoonlight).
 func (d *Driver) moonlight(ctx context.Context, args []string, out io.Writer) error {
 	if len(args) != 0 && len(args) != 2 {
-		return device.Errorf(device.ErrCantDo, "usage: beam tv moonlight [<host-uuid> <app-id>]")
+		return device.Errorf(device.ErrCantDo, "usage: rimokon tv moonlight [<host-uuid> <app-id>]")
 	}
 	into, _, err := d.OpenMoonlight(ctx, args...)
 	switch {

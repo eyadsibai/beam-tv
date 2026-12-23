@@ -65,7 +65,7 @@
         "type": "boolean",
         "label": "Media keys control the TV",
         "defaultValue": true,
-        "description": "While something plays on the TV or is being cast, show it as a media player so play/pause, next and Omarchy's media widget control it (runs beam mpris)."
+        "description": "While something plays on the TV or is being cast, show it as a media player so play/pause, next and Omarchy's media widget control it (runs rimokon mpris)."
       }
     ]
   }

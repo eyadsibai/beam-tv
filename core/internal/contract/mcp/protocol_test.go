@@ -205,10 +205,10 @@ func TestToolsAndInstructionsWordForWord(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	ver := f.Beam("version")
-	if ver.Code != 0 || !strings.HasPrefix(ver.Out, "Beam ") {
+	if ver.Code != 0 || !strings.HasPrefix(ver.Out, "Rimokon ") {
 		t.Fatalf("version = %+v", ver)
 	}
-	release := strings.TrimSpace(strings.TrimPrefix(ver.Out, "Beam "))
+	release := strings.TrimSpace(strings.TrimPrefix(ver.Out, "Rimokon "))
 	c := f.client()
 	var words object
 	b, err := os.ReadFile(contract.Repo("core", "internal", "mcp", "mcp.json"))
@@ -312,7 +312,7 @@ func TestServerVersionMatchesBeam(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	ver := f.Beam("version")
-	if ver.Code != 0 || !strings.HasPrefix(ver.Out, "Beam ") {
+	if ver.Code != 0 || !strings.HasPrefix(ver.Out, "Rimokon ") {
 		t.Fatalf("version = %+v", ver)
 	}
 	c := f.client()
@@ -321,6 +321,6 @@ func TestServerVersionMatchesBeam(t *testing.T) {
 	if version == "1.0.0" || version == "" || version == nil {
 		t.Errorf("server version = %v", version)
 	}
-	same(t, version, strings.TrimSpace(strings.TrimPrefix(ver.Out, "Beam ")))
+	same(t, version, strings.TrimSpace(strings.TrimPrefix(ver.Out, "Rimokon ")))
 	same(t, c.result("server/discover", object{"_meta": modernParams("2026-07-28")})["_meta"].(object)["io.modelcontextprotocol/serverInfo"].(object)["version"], version)
 }

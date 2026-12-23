@@ -132,7 +132,7 @@ func TestMenu_RemoveWithNothingThere(t *testing.T) {
 func TestMenu_Refused(t *testing.T) {
 	t.Parallel()
 	h := contract.New(t)
-	h.Beam("menu", "add").Want(1, "", "beam: usage: beam menu [install|remove]\n")
+	h.Beam("menu", "add").Want(1, "", "beam: usage: rimokon menu [install|remove]\n")
 	// No line ends with a brace: nothing is written. (Only that's looked at: a file whose last
 	// brace is inside isn't refused, and the rows go before that line.)
 	for _, text := range []string{"{\n  \"music\": 1\n", "{\n  \"x\": {},\n"} {
@@ -155,7 +155,7 @@ func TestMenu_ReadOnly(t *testing.T) {
 		t.Skip("this user can write a read-only file (root)")
 	}
 	h.Beam("menu").Want(1, "", "beam: "+h.Path(menuFile)+" isn't writable (managed by another tool?); add the rows from: "+
-		"beam menu print\n")
+		"rimokon menu print\n")
 	h.Beam("menu", "remove").Want(0, noRows, "") // (nothing to take out comes first)
 	if got := menu(t, h); got != "{\n}\n" {
 		t.Errorf("read-only menu changed: %q", got)
@@ -245,8 +245,8 @@ func TestMenu_TheLog(t *testing.T) {
 	h := contract.New(t)
 	h.Beam("menu", "install").Want(0, added, "")
 	logLine(t, h, regexp.QuoteMeta("beam INFO [")+`\d+\] menu install: exit 0 in \S+`)
-	h.Beam("menu", "add").Want(1, "", "beam: usage: beam menu [install|remove]\n")
-	logLine(t, h, regexp.QuoteMeta("beam ERROR [")+`\d+\] menu add: exit 1 in \S+: usage: beam menu \[install\|remove\]`)
+	h.Beam("menu", "add").Want(1, "", "beam: usage: rimokon menu [install|remove]\n")
+	logLine(t, h, regexp.QuoteMeta("beam ERROR [")+`\d+\] menu add: exit 1 in \S+: usage: rimokon menu \[install\|remove\]`)
 }
 
 func TestMenuRemoteUsesInstalledPlugin(t *testing.T) {

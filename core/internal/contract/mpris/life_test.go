@@ -25,12 +25,12 @@ func TestLife_Help(t *testing.T) {
 func TestLife_NoBus(t *testing.T) {
 	d := newDesk(t)
 	d.bus.Stop()
-	d.Beam("mpris").WantMatch(1, "", `beam mpris: .+\n`)
+	d.Beam("mpris").WantMatch(1, "", `rimokon mpris: .+\n`)
 }
 
 // The TV named before the command, either way beam takes one, is the one shown.
 func TestLife_ATVByName(t *testing.T) {
-	for name, words := range map[string][]string{"beam living mpris": {tvName, "mpris"}, "beam -t living mpris": {"-t", tvName, "mpris"}} {
+	for name, words := range map[string][]string{"rimokon living mpris": {tvName, "mpris"}, "rimokon -t living mpris": {"-t", tvName, "mpris"}} {
 		t.Run(name, func(t *testing.T) {
 			d := newDesk(t, showing(netflix), anotherTV)
 			d.startAs(words...)
@@ -42,15 +42,15 @@ func TestLife_ATVByName(t *testing.T) {
 // An invalid TOML config containing a shell expression reports its line,
 // however mpris is started, and never joins the bus.
 func TestLife_SettingsThatArentPlain(t *testing.T) {
-	for name, words := range map[string][]string{"beam mpris": {"mpris"}, "beam living mpris": {tvName, "mpris"},
-		"beam -t living mpris": {"-t", tvName, "mpris"}} {
+	for name, words := range map[string][]string{"rimokon mpris": {"mpris"}, "rimokon living mpris": {tvName, "mpris"},
+		"rimokon -t living mpris": {"-t", tvName, "mpris"}} {
 		t.Run(name, func(t *testing.T) {
 			d := newDesk(t, showing(netflix), expanding)
 			p := d.Start(words...)
 			p.CloseInput()
-			d.Within(20*time.Second, "beam mpris to end", p.Ended)
+			d.Within(20*time.Second, "rimokon mpris to end", p.Ended)
 			// (beam living mpris reads the settings before it's beam mpris)
-			p.Wait().WantMatch(2, "", `beam(?: mpris)?: `+regexp.QuoteMeta(d.Path("config/beam/config.toml"))+
+			p.Wait().WantMatch(2, "", `(?:beam|rimokon mpris): `+regexp.QuoteMeta(d.Path("config/beam/config.toml"))+
 				`:1: invalid TOML settings\n`)
 			if d.shown() {
 				t.Error("the player is on the bus")
@@ -81,7 +81,7 @@ func TestLife_Signals(t *testing.T) {
 			p := d.start()
 			d.waitShown("Playing")
 			p.Signal(s)
-			d.Within(10*time.Second, "beam mpris to end", p.Ended)
+			d.Within(10*time.Second, "rimokon mpris to end", p.Ended)
 			p.Wait().Want(0, "", "")
 			if d.owner(playerName) != "" || d.owner(bridgeName) != "" {
 				t.Error("it ended, and its names are still on the bus")
@@ -105,7 +105,7 @@ func TestLife_ALookAtTheTVAsItEnds(t *testing.T) {
 	t.Cleanup(func() {
 		if t.Failed() {
 			now := d.television()
-			t.Logf("next look: admitted=%d, open=%d, completed=%d; now admitted=%d, beam mpris ended=%t, stderr=%q",
+			t.Logf("next look: admitted=%d, open=%d, completed=%d; now admitted=%d, rimokon mpris ended=%t, stderr=%q",
 				look.Admitted, look.Open, look.Connections, now.Admitted, p.Ended(), p.Err())
 		}
 	})
@@ -119,7 +119,7 @@ func TestLife_ALookAtTheTVAsItEnds(t *testing.T) {
 	p.Signal(syscall.SIGTERM)
 	// A status command normally times out after 4 s. Require its connection to close
 	// and the bridge to exit promptly so a child left to time out cannot satisfy this.
-	d.Within(2*time.Second, "beam mpris and its outstanding TV connection to end", func() bool {
+	d.Within(2*time.Second, "rimokon mpris and its outstanding TV connection to end", func() bool {
 		return p.Ended() && d.television().Admitted == 0
 	})
 	p.Wait().Want(0, "", "")
@@ -131,7 +131,7 @@ func TestLife_TheBusGoes(t *testing.T) {
 	p := d.start()
 	d.waitShown("Playing")
 	d.bus.Stop()
-	d.Within(10*time.Second, "beam mpris to end", p.Ended)
+	d.Within(10*time.Second, "rimokon mpris to end", p.Ended)
 	p.Wait().Want(0, "", "")
 }
 
@@ -145,14 +145,14 @@ func TestLife_TheNameIsTaken(t *testing.T) {
 		t.Fatalf("RequestName: %d, %v", n, err)
 	}
 	p := d.start()
-	const taken = "beam mpris: " + playerName + " is taken by something else; trying again now and then\n"
+	const taken = "rimokon mpris: " + playerName + " is taken by something else; trying again now and then\n"
 	d.Until("it to say the name is taken", func() bool { return p.Err() != "" })
 	quiet(12 * time.Second) // past the next look at the TV
 	if p.Err() != taken {
 		t.Errorf("stderr %q, want %q", p.Err(), taken)
 	}
 	if !strings.Contains(d.logged(), "mpris WARN") || !strings.Contains(d.logged(), "is taken by something else") {
-		t.Errorf("beam's log:\n%s", d.logged())
+		t.Errorf("rimokon's log:\n%s", d.logged())
 	}
 	p.Signal(syscall.SIGTERM)
 	p.Wait().Want(0, "", taken)

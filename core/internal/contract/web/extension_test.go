@@ -185,7 +185,7 @@ func TestTheTVList(t *testing.T) {
 	}))
 	for _, odd := range []string{"not json", "5"} {
 		w.answer(object{"beam tvs --json": odd})
-		jsonEqual(t, w.req("GET", "/tvs", nil, h).object(t), object{"ok": false, "error": "beam tvs didn't return its usual JSON", "data": nil})
+		jsonEqual(t, w.req("GET", "/tvs", nil, h).object(t), object{"ok": false, "error": "rimokon tvs didn't return its usual JSON", "data": nil})
 	}
 }
 

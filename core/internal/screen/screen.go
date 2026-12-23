@@ -361,11 +361,11 @@ func (s *Screen) locked(ctx context.Context, do func(letGo func()) error) error 
 			return err
 		}
 		if time.Since(began) > s.limited(lockWait) {
-			return failure("another beam screen command is still at work; try again in a moment")
+			return failure("another rimokon screen command is still at work; try again in a moment")
 		}
 		if !s.waited && time.Since(began) > s.limited(lockQuiet) {
 			s.waited = true
-			s.warn("waiting for another beam screen command to finish")
+			s.warn("waiting for another rimokon screen command to finish")
 		}
 		select {
 		case <-ctx.Done():

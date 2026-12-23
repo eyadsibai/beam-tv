@@ -1,4 +1,4 @@
-beam — control your TVs and speakers from the terminal
+rimokon — control your TVs and speakers from the terminal
 
 Everyday
   on | off                 turn the TV on or off
@@ -22,11 +22,11 @@ More
   web        a remote for your phone
   notify     show a message on the TV (LG)
   mcp        let AI apps control the TV
-  logs       what Beam did, for bug reports
+  logs       what Rimokon did, for bug reports
   explain    show where a command would go
 
-Pick a TV for one command:  beam bedroom off   (or -t bedroom)
+Pick a TV for one command:  rimokon bedroom off   (or -t bedroom)
 
-beam help <command>   details and options for one command
-beam help all         every command, including advanced ones
-beam help config      the config file
+rimokon help <command>   details and options for one command
+rimokon help all         every command, including advanced ones
+rimokon help config      the config file

@@ -52,7 +52,7 @@ func (d *Driver) findApp(words []string) (device.App, error) {
 		}
 		return a, nil
 	}
-	return device.App{}, device.Errorf(device.ErrCantDo, fmt.Sprintf("no app called %s that Beam knows; "+
+	return device.App{}, device.Errorf(device.ErrCantDo, fmt.Sprintf("no app called %s that Rimokon knows; "+
 		"give its package name (e.g. com.example.app; see: %s), or set up network debugging "+
 		"(%s) so any installed app opens by name", textfmt.Repr(name), d.beam("tv apps"), d.beam("tv adb setup")))
 }

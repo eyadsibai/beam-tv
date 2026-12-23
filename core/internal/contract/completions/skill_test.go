@@ -44,7 +44,7 @@ type skillCommand struct{ tool, sub, span string }
 // when a Rimokon command follows. RE2 consumes the following tool's prefix; retain it
 // in the next segment using the capture group's byte position.
 func skillParts(text string) []string {
-	sep := regexp.MustCompile(`\s*(?:,|/|\bthen\b)\s*(rimokon |beam |cast |tv-screen )`)
+	sep := regexp.MustCompile(`\s*(?:,|/|\bthen\b)\s*(rimokon |rimokon |cast |tv-screen )`)
 	var parts []string
 	at := 0
 	for _, m := range sep.FindAllStringSubmatchIndex(text, -1) {
@@ -73,7 +73,7 @@ func skillCommands(text string) []skillCommand {
 			}
 			tool, rest := w[0], w[1:]
 			if tool == "rimokon" {
-				tool = "beam" // the same program, whose --help says beam for now (#737)
+				tool = "beam" // the same program
 			}
 			for tool == "beam" && len(rest) >= 2 && (rest[0] == "-t" || rest[0] == "-s") {
 				rest = rest[2:]

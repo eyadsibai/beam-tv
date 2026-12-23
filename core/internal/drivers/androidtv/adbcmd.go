@@ -19,26 +19,26 @@ import (
 // beam tv adb: setting up network debugging, which is optional. beam keeps adb=1 on the
 // TV's line (and adbport=, when it isn't 5555); adb keeps its own key in ~/.android.
 
-const adbHelp = `beam tv adb [status|setup|pair|connect|off]   network debugging (ADB) on the TV
+const adbHelp = `rimokon tv adb [status|setup|pair|connect|off]  network debugging (ADB) on the TV
 
-  beam tv adb [status]            whether it's set up and the TV answers
-  beam tv adb setup               walk through turning it on and connecting (asks questions)
-  beam tv adb pair [<ip>:]<port> <code>
+  rimokon tv adb [status]         whether it's set up and the TV answers
+  rimokon tv adb setup            walk through turning it on and connecting (asks questions)
+  rimokon tv adb pair [<ip>:]<port> <code>
                                   Android 11+ Wireless debugging: pair with the port and the
                                   6-digit code "Pair device with pairing code" shows, then connect
                                   (on the connection port, found by itself or asked for; without
-                                  a terminal to ask, run beam tv adb connect <port> next)
-  beam tv adb connect [port]      connect (5555 for Network debugging; Wireless debugging shows
+                                  a terminal to ask, run rimokon tv adb connect <port> next)
+  rimokon tv adb connect [port]   connect (5555 for Network debugging; Wireless debugging shows
                                   its own port under "IP address & Port") and save adb = true
-  beam tv adb off                 stop using it for this TV (turn it off on the TV too)
+  rimokon tv adb off              stop using it for this TV (turn it off on the TV too)
 
 Optional. It adds screenshots (shot, peek), the installed apps, what's playing and where,
-seeking, typing into any field, and Moonlight opening straight into beam screen.
+seeking, typing into any field, and Moonlight opening straight into rimokon screen.
 It needs adb, from Android's platform-tools; adb keeps its key in ~/.android.`
 
 const adbSteps = `Network debugging (ADB) is optional. It adds screenshots of the TV (shot, peek),
 the list of installed apps, what's playing and where, seeking, and Moonlight opening
-straight into beam screen. On the TV:
+straight into rimokon screen. On the TV:
 
   1. Settings > System > About (some TVs: Settings > Device Preferences > About). Press OK
      on "Android TV OS build" (or "Build") 7 times, until it says you're a developer.
@@ -88,10 +88,10 @@ func (d *Driver) adbCommand(ctx context.Context, args []string, out io.Writer) e
 		return errAdbMissing(adbInstallHint())
 	}
 	if d.host == "" {
-		return sayf("no Android TV set up yet. Run: beam setup")
+		return sayf("no Android TV set up yet. Run: rimokon setup")
 	}
 	if d.elsewhere() {
-		return sayf("network debugging is set up for the configured TV; pick it with beam -t <name>, not ANDROIDTV_HOST")
+		return sayf("network debugging is set up for the configured TV; pick it with rimokon -t <name>, not ANDROIDTV_HOST")
 	}
 	lines := bufio.NewReader(adbStdin)
 	ask := func(prompt string) (string, error) {
@@ -199,7 +199,7 @@ func (d *Driver) adbOff(ctx context.Context, out io.Writer) error {
 			t.disconnect(ctx)
 		}
 	}
-	fmt.Fprintln(out, "Beam no longer uses network debugging on this TV; turn it off on the TV too (Developer options), "+
+	fmt.Fprintln(out, "Rimokon no longer uses network debugging on this TV; turn it off on the TV too (Developer options), "+
 		"if nothing else uses it")
 	return nil
 }
@@ -277,7 +277,7 @@ func (d *Driver) adbFinish(ctx context.Context, port int, out io.Writer) error {
 	}
 	if err := config.SetTVFields("androidtv", d.info.Name, "", config.Field{Key: "adb", Value: "1"},
 		config.Field{Key: "adbport", Value: portField(port)}); err != nil {
-		return sayf("adb answers, but Beam can't save it: %s", osText(err))
+		return sayf("adb answers, but Rimokon can't save it: %s", osText(err))
 	}
 	fmt.Fprintf(out, "network debugging is set up (%s). Now: %s, peek, apps, playing, seek\n", t.serial(), d.beam("tv shot"))
 	return nil

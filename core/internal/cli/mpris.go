@@ -10,6 +10,7 @@ import (
 
 	"github.com/eyadsibai/beam-tv/core/internal/mpris"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/naming"
 )
 
 var runMpris = mpris.Run
@@ -19,8 +20,8 @@ var runMpris = mpris.Run
 func (b *beam) mpris(args []string) int {
 	b.logAs = "beam"
 	if goruntime.GOOS != "linux" {
-		fmt.Fprintln(b.stderr, "beam: beam mpris needs Linux (MPRIS is a D-Bus interface)")
-		b.logErr = "beam mpris needs Linux (MPRIS is a D-Bus interface)"
+		fmt.Fprintln(b.stderr, naming.Command()+": rimokon mpris needs Linux (MPRIS is a D-Bus interface)")
+		b.logErr = "rimokon mpris needs Linux (MPRIS is a D-Bus interface)"
 		return 1
 	}
 	if len(args) > 0 && (args[0] == "-h" || args[0] == "--help" || args[0] == "help") {
@@ -32,7 +33,7 @@ func (b *beam) mpris(args []string) int {
 	snapshot, err := config.ReadDispatchSettings()
 	if err != nil {
 		if errors.As(err, &notPlain) {
-			fmt.Fprintln(b.stderr, "beam mpris: "+err.Error())
+			fmt.Fprintln(b.stderr, "rimokon mpris: "+err.Error())
 			b.logErr = notPlain.ForLog()
 			return 2
 		}

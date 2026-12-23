@@ -25,7 +25,7 @@ const (
 kind = 'dlna'
 host = 'HERE'
 `
-	doctorFix = "beam use <tv>   (see: beam tvs)"
+	doctorFix = "rimokon use <tv>   (see: rimokon tvs)"
 )
 
 // doctorPorts are those beam doctor knocks on, for each kind of TV and speaker that has a port
@@ -106,7 +106,7 @@ func doctorGroup(checks []doctor.Check, group string) (rows []doctor.Check) {
 func TestDoctor_WhatToFixAndItsLog(t *testing.T) {
 	t.Parallel()
 	h := doctorHome(t)
-	prefix := doctorVersionHeader(t, h.Home) + "config:\n  ✗ a TV: no TV set up in " + h.Path("config/beam/config.toml") + "  → beam setup\ntools:\n"
+	prefix := doctorVersionHeader(t, h.Home) + "config:\n  ✗ a TV: no TV set up in " + h.Path("config/beam/config.toml") + "  → rimokon setup\ntools:\n"
 	r := h.Beam("doctor")
 	if r.Code != 1 || r.Err != "" || !strings.HasPrefix(r.Out, prefix) || !strings.HasSuffix(r.Out, "\n1 to fix\n") ||
 		strings.Contains(r.Out, "casting:") || strings.Contains(r.Out, "screen:") {
@@ -114,7 +114,7 @@ func TestDoctor_WhatToFixAndItsLog(t *testing.T) {
 	}
 	lastLogLine(t, h.Home, `beam (ERROR|INFO|WARN) \[\d+\] doctor: exit 1 in \d.*`)
 	for _, args := range [][]string{{"--bogus"}, {"now"}, {"--json", "--json"}} {
-		h.Beam(append([]string{"doctor"}, args...)...).Want(2, "", "usage: beam doctor [--json]\n")
+		h.Beam(append([]string{"doctor"}, args...)...).Want(2, "", "usage: rimokon doctor [--json]\n")
 	}
 }
 
@@ -170,15 +170,15 @@ kind = 'sonos'
 	want := []doctor.Check{
 		{Group: "config", Title: "config", Status: doctor.OK, Detail: "6 TVs, 3 speakers"},
 		{Group: "config", Title: "commands go to", Status: doctor.OK, Detail: "living"},
-		{Group: "config", Title: "droid", Status: doctor.Fail, Detail: "api_port = 70000 isn't a port number, so beam won't connect", Fix: "set tv.droid.api_port" + ports},
-		{Group: "config", Title: "droid2", Status: doctor.Fail, Detail: "pair_port = ² isn't a port number, so beam won't connect", Fix: "set tv.droid2.pair_port" + ports},
+		{Group: "config", Title: "droid", Status: doctor.Fail, Detail: "api_port = 70000 isn't a port number, so rimokon won't connect", Fix: "set tv.droid.api_port" + ports},
+		{Group: "config", Title: "droid2", Status: doctor.Fail, Detail: "pair_port = ² isn't a port number, so rimokon won't connect", Fix: "set tv.droid2.pair_port" + ports},
 		{Group: "config", Title: "living", Status: doctor.Warn, Detail: "the cast field is ignored on a lg TV (only androidtv takes it)", Fix: `remove cast from [tv.living] or set cast = "no" there`},
-		{Group: "config", Title: "living", Status: doctor.Fail, Detail: "linked to a speaker that isn't set up: gone", Fix: "beam -t living link <speaker|none>"},
+		{Group: "config", Title: "living", Status: doctor.Fail, Detail: "linked to a speaker that isn't set up: gone", Fix: "rimokon -t living link <speaker|none>"},
 		{Group: "config", Title: "odd", Status: doctor.Fail, Detail: "unknown kind 'bose'", Fix: "use lg, samsung, androidtv, chromecast, dlna or cec"},
-		{Group: "config", Title: "bare", Status: doctor.Fail, Detail: "no address", Fix: "beam setup"},
+		{Group: "config", Title: "bare", Status: doctor.Fail, Detail: "no address", Fix: "rimokon setup"},
 		{Group: "config", Title: "speaker a", Status: doctor.Fail, Detail: "port = 0 isn't a port (1-65535)", Fix: "set kind, host and a port from 1 to 65535 in [speaker.a] in " + h.Path("config/beam/config.toml")},
 		{Group: "config", Title: "speaker b", Status: doctor.Fail, Detail: "unknown kind 'bose'", Fix: "use sonos, heos or musiccast"},
-		{Group: "config", Title: "speaker c", Status: doctor.Fail, Detail: "no address", Fix: "beam setup"},
+		{Group: "config", Title: "speaker c", Status: doctor.Fail, Detail: "no address", Fix: "rimokon setup"},
 	}
 	cfg := doctorGroup(rows, "config")
 	if !slices.Equal(cfg, want) {
@@ -283,11 +283,11 @@ func TestDoctor_SceneClashes(t *testing.T) {
 	}
 	rows := readDoctorReport(t, h.Home)
 	for _, c := range []struct{ name, detail string }{
-		{"youtube", "`beam youtube` is a beam command; with nothing after it, it still runs the scene, but beam web and the MCP server hide it"},
-		{"web", "`beam web` is a beam command, so it runs instead (the bar's and the Mac app's scene buttons too), and beam web and the MCP server hide the scene"},
+		{"youtube", "`rimokon youtube` is a rimokon command; with nothing after it, it still runs the scene, but rimokon web and the MCP server hide it"},
+		{"web", "`rimokon web` is a rimokon command, so it runs instead (the bar's and the Mac app's scene buttons too), and rimokon web and the MCP server hide the scene"},
 	} {
 		path := h.Path("config/beam/scenes", c.name)
-		checkDoctor(t, rows, "config", "scene "+c.name, doctor.Warn, c.detail, "mv "+path+" "+path+"-scene   (then: beam "+c.name+"-scene)")
+		checkDoctor(t, rows, "config", "scene "+c.name, doctor.Warn, c.detail, "mv "+path+" "+path+"-scene   (then: rimokon "+c.name+"-scene)")
 	}
 	noDoctorCheck(t, rows, "config", "scene movie")
 	noDoctorCheck(t, rows, "config", "scene vol")
@@ -324,8 +324,8 @@ func TestDoctor_UnitsRunningToolsThatAreGone(t *testing.T) {
 	for _, c := range []struct{ file, tool, kind, extra string }{
 		{"bed.service.d/override.conf", "samsungtv", "a Samsung TV's", ""},
 		{"both.service", "androidtv", "an Android TV's", ""},
-		{"both.service", "lgtv", "an LG TV's", " (and lgtv devmode is beam devmode)"},
-		{"service.d/tv.conf", "cectv", "an HDMI-CEC TV's", " (and cectv find is beam adapters)"},
+		{"both.service", "lgtv", "an LG TV's", " (and lgtv devmode is rimokon devmode)"},
+		{"service.d/tv.conf", "cectv", "an HDMI-CEC TV's", " (and cectv find is rimokon adapters)"},
 	} {
 		var group string
 		for _, row := range got {
@@ -334,8 +334,8 @@ func TestDoctor_UnitsRunningToolsThatAreGone(t *testing.T) {
 				break
 			}
 		}
-		checkDoctor(t, got, group, c.file+" runs "+c.tool, doctor.Warn, c.tool+" is gone: "+c.kind+" commands are beam -t <name> tv <command>"+c.extra,
-			"edit "+filepath.Join(root, c.file)+" to run beam instead, then: systemctl --user daemon-reload")
+		checkDoctor(t, got, group, c.file+" runs "+c.tool, doctor.Warn, c.tool+" is gone: "+c.kind+" commands are rimokon -t <name> tv <command>"+c.extra,
+			"edit "+filepath.Join(root, c.file)+" to run rimokon instead, then: systemctl --user daemon-reload")
 	}
 }
 
@@ -356,18 +356,18 @@ host = 'HERE'
 	host := h.here
 	rows := readDoctorReport(t, h.Home)
 	for _, tv := range []string{"living", "bedroom"} {
-		checkDoctor(t, rows, "tv "+tv, "paired", doctor.Fail, "no pairing key saved on this computer", "with the TV on, confirm its address, then: beam -t "+tv+" pair   (accept the prompt on the TV)")
+		checkDoctor(t, rows, "tv "+tv, "paired", doctor.Fail, "no pairing key saved on this computer", "with the TV on, confirm its address, then: rimokon -t "+tv+" pair   (accept the prompt on the TV)")
 	}
 	// Nothing listens at these loopback ports. A TCP refusal is not proof
 	// that the TV is off, or that the address is still the right one.
 	refused := host + ": TCP connection refused; a control service or firewall may be rejecting it"
 	checkDoctor(t, rows, "tv living", "answers", doctor.Warn, refused,
-		"if it's asleep, beam -t living tv on; if it's on, check its network and address; beam setup if it changed")
-	checkDoctor(t, rows, "tv bedroom", "answers", doctor.Fail, refused+"; no MAC address saved, so Beam can't wake it",
-		"turn the TV on; check its network and current address, then beam setup")
+		"if it's asleep, rimokon -t living tv on; if it's on, check its network and address; rimokon setup if it changed")
+	checkDoctor(t, rows, "tv bedroom", "answers", doctor.Fail, refused+"; no MAC address saved, so Rimokon can't wake it",
+		"turn the TV on; check its network and current address, then rimokon setup")
 	checkDoctor(t, rows, "tv cast", "answers", doctor.Warn, refused,
-		"turn its TV on; check the TV's network and current address; beam setup if it changed")
-	checkDoctor(t, rows, "speaker arc", "answers", doctor.Fail, host+" doesn't answer", "check it's on this network; beam setup finds a new address")
+		"turn its TV on; check the TV's network and current address; rimokon setup if it changed")
+	checkDoctor(t, rows, "speaker arc", "answers", doctor.Fail, host+" doesn't answer", "check it's on this network; rimokon setup finds a new address")
 	noDoctorCheck(t, rows, "tv bedroom", "can be woken")
 	noDoctorCheck(t, rows, "tv cast", "paired")
 }
@@ -392,7 +392,7 @@ api_port = %d
 	}
 	rows := readDoctorReport(t, h.Home)
 	for _, tv := range []string{"living", "bed"} {
-		checkDoctor(t, rows, "tv "+tv, "paired", doctor.OK, "local pairing key file present; TV acceptance not checked; if the TV refuses it, confirm its address, then: beam -t "+tv+" pair", "")
+		checkDoctor(t, rows, "tv "+tv, "paired", doctor.OK, "local pairing key file present; TV acceptance not checked; if the TV refuses it, confirm its address, then: rimokon -t "+tv+" pair", "")
 	}
 	group := doctorGroup(rows, "tv droid")
 	i := slices.IndexFunc(group, func(c doctor.Check) bool { return c.Title == "paired" })
@@ -400,10 +400,10 @@ api_port = %d
 		t.Errorf("expected missing half of Android pairing: %+v", group)
 	}
 	checkDoctor(t, rows, "tv droid", "answers", doctor.OK, h.here+" accepts a TCP connection; device identity not checked", "")
-	checkDoctor(t, rows, "tv droid", "can be woken", doctor.Warn, "no MAC address saved, so `beam tv on` can't wake it from standby", "run beam setup while the TV is on")
+	checkDoctor(t, rows, "tv droid", "can be woken", doctor.Warn, "no MAC address saved, so `rimokon tv on` can't wake it from standby", "run rimokon setup while the TV is on")
 	noDoctorCheck(t, rows, "config", "droid")
 	h.File("config/beam/keys/androidtv-key.pem", "k\n", 0o600)
-	checkDoctor(t, readDoctorReport(t, h.Home), "tv droid", "paired", doctor.OK, "local pairing key file present; TV acceptance not checked; if the TV refuses it, confirm its address, then: beam -t droid pair", "")
+	checkDoctor(t, readDoctorReport(t, h.Home), "tv droid", "paired", doctor.OK, "local pairing key file present; TV acceptance not checked; if the TV refuses it, confirm its address, then: rimokon -t droid pair", "")
 	h.config("[tv.droid]\nkind = 'androidtv'\nhost = 'HERE'\n")
 	must(t, os.MkdirAll(h.Path("state/beam"), 0o700))
 	h.File("state/beam/learned", "BEAM_TV_droid='androidtv "+h.here+" api_port=x'\n", 0o600)
@@ -428,7 +428,7 @@ mac = 'aa:bb:cc:dd:ee:ff'
 	sim.State(&before)
 	rows := readDoctorReport(t, h.Home)
 	checkDoctor(t, rows, "tv den", "answers", doctor.OK, h.here+" accepts a TCP connection; device identity not checked", "")
-	checkDoctor(t, rows, "tv den", "paired", doctor.OK, "local pairing key file present; TV acceptance not checked; if the TV refuses it, confirm its address, then: beam -t den pair", "")
+	checkDoctor(t, rows, "tv den", "paired", doctor.OK, "local pairing key file present; TV acceptance not checked; if the TV refuses it, confirm its address, then: rimokon -t den pair", "")
 	sim.State(&after)
 	if after.Registrations != before.Registrations || after.Prompts != before.Prompts || after.Paired != before.Paired || after.Power != before.Power || after.App != before.App {
 		t.Error("doctor registered, prompted, or changed the simulator")
@@ -484,9 +484,9 @@ func TestDoctor_RecentLogErrors(t *testing.T) {
 	rows := doctorGroup(readDoctorReport(t, utc), "log")
 	clock := "error at " + now.Format("15:04:05")
 	want := []doctor.Check{
-		{Group: "log", Title: "log", Status: doctor.OK, Detail: h.Path("state/beam/beam.log") + "  (beam logs; beam logs --bundle for a bug report)"},
-		{Group: "log", Title: clock, Status: doctor.Warn, Detail: "cast: [1] rotated out", Fix: "beam logs --level ERROR"},
-		{Group: "log", Title: clock, Status: doctor.Warn, Detail: "cast: [2] crashed: no such thing", Fix: "beam logs --level ERROR"},
+		{Group: "log", Title: "log", Status: doctor.OK, Detail: h.Path("state/beam/beam.log") + "  (rimokon logs; rimokon logs --bundle for a bug report)"},
+		{Group: "log", Title: clock, Status: doctor.Warn, Detail: "cast: [1] rotated out", Fix: "rimokon logs --level ERROR"},
+		{Group: "log", Title: clock, Status: doctor.Warn, Detail: "cast: [2] crashed: no such thing", Fix: "rimokon logs --level ERROR"},
 	}
 	if !slices.Equal(rows, want) {
 		t.Errorf("log checks: got %+v, want %+v", rows, want)

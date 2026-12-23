@@ -199,7 +199,7 @@ func TestYouTubeSearch_AnAwakeTVWithQuickStartIsntWoken(t *testing.T) {
 
 func TestYouTubeSearch_Usage(t *testing.T) {
 	h := newTV(t)
-	const usage = "beam: usage: beam youtube search [--on-tv] <query> | --stdin\n"
+	const usage = "beam: usage: rimokon youtube search [--on-tv] <query> | --stdin\n"
 	for _, c := range []struct {
 		args  []string
 		stdin string
@@ -350,10 +350,10 @@ func TestYouTubeSearch_AVideoGoesToLgtvYouTube(t *testing.T) {
 func TestYouTubeSearch_ASceneCalledYouTubeStillRunsAloneAndIsWarnedAbout(t *testing.T) {
 	h := newTV(t)
 	h.scene("youtube", "vol 20\n")
-	const warn = "beam: the scene 'youtube' has the name of a beam command: 'beam youtube' with nothing after it " +
-		"still runs it, but beam web and the MCP server hide it; rename it: mv "
+	const warn = "beam: the scene 'youtube' has the name of a rimokon command: 'rimokon youtube' with nothing after it " +
+		"still runs it, but rimokon web and the MCP server hide it; rename it: mv "
 	r := h.yt().Home.Beam("youtube")
-	if r.Code != 0 || r.Out != "> beam vol 20\n" || !strings.HasPrefix(r.Err, warn) {
+	if r.Code != 0 || r.Out != "> rimokon vol 20\n" || !strings.HasPrefix(r.Err, warn) {
 		t.Errorf("beam youtube: exit %d, %q, %q", r.Code, r.Out, r.Err)
 	}
 	h.wantVolume(20, false)
@@ -369,7 +369,7 @@ func TestYouTubeSearch_ASceneCalledLikeANewCommandIsWarnedAbout(t *testing.T) {
 	h.scene("notify", "vol 20\n")
 	r := h.yt().Home.Beam("scenes")
 	if r.Code != 0 || r.Out != "notify\n" ||
-		!strings.Contains(r.Err, "the scene 'notify' has the name of a beam command: 'beam notify' runs the command instead") ||
+		!strings.Contains(r.Err, "the scene 'notify' has the name of a rimokon command: 'rimokon notify' runs the command instead") ||
 		!strings.Contains(r.Err, "rename it: mv ") || !strings.HasSuffix(strings.TrimRight(r.Err, " \n\t"), "/notify-scene") {
 		t.Errorf("beam scenes: exit %d, %q, %q", r.Code, r.Out, r.Err)
 	}

@@ -69,7 +69,7 @@ class BeamTv < Formula
     ENV["BEAM_NO_DISCOVERY"] = "1"
     # Only Beam and FFmpeg on PATH, even when the build host has yt-dlp or Python.
     ENV["PATH"] = "#{bin}:#{Formula["ffmpeg"].opt_bin}"
-    assert_match "beam help <command>", shell_output("#{bin}/beam help")
+    assert_match "rimokon help <command>", shell_output("#{bin}/beam help")
     assert_match "cast play", shell_output("#{bin}/cast --help")
     assert_match "dlna seek", shell_output("#{bin}/dlna --help")
     [bin/"beam-core", libexec/".local/bin/beam-core"].each do |retired|

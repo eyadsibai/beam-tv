@@ -29,7 +29,7 @@ func TestStatus_NoAnswer(t *testing.T) {
 	h := newHome(t, host)
 	h.Beam("status").Want(0, "", "")
 	h.Beam("tv", "status").Want(1, "", "dlna: "+host+" didn't answer DLNA discovery. Is the TV on? If it is, the firewall is\n"+
-		"probably dropping the reply. Fix it once with:  beam firewall\n")
+		"probably dropping the reply. Fix it once with:  rimokon firewall\n")
 }
 
 func TestVolume(t *testing.T) {
@@ -70,7 +70,7 @@ func TestNoAnswer(t *testing.T) {
 	host := contract.Loopback(t, 1900)
 	h := newHome(t, host)
 	why := "dlna: " + host + " didn't answer DLNA discovery. Is the TV on? If it is, the firewall is\n" +
-		"probably dropping the reply. Fix it once with:  beam firewall\n"
+		"probably dropping the reply. Fix it once with:  rimokon firewall\n"
 	h.Beam("vol").Want(1, "", why)
 	h.Beam("mute").Want(1, "", why)
 	logLine(t, h, `beam(?:-core)? ERROR \[\d+\] mute: exit 1 in \S+(?:: .*)?`) // (bash: the dlna tool said why, on stderr only)
@@ -88,7 +88,7 @@ func TestHost(t *testing.T) {
 func TestNoAddress(t *testing.T) {
 	t.Parallel()
 	h := newHome(t, "")
-	want := "beam: set the TV's host in " + h.Path("config/beam/config.toml") + " (or run: beam setup)\n"
+	want := "beam: set the TV's host in " + h.Path("config/beam/config.toml") + " (or run: rimokon setup)\n"
 	for _, args := range [][]string{{"vol"}, {"mute"}, {"tv", "host"}, {"tv", "status"}, {"on"}, {"tv", "dance"}} {
 		h.Beam(args...).Want(1, "", want)
 	}
@@ -109,17 +109,17 @@ func TestCastingOnly(t *testing.T) {
 		if verb == "tv" {
 			verb = args[1]
 		}
-		h.Beam(args...).Want(1, "", "beam: box is set up for casting only (kind dlna): beam cast, vol, mute work; '"+
+		h.Beam(args...).Want(1, "", "beam: box is set up for casting only (kind dlna): rimokon cast, vol, mute work; '"+
 			verb+"' doesn't\n")
 	}
 	h.Beam("notify", "hi").Want(2, "", "beam: the box (dlna) can't show a message\n")
 	tv.took(t)
 	// The word typed is the user's own: the log has … for it
-	logLine(t, h, `beam(?:-core)? ERROR \[\d+\] type: exit 1 in \S+: box is set up for casting only \(kind dlna\): beam cast, `+
+	logLine(t, h, `beam(?:-core)? ERROR \[\d+\] type: exit 1 in \S+: box is set up for casting only \(kind dlna\): rimokon cast, `+
 		`vol, mute work; '…' doesn't`)
-	logLine(t, h, `beam(?:-core)? ERROR \[\d+\] tv apps: exit 1 in \S+: box is set up for casting only \(kind dlna\): beam cast, `+
+	logLine(t, h, `beam(?:-core)? ERROR \[\d+\] tv apps: exit 1 in \S+: box is set up for casting only \(kind dlna\): rimokon cast, `+
 		`vol, mute work; '…' doesn't`)
-	logLine(t, h, `beam(?:-core)? ERROR \[\d+\] tv: exit 1 in \S+: box is set up for casting only \(kind dlna\): beam cast, `+
+	logLine(t, h, `beam(?:-core)? ERROR \[\d+\] tv: exit 1 in \S+: box is set up for casting only \(kind dlna\): rimokon cast, `+
 		`vol, mute work; '…' doesn't`)
 }
 
@@ -127,7 +127,7 @@ func TestCastingOnly(t *testing.T) {
 func TestCastingOnly_NoCommand(t *testing.T) {
 	t.Parallel()
 	h := newHome(t, "127.0.0.9")
-	h.Beam("tv").Want(1, "", "beam: box is set up for casting only (kind dlna): beam cast, vol, mute work; '' doesn't\n")
+	h.Beam("tv").Want(1, "", "beam: box is set up for casting only (kind dlna): rimokon cast, vol, mute work; '' doesn't\n")
 }
 
 func TestAppsAll(t *testing.T) {
@@ -198,7 +198,7 @@ func TestBadPort(t *testing.T) {
 func TestSleepTimer(t *testing.T) {
 	t.Parallel()
 	h := newHome(t, "127.0.0.9")
-	refused := "beam: box is set up for casting only, so beam can't turn it off\n"
+	refused := "beam: box is set up for casting only, so rimokon can't turn it off\n"
 	h.Beam("tv", "off", "--in", "5m").Want(1, "", refused)
 	h.Beam("off", "--in", "5m").Want(1, "", refused)
 	h.Beam("tv", "off", "--cancel").Want(0, "box has no sleep timer\n", "")

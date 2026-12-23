@@ -235,7 +235,7 @@ func (b Beam) answer(ctx context.Context, limit time.Duration, args []string, in
 // do runs one of a tool's commands, on the TV tv or else the one beam mcp is pinned to. input (a
 // link, a path, a search, text) goes on its stdin: any program here can read a command line.
 func (b Beam) do(ctx context.Context, limit time.Duration, tv, input string, args ...string) outcome {
-	what := "beam " + strings.Join(args[:min(2, len(args))], " ")
+	what := "rimokon " + strings.Join(args[:min(2, len(args))], " ")
 	var pin []string
 	if tv == "" {
 		tv = b.TV
@@ -332,10 +332,10 @@ func (b Beam) call(ctx context.Context, t *tool, args *py.Object) (outcome, erro
 	if tv != "" {
 		known, ok := b.tvs(ctx)
 		if !ok {
-			return outcome{"couldn't list the TVs (beam tvs --json failed)", true}, nil
+			return outcome{"couldn't list the TVs (rimokon tvs --json failed)", true}, nil
 		}
 		if !slices.Contains(known, tv) {
-			return outcome{}, fmt.Errorf("no TV called %s; the TVs are: %s", py.Repr(tv), list(known, "none (run beam setup)"))
+			return outcome{}, fmt.Errorf("no TV called %s; the TVs are: %s", py.Repr(tv), list(known, "none (run rimokon setup)"))
 		}
 	}
 	run := func(args ...string) (outcome, error) { return b.do(ctx, t.limit, tv, "", args...), nil }

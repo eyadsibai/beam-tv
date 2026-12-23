@@ -32,8 +32,8 @@ var linkRe = regexp.MustCompile(`(?i)^https?://\S+$`)
 func IsLink(s string) bool { return linkRe.MatchString(strings.Join(py.Fields(s), " ")) }
 
 // ErrLink is what a search that's a link says.
-var ErrLink = errors.New("that's a link, not a search: play it with beam tv youtube (a YouTube " +
-	"video) or beam cast (any other link)")
+var ErrLink = errors.New("that's a link, not a search: play it with rimokon tv youtube (a YouTube " +
+	"video) or rimokon cast (any other link)")
 
 // ErrNotJSON is yt-dlp answering with something that isn't JSON: beam says it with exit 2,
 // as tvcommon's ValueError (json.loads) did.

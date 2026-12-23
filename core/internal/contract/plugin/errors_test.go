@@ -38,7 +38,7 @@ func TestStatusError_OnlyTheMigrationDiagnosticIsShown(t *testing.T) {
 				"root.applyStatus(statusOut.text)")
 			failure := indentedBlock(t, service, "  function statusFailure(code) {")
 			contains(t, failure, `lastError = code === 78 ? strings.t("service.migrationRequired") : strings.t("service.statusFailed")`)
-			excludes(t, failure, "text.trim()", "beam settings migrate")
+			excludes(t, failure, "text.trim()", "rimokon settings migrate")
 		})
 	}
 }
@@ -69,7 +69,7 @@ func TestTranslation_MigrationInstructionsInEveryLanguage(t *testing.T) {
 				if !ok {
 					t.Fatal("missing localized migration instruction")
 				}
-				contains(t, instruction, "beam settings migrate", "beam settings migrate --print")
+				contains(t, instruction, "rimokon settings migrate", "rimokon settings migrate --print")
 			})
 		}
 	}

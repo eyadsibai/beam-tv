@@ -13,14 +13,14 @@ import (
 
 const (
 	screenURL        = "https://example.com/watch?v=1&t=2"
-	screenTypeUsage  = "lgtv: usage: beam tv type [--enter] <text> | --stdin   (with the TV's keyboard open)\n"
-	screenOpenUsage  = "lgtv: usage: beam tv open <url> | --stdin\n"
-	screenGridUsage  = "lgtv: usage: beam tv gridtype [--replace] <text>   (Plex, Prime Video or Shahid, search open)\n"
+	screenTypeUsage  = "lgtv: usage: rimokon tv type [--enter] <text> | --stdin   (with the TV's keyboard open)\n"
+	screenOpenUsage  = "lgtv: usage: rimokon tv open <url> | --stdin\n"
+	screenGridUsage  = "lgtv: usage: rimokon tv gridtype [--replace] <text>   (Plex, Prime Video or Shahid, search open)\n"
 	screenEmptyInput = "lgtv: nothing came on stdin\n"
 	screenNoKeyboard = "lgtv: warning: the TV's system keyboard isn't open. Apps like Plex, YouTube, Prime Video and " +
 		"Shahid draw their own letter grid, which only takes arrow keys; typing reaches the grey webOS " +
 		"keyboard (Web Browser, home search, some apps). For Plex, Prime Video and Shahid use: " +
-		"beam tv gridtype <text>; for YouTube: beam tv ytsearch / beam tv youtube.\n"
+		"rimokon tv gridtype <text>; for YouTube: rimokon tv ytsearch / rimokon tv youtube.\n"
 	screenDenied = "401 insufficient permissions"
 )
 
@@ -44,7 +44,7 @@ func TestScreenKeysAndNotify(t *testing.T) {
 	if s := h.state(); s.Volume != 13 || s.App != "com.webos.app.home" {
 		t.Errorf("key volumeup home: volume %d, app %q", s.Volume, s.App)
 	}
-	h.Beam("tv", "key").Want(1, "", "lgtv: usage: beam tv key UP|DOWN|LEFT|RIGHT|ENTER|BACK|HOME|EXIT|MENU|INFO|VOLUMEUP|... (several allowed)\n")
+	h.Beam("tv", "key").Want(1, "", "lgtv: usage: rimokon tv key UP|DOWN|LEFT|RIGHT|ENTER|BACK|HOME|EXIT|MENU|INFO|VOLUMEUP|... (several allowed)\n")
 	h.Beam("tv", "notify", "dinner", "is", "ready").Want(0, "", "")
 	if got := h.state().Toasts; !slices.Equal(got, []string{"dinner is ready"}) {
 		t.Errorf("toasts = %q", got)
@@ -179,7 +179,7 @@ func TestScreenPairAgain(t *testing.T) {
 	h.Beam("pair").Want(1, "", prompt+"lgtv: pairing refused: 403 User denied access\n")
 	before = h.state().Prompts
 	for _, args := range [][]string{{"pair", "127.0.0.9"}, {"tv", "pair", "127.0.0.9"}} {
-		h.Home.Beam(args...).Want(2, "", "beam: beam pair takes no address for the living (lg); to set up the TV at an address: beam setup <ip>\n")
+		h.Home.Beam(args...).Want(2, "", "beam: rimokon pair takes no address for the living (lg); to set up the TV at an address: rimokon setup <ip>\n")
 	}
 	if got := h.state().Prompts; got != before {
 		t.Errorf("pairing with an address caused %d prompts", got-before)

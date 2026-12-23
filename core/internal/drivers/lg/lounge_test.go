@@ -280,7 +280,7 @@ func TestPlayYouTubeNotesTheAppBeforeTheWait(t *testing.T) {
 		t.Errorf("noted when the video was asked for: %q", noted)
 	}
 	if got := takePrevious(d.conf, youtubeApp); got != "com.webos.app.hdmi3" {
-		t.Errorf("beam close goes back to %q", got)
+		t.Errorf("rimokon close goes back to %q", got)
 	}
 }
 

@@ -183,7 +183,7 @@ func TestPortedConfigListsAndResolution(t *testing.T) {
 	write(t, LearnedFile(), "")
 	checkList(ListTVs, true, "[]\n")
 	checkList(ListSpeakers, true, "[]\n")
-	if _, err := ResolveSpeaker("x", nil, NewDict(), false); err == nil || err.Error() != "no speaker called 'x' (known: none yet; run: beam setup)" {
+	if _, err := ResolveSpeaker("x", nil, NewDict(), false); err == nil || err.Error() != "no speaker called 'x' (known: none yet; run: rimokon setup)" {
 		t.Errorf("empty speaker error: %v", err)
 	}
 }

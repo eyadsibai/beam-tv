@@ -181,16 +181,16 @@ func TestApps_NoTVSetUp(t *testing.T) {
 	h := contract.New(t)
 	row := func(name, icon string) string {
 		return `{"name": "` + name + `", "label": "` + name + `", "id": "", "available": false, "icon": "` + icon +
-			`", "reason": "no TV set up (beam setup)"}`
+			`", "reason": "no TV set up (rimokon setup)"}`
 	}
 	h.Beam("apps", "--json").Want(0, `{"tv": "", "kind": "", "checked": true, "apps": [`+
 		row("Netflix", "\U000f0746")+", "+row("YouTube", "\U000f05c3")+", "+row("Prime Video", "\uf270")+", "+
 		row("Plex", "\U000f06ba")+"]}\n", "")
 	h.Beam("apps").Want(0, "favourites (apps) on no TV\n"+
-		"  --  Netflix          no TV set up (beam setup)\n"+
-		"  --  YouTube          no TV set up (beam setup)\n"+
-		"  --  Prime Video      no TV set up (beam setup)\n"+
-		"  --  Plex             no TV set up (beam setup)\n", "")
+		"  --  Netflix          no TV set up (rimokon setup)\n"+
+		"  --  YouTube          no TV set up (rimokon setup)\n"+
+		"  --  Prime Video      no TV set up (rimokon setup)\n"+
+		"  --  Plex             no TV set up (rimokon setup)\n", "")
 }
 
 func TestApps_KindsThatCantOpenApps(t *testing.T) {
@@ -225,7 +225,7 @@ func TestApps_AndroidTV(t *testing.T) {
 	if got.TV != "bed" || got.Kind != "androidtv" || !got.Checked {
 		t.Errorf("tv %q, kind %q, checked %v", got.TV, got.Kind, got.Checked)
 	}
-	notKnown := "not an app Beam knows on Android TV; add its package name to apps in config.toml"
+	notKnown := "not an app Rimokon knows on Android TV; add its package name to apps in config.toml"
 	wantList(t, "rows", idOrReason(got.Apps), []string{"com.netflix.ninja", "com.example.player", notKnown,
 		"com.amazon.amazonvideo.livingroom", notKnown})
 	if got.Apps[3].Label != "Prime Video" || got.Apps[1].Label != "com.example.player" {
@@ -297,14 +297,14 @@ func TestApps_WhichTV(t *testing.T) {
 	h.Beam("apps").Want(2, "", "beam: no TV called 'gone' (known: box, desk, bed, kitchen)\n")
 }
 
-const appsHelp = `beam apps [--json] [--refresh]
+const appsHelp = `rimokon apps [--json] [--refresh]
 
-Your favourite apps (apps in ~/.config/beam/config.toml, default
+Your favourite apps (apps in ~/.config/rimokon/config.toml, default
 "Netflix, YouTube, Prime Video, Plex") and which of them the current TV can open.
 The remotes show a button for each one it can. --refresh asks the TV again
 instead of using the list it gave in the last 10 minutes.
 
-beam apps --all [--json] lists the apps on the TV instead (Android TV: with network debugging).
+rimokon apps --all [--json] lists the apps on the TV instead (Android TV: with network debugging).
 `
 
 func TestApps_HelpAndWhatsRefused(t *testing.T) {
@@ -476,7 +476,7 @@ func TestApps_SamsungThatWontListThem(t *testing.T) {
 	if got.Checked {
 		t.Error("checked")
 	}
-	unknown := "the TV didn't list its apps, and Beam doesn't know this one's ID"
+	unknown := "the TV didn't list its apps, and Rimokon doesn't know this one's ID"
 	// An app Beam knows is offered by its name, and beam app tries each of its IDs; another of
 	// its IDs, by itself, is the same app: one button an app
 	wantList(t, "rows", idOrReason(got.Apps), []string{"Netflix", "3201910019365", "32019999999", "org.example.app",

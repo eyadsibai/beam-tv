@@ -178,7 +178,7 @@ if [ "$FAIL_BUILD" = 1 ]; then printf 'dummy compiler failure\n' >&2; exit 7; fi
 	source := bootstrapSource(t)
 	script := bootstrapFunction(t, source, "build_failed") + bootstrapFunction(t, source, "run_child") + bootstrapFunction(t, source, "build_installer") + "\nbuild_installer"
 	beam := f.srcPath(beamRel)
-	writeFile(t, beam, "old beam\n", 0o755)
+	writeFile(t, beam, "old rimokon\n", 0o755)
 	for _, fail := range []bool{false, true} {
 		flag := "0"
 		if fail {
@@ -197,7 +197,7 @@ if [ "$FAIL_BUILD" = 1 ]; then printf 'dummy compiler failure\n' >&2; exit 7; fi
 				t.Errorf("failed bootstrap: %d, %q, %q", code, out, diagnostic)
 			}
 		}
-		wantFile(t, beam, "old beam\n")
+		wantFile(t, beam, "old rimokon\n")
 	}
 	if err := os.Remove(beam); err != nil {
 		t.Fatal(err)

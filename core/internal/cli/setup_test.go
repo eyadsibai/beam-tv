@@ -79,16 +79,16 @@ func TestSetup(t *testing.T) {
 		after        string
 		stdout, says string
 	}{
-		{"a TV", "", nil, []discover.Device{tv}, 0, "default = 'dlna'\n[tv.dlna]\nkind = 'dlna'\nhost = '192.0.2.9'\n", "\ndone. Try: beam status\n", "setting up Bravia (192.0.2.9) as dlna\n"},
+		{"a TV", "", nil, []discover.Device{tv}, 0, "default = 'dlna'\n[tv.dlna]\nkind = 'dlna'\nhost = '192.0.2.9'\n", "\ndone. Try: rimokon status\n", "setting up Bravia (192.0.2.9) as dlna\n"},
 		{"a TV beside another", box, nil, []discover.Device{tv}, 0, "default = 'dlna'\n[tv.box]\nkind = 'dlna'\nhost = '192.0.2.40'\n[tv.dlna]\nkind = 'dlna'\nhost = '192.0.2.9'\n", "\n* dlna ", ""},
 		{"its speaker", "", nil, []discover.Device{tv, arc}, 0, "default = 'dlna'\n[tv.dlna]\nkind = 'dlna'\nhost = '192.0.2.9'\nspeaker = 'living_room'\n[speaker.living_room]\nkind = 'sonos'\nhost = '192.0.2.16'\n", "", ""},
 		{"two speakers", "", nil, []discover.Device{tv, arc, den}, 0, "default = 'dlna'\n[tv.dlna]\nkind = 'dlna'\nhost = '192.0.2.9'\n[speaker.living_room]\nkind = 'sonos'\nhost = '192.0.2.16'\n[speaker.den]\nkind = 'heos'\nhost = '192.0.2.17'\n", "", ""},
 		{"a speaker's address", box, []string{"192.0.2.17"}, []discover.Device{tv, arc, den}, 0, "default = 'box'\n[tv.box]\nkind = 'dlna'\nhost = '192.0.2.40'\nspeaker = 'den'\n[speaker.den]\nkind = 'heos'\nhost = '192.0.2.17'\n", "found speakers but no TV", ""},
-		{"two TVs", box, nil, []discover.Device{tv, {IP: "192.0.2.14", Kind: "chromecast", Name: "Den TV"}}, 1, box, "  2) Den TV — 192.0.2.14  (Google Cast: casting, volume)\n", "beam: found 2 TVs; pick one: beam setup <ip>\n"},
-		{"nothing", box, nil, nil, 1, box, "", "beam: no TV found. "},
-		{"nothing there", box, []string{"192.0.2.8"}, []discover.Device{tv}, 1, box, "", "beam: 192.0.2.8 didn't answer as a TV or speaker."},
-		{"an odd address", "", []string{"\x1b[2J$(id)"}, nil, 1, "", "", "beam: '[2J$(id)' isn't an address"},
-		{"a name", box, []string{"tv.local"}, []discover.Device{tv}, 1, box, "", "beam: 'tv.local' isn't an address"},
+		{"two TVs", box, nil, []discover.Device{tv, {IP: "192.0.2.14", Kind: "chromecast", Name: "Den TV"}}, 1, box, "  2) Den TV — 192.0.2.14  (Google Cast: casting, volume)\n", "rimokon: found 2 TVs; pick one: rimokon setup <ip>\n"},
+		{"nothing", box, nil, nil, 1, box, "", "rimokon: no TV found. "},
+		{"nothing there", box, []string{"192.0.2.8"}, []discover.Device{tv}, 1, box, "", "rimokon: 192.0.2.8 didn't answer as a TV or speaker."},
+		{"an odd address", "", []string{"\x1b[2J$(id)"}, nil, 1, "", "", "rimokon: '[2J$(id)' isn't an address"},
+		{"a name", box, []string{"tv.local"}, []discover.Device{tv}, 1, box, "", "rimokon: 'tv.local' isn't an address"},
 		{"spaces", "", []string{" 192.0.2.9 "}, []discover.Device{tv}, 0, "default = 'dlna'\n[tv.dlna]\nkind = 'dlna'\nhost = '192.0.2.9'\n", "", ""},
 		{"help", box, []string{"--help"}, []discover.Device{tv}, 0, box, setupHelp, ""},
 	} {
@@ -112,7 +112,7 @@ func TestSetupOfOneThatDoesntAnswer(t *testing.T) {
 		for _, conf := range []string{"", "[tv.box]\nkind = 'dlna'\nhost = '192.0.2.40'\n", "[tv.old]\nkind = '" + kind + "'\nhost = '" + host + "'\nspeaker = 'den'\n"} {
 			setupBox(t, conf, discover.Device{IP: host, Kind: kind, Name: "TV"})
 			code, _, errs, _ := runBeam(t, "setup")
-			if got := configNow(t); code != 1 || got != conf || !strings.Contains(errs, "run beam setup again\n") {
+			if got := configNow(t); code != 1 || got != conf || !strings.Contains(errs, "run rimokon setup again\n") {
 				t.Errorf("%s: exit %d, %q\n%s", kind, code, got, errs)
 			}
 		}
@@ -265,7 +265,7 @@ func TestFirewallWithoutUfw(t *testing.T) {
 	want := "ufw isn't running, so nothing is blocked.\n"
 	if runtime.GOOS == "darwin" {
 		want = "On a Mac there's nothing to add. When macOS asks about incoming connections,\n" +
-			"allow beam for casting.\n"
+			"allow rimokon for casting.\n"
 	}
 	for _, c := range []struct {
 		args       []string
@@ -274,9 +274,9 @@ func TestFirewallWithoutUfw(t *testing.T) {
 	}{
 		{[]string{"firewall"}, 0, want, ""}, {[]string{"firewall", "remove"}, 0, want, ""},
 		{[]string{"-t", "desk", "firewall"}, 0, "desk is controlled over HDMI-CEC, with no network, so there's nothing to let through.\n", ""},
-		{[]string{"firewall", "open"}, 1, "", "beam: usage: beam firewall [remove]\n"},
-		{[]string{"wait-tv", "-1"}, 1, "", "beam: usage: beam wait-tv [seconds]\n"},
-		{[]string{"wait-tv", "1.5"}, 1, "", "beam: usage: beam wait-tv [seconds]\n"}, // the contract tests' seal reads 1.5 as 1.0.0.5
+		{[]string{"firewall", "open"}, 1, "", "rimokon: usage: rimokon firewall [remove]\n"},
+		{[]string{"wait-tv", "-1"}, 1, "", "rimokon: usage: rimokon wait-tv [seconds]\n"},
+		{[]string{"wait-tv", "1.5"}, 1, "", "rimokon: usage: rimokon wait-tv [seconds]\n"}, // the contract tests' seal reads 1.5 as 1.0.0.5
 	} {
 		if code, out, errs, _ := runBeam(t, c.args...); code != c.code || out != c.want || errs != c.says {
 			t.Errorf("%v: exit %d, %q %q", c.args, code, out, errs)
@@ -305,7 +305,7 @@ func TestFirewallOnlyAnAddressInNumbers(t *testing.T) {
 			t.Fatal(err)
 		}
 		code, out, errs, _ := runBeam(t, "firewall")
-		if want := "beam: box is set up as " + host + "; a firewall rule needs its address, in numbers (or run: beam setup)\n"; code != 1 || out != "" || errs != want {
+		if want := "rimokon: box is set up as " + host + "; a firewall rule needs its address, in numbers (or run: rimokon setup)\n"; code != 1 || out != "" || errs != want {
 			t.Errorf("%s: exit %d, %q %q", host, code, out, errs)
 		}
 		if _, err := os.Stat(ran); err == nil {
@@ -363,12 +363,12 @@ func TestPutBack(t *testing.T) {
 		says    string
 	}{
 		{func() error { return nil }, true, ""},
-		{func() error { return syscall.ENOSPC }, true, "beam: couldn't put the settings back as they were: no space left on device\n" +
-			"den may still be there, half set up; to take it out: beam forget den\n"},
-		{func() error { return syscall.ENOSPC }, false, "beam: couldn't put the settings back as they were: no space left on device\n" +
-			"den may have to be paired again: beam setup 192.0.2.40\n"},
-		{func() error { return <-never }, true, "beam: couldn't put the settings back as they were: they're still in use after 20ms\n" +
-			"den may still be there, half set up; to take it out: beam forget den\n"},
+		{func() error { return syscall.ENOSPC }, true, "rimokon: couldn't put the settings back as they were: no space left on device\n" +
+			"den may still be there, half set up; to take it out: rimokon forget den\n"},
+		{func() error { return syscall.ENOSPC }, false, "rimokon: couldn't put the settings back as they were: no space left on device\n" +
+			"den may have to be paired again: rimokon setup 192.0.2.40\n"},
+		{func() error { return <-never }, true, "rimokon: couldn't put the settings back as they were: they're still in use after 20ms\n" +
+			"den may still be there, half set up; to take it out: rimokon forget den\n"},
 	} {
 		restoreTime = time.Minute
 		if strings.Contains(c.says, "20ms") {

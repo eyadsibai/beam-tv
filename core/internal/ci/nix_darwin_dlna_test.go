@@ -132,7 +132,7 @@ func TestDarwinNixDLNAArtifactCoverage(t *testing.T) {
 			return
 		}
 		for _, want := range []string{
-			`./result/bin/beam help | grep -q 'beam help <command>'`,
+			`./result/bin/beam help | grep -q 'rimokon help <command>'`,
 			`packaged=$(readlink ./result/lib/beam-tv/bin/beam)`,
 			`core="$(nix path-info .#beam-core)/bin/beam"`,
 			`test "$packaged" = "$core"`,

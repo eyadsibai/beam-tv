@@ -61,7 +61,7 @@ func TestInTheLog_ARefusalSaysWhyWithoutTheWordGiven(t *testing.T) {
 	h.Beam("use", "garage")
 	h.Beam("use")
 	gone := "beam ERROR use: exit 2 in T: no TV called '…'"
-	h.wantLog(gone, "beam ERROR use: exit 1 in T: usage: beam use <tv>   (see: beam tvs)")
+	h.wantLog(gone, "beam ERROR use: exit 1 in T: usage: rimokon use <tv>   (see: rimokon tvs)")
 }
 
 // beam --complete, which the shells' completions run at each Tab: the lists from the

@@ -228,7 +228,7 @@ func TestANewKeySignsEverybodyOut(t *testing.T) {
 	equals(t, p.Err, "")
 	w.rememberToken()
 	lacks(t, old["Cookie"], w.token)
-	prefix := "beam web is already running: it takes only this new link now, and every phone is signed out.\n\n" +
+	prefix := "rimokon web is already running: it takes only this new link now, and every phone is signed out.\n\n" +
 		"Open this on your phone (on the same Wi-Fi):\n\n  " + w.baseURL() + "/?t=" + w.token + "\n"
 	equals(t, strings.HasPrefix(p.Out, prefix), true)
 	lacks(t, p.Out, "Ctrl+C")
@@ -247,7 +247,7 @@ func TestANewKeySignsEverybodyOut(t *testing.T) {
 	equals(t, w.req("POST", "/api/status", "{}", w.cookie()).code, 200)
 	w.restore()
 	p = w.Beam("web", "--host", "127.0.0.1", "--port", w.port())
-	equals(t, strings.HasPrefix(p.Out, "beam web is already running.\n"), true)
+	equals(t, strings.HasPrefix(p.Out, "rimokon web is already running.\n"), true)
 	if strings.TrimSpace(read(t, w.Path(tokenFile))) != w.token {
 		t.Fatal("the existing key was replaced")
 	}

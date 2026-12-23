@@ -82,7 +82,7 @@ _beam_tool() {
         'foreground:the app on screen' 'adb:network debugging (ADB): set up, check, stop'
         "shot:save a screenshot of the TV (ADB)" "peek:watch the TV's screen in a window (ADB)"
         "playing:what's playing and where (ADB)" 'seek:jump in what is playing (ADB)'
-        'close:stop an app (ADB)' 'moonlight:open Moonlight (beam screen uses it)')
+        'close:stop an app (ADB)' 'moonlight:open Moonlight (rimokon screen uses it)')
       keys=(UP DOWN LEFT RIGHT ENTER BACK HOME MENU INFO SEARCH SETTINGS GUIDE INPUT POWER VOLUMEUP
         VOLUMEDOWN MUTE PLAY PAUSE PLAYPAUSE STOP FF REW NEXT PREV CHANNELUP CHANNELDOWN RED GREEN
         YELLOW BLUE) ;;
@@ -175,10 +175,10 @@ _beam_tool() {
 
 _beam_main() {
   local -a cmds
-  cmds=('help:command help and settings' 'version:installed Beam version' 'setup:find, pair, name and save TVs and speakers' 'tvs:the TVs set up'
+  cmds=('help:command help and settings' 'version:installed Rimokon version' 'setup:find, pair, name and save TVs and speakers' 'tvs:the TVs set up'
     'speakers:the speakers set up' 'use:make this the TV commands go to'
     "link:send the TV's volume and mute to this speaker" 'forget:remove a TV'
-    'discover:list the TVs and speakers on the network' 'adapters:list the HDMI-CEC adapters on this computer' 'doctor:check the setup and say what to fix' 'log:write a log line' 'logs:what Beam did and why it failed' 'status:TV power, app and volume' 'explain:show the intended target without running a command'
+    'discover:list the TVs and speakers on the network' 'adapters:list the HDMI-CEC adapters on this computer' 'doctor:check the setup and say what to fix' 'log:write a log line' 'logs:what Rimokon did and why it failed' 'status:TV power, app and volume' 'explain:show the intended target without running a command'
     'on:turn the TV on' 'off:turn the TV off' 'tv:control the TV' "apps:your favourite apps and which this TV can open" 'sonos:control the Sonos speaker' 'vol:volume: the TV, or its speaker' 'volume:alias for vol'
     mute unmute 'app:open an app (no name: list them)' 'close:close an app, back to what was on'
     "input:list the TV's inputs, or switch to one" 'key:press remote keys' 'notify:a message on the TV'
@@ -225,13 +225,13 @@ _beam_main() {
     if [[ $PREFIX == -* ]]; then
       local -a opts
       opts=('-t:the TV for this command' '--tv:the TV for this command' '-s:the speaker for this command'
-        '--speaker:the speaker for this command' '--sonos:the speaker for this command (older name)' '--help:help' '--version:installed Beam version')
+        '--speaker:the speaker for this command' '--sonos:the speaker for this command (older name)' '--help:help' '--version:installed Rimokon version')
       _describe -t options option opts
     else
       local -a scenes
       local d=${$(_beam_config):h}/scenes
       scenes=($d/*(N.:t))
-      _describe -t commands 'beam command' cmds
+      _describe -t commands 'rimokon command' cmds
       (( $#scenes )) && _describe -t scenes scene scenes
     fi
     return

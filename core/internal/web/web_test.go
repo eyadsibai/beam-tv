@@ -348,7 +348,7 @@ func TestAStopEndsWhatRuns(t *testing.T) {
 	var pid, child int // beam tv on, and what it started
 	for began := time.Now(); child == 0; time.Sleep(10 * time.Millisecond) {
 		if time.Since(began) > 10*time.Second {
-			t.Fatal("beam tv on never started")
+			t.Fatal("rimokon tv on never started")
 		}
 		data, _ := os.ReadFile(pidFile)
 		fmt.Sscan(string(data), &pid, &child)
@@ -359,7 +359,7 @@ func TestAStopEndsWhatRuns(t *testing.T) {
 	case <-time.After(20 * time.Second):
 		t.Fatal("the server didn't end")
 	}
-	for what, pid := range map[string]int{"beam tv on": pid, "what beam tv on started": child} {
+	for what, pid := range map[string]int{"rimokon tv on": pid, "what rimokon tv on started": child} {
 		if syscall.Kill(pid, 0) == nil {
 			syscall.Kill(pid, syscall.SIGKILL)
 			t.Errorf("%s still runs", what)

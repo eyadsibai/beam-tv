@@ -229,7 +229,7 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		}
 		if p != http.ErrAbortHandler {
 			// Not the request: its address may carry the key
-			fmt.Fprintf(os.Stderr, "beam web: error: %v\n%s", p, debug.Stack())
+			fmt.Fprintf(os.Stderr, "rimokon web: error: %v\n%s", p, debug.Stack())
 			beamlog.LogSafe("web", "ERROR", "error in a request", fmt.Sprint(p))
 		}
 		panic(http.ErrAbortHandler) // the connection ends here
@@ -430,7 +430,7 @@ func (q *request) home() {
 	if given := q.URL.Query().Get("t"); given != "" {
 		current := q.key()
 		if !same(given, current) {
-			q.text(403, "That link is out of date. Run beam web and open the new one.")
+			q.text(403, "That link is out of date. Run rimokon web and open the new one.")
 			return
 		}
 		q.send(303, nil, "text/plain; charset=utf-8", "Location", "/",
@@ -438,7 +438,7 @@ func (q *request) home() {
 		return
 	}
 	if !q.authorized() {
-		q.text(403, "Open the link that beam web printed (or scan its QR code).")
+		q.text(403, "Open the link that rimokon web printed (or scan its QR code).")
 		return
 	}
 	q.send(200, page, "text/html; charset=utf-8",

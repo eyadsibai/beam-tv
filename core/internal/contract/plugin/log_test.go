@@ -223,7 +223,7 @@ func TestLog_TheBarsCommandWordsAreBeams(t *testing.T) {
 			}
 			for _, m := range pattern.FindAllStringSubmatch(commandWords, -1) {
 				if m[1] != "" && !known[m[1]] {
-					t.Errorf("%s would redact the Beam command word %q", folder.name, m[1])
+					t.Errorf("%s would redact the Rimokon command word %q", folder.name, m[1])
 				}
 			}
 		})

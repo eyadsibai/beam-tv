@@ -135,7 +135,7 @@ func (b *bridge) log(note string) { b.logSafe(note, "", note) }
 // text, redacted).
 func (b *bridge) logSafe(note, safe, detail string) {
 	b.errMu.Lock()
-	fmt.Fprintln(b.o.Stderr, "beam mpris: "+note)
+	fmt.Fprintln(b.o.Stderr, "rimokon mpris: "+note)
 	b.errMu.Unlock()
 	beamlog.LogSafe("mpris", "WARN", safe, detail)
 }
@@ -385,7 +385,7 @@ func (b *bridge) reply(m *dbus.Message, sig dbus.Signature, args ...any) {
 		select {
 		case <-b.conn.Done():
 		default:
-			b.conn.ReplyError(m, "org.freedesktop.DBus.Error.Failed", "beam mpris couldn't send its answer: "+clean(err.Error()))
+			b.conn.ReplyError(m, "org.freedesktop.DBus.Error.Failed", "rimokon mpris couldn't send its answer: "+clean(err.Error()))
 		}
 	}
 }
@@ -620,7 +620,7 @@ func (b *bridge) watchTV() {
 			var start *exec.Error
 			var path *os.PathError
 			if errors.As(err, &start) || errors.As(err, &path) {
-				b.log("can't run beam: " + err.Error())
+				b.log("can't run rimokon: " + err.Error())
 			}
 		}
 		st := parseTVStatus(out.String(), code)

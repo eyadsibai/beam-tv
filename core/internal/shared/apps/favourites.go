@@ -133,7 +133,7 @@ func Check(names []string, tv *TV, listed []Listed, checked bool) *py.Object {
 		can := func(id string) { row.Set("id", id).Set("available", true) }
 		switch {
 		case tv == nil:
-			row.Set("reason", "no TV set up (beam setup)")
+			row.Set("reason", "no TV set up (rimokon setup)")
 		case kind == "dlna":
 			row.Set("reason", "this TV is for casting only")
 		case kind == "cec":
@@ -147,7 +147,7 @@ func Check(names []string, tv *TV, listed []Listed, checked bool) *py.Object {
 			case LooksLikePackage(name):
 				can(name)
 			default:
-				row.Set("reason", "not an app Beam knows on Android TV; add its package name to apps in config.toml")
+				row.Set("reason", "not an app Rimokon knows on Android TV; add its package name to apps in config.toml")
 			}
 		case listed != nil:
 			var ids []string
@@ -174,7 +174,7 @@ func Check(names []string, tv *TV, listed []Listed, checked bool) *py.Object {
 			case LooksLikeID(name):
 				can(name)
 			default:
-				row.Set("reason", "the TV didn't list its apps, and Beam doesn't know this one's ID")
+				row.Set("reason", "the TV didn't list its apps, and Rimokon doesn't know this one's ID")
 			}
 		case kind == "lg": // the TV didn't answer and nothing is saved: the names Beam knows
 			switch {

@@ -120,7 +120,7 @@ func TestSpawn_AFailure(t *testing.T) {
 	b.o.Stderr = &stderr
 	b.spawn("sh", "-c", "echo 'cast: no such file: /home/u/secret.mkv' >&2; exit 1", "/home/u/secret.mkv")
 	b.work.Wait()
-	if !strings.HasPrefix(stderr.String(), "beam mpris: -c ") || !strings.HasSuffix(stderr.String(), " failed: cast: no such file: /home/u/secret.mkv\n") {
+	if !strings.HasPrefix(stderr.String(), "rimokon mpris: -c ") || !strings.HasSuffix(stderr.String(), " failed: cast: no such file: /home/u/secret.mkv\n") {
 		t.Errorf("stderr %q", stderr.String())
 	}
 	log, _ := os.ReadFile(os.Getenv("XDG_STATE_HOME") + "/rimokon/beam.log")

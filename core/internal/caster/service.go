@@ -441,7 +441,7 @@ func (s *Service) safely(what string, do func() error) (err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			s.log.crash(what, r, debug.Stack())
-			err = errors.New("something went wrong in Beam; see: beam logs")
+			err = errors.New("something went wrong in Rimokon; see: rimokon logs")
 		}
 	}()
 	err = do()

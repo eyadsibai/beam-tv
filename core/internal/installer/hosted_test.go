@@ -263,7 +263,7 @@ func TestHostedCheckoutInstaller(t *testing.T) {
 		f := hostedInstallerFixtureFor(t, artifact)
 		f.stub("omarchy-restart-shell", "exit 1\n")
 		result := f.ok("--build-only")
-		if result.out != "built beam\n" || result.err != "" {
+		if result.out != "built rimokon\n" || result.err != "" {
 			t.Errorf("build-only: %q, %q", result.out, result.err)
 		}
 		entries, err := os.ReadDir(f.home)

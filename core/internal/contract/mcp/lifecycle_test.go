@@ -171,12 +171,12 @@ func TestMCPHelpAndExtraArguments(t *testing.T) {
 	if r.Code != 0 || r.Err != "" {
 		t.Fatalf("mcp --help: %+v", r)
 	}
-	for _, phrase := range []string{"usage: beam mcp [-h]\n", "MCP server", "`beam` with the argument", "youtube_play"} {
+	for _, phrase := range []string{"usage: rimokon mcp [-h]\n", "MCP server", "`rimokon` with the argument", "youtube_play"} {
 		if !strings.Contains(r.Out, phrase) {
 			t.Errorf("mcp --help omitted %q: %s", phrase, r.Out)
 		}
 	}
-	f.With("COLUMNS=80").Beam("mcp", "serve").Want(2, "", "usage: beam mcp [-h]\nbeam mcp: error: unrecognized arguments: serve\n")
+	f.With("COLUMNS=80").Beam("mcp", "serve").Want(2, "", "usage: rimokon mcp [-h]\nrimokon mcp: error: unrecognized arguments: serve\n")
 }
 
 func TestMCPLogRecordsTheCommandWithoutPrivateArguments(t *testing.T) {
@@ -312,7 +312,7 @@ func TestGoneCurrentTVDoesNotStopANamedTVOrScene(t *testing.T) {
 	var state lg.State
 	sim.State(&state)
 	if state.Power == "off" {
-		t.Error("a scene with the name of a Beam command turned off the TV")
+		t.Error("a scene with the name of a Rimokon command turned off the TV")
 	}
 	c.ok("run_scene", object{"name": "night"})
 	sim.State(&state)

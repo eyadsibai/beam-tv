@@ -31,7 +31,7 @@ func TestNothingAboutTheTVAndTheSpeakerItStartedWith(t *testing.T) {
 	child := w.env()
 	for k := range stale {
 		if _, ok := child[k]; ok {
-			t.Errorf("stale %s was passed to beam", k)
+			t.Errorf("stale %s was passed to rimokon", k)
 		}
 	}
 }
@@ -56,8 +56,8 @@ func TestItKeepsToItsTVAndSpeaker(t *testing.T) {
 	w.lastCommand(slices.Concat(pin, []string{"tv", "play"}), "")
 	equals(t, w.env()["BEAM_TV"], "bedroom")
 	equals(t, w.api("status", nil)["data"].(object)["pinned"], true)
-	equals(t, w.refused("use", object{"tv": "living"}), "this page is pinned to bedroom (beam -t)")
-	const why = "this beam web is pinned to bedroom (beam -t)"
+	equals(t, w.refused("use", object{"tv": "living"}), "this page is pinned to bedroom (rimokon -t)")
+	const why = "this rimokon web is pinned to bedroom (rimokon -t)"
 	equals(t, w.refused("link", object{"url": "https://a/", "all": true}), why)
 	h := plus(jsonHeader, headers{"X-Beam-Token": w.token})
 	for _, extra := range []object{{"tv": "living"}, {"all": true}} {
@@ -81,7 +81,7 @@ func TestWhatItPrints(t *testing.T) {
 	said := "\nOpen this on your phone (on the same Wi-Fi):\n\n  " + w.baseURL() + "/?t=" + w.token + "\n\n" +
 		"Keep the link to yourself: it's the key to the remote. On the phone, add the page to\n" +
 		"the home screen. To send pages from a browser, paste it into the Send to TV extension.\n" +
-		"\x60beam web --new-token\x60 signs every phone and browser out. Ctrl+C stops it.\n\n"
+		"\x60rimokon web --new-token\x60 signs every phone and browser out. Ctrl+C stops it.\n\n"
 	w.Until("all of the startup text", func() bool { return w.proc.Out() == said })
 	equals(t, w.proc.Err(), "")
 }
@@ -162,7 +162,7 @@ func TestAPortThatIsTaken(t *testing.T) {
 		must(t, err)
 		p := w.Beam(append([]string{"web", "--host", "127.0.0.1", "--port", port}, args...)...)
 		equals(t, p.Code, 1)
-		if p.Out != "" || p.Err != "beam web: can't listen on "+address+" (Address already in use); try --port\n" {
+		if p.Out != "" || p.Err != "rimokon web: can't listen on "+address+" (Address already in use); try --port\n" {
 			t.Fatal("unexpected output for an occupied port")
 		}
 		if read(t, w.Path(tokenFile)) != token {
@@ -182,7 +182,7 @@ func TestATVThatIsNotThere(t *testing.T) {
 
 func TestTheHelpAndWrongOptions(t *testing.T) {
 	w := newRemote(t).With("COLUMNS=80")
-	const usage = "usage: beam web [-h] [--host HOST] [--port PORT] [--new-token]\n"
+	const usage = "usage: rimokon web [-h] [--host HOST] [--port PORT] [--new-token]\n"
 	p := w.Beam("web", "--help")
 	equals(t, p.Code, 0)
 	equals(t, p.Err, "")
@@ -197,7 +197,7 @@ func TestTheHelpAndWrongOptions(t *testing.T) {
 		{[]string{"--port"}, "argument --port: expected one argument"},
 		{[]string{"now"}, "unrecognized arguments: now"},
 	} {
-		w.Beam(append([]string{"web"}, tc.args...)...).Want(2, "", usage+"beam web: error: "+tc.why+"\n")
+		w.Beam(append([]string{"web"}, tc.args...)...).Want(2, "", usage+"rimokon web: error: "+tc.why+"\n")
 	}
 }
 
@@ -228,7 +228,7 @@ func TestItsEnvIsWholeWhileOtherRunsWriteIt(t *testing.T) {
 	for range 4 {
 		p := w.Script(`beam status --json >/dev/null || exit
 while [ ! -e "$HOME/seen" ]; do sleep 0.01; done
-for i in $(seq 2 30); do beam status --json >/dev/null || exit; done`)
+for i in $(seq 2 30); do rimokon status --json >/dev/null || exit; done`)
 		p.CloseInput()
 		writers = append(writers, p)
 	}

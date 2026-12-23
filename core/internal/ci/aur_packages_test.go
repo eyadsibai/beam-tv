@@ -391,8 +391,8 @@ func TestOtherPackagesRetireBeamCoreLink(t *testing.T) {
 // and the release. Keep this check runnable on Linux as well.
 func TestMacFirewallNamesInstalledBeam(t *testing.T) {
 	source := packagingRead(t, filepath.Join(packagingRoot(t), "core/internal/cli/firewall.go"))
-	if strings.Contains(source, "allow beam-core for casting") || !strings.Contains(source, "allow beam for casting") {
-		t.Error("the Mac firewall advice must name beam")
+	if strings.Contains(source, "allow beam for casting") || !strings.Contains(source, "allow rimokon for casting") {
+		t.Error("the Mac firewall advice must name rimokon")
 	}
 }
 

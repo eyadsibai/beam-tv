@@ -22,7 +22,7 @@ import (
 // Help is beam mpris --help.
 const Help = `mpris — show the living-room TV as a media player (MPRIS) on the session bus.
 
-  beam mpris          run in the foreground until SIGTERM / Ctrl-C
+  rimokon mpris       run in the foreground until SIGTERM / Ctrl-C
 
 Desktop media keys, playerctl, and bar media widgets (Omarchy's included) then
 control what's on the TV:
@@ -31,15 +31,15 @@ control what's on the TV:
     next/previous, stop, all through the cast service;
   - otherwise, while the TV is on with a media app in front (not the home
     screen, an HDMI input, or Moonlight): play/pause/stop and fast-forward /
-    rewind (as next / previous) through ` + "`beam tv`" + `.
+    rewind (as next / previous) through ` + "`rimokon tv`" + `.
 
 The player (org.mpris.MediaPlayer2.rimokon) is only on the bus while there's
 something on the TV to control, so the laptop's own players keep the media keys
 the rest of the time. A second copy exits quietly. Settings come from
-~/.config/beam/config.toml: default selects the TV (dlna, chromecast: casting
+~/.config/rimokon/config.toml: default selects the TV (dlna, chromecast: casting
 only), and the TV's speaker field links its speaker. BEAM_TV, BEAM_SPEAKER and
 BEAM_SONOS are environment overrides. When a speaker is linked, volume isn't
-offered here, since ` + "`beam vol`" + ` would change the speaker.
+offered here, since ` + "`rimokon vol`" + ` would change the speaker.
 `
 
 const (

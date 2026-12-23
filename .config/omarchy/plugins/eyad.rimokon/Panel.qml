@@ -136,7 +136,7 @@ Panel {
     if (code === 4) return strings.t("panel.needsQuickshell")
     if (code === 78) return strings.t("service.migrationRequired")
     var lines = String(err || "").trim().split("\n")
-    return lines[lines.length - 1].replace(/^beam: /, "") || strings.t("panel.windowFailed")
+    return lines[lines.length - 1].replace(/^(?:beam|rimokon): /, "") || strings.t("panel.windowFailed")
   }
   Process {
     id: windowCheck

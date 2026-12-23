@@ -24,7 +24,7 @@ const (
 	found = `{"id": "aaaaaaaaaaa", "title": "Rain", "channel": "C", "duration": 60, "live": false, "views": null}` + "\n"
 	// What yt-dlp is run with: the rest of its options, the search among them, on stdin
 	ytArgs      = "--flat-playlist\n-J\n--no-warnings\n--config-locations\n-\n"
-	searchUsage = "beam: usage: beam youtube search [--on-tv] <query> | --stdin\n"
+	searchUsage = "beam: usage: rimokon youtube search [--on-tv] <query> | --stdin\n"
 )
 
 // tvsOfEveryKind are a home's TVs, one of each kind, none of which answers.
@@ -193,7 +193,7 @@ func TestSearch_WhatsRefused(t *testing.T) {
 		Want(2, "", "beam: the line on stdin is longer than 16 KB\n")
 	// A link isn't a search: it's played, or cast
 	h.Input("https://youtu.be/dQw4w9WgXcQ?t=s3cret\n").Beam("-t", "box", "youtube", "search", "--stdin").Want(1, "",
-		"beam: that's a link, not a search: play it with beam tv youtube (a YouTube video) or beam cast (any other link)\n")
+		"beam: that's a link, not a search: play it with rimokon tv youtube (a YouTube video) or rimokon cast (any other link)\n")
 	if a, _ := ytGot(t, h); a != "" {
 		t.Errorf("ran yt-dlp: %q", a)
 	}

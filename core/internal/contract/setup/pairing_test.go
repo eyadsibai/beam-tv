@@ -69,7 +69,7 @@ func TestAndroidTV_CodesThatAreWrong(t *testing.T) {
 	wrong.WrongChecksum = true
 	r := h.setup(atvDevices, []contract.Answer{atvName, wrong, wrong, wrong})
 	if r.Code != 1 || strings.Count(r.Out, "that code didn't match; try again\n") != 3 ||
-		!strings.HasSuffix(r.Out, "\nbeam: pairing didn't finish; run beam setup again\n") {
+		!strings.HasSuffix(r.Out, "\nrimokon: pairing didn't finish; run rimokon setup again\n") {
 		t.Errorf("exit %d; the terminal shows %q", r.Code, r.Out)
 	}
 	if h.hasConfig() {
@@ -88,7 +88,7 @@ func TestAndroidTV_ADB(t *testing.T) {
 	asks := `Does the TV have "Wireless debugging"? [y/N] `
 	// Each way out of it leaves the TV set up, without adb; a signal ends setup too
 	for _, e := range []end{
-		{"the end of input", contract.Answer{Type: "\x04"}, 0, "androidtv: no answer given\nskipped; any time later: beam -t attic tv adb setup\n"},
+		{"the end of input", contract.Answer{Type: "\x04"}, 0, "androidtv: no answer given\nskipped; any time later: rimokon -t attic tv adb setup\n"},
 		{"Ctrl-C", contract.Answer{Type: "\x03"}, 130, ""},
 		{"SIGTERM", contract.Answer{Signal: syscall.SIGTERM}, 143, ""},
 	} {
@@ -107,7 +107,7 @@ func TestAndroidTV_ADB(t *testing.T) {
 	}
 	r := h.setup(atvDevices, []contract.Answer{code, asked(adbAsk, "y"), asked(asks, "n"), asked("press Enter to connect", "")})
 	ended(t, r)
-	if !strings.Contains(r.Out, "\nnetwork debugging is set up ("+atvIP+":5555). Now: beam -t attic tv shot") {
+	if !strings.Contains(r.Out, "\nnetwork debugging is set up ("+atvIP+":5555). Now: rimokon -t attic tv shot") {
 		t.Errorf("the terminal shows %q", r.Out)
 	}
 	if got := h.conf(); !regexp.MustCompile(`\Adefault = 'attic'\n\[tv\.attic\]\nkind = 'androidtv'\nhost = '[^']+'\nmac = '[^']+'\nadb = true\n(cast = '[^']+'\n)?\z`).MatchString(got) {
@@ -327,7 +327,7 @@ func TestSamsungTV_ANewOne(t *testing.T) {
 func TestSamsungTV_OneThatRefuses(t *testing.T) {
 	h := newHome(t)
 	r := h.setup([]contract.Device{tv("samsung", samsungIP, "deny")}, nil)
-	if r.Code != 1 || !strings.HasSuffix(r.Err, "\nbeam: pairing didn't finish; run beam setup again\n") {
+	if r.Code != 1 || !strings.HasSuffix(r.Err, "\nbeam: pairing didn't finish; run rimokon setup again\n") {
 		t.Errorf("exit %d, stderr %q", r.Code, r.Err)
 	}
 	if h.hasConfig() || h.exists(token) {

@@ -47,7 +47,7 @@ func TestSoco(t *testing.T) {
 	}
 	t.Setenv("PATH", t.TempDir())
 	code, _, errs, _ = runBeam(t, "sonos", "start")
-	if want := "beam: beam sonos knows volume, relative_volume, mute, playback, state, play, pause, stop and track; for 'start', install soco-cli\n"; code != 1 || errs != want {
+	if want := "rimokon: rimokon sonos knows volume, relative_volume, mute, playback, state, play, pause, stop and track; for 'start', install soco-cli\n"; code != 1 || errs != want {
 		t.Errorf("without soco-cli: exit %d %q", code, errs)
 	}
 }
@@ -137,7 +137,7 @@ func TestSonosWithNoAddress(t *testing.T) {
 	soco(t, "echo ran\n")
 	for _, cmd := range []string{"pause", "volume"} {
 		code, out, errs, _ := runBeam(t, "sonos", cmd)
-		if want := "beam: the Sonos has no address; set host in its [speaker.<name>] table\n"; code != 1 || out != "" || errs != want {
+		if want := "rimokon: the Sonos has no address; set host in its [speaker.<name>] table\n"; code != 1 || out != "" || errs != want {
 			t.Errorf("%s: exit %d %q %q", cmd, code, out, errs)
 		}
 	}
@@ -152,7 +152,7 @@ func TestSocoThatCannotRun(t *testing.T) {
 	}
 	t.Setenv("PATH", dir)
 	code, _, errs, b := runBeam(t, "sonos", "start")
-	if want := "beam: can't run soco-cli's sonos: [Errno 2] No such file or directory"; code != 1 || !strings.HasPrefix(errs, want) || b.logErr != "" {
+	if want := "rimokon: can't run soco-cli's sonos: [Errno 2] No such file or directory"; code != 1 || !strings.HasPrefix(errs, want) || b.logErr != "" {
 		t.Errorf("exit %d %q, logged %q", code, errs, b.logErr)
 	}
 }

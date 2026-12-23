@@ -151,7 +151,7 @@ func TestStandaloneTVLogsNeverNamePrivateInputs(t *testing.T) {
 			}
 		}
 		if r := runLogCLI(t, link+"\n", "log", "plugin", "WARN", "--stdin"); r.code != 0 {
-			t.Fatalf("beam log exited %d", r.code)
+			t.Fatalf("rimokon log exited %d", r.code)
 		}
 	}
 	text := logCLIText(t)
@@ -171,7 +171,7 @@ func TestStandaloneTVLogsNeverNamePrivateInputs(t *testing.T) {
 	line := regexp.MustCompile("^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d\\.\\d{3}[+-]\\d{4} [a-z][a-z0-9-]* (DEBUG|INFO|WARN|ERROR) \\[\\d+\\] .*$")
 	for _, ln := range strings.Split(strings.TrimSuffix(text, "\n"), "\n") {
 		if !line.MatchString(ln) {
-			t.Fatal("invalid line format in Beam's log")
+			t.Fatal("invalid line format in Rimokon's log")
 		}
 	}
 	if seen, err := os.ReadFile(filepath.Join(home, "searched")); err != nil || string(seen) != ".\n.\n" {
@@ -185,14 +185,14 @@ func TestStandaloneQuietReadAndUnknownWordLogging(t *testing.T) {
 	t.Setenv("BEAM_DEBUG", "0")
 	const private = "frobnicate-s3cretT0ken"
 	first := runLogCLI(t, "", private)
-	if first.code != 1 || first.out != "" || first.errs != "beam: unknown command or scene '"+private+"' (beam --help, beam scenes)\n" {
+	if first.code != 1 || first.out != "" || first.errs != "rimokon: unknown command or scene '"+private+"' (rimokon --help, rimokon scenes)\n" {
 		t.Fatal("unexpected unknown-word response")
 	}
 	if r := runLogCLI(t, "", "tvs"); r.code != 0 {
-		t.Errorf("beam tvs exited %d", r.code)
+		t.Errorf("rimokon tvs exited %d", r.code)
 	}
 	log := logCLIText(t)
-	line := regexp.MustCompile("^\\S+ beam(?:-core)? ERROR \\[\\d+\\] unknown: exit 1 in \\d+\\.\\d\\ds: unknown command or scene '…' \\(beam --help, beam scenes\\)\\n$")
+	line := regexp.MustCompile("^\\S+ beam(?:-core)? ERROR \\[\\d+\\] unknown: exit 1 in \\d+\\.\\d\\ds: unknown command or scene '…' \\(rimokon --help, rimokon scenes\\)\\n$")
 	if !line.MatchString(log) {
 		t.Fatal("the unknown word did not produce one private error line, or the quiet read was logged")
 	}
@@ -246,7 +246,7 @@ func TestStandaloneChildStartFailuresHaveOneLogLine(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := runLogCLI(t, "", "cast", "play", "/private/"+marker+".mkv")
-	if r.code != 126 || !strings.HasPrefix(r.errs, "beam: cast: ") {
+	if r.code != 126 || !strings.HasPrefix(r.errs, "rimokon: cast: ") {
 		t.Errorf("broken child: exit %d", r.code)
 	}
 	if _, err := os.Stat(filepath.Join(second, "ran")); !os.IsNotExist(err) {
@@ -269,7 +269,7 @@ func TestStandaloneChildStartFailuresHaveOneLogLine(t *testing.T) {
 		t.Fatal(err)
 	}
 	r = runLogCLI(t, "", "cast", "play", "/private/"+marker+".mkv")
-	if r.code != 127 || r.errs != "beam: cast: command not found\n" {
+	if r.code != 127 || r.errs != "rimokon: cast: command not found\n" {
 		t.Errorf("missing child: exit %d, unexpected diagnostic", r.code)
 	}
 	if strings.Contains(logCLIText(t), marker) {
@@ -365,7 +365,7 @@ func TestStandaloneMissingTVOptionValueGetsACommandLog(t *testing.T) {
 	t.Setenv("BEAM_DEBUG", "0")
 	t.Setenv("BEAM_LOG_DEBUG", "0")
 	r := runLogCLI(t, "", "-t")
-	if r.code != 2 || r.out != "" || r.errs != "beam: -t needs a TV name\n" {
+	if r.code != 2 || r.out != "" || r.errs != "rimokon: -t needs a TV name\n" {
 		t.Errorf("missing -t value: exit %d, stdout %q, stderr %q", r.code, r.out, r.errs)
 	}
 	log := logCLIText(t)

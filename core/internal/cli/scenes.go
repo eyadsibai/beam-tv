@@ -14,6 +14,7 @@ import (
 
 	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/naming"
 )
 
 // Scenes: ~/.config/beam/scenes/<name>, a beam command a line, run by beam <name>, and listed by
@@ -57,11 +58,11 @@ func (b *beam) sceneClash(name string) {
 	mv := fmt.Sprintf("rename it: mv %s %s", bashQuote(path), bashQuote(path+"-scene"))
 	switch {
 	case name == "youtube": // beam youtube alone still runs it
-		fmt.Fprintf(b.stderr, "beam: the scene 'youtube' has the name of a beam command: 'beam youtube' with nothing after it "+
-			"still runs it, but beam web and the MCP server hide it; %s\n", mv)
+		fmt.Fprintf(b.stderr, "%s: the scene 'youtube' has the name of a rimokon command: 'rimokon youtube' with nothing after it "+
+			"still runs it, but rimokon web and the MCP server hide it; %s\n", naming.Command(), mv)
 	case isCommand(name):
-		fmt.Fprintf(b.stderr, "beam: the scene '%s' has the name of a beam command: 'beam %s' runs the command instead "+
-			"(the bar's and the Mac app's scene buttons too), and beam web and the MCP server hide it; %s\n", name, name, mv)
+		fmt.Fprintf(b.stderr, "%s: the scene '%s' has the name of a rimokon command: 'rimokon %s' runs the command instead "+
+			"(the bar's and the Mac app's scene buttons too), and rimokon web and the MCP server hide it; %s\n", naming.Command(), name, name, mv)
 	}
 }
 
@@ -70,7 +71,7 @@ func (b *beam) sceneClash(name string) {
 // lines are for, worked out before its first line as the bash beam does.
 func (b *beam) sceneOrUnknown(ctx context.Context, name string, tv *config.Dict) int {
 	if !isScene(name) {
-		return b.die(fmt.Sprintf("unknown command or scene '%s' (beam --help, beam scenes)", name))
+		return b.die(fmt.Sprintf("unknown command or scene '%s' (rimokon --help, rimokon scenes)", name))
 	}
 	if i := slices.Index(b.scenes, name); i >= 0 {
 		return b.die(goesRound(b.scenes[i:]))
@@ -91,11 +92,11 @@ func (b *beam) sceneOrUnknown(ctx context.Context, name string, tv *config.Dict)
 		return code
 	}
 	for _, l := range lines {
-		fmt.Fprintf(b.stdout, "> beam %s\n", l.shown)
+		fmt.Fprintf(b.stdout, "> rimokon %s\n", l.shown)
 		if code := b.sceneLine(name, l.words, ownRun(l.words[0]), tv); code != 0 {
 			if b.endBy == 0 {
 				verb, _ := beamlog.Name(pastOptions(l.words), isScene)
-				b.logErr = fmt.Sprintf("its line %d (beam %s) ended with exit %d", l.n, verb, code)
+				b.logErr = fmt.Sprintf("its line %d (rimokon %s) ended with exit %d", l.n, verb, code)
 			}
 			return code
 		}
@@ -253,7 +254,7 @@ func (b *beam) sceneMistake(words []string) error {
 	if len(words) == 0 || isCommand(words[0]) || isScene(words[0]) {
 		return nil
 	}
-	return fmt.Errorf("unknown command or scene '%s' (beam --help, beam scenes)", words[0])
+	return fmt.Errorf("unknown command or scene '%s' (rimokon --help, rimokon scenes)", words[0])
 }
 
 // ownRun says whether a scene's line, by its first word, is for another TV or speaker: its
@@ -286,7 +287,7 @@ func pastOptions(words []string) []string {
 func (b *beam) sceneLine(scene string, words []string, own bool, tv *config.Dict) int {
 	exe := b.beamNow()
 	if exe == "" {
-		return b.die("can't run beam for the scene's line: executable not found")
+		return b.die("can't run rimokon for the scene's line: executable not found")
 	}
 	cmd := exec.Command(exe, words...)
 	drop := []string{"BEAM_SCENE_TV", "BEAM_TV", "BEAM_SCENES"}
@@ -318,7 +319,7 @@ func (b *beam) sceneLine(scene string, words []string, own bool, tv *config.Dict
 		return b.stoppedBy(sig)
 	}
 	if !started {
-		return b.die(fmt.Sprintf("can't run beam for the scene's line: %v", err))
+		return b.die(fmt.Sprintf("can't run rimokon for the scene's line: %v", err))
 	}
 	return codeOf(err)
 }

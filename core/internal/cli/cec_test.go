@@ -41,7 +41,7 @@ func TestWhereATVWorksComesFirst(t *testing.T) {
 		{opKey, nil, "key", true, 1, "cectv: needs Linux\n"},
 		{opToolStatus, nil, "status", true, 1, "cectv: needs Linux\n"},
 		{opToolHelp, nil, "", true, 0, ""},
-		{opAppsAll, nil, "apps", false, 2, "beam: the desk (cec) can't list its apps\n"},
+		{opAppsAll, nil, "apps", false, 2, "rimokon: the desk (cec) can't list its apps\n"},
 	} {
 		var out, errOut bytes.Buffer
 		cmd := &command{beam: &beam{stdout: &out, stderr: &errOut}, kind: "cec", drv: notHere{cec}}
@@ -49,7 +49,7 @@ func TestWhereATVWorksComesFirst(t *testing.T) {
 		if code != c.code || errOut.String() != c.says {
 			t.Errorf("%s: exit %d, %q", c.verb, code, errOut.String())
 		}
-		if (c.o == opToolHelp) != strings.Contains(out.String(), "beam tv find") {
+		if (c.o == opToolHelp) != strings.Contains(out.String(), "rimokon tv find") {
 			t.Errorf("%s: out %q", c.verb, out.String())
 		}
 	}
@@ -57,10 +57,10 @@ func TestWhereATVWorksComesFirst(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	cmd := &command{beam: &beam{stdout: &bytes.Buffer{}, stderr: &bytes.Buffer{}}, kind: "cec", drv: notHere{cec}}
 	if code := cmd.dispatch(context.Background(), opStatus, nil, nil, "status", true); code != 0 {
-		t.Errorf("beam status: exit %d", code)
+		t.Errorf("rimokon status: exit %d", code)
 	}
 	// A TV that does work here: the refusals by name
-	for verb, want := range map[string]string{"app": "can't open apps\n", "dance": "unknown command 'dance'; see: beam tv --help\n"} {
+	for verb, want := range map[string]string{"app": "can't open apps\n", "dance": "unknown command 'dance'; see: rimokon tv --help\n"} {
 		var errOut bytes.Buffer
 		cmd := &command{beam: &beam{stdout: &bytes.Buffer{}, stderr: &errOut}, kind: "cec", drv: fakeDriver{s: offTV{}}}
 		if code := cmd.dispatch(context.Background(), opNone, nil, nil, verb, true); code == 0 || !strings.HasSuffix(errOut.String(), want) {
@@ -102,7 +102,7 @@ func TestCECIsASupporter(t *testing.T) {
 		t.Error("cec: off Linux, dispatch wouldn't say it needs Linux")
 	}
 	if _, ok := drv.(device.ToolCommander); !ok {
-		t.Error("cec: beam adapters has no find")
+		t.Error("cec: rimokon adapters has no find")
 	}
 }
 
@@ -121,19 +121,19 @@ func TestAdapters(t *testing.T) {
 	}
 	for _, args := range [][]string{{"adapters"}, {"adapters", "--json"}, {"-t", "nosuch", "adapters"}} {
 		// off Linux it says it needs Linux
-		if code, err := run(args...); code != 1 || !strings.HasPrefix(err, "beam: cec-client isn't installed.") &&
-			!strings.HasPrefix(err, "beam: HDMI-CEC needs Linux") {
+		if code, err := run(args...); code != 1 || !strings.HasPrefix(err, "rimokon: cec-client isn't installed.") &&
+			!strings.HasPrefix(err, "rimokon: HDMI-CEC needs Linux") {
 			t.Errorf("%q: exit %d, %q", args, code, err)
 		}
 	}
 	for _, args := range [][]string{{"adapters", "x"}, {"adapters", "--json", "x"}, {"adapters", "--json", "--json"}} {
-		if code, err := run(args...); code != 2 || err != "beam: usage: beam adapters [--json]\n" {
+		if code, err := run(args...); code != 2 || err != "rimokon: usage: rimokon adapters [--json]\n" {
 			t.Errorf("%q: exit %d, %q", args, code, err)
 		}
 	}
 	sandbox(t, "[tv.desk]\nkind = 'cec'\nhost = 'auto'\n")
 	t.Setenv("PATH", t.TempDir())
-	if code, err := run("desk", "adapters", "x"); code != 2 || err != "beam: usage: beam adapters [--json]\n" {
+	if code, err := run("desk", "adapters", "x"); code != 2 || err != "rimokon: usage: rimokon adapters [--json]\n" {
 		t.Errorf("desk adapters: exit %d, %q", code, err)
 	}
 }

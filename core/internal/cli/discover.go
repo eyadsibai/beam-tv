@@ -13,6 +13,7 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/discover"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/naming"
 )
 
 // wanted is what's given to beam setup, without the spaces around it: an address in numbers, or
@@ -23,7 +24,7 @@ func wanted(given string) (string, error) {
 		return want, nil
 	}
 	if a, err := netip.ParseAddr(want); err != nil || !a.Is4() {
-		return "", fmt.Errorf("'%s' isn't an address Beam can ask; give the TV's in numbers, like 192.168.1.20", discover.Clean(want))
+		return "", fmt.Errorf("'%s' isn't an address Rimokon can ask; give the TV's in numbers, like 192.168.1.20", discover.Clean(want))
 	}
 	return want, nil
 }
@@ -56,7 +57,7 @@ func (b *beam) discoverUntil(ctx context.Context, asJSON bool, s *config.Dict) e
 	case asJSON:
 		out = devicesJSON(devices, setUpAs)
 	case len(devices) == 0:
-		out = "nothing found (see: beam setup --help)\n"
+		out = "nothing found (see: rimokon setup --help)\n"
 	default:
 		rows := make([][]string, len(devices))
 		for i, d := range devices {
@@ -123,7 +124,7 @@ func search(ctx context.Context, want string, stderr io.Writer) []discover.Devic
 		}
 	}
 	if err == nil && len(nets) == 0 {
-		fmt.Fprintln(stderr, "beam: this computer isn't on a home network now (no Wi-Fi or cable with a private address)")
+		fmt.Fprintln(stderr, naming.Command()+": this computer isn't on a home network now (no Wi-Fi or cable with a private address)")
 		return nil
 	}
 	var devices []discover.Device
@@ -138,9 +139,9 @@ func search(ctx context.Context, want string, stderr io.Writer) []discover.Devic
 		beamlog.LogSafe("beam-core", "DEBUG", fmt.Sprintf("discover: another program has UDP port %d, so the search went out from any free one", discover.CastingPort()), "")
 	}
 	if err != nil {
-		fmt.Fprintln(stderr, "beam: couldn't search the network:", err)
+		fmt.Fprintln(stderr, naming.Command()+": couldn't search the network:", err)
 	} else if short.PortTaken && len(devices) == 0 {
-		fmt.Fprintf(stderr, "beam: another program has UDP port %d, which the search uses: a firewall may have hidden an LG TV\n", discover.CastingPort())
+		fmt.Fprintf(stderr, "%s: another program has UDP port %d, which the search uses: a firewall may have hidden an LG TV\n", naming.Command(), discover.CastingPort())
 	}
 	io.WriteString(stderr, unasked(short))
 	return devices
@@ -150,12 +151,12 @@ func search(ctx context.Context, want string, stderr io.Writer) []discover.Devic
 // missing: a search for those it leaves out by turns, its address for those it always does.
 func unasked(short discover.Shortfall) (says string) {
 	if short.Outside > 0 {
-		says = fmt.Sprintf("beam: this network is large: only the part of it near this computer is asked one by one, and %d addresses weren't; "+
-			"if a device is missing, run: beam setup <its address>\n", short.Outside)
+		says = fmt.Sprintf("%s: this network is large: only the part of it near this computer is asked one by one, and %d addresses weren't; "+
+			"if a device is missing, run: rimokon setup <its address>\n", naming.Command(), short.Outside)
 	}
 	if short.Unasked > 0 {
-		says += fmt.Sprintf("beam: this computer's networks are large together: %d addresses weren't asked one by one; "+
-			"if a device is missing, search again (each time it starts at another place) or run: beam setup <its address>\n", short.Unasked)
+		says += fmt.Sprintf("%s: this computer's networks are large together: %d addresses weren't asked one by one; "+
+			"if a device is missing, search again (each time it starts at another place) or run: rimokon setup <its address>\n", naming.Command(), short.Unasked)
 	}
 	return says
 }

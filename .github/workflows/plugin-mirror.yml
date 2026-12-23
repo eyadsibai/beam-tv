@@ -139,7 +139,7 @@ jobs:
 
           The Omarchy bar widget from [beam-tv](https://github.com/eyadsibai/beam-tv):
           TV power and volume, the TV as a wireless screen, and media keys, for LG webOS, Samsung
-          Tizen, Android/Google and DLNA TVs, and the way into Beam's full remote (a touchpad and
+          Tizen, Android/Google and DLNA TVs, and the way into Rimokon's full remote (a touchpad and
           typing) and its caster. Those two windows are Rimokon's own Linux app, which comes with
           Rimokon and runs on Quickshell, as Omarchy's shell does.
 
@@ -147,16 +147,16 @@ jobs:
 
           The widget drives `rimokon` and keeps the compatible `beam` command. Install the two in either order:
 
-          - **Rimokon first:** install it, then run `beam setup`. It sets up your TV and, on Omarchy,
+          - **Rimokon first:** install it, then run `rimokon setup`. It sets up your TV and, on Omarchy,
             offers to put this widget on the bar (it asks first).
-          - **The widget first:** add it (below). Until `beam` is there, its panel shows
+          - **The widget first:** add it (below). Until `rimokon` is there, its panel shows
             **Install Rimokon**, which opens a terminal running `yay -S --needed rimokon-bin` (or paru;
             Nix or Homebrew off Arch);
-            then **Set up your TV** runs `beam setup`.
+            then **Set up your TV** runs `rimokon setup`.
 
           ```sh
           yay -S rimokon-bin        # Arch / Omarchy (AUR); Homebrew and Nix work too
-          beam setup
+          rimokon setup
           ```
 
           Other ways to install are in beam-tv's [install steps](https://github.com/eyadsibai/beam-tv#install).
@@ -182,7 +182,7 @@ jobs:
           - Click the TV icon for the panel: power, volume, TVs, the TV as a screen, and the remote.
           - Scroll on the icon for volume, middle-click to mute, right-click to refresh.
           - Press Enter in the panel for the remote: touchpad, keys, typing, app buttons and casting
-            (it runs `beam remote --window`; bind that to a key to open the remote without the panel).
+            (it runs `rimokon remote --window`; bind that to a key to open the remote without the panel).
           - The widget's settings (title, refresh interval, hide when away, media keys) are in
             Omarchy's bar settings.
 
@@ -206,16 +206,16 @@ jobs:
           to remove your saved devices and pairing keys.
 
           The widget changes your settings only when you ask it to: picking a TV changes only the panel; **Make default**
-          makes it your default TV (the same as `beam use`), and `beam setup` runs only when you click Set up.
+          makes it your default TV (the same as `rimokon use`), and `rimokon setup` runs only when you click Set up.
 
-          Links, paths and searches you paste into the remote or the cast window reach `beam` and
+          Links, paths and searches you paste into the remote or the cast window reach `rimokon` and
           `cast` on stdin, not in their command-line arguments. Child programs such as `ffprobe`
           and `ffmpeg` may still show local file paths in the process list.
 
           ## License and issues
 
           MIT, see [LICENSE](LICENSE). This repo is a copy made automatically from each beam-tv
-          release, so the widget matches the `beam` that release ships; send issues
+          release, so the widget matches the `rimokon` that release ships; send issues
           and pull requests [there](https://github.com/eyadsibai/beam-tv/issues).
           MD
 

@@ -120,7 +120,7 @@ func (d *Doctor) checkConfig(r *Report) house {
 			if notPlain.Path == conf {
 				r.add("config", Fail, "TOML settings", fmt.Sprintf("line %d of %s: %s", notPlain.Line, conf, notPlain.Why), "edit config.toml")
 			} else {
-				why := strings.TrimPrefix(notPlain.Why, "settings are plain values, which Beam doesn't run as shell: ")
+				why := strings.TrimPrefix(notPlain.Why, "settings are plain values, which Rimokon doesn't run as shell: ")
 				if strings.HasPrefix(why, "settings are plain NAME=value lines,") {
 					why = "make it a NAME=value line, a comment or a blank line"
 				}
@@ -135,13 +135,13 @@ func (d *Doctor) checkConfig(r *Report) house {
 	}
 
 	if len(h.tvs) == 0 {
-		r.add("config", Fail, "a TV", "no TV set up in "+conf, "beam setup")
+		r.add("config", Fail, "a TV", "no TV set up in "+conf, "rimokon setup")
 	} else {
 		r.add("config", OK, "config", count(len(h.tvs), "TV")+", "+count(len(h.speakers), "speaker"), "")
 		if tv, err := config.ResolveTV(d.TV, h.settings); err == nil {
 			r.add("config", OK, "commands go to", tv.Value("name"), "")
 		} else {
-			fix := "beam use <tv>   (see: beam tvs)"
+			fix := "rimokon use <tv>   (see: rimokon tvs)"
 			if d.TV != "" {
 				fix += "; BEAM_TV is set in the environment or by -t"
 			}
@@ -157,7 +157,7 @@ func (d *Doctor) checkConfig(r *Report) house {
 		case speakerPorts[sp.Value("kind")] == 0:
 			r.add("config", Fail, "speaker "+name, "unknown kind "+py.Repr(sp.Value("kind")), "use sonos, heos or musiccast")
 		case sp.Value("host") == "":
-			r.add("config", Fail, "speaker "+name, "no address", "beam setup")
+			r.add("config", Fail, "speaker "+name, "no address", "rimokon setup")
 		case speakerPort(sp) == 0:
 			r.add("config", Fail, "speaker "+name, "port = "+sp.Value("port")+" isn't a port (1-65535)",
 				"set kind, host and a port from 1 to 65535 in [speaker."+name+"] in "+conf)
@@ -175,14 +175,14 @@ func checkTVLine(r *Report, tv *config.Dict, h house) {
 	case !known && kind != "dlna" && kind != "cec":
 		r.add("config", Fail, name, "unknown kind "+py.Repr(kind), "use lg, samsung, androidtv, chromecast, dlna or cec")
 	case tv.Value("host") == "":
-		r.add("config", Fail, name, "no address", "beam setup")
+		r.add("config", Fail, name, "no address", "rimokon setup")
 	case kind != "androidtv" && castOn(tv.Value("cast")):
 		r.add("config", Warn, name, "the cast field is ignored on a "+kind+" TV (only androidtv takes it)", "remove cast from [tv."+name+"] or set cast = \"no\" there")
 	}
 	if kind == "androidtv" {
 		for _, key := range []string{"api_port", "pair_port"} {
 			if _, ok := port(tv.Value(key)); !ok {
-				r.add("config", Fail, name, key+" = "+tv.Value(key)+" isn't a port number, so beam won't connect",
+				r.add("config", Fail, name, key+" = "+tv.Value(key)+" isn't a port number, so rimokon won't connect",
 					"set tv."+name+"."+key+" to a port from 1 to 65535 in "+config.ConfigFile())
 			}
 		}
@@ -196,7 +196,7 @@ func checkTVLine(r *Report, tv *config.Dict, h house) {
 			return
 		}
 	}
-	r.add("config", Fail, name, "linked to a speaker that isn't set up: "+linked, "beam -t "+name+" link <speaker|none>")
+	r.add("config", Fail, name, "linked to a speaker that isn't set up: "+linked, "rimokon -t "+name+" link <speaker|none>")
 }
 
 // castOn says whether cast= asks for Google Cast.
@@ -227,12 +227,12 @@ func (d *Doctor) checkScenes(r *Report) {
 			continue
 		}
 		path := filepath.Join(dir, name)
-		fix := fmt.Sprintf("mv %s %s   (then: beam %s-scene)", py.ShellQuote(path), py.ShellQuote(path+"-scene"), name)
-		detail := "`beam " + name + "` is a beam command, so it runs instead " +
-			"(the bar's and the Mac app's scene buttons too), and beam web and the MCP server hide the scene"
+		fix := fmt.Sprintf("mv %s %s   (then: rimokon %s-scene)", py.ShellQuote(path), py.ShellQuote(path+"-scene"), name)
+		detail := "`rimokon " + name + "` is a rimokon command, so it runs instead " +
+			"(the bar's and the Mac app's scene buttons too), and rimokon web and the MCP server hide the scene"
 		if name == "youtube" { // beam youtube alone still runs it
-			detail = "`beam youtube` is a beam command; with nothing after it, it " +
-				"still runs the scene, but beam web and the MCP server hide it"
+			detail = "`rimokon youtube` is a rimokon command; with nothing after it, it " +
+				"still runs the scene, but rimokon web and the MCP server hide it"
 		}
 		r.add("config", Warn, "scene "+name, detail, fix)
 	}
@@ -341,20 +341,20 @@ func (d *Doctor) checkTV(r *Report, tv *config.Dict, answered map[address]portRe
 		if is {
 			detail := "local pairing key file present; TV acceptance not checked"
 			if identity != otherMAC {
-				detail += "; if the TV refuses it, confirm its address, then: beam -t " + name + " pair"
+				detail += "; if the TV refuses it, confirm its address, then: rimokon -t " + name + " pair"
 			}
 			r.add(group, OK, "paired", detail, "")
 		} else {
-			fix := "with the TV on, confirm its address, then: beam -t " + name + " pair   (accept the prompt on the TV)"
+			fix := "with the TV on, confirm its address, then: rimokon -t " + name + " pair   (accept the prompt on the TV)"
 			if identity == otherMAC {
-				fix = "confirm the TV's address before pairing; beam setup finds its new address"
+				fix = "confirm the TV's address before pairing; rimokon setup finds its new address"
 			}
 			r.add(group, Fail, "paired", "no pairing key saved on this computer", fix)
 		}
 	}
 	if kind == "androidtv" && config.FlagOn(tv.Value("adb")) { // optional, so a missing adb only loses its extras
 		if d.which("adb") {
-			r.add(group, OK, "network debugging", "adb installed; beam -t "+name+" tv adb status checks the TV", "")
+			r.add(group, OK, "network debugging", "adb installed; rimokon -t "+name+" tv adb status checks the TV", "")
 		} else {
 			r.add(group, Warn, "network debugging", "adb = true is set but adb isn't installed, so shot, peek, "+
 				"the installed apps and what's playing don't work",
@@ -382,7 +382,7 @@ func (d *Doctor) checkTV(r *Report, tv *config.Dict, answered map[address]portRe
 	switch identity {
 	case otherMAC:
 		r.add(group, Warn, "answers", host+" accepts a TCP connection, but its neighbour MAC differs; the address may belong to another device or a changed network interface",
-			"confirm the TV's address, then: beam setup")
+			"confirm the TV's address, then: rimokon setup")
 		return
 	case sameMAC:
 		r.add(group, OK, "answers", host+" accepts a TCP connection; neighbour MAC matches the saved one", "")
@@ -390,8 +390,8 @@ func (d *Doctor) checkTV(r *Report, tv *config.Dict, answered map[address]portRe
 		r.add(group, OK, "answers", host+" accepts a TCP connection; device identity not checked", "")
 	}
 	if kind != "chromecast" && !mac {
-		r.add(group, Warn, "can be woken", "no MAC address saved, so `beam tv on` can't wake it from standby",
-			"run beam setup while the TV is on")
+		r.add(group, Warn, "can be woken", "no MAC address saved, so `rimokon tv on` can't wake it from standby",
+			"run rimokon setup while the TV is on")
 	}
 }
 
@@ -465,24 +465,24 @@ func commonFailure(replies []portReply) portFailure {
 func unreachableTV(name, kind, host string, mac bool, why portFailure) (Status, string, string) {
 	switch why {
 	case noName:
-		return Fail, "can't resolve " + host, "check the TV's address or hostname; beam setup if it changed"
+		return Fail, "can't resolve " + host, "check the TV's address or hostname; rimokon setup if it changed"
 	case noRoute:
 		return Fail, "no network route to " + host, "connect to the TV's network and check its address"
 	case deniedPort:
 		return Fail, "TCP connection to " + host + " was denied", "check network permissions or firewall rules for TV control"
 	}
-	status, fix := Fail, "turn the TV on; check its network and current address, then beam setup"
+	status, fix := Fail, "turn the TV on; check its network and current address, then rimokon setup"
 	if kind == "chromecast" {
-		status, fix = Warn, "turn its TV on; check the TV's network and current address; beam setup if it changed"
+		status, fix = Warn, "turn its TV on; check the TV's network and current address; rimokon setup if it changed"
 	} else if mac {
-		status, fix = Warn, "if it's asleep, beam -t "+name+" tv on; if it's on, check its network and address; beam setup if it changed"
+		status, fix = Warn, "if it's asleep, rimokon -t "+name+" tv on; if it's on, check its network and address; rimokon setup if it changed"
 	}
 	detail := host + " doesn't answer: can't tell whether it's off, asleep, at a new address, or blocked by the network or a firewall"
 	if why == refusedPort {
 		detail = host + ": TCP connection refused; a control service or firewall may be rejecting it"
 	}
 	if !mac && kind != "chromecast" {
-		detail += "; no MAC address saved, so Beam can't wake it"
+		detail += "; no MAC address saved, so Rimokon can't wake it"
 	}
 	return status, detail, fix
 }
@@ -497,7 +497,7 @@ func checkSpeakers(r *Report, speakers []*config.Dict, answered map[address]port
 			r.add("speaker "+sp.Value("name"), OK, "answers", host+" ("+sp.Value("kind")+")", "")
 		} else {
 			r.add("speaker "+sp.Value("name"), Fail, "answers", host+" doesn't answer",
-				"check it's on this network; beam setup finds a new address")
+				"check it's on this network; rimokon setup finds a new address")
 		}
 	}
 }

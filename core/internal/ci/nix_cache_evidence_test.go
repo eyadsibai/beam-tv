@@ -180,7 +180,7 @@ esac
 printf '%s:%s\n' "$name" "$*" >>"$RECEIPT"
 case "$name:$*" in
   beam:help)
-    printf 'beam help <command>\n'
+    printf 'rimokon help <command>\n'
     [[ "$BROKEN" != 1 ]] || exit 47
     if [[ "$VERBOSE_HELP" == 1 ]]; then
       for ((i=0; i<10000; i++)); do printf 'help output after the matching line\n'; done

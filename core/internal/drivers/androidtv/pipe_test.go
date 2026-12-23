@@ -357,7 +357,7 @@ func TestPipeWithNoAdbAnswer(t *testing.T) {
 	p.send("key up", "seek 5")
 	eventually(t, "the key", func() bool { return len(pressed(sim)) == 1 })
 	eventually(t, "why there's no playbar", func() bool {
-		return p.errs.String() == "androidtv pipe: network debugging is set up but adb can't reach the TV; no playbar (see: beam -t living tv adb status)\n"
+		return p.errs.String() == "androidtv pipe: network debugging is set up but adb can't reach the TV; no playbar (see: rimokon -t living tv adb status)\n"
 	})
 	p.in.Close()
 	if err := p.ends(); err != nil || strings.Contains(p.out.String(), "playing") {

@@ -261,10 +261,10 @@ func TestWhatAToolFailureSays(t *testing.T) {
 	f, c := newTools(t)
 	lines := strings.Split("11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30", " ")
 	for _, tt := range []struct{ script, text string }{
-		{"seq 30 >&2; exit 3", "beam status --json failed: " + strings.Join(lines, "\n")},
-		{"echo on stdout; exit 1", "beam status --json failed: on stdout"},
-		{"exit 7", "beam status --json failed: exit status 7"},
-		{"kill -9 $$", "beam status --json failed: exit status -9"},
+		{"seq 30 >&2; exit 3", "rimokon status --json failed: " + strings.Join(lines, "\n")},
+		{"echo on stdout; exit 1", "rimokon status --json failed: on stdout"},
+		{"exit 7", "rimokon status --json failed: exit status 7"},
+		{"kill -9 $$", "rimokon status --json failed: exit status -9"},
 		{"exit 0", "done"},
 	} {
 		f.replaceBeam("#!/bin/sh\n" + tt.script + "\n")
@@ -281,7 +281,7 @@ func TestAFailureSaysTheEndOfItsOutput(t *testing.T) {
 	end := strings.Repeat("é", 1999) + "b"
 	f.replaceBeam("#!/bin/sh\nprintf '%s' '" + strings.Repeat("a", 500) + end + "'\nexit 1\n")
 	r := c.call("status", nil)
-	same(t, r["content"], []object{{"type": "text", "text": "beam status --json failed: " + end}})
+	same(t, r["content"], []object{{"type": "text", "text": "rimokon status --json failed: " + end}})
 	same(t, r["isError"], true)
 }
 

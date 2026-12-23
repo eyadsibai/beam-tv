@@ -1,5 +1,5 @@
 {
-  "instructions": "Controls the user's TVs (LG, Samsung, Android TV, DLNA, or one plugged in over HDMI-CEC) and speakers (Sonos, HEOS, MusicCast) through Beam. Look first: status and list_tvs. Commands go to the current TV unless `tv` names another from list_tvs; if the user names a TV that isn't there, ask rather than guess. Ask the user before turning a TV off when they didn't ask for it, and before running a scene. If a call fails, tell the user what it said; `beam doctor` (run by the user) explains the setup.",
+  "instructions": "Controls the user's TVs (LG, Samsung, Android TV, DLNA, or one plugged in over HDMI-CEC) and speakers (Sonos, HEOS, MusicCast) through Rimokon. Look first: status and list_tvs. Commands go to the current TV unless `tv` names another from list_tvs; if the user names a TV that isn't there, ask rather than guess. Ask the user before turning a TV off when they didn't ask for it, and before running a scene. If a call fails, tell the user what it said; `rimokon doctor` (run by the user) explains the setup.",
   "tools": [
     {
       "name": "status",
@@ -170,7 +170,7 @@
     {
       "name": "run_scene",
       "title": "Run a scene",
-      "description": "Run one of the user's scenes (names in status). A scene can run any beam command, turning TVs off included: confirm with the user first.",
+      "description": "Run one of the user's scenes (names in status). A scene can run any rimokon command, turning TVs off included: confirm with the user first.",
       "inputSchema": {
         "type": "object",
         "properties": {

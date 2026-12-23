@@ -12,6 +12,7 @@ import (
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
 	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/naming"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/youtube"
 )
 
@@ -59,7 +60,7 @@ func (c *command) youtube(ctx context.Context, args []string) int {
 	return 0
 }
 
-const searchUsage = "usage: beam youtube search [--on-tv] <query> | --stdin"
+const searchUsage = "usage: rimokon youtube search [--on-tv] <query> | --stdin"
 
 // youtubeSearch is beam youtube search --on-tv <query> | --stdin on an LG TV: the results on
 // the TV's own screen. (Listed here, and for every other kind, it's searchAnywhere's.) It reads
@@ -91,8 +92,8 @@ func (b *beam) searchAnywhere(ctx context.Context, args []string, kind string) i
 		return 1
 	}
 	if onTV {
-		fmt.Fprintf(b.stderr, "beam: YouTube search on the TV isn't supported for %s TVs (LG only); "+
-			"without --on-tv it lists the results here\n", kind)
+		fmt.Fprintf(b.stderr, "%s: YouTube search on the TV isn't supported for %s TVs (LG only); "+
+			"without --on-tv it lists the results here\n", naming.Command(), kind)
 		return 2
 	}
 	return b.searchHere(ctx, strings.NewReader(q+"\n"))
@@ -136,7 +137,7 @@ func (b *beam) searchHere(ctx context.Context, in io.Reader) int {
 	query, err := py.StdinLine(in, false)
 	if err != nil { // tvcommon: a ValueError, exit 2
 		b.logErr = err.Error()
-		fmt.Fprintf(b.stderr, "beam: %v\n", err)
+		fmt.Fprintf(b.stderr, "%s: %v\n", naming.Command(), err)
 		return 2
 	}
 	code, err := b.listSearch(ctx, query)
@@ -144,7 +145,7 @@ func (b *beam) searchHere(ctx context.Context, in io.Reader) int {
 		return code
 	}
 	if err != nil {
-		fmt.Fprintf(b.stderr, "beam: %v\n", err)
+		fmt.Fprintf(b.stderr, "%s: %v\n", naming.Command(), err)
 		b.logErr = searchFailed
 		if errors.Is(err, youtube.ErrNotJSON) { // tvcommon: a ValueError, exit 2
 			return 2
@@ -250,7 +251,7 @@ func (c *command) searchOn(ctx context.Context, catching *catching, s device.Ses
 
 // bashDie is the bash beam's die: "beam: msg", exit 1.
 func (b *beam) bashDie(msg string) int {
-	fmt.Fprintf(b.stderr, "beam: %s\n", msg)
+	fmt.Fprintf(b.stderr, "%s: %s\n", naming.Command(), msg)
 	return 1
 }
 

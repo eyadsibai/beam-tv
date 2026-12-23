@@ -48,7 +48,7 @@ func (d *Driver) notify(ctx context.Context, msg string, direct bool) error {
 	if strings.ContainsAny(host, "/@?#") {
 		return device.Errorf(device.ErrCantDo, "the TV's configured host isn't an address; no notification sent")
 	}
-	notPaired := device.Errorf(device.ErrNotPaired, "not paired with the TV; pair it first with beam pair")
+	notPaired := device.Errorf(device.ErrNotPaired, "not paired with the TV; pair it first with rimokon pair")
 	keyfile, err := d.conf.keyFile()
 	if err != nil {
 		return notPaired

@@ -543,7 +543,7 @@ Item {
         return
       }
       if (code === 0) root.applyStatus(statusOut.text)
-      else if (code === 2 && root.selected !== "" && /^beam: no TV called /m.test(String(statusErr.text || ""))) {
+      else if (code === 2 && root.selected !== "" && /^(?:beam|rimokon): no TV called /m.test(String(statusErr.text || ""))) {
         // The TV picked is no longer set up (beam forget): back to the default. Exit 2 is
         // also settings beam can't read; the pick stays through that, and it is said.
         root.loaded = false

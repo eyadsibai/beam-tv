@@ -158,6 +158,6 @@ func TestPower_Off(t *testing.T) {
 	}
 	h.wantNoMessages()
 	for _, args := range [][]string{{"off", "--in", "5m"}, {"tv", "off", "--in", "5m"}, {"off", "--in=1h"}} {
-		h.Beam(args...).Want(1, "", "beam: kitchen is a Google Cast device, which beam can't turn off\n")
+		h.Beam(args...).Want(1, "", "beam: kitchen is a Google Cast device, which rimokon can't turn off\n")
 	}
 }

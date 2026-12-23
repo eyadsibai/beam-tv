@@ -150,7 +150,7 @@ func TestAdapter(t *testing.T) {
 	}
 	for _, bad := range []string{"--bootloader", "-x", "/dev/cec0;reboot", "a b", strings.Repeat("a", 65)} {
 		t.Setenv("CECTV_ADAPTER", bad)
-		if _, err := d.adapter(); err == nil || !strings.HasSuffix(err.Error(), " isn't an adapter cec-client knows; see: beam adapters") {
+		if _, err := d.adapter(); err == nil || !strings.HasSuffix(err.Error(), " isn't an adapter cec-client knows; see: rimokon adapters") {
 			t.Errorf("%q: %v", bad, err)
 		}
 	}
@@ -229,7 +229,7 @@ func TestOneCommand(t *testing.T) {
 		t.Errorf("ActiveSource: %q %v", msg, err)
 	}
 	if _, err := d.ActiveSource(ctx, []string{"2"}); err == nil ||
-		err.Error() != "over HDMI-CEC, input switches the TV to this computer: beam input" {
+		err.Error() != "over HDMI-CEC, input switches the TV to this computer: rimokon input" {
 		t.Errorf("input 2: %v", err)
 	}
 	if got, want := log.sent(t), []string{"on e", "standby e", "as"}; !reflect.DeepEqual(got, want) {
@@ -254,7 +254,7 @@ func TestOneCommandFailing(t *testing.T) {
 	}
 	_, err = driver("/dev/ttyACM0").Wake(ctx)
 	if err == nil || !strings.HasPrefix(err.Error(), "couldn't open the adapter /dev/ttyACM0. ") ||
-		!strings.HasSuffix(err.Error(), "See: beam adapters") {
+		!strings.HasSuffix(err.Error(), "See: rimokon adapters") {
 		t.Errorf("named, can't open: %v", err)
 	}
 	newFakeLog(t, "FAKE_HANG=on", "BEAM_TEST_CEC_WAIT=0.3")
@@ -286,7 +286,7 @@ func TestBusy(t *testing.T) {
 	defer unlock()
 	d := driver("auto")
 	if _, err := d.Wake(context.Background()); !errors.Is(err, device.ErrBusy) ||
-		err.Error() != "the adapter is busy (another Beam command is using it); try again" {
+		err.Error() != "the adapter is busy (another Rimokon command is using it); try again" {
 		t.Errorf("Wake: %v", err)
 	}
 	if _, err := openSession(t, d).Status(context.Background()); !errors.Is(err, device.ErrBusy) {

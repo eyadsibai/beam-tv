@@ -515,7 +515,7 @@ func TestDoctorNamesWhatIsOld(t *testing.T) {
 	}
 	unit("beam")
 	r := h.With("BEAM_TV=living").Run("beam", "doctor")
-	mustSay(t, r.Out, h.Path("config/beam"), h.Path("state/beam"), h.Path("cache/beam"), "beam settings move",
+	mustSay(t, r.Out, h.Path("config/beam"), h.Path("state/beam"), h.Path("cache/beam"), "rimokon settings move",
 		"BEAM_TV", "RIMOKON_TV", "run as beam")
 	if goruntime.GOOS == "linux" {
 		mustSay(t, r.Out, "devmode.service runs beam")

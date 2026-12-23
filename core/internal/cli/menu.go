@@ -116,7 +116,7 @@ func (b *beam) menu(args []string) int {
 		return 0
 	}
 	if action != "install" && action != "remove" {
-		return b.die("usage: beam menu [install|remove]")
+		return b.die("usage: rimokon menu [install|remove]")
 	}
 	file := menuFile()
 	if action == "remove" {
@@ -128,7 +128,7 @@ func (b *beam) menu(args []string) int {
 	}
 	if _, err := os.Stat(file); err == nil {
 		if target, err := filepath.EvalSymlinks(file); err == nil && syscall.Access(target, 2) != nil { // (W_OK)
-			return b.die(file + " isn't writable (managed by another tool?); add the rows from: beam menu print")
+			return b.die(file + " isn't writable (managed by another tool?); add the rows from: rimokon menu print")
 		}
 	}
 	if err := writeMenu(file, action == "install"); err != nil {

@@ -284,7 +284,7 @@ FloatingWindow {
       win.libSeen = seen
       // beam's message (the server's address and what went wrong) stays as it sends it
       var lines = String(libErr.text).trim().split("\n")
-      win.libError = Array.isArray(rows) ? "" : (lines[lines.length - 1].replace(/^beam: /, "") || strings.t("cast.state.error"))
+      win.libError = Array.isArray(rows) ? "" : (lines[lines.length - 1].replace(/^(?:beam|rimokon): /, "") || strings.t("cast.state.error"))
     }
   }
 

@@ -109,7 +109,7 @@ console.log(JSON.stringify(cases.map((c) => {
 
 func TestPastedLinksShareTheSameJavaScript(t *testing.T) {
 	if app, web := linkBlock(t, linkServicePath), linkBlock(t, linkWebPath); app != web {
-		t.Error("the Linux app and beam web's pasted-link JavaScript differ")
+		t.Error("the Linux app and rimokon web's pasted-link JavaScript differ")
 	}
 }
 

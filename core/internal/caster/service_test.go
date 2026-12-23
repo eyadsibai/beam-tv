@@ -654,7 +654,7 @@ func TestWhatGoesWrongInThePlayer(t *testing.T) {
 	h.ok("", "play", h.path("a.mp4"))
 	pid := h.pid()
 	h.ok("cast: the TV said no to /v/secret.mp4\nexit 1", "jump", "/v/secret.mp4")
-	h.ok("cast: something went wrong in Beam; see: beam logs\nexit 1", "restart")
+	h.ok("cast: something went wrong in Rimokon; see: rimokon logs\nexit 1", "restart")
 	h.ok("", "pause")
 	if h.pid() != pid {
 		t.Error("the service ended")
@@ -669,11 +669,11 @@ func TestWhatGoesWrongInThePlayer(t *testing.T) {
 	}
 	for _, want := range []string{" cast WARN ", "jump: the TV said no to ", "restart crashed: oh no", " cast ERROR "} {
 		if !strings.Contains(string(data), want) {
-			t.Errorf("no %q in beam's log:\n%s", want, data)
+			t.Errorf("no %q in rimokon's log:\n%s", want, data)
 		}
 	}
 	if strings.Contains(string(data), "secret") {
-		t.Errorf("a name is in beam's log:\n%s", data)
+		t.Errorf("a name is in rimokon's log:\n%s", data)
 	}
 }
 

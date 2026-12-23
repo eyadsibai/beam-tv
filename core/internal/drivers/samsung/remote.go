@@ -254,7 +254,7 @@ func dialErr(err error) error {
 	var ue *url.Error
 	switch {
 	case errors.Is(err, ws.ErrBadURL) || errors.As(err, &ue): // never the URL, which holds the token
-		return &remoteErr{device.ErrCantDo, "the TV's address isn't one Beam can connect to"}
+		return &remoteErr{device.ErrCantDo, "the TV's address isn't one Rimokon can connect to"}
 	case errors.As(err, &he):
 		return &remoteErr{device.ErrUnreachable, "Handshake status " + he.Status()}
 	case errors.Is(err, context.DeadlineExceeded) || ws.IsTimeout(err):

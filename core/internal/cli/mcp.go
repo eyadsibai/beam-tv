@@ -18,11 +18,11 @@ import (
 // beam mcp: the MCP server (internal/mcp), which an AI app starts. It reads no settings, so it
 // starts with ones that are broken: each tool runs beam and answers with what that says.
 
-const mcpHelp = `usage: beam mcp [-h]
+const mcpHelp = `usage: rimokon mcp [-h]
 
 A local MCP server over stdio, so an AI app (Claude Desktop, Cursor, VS Code,
 Claude Code...) can control your TVs. Your MCP client starts it; you don't run
-it yourself. Add it to the client as the command ` + "`beam` with the argument\n`mcp`" + `.
+it yourself. Add it to the client as the command ` + "`rimokon` with the argument\n`mcp`" + `.
 
 options:
   -h, --help  show this help message and exit
@@ -62,12 +62,12 @@ func (b *beam) mcp(ctx context.Context) int {
 			fmt.Fprint(b.stdout, mcpHelp)
 			return 0
 		}
-		fmt.Fprintf(b.stderr, "usage: beam mcp [-h]\nbeam mcp: error: unrecognized arguments: %s\n", strings.Join(args, " "))
+		fmt.Fprintf(b.stderr, "usage: rimokon mcp [-h]\nrimokon mcp: error: unrecognized arguments: %s\n", strings.Join(args, " "))
 		b.logErr = "unrecognized arguments"
 		return 2
 	}
 	if _, err := term.Get(os.Stdin.Fd()); err == nil {
-		fmt.Fprintln(b.stderr, "beam mcp: this is an MCP server: an AI app starts it and talks to it on stdin. See beam mcp --help.")
+		fmt.Fprintln(b.stderr, "rimokon mcp: this is an MCP server: an AI app starts it and talks to it on stdin. See rimokon mcp --help.")
 		beamlog.LogSafe("mcp", "WARN", "started in a terminal", "")
 	}
 	b.serves = true

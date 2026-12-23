@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/naming"
 	beamruntime "github.com/eyadsibai/beam-tv/core/internal/shared/runtime"
 )
 
@@ -29,7 +30,7 @@ func OpenWindow(args []string) int {
 		return 2
 	}
 	if runtime.GOOS == "darwin" {
-		fmt.Fprintln(os.Stderr, "beam: on a Mac, the remote and the caster are in the Mac app (Rimokon, in the menu bar)")
+		fmt.Fprintln(os.Stderr, naming.Command()+": on a Mac, the remote and the caster are in the Mac app (Rimokon, in the menu bar)")
 		return 1
 	}
 	entry, err := exec.LookPath(os.Args[0])
@@ -43,7 +44,7 @@ func OpenWindow(args []string) int {
 			return launchWindow(context.Background(), dir, args[0], args[1:], windowDevice{}, os.Environ(), windowToolBin(dir, invocationPath(), executablePath()), os.Stdout, os.Stderr)
 		}
 	}
-	fmt.Fprintln(os.Stderr, "beam: the remote app isn't installed (share/beam-tv/apps/linux); update or reinstall Rimokon")
+	fmt.Fprintln(os.Stderr, naming.Command()+": the remote app isn't installed (share/beam-tv/apps/linux); update or reinstall Rimokon")
 	return 5
 }
 
@@ -53,7 +54,7 @@ func launchWindow(ctx context.Context, dir, window string, args []string, device
 		qs, err = exec.LookPath("quickshell")
 	}
 	if err != nil {
-		fmt.Fprintf(stderr, "beam: the %s window needs Quickshell (the qs command); install it from your distribution (Arch: pacman -S quickshell)\n", window)
+		fmt.Fprintf(stderr, "%s: the %s window needs Quickshell (the qs command); install it from your distribution (Arch: pacman -S quickshell)\n", naming.Command(), window)
 		return 4
 	}
 	call := "open"
@@ -82,7 +83,7 @@ func launchWindow(ctx context.Context, dir, window string, args []string, device
 		if errors.As(err, &exit) && exit.ExitCode() == 255 {
 			return 255
 		}
-		fmt.Fprintf(stderr, "beam: the remote app is running but not answering; see: qs log -p %s\n", dir)
+		fmt.Fprintf(stderr, "%s: the remote app is running but not answering; see: qs log -p %s\n", naming.Command(), dir)
 		return 1
 	}
 	// A named TV goes as a request the app acknowledges: it raises a window already on
@@ -90,7 +91,7 @@ func launchWindow(ctx context.Context, dir, window string, args []string, device
 	if device.Name != "" {
 		id, err := requestID()
 		if err != nil {
-			fmt.Fprintf(stderr, "beam: %v\n", err)
+			fmt.Fprintf(stderr, "%s: %v\n", naming.Command(), err)
 			return 1
 		}
 		toggle := call == "toggle"
@@ -112,7 +113,7 @@ func launchWindow(ctx context.Context, dir, window string, args []string, device
 				return code
 			}
 		} else if errors.Is(err, beamruntime.ErrBusy) || ctx.Err() != nil {
-			fmt.Fprintf(stderr, "beam: Quickshell didn't start the %s window; see: qs log -p %s\n", window, dir)
+			fmt.Fprintf(stderr, "%s: Quickshell didn't start the %s window; see: qs log -p %s\n", naming.Command(), window, dir)
 			return 1
 		}
 	}
@@ -150,7 +151,7 @@ func launchWindow(ctx context.Context, dir, window string, args []string, device
 		case <-time.After(200 * time.Millisecond):
 		}
 	}
-	fmt.Fprintf(stderr, "beam: Quickshell didn't start the %s window; see: qs log -p %s\n", window, dir)
+	fmt.Fprintf(stderr, "%s: Quickshell didn't start the %s window; see: qs log -p %s\n", naming.Command(), window, dir)
 	return 1
 }
 
@@ -197,7 +198,7 @@ func askFor(ctx context.Context, command func(context.Context, ...string) *exec.
 	req.Device.Type, req.Device.windowDevice = "tv", device
 	text, err := json.Marshal(req)
 	if err != nil {
-		fmt.Fprintf(stderr, "beam: %v\n", err)
+		fmt.Fprintf(stderr, "%s: %v\n", naming.Command(), err)
 		return 1
 	}
 	attempt, cancel := context.WithTimeout(ctx, 5*time.Second)
@@ -208,12 +209,12 @@ func askFor(ctx context.Context, command func(context.Context, ...string) *exec.
 		if errors.As(err, &exit) && exit.ExitCode() == 255 {
 			return 255
 		}
-		fmt.Fprintf(stderr, "beam: the remote app is running but not answering; see: qs log -p %s\n", dir)
+		fmt.Fprintf(stderr, "%s: the remote app is running but not answering; see: qs log -p %s\n", naming.Command(), dir)
 		return 1
 	}
 	var reply windowReply
 	if json.Unmarshal(bytes.TrimSpace(out), &reply) != nil || reply.ID != id {
-		fmt.Fprintln(stderr, "beam: the Rimokon app that's running is older than this beam and can't be told which TV to use; close its windows, then run this again")
+		fmt.Fprintln(stderr, naming.Command()+": the Rimokon app that's running is older than this rimokon and can't be told which TV to use; close its windows, then run this again")
 		return 1
 	}
 	what := map[string]string{"remote": "the remote", "cast": "the caster"}[window]
@@ -228,6 +229,6 @@ func askFor(ctx context.Context, command func(context.Context, ...string) *exec.
 		return 0
 	}
 	// Never report success for a TV other than the one asked for
-	fmt.Fprintf(stderr, "beam: %s didn't switch to %s (the app answered %q for %q)\n", what, device.Name, reply.Result, reply.TV)
+	fmt.Fprintf(stderr, "%s: %s didn't switch to %s (the app answered %q for %q)\n", naming.Command(), what, device.Name, reply.Result, reply.TV)
 	return 1
 }
