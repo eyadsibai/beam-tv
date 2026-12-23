@@ -2037,16 +2037,25 @@ func TestABroadcastGoesOnThroughASeeksGrace(t *testing.T) {
 }
 
 // Through a seek's grace, a broadcast's TV that doesn't answer goes on no further than
-// seekRunsFor from where it was taken (#645).
+// seekRunsFor from where it was taken (#645). Looked at once a second, however slow the machine:
+// after looksLost looks with no answer the TV counts as lost.
 func TestABroadcastSeeksCountGoesNoFurtherThanItsCap(t *testing.T) {
-	w := wallSeeks(t, 120)
-	w.put(func() { w.tvs["a"].say.state, w.tvs["b"].say.state = "?", "?" })
-	for range 10 {
-		w.pass(time.Second)
-		w.lookedAt("a", "b")
-	}
-	if a, b := w.place("a"), w.place("b"); a != 126 || b != 126 { // the grace, and 2 s more
-		t.Errorf("10 s after the seek, no answer: at %d and %d, not 126", a, b)
+	for _, kind := range []string{"lg", "dlna"} {
+		t.Run(kind, func(t *testing.T) {
+			m, screen, now := playing(kind)
+			m.g.from, m.order.jump = 120, true
+			if err := m.catchUp(); err != nil {
+				t.Fatal(err)
+			}
+			screen.say.state = "?"
+			for range 10 {
+				*now = now.Add(time.Second)
+				m.look()
+			}
+			if at := m.shown(); m.state != "playing" || at != 126 { // the grace, and 2 s more
+				t.Errorf("10 s after the seek, no answer: %s at %g, not playing at 126", m.state, at)
+			}
+		})
 	}
 }
 
