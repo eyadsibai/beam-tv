@@ -12,7 +12,10 @@
       systems = [ "x86_64-linux" "aarch64-linux" "x86_64-darwin" "aarch64-darwin" ];
       nixpkgsFor = system: if system == "x86_64-darwin" then nixpkgs-x86_64-darwin else nixpkgs;
       forAllSystems = f: nixpkgs.lib.genAttrs systems (system: f (nixpkgsFor system).legacyPackages.${system});
-      version = self.shortRev or (self.dirtyShortRev or "devel");
+      # A flake can't see its tag: the release is the newest one with notes, and the commit follows it
+      release = with nixpkgs.lib; removeSuffix ".md" (removePrefix "v" (builtins.head
+        (builtins.sort (a: b: builtins.compareVersions a b > 0) (builtins.attrNames (builtins.readDir ./docs/release-notes)))));
+      version = "${release}+${self.shortRev or (self.dirtyShortRev or "devel")}";
 
       # The Go program (core/): one program, beam, with compatibility names. The pinned TOML dependency is
       # vendored in core/vendor for an offline build.
@@ -24,7 +27,7 @@
           src = lib.cleanSource ./.;
           modRoot = "core";
           vendorHash = null;
-          ldflags = [ "-s" "-w" "-X" "github.com/eyadsibai/beam-tv/core/internal/version.release=${version}" ];
+          ldflags = [ "-s" "-w" "-X" "github.com/eyadsibai/beam-tv/core/internal/version.release=v${version}" ];
           # Match release builds and their Linux getent resolver fallback.
           env.CGO_ENABLED = "0";
           # Installing builds the program and no more: its tests take 20 minutes or more, and some go by

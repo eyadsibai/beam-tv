@@ -59,16 +59,16 @@ The JSON has schema version `1`, a `command` and `verb`, `complete`, and a list 
 
 Set up as many TVs and speakers as you have; `rimokon setup` offers to do all the TVs it finds at once. A speaker is set up the same way, even with the TV off (`rimokon setup <speaker ip>` works too): it's saved, and the current TV is offered the link. Commands go to one TV, the current one, and its linked speaker:
 
-```sh
-rimokon tvs                   # what's set up; * marks the current TV
-rimokon bedroom on            # one command to another TV (a unique start of its name is enough)
-rimokon -t bedroom vol 20     # the same with -t (also: RIMOKON_TV=bedroom rimokon vol 20)
-rimokon -t bedroom cast a.mkv # cast to it: what was playing on the other TV stops
-rimokon use bedroom           # make it the current TV
-rimokon link kitchen          # send the current TV's volume and mute to the kitchen speaker (or: none)
-rimokon -s kitchen vol 20     # one command to another speaker
-rimokon forget bedroom        # remove a TV, its pairing key and its sleep timer
-```
+| Command | What it does |
+|---|---|
+| `rimokon tvs` | Lists what's set up; `*` marks the current TV |
+| `rimokon bedroom on` | Sends one command to another TV (a unique start of its name is enough) |
+| `rimokon -t bedroom vol 20` | The same with `-t` (or `RIMOKON_TV=bedroom rimokon vol 20`) |
+| `rimokon -t bedroom cast a.mkv` | Casts to that TV; what was playing on the other TV stops |
+| `rimokon use bedroom` | Makes it the current TV |
+| `rimokon link kitchen` | Sends the current TV's volume and mute to the kitchen speaker (`rimokon link none` undoes it) |
+| `rimokon -s kitchen vol 20` | Sends one command to another speaker |
+| `rimokon forget bedroom` | Removes a TV, its pairing key and its sleep timer |
 
 A speaker on its own is a complete setup. Use `rimokon -s kitchen vol 20`, `rimokon -s kitchen mute` and `rimokon -s kitchen unmute` without a TV. In a speaker-only home, `rimokon status --json` reports `setup.configured: true`, all configured speakers in `speakers`, and the first configured speaker in `speaker` unless `-s` picks another. Ordinary `rimokon vol`, `rimokon mute` and `rimokon unmute` follow that same first speaker. An explicit `LGTV_HOST` still selects the TV. The `speaker.can_play_pause` flag reports whether native transport commands are available. The Mac app can select any configured speaker independently of the TV. With no saved TV and no reachable explicit TV host, the Omarchy panel offers audio controls and hides the TV remote.
 
@@ -92,13 +92,13 @@ On an LG TV that has just woken, casting retries renderer discovery within a min
 
 A broadcast plays one video, a file or a link, on several TVs at once, whatever their make:
 
-```sh
-rimokon cast movie.mkv --to living,bedroom   # these TVs (a unique start of a name is enough)
-rimokon cast movie.mkv --all                 # every configured TV that can cast
-rimokon cast pause                           # pause, resume, seek and stop go to all of them
-rimokon cast resync                          # every TV to where the leader is
-rimokon cast status                          # each TV and what it's doing
-```
+| Command | What it does |
+|---|---|
+| `rimokon cast movie.mkv --to living,bedroom` | Plays it on these TVs (a unique start of a name is enough) |
+| `rimokon cast movie.mkv --all` | Plays it on every configured TV that can cast |
+| `rimokon cast pause` | Pauses all of them. Resume, seek and stop go to all of them too |
+| `rimokon cast resync` | Brings every TV to where the leader is |
+| `rimokon cast status` | Shows each TV and what it's doing |
 
 Each TV is reached its own way: LG, Samsung, Android TV and other DLNA TVs over DLNA, and a Chromecast or a Google TV with Chromecast built-in over Google Cast. A TV over HDMI-CEC can't take a video, so it's skipped, and said so. A TV that's off is woken where its kind can be (LG, Samsung, Android TV); one that still doesn't answer, or refuses the video, is listed as failed, and the others play on.
 
@@ -157,9 +157,11 @@ Rimokon can keep the volume down at night. Set the loudest volume for a TV or sp
 
 A scene is a file in `~/.config/rimokon/scenes/` with one `rimokon` command per line; run it with `rimokon <name>`. Give it a name that isn't one of rimokon's commands (`status`, `web`, `mcp`, `youtube`, ...): the command would run instead. `rimokon scenes` and `rimokon doctor` say when a scene's name is a command (newer ones include `app`, `close`, `input`, `key`, `notify`, `pipe` and `remote`), so you can rename it. A scene called `youtube`, from before that was a command, still runs as `rimokon youtube` with nothing after it. A `#` at the start of a line or after a space starts a comment, but not inside quotes (`notify "Movie #1"`), and quotes keep words with spaces together, as in a shell (`cast "/tmp/My Film.mkv"`). Rimokon reads the whole scene, and the scenes it runs, before the first line: a mistake (a quote that isn't closed, a command that isn't one, a `-t` or `-s` naming a TV or speaker that isn't set up, a scene that runs itself, scenes inside scenes more than 10 deep) stops it with nothing done, and the message names the file and the line. See [`examples/scenes/movie`](../examples/scenes/movie):
 
+There's an example to start from. In a source checkout:
+
 ```sh
 mkdir -p ~/.config/rimokon/scenes
-cp ~/dev/rimokon/examples/scenes/movie ~/.config/rimokon/scenes/   # from a source checkout
+cp ~/dev/rimokon/examples/scenes/movie ~/.config/rimokon/scenes/
 rimokon movie
 ```
 
@@ -169,11 +171,7 @@ The packages carry the examples too: `/usr/share/rimokon/examples` from the AUR,
 
 `rimokon tv off --in 45m` turns the TV off in 45 minutes. The time is `90s`, `45m`, `1h30m`, or a plain number of minutes (up to a day). `rimokon tv off --cancel` stops it, and setting a new one replaces it. Turning the TV off through Rimokon in any other way (`rimokon tv off`, a scene, the Off switch on the bar, the Mac app or the phone remote) cancels its timer too, so a TV you turn back on later isn't switched off in the middle of a show.
 
-```sh
-rimokon tv off --in 45m           # off in 45 minutes
-rimokon -t bedroom tv off --in 1h # the bedroom TV, in an hour
-rimokon tv off --cancel           # never mind
-```
+For another TV, name it: `rimokon -t bedroom tv off --in 1h`.
 
 The timer keeps running after you close the terminal. On Linux it's a systemd user timer (`systemctl --user list-timers 'beam-sleep-*'` shows it), set for a clock time so it still fires when the laptop wakes from sleep. On a Mac, or without systemd, a small background process waits instead. Each TV has its own timer, and it turns off the TV it was set for, even if you switch the default TV with `rimokon use` meanwhile. `rimokon forget` stops the timer of the TV it removes. A timer turns off only the TV it was set for: when no TV has exactly that name any more, or the name is another TV's by then, it turns nothing off, and [the log](#the-log) says so. A TV with a new address is still the same one when Rimokon has its MAC address. A timer ends when you log out or restart.
 
@@ -241,8 +239,13 @@ From the terminal:
 
 ```sh
 rimokon youtube search --on-tv "nature documentary"
-printf '%s\n' "$QUERY" | rimokon youtube search --on-tv --stdin # kept out of the process list
-rimokon tv key DOWN ENTER                                       # then pick one
+rimokon tv key DOWN ENTER
+```
+
+The second line picks a video. To keep your words out of the computer's process list, send them on stdin:
+
+```sh
+printf '%s\n' "$QUERY" | rimokon youtube search --on-tv --stdin
 ```
 
 It works on LG TVs: their YouTube app takes a search link when it's launched. If YouTube wasn't open, it starts it and asks again once it's up (about ten seconds), unless you've switched to another app by then; if the TV is off and its MAC address is saved, it wakes it first. This includes an LG that reports Quick Start+ standby. Other kinds of TV say it isn't supported (exit status 2). A link isn't searched for: pasted into the remote's box, it plays (a YouTube video in the TV's YouTube app), and `--on-tv` refuses one. Without `--on-tv`, `rimokon youtube search "query"` lists the results in the terminal, one JSON line per video, with any kind of TV or none (it needs only yt-dlp).
@@ -277,34 +280,29 @@ LG, Samsung and Android TVs don't say whether an app is playing or paused, so fo
 
 ### From Jellyfin or Plex
 
-Rimokon casts from a Jellyfin or Plex server as well as from your own files. Set the server up once, replacing `<server>` with your server's address and adjusting the scheme or port if needed. For Jellyfin, choose one of these sign-in methods:
+Rimokon casts from a Jellyfin or Plex server as well as from your own files. Set the server up once, replacing `<server>` with your server's address and adjusting the scheme or port if needed. There are two ways to sign in to Jellyfin. With your user and password, which Rimokon asks for:
 
 ```sh
-rimokon library add jellyfin http://<server>:8096   # asks for your user and password
+rimokon library add jellyfin http://<server>:8096
 ```
 
-Or, if you use a Jellyfin API key (Dashboard > API Keys):
+Or with a Jellyfin API key (Dashboard > API Keys):
 
 ```sh
 rimokon library add jellyfin http://<server>:8096 --api-key
 ```
 
-For Plex, run:
+For Plex, run this. It asks for a Plex token:
 
 ```sh
-rimokon library add plex http://<server>:32400   # asks for a Plex token
+rimokon library add plex http://<server>:32400
 ```
 
 - **Jellyfin**: the password is typed without echo, sent to the server only, and never saved. Rimokon keeps the token the server hands back. Each password sign-in has its own device identity, so adding another library keeps your earlier sign-ins working. With `--api-key`, add `--user NAME` to see that user's resume points.
 - **Plex**: Rimokon needs a Plex token. In Plex Web, open any movie, pick *Get Info* from its `...` menu, then *View XML*: the address that opens ends in `X-Plex-Token=...`, and that's the token ([Plex's own guide](https://support.plex.tv/articles/204059436-finding-an-authentication-token-x-plex-token/)). Plex calls a token found this way temporary: if the library stops answering (*refused Rimokon's sign-in*), run `rimokon library add plex http://<server>:32400` again with a fresh one. To revoke it, sign the device out under *Authorized Devices* on plex.tv.
 - `--name NAME` names the library (it defaults to `jellyfin` or `plex`), so you can add more than one. `rimokon library list` shows them, `rimokon library remove NAME` forgets one and its token. Rimokon tries to end a password sign-in when no other library uses that token. Replacing a library does the same once its new sign-in has been saved. Rimokon says so if it cannot sign the old session out. API keys stay yours to revoke.
 
-Then:
-
-```sh
-rimokon library search arrival        # movies and episodes; a show brings its episodes
-rimokon library recent                # what was added last
-```
+`rimokon library search arrival` finds movies and episodes (a show brings its episodes), and `rimokon library recent` lists what was added last.
 
 Copy the whole ID from the first column, including the library name, to replace `<id>`:
 
@@ -588,16 +586,16 @@ Every part of Rimokon writes one log, `~/.local/state/rimokon/beam.log` (under `
 
 The time, the part of Rimokon (`beam`, `beam-core`, `lgtv`, `samsungtv`, `androidtv` and `cectv` (what an LG, Samsung, Android or HDMI-CEC TV's commands log as), `cast`, `dlna`, `web`, `web-page`, `mcp`, `mpris`, `sonos`, `speaker`, `sleep`, `library`, `plugin`, `mac`, ...), the level, the process and what happened. Each `rimokon` command gets a line as it ends, whoever ran it (you, the bar, a remote, `rimokon web`, an AI app through `rimokon mcp`): its command words, exit code and time, and its last error when it failed. Commands the bar asks every few seconds (`rimokon status`, `rimokon tv status`) get one only when they fail. The tools add their errors, crashes with their tracebacks, and events such as a cast starting or stopping; `rimokon web` adds a line per request (its path without the query) and errors in the page.
 
-```bash
-rimokon logs                     # the last 50 lines
-rimokon logs -f                  # and what comes, as it comes
-rimokon logs -n 200 --level WARN # the last 200 warnings and errors
-rimokon logs --component cast    # just the caster
-rimokon logs --bundle            # for a bug report: ~/beam-log-<time>.txt, with addresses and names taken out
-rimokon logs --bundle --keep-ips # the same, keeping the IPv4 addresses
-rimokon logs --debug-on          # DEBUG lines too, until rimokon logs --debug-off
-RIMOKON_DEBUG=1 rimokon tv ytsearch cats   # DEBUG lines for one command
-```
+| Command | What it does |
+|---|---|
+| `rimokon logs` | Shows the last 50 lines |
+| `rimokon logs -f` | Shows them, and new ones as they come |
+| `rimokon logs -n 200 --level WARN` | Shows the last 200 warnings and errors |
+| `rimokon logs --component cast` | Shows only the caster's lines |
+| `rimokon logs --bundle` | Writes `~/beam-log-<time>.txt` for a bug report, with addresses and names taken out |
+| `rimokon logs --bundle --keep-ips` | The same, keeping the IPv4 addresses |
+| `rimokon logs --debug-on` | Adds DEBUG lines, until `rimokon logs --debug-off` |
+| `RIMOKON_DEBUG=1 rimokon tv ytsearch cats` | Adds DEBUG lines for this one command |
 
 DEBUG lines add detail: yt-dlp's errors, the LG connection's timings, the requests the page polls with. `rimokon logs --debug-on` keeps them on with `debug = true` under `[log]` in your config. A read-only config (one home-manager writes, say) can't be changed this way: it says so, and you set `debug = true` under `[log]` where the config comes from.
 
