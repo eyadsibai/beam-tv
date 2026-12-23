@@ -128,11 +128,12 @@ func (c *command) appsAll(ctx context.Context, asJSON bool) int {
 }
 
 // findApp is the app best matching the words: an id or name exactly (any case),
-// then a single dotted id the TV's list leaves out (Home or an HDMI input), then
-// a name or id containing the words. apps is the list if asked already. code is
+// then a name containing the words, then a single dotted id (which the list
+// may omit), then an id containing the words. apps is the list if asked already. code is
 // the exit code when there's none (said already).
 func (c *command) findApp(ctx context.Context, s device.Session, name string, words []string, apps []device.App) (app device.App, code int) {
-	q := py.Lower(strings.Join(words, " "))
+	literal := strings.Join(words, " ")
+	q := py.Lower(literal)
 	if py.Strip(q) == "" {
 		return app, c.usage("no app named; see: " + c.voice().named() + " apps")
 	}
@@ -147,11 +148,16 @@ func (c *command) findApp(ctx context.Context, s device.Session, name string, wo
 			return a, 0
 		}
 	}
-	if strings.Contains(q, ".") && !strings.Contains(q, " ") {
-		return device.App{ID: q, Name: label(s, q, apps)}, 0
+	for _, a := range apps {
+		if strings.Contains(py.Lower(a.Name), q) {
+			return a, 0
+		}
+	}
+	if strings.Contains(literal, ".") && !strings.Contains(literal, " ") {
+		return device.App{ID: literal, Name: label(s, literal, apps)}, 0
 	}
 	for _, a := range apps {
-		if strings.Contains(py.Lower(a.Name), q) || strings.Contains(py.Lower(a.ID), q) {
+		if strings.Contains(py.Lower(a.ID), q) {
 			return a, 0
 		}
 	}

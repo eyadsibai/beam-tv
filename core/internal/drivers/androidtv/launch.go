@@ -27,26 +27,44 @@ const marketLaunch = "market://launch?id="
 // androidtv's second of them, and once more as it closed.
 const refusalChecks = 21
 
-// findApp is the app the user's words name: an exact known app, then a literal
-// package or link, then a known name or its unique prefix (any case, spaces
-// aside). Its Name is how a failure names it: "" for the package itself,
+// findApp is the app the user's words name: an exact known app, then a
+// unique substring of a displayed name, then a literal package or link.
+// Other name spellings and unique prefixes (any case, spaces aside) still
+// work. Its Name is how a failure names it: "" for the package itself,
 // "the link" for a link, which may carry a token.
 func (d *Driver) findApp(words []string) (device.App, error) {
 	name := strings.Join(words, " ")
-	want := strings.ReplaceAll(textfmt.Lower(name), " ", "")
+	lower := textfmt.Lower(name)
+	want := strings.ReplaceAll(lower, " ", "")
 	link := hasScheme(name)
 	literal := packageRe.MatchString(name) || link
-	if a := apps.Find(name); a != nil && a.AndroidTV != "" {
-		// apps.Find also normalizes punctuation in titles. A valid package
-		// such as Prime.Video must not become Prime Video by that rule.
-		if !literal || a.AndroidTV == name || slices.Contains(a.LG, name) || slices.Contains(a.Samsung, name) ||
+	known := apps.Known("androidtv")
+	found := apps.Find(name)
+	if a := found; a != nil && a.AndroidTV != "" {
+		// An exact displayed name or ID can match, but normalizing
+		// punctuation must not turn Prime.Video into Prime Video.
+		if a.AndroidTV == name || slices.Contains(a.LG, name) || slices.Contains(a.Samsung, name) ||
 			slices.ContainsFunc(a.Names(), func(n string) bool { return strings.EqualFold(n, name) }) {
 			return device.App{ID: a.AndroidTV}, nil
 		}
 	}
+	if lower != "" {
+		var matches []string
+		for _, a := range known {
+			if strings.Contains(textfmt.Lower(a.Label), lower) {
+				matches = append(matches, a.AndroidTV)
+			}
+		}
+		if len(matches) == 1 {
+			return device.App{ID: matches[0]}, nil
+		}
+	}
 	if !literal {
+		if found != nil && found.AndroidTV != "" {
+			return device.App{ID: found.AndroidTV}, nil
+		}
 		var starts []string
-		for _, a := range apps.Known("androidtv") {
+		for _, a := range known {
 			if strings.HasPrefix(strings.ReplaceAll(textfmt.Lower(a.Label), " ", ""), want) {
 				starts = append(starts, a.AndroidTV)
 			}

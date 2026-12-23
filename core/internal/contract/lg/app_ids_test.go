@@ -69,3 +69,17 @@ func TestCloseExplicitAppIDNotInLaunchPoints(t *testing.T) {
 		t.Errorf("close HDMI affected the wrong app: screen=%q running=%v", s.App, s.Running)
 	}
 }
+
+func TestAppDottedNameAndLiteralCase(t *testing.T) {
+	h := newTVWithOptions(t, lgsim.Options{HomeDashboard: true, DottedAppName: true})
+	h.Beam("app", "watcha.tv").Want(0, "launched Watcha.TV Films\n", "")
+	h.baseWantApp("com.example.watcha")
+	h.Beam("close", "WATCHA.TV").Want(0, "closed Watcha.TV Films\nback to Live TV\n", "")
+	if s := h.state(); slices.Contains(s.Running, "com.example.watcha") {
+		t.Fatal("dotted name did not close the app")
+	}
+	// Literal IDs which are omitted from the list are sent case-preserved.
+	h.Beam("app", "com.Example.Missing").Want(1, "", `lgtv: app failed: "com.Example.Missing" was not found OR Unsupported Application Type`+"\n")
+	h.Beam("app", baseHomeApp).Want(0, "launched Home\n", "")
+	h.baseWantApp(baseHomeApp)
+}

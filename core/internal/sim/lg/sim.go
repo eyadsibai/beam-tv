@@ -87,6 +87,7 @@ type Options struct {
 	AudioWakeDelay  time.Duration // time after wake before audio writes are accepted
 	DLNAStreamReads bool          // consume a conversion continuously instead of sampling its first bytes
 	Moonlight       bool          // Moonlight is sideloaded on it (com.limelight.webos), as the wireless screen needs
+	DottedAppName   bool          // a launcher title containing a dot, distinct from its ID
 	HomeDashboard   bool          // the launcher lists Home Dashboard, but not the Home screen
 	WOL             bool          // hear Wake-on-LAN on UDP 9 and 7, on every address (scripts/tv-emulator's network only)
 	// LoadTransition is what the renderer says while it loads a video it's told to play from its

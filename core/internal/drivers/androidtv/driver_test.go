@@ -19,6 +19,7 @@ import (
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
 	"github.com/eyadsibai/beam-tv/core/internal/drivers/androidtv/remotev2"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/apps"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 	"github.com/eyadsibai/beam-tv/core/internal/sim/atvremote"
 )
@@ -614,6 +615,26 @@ func TestClose(t *testing.T) {
 	s = open(t, d)
 	s.Key(bg, "up")
 	s.Close() // nowhere to say it
+}
+
+func TestFindAppDottedDisplayName(t *testing.T) {
+	// The static catalogue currently has no dotted display names. Add a
+	// fixture proving that a literal-looking substring can name an app.
+	old := apps.Catalog
+	apps.Catalog = append(append([]apps.App(nil), old...),
+		apps.App{Label: "Watcha.TV Films", AndroidTV: "com.example.watcha"})
+	t.Cleanup(func() { apps.Catalog = old })
+	for query, want := range map[string]string{
+		"watcha.tv":           "com.example.watcha",
+		"WATCHA.TV":           "com.example.watcha",
+		"com.Example.Missing": "com.Example.Missing",
+		"Prime.Video":         "Prime.Video",
+	} {
+		a, err := (&Driver{}).findApp([]string{query})
+		if err != nil || a.ID != want {
+			t.Errorf("%q: got %v, %v; want %q", query, a, err, want)
+		}
+	}
 }
 
 func TestFindApp(t *testing.T) {

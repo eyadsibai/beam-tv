@@ -354,8 +354,9 @@ func TestApps_ExplicitPackageIsNotAKnownName(t *testing.T) {
 	}
 	h.Beam("app", "Prime Video").Want(0, "", "")
 	h.Beam("app", "Prime V").Want(0, "", "")
+	h.Beam("app", "Tube Music").Want(0, "", "")
 	h.Beam("app", "spotify:").Want(0, "", "")
-	h.wantLaunches(market+"Prime.Video", market+"com.amazon.amazonvideo.livingroom", market+"com.amazon.amazonvideo.livingroom", "spotify:")
+	h.wantLaunches(market+"Prime.Video", market+"com.amazon.amazonvideo.livingroom", market+"com.amazon.amazonvideo.livingroom", market+"com.google.android.youtube.tvmusic", "spotify:")
 }
 
 func TestApps_CloseExplicitPackageIsNotAKnownName(t *testing.T) {
