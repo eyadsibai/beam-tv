@@ -1002,12 +1002,8 @@ func (p *queuePlayer) pause() {
 	if !p.goesOn.IsZero() { // resumed, and paused again: it may still mean the pause before, but it has been there
 		heard = p.pausing.early
 	}
-	ahead := p.ahead
 	p.tv.screen.pause()
 	p.stops() // where status says (#636, #664, #645, #666)
-	if standing {
-		p.ahead = ahead
-	}
 	p.set("paused", "")
 	p.pausing = pausing{open: true, early: heard && !standing && !counting && !p.stuck}
 	p.held, p.heldMid = standing || counting, counting
