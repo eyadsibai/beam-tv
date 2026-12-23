@@ -194,6 +194,25 @@ func TestAnyOtherJumpStaysWhereItLands(t *testing.T) {
 	}
 }
 
+// A jump on that lands on its target, or past it, is over: the TV is told nothing more.
+func TestAJumpOnThatLandsRightIsOver(t *testing.T) {
+	for i, f := range followers {
+		for _, says := range [][]float64{{38, 39, 40, 41, 42}, {39, 40, 41, 42}, {30, 38, 39, 40, 41, 42}} { // a look may miss the target; or one earlier second, then there
+			t.Run(fmt.Sprintf("%s, %g first", f.name, says[0]), func(t *testing.T) {
+				k := newOnKeyframes(t, i, 10)
+				k.do("seek +5")
+				for _, at := range says {
+					k.finds(time.Second, finding{"PLAYING", at, false})
+					if told := k.told(); told != 38 {
+						t.Fatalf("at %g it was taken to %g", at, told)
+					}
+				}
+				k.is("it plays on", 42, 42)
+			})
+		}
+	}
+}
+
 // A broadcast's +5 is one so much forward, and what follows it isn't.
 func TestABroadcastKnowsAJumpOn(t *testing.T) {
 	w, to := newWall(t, "a sony", "b sony")

@@ -159,7 +159,7 @@ func (s *taken) says(tv float64, now time.Time) (runs, waits bool) {
 	if past < 0 || old && tv >= s.from-1 {
 		return false, false
 	}
-	s.there = s.seek
+	s.there, s.landedAt = s.seek, time.Time{} // whatever it said before, it's there
 	return past >= 1 && past <= since+1, past == 0
 }
 
@@ -168,7 +168,7 @@ func (s *taken) says(tv float64, now time.Time) (runs, waits bool) {
 // 10 s apart. Whoever asked would only ask again. Once: wherever that lands, it stays. ok is false when it
 // needn't, or when that's past the end.
 func (s taken) further(length float64) (to float64, ok bool) {
-	if !s.onward || s.landed >= math.Floor(s.was) || s.to <= s.was {
+	if !s.onward || s.landedAt.IsZero() || s.landed >= math.Floor(s.was) || s.to <= s.was {
 		return 0, false
 	}
 	to = s.to + s.to - math.Floor(s.landed)
