@@ -189,6 +189,9 @@ func (s *Sim) dmrControl(w http.ResponseWriter, r *http.Request, service string)
 			status, reply = s.player.Do(action, body)
 		}
 		s.transition(action, body, from, status, &reply)
+		if held := s.opts.LoadTransition.Held; held > 0 && action == "Play" && status == 200 && from != "PAUSED_PLAYBACK" && from != "PLAYING" {
+			slow, status, reply = held, 500, simkit.Fault(501, "Action Failed")
+		}
 	} else {
 		status, reply = s.renderingControl(action, body)
 	}

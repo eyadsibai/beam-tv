@@ -113,7 +113,7 @@ func NewPlayer(library Library) func(s *Service, stateDir string) player {
 		return newPlayer(&queuePlayer{
 			post: s.Post, log: s.log.line, crash: s.log.crash, positions: positions, library: library,
 			server: server,
-			finder: newFinder(server.port, s.log.line),
+			finder: newFinder(server.port, s.log.line, server.Debug),
 			prep: &preparer{library: library, positions: positions, runtime: s.dir, port: server.port, kind: kindOf, visit: visit, resolve: ResolveLink,
 				encoders: &Encoders{Log: func(line string) { s.log.line("INFO", line) }}},
 			queueFile: filepath.Join(stateDir, "queue.json"), now: time.Now, nap: time.Sleep,
