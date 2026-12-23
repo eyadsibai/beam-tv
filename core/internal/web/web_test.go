@@ -574,3 +574,30 @@ func TestParse(t *testing.T) {
 		}
 	}
 }
+
+// The key is taken by the header's new name and by the one before; sent by both, the new one's
+// is what counts.
+func TestTheKeyByEitherHeader(t *testing.T) {
+	_, b := newFake(t)
+	token, err := LoadToken(false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{Beam: b, Token: token}
+	for _, c := range []struct {
+		now, before string
+		want        bool
+	}{{token.Get(), "", true}, {"", token.Get(), true}, {token.Get(), "wrong", true}, {"wrong", token.Get(), false}, {"", "", false}} {
+		r := httptest.NewRequest("GET", "/tvs", nil)
+		if c.now != "" {
+			r.Header.Set("X-Rimokon-Token", c.now)
+		}
+		if c.before != "" {
+			r.Header.Set("X-Beam-Token", c.before)
+		}
+		q := &request{Request: r, s: s}
+		if got := q.authorized(); got != c.want {
+			t.Errorf("new %t, old %t: %t, want %t", c.now == token.Get(), c.before == token.Get(), got, c.want)
+		}
+	}
+}

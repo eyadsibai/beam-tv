@@ -532,7 +532,7 @@ func TestAnErrorsOtherTextInBeamsLog(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	var own bytes.Buffer
 	(&serviceLog{w: &own}).failed("play", fmt.Errorf("it: %w", &Error{"can't play Secret Film", "can't play a file"}))
-	data, _ := os.ReadFile(filepath.Join(os.Getenv("XDG_STATE_HOME"), "beam", "beam.log"))
+	data, _ := os.ReadFile(filepath.Join(os.Getenv("XDG_STATE_HOME"), "rimokon", "beam.log"))
 	if !strings.Contains(string(data), "play: can't play a file") || strings.Contains(string(data), "Secret") {
 		t.Errorf("%q", data)
 	}
@@ -663,7 +663,7 @@ func TestWhatGoesWrongInThePlayer(t *testing.T) {
 	if log := h.log(); !strings.Contains(log, "restart: crashed: oh no\n") || !strings.Contains(log, "pretend).Do") {
 		t.Error(log)
 	}
-	data, err := os.ReadFile(h.path("state/beam/beam.log"))
+	data, err := os.ReadFile(h.path("state/rimokon/beam.log"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -194,7 +194,7 @@ func TestSleepOffOnlyTheTVItWasSetFor(t *testing.T) {
 				t.Fatal(code, out, errs)
 			}
 			rewrite(t, home, c.now)
-			log := filepath.Join(home, "state", "beam", "beam.log")
+			log := filepath.Join(home, "state", "rimokon", "beam.log")
 			os.Remove(log)
 			code, out, errs := run(sleeptimer.Hidden, "off", c.tv, token(t, home))
 			logged, _ := os.ReadFile(log)

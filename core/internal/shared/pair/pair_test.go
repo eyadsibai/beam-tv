@@ -10,10 +10,10 @@ func TestKeys(t *testing.T) {
 	cfg := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", cfg)
 	p := Path("lg", "living", "client-key")
-	if p != filepath.Join(cfg, "beam", "keys", "living.lg-client-key") {
+	if p != filepath.Join(cfg, "rimokon", "keys", "living.lg-client-key") {
 		t.Errorf("path %s", p)
 	}
-	if Path("lg", "", "client-key") != filepath.Join(cfg, "beam", "keys", "lg.lg-client-key") {
+	if Path("lg", "", "client-key") != filepath.Join(cfg, "rimokon", "keys", "lg.lg-client-key") {
 		t.Error("with no TV set up, the kind names the file")
 	}
 	if _, ok := Load(p); ok {
