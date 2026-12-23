@@ -94,6 +94,9 @@ type Options struct {
 	// beginning, as a real LG does (#606, #629). RealLoad is the real TV's; the zero value plays
 	// at once.
 	LoadTransition Load
+	// PausedSeekRefused has the renderer refuse a Seek while it's paused, as a real LG C1 paused at the
+	// TV itself seemed to (#782). Its answer wasn't recorded: here it's UPnP's 701.
+	PausedSeekRefused bool
 }
 
 // Load is what an LG's renderer says after SetAVTransportURI and Play, phase by phase, each
@@ -320,6 +323,7 @@ type Sim struct {
 	audioReadyAt time.Time       // audio write availability after wake
 	loading      loading         // the load under way (Options.LoadTransition)
 	played       map[string]bool // the videos its renderer has been told to play, by file name
+	noSeeks      int             // it refuses so many more (RefuseSeeks)
 	goOff        func()
 	running      map[string]bool
 	searched     bool // YouTubeSearch is one, though it may be ""
@@ -572,6 +576,22 @@ func (s *Sim) Subscribed(uri string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return slices.ContainsFunc(s.subs, func(sub subscription) bool { return sub.uri == uri })
+}
+
+// RefuseSeeks has its renderer refuse the next n times it's told to go elsewhere.
+func (s *Sim) RefuseSeeks(n int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.noSeeks = n
+}
+
+// seekRefused is whether it refuses this one. The lock is held.
+func (s *Sim) seekRefused(state string) bool {
+	if s.noSeeks > 0 {
+		s.noSeeks--
+		return true
+	}
+	return s.opts.PausedSeekRefused && state == "PAUSED_PLAYBACK"
 }
 
 // Played is where its renderer's video is, by its own clock, whatever it says (seconds; 0 when

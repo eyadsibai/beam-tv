@@ -183,7 +183,11 @@ func (s *Sim) dmrControl(w http.ResponseWriter, r *http.Request, service string)
 	if service == "AVTransport" {
 		slow = s.loading.slow(s.opts.LoadTransition, time.Now())
 		from := s.player.State().State
-		status, reply = s.player.Do(action, body)
+		if action == "Seek" && s.seekRefused(from) {
+			status, reply = 500, simkit.Fault(701, "Transition not available")
+		} else {
+			status, reply = s.player.Do(action, body)
+		}
 		s.transition(action, body, from, status, &reply)
 	} else {
 		status, reply = s.renderingControl(action, body)

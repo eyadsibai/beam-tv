@@ -401,7 +401,15 @@ Item {
 
   // The process inherited the TV named when the app first opened. A later
   // accepted switch must retarget every cast command, including queue control.
-  function castCmd(args) { if (canControlTV) Quickshell.execDetached(beam(["cast"].concat(args))) }
+  function castCmd(args) {
+    if (!canControlTV) return
+    // The TV may refuse a jump, and then the window says so
+    if (args[0] !== "seek" && args[0] !== "prev") { Quickshell.execDetached(beam(["cast"].concat(args))); return }
+    lastError = ""   // the next action clears an earlier one's failure
+    errorHold.stop()
+    var job = jumpJob.createObject(root, { command: beam(["cast"].concat(args)) })
+    if (job) job.running = true
+  }
   // `cast play|add` with files, folders or links. They go on its stdin, one a line, never in
   // its arguments: any program on this computer can read those, and a link may carry a token.
   function castInput(args, targets) {
@@ -688,6 +696,25 @@ Item {
       onStarted: { began = true; write(input); stdinEnabled = false }
       onExited: function(code) { if (code !== 0) root.logFailure(command, code, ""); finish() }
       onRunningChanged: if (!running && !began) finish()
+    }
+  }
+
+  // One castCmd jump, which goes as stdinJob does.
+  Component {
+    id: jumpJob
+    Process {
+      property bool began: false
+      stderr: StdioCollector { id: jumpErr; waitForEnd: true }
+      onStarted: began = true
+      onExited: function(code) {
+        if (code !== 0) {
+          root.logFailure(command, code, jumpErr.text)
+          let lines = String(jumpErr.text || "").trim().split("\n")
+          root.holdError(lines[lines.length - 1] || strings.t("service.failed").arg("cast"))
+        }
+        destroy()
+      }
+      onRunningChanged: if (!running && !began) destroy()
     }
   }
 
