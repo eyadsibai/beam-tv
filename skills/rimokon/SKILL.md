@@ -8,6 +8,7 @@ description: Control the user's TVs (LG webOS, Samsung Tizen, Android TV / Googl
 Rimokon (formerly Beam) is a single Go command-line program on the user's machine, with drivers for its supported TVs and speakers. Use the `rimokon` executable if available; the examples below also work with its compatibility name `beam` and older Beam releases. The former `beam-core` alias was retired in v0.12.0. Settings are plain values; if Beam reports a line that needs shell evaluation, tell the user which line to change and the suggested value.
 
 If neither `rimokon` nor `beam` is on `PATH`, Rimokon isn't installed: say so and point to https://github.com/eyadsibai/beam-tv#install. Don't install it yourself.
+From v0.13.0, on Ubuntu, Debian and Fedora, the release page provides `.deb` and `.rpm` packages for amd64 and arm64. Rimokon itself needs no Python. FFmpeg and yt-dlp are recommended for media features. The native packages include optional media keys and LG Developer Mode renewal user services. When a user switches from an older source installation to a native package, point them to the transition instructions in docs/install.md so their settings and pairings stay intact.
 
 Apps that can't load this skill (Claude Desktop, Cursor, VS Code) can use `beam mcp`, an MCP server with the same commands as tools: https://github.com/eyadsibai/beam-tv/blob/main/docs/using-beam.md#any-mcp-app-beam-mcp. It's for the user to add to their app; don't run it yourself, since it waits on stdin for a client.
 

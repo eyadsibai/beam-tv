@@ -227,6 +227,7 @@ func TestReleaseTestStepsCannotMaskFailures(t *testing.T) {
 		{"linux-ci", "Require successful Linux CI on the tag"},
 		{"macos", "Require successful macOS CI on this commit"},
 		{"linux", "Build, test and smoke-test the release binary"},
+		{"linux", "Build and verify Linux packages"},
 		{"aur", "Build both packages"},
 	} {
 		script := ciWorkflowScript(t, proofStep(t, w.jobs[step.job], step.name))
@@ -486,22 +487,28 @@ func TestReleasePublisherGuardsPublicAssets(t *testing.T) {
 	for _, tc := range []struct {
 		name, tagSHA, mode, want string
 		pass                     bool
-		rename                   string
+		rename, packages         string
 	}{
-		{"new tag", macCommit, "new", "create\nupload\nedit\n", true, "no"},
-		{"moved tag", "another-commit", "new", "", false, "no"},
-		{"public different asset", macCommit, "different", "", false, "no"},
-		{"public matching assets", macCommit, "matching", "", true, "no"},
-		{"public missing assets", macCommit, "missing", "upload\n", true, "no"},
-		{"malformed release metadata", macCommit, "malformed", "", false, "no"},
-		{"annotated tag", "annotated", "new", "create\nupload\nedit\n", true, "no"},
-		{"upload failure", macCommit, "upload-failure", "create\nupload\n", false, "no"},
-		{"renamed complete", macCommit, "new", "create\nupload\nedit\n", true, "yes"},
-		{"renamed missing canonical", macCommit, "new", "", false, "missing-canonical"},
-		{"renamed missing alias", macCommit, "new", "", false, "missing-alias"},
-		{"renamed changed alias", macCommit, "new", "", false, "changed-alias"},
-		{"renamed missing app", macCommit, "new", "", false, "missing-app"},
-		{"unknown rename status", macCommit, "new", "", false, "invalid"},
+		{"new tag", macCommit, "new", "create\nupload\nedit\n", true, "no", "no"},
+		{"moved tag", "another-commit", "new", "", false, "no", "no"},
+		{"public different asset", macCommit, "different", "", false, "no", "no"},
+		{"public matching assets", macCommit, "matching", "", true, "no", "no"},
+		{"public missing assets", macCommit, "missing", "upload\n", true, "no", "no"},
+		{"malformed release metadata", macCommit, "malformed", "", false, "no", "no"},
+		{"annotated tag", "annotated", "new", "create\nupload\nedit\n", true, "no", "no"},
+		{"upload failure", macCommit, "upload-failure", "create\nupload\n", false, "no", "no"},
+		{"renamed complete", macCommit, "new", "create\nupload\nedit\n", true, "yes", "no"},
+		{"renamed missing canonical", macCommit, "new", "", false, "missing-canonical", "no"},
+		{"renamed missing alias", macCommit, "new", "", false, "missing-alias", "no"},
+		{"renamed changed alias", macCommit, "new", "", false, "changed-alias", "no"},
+		{"renamed missing app", macCommit, "new", "", false, "missing-app", "no"},
+		{"unknown rename status", macCommit, "new", "", false, "invalid", "no"},
+		{"new packaged tag", macCommit, "new", "create\nupload\nedit\n", true, "no", "yes"},
+		{"package missing", macCommit, "new", "", false, "no", "yes-missing"},
+		{"unknown package eligibility", macCommit, "new", "", false, "no", ""},
+		{"renamed and packaged", macCommit, "new", "create\nupload\nedit\n", true, "yes", "yes"}, // as v0.13.0 is
+		{"renamed, package missing", macCommit, "new", "", false, "yes", "yes-missing"},
+		{"packaged, renamed missing canonical", macCommit, "new", "", false, "missing-canonical", "yes"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -511,6 +518,16 @@ func TestReleasePublisherGuardsPublicAssets(t *testing.T) {
 			}
 			for _, name := range []string{"beam-linux-amd64", "beam-linux-arm64", "Beam-macOS.zip"} {
 				testFile(t, filepath.Join(assets, name), name, 0600)
+			}
+			eligibility := tc.packages
+			if strings.HasPrefix(eligibility, "yes") {
+				for _, name := range []string{"rimokon-linux-amd64.deb", "rimokon-linux-arm64.deb", "rimokon-linux-amd64.rpm", "rimokon-linux-arm64.rpm"} {
+					if tc.packages == "yes-missing" && name == "rimokon-linux-arm64.rpm" {
+						continue
+					}
+					testFile(t, filepath.Join(assets, name), name, 0600)
+				}
+				eligibility = "yes"
 			}
 			rename := "no"
 			if tc.rename != "no" {
@@ -580,9 +597,24 @@ esac
 `, 0700)
 			cmd := exec.Command(bash, "-e", "-o", "pipefail", "-c", script)
 			cmd.Dir = dir
-			cmd.Env = append(os.Environ(), "PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"), "FIXTURE="+dir, "TAG=v0.10.1", "RENAME_RELEASE="+rename, "APPROVED_SHA="+macCommit, "TAG_SHA="+tc.tagSHA, "MODE="+tc.mode, "RUNNER_TEMP="+dir)
+			cmd.Env = append(os.Environ(), "PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"), "FIXTURE="+dir, "TAG=v0.10.1", "RENAME_RELEASE="+rename, "PACKAGE_RELEASE="+eligibility, "APPROVED_SHA="+macCommit, "TAG_SHA="+tc.tagSHA, "MODE="+tc.mode, "RUNNER_TEMP="+dir)
 			out, err := cmd.CombinedOutput()
 			calls, _ := os.ReadFile(filepath.Join(dir, "calls"))
+			if tc.pass && eligibility == "yes" {
+				sums, err := os.ReadFile(filepath.Join(assets, "SHA256SUMS"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				args, err := os.ReadFile(filepath.Join(dir, "upload-args"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, name := range []string{"rimokon-linux-amd64.deb", "rimokon-linux-arm64.deb", "rimokon-linux-amd64.rpm", "rimokon-linux-arm64.rpm"} {
+					if !strings.Contains(string(sums), "  "+name+"\n") || !strings.Contains(string(args), name+"\n") {
+						t.Errorf("package %s missing from checksums or upload", name)
+					}
+				}
+			}
 			if (err == nil) != tc.pass || string(calls) != tc.want {
 				t.Errorf("success=%v, calls=%q, want %v %q: %s", err == nil, calls, tc.pass, tc.want, out)
 			}

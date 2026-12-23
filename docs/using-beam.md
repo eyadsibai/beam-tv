@@ -246,20 +246,20 @@ On Linux, while something plays on the TV (an app like YouTube or Netflix is ope
 
 This is `beam mpris`. On Omarchy, the bar widget runs it for you; turn it off with the widget's *Media keys control the TV* setting. Without Omarchy, run it as a user service.
 
-**From the AUR package**, which installs the service, just enable it:
+**From the AUR, `.deb` or `.rpm` package**, which installs the service, just enable it:
 
 ```sh
-systemctl --user enable --now beam-mpris.service
+systemctl --user enable --now rimokon-mpris.service
 ```
 
-(A copy in `~/.config/systemd/user/` from an earlier source install would override the package's and run a `beam` that's no longer there: remove it, `rm ~/.config/systemd/user/beam-mpris.service`, then `systemctl --user daemon-reload && systemctl --user restart beam-mpris.service` so the running one is the package's.)
+(It was called `beam-mpris.service` before. A copy under that name in `~/.config/systemd/user/` from an earlier source install would override the package's and run a `beam` that's no longer there: remove it, `rm ~/.config/systemd/user/beam-mpris.service`, then `systemctl --user daemon-reload && systemctl --user restart rimokon-mpris.service` so the running one is the package's.)
 
 **From a source checkout**, copy it in first:
 
 ```sh
 mkdir -p ~/.config/systemd/user
-cp ~/dev/beam-tv/examples/systemd/beam-mpris.service ~/.config/systemd/user/
-systemctl --user daemon-reload && systemctl --user enable --now beam-mpris.service
+cp ~/dev/beam-tv/examples/systemd/rimokon-mpris.service ~/.config/systemd/user/
+systemctl --user daemon-reload && systemctl --user enable --now rimokon-mpris.service
 ```
 
 LG, Samsung and Android TVs don't say whether an app is playing or paused, so for apps the player's state follows the keys you press; casting reports the real position, and seeking works.

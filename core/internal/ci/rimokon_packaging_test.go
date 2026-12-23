@@ -84,11 +84,11 @@ func TestRimokonReleaseRequiresCompleteRenameInputs(t *testing.T) {
 		name, tag, want string
 		files           []string
 	}{
-		{name: "old tag", tag: "v0.12.1", want: "renamed=no\n"},
+		{name: "old tag", tag: "v0.12.1", want: "packages=no\nrenamed=no\n"}, // the packages' part comes first: this one ends the step
 		{name: "missing", tag: "v0.13.0"},
 		{name: "partial", tag: "v0.13.0", files: []string{"packaging/aur/rimokon/PKGBUILD"}},
 		{name: "future missing", tag: "v1.0.0"},
-		{name: "complete", tag: "v0.13.0", want: "renamed=yes\n", files: []string{
+		{name: "complete", tag: "v0.13.0", want: "packages=yes\nrenamed=yes\n", files: []string{
 			"packaging/aur/rimokon/PKGBUILD", "packaging/aur/rimokon-bin/PKGBUILD",
 			"packaging/aur/beam-tv/PKGBUILD", "packaging/aur/beam-tv-bin/PKGBUILD",
 			"packaging/aur/install-files.sh", "packaging/aur/check-files.sh", "packaging/aur/check-arm64.sh", "packaging/aur/rimokon.install",
@@ -99,7 +99,11 @@ func TestRimokonReleaseRequiresCompleteRenameInputs(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
-			for _, file := range tc.files {
+			files := tc.files
+			if tc.name != "old tag" { // the packages' inputs are TestNativePackageEligibilityFailsClosed's
+				files = append([]string{"packaging/linux/nfpm.yaml", "packaging/linux/upgrade-fixture.yaml", "packaging/linux/build-and-check.sh", "packaging/linux/check-installed.sh"}, files...)
+			}
+			for _, file := range files {
 				if err := os.MkdirAll(filepath.Join(root, filepath.Dir(file)), 0700); err != nil {
 					t.Fatal(err)
 				}
@@ -111,7 +115,7 @@ func TestRimokonReleaseRequiresCompleteRenameInputs(t *testing.T) {
 			cmd.Env = append(os.Environ(), "TAG="+tc.tag, "GITHUB_OUTPUT="+outPath)
 			out, err := cmd.CombinedOutput()
 			got, _ := os.ReadFile(outPath)
-			if (err == nil) != (tc.want != "") || string(got) != tc.want {
+			if (err == nil) != (tc.want != "") || tc.want != "" && string(got) != tc.want || tc.want == "" && strings.Contains(string(got), "renamed=") {
 				t.Errorf("rename approval = %q, err = %v (%s), want %q", got, err, out, tc.want)
 			}
 		})

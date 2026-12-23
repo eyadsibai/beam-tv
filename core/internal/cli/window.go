@@ -112,8 +112,17 @@ func (b *beam) openWindow(ctx context.Context, window string, args []string) int
 			return launchWindow(ctx, app, window, args, device, env, windowToolBin(app, b.startedAs, executable), b.stdout, b.stderr)
 		}
 	}
-	fmt.Fprintln(b.stderr, "beam: the remote app isn't installed (share/beam-tv/apps/linux); update or reinstall Rimokon")
+	fmt.Fprintln(b.stderr, "beam: "+missingWindowApp(bin))
 	return 5
+}
+
+// missingWindowApp says why there's no app beside the program in bin. Only the .deb and .rpm
+// packages put the program itself in /usr/bin, and they don't have the app: a reinstall wouldn't help.
+func missingWindowApp(bin string) string {
+	if bin == "/usr/bin" {
+		return "the remote and caster windows aren't in the .deb and .rpm packages yet (https://github.com/eyadsibai/beam-tv/issues/773); for a remote in a browser, run: rimokon web"
+	}
+	return "the remote app isn't installed (share/beam-tv/apps/linux); update or reinstall Rimokon"
 }
 
 func hasWindowApp(dir string) bool {
