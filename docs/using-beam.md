@@ -203,6 +203,8 @@ contrast ratio of at least 4.5:1. The default text is plum on mint. The bundled
 rounded typefaces match the remote. Baloo Bhaijaan 2 renders Arabic punctuation
 and digits at the same weight as the letters. Other glyphs may use a system
 font. The preview accepts at most 1,200 characters and 24 explicit lines.
+Tabs wrap as four ordinary spaces. Excessively wide unbroken gaps are refused
+if they cannot be measured safely at a readable size.
 Use `--stdin` to keep the original text out of the process list; subtitle
 text and private renderer diagnostics are temporary, and an existing PNG
 or link is never overwritten.

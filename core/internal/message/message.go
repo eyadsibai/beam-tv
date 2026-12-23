@@ -95,6 +95,17 @@ func validated(o Options) (Options, color.RGBA, color.RGBA, int, error) {
 	// distant line can disappear completely while the center appears to
 	// fit; the actual ink check below still decides whether to shrink.
 	size = min(size, max(minimumSize, probeHeight/(2*lines)))
+	gap := unbrokenGap(o.Text, o.Font == "" || o.Font == "rounded")
+	if gap > 0 {
+		// Bound the gap by the distance from the safe region to the
+		// measurement edge, not by the full canvas width. Otherwise
+		// outer words may vanish while a middle word appears to fit.
+		limit := 100 * ((probeWidth-Width)/2 + safeX) / gap
+		if limit < minimumSize {
+			return o, zero, zero, 0, errors.New("message has too much unbroken horizontal whitespace; shorten the gap")
+		}
+		size = min(size, limit)
+	}
 	ink, err := colour(o.Color, defaultInk)
 	if err != nil {
 		return o, zero, zero, 0, err
@@ -107,6 +118,43 @@ func validated(o Options) (Options, color.RGBA, color.RGBA, int, error) {
 		return o, zero, zero, 0, errors.New("choose text and background colours with at least 4.5:1 contrast")
 	}
 	return o, ink, bg, size, nil
+}
+
+// Plain spaces (including expanded tabs) wrap normally. Other Unicode
+// spaces and spacing joined by format controls may be unbreakable.
+// Estimate the longest such gap in hundredths of the nominal font size.
+// The bundled faces' space and NBSP advances are below 0.30 even with the
+// Arabic scale. Reserve 0.35 for those known glyphs and two ems for an
+// arbitrary space or custom face.
+func unbrokenGap(text string, rounded bool) int {
+	longest, span := 0, 0
+	special := false
+	space := 200
+	if rounded {
+		space = 35
+	}
+	for _, r := range text {
+		switch {
+		case r == '\n':
+			span, special = 0, false
+		case r == '\t':
+			span += 4 * space
+		case r == ' ' || r == '\u00a0':
+			span += space
+			special = special || r != ' '
+		case unicode.IsSpace(r):
+			span += 200
+			special = true
+		case unicode.Is(unicode.Cf, r) || unicode.IsMark(r):
+			special = true
+		default:
+			span, special = 0, false
+		}
+		if special {
+			longest = max(longest, span)
+		}
+	}
+	return longest
 }
 
 // ASS has its own escapes. A word joiner after a literal backslash prevents
@@ -167,7 +215,7 @@ func dialogue(text, font string, rounded bool, size int) (string, bool, bool) {
 				b.WriteRune('\\')
 				b.WriteRune(r)
 			case '\t':
-				b.WriteString(`\h\h\h\h`)
+				b.WriteString("    ")
 			default:
 				b.WriteRune(r)
 			}
@@ -185,8 +233,11 @@ func subtitle(text, font string, rounded bool, ink color.RGBA, size int) (string
 	if arabic && !latin {
 		styleFont, styleSize = arabicFont, size*arabicScalePercent/100
 	}
+	// The picture is RGB, not broadcast video. Disable ASS's legacy
+	// TV-range color remapping to keep the requested RGB ink exact.
 	return fmt.Sprintf(`[Script Info]
 ScriptType: v4.00+
+YCbCr Matrix: None
 PlayResX: %d
 PlayResY: %d
 WrapStyle: 0

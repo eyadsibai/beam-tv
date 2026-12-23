@@ -584,3 +584,111 @@ func TestMediumBedtimeWrapsAtBalancedWords(t *testing.T) {
 		}
 	}
 }
+
+func TestPicturePaletteIncludesExactOpaqueInk(t *testing.T) {
+	for _, tc := range []struct {
+		ink, bg  string
+		expected color.RGBA
+	}{
+		{"#3A1238", "#BCDCCB", color.RGBA{0x3a, 0x12, 0x38, 255}},
+		{"#BCDCCB", "#3A1238", color.RGBA{0xbc, 0xdc, 0xcb, 255}},
+	} {
+		p := picture(t, Options{Text: "Dinner", Color: tc.ink, Background: tc.bg})
+		img := p.Image.(*image.RGBA)
+		count := 0
+		for y := p.Ink.Min.Y; y < p.Ink.Max.Y; y++ {
+			for x := p.Ink.Min.X; x < p.Ink.Max.X; x++ {
+				if img.RGBAAt(x, y) == tc.expected {
+					count++
+				}
+			}
+		}
+		if count < 100 {
+			t.Errorf("requested ink %s appears in only %d opaque pixels", tc.ink, count)
+		}
+	}
+}
+
+func TestHorizontalWhitespaceCannotHideWholeRows(t *testing.T) {
+	bg := color.RGBA{0xbc, 0xdc, 0xcb, 255}
+	for _, tc := range []struct {
+		name, gap string
+		refuse    bool
+	}{
+		{"tab50", strings.Repeat("\t", 50), false},
+		{"tab100", strings.Repeat("\t", 100), false},
+		{"tab300", strings.Repeat("\t", 300), false},
+		{"ordinary", strings.Repeat(" ", 200), false},
+		{"NBSP", strings.Repeat("\u00a0", 200), true},
+		{"EM SPACE", strings.Repeat("\u2003", 200), true},
+		{"NARROW NBSP", strings.Repeat("\u202f", 200), true},
+		{"IDEOGRAPHIC SPACE", strings.Repeat("\u3000", 200), true},
+		{"WORD JOINER", strings.Repeat(" \u2060", 200), true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p, err := Render(context.Background(), Options{Text: "A" + tc.gap + "B\nVisible"})
+			if tc.refuse {
+				if err == nil || !strings.Contains(err.Error(), "whitespace") {
+					t.Fatalf("unmeasurable gap must be refused, got %v", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			img := p.Image.(*image.RGBA)
+			rows := 0
+			previous := false
+			for y := p.Ink.Min.Y; y < p.Ink.Max.Y; y++ {
+				visible := !inkBounds(img.SubImage(image.Rect(p.Ink.Min.X, y, p.Ink.Max.X, y+1)), bg).Empty()
+				if visible && !previous {
+					rows++
+				}
+				previous = visible
+			}
+			if rows != 3 {
+				t.Fatalf("A, B and Visible must all survive wrapping; counted %d rows in %v", rows, p.Ink)
+			}
+		})
+	}
+}
+
+func TestSymmetricUnbrokenGapsCannotHideOuterWords(t *testing.T) {
+	for _, text := range []string{
+		"A" + strings.Repeat("\u3000", 24) + "Middle" + strings.Repeat("\u3000", 24) + "B\nVisible",
+		"سلام" + strings.Repeat("\u2003", 12) + "وسط" + strings.Repeat("\u2003", 12) + "سلام\nVisible",
+	} {
+		if p, err := Render(context.Background(), Options{Text: text}); err == nil || !strings.Contains(err.Error(), "whitespace") {
+			t.Fatalf("gap can conceal the outer words; expected refusal, got ink %v and error %v", p.Ink, err)
+		}
+	}
+	// Keep intentional NBSP spacing, including a much wider gap that can
+	// fit at a smaller readable size. The first row includes both words.
+	bg := color.RGBA{0xbc, 0xdc, 0xcb, 255}
+	for _, text := range []string{
+		"A\u00a0B\nVisible",
+		"A" + strings.Repeat("\u00a0", 50) + "B\nVisible",
+		"A" + strings.Repeat("\u00a0", 24) + "Middle" + strings.Repeat("\u00a0", 24) + "B\nVisible",
+	} {
+		p := picture(t, Options{Text: text})
+		img := p.Image.(*image.RGBA)
+		var bands []image.Rectangle
+		start := -1
+		for y := p.Ink.Min.Y; y <= p.Ink.Max.Y; y++ {
+			visible := y < p.Ink.Max.Y && !inkBounds(img.SubImage(image.Rect(p.Ink.Min.X, y, p.Ink.Max.X, y+1)), bg).Empty()
+			if visible && start < 0 {
+				start = y
+			}
+			if !visible && start >= 0 {
+				bands = append(bands, inkBounds(img.SubImage(image.Rect(p.Ink.Min.X, start, p.Ink.Max.X, y)), bg))
+				start = -1
+			}
+		}
+		if len(bands) != 2 {
+			t.Fatalf("NBSP no longer keeps its words together: %v", bands)
+		}
+		if strings.Count(text, "\u00a0") > 1 && (p.FontPixels >= 296 || bands[0].Dx() < 2*bands[1].Dx()) {
+			t.Fatalf("wide NBSP did not shrink while preserving its words: font %d, bands %v", p.FontPixels, bands)
+		}
+	}
+}
