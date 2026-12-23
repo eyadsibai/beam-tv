@@ -123,7 +123,7 @@ func TestSpawn_AFailure(t *testing.T) {
 	if !strings.HasPrefix(stderr.String(), "beam mpris: -c ") || !strings.HasSuffix(stderr.String(), " failed: cast: no such file: /home/u/secret.mkv\n") {
 		t.Errorf("stderr %q", stderr.String())
 	}
-	log, _ := os.ReadFile(os.Getenv("XDG_STATE_HOME") + "/beam/beam.log")
+	log, _ := os.ReadFile(os.Getenv("XDG_STATE_HOME") + "/rimokon/beam.log")
 	if !strings.Contains(string(log), "mpris WARN") || !strings.Contains(string(log), "sh -c: exit 1") {
 		t.Errorf("log %q", log)
 	}

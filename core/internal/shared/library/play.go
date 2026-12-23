@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 )
 
 const (
@@ -123,12 +124,8 @@ func FetchSubtitles(ctx context.Context, sub *Subtitles, dir string) (path strin
 // thumbFile is where a picture is kept: the same name as library.py's was, so one it fetched isn't
 // fetched again.
 func (s *Server) thumbFile(key string) string {
-	base := os.Getenv("XDG_CACHE_HOME")
-	if base == "" {
-		base = py.ExpandUser("~/.cache")
-	}
 	sum := sha1.Sum([]byte(s.Kind + "\x00" + s.URL + "\x00" + key))
-	return filepath.Join(base, "beam", "thumbs", "lib-"+hex.EncodeToString(sum[:])+".jpg")
+	return filepath.Join(config.CacheDir(), "thumbs", "lib-"+hex.EncodeToString(sum[:])+".jpg")
 }
 
 // Thumbs fills in each row's picture, fetching the ones that aren't here yet. A picture that

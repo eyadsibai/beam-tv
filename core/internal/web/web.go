@@ -7,10 +7,10 @@
 //
 // The browser extension (extension/ in the repo) and the bookmarklet send pages to the TV with
 // POST /cast, and list the TVs with GET /tvs. The extension posts from its own origin with the
-// key in the X-Beam-Token header: CORS lets only extensions read the answers, never with cookies,
-// and any other site's request is refused. The bookmarklet opens /send, a page served here, which
-// uses the cookie as the remote does. A link to play travels only in a JSON body, never in the
-// address.
+// key in the X-Rimokon-Token header (X-Beam-Token before): CORS lets only extensions read the
+// answers, never with cookies, and any other site's request is refused. The bookmarklet opens /send, a page
+// served here, which uses the cookie as the remote does. A link to play travels only in a JSON
+// body, never in the address.
 package web
 
 import (
@@ -50,9 +50,9 @@ var fonts embed.FS
 //go:embed send.html
 var sendPage []byte
 
-const icon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14"
-fill="#080b17"/><rect x="10" y="14" width="44" height="28" rx="4" fill="none" stroke="#a78bfa" stroke-width="4"/>
-<path d="M24 50h16" stroke="#22d3ee" stroke-width="4" stroke-linecap="round"/></svg>`
+const icon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="125" fill="#3A1238"/>
+<g transform="translate(69 69) scale(3.74) translate(-10 -13)" fill="none" stroke="#FF5A36" stroke-width="24" stroke-linecap="round">
+<path d="M36 28V62"/><path d="M84 28V60C84 82 72 94 52 98"/></g></svg>`
 
 const (
 	// Name is how the server calls itself (the Server header).
@@ -318,9 +318,17 @@ func (q *request) key() string {
 	return q.theKey
 }
 
+// sentKey is the key in the request's header: by its new name, else by the one before.
+func (q *request) sentKey() string {
+	if sent, ok := q.Header["X-Rimokon-Token"]; ok {
+		return sent[0]
+	}
+	return q.Header.Get("X-Beam-Token")
+}
+
 // authorized says whether the request has the key: in the header, or without one in the cookie.
 func (q *request) authorized() bool {
-	sent := q.Header.Get("X-Beam-Token")
+	sent := q.sentKey()
 	if sent == "" {
 		for _, part := range strings.Split(q.Header.Get("Cookie"), ";") {
 			if k, v, _ := strings.Cut(strings.TrimSpace(part), "="); k == cookie {
@@ -355,7 +363,7 @@ func (q *request) maySend() bool {
 		return false
 	}
 	// From an extension only the header counts (it never has the cookie)
-	if ext != "" && !same(q.Header.Get("X-Beam-Token"), q.key()) || !q.authorized() {
+	if ext != "" && !same(q.sentKey(), q.key()) || !q.authorized() {
 		q.refuse(403, "pairing rejected: the key is wrong or out of date")
 		return false
 	}
@@ -371,7 +379,7 @@ func (q *request) preflight() {
 		return
 	}
 	headers := []string{"Access-Control-Allow-Methods", "GET, POST",
-		"Access-Control-Allow-Headers", "Content-Type, X-Beam-Token", "Access-Control-Max-Age", "600"}
+		"Access-Control-Allow-Headers", "Content-Type, X-Rimokon-Token, X-Beam-Token", "Access-Control-Max-Age", "600"}
 	// Chromium asks before a request reaches a private address (Private Network Access)
 	if q.Header.Get("Access-Control-Request-Private-Network") == "true" {
 		headers = append(headers, "Access-Control-Allow-Private-Network", "true")

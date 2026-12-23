@@ -17,6 +17,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/eyadsibai/beam-tv/core/internal/shared/naming"
 )
 
 // arabicNotice is right-to-left text with Arabic-Indic digits: "Beam test 123".
@@ -181,7 +183,7 @@ func privateInputStaysOut(ctx context.Context, r *runner, marker string) error {
 	if err != nil {
 		return err
 	}
-	return logHasNo(filepath.Join(r.root, "state", "beam", "beam.log"), marker)
+	return logHasNo(filepath.Join(naming.Path(filepath.Join(r.root, "state")), "beam.log"), marker)
 }
 
 // logHasNo checks that beam.log was written, and that no line has marker.
