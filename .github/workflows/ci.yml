@@ -9,6 +9,12 @@ on:
   schedule:
     - cron: "41 2 * * *"  # main, nightly: everything, macOS too (the plan job)
   workflow_dispatch:      # the same, by hand: before a release, say
+    inputs:
+      shelltest_repetitions:
+        description: 'Run the macOS ShellTests more than once to diagnose a hang (1–10)'
+        type: number
+        default: 1
+        required: false
 
 permissions:
   contents: read
@@ -103,7 +109,7 @@ jobs:
       - name: QML syntax and plugin manifest
         run: |
           .github/apt-install.sh qt6-declarative-dev-tools
-          for f in .config/omarchy/plugins/*/*.qml apps/linux/*.qml apps/linux/Beam/*.qml; do
+          for f in .config/omarchy/plugins/*/*.qml apps/linux/*.qml apps/linux/Rimokon/*.qml; do
             /usr/lib/qt6/bin/qmlformat "$f" >/dev/null || { echo "::error file=$f::QML doesn't parse"; exit 1; }
           done
           jq -e '.id and .entryPoints' .config/omarchy/plugins/*/manifest.json >/dev/null
@@ -146,7 +152,7 @@ jobs:
           test -L "$home/.local/share/bash-completion/completions/cast"
           test -L "$home/.config/fish/completions/beam.fish"
           # The plugin is a copy (omarchy plugin validate refuses symlinks), with the menu block
-          plugin="$home/.config/omarchy/plugins/eyad.beam"
+          plugin="$home/.config/omarchy/plugins/eyad.rimokon"
           test -f "$plugin/manifest.json"
           test -f "$plugin/i18n/en.json"
           test -z "$(find "$plugin" -type l)"
@@ -546,9 +552,10 @@ jobs:
       # With one address, the suites that need a TV's fixed ports take turns across packages,
       # so a package's time is mostly its wait for the others: contract/lg alone takes some 4-5
       # minutes, and passed Go's default 10 here once the LG screen suites came (#403)
+      # and contract/caster some 29 (40 leaves it room)
       - name: Contract tests in Go, with one loopback address, as on a Mac
         working-directory: core
-        run: BEAM_CONTRACT_STRICT=1 BEAM_TEST_OWN_NETWORK=1 BEAM_TEST_ONE_LOOPBACK=1 go test -timeout 30m ./internal/contract/...
+        run: BEAM_CONTRACT_STRICT=1 BEAM_TEST_OWN_NETWORK=1 BEAM_TEST_ONE_LOOPBACK=1 go test -timeout 40m ./internal/contract/...
 
   # The release's arm64 build and sealed contract run (release.yml, its linux job): the same steps,
   # on the same runner (#610). Nightly and by hand, and on a pull request that changes the release
@@ -859,6 +866,7 @@ jobs:
     needs: plan
     if: ${{ !cancelled() && needs.plan.outputs.mac != 'false' }}
     runs-on: macos-latest
+    timeout-minutes: 45  # some 15, usually; without it a stuck test holds the runner for six hours (#724)
     strategy:
       fail-fast: false
       matrix:
@@ -933,6 +941,8 @@ jobs:
       # The rest of the macOS checks, in one shard only: a macOS runner fewer
       - name: macOS app's Shell against real commands
         if: strategy.job-index == 1
+        env:
+          BEAM_SHELLTEST_REPETITIONS: ${{ inputs.shelltest_repetitions }}
         run: macos/test-shell.sh
 
       # With the linked Go program, as it's installed
@@ -1004,11 +1014,11 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Build Beam.app
+      - name: Build Rimokon.app
         run: macos/build-app.sh
 
       - name: Zip it
-        run: cd macos/build && ditto -c -k --keepParent Beam.app Beam-macOS.zip
+        run: cd macos/build && ditto -c -k --keepParent Rimokon.app Beam-macOS.zip
 
       - uses: actions/upload-artifact@v4
         with:

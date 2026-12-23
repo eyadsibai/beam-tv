@@ -79,7 +79,7 @@ Linking doesn't move the TV's sound: the speaker must already play it (an HDMI A
 
 On the Omarchy bar, the panel shows a switcher once there's more than one TV: it picks the TV the panel controls, and its **Make default** does what `rimokon use` does ([more](omarchy-and-mac.md#on-the-omarchy-bar)). Scenes can name TVs too: a line in a scene is any `rimokon` command, so `-t bedroom tv off` works there.
 
-After a Rimokon upgrade, `rimokon cast add` waits for the previous queued video to resume on its TV before adding the next one. If resuming fails, the add is refused. Use `rimokon cast status` to see what is playing. If an add goes unanswered, check the queue with `rimokon cast status` before retrying. An older service with a broadcast still playing keeps playing when you try to add. Use `rimokon cast stop` or explicitly start another video with `rimokon cast play` to replace it.
+After a Rimokon upgrade, `rimokon cast add another.mkv` waits for the previous queued video to resume on its TV before adding the next one. If resuming fails, the add is refused. Use `rimokon cast status` to see what is playing. If an add goes unanswered, check the queue with `rimokon cast status` before retrying. An older service with a broadcast still playing keeps playing when you try to add. Use `rimokon cast stop` or explicitly start another video with `rimokon cast play movie.mkv` to replace it.
 
 On an LG TV that has just woken, casting retries renderer discovery within a minute even when the TV already answers normal controls. For a minute after a Rimokon wake request, an audio write rejected with error 19 is retried for up to 15 seconds. Other refusals are reported immediately. A converted stream keeps showing its estimated playback position while the TV reports a frozen clock and continues fetching the stream. When its own clock moves again, Rimokon follows that clock. Use `rimokon seek 0:30` to jump to thirty seconds; seeking, pausing or advancing an empty queue reports that nothing is playing.
 
@@ -88,16 +88,16 @@ On an LG TV that has just woken, casting retries renderer discovery within a min
 A broadcast plays one video, a file or a link, on several TVs at once, whatever their make:
 
 ```sh
-rimokon cast movie.mkv --to living,bedroom # these TVs (a unique start of a name is enough)
-rimokon cast movie.mkv --all               # every TV set up
-rimokon cast pause                         # pause, resume, seek and stop go to all of them
-rimokon cast resync                        # every TV to where the leader is
-rimokon cast status                        # each TV and what it's doing
+rimokon cast movie.mkv --to living,bedroom   # these TVs (a unique start of a name is enough)
+rimokon cast movie.mkv --all                 # every configured TV that can cast
+rimokon cast pause                           # pause, resume, seek and stop go to all of them
+rimokon cast resync                          # every TV to where the leader is
+rimokon cast status                          # each TV and what it's doing
 ```
 
 Each TV is reached its own way: LG, Samsung, Android TV and other DLNA TVs over DLNA, and a Chromecast or a Google TV with Chromecast built-in over Google Cast. A TV over HDMI-CEC can't take a video, so it's skipped, and said so. A TV that's off is woken where its kind can be (LG, Samsung, Android TV); one that still doesn't answer, or refuses the video, is listed as failed, and the others play on.
 
-The video is made once for all of them: a file the TVs play as it is goes to each of them as it is, and one that needs converting is converted once for the DLNA TVs and once for the Google Cast ones, however many there are. A YouTube link opens in the YouTube app of each LG, Samsung and Google Cast TV (pause and resume reach those; seeking reaches a Google Cast one), and the other TVs get it through yt-dlp.
+A file the TVs can play directly goes to each of them as it is. When conversion is needed, the DLNA TVs share one converted stream and the Google Cast TVs share another, however many there are. A YouTube link opens in the YouTube app of each LG, Samsung and Google Cast TV (pause and resume reach those; seeking reaches a Google Cast one), and the other TVs get it through yt-dlp.
 
 A TV that starts late (one that had to be woken, or was slow to answer) joins where the leader is, not at the start: a file seeks there once it plays, and a converted video gets a conversion of its own from that point, as the shared one has moved on. A TV still getting ready when the broadcast is stopped never starts, and one getting ready while it's paused waits, then joins on resume. If the conversion fails partway, the TVs playing it say so (failed, not finished), and the place is kept for next time.
 
@@ -265,25 +265,45 @@ LG, Samsung and Android TVs don't say whether an app is playing or paused, so fo
 
 ### From Jellyfin or Plex
 
-Rimokon casts from a Jellyfin or Plex server as well as from your own files. Set the server up once:
+Rimokon casts from a Jellyfin or Plex server as well as from your own files. Set the server up once, replacing `<server>` with your server's address and adjusting the scheme or port if needed. For Jellyfin, choose one of these sign-in methods:
 
 ```sh
-rimokon library add jellyfin http://192.0.2.10:8096   # asks for your user and password, once
-rimokon library add jellyfin http://192.0.2.10:8096 --api-key   # or paste an API key (Dashboard > API Keys)
-rimokon library add plex http://192.0.2.11:32400      # asks for a Plex token
+rimokon library add jellyfin http://<server>:8096   # asks for your user and password
+```
+
+Or, if you use a Jellyfin API key (Dashboard > API Keys):
+
+```sh
+rimokon library add jellyfin http://<server>:8096 --api-key
+```
+
+For Plex, run:
+
+```sh
+rimokon library add plex http://<server>:32400   # asks for a Plex token
 ```
 
 - **Jellyfin**: the password is typed without echo, sent to the server only, and never saved. Rimokon keeps the token the server hands back. Each password sign-in has its own device identity, so adding another library keeps your earlier sign-ins working. With `--api-key`, add `--user NAME` to see that user's resume points.
-- **Plex**: Rimokon needs a Plex token. In Plex Web, open any movie, pick *Get Info* from its `...` menu, then *View XML*: the address that opens ends in `X-Plex-Token=...`, and that's the token ([Plex's own guide](https://support.plex.tv/articles/204059436-finding-an-authentication-token-x-plex-token/)). Plex calls a token found this way temporary: if the library stops answering (*refused Rimokon's sign-in*), run `rimokon library add plex URL` again with a fresh one. To revoke it, sign the device out under *Authorized Devices* on plex.tv.
+- **Plex**: Rimokon needs a Plex token. In Plex Web, open any movie, pick *Get Info* from its `...` menu, then *View XML*: the address that opens ends in `X-Plex-Token=...`, and that's the token ([Plex's own guide](https://support.plex.tv/articles/204059436-finding-an-authentication-token-x-plex-token/)). Plex calls a token found this way temporary: if the library stops answering (*refused Rimokon's sign-in*), run `rimokon library add plex http://<server>:32400` again with a fresh one. To revoke it, sign the device out under *Authorized Devices* on plex.tv.
 - `--name NAME` names the library (it defaults to `jellyfin` or `plex`), so you can add more than one. `rimokon library list` shows them, `rimokon library remove NAME` forgets one and its token. Rimokon tries to end a password sign-in when no other library uses that token. Replacing a library does the same once its new sign-in has been saved. Rimokon says so if it cannot sign the old session out. API keys stay yours to revoke.
 
 Then:
 
 ```sh
-rimokon library search arrival # movies and episodes; a show brings its episodes
-rimokon library recent         # what was added last
-rimokon cast --library jellyfin:5c0e…  # play one (the id from the first column)
-rimokon cast --folder --library jellyfin:5c0e…   # an episode, then the rest of its season
+rimokon library search arrival        # movies and episodes; a show brings its episodes
+rimokon library recent                # what was added last
+```
+
+Copy the whole ID from the first column, including the library name, to replace `<id>`:
+
+```sh
+rimokon cast --library <id>
+```
+
+To play an episode and the rest of its season, replace `<id>` with that episode's whole ID:
+
+```sh
+rimokon cast --folder --library <id>
 ```
 
 `--json` gives each item's `id`, `src` (what `rimokon cast` and `cast play` take: `library:<name>:<id>`), `title`, `year`, `show`, `season`, `episode`, `duration`, `position` (where you stopped), `subtitles`, `thumb` (a thumbnail Rimokon saved in `~/.cache/rimokon/thumbs`), `added` (when it was added to the server, in Unix seconds) and `stream` (the server's direct-play address, without the token). A query that starts with `-` goes after `--`: `rimokon library search -- -30-`. With `--stdin`, the query is the first line of stdin instead, kept out of the process list (the Linux caster and the Mac app search that way).
@@ -394,7 +414,7 @@ claude mcp add rimokon -- rimokon mcp
 | The remote | `rimokon on`, `off`, `vol`, `input`, `app`, `close`, `key`, `notify`, `play`, `pause`, `stop`, `ff`, `rew`, `type` (and on LG `gridtype`, for Plex's, Prime Video's and Shahid's own letter grid), `open <url>` (the TV's browser), `pair`, `rimokon youtube`, and `rimokon remote`, a full remote in the terminal (with a mouse pointer on LG). `rimokon tv --help` lists what your TV can do. Over HDMI-CEC (Linux): power, volume, keys and `rimokon input`, which switches the TV to this computer |
 | App buttons | `rimokon apps` lists your favourite apps (`apps` in config.toml) and which of them the current TV can open ([more](#app-buttons-your-favourites)); `rimokon apps --all` lists the apps on the TV (on Android TV, with network debugging) |
 | Casting | `rimokon cast` plays files, folders and links with subtitles, in a queue that resumes, over DLNA or Google Cast; `rimokon cast pause`, `resume`, `next`, `prev`, `seek`, `status`, `stop` and `quit` control it (to cast a file with one of those names, write `./next`). `--to living,bedroom` or `--all` plays one video on several TVs at once ([more](#one-video-on-several-tvs)) |
-| Media servers | `rimokon library add jellyfin URL` or `rimokon library add plex URL` once, then `rimokon library search`, `rimokon library recent` and `rimokon cast --library ID` ([more](#from-jellyfin-or-plex)) |
+| Media servers | `rimokon library add jellyfin URL` or `rimokon library add plex URL` once, then `rimokon library search arrival`, `rimokon library recent` and `rimokon cast --library ID` ([more](#from-jellyfin-or-plex)) |
 | Sleep timer | `rimokon tv off --in 45m` turns the TV off later (`90s`, `45m`, `1h30m`, or a number of minutes), even after the terminal closes; `rimokon tv off --cancel` stops it ([more](#a-sleep-timer)) |
 | Sound | `rimokon vol`, `rimokon mute`: the TV's speaker, or the speaker linked to it (Sonos, HEOS, MusicCast). On an LG TV, after the write is accepted, `rimokon mute` and `rimokon unmute` wait (up to 3 seconds) until the TV says it took the change, so a mute and an unmute straight after it end unmuted; when the TV doesn't say in time, they print `mute sent; the TV hasn't confirmed it yet`. Straight after a wake an LG can refuse the change for a few seconds, and Rimokon tries again; one replaced by a later mute or unmute meanwhile prints `mute superseded by a later mute/unmute` and exits 1 |
 | Seeing the TV | `rimokon shot` saves a screenshot, `rimokon peek` follows the screen in a window (LG, and Android TV with [network debugging](#android-tv-network-debugging-adb)) |
@@ -499,7 +519,7 @@ rimokon wait-tv [secs]         wait until the TV answers (default 40s)
 rimokon firewall [remove]      let the TV reach this machine for casting (asks for sudo)
 rimokon <scene>                run ~/.config/rimokon/scenes/<scene> (one rimokon command per line)
 rimokon scenes                 list scenes
-rimokon mpris                  show TV playback and casting as a media player (MPRIS), so
+rimokon mpris                  on Linux, show TV playback and casting as a media player (MPRIS), so
                                media keys and the desktop's player widget control the TV
 rimokon menu [install|remove]  add a TV submenu to the Omarchy menu (Super+Space)
 rimokon web [--port N] [--host ADDR] [--new-token]

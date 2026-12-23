@@ -104,21 +104,21 @@ func runInstall(t *testing.T, tools []string, wantCode int) (calls []string, std
 
 func TestInstallBeam_ArchTakesTheAURPackage(t *testing.T) {
 	calls, _ := runInstall(t, []string{"pacman", "yay", "paru"}, 0)
-	equal(t, "package manager", calls, []string{"yay -S --needed beam-tv-bin"})
+	equal(t, "package manager", calls, []string{"yay -S --needed rimokon-bin"})
 	calls, _ = runInstall(t, []string{"pacman", "paru", "nix"}, 0)
-	equal(t, "package manager", calls, []string{"paru -S --needed beam-tv-bin"})
+	equal(t, "package manager", calls, []string{"paru -S --needed rimokon-bin"})
 	calls, out := runInstall(t, []string{"pacman", "nix"}, 1)
 	if len(calls) != 0 {
 		t.Errorf("unexpected package manager calls: %v", calls)
 	}
-	contains(t, out, "aur.archlinux.org/packages/beam-tv-bin")
+	contains(t, out, "aur.archlinux.org/packages/rimokon-bin")
 }
 
 func TestInstallBeam_ElsewhereNixThenHomebrewThenTheGuide(t *testing.T) {
 	calls, _ := runInstall(t, []string{"nix", "brew"}, 0)
 	equal(t, "package manager", calls, []string{"nix profile install github:eyadsibai/beam-tv"})
 	calls, _ = runInstall(t, []string{"brew"}, 0)
-	equal(t, "package manager", calls, []string{"brew install eyadsibai/tap/beam-tv"})
+	equal(t, "package manager", calls, []string{"brew install eyadsibai/tap/rimokon"})
 	calls, out := runInstall(t, nil, 1)
 	if len(calls) != 0 {
 		t.Errorf("unexpected package manager calls: %v", calls)

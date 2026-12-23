@@ -20,7 +20,7 @@ The windows use icon glyphs from a Nerd Font. Omarchy includes one. On other des
 
 Inside Omarchy the windows follow the current theme (its colours, type, corners and controls), so they look like the rest of the desktop; elsewhere they have Rimokon's own look. The D-pad and the keys are round, and keys that belong together sit in one pill, everywhere. One copy of the app runs at a time, and the app quits when its last window closes. On a Mac, `--window` points to the Mac app instead.
 
-The app controls one TV: the one the command named, else the default (`rimokon use`), and its windows are headed with that TV's name. It stays on that TV when the default changes later. Asking for a window shows it in the running copy, and asking for another TV doesn't move the app at once: with the remote on the den TV, `rimokon -t bedroom remote --window` shows the remote asking *Switch Remote from den to bedroom?*, and it stays on den until you accept. A window that opens for the question connects to no TV and wakes none until it is answered. Accepting closes the den connection, lets go of anything still held there (pointer mode, a press on the touchpad, a volume not yet sent goes to den), and takes keys again once bedroom answers. `rimokon` says which happened: `the remote is controlling bedroom`, or `the remote asks whether to switch from den to bedroom; it stays on den until you accept`. A copy of the app from an older Rimokon can't be told which TV to use, so `rimokon` says so and exits with an error instead of showing it on the wrong TV; close its windows and run the command again.
+The app controls one TV: the one the command named, else the default (`rimokon use`), and its windows are headed with that TV's name. It stays on that TV when the default changes later. Asking for a window shows it in the running copy. With `--toggle`, an already open window closes even if you name another TV. Asking to open for another TV doesn't move the app at once: with the remote on the den TV, `rimokon -t bedroom remote --window` shows the remote asking *Switch Remote from den to bedroom?*, and it stays on den until you accept. A window that opens for the question connects to no TV and wakes none until it is answered. Accepting closes the den connection, lets go of anything still held there (pointer mode, a press on the touchpad, a volume not yet sent goes to den), and takes keys again once bedroom answers. `rimokon` says which happened: `the remote is controlling bedroom`, or `the remote asks whether to switch from den to bedroom; it stays on den until you accept`. A copy of the app from an older Rimokon can't be told which TV to use, so `rimokon` says so and exits with an error instead of showing it on the wrong TV; close its windows and run the command again.
 
 A link pasted into any box of the remote or the caster plays: a YouTube video opens in the TV's YouTube app (a TV that only takes casting gets it cast), any other link is cast, and a YouTube link with no video in it (a playlist, a channel, YouTube's home page, or a link cut short) says why. A start time in the link (`t=1m30s`) is kept on LG and Android TV. A link is never searched for or typed on the TV. The Mac app and `rimokon web` do the same.
 
@@ -54,7 +54,7 @@ Rimokon (the `rimokon` command) and the widget install separately, in either ord
 - **Rimokon first** (from the AUR, say: `yay -S rimokon-bin`): `rimokon setup` sets up your TV and then, on Omarchy, offers to put the widget on the bar. It asks first, and changes nothing on the bar without a yes; with no terminal to ask in, it doesn't ask or change anything.
 - **The widget first:** add it from its own repo (below). Until `rimokon` is on the `PATH`, its panel shows **Install Rimokon**, which opens a terminal running the install: `yay -S --needed rimokon-bin` (or `paru -S --needed rimokon-bin`) on Arch and Omarchy, else `nix profile install github:eyadsibai/rimokon` or `brew install eyadsibai/tap/rimokon` when you have Nix or Homebrew, else a pointer to the [install steps](../README.md#install). While `rimokon` is missing, the widget looks for it on the `PATH` (every 20 seconds for 10 minutes after **Install Rimokon**, else every 2 minutes); once it's there, the panel offers **Set up your TV**.
 
-The widget from its own repo, which is copied from each Rimokon release (not from every change), so it matches the `rimokon` that release ships; `omarchy plugin update eyad.rimokon` keeps it current. If the widget is ever newer than your `rimokon`, or Quickshell is missing, its panel says so under **Remote** ("Update Rimokon to open the remote and the caster", "The remote needs Quickshell") instead of opening nothing:
+The widget comes from its own repo, which is copied from each Rimokon release (not from every change), so it matches the `rimokon` that release ships; `omarchy plugin update eyad.rimokon` keeps it current. If the widget is ever newer than your `rimokon`, or Quickshell is missing, its panel says so under **Remote** ("Update Rimokon to open the remote and the caster", "The remote needs Quickshell") instead of opening nothing:
 
 ```sh
 omarchy plugin add https://github.com/eyadsibai/omarchy-rimokon-plugin --enable
@@ -65,6 +65,8 @@ After `install.sh`, which copied the plugin in, put the widget on the bar once i
 ```sh
 omarchy plugin enable eyad.rimokon
 ```
+
+Upgrading the older widget? After updating Rimokon, run `rimokon --widget-migrate`. The migration preserves its place and settings, including when the new widget was already added in its default position. If both widgets have custom settings or positions, disable the one you do not want before running the migration. Its `omarchy-shell eyad.beam` shortcuts remain accepted by the new plugin.
 
 The widget is a single icon, so it fits a vertical bar (at the left or right) as well as one at the top or bottom.
 
@@ -79,6 +81,8 @@ Bind the remote to a key in `~/.config/hypr/bindings.lua` (it needs no widget on
 ```lua
 o.bind("SUPER + SHIFT + R", "TV remote", "rimokon remote --window --toggle")
 ```
+
+The shortcut above always toggles the Remote without switching a running app to another TV. The widget's `omarchy-shell eyad.rimokon remote` shortcut (including the old `eyad.beam` target) also closes an open Remote, even if the panel has selected another TV. Closing the Remote with either shortcut also dismisses a pending TV-switch question raised by that window. If the Remote is closed, the widget opens it for the selected TV, asking before switching a running app.
 
 Anything the widget does can be bound the same way, with `omarchy-shell eyad.rimokon <command>`:
 
@@ -117,7 +121,7 @@ The device picker lists all speakers, including those linked to a TV. Selecting 
   <img src="../assets/mac-cast.png" width="640" alt="The Cast window in the Mac app: a video library with thumbnails, now playing and the queue">
 </p>
 
-`brew install --cask eyadsibai/tap/rimokon` installs it (with the commands). From a source checkout, `macos/build-app.sh --install` builds `~/Applications/Rimokon.app` instead (needs Xcode's command-line tools); it isn't notarized, so the first time, right-click it and choose Open. `open rimokon://remote` and `open rimokon://cast` open its windows from scripts and Shortcuts.
+`brew install --cask eyadsibai/tap/rimokon` installs it (with the commands). From a source checkout, `macos/build-app.sh --install` builds `~/Applications/Rimokon.app` instead (needs Xcode's command-line tools); it isn't notarized, so the first time, right-click it and choose Open. `open rimokon://remote` and `open rimokon://cast` open its windows from scripts and Shortcuts. The former `beam://` links still work. The bundle identifier stays `tv.beam.Beam`, preserving the app’s settings and permissions.
 
 ## Preview the v0.12 controls
 

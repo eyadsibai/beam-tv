@@ -24,7 +24,8 @@ done
 ln -s ../../../../lib/beam-tv/bin/beam "$pkgdir/usr/share/$name/apps/linux/open-window"
 
 # Omarchy bar plugin: per user, copied in by the user (see the install message)
-plugin=.config/omarchy/plugins/eyad.beam
+plugin=.config/omarchy/plugins/eyad.rimokon
+[[ -d $plugin ]] || plugin=.config/omarchy/plugins/eyad.beam
 find "$plugin" -type f -printf '%P\n' | while IFS= read -r f; do
   install -Dm644 "$plugin/$f" "$pkgdir/usr/share/$name/omarchy-plugin/$f"
 done

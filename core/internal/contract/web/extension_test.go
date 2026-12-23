@@ -60,7 +60,7 @@ func TestAnyOtherSiteIsRefusedWhateverItSends(t *testing.T) {
 		absentHeader(t, r.head, "Access-Control-Allow-Origin")
 		r = w.req("POST", "/cast", body, plus(w.cookie(), headers{"Origin": origin, "X-Beam-Token": w.token}))
 		equals(t, r.code, 403)
-		equals(t, r.object(t)["error"], "only the Beam extension or this server's own pages can send")
+		equals(t, r.object(t)["error"], "only the Rimokon extension or this server's own pages can send")
 		absentHeader(t, r.head, "Access-Control-Allow-Origin")
 		r = w.req("GET", "/tvs", nil, plus(w.cookie(), headers{"Origin": origin}))
 		equals(t, r.code, 403)
@@ -198,15 +198,17 @@ func TestTheExampleFindsTheKey(t *testing.T) {
 		t.Fatal("extension/README.md has no curl example that reads the key")
 	}
 	for _, c := range []struct {
-		name string
-		keys []string // the folders that have one
-		link bool     // the old name leads to the new one
-		want string
+		name  string
+		keys  []string // the folders that have one
+		empty string   // a folder without one
+		link  bool     // the old name leads to the new one
+		want  string
 	}{
-		{"an upgraded install", []string{"beam"}, false, "beam"},
-		{"a new install", []string{"rimokon"}, false, "rimokon"},
-		{"moved", []string{"rimokon"}, true, "rimokon"},
-		{"both", []string{"beam", "rimokon"}, false, "rimokon"},
+		{"an upgraded install", []string{"beam"}, "", false, "beam"},
+		{"upgraded, with an empty new folder", []string{"beam"}, "rimokon", false, "beam"},
+		{"a new install", []string{"rimokon"}, "", false, "rimokon"},
+		{"moved", []string{"rimokon"}, "", true, "rimokon"},
+		{"both", []string{"beam", "rimokon"}, "", false, "rimokon"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			h := contract.New(t)
@@ -214,10 +216,13 @@ func TestTheExampleFindsTheKey(t *testing.T) {
 				must(t, os.MkdirAll(h.Path(".local/state", name), 0o700))
 				h.File(".local/state/"+name+"/web-token", "key-of-"+name+"\n", 0o600)
 			}
+			if c.empty != "" {
+				must(t, os.MkdirAll(h.Path(".local/state", c.empty), 0o700))
+			}
 			if c.link {
 				must(t, os.Symlink("rimokon", h.Path(".local/state/beam")))
 			}
-			h.Run("bash", "-c", string(header[1])).Want(0, "X-Beam-Token: key-of-"+c.want+"\nContent-Type: application/json\n", "")
+			h.Run("bash", "-c", string(header[1])).Want(0, "X-Rimokon-Token: key-of-"+c.want+"\nContent-Type: application/json\n", "")
 		})
 	}
 }

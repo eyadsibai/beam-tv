@@ -3,6 +3,9 @@ package web
 import (
 	"context"
 	"encoding/json"
+	"encoding/xml"
+	"errors"
+	"io"
 	"os/exec"
 	"path/filepath"
 	"reflect"
@@ -159,5 +162,59 @@ func TestPage_TextFromOutsideHasItsOwnDirection(t *testing.T) {
 		if !strings.Contains(pageText(t), want) {
 			t.Errorf("the page has no %s", want)
 		}
+	}
+}
+
+// The browser tab and a phone's home screen show the same logo as the Mac app: the letter
+// ri as two keys, persimmon on aubergine.
+func TestIcon_IsTheLogo(t *testing.T) {
+	var keys, fills, strokes []string
+	for d := xml.NewDecoder(strings.NewReader(icon)); ; {
+		token, err := d.Token()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			t.Fatalf("the icon isn't valid SVG: %v", err)
+		}
+		tag, ok := token.(xml.StartElement)
+		if !ok {
+			continue
+		}
+		for _, a := range tag.Attr {
+			switch {
+			case a.Name.Local == "d":
+				keys = append(keys, a.Value)
+			case a.Name.Local == "fill" && a.Value != "none":
+				fills = append(fills, a.Value)
+			case a.Name.Local == "stroke":
+				strokes = append(strokes, a.Value)
+			}
+		}
+	}
+	if want := []string{"M36 28V62", "M84 28V60C84 82 72 94 52 98"}; !reflect.DeepEqual(keys, want) {
+		t.Errorf("keys %q, want %q", keys, want)
+	}
+	if !reflect.DeepEqual(fills, []string{"#3A1238"}) || !reflect.DeepEqual(strokes, []string{"#FF5A36"}) {
+		t.Errorf("fills %q and strokes %q, want persimmon keys on aubergine", fills, strokes)
+	}
+}
+
+// What a phone shows of the program's name: the tab, the home screen, and the page before a TV
+// has answered.
+func TestPage_ItsNameIsRimokon(t *testing.T) {
+	text := pageText(t)
+	for _, want := range []string{
+		"<title>Rimokon</title>",
+		`<meta name="apple-mobile-web-app-title" content="Rimokon">`,
+		`<span id="tv-name" dir="auto">Rimokon</span>`,
+		`<p class="muted" id="foot">Rimokon</p>`,
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("the page lacks %s", want)
+		}
+	}
+	if left := regexp.MustCompile(`(?:>|content=")Beam(?:<|")`).FindAllString(text, -1); left != nil {
+		t.Errorf("the page still shows the old name: %q", left)
 	}
 }

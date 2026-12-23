@@ -1,6 +1,6 @@
 ---
-name: beam
-description: Control the user's TVs (LG webOS, Samsung Tizen, Android TV / Google TV, Chromecast, DLNA, or one plugged into the computer over HDMI-CEC) and speakers (Sonos, Denon/Marantz HEOS, Yamaha MusicCast) with Rimokon's `rimokon` command, on Linux or macOS. Use when the user asks to turn a TV on or off, change its volume, input or app, play YouTube or a video file or link on the TV, run a scene, check what the TV is doing, or use the TV as a wireless screen.
+name: rimokon
+description: Control the user's TVs (LG webOS, Samsung Tizen, Android TV / Google TV, Chromecast, DLNA, or one plugged into the computer over HDMI-CEC) and speakers (Sonos, Denon/Marantz HEOS, Yamaha MusicCast) with Rimokon's `rimokon` command (formerly `beam`), on Linux or macOS. Use when the user asks to turn a TV on or off, change its volume, input or app, play YouTube or a video file or link on the TV, run a scene, check what the TV is doing, or use the TV as a wireless screen.
 ---
 
 # Rimokon: drive the user's TVs
@@ -68,7 +68,7 @@ Use `rimokon version` to identify the installed build when reporting a bug. When
 | A link with a token in it (`?token=`, `?sig=`, a signed address) | Pipe it instead, so it stays out of the process list: `printf '%s\n' "$URL" \| rimokon cast --stdin`; `rimokon youtube --stdin` and `rimokon youtube search [--on-tv] --stdin` read one line the same way |
 | A YouTube link to play | `rimokon youtube` (a watch, youtu.be, shorts, live or embed link, or a bare id; its `t=` start time is kept on LG and Android TV). A playlist or channel link, YouTube's home page or a link cut short has no video: it says which; ask for one video's link. `rimokon youtube search` refuses a link (it's for words) |
 | Play a movie or show from Jellyfin or Plex | `rimokon library search "title" --json`, pick an item, then `rimokon cast --library ID` (`--folder` too: the rest of that season). `rimokon library recent --json` lists what's new; `rimokon library list --json` the servers set up |
-| Play one video on several TVs at once (any make) | `rimokon cast FILE-OR-URL --to living,bedroom`, or `--all` for every TV (`--stdin` works too). Then `rimokon cast pause`, `resume`, `seek`, `stop` act on all of them, and `rimokon cast resync` seeks them to the leader (the first TV named that's playing). `rimokon cast status --json` has `group` (each TV's `name`, `state`, `message`) and `leader`. One video, no queue; not a library item |
+| Play one video on several TVs at once (any make) | `rimokon cast FILE-OR-URL --to living,bedroom`, or `--all` for every configured TV that can cast (`--stdin` works too). Then `rimokon cast pause`, `resume`, `seek`, `stop` act on all of them, and `rimokon cast resync` seeks them to the leader (the first TV named that's playing). `rimokon cast status --json` has `group` (each TV's `name`, `state`, `message`) and `leader`. One video, no queue; not a library item |
 | Pause / seek / next in what's cast | `rimokon cast pause`, `rimokon cast resume`, `rimokon seek 1:02:30` or `rimokon seek 0:30`, `rimokon cast seek +30`, `rimokon cast next` |
 | What's playing | `rimokon status`, and `rimokon cast status --json` for a cast; on an Android TV with network debugging, `rimokon tv playing --json` (title, state, position) |
 | Jump to 42:00 in what the TV app plays | `rimokon tv seek 42:00` (Android TV with network debugging; best effort, by fast-forward steps: if it says it fell short, tell the user where it got to) |

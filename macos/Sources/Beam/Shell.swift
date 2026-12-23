@@ -19,8 +19,9 @@ enum Shell {
     }
 
     /// The full path of a command on our PATH, or nil.
-    static func which(_ name: String) -> String? {
-        for dir in path.split(separator: ":") {
+    static func which(_ name: String, searchPath: String = Shell.path) -> String? {
+        if name == "beam", let preferred = which("rimokon", searchPath: searchPath) { return preferred }
+        for dir in searchPath.split(separator: ":") {
             let candidate = "\(dir)/\(name)"
             if FileManager.default.isExecutableFile(atPath: candidate) { return candidate }
         }
@@ -266,7 +267,8 @@ private final class Child: @unchecked Sendable {
         posix_spawnattr_setsigmask(&attr, &none)
         posix_spawnattr_setsigdefault(&attr, &defaults)
 
-        let argv: [UnsafeMutablePointer<CChar>?] = (["/usr/bin/env", tool] + args).map { strdup($0) } + [nil]
+        let executable = tool == "beam" ? (Shell.which(tool) ?? tool) : tool
+        let argv: [UnsafeMutablePointer<CChar>?] = (["/usr/bin/env", executable] + args).map { strdup($0) } + [nil]
         let envp: [UnsafeMutablePointer<CChar>?] = Shell.environment.map { strdup("\($0.key)=\($0.value)") } + [nil]
         defer { for p in argv + envp { free(p) } }
 
@@ -525,11 +527,39 @@ extension Dictionary where Key == String, Value == Any {
 enum BeamLog {
     static let maxSize = 1024 * 1024
 
+    static func stateDirectory(base: String) -> String {
+        let new = (base as NSString).appendingPathComponent("rimokon")
+        let old = (base as NSString).appendingPathComponent("beam")
+        let files = FileManager.default
+        // Mirror naming.Path in the Go CLI, including managed symlinks and
+        // the self-link placeholder used during settings move.
+        func there(_ path: String) -> Bool {
+            if let target = try? files.destinationOfSymbolicLink(atPath: path),
+               target == (path as NSString).lastPathComponent { return false }
+            var info = stat()
+            if lstat(path, &info) == 0 { return true }
+            return errno != ENOENT && errno != ENOTDIR
+        }
+        func inUse(_ path: String) -> Bool {
+            guard there(path) else { return false }
+            var info = stat()
+            if lstat(path, &info) != 0 || (info.st_mode & mode_t(S_IFMT)) != mode_t(S_IFDIR) { return true }
+            guard let entries = try? files.contentsOfDirectory(atPath: path) else { return true }
+            return !entries.isEmpty
+        }
+        func same(_ first: String, _ second: String) -> Bool {
+            var a = stat(), b = stat()
+            return Darwin.stat(first, &a) == 0 && Darwin.stat(second, &b) == 0 &&
+                a.st_dev == b.st_dev && a.st_ino == b.st_ino
+        }
+        return !inUse(new) && there(old) && !same(old, new) ? old : new
+    }
+
     static var path: String {
         let env = ProcessInfo.processInfo.environment
         let base = env["XDG_STATE_HOME"].flatMap { $0.isEmpty ? nil : $0 }
             ?? (NSHomeDirectory() as NSString).appendingPathComponent(".local/state")
-        return (base as NSString).appendingPathComponent("beam/beam.log")
+        return (stateDirectory(base: base) as NSString).appendingPathComponent("beam.log")
     }
 
     /// The words of a command for the log: the tool, then those that are plainly command words

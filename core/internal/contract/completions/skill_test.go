@@ -14,7 +14,7 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/contract"
 )
 
-const skill = "skills/beam/SKILL.md"
+const skill = "skills/rimokon/SKILL.md"
 
 func TestSkillFrontMatter(t *testing.T) {
 	text := read(t, contract.Repo(skill))
@@ -30,7 +30,7 @@ func TestSkillFrontMatter(t *testing.T) {
 		}
 		fields[key] = value
 	}
-	if fields["name"] != "beam" {
+	if fields["name"] != "rimokon" {
 		t.Errorf("skill name = %q", fields["name"])
 	}
 	if n := utf8.RuneCountInString(fields["description"]); n <= 50 || n > 1024 {

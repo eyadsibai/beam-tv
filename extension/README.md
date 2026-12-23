@@ -46,10 +46,12 @@ Clicking it opens a small window from `rimokon web` (`/send`) with the page, the
 
 ## The API it uses
 
-Both need the key (the `X-Rimokon-Token` header, or the remote's cookie from a page `rimokon web` serves), and answer `{"ok": true|false, "error": "...", "data": ...}`.
+Both need the key (the `X-Rimokon-Token` or `X-Beam-Token` header, or the remote's cookie from a page `rimokon web` serves), and answer `{"ok": true|false, "error": "...", "data": ...}`.
 
 - `GET /tvs`: the TVs set up, `{"tvs": [{"name", "kind", "current"}], "pinned": ""}` (`pinned` names the TV a `rimokon -t NAME web` is fixed to).
 - `POST /cast` with a JSON body `{"url": "https://...", "mode": "now"|"queue", "tv": "NAME", "start": 90}`. Only `url` is needed: an `http` or `https` link. `mode` defaults to `now` (`cast play`); `queue` is `cast add`. `tv` is a name from `rimokon tvs` (the current TV if left out). `"all": true` instead of `tv` plays it on every TV at once (`cast play --all`: each TV of any make, a YouTube link in each TV's YouTube app where it has one); it plays now, so it can't go with `"mode": "queue"`, and a `rimokon web` pinned with `-t` refuses it. `all` must be `true` or `false`, and never comes with `tv`. `start`, in seconds, is for YouTube links: it sets the link's `t=`, where `cast` starts it. A link in the query string (`/cast?url=...`) is refused.
+
+Before sending a link, the extension negotiates the header with a read-only `GET /tvs`. It uses the old header if the new one is rejected, including by the older server’s CORS policy. A failed or ambiguous cast request is never automatically sent again.
 
 From a script (bash; the key and the link stay off curl's command line, which other programs can read):
 

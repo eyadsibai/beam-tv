@@ -50,9 +50,9 @@ var fonts embed.FS
 //go:embed send.html
 var sendPage []byte
 
-const icon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14"
-fill="#080b17"/><rect x="10" y="14" width="44" height="28" rx="4" fill="none" stroke="#a78bfa" stroke-width="4"/>
-<path d="M24 50h16" stroke="#22d3ee" stroke-width="4" stroke-linecap="round"/></svg>`
+const icon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="125" fill="#3A1238"/>
+<g transform="translate(69 69) scale(3.74) translate(-10 -13)" fill="none" stroke="#FF5A36" stroke-width="24" stroke-linecap="round">
+<path d="M36 28V62"/><path d="M84 28V60C84 82 72 94 52 98"/></g></svg>`
 
 const (
 	// Name is how the server calls itself (the Server header).
@@ -354,7 +354,7 @@ func (q *request) maySend() bool {
 	// comes from outside a browser.
 	ext := q.extension()
 	if o, ok := q.Header["Origin"]; ok && ext == "" && o[0] != "http://"+q.Host {
-		q.refuse(403, "only the Beam extension or this server's own pages can send")
+		q.refuse(403, "only the Rimokon extension or this server's own pages can send")
 		return false
 	}
 	// The link goes in the JSON body; a query would put it in logs and the history
@@ -404,7 +404,7 @@ func (q *request) get() {
 		if q.authorized() {
 			start = "/?t=" + q.key()
 		}
-		body, _ := json.Marshal(object{"name": "Beam", "short_name": "Beam", "start_url": start, "display": "standalone",
+		body, _ := json.Marshal(object{"name": "Rimokon", "short_name": "Rimokon", "start_url": start, "display": "standalone",
 			"background_color": "#bcdccb", "theme_color": "#bcdccb",
 			"icons": []object{{"src": "/icon.svg", "sizes": "any", "type": "image/svg+xml"}}})
 		q.send(200, body, "application/manifest+json")

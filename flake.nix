@@ -166,7 +166,9 @@
               ln -sfn ../../../../lib/beam-tv/bin/beam $share/apps/linux/open-window
               # Omarchy bar plugin: per user, copied in by the user
               mkdir -p $share/omarchy-plugin
-              cp -r .config/omarchy/plugins/eyad.beam/. $share/omarchy-plugin/
+              plugin=.config/omarchy/plugins/eyad.rimokon
+              [ -d "$plugin" ] || plugin=.config/omarchy/plugins/eyad.beam
+              cp -r "$plugin"/. $share/omarchy-plugin/
               # systemd user units
               install -Dm644 -t $out/share/systemd/user \
                 examples/systemd/lgtv-devmode-renew.{service,timer} examples/systemd/beam-mpris.service
