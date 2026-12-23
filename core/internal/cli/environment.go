@@ -1,0 +1,41 @@
+package cli
+
+import (
+	"os"
+
+	"github.com/eyadsibai/rimokon/core/internal/shared/config"
+)
+
+// export sets what the bash beam exports to the programs it runs: every setting in the
+// learned file and then the config (set -a), the speaker picked, and the TV picked.
+func (b *beam) export(tv *config.Dict) error {
+	snapshot, err := config.ReadDispatchSettings()
+	if err != nil {
+		return err
+	}
+	b.exportSnapshot(snapshot.Environment, tv)
+	return nil
+}
+
+func (b *beam) exportSnapshot(environment *config.Dict, tv *config.Dict) {
+	for _, key := range environment.Keys() {
+		if key == "BEAM_NO_DISCOVERY" && os.Getenv(key) != "" && os.Getenv(key) != "0" {
+			continue
+		}
+		os.Setenv(key, environment.Value(key))
+	}
+	b.exportSelection(tv)
+}
+
+func (b *beam) exportSelection(tv *config.Dict) {
+	if b.wantSp != "" {
+		os.Setenv("BEAM_SPEAKER", b.wantSp)
+		os.Setenv("BEAM_SONOS", b.wantSp)
+	}
+	if tv == nil {
+		tv = config.NewDict()
+	}
+	os.Setenv("BEAM_TV", tv.Value("name"))
+	os.Setenv("BEAM_TV_KIND", tv.Value("kind"))
+	os.Setenv("BEAM_TV_HOST", tv.Value("host"))
+}
