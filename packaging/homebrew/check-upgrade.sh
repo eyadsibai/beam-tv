@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
-# Upgrades the real v0.12.0 from Homebrew to this checkout as people do, with a plain
-# `brew update` and `brew upgrade`, then moves to the new name by the commands that the old
-# package shows. On a Mac, the app too. It installs and removes packages and leaves its files
-# behind, so it runs only on GitHub or in a container.
+# Upgrades the real v0.12.0 from Homebrew to this checkout as people do. First from a tap that
+# isn't trusted, as for those who installed it with an older Homebrew: a plain `brew upgrade`
+# skips it, and the steps of docs/install.md update it. Then with a plain `brew update` and
+# `brew upgrade`, as after an install today, which trusts the package by itself. Last, it moves to
+# the new name by the commands that the old package shows. On a Mac, the app too. It installs and
+# removes packages and leaves its files behind, so it runs only on GitHub or in a container.
 set -euo pipefail
 [[ ${GITHUB_ACTIONS:-} == true || -e /run/.containerenv || -e /.dockerenv ]] ||
   { echo "check-upgrade.sh: only on GitHub or in a container" >&2; exit 1; }
@@ -32,6 +34,8 @@ same_program() {
   [[ $(command -v rimokon) -ef $(command -v beam) ]] ||
     fail "rimokon and beam aren't the same program: $(ls -l "$(brew --prefix)/bin/rimokon" "$(brew --prefix)/bin/beam" 2>&1)"
 }
+# doctor_says: whether rimokon doctor says that Homebrew skips it
+doctor_says() { local said; said=$(rimokon doctor 2>&1) || true; [[ $said == *"brew upgrade skips Rimokon"* ]]; }
 untrusted() { if brew trust | grep -Eq '/rimokon$'; then brew trust >&2; fail "$*"; fi; }
 
 # The app: its processes, by the folder they run from
@@ -61,19 +65,15 @@ curl -fsSL --retry 5 -o "$scratch/published.tar.gz" "$(sed -n 's/^  url "\(.*\)"
 sed "s|^  sha256 \".*\"|  sha256 \"$(sha "$scratch/published.tar.gz")\"|" "$old" >"$scratch/local.rb"
 cp "$scratch/local.rb" "$old"
 git -C "$tap" diff --quiet || git -C "$tap" commit -qam "v0.12.0, as its archive is now"
+before=$(git -C "$tap" rev-parse HEAD)
+# tap_as COMMIT: the tap has that commit's packages, in a new one, as `brew update` only goes on
+tap_as() { git -C "$tap" read-tree -u --reset "$1"; git -C "$tap" commit -qm "as in $1"; }
 
-step "v0.12.0, by its full name as the README has it"
-# What the machine came with stays as it is: a plain upgrade would take all of it along
-for kind in formula ${mac:+cask}; do
-  while read -r name; do
-    brew pin "--$kind" "$name" >/dev/null 2>&1 || echo "not pinned: $name"
-  done < <(brew list "--$kind" -1)
-done
-brew tap eyadsibai/tap "$tap"
-brew install eyadsibai/tap/beam-tv
-installed formula beam-tv 0.12.0
-says beam 0.12.0
-if [[ $mac ]]; then
+install_old() {
+  brew install eyadsibai/tap/beam-tv
+  installed formula beam-tv 0.12.0
+  says beam 0.12.0
+  [[ $mac ]] || return 0
   brew install --cask eyadsibai/tap/beam
   installed cask beam 0.12.0
   [[ -d /Applications/Beam.app ]] || fail "no Beam.app"
@@ -84,7 +84,26 @@ if [[ $mac ]]; then
   sleep 10
   app_runs
   [[ $(app_runs) == */Applications/Beam.app/* ]] || fail "Beam.app doesn't run"
-fi
+}
+# upgraded HOW: the old packages are at this checkout's version
+upgraded() {
+  says beam "$version"
+  installed formula beam-tv "$version"
+  same_program
+  [[ $mac ]] || return 0
+  installed cask beam "$version"
+  one_rimokon_app "$1"
+}
+
+step "v0.12.0, by its full name as the README has it"
+# What the machine came with stays as it is: a plain upgrade would take all of it along
+for kind in formula ${mac:+cask}; do
+  while read -r name; do
+    brew pin "--$kind" "$name" >/dev/null 2>&1 || echo "not pinned: $name"
+  done < <(brew list "--$kind" -1)
+done
+brew tap eyadsibai/tap "$tap"
+install_old
 
 step "publish this checkout as v$version, as release.yml does"
 # (Homebrew reads the version from this name)
@@ -106,18 +125,42 @@ for file in "$tap"/Formula/*.rb "$tap"/Casks/*.rb; do
 done
 git -C "$tap" add -A
 git -C "$tap" commit -qm "rimokon $version"
+after=$(git -C "$tap" rev-parse HEAD)
+
+step "brew update, brew upgrade, from a tap that isn't trusted"
+brew untrust --formula eyadsibai/tap/beam-tv
+[[ ! $mac ]] || brew untrust --cask eyadsibai/tap/beam
+if brew trust | grep -iF "$tap"; then fail "something of the tap is still trusted"; fi
+brew update
+brew upgrade
+installed formula beam-tv 0.12.0
+says beam 0.12.0 # else Homebrew doesn't skip it now, and docs/install.md needn't say that it does
+# (only shown: nobody has seen yet whether the app is skipped too)
+[[ ! $mac ]] || echo "the app after that: $(brew list --cask --versions beam)"
+
+step "the steps in docs/install.md"
+sed -n '/^- \*\*Homebrew:\*\*$/,/^  ```$/s/^  brew /brew /p' docs/install.md >"$scratch/guide"
+[[ $(wc -l <"$scratch/guide") -eq 3 ]] || fail "docs/install.md doesn't show the 3 steps, but: $(cat "$scratch/guide")"
+bash -euxo pipefail "$scratch/guide" </dev/null
+upgraded "the guide's steps"
+if doctor_says; then fail "rimokon doctor says that a trusted tap isn't"; fi
+brew untrust eyadsibai/tap
+doctor_says || fail "rimokon doctor doesn't say that the tap isn't trusted: $(rimokon doctor 2>&1)"
+
+step "back to v0.12.0, by its full name"
+[[ ! $mac ]] || brew uninstall --cask beam
+brew uninstall --formula --force beam-tv
+tap_as "$before"
+brew update
+install_old
+tap_as "$after"
 
 step "brew update, brew upgrade"
 untrusted "rimokon is trusted before the upgrade, so this would prove nothing"
 brew update
 brew upgrade
-says beam "$version"
-installed formula beam-tv "$version"
-same_program
-if [[ $mac ]]; then
-  installed cask beam "$version"
-  one_rimokon_app "brew upgrade"
-fi
+upgraded "brew upgrade"
+if doctor_says; then fail "rimokon doctor says that Homebrew skips a trusted package"; fi
 untrusted "the upgrade needed rimokon to be trusted"
 brew test eyadsibai/tap/beam-tv
 

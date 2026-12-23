@@ -233,7 +233,7 @@ Beam is now called Rimokon. It's the same program: your TVs stay paired, and you
   brew upgrade
   ```
 
-  Newer versions of Homebrew skip packages from a tap you haven't trusted, and don't tell you: without the second line you may stay on v0.12.0. You need it only once. It lets Homebrew use the package files from Rimokon's tap. The `beam-tv` formula and the `beam` cask go on getting updates. To move to the new names, with your settings and TVs as they are:
+  Newer versions of Homebrew skip packages from a tap you haven't trusted, and don't tell you: without the second line you may stay on v0.12.0. You need it only once. It lets Homebrew use the package files from Rimokon's tap. From v0.14.0 on, `rimokon doctor` says so when the tap isn't trusted. The `beam-tv` formula and the `beam` cask go on getting updates. To move to the new names, with your settings and TVs as they are:
 
   ```sh
   brew uninstall --formula --force beam-tv
