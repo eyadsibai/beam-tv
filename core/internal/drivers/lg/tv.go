@@ -469,12 +469,18 @@ func (tv *TV) callWait(uri string, payload any, wait time.Duration) (*py.Object,
 	return tv.callWithin(context.Background(), uri, payload, wait)
 }
 
-func (tv *TV) callWithin(ctx context.Context, uri string, payload any, wait time.Duration) (*py.Object, error) {
+// callReplyWithin keeps the complete response for a caller that must
+// inspect specific evidence in a refusal, while preserving request identity.
+func (tv *TV) callReplyWithin(ctx context.Context, uri string, payload any, wait time.Duration) (message, error) {
 	tv.mu.Lock()
 	tv.n++
 	id := "req" + strconv.Itoa(tv.n)
 	tv.mu.Unlock()
-	resp, err := tv.requestWithin(ctx, id, uri, payload, wait)
+	return tv.requestWithin(ctx, id, uri, payload, wait)
+}
+
+func (tv *TV) callWithin(ctx context.Context, uri string, payload any, wait time.Duration) (*py.Object, error) {
+	resp, err := tv.callReplyWithin(ctx, uri, payload, wait)
 	if err != nil {
 		return nil, err
 	}

@@ -11,6 +11,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/contract"
 	"github.com/eyadsibai/beam-tv/core/internal/sim/lg"
@@ -346,5 +347,60 @@ func TestExplainStandaloneStatusWithoutHost(t *testing.T) {
 	}
 	if r := h.Beam("status", "--json"); r.Code != 0 {
 		t.Fatalf("actual status exit %d", r.Code)
+	}
+}
+
+func TestExplainAlertIsExactIncompleteAndPrivate(t *testing.T) {
+	t.Parallel()
+	h := contract.New(t)
+	h.ForbidTools("avahi-resolve", "adb", "cast", "omarchy-shell")
+	h.ConfigTOML("default = 'living'\n[tv.living]\nkind = 'lg'\nhost = '127.0.0.9'\n[tv.box]\nkind = 'androidtv'\nhost = '127.0.0.10'\n")
+	before := explainFiles(t, h)
+	const private = "SYNTHETIC_PRIVATE_ALERT"
+	r := h.Beam("explain", "--json", "-t", "living", "alert", "--title", private, private)
+	plan := readExplain(t, r, 0)
+	if plan.Command != "alert" || plan.Complete || len(plan.Targets) != 1 || plan.Targets[0].Name != "living" ||
+		plan.Targets[0].Capability != "supported" || plan.Targets[0].Selection != "exact" {
+		t.Errorf("unexpected alert plan: %+v", plan)
+	}
+	if strings.Contains(r.Out+r.Err, private) {
+		t.Fatal("alert plan leaked text")
+	}
+	for _, args := range [][]string{
+		{"-t", "liv", "alert", private}, {"-t", "=", "alert", private},
+		{"alert", "--stdin"}, {"liv", "alert", private},
+	} {
+		refusal := readExplain(t, h.Beam(append([]string{"explain", "--json"}, args...)...), 2)
+		if refusal.Complete || len(refusal.Targets) != 0 || refusal.Error == "" {
+			t.Errorf("inexact alert: %+v", refusal)
+		}
+	}
+	conflict := readExplain(t, h.Beam("-t", "living", "box", "explain", "--json", "alert", private), 2)
+	if conflict.Complete || len(conflict.Targets) != 0 || conflict.Error == "" {
+		t.Errorf("conflicting alert selectors: %+v", conflict)
+	}
+	implicit := readExplain(t, h.With("BEAM_TV=living").Beam("explain", "--json", "alert", "--stdin"), 2)
+	if implicit.Complete || len(implicit.Targets) != 0 || implicit.Error == "" {
+		t.Errorf("implicit stdin alert: %+v", implicit)
+	}
+	// A saved speaker or a host override cannot route an alert to another device.
+	refusal := readExplain(t, h.With("LGTV_HOST=127.0.0.10").Beam("explain", "--json", "alert", private), 1)
+	if refusal.Complete || refusal.Error == "" {
+		t.Error("a conflicting host was not refused")
+	}
+	unsupported := readExplain(t, h.Beam("explain", "--json", "-t", "box", "alert", private), 2)
+	if unsupported.Complete || len(unsupported.Targets) != 1 || unsupported.Targets[0].Capability != "unsupported" {
+		t.Errorf("unsupported alert: %+v", unsupported)
+	}
+	// Nothing should read stdin for an offline plan, even with a writer still open.
+	p := h.Start("explain", "--json", "-t", "living", "alert", "--stdin")
+	h.Within(5*time.Second, "the stdin alert plan without input", p.Ended)
+	p.CloseInput()
+	plan = readExplain(t, p.Wait(), 0)
+	if plan.Complete || len(plan.Targets) != 1 || plan.Targets[0].Name != "living" {
+		t.Errorf("stdin alert plan: %+v", plan)
+	}
+	if !reflect.DeepEqual(before, explainFiles(t, h)) {
+		t.Fatal("alert plans changed scratch files")
 	}
 }

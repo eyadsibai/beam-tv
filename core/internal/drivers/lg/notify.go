@@ -27,6 +27,27 @@ func (d *Driver) NotifyDirect(ctx context.Context, msg string) error {
 }
 
 func (d *Driver) notify(ctx context.Context, msg string, direct bool) error {
+	return d.withNotificationTV(ctx, direct, d.conf.keyFile, func(tv *TV) error {
+		reply, err := tv.callWithin(ctx, "ssap://system.notifications/createToast", map[string]any{"message": msg}, 5*time.Second)
+		if err != nil {
+			// Device replies may quote the message; use only our own words.
+			var refused tvError
+			if errors.As(err, &refused) {
+				return device.Wrap(device.ErrRefused, "the TV refused the notification", err)
+			}
+			return device.Wrap(device.ErrNoAnswer, "the TV didn't acknowledge the notification", err)
+		}
+		acknowledged, _ := reply.Get("returnValue").(bool)
+		if !acknowledged {
+			return device.Errorf(device.ErrBadReply, "the TV didn't acknowledge the notification")
+		}
+		return nil
+	})
+}
+
+// withNotificationTV connects to an already paired TV without waking it or
+// accepting a pairing prompt. Private notifications and alerts use direct.
+func (d *Driver) withNotificationTV(ctx context.Context, direct bool, savedKeyFile func() (string, error), run func(*TV) error) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -49,7 +70,7 @@ func (d *Driver) notify(ctx context.Context, msg string, direct bool) error {
 		return device.Errorf(device.ErrCantDo, "the TV's configured host isn't an address; no notification sent")
 	}
 	notPaired := device.Errorf(device.ErrNotPaired, "not paired with the TV; pair it first with beam pair")
-	keyfile, err := d.conf.keyFile()
+	keyfile, err := savedKeyFile()
 	if err != nil {
 		return notPaired
 	}
@@ -102,20 +123,7 @@ func (d *Driver) notify(ctx context.Context, msg string, direct bool) error {
 			return device.Errorf(device.ErrOff, "the TV's screen is not on; no notification sent")
 		}
 	}
-	reply, err := tv.callWithin(ctx, "ssap://system.notifications/createToast", map[string]any{"message": msg}, 5*time.Second)
-	if err != nil {
-		// Device replies may quote the message; use only our own words.
-		var refused tvError
-		if errors.As(err, &refused) {
-			return device.Wrap(device.ErrRefused, "the TV refused the notification", err)
-		}
-		return device.Wrap(device.ErrNoAnswer, "the TV didn't acknowledge the notification", err)
-	}
-	acknowledged, _ := reply.Get("returnValue").(bool)
-	if !acknowledged {
-		return device.Errorf(device.ErrBadReply, "the TV didn't acknowledge the notification")
-	}
-	return nil
+	return run(tv)
 }
 
 // registerForNotification gives webOS only the saved key. The first response

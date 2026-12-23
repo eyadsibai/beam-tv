@@ -372,9 +372,28 @@ The stdin message must be one non-blank line of up to 160 Unicode characters. Be
 
 The TV must already be paired. Beam refuses if it reports that it is off, in standby or has its screen off. A TV that does not answer the power-state query can still display a message. Neither form wakes or pairs the TV automatically. The stdin form connects only to the exact saved address, without a connection retry or discovery. The ordinary argument form uses the usual LG host resolution, including `LGTV_HOST`, a confirmed address change and the normal connection retry. If webOS has forgotten a saved key, it may display a pairing prompt. Beam closes the connection without accepting it and leaves the pairing file untouched. A failed notification exits 1, and an unsupported TV kind or an inexact stdin target exits 2. The stdin form requires the exact configured TV name on the command line (`-t NAME` or `-t =NAME`).
 
+#### Show an alert with an OK button (LG)
+
+An alert uses LG's modal notification service. It remains until someone presses OK, or until the requested duration expires.
+
+```sh
+beam alert "Dinner is ready!"
+beam alert --title "Kitchen" "العشاء جاهز"
+beam alert --for 30s "The washing machine is done"
+printf '%s\n' "Your attention is needed" | beam -t living alert --stdin --for 30s
+```
+
+Use the exact configured TV name for a named target. If a scene has the same name, use `-t NAME`. The ordinary form uses the configured default when no TV is named. The stdin form requires an explicit exact name. Both use the saved address and pairing key, refuse a known off screen, and never discover, wake or pair a TV. If the TV has forgotten its key, a pairing prompt may appear. Beam closes the connection without accepting it or rewriting keys. There is one action-free OK button, labelled in Arabic for Arabic text or an Arabic message locale. Title and message each must be a non-blank line of up to 160 Unicode characters. Give `--` before a message that begins with an option.
+
+With `--for`, keep the command running. It closes its own alert ID on expiry and attempts to close it if interrupted. If the TV disconnects, the command reports that the alert may still be open. Close it on the TV. If someone dismisses it first, an acknowledgement or explicit confirmation that this exact alert was already dismissed counts as success. Other refusals still fail. The simulator covers that confirmation. The exact commercial LG response to an early dismissal remains to be checked on hardware. Use text suitable for everyone who can see the screen. The message can be sent on stdin to keep it out of argv. A CLI `--title` is visible in argv, so keep sensitive text out of it. Beam does not log the title or message. Other TV kinds refuse the alert and point toward the planned full-screen message command. Invalid or missing exact targets and unsupported TV kinds exit 2. Other refusals exit 1.
+
+Use `beam -t living explain alert --stdin` to inspect the intended alert without reading its text or contacting the TV. The plan remains incomplete until pairing and the screen can be checked. The simulator covers the fixed, action-free payload and timed close. Real LG acceptance of the title, button, text lengths, Arabic layout and continued video playback is pending the [by-hand checks](testing-on-a-real-tv.md#lg-alerts).
+
 #### Any MCP app: `beam mcp`
 
-Apps that don't load skills, such as Claude Desktop, Cursor and VS Code, can use Beam through MCP instead. `beam mcp` is a small MCP server that the app starts itself; you don't run it. It gives the app these tools: `status`, `list_tvs`, `list_speakers`, `power_on`, `power_off`, `volume`, `open_app`, `press_key`, `type_text`, `run_scene`, `cast`, `cast_control` (pause, resume, next, prev, stop, status), `youtube_search` and `youtube_play`. `list_tvs` and `list_speakers` take no arguments, and `cast_control` acts on the one cast queue wherever it plays; the others take an optional `tv`, the name of one of your TVs. Each one runs the matching `beam` command and checks its arguments first: only your own TVs and scenes, keys from the remote's list, volume 0 to 100, and a video file to cast that exists (or a web link).
+Apps that don't load skills, such as Claude Desktop, Cursor and VS Code, can use Beam through MCP instead. `beam mcp` is a small MCP server that the app starts itself; you don't run it. It gives the app these tools: `status`, `list_tvs`, `list_speakers`, `power_on`, `power_off`, `volume`, `open_app`, `press_key`, `type_text`, `alert`, `run_scene`, `cast`, `cast_control` (pause, resume, next, prev, stop, status), `youtube_search` and `youtube_play`. `list_tvs` and `list_speakers` take no arguments, and `cast_control` acts on the one cast queue wherever it plays; the alert tool requires an exact named LG TV. Other tools take an optional `tv`, the name of one of your TVs. Each one runs the matching `beam` command and checks its arguments first: only your own TVs and scenes, keys from the remote's list, volume 0 to 100, and a video file to cast that exists (or a web link).
+
+The `alert` tool provides `tv`, `message` and optional `seconds` (1–30). It sends the message through stdin to the exact configured LG and waits for a timed close. The title option is available in the terminal command. Ask before showing an alert the user did not request.
 
 Turning a TV off (`power_off`) and running a scene carry MCP's hint that they change things, which apps use to decide when to ask you first; whether yours asks depends on the app and its settings. Turning the TV on, the volume and casting don't carry it. There are no tools for the wireless screen, Developer Mode, setup or the firewall.
 
@@ -418,7 +437,7 @@ claude mcp add beam -- beam mcp
 |---|---|
 | Setting up | `beam setup` finds, pairs and names your TVs and speakers; `beam tvs`, `beam use`, `beam link`, `beam forget`. `beam settings migrate [--print]` converts the former config in v0.11.0 ([conversion guide](configuration.md#upgrading-to-v0110)) |
 | Checking | `beam version` identifies the installed build. `beam doctor` checks the whole setup (tools, config, pairing, each TV and speaker, casting and the firewall, the wireless screen) and says what to fix; it changes nothing |
-| The remote | `beam on`, `off`, `vol`, `input`, `app`, `close`, `key`, `notify`, `play`, `pause`, `stop`, `ff`, `rew`, `type` (and on LG `gridtype`, for Plex's, Prime Video's and Shahid's own letter grid), `open <url>` (the TV's browser), `pair`, `beam youtube`, and `beam remote`, a full remote in the terminal (with a mouse pointer on LG). `beam tv --help` lists what your TV can do. Over HDMI-CEC (Linux): power, volume, keys and `beam input`, which switches the TV to this computer |
+| The remote | `beam on`, `off`, `vol`, `input`, `app`, `close`, `key`, `notify`, `alert`, `play`, `pause`, `stop`, `ff`, `rew`, `type` (and on LG `gridtype`, for Plex's, Prime Video's and Shahid's own letter grid), `open <url>` (the TV's browser), `pair`, `beam youtube`, and `beam remote`, a full remote in the terminal (with a mouse pointer on LG). `beam tv --help` lists what your TV can do. Over HDMI-CEC (Linux): power, volume, keys and `beam input`, which switches the TV to this computer |
 | App buttons | `beam apps` lists your favourite apps (`apps` in config.toml) and which of them the current TV can open ([more](#app-buttons-your-favourites)); `beam apps --all` lists the apps on the TV (on Android TV, with network debugging) |
 | Casting | `beam cast` plays files, folders and links with subtitles, in a queue that resumes, over DLNA or Google Cast; `beam cast pause`, `resume`, `next`, `prev`, `seek`, `status`, `stop` and `quit` control it (to cast a file with one of those names, write `./next`). `--to living,bedroom` or `--all` plays one video on several TVs at once ([more](#one-video-on-several-tvs)) |
 | Media servers | `beam library add jellyfin URL` or `beam library add plex URL` once, then `beam library search arrival`, `beam library recent` and `beam cast --library ID` ([more](#from-jellyfin-or-plex)) |
@@ -480,8 +499,11 @@ beam input [<n|name>]       list the TV's inputs, or switch to one (beam input 2
 beam key <key>...           press remote keys: up, down, left, right, enter, back, home, ...
 beam key --hold <duration> <key>
                             hold one key on a supported TV
-beam notify <message>       show a message on the TV (LG)
+beam notify <message>       show a toast on the TV (LG)
                             -t <tv> notify --stdin reads one line (up to 160 characters)
+beam alert [--title <title>] [--for <duration>] <message>
+                            show one OK button on a paired LG TV
+                            --stdin requires an explicit exact TV name
 beam sonos <command>        Sonos control: volume [N], relative_volume N, mute [on|off],
                             playback; with soco-cli installed, any of its commands too
                             state, play, pause, stop and track also work without it, on the

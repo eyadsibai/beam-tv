@@ -305,7 +305,8 @@ func whole(v any) (int, bool) {
 // takesPayload are the requests that look at theirs.
 var takesPayload = []string{"ssap://audio/setVolume", "ssap://audio/setMute", "ssap://system.launcher/launch",
 	"ssap://system.launcher/close", "ssap://system.launcher/open", "ssap://tv/switchInput",
-	"ssap://system.notifications/createToast", "ssap://com.webos.service.ime/insertText",
+	"ssap://system.notifications/createToast", "ssap://system.notifications/createAlert",
+	"ssap://system.notifications/closeAlert", "ssap://com.webos.service.ime/insertText",
 	"ssap://com.webos.service.ime/deleteCharacters"}
 
 // request answers one, or returns false to drop the connection (s.mu held).
@@ -494,6 +495,33 @@ func (s *Sim) request(ws *simkit.WS, id any, uri string, p *py.Object, isObject 
 		}
 		s.st.Toasts = append(s.st.Toasts, text)
 		return ok("toastId", fmt.Sprintf("com.webos.service.apiadapter-%d", len(s.st.Toasts)))
+	case "ssap://system.notifications/createAlert":
+		alert, valid := alertPayload(p)
+		if !valid {
+			return refuse(-1, "Invalid alert payload")
+		}
+		s.alertSerial++
+		alert.ID = fmt.Sprintf("com.webos.service.apiadapter-%d", s.alertSerial)
+		s.st.Alerts = append(s.st.Alerts, alert)
+		return ok("alertId", alert.ID)
+	case "ssap://system.notifications/closeAlert":
+		alertID, isText := p.Get("alertId").(string)
+		if !isText || len(p.Keys) != 1 {
+			return refuse(-1, "Invalid alert identifier")
+		}
+		at := slices.IndexFunc(s.st.Alerts, func(alert Alert) bool { return alert.ID == alertID })
+		if at < 0 {
+			if s.dismissedAlerts[alertID] {
+				// Explicit simulator evidence of an early viewer dismissal.
+				// The commercial LG response still needs a hardware check.
+				ws.SendJSON(simkit.Dict("type", "response", "id", id, "payload",
+					simkit.Dict("returnValue", false, "errorCode", -1, "errorText", "Alert already dismissed", "alertId", alertID)))
+				return true
+			}
+			return refuse(-1, "Unknown alert")
+		}
+		s.st.Alerts = slices.Delete(s.st.Alerts, at, at+1)
+		return ok()
 	case "ssap://com.webos.service.ime/insertText":
 		text, isText := p.Get("text").(string)
 		if !isText && p.Has("text") {
@@ -778,4 +806,39 @@ func (s *Sim) abort(w http.ResponseWriter) {
 		c.SetLinger(0)
 	}
 	end()
+}
+
+// The simulator models the one-button, action-free SSAP form used by Beam.
+// Additional actions and unsupported payload fields are refused.
+func alertPayload(p *py.Object) (Alert, bool) {
+	var a Alert
+	if !p.Has("message") || !p.Has("buttons") {
+		return a, false
+	}
+	for _, key := range p.Keys {
+		if key != "title" && key != "message" && key != "buttons" {
+			return a, false
+		}
+	}
+	var ok bool
+	a.Message, ok = p.Get("message").(string)
+	if !ok || a.Message == "" {
+		return a, false
+	}
+	if p.Has("title") {
+		a.Title, ok = p.Get("title").(string)
+		if !ok {
+			return a, false
+		}
+	}
+	buttons, ok := p.Get("buttons").([]any)
+	if !ok || len(buttons) != 1 {
+		return a, false
+	}
+	button := py.AsObject(buttons[0])
+	if button == nil || len(button.Keys) != 1 {
+		return a, false
+	}
+	a.Button, ok = button.Get("label").(string)
+	return a, ok && (a.Button == "OK" || a.Button == "موافق")
 }

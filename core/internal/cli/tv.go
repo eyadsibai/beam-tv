@@ -556,6 +556,10 @@ TV's volume, beam vol the speaker's). On an LG webOS TV:
                                  the TV must already be paired and its screen on
                                  --stdin reads one line (up to 160 characters)
                                  and requires an explicit, exact TV name
+  beam tv alert [--title <title>] [--for <duration>] <message> | --stdin
+                                 show a message with one OK button, on an already
+                                 paired LG TV; --for closes just this alert
+                                 --stdin requires an explicit, exact TV name
   beam tv shot [file|-]          save a screenshot of the TV
   beam tv peek [secs]            watch the TV's screen in a window (mpv)
   beam tv key <KEY>...           press remote keys (UP DOWN LEFT RIGHT ENTER BACK HOME ...)

@@ -52,7 +52,7 @@ _beam_tool() {
         'screen:blank the panel, keep the sound' 'vol:show or set the volume' mute unmute $media
         'input:list inputs, or switch to one' 'apps:list installed apps' 'app:launch an app'
         'close:close an app' 'foreground:the app on screen' 'open:open a URL in the TV browser'
-        'youtube:play a YouTube video' 'ytsearch:search YouTube' 'notify:show a toast on the TV'
+        'youtube:play a YouTube video' 'ytsearch:search YouTube' 'notify:show a toast on the TV' 'alert:show a message with an OK button'
         "shot:save a screenshot of the TV" "peek:watch the TV's screen in a window"
         'key:press remote keys' "type:type into the TV's keyboard"
         "gridtype:type on Plex, Prime Video or Shahid's letter grid"
@@ -148,6 +148,7 @@ _beam_tool() {
     lgtv:type) compadd -- --enter ;;
     androidtv:type) compadd -- --enter --adb ;;
     lgtv:ytsearch) (( n <= 2 )) && [[ $PREFIX == -* ]] && compadd -- --stdin --on-tv ;;
+    lgtv:alert) [[ $PREFIX == -* ]] && compadd -- --stdin --title --for ;;
     lgtv:notify|lgtv:open|lgtv:youtube|samsungtv:open|samsungtv:youtube|androidtv:open|androidtv:youtube|androidtv:ytsearch)
       (( n == 1 )) && [[ $PREFIX == -* ]] && compadd -- --stdin ;;
     androidtv:adb) (( n == 1 )) && compadd status setup pair connect off ;;
@@ -181,7 +182,7 @@ _beam_main() {
     'discover:list the TVs and speakers on the network' 'adapters:list the HDMI-CEC adapters on this computer' 'doctor:check the setup and say what to fix' 'log:write a log line' 'logs:what Beam did and why it failed' 'status:TV power, app and volume' 'explain:show the intended target without running a command'
     'on:turn the TV on' 'off:turn the TV off' 'tv:control the TV' "apps:your favourite apps and which this TV can open" 'sonos:control the Sonos speaker' 'vol:volume: the TV, or its speaker' 'volume:alias for vol'
     mute unmute 'app:open an app (no name: list them)' 'close:close an app, back to what was on'
-    "input:list the TV's inputs, or switch to one" 'key:press remote keys' 'notify:a message on the TV'
+    "input:list the TV's inputs, or switch to one" 'key:press remote keys' 'notify:a message on the TV' 'alert:a message with an OK button'
     "open:open a link in the TV's browser" "type:type into the TV's keyboard"
     "gridtype:type on an app's letter grid (Plex, Prime Video, Shahid)" "shot:a screenshot of the TV"
     "peek:watch the TV's screen in a window" 'play' 'pause' 'stop' 'ff:fast forward' 'rew:rewind'
@@ -254,7 +255,7 @@ _beam_main() {
       _beam_tool tv-screen ;;
     devmode) (( n == 1 )) && compadd renew status fetch set gui ;;
     shot) (( n == 1 )) && { compadd -- -; _files; } ;;
-    app|close|input|key|notify|open|type|gridtype) # as beam tv <command>
+    app|close|input|key|notify|alert|open|type|gridtype) # as beam tv <command>
       local tool=$(_beam_tv_tool "$tv")
       [[ -n $tool ]] || return
       words=($tool ${words[i,-1]})
