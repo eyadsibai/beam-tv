@@ -68,12 +68,13 @@ var labDevices = func() map[string]string {
 
 // Device is one on a lab's network, for as long as a run takes. Only IP is needed.
 type Device struct {
-	IP       string
-	SSDP     []SSDP          // what it answers a search for
-	Pages    map[string]Page // served on HTTPPort
-	HTTPPort int             // 49152 when it's 0
-	MDNS     [][]byte        // its answers to an mDNS question for _googlecast._tcp
-	TCP      []int           // ports it only listens on
+	IP          string
+	SSDP        []SSDP          // what it answers a search for
+	Pages       map[string]Page // served on HTTPPort
+	HTTPPort    int             // 49152 when it's 0
+	MDNS        [][]byte        // its answers to an mDNS question for _googlecast._tcp
+	AndroidMDNS [][]byte        // its answers to an mDNS question for _androidtvremote2._tcp
+	TCP         []int           // ports it only listens on
 	// It doesn't hear requests sent this way
 	NoMulticast, NoUnicast bool
 	// For this long after the first request of each kind it hears no more of that kind, nor

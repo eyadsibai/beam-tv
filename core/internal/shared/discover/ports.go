@@ -22,10 +22,10 @@ const (
 const (
 	// Long enough for a lost first request: TCP sends it again after a second
 	knockWait = 1300 * time.Millisecond
-	// The knocks begin this many at a time, knockPause apart: those of a whole batch, three for
+	// The knocks begin this many at a time, knockPause apart: those of a whole batch, four for
 	// each address, in 0.8 s
 	knockBurst = 8
-	knockPause = 4 * time.Millisecond
+	knockPause = 3 * time.Millisecond
 )
 
 // knockFor is how long after a batch's first knock its last one begins at the latest, when
@@ -56,13 +56,20 @@ func openPorts(ctx context.Context, nets []Network, ports ...int) map[netip.Addr
 		begun := 0
 		for _, p := range ports {
 			for _, t := range batch {
+				if ctx.Err() != nil {
+					return found
+				}
 				if !Allowed(t.addr.String()) {
 					continue
 				}
 				if begun++; begun%knockBurst == 0 && sleep(ctx, knockPause) != nil {
 					break
 				}
-				slots <- struct{}{}
+				select {
+				case slots <- struct{}{}:
+				case <-ctx.Done():
+					return found
+				}
 				if len(all) > 1 && time.Since(begin) > knockFor {
 					<-slots
 					break
@@ -70,6 +77,9 @@ func openPorts(ctx context.Context, nets []Network, ports ...int) map[netip.Addr
 				wg.Add(1)
 				go func() {
 					defer func() { <-slots; wg.Done() }()
+					if ctx.Err() != nil {
+						return
+					}
 					c, err := knock(ctx, "tcp4", net.JoinHostPort(t.addr.String(), strconv.Itoa(p)))
 					if err != nil {
 						return
@@ -93,7 +103,7 @@ func openPorts(ctx context.Context, nets []Network, ports ...int) map[netip.Addr
 // few, a batch that another follows may end before every port was tried.
 func knocksAtOnce() int {
 	var l syscall.Rlimit
-	most := 3 * askedAtOnce
+	most := 4 * askedAtOnce
 	if syscall.Getrlimit(syscall.RLIMIT_NOFILE, &l) != nil || l.Cur > uint64(most+256) {
 		return most
 	}

@@ -3,6 +3,7 @@ package caster
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"testing"
@@ -67,5 +68,19 @@ func TestScreenPatternMedia(t *testing.T) {
 	}
 	if bytes.Equal(frame(moving, "0"), frame(moving, "10")) {
 		t.Fatal("moving pattern's frames did not move")
+	}
+}
+
+func TestScreenCheckFinishedStillChecksForeground(t *testing.T) {
+	receiver := screenCheckReceiver{owns: func(context.Context) (bool, error) { return false, errScreenFinished }}
+	foreground := ScreenForeground{Current: func(context.Context) (string, error) { return "another-app", nil }, Restore: func(context.Context) error { return nil }}
+	own, restore, err := confirmScreen(t.Context(), receiver, foreground, "pattern-app")
+	if own || restore || err != nil {
+		t.Fatalf("finished media hid the changed foreground: own=%v restore=%v err=%v", own, restore, err)
+	}
+	foreground.Current = func(context.Context) (string, error) { return "pattern-app", nil }
+	own, restore, err = confirmScreen(t.Context(), receiver, foreground, "pattern-app")
+	if own || restore || !errors.Is(err, errScreenFinished) {
+		t.Fatalf("finished media should still need no stop: own=%v restore=%v err=%v", own, restore, err)
 	}
 }
