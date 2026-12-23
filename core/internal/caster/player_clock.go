@@ -10,6 +10,11 @@ import (
 // queuePosition is where status says the video is, and what it counts on from meanwhile. The place
 // starts over with a video that's got ready, and with a seek (goesTo); the counting with another
 // state, and with a seek (stopsCounting).
+//
+// It isn't memberPosition, much as they look alike: between looks this one's status counts on from
+// runsFrom by itself, for clients. A broadcast's clients are shown the second the TV last said, while
+// its other TVs are taken to where it is by now, so that has both, from seen. Merged, one of the two
+// would get the other's rules.
 type queuePosition struct {
 	at    float64 // seconds
 	ahead float64 // how much of at is only what status counted to, as it was paused: sure is without it (#645)

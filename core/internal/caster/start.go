@@ -10,8 +10,9 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/py"
 )
 
-// forget is what was known of the video that was last on, and of a jump to its place. A pause that's
-// owed stays: the same video may be tried another way.
+// forget is what was known of the video that was last on, and of a jump to its place. Two things stay:
+//   - asked.owes: the same video may be tried another way, and the pause was asked of that too.
+//   - saves: it's when places were last kept and whether the queue could be, whichever video is on.
 func (p *queuePlayer) forget() {
 	p.on = queueOn{}
 	p.pos.goesTo(0)

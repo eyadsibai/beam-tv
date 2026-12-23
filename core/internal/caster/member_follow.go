@@ -97,7 +97,7 @@ func (m *member) lookStart(l looked, settled bool) {
 			g.log("INFO", "broadcast: "+m.name+": starting: the TV fetches the stream as it plays it, so it plays")
 		}
 	case plays:
-		m.begins(l, at, known)
+		m.firstPlays(l, at, known)
 	case why != nil:
 		m.tv.screen.stop()
 		m.fail(why, "refused")
@@ -119,9 +119,9 @@ func (m *member) lookStart(l looked, settled bool) {
 	}
 }
 
-// begins is for a TV that's first seen to play the video: it's taken to where it's to be, if that's
+// firstPlays is for a TV that's first seen to play the video: it's taken to where it's to be, if that's
 // further in.
-func (m *member) begins(l looked, at float64, known bool) {
+func (m *member) firstPlays(l looked, at float64, known bool) {
 	g := m.g
 	var from time.Time // when it said PLAYING, its clock standing at 0:00 since (#636)
 	if m.asked.pending > 0 {

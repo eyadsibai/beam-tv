@@ -339,7 +339,7 @@ func (m *member) load(joining bool) error {
 				m.own = sent
 			}
 		}
-		m.part.handed = true
+		m.part.handed = true // no load takes that back: only a YouTube app that refused has nothing to be stopped (begin)
 		m.pos.goesTo(at, g.now())
 		m.on, m.asked.pending = memberOn{mode: "direct", length: v.length}, at
 		h = handed{title: g.title, seekable: true, until: g.ctx}

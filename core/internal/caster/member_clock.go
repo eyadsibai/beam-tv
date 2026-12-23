@@ -4,9 +4,12 @@ import (
 	"time"
 )
 
-// memberPosition is where the TV is, for clients and for the TVs that are taken to it: as the queue's
-// (queuePosition), but it counts on from when the TV was last seen at a place, whatever it says
-// after. It's under the broadcast's lock, and starts over with a load and a seek.
+// memberPosition is where the TV is. It's under the broadcast's lock, and starts over with a load and
+// a seek.
+//
+// It isn't queuePosition, much as they look alike: it answers two questions. Clients are shown the
+// second the TV last said (shown), and the other TVs are taken to where it is by now (where), counted
+// on from when it was last seen at a place (seen, on). The queue has one TV and one answer.
 type memberPosition struct {
 	at    float64   // seconds
 	ahead float64   // how much of at is only what status counted to, as it was paused: sure is without it (#645)

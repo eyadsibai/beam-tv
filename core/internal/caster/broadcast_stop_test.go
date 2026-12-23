@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -87,5 +88,57 @@ func TestTheSharedConversionAfterAStop(t *testing.T) {
 	}
 	if len(w.server.sent) != 0 {
 		t.Error("something can still be fetched:", w.server.sent)
+	}
+}
+
+// Status is read, and commands come, while each TV's goroutine follows it: what only that goroutine
+// has isn't read by either. With -race it fails if it is.
+func TestStatusIsReadAsTheTVsAreFollowed(t *testing.T) {
+	w, to := newWall(t, "a lg", "b dlna", "c chromecast cast")
+	w.do("play", to, w.film("a.mp4"))
+	w.states("a playing", "b playing", "c playing")
+	g, done, reads := w.group, make(chan struct{}), make(chan int)
+	go func() {
+		n := 0
+		for {
+			select {
+			case <-done:
+				reads <- n
+				return
+			default:
+				g.status()
+				n++
+			}
+		}
+	}()
+	all := func(state string, at float64) {
+		w.put(func() {
+			for _, c := range w.tvs {
+				c.say.state, c.at = state, at
+			}
+		})
+		w.pass(time.Second)
+		w.lookedAt("a", "b", "c")
+	}
+	for round := range 3 {
+		at := float64(100 * round)
+		w.do("seek", nil, strconv.Itoa(int(at)))
+		for s := range 6 { // past the grace, its clock running
+			all("PLAYING", at+float64(s))
+		}
+		all("LG_TRANSITIONING", at+5) // it runs on from its clock's last move
+		all("PLAYING", at+2)          // and was taken back
+		w.do("pause", nil)
+		w.states("a paused", "b paused", "c paused")
+		all("PAUSED_PLAYBACK", at+2)
+		w.do("resume", nil)
+		w.states("a playing", "b playing", "c playing")
+		w.do("resync", nil)
+		w.lookedAt("a", "b", "c")
+	}
+	w.do("stop", nil)
+	close(done)
+	if n := <-reads; n < 100 {
+		t.Errorf("status was read only %d times", n)
 	}
 }
