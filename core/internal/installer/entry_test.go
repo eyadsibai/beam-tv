@@ -52,7 +52,7 @@ func TestInstallerPrivateBuildUsesActualDummyToolAndNoConfigDiscovery(t *testing
 	wantAbsent(t, f.srcPath(beamRel+".new"))
 	out.Reset()
 	diagnostic.Reset()
-	if handled, code := Dispatch(t.Context(), args, append(env, "BEAM_INSTALLER_BAD_BUILD=1"), "", nil, &out, &diagnostic); !handled || code != 1 || !strings.Contains(diagnostic.String(), "dummy build failed\ninstall.sh: couldn't build Beam") || out.Len() != 0 {
+	if handled, code := Dispatch(t.Context(), args, append(env, "BEAM_INSTALLER_BAD_BUILD=1"), "", nil, &out, &diagnostic); !handled || code != 1 || !strings.Contains(diagnostic.String(), "dummy build failed\ninstall.sh: couldn't build Rimokon") || out.Len() != 0 {
 		t.Fatalf("failed dummy build: %v, %d, %q, %q", handled, code, out.String(), diagnostic.String())
 	}
 	wantFile(t, f.srcPath(beamRel), "dummy beam\n")
@@ -67,7 +67,7 @@ func TestInstallerPrivateUninstallNeedsNoGo(t *testing.T) {
 	writeFile(t, settings, "# mine\n", 0o600)
 	var out, diagnostic bytes.Buffer
 	args := []string{InstallFlag, f.src, filepath.Dir(f.src), "--uninstall"}
-	if handled, code := Dispatch(t.Context(), args, []string{"HOME=" + f.home, "PATH="}, "", nil, &out, &diagnostic); !handled || code != 0 || diagnostic.Len() != 0 || !strings.Contains(out.String(), "Uninstalled Beam") {
+	if handled, code := Dispatch(t.Context(), args, []string{"HOME=" + f.home, "PATH="}, "", nil, &out, &diagnostic); !handled || code != 0 || diagnostic.Len() != 0 || !strings.Contains(out.String(), "Uninstalled Rimokon") {
 		t.Fatalf("uninstall without compiler: %v, %d, %q, %q", handled, code, out.String(), diagnostic.String())
 	}
 	wantAbsent(t, f.homePath(beamRel))
@@ -110,7 +110,7 @@ func TestInstallerNativeCapabilityRunsWithoutGo(t *testing.T) {
 	writeFile(t, f.homePath(".config/beam/config.toml"), "# mine\n", 0o600)
 	cmd := exec.Command(f.srcPath(expectedCapability), InstallFlag, f.src, filepath.Dir(f.src), "--uninstall")
 	cmd.Env = []string{helperMode + "=native-entry", "HOME=" + f.home, "PATH="}
-	if result, err := cmd.CombinedOutput(); err != nil || !strings.Contains(string(result), "Uninstalled Beam") {
+	if result, err := cmd.CombinedOutput(); err != nil || !strings.Contains(string(result), "Uninstalled Rimokon") {
 		t.Fatalf("capability uninstall without Go: %q (%v)", result, err)
 	}
 	wantAbsent(t, f.homePath(beamRel))

@@ -184,6 +184,20 @@ func TestTV_Raise(t *testing.T) {
 	}
 }
 
+func TestTV_RaiseUsesNewPlugin(t *testing.T) {
+	d := newDesk(t, showing(netflix), withRaise)
+	d.Stub("omarchy", `test "$*" = 'plugin list --json' || exit 99; echo '[{"id":"eyad.beam","enabled":true},{"id":"eyad.rimokon","enabled":true}]'`)
+	d.start()
+	d.waitShown("Playing")
+	if err := d.call(rootIface, "Raise", ""); err != nil {
+		t.Fatal(err)
+	}
+	d.Until("new plugin remote to open", func() bool {
+		b, _ := os.ReadFile(d.Path("omarchy-shell-runs"))
+		return string(b) == "eyad.rimokon remote\n"
+	})
+}
+
 // ---------- helpers ----------
 
 func (d *desk) setVolume(v float64) {

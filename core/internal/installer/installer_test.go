@@ -33,6 +33,7 @@ type fakeCommands struct {
 	afterBuild     func()
 	afterInventory func()
 	afterCommand   func(Command)
+	omarchyRun     func(Command) error
 }
 
 func (f *fakeCommands) LookPath(name string) (string, error) {
@@ -102,6 +103,15 @@ func (f *fakeCommands) Run(ctx context.Context, c Command) error {
 			return nil
 		}
 		f.t.Fatalf("unexpected Beam command: %v", c.Args)
+	case "/fixture-tools/omarchy", "/fixture-tools/omarchy-shell":
+		if f.omarchyRun != nil {
+			return f.omarchyRun(c)
+		}
+		if slices.Equal(c.Args, []string{"plugin", "list", "--json"}) {
+			fmt.Fprint(c.Stdout, "[]")
+			return nil
+		}
+		f.t.Fatalf("unexpected plugin command: %v", c.Args)
 	case "/fixture-tools/omarchy-restart-shell":
 		if len(c.Args) != 0 {
 			f.t.Fatalf("unexpected restart arguments: %v", c.Args)
@@ -166,7 +176,7 @@ type fixture struct {
 	env       Environment
 }
 
-const plugin = ".config/omarchy/plugins/eyad.beam"
+const plugin = ".config/omarchy/plugins/eyad.rimokon"
 
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
@@ -250,9 +260,9 @@ func TestBuildSuccessAndFailures(t *testing.T) {
 		missingGo, fail    bool
 	}{
 		{"update", "old beam\n", "", false, false},
-		{"failed update", "old beam\n", "install.sh: couldn't build Beam (go's errors are above), so this update wasn't applied: the binary and the install from before stay; Beam needs Go 1.24 or newer\n", false, true},
-		{"failed first build", "", "install.sh: couldn't build Beam (go's errors are above), so nothing was installed; Beam needs Go 1.24 or newer\n", false, true},
-		{"without Go", "old beam\n", "install.sh: Beam needs Go 1.24 or newer to build Beam.\nInstall Go (https://go.dev/dl/, or your distribution's golang package), then run ./install.sh again. Nothing was installed.\n", true, false},
+		{"failed update", "old beam\n", "install.sh: couldn't build Rimokon (go's errors are above), so this update wasn't applied: the binary and the install from before stay; Rimokon needs Go 1.24 or newer\n", false, true},
+		{"failed first build", "", "install.sh: couldn't build Rimokon (go's errors are above), so nothing was installed; Rimokon needs Go 1.24 or newer\n", false, true},
+		{"without Go", "old beam\n", "install.sh: Rimokon needs Go 1.24 or newer to build Rimokon.\nInstall Go (https://go.dev/dl/, or your distribution's golang package), then run ./install.sh again. Nothing was installed.\n", true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newFixture(t)
@@ -346,7 +356,7 @@ func TestInstallUpdateUninstall(t *testing.T) {
 	wantFile(t, filepath.Join(share, "mine.txt"), "keep\n")
 	wantFile(t, settings, "# my TV settings\n")
 	wantLink(t, foreign, f.homePath("nowhere"))
-	if len(f.commands.commands) != 0 || !strings.Contains(f.out.String(), "(your settings in ~/.config/beam are kept)") {
+	if len(f.commands.commands) != 0 || !strings.Contains(f.out.String(), "(your settings are kept, in ~/.config/rimokon or ~/.config/beam)") {
 		t.Errorf("uninstall: %v, %q", f.commandNames(), f.out.String())
 	}
 }
@@ -440,7 +450,7 @@ func TestOmarchyActionsAndFailures(t *testing.T) {
 	}{{nil, false}, {fakeExit(1), true}, {fakeExit(2), false}, {errors.New("unknown"), false}} {
 		f.commands.widgetErr = tc.err
 		f.wantCode(0)
-		if got := strings.Contains(f.out.String(), "Put the remote on the bar: omarchy plugin enable eyad.beam\n"); got != tc.hint {
+		if got := strings.Contains(f.out.String(), "Put the remote on the bar: omarchy plugin enable eyad.rimokon\n"); got != tc.hint {
 			t.Errorf("widget hint for %v: %v, want %v", tc.err, got, tc.hint)
 		}
 		if strings.Contains(f.out.String()+f.err.String(), "widget output must be hidden") || strings.Contains(f.out.String()+f.err.String(), "widget detail must be hidden") {
@@ -454,7 +464,7 @@ func TestOmarchyActionsAndFailures(t *testing.T) {
 	}
 	f.commands.restartErr = fakeExit(9)
 	f.wantCode(9)
-	if strings.Contains(f.out.String(), "Installed Beam") || slices.Contains(f.commandNames(), "beam --widget-status") {
+	if strings.Contains(f.out.String(), "Installed Rimokon") || slices.Contains(f.commandNames(), "beam --widget-status") {
 		t.Errorf("continued after failed restart: %q, %v", f.out.String(), f.commandNames())
 	}
 }
@@ -467,7 +477,7 @@ func TestPluginFailedCopyKeepsOldPlugin(t *testing.T) {
 	wantFile(t, f.homePath(plugin+"/Service.qml"), "plugin\n")
 	wantFile(t, f.homePath(plugin+"/.installed-from"), f.src+"\n")
 	entries, err := os.ReadDir(f.homePath(".config/omarchy/plugins"))
-	if err != nil || len(entries) != 1 || entries[0].Name() != "eyad.beam" {
+	if err != nil || len(entries) != 1 || entries[0].Name() != "eyad.rimokon" {
 		t.Errorf("staging left behind: %v (%v)", entries, err)
 	}
 }
@@ -636,7 +646,7 @@ func TestCancellationDuringFinalCommandsDoesNotReportSuccess(t *testing.T) {
 			f.err.Reset()
 			f.commands.commands = nil
 			got := Run(ctx, f.env, tc.args)
-			if got != 1 || !strings.Contains(f.err.String(), "context canceled") || strings.Contains(f.out.String(), "Installed Beam") || strings.Contains(f.out.String(), "Uninstalled Beam") {
+			if got != 1 || !strings.Contains(f.err.String(), "context canceled") || strings.Contains(f.out.String(), "Installed Rimokon") || strings.Contains(f.out.String(), "Uninstalled Rimokon") {
 				t.Errorf("canceled %s: exit %d, stdout %q, stderr %q", tc.command, got, f.out.String(), f.err.String())
 			}
 			if tc.name == "install-menu" && slices.Contains(f.commandNames(), "beam --widget-status") {

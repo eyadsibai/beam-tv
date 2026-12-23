@@ -1,7 +1,7 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
-import qs.Beam
+import qs.Rimokon
 
 // State and actions for the remote and the caster. Everything goes through the
 // `beam` command, so the app follows the default TV and the speaker in
@@ -346,7 +346,10 @@ Item {
     let notice = barVolumePending
     barVolumePending = null
     if (!canControlTV || notice.target !== target || notice.target !== tv.id) return
-    barVolumeNotice.command = ["env", "OMARCHY_SHELL_IPC_TIMEOUT=2s", "omarchy-shell", "-q", "eyad.beam", "tvVolume", notice.target, String(notice.level), String(notice.muted)]
+    // The old bar can still be installed. Only an explicit missing-target
+    // answer proves the new handler did not receive this observation.
+    let relay = "reply=$(omarchy-shell eyad.rimokon tvVolume \"$@\" 2>&1) || case $reply in 'Target not found.'|'Target not found') omarchy-shell -q eyad.beam tvVolume \"$@\";; esac"
+    barVolumeNotice.command = ["env", "OMARCHY_SHELL_IPC_TIMEOUT=2s", "sh", "-c", relay, "sh", notice.target, String(notice.level), String(notice.muted)]
     barVolumeNotice.running = true
   }
   function clearBarVolume() {

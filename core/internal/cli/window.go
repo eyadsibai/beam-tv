@@ -84,7 +84,7 @@ func (b *beam) openWindow(ctx context.Context, window string, args []string) int
 		return 2
 	}
 	if runtime.GOOS == "darwin" {
-		return b.die("on a Mac, the remote and the caster are in the Mac app (Beam, in the menu bar)")
+		return b.die("on a Mac, the remote and the caster are in the Mac app (Rimokon, in the menu bar)")
 	}
 	executable := b.beamPath()
 	bin := filepath.Dir(executable)
@@ -112,7 +112,7 @@ func (b *beam) openWindow(ctx context.Context, window string, args []string) int
 			return launchWindow(ctx, app, window, args, device, env, windowToolBin(app, b.startedAs, executable), b.stdout, b.stderr)
 		}
 	}
-	fmt.Fprintln(b.stderr, "beam: the remote app isn't installed (share/beam-tv/apps/linux); update or reinstall Beam")
+	fmt.Fprintln(b.stderr, "beam: the remote app isn't installed (share/beam-tv/apps/linux); update or reinstall Rimokon")
 	return 5
 }
 

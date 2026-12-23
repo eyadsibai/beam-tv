@@ -20,7 +20,7 @@ func TestReviewSliderKeepsReleasedValueUntilReport(t *testing.T) {
 		}
 		t.Skip("needs node")
 	}
-	src := readSource(t, "apps", "linux", "Beam", "LevelSlider.qml")
+	src := readSource(t, "apps", "linux", "Rimokon", "LevelSlider.qml")
 	_, release, ok := strings.Cut(src, "onReleased: function(mouse) {")
 	if !ok {
 		t.Fatal("missing release handler")
@@ -77,7 +77,7 @@ func TestSliderReconcilesReleasedValues(t *testing.T) {
 	}
 	home := t.TempDir()
 	for name, contents := range map[string]string{
-		"LevelSlider.qml": readSource(t, "apps", "linux", "Beam", "LevelSlider.qml"),
+		"LevelSlider.qml": readSource(t, "apps", "linux", "Rimokon", "LevelSlider.qml"),
 		"qmldir":          "singleton Style 1.0 Style.qml\n",
 		// The slider uses only these style tokens. Isolate its interaction from
 		// Quickshell's theme readers and system preference processes.

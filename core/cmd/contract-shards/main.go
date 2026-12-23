@@ -147,6 +147,9 @@ func plan(packages []string) ([][]string, error) {
 }
 
 func run(args []string) error {
+	if len(args) > 0 && args[0] == "linux" {
+		return runLinux(args[1:])
+	}
 	if len(args) != 2 || args[0] != "list" && args[0] != "run" {
 		return fmt.Errorf("usage: contract-shards list|run job:J/%d", shardCount)
 	}

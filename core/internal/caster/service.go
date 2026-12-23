@@ -357,6 +357,9 @@ func (s *Service) loop() {
 			continue
 		case a := <-s.actions:
 			err := s.safely(a.what, a.do)
+			if s.ending.Load() {
+				return // it was endUnlessOn: what came after it isn't begun
+			}
 			s.publish()
 			if a.reply != nil {
 				r := py.NewObject()
@@ -433,6 +436,16 @@ func (s *Service) end() {
 	// hangs up on them: one that was told something now would wait for nothing
 	s.ending.Store(true)
 	s.safely("quit", func() error { s.player.End(); return nil })
+}
+
+// endUnlessOn ends the service if nothing is playing or paused. It's one of the player's commands,
+// so nothing starts between the look and the end.
+func (s *Service) endUnlessOn() error {
+	if st := s.player.Status(); active(st.doing()) {
+		return refusal("something is playing or paused")
+	}
+	s.end()
+	return nil
 }
 
 // safely does one thing of the player's. What goes wrong in it is logged, and the service goes
@@ -527,7 +540,7 @@ func (s *Service) serve(c net.Conn) {
 		say(py.NewObject().Set("ok", true).Set("state", st.as(time.Now())))
 	case cmd == "watch":
 		s.watch(c)
-	case cmd == "quit":
+	case cmd == "quit" && py.AsObject(req.Get("opts")).Get("unless_on") != true:
 		s.stop()
 		io.Copy(io.Discard, c) // it answers by ending
 	default:
@@ -535,11 +548,15 @@ func (s *Service) serve(c net.Conn) {
 		if opts == nil {
 			opts = py.NewObject()
 		}
+		do := func() error { return s.do(cmd, args, opts) }
+		if cmd == "quit" {
+			do = s.endUnlessOn
+		}
 		reply := make(chan *py.Object, 1)
 		late := time.After(s.replyWait)
 		r := py.NewObject()
 		select {
-		case s.actions <- action{what: cmd, reply: reply, do: func() error { return s.do(cmd, args, opts) }}:
+		case s.actions <- action{what: cmd, reply: reply, do: do}:
 		case <-late: // nor is it done later, when its client has given up
 			if !s.ending.Load() {
 				say(r.Set("error", "the background service is busy; try again").Set("state", s.last.Load().State))
