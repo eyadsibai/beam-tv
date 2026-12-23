@@ -165,12 +165,13 @@ func TestLinuxPackageLinksDontDependOnTheBuilder(t *testing.T) {
 	for _, name := range []string{"nfpm.yaml", "upgrade-fixture.yaml"} {
 		links := 0
 		for _, entry := range regexp.MustCompile(`(?m)^  - `).Split(ciPlanRead(t, "packaging/linux/"+name), -1) {
+			entry = "\n    " + entry // its first key looks like the others
 			if !strings.Contains(entry, "\n    type: symlink\n") {
 				continue
 			}
 			links++
 			if !strings.Contains(entry, "\n    file_info:\n      mode: 0777\n") {
-				t.Errorf("%s: this link has no mode of its own:\n%s", name, entry)
+				t.Errorf("%s: this link has no mode of its own:%s", name, entry)
 			}
 		}
 		if links == 0 {
