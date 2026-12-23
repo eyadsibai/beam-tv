@@ -33,8 +33,10 @@ func (c Commands) Hint() string {
 	return c.forSystem(currentSystem())
 }
 
+var releasePaths = []string{"/etc/os-release", "/usr/lib/os-release"}
+
 func currentSystem() system {
-	return hostSystem(runtime.GOOS, "/etc/os-release", "/usr/lib/os-release")
+	return hostSystem(runtime.GOOS, releasePaths...)
 }
 
 func (c Commands) forSystem(host system) string {
@@ -72,13 +74,29 @@ func hostSystem(goos string, releasePaths ...string) system {
 	case "darwin":
 		return macOS
 	case "linux":
-		for _, path := range releasePaths {
-			if data, err := os.ReadFile(path); err == nil {
-				return linuxSystem(string(data))
-			}
-		}
+		return linuxSystem(readRelease(releasePaths))
 	}
 	return unknown
+}
+
+// readRelease is the first os-release file there is, or nothing.
+func readRelease(paths []string) string {
+	for _, path := range paths {
+		if data, err := os.ReadFile(path); err == nil {
+			return string(data)
+		}
+	}
+	return ""
+}
+
+func releaseFields(release string) map[string]string {
+	fields := map[string]string{}
+	for _, line := range strings.Split(release, "\n") {
+		if key, value, ok := strings.Cut(strings.TrimSpace(line), "="); ok {
+			fields[key] = strings.Trim(strings.TrimSpace(value), `"'`)
+		}
+	}
+	return fields
 }
 
 func linuxSystem(release string) system {
@@ -86,24 +104,11 @@ func linuxSystem(release string) system {
 		"omarchy": omarchy, "arch": arch, "debian": debian, "ubuntu": debian,
 		"fedora": fedora, "rhel": enterpriseLinux, "centos": enterpriseLinux, "nixos": nixos,
 	}
-	var id, like string
-	for _, line := range strings.Split(release, "\n") {
-		key, value, ok := strings.Cut(strings.TrimSpace(line), "=")
-		if !ok {
-			continue
-		}
-		value = strings.Trim(strings.TrimSpace(value), `"'`)
-		switch key {
-		case "ID":
-			id = value
-		case "ID_LIKE":
-			like = value
-		}
-	}
-	if host := ids[id]; host != unknown {
+	fields := releaseFields(release)
+	if host := ids[fields["ID"]]; host != unknown {
 		return host
 	}
-	for _, name := range strings.Fields(like) {
+	for _, name := range strings.Fields(fields["ID_LIKE"]) {
 		if host := ids[name]; host != unknown {
 			return host
 		}
@@ -161,4 +166,35 @@ func sunshineHint(host system, hasBrew func() bool) string {
 		return sunshine.Help
 	}
 	return sunshine.forSystem(host)
+}
+
+// QuickshellHint says how to get Quickshell, which the remote and caster windows need, with the Qt
+// modules and the font for the icons that its package doesn't bring. Not every release of Debian and
+// Ubuntu has a package: where there's none, it names the remotes without it.
+func QuickshellHint() string {
+	return quickshellHint(readRelease(releasePaths))
+}
+
+func quickshellHint(release string) string {
+	const (
+		packageNames = "quickshell qml6-module-qtquick-controls qml6-module-qtquick-layouts"
+		guide        = " (the steps, and the font for the icons: https://github.com/eyadsibai/rimokon/blob/main/docs/install.md#ubuntu-debian-fedora)"
+	)
+	quickshell := packages("quickshell", "quickshell", "", "quickshell cascadia-mono-nf-fonts", "quickshell")
+	quickshell.Mac, quickshell.Debian = "", "" // on a Mac, the windows are in the Mac app
+	quickshell.Help = "see https://quickshell.org/ for your distribution"
+	fields := releaseFields(release)
+	version := fields["VERSION_ID"]
+	switch id := fields["ID"]; {
+	case id == "debian" && version == "13":
+		quickshell.Debian = "turn on Debian's backports, then run: sudo apt install -t trixie-backports " + packageNames + guide
+	case id == "debian" && (version == "" || version > "13"): // testing and unstable have no version
+		quickshell.Debian = "sudo apt install " + packageNames + guide
+	case id == "ubuntu" && version >= "26.04":
+		quickshell.Debian = "sudo add-apt-repository ppa:avengemedia/danklinux && sudo apt install " + packageNames + guide
+	case id == "debian" || id == "ubuntu":
+		name := map[string]string{"debian": "Debian", "ubuntu": "Ubuntu"}[id]
+		quickshell.Debian = name + " " + version + " has no package for it. Without it, use: rimokon web (a remote in your browser) or rimokon remote (in this terminal)"
+	}
+	return quickshell.forSystem(linuxSystem(release))
 }

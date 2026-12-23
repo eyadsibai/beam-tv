@@ -89,7 +89,12 @@ func (b *beam) openWindow(ctx context.Context, window string, args []string) int
 	}
 	executable := b.beamPath()
 	bin := filepath.Dir(executable)
-	for _, dir := range []string{os.Getenv("BEAM_APP_DIR"), filepath.Join(bin, "../../../share/beam-tv/apps/linux"), filepath.Join(bin, "../../apps/linux")} {
+	for _, dir := range []string{
+		os.Getenv("BEAM_APP_DIR"),
+		filepath.Join(bin, "../../../share/beam-tv/apps/linux"), // lib/beam-tv/bin: the AUR, Homebrew and Nix
+		filepath.Join(bin, "../../apps/linux"),                  // .local/bin: a checkout
+		filepath.Join(bin, "../share/rimokon/apps/linux"),       // /usr/bin: the .deb and .rpm
+	} {
 		if dir == "" {
 			continue
 		}
@@ -113,18 +118,11 @@ func (b *beam) openWindow(ctx context.Context, window string, args []string) int
 			return launchWindow(ctx, app, window, args, device, env, windowToolBin(app, b.startedAs, executable), b.stdout, b.stderr)
 		}
 	}
-	fmt.Fprintln(b.stderr, naming.Command()+": "+missingWindowApp(bin))
+	fmt.Fprintln(b.stderr, naming.Command()+": "+missingWindowApp)
 	return 5
 }
 
-// missingWindowApp says why there's no app beside the program in bin. Only the .deb and .rpm
-// packages put the program itself in /usr/bin, and they don't have the app: a reinstall wouldn't help.
-func missingWindowApp(bin string) string {
-	if bin == "/usr/bin" {
-		return "the remote and caster windows aren't in the .deb and .rpm packages yet (https://github.com/eyadsibai/rimokon/issues/773); for a remote in a browser, run: rimokon web"
-	}
-	return "the remote app isn't installed (share/beam-tv/apps/linux); update or reinstall Rimokon"
-}
+const missingWindowApp = "the remote app isn't installed; update or reinstall Rimokon"
 
 func hasWindowApp(dir string) bool {
 	info, err := os.Stat(filepath.Join(dir, "shell.qml"))

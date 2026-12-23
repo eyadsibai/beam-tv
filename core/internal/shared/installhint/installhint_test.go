@@ -99,3 +99,38 @@ func TestUnknownHostHyprlandKeepsTheGuide(t *testing.T) {
 		t.Errorf("Hyprland fallback: %q", got)
 	}
 }
+
+// Each command here opened the windows in a clean container of that system (#773).
+func TestQuickshellHintGoesByTheRelease(t *testing.T) {
+	const noPackage = "has no package for it"
+	// Quickshell's package there doesn't bring them, and without them no window opens
+	const modules = "qml6-module-qtquick-controls qml6-module-qtquick-layouts"
+	for _, tc := range []struct{ name, release, want string }{
+		{"Arch", "ID=arch\n", "sudo pacman -S quickshell"},
+		{"Fedora", "ID=fedora\nVERSION_ID=45\n", "sudo dnf install quickshell cascadia-mono-nf-fonts"},
+		{"Debian stable", "ID=debian\nVERSION_ID=\"13\"\n", "sudo apt install -t trixie-backports quickshell " + modules},
+		{"Debian testing", "ID=debian\nVERSION_CODENAME=forky\n", "sudo apt install quickshell " + modules + " ("},
+		{"an older Debian", "ID=debian\nVERSION_ID=\"12\"\n", "Debian 12 " + noPackage},
+		{"Ubuntu 24.04", "ID=ubuntu\nID_LIKE=debian\nVERSION_ID=\"24.04\"\n", "Ubuntu 24.04 " + noPackage},
+		{"Ubuntu 26.04", "ID=ubuntu\nID_LIKE=debian\nVERSION_ID=\"26.04\"\n", "ppa:avengemedia/danklinux && sudo apt install quickshell " + modules},
+		{"Mint", "ID=linuxmint\nID_LIKE=\"ubuntu debian\"\nVERSION_ID=\"22.3\"\n", "https://quickshell.org/"},
+		{"NixOS", "ID=nixos\n", "nix profile install nixpkgs#quickshell"},
+		{"another system", "ID=other\n", "https://quickshell.org/"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := quickshellHint(tc.release)
+			if !strings.Contains(got, tc.want) || strings.Contains(got, "\n") {
+				t.Errorf("got %q, want %q in it", got, tc.want)
+			}
+			// No package there has every icon (fonts-nerd-symbols lacks Netflix, YouTube and Plex): the
+			// guide says where the font is
+			if strings.Contains(tc.want, modules) && !strings.Contains(got, "docs/install.md#ubuntu-debian-fedora") {
+				t.Errorf("%q doesn't point to the guide", got)
+			}
+			// Without a package, there's still a remote
+			if strings.Contains(tc.want, noPackage) && !strings.Contains(got, "rimokon web") {
+				t.Errorf("%q doesn't name another remote", got)
+			}
+		})
+	}
+}

@@ -14,9 +14,9 @@ Rimokon comes with a remote app for Linux: a floating **remote** (touchpad, butt
 | `rimokon -t bedroom remote --window` | Opens it for another TV (so does `rimokon bedroom remote --window`). A remote that's already open asks first |
 | `rimokon remote --window --check` | Says whether it can open here, and if not, why |
 
-The app needs [Quickshell](https://quickshell.org) (the `qs` command): it runs on Arch (`pacman -S quickshell`), on Omarchy (which has it already), with Nix, and anywhere else Quickshell is installed. The AUR, Nix and Homebrew (on Linux) packages ship the app in `share/rimokon/apps/linux`, without Quickshell itself; a source checkout runs it from `apps/linux`. A remote for Ubuntu, Debian and Fedora is planned separately ([#162](https://github.com/eyadsibai/rimokon/issues/162)); there, `rimokon web` (the remote in a phone's browser) and `rimokon remote` in a terminal work today.
+The app needs [Quickshell](https://quickshell.org) (the `qs` command): Omarchy has it already, on Arch it's `pacman -S quickshell`, and [here's how to get it on Ubuntu, Debian and Fedora](install.md#ubuntu-debian-fedora). Every Linux package of Rimokon has the app in `share/rimokon/apps/linux`, without Quickshell itself; a source checkout runs it from `apps/linux`. Where there's no Quickshell, `rimokon web` (the remote in a browser) and `rimokon remote` in a terminal work too. An app that doesn't need Quickshell is planned ([#162](https://github.com/eyadsibai/rimokon/issues/162)).
 
-The windows use icon glyphs from a Nerd Font. Omarchy includes one. On other desktops, installing a Nerd Font (for example, `ttf-jetbrains-mono-nerd` on Arch) lets fontconfig find the icons; it is optional for the app.
+The windows use icon glyphs from a Nerd Font. Omarchy includes one. On other desktops, install one too (for example, `ttf-jetbrains-mono-nerd` on Arch), or you'll see empty boxes in place of the icons.
 
 Inside Omarchy the windows follow the current theme (its colours, type, corners and controls), so they look like the rest of the desktop; elsewhere they have Rimokon's own look. The D-pad and the keys are round, and keys that belong together sit in one pill, everywhere. One copy of the app runs at a time, and the app quits when its last window closes. On a Mac, `--window` points to the Mac app instead.
 
