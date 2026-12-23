@@ -26,6 +26,7 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/planning"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/naming"
 	"github.com/eyadsibai/beam-tv/core/internal/sleeptimer"
 	"github.com/eyadsibai/beam-tv/core/internal/version"
 )
@@ -54,6 +55,8 @@ type beam struct {
 	serves         bool     // it runs until it's stopped: a signal is how it ends, and no error
 	stdout, stderr io.Writer
 	wantTV, wantSp string
+	windowKind     string // the kind of the TV a window command names (window.go)
+	windowDefault  string // the default TV a new window app starts on, when none is named
 	explicitTV     string // the literal TV selector passed on the command line, before prefix matching
 	// A scene's line for the scene's TV (BEAM_SCENE_TV, from sceneLine): sceneTV is the TV the
 	// scene was told, none for the current one, which its commands go by once BEAM_TV's found
@@ -127,7 +130,7 @@ func executablePath() string {
 }
 
 // invocationPath keeps the user's stable beam entry (for example Homebrew's bin/beam).
-// The tv-screen entry uses the sibling beam executable.
+// The tv-screen entry uses the sibling one, by either name.
 func invocationPath() string {
 	path, err := exec.LookPath(os.Args[0])
 	if err != nil {
@@ -138,7 +141,7 @@ func invocationPath() string {
 		return ""
 	}
 	if filepath.Base(path) == "tv-screen" {
-		path = filepath.Join(filepath.Dir(path), "beam")
+		path = naming.Path(filepath.Dir(path))
 	}
 	return path
 }
@@ -477,6 +480,9 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	}
 	if len(words) == 1 && words[0] == "cast" && config.LegacyPending() != nil {
 		return b.casterWords(ctx, words)
+	}
+	if code, done := b.windowForm(ctx, words); done {
+		return code
 	}
 	if len(words) == 1 && words[0] == "--widget-status" {
 		return b.widgetStatus(ctx)

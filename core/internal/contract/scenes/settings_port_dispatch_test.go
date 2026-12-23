@@ -4,6 +4,7 @@ package scenes
 
 import (
 	"os"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -14,9 +15,8 @@ import (
 func dispatchHome(t *testing.T) *contract.Home {
 	t.Helper()
 	h := newHome(t)
+	h.ForbidTools("omarchy-shell")
 	h.ConfigTOML("default = 'box'\n[tv.box]\nkind = 'dlna'\nhost = '127.0.0.9'\n[tv.kitchen]\nkind = 'chromecast'\nhost = '127.0.0.10'\n[tv.desk]\nkind = 'cec'\nhost = 'auto'\n[tv.living]\nkind = 'lg'\nhost = '127.0.0.13'\n")
-	h.Stub("omarchy-shell", `echo "omarchy-shell [$BEAM_TV $BEAM_TV_KIND $BEAM_TV_HOST] $*" >>'`+h.Path("runs")+`'
-echo 'out of omarchy-shell'; echo 'err of omarchy-shell' >&2`)
 	return h
 }
 
@@ -90,8 +90,31 @@ func TestCastingFromCEC(t *testing.T) {
 
 func TestBarsCaster(t *testing.T) {
 	h := dispatchHome(t)
-	h.Beam("gui").Want(0, "out of omarchy-shell\n", "err of omarchy-shell\n")
-	wantRan(t, h, "omarchy-shell [box dlna 127.0.0.9] eyad.beam caster")
+	must(t, os.MkdirAll(h.Path("app"), 0o700))
+	h.File("app/shell.qml", "// the IPC stand-in implements the caster window\n", 0o600)
+	h = h.With("BEAM_APP_DIR=" + h.Path("app"))
+	h.Stub("qs", `printf '%s\n' "$*" >> "$HOME/window-calls"
+# The new app reads Beam's selected default from its inherited scratch config.
+beam --complete tvs > "$HOME/window-tvs"`)
+	if runtime.GOOS == "darwin" {
+		h.Beam("gui").Want(1, "", "beam: on a Mac, the remote and the caster are in the Mac app (Beam, in the menu bar)\n")
+		if _, err := os.Stat(h.Path("window-calls")); !os.IsNotExist(err) {
+			t.Errorf("GUI tried to open the Linux app on a Mac: %v", err)
+		}
+	} else {
+		h.Beam("gui").Want(0, "", "")
+		calls, err := os.ReadFile(h.Path("window-calls"))
+		must(t, err)
+		if want := "-p " + h.Path("app") + " ipc call beam open cast\n"; string(calls) != want {
+			t.Errorf("GUI calls %q, want %q", calls, want)
+		}
+		tvs, err := os.ReadFile(h.Path("window-tvs"))
+		must(t, err)
+		if !strings.Contains(string(tvs), "* box") {
+			t.Errorf("GUI's Beam commands lost the configured default: %q", tvs)
+		}
+	}
+	wantRan(t, h)
 }
 
 func TestCasterGetsConfigOverLearned(t *testing.T) {

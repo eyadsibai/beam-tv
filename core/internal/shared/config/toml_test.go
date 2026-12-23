@@ -344,3 +344,21 @@ func TestTOMLInvalidSyntaxForLog(t *testing.T) {
 		t.Fatalf("want redacted TOML diagnostic, got %v", invalid.ForLog())
 	}
 }
+
+func TestTOMLUseExactSelectionDoesNotFollowAPrefix(t *testing.T) {
+	tomlHome(t)
+	before := "default = 'other'\n[tv.other]\nkind = 'cec'\nhost = 'auto'\n[tv.den_2]\nkind = 'cec'\nhost = 'auto'\n"
+	write(t, ConfigFile(), before)
+	if _, err := UseTV("=den"); err == nil || !strings.Contains(err.Error(), "no TV called 'den'") {
+		t.Fatalf("removed exact TV was accepted: %v", err)
+	}
+	if got := read(t, ConfigFile()); got != before {
+		t.Fatalf("exact refusal changed settings: %q", got)
+	}
+	if got, err := UseTV("den"); err != nil || got != "den_2" {
+		t.Fatalf("ordinary prefix no longer resolves: %q, %v", got, err)
+	}
+	if got, err := UseTV("=other"); err != nil || got != "other" {
+		t.Fatalf("saved exact name no longer resolves: %q, %v", got, err)
+	}
+}

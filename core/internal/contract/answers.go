@@ -66,7 +66,7 @@ func (n *Network) RunOnATerminal(h *Home, devices []Device, answers []Answer, ar
 	path := argv[0]
 	switch {
 	case path == "beam":
-		path = h.Path("install/bin/beam")
+		path = h.Path("install/bin/rimokon") // (as beam it would say on the terminal that it has another name)
 	case !filepath.IsAbs(path):
 		path = h.Path("bin", path)
 	}
@@ -86,7 +86,7 @@ func (h *Home) OnATerminal(answers []Answer, args ...string) *Result {
 	os.Remove(h.Path("bin", answersName))
 	h.must(os.Symlink(run.self, h.Path("bin", answersName)))
 	return h.start("beam "+strings.Join(args, " ")+" (on a terminal)",
-		append([]string{h.Path("bin", answersName), string(b), h.Path("install/bin/beam")}, args...), files{}).Wait()
+		append([]string{h.Path("bin", answersName), string(b), h.Path("install/bin/rimokon")}, args...), files{}).Wait()
 }
 
 // questionWait is how long the answers program waits for each question (60 s when unset): a

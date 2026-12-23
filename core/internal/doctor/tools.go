@@ -15,6 +15,7 @@ import (
 
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/installhint"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/naming"
 )
 
 func (d *Doctor) checkTools(r *Report) {
@@ -46,6 +47,11 @@ func checkOldUnits(r *Report) {
 			continue
 		}
 		for _, tool := range unitRuns(string(text)) {
+			if tool == naming.Old {
+				r.add("tools", Warn, strings.TrimPrefix(unit, base+"/")+" runs beam", "beam is now rimokon",
+					"edit "+unit+" to run rimokon, then: systemctl --user daemon-reload")
+				continue
+			}
 			r.add("tools", Warn, strings.TrimPrefix(unit, base+"/")+" runs "+tool, tool+" is gone: "+removedTools[tool],
 				"edit "+unit+" to run beam instead, then: systemctl --user daemon-reload")
 		}

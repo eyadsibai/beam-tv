@@ -18,6 +18,7 @@ import (
 	"time"
 
 	acceptance "github.com/eyadsibai/beam-tv/core/internal/e2e"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/naming"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/netdial"
 )
 
@@ -359,7 +360,7 @@ func (r *runner) startWeb(ctx context.Context) (webSession, error) {
 	if err != nil {
 		return webSession{}, err
 	}
-	tokenPath := filepath.Join(r.root, "state", "beam", "web-token")
+	tokenPath := filepath.Join(naming.Path(filepath.Join(r.root, "state")), "web-token")
 	err = waitFor(ctx, 30*time.Second, "the web service to answer", func(ctx context.Context) (bool, error) {
 		if p.isEnded() {
 			return false, errors.New("beam web exited before becoming ready")

@@ -81,6 +81,11 @@ HDMI-CEC), speakers and casting.
   beam mute | unmute          mute or unmute the TV or linked speaker
   beam remote                 a remote in this terminal: arrows, OK, back, home, volume,
                               typing where the TV takes it, and on LG its pointer (q quits)
+  beam remote --window [--toggle]
+                              the remote in a window of its own (Linux, with Quickshell);
+                              --toggle closes it when it's open, and --window --check says
+                              whether it can open here; with -t NAME, one already running on
+                              another TV asks before it switches
   beam pipe                   one connection driven from stdin, for the bar widget: keys,
                               pointer and text in, what changes on the TV out as JSON lines
   beam cast <file|dir|url>... play videos on the TV, with subtitles, in a queue that resumes
@@ -96,6 +101,7 @@ HDMI-CEC), speakers and casting.
   beam seek <secs|M:SS|H:MM:SS>
                               jump to a point in what's being cast
   beam videos                 recent videos to cast, as JSON (for the bar widget)
+  beam cast --window          the caster window: library, queue, links (Linux, with Quickshell)
   beam gui                    open the caster window (library, queue, links)
   beam library add <jellyfin|plex> <url>
                               set up a Jellyfin or Plex server to cast from (signs in once)
@@ -148,6 +154,7 @@ Settings: ~/.config/beam/config.toml (TOML; `beam setup` writes the TV and speak
   kind = "sonos"
   host = "<ip>"
   beam settings migrate [--print]  convert a plain config from before v0.11.0
+  beam settings move          give the settings, state and cache folders their new name, rimokon
 Pairing keys are in ~/.config/beam/keys/, readable only by you.
 
 Other settings (see the documentation for all fields and defaults):
