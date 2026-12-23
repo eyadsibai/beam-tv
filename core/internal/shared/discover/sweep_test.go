@@ -809,3 +809,48 @@ func TestEachSearchStartsElsewhere(t *testing.T) {
 		t.Error("always from", starts)
 	}
 }
+
+// A timer that wakes late, as a busy Mac's does, mustn't make a round longer and longer: there's
+// only so much time for one, and the last addresses would be left out of it (#790). Here each
+// pause ends 30 ms late, 63 of them, and the round has 1.5 s of the 1.9 that this would add up to.
+func TestARoundKeepsToTheClock(t *testing.T) {
+	loopbackNet(t)
+	defer func(was func(context.Context, time.Duration) error, retry time.Duration) {
+		sweepSleep, sweepRetry = was, retry
+	}(sweepSleep, sweepRetry)
+	sweepRetry = 1500 * time.Millisecond
+	sweepSleep = func(ctx context.Context, d time.Duration) error {
+		if d <= 0 {
+			return ctx.Err()
+		}
+		return sleep(ctx, d+30*time.Millisecond)
+	}
+	// Every address of 127.0.0.0/8 is this computer's: one socket hears them all
+	c, err := net.ListenUDP("udp4", &net.UDPAddr{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.SetReadBuffer(1 << 20)
+	heard := 0
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for buf := make([]byte, 9); ; heard++ {
+			if _, _, err := c.ReadFromUDP(buf); err != nil {
+				return
+			}
+		}
+	}()
+	s := quick(c.LocalAddr().(*net.UDPAddr).Port, "a")
+	s.rounds, s.wait = 1, 2*time.Second
+	n := network("127.77.0.1", "127.77.0.0/23")
+	n.far = true // no multicast: only what's sent to addresses counts
+	if err := s.run(context.Background(), []Network{n}, nil); err != nil {
+		t.Fatal(err)
+	}
+	c.Close()
+	<-done
+	if want := len(n.hosts()); heard != want || want < 500 {
+		t.Errorf("%d of %d addresses were asked in the round", heard, want)
+	}
+}
