@@ -239,7 +239,7 @@ func TestFirewallDiscoveryPortProbesLeaveTimeForMetadata(t *testing.T) {
 // other half of a firewall-filtered /22.
 func TestFirewallDiscoveryPortWindowReachesFarAddress(t *testing.T) {
 	loopbackNet(t)
-	if knocksAtOnce() < 4*askedAtOnce {
+	if knocksAtOnce(4) < 4*askedAtOnce {
 		t.Skip("file-descriptor limit below the fixture's socket budget")
 	}
 	n := network("127.77.2.1", "127.77.0.0/22")
@@ -287,7 +287,7 @@ func TestFirewallDiscoverySmallPortPassesOverlap(t *testing.T) {
 	n := loopbackNet(t)
 	ports := []int{lgPort, samsungPort, androidPort, castPort}
 	want := int32(len(n.hosts()) * len(ports))
-	if knocksAtOnce() < int(want) {
+	if knocksAtOnce(4) < int(want) {
 		t.Skip("file-descriptor limit below the fixture's socket budget")
 	}
 	old := knock
@@ -380,7 +380,7 @@ func TestFirewallDiscoveryFourPortsEveryAddress(t *testing.T) {
 // batch starts all its TCP attempts within a second, four seconds apart.
 func TestFirewallDiscoveryTCPBatchPressure(t *testing.T) {
 	loopbackNet(t)
-	if knocksAtOnce() < 4*askedAtOnce {
+	if knocksAtOnce(4) < 4*askedAtOnce {
 		t.Skip("file-descriptor limit below the fixture's socket budget")
 	}
 	for _, tc := range []struct {
@@ -455,8 +455,10 @@ func TestFirewallDiscoveryTCPBatchPressure(t *testing.T) {
 }
 
 func TestFirewallDiscoveryProbeBounds(t *testing.T) {
-	if n := knocksAtOnce(); n > 4*askedAtOnce {
-		t.Errorf("at most four ports per batch simultaneously, got %d", n)
+	for _, ports := range []int{4, 7} {
+		if n := knocksAtOnce(ports); n > ports*askedAtOnce {
+			t.Errorf("at most %d ports per batch simultaneously, got %d connections", ports, n)
+		}
 	}
 	if n := maxBatches * askedAtOnce; n > 1024 {
 		t.Errorf("at most 1024 directed addresses in a search, got %d", n)
