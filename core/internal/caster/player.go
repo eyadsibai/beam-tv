@@ -60,6 +60,7 @@ type queuePlayer struct {
 	jumps      bool    // it's to
 	owes       bool    // a pause came before it plays: to be made once it does (#684)
 	subs       bool    // it has subtitles
+	waits      bool    // paused before it was got ready: the TV has nothing of it (wait)
 
 	seen            bool // it has played
 	idles, unknowns int  // looks in a row that found the TV stopped, or got no answer
@@ -421,7 +422,7 @@ func (p *queuePlayer) set(state, message string) {
 		p.midRun, p.wentOn, p.goesOn = time.Time{}, time.Time{}, time.Time{}
 		p.pausing = pausing{}
 	}
-	p.state, p.message = state, message
+	p.state, p.message, p.waits = state, message, false
 }
 
 func (p *queuePlayer) place() string {
@@ -509,6 +510,8 @@ func (p *queuePlayer) Do(cmd string, args []any, opts *py.Object) error {
 	case "resume":
 		p.owes = false
 		switch {
+		case p.waits:
+			p.start(p.index, false, nil)
 		case p.state == "paused":
 			p.tick()
 			p.tv.screen.play(30 * time.Second)
@@ -691,6 +694,8 @@ func (p *queuePlayer) remove(n int) {
 	switch {
 	case n < p.index:
 		p.index--
+	case current && p.waits && n < len(p.items):
+		p.wait(n)
 	case current && was && n < len(p.items):
 		p.start(n, false, nil)
 	case current:
@@ -1023,6 +1028,9 @@ func (p *queuePlayer) seek(where string) error {
 	if p.state != "playing" && p.state != "paused" && p.state != "starting" {
 		return nil
 	}
+	if p.waits {
+		return refusal("that video is waiting to start; resume it first")
+	}
 	to := p.where()
 	if relativeRe.MatchString(where) {
 		by, _ := strconv.Atoi(where)
@@ -1103,7 +1111,7 @@ func (p *queuePlayer) Poll() {
 		p.group.tick()
 		return
 	}
-	if p.state != "starting" && p.state != "playing" && p.state != "paused" {
+	if p.state != "starting" && p.state != "playing" && p.state != "paused" || p.waits {
 		return
 	}
 	now := p.now()
@@ -1480,12 +1488,25 @@ func (p *queuePlayer) over(l looked) {
 // finished is a video seen to its end: on to the next.
 func (p *queuePlayer) finished() {
 	p.kept(p.positions.Forget(p.current().Src))
-	if p.index+1 < len(p.items) {
+	switch {
+	case p.index+1 >= len(p.items):
+		p.takeBack()
+		p.set("idle", "Finished")
+	case p.owes: // a pause came before it was seen to play: whoever asked expects no more to play (#721)
+		p.wait(p.index + 1)
+	default:
 		p.start(p.index+1, false, nil)
-		return
 	}
+}
+
+// wait stops the queue at a video that hasn't been got ready, paused, until it's played.
+func (p *queuePlayer) wait(n int) {
 	p.takeBack()
-	p.set("idle", "Finished")
+	p.forget()
+	p.index = n
+	p.set("paused", "")
+	p.waits = true
+	p.saveQueue()
 }
 
 // ---------- the end ----------
