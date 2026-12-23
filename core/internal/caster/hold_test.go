@@ -173,8 +173,11 @@ type followed struct {
 	settle func() bool
 	at     func() (status, commands float64) // where clients, and commands, are told it is
 	sure   func() float64                    // where what can't be undone goes by
+	stand  func()                            // its clock has stood at 0:00 for 7 s since a load, past the grace
 	doing  func() string
 	counts func() (midRun, held, stuck bool)
+	cast   func()              // it's a Cast device instead
+	pass   func(time.Duration) // with no look
 }
 
 // playerAt is the queue's player with an LG playing at 500 s, or a conversion there.
@@ -199,8 +202,16 @@ func playerAt(t *testing.T, stream bool) followed {
 		settle: func() bool { return k.clock.After(k.graceEnd) },
 		at:     func() (float64, float64) { return number(k.Status().State.Get("position")), k.where() },
 		sure:   k.sure,
+		stand: func() {
+			tv.at = 0
+			k.goesTo(0)
+			k.stand = k.clock.Add(-7 * time.Second)
+			k.runsFrom, k.wentOn = k.stand, time.Time{}
+		},
 		doing:  func() string { return k.state },
 		counts: func() (bool, bool, bool) { return !k.midRun.IsZero(), k.held, k.stuck },
+		cast:   func() { k.tv.via, k.tv.lg = "chromecast", false },
+		pass:   func(d time.Duration) { k.clock = k.clock.Add(d) },
 	}
 }
 
@@ -238,8 +249,15 @@ func memberAt(_ *testing.T, stream bool) followed {
 		settle: func() bool { return now.After(m.graceEnd) },
 		at:     func() (float64, float64) { return m.shown(), m.where() },
 		sure:   m.sure,
+		stand: func() {
+			screen.at = 0
+			m.at, m.ahead, m.stand, m.wentOn = 0, 0, now.Add(-7*time.Second), time.Time{}
+			m.seen = m.stand
+		},
 		doing:  func() string { return m.state },
 		counts: func() (bool, bool, bool) { return !m.midRun.IsZero(), m.held, m.stuck },
+		cast:   func() { m.via, m.kind = "chromecast", "chromecast" },
+		pass:   func(d time.Duration) { now = now.Add(d) },
 	}
 }
 

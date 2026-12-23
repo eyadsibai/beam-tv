@@ -3,6 +3,7 @@ package caster
 import (
 	"context"
 	"errors"
+	"math"
 	"slices"
 	"time"
 
@@ -83,21 +84,89 @@ const standsFor = 8 * time.Second
 // played on.
 const seekRunsFor = graceSeek + 2*time.Second
 
-// seekLag is how long after a TV takes a seek status counts on from (#645). After prev started a
-// video over on the real LG (a seek to 0:00), its clock read where it was taken plus the time
-// since about 1.5 s after it took the seek (1.3-1.9 s in a second capture). Counted from half a
-// second after, status is 1 s ahead of what the TV says in whole seconds when it goes over to
-// the TV's clock after graceSeek (counted from the seek, 2 s at times), and it stands at the
-// target for no more than about 1 s at first. What the LG said during the grace isn't known, as the caster didn't read it then.
-// The DLNA, Samsung and Cast simulators go on at once, and no capture shows another TV lag: for
-// them, none. A resume has no lag on any of them: the real LG (2026-12-22, 3 rounds) said
-// TRANSITIONING at the paused second about 0.4 s after cast resume, then PLAYING a second on
-// about 0.9 s after it, and on each second after that.
+// seekLag is how long after a TV takes a seek status counts on from (#645), until the TV's own clock
+// is seen to run from there. The real LG's was 0 to 0.9 s late in 11 seeks of 2026-12-22, usually
+// under 0.5 s, and 1.3-1.9 s in two captures before, after prev: no number fits them all, so it's
+// only until then (taken). The DLNA, Samsung and Cast simulators go on at once, and no capture
+// shows another TV lag: for them, none. A resume has no lag on any of them: the real LG (2026-12-22,
+// 3 rounds) said TRANSITIONING at the paused second about 0.4 s after cast resume, then PLAYING a
+// second on about 0.9 s after it, and on each second after that.
 func seekLag(lg bool) time.Duration {
 	if lg {
 		return 500 * time.Millisecond
 	}
 	return 0
+}
+
+// taken is a seek a TV took as it played. Through graceSeek a TV may still say its old place, but
+// one that says PLAYING past the new place, no further than it can have played since, and where the
+// old one can't be by now, runs from there: it's followed at once (#666). In 11 seeks of the real
+// LG, no answer after the seek gave the old place.
+type taken struct {
+	to       float64   // the place
+	when     time.Time // zero: none
+	from, on float64   // the old place then: no further back than from, no further on than on
+}
+
+// resumedAt is instead a resume from there, where a TV said it was paused: it was nowhere else.
+func resumedAt(to float64, now time.Time) taken {
+	return taken{to: to, when: now, from: math.Inf(1), on: math.Inf(-1)}
+}
+
+// takes is a seek after this one, the TV being somewhere from least to most as it took it. If it
+// wasn't seen to run after this one, it may still be at the place before both.
+func (s taken) takes(to, least, most float64, now time.Time) taken {
+	if !s.when.IsZero() {
+		least, most = min(least, s.from), max(most, s.on+now.Sub(s.when).Seconds())
+	}
+	return taken{to: to, when: now, from: least, on: most}
+}
+
+// says is what a PLAYING at tv tells of it: that the TV's clock runs from the new place; or that
+// it's there, and hasn't gone on. Neither, when that may be the old place still, or for no seek.
+func (s taken) says(tv float64, now time.Time) (runs, waits bool) {
+	since := now.Sub(s.when).Seconds()
+	if tv >= s.from-1 && tv <= s.on+since+1 {
+		return false, false
+	}
+	past := math.Floor(tv) - math.Floor(s.to)
+	return past >= 1 && past <= since+1, past == 0
+}
+
+// goesOnFrom is where status counts on from, resumed at shown, for a TV that last said it was at tv:
+// from the start of that second, if it said so as it was paused (said), or is an LG. The real one
+// goes on from the start of its own, 0 to 0.8 s late (16 resumes, 2026-12-22); others may go on from
+// inside it, but late too. What status is ahead by would add up with each resume (#666). A TV that
+// said it was paused further on goes on from there: it may not have answered for a while before.
+// behind is whether the TV has yet to come to that second.
+func goesOnFrom(shown, tv float64, said, lg bool) (at float64, behind bool) {
+	if said || lg {
+		shown = math.Floor(shown)
+	}
+	if !said {
+		return shown, false
+	}
+	return max(shown, tv), shown > math.Floor(tv)
+}
+
+// easePace is how fast status counts when it has come to a second the TV isn't at yet: the TV
+// catches up 0.3 s in each, and no second shows for longer than about 1.4 s. Going back, or
+// waiting there for the TV, up to 3 s after a seek, would show (#666).
+const easePace = 0.7
+
+// easesTo is how far status may count so, the TV at sure: until just short of three seconds on from
+// that one, as its clock runs, or may start late after a seek; or of two, if it said the same second
+// again: its clock may have stopped.
+func easesTo(sure float64, runs bool) float64 {
+	if runs {
+		return math.Floor(sure) + 2.99
+	}
+	return math.Floor(sure) + 1.99
+}
+
+// easesFor is how long it takes from at to there: never 0, which runsOn takes for runOn.
+func easesFor(at, to float64) time.Duration {
+	return max(1, time.Duration((to-at)/easePace*float64(time.Second)))
 }
 
 // news is whether a TV that says PLAYING while it starts, since seconds after the load, is

@@ -119,7 +119,7 @@ type Options struct {
 //
 // Taken elsewhere by a Seek as it plays, its clock (and Played) goes on from there SeekBehind
 // after the Seek. Resumed (a Play while PAUSED_PLAYBACK), it says TRANSITIONING for Resume, its
-// clock going on at once.
+// clock going on at once from the start of the second it was paused in.
 type Load struct {
 	Stale, Stopped, Unknown, Running time.Duration
 	Slow, Settle                     time.Duration
@@ -147,8 +147,8 @@ type Load struct {
 //
 // After cast resume (real LG, 2026-12-22, 3 rounds, asked every 0.5 s), it said TRANSITIONING at
 // the paused second about 0.4 s after the command, then PLAYING a second on about 0.9 s after
-// it, and on each second after that: its clock went on at once. So here it says TRANSITIONING
-// for 0.5 s after a resume.
+// it, and on each second after that: its clock went on at once, from the start of that second. So
+// here it says TRANSITIONING for 0.5 s after a resume, and is a second on 1 s after it.
 func RealLoad() Load {
 	return Load{Stale: 1500 * time.Millisecond, Stopped: 500 * time.Millisecond, Unknown: 3500 * time.Millisecond,
 		Running: 2500 * time.Millisecond, Slow: time.Second, Settle: 3 * time.Second,
