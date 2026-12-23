@@ -12,7 +12,7 @@ Rimokon comes with a remote app for Linux: a floating **remote** (touchpad, butt
 | `rimokon cast --window` | Opens the caster (so does `rimokon gui`) |
 | `rimokon remote --window --toggle` | Opens the remote, or closes it when it's open |
 | `rimokon -t bedroom remote --window` | Opens it for another TV (so does `rimokon bedroom remote --window`). A remote that's already open asks first |
-| `rimokon remote --window --check` | Says whether it can open here, and if not, why |
+| `rimokon remote --window --check` | Says whether the app and Quickshell are here, and if not, what to do. It doesn't look for the Qt modules that Debian and Ubuntu need too |
 
 The app needs [Quickshell](https://quickshell.org) (the `qs` command): Omarchy has it already, on Arch it's `pacman -S quickshell`, and [here's how to get it on Ubuntu, Debian and Fedora](install.md#ubuntu-debian-fedora). Every Linux package of Rimokon has the app in `share/rimokon/apps/linux`, without Quickshell itself; a source checkout runs it from `apps/linux`. Where there's no Quickshell, `rimokon web` (the remote in a browser) and `rimokon remote` in a terminal work too. An app that doesn't need Quickshell is planned ([#162](https://github.com/eyadsibai/rimokon/issues/162)).
 

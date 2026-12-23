@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
+	"strconv"
 	"strings"
 )
 
@@ -168,6 +169,13 @@ func sunshineHint(host system, hasBrew func() bool) string {
 	return sunshine.forSystem(host)
 }
 
+// newerThan is whether a release, "26.04" say, is of a later number than major.
+func newerThan(version string, major int) bool {
+	number, _, _ := strings.Cut(version, ".")
+	n, err := strconv.Atoi(number)
+	return err == nil && n > major
+}
+
 // QuickshellHint says how to get Quickshell, which the remote and caster windows need, with the Qt
 // modules and the font for the icons that its package doesn't bring. Not every release of Debian and
 // Ubuntu has a package: where there's none, it names the remotes without it.
@@ -188,9 +196,9 @@ func quickshellHint(release string) string {
 	switch id := fields["ID"]; {
 	case id == "debian" && version == "13":
 		quickshell.Debian = "turn on Debian's backports, then run: sudo apt install -t trixie-backports " + packageNames + guide
-	case id == "debian" && (version == "" || version > "13"): // testing and unstable have no version
+	case id == "debian" && (version == "" || newerThan(version, 13)): // testing and unstable have no version
 		quickshell.Debian = "sudo apt install " + packageNames + guide
-	case id == "ubuntu" && version >= "26.04":
+	case id == "ubuntu" && newerThan(version, 25):
 		quickshell.Debian = "sudo add-apt-repository ppa:avengemedia/danklinux && sudo apt install " + packageNames + guide
 	case id == "debian" || id == "ubuntu":
 		name := map[string]string{"debian": "Debian", "ubuntu": "Ubuntu"}[id]

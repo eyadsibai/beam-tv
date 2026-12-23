@@ -105,10 +105,10 @@ The `.rpm` isn't signed. If Fedora refuses it for that ([its signature policy](h
 |---|---|
 | Fedora | `sudo dnf install quickshell cascadia-mono-nf-fonts` |
 | Debian 13 | Turn on [Debian's backports](https://backports.debian.org/Instructions/), then `sudo apt install -t trixie-backports quickshell qml6-module-qtquick-controls qml6-module-qtquick-layouts`, and the font below |
-| Ubuntu 26.04 | `sudo add-apt-repository ppa:avengemedia/danklinux`, then `sudo apt install quickshell qml6-module-qtquick-controls qml6-module-qtquick-layouts`, and the font below. The archive isn't Ubuntu's: it's the one [Quickshell's own guide](https://quickshell.org/docs/v0.3.2/guide/install-setup/) names |
+| Ubuntu 26.04 | `sudo add-apt-repository ppa:avengemedia/danklinux`, then `sudo apt install quickshell qml6-module-qtquick-controls qml6-module-qtquick-layouts`, and the font below. The archive isn't Ubuntu's: it's the one [Quickshell's own guide](https://quickshell.org/docs/v0.3.2/guide/install-setup/) names. It stays on for later updates too; to take it off again: `sudo add-apt-repository --remove ppa:avengemedia/danklinux` |
 | Ubuntu 24.04 | There's no package of Quickshell for it |
 
-The font, on Debian and Ubuntu: download [NerdFontsSymbolsOnly.tar.xz](https://github.com/ryanoasis/nerd-fonts/releases/latest/download/NerdFontsSymbolsOnly.tar.xz) and unpack it into `~/.local/share/fonts`. Without it, the windows show empty boxes in place of the icons.
+The font, on Debian and Ubuntu: download [NerdFontsSymbolsOnly.tar.xz](https://github.com/ryanoasis/nerd-fonts/releases/latest/download/NerdFontsSymbolsOnly.tar.xz) and unpack it into `~/.local/share/fonts`. Without it, the windows show empty boxes in place of the icons. If no window opens although Quickshell is there, the two Qt modules (`qml6-module-…`) are missing.
 
 Once Quickshell is there, your desktop also shows Rimokon among its apps. Without it you still have the remote in the terminal (`rimokon remote`), casting (`rimokon cast`) and `rimokon web`, a remote in the browser of your computer or phone.
 
