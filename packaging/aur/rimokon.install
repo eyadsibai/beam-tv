@@ -1,7 +1,7 @@
 # Name the widget that is actually present in this package. The old-layout
 # fallback is still useful while the app/plugin rename lands separately.
 package_widget_message() {
-  local manifest=$1 mode=${2:-install} id
+  local manifest=$1 id
   if [[ -f $manifest ]] && grep -Eq '"id"[[:space:]]*:[[:space:]]*"eyad\.rimokon"' "$manifest"; then
     id=eyad.rimokon
   elif [[ -f $manifest ]] && grep -Eq '"id"[[:space:]]*:[[:space:]]*"eyad\.beam"' "$manifest"; then
@@ -10,16 +10,17 @@ package_widget_message() {
     printf '%s\n' '==> Omarchy bar remote:      Run rimokon setup and follow the widget prompt.'
     return
   fi
+  if [[ $id == eyad.rimokon ]]; then
+    # Enabling the new widget and removing the old one would lose the old one's place and settings
+    printf '%s\n' '==> Omarchy bar upgrade:     If the old eyad.beam widget is on your bar, run rimokon --widget-migrate instead of' \
+      '                             the next step. The new widget takes its place on the bar, with its settings.'
+  fi
   printf '==> Omarchy bar remote:      To install the packaged widget yourself, create ~/.config/omarchy/plugins/%s,\n' "$id"
   printf '%s\n' '                             copy /usr/share/rimokon/omarchy-plugin/. into it, and run'
   printf '                             omarchy plugin enable %s.\n' "$id"
-  if [[ $id == eyad.rimokon ]]; then
-    printf '==> Omarchy plugin %s: If you have the old eyad.beam widget, remove or disable eyad.beam once the replacement is enabled.\n' "$mode"
-  fi
 }
 
 package_install_message() {
-  local mode=$1
   cat <<'MSG'
 ==> Optional YouTube listing and web-link extraction: sudo pacman -S yt-dlp
 ==> Set up your TV:          rimokon setup (on Omarchy it also offers to put the remote on the bar)
@@ -33,15 +34,15 @@ package_install_message() {
                              check rimokon devmode status, then:
                              systemctl --user enable --now lgtv-devmode-renew.timer
 MSG
-  package_widget_message /usr/share/rimokon/omarchy-plugin/manifest.json "$mode"
+  package_widget_message /usr/share/rimokon/omarchy-plugin/manifest.json
 }
 
 post_install() {
-  package_install_message install
+  package_install_message
 }
 
 post_upgrade() {
-  package_install_message upgrade
+  package_install_message
   cat <<'MSG'
 ==> Omarchy menu upgrade: Keep jq installed until all affected users have refreshed their menus.
                            Run rimokon menu install as your normal user.

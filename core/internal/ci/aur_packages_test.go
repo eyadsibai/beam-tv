@@ -234,23 +234,28 @@ func TestAURWidgetMessageOnlyNamesShippedPlugin(t *testing.T) {
 		{`{"id":"eyad.rimokon"}`, "omarchy plugin enable eyad.rimokon", "omarchy plugin enable eyad.beam"},
 		{"", "rimokon setup", "omarchy plugin enable"},
 	} {
-		for _, mode := range []string{"install", "upgrade"} {
-			t.Run(mode+"/"+tc.manifest, func(t *testing.T) {
-				dir, tools := t.TempDir(), packagingTools(t, "bash", "grep", "cat")
-				manifest := filepath.Join(dir, "manifest.json")
-				if tc.manifest != "" {
-					testFile(t, manifest, tc.manifest, 0600)
+		t.Run(tc.manifest, func(t *testing.T) {
+			dir, tools := t.TempDir(), packagingTools(t, "bash", "grep", "cat")
+			manifest := filepath.Join(dir, "manifest.json")
+			if tc.manifest != "" {
+				testFile(t, manifest, tc.manifest, 0600)
+			}
+			r := runPackaging(t, dir, tools, nil, false, "-e", "-c", `source "$1"; package_widget_message "$2"`, "_", aurFile(t, "rimokon.install"), manifest)
+			if r.code != 0 || !strings.Contains(r.out, tc.want) || strings.Contains(r.out, tc.absent) {
+				t.Fatalf("widget message = %+v, want %q, absent %q", r, tc.want, tc.absent)
+			}
+			// Only a renamed widget has an old one to replace, and it's said first: enabling the
+			// new one and removing the old one loses the old one's place and settings.
+			before, _, _ := strings.Cut(r.out, "omarchy plugin enable")
+			if strings.Contains(before, "rimokon --widget-migrate") != strings.Contains(tc.manifest, "eyad.rimokon") {
+				t.Errorf("when to run rimokon --widget-migrate: %q", r.out)
+			}
+			for _, loses := range []string{"remove", "disable"} {
+				if strings.Contains(r.out, loses) {
+					t.Errorf("the message says to %s a widget: %q", loses, r.out)
 				}
-				r := runPackaging(t, dir, tools, nil, false, "-e", "-c", `source "$1"; package_widget_message "$2" "$3"`, "_", aurFile(t, "rimokon.install"), manifest, mode)
-				if r.code != 0 || !strings.Contains(r.out, tc.want) || strings.Contains(r.out, tc.absent) {
-					t.Fatalf("widget message = %+v, want %q, absent %q", r, tc.want, tc.absent)
-				}
-				removal := strings.Contains(r.out, "remove or disable eyad.beam")
-				if removal != strings.Contains(tc.manifest, "eyad.rimokon") {
-					t.Errorf("old widget removal must only follow a renamed widget: %q", r.out)
-				}
-			})
-		}
+			}
+		})
 	}
 }
 
@@ -298,9 +303,9 @@ func TestAURInstallFilesLaysOutBeam(t *testing.T) {
 	if err := json.Unmarshal([]byte(packagingRead(t, manifestPath)), &installedPlugin); err != nil {
 		t.Fatal(err)
 	}
-	widget := runPackaging(t, packagingRoot(t), tools, env, false, "-e", "-c", `source "$1"; package_widget_message "$2" upgrade`, "_", aurFile(t, "rimokon.install"), manifestPath)
+	widget := runPackaging(t, packagingRoot(t), tools, env, false, "-e", "-c", `source "$1"; package_widget_message "$2"`, "_", aurFile(t, "rimokon.install"), manifestPath)
 	if widget.code != 0 || !strings.Contains(widget.out, "omarchy plugin enable "+installedPlugin.ID) ||
-		strings.Contains(widget.out, "remove or disable eyad.beam") != (installedPlugin.ID == "eyad.rimokon") {
+		strings.Contains(widget.out, "rimokon --widget-migrate") != (installedPlugin.ID == "eyad.rimokon") {
 		t.Errorf("installed widget %q got incorrect instructions: %+v", installedPlugin.ID, widget)
 	}
 	for _, dir := range []string{filepath.Join(home, ".config"), xdg} {

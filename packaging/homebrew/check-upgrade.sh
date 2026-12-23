@@ -20,6 +20,20 @@ installed() { [[ $(brew list "--$1" --versions "$2") == "$2 $3" ]] || fail "$1 $
 same_program() { [[ $(command -v rimokon) -ef $(command -v beam) ]] || fail "rimokon and beam aren't the same program"; }
 untrusted() { if brew trust | grep -Eq '/rimokon$'; then fail "$*"; fi; }
 
+# The app: its processes, by the folder they run from
+app_runs() { pgrep -fl '/Applications/(Beam|Rimokon)\.app/Contents/MacOS/' || true; }
+login_items() { osascript -e 'tell application "System Events" to get the path of every login item' 2>&1 || true; }
+one_rimokon_app() {
+  [[ -d /Applications/Rimokon.app && ! -e /Applications/Beam.app ]] || fail "$1: Rimokon.app didn't replace Beam.app"
+  open /Applications/Rimokon.app
+  sleep 10
+  app_runs
+  [[ $(app_runs | wc -l) -eq 1 && $(app_runs) == */Applications/Rimokon.app/* ]] || fail "$1: not one app, from Rimokon.app"
+  [[ $(defaults read tv.beam.Beam upgradeCheck) == kept ]] || fail "$1: the app's settings are gone"
+  # (only shown: a runner may not let us add one)
+  echo "login items: $(login_items)"
+}
+
 scratch=$(mktemp -d)
 tap=$scratch/tap
 git clone -q https://github.com/eyadsibai/homebrew-tap.git "$tap"
@@ -42,6 +56,13 @@ if [[ $mac ]]; then
   brew install --cask eyadsibai/tap/beam
   installed cask beam 0.12.0
   [[ -d /Applications/Beam.app ]] || fail "no Beam.app"
+  launchctl setenv BEAM_NO_DISCOVERY 1
+  defaults write tv.beam.Beam upgradeCheck kept
+  osascript -e 'tell application "System Events" to make login item at end with properties {path:"/Applications/Beam.app"}' || true
+  open /Applications/Beam.app
+  sleep 10
+  app_runs
+  [[ $(app_runs) == */Applications/Beam.app/* ]] || fail "Beam.app doesn't run"
 fi
 
 step "publish this checkout as v$version, as release.yml does"
@@ -74,7 +95,7 @@ installed formula beam-tv "$version"
 same_program
 if [[ $mac ]]; then
   installed cask beam "$version"
-  [[ -d /Applications/Rimokon.app && ! -e /Applications/Beam.app ]] || fail "Rimokon.app didn't replace Beam.app"
+  one_rimokon_app "brew upgrade"
 fi
 untrusted "the upgrade needed rimokon to be trusted"
 brew test eyadsibai/tap/beam-tv
@@ -94,7 +115,7 @@ installed formula rimokon "$version"
 if brew list --formula -1 | grep -Fxq beam-tv; then fail "beam-tv is still installed"; fi
 if [[ $mac ]]; then
   installed cask rimokon "$version"
-  [[ -d /Applications/Rimokon.app ]] || fail "no Rimokon.app"
+  one_rimokon_app "the new cask"
 fi
 same_program
 brew test eyadsibai/tap/rimokon

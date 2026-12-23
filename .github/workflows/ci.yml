@@ -1058,6 +1058,7 @@ jobs:
     needs: plan
     if: ${{ !cancelled() && needs.plan.outputs.mac != 'false' }}
     runs-on: macos-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
