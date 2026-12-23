@@ -57,6 +57,26 @@ func (b *beam) saveSpeakers(ctx context.Context, found []discover.Device) error 
 	return nil
 }
 
+// offerSpeakers asks which speaker plays the sound of the TVs set up now, or, without one, of the
+// current TV: those it asked about.
+func (b *beam) offerSpeakers(ctx context.Context, names []string) (tvs []string, err error) {
+	if len(names) == 0 {
+		s, err := config.Settings()
+		if err != nil {
+			return nil, err
+		}
+		if tv, err := config.ResolveTV(s.Value("BEAM_TV"), s); err == nil && tv != nil {
+			names = []string{tv.Value("name")}
+		}
+	}
+	for _, tv := range names {
+		if err := b.offerSpeaker(ctx, tv); err != nil {
+			return nil, err
+		}
+	}
+	return names, nil
+}
+
 // offerSpeaker asks which speaker plays a TV's sound, when it has none.
 func (b *beam) offerSpeaker(ctx context.Context, tvName string) error {
 	s, err := config.Settings()

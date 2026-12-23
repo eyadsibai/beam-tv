@@ -7,7 +7,6 @@ import (
 	"io"
 	"os"
 	"strings"
-	"syscall"
 
 	"github.com/eyadsibai/rimokon/core/internal/device"
 	"github.com/eyadsibai/rimokon/core/internal/py"
@@ -34,38 +33,10 @@ func (b *beam) setUpTVs(ctx context.Context, tvs []discover.Device, s *config.Di
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
-	fmt.Fprintln(b.stdout)
-	for i, d := range tvs {
-		what := cmp.Or(kindWords[d.Kind], "casting only")
-		if d.Kind == "androidtv" && d.Cast != "" {
-			what += ", Google Cast"
-		}
-		row := fmt.Sprintf("  %d) %s — %s  (%s)", i+1, d.Name, d.IP, what)
-		if as[i] != "" {
-			row += "  [set up as " + as[i] + "]"
-		}
-		fmt.Fprintln(b.stdout, row)
-	}
-	fmt.Fprintln(b.stdout)
-	var picked []int // all of them, but for one picked
-	for i := range tvs {
-		picked = append(picked, i)
-	}
-	if len(tvs) > 1 {
-		if !onTerminal(os.Stdin) {
-			return nil, b.quit("found %d TVs; pick one: rimokon setup <ip>", len(tvs))
-		}
-		answer, err := b.ask(ctx, fmt.Sprintf("Which TV? [1-%d, or a for all] ", len(tvs)))
-		if err != nil {
-			return nil, err
-		}
-		if !strings.HasPrefix(strings.ToLower(answer), "a") {
-			i := choice(answer, len(tvs))
-			if i < 0 {
-				return nil, b.quit("no TV %s", discover.Clean(answer))
-			}
-			picked = []int{i}
-		}
+	b.showTVs(tvs, as)
+	picked, err := b.pickTVs(ctx, len(tvs))
+	if err != nil {
+		return nil, err
 	}
 	var names []string
 	for _, i := range picked {
@@ -86,6 +57,48 @@ func (b *beam) setUpTVs(ctx context.Context, tvs []discover.Device, s *config.Di
 	return names, nil
 }
 
+// showTVs lists the TVs found, a numbered row each, with the names as they're saved under.
+func (b *beam) showTVs(tvs []discover.Device, as []string) {
+	fmt.Fprintln(b.stdout)
+	for i, d := range tvs {
+		what := cmp.Or(kindWords[d.Kind], "casting only")
+		if d.Kind == "androidtv" && d.Cast != "" {
+			what += ", Google Cast"
+		}
+		row := fmt.Sprintf("  %d) %s — %s  (%s)", i+1, d.Name, d.IP, what)
+		if as[i] != "" {
+			row += "  [set up as " + as[i] + "]"
+		}
+		fmt.Fprintln(b.stdout, row)
+	}
+	fmt.Fprintln(b.stdout)
+}
+
+// pickTVs asks which of the n TVs listed to set up, from 0: the only one isn't asked about.
+func (b *beam) pickTVs(ctx context.Context, n int) (picked []int, err error) {
+	for i := range n {
+		picked = append(picked, i)
+	}
+	if n == 1 {
+		return picked, nil
+	}
+	if !onTerminal(os.Stdin) {
+		return nil, b.quit("found %d TVs; pick one: rimokon setup <ip>", n)
+	}
+	answer, err := b.ask(ctx, fmt.Sprintf("Which TV? [1-%d, or a for all] ", n))
+	if err != nil {
+		return nil, err
+	}
+	if strings.HasPrefix(strings.ToLower(answer), "a") {
+		return picked, nil
+	}
+	i := choice(answer, n)
+	if i < 0 {
+		return nil, b.quit("no TV %s", discover.Clean(answer))
+	}
+	return []int{i}, nil
+}
+
 // setUpTV pairs one TV and saves it: its name. as is the one it has already, "" for a new TV;
 // taken are those given in this run. One that isn't paired in the end leaves the settings and
 // the keys as they were.
@@ -100,50 +113,49 @@ func (b *beam) setUpTV(ctx context.Context, d discover.Device, as string, taken 
 			return "", err
 		}
 	}
-	before, err := config.Remember(name)
+	err = b.orPutBack(ctx, name, d.IP, isNew, func() error { return b.saveTV(d, name) }, func() error {
+		b.current(name)
+		fmt.Fprintf(b.stderr, "setting up %s (%s) as %s\n", d.Name, d.IP, name)
+		return b.pairNew(ctx, d, name)
+	})
 	if err != nil {
 		return "", err
 	}
-	if !b.undo.begin() {
-		return "", context.Canceled
+	return name, b.oncePaired(ctx, d, name)
+}
+
+// saveTV saves the TV found as name; where it can't, nothing is.
+func (b *beam) saveTV(d discover.Device, name string) error {
+	err := config.AddTV(name, d.Kind, d.IP)
+	if err == nil {
+		return nil
 	}
-	defer b.undo.end()
-	if err := config.AddTV(name, d.Kind, d.IP); err != nil {
-		s, serr := config.Settings()
-		if serr != nil {
-			return "", err
-		}
-		lines := []string{config.TVPrefix + name + "=" + py.ShellQuote(config.FormatTV(config.NewTV(s, name, d.Kind, d.IP)))}
-		if s.Value("BEAM_TV") == "" {
-			lines = append(lines, "BEAM_TV="+name)
-		}
-		return "", b.cantSave(err, lines...)
+	s, serr := config.Settings()
+	if serr != nil {
+		return err
 	}
-	b.current(name)
-	fmt.Fprintf(b.stderr, "setting up %s (%s) as %s\n", d.Name, d.IP, name)
-	if err := b.pairNew(ctx, d, name); err != nil {
-		b.putBack(before.Restore, name, d.IP, isNew)
-		// Pairing can finish restoring the settings before the watcher runs its callback.
-		if stopped, ok := context.Cause(ctx).(gotSignal); ok && stopped.sig != syscall.SIGPIPE {
-			b.undo.end()
-			b.announceSetupRollback()
-		}
-		return "", err
+	lines := []string{config.TVPrefix + name + "=" + py.ShellQuote(config.FormatTV(config.NewTV(s, name, d.Kind, d.IP)))}
+	if s.Value("BEAM_TV") == "" {
+		lines = append(lines, "BEAM_TV="+name)
 	}
-	b.undo.end()
+	return b.cantSave(err, lines...)
+}
+
+// oncePaired is what a TV that's set up is asked: whatever ends it here, the TV stays.
+func (b *beam) oncePaired(ctx context.Context, d discover.Device, name string) error {
 	switch d.Kind {
 	case "lg", "samsung", "androidtv":
 	default:
-		return name, nil
+		return nil
 	}
 	if d.Kind == "androidtv" {
 		if err := b.offerADB(ctx, d, name); err != nil {
-			return "", err
+			return err
 		}
 		b.noteCast(name, d.Cast)
 	}
 	b.answers(ctx, name, io.Discard) // learns its MAC, for turning it on
-	return name, ctx.Err()
+	return ctx.Err()
 }
 
 // offerADB offers an Android TV's network debugging: optional, like LG's Developer Mode.

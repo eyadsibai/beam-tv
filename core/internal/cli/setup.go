@@ -69,29 +69,71 @@ func (b *beam) quit(format string, args ...any) error {
 	return exitCode(b.die(fmt.Sprintf(format, args...)))
 }
 
+// setUp goes through setup's phases. What one has saved stays, whatever ends a later one; only a
+// TV that isn't paired in the end is undone (orPutBack).
 func (b *beam) setUp(ctx context.Context, want string) error {
-	fmt.Fprintln(b.stdout, "searching the network for TVs and speakers...")
-	found, err := findDevices(ctx, want, b.stderr)
+	found, err := b.lookFor(ctx, want)
 	if err != nil {
 		return err
-	}
-	found = append(found, b.onHDMI(ctx)...)
-	if ctx.Err() != nil {
-		return ctx.Err()
-	}
-	if want != "" {
-		found = slices.DeleteFunc(found, func(d discover.Device) bool { return !d.AtAddress(want) })
 	}
 	s, err := config.Settings()
 	if err != nil {
 		return err
 	}
 	b.reportMissingSpeakers(s, found, want)
-	if want != "" && len(found) == 0 {
+	switch {
+	case len(found) == 0 && want != "":
 		return b.quit("%s didn't answer as a TV or speaker. Is it on, and on this network?", discover.Clean(want))
+	case len(found) == 0:
+		return b.quit("no TV found. Turn the TV on, make sure it's on the same network (not a guest one), then try again, or: rimokon setup <tv ip>")
 	}
+	tvs, speakers := sortOut(found, s)
+	var names []string // of the TVs set up now
+	if len(tvs) == 0 {
+		fmt.Fprintln(b.stdout, "found speakers but no TV (a TV that's off doesn't answer)")
+	} else if names, err = b.setUpTVs(ctx, tvs, s); err != nil {
+		return err
+	}
+	if err := b.saveSpeakers(ctx, speakers); err != nil {
+		return err
+	}
+	asked, err := b.offerSpeakers(ctx, names)
+	if err != nil {
+		return err
+	}
+	if err := b.offerFirewall(ctx, names); err != nil {
+		return err
+	}
+	if err := b.adviseManaged(); err != nil {
+		return err
+	}
+	if err := b.offerWidget(ctx); err != nil {
+		return err
+	}
+	return b.summary(names, asked)
+}
+
+// lookFor finds the TVs and speakers on the network and the TV on this computer's HDMI-CEC: only
+// what's at the address want, when there's one.
+func (b *beam) lookFor(ctx context.Context, want string) ([]discover.Device, error) {
+	fmt.Fprintln(b.stdout, "searching the network for TVs and speakers...")
+	found, err := findDevices(ctx, want, b.stderr)
+	if err != nil {
+		return nil, err
+	}
+	found = append(found, b.onHDMI(ctx)...)
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	if want != "" {
+		found = slices.DeleteFunc(found, func(d discover.Device) bool { return !d.AtAddress(want) })
+	}
+	return found, nil
+}
+
+// sortOut is the TVs found, and the speakers that aren't in the settings s yet.
+func sortOut(found []discover.Device, s *config.Dict) (tvs, speakers []discover.Device) {
 	setUpAs := namesOf(s)
-	var tvs, speakers []discover.Device // the speakers: new ones
 	for _, d := range found {
 		if !isSpeaker(d) {
 			tvs = append(tvs, d)
@@ -99,56 +141,36 @@ func (b *beam) setUp(ctx context.Context, want string) error {
 			speakers = append(speakers, d)
 		}
 	}
-	var names []string
-	if len(tvs) > 0 {
-		if names, err = b.setUpTVs(ctx, tvs, s); err != nil {
-			return err
-		}
-	} else if len(found) == 0 {
-		return b.quit("no TV found. Turn the TV on, make sure it's on the same network (not a guest one), then try again, or: rimokon setup <tv ip>")
-	} else {
-		fmt.Fprintln(b.stdout, "found speakers but no TV (a TV that's off doesn't answer)")
+	return tvs, speakers
+}
+
+// adviseManaged says what to add to a config that another tool writes, which setup can't.
+func (b *beam) adviseManaged() error {
+	if !exists(config.ConfigFile()) || config.ConfigWritable() {
+		return nil
 	}
-	if err := b.saveSpeakers(ctx, speakers); err != nil {
+	learned, err := os.ReadFile(config.LearnedFile())
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	toLink := names
-	if len(names) == 0 { // no new TV: the current one
-		if s, err = config.Settings(); err != nil {
-			return err
-		}
-		if tv, err := config.ResolveTV(s.Value("BEAM_TV"), s); err == nil && tv != nil {
-			toLink = []string{tv.Value("name")}
-		}
+	fmt.Fprintf(b.stdout, "\n%s is managed by another tool, so this was saved in %s.\n", config.ConfigFile(), config.LearnedFile())
+	native, err := config.EncodeSettings(config.ParseSettings(string(learned)))
+	if err != nil {
+		fmt.Fprintln(b.stdout, "Review the learned devices with rimokon tvs and rimokon speakers before adding their tables to your config.")
+		return nil
 	}
-	for _, tv := range toLink {
-		if err := b.offerSpeaker(ctx, tv); err != nil {
-			return err
-		}
+	fmt.Fprintln(b.stdout, "To keep it with your config, put root keys before the first table and merge these fields into any existing tables:")
+	for _, l := range strings.Split(strings.TrimSuffix(native, "\n"), "\n") {
+		fmt.Fprintln(b.stdout, "  "+l)
 	}
-	if err := b.offerFirewall(ctx, names); err != nil {
-		return err
-	}
-	if exists(config.ConfigFile()) && !config.ConfigWritable() {
-		learned, err := os.ReadFile(config.LearnedFile())
-		if err != nil && !errors.Is(err, os.ErrNotExist) {
-			return err
-		}
-		fmt.Fprintf(b.stdout, "\n%s is managed by another tool, so this was saved in %s.\n", config.ConfigFile(), config.LearnedFile())
-		native, err := config.EncodeSettings(config.ParseSettings(string(learned)))
-		if err != nil {
-			fmt.Fprintln(b.stdout, "Review the learned devices with rimokon tvs and rimokon speakers before adding their tables to your config.")
-		} else {
-			fmt.Fprintln(b.stdout, "To keep it with your config, put root keys before the first table and merge these fields into any existing tables:")
-			for _, l := range strings.Split(strings.TrimSuffix(native, "\n"), "\n") {
-				fmt.Fprintln(b.stdout, "  "+l)
-			}
-		}
-	}
-	if err := b.offerWidget(ctx); err != nil {
-		return err
-	}
-	if s, err = config.Settings(); err != nil {
+	return nil
+}
+
+// summary lists the TVs and says what to do next. names are those set up now, asked those whose
+// speaker was asked about.
+func (b *beam) summary(names, asked []string) error {
+	s, err := config.Settings()
+	if err != nil {
 		return err
 	}
 	b.current(s.Value("BEAM_TV"))
@@ -160,7 +182,7 @@ func (b *beam) setUp(ctx context.Context, want string) error {
 	switch {
 	case len(names) > 1:
 		fmt.Fprintf(b.stdout, "done. Commands go to %s; pick another with: rimokon -t <name> ..., or: rimokon use <name>\n", names[0])
-	case len(toLink) == 0:
+	case len(asked) == 0:
 		fmt.Fprintln(b.stdout, "done. No TV is set up yet to send its volume to a speaker: turn it on, then rimokon setup again")
 	default:
 		fmt.Fprintln(b.stdout, "done. Try: rimokon status")

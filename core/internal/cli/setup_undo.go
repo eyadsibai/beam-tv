@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
@@ -65,6 +66,33 @@ func (u *undoable) end() {
 		u.reset()
 		u.reset = nil
 	}
+}
+
+// orPutBack saves the TV name, at host, and pairs it; when it isn't paired, the settings and the
+// keys are put back as they were. It's all that setup undoes, and the only time a signal waits.
+// An error of save means that nothing was saved.
+func (b *beam) orPutBack(ctx context.Context, name, host string, isNew bool, save, pair func() error) error {
+	before, err := config.Remember(name)
+	if err != nil {
+		return err
+	}
+	if !b.undo.begin() {
+		return context.Canceled
+	}
+	defer b.undo.end()
+	if err := save(); err != nil {
+		return err
+	}
+	if err := pair(); err != nil {
+		b.putBack(before.Restore, name, host, isNew)
+		// Pairing can finish restoring the settings before the watcher runs its callback.
+		if stopped, ok := context.Cause(ctx).(gotSignal); ok && stopped.sig != syscall.SIGPIPE {
+			b.undo.end()
+			b.announceSetupRollback()
+		}
+		return err
+	}
+	return nil
 }
 
 // restoreTime is how long putting the settings back may take: another beam may hold them, or
