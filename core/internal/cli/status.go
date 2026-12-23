@@ -115,6 +115,18 @@ func (c *command) statusJSON(ctx context.Context, tv *config.Dict, withTarget bo
 		Set("playback", noSpaces(st.Playback)).Set("can_play_pause", canPlayPause)
 	tvs := []any{}
 	names, all := config.TVs(c.settings)
+	// The saved default, apart from the TV this reports on (-t or BEAM_TV can pick another):
+	// the bar's picker controls one TV and offers to make it the default.
+	// With none saved it is the first, as for plain beam; one saved that names no TV, or the
+	// start of several, makes none the default, as plain beam refuses it.
+	saved := c.settings.Value("BEAM_TV")
+	if saved == "" && len(names) > 0 {
+		saved = names[0]
+	} else if name, err := config.Pick(saved, names, "TV"); err == nil {
+		saved = name
+	} else {
+		saved = ""
+	}
 	for _, n := range names {
 		d := all[n]
 		link := ""
@@ -126,7 +138,7 @@ func (c *command) statusJSON(ctx context.Context, tv *config.Dict, withTarget bo
 		name := d.Value("name")
 		tvs = append(tvs, py.NewObject().Set("id", name).Set("kind", valueOrNull(d, "kind")).
 			Set("host", valueOrNull(d, "host")).Set("speaker", link).Set("sonos", link).
-			Set("current", name == c.tv).Set("sleep_at", sleepOf(name, "sleep_at")).Set("sleep_in", sleepOf(name, "sleep_in")))
+			Set("current", name == c.tv).Set("default", name == saved).Set("sleep_at", sleepOf(name, "sleep_at")).Set("sleep_in", sleepOf(name, "sleep_in")))
 	}
 	speakers := []any{}
 	for _, n := range snames {
