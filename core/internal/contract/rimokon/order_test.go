@@ -220,3 +220,13 @@ func TestOrder_ExplainGoesByTheSameOrder(t *testing.T) {
 		}
 	}
 }
+
+func TestOrder_ExplainSaysWhatOldSettingsNeed(t *testing.T) {
+	t.Parallel()
+	h := contract.New(t)
+	h.File("config/beam/config", "TVS=(\"bedroom=lg 127.250.250.250\")\n", 0o600)
+	plan := readExplain(t, h.Beam("explain", "--json", "vol", "30"), 78)
+	if plan.Error != "settings need migration; run rimokon settings migrate" {
+		t.Errorf("%+v", plan)
+	}
+}
