@@ -128,6 +128,10 @@ func request(cmd string, args []any, opts *py.Object) *py.Object {
 	return py.NewObject().Set("cmd", cmd).Set("args", args).Set("opts", opts)
 }
 
+// quitUnlessOn has a service end unless something is playing or paused when it comes to this. One
+// from before v0.13.0 doesn't know that, and ends.
+func quitUnlessOn() *py.Object { return request("quit", nil, py.NewObject().Set("unless_on", true)) }
+
 // other is a service a client found, and what it said of itself.
 type other struct {
 	pid int
@@ -433,7 +437,7 @@ func (c *client) pause(wait time.Duration) (resume func(), err error) {
 			return nil, ErrPlaying
 		case knownInactive(o):
 			// Only the one that said so; when it hangs up, or has gone already, the lock tells
-			_, _ = c.askPeer(o, end, request("quit", nil, nil))
+			_, _ = c.askPeer(o, end, quitUnlessOn())
 		case !o.silent:
 			return nil, ErrServiceStays
 		}
