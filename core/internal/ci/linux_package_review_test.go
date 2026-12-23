@@ -65,7 +65,8 @@ func TestLinuxNativePackageUpgradeFromSourceIsDocumented(t *testing.T) {
 	_, section, _ := strings.Cut(doc, "## Ubuntu, Debian, Fedora")
 	section, _, _ = strings.Cut(section, "\n## ")
 	ciWorkflowContains(t, "source installation transition", section,
-		"install.sh --uninstall", "settings, keys and state", "~/.local/bin", "command -v rimokon", "rimokon-mpris.service", "lgtv-devmode-renew.timer", "rm ~/.config/systemd/user/beam-mpris.service")
+		"sleep timer", "install.sh --uninstall", "settings, keys and state", "~/.local/bin", "command -v rimokon", "rimokon-mpris.service", "lgtv-devmode-renew.timer", "rm ~/.config/systemd/user/beam-mpris.service")
+	ciWorkflowContains(t, "since when there are packages", section, "come with v0.13.0")
 	ciWorkflowContains(t, "what the packages leave out", section, "`rimokon remote --window`", "issues/773", "`rimokon web`")
 }
 

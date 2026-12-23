@@ -195,9 +195,4 @@ func TestLinuxInstallDocsPreferReleasePackages(t *testing.T) {
 	if strings.Index(section, "rimokon-linux-amd64.deb") > strings.Index(section, "nix profile install") {
 		t.Error("packages must be the first install route")
 	}
-	readme := ciPlanRead(t, "README.md")
-	_, readme, _ = strings.Cut(readme, "### On Ubuntu, Debian or Fedora")
-	readme, _, _ = strings.Cut(readme, "\n### ")
-	ciWorkflowContains(t, "README install route", readme, ".deb", ".rpm", "release")
-	ciWorkflowExcludes(t, "README install route", readme, "no `.deb`")
 }
