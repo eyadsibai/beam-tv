@@ -168,7 +168,8 @@ func (c *client) helloBy(conn *net.UnixConn, deadline time.Time) *other {
 	if o.says = says; says == nil {
 		o.says = py.NewObject()
 	}
-	o.silent = err == nil && !said
+	// Written to once it has hung up, it says nothing either
+	o.silent = !said && (err == nil || errors.Is(err, syscall.EPIPE) || errors.Is(err, syscall.ECONNRESET) || errors.Is(err, syscall.ENOTCONN))
 	o.state = helloState(o.says)
 	return o
 }
