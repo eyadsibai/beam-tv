@@ -70,7 +70,8 @@ type Sim struct {
 	ignoreMediaStatus                                                                     bool   // GET_STATUS receives no reply; media control still works
 	holdLoadReply                                                                         bool
 	heldLoads                                                                             map[*connection]heldLoadReply
-	foreignControlReply                                                                   string // one-shot collision on the selected media command
+	foreignControlReply                                                                   string  // one-shot collision on the selected media command
+	slowPause, slowStop                                                                   float64 // seconds from taking a PAUSE or STOP to doing it
 }
 
 // Start binds all three ports before returning.
@@ -260,6 +261,7 @@ func (s *Sim) resetLocked() {
 	s.ignoreMediaStatus = false
 	s.holdLoadReply, s.heldLoads = false, nil
 	s.foreignControlReply = ""
+	s.slowPause, s.slowStop = 0, 0
 	s.clearLocked()
 }
 

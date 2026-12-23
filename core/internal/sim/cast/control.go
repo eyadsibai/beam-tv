@@ -95,7 +95,7 @@ func asInt(v any, clamp bool) (int, bool) {
 // app, playing and foreign can change whether a media session exists.
 type parsedControl struct {
 	volume, dropAfter                        int
-	duration, speed                          float64
+	duration, speed, slowPause, slowStop     float64
 	appID, playingURL, playingState, foreign string
 	refuseMedia, foreignControlReply         string
 	playing, refuse                          bool
@@ -127,7 +127,7 @@ func (s *Sim) parseControlLocked(p *py.Object) (parsedControl, error) {
 	for _, field := range []struct {
 		key   string
 		value *float64
-	}{{"duration", &update.duration}, {"speed", &update.speed}} {
+	}{{"duration", &update.duration}, {"speed", &update.speed}, {"slow_pause", &update.slowPause}, {"slow_stop", &update.slowStop}} {
 		if p.Has(field.key) {
 			n, ok := asFloat(p.Get(field.key))
 			if !ok {
@@ -244,6 +244,12 @@ func (s *Sim) applyLocked(p *py.Object) error {
 	}
 	if p.Has("speed") {
 		s.speed = update.speed
+	}
+	if p.Has("slow_pause") {
+		s.slowPause = update.slowPause
+	}
+	if p.Has("slow_stop") {
+		s.slowStop = update.slowStop
 	}
 	for _, field := range []struct {
 		key   string

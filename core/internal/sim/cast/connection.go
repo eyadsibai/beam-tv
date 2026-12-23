@@ -417,6 +417,24 @@ func (s *Sim) mediaCommandLocked(c *connection, kind string, rid any, p *py.Obje
 		refuse(s.refuseMedia)
 		return true
 	}
+	if wait := map[string]float64{"PAUSE": s.slowPause, "STOP": s.slowStop}[kind]; wait > 0 {
+		// It's taken, but the status is as before until then
+		time.AfterFunc(time.Duration(wait*float64(time.Second)), func() {
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			if s.closed || s.media != m {
+				return
+			}
+			if kind == "STOP" {
+				s.endLocked("CANCELLED")
+			} else {
+				m.at, m.since, m.state = s.positionLocked(), time.Now(), "PAUSED"
+			}
+			s.broadcastMediaLocked(nil)
+		})
+		send(s.mediaLocked(rid))
+		return true
+	}
 	if kind == "STOP" {
 		s.endLocked("CANCELLED")
 		reply := s.mediaLocked(0)

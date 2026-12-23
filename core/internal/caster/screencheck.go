@@ -414,6 +414,9 @@ func ScreenCheck(ctx context.Context, host string, useCast, lg bool, in io.Reade
 		}
 		if !p.moving {
 			if err := receiver.pause(ctx); err != nil {
+				if ctx.Err() != nil {
+					return ctx.Err()
+				}
 				if errors.Is(err, errScreenFinished) {
 					touched = false
 					fmt.Fprintln(out, "The screen pattern finished; ending the check.")

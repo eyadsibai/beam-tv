@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strconv"
+	"time"
 )
 
 // These errors distinguish a replaced video, a finished session, and the
@@ -13,6 +14,14 @@ var (
 	ErrOwnedMediaReplaced    = errors.New("another video or app replaced the owned media")
 	ErrOwnedMediaUnconfirmed = errors.New("couldn't confirm the owned media")
 	ErrOwnedMediaFinished    = errors.New("the owned media finished")
+	ErrOwnedMediaUnchanged   = errors.New("the device didn't pause or stop the owned media")
+)
+
+// A device that has taken a PAUSE or STOP may say for a moment that it plays on: it's asked again,
+// this often, for this long.
+const (
+	controlAsksEvery = 100 * time.Millisecond
+	controlWaits     = 2 * time.Second
 )
 
 // OwnedMedia identifies the exact load, including the connection and app
@@ -194,24 +203,30 @@ func (o *OwnedMedia) Control(ctx context.Context, command string) error {
 	// Broadcast request IDs are local to each sender. Even an empty or
 	// partial reply might belong to another command. A new directed status
 	// must confirm the outcome before reporting success or restoring an app.
-	status, err := o.status(ctx)
-	if command == "STOP" && errors.Is(err, ErrOwnedMediaFinished) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	state := str(status, "playerState")
-	if command == "PAUSE" && state == "PAUSED" {
-		return nil
-	}
-	if state == "IDLE" {
-		if command == "STOP" && str(status, "idleReason") == "CANCELLED" {
+	for end := time.Now().Add(controlWaits); ; {
+		status, err := o.status(ctx)
+		if command == "STOP" && errors.Is(err, ErrOwnedMediaFinished) {
 			return nil
 		}
-		return ErrOwnedMediaFinished
+		if err != nil {
+			return err
+		}
+		state := str(status, "playerState")
+		if command == "PAUSE" && state == "PAUSED" {
+			return nil
+		}
+		if state == "IDLE" {
+			if command == "STOP" && str(status, "idleReason") == "CANCELLED" {
+				return nil
+			}
+			return ErrOwnedMediaFinished
+		}
+		// It's ours still, and goes on as before
+		if !time.Now().Before(end) {
+			return ErrOwnedMediaUnchanged
+		}
+		time.Sleep(controlAsksEvery) // the next question ends at once if ctx has
 	}
-	return ErrOwnedMediaUnconfirmed
 }
 
 // checkControlReply refuses any known foreign identity in a numbered media
