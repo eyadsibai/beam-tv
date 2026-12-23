@@ -24,7 +24,7 @@ recommends:
   - yt-dlp
 
 contents:
-  - src: ${BEAM_BINARY}
+  - src: ${RIMOKON_BINARY}
     dst: /usr/bin/rimokon
     expand: true
     file_info:
