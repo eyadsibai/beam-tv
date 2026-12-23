@@ -144,6 +144,10 @@ func holds(count, tv float64) bool {
 	return behind > 1 && behind <= runOn.Seconds()+0.001 // (for rounding)
 }
 
+// holdEnds is whether status, held at a place the TV's clock was behind, goes by that again, which
+// says tv: it has come on to there, or (mid: held from midRun's count) was taken elsewhere.
+func holdEnds(at, tv float64, mid bool) bool { return tv >= at-1 || mid && !holds(at, tv) }
+
 // cameBack is whether status holds where midRun's count came to, now that the count is over.
 func (p *queuePlayer) cameBack(at float64) bool {
 	if p.pos.midRun.IsZero() {

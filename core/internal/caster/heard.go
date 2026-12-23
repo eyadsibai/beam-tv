@@ -28,3 +28,31 @@ func (h *heard) starts(deadline time.Time) {
 func (h *heard) doubts(end time.Time) {
 	h.graceEnd, h.loadGrace, h.clock.sameSince = end, false, time.Time{}
 }
+
+// reply is what a look at a TV found, with where the TV said it is when it was asked that too.
+type reply struct {
+	looked
+	at     float64 // by its own clock: from a conversion's start
+	known  bool    // it said so
+	length float64
+	now    time.Time // when it had
+}
+
+// runsAfterAll is for a clock that stood still, once it moves.
+func (h *heard) runsAfterAll(r reply) {
+	if r.known && h.stuck && r.at-h.clock.from >= 2 {
+		h.stuck = false
+	}
+}
+
+// sinceLoad is how many seconds ago the TV took the video, while the grace is the load's.
+func (h *heard) sinceLoad(now time.Time) float64 {
+	return now.Sub(h.graceEnd.Add(-graceLoad)).Seconds()
+}
+
+// nearStart is whether a TV that says at in a load's grace can be in the new video, started at start:
+// it's no further on than it can have played since. A stale position far into the video before isn't.
+// A clock that's seen to run, too, is evidence that it plays, even while the TV says it's loading.
+func (h *heard) nearStart(at, start float64, now time.Time) bool {
+	return at <= max(0, start)+h.sinceLoad(now)+1
+}
