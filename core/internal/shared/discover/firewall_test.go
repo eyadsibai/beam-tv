@@ -315,6 +315,10 @@ func TestFirewallDiscoverySmallPortPassesOverlap(t *testing.T) {
 // Filtered TCP ports take their full dial timeout. The existing sweep window
 // must still allow all four ports on every eligible address, even on a /22.
 func TestFirewallDiscoveryFourPortsEveryAddress(t *testing.T) {
+	// A busy machine sends slower than knockPause says. TestKnocks holds that a whole
+	// batch fits in knockFor; this is about which addresses are asked, so it isn't cut off by that.
+	defer func(d time.Duration) { knockFor = d }(knockFor)
+	knockFor = 3 * time.Second
 	var limit syscall.Rlimit
 	if syscall.Getrlimit(syscall.RLIMIT_NOFILE, &limit) == nil && limit.Cur < uint64(4*askedAtOnce+256) {
 		t.Skip("file-descriptor limit below a full four-port batch")
