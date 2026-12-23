@@ -620,12 +620,23 @@ func (m *member) shown() float64 {
 	case !m.eased.IsZero():
 		played := min(max(0, m.g.now().Sub(m.eased)), easesFor(m.at, m.easesTo))
 		return m.advanced(m.at, time.Duration(float64(played)*easePace))
-	case !m.stand.IsZero() || !m.midRun.IsZero():
+	case !m.midRun.IsZero(): // it stays where it was until the count has come to it (#666)
+		return max(m.at, m.where())
+	case !m.stand.IsZero():
 		return m.ranOn(m.at)
 	case !m.goesOn.IsZero():
 		return m.advanced(m.at, min(max(0, m.g.now().Sub(m.goesOn)), seekRunsFor))
 	}
 	return m.at
+}
+
+// stopsEasing has the slow count stay where it came to: the TV hasn't said it's there. It's still
+// ahead of the TV as before, for what that says next. The lock is held.
+func (m *member) stopsEasing() {
+	if !m.eased.IsZero() && m.goesOn.IsZero() {
+		at := m.shown()
+		m.at, m.ahead, m.easesTo = at, m.ahead+at-m.at, at
+	}
 }
 
 // ease is as the queue player's. The lock is held.
@@ -913,6 +924,7 @@ func (m *member) load(joining bool) error {
 			}
 		}
 		m.handed, m.at, m.ahead, m.on, m.seen, m.length = true, at, 0, 0, g.now(), v.length
+		m.eased = time.Time{}
 		m.mode, m.offset, m.pending = "direct", 0, at
 		h = handed{title: g.title, seekable: true, until: g.ctx}
 		if v.convert != nil {
@@ -1059,6 +1071,7 @@ func (m *member) look() {
 	}
 	if l.state == "?" {
 		m.clock.sameSince = time.Time{}
+		m.do(m.stopsEasing)
 		if m.unknowns++; m.unknowns > looksLost || l.gone {
 			m.fail(errors.New("Lost the TV"), "lost")
 		}
@@ -1223,6 +1236,8 @@ func (m *member) look() {
 			shown, paused, eased := m.shown(), m.state == "paused", !m.eased.IsZero()
 			if !m.eased.IsZero() && (known || l.state != "PLAYING") {
 				m.at, m.ahead, m.eased = shown, m.ahead+shown-m.at, time.Time{}
+			} else if !known {
+				m.stopsEasing()
 			}
 			if !standing && !m.stand.IsZero() {
 				if l.state == "PAUSED_PLAYBACK" && m.state == "playing" { // from its own remote: where it was said to be (#645)
@@ -1250,10 +1265,11 @@ func (m *member) look() {
 			if mid {
 				if m.midRun.IsZero() {
 					m.midRun, m.seen = m.wentOn, m.wentOn
-					m.at, m.ahead, m.on = m.offset+at, 0, 0 // (a hold may have ended in this look, or a wait)
+					m.at = max(shown, m.offset+at) // (a hold may have ended in this look, or a wait)
+					m.ahead, m.on = m.at-(m.offset+at), 0
 				}
 			} else if !m.midRun.IsZero() && (known || l.state == "PAUSED_PLAYBACK") {
-				counted := m.where()
+				counted := shown
 				m.midRun = time.Time{}
 				if !known || holds(counted, m.offset+at) {
 					m.at, m.ahead, m.seen, m.held, m.heldMid = counted, m.ahead+counted-m.at, now, true, true
