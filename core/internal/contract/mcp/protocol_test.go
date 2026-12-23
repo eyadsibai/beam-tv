@@ -150,7 +150,7 @@ func TestToolsListNamesSchemasAndAnnotations(t *testing.T) {
 	t.Parallel()
 	_, c := newTools(t)
 	list := c.result("tools/list", nil)["tools"].([]any)
-	want := strings.Fields("status list_tvs list_speakers power_on power_off volume open_app press_key type_text run_scene cast cast_control youtube_search youtube_play")
+	want := strings.Fields("status list_tvs list_speakers power_on power_off volume open_app press_key type_text alert run_scene cast cast_control youtube_search youtube_play")
 	var names []string
 	for _, item := range list {
 		row := item.(object)

@@ -522,7 +522,7 @@ TV's volume, rimokon vol the speaker's). On a Samsung Tizen TV (2016+):
   rimokon tv find              look for TVs on the local network (rimokon discover)
   rimokon tv host              print the TV's address
 
-Not available on Samsung: notify, screen, close, type, gridtype, shot, peek, pipe. Other
+Not available on Samsung: notify, alert, screen, close, type, gridtype, shot, peek, pipe. Other
 kinds of TV have their own set: see rimokon --help. SAMSUNGTV_HOST overrides a Samsung TV's
 address.
 `
@@ -556,6 +556,10 @@ TV's volume, rimokon vol the speaker's). On an LG webOS TV:
                                  the TV must already be paired and its screen on
                                  --stdin reads one line (up to 160 characters)
                                  and requires an explicit, exact TV name
+  rimokon tv alert [--for <duration>] <message> | --stdin
+                                 a small window with an OK button, low on the screen,
+                                 on an already paired TV; --for closes just this one
+                                 --stdin requires an explicit, exact TV name
   rimokon tv shot [file|-]       save a screenshot of the TV
   rimokon tv peek [secs]         watch the TV's screen in a window (mpv)
   rimokon tv key <KEY>...        press remote keys (UP DOWN LEFT RIGHT ENTER BACK HOME ...)

@@ -16,6 +16,7 @@ import (
 
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/command"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/textfmt"
 )
 
 const maxOutput = 64 << 10 // characters of a command's output in an answer
@@ -28,7 +29,7 @@ type tool struct {
 
 // limits are how long each tool's command may take.
 var limits = map[string]time.Duration{"status": 30, "list_tvs": 15, "list_speakers": 15, "power_on": 60,
-	"power_off": 60, "volume": 30, "open_app": 30, "press_key": 30, "type_text": 30, "run_scene": 180, "cast": 90,
+	"power_off": 60, "volume": 30, "open_app": 30, "press_key": 30, "type_text": 30, "alert": 60, "run_scene": 180, "cast": 90,
 	"cast_control": 30, "youtube_search": 45, "youtube_play": 60}
 
 var tools = func() map[string]*tool {
@@ -393,6 +394,22 @@ func (b Beam) call(ctx context.Context, t *tool, args *py.Object) (outcome, erro
 			words = append(words, "--enter")
 		}
 		return give(text, err, append(words, "--stdin")...)
+	case "alert":
+		msg := str("message")
+		if strings.TrimSpace(msg) == "" {
+			return outcome{}, errors.New("alert message is empty")
+		}
+		if !textfmt.IsNotificationLine(msg) {
+			return outcome{}, errors.New("alert message can't contain control characters or bidi formatting")
+		}
+		words := []string{"alert", "--stdin"}
+		if args.Has("seconds") {
+			words = append(words, "--for", py.Str(args.Get("seconds"))+"s")
+		}
+		// Check the inventory above, then demand the same exact name
+		// at dispatch time. A renamed TV must never match by prefix.
+		tv = "=" + tv
+		return give(msg, nil, words...)
 	case "run_scene":
 		// beam runs its own command over a scene of the same name: a scene called off mustn't
 		// turn the TV off by a way that the app wouldn't ask about

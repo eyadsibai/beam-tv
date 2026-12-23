@@ -28,7 +28,7 @@ options:
   -h, --help  show this help message and exit
 
 Tools: status, list_tvs, list_speakers, power_on, power_off, volume, open_app,
-press_key, type_text, run_scene, cast, cast_control, youtube_search,
+press_key, type_text, alert, run_scene, cast, cast_control, youtube_search,
 youtube_play. Setup snippets:
 https://github.com/eyadsibai/rimokon/blob/main/docs/using-beam.md#from-an-ai-agent
 `

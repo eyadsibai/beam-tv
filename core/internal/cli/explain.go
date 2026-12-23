@@ -64,6 +64,10 @@ func (b *beam) makeExplainPlan(args []string, positional string) (planning.Plan,
 		return plan, 1
 	}
 
+	if alert, code, ok := b.explainAlert(args, positional, snapshot); ok {
+		return alert, code
+	}
+
 	// The real option parser already handles aliases and precedence.
 	// The outer positional selector is resolved by the same name-only
 	// rule as beam <tv> <command>, before inner options can override it.

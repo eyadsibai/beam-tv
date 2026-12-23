@@ -8,13 +8,13 @@ import (
 	"os"
 	"slices"
 	"strings"
-	"unicode"
 	"unicode/utf8"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/textfmt"
 )
 
-const notifyMaxRunes = 160
+const notifyMaxRunes = textfmt.NotificationMaxRunes
 
 func notifyForm(words []string) ([]string, bool) {
 	if len(words) > 0 && words[0] == "tv" {
@@ -73,21 +73,13 @@ func notificationText(args []string, stdin io.Reader) (string, error) {
 	if len(msg) > maxBytes {
 		return "", errNotifyLong
 	}
-	if !utf8.ValidString(msg) || strings.TrimSpace(msg) == "" || strings.ContainsFunc(msg, forbiddenNotificationRune) {
+	if !textfmt.IsNotificationLine(msg) {
 		return "", errNotifyText
 	}
 	if utf8.RuneCountInString(msg) > notifyMaxRunes {
 		return "", errNotifyLong
 	}
 	return msg, nil
-}
-
-// Joiners, direction marks and Unicode spaces belong in ordinary text. The
-// line separators and bidi embeddings, overrides and isolates do not belong
-// in an agent-supplied single-line message.
-func forbiddenNotificationRune(r rune) bool {
-	return unicode.IsControl(r) || unicode.Is(unicode.Zl, r) || unicode.Is(unicode.Zp, r) ||
-		r >= '\u202a' && r <= '\u202e' || r >= '\u2066' && r <= '\u2069'
 }
 
 // notify validates private text before any device connection. The optional

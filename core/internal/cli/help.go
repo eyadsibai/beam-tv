@@ -75,7 +75,7 @@ func helpWords(words []string) []string {
 	if topic == "tv" && len(words) > 2 {
 		// These commands have public help topics of their own.
 		switch words[1] {
-		case "notify", "devmode":
+		case "notify", "alert", "devmode":
 			topic = words[1]
 		}
 	}

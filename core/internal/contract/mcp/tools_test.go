@@ -309,3 +309,26 @@ func TestCallsRunAlongsideOneAnotherAndCancel(t *testing.T) {
 		t.Errorf("a cancelled call replied or stopped the server: exit %d, extra output %q", r.Code, r.Out[c.read:])
 	}
 }
+
+func TestAlertMCPPrivateExactTarget(t *testing.T) {
+	t.Parallel()
+	f, c := newTools(t)
+	c.ok("alert", object{"tv": "bedroom", "message": "--private"})
+	f.last("-t", "=bedroom", "alert", "--stdin", "<stdin>", "--private\n")
+	c.ok("alert", object{"tv": "bedroom", "message": "hello", "seconds": 30})
+	f.last("-t", "=bedroom", "alert", "--stdin", "--for", "30s", "<stdin>", "hello\n")
+	for _, tc := range []struct {
+		args object
+		why  string
+	}{
+		{object{"message": "hello"}, "tv is required"},
+		{object{"tv": "bed", "message": "hello"}, "no TV called"},
+		{object{"tv": "bedroom", "message": "hello\nworld"}, "control characters"},
+		{object{"tv": "bedroom", "message": "hello\u202eworld"}, "control characters"},
+		{object{"tv": "bedroom", "message": "hello\u0085world"}, "control characters"},
+		{object{"tv": "bedroom", "message": "hello", "seconds": 31}, "seconds must be"},
+		{object{"tv": "bedroom", "message": "hello", "title": "private"}, "unknown argument"},
+	} {
+		f.reject(c, "alert", tc.args, tc.why)
+	}
+}

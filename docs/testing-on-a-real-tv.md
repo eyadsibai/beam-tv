@@ -80,6 +80,30 @@ These need a person. For each: the command, what you should see or hear, and how
 
 When testing a v0.12 panel, Remote or Cast implementation, also run the [design acceptance checks](design/remote-controls.md#acceptance-checks). Record the device that actually responded, including which speaker changed volume.
 
+### LG alerts
+
+Run these only with the viewer's permission and with an already paired LG. Replace `living` with the exact configured name of the TV.
+
+What a real LG did (OLED C1, webOS 6, 2026-12-23):
+
+| Tried | Result |
+|---|---|
+| `--for 8s` and `--for 25s`, Arabic text | Shown, and closed by itself; exit 0 |
+| `--for 30s`, and OK pressed on the TV's remote after a few seconds | The window went at once. When the time was over, the TV answered `closeAlert` for the closed window with a plain `returnValue: true`; exit 0 |
+| Arabic text with digits and `!` | Letters joined and in the right order; the button says موافق. The text starts at the window's left side |
+| Where it is | A small window in the lower part of the screen. Its size can't be chosen |
+| A title | Not shown at all, so `rimokon alert` has none |
+
+Not tried yet. Record the model and webOS version with the result:
+
+| Do | You should see or hear | Put back |
+|---|---|---|
+| While a video plays, `rimokon -t living alert "Dinner is ready"` | The window with exactly one OK button; picture and sound go on | Press OK on the TV |
+| Send a message of 160 characters | Record whether the TV refuses, cuts or wraps it | Press OK |
+| Show an alert without `--for`, then a second one with `--for 10s` | Only the second closes by itself, if the TV shows both | Press OK on what remains |
+| Start one with `--for 1m`, then press Ctrl-C | It closes its own window, or says that it may still be open | Press OK if it's still open |
+| With the panel already off, try an alert | A refusal; the TV doesn't wake or ask to pair | Nothing |
+
 ### Picture and sound
 
 | Do | You should see or hear | Put back |
