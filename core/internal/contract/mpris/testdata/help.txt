@@ -11,7 +11,7 @@ control what's on the TV:
     screen, an HDMI input, or Moonlight): play/pause/stop and fast-forward /
     rewind (as next / previous) through `beam tv`.
 
-The player (org.mpris.MediaPlayer2.beam_tv) is only on the bus while there's
+The player (org.mpris.MediaPlayer2.rimokon) is only on the bus while there's
 something on the TV to control, so the laptop's own players keep the media keys
 the rest of the time. A second copy exits quietly. Settings come from
 ~/.config/beam/config.toml: default selects the TV (dlna, chromecast: casting

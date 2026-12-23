@@ -18,7 +18,7 @@ It isn't in the add-on stores yet, so load it from this folder:
 1. Run `beam web` on the computer that runs Beam. It prints a link such as `http://192.168.1.20:8770/?t=…`.
 2. The extension's options page opens when it's installed (or right-click its button, **Options**). Paste the link and click **Pair**. It checks the link with `beam web` and lists your TVs.
 
-You can also paste the address and the key apart: the key is the part after `?t=`, kept in `~/.local/state/beam/web-token`. `beam web --new-token` makes a new key and signs every browser out; pair again with the new link.
+You can also paste the address and the key apart: the key is the part after `?t=`, kept in `~/.local/state/rimokon/web-token` (or in `beam` there, if you had Beam before it was Rimokon). `beam web --new-token` makes a new key and signs every browser out; pair again with the new link.
 
 ## Use it
 
@@ -54,7 +54,7 @@ Both need the key (the `X-Beam-Token` header, or the remote's cookie from a page
 From a script (bash; the key and the link stay off curl's command line, which other programs can read):
 
 ```sh
-curl -H @<(printf 'X-Beam-Token: %s\nContent-Type: application/json\n' "$(< ~/.local/state/beam/web-token)") \
+curl -H @<(printf 'X-Beam-Token: %s\nContent-Type: application/json\n' "$(cat ~/.local/state/{rimokon,beam}/web-token 2>/dev/null | head -n 1)") \
   --data @- http://192.168.1.20:8770/cast <<'EOF'
 {"url": "https://www.youtube.com/watch?v=aqz-KE-bpKQ", "mode": "queue"}
 EOF
