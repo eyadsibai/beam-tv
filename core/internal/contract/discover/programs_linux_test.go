@@ -46,6 +46,7 @@ func neighbour(args []string) int {
 	}
 	outs := make([]*bytes.Buffer, beams)
 	ended := make([]chan struct{}, beams)
+	codes := make([]int, beams)
 	for i := range beams {
 		cmd := exec.Command(argv[0], argv[1:]...)
 		outs[i], ended[i] = &bytes.Buffer{}, make(chan struct{})
@@ -53,7 +54,15 @@ func neighbour(args []string) int {
 		if err := cmd.Start(); err != nil {
 			return fail(err)
 		}
-		go func() { cmd.Wait(); close(ended[i]) }()
+		go func() {
+			if err := cmd.Wait(); err != nil {
+				codes[i] = -1
+				if exit, ok := err.(*exec.ExitError); ok {
+					codes[i] = exit.ExitCode()
+				}
+			}
+			close(ended[i])
+		}()
 	}
 	for when == "after" {
 		udp, _ := os.ReadFile("/proc/net/udp")
@@ -83,12 +92,25 @@ func neighbour(args []string) int {
 		}
 	}
 	var got struct {
-		Found []json.RawMessage   `json:"found"`
-		Sent  map[string][]string `json:"sent"`
+		Found  []json.RawMessage   `json:"found"`
+		Sent   map[string][]string `json:"sent"`
+		Failed map[int]int         `json:"failed,omitempty"`
 	}
 	for i := range beams {
 		<-ended[i]
-		got.Found = append(got.Found, bytes.TrimSpace(outs[i].Bytes()))
+		out := bytes.TrimSpace(outs[i].Bytes())
+		if codes[i] != 0 {
+			if len(out) != 0 {
+				return fail(fmt.Errorf("failed search wrote a result: %q", out))
+			}
+			if got.Failed == nil {
+				got.Failed = map[int]int{}
+			}
+			got.Failed[i] = codes[i]
+			got.Found = append(got.Found, nil)
+		} else {
+			got.Found = append(got.Found, out)
+		}
 	}
 	got.Sent = map[string][]string{}
 	for port, fd := range socks {

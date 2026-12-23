@@ -588,6 +588,24 @@ func TestParity_Cast(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { s.Close() })
+	// The archived retired simulator addressed its numbered LOAD replies to
+	// sender-a. Real Cast receivers can broadcast this reply (#740), so the
+	// native simulator deliberately differs in those two destination fields.
+	// Keep the original transcript intact and require every other byte.
+	const directed = `"step": "reply sender-a",
+    "value": {
+      "destination": "sender-a",
+      "namespace": "urn:x-cast:com.google.cast.media",
+      "payload": {
+        "requestId": %d,
+        "status": [`
+	for _, id := range []int{11, 22} {
+		reply := fmt.Sprintf(directed, id)
+		if bytes.Count(want, []byte(reply)) != 1 {
+			t.Fatalf("archived LOAD reply %d changed", id)
+		}
+		want = bytes.Replace(want, []byte(reply), []byte(strings.Replace(reply, `"destination": "sender-a"`, `"destination": "*"`, 1)), 1)
+	}
 	current := scenario(t, host)
 	compare(t, want, encode(t, current.run()))
 }

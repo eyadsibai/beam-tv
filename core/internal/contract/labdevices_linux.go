@@ -184,7 +184,7 @@ func startDevice(spec Device) (d *labDevice, err error) {
 			return d, err
 		}
 	}
-	if len(spec.MDNS) > 0 {
+	if len(spec.MDNS)+len(spec.AndroidMDNS) > 0 {
 		if err := d.join("mdns", mdnsGroup, 5353); err != nil {
 			return d, err
 		}
@@ -306,10 +306,15 @@ func (d *labDevice) request(name string, data []byte, asker *net.UDPAddr) {
 	}
 	when, out := now.Add(d.spec.Late), d.udp[proto]
 	if proto == "mdns" {
-		for _, a := range d.spec.MDNS {
-			if what != "" {
-				d.send(when, out, a, asker)
-			}
+		var replies [][]byte
+		switch what {
+		case "cast":
+			replies = d.spec.MDNS
+		case "android":
+			replies = d.spec.AndroidMDNS
+		}
+		for _, a := range replies {
+			d.send(when, out, a, asker)
 		}
 		return
 	}
@@ -363,9 +368,13 @@ func askedFor(proto string, data []byte, hosts []string) string {
 		}
 		question := data[12:]
 		name, class := bytes.ToLower(question[:len(question)-4]), string(question[len(question)-4:])
-		if string(data[2:12]) == "\x00\x00\x00\x01\x00\x00\x00\x00\x00\x00" && string(name) == "\x0b_googlecast\x04_tcp\x05local\x00" &&
-			(class == "\x00\x0c\x00\x01" || class == "\x00\x0c\x80\x01") {
-			return "cast"
+		if string(data[2:12]) == "\x00\x00\x00\x01\x00\x00\x00\x00\x00\x00" && (class == "\x00\x0c\x00\x01" || class == "\x00\x0c\x80\x01") {
+			switch string(name) {
+			case "\x0b_googlecast\x04_tcp\x05local\x00":
+				return "cast"
+			case "\x11_androidtvremote2\x04_tcp\x05local\x00":
+				return "android"
+			}
 		}
 		return ""
 	}
