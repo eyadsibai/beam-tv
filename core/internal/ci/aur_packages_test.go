@@ -391,7 +391,7 @@ func TestAURInstallFilesLaysOutBeam(t *testing.T) {
 	if launcher, err := os.Stat(openWindow); err != nil || launcher.Mode().Perm()&0o100 == 0 || !os.SameFile(launcher, info) {
 		t.Fatalf("open-window does not resolve to the installed executable: %v", err)
 	}
-	for _, name := range []string{"shell.qml", "RemoteWindow.qml", "CastWindow.qml", "Beam/Style.qml", "i18n/ar.json"} {
+	for _, name := range []string{"shell.qml", "RemoteWindow.qml", "CastWindow.qml", "Rimokon/Style.qml", "i18n/ar.json"} {
 		file := filepath.Join(app, name)
 		stat, err := os.Lstat(file)
 		if err != nil || !stat.Mode().IsRegular() || stat.Mode().Perm()&0o111 != 0 {
@@ -500,7 +500,7 @@ func TestMacFirewallNamesInstalledBeam(t *testing.T) {
 // to the old command could pass Go tests and fail after a package upgrade.
 func TestShippedClientsDoNotReferenceBeamCore(t *testing.T) {
 	root := packagingRoot(t)
-	for _, dir := range []string{".config/omarchy/plugins/eyad.beam", ".config/fish/completions", "macos/Sources/Beam", "extension", "examples/systemd", "apps/linux"} {
+	for _, dir := range []string{".config/omarchy/plugins/eyad.rimokon", ".config/fish/completions", "macos/Sources/Beam", "extension", "examples/systemd", "apps/linux"} {
 		path := filepath.Join(root, dir)
 		if dir == "apps/linux" {
 			if _, err := os.Stat(path); os.IsNotExist(err) {

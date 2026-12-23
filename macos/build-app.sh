@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds Beam.app (the menu-bar app) from this folder: ./build-app.sh [--install]
+# Builds Rimokon.app (the menu-bar app) from this folder: ./build-app.sh [--install]
 # --install copies it to ~/Applications. Needs Xcode's command-line tools (swift).
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -17,7 +17,7 @@ else
 fi
 [[ -x $bin/Beam ]] || { echo "build-app: no Beam binary in $bin" >&2; exit 1; }
 
-app=build/Beam.app
+app=build/Rimokon.app
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$bin/Beam" "$app/Contents/MacOS/Beam"
@@ -36,8 +36,8 @@ cat > "$app/Contents/Info.plist" <<PLIST
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>CFBundleName</key><string>Beam</string>
-  <key>CFBundleDisplayName</key><string>Beam</string>
+  <key>CFBundleName</key><string>Rimokon</string>
+  <key>CFBundleDisplayName</key><string>Rimokon</string>
   <key>CFBundleIdentifier</key><string>tv.beam.Beam</string>
   <key>CFBundleExecutable</key><string>Beam</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
@@ -52,7 +52,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
     <key>CFBundleURLName</key><string>tv.beam.Beam</string>
     <key>CFBundleURLSchemes</key><array><string>rimokon</string><string>beam</string></array>
   </dict></array>
-  <key>NSAppleEventsUsageDescription</key><string>Beam opens Terminal to run beam setup.</string>
+  <key>NSAppleEventsUsageDescription</key><string>Rimokon opens Terminal to run setup.</string>
 </dict>
 </plist>
 PLIST
@@ -63,7 +63,26 @@ echo "built $app"
 
 if [[ ${1:-} == --install ]]; then
   mkdir -p ~/Applications
-  rm -rf ~/Applications/Beam.app
-  cp -R "$app" ~/Applications/
-  echo "installed ~/Applications/Beam.app"
+  installed=~/Applications/Rimokon.app
+  if [[ -e $installed || -L $installed ]]; then
+    if [[ -L $installed ]] ||
+       [[ $(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$installed/Contents/Info.plist" 2>/dev/null || true) != tv.beam.Beam ]]; then
+      echo "build-app: $installed is not the Rimokon bundle; move it before installing" >&2
+      exit 1
+    fi
+  fi
+  # Copy completely before replacing either installed bundle.
+  stage=$(mktemp -d "$HOME/Applications/.rimokon.XXXXXXXX")
+  trap 'rm -rf "$stage"' EXIT
+  cp -R "$app" "$stage/Rimokon.app"
+  rm -rf "$installed"
+  mv "$stage/Rimokon.app" "$installed"
+  # The former app has the same identity. Only remove our old bundle after
+  # the replacement is installed; leave an unrelated application untouched.
+  old=~/Applications/Beam.app
+  if [[ ! -L $old && -f "$old/Contents/Info.plist" ]] &&
+     [[ $(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$old/Contents/Info.plist" 2>/dev/null || true) == tv.beam.Beam ]]; then
+    rm -rf "$old"
+  fi
+  echo "installed ~/Applications/Rimokon.app"
 fi

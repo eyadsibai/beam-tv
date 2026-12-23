@@ -3,6 +3,7 @@
 package beam
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -246,4 +247,33 @@ func TestMenu_TheLog(t *testing.T) {
 	logLine(t, h, regexp.QuoteMeta("beam INFO [")+`\d+\] menu install: exit 0 in \S+`)
 	h.Beam("menu", "add").Want(1, "", "beam: usage: beam menu [install|remove]\n")
 	logLine(t, h, regexp.QuoteMeta("beam ERROR [")+`\d+\] menu add: exit 1 in \S+: usage: beam menu \[install\|remove\]`)
+}
+
+func TestMenuRemoteUsesInstalledPlugin(t *testing.T) {
+	h := contract.New(t)
+	result := h.Beam("menu", "print")
+	result.Want(0, rows(t), "")
+	var items map[string]struct{ Action string }
+	text := strings.TrimSpace(result.Out)
+	if err := json.Unmarshal([]byte("{"+strings.TrimSuffix(text, ",")+"}"), &items); err != nil {
+		t.Fatal(err)
+	}
+	h.Stub("omarchy-shell", `printf '%s\n' "$*"`)
+	for _, tc := range []struct{ list, plugin string }{
+		{`[{"id":"eyad.rimokon","enabled":true}]`, "eyad.rimokon"},
+		{`[{"id":"eyad.rimokon","enabled":false},{"id":"eyad.beam","enabled":true}]`, "eyad.beam"},
+	} {
+		h.Stub("omarchy", `echo '`+tc.list+`'`)
+		for _, action := range []struct{ row, verb string }{{"tv.remote", "remote"}, {"tv.cast", "caster"}} {
+			process := h.Script(items[action.row].Action)
+			process.CloseInput()
+			process.Wait().Want(0, tc.plugin+" "+action.verb+"\n", "")
+		}
+	}
+	// A menu written by the new CLI also works when the user rolls back to a
+	// version of beam that doesn't offer --widget-status id.
+	h.Stub("beam", `echo "unknown argument"; exit 2`)
+	process := h.Script(items["tv.remote"].Action)
+	process.CloseInput()
+	process.Wait().Want(0, "eyad.beam remote\n", "")
 }

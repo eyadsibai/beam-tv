@@ -34,7 +34,7 @@ func appQML(t *testing.T, dirs ...string) []string {
 
 func TestSourceLinuxAppStandsAlone(t *testing.T) {
 	app := contract.Repo("apps", "linux")
-	for _, path := range appQML(t, app, filepath.Join(app, "Beam")) {
+	for _, path := range appQML(t, app, filepath.Join(app, "Rimokon")) {
 		data, err := os.ReadFile(path)
 		if err != nil {
 			t.Fatal(err)
@@ -68,7 +68,7 @@ func TestSourcePluginOpensAppThroughBeam(t *testing.T) {
 		}
 	}
 	for _, name := range []string{"RemoteWindow.qml", "CastWindow.qml"} {
-		if _, err := os.Stat(contract.Repo(".config", "omarchy", "plugins", "eyad.beam", name)); !os.IsNotExist(err) {
+		if _, err := os.Stat(contract.Repo(".config", "omarchy", "plugins", "eyad.rimokon", name)); !os.IsNotExist(err) {
 			t.Errorf("old plugin window remains: %s (%v)", name, err)
 		}
 	}
@@ -110,17 +110,17 @@ func TestSourceQMLLint(t *testing.T) {
 	}
 	app := contract.Repo("apps", "linux")
 	temp := t.TempDir()
-	dir := filepath.Join(temp, "qs", "Beam")
+	dir := filepath.Join(temp, "qs", "Rimokon")
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		t.Fatal(err)
 	}
-	var lines = []string{"module qs.Beam"}
-	entries, err := os.ReadDir(filepath.Join(app, "Beam"))
+	var lines = []string{"module qs.Rimokon"}
+	entries, err := os.ReadDir(filepath.Join(app, "Rimokon"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, entry := range entries {
-		path := filepath.Join(app, "Beam", entry.Name())
+		path := filepath.Join(app, "Rimokon", entry.Name())
 		if err := os.Symlink(path, filepath.Join(dir, entry.Name())); err != nil {
 			t.Fatal(err)
 		}
@@ -203,6 +203,35 @@ func TestSourceLinuxAppDocumentsIconFont(t *testing.T) {
 	for _, pkg := range []string{"rimokon", "rimokon-bin"} {
 		if !strings.Contains(readSource(t, "packaging", "aur", pkg, "PKGBUILD"), "ttf-jetbrains-mono-nerd:") {
 			t.Errorf("%s lacks optional icon-font dependency", pkg)
+		}
+	}
+}
+
+func TestRenamedLinuxAppIdentity(t *testing.T) {
+	for _, name := range []string{"shell.qml", "Service.qml", "RemoteWindow.qml", "CastWindow.qml"} {
+		if src := readSource(t, "apps", "linux", name); !strings.Contains(src, "import qs.Rimokon") {
+			t.Errorf("%s imports the former QML module", name)
+		}
+	}
+	if _, err := os.Stat(contract.Repo("apps", "linux", "Rimokon", "Style.qml")); err != nil {
+		t.Error(err)
+	}
+	for _, tc := range []struct{ lang, brand string }{{"en", "Rimokon"}, {"ar", "ريموكون"}} {
+		var catalog struct {
+			Remote string `json:"remote.windowTitle"`
+			Cast   string `json:"cast.windowTitle"`
+		}
+		if err := json.Unmarshal([]byte(readSource(t, "apps", "linux", "i18n", tc.lang+".json")), &catalog); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(catalog.Remote, tc.brand) || !strings.Contains(catalog.Cast, tc.brand) {
+			t.Errorf("%s window titles %q, %q", tc.lang, catalog.Remote, catalog.Cast)
+		}
+	}
+	entry := readSource(t, ".local", "share", "applications", "rimokon.desktop")
+	for _, want := range []string{"Name=Rimokon", "Name[ar]=ريموكون", "Exec=rimokon remote --window", "Exec=rimokon cast --window", "Terminal=false"} {
+		if !strings.Contains(entry, want) {
+			t.Errorf("desktop entry missing %q", want)
 		}
 	}
 }

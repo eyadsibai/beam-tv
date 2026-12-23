@@ -32,7 +32,7 @@ On an Android TV, which has no pointer, the remote's touchpad moves the focus in
 
 ## On the Omarchy bar
 
-On [Omarchy](https://omarchy.org) (4.6 or newer), the `eyad.beam` plugin puts the TV on the bar: a widget with its panel (power, volume, the TV picker, the TV as a screen, the sleep timer), whose **Remote** opens the remote app above, plus a **TV** submenu in the Omarchy menu.
+On [Omarchy](https://omarchy.org) (4.6 or newer), the `eyad.rimokon` plugin puts the TV on the bar: a widget with its panel (power, volume, the TV picker, the TV as a screen, the sleep timer), whose **Remote** opens the remote app above, plus a **TV** submenu in the Omarchy menu.
 
 The panel is headed with the name of the TV it controls. Picking another TV in it changes only what the panel controls, and the TV its **Remote** and caster open on (a running remote asks before switching, as above); every action goes to the TV it was started for, a volume change still being sent included. If a room is removed, an action already accepted for it fails instead of matching a similarly named room. **Make default** under the picker makes the picked TV the one `beam` and new windows start on (`beam use`). A title set in the widget's settings shows under the TV's name, as a note.
 
@@ -49,12 +49,12 @@ If the remote loses its connection while typing, it keeps the draft in the text 
 
 ### Install order
 
-Beam (the `beam` command) and the widget install separately, in either order:
+Rimokon (the `rimokon` command) and the widget install separately, in either order:
 
-- **Beam first** (from the AUR, say: `yay -S beam-tv-bin`): `beam setup` sets up your TV and then, on Omarchy, offers to put the widget on the bar. It asks first, and changes nothing on the bar without a yes; with no terminal to ask in, it doesn't ask or change anything.
-- **The widget first:** add it from its own repo (below). Until `beam` is on the `PATH`, its panel shows **Install Beam**, which opens a terminal running the install: `yay -S --needed beam-tv-bin` (or `paru -S --needed beam-tv-bin`) on Arch and Omarchy, else `nix profile install github:eyadsibai/beam-tv` or `brew install eyadsibai/tap/beam-tv` when you have Nix or Homebrew, else a pointer to the [install steps](../README.md#install). While `beam` is missing, the widget looks for it on the `PATH` (every 20 seconds for 10 minutes after **Install Beam**, else every 2 minutes); once it's there, the panel offers **Set up your TV**.
+- **Rimokon first** (from the AUR, say: `yay -S beam-tv-bin`, and `rimokon-bin` from v0.13.0): `beam setup` sets up your TV and then, on Omarchy, offers to put the widget on the bar. It asks first, and changes nothing on the bar without a yes; with no terminal to ask in, it doesn't ask or change anything.
+- **The widget first:** add it from its own repo (below). Until `beam` is on the `PATH`, its panel shows **Install Beam** (**Install Rimokon** from v0.13.0), which opens a terminal running the install: `yay -S --needed beam-tv-bin` (or `paru -S --needed beam-tv-bin`) on Arch and Omarchy, else `nix profile install github:eyadsibai/beam-tv` or `brew install eyadsibai/tap/beam-tv` when you have Nix or Homebrew, else a pointer to the [install steps](../README.md#install). While `beam` is missing, the widget looks for it on the `PATH` (every 20 seconds for 10 minutes after **Install Rimokon**, else every 2 minutes); once it's there, the panel offers **Set up your TV**.
 
-The widget from its own repo, which is copied from each Beam release (not from every change), so it matches the `beam` that release ships; `omarchy plugin update eyad.beam` keeps it current. If the widget is ever newer than your `beam`, or Quickshell is missing, its panel says so under **Remote** ("Update Beam to open the remote and the caster", "The remote needs Quickshell") instead of opening nothing:
+The widget comes from its own repo, which is copied from each Rimokon release (not from every change), so it matches the `beam` that release ships; `omarchy plugin update eyad.beam` (`eyad.rimokon` from v0.13.0) keeps it current. If the widget is ever newer than your `beam`, or Quickshell is missing, its panel says so under **Remote** ("Update Rimokon to open the remote and the caster", "The remote needs Quickshell") instead of opening nothing:
 
 ```sh
 omarchy plugin add https://github.com/eyadsibai/omarchy-beam-plugin --enable
@@ -63,8 +63,10 @@ omarchy plugin add https://github.com/eyadsibai/omarchy-beam-plugin --enable
 After `install.sh`, which copied the plugin in, put the widget on the bar once instead:
 
 ```sh
-omarchy plugin enable eyad.beam
+omarchy plugin enable eyad.rimokon
 ```
+
+Upgrading the older widget? After updating to v0.13.0, run `rimokon --widget-migrate`. The migration preserves its place and settings, including when the new widget was already added in its default position. If both widgets have custom settings or positions, disable the one you do not want before running the migration. Its `omarchy-shell eyad.beam` shortcuts remain accepted by the new plugin.
 
 The widget is a single icon, so it fits a vertical bar (at the left or right) as well as one at the top or bottom.
 
@@ -80,9 +82,9 @@ Bind the remote to a key in `~/.config/hypr/bindings.lua` (it needs no widget on
 o.bind("SUPER + SHIFT + R", "TV remote", "beam remote --window --toggle")
 ```
 
-The shortcut above always toggles the Remote without switching a running app to another TV. The widget’s `omarchy-shell eyad.beam remote` shortcut also closes an open Remote, even if the panel has selected another TV. Closing the Remote with either shortcut also dismisses a pending TV-switch question raised by that window. If the Remote is closed, the widget opens it for the selected TV, asking before switching a running app.
+The shortcut above always toggles the Remote without switching a running app to another TV. The widget's `omarchy-shell eyad.rimokon remote` shortcut (including the old `eyad.beam` target) also closes an open Remote, even if the panel has selected another TV. Closing the Remote with either shortcut also dismisses a pending TV-switch question raised by that window. If the Remote is closed, the widget opens it for the selected TV, asking before switching a running app.
 
-Anything the widget does can be bound the same way, with `omarchy-shell eyad.beam <command>`:
+Anything the widget does can be bound the same way, with `omarchy-shell eyad.rimokon <command>`:
 
 | Command | Does |
 |---|---|
@@ -93,7 +95,7 @@ Anything the widget does can be bound the same way, with `omarchy-shell eyad.bea
 | `toggleScreen` / `mirrorScreen` / `extendScreen` / `toggleHeadless` | The TV as a wireless screen |
 | `scene <name>` | Run a scene |
 | `setup` | Run `beam setup` in a terminal |
-| `install` | Install Beam in a terminal (for the widget added first) |
+| `install` | Install Rimokon in a terminal (for the widget added first) |
 | `status` / `refresh` | Print the summary / ask the TV again |
 
 The **TV** submenu in the Omarchy menu (Super+Space) has the remote, casting, power, the wireless screen, setup and, when they apply, LG Developer Mode and the firewall. `beam menu install` / `beam menu remove` add or take it away (it lives in `~/.config/omarchy/extensions/omarchy-menu.jsonc`, between marker comments).
@@ -102,11 +104,11 @@ The widget also puts the TV in your [media keys](using-beam.md#media-keys).
 
 ### Languages
 
-The bar widget, remote and caster follow the language picked under *Setup > Region > Language* on Omarchy, and the desktop's language (`LANGUAGE`, `LANG`) elsewhere. They are translated into **English** and **Arabic** (right-to-left, with the touchpad, arrows and seek bars kept the way the TV sees them). Adding a language is a file in each: copy the remote app's [`i18n/en.json`](../apps/linux/i18n/en.json) and the widget's [`i18n/en.json`](../.config/omarchy/plugins/eyad.beam/i18n/en.json) to `i18n/<code>.json` beside them (codes as in Omarchy, e.g. `de`, `pt-BR`), translate the values, keep every `%1`, and run the tests; anything missing falls back to English.
+The bar widget, remote and caster follow the language picked under *Setup > Region > Language* on Omarchy, and the desktop's language (`LANGUAGE`, `LANG`) elsewhere. They are translated into **English** and **Arabic** (right-to-left, with the touchpad, arrows and seek bars kept the way the TV sees them). Adding a language is a file in each: copy the remote app's [`i18n/en.json`](../apps/linux/i18n/en.json) and the widget's [`i18n/en.json`](../.config/omarchy/plugins/eyad.rimokon/i18n/en.json) to `i18n/<code>.json` beside them (codes as in Omarchy, e.g. `de`, `pt-BR`), translate the values, keep every `%1`, and run the tests; anything missing falls back to English.
 
 ## On a Mac: the menu-bar app
 
-**Beam for macOS** is a native menu-bar app over the same commands. The menu bar has the TV's power, volume, scenes and a TV picker, and while a [sleep timer](using-beam.md#a-sleep-timer) runs, *Off in 32 min — Cancel*; from it open the same **Remote** (round D-pad, touchpad, typing, YouTube search, the same keys, the same [app buttons](using-beam.md#app-buttons-your-favourites)) and **Cast** (your videos with thumbnails, or a Jellyfin or Plex library's, now playing, the queue) windows.
+**Rimokon for macOS** is a native menu-bar app over the same commands. The menu bar has the TV's power, volume, scenes and a TV picker, and while a [sleep timer](using-beam.md#a-sleep-timer) runs, *Off in 32 min — Cancel*; from it open the same **Remote** (round D-pad, touchpad, typing, YouTube search, the same keys, the same [app buttons](using-beam.md#app-buttons-your-favourites)) and **Cast** (your videos with thumbnails, or a Jellyfin or Plex library's, now playing, the queue) windows.
 
 While the Remote is connected to an LG TV, changes made with the TV's own remote update its volume and mute at once in the Remote and in the menu panel if it shows the same TV. Each panel keeps the linked or independently selected speaker's level when that speaker plays the sound. For the TV's own audio, a volume, mute or unmute command still in progress keeps the value you chose until it finishes. If a status check finds a different LG receiver, the Remote replaces the old connection and only sends live remote commands when the connection matches. When you were typing, the draft remains in the text field: check and clear the new TV's field, then choose **Start fresh**. The Mac app needs a current `beam` executable to verify an LG remote connection. If the Remote asks you to update Beam, its status, power and volume controls can still use the installed CLI.
 
@@ -119,7 +121,7 @@ The device picker lists all speakers, including those linked to a TV. Selecting 
   <img src="../assets/mac-cast.png" width="640" alt="The Cast window in the Mac app: a video library with thumbnails, now playing and the queue">
 </p>
 
-`brew install --cask eyadsibai/tap/beam` installs it (with the commands). From a source checkout, `macos/build-app.sh --install` builds `~/Applications/Beam.app` instead (needs Xcode's command-line tools); it isn't notarized, so the first time, right-click it and choose Open. `open beam://remote` and `open beam://cast` open its windows from scripts and Shortcuts.
+`brew install --cask eyadsibai/tap/beam` installs it (with the commands). From a source checkout, `macos/build-app.sh --install` builds `~/Applications/Rimokon.app` instead (needs Xcode's command-line tools); it isn't notarized, so the first time, right-click it and choose Open. `open rimokon://remote` and `open rimokon://cast` open its windows from scripts and Shortcuts. The former `beam://` links still work. The bundle identifier stays `tv.beam.Beam`, preserving the app’s settings and permissions.
 
 ## Preview the v0.12 controls
 

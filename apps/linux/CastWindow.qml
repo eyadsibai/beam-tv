@@ -3,7 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Io
-import qs.Beam
+import qs.Rimokon
 
 // The caster: a window for the `cast` service (~/.local/bin/cast). Library on the
 // left (search, or paste a link), what's playing and the queue on the right. The

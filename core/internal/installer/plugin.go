@@ -178,6 +178,9 @@ func (s *session) removeCopies(all bool) error {
 		return err
 	}
 	for _, rel := range dirs {
+		if !all && rel == oldPluginRel {
+			continue
+		}
 		dest := s.home(rel)
 		if !s.markedPlugin(dest) {
 			continue

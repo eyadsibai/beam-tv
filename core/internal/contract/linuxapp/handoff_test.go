@@ -360,7 +360,7 @@ func TestHandoffOldAppIsAnError(t *testing.T) {
 	s.waitFor("remote on den", func(state appState) bool { return state.Connected && state.Target == "den" })
 	s.pressReaches("UP", "den", "bedroom")
 	s.wantBeam(beam, []string{"-t", "bedroom", "remote", "--window"}, 1, "",
-		"beam: the Beam app that's running is older than this beam and can't be told which TV to use; close its windows, then run this again\n")
+		"beam: the Rimokon app that's running is older than this beam and can't be told which TV to use; close its windows, then run this again\n")
 	state := s.waitFor("still den", func(state appState) bool { return state.Connected })
 	if state.Target != "den" || state.Pending != "" {
 		t.Errorf("old app moved: %#v", state)

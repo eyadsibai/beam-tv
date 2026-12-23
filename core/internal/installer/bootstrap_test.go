@@ -192,7 +192,7 @@ if [ "$FAIL_BUILD" = 1 ]; then printf 'dummy compiler failure\n' >&2; exit 7; fi
 			}
 			wantFile(t, filepath.Join(bootstrap, "beam"), "dummy bootstrap\n")
 		} else {
-			want := "dummy compiler failure\ninstall.sh: couldn't build Beam (go's errors are above), so this update wasn't applied: the binary and the install from before stay; Beam needs Go 1.24 or newer\n"
+			want := "dummy compiler failure\ninstall.sh: couldn't build Rimokon (go's errors are above), so this update wasn't applied: the binary and the install from before stay; Rimokon needs Go 1.24 or newer\n"
 			if code != 1 || out != "" || diagnostic != want {
 				t.Errorf("failed bootstrap: %d, %q, %q", code, out, diagnostic)
 			}
@@ -203,7 +203,7 @@ if [ "$FAIL_BUILD" = 1 ]; then printf 'dummy compiler failure\n' >&2; exit 7; fi
 		t.Fatal(err)
 	}
 	code, _, diagnostic := bootstrapCall(t, script, []string{"PATH=" + tools, "src=" + f.src, "BEAM=" + beam, "bootstrap=" + bootstrap, "mode=build", "FAIL_BUILD=1"}, nil)
-	if want := "dummy compiler failure\ninstall.sh: couldn't build Beam (go's errors are above), so nothing was installed; Beam needs Go 1.24 or newer\n"; code != 1 || diagnostic != want {
+	if want := "dummy compiler failure\ninstall.sh: couldn't build Rimokon (go's errors are above), so nothing was installed; Rimokon needs Go 1.24 or newer\n"; code != 1 || diagnostic != want {
 		t.Errorf("failed first bootstrap: %d, %q", code, diagnostic)
 	}
 	wantAbsent(t, beam)
@@ -221,7 +221,7 @@ func TestBootstrapMissingCompilerDiagnosticsAndDispatch(t *testing.T) {
 			if !strings.Contains(diagnostic, "no verified native installer") || !strings.Contains(diagnostic, "Go 1.24") {
 				t.Errorf("legacy uninstall transition: %q", diagnostic)
 			}
-		} else if diagnostic != "install.sh: Beam needs Go 1.24 or newer to build Beam.\nInstall Go (https://go.dev/dl/, or your distribution's golang package), then run ./install.sh again. Nothing was installed.\n" {
+		} else if diagnostic != "install.sh: Rimokon needs Go 1.24 or newer to build Rimokon.\nInstall Go (https://go.dev/dl/, or your distribution's golang package), then run ./install.sh again. Nothing was installed.\n" {
 			t.Errorf("missing compiler %s: %q", mode, diagnostic)
 		}
 	}
