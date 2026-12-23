@@ -33,10 +33,11 @@ func TestCIUpgradesFromAPublishedProgram(t *testing.T) {
 	if !regexp.MustCompile(`(?m)^          SHA256: [0-9a-f]{64}$`).MatchString(step) {
 		t.Error("the published program's hash isn't pinned")
 	}
-	if strings.Contains(step, "if:") || strings.Contains(step, "continue-on-error:") {
-		t.Error("the upgrade suite must run and report failure")
+	// Once, in the shard without the caster's tests. No other condition, and a failure counts
+	if !strings.HasPrefix(step, "        if: matrix.shard == 'other'\n") || strings.Count(step, "if:") != 1 || strings.Contains(step, "continue-on-error:") {
+		t.Error("the upgrade suite must run in the shard \"other\", and report failure")
 	}
-	// contract/caster takes 9 to 9.5 min: nothing more beside it
+	// Not beside the other contracts: it would slow them
 	if strings.Contains(contracts, "RIMOKON_FROM") {
 		t.Error("the upgrade suite runs beside the other contracts")
 	}
