@@ -51,10 +51,10 @@ If the remote loses its connection while typing, it keeps the draft in the text 
 
 Rimokon (the `rimokon` command) and the widget install separately, in either order:
 
-- **Rimokon first** (from the AUR, say: `yay -S rimokon-bin`): `beam setup` sets up your TV and then, on Omarchy, offers to put the widget on the bar. It asks first, and changes nothing on the bar without a yes; with no terminal to ask in, it doesn't ask or change anything.
-- **The widget first:** add it from its own repo (below). Until `beam` is on the `PATH`, its panel shows **Install Rimokon**, which opens a terminal running the install: `yay -S --needed rimokon-bin` (or `paru -S --needed rimokon-bin`) on Arch and Omarchy, else `nix profile install github:eyadsibai/beam-tv` or `brew install eyadsibai/tap/rimokon` when you have Nix or Homebrew, else a pointer to the [install steps](../README.md#install). While `beam` is missing, the widget looks for it on the `PATH` (every 20 seconds for 10 minutes after **Install Rimokon**, else every 2 minutes); once it's there, the panel offers **Set up your TV**.
+- **Rimokon first** (from the AUR, say: `yay -S beam-tv-bin`, and `rimokon-bin` from v0.13.0): `beam setup` sets up your TV and then, on Omarchy, offers to put the widget on the bar. It asks first, and changes nothing on the bar without a yes; with no terminal to ask in, it doesn't ask or change anything.
+- **The widget first:** add it from its own repo (below). Until `beam` is on the `PATH`, its panel shows **Install Beam** (**Install Rimokon** from v0.13.0), which opens a terminal running the install: `yay -S --needed beam-tv-bin` (or `paru -S --needed beam-tv-bin`) on Arch and Omarchy, else `nix profile install github:eyadsibai/beam-tv` or `brew install eyadsibai/tap/beam-tv` when you have Nix or Homebrew, else a pointer to the [install steps](../README.md#install). While `beam` is missing, the widget looks for it on the `PATH` (every 20 seconds for 10 minutes after **Install Rimokon**, else every 2 minutes); once it's there, the panel offers **Set up your TV**.
 
-The widget comes from its own repo, which is copied from each Rimokon release (not from every change), so it matches the `beam` that release ships; `omarchy plugin update eyad.rimokon` keeps it current. If the widget is ever newer than your `beam`, or Quickshell is missing, its panel says so under **Remote** ("Update Rimokon to open the remote and the caster", "The remote needs Quickshell") instead of opening nothing:
+The widget comes from its own repo, which is copied from each Rimokon release (not from every change), so it matches the `beam` that release ships; `omarchy plugin update eyad.beam` (`eyad.rimokon` from v0.13.0) keeps it current. If the widget is ever newer than your `beam`, or Quickshell is missing, its panel says so under **Remote** ("Update Rimokon to open the remote and the caster", "The remote needs Quickshell") instead of opening nothing:
 
 ```sh
 omarchy plugin add https://github.com/eyadsibai/omarchy-beam-plugin --enable
@@ -66,7 +66,7 @@ After `install.sh`, which copied the plugin in, put the widget on the bar once i
 omarchy plugin enable eyad.rimokon
 ```
 
-Upgrading the older widget? After updating Rimokon, run `rimokon --widget-migrate`. The migration preserves its place and settings, including when the new widget was already added in its default position. If both widgets have custom settings or positions, disable the one you do not want before running the migration. Its `omarchy-shell eyad.beam` shortcuts remain accepted by the new plugin.
+Upgrading the older widget? After updating to v0.13.0, run `rimokon --widget-migrate`. The migration preserves its place and settings, including when the new widget was already added in its default position. If both widgets have custom settings or positions, disable the one you do not want before running the migration. Its `omarchy-shell eyad.beam` shortcuts remain accepted by the new plugin.
 
 The widget is a single icon, so it fits a vertical bar (at the left or right) as well as one at the top or bottom.
 

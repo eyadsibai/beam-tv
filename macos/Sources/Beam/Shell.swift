@@ -549,7 +549,7 @@ enum BeamLog {
         }
         func same(_ first: String, _ second: String) -> Bool {
             var a = stat(), b = stat()
-            return Darwin.stat(first, &a) == 0 && Darwin.stat(second, &b) == 0 &&
+            return stat(first, &a) == 0 && stat(second, &b) == 0 &&
                 a.st_dev == b.st_dev && a.st_ino == b.st_ino
         }
         return !inUse(new) && there(old) && !same(old, new) ? old : new
