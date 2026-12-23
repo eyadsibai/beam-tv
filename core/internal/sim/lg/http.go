@@ -313,8 +313,13 @@ func (s *Sim) transition(action, body, from string, status int, reply *string) {
 		return
 	case "Stop", "Pause", "Seek":
 		l.at, l.resumed = time.Time{}, time.Time{}
-		if action == "Seek" && from == "PLAYING" && load.SeekBehind > 0 {
-			s.player.GoesOnLate(load.SeekBehind)
+		if action == "Seek" && from == "PLAYING" {
+			to := time.Duration(s.player.State().Position) * time.Second
+			if load.Keyframes > 0 && to%load.Keyframes > 0 {
+				s.player.LandsOn(to.Truncate(load.Keyframes), load.SeekBehind)
+			} else if load.SeekBehind > 0 {
+				s.player.GoesOnLate(load.SeekBehind)
+			}
 		}
 		return
 	}

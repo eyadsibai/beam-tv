@@ -1013,6 +1013,9 @@ func (p *queuePlayer) pause() {
 
 var relativeRe = regexp.MustCompile(`^[+-][0-9]{1,9}$`)
 
+// forward is whether a seek is by so much forward.
+func forward(where string) bool { return relativeRe.MatchString(where) && where[0] == '+' }
+
 // noJump is what a TV did, when it refused one.
 const noJump = " didn't take the jump"
 
@@ -1055,24 +1058,30 @@ func (p *queuePlayer) seek(where string) error {
 		if !p.tv.screen.seek(to) { // it goes on as it was, and what the TV says is believed (#782)
 			return refusal("the TV" + noJump)
 		}
-		now := p.now()
-		if p.goesOn.IsZero() {
-			p.taken = taken{}
-		}
-		p.taken = p.taken.takes(to, p.sure(), p.where(), now)
-		p.goesTo(to)
-		p.runsFrom, p.stand, p.held = time.Time{}, time.Time{}, false
-		p.midRun, p.wentOn = time.Time{}, time.Time{}
-		p.pausing = pausing{open: true}
-		p.clock.from = to - p.offset // the jump there isn't its clock moving
-		// it plays on from there, though what the TV says isn't believed until its clock is seen
-		// to run from there, or graceSeek is over (#645, #666)
-		p.goesOn = now.Add(seekLag(p.tv.lg))
-		p.runsFrom = p.goesOn
-		p.graceEnd = p.now().Add(graceSeek)
-		p.loadGrace, p.clock.sameSince = false, time.Time{}
+		p.jumped(to)
+		p.taken.onward = forward(where)
 	}
 	return nil
+}
+
+// jumped is for a playing or paused TV that has taken a jump.
+func (p *queuePlayer) jumped(to float64) {
+	now := p.now()
+	if p.goesOn.IsZero() {
+		p.taken = taken{}
+	}
+	p.taken = p.taken.takes(to, p.sure(), p.where(), now)
+	p.goesTo(to)
+	p.runsFrom, p.stand, p.held = time.Time{}, time.Time{}, false
+	p.midRun, p.wentOn = time.Time{}, time.Time{}
+	p.pausing = pausing{open: true}
+	p.clock.from = to - p.offset // the jump there isn't its clock moving
+	// it plays on from there, though what the TV says isn't believed until its clock is seen
+	// to run from there, or graceSeek is over (#645, #666)
+	p.goesOn = now.Add(seekLag(p.tv.lg))
+	p.runsFrom = p.goesOn
+	p.graceEnd = p.now().Add(graceSeek)
+	p.loadGrace, p.clock.sameSince = false, time.Time{}
 }
 
 func (p *queuePlayer) savePosition() {
@@ -1180,6 +1189,13 @@ func (p *queuePlayer) Poll() {
 				p.ease(p.sure(), shown, read, true)
 			}
 			if !runs {
+				break
+			}
+			if to, ok := p.taken.further(p.length); ok && p.tv.screen.seek(to) {
+				p.log("INFO", "the TV landed before where it was; on to "+clock(to))
+				p.goesTo(p.offset + at) // that's its old place now
+				p.runsFrom, p.goesOn = time.Time{}, time.Time{}
+				p.jumped(to)
 				break
 			}
 			settled, p.graceEnd = true, time.Time{} // it's at the new place: it's followed from here, as in normal play

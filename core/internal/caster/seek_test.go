@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -75,6 +76,16 @@ type follower struct {
 	said  func() float64 // where the TV said it was at the last look
 	doing func() string
 	do    func(cmd string) // pause, resume, or seek and where
+	told  func() float64   // where the TV was last told to go
+}
+
+// lastSeek is where a TV was last told to go.
+func lastSeek(tv *stage) float64 {
+	to := math.NaN()
+	for _, s := range tv.told {
+		fmt.Sscanf(s, "seek %g", &to)
+	}
+	return to
 }
 
 var followers = []struct {
@@ -100,11 +111,13 @@ var followers = []struct {
 				k.after(0)
 			},
 			shows: func() float64 { return float64(k.shows()) }, sure: k.sure, said: func() float64 { return tv.at }, doing: func() string { return k.state },
-			do: func(cmd string) { k.do(strings.Fields(cmd)[0], nil, strings.Fields(cmd)[1:]...) }}
+			do:   func(cmd string) { k.do(strings.Fields(cmd)[0], nil, strings.Fields(cmd)[1:]...) },
+			told: func() float64 { return lastSeek(tv) }}
 	}},
 	{"broadcast", func(t *testing.T, kind string, from, to float64, says said) follower {
 		now := time.Unix(1_800_000_000, 0)
-		g := &broadcast{now: func() time.Time { return now }, ctx: context.Background(), changed: func() {}, formats: map[bool]*format{false: {}}}
+		g := &broadcast{now: func() time.Time { return now }, ctx: context.Background(), changed: func() {}, formats: map[bool]*format{false: {}},
+			log: func(string, string) {}}
 		screen := &stage{say: looked{state: "PLAYING"}, at: from, length: 7200}
 		m := &member{g: g, tv: tv{screen: screen, lg: kind == "lg"}, kind: kind, via: "dlna", state: "playing", mode: "direct", at: from, seen: now, length: 7200}
 		g.members = []*member{m}
@@ -126,15 +139,20 @@ var followers = []struct {
 			},
 			shows: func() float64 { return math.Floor(m.shown()) }, sure: m.sure, said: func() float64 { return screen.at }, doing: func() string { return m.state },
 			do: func(cmd string) {
-				if _, err := fmt.Sscanf(cmd, "seek %g", &g.from); err == nil {
-					m.jump = true
+				where, seek := strings.CutPrefix(cmd, "seek ")
+				if by, _ := strconv.ParseFloat(where, 64); seek {
+					if g.onward = forward(where); g.onward {
+						by += m.where()
+					}
+					g.from, m.jump = by, true
 				} else {
 					g.paused, g.pauses = cmd == "pause", g.pauses+1
 				}
 				if err := m.catchUp(); err != nil {
 					t.Fatal(err)
 				}
-			}}
+			},
+			told: func() float64 { return lastSeek(screen) }}
 	}},
 }
 
