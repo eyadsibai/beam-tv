@@ -15,22 +15,10 @@ import (
 var oldInstallCommand = regexp.MustCompile(`(?:\binstall|\badd|\brun|\byay -S\w*|\bparu -S\w*)\b[^\n` + "`" + `<]*?` +
 	`(?:omarchy-beam-plugin|eyadsibai/tap/beam|[^@\w]beam-tv(?:-bin)?\b)`)
 
-// oldInstallPages may still have them, each with its reason. Once a page has none, it must go.
-var oldInstallPages = map[string]string{
-	"site/index.html": "until the new page is in (#737)",
-}
-
 func oldInstallProblems(pages map[string]string) []string {
 	var problems []string
 	for file, text := range pages {
-		found := oldInstallCommand.FindAllStringIndex(text, -1)
-		if why, ok := oldInstallPages[file]; ok {
-			if len(found) == 0 {
-				problems = append(problems, fmt.Sprintf("%s has no old install command any more: take it off the list (%s)", file, why))
-			}
-			continue
-		}
-		for _, at := range found {
+		for _, at := range oldInstallCommand.FindAllStringIndex(text, -1) {
 			problems = append(problems, fmt.Sprintf("%s:%d installs what has the old name: %s", file,
 				strings.Count(text[:at[0]], "\n")+1, text[at[0]:at[1]]))
 		}
