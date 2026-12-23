@@ -41,7 +41,7 @@ If you are upgrading from an earlier version with a plain config, [convert it on
 
 Turn on your TVs and run `beam setup`: it searches for your TVs and speakers, then pairs and names the one you pick. The discovery scan usually takes a few seconds, with a twelve-second network search budget. Run it again for each of the others. Then check which TV Beam controls when you don't name one.
 
-This scan combines SSDP, Android TV and Cast mDNS, and bounded queries to nearby device ports. Directed discovery covers a connected network up to a /22, so it can find supported TVs even when the firewall drops some SSDP replies. Casting still requires the TV to reach this computer.
+This scan combines SSDP, Android TV, Cast, Sonos and HEOS mDNS, and bounded queries to nearby device ports. Directed discovery covers a connected network up to a /22 and checks reachable Sonos, HEOS and MusicCast descriptions, so it can find supported TVs and speakers even when the firewall drops some SSDP replies. Casting still requires the TV to reach this computer.
 
 ```sh
 beam tvs       # see which TV is selected

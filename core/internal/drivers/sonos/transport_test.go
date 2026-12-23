@@ -1,6 +1,13 @@
 package sonos
 
 import (
+	"context"
+	"fmt"
+	"html"
+	"net"
+	"net/http"
+	"net/netip"
+	"strings"
 	"testing"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
@@ -21,5 +28,31 @@ func TestCoordinatorLocationStaysWithinTransportBoundary(t *testing.T) {
 				t.Errorf("%s: accepted coordinator location %s", host, location)
 			}
 		}
+	}
+}
+
+// The discovery scan stores only small, corroboratable group views. A large
+// response cannot keep unbounded topology maps for every detected address.
+func TestDiscoveryGroupBoundsMembers(t *testing.T) {
+	f := newFake(t)
+	var topology strings.Builder
+	topology.WriteString(`<ZoneGroupState><ZoneGroups><ZoneGroup Coordinator="RINCON_1">`)
+	for i := 1; i <= 129; i++ {
+		fmt.Fprintf(&topology, `<ZoneGroupMember UUID="RINCON_%d" Location="http://127.0.0.%d:1400/xml/device_description.xml"/>`, i, i)
+	}
+	topology.WriteString(`</ZoneGroup></ZoneGroups></ZoneGroupState>`)
+	f.on("GetZoneGroupState", func(w http.ResponseWriter) {
+		fmt.Fprintf(w, `<Envelope><Body><GetZoneGroupStateResponse><ZoneGroupState>%s</ZoneGroupState></GetZoneGroupStateResponse></Body></Envelope>`, html.EscapeString(topology.String()))
+	})
+	previous := dial
+	defer func() { dial = previous }()
+	dial = func(ctx context.Context, network, address string) (net.Conn, error) {
+		if address != "127.0.0.1:1400" {
+			t.Errorf("unexpected discovery target %s", address)
+		}
+		return previous(ctx, network, f.srv.Listener.Addr().String())
+	}
+	if leader, members := ReadGroup(t.Context(), netip.MustParseAddr("127.0.0.1"), "RINCON_1"); leader.IsValid() || len(members) != 0 {
+		t.Errorf("oversized discovery group retained %d members", len(members))
 	}
 }

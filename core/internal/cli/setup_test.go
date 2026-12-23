@@ -105,6 +105,51 @@ func TestSetup(t *testing.T) {
 	}
 }
 
+func TestSetupKeepsAndReportsMissingSpeaker(t *testing.T) {
+	const conf = "[speaker.den]\nkind = 'sonos'\nhost = '127.77.0.2'\n"
+	for _, tc := range []struct {
+		name string
+		args []string
+		want bool
+	}{
+		{"whole search", nil, true},
+		{"that speaker", []string{"127.77.0.2"}, true},
+		{"another address", []string{"127.77.0.3"}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			setupBox(t, conf)
+			_, out, errs, _ := runBeam(t, append([]string{"setup"}, tc.args...)...)
+			if got := configNow(t); got != conf {
+				t.Fatalf("saved speaker changed: %q", got)
+			}
+			said := strings.Contains(out+errs, "saved speaker 'den' wasn't found; keeping it")
+			if said != tc.want {
+				t.Errorf("missing-speaker message: %v, want %v\n%s\n%s", said, tc.want, out, errs)
+			}
+		})
+	}
+}
+
+func TestSetupKeepsSavedMemberOfDiscoveredSpeakerGroup(t *testing.T) {
+	const conf = "[speaker.den]\nkind = 'sonos'\nhost = '127.77.0.2'\n"
+	setupBox(t, conf, discover.Device{IP: "127.77.0.3", Kind: "sonos", Name: "Lounge", MemberAddresses: []string{"127.77.0.2"}})
+	code, out, errs, _ := runBeam(t, "setup")
+	if code != 0 || configNow(t) != conf || strings.Contains(out+errs, "wasn't found") || strings.Contains(out, "save the speakers found") {
+		t.Fatalf("known group member was treated as a new or missing speaker: code %d, config %q\n%s\n%s", code, configNow(t), out, errs)
+	}
+}
+
+func TestSpeakerGroupPrefersMatchingSavedKind(t *testing.T) {
+	const conf = "[speaker.wrong_kind]\nkind = 'heos'\nhost = '127.77.0.3'\n[speaker.member]\nkind = 'sonos'\nhost = '127.77.0.2'\n"
+	group := discover.Device{IP: "127.77.0.3", Kind: "sonos", MemberAddresses: []string{"127.77.0.2"}}
+	if got := namesOf(readTestSettings(t, conf))(group); got != "member" {
+		t.Errorf("confirmed Sonos group matched the wrong saved speaker: %q", got)
+	}
+	if got := namesOf(readTestSettings(t, conf+"[speaker.leader]\nkind = 'sonos'\nhost = '127.77.0.3'\n"))(group); got != "leader" {
+		t.Errorf("confirmed leader did not take precedence: %q", got)
+	}
+}
+
 // Nothing of a TV that isn't there after all stays (the local TCP ports refuse).
 func TestSetupOfOneThatDoesntAnswer(t *testing.T) {
 	host := refuseSetupPorts(t, 3001, 8001, 8002, 6466, 6467)
