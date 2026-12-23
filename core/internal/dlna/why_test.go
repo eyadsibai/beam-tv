@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -43,7 +44,7 @@ func TestWhyHasNoAddress(t *testing.T) {
 	}
 	host := strings.TrimPrefix(srv.URL, "http://")
 	srv.Close()
-	if got := why(5 * time.Second); !strings.Contains(strings.ToLower(got), "refused") || strings.Contains(got, host) || strings.Contains(got, "127.0.0.1") {
+	if got := why(5 * time.Second); !regexp.MustCompile(`^\[Errno \d+\] Connection refused$`).MatchString(got) || strings.Contains(got, host) {
 		t.Errorf("gone: %q", got)
 	}
 }
