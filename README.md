@@ -39,7 +39,9 @@ Install Beam with `brew install eyadsibai/tap/beam-tv` on macOS, `yay -S beam-tv
 
 If you are upgrading from an earlier version with a plain config, [convert it once](docs/configuration.md#upgrading-to-v0110) with `beam settings migrate` before using settings-dependent commands. The converter arrived in v0.11.0 and will be removed in a later release.
 
-Turn on your TVs and run `beam setup`: it finds your TVs and speakers in about 4 seconds, then pairs and names the one you pick. Run it again for each of the others. Then check which TV Beam controls when you don't name one.
+Turn on your TVs and run `beam setup`: it searches for your TVs and speakers, then pairs and names the one you pick. The discovery scan usually takes a few seconds, with a twelve-second network search budget. Run it again for each of the others. Then check which TV Beam controls when you don't name one.
+
+This scan combines SSDP, Android TV and Cast mDNS, and bounded queries to nearby device ports. Directed discovery covers a connected network up to a /22, so it can find supported TVs even when the firewall drops some SSDP replies. Casting still requires the TV to reach this computer.
 
 ```sh
 beam tvs       # see which TV is selected

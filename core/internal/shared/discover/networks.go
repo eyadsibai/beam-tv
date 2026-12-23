@@ -17,12 +17,13 @@ type Network struct {
 	far    bool         // a router is between: no multicast gets there
 }
 
-// maxAddresses is how many addresses a network may have to be asked one by one.
+// maxAddresses bounds a supplied Search prefix. Scan the whole link up to /22,
+// or the local /24 of a larger link.
 const maxAddresses = 1024
 
 // notLANs are how the interfaces of containers, virtual machines, VPNs and macOS's own links
 // (AirDrop, tunnels) start: nobody's TV is there.
-var notLANs = []string{"docker", "br-", "veth", "virbr", "tailscale", "wg", "tun", "zt",
+var notLANs = []string{"docker", "br-", "veth", "virbr", "podman", "cni", "lxcbr", "vmnet", "vboxnet", "tailscale", "wg", "tun", "zt",
 	"utun", "awdl", "llw", "gif", "stf", "anpi", "ap"}
 
 // lans are the only addresses looked at: the private ones, link-local, and TEST-NET-1, which is
@@ -134,7 +135,7 @@ func networksOf(name string, flags net.Flags, addrs []net.Addr) []Network {
 			continue
 		}
 		n := Network{Own: own, Link: netip.PrefixFrom(own, bits).Masked()}
-		if n.Search = n.Link; 1<<(32-bits) > maxAddresses {
+		if n.Search = n.Link; bits < 22 {
 			n.Search = netip.PrefixFrom(own, 24).Masked()
 		}
 		nets = append(nets, n)

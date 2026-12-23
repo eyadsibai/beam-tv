@@ -143,10 +143,11 @@ func TestNetwork_TheSearchComesFromTheCastingPort(t *testing.T) {
 // search, or takes them once the search has the casting port ("after"), or holds the casting
 // port over TCP ("casting").
 type besides struct {
-	found [][]found
-	sent  map[string][]string
-	from  map[int]bool // the ports the devices were searched from
-	said  string
+	found  [][]found
+	sent   map[string][]string
+	from   map[int]bool // the ports the devices were searched from
+	said   string
+	failed map[int]int // exit codes of unsuccessful searches
 }
 
 var answerLate = []contract.Device{with(bravia, late(0.5)), with(chromecast, late(0.5))}
@@ -163,13 +164,17 @@ func (h *home) beside(when string, ports []int, beams int, devices []contract.De
 		h.t.Fatalf("the neighbour: exit %d, %q", r.Code, r.Err)
 	}
 	var got struct {
-		Found [][]found
-		Sent  map[string][]string
+		Found  [][]found
+		Sent   map[string][]string
+		Failed map[int]int
 	}
 	if err := json.Unmarshal([]byte(r.Out), &got); err != nil {
 		h.t.Fatalf("the neighbour: %v: %q", err, r.Out)
 	}
-	return besides{got.Found, got.Sent, askedFrom(r.Heard), r.Err}
+	if beams == 1 && len(got.Failed) != 0 {
+		h.t.Fatalf("one search failed: %v, %q", got.Failed, r.Err)
+	}
+	return besides{found: got.Found, sent: got.Sent, from: askedFrom(r.Heard), said: r.Err, failed: got.Failed}
 }
 
 func both() []found { return []found{braviaFound, castFound} }
@@ -264,10 +269,18 @@ func TestNetwork_BesideAMediaServerAndABrowser(t *testing.T) {
 func TestNetwork_TwoSearchesAtOnce(t *testing.T) {
 	h := newHome(t)
 	b := h.beside("before", nil, 2, answerLate, h.on())
-	if !slices.EqualFunc(b.found, [][]found{both(), both()}, slices.Equal) {
-		t.Errorf("found %+v", b.found)
+	if len(b.found) != 2 || len(b.failed) != 1 {
+		t.Fatalf("want one completed search and one failed search: %+v, %v", b.found, b.failed)
 	}
-	if !b.from[8765] || len(b.from) < 2 {
+	for i, code := range b.failed {
+		if i < 0 || i > 1 || code != 1 || len(b.found[i]) != 0 || !slices.Equal(b.found[1-i], both()) {
+			t.Errorf("want one result and one refusal: %+v, %v", b.found, b.failed)
+		}
+	}
+	if !strings.Contains(b.said, "another network search is running; try again when it finishes") {
+		t.Errorf("missing busy-search refusal: %q", b.said)
+	}
+	if !b.from[8765] || len(b.from) != 1 {
 		t.Errorf("searched from %v", b.from)
 	}
 }

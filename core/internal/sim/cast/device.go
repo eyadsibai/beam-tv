@@ -130,11 +130,13 @@ func (s *Sim) playingLocked(url, state string) {
 	s.broadcastMediaLocked(nil)
 }
 
-func (s *Sim) foreignLocked() {
+func (s *Sim) foreignLocked(announce bool) {
 	m := s.media
 	m.info, m.at, m.since, m.state = videoInfo(foreignURL, "Someone else's", s.duration), 0, time.Now(), "PLAYING"
 	m.id, m.active = s.nextLocked(), []any{}
-	s.broadcastMediaLocked(nil)
+	if announce {
+		s.broadcastMediaLocked(nil)
+	}
 }
 
 func supports(a *app, ns string) bool { return slices.Contains(a.namespaces, ns) }

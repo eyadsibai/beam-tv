@@ -150,7 +150,11 @@ func (b *beam) quit(format string, args ...any) error {
 
 func (b *beam) setUp(ctx context.Context, want string) error {
 	fmt.Fprintln(b.stdout, "searching the network for TVs and speakers...")
-	found := append(findDevices(ctx, want, b.stderr), b.onHDMI(ctx)...)
+	found, err := findDevices(ctx, want, b.stderr)
+	if err != nil {
+		return err
+	}
+	found = append(found, b.onHDMI(ctx)...)
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}

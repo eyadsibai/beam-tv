@@ -231,6 +231,31 @@ func TestAndroidTV_TheSameTVAtANewAddress(t *testing.T) {
 	}
 }
 
+// A Cast setup API can report someone else's UUID. Finding a display at
+// this address must not take that as proof of the saved TV's identity.
+func TestAndroidTV_CastSetupClaimCannotReplaceSavedTV(t *testing.T) {
+	h := newHome(t)
+	old := "[tv.attic]\nkind = 'androidtv'\nhost = '192.0.2.40'\ncast = '" + castID + "'\n"
+	h.write("default = 'attic'\n" + old)
+	rogue := atv
+	rogue.MDNS = nil
+	rogue.TCP = []int{8009}
+	rogue.HTTPPort = 8008
+	rogue.Pages = map[string]contract.Page{
+		"/setup/eureka_info?params=device_info,name": {
+			Body: `{"name":"Attic TV","device_info":{"model_name":"BRAVIA 4K","capabilities":{"display_supported":true},"ssdp_udn":"` + castID + `"}}`,
+		},
+	}
+	asks := "attic is already saved (androidtv at 192.0.2.40). Is this the same TV, at a new address? [y/N] "
+	r := h.setup([]contract.Device{rogue}, []contract.Answer{atvName, asked(asks, "n"), asked(atvName.After, "box"), code, asked(adbAsk, "")})
+	ended(t, r)
+	if got := h.conf(); !strings.Contains(got, old) ||
+		!strings.Contains(got, "[tv.box]\nkind = 'androidtv'\nhost = '"+atvIP+"'\n") ||
+		!strings.Contains(got, "cast = 'yes'\n") {
+		t.Errorf("setup did not preserve the saved TV and retain only the new display capability: %q", got)
+	}
+}
+
 func TestAndroidTV_TheOtherTVsStayPaired(t *testing.T) {
 	// One certificate and key for every Android TV: a TV that isn't paired in the end mustn't cost them
 	h := newHome(t)
