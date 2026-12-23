@@ -178,7 +178,7 @@ func tellDMR(t *testing.T, s *Sim, action, args string) (int, string, time.Durat
 	}
 	req.Header.Set("SOAPAction", `"`+urn+"#"+action+`"`)
 	began := time.Now()
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := simtest.HTTP.Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -581,7 +581,7 @@ func TestFromGo(t *testing.T) {
 	}
 
 	// the same, over /_sim/ as the contract harness asks
-	resp, err := (&http.Client{Timeout: 10 * time.Second}).Get(fmt.Sprintf("http://%s:%d/_sim/state", s.Host(), s.ControlPort()))
+	resp, err := simtest.HTTP.Get(fmt.Sprintf("http://%s:%d/_sim/state", s.Host(), s.ControlPort()))
 	if err != nil {
 		t.Fatal(err)
 	}
