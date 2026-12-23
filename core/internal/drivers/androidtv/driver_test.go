@@ -19,6 +19,7 @@ import (
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
 	"github.com/eyadsibai/beam-tv/core/internal/drivers/androidtv/remotev2"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/apps"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 	"github.com/eyadsibai/beam-tv/core/internal/sim/atvremote"
 )
@@ -616,10 +617,32 @@ func TestClose(t *testing.T) {
 	s.Close() // nowhere to say it
 }
 
+func TestFindAppDottedDisplayName(t *testing.T) {
+	// The static catalogue currently has no dotted display names. Add a
+	// fixture proving that a literal-looking substring can name an app.
+	old := apps.Catalog
+	apps.Catalog = append(append([]apps.App(nil), old...),
+		apps.App{Label: "Watcha.TV Films", AndroidTV: "com.example.watcha"})
+	t.Cleanup(func() { apps.Catalog = old })
+	for query, want := range map[string]string{
+		"watcha.tv":           "com.example.watcha",
+		"WATCHA.TV":           "com.example.watcha",
+		"com.Example.Missing": "com.Example.Missing",
+		"Prime.Video":         "Prime.Video",
+	} {
+		a, err := (&Driver{}).findApp([]string{query})
+		if err != nil || a.ID != want {
+			t.Errorf("%q: got %v, %v; want %q", query, a, err, want)
+		}
+	}
+}
+
 func TestFindApp(t *testing.T) {
 	for words, want := range map[string]device.App{"netflix": {ID: "com.netflix.ninja"}, "Prime Video": {ID: "com.amazon.amazonvideo.livingroom"},
 		"jelly": {ID: "org.jellyfin.androidtv"}, "Prime V": {ID: "com.amazon.amazonvideo.livingroom"},
 		"com.example.app": {ID: "com.example.app"}, "spotify:track:x": {ID: "spotify:track:x", Name: "the link"},
+		"Prime.Video": {ID: "Prime.Video"}, "spotify:": {ID: "spotify:", Name: "the link"},
+		"youtube.leanback.v4":      {ID: "com.google.android.youtube.tv"},
 		"1.x:y":                    {ID: "1.x:y"},
 		"https://example.com/?t=s": {ID: "https://example.com/?t=s", Name: "the link"}} {
 		if a, err := (&Driver{}).findApp(strings.Fields(words)); err != nil || a != want {
