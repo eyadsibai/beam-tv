@@ -288,4 +288,4 @@ _beam() {
   esac
 }
 
-complete -o bashdefault -o default -F _beam beam cast tv-screen dlna
+complete -o bashdefault -o default -F _beam beam rimokon cast tv-screen dlna

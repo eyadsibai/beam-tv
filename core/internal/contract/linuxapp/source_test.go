@@ -200,7 +200,7 @@ func TestSourceLinuxAppDocumentsIconFont(t *testing.T) {
 			t.Errorf("%s does not explain optional standalone icon font", file)
 		}
 	}
-	for _, pkg := range []string{"beam-tv", "beam-tv-bin"} {
+	for _, pkg := range []string{"rimokon", "rimokon-bin"} {
 		if !strings.Contains(readSource(t, "packaging", "aur", pkg, "PKGBUILD"), "ttf-jetbrains-mono-nerd:") {
 			t.Errorf("%s lacks optional icon-font dependency", pkg)
 		}

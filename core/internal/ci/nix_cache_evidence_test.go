@@ -106,7 +106,7 @@ func TestNixCheckedArtifactRequiresOwnNetwork(t *testing.T) {
 	ciWorkflowContains(t, "Nix checked wrapper", wrapper, "src = lib.cleanSource ./.;", "doCheck = true;")
 	ciWorkflowExcludes(t, "Nix checked wrapper", wrapper, "doCheck = false;", "|| true")
 	ciWorkflowContains(t, "Nix output identity", flake,
-		"default = beam-tv;", "beam-tv = self.packages.${pkgs.stdenv.hostPlatform.system}.default;")
+		"default = rimokon;", "beam-tv = rimokon;", "beam-tv = self.packages.${pkgs.stdenv.hostPlatform.system}.default;")
 
 	// The independent native unit and full packaged contract commands must
 	// require the outer or inner private network on Linux, respectively.

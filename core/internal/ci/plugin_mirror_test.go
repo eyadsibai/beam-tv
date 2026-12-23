@@ -67,7 +67,7 @@ func TestPluginMirrorRefusesUnpublishedOrUntrustedRelease(t *testing.T) {
 	peeled := `{"object":{"type":"commit","sha":"` + sha + `"}}`
 	assets := []map[string]any{}
 	var checksums strings.Builder
-	for _, name := range []string{"beam-linux-amd64", "beam-linux-arm64", "Beam-macOS.zip"} {
+	for _, name := range []string{"rimokon-linux-amd64", "rimokon-linux-arm64", "Rimokon-macOS.zip"} {
 		hash := fmt.Sprintf("%x", sha256.Sum256([]byte(name)))
 		fmt.Fprintf(&checksums, "%s  %s\n", hash, name)
 		assets = append(assets, map[string]any{"name": name, "size": 100, "state": "uploaded", "digest": "sha256:" + hash})
@@ -83,12 +83,46 @@ func TestPluginMirrorRefusesUnpublishedOrUntrustedRelease(t *testing.T) {
 	type fixture struct {
 		event, payload, tag, peeledTag, priorRuns, published, manifest, ref string
 	}
+	withManifest := func(f *fixture, contents string) {
+		f.manifest = contents
+		hash := fmt.Sprintf("%x", sha256.Sum256([]byte(contents)))
+		f.published = strings.ReplaceAll(f.published, manifestDigest, hash)
+	}
+	line, _, _ := strings.Cut(manifest, "\n")
+	duplicateAsset := func(f *fixture, asset map[string]any) {
+		var response map[string]any
+		if err := json.Unmarshal([]byte(f.published), &response); err != nil {
+			t.Fatal(err)
+		}
+		response["assets"] = append(response["assets"].([]any), asset)
+		data, err := json.Marshal(response)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.published = string(data)
+	}
 	cases := []struct {
 		name   string
 		change func(*fixture)
 		want   bool
 	}{
 		{"direct tag", func(f *fixture) {}, true},
+		{"historical release", func(f *fixture) {
+			for _, field := range []*string{&f.payload, &f.tag, &f.priorRuns, &f.published} {
+				*field = strings.ReplaceAll(*field, "v1.2.3", "v0.12.0")
+			}
+			oldNames := strings.NewReplacer("rimokon-linux-amd64", "beam-linux-amd64", "rimokon-linux-arm64", "beam-linux-arm64", "Rimokon-macOS.zip", "Beam-macOS.zip")
+			f.published = oldNames.Replace(f.published)
+			withManifest(f, oldNames.Replace(manifest))
+		}, true},
+		{"extra assets", func(f *fixture) {
+			withManifest(f, manifest+strings.Repeat("0", 64)+"  beam-linux-amd64\n"+strings.Repeat("1", 64)+"  rimokon-linux-amd64.deb\n")
+		}, true},
+		{"missing required line", func(f *fixture) { withManifest(f, strings.TrimPrefix(manifest, line+"\n")) }, false},
+		{"wrong required digest", func(f *fixture) { withManifest(f, strings.Replace(manifest, line[:64], strings.Repeat("0", 64), 1)) }, false},
+		{"duplicate required line", func(f *fixture) { withManifest(f, manifest+line+"\n") }, false},
+		{"duplicate required name with wrong digest", func(f *fixture) { withManifest(f, manifest+strings.Repeat("0", 64)+line[64:]+"\n") }, false},
+		{"invalid unrelated line", func(f *fixture) { withManifest(f, manifest+"not a checksum\n") }, false},
 		{"annotated tag", func(f *fixture) { f.tag = annotated }, true},
 		{"manual tag", func(f *fixture) { f.event = "workflow_dispatch"; f.payload = `{"inputs":{"tag":"v1.2.3"}}` }, true},
 		{"manual moved tag", func(f *fixture) {
@@ -110,14 +144,26 @@ func TestPluginMirrorRefusesUnpublishedOrUntrustedRelease(t *testing.T) {
 		{"same-named branch without tag", func(f *fixture) { f.tag = "" }, false},
 		{"draft", func(f *fixture) { f.published = strings.ReplaceAll(release, "false", "true") }, false},
 		{"old release", func(f *fixture) { f.published = strings.ReplaceAll(release, "v1.2.3", "v1.2.4") }, false},
+		{"duplicate incomplete asset metadata", func(f *fixture) {
+			duplicateAsset(f, map[string]any{"name": "rimokon-linux-amd64", "size": 0, "state": "new"})
+		}, false},
+		{"duplicate uploaded asset metadata", func(f *fixture) {
+			duplicateAsset(f, assets[0])
+		}, false},
+		{"missing digest metadata", func(f *fixture) {
+			f.published = strings.ReplaceAll(release, `"digest":`, `"absent":`)
+		}, false},
+		{"malformed asset size", func(f *fixture) {
+			f.published = strings.ReplaceAll(release, `"size":100`, `"size":"100"`)
+		}, false},
 		{"not uploaded", func(f *fixture) { f.published = strings.ReplaceAll(release, "uploaded", "new") }, false},
-		{"missing Mac asset", func(f *fixture) { f.published = strings.ReplaceAll(release, "Beam-macOS.zip", "other.zip") }, false},
+		{"missing Mac asset", func(f *fixture) { f.published = strings.ReplaceAll(release, "Rimokon-macOS.zip", "other.zip") }, false},
 		{"lookalike asset", func(f *fixture) { f.published = strings.ReplaceAll(release, "SHA256SUMS", "copy-SHA256SUMS-old") }, false},
 		{"empty asset", func(f *fixture) { f.published = strings.ReplaceAll(release, "\"size\":100", "\"size\":0") }, false},
 		{"missing release", func(f *fixture) { f.published = "" }, false},
-		{"manifest changed", func(f *fixture) { f.manifest = strings.ReplaceAll(manifest, "beam-linux-amd64", "wrong") }, false},
+		{"manifest changed", func(f *fixture) { f.manifest = strings.ReplaceAll(manifest, "rimokon-linux-amd64", "wrong") }, false},
 		{"unmatched manifest hash", func(f *fixture) {
-			f.published = strings.ReplaceAll(release, fmt.Sprintf("%x", sha256.Sum256([]byte("beam-linux-amd64"))), strings.Repeat("1", 64))
+			f.published = strings.ReplaceAll(release, fmt.Sprintf("%x", sha256.Sum256([]byte("rimokon-linux-amd64"))), strings.Repeat("1", 64))
 		}, false},
 	}
 	for _, tc := range cases {
@@ -125,12 +171,12 @@ func TestPluginMirrorRefusesUnpublishedOrUntrustedRelease(t *testing.T) {
 			f := fixture{"workflow_run", `{"workflow_run":` + run + `}`, direct, peeled, `{"workflow_runs":[` + run + `]}`, release, manifest, "refs/heads/main"}
 			tc.change(&f)
 			dir := t.TempDir()
-			tools := packagingTools(t, "bash", "jq", "mktemp", "rm", "sort", "cmp")
+			tools := packagingTools(t, "bash", "jq", "mktemp", "rm", "sort", "cmp", "awk")
 			testFile(t, filepath.Join(dir, "event"), f.payload, 0600)
 			testFile(t, filepath.Join(dir, "outputs"), "", 0600)
 			shell := "#!" + filepath.Join(tools, "bash") + "\nset -eu\n"
 			testFile(t, filepath.Join(tools, "gh"), shell+`case "$1:$2" in
-  api:repos/eyadsibai/beam-tv/git/ref/tags/v1.2.3) test -n "$TAG_JSON"; printf '%s\n' "$TAG_JSON" ;;
+  api:repos/eyadsibai/beam-tv/git/ref/tags/v1.2.3|api:repos/eyadsibai/beam-tv/git/ref/tags/v0.12.0) test -n "$TAG_JSON"; printf '%s\n' "$TAG_JSON" ;;
   api:repos/eyadsibai/beam-tv/git/tags/1234567890123456789012345678901234567890) printf '%s\n' "$PEELED" ;;
   api:repos/eyadsibai/beam-tv/actions/workflows/release.yml/runs\?*) printf '%s\n' "$PRIOR_RUNS" ;;
   api:repos/eyadsibai/beam-tv/releases/latest) test -n "$PUBLISHED"; printf '%s\n' "$PUBLISHED" ;;
@@ -150,7 +196,11 @@ esac
 				t.Fatal(err)
 			}
 			if tc.want {
-				if r.code != 0 || string(got) != "tag=v1.2.3\nsha="+sha+"\n" {
+				tag := "v1.2.3"
+				if tc.name == "historical release" {
+					tag = "v0.12.0"
+				}
+				if r.code != 0 || string(got) != "tag="+tag+"\nsha="+sha+"\n" {
 					t.Errorf("verified release was rejected: %+v, %q", r, got)
 				}
 			} else if r.code == 0 || len(got) != 0 {
