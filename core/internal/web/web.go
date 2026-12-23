@@ -354,7 +354,7 @@ func (q *request) maySend() bool {
 	// comes from outside a browser.
 	ext := q.extension()
 	if o, ok := q.Header["Origin"]; ok && ext == "" && o[0] != "http://"+q.Host {
-		q.refuse(403, "only the Beam extension or this server's own pages can send")
+		q.refuse(403, "only the Rimokon extension or this server's own pages can send")
 		return false
 	}
 	// The link goes in the JSON body; a query would put it in logs and the history
@@ -404,7 +404,7 @@ func (q *request) get() {
 		if q.authorized() {
 			start = "/?t=" + q.key()
 		}
-		body, _ := json.Marshal(object{"name": "Beam", "short_name": "Beam", "start_url": start, "display": "standalone",
+		body, _ := json.Marshal(object{"name": "Rimokon", "short_name": "Rimokon", "start_url": start, "display": "standalone",
 			"background_color": "#bcdccb", "theme_color": "#bcdccb",
 			"icons": []object{{"src": "/icon.svg", "sizes": "any", "type": "image/svg+xml"}}})
 		q.send(200, body, "application/manifest+json")

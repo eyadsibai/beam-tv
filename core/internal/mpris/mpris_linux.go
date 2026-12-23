@@ -23,6 +23,7 @@ import (
 
 	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/dbus"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/omarchy"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/runtime"
 )
 
@@ -355,7 +356,7 @@ func (b *bridge) handle(m *dbus.Message) {
 	switch m.Member {
 	case "Raise":
 		if canRaise() {
-			b.spawn("omarchy-shell", "eyad.beam", "remote")
+			b.spawnCommand(func() []string { return []string{"omarchy-shell", omarchy.PreferredID(b.ctx), "remote"} })
 		}
 	case "Quit":
 	case "Seek":
@@ -478,12 +479,17 @@ func (b *bridge) poke() {
 
 // spawn runs a command in the background; a failure is noted. (It mustn't wait for mu.)
 func (b *bridge) spawn(argv ...string) {
+	b.spawnCommand(func() []string { return argv })
+}
+
+func (b *bridge) spawnCommand(args func() []string) {
 	if b.ctx.Err() != nil { // the end: nothing new
 		return
 	}
 	b.work.Add(1)
 	go func() {
 		defer b.work.Done()
+		argv := args()
 		var errs strings.Builder
 		code, err := b.command(commandWait, io.Discard, &errs, argv...)
 		what := what(argv)

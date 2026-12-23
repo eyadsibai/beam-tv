@@ -206,7 +206,7 @@ yay -S beam-tv-bin                          # or paru -S beam-tv-bin
 beam setup                                  # on Omarchy, it offers to add the bar widget
 ```
 
-On Omarchy, Beam and its bar widget can come in either order. Install Beam first and `beam setup` offers to put the widget on the bar (it asks first). Or add the widget first, with `omarchy plugin add https://github.com/eyadsibai/omarchy-beam-plugin --enable`: until Beam is there, its panel shows **Install Beam**, which runs `yay -S --needed beam-tv-bin` in a terminal (or `paru`, or Nix or Homebrew off Arch).
+On Omarchy, Beam and its bar widget can come in either order. Install Beam first and `beam setup` offers to put the widget on the bar (it asks first). Or add the widget first, with `omarchy plugin add https://github.com/eyadsibai/omarchy-beam-plugin --enable`: until the CLI is there, its panel shows **Install Beam**, which runs `yay -S --needed beam-tv-bin` in a terminal (or `paru`, or Nix or Homebrew off Arch). From v0.13.0, `rimokon --widget-migrate` moves the old widget to the new one, with its place and settings.
 
 There are two packages; pick one:
 
@@ -240,7 +240,7 @@ git clone https://github.com/eyadsibai/beam-tv.git ~/dev/beam-tv
 beam setup
 ```
 
-`install.sh` links the commands into `~/.local/bin` and copies the bar plugin into `~/.config/omarchy/plugins/eyad.beam` (Omarchy won't validate or update a plugin made of links). Make sure `~/.local/bin` is on your `PATH`. On Omarchy it also adds a **TV** submenu to the Omarchy menu.
+`install.sh` links the commands into `~/.local/bin` and copies the bar plugin into `~/.config/omarchy/plugins/eyad.rimokon` (Omarchy won't validate or update a plugin made of links). Make sure `~/.local/bin` is on your `PATH`. On Omarchy it also adds a **TV** submenu to the Omarchy menu.
 
 `install.sh` needs [Go](https://go.dev/dl/) 1.24 or newer: it builds the single Go executable `beam`, including all TV and speaker drivers and the caster. Without Go it stops and installs nothing.
 

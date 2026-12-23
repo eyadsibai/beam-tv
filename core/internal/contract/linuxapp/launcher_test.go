@@ -14,7 +14,7 @@ import (
 
 func TestMain(m *testing.M) { contract.Main(m, nil) }
 
-const macMessage = "beam: on a Mac, the remote and the caster are in the Mac app (Beam, in the menu bar)\n"
+const macMessage = "beam: on a Mac, the remote and the caster are in the Mac app (Rimokon, in the menu bar)\n"
 
 func choicesHome(t *testing.T) *contract.Home {
 	t.Helper()
@@ -147,7 +147,7 @@ func TestWindowHelp(t *testing.T) {
 	if res.Code != 0 || !strings.Contains(res.Out, "--window --check") {
 		t.Fatalf("window capability missing from help: exit %d", res.Code)
 	}
-	panel, err := os.ReadFile(contract.Repo(".config", "omarchy", "plugins", "eyad.beam", "Panel.qml"))
+	panel, err := os.ReadFile(contract.Repo(".config", "omarchy", "plugins", "eyad.rimokon", "Panel.qml"))
 	if err != nil || !strings.Contains(string(panel), "--window --check") {
 		t.Fatalf("panel does not probe the window capability: %v", err)
 	}
@@ -203,7 +203,7 @@ func TestWindowMissingApp(t *testing.T) {
 		if runtime.GOOS == "darwin" {
 			h.Beam(args...).Want(1, "", macMessage)
 		} else {
-			h.Beam(args...).Want(5, "", "beam: the remote app isn't installed (share/beam-tv/apps/linux); update or reinstall Beam\n")
+			h.Beam(args...).Want(5, "", "beam: the remote app isn't installed (share/beam-tv/apps/linux); update or reinstall Rimokon\n")
 		}
 	}
 }
@@ -238,7 +238,7 @@ case $(cat "$HOME/answer") in
   old) echo "Function not found." ;;
   hung) exit 3 ;;
 esac`)
-	const old = "beam: the Beam app that's running is older than this beam and can't be told which TV to use; close its windows, then run this again\n"
+	const old = "beam: the Rimokon app that's running is older than this beam and can't be told which TV to use; close its windows, then run this again\n"
 	for _, tc := range []struct {
 		answer, window string
 		code           int

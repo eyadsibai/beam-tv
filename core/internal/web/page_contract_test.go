@@ -199,3 +199,22 @@ func TestIcon_IsTheLogo(t *testing.T) {
 		t.Errorf("fills %q and strokes %q, want persimmon keys on aubergine", fills, strokes)
 	}
 }
+
+// What a phone shows of the program's name: the tab, the home screen, and the page before a TV
+// has answered.
+func TestPage_ItsNameIsRimokon(t *testing.T) {
+	text := pageText(t)
+	for _, want := range []string{
+		"<title>Rimokon</title>",
+		`<meta name="apple-mobile-web-app-title" content="Rimokon">`,
+		`<span id="tv-name" dir="auto">Rimokon</span>`,
+		`<p class="muted" id="foot">Rimokon</p>`,
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("the page lacks %s", want)
+		}
+	}
+	if left := regexp.MustCompile(`(?:>|content=")Beam(?:<|")`).FindAllString(text, -1); left != nil {
+		t.Errorf("the page still shows the old name: %q", left)
+	}
+}

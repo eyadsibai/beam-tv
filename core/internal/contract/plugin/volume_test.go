@@ -143,7 +143,7 @@ Object.defineProperties(globalThis, {hasSonos:{get:()=>!!sonos.host}, sonosMuted
 function check(ok, why) { if (!ok) throw Error(why + ": " + JSON.stringify({tv,barVolumePending,command:barVolumeNotice.command})); }
 function send() { barVolumeTimer.running = false; flushBarVolume(); }
 queueBarVolume(30,false); queueBarVolume(31,true); send();
-check(calls.length === 1 && JSON.stringify(calls[0]) === JSON.stringify(["env","OMARCHY_SHELL_IPC_TIMEOUT=2s","omarchy-shell","-q","eyad.beam","tvVolume","den","31","true"]), "coalesce volume notices");
+check(calls.length === 1 && JSON.stringify(calls[0].slice(0,4)) === JSON.stringify(["env","OMARCHY_SHELL_IPC_TIMEOUT=2s","sh","-c"]) && calls[0][4].includes("omarchy-shell eyad.rimokon tvVolume") && JSON.stringify(calls[0].slice(5)) === JSON.stringify(["sh","den","31","true"]), "coalesce volume notices");
 queueBarVolume(32,false); send(); check(calls.length === 1 && barVolumePending.level === 32, "busy IPC keeps latest pending");
 clearBarVolume(); barVolumeNotice.running = false; send(); check(barVolumePending === null && calls.length === 1, "disconnected pipe never replays notice");
 queueBarVolume(35,true); send(); check(calls.length === 2, "fresh pipe sends a new observation");

@@ -408,6 +408,9 @@ func (s *session) prune(files fileInventory, all bool) error {
 }
 
 func (s *session) pruneDir(rel string, all bool) error {
+	if !all && rel == oldPluginRel {
+		return nil
+	}
 	if strings.HasPrefix(rel, pluginsRoot+"/") {
 		root := s.home(pluginsRoot)
 		info, err := os.Stat(root)

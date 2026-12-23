@@ -97,7 +97,7 @@ func TestBarsCaster(t *testing.T) {
 # The new app reads Beam's selected default from its inherited scratch config.
 beam --complete tvs > "$HOME/window-tvs"`)
 	if runtime.GOOS == "darwin" {
-		h.Beam("gui").Want(1, "", "beam: on a Mac, the remote and the caster are in the Mac app (Beam, in the menu bar)\n")
+		h.Beam("gui").Want(1, "", "beam: on a Mac, the remote and the caster are in the Mac app (Rimokon, in the menu bar)\n")
 		if _, err := os.Stat(h.Path("window-calls")); !os.IsNotExist(err) {
 			t.Errorf("GUI tried to open the Linux app on a Mac: %v", err)
 		}
