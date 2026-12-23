@@ -209,11 +209,12 @@ func (g *broadcast) make(f *format, cast bool, note func(string)) error {
 	return nil
 }
 
-// send makes a format fetchable from g.from, at a new address in place of the one it had. The
-// lock is held.
+// send makes a format fetchable from g.from, at a new address in place of the one it had. A
+// conversion starts on a whole second. The lock is held.
 func (g *broadcast) send(f *format, cast bool) {
 	s := &Sent{File: f.video.file, Convert: f.video.convert, Subs: f.video.subs, Cast: cast}
 	if s.Convert != nil {
+		g.from = math.Floor(g.from) // where its address has it start, and its subtitles
 		var expect [][]string
 		for _, m := range g.members {
 			if m.cast() == cast && !ended(m.state) {

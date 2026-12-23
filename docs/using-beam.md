@@ -79,7 +79,7 @@ Linking doesn't move the TV's sound: the speaker must already play it (an HDMI A
 
 On the Omarchy bar, the panel shows a switcher once there's more than one TV: it picks the TV the panel controls, and its **Make default** does what `beam use` does ([more](omarchy-and-mac.md#on-the-omarchy-bar)). Scenes can name TVs too: a line in a scene is any `beam` command, so `-t bedroom tv off` works there.
 
-After a Beam upgrade, `beam cast add` waits for the previous queued video to resume on its TV before adding the next one. If resuming fails, the add is refused. Use `beam cast status` to see what is playing. If an add goes unanswered, check the queue with `beam cast status` before retrying. An older service with a broadcast still playing keeps playing when you try to add. Use `beam cast stop` or explicitly start another video with `beam cast play` to replace it.
+After a Beam upgrade, `beam cast add another.mkv` waits for the previous queued video to resume on its TV before adding the next one. If resuming fails, the add is refused. Use `beam cast status` to see what is playing. If an add goes unanswered, check the queue with `beam cast status` before retrying. An older service with a broadcast still playing keeps playing when you try to add. Use `beam cast stop` or explicitly start another video with `beam cast play movie.mkv` to replace it.
 
 On an LG TV that has just woken, casting retries renderer discovery within a minute even when the TV already answers normal controls. For a minute after a Beam wake request, an audio write rejected with error 19 is retried for up to 15 seconds. Other refusals are reported immediately. A converted stream keeps showing its estimated playback position while the TV reports a frozen clock and continues fetching the stream. When its own clock moves again, Beam follows that clock. Use `beam seek 0:30` to jump to thirty seconds; seeking, pausing or advancing an empty queue reports that nothing is playing.
 
@@ -89,7 +89,7 @@ A broadcast plays one video, a file or a link, on several TVs at once, whatever 
 
 ```sh
 beam cast movie.mkv --to living,bedroom   # these TVs (a unique start of a name is enough)
-beam cast movie.mkv --all                 # every TV set up
+beam cast movie.mkv --all                 # every configured TV that can cast
 beam cast pause                           # pause, resume, seek and stop go to all of them
 beam cast resync                          # every TV to where the leader is
 beam cast status                          # each TV and what it's doing
@@ -97,7 +97,7 @@ beam cast status                          # each TV and what it's doing
 
 Each TV is reached its own way: LG, Samsung, Android TV and other DLNA TVs over DLNA, and a Chromecast or a Google TV with Chromecast built-in over Google Cast. A TV over HDMI-CEC can't take a video, so it's skipped, and said so. A TV that's off is woken where its kind can be (LG, Samsung, Android TV); one that still doesn't answer, or refuses the video, is listed as failed, and the others play on.
 
-The video is made once for all of them: a file the TVs play as it is goes to each of them as it is, and one that needs converting is converted once for the DLNA TVs and once for the Google Cast ones, however many there are. A YouTube link opens in the YouTube app of each LG, Samsung and Google Cast TV (pause and resume reach those; seeking reaches a Google Cast one), and the other TVs get it through yt-dlp.
+A file the TVs can play directly goes to each of them as it is. When conversion is needed, the DLNA TVs share one converted stream and the Google Cast TVs share another, however many there are. A YouTube link opens in the YouTube app of each LG, Samsung and Google Cast TV (pause and resume reach those; seeking reaches a Google Cast one), and the other TVs get it through yt-dlp.
 
 A TV that starts late (one that had to be woken, or was slow to answer) joins where the leader is, not at the start: a file seeks there once it plays, and a converted video gets a conversion of its own from that point, as the shared one has moved on. A TV still getting ready when the broadcast is stopped never starts, and one getting ready while it's paused waits, then joins on resume. If the conversion fails partway, the TVs playing it say so (failed, not finished), and the place is kept for next time.
 
@@ -265,16 +265,26 @@ LG, Samsung and Android TVs don't say whether an app is playing or paused, so fo
 
 ### From Jellyfin or Plex
 
-Beam casts from a Jellyfin or Plex server as well as from your own files. Set the server up once:
+Beam casts from a Jellyfin or Plex server as well as from your own files. Set the server up once, replacing `<server>` with your server's address and adjusting the scheme or port if needed. For Jellyfin, choose one of these sign-in methods:
 
 ```sh
-beam library add jellyfin http://192.168.1.10:8096   # asks for your user and password, once
-beam library add jellyfin http://192.168.1.10:8096 --api-key   # or paste an API key (Dashboard > API Keys)
-beam library add plex http://192.168.1.11:32400      # asks for a Plex token
+beam library add jellyfin http://<server>:8096   # asks for your user and password
+```
+
+Or, if you use a Jellyfin API key (Dashboard > API Keys):
+
+```sh
+beam library add jellyfin http://<server>:8096 --api-key
+```
+
+For Plex, run:
+
+```sh
+beam library add plex http://<server>:32400   # asks for a Plex token
 ```
 
 - **Jellyfin**: the password is typed without echo, sent to the server only, and never saved. Beam keeps the token the server hands back. Each password sign-in has its own device identity, so adding another library keeps your earlier sign-ins working. With `--api-key`, add `--user NAME` to see that user's resume points.
-- **Plex**: Beam needs a Plex token. In Plex Web, open any movie, pick *Get Info* from its `...` menu, then *View XML*: the address that opens ends in `X-Plex-Token=...`, and that's the token ([Plex's own guide](https://support.plex.tv/articles/204059436-finding-an-authentication-token-x-plex-token/)). Plex calls a token found this way temporary: if the library stops answering (*refused Beam's sign-in*), run `beam library add plex URL` again with a fresh one. To revoke it, sign the device out under *Authorized Devices* on plex.tv.
+- **Plex**: Beam needs a Plex token. In Plex Web, open any movie, pick *Get Info* from its `...` menu, then *View XML*: the address that opens ends in `X-Plex-Token=...`, and that's the token ([Plex's own guide](https://support.plex.tv/articles/204059436-finding-an-authentication-token-x-plex-token/)). Plex calls a token found this way temporary: if the library stops answering (*refused Beam's sign-in*), run `beam library add plex http://<server>:32400` again with a fresh one. To revoke it, sign the device out under *Authorized Devices* on plex.tv.
 - `--name NAME` names the library (it defaults to `jellyfin` or `plex`), so you can add more than one. `beam library list` shows them, `beam library remove NAME` forgets one and its token. Beam tries to end a password sign-in when no other library uses that token. Replacing a library does the same once its new sign-in has been saved. Beam says so if it cannot sign the old session out. API keys stay yours to revoke.
 
 Then:
@@ -282,8 +292,18 @@ Then:
 ```sh
 beam library search arrival        # movies and episodes; a show brings its episodes
 beam library recent                # what was added last
-beam cast --library jellyfin:5c0e…  # play one (the id from the first column)
-beam cast --folder --library jellyfin:5c0e…   # an episode, then the rest of its season
+```
+
+Copy the whole ID from the first column, including the library name, to replace `<id>`:
+
+```sh
+beam cast --library <id>
+```
+
+To play an episode and the rest of its season, replace `<id>` with that episode's whole ID:
+
+```sh
+beam cast --folder --library <id>
 ```
 
 `--json` gives each item's `id`, `src` (what `beam cast` and `cast play` take: `library:<name>:<id>`), `title`, `year`, `show`, `season`, `episode`, `duration`, `position` (where you stopped), `subtitles`, `thumb` (a thumbnail Beam saved in `~/.cache/beam/thumbs`), `added` (when it was added to the server, in Unix seconds) and `stream` (the server's direct-play address, without the token). A query that starts with `-` goes after `--`: `beam library search -- -30-`. With `--stdin`, the query is the first line of stdin instead, kept out of the process list (the Linux caster and the Mac app search that way).
@@ -298,7 +318,7 @@ When the TV can play the file as it is, it fetches it from the server itself, so
   <img src="../assets/web-remote.png" width="260" alt="Beam's remote on a phone, in pale green: the TV's name and power, what's casting, round arrow keys, the speaker's volume and scenes">
 </p>
 
-- Only the link opens it: it carries a key, kept in `~/.local/state/beam/web-token`. `beam web --new-token` makes a new one and signs every phone out, even while `beam web` is already running in another terminal: the running server takes the new key on the next request, and the command prints the new link. Open it and add the page to the home screen again.
+- Only the link opens it: it carries a key, kept in `~/.local/state/rimokon/web-token` (or in `beam` there, if you had Beam before it was Rimokon). `beam web --new-token` makes a new one and signs every phone out, even while `beam web` is already running in another terminal: the running server takes the new key on the next request, and the command prints the new link. Open it and add the page to the home screen again.
 - It listens on this machine's address on your network, port 8770 (`--port` to change it, `--host` for another address; with `--host 0.0.0.0` it listens on every network and the link uses this machine's address on yours). If ufw is on, allow your network, e.g. `sudo ufw allow from <subnet> to any port 8770 proto tcp` with your actual network subnet. On a Mac, allow `beam`'s incoming connections when macOS asks.
 - `beam -t bedroom web` keeps the page on one TV; otherwise it follows the current TV and can switch.
 - Typing and YouTube search need an LG or Android TV; **Search on TV**, which shows the results on the TV itself, an LG TV. A TV over HDMI-CEC gets the D-pad, power, volume and play/pause, without the app buttons.
@@ -318,7 +338,7 @@ When `beam web` isn't running, the extension says so (*start it with `beam web`*
 
 **The bookmarklet**, for a browser without the extension: after pairing, the options page shows a **Send to TV** link to drag to the bookmarks bar. Clicking it opens a small window from `beam web` with the page and the same choices. It carries no key: open `beam web`'s link once in that browser, which signs it in as it does a phone.
 
-Scripts can use the same endpoint, `POST /cast` with the key in the `X-Beam-Token` header and a JSON body `{"url": ..., "mode": "now"|"queue", "tv": NAME, "start": SECONDS}` (or `"all": true` instead of `tv`: every TV at once); [the extension's README](../extension/README.md#the-api-it-uses) has the details. A YouTube link's own `t=` (`t=90`, `t=1m30s`) also works with `beam cast`: the video starts there.
+Scripts can use the same endpoint, `POST /cast` with the key in the `X-Rimokon-Token` header (or `X-Beam-Token`, as before) and a JSON body `{"url": ..., "mode": "now"|"queue", "tv": NAME, "start": SECONDS}` (or `"all": true` instead of `tv`: every TV at once); [the extension's README](../extension/README.md#the-api-it-uses) has the details. A YouTube link's own `t=` (`t=90`, `t=1m30s`) also works with `beam cast`: the video starts there.
 
 ### From an AI agent
 
@@ -394,7 +414,7 @@ claude mcp add beam -- beam mcp
 | The remote | `beam on`, `off`, `vol`, `input`, `app`, `close`, `key`, `notify`, `play`, `pause`, `stop`, `ff`, `rew`, `type` (and on LG `gridtype`, for Plex's, Prime Video's and Shahid's own letter grid), `open <url>` (the TV's browser), `pair`, `beam youtube`, and `beam remote`, a full remote in the terminal (with a mouse pointer on LG). `beam tv --help` lists what your TV can do. Over HDMI-CEC (Linux): power, volume, keys and `beam input`, which switches the TV to this computer |
 | App buttons | `beam apps` lists your favourite apps (`apps` in config.toml) and which of them the current TV can open ([more](#app-buttons-your-favourites)); `beam apps --all` lists the apps on the TV (on Android TV, with network debugging) |
 | Casting | `beam cast` plays files, folders and links with subtitles, in a queue that resumes, over DLNA or Google Cast; `beam cast pause`, `resume`, `next`, `prev`, `seek`, `status`, `stop` and `quit` control it (to cast a file with one of those names, write `./next`). `--to living,bedroom` or `--all` plays one video on several TVs at once ([more](#one-video-on-several-tvs)) |
-| Media servers | `beam library add jellyfin URL` or `beam library add plex URL` once, then `beam library search`, `beam library recent` and `beam cast --library ID` ([more](#from-jellyfin-or-plex)) |
+| Media servers | `beam library add jellyfin URL` or `beam library add plex URL` once, then `beam library search arrival`, `beam library recent` and `beam cast --library ID` ([more](#from-jellyfin-or-plex)) |
 | Sleep timer | `beam tv off --in 45m` turns the TV off later (`90s`, `45m`, `1h30m`, or a number of minutes), even after the terminal closes; `beam tv off --cancel` stops it ([more](#a-sleep-timer)) |
 | Sound | `beam vol`, `beam mute`: the TV's speaker, or the speaker linked to it (Sonos, HEOS, MusicCast). On an LG TV, after the write is accepted, `beam mute` and `beam unmute` wait (up to 3 seconds) until the TV says it took the change, so a mute and an unmute straight after it end unmuted; when the TV doesn't say in time, they print `mute sent; the TV hasn't confirmed it yet`. Straight after a wake an LG can refuse the change for a few seconds, and Beam tries again; one replaced by a later mute or unmute meanwhile prints `mute superseded by a later mute/unmute` and exits 1 |
 | Seeing the TV | `beam shot` saves a screenshot, `beam peek` follows the screen in a window (LG, and Android TV with [network debugging](#android-tv-network-debugging-adb)) |
@@ -421,6 +441,7 @@ beam <tv> <command>         the same, naming the TV first: beam bedroom vol 20 (
 beam version | --version   installed Beam version
 beam setup [ip]             find the TVs and speakers on the network, pair, name and save them
 beam settings migrate [--print]  convert a plain config from before v0.11.0
+beam settings move          give the settings, state and cache folders their new name, rimokon
 beam tvs | speakers         what's set up (* marks the TV commands go to)
 beam tvs [--json]           machine-readable list; beam speakers also accepts --json
 beam use <tv>               make this the TV commands go to
@@ -498,7 +519,7 @@ beam wait-tv [secs]         wait until the TV answers (default 40s)
 beam firewall [remove]      let the TV reach this machine for casting (asks for sudo)
 beam <scene>                run ~/.config/beam/scenes/<scene> (one beam command per line)
 beam scenes                 list scenes
-beam mpris                  show TV playback and casting as a media player (MPRIS), so
+beam mpris                  on Linux, show TV playback and casting as a media player (MPRIS), so
                             media keys and the desktop's player widget control the TV
 beam menu [install|remove]  add a TV submenu to the Omarchy menu (Super+Space)
 beam web [--port N] [--host ADDR] [--new-token]

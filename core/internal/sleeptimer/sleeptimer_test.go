@@ -293,7 +293,7 @@ func TestTheLauncherIsGone(t *testing.T) {
 	if code := Fire(context.Background(), "living", r.Token, &says); code != 1 || strings.Count(says.String(), h.beam) != 3 {
 		t.Error(code, says.String())
 	}
-	log, _ := os.ReadFile(filepath.Join(h.root, "state", "beam", "beam.log"))
+	log, _ := os.ReadFile(filepath.Join(h.root, "state", "rimokon", "beam.log"))
 	if want := "] couldn't run beam to turn the TV off: no such file or directory\n"; !strings.Contains(string(log), " sleep ERROR [") ||
 		!strings.Contains(string(log), want) {
 		t.Errorf("%q", log)

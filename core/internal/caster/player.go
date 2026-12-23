@@ -1037,7 +1037,7 @@ func (p *queuePlayer) seek(where string) error {
 		if p.attempt.video.live() { // where the stream is now, which is its start for the TV
 			to = 0
 		}
-		p.goesTo(to)
+		p.goesTo(math.Floor(to)) // where its address has it start, and its subtitles
 		p.give(p.attempt)
 		p.offset = p.at
 		if p.load() {

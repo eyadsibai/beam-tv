@@ -50,7 +50,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
   <key>CFBundleURLTypes</key>
   <array><dict>
     <key>CFBundleURLName</key><string>tv.beam.Beam</string>
-    <key>CFBundleURLSchemes</key><array><string>beam</string></array>
+    <key>CFBundleURLSchemes</key><array><string>rimokon</string><string>beam</string></array>
   </dict></array>
   <key>NSAppleEventsUsageDescription</key><string>Beam opens Terminal to run beam setup.</string>
 </dict>
