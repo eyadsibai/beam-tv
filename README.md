@@ -232,12 +232,13 @@ Pick the way that fits your system, then go to [First run](#first-run). What it 
 ### On a Mac, with Homebrew
 
 ```sh
-brew install eyadsibai/tap/rimokon        # the commands
-brew install --cask eyadsibai/tap/rimokon # and the menu-bar app
+brew install --cask eyadsibai/tap/rimokon
 rimokon setup
 ```
 
-Homebrew brings the packages Rimokon needs, and `brew upgrade` keeps both current. More about [the menu-bar app](docs/omarchy-and-mac.md#on-a-mac-the-menu-bar-app).
+That brings the menu-bar app and the commands. For the commands alone, the first line is `brew install eyadsibai/tap/rimokon`.
+
+Homebrew brings the packages Rimokon needs, and `brew upgrade` keeps both current. If it ever skips Rimokon, run `brew trust eyadsibai/tap` once: Homebrew leaves out packages from taps you haven't trusted. To remove the commands: `brew uninstall --formula rimokon`. More about [the menu-bar app](docs/omarchy-and-mac.md#on-a-mac-the-menu-bar-app).
 
 ### On Arch / Omarchy, from the AUR
 
