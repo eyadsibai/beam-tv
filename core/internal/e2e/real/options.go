@@ -15,6 +15,7 @@ import (
 	"time"
 
 	acceptance "github.com/eyadsibai/beam-tv/core/internal/e2e"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/naming"
 )
 
 type Lookup func(string) string
@@ -179,7 +180,7 @@ func SourcePaths(get Lookup) (Sources, error) {
 	if !filepath.IsAbs(config) || !filepath.IsAbs(state) {
 		return Sources{}, errors.New("the saved settings directories must be absolute")
 	}
-	return Sources{ConfigDir: filepath.Join(config, "beam"), LearnedFile: filepath.Join(state, "beam", "learned")}, nil
+	return Sources{ConfigDir: naming.Path(config), LearnedFile: filepath.Join(naming.Path(state), "learned")}, nil
 }
 
 var errNoLG = errors.New("no LG TV in the config")

@@ -24,7 +24,7 @@ func TestInitializeNegotiatesTheVersion(t *testing.T) {
 	} {
 		r := c.result("initialize", object{"protocolVersion": tt.asked, "capabilities": object{}})
 		same(t, r["protocolVersion"], tt.want)
-		same(t, r["serverInfo"].(object)["name"], "beam")
+		same(t, r["serverInfo"].(object)["name"], "rimokon")
 		same(t, r["capabilities"], object{"tools": object{"listChanged": false}})
 		if _, ok := r["instructions"].(string); !ok {
 			t.Errorf("initialize lacked instructions: %+v", r)
@@ -42,7 +42,7 @@ func TestModernRequestsCarryTheirVersion(t *testing.T) {
 	r := c.result("server/discover", object{"_meta": meta})
 	same(t, r["supportedVersions"], []string{"2026-07-28"})
 	same(t, r["resultType"], "complete")
-	same(t, r["_meta"].(object)["io.modelcontextprotocol/serverInfo"].(object)["name"], "beam")
+	same(t, r["_meta"].(object)["io.modelcontextprotocol/serverInfo"].(object)["name"], "rimokon")
 	if _, ok := r["capabilities"].(object)["tools"]; !ok {
 		t.Error("modern discover did not advertise tools")
 	}
@@ -229,7 +229,7 @@ func modernResult(release string, extra object) object {
 	extra["resultType"] = "complete"
 	extra["ttlMs"] = 3600000
 	extra["cacheScope"] = "public"
-	extra["_meta"] = object{"io.modelcontextprotocol/serverInfo": object{"name": "beam", "title": "Beam", "version": release}}
+	extra["_meta"] = object{"io.modelcontextprotocol/serverInfo": object{"name": "rimokon", "title": "Rimokon", "version": release}}
 	return extra
 }
 

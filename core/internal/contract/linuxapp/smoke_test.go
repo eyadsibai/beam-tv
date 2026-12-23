@@ -937,3 +937,40 @@ func TestSmokeRejectedOlderVolumeKeepsNewerEdit(t *testing.T) {
 	}
 	s.quit()
 }
+
+// The touchpad's speed goes in the state folder that beam named, and no other is made for it.
+func TestSmokeSavesInTheStateFolderItIsTold(t *testing.T) {
+	s := newSmoke(t)
+	s.copyApp()
+	shell := filepath.Join(s.app, "shell.qml")
+	raw, err := os.ReadFile(shell)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const before = "    function state(): string {"
+	text := strings.Replace(string(raw), before, "    function testSpeed(): void { app.saveRemote({ speed: 2 }) }\n"+before, 1)
+	if text == string(raw) {
+		t.Fatal("missing state IPC")
+	}
+	if err := os.WriteFile(shell, []byte(text), 0600); err != nil {
+		t.Fatal(err)
+	}
+	state := filepath.Join(s.home, "state/rimokon")
+	if err := os.Mkdir(state, 0700); err != nil {
+		t.Fatal(err)
+	}
+	s.start("remote", "BEAM_APP_STATE="+state)
+	s.waitFor("the remote", func(got appState) bool { return len(got.Windows) == 1 })
+	s.call("testSpeed")
+	saved := filepath.Join(state, "remote.json")
+	for end := time.Now().Add(5 * time.Second); time.Now().Before(end) && !s.exists("state/rimokon/remote.json"); {
+		time.Sleep(50 * time.Millisecond)
+	}
+	if got, err := os.ReadFile(saved); err != nil || strings.TrimSpace(string(got)) != `{"speed":2}` {
+		t.Errorf("saved %q, %v", got, err)
+	}
+	if s.exists("state/beam") {
+		t.Error("a second state folder was made")
+	}
+	s.quit()
+}

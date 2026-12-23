@@ -239,8 +239,36 @@ func FuzzServices(f *testing.F) {
 	for _, a := range corpus(f) {
 		f.Add(a.data(f))
 	}
+	f.Add([]byte{})
+	f.Add([]byte{0, 0, 0x84, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0xc0, 12}) // compression pointer to itself
+	f.Add([]byte{0, 0, 0x84, 0, 0xff, 0xff, 0, 1, 0, 0, 0, 0})     // truncated question list
+	f.Add([]byte{0, 0, 0x84, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 16, 0, 1, 0, 0, 0, 0, 0xff, 0xff})
+	f.Add([]byte("00\x840\x00\x00000000\v0A000000000\x0000000000\x00\x00")) // retained from a fuzz run
+	// 201 complete empty TXT records exercise the parser's 200-record limit.
+	packet := []byte{0, 0, 0x84, 0, 0, 0, 0, 201, 0, 0, 0, 0}
+	f.Add(append(packet, bytes.Repeat([]byte{0, 0, 16, 0, 1, 0, 0, 0, 0, 0, 0}, 201)...))
 	f.Fuzz(func(t *testing.T, data []byte) {
-		for _, s := range parseServices(data, []string{CastService, AndroidTVService}) {
+		if len(data) > 9000 { // sweep.run's datagram buffer
+			return
+		}
+		if records, err := parseDNS(data); err == nil {
+			if len(records) > 200 {
+				t.Fatal("too many DNS records")
+			}
+			for _, r := range records {
+				if r.off < 12 || r.off > len(data) || len(r.data) > len(data)-r.off {
+					t.Fatal("DNS record outside the packet")
+				}
+			}
+		}
+		services := parseServices(data, []string{CastService, AndroidTVService})
+		if len(services) > maxServices {
+			t.Fatal("too many retained services")
+		}
+		for _, s := range services {
+			if s.Type != CastService && s.Type != AndroidTVService || s.Port < -1 || s.Port > 65535 || len(s.TXT) > maxKeys {
+				t.Fatal("service outside discovery's bounds")
+			}
 			texts := []string{s.Name}
 			for k, v := range s.TXT {
 				texts = append(texts, k, v)

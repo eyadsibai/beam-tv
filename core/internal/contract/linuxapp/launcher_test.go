@@ -258,3 +258,55 @@ esac`)
 		})
 	}
 }
+
+// The windows open the same by either name of the program, with either name of the variables.
+func TestWindowByEitherName(t *testing.T) {
+	if runtime.GOOS == "darwin" {
+		t.Skip("the windows are the Mac app's there")
+	}
+	for _, program := range []string{"beam", "rimokon"} {
+		for _, prefix := range []string{"BEAM_", "RIMOKON_"} {
+			t.Run(program+" "+prefix, func(t *testing.T) {
+				h := choicesHome(t)
+				h.ConfigTOML("default = 'den'\n[tv.den]\nkind = 'lg'\nhost = '127.250.250.250'\n[tv.bedroom]\nkind = 'lg'\nhost = '127.250.250.250'\n")
+				h = h.Without("BEAM_NO_DISCOVERY").With(prefix+"NO_DISCOVERY=1", prefix+"TV=bedroom", prefix+"SPEAKER=arc")
+				for _, window := range []string{"remote", "cast"} {
+					said := map[string]string{"remote": "the remote", "cast": "the caster"}[window] + " is controlling bedroom\n"
+					h.Run(program, window, "--window").Want(0, said, "")
+					want := "-p APP ipc call beam request window=" + window + " toggle=false tv=bedroom kind=lg|bedroom|arc\n"
+					got, err := os.ReadFile(h.Path("choices"))
+					if err != nil || strings.ReplaceAll(string(got), h.Path("install/app"), "APP") != want {
+						t.Errorf("%s: qs got %q, want %q (%v)", window, got, want, err)
+					}
+				}
+			})
+		}
+	}
+}
+
+// The app keeps its touchpad speed in Beam's state folder, whichever name that has: it's told.
+func TestTheAppIsToldTheStateFolder(t *testing.T) {
+	linuxOnly(t)
+	for _, there := range []string{"beam", "rimokon"} {
+		t.Run(there, func(t *testing.T) {
+			h := appHome(t)
+			if there != "beam" {
+				if err := os.Rename(h.Path("state/beam"), h.Path("state", there)); err != nil {
+					t.Fatal(err)
+				}
+				h.File("state/rimokon/learned", "", 0o600)
+			}
+			h.Stub("qs", `case "$*" in
+  *" ipc call beam state") [ -e "$HOME/qs-up" ] || exit 255; printf '%s\n' '{"windows":["remote","cast"]}'; exit 0 ;;
+  *" ipc call "*) [ -e "$HOME/qs-up" ] || exit 255; exit 0 ;;
+esac
+printf '%s' "${BEAM_APP_STATE:-}" > "$HOME/app-state"
+: > "$HOME/qs-up"`)
+			h.Beam("remote", "--window").Want(0, "", "")
+			got, err := os.ReadFile(h.Path("app-state"))
+			if err != nil || string(got) != h.Path("state", there) {
+				t.Errorf("the app was told %q (%v), want %q", got, err, h.Path("state", there))
+			}
+		})
+	}
+}
