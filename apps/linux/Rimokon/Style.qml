@@ -19,9 +19,9 @@ QtObject {
   readonly property bool omarchy: colorsFile.found
 
   // ---- colours ----
-  // Rimokon's own, for outside Omarchy: celadon by day, aubergine at night (and when the
-  // desktop doesn't say), changing with the desktop's setting. The accent and what goes on it
-  // are the phone remote's for a chosen or pressed key (--strong, --on-strong in web.html).
+  // Rimokon's own, for outside Omarchy: celadon by day, aubergine at night (and when Qt
+  // doesn't hear from the desktop, as on Sway), changing with the desktop's setting. The accent and
+  // what goes on it are the phone remote's for a chosen or pressed key (--strong, --on-strong in web.html).
   // An error is in the full ink, where other status text is quiet: it isn't persimmon, which
   // is Power's alone.
   readonly property bool day: Qt.styleHints.colorScheme === Qt.Light
