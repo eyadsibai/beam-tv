@@ -734,8 +734,7 @@ jobs:
         run: |
           set -o pipefail
           nix build .#default
-          # This derivation requires the private test network before it can succeed.
-          # A trusted cached result proves the same check even when its log is unavailable.
+          # What people install: built without the tests, which nix flake check runs against it.
           # Read all output so a successful producer cannot get SIGPIPE from grep.
           ./result/bin/beam help | grep -F 'rimokon help <command>' >/dev/null
           ./result/bin/cast --help | grep -F 'cast play' >/dev/null

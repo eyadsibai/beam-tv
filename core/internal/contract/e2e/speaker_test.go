@@ -327,7 +327,7 @@ func TestSpeakerJourneySocoPassthrough(t *testing.T) {
 	want(t, h.den.State().Playback, "PLAYING")
 	h.ok("sonos", "stop")
 	want(t, h.den.State().Playback, "STOPPED")
-	contains(t, h.ok("sonos", "track").Out, "Rimokon test tone")
+	contains(t, h.ok("sonos", "track").Out, "Beam test tone")
 	r := h.Beam("sonos", "pause")
 	want(t, r.Code, 1)
 	contains(t, r.Err, "UPnP Error 701")

@@ -156,7 +156,7 @@ jobs:
         with:
           use-flakehub: false
           diagnostic-endpoint: ""
-      # The Nix package tests use their own sealed user/network namespaces.
+      # For builds that run the tests, in their own sealed namespaces. .#default doesn't: ci.yml's Nix job does.
       - name: User namespaces
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Build the Nix package
