@@ -3,9 +3,12 @@
 package contract
 
 import (
+	"errors"
 	"net"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 )
 
 // webHome is a home that `rimokon web` runs in, with no use for its TV.
@@ -22,34 +25,62 @@ func startsWeb(h *Home, port string) *Process {
 	return p
 }
 
+// takesPort has the port from now on. Another test can have it for a moment, as it looks for a
+// free one itself, or connects from it: then it's taken once that's over.
+func takesPort(t *testing.T, port string) {
+	t.Helper()
+	var l net.Listener
+	var err error
+	for end := time.Now().Add(5 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		if l, err = net.Listen("tcp", "127.0.0.1:"+port); err == nil {
+			break
+		}
+		if !errors.Is(err, syscall.EADDRINUSE) || time.Now().After(end) {
+			t.Fatal(err)
+		}
+	}
+	t.Cleanup(func() { l.Close() })
+	go func() { // hang up at once: web asks whether it's another web, and would wait
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			c.Close()
+		}
+	}()
+}
+
+func TestTakesPort_WaitsForAnotherTest(t *testing.T) {
+	t.Parallel()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, port, _ := net.SplitHostPort(l.Addr().String())
+	time.AfterFunc(50*time.Millisecond, func() { l.Close() })
+	takesPort(t, port)
+}
+
 // Between the choice of a port and web's start, another program can take it.
 func TestWebOnFreePort_TakenMeanwhile(t *testing.T) {
 	t.Parallel()
-	listener := func(t *testing.T, port string) {
-		l, err := net.Listen("tcp", "127.0.0.1:"+port)
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { l.Close() })
-		go func() { // hang up at once: web asks whether it's another web, and would wait
-			for {
-				c, err := l.Accept()
-				if err != nil {
-					return
-				}
-				c.Close()
-			}
-		}()
-	}
 	for _, tc := range []struct {
 		name string
 		take func(t *testing.T, port string)
 	}{
-		{"by another program", listener},
+		{"by another program", takesPort},
 		{"by another test's web", func(t *testing.T, port string) { // ours says so, and ends well
 			other := webHome(t)
-			p := startsWeb(other, port)
-			other.Until("the other web", func() bool { return strings.Contains(p.Out(), "/?t=") })
+			var p *Process
+			up := func() bool { return strings.Contains(p.Out(), "/?t=") }
+			for tries := 0; p == nil || !up(); tries++ { // (again, while another test has the port for a moment)
+				if tries == 20 {
+					t.Fatalf("the other web never got port %s: %q", port, p.Out())
+				}
+				p = startsWeb(other, port)
+				other.Until("the other web", func() bool { return up() || p.Ended() })
+			}
 		}},
 	} {
 		t.Run(tc.name+", once", func(t *testing.T) {
@@ -83,7 +114,7 @@ func TestWebOnFreePort_TakenMeanwhile(t *testing.T) {
 		said := failures(t, h, func(h *Home) {
 			h.WebOnFreePort("127.0.0.1", func(port string) *Process {
 				ports = append(ports, port)
-				listener(t, port)
+				takesPort(t, port)
 				return startsWeb(h, port)
 			})
 		})
