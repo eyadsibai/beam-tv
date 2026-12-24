@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/eyadsibai/rimokon/core/internal/device"
 	"github.com/eyadsibai/rimokon/core/internal/drivers/chromecast"
 	"github.com/eyadsibai/rimokon/core/internal/py"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
@@ -379,9 +380,15 @@ type dlnaScreen struct {
 	said       atomic.Pointer[toPlay]   // to the last one (nil: there was none)
 }
 
+// notTaken is a TV that didn't take a video at all: it refused it or didn't answer, and Play
+// wasn't sent. why is for the log.
+type notTaken struct{ why string }
+
+func (e *notTaken) Error() string { return "The TV refused the video" }
+
 func (s *dlnaScreen) load(v handed) error {
 	if err := s.p.Load(context.Background(), dlna.Video{Title: v.title, URL: v.url, MIME: v.mime, Subs: v.subs, Seekable: v.seekable}); err != nil {
-		return errors.New("The TV refused the video")
+		return &notTaken{dlna.Why(err)}
 	}
 	s.play(60 * time.Second)
 	return nil
@@ -529,6 +536,7 @@ type tv struct {
 	facing    string   // this computer's address that faces it
 	addresses []string // its own: only they may fetch
 	lg        bool     // an LG's DLNA renderer, which answers for the video before after a load (#629)
+	late      bool     // an LG's player that came up while it was looked for: it may not take its first video (#690)
 }
 
 func (t *tv) cast() bool { return t.via == "chromecast" }
@@ -546,8 +554,10 @@ type finder struct {
 	where    func(ctx context.Context, name string) (tv, error) // that one, with its address; the default one for ""
 	facing   func(ctx context.Context, host string) (string, error)
 	stands   func(ctx context.Context, host string) []string
-	settle   time.Duration // a TV that's just been woken needs a moment more
-	wakeWait time.Duration // maximum time for the LG renderer after a wake (zero: one minute)
+	settle   time.Duration                                     // a TV that's just been woken needs a moment more
+	on       func(ctx context.Context, name, host string) bool // whether an LG says it's on (nil: not asked)
+	onAfter  time.Duration                                     // how far into a search it's asked
+	wakeWait time.Duration                                     // maximum time for the LG renderer after a wake (zero: one minute)
 }
 
 // searchPort is the UDP port a search goes out from: the casting port, which the firewall
@@ -564,7 +574,7 @@ func newFinder(port func() int, log func(level, line string), debug bool) *finde
 	if debug {
 		answers = log
 	}
-	return &finder{port: port, settle: 3 * time.Second, facing: dlna.Facing, stands: dlna.Addresses, beam: runBeam,
+	return &finder{port: port, settle: 3 * time.Second, on: onNow, onAfter: time.Second, facing: dlna.Facing, stands: dlna.Addresses, beam: runBeam,
 		dlna: func(ctx context.Context, host string, port int) (screen, error) {
 			p, err := dlna.FindPlayer(ctx, host, port)
 			if err != nil {
@@ -580,6 +590,52 @@ func newFinder(port func() int, log func(level, line string), debug bool) *finde
 			return &castScreen{s: s, log: log, answered: answers}, s.Model, nil
 		},
 		kind: kindOf, known: inSettings, where: settingsTV}
+}
+
+// onNow is whether the TV of this name, at this address, says it's on.
+func onNow(ctx context.Context, name, host string) bool {
+	line := tvLine(name)
+	if line == nil || line.Value("host") != host {
+		return false
+	}
+	c := device.Config{Name: line.Value("name"), Kind: line.Value("kind"), Host: host, Fields: map[string]string{}}
+	for _, k := range line.Keys() {
+		c.Fields[k] = line.Value(k)
+	}
+	d, err := device.Open(c)
+	if err != nil {
+		return false
+	}
+	r, ok := d.(device.OnReader)
+	return ok && r.OnNow(ctx)
+}
+
+// onWait is how long an LG has to say it's on: with onAfter, as long as the search beside it, so
+// that a TV that's off isn't woken any later for it.
+const onWait = 2 * time.Second
+
+// asksOn asks whether an LG is on, beside the search for its player. One that answers the search
+// at once isn't asked. The answer is waited for; stop ends the question.
+func (f *finder) asksOn(ctx context.Context, t tv) (on func() bool, stop func()) {
+	ctx, stop = context.WithCancel(ctx)
+	answer := make(chan bool, 1)
+	go func() {
+		if !pause(ctx, f.onAfter) {
+			answer <- false
+			return
+		}
+		short, cancel := context.WithTimeout(ctx, onWait)
+		defer cancel()
+		answer <- f.on(short, t.name, t.host)
+	}()
+	return func() bool {
+		select {
+		case on := <-answer:
+			return on
+		case <-ctx.Done():
+			return false
+		}
+	}, stop
 }
 
 // inSettings is whether a TV of just this name is set up. While the settings can't be read it counts as
@@ -629,6 +685,7 @@ func runBeam(ctx context.Context, name, stdin string, wait time.Duration, args .
 // isn't changed. note says what's going on meanwhile.
 func (f *finder) find(ctx context.Context, was tv, note func(string)) (*tv, error) {
 	t := was
+	t.late = false
 	if t.screen == nil || !t.screen.answers(ctx) {
 		t.screen = nil
 		if t.cast() {
@@ -647,18 +704,34 @@ func (f *finder) find(ctx context.Context, was tv, note func(string)) (*tv, erro
 			}
 			return err
 		}
-		if err := open(ctx); err != nil {
+		lg := !t.cast() && f.kind(t.name) == "lg"
+		isOn, stop := func() bool { return false }, func() {}
+		if lg && f.on != nil {
+			isOn, stop = f.asksOn(ctx, t)
+		}
+		defer stop()
+		first, asked := dlna.Insist(ctx)
+		err := open(first)
+		t.late = lg && asked.Load() > 1
+		if err != nil {
 			if t.cast() && f.kind(t.name) == "chromecast" {
 				return nil, err // nothing to wake: a Chromecast is on while its TV is
 			}
 			if ctx.Err() != nil {
 				return nil, ctx.Err() // nor for a command that's been replaced
 			}
-			note("Waking the TV…")
-			f.beam(ctx, t.name, "", 15*time.Second, "tv", "on")
+			on := errors.Is(err, dlna.ErrDiscoveryTimeout) && isOn()
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			if t.late = on; on { // one that's woken gets its moment before the load
+				note("Waiting for the TV's player…")
+			} else {
+				note("Waking the TV…")
+				f.beam(ctx, t.name, "", 15*time.Second, "tv", "on")
+			}
 			// An LG's SSAP can answer tens of seconds before its DLNA renderer.
 			// Wait for the renderer within a single deadline after the wake.
-			lg := !t.cast() && f.kind(t.name) == "lg"
 			ready := ctx
 			if lg {
 				wait := f.wakeWait
@@ -669,16 +742,24 @@ func (f *finder) find(ctx context.Context, was tv, note func(string)) (*tv, erro
 				ready, cancel = context.WithTimeout(ctx, wait)
 				defer cancel()
 			}
-			f.beam(ready, t.name, "", 60*time.Second, "wait-tv", "45")
-			if !t.cast() && !pause(ready, f.settle) || ready.Err() != nil {
-				if ctx.Err() != nil {
-					return nil, ctx.Err()
+			if !on {
+				f.beam(ready, t.name, "", 60*time.Second, "wait-tv", "45")
+				if !t.cast() && !pause(ready, f.settle) || ready.Err() != nil {
+					if ctx.Err() != nil {
+						return nil, ctx.Err()
+					}
+					return nil, err
 				}
-				return nil, err
 			}
+			ready, _ = dlna.Insist(ready)
 			last := err
 			for {
+				gap := time.Second
+				began := time.Now()
 				err = open(ready)
+				if on { // a search asks each second, and so goes on asking
+					gap -= time.Since(began)
+				}
 				if err == nil {
 					break
 				}
@@ -694,7 +775,7 @@ func (f *finder) find(ctx context.Context, was tv, note func(string)) (*tv, erro
 					return nil, err
 				}
 				last = err
-				if !pause(ready, time.Second) {
+				if !pause(ready, gap) {
 					if ctx.Err() != nil {
 						return nil, ctx.Err()
 					}

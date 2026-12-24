@@ -19,7 +19,7 @@ restoration after each journey and after signals.
 | --- | --- |
 | Directed LG, 22 journeys | `RIMOKON_E2E_WOL=1` (IPv4 and saved unicast MAC required) |
 | Directed Sonos, 8 journeys | `RIMOKON_E2E_SPEAKER=<saved Sonos name>` with an already-on LG |
-| Generic LG, 38 journeys | `RIMOKON_E2E_GENERIC=1`; LG must already be on if WOL is not authorized |
+| Generic LG, 39 journeys | `RIMOKON_E2E_GENERIC=1`; LG must already be on if WOL is not authorized |
 
 The generic mode retains the simulator-only skips and additionally supports
 separately authorized journeys. Each requires its own flag:
@@ -97,6 +97,12 @@ or is `WRONG`, and after each of the five starts, the TV's power and app follow,
 `daemon.log` and `beam.log` have had since the load, with the TV's answer to Play.
 Keep it all with `2>timing.log`. None of it gives an IPv4 address, a MAC or the
 TV's address.
+
+`RIMOKON_E2E_RUN=starts_after_on` with `RIMOKON_E2E_WOL=1` turns the TV off and on five
+times, a minute off each time, and casts the same clip 0, 2, 4, 6 and 9 s after the TV
+says it's on, each with a new caster (#690). It takes about 10 minutes. Each line gives
+what cast status said and when, until it played, and why the video was sent twice if it
+was. A cast that says it's waking the TV is `WRONG`. No other name runs it: `timing` doesn't.
 
 Without `RIMOKON_E2E_WOL=1`, the generic runner refuses power cycles and removes
 the saved MAC from its scratch profile. Beam learns the MAC again from the

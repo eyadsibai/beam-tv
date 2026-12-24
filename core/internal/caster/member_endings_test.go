@@ -73,7 +73,8 @@ func TestHowAMemberEnds(t *testing.T) {
 	}
 }
 
-// A TV that starts further in is asked for the jump up to three times, as it may not take one yet.
+// A TV that starts further in is asked for the jump up to three times, as it may not take one yet. One
+// that takes none of them plays from its start (#782).
 func TestAMemberStartsFurtherIn(t *testing.T) {
 	for refusals, want := range []int{1, 2, 3, 3} {
 		now := time.Unix(1_800_000_000, 0)
@@ -85,7 +86,11 @@ func TestAMemberStartsFurtherIn(t *testing.T) {
 		m.starting()
 		m.pos.at, m.asked.pending = 200, 200
 		m.look()
-		if m.state != "playing" || m.pos.at != 200 || m.asked.pending != 0 || !m.asked.owes {
+		at := 200.0
+		if refusals == 3 {
+			at = 0
+		}
+		if m.state != "playing" || m.pos.at != at || m.asked.pending != 0 || !m.asked.owes {
 			t.Errorf("refused %d times: %s at %g, to start at %g, owes %v", refusals, m.state, m.pos.at, m.asked.pending, m.asked.owes)
 		}
 		if told := slices.Repeat([]string{"seek 200"}, want); !slices.Equal(screen.told, told) {

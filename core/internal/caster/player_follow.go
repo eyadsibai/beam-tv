@@ -11,9 +11,11 @@ func (p *queuePlayer) savePosition() {
 	if c == nil || !p.on.played || p.state != "playing" && p.state != "paused" || !p.positionTrusted() {
 		return
 	}
-	if at := p.sure(); p.on.length > 0 && at > p.on.length-resumeTail {
+	switch at := p.sure(); {
+	case at < float64(p.on.keeps):
+	case p.on.length > 0 && at > p.on.length-resumeTail:
 		p.kept(p.positions.Forget(c.Src))
-	} else {
+	default:
 		p.kept(p.positions.Remember(c.Src, at, p.on.length))
 	}
 }
@@ -30,7 +32,7 @@ func (p *queuePlayer) Poll() {
 		p.catchUp()
 		return
 	}
-	if p.state != "starting" && p.state != "playing" && p.state != "paused" {
+	if p.state != "starting" && p.state != "playing" && p.state != "paused" || p.attempt != nil && p.attempt.again {
 		return
 	}
 	now := p.now()
@@ -185,10 +187,10 @@ func (p *queuePlayer) heeds(l looked, now time.Time, was queueCount) time.Time {
 // turns is for a TV that was paused, or went on, from its own remote.
 func (p *queuePlayer) turns(state string) {
 	if state == "PLAYING" && p.state == "paused" {
-		p.set("playing", "")
+		p.set("playing", p.message)
 	} else if state == "PAUSED_PLAYBACK" && p.state == "playing" {
 		standing, counted, counting := !p.pos.stand.IsZero(), p.where(), p.counting()
-		p.set("paused", "")
+		p.set("paused", p.message)
 		p.pos.held, p.pos.heldMid = standing, false // as a pause from beam: its clock at 0:00 isn't where it is
 		if counting {                               // it stays where status said, until the TV's clock comes on to it (#664)
 			p.pos.at, p.pos.ahead, p.pos.held, p.pos.heldMid = counted, p.pos.ahead+counted-p.pos.at, true, true
@@ -329,22 +331,19 @@ func (p *queuePlayer) pollStart(l looked) {
 	case plays:
 		p.set("playing", "")
 		p.on.played = true
-		if p.heard.clock.have && !p.asked.jumps { // where its clock is now
+		if p.asked.jumps {
+			if p.takesHeldJump() {
+				break
+			}
+			p.missesHeldJump()
+		}
+		if p.heard.clock.have { // where its clock is now
 			p.pos.at = p.on.offset + p.heard.clock.from
 			if p.heard.clock.ran && l.state != "PLAYING" { // (a PLAYING's is below)
 				p.runs(read)
 			}
 		}
-		if p.asked.jumps {
-			to := p.asked.pending
-			p.asked.jumps = false
-			for try := 0; try < 3 && !p.tv.screen.seek(to); try++ {
-				p.nap(time.Second)
-			}
-			p.pos.at = to
-			p.heard.clock.from = to - p.on.offset // as for a seek
-			p.heard.doubts(p.now().Add(graceSeek))
-		} else if l.state == "PLAYING" && p.heard.clock.known {
+		if l.state == "PLAYING" && p.heard.clock.known {
 			// Where it is, unless that's further than the time since the load: the clock of
 			// the video before
 			p.heard.clock.observe(p.heard.clock.at, p.now())
@@ -368,6 +367,32 @@ func (p *queuePlayer) pollStart(l looked) {
 	case now.After(p.heard.deadline):
 		p.fail(p.unplayed(false))
 	}
+}
+
+// takesHeldJump takes a TV that has begun to play to where it's to be. It may not take a jump yet: it's
+// asked three times.
+func (p *queuePlayer) takesHeldJump() bool {
+	to := p.asked.pending
+	p.asked.jumps = false
+	for range 3 {
+		if p.tv.screen.seek(to) {
+			p.pos.at = to
+			p.heard.clock.from = to - p.on.offset // as for a seek
+			p.heard.doubts(p.now().Add(graceSeek))
+			return true
+		}
+		p.nap(time.Second)
+	}
+	return false
+}
+
+// missesHeldJump is for a TV that refused that: it plays on from its start, and is believed (#782).
+func (p *queuePlayer) missesHeldJump() {
+	to := clock(p.asked.pending)
+	p.log("WARN", "the TV"+noJump+" to "+to+": the video plays from its start")
+	p.message = heldJump + to
+	p.on.keeps, p.on.resumed = p.on.resumed, 0
+	p.pos.goesTo(p.on.offset)
 }
 
 // fetched is what the TV has fetched of the conversion it was given (nothing when it was given a

@@ -131,16 +131,30 @@ func (m *member) lookStart(l looked, settled bool) {
 func (m *member) firstPlays(l looked, at float64, known bool) {
 	g := m.g
 	var from time.Time // when it said PLAYING, its clock standing at 0:00 since (#636)
-	if m.asked.pending > 0 {
-		for try := 0; try < 3 && !m.tv.screen.seek(m.asked.pending); try++ {
-			pause(g.ctx, g.pace.look)
-		}
+	said, waits := "", m.asked.pending > 0
+	if waits && m.takesHeldJump() {
 		m.heard.clock.from = m.asked.pending - m.on.offset // as for a jump
 		m.doubts()
-	} else if l.state == "PLAYING" && known {
-		m.heard.clock.observe(at, g.now())
-		if m.lg() {
-			from = m.heard.clock.stands()
+	} else {
+		if waits { // it plays on from its start, and is believed (#782)
+			to := clock(m.asked.pending)
+			g.log("WARN", "broadcast: "+m.name+noJump+" to "+to+": it plays from the start")
+			said = heldJump + to
+			at, known, _ = m.tv.screen.place() // the tries took a while
+		}
+		if l.state == "PLAYING" && known {
+			m.heard.clock.observe(at, g.now())
+			if m.lg() {
+				from = m.heard.clock.stands()
+			}
+		}
+		if waits {
+			m.do(func() {
+				m.on.keeps, m.pos.at = float64(g.began), m.on.offset
+				if known && from.IsZero() {
+					m.pos.at += at
+				}
+			})
 		}
 	}
 	m.asked.pending, m.asked.owes = 0, true // and it may have been paused since
@@ -149,7 +163,18 @@ func (m *member) firstPlays(l looked, at float64, known bool) {
 	} else {
 		m.moved(m.pos.at)
 	}
-	m.set("playing", "")
+	m.set("playing", said)
+}
+
+// takesHeldJump is as the queue's player's.
+func (m *member) takesHeldJump() bool {
+	for range 3 {
+		if m.tv.screen.seek(m.asked.pending) {
+			return true
+		}
+		pause(m.g.ctx, m.g.pace.look)
+	}
+	return false
 }
 
 // asks has the TV say where it is, and is whether what it says belongs to what it was last told

@@ -350,6 +350,8 @@ type Sim struct {
 	loading      loading         // the load under way (Options.LoadTransition)
 	played       map[string]bool // the videos its renderer has been told to play, by file name
 	noSeeks      int             // it refuses so many more (RefuseSeeks)
+	noLoads      int             // and doesn't take so many videos (FailLoads)
+	loadFault    string
 	goOff        func()
 	running      map[string]bool
 	searched     bool // YouTubeSearch is one, though it may be ""
@@ -612,6 +614,14 @@ func (s *Sim) RefuseSeeks(n int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.noSeeks = n
+}
+
+// FailLoads has its renderer not take the next n videos it's given: PlayRefused answers with an
+// error, PlayLost hangs up. No real LG was seen doing either (#690).
+func (s *Sim) FailLoads(n int, fault string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.noLoads, s.loadFault = n, fault
 }
 
 // seekRefused is whether it refuses this one. The lock is held.

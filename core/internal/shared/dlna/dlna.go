@@ -221,18 +221,26 @@ func search(ctx context.Context, host, st string, port int, addrs map[string]boo
 	if _, err := conn.WriteToUDP([]byte(req), dst); err != nil {
 		return nil, device.Wrap(device.ErrUnreachable, fmt.Sprintf("can't reach %s: %s", host, reasonFor(err)), err)
 	}
+	again, sent := repeats(ctx)
+	defer again.Stop()
 	wait := time.NewTimer(3 * time.Second)
 	defer wait.Stop()
-	select {
-	case raw := <-a.got:
-		return raw, nil
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	case <-wait.C:
-		if ctx.Err() != nil {
+	for sent(); ; {
+		select {
+		case raw := <-a.got:
+			return raw, nil
+		case <-ctx.Done():
 			return nil, ctx.Err()
+		case <-wait.C:
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			return nil, fmt.Errorf("%s %w", host, ErrDiscoveryTimeout)
+		case <-again.C:
+			if _, err := conn.WriteToUDP([]byte(req), dst); err == nil {
+				sent()
+			}
 		}
-		return nil, fmt.Errorf("%s %w", host, ErrDiscoveryTimeout)
 	}
 }
 
