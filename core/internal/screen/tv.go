@@ -231,6 +231,10 @@ func (s *Screen) openMoonlight(ctx context.Context) error {
 	for _, l := range lines {
 		s.say("%s", l)
 	}
+	if s.Pairing && (!into || host == "") {
+		s.notReached(ctx, "")
+		return ctx.Err()
+	}
 	if !into {
 		return nil
 	}

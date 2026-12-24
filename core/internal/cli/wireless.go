@@ -111,7 +111,7 @@ func (b *beam) screen(ctx context.Context, args []string, tv *config.Dict, setti
 	if guided(args) {
 		return b.screenSetup(ctx, args[0], dir, tv, setting)
 	}
-	code, sig := b.runScreen(ctx, args, dir, tv, setting)
+	code, sig := b.runScreen(ctx, args, dir, tv, setting, false)
 	return b.endedBy(sig, code)
 }
 
@@ -127,8 +127,8 @@ func (b *beam) endedBy(sig syscall.Signal, code int) int {
 }
 
 // runScreen is screen for what internal/screen does, with dir its runtime folder: its exit
-// code, and the signal that ended it, if one did.
-func (b *beam) runScreen(ctx context.Context, args []string, dir string, tv *config.Dict, setting func(string) string) (int, syscall.Signal) {
+// code, and the signal that ended it, if one did. pairing is an on to pair the TV.
+func (b *beam) runScreen(ctx context.Context, args []string, dir string, tv *config.Dict, setting func(string) string, pairing bool) (int, syscall.Signal) {
 	s := &screen.Screen{
 		Hypr: &screen.Hyprctl{}, Units: screen.Systemd{}, Sun: screen.SunshineUnit{}, Sound: screen.Pactl{},
 		TV: b.screenTV(tv), Web: screen.OpenPage,
@@ -140,6 +140,7 @@ func (b *beam) runScreen(ctx context.Context, args []string, dir string, tv *con
 			}
 			return why
 		},
+		Pairing: pairing,
 		Defaults: screen.Options{
 			Mode:   or(setting("TV_SCREEN_MODE"), "3840x2160@60"),
 			Pos:    or(setting("TV_SCREEN_POS"), "auto-right"),
@@ -183,7 +184,11 @@ func (b *beam) screenSetup(ctx context.Context, what, dir string, tv *config.Dic
 			if word == "off" {
 				ctx = context.WithoutCancel(ctx)
 			}
-			code, sig := b.runScreen(ctx, []string{word}, dir, tv, setting)
+			pairing := word == screensetup.ToPair
+			if pairing {
+				word = "on"
+			}
+			code, sig := b.runScreen(ctx, []string{word}, dir, tv, setting, pairing)
 			if sig != 0 {
 				inner = sig
 				stop()

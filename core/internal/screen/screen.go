@@ -119,6 +119,8 @@ type Screen struct {
 	// InTheWay is what's known to keep the TV from reaching Sunshine, each with what to do; nil
 	// when it can't be told.
 	InTheWay func(context.Context) []string
+	// Pairing is an on for a TV that's about to be paired: that it doesn't connect is normal.
+	Pairing  bool
 	Defaults Options
 	ConfDir  string // ~/.config
 	Runtime  string // the folder of what off acts on (RuntimeDir)
@@ -580,8 +582,11 @@ func (s *Screen) notReached(ctx context.Context, what string) {
 	if s.InTheWay != nil {
 		why = s.InTheWay(ctx)
 	}
-	if ctx.Err() != nil {
+	if ctx.Err() != nil || s.Pairing && len(why) == 0 {
 		return
+	}
+	if s.Pairing {
+		what = "the TV can't reach this computer, so it can't pair"
 	}
 	if len(why) > 0 {
 		s.say("%s. What's in the way:", what)
