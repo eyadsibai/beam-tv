@@ -111,6 +111,7 @@ If a different device answers and Rimokon can't find a match, check the address 
 - A TV on a cable that was saved with its Wi-Fi's MAC address isn't followed: this computer sees the cable's. Commands work as before while its address stays the same. Run `rimokon setup` when it changes.
 - When a MAC address isn't known (none saved, or the TV is behind a router), the saved address is used as it is.
 - With discovery disabled, or an address given by `SAMSUNGTV_HOST`, Rimokon doesn't search.
+- A read-only config (home-manager, say) that has the TV's address keeps it, so Rimokon looks for the TV at each command. Change the address there.
 
 ### Finding a DLNA player
 
