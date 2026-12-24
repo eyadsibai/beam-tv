@@ -1705,6 +1705,7 @@ FloatingWindow {
                       : s.castState === "paused" ? strings.t("remote.cast.paused")
                       : s.castState === "failed" ? (s.castMessage || strings.t("remote.cast.failed"))
                       : strings.t("remote.cast.playing")]
+                    if (s.castMessage && (s.castState === "playing" || s.castState === "paused")) parts.push(s.castMessage)   // a jump the TV refused, say
                     if (s.queueLength > 1)
                       parts.push(strings.t("remote.cast.position")
                         .arg(I18n.formatNumber(s.cs.index + 1)).arg(I18n.formatNumber(s.queueLength)))
@@ -1714,6 +1715,8 @@ FloatingWindow {
                   color: win.dim
                   font.family: win.fontFamily
                   font.pixelSize: Style.font.caption
+                  wrapMode: Text.Wrap
+                  maximumLineCount: 2
                   elide: Text.ElideRight
                 }
               }
