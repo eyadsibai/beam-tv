@@ -102,7 +102,7 @@ Now run `rimokon movie`. Rimokon waits for the TV to wake before it sets the vol
 | `rimokon vol 25` | Sets the volume |
 | `rimokon screen extend` | Adds a wireless screen, on Linux with Hyprland |
 
-On Linux Rimokon has a remote app (`rimokon remote --window`, with [Quickshell](https://quickshell.org): Arch, Omarchy, Nix), which the [Omarchy](https://omarchy.org) bar widget opens, and on a Mac a menu-bar app, each with a full remote (a touchpad, typing, YouTube search) and a caster window. A remote for Ubuntu, Debian and Fedora is planned separately ([#162](https://github.com/eyadsibai/rimokon/issues/162)):
+On Linux Rimokon has a remote app (`rimokon remote --window`, with [Quickshell](https://quickshell.org)), which the [Omarchy](https://omarchy.org) bar widget opens, and on a Mac a menu-bar app, each with a full remote (a touchpad, typing, YouTube search) and a caster window. A remote app for Linux that doesn't need Quickshell is planned ([#162](https://github.com/eyadsibai/rimokon/issues/162)):
 
 <table align="center">
   <tr>
@@ -276,7 +276,7 @@ The flake (x86_64 and aarch64, Linux and macOS) brings the Go executable, ffmpeg
 
 ### On Ubuntu, Debian or Fedora
 
-Download the `.deb` (Ubuntu, Debian) or `.rpm` (Fedora) for your computer from the [release page](https://github.com/eyadsibai/rimokon/releases/latest), and follow [these steps](docs/install.md#ubuntu-debian-fedora). They also say how to change over from a source install. The remote and caster windows aren't in these packages yet.
+Download the `.deb` (Ubuntu, Debian) or `.rpm` (Fedora) for your computer from the [release page](https://github.com/eyadsibai/rimokon/releases/latest), and follow [these steps](docs/install.md#ubuntu-debian-fedora). They also say how to change over from a source install. The remote and caster windows need Quickshell, and Ubuntu 24.04 has no package for that.
 
 Nix (above), [Homebrew on Linux](https://docs.brew.sh/Homebrew-on-Linux) (`brew install eyadsibai/tap/rimokon`) and the source work too.
 

@@ -174,11 +174,18 @@ func (c *command) run(args []string, play func(*Service, string) player) error {
 		if cmd == "status" && held(dir) {
 			return errors.New("can't reach the background service that's running")
 		}
-		answer = py.NewObject().Set("state", py.NewObject().Set("state", "idle").Set("message", "").
-			Set("index", -1).Set("title", "").Set("queue", []any{}).Set("position", 0).Set("duration", 0))
+		st := savedQueue(c.client.stateDir)
+		if st == nil {
+			st = py.NewObject().Set("state", "idle").Set("message", "").
+				Set("index", -1).Set("title", "").Set("queue", []any{}).Set("position", 0).Set("duration", 0)
+		}
+		answer = py.NewObject().Set("state", st)
 	}
 	if e := answer.Get("error"); py.Truthy(e) {
 		return errors.New(py.Str(e))
+	}
+	if note := text(answer.Get("note")); note != "" {
+		fmt.Fprintln(c.stderr, "cast: "+note)
 	}
 	st := py.AsObject(answer.Get("state"))
 	if st == nil {

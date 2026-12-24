@@ -34,7 +34,8 @@ const (
 	// 3 s (while it asks who has it), in the socket's send buffer, which is full at about 220:
 	// with one socket for a network, its last addresses would never be asked
 	socketHolds = 128
-	// The requests to addresses go out this many at a time, sweepPause apart
+	// The requests to addresses go out this many at a time, sweepPause apart by the clock
+	// (nextBurst)
 	sweepBurst = 8
 	sweepPause = 4 * time.Millisecond
 	maxBatches = 2
@@ -52,6 +53,9 @@ var (
 	// How long a round goes on, trying again what the system has no room for
 	sweepRetry = 400 * time.Millisecond
 )
+
+// sweepSleep pauses between the requests of a round; tests replace it with one that wakes late.
+var sweepSleep = sleep
 
 // target is an address to ask, and which of the networks it's on.
 type target struct {
@@ -204,6 +208,7 @@ func (s sweep) run(ctx context.Context, nets []Network, got func(from netip.Addr
 						return
 					}
 					until := begin.Add(sweepRetry)
+					var burst time.Time
 					for first := 0; first == 0 || first < len(hosts); first += each {
 						c, err := s.listen(ctx, n, ports[i])
 						if err != nil {
@@ -216,8 +221,17 @@ func (s sweep) run(ctx context.Context, nets []Network, got func(from netip.Addr
 								note(send(ctx, c, p, s.group, until))
 							}
 						}
+						if first == 0 {
+							burst = time.Now()
+						}
 						for i, h := range hosts[first:min(first+each, len(hosts))] {
-							if i%sweepBurst == sweepBurst-1 && sleep(ctx, sweepPause) != nil || time.Now().After(until) {
+							if i%sweepBurst == sweepBurst-1 {
+								burst = nextBurst(burst, time.Now(), sweepPause)
+								if sweepSleep(ctx, time.Until(burst)) != nil {
+									return
+								}
+							}
+							if time.Now().After(until) {
 								return
 							}
 							for _, p := range s.packets {

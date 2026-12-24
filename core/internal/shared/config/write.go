@@ -153,7 +153,7 @@ func (c *change) saveTV(name string, tv *Dict) error {
 		return err
 	}
 	if !f.toml {
-		return c.save(key, FormatTV(tv))
+		return c.save(key, formatLearned(tv))
 	}
 	configured, err := f.dict()
 	if err != nil {
@@ -161,13 +161,20 @@ func (c *change) saveTV(name string, tv *Dict) error {
 	}
 	desired := tv.Copy()
 	desired.Delete("name")
+	old := configured.Record(key)
+	if desired.kindTaken { // the user's file says of the kind what it did: nothing, or ''
+		if said, is := old.Get("kind"); is {
+			desired.Set("kind", said)
+		} else {
+			desired.Delete("kind")
+		}
+	}
 	if desired.Has("sonos") {
 		if desired.Value("speaker") == "" {
 			desired.Set("speaker", desired.Value("sonos"))
 		}
 		desired.Delete("sonos")
 	}
-	old := configured.Record(key)
 	if configured.Has(key) {
 		effective, err := c.settings()
 		if err != nil {
@@ -460,7 +467,7 @@ func SetTVFields(kind, name, requires string, fields ...Field) error {
 			}
 		}
 		if changed {
-			learned.set(key, FormatTV(old))
+			learned.set(key, formatLearned(old))
 		}
 		return nil
 	})

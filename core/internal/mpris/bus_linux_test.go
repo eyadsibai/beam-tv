@@ -3,6 +3,7 @@ package mpris
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net"
@@ -119,9 +120,15 @@ func TestUpdate_PausedIsNoSeek(t *testing.T) {
 	}
 }
 
+// asked is a connection of the bridge's to the caster's service, and what it asked there.
+type asked struct {
+	net.Conn
+	line string
+}
+
 // caster is a caster's service the bridge follows (watchCast): each connection is handed to
 // the test, once the bridge has asked to watch.
-func caster(t *testing.T, b *bridge) <-chan net.Conn {
+func caster(t *testing.T, b *bridge) <-chan asked {
 	t.Helper()
 	dir, err := os.MkdirTemp("", "cast") // short: a socket's path has a limit
 	if err != nil {
@@ -134,7 +141,7 @@ func caster(t *testing.T, b *bridge) <-chan net.Conn {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { l.Close() })
-	conns := make(chan net.Conn, 4)
+	conns := make(chan asked, 4)
 	go func() {
 		for {
 			c, err := l.Accept()
@@ -142,8 +149,8 @@ func caster(t *testing.T, b *bridge) <-chan net.Conn {
 				return
 			}
 			t.Cleanup(func() { c.Close() })
-			bufio.NewReader(c).ReadString('\n') // {"cmd": "watch"}
-			conns <- c
+			line, _ := bufio.NewReader(c).ReadString('\n')
+			conns <- asked{c, line}
 		}
 	}()
 	b.wake = make(chan struct{}, 1)
@@ -240,5 +247,67 @@ func TestName_TheEndWithARequestOut(t *testing.T) {
 	time.Sleep(200 * time.Millisecond)
 	if e := errs.String(); e != "" {
 		t.Errorf("it said %q", e)
+	}
+}
+
+// When the caster's service ends, the bridge shows no cast, waits, and follows the next service: it
+// doesn't ask again and again (#818).
+func TestWatchCast_TheServiceEnds(t *testing.T) {
+	was := castLook
+	t.Cleanup(func() { castLook = was }) // once the bridge has ended
+	castLook = 200 * time.Millisecond
+	b, _ := onABus(t)
+	b.o.Kind = "lg"
+	conns := caster(t, b)
+	next := func() asked {
+		t.Helper()
+		select {
+		case c := <-conns:
+			return c
+		case <-time.After(20 * time.Second):
+			t.Fatal("it doesn't look for the next service")
+			return asked{}
+		}
+	}
+	shown := func(want bool) {
+		t.Helper()
+		for end := time.Now().Add(20 * time.Second); ; time.Sleep(time.Millisecond) {
+			b.mu.Lock()
+			is := b.cast.active()
+			b.mu.Unlock()
+			if is == want {
+				return
+			}
+			if time.Now().After(end) {
+				t.Fatalf("the cast is shown: %t, want %t", is, want)
+			}
+		}
+	}
+	c := next()
+	for range 3 {
+		io.WriteString(c, `{"state": "paused", "src": "/v/a.mkv"}`+"\n")
+		shown(true)
+		ended := time.Now()
+		c.Close()
+		shown(false)
+		c = next()
+		if after := time.Since(ended); after < castLook {
+			t.Errorf("it looked again after %v, want %v at least", after, castLook)
+		}
+	}
+}
+
+// The bridge watches for as long as it runs. It says that it only listens, so that the service doesn't
+// stay for it (#818).
+func TestWatchCast_ItOnlyListens(t *testing.T) {
+	b, _ := onABus(t)
+	b.o.Kind = "lg"
+	c := <-caster(t, b)
+	var said struct {
+		Cmd  string
+		Opts map[string]any
+	}
+	if err := json.Unmarshal([]byte(c.line), &said); err != nil || said.Cmd != "watch" || said.Opts["listens"] != true {
+		t.Errorf("it asked %q, %v", c.line, err)
 	}
 }

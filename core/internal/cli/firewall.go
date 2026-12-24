@@ -75,13 +75,9 @@ func (b *beam) hasAddress(name string) bool {
 	if tv == nil || tv.Value("host") != "" {
 		return true
 	}
-	switch tv.Value("kind") {
-	case "samsung":
-		return os.Getenv("SAMSUNGTV_HOST") != ""
-	case "dlna", "chromecast":
-		return os.Getenv("CAST_HOST") != ""
-	case "androidtv":
-		return os.Getenv("ANDROIDTV_HOST") != ""
+	switch kind := tv.Value("kind"); kind {
+	case "samsung", "androidtv", "chromecast", "dlna":
+		return os.Getenv(config.AddressVariable(kind)) != ""
 	}
 	return true
 }

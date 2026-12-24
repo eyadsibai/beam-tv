@@ -347,7 +347,7 @@ case "${1:-}" in
     mapfile -t vars < <(env_lines)
     state="$DIR"
     [[ $state == /* ]] || state="$PWD/$state"
-    inside env BEAM_LIVINGROOM=1 RIMOKON_EMULATOR_DIR="$state" "${vars[@]}" "$@" ;;
+    inside env RIMOKON_LIVINGROOM=1 RIMOKON_EMULATOR_DIR="$state" "${vars[@]}" "$@" ;;
   status)
     if (($# == 1)); then each status all || true; exit 0; fi
     each status "$2" ;;

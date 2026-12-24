@@ -9,6 +9,7 @@ on:
       - 'packaging/linux/**'
       - 'core/**'
       - '.config/fish/completions/**'
+      - '.local/share/applications/**'
       - '.local/share/bash-completion/**'
       - '.local/share/zsh/**'
       - 'examples/systemd/**'

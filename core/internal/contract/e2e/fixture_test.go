@@ -77,7 +77,7 @@ func newJourney(t *testing.T, wol bool) *journey {
 	h := &journey{Home: contract.New(t), t: t}
 	h.tv = startTV(t, wol, true)
 	h.Home = h.With(
-		"DLNA_PORT="+strconv.Itoa(freePort(t)), "XDG_PICTURES_DIR="+h.Path("Pictures"),
+		"DLNA_PORT="+strconv.Itoa(contract.FreePort(t)), "XDG_PICTURES_DIR="+h.Path("Pictures"),
 		"LGTV_DEVMODE_URL=http://"+net.JoinHostPort(h.tv.Host(), strconv.Itoa(h.tv.ControlPort())),
 	)
 	must(t, os.Mkdir(h.Path("Pictures"), 0o700))
@@ -245,15 +245,6 @@ func readFile(t *testing.T, path string) []byte {
 	b, err := os.ReadFile(path)
 	must(t, err)
 	return b
-}
-
-func freePort(t *testing.T) int {
-	t.Helper()
-	l, err := net.Listen("tcp4", "127.0.0.1:0")
-	must(t, err)
-	port := l.Addr().(*net.TCPAddr).Port
-	must(t, l.Close())
-	return port
 }
 
 // These executables are needed only for local generated media. They are

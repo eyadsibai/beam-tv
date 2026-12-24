@@ -15,6 +15,7 @@ type Dict struct {
 	lists        map[string][]string
 	records      map[string]*Dict
 	volumeLimits *VolumeLimits
+	kindTaken    bool // a TV's kind isn't in the settings (TVs)
 }
 
 // NewDict makes an empty Dict.
@@ -24,6 +25,9 @@ func NewDict() *Dict { return &Dict{vals: map[string]string{}} }
 func (d *Dict) Set(key, val string) {
 	delete(d.lists, key)
 	delete(d.records, key)
+	if key == "kind" {
+		d.kindTaken = false
+	}
 	if _, ok := d.vals[key]; !ok {
 		d.keys = append(d.keys, key)
 	}
@@ -93,8 +97,12 @@ func (d *Dict) Update(other *Dict) {
 func (d *Dict) Copy() *Dict {
 	out := NewDict()
 	out.Update(d)
+	out.kindTaken = d.kindTaken
 	return out
 }
+
+// KindTaken says whether a TV's kind isn't in the settings, only taken to be an LG's (TVs).
+func (d *Dict) KindTaken() bool { return d.kindTaken }
 
 // SetList retains the typed list as well as its legacy environment spelling.
 func (d *Dict) SetList(key string, list []string, sep string) {

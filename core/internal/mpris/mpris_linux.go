@@ -581,9 +581,10 @@ func (b *bridge) watchCast() {
 	}
 }
 
-// follow reads the caster's state, a line each change, until the connection ends.
+// follow reads the caster's state, a line each change, until the connection ends. It says that it only
+// listens: it's here for as long as the desktop is, and the service needn't stay for that (#818).
 func (b *bridge) follow(c net.Conn) {
-	if _, err := io.WriteString(c, `{"cmd": "watch"}`+"\n"); err != nil {
+	if _, err := io.WriteString(c, `{"cmd": "watch", "opts": {"listens": true}}`+"\n"); err != nil {
 		return
 	}
 	r := bufio.NewScanner(c)

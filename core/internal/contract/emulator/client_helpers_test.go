@@ -20,7 +20,7 @@ import (
 // unopened socket on the synthetic computer, and harmless local child scripts.
 func clientFixture(t *testing.T) {
 	t.Helper()
-	if os.Getenv("BEAM_LIVINGROOM") != "1" {
+	if os.Getenv("RIMOKON_LIVINGROOM") != "1" {
 		t.Skip("runs inside scripts/tv-emulator run")
 	}
 	guard(t)
