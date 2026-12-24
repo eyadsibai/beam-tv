@@ -221,6 +221,8 @@ func checkShell(t *testing.T, h *shellHome, c complete) {
 	subset(t, "beam -t desk tv key", c("beam -t desk tv key "), words("PLAYPAUSE GUIDE"))
 	matches(t, c, cec+" find --", "--json")
 	matches(t, c, "beam adapters --", "--json")
+	matches(t, c, "beam status --", "--all --json")
+	matches(t, c, "beam -t office status --", "--all --json")
 	matches(t, c, "beam expl", "explain")
 	matches(t, c, "beam explain --", "--json")
 	matches(t, c, samsung+" find --", "")

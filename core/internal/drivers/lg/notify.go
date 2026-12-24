@@ -94,7 +94,7 @@ func (d *Driver) withNotificationTV(ctx context.Context, direct bool, savedKeyFi
 	defer tv.close()
 
 	pairCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
-	err = tv.registerForNotification(pairCtx, key)
+	err = tv.registerSavedKey(pairCtx, key)
 	cancel()
 	if err != nil {
 		// Never wait for a second registration reply or save a replacement
@@ -126,10 +126,10 @@ func (d *Driver) withNotificationTV(ctx context.Context, direct bool, savedKeyFi
 	return run(tv)
 }
 
-// registerForNotification gives webOS only the saved key. The first response
-// must acknowledge exactly that key. A toast is never permission to pair, to
+// registerSavedKey gives webOS only the saved key. The first response
+// must acknowledge exactly that key. A read or notification is never permission to pair, to
 // accept a replacement key, or to rewrite the pairing file.
-func (tv *TV) registerForNotification(ctx context.Context, savedKey string) error {
+func (tv *TV) registerSavedKey(ctx context.Context, savedKey string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}

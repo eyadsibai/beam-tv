@@ -634,6 +634,10 @@ func GetMute(ctx context.Context, host string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	return parseMute(xml)
+}
+
+func parseMute(xml string) (bool, error) {
 	if m := muteRE.FindStringSubmatch(xml); m != nil {
 		switch py.Lower(m[1]) {
 		case "1", "true", "yes":

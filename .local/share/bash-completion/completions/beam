@@ -212,7 +212,8 @@ _beam() {
       elif [[ ${COMP_WORDS[i+1]} == list ]]; then _beam_reply "--json"; fi ;;
     use|forget) ((n == 1)) && _beam_reply "$(_beam_tvs)" ;;
     link) ((n == 1)) && _beam_reply "$(_beam_speakers) none" ;;
-    discover|adapters|doctor|status) _beam_reply "--json" ;;
+    discover|adapters|doctor) _beam_reply "--json" ;;
+    status) _beam_reply "--all --json" ;;
     explain) ((n == 1)) && _beam_reply "--json" ;;
     apps) _beam_reply "--json --refresh --all" ;;
     logs) _beam_reply "-f -n --component --level --bundle --keep-ips --debug-on --debug-off --path" ;;

@@ -19,6 +19,7 @@ HDMI-CEC), speakers and casting.
   rimokon adapters [--json]   the HDMI-CEC adapters on this computer (Linux): what a TV it's
                               plugged into is controlled through
   rimokon status [--json]     TV power/app/volume + speaker volume (--json: for the bar widget)
+                              --all [--json] shows every configured TV and speaker without waking or pairing
   rimokon doctor [--json]     check the whole setup and say what to fix (changes nothing)
   rimokon explain [--json] <command...>
                               show the intended target and capability without running the command

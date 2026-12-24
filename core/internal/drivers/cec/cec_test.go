@@ -299,6 +299,41 @@ func TestBusy(t *testing.T) {
 	}
 }
 
+func TestClientCloseDrainsOutputBeforeWaiting(t *testing.T) {
+	log := newFakeLog(t, "FAKE_STOP_LINES=256")
+	d := driver("auto")
+	// Only the fixture's grace period is shortened. The fake needs to
+	// finish printing rather than fill the scanner channel and get killed.
+	d.waits.stop = secs{n: 2}
+	c, err := d.open(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.close()
+	if n := log.count(t, "stop_output_complete"); n != 1 {
+		t.Error("the closing client was blocked by its unread output")
+	}
+}
+
+// A cancelled context can still acquire an available flock before Lock
+// observes cancellation. That acquired lock has to be released.
+func TestCancelledAdapterAcquisitionReleasesLock(t *testing.T) {
+	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if unlock, err := lock(ctx, waits{}); unlock != nil || !errors.Is(err, context.Canceled) {
+		if unlock != nil {
+			unlock()
+		}
+		t.Fatalf("cancelled lock acquired or wrong error: %v", err)
+	}
+	release, err := lock(context.Background(), waits{})
+	if err != nil {
+		t.Fatalf("cancelled acquisition left the adapter locked: %v", err)
+	}
+	release()
+}
+
 func TestStatus(t *testing.T) {
 	ctx := context.Background()
 	log := newFakeLog(t, "FAKE_AUDIO=94")
