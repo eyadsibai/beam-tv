@@ -1010,6 +1010,9 @@ func TestSchedule726ListShowsMissedOccurrence(t *testing.T) {
 
 // A schedule runs when nobody may be there: a TV that isn't paired isn't to ask.
 func TestScheduleNeverPairs(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("schedules run on Linux only")
+	}
 	for _, words := range []string{"off", "vol 20", "mute"} {
 		sim, err := simlg.Start(simlg.Options{Pairing: "deny"})
 		if err != nil {

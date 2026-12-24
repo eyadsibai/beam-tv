@@ -24,7 +24,7 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/shared/textfmt"
 )
 
-func init() { device.RegisterSpeaker("heos", New) }
+func init() { device.RegisterSpeaker("heos", device.SpeakerKind{New: New, Port: defaultPort}) }
 
 const defaultPort = 1255
 

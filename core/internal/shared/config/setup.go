@@ -43,7 +43,7 @@ func NewTV(s *Dict, name, kind, host string) *Dict {
 // well be the same TV, better recognised now. One saved without a kind is an LG, as everywhere.
 func OtherTV(old *Dict, kind string) bool {
 	controls := func(k string) bool { return k == "lg" || k == "samsung" || k == "androidtv" }
-	was := cmp.Or(old.Value("kind"), "lg")
+	was := cmp.Or(old.Value("kind"), DefaultKind)
 	return was != kind && controls(was) && controls(kind)
 }
 

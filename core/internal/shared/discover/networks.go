@@ -15,6 +15,8 @@ type Network struct {
 	Search netip.Prefix // what's asked address by address: Link, or the /24 around Own in one too large for that
 	start  int          // where in Search to start asking
 	far    bool         // a router is between: no multicast gets there
+	// Nothing is asked address by address: the multicast alone
+	groupOnly bool
 }
 
 // maxAddresses bounds a supplied Search prefix. Scan the whole link up to /22,
@@ -192,7 +194,7 @@ func (n Network) check() error {
 // hosts are n's addresses to ask: not this computer's own, nor the network's first and last.
 // None of one that fails check.
 func (n Network) hosts() []netip.Addr {
-	if n.check() != nil {
+	if n.check() != nil || n.groupOnly {
 		return nil
 	}
 	if n.Search.Bits() == 32 { // the one somebody gave (At)

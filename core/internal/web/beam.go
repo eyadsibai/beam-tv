@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/eyadsibai/rimokon/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/remotecontrol"
 	"github.com/eyadsibai/rimokon/core/internal/shared/command"
 	"github.com/eyadsibai/rimokon/core/internal/shared/pair"
 )
@@ -45,10 +46,15 @@ type Beam struct {
 	ctx     context.Context // the server's: once it's done, what runs is ended (Serve sets it)
 	running atomic.Int32    // the commands that run
 
-	mu       sync.Mutex
-	last     object // the last status, and when
-	lastAt   time.Time
-	kind, id string // the TV it was about
+	mu                    sync.Mutex
+	strip                 remotecontrol.Strip
+	source                [5]string
+	instance, sourceStamp string
+	request               uint64
+	changing              int
+	last                  object // the last status, and when
+	lastAt                time.Time
+	kind, id              string // the TV it was about
 
 	apps          []button  // the app buttons, and the TV they're for
 	appsFor       [2]string // (kind, id)
@@ -148,9 +154,11 @@ func (b *Beam) status() object {
 		defer b.mu.Unlock()
 		return b.last
 	}
+	b.request++
+	seq, changing := b.request, b.changing != 0
 	b.mu.Unlock()
 
-	ok, out := b.beam(20*time.Second, "", "status", "--json")
+	ok, out := b.beam(20*time.Second, "", "status", "--json", "--remote-controls")
 	state := object{"error": out}
 	if ok {
 		v, _ := parse([]byte(out))
@@ -175,9 +183,35 @@ func (b *Beam) status() object {
 			return ok && b.IsCommand(name)
 		})
 	}
-	state["apps"] = b.appButtons([2]string{kind, id}, tv["reachable"] != false)
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	// A slow command or another phone's poll can overtake this read.
+	// Return its levels and cast just the same, without publishing a new
+	// destination, changing rooms or caching the possibly stale report.
+	if changing || seq != b.request {
+		delete(state, "contextual")
+		state["apps"] = []button{}
+		if b.appsFor == [2]string{kind, id} {
+			state["apps"] = b.apps
+		}
+		// A level press can overlap several polls. Keep existing controls
+		// only for a phone already bound to this exact room and app.
+		sp, _ := state["speaker"].(object)
+		same := kind == b.kind && id == b.id && b.source[2] == word(tv, "app") &&
+			(b.strip.Route != "speaker" || b.strip.Target == word(sp, "id"))
+		if same && b.strip.Source != "" {
+			state["keep_source"] = b.strip.Source
+		} else if !same && b.last != nil {
+			state["superseded"] = true
+		}
+		return state
+	}
+	b.bindStrip(state, tv, seq)
+	if kind == "" || b.strip.Mode == remotecontrol.SpeakerOnly {
+		state["apps"] = []button{}
+	} else {
+		state["apps"] = b.appButtons([2]string{kind, id}, tv["reachable"] != false)
+	}
 	// Another TV (picked here, on the bar or with beam use): the pipe still talks to the old one,
 	// even when both are LGs, so the next key opens a new one
 	if kind != b.kind || id != b.id {
@@ -194,13 +228,13 @@ func (b *Beam) status() object {
 // kindNow is the kind of the TV that commands go to.
 func (b *Beam) kindNow() string {
 	b.mu.Lock()
-	kind := b.kind
+	kind, changing := b.kind, b.changing != 0
 	b.mu.Unlock()
-	if kind == "" {
-		b.status()
-		b.mu.Lock()
-		kind = b.kind
-		b.mu.Unlock()
+	if kind == "" || changing {
+		// An overlapping read still identifies the TV, even when we
+		// can't install its controls or remember it for the next key.
+		tv, _ := b.status()["tv"].(object)
+		return word(tv, "backend")
 	}
 	return kind
 }
@@ -209,9 +243,7 @@ func (b *Beam) kindNow() string {
 // apps is asked in the background (a TV can take a while to list its apps) while the last answer
 // is shown: at once for another TV, once a minute after that, and when a TV that wasn't answering
 // when its list was made answers again. A cec TV has none: HDMI-CEC can't open apps.
-func (b *Beam) appButtons(tv [2]string, reachable bool) []button {
-	b.mu.Lock()
-	defer b.mu.Unlock()
+func (b *Beam) appButtons(tv [2]string, reachable bool) []button { // caller holds b.mu
 	if b.appsFor != tv || b.apps == nil {
 		// A lookup that's still running for the TV before mustn't land here
 		b.appsGen++
@@ -279,7 +311,10 @@ func text(v any) string {
 func (b *Beam) forgetStatus() {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	// A level or a sleep timer can change without invalidating the
+	// destination of the next step already waiting in its queue.
 	b.last = nil
+	b.request++
 }
 
 // forgetTV is for when another TV was picked: the pipe to the old one closes, and plain commands
@@ -287,7 +322,7 @@ func (b *Beam) forgetStatus() {
 func (b *Beam) forgetTV() {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	b.last = nil
+	b.invalidate()
 	b.endQueues()
 	b.closePipe()
 	b.kind, b.id = "", ""

@@ -22,7 +22,7 @@ var screenDriverNumber atomic.Int64
 
 func screenTestDriver(prefix string, factory device.Factory) string {
 	kind := fmt.Sprintf("%s-%d", prefix, screenDriverNumber.Add(1))
-	device.Register(kind, factory)
+	device.Register(kind, device.Kind{New: factory})
 	return kind
 }
 
