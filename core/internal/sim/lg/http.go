@@ -89,6 +89,10 @@ func (s *Sim) dialLaunch(w http.ResponseWriter) {
 func (s *Sim) dialStop(w http.ResponseWriter) {
 	dial := &s.st.DIAL
 	dial.Log = append(dial.Log, "DELETE")
+	if s.more.dialStopRace {
+		s.more.dialStopRace = false
+		s.stopApp(youTube)
+	}
 	switch {
 	case dial.StopRefused:
 		simkit.Reply(w, http.StatusForbidden, "text/plain", "Forbidden")
@@ -179,6 +183,16 @@ func (s *Sim) dmrControl(w http.ResponseWriter, r *http.Request, service string)
 		return
 	}
 	s.actions = append(s.actions, action)
+	if action == "SetAVTransportURI" && s.noLoads > 0 {
+		s.noLoads--
+		fault := s.loadFault
+		s.mu.Unlock()
+		if fault == PlayLost {
+			panic(http.ErrAbortHandler)
+		}
+		simkit.Reply(w, 500, "text/xml", simkit.Fault(701, "Transition not available"))
+		return
+	}
 	status, reply, slow := 0, "", time.Duration(0)
 	if service == "AVTransport" {
 		slow = s.loading.slow(s.opts.LoadTransition, time.Now())

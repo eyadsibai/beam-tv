@@ -135,7 +135,7 @@ func (d *Driver) lightScreen(ctx context.Context) bool {
 }
 
 // Host is the TV's address as a connection finds it (beam tv host): LGTV_HOST, else the
-// saved one while it answers, else mDNS's when it's this TV, else the saved one.
+// configured one if it answers, or a matching TV found by mDNS.
 func (d *Driver) Host(ctx context.Context) (string, error) { return d.conf.findHost() }
 
 // Off says the TV set up (or LGTV_HOST) doesn't take a connection on its port (the one
@@ -147,11 +147,17 @@ func (d *Driver) Connect(ctx context.Context, mode device.PairMode) (device.Sess
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	host, err := d.conf.findHost()
-	if err != nil {
-		return nil, err
-	}
-	tv := &TV{began: time.Now(), conf: d.conf, host: host, port: d.port, forcePair: mode == device.PairAgain, say: d.Stderr}
+	var session device.Session
+	err := d.conf.withHost(ctx, func(host string) error {
+		var err error
+		session, err = d.connectAt(ctx, host, mode)
+		return err
+	})
+	return session, err
+}
+
+func (d *Driver) connectAt(ctx context.Context, host string, mode device.PairMode) (device.Session, error) {
+	tv := &TV{began: time.Now(), conf: d.conf, host: host, port: d.port, forcePair: mode == device.PairAgain, onlySaved: mode == device.PairSaved, say: d.Stderr}
 	tv.audioSettings.Prime()
 	if mode == device.PairNever {
 		if err := tv.connectWithin(ctx, 14*time.Second); err != nil {
@@ -181,6 +187,9 @@ type session struct {
 // typed is a request's failure as a device error, saying what lgtv says after
 // "<command> failed: ".
 func typed(err error) error {
+	if why, lost := keypress.TextLostWith(err); lost {
+		return keypress.Ended(typed(why), true)
+	}
 	var te tvError
 	var lost errLost
 	switch {
@@ -327,10 +336,6 @@ func (s *session) setVolume(ctx context.Context, c device.VolumeChange) error {
 // long it waits its turn before going ahead anyway.
 var muteConfirm, lockWait = 3 * time.Second, 10 * time.Second
 
-// ErrUnconfirmed is Mute's answer when it sent the change but the TV didn't report it in
-// time (or couldn't be asked): the request was taken, so beam says so and exits 0.
-var ErrUnconfirmed = errors.New("sent; the TV hasn't confirmed it yet")
-
 // Mute mutes or unmutes. A TV answers setMute before it has taken the change, so a mute
 // and an unmute straight after it could land in the wrong order and leave it muted
 // (#132). So Mute sends it once accepted (a second accepted ask could land after the next command) and
@@ -423,7 +428,7 @@ func (s *session) mute(ctx context.Context, on bool, want string, n int64, prote
 		return orderingErr // a known later request speaks for both
 	}
 	// Refused after a wake, and replaced while it waited to retry, it wasn't taken:
-	// ErrSuperseded, which beam says and exits 1 for
+	// device.ErrSuperseded, which beam says and exits 1 for
 	err = s.audioWrite(ctx, "ssap://audio/setMute", map[string]any{"mute": on}, superseded)
 	if orderingErr != nil {
 		return orderingErr
@@ -438,12 +443,12 @@ func (s *session) mute(ctx context.Context, on bool, want string, n int64, prote
 	for {
 		left := time.Until(end)
 		if left <= 0 {
-			return ErrUnconfirmed
+			return device.ErrUnconfirmed
 		}
 		v, err := s.volume(min(time.Second, left))
 		if err != nil {
 			debug(fmt.Sprintf("reading the mute back: %v", err))
-			return ErrUnconfirmed // refused, no answer, the connection gone: no way to tell
+			return device.ErrUnconfirmed // refused, no answer, the connection gone: no way to tell
 		}
 		if v.Muted == on {
 			return nil
@@ -452,7 +457,7 @@ func (s *session) mute(ctx context.Context, on bool, want string, n int64, prote
 		select {
 		case <-ctx.Done():
 			t.Stop()
-			return ErrUnconfirmed
+			return device.ErrUnconfirmed
 		case <-t.C:
 		}
 	}
@@ -464,22 +469,25 @@ func (s *session) mute(ctx context.Context, on bool, want string, n int64, prote
 func (s *session) Key(ctx context.Context, key device.Key) error {
 	name := strings.ToUpper(string(key))
 	return s.policyKey(ctx, name, nil, func() error {
-		return s.rawKey(name)
+		return s.rawKey(ctx, name)
 	})
 }
 
-func (s *session) rawKey(name string) error {
+func (s *session) rawKey(ctx context.Context, name string) error {
 	if s.sock == nil {
-		sock, err := s.tv.buttons()
+		sock, err := s.tv.buttonsCtx(ctx)
 		if err != nil {
 			return typed(err)
 		}
 		s.sock = sock
 	}
+	if err := keypress.Once(ctx, s.sock.NetConn()); err != nil {
+		return err
+	}
 	if err := press(s.sock, name); err != nil {
 		return typed(errLost{err})
 	}
-	return nil
+	return typed(keypress.Arrived(ctx, s.sock.NetConn()))
 }
 
 // Apps are the TV's launch points, by title.
@@ -678,8 +686,10 @@ func (s *session) Media(ctx context.Context, action string) error {
 	if !ok {
 		return device.Errorf(device.ErrCantDo, "no media control called "+action)
 	}
-	_, err := s.call("ssap://media.controls/"+uri, nil)
-	return err
+	return s.tv.link.Send(ctx, func() error {
+		_, err := s.call("ssap://media.controls/"+uri, nil)
+		return err
+	})
 }
 
 // Shot is a picture of the TV's screen: the file it sent (a JPEG), and its pixels. A

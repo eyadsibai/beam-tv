@@ -33,13 +33,14 @@ func TestNamespace(t *testing.T) {
 	if links[0].Flags&net.FlagUp == 0 {
 		t.Error("loopback is down")
 	}
-	// No connection out is given one of Sunshine's ports: beam screen won't start it while one
-	// is taken. The runner's reservation isn't this network's, which has its own (empty) one
+	// No connection out is given one of Sunshine's ports (beam screen won't start it while one is
+	// taken) or an LG TV's 36866. The runner's reservation isn't this network's, which has its own
+	// (empty) one
 	b, err := os.ReadFile("/proc/sys/net/ipv4/ip_local_reserved_ports")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, port := range []int{47984, 47989, 47990, 48010} {
+	for _, port := range []int{36866, 47984, 47989, 47990, 48010} {
 		if !inPortList(strings.TrimSpace(string(b)), port) {
 			t.Errorf("port %d isn't reserved here: %q", port, b)
 		}
@@ -82,20 +83,23 @@ func TestNamespace(t *testing.T) {
 	}
 }
 
-// Sunshine's ports are free for beam screen however few ports connections out are given: with
-// a range around them, each connection would take one in turn (they're held open), and
-// screen's own check would find 47989 in use. sunshine-ports runs in a network of its own,
-// narrowed so.
-func TestNamespace_SunshinesPortsUnderANarrowRange(t *testing.T) {
+// Sunshine's ports are free for beam screen, and an LG TV's for its simulator, however few ports
+// connections out are given: with a range around them, each connection would take one in turn
+// (they're held open), and screen's own check would find 47989 in use, or the simulator 36866.
+// sunshine-ports runs in a network of its own, narrowed so.
+func TestNamespace_ReservedPortsUnderANarrowRange(t *testing.T) {
 	if links, _ := net.Interfaces(); len(links) != 1 {
 		t.Skip("this run has no network of its own")
 	}
-	cmd := exec.Command(run.self)
-	cmd.Args = []string{"sunshine-ports"}
-	cmd.Env = append(os.Environ(), portRangeVar+"=47985 47995")
-	out, err := cmd.CombinedOutput()
-	if err != nil || !strings.HasSuffix(string(out), "; screen's check: \"\"\n") {
-		t.Errorf("it ended with %v and said %q", err, out)
+	for _, ports := range []string{"47985 47995", "36862 36872"} {
+		cmd := exec.Command(run.self)
+		cmd.Args = []string{"sunshine-ports"}
+		cmd.Env = append(os.Environ(), portRangeVar+"="+ports)
+		out, err := cmd.CombinedOutput()
+		if err != nil || !strings.HasSuffix(string(out), " connections held; an LG TV's ports: []; screen's check: \"\"\n") ||
+			strings.Contains(string(out), "\n0 connections held") {
+			t.Errorf("connections out on %s: it ended with %v and said %q", ports, err, out)
+		}
 	}
 }
 

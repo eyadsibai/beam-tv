@@ -111,7 +111,7 @@ func TestRimokonHostedPackageUpgrade(t *testing.T) {
 
 func TestRimokonReleaseRequiresCompleteRenameInputs(t *testing.T) {
 	w := ciWorkflowRead(t, ".github/workflows/release.yml")
-	verify := ciWorkflowScript(t, proofStep(t, w.jobs["linux-ci"], "Require successful Linux CI on the tag"))
+	verify := ciWorkflowScript(t, proofStep(t, w.jobs["linux-ci"], "linux-check.sh"))
 	_, script, ok := strings.Cut(verify, `echo "sha=$target" >> "$GITHUB_OUTPUT"`)
 	if !ok {
 		t.Fatal("missing approved tag verification")

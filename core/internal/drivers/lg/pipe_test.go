@@ -158,6 +158,8 @@ type pipeSetup struct {
 	stderr     io.Writer
 	wakeOnOpen bool
 	heard      func(c *wstest.Conn, text string)
+	dropped    func(cmd string) // a key that was too late (nil: none may be)
+	answers    bool             // to numbered lines
 }
 
 func pipeWith(t *testing.T, pointer *wstest.Server, with pipeSetup) pointerPipe {
@@ -188,7 +190,18 @@ func pipeWith(t *testing.T, pointer *wstest.Server, with pipeSetup) pointerPipe 
 	inR, inW := io.Pipe()
 	outR, outW := io.Pipe()
 	ended, done := make(chan error, 1), make(chan struct{})
-	commands := linesOf(t, inR)
+	var commands <-chan keypress.Line
+	if with.dropped == nil && !with.answers {
+		commands = linesOf(t, inR)
+	} else {
+		presses := keypress.New(with.dropped)
+		if with.answers {
+			presses.AnswerTo(outW)
+		}
+		lines, stop := presses.Lines(inR)
+		t.Cleanup(stop)
+		commands = lines
+	}
 	go func() {
 		defer close(done)
 		defer outW.Close()
@@ -514,7 +527,7 @@ func TestPipeDoesNotSendSSAPAfterPointerCheckpointTimeout(t *testing.T) {
 	peer.Frame(wstest.OpPong, true, []byte("wrong checkpoint"))
 	select {
 	case err := <-p.ended:
-		if err == nil || err.Error() != "lost the connection to the TV (WebSocket keepalive ping timed out)" {
+		if err == nil || err.Error() != "lost the connection to the TV (WebSocket keepalive ping timed out); what you typed last wasn't sent" {
 			t.Fatalf("checkpoint timed out: %v", err)
 		}
 	case <-time.After(5 * time.Second):
@@ -612,7 +625,7 @@ func TestPipeSSAPLossWhileWaitingForPointerCheckpoint(t *testing.T) {
 	p.ssap.Frame(wstest.OpClose, true, []byte{0x03, 0xe8})
 	select {
 	case err := <-p.ended:
-		if err == nil || err.Error() != "lost the connection to the TV" {
+		if err == nil || err.Error() != "lost the connection to the TV; what you typed last wasn't sent" {
 			t.Fatalf("SSAP closed: %v", err)
 		}
 	case <-time.After(5 * time.Second):
@@ -845,6 +858,37 @@ func TestPipeGridWaitsForEarlierPointerInput(t *testing.T) {
 	}
 	peer.Frame(wstest.OpPong, true, []byte(payload))
 	waitUntil(t, "the grid's screenshot after the Pong", func() bool { return len(gridRequests(p)) > 0 })
+}
+
+// Text for the grid that isn't typed there, since another app comes to the front, isn't answered as
+// sent; nor is what was gathered with it.
+func TestPipeAnswersForTheGrid(t *testing.T) {
+	noPeriodicPointerPing(t, time.Hour)
+	pointer, _ := pointerPeer(t)
+	p := pipeWith(t, pointer, pipeSetup{answers: true, dropped: func(string) {}})
+	pipeForeground(t, p, "cdp-30", "Plex")
+	fmt.Fprint(p.input, "@1:0 text a\n@2:0 text b\n")
+	waitUntil(t, "the grid's screenshot", func() bool { return p.sawSSAP("executeOneShot") })
+	p.ssap.Text(`{"type":"response","id":"fg","payload":{"appId":"netflix"}}`)
+	for _, id := range gridRequests(p) {
+		p.ssap.Text(fmt.Sprintf(`{"type":"response","id":%q,"payload":{"returnValue":true,"imageUri":"http://127.0.0.1:1/x.png"}}`, id))
+	}
+	var answers []string
+	for len(answers) < 2 {
+		select {
+		case got := <-p.lines:
+			if strings.HasPrefix(got, `{"id"`) {
+				answers = append(answers, got)
+			}
+		case <-time.After(20 * time.Second):
+			t.Fatalf("answered %q", answers)
+		}
+	}
+	slices.Sort(answers)
+	const why = `"sent": false, "why": "another app came to the front before that was typed"}`
+	if want := []string{`{"id": 1, ` + why, `{"id": 2, ` + why}; !slices.Equal(answers, want) {
+		t.Errorf("answered %q", answers)
+	}
 }
 
 // The keys grid typing sends are pointer input too: SSAP input after the grid waits for

@@ -208,7 +208,7 @@ func (b *beam) alert(ctx context.Context, args []string, snapshot config.Dispatc
 	return b.stoppably(ctx, func(ctx context.Context) int {
 		if err := alert.Alert(ctx, msg, alertLabel(msg), a.duration); err != nil {
 			c.logErr = "alert failed"
-			return c.gone("alert", err)
+			return c.notShown("alert", err)
 		}
 		return 0
 	})
@@ -275,7 +275,7 @@ func (b *beam) explainAlert(args []string, positional string, snapshot config.Di
 		return plan, 2, true
 	}
 	plan.Targets = append(plan.Targets, target)
-	if override := planning.ValueAfterExport(snapshot, "LGTV_HOST"); override != "" && override != host {
+	if override := planning.ValueAfterExport(snapshot, config.AddressVariable("lg")); override != "" && override != host {
 		plan.Refuse("LGTV_HOST points at a different TV")
 		return plan, 1, true
 	}

@@ -186,7 +186,8 @@ complete -c __beam_lg -n '__fish_seen_subcommand_from cast' -F
 complete -c __beam_lg -n '__fish_seen_subcommand_from screen' -a 'off on'
 complete -c __beam_lg -n '__fish_seen_subcommand_from type' -l enter -d 'Press Enter after typing'
 complete -c __beam_lg -n 'test (count (commandline -opc)) -eq 2; and __fish_seen_subcommand_from gridtype' -l replace -d 'Clear the search box first'
-complete -c __beam_lg -n '__fish_seen_subcommand_from devmode' -a 'renew status fetch set gui'
+complete -c __beam_lg -n '__fish_seen_subcommand_from devmode; and not __fish_seen_subcommand_from install' -a 'renew status fetch set gui install'
+complete -c __beam_lg -n '__fish_seen_subcommand_from devmode; and __fish_seen_subcommand_from install' -a moonlight
 complete -c __beam_lg -n '__fish_seen_subcommand_from shot' -F
 complete -c __beam_lg -n '__fish_seen_subcommand_from open youtube ytsearch' -l stdin -d 'Read it from stdin'
 complete -c __beam_lg -n '__fish_seen_subcommand_from ytsearch' -l on-tv -d 'Show the results on the TV'
@@ -399,7 +400,9 @@ complete -c beam -n '__beam_at headless' -a '(__beam_delegate tv-screen keep)'
 # beam app, close, input, key, notify, alert, open, type, gridtype: as beam tv <command>
 complete -c beam -n '__beam_at app; or __beam_at close; or __beam_at input; or __beam_at key; or __beam_at notify; or __beam_at alert; or __beam_at open; or __beam_at type; or __beam_at gridtype' -a '(__beam_delegate (__beam_tv_tool) keep)'
 complete -c beam -n '__beam_at shot 0' -F -a '-' -d 'A PNG to stdout'
-complete -c beam -n '__beam_at devmode 0' -a 'renew status fetch set gui'
+complete -c beam -n '__beam_at devmode 0' -a 'renew status fetch set gui install'
+complete -c beam -n '__beam_at devmode 1; and __fish_seen_subcommand_from install' -a moonlight
+complete -c beam -n '__beam_at setup' -l yes -d 'Accept the LG renewal timer offer'
 complete -c beam -n '__beam_at firewall 0' -a remove
 complete -c beam -n '__beam_at menu 0' -a 'install remove'
 complete -c beam -n '__beam_at web' -l port -x -d 'Port to listen on'

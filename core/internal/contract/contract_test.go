@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/eyadsibai/rimokon/core/internal/screen"
+	"github.com/eyadsibai/rimokon/core/internal/sim/lg"
 )
 
 // stands names the program this binary is, where its own name can't say so.
@@ -68,7 +69,8 @@ func stray([]string) int {
 }
 
 // holdsTheRange is a run in a network of its own that holds open as many connections as it's
-// given ports for them, and says what beam screen's check of Sunshine's ports finds.
+// given ports for them, and says which of an LG TV's ports are taken then, and what beam screen's
+// check of Sunshine's finds.
 func holdsTheRange([]string) int {
 	if code, ran := runInNamespace(); ran {
 		return code
@@ -84,7 +86,8 @@ func holdsTheRange([]string) int {
 			held = append(held, c)
 		}
 	}
-	fmt.Printf("%d connections held; screen's check: %q\n", len(held), screen.SunshineUnit{}.Busy(context.Background(), 47989))
+	fmt.Printf("%d connections held; an LG TV's ports: %q; screen's check: %q\n", len(held),
+		taken("127.0.0.1", lg.Ports), screen.SunshineUnit{}.Busy(context.Background(), 47989))
 	return 0
 }
 
@@ -774,6 +777,68 @@ func TestWhatFails(t *testing.T) {
 		}
 		if said := failures(t, h, func(n *Home) { r.t = n.t; r.WantMatch(c.code, c.out, c.err) }); (said == "") != c.ok {
 			t.Errorf("WantMatch%+v said %q", c, said)
+		}
+	}
+}
+
+// A step the rest of a test needs: when it didn't work, the test ends there, and what it had running
+// is stopped as ever. When only its words are wrong, the test says so and goes on.
+func TestDid(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name, script string
+		says         []string // of the failure, in this order; none when it's right
+		goesOn       bool
+	}{
+		{"right", `printf 'a\n'; printf b >&2`, nil, true},
+		{"other words", `printf 'c\n'; printf b >&2`, []string{`got exit 0, stdout "c\n"`, `want exit 0, stdout "a\n"`}, true},
+		{"it failed, with the right words", `printf 'a\n'; printf b >&2; exit 3`, []string{`got exit 3, stdout "a\n"`, `want exit 0, stdout "a\n"`}, false},
+		{"it failed", `echo why >&2; exit 1`, []string{`got exit 1, stdout ""`, `stderr "why\n"`, `want exit 0, stdout "a\n"`}, false},
+	} {
+		for as, did := range map[string]func(r *Result){
+			"Did": func(r *Result) { r.Did("a\n", "b") }, "DidMatch": func(r *Result) { r.DidMatch(`[a]\n`, `b+`) },
+		} {
+			t.Run(c.name+", "+as, func(t *testing.T) {
+				t.Parallel()
+				r, goesOn := &recorder{TB: t}, false
+				var running *Process
+				done := make(chan struct{})
+				go func() {
+					defer close(done)
+					h := New(r)
+					running = h.Script("sleep 121")
+					did(h.Script(c.script).Wait())
+					goesOn = true
+				}()
+				<-done
+				said := r.end()
+				if running == nil { // nothing ran: New ended it, for want of a tool say
+					if !t.Skipped() {
+						t.Fatalf("the test never got to its steps: %q", said)
+					}
+					return
+				}
+				if goesOn != c.goesOn {
+					t.Errorf("the test went on: %v, want %v", goesOn, c.goesOn)
+				}
+				if len(c.says) == 0 && said != "" || len(r.said) > 1 {
+					t.Errorf("it said %q", said)
+				}
+				rest := said
+				for _, want := range c.says {
+					if as == "DidMatch" {
+						want = strings.Replace(want, `want exit 0, stdout "a\n"`, `want exit 0, stdout like [a]\n`, 1)
+					}
+					_, after, ok := strings.Cut(rest, want)
+					if !ok {
+						t.Errorf("it said %q, without %q", said, want)
+					}
+					rest = after
+				}
+				if !running.Ended() {
+					t.Error("what the test had running still is")
+				}
+			})
 		}
 	}
 }

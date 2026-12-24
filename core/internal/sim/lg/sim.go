@@ -277,15 +277,16 @@ type State struct {
 	YouTubeSearch string           `json:"youtube_search"` // the search YouTube shows its results for ("", null in JSON: none)
 	LaunchDelay   Seconds          `json:"launch_delay"`
 	// StallHandshakes is how many WebSocket handshakes it will leave unanswered
-	StallHandshakes int               `json:"stall_handshakes"`
-	DIAL            DIALState         `json:"dial"`
-	Stalled         int               `json:"stalled"` // how many it has
-	Errors          map[string]string `json:"errors"`
-	Unanswered      []string          `json:"unanswered"`
-	MuteDelay       MuteDelay         `json:"mute_delay"`
-	QuickStart      bool              `json:"quick_start"`
-	DevMode         DevModeState      `json:"devmode"`
-	DLNA            *DLNAState        `json:"dlna"` // nil without Options.DLNA
+	StallHandshakes  int                    `json:"stall_handshakes"`
+	DIAL             DIALState              `json:"dial"`
+	Stalled          int                    `json:"stalled"` // how many it has
+	Errors           map[string]string      `json:"errors"`
+	Unanswered       []string               `json:"unanswered"`
+	MuteDelay        MuteDelay              `json:"mute_delay"`
+	QuickStart       bool                   `json:"quick_start"`
+	MoonlightInstall *MoonlightInstallState `json:"moonlight_install,omitempty"`
+	DevMode          DevModeState           `json:"devmode"`
+	DLNA             *DLNAState             `json:"dlna"` // nil without Options.DLNA
 }
 
 // Alert is a visible notification with its own closeable identifier.
@@ -350,6 +351,8 @@ type Sim struct {
 	loading      loading         // the load under way (Options.LoadTransition)
 	played       map[string]bool // the videos its renderer has been told to play, by file name
 	noSeeks      int             // it refuses so many more (RefuseSeeks)
+	noLoads      int             // and doesn't take so many videos (FailLoads)
+	loadFault    string
 	goOff        func()
 	running      map[string]bool
 	searched     bool // YouTubeSearch is one, though it may be ""
@@ -373,15 +376,17 @@ type Sim struct {
 
 // settings are what only /_sim/set sees.
 type settings struct {
-	errors      *py.Object // State.Errors, in the order they were given
-	screen      string     // the image on screen
-	name, model string
-	devToken    string
-	devEcho     bool
-	buttonDelay Seconds // how long a button on the pointer socket takes to be pressed
+	errors         *py.Object // State.Errors, in the order they were given
+	screen         string     // the image on screen
+	name, model    string
+	devToken       string
+	devInstallMode string
+	devEcho        bool
+	buttonDelay    Seconds // how long a button on the pointer socket takes to be pressed
 	// how long an ask for the app on screen takes to be answered
 	foregroundDelay Seconds
 	leaveOnceSeen   [2]string // once an answer names [0] on screen, [1] comes on ("": none)
+	dialStopRace    bool      // YouTube exits just before the next DIAL DELETE
 }
 
 type capture struct{ path, image string }
@@ -481,6 +486,7 @@ func (s *Sim) listen() error {
 		{Methods: "GET", Path: "/description.xml", Handle: s.description},
 		{Methods: "GET", Path: "/dmr.xml", Handle: s.dmr},
 		{Methods: "POST", Path: "/dmr/control/{service}", Handle: s.dmrControl},
+		{Methods: "POST", Path: "/_sim/devmode-ssh", Handle: s.devmodeSSH},
 		{Methods: "GET", Path: "/secure/CheckDevModeSession.dev", Handle: s.devMode(false)},
 		{Methods: "GET", Path: "/secure/ResetDevModeSession.dev", Handle: s.devMode(true)},
 	}, simkit.ControlRoutes(s.stateJSON, s.set)...))
@@ -614,6 +620,14 @@ func (s *Sim) RefuseSeeks(n int) {
 	s.noSeeks = n
 }
 
+// FailLoads has its renderer not take the next n videos it's given: PlayRefused answers with an
+// error, PlayLost hangs up. No real LG was seen doing either (#690).
+func (s *Sim) FailLoads(n int, fault string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.noLoads, s.loadFault = n, fault
+}
+
 // seekRefused is whether it refuses this one. The lock is held.
 func (s *Sim) seekRefused(state string) bool {
 	if s.noSeeks > 0 {
@@ -642,6 +656,10 @@ func (s *Sim) LastUnansweredRequest() string {
 // state is State, with s.mu held.
 func (s *Sim) state() State {
 	st := s.st
+	if st.MoonlightInstall != nil {
+		copy := *st.MoonlightInstall
+		st.MoonlightInstall = &copy
+	}
 	st.Paired = len(s.keys)
 	st.Keys, st.Pointer, st.Toasts = slices.Clone(st.Keys), slices.Clone(st.Pointer), slices.Clone(st.Toasts)
 	st.Alerts = slices.Clone(st.Alerts)
@@ -695,6 +713,10 @@ func (s *Sim) clear() {
 	s.st.DIAL.Log = []string{}
 	s.forgetYouTube()
 	s.st.DevMode, s.more.devEcho = DevModeState{}, false
+	if st := s.st.MoonlightInstall; st != nil {
+		// The recording is cleared. The staged file and installed apps remain.
+		*st = MoonlightInstallState{StagedBytes: st.StagedBytes}
+	}
 	s.actions = []string{}
 	s.player.Clear()
 	s.loading, s.played = loading{}, map[string]bool{}
@@ -741,6 +763,8 @@ func checkPairing(v string) error {
 //   - "dial_reattach": false: a DIAL POST to a YouTube started over SSAP doesn't give it a screen
 //     id (only a fresh start does); "dial_screens": false: YouTube never names one over DIAL, an
 //     app stuck starting; "dial_stop_refused": true: DIAL's DELETE answers 403;
+//   - "dial_stop_race": true: YouTube exits on its own immediately before the next DELETE,
+//     so that DELETE answers 404;
 //   - "dial_errors": N: the next N DIAL requests answer 503; "dial_garbled": N: they get a reply
 //     that isn't HTTP; "standby_dial": false: in Quick Start+ standby DIAL's connections are
 //     dropped, while SSAP answers;
@@ -818,12 +842,16 @@ func (s *Sim) set(changes *py.Object) error {
 			err = simkit.SetBool(k, v, &st.DIAL.Screens)
 		case "dial_stop_refused":
 			err = simkit.SetBool(k, v, &st.DIAL.StopRefused)
+		case "dial_stop_race":
+			err = simkit.SetBool(k, v, &more.dialStopRace)
 		case "dial_errors":
 			err = count(k, v, &st.DIAL.Errors)
 		case "dial_garbled":
 			err = count(k, v, &st.DIAL.Garbled)
 		case "standby_dial":
 			err = simkit.SetBool(k, v, &st.DIAL.Standby)
+		case "devmode_install_mode":
+			err = simkit.SetText(k, v, &more.devInstallMode)
 		case "devmode_token":
 			err = simkit.SetText(k, v, &more.devToken)
 		case "devmode_echo":

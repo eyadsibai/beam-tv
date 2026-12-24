@@ -9,15 +9,6 @@ import (
 // The external proof jobs must retain the actual native simulator witnesses.
 // Inspect complete command lines inside the relevant steps, not substrings
 // in comments or diagnostic echo commands.
-func proofStep(t *testing.T, job, name string) string {
-	t.Helper()
-	_, after, found := strings.Cut(job, "      - name: "+name+"\n")
-	if !found {
-		t.Fatalf("missing external proof step %q", name)
-	}
-	step, _, _ := strings.Cut(after, "\n      - ")
-	return step
-}
 
 func proofLines(t *testing.T, step string, want ...string) {
 	t.Helper()
@@ -38,14 +29,14 @@ func TestAndroidExternalProofSharesOneSealedEmulator(t *testing.T) {
 		t.Fatal(err)
 	}
 	job := nativeJob(t, string(workflow), "emulator")
-	preparation := proofStep(t, job, "Prepare SDK and test tools")
+	preparation := proofStep(t, job, "scripts/android-tv-emulator setup")
 	proofLines(t, preparation,
 		`scripts/android-tv-emulator setup`,
 		`(cd core && go build -o ../.local/bin/beam ./cmd/rimokon)`,
 		`echo "RIMOKON_BIN=$GITHUB_WORKSPACE/.local/bin/beam" >> "$GITHUB_ENV"`,
 		`echo "RIMOKON_ATV_CACHE=$RIMOKON_ATV_CACHE" >> "$GITHUB_ENV"`,
 	)
-	sealed := proofStep(t, job, "Android emulator in sealed loopback")
+	sealed := proofStep(t, job, `cat > "$payload" <<'SEALED'`)
 	proofLines(t, sealed,
 		`RIMOKON_PROOF_PARENT_NET="$(readlink /proc/self/ns/net)"`,
 		`export RIMOKON_PROOF_PARENT_NET`,
@@ -149,8 +140,8 @@ func TestVividAndRendererKeepTheirActualExternalProofs(t *testing.T) {
 		t.Fatal(err)
 	}
 	tvs := nativeJob(t, string(workflow), "tvs")
-	proofLines(t, proofStep(t, tvs, "Start the TVs"), `run: scripts/tv-emulator all start`)
-	proofLines(t, proofStep(t, tvs, "Beam against the simulated TVs and renderer"),
+	proofLines(t, proofStep(t, tvs, "scripts/tv-emulator all start"), `run: scripts/tv-emulator all start`)
+	proofLines(t, proofStep(t, tvs, "./internal/contract/emulator"),
 		`RIMOKON_EMU_REQUIRE: "1"`, `RIMOKON_CONTRACT_STRICT: "1"`,
 		`set -euo pipefail`,
 		`proof="$(mktemp "$RUNNER_TEMP/beam-emulator-helpers.XXXXXX")"`,
@@ -167,8 +158,8 @@ func TestVividAndRendererKeepTheirActualExternalProofs(t *testing.T) {
 		`exit 1`,
 	)
 	cec := nativeJob(t, string(workflow), "cec")
-	loader := proofStep(t, cec, "Load vivid (a virtual HDMI input and output, joined by a CEC bus)")
-	bus := proofStep(t, cec, "A TV on the bus")
+	loader := proofStep(t, cec, "sudo modprobe vivid")
+	bus := proofStep(t, cec, "--set-ctrl hdmi_000_0_is_connected_to=2")
 	proofLines(t, loader,
 		`snapshot="$(bash .github/vivid-devices.sh cec)"`,
 		`echo "RIMOKON_CEC_VIVID_IDENTITIES=$snapshot" >> "$GITHUB_ENV"`,
@@ -187,7 +178,7 @@ func TestVividAndRendererKeepTheirActualExternalProofs(t *testing.T) {
 		strings.Index(bus, "bash .github/vivid-devices.sh video") >= strings.Index(bus, "cec-ctl -d") {
 		t.Error("verify the virtual device metadata before any CEC device control")
 	}
-	proofLines(t, proofStep(t, cec, "Prepare Beam and libCEC"),
+	proofLines(t, proofStep(t, cec, "nixpkgs#libcec^bin"),
 		`if: steps.vivid.outputs.loaded == '1'`, `id: cec_tools`,
 		`(cd core && go build -o ../.local/bin/beam ./cmd/rimokon)`,
 		`libcec=$(nix build --no-link --print-out-paths --inputs-from . "nixpkgs#libcec^bin")`,
@@ -195,7 +186,7 @@ func TestVividAndRendererKeepTheirActualExternalProofs(t *testing.T) {
 		`echo "RIMOKON_BIN=$GITHUB_WORKSPACE/.local/bin/beam" >> "$GITHUB_ENV"`,
 	)
 	const enabled = `if: ${{ !cancelled() && steps.cec_tools.outcome == 'success' }}`
-	nativeStep := proofStep(t, cec, "Native vivid CEC contracts")
+	nativeStep := proofStep(t, cec, "./internal/contract/cecvivid")
 	proofLines(t, nativeStep, enabled, `RIMOKON_CEC_VIVID: "1"`,
 		`run: cd core && go test -race -count=1 -v ./internal/contract/cecvivid`,
 	)

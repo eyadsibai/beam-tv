@@ -1,19 +1,13 @@
-// Package dlna is a small UPnP/DLNA client and HTTP Range server: a library for the
-// drivers (Volume, SetVolume, GetMute, SetMute, State, Seek), and the dlna tool (Main), the
-// Go port of the Python dlna, gone since, as is the copy the Python cast had (dlna.py).
-//
-// The library returns errors and never exits; an error's text is what the dlna tool says
-// after "dlna: ". Main's output, exit codes and what it sends the TV are the Python one's,
-// held to them by core/internal/contract/dlna.
+// Package dlna is a small UPnP/DLNA client: what the drivers need of a TV (Volume, SetVolume,
+// GetMute, SetMute, State, Seek) and its Player, which a cast goes to. It returns errors and
+// never exits; an error's text is what the dlna command says after "dlna: ".
 package dlna
 
 import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"net"
-	"os"
 	"regexp"
 	"strconv"
 	"strings"
@@ -22,6 +16,7 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/device"
 	"github.com/eyadsibai/rimokon/core/internal/py"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/shared/keypress"
 	"github.com/eyadsibai/rimokon/core/internal/shared/netdial"
 )
 
@@ -31,122 +26,9 @@ const (
 	RC  = "urn:schemas-upnp-org:service:RenderingControl:1"
 )
 
-const usage = `dlna — talk to any DLNA/UPnP TV (LG, Samsung, ...).
-
-  dlna cast <host> <file> [subs.srt]
-                               serve a local video file and play it on the TV; Ctrl-C stops.
-                               A subtitle file next to the video (same name, .srt) is found
-                               on its own. Prints "position <secs> <total>" while it plays
-                               and exits when the TV stops playing it.
-  dlna seek <host> <secs|H:MM:SS>  jump to a point in what the TV is playing
-  dlna state <host>            the TV's player state (PLAYING, STOPPED, ...); fails if it doesn't answer
-  dlna volume <host> [N]       show or set the volume (RenderingControl)
-  dlna mute <host> on|off
-
-The TV fetches the file from this machine on TCP port $DLNA_PORT (default 8765) and
-answers discovery on UDP to the same port, so a firewall must allow both:
-  sudo ufw allow from <tv-ip> to any port 8765      (or just: rimokon firewall)
-`
-
-var stdout io.Writer = os.Stdout
-
-// Main runs dlna with its arguments (without the program name) and returns the exit code.
-// A failure is said as the Python one's sys.exit(f"dlna: {msg}"): "dlna: <msg>", exit 1.
-func Main(args []string) int {
-	if err := run(context.Background(), args); err != nil {
-		if errors.Is(err, errUsage) {
-			fmt.Fprint(stdout, usage)
-			if len(args) > 0 && (args[0] == "-h" || args[0] == "--help") {
-				return 0
-			}
-			return 2
-		}
-		fmt.Fprintf(os.Stderr, "dlna: %s\n", err)
-		var legacy config.LegacyConfig
-		if errors.As(err, &legacy) {
-			return config.LegacyConfigExit
-		}
-		return 1
-	}
-	return 0
-}
-
-// errUsage is run's answer to arguments it doesn't take: Main prints the usage.
-var errUsage = errors.New("usage")
-
-func run(ctx context.Context, a []string) error {
-	if len(a) > 0 && (a[0] == "-h" || a[0] == "--help") {
-		return errUsage
-	}
-	// the port is read first, whatever the command, as the Python one reads it on import
-	port, err := readPort()
-	if err != nil {
-		return err
-	}
-	switch {
-	case (len(a) == 3 || len(a) == 4) && a[0] == "cast":
-		subs := ""
-		if len(a) == 4 {
-			subs = a[3]
-		}
-		return cast(ctx, a[1], a[2], subs, port)
-	case len(a) == 2 && a[0] == "state":
-		ctrl, err := findService(ctx, a[1], AVT, port)
-		if err != nil {
-			return err
-		}
-		fmt.Fprintln(stdout, transportState(ctx, ctrl))
-	case len(a) == 3 && a[0] == "seek":
-		t, ok := secs(a[2])
-		if !ok {
-			return fmt.Errorf("can't read %s as a time; use seconds or H:MM:SS", py.Repr(a[2]))
-		}
-		return seek(ctx, a[1], t, port)
-	case len(a) >= 1 && a[0] == "volume" && (len(a) == 2 || len(a) == 3 && py.IsDigits(a[2])):
-		if len(a) == 3 {
-			target := toolAudioTarget(a[1])
-			change := device.VolumeChange{To: clampVolume(digitsValue(a[2]))}
-			return target.ChangeVolume(ctx, change, 1, policyVolumeAt(a[1], port), func(ch device.VolumeChange, _ int, _ bool) error {
-				return setVolume(ctx, a[1], ch.To, port)
-			})
-		}
-		v, err := volumeText(ctx, a[1], port)
-		if err != nil {
-			return err
-		}
-		fmt.Fprintln(stdout, v)
-	case len(a) == 3 && a[0] == "mute" && (a[2] == "on" || a[2] == "off"):
-		target := toolAudioTarget(a[1])
-		on := a[2] == "on"
-		return target.MuteVolume(ctx, on, policyVolumeAt(a[1], port), func(_ int, _ bool) error {
-			return setMute(ctx, a[1], on, port)
-		})
-	default:
-		return errUsage
-	}
-	return nil
-}
-
-// Compatibility tool commands have their own direct entry point; guard
-// those mutations too. Library operations remain under their driver's guard.
-func toolAudioTarget(host string) device.AudioTarget {
-	return device.AudioTarget{Output: "tv", Info: device.Info{Kind: "dlna", Host: host}}
-}
-
-func policyVolumeAt(host string, port int) func(context.Context) (device.Volume, error) {
-	return func(ctx context.Context) (device.Volume, error) {
-		text, err := volumeText(ctx, host, port)
-		if err != nil || text == "?" {
-			return device.Volume{}, err
-		}
-		n := digitsValue(text)
-		return device.Volume{Level: int(n), Known: n >= 0 && n <= 100}, nil
-	}
-}
-
-// readPort is $DLNA_PORT or the setting, 8765 by default: the TCP port the TV fetches
+// Port is $DLNA_PORT or the setting, 8765 by default: the TCP port the TV fetches
 // from and the UDP port discovery replies come back to.
-func readPort() (int, error) {
+func Port() (int, error) {
 	v, err := config.Setting("DLNA_PORT", "8765")
 	if err != nil {
 		return 0, err
@@ -340,18 +222,26 @@ func search(ctx context.Context, host, st string, port int, addrs map[string]boo
 	if _, err := conn.WriteToUDP([]byte(req), dst); err != nil {
 		return nil, device.Wrap(device.ErrUnreachable, fmt.Sprintf("can't reach %s: %s", host, reasonFor(err)), err)
 	}
+	again, sent := repeats(ctx)
+	defer again.Stop()
 	wait := time.NewTimer(3 * time.Second)
 	defer wait.Stop()
-	select {
-	case raw := <-a.got:
-		return raw, nil
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	case <-wait.C:
-		if ctx.Err() != nil {
+	for sent(); ; {
+		select {
+		case raw := <-a.got:
+			return raw, nil
+		case <-ctx.Done():
 			return nil, ctx.Err()
+		case <-wait.C:
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			return nil, fmt.Errorf("%s %w", host, ErrDiscoveryTimeout)
+		case <-again.C:
+			if _, err := conn.WriteToUDP([]byte(req), dst); err == nil {
+				sent()
+			}
 		}
-		return nil, fmt.Errorf("%s %w", host, ErrDiscoveryTimeout)
 	}
 }
 
@@ -493,13 +383,14 @@ func transportState(ctx context.Context, ctrl string) string {
 	return "?"
 }
 
-func hms(secs int64) string {
+// HMS is seconds as a TV is told them, H:MM:SS.
+func HMS(secs int64) string {
 	return fmt.Sprintf("%d:%02d:%02d", secs/3600, secs/60%60, secs%60)
 }
 
-// secs reads "1:02:03" or "62" (or "62.5"); ok is false when the TV says NOT_IMPLEMENTED
+// ParseTime reads "1:02:03" or "62" (or "62.5"); ok is false when the TV says NOT_IMPLEMENTED
 // or similar.
-func secs(t string) (int64, bool) {
+func ParseTime(t string) (int64, bool) {
 	whole, frac, dotted := strings.Cut(t, ".")
 	if py.IsDigits(whole) && (!dotted || py.IsDigits(frac)) {
 		f, err := strconv.ParseFloat(py.ASCIIDigits(t), 64)
@@ -539,15 +430,15 @@ func position(ctx context.Context, ctrl string) (pos int64, posOK bool, total in
 		}
 		return ""
 	}
-	pos, posOK = secs(get(relTimeRE))
-	total, totalOK = secs(get(durationRE))
+	pos, posOK = ParseTime(get(relTimeRE))
+	total, totalOK = ParseTime(get(durationRE))
 	return
 }
 
-// ---------- the commands ----------
+// ---------- its volume and its place ----------
 
 func seek(ctx context.Context, host string, t int64, port int) error {
-	_, err := call(ctx, host, AVT, "Seek", []arg{{"InstanceID", "0"}, {"Unit", "REL_TIME"}, {"Target", hms(t)}}, port)
+	_, err := call(ctx, host, AVT, "Seek", []arg{{"InstanceID", "0"}, {"Unit", "REL_TIME"}, {"Target", HMS(t)}}, port)
 	return err
 }
 
@@ -569,11 +460,26 @@ func clampVolume(v int64) int {
 	return int(max(0, min(100, v)))
 }
 
-func setVolume(ctx context.Context, host string, level, port int) error {
-	_, err := call(ctx, host, RC, "SetVolume", []arg{{"InstanceID", "0"}, {"Channel", "Master"},
-		{"DesiredVolume", strconv.Itoa(level)}}, port)
+func setVolume(ctx context.Context, host string, level, port int) (err error) {
+	ctx, cancel := keypress.Until(ctx)
+	defer cancel()
+	defer func() {
+		if err != nil && errors.Is(context.Cause(ctx), keypress.ErrLate) {
+			err = keypress.ErrLate
+		}
+	}()
+	ctrl, err := findService(ctx, host, RC, port)
+	if err != nil {
+		return err
+	}
+	// Of all the requests a remote's volume key makes, this one changes something
+	_, err = soap(context.WithValue(ctx, changes{}, true), ctrl, RC, "SetVolume", []arg{{"InstanceID", "0"}, {"Channel", "Master"},
+		{"DesiredVolume", strconv.Itoa(level)}}, 10*time.Second)
 	return err
 }
+
+// changes, in a request's context, says that a key's press must not send it late (keypress.Once).
+type changes struct{}
 
 func setMute(ctx context.Context, host string, on bool, port int) error {
 	v := "0"
@@ -589,7 +495,7 @@ func setMute(ctx context.Context, host string, on bool, port int) error {
 // Volume is the TV's volume (RenderingControl's GetVolume); known is false when its
 // reply has no level.
 func Volume(ctx context.Context, host string) (level int, known bool, err error) {
-	port, err := readPort()
+	port, err := Port()
 	if err != nil {
 		return 0, false, err
 	}
@@ -603,36 +509,31 @@ func Volume(ctx context.Context, host string) (level int, known bool, err error)
 // VolumeForPolicy retains whether the device reported a valid 0-100 level.
 // The ordinary Volume API clamps out-of-range replies for display compatibility.
 func VolumeForPolicy(ctx context.Context, host string) (device.Volume, error) {
-	port, err := readPort()
+	port, err := Port()
 	if err != nil {
 		return device.Volume{}, err
 	}
-	return policyVolumeAt(host, port)(ctx)
+	text, err := volumeText(ctx, host, port)
+	if err != nil || text == "?" {
+		return device.Volume{}, err
+	}
+	n := digitsValue(text)
+	return device.Volume{Level: int(n), Known: n >= 0 && n <= 100}, nil
 }
 
-// VolumeText is the TV's volume as the dlna tool prints it: the digits of its
+// VolumeText is the TV's volume as the dlna command prints it: the digits of its
 // CurrentVolume, or "?" when its reply has none.
 func VolumeText(ctx context.Context, host string) (string, error) {
-	port, err := readPort()
+	port, err := Port()
 	if err != nil {
 		return "", err
 	}
 	return volumeText(ctx, host, port)
 }
 
-// Usage is the dlna tool's help, which it prints for arguments it doesn't take.
-func Usage() string { return usage }
-
-// CheckPort is what the dlna tool says of DLNA_PORT before anything else, nil when it's
-// a port.
-func CheckPort() error {
-	_, err := readPort()
-	return err
-}
-
 // SetVolume sets the TV's volume to level, held to 0-100.
 func SetVolume(ctx context.Context, host string, level int) error {
-	port, err := readPort()
+	port, err := Port()
 	if err != nil {
 		return err
 	}
@@ -641,7 +542,7 @@ func SetVolume(ctx context.Context, host string, level int) error {
 
 // GetMute says whether the TV is muted (RenderingControl's GetMute).
 func GetMute(ctx context.Context, host string) (bool, error) {
-	port, err := readPort()
+	port, err := Port()
 	if err != nil {
 		return false, err
 	}
@@ -666,7 +567,7 @@ func parseMute(xml string) (bool, error) {
 
 // SetMute mutes the TV, or unmutes it.
 func SetMute(ctx context.Context, host string, on bool) error {
-	port, err := readPort()
+	port, err := Port()
 	if err != nil {
 		return err
 	}
@@ -675,7 +576,7 @@ func SetMute(ctx context.Context, host string, on bool) error {
 
 // State is the TV's player state (PLAYING, STOPPED, ...), "?" when it doesn't say.
 func State(ctx context.Context, host string) (string, error) {
-	port, err := readPort()
+	port, err := Port()
 	if err != nil {
 		return "", err
 	}
@@ -692,7 +593,7 @@ func Seek(ctx context.Context, host string, to time.Duration) error {
 	if to < 0 {
 		return fmt.Errorf("can't seek to %v, before the start", to)
 	}
-	port, err := readPort()
+	port, err := Port()
 	if err != nil {
 		return err
 	}

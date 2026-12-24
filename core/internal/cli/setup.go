@@ -22,7 +22,7 @@ import (
 // What a device calls itself comes from the network. It's printed only as discover.Clean leaves
 // it, saved only as config.Slug makes a name of it, and never in a command.
 
-const setupHelp = `rimokon setup [ip]  find the TVs and speakers on this network, pair them, name them, save them
+const setupHelp = `rimokon setup [ip] [--yes]  find the TVs and speakers on this network, pair them, name them, save them
 
 Finds LG webOS, Samsung Tizen and Android/Google TVs (full control), Chromecasts and Nest
 displays (Google Cast), any other DLNA TV (casting only), and speakers: Sonos, Denon/Marantz
@@ -32,6 +32,8 @@ over HDMI-CEC. Set up one TV or all of them; run it again any time to add anothe
 found? The TV must be on and on the same network as this machine
 (not a guest network); you can also give its address: rimokon setup 192.168.1.20, even when
 it's on another network of your home that this machine can reach
+For an LG with a saved, valid Developer Mode token, setup offers the weekly renewal timer.
+--yes accepts that offer without prompting.
 On Omarchy, without Rimokon's bar widget, it then offers to put it on the bar (asks first).
 `
 
@@ -41,14 +43,22 @@ var findDevices = search
 // setup is beam setup [ip]: its exit code.
 func (b *beam) setup(ctx context.Context, args []string) int {
 	want := ""
-	if len(args) > 0 {
+	renewYes := false
+	for _, arg := range args {
+		if arg == "--yes" {
+			renewYes = true
+			continue
+		}
+		if want != "" {
+			return b.die("usage: rimokon setup [ip] [--yes]")
+		}
 		var err error
-		if want, err = wanted(args[0]); err != nil {
+		if want, err = wanted(arg); err != nil {
 			return b.die(err.Error())
 		}
 	}
 	return b.withSetupUndo(ctx, func(ctx context.Context) int {
-		err := b.setUp(ctx, want)
+		err := b.setUp(ctx, want, renewYes)
 		var quit exitCode
 		switch {
 		case err == nil || ctx.Err() != nil: // a signal: stoppably says how beam ends
@@ -71,7 +81,7 @@ func (b *beam) quit(format string, args ...any) error {
 
 // setUp goes through setup's phases. What one has saved stays, whatever ends a later one; only a
 // TV that isn't paired in the end is undone (orPutBack).
-func (b *beam) setUp(ctx context.Context, want string) error {
+func (b *beam) setUp(ctx context.Context, want string, renewYes bool) error {
 	found, err := b.lookFor(ctx, want)
 	if err != nil {
 		return err
@@ -105,6 +115,9 @@ func (b *beam) setUp(ctx context.Context, want string) error {
 	}
 	asked, err := b.offerSpeakers(ctx, names)
 	if err != nil {
+		return err
+	}
+	if err := b.offerRenewal(ctx, names, renewYes); err != nil {
 		return err
 	}
 	if err := b.offerFirewall(ctx, names); err != nil {

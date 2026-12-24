@@ -92,6 +92,18 @@ func (s *session) Close() error {
 	return nil
 }
 
+// arrived is err, how sending a key went, or that the TV never had it, when it's a press's. (A single
+// command's isn't waited for.)
+func (s *session) arrived(ctx context.Context, err error) error {
+	if err != nil || !keypress.IsPress(ctx) {
+		return err
+	}
+	if err := s.r.Link().Arrived(ctx); err != nil {
+		return s.lost(err)
+	}
+	return nil
+}
+
 // send presses a key.
 func (s *session) send(code remotev2.KeyCode) error {
 	s.pressed.Store(true)
@@ -102,12 +114,14 @@ func (s *session) send(code remotev2.KeyCode) error {
 }
 
 // text puts text in the TV's focused text field.
-func (s *session) text(text string) error {
-	s.pressed.Store(true) // text too is input the TV drops if the connection closes first
-	if err := s.r.SendText(text); err != nil {
-		return s.lost(err)
-	}
-	return nil
+func (s *session) text(ctx context.Context, text string) error {
+	return s.r.Link().Send(ctx, func() error {
+		s.pressed.Store(true) // text too is input the TV drops if the connection closes first
+		if err := s.r.SendText(text); err != nil {
+			return s.lost(err)
+		}
+		return nil
+	})
 }
 
 // lost is a connection that went away under a request.
@@ -214,9 +228,9 @@ func (s *session) policyVolume(ctx context.Context) (device.Volume, error) {
 func (s *session) SetVolume(ctx context.Context, change device.VolumeChange) error {
 	switch {
 	case change.Step > 0:
-		return s.policyKey(ctx, remotev2.KeyVolumeUp)
+		return s.arrived(ctx, s.policyKey(ctx, remotev2.KeyVolumeUp))
 	case change.Step < 0:
-		return s.policyKey(ctx, remotev2.KeyVolumeDown)
+		return s.arrived(ctx, s.policyKey(ctx, remotev2.KeyVolumeDown))
 	}
 	_, err := s.SetLevel(ctx, change.To)
 	return err
@@ -318,10 +332,7 @@ func (s *session) mute(ctx context.Context, on bool, cap int, active, hasQuietHo
 }
 
 func (s *session) toggleMute(ctx context.Context, on, confirm bool) error {
-	if err := keypress.Go(ctx); err != nil {
-		return err
-	}
-	if err := s.send(remotev2.KeyVolumeMute); err != nil {
+	if err := s.r.Link().Send(ctx, func() error { return s.send(remotev2.KeyVolumeMute) }); err != nil {
 		return err
 	}
 	if !confirm {
@@ -352,7 +363,7 @@ func (s *session) PacesKeys() {}
 
 // Key presses a key by beam's name for it, or Android's (keyCode), then waits keyGap.
 func (s *session) Key(ctx context.Context, k device.Key) error {
-	if err := s.press(ctx, string(k)); err != nil {
+	if err := s.arrived(ctx, s.press(ctx, string(k))); err != nil {
 		return err
 	}
 	sleep(ctx, keyGap)
@@ -362,10 +373,7 @@ func (s *session) Key(ctx context.Context, k device.Key) error {
 // press presses a key by name, and waits for nothing but a long press's hold.
 func (s *session) press(ctx context.Context, name string) error {
 	if isInfo(name) {
-		if err := keypress.Go(ctx); err != nil {
-			return err
-		}
-		return s.longPress(remotev2.KeyDpadCenter)
+		return s.longPress(ctx, remotev2.KeyDpadCenter)
 	}
 	code, ok := keyCode(name)
 	if !ok {
@@ -392,7 +400,7 @@ func isInfo(name string) bool {
 // remote ends its pipe, SIGHUP from a closed terminal) lets go of the key first, so the TV isn't
 // left with it held: the signal is held back until then, and then ends beam as it would have.
 // The hold isn't cut short, which the TV would take for a press of the key.
-func (s *session) longPress(code remotev2.KeyCode) error {
+func (s *session) longPress(ctx context.Context, code remotev2.KeyCode) error {
 	defer device.HoldSignals()() // (let go of after the signal held back is sent again)
 	caught := make(chan os.Signal, len(holdSignals))
 	signal.Notify(caught, holdSignals...)
@@ -407,9 +415,14 @@ func (s *session) longPress(code remotev2.KeyCode) error {
 			}
 		}
 	}()
-	s.pressed.Store(true)
-	if err := s.r.SendKey(code, remotev2.StartLong); err != nil {
-		return s.lost(err)
+	if err := s.r.Link().Send(ctx, func() error {
+		s.pressed.Store(true)
+		if err := s.r.SendKey(code, remotev2.StartLong); err != nil {
+			return s.lost(err)
+		}
+		return nil
+	}); err != nil {
+		return err
 	}
 	time.Sleep(infoHold)
 	if err := s.r.SendKey(code, remotev2.EndLong); err != nil {
@@ -431,7 +444,7 @@ func (s *session) Media(ctx context.Context, action string) error {
 		return device.Unsupported(action)
 	}
 	code, _ := keyCode(name)
-	return s.send(code)
+	return s.arrived(ctx, s.r.Link().Send(ctx, func() error { return s.send(code) }))
 }
 
 // Apps: the remote can't list what's installed (Driver.ListApps does, over adb).

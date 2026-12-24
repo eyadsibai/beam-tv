@@ -18,7 +18,9 @@ const (
 	notifyUsage  = "lgtv: usage: rimokon tv notify <message> | --stdin\n"
 	notifyText   = "lgtv: notification must be one non-blank line of printable UTF-8 text\n"
 	notifyLong   = "lgtv: notification must be at most 160 characters\n"
-	notifyOff    = "lgtv: the TV's screen is not on; no notification sent\n"
+	notifyOff    = "lgtv: the living TV is off, so the message wasn't shown. To turn it on: rimokon -t living on\n"
+	notifyDark   = "lgtv: the living TV has its picture off, so the message wasn't shown. To turn it on: rimokon -t living tv screen on\n"
+	notifyGone   = "lgtv: the living TV is off or can't be reached, so the message wasn't shown. To turn it on: rimokon -t living on\n"
 	notifyPair   = "lgtv: not paired with the TV; pair it first with rimokon pair\n"
 )
 
@@ -98,9 +100,9 @@ func TestNotifyValidatesBeforeConnecting(t *testing.T) {
 func TestNotifyRequiresVisiblePowerAndExistingPairing(t *testing.T) {
 	h := newTV(t)
 	h.withMAC()
-	for _, power := range []string{"Active Standby", "Screen Off"} {
+	for power, why := range map[string]string{"Active Standby": notifyOff, "Screen Off": notifyDark} {
 		h.sim.Set(to{"power": power})
-		h.with(noWOL).Beam("notify", "hello").Want(1, "", notifyOff)
+		h.with(noWOL).Beam("notify", "hello").Want(3, "", why)
 		h.wantPower(power)
 		if len(h.state().Toasts) != 0 {
 			t.Errorf("notification sent in %s", power)
@@ -175,7 +177,7 @@ func TestNotifyDoesNotRetryAStalledHandshake(t *testing.T) {
 	h := newTV(t)
 	before := h.state()
 	h.sim.Set(to{"stall_handshakes": 1})
-	h.input("hello\n").Beam("-t", "living", "notify", "--stdin").Want(1, "", "lgtv: the TV couldn't be reached; no notification sent\n")
+	h.input("hello\n").Beam("-t", "living", "notify", "--stdin").Want(3, "", notifyGone)
 	if got := h.state(); got.Stalled != 1 || got.Registrations != before.Registrations ||
 		got.Prompts != before.Prompts || len(got.Toasts) != 0 {
 		t.Error("a stalled notification was retried")
@@ -272,5 +274,30 @@ func TestNotifyStdinRefusesBufferedSecondLineWhilePipeRemainsOpen(t *testing.T) 
 	p.Wait().Want(1, "", notifyText)
 	if got := h.state(); got.Registrations != before.Registrations || len(got.Toasts) != 0 {
 		t.Error("multi-line private notification reached the TV")
+	}
+}
+
+// Exit code 3 is a TV that's off or can't be reached, so a script can tell that from the rest.
+func TestAMessageToATVThatsOffExits3(t *testing.T) {
+	h := newTV(t)
+	ways := [][]string{{"notify", "hello"}, {"tv", "notify", "hello"}, {"-t", "living", "notify", "--stdin"},
+		{"alert", "hello"}, {"-t", "living", "alert", "--stdin", "--for", "1s"}}
+	for _, tc := range []struct{ power, why string }{{"Active Standby", notifyOff}, {"Screen Off", notifyDark}, {"off", notifyGone}} {
+		h.sim.Set(to{"power": tc.power})
+		for _, args := range ways {
+			h.input("hello\n").Beam(args...).Want(3, "", tc.why)
+		}
+		h.wantPower(tc.power)
+	}
+	// LGTV_HOST at the TV's own address is still that TV; at another it's one without a name.
+	h.with("LGTV_HOST="+h.host).Beam("notify", "hello").Want(3, "", notifyGone)
+	h.sim.Set(to{"power": "Active"})
+	h.tvs("living", tvSettings("living", "lg", "127.0.0.9"))
+	h.with("LGTV_HOST="+h.host).Beam("vol").Want(0, "volume:  12 \n", prompt)
+	h.sim.Set(to{"power": "Active Standby"})
+	h.with("LGTV_HOST="+h.host).Beam("notify", "hello").
+		Want(3, "", "lgtv: the TV is off, so the message wasn't shown. To turn it on: rimokon on\n")
+	if s := h.state(); len(s.Toasts) != 0 || len(s.Alerts) != 0 {
+		t.Errorf("shown: %q, %v", s.Toasts, s.Alerts)
 	}
 }

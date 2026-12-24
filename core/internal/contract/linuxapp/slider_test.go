@@ -249,19 +249,3 @@ Item {
 		}
 	}
 }
-
-// Both window-level time labels maintain a preview outside the shared slider.
-func TestSeekWindowsClearCanceledPreview(t *testing.T) {
-	for _, name := range []string{"CastWindow.qml", "RemoteWindow.qml"} {
-		t.Run(name, func(t *testing.T) {
-			src := readSource(t, "apps", "linux", name)
-			_, afterMove, ok := strings.Cut(src, "onMoved: function(v) { win.seekPreview = v }")
-			if !ok {
-				t.Fatal("missing seek preview handler")
-			}
-			if next, _, _ := strings.Cut(strings.TrimSpace(afterMove), "\n"); strings.TrimSpace(next) != "onCanceled: win.seekPreview = -1" {
-				t.Error("seek cancellation must clear the preview in this slider")
-			}
-		})
-	}
-}

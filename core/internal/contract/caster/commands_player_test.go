@@ -67,7 +67,7 @@ func TestEmptyQueueControlsReportNothingPlaying(t *testing.T) {
 func TestSeekAcceptsMinutesAndSeconds(t *testing.T) {
 	f := newFixture(t)
 	f.play(f.video("a.mp4", nil, nil))
-	f.Beam("seek", "0:30").Want(0, "", "")
+	f.Beam("seek", "0:30").Did("", "")
 	f.until(object{"state": "playing", "position": func(v any) bool { return num(v) >= 30 }})
 }
 
@@ -129,9 +129,9 @@ func TestThroughBeamFileAndCommands(t *testing.T) {
 	f := newFixture(t)
 	film := f.video("a film.mp4", nil, nil)
 	f.clockStands()
-	f.beamCast(film).Want(0, "", "")
+	f.beamCast(film).Did("", "")
 	f.until(object{"state": "playing", "title": "a film.mp4"})
-	f.beamCast("pause").Want(0, "", "")
+	f.beamCast("pause").Did("", "")
 	f.until(object{"state": "paused"})
 	f.beamCast("add", f.video("b.mp4", nil, nil)).Want(0, "", "")
 	f.beamCast("status").Want(0, "paused  0:00 / 10:00\n▶  1. a film.mp4\n   2. b.mp4\n", "")
@@ -142,7 +142,7 @@ func TestThroughBeamCommandWinsOverFile(t *testing.T) {
 	f.File("next", "not a video", 0o600)
 	f.beamCast("next").Want(1, "", "cast: nothing is playing\n")
 	equal(t, f.status()["queue"], []any{})
-	f.beamCast("./next").Want(0, "", "")
+	f.beamCast("./next").Did("", "")
 	f.until(object{"state": "playing", "title": "next"})
 }
 

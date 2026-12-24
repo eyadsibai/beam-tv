@@ -38,7 +38,7 @@ func (c *command) statusJSON(ctx context.Context, tv *config.Dict, withTarget bo
 	wg.Add(1)
 	screen = py.NewObject()
 	// LGTV_HOST can explicitly select an unconfigured TV. Keep honoring it.
-	if !speakerOnly || os.Getenv("LGTV_HOST") != "" {
+	if !speakerOnly || config.OtherAddress("lg") != "" {
 		wg.Add(2)
 		go func() {
 			defer wg.Done()

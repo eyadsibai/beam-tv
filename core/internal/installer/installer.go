@@ -458,7 +458,7 @@ func (s *session) stopSchedules(ctx context.Context) error {
 		return fmt.Errorf("%w; use that store's XDG_STATE_HOME and stop its timer before uninstalling", err)
 	}
 	if err != nil {
-		fmt.Fprintf(s.Err, "Warning: couldn't fully disarm rimokon-schedule.timer (%v). Stop it by hand if needed: systemctl --user disable --now rimokon-schedule.timer. Review saved schedules before reinstalling.\n", err)
+		fmt.Fprintf(s.Err, "Warning: couldn't fully disarm rimokon-schedule.timer (%v). Stop it by hand if needed: systemctl --user stop rimokon-schedule.timer && systemctl --user disable rimokon-schedule.timer. Review saved schedules before reinstalling.\n", err)
 	}
 	return nil
 }

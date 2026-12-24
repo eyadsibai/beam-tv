@@ -64,12 +64,10 @@ func (e *remoteErr) Error() string { return e.why }
 
 func (e *remoteErr) Unwrap() error { return e.kind }
 
-// ErrPairPromptTimeout means the TV showed a prompt and received no answer.
-var ErrPairPromptTimeout = fmt.Errorf("pairing prompt timed out: %w", device.ErrNotPaired)
-
 // channel is an open remote WebSocket, read by a goroutine of its own.
 type channel struct {
 	conn *ws.Conn
+	link *keypress.Link // what's on its way on conn
 	msgs chan string
 	done chan struct{}
 	err  error // why reading stopped, once done is closed
@@ -77,6 +75,7 @@ type channel struct {
 
 func (c *channel) read() {
 	defer close(c.done)
+	defer c.link.End()
 	for {
 		m, err := c.conn.Recv()
 		if err != nil {
@@ -199,15 +198,18 @@ func (s *session) open(ctx context.Context) (*channel, error) {
 		if token == "" {
 			return nil, &remoteErr{device.ErrNotPaired, "not paired"}
 		}
-	case device.PairIfNeeded:
+	case device.PairIfNeeded, device.PairSaved:
 		token, _ = pair.Load(tokenFile)
+		if token == "" && s.mode == device.PairSaved {
+			return nil, &remoteErr{device.ErrNotPaired, "not paired"}
+		}
 	}
 	rimokonlog.NoteSecret(token)
 	c, issued, err := s.connectRemote(ctx, h, token, tokenFile)
 	if err != nil {
 		return nil, err
 	}
-	if s.mode == device.PairIfNeeded && issued != "" && issued != token {
+	if (s.mode == device.PairIfNeeded || s.mode == device.PairSaved) && issued != "" && issued != token {
 		// Some TVs close the socket that raised the prompt as soon as they issue a
 		// token. Start the command on one authenticated connection after pairing.
 		c.close()
@@ -239,7 +241,7 @@ func (s *session) connectRemote(ctx context.Context, h, token, tokenFile string)
 	if err != nil {
 		return nil, "", dialErr(err)
 	}
-	c := &channel{conn: conn, msgs: make(chan string, 256), done: make(chan struct{})}
+	c := &channel{conn: conn, link: keypress.NewLink(conn.NetConn()), msgs: make(chan string, 256), done: make(chan struct{})}
 	go c.read()
 	issued, err := s.handshake(ctx, c, wait, tokenFile)
 	if err != nil {
@@ -314,7 +316,7 @@ func (s *session) handshake(ctx context.Context, c *channel, wait time.Duration,
 			}
 			return "", nil
 		case "ms.channel.timeOut":
-			return "", &remoteErr{ErrPairPromptTimeout, said(msg)}
+			return "", &remoteErr{device.ErrPairPromptTimeout, said(msg)}
 		case "ms.channel.unauthorized":
 			return "", &remoteErr{device.ErrNotPaired, said(msg)}
 		}
@@ -406,12 +408,14 @@ func (s *session) sendKey(ctx context.Context, cmd, code string) (*channel, erro
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if err := keypress.Go(ctx); err != nil {
-		return nil, err
-	}
-	err = c.send(remoteKey(cmd, code))
-	s.lastKey = time.Now()
-	return c, err
+	var sent *channel // nil: it wasn't tried
+	err = c.link.Send(ctx, func() error {
+		sent = c
+		err := c.send(remoteKey(cmd, code))
+		s.lastKey = time.Now()
+		return err
+	})
+	return sent, err
 }
 
 func remoteKey(cmd, code string) *jsonv.Object {

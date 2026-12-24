@@ -63,7 +63,7 @@ type voice struct {
 	volumeAlways bool
 	// toolVol: beam vol is the dlna tool's volume command: nothing, or N alone (any digits,
 	// held to 0-100); anything else is the tool's help on stdout, exit 2, once its port
-	// setting is checked (dlna.CheckPort), as the tool checked it first.
+	// setting is checked (dlna.Port), as the tool checked it first.
 	toolVol bool
 	// plainVolume says the volume reads as the dlna tool printed it: "N" from vol,
 	// "volume: N" in status, with no mute mark (samsungtv). Otherwise it's lgtv's

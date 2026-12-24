@@ -42,6 +42,9 @@ const (
 	PairAgain
 	// PairNever fails with ErrNotPaired rather than prompt on the TV.
 	PairNever
+	// PairSaved is PairIfNeeded with the key that's saved: ErrNotPaired without one the TV takes. (PairNever
+	// is for checking a pairing: it says less of a TV that isn't there.)
+	PairSaved
 )
 
 // Driver is one kind of TV. Connect opens a session to the TV; the rest of what a TV can
@@ -317,6 +320,14 @@ type Pairer interface {
 // config as it was.
 type AddressPairer interface {
 	PairAt(ctx context.Context, addr string, out io.Writer) (string, error)
+}
+
+// SetupPairer is a Pairer that setup pairs in its own way (Samsung): PairForSetup pairs with
+// the TV setup found, at addr, and PairHelp says how to get the TV's prompt back when
+// nobody answered it (ErrPairPromptTimeout).
+type SetupPairer interface {
+	PairForSetup(ctx context.Context, addr string, out io.Writer) (string, error)
+	PairHelp() string
 }
 
 // CodePairer is a Driver whose pairing reads a code the TV shows (Android TV): beam pair

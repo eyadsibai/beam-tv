@@ -10,6 +10,7 @@ HDMI-CEC), speakers and casting.
 
   rimokon version | --version  installed Rimokon version
   rimokon setup [ip]          find the TVs and speakers on the network, pair, name and save them
+  rimokon setup --yes [ip]    accept the LG Developer Mode renewal timer offer
   rimokon tvs | speakers      what's set up (* marks the TV commands go to)
   rimokon tvs [--json]        machine-readable list; rimokon speakers also accepts --json
   rimokon use <tv>            make this the TV commands go to
@@ -63,7 +64,8 @@ HDMI-CEC), speakers and casting.
                               hold one key on a supported TV (for example: --hold 1s RIGHT)
   rimokon notify <message>    show a message on the TV (LG)
                               -t <tv> notify --stdin reads one line (up to 160 characters)
-                              the TV must be paired; a known off screen is refused
+                              the TV must be paired; never wakes the TV
+                              exits 3 if the TV is off or can't be reached
   rimokon alert [--for <duration>] <message>
                               a small window with an OK button, low on the screen (LG);
                               it stays until someone presses OK
@@ -71,6 +73,7 @@ HDMI-CEC), speakers and casting.
                               -t <tv> alert --stdin reads one line (up to 160 characters)
                               use -- before a literal message starting with a dash
                               the TV must already be paired; never wakes the TV
+                              exits 3 if the TV is off or can't be reached
   rimokon open <url>          open a link in the TV's web browser (--stdin: the link on stdin)
   rimokon type [--enter] <text>  type into the TV's on-screen keyboard (a search box, say);
                               --enter presses Enter after; --stdin takes the text from stdin
@@ -132,6 +135,7 @@ HDMI-CEC), speakers and casting.
                               toggle just the virtual Hyprland `TV` monitor
   rimokon devmode [renew|status|fetch|set <tok>|gui]
                               LG Developer Mode session renewal & webOS Dev Manager
+  rimokon devmode install moonlight  install over LG Developer Mode SSH
   rimokon wait-tv [secs]      wait until the TV answers (default 40s)
   rimokon firewall [remove]   let the TV reach this machine for casting (asks for sudo)
                               and for the wireless screen, once it has been used

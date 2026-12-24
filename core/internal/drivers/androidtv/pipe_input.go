@@ -25,6 +25,7 @@ type pipeInput struct {
 	pad     dpad
 	started chan *playWatch // has what plays once adb reached the TV
 	watch   *playWatch      // taken from started by the first seek after that
+	typing  bool            // the last line types, and failed
 }
 
 // run does the commands until they end (nil), ctx does, or the TV goes away.
@@ -42,7 +43,9 @@ func (in *pipeInput) run(ctx context.Context, lines <-chan keypress.Line) error 
 			}
 			cmd, rest, _ := strings.Cut(strings.TrimRight(textfmt.DecodeIgnore([]byte(line.Text)), "\n"), " ")
 			err := in.do(line.In(ctx), cmd, rest)
+			in.typing = line.Typed() && err != nil
 			line.Done()
+			in.answer(line.In(ctx), line, err)
 			if errors.Is(err, keypress.ErrLate) || errors.Is(err, device.ErrVolumePolicy) && line.Late() {
 				continue // dropped, and said
 			}
@@ -60,6 +63,17 @@ func (in *pipeInput) run(ctx context.Context, lines <-chan keypress.Line) error 
 			}
 		}
 	}
+}
+
+// answer says what became of a line, if it's numbered.
+func (in *pipeInput) answer(ctx context.Context, line keypress.Line, err error) {
+	if ctx.Err() != nil {
+		return // the pipe's end says it
+	}
+	if errors.Is(err, device.ErrUnreachable) || err != nil && in.p.s.gone() != nil {
+		err = keypress.ErrLost
+	}
+	line.Answer(ctx, err, in.p.s.r.Link())
 }
 
 // do does one command. The pad's movement and scrolling only queue arrows; anything else
@@ -86,7 +100,7 @@ func (in *pipeInput) do(ctx context.Context, cmd, rest string) error {
 		}
 	case "text":
 		if rest != "" {
-			return s.text(rest)
+			return s.text(ctx, rest)
 		}
 	case "enter":
 		return s.press(ctx, "ENTER")

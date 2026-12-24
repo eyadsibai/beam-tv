@@ -76,7 +76,8 @@ func (b *beam) screenCommand(ctx context.Context, args []string) int {
 		return b.failed(err)
 	}
 	s := snapshot.Values
-	tv, err := config.ResolveTV(os.Getenv("BEAM_TV"), s)
+	b.wantTV = os.Getenv("BEAM_TV")
+	tv, err := config.ResolveTV(b.wantTV, s)
 	if err != nil {
 		return b.screenDie(2, "beam", err)
 	}
@@ -163,6 +164,15 @@ func guided(args []string) bool {
 	return len(args) == 1 && (args[0] == "setup" || args[0] == "pair") || len(args) > 1 && args[0] == "pair" && args[1] == ""
 }
 
+// screenTarget returns the resolved name, even for a prefix or positional
+// selector. Without a selector screen uses the default TV.
+func (b *beam) screenTarget(name string) string {
+	if b.wantTV != "" {
+		return name
+	}
+	return ""
+}
+
 // screenSetup is beam screen setup, or beam screen pair (internal/screensetup).
 func (b *beam) screenSetup(ctx context.Context, what, dir string, tv *config.Dict, setting func(string) string) int {
 	if what == "pair" {
@@ -195,6 +205,10 @@ func (b *beam) screenSetup(ctx context.Context, what, dir string, tv *config.Dic
 			}
 			return code == 0
 		},
+	}
+	// An unsupported TV needs a different selection on the next try.
+	if b.cantPair(tv) == "" {
+		s.Target = b.screenTarget(tv.Value("name"))
 	}
 	do := s.Guide
 	if what == "pair" {
@@ -387,8 +401,9 @@ func (t lgScreen) Open(ctx context.Context, host string, app int) (open, into bo
 		return s.Launch(ctx, device.App{ID: t.App(), Name: "Moonlight"}, params)
 	})
 	if err != nil {
-		return false, false, []string{"Install Moonlight on the TV with 'rimokon devmode gui', then pair once: rimokon screen pair " +
-			"(rimokon screen setup checks it all)"}
+		target := t.b.screenTarget(t.cfg.Name)
+		return false, false, []string{"Install Moonlight on the TV with '" + screensetup.Command(target, "devmode install moonlight") +
+			"', then pair once: " + screensetup.Command(target, "screen pair") + " (" + screensetup.Command(target, "screen setup") + " checks it all)"}
 	}
 	return true, true, nil
 }
@@ -411,7 +426,7 @@ func (androidScreen) AtHome(app string) bool { return strings.Contains(app, "lau
 // BackgroundCloseTarget identifies the TV whose configured ADB close may need a retry.
 // An explicit host override pointing elsewhere has no claim on this saved TV's notes.
 func (t androidScreen) BackgroundCloseTarget() (string, bool) {
-	if t.cfg.Host == "" || (os.Getenv("ANDROIDTV_HOST") != "" && os.Getenv("ANDROIDTV_HOST") != t.cfg.Host) {
+	if other := config.OtherAddress("androidtv"); t.cfg.Host == "" || other != "" && other != t.cfg.Host {
 		return "", false
 	}
 	return t.cfg.Name + "\x00" + t.cfg.Host, config.FlagOn(t.cfg.Field("adb"))
@@ -483,17 +498,20 @@ func (t androidScreen) Open(ctx context.Context, host string, app int) (open, in
 		r = opened{why: "the TV didn't answer in time", away: true}
 	}
 	t.adbFailed(r.noAdb)
+	target := t.b.screenTarget(t.cfg.Name)
+	pair := screensetup.Command(target, "screen pair")
 	switch {
 	case r.away:
 		return false, false, []string{r.why[strings.LastIndexByte(r.why, '\n')+1:]}
 	case r.why != "":
 		return false, false, []string{r.why[strings.LastIndexByte(r.why, '\n')+1:],
-			"Install Moonlight on the TV from Google Play (Moonlight Game Streaming), then pair once: rimokon screen pair"}
+			"Install Moonlight on the TV from Google Play (Moonlight Game Streaming), then pair once: " + pair}
 	case r.into:
 		return true, true, nil
-	case r.noAdb != nil:
-		return true, false, []string{"Moonlight opened on the TV: pick this computer, then Desktop (the first time: rimokon screen pair)."}
 	}
-	return true, false, []string{"Moonlight opened on the TV: pick this computer, then Desktop (the first time: rimokon screen pair).",
-		"With network debugging (rimokon tv adb setup) it goes straight into the stream."}
+	lines = []string{"Moonlight opened on the TV: pick this computer, then Desktop (the first time: " + pair + ")."}
+	if r.noAdb == nil {
+		lines = append(lines, "With network debugging ("+screensetup.Command(target, "tv adb setup")+") it goes straight into the stream.")
+	}
+	return true, false, lines
 }

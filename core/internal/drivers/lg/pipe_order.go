@@ -2,6 +2,7 @@ package lg
 
 import (
 	"context"
+	"errors"
 	"strconv"
 	"time"
 
@@ -55,15 +56,17 @@ func (o *pipeOrder) request(ctx context.Context, uri string, payload any) error 
 	if err := o.flushPointer(ctx); err != nil {
 		return err
 	}
-	id := o.nextID("p")
-	if err := o.tv.notePipeRequest(id); err != nil {
-		return err
-	}
-	msg := map[string]any{"type": "request", "id": id, "uri": uri}
-	if payload != nil {
-		msg["payload"] = payload
-	}
-	return o.tv.send(msg)
+	return o.tv.link.Send(ctx, func() error {
+		id := o.nextID("p")
+		if err := o.tv.notePipeRequest(id); err != nil {
+			return err
+		}
+		msg := map[string]any{"type": "request", "id": id, "uri": uri}
+		if payload != nil {
+			msg["payload"] = payload
+		}
+		return o.tv.send(msg)
+	})
 }
 
 // button sends pointer input, by write, after SSAP's, unless the wait for that made it too late.
@@ -71,11 +74,16 @@ func (o *pipeOrder) button(ctx context.Context, write func(*ws.Conn) error) erro
 	if err := o.flushSSAP(ctx); err != nil {
 		return err
 	}
-	if err := keypress.Go(ctx); err != nil {
+	if err := o.pointer.ready(ctx, o.tv.done); err != nil {
+		if !errors.Is(err, keypress.ErrLate) {
+			o.pointerErr = err
+		}
 		return err
 	}
-	o.wrote = true
-	return write(o.sock)
+	return o.pointer.link.Send(ctx, func() error {
+		o.wrote = true
+		return write(o.sock)
+	})
 }
 
 // failed ends the socket a command failed on, and returns the failure to say: nil for the

@@ -236,14 +236,20 @@ function toast(msg, ms = 3500) {
 }
 function buzz() { if (navigator.vibrate) navigator.vibrate(8); }
 
-async function api(action, body = {}) {
-  let r;
+// limit is how long to wait for the answer, in ms (0: as long as the browser does)
+async function api(action, body = {}, limit = 0) {
+  let r, j;
+  const asked = Date.now(), stop = new AbortController(), timer = limit && setTimeout(() => stop.abort(), limit);
   try {
-    r = await fetch("/api/" + action, { method: "POST", credentials: "same-origin",
+    r = await fetch("/api/" + action, { method: "POST", credentials: "same-origin", signal: stop.signal,
       headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-  } catch (e) { toast("Can't reach the computer running rimokon web"); return null; }
-  if (r.status === 403) { toast("Signed out: open the link rimokon web printed"); return null; }
-  const j = await r.json().catch(() => ({ ok: false, error: "bad answer" }));
+    if (r.status === 403) { toast("Signed out: open the link rimokon web printed"); return null; }
+    heardAt(asked, Date.now(), Number(r.headers.get("X-Rimokon-Now")));
+    j = await r.json().catch((e) => { if (stop.signal.aborted) throw e; return { ok: false, error: "bad answer" }; });
+  } catch (e) {
+    toast(stop.signal.aborted ? "No answer from the computer running rimokon web" : "Can't reach the computer running rimokon web");
+    return null;
+  } finally { clearTimeout(timer); }
   if (!j.ok) { toast(j.error || "That didn't work", 10000); return null; }
   return j;
 }
@@ -263,6 +269,55 @@ function logError(msg) {
 }
 window.addEventListener("error", (e) => logError(`${e.message} (line ${e.lineno})`));
 window.addEventListener("unhandledrejection", (e) => logError(`unhandled: ${e.reason}`));
+// ---- presses: they go to the TV one at a time, in order, and never late (press.go) ----
+// Each says when it was made, by the computer's clock, which is in the server's answers.
+let ahead = null; // how far the computer's clock is ahead of this one's
+// An answer was given after it was asked for, and before it came: each one bounds how far that can be
+function heardAt(asked, came, theirs) {
+  if (theirs) ahead = Math.min(Math.max(ahead ?? -Infinity, theirs - came), theirs - asked);
+}
+const LATE = 3000; // the server drops it sooner, once the TV had the time it needs
+// How long the server's answer may take: longer than it gives the TV. Letters go into a letter grid one by one
+const NO_ANSWER = 10000, NOT_TYPED = 130000;
+// The volume has a queue of its own: it may be a speaker's
+const waiting = { keys: [], levels: [] }, sending = {};
+function inTurn(queue, action, body) {
+  buzz();
+  return new Promise((done) => {
+    const p = { action, body, made: Date.now(), done };
+    if (action !== "type") p.timer = setTimeout(() => drop(queue, p), LATE);
+    waiting[queue].push(p);
+    if (!sending[queue]) sendAll(queue);
+  });
+}
+function drop(queue, p) {
+  waiting[queue] = waiting[queue].filter((q) => q !== p);
+  toast("The TV isn't answering", 10000);
+  p.done(null);
+}
+async function sendAll(queue) {
+  sending[queue] = true;
+  try {
+    while (waiting[queue].length) {
+      const p = waiting[queue].shift(), all = [p];
+      // Presses of one volume key that waited together are one request
+      while (p.body.step && waiting[queue].length && waiting[queue][0].body.step === p.body.step) all.push(waiting[queue].shift());
+      for (const q of all) clearTimeout(q.timer);
+      const body = { ...p.body };
+      if (all.length > 1) body.times = all.length;
+      if (ahead !== null) body.at = p.made + ahead;
+      const j = await api(p.action, body, p.action === "type" ? NOT_TYPED : NO_ANSWER);
+      for (const q of all) q.done(j);
+    }
+  } finally { sending[queue] = false; }
+}
+// What waits for a TV isn't for the next one
+function forgetPresses() {
+  for (const queue in waiting) {
+    for (const p of waiting[queue].splice(0)) { clearTimeout(p.timer); p.done(null); }
+  }
+}
+// ---- end of presses ----
 async function act(action, body, refresh = true) {
   buzz();
   const j = await api(action, body);
@@ -374,12 +429,15 @@ async function poll() {
   try { const j = await api("status"); if (j) render(j.data); } finally { busy = false; }
 }
 
+async function setVolume(body) {
+  if (await inTurn("levels", "volume", body)) setTimeout(poll, 600);
+}
 document.addEventListener("click", (e) => {
   const b = e.target.closest("button");
   if (!b) return;
-  if (b.dataset.key) act("key", { key: b.dataset.key }, false);
-  else if (b.dataset.media) act("media", { cmd: b.dataset.media }, false);
-  else if (b.dataset.vol) act("volume", { step: b.dataset.vol });
+  if (b.dataset.key) inTurn("keys", "key", { key: b.dataset.key });
+  else if (b.dataset.media) inTurn("keys", "media", { cmd: b.dataset.media });
+  else if (b.dataset.vol) setVolume({ step: b.dataset.vol });
   else if (b.dataset.cast) act("cast", { cmd: b.dataset.cast });
 });
 $("power").addEventListener("click", () => {
@@ -389,6 +447,7 @@ $("power").addEventListener("click", () => {
 });
 // A switch that fails puts the list back on the TV the page is still for
 $("tvs").addEventListener("change", async () => {
+  forgetPresses();
   if (await act("use", { tv: $("tvs").value })) return;
   delete built.tvs;
   if (state) render(state);
@@ -397,7 +456,7 @@ $("sleep-cancel").addEventListener("click", () => { $("sleep").hidden = true; ac
 $("mute").addEventListener("click", () => {
   const tv = (state && state.tv) || {}, sonos = (state && (state.speaker || state.sonos)) || {};
   const muted = sonos.host && sonos.reachable ? sonos.muted : tv.muted;
-  act("volume", { mute: !muted });
+  setVolume({ mute: !muted });
 });
 
 // A pasted link plays: a YouTube video in the TV's YouTube app, any other link cast.
@@ -449,11 +508,17 @@ function syncTextButtons() {
   $("do-tvsearch").hidden = !canTvSearch || link;
 }
 $("text").addEventListener("input", syncTextButtons);
+let typing = false; // a second tap mustn't type it twice
 async function typeText(enter) {
+  if (typing) return;
   const text = $("text").value;
   if (!text.trim()) return;
   if (isLink(text)) { castLink(); return; }
-  if (await act("type", { text, enter }, false)) $("text").value = "";
+  typing = true;
+  const j = await inTurn("keys", "type", { text, enter });
+  typing = false;
+  // What was added meanwhile stays
+  if (j && $("text").value.startsWith(text)) { $("text").value = $("text").value.slice(text.length); syncTextButtons(); }
 }
 $("do-type").addEventListener("click", () => typeText(true));
 $("type-form").addEventListener("submit", (e) => {

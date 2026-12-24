@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/rimokon/core/internal/drivers/speakerutil"
+	"github.com/eyadsibai/rimokon/core/internal/drivers/speaker"
 	"github.com/eyadsibai/rimokon/core/internal/shared/netdial"
 )
 
@@ -33,7 +33,7 @@ func TestSecondAddress(t *testing.T) {
 	const limit = 2 * time.Second
 	for name, tr := range map[string]func(context.Context) *http.Transport{
 		"a speaker's": func(ctx context.Context) *http.Transport {
-			return speakerutil.Transport(ctx, netdial.Dialer{}.DialContext, &speakerutil.FirstLine{})
+			return speaker.Transport(ctx, netdial.Dialer{}.DialContext, &speaker.FirstLine{})
 		},
 		"its own": func(context.Context) *http.Transport {
 			return &http.Transport{DialContext: netdial.Dialer{Timeout: limit}.DialContext, DisableKeepAlives: true}

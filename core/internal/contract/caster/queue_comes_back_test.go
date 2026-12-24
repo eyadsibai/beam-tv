@@ -58,7 +58,7 @@ func TestAQueueThatWaitedForATVThatIsGone(t *testing.T) {
 	f.ok("quit")
 	had := len(f.actions(bedroom))
 	f.configure(tvConfig{"living", "dlna", living.Host()})
-	f.cast("resume").Want(0, "", "cast: the TV bedroom isn't in the settings any more; playing on living instead\n")
+	f.cast("resume").Did("", "cast: the TV bedroom isn't in the settings any more; playing on living instead\n")
 	f.until(object{"state": "playing", "title": "b.mp4"})
 	equal(t, living.State().State, "PLAYING")
 	equal(t, len(f.actions(bedroom)), had)

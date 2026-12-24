@@ -9,11 +9,34 @@ import (
 
 	"github.com/eyadsibai/rimokon/core/internal/device"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/shared/keypress"
 	"github.com/eyadsibai/rimokon/core/internal/shared/naming"
+	"github.com/eyadsibai/rimokon/core/internal/shared/netdial"
 )
 
-// carryOut does what the command line asks, for the TV and the speaker settled on.
+// carryOut does what the command line asks, for the TV and the speaker settled on. When rimokon web
+// runs it for a press of a key, it isn't done late: it ends once it's too late, and says so last.
 func (b *beam) carryOut(ctx context.Context, r *request) int {
+	made, times, pressed := keypress.OfCommand()
+	if !pressed {
+		return b.carry(ctx, r)
+	}
+	b.times = times
+	presses := keypress.New(func(string) {})
+	defer presses.End()
+	p := presses.Behind("key", made) // it has to connect first
+	defer p.Done()
+	ctx, done := keypress.Until(p.In(netdial.Limited(ctx, keypress.Wait)))
+	defer done()
+	code := b.carry(ctx, r)
+	if code != 0 && p.Late() && b.endBy == 0 {
+		fmt.Fprintf(b.stderr, "%s: %v\n", naming.Command(), keypress.ErrLate)
+		return 1
+	}
+	return code
+}
+
+func (b *beam) carry(ctx context.Context, r *request) int {
 	words, kind := r.words, r.kind
 	switch ownCommand(words) { // for any TV, once the settings are read
 	case "help":
@@ -38,7 +61,7 @@ func (b *beam) carryOut(ctx context.Context, r *request) int {
 	// including queue control. Other tools' tv cast always plays the arguments.
 	if r.tool && r.verb() == "cast" && (kind == "chromecast" || kind == "dlna") {
 		b.exportFor(r)
-		if kind == "dlna" && os.Getenv("CAST_HOST") == "" && os.Getenv("BEAM_TV_HOST") == "" {
+		if kind == "dlna" && config.OtherAddress(kind) == "" && os.Getenv("BEAM_TV_HOST") == "" {
 			return b.die(fmt.Sprintf("set the TV's host in %s (or run: rimokon setup)", config.ConfigFile()))
 		}
 		return b.casterWords(ctx, words[1:])
@@ -156,6 +179,11 @@ func (c *command) dispatch(ctx context.Context, o op, rest []string, tv *config.
 			fmt.Fprintf(c.stderr, naming.Command()+": "+v.wrapper+"\n", c.tv, verb)
 			return 1
 		}
+	}
+	if (o == opDevmode || o == opTVDevmode) && len(rest) > 0 && rest[0] == "install" {
+		// Cancel the install on a signal, but keep its bounded reconnect and
+		// staging cleanup alive until they finish, even after another signal.
+		return c.stoppablyThen(ctx, func(func()) {}, func(ctx context.Context) int { return c.do(ctx, o, rest, tv) })
 	}
 	if !stoppable[c.kind] {
 		return c.signalled(ctx, func(ctx context.Context) int { return c.do(ctx, o, rest, tv) })

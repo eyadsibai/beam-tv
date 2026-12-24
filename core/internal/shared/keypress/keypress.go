@@ -11,6 +11,7 @@ package keypress
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
 	"strconv"
 	"sync"
@@ -44,19 +45,33 @@ type Presses struct {
 	said    time.Time // when it was last said that presses were dropped
 	sent    bool      // one was handed over since
 	ended   bool
+
+	answers io.Writer // where Lines' numbered lines are answered (AnswerTo)
 }
 
 // New is a remote's presses. say tells the person that one was dropped, with what they pressed (as
 // given to At); it's called from another goroutine too.
 func New(say func(what string)) *Presses {
 	p := &Presses{say: say, wait: Wait, openWait: OpenWait}
-	// For tests only: no key is too old, for the tests of something else on a slow computer (or
-	// every one is, with 0)
-	if s, err := strconv.Atoi(os.Getenv("BEAM_TEST_KEY_WAIT")); err == nil {
-		p.wait = time.Duration(s) * time.Second
-		p.openWait = p.wait
+	if wait, set := testWait(); set {
+		p.wait, p.openWait = wait, wait
 	}
 	return p
+}
+
+// testWait is for tests only: no key is too old, for the tests of something else on a slow computer
+// (or every one is, with 0).
+func testWait() (wait time.Duration, set bool) {
+	s, err := strconv.Atoi(os.Getenv("BEAM_TEST_KEY_WAIT"))
+	return time.Duration(s) * time.Second, err == nil
+}
+
+// Longest is how old a press may ever be when it's handed over.
+func Longest() time.Duration {
+	if wait, set := testWait(); set {
+		return wait
+	}
+	return OpenWait
 }
 
 // End is the end of the remote: nothing more is said.
@@ -73,6 +88,10 @@ type Press struct {
 	made  time.Time
 	timer *time.Timer
 	state state
+	gone  chan struct{} // closes when it's late
+
+	behind bool   // it waited for Rimokon to do something else first: as with a connection, OpenWait
+	onLate func() // called once it's late, if set
 }
 
 type state int
@@ -87,17 +106,27 @@ const (
 // At is a press made then. It's said to be dropped once it's late, unless it was handed over (Go) or
 // Done by then.
 func (p *Presses) At(what string, made time.Time) *Press {
-	k := &Press{of: p, what: what, made: made}
+	return p.start(&Press{what: what, made: made})
+}
+
+// Behind is At for a press that had to wait while Rimokon did something else for the person: it may be
+// as old as one that waited for a connection.
+func (p *Presses) Behind(what string, made time.Time) *Press {
+	return p.start(&Press{what: what, made: made, behind: true})
+}
+
+func (p *Presses) start(k *Press) *Press {
+	k.of, k.gone = p, make(chan struct{})
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	k.timer = time.AfterFunc(max(0, p.wait-time.Since(made)), k.expire)
+	k.timer = time.AfterFunc(max(0, p.wait-time.Since(k.made)), k.expire)
 	return k
 }
 
 // left is how long the press may still wait, with of.mu held.
 func (k *Press) left() time.Duration {
 	wait := k.of.wait
-	if k.of.opening > 0 || k.made.Before(k.of.opened) {
+	if k.behind || k.of.opening > 0 || k.made.Before(k.of.opened) {
 		wait = k.of.openWait
 	}
 	return wait - time.Since(k.made)
@@ -124,12 +153,20 @@ func (k *Press) expire() {
 // made before they were last told is part of what they were told about.
 func (k *Press) drop() (tell func()) {
 	k.state = late
+	close(k.gone)
+	onLate := k.onLate
+	if onLate == nil {
+		onLate = func() {}
+	}
 	p := k.of
 	if p.ended || k.made.Before(p.said) || !p.sent && time.Since(p.said) < again {
-		return func() {}
+		return onLate
 	}
 	p.said, p.sent = time.Now(), false
-	return func() { p.say(k.what) }
+	return func() {
+		p.say(k.what)
+		onLate()
+	}
 }
 
 // Late says whether the press was dropped. A nil Press is of something that's never late.
@@ -191,6 +228,36 @@ func Go(ctx context.Context) error {
 	k.state, k.of.sent = sent, true
 	k.of.mu.Unlock()
 	return nil
+}
+
+// IsPress says whether ctx is a press's.
+func IsPress(ctx context.Context) bool {
+	k, _ := ctx.Value(pressKey{}).(*Press)
+	return k != nil
+}
+
+// Until is ctx, done also once its press is too late (its cause is ErrLate then): for a wait before Go.
+func Until(ctx context.Context) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithCancelCause(ctx)
+	if k, _ := ctx.Value(pressKey{}).(*Press); k != nil {
+		go func() {
+			select {
+			case <-k.gone:
+				cancel(ErrLate)
+			case <-ctx.Done():
+			}
+		}()
+	}
+	return ctx, func() { cancel(nil) }
+}
+
+// Now is a press made now by ctx's remote, nil when it has none.
+func Now(ctx context.Context, what string) *Press {
+	p, _ := ctx.Value(pressesKey{}).(*Presses)
+	if p == nil {
+		return nil
+	}
+	return p.At(what, time.Now())
 }
 
 // Opening says that a connection is being opened, until opened is called.

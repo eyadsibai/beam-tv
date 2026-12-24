@@ -73,8 +73,8 @@ func OfflinePlan(ctx context.Context, snapshot config.DispatchSettings, tv *conf
 			t = planning.SavedTVTarget(snapshot, tv, selection, kind)
 		}
 		// The caster's global host overrides even a saved non-Cast TV.
-		if host := planning.ValueAfterExport(snapshot, "CAST_HOST"); host != "" {
-			t.AddressSource = "CAST_HOST"
+		if host := planning.ValueAfterExport(snapshot, config.CastAddressVariable); host != "" {
+			t.AddressSource = config.CastAddressVariable
 			// Ignore any lower-priority host override that TVTarget found.
 			t.Name, t.SelectedName = "", ""
 			_, known := config.TVs(snapshot.Values)
@@ -101,7 +101,7 @@ func OfflinePlan(ctx context.Context, snapshot config.DispatchSettings, tv *conf
 				t.SelectedName = ""
 			}
 		}
-		if kind == "cec" && t.AddressSource != "CAST_HOST" {
+		if kind == "cec" && t.AddressSource != config.CastAddressVariable {
 			t.Capability, t.Mode, t.Reason = "unsupported", "skipped", "HDMI-CEC cannot receive cast media"
 			plan.Targets = append(plan.Targets, t)
 			plan.Refuse(t.Reason)

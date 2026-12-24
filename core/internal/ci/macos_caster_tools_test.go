@@ -12,15 +12,11 @@ func macCasterDASHSetup(t *testing.T) string {
 	t.Helper()
 	workflow := packagingRead(t, "../../../.github/workflows/ci.yml")
 	job := nativeJob(t, workflow, "macos-contract-go")
-	before, caster, found := strings.Cut(job, "\n      - name: The caster's Go tests\n")
-	if !found || !strings.HasPrefix(caster, "        if: strategy.job-index == 2\n") {
+	before, caster := beforeAndStep(t, job, "go test -race ./internal/caster/")
+	if !strings.HasPrefix(caster, "        if: strategy.job-index == 2\n") {
 		t.Fatal("missing the caster's separate Mac test shard")
 	}
-	_, setup, found := strings.Cut(before, "\n      - name: DASH-capable FFmpeg for the caster's Go tests\n")
-	if !found {
-		t.Fatal("DASH-capable FFmpeg must be provisioned before the Mac caster's security tests")
-	}
-	setup, _, _ = strings.Cut(setup, "\n      - ")
+	setup := proofStep(t, before, "brew install ffmpeg-full")
 	const start = "        if: strategy.job-index == 2\n        shell: bash\n        run: |\n"
 	script, found := strings.CutPrefix(setup, start)
 	if !found {

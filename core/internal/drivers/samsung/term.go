@@ -61,15 +61,28 @@ func (s *session) Remote(ctx context.Context, tty *os.File, out io.Writer) error
 // remotes: Linux says it for a terminal that went away (its window closed), before or
 // instead of nothing to read (samsungtv read on and on there). A background process whose
 // group is orphaned gets it as well when it reads a terminal: it has no keys coming
-// either, so it ends as quietly. A key that can't go out in time is dropped, and that's said.
+// either, so it ends as quietly. A key that can't go out in time is dropped, and that's said; one
+// the network couldn't deliver ends the remote, with its connection.
 func (s *session) keysFrom(ctx context.Context, keys *term.Keys, out io.Writer) error {
 	presses := keypress.New(func(string) { fmt.Fprintf(out, "\r\n%v\r\n", keypress.ErrLate) })
 	defer presses.End()
 	for {
 		var read term.Read
 		var ok bool
+		var gone <-chan struct{} // the connection's end, once there's one
+		if s.ch != nil {
+			gone = s.ch.done
+		}
 		select {
 		case read, ok = <-keys.C:
+		case <-gone:
+			if s.ch.link.KeyLost() {
+				return s.keyErr(ended(s.ch.err))
+			}
+			select { // it had nothing to deliver: the next key says so
+			case read, ok = <-keys.C:
+			case <-ctx.Done():
+			}
 		case <-ctx.Done():
 		}
 		if ctx.Err() != nil {

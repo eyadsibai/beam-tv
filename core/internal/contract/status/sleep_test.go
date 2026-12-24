@@ -548,7 +548,7 @@ func TestSleep_WithoutSystemdItWaitsByItself(t *testing.T) {
 	h.Beam("tv", "off", "--in", "1h").WantMatch(0, "living turns off in 1 h,(?s:.*)", "")
 	h.wantLeft("living", 3500)
 	h.Beam("tv", "off", "--cancel").Want(0, "cancelled living's sleep timer\n", "")
-	h.Beam("tv", "off", "--in", "2s").WantMatch(0, "living turns off in 2 s,(?s:.*)", "")
+	h.Beam("tv", "off", "--in", "2s").DidMatch("living turns off in 2 s,(?s:.*)", "")
 	waiter := h.waiter()
 	h.Within(30*time.Second, "the TV to turn off", h.off)
 	h.untilEnded(waiter)
@@ -571,7 +571,7 @@ func TestSleep_LegacyConfigSettingDoesNotDisableTimer(t *testing.T) {
 	}
 
 	h.config(others, "")
-	h.with("BEAM_NO_CORE=1").Beam("tv", "off", "--in", "2s").WantMatch(0, "living turns off in 2 s,(?s:.*)", "")
+	h.with("BEAM_NO_CORE=1").Beam("tv", "off", "--in", "2s").DidMatch("living turns off in 2 s,(?s:.*)", "")
 	waiter := h.waiter()
 	h.Within(30*time.Second, "the TV to turn off", h.off)
 	h.untilEnded(waiter)

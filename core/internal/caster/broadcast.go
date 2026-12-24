@@ -13,8 +13,8 @@ import (
 	"time"
 
 	"github.com/eyadsibai/rimokon/core/internal/caster/recent"
-	"github.com/eyadsibai/rimokon/core/internal/dlna"
 	"github.com/eyadsibai/rimokon/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/shared/dlna"
 	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
 )
 
@@ -304,6 +304,10 @@ func (g *broadcast) status() status {
 	for _, f := range g.formats {
 		subs = subs || f.sent != nil && f.sent.Subs != ""
 	}
+	began := g.began
+	if lead.on.keeps > 0 { // it wasn't taken there
+		began = 0
+	}
 	places := func() (leader int, tvs []int) {
 		g.mu.Lock()
 		defer g.mu.Unlock()
@@ -316,7 +320,7 @@ func (g *broadcast) status() status {
 		Set("state", state).Set("message", message).Set("waiting", false).Set("index", 0).
 		Set("title", g.title).Set("src", g.item.Src).Set("kind", g.item.Kind).
 		Set("position", int(lead.shown())).Set("duration", int(length)).
-		Set("mode", lead.on.mode).Set("subtitles", subs).Set("resumed_from", g.began).Set("via", lead.via).
+		Set("mode", lead.on.mode).Set("subtitles", subs).Set("resumed_from", began).Set("via", lead.via).
 		Set("queue", []any{py.NewObject().Set("title", g.title).Set("src", g.item.Src).Set("kind", g.item.Kind).Set("duration", int(length))}).
 		Set("group", append(rows, g.skipped...)).Set("leader", leads)}
 }
@@ -360,6 +364,9 @@ func (g *broadcast) savePosition() {
 	at, length := lead.sure(), g.length
 	if lead.order.jump || lead.order.jumping {
 		at = g.from
+	} else if at < lead.on.keeps {
+		g.mu.Unlock()
+		return
 	}
 	if length == 0 {
 		length = lead.on.length
@@ -551,6 +558,13 @@ func (p *queuePlayer) steer(cmd string, args []any, opts *py.Object) (done bool,
 	g.mu.Lock()
 	state, _ := g.overall()
 	g.mu.Unlock()
+	for _, m := range g.members {
+		m.do(func() {
+			if saysHeldJump(m.message) {
+				m.message = ""
+			}
+		})
+	}
 	switch {
 	case starts || cmd == "clear": // the queue takes over
 		p.endBroadcast(p.pace.command)

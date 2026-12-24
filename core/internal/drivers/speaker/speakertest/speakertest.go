@@ -9,13 +9,13 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/eyadsibai/rimokon/core/internal/drivers/speakerutil"
+	"github.com/eyadsibai/rimokon/core/internal/drivers/speaker"
 )
 
 // Main runs a driver's tests with a scratch home and none of the user's settings, its dial
 // held to loopback: a test that tries to reach anything else fails, rather than reaching a
 // real speaker. It returns the exit code.
-func Main(m *testing.M, dial *speakerutil.Dial) int {
+func Main(m *testing.M, dial *speaker.Dial) int {
 	home, err := os.MkdirTemp("", "beam-speaker-test-")
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)

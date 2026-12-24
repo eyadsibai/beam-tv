@@ -223,7 +223,7 @@ func TestAURInstallsTheMacGateTestDependency(t *testing.T) {
 func TestAURReservesSunshinePorts(t *testing.T) {
 	// Neither the PR check nor the release packaging can unshare its network.
 	// The screen contracts need the same reservations as the other Linux CI jobs.
-	const setting = "net.ipv4.ip_local_reserved_ports=47984,47989,47990,48010"
+	const setting = "net.ipv4.ip_local_reserved_ports=36866,47984,47989,47990,48010"
 	for _, workflow := range []string{"aur.yml", "release.yml"} {
 		t.Run(workflow, func(t *testing.T) {
 			options := aurContainerOptions(t, workflow)
@@ -360,9 +360,9 @@ func releaseGateScript(t *testing.T) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, step, found := strings.Cut(string(workflow), "      - name: Require successful macOS CI on this commit\n")
-	gate, _, beforeBuild := strings.Cut(step, "      - name: Build Beam.app\n")
-	if !found || !beforeBuild || strings.Contains(gate, "      - name:") {
+	beforeBuild, _ := beforeAndStep(t, nativeJob(t, string(workflow), "macos"), "macos/build-app.sh")
+	gate := proofStep(t, beforeBuild, "macos-check.sh")
+	if !strings.HasSuffix(beforeBuild, gate) {
 		t.Fatal("expected the release gate immediately before the app build")
 	}
 	_, run, found := strings.Cut(gate, "        run: ")

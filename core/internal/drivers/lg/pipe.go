@@ -25,8 +25,13 @@ type pipeSession struct {
 	state   *pipeState
 	order   *pipeOrder
 	lines   <-chan keypress.Line // the commands; closed at their end
-	leave   chan struct{}        // closed at the end, for a watcher whose TV is still there
-	watched chan struct{}        // closed once the watcher has said the TV's last message
+	typing  bool                 // the line that failed was one that types
+	// of the last line: why its letters aren't all on the TV's letter grid, and the lines after it
+	// that were typed there with it
+	untyped  error
+	gathered []keypress.Line
+	leave    chan struct{} // closed at the end, for a watcher whose TV is still there
+	watched  chan struct{} // closed once the watcher has said the TV's last message
 }
 
 // runPipe is the pipe on an open connection: commands from in, what changes to out. It
@@ -60,7 +65,9 @@ func runPipe(ctx context.Context, tv *TV, in <-chan keypress.Line, out io.Writer
 		s.state.watch(ctx, tv, wakeOnOpen, s.leave)
 	}()
 	lost, err := s.run(ctx)
-	return s.end(ctx, lost, err)
+	err = s.end(ctx, lost, err)
+	return keypress.Ended(err, lost && ctx.Err() == nil &&
+		(s.typing || tv.link.TextLost() || pointer.link.TextLost() || keypress.TypedLeft(in)))
 }
 
 // run is the input loop: it does the commands until they end, ctx is done, or the TV is lost,
@@ -89,10 +96,13 @@ func (s *pipeSession) run(ctx context.Context) (lost bool, err error) {
 		if ctx.Err() != nil {
 			break // the sockets being aborted may have made another case ready too
 		}
-		s.order.wrote = false
+		s.order.wrote, s.untyped, s.gathered = false, nil, nil
+		s.typing = line.Typed()
 		pending, err = s.do(line.In(ctx), line.Text)
+		s.typing = s.typing && err != nil
 		line.Done()
 		if errors.Is(err, keypress.ErrLate) || errors.Is(err, device.ErrVolumePolicy) && line.Late() {
+			s.answer(ctx, line, err)
 			continue // dropped, and said
 		}
 		if errors.Is(err, device.ErrVolumePolicy) || errors.Is(err, device.ErrUnreachable) {
@@ -101,12 +111,15 @@ func (s *pipeSession) run(ctx context.Context) (lost bool, err error) {
 			}
 		}
 		if errors.Is(err, device.ErrVolumePolicy) {
+			s.answer(ctx, line, err)
 			fmt.Fprintf(s.tv.stderr(), "lgtv pipe: key: %v\n", err)
 			continue
 		}
 		if err != nil {
+			s.answer(ctx, line, keypress.ErrLost)
 			return true, s.order.failed(err)
 		}
+		s.answer(ctx, line, s.untyped)
 		if s.order.wrote {
 			s.order.unacked = true
 		}
@@ -119,6 +132,15 @@ func (s *pipeSession) run(ctx context.Context) (lost bool, err error) {
 		}
 	}
 	return false, nil
+}
+
+// answer says what became of line, and of those typed along with it, where they're numbered.
+func (s *pipeSession) answer(ctx context.Context, line keypress.Line, err error) {
+	for _, l := range append(s.gathered, line) {
+		if ctx.Err() == nil { // (or else the pipe's end says it)
+			l.Answer(l.In(ctx), err, s.pointer.link, s.tv.link)
+		}
+	}
 }
 
 // end finishes a session whose input loop ended as run says, and returns the pipe's error.

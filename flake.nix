@@ -71,7 +71,8 @@
             mainProgram = "beam";
             platforms = systems;
           };
-        } // lib.optionalAttrs stdenv.hostPlatform.isDarwin (darwinCoreChecks procps));
+        } // lib.optionalAttrs stdenv.hostPlatform.isLinux linuxCoreChecks
+          // lib.optionalAttrs stdenv.hostPlatform.isDarwin (darwinCoreChecks procps));
 
       # ffmpeg-headless: every encoder and filter cast uses (VA-API, NVENC, x264, x265,
       # subtitles) without ffplay's GUI libraries. yt-dlp is optional and found on the user's PATH.
@@ -227,6 +228,19 @@
             platforms = systems;
           };
         };
+
+      # nixpkgs' phase runs go test for one package after another. The tests bring networks and
+      # folders of their own, so Linux runs the packages side by side, as many as Nix gives cores
+      # (--cores), and as CI's go job does. Every package still runs, after a failure too.
+      # As in nixpkgs' phase, no -trimpath: tests find their files through the source's path.
+      linuxCoreChecks = {
+        checkPhase = ''
+          runHook preCheck
+          export GOFLAGS="''${GOFLAGS//-trimpath/}"
+          go test -count=1 -vet=off -p "$NIX_BUILD_CORES" -ldflags="''${ldflags[*]}" ''${checkFlags[*]} ./...
+          runHook postCheck
+        '';
+      };
 
       # Let Go select every applicable package: the standard directory walker
       # also sees Linux-only emulator tests and stops at the first actual test

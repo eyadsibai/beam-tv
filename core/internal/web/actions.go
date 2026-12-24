@@ -64,6 +64,7 @@ var (
 
 const (
 	linkMax  = 2000
+	timesMax = 50        // presses of a volume key at once
 	startMax = 24 * 3600 // seconds: a start past a day is a mistake, not a video
 
 	youtubeTimeout = 180 * time.Second // an off TV wakes (60 s), then the app is waited for (90 s)
@@ -136,10 +137,13 @@ func (b *Beam) key(body object) (answer, error) {
 	if key == "" {
 		return answer{}, badRequest("unknown key")
 	}
-	if b.sendPipe("key " + key) {
-		return answer{ok: true}, nil
-	}
-	return ran(b.beam(usual, "", "tv", "key", key))
+	return b.inTurn(&b.keys, body, false, func(t turn) answer {
+		how, why := b.sendPipe("key "+key, t)
+		if how == noPipe {
+			return b.pressCommand(t, 1, "tv", "key", key)
+		}
+		return answer{ok: how == sent, msg: why}
+	})
 }
 
 func (b *Beam) media(body object) (answer, error) {
@@ -147,11 +151,12 @@ func (b *Beam) media(body object) (answer, error) {
 	if !slices.Contains(mediaCmds, cmd) {
 		return answer{}, badRequest("unknown media command")
 	}
-	return ran(b.beam(usual, "", "tv", cmd))
+	return b.inTurn(&b.keys, body, false, func(t turn) answer { return b.pressCommand(t, 1, "tv", cmd) })
 }
 
 func (b *Beam) volume(body object) (answer, error) {
 	var args []string
+	times := 1
 	if mute, given := body["mute"]; given {
 		switch mute {
 		case true:
@@ -163,11 +168,20 @@ func (b *Beam) volume(body object) (answer, error) {
 		}
 	} else if step := word(body, "step"); step == "up" || step == "down" {
 		args = []string{"vol", step}
+		if n, given := body["times"]; given { // the page waited with several presses
+			n, _ := n.(json.Number)
+			var err error
+			if times, err = strconv.Atoi(string(n)); err != nil || times < 1 || times > timesMax {
+				return answer{}, badRequest(fmt.Sprintf("times must be 1 to %d", timesMax))
+			}
+		}
 	} else {
 		return answer{}, badRequest("volume needs step: up|down or mute: true|false")
 	}
-	b.forgetStatus()
-	return ran(b.beam(usual, "", args...))
+	return b.inTurn(&b.levels, body, false, func(t turn) answer {
+		defer b.forgetStatus()
+		return b.pressCommand(t, times, args...)
+	})
 }
 
 // app opens one of the apps that the page has a button for.
@@ -216,18 +230,34 @@ func (b *Beam) typeText(body object) (answer, error) {
 		return answer{}, badRequest("that's a link: play it with Play link")
 	}
 	enter := body["enter"] == true
-	// Through the pipe, text also reaches Plex's, Prime Video's and Shahid's letter grids
-	if b.sendPipe("text " + text) {
-		if !enter || b.sendPipe("enter") {
-			return answer{ok: true}, nil
+	return b.inTurn(&b.keys, body, true, func(t turn) answer {
+		// Through the pipe, text also reaches Plex's, Prime Video's and Shahid's letter grids
+		how, why := b.sendPipe("text "+text, t)
+		switch {
+		case how == notSent:
+			return answer{msg: why} // and no Enter after half of it
+		case how == sent && !enter:
+			return answer{ok: true}
+		case how == sent:
+			// The text is on the TV already: only the Enter is left, never the text again
+			if how, _ = b.sendPipe("enter", t); how == noPipe {
+				ok, _ := b.beam(usual, "", "tv", "key", "ENTER")
+				if ok {
+					how = sent
+				}
+			}
+			if how != sent {
+				return answer{msg: enterLost}
+			}
+			return answer{ok: true}
 		}
-		// The text is on the TV already: only the Enter is left, never the text again
-		return ran(b.beam(usual, "", "tv", "key", "ENTER"))
-	}
-	if enter {
-		return ran(b.beam(usual, text, "tv", "type", "--enter", "--stdin"))
-	}
-	return ran(b.beam(usual, text, "tv", "type", "--stdin"))
+		args := []string{"tv", "type", "--stdin"}
+		if enter {
+			args = []string{"tv", "type", "--enter", "--stdin"}
+		}
+		ok, msg := b.beam(usual, text, args...)
+		return answer{ok: ok, msg: msg}
+	})
 }
 
 // searchFor is a search's words; a link isn't words to search for: it plays, as Play link would,
