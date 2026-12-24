@@ -595,7 +595,7 @@ func TestClose(t *testing.T) {
 		t.Errorf("with nothing pressed, closing took %v", got)
 	}
 	typed := open(t, d)
-	if err := typed.text("hi"); err != nil {
+	if err := typed.text(t.Context(), "hi"); err != nil {
 		t.Fatal(err)
 	}
 	if got := took(typed); got < closeAfter {

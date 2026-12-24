@@ -58,7 +58,8 @@ func (d *Driver) Remote(ctx context.Context, tty *os.File, out io.Writer) error 
 	}()
 	keys := term.ReadKeys(tty, term.Waiting(int(fd), began)) // what was typed while it connected is as old as that
 	defer keys.Stop()
-	return s.keysFrom(ctx, keys, presses, out)
+	err = s.keysFrom(ctx, keys, presses, out)
+	return keypress.Ended(err, ctx.Err() == nil && s.r.Link().TextLost())
 }
 
 // keysFrom presses the keys, as remoteKeys says, and types a line after t, until a quit or the
@@ -93,7 +94,7 @@ func (s *session) keysFrom(ctx context.Context, keys *term.Keys, presses *keypre
 			return endOfTerminal(err)
 		}
 		if k == "t" {
-			if quit, err := s.typeLine(next, out); quit || err != nil {
+			if quit, err := s.typeLine(presses.In(ctx), next, out); quit || err != nil {
 				return endOfTerminal(err)
 			}
 		} else if name, ok := remoteKeys[k]; ok {
@@ -127,19 +128,19 @@ func endOfTerminal(err error) error {
 
 // typeLine reads a line in the raw terminal and sends it as text: Enter sends, Esc cancels,
 // Ctrl-C or Ctrl-D quits the remote.
-func (s *session) typeLine(next func() (string, error), out io.Writer) (quit bool, err error) {
+func (s *session) typeLine(ctx context.Context, next func() (string, error), out io.Writer) (quit bool, err error) {
 	io.WriteString(out, "\r\ntype (Enter sends, Esc cancels): ")
 	var text []rune
 	for {
 		k, err := next()
 		switch {
 		case err != nil:
-			return false, err
+			return false, keypress.Ended(err, len(text) > 0 && s.gone() != nil)
 		case k == "\x03" || k == "\x04":
 			return true, nil
 		case k == "\x1b", k == "\r", k == "\n":
 			if k != "\x1b" && len(text) > 0 {
-				err = s.text(string(text))
+				err = keypress.Ended(s.text(ctx, string(text)), ctx.Err() == nil)
 			}
 			io.WriteString(out, "\r\n")
 			return false, err

@@ -399,7 +399,7 @@ func (d *Driver) TypeText(ctx context.Context, text string, enter, asKeys bool) 
 	} else if !asKeys {
 		err = s.textToEditor(text, field)
 	} else {
-		err = s.text(text)
+		err = s.text(ctx, text)
 	}
 	if err == nil && enter {
 		sleep(ctx, enterGap)

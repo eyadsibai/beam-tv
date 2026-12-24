@@ -70,6 +70,7 @@ type TV struct {
 	began         time.Time // when it began to connect
 	forcePair     bool
 	ws            *ws.Conn
+	link          *keypress.Link // what's on its way on ws
 	n             int
 	mu            sync.Mutex
 	pending       map[string]chan message
@@ -99,7 +100,7 @@ func (tv *TV) connectWithin(ctx context.Context, deadline time.Duration) error {
 
 // startReading attaches a connected SSAP socket and starts its message reader.
 func (tv *TV) startReading(ws *ws.Conn) {
-	tv.ws = ws
+	tv.ws, tv.link = ws, keypress.NewLink(ws.NetConn())
 	tv.pending = map[string]chan message{}
 	tv.events = make(chan message, 1024)
 	tv.done = make(chan struct{})
@@ -108,6 +109,7 @@ func (tv *TV) startReading(ws *ws.Conn) {
 
 func (tv *TV) read() {
 	defer close(tv.done)
+	defer tv.link.End()
 	for {
 		raw, err := tv.ws.Recv()
 		if err != nil {
@@ -577,16 +579,20 @@ var pointerPingEvery, pointerPongWait = 20 * time.Second, 20 * time.Second
 // still use closeSock; the pipe and remote need this reader for Ping, Pong and Close.
 type pointerWatch struct {
 	sock        *ws.Conn
+	link        *keypress.Link // what's on its way on sock
 	done        chan struct{}
 	checkpoints chan chan error
-	err         error // available once done is closed
+	answered    time.Time // when the TV last answered a flush, or let the socket in
+	err         error     // available once done is closed
 }
 
 func watchPointer(sock *ws.Conn) *pointerWatch {
-	p := &pointerWatch{sock: sock, done: make(chan struct{}), checkpoints: make(chan chan error)}
+	p := &pointerWatch{sock: sock, link: keypress.NewLink(sock.NetConn()), done: make(chan struct{}),
+		checkpoints: make(chan chan error), answered: time.Now()}
 	every, wait := pointerPingEvery, pointerPongWait
 	go func() {
 		defer close(p.done)
+		defer p.link.End()
 		p.err = sock.DrainWithKeepalive(every, wait, p.checkpoints)
 	}()
 	return p
@@ -615,6 +621,7 @@ func (p *pointerWatch) flush(ctx context.Context, ssapDone <-chan struct{}) erro
 			return io.ErrClosedPipe
 		default:
 		}
+		p.answered = time.Now()
 		return ctx.Err() // cancellation wins over a concurrent acknowledgement
 	case <-p.done:
 		return p.err
@@ -623,6 +630,31 @@ func (p *pointerWatch) flush(ctx context.Context, ssapDone <-chan struct{}) erro
 	case <-ctx.Done():
 		return ctx.Err()
 	}
+}
+
+// pointerFresh is how long after an answer the TV isn't asked again whether it's there. Asked before
+// each key, a pointer that moves would wait for an answer every few pixels.
+var pointerFresh = 250 * time.Millisecond
+
+// ready asks a TV that hasn't answered just now whether it does, before ctx's press goes out: its
+// system takes a key also while its programs hang, and they'd get to it whenever they're back (#760).
+// Without an answer in time, it's ErrLate. What's typed isn't held up.
+func (p *pointerWatch) ready(ctx context.Context, ssapDone <-chan struct{}) error {
+	if p == nil || !keypress.IsPress(ctx) || time.Since(p.answered) < pointerFresh {
+		return nil
+	}
+	ctx, cancel := keypress.Until(ctx)
+	defer cancel()
+	asked := time.Now()
+	err := p.flush(ctx, ssapDone)
+	if err != nil && errors.Is(context.Cause(ctx), keypress.ErrLate) {
+		debug("no answer in time for a key")
+		return keypress.ErrLate
+	}
+	if err == nil {
+		debug(fmt.Sprintf("answered before a key in %d ms", time.Since(asked).Milliseconds()))
+	}
+	return err
 }
 
 // A TV can close its pointer socket before SSAP delivers the final power report.

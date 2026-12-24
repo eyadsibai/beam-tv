@@ -45,6 +45,9 @@ type renderer struct {
 	mu      sync.Mutex
 	actions []string // "SetVolume DesiredVolume=7", ...
 	reply   map[string]string
+
+	ln        net.Listener
+	described func() // called as its description is asked for
 }
 
 func newRenderer(t *testing.T) *renderer {
@@ -64,15 +67,20 @@ func newRenderer(t *testing.T) *renderer {
 	if udp == nil {
 		t.Skip("no loopback address with port 1900 free")
 	}
-	ln, err := net.Listen("tcp4", host+":0")
+	var plain net.ListenConfig
+	plain.SetMultipathTCP(false) // simkit.Deafen takes only TCP
+	ln, err := plain.Listen(t.Context(), "tcp4", host+":0")
 	if err != nil {
 		udp.Close()
 		t.Fatal(err)
 	}
-	r := &renderer{host: host, reply: map[string]string{}}
+	r := &renderer{host: host, reply: map[string]string{}, ln: ln}
 	base := "http://" + ln.Addr().String()
 	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		if req.URL.Path == "/desc.xml" {
+			if r.described != nil {
+				r.described()
+			}
 			io.WriteString(w, `<root><device><serviceList><service><serviceType>`+RC+
 				`</serviceType><controlURL>/rc</controlURL></service></serviceList></device></root>`)
 			return

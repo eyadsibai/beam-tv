@@ -16,6 +16,29 @@ type Line struct {
 	*Press
 }
 
+// typed are the commands that type.
+var typed = map[string]bool{"text": true, "del": true, "enter": true}
+
+// Typed says whether the line types.
+func (l Line) Typed() bool {
+	cmd, _, _ := strings.Cut(strings.TrimSuffix(l.Text, "\n"), " ")
+	return typed[cmd]
+}
+
+// TypedLeft says whether any of the lines that have come, and weren't done, types.
+func TypedLeft(lines <-chan Line) bool {
+	for {
+		select {
+		case l, ok := <-lines:
+			if !ok || l.Typed() {
+				return ok
+			}
+		default:
+			return false
+		}
+	}
+}
+
 // presses are the commands that act on what's on screen when they're given: late, they'd do something
 // else, or too much.
 var presses = map[string]bool{"key": true, "click": true, "move": true, "scroll": true}

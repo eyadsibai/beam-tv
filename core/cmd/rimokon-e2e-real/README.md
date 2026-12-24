@@ -19,7 +19,7 @@ restoration after each journey and after signals.
 | --- | --- |
 | Directed LG, 22 journeys | `RIMOKON_E2E_WOL=1` (IPv4 and saved unicast MAC required) |
 | Directed Sonos, 8 journeys | `RIMOKON_E2E_SPEAKER=<saved Sonos name>` with an already-on LG |
-| Generic LG, 39 journeys | `RIMOKON_E2E_GENERIC=1`; LG must already be on if WOL is not authorized |
+| Generic LG, 40 journeys | `RIMOKON_E2E_GENERIC=1`; LG must already be on if WOL is not authorized |
 
 The generic mode retains the simulator-only skips and additionally supports
 separately authorized journeys. Each requires its own flag:
@@ -90,6 +90,11 @@ line for each action, `ok` or `WRONG`. A pause nobody asked Beam for, from the T
 own remote say, gets a line too. The TV has two answers, `0.12+0.03`: its
 state, then its position. The samples begin with the load, once a second until it
 plays; until then `app` lines have the app on screen and the TV's power.
+
+One more runs only when `RIMOKON_E2E_RUN` names it: `key_answers`, half a minute. A
+remote asks an LG whether it's there before a key, and drops the key without an answer
+within a second (#760). It presses RIGHT and LEFT 20 times each, one every half second, and
+gives how soon the TV answered. It fails if an answer took over a second.
 
 A cast has 75 s to play, as Beam's own error comes at 60 s: without that error, the
 TV didn't answer in time. The casters run with `CAST_DEBUG=1`. If anything fails

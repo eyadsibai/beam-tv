@@ -181,6 +181,9 @@ type session struct {
 // typed is a request's failure as a device error, saying what lgtv says after
 // "<command> failed: ".
 func typed(err error) error {
+	if why, lost := keypress.TextLostWith(err); lost {
+		return keypress.Ended(typed(why), true)
+	}
 	var te tvError
 	var lost errLost
 	switch {

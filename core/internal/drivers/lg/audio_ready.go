@@ -67,6 +67,14 @@ func audioNotReady(err error) bool {
 	return strings.HasPrefix(refused.text, "19 ")
 }
 
+// audioCall is one try of audioWrite's.
+func (s *session) audioCall(ctx context.Context, uri string, payload any) error {
+	return s.tv.link.Send(ctx, func() error {
+		_, err := s.tv.callWithin(ctx, uri, payload, 15*time.Second)
+		return err
+	})
+}
+
 // audioWrite retries only an explicit refusal with code 19 after a recent
 // wake. A successful write, a lost reply or a different refusal is final.
 func (s *session) audioWrite(ctx context.Context, uri string, payload any, superseded func() bool) error {
@@ -76,7 +84,7 @@ func (s *session) audioWrite(ctx context.Context, uri string, payload any, super
 	if superseded != nil && superseded() {
 		return nil
 	}
-	_, err := s.tv.callWithin(ctx, uri, payload, 15*time.Second)
+	err := s.audioCall(ctx, uri, payload)
 	if !audioNotReady(err) {
 		return typed(err)
 	}
@@ -113,7 +121,7 @@ func (s *session) audioWrite(ctx context.Context, uri string, payload any, super
 		if superseded != nil && superseded() {
 			return device.ErrSuperseded
 		}
-		_, err = s.tv.callWithin(wait, uri, payload, 15*time.Second)
+		err = s.audioCall(wait, uri, payload)
 		if errors.Is(err, context.DeadlineExceeded) {
 			if ctx.Err() != nil {
 				return ctx.Err()

@@ -6,83 +6,25 @@ import (
 	"errors"
 	"net"
 	"net/http/httptest"
-	"os"
-	"os/exec"
 	"syscall"
 	"testing"
 	"time"
-	"unsafe"
+
+	"github.com/eyadsibai/rimokon/core/internal/sim/simkit"
+	"github.com/eyadsibai/rimokon/core/internal/testguard"
 )
 
-// ownNetwork runs the test again in a network of its own, of which it's the administrator: some
-// systems let nobody else put a filter on a socket. here is true there.
-func ownNetwork(t *testing.T) (here bool) {
-	t.Helper()
-	const inside = "NETDIAL_OWN_NETWORK"
-	if os.Getenv(inside) != "" {
-		up(t)
-		return true
-	}
-	self, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	cmd := exec.Command(self, "-test.run=^"+t.Name()+"$", "-test.v")
-	cmd.Env = append(os.Environ(), inside+"=1")
-	cmd.SysProcAttr = &syscall.SysProcAttr{Cloneflags: syscall.CLONE_NEWUSER | syscall.CLONE_NEWNET,
-		UidMappings: []syscall.SysProcIDMap{{HostID: os.Getuid(), Size: 1}}, GidMappings: []syscall.SysProcIDMap{{HostID: os.Getgid(), Size: 1}}}
-	out, err := cmd.CombinedOutput()
-	if cmd.ProcessState == nil && !strict() {
-		t.Skipf("this system gives no network of one's own: %v", err)
-	}
-	if err != nil {
-		t.Errorf("%v\n%s", err, out)
-	}
-	return false
-}
-
-// strict is a run whose tests must have a network of their own, as in CI.
-func strict() bool { return os.Getenv("RIMOKON_TEST_OWN_NETWORK") == "1" }
-
-// up brings loopback up.
-func up(t *testing.T) {
-	t.Helper()
-	s, err := syscall.Socket(syscall.AF_INET, syscall.SOCK_DGRAM, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer syscall.Close(s)
-	req := struct {
-		name  [syscall.IFNAMSIZ]byte
-		flags uint16
-		_     [22]byte
-	}{flags: syscall.IFF_UP}
-	copy(req.name[:], "lo")
-	if _, _, e := syscall.Syscall(syscall.SYS_IOCTL, uintptr(s), syscall.SIOCSIFFLAGS, uintptr(unsafe.Pointer(&req))); e == syscall.EPERM && !strict() { // (Ubuntu's AppArmor)
-		t.Skip("this system gives no power over a network of one's own")
-	} else if e != 0 {
-		t.Fatal(e)
-	}
-}
-
-// deaf has c's system drop all that comes for it, as a network that's gone does, until heard is
-// called: no acknowledgement goes back either.
+// deaf is c without a network, until heard is called.
 func deaf(t *testing.T, c net.Conn) (heard func()) {
 	t.Helper()
-	control := func(f func(fd int) error) {
-		raw, err := c.(*net.TCPConn).SyscallConn()
-		if err != nil {
+	if err := simkit.Deafen(c); err != nil {
+		t.Fatal(err)
+	}
+	return func() {
+		if err := simkit.Hear(c); err != nil {
 			t.Fatal(err)
 		}
-		var ferr error
-		if err := raw.Control(func(fd uintptr) { ferr = f(int(fd)) }); err != nil || ferr != nil {
-			t.Fatal(err, ferr)
-		}
 	}
-	control(func(fd int) error {
-		return syscall.AttachLsf(fd, []syscall.SockFilter{{Code: syscall.BPF_RET | syscall.BPF_K}})
-	})
-	return func() { control(syscall.DetachLsf) }
 }
 
 // pair is a connection, over TLS or not, and the other end: its lines, and its TCP connection.
@@ -131,7 +73,7 @@ func pair(t *testing.T, overTLS bool) (c net.Conn, lines <-chan string, peer net
 
 // What the network held back when the connection ended never arrives, though the network is back.
 func TestAnsweredWithin(t *testing.T) {
-	if !ownNetwork(t) {
+	if !testguard.OwnNetwork(t) {
 		return
 	}
 	for name, overTLS := range map[string]bool{"tcp": false, "tls": true} {
@@ -161,7 +103,7 @@ func TestAnsweredWithin(t *testing.T) {
 
 // Without a limit, or within it, it comes once the network is back.
 func TestAnsweredInTime(t *testing.T) {
-	if !ownNetwork(t) {
+	if !testguard.OwnNetwork(t) {
 		return
 	}
 	for name, d := range map[string]time.Duration{"no limit": 0, "a longer limit": time.Minute} {
