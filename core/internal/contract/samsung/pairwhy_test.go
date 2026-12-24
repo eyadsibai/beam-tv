@@ -42,7 +42,9 @@ func TestPairSaysWhy(t *testing.T) {
 		h.Beam("pair", h.host).Want(1, "", doesntLookOn(h.host)+"The TV is in standby.\nTry: turn it on and run it again.\n")
 	})
 	t.Run("its port refuses", func(t *testing.T) {
-		h := newTV(t)
+		t.Parallel()
+		h := &home{Home: contract.New(t), t: t}
+		h.Stub("avahi-resolve", "exit 1") // mDNS finds no TV
 		shut := contract.NewSim(t, func() (contract.Simulator, error) {
 			return samsung.Start(samsung.Options{Host: contract.Loopback(t, samsung.Ports...), RemoteShut: true})
 		})
