@@ -1,7 +1,7 @@
-// Package speakerutil is what the speaker drivers (sonos, heos, musiccast) share: an HTTP
+// Package speaker is what the speaker drivers (sonos, heos, musiccast) share: an HTTP
 // transport that goes to the speaker and nowhere else, and speaker.py's own rules for an
 // address, for text a speaker sent, and for how a failure is worded.
-package speakerutil
+package speaker
 
 import (
 	"bytes"

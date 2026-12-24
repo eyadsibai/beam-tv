@@ -16,7 +16,7 @@ import (
 	"syscall"
 
 	"github.com/eyadsibai/rimokon/core/internal/device"
-	"github.com/eyadsibai/rimokon/core/internal/drivers/speakerutil"
+	"github.com/eyadsibai/rimokon/core/internal/drivers/speaker"
 	"github.com/eyadsibai/rimokon/core/internal/py"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 	"github.com/eyadsibai/rimokon/core/internal/shared/installhint"
@@ -87,7 +87,7 @@ func speakerPort(sp *config.Dict) int {
 		return 0
 	}
 	c := device.SpeakerConfig{Fields: map[string]string{"port": sp.Value("port")}}
-	p, _ := speakerutil.Port(c, def)
+	p, _ := speaker.Port(c, def)
 	return p
 }
 
