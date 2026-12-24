@@ -35,12 +35,19 @@ const TwoSimulators = "two simulators need two loopback addresses, and there is 
 // Loopback is an address for a simulator, with ports (a TV's own fixed ones) free on it for
 // TCP and UDP. On Linux it's the test's own, anywhere in 127.0.0.0/8. With OneLoopback
 // there's only 127.0.0.1, so the tests that ask for it with ports take turns, this run's and
-// any other's; one on random ports (no ports) needs no turn.
+// those of any other in the same network; one on random ports (no ports) needs no turn.
 func Loopback(t testing.TB, ports ...int) string {
 	t.Helper()
-	// Beside the run's folder, so every run of this user finds the same one
-	lock := filepath.Join(filepath.Dir(run.root), fmt.Sprintf("beam-contract-%d.lock", os.Getuid()))
-	return loopback(t, OneLoopback(), lock, ports)
+	return loopback(t, OneLoopback(), turnsLock(run.root, run.ownNetwork), ports)
+}
+
+// turnsLock is the file that the tests of a run in root take their turns on: the run's own when it has
+// a network of its own, else one beside its folder, so that every run of this user finds the same one.
+func turnsLock(root string, ownNetwork bool) string {
+	if ownNetwork {
+		return filepath.Join(root, "turns.lock")
+	}
+	return filepath.Join(filepath.Dir(root), fmt.Sprintf("beam-contract-%d.lock", os.Getuid()))
 }
 
 // loopback is Loopback, with the turns taken on the lock file at lockPath when one.
