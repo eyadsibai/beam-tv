@@ -45,7 +45,7 @@ func (c *command) testScreen(ctx context.Context, args []string, tv *config.Dict
 		fmt.Fprintln(c.stdout, "TV settings opened. Find OLED or panel care, if your model offers it. The TV runs any panel care you choose.")
 		return 0
 	}
-	if kind == "cec" {
+	if device.About(kind).NoNetwork {
 		return c.cantDo("receive screen test patterns")
 	}
 	host := os.Getenv(config.CastAddressVariable)
@@ -69,7 +69,7 @@ func (c *command) testScreen(ctx context.Context, args []string, tv *config.Dict
 	}
 	useCast := screenUsesCast(kind, tv)
 	return c.stoppablyThen(ctx, holdForCleanUp, func(ctx context.Context) int {
-		err := screenCheck(ctx, host, useCast, kind == "lg", os.Stdin, c.stdout, remember)
+		err := screenCheck(ctx, host, useCast, device.About(kind).LatePlayer, os.Stdin, c.stdout, remember)
 		if err != nil && ctx.Err() == nil {
 			return c.die(err.Error())
 		}
@@ -122,5 +122,9 @@ func (c *command) rememberScreen(ctx context.Context) caster.ScreenForeground {
 }
 
 func screenUsesCast(kind string, tv *config.Dict) bool {
-	return kind == "chromecast" || kind == "androidtv" && tv != nil && config.CastOn(tv.Value("cast"))
+	castField := ""
+	if tv != nil {
+		castField = tv.Value("cast")
+	}
+	return device.UsesGoogleCast(kind, castField)
 }

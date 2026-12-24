@@ -41,7 +41,7 @@ func TestWhatAKindSaysOfItself(t *testing.T) {
 		} else if about.Searched {
 			t.Errorf("%s: Searched, and it can't say where it is", kind)
 		}
-		if about.NoNetwork && (about.Searched || len(about.Ports) > 0) {
+		if about.NoNetwork && (about.Searched || len(about.Ports) > 0 || about.Cast != device.ByDLNA || about.LatePlayer) {
 			t.Errorf("%s has no network, and %+v", kind, about)
 		}
 		for _, field := range about.PortFields {

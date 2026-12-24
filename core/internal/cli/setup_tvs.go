@@ -62,7 +62,7 @@ func (b *beam) showTVs(tvs []discover.Device, as []string) {
 	fmt.Fprintln(b.stdout)
 	for i, d := range tvs {
 		what := cmp.Or(kindWords[d.Kind], "casting only")
-		if d.Kind == "androidtv" && d.Cast != "" {
+		if device.About(d.Kind).Cast == device.ByCastField && d.Cast != "" {
 			what += ", Google Cast"
 		}
 		row := fmt.Sprintf("  %d) %s — %s  (%s)", i+1, d.Name, d.IP, what)
@@ -169,6 +169,8 @@ func (b *beam) oncePaired(ctx context.Context, d discover.Device, name string) e
 		if err := b.offerADB(ctx, d, name); err != nil {
 			return err
 		}
+	}
+	if device.About(d.Kind).Cast == device.ByCastField {
 		b.noteCast(name, d.Cast)
 	}
 	b.answers(ctx, name, io.Discard) // learns its MAC, for turning it on

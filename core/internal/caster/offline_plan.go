@@ -70,7 +70,7 @@ func OfflinePlan(ctx context.Context, snapshot config.DispatchSettings, tv *conf
 			kind = tv.Value("kind")
 		}
 		t := planning.TVTarget(snapshot, tv, selection, kind)
-		if kind == "cec" { // casting doesn't go by CECTV_ADAPTER
+		if device.About(kind).NoNetwork { // casting doesn't go by CECTV_ADAPTER
 			t = planning.SavedTVTarget(snapshot, tv, selection, kind)
 		}
 		// The caster's global host overrides even a saved non-Cast TV.
@@ -102,7 +102,7 @@ func OfflinePlan(ctx context.Context, snapshot config.DispatchSettings, tv *conf
 				t.SelectedName = ""
 			}
 		}
-		if kind == "cec" && t.AddressSource != config.CastAddressVariable {
+		if device.About(kind).NoNetwork && t.AddressSource != config.CastAddressVariable {
 			t.Capability, t.Mode, t.Reason = "unsupported", "skipped", "HDMI-CEC cannot receive cast media"
 			plan.Targets = append(plan.Targets, t)
 			plan.Refuse(t.Reason)

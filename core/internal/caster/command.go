@@ -2,6 +2,7 @@ package caster
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha1"
 	_ "embed"
@@ -20,6 +21,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/eyadsibai/rimokon/core/internal/device"
 	"github.com/eyadsibai/rimokon/core/internal/py"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 	"github.com/eyadsibai/rimokon/core/internal/shared/naming"
@@ -457,10 +459,7 @@ func tvHost(ctx context.Context, name string) (string, error) {
 	}
 	if tv := tvLine(name); tv != nil {
 		kind := tv.Value("kind")
-		if host := config.OtherAddress(kind); kind == "androidtv" && host != "" {
-			return host, nil
-		}
-		if host := tv.Value("host"); (kind == "chromecast" || kind == "androidtv") && host != "" {
+		if host := cmp.Or(config.OtherAddress(kind), tv.Value("host")); device.About(kind).Cast != device.ByDLNA && host != "" {
 			return host, nil
 		}
 	}
@@ -550,7 +549,7 @@ func wantsCast(tv *config.Dict) bool {
 }
 
 func usesCast(tv *config.Dict) bool {
-	return tv != nil && (tv.Value("kind") == "chromecast" || tv.Value("kind") == "androidtv" && wantsCast(tv))
+	return tv != nil && device.UsesGoogleCast(tv.Value("kind"), tv.Value("cast"))
 }
 
 // groupNames resolves the same named broadcast targets for play and its offline plan.
@@ -625,7 +624,7 @@ func (c *command) group(to *string) (members, skipped []any, err error) {
 // a broadcast, shared by the actual caster and its plan.
 func groupRefusal(kind, host string) string {
 	switch {
-	case kind == "cec":
+	case device.About(kind).NoNetwork:
 		return "it's controlled over HDMI-CEC, which can't take a video"
 	case host == "":
 		return "it has no address in the settings"

@@ -81,6 +81,28 @@ type Kind struct {
 	// InfoPort is one of Ports that says what the TV is, and answers when the main one doesn't: 0
 	// for a TV without such a port.
 	InfoPort int
+
+	// Cast is how it's sent a video.
+	Cast CastBy
+	// LatePlayer is a TV whose own DLNA player comes up some time after it's asked for, and speaks of
+	// the video before until then (LG).
+	LatePlayer bool
+}
+
+// CastBy is how a kind of TV is sent a video.
+type CastBy int
+
+const (
+	ByDLNA       CastBy = iota
+	ByGoogleCast        // a Google Cast device
+	ByCastField         // over Google Cast when its cast field asks for it, else over DLNA
+)
+
+// UsesGoogleCast says whether a TV of this kind, with this cast field, is sent a video over Google
+// Cast.
+func UsesGoogleCast(kind, castField string) bool {
+	by := About(kind).Cast
+	return by == ByGoogleCast || by == ByCastField && config.CastOn(castField)
 }
 
 var tvs = newRegistry[Kind]("drivers")

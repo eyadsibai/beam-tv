@@ -39,7 +39,7 @@ import (
 
 func init() {
 	device.Register("androidtv", device.Kind{New: New, PairWords: pairWords, WakeOnLAN: true,
-		Ports: []int{apiPort}, PortFields: []string{"api_port", "pair_port"}})
+		Ports: []int{apiPort}, PortFields: []string{"api_port", "pair_port"}, Cast: device.ByCastField})
 }
 
 // clientName is the name this machine pairs under, in its certificate and on the TV.

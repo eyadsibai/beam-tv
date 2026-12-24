@@ -10,6 +10,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/eyadsibai/rimokon/core/internal/device"
 	proc "github.com/eyadsibai/rimokon/core/internal/shared/command"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
@@ -39,7 +40,7 @@ func (b *beam) casterWords(ctx context.Context, words []string) int {
 		"remove", "move", "clear", "stop", "status", "quit", "resync", "-h", "--help", "help":
 		return b.foregroundCommand(ctx, "cast", args...)
 	}
-	if os.Getenv("BEAM_TV_KIND") == "cec" && os.Getenv(config.CastAddressVariable) == "" &&
+	if device.About(os.Getenv("BEAM_TV_KIND")).NoNetwork && os.Getenv(config.CastAddressVariable) == "" &&
 		!slices.ContainsFunc(args, func(arg string) bool {
 			return arg == "--to" || strings.HasPrefix(arg, "--to=") || arg == "--all"
 		}) {

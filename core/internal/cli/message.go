@@ -113,7 +113,7 @@ func (b *beam) messagePicture(ctx context.Context, args []string, r *request) in
 		if clear {
 			return b.messageError(ctx, caster.ClearMessage(name))
 		}
-		if r.kind == "cec" {
+		if device.About(r.kind).NoNetwork {
 			return b.die("an HDMI-CEC TV can't receive a message video")
 		}
 		b.exportFor(r)
@@ -143,7 +143,7 @@ func (b *beam) messagePicture(ctx context.Context, args []string, r *request) in
 		if host != conf.Host && (castHost != "" || config.OtherAddress(r.kind) != "") {
 			conf.Name = ""
 		}
-		target := caster.MessageTarget{Name: name, Host: host, Cast: screenUsesCast(r.kind, r.tv), LG: r.kind == "lg", Remember: remember}
+		target := caster.MessageTarget{Name: name, Host: host, Cast: screenUsesCast(r.kind, r.tv), LG: device.About(r.kind).LatePlayer, Remember: remember}
 		err = caster.ShowMessage(ctx, target, over, duration, b.stdout, func(ctx context.Context, dir string) (string, error) {
 			if err := c.checkMessage(ctx, conf, host); err != nil {
 				return "", err

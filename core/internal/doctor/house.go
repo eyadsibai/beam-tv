@@ -187,7 +187,7 @@ func checkTVLine(r *Report, tv *config.Dict, h house) {
 		r.add("config", Fail, name, "unknown kind "+py.Repr(kind), "use "+config.OneOf(config.OwnKinds))
 	case tv.Value("host") == "":
 		r.add("config", Fail, name, "no address", "rimokon setup")
-	case kind != "androidtv" && config.CastOn(tv.Value("cast")):
+	case device.About(kind).Cast != device.ByCastField && config.CastOn(tv.Value("cast")):
 		r.add("config", Warn, name, "the cast field is ignored on a "+kind+" TV (only androidtv takes it)", "remove cast from [tv."+name+"] or set cast = \"no\" there")
 	}
 	for _, key := range device.About(kind).PortFields {
