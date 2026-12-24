@@ -17,7 +17,8 @@ func (s *session) AudioDestination() device.AudioTarget {
 			host, _, _ = net.SplitHostPort(addr.String())
 		}
 	}
-	return device.AudioTarget{LockHost: host, Output: "tv", Info: device.Info{Kind: "androidtv", Name: s.d.info.Name, Host: s.host}, Settings: s.audioSettings}
+	return device.AudioTarget{LockHost: host, Output: "tv", Info: device.Info{Kind: "androidtv", Name: s.d.info.Name, Host: s.host},
+		ConfirmedName: s.d.followed(s.host), Settings: s.audioSettings}
 }
 
 func (s *session) policyKey(ctx context.Context, code remotev2.KeyCode) error {
@@ -100,7 +101,7 @@ func (s *session) withFreshSession(ctx context.Context, run func(context.Context
 	}
 	return target.WithVolumePolicy(ctx, func(ctx context.Context) error {
 		opened := keypress.Opening(ctx)
-		fresh, err := s.d.openAt(ctx, host, connectWait)
+		fresh, err := s.d.openTo(ctx, s.host, host, connectWait, 0)
 		opened()
 		if err != nil {
 			return err
