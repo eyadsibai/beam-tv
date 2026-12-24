@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/eyadsibai/rimokon/core/internal/device"
 	"github.com/eyadsibai/rimokon/core/internal/screensetup"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 	"github.com/eyadsibai/rimokon/core/internal/shared/naming"
@@ -64,7 +65,7 @@ func (b *beam) offerFirewall(ctx context.Context, names []string) error {
 	_, all := config.TVs(s)
 	var tvs []string
 	for _, n := range names {
-		if all[n] != nil && all[n].Value("kind") != "cec" {
+		if all[n] != nil && !device.About(all[n].Value("kind")).NoNetwork {
 			tvs = append(tvs, n)
 		}
 	}

@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/eyadsibai/rimokon/core/internal/device"
 	"github.com/eyadsibai/rimokon/core/internal/py"
 	"github.com/eyadsibai/rimokon/core/internal/screen"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
@@ -62,7 +63,7 @@ func (d *Doctor) others(ctx context.Context) (string, error) {
 func unread(running, port string, tvs []*config.Dict) string {
 	casts, screens := false, false
 	for _, tv := range tvs {
-		casts = casts || tv.Value("kind") != "cec"
+		casts = casts || !device.About(tv.Value("kind")).NoNetwork
 		screens = screens || tv.Value("kind") == "lg" || tv.Value("kind") == "androidtv"
 	}
 	says := "not checked: " + running + ", and Rimokon only reads ufw's rules"

@@ -105,6 +105,9 @@ Not tried yet. Record the model and webOS version with the result:
 | Show an alert without `--for`, then a second one with `--for 10s` | Only the second closes by itself, if the TV shows both | Press OK on what remains |
 | Start one with `--for 1m`, then press Ctrl-C | It closes its own window, or says that it may still be open | Press OK if it's still open |
 | With the panel already off, try an alert | A refusal; the TV doesn't wake or ask to pair | Nothing |
+| Turn the TV off, wait a minute, then `rimokon -t living alert --wake "Dinner is ready"` | The TV turns on and shows the window once, not hidden by what it shows while it starts. Record the seconds | Press OK; `rimokon off` |
+| The same with `rimokon -t living notify --wake "Dinner is ready"` | The toast is on screen long enough to read | `rimokon off` |
+| `rimokon tv screen off`, then `rimokon -t living notify --wake "Dinner is ready"` | The picture comes back, and then the toast | Nothing |
 
 ### Full-screen messages
 

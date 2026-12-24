@@ -119,7 +119,7 @@ func (b *beam) sonosDelegationAllowed(args []string) bool {
 	restricted := false
 	for name, speaker := range speakers {
 		kind := speaker.Value("kind")
-		if (kind == "sonos" || kind == "") && b.settings.VolumeLimits().HasQuietHours("speaker", name) {
+		if or(kind, config.DefaultSpeakerKind) == "sonos" && b.settings.VolumeLimits().HasQuietHours("speaker", name) {
 			restricted = true
 			break
 		}

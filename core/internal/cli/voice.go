@@ -7,6 +7,7 @@ import (
 
 	"github.com/eyadsibai/rimokon/core/internal/device"
 	"github.com/eyadsibai/rimokon/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 	"github.com/eyadsibai/rimokon/core/internal/shared/naming"
 )
 
@@ -100,7 +101,7 @@ var usages = map[string]string{
 	"close":      "close [--home] <name|id>",
 	"key":        "key UP|DOWN|LEFT|RIGHT|ENTER|BACK|HOME|EXIT|MENU|INFO|VOLUMEUP|... (several allowed)",
 	"key --hold": "key --hold <duration> <key> (for example: --hold 1s RIGHT; up to 30s)",
-	"notify":     "notify <message> | --stdin",
+	"notify":     "notify [--wake] <message> | --stdin",
 	"open":       "open <url> | --stdin",
 	"type":       "type [--enter] <text> | --stdin   (with the TV's keyboard open)",
 	"gridtype":   "gridtype [--replace] <text>   (Plex, Prime Video or Shahid, search open)",
@@ -270,7 +271,7 @@ or auto).`
 // one, as the bash beam does.
 func voiceOf(kind string) voice {
 	if kind == "" {
-		kind = "lg"
+		kind = config.DefaultKind
 	}
 	if v, ok := voices[kind]; ok {
 		return v

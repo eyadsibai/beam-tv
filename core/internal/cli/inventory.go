@@ -60,7 +60,7 @@ func configuredInventoryKey(group string, d *config.Dict) string {
 func newInventoryRow(group string, d *config.Dict) inventoryRow {
 	kind := d.Value("kind")
 	if group == "speaker" {
-		kind = or(d.Value("kind"), "sonos")
+		kind = or(d.Value("kind"), config.DefaultSpeakerKind)
 	}
 	return inventoryRow{ID: d.Value("name"), Kind: kind, key: configuredInventoryKey(group, d)}
 }
@@ -114,7 +114,7 @@ func (r *inventoryRow) askTV(ctx context.Context, d *config.Dict) {
 	r.Speaker = config.LinkedSpeaker(d)
 	conf := tvConfig(r.ID, d)
 	conf.Kind = r.Kind
-	if conf.Kind == "" || conf.Host == "" && conf.Kind != "cec" {
+	if conf.Kind == "" || conf.Host == "" && !device.About(conf.Kind).NoNetwork {
 		return // Never fall back to an unspecified device or discovery.
 	}
 	drv, err := device.Open(conf)

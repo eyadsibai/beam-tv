@@ -12,6 +12,7 @@ Rimokon comes with a remote app for Linux: a floating **remote** (touchpad, butt
 | `rimokon cast --window` | Opens the caster (so does `rimokon gui`) |
 | `rimokon remote --window --toggle` | Opens the remote, or closes it when it's open |
 | `rimokon -t bedroom remote --window` | Opens it for another TV (so does `rimokon bedroom remote --window`). A remote that's already open asks first |
+| `rimokon -s kitchen remote --window` | Opens it for a speaker: its volume, mute and, on a Sonos, Play and Pause. A remote that's already open asks first |
 | `rimokon remote --window --check` | Says whether the app and Quickshell are here, and if not, what to do. It doesn't look for the Qt modules that Debian and Ubuntu need too |
 
 The app needs [Quickshell](https://quickshell.org) (the `qs` command): Omarchy has it already, on Arch it's `pacman -S quickshell`, and [here's how to get it on Ubuntu, Debian and Fedora](install.md#ubuntu-debian-fedora). Every Linux package of Rimokon has the app in `share/rimokon/apps/linux`, without Quickshell itself; a source checkout runs it from `apps/linux`. Where there's no Quickshell, `rimokon web` (the remote in a browser) and `rimokon remote` in a terminal work too. An app that doesn't need Quickshell is planned ([#162](https://github.com/eyadsibai/rimokon/issues/162)).
@@ -36,7 +37,9 @@ On [Omarchy](https://omarchy.org) (4.6 or newer), the `eyad.rimokon` plugin puts
 
 The panel is headed with the name of the TV it controls. Picking another TV in it changes only what the panel controls, and the TV its **Remote** and caster open on (a running remote asks before switching, as above); every action goes to the TV it was started for, a volume change still being sent included. If a room is removed, an action already accepted for it fails instead of matching a similarly named room. **Make default** under the picker makes the picked TV the one `rimokon` and new windows start on (`rimokon use`). A title set in the widget's settings shows under the TV's name, as a note.
 
-With only speakers set up, the panel controls the first configured speaker's volume and mute. TV power, remote and screen controls are unavailable until a TV is set up or an explicit TV host answers. While the Remote is open on LG, the TV’s own volume and mute reach the panel immediately for that same TV; a linked speaker’s level still comes from the speaker.
+With more than one TV or speaker set up, the panel and the Remote have a button for each. A speaker's button gives you that speaker on its own: its volume, mute and, on a Sonos, Play and Pause. The TV's controls are hidden meanwhile, and the default TV and its linked speaker stay as they are. In the panel, **Remote** then opens the Remote on that speaker. An open Remote asks before it changes to another TV or speaker, and the caster stays on its TV. With only speakers set up, both start on the first one. If a speaker is taken out of your settings, its controls stay off until you pick another speaker or TV: nothing goes to another speaker in its place.
+
+While the Remote is open on LG, the TV’s own volume and mute reach the panel immediately for that same TV; a linked speaker’s level still comes from the speaker.
 
 If the remote loses its connection while typing, it keeps the draft in the text box and pauses live typing. Check and clear the search field on the TV, copy any text you want to keep, and click **Start fresh** after the remote reconnects. Typing resumes from an empty box. Text typed before the remote first connects is not lost: it waits in the box and is typed on the TV once the connection is ready.
 
@@ -72,7 +75,7 @@ The widget is a single icon, so it fits a vertical bar (at the left or right) as
 
 While a [sleep timer](using-beam.md#a-sleep-timer) runs (`rimokon tv off --in 45m`), the panel says when the TV turns off, *Off in 32 min*, with a button to cancel it, and the widget's tooltip says so too.
 
-Until a TV is set up, the widget's panel offers **Set up your TV**, which runs `rimokon setup` for you. Opening the standalone Remote with no TV configured shows the setup command. If you have only a speaker, its volume controls still work and you can add a TV with `rimokon setup`.
+Until a TV is set up, the widget's panel offers **Set up your TV**, which runs `rimokon setup` for you. Opening the standalone Remote with nothing set up shows the setup command. If you have only a speaker, the panel and the Remote control it, and you can add a TV with `rimokon setup`.
 
 ### <a name="keys-the-menu-and-the-media-keys"></a>Keys and the menu
 
@@ -91,7 +94,7 @@ Anything the widget does can be bound the same way, with `omarchy-shell eyad.rim
 | `remote` / `caster` | Open (or close) the remote / open the caster window (both run `rimokon ... --window`) |
 | `toggle` / `open` / `close` | The bar panel |
 | `togglePower` | TV on or off |
-| `volumeUp` / `volumeDown` / `toggleMute` | The linked speaker's volume: Sonos, HEOS or MusicCast (the TV's when no speaker is linked) |
+| `volumeUp` / `volumeDown` / `toggleMute` | The volume of the speaker picked in the panel, else the linked speaker's: Sonos, HEOS or MusicCast (the TV's when no speaker is linked) |
 | `toggleScreen` / `mirrorScreen` / `extendScreen` / `toggleHeadless` | The TV as a wireless screen |
 | `scene <name>` | Run a scene |
 | `setup` | Run `rimokon setup` in a terminal |

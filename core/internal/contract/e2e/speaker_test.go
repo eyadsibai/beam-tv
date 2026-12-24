@@ -450,14 +450,14 @@ func TestSpeakerJourneyBarVolume(t *testing.T) {
 		service, err := os.ReadFile(filepath.Join(path, "Service.qml"))
 		must(t, err)
 		for _, line := range []string{
-			"sonos = parsed.speaker || parsed.sonos || {}",
 			"readonly property bool hasSonos: !!sonos.host",
 			"readonly property var _reportedVolume: hasSonos ? sonos.volume : tv.volume",
 			"readonly property bool volumeReachable: hasSonos ? sonosReachable : tvOn",
 			"readonly property bool muted: _muted >= 0 ? _muted === 1 : (hasSonos ? sonosMuted : tv.muted === true)",
-			// A linked speaker follows its selected TV. A speaker-only home's
-			// delayed and queued edits instead retain that exact speaker.
-			`readonly property string standaloneSpeaker: !target && hasSonos ? String(sonos.id || "") : ""`,
+			// A linked speaker follows its selected TV. Delayed and queued edits for a
+			// speaker that's picked, or a speaker-only home's, retain that exact speaker.
+			`readonly property string standaloneSpeaker: pickedSpeaker || (!target && hasSonos ? String(sonos.id || "") : "")`,
+			"takeSpeaker(parsed.speaker || parsed.sonos || {}, parsed.speakers)",
 			"_volumeSpeakerFor = standaloneSpeaker",
 			`onTriggered: root.runVolume(["vol", String(root._volume)], root._volumeFor, root._volumeSpeakerFor)`,
 			`root.runVolume(next.args, next.target, next.speaker)`,

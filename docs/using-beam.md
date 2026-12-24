@@ -70,7 +70,7 @@ Set up as many TVs and speakers as you have; `rimokon setup` offers to do all th
 | `rimokon -s kitchen vol 20` | Sends one command to another speaker |
 | `rimokon forget bedroom` | Removes a TV, its pairing key and its sleep timer |
 
-A speaker on its own is a complete setup. Use `rimokon -s kitchen vol 20`, `rimokon -s kitchen mute` and `rimokon -s kitchen unmute` without a TV. In a speaker-only home, `rimokon status --json` reports `setup.configured: true`, all configured speakers in `speakers`, and the first configured speaker in `speaker` unless `-s` picks another. Ordinary `rimokon vol`, `rimokon mute` and `rimokon unmute` follow that same first speaker. An explicit `LGTV_HOST` still selects the TV. The `speaker.can_play_pause` flag reports whether native transport commands are available. The Mac app can select any configured speaker independently of the TV. With no saved TV and no reachable explicit TV host, the Omarchy panel offers audio controls and hides the TV remote.
+A speaker on its own is a complete setup. Use `rimokon -s kitchen vol 20`, `rimokon -s kitchen mute` and `rimokon -s kitchen unmute` without a TV. In a speaker-only home, `rimokon status --json` reports `setup.configured: true`, all configured speakers in `speakers`, and the first configured speaker in `speaker` unless `-s` picks another. Ordinary `rimokon vol`, `rimokon mute` and `rimokon unmute` follow that same first speaker. An explicit `LGTV_HOST` still selects the TV. The `speaker.can_play_pause` flag reports whether native transport commands are available. The Mac app, the Omarchy panel and the Linux remote can each select any configured speaker independently of the TV. With no saved TV and no reachable explicit TV host, they start on the first speaker and hide the TV's controls.
 
 `rimokon status --all` shows every configured TV and speaker in one table. Linked speakers appear once, alongside stand-alone speakers. Omit the TV name, `-t` and `--speaker` when using `--all`. Rimokon uses the configured addresses regardless of the current selection or command-specific host overrides.
 
@@ -512,6 +512,10 @@ When the TV can play the file as it is, it fetches it from the server itself, so
   <img src="../assets/web-remote.png" width="260" alt="Rimokon's remote on a phone, in pale green: the TV's name and power, what's casting, round arrow keys, the speaker's volume and scenes">
 </p>
 
+With YouTube open, tap **Search YouTube** in the playback row to focus the search box. On an LG showing HDMI, tap **Inputs** and pick an input by the name the TV gives it. Rimokon asks for the list when you open it. A change of TV or app closes the picker. If the TV can't identify the app or input, the usual playback keys stay in place.
+
+When you have only a speaker, the phone shows the level and mute controls the speaker reports. With a Sonos, you can also play or pause. A speaker linked to a TV keeps the volume controls while playback stays on the TV. A cast has its own card above the arrows.
+
 - Only the link opens it: it carries a key, kept in `~/.local/state/rimokon/web-token` (in `~/.local/state/beam` if you had Beam and haven't [renamed the folders](configuration.md#the-new-name-rimokon)). `rimokon web --new-token` makes a new one and signs every phone out, even while `rimokon web` is already running in another terminal: the running server takes the new key on the next request, and the command prints the new link. Open it and add the page to the home screen again.
 - It listens on this machine's address on your network, port 8770 (`--port` to change it, `--host` for another address; with `--host 0.0.0.0` it listens on every network and the link uses this machine's address on yours). If ufw is on, allow your network, e.g. `sudo ufw allow from <subnet> to any port 8770 proto tcp` with your actual network subnet. On a Mac, allow `rimokon`'s incoming connections when macOS asks.
 - `rimokon -t bedroom web` keeps the page on one TV; otherwise it follows the current TV and can switch.
@@ -557,7 +561,16 @@ printf '%s\n' "Your attention is needed" | rimokon -t living notify --stdin
 
 The stdin message must be one non-blank line of up to 160 Unicode characters. Rimokon acts when the line ends, even if stdin stays open, and refuses additional input already buffered with the line. Ordinary Unicode spaces, joiners and direction marks are allowed. Control characters, line and paragraph separators, and bidi embeddings, overrides and isolates are refused. The argument form keeps its existing message text, including longer and multi-line messages. For an argument message beginning with an option, put `--` before it. Use fixed text suitable for a shared screen. Never include secrets or file contents. Stdin keeps it out of the process arguments, and Rimokon keeps notification text out of its logs.
 
-The TV must already be paired. If it's off, in standby, has its picture off or can't be reached, the message isn't shown: the command says so, names the command that turns the TV on, and ends with exit code 3. A TV that's fully off can't be told from one that's off the network. A TV that does not answer the power-state query can still display a message. Neither form wakes or pairs the TV automatically. The stdin form connects only to the exact saved address, without a connection retry or discovery. The ordinary argument form uses the usual LG host resolution, including `LGTV_HOST`, a confirmed address change and the normal connection retry. If webOS has forgotten a saved key, it may display a pairing prompt. Rimokon closes the connection without accepting it and leaves the pairing file untouched. Any other failure exits 1, and an unsupported TV kind or an inexact stdin target exits 2. The stdin form requires the exact configured TV name on the command line (`-t NAME` or `-t =NAME`).
+The TV must already be paired. If it's off, in standby, has its picture off or can't be reached, the message isn't shown: the command says so, names the command that turns the TV on, and ends with exit code 3. A TV that's fully off can't be told from one that's off the network. With `--wake` the message turns the TV on (below). A TV that does not answer the power-state query can still display a message. Neither form pairs the TV, or turns it on without `--wake`. The stdin form connects only to the exact saved address, without a connection retry or discovery. The ordinary argument form uses the usual LG host resolution, including `LGTV_HOST`, a confirmed address change and the normal connection retry. If webOS has forgotten a saved key, it may display a pairing prompt. Rimokon closes the connection without accepting it and leaves the pairing file untouched. Any other failure exits 1, and an unsupported TV kind or an inexact stdin target exits 2. The stdin form requires the exact configured TV name on the command line (`-t NAME` or `-t =NAME`).
+
+#### Turn the TV on for a message (LG)
+
+`rimokon notify --wake "Dinner is ready"` and `rimokon alert --wake "Dinner is ready"` turn the TV on if it's off, wait until it's ready (up to a minute), and show the message once. If only the picture is off, they turn the picture on. The TV stays on afterwards.
+
+- It works at any hour, as `rimokon on` does. The quiet hours limit the volume, which a message doesn't change.
+- The TV must be paired, and turning on needs what `rimokon on` needs: Turn on via Wi-Fi in the TV's settings, and a connection made before while the TV was on.
+- If the TV doesn't turn on, the message isn't shown, and the command ends with exit code 3. If you stop the command while it waits, the message isn't shown, but the TV may still turn on.
+- Put `--wake` before the message of an alert. To show the text `--wake` itself, put `--` before it.
 
 #### Show an alert with an OK button (LG)
 
@@ -570,7 +583,7 @@ rimokon alert --for 30s "The washing machine is done"
 printf '%s\n' "Your attention is needed" | rimokon -t living alert --stdin --for 30s
 ```
 
-Use the exact configured TV name for a named target. If a scene has the same name, use `-t NAME`. The ordinary form uses the configured default when no TV is named. The stdin form requires an explicit exact name. Both use the saved address and pairing key, refuse a known off screen, and never discover, wake or pair a TV. If the TV has forgotten its key, a pairing prompt may appear. Rimokon closes the connection without accepting it or rewriting keys. The one button only closes the window; it says OK in Arabic for Arabic text or an Arabic message locale. The message must be a non-blank line of up to 160 Unicode characters. Give `--` before a message that begins with a dash.
+Use the exact configured TV name for a named target. If a scene has the same name, use `-t NAME`. The ordinary form uses the configured default when no TV is named. The stdin form requires an explicit exact name. Both use the saved address and pairing key, refuse a known off screen unless you give `--wake`, and never discover or pair a TV. If the TV has forgotten its key, a pairing prompt may appear. Rimokon closes the connection without accepting it or rewriting keys. The one button only closes the window; it says OK in Arabic for Arabic text or an Arabic message locale. The message must be a non-blank line of up to 160 Unicode characters. Give `--` before a message that begins with a dash.
 
 With `--for`, keep the command running. It closes only its own window when the time is over, and tries to if interrupted. If someone has pressed OK before that, the command still ends well. If the TV disconnects or doesn't confirm the close, the command reports that the alert may still be open. Close it on the TV. Use text suitable for everyone who can see the screen. Send the message on stdin to keep it out of the computer's process list; Rimokon doesn't log it. It works on an LG only; for any other TV the command says so. If the TV is off, has its picture off or can't be reached, the command says so and ends with exit code 3, as `rimokon notify` does. Invalid or missing exact targets and unsupported TV kinds exit 2. Other failures exit 1.
 
@@ -682,14 +695,18 @@ rimokon app [<name|id>] [--params JSON]
                                list the TV's apps
 rimokon close [--home] <app>   close an app; when it was on screen, go back to what was on
                                before rimokon opened it (--home: stay on the Home screen)
+rimokon input --json           list the input IDs, labels and what is connected (LG)
+rimokon input --exact <id>     switch by the exact input ID (LG)
 rimokon input [<n|name>]       list the TV's inputs, or switch to one (rimokon input 2: HDMI 2)
 rimokon key <key>...           press remote keys: up, down, left, right, enter, back, home, ...
 rimokon key --hold <duration> <key>
                                hold one key on a supported TV
-rimokon notify <message>       show a toast on the TV (LG)
+rimokon notify [--wake] <message>
+                               show a toast on the TV (LG)
                                -t <tv> notify --stdin reads one line (up to 160 characters)
                                exits 3 if the TV is off or can't be reached (alert too)
-rimokon alert [--for <duration>] <message>
+                               --wake turns the TV on first, if it's off (alert too)
+rimokon alert [--for <duration>] [--wake] <message>
                                a small window with an OK button, low on the screen (LG)
                                --stdin requires an explicit exact TV name
 rimokon sonos <command>        Sonos control: volume [N], relative_volume N, mute [on|off],
@@ -704,7 +721,7 @@ rimokon remote                 a remote in this terminal: arrows, OK, back, home
 rimokon remote --window [--toggle]
                                the remote in a window of its own (Linux, with Quickshell);
                                --toggle closes it when it's open, and --window --check says
-                               whether it can open here
+                               whether it can open here; with -s NAME it's for a speaker
 rimokon pipe                   one connection driven from stdin, for the bar widget: keys,
                                pointer and text in, what changes on the TV out as JSON lines
 rimokon cast <file|dir|url>... play videos on the TV, with subtitles, in a queue that resumes

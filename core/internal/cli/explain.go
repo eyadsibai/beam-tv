@@ -151,7 +151,7 @@ func (b *beam) explainWords(words []string, snapshot config.DispatchSettings, ou
 	if tv != nil {
 		kind = tv.Value("kind")
 	}
-	if !tvKinds[kind] {
+	if !knownKind(kind) {
 		plan.Refuse("the selected TV has an unknown kind")
 		return plan, 1
 	}
@@ -171,7 +171,7 @@ func (b *beam) explainWords(words []string, snapshot config.DispatchSettings, ou
 	}
 	_, hasSpeaker := speakerOf(sp)
 	if standalone && o == opStatusJSON && !hasSpeaker {
-		kind := or(sp.Value("kind"), "sonos")
+		kind := or(sp.Value("kind"), config.DefaultSpeakerKind)
 		if _, ok := speakerVoices[kind]; !ok {
 			kind = "unknown"
 		}
@@ -187,7 +187,7 @@ func (b *beam) explainWords(words []string, snapshot config.DispatchSettings, ou
 	}
 	defaultLG := kind == ""
 	if defaultLG {
-		kind = "lg"
+		kind = config.DefaultKind
 	}
 	if o == opDevmode && b.wantTV == "" && len(rest) > 0 && rest[0] == "renew" {
 		names, tvs := config.TVs(s)
@@ -293,6 +293,9 @@ func (b *beam) explainWords(words []string, snapshot config.DispatchSettings, ou
 			}
 		}
 	default:
+		if _, wake := wakeOption(l.rest); wake && o == opNotify {
+			plan.Notes = append(plan.Notes, wakeNote)
+		}
 		plan.Incomplete("command capability depends on the selected TV and its runtime state")
 	}
 	if target.AddressSource == "unconfigured" {

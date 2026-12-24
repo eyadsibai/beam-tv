@@ -45,7 +45,7 @@ func (f *fake) run(argv []string, _ time.Duration, _ string) (bool, string) {
 	defer f.mu.Unlock()
 	f.ran = append(f.ran, strings.Join(argv, " "))
 	switch strings.Join(argv[len(argv)-2:], " ") {
-	case "status --json":
+	case "--json --remote-controls":
 		return true, f.status
 	case "apps --json":
 		f.asked++

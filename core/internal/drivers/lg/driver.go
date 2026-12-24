@@ -20,7 +20,10 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/shared/ws"
 )
 
-func init() { device.Register("lg", New) }
+func init() {
+	device.Register("lg", device.Kind{New: New, PairWords: pairWords, Searched: true, WakeOnLAN: true,
+		Ports: []int{3001, 3000}, LatePlayer: true})
+}
 
 // Driver is an LG webOS TV, as set up (or, with none set up, the one LGTV_HOST or mDNS
 // finds).
@@ -157,7 +160,7 @@ func (d *Driver) Connect(ctx context.Context, mode device.PairMode) (device.Sess
 }
 
 func (d *Driver) connectAt(ctx context.Context, host string, mode device.PairMode) (device.Session, error) {
-	tv := &TV{began: time.Now(), conf: d.conf, host: host, port: d.port, forcePair: mode == device.PairAgain, onlySaved: mode == device.PairSaved, say: d.Stderr}
+	tv := &TV{began: time.Now(), conf: d.conf, host: host, port: d.port, forcePair: mode == device.PairAgain, say: d.Stderr}
 	tv.audioSettings.Prime()
 	if mode == device.PairNever {
 		if err := tv.connectWithin(ctx, 14*time.Second); err != nil {

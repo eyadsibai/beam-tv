@@ -98,6 +98,14 @@ func wantList(t *testing.T, what string, got, want []string) {
 	}
 }
 
+// pairs has the TV paired, as a person does: apps --json doesn't.
+func pairs(t *testing.T, h *contract.Home) {
+	t.Helper()
+	if r := h.Beam("pair"); r.Code != 0 {
+		t.Fatalf("pair: exit %d %q", r.Code, r.Err)
+	}
+}
+
 // samsungTV is the Samsung simulator, for this test alone.
 func samsungTV(t *testing.T) *contract.Sim {
 	t.Helper()
@@ -417,6 +425,7 @@ func TestApps_SamsungFromItsList(t *testing.T) {
 	sim.Set(map[string]any{"apps": []any{
 		[]any{"3201907018807", "Netflix", 2}, []any{"3201910019365", "Prime Video", 2}, []any{"3201512006963", "Plex", 2},
 		[]any{"999", "Cool Player", 4}, []any{"777", "YouTube Music", 2}}})
+	pairs(t, h)
 	got := favourites(t, h, "apps")
 	if got.TV != "sam" || got.Kind != "samsung" || !got.Checked {
 		t.Errorf("tv %q, kind %q, checked %v", got.TV, got.Kind, got.Checked)
@@ -473,6 +482,7 @@ func TestApps_SamsungThatWontListThem(t *testing.T) {
 	h := contract.New(t)
 	h.ConfigTOML("default = 'sam'\napps = ['Netflix', '3201910019365', '32019999999', 'org.example.app', 'Jellyfin', 'nosuchapp', '11101200001']\n[tv.sam]\nkind = 'samsung'\nhost = '" + (sim.Host()) + "'\n")
 	sim.Set(map[string]any{"list_apps": false})
+	pairs(t, h)
 	got := favourites(t, h, "apps")
 	if got.Checked {
 		t.Error("checked")
@@ -498,6 +508,7 @@ func TestApps_AnotherAddressForTheSameTV(t *testing.T) {
 	sim := samsungTV(t)
 	h := contract.New(t)
 	h.ConfigTOML("default = 'sam'\napps = ['Netflix', 'Plex']\n[tv.sam]\nkind = 'samsung'\nhost = '" + (samsungOff) + "'\n")
+	pairs(t, h.With("SAMSUNGTV_HOST="+sim.Host()))
 	got := favourites(t, h.With("SAMSUNGTV_HOST="+sim.Host()), "apps")
 	if !got.Checked {
 		t.Error("the TV there wasn't asked")

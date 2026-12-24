@@ -36,15 +36,13 @@ type Info struct {
 type PairMode int
 
 const (
-	// PairIfNeeded pairs when there's no key the TV takes, which may prompt on the TV.
+	// PairIfNeeded pairs when there's no key the TV takes, which may prompt on the TV (not when ctx is
+	// for what nobody typed: pair.ByItself).
 	PairIfNeeded PairMode = iota
 	// PairAgain pairs even with a key (beam pair).
 	PairAgain
 	// PairNever fails with ErrNotPaired rather than prompt on the TV.
 	PairNever
-	// PairSaved is PairIfNeeded with the key that's saved: ErrNotPaired without one the TV takes. (PairNever
-	// is for checking a pairing: it says less of a TV that isn't there.)
-	PairSaved
 )
 
 // Driver is one kind of TV. Connect opens a session to the TV; the rest of what a TV can
@@ -513,6 +511,13 @@ type Notifier interface {
 // The driver accepts a fixed localized label and owns the remote alert ID.
 type Alerter interface {
 	Alert(ctx context.Context, msg, label string, duration time.Duration) error
+}
+
+// MessageWaker is a Notifier or an Alerter that can turn its TV on for a message. WakeForMessage
+// returns once the TV can show one, or says why it can't; say tells the user what it does. direct
+// is the exact saved address only, as an alert and NotifyDirect use.
+type MessageWaker interface {
+	WakeForMessage(ctx context.Context, direct bool, say func(string)) error
 }
 
 // Event is something that changed on the TV: one of the fields is set.

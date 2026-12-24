@@ -19,6 +19,7 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/shared/dlna"
 	"github.com/eyadsibai/rimokon/core/internal/shared/keypress"
 	"github.com/eyadsibai/rimokon/core/internal/shared/naming"
+	"github.com/eyadsibai/rimokon/core/internal/shared/pair"
 	"github.com/eyadsibai/rimokon/core/internal/sleeptimer"
 )
 
@@ -48,8 +49,8 @@ func (c *command) report(w io.Writer, cmd string, err error, asFailed bool) int 
 	if errors.Is(err, context.Canceled) { // stopped by a signal (untilSignal): nothing to say
 		return 130
 	}
-	if errors.Is(err, device.ErrNotPaired) && !keypress.MayPair() {
-		fmt.Fprintf(w, "%s: %v\n", naming.Command(), keypress.ErrNotPaired)
+	if errors.Is(err, device.ErrNotPaired) && c.byItself {
+		fmt.Fprintf(w, "%s: %v\n", naming.Command(), pair.ErrDidntAsk)
 		return 1
 	}
 	if what, ok := unsupported(err); ok {
@@ -106,11 +107,7 @@ func (c *command) failed(cmd string, err error) int { return c.report(c.stderr, 
 
 // connect opens a session, saying why when it can't: then code is the exit code.
 func (c *command) connect(ctx context.Context, stderr io.Writer) (s device.Session, code int) {
-	mode := device.PairIfNeeded
-	if !keypress.MayPair() {
-		mode = device.PairSaved
-	}
-	s, err := c.openBy(ctx, stderr, func(ctx context.Context) (device.Session, error) { return c.drv.Connect(ctx, mode) })
+	s, err := c.openBy(ctx, stderr, func(ctx context.Context) (device.Session, error) { return c.drv.Connect(ctx, device.PairIfNeeded) })
 	if err != nil {
 		return nil, c.report(stderr, "", err, false)
 	}
@@ -220,7 +217,7 @@ func (c *command) tvStatusResult(ctx context.Context, out, stderr io.Writer) (de
 // is. A busy or stalled HDMI-CEC adapter is an error after the rest is said;
 // ordinary TV and speaker failures remain informational.
 func (c *command) status(ctx context.Context) int {
-	said, _ := c.askSpeaker(ctx)
+	said, _, _ := c.askSpeaker(ctx)
 	_, err := c.tvStatusResult(ctx, c.stdout, c.stderr)
 	for _, s := range c.timers(ctx) {
 		if s.TV == c.tv {

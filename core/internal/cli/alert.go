@@ -19,12 +19,13 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/shared/textfmt"
 )
 
-const alertUsage = "usage: rimokon alert [--for DURATION] [--stdin | MESSAGE]"
+const alertUsage = "usage: rimokon alert [--for DURATION] [--wake] [--stdin | MESSAGE]"
 
 type alertOptions struct {
 	message  string
 	duration time.Duration
 	stdin    bool
+	wake     bool
 }
 
 func alertForm(words []string) ([]string, bool) {
@@ -84,6 +85,9 @@ func parseAlert(args []string) (alertOptions, error) {
 			}
 			a.duration = d
 			args = args[2:]
+		case "--wake":
+			a.wake = true
+			args = args[1:]
 		case "--stdin":
 			if a.stdin {
 				return a, errors.New(alertUsage)
@@ -93,7 +97,7 @@ func parseAlert(args []string) (alertOptions, error) {
 		default:
 			if args[0] == "--" {
 				args = args[1:]
-			} else if strings.HasPrefix(args[0], "-") || slices.Contains(args, "--stdin") {
+			} else if strings.HasPrefix(args[0], "-") || slices.Contains(args, "--stdin") || slices.Contains(args, "--wake") {
 				return a, errors.New(alertUsage)
 			}
 			if a.stdin || len(args) == 0 {
@@ -206,7 +210,14 @@ func (b *beam) alert(ctx context.Context, args []string, snapshot config.Dispatc
 	}
 	c := &command{beam: b, drv: drv, tv: cfg.Name, kind: cfg.Kind}
 	return b.stoppably(ctx, func(ctx context.Context) int {
-		if err := alert.Alert(ctx, msg, alertLabel(msg), a.duration); err != nil {
+		var err error
+		if a.wake {
+			err = c.wakeFirst(ctx, true)
+		}
+		if err == nil {
+			err = alert.Alert(ctx, msg, alertLabel(msg), a.duration)
+		}
+		if err != nil {
 			c.logErr = "alert failed"
 			return c.notShown("alert", err)
 		}
@@ -257,7 +268,7 @@ func (b *beam) explainAlert(args []string, positional string, snapshot config.Di
 		return plan, 2, true
 	}
 	kind := tv.Value("kind")
-	if !tvKinds[kind] || kind == "" {
+	if !knownKind(kind) || kind == "" {
 		plan.Refuse("the selected TV has no supported kind")
 		return plan, 2, true
 	}
@@ -282,6 +293,9 @@ func (b *beam) explainAlert(args []string, positional string, snapshot config.Di
 	if host == "" || strings.ContainsAny(host, "/@?#") {
 		plan.Refuse("the TV needs a valid saved address")
 		return plan, 1, true
+	}
+	if a.wake {
+		plan.Notes = append(plan.Notes, wakeNote)
 	}
 	plan.Incomplete("pairing and screen state must be checked when the alert is sent")
 	return plan, 0, true

@@ -15,7 +15,7 @@ import (
 
 const (
 	notifyTarget = "beam: notify --stdin needs an explicit, exact TV name (-t NAME)\n"
-	notifyUsage  = "lgtv: usage: rimokon tv notify <message> | --stdin\n"
+	notifyUsage  = "lgtv: usage: rimokon tv notify [--wake] <message> | --stdin\n"
 	notifyText   = "lgtv: notification must be one non-blank line of printable UTF-8 text\n"
 	notifyLong   = "lgtv: notification must be at most 160 characters\n"
 	notifyOff    = "lgtv: the living TV is off, so the message wasn't shown. To turn it on: rimokon -t living on\n"

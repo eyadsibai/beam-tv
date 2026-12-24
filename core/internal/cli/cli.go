@@ -53,9 +53,11 @@ type beam struct {
 	wantTV, wantSp string
 	windowKind     string // the kind of the TV a window command names (window.go)
 	windowDefault  string // the default TV a new window app starts on, when none is named
-	explicitTV     string // the literal TV selector passed on the command line, before prefix matching
-	explicitTVSet  bool   // an explicit selector may be empty
-	explicitSpSet  bool   // -s, --speaker or --sonos, even if empty
+	// The speaker a remote's window is asked to control, and its kind
+	windowSpeaker, windowSpeakerKind string
+	explicitTV                       string // the literal TV selector passed on the command line, before prefix matching
+	explicitTVSet                    bool   // an explicit selector may be empty
+	explicitSpSet                    bool   // -s, --speaker or --sonos, even if empty
 	// A scene's line for the scene's TV (BEAM_SCENE_TV, from sceneLine): sceneTV is the TV the
 	// scene was told, none for the current one, which its commands go by once BEAM_TV's found
 	inScene  bool
@@ -67,6 +69,7 @@ type beam struct {
 	endBy    syscall.Signal // the signal Main ends this process by, when one stopped the command
 	logAs    string         // the component of the log's line ("": beam-core; "-": no line)
 	undo     *undoable      // beam setup's, while a TV is half set up
+	byItself bool           // nobody typed it, so the TV doesn't ask whether to pair (nobodyTyped)
 	times    int            // how often a volume key was pressed, for beam web's vol up or down (0: once)
 
 	scheduleClock func() time.Time // optional clock for the recurring schedule worker
