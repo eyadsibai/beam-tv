@@ -111,7 +111,7 @@ func (b *beam) setUp(ctx context.Context, want string, renewYes bool) error {
 	if err != nil {
 		return err
 	}
-	if err := b.offerRenewal(ctx, asked, renewYes); err != nil {
+	if err := b.offerRenewal(ctx, names, renewYes); err != nil {
 		return err
 	}
 	if err := b.offerFirewall(ctx, names); err != nil {

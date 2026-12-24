@@ -21,7 +21,7 @@ import (
 func (b *beam) offerRenewal(ctx context.Context, names []string, accept bool) error {
 	// Status uses an override if supplied, but the timer renews saved
 	// sessions. Never mistake the override's session for another TV's.
-	if os.Getenv("LGTV_DEVMODE_TOKEN") != "" {
+	if len(names) == 0 || os.Getenv("LGTV_DEVMODE_TOKEN") != "" {
 		return nil
 	}
 	current := os.Getenv("BEAM_TV")
