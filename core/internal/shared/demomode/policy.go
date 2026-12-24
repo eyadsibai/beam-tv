@@ -175,12 +175,9 @@ func listenerOpen(listener *net.TCPListener) bool {
 	if err != nil {
 		return false
 	}
-	accepting := false
-	err = raw.Control(func(fd uintptr) {
-		value, err := syscall.GetsockoptInt(int(fd), syscall.SOL_SOCKET, syscall.SO_ACCEPTCONN)
-		accepting = err == nil && value == 1
-	})
-	return err == nil && accepting
+	open := false
+	err = raw.Control(func(fd uintptr) { open = listening(int(fd)) })
+	return err == nil && open
 }
 
 func (p *Policy) RegisterMedia(listener *net.TCPListener) error {
