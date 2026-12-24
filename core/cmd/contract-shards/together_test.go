@@ -13,7 +13,8 @@ import (
 )
 
 // fakeGo puts a go in PATH that lists these packages and caster tests, and notes what it's told to
-// test, a line for each call. A call whose arguments have $FAIL_ON fails with 7.
+// test. Each call has a file of its own: they run at once, and a Mac's sh would mix long lines in one.
+// A call whose arguments have $FAIL_ON fails with 7.
 func fakeGo(t *testing.T, packages, tests []string) (calls func() []string) {
 	t.Helper()
 	dir := t.TempDir()
@@ -33,7 +34,7 @@ func fakeGo(t *testing.T, packages, tests []string) (calls func() []string) {
 		"'list ./internal/contract/...') " + tool("grep") + " -E 'internal/contract(/|$)' '" + dir + "/packages' ;;\n" +
 		"'list ./...') " + tool("cat") + " '" + dir + "/packages' ;;\n" +
 		"*' -list . '*) " + tool("cat") + " '" + dir + "/tests' ;;\n" +
-		"test*) printf '%s\\n' \"$*\" >> '" + dir + "/calls'\n" +
+		"test*) printf '%s\\n' \"$*\" > '" + dir + "'/call.$$\n" +
 		"  echo \"begin $2\"; echo \"end $2\"\n" +
 		"  case \"$*\" in *\"${FAIL_ON:-nothing at all}\"*) exit 7 ;; esac ;;\n" +
 		"*) exit 9 ;;\nesac\n"
@@ -44,12 +45,16 @@ func fakeGo(t *testing.T, packages, tests []string) (calls func() []string) {
 	t.Setenv("RIMOKON_CONTRACT_STRICT", "1")
 	t.Setenv("RIMOKON_TEST_OWN_NETWORK", "1")
 	return func() []string {
-		said, err := os.ReadFile(filepath.Join(dir, "calls"))
-		if err != nil {
-			return nil
+		var lines []string
+		notes, _ := filepath.Glob(filepath.Join(dir, "call.*"))
+		for _, note := range notes {
+			said, err := os.ReadFile(note)
+			if err != nil {
+				t.Fatal(err)
+			}
+			os.Remove(note)
+			lines = append(lines, strings.TrimSpace(string(said)))
 		}
-		os.Remove(filepath.Join(dir, "calls"))
-		lines := strings.Split(strings.TrimSpace(string(said)), "\n")
 		slices.Sort(lines)
 		return lines
 	}
