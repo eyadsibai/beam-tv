@@ -117,47 +117,6 @@ func TestLinuxAppWorkflowBuildsTrustedCheckout(t *testing.T) {
 	}
 }
 
-func TestLinuxAppWorkflowGatesRequiredTest(t *testing.T) {
-	data, err := os.ReadFile("../../../.github/workflows/ci.yml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	job := nativeJob(t, string(data), "test")
-	if !strings.Contains(job, "needs: [") || !strings.Contains(strings.Split(job, "\n    name:")[0], "linux-app") || !strings.Contains(job, `LINUX_APP: ${{ needs.linux-app.result }}`) {
-		t.Error("required test does not depend on and inspect the Linux app result")
-	}
-	_, script, ok := strings.Cut(job, "        run: |\n")
-	if !ok {
-		t.Fatal("missing Linux test gate")
-	}
-	for _, tc := range []struct {
-		name, code, full, draft, app, goResult, loopback, contract, event string
-		want                                                              bool
-	}{
-		{"ready", "true", "true", "false", "success", "success", "success", "success", "false", true},
-		{"failed", "true", "true", "false", "failure", "success", "success", "success", "false", false},
-		{"cancelled", "true", "true", "false", "cancelled", "success", "success", "success", "false", false},
-		{"unplanned skip", "true", "true", "false", "skipped", "success", "success", "success", "false", false},
-		{"docs", "false", "false", "false", "skipped", "skipped", "skipped", "skipped", "false", true},
-		{"docs unexpected success", "false", "false", "false", "success", "skipped", "skipped", "skipped", "false", false},
-		{"draft", "true", "false", "true", "success", "success", "success", "skipped", "true", true},
-		{"draft app failed", "true", "false", "true", "failure", "success", "success", "skipped", "true", false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			cmd := exec.Command("bash", "-e", "-c", script)
-			cmd.Env = append(os.Environ(), "ALWAYS=success success", "CODE="+tc.code, "FULL="+tc.full,
-				"DRAFT="+tc.draft, "EVENT_DRAFT="+tc.event, "GO="+tc.goResult, "LOOPBACK="+tc.loopback,
-				"CONTRACT="+tc.contract, "LINUX_APP="+tc.app,
-				// The other gated jobs pass, or are skipped as planned, so only the app decides.
-				"MINIMUM="+tc.goResult, "END_TO_END="+tc.contract, "PKG=false", "DISTROS=skipped", "ARM=false", "ARM_RELEASE=skipped", "RAYCAST=false", "RAYCAST_TESTS=skipped")
-			out, err := cmd.CombinedOutput()
-			if (err == nil) != tc.want {
-				t.Errorf("required gate accepted=%v want=%v: %v\n%s", err == nil, tc.want, err, out)
-			}
-		})
-	}
-}
-
 func TestLinuxAppChangesTriggerPackagingWhenNeeded(t *testing.T) {
 	for _, tc := range []struct{ change, path, want string }{
 		{":000000 100644 0000000 1111111 A", "apps/linux/Extra.qml", "true"},

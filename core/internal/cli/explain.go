@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/eyadsibai/rimokon/core/internal/device"
 	"github.com/eyadsibai/rimokon/core/internal/drivers/androidtv"
 	"github.com/eyadsibai/rimokon/core/internal/planning"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
@@ -105,7 +106,8 @@ func (b *beam) makeExplainPlan(args []string, positional string) (planning.Plan,
 }
 
 // explainWords uses the ordinary parsers, config selectors and routing
-// predicate. It never calls a driver constructor, dispatch, exportSnapshot,
+// predicate. It opens a driver only to ask where it works (supportedHere): that touches no TV,
+// file or network. It never calls dispatch, exportSnapshot,
 // a scene runner or a child command.
 func (b *beam) explainWords(words []string, snapshot config.DispatchSettings, outerName string) (planning.Plan, int) {
 	plan := planning.New("unknown")
@@ -245,6 +247,13 @@ func (b *beam) explainWords(words []string, snapshot config.DispatchSettings, ou
 	}
 	voice := voiceOf(kind)
 	if tool || reachesTool(o) {
+		// First where the kind works, as dispatch does. (Another kind than LG's is refused a notice before.)
+		if err := supportedHere(kind); err != nil && !l.notifying && o != opToolHelp && o != opStatus {
+			target.Capability = "unsupported"
+			plan.Targets = append(plan.Targets, target)
+			plan.Refuse(err.Error())
+			return plan, 1
+		}
 		if cant, _, refused := voice.refuses(verb); refused {
 			target.Capability = "unsupported"
 			plan.Targets = append(plan.Targets, target)
@@ -307,6 +316,19 @@ func (b *beam) explainWords(words []string, snapshot config.DispatchSettings, ou
 		plan.Targets = append(plan.Targets, speaker)
 	}
 	return plan, 0
+}
+
+// supportedHere is why a kind's driver doesn't work on this system (device.Supporter), nil when it does.
+// A variable for the tests alone.
+var supportedHere = func(kind string) error {
+	drv, err := device.Open(device.Config{Kind: kind})
+	if err != nil {
+		return nil // the kind's own refusal says it
+	}
+	if s, ok := drv.(device.Supporter); ok {
+		return s.Supported()
+	}
+	return nil
 }
 
 func knownTVVerb(verb string) bool {
