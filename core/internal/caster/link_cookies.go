@@ -8,7 +8,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode"
 	"unicode/utf8"
 
 	"github.com/eyadsibai/rimokon/core/internal/py"
@@ -127,7 +126,8 @@ func extractorCookie(field string) (*http.Cookie, bool) {
 			}
 			if len(s) >= 3 && s[0] >= '0' && s[0] <= '3' {
 				if b, err := strconv.ParseUint(s[:3], 8, 8); err == nil {
-					decoded.WriteRune(rune(b))
+					// The site supplied octets, which need not form valid UTF-8.
+					decoded.WriteByte(byte(b))
 					s = s[3:]
 					continue
 				}
@@ -137,8 +137,10 @@ func extractorCookie(field string) (*http.Cookie, bool) {
 		s = s[1:]
 	}
 	c.Value = decoded.String()
-	if !utf8.ValidString(c.Value) || strings.ContainsRune(c.Value, ';') || strings.IndexFunc(c.Value, unicode.IsControl) >= 0 {
-		return nil, false
+	for i := 0; i < len(c.Value); i++ {
+		if b := c.Value[i]; b < 0x20 || b == 0x7f || b == ';' {
+			return nil, false
+		}
 	}
 	return c, true
 }

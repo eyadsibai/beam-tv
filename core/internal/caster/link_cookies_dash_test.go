@@ -520,6 +520,9 @@ func TestLinkCookiesWireValues(t *testing.T) {
 	for _, tc := range []struct{ name, encoded, want string }{
 		{"cdn", `hdntl="exp=1700000000~acl=/*~hmac=abcdef"`, "hdntl=exp=1700000000~acl=/*~hmac=abcdef"},
 		{"comma", `pref="a\054b"`, "pref=a,b"},
+		{"UTF-8 bytes", `x="\303\251t\303\251"`, "x=\xc3\xa9t\xc3\xa9"},
+		{"single byte", `x="\351"`, "x=\xe9"},
+		{"high byte", `x="\200"`, "x=\x80"},
 		{"space", `pref="a b"`, "pref=a b"},
 		{"literal quotes", `pref="\"abc\""`, `pref="abc"`},
 		{"backslash", `pref="a\\b"`, `pref=a\b`},

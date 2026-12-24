@@ -55,12 +55,13 @@ func TestMediaLinkCookiesDecodedOnTheWire(t *testing.T) {
 	scope := "; Domain=" + site.Hostname() + "; Path=/"
 	link := f.oneLink("/media.mp4", object{
 		"cookies": `hdntl="exp=1700000000~acl=/*~hmac=abcdef"` + scope +
-			`; pref="a\054b"` + scope + `; val="\"abc\""` + scope + `; bad="a\073b"` + scope,
+			`; pref="a\054b"` + scope + `; val="\"abc\""` + scope + `; bad="a\073b"` + scope +
+			`; x="\303\251t\303\251"` + scope + `; y="\351"` + scope,
 	})
 	code, _, _ := f.relay(link, "GET")
 	mediaEqual(t, code, 200)
 	requests := f.web.requests()
-	const want = `hdntl=exp=1700000000~acl=/*~hmac=abcdef; pref=a,b; val="abc"`
+	const want = `hdntl=exp=1700000000~acl=/*~hmac=abcdef; pref=a,b; val="abc"` + "; x=\xc3\xa9t\xc3\xa9; y=\xe9"
 	if len(requests) != 1 || requests[0].headers.Get("Cookie") != want {
 		t.Fatal("loopback media server received the wrong cookie header")
 	}
