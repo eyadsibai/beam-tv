@@ -176,7 +176,9 @@ func checkShell(t *testing.T, h *shellHome, c complete) {
 	subset(t, "beam help topics", c("beam help "), union(h.subs["beam"], words("all config help")))
 	matches(t, c, "beam help conf", "config")
 	matches(t, c, "beam -t office help confi", "config")
-	matches(t, c, "beam settings ", "migrate")
+	matches(t, c, "beam help test-sc", "test-screen")
+	matches(t, c, "beam test-screen --panel", "--panel-care")
+	matches(t, c, "beam settings ", "migrate move")
 	matches(t, c, "beam settings migrate --", "--print")
 	exact(t, "beam -t", c("beam -t "), tvs)
 	exact(t, "beam --tv", c("beam --tv "), tvs)
@@ -216,6 +218,8 @@ func checkShell(t *testing.T, h *shellHome, c complete) {
 	subset(t, "beam -t desk tv key", c("beam -t desk tv key "), words("PLAYPAUSE GUIDE"))
 	matches(t, c, cec+" find --", "--json")
 	matches(t, c, "beam adapters --", "--json")
+	matches(t, c, "beam expl", "explain")
+	matches(t, c, "beam explain --", "--json")
 	matches(t, c, samsung+" find --", "")
 	subset(t, samsung+" key", c(samsung+" key "), words("SOURCE RETURN CHUP"))
 	matches(t, c, samsung+" vol ", "up down")
@@ -226,7 +230,12 @@ func checkShell(t *testing.T, h *shellHome, c complete) {
 	noneOf(t, "beam cast", c("beam cast "), castInternal)
 	line := "beam cast " + h.Path("videos/mo")
 	subset(t, line, fileNames(c(line)), words("movie.mkv"))
-	matches(t, c, "beam cast --", castOptions)
+	matches(t, c, "beam cast --", castOptions+" --plan --window")
+	matches(t, c, "beam cast --plan --", castOptions+" --json")
+	// The standalone Linux windows get window-only options.
+	matches(t, c, "beam remote --", "--window")
+	matches(t, c, "beam remote --window --", "--toggle --check")
+	matches(t, c, "beam -t box cast --window --", "--toggle --check")
 	matches(t, c, "beam cast play --", castOptions)
 	matches(t, c, "beam -t box cast status --", "--json")
 
@@ -250,6 +259,12 @@ func checkShell(t *testing.T, h *shellHome, c complete) {
 	for _, line := range []string{lg + " youtube --", android + " open --", android + " ytsearch --", samsung + " youtube --", "beam tv youtube --", "beam youtube --"} {
 		matches(t, c, line, "--stdin")
 	}
+	matches(t, c, "beam -t living_room notify --", "--stdin")
+	matches(t, c, "beam -t living_room tv notify --", "--stdin")
+	matches(t, c, "beam -t samsung notify --", "")
+	matches(t, c, "beam -t living_room alert --", "--stdin --for")
+	matches(t, c, "beam -t living_room tv alert --", "--stdin --for")
+	matches(t, c, "beam -t samsung alert --", "")
 	matches(t, c, lg+" ytsearch --", "--stdin --on-tv")
 	matches(t, c, "beam youtube search --", "--stdin --on-tv")
 	matches(t, c, "beam youtube ", "search")
@@ -275,6 +290,18 @@ func checkShell(t *testing.T, h *shellHome, c complete) {
 		subset(t, line, got, words(only["lg"]))
 		noneOf(t, line, got, words(only["androidtv"]))
 	}
+
+	// The scenes are the new folder's once it's there. The callers look again after this.
+	if len(c("beam mov")) == 0 {
+		t.Error("beam mov, with the old folder: no scene")
+	}
+	// An empty one isn't one: beam still uses the old
+	must(t, os.Mkdir(h.Path("config/rimokon"), 0o700))
+	if len(c("beam mov")) == 0 {
+		t.Error("beam mov, with an empty new folder: no scene")
+	}
+	must(t, os.Remove(h.Path("config/rimokon")))
+	must(t, os.Rename(h.Path("config/beam"), h.Path("config/rimokon")))
 }
 
 func fileNames(s set) set {
@@ -326,15 +353,21 @@ printf "%s\n" "${COMPREPLY[@]}"
 		return h.capture("bash", line, append(env, "BASH_COMPLETIONS="+contract.Repo(bashDir))...)
 	}
 	checkShell(t, h, c)
+	exact(t, "rimokon -t", c("rimokon -t "), tvs)
+	exact(t, "rimokon help", c("rimokon help "), c("beam help "))
 	subset(t, "beam mov", c("beam mov"), set{`movie\ night`: true})
 	exact(t, "beam --tv=", c("beam --tv="), tvs)
 	matches(t, c, "beam --tv=of", "office")
 }
 
 func TestBashEachCommandHasAFile(t *testing.T) {
+	h := newShellHome(t)
+	if r := h.Run("bash", "-c", `source "$1" && complete -p rimokon && complete -p beam`, "_", contract.Repo(bashDir, "rimokon")); r.Code != 0 {
+		t.Fatalf("both command names must register: %d, %q", r.Code, r.Err)
+	}
 	beam, err := filepath.EvalSymlinks(contract.Repo(bashDir, "beam"))
 	must(t, err)
-	for _, tool := range tools {
+	for _, tool := range append(slices.Clone(tools), "rimokon") {
 		path, err := filepath.EvalSymlinks(contract.Repo(bashDir, tool))
 		must(t, err)
 		if path != beam {
@@ -346,19 +379,25 @@ func TestBashEachCommandHasAFile(t *testing.T) {
 func TestFish(t *testing.T) {
 	h := newShellHome(t)
 	h.installShell("fish")
-	for _, tool := range tools {
+	for _, tool := range append(slices.Clone(tools), "rimokon") {
 		st, err := os.Stat(contract.Repo(fishDir, tool+".fish"))
 		must(t, err)
 		if !st.Mode().IsRegular() {
 			t.Errorf("fish completion for %s isn't a file", tool)
 		}
 	}
+	// Fish autoloads only the selected command's file. That file must work
+	// independently of beam's normal registration having been loaded before.
+	h.Stub("capture-fish", `exec fish --no-config -c 'source "$argv[1]"; complete -C "$argv[2]"' "$FISH_COMPLETION" "$1"`)
+	exact(t, "independent rimokon.fish", h.capture("fish", "rimokon -t ", "FISH_COMPLETION="+contract.Repo(fishDir, "rimokon.fish")), tvs)
 	h.Stub("capture-fish", `cd "${COMPLETE_CWD:-$HOME/cwd}" || exit 1
 exec fish --no-config -c 'for f in "$argv[1]"/*.fish; source $f; end; complete -C "$argv[2]"' "$FISH_COMPLETIONS" "$1"`)
 	c := func(line string, env ...string) set {
 		return h.capture("fish", line, append(env, "FISH_COMPLETIONS="+contract.Repo(fishDir))...)
 	}
 	checkShell(t, h, c)
+	exact(t, "rimokon -t", c("rimokon -t "), tvs)
+	exact(t, "rimokon help", c("rimokon help "), c("beam help "))
 	subset(t, "beam mov", c("beam mov"), set{"movie night": true})
 	noneOf(t, "tv-screen --audio", c("tv-screen --audio "), words("on extend"))
 	line := "beam shot " + h.Path("videos/mo")
@@ -370,12 +409,15 @@ func TestZsh(t *testing.T) {
 	h := newShellHome(t)
 	h.installShell("zsh")
 	h.Run("zsh", "-n", contract.Repo(zshDir, "_beam")).Want(0, "", "")
+	h.Run("zsh", "-n", contract.Repo(zshDir, "_rimokon")).Want(0, "", "")
 	h.Stub("capture-zsh", `cd "${COMPLETE_CWD:-$HOME/cwd}" || exit 1
 exec zsh -f "$ZSH_CAPTURE" "$ZSH_COMPLETIONS" "$1"`)
 	c := func(line string, env ...string) set {
 		return h.capture("zsh", line, append(env, "ZSH_CAPTURE="+contract.Repo("tests/zsh_complete.zsh"), "ZSH_COMPLETIONS="+contract.Repo(zshDir))...)
 	}
 	checkShell(t, h, c)
+	exact(t, "rimokon -t", c("rimokon -t "), tvs)
+	exact(t, "rimokon help", c("rimokon help "), c("beam help "))
 	subset(t, "beam mov", c("beam mov"), set{`movie\ night`: true})
 }
 

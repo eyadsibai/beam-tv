@@ -209,20 +209,39 @@ func TestHostedCheckoutInstaller(t *testing.T) {
 	t.Run("install_and_uninstall_prune_our_folders", func(t *testing.T) {
 		f := hostedInstallerFixtureFor(t, artifact)
 		share := f.homePath(".local/share/beam")
+		writeFile(t, f.homePath(".config/beam/config.toml"), "[tv.den]\nkind = 'lg'\nhost = '192.0.2.1'\n", 0600)
+		writeFile(t, f.homePath(".config/beam/keys/sentinel"), "paired\n", 0600)
 		symlink(t, f.srcPath(".local/share/beam/tvcommon.py"), filepath.Join(share, "tvcommon.py"))
 		f.ok()
 		wantCheckoutCapability(t, f.source)
 		wantAbsent(t, f.homePath(capabilityDir))
 		wantAbsent(t, share)
-		for _, name := range []string{"beam", "beam-core", "cast", "dlna", "tv-screen"} {
+		wantAbsent(t, f.homePath(".local/bin/beam-core"))
+		for _, name := range []string{"beam", "cast", "dlna", "tv-screen"} {
 			path := f.homePath(".local/bin/" + name)
 			wantLink(t, path, f.srcPath(".local/bin/"+name))
 			if resolved, err := filepath.EvalSymlinks(path); err != nil || resolved != f.srcPath(beamRel) {
 				t.Errorf("alias %s resolves to %q (%v)", name, resolved, err)
 			}
 		}
+		wantLink(t, f.homePath(rimokonRel), f.srcPath(beamRel))
+		for _, path := range []string{
+			".local/share/bash-completion/completions/rimokon",
+			".local/share/zsh/site-functions/_rimokon",
+			".config/fish/completions/rimokon.fish",
+		} {
+			wantLink(t, f.homePath(path), f.srcPath(path))
+			if _, err := os.Stat(f.homePath(path)); err != nil {
+				t.Errorf("installed completion %s: %v", path, err)
+			}
+		}
+		wantAbsent(t, f.homePath(".config/rimokon"))
+		wantFile(t, f.homePath(".config/beam/keys/sentinel"), "paired\n")
 		f.removeStub("go")
 		f.ok("--uninstall")
+		wantAbsent(t, f.homePath(rimokonRel))
+		wantAbsent(t, f.homePath(".config/rimokon"))
+		wantFile(t, f.homePath(".config/beam/keys/sentinel"), "paired\n")
 		wantCheckoutCapability(t, f.source)
 		wantAbsent(t, f.homePath(plugin))
 		wantAbsent(t, f.homePath(beamRel))
@@ -262,7 +281,7 @@ func TestHostedCheckoutInstaller(t *testing.T) {
 		f := hostedInstallerFixtureFor(t, artifact)
 		f.stub("omarchy-restart-shell", "exit 1\n")
 		result := f.ok("--build-only")
-		if result.out != "built beam\n" || result.err != "" {
+		if result.out != "built rimokon\n" || result.err != "" {
 			t.Errorf("build-only: %q, %q", result.out, result.err)
 		}
 		entries, err := os.ReadDir(f.home)
@@ -284,7 +303,7 @@ func TestHostedCheckoutInstaller(t *testing.T) {
 		menu := f.homePath(".config/omarchy/extensions/omarchy-menu.jsonc")
 		for range 2 {
 			result := f.ok()
-			if !strings.Contains(result.out, "Installed Beam") || strings.Contains(result.out+result.err, "Omarchy menu") || strings.Contains(result.out, "omarchy plugin enable") {
+			if !strings.Contains(result.out, "Installed Rimokon") || strings.Contains(result.out+result.err, "Omarchy menu") || strings.Contains(result.out, "omarchy plugin enable") {
 				t.Errorf("unexpected Omarchy interaction: %q, %q", result.out, result.err)
 			}
 			wantAbsent(t, menu)
@@ -304,7 +323,9 @@ func TestHostedCheckoutInstaller(t *testing.T) {
 		restarted := f.homePath("restarted")
 		f.stub("omarchy-restart-shell", ": > "+shellWord(restarted)+"\n")
 		menu := f.homePath(".config/omarchy/extensions/omarchy-menu.jsonc")
+		writeFile(t, f.homePath(".config/beam/config.toml"), "[tv.den]\nkind = 'lg'\nhost = '192.0.2.1'\n", 0600)
 		f.ok()
+		wantAbsent(t, f.homePath(".config/rimokon"))
 		if data, err := os.ReadFile(menu); err != nil || !strings.Contains(string(data), "beam-tv") {
 			t.Errorf("menu was not installed: %q (%v)", data, err)
 		}
@@ -333,7 +354,7 @@ func TestHostedCheckoutInstaller(t *testing.T) {
 				if tc.hint {
 					want = 1
 				}
-				if got := strings.Count(result.out, "Put the remote on the bar: omarchy plugin enable eyad.beam"); got != want {
+				if got := strings.Count(result.out, "Put the remote on the bar: omarchy plugin enable eyad.rimokon"); got != want {
 					t.Errorf("hint count %d, want %d: %q", got, want, result.out)
 				}
 			})

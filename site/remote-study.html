@@ -1,0 +1,861 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: 'self'; font-src 'self'">
+<title>Rimokon · v0.12 remote design</title>
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<meta name="description" content="Try the v0.12 design for Rimokon’s panel, Remote and Cast with sample TVs and speakers on Omarchy, macOS, Linux, Windows and a phone.">
+<style>
+@font-face{font-family:Rounded;font-weight:500;src:url(fonts/latin-500.woff2) format("woff2");unicode-range:U+20-7E,U+A0-FF,U+2013-2014,U+2018-2019,U+201C-201D,U+2026,U+2212}
+@font-face{font-family:RoundedArabic;font-weight:400 800;src:url(fonts/arabic.woff2) format("woff2");unicode-range:U+600-6FF,U+200C-200F}
+@font-face{font-family:Rounded;font-weight:600 800;src:url(fonts/latin-800.woff2) format("woff2");unicode-range:U+20-7E,U+A0-FF,U+2013-2014,U+2018-2019,U+201C-201D,U+2026,U+2212}
+*{box-sizing:border-box}
+:root{color-scheme:light;--paper:#bcdccb;--fg:#3a1238;--soft:#5a3557;--muted:#5a3557;--line:#9cc4af;--accent:#3a1238;--base:#f3faf5;--surface:#d5eadd;--edge:#7f6a7d;--on:#f3faf5;--focus:#3a1238;--round:18px;--ar:RoundedArabic;--mono:Rounded,ui-rounded,"SFMono-Regular",Consolas,"Liberation Mono",monospace;--sans:Rounded,-apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif}
+body{margin:0;background:var(--paper);color:var(--fg);font:15px/1.45 var(--sans)}
+header,main,footer{width:min(1240px,94%);margin:auto}
+header,.tools,.line,.titlebar,.spread,.group,.bar,.cap,.row,.center,.segments,.transport,.stack,.hero,.target,.tiny,.caption,.tabline,.dock,button{display:flex;align-items:center;gap:10px}
+header,.spread,.tools,.cap,.bar,.titlebar,.caption{justify-content:space-between}
+header{padding:23px 0;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.brand{font:bold 23px var(--mono);letter-spacing:-1px}
+.brand svg{width:36px;height:36px}
+.brand small{margin-inline-start:9px;border-inline-start:1px solid var(--edge);padding-inline-start:16px;font:13px var(--mono);letter-spacing:0}
+button,input,select{color:inherit;font:inherit}
+button,select{border:0;background:none;cursor:pointer;flex-shrink:0}
+button{border-radius:var(--round);justify-content:center;min-height:34px;gap:7px;padding:6px 10px;transition:background .12s}
+button:hover,select:hover,button[aria-pressed=true]{background:var(--surface);color:var(--fg)}
+button:active{background:var(--line)}
+button:focus-visible,input:focus-visible,select:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+button:disabled{opacity:.42;cursor:default}
+button svg{flex-shrink:0}
+svg{width:19px;height:19px;display:block}
+svg.poster{height:100%;width:100%}
+.icon{padding:0;width:36px;height:36px}
+.small{font-size:12px}
+small,.note,.caption{font-size:13px;color:var(--muted)}
+small{display:block;line-height:1.5}
+h1,h2,h3,p{margin:0}
+h1{font:bold clamp(19px,2vw,25px) var(--mono);letter-spacing:-.06em}
+h2{font:600 15px var(--mono)}
+h3{font-size:17px}
+.segment{font:500 13px var(--mono);color:var(--soft)}
+.segment[aria-pressed=true]{background:var(--accent);color:var(--on)}
+.segments{gap:3px;flex-wrap:wrap}
+.tools{padding:20px 0 24px;flex-wrap:wrap}
+select,.outlined{border:1px solid var(--edge);border-radius:var(--round);padding:8px 10px}
+select{font:13px var(--mono);background:var(--base);max-width:100%}
+.study{display:grid;grid-template-columns: .96fr 1.05fr 1.04fr;gap:clamp(16px,3.1vw,44px);align-items:start;padding-bottom:22px}
+.study.two{max-width:870px;margin:auto;grid-template-columns:1fr 1.12fr}
+.study.one{max-width:390px;margin:auto;grid-template-columns:1fr}
+section{min-width:0;scroll-margin-top:10px}
+.cap{padding:0 0 12px;color:var(--soft);min-height:38px}
+.cap span{font:12px var(--mono);color:var(--muted)}
+.unit{background:var(--base);border:1px solid var(--edge);border-radius:12px;padding:18px;position:relative;color:var(--fg);font-size:14px;min-width:0}
+.omarchy .unit,.omarchy .bar{--ar:Tahoma;color-scheme:dark;--mono:"JetBrains Mono",Consolas,"Liberation Mono",monospace;--base:#1c1e2a;--surface:#2b2f40;--fg:#ecedfa;--soft:#d2d6ed;--muted:#b3b9d1;--accent:#a5c8ff;--line:#3b4053;--edge:#5a637e;--on:#111926;--round:4px;font-family:var(--mono);border-radius:5px;font-size:13px}
+.mac .unit,.mac .bar{--ar:Tahoma;--sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;--mono:ui-monospace,"SFMono-Regular",Consolas,monospace;color-scheme:light;--base:#f7f7f8;--surface:#e7e7e9;--muted:#5e5e65;--fg:#19191c;--soft:#343438;--line:#d5d5d8;--accent:#0668d7;--edge:#ababaf;--on:#fff;--round:8px;font-family:var(--sans);font-size:14px}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--paper:#240a23;--fg:#f3faf5;--soft:#cdb9cc;--muted:#cdb9cc;--line:#6b3f68;--accent:#bcdccb;--base:#3a1238;--surface:#4a2148;--edge:#8d6a8a;--on:#3a1238;--focus:#bcdccb}}
+.phone .unit{border-radius:26px;padding:19px 16px}
+.phone .unit button{min-height:44px;min-width:44px}
+.mac .unit{border-radius:16px}
+/* Windows preview. Keep the study controls outside the app's colour scheme. */
+.windows .unit,.windows .bar{
+ --ar:Tahoma;
+ color-scheme:light;--base:#f3f6fb;--surface:#fff;--fg:#191d23;--soft:#323942;--muted:#525e6a;
+ --accent:#0067b9;--on:white;--line:#d5dce4;--edge:#a5b3c2;--round:5px;--tint:#e1ebf9;--hover:#e3eaf2;
+ font:14px/1.43 "Segoe UI Variable Text","Segoe UI",var(--sans);border-radius:9px;
+ background:linear-gradient(125deg,var(--tint),var(--base) 44%);border:1px solid var(--line);
+ box-shadow:0 8px 22px #0003,0 1px 3px #0004
+}
+.windows.dark .unit,.windows.dark .bar{
+ color-scheme:dark;--base:#222630;--surface:#303743;--fg:#f4f7ff;--soft:#e2eafa;--muted:#bec9dd;
+ --accent:#76caff;--on:#08243c;--line:#414b5b;--edge:#66758b;--tint:#24334a;--hover:#3b4657
+}
+.windows .unit{--pad:17px;padding:var(--pad)}
+.windows .media{background:var(--surface);padding:11px 12px;border:1px solid var(--line);border-radius:7px}
+.windows .media .hero{gap:9px}
+.windows .titlebar{margin:calc(-1 * var(--pad)) calc(-1 * var(--pad)) 10px;padding-inline-start:13px;gap:0;border-bottom:1px solid var(--line)}
+.windows .titlebar span{font-size:12px;letter-spacing:.01em;margin-inline:9px}
+.windows .titlebar button{width:42px;height:37px;border-radius:0}
+.windows .titlebar button:last-child{border-start-end-radius:8px}
+.windows .titlebar button:last-child:hover{background:#c42b1c;color:white}
+.windows .titlebar button svg{width:16px;stroke-width:1.5}
+.windows .tray .unit{padding-bottom:10px}
+.windows .tray-slot{display:grid}
+.windows .tray-slot>*{grid-area:1/1}
+.windows .tray-slot [inert]{visibility:hidden}
+.windows .tray-slot .tray-away{place-self:center;text-align:center;color:var(--muted)}
+.windows .tray-away svg{width:45px;height:45px;margin:0 auto 12px}
+.windows .bar{margin:7px 0 0;gap:4px;min-height:46px;padding:0 10px}
+.windows .bar .icon{position:relative;width:34px;height:34px;background:transparent;color:var(--fg)}
+.windows .bar .icon:is(:hover,[aria-expanded=true]){background:var(--surface)}
+.windows .bar .task::after{content:"";position:absolute;bottom:0;width:14px;height:3px;border-radius:2px;background:var(--accent)}
+.windows .bar .minimized::after{width:5px;background:var(--muted)}
+.windows .bar .task svg{width:20px;height:20px;color:var(--accent)}
+.windows .bar .clock{text-align:end;line-height:1.35;font-size:11px;margin-inline-start:6px}
+.windows .foot button{color:var(--soft)}
+.windows .subtle,.windows .round,.windows .power,.windows .ring{border:1px solid var(--line);box-shadow:0 1px 2px #0001}
+.windows .unit :is(.power,.round,.key:not(.ok),.icon,.subtle,.row):hover:not(:disabled){background:var(--hover)}
+.windows .unit .titlebar button:last-child:hover{background:#c42b1c}
+.windows .meter input::-webkit-slider-runnable-track,.windows .progress::-webkit-slider-runnable-track{height:4px}
+.windows .meter input::-webkit-slider-thumb,.windows .progress::-webkit-slider-thumb{width:18px;height:18px;border:4px solid var(--surface);margin-top:-7px;box-shadow:0 0 0 1px var(--line),0 1px 2px #0003}
+.windows .window-return{width:100%;padding:12px;justify-content:flex-start;color:var(--soft);background:var(--surface);border:1px solid var(--edge)}
+.windows .window-return:hover{background:var(--line)}
+#theme[hidden]{display:none}
+#theme{font:12px var(--mono);gap:6px}
+#theme svg{width:15px}
+@media(max-width:1090px){.windows .unit{--pad:14px}}
+@media(max-width:420px){.windows .unit{--pad:11px}.windows .media{padding:9px}.windows .bar{padding:0 6px}.windows .media .thumb{width:42px}.windows .media .transport{gap:6px}}
+.unit:lang(ar){font-family:var(--ar),Tahoma,Arial,sans-serif;font-size:15px;line-height:1.5}
+.unit:lang(ar) small{font:14px/1.5 var(--ar),Tahoma,Arial,sans-serif}
+.unit:lang(ar) .tiny,.unit:lang(ar) .tag{letter-spacing:0;font:14px var(--ar),Tahoma,Arial,sans-serif}
+.unit,.bar{background:var(--base);color:var(--fg)}
+.bar{border-radius:9px;min-height:36px;margin-bottom:8px;padding:0 12px;font:13px var(--mono);gap:9px}
+.bar svg{width:16px}
+.bar .icon{height:30px;min-height:30px;color:var(--accent);background:var(--surface)}
+.center,.transport{justify-content:center}
+.line,.spread,.row,.target,.stack,.group,.tiny,.hero,.caption,.tabline,.dock{min-width:0}
+.fill{min-width:0;flex:1}
+.stack{align-items:stretch;flex-direction:column;gap:12px}
+.rule{border-top:1px solid var(--line);margin:15px 0}
+b,strong{font-weight:650}
+.minor{color:var(--muted)}
+.tiny,.tag{font:500 12px var(--mono);color:var(--muted);letter-spacing:.03em}
+.tag{text-transform:uppercase;letter-spacing:.08em}
+.target{text-align:start;justify-content:flex-start;gap:10px;padding:0;flex-shrink:1}
+.target strong{font-size:17px;letter-spacing:-.04em}
+.target .line{gap:5px}
+.target svg:first-child{width:23px;height:23px}
+.target .line svg{width:14px}
+.target small,.hero small,.row small{font-size:12px;margin-top:3px}
+.target:hover{background:transparent;color:var(--accent)}
+.power,.round,.play,.key{border-radius:50%;width:42px;height:42px;padding:0;background:var(--surface)}
+.power{color:var(--accent)}
+.power.off{color:var(--fg)}
+.power:hover,.round:hover,.key:hover,.subtle:hover,.row:hover,.touch:hover{background:var(--line)}
+.promo,.play,.key.ok,.promo:hover,.play:hover,.key.ok:hover{color:var(--on);background:var(--accent);font-weight:650}
+.promo:hover,.play:hover,.key.ok:hover{outline:1px solid var(--accent);outline-offset:2px}
+.subtle{background:var(--surface)}
+.media{padding:11px 0;margin-top:14px;border-block:1px solid var(--line)}
+.thumb{width:64px;height:44px;overflow:hidden;flex:none;border-radius:var(--round)}
+.hero{padding:0;text-align:start;justify-content:flex-start;flex-shrink:1;gap:11px}
+button.hero:hover{background:transparent;color:var(--accent)}
+.hero b,.trim{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hero b{letter-spacing:-.025em;font-size:14px}
+.meter{margin:16px 0 12px}
+.meter .caption{margin-bottom:3px}
+.meter .line{gap:6px}
+.meter input,.progress{display:block;width:100%;height:24px;min-width:0;accent-color:var(--accent);cursor:pointer;margin:0}
+input[type=range]{appearance:none;background:transparent;--pct:0%}
+input[type=range]::-webkit-slider-runnable-track{height:5px;background:linear-gradient(to right,var(--accent) var(--pct),var(--edge) var(--pct));border-radius:4px}
+input[type=range]::-webkit-slider-thumb{appearance:none;width:13px;height:13px;margin-top:-4px;border-radius:50%;background:var(--accent)}
+input[type=range]::-moz-range-track{height:5px;background:var(--edge)}
+input[type=range]::-moz-range-progress{height:5px;background:var(--accent)}
+input[type=range]::-moz-range-thumb{border:0;background:var(--accent)}
+output{font:600 14px var(--mono);color:var(--fg)}
+.meter button{height:32px;min-height:32px;width:30px}
+.row{width:100%;text-align:start;justify-content:flex-start;padding:9px 5px;gap:12px}
+.row svg:last-child{color:var(--muted)}
+.row .fill{overflow-wrap:anywhere}
+.row.close{justify-content:center}
+.rows .row+.row{border-top:1px solid var(--line)}
+.pair{display:flex;gap:9px;margin-top:14px}
+.pair button{height:42px;flex:1}
+.foot{margin-top:12px;border-top:1px solid var(--line);padding-top:7px;font-size:12px}
+.foot button{padding:4px;min-height:26px}
+.transport{gap:13px;direction:ltr;padding-top:10px}
+.transport .play{width:44px;height:44px}
+.transport .icon{width:39px;height:39px;border-radius:50%}
+.transport svg{width:21px;height:21px}
+.transport button:disabled{background:transparent;color:var(--muted);opacity:.45}
+.panel .transport{padding-top:6px}
+.panel .media .hero{width:100%}
+.pill{background:var(--surface);border-radius:26px;padding:3px;gap:0}
+.pill button{flex:1}
+.remote .media{border-bottom:0;padding-bottom:0;min-height:112px}.remote .media .pill{margin-block-start:20px}.rail{height:100%}.rail button:only-child{margin-bottom:auto}
+.remote .thumb{width:66px}
+.remote .meter{border-top:1px solid var(--line);margin:0;padding-top:13px}
+.remote .meter:last-child{border:0}
+.deck{display:grid;grid-template-columns:45px 1fr 45px;align-items:center;gap:8px;margin:20px 0 17px;min-height:184px}
+.rail{display:flex;flex-direction:column;justify-content:space-between;align-items:center;gap:25px}
+.rail button,.dock button{flex-direction:column;padding:0;font-size:12px;gap:6px}
+.rail button:hover{background:transparent;color:var(--accent)}
+.rail button span{display:grid;place-items:center}
+.ring{margin:auto;direction:ltr;width:100%;max-width:194px;aspect-ratio:1;border-radius:50%;display:grid;grid-template:29% 42% 29%/29% 42% 29%;align-items:center;justify-items:center;background:var(--surface);border:1px solid var(--edge)}
+.key{width:100%;height:100%;min-height:0}
+.key svg{width:25px;height:25px}
+.key.ok{font:700 17px var(--mono);width:88%;height:88%}
+.dock{gap:3px;padding-top:10px;border-top:1px solid var(--line)}
+.dock button{flex:1;padding:8px 0;min-height:54px}
+.dock svg{width:20px;height:20px}
+.illustration{margin:14px 0;width:100%;aspect-ratio:2.58;overflow:hidden;border-radius:var(--round)}
+.progress{height:18px}
+.times{font:12px var(--mono);color:var(--muted);direction:ltr}
+.tabline{border-bottom:1px solid var(--line);gap:14px;margin:16px 0 5px}
+.tabline button{color:var(--muted);border-radius:0;border-bottom:2px solid transparent;padding:9px 2px}
+.tabline button[aria-pressed=true]{color:var(--accent);border-color:var(--accent);background:none}
+.track{padding-block:8px;gap:6px}
+.track .thumb{width:57px;height:39px}
+.track .icon{width:30px}
+.track .hero{gap:10px}
+.track .hero b{font-size:13px}
+.track+.track{border-top:1px solid var(--line)}
+.try{max-width:39ch;line-height:1.6;font-size:14px;color:var(--soft);margin-top:22px}
+.try b{display:block;margin-bottom:5px;color:var(--accent);font:600 13px var(--mono)}
+.try button{margin-top:8px;color:var(--fg);display:inline-flex;font:12px var(--mono)}
+.status{min-height:50px;border-top:1px solid var(--line);padding:14px 0;color:var(--soft);font:13px/1.55 var(--mono)}
+.status svg{color:var(--accent);flex:none}
+footer{border-top:1px solid var(--line);padding:13px 0 23px;color:var(--muted);font-size:13px;flex-wrap:wrap}
+footer a{color:var(--soft);text-underline-offset:4px}
+dialog{border:0;padding:0;background:none;border-radius:13px;width:min(390px,93vw);max-height:90dvh;color:inherit}
+dialog::backdrop{background:#070603b8}
+dialog h3{letter-spacing:-.03em}
+dialog p{color:var(--soft);line-height:1.6}
+dialog .unit{padding:19px}
+dialog .row{padding-block:12px}
+dialog .stack{gap:9px}
+dialog input{width:100%;border:1px solid var(--edge);border-radius:var(--round);padding:12px;background:var(--surface)}
+dialog .radio{color:var(--accent)}
+dialog .rows{max-height:60dvh;overflow:auto}
+.touch{border:1px solid var(--edge);border-radius:var(--round);background:var(--surface);height:208px;position:relative;touch-action:none;overflow:hidden;cursor:crosshair}
+.touch i{display:block;position:absolute;width:12px;height:12px;background:var(--accent);top:50%;left:50%;border-radius:50%}
+.empty{padding:24px 0 14px;text-align:center}
+.empty svg{width:38px;height:38px;margin:0 auto 10px;color:var(--muted)}
+.empty p{font-size:14px;color:var(--muted);margin:8px 0 12px}
+.empty button{margin:6px auto}
+kbd{font:12px var(--mono);color:var(--muted);padding:5px;background:var(--surface);border-radius:4px}
+.flip:dir(rtl){transform:scaleX(-1)}
+.phone .dock{flex-wrap:wrap}.unit:focus{outline:2px solid var(--accent);outline-offset:3px}
+.phone .dock button{min-width:48px}
+.phone .bar{background:transparent}
+.phone .unit .ring button{min-width:0;min-height:0}
+@media(max-width:1090px){.study:not(.one):not(.two){grid-template-columns:1fr 1fr;max-width:790px;margin:auto}.study:not(.one):not(.two) section:last-child{grid-column:1/-1;width:min(100%,400px);margin:auto}.tools,header{gap:14px}.unit{padding:15px}}
+@media(max-width:745px){.study,.study.two{display:flex;align-items:stretch;flex-direction:column;max-width:400px!important;margin:auto;gap:24px}.try{font-size:13px;margin-top:12px}.try button{display:none}header,main,footer{width:92%;max-width:480px}.tools{padding-block:15px}.brand small{margin-inline-start:3px;padding-inline-start:10px}.segment{font-size:12px;padding:6px 9px}header{padding:14px 0}.controls{order:1;width:100%;justify-content:space-between}.tools .line{flex-wrap:wrap}.deck{min-height:0}.tools select{font-size:12px;min-width:0;flex:1}.tools .line{width:100%}.tools .line small{font-size:12px}.unit{padding:14px}.group{gap:4px}.transport{gap:8px}.pill{gap:0}.target strong{font-size:16px}.brand{font-size:20px}}
+@media(max-width:370px){.segment{padding:5px}.deck{gap:4px;grid-template-columns:40px 1fr 40px}.rail .round{width:36px;height:36px}.unit{padding:11px}.thumb{width:44px}.brand small{font-size:11px}.phone .unit{padding:13px}.phone .transport{gap:3px}}
+@media(max-width:420px){.controls .segment{font-size:11px;padding-inline:4px}.controls{gap:1px}.tools:has(#theme:not([hidden])) .line small{display:none}.tools:has(#theme:not([hidden])) select{min-width:0}}
+@media(max-width:360px){.brand small{display:none}.tools:has(#theme:not([hidden])) .line{display:grid;grid-template-columns:auto 1fr}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+<header>
+<div class="line brand">
+<svg viewBox="22 14 76 98" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="24" stroke-linecap="round" d="M36 28V62M84 28V60C84 82 72 94 52 98"/></svg>
+Rimokon <small>v0.12 design</small></div>
+<nav id="modes" class="segments controls" aria-label="Platform"></nav>
+<div class="group"><button id="arabic" lang="ar">العربية</button><button class="icon" id="reset" title="Reset demo" aria-label="Reset demo"></button></div>
+</header>
+<main>
+<div class="tools"><h1 id="heading"></h1><div class="line"><button id="theme" class="outlined" hidden></button><small>Try a setup</small><select id="case" aria-label="Try a setup"></select></div></div>
+<div id="demo" class="study"></div>
+<div class="line status" aria-live="polite" role="status"></div>
+</main>
+<footer class="spread">
+  <span>Design preview · Sample devices and media · No TV access</span>
+  <span><a href="https://github.com/eyadsibai/rimokon/blob/main/docs/design/remote-controls.md">Design reference</a> &nbsp; / &nbsp; <a href="https://github.com/eyadsibai/rimokon/issues/453">Decision #453</a> &nbsp; / &nbsp; <a href="https://github.com/eyadsibai/rimokon/pull/168">Linux app #168</a></span>
+</footer>
+<dialog id="sheet" aria-labelledby="sheetHeading"></dialog>
+<script>
+
+'use strict'
+const $=s=>document.querySelector(s)
+const glyphs={
+ sun:'M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0',
+ tv:'M3 4h18v13H3z M8 21h8m-4-4v4',cast:'M3 8V4h18v15h-5 M3 11a9 9 0 0 1 9 9M3 15a5 5 0 0 1 5 5M3 19h1v1H3z',
+ speaker:'M5 2h14v20H5z M12 6h.1 M16 14a4 4 0 1 0-8 0 4 4 0 1 0 8 0',
+ down:'M6 9l6 6 6-6',up:'M6 15l6-6 6 6',left:'M15 6l-6 6 6 6',right:'M9 6l6 6-6 6',
+ power:'M12 2v10 M6.5 5a9 9 0 1 0 11 0',minus:'M5 12h14',plus:'M5 12h14M12 5v14',
+ vol:'M3 9h4l5-4v14l-5-4H3z M16 9q3 3 0 6 M19 6q5 6 0 12',
+ mute:'M3 9h4l5-4v14l-5-4H3z M16 10l5 5m0-5-5 5',
+ next:'M6 5v14l10-7zM19 5v14',prev:'M18 5v14L8 12zM5 5v14',
+ play:'M7 4v16l12-8z',pause:'M7 5h3v14H7zM14 5h3v14h-3z', stop:'M6 6h12v12H6z',
+ moon:'M20 14A9 9 0 0 1 10 3a9 9 0 1 0 10 11z',
+ screen:'M2 5h15v12H2zM6 21h7M21 8h1v11h-5',
+ remote:'M8 2h8q2 0 2 2v16q0 2-2 2H8q-2 0-2-2V4q0-2 2-2 M15 8a3 3 0 1 0-6 0 3 3 0 1 0 6 0 M10 15h.1M14 15h.1M10 18h.1M14 18h.1',
+ home:'M3 11l9-8 9 8v10h-6v-7H9v7H3z',back:'M9 5l-6 6 6 6 M3 11h12q6 0 6 7',
+ touch:'M2 5h20v14H2z M2 15h20M12 15v4',info:'M21 12a9 9 0 1 0-18 0 9 9 0 1 0 18 0 M12 11v5 M12 8h.01',
+ apps:'M3 3h7v7H3z M14 3h7v7h-7zM3 14h7v7H3z M14 14h7v7h-7z',
+ type:'M2 5h20v14H2zM6 9h.1m4 0h.1m4 0h.1m4 0h.1 M6 12h.1m4 0h.1m4 0h.1m4 0h.1 M8 15h8',
+ more:'M5 12h.1m6.9 0h.1m6.9 0h.1',check:'M4 12l5 5L20 6',close:'M5 5l14 14M19 5L5 19',
+ refresh:'M3 4v6h6 M3 10a9 9 0 1 1 1 7',wifi:'M2 8q10-9 20 0M5 12q7-6 14 0M8 16q4-3 8 0M12 20h.1',
+ eye:'M2 12Q12-3 22 12Q12 27 2 12z M15 12a3 3 0 1 0-6 0 3 3 0 1 0 6 0',
+ link:'M9 15l6-6M10 6l2-2a5.7 5.7 0 0 1 8 8l-2 2M6 10l-2 2a5.7 5.7 0 0 0 8 8l2-2',
+ scenes:'M3 8h18v13H3zM3 8L2 4l18-3 1 4z M8 4l3 3M14 3l3 3M10 12l5 3-5 3z',
+ warn:'M12 3l10 17H2zM12 9v4m0 3v.1',list:'M3 6h1m0 6H3m0 6h1 M8 6h13M8 12h13M8 18h13',
+}
+function icon(k,cls=''){
+ const skip=k==='rew'||k==='ff'
+ const d=skip?'M3 3v6h6M3 9a9.5 9.5 0 1 1 .5 7':glyphs[k]
+ return `<svg class="${cls}" aria-hidden="true" viewBox="0 0 24 24" fill="${['play','pause','next','prev','stop'].includes(k)?'currentColor':'none'}" stroke="currentColor" stroke-width="${k==='more'?4:1.8}" stroke-linejoin="round" stroke-linecap="round"><path d="${d}" ${k==='ff'?'transform="translate(24 0) scale(-1 1)"':''}/>${skip?'<text x="12" y="16" text-anchor="middle" font-family="Arial" font-weight="bold" stroke="none" fill="currentColor" font-size="10">10</text>':''}</svg>`
+}
+// Fictional thumbnails, drawn here so the study can run offline.
+function poster(i){
+ const [sky,sun,pale,ridge,rock,water,deep]=[
+ ['#4a2148','#f3faf5','#6b3f68','#7d5279','#3a1238','#9cc4af','#240a23'],
+ ['#94bbbd','#fff6db','#dbe0c6','#648f97','#375b69','#9ebdc1','#142b38'],
+ ['#d57b57','#ffe3a8','#ffa071','#ab4949','#662c3d','#ffad78','#321e2e'],
+ ['#b4b47c','#fff9d7','#d6d89b','#838a54','#525e35','#bbbd79','#222f24']
+ ][i%4]
+ return `<svg class="poster" viewBox="0 0 360 150" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+ <path fill="${sky}" d="M0 0h360v150H0z"/><path fill="${pale}" d="M0 84Q164 58 360 69V110H0Z"/>
+ <circle cx="${[216,119,237,172][i%4]}" cy="60" r="34" fill="${sun}"/>
+ <path fill="${ridge}" d="M0 62l71-12 36 14 22 4 26 16 22-4 15 6 38-11 16 2 27-12 50-6 37-10v58H0Z"/>
+ <path fill="${rock}" d="M0 30l54 15 14 20 19 4 30 24 34 7H0ZM360 24l-45 17-8 18-36 13-17 17-26 8h132Z"/>
+ <path fill="${water}" d="M0 98h360v52H0z"/><path fill="${sun}" d="M183 101h62l-28 3 30 3-44 2 38 3-33 2 56 5h-91l44-4-33-4 37-4z"/>
+ <path fill="${deep}" d="M0 56l41 22 34 9 15 17 55 13-43 6 31 9 90 14 137-23v27H0ZM360 57l-18 12-17 27-46 10 32 2-33 11-32 3 114 9Z"/>
+ <g stroke="${deep}" fill="none" stroke-linecap="round" stroke-width="1.7"><path d="M114 36q6 0 9 5 3-6 10-7M141 22q4 0 6 3 2-4 7-5M149 46q4 0 6 3 2-4 7-5"/></g>
+ <g fill="${deep}"><path d="M174 115h20l-4 3h-12zM183 114v-13l-8 13zM185 105v9h6z"/></g></svg>`
+}
+const devices={
+ living:{en:'Living room',ar:'غرفة المعيشة',model:'LG webOS',audio:'Sonos Arc',vol:34,app:'HDMI 2',timer:32,screen:true,pad:true},
+ bed:{en:'Bedroom',ar:'غرفة النوم',model:'Google TV',vol:18,app:'YouTube',pad:true},
+ kitchen:{en:'Kitchen',ar:'المطبخ',model:'HEOS',vol:25,speaker:true},
+ desk:{en:'Desk',ar:'المكتب',model:'HDMI-CEC',vol:null,cec:true,app:'HDMI 1'},
+ den:{en:'Den',ar:'المجلس',model:'Samsung',vol:16,app:'Netflix',offline:true},
+ studio:{en:'Studio',ar:'الاستوديو',model:'Chromecast',vol:20,castOnly:true},
+ arc:{en:'Sonos Arc',ar:'Sonos Arc',model:'Sonos',speaker:true,vol:34}
+}
+const samples=['The Last Crossing','Coast to Coast','After Sundown','Into the Pines']
+const times=[3120,1456,2334,1754]
+const platforms={omarchy:'Omarchy',mac:'macOS',linux:'Linux',windows:'Windows',phone:'Phone'}
+const cases={movie:'Casting · LG + Sonos',tv:'TV app · Plex playlist',switch:'Two rooms · different targets',bed:'Bedroom · standby',dark:'LG · picture off',den:'Samsung · unreachable',desk:'HDMI-CEC · keys only',kitchen:'Speaker only · no TV',studio:'Chromecast · no TV keys',edit:'Typing · connection lost',install:'Install Rimokon',setup:'No devices yet'}
+let ar=false, platform='omarchy', s, modal=''
+const t=(en,arabic)=>ar?arabic:en
+const name=id=>ar?devices[id].ar:devices[id].en
+const num=n=>ar?String(n).replace(/[0-9]/g,c=>'٠١٢٣٤٥٦٧٨٩'[+c]):String(n)
+const time=n=>num(`${Math.floor(n/60)}:${String(n%60).padStart(2,'0')}`)
+let winDark=matchMedia('(prefers-color-scheme: dark)').matches
+const view=()=>platform==='windows'&&winDark?'windows dark':platform
+const audio=id=>id==='living'?'arc':id
+const playing=id=>s.cast===id
+const media=()=>samples[s.queue[s.index]]
+const state=id=>s.rooms[id]
+const sample=()=>$('#case').value
+function reset(key=sample()){
+ const id=({tv:'bed',bed:'bed',den:'den',desk:'desk',kitchen:'kitchen',studio:'studio',edit:'bed'})[key]||'living'
+ const cast=['movie','switch','tv'].includes(key)?'living':''
+ s={rooms:structuredClone(devices),panel:key==='switch'?'bed':id,remote:id,cast,dest:cast||id,queue:[0,1,2],index:0,paused:false,pos:1312,library:!cast,lost:key==='edit',first:['install','setup'].includes(key)?key:'',only:key==='kitchen',phoneTab:'remote',open:true,windows:{remote:'open',cast:'open'}}
+ if(key==='switch'&&['linux','phone'].includes(platform))s.remote='bed'
+ s.rooms.bed.off=key==='bed'
+ s.rooms.living.blank=key==='dark'
+ if(key==='dark')s.rooms.living.app='Plex'
+ if(key==='edit'||key==='tv')s.rooms.bed.app='Plex'
+ // The TV app and Rimokon Cast can be playing independently in different rooms.
+ if(key==='tv')s.rooms.bed.playback={queue:[1,3,2],index:1,pos:388,paused:false}
+ closeSheet()
+ render()
+ if(key!=='movie'&&key!=='switch')return feedback(s.first?t('Setup is simulated. No changes will be made.','الإعداد تجريبي ولن يتم إجراء أي تغييرات.'):name(id)+' · '+status(id))
+ feedback(key==='switch'&&['linux','phone'].includes(platform)?t('Remote controls Bedroom. The cast stays in the living room.','التحكم في غرفة النوم والبث في غرفة المعيشة.'):key==='switch'?t('Bedroom is selected in the panel. Open Remote to see the handoff.','اخترت غرفة النوم في اللوحة. افتح جهاز التحكم لتبديل الغرفة.'):t('Try changing the volume, pausing playback or picking another device.','جرّب تغيير الصوت أو إيقاف البث مؤقتًا أو اختيار جهاز آخر.'))
+}
+function btn(action,label,body,cls='',extra=''){
+ return `<button type="button" class="${cls}" data-act="${action}" aria-label="${label}" title="${label}" ${extra}>${body}</button>`
+}
+const ib=(action,k,label,cls='icon')=>btn(action,label,icon(k),cls)
+function row(action,k,label,detail='',right='right'){
+ return btn(action,label,`${icon(k)}<span class="fill">${label}${detail?`<small>${detail}</small>`:''}</span>${right?icon(right,right==='right'?'flip':''):''}`,'row')
+}
+function cap(n,a,b){return `<div class="cap"><h2>${a}</h2><span>${b}</span></div>`}
+const rule='<div class="rule"></div>'
+function status(id){
+ const d=state(id)
+ if(d.waking)return t('Waking…','جارٍ التشغيل…')
+ if(d.offline)return t('No reply · last seen 8m ago','لا استجابة · آخر اتصال قبل ٨ دقائق')
+ if(d.off)return t('Standby','وضع الاستعداد')
+ if(d.blank)return t('On · picture off','يعمل · الصورة مطفأة')
+ if(d.speaker)return t('Speaker','مكبر صوت')
+ if(playing(id))return t('On · casting','يعمل · بث')
+ if(d.display)return d.display
+ return d.app||t('Ready to cast','جاهز للبث')
+}
+function target(id,source){
+ const d=state(id)
+ const picker=btn('pick:'+source,t('Choose device','اختيار الجهاز'),`${icon(d.speaker?'speaker':d.castOnly?'cast':'tv')}<span class="fill"><span class="line"><strong>${name(id)}</strong>${icon('down')}</span><small>${d.model} · ${status(id)}</small></span>`,'target')
+ return `<div class="spread">${picker}${d.castOnly||d.speaker||d.offline?'':ib('power:'+id,'power',`${d.off?t('Wake','تشغيل'):t('Turn off','إطفاء')} ${name(id)} (p)`,'power'+(d.off?' off':''))}</div>`
+}
+function meter(id){
+ const a=audio(id), d=state(a)
+ if(d.offline||d.off||d.waking)return ''
+ const out=devices[id].audio||(d.speaker?name(a):t('TV speakers','سماعات التلفاز'))
+ const mute=d.muted?t('Unmute','إلغاء الكتم'):t('Mute','كتم')
+ const step=d.vol===null
+ return `<div class="meter"><div class="caption"><span>${out}</span><output data-level="${a}">${d.muted?t('Muted','مكتوم'):step?t('Step only','تدريجي'):num(d.vol)}</output></div>
+ <div class="line" dir="ltr">${ib('mute:'+a,d.muted?'mute':'vol',`${mute} · ${out} (m)`)}
+ ${ib('minus:'+a,'minus',`${out} −`)}${step?`<small class="fill" style="text-align:center">HDMI-CEC</small>`:`<input aria-label="${out}" type="range" min="0" max="100" data-vol="${a}" value="${d.vol}" style="--pct:${d.vol}%">`}${ib('plus:'+a,'plus',`${out} +`)}</div></div>`
+}
+function playback(id){
+ const d=state(id)
+ if(!d||d.off||d.waking||d.offline)return null
+ return playing(id)?s:d.playback
+}
+const restartsVideo=(session,step)=>step==='prev'&&session===s&&session.pos>10
+function canSkip(session,step){
+ if(step==='prev')return session.index>0||restartsVideo(session,step)
+ return session.index+1<session.queue.length
+}
+function transport(id,view){
+ const session=playback(id)
+ const title=samples[session.queue[session.index]]
+ const label=action=>action+' · '+name(id)+' · '+title
+ const play=ib('toggle',session.paused?'play':'pause',label(session.paused?t('Play','تشغيل'):t('Pause','إيقاف مؤقت')),'play')
+ const skip=step=>{
+  const restart=restartsVideo(session,step)
+  const action=step==='next'?t('Next','التالي'):restart?t('Restart video','إعادة الفيديو من البداية'):t('Previous','السابق')
+  return btn(step,label(action),icon(step),'icon',canSkip(session,step)?'':'disabled')
+ }
+ const seek=view!=='panel'&&session===s
+ const steps=(view!=='remote'||session!==s)&&(view!=='panel'||session.queue.length>1)
+ const back=seek?ib('rew','rew',t('Back 10s','رجوع ١٠ ثوانٍ')):''
+ const forward=seek?ib('ff','ff',t('Forward 10s','تقديم ١٠ ثوانٍ')):''
+ return `<div class="transport" role="group" aria-label="${label(t('Playback','التشغيل'))}">${steps?skip('prev'):''}${back}${play}${forward}${steps?skip('next'):''}</div>`
+}
+function now(id,remote=false){
+ const session=playback(id)
+ if(!session)return ''
+ const item=session.queue[session.index],cast=session===s
+ const label=session.paused?t('Paused','متوقف مؤقتًا'):t('Playing','قيد التشغيل')
+ const clock=remote?time(session.pos)+' / '+time(times[item]):time(session.pos)
+ const detail=`${cast?'':state(id).app+' · '}${label} · <bdi dir="ltr">${clock}</bdi>`
+ const heading=`<span class="thumb">${poster(item)}</span><span class="fill"><b>${samples[item]}</b><small>${detail}</small></span>`
+ const title=cast?btn('go:cast',t('Show queue','عرض قائمة البث'),heading,'hero fill')
+  :remote?`<div class="line hero fill">${heading}</div>`:btn('go:remote',t('Open Remote','فتح التحكم')+' · '+name(id),heading,'hero fill')
+ const link=remote&&cast?ib('go:cast','list',t('Queue','قائمة البث')):''
+ const view=remote?'remote':'panel'
+ return `<div class="media"><div class="spread">${title}${link}</div>${transport(id,view)}</div>`
+}
+function special(id){
+ let d=state(id)
+ if(d.offline)return `<div class="empty">${icon('wifi')}<h3>${t('No reply from','لا استجابة من')} ${name(id)}</h3><p>${t('Power state unknown. Check the TV and network.','حالة الطاقة غير معروفة. تحقق من التلفاز والشبكة.')}</p>${btn('retry:'+id,t('Retry','إعادة المحاولة'),t('Retry','إعادة المحاولة'),'promo')}${btn('doctor','Check connection',t('Check connection','فحص الاتصال'),'subtle')}</div>`
+ if(d.off)return `<div class="empty">${icon('moon')}<h3>${t('In standby','في وضع الاستعداد')}</h3><p>${t('Opening the remote leaves the TV asleep.','يبقى التلفاز في وضع الاستعداد عند فتح جهاز التحكم.')}</p>${btn('power:'+id,name(id),t('Wake','تشغيل')+' '+name(id),'promo')}</div>`
+ if(d.blank)return row('picture:'+id,'eye',t('Restore picture','تشغيل الصورة'),t('Sound is still on','الصوت ما زال يعمل'))
+ if(d.waking)return `<p class="empty">${t('Waking…','جارٍ التشغيل…')}</p>`
+ return ''
+}
+function entry(){
+ const install=s.first==='install'
+ return `<div class="empty">${icon(install?'remote':'tv')}<h3>${install?t('Rimokon is missing','لم يُثبّت ريموكون'):t('Add a TV or speaker','أضف تلفازًا أو مكبر صوت')}</h3><p>${install?t('Keep this widget. Add the Rimokon command to use it.','ثبّت أمر ريموكون لاستخدام الأداة.'):t('Find a device on your network and pair it.','اعثر على جهاز على شبكتك واقترن به.')}</p>${btn('nextsetup',s.first,install?t('Install Rimokon','تثبيت ريموكون'):t('Set up a device','إعداد جهاز'),'promo')}</div>`
+}
+const screenRow=id=>state(id).screen&&['linux','omarchy'].includes(platform)?row('display:'+id,'screen',state(id).display||t('Use as display','استخدام كشاشة'),'',state(id).display?'stop':'right'):''
+// Minimize and close affect only the preview window. Playback belongs to the device.
+const winTitle=id=>id==='remote'?t('Remote','التحكم'):t('Cast','البث')
+const mark='<svg aria-hidden="true" viewBox="0 0 512 512"><rect width="512" height="512" rx="125" fill="#3a1238"/><g transform="translate(69 69) scale(3.74) translate(-10 -13)" fill="none" stroke="#ff5a36" stroke-width="24" stroke-linecap="round"><path d="M36 28V62M84 28V60C84 82 72 94 52 98"/></g></svg>'
+function winWindow(id,body){
+ const title='Rimokon · '+winTitle(id)
+ if(s.windows[id]!=='open'){
+  const verb=s.windows[id]==='minimized'?t('Restore','استعادة'):t('Open','فتح')
+  return btn('restore:'+id,verb+' '+title,icon(id)+verb+' '+title,'window-return')
+ }
+ return `<div class="titlebar">${mark}<span class="fill">${title}</span>
+ ${ib('minimize:'+id,'minus',t('Minimize','تصغير')+' '+title)}
+ ${ib('dismiss:'+id,'close',t('Close','إغلاق')+' '+title)}</div>${body}`
+}
+function winTray(content){
+ const tasks=['remote','cast'].filter(id=>!s.first&&!s.only&&s.windows[id]!=='closed'&&(id!=='cast'||showCast()))
+ const taskButtons=tasks.map(id=>btn('restore:'+id,winTitle(id),icon(id),'icon task '+s.windows[id])).join('')
+ const tray=btn('bar',t('Toggle Rimokon tray','إظهار لوحة ريموكون أو إخفاؤها'),mark,'icon',`aria-expanded="${s.open}"`)
+ const bar=`<div class="bar" dir="ltr">${taskButtons}<span class="fill"></span>${icon('up')}${tray}${icon('wifi')}${icon('vol')}<span class="clock">9:32 PM<br>12/21/2026</span></div>`
+ // Keep the tray icon stationary when the flyout closes.
+ const away=s.open?'':`<div class="tray-away">${mark}${t('Rimokon is in the system tray','ريموكون في علبة النظام')}</div>`
+ return `<div class="tray"><div class="tray-slot"><div class="unit" ${s.open?'':'inert'}>${content}</div>${away}</div>${bar}</div>`
+}
+function winHint(){
+ if(!s.open)return '<p class="try"><b>Open Rimokon</b>Click the Rimokon icon by the clock to show the tray again.</p>'
+ if(!playback(s.panel))return '<p class="try"><b>Media keys idle</b>The selected device has no known playback. Other rooms keep playing.</p>'
+ return `<p class="try"><b>Try media keys · <bdi>${name(s.panel)}</bdi></b>Hold Shift and press ←, P or → for Previous, Play/Pause or Next. Only the selected room responds.</p>`
+}
+function panel(){
+ const id=s.panel,d=state(id),mac=platform==='mac'
+ const bar=`<div class="bar" dir="ltr"><span>${mac?'Finder':'1   2   3'}</span><span class="fill"></span>${ib('bar','tv',t('Toggle panel','إظهار اللوحة أو إخفاؤها'))}${icon('wifi')}${icon(state(audio(id)).muted?'mute':'vol')}<span>21:32</span></div>`
+ let content=s.first?entry():`${target(id,'panel')}${special(id)}${now(id)}${meter(id)}
+ ${d.off||d.offline||d.speaker||d.waking?'':`<div class="rows">${d.timer?btn('cancel:'+id,t('Cancel sleep timer','إلغاء مؤقت النوم'),icon('moon')+`<span class="fill">${t('Off in','إطفاء بعد')} ${num(d.timer)} ${t('min','دقيقة')}</span><span class="minor">${t('Cancel','إلغاء')}</span>`,'row'):''}${screenRow(id)}</div>`}
+ <div class="pair">${!d.castOnly&&!d.speaker?btn('go:remote','Remote',icon('remote')+t('Remote','التحكم'),'promo'):''}${!d.speaker&&!d.cec?btn('go:cast','Cast',icon('cast')+t('Cast','البث'),d.castOnly?'promo':'subtle'):''}${d.speaker?btn('pick:panel','Devices',t('Devices','الأجهزة'),'subtle'):''}</div>
+ <div class="spread foot">${btn('setup','Setup',t('Set up devices','إعداد الأجهزة'))}${mac?btn('quit','Quit',t('Quit','إنهاء')):btn('refresh','Refresh',icon('refresh')+t('Refresh','تحديث'))}</div>`
+ if(platform==='windows')return winTray(content)
+ return `${bar}${s.open?`<div class="unit">${content}</div>`:''}`
+}
+
+
+function pad(){
+ const keys=['up','left','ok','right','down']
+ const names=ar?['أعلى','يسار','موافق','يمين','أسفل']:['Up','Left','OK','Right','Down']
+ return `<div class="ring" dir="ltr">${keys.map((k,i)=>btn('key:'+k,names[i]+' ('+['↑','←','Enter','→','↓'][i]+')',k==='ok'?'OK':icon(k),'key '+k,`style="grid-area:${['1/2','2/1','2/2','2/3','3/2'][i]}"`)).join('')}</div>`
+}
+function rail(a,k,l,shortcut){
+ return btn(a,`${l} (${shortcut})`,`<span class="round">${icon(k,k==='back'?'flip':'')}</span>${l}`)
+}
+function dock(a,k,l){return btn(a,l,icon(k)+l)}
+function remote(){
+ const id=s.remote,d=state(id)
+ const head=target(id,'remote')+special(id)
+ if(d.offline||d.off||d.waking||d.speaker||d.castOnly)return head+now(id)+meter(id)+(d.castOnly?row('go:cast','cast',t('Open Cast','فتح البث')):'')
+ const keys=`<div class="deck"><div class="rail">${rail('key:back','back',t('Back','رجوع'),'⌫')}${d.pad?rail('touch','touch',t('Pad','لمس'),'c'):''}</div>${pad()}
+ <div class="rail">${rail('key:home','home',t('Home','الرئيسية'),'h')}${rail('help','info',t('Help','المفاتيح'),'?')}</div></div>`
+ const mediaRow=now(id,true)||`<div class="media"><div class="spread"><span class="tag">${d.cec?'HDMI-CEC':t('TV controls','التحكم بالتلفاز')}</span><span class="minor">${d.app||''}</span></div>
+ <div class="transport pill">${ib('key:rewind','prev',t('Rewind','ترجيع'))}${ib('key:play','play',t('Play','تشغيل'))}${ib('key:pause','pause',t('Pause','إيقاف مؤقت'))}${ib('key:stop','stop',t('Stop','إيقاف'))}${ib('key:forward','next',t('Fast forward','تقديم سريع'))}</div></div>`
+ const bottom=d.cec?row('key:input','screen',t('Show this computer','عرض هذا الحاسوب')):`<div class="dock">${dock('apps','apps',t('Apps','التطبيقات'))}${d.pad?dock('type','type',t('Type','كتابة')):''}${platform==='phone'?'':dock('go:cast','cast',t('Cast','البث'))}${dock('more','more',t('More','المزيد'))}</div>`
+ return head+mediaRow+keys+meter(id)+bottom
+}
+function player(){
+ const id=s.cast||s.dest
+ const active=!!s.cast
+ const label=active?t('Casting to','البث إلى'):t('Send to','إرسال إلى')
+ const top=`<div class="spread">${btn('pick:dest',label,icon('cast')+`<span class="fill"><small>${label}</small><span class="line"><strong>${name(id)}</strong>${icon('down')}</span></span>`,'target')}${active?btn('stop',t('Stop casting','إيقاف البث'),icon('stop')+t('Stop','إيقاف'),'subtle'):''}</div>`
+ const i=s.queue[s.index]
+ const dur=times[i]
+ const activeMedia=active?`<div class="illustration">${poster(i)}</div>
+ <div class="spread"><h3 class="trim">${media()}</h3><small>${s.paused?t('Paused','متوقف مؤقتًا'):t('Playing','قيد التشغيل')}</small></div>
+ <input class="progress" aria-label="${t('Seek','تغيير الموضع')}" type="range" dir="ltr" value="${s.pos}" max="${dur}" style="--pct:${100*s.pos/dur}%">
+ <div class="spread times"><span id="elapsed">${time(s.pos)}</span><span>${time(dur)}</span></div>
+ ${transport(id,'cast')}`:`<div class="empty">${icon('cast')}<h3>${t('Choose something to play','اختر مقطعًا للبث')}</h3><p>${t('Pick a video or paste a link.','اختر فيديو أو الصق رابطًا.')}</p></div>`
+ const choose=s.library||!active
+ const tabs=`<div class="tabline">${active?btn('queue','Queue',`${t('Queue','القائمة')} · ${num(s.queue.length)}`,'',`aria-pressed="${!choose}"`):''}
+ ${btn('library','Library',t('Library','المكتبة'),'',`aria-pressed="${choose}"`)}<span class="fill"></span>${ib('link','link',t('Paste link','لصق رابط'))}</div>`
+ const items=choose?[0,1,2,3]:s.queue
+ return top+activeMedia+tabs+items.map((v,j)=>{
+  const current=active&&!choose&&j===s.index
+  const detail=current?t('Now playing','البث الحالي'):time(times[v])
+  return `<div class="line track">${btn(choose?'load:'+v:'jump:'+j,samples[v],`<span class="thumb">${poster(v)}</span><span class="fill"><b>${samples[v]}</b><small ${current?'style="color:var(--accent)"':''}>${detail}</small></span>`,'hero fill')}${current?icon('vol'):choose?(active?ib('add:'+v,'plus',t('Add to queue','إضافة للقائمة')):ib('load:'+v,'play',t('Play','تشغيل'))):ib('remove:'+j,'close',t('Remove from queue','إزالة من القائمة'))}</div>`
+ }).join('')
+}
+const showCast=()=>!state(s.remote).cec||s.cast||(platform!=='linux'&&!state(s.panel).cec&&!state(s.panel).speaker)
+function render(){
+ const linux=platform==='linux',phone=platform==='phone',mac=platform==='mac',win=platform==='windows'
+ $('#theme').hidden=!win
+ $('#theme').innerHTML=winDark?icon('sun')+'Light mode':icon('moon')+'Dark mode'
+ $('#heading').textContent=s.first?'Getting started.':s.only?'A speaker is enough.':phone?'A remote for one hand.':linux?'Two windows, no bar required.':s.panel!==s.remote||(s.cast&&s.cast!==s.remote)?'Which room gets the next command?':state(s.remote).cec?'Only the keys that work.':'One room, three views.'
+ $('#modes').innerHTML=Object.entries(platforms).map(([v,l])=>btn('platform:'+v,l,l,'segment',`aria-pressed="${v===platform}"`)).join('')
+ $('#arabic').textContent=ar?'English':'العربية'
+ $('#reset').innerHTML=icon('refresh')
+ const attrs=`lang="${ar?'ar':'en'}" dir="${ar?'rtl':'ltr'}"`
+ const section=(id,n,a,b,body,after='')=>`<section id="${id}">${cap(n,a,b)}<div ${attrs} class="${id} ${id==='panel'?'':'unit'}" tabindex="-1">${body}</div>${after}</section>`
+ const desc=win?winHint():sample()==='tv'?`<p class="try"><b>Try TV playback</b>Pause Plex or skip a title in Bedroom. The cast in Living room keeps playing.</p>`:sample()!=='movie'&&sample()!=='switch'?'':`<p class="try"><b>Try switching rooms</b>Choose Bedroom in the panel, then open Remote. The cast stays in the living room.<br>${btn('demo:switch','Try two rooms','Try two rooms '+icon('right'),'outlined')}</p>`
+ const all=!s.first&&!s.only
+ const showPanel=!(linux||phone)||!!s.first||s.only
+ let html=showPanel?section('panel','01',win?'System tray':mac?'Menu bar':linux||phone?'Devices':'Bar panel',win?'Windows 11':mac?'SwiftUI':linux||phone?'Setup':'Omarchy',linux||phone?(s.first?entry():target(s.panel,'panel')+meter(s.panel)):panel(),all?desc:''):''
+ if(all){
+  if(phone)html+=section('mobile','01','Phone remote','Web',`<div class="tabline" style="margin:0 0 15px">${(state(s.remote).cec&&!s.cast?['remote']:['remote','cast']).map((v,i)=>btn('tab:'+v,v,i?t('Cast','البث'):t('Remote','التحكم'),'',`aria-pressed="${s.phoneTab===v}"`)).join('')}</div><div class="${s.phoneTab}">${s.phoneTab==='remote'?remote():player()}</div>`)
+  else{
+   html+=section('remote',linux?'01':'02','Remote',win?'Windows':mac?'SwiftUI':'Quickshell',win?winWindow('remote',remote()):remote())
+   if(showCast())html+=section('cast',linux?'02':'03','Cast','Compact view',win?winWindow('cast',player()):player())
+  }
+ }
+ const count=html.split('<section ').length-1
+ $('#demo').className=`study ${view()} ${count===1?'one':count===2?'two':''}`
+ $('#demo').innerHTML=html
+ if(s.lost&&all){s.lost=false;openSheet('lost')}
+}
+function feedback(msg){$('.status').innerHTML=icon('remote')+'<span dir="auto"></span>';$('.status span').textContent=msg}
+const dialog=$('#sheet')
+function closeSheet(){if(dialog.open)dialog.close();modal=''}
+function openSheet(kind,arg=''){
+ let title='', html='',id=s.remote
+ const d=state(id)
+ const prompt=(label,action)=>btn(action,label,label,'promo')
+ const option=(a,k,l,n)=>row(a,k,l,n)
+ const menu=(a,lines)=>lines.map(([k,v])=>option(a+':'+k,'play',v,'')).join('')
+ modal=kind
+ if(kind==='pick'){
+  title=arg==='dest'?t('Cast destination','وجهة البث'):t('Choose device','اختر جهازًا')
+  html='<div class="rows">'+Object.keys(devices).filter(k=>(!s.only||k==='kitchen')&&(arg!=='dest'||(!devices[k].speaker&&!devices[k].cec))).map(k=>{
+   const room=state(k)
+   return row('choose:'+arg+':'+k,room.speaker?'speaker':room.castOnly?'cast':'tv',name(k),room.model+' · '+status(k),s[arg]===k?'check':'')
+  }).join('')+'</div>'
+  if(arg==='panel')html+=`<small>${t('The open remote and active cast keep their targets.','لن تتغير وجهة جهاز التحكم المفتوح أو البث الحالي.')}</small>`
+ }else if(kind==='switch'){
+  title=t('Switch Remote?','تبديل جهاز التحكم؟')
+  html=`<p>${t('Controlling','تتحكم الآن في')} <b>${name(id)}</b>. ${t('Switch controls to','تبديل التحكم إلى')} <b>${name(arg)}</b>?</p>${s.cast?`<p>${t('Casting continues in','يستمر البث في')} ${name(s.cast)}.</p>`:''}`+prompt(t('Switch to ','التبديل إلى ')+name(arg),'switch:'+arg)+btn('close','Cancel',t('Keep ','البقاء في ')+name(id),'subtle')
+ }else if(kind==='help'){
+  title=t('Keyboard shortcuts','مفاتيح الاختصار')
+  const rows=[['↑ ↓ ← →',t('Navigate','التنقل')],['Enter',t('OK','موافق')],['⌫',t('Back','رجوع')],['h',t('Home','الرئيسية')],['+ − / m',d.audio||t('TV volume and mute','الصوت والكتم')],['p',t('Power','الطاقة')],...(d.pad?[['c',t('Touchpad','لوحة اللمس')],['/   t',t('Type or search','كتابة أو بحث')]]:[]),...(playing(id)?[['Space',t('Pause or play cast','إيقاف البث مؤقتًا أو تشغيله')]]:[]),['?',t('Shortcuts','المفاتيح')],['Esc',t('Close sheet','إغلاق')]]
+  html=rows.map(([k,v])=>`<div class="spread">${v}<kbd dir="ltr">${k}</kbd></div>`).join('')
+ }else if(kind==='apps'){
+  title=t('Favourite apps','التطبيقات المفضلة')
+  html=menu('app',['YouTube','Plex','Shahid','Netflix'].map(k=>[k,k]))
+ }else if(kind==='more'){
+  title=name(id)
+  html=option('scenes','scenes',t('Scenes','المشاهد'))+option('inputs','screen',t('Inputs','المداخل'))+option('key:settings','list',t('TV settings','إعدادات التلفاز'))+screenRow(id)
+  if(id==='living'){
+   html+=option('picture:'+id,'eye',d.blank?t('Restore picture','تشغيل الصورة'):t('Blank picture','إطفاء الصورة'))+option('key:peek','tv',t('Live view','عرض مباشر'))+option('tvaudio','vol',t('TV volume only','صوت التلفاز فقط'),t('Leave Sonos unchanged','دون تغيير صوت سونوس'))
+  }
+ }else if(kind==='tvaudio'){
+  title=t('TV volume only','صوت التلفاز فقط')
+  html=`<p>${t('Sonos stays at ','يبقى مستوى صوت سونوس عند ')}${num(state('arc').vol)}.</p><div class="transport pill">${ib('key:TV−','minus','TV −')}${ib('key:TVmute','mute','TV mute')}${ib('key:TV+','plus','TV +')}</div>`
+ }else if(kind==='inputs'){
+  title=t('Inputs','المداخل')
+  html=id==='living'?menu('app',[['HDMI 1','HDMI 1'],['HDMI 2','HDMI 2']]):option('key:inputs','tv',t('Open inputs on TV','فتح المداخل على التلفاز'))
+ }else if(kind==='scenes'){
+  title=t('Scenes','المشاهد')
+  html=option('scene:night','moon',t('Night','الليل'),t('Set volume to 12','ضبط الصوت على ١٢'))+option('scene:film','scenes',t('Movie','فيلم'),t('Open Plex and set volume to 24','فتح Plex وضبط الصوت على ٢٤'))
+ }else if(kind==='display'){
+  title=t('Use as display','استخدام كشاشة')
+  html=option('displayMode:extend','screen',t('Extend','توسيع'))+option('displayMode:mirror','tv',t('Mirror','عكس الشاشة'))+option('displayMode:virtual','screen',t('Virtual monitor only','شاشة افتراضية فقط'))
+  s.displayTarget=arg
+ }else if(kind==='touch'){
+  title=id==='bed'?t('Swipe for arrows','اسحب للتنقل'):t('Touchpad','لوحة اللمس')
+  html=`<div class="touch" dir="ltr"><i></i></div><small>${t('Drag to move. Tap to select.','اسحب للتحريك وانقر للاختيار.')}</small>`
+ }else if(kind==='type'||kind==='lost'||kind==='link'){
+  const link=kind==='link'
+  title=link?t('Paste a link','لصق رابط'):t('Type on ','اكتب على ')+name(id)
+  html=kind==='lost'?`<p>${t('Connection lost while typing. Check the TV field. Rimokon will not resend or delete text.','انقطع الاتصال أثناء الكتابة. تحقق من حقل التلفاز. لن يعيد ريموكون إرسال النص أو يحذفه.')}</p>`+prompt(t('Start fresh','البدء من جديد'),'fresh'):
+   `<small>${t('Demo only. Use sample text.','تجربة فقط. استخدم نصًا تجريبيًا.')}</small><input type="text" id="draft" dir="auto" autocomplete="off" aria-label="${title}" placeholder="${link?'https://…':t('Type here…','اكتب هنا…')}"><div id="choices" class="stack"></div>`
+ }else if(kind==='replace'){
+  title=t('Replace this cast?','استبدال البث الحالي؟')
+  html=`<p>${t('Stop playback in','إيقاف البث في')} ${name(s.cast)} ${t('and restart from the beginning in','وإعادة البث من البداية في')} ${name(arg)}?</p>`+prompt(t('Replace cast','استبدال البث'),'replace:'+arg)+btn('close','Cancel',t('Cancel','إلغاء'),'subtle')
+ }else if(kind==='doctor'){
+  title=t('Check connection','فحص الاتصال')
+  html=`<p>${t('No response. Make sure the device is awake and on this network. Check pairing if it still won’t answer.','لا توجد استجابة. تأكد من تشغيل الجهاز واتصاله بالشبكة، ثم تحقق من الاقتران.')}</p>`+prompt(t('Set up devices','إعداد الأجهزة'),'setup')
+ }else if(kind==='setup'){
+  title=t('Set up devices','إعداد الأجهزة')
+  html=`<p>${t('Rimokon would start setup in a terminal. Accept the prompt or read the code on your device.','سيفتح ريموكون الإعداد في الطرفية. اقبل الطلب أو اقرأ الرمز على جهازك.')}</p>`+prompt(t('Try a paired TV','تجربة تلفاز مقترن'),'demo:movie')
+ }
+ dialog.className=view()
+ dialog.innerHTML=`<div class="unit" lang="${ar?'ar':'en'}" dir="${ar?'rtl':'ltr'}"><div class="spread"><h3 id="sheetHeading">${title}</h3>${ib('close','close',t('Close','إغلاق'))}</div>${rule}<div class="stack">${html}</div></div>`
+ if(!dialog.open){dialog.showModal()}
+ if($('#draft')){$('#draft').focus();draft()}
+ if($('.touch'))touch()
+}
+function draft(){
+ const v=$('#draft').value.trim(),link=/^https?:\/\//i.test(v)
+ const bad=link&&/(?:youtube\.com|youtu\.be)\//i.test(v)&&!/(?:v=|youtu\.be\/|shorts\/|live\/|embed\/)[\w-]{11}(?![\w-])/i.test(v)
+ $('#choices').innerHTML=bad?`<p>${t('Use a link to one video.','استخدم رابط فيديو واحد.')}</p>`:link?row('send:link','cast',t('Play link on ','تشغيل الرابط على ')+name(modal==='link'?s.dest:s.remote)):modal==='link'?'':row('send:tv','type',t('Send to TV field','إرسال إلى حقل التلفاز'))+row('send:search','play',t('Search YouTube','بحث في يوتيوب'))
+}
+function touch(){
+ const pad=$('.touch')
+ let x,y
+ pad.onpointerdown=e=>{x=e.clientX;y=e.clientY;pad.setPointerCapture(e.pointerId)}
+ pad.onpointermove=e=>{
+  if(!pad.hasPointerCapture(e.pointerId))return
+  const r=pad.getBoundingClientRect()
+  pad.firstChild.style.cssText=`left:${Math.max(0,Math.min(r.width-12,e.clientX-r.x-6))}px;top:${Math.max(0,Math.min(r.height-12,e.clientY-r.y-6))}px`
+ }
+ pad.onpointerup=e=>{
+  const dx=e.clientX-x,dy=e.clientY-y
+  const move=Math.hypot(dx,dy)<6?'OK':s.remote==='bed'?Math.abs(dx)>Math.abs(dy)?dx>0?'→':'←':dy>0?'↓':'↑':t('Pointer moved','تحرّك المؤشر')
+  pad.nextElementSibling.textContent=move
+ }
+}
+
+
+function focusView(v){
+ const e=$('#'+(platform==='phone'?'mobile':v)+' .unit')||$('#'+v)
+ if(e){e.focus({preventScroll:true});e.scrollIntoView({block:'nearest'})}
+}
+function setRoom(id){
+ s.remote=id
+ s.lost=false
+ if(!s.cast&&!state(id).cec&&!state(id).speaker)s.dest=id
+}
+function begin(id,index=0){
+ delete state(id).playback
+ s.cast=s.dest=id
+ s.index=index
+ s.paused=false
+ s.pos=0
+ s.library=false
+ state(id).off=false
+}
+function end(){
+ s.cast=''
+ s.library=true
+}
+function leaveSource(id){
+ delete state(id).playback
+ if(playing(id))end()
+}
+function action(cmd,origin='remote'){
+ const [a,b,c]=cmd.split(':')
+ const from=origin==='panel'?s.panel:s.remote
+ const was=modal
+ let msg='', jump=''
+ if(a==='close'){closeSheet();return}
+ if(['help','apps','more','inputs','scenes','touch','type','link','pick','doctor','setup','tvaudio'].includes(a))return openSheet(a,b)
+ if(a==='display'&&!state(b).display)return openSheet('display',b)
+ if(a==='demo'){$('#case').value=b;return reset(b)}
+ if(a==='platform'){platform=b;closeSheet();if(sample()==='switch')return reset();render();feedback(name(s.remote)+' · '+status(s.remote));return}
+ if(a==='choose'&&b==='dest'&&s.cast&&s.cast!==c)return openSheet('replace',c)
+ if(a==='go'&&b==='remote'&&s.panel!==s.remote)return openSheet('switch',s.panel)
+ if(a==='send'&&!$('#draft').value.trim())return $('#draft').focus()
+ closeSheet()
+ switch(a){
+ case 'bar':s.open=!s.open;break
+ case 'restore':jump=b;break
+ case 'minimize':case 'dismiss':
+  s.windows[b]=a==='minimize'?'minimized':'closed'
+  msg=winTitle(b)+' · '+(a==='minimize'?t('Minimized','تم التصغير'):t('Closed','أُغلقت النافذة'))
+  break
+ case 'quit':s.open=false;msg=t('Demo panel closed.','أغلقت لوحة التجربة.');break
+ case 'nextsetup':
+  if(s.first==='install')s.first='setup'
+  else return openSheet('setup')
+  break
+ case 'choose':
+  if(b==='remote')setRoom(c)
+  else if(b==='dest'&&state(c).offline)return openSheet('doctor')
+  else s[b]=c
+  msg=name(c)+' · '+status(c)
+  break
+ case 'switch':setRoom(b);jump='remote';msg=t('Remote now controls ','يتحكم جهاز التحكم الآن في ')+name(b);break
+ case 'go':
+  if(b==='cast'&&!s.cast&&!state(from).cec&&!state(from).speaker)s.dest=from
+  s.phoneTab=b;jump=b
+  msg=b==='cast'&&s.cast?t('Casting to ','البث إلى ')+name(s.cast):name(b==='cast'?s.dest:s.remote)
+  break
+ case 'tab':s.phoneTab=b;break
+ case 'power':{
+  const d=state(b)
+  if(d.waking||d.offline||d.castOnly||d.speaker)return
+  if(!d.off){
+   d.off=true;d.timer=0;d.blank=false;d.display=''
+   leaveSource(b)
+  }else{
+   d.waking=true;d.off=false
+   setTimeout(()=>{if(state(b)===d){d.waking=false;render();feedback(name(b)+' · '+status(b))}},950)
+  }
+  msg=name(b)+' · '+(d.waking?t('Waking…','جارٍ التشغيل…'):status(b));break
+ }
+ case 'retry':state(b).offline=false;msg=name(b)+' · '+t('Reconnected','متصل مجددًا');break
+ case 'picture':state(b).blank=!state(b).blank;msg=name(b)+' · '+status(b);break
+ case 'display':state(b).display='';msg=t('Display disconnected','تم فصل الشاشة');break
+ case 'displayMode':
+  state(s.displayTarget).display=({extend:t('Extended','ممتدة'),mirror:t('Mirroring','انعكاس الشاشة'),virtual:t('Virtual monitor','شاشة افتراضية')})[b]
+  if(b!=='virtual')leaveSource(s.displayTarget)
+  msg=name(s.displayTarget)+' · '+state(s.displayTarget).display;break
+ case 'cancel':state(b).timer=0;msg=t('Sleep timer canceled','أُلغي مؤقت النوم');break
+ case 'mute':case 'minus':case 'plus':{
+  const d=state(b)
+  if(d.off||d.offline||d.waking)return
+  if(a==='mute')d.muted=!d.muted
+  else if(d.vol!==null)d.vol=Math.min(100,Math.max(0,d.vol+(a==='plus'?2:-2)))
+  msg=name(b)+' · '+(a==='mute'?(d.muted?t('Muted','مكتوم'):t('Unmuted','الصوت يعمل')):d.vol===null?(a==='plus'?'+':'−'):num(d.vol));break
+ }
+ case 'toggle':case 'next':case 'prev':{
+  const id=origin==='cast'||(origin==='mobile'&&s.phoneTab==='cast')?s.cast:from
+  const session=playback(id)
+  if(!session)return
+  if(a==='toggle'){
+   session.paused=!session.paused
+  }else{
+   if(!canSkip(session,a))return
+   // Match the caster's Previous command. TV apps handle their own track changes.
+   if(!restartsVideo(session,a)){
+    session.index+=a==='next'?1:-1
+    session.paused=false
+   }
+   session.pos=0
+  }
+  msg=name(id)+' · '+samples[session.queue[session.index]]+' · '+(session.paused?t('Paused','متوقف مؤقتًا'):t('Playing','قيد التشغيل'))
+  break
+ }
+ case 'rew':case 'ff':s.pos=Math.min(times[s.queue[s.index]],Math.max(0,s.pos+(a==='rew'?-10:10)));msg=time(s.pos);break
+ case 'jump':s.index=+b;s.pos=0;s.paused=false;msg=media();break
+ case 'queue':s.library=false;break
+ case 'library':s.library=true;break
+ case 'add':s.queue.push(+b);s.library=false;msg=t('Added to queue','تمت الإضافة إلى القائمة');break
+ case 'remove':s.queue.splice(+b,1);if(+b<s.index)s.index--;msg=t('Removed from queue','تمت الإزالة من القائمة');break
+ case 'load':
+  if(state(s.dest).offline)return openSheet('doctor')
+  s.queue=[+b];begin(s.dest);msg=name(s.cast)+' · '+media();break
+ case 'replace':
+  if(state(b).offline)return openSheet('doctor')
+  s.queue=[s.queue[s.index]];begin(b);msg=t('New cast started from the beginning in ','بدأ بث جديد من البداية في ')+name(b);break
+ case 'stop':msg=t('Stopped casting to ','توقف البث إلى ')+name(s.cast);end();break
+ case 'key':msg=name(s.remote)+' · '+b.toUpperCase();break
+ case 'fresh':s.lost=false;return openSheet('type')
+ case 'send':msg=name(was==='link'?s.dest:s.remote)+' · '+({tv:t('Text sent','تم إرسال النص'),search:t('YouTube search','بحث في يوتيوب'),link:t('Play link requested','طُلب تشغيل الرابط')})[b];break
+ case 'scene':
+  state(audio(s.remote)).vol=b==='night'?12:24
+  if(b==='film'){leaveSource(s.remote);state(s.remote).app='Plex'}
+  msg=name(s.remote)+' · '+b;break
+ case 'app':leaveSource(s.remote);state(s.remote).app=b;msg=name(s.remote)+' · '+b;break
+ case 'refresh':msg=t('Checked ','تم التحقق من ')+name(s.panel);break
+ }
+ const active=document.activeElement?.dataset?.act,area=document.activeElement?.closest('section')?.id
+ if(jump&&platform==='windows')s.windows[jump]='open'
+ render()
+ if(jump)focusView(jump)
+ else if(a==='minimize'||a==='dismiss')$('#'+b+' .window-return')?.focus({preventScroll:true})
+ else if(active&&area){
+  let control=$(`#${area} [data-act="${CSS.escape(active)}"]`)
+  if(control?.disabled&&['next','prev'].includes(active))control=$(`#${area} [data-act="toggle"]`)
+  control?.focus({preventScroll:true})
+ }
+ if(msg)feedback(msg)
+}
+document.addEventListener('click',e=>{
+ if(e.target===dialog){closeSheet();return}
+ const button=e.target.closest('button[data-act]')
+ if(button)action(button.dataset.act,button.closest('section')?.id)
+})
+dialog.addEventListener('cancel',()=>{modal=''})
+document.addEventListener('input',e=>{
+ const el=e.target,id=el.dataset.vol
+ if(el.id==='draft')draft()
+ if(el.type!=='range')return
+ el.style.setProperty('--pct',100*el.value/el.max+'%')
+ if(id){
+  const d=state(id)
+  d.vol=+el.value
+  document.querySelectorAll(`[data-vol="${id}"]`).forEach(i=>{i.value=d.vol;i.style.setProperty('--pct',d.vol+'%')})
+  document.querySelectorAll(`[data-level="${id}"]`).forEach(i=>i.textContent=d.muted?t('Muted','مكتوم'):num(d.vol))
+  feedback(name(id)+' · '+num(d.vol))
+ }else{
+  s.pos=+el.value
+  $('#elapsed').textContent=time(s.pos)
+ }
+})
+document.addEventListener('change',e=>{if(e.target.matches('.progress')){render();$('.progress').focus({preventScroll:true})}})
+document.addEventListener('keydown',e=>{
+ if(e.metaKey||e.altKey||e.ctrlKey||dialog.open||s.first||s.only||e.target.matches('input,select'))return
+ if(platform==='windows'){
+  // Simulate media keys locally. Never register system-wide handlers.
+  const keys={MediaTrackPrevious:'prev',MediaPlayPause:'toggle',MediaTrackNext:'next'}
+  if(e.shiftKey)Object.assign(keys,{ArrowLeft:'prev',P:'toggle',p:'toggle',ArrowRight:'next'})
+  if(Object.hasOwn(keys,e.key)){
+   const session=playback(s.panel),step=keys[e.key]
+   if(!session)return
+   e.preventDefault()
+   if(!e.repeat&&(step==='toggle'||canSkip(session,step)))action(step,'panel')
+   return
+  }
+  if(e.key==='Escape'&&s.open){action('bar','panel');$('#panel [data-act="bar"]').focus();return}
+  if(s.windows.remote!=='open'&&!e.target.closest('#panel,#cast'))return
+ }
+ if(e.target.matches('button')&&['Enter',' '].includes(e.key))return
+ if(e.target.closest('#cast')||(platform==='phone'&&s.phoneTab==='cast'&&e.target.closest('#mobile'))){
+  if(e.key===' '&&s.cast){e.preventDefault();if(!e.repeat)action('toggle','cast')}
+  return
+ }
+ const p=e.target.closest('#panel'),id=p?s.panel:s.remote,d=state(id)
+ const actions={m:'mute:'+audio(id),'+':'plus:'+audio(id),'=':'plus:'+audio(id),'-':'minus:'+audio(id),p:'power:'+id}
+ if(p){
+  if(!d.speaker&&!d.castOnly)Object.assign(actions,{Enter:'go:remote',o:'go:remote'})
+  if(!d.speaker&&!d.cec)actions.c='go:cast'
+  actions.r='refresh'
+ }else if(!d.speaker&&!d.castOnly&&!d.offline&&!d.off&&!d.waking){
+  Object.assign(actions,{ArrowUp:'key:up',ArrowLeft:'key:left',ArrowRight:'key:right',ArrowDown:'key:down',Enter:'key:ok',Backspace:'key:back',h:'key:home','?':'help'})
+  if(d.pad)Object.assign(actions,{'/':'type',t:'type',c:'touch'})
+  if(playback(id))actions[' ']='toggle'
+ }
+ if(actions[e.key]){e.preventDefault();if(!e.repeat||['+','-','=','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.key))action(actions[e.key],p?'panel':'remote')}
+})
+function barAction(e,a){
+ if(!e.target.closest('[data-act="bar"]')||platform!=='omarchy'||s.first)return
+ e.preventDefault()
+ action(a==='refresh'?a:a+':'+audio(s.panel),'panel')
+}
+document.addEventListener('wheel',e=>barAction(e,e.deltaY<0?'plus':'minus'),{passive:false})
+document.addEventListener('auxclick',e=>{if(e.button===1)barAction(e,'mute')})
+document.addEventListener('contextmenu',e=>barAction(e,'refresh'))
+$('#case').innerHTML=Object.entries(cases).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')
+$('#case').onchange=()=>reset()
+$('#theme').onclick=()=>{winDark=!winDark;render()}
+$('#reset').onclick=()=>{ar=false;platform=initialPlatform;winDark=initialDark;$('#case').value='movie';reset()}
+$('#arabic').onclick=()=>{ar=!ar;render();feedback(name(s.remote)+' · '+status(s.remote))}
+// Allow reviews to link to a specific example. Only predefined samples are selectable.
+const params = new URLSearchParams(location.search)
+const initialPlatform = Object.hasOwn(platforms, params.get('platform')) ? params.get('platform') : platform
+const initialDark = params.has('theme') ? params.get('theme')==='dark' : winDark
+platform = initialPlatform
+winDark = initialDark
+if (Object.hasOwn(cases, params.get('setup'))) $('#case').value = params.get('setup')
+ar = params.get('lang') === 'ar'
+reset()
+
+</script>
+</html>

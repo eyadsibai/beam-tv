@@ -207,14 +207,13 @@ func TestTheProxiesInSmallLetters(t *testing.T) {
 	}
 }
 
-// The explicit TV command and the old executable name refuse a nonplain config
+// TV commands refuse an invalid TOML config
 // even when the caller supplies a TV that could otherwise be resolved.
-func TestTVCommandsThroughTheCompatibilityName(t *testing.T) {
+func TestTVCommandsRefuseMalformedSettings(t *testing.T) {
 	h := newSameHome(t)
 	settle(t, h, "# wrong type\ndefault = $A\n[tv.desk]\nkind = 'lg'\nhost = '127.0.0.9'\n", nil)
 	said := "beam: " + h.Path(configFile) + ":2: invalid TOML settings\n"
 	h.With("BEAM_TV=desk").Beam("tv", "on").Want(2, "", said)
-	h.With("BEAM_TV=desk").Run("beam-core", "beam", "tv", "on").Want(2, "", said)
 	h.Beam("on").Want(2, "", said)
 }
 

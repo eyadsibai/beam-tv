@@ -75,7 +75,7 @@ func TestPruneDoesNotWalkNestedPluginThroughSymlink(t *testing.T) {
 func TestHomeAliasOfCheckoutIsRefusedBeforeBuild(t *testing.T) {
 	f := newFixture(t)
 	old := f.srcPath(".local/bin/beam")
-	writeFile(t, old, "old beam\n", 0o755)
+	writeFile(t, old, "old rimokon\n", 0o755)
 	alias := filepath.Join(filepath.Dir(f.src), "home-alias")
 	symlink(t, f.src, alias)
 	f.env.Home = alias
@@ -83,7 +83,7 @@ func TestHomeAliasOfCheckoutIsRefusedBeforeBuild(t *testing.T) {
 	if len(f.commands.commands) != 0 || !strings.Contains(f.err.String(), "checkout and the destination home must be distinct") {
 		t.Errorf("unsafe home accepted: %v, %q", f.commandNames(), f.err.String())
 	}
-	wantFile(t, old, "old beam\n")
+	wantFile(t, old, "old rimokon\n")
 	wantAbsent(t, old+".bak")
 }
 
@@ -92,7 +92,7 @@ func TestInstallDoesNotReplaceCheckoutThroughHomeDirectoryLink(t *testing.T) {
 	symlink(t, f.srcPath(".local/bin"), f.homePath(".local/bin"))
 	f.wantCode(1, "--force")
 	wantLink(t, f.srcPath(".local/bin/dlna"), "beam")
-	wantFile(t, f.srcPath(beamRel), "new beam\n")
+	wantFile(t, f.srcPath(beamRel), "new rimokon\n")
 	wantAbsent(t, f.srcPath(beamRel+".bak"))
 	wantLink(t, f.homePath(".local/bin"), f.srcPath(".local/bin"))
 }
@@ -206,7 +206,7 @@ func TestCanonicalHomeReachesInstallerChild(t *testing.T) {
 	f.wantCode(0)
 	wantFile(t, receipt, actual+"\n")
 	wantLink(t, filepath.Join(actual, beamRel), f.srcPath(beamRel))
-	if !strings.Contains(f.out.String(), "Installed Beam into "+rawHome+"\n") {
+	if !strings.Contains(f.out.String(), "Installed Rimokon into "+rawHome+"\n") {
 		t.Errorf("changed supplied HOME display: %q", f.out.String())
 	}
 }

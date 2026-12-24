@@ -113,7 +113,7 @@ func (b *Beam) run(argv []string, timeout time.Duration, input string) (ok bool,
 	case errors.Is(err, context.DeadlineExceeded):
 		return false, "the TV took too long to answer"
 	case errors.Is(err, context.Canceled):
-		return false, "beam web is stopping"
+		return false, "rimokon web is stopping"
 	case err != nil:
 		return false, "can't run " + filepath.Base(argv[0]) + " (" + command.Why(err) + ")"
 	case r.Code == 0:
@@ -139,7 +139,7 @@ func (b *Beam) status() object {
 	if ok {
 		v, _ := parse([]byte(out))
 		if state, ok = v.(object); !ok {
-			state = object{"error": "beam status didn't return its usual JSON"}
+			state = object{"error": "rimokon status didn't return its usual JSON"}
 		}
 	}
 	state["cast"] = object{}
@@ -282,7 +282,7 @@ func (b *Beam) tvs() (ok bool, msg string, rows []object) {
 	v, _ := parse([]byte(out))
 	list, isList := v.([]any)
 	if !isList {
-		return false, "beam tvs didn't return its usual JSON", nil
+		return false, "rimokon tvs didn't return its usual JSON", nil
 	}
 	for _, v := range list {
 		if row, _ := v.(object); row != nil {

@@ -61,14 +61,14 @@ func TestUse_ANameThatIsntThere(t *testing.T) {
 	}
 	h.wantConf(usual)
 	h.write("", nil)
-	h.Beam("use", "living").Want(2, "", "beam: no TV called 'living' (known: none yet; run: beam setup)\n")
+	h.Beam("use", "living").Want(2, "", "beam: no TV called 'living' (known: none yet; run: rimokon setup)\n")
 }
 
 func TestUse_Usage(t *testing.T) {
 	h := newHome(t)
 	h.write(usual, nil)
 	for _, args := range [][]string{{"use"}, {"use", "living", "bedroom"}} {
-		h.Beam(args...).Want(1, "", "beam: usage: beam use <tv>   (see: beam tvs)\n")
+		h.Beam(args...).Want(1, "", "beam: usage: rimokon use <tv>   (see: rimokon tvs)\n")
 	}
 	h.wantConf(usual)
 }

@@ -42,16 +42,18 @@ type world struct {
 	stop     func()
 	failures int // how many of the same step fail, from that one on
 
-	stopOn       string // the step, by name, that how is about
-	stuck        bool   // a monitor isn't removed
-	late         int    // the new monitor is there only after so many looks
-	hung         time.Duration
+	stopOn       string        // the step, by name, that how is about
+	stuck        bool          // a monitor isn't removed
+	late         int           // the new monitor is there only after so many looks
+	hung         time.Duration // logical time to the expired deadline
+	fakeNow      time.Duration
 	mute         bool   // Hyprland doesn't answer any more
 	upsetBlind   int    // which look after the step that failed gets no answer
 	looks, blind int    // how often the monitors were asked for, and which time there's no answer
 	strange      string // what was done to a monitor that's the user's
 	opening      func() // runs as Moonlight opens
 	closing      func() // and as it's closed
+	removing     func() // before a monitor is removed
 	asks, stopAt int    // how many questions were asked, and at which one a signal comes
 
 	dead    []string // what never answers, once the command is stopped or a step failed
@@ -67,17 +69,52 @@ type world struct {
 	lua    bool     // Hyprland runs from a Lua config: it takes a rule only as Lua
 }
 
-// hangs waits for the end of what never answers, if this is that.
+// A fake-world deadline expires only when a fake reports a non-answer, not
+// because the scheduler was slow. A nested deadline respects its parent's
+// earlier deadline. Advancing logical time also consumes that parent's budget.
+type fakeDeadlineKey struct{}
+
+type fakeDeadline struct {
+	at     time.Duration
+	expire func()
+}
+
+// Preserve the error of a real deadline even though the test decides when it
+// expires by cancelling with a cause.
+type deadlineContext struct{ context.Context }
+
+func (c deadlineContext) Err() error {
+	if context.Cause(c.Context) == context.DeadlineExceeded {
+		return context.DeadlineExceeded
+	}
+	return c.Context.Err()
+}
+
+func (w *world) timeout(ctx context.Context, limit time.Duration) (context.Context, context.CancelFunc) {
+	child, cancel := context.WithCancelCause(ctx)
+	deadline := &fakeDeadline{at: w.fakeNow + limit, expire: func() { cancel(context.DeadlineExceeded) }}
+	// later() deliberately discards cancellation: its nil Done must not retain
+	// a deadline merely because the context still carries its values.
+	if parent, ok := ctx.Value(fakeDeadlineKey{}).(*fakeDeadline); ok && ctx.Done() != nil && parent.at <= deadline.at {
+		deadline = parent
+	}
+	return deadlineContext{context.WithValue(child, fakeDeadlineKey{}, deadline)}, func() { cancel(context.Canceled) }
+}
+
+// hangs advances to the applicable deadline on a configured non-answer.
 func (w *world) hangs(ctx context.Context, what string) bool {
 	if !w.upset || ctx.Err() != nil || !slices.Contains(w.dead, what) {
 		return false
 	}
-	began := time.Now()
-	select {
-	case <-ctx.Done():
-		w.hung = time.Since(began)
-	case <-time.After(20 * time.Second):
-		panic(what + " never answers, and it's waited for")
+	deadline, ok := ctx.Value(fakeDeadlineKey{}).(*fakeDeadline)
+	if !ok {
+		panic(what + " never answers without an event-driven deadline")
+	}
+	w.hung = deadline.at - w.fakeNow
+	w.fakeNow = deadline.at
+	deadline.expire()
+	if ctx.Err() != context.DeadlineExceeded {
+		panic(what + " did not see its deadline expire")
 	}
 	return true
 }
@@ -164,6 +201,9 @@ func (w *world) Create(ctx context.Context, name string) {
 	})
 }
 func (w *world) Remove(ctx context.Context, name string) {
+	if w.removing != nil {
+		w.removing()
+	}
 	if name != "HEADLESS-2" {
 		w.strange = "removed " + name
 	}
@@ -530,7 +570,7 @@ func TestEndedAtEveryStep(t *testing.T) {
 // A program that never answers while the desktop is put back holds the command up for a
 // while only. What wasn't put back for it is told, and the next off does it.
 func TestNothingAnswersInTheUndo(t *testing.T) {
-	const tries = " (beam screen off tries again)"
+	const tries = " (rimokon screen off tries again)"
 	all := []string{"stop " + unit, "gone", "remove", "monitors", "default", "sound", "start " + usersOwn}
 	for _, c := range []struct {
 		before []string
@@ -573,7 +613,7 @@ func TestNothingAnswersInTheUndo(t *testing.T) {
 			out.Reset()
 			what := fmt.Sprintf("%s, stopped at %s, %v dead", c.args, c.at, dead)
 			now := again(s)
-			now.hurry = 0.03
+			now.testTimeout = w.timeout
 			now.Run(ctx, strings.Fields(c.args))
 			stop()
 			if said := out.String(); !strings.HasPrefix(said, c.says) {
@@ -615,7 +655,7 @@ func TestTheSoundThatWasntPutBack(t *testing.T) {
 	w.stopOn, w.how, w.dead = "run", "after", []string{"default"}
 	w.stop = func() { w.connect(); stop() }
 	one := again(s)
-	one.hurry = 0.03
+	one.testTimeout = w.timeout
 	one.Run(ctx, []string{"on"})
 	if !strings.Contains(out.String(), "couldn't put back the sound") || noted(s.sinkFile()) != "hdmi" {
 		t.Errorf("noted %q: %s", noted(s.sinkFile()), out)
@@ -688,8 +728,8 @@ func TestOnlyItsOwnMonitor(t *testing.T) {
 // What the undo can't do for want of an answer is told, and off does it later.
 func TestHyprlandGoesQuiet(t *testing.T) {
 	for _, c := range []struct{ before, args, at, says string }{
-		{"", "on", "create", "tv-screen: couldn't remove the monitor TV (beam screen off tries again)\n"},
-		{"", "on", "rule", "tv-screen: couldn't remove the monitor HEADLESS-2 (beam screen off tries again)\n"},
+		{"", "on", "create", "tv-screen: couldn't remove the monitor TV (rimokon screen off tries again)\n"},
+		{"", "on", "rule", "tv-screen: couldn't remove the monitor HEADLESS-2 (rimokon screen off tries again)\n"},
 		{"headless on", "on --mode 1280x720@60", "run", "tv-screen: couldn't give the monitor HEADLESS-2 its mode from before again (3840x2160@60)\n"},
 	} {
 		w, s, out := newWorld(t)
@@ -727,7 +767,7 @@ func TestOneLookThatFailsInTheUndo(t *testing.T) {
 }
 
 const (
-	toldTV    = "tv-screen: couldn't put back what the TV showed: no answer in time (beam screen off tries again)\n"
+	toldTV    = "tv-screen: couldn't put back what the TV showed: no answer in time (rimokon screen off tries again)\n"
 	toldWont  = "tv-screen: couldn't put back what the TV showed: it won't open netflix, so it's on its Home screen\n"
 	toldIsOff = "wireless screen off\n"
 )
@@ -759,7 +799,7 @@ func TestTheTVNeverAnswersOff(t *testing.T) {
 		for i, want := range [][2]string{{c.says, c.app}, {c.then, c.last}} {
 			out.Reset()
 			one := again(s)
-			one.hurry = 0.03
+			one.testTimeout = w.timeout
 			if code := one.Run(context.Background(), []string{"off"}); code != 0 || out.String() != want[0]+toldIsOff || w.app != want[1] ||
 				len(w.mons) != 1 || w.units[unit] {
 				t.Errorf("%s, off %d: exit %d, the TV shows %s: %s", c.name, i+1, code, w.app, out)
@@ -770,6 +810,25 @@ func TestTheTVNeverAnswersOff(t *testing.T) {
 			}
 			w.upset, w.dead = false, nil
 		}
+	}
+}
+
+// A slow but responsive monitor is not the device that never answers.
+// Model a scheduling delay longer than the formerly scaled 300 ms monitor
+// deadline. This delay is fake work, not a time bound on the assertion.
+func TestTheTVNeverAnswersOffSlowMonitor(t *testing.T) {
+	w, s, out := newWorld(t)
+	if code := again(s).Run(context.Background(), []string{"on"}); code != 0 {
+		t.Fatalf("on: exit %d: %s", code, out)
+	}
+	w.upset, w.dead = true, []string{"launch netflix"}
+	w.removing = func() { time.Sleep(400 * time.Millisecond) }
+	out.Reset()
+	one := again(s)
+	one.testTimeout = w.timeout
+	if code := one.Run(context.Background(), []string{"off"}); code != 0 || len(w.mons) != 1 || w.units[unit] ||
+		out.String() != toldTV+toldIsOff {
+		t.Errorf("off: exit %d, monitors %v: %s", code, w.mons, out)
 	}
 }
 
@@ -812,7 +871,7 @@ func TestAnOnAfterATVThatDidntAnswer(t *testing.T) {
 			again(s).Run(context.Background(), []string{"on"})
 			w.upset, w.dead = true, []string{"launch netflix"}
 			one := again(s)
-			one.hurry = 0.03
+			one.testTimeout = w.timeout
 			one.Run(context.Background(), []string{"off"})
 			w.upset, w.dead, w.app = false, nil, shows
 			if !exists(s.closedFile()) {
@@ -858,7 +917,7 @@ func TestTheTVNeverAnswersTheOthers(t *testing.T) {
 			w, s, out := newWorld(t)
 			ctx, stop := context.WithCancel(context.Background())
 			one := again(s)
-			one.hurry = 0.03
+			one.testTimeout = w.timeout
 			freeze := func() {
 				if w.refuses = refuses; refuses == "" {
 					w.upset, w.dead = true, []string{"launch netflix"}
@@ -1180,13 +1239,12 @@ func TestSystemdNeverAnswers(t *testing.T) {
 		w, s, out := newWorld(t)
 		w.upset, w.dead = true, []string{dead}
 		one := again(s)
-		one.hurry = 0.005 // 110 s is 550 ms
-		began := time.Now()
+		one.testTimeout = w.timeout
 		if code := one.Run(context.Background(), []string{"on"}); code != 1 || !strings.HasPrefix(out.String(), "tv-screen: "+stuck) {
 			t.Errorf("%s: exit %d, %s", dead, code, out)
 		}
-		if took := time.Since(began); took > 5*time.Second {
-			t.Errorf("%s: it took %v", dead, took)
+		if w.hung <= 0 || w.hung > stopLimit {
+			t.Errorf("%s: unexpected deadline %v", dead, w.hung)
 		}
 	}
 }
@@ -1198,7 +1256,7 @@ func TestTheMonitorStays(t *testing.T) {
 		ctx, stop := context.WithCancel(context.Background())
 		w.stopOn, w.how, w.stop, w.stuck, w.late = "create", "after", stop, late == 0, late
 		again(s).Run(ctx, []string{"on"})
-		said := strings.Contains(out.String(), "couldn't remove the monitor HEADLESS-2 (beam screen off tries again)")
+		said := strings.Contains(out.String(), "couldn't remove the monitor HEADLESS-2 (rimokon screen off tries again)")
 		if late > 0 {
 			if said || len(w.mons) != 1 {
 				t.Errorf("late: %v, %s", w.mons, out)
@@ -1237,7 +1295,7 @@ func TestTheTVDoesntAnswerOff(t *testing.T) {
 	if err := note(s.closedFile(), "yes"); err != nil {
 		t.Fatal(err)
 	}
-	const told = "tv-screen: couldn't put back what the TV showed: no answer in time (beam screen off tries again)\n"
+	const told = "tv-screen: couldn't put back what the TV showed: no answer in time (rimokon screen off tries again)\n"
 	for _, c := range []struct{ shows, says, then string }{{"", told, ""}, {"home", "", "netflix"}} {
 		out.Reset()
 		w.app = c.shows
@@ -1258,11 +1316,10 @@ func TestTheTVNeverAnswersASignal(t *testing.T) {
 	w.steps, w.stopOn, w.how, w.dead = nil, "run", "before", []string{"launch netflix"}
 	w.stop = stop
 	one := again(s)
-	one.hurry = 0.05 // 5 s is 250 ms, and off's 12 s would be 600
-	began := time.Now()
+	one.testTimeout = w.timeout
 	one.Run(ctx, []string{"mirror"})
-	if took := time.Since(began); w.hung == 0 || w.hung > 450*time.Millisecond {
-		t.Errorf("it waited %v for the TV, in %v: %s", w.hung, took, out)
+	if w.hung != hurriedPatience {
+		t.Errorf("TV deadline %v, want %v: %s", w.hung, hurriedPatience, out)
 	}
 }
 
@@ -1330,7 +1387,7 @@ func TestOthersAtAnyMoment(t *testing.T) {
 				what := fmt.Sprintf("%v, then %v at question %d: %s", first, others, at, out)
 				if others[len(others)-1] != "off" {
 					// (a failed switch doesn't open one again that was opened by hand, and says so)
-					told := before == "home" && strings.Contains(out.String(), "beam screen on opens it")
+					told := before == "home" && strings.Contains(out.String(), "rimokon screen on opens it")
 					if w.app != "moonlight" && !told || len(w.mons)+len(w.units) < 3 {
 						t.Errorf("%s: the TV shows %s", what, w.app)
 					}
@@ -1366,8 +1423,8 @@ func TestItsTurnNeverComes(t *testing.T) {
 	began := time.Now()
 	code := one.Run(context.Background(), []string{"off"})
 	if took := time.Since(began); code != 1 || took < 600*time.Millisecond || took > 20*time.Second ||
-		out.String() != "tv-screen: waiting for another beam screen command to finish\n"+
-			"tv-screen: another beam screen command is still at work; try again in a moment\n" {
+		out.String() != "tv-screen: waiting for another rimokon screen command to finish\n"+
+			"tv-screen: another rimokon screen command is still at work; try again in a moment\n" {
 		t.Errorf("exit %d after %v: %s", code, took, out)
 	}
 }
@@ -1383,11 +1440,22 @@ func (l *lets) Write(b []byte) (int, error) {
 	return l.Buffer.Write(b)
 }
 
+// The lock loop checks Done after finding the lock held. Use that event to
+// release the second lock, since the second wait deliberately prints nothing.
+type lockWaitContext struct {
+	context.Context
+	waiting func()
+}
+
+func (c lockWaitContext) Done() <-chan struct{} {
+	c.waiting()
+	return c.Context.Done()
+}
+
 // A command that waits its turn twice (for the desktop's part, then for Moonlight) says so once.
 func TestItWaitsTwice(t *testing.T) {
 	_, s, _ := newWorld(t)
 	one := again(s)
-	one.hurry = 0.01 // it's said after 20 ms
 	out := &lets{}
 	one.Err = out
 	for i := range 2 {
@@ -1399,16 +1467,25 @@ func TestItWaitsTwice(t *testing.T) {
 			t.Fatal(err)
 		}
 		letGo := sync.OnceFunc(func() { dir.Close() })
+		t.Cleanup(letGo)
 		out.then = letGo
+		var ctx context.Context = context.Background()
+		waited := false
 		if i == 1 {
-			time.AfterFunc(200*time.Millisecond, letGo)
+			ctx = lockWaitContext{Context: ctx, waiting: func() {
+				waited = true
+				letGo()
+			}}
 		}
 		did := false
-		if err := one.locked(context.Background(), func(func()) error { did = true; return nil }); err != nil || !did {
+		if err := one.locked(ctx, func(func()) error { did = true; return nil }); err != nil || !did {
 			t.Errorf("turn %d: %v", i+1, err)
 		}
+		if i == 1 && !waited {
+			t.Error("the second lock was never waited for")
+		}
 	}
-	if out.String() != "tv-screen: waiting for another beam screen command to finish\n" {
+	if out.String() != "tv-screen: waiting for another rimokon screen command to finish\n" {
 		t.Errorf("it said %q", out.String())
 	}
 }
@@ -1423,7 +1500,7 @@ func TestAnotherProgramsMonitor(t *testing.T) {
 		left  []string // after an off
 	}{
 		{[]string{"HEADLESS-5", "TV"}, 0, "TV is an extra screen: TV ", []string{"eDP-1", "HEADLESS-5"}},
-		{[]string{"HEADLESS-2", "HEADLESS-5"}, 1, "tv-screen: the monitor HEADLESS-5 may be one that beam screen asked Hyprland for; " +
+		{[]string{"HEADLESS-2", "HEADLESS-5"}, 1, "tv-screen: the monitor HEADLESS-5 may be one that rimokon screen asked Hyprland for; " +
 			"if you don't need it, remove it: hyprctl output remove HEADLESS-5\n", []string{"eDP-1", "HEADLESS-2", "HEADLESS-5"}},
 	} {
 		w, s, out := newWorld(t)
@@ -1451,7 +1528,7 @@ func TestAnotherProgramsMonitor(t *testing.T) {
 // Hyprland made the monitor and stopped answering before its name was known: the next command
 // finds TV by itself, and of one that an older Hyprland named it says what it may be.
 func TestAMonitorWhoseNameIsntKnown(t *testing.T) {
-	const stray = "tv-screen: the monitor HEADLESS-2 may be one that beam screen asked Hyprland for; if you don't need it, " +
+	const stray = "tv-screen: the monitor HEADLESS-2 may be one that rimokon screen asked Hyprland for; if you don't need it, " +
 		"remove it: hyprctl output remove HEADLESS-2\n"
 	for _, made := range []string{"TV", "HEADLESS-2"} {
 		for _, next := range []string{"off", "on"} {
@@ -1461,7 +1538,7 @@ func TestAMonitorWhoseNameIsntKnown(t *testing.T) {
 			ctx, stop := context.WithCancel(context.Background())
 			w.stopOn, w.how, w.stop = "create", "after", func() { w.mute = true; stop() }
 			again(s).Run(ctx, []string{"on"})
-			if !strings.Contains(out.String(), "couldn't remove the monitor TV (beam screen off tries again)\n") {
+			if !strings.Contains(out.String(), "couldn't remove the monitor TV (rimokon screen off tries again)\n") {
 				t.Errorf("%s: %s", made, out)
 			}
 			w.mute, w.stopOn, w.at, w.makes = false, "", 0, []string{"TV"}
@@ -1520,7 +1597,7 @@ func TestThePrivateSettings(t *testing.T) {
 
 // Where the sound was stays noted while the sound server doesn't run, and that's said.
 func TestTheSoundServerIsGone(t *testing.T) {
-	const told = "tv-screen: couldn't put back the sound: no answer in time (beam screen off tries again)\n"
+	const told = "tv-screen: couldn't put back the sound: no answer in time (rimokon screen off tries again)\n"
 	for _, how := range []string{"off", "a failed on"} {
 		w, s, out := newWorld(t)
 		w.def = "hdmi" // not the first, which off would take without a note
@@ -1561,13 +1638,12 @@ func TestATVThatNeverWakes(t *testing.T) {
 	w, s, out := newWorld(t)
 	w.asleep, w.dead = true, []string{"on"}
 	one := again(s)
-	one.Pace = 0.001 // 35 s is 35 ms
-	began := time.Now()
+	one.testTimeout = w.timeout
 	if code := one.Run(context.Background(), []string{"on"}); code != 0 || !strings.Contains(out.String(), "TV didn't answer yet; trying anyway\n") {
 		t.Errorf("exit %d: %s", code, out)
 	}
-	if took := time.Since(began); took > 10*time.Second {
-		t.Errorf("it took %v", took)
+	if want := one.paced(wakePatience); w.hung != want {
+		t.Errorf("wake deadline %v, want %v", w.hung, want)
 	}
 }
 
@@ -1577,7 +1653,7 @@ func TestMoonlightBehindTheApp(t *testing.T) {
 	again(s).Run(context.Background(), []string{"on"})
 	w.upset, w.dead = true, []string{"close moonlight"}
 	one := again(s)
-	one.hurry = 0.03
+	one.testTimeout = w.timeout
 	if one.Run(context.Background(), []string{"off"}); w.app != "netflix" || w.units[unit] {
 		t.Errorf("the TV shows %s, units %v", w.app, w.units)
 	}

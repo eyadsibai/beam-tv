@@ -22,8 +22,8 @@ const (
 	lgMoonlight = "com.limelight.webos"
 	lgHome      = "com.webos.app.home"
 	// installIt is what on says when Moonlight can't be opened on an LG TV
-	installIt = "Install Moonlight on the TV with 'beam devmode install moonlight', then pair once: beam screen pair " +
-		"(beam screen setup checks it all)\n"
+	installIt = "Install Moonlight on the TV with 'rimokon devmode install moonlight', then pair once: rimokon screen pair " +
+		"(rimokon screen setup checks it all)\n"
 )
 
 // lgLaunch is a launch the LG TV got.
@@ -165,7 +165,7 @@ func TestLG_ASwitchThatsStoppedSaysMoonlightWasClosed(t *testing.T) {
 	h.Hold("systemd-run", "before", 20)
 	h.Interrupt(syscall.SIGTERM, "tv-screen", "mirror").Want(143, "",
 		"tv-screen: couldn't start the wireless screen; putting back the screen from before and the sound\n"+
-			"tv-screen: the screen from before is on again, but Moonlight was closed on the TV: beam screen on opens it\n")
+			"tv-screen: the screen from before is on again, but Moonlight was closed on the TV: rimokon screen on opens it\n")
 	h.wantApp("netflix") // not the Home screen
 	h.ok(extended+streaming, "", "on")
 }
@@ -348,7 +348,7 @@ func TestLG_OffLeavesAnotherAppAlone(t *testing.T) {
 
 func TestLG_NeverPaired(t *testing.T) {
 	h, tv := newLG(t)
-	h.ok(extended+"Moonlight opened on the TV; pair it once (beam screen pair) and it will connect by itself after "+
+	h.ok(extended+"Moonlight opened on the TV; pair it once (rimokon screen pair) and it will connect by itself after "+
 		"that\n", "", "on")
 	tv.wantLaunches(lgLaunch{lgMoonlight, nil})
 }

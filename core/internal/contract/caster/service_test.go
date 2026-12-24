@@ -147,7 +147,7 @@ func TestServicePortTaken(t *testing.T) {
 	}
 	f.fails("nothing is playing", "pause")
 	f.ok("play", f.video("a.mp4", nil, nil))
-	pattern := regexp.MustCompile(fmt.Sprintf(`^can't listen on \S+ port %d \(.*\)[:;] .*, or set DLNA_PORT to a free port and run: cast quit; beam firewall$`, f.port))
+	pattern := regexp.MustCompile(fmt.Sprintf(`^can't listen on \S+ port %d \(.*\)[:;] .*, or set DLNA_PORT to a free port and run: cast quit; rimokon firewall$`, f.port))
 	f.until(object{"state": "error", "message": func(v any) bool { return pattern.MatchString(text(v)) }})
 }
 

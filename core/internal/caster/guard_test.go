@@ -339,7 +339,7 @@ func TestWhyItIsKept(t *testing.T) {
 		page      *Page
 		says, log string
 	}{
-		{"http://nas.example:9000/v", "192.168.1.5", home, "leads to port 9000 of 192.168.1.5. For a link to a server at home Beam goes to that server and the link's own port only, here 8096", "the link's video leads to another port at home"},
+		{"http://nas.example:9000/v", "192.168.1.5", home, "leads to port 9000 of 192.168.1.5. For a link to a server at home Rimokon goes to that server and the link's own port only, here 8096", "the link's video leads to another port at home"},
 		{"http://192.168.1.5:9000/v", "192.168.1.5", home, "leads to port 9000 of 192.168.1.5. For", "the link's video leads to another port at home"},
 		{"http://tv.example:8096/v", "192.168.1.7", home, "leads to 192.168.1.7, on this computer or the home network", "the link's video leads to this computer or the home network"},
 		{"https://ads.example/v", "0.0.0.0", nil, "leads nowhere (0.0.0.0): a DNS blocker", "a DNS blocker may be blocking the link's video"},
@@ -348,7 +348,7 @@ func TestWhyItIsKept(t *testing.T) {
 		{"https://cdn.example/v", "198.18.0.7", nil, "leads to 198.18.0.7. VPN and proxy apps", "the link's video leads to an address that a VPN or proxy app made up"},
 		{"https://cdn.example/v", "fc00::7", nil, "leads to fc00::7. VPN and proxy apps", "the link's video leads to an address that a VPN or proxy app made up"},
 		{"https://cdn.example/v", "fc00:4000::7", nil, "leads to fc00:4000::7, on this", "the link's video leads to this computer or the home network"},
-		{"http://nas.example:8096/v", "192.168.1.5", &Page{URL: "http://nas.example:8096/w", missed: true}, "the link's server, 192.168.1.5, didn't answer when Beam first tried it", "the link's server didn't answer at first"},
+		{"http://nas.example:8096/v", "192.168.1.5", &Page{URL: "http://nas.example:8096/w", missed: true}, "the link's server, 192.168.1.5, didn't answer when Rimokon first tried it", "the link's server didn't answer at first"},
 		{"http://tv.example:8096/v", "192.168.1.7", &Page{URL: "http://nas.example:8096/w", missed: true}, "leads to 192.168.1.7, on this computer", "the link's video leads to this computer or the home network"},
 		{"http://nas.example:8096/v", "192.168.1.5", &Page{URL: "http://nas.example:8096/w", public: true}, "the link's server, nas.example, is at 192.168.1.5 on the home network, but by a name that anyone could have",
 			"the link's server is at home by a name that anyone could have"},
@@ -1680,7 +1680,7 @@ func TestALinkThatLeadsHomeWakesNoTV(t *testing.T) {
 	inner := hosting(t, "127.0.0.1", "0", map[string]string{"/v.mp4": "film"})
 	out := hosting(t, web, "0", map[string]string{"/to": "-> " + inner.url + "/v.mp4", "/v.mp4": mpd, "/v.m3u8": "#EXTM3U\nhttps:127.0.0.1/x\n"})
 	for _, c := range []struct{ found, message, log string }{
-		{`{"url": "` + inner.url + `/v.mp4"}`, "the link's video leads to 127.0.0.1, on this computer or the home network. Beam goes there only for a link that is at that " +
+		{`{"url": "` + inner.url + `/v.mp4"}`, "the link's video leads to 127.0.0.1, on this computer or the home network. Rimokon goes there only for a link that is at that " +
 			"address itself; if it's your own server, give its link", "the link's video leads to this computer or the home network"},
 		{`{"url": "` + out.url + `/to"}`, "the link's video leads to 127.0.0.1, on this", "the link's video leads to this computer or the home network"},
 		{`{"requested_formats": [{"url": "` + out.url + `/none"}, {"url": "` + out.url + `/to"}]}`, "the link's video leads to 127.0.0.1, on this", "the link's video leads to this"},
@@ -1697,7 +1697,7 @@ func TestALinkThatLeadsHomeWakesNoTV(t *testing.T) {
 		if k.state != "error" || !strings.HasPrefix(k.message, c.message) || len(k.runs) != 0 {
 			t.Errorf("%s: %s (%s), ran %q", c.found, k.state, k.message, k.runs)
 		}
-		log, _ := os.ReadFile(filepath.Join(k.dir, "state", "beam", "beam.log"))
+		log, _ := os.ReadFile(filepath.Join(k.dir, "state", "rimokon", "beam.log"))
 		if !strings.Contains(string(log), "error (url, 1 of 1): "+c.log) || strings.Contains(string(log), "127.0.0.1") || strings.Contains(string(log), "::1") {
 			t.Errorf("log: %s", log)
 		}

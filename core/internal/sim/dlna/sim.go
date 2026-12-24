@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 	"unicode"
 
 	"github.com/eyadsibai/beam-tv/core/internal/py"
@@ -174,6 +175,9 @@ func (s *Sim) ReportTransitionBetween(from, until int) {
 
 // Ends tells the player to stop by itself, without recording a Stop action.
 func (s *Sim) Ends(near int) { s.player.Ends(near) }
+
+// GoesOnLate has the clock of the video that's playing go on from where it is d from now.
+func (s *Sim) GoesOnLate(d time.Duration) { s.player.GoesOnLate(d) }
 
 // SaysLoading has it play what it is given while it says it is still loading: state, such as
 // TRANSITIONING or an LG's LG_TRANSITIONING, instead of PLAYING, with its clock at 0:00 all

@@ -141,7 +141,7 @@ var (
 		Help: "see the Hyprland installation guide for your distribution at https://wiki.hypr.land/Getting-Started/Installation/",
 	}
 	WebOSDevManager = Commands{
-		Help: "Download and open the app from https://github.com/webosbrew/dev-manager-desktop/releases/latest. To launch it with Beam, put webos-dev-manager or dev-manager-desktop on your PATH",
+		Help: "Download and open the app from https://github.com/webosbrew/dev-manager-desktop/releases/latest. To launch it with Rimokon, put webos-dev-manager or dev-manager-desktop on your PATH",
 	}
 )
 

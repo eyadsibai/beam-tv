@@ -29,7 +29,7 @@ import (
 
 const (
 	extension = "chrome-extension://abcdefghijklmnopabcdefghijklmnop"
-	notJSON   = "beam status didn't return its usual JSON"
+	notJSON   = "rimokon status didn't return its usual JSON"
 	tokenFile = "state/beam/web-token"
 	logFile   = "state/beam/beam.log"
 	launcher  = "install/bin/beam"
@@ -362,7 +362,7 @@ func (w *remote) nothingLeaked() {
 	log, _ := os.ReadFile(w.Path(logFile))
 	for _, secret := range secrets {
 		if bytes.Contains(log, []byte(secret)) {
-			w.t.Error("private text reached Beam's log")
+			w.t.Error("private text reached Rimokon's log")
 		}
 		for _, c := range w.calls() {
 			for _, arg := range c.Argv {

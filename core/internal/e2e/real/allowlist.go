@@ -76,6 +76,9 @@ func allowedArgs(r *runner, args []string) bool {
 		if optionalPublicDomain(r, args) != "" {
 			return true
 		}
+		if allowedTiming(r, args) {
+			return true
+		}
 		// The public video's pause and play, while YouTube plays it.
 		if r.intent.optional.publicYouTube && (slices.Equal(args, []string{"tv", "pause"}) || slices.Equal(args, []string{"tv", "play"})) {
 			return true
@@ -122,6 +125,18 @@ func allowedArgs(r *runner, args []string) bool {
 		return validPort(args[4])
 	}
 	return false
+}
+
+// allowedTiming are the timing journeys' own commands, in a run that asked for journeys by name.
+func allowedTiming(r *runner, args []string) bool {
+	if r.intent.run == nil || len(args) < 2 || args[0] != "cast" {
+		return false
+	}
+	if len(args) == 3 && args[1] == "seek" {
+		n, err := strconv.Atoi(args[2])
+		return err == nil && n >= 0 && n < timingClipSeconds && args[2] == strconv.Itoa(n)
+	}
+	return len(args) == 2 && (args[1] == "pause" || args[1] == "resume" || args[1] == filepath.Join(r.root, "Videos", timingClipName))
 }
 
 // nearSpeaker is the same bounded two-point move as the real Sonos journey.
@@ -171,6 +186,10 @@ func allowedSpeakerJourneyArgs(r *runner, args []string) bool {
 			}
 			if strings.HasPrefix(saved.App, "com.webos.app.hdmi") {
 				if slices.Equal(args, []string{"tv", "input", "HDMI_" + strings.TrimPrefix(saved.App, "com.webos.app.hdmi")}) {
+					return true
+				}
+			} else if saved.App == "com.webos.app.home" {
+				if slices.Equal(args, []string{"tv", "key", "HOME"}) {
 					return true
 				}
 			} else if slices.Equal(args, []string{"tv", "app", saved.App}) {

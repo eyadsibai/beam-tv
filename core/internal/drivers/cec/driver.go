@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
-	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/textfmt"
 )
 
 func init() { device.Register("cec", New) }
@@ -55,7 +55,7 @@ func (d *Driver) adapter() (string, error) {
 		a = "auto"
 	}
 	if !adapterRE.MatchString(a) {
-		return "", device.Errorf(device.ErrCantDo, py.Repr(a)+" isn't an adapter cec-client knows; see: beam adapters")
+		return "", device.Errorf(device.ErrCantDo, textfmt.Repr(a)+" isn't an adapter cec-client knows; see: rimokon adapters")
 	}
 	return a, nil
 }
@@ -77,7 +77,7 @@ func (d *Driver) tvAddress() (int, error) {
 // pyIntBase0 is Python's int(s, 0): white space around, a sign, a 0x, 0o or 0b prefix (or
 // none: decimal, without leading zeros), _ between digits.
 func pyIntBase0(s string) (int, bool) {
-	t := py.Strip(s)
+	t := textfmt.Strip(s)
 	neg := false
 	if t != "" && (t[0] == '+' || t[0] == '-') {
 		neg, t = t[0] == '-', t[1:]
@@ -108,7 +108,7 @@ func pyIntBase0(s string) (int, bool) {
 		v := -1
 		switch {
 		case base == 10:
-			v = py.DigitValue(r)
+			v = textfmt.DigitValue(r)
 		case r >= '0' && r <= '9':
 			v = int(r - '0')
 		case r >= 'a' && r <= 'f':
@@ -165,7 +165,7 @@ func (d *Driver) TurnOff(ctx context.Context) (string, error) {
 // that's the only input there is to pick (design #102, Q4).
 func (d *Driver) ActiveSource(ctx context.Context, args []string) (string, error) {
 	if len(args) > 0 {
-		return "", device.Errorf(device.ErrCantDo, "over HDMI-CEC, input switches the TV to this computer: beam input")
+		return "", device.Errorf(device.ErrCantDo, "over HDMI-CEC, input switches the TV to this computer: rimokon input")
 	}
 	if _, err := d.runOnce(ctx, "as", d.waits.active); err != nil {
 		return "", err
@@ -191,6 +191,11 @@ func (d *Driver) Connect(ctx context.Context, mode device.PairMode) (device.Sess
 
 // session is cec-client held open while a command needs it.
 type session struct {
+	// HDMI-CEC has no apps or inputs to list: beam says the TV can't (its own SetInput
+	// switches the TV to this computer).
+	device.NoApps
+	device.NoInputs
+
 	d *Driver
 	b bus
 }
@@ -317,9 +322,9 @@ func (s *session) Volume(ctx context.Context) (device.Volume, error) {
 func (s *session) SetVolume(ctx context.Context, change device.VolumeChange) error {
 	switch {
 	case change.Step > 0:
-		return s.press(ctx, []string{"VOLUMEUP"})
+		return s.policyPress(ctx, "VOLUMEUP")
 	case change.Step < 0:
-		return s.press(ctx, []string{"VOLUMEDOWN"})
+		return s.policyPress(ctx, "VOLUMEDOWN")
 	}
 	_, err := s.SetLevel(ctx, change.To)
 	return err
@@ -328,13 +333,38 @@ func (s *session) SetVolume(ctx context.Context, change device.VolumeChange) err
 // SetLevel steps the audio system's volume towards to, a press at a time (device.Leveler):
 // at most 60 presses, giving up after 3 that change nothing, and stopping once past it.
 func (s *session) SetLevel(ctx context.Context, to int) (int, error) {
+	if _, err := s.bus(ctx); err != nil {
+		return 0, err
+	}
+	var level int
+	err := s.audioTarget().ChangeVolume(ctx, device.VolumeChange{To: to}, 0, s.Volume, func(ch device.VolumeChange, _ int, active bool) error {
+		var err error
+		level, err = s.setLevel(ctx, ch.To, active)
+		return err
+	})
+	return level, err
+}
+
+func (s *session) setLevel(ctx context.Context, to int, limited bool) (int, error) {
 	b, a, err := s.level(ctx)
 	if err != nil {
 		return 0, err
 	}
 	want, now, steps, stuck := min(to, 100), a.level, 0, 0
+	hasQuietHours, err := s.audioTarget().HasQuietHours(ctx)
+	if err != nil {
+		return 0, err
+	}
 	for now != want && steps < maxSteps && stuck < 3 {
 		up := now < want
+		if limited && up {
+			break
+		}
+		if hasQuietHours && up {
+			if err := s.audioTarget().CheckVolumeRetry(ctx, device.VolumeChange{Step: 1}); err != nil {
+				return now, err
+			}
+		}
 		got, ok, err := b.volStep(ctx, up)
 		if err != nil {
 			return 0, err
@@ -356,14 +386,46 @@ func (s *session) SetLevel(ctx context.Context, to int) (int, error) {
 // without one, it presses the TV's own Mute Function or Restore Volume Function key,
 // which say which way to go, unlike the mute toggle.
 func (s *session) Mute(ctx context.Context, on bool) error {
+	if _, err := s.bus(ctx); err != nil {
+		return err
+	}
+	return s.audioTarget().MuteVolumeWithFallback(ctx, on, s.Volume, func(_ int, _ bool) error {
+		return s.mute(ctx, on)
+	}, func(_ int, _ bool, lockErr error) error {
+		b, err := s.bus(ctx)
+		if err != nil {
+			return err
+		}
+		_, hasAVR, err := b.audio(ctx)
+		if err != nil {
+			return err
+		}
+		if hasAVR {
+			return lockErr // An AVR mute is a toggle.
+		}
+		return s.press(ctx, []string{"MUTEON"})
+	})
+}
+
+func (s *session) mute(ctx context.Context, on bool) error {
 	b, err := s.bus(ctx)
 	if err != nil {
 		return err
 	}
 	a, ok, err := b.audio(ctx)
-	switch {
-	case err != nil:
+	if err != nil {
 		return err
+	}
+	if !on {
+		// The AVR might have disappeared or changed since the guard's
+		// first read. Never authorize a TV restore key with an AVR level.
+		if err := s.audioTarget().CheckUnmuteRetry(ctx, func(context.Context) (device.Volume, error) {
+			return device.Volume{Level: a.level, Known: ok, Muted: a.muted}, nil
+		}); err != nil {
+			return err
+		}
+	}
+	switch {
 	case !ok && on:
 		return s.press(ctx, []string{"MUTEON"})
 	case !ok:
@@ -376,7 +438,7 @@ func (s *session) Mute(ctx context.Context, on bool) error {
 
 // Key presses a remote key.
 func (s *session) Key(ctx context.Context, k device.Key) error {
-	return s.press(ctx, []string{string(k)})
+	return s.policyPress(ctx, string(k))
 }
 
 // Media presses a media key: play, pause, stop, ff, rew, next or prev (device.MediaKeys).
@@ -446,28 +508,6 @@ func (s *session) pressOn(ctx context.Context, b bus, names []string) error {
 		}
 	}
 	return nil
-}
-
-// HDMI-CEC has no apps or inputs to list: beam says the TV can't.
-
-func (s *session) Apps(ctx context.Context) ([]device.App, error) {
-	return nil, device.Unsupported("list its apps")
-}
-
-func (s *session) Launch(ctx context.Context, app device.App, params device.Params) error {
-	return device.Unsupported("open apps")
-}
-
-func (s *session) Quit(ctx context.Context, app device.App) error {
-	return device.Unsupported("close apps")
-}
-
-func (s *session) Foreground(ctx context.Context) (device.App, error) {
-	return device.App{}, device.Unsupported("say which app is on screen")
-}
-
-func (s *session) Inputs(ctx context.Context) ([]device.Input, error) {
-	return nil, device.Unsupported("list its inputs")
 }
 
 // SetInput switches the TV to this computer, the one input HDMI-CEC can pick.

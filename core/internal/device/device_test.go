@@ -54,9 +54,7 @@ func (f fake) Connect(context.Context, PairMode) (Session, error) {
 func TestRegistry(t *testing.T) {
 	Register("test-fake", func(c Config) Driver { return fake{c} })
 	t.Cleanup(func() {
-		regMu.Lock()
-		defer regMu.Unlock()
-		delete(registry, "test-fake")
+		tvs.forget("test-fake")
 	})
 	if !Has("test-fake") || Has("test-none") {
 		t.Error("Has")
@@ -78,12 +76,15 @@ func TestRegistry(t *testing.T) {
 	if _, err := d.Connect(context.Background(), PairNever); !errors.Is(err, ErrOff) {
 		t.Errorf("Connect: %v", err)
 	}
+	if _, err := Open(Config{Name: "x", Kind: "test-none"}); err == nil || err.Error() != "no driver for test-none TVs (x)" {
+		t.Errorf("a kind with no driver: %v", err)
+	}
 	if _, err := Open(Config{Name: "x", Kind: "test-none"}); !errors.Is(err, ErrCantDo) {
 		t.Errorf("a kind with no driver: %v", err)
 	}
 	defer func() {
-		if recover() == nil {
-			t.Error("a second driver for a kind is taken")
+		if got := recover(); got != "device: two drivers for test-fake" {
+			t.Errorf("a second driver for a kind: %v", got)
 		}
 	}()
 	Register("test-fake", func(c Config) Driver { return fake{c} })
@@ -104,9 +105,7 @@ func TestSpeakerRegistry(t *testing.T) {
 		return fakeSpeaker{c: c}, nil
 	})
 	t.Cleanup(func() {
-		regMu.Lock()
-		defer regMu.Unlock()
-		delete(speakers, "test-spk")
+		speakers.forget("test-spk")
 	})
 	if !HasSpeaker("test-spk") || HasSpeaker("test-none") || Has("test-spk") {
 		t.Error("HasSpeaker")
@@ -125,6 +124,9 @@ func TestSpeakerRegistry(t *testing.T) {
 	if _, err := OpenSpeaker(SpeakerConfig{Kind: "test-spk", Fields: map[string]string{"port": "bad"}}); err == nil {
 		t.Error("the driver's error is lost")
 	}
+	if _, err := OpenSpeaker(SpeakerConfig{Name: "y", Kind: "test-none"}); err == nil || err.Error() != "no driver for test-none speakers (y)" {
+		t.Errorf("a kind of speaker with no driver: %v", err)
+	}
 	if _, err := OpenSpeaker(SpeakerConfig{Kind: "test-none"}); !errors.Is(err, ErrCantDo) {
 		t.Errorf("a kind with no driver: %v", err)
 	}
@@ -132,8 +134,8 @@ func TestSpeakerRegistry(t *testing.T) {
 		t.Error("KindOf(ErrBadReply)")
 	}
 	defer func() {
-		if recover() == nil {
-			t.Error("a second driver for a kind is taken")
+		if got := recover(); got != "device: two speaker drivers for test-spk" {
+			t.Errorf("a second speaker driver for a kind: %v", got)
 		}
 	}()
 	RegisterSpeaker("test-spk", func(SpeakerConfig) (Speaker, error) { return nil, nil })

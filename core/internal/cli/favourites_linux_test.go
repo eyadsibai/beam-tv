@@ -41,7 +41,7 @@ func favouritesJSON(t *testing.T, args ...string) favouriteList {
 	code, out, errs, _ := runBeam(t, append(args, "apps", "--json")...)
 	var got favouriteList
 	if code != 0 || errs != "" || json.Unmarshal([]byte(out), &got) != nil {
-		t.Fatalf("beam apps --json: exit %d, %q, %q", code, out, errs)
+		t.Fatalf("rimokon apps --json: exit %d, %q, %q", code, out, errs)
 	}
 	return got
 }

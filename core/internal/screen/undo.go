@@ -73,12 +73,21 @@ func (s *Screen) Nudged() {
 	}
 }
 
-// limited is how long a limit is: less in tests.
+// limited is how long a lock wait is: less in tests.
 func (s *Screen) limited(d time.Duration) time.Duration {
 	if s.hurry > 0 {
 		return time.Duration(float64(d) * s.hurry)
 	}
 	return d
+}
+
+// withTimeout keeps production deadlines unchanged. A fake-world test can
+// supply a deadline that expires when the fake reports a non-answer.
+func (s *Screen) withTimeout(ctx context.Context, limit time.Duration) (context.Context, context.CancelFunc) {
+	if s.testTimeout != nil {
+		return s.testTimeout(ctx, limit)
+	}
+	return context.WithTimeout(ctx, limit)
 }
 
 func or(a, b string) string {
@@ -104,7 +113,7 @@ func (s *Screen) within(ctx context.Context, limit time.Duration, what string, d
 		s.waits.Store(&now)
 		defer s.waits.Store(nil)
 	}
-	short, stop := context.WithTimeout(ctx, s.limited(limit))
+	short, stop := s.withTimeout(ctx, limit)
 	defer stop()
 	do(short)
 	if short.Err() == nil {
@@ -117,7 +126,7 @@ func (s *Screen) within(ctx context.Context, limit time.Duration, what string, d
 }
 
 func (s *Screen) notBack(what string) {
-	s.warn("couldn't put back %s: no answer in time (beam screen off tries again)", what)
+	s.warn("couldn't put back %s: no answer in time (rimokon screen off tries again)", what)
 }
 
 // through does a step that must be done even if a signal comes: the program running then is

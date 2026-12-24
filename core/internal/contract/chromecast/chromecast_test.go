@@ -12,6 +12,7 @@ import (
 	"os"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/contract"
 	"github.com/eyadsibai/beam-tv/core/internal/sim/cast"
@@ -29,17 +30,76 @@ func TestMain(m *testing.M) { contract.Main(m, nil) }
 type home struct {
 	*contract.Home
 	t   *testing.T
-	sim *contract.Sim
+	sim *timedCastControl
+}
+
+// Log phases separately from the elapsed test duration, which includes the
+// wait for other tests on the Mac's only loopback address. Labels contain no
+// addresses, credentials, command arguments or request bodies.
+func castPhase(t *testing.T, phase string, began time.Time) {
+	t.Helper()
+	t.Logf("cast-phase %s %s", phase, time.Since(began))
+}
+
+type timedCastClose struct {
+	contract.Simulator
+	t *testing.T
+}
+
+func (s timedCastClose) Close() error {
+	defer castPhase(s.t, "simulator-close", time.Now())
+	return s.Simulator.Close()
+}
+
+type timedCastControl struct {
+	*contract.Sim
+	t *testing.T
+}
+
+func (s *timedCastControl) Set(values map[string]any) {
+	s.t.Helper()
+	defer castPhase(s.t, "control-set", time.Now())
+	s.Sim.Set(values)
+}
+
+func (s *timedCastControl) State(state any) {
+	s.t.Helper()
+	defer castPhase(s.t, "control-state", time.Now())
+	s.Sim.State(state)
+}
+
+func (h *home) Beam(args ...string) *contract.Result {
+	h.t.Helper()
+	defer castPhase(h.t, "beam", time.Now())
+	return h.Home.Beam(args...)
 }
 
 func newCast(t *testing.T) *home {
 	t.Helper()
 	t.Parallel()
-	h := &home{Home: contract.New(t), t: t}
-	host := contract.Loopback(t, cast.CastPort, cast.HTTPSPort, cast.HTTPPort)
-	h.sim = contract.NewSim(t, func() (contract.Simulator, error) {
-		return cast.Start(cast.Options{Host: host})
+	var cleanupStart time.Time
+	t.Cleanup(func() {
+		if !cleanupStart.IsZero() {
+			castPhase(t, "cleanup", cleanupStart)
+		}
 	})
+	began := time.Now()
+	h := &home{Home: contract.New(t), t: t}
+	castPhase(t, "home", began)
+	began = time.Now()
+	host := contract.Loopback(t, cast.CastPort, cast.HTTPSPort, cast.HTTPPort)
+	castPhase(t, "lease", began)
+	began = time.Now()
+	device := contract.NewSim(t, func() (contract.Simulator, error) {
+		simulator, err := cast.Start(cast.Options{Host: host})
+		if err != nil {
+			return nil, err
+		}
+		return timedCastClose{Simulator: simulator, t: t}, nil
+	})
+	castPhase(t, "simulator-start", began)
+	h.sim = &timedCastControl{Sim: device, t: t}
+	began = time.Now()
 	h.Stub("avahi-resolve", "exit 1")
 	for _, tool := range []string{"uv", "openssl"} {
 		h.Stub(tool, `printf '%s\n' "$*" >>"$HOME/`+tool+`-runs"; exit 127`)
@@ -54,6 +114,12 @@ func newCast(t *testing.T) *home {
 		}
 	})
 	h.tv(h.sim.Host())
+	castPhase(t, "configuration", began)
+	operationsStart := time.Now()
+	t.Cleanup(func() {
+		cleanupStart = time.Now()
+		castPhase(t, "operations", operationsStart)
+	})
 	return h
 }
 
@@ -152,6 +218,6 @@ func unreachable(host string) string {
 }
 
 func cant(word string) string {
-	return "beam: kitchen is a Google Cast device (kind chromecast): beam cast, vol, mute, and beam tv play, pause, stop, youtube work; '" +
+	return "beam: kitchen is a Google Cast device (kind chromecast): rimokon cast, vol, mute, and rimokon tv play, pause, stop, youtube work; '" +
 		word + "' doesn't\n"
 }

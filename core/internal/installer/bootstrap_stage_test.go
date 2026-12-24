@@ -86,7 +86,7 @@ func TestBootstrapStagesExecutableInCheckout(t *testing.T) {
 			if err != nil || info.Mode().Perm() != 0o700 {
 				t.Errorf("bootstrap capability directory must be private: %v (%v)", info, err)
 			}
-			wantFile(t, f.srcPath(beamRel), "old beam\n")
+			wantFile(t, f.srcPath(beamRel), "old rimokon\n")
 			wantAbsent(t, f.homePath(".local"))
 		})
 	}
@@ -120,7 +120,7 @@ func TestBootstrapRefusesForeignStagingDirectory(t *testing.T) {
 				}
 			}
 			_, build, launch, code, diagnostic := fixtureBootstrapHandoff(t, f, caller, tmp, "")
-			if code != 1 || build != "" || launch != "" || !strings.Contains(diagnostic, "couldn't build Beam") {
+			if code != 1 || build != "" || launch != "" || !strings.Contains(diagnostic, "couldn't build Rimokon") {
 				t.Errorf("unsafe staging wasn't refused before compile: %d, build %q, launch %q, diagnostic %q", code, build, launch, diagnostic)
 			}
 			switch kind {
@@ -136,7 +136,7 @@ func TestBootstrapRefusesForeignStagingDirectory(t *testing.T) {
 				t.Fatalf("foreign directory changed: %v (%v)", entries, err)
 			}
 			wantFile(t, filepath.Join(outside, "keep"), "foreign\n")
-			wantFile(t, f.srcPath(beamRel), "old beam\n")
+			wantFile(t, f.srcPath(beamRel), "old rimokon\n")
 		})
 	}
 }
@@ -144,8 +144,8 @@ func TestBootstrapRefusesForeignStagingDirectory(t *testing.T) {
 func TestBootstrapSelectsMatchingPendingCapability(t *testing.T) {
 	f := newFixture(t)
 	beam, marker := f.srcPath(beamRel), f.srcPath(CapabilityRel)
-	writeFile(t, beam, "new beam\n", 0o755)
-	writeFile(t, marker, "old beam\n", 0o755)
+	writeFile(t, beam, "new rimokon\n", 0o755)
+	writeFile(t, marker, "old rimokon\n", 0o755)
 	next := marker + ".next"
 	if err := os.Link(beam, next); err != nil {
 		t.Fatal(err)
@@ -231,7 +231,7 @@ DUMMY
 chmod 700 "$4"
 if [ "$FAIL_STAGE" = build ]; then exit 7; fi
 `, 0o755)
-	writeFile(t, f.srcPath(beamRel), "old beam\n", 0o755)
+	writeFile(t, f.srcPath(beamRel), "old rimokon\n", 0o755)
 	source := bootstrapSource(t)
 	start := strings.Index(source, "\n# Compile the current source once.")
 	if start < 0 {

@@ -102,15 +102,15 @@ func (s *Setup) Guide(ctx context.Context) (bool, error) {
 		return false, ctx.Err()
 	}
 	if n := s.fails(); n > 0 {
-		s.say(strconv.Itoa(n) + " to fix; then run beam screen setup again")
+		s.say(strconv.Itoa(n) + " to fix; then run rimokon screen setup again")
 		return false, nil
 	}
-	s.say("all set: beam screen on (or the bar's screen row) streams to the TV")
+	s.say("all set: rimokon screen on (or the bar's screen row) streams to the TV")
 	return true, nil
 }
 
 func (s *Setup) steps(ctx context.Context) error {
-	s.say("beam screen setup: the TV as a wireless screen")
+	s.say("rimokon screen setup: the TV as a wireless screen")
 	s.add(doctor.OK, "linux", "", "") // (elsewhere, beam screen says it needs it)
 	if doctor.Installed("hyprctl") {
 		s.add(doctor.OK, "hyprland", "", "")
@@ -126,13 +126,13 @@ func (s *Setup) steps(ctx context.Context) error {
 		s.add(doctor.Fail, "sunshine", "not installed", installhint.SunshineHint())
 	}
 	if s.TV == nil {
-		s.add(doctor.Fail, "tv", "no TV set up yet", "beam setup")
+		s.add(doctor.Fail, "tv", "no TV set up yet", "rimokon setup")
 		return nil
 	}
 	name, kind := s.TV.Value("name"), s.TV.Value("kind")
 	if kinds[kind] == "" {
 		s.add(doctor.Fail, "tv", name+" is a "+kind+" TV; the wireless screen needs an LG or Android TV",
-			"beam -t <tv> screen setup, for another TV (see: beam tvs)")
+			"rimokon -t <tv> screen setup, for another TV (see: rimokon tvs)")
 		return nil
 	}
 	s.add(doctor.OK, "tv", name+" ("+kinds[kind]+")", "")
@@ -170,22 +170,22 @@ func (s *Setup) checkLogin() {
 	case err != nil:
 		s.add(doctor.Warn, title, "can't read "+s.credsFile(), "")
 	case set:
-		s.add(doctor.OK, title, "set (Beam asks for it when it pairs, and doesn't keep it)", "")
+		s.add(doctor.OK, title, "set (Rimokon asks for it when it pairs, and doesn't keep it)", "")
 	default:
 		s.add(doctor.Fail, title, "none yet; Sunshine needs one to pair",
-			"beam screen pair offers to make one (or open https://localhost:47990 while the screen is on)")
+			"rimokon screen pair offers to make one (or open https://localhost:47990 while the screen is on)")
 	}
 }
 
 func (s *Setup) checkMoonlight(ctx context.Context, name, kind string) error {
 	const title = "moonlight on the TV"
 	want := moonlight[kind]
-	install := "install it with: beam devmode install moonlight"
+	install := "install it with: rimokon devmode install moonlight"
 	if kind == "androidtv" {
 		install = "install Moonlight Game Streaming from Google Play on the TV"
 		if !config.FlagOn(s.TV.Value("adb")) {
-			s.add(doctor.Warn, title, "Beam can't see the TV's apps without its network debugging",
-				install+"; to let Beam check (and open it straight into the stream): beam -t "+name+" tv adb setup")
+			s.add(doctor.Warn, title, "Rimokon can't see the TV's apps without its network debugging",
+				install+"; to let Rimokon check (and open it straight into the stream): rimokon -t "+name+" tv adb setup")
 			return nil
 		}
 	}
@@ -196,7 +196,7 @@ func (s *Setup) checkMoonlight(ctx context.Context, name, kind string) error {
 		return ctx.Err()
 	case !ok:
 		s.add(doctor.Warn, title, "couldn't ask the TV ("+or(lastLine(said), "no answer")+")",
-			"turn the TV on, then run beam screen setup again")
+			"turn the TV on, then run rimokon screen setup again")
 	case slices.Contains(ids, want):
 		s.add(doctor.OK, title, want, "")
 	default:
@@ -234,7 +234,7 @@ func (s *Setup) checkTimer(ctx context.Context, name string, consent func(contex
 	const title, enable = "renewal timer", "systemctl --user enable --now " + timer
 	const goesAway = "so Developer Mode, and Moonlight with it, goes away after 1000 hours"
 	if !doctor.Installed("systemctl") {
-		s.add(doctor.Skip, title, "no systemd here", "renew by hand before 1000 hours: beam devmode renew")
+		s.add(doctor.Skip, title, "no systemd here", "renew by hand before 1000 hours: rimokon devmode renew")
 		return nil
 	}
 	state, on, err := systemctl(ctx, "is-enabled", timer)
@@ -259,7 +259,7 @@ func (s *Setup) checkTimer(ctx context.Context, name string, consent func(contex
 	token, err := os.Stat(filepath.Join(config.KeysDir(), name+".lg-devmode-token"))
 	if err != nil || !token.Mode().IsRegular() {
 		s.add(doctor.Warn, title, "off; it renews with the Developer Mode token, which isn't saved yet",
-			"beam -t "+name+" devmode fetch, then: "+enable)
+			"rimokon -t "+name+" devmode fetch, then: "+enable)
 		return nil
 	}
 	if yes, err := consent(ctx, "turn on the weekly renewal timer ("+enable+")?"); err != nil {
@@ -305,14 +305,14 @@ func (s *Setup) checkPaired(name string) doctor.Status {
 	clients, err := s.pairedClients()
 	switch {
 	case err != nil:
-		return s.add(doctor.Warn, title, "can't read "+s.stateFile(), "beam screen pair")
+		return s.add(doctor.Warn, title, "can't read "+s.stateFile(), "rimokon screen pair")
 	case slices.Contains(clients, name):
 		return s.add(doctor.OK, title, "Sunshine knows the TV as "+name, "")
 	case len(clients) > 0:
 		return s.add(doctor.OK, title, "Sunshine knows "+strings.Join(clients, ", ")+
-			" (if the TV isn't one of them: beam screen pair)", "")
+			" (if the TV isn't one of them: rimokon screen pair)", "")
 	}
-	return s.add(doctor.Fail, title, "Moonlight on the TV isn't paired with Sunshine yet", "beam screen pair")
+	return s.add(doctor.Fail, title, "Moonlight on the TV isn't paired with Sunshine yet", "rimokon screen pair")
 }
 
 // offerToPair pairs after a yes, once what it needs is there.
@@ -321,12 +321,12 @@ func (s *Setup) offerToPair(ctx context.Context) error {
 		s.say("    (pair once the steps above are done)")
 		return nil
 	}
-	if yes, err := s.yes(ctx, "pair now? (Beam opens Moonlight on the TV and asks for the PIN it shows)"); !yes {
+	if yes, err := s.yes(ctx, "pair now? (Rimokon opens Moonlight on the TV and asks for the PIN it shows)"); !yes {
 		return err
 	}
 	paired, err := s.Pair(ctx)
 	if why := (*Error)(nil); errors.As(err, &why) {
-		s.say("beam screen pair: " + why.Message)
+		s.say("rimokon screen pair: " + why.Message)
 		return nil
 	} else if err != nil || !paired {
 		return err
@@ -353,9 +353,9 @@ func (s *Setup) try(ctx context.Context) error {
 	case ctx.Err() != nil:
 		return ctx.Err()
 	case !on:
-		s.add(doctor.Fail, "test", "beam screen on failed (see what it said above)", "beam screen on, then: beam screen setup")
+		s.add(doctor.Fail, "test", "rimokon screen on failed (see what it said above)", "rimokon screen on, then: rimokon screen setup")
 	case !off:
-		s.add(doctor.Fail, "test", "beam screen off failed (see what it said above)", "beam screen off")
+		s.add(doctor.Fail, "test", "rimokon screen off failed (see what it said above)", "rimokon screen off")
 	default:
 		s.add(doctor.OK, "test", "on, then off", "")
 	}

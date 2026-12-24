@@ -36,6 +36,7 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/naming"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/runtime"
 )
 
@@ -61,7 +62,7 @@ const (
 const Hidden = "--sleep-timer"
 
 // Self is this program and what comes before beam's arguments: what waits where there's no
-// systemd. Only beam-core's main sets it, and without it no timer is started, with systemd or
+// systemd. Only beam's main sets it, and without it no timer is started, with systemd or
 // without: in a test os.Executable() is the test, which would run its whole suite again, timers
 // and all.
 var Self []string
@@ -82,7 +83,7 @@ func maySet() error {
 		return errors.New("a sleep timer can't set another")
 	}
 	if len(Self) == 0 {
-		return errors.New("a sleep timer needs beam-core itself")
+		return errors.New("a sleep timer needs rimokon itself")
 	}
 	return nil
 }
@@ -198,7 +199,7 @@ func locked(ctx context.Context, wait time.Duration, do func(held) error) error 
 	}
 	unlock, err := runtime.LockContext(ctx, filepath.Join(dir, ".lock"), wait)
 	if errors.Is(err, runtime.ErrBusy) {
-		return errors.New("another beam is changing a sleep timer; try again")
+		return errors.New("another rimokon is changing a sleep timer; try again")
 	} else if err != nil {
 		return err
 	}
@@ -315,7 +316,7 @@ func (h held) start(r *record) error {
 func (h held) startSystemd(r *record) string {
 	unit := "beam-sleep-" + r.TV + "-" + r.Token
 	args := []string{"--user", "--quiet", "--collect", "--unit=" + unit,
-		"--description=beam: turn " + r.TV + " off",
+		"--description=rimokon: turn " + r.TV + " off",
 		"--on-calendar=" + at(r.At).UTC().Format("2006-01-02 15:04:05") + " UTC",
 		"--timer-property=AccuracySec=1s", "--timer-property=RemainAfterElapse=no",
 		"--setenv=" + inTimer + "=1"}
@@ -343,7 +344,7 @@ func (h held) startProcess(r *record) error {
 	}
 	cmd := exec.Command(Self[0], append(Self[1:len(Self):len(Self)], Hidden, "wait", r.TV, r.Token)...)
 	cmd.Dir = "/"
-	for _, kv := range os.Environ() { // but what may not be so by then (the TVs, what beam-core offers), or is this command's own
+	for _, kv := range os.Environ() { // but what may not be so by then (the TVs, what beam offers), or is this command's own
 		if !strings.HasPrefix(kv, "BEAM_TV") && !strings.HasPrefix(kv, "BEAM_CORE_API_SEEN=") &&
 			!strings.HasPrefix(kv, "BEAM_ERRFILE=") && !strings.HasPrefix(kv, "BEAM_NO_CORE=") {
 			cmd.Env = append(cmd.Env, kv)
@@ -377,7 +378,7 @@ func Set(ctx context.Context, tv string, is TV, secs int, beam string) (time.Tim
 		return time.Time{}, fmt.Errorf("'%s' isn't a TV name", tv)
 	}
 	if !filepath.IsAbs(beam) {
-		return time.Time{}, errors.New("can't tell which beam would turn the TV off; run beam, not beam-core")
+		return time.Time{}, errors.New("can't tell which rimokon would turn the TV off; run rimokon")
 	}
 	if err := maySet(); err != nil { // before the one it had is stopped
 		return time.Time{}, err
@@ -510,7 +511,7 @@ func Fire(ctx context.Context, tv, token string, stderr io.Writer) int {
 		return nil
 	})
 	if err != nil {
-		fmt.Fprintf(stderr, "beam: %s\n", err)
+		fmt.Fprintf(stderr, "%s: %s\n", naming.Command(), err)
 		beamlog.LogSafe("sleep", "ERROR", "the sleep timer couldn't turn the TV off", err.Error())
 		return 1
 	}
@@ -562,15 +563,15 @@ func turnOff(ctx context.Context, r *record, stderr io.Writer) int {
 	case err == nil:
 		return 0
 	case ctx.Err() != nil:
-		why = fmt.Sprintf("beam tv off took over %d s", int(tryFor.Seconds()))
+		why = fmt.Sprintf("rimokon tv off took over %d s", int(tryFor.Seconds()))
 	case errors.As(err, &exit):
 		return max(1, exit.ExitCode()) // it has said why, there and in the log
 	case errors.As(err, &errno):
-		why = "couldn't run beam to turn the TV off: " + errno.Error()
+		why = "couldn't run rimokon to turn the TV off: " + errno.Error()
 	default:
-		why = "couldn't run beam to turn the TV off"
+		why = "couldn't run rimokon to turn the TV off"
 	}
-	fmt.Fprintf(stderr, "beam: couldn't turn %s off: %s (%s)\n", r.TV, why, r.Beam)
+	fmt.Fprintf(stderr, "%s: couldn't turn %s off: %s (%s)\n", naming.Command(), r.TV, why, r.Beam)
 	beamlog.LogSafe("sleep", "ERROR", why, "")
 	return 1
 }

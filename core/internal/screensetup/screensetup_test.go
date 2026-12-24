@@ -127,7 +127,7 @@ func TestNoProxy(t *testing.T) {
 
 func TestMoonlightIsntOnTheTV(t *testing.T) {
 	for kind, want := range map[string]string{
-		"lg":        "  ✗ moonlight on the TV: not installed (com.limelight.webos)  → install it with: beam devmode install moonlight",
+		"lg":        "  ✗ moonlight on the TV: not installed (com.limelight.webos)  → install it with: rimokon devmode install moonlight",
 		"androidtv": "  ✗ moonlight on the TV: not installed (com.limelight)  → install Moonlight Game Streaming from Google Play",
 	} {
 		s := setupIn(t, "")

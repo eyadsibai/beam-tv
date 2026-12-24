@@ -354,7 +354,7 @@ func (s *Screen) reopen(ctx context.Context, letGo func()) {
 		return
 	}
 	if ctx.Err() != nil || !exists(s.appFile()) {
-		s.warn("the screen from before is on again, but Moonlight was closed on the TV: beam screen on opens it")
+		s.warn("the screen from before is on again, but Moonlight was closed on the TV: rimokon screen on opens it")
 		if app := noted(s.appFile()); app != "" {
 			s.putBack(ctx, app, func(ctx context.Context) error { return s.goBack(ctx, app) })
 		}
@@ -423,7 +423,7 @@ func (s *Screen) stopSunshine(ctx context.Context, users bool) error {
 				if users {
 					return err
 				}
-				s.warn("couldn't close Moonlight: %v (beam screen off tries again)", err)
+				s.warn("couldn't close Moonlight: %v (rimokon screen off tries again)", err)
 			} else {
 				s.closed = closed
 			}
@@ -460,7 +460,7 @@ func (s *Screen) stopSunshine(ctx context.Context, users bool) error {
 // it has cleared the last one away. All of it has one limit, and it's given up when systemd
 // doesn't answer.
 func (s *Screen) stopOurs(ctx context.Context) bool {
-	ctx, done := context.WithTimeout(ctx, s.limited(stopLimit))
+	ctx, done := s.withTimeout(ctx, stopLimit)
 	defer done()
 	for range 2 {
 		s.Units.Stop(ctx, unit)
@@ -557,7 +557,7 @@ func (s *Screen) tearDown(ctx context.Context) {
 	}
 	if back && !did {
 		if routeErr != nil {
-			s.warn("couldn't put back the sound: %v (beam screen off tries again)", routeErr)
+			s.warn("couldn't put back the sound: %v (rimokon screen off tries again)", routeErr)
 		} else if exists(s.sinkFile()) {
 			s.notBack(theSound)
 		}

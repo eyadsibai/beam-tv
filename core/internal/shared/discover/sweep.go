@@ -16,8 +16,8 @@ import (
 // each address on group's port, as a firewall lets in an answer only from an address that was
 // asked. Either can be lost, so it's asked rounds times, every apart, and what comes is read
 // from the first request on until wait after the last round began. More addresses than
-// askedAtOnce are asked in two batches (batches), batchEvery apart, so a search of a /22 takes
-// that much longer: 7.4 s where others take 3.4.
+// askedAtOnce are asked in two batches (batches), batchEvery apart, so a search spanning two batches takes
+// that much longer: 7.4 s where a single batch takes 3.4.
 type sweep struct {
 	group   netip.AddrPort
 	ttl     int    // of what's sent by multicast
@@ -93,6 +93,27 @@ func batches(nets []Network) (all [][]target, left int) {
 		}
 	}
 	left = max(0, len(asked)-maxBatches*askedAtOnce)
+	// If all the addresses fit, start near this computer. When there are
+	// too many in all, keep the rotating order so repeated searches can
+	// reach addresses outside the first subnet.
+	if left == 0 {
+		near := func(t target) bool {
+			return slices.ContainsFunc(t.nets, func(i int) bool {
+				return netip.PrefixFrom(nets[i].Own, 24).Contains(t.addr)
+			})
+		}
+		slices.SortStableFunc(asked, func(a, b target) int {
+			aNear, bNear := near(a), near(b)
+			switch {
+			case aNear == bNear:
+				return 0
+			case aNear:
+				return -1
+			default:
+				return 1
+			}
+		})
+	}
 	return slices.Collect(slices.Chunk(asked[:len(asked)-left], askedAtOnce)), left
 }
 
@@ -294,11 +315,21 @@ var errOff = errors.New("BEAM_NO_DISCOVERY is set")
 // BEAM_NO_DISCOVERY only loopback gets anything (a multicast stays on the network of the
 // address it's sent from, which run checks).
 func send(ctx context.Context, c *net.UDPConn, p []byte, dst netip.AddrPort, until time.Time) error {
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
 	if !dst.Addr().IsMulticast() && !Allowed(dst.Addr().String()) {
 		return errOff
 	}
 	return again(ctx, until, func() error {
-		c.SetWriteDeadline(time.Now().Add(20 * time.Millisecond))
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		deadline := time.Now().Add(20 * time.Millisecond)
+		if end, ok := ctx.Deadline(); ok && end.Before(deadline) {
+			deadline = end
+		}
+		c.SetWriteDeadline(deadline)
 		_, err := c.WriteToUDPAddrPort(p, dst)
 		return err
 	})

@@ -204,43 +204,53 @@ func sourceOrder(t *testing.T, text, first, second string) {
 }
 
 const (
-	qmlFrontend = "../../../.config/omarchy/plugins/eyad.beam"
+	qmlFrontend = "../../../.config/omarchy/plugins/eyad.rimokon"
+	appFrontend = "../../../apps/linux"
 	macFrontend = "../../../macos/Sources/Beam"
 )
 
 func TestPluginKeepsPastedValuesOffArgv(t *testing.T) {
-	for _, file := range frontendSources(t, qmlFrontend, ".qml") {
-		t.Run(filepath.Base(file), func(t *testing.T) {
-			src := qmlWithoutLineComments(frontendSource(t, qmlFrontend, filepath.Base(file)))
-			for _, args := range sourceArguments(src, qmlStarts, false) {
-				if pastedValues.MatchString(quotedSource.ReplaceAllString(args, "")) {
-					t.Errorf("pasted value in command: %q", args)
-				}
-			}
-			for _, word := range []string{"ytsearch", "youtube"} {
-				prefix := regexp.MustCompile(`"tv", "` + word + `"`)
-				for _, m := range prefix.FindAllStringIndex(src, -1) {
-					if !strings.HasPrefix(src[m[1]:], `, "--stdin"]`) {
-						t.Errorf("%s doesn't pass input via stdin", word)
+	for _, dir := range []string{qmlFrontend, appFrontend, filepath.Join(appFrontend, "Rimokon")} {
+		for _, file := range frontendSources(t, dir, ".qml") {
+			t.Run(filepath.Base(dir)+"/"+filepath.Base(file), func(t *testing.T) {
+				src := qmlWithoutLineComments(frontendSource(t, dir, filepath.Base(file)))
+				for _, args := range sourceArguments(src, qmlStarts, false) {
+					if pastedValues.MatchString(quotedSource.ReplaceAllString(args, "")) {
+						t.Errorf("pasted value in command: %q", args)
 					}
 				}
-			}
-			for _, leak := range []*regexp.Regexp{
-				regexp.MustCompile(`\["cast", (add \? )?"(play|add)"`),
-				regexp.MustCompile(`(castCmd|cast)\(\[[^\]]*"(play|add)"`),
-			} {
-				if leak.MatchString(src) {
-					t.Errorf("direct media command: %q", leak.FindString(src))
+				for _, word := range []string{"ytsearch", "youtube"} {
+					prefix := regexp.MustCompile(`"tv", "` + word + `"`)
+					for _, m := range prefix.FindAllStringIndex(src, -1) {
+						if !strings.HasPrefix(src[m[1]:], `, "--stdin"]`) {
+							t.Errorf("%s doesn't pass input via stdin", word)
+						}
+					}
 				}
-			}
-		})
+				for _, leak := range []*regexp.Regexp{
+					regexp.MustCompile(`\["cast", (add \? )?"(play|add)"`),
+					regexp.MustCompile(`(castCmd|cast)\(\[[^\]]*"(play|add)"`),
+				} {
+					if leak.MatchString(src) {
+						t.Errorf("direct media command: %q", leak.FindString(src))
+					}
+				}
+			})
+		}
 	}
-	service := frontendSource(t, qmlFrontend, "Service.qml")
-	sourceHas(t, service, `command: ["cast"].concat(args, ["--stdin"])`)
-	sourceHas(t, frontendSource(t, qmlFrontend, "CastWindow.qml"), `"library", "search", "--json", "--library", source, "--stdin"]`)
+	service := frontendSource(t, appFrontend, "Service.qml")
+	// Both play and add use the accepted exact TV and keep the media on
+	// stdin. A queue command can start playback, so it cannot inherit the
+	// TV the app initially opened on.
+	castInput := sourceSection(t, service, "function castInput(args, targets)", "// ---- beam's log")
+	sourceOrder(t, castInput, `if (!canControlTV) return`, `command: beam(["cast"].concat(args, ["--stdin"]))`)
+	sourceHas(t, castInput, `input: targets.join("\n") + "\n"`)
+	sourceHas(t, frontendSource(t, appFrontend, "CastWindow.qml"), `"library", "search", "--json", "--library", source, "--stdin"]`)
 	for _, name := range []string{"Service.qml", "RemoteWindow.qml"} {
-		sourceHas(t, frontendSource(t, qmlFrontend, name), "stdinEnabled = false")
+		sourceHas(t, frontendSource(t, appFrontend, name), "stdinEnabled = false")
 	}
+	// The bar still closes its own process stdin, even after the windows moved.
+	sourceHas(t, frontendSource(t, qmlFrontend, "Service.qml"), "stdinEnabled = false")
 }
 
 func TestMacAppKeepsPastedValuesOffArgv(t *testing.T) {
@@ -262,12 +272,17 @@ func TestMacAppKeepsPastedValuesOffArgv(t *testing.T) {
 }
 
 func TestPluginStdinJobRefusesLineBreaksAndCleansUp(t *testing.T) {
-	service := frontendSource(t, qmlFrontend, "Service.qml")
+	service := frontendSource(t, appFrontend, "Service.qml")
 	body := sourceSection(t, service, "function castInput", "function cast(path)")
 	sourceOrder(t, body, `/[\r\n]/.test(t)`, "createObject")
 	job := sourceSection(t, service, "id: stdinJob", "\n  }")
-	if !regexp.MustCompile(`onExited: (function\(code\) \{ .*; )?destroy\(\)`).MatchString(job) {
+	if !regexp.MustCompile(`onExited: (function\(code\) \{ .*; )?finish\(\)`).MatchString(job) {
 		t.Error("stdin job does not destroy itself on exit")
 	}
-	sourceHas(t, job, "onRunningChanged: if (!running && !began) destroy()")
+	sourceHas(t, job, "onRunningChanged: if (!running && !began) finish()")
+	finish := sourceSection(t, job, "function finish()", "stdinEnabled:")
+	sourceOrder(t, finish, "if (done) return", "done = true")
+	sourceOrder(t, finish, "done = true", "root.stdinJobs = Math.max(0, root.stdinJobs - 1)")
+	sourceOrder(t, finish, "root.stdinJobs = Math.max(0, root.stdinJobs - 1)", "destroy()")
+	sourceHas(t, body, "if (job) { stdinJobs++; job.running = true }")
 }

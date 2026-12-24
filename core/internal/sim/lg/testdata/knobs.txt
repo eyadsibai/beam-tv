@@ -107,6 +107,7 @@ Upgrade: websocket
 {"type": "response", "id": "r", "payload": {"returnValue": true}}
 {"type": "response", "id": "r", "payload": {"returnValue": true}}
 {"type": "response", "id": "s audio/getVolume", "payload": {"returnValue": true, "subscribed": true, "callerId": "secondscreen.client", "volumeStatus": {"activeStatus": true, "adjustVolume": true, "maxVolume": 100, "muteStatus": true, "volume": 12, "mode": "normal", "soundOutput": "tv_speaker"}}}
+{"type": "response", "id": "s audio/getVolume", "payload": {"returnValue": true, "subscribed": true, "callerId": "secondscreen.client", "volumeStatus": {"activeStatus": true, "adjustVolume": true, "maxVolume": 100, "muteStatus": false, "volume": 50, "mode": "normal", "soundOutput": "tv_speaker"}}}
 {"type": "response", "id": "r", "payload": {"returnValue": true, "id": "netflix", "sessionId": "SESSION1"}}
 {"type": "response", "id": "r", "payload": {"returnValue": true, "id": "com.webos.app.livetv", "sessionId": "SESSION2"}}
 {"type": "response", "id": "r", "payload": {"returnValue": true, "id": "netflix", "sessionId": "SESSION3"}}
@@ -141,6 +142,9 @@ Upgrade: websocket
 {"type": "response", "id": "s com.webos.service.apiadapter/audio/getSoundOutput", "payload": {"returnValue": true, "subscribed": true, "soundOutput": "tv_speaker"}}
 {"type": "response", "id": "s audio/getVolume", "payload": {"returnValue": true, "subscribed": true, "callerId": "secondscreen.client", "volumeStatus": {"activeStatus": true, "adjustVolume": true, "maxVolume": 100, "muteStatus": true, "volume": 12, "mode": "normal", "soundOutput": "tv_speaker"}}}
 {"type": "response", "id": "s audio/getStatus", "payload": {"returnValue": true, "subscribed": true, "callerId": "com.webos.service.apiadapter", "volumeStatus": {"activeStatus": true, "adjustVolume": true, "maxVolume": 100, "muteStatus": true, "volume": 12, "mode": "normal", "soundOutput": "tv_speaker"}, "volume": 12, "mute": true}}
+{"type": "response", "id": "s com.webos.service.apiadapter/audio/getSoundOutput", "payload": {"returnValue": true, "subscribed": true, "soundOutput": "tv_speaker"}}
+{"type": "response", "id": "s audio/getVolume", "payload": {"returnValue": true, "subscribed": true, "callerId": "secondscreen.client", "volumeStatus": {"activeStatus": true, "adjustVolume": true, "maxVolume": 100, "muteStatus": false, "volume": 50, "mode": "normal", "soundOutput": "tv_speaker"}}}
+{"type": "response", "id": "s audio/getStatus", "payload": {"returnValue": true, "subscribed": true, "callerId": "com.webos.service.apiadapter", "volumeStatus": {"activeStatus": true, "adjustVolume": true, "maxVolume": 100, "muteStatus": false, "volume": 50, "mode": "normal", "soundOutput": "tv_speaker"}, "volume": 50, "mute": false}}
 {"type": "response", "id": "s com.webos.service.apiadapter/audio/getSoundOutput", "payload": {"returnValue": true, "subscribed": true, "soundOutput": "tv_speaker"}}
 {"type": "response", "id": "s com.webos.applicationManager/getForegroundAppInfo", "payload": {"returnValue": true, "subscribed": true, "appId": "netflix", "processId": "", "windowId": ""}}
 {"type": "response", "id": "s com.webos.applicationManager/getForegroundAppInfo", "payload": {"returnValue": true, "subscribed": true, "appId": "com.webos.app.livetv", "processId": "", "windowId": ""}}

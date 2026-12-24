@@ -33,7 +33,7 @@ func sleepHome(t *testing.T, conf string) (home string, run func(args ...string)
 		}
 	}
 	t.Setenv("PATH", bin)
-	sleeptimer.Self = []string{filepath.Join(bin, "no-beam-core")} // none is needed: systemd answers
+	sleeptimer.Self = []string{filepath.Join(bin, "no-beam")} // none is needed: systemd answers
 	t.Cleanup(func() { sleeptimer.Self = nil })
 	return home, func(args ...string) (int, string, string) {
 		var out, errs bytes.Buffer
@@ -70,19 +70,19 @@ func TestSleepTimerWords(t *testing.T) {
 		args, out, err string // out is a regexp
 		code           int
 	}{
-		{"off --in 45m", `^living turns off in 45 min, at \d\d:\d\d \(cancel: beam -t living tv off --cancel\)\n$`, "", 0},
+		{"off --in 45m", `^living turns off in 45 min, at \d\d:\d\d \(cancel: rimokon -t living tv off --cancel\)\n$`, "", 0},
 		{"tv off --in=1h30m", `^living turns off in 1 h 30 min,`, "", 0},
 		{"des tv off --in 5", `^desk turns off in 5 min,`, "", 0},
 		{"-t desk off --cancel", `^cancelled desk's sleep timer\n$`, "", 0},
 		{"desk tv off --cancel", `^desk has no sleep timer\n$`, "", 0},
-		{"tv off --in soon", `^$`, "beam: 'soon' isn't a time: use 90s, 45m, 1h30m or a number of minutes\n", 2},
-		{"tv off --in", `^$`, "beam: usage: beam tv off --in <time>   (90s, 45m, 1h30m, or a number of minutes)\n", 1},
-		{"tv off --cancel now", `^$`, "beam: usage: beam tv off --cancel\n", 1},
-		{"-t box off --in 5", `^$`, "beam: box is set up for casting only, so beam can't turn it off\n", 1},
-		{"kit off --in 5", `^$`, "beam: kit is a Google Cast device, which beam can't turn off\n", 1},
-		{"odd off --in 5", `^$`, "beam: TV 'odd' has an unknown kind 'lgg' (lg, samsung, androidtv, chromecast, dlna or cec)\n", 1},
+		{"tv off --in soon", `^$`, "rimokon: 'soon' isn't a time: use 90s, 45m, 1h30m or a number of minutes\n", 2},
+		{"tv off --in", `^$`, "rimokon: usage: rimokon tv off --in <time>   (90s, 45m, 1h30m, or a number of minutes)\n", 1},
+		{"tv off --cancel now", `^$`, "rimokon: usage: rimokon tv off --cancel\n", 1},
+		{"-t box off --in 5", `^$`, "rimokon: box is set up for casting only, so rimokon can't turn it off\n", 1},
+		{"kit off --in 5", `^$`, "rimokon: kit is a Google Cast device, which rimokon can't turn off\n", 1},
+		{"odd off --in 5", `^$`, "rimokon: TV 'odd' has an unknown kind 'lgg' (lg, samsung, androidtv, chromecast, dlna or cec)\n", 1},
 		{"-t odd off --cancel", `^odd has no sleep timer\n$`, "", 0},
-		{"-t den off --in 5", `^$`, "beam: no TV called 'den' (known: living, desk, box, kit, odd)\n", 2},
+		{"-t den off --in 5", `^$`, "rimokon: no TV called 'den' (known: living, desk, box, kit, odd)\n", 2},
 	} {
 		code, out, errs := run(strings.Fields(c.args)...)
 		if code != c.code || errs != c.err || !regexp.MustCompile(c.out).MatchString(out) {
@@ -102,7 +102,7 @@ func TestSleepOffWithSettingsThatArentPlain(t *testing.T) {
 	rewrite(t, home, "X=$(printf x > \"$HOME/config-ran\")\nBEAM_TV_living=\"lg 127.0.0.8\"\n")
 	code, out, errs := run(sleeptimer.Hidden, "off", "living", tok)
 	conf := filepath.Join(home, "config", "beam", "config.toml")
-	if want := "beam: " + conf + ":1: invalid TOML settings\n"; code != 1 || out != "" || errs != want {
+	if want := "rimokon: " + conf + ":1: invalid TOML settings\n"; code != 1 || out != "" || errs != want {
 		t.Errorf("exit %d, %q, %q", code, out, errs)
 	}
 	if _, err := os.Stat(filepath.Join(home, "config-ran")); !os.IsNotExist(err) {
@@ -126,7 +126,7 @@ func TestSleepOffRequiresExplicitMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	code, out, errs := run(sleeptimer.Hidden, "off", "living", tok)
-	if code != config.LegacyConfigExit || out != "" || !strings.Contains(errs, "beam settings migrate (or: beam settings migrate --print)") {
+	if code != config.LegacyConfigExit || out != "" || !strings.Contains(errs, "rimokon settings migrate (or: rimokon settings migrate --print)") {
 		t.Errorf("exit %d, %q, %q", code, out, errs)
 	}
 }
@@ -138,7 +138,7 @@ func TestSleepOffSettingsThatCantBeDecoded(t *testing.T) {
 	}
 	rewrite(t, home, "# \xff\n")
 	code, out, errs := run(sleeptimer.Hidden, "off", "living", token(t, home))
-	want := "beam: can't read " + filepath.Join(home, "config", "beam", "config.toml") + ": it isn't UTF-8 text (byte 0xff on line 1)\n"
+	want := "rimokon: can't read " + filepath.Join(home, "config", "beam", "config.toml") + ": it isn't UTF-8 text (byte 0xff on line 1)\n"
 	if code != 1 || out != "" || errs != want {
 		t.Errorf("exit %d, %q, %q", code, out, errs)
 	}
@@ -153,7 +153,7 @@ func TestSleepOffDoesntSuggestSettingsValuesInTheJournal(t *testing.T) {
 	const private = "timer-fixture-secret"
 	rewrite(t, home, "TOKEN="+private+"\nCAST_DIR=$TOKEN\nBEAM_TV_living=\"lg 127.0.0.8\"\n")
 	conf := filepath.Join(home, "config", "beam", "config.toml")
-	want := "beam: " + conf + ":1: invalid TOML settings\n"
+	want := "rimokon: " + conf + ":1: invalid TOML settings\n"
 	for _, legacy := range []bool{false, true} {
 		args := []string{sleeptimer.Hidden, "off", "living"}
 		if !legacy {
@@ -169,23 +169,24 @@ func TestSleepOffDoesntSuggestSettingsValuesInTheJournal(t *testing.T) {
 }
 
 // off sends nothing to any TV when no TV has exactly that name now, or another one has it. (A
-// TV that's asked is at 127.0.0.x here, where nothing answers: exit 1, not 2.)
+// TV that's asked is at 127.0.0.1, with its port reserved to refuse: exit 1, not 2.)
 func TestSleepOffOnlyTheTVItWasSetFor(t *testing.T) {
+	refuseLocalPorts(t, "127.0.0.1", 3001)
 	const mac, other = "tv.living.mac = 'aa:bb:cc:dd:ee:ff'\n", "tv.living.mac = 'aa:bb:cc:dd:ee:00'\n"
 	for _, c := range []struct {
 		name, tv, was, now, why string
 	}{
-		{"forgotten", "living", "tv.living.kind = \"lg\"\ntv.living.host = \"127.0.0.8\"\ntv.bed.kind = \"lg\"\ntv.bed.host = \"127.0.0.7\"\n", "tv.bed.kind = \"lg\"\ntv.bed.host = \"127.0.0.7\"\n", "its TV isn't set up any more"},
-		{"the start of a name", "living", "tv.living.kind = \"lg\"\ntv.living.host = \"127.0.0.8\"\ntv.living_room.kind = \"lg\"\ntv.living_room.host = \"127.0.0.7\"\n", "tv.living_room.kind = \"lg\"\ntv.living_room.host = \"127.0.0.7\"\n", "its TV isn't set up any more"},
-		{"a kind", "lg", "tv.lg.kind = \"lg\"\ntv.lg.host = \"127.0.0.8\"\ntv.bed.kind = \"lg\"\ntv.bed.host = \"127.0.0.7\"\n", "tv.bed.kind = \"lg\"\ntv.bed.host = \"127.0.0.7\"\n", "its TV isn't set up any more"},
-		{"none left", "living", "tv.living.kind = \"lg\"\ntv.living.host = \"127.0.0.8\"\n", "", "its TV isn't set up any more"},
-		{"the name used again", "living", "tv.living.kind = \"lg\"\ntv.living.host = \"127.0.0.8\"\n", "tv.living.kind = \"lg\"\ntv.living.host = \"127.0.0.7\"\n", "its TV's name is another TV's now"},
-		{"at its old address", "living", "tv.living.kind = 'lg'\ntv.living.host = '127.0.0.8'\n" + mac, "tv.living.kind = 'lg'\ntv.living.host = '127.0.0.8'\n" + other, "its TV's name is another TV's now"},
-		{"another kind", "living", "tv.living.kind = \"lg\"\ntv.living.host = \"127.0.0.8\"\n", "tv.living.kind = \"samsung\"\ntv.living.host = \"127.0.0.8\"\n", "its TV's name is another TV's now"},
-		{"the same", "living", "tv.living.kind = \"lg\"\ntv.living.host = \"127.0.0.8\"\n", "default = \"bed\"\ntv.bed.kind = \"lg\"\ntv.bed.host = \"127.0.0.7\"\ntv.living.kind = \"lg\"\ntv.living.host = \"127.0.0.8\"\ntv.living.speaker = \"arc\"\n", ""},
-		{"no kind is an LG", "living", "tv.living.mac = \"aa:bb:cc:dd:ee:ff\"\n", "tv.living.kind = 'lg'\ntv.living.host = '127.0.0.8'\n" + mac, ""},
+		{"forgotten", "living", "tv.living.kind = \"lg\"\ntv.living.host = \"127.0.0.1\"\ntv.bed.kind = \"lg\"\ntv.bed.host = \"127.0.0.7\"\n", "tv.bed.kind = \"lg\"\ntv.bed.host = \"127.0.0.7\"\n", "its TV isn't set up any more"},
+		{"the start of a name", "living", "tv.living.kind = \"lg\"\ntv.living.host = \"127.0.0.1\"\ntv.living_room.kind = \"lg\"\ntv.living_room.host = \"127.0.0.7\"\n", "tv.living_room.kind = \"lg\"\ntv.living_room.host = \"127.0.0.7\"\n", "its TV isn't set up any more"},
+		{"a kind", "lg", "tv.lg.kind = \"lg\"\ntv.lg.host = \"127.0.0.1\"\ntv.bed.kind = \"lg\"\ntv.bed.host = \"127.0.0.7\"\n", "tv.bed.kind = \"lg\"\ntv.bed.host = \"127.0.0.7\"\n", "its TV isn't set up any more"},
+		{"none left", "living", "tv.living.kind = \"lg\"\ntv.living.host = \"127.0.0.1\"\n", "", "its TV isn't set up any more"},
+		{"the name used again", "living", "tv.living.kind = \"lg\"\ntv.living.host = \"127.0.0.1\"\n", "tv.living.kind = \"lg\"\ntv.living.host = \"127.0.0.7\"\n", "its TV's name is another TV's now"},
+		{"at its old address", "living", "tv.living.kind = 'lg'\ntv.living.host = '127.0.0.1'\n" + mac, "tv.living.kind = 'lg'\ntv.living.host = '127.0.0.1'\n" + other, "its TV's name is another TV's now"},
+		{"another kind", "living", "tv.living.kind = \"lg\"\ntv.living.host = \"127.0.0.1\"\n", "tv.living.kind = \"samsung\"\ntv.living.host = \"127.0.0.1\"\n", "its TV's name is another TV's now"},
+		{"the same", "living", "tv.living.kind = \"lg\"\ntv.living.host = \"127.0.0.1\"\n", "default = \"bed\"\ntv.bed.kind = \"lg\"\ntv.bed.host = \"127.0.0.7\"\ntv.living.kind = \"lg\"\ntv.living.host = \"127.0.0.1\"\ntv.living.speaker = \"arc\"\n", ""},
+		{"no kind is an LG", "living", "tv.living.mac = \"aa:bb:cc:dd:ee:ff\"\n", "tv.living.kind = 'lg'\ntv.living.host = '127.0.0.1'\n" + mac, ""},
 		{"nor now", "living", "tv.living.kind = 'lg'\n" + mac, mac, ""},
-		{"a new address", "living", "tv.living.kind = 'lg'\ntv.living.host = '127.0.0.6'\n" + mac, "tv.living.kind = 'lg'\ntv.living.host = '127.0.0.8'\n" + mac, ""},
+		{"a new address", "living", "tv.living.kind = 'lg'\ntv.living.host = '127.0.0.6'\n" + mac, "tv.living.kind = 'lg'\ntv.living.host = '127.0.0.1'\n" + mac, ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			home, run := sleepHome(t, c.was)
@@ -193,7 +194,7 @@ func TestSleepOffOnlyTheTVItWasSetFor(t *testing.T) {
 				t.Fatal(code, out, errs)
 			}
 			rewrite(t, home, c.now)
-			log := filepath.Join(home, "state", "beam", "beam.log")
+			log := filepath.Join(home, "state", "rimokon", "beam.log")
 			os.Remove(log)
 			code, out, errs := run(sleeptimer.Hidden, "off", c.tv, token(t, home))
 			logged, _ := os.ReadFile(log)
@@ -203,7 +204,7 @@ func TestSleepOffOnlyTheTVItWasSetFor(t *testing.T) {
 				}
 				return
 			}
-			if code != 2 || errs != "beam: the sleep timer turned nothing off: "+c.why+"\n" {
+			if code != 2 || errs != "rimokon: the sleep timer turned nothing off: "+c.why+"\n" {
 				t.Errorf("exit %d, %q, %q", code, out, errs)
 			}
 			if !regexp.MustCompile(`^\S+ sleep WARN \[\d+\] the sleep timer turned nothing off: ` + c.why + `\n$`).Match(logged) {
@@ -216,7 +217,8 @@ func TestSleepOffOnlyTheTVItWasSetFor(t *testing.T) {
 // Off after a cancel, or with another timer's token, does nothing; with none it's one that the
 // Python sleep.py set, which knew the name alone: exactly that name.
 func TestSleepOffTokens(t *testing.T) {
-	home, run := sleepHome(t, "[tv.living]\nkind = 'lg'\nhost = '127.0.0.8'\n")
+	refuseLocalPorts(t, "127.0.0.1", 3001)
+	home, run := sleepHome(t, "[tv.living]\nkind = 'lg'\nhost = '127.0.0.1'\n")
 	run("off", "--in", "5")
 	tok := token(t, home)
 	if code, _, errs := run(sleeptimer.Hidden, "off", "living", "abc123"); code != 0 || errs != "" {

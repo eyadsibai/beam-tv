@@ -28,7 +28,7 @@ func TestPeek_ReadsTheIntervalAsPythonDoes(t *testing.T) {
 	// ASCII separators \x1c-\x1f are not float() whitespace.
 	t.Run("ControlSeparators", func(t *testing.T) {
 		for _, arg := range []string{"\x1c1", "\x1f1"} {
-			h.Beam("peek", arg).Want(1, "", "lgtv: usage: beam tv peek [seconds between frames]\n")
+			h.Beam("peek", arg).Want(1, "", "lgtv: usage: rimokon tv peek [seconds between frames]\n")
 		}
 	})
 }
@@ -51,8 +51,8 @@ func TestDevMode_BadTokensAndUsage(t *testing.T) {
 		for _, tok := range []string{"short", "has space in it", "semi;colon;s"} {
 			h.Beam("devmode", "set", tok).Want(1, "", "lgtv: that doesn't look like an LG Developer Mode sessionToken\n")
 		}
-		h.Beam("devmode", "set").Want(1, "", "lgtv: usage: beam tv devmode set <sessionToken>\n")
-		h.Beam("devmode", "frob").Want(1, "", "lgtv: usage: beam tv devmode [renew [--quiet] | status | fetch | set <token> | gui | install moonlight]\n")
+		h.Beam("devmode", "set").Want(1, "", "lgtv: usage: rimokon tv devmode set <sessionToken>\n")
+		h.Beam("devmode", "frob").Want(1, "", "lgtv: usage: rimokon tv devmode [renew [--quiet] | status | fetch | set <token> | gui | install moonlight]\n")
 		// devmode gui without webos-dev-manager: install_test.go, with its install hint
 		if _, err := os.Stat(tokenPath); !os.IsNotExist(err) {
 			t.Errorf("token file exists after bad set/usage: err=%v", err)
@@ -68,8 +68,8 @@ func TestDevMode_BadTokensAndUsage(t *testing.T) {
 		h.File("config/beam/keys/living.lg-devmode-token", "bad\\tok/123\n", 0o600)
 		h.with(url).Beam("devmode", "status").
 			Want(1, "", fmt.Sprintf("lgtv: %s doesn't look like an LG Developer Mode token; "+
-				"run `beam tv devmode fetch` (after adding the TV in `beam tv devmode gui`) "+
-				"or `beam tv devmode set <token>`\n", tokenPath))
+				"run `rimokon tv devmode fetch` (after adding the TV in `rimokon tv devmode gui`) "+
+				"or `rimokon tv devmode set <token>`\n", tokenPath))
 		must(t, os.Remove(tokenPath))
 		if _, err := os.Stat(tokenPath); !os.IsNotExist(err) {
 			t.Errorf("token file still exists: err=%v", err)

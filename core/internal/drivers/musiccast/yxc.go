@@ -14,8 +14,9 @@ import (
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
 	"github.com/eyadsibai/beam-tv/core/internal/drivers/speakerutil"
-	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/jsonv"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/netdial"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/textfmt"
 )
 
 // maxReply is the longest reply taken: getFeatures is a few KiB, the rest a few hundred
@@ -27,7 +28,7 @@ var dial speakerutil.Dial = netdial.Dialer{}.DialContext
 
 // get is GET /YamahaExtendedControl/v1/<path>: its JSON object, which must say
 // response_code 0 (spec section 3). ctx bounds the whole exchange.
-func (s *Speaker) get(ctx context.Context, path string) (*py.Object, error) {
+func (s *Speaker) get(ctx context.Context, path string) (*jsonv.Object, error) {
 	host, err := speakerutil.CheckHost(s.host)
 	if err != nil {
 		return nil, err
@@ -110,7 +111,7 @@ func broken(err error, seen *speakerutil.FirstLine) (string, bool) {
 	case strings.HasPrefix(line, "HTTP/") && !strings.Contains(err.Error(), "malformed HTTP"):
 		return "", false
 	}
-	if why := py.Head(speakerutil.Printable(line), 200); why != "" {
+	if why := textfmt.Head(speakerutil.Printable(line), 200); why != "" {
 		return why, true
 	}
 	return "BadStatusLine", true
@@ -138,7 +139,7 @@ func wholeNumber(v any) (n *big.Int, isBool, ok bool) {
 			return big.NewInt(1), true, true
 		}
 		return new(big.Int), true, true
-	case py.Number:
+	case jsonv.Number:
 		n, ok = new(big.Int).SetString(string(v), 10) // (not a float's text)
 		return n, false, ok
 	}
@@ -146,14 +147,14 @@ func wholeNumber(v any) (n *big.Int, isBool, ok bool) {
 }
 
 // toInt is int(o.get(key, def)): a fraction is cut off, and a str is read as a number.
-func toInt(o *py.Object, key string, def int64) (*big.Int, bool) {
+func toInt(o *jsonv.Object, key string, def int64) (*big.Int, bool) {
 	if !o.Has(key) {
 		return big.NewInt(def), true
 	}
 	switch v := o.Get(key).(type) {
 	case string:
-		return py.Int(v)
-	case py.Number:
+		return textfmt.Int(v)
+	case jsonv.Number:
 		if v.IsFloat() {
 			f := v.Float()
 			if math.IsInf(f, 0) {

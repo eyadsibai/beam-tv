@@ -12,6 +12,8 @@ import (
 	"strings"
 	"syscall"
 	"unicode/utf8"
+
+	"github.com/eyadsibai/beam-tv/core/internal/shared/naming"
 )
 
 // Legacy settings support is intentionally limited to the v0.11.0 converter.
@@ -26,7 +28,7 @@ const LegacyConfigExit = 78
 type LegacyConfig struct{}
 
 func (LegacyConfig) Error() string {
-	return "the old settings format is no longer read; run: beam settings migrate (or: beam settings migrate --print)"
+	return "the old settings format is no longer read; run: rimokon settings migrate (or: rimokon settings migrate --print)"
 }
 
 func requireTOML() error { return LegacyPendingAt(ConfigFile()) }
@@ -141,7 +143,7 @@ func convertLegacy(path, text string) (string, []string, error) {
 		lines[key] = i + 1
 	}
 	old := ParseSettings(text)
-	result := "# Converted by beam settings migrate. The original config is kept as a backup.\n"
+	result := "# Converted by rimokon settings migrate. The original config is kept as a backup.\n"
 	// Arbitrary old comments can carry credentials or pairing codes.
 	// They remain in the untouched backup and are never sent to stdout.
 
@@ -255,7 +257,7 @@ func legacyDestinationError(dest string) error {
 	if inNixStore(filepath.Dir(dest)) {
 		why = "the destination is in managed files"
 	}
-	return fmt.Errorf("%s; run: beam settings migrate --print, then create a new config.toml in the managed source and link it at %s", why, dest)
+	return fmt.Errorf("%s; run: rimokon settings migrate --print, then create a new config.toml in the managed source and link it at %s", why, dest)
 }
 
 func readLegacySource(source string) (string, fs.FileMode, error) {
@@ -340,7 +342,7 @@ func MigrateLegacy(printOnly bool, out, say io.Writer) error {
 		}
 	} else {
 		if err := os.MkdirAll(filepath.Dir(dest), 0o700); err != nil {
-			return fmt.Errorf("cannot write %s; run: beam settings migrate --print", dest)
+			return fmt.Errorf("cannot write %s; run: rimokon settings migrate --print", dest)
 		}
 		if !legacyDestinationSafe(dest) {
 			return legacyDestinationError(dest)
@@ -350,7 +352,7 @@ func MigrateLegacy(printOnly bool, out, say io.Writer) error {
 		}
 		tmp, err := beside(dest, result, 0o600)
 		if err != nil {
-			return fmt.Errorf("cannot write %s; run: beam settings migrate --print", dest)
+			return fmt.Errorf("cannot write %s; run: rimokon settings migrate --print", dest)
 		}
 		defer os.Remove(tmp)
 		f, err := os.OpenFile(tmp, os.O_WRONLY, 0)
@@ -379,13 +381,13 @@ func MigrateLegacy(printOnly bool, out, say io.Writer) error {
 			_ = dir.Sync()
 			_ = dir.Close()
 		}
-		fmt.Fprintf(say, "beam: wrote %s; kept the old settings as a backup\n", dest)
+		fmt.Fprintf(say, "%s: wrote %s; kept the old settings as a backup\n", naming.Command(), dest)
 		if isLink(source) {
-			fmt.Fprintf(say, "beam: copy the new config.toml into your dotfiles, then remove the regular file at %s before home-manager switch; the old link and its target are unchanged\n", dest)
+			fmt.Fprintf(say, "%s: copy the new config.toml into your dotfiles, then remove the regular file at %s before home-manager switch; the old link and its target are unchanged\n", naming.Command(), dest)
 		}
 	}
 	for _, warning := range warnings {
-		fmt.Fprintln(say, "beam: "+warning)
+		fmt.Fprintln(say, naming.Command()+": "+warning)
 	}
 	return nil
 }

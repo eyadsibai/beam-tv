@@ -15,6 +15,7 @@ import (
 
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/installhint"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/naming"
 )
 
 func (d *Doctor) checkTools(r *Report) {
@@ -46,8 +47,13 @@ func checkOldUnits(r *Report) {
 			continue
 		}
 		for _, tool := range unitRuns(string(text)) {
+			if tool == naming.Old {
+				r.add("tools", Warn, strings.TrimPrefix(unit, base+"/")+" runs beam", "beam is now rimokon",
+					"edit "+unit+" to run rimokon, then: systemctl --user daemon-reload")
+				continue
+			}
 			r.add("tools", Warn, strings.TrimPrefix(unit, base+"/")+" runs "+tool, tool+" is gone: "+removedTools[tool],
-				"edit "+unit+" to run beam instead, then: systemctl --user daemon-reload")
+				"edit "+unit+" to run rimokon instead, then: systemctl --user daemon-reload")
 		}
 	}
 }
@@ -112,7 +118,7 @@ func (d *Doctor) checkCEC(r *Report, group, host string) {
 		r.add(group, Fail, "cec-client", "not installed; HDMI-CEC needs it",
 			installhint.CEC.Hint())
 	}
-	const plug = "plug the adapter in (or the HDMI cable, for a graphics card with CEC); beam adapters lists them"
+	const plug = "plug the adapter in (or the HDMI cable, for a graphics card with CEC); rimokon adapters lists them"
 	paths := []string{host}
 	switch {
 	case host == "auto":
@@ -163,14 +169,14 @@ func (d *Doctor) checkScreen(ctx context.Context, r *Report, tvs []*config.Dict)
 		skip("needs an LG or Android TV")
 		return
 	case !d.which("sunshine"):
-		r.add("screen", Skip, "wireless screen", "Sunshine isn't installed (only needed for beam screen)", installhint.SunshineHint())
+		r.add("screen", Skip, "wireless screen", "Sunshine isn't installed (only needed for rimokon screen)", installhint.SunshineHint())
 		return
 	}
 	r.add("screen", OK, "sunshine", "", "")
 	if d.which("hyprctl") {
 		r.add("screen", OK, "hyprland", "installed, so extend and mirror both work", "")
 	} else {
-		r.add("screen", Warn, "hyprland", "not installed, so beam screen extend and mirror won't work", installhint.Hyprland.Hint())
+		r.add("screen", Warn, "hyprland", "not installed, so rimokon screen extend and mirror won't work", installhint.Hyprland.Hint())
 	}
 	for _, tv := range tvs {
 		if tv.Value("kind") == "lg" {
@@ -178,7 +184,7 @@ func (d *Doctor) checkScreen(ctx context.Context, r *Report, tvs []*config.Dict)
 		}
 	}
 	r.add("screen", Skip, "moonlight on the TV", "the doctor doesn't ask the TV",
-		"beam screen setup   (checks Moonlight and the pairing, and pairs)")
+		"rimokon screen setup   (checks Moonlight and the pairing, and pairs)")
 }
 
 // DevMode is about an LG TV's Developer Mode session: whether its token is saved, and how long
@@ -188,8 +194,8 @@ func DevMode(ctx context.Context, tv *config.Dict, ask func(context.Context, *co
 	c := Check{Group: "screen", Title: "developer mode on " + name}
 	tokenFile := filepath.Join(config.KeysDir(), name+".lg-devmode-token")
 	if _, err := os.Stat(tokenFile); errors.Is(err, os.ErrNotExist) {
-		c.Status, c.Detail, c.Fix = Warn, "no Developer Mode token saved, so Beam can't renew the session automatically; "+
-			"when it runs out, the TV removes Moonlight", "beam -t "+name+" devmode fetch"
+		c.Status, c.Detail, c.Fix = Warn, "no Developer Mode token saved, so Rimokon can't renew the session automatically; "+
+			"when it runs out, the TV removes Moonlight", "rimokon -t "+name+" devmode fetch"
 		return c
 	}
 	ctx, stop := context.WithTimeout(ctx, lgLimit)
@@ -202,13 +208,13 @@ func DevMode(ctx context.Context, tv *config.Dict, ask func(context.Context, *co
 		c.Status, c.Detail = OK, last
 	case strings.Contains(said, "LG refused"): // it answered, and turned the token down: the session is gone
 		c.Status, c.Detail = Fail, last
-		c.Fix = "turn Developer Mode on again on the TV, reinstall Moonlight, then: beam -t " + name + " devmode fetch"
+		c.Fix = "turn Developer Mode on again on the TV, reinstall Moonlight, then: rimokon -t " + name + " devmode fetch"
 	case strings.Contains(said, "LGTV_DEVMODE_TOKEN doesn't look like"):
 		c.Status, c.Detail = Fail, last
 		c.Fix = "unset LGTV_DEVMODE_TOKEN, or set it to the token"
 	case strings.Contains(said, "doesn't look like an LG Developer Mode token"):
 		c.Status, c.Detail = Fail, last
-		c.Fix = "beam -t " + name + " devmode fetch"
+		c.Fix = "rimokon -t " + name + " devmode fetch"
 	case strings.Contains(said, name+".lg-devmode-token"):
 		c.Status, c.Detail = Fail, last
 		c.Fix = "check permissions on " + tokenFile
@@ -216,7 +222,7 @@ func DevMode(ctx context.Context, tv *config.Dict, ask func(context.Context, *co
 		if last == "" {
 			last = "no answer"
 		}
-		c.Status, c.Detail, c.Fix = Warn, "couldn't check the session with LG ("+last+")", "try again later: beam doctor"
+		c.Status, c.Detail, c.Fix = Warn, "couldn't check the session with LG ("+last+")", "try again later: rimokon doctor"
 	}
 	return c
 }
@@ -233,7 +239,7 @@ func stamped(start string) bool {
 // checkLog is where the log is, and the last day's last errors: what failed in the bar, a
 // remote or an AI app, after its message went.
 func checkLog(r *Report, path string) {
-	r.add("log", OK, "log", path+"  (beam logs; beam logs --bundle for a bug report)", "")
+	r.add("log", OK, "log", path+"  (rimokon logs; rimokon logs --bundle for a bug report)", "")
 	since := time.Now().Add(-24 * time.Hour).Format("2006-01-02T15:04:05")
 	var errs []string
 	for _, p := range []string{path + ".1", path} { // a recent one may have moved to the older file
@@ -255,6 +261,6 @@ func checkLog(r *Report, path string) {
 	}
 	for _, line := range errs[max(0, len(errs)-3):] {
 		stamp, rest, _ := strings.Cut(line, " ")
-		r.add("log", Warn, "error at "+stamp[11:19], strings.Replace(rest, " ERROR ", ": ", 1), "beam logs --level ERROR")
+		r.add("log", Warn, "error at "+stamp[11:19], strings.Replace(rest, " ERROR ", ": ", 1), "rimokon logs --level ERROR")
 	}
 }

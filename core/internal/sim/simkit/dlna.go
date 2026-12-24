@@ -101,7 +101,8 @@ type Player struct {
 	clockStands              bool // test control: report the base instead of the clock
 	transport, uri, duration string
 	playedAt                 time.Time
-	base                     int // where playback was when its clock last started
+	base                     time.Duration // where playback was when its clock last started
+	asked                    time.Duration // where it says it is until its clock starts (LandsOn; 0: at base)
 	actions                  []string
 	times                    []Seconds
 	fetches                  []*Fetch
@@ -152,7 +153,7 @@ func (p *Player) ClockStands(on bool) {
 func (p *Player) Ends(near int) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.transport, p.base = "STOPPED", near
+	p.transport, p.base = "STOPPED", time.Duration(near)*time.Second
 }
 
 // StartsLate has the clock of the video that's playing start d from now, at its beginning: as a
@@ -162,6 +163,36 @@ func (p *Player) StartsLate(d time.Duration) {
 	defer p.mu.Unlock()
 	if p.transport == "PLAYING" {
 		p.base, p.playedAt = 0, p.now().Add(d)
+	}
+}
+
+// GoesOnLate has the clock of the video that's playing go on from where it is d from now: as a
+// TV that has just been taken there does (LG, #645).
+func (p *Player) GoesOnLate(d time.Duration) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.transport == "PLAYING" {
+		p.base, p.playedAt = p.played(), p.now().Add(d)
+	}
+}
+
+// LandsOn has the video that's playing go on from at, d from now, and say until then that it's where
+// it was just taken: as an LG does whose Seek lands on the keyframe before (#781).
+func (p *Player) LandsOn(at, d time.Duration) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.transport == "PLAYING" {
+		p.asked, p.base, p.playedAt = p.base, at, p.now().Add(d)
+	}
+}
+
+// GoesOnWhole has the clock of the video that's playing go on from the start of the second it was
+// at when its clock last started: as an LG's does after a resume.
+func (p *Player) GoesOnWhole() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.transport == "PLAYING" {
+		p.base = p.base.Truncate(time.Second)
 	}
 }
 
@@ -180,25 +211,29 @@ func (p *Player) State() PlayerState {
 	return st
 }
 
-// position is where playback is, up to the duration if the metadata gave one (p.mu held).
+// position is where playback is, in whole seconds as a TV says it (p.mu held).
 func (p *Player) position() int {
-	if p.clockStands {
-		if total, ok := hmsSeconds(p.duration); ok {
-			return min(p.base, total)
+	if p.asked > 0 && p.transport == "PLAYING" && p.now().Before(p.playedAt) {
+		return int(p.asked / time.Second)
+	}
+	return int(p.played() / time.Second)
+}
+
+// played is where playback is, up to the duration if the metadata gave one (p.mu held).
+func (p *Player) played() time.Duration {
+	at := p.base
+	if !p.clockStands {
+		if p.transport != "PLAYING" && p.transport != "PAUSED_PLAYBACK" {
+			return 0
 		}
-		return p.base
-	}
-	if p.transport != "PLAYING" && p.transport != "PAUSED_PLAYBACK" {
-		return 0
-	}
-	secs := p.base
-	if played := p.now().Sub(p.playedAt); p.transport == "PLAYING" && played > 0 { // (it may start late)
-		secs += int(played.Seconds())
+		if played := p.now().Sub(p.playedAt); p.transport == "PLAYING" && played > 0 { // (it may start late)
+			at += played
+		}
 	}
 	if total, ok := hmsSeconds(p.duration); ok {
-		return min(secs, total)
+		at = min(at, time.Duration(total)*time.Second)
 	}
-	return secs
+	return at
 }
 
 var hms = regexp.MustCompile(`^(\d+):(\d\d):(\d\d)(?:\.\d+)?$`)
@@ -229,6 +264,9 @@ func (p *Player) Do(action, body string) (int, string) {
 	if !slices.Contains(playerActions, action) {
 		return 500, Fault(401, "Invalid Action")
 	}
+	if !strings.HasPrefix(action, "Get") {
+		p.asked = 0
+	}
 	out := ""
 	switch action {
 	case "SetAVTransportURI":
@@ -256,7 +294,7 @@ func (p *Player) Do(action, body string) (int, string) {
 		p.transport = "PLAYING"
 	case "Pause":
 		if p.transport == "PLAYING" {
-			p.base, p.transport = p.position(), "PAUSED_PLAYBACK"
+			p.base, p.transport = p.played(), "PAUSED_PLAYBACK"
 		}
 	case "Stop":
 		p.transport, p.base = "STOPPED", 0
@@ -271,7 +309,7 @@ func (p *Player) Do(action, body string) (int, string) {
 		if !ok || p.transport != "PLAYING" && p.transport != "PAUSED_PLAYBACK" {
 			return 500, Fault(711, "Illegal seek target")
 		}
-		p.base, p.playedAt = target, p.now() // (position stops at the end)
+		p.base, p.playedAt = time.Duration(target)*time.Second, p.now() // (position stops at the end)
 	case "GetTransportInfo":
 		out = "<CurrentTransportState>" + p.transport + "</CurrentTransportState>" +
 			"<CurrentTransportStatus>OK</CurrentTransportStatus><CurrentSpeed>1</CurrentSpeed>"

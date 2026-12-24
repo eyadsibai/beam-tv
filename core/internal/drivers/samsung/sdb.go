@@ -14,8 +14,8 @@ import (
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
-	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/discover"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/textfmt"
 )
 
 const sdbPort = "26101"
@@ -37,7 +37,7 @@ func sdbApps(ctx context.Context, host string) ([]device.App, error) {
 	cmd.Stdout = &out
 	if err := cmd.Run(); err != nil {
 		if out.tooLarge {
-			return nil, device.Errorf(device.ErrCantDo, fmt.Sprintf("sdb's app list is larger than Beam reads (%d MiB)", sdbMaxList>>20))
+			return nil, device.Errorf(device.ErrCantDo, fmt.Sprintf("sdb's app list is larger than Rimokon reads (%d MiB)", sdbMaxList>>20))
 		}
 		return nil, device.Errorf(device.ErrCantDo, "sdb couldn't list apps; check Developer Mode and make sure this TV is connected in sdb")
 	}
@@ -118,6 +118,6 @@ func parseSDBApps(raw string) ([]device.App, error) {
 	if count != rows {
 		return nil, errors.New("sdb app count doesn't match its rows")
 	}
-	sort.SliceStable(list, func(i, j int) bool { return py.Lower(list[i].Name) < py.Lower(list[j].Name) })
+	sort.SliceStable(list, func(i, j int) bool { return textfmt.Lower(list[i].Name) < textfmt.Lower(list[j].Name) })
 	return list, nil
 }

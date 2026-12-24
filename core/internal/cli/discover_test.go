@@ -59,7 +59,7 @@ func TestWanted(t *testing.T) {
 	}
 	for _, given := range []string{"tv.local", "192.0.2.070", "192.168.1", "192.168.1.20 192.168.1.21", "fd00::9", "::ffff:192.168.1.20",
 		"192.168.1.20:3000", "192.168.1.0/24", "den"} {
-		if got, err := wanted(given); err == nil || !strings.HasPrefix(err.Error(), "'"+given+"' isn't an address Beam can ask; give ") {
+		if got, err := wanted(given); err == nil || !strings.HasPrefix(err.Error(), "'"+given+"' isn't an address Rimokon can ask; give ") {
 			t.Errorf("%q: %q %v", given, got, err)
 		}
 	}
@@ -74,6 +74,7 @@ func TestUnasked(t *testing.T) {
 		says  []string
 	}{
 		{discover.Shortfall{PortTaken: true}, nil},
+		{discover.Shortfall{TimedOut: true}, []string{"time limit"}},
 		{discover.Shortfall{Outside: 3840}, []string{"3840 addresses"}},
 		{discover.Shortfall{Unasked: 7}, []string{"7 addresses"}},
 		{discover.Shortfall{Outside: 3840, Unasked: 7}, []string{"3840 addresses", "7 addresses"}},
@@ -85,7 +86,7 @@ func TestUnasked(t *testing.T) {
 		}
 		for i, says := range c.says {
 			again := strings.Contains(got[i], "search again") // which is no use for those it never asks
-			if !strings.Contains(got[i], says) || !strings.Contains(got[i], "beam setup <its address>") || again != (says == "7 addresses") {
+			if !strings.Contains(got[i], says) || !strings.Contains(got[i], "rimokon setup <its address>") || again != (says == "7 addresses") {
 				t.Errorf("%+v: %q", c.short, got[i])
 			}
 		}

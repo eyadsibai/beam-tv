@@ -32,7 +32,7 @@ func mcOn(t *testing.T, opts Options) *Sim {
 // call is one YXC call's answer.
 func call(t *testing.T, s *Sim, path string) map[string]any {
 	t.Helper()
-	resp, err := (&http.Client{Timeout: 10 * time.Second}).Get(fmt.Sprintf("http://%s:%d/YamahaExtendedControl/v1/%s", s.Host(), s.Port(), path))
+	resp, err := simtest.HTTP.Get(fmt.Sprintf("http://%s:%d/YamahaExtendedControl/v1/%s", s.Host(), s.Port(), path))
 	if err != nil {
 		t.Fatal(err)
 	}

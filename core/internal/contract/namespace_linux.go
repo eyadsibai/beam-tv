@@ -99,13 +99,8 @@ func runInNamespace() (code int, ran bool) {
 		cmd.ExtraFiles = []*os.File{parentNet}
 	}
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
-	cmd.SysProcAttr = &syscall.SysProcAttr{
-		Cloneflags:  syscall.CLONE_NEWUSER | syscall.CLONE_NEWNET | syscall.CLONE_NEWNS,
-		UidMappings: []syscall.SysProcIDMap{{ContainerID: os.Getuid(), HostID: os.Getuid(), Size: 1}},
-		GidMappings: []syscall.SysProcIDMap{{ContainerID: os.Getgid(), HostID: os.Getgid(), Size: 1}},
-		AmbientCaps: []uintptr{sysAdmin, netAdmin},
-		Pdeathsig:   syscall.SIGKILL,
-	}
+	cmd.SysProcAttr = namespacedAttr()
+	cmd.SysProcAttr.Pdeathsig = syscall.SIGKILL
 	signals := make(chan os.Signal, 8)
 	signal.Notify(signals, syscall.SIGINT, syscall.SIGTERM, syscall.SIGQUIT, syscall.SIGHUP)
 	if err := cmd.Start(); err != nil {
@@ -196,19 +191,8 @@ func enterNamespace() error {
 			return fmt.Errorf("%s is in %s, which would be covered", path, sessionDir())
 		}
 	}
-	for _, path := range covered() {
-		info, err := os.Stat(path)
-		if errors.Is(err, os.ErrNotExist) {
-			continue
-		}
-		if err == nil && info.IsDir() {
-			err = syscall.Mount("none", path, "tmpfs", 0, "")
-		} else if err == nil { // mDNSResponder's socket, an adapter
-			err = syscall.Mount("/dev/null", path, "", syscall.MS_BIND, "")
-		}
-		if err != nil {
-			return fmt.Errorf("covering %s: %w", path, err)
-		}
+	if err := cover(covered()); err != nil {
+		return err
 	}
 	if err := loopbackUp(); err != nil {
 		return fmt.Errorf("loopback: %w", err)
@@ -234,23 +218,10 @@ func enterNamespace() error {
 			return fmt.Errorf("the ports for connections out: %w", err)
 		}
 	}
-	e2e := os.Getenv("BEAM_E2E_SIM") == "1"
-	if e2e {
-		if _, _, e := syscall.RawSyscall6(syscall.SYS_PRCTL, noNewPrivs, 1, 0, 0, 0, 0); e != 0 {
-			return fmt.Errorf("no_new_privs: %w", e)
-		}
-	}
-	if _, _, e := syscall.RawSyscall6(syscall.SYS_PRCTL, prAmbient, clearAll, 0, 0, 0, 0); e != 0 {
-		return fmt.Errorf("prctl: %w", e)
-	}
-	if e2e {
-		// The simulator and external test tools must not retain or regain
-		// the capabilities that set up this private network.
-		header := struct{ version, pid uint32 }{capabilityV3, 0}
-		var none [2]struct{ effective, permitted, inheritable uint32 }
-		if _, _, e := syscall.RawSyscall(syscall.SYS_CAPSET, uintptr(unsafe.Pointer(&header)), uintptr(unsafe.Pointer(&none[0])), 0); e != 0 {
-			return fmt.Errorf("capset: %w", e)
-		}
+	// Under E2E, the simulator and external test tools must not retain or regain the
+	// capabilities that set up this private network.
+	if err := dropPowers(os.Getenv("BEAM_E2E_SIM") == "1"); err != nil {
+		return err
 	}
 	return syscall.Exec(self, os.Args, append(os.Environ(), stageVar+"=in"))
 }

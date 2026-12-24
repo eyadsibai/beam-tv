@@ -30,8 +30,8 @@ func TestNoDiscovery_OutputAndAliases(t *testing.T) {
 		out  string
 	}{
 		{[]string{"discover", "--json"}, "[]\n"},
-		{[]string{"discover"}, "nothing found (see: beam setup --help)\n"},
-		{[]string{"tv", "find"}, "nothing found (see: beam setup --help)\n"},
+		{[]string{"discover"}, "nothing found (see: rimokon setup --help)\n"},
+		{[]string{"tv", "find"}, "nothing found (see: rimokon setup --help)\n"},
 	} {
 		r := lab.Beam(h, nil, tc.args...)
 		r.Want(0, tc.out, notice)
@@ -74,7 +74,7 @@ func TestNoDiscovery_NoAddressAsksNoOne(t *testing.T) {
 				r = h.Beam(tc.args...)
 			}
 			if tc.kind == "samsung" {
-				r.Want(1, "", "samsungtv: no TV set up yet. Run: beam setup\n")
+				r.Want(1, "", "samsungtv: no TV set up yet. Run: rimokon setup\n")
 			} else if tc.args[0] == "vol" {
 				r.Want(1, "", "lgtv: can't find the TV (LGwebOSTV.local); set LGTV_HOST\n")
 			} else if r.Code == 0 || !strings.Contains(r.Err, "can't find the TV (LGwebOSTV.local); set LGTV_HOST") {
@@ -132,7 +132,7 @@ func TestNoDiscovery_RefusesWakeOutsideLoopback(t *testing.T) {
 // local broadcast address and verifies the real magic packet on both ports.
 func wakeListener(args []string) int {
 	if len(args) != 1 || os.Getenv("BEAM_NO_DISCOVERY") != "1" {
-		fmt.Fprintln(os.Stderr, "wake-listener requires the installed Beam path and discovery off")
+		fmt.Fprintln(os.Stderr, "wake-listener requires the installed Rimokon path and discovery off")
 		return 2
 	}
 	ports := []int{9, 7}

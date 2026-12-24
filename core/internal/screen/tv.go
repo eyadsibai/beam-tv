@@ -47,7 +47,7 @@ func (s *Screen) tv(ctx context.Context, patience time.Duration, do func(context
 	if ctx.Err() != nil { // after a signal the TV is let be
 		return
 	}
-	ctx, stop := context.WithTimeout(ctx, s.limited(patience))
+	ctx, stop := s.withTimeout(ctx, patience)
 	defer stop()
 	do(ctx)
 }
@@ -128,7 +128,7 @@ func (s *Screen) wakeTV(ctx context.Context) {
 		return
 	}
 	all := ctx
-	ctx, stop := context.WithTimeout(all, s.paced(wakePatience)) // for each thing asked of it too
+	ctx, stop := s.withTimeout(all, s.paced(wakePatience)) // for each thing asked of it too
 	defer stop()
 	s.tv(ctx, onPatience, s.TV.Wake)
 	s.say("waiting for the TV...")
@@ -235,7 +235,7 @@ func (s *Screen) openMoonlight(ctx context.Context) error {
 		return nil
 	}
 	if host == "" {
-		s.say("Moonlight opened on the TV; pair it once (beam screen pair) and it will connect by itself after that")
+		s.say("Moonlight opened on the TV; pair it once (rimokon screen pair) and it will connect by itself after that")
 		return nil
 	}
 	up, stops := true, 0 // how often it was seen to stop
@@ -267,7 +267,7 @@ func (s *Screen) openMoonlight(ctx context.Context) error {
 		return err
 	}
 	if ctx.Err() == nil {
-		s.say("Moonlight opened on the TV but hasn't connected yet; if it shows Offline, check the firewall (beam firewall)")
+		s.say("Moonlight opened on the TV but hasn't connected yet; if it shows Offline, check the firewall (rimokon firewall)")
 	}
 	return ctx.Err()
 }
@@ -396,7 +396,7 @@ func (s *Screen) leaveMoonlight(ctx context.Context) bool {
 		case fg == "":
 			s.backgroundCloseHandled = true
 			if ctx.Err() == nil {
-				s.warn("couldn't close Moonlight: no answer in time (beam screen off tries again)")
+				s.warn("couldn't close Moonlight: no answer in time (rimokon screen off tries again)")
 			}
 			return false
 		case fg == s.TV.App() && !exists(s.streamFile()) && !forePending:
@@ -410,7 +410,7 @@ func (s *Screen) leaveMoonlight(ctx context.Context) bool {
 		case fg != s.TV.App():
 			if configured {
 				if err, safe := s.closeMoonlight(ctx, false); !safe {
-					s.warn("couldn't close Moonlight: %v (beam screen off tries again)", err)
+					s.warn("couldn't close Moonlight: %v (rimokon screen off tries again)", err)
 				}
 			}
 		}
@@ -433,7 +433,7 @@ func (s *Screen) leaveMoonlight(ctx context.Context) bool {
 		var safe bool
 		closed, safe = s.closeMoonlight(ctx, app != "" || configured)
 		if !safe {
-			s.warn("couldn't put back %s: %v (beam screen off tries again)", theApp, closed)
+			s.warn("couldn't put back %s: %v (rimokon screen off tries again)", theApp, closed)
 			return false
 		}
 	case fg == "" && (streaming || forePending):
@@ -443,7 +443,7 @@ func (s *Screen) leaveMoonlight(ctx context.Context) bool {
 				// Sunshine must still stop. Record the outstanding close before
 				// the foreground note even though the TV did not answer.
 				if err := note(path, "yes"); err != nil {
-					s.warn("couldn't save Moonlight's close note: %v (beam screen off tries again)", err)
+					s.warn("couldn't save Moonlight's close note: %v (rimokon screen off tries again)", err)
 					return false
 				}
 			}

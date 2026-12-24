@@ -25,8 +25,8 @@ var directedSpeakerJourneys = []journey{
 	{"mute_and_unmute_go_to_the_speaker", speakerMuteUnmute},
 	{"s_picks_the_speaker", speakerPick},
 	{"beam_sonos_commands_of_its_own", speakerOwnCommands},
-	{"beam_sonos_other_commands_through_soco_cli", func(context.Context, *runner, io.Writer) error {
-		return skipped{"not on a real speaker: play, pause and stop change what the speaker plays"}
+	{"beam_sonos_play_pause_stop_and_track", func(context.Context, *runner, io.Writer) error {
+		return skipped{"not on a real speaker: play, pause and stop change what its group plays (the grouped simulators cover them)"}
 	}},
 	{"status_reports_the_speaker", speakerStatusJourney},
 	{"the_bar_reads_the_speakers_volume", speakerBarJourney},
@@ -251,10 +251,10 @@ func speakerOwnCommands(ctx context.Context, r *runner, _ io.Writer) error {
 			args []string
 			want string
 		}{
-			{[]string{"sonos"}, "usage: beam sonos volume [N]"},
+			{[]string{"sonos"}, "usage: rimokon sonos volume [N]"},
 			{[]string{"sonos", "volume", "-5"}, "usage: volume [0-100]"},
 			{[]string{"sonos", "relative_volume", "x"}, "usage: relative_volume <+/-N>"},
-			{[]string{"sonos", "mute", "maybe"}, "usage: beam sonos mute [on|off]"},
+			{[]string{"sonos", "mute", "maybe"}, "usage: rimokon sonos mute [on|off]"},
 		} {
 			result, err := r.beamResult(ctx, 30*time.Second, nil, tc.args...)
 			if err != nil {

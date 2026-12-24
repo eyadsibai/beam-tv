@@ -25,7 +25,7 @@ var inForeground = foreground
 func (b *beam) soco(host string, args []string) int {
 	path, err := exec.LookPath("sonos")
 	if err != nil {
-		return b.die(fmt.Sprintf("beam sonos knows volume, relative_volume, mute and playback; for '%s', install soco-cli", args[0]))
+		return b.die(fmt.Sprintf("rimokon sonos knows volume, relative_volume, mute, playback, state, play, pause, stop and track; for '%s', install soco-cli", args[0]))
 	}
 	cmd := exec.Command(path, append([]string{host}, args...)...)
 	cmd.Args[0] = "sonos"

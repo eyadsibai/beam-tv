@@ -1,26 +1,34 @@
 # AUR packages
 
-| Package | Builds | Published by |
-|---|---|---|
-| [`beam-tv-bin`](https://aur.archlinux.org/packages/beam-tv-bin) | the latest release, prebuilt: its source plus the `beam-linux-*` executable the release attached | the [release workflow](../../.github/workflows/release.yml), for each tag |
-| [`beam-tv`](https://aur.archlinux.org/packages/beam-tv) | the latest release, from its source | the release workflow, for each tag |
+- rimokon builds the latest release from source.
+- rimokon-bin installs the same release's prebuilt rimokon-linux-* executable with its support files.
+- beam-tv and beam-tv-bin are the same two packages under their names from before the rename.
+  They get every release too, and their message says how to move to the new names.
 
-Each folder holds a package's `PKGBUILD`. They share `beam-tv.install` (the message after
-installing) and `install-files.sh` (what goes where; it runs from the top of Beam's source).
-`beam-tv` and `beam-tv-bin` say `pkgver=0.0.0` and `SKIP` checksums here: the release workflow
-fills in each tag's version and checksums before it pushes them.
+The old names aren't empty packages that depend on the new ones. For that,
+pacman has to ask whether to remove the old package. An update that asks
+nothing (yay --noconfirm, as Omarchy's update runs it) answers no, and then
+none of the AUR's packages is updated.
 
-Both conflict with `beam-tv-git`, the package that built `main` and is no longer updated, so
-installing either replaces it.
+So any two of the four conflict, and beam-tv-git with all of them. The new
+packages also provide and replace the old names, so `yay -S rimokon-bin`
+takes the old package's place after one yes. An old recipe is the new one but for
+its name, description, relations and message: change both together, or a test
+in core/internal/ci fails.
 
-The [AUR workflow](../../.github/workflows/aur.yml) builds both from a pull request's code, as if
-it were a release, whenever this folder or either workflow changes.
+The new packages share rimokon.install, the old ones beam-tv.install, and all
+four install-files.sh. The release workflow fills the version and checksums
+from the CI-approved tag before building. A local source build runs a short
+version and native unit check. The AUR workflow runs the test packages that use
+Arch's own tools; the rest of the suite runs in ci.yml. The workflow also
+builds all four, and check-upgrade.sh takes v0.12.0's packages in a disposable
+Arch container through an update that asks nothing, along with an unrelated
+package, then to the new name and back. The finished prebuilt packages must
+contain the exact release executable on both architectures. The arm64
+comparison packages the original arm64 asset without running it on x86_64; the
+native release job tests that binary.
 
-The release workflow pushes with the `AUR_SSH_PRIVATE_KEY` secret: the private half of an SSH
-key on the AUR account that maintains the packages. Without it, it only builds.
-
-Try one locally, from a release:
-
-```sh
-cd packaging/aur/beam-tv-bin && sed -i 's/^pkgver=.*/pkgver=0.6.1/' PKGBUILD && updpkgsums && makepkg -si
-```
+The release workflow publishes all four with the deployment key. The first push
+of a name creates it. It stops before the first if the AUR won't let it push
+one of them.
+Without the deployment key it builds and verifies but does not publish.

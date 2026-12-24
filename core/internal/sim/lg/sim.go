@@ -87,11 +87,16 @@ type Options struct {
 	AudioWakeDelay  time.Duration // time after wake before audio writes are accepted
 	DLNAStreamReads bool          // consume a conversion continuously instead of sampling its first bytes
 	Moonlight       bool          // Moonlight is sideloaded on it (com.limelight.webos), as the wireless screen needs
+	DottedAppName   bool          // a launcher title containing a dot, distinct from its ID
+	HomeDashboard   bool          // the launcher lists Home Dashboard, but not the Home screen
 	WOL             bool          // hear Wake-on-LAN on UDP 9 and 7, on every address (scripts/tv-emulator's network only)
 	// LoadTransition is what the renderer says while it loads a video it's told to play from its
 	// beginning, as a real LG does (#606, #629). RealLoad is the real TV's; the zero value plays
 	// at once.
 	LoadTransition Load
+	// PausedSeekRefused has the renderer refuse a Seek while it's paused, as a real LG C1 paused at the
+	// TV itself seemed to (#782). Its answer wasn't recorded: here it's UPnP's 701.
+	PausedSeekRefused bool
 }
 
 // Load is what an LG's renderer says after SetAVTransportURI and Play, phase by phase, each
@@ -105,9 +110,32 @@ type Options struct {
 //
 // From STOPPED until Settle after it says PLAYING, each AVTransport reply takes Slow, though it
 // says what it did when it was asked.
+//
+// A video it has played before loads another way, when Again or Still is set. A file goes by its
+// name, the last part of its /file/<token>/<name> address, as the caster gives each load a token
+// of its own; any other address (a conversion's, which names every video video.mkv, with where
+// it starts and when) goes by all of it:
+//   - Again: STOPPED, with the video before's;
+//   - Still: then PLAYING, though GetPositionInfo says 0:00; then its clock as it is. Its
+//     replies aren't slow.
+//
+// It has one clock, which started Behind after the PLAYING: Played starts that late too. A real
+// LG's picture went on before its DLNA clock did; the simulator has no picture of its own.
+//
+// Taken elsewhere by a Seek as it plays, its clock (and Played) goes on from there SeekBehind
+// after the Seek. With Keyframes, how far apart the video's are, it goes on from the one before the
+// target instead, and says the target until then: a real LG did, 0.7 s after a Seek to 0:35 (#781).
+// RealLoad has none, as the simulator can't know the video's. Resumed (a Play while
+// PAUSED_PLAYBACK), it says TRANSITIONING for Resume, its clock going on at once from the start of the second it was paused in.
+//
+// Held is how long its answer to the Play that starts a video takes, though the video loads and
+// plays: then an error, as an LG's is (dlna.Player.Play).
 type Load struct {
 	Stale, Stopped, Unknown, Running time.Duration
 	Slow, Settle                     time.Duration
+	Again, Still, Behind             time.Duration
+	SeekBehind, Resume, Held         time.Duration
+	Keyframes                        time.Duration
 }
 
 // RealLoad is what a real LG does (#629): its renderer answered PLAYING for the video before
@@ -115,16 +143,39 @@ type Load struct {
 // looked at, once a second: so 1.5 s here), STOPPED, TRANSITIONING without a duration for 3-4
 // s, then with it and its clock running, then PLAYING at 2-3 s; its replies took 0.5-2 s while
 // it loaded, and about 50 ms otherwise.
+//
+// A video it had played before (#636: jump 1 back to the first video, a second next, and every
+// load of a second run with the same two files) said STOPPED for 1-2 s, then PLAYING, with no
+// TRANSITIONING; its screen showed the video's clock at 0:01-0:02 3 s after the move, but its
+// GetPositionInfo said 0:00 for about 7 s after the caster first saw PLAYING, then 4, 5, 6: its
+// DLNA clock about 3 s behind that PLAYING, 2 s behind the picture. So here its clock starts
+// 2.5 s after the PLAYING, and says 4.5 once it's no longer 0:00.
+//
+// After prev started a video over (#645: a Seek to 0:00 as it played), its clock read the time
+// since about 1.5 s after it took the seek (1.3-1.9 s in a second capture), once the caster read
+// it again 4 s later (graceSeek); what it said before that isn't known. So here its clock goes
+// on 1.5 s after a Seek.
+//
+// After cast resume (real LG, 2026-12-22, 3 rounds, asked every 0.5 s), it said TRANSITIONING at
+// the paused second about 0.4 s after the command, then PLAYING a second on about 0.9 s after
+// it, and on each second after that: its clock went on at once, from the start of that second. So
+// here it says TRANSITIONING for 0.5 s after a resume, and is a second on 1 s after it.
 func RealLoad() Load {
 	return Load{Stale: 1500 * time.Millisecond, Stopped: 500 * time.Millisecond, Unknown: 3500 * time.Millisecond,
-		Running: 2500 * time.Millisecond, Slow: time.Second, Settle: 3 * time.Second}
+		Running: 2500 * time.Millisecond, Slow: time.Second, Settle: 3 * time.Second,
+		Again: time.Second, Still: 7 * time.Second, Behind: 2500 * time.Millisecond,
+		SeekBehind: 1500 * time.Millisecond, Resume: 500 * time.Millisecond}
 }
 
 // Scaled is l with every time multiplied by by: a load as a real LG's, faster.
 func (l Load) Scaled(by float64) Load {
 	f := func(d time.Duration) time.Duration { return time.Duration(float64(d) * by) }
-	return Load{Stale: f(l.Stale), Stopped: f(l.Stopped), Unknown: f(l.Unknown), Running: f(l.Running), Slow: f(l.Slow), Settle: f(l.Settle)}
+	return Load{Stale: f(l.Stale), Stopped: f(l.Stopped), Unknown: f(l.Unknown), Running: f(l.Running), Slow: f(l.Slow), Settle: f(l.Settle),
+		Again: f(l.Again), Still: f(l.Still), Behind: f(l.Behind), SeekBehind: f(l.SeekBehind), Resume: f(l.Resume), Held: f(l.Held), Keyframes: l.Keyframes}
 }
+
+// again is whether a video it has played before loads as Again and Still have it.
+func (l Load) again() bool { return l.Again > 0 || l.Still > 0 }
 
 func (l Load) on() bool { return l != Load{} }
 
@@ -197,6 +248,7 @@ type State struct {
 	Keys          []string  `json:"keys"`     // the pointer socket's buttons, and the keyboard's "ENTER"
 	Pointer       []Pointer `json:"pointer"`
 	Toasts        []string  `json:"toasts"`
+	Alerts        []Alert   `json:"alerts,omitempty"` // alerts still visible
 	Launches      []Launch  `json:"launches"`
 	Media         []string  `json:"media"` // "play", "pause", ...
 	Paired        int       `json:"paired"`
@@ -223,6 +275,13 @@ type State struct {
 	MoonlightInstall *MoonlightInstallState `json:"moonlight_install,omitempty"`
 	DevMode          DevModeState           `json:"devmode"`
 	DLNA             *DLNAState             `json:"dlna"` // nil without Options.DLNA
+}
+
+// Alert is a visible notification with its own closeable identifier.
+type Alert struct {
+	ID      string `json:"id"`
+	Message string `json:"message"`
+	Button  string `json:"button"`
 }
 
 // DIALState is the DIAL server's, and YouTube's as it knows it.
@@ -278,6 +337,8 @@ type Sim struct {
 	dlnaReadyAt  time.Time       // renderer availability after a full wake
 	audioReadyAt time.Time       // audio write availability after wake
 	loading      loading         // the load under way (Options.LoadTransition)
+	played       map[string]bool // the videos its renderer has been told to play, by file name
+	noSeeks      int             // it refuses so many more (RefuseSeeks)
 	goOff        func()
 	running      map[string]bool
 	searched     bool // YouTubeSearch is one, though it may be ""
@@ -293,7 +354,10 @@ type Sim struct {
 	actions        []string // the SOAP actions of both DLNA services
 	sockets        map[*simkit.WS]string
 	subs           []subscription
+	alertSerial    uint64 // never reuse an ID after an alert is closed
 	lastUnanswered string // the last SSAP request it intentionally left without an answer
+
+	dismissedAlerts map[string]bool // IDs dismissed by the viewer, for a later timed close
 }
 
 // settings are what only /_sim/set sees.
@@ -514,7 +578,9 @@ func (s *Sim) State() State {
 func (s *Sim) ClockStands(on bool) { s.player.ClockStands(on) }
 
 // Loading is where its renderer is in the load Options.LoadTransition has it go through:
-// "stale", "stopped", "unknown" or "running" (as Load has them), or "" when it isn't loading.
+// "stale", "stopped", "unknown" or "running" (as Load has them); for a video it has played
+// before, "stopped" or "still" (PLAYING, its clock said to be at 0:00); or "" when it isn't
+// loading.
 func (s *Sim) Loading() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -522,6 +588,30 @@ func (s *Sim) Loading() string {
 		return ""
 	}
 	return s.loading.phase(s.opts.LoadTransition, time.Now())
+}
+
+// Subscribed says whether a client is subscribed to uri now. Its first answer was sent then, so
+// what changes after is told as a change.
+func (s *Sim) Subscribed(uri string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.ContainsFunc(s.subs, func(sub subscription) bool { return sub.uri == uri })
+}
+
+// RefuseSeeks has its renderer refuse the next n times it's told to go elsewhere.
+func (s *Sim) RefuseSeeks(n int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.noSeeks = n
+}
+
+// seekRefused is whether it refuses this one. The lock is held.
+func (s *Sim) seekRefused(state string) bool {
+	if s.noSeeks > 0 {
+		s.noSeeks--
+		return true
+	}
+	return s.opts.PausedSeekRefused && state == "PAUSED_PLAYBACK"
 }
 
 // Played is where its renderer's video is, by its own clock, whatever it says (seconds; 0 when
@@ -549,6 +639,7 @@ func (s *Sim) state() State {
 	}
 	st.Paired = len(s.keys)
 	st.Keys, st.Pointer, st.Toasts = slices.Clone(st.Keys), slices.Clone(st.Pointer), slices.Clone(st.Toasts)
+	st.Alerts = slices.Clone(st.Alerts)
 	st.Launches, st.Media, st.Inputs = slices.Clone(st.Launches), slices.Clone(st.Media), maps.Clone(st.Inputs)
 	st.DIAL.Log, st.Unanswered = slices.Clone(st.DIAL.Log), append([]string{}, st.Unanswered...)
 	st.Running = slices.Sorted(maps.Keys(s.running))
@@ -601,7 +692,7 @@ func (s *Sim) clear() {
 	s.st.DevMode, s.more.devEcho = DevModeState{}, false
 	s.actions = []string{}
 	s.player.Clear()
-	s.loading = loading{}
+	s.loading, s.played = loading{}, map[string]bool{}
 }
 
 // forgetYouTube is what's left of it once it stops.
@@ -619,7 +710,8 @@ func checkPairing(v string) error {
 
 // Set changes the TV, as POST /_sim/set does: all of it, or, when a value is wrong or a name
 // unknown, none. It takes State's volume, muted, app, keyboard, text, pairing, sound_output and
-// inputs ({"HDMI_1": {"connected": true}}), and:
+// inputs ({"HDMI_1": {"connected": true}}); a volume or mute that changes is told to
+// subscribers as one set over SSAP is, as a change on the TV's own remote would be. And:
 //   - "power": "off" turns it off and "on" wakes it; "Active", "Screen Off" or "Active Standby"
 //     is a state it reports while it answers;
 //   - "quick_start": true: off (ssap://system/turnOff) leaves it answering, in "Active Standby";
@@ -650,6 +742,7 @@ func checkPairing(v string) error {
 //   - "devmode_token": "<token>": the Developer Mode session token LG's server accepts;
 //     "devmode_echo": true: its refusal says the token back, as sent and as the link spelled it;
 //   - "name" and "model": the ones in its descriptions;
+//   - "dismiss_alert": an open alert ID the viewer dismisses with OK;
 //   - "forget": true: every client it knew is a new one; "clear": true: what clients did goes.
 func (s *Sim) Set(changes map[string]any) error {
 	o, err := simkit.Changes(changes)
@@ -664,7 +757,7 @@ func (s *Sim) set(changes *py.Object) error {
 	defer s.mu.Unlock()
 	st, more := s.st, s.more
 	st.Inputs = maps.Clone(st.Inputs)
-	var power, app string
+	var power, app, dismissedAlert string
 	var forget, clearLog bool
 	for _, k := range changes.Keys {
 		var err error
@@ -736,6 +829,15 @@ func (s *Sim) set(changes *py.Object) error {
 			err = simkit.SetText(k, v, &more.name)
 		case "model":
 			err = simkit.SetText(k, v, &more.model)
+		case "dismiss_alert":
+			if err = simkit.SetText(k, v, &dismissedAlert); err == nil {
+				at := slices.IndexFunc(st.Alerts, func(alert Alert) bool { return alert.ID == dismissedAlert })
+				if at < 0 {
+					err = errors.New("dismiss_alert: unknown open alert")
+				} else {
+					st.Alerts = slices.Delete(slices.Clone(st.Alerts), at, at+1)
+				}
+			}
 		case "forget":
 			err = simkit.SetBool(k, v, &forget)
 		case "clear":
@@ -747,11 +849,20 @@ func (s *Sim) set(changes *py.Object) error {
 			return err
 		}
 	}
+	// Volume or mute changed at the TV itself (its own remote) is said to their subscribers,
+	// as webOS does; as is a new sound output
+	heard := st.Volume != s.st.Volume || st.Muted != s.st.Muted || changes.Has("sound_output")
 	s.st, s.more = st, more
+	if dismissedAlert != "" {
+		if s.dismissedAlerts == nil {
+			s.dismissedAlerts = make(map[string]bool)
+		}
+		s.dismissedAlerts[dismissedAlert] = true
+	}
 	if changes.Has("muted") {
 		s.muting++
 	}
-	if changes.Has("sound_output") {
+	if heard {
 		s.notifyVolume()
 	}
 	if changes.Has("keyboard") {
@@ -760,16 +871,15 @@ func (s *Sim) set(changes *py.Object) error {
 	if app != "" {
 		s.foreground(app)
 	}
-	switch power {
-	case "":
-	case off:
+	switch {
+	case power == "" || power == s.st.Power: // a repeat changes nothing, and says nothing
+	case power == off:
 		s.turnOff()
 	default:
 		s.wake()
 		// A wake that couldn't listen (a port in use) leaves it off, so a later one tries again
 		if power != "on" && s.st.Power != off && s.st.Power != power {
-			s.st.Power = power
-			s.notify(powerState)
+			s.setPower(power)
 		}
 	}
 	if forget {
@@ -921,7 +1031,7 @@ func (s *Sim) turnOff() {
 	s.tell(powerState, "state", active, "processing", "Request Power Off")
 	s.tell(powerState, "state", activeStandby)
 	if s.st.QuickStart {
-		s.st.Power = activeStandby
+		s.standby()
 		return
 	}
 	s.st.Power = off
@@ -934,12 +1044,34 @@ func (s *Sim) turnOff() {
 	s.tv.Stop()
 }
 
+// standby is Quick Start+'s Active Standby, which has no app on screen: a real LG tells its
+// app subscribers appId "" right after the power change (#632).
+func (s *Sim) standby() {
+	s.st.Power = activeStandby
+	s.notify(foregroundApp)
+}
+
+// setPower moves it between Active, Screen Off and Active Standby, and tells subscribers.
+// Into Active Standby, appId "" comes after the power. Out of it, the app it had comes
+// before the power: a real LG's wake was captured doing that (#632). The screen requests
+// out of standby weren't captured; they do as a wake does.
+func (s *Sim) setPower(power string) {
+	was := s.st.Power
+	s.st.Power = power
+	if was == activeStandby && power != activeStandby {
+		s.notify(foregroundApp)
+	}
+	s.notify(powerState)
+	if power == activeStandby && was != activeStandby {
+		s.notify(foregroundApp)
+	}
+}
+
 // wake turns it on, if it's off or in standby.
 func (s *Sim) wake() {
 	if s.st.Power == activeStandby {
-		s.st.Power = active
 		s.audioReadyAt = time.Now().Add(s.opts.AudioWakeDelay)
-		s.notify(powerState)
+		s.setPower(active)
 	}
 	if s.st.Power != off || s.closed {
 		return

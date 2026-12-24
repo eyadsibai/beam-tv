@@ -159,10 +159,10 @@ func TestSonosCommand_Usage(t *testing.T) {
 	}{{[]string{"volume", "abc"}, "sonos: usage: volume [0-100]\n"},
 		{[]string{"volume", "-5"}, "sonos: usage: volume [0-100]\n"},
 		{[]string{"relative_volume", "x"}, "sonos: usage: relative_volume <+/-N>\n"},
-		{[]string{"relative_volume"}, "sonos: usage: beam sonos relative_volume N\n"},
-		{[]string{"mute", "maybe"}, "sonos: usage: beam sonos mute [on|off]\n"},
-		{[]string{"playback", "now"}, "sonos: usage: beam sonos playback\n"},
-		{[]string{"volume", "1", "2"}, "sonos: usage: beam sonos volume [N]\n"}} {
+		{[]string{"relative_volume"}, "sonos: usage: rimokon sonos relative_volume N\n"},
+		{[]string{"mute", "maybe"}, "sonos: usage: rimokon sonos mute [on|off]\n"},
+		{[]string{"playback", "now"}, "sonos: usage: rimokon sonos playback\n"},
+		{[]string{"volume", "1", "2"}, "sonos: usage: rimokon sonos volume [N]\n"}} {
 		h.fails(c.err, append([]string{"sonos"}, c.args...)...)
 	}
 	want(t, "actions", actions(h.sonos), []string{})
@@ -176,8 +176,8 @@ func TestSonosCommand_Refused(t *testing.T) {
 
 func TestSonosCommand_WithoutSocoCLI(t *testing.T) {
 	h := newHome(t)
-	for _, cmd := range []string{"play", "list_queue"} {
-		h.fails("beam: beam sonos knows volume, relative_volume, mute and playback; for '"+cmd+"', install soco-cli\n",
+	for _, cmd := range []string{"start", "list_queue"} {
+		h.fails("beam: rimokon sonos knows volume, relative_volume, mute, playback, state, play, pause, stop and track; for '"+cmd+"', install soco-cli\n",
 			"sonos", cmd, "x")
 	}
 }
@@ -210,14 +210,14 @@ func TestSonosCommand_OneWithNoAddress(t *testing.T) {
 func TestSonosCommand_NoneSetUp(t *testing.T) {
 	h := newHome(t)
 	h.configured("", nil)
-	h.fails("beam: no speaker set up (beam setup finds them)\n", "sonos", "volume")
-	h.fails("beam: no speaker set up (beam setup finds them)\n", "sonos")
+	h.fails("beam: no speaker set up (rimokon setup finds them)\n", "sonos", "volume")
+	h.fails("beam: no speaker set up (rimokon setup finds them)\n", "sonos")
 }
 
 func TestSonosCommand_WhichSpeaker(t *testing.T) {
 	h := newHome(t)
 	h.configured("", h.speakerLines())
-	h.fails("beam: which speaker? beam -s <name> ... (arc, den, study, upstairs)\n", "sonos", "volume")
+	h.fails("beam: which speaker? rimokon -s <name> ... (arc, den, study, upstairs)\n", "sonos", "volume")
 	h.ok("25\n", "-s", "arc", "sonos", "volume")
 }
 

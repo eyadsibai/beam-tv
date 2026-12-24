@@ -1,5 +1,7 @@
 # One `beam`: the Go redesign
 
+> Rimokon was called Beam when this was written, and the old name is kept here.
+
 The historical Go port notes below record the design and intermediate states of the 2026 redesign. The earlier shell-based settings reads, edit checks, auto-imports and fallback modes were retired. As of v0.11.0, [configuration](configuration.md) uses TOML exclusively, with an explicit temporary converter and no automatic old-layout migration.
 
 Status at approval on 2026-12-11: only the LG code that would become the first driver had been built.
@@ -71,9 +73,11 @@ Plain commands like any other; a TV without the feature gives the usual "can't" 
 
 ### For the bar, the Mac app and the web remote
 
+For planned changes to device selection, audio routing and playback updates, see the [v0.12 remote design](design/remote-controls.md#a-small-shared-contract-before-a-daemon).
+
 `beam pipe` is one JSON-lines protocol for every TV kind (it replaces `lgtv pipe`, `androidtv pipe` and `cectv pipe`):
 - **In:** keys, pointer, text, and `wake`.
-- **Out:** power, app, keyboard, playing, and grid typing.
+- **Out:** power, app, keyboard, playing, and grid typing; on an LG TV also the TV's own volume and mute when they change on the TV (`{"volume": 30, "muted": false}`), which the bar applies to the TV and never to a linked speaker (#617).
 
 `beam cast watch` stays as the cast status stream.
 
@@ -296,6 +300,8 @@ Removed at once, not kept as aliases (decided: Beam is early, few users depend o
   - without `beam-core`, `beam discover` and `beam setup` stop at once, before anything is asked or written, and say how to get it (exit 1). With Python they searched, and `setup` warned that it couldn't offer an HDMI-CEC TV;
   - SSDP, as the search for Cast devices above, asks three times, by multicast on each network and at each address, reads from the first request on, and goes on for 3.4 s in all, where `discover.py` asked once and stopped after 2.5 s. So a search takes about 4 s, not 3 (about 8 on networks of more than 512 addresses, asked in two halves), and finds devices that miss the first request (#186);
   - the TVs' own ports (3001, 8001, 6466) get 1.3 s to answer, long enough for a lost first request, where they had 0.6 s. They're tried at the same addresses as the searches ask, at the same time, so the system's list of neighbours has room for all of it;
+  - Follow-up #186 adds Android Remote mDNS and Cast setup API metadata with an explicit display-capability check. The automatic address-by-address sweep preserves coverage of a connected /22 (the local /24 on a larger link), with 1,024 addresses in all. When all addresses fit, the local /24 is asked first. TCP probes ask the TV ports (3001, 8001, 6466, 8009) and #780 adds Sonos 1400, HEOS 1255 and MusicCast 80 to the same four-second batches. Sixteen new connections are paced every three milliseconds. Each connection has up to 1.3 seconds, with room for a full batch of 3,584 connections subject to the process file-descriptor limit. A batch followed by another stops starting probes after one second. TCP has a separate 7.4-second budget. The searches and enrichment share a twelve-second deadline, with 32 enrichment workers after SSDP two-address confirmation and four seconds per Cast setup API lookup (ports 8443/8008). Each selected port gets its attempt while the optional probe budget permits. Already received replies are retained when the deadline expires. The Cast setup API supplies capability, name and model, never identity evidence for replacing a saved TV.
+  - #780 adds `_sonos._tcp.local` and `_heos-audio._tcp.local` to the same mDNS search. Yamaha documents SSDP rather than a MusicCast-specific mDNS service. Sonos, HEOS and MusicCast candidates require their own read-only device descriptions on the answering address. HEOS never supplies a device at another address just because its player list names one. Speaker enrichment is limited to two seconds per address and the existing 32 workers, prioritizing existing TV observations and actual speaker hints over common HTTP-port results. Mutually corroborated Sonos and HEOS groups have one row, retaining confirmed member addresses for matching settings. A missing saved speaker is reported and kept.
   - every SSDP request still goes out from the casting port (`DLNA_PORT`, 8765), which `beam firewall` opens for the TV, though it takes several sockets now. They share it with each other and with no other program. When another one has the port, the search goes out from any free one, as before; now that's a DEBUG line in the log, and when nothing was found, a line on stderr, since a firewall may have hidden an LG TV;
   - a device's description is asked for straight from the device, where Python's urllib took a proxy the environment names, and over http only, as UPnP has it, where https was tried too. As before, only the address that answered is asked, no redirect is followed and 256 KiB is read at most;
   - an odd answer still counts: a description whose headers give a wrong length, or aren't proper HTTP, is read for what came of it. Python's `http.client` let most of these pass, but a length longer than the page lost the whole description, and with it a TV that can only be cast to;
@@ -659,7 +665,7 @@ What the service asks of Beam's media libraries is in `library.go`, and of its p
 
 ## Standalone cutover (#353)
 
-The program built from `core/cmd/beam` is installed as `beam`. The Bash launcher and `tvcommon.py` are deleted. The names `beam-core`, `cast`, `dlna` and `tv-screen` remain compatibility links for existing clients. `beam-core beam ...` also remains during the compatibility release. The former API-number handshake and private dispatcher entries are gone. Go now reports settings and selection errors directly.
+The program built from `core/cmd/beam` is installed as `beam`. The Bash launcher and `tvcommon.py` are deleted. The names `cast`, `dlna` and `tv-screen` remain links for existing clients. The `beam-core` link and its old subcommand dispatcher were retained through v0.11.0 and removed in v0.12.0. The former API-number handshake and private dispatcher entries are gone. Go now reports settings and selection errors directly.
 
 Settings still go through `shared/config`. A checkout must rebuild `.local/bin/beam` before running the new version, including a checkout whose path is linked by home-manager. A managed settings file that contains shell commands must be converted to plain values; Beam gives the line and a suggested form when possible. Existing settings, keys and the cast queue keep their formats.
 

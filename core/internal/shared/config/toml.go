@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/naming"
 	"github.com/pelletier/go-toml/v2"
 	"github.com/pelletier/go-toml/v2/unstable"
 )
@@ -95,8 +96,12 @@ func environmentKey(key string) bool {
 			return false
 		}
 	}
-	return !slices.Contains([]string{"BEAM_BIN", "BEAM_IMPL", "BEAM_CAST_IMPL", "BEAM_CEC_VIVID", "BEAM_NO_CORE", "BEAM_WEB_NO_CORE", "BEAM_SCENES", "BEAM_SCENE_TV", "BEAM_SLEEP_FIRING", "BEAM_IN_SLEEP_TIMER"}, key)
+	return !slices.Contains([]string{"BEAM_BIN", "BEAM_IMPL", "BEAM_CAST_IMPL", "BEAM_CEC_VIVID", "BEAM_NO_CORE", "BEAM_WEB_NO_CORE", "BEAM_SCENES", "BEAM_SCENE_TV", "BEAM_SLEEP_FIRING", "BEAM_IN_SLEEP_TIMER", "BEAM_STARTED"}, key)
 }
+
+// IsUsersVariable says whether an environment variable is one that people set, not one of a
+// process's own or the tests'.
+func IsUsersVariable(name string) bool { return environmentKey(name) }
 
 func environmentAlias(key string) bool {
 	if _, ok := specFor(key); ok {
@@ -329,6 +334,14 @@ func parseTOML(path, text string) (*Dict, error) {
 			}
 			continue
 		}
+		if key == "volume_limits" {
+			policy, invalid := parseVolumeLimits(value, order)
+			if invalid != nil {
+				return bad(invalid...)
+			}
+			out.volumeLimits = policy
+			continue
+		}
 		if key == "environment" {
 			m, ok := value.(map[string]any)
 			if !ok {
@@ -336,10 +349,13 @@ func parseTOML(path, text string) (*Dict, error) {
 			}
 			for _, name := range orderedKeys(m, order, key) {
 				v, ok := m[name].(string)
-				if !ok || !environmentKey(name) || environmentAlias(name) {
+				as := naming.Variable(name) // RIMOKON_X is BEAM_X here too, and wins over it
+				if !ok || !environmentKey(as) || environmentAlias(as) {
 					return bad(key, name)
 				}
-				out.Set(name, v)
+				if _, newer := m[naming.NewVariable(name)]; !newer {
+					out.Set(as, v)
+				}
 			}
 			continue
 		}
@@ -490,6 +506,13 @@ func EncodeSettings(settings *Dict) (string, error) {
 			return "", fmt.Errorf("cannot encode %s: %w", key, err)
 		}
 		text = next
+	}
+	if p := settings.VolumeLimits(); p != nil {
+		encoded, err := toml.Marshal(map[string]any{"volume_limits": p.source})
+		if err != nil {
+			return "", err
+		}
+		text += "\n" + string(encoded)
 	}
 	if _, err := parseTOML("config.toml", text); err != nil {
 		return "", err

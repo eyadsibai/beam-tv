@@ -125,6 +125,11 @@ func TestRunPassesExactlyItsPackagesToUncachedStrictGoTest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	for _, shard := range shards {
+		if len(shard) == 0 {
+			t.Fatal("small workload has an empty job")
+		}
+	}
 	if err := run([]string{"run", "job:1/3"}); err != nil {
 		t.Fatal(err)
 	}
@@ -150,4 +155,66 @@ func TestRunPassesExactlyItsPackagesToUncachedStrictGoTest(t *testing.T) {
 	if _, err := os.Stat(log); !os.IsNotExist(err) {
 		t.Fatalf("missing artifact ran tests: %v", err)
 	}
+}
+
+// Native #640 run 50873060794 (three macOS contract shards). Use the
+// measured workload, including the extra job-specific steps, to catch
+// nominally balanced contract assignments that leave a real job much longer.
+func TestPlanBalancesMeasuredMacJobs(t *testing.T) {
+	packages := darwinPackages(t)
+	shards, err := plan(packages)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var loads [shardCount]int
+	for _, cost := range extraSteps {
+		loads[cost.index] += cost.seconds
+	}
+	for i, shard := range shards {
+		for _, pkg := range shard {
+			name := strings.TrimPrefix(pkg, rootPackage+"/")
+			if pkg == rootPackage {
+				name = "."
+			}
+			elapsed, measured := seconds[name]
+			if !measured {
+				elapsed = newPackageSeconds
+			}
+			loads[i] += elapsed
+		}
+	}
+	if spread := slices.Max(loads[:]) - slices.Min(loads[:]); spread > 60 {
+		t.Errorf("measured Mac job loads %v differ by %ds; want within one minute", loads, spread)
+	}
+}
+
+// Discover the real Mac package set with the same target as the packaged
+// contract runners. The map of historical timings is not the test inventory.
+func TestPlanKeepsActualDarwinContractPackages(t *testing.T) {
+	packages := darwinPackages(t)
+	shards, err := plan(packages)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var assigned []string
+	for _, shard := range shards {
+		assigned = append(assigned, shard...)
+	}
+	slices.Sort(packages)
+	slices.Sort(assigned)
+	if !slices.Equal(packages, assigned) {
+		t.Fatalf("native assignment %v, want exactly %v", assigned, packages)
+	}
+}
+
+func darwinPackages(t *testing.T) []string {
+	t.Helper()
+	cmd := exec.Command("go", "list", "./internal/contract/...")
+	cmd.Dir = filepath.Join("..", "..")
+	cmd.Env = append(os.Environ(), "GOOS=darwin", "GOARCH=arm64", "CGO_ENABLED=0")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("go list on Darwin: %v: %s", err, out)
+	}
+	return strings.Fields(string(out))
 }

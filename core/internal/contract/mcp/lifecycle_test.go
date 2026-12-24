@@ -171,12 +171,28 @@ func TestMCPHelpAndExtraArguments(t *testing.T) {
 	if r.Code != 0 || r.Err != "" {
 		t.Fatalf("mcp --help: %+v", r)
 	}
-	for _, phrase := range []string{"usage: beam mcp [-h]\n", "MCP server", "`beam` with the argument", "youtube_play"} {
+	for _, phrase := range []string{"usage: rimokon mcp [-h]\n", "MCP server", "`rimokon` with the argument", "youtube_play"} {
 		if !strings.Contains(r.Out, phrase) {
 			t.Errorf("mcp --help omitted %q: %s", phrase, r.Out)
 		}
 	}
-	f.With("COLUMNS=80").Beam("mcp", "serve").Want(2, "", "usage: beam mcp [-h]\nbeam mcp: error: unrecognized arguments: serve\n")
+	for _, name := range []string{"beam", "rimokon"} {
+		f.With("COLUMNS=80").Run(name, "mcp", "serve").Want(2, "", "usage: rimokon mcp [-h]\n"+name+" mcp: error: unrecognized arguments: serve\n")
+	}
+}
+
+// Started by hand, in a terminal, it says what it is.
+func TestMCPInATerminal(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	for _, name := range []string{"beam", "rimokon"} {
+		tm := f.OutputTerminal(name, "mcp")
+		tm.Type("\x04") // the end of its input
+		r := tm.End()
+		if want := name + " mcp: this is an MCP server: an AI app starts it and talks to it on stdin. See rimokon mcp --help.\n"; r.Code != 0 || r.Err != want {
+			t.Errorf("%s mcp: exit %d, stderr %q, want %q", name, r.Code, r.Err, want)
+		}
+	}
 }
 
 func TestMCPLogRecordsTheCommandWithoutPrivateArguments(t *testing.T) {
@@ -312,7 +328,7 @@ func TestGoneCurrentTVDoesNotStopANamedTVOrScene(t *testing.T) {
 	var state lg.State
 	sim.State(&state)
 	if state.Power == "off" {
-		t.Error("a scene with the name of a Beam command turned off the TV")
+		t.Error("a scene with the name of a Rimokon command turned off the TV")
 	}
 	c.ok("run_scene", object{"name": "night"})
 	sim.State(&state)
@@ -353,5 +369,51 @@ func TestMCPActualToolFailuresStayPrivateInTheLog(t *testing.T) {
 	log := string(b)
 	if !strings.Contains(log, "mcp: exit 0") || strings.Contains(log, secret) || strings.Contains(log, "dQw4w9WgXcQ") {
 		t.Error("unexpected MCP log for the two failed tool calls")
+	}
+}
+
+func TestAlertMCPActualExpiryAndCancellation(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	sim := realLG(t, f, "living")
+	// Pair the simulated TV first. The alert itself may only reuse this key.
+	if r := f.Beam("-t", "living", "vol"); r.Code != 0 {
+		t.Fatal("could not pair simulated TV")
+	}
+	c := f.launch(f.Home)
+	c.ping()
+	const text = "Synthetic private alert"
+	c.ok("alert", object{"tv": "living", "message": text})
+	var state lg.State
+	sim.State(&state)
+	if len(state.Alerts) != 1 || state.Alerts[0].Message != text {
+		t.Fatal("MCP did not display the alert")
+	}
+	first := state.Alerts[0]
+	c.ok("alert", object{"tv": "living", "message": "Timed", "seconds": 1})
+	sim.State(&state)
+	if len(state.Alerts) != 1 || state.Alerts[0] != first {
+		t.Fatal("MCP expiry changed another alert")
+	}
+	const id = 86
+	c.sendRequest(id, "tools/call", tool("alert", object{"tv": "living", "message": "Cancelled", "seconds": 30}))
+	f.Within(5*time.Second, "the cancellable alert to open", func() bool {
+		sim.State(&state)
+		return len(state.Alerts) == 2
+	})
+	c.notify("notifications/cancelled", object{"requestId": id})
+	c.ping()
+	f.Within(5*time.Second, "only the cancelled alert to close", func() bool {
+		// Fresh state because alerts is omitted from the simulator JSON when empty.
+		state = lg.State{}
+		sim.State(&state)
+		return len(state.Alerts) == 1 && state.Alerts[0] == first
+	})
+	c.p.CloseInput()
+	r := c.p.Wait()
+	log, err := os.ReadFile(f.Path("state/beam/beam.log"))
+	must(t, err)
+	if r.Code != 0 || strings.Contains(r.Out+r.Err+string(log), text) {
+		t.Error("MCP alert leaked private text or failed")
 	}
 }

@@ -298,7 +298,7 @@ func (c tvConf) installMoonlight(ctx context.Context, out io.Writer) (resultErr 
 	if _, err := rand.Read(nonce[:]); err != nil {
 		return err
 	}
-	dir := "/media/developer/temp/beam-" + hex.EncodeToString(nonce[:])
+	dir := "/media/developer/temp/rimokon-" + hex.EncodeToString(nonce[:])
 	remoteFile := dir + "/moonlight.ipk"
 	defer func() {
 		// Attempt the cleanup even if Ctrl-C ended the main operation.

@@ -51,7 +51,7 @@ func TestSound_ABadLevel(t *testing.T) {
 	// Decimals the seal lets through, above 100 and below: 1.5 reads as an address, 1.0.0.5,
 	// which it refuses (0.5 would be 0.0.0.5, which leads nowhere)
 	for _, arg := range []string{"loud", "-5", "127.5", "0.5", ""} {
-		h.Beam("vol", arg).Want(1, "", "lgtv: usage: beam tv vol [N|up|down]\n")
+		h.Beam("vol", arg).Want(1, "", "lgtv: usage: rimokon tv vol [N|up|down]\n")
 	}
 	h.wantVolume(12, false)
 }
@@ -194,10 +194,12 @@ func TestSignal_AProcessThatEndsOnceTheSignalComes(t *testing.T) {
 }
 
 // lock holds lg-<host>.lock, as another mute or unmute for this TV does, until unlock.
-func (h *home) lock() (unlock func()) {
+func (h *home) lock() (unlock func()) { return h.lockIn("state/beam") }
+
+func (h *home) lockIn(state string) (unlock func()) {
 	h.t.Helper()
-	must(h.t, os.MkdirAll(h.Path("state/beam"), 0o700))
-	f, err := os.OpenFile(h.Path("state/beam/lg-"+h.host+".lock"), os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
+	must(h.t, os.MkdirAll(h.Path(state), 0o700))
+	f, err := os.OpenFile(h.Path(state, "lg-"+h.host+".lock"), os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
 	must(h.t, err)
 	must(h.t, syscall.Flock(int(f.Fd()), syscall.LOCK_EX))
 	return func() { f.Close() }

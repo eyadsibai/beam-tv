@@ -25,7 +25,7 @@ type MoonlightInstallState struct {
 
 const simMoonlightID = "com.limelight.webos"
 
-var simMoonlightDir = regexp.MustCompile(`/media/developer/temp/beam-[0-9a-f]{32}`)
+var simMoonlightDir = regexp.MustCompile(`/media/developer/temp/rimokon-[0-9a-f]{32}`)
 
 func (s *Sim) devmodeSSH(w http.ResponseWriter, r *http.Request, _ string) {
 	body, err := io.ReadAll(io.LimitReader(r.Body, 16*1024*1024+1))

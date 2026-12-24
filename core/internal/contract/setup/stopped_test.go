@@ -27,7 +27,7 @@ type end struct {
 var ends = []end{
 	{"Ctrl-C", contract.Answer{Type: "\x03"}, 130, ""},
 	{"SIGTERM", contract.Answer{Signal: syscall.SIGTERM}, 143, ""},
-	{"the end of input", contract.Answer{Type: "\x04"}, 1, "beam: stopped: no answer (the input ended)\n"},
+	{"the end of input", contract.Answer{Type: "\x04"}, 1, "rimokon: stopped: no answer (the input ended)\n"},
 }
 
 // at is the answer, given after that text.
@@ -120,8 +120,8 @@ func (h *home) hostileNames() []string {
 		"../../etc/passwd", "‮gnp.exe"}
 }
 
-var sudoMayRun = regexp.MustCompile(`\A(cat /etc/ufw/user\.rules|ufw allow from 192\.0\.2\.9 to any port 8765 comment beam: ` +
-	`beam cast \(tcp\+udp 8765\))\z`)
+var sudoMayRun = regexp.MustCompile(`\A(cat /etc/ufw/user\.rules|ufw allow from 192\.0\.2\.9 to any port 8765 comment rimokon: ` +
+	`rimokon cast \(tcp\+udp 8765\))\z`)
 
 // hold fails the test if anything it's called ran, reached sudo or the terminal as more than
 // text, or made a setting of its own.

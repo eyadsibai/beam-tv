@@ -92,7 +92,7 @@ func moonlightHome(t *testing.T, repoMode string) *home {
 
 func TestMoonlightInstall(t *testing.T) {
 	h := moonlightHome(t, "")
-	r := h.Beam("devmode", "install", "moonlight")
+	r := h.Run("rimokon", "devmode", "install", "moonlight")
 	if r.Code != 0 || !strings.Contains(r.Out, "Moonlight installed") {
 		t.Fatalf("install: %d %s %s", r.Code, r.Out, r.Err)
 	}

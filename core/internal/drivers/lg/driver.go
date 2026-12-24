@@ -2,9 +2,11 @@ package lg
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
+	"net/netip"
 	"os"
 	"strings"
 	"sync"
@@ -37,6 +39,17 @@ func New(c device.Config) device.Driver {
 
 // Info says which TV this is.
 func (d *Driver) Info() device.Info { return d.info }
+
+// WakeTarget binds an automatic wake to a status snapshot. The fingerprint
+// contains only the receiver identity and wake configuration, with no raw
+// addresses or credentials passed back in command arguments.
+func (d *Driver) WakeTarget(endpoint string) string {
+	effective := override()
+	if effective == "" {
+		effective = d.conf.host
+	}
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(strings.Join([]string{d.conf.name, d.conf.host, effective, d.conf.mac, d.port, endpoint}, "\x00"))))
+}
 
 // PromptTo says where the pairing prompt goes (device.Prompter).
 func (d *Driver) PromptTo(w io.Writer) { d.Stderr = w }
@@ -138,6 +151,7 @@ func (d *Driver) Connect(ctx context.Context, mode device.PairMode) (device.Sess
 		return nil, err
 	}
 	tv := &TV{conf: d.conf, host: host, port: d.port, forcePair: mode == device.PairAgain, say: d.Stderr}
+	tv.audioSettings.Prime()
 	if mode == device.PairNever {
 		if err := tv.connectWithin(ctx, 14*time.Second); err != nil {
 			return nil, device.Wrap(device.ErrUnreachable, "", err)
@@ -245,18 +259,36 @@ func (s *session) Volume(ctx context.Context) (device.Volume, error) {
 
 // volume is Volume, waiting up to wait for the answer.
 func (s *session) volume(wait time.Duration) (device.Volume, error) {
-	v, err := s.tv.callWait("ssap://audio/getVolume", nil, wait)
+	vol, _, err := s.volumeState(context.Background(), wait)
+	return vol, err
+}
+
+// volumeState also reports whether the TV explicitly answered its mute state.
+func (s *session) volumeState(ctx context.Context, wait time.Duration) (device.Volume, bool, error) {
+	v, err := s.tv.callWithin(ctx, "ssap://audio/getVolume", nil, wait)
 	err = typed(err)
 	if err != nil {
-		return device.Volume{}, err
+		return device.Volume{}, false, err
 	}
+	return volumeStateOf(v)
+}
+
+// volumeOf reads getVolume's answer, a reply or what its subscribers hear: the level and
+// whether it's muted, in volumeStatus (webOS 5 and later) or at the top (before). A level
+// that isn't a whole number from 0 to 100 isn't known.
+func volumeOf(v *py.Object) (device.Volume, error) {
+	vol, _, err := volumeStateOf(v)
+	return vol, err
+}
+
+func volumeStateOf(v *py.Object) (device.Volume, bool, error) {
 	st := v
 	if v.Has("volumeStatus") {
 		if st = py.AsObject(v.Get("volumeStatus")); st == nil {
-			return device.Volume{}, fmt.Errorf("the TV's volumeStatus isn't an object")
+			return device.Volume{}, false, fmt.Errorf("the TV's volumeStatus isn't an object")
 		}
 	}
-	var muted any = false
+	var muted any
 	if st.Has("muteStatus") {
 		muted = st.Get("muteStatus")
 	} else if st.Has("muted") {
@@ -264,15 +296,22 @@ func (s *session) volume(wait time.Duration) (device.Volume, error) {
 	}
 	vol := device.Volume{Muted: py.Truthy(muted)}
 	if n, ok := st.Get("volume").(py.Number); ok {
-		if level, isInt := pyInt(string(n)); isInt {
+		if level, isInt := pyInt(string(n)); isInt && level >= 0 && level <= 100 {
 			vol.Level, vol.Known = level, true
 		}
 	}
-	return vol, nil
+	_, muteKnown := muted.(bool)
+	return vol, muteKnown, nil
 }
 
 // SetVolume sets the level, or steps it up or down one.
 func (s *session) SetVolume(ctx context.Context, c device.VolumeChange) error {
+	return s.AudioDestination().ChangeVolume(ctx, c, 1, s.policyVolume, func(ch device.VolumeChange, _ int, _ bool) error {
+		return s.setVolume(ctx, ch)
+	})
+}
+
+func (s *session) setVolume(ctx context.Context, c device.VolumeChange) error {
 	switch {
 	case c.Step > 0:
 		return s.audioWrite(ctx, "ssap://audio/volumeUp", nil, nil)
@@ -299,28 +338,95 @@ var ErrUnconfirmed = errors.New("sent; the TV hasn't confirmed it yet")
 // the last one asked wins: one that finds a later request
 // (lg-<host>.want) when its turn comes leaves the TV to it.
 func (s *session) Mute(ctx context.Context, on bool) error {
-	what := "unmute"
+	target := s.AudioDestination()
+	want := s.muteIntentFile()
+	var n int64
+	var reservation config.WantReservation
 	if on {
-		what = "mute"
+		// A safe explicit mute must be visible even before the policy lock
+		// is available, so it can supersede a refused unmute's retry.
+		n = config.Want(want, "mute")
+	} else {
+		// Preserve request order, without canceling any admitted action
+		// until this potentially unsafe unmute is authorized.
+		reservation = config.ReserveWant(want)
 	}
-	want := "lg-" + s.tv.host + ".want"
-	n := config.Want(want, what)
+	return target.MuteVolume(ctx, on, s.policyVolume, func(_ int, _ bool) error {
+		protectMute := false
+		if !on {
+			settings, err := target.SettingsSnapshot()
+			if err != nil {
+				return err
+			}
+			protectMute = settings.VolumeLimits() != nil
+			var admitted bool
+			n, admitted, err = admitMute(want, "unmute", reservation, protectMute)
+			if err != nil {
+				return err
+			}
+			if !admitted {
+				return nil
+			}
+		}
+		return s.mute(ctx, on, want, n, protectMute)
+	})
+}
+
+func (s *session) muteIntentFile() string {
+	host := s.tv.host
+	target := s.AudioDestination()
+	if settings, err := target.SettingsSnapshot(); err == nil && settings.VolumeLimits() != nil {
+		// Safe mute may proceed when the output policy lock is held. All
+		// aliases must then preserve the same request order as well.
+		if addr, err := netip.ParseAddr(target.LockHost); err == nil {
+			host = addr.Unmap().String()
+		}
+	}
+	return "lg-" + host + ".want"
+}
+
+func muteOrderBusy(err error) error {
+	return device.Wrap(device.ErrCantDo, "mute ordering lock is busy; try again", errors.Join(device.ErrVolumePolicy, err))
+}
+
+func admitMute(want, what string, reservation config.WantReservation, protectMute bool) (int64, bool, error) {
+	n, admitted, err := config.AdmitWant(want, what, reservation, protectMute)
+	if err != nil {
+		err = muteOrderBusy(err)
+	}
+	return n, admitted, err
+}
+
+func (s *session) mute(ctx context.Context, on bool, want string, n int64, protectMute bool) error {
 	wait, cancel := context.WithTimeout(ctx, lockWait)
-	unlock, err := config.LockState(wait, "lg-"+s.tv.host+".lock")
+	lock := strings.TrimSuffix(want, ".want") + ".lock"
+	unlock, err := config.LockState(wait, lock)
 	cancel()
 	if err != nil {
-		debug(fmt.Sprintf("couldn't lock lg-%s.lock: %v", s.tv.host, err))
+		debug(fmt.Sprintf("couldn't lock %s: %v", lock, err))
 	} else {
 		defer unlock()
 	}
-	if config.AskedSince(want, n) {
-		return nil // never sent: the later one asked speaks for both
+	// A direct mute can still be sent if ordering is unavailable. For
+	// unmute, active contention means a newer mute may be admitting.
+	var orderingErr error
+	superseded := func() bool {
+		newer, err := config.CheckAskedSince(want, n, protectMute)
+		if !on && errors.Is(err, config.ErrWantBusy) {
+			orderingErr = muteOrderBusy(err)
+			return true
+		}
+		return newer
+	}
+	if superseded() {
+		return orderingErr // a known later request speaks for both
 	}
 	// Refused after a wake, and replaced while it waited to retry, it wasn't taken:
 	// ErrSuperseded, which beam says and exits 1 for
-	err = s.audioWrite(ctx, "ssap://audio/setMute", map[string]any{"mute": on}, func() bool {
-		return config.AskedSince(want, n)
-	})
+	err = s.audioWrite(ctx, "ssap://audio/setMute", map[string]any{"mute": on}, superseded)
+	if orderingErr != nil {
+		return orderingErr
+	}
 	if err != nil {
 		return err
 	}
@@ -355,6 +461,13 @@ func (s *session) Mute(ctx context.Context, on bool) error {
 // key and keeps for the rest. The name goes to webOS as it is (uppercased): LG's names
 // are the shared vocabulary's (UP, ENTER, VOLUMEUP, ...).
 func (s *session) Key(ctx context.Context, key device.Key) error {
+	name := strings.ToUpper(string(key))
+	return s.policyKey(ctx, name, nil, func() error {
+		return s.rawKey(name)
+	})
+}
+
+func (s *session) rawKey(name string) error {
 	if s.sock == nil {
 		sock, err := s.tv.buttons()
 		if err != nil {
@@ -362,7 +475,7 @@ func (s *session) Key(ctx context.Context, key device.Key) error {
 		}
 		s.sock = sock
 	}
-	if err := press(s.sock, strings.ToUpper(string(key))); err != nil {
+	if err := press(s.sock, name); err != nil {
 		return typed(errLost{err})
 	}
 	return nil
@@ -479,12 +592,6 @@ func (s *session) SetInput(ctx context.Context, in device.Input) error {
 	return err
 }
 
-// Notify shows a message on the TV, as a toast.
-func (s *session) Notify(ctx context.Context, msg string) error {
-	_, err := s.call("ssap://system.notifications/createToast", map[string]any{"message": msg})
-	return err
-}
-
 // Open opens a link in the TV's web browser, noting what was on screen for close.
 func (s *session) Open(ctx context.Context, url string) error {
 	before, err := foregroundOrBlank(s.tv, 2*time.Second)
@@ -587,7 +694,20 @@ func (s *session) Shot(ctx context.Context) (*image.Shot, error) {
 
 // Pipe is beam pipe on this connection (pipe.go): the bar's live connection.
 func (s *session) Pipe(ctx context.Context, in io.Reader, out io.Writer) error {
-	return typed(runPipe(ctx, s.tv, in, out))
+	return typed(runPipe(ctx, s.tv, in, out, false))
+}
+
+func (s *session) ConnectedEndpoint() string {
+	if s.tv.ws != nil {
+		if addr := s.tv.ws.RemoteAddr(); addr != nil {
+			return addr.String()
+		}
+	}
+	return ""
+}
+
+func (s *session) PipeWithWakeOnOpen(ctx context.Context, in io.Reader, out io.Writer) error {
+	return typed(runPipe(ctx, s.tv, in, out, true))
 }
 
 // Remote is beam remote on this connection (remote.go): the remote in a terminal.

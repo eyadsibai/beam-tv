@@ -11,11 +11,11 @@ import (
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
 	"github.com/eyadsibai/beam-tv/core/internal/drivers/androidtv/remotev2"
-	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/apps"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/image"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/textfmt"
 )
 
 // What network debugging adds to the remote: the installed apps, opening any of them,
@@ -114,7 +114,7 @@ func (t *adbTV) installedApps(ctx context.Context) ([]device.App, error) {
 
 var squashRe = regexp.MustCompile(`[^a-z0-9+]`)
 
-func squash(s string) string { return squashRe.ReplaceAllString(py.Lower(s), "") }
+func squash(s string) string { return squashRe.ReplaceAllString(textfmt.Lower(s), "") }
 
 // findInstalled is the package among the installed apps that name means: the same package,
 // else the only app with that name, else the only one whose name or package contains it.
@@ -144,11 +144,11 @@ func (d *Driver) findInstalled(name string, installed []device.App) (string, err
 	}
 	switch len(hits) {
 	case 0:
-		return "", device.Errorf(device.ErrCantDo, fmt.Sprintf("no app called %s is installed on the TV (see: %s)", py.Repr(name), d.beam("tv apps")))
+		return "", device.Errorf(device.ErrCantDo, fmt.Sprintf("no app called %s is installed on the TV (see: %s)", textfmt.Repr(name), d.beam("tv apps")))
 	case 1:
 		return hits[0], nil
 	}
-	return "", device.Errorf(device.ErrCantDo, fmt.Sprintf("%s could be %s; give the package name", py.Repr(name),
+	return "", device.Errorf(device.ErrCantDo, fmt.Sprintf("%s could be %s; give the package name", textfmt.Repr(name),
 		strings.Join(hits[:min(6, len(hits))], ", ")))
 }
 
@@ -164,7 +164,7 @@ func (d *Driver) ListApps(ctx context.Context, installed bool) ([]device.App, st
 		for _, a := range apps.Known("androidtv") {
 			out = append(out, device.App{ID: a.AndroidTV, Name: a.Label})
 		}
-		return out, "(the apps Beam knows by name; with network debugging it lists what's installed: " +
+		return out, "(the apps Rimokon knows by name; with network debugging it lists what's installed: " +
 			d.beam("tv adb setup") + ")", nil
 	}
 	t, err := d.adbDevice(ctx, what, adbTimeout)
@@ -181,6 +181,10 @@ func (d *Driver) ListApps(ctx context.Context, installed bool) ([]device.App, st
 // know a system or sideloaded one), and any other name is looked for among the installed
 // apps, with no remote connection at all.
 func (d *Driver) OpenApp(ctx context.Context, words []string) error {
+	return d.OpenAppPrepared(ctx, words, nil)
+}
+
+func (d *Driver) OpenAppPrepared(ctx context.Context, words []string, prepare func(context.Context, device.Session, device.App, func(context.Context) error) error) error {
 	a, err := d.findApp(words)
 	if err != nil {
 		if !d.adb() {
@@ -197,6 +201,11 @@ func (d *Driver) OpenApp(ctx context.Context, words []string) error {
 		pkg, err := d.findInstalled(strings.Join(words, " "), installed)
 		if err != nil {
 			return err
+		}
+		if prepare != nil {
+			return prepare(ctx, nil, device.App{ID: pkg}, func(ctx context.Context) error {
+				return t.launch(ctx, pkg)
+			})
 		}
 		return t.launch(ctx, pkg)
 	}
@@ -215,6 +224,11 @@ func (d *Driver) OpenApp(ctx context.Context, words []string) error {
 		return err
 	}
 	defer s.Close()
+	if prepare != nil {
+		return prepare(ctx, s, a, func(ctx context.Context) error {
+			return s.launch(ctx, a.ID, a.Name, fallback)
+		})
+	}
 	return s.launch(ctx, a.ID, a.Name, fallback)
 }
 
@@ -410,7 +424,7 @@ func (d *Driver) ToolCommand(ctx context.Context, verb string, args []string, ou
 // moonlight is beam tv moonlight [<host-uuid> <app-id>] (OpenMoonlight).
 func (d *Driver) moonlight(ctx context.Context, args []string, out io.Writer) error {
 	if len(args) != 0 && len(args) != 2 {
-		return device.Errorf(device.ErrCantDo, "usage: beam tv moonlight [<host-uuid> <app-id>]")
+		return device.Errorf(device.ErrCantDo, "usage: rimokon tv moonlight [<host-uuid> <app-id>]")
 	}
 	into, _, err := d.OpenMoonlight(ctx, args...)
 	switch {

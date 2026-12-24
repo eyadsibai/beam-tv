@@ -6,7 +6,7 @@
 # from ~/.bashrc. Works in bash 3.2 too, for a Mac's own bash.
 
 _beam_lgtv_cmds="status on off screen vol mute unmute play pause stop ff rew input apps app close
-  foreground open youtube ytsearch notify shot peek key type gridtype remote pipe cast devmode pair host"
+  foreground open youtube ytsearch notify alert shot peek key type gridtype remote pipe cast devmode pair host"
 _beam_samsungtv_cmds="find pair status on off vol mute unmute play pause stop ff rew input apps app
   open youtube key remote cast host"
 _beam_androidtv_cmds="pair status on off vol mute unmute play pause stop ff rew next prev input apps
@@ -32,11 +32,24 @@ _beam_screen_opts="--extend --mirror --audio --no-audio --mode --pos --scale"
 _beam_dlna_cmds="cast seek state volume mute"
 _beam_beam_dlna_cmds="status host vol volume mute unmute cast"  # beam tv, on a casting-only TV
 _beam_beam_chromecast_cmds="status host on vol volume mute unmute play pause stop youtube cast"  # beam tv, on a Chromecast
-_beam_cmds="help version setup settings tvs speakers use link forget discover adapters doctor logs log status on off tv apps app close input key notify sonos vol volume mute unmute
+_beam_cmds="help version setup settings tvs speakers use link forget discover adapters doctor logs log status explain on off tv apps app close input key notify alert sonos vol volume mute unmute
   open type gridtype shot peek play pause stop ff rew pair remote pipe cast seek
-  videos gui library screen headless devmode wait-tv firewall scenes mpris menu web mcp youtube"
+  videos gui library screen headless devmode wait-tv firewall scenes mpris menu web mcp youtube test-screen"
 
-_beam_config() { printf '%s\n' "${XDG_CONFIG_HOME:-$HOME/.config}/beam/config.toml"; }
+# As beam picks it (naming.Path): rimokon's folder, or beam's while the other isn't there or is empty.
+# A link by the new name is in use wherever it leads, but for one to itself (settings move makes one).
+_beam_config() {
+  local dir=${XDG_CONFIG_HOME:-$HOME/.config} name=rimokon
+  local new=$dir/rimokon
+  if [[ -e $dir/beam || -L $dir/beam ]]; then
+    if [[ -L $new ]]; then
+      [[ $(command readlink "$new") == rimokon ]] && name=beam
+    elif [[ ! -e $new ]] || [[ -d $new && -r $new && -z $(command ls -A "$new" 2>/dev/null) ]]; then
+      name=beam
+    fi
+  fi
+  printf '%s\n' "$dir/$name/config.toml"
+}
 
 # The TVs and the speakers set up, as beam lists them, from the settings' text: a Tab never runs the config
 _beam_tvs() { command beam --complete tvs 2>/dev/null </dev/null | awk '{ sub(/^\*/, ""); print $1 }'; }
@@ -101,6 +114,8 @@ _beam_tool() {
         screen) ((n == 1)) && _beam_reply "off on" ;;
         find) [[ $tool == cectv ]] && ((n == 1)) && _beam_reply "--json" ;;
         type) if [[ $tool == androidtv ]]; then _beam_reply "--enter --adb"; else _beam_reply "--enter"; fi ;;
+        alert) [[ $tool == lgtv && $_beam_cur == -* ]] && _beam_reply "--stdin --for" ;;
+        notify) [[ $tool == lgtv ]] && ((n == 1)) && [[ $_beam_cur == -* ]] && _beam_reply "--stdin" ;;
         open|youtube) [[ $tool != cectv ]] && ((n == 1)) && [[ $_beam_cur == -* ]] && _beam_reply "--stdin" ;;
         ytsearch) [[ $tool != cectv && $_beam_cur == -* ]] && ((n <= 2)) &&
                     if [[ $tool == lgtv ]]; then _beam_reply "--stdin --on-tv"; else _beam_reply "--stdin"; fi ;;
@@ -193,10 +208,12 @@ _beam() {
     use|forget) ((n == 1)) && _beam_reply "$(_beam_tvs)" ;;
     link) ((n == 1)) && _beam_reply "$(_beam_speakers) none" ;;
     discover|adapters|doctor|status) _beam_reply "--json" ;;
+    explain) ((n == 1)) && _beam_reply "--json" ;;
     apps) _beam_reply "--json --refresh --all" ;;
     logs) _beam_reply "-f -n --component --level --bundle --keep-ips --debug-on --debug-off --path" ;;
+    test-screen) _beam_reply "--panel-care" ;;
     vol) ((n == 1)) && _beam_reply "up down" ;;
-    app|close|input|key|notify|open|type|gridtype) _beam_tool "$(_beam_tv_tool "$tv")" "$i" ;; # as beam tv <command>
+    app|close|input|key|notify|alert|open|type|gridtype) _beam_tool "$(_beam_tv_tool "$tv")" "$i" ;; # as beam tv <command>
     headless) _beam_tool tv-screen "$i" ;; # beam headless ... is tv-screen headless ...
     devmode) if ((n == 1)); then _beam_reply "renew status fetch set gui install"; elif ((n == 2)) && [[ ${COMP_WORDS[COMP_CWORD-1]} == install ]]; then _beam_reply "moonlight"; fi ;;
     setup) _beam_reply "--yes" ;;
@@ -210,10 +227,14 @@ _beam() {
       elif [[ ${COMP_WORDS[i+1]} == search && $_beam_cur == -* ]]; then
         _beam_reply "--on-tv --stdin"
       fi ;;
+    remote) # beam remote, or beam remote --window [--toggle | --check] (Linux, with Quickshell)
+      if ((n == 1)); then _beam_reply "--window"; elif ((n == 2)) && [[ ${COMP_WORDS[i+1]} == --window ]]; then _beam_reply "--toggle --check"; fi ;;
     cast) # beam cast <file|dir|url>... plays; beam cast pause, next, ... are cast's own
-      if ((n == 1)); then
+      if ((n == 2)) && [[ ${COMP_WORDS[i+1]} == --window ]]; then
+        _beam_reply "--toggle --check"
+      elif ((n == 1)); then
         if [[ $_beam_cur == -* ]]; then
-          _beam_reply "--transcode --no-subs --folder --library --stdin --to --all"
+          _beam_reply "--plan --transcode --no-subs --folder --library --stdin --to --all --window"
         else
           _beam_reply "$_beam_beam_cast_cmds"
           local f
@@ -225,11 +246,15 @@ _beam() {
       elif [[ ${COMP_WORDS[COMP_CWORD-1]} == --to ]]; then
         _beam_reply "$(_beam_tvs)"
       elif [[ $_beam_cur == -* ]]; then
-        _beam_reply "--transcode --no-subs --folder --library --stdin --to --all"
+        if [[ ${COMP_WORDS[i+1]} == --plan ]]; then
+          _beam_reply "--json --transcode --no-subs --folder --library --stdin --to --all"
+        else
+          _beam_reply "--transcode --no-subs --folder --library --stdin --to --all"
+        fi
       fi ;;
     settings)
       if ((n == 1)); then
-        _beam_reply "migrate"
+        _beam_reply "migrate move"
       elif [[ ${COMP_WORDS[i+1]} == migrate && $_beam_cur == -* ]]; then
         _beam_reply "--print"
       fi ;;
@@ -265,4 +290,4 @@ _beam() {
   esac
 }
 
-complete -o bashdefault -o default -F _beam beam cast tv-screen dlna
+complete -o bashdefault -o default -F _beam beam rimokon cast tv-screen dlna

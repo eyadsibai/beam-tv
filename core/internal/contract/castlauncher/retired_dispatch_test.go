@@ -46,7 +46,7 @@ func TestBeamCastDispatch(t *testing.T) {
 	for _, args := range [][]string{{"next"}, {"prev"}, {"pause"}, {"resume"}, {"jump", "2"}, {"restart"}, {"status"}} {
 		h.Beam(append([]string{"-t", "bedroom", "cast"}, args...)...).Want(0, "cast [bedroom] "+strings.Join(args, " ")+"\n", "")
 	}
-	h.Beam("cast").Want(1, "", "beam: usage: beam cast <file|dir|url>... | --library <id>...  or  beam cast pause|next|status|...  (beam cast --help)\n")
+	h.Beam("cast").Want(1, "", "beam: usage: rimokon cast <file|dir|url>... | --library <id>...  or  rimokon cast pause|next|status|...  (rimokon cast --help)\n")
 	// The old Chromecast contract selected its TV through BEAM_TV, without -t.
 	h.ConfigTOML("default = 'kitchen'\n[tv.kitchen]\nkind = 'chromecast'\nhost = '127.0.0.41'\n")
 	h.Beam("cast", "movie.mp4").Want(0, "cast [kitchen] play movie.mp4\n", "")

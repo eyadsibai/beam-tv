@@ -3,16 +3,19 @@ package cli
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/netip"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/discover"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/naming"
 )
 
 // wanted is what's given to beam setup, without the spaces around it: an address in numbers, or
@@ -23,7 +26,7 @@ func wanted(given string) (string, error) {
 		return want, nil
 	}
 	if a, err := netip.ParseAddr(want); err != nil || !a.Is4() {
-		return "", fmt.Errorf("'%s' isn't an address Beam can ask; give the TV's in numbers, like 192.168.1.20", discover.Clean(want))
+		return "", fmt.Errorf("'%s' isn't an address Rimokon can ask; give the TV's in numbers, like 192.168.1.20", discover.Clean(want))
 	}
 	return want, nil
 }
@@ -46,7 +49,10 @@ func (b *beam) discover(asJSON bool, s *config.Dict) error {
 
 func (b *beam) discoverUntil(ctx context.Context, asJSON bool, s *config.Dict) error {
 	fmt.Fprintln(b.stderr, "searching the network...")
-	devices := findDevices(ctx, "", b.stderr)
+	devices, err := findDevices(ctx, "", b.stderr)
+	if err != nil {
+		return err
+	}
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
@@ -56,7 +62,7 @@ func (b *beam) discoverUntil(ctx context.Context, asJSON bool, s *config.Dict) e
 	case asJSON:
 		out = devicesJSON(devices, setUpAs)
 	case len(devices) == 0:
-		out = "nothing found (see: beam setup --help)\n"
+		out = "nothing found (see: rimokon setup --help)\n"
 	default:
 		rows := make([][]string, len(devices))
 		for i, d := range devices {
@@ -67,7 +73,7 @@ func (b *beam) discoverUntil(ctx context.Context, asJSON bool, s *config.Dict) e
 		}
 		out = columns(rows)
 	}
-	_, err := io.WriteString(b.stdout, out)
+	_, err = io.WriteString(b.stdout, out)
 	return err
 }
 
@@ -90,72 +96,96 @@ func namesOf(s *config.Dict) func(discover.Device) string {
 		if isSpeaker(d) {
 			names, set, usual = spkNames, spks, ""
 		}
-		found := ""
+		found, member := "", ""
 		for _, n := range names {
-			if set[n].Value("host") != d.IP {
+			host := set[n].Value("host")
+			name := cmp.Or(set[n].Value("name"), n)
+			kind := cmp.Or(set[n].Value("kind"), usual)
+			if host != d.IP {
+				if isSpeaker(d) && kind == d.Kind && d.AtAddress(host) {
+					member = cmp.Or(member, name)
+				}
 				continue
 			}
-			name := cmp.Or(set[n].Value("name"), n)
-			if cmp.Or(set[n].Value("kind"), usual) == d.Kind { // where two are saved at the address, this is the one
+			if kind == d.Kind { // where two are saved at the address, this is the one
 				return name
 			}
 			found = cmp.Or(found, name)
 		}
-		return found
+		return cmp.Or(member, found)
 	}
 }
 
 // search looks for devices, only for the one at want (wanted) when there's one, and says on
 // stderr what it couldn't do. An HDMI-CEC adapter isn't on the network.
-func search(ctx context.Context, want string, stderr io.Writer) []discover.Device {
+func search(ctx context.Context, want string, stderr io.Writer) ([]discover.Device, error) {
 	if isAdapter(want) {
-		return nil
+		return nil, nil
 	}
 	addr, bad := netip.ParseAddr(want)
 	if discover.Off() && (bad != nil || !addr.IsLoopback()) {
 		fmt.Fprintln(stderr, "discover: not searching the network (BEAM_NO_DISCOVERY is set)")
-		return nil
+		return nil, nil
 	}
 	nets, err := discover.Networks()
 	if bad == nil {
 		if nets, err = discover.At(addr); err == nil && len(nets) == 0 {
-			return nil // beam setup says that nothing answered there
+			return nil, nil // beam setup says that nothing answered there
 		}
 	}
 	if err == nil && len(nets) == 0 {
-		fmt.Fprintln(stderr, "beam: this computer isn't on a home network now (no Wi-Fi or cable with a private address)")
-		return nil
+		fmt.Fprintln(stderr, naming.Command()+": this computer isn't on a home network now (no Wi-Fi or cable with a private address)")
+		return nil, nil
 	}
 	var devices []discover.Device
 	var short discover.Shortfall
 	if err == nil {
+		// Limit explicit searches per profile, without making a second setup or
+		// discover wait for all of the first search's network timeouts.
+		lockCtx, cancel := context.WithTimeout(ctx, 20*time.Millisecond)
+		unlock, lockErr := config.LockState(lockCtx, "discovery.lock")
+		cancel()
+		// The lock is best-effort when state cannot be written. Discovery
+		// itself doesn't need a writable state or settings directory.
+		if lockErr == nil {
+			defer unlock()
+		}
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if errors.Is(lockErr, context.DeadlineExceeded) {
+			return nil, errors.New("another network search is running; try again when it finishes")
+		}
 		devices, short, err = discover.Find(ctx, nets)
 	}
 	if ctx.Err() != nil {
-		return nil
+		return nil, nil
 	}
 	if short.PortTaken {
 		beamlog.LogSafe("beam-core", "DEBUG", fmt.Sprintf("discover: another program has UDP port %d, so the search went out from any free one", discover.CastingPort()), "")
 	}
 	if err != nil {
-		fmt.Fprintln(stderr, "beam: couldn't search the network:", err)
+		fmt.Fprintln(stderr, naming.Command()+": couldn't search the network:", err)
 	} else if short.PortTaken && len(devices) == 0 {
-		fmt.Fprintf(stderr, "beam: another program has UDP port %d, which the search uses: a firewall may have hidden an LG TV\n", discover.CastingPort())
+		fmt.Fprintf(stderr, "%s: another program has UDP port %d, which the search uses: a firewall may have hidden an LG TV\n", naming.Command(), discover.CastingPort())
 	}
 	io.WriteString(stderr, unasked(short))
-	return devices
+	return devices, nil
 }
 
 // unasked says which addresses weren't asked one by one, and what to do when a device is
 // missing: a search for those it leaves out by turns, its address for those it always does.
 func unasked(short discover.Shortfall) (says string) {
 	if short.Outside > 0 {
-		says = fmt.Sprintf("beam: this network is large: only the part of it near this computer is asked one by one, and %d addresses weren't; "+
-			"if a device is missing, run: beam setup <its address>\n", short.Outside)
+		says = fmt.Sprintf("%s: this network is large: only the part of it near this computer is asked one by one, and %d addresses weren't; "+
+			"if a device is missing, run: rimokon setup <its address>\n", naming.Command(), short.Outside)
 	}
 	if short.Unasked > 0 {
-		says += fmt.Sprintf("beam: this computer's networks are large together: %d addresses weren't asked one by one; "+
-			"if a device is missing, search again (each time it starts at another place) or run: beam setup <its address>\n", short.Unasked)
+		says += fmt.Sprintf("%s: this computer's networks are large together: %d addresses weren't asked one by one; "+
+			"if a device is missing, search again (each time it starts at another place) or run: rimokon setup <its address>\n", naming.Command(), short.Unasked)
+	}
+	if short.TimedOut {
+		says += naming.Command() + ": the network search reached its time limit; if a device is missing, run: rimokon setup <its address>\n"
 	}
 	return says
 }

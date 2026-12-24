@@ -453,17 +453,17 @@ func must(t *testing.T, err error) {
 func errf(format string, a ...any) string { return "androidtv: " + fmt.Sprintf(format, a...) + "\n" }
 
 func needsADB(what string) string {
-	return errf("%s needs network debugging (ADB) on the TV. Set it up once with: beam -t living tv adb setup", what)
+	return errf("%s needs network debugging (ADB) on the TV. Set it up once with: rimokon -t living tv adb setup", what)
 }
 
 // notReachable is a pattern: the reason is the OS's.
 func notReachable(host string) string {
-	return `androidtv: TV at ` + regexp.QuoteMeta(host) + ` not reachable \(.+\)\. Is it on\? Try: beam on\n`
+	return `androidtv: TV at ` + regexp.QuoteMeta(host) + ` not reachable \(.+\)\. Is it on\? Try: rimokon on\n`
 }
 
 func anotherDevice(host, tv string) string {
 	return errf("a different device answers at %s than the one saved for %s. If it's the right TV, pair it again "+
-		"with: beam -t %s pair", host, tv, tv)
+		"with: rimokon -t %s pair", host, tv, tv)
 }
 
 func contains(s string) string { return "(?s).*" + regexp.QuoteMeta(s) + ".*" }

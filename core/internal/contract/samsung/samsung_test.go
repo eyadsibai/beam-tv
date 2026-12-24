@@ -133,7 +133,7 @@ func overREST(id string) samsung.Launch { return samsung.Launch{AppID: id, Via: 
 func (h *home) wantPrompts(n int) {
 	h.t.Helper()
 	if got := h.state().Prompts; got != n {
-		h.t.Errorf("the TV asked %d times whether to let Beam in, want %d", got, n)
+		h.t.Errorf("the TV asked %d times whether to let Rimokon in, want %d", got, n)
 	}
 }
 
@@ -208,7 +208,7 @@ func name(args []string) string { return strings.Join(args, " ") }
 // Words beam says in more than one test.
 
 func notReachable(host string) string {
-	return "samsungtv: TV at " + host + " not reachable. Is it on? Try: beam on\n"
+	return "samsungtv: TV at " + host + " not reachable. Is it on? Try: rimokon on\n"
 }
 
 // didntTake is a pattern: why is one for the reason.

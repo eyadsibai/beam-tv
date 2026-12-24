@@ -18,6 +18,7 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/screen"
 	"github.com/eyadsibai/beam-tv/core/internal/screensetup"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/naming"
 )
 
 // beam screen, beam headless and the compatibility tv-screen command share the screen
@@ -100,7 +101,7 @@ func (b *beam) screenDie(code int, who string, err error) int {
 // screen runs beam screen <args> with the TV, and its settings as setting has them.
 func (b *beam) screen(ctx context.Context, args []string, tv *config.Dict, setting func(string) string) int {
 	if !screenHere() {
-		return b.screenDie(1, "beam", errors.New("beam screen needs Linux (Hyprland, Sunshine and Moonlight)"))
+		return b.screenDie(1, naming.Command(), errors.New("rimokon screen needs Linux (Hyprland, Sunshine and Moonlight)"))
 	}
 	dir, err := screen.RuntimeDir()
 	if err != nil {
@@ -157,7 +158,7 @@ func (b *beam) screenSetup(ctx context.Context, what, dir string, tv *config.Dic
 	if what == "pair" {
 		if why := b.cantPair(tv); why != "" {
 			b.logErr = why
-			fmt.Fprintln(b.stderr, "beam screen: "+why)
+			fmt.Fprintln(b.stderr, naming.Command()+" screen: "+why)
 			return 1
 		}
 	}
@@ -199,7 +200,7 @@ func (b *beam) screenSetup(ctx context.Context, what, dir string, tv *config.Dic
 		fmt.Fprintln(b.stderr)
 		return 130
 	case err != nil:
-		fmt.Fprintf(b.stderr, "beam screen pair: %v\n", err)
+		fmt.Fprintf(b.stderr, "%s screen pair: %v\n", naming.Command(), err)
 		b.logErr = screensetup.Logged(err)
 		return 1
 	case !ok:
@@ -211,11 +212,11 @@ func (b *beam) screenSetup(ctx context.Context, what, dir string, tv *config.Dic
 // cantPair is why this TV can't be paired, "" when it can.
 func (b *beam) cantPair(tv *config.Dict) string {
 	if tv == nil {
-		return "no TV set up yet; run: beam setup"
+		return "no TV set up yet; run: rimokon setup"
 	}
 	if kind := tv.Value("kind"); kind != "lg" && kind != "androidtv" {
 		return tv.Value("name") + " is a " + kind + " TV; the wireless screen needs an LG or Android TV " +
-			"(pick one: beam -t <tv> screen pair)"
+			"(pick one: rimokon -t <tv> screen pair)"
 	}
 	return ""
 }
@@ -372,8 +373,8 @@ func (t lgScreen) Open(ctx context.Context, host string, app int) (open, into bo
 		return s.Launch(ctx, device.App{ID: t.App(), Name: "Moonlight"}, params)
 	})
 	if err != nil {
-		return false, false, []string{"Install Moonlight on the TV with 'beam devmode install moonlight', then pair once: beam screen pair " +
-			"(beam screen setup checks it all)"}
+		return false, false, []string{"Install Moonlight on the TV with 'rimokon devmode install moonlight', then pair once: rimokon screen pair " +
+			"(rimokon screen setup checks it all)"}
 	}
 	return true, true, nil
 }
@@ -473,12 +474,12 @@ func (t androidScreen) Open(ctx context.Context, host string, app int) (open, in
 		return false, false, []string{r.why[strings.LastIndexByte(r.why, '\n')+1:]}
 	case r.why != "":
 		return false, false, []string{r.why[strings.LastIndexByte(r.why, '\n')+1:],
-			"Install Moonlight on the TV from Google Play (Moonlight Game Streaming), then pair once: beam screen pair"}
+			"Install Moonlight on the TV from Google Play (Moonlight Game Streaming), then pair once: rimokon screen pair"}
 	case r.into:
 		return true, true, nil
 	case r.noAdb != nil:
-		return true, false, []string{"Moonlight opened on the TV: pick this computer, then Desktop (the first time: beam screen pair)."}
+		return true, false, []string{"Moonlight opened on the TV: pick this computer, then Desktop (the first time: rimokon screen pair)."}
 	}
-	return true, false, []string{"Moonlight opened on the TV: pick this computer, then Desktop (the first time: beam screen pair).",
-		"With network debugging (beam tv adb setup) it goes straight into the stream."}
+	return true, false, []string{"Moonlight opened on the TV: pick this computer, then Desktop (the first time: rimokon screen pair).",
+		"With network debugging (rimokon tv adb setup) it goes straight into the stream."}
 }

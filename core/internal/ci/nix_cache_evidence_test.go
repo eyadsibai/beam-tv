@@ -96,17 +96,21 @@ func TestNixCheckedArtifactRequiresOwnNetwork(t *testing.T) {
 	ciWorkflowContains(t, "Nix wrapper network",
 		phase, "ownNetwork = lib.optionalString stdenvNoCC.hostPlatform.isLinux\n"+
 			"              \"BEAM_TEST_OWN_NETWORK=1 UNSHARE=${util-linux}/bin/unshare IP=${iproute2}/bin/ip sh tests/own-network.sh\";")
-	// The check and default package must name the same checked derivation,
-	// which includes the real shell helper in its source and runs its checks.
+	// The check runs the default package's own phases, from the same source with the real shell
+	// helper, against the same beam-core: only the installed one leaves the tests out.
 	_, wrapper, found := strings.Cut(flake, "\n      package = ")
 	if !found {
 		t.Fatal("Nix wrapper derivation is missing")
 	}
 	wrapper, _, _ = strings.Cut(wrapper, "\n      darwinCoreChecks = ")
-	ciWorkflowContains(t, "Nix checked wrapper", wrapper, "src = lib.cleanSource ./.;", "doCheck = true;")
-	ciWorkflowExcludes(t, "Nix checked wrapper", wrapper, "doCheck = false;", "|| true")
+	ciWorkflowContains(t, "Nix checked wrapper", wrapper, "src = lib.cleanSource ./.;", "doCheck = tested;")
+	ciWorkflowExcludes(t, "Nix checked wrapper", wrapper, "doCheck = false;", "doCheck = true;", "|| true")
 	ciWorkflowContains(t, "Nix output identity", flake,
-		"default = beam-tv;", "beam-tv = self.packages.${pkgs.stdenv.hostPlatform.system}.default;")
+		"default = rimokon;", "beam-tv = rimokon;",
+		"beam-core = pkgs.callPackage beamCore { tested = true; };",
+		"beam-tv = pkgs.callPackage package {\n          beam-core = self.packages.${pkgs.stdenv.hostPlatform.system}.beam-core;\n          tested = true;\n        };")
+	// Built at the same time, the two suites would slow each other down, and many tests go by the clock
+	ciWorkflowContains(t, "Nix flake check", nixJob(t), "nix flake check --all-systems --max-jobs 1 ")
 
 	// The independent native unit and full packaged contract commands must
 	// require the outer or inner private network on Linux, respectively.
@@ -134,16 +138,19 @@ func TestNixCheckedArtifactRequiresOwnNetwork(t *testing.T) {
 func TestNixCachedCheckedArtifactStillRuns(t *testing.T) {
 	step := nixStep(t, nixJob(t), "Build and run")
 	script := ciWorkflowScript(t, step)
-	const buildCommand = "nix build .#checks.x86_64-linux.beam-tv\n"
+	const buildCommand = "nix build .#default\n"
 	if !strings.HasPrefix(script, "set -o pipefail\n"+buildCommand) {
-		t.Error("must propagate failing pipeline commands and build the exact checked Nix artifact before testing it")
+		t.Error("must propagate failing pipeline commands and build the package that people install before testing it")
 	}
 	ciWorkflowExcludes(t, "Nix packaged check", step, "nix log", "continue-on-error:", "        if:", " | grep -q", " | grep -Fq")
-	const calls = "beam:help\ncast:--help\nbeam-core:dlna --help\ndlna:--help\nbeam-core:beam --help\ntv-screen:--help\nbeam:--complete tvs\nbeam:--complete speakers\nbeam-core:--api\nbeam:tvs\nbeam:youtube search rain\nbeam:youtube search rain\n"
+	const oldCalls = "beam:help\ncast:--help\ndlna:--help\ntv-screen:--help\nbeam:--complete tvs\nbeam:--complete speakers\nbeam:tvs\nbeam:youtube search rain\nbeam:youtube search rain\n"
+	const calls = oldCalls + "beam:remote --window --check\nopen-window:remote --check\n"
 	for _, tc := range []struct {
 		name                     string
 		build, log               int
 		missing, broken, verbose bool
+		missingApp, wrongAlias   bool
+		retired                  string
 	}{
 		{name: "cached_without_log", log: 1},
 		{name: "uncached"},
@@ -151,6 +158,10 @@ func TestNixCachedCheckedArtifactStillRuns(t *testing.T) {
 		{name: "missing_artifact", missing: true},
 		{name: "broken_artifact", broken: true},
 		{name: "verbose_help", verbose: true},
+		{name: "missing_app", missingApp: true},
+		{name: "wrong_app_alias", wrongAlias: true},
+		{name: "retired_wrapper", retired: "bin"},
+		{name: "retired_private_link", retired: "lib/beam-tv/bin"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
@@ -169,32 +180,52 @@ esac
 				bin, lib := filepath.Join(root, "result", "bin"), filepath.Join(root, "result", "lib", "beam-tv", "bin")
 				packagingMkdir(t, bin)
 				packagingMkdir(t, lib)
-				for _, tool := range []string{"beam", "beam-core", "cast", "dlna", "tv-screen"} {
-					testFile(t, filepath.Join(bin, tool), shell+`name=${0##*/}
+				toolScript := shell + `name=${0##*/}
 printf '%s:%s\n' "$name" "$*" >>"$RECEIPT"
 case "$name:$*" in
   beam:help)
-    printf 'beam help <command>\n'
+    printf 'rimokon help <command>\n'
     [[ "$BROKEN" != 1 ]] || exit 47
     if [[ "$VERBOSE_HELP" == 1 ]]; then
       for ((i=0; i<10000; i++)); do printf 'help output after the matching line\n'; done
     fi ;;
   cast:--help) printf 'cast play\n' ;;
-  'beam-core:dlna --help'|dlna:--help) printf 'dlna seek\n' ;;
-  'beam-core:beam --help') printf 'beam help <command>\n' ;;
+  dlna:--help) printf 'dlna seek\n' ;;
   tv-screen:--help|'beam:--complete tvs'|'beam:--complete speakers'|beam:tvs) ;;
-  beam-core:--api) exit 1 ;;
   'beam:youtube search rain')
     if command -v yt-dlp >/dev/null; then printf '{"title": "Rain"}\n'
     else printf 'YouTube search needs yt-dlp\n' >&2; exit 1; fi ;;
+  'beam:remote --window --check'|'open-window:remote --check')
+    qs=$(command -v qs) || exit 1
+    printf 'the remote window opens with %s\n' "$qs" ;;
   *) exit 92 ;;
 esac
-`, 0o700)
+`
+				for _, tool := range []string{"beam", "cast", "dlna", "tv-screen"} {
+					testFile(t, filepath.Join(bin, tool), toolScript, 0o700)
 					if tool != "beam" {
 						if err := os.Symlink("beam", filepath.Join(lib, tool)); err != nil {
 							t.Fatal(err)
 						}
 					}
+				}
+				testFile(t, filepath.Join(lib, "beam"), toolScript, 0o700)
+				if !tc.missingApp {
+					app := filepath.Join(root, "result", "share", "beam-tv", "apps", "linux")
+					packagingMkdir(t, app)
+					testFile(t, filepath.Join(app, "shell.qml"), "// synthetic app source\n", 0o644)
+					target := "../../../../lib/beam-tv/bin/beam"
+					if tc.wrongAlias {
+						target = "../../../../bin/beam"
+					}
+					if err := os.Symlink(target, filepath.Join(app, "open-window")); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			if tc.retired != "" {
+				if err := os.Symlink("missing", filepath.Join(root, "result", tc.retired, "beam-core")); err != nil {
+					t.Fatal(err)
 				}
 			}
 			broken := "0"
@@ -211,7 +242,7 @@ esac
 			// must enable pipefail rather than borrowing it from the fixture.
 			result := runPackaging(t, root, tools, env, false, "-e", "-c", script)
 			got := packagingRead(t, receipt)
-			const buildReceipt = "nix:build .#checks.x86_64-linux.beam-tv\n"
+			const buildReceipt = "nix:build .#default\n"
 			switch {
 			case tc.build != 0:
 				if result.code != tc.build || got != buildReceipt {
@@ -224,6 +255,14 @@ esac
 			case tc.broken:
 				if result.code != 47 || got != buildReceipt+"beam:help\n" {
 					t.Errorf("broken artifact accepted: %+v; %q", result, got)
+				}
+			case tc.missingApp || tc.wrongAlias:
+				if result.code == 0 || got != buildReceipt+oldCalls {
+					t.Errorf("invalid Linux app package accepted or launched: %+v; %q", result, got)
+				}
+			case tc.retired != "":
+				if result.code == 0 {
+					t.Errorf("retired alias accepted: %+v; %q", result, got)
 				}
 			default:
 				if result.code != 0 || got != buildReceipt+calls {

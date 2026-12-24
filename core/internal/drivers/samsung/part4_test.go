@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -183,7 +184,7 @@ func TestPart4Interfaces(t *testing.T) {
 // The end of input ends the remote (samsungtv read on and on there).
 func TestKeysFromEnd(t *testing.T) {
 	done := make(chan error, 1)
-	go func() { done <- (&session{}).keysFrom(context.Background(), strings.NewReader("")) }()
+	go func() { done <- (&session{}).keysFrom(context.Background(), strings.NewReader(""), io.Discard) }()
 	select {
 	case err := <-done:
 		if err != nil {
@@ -218,7 +219,7 @@ func TestKeysFromReads(t *testing.T) {
 	tv := newFakeTV(t)
 	s := connect(t, tv.driver())
 	in := chunks{"x", "x+", "q+", "+", "\x1b[A", "q", "+"} // (q+: no key, not a quit)
-	if err := s.keysFrom(context.Background(), &in); err != nil {
+	if err := s.keysFrom(context.Background(), &in, io.Discard); err != nil {
 		t.Fatal(err)
 	}
 	s.Close() // (what was sent has reached the TV)
@@ -236,7 +237,7 @@ func TestKeysFromReads(t *testing.T) {
 // nothing. (TestRemoteTerminalGone has a real one, where it's either.)
 func TestKeysFromTerminalGone(t *testing.T) {
 	for _, err := range []error{syscall.EIO, &os.PathError{Op: "read", Path: "/dev/stdin", Err: syscall.EIO}} {
-		if got := (&session{}).keysFrom(context.Background(), failingReader{err}); got != nil {
+		if got := (&session{}).keysFrom(context.Background(), failingReader{err}, io.Discard); got != nil {
 			t.Errorf("%v: got %v, want the end", err, got)
 		}
 	}
@@ -245,7 +246,7 @@ func TestKeysFromTerminalGone(t *testing.T) {
 // A read that fails any other way ends the remote, saying so: exit 1.
 func TestKeysFromFails(t *testing.T) {
 	in := failingReader{&os.PathError{Op: "read", Path: "/dev/stdin", Err: syscall.EBADF}}
-	err := (&session{}).keysFrom(context.Background(), in)
+	err := (&session{}).keysFrom(context.Background(), in, io.Discard)
 	want := "can't read the terminal: [Errno 9] Bad file descriptor"
 	if err == nil || err.Error() != want || !errors.Is(err, device.ErrCantDo) {
 		t.Errorf("got %v, want %q (ErrCantDo: exit 1)", err, want)
@@ -390,5 +391,52 @@ func TestPairNewTokenUnreadable(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(tok); string(b) != "87654321" || strings.Join(keysDir(t), " ") != "living.samsung-token" {
 		t.Errorf("token %q, keys %v", b, keysDir(t))
+	}
+}
+
+// gapContext exposes the point where sendKey waits for key pacing.
+type gapContext struct {
+	context.Context
+	waiting chan struct{}
+	once    sync.Once
+}
+
+func (ctx *gapContext) Done() <-chan struct{} {
+	ctx.once.Do(func() { close(ctx.waiting) })
+	return ctx.Context.Done()
+}
+func TestVolumePolicySamsungRechecksAfterKeyGap(t *testing.T) {
+	fresh(t, living)
+	tv := newFakeTV(t)
+	s := connect(t, tv.driver())
+	defer s.Close()
+	if _, err := s.open(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	s.lastKey = time.Now().Add(500 * time.Millisecond)
+	inner, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	ctx := &gapContext{Context: inner, waiting: make(chan struct{})}
+	done := make(chan error, 1)
+	go func() { _, err := s.sendKey(ctx, "Click", "KEY_VOLUP"); done <- err }()
+	select {
+	case <-ctx.waiting:
+	case err := <-done:
+		t.Fatalf("send finished without waiting for the key gap: %v", err)
+	case <-inner.Done():
+		t.Fatal("send did not enter the key gap")
+	}
+	if err := os.WriteFile(config.ConfigFile(), []byte(living+`[volume_limits]
+timezone="UTC"
+[volume_limits.tv.living]
+quiet_hours=[{from="00:00",to="12:00",max=25},{from="12:00",to="00:00",max=25}]
+`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; !errors.Is(err, device.ErrVolumePolicy) {
+		t.Fatalf("want policy refusal after gap: %v", err)
+	}
+	if keys, _, _, _, _ := tv.state(); len(keys) != 0 {
+		t.Fatalf("sent %v", keys)
 	}
 }

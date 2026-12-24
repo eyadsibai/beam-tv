@@ -165,6 +165,7 @@ func (h *Home) Reset(config ...string) {
 	}
 	h.must(os.Mkdir(h.Desk, 0o700))
 	h.must(os.Mkdir(h.Sun, 0o700))
+	h.must(os.MkdirAll(h.Path("state/beam"), 0o700)) // (by its old name, as contract.New has it)
 	h.ConfigTOML(strings.Join(config, "\n") + "\n")
 	h.must(NewState().Save(h.Desk))
 }
@@ -374,8 +375,26 @@ func (h *Home) Screen(args ...string) *contract.Result {
 // or after it, for so long.
 func (h *Home) Hold(call, when string, seconds float64) {
 	h.t.Helper()
+	h.hold(call, when, seconds)
+}
+
+// HoldUntilReleased holds the matching stand-in until the returned function
+// is called, so another command can observe a specific intermediate state.
+// Call release after the stand-in has reached the hold.
+func (h *Home) HoldUntilReleased(call, when string) func() {
+	h.t.Helper()
+	h.hold(call, when, "release")
+	return func() {
+		if err := os.Remove(filepath.Join(h.Desk, "hanging")); err != nil && !os.IsNotExist(err) {
+			h.must(err)
+		}
+	}
+}
+
+func (h *Home) hold(call, when string, until any) {
+	h.t.Helper()
 	os.Remove(filepath.Join(h.Desk, "hanging"))
-	h.Set(func(st *State) { st.Hang = []any{call, when, seconds} })
+	h.Set(func(st *State) { st.Hang = []any{call, when, until} })
 }
 
 // Interrupt starts name with these arguments (tv-screen, or beam), waits until it's where Hold
@@ -408,7 +427,7 @@ var Signals = []struct {
 }{{syscall.SIGINT, 130}, {syscall.SIGTERM, 143}, {syscall.SIGHUP, 129}}
 
 // Waits is what a command says that waited over two seconds for another to finish.
-const Waits = "tv-screen: waiting for another beam screen command to finish\n"
+const Waits = "tv-screen: waiting for another rimokon screen command to finish\n"
 
 // InItsTurn is err without the line of a command that waited for another: on a busy computer a
 // shorter wait becomes one, and that's right to say (once: a second one stays).

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/runtime"
 )
 
 // client is cast's side of the socket: it finds the service, starts it, and replaces one from
@@ -31,7 +32,7 @@ func newClient(dir, stateDir string, stderr io.Writer) *client {
 	self := thisInstall()
 	return &client{dir: dir, stateDir: stateDir, self: self, stderr: stderr,
 		start: func(*os.File) *exec.Cmd {
-			return &exec.Cmd{Path: self.Script, Args: []string{"cast", "daemon"}} // beam-core goes by the name it's run as
+			return &exec.Cmd{Path: self.Script, Args: []string{"cast", "daemon"}} // beam goes by the name it's run as
 		},
 		helloWait: 8 * time.Second, // one from before hello answers from its player, which can be busy
 		stopWait:  5 * time.Second, startWait: 12 * time.Second, heldWait: 8 * time.Second, takeoverWait: 2 * time.Minute}
@@ -127,6 +128,10 @@ func request(cmd string, args []any, opts *py.Object) *py.Object {
 	return py.NewObject().Set("cmd", cmd).Set("args", args).Set("opts", opts)
 }
 
+// quitUnlessOn has a service end unless something is playing or paused when it comes to this. One
+// from before v0.13.0 doesn't know that, and ends.
+func quitUnlessOn() *py.Object { return request("quit", nil, py.NewObject().Set("unless_on", true)) }
+
 // other is a service a client found, and what it said of itself.
 type other struct {
 	pid int
@@ -149,17 +154,22 @@ func (o *other) ended() bool {
 // hello asks a service who it is. One from before hello answers with an error, and its state;
 // one that says nothing has said nothing.
 func (c *client) hello(conn *net.UnixConn) *other {
+	return c.helloBy(conn, time.Now().Add(c.helloWait))
+}
+
+func (c *client) helloBy(conn *net.UnixConn, deadline time.Time) *other {
 	o := &other{pid: peerPID(conn)}
 	if o.pid > 0 {
 		// Taken while it holds the other end, and before it answers: so it's that process
 		o.proc, _ = os.FindProcess(o.pid)
 	}
-	conn.SetDeadline(time.Now().Add(c.helloWait))
+	conn.SetDeadline(deadline)
 	says, said, err := askWhether(conn, py.NewObject().Set("cmd", "hello"))
 	if o.says = says; says == nil {
 		o.says = py.NewObject()
 	}
-	o.silent = err == nil && !said
+	// Written to once it has hung up, it says nothing either
+	o.silent = !said && (err == nil || errors.Is(err, syscall.EPIPE) || errors.Is(err, syscall.ECONNRESET) || errors.Is(err, syscall.ENOTCONN))
 	o.state = helloState(o.says)
 	return o
 }
@@ -386,3 +396,55 @@ func (c *client) watch(out io.Writer) error {
 
 // writerOnly keeps io.Copy from splicing: each line goes out as it comes.
 type writerOnly struct{ io.Writer }
+
+var (
+	// ErrPlaying is a cast service with something on: it isn't ended for anything but its user.
+	ErrPlaying = errors.New("something is playing or paused")
+	// ErrServiceStays is one that's there all along, and can't be asked what it's doing or doesn't
+	// end; or a screen check, which has the lock too.
+	ErrServiceStays = errors.New("the cast service, or a screen check, is running and didn't end")
+)
+
+// Pause keeps a cast service from starting until resume is called, for what mustn't be done
+// under one. A service with nothing on is ended first, as by cast quit; one that's playing is
+// left alone (ErrPlaying). Once it has ended, whoever watches it (the remote's window) starts
+// another, which waits for resume, and then goes on. The folder for the lock is made if it isn't
+// there (since a boot, say), as a service would make it.
+func Pause() (resume func(), err error) {
+	dir, err := runtime.Dir("cast")
+	if err != nil {
+		return nil, err
+	}
+	return newClient(dir, stateDir(), io.Discard).pause(10 * time.Second)
+}
+
+// pause is Pause, giving up on a service that's still there after wait.
+func (c *client) pause(wait time.Duration) (resume func(), err error) {
+	for end := time.Now().Add(wait); ; {
+		// (a client that asks whether there's a service holds the lock for a moment, too)
+		unlock, err := runtime.Lock(lockIn(c.dir), 500*time.Millisecond)
+		if !errors.Is(err, runtime.ErrBusy) {
+			return unlock, err
+		}
+		if !time.Now().Before(end) {
+			return nil, ErrServiceStays
+		}
+		conn, err := connect(c.dir, time.Until(end))
+		if err != nil {
+			return nil, ErrServiceStays
+		}
+		if conn == nil { // it's starting, or ending
+			continue
+		}
+		o := c.helloBy(conn, minTime(end, time.Now().Add(c.helloWait)))
+		switch {
+		case active(o.state):
+			return nil, ErrPlaying
+		case knownInactive(o):
+			// Only the one that said so; when it hangs up, or has gone already, the lock tells
+			_, _ = c.askPeer(o, end, quitUnlessOn())
+		case !o.silent:
+			return nil, ErrServiceStays
+		}
+	}
+}

@@ -114,7 +114,7 @@ esac
 			if err != nil {
 				t.Fatal(err)
 			}
-			if string(args) != "flake\ncheck\n--all-systems\n--print-build-logs\n" {
+			if string(args) != "flake\ncheck\n--all-systems\n--max-jobs\n1\n--print-build-logs\n" {
 				t.Errorf("Nix arguments = %q", args)
 			}
 			log, err := os.ReadFile(filepath.Join(runnerTemp, "nix-flake-check.log"))

@@ -24,7 +24,7 @@ func TestInitializeNegotiatesTheVersion(t *testing.T) {
 	} {
 		r := c.result("initialize", object{"protocolVersion": tt.asked, "capabilities": object{}})
 		same(t, r["protocolVersion"], tt.want)
-		same(t, r["serverInfo"].(object)["name"], "beam")
+		same(t, r["serverInfo"].(object)["name"], "rimokon")
 		same(t, r["capabilities"], object{"tools": object{"listChanged": false}})
 		if _, ok := r["instructions"].(string); !ok {
 			t.Errorf("initialize lacked instructions: %+v", r)
@@ -42,7 +42,7 @@ func TestModernRequestsCarryTheirVersion(t *testing.T) {
 	r := c.result("server/discover", object{"_meta": meta})
 	same(t, r["supportedVersions"], []string{"2026-07-28"})
 	same(t, r["resultType"], "complete")
-	same(t, r["_meta"].(object)["io.modelcontextprotocol/serverInfo"].(object)["name"], "beam")
+	same(t, r["_meta"].(object)["io.modelcontextprotocol/serverInfo"].(object)["name"], "rimokon")
 	if _, ok := r["capabilities"].(object)["tools"]; !ok {
 		t.Error("modern discover did not advertise tools")
 	}
@@ -150,7 +150,7 @@ func TestToolsListNamesSchemasAndAnnotations(t *testing.T) {
 	t.Parallel()
 	_, c := newTools(t)
 	list := c.result("tools/list", nil)["tools"].([]any)
-	want := strings.Fields("status list_tvs list_speakers power_on power_off volume open_app press_key type_text run_scene cast cast_control youtube_search youtube_play")
+	want := strings.Fields("status list_tvs list_speakers power_on power_off volume open_app press_key type_text alert run_scene cast cast_control youtube_search youtube_play")
 	var names []string
 	for _, item := range list {
 		row := item.(object)
@@ -205,10 +205,10 @@ func TestToolsAndInstructionsWordForWord(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	ver := f.Beam("version")
-	if ver.Code != 0 || !strings.HasPrefix(ver.Out, "Beam ") {
+	if ver.Code != 0 || !strings.HasPrefix(ver.Out, "Rimokon ") {
 		t.Fatalf("version = %+v", ver)
 	}
-	release := strings.TrimSpace(strings.TrimPrefix(ver.Out, "Beam "))
+	release := strings.TrimSpace(strings.TrimPrefix(ver.Out, "Rimokon "))
 	c := f.client()
 	var words object
 	b, err := os.ReadFile(contract.Repo("core", "internal", "mcp", "mcp.json"))
@@ -229,7 +229,7 @@ func modernResult(release string, extra object) object {
 	extra["resultType"] = "complete"
 	extra["ttlMs"] = 3600000
 	extra["cacheScope"] = "public"
-	extra["_meta"] = object{"io.modelcontextprotocol/serverInfo": object{"name": "beam", "title": "Beam", "version": release}}
+	extra["_meta"] = object{"io.modelcontextprotocol/serverInfo": object{"name": "rimokon", "title": "Rimokon", "version": release}}
 	return extra
 }
 
@@ -312,7 +312,7 @@ func TestServerVersionMatchesBeam(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	ver := f.Beam("version")
-	if ver.Code != 0 || !strings.HasPrefix(ver.Out, "Beam ") {
+	if ver.Code != 0 || !strings.HasPrefix(ver.Out, "Rimokon ") {
 		t.Fatalf("version = %+v", ver)
 	}
 	c := f.client()
@@ -321,6 +321,6 @@ func TestServerVersionMatchesBeam(t *testing.T) {
 	if version == "1.0.0" || version == "" || version == nil {
 		t.Errorf("server version = %v", version)
 	}
-	same(t, version, strings.TrimSpace(strings.TrimPrefix(ver.Out, "Beam ")))
+	same(t, version, strings.TrimSpace(strings.TrimPrefix(ver.Out, "Rimokon ")))
 	same(t, c.result("server/discover", object{"_meta": modernParams("2026-07-28")})["_meta"].(object)["io.modelcontextprotocol/serverInfo"].(object)["version"], version)
 }

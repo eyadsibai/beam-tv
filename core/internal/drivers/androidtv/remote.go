@@ -11,8 +11,8 @@ import (
 	"unicode"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
-	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/term"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/textfmt"
 )
 
 // beam remote: the remote in a terminal.
@@ -62,7 +62,7 @@ func (d *Driver) Remote(ctx context.Context, tty *os.File, out io.Writer) error 
 		case <-gone:
 		}
 	}()
-	err = s.keysFrom(in, out)
+	err = s.keysFrom(ctx, in, out)
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
@@ -79,7 +79,7 @@ func (d *Driver) Remote(ctx context.Context, tty *os.File, out io.Writer) error 
 // keysFrom presses a key for each read from in, as remoteKeys says, and types a line after
 // t, until a quit or the end of input (nil: EIO, a terminal that went away, is one too) or a
 // key the TV didn't take.
-func (s *session) keysFrom(in io.Reader, out io.Writer) error {
+func (s *session) keysFrom(ctx context.Context, in io.Reader, out io.Writer) error {
 	read := terminalReads(in)
 	for {
 		k, err := read()
@@ -91,7 +91,11 @@ func (s *session) keysFrom(in io.Reader, out io.Writer) error {
 				return endOfTerminal(err)
 			}
 		} else if name, ok := remoteKeys[k]; ok {
-			if err := s.press(name); err != nil {
+			if err := s.press(ctx, name); err != nil {
+				if errors.Is(err, device.ErrVolumePolicy) {
+					fmt.Fprintf(out, "\r\n%v\r\n", err)
+					continue
+				}
 				return err
 			}
 		}
@@ -106,7 +110,7 @@ func terminalReads(in io.Reader) func() (string, error) {
 		if err != nil {
 			return "", err
 		}
-		return py.DecodeIgnore(buf[:n]), nil
+		return textfmt.DecodeIgnore(buf[:n]), nil
 	}
 }
 

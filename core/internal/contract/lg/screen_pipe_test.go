@@ -3,6 +3,7 @@
 package lg
 
 import (
+	"os"
 	"regexp"
 	"slices"
 	"strings"
@@ -130,6 +131,34 @@ func TestScreenPipeChanges(t *testing.T) {
 	})
 }
 
+// Volume and mute changed on the TV's own remote reach a running pipe at once, not at
+// the bar's next status poll (5 s, or minutes while it backs off); the level it had when
+// the pipe opened is no change (#617).
+func TestScreenPipeVolumeChanges(t *testing.T) {
+	screenAliases(t, func(h *home, prefix []string) {
+		p := h.pipe(prefix...).opened()
+		// The level it starts from is asked for last, and it says no line for that: a change
+		// before then would be where it starts
+		h.Until("the pipe to ask for the volume", func() bool {
+			return h.sim.Simulator.(*lg.Sim).Subscribed("ssap://audio/getVolume")
+		})
+		for _, event := range []struct {
+			values to
+			line   string
+		}{
+			{to{"volume": 30}, "{\"volume\": 30, \"muted\": false}"},
+			{to{"muted": true}, "{\"volume\": 30, \"muted\": true}"},
+			{to{"volume": 31, "muted": false}, "{\"volume\": 31, \"muted\": false}"},
+		} {
+			h.sim.Set(event.values)
+			p.expect(2*time.Second, event.line)
+		}
+		p.send("key VOLUMEDOWN") // the TV says its own keys' changes too
+		p.expect(2*time.Second, "{\"volume\": 30, \"muted\": false}")
+		p.close() // and nothing more: no line for the level the pipe opened with
+	})
+}
+
 func TestScreenPipeGrid(t *testing.T) {
 	screenAliases(t, func(h *home, prefix []string) {
 		p := h.pipe(prefix...).opened()
@@ -165,6 +194,44 @@ func TestScreenPipePowerOff(t *testing.T) {
 		p.say("{\"power\": \"Active Standby\"}")
 		p.want(1, screenLost)
 	})
+}
+
+// #632: a real LG tells the pipe appId "" right after it goes into Quick Start+'s Active
+// Standby, and the app it had again on the wake, before it says it's Active. A pipe started
+// in standby so learns the app on the wake, and one in standby has none.
+func TestScreenPipeStartedInStandbyHearsTheAppOnWake(t *testing.T) {
+	h := newTV(t)
+	h.sim.Set(to{"quick_start": true, "power": "off"})
+	h.wantPower("Active Standby")
+	p := h.pipe()
+	p.say("{\"ready\": true, \"keyboard\": false}")
+	p.say("{\"power\": \"Active Standby\"}")
+	h.sim.Set(to{"power": "on"})
+	p.say("{\"app\": \"" + liveTV + "\", \"grid\": \"\"}")
+	p.say("{\"power\": \"Active\"}")
+	h.sim.Set(to{"app": "amazon"})
+	p.say("{\"app\": \"amazon\", \"grid\": \"Prime Video\"}")
+	h.sim.Set(to{"power": "off"})
+	p.say("{\"power\": \"Active Standby\"}")
+	p.say("{\"app\": \"\", \"grid\": \"\"}")
+	p.close()
+}
+
+// beam tv screen on and off out of standby name the app again too, before the power, as a
+// wake does, so an open pipe has the app back (#632).
+func TestScreenPipeHearsTheAppWhenAScreenRequestLeavesStandby(t *testing.T) {
+	h := newTV(t)
+	p := h.pipe().opened()
+	h.sim.Set(to{"quick_start": true})
+	for screen, power := range map[string]string{"on": "Active", "off": "Screen Off"} {
+		h.sim.Set(to{"power": "Active Standby"})
+		p.say("{\"power\": \"Active Standby\"}")
+		p.say("{\"app\": \"\", \"grid\": \"\"}")
+		h.Beam("tv", "screen", screen).Want(0, "", "")
+		p.say("{\"app\": \"" + liveTV + "\", \"grid\": \"\"}")
+		p.say("{\"power\": \"" + power + "\"}")
+	}
+	p.close()
 }
 
 // The bar retries when beam tv pipe exits. A pointer loss must end the old pipe even
@@ -270,5 +337,53 @@ func checkScreenInterrupt(t *testing.T, from time.Time) {
 	t.Helper()
 	if took := time.Since(from); took >= 3*time.Second {
 		t.Errorf("exit took %v after Ctrl-C", took)
+	}
+}
+
+// The bar's pipe is a Beam from before the rename, and goes on running while the folders move
+// and the new one is used. It works on, a restart of it finds the TV's key without pairing
+// again, and the two still take turns at the TV: one lock, by both names.
+func TestScreenPipeOfBeforeTheRename(t *testing.T) {
+	h := newTV(t)
+	before := *h
+	before.Home = h.Before()
+	p := before.pipe("tv").opened()
+	if r := h.Run("rimokon", "settings", "move"); r.Code != 0 {
+		t.Fatalf("settings move: %+v", r)
+	}
+	h.Beam("tv", "vol", "30").Want(0, "", "")
+	p.say("{\"volume\": 30, \"muted\": false}")
+	p.send("key VOLUMEDOWN")
+	p.say("{\"volume\": 29, \"muted\": false}")
+	h.Beam("tv", "vol").Want(0, "volume:  29 \n", "")
+	p.close()
+	again := before.pipe("tv").opened()
+
+	// One of each, with the other name's lock held: neither goes before it's free
+	for _, who := range []struct {
+		by   *home
+		lock string
+		cmd  string
+	}{{h, "beam", "mute"}, {&before, "rimokon", "unmute"}} {
+		unlock := h.lockIn("state/" + who.lock)
+		q := who.by.Start(who.cmd)
+		q.CloseInput()
+		time.Sleep(time.Second)
+		if q.Ended() {
+			t.Errorf("%s didn't wait for the lock in %s", who.cmd, who.lock)
+		}
+		h.wantMuted(who.cmd == "unmute")
+		unlock()
+		q.Wait().Want(0, "", "")
+		h.wantMuted(who.cmd == "mute")
+	}
+	again.CloseInput()
+	if r := again.Wait(); r.Code != 0 || r.Err != "" {
+		t.Errorf("the second pipe: exit %d, %q", r.Code, r.Err)
+	}
+	for _, base := range []string{"config", "state", "cache"} {
+		if to, err := os.Readlink(h.Path(base, "beam")); err != nil || to != "rimokon" {
+			t.Errorf("%s/beam leads to %q (%v)", base, to, err)
+		}
 	}
 }
