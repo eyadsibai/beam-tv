@@ -233,6 +233,10 @@ func inventoryForm(words []string) bool {
 }
 
 func (b *beam) inventory(ctx context.Context, words []string, environment *config.Dict) int {
+	if b.explicitTVSet || b.explicitSpSet {
+		fmt.Fprintln(b.stderr, naming.Command()+": --all is for every device")
+		return 2
+	}
 	jsonMode, all := false, false
 	for _, word := range words[1:] {
 		switch word {
@@ -265,12 +269,15 @@ func (b *beam) inventory(ctx context.Context, words []string, environment *confi
 		}
 		return 0
 	}
+	now := time.Now()
 	w := tabwriter.NewWriter(b.stdout, 0, 4, 2, ' ', 0)
 	fmt.Fprintln(w, "Device\tKind\tPower\tApp / playback\tVolume\tLast seen")
 	for _, rows := range [][]inventoryRow{out.TVs, out.Speakers} {
 		for _, row := range rows {
-			power, activity, volume, seen := "unknown", "unknown", "unknown", "unknown"
-			if row.On != nil {
+			power, activity, volume, seen := "-", "-", "-", "-"
+			if !row.Reachable {
+				power = "no answer"
+			} else if row.On != nil {
 				if *row.On {
 					power = "on"
 				} else {
@@ -281,7 +288,7 @@ func (b *beam) inventory(ctx context.Context, words []string, environment *confi
 				label, _ := apps.ScreenName(*row.App)
 				activity = or(label, *row.App)
 			} else if row.Playback != nil {
-				activity = *row.Playback
+				activity = inventoryPlayback(*row.Playback)
 			}
 			if row.Volume != nil {
 				volume = strconv.Itoa(*row.Volume)
@@ -289,13 +296,42 @@ func (b *beam) inventory(ctx context.Context, words []string, environment *confi
 			if row.Reachable {
 				seen = "now"
 			} else if row.LastSeen != nil {
-				seen = row.LastSeen.Format(time.RFC3339Nano)
+				seen = inventorySeen(*row.LastSeen, now)
 			}
-			fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n", cleanInventoryText(row.ID), cleanInventoryText(row.Kind), power, activity, volume, seen)
+			fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n", cleanInventoryText(row.ID), or(cleanInventoryText(row.Kind), "-"), power, activity, volume, seen)
 		}
 	}
 	if err := w.Flush(); err != nil {
 		return 1
 	}
 	return 0
+}
+
+func inventoryPlayback(raw string) string {
+	switch strings.ToUpper(raw) {
+	case "PLAYING":
+		return "playing"
+	case "PAUSED", "PAUSED_PLAYBACK":
+		return "paused"
+	case "STOPPED":
+		return "stopped"
+	case "NO_MEDIA_PRESENT":
+		return "nothing playing"
+	case "TRANSITIONING", "LG_TRANSITIONING":
+		return "starting"
+	default:
+		return "-"
+	}
+}
+
+func inventorySeen(seen, now time.Time) string {
+	local := seen.In(now.Location())
+	switch local.Format(time.DateOnly) {
+	case now.Format(time.DateOnly):
+		return local.Format("15:04")
+	case now.AddDate(0, 0, -1).Format(time.DateOnly):
+		return "yesterday " + local.Format("15:04")
+	default:
+		return local.Format(time.DateOnly)
+	}
 }

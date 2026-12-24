@@ -66,6 +66,8 @@ func TestAllInventoryDoesNotPairOrWake(t *testing.T) {
 	before := h.read(config)
 	h.mkdir("config/beam/keys")
 	h.File("config/beam/keys/living.lg-client-key", "expired-test-key", 0o600)
+	old := time.Now().Add(-8 * 24 * time.Hour)
+	must(t, os.Chtimes(h.Path("config/beam/keys/living.lg-client-key"), old, old))
 	r := h.with("LGTV_HOST=127.0.0.99").Beam("status", "--all", "--json")
 	if r.Code != 0 {
 		t.Fatalf("status inventory: %d %q", r.Code, r.Err)
@@ -112,6 +114,63 @@ func TestAllInventoryDoesNotPairOrWake(t *testing.T) {
 	}
 }
 
+func TestAllInventoryLGWithRecentKey(t *testing.T) {
+	h := newHome(t)
+	h.sim = contract.NewSim(t, func() (contract.Simulator, error) {
+		return lg.Start(lg.Options{Host: contract.Loopback(t, lg.Ports...), DLNA: true})
+	})
+	h.host = h.sim.Host()
+	h.config("", "")
+	h.sim.Set(to{"volume": 31, "power": "Active", "app": "youtube.leanback.v4"})
+	read := func() map[string]any {
+		t.Helper()
+		r := h.with("LGTV_HOST=127.0.0.99").Run("rimokon", "status", "--all", "--json")
+		if r.Code != 0 {
+			t.Fatalf("inventory: %d %q", r.Code, r.Err)
+		}
+		return inventoryRows(t, decode(t, r.Out), "tvs")["living"]
+	}
+	dlnaOnly := map[string]any{"reachable": true, "power": nil, "on": nil, "app": nil, "volume": float64(31), "muted": false, "playback": "NO_MEDIA_PRESENT"}
+	assertInventoryFields(t, read(), dlnaOnly)
+	var before, after lg.State
+	h.sim.State(&before)
+	if before.Registrations != 0 {
+		t.Fatal("tried to register without a key")
+	}
+	if r := h.Beam("tv", "status"); r.Code != 0 {
+		t.Fatalf("pairing fixture: %d %q", r.Code, r.Err)
+	}
+	const key = "config/beam/keys/living.lg-client-key"
+	saved := h.read(key)
+	old := time.Now().Add(-6 * 24 * time.Hour).Truncate(time.Second)
+	must(t, os.Chtimes(h.Path(key), old, old))
+	h.sim.State(&before)
+	assertInventoryFields(t, read(), map[string]any{
+		"reachable": true, "power": "Active", "on": true, "app": "youtube.leanback.v4",
+		"volume": float64(31), "muted": false, "playback": "NO_MEDIA_PRESENT",
+	})
+	r := h.Beam("status", "--all")
+	if r.Code != 0 || !strings.Contains(strings.Join(strings.Fields(r.Out), " "), "living lg on YouTube 31 now") {
+		t.Errorf("missing LG power or friendly app: %d %q %q", r.Code, r.Out, r.Err)
+	}
+	h.sim.State(&after)
+	if after.Registrations != before.Registrations+2 || after.Prompts != before.Prompts || len(after.Launches) != 0 {
+		t.Errorf("expected two quiet reads, got %d registrations, %d prompts, %d launches", after.Registrations-before.Registrations, after.Prompts-before.Prompts, len(after.Launches))
+	}
+	st, err := os.Stat(h.Path(key))
+	must(t, err)
+	if !st.ModTime().Equal(old) || h.read(key) != saved {
+		t.Error("inventory rewrote the pairing key")
+	}
+	// A recently used key can still have been forgotten by the TV.
+	h.File(key, "no-longer-accepted", 0o600)
+	assertInventoryFields(t, read(), dlnaOnly)
+	h.sim.State(&after)
+	if after.Prompts != before.Prompts+1 || after.Registrations != before.Registrations+3 || h.read(key) != "no-longer-accepted" {
+		t.Error("a refused key must stop at the first reply without pairing or retrying")
+	}
+}
+
 func TestAllInventoryLastSeenAndSpeakerOnly(t *testing.T) {
 	h := newHome(t)
 	arc, err := sonos.Start(sonos.Options{Host: contract.Loopback(t), Port: sonos.FreePort})
@@ -138,7 +197,8 @@ func TestAllInventoryLastSeenAndSpeakerOnly(t *testing.T) {
 	if !ok {
 		t.Fatalf("missing last observation: %v", row)
 	}
-	if _, err := time.Parse(time.RFC3339Nano, seen); err != nil {
+	at, err := time.Parse(time.RFC3339Nano, seen)
+	if err != nil || !strings.HasSuffix(seen, "Z") {
 		t.Fatalf("not a timestamp: %q", seen)
 	}
 	cacheText := h.read("state/beam/status-inventory.json")
@@ -148,7 +208,8 @@ func TestAllInventoryLastSeenAndSpeakerOnly(t *testing.T) {
 	arc.Close()
 	assertInventoryFields(t, inventory(), map[string]any{"reachable": false, "volume": nil, "muted": nil, "playback": nil, "last_seen": seen})
 	r := h.Beam("status", "--all")
-	if r.Code != 0 || !strings.Contains(r.Out, "arc") || !strings.Contains(r.Out, "unknown") || !strings.Contains(r.Out, seen) {
+	line := strings.Join(strings.Fields(r.Out), " ")
+	if r.Code != 0 || !strings.Contains(line, "arc sonos no answer - - ") || !strings.HasSuffix(line, at.UTC().Format("15:04")) || strings.Contains(r.Out, seen) {
 		t.Fatalf("missing human-readable last observation: %d %q %q", r.Code, r.Out, r.Err)
 	}
 	h.write("speaker.arc.kind = 'sonos'\nspeaker.arc.host = '127.0.0.98'\n")
@@ -172,22 +233,34 @@ func TestAllInventoryEmptyAndBadFlags(t *testing.T) {
 	assertInventoryFields(t, inventoryRows(t, data, "tvs")["empty"], map[string]any{"kind": "", "reachable": false, "power": nil})
 }
 
-func TestAllInventoryIgnoresSelectionAndHostOverride(t *testing.T) {
+func TestAllInventoryRefusesExplicitSelection(t *testing.T) {
 	h := newHome(t)
 	h.write("tv.bedroom.kind = 'lg'\ntv.bedroom.host = '127.0.0.98'\nspeaker.kitchen.kind = 'sonos'\nspeaker.kitchen.host = '127.0.0.97'\n")
 	for _, args := range [][]string{
 		{"bedroom", "status", "--all", "--json"},
-		{"-t", "missing", "-s", "missing", "status", "--all", "--json"},
-		{"status", "--all", "--json"},
+		{"bed", "status", "--all"},
+		{"-t", "missing", "status", "--all"},
+		{"--tv=bedroom", "status", "--all"},
+		{"--speaker", "kitchen", "status", "--json", "--all"},
+		{"-s", "kitchen", "status", "--all"},
+		{"--speaker=", "status", "--all"},
+		{"--sonos=kitchen", "status", "--all"},
 	} {
-		r := h.with("BEAM_TV=elsewhere", "LGTV_HOST=127.0.0.96").Beam(args...)
-		if r.Code != 0 {
-			t.Fatalf("%v: exit %d %q", args, r.Code, r.Err)
-		}
-		data := decode(t, r.Out)
-		assertInventoryFields(t, inventoryRows(t, data, "tvs")["bedroom"], map[string]any{"reachable": false, "power": nil})
-		assertInventoryFields(t, inventoryRows(t, data, "speakers")["kitchen"], map[string]any{"reachable": false, "playback": nil})
+		h.Run("rimokon", args...).Want(2, "", "rimokon: --all is for every device\n")
 	}
+	h.Beam("--sonos", "kitchen", "status", "--all").Want(2, "", "beam: --all is for every device\n")
+}
+
+func TestAllInventoryIgnoresEnvironmentSelectionAndHostOverride(t *testing.T) {
+	h := newHome(t)
+	h.write("tv.bedroom.kind = 'lg'\ntv.bedroom.host = '127.0.0.98'\nspeaker.kitchen.kind = 'sonos'\nspeaker.kitchen.host = '127.0.0.97'\n")
+	r := h.with("BEAM_TV=elsewhere", "BEAM_SPEAKER=elsewhere", "LGTV_HOST=127.0.0.96").Beam("status", "--all", "--json")
+	if r.Code != 0 {
+		t.Fatalf("inventory: exit %d %q", r.Code, r.Err)
+	}
+	data := decode(t, r.Out)
+	assertInventoryFields(t, inventoryRows(t, data, "tvs")["bedroom"], map[string]any{"reachable": false, "power": nil})
+	assertInventoryFields(t, inventoryRows(t, data, "speakers")["kitchen"], map[string]any{"reachable": false, "playback": nil})
 }
 
 func TestAllInventoryHEOSAndMusicCast(t *testing.T) {
@@ -233,7 +306,11 @@ func TestAllInventoryDLNARenderer(t *testing.T) {
 		t.Fatalf("inventory: %d %q", r.Code, r.Err)
 	}
 	row := inventoryRows(t, decode(t, r.Out), "tvs")["renderer"]
-	assertInventoryFields(t, row, map[string]any{"kind": "dlna", "reachable": true, "volume": float64(37), "power": nil, "app": nil, "on": nil})
+	assertInventoryFields(t, row, map[string]any{"kind": "dlna", "reachable": true, "volume": float64(37), "power": nil, "app": nil, "on": nil, "playback": "NO_MEDIA_PRESENT"})
+	r = h.Beam("status", "--all")
+	if r.Code != 0 || !strings.Contains(strings.Join(strings.Fields(r.Out), " "), "renderer dlna - nothing playing 37 now") {
+		t.Errorf("expected a readable playback label, got %d %q", r.Code, r.Out)
+	}
 }
 
 // Gate the first read to each of two live MusicCast simulators on the first
@@ -312,4 +389,18 @@ func TestAllInventoryReadsLastSeenWhileCacheLocked(t *testing.T) {
 	}
 	row := inventoryRows(t, decode(t, r.Out), "speakers")["arc"]
 	assertInventoryFields(t, row, map[string]any{"reachable": false, "last_seen": previous, "volume": nil})
+}
+
+func TestAllInventoryLGWithoutRenderer(t *testing.T) {
+	h := newTV(t)
+	h.sim.Set(to{"power": "Active", "app": "youtube.leanback.v4"})
+	r := h.Beam("status", "--all", "--json")
+	if r.Code != 0 {
+		t.Fatalf("inventory: %d %q", r.Code, r.Err)
+	}
+	row := inventoryRows(t, decode(t, r.Out), "tvs")["living"]
+	assertInventoryFields(t, row, map[string]any{
+		"reachable": true, "power": "Active", "on": true, "app": "youtube.leanback.v4",
+		"volume": nil, "muted": nil, "playback": nil,
+	})
 }

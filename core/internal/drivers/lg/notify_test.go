@@ -107,7 +107,7 @@ func TestNotifyRefusesKnownOffAndRequiresAcknowledgement(t *testing.T) {
 
 // A malformed saved hostname must never be reinterpreted as a URL with
 // userinfo and a different actual host.
-func TestNotifyDoesNotReinterpretConfiguredHost(t *testing.T) {
+func TestNotifyAndInventoryDoNotReinterpretConfiguredHost(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("LGTV_HOST", "")
 	srv := wstest.NewTLS(t, func(c *wstest.Conn, text string) {
@@ -126,6 +126,10 @@ func TestNotifyDoesNotReinterpretConfiguredHost(t *testing.T) {
 	err = d.NotifyDirect(t.Context(), "hello")
 	if !errors.Is(err, device.ErrCantDo) || len(srv.Messages()) != 0 {
 		t.Fatal("an invalid configured host was reinterpreted as a notification endpoint")
+	}
+	d.inventoryPeek(t.Context())
+	if len(srv.Messages()) != 0 {
+		t.Fatal("inventory sent a saved key to a reinterpreted hostname")
 	}
 }
 

@@ -21,7 +21,7 @@ Apps that can't load this skill (Claude Desktop, Cursor, VS Code) can use `rimok
 | `rimokon speakers --json` | The speakers: `[{"name", "kind", "host"}]`; kind is sonos, heos or musiccast |
 | `rimokon scenes` | The user's scenes, one name per line |
 | `rimokon status` | Power, the app on screen, volume (and the linked speaker's) |
-| Every room at a glance | `rimokon status --all` (or `--all --json`). Directed read-only probes with a three-second deadline per device, unknown for unavailable fields or a busy CEC adapter |
+| Every room at a glance | `rimokon status --all` (or `--all --json`). Omit TV and speaker selectors. Three seconds per device. `-` means unreported, `no answer` means unreachable or busy. LG power and app need a key accepted within the last 7 days |
 | `rimokon explain --json bedroom vol 20` | The route and capabilities a command would use, offline and without acting |
 | `rimokon cast --plan --json movie.mp4 --to living,bedroom` | How each TV would play a file, without contacting any device |
 

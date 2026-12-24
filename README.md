@@ -51,7 +51,7 @@ rimokon status
 rimokon status --all
 ```
 
-The first finds your TVs and speakers in a few seconds, and pairs the one you pick. The second says whether the TV is on, what it's showing and how loud it is.
+The first finds your TVs and speakers in a few seconds, and pairs the one you pick. The second says whether the TV is on, what it's showing and how loud it is. The third shows all configured TVs and speakers together.
 
 Run `rimokon setup` again for each other TV. It saves the speakers it finds by itself. `rimokon tvs` lists your TVs and marks the one commands go to when you don't name one.
 

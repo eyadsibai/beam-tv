@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"testing"
+	"time"
 	"unicode"
 
 	"github.com/eyadsibai/rimokon/core/internal/device"
@@ -54,6 +55,37 @@ func TestInventoryPreservesProcessSelection(t *testing.T) {
 	for _, key := range environment.Keys() {
 		if os.Getenv(key) != "original" {
 			t.Errorf("inventory changed the process selection: %s", key)
+		}
+	}
+}
+
+func TestInventoryTableWords(t *testing.T) {
+	for raw, want := range map[string]string{
+		"PLAYING": "playing", "PAUSED_PLAYBACK": "paused", "STOPPED": "stopped",
+		"NO_MEDIA_PRESENT": "nothing playing", "TRANSITIONING": "starting",
+		"UNKNOWN": "-", "": "-", "UNRECOGNIZED": "-",
+	} {
+		if got := inventoryPlayback(raw); got != want {
+			t.Errorf("playback %q: got %q, want %q", raw, got, want)
+		}
+	}
+}
+
+func TestInventoryTableUsesLocalCalendarDays(t *testing.T) {
+	// UTC dates alone would put both the first two observations yesterday.
+	local := time.FixedZone("local", 3*60*60)
+	now := time.Date(2026, 1, 1, 10, 42, 0, 0, local)
+	for utc, want := range map[string]string{
+		"2025-12-31T22:12:13Z": "01:12",
+		"2025-12-31T19:10:00Z": "yesterday 22:10",
+		"2025-12-30T20:00:00Z": "2025-12-30",
+	} {
+		seen, err := time.Parse(time.RFC3339, utc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := inventorySeen(seen, now); got != want {
+			t.Errorf("seen %s: got %q, want %q", utc, got, want)
 		}
 	}
 }
