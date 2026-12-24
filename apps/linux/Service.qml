@@ -405,11 +405,14 @@ Item {
   }
   property string _volumeFor: ""
   property string _volumeSpeakerFor: ""
-  function nudgeVolume(delta) {
+  // going: one of many, from a wheel or a key held down
+  function nudgeVolume(delta, going) {
     if (!canControlAudio) return
-    if (volumeLevel) setVolume(volume + delta)
-    // No level to set (HDMI-CEC): a step for every press, one at a time
-    else if (volumeAccepted || volumeProcess.running) _steps.push({ up: delta > 0, at: Date.now() })
+    // From a level nobody said, 0 would be the start: a step then
+    if (volumeLevel && (_volume >= 0 || _reportedVolume !== undefined && _reportedVolume !== null)) setVolume(volume + delta)
+    // No level to set (HDMI-CEC): a step for every press, one at a time. A wheel's don't wait for each
+    // other: they'd go on after it stopped
+    else if (volumeAccepted || volumeProcess.running) { if (!going) _steps.push({ up: delta > 0, at: Date.now() }) }
     else runVolume(["vol", delta > 0 ? "up" : "down"])
   }
   // The next of the steps pressed while one was on its way. A press that has waited over a second is

@@ -504,7 +504,7 @@ func TestARefusedLinkAndWhatSetTells(t *testing.T) {
 
 func TestTheNameAndMACInTheCertificate(t *testing.T) {
 	for _, style := range []string{"nexus", "shield"} {
-		cert, err := serverCert(style, "Living Room TV", "02:00:00:00:00:41")
+		cert, err := serverCert(style, "Living Room TV", "02:00:00:00:00:41", nil)
 		if err != nil {
 			t.Fatal(err)
 		}

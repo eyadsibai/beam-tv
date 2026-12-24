@@ -384,6 +384,19 @@ with (root) {
 
   start(); nudgeVolume(5); nudgeVolume(5); `+c.pick+`("bedroom"); now += 100; end();
   want("another TV", "vol up", 0);
+
+  start(); nudgeVolume(5, true); nudgeVolume(5, true); nudgeVolume(5, true); now += 300; end();
+  want("a wheel or a key held down", "vol up", 0);
+
+  let set = [];
+  root.setVolume = function(level) { set.push(level) };
+  Object.assign(root, { volumeLevel: true, _volume: -1, volume: 0, _reportedVolume: null });
+  start(); nudgeVolume(-5); end();
+  want("a level the TV didn't say", "vol down", 0);
+  if (set.length) throw Error("set to " + set + " from a level nobody said");
+  Object.assign(root, { volume: 12, _reportedVolume: 12 });
+  start(); nudgeVolume(5); want("a level it said", "", 0);
+  if (set.join() !== "17") throw Error("set to " + set);
 }
 `)
 		})

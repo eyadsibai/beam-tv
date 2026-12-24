@@ -17,7 +17,7 @@ func lookFor(t *testing.T, ctx context.Context, reply string, is func(context.Co
 	device(t, "127.77.0.6", port, func(int, []byte) []string { t.Error("asked address by address"); return nil })
 	s := quick(port, "ask")
 	s.group = netip.AddrPortFrom(netip.MustParseAddr("127.77.0.3"), uint16(port))
-	return lookAgain(ctx, []Network{n}, s, is)
+	return lookAgain(ctx, []Network{n}, s, func(answer []byte) bool { return string(answer) != "noise" }, is)
 }
 
 func TestLookAgain(t *testing.T) {
@@ -58,6 +58,23 @@ func TestLookAgainEnds(t *testing.T) {
 func TestSamsungAgainWhenOff(t *testing.T) {
 	t.Setenv("BEAM_NO_DISCOVERY", "1")
 	if got := SamsungAgain(context.Background(), func(context.Context, string) bool { t.Error("asked"); return true }); got != "" {
+		t.Errorf("found %q", got)
+	}
+}
+
+// What isn't an answer to the question isn't asked.
+func TestLookAgainLeavesNoiseAlone(t *testing.T) {
+	ctx, stop := context.WithTimeout(context.Background(), 700*time.Millisecond)
+	defer stop()
+	is := func(context.Context, string) bool { t.Error("asked"); return true }
+	if got := lookFor(t, ctx, "noise", is); got != "" {
+		t.Errorf("found %q", got)
+	}
+}
+
+func TestAndroidTVAgainWhenOff(t *testing.T) {
+	t.Setenv("BEAM_NO_DISCOVERY", "1")
+	if got := AndroidTVAgain(context.Background(), func(context.Context, string) bool { t.Error("asked"); return true }); got != "" {
 		t.Errorf("found %q", got)
 	}
 }
