@@ -29,7 +29,8 @@ func (l panelLook) has(words ...string) bool {
 }
 
 // usePanel opens the bar's real panel, with Omarchy's own controls and a stand-in for beam, and
-// presses these buttons in turn, each once it's there. It's how the panel looks before each and at
+// presses these buttons in turn, each once it's there. "wheel N" is N on the bar's icon, once per
+// number after it, and "middle" a middle click there. It's how the panel looks before each and at
 // the end, when it shows last, and what the stand-in was asked. Only the panel's window is another:
 // Omarchy's needs a desktop to be a layer of.
 func usePanel(t *testing.T, statuses map[string]string, presses []string, last string) (looks []panelLook, calls string) {
@@ -80,6 +81,9 @@ printf '%s\n' "$*" >> "$HOME/calls"
 case "$*" in
   *"status --json") on=${2#=}; if [ "$1" = -s ]; then cat "$HOME/status-$on"; else cat "$HOME/status"; fi ;;
   "help all") echo "rimokon remote --window --check" ;;
+  *vol*|*mute*)
+    if [ -e "$HOME/status-refused" ]; then cat "$HOME/status-refused" >&2; exit 1; fi
+    if [ -e "$HOME/status-after" ]; then sleep 0.3; for f in "$HOME"/status "$HOME"/status-kitchen; do cat "$HOME/status-after" > "$f"; done; fi ;;
   log*) cat >/dev/null ;;
 esac
 `, 0o700)
@@ -115,10 +119,14 @@ ShellRoot {
       let look = { Texts: all.filter(item => typeof item.text === "string" && item.font !== undefined).map(item => item.text),
                    Buttons: buttons.map(item => item.text), Switches: all.filter(item => item.toggled !== undefined && item.checked !== undefined).length }
       let next = wanted[0], button = buttons.find(item => item.text === next)
+      let onIcon = wanted.length > 1 && /^(wheel|middle)/.test(next)
+      if (onIcon) button = all.find(item => item.wheelMoved !== undefined && item.iconComponent !== undefined)
       if (wanted.length > 1 ? !button : look.Texts.indexOf(next) < 0) return
       console.log("LOOK " + JSON.stringify(look))
       wanted = wanted.slice(1)
-      if (wanted.length > 0) button.clicked()
+      if (onIcon && next === "middle") button.pressed(Qt.MiddleButton)
+      else if (onIcon) next.split(" ").slice(1).forEach(delta => button.wheelMoved(Number(delta)))
+      else if (wanted.length > 0) button.clicked()
       else Qt.quit()
     }
   }
