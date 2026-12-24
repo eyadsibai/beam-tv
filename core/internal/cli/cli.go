@@ -28,7 +28,7 @@ import (
 )
 
 // commandWords contains every public command, so a command is never taken for a TV name.
-var commandWords = []string{"", "-h", "--help", "help", "version", "--version", "settings", "setup", "discover", "tvs", "speakers", "scenes",
+var commandWords = []string{"", "-h", "--help", "help", "version", "--version", "settings", "setup", "discover", "tvs", "speakers", "scenes", "schedule",
 	"use", "link", "forget", "status", "explain", "tv", "on", "off", "apps", "sonos", "vol", "volume", "mute", "unmute",
 	"pipe", "remote", "app", "close", "input", "key", "notify", "alert", "open", "type", "gridtype", "shot", "peek",
 	"play", "pause", "stop", "ff", "rew", "pair", "cast", "seek", "videos", "library", "gui", "screen", "headless", "devmode", "wait-tv", "firewall",
@@ -67,6 +67,8 @@ type beam struct {
 	endBy    syscall.Signal // the signal Main ends this process by, when one stopped the command
 	logAs    string         // the component of the log's line ("": beam-core; "-": no line)
 	undo     *undoable      // beam setup's, while a TV is half set up
+
+	scheduleClock func() time.Time // optional clock for the recurring schedule worker
 }
 
 // Main runs beam with its arguments (without the program name) and returns the exit code.
@@ -286,6 +288,9 @@ func (b *beam) withoutSettings(ctx context.Context, words []string) (code int, d
 	}
 	if b.mcpForm(words) {
 		return b.mcp(ctx), true
+	}
+	if len(words) > 0 && words[0] == "schedule" {
+		return b.scheduleCommand(ctx, words[1:]), true
 	}
 	if len(words) > 0 && words[0] == sleeptimer.Hidden {
 		return b.sleepHidden(ctx, words[1:]), true
