@@ -50,7 +50,6 @@ func tvConfig(name string, tv *config.Dict) device.Config {
 // better recognised now).
 func savedAs(ctx context.Context, s *config.Dict, d discover.Device) (name string, others []string) {
 	names, all := config.TVs(s)
-	kind := func(n string) string { return cmp.Or(all[n].Value("kind"), "lg") } // a TV saved without its kind is an LG
 	var at []string
 	for _, n := range names {
 		if all[n].Value("host") == d.IP {
@@ -58,7 +57,7 @@ func savedAs(ctx context.Context, s *config.Dict, d discover.Device) (name strin
 		}
 	}
 	other := func(n string) int {
-		if kind(n) == d.Kind {
+		if all[n].Value("kind") == d.Kind {
 			return 0
 		}
 		return 1
@@ -67,7 +66,7 @@ func savedAs(ctx context.Context, s *config.Dict, d discover.Device) (name strin
 	nameOf := func(n string) string { return cmp.Or(all[n].Value("name"), n) }
 	for _, n := range at {
 		saved := all[n].Value("mac")
-		if kind(n) != d.Kind || config.NormMAC(saved) == "" {
+		if all[n].Value("kind") != d.Kind || config.NormMAC(saved) == "" {
 			continue
 		}
 		switch got := identityOf(ctx, tvConfig(n, all[n])); {

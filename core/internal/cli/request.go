@@ -101,7 +101,7 @@ type request struct {
 	line
 	snapshot config.DispatchSettings
 	tv       *config.Dict // nil: none is set up
-	kind     string       // "": no TV, or one with no kind
+	kind     string       // "": no TV, or one with neither kind nor address
 	speaker  speakerChoice
 }
 

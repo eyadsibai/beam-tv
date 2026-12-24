@@ -221,7 +221,7 @@ func (b *beam) explainWords(words []string, snapshot config.DispatchSettings, ou
 		return plan, 1
 	}
 	// Execution opens the default LG driver without configured Name/Host
-	// when the settings did not name a kind.
+	// when the settings have neither a kind nor an address.
 	if defaultLG {
 		tv = nil
 		selection = "discovery"

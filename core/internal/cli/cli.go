@@ -311,7 +311,6 @@ func (b *beam) alertCommand(ctx context.Context, args []string, wrong error) int
 	if err != nil {
 		return b.failed(err)
 	}
-	b.settings = snapshot.Values
 	return b.alert(ctx, args, snapshot)
 }
 

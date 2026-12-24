@@ -54,7 +54,9 @@ func FormatTV(tv *Dict) string {
 	return strings.Join(out, " ")
 }
 
-// TVs are the TVs set up, by name, each with "name" first.
+// TVs are the TVs set up, by name, each with "name" first. One with an address and no kind, as
+// only a file written by hand has, is an LG at that address (KindTaken). One with neither stays
+// without a kind: like no TV at all, it's the LG that's found.
 func TVs(s *Dict) (names []string, tvs map[string]*Dict) {
 	tvs = map[string]*Dict{}
 	for _, k := range s.Keys() {
@@ -63,6 +65,10 @@ func TVs(s *Dict) (names []string, tvs map[string]*Dict) {
 			tv := NewDict()
 			tv.Set("name", name)
 			tv.Update(s.Record(k))
+			if tv.Value("kind") == "" && tv.Value("host") != "" {
+				tv.Set("kind", "lg")
+				tv.kindTaken = true
+			}
 			names = append(names, name)
 			tvs[name] = tv
 		}

@@ -161,6 +161,9 @@ func (c *change) saveTV(name string, tv *Dict) error {
 	}
 	desired := tv.Copy()
 	desired.Delete("name")
+	if desired.kindTaken { // the user's file gets no kind it didn't say
+		desired.Delete("kind")
+	}
 	if desired.Has("sonos") {
 		if desired.Value("speaker") == "" {
 			desired.Set("speaker", desired.Value("sonos"))
