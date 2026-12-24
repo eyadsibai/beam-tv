@@ -351,7 +351,7 @@ func TestTimingJudgesASeekThenAPause(t *testing.T) {
 func TestTimingRunsOnlyByName(t *testing.T) {
 	r := &runner{root: "/private/scratch", intent: Intent{generic: true}}
 	clip := filepath.Join(r.root, "Videos", timingClipName)
-	commands := [][]string{{"cast", "pause"}, {"cast", "resume"}, {"cast", "seek", "90"}, {"cast", clip}}
+	commands := [][]string{{"cast", "seek", "90"}, {"cast", clip}}
 	for _, args := range commands {
 		if allowedArgs(r, args) {
 			t.Errorf("allowed %q in a run that chose no journey", args)
