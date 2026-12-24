@@ -3,19 +3,20 @@
 package caster
 
 import (
+	"context"
 	"os"
-	"os/exec"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/eyadsibai/rimokon/core/internal/contract"
+	"github.com/eyadsibai/rimokon/core/internal/message"
 	"github.com/eyadsibai/rimokon/core/internal/py"
 )
 
 func (f *fixture) showMessage() *contract.Process {
 	f.t.Helper()
-	ff, err := exec.LookPath("ffmpeg")
+	ff, err := message.FFmpeg(context.Background())
 	contract.Need(f.t, err == nil, "message needs FFmpeg")
 	f.Stub("ffmpeg", "exec "+py.ShellQuote(ff)+` "$@"`)
 	p := f.Start("message", "--over", "--for", "1m", "Dinner")

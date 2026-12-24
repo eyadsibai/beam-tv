@@ -74,6 +74,8 @@ var extraSteps = map[string]struct{ index, seconds int }{
 	"macOS app's Shell against real commands":                        {1, 15},
 	"beam runs":                 {1, 1},
 	"Install script round-trip": {1, 16},
+	// Not measured yet: 24 s with two CPUs on Linux, building included
+	"The message's Go tests": {2, 60},
 }
 
 func jobSeconds() [shardCount]int {

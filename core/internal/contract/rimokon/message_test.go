@@ -3,13 +3,16 @@
 package rimokon
 
 import (
+	"context"
 	"image/png"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/eyadsibai/rimokon/core/internal/contract"
+	"github.com/eyadsibai/rimokon/core/internal/message"
 	"github.com/eyadsibai/rimokon/core/internal/py"
 )
 
@@ -68,7 +71,7 @@ func TestMessageSaveRefusesTVOptionsBeforeReadingSettings(t *testing.T) {
 }
 
 func TestMessageSavesActualPictureWithoutSettings(t *testing.T) {
-	ffmpeg, err := exec.LookPath("ffmpeg")
+	ffmpeg, err := message.FFmpeg(context.Background())
 	contract.Need(t, err == nil, "message previews need FFmpeg")
 	out, err := exec.Command(ffmpeg, "-hide_banner", "-filters").CombinedOutput()
 	contract.Need(t, err == nil && strings.Contains(string(out), " Render ASS subtitles "), "message previews need FFmpeg with libass")
@@ -86,4 +89,28 @@ func TestMessageSavesActualPictureWithoutSettings(t *testing.T) {
 	if img.Bounds().Dx() != 1920 || img.Bounds().Dy() != 1080 {
 		t.Fatal("wrong dimensions", img.Bounds())
 	}
+}
+
+// Homebrew's normal FFmpeg has no libass, and it keeps ffmpeg-full, which has it, off the PATH.
+func TestMessageFindsHomebrewsFullFFmpeg(t *testing.T) {
+	ffmpeg, err := message.FFmpeg(context.Background())
+	contract.Need(t, err == nil, "message previews need FFmpeg")
+	out, err := exec.Command(ffmpeg, "-hide_banner", "-filters").CombinedOutput()
+	contract.Need(t, err == nil && strings.Contains(string(out), " Render ASS subtitles "), "message previews need FFmpeg with libass")
+	h := contract.New(t)
+	program := func(name, script string) string {
+		t.Helper()
+		must(t, os.MkdirAll(filepath.Dir(h.Path(name)), 0o755))
+		must(t, os.WriteFile(h.Path(name), []byte("#!/bin/sh\n"+script+"\n"), 0o755))
+		return h.Path(name)
+	}
+	program("bin/brew", "exit 9")
+	must(t, os.Symlink(program("Cellar/ffmpeg/9.1/bin/ffmpeg", "exit 8"), h.Path("bin/ffmpeg")))
+	r := h.Beam("message", "--save", h.Path("picture.png"), "Dinner is ready")
+	if r.Code != 1 || !strings.Contains(r.Err, "brew install ffmpeg-full") {
+		t.Fatalf("exit %d, stderr %q", r.Code, r.Err)
+	}
+
+	program("opt/ffmpeg-full/bin/ffmpeg", "exec "+py.ShellQuote(ffmpeg)+` "$@"`)
+	h.Beam("message", "--save", h.Path("picture.png"), "Dinner is ready").Want(0, "Picture saved.\n", "")
 }
