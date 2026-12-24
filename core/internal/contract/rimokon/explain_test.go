@@ -126,6 +126,7 @@ func TestExplainRoutesLikeExecution(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			h := contract.New(t)
 			h.ConfigTOML(tc.config)
+			saveLGKeys(t, h, "bedroom", "bedguest")
 			h = h.With(tc.env...)
 			tv.Set(map[string]any{"volume": 12, "clear": true})
 			must(t, sp.Set(map[string]any{"volume": 13, "clear": true}))
@@ -219,6 +220,7 @@ func TestExplainIncompleteAndRefusal(t *testing.T) {
 		t.Fatalf("unknown TV: %+v", noTV)
 	}
 	h.ConfigTOML("[tv.living]\nhost = '127.0.0.9'\n")
+	saveLGKeys(t, h, "living")
 	noKind := readExplain(t, h.Beam("explain", "--json", "vol", "20"), 0)
 	if !noKind.Complete || len(noKind.Targets) != 1 || noKind.Targets[0].Name != "living" || noKind.Targets[0].AddressSource != "configured" {
 		t.Errorf("a TV with an address and no kind isn't the LG at it: %+v", noKind)
