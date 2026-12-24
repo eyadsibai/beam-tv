@@ -27,13 +27,28 @@ func (s *session) waitForEditor(ctx context.Context) (remotev2.State, bool) {
 	var observed remotev2.State
 	started := time.Now()
 	debug := rimokonlog.Debugging()
-	ready := s.settle(ctx, func(st remotev2.State) bool {
+	// An announcement up to two seconds in gets a full quiet second.
+	// Renewals restart that quiet interval but never move the outer limit.
+	// Compare the field timestamp too, so a late poll cannot accept a field
+	// that only settled beyond the limit.
+	firstBy := started.Add(settleWait)
+	end := firstBy
+	ready := false
+	for {
+		st := s.r.State()
 		if debug && st.FieldUpdated != observed.FieldUpdated {
 			logEditor("observed", st, time.Since(started))
 		}
 		observed = st
-		return editorReady(st)
-	})
+		if st.FieldAnnounced {
+			end = firstBy.Add(settleWait / 2)
+		}
+		ready = editorReady(st) && !st.FieldUpdated.After(firstBy)
+		if ready || ctx.Err() != nil || !time.Now().Before(end) {
+			break
+		}
+		sleep(ctx, min(pollEvery, time.Until(end)))
+	}
 	if debug {
 		action := "deadline"
 		if ready {

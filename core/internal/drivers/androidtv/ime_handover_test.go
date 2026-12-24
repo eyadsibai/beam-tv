@@ -96,7 +96,7 @@ func TestTypingDoesNotSendWhenAnAnnouncedEditorDisappears(t *testing.T) {
 		}
 		return previous(st)
 	}
-	ctx, cancel := context.WithTimeout(bg, 3*time.Second)
+	ctx, cancel := context.WithTimeout(bg, 6*time.Second)
 	defer cancel()
 	done := make(chan error, 1)
 	go func() { done <- d.TypeText(ctx, "beam test", true, false) }()
@@ -137,5 +137,67 @@ func TestTypingKeepsLegacyNoEditorFallback(t *testing.T) {
 	}
 	if st := sim.State(); len(st.Edits) != 1 || st.Edits[0].Text != "beam test" {
 		t.Fatalf("want one legacy edit, got %+v", st.Edits)
+	}
+}
+
+// Drive the simulator relative to the first poll, not to pairing or dialing.
+// A late, stable field gets its full quiet interval. A later change must not
+// extend the overall deadline or produce an edit on the old field.
+func TestTypingLateEditor(t *testing.T) {
+	for _, tc := range []struct {
+		name             string
+		after            time.Duration
+		replace, changes bool
+	}{
+		{"first", 1300 * time.Millisecond, false, false},
+		{"replacement", 1700 * time.Millisecond, true, false},
+		{"still_changing", 1300 * time.Millisecond, true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sim, d := aTV(t, nil)
+			open(t, d).Close()
+			settleWait = 2 * time.Second
+			set(t, sim, map[string]any{"ime_field": tc.replace, "ime_handover": tc.replace})
+			orig := editorReady
+			t.Cleanup(func() { editorReady = orig })
+			var start, changed time.Time
+			lost, announced := false, false
+			counter := 2
+			editorReady = func(st remotev2.State) bool {
+				if start.IsZero() {
+					start = time.Now()
+				}
+				switch {
+				case tc.replace && st.FieldSeen && !lost:
+					lost = true
+					set(t, sim, map[string]any{"ime_field": false})
+				case !announced && time.Since(start) >= tc.after:
+					announced = true
+					changed = time.Now()
+					set(t, sim, map[string]any{"ime_field": true, "ime_field_counter": counter, "ime_handover": false})
+				case tc.changes && announced && time.Since(changed) > 250*time.Millisecond:
+					counter++
+					changed = time.Now()
+					set(t, sim, map[string]any{"ime_field_counter": counter})
+				}
+				return orig(st)
+			}
+			ctx, cancel := context.WithTimeout(bg, 6*time.Second)
+			defer cancel()
+			err := d.TypeText(ctx, "late editor", false, false)
+			if !announced || lost != tc.replace {
+				t.Fatal("editor transition was not exercised")
+			}
+			s := sim.State()
+			if tc.changes {
+				if err == nil || err.Error() != remotev2.ErrEditorChanged.Error() || len(s.Edits) > 0 || time.Since(start) < 3*time.Second {
+					t.Fatalf("expected bounded editor refusal, elapsed=%v edits=%d err=%v", time.Since(start), len(s.Edits), err)
+				}
+				return
+			}
+			if err != nil || len(s.Edits) != 1 || s.AppliedEdits != 1 || s.Edits[0].FieldCounter != 2 || time.Since(changed) < settleWait/2 {
+				t.Fatalf("late stable field: elapsed=%v applied=%d edits=%d err=%v", time.Since(start), s.AppliedEdits, len(s.Edits), err)
+			}
+		})
 	}
 }
