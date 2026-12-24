@@ -6,7 +6,6 @@ import (
 	"slices"
 
 	"github.com/eyadsibai/rimokon/core/internal/remotecontrol"
-	"github.com/eyadsibai/rimokon/core/internal/shared/keypress"
 )
 
 // The caller holds b.mu. The caster currently reports its global queue without
@@ -107,9 +106,9 @@ func (b *Beam) inputs(body object) (answer, error) {
 			return answer{}, badRequest("unknown input")
 		}
 		defer b.beginChange()()
-		return ran(b.runWith([]string{keypress.NoPairing}, append(args, "--exact", id), usual, ""))
+		return ran(b.run(append(args, "--exact", id), usual, ""))
 	}
-	ok, out := b.runWith([]string{keypress.NoPairing}, append(args, "--json"), usual, "")
+	ok, out := b.run(append(args, "--json"), usual, "")
 	if !ok {
 		return answer{msg: out}, nil
 	}

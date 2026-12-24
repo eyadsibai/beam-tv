@@ -1007,3 +1007,58 @@ func TestSchedule726ListShowsMissedOccurrence(t *testing.T) {
 		t.Fatalf("json exit %d, output %q", code, out.String())
 	}
 }
+
+// A schedule runs when nobody may be there: a TV that isn't paired isn't to ask.
+func TestScheduleNeverPairs(t *testing.T) {
+	for _, words := range []string{"off", "vol 20", "mute"} {
+		sim, err := simlg.Start(simlg.Options{Pairing: "deny"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer sim.Close()
+		sandbox(t, "default = 'living'\n[tv.living]\nkind = 'lg'\nhost = '"+sim.Host()+"'\n")
+		settings, err := config.Settings()
+		if err != nil {
+			t.Fatal(err)
+		}
+		plan, err := compileSchedule(settings, schedule.Selection{}, append([]string{"-t", "=living"}, strings.Fields(words)...))
+		if err != nil {
+			t.Fatal(err)
+		}
+		store := schedule.UserStore()
+		rule, _ := schedule.ParseRule("daily", "12:00", "UTC")
+		at := time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC)
+		if _, err := store.Add(t.Context(), rule, plan, at.Add(-time.Hour), nil); err != nil {
+			t.Fatal(err)
+		}
+		b := &beam{stdout: io.Discard, stderr: io.Discard, scheduleClock: func() time.Time { return at }}
+		b.run(t.Context(), []string{sleeptimer.Hidden, schedule.WorkerVerb})
+		rows, err := store.List(t.Context())
+		if err != nil || len(rows) != 1 || rows[0].LastResult == "" || rows[0].LastResult == "succeeded" {
+			t.Errorf("%s: it didn't try: %+v %v", words, rows, err)
+		}
+		if st := sim.State(); st.Prompts != 0 {
+			t.Errorf("%s: the TV asked %d times", words, st.Prompts)
+		}
+	}
+}
+
+func TestScheduleRefusesMessagesEvenInScenes(t *testing.T) {
+	home := sandbox(t, scheduleConfig)
+	s, _ := config.Settings()
+	path := filepath.Join(home, "config", "beam", "scenes", "message-scene")
+	if err := os.WriteFile(path, []byte("message SECRET\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ test, words, prefix string }{
+		{"direct", "-t =living message SECRET", ""},
+		{"scene", "-t =living scene message-scene", "scheduled scene line 1: "},
+	} {
+		t.Run(tc.test, func(t *testing.T) {
+			_, err := compileSchedule(s, schedule.Selection{}, strings.Fields(tc.words))
+			if err == nil || err.Error() != tc.prefix+"unsupported scheduled action; see rimokon help schedule" {
+				t.Fatalf("unexpected schedule result %v", err)
+			}
+		})
+	}
+}

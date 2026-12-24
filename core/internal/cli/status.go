@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"os"
@@ -33,6 +34,7 @@ func (c *command) statusJSON(ctx context.Context, tv *config.Dict, withTarget, w
 		lines       strings.Builder
 		reachable   bool
 		tvStatus    device.Status
+		notPaired   bool
 		screen, slp any
 	)
 	snames, sall := config.Speakers(c.settings)
@@ -45,7 +47,9 @@ func (c *command) statusJSON(ctx context.Context, tv *config.Dict, withTarget, w
 		wg.Add(2)
 		go func() {
 			defer wg.Done()
-			tvStatus, reachable = c.tvStatus(ctx, &lines, io.Discard)
+			var err error
+			tvStatus, err = c.tvStatusResult(ctx, &lines, io.Discard)
+			reachable, notPaired = err == nil, errors.Is(err, device.ErrNotPaired)
 		}()
 		go func() {
 			defer wg.Done()
@@ -91,6 +95,9 @@ func (c *command) statusJSON(ctx context.Context, tv *config.Dict, withTarget, w
 		Set("volume", num(level)).Set("muted", strings.Contains(tvvol, "muted")).
 		Set("sleep_at", sleepOf(c.tv, "sleep_at")).Set("sleep_in", sleepOf(c.tv, "sleep_in")).
 		Set("playing", playing)
+	if notPaired {
+		t.Set("paired", false)
+	}
 	if withTarget {
 		var endpoint any
 		if tvStatus.Endpoint != "" {

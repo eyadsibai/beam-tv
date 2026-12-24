@@ -618,6 +618,7 @@ func TestOwnDials(t *testing.T) {
 func TestEveryDialIsHere(t *testing.T) {
 	except := map[string]string{
 		"internal/caster/client.go":      `net.Dial("unix"`,                            // a socket file
+		"internal/caster/message.go":     `net.DialTimeout("unix"`,                     // the message on screen's
 		"internal/doctor/casting.go":     `net.DialTimeout("unix"`,                     // another
 		"internal/mpris/mpris_linux.go":  `net.Dial("unix"`,                            // the caster's socket file
 		"internal/contract/lab_linux.go": `net.DialTimeout("unix"`,                     // the tests' lab: whether a name service's socket answers
