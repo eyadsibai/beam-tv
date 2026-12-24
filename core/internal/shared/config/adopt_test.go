@@ -213,3 +213,46 @@ func TestSaveTVMACInAReadOnlyConfig(t *testing.T) {
 		os.Chmod(ConfigDir(), 0o700)
 	}
 }
+
+// A TV's new address goes on its own line, whichever TV is the current one, and only while the old
+// one is there.
+func TestMoveTV(t *testing.T) {
+	const other = "[tv.other]\nkind = 'samsung'\nhost = '192.0.2.6'\n"
+	den := func(host string) string {
+		return "default = 'other'\n" + other + "[tv.den] # ours\nkind = 'samsung'\nhost = '" + host + "'\nmac = '02:00:00:00:00:0a'\nspeaker = 'arc'\n"
+	}
+	for name, tc := range map[string]struct {
+		kind, name, from, to string
+		moved, fails         bool
+	}{
+		"moved":              {"samsung", "den", "192.0.2.5", "192.0.2.9", true, false},
+		"changed meanwhile":  {"samsung", "den", "192.0.2.4", "192.0.2.9", false, false},
+		"of another kind":    {"lg", "den", "192.0.2.5", "192.0.2.9", false, false},
+		"gone":               {"samsung", "attic", "192.0.2.5", "192.0.2.9", false, false},
+		"no name":            {"samsung", "", "192.0.2.5", "192.0.2.9", false, false},
+		"where it was":       {"samsung", "den", "192.0.2.5", "192.0.2.5", false, false},
+		"not an address":     {"samsung", "den", "192.0.2.5", "a b", false, true},
+		"another TV's place": {"samsung", "den", "192.0.2.5", "192.0.2.6", true, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			for _, k := range []string{"HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME"} {
+				t.Setenv(k, filepath.Join(root, k))
+			}
+			t.Setenv("BEAM_TV", "")
+			os.MkdirAll(ConfigDir(), 0o700)
+			os.WriteFile(ConfigFile(), []byte(den("192.0.2.5")), 0o600)
+			moved, err := MoveTV(tc.kind, tc.name, tc.from, tc.to)
+			if moved != tc.moved || err != nil != tc.fails {
+				t.Errorf("%v, %v", moved, err)
+			}
+			want := den("192.0.2.5")
+			if tc.moved {
+				want = den(tc.to)
+			}
+			if got, _ := os.ReadFile(ConfigFile()); string(got) != want {
+				t.Errorf("the config is %q", got)
+			}
+		})
+	}
+}
