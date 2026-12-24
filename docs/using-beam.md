@@ -308,8 +308,10 @@ rimokon -t living message --clear
 ```
 
 The TV fetches a short silent video from this computer. FFmpeg needs libass
-and libx264. The casting port must be reachable from the TV. Rimokon
-stops serving the temporary video when the message ends.
+and libx264. Homebrew's normal FFmpeg has no libass, so on a Mac also run
+`brew install ffmpeg-full`. Rimokon finds it by itself. The casting port must
+be reachable from the TV. Rimokon stops serving the temporary video when the
+message ends.
 
 If Rimokon is already casting a film to this TV, it asks you to choose
 whether to interrupt it. Run `rimokon -t living message --over "Dinner is ready!"`

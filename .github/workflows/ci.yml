@@ -968,6 +968,10 @@ jobs:
           fi
           command -v yt-dlp >/dev/null
 
+      # `rimokon message` draws with libass, which Homebrew's normal FFmpeg doesn't have. This one
+      # stays off the PATH, as on anyone's Mac: Rimokon finds it by itself.
+      - name: Homebrew's full FFmpeg, for message
+        run: brew install ffmpeg-full
 
       - name: Build beam, as the releases are
         working-directory: core
@@ -988,6 +992,14 @@ jobs:
         if: strategy.job-index == 1
         working-directory: core
         run: RIMOKON_BIN= RIMOKON_CONTRACT_STRICT=1 go test -count=1 -p 1 -run '^TestInstalledBinaryAndAliases$' ./internal/contract
+
+      # The pictures themselves, with a Mac's FFmpeg
+      - name: The message's Go tests
+        if: strategy.job-index == 2
+        working-directory: core
+        env:
+          RIMOKON_CONTRACT_STRICT: "1"
+        run: go test ./internal/message/
 
       # The default Homebrew build can encode media without the DASH demuxer
       # required by the caster's proxy-denial witnesses. Only this shard needs it.
