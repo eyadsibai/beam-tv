@@ -71,6 +71,10 @@ func TestHostedSchedules(t *testing.T) {
 		mu.Lock()
 		defer mu.Unlock()
 		effects = append(effects, v)
+		t.Logf("TV volume %s at %s UTC", v, time.Now().UTC().Format("15:04:05.000"))
+		if v == "24" {
+			t.Error("the missed action reached the TV")
+		}
 		if v == "23" {
 			rows, err := UserStore().read()
 			if err != nil || len(rows) < 3 || rows[1].LastResult != "succeeded" || rows[2].LastResult != "claimed" {
@@ -132,7 +136,7 @@ func TestHostedSchedules(t *testing.T) {
 	add(1, "22")
 	add(1, "23")
 	add(2, "24")
-	add(3, "25")
+	add(4, "25")
 	h.cli("settings", "move")
 	if !strings.Contains(h.cli("settings", "move"), "nothing to move") {
 		t.Fatal("move was not idempotent")
@@ -147,17 +151,19 @@ func TestHostedSchedules(t *testing.T) {
 	h.results("succeeded", "succeeded", "succeeded", "", "")
 	t.Log("two actions completed in order after moving the enabled schedule")
 
-	// Stop the timer, not the schedule. Start it inside the missed
-	// minute and prove the next real tick delivers only the later action.
+	// Restart beyond the missed minute's grace period. Some managers
+	// immediately fire on restart. Leave that minute free of actions,
+	// then witness the later tick so a dead timer cannot pass.
 	h.ctl("stop", trialTimer)
 	missed := next.Add(2 * time.Minute)
 	if !time.Now().Before(missed) || h.property(trialTimer, "ActiveState") != "inactive" {
 		t.Fatal("timer was not stopped before the missed minute")
 	}
-	time.Sleep(time.Until(missed.Add(5 * time.Second)))
+	time.Sleep(time.Until(missed.Add(trialRestartDelay)))
+	h.results("succeeded", "succeeded", "succeeded", "", "")
 	h.ctl("start", trialTimer)
 	h.enabled()
-	check(3, "21", "22", "23", "25")
+	check(4, "21", "22", "23", "25")
 	ids := h.results("succeeded", "succeeded", "succeeded", "", "succeeded")
 	t.Log("no replay of the missed minute after restart")
 	for _, id := range ids {
@@ -250,9 +256,24 @@ func (h *scheduleTrial) assertEmpty() {
 		}
 	}
 	for _, op := range []string{"list-unit-files", "list-units", "list-jobs"} {
-		out := h.ctl(op, "--all", "--no-legend", "--plain")
-		if strings.Contains(out, trialService) || strings.Contains(out, trialTimer) {
-			h.t.Fatalf("unexpected schedule entry in %s", op)
+		deadline := time.Now().Add(3 * time.Second)
+		for {
+			out := h.ctl(op, "--all", "--no-legend", "--plain", "--full")
+			settling := false
+			for _, row := range strings.Split(out, "\n") {
+				if !strings.Contains(row, trialService) && !strings.Contains(row, trialTimer) {
+					continue
+				}
+				h.t.Logf("%s: %s", op, row)
+				if op != "list-units" || !settlingTrialUnit(row) || !time.Now().Before(deadline) {
+					h.t.Fatalf("unexpected schedule entry in %s: %s", op, row)
+				}
+				settling = true
+			}
+			if !settling {
+				break
+			}
+			time.Sleep(250 * time.Millisecond)
 		}
 	}
 }
@@ -292,14 +313,18 @@ func (h *scheduleTrial) foreignUnit() {
 	}
 	h.ctl("link", path)
 	h.ctl("daemon-reload")
-	if h.property(trialService, "FragmentPath") != path {
+	linked := func() bool {
+		fragment, err := filepath.EvalSymlinks(h.property(trialService, "FragmentPath"))
+		return err == nil && fragment == path
+	}
+	if !linked() {
 		h.t.Fatal("foreign fixture was not linked")
 	}
 	if _, err := h.run(h.bin, "schedule", "add", "daily", "12:00", "--zone", "UTC", "-t", "=trial", "vol", "26"); err == nil {
 		h.t.Fatal("accepted another service with the same name")
 	}
 	data, err := os.ReadFile(path)
-	if err != nil || string(data) != content || h.property(trialService, "FragmentPath") != path {
+	if err != nil || string(data) != content || !linked() {
 		h.t.Fatal("replaced the user's service")
 	}
 	h.results()

@@ -3,7 +3,9 @@ package schedule
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 )
 
 // Exercise the guard without ever connecting to a manager.
@@ -66,4 +68,40 @@ func trialExecutable(get func(string) string) (string, error) {
 		return "", os.ErrPermission
 	}
 	return bin, nil
+}
+
+func TestScheduleTrialLeftovers(t *testing.T) {
+	for row, want := range map[string]bool{
+		"rimokon-schedule.timer not-found inactive dead":               true,
+		"rimokon-schedule.service not-found inactive dead description": true,
+		"rimokon-schedule.timer loaded inactive dead":                  false,
+		"rimokon-schedule.service loaded failed failed":                false,
+		"rimokon-schedule.service not-found failed failed":             false,
+		"rimokon-schedule.timer loaded active waiting":                 false,
+		"rimokon-schedule.timer not-found inactive":                    false,
+	} {
+		if settlingTrialUnit(row) != want {
+			t.Errorf("wrong settling decision for %q", row)
+		}
+	}
+}
+
+func TestScheduleTrialRestartsAfterGrace(t *testing.T) {
+	r, err := ParseRule("daily", "12:00", "UTC")
+	if err != nil {
+		t.Fatal(err)
+	}
+	due := instant("2026-12-24T12:00:00Z")
+	if r.Due(due.Add(trialRestartDelay), due.Add(-time.Hour), "") != "" {
+		t.Error("trial restart is still within the documented grace period")
+	}
+}
+
+// The public promise allows 60 seconds of jitter. This fixed delay
+// intentionally does not follow an accidental extension in the worker.
+const trialRestartDelay = 65 * time.Second
+
+func settlingTrialUnit(row string) bool {
+	fields := strings.Fields(row)
+	return len(fields) >= 4 && fields[1] == "not-found" && fields[2] == "inactive" && fields[3] == "dead"
 }
