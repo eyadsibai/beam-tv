@@ -1,0 +1,254 @@
+alone: explain status --json
+  sonos heos musiccast:
+    exit 0, status status, complete
+    speaker, box, <kind>, first_speaker, configured, supported
+  toaster:
+    exit 1, status status
+    speaker, box, unknown, first_speaker, configured, unsupported
+    the selected speaker has an unknown kind
+alone: explain vol
+  sonos heos musiccast:
+    exit 0, vol vol, complete
+    speaker, box, <kind>, first_speaker, configured, supported
+  toaster:
+    exit 1, vol vol
+    speaker, box, unknown, first_speaker, configured, unsupported
+    the selected speaker has an unknown kind
+alone: explain vol 20
+  sonos heos musiccast:
+    exit 0, vol vol, complete
+    speaker, box, <kind>, first_speaker, configured, supported
+  toaster:
+    exit 1, vol vol
+    speaker, box, unknown, first_speaker, configured, unsupported
+    the selected speaker has an unknown kind
+alone: explain mute
+  sonos heos musiccast:
+    exit 0, mute mute, complete
+    speaker, box, <kind>, first_speaker, configured, supported
+  toaster:
+    exit 1, mute mute
+    speaker, box, unknown, first_speaker, configured, unsupported
+    the selected speaker has an unknown kind
+alone: explain unmute
+  sonos heos musiccast:
+    exit 0, unmute unmute, complete
+    speaker, box, <kind>, first_speaker, configured, supported
+  toaster:
+    exit 1, unmute unmute
+    speaker, box, unknown, first_speaker, configured, unsupported
+    the selected speaker has an unknown kind
+alone: explain sonos volume
+  sonos:
+    exit 0, <kind> volume, complete
+    speaker, box, <kind>, only_speaker, configured, supported
+  heos musiccast:
+    exit 1, sonos volume
+    speaker, box, <kind>, only_speaker, configured, unsupported
+    the selected speaker or Sonos command is invalid
+  toaster:
+    exit 1, sonos volume
+    speaker, box, unknown, only_speaker, configured, unsupported
+    the selected speaker has an unknown kind
+alone: explain sonos play
+  sonos:
+    exit 0, <kind> play, complete
+    speaker, box, <kind>, only_speaker, configured, supported
+  heos musiccast:
+    exit 1, sonos play
+    speaker, box, <kind>, only_speaker, configured, unsupported
+    the selected speaker or Sonos command is invalid
+  toaster:
+    exit 1, sonos play
+    speaker, box, unknown, only_speaker, configured, unsupported
+    the selected speaker has an unknown kind
+alone: explain sonos favourites
+  sonos:
+    exit 0, <kind> <kind>
+    speaker, box, <kind>, only_speaker, configured, unknown
+    this Sonos command depends on the optional tool
+  heos musiccast:
+    exit 1, sonos sonos
+    speaker, box, <kind>, only_speaker, configured, unsupported
+    the selected speaker or Sonos command is invalid
+  toaster:
+    exit 1, sonos sonos
+    speaker, box, unknown, only_speaker, configured, unsupported
+    the selected speaker has an unknown kind
+linked to a TV: explain status --json
+  sonos heos musiccast:
+    exit 0, status status, complete
+    tv, den, dlna, default, configured, supported
+    speaker, box, <kind>, linked, configured, supported
+  toaster:
+    exit 0, status status
+    tv, den, dlna, default, configured, supported
+    speaker, box, unknown, linked, configured, unknown
+    the speaker kind is unknown
+linked to a TV: explain vol
+  sonos heos musiccast:
+    exit 0, vol vol, complete
+    speaker, box, <kind>, linked, configured, supported
+  toaster:
+    exit 1, vol vol
+    speaker, box, unknown, linked, configured, unsupported
+    the selected speaker has an unknown kind
+linked to a TV: explain vol 20
+  sonos heos musiccast:
+    exit 0, vol vol, complete
+    speaker, box, <kind>, linked, configured, supported
+  toaster:
+    exit 1, vol vol
+    speaker, box, unknown, linked, configured, unsupported
+    the selected speaker has an unknown kind
+linked to a TV: explain mute
+  sonos heos musiccast:
+    exit 0, mute mute, complete
+    speaker, box, <kind>, linked, configured, supported
+  toaster:
+    exit 1, mute mute
+    speaker, box, unknown, linked, configured, unsupported
+    the selected speaker has an unknown kind
+linked to a TV: explain unmute
+  sonos heos musiccast:
+    exit 0, unmute unmute, complete
+    speaker, box, <kind>, linked, configured, supported
+  toaster:
+    exit 1, unmute unmute
+    speaker, box, unknown, linked, configured, unsupported
+    the selected speaker has an unknown kind
+linked to a TV: explain sonos volume
+  sonos:
+    exit 0, <kind> volume, complete
+    speaker, box, <kind>, linked, configured, supported
+  heos musiccast:
+    exit 1, sonos volume
+    speaker, box, <kind>, linked, configured, unsupported
+    the selected speaker or Sonos command is invalid
+  toaster:
+    exit 1, sonos volume
+    speaker, box, unknown, linked, configured, unsupported
+    the selected speaker has an unknown kind
+linked to a TV: explain sonos play
+  sonos:
+    exit 0, <kind> play, complete
+    speaker, box, <kind>, linked, configured, supported
+  heos musiccast:
+    exit 1, sonos play
+    speaker, box, <kind>, linked, configured, unsupported
+    the selected speaker or Sonos command is invalid
+  toaster:
+    exit 1, sonos play
+    speaker, box, unknown, linked, configured, unsupported
+    the selected speaker has an unknown kind
+linked to a TV: explain sonos favourites
+  sonos:
+    exit 0, <kind> <kind>
+    speaker, box, <kind>, linked, configured, unknown
+    this Sonos command depends on the optional tool
+  heos musiccast:
+    exit 1, sonos sonos
+    speaker, box, <kind>, linked, configured, unsupported
+    the selected speaker or Sonos command is invalid
+  toaster:
+    exit 1, sonos sonos
+    speaker, box, unknown, linked, configured, unsupported
+    the selected speaker has an unknown kind
+with no address: explain status --json
+  sonos heos musiccast:
+    exit 0, status status
+    speaker, box, <kind>, first_speaker, unconfigured, unknown
+    the selected speaker has no address
+  toaster:
+    exit 0, status status
+    speaker, box, unknown, first_speaker, unconfigured, unknown
+    the selected speaker has no address
+with no address: explain vol
+  sonos heos musiccast toaster:
+    exit 1, vol vol
+    the selected speaker has no address
+with no address: explain vol 20
+  sonos heos musiccast toaster:
+    exit 1, vol vol
+    the selected speaker has no address
+with no address: explain mute
+  sonos heos musiccast toaster:
+    exit 1, mute mute
+    the selected speaker has no address
+with no address: explain unmute
+  sonos heos musiccast toaster:
+    exit 1, unmute unmute
+    the selected speaker has no address
+with no address: explain sonos volume
+  sonos:
+    exit 1, <kind> volume
+    the selected speaker has no address
+  heos musiccast toaster:
+    exit 1, sonos volume
+    the selected speaker has no address
+with no address: explain sonos play
+  sonos:
+    exit 1, <kind> play
+    the selected speaker has no address
+  heos musiccast toaster:
+    exit 1, sonos play
+    the selected speaker has no address
+with no address: explain sonos favourites
+  sonos:
+    exit 1, <kind> <kind>
+    the selected speaker has no address
+  heos musiccast toaster:
+    exit 1, sonos sonos
+    the selected speaker has no address
+with a volume limit: soco-cli may be given a change
+  sonos:
+    false
+  heos musiccast toaster:
+    true
+found: a speaker
+  sonos heos musiccast:
+    true
+  toaster:
+    false
+status's line, all answered
+  sonos:
+    <kind>:   volume 10, muted, PLAYING
+  heos:
+    <kind>:    volume 10, muted, PLAYING
+  musiccast toaster:
+    <kind>: volume 10, muted, PLAYING
+status's line, nothing answered
+  sonos:
+    <kind>:   volume ?, ?
+  heos:
+    <kind>:    volume ?
+  musiccast toaster:
+    <kind>: volume ?
+can play and pause, by a driver that has it
+  sonos:
+    true
+  heos musiccast toaster:
+    false
+can play and pause, by one that hasn't
+  sonos heos musiccast toaster:
+    false
+sonos volume
+  heos musiccast toaster:
+    exit 1
+    rimokon: 127.0.0.9 is a <kind> speaker, not a Sonos; rimokon vol and rimokon mute work on it
+linked to a TV: vol 20
+  toaster:
+    exit 1
+    rimokon: speaker box has an unknown kind '<kind>' (sonos, heos or musiccast)
+linked to a TV: vol up
+  toaster:
+    exit 1
+    rimokon: speaker box has an unknown kind '<kind>' (sonos, heos or musiccast)
+linked to a TV: mute
+  toaster:
+    exit 1
+    rimokon: speaker box has an unknown kind '<kind>' (sonos, heos or musiccast)
+linked to a TV: unmute
+  toaster:
+    exit 1
+    rimokon: speaker box has an unknown kind '<kind>' (sonos, heos or musiccast)
