@@ -29,7 +29,7 @@ func TestStrictCasterContractsProvisionRealMediaTools(t *testing.T) {
 			provision := "\n      - name: " + tc.provision + "\n"
 			execution := "\n      - name: " + tc.execution + "\n"
 			before, run, found := strings.Cut(job, execution)
-			if !found || !strings.Contains(strings.SplitN(run, "\n      - ", 2)[0], "BEAM_CONTRACT_STRICT") {
+			if !found || !strings.Contains(strings.SplitN(run, "\n      - ", 2)[0], "RIMOKON_CONTRACT_STRICT") {
 				t.Fatal("missing strict Go contract execution")
 			}
 			_, step, found := strings.Cut(before, provision)
@@ -134,7 +134,7 @@ func TestReleaseContractsProvisionRealMediaTools(t *testing.T) {
 	if strings.Index(job, "      - name: "+provision+"\n") > strings.Index(job, "      - name: "+execution+"\n") {
 		t.Fatal("the tools must be ready before the strict contracts")
 	}
-	ciWorkflowContains(t, "release contracts", proofStep(t, job, execution), "BEAM_CONTRACT_STRICT=1")
+	ciWorkflowContains(t, "release contracts", proofStep(t, job, execution), "RIMOKON_CONTRACT_STRICT=1")
 	script := ciWorkflowScript(t, proofStep(t, job, provision))
 	var install []string
 	for _, line := range strings.Split(script, "\n") {

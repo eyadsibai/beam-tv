@@ -11,10 +11,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/py"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/discover"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/urlopen"
+	"github.com/eyadsibai/rimokon/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/shared/discover"
+	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
+	"github.com/eyadsibai/rimokon/core/internal/shared/urlopen"
 )
 
 const maxShows = 5 // shows a search opens up into their episodes
@@ -81,7 +81,7 @@ func (l Library) withSavedToken(record *py.Object) *Server {
 
 // With is the library's server with this token.
 func (l Library) With(token string) *Server {
-	beamlog.NoteSecret(token)
+	rimokonlog.NoteSecret(token)
 	return &Server{Library: l, token: token, api: apis[l.Kind]}
 }
 

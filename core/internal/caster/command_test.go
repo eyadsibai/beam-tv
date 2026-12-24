@@ -15,7 +15,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/py"
 )
 
 // The Go caster's help differs where it describes when the service starts and

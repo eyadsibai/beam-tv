@@ -5,7 +5,7 @@ package lg
 import (
 	"testing"
 
-	"github.com/eyadsibai/beam-tv/core/internal/shared/installhint"
+	"github.com/eyadsibai/rimokon/core/internal/shared/installhint"
 )
 
 func TestMissingLGTools(t *testing.T) {

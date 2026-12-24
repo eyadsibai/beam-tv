@@ -15,10 +15,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/dlna"
-	"github.com/eyadsibai/beam-tv/core/internal/py"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/dlna"
+	"github.com/eyadsibai/rimokon/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
 )
 
 // queuePlayer plays a queue of videos on one TV at a time.
@@ -417,7 +417,7 @@ func halfway(asked, answered time.Time) time.Time { return asked.Add(answered.Su
 // queue, never its file, link or title.
 func (p *queuePlayer) set(state, message string) {
 	if state != p.state {
-		beamlog.LogSafe("cast", "INFO", state+p.place(), "")
+		rimokonlog.LogSafe("cast", "INFO", state+p.place(), "")
 		p.runsFrom, p.stand, p.held = time.Time{}, time.Time{}, false
 		p.midRun, p.wentOn, p.goesOn = time.Time{}, time.Time{}, time.Time{}
 		p.pausing = pausing{}
@@ -440,13 +440,13 @@ func (p *queuePlayer) fail(err error) {
 	if errors.As(err, &named) {
 		p.state, p.message = "error", named.Message
 		if named.LogMessage != "" {
-			beamlog.LogSafe("cast", "WARN", "error"+p.place()+": "+named.LogMessage, "")
+			rimokonlog.LogSafe("cast", "WARN", "error"+p.place()+": "+named.LogMessage, "")
 			return
 		}
 	} else {
 		p.state, p.message = "error", withoutLinks(err.Error()) // it may quote one
 	}
-	beamlog.LogSafe("cast", "WARN", "error"+p.place(), p.message)
+	rimokonlog.LogSafe("cast", "WARN", "error"+p.place(), p.message)
 }
 
 // ---------- commands ----------

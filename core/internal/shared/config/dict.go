@@ -4,7 +4,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/py"
 )
 
 // Dict is a string map that remembers the order keys were first set in, as a Python

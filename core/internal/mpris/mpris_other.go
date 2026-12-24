@@ -5,7 +5,7 @@ package mpris
 import (
 	"fmt"
 
-	"github.com/eyadsibai/beam-tv/core/internal/shared/naming"
+	"github.com/eyadsibai/rimokon/core/internal/shared/naming"
 )
 
 // Run says the media keys need Linux: MPRIS is a D-Bus interface. (The cli says so before it

@@ -108,7 +108,7 @@ func TestEmulatorHolderIdentity(t *testing.T) {
 func TestEmulatorEnvironmentCannotEnableOrdinaryContractNetwork(t *testing.T) {
 	t.Setenv("BEAM_LIVINGROOM", "1")
 	d := t.TempDir()
-	t.Setenv("BEAM_EMULATOR_DIR", d)
+	t.Setenv("RIMOKON_EMULATOR_DIR", d)
 	if err := os.WriteFile(filepath.Join(d, "ns.pid"), []byte("1 1 net:[1]\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -129,7 +129,7 @@ func TestEmulatorRealHolderInOrdinaryNamespaceIsRejected(t *testing.T) {
 	if err := os.Chmod(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("BEAM_EMULATOR_DIR", dir)
+	t.Setenv("RIMOKON_EMULATOR_DIR", dir)
 	holder := exec.Command("sleep", "infinity")
 	if err := holder.Start(); err != nil {
 		t.Fatal(err)

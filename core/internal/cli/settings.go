@@ -8,11 +8,11 @@ import (
 	"os"
 	"strings"
 
-	"github.com/eyadsibai/beam-tv/core/internal/caster"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/library"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/naming"
-	"github.com/eyadsibai/beam-tv/core/internal/sleeptimer"
+	"github.com/eyadsibai/rimokon/core/internal/caster"
+	"github.com/eyadsibai/rimokon/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/shared/library"
+	"github.com/eyadsibai/rimokon/core/internal/shared/naming"
+	"github.com/eyadsibai/rimokon/core/internal/sleeptimer"
 )
 
 // beam's own commands that read or change its settings and its log, not a TV: tvs, speakers,

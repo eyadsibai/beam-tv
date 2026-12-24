@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/contract"
-	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/contract"
+	"github.com/eyadsibai/rimokon/core/internal/py"
 )
 
 // TestMediaRealYtDlpLink: the real yt-dlp takes the arguments Beam gives it, and Beam reads

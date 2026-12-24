@@ -14,9 +14,9 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/eyadsibai/beam-tv/core/internal/contract"
-	beamconfig "github.com/eyadsibai/beam-tv/core/internal/shared/config"
-	"github.com/eyadsibai/beam-tv/core/internal/sim/atvremote"
+	"github.com/eyadsibai/rimokon/core/internal/contract"
+	beamconfig "github.com/eyadsibai/rimokon/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/sim/atvremote"
 )
 
 // ---------- what Android TV can't do ----------

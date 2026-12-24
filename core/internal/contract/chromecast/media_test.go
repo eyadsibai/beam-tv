@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	driver "github.com/eyadsibai/beam-tv/core/internal/drivers/chromecast"
-	"github.com/eyadsibai/beam-tv/core/internal/py"
+	driver "github.com/eyadsibai/rimokon/core/internal/drivers/chromecast"
+	"github.com/eyadsibai/rimokon/core/internal/py"
 )
 
 // The simulator records this URL without fetching it.

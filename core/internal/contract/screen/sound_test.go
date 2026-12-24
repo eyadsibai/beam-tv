@@ -6,7 +6,7 @@ import (
 	"os"
 	"testing"
 
-	"github.com/eyadsibai/beam-tv/core/internal/contract/desktop"
+	"github.com/eyadsibai/rimokon/core/internal/contract/desktop"
 )
 
 // ---------- where the sound goes: beam screen audio, --audio and --no-audio ----------

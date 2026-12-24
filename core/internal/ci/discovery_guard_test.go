@@ -28,9 +28,9 @@ func importsOf(file *ast.File) map[string]string {
 	return result
 }
 
-const testGuardImport = "github.com/eyadsibai/beam-tv/core/internal/testguard"
-const contractImport = "github.com/eyadsibai/beam-tv/core/internal/contract"
-const speakerTestImport = "github.com/eyadsibai/beam-tv/core/internal/drivers/speakerutil/speakertest"
+const testGuardImport = "github.com/eyadsibai/rimokon/core/internal/testguard"
+const contractImport = "github.com/eyadsibai/rimokon/core/internal/contract"
+const speakerTestImport = "github.com/eyadsibai/rimokon/core/internal/drivers/speakerutil/speakertest"
 
 func isString(expr ast.Expr, want string) bool {
 	lit, ok := expr.(*ast.BasicLit)

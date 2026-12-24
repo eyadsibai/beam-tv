@@ -215,15 +215,15 @@ func TestTidy_QMLLint(t *testing.T) {
 }
 
 // needQML skips a test that needs Quickshell, qmllint or Omarchy's shell when they aren't
-// here, or fails it under BEAM_PLUGIN_QML=1: the checks job's step that installs them (ci.yml)
+// here, or fails it under RIMOKON_PLUGIN_QML=1: the checks job's step that installs them (ci.yml)
 // sets it, so they can't quietly stop running there. The other strict runs don't have them.
 func needQML(t *testing.T, ok bool, why string) {
 	t.Helper()
 	if ok {
 		return
 	}
-	if os.Getenv("BEAM_PLUGIN_QML") == "1" {
-		t.Fatalf("%s (BEAM_PLUGIN_QML is set)", why)
+	if os.Getenv("RIMOKON_PLUGIN_QML") == "1" {
+		t.Fatalf("%s (RIMOKON_PLUGIN_QML is set)", why)
 	}
 	t.Skip(why)
 }

@@ -14,15 +14,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/shared/dbus"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/dbus/dbustest"
+	"github.com/eyadsibai/rimokon/core/internal/shared/dbus"
+	"github.com/eyadsibai/rimokon/core/internal/shared/dbus/dbustest"
 )
 
 // onABus is a bridge with a connection to a bus of the test's own, and a caller's connection.
 func onABus(t *testing.T) (*bridge, *dbus.Conn) {
 	t.Helper()
-	// No dbus-daemon skips the test, or fails it under BEAM_CONTRACT_STRICT=1
-	bus := dbustest.Start(t, filepath.Join(t.TempDir(), "bus"), os.Getenv("BEAM_CONTRACT_STRICT") != "")
+	// No dbus-daemon skips the test, or fails it under RIMOKON_CONTRACT_STRICT=1
+	bus := dbustest.Start(t, filepath.Join(t.TempDir(), "bus"), os.Getenv("RIMOKON_CONTRACT_STRICT") != "")
 	dial := func() *dbus.Conn {
 		c, err := dbus.Dial(bus.Address)
 		if err != nil {
@@ -213,7 +213,7 @@ func TestName_TheEndWithARequestOut(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { os.RemoveAll(dir) })
-	bus := dbustest.Start(t, filepath.Join(dir, "bus"), os.Getenv("BEAM_CONTRACT_STRICT") != "")
+	bus := dbustest.Start(t, filepath.Join(dir, "bus"), os.Getenv("RIMOKON_CONTRACT_STRICT") != "")
 	conn, err := dbus.Dial(bus.Address)
 	if err != nil {
 		t.Fatal(err)

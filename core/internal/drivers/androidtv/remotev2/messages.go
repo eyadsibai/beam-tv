@@ -3,7 +3,7 @@ package remotev2
 import (
 	"unicode/utf8"
 
-	"github.com/eyadsibai/beam-tv/core/internal/shared/pbwire"
+	"github.com/eyadsibai/rimokon/core/internal/shared/pbwire"
 )
 
 // The fields used here of polo.proto (pairing, proto2) and remotemessage.proto (the

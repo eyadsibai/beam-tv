@@ -17,7 +17,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/py"
 )
 
 const (
@@ -496,8 +496,8 @@ func TestThePortIsForCastingOnly(t *testing.T) {
 func TestTheDefaultPort(t *testing.T) {
 	held, err := net.Listen("tcp4", "0.0.0.0:8765")
 	if err != nil { // a caster of the developer's own, outside a sealed run
-		if os.Getenv("BEAM_CONTRACT_STRICT") != "" {
-			t.Fatalf("port 8765 isn't free (BEAM_CONTRACT_STRICT is set): %v", err)
+		if os.Getenv("RIMOKON_CONTRACT_STRICT") != "" {
+			t.Fatalf("port 8765 isn't free (RIMOKON_CONTRACT_STRICT is set): %v", err)
 		}
 		t.Skip("port 8765 isn't free here:", err)
 	}

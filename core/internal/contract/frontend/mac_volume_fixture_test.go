@@ -7,9 +7,9 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/eyadsibai/beam-tv/core/internal/contract"
-	"github.com/eyadsibai/beam-tv/core/internal/sim/lg"
-	"github.com/eyadsibai/beam-tv/core/internal/sim/sonos"
+	"github.com/eyadsibai/rimokon/core/internal/contract"
+	"github.com/eyadsibai/rimokon/core/internal/sim/lg"
+	"github.com/eyadsibai/rimokon/core/internal/sim/sonos"
 )
 
 func macAudioFixture(t *testing.T) (*contract.Home, *contract.Sim) {
@@ -34,7 +34,7 @@ func macAudioFixture(t *testing.T) (*contract.Home, *contract.Sim) {
 // The native app's fixture must run on a single loopback address, even when
 // validating it on a Linux development machine without Swift.
 func TestMacAudioFixtureOnOneLoopback(t *testing.T) {
-	t.Setenv("BEAM_TEST_ONE_LOOPBACK", "1")
+	t.Setenv("RIMOKON_TEST_ONE_LOOPBACK", "1")
 	h, _ := macAudioFixture(t)
 	h.Beam("-s", "=arc", "vol").Want(0, "25\n", "")
 	h.Beam("-t", "=living", "vol").Want(0, "volume:  12 \n", "")

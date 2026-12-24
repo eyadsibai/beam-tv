@@ -18,7 +18,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/py"
 )
 
 // Route is one path of a simulator's server. A part of Path in braces ("/apps/{name}")

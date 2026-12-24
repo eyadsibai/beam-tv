@@ -25,8 +25,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/contract"
-	"github.com/eyadsibai/beam-tv/core/internal/sim/samsung"
+	"github.com/eyadsibai/rimokon/core/internal/contract"
+	"github.com/eyadsibai/rimokon/core/internal/sim/samsung"
 )
 
 func TestMain(m *testing.M) { contract.Main(m, nil) }
@@ -516,7 +516,7 @@ func TestApps_AnotherAddressForTheSameTV(t *testing.T) {
 // The apps helper must use the same one-address lease as the other device
 // contracts, including the Linux rehearsal of the macOS runner.
 func TestSamsungSimulatorUsesContractLoopback(t *testing.T) {
-	t.Setenv("BEAM_TEST_ONE_LOOPBACK", "1")
+	t.Setenv("RIMOKON_TEST_ONE_LOOPBACK", "1")
 	sim := samsungTV(t)
 	if got := sim.Host(); got != "127.0.0.1" {
 		t.Fatalf("Samsung apps simulator bypassed the single loopback lease: %s", got)

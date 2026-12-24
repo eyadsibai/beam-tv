@@ -10,31 +10,31 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/eyadsibai/beam-tv/core/internal/contract"
-	"github.com/eyadsibai/beam-tv/core/internal/py"
-	"github.com/eyadsibai/beam-tv/core/internal/sim/sonos"
+	"github.com/eyadsibai/rimokon/core/internal/contract"
+	"github.com/eyadsibai/rimokon/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/sim/sonos"
 )
 
 // The external SoCo command is an optional dependency, even for development.
 // An explicitly staged, pinned executable can exercise its actual library
 // against the same private Sonos simulators without fetching or installing it.
 func TestOptionalActualSocoCLI(t *testing.T) {
-	path := os.Getenv("BEAM_E2E_SOCO_CLI")
+	path := os.Getenv("RIMOKON_E2E_SOCO_CLI")
 	if path == "" {
-		t.Skip("set BEAM_E2E_SOCO_CLI to the optional pinned soco-cli 0.4.82 sonos executable")
+		t.Skip("set RIMOKON_E2E_SOCO_CLI to the optional pinned soco-cli 0.4.82 sonos executable")
 	}
-	if os.Getenv("BEAM_E2E_SIM") != "1" || !contract.E2ENetwork() {
+	if os.Getenv("RIMOKON_E2E_SIM") != "1" || !contract.E2ENetwork() {
 		t.Fatal("the explicit SoCo CLI witness requires a verified private simulator network")
 	}
 	if contract.OneLoopback() {
 		t.Fatal("the actual SoCo witness requires the two independent simulator addresses")
 	}
 	if !filepath.IsAbs(path) {
-		t.Fatal("BEAM_E2E_SOCO_CLI must be an absolute executable path")
+		t.Fatal("RIMOKON_E2E_SOCO_CLI must be an absolute executable path")
 	}
 	stat, err := os.Stat(path)
 	if err != nil || !stat.Mode().IsRegular() || stat.Mode().Perm()&0o111 == 0 {
-		t.Fatal("BEAM_E2E_SOCO_CLI must identify a regular executable")
+		t.Fatal("RIMOKON_E2E_SOCO_CLI must identify a regular executable")
 	}
 	h := newSpeakerJourney(t)
 	h.Home = h.Without("PYTHONDONTWRITEBYTECODE")

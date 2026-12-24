@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/eyadsibai/beam-tv/core/internal/shared/textfmt"
+	"github.com/eyadsibai/rimokon/core/internal/shared/textfmt"
 )
 
 // What cec-client prints, from libcec's src/cec-client/cec-client.cpp

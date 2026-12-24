@@ -9,7 +9,7 @@ import (
 	"regexp"
 	"testing"
 
-	"github.com/eyadsibai/beam-tv/core/internal/contract"
+	"github.com/eyadsibai/rimokon/core/internal/contract"
 )
 
 // guardedHome has tripwires for device tools: no command in these tests may reach one.

@@ -50,7 +50,7 @@ build() {
   # Arch's Go packaging guidelines: the system's flags, a PIE, no network
   export CGO_CPPFLAGS="${CPPFLAGS}" CGO_CFLAGS="${CFLAGS}" CGO_CXXFLAGS="${CXXFLAGS}" CGO_LDFLAGS="${LDFLAGS}"
   export GOFLAGS="-buildmode=pie -trimpath -ldflags=-linkmode=external -mod=vendor -modcacherw"
-  go build -ldflags="-linkmode=external -X github.com/eyadsibai/beam-tv/core/internal/version.release=v$pkgver" -o rimokon ./cmd/beam
+  go build -ldflags="-linkmode=external -X github.com/eyadsibai/rimokon/core/internal/version.release=v$pkgver" -o rimokon ./cmd/rimokon
 }
 
 check() {

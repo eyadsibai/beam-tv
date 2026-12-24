@@ -49,7 +49,7 @@ func sealed(home string) error {
 }
 
 func TestMain(m *testing.M) {
-	if os.Getenv("BEAM_SCREEN_STANDIN") == "1" {
+	if os.Getenv("RIMOKON_SCREEN_STANDIN") == "1" {
 		os.Exit(standIn(filepath.Base(os.Args[0]), os.Args[1:]))
 	}
 	os.Setenv("BEAM_NO_DISCOVERY", "1")
@@ -85,7 +85,7 @@ func sealedRun(m *testing.M) int {
 			return 1
 		}
 	}
-	os.Setenv("BEAM_SCREEN_STANDIN", "1")
+	os.Setenv("RIMOKON_SCREEN_STANDIN", "1")
 	if err := sealed(home); err != nil {
 		fmt.Fprintf(os.Stderr, "refusing to run: %v\n", err)
 		return 1

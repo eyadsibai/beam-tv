@@ -29,11 +29,11 @@
 # nixpkgs then; ~880 MB with GStreamer). Ubuntu 24.04 restricts unprivileged user
 # namespaces; allow them with
 #   sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-# State and logs: $BEAM_EMULATOR_DIR (default $XDG_RUNTIME_DIR/beam-tv-emulator-UID).
+# State and logs: $RIMOKON_EMULATOR_DIR (default $XDG_RUNTIME_DIR/beam-tv-emulator-UID).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
-DIR="${BEAM_EMULATOR_DIR:-${XDG_RUNTIME_DIR:-/tmp}/beam-tv-emulator-$(id -u)}"
+DIR="${RIMOKON_EMULATOR_DIR:-${XDG_RUNTIME_DIR:-/tmp}/beam-tv-emulator-$(id -u)}"
 NET=192.0.2
 COMPUTER=$NET.1 DLNA_IP=$NET.10 LG_IP=$NET.20 SAMSUNG_IP=$NET.30 ROKU_IP=$NET.40
 KINDS=(dlna lg samsung roku)
@@ -333,7 +333,7 @@ start_all() {
 }
 
 env_lines() {
-  printf 'BEAM_EMU_COMPUTER=%s\nBEAM_EMU_DLNA=%s\nBEAM_EMU_LG=%s\nBEAM_EMU_SAMSUNG=%s\nBEAM_EMU_ROKU=%s\n' \
+  printf 'RIMOKON_EMU_COMPUTER=%s\nRIMOKON_EMU_DLNA=%s\nRIMOKON_EMU_LG=%s\nRIMOKON_EMU_SAMSUNG=%s\nRIMOKON_EMU_ROKU=%s\n' \
     "$COMPUTER" "$DLNA_IP" "$LG_IP" "$SAMSUNG_IP" "$ROKU_IP"
 }
 
@@ -347,7 +347,7 @@ case "${1:-}" in
     mapfile -t vars < <(env_lines)
     state="$DIR"
     [[ $state == /* ]] || state="$PWD/$state"
-    inside env BEAM_LIVINGROOM=1 BEAM_EMULATOR_DIR="$state" "${vars[@]}" "$@" ;;
+    inside env BEAM_LIVINGROOM=1 RIMOKON_EMULATOR_DIR="$state" "${vars[@]}" "$@" ;;
   status)
     if (($# == 1)); then each status all || true; exit 0; fi
     each status "$2" ;;

@@ -102,7 +102,7 @@ func pythonSourceProblems(source string) []int {
 			strings.Contains(line, "actions/setup-python") ||
 			strings.Contains(line, "requirements-dev.txt") || strings.Contains(line, "test-shards.py") ||
 			strings.Contains(line, "shellcheck-py") || strings.Contains(line, "stage-test-simulators.sh") ||
-			((strings.Contains(line, "BEAM_PYTHON_SIM") || strings.Contains(line, "BEAM_SIM_DIR")) && !envUnsetOnly.MatchString(line)) {
+			((strings.Contains(line, "RIMOKON_PYTHON_SIM") || strings.Contains(line, "RIMOKON_SIM_DIR")) && !envUnsetOnly.MatchString(line)) {
 			lines = append(lines, i+1)
 		}
 	}
@@ -184,7 +184,7 @@ func pythonTrackedSourceProblems(root string, paths []string) ([]string, error) 
 	// packaged artifact selected by checkPhase.
 	generatedArtifact := ""
 	if _, err := os.Lstat(filepath.Join(realRoot, ".git")); os.IsNotExist(err) {
-		artifact := os.Getenv("BEAM_BIN")
+		artifact := os.Getenv("RIMOKON_BIN")
 		if strings.HasPrefix(artifact, "/nix/store/") && strings.HasSuffix(artifact, "/bin/beam") && filepath.Clean(artifact) == artifact {
 			generatedArtifact = artifact
 		}
@@ -274,9 +274,9 @@ func TestRepositoryHasNoPython(t *testing.T) {
 	for _, check := range []struct{ path, token string }{
 		{"core/internal/contract/home.go", `"python3"`},
 		{"core/internal/contract/home.go", `"PYTHONDONTWRITEBYTECODE"`},
-		{"core/internal/sim/simtest/simtest.go", "BEAM_PYTHON_SIM"},
-		{"core/internal/sim/cast/parity_test.go", "BEAM_PYTHON_CAST_SIM"},
-		{"core/internal/dlna/dlna_test.go", "BEAM_TEST_MIME_ORACLE"},
+		{"core/internal/sim/simtest/simtest.go", "RIMOKON_PYTHON_SIM"},
+		{"core/internal/sim/cast/parity_test.go", "RIMOKON_PYTHON_CAST_SIM"},
+		{"core/internal/dlna/dlna_test.go", "RIMOKON_TEST_MIME_ORACLE"},
 	} {
 		if strings.Contains(packagingRead(t, filepath.Join(root, check.path)), check.token) {
 			t.Errorf("%s retains retired interpreter mechanism %q", check.path, check.token)
@@ -301,13 +301,13 @@ nativeCheckInputs = [ python3 jq ];
 run: uvx ruff check tests
 run: test ! -e "$home/.local/share/beam/chromecast.py"
 optdepends=('yt-dlp: optional extractor' 'soco-cli: optional speaker tool')
-run: sh .github/stage-test-simulators.sh "$BEAM_SIM_DIR"
+run: sh .github/stage-test-simulators.sh "$RIMOKON_SIM_DIR"
 run: pacman -S --needed -- "${deps[@]}"
-run: test -n "$BEAM_PYTHON_SIM"
-unset BEAM_TEST_ONE_LOOPBACK BEAM_SIM_DIR BEAM_PYTHON_SIM
-unset BEAM_SIM_DIR; export BEAM_PYTHON_SIM=1
--u BEAM_E2E_REAL_TEST_SIM -u BEAM_TEST_ONE_LOOPBACK -u BEAM_SIM_DIR
--u BEAM_SIM_DIR; export BEAM_SIM_DIR=/tmp/staged
+run: test -n "$RIMOKON_PYTHON_SIM"
+unset RIMOKON_TEST_ONE_LOOPBACK RIMOKON_SIM_DIR RIMOKON_PYTHON_SIM
+unset RIMOKON_SIM_DIR; export RIMOKON_PYTHON_SIM=1
+-u RIMOKON_E2E_REAL_TEST_SIM -u RIMOKON_TEST_ONE_LOOPBACK -u RIMOKON_SIM_DIR
+-u RIMOKON_SIM_DIR; export RIMOKON_SIM_DIR=/tmp/staged
 `
 		if got, want := pythonSourceProblems(source), []int{3, 4, 5, 6, 7, 10, 12, 14, 16}; !slices.Equal(got, want) {
 			t.Errorf("source lines = %v, want %v", got, want)
@@ -499,7 +499,7 @@ unset BEAM_SIM_DIR; export BEAM_PYTHON_SIM=1
 		root := t.TempDir()
 		path := ".local/bin/beam"
 		artifact := "/nix/store/fixture-native-package/bin/beam"
-		t.Setenv("BEAM_BIN", artifact)
+		t.Setenv("RIMOKON_BIN", artifact)
 		if err := os.MkdirAll(filepath.Dir(filepath.Join(root, path)), 0700); err != nil {
 			t.Fatal(err)
 		}
@@ -513,11 +513,11 @@ unset BEAM_SIM_DIR; export BEAM_PYTHON_SIM=1
 		if problems, err := pythonTrackedSourceProblems(root, paths); err != nil || len(problems) != 0 {
 			t.Errorf("generated archive artifact alias was rejected: %v, %v", problems, err)
 		}
-		t.Setenv("BEAM_BIN", "/nix/store/other-native-package/bin/beam")
+		t.Setenv("RIMOKON_BIN", "/nix/store/other-native-package/bin/beam")
 		if problems, err := pythonTrackedSourceProblems(root, paths); err != nil || len(problems) != 1 {
 			t.Errorf("different archive artifact alias was accepted: %v, %v", problems, err)
 		}
-		t.Setenv("BEAM_BIN", artifact)
+		t.Setenv("RIMOKON_BIN", artifact)
 		if err := os.WriteFile(filepath.Join(root, ".git"), []byte("gitdir: fixture\n"), 0600); err != nil {
 			t.Fatal(err)
 		}

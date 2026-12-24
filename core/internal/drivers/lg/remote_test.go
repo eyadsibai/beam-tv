@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/shared/ws"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/ws/wstest"
+	"github.com/eyadsibai/rimokon/core/internal/shared/ws"
+	"github.com/eyadsibai/rimokon/core/internal/shared/ws/wstest"
 )
 
 // What a terminal sends doesn't keep to one key a read: keys come several to a read, and

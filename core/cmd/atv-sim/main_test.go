@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/eyadsibai/beam-tv/core/internal/sim/atvremote"
+	"github.com/eyadsibai/rimokon/core/internal/sim/atvremote"
 )
 
 // The test binary runs main itself when asked to: atv-sim as a test can start it.

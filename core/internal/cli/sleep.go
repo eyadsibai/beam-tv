@@ -7,12 +7,12 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/eyadsibai/beam-tv/core/internal/device"
-	"github.com/eyadsibai/beam-tv/core/internal/py"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/naming"
-	"github.com/eyadsibai/beam-tv/core/internal/sleeptimer"
+	"github.com/eyadsibai/rimokon/core/internal/device"
+	"github.com/eyadsibai/rimokon/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/shared/naming"
+	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
+	"github.com/eyadsibai/rimokon/core/internal/sleeptimer"
 )
 
 // beam tv off --in <time> and --cancel: the sleep timer (internal/sleeptimer), for the TV it's
@@ -201,7 +201,7 @@ func (b *beam) sleepOff(ctx context.Context, name, token string) int {
 	if why != "" {
 		fmt.Fprintf(b.stderr, "%s: the sleep timer turned nothing off: %s\n", naming.Command(), why)
 		b.logAs = "-"
-		beamlog.LogSafe("sleep", "WARN", "the sleep timer turned nothing off: "+why, "")
+		rimokonlog.LogSafe("sleep", "WARN", "the sleep timer turned nothing off: "+why, "")
 		return 2
 	}
 	is := sleeptimer.TVOf(tv)

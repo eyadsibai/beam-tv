@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 )
 
 // The note that a TV won't list its apps lasts ten minutes; one from the future (the clock

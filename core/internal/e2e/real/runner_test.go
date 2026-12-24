@@ -20,16 +20,16 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/contract"
-	acceptance "github.com/eyadsibai/beam-tv/core/internal/e2e"
-	"github.com/eyadsibai/beam-tv/core/internal/py"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
-	"github.com/eyadsibai/beam-tv/core/internal/sim/lg"
-	"github.com/eyadsibai/beam-tv/core/internal/sim/sonos"
+	"github.com/eyadsibai/rimokon/core/internal/contract"
+	acceptance "github.com/eyadsibai/rimokon/core/internal/e2e"
+	"github.com/eyadsibai/rimokon/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/sim/lg"
+	"github.com/eyadsibai/rimokon/core/internal/sim/sonos"
 )
 
-const syntheticOptIn = "BEAM_E2E_REAL_TEST_SIM"
-const signalChildName = "beam-e2e-real-signal-child"
+const syntheticOptIn = "RIMOKON_E2E_REAL_TEST_SIM"
+const signalChildName = "rimokon-e2e-real-signal-child"
 
 // realWaits are standbyWait and followFor as a real run has them, before
 // TestMain shortens them.
@@ -59,7 +59,7 @@ func TestMain(m *testing.M) {
 	realWaits = [2]time.Duration{standbyWait, followFor}
 	standbyWait, followFor = time.Second, 5*time.Second
 	if os.Getenv(syntheticOptIn) == "1" {
-		os.Setenv("BEAM_E2E_SIM", "1")
+		os.Setenv("RIMOKON_E2E_SIM", "1")
 		contract.Main(m, nil)
 		return
 	}
@@ -87,21 +87,21 @@ func includes(t *testing.T, text, part string) {
 func lookup(values map[string]string) Lookup { return func(name string) string { return values[name] } }
 
 func fakeIntentEnv(host, beam string) map[string]string {
-	return map[string]string{"BEAM_E2E_REAL": "1", "BEAM_E2E_WOL": "1", "BEAM_E2E_HOST": host, "BEAM_E2E_BEAM": beam, "BEAM_CONTRACT_STRICT": "1"}
+	return map[string]string{"RIMOKON_E2E_REAL": "1", "RIMOKON_E2E_WOL": "1", "RIMOKON_E2E_HOST": host, "RIMOKON_E2E_BEAM": beam, "RIMOKON_CONTRACT_STRICT": "1"}
 }
 
 func TestDirectedDefaultRefusesBeforeLookingAtSourcePaths(t *testing.T) {
 	var lookedAt []string
 	get := func(name string) string { lookedAt = append(lookedAt, name); return "" }
 	var out bytes.Buffer
-	code := mainWithRun([]string{"beam-e2e-real"}, get, strings.NewReader(""), &out, &out,
+	code := mainWithRun([]string{"rimokon-e2e-real"}, get, strings.NewReader(""), &out, &out,
 		func(context.Context, Intent, Sources, string, io.Writer, io.Writer) error {
 			t.Fatal("runner called without opt-in")
 			return nil
 		})
 	same(t, code, 2)
-	same(t, lookedAt, []string{"BEAM_E2E_REAL"})
-	includes(t, out.String(), "set BEAM_E2E_REAL=1 and BEAM_E2E_WOL=1")
+	same(t, lookedAt, []string{"RIMOKON_E2E_REAL"})
+	includes(t, out.String(), "set RIMOKON_E2E_REAL=1 and RIMOKON_E2E_WOL=1")
 }
 
 func TestDirectedIntentGates(t *testing.T) {
@@ -110,17 +110,17 @@ func TestDirectedIntentGates(t *testing.T) {
 	check(t, err)
 	same(t, intent.valid, true)
 	same(t, intent.lateBoot, time.Minute)
-	valid["BEAM_E2E_LATE_BOOT"] = "75"
+	valid["RIMOKON_E2E_LATE_BOOT"] = "75"
 	custom, err := ParseIntent(lookup(valid))
 	check(t, err)
 	same(t, custom.lateBoot, 75*time.Second)
-	delete(valid, "BEAM_E2E_LATE_BOOT")
+	delete(valid, "RIMOKON_E2E_LATE_BOOT")
 	for _, tc := range []struct{ key, value string }{
-		{"BEAM_E2E_REAL", "0"}, {"BEAM_E2E_WOL", "0"}, {"BEAM_E2E_SPEAKER", "den"}, {"BEAM_E2E_NETNS", "1"},
-		{"BEAM_E2E_SIM", "1"}, {"CI", "true"}, {"GITHUB_ACTIONS", "true"}, {"BEAM_E2E_HOST", " "},
-		{"BEAM_E2E_HOST", "LGwebOSTV.local"}, {"BEAM_E2E_HOST", "::1"}, {"BEAM_E2E_HOST", "0.0.0.0"},
-		{"BEAM_E2E_HOST", "224.0.0.1"}, {"BEAM_E2E_HOST", "255.255.255.255"}, {"BEAM_E2E_BEAM", "beam"},
-		{"BEAM_E2E_LATE_BOOT", "bad"}, {"BEAM_E2E_LATE_BOOT", "0"},
+		{"RIMOKON_E2E_REAL", "0"}, {"RIMOKON_E2E_WOL", "0"}, {"RIMOKON_E2E_SPEAKER", "den"}, {"RIMOKON_E2E_NETNS", "1"},
+		{"RIMOKON_E2E_SIM", "1"}, {"CI", "true"}, {"GITHUB_ACTIONS", "true"}, {"RIMOKON_E2E_HOST", " "},
+		{"RIMOKON_E2E_HOST", "LGwebOSTV.local"}, {"RIMOKON_E2E_HOST", "::1"}, {"RIMOKON_E2E_HOST", "0.0.0.0"},
+		{"RIMOKON_E2E_HOST", "224.0.0.1"}, {"RIMOKON_E2E_HOST", "255.255.255.255"}, {"RIMOKON_E2E_BEAM", "beam"},
+		{"RIMOKON_E2E_LATE_BOOT", "bad"}, {"RIMOKON_E2E_LATE_BOOT", "0"},
 	} {
 		t.Run(tc.key+"="+tc.value, func(t *testing.T) {
 			get := func(name string) string {
@@ -147,7 +147,7 @@ func TestDirectedRejectsWrongArtifactBeforeScratchOrSources(t *testing.T) {
 		if err == nil {
 			t.Fatal("accepted a wrong staged binary")
 		}
-		includes(t, err.Error(), "BEAM_E2E_BEAM must")
+		includes(t, err.Error(), "RIMOKON_E2E_BEAM must")
 		entries, err := os.ReadDir(parent)
 		check(t, err)
 		same(t, len(entries), 1)
@@ -579,12 +579,12 @@ func signalFixtureChild() int {
 		if speaker != "den" {
 			return 10
 		}
-		env["BEAM_E2E_SPEAKER"] = speaker
-		delete(env, "BEAM_E2E_WOL")
+		env["RIMOKON_E2E_SPEAKER"] = speaker
+		delete(env, "RIMOKON_E2E_WOL")
 	}
 	env["XDG_CONFIG_HOME"] = filepath.Join(source, "config")
 	env["XDG_STATE_HOME"] = filepath.Join(source, "state")
-	return mainWithRun([]string{"beam-e2e-real"}, lookup(env), os.Stdin, os.Stdout, os.Stderr,
+	return mainWithRun([]string{"rimokon-e2e-real"}, lookup(env), os.Stdin, os.Stdout, os.Stderr,
 		func(ctx context.Context, intent Intent, sources Sources, _ string, out, diagnostic io.Writer) error {
 			caseList := []journey{{"interrupted", func(ctx context.Context, r *runner, _ io.Writer) error {
 				volume := "42"
@@ -1028,11 +1028,11 @@ func TestLinkInterpreterRefusesUnsupportedEnvShebang(t *testing.T) {
 	}
 }
 
-// A real run without BEAM_E2E_HOST tests the first saved LG, as the dry
+// A real run without RIMOKON_E2E_HOST tests the first saved LG, as the dry
 // run does: the literal address in the saved profile, never a discovery.
 func TestDirectedHostDefaultsToTheFirstSavedLG(t *testing.T) {
 	values := fakeIntentEnv("", "/staged/beam")
-	delete(values, "BEAM_E2E_HOST")
+	delete(values, "RIMOKON_E2E_HOST")
 	intent, err := ParseIntent(lookup(values))
 	check(t, err)
 	same(t, intent.host, "")
@@ -1081,7 +1081,7 @@ func TestDirectedRunWithoutHostTestsTheFirstSavedLG(t *testing.T) {
 	f := setupFake(t)
 	before := f.tv.State()
 	values := genericIntentEnv("", f.intent.artifact)
-	delete(values, "BEAM_E2E_HOST")
+	delete(values, "RIMOKON_E2E_HOST")
 	intent, err := ParseIntent(lookup(values))
 	check(t, err)
 	var out, diag bytes.Buffer
@@ -1093,7 +1093,7 @@ func TestDirectedRunWithoutHostTestsTheFirstSavedLG(t *testing.T) {
 	}
 	includes(t, out.String(), "PASS selected")
 	// By its name: people paste this into issues.
-	includes(t, diag.String(), "e2e: BEAM_E2E_HOST isn't set: testing the first LG TV in the config, called "+f.name+"\n")
+	includes(t, diag.String(), "e2e: RIMOKON_E2E_HOST isn't set: testing the first LG TV in the config, called "+f.name+"\n")
 	if strings.Contains(diag.String()+out.String(), f.tv.Host()) {
 		t.Fatalf("the run printed the TV's address:\n%s%s", out.String(), diag.String())
 	}
@@ -1102,7 +1102,7 @@ func TestDirectedRunWithoutHostTestsTheFirstSavedLG(t *testing.T) {
 
 func TestDirectedRunSelectsJourneysByName(t *testing.T) {
 	values := fakeIntentEnv("192.0.2.20", "/staged/beam")
-	values["BEAM_E2E_RUN"] = "cast|^mute_"
+	values["RIMOKON_E2E_RUN"] = "cast|^mute_"
 	intent, err := ParseIntent(lookup(values))
 	check(t, err)
 	var names []string
@@ -1112,19 +1112,19 @@ func TestDirectedRunSelectsJourneysByName(t *testing.T) {
 	same(t, names, []string{"mute_and_unmute", "cast_a_file_and_stop", "cast_a_queue_next_jump_and_prev", "cast_a_link_and_stop", "web_cast_with_the_token", "cast_right_after_wake_on_lan"})
 	same(t, len(selectJourneys(directedJourneys, nil)), len(directedJourneys))
 	for _, bad := range []string{"(", "[a", `\`} {
-		values["BEAM_E2E_RUN"] = bad
-		if _, err := ParseIntent(lookup(values)); err == nil || !strings.Contains(err.Error(), "BEAM_E2E_RUN") {
-			t.Fatalf("accepted the invalid BEAM_E2E_RUN %q: %v", bad, err)
+		values["RIMOKON_E2E_RUN"] = bad
+		if _, err := ParseIntent(lookup(values)); err == nil || !strings.Contains(err.Error(), "RIMOKON_E2E_RUN") {
+			t.Fatalf("accepted the invalid RIMOKON_E2E_RUN %q: %v", bad, err)
 		}
 	}
 	// A pattern that selects nothing stops before the run reads anything.
-	values["BEAM_E2E_RUN"] = "no_such_journey"
+	values["RIMOKON_E2E_RUN"] = "no_such_journey"
 	intent, err = ParseIntent(lookup(values))
 	check(t, err)
 	parent := t.TempDir()
 	var out, diag bytes.Buffer
 	err = runJourneys(context.Background(), intent, Sources{filepath.Join(parent, "missing"), filepath.Join(parent, "learned")}, parent, &out, &diag, directedJourneys)
-	if err == nil || !strings.Contains(err.Error(), "BEAM_E2E_RUN matches none of the journeys") {
+	if err == nil || !strings.Contains(err.Error(), "RIMOKON_E2E_RUN matches none of the journeys") {
 		t.Fatalf("an empty selection didn't stop the run: %v", err)
 	}
 	same(t, out.String(), "")
@@ -1137,7 +1137,7 @@ func TestDirectedRunSelectionOnFakeDevices(t *testing.T) {
 	f := setupFake(t)
 	before := f.tv.State()
 	values := fakeIntentEnv(f.tv.Host(), f.intent.artifact)
-	values["BEAM_E2E_RUN"] = "^b"
+	values["RIMOKON_E2E_RUN"] = "^b"
 	intent, err := ParseIntent(lookup(values))
 	check(t, err)
 	var ran []string
@@ -1147,7 +1147,7 @@ func TestDirectedRunSelectionOnFakeDevices(t *testing.T) {
 	var out, diag bytes.Buffer
 	check(t, runJourneys(context.Background(), intent, f.sources, f.parent, &out, &diag, []journey{record("a"), record("b1"), record("cb"), record("b2")}))
 	same(t, ran, []string{"b1", "b2"})
-	includes(t, out.String(), "summary: 2 passed, 0 failed, 0 skipped (BEAM_E2E_RUN chose 2 of 4)\n")
+	includes(t, out.String(), "summary: 2 passed, 0 failed, 0 skipped (RIMOKON_E2E_RUN chose 2 of 4)\n")
 	f.verify(t, before)
 }
 

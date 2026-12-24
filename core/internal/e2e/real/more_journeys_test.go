@@ -62,7 +62,7 @@ func TestGenericScreenshotJourneysOnFakeDevices(t *testing.T) {
 	f := setupFake(t)
 	before := f.tv.State()
 	values := genericIntentEnv(f.tv.Host(), f.intent.artifact)
-	values["BEAM_E2E_SCREENSHOT"] = "1"
+	values["RIMOKON_E2E_SCREENSHOT"] = "1"
 	intent, err := ParseIntent(lookup(values))
 	check(t, err)
 	var out, diag bytes.Buffer
@@ -198,7 +198,7 @@ func TestNewJourneysAllowlist(t *testing.T) {
 		}
 	}
 	values := genericIntentEnv("127.80.1.20", "/staged/beam")
-	values["BEAM_E2E_SCREENSHOT"], values["BEAM_E2E_PUBLIC_YOUTUBE"] = "1", "1"
+	values["RIMOKON_E2E_SCREENSHOT"], values["RIMOKON_E2E_PUBLIC_YOUTUBE"] = "1", "1"
 	intent, err := ParseIntent(lookup(values))
 	check(t, err)
 	r.intent = intent
@@ -216,14 +216,14 @@ func TestNewJourneysAllowlist(t *testing.T) {
 		}
 	}
 	same(t, optionalPublicDomain(r, []string{"cast", publicShortLink}), publicLinkDomains)
-	values["BEAM_E2E_4K"] = "1"
+	values["RIMOKON_E2E_4K"] = "1"
 	intent, err = ParseIntent(lookup(values))
 	check(t, err)
 	r.intent = intent
 	same(t, allowedArgs(r, []string{"cast", public4KLink}), true)
-	delete(values, "BEAM_E2E_PUBLIC_YOUTUBE")
-	if _, err = ParseIntent(lookup(values)); err == nil || !strings.Contains(err.Error(), "BEAM_E2E_PUBLIC_YOUTUBE") {
-		t.Fatalf("BEAM_E2E_4K without the public opt-in: %v", err)
+	delete(values, "RIMOKON_E2E_PUBLIC_YOUTUBE")
+	if _, err = ParseIntent(lookup(values)); err == nil || !strings.Contains(err.Error(), "RIMOKON_E2E_PUBLIC_YOUTUBE") {
+		t.Fatalf("RIMOKON_E2E_4K without the public opt-in: %v", err)
 	}
 }
 
@@ -351,7 +351,7 @@ func TestOffVolFailure(t *testing.T) {
 // The README's journey counts are the lists' (#611's review found one
 // wrong).
 func TestReadmeJourneyCounts(t *testing.T) {
-	text, err := os.ReadFile(filepath.Join("..", "..", "..", "cmd", "beam-e2e-real", "README.md"))
+	text, err := os.ReadFile(filepath.Join("..", "..", "..", "cmd", "rimokon-e2e-real", "README.md"))
 	check(t, err)
 	for mode, list := range map[string][]journey{"Directed LG": directedJourneys, "Directed Sonos": directedSpeakerJourneys, "Generic LG": genericJourneys} {
 		includes(t, string(text), fmt.Sprintf("| %s, %d journeys |", mode, len(list)))
@@ -372,19 +372,19 @@ func TestSleepTimerNeedsWakeToSet(t *testing.T) {
 	if err := runJourneys(context.Background(), intent, f.sources, f.parent, &out, &diag, journeysNamed(t, genericJourneys, "sleep_timer_set_and_cancel")); err != nil {
 		t.Fatalf("%v\n%s\n%s", err, out.String(), diag.String())
 	}
-	includes(t, out.String(), "SKIP sleep_timer_set_and_cancel: no timer was set before, and none is set now, as a stalled run would leave the TV off: real LG power journeys require BEAM_E2E_WOL=1")
+	includes(t, out.String(), "SKIP sleep_timer_set_and_cancel: no timer was set before, and none is set now, as a stalled run would leave the TV off: real LG power journeys require RIMOKON_E2E_WOL=1")
 	f.verify(t, before)
 }
 
 // The skip says why the timer isn't set: no leave to wake, or no MAC to wake by.
 func TestSleepTimerSkipReason(t *testing.T) {
 	r := &runner{intent: Intent{generic: true}}
-	if err := sleepTimerAllowed(r); err == nil || !strings.Contains(err.Error(), "require BEAM_E2E_WOL=1") {
+	if err := sleepTimerAllowed(r); err == nil || !strings.Contains(err.Error(), "require RIMOKON_E2E_WOL=1") {
 		t.Fatalf("without wake: %v", err)
 	}
 	r.intent.wake = true
 	err := sleepTimerAllowed(r)
-	if err == nil || strings.Contains(err.Error(), "BEAM_E2E_WOL") || !strings.Contains(err.Error(), "MAC isn't saved") {
+	if err == nil || strings.Contains(err.Error(), "RIMOKON_E2E_WOL") || !strings.Contains(err.Error(), "MAC isn't saved") {
 		t.Fatalf("with wake and no MAC: %v", err)
 	}
 	r.selection.TV.MAC = "02:00:00:00:00:20"

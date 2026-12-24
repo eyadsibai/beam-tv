@@ -27,7 +27,7 @@
           src = lib.cleanSource ./.;
           modRoot = "core";
           vendorHash = null;
-          ldflags = [ "-s" "-w" "-X" "github.com/eyadsibai/beam-tv/core/internal/version.release=v${version}" ];
+          ldflags = [ "-s" "-w" "-X" "github.com/eyadsibai/rimokon/core/internal/version.release=v${version}" ];
           # Match release builds and their Linux getent resolver fallback.
           env.CGO_ENABLED = "0";
           # Installing builds the program and no more: its tests take 20 minutes or more, and some go by
@@ -39,6 +39,8 @@
           # The tests' simulated TVs (core/cmd/*-sim): built and tested, not shipped
           postInstall = ''
             rm $out/bin/*-sim $out/bin/contract-shards
+            # Go names the program after its folder, cmd/rimokon; the packages take it as beam
+            mv $out/bin/rimokon $out/bin/beam
           '';
           # The Go tests replay frozen compatibility fixtures and run the native contracts.
           # The D-Bus client's strict tests on Linux and Darwin
@@ -53,14 +55,14 @@
             ++ lib.optionals stdenv.hostPlatform.isLinux [ dbus iproute2 ]
             ++ lib.optionals stdenv.hostPlatform.isDarwin [ lsof procps dbus ];
           # Without one of them its tests fail, rather than skip and leave the build green
-          env.BEAM_CONTRACT_STRICT = "1";
+          env.RIMOKON_CONTRACT_STRICT = "1";
           # They need a network of their own; a builder that can't give one (macOS) runs none of them
-          env.BEAM_TEST_OWN_NETWORK = "0";
+          env.RIMOKON_TEST_OWN_NETWORK = "0";
           # Linux's builder gives one, so they run here too. The settings' full-disk test mounts a
           # disk of its own with util-linux's unshare and mount, by path: util-linux stays off the
           # tests' PATH
-          env.BEAM_TEST_UNSHARE = lib.optionalString stdenv.hostPlatform.isLinux "${util-linux}/bin/unshare";
-          env.BEAM_TEST_MOUNT = lib.optionalString stdenv.hostPlatform.isLinux "${util-linux}/bin/mount";
+          env.RIMOKON_TEST_UNSHARE = lib.optionalString stdenv.hostPlatform.isLinux "${util-linux}/bin/unshare";
+          env.RIMOKON_TEST_MOUNT = lib.optionalString stdenv.hostPlatform.isLinux "${util-linux}/bin/mount";
           __darwinAllowLocalNetworking = true;
           meta = {
             description = "Beam's Go program";
@@ -98,15 +100,15 @@
           # PATH stays as it was.
           checkPhase = let
             ownNetwork = lib.optionalString stdenvNoCC.hostPlatform.isLinux
-              "BEAM_TEST_OWN_NETWORK=1 UNSHARE=${util-linux}/bin/unshare IP=${iproute2}/bin/ip sh tests/own-network.sh";
+              "RIMOKON_TEST_OWN_NETWORK=1 UNSHARE=${util-linux}/bin/unshare IP=${iproute2}/bin/ip sh tests/own-network.sh";
           in ''
             runHook preCheck
             ln -s ${beam-core}/bin/beam .local/bin/beam
-            export BEAM_BIN=${beam-core}/bin/beam
+            export RIMOKON_BIN=${beam-core}/bin/beam
             export GOCACHE="$TMPDIR/beam-go-cache"
             # The wrapper has no C compiler. Native checks are offline.
             export CGO_ENABLED=0 GOPROXY=off GOTOOLCHAIN=local
-            export BEAM_NO_DISCOVERY=1 BEAM_CONTRACT_STRICT=1
+            export BEAM_NO_DISCOVERY=1 RIMOKON_CONTRACT_STRICT=1
             command -v node >/dev/null
             command -v fish >/dev/null
             command -v zsh >/dev/null
@@ -126,8 +128,8 @@
             # full-disk test mounts a disk of its own with util-linux's unshare and mount, by path,
             # as the rest of util-linux stays off the tests' PATH.
             ${lib.optionalString stdenvNoCC.hostPlatform.isLinux ''
-              BEAM_BIN=${beam-core}/bin/beam BEAM_CONTRACT_STRICT=1 BEAM_TEST_OWN_NETWORK=1 \
-                BEAM_TEST_UNSHARE=${util-linux}/bin/unshare BEAM_TEST_MOUNT=${util-linux}/bin/mount \
+              RIMOKON_BIN=${beam-core}/bin/beam RIMOKON_CONTRACT_STRICT=1 RIMOKON_TEST_OWN_NETWORK=1 \
+                RIMOKON_TEST_UNSHARE=${util-linux}/bin/unshare RIMOKON_TEST_MOUNT=${util-linux}/bin/mount \
                 PATH="${lib.makeBinPath [ dbus iproute2 ]}:$PATH" \
                 CGO_ENABLED=0 GOCACHE="$TMPDIR/beam-go-cache" GOPROXY=off GOTOOLCHAIN=local \
                 ${go}/bin/go -C core test -timeout 30m -count=1 -v ./internal/contract/...
@@ -234,7 +236,7 @@
         checkPhase = ''
           runHook preCheck
           export GOFLAGS="''${GOFLAGS//-trimpath/}"
-          export BEAM_TEST_PS="${procps}/bin/ps"
+          export RIMOKON_TEST_PS="${procps}/bin/ps"
           go test -count=1 -v -vet=off -p 1 -ldflags="''${ldflags[*]}" ./...
           runHook postCheck
         '';
@@ -277,9 +279,9 @@
           checkPhase = ''
             runHook preCheck
             export BEAM_NO_DISCOVERY=1 CGO_ENABLED=0 GOPROXY=off GOTOOLCHAIN=local GOCACHE="$TMPDIR/beam-go-cache"
-            export BEAM_TEST_PS="${procps}/bin/ps"
+            export RIMOKON_TEST_PS="${procps}/bin/ps"
             echo "Darwin DLNA artifact: ${beam-core}/bin/beam"
-            BEAM_BIN=${beam-core}/bin/beam BEAM_CONTRACT_STRICT=1 BEAM_NIX_DARWIN_WITNESS=${sandboxWitness} \
+            RIMOKON_BIN=${beam-core}/bin/beam RIMOKON_CONTRACT_STRICT=1 RIMOKON_NIX_DARWIN_WITNESS=${sandboxWitness} \
               ${go}/bin/go -C core test -count=1 -v ./internal/contract/dlna
             runHook postCheck
           '';

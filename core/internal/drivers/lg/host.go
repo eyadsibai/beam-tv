@@ -10,12 +10,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/device"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/discover"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/pair"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/previous"
+	"github.com/eyadsibai/rimokon/core/internal/device"
+	"github.com/eyadsibai/rimokon/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/shared/discover"
+	"github.com/eyadsibai/rimokon/core/internal/shared/pair"
+	"github.com/eyadsibai/rimokon/core/internal/shared/previous"
+	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
 )
 
 const mdnsName = "LGwebOSTV.local"
@@ -127,7 +127,7 @@ func remember(host string) {
 	if override() != "" {
 		return
 	}
-	if err := config.SaveTVConf("lg", host, macOf(host)); err != nil && !beamlog.NotSaved("lg", err) {
+	if err := config.SaveTVConf("lg", host, macOf(host)); err != nil && !rimokonlog.NotSaved("lg", err) {
 		debug(fmt.Sprintf("couldn't save the TV's address: %v", err))
 	}
 }

@@ -110,17 +110,17 @@ func TestRunPassesExactlyItsPackagesToUncachedStrictGoTest(t *testing.T) {
 	script := "#!" + shell + "\n" +
 		"case $1 in\n" +
 		"list) printf '%s\\n' " + strings.Join(packages, " ") + " ;;\n" +
-		"test) printf '%s\\n' \"$@\" > \"$BEAM_TEST_SHARD_LOG\"; exit \"${BEAM_TEST_SHARD_EXIT:-0}\" ;;\n" +
+		"test) printf '%s\\n' \"$@\" > \"$RIMOKON_TEST_SHARD_LOG\"; exit \"${RIMOKON_TEST_SHARD_EXIT:-0}\" ;;\n" +
 		"*) exit 9 ;;\n" +
 		"esac\n"
 	if err := os.WriteFile(filepath.Join(dir, "go"), []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir)
-	t.Setenv("BEAM_TEST_SHARD_LOG", log)
-	t.Setenv("BEAM_TEST_SHARD_EXIT", "0")
-	t.Setenv("BEAM_BIN", filepath.Join(dir, "beam"))
-	t.Setenv("BEAM_CONTRACT_STRICT", "1")
+	t.Setenv("RIMOKON_TEST_SHARD_LOG", log)
+	t.Setenv("RIMOKON_TEST_SHARD_EXIT", "0")
+	t.Setenv("RIMOKON_BIN", filepath.Join(dir, "beam"))
+	t.Setenv("RIMOKON_CONTRACT_STRICT", "1")
 	shards, err := plan(packages)
 	if err != nil {
 		t.Fatal(err)
@@ -139,7 +139,7 @@ func TestRunPassesExactlyItsPackagesToUncachedStrictGoTest(t *testing.T) {
 		t.Fatalf("go test arguments: %q (%v), want %q", got, err, want)
 	}
 
-	t.Setenv("BEAM_TEST_SHARD_EXIT", "7")
+	t.Setenv("RIMOKON_TEST_SHARD_EXIT", "7")
 	var failed *exec.ExitError
 	if err := run([]string{"run", "job:1/3"}); !errors.As(err, &failed) || failed.ExitCode() != 7 {
 		t.Fatalf("test failure was lost: %v", err)
@@ -148,8 +148,8 @@ func TestRunPassesExactlyItsPackagesToUncachedStrictGoTest(t *testing.T) {
 	if err := os.Remove(log); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("BEAM_BIN", "")
-	if err := run([]string{"run", "job:1/3"}); err == nil || !strings.Contains(err.Error(), "BEAM_BIN") {
+	t.Setenv("RIMOKON_BIN", "")
+	if err := run([]string{"run", "job:1/3"}); err == nil || !strings.Contains(err.Error(), "RIMOKON_BIN") {
 		t.Fatalf("missing artifact defaulted to source build: %v", err)
 	}
 	if _, err := os.Stat(log); !os.IsNotExist(err) {

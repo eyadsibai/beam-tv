@@ -25,7 +25,7 @@ To measure it yourself:
 
 ```sh
 cd core
-CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o /tmp/beam ./cmd/beam
+CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o /tmp/beam ./cmd/rimokon
 ls -l /tmp/beam
 ldd /tmp/beam                       # "not a dynamic executable"
 mkdir -p /tmp/beam-home
