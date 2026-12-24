@@ -212,3 +212,15 @@ func (p *pipeState) ytFollow(on bool) {
 	}
 	p.sayPlaying()
 }
+
+// endPlaying drops the link to YouTube, and any seek not sent yet, as the pipe ends.
+func (p *pipeState) endPlaying() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.yt.link != nil {
+		p.yt.link.stop()
+	}
+	p.yt.queuedSeek = nil
+	p.yt.videoRevision++
+	p.yt.seekRevision++
+}

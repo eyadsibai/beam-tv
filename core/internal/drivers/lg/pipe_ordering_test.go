@@ -498,3 +498,10 @@ func TestPipeSeekWaitingForLinkLockSurvivesFreshSameVideoReport(t *testing.T) {
 		t.Errorf("sending after a fresh report changed the position to %g, reported=%t", p.yt.position, p.yt.reported)
 	}
 }
+
+// shotRequest is the id of a request for a screenshot, if text is one.
+func shotRequest(text string) (id string, ok bool) {
+	var req struct{ ID, URI string }
+	ok = json.Unmarshal([]byte(text), &req) == nil && strings.HasSuffix(req.URI, "/executeOneShot")
+	return req.ID, ok
+}

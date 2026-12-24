@@ -3,6 +3,7 @@ package lg
 import (
 	"bufio"
 	"context"
+	"io"
 	"strconv"
 	"sync"
 	"time"
@@ -11,8 +12,10 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/py"
 )
 
+// pipeState is what the pipe knows of the TV, and its output: the watcher writes it, the
+// input loop and the seeks read it and add to it.
 type pipeState struct {
-	mu          sync.Mutex
+	mu          sync.Mutex // all that follows, and each line written to out
 	keyboard    bool
 	app         string
 	appRevision uint64
@@ -40,6 +43,12 @@ type pipeState struct {
 	saidPlaying string // the last "playing" line, as sent
 	host        string
 	lookupTitle func(string) (string, string)
+}
+
+func newPipeState(out io.Writer, host string) *pipeState {
+	p := &pipeState{out: bufio.NewWriter(out), host: host, lookupTitle: youtubeTitle}
+	p.yt.rate = 1
+	return p
 }
 
 // emit prints one JSON line (json.dumps of the fields, in order).
