@@ -151,12 +151,15 @@ func (b *Beam) endQueues() {
 
 // pressCommand runs a beam command for a press, made times times, which does nothing once it's too late.
 func (b *Beam) pressCommand(t turn, times int, args ...string) answer {
-	ok, msg := b.runWith([]string{keypress.Command(t.made, times)}, b.argv(b.TV, args...), usual, "")
+	ok, msg := b.runWith([]string{keypress.Command(t.made, times), keypress.NoPairing}, b.argv(b.TV, args...), usual, "")
 	t.queue.mu.Lock()
 	t.queue.ran = time.Now()
 	t.queue.mu.Unlock()
-	if !ok && strings.HasSuffix(msg, keypress.ErrLate.Error()) {
+	switch {
+	case !ok && strings.HasSuffix(msg, keypress.ErrLate.Error()):
 		msg = silent
+	case !ok && strings.HasSuffix(msg, keypress.ErrNotPaired.Error()):
+		msg = keypress.ErrNotPaired.Error()
 	}
 	return answer{ok: ok, msg: msg}
 }

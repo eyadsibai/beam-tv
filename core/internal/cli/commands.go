@@ -48,6 +48,10 @@ func (c *command) report(w io.Writer, cmd string, err error, asFailed bool) int 
 	if errors.Is(err, context.Canceled) { // stopped by a signal (untilSignal): nothing to say
 		return 130
 	}
+	if errors.Is(err, device.ErrNotPaired) && !keypress.MayPair() {
+		fmt.Fprintf(w, "%s: %v\n", naming.Command(), keypress.ErrNotPaired)
+		return 1
+	}
 	if what, ok := unsupported(err); ok {
 		return c.cantDoTo(w, what)
 	}
@@ -102,7 +106,11 @@ func (c *command) failed(cmd string, err error) int { return c.report(c.stderr, 
 
 // connect opens a session, saying why when it can't: then code is the exit code.
 func (c *command) connect(ctx context.Context, stderr io.Writer) (s device.Session, code int) {
-	s, err := c.openBy(ctx, stderr, func(ctx context.Context) (device.Session, error) { return c.drv.Connect(ctx, device.PairIfNeeded) })
+	mode := device.PairIfNeeded
+	if !keypress.MayPair() {
+		mode = device.PairSaved
+	}
+	s, err := c.openBy(ctx, stderr, func(ctx context.Context) (device.Session, error) { return c.drv.Connect(ctx, mode) })
 	if err != nil {
 		return nil, c.report(stderr, "", err, false)
 	}
