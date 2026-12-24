@@ -11,11 +11,7 @@ import (
 // from inputs that are fixed: the image by digest, an Arch archive snapshot, Omarchy by commit.
 func TestPluginQMLRunsOnCI(t *testing.T) {
 	w := ciWorkflowRead(t, ".github/workflows/ci.yml")
-	_, step, ok := strings.Cut(w.jobs["checks"], "      - name: Plugin QML with Quickshell and qmllint\n")
-	if !ok {
-		t.Fatal("the checks job has no plugin QML step")
-	}
-	step, _, _ = strings.Cut(step, "\n      - ")
+	step := proofStep(t, w.jobs["checks"], "./internal/contract/plugin")
 	ciWorkflowContains(t, "the plugin QML step", step,
 		"-e RIMOKON_PLUGIN_QML=1", "-e OMARCHY_PATH=/omarchy",
 		"fetch -q --depth 1 https://github.com/omacom/omarchy 9cf54d3968224fa84cb3e8e8c326b62a0f6f4a6c", "archlinux@sha256:",

@@ -224,7 +224,13 @@ func (s *youtubeStart) poll(until time.Time) (string, error) {
 
 // stop stops the app over DIAL, and waits until it no longer runs, or the deadline.
 func (s *youtubeStart) stop() error {
-	if err := dialStop(s.host, "YouTube", s.timeout()); err != nil { // the TV answers DIAL, but won't stop it
+	if err := dialStop(s.host, "YouTube", s.timeout()); err != nil {
+		// The app may have exited since the last poll. Only a missing
+		// run on DELETE means it has already stopped.
+		var response urlopen.HTTPError
+		if errors.As(err, &response) && response.Code == http.StatusNotFound {
+			return nil
+		}
 		return youtubeError{fmt.Sprintf("couldn't stop the TV's YouTube app over DIAL to start it again (%v)", err)}
 	}
 	for s.left() > 0 {

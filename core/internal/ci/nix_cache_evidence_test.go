@@ -136,7 +136,7 @@ func TestNixCheckedArtifactRequiresOwnNetwork(t *testing.T) {
 }
 
 func TestNixCachedCheckedArtifactStillRuns(t *testing.T) {
-	step := nixStep(t, nixJob(t), "Build and run")
+	step := proofStep(t, nixJob(t), "nix build .#default")
 	script := ciWorkflowScript(t, step)
 	const buildCommand = "nix build .#default\n"
 	if !strings.HasPrefix(script, "set -o pipefail\n"+buildCommand) {

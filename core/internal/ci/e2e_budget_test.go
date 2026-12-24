@@ -19,7 +19,7 @@ func TestHostedE2EHasTimeForSlowApt(t *testing.T) {
 	if !regexp.MustCompile(`(?m)^    timeout-minutes: 30$`).MatchString(header) {
 		t.Error("E2E job needs thirty minutes for slow apt, simulator tests and runner setup")
 	}
-	step := proofStep(t, job, "End-to-end tests against the simulator")
+	step := proofStep(t, job, "tests/e2e/run -v")
 	if !regexp.MustCompile(`(?m)^        timeout-minutes: 15$`).MatchString(step) {
 		t.Error("E2E simulator step needs its own fifteen-minute timeout")
 	}

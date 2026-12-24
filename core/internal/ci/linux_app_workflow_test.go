@@ -45,11 +45,7 @@ func TestLinuxAppWorkflowRunsNativeTests(t *testing.T) {
 // scratch repo without requiring another user or changing the host's config.
 func TestLinuxAppWorkflowBuildsTrustedCheckout(t *testing.T) {
 	job := nativeJob(t, ciPlanRead(t, ".github/workflows/ci.yml"), "linux-app")
-	_, tail, ok := strings.Cut(job, "      - name: Build beam, as the releases are\n")
-	if !ok {
-		t.Fatal("missing native Linux app build")
-	}
-	step, _, _ := strings.Cut(tail, "\n      - ")
+	step := proofStep(t, job, "go build")
 	var script string
 	if strings.Contains(step, "        run: |\n") {
 		script = ciWorkflowScript(t, step)

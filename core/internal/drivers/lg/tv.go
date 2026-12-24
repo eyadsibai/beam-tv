@@ -65,6 +65,7 @@ func (e tvError) Error() string { return e.text }
 // TV is an SSAP connection to the TV.
 type TV struct {
 	conf          tvConf
+	peerMAC       string // observed once on this SSAP connection, before registering
 	host          string
 	port          string    // the TV's TLS port, 3001 (tests change it)
 	began         time.Time // when it began to connect
@@ -173,7 +174,7 @@ func (tv *TV) dial(ctx context.Context) error {
 		tv.close()
 		return err
 	}
-	remember(tv.host)
+	tv.conf.remember(tv.host, tv.peerMAC)
 	tv.times = [3]time.Time{t0, t1, time.Now()}
 	return nil
 }
@@ -311,6 +312,37 @@ func (tv *TV) registerWithin(ctx context.Context, quiet bool) error {
 	return err
 }
 
+// checkPeer inspects the neighbour of the actual socket, after connecting.
+// A routed peer may have no local entry. Only a known mismatch is evidence
+// that another TV now answers at this address.
+func (tv *TV) checkPeer(conn *ws.Conn) (string, error) {
+	// Only an override to a different address has its own pairing.
+	// Naming the saved address explicitly still uses the saved key.
+	if host := override(); host != "" && host == tv.host && host != tv.conf.host {
+		return "", nil
+	}
+	peer, ok := conn.RemoteAddr().(*net.TCPAddr)
+	if !ok {
+		return "", nil
+	}
+	mac := macOf(peer.AddrPort().Addr().Unmap().String())
+	if tv.conf.mismatch(mac) {
+		return "", errOtherLG
+	}
+	return mac, nil
+}
+
+// Both ordinary and saved-key-only registrations pass this gate. No pairing
+// data goes over the socket until its peer has been checked.
+func (tv *TV) sendRegistration(payload map[string]any) error {
+	mac, err := tv.checkPeer(tv.ws)
+	if err != nil {
+		return err
+	}
+	tv.peerMAC = mac
+	return tv.send(map[string]any{"type": "register", "id": "register", "payload": payload})
+}
+
 func registrationPayload() map[string]any {
 	return map[string]any{"forcePairing": false, "pairingType": "PROMPT",
 		"manifest": map[string]any{"manifestVersion": 1, "appVersion": "1.1", "permissions": permissions}}
@@ -329,7 +361,10 @@ func (tv *TV) register(quiet bool) error {
 	} else if quiet {
 		return errNotPaired
 	}
-	if err := tv.send(map[string]any{"type": "register", "id": "register", "payload": payload}); err != nil {
+	if err := tv.sendRegistration(payload); err != nil {
+		if errors.Is(err, device.ErrRefused) {
+			return err
+		}
 		return device.Wrap(device.ErrUnreachable, fmt.Sprintf("pairing failed: %v", err), err)
 	}
 	return tv.awaitRegistration(quiet, keyfile, 120*time.Second)
@@ -523,7 +558,15 @@ func (tv *TV) buttons() (*ws.Conn, error) {
 	if strings.HasPrefix(path, "ws://") { // newer firmware only serves TLS on 3001
 		path = "wss://" + strings.Replace(path[5:], ":3000/", ":3001/", 1)
 	}
-	return openWS(context.Background(), path, 10*time.Second, "pointer socket")
+	conn, err := openWS(context.Background(), path, 10*time.Second, "pointer socket")
+	if err != nil {
+		return nil, err
+	}
+	if _, err := tv.checkPeer(conn); err != nil {
+		conn.Abort()
+		return nil, err
+	}
+	return conn, nil
 }
 
 // buttonsCtx is buttons, given up on when ctx is done first: it returns ctx.Err() at

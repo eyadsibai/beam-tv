@@ -108,7 +108,7 @@ func TestReleaseStopsOnAnAURPackageItCantFillIn(t *testing.T) {
 
 // The release may only run once the repository has the name that its packages have.
 func TestReleaseWaitsForTheRepositorysNewName(t *testing.T) {
-	script := ciWorkflowScript(t, proofStep(t, ciWorkflowRead(t, ".github/workflows/release.yml").jobs["linux-ci"], "Require the repository to have the packages' address"))
+	script := ciWorkflowScript(t, proofStep(t, ciWorkflowRead(t, ".github/workflows/release.yml").jobs["linux-ci"], "rename the repository first"))
 	for repository, goesOn := range map[string]bool{
 		"eyadsibai/rimokon": true, "eyadsibai/" + "beam-tv": false, "eyadsibai/rimo": false,
 	} {

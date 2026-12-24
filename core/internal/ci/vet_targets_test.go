@@ -15,11 +15,7 @@ func TestGoJobVetsLinuxAndDarwin(t *testing.T) {
 	if !strings.Contains(job, "runs-on: ubuntu-") {
 		t.Error("the default Go vet command must run on Linux")
 	}
-	_, step, found := strings.Cut(job, "      - name: go vet\n")
-	if !found {
-		t.Fatal("missing go vet step in the Go job")
-	}
-	step, _, _ = strings.Cut(step, "\n      - ")
+	step := proofStep(t, job, "go vet ./...")
 	if !strings.Contains(step, "working-directory: core") {
 		t.Error("go vet must run in the core module")
 	}

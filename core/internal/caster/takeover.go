@@ -213,6 +213,33 @@ type addRecovery struct {
 }
 
 func (s *Service) do(cmd string, args []any, opts *py.Object) error {
+	switch cmd {
+	case messageCheck, messageHold, messageReturn, messageTimeout:
+		return s.filmCommand(cmd, opts)
+	}
+	if f := s.film; f != nil {
+		switch cmd {
+		case "pause":
+			f.playing = false // don't automatically resume after an explicit pause
+		case "remove":
+			p := s.player.(*queuePlayer)
+			if i, ok, _ := p.numbered(args, 0); ok && i == p.index {
+				s.film = nil
+			}
+		case "add":
+			if active(s.player.(*queuePlayer).state) {
+				break // only appending to the queue
+			}
+			fallthrough
+		case "next", "prev", "jump", "play", "resume", "restart", "toggle", "stop", "clear":
+			if !f.resuming {
+				if err := ClearMessage(f.name); err != nil {
+					return err
+				}
+			}
+			s.film = nil
+		}
+	}
 	if cmd != addAfterResume && cmd != resumeForAdd {
 		s.freshForRecovery = false
 		s.recovery = addRecovery{}

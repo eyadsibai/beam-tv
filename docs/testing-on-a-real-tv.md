@@ -109,6 +109,17 @@ Not tried yet. Record the model and webOS version with the result:
 | The same with `rimokon -t living notify --wake "Dinner is ready"` | The toast is on screen long enough to read | `rimokon off` |
 | `rimokon tv screen off`, then `rimokon -t living notify --wake "Dinner is ready"` | The picture comes back, and then the toast | Nothing |
 
+### Full-screen messages
+
+With the owner's permission, start on a known input and show a short
+English and Arabic message. Check the size, colours, joining and direction
+against the local `--save` preview. Check expiry, Ctrl-C and `message --clear`
+from another terminal. Verify the previous input returns where supported.
+Switch apps during a message and check that the new app stays in front.
+During a single Rimokon film, check that the default command refuses and
+`--over` pauses and resumes at the same place. Repeat with the film paused.
+With the TV in standby, check that it stays asleep. Restore the initial state.
+
 ### Picture and sound
 
 | Do | You should see or hear | Put back |
