@@ -193,7 +193,7 @@ func (b *beam) explainWords(words []string, snapshot config.DispatchSettings, ou
 		plan.Incomplete("casting targets depend on the caster's options and media capabilities")
 		return plan, 0
 	}
-	if o == opYoutubeSearch && (!slices.Contains(rest, "--on-tv") || kind != "lg") {
+	if l.searchesHere(kind) {
 		plan.Incomplete("search depends on the local search provider")
 		return plan, 0
 	}

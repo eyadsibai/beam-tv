@@ -230,3 +230,23 @@ func TestOrder_ExplainSaysWhatOldSettingsNeed(t *testing.T) {
 		t.Errorf("%+v", plan)
 	}
 }
+
+// After --, --on-tv is a word to look for: the results are listed here, and no TV is asked.
+func TestOrder_ExplainReadsTheWordsAfterTheDelimiter(t *testing.T) {
+	t.Parallel()
+	h := orderHome(t, orderTVs, nil)
+	for _, tc := range []struct {
+		args    []string
+		targets int
+	}{
+		{[]string{"youtube", "search", "--", "--on-tv"}, 0},
+		{[]string{"youtube", "search", "cats", "--", "--on-tv"}, 0},
+		{[]string{"youtube", "search", "--on-tv", "--", "cats"}, 1},
+		{[]string{"youtube", "search", "--on-tv", "--", "--on-tv"}, 1},
+	} {
+		plan := readExplain(t, h.Beam(append([]string{"explain", "--json"}, tc.args...)...), 0)
+		if len(plan.Targets) != tc.targets {
+			t.Errorf("%q: explain names %+v; the command asks %d TVs", tc.args, plan.Targets, tc.targets)
+		}
+	}
+}
