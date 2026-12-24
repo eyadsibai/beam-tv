@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/testguard"
+	"github.com/eyadsibai/rimokon/core/internal/testguard"
 )
 
 func TestMain(m *testing.M) { testguard.Main(m) }
@@ -27,7 +27,7 @@ func requireAss(t *testing.T) {
 		if ok {
 			return
 		}
-		if os.Getenv("BEAM_CONTRACT_STRICT") == "1" || os.Getenv("RIMOKON_CONTRACT_STRICT") == "1" {
+		if os.Getenv("RIMOKON_CONTRACT_STRICT") == "1" || os.Getenv("RIMOKON_CONTRACT_STRICT") == "1" {
 			t.Fatal(why)
 		}
 		t.Skip(why)

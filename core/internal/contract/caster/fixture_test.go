@@ -24,10 +24,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/contract"
-	castsim "github.com/eyadsibai/beam-tv/core/internal/sim/cast"
-	dlnasim "github.com/eyadsibai/beam-tv/core/internal/sim/dlna"
-	"github.com/eyadsibai/beam-tv/core/internal/sim/simkit"
+	"github.com/eyadsibai/rimokon/core/internal/contract"
+	castsim "github.com/eyadsibai/rimokon/core/internal/sim/cast"
+	dlnasim "github.com/eyadsibai/rimokon/core/internal/sim/dlna"
+	"github.com/eyadsibai/rimokon/core/internal/sim/simkit"
 )
 
 type object = map[string]any

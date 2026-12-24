@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/contract"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/term"
+	"github.com/eyadsibai/rimokon/core/internal/contract"
+	"github.com/eyadsibai/rimokon/core/internal/shared/term"
 )
 
 func remoteInTerminal(ctx context.Context, r *runner, _ io.Writer) (err error) {

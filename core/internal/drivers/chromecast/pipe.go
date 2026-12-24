@@ -11,11 +11,11 @@ import (
 	"sync"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/device"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/castv2"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/jsonv"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/textfmt"
+	"github.com/eyadsibai/rimokon/core/internal/device"
+	"github.com/eyadsibai/rimokon/core/internal/shared/castv2"
+	"github.com/eyadsibai/rimokon/core/internal/shared/jsonv"
+	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
+	"github.com/eyadsibai/rimokon/core/internal/shared/textfmt"
 )
 
 // goodbye is how long leaving the device may take (chromecast.py's disconnect(timeout=2);
@@ -96,13 +96,13 @@ func (l *link) keep(ctx context.Context) {
 		again, err := l.again(ctx)
 		if err != nil {
 			if ctx.Err() == nil {
-				beamlog.LogSafe("chromecast", "DEBUG", "lost the connection to the device, and couldn't connect again", "")
+				rimokonlog.LogSafe("chromecast", "DEBUG", "lost the connection to the device, and couldn't connect again", "")
 			}
 			return
 		}
 		again.Follow()
 		l.set(again, true)
-		beamlog.LogSafe("chromecast", "DEBUG", "lost the connection to the device, and connected again", "")
+		rimokonlog.LogSafe("chromecast", "DEBUG", "lost the connection to the device, and connected again", "")
 	}
 }
 

@@ -18,7 +18,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/eyadsibai/beam-tv/core/internal/sim/roku"
+	"github.com/eyadsibai/rimokon/core/internal/sim/roku"
 )
 
 func main() {

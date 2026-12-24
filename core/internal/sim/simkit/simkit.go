@@ -29,7 +29,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/py"
 )
 
 // emulated is scripts/tv-emulator's own network (RFC 5737's TEST-NET-1: never a real one).

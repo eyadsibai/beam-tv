@@ -13,7 +13,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/shared/pbwire"
+	"github.com/eyadsibai/rimokon/core/internal/shared/pbwire"
 )
 
 // maxFrame is the most a message may be: far more than a TV sends (its largest are a few

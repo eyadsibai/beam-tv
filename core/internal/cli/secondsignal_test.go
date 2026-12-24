@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/shared/image"
+	"github.com/eyadsibai/rimokon/core/internal/shared/image"
 )
 
 // One Ctrl-C can arrive twice: from the terminal's process group, and from a parent that
@@ -39,7 +39,7 @@ func (slowTerminal) Remote(ctx context.Context, tty *os.File, out io.Writer) err
 func TestASecondSignalWaitsForTheRemotesTerminal(t *testing.T) {
 	for _, how := range []string{"alone", "signalled", "stoppably"} {
 		t.Run(how, func(t *testing.T) {
-			if os.Getenv("BEAM_TEST_SIGNAL_CHILD") == "1" {
+			if os.Getenv("RIMOKON_TEST_SIGNAL_CHILD") == "1" {
 				c := &command{beam: &beam{stdout: os.Stdout, stderr: os.Stderr}, kind: "lg", drv: slowTerminal{}}
 				var code int
 				switch how {
@@ -89,7 +89,7 @@ func (shotDriver) Shot(ctx context.Context) (*image.Shot, error) {
 func TestASecondSignalWaitsForPeeksCleanUp(t *testing.T) {
 	for _, kind := range []string{"session", "driver"} {
 		t.Run(kind, func(t *testing.T) {
-			if os.Getenv("BEAM_TEST_SIGNAL_CHILD") == "1" {
+			if os.Getenv("RIMOKON_TEST_SIGNAL_CHILD") == "1" {
 				c := &command{beam: &beam{stdout: os.Stdout, stderr: os.Stderr}, kind: "lg", drv: fakeDriver{s: &screenTV{}}}
 				if kind == "driver" {
 					c.kind, c.drv = "androidtv", shotDriver{}
@@ -135,7 +135,7 @@ func TestASecondSignalWaitsForPeeksCleanUp(t *testing.T) {
 // beam library puts the terminal back before it ends: its question for a password or an API
 // key turns off what's typed being shown.
 func TestASecondSignalWaitsForLibrarysTerminal(t *testing.T) {
-	if os.Getenv("BEAM_TEST_SIGNAL_CHILD") == "1" {
+	if os.Getenv("RIMOKON_TEST_SIGNAL_CHILD") == "1" {
 		b := &beam{stdout: os.Stdout, stderr: os.Stderr}
 		err := b.untilStopped(context.Background(), func(ctx context.Context) error {
 			fmt.Println("asking, unseen")
@@ -165,7 +165,7 @@ func TestASecondSignalWaitsForLibrarysTerminal(t *testing.T) {
 // One with nothing to clean up (untilSignal) still ends at a second Ctrl-C, outright, should
 // the first not have stopped it: signalled's own catching mustn't keep that one.
 func TestASecondCtrlCStillEndsATVCommandOutright(t *testing.T) {
-	if os.Getenv("BEAM_TEST_SIGNAL_CHILD") == "1" {
+	if os.Getenv("RIMOKON_TEST_SIGNAL_CHILD") == "1" {
 		c := &command{beam: &beam{stdout: os.Stdout, stderr: os.Stderr}, kind: "lg", drv: fakeDriver{}}
 		c.signalled(context.Background(), func(ctx context.Context) int {
 			ctx, catching := untilSignal(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
@@ -198,7 +198,7 @@ func TestASecondCtrlCStillEndsATVCommandOutright(t *testing.T) {
 func TestAHungCleanUpCanStillBeEnded(t *testing.T) {
 	for _, how := range []string{"untilSignalWithCleanUp", "untilStopped", "signalled"} {
 		t.Run(how, func(t *testing.T) {
-			if os.Getenv("BEAM_TEST_SIGNAL_CHILD") == "1" {
+			if os.Getenv("RIMOKON_TEST_SIGNAL_CHILD") == "1" {
 				cleanUpGrace = 300 * time.Millisecond
 				hang := func(ctx context.Context) {
 					fmt.Println("ready")

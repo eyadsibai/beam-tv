@@ -10,7 +10,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/eyadsibai/beam-tv/core/internal/shared/term"
+	"github.com/eyadsibai/rimokon/core/internal/shared/term"
 )
 
 // leaderName is this test binary as what a script typed in a terminal runs under

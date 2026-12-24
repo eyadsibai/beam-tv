@@ -205,7 +205,7 @@ func TestReleaseStepMaskFixtures(t *testing.T) {
 		}
 	}
 	for _, kept := range []string{
-		"(cd core && CGO_ENABLED=0 GOOS=linux GOARCH=$ARCH go build -trimpath \\", "  (cd core && go build ./cmd/beam)", "# go test && echo", "go test ./...", "if ! git cat-file -e x; then",
+		"(cd core && CGO_ENABLED=0 GOOS=linux GOARCH=$ARCH go build -trimpath \\", "  (cd core && go build ./cmd/rimokon)", "# go test && echo", "go test ./...", "if ! git cat-file -e x; then",
 	} {
 		if m := releaseStepMask(kept); m != "" {
 			t.Errorf("%q: %s", kept, m)
@@ -331,7 +331,7 @@ func TestReleasePublishesVerifiedArtifacts(t *testing.T) {
 	ciWorkflowContains(t, "CI triggers", ci.head, `tags: ["v*"]`)
 	ciWorkflowContains(t, "tag Linux gate", w.jobs["linux-ci"], ".github/linux-check.sh", `bash "$checker" "$target" "$TAG"`)
 	build := w.jobs["linux"]
-	ciWorkflowContains(t, "Linux builds", build, "ubuntu-24.04-arm", "actions/upload-artifact@", `BEAM_BIN="$testbin"`, `go -C core test -timeout 25m`, `./internal/contract/...`, "packaging/aur/check-files.sh", `cmp "$testbin" "dist/$program-linux-$ARCH"`)
+	ciWorkflowContains(t, "Linux builds", build, "ubuntu-24.04-arm", "actions/upload-artifact@", `RIMOKON_BIN="$testbin"`, `go -C core test -timeout 25m`, `./internal/contract/...`, "packaging/aur/check-files.sh", `cmp "$testbin" "dist/$program-linux-$ARCH"`)
 	if strings.Index(build, "./internal/contract/...") > strings.Index(build, "actions/upload-artifact@") || strings.Index(build, "packaging/aur/check-files.sh") > strings.Index(build, "actions/upload-artifact@") {
 		t.Error("contracts and smoke checks must precede upload")
 	}
@@ -359,7 +359,7 @@ func TestAURTestsAreStrictAndThePackageCheckIsShort(t *testing.T) {
 	job := ciWorkflowRead(t, ".github/workflows/aur.yml").jobs["aur"]
 	// They must not pass by skipping, nor stop at go test's ten minutes: ci.yml has every test
 	arch := proofStep(t, job, "Tests that use Arch's own tools")
-	ciWorkflowContains(t, "Arch tests", arch, "BEAM_NO_DISCOVERY=1 BEAM_CONTRACT_STRICT=1 go test -timeout 25m", "rimokon-$VERSION/core",
+	ciWorkflowContains(t, "Arch tests", arch, "BEAM_NO_DISCOVERY=1 RIMOKON_CONTRACT_STRICT=1 go test -timeout 25m", "rimokon-$VERSION/core",
 		"./internal/caster ", "./internal/ci ", "./internal/installer ", "./internal/mpris ", "./internal/shared/dbus ", "./internal/contract/completions ", "./internal/contract/mpris'")
 	ciWorkflowExcludes(t, "Arch tests", arch, "continue-on-error:", "        if:", "|| true")
 	if n := strings.Count(job, "0.13.0"); n != 1 {
@@ -415,7 +415,7 @@ func TestLinuxReleaseGateRequiresAllExactTagJobs(t *testing.T) {
 			}
 			fixtureRows(t, filepath.Join(dir, "jobs-12"), results)
 			cmd := exec.Command("bash", filepath.Join(packagingRoot(t), ".github/linux-check.sh"), sha, tag)
-			cmd.Env = append(os.Environ(), "PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"), "GITHUB_REPOSITORY=owner/beam", "FIXTURE="+dir, "BEAM_LINUX_CHECK_TRIES=1")
+			cmd.Env = append(os.Environ(), "PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"), "GITHUB_REPOSITORY=owner/beam", "FIXTURE="+dir, "RIMOKON_LINUX_CHECK_TRIES=1")
 			out, err := cmd.CombinedOutput()
 			if (err == nil) != tc.pass {
 				t.Errorf("gate: %v, want success %v: %s", err, tc.pass, out)
@@ -458,7 +458,7 @@ func TestLinuxReleaseGateWaitsForARerunThatStartsDuringTheCheck(t *testing.T) {
 			// A wait is the time the rerun takes: after it, its jobs have passed.
 			testFile(t, filepath.Join(dir, "sleep"), "#!/bin/sh\necho \"$*\" >>\"$FIXTURE/slept\"\ncp \"$FIXTURE/jobs-after-wait\" \"$FIXTURE/jobs-12\"\n", 0o755)
 			cmd := exec.Command("bash", filepath.Join(packagingRoot(t), ".github/linux-check.sh"), sha, tag)
-			cmd.Env = append(os.Environ(), "PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"), "GITHUB_REPOSITORY=owner/beam", "FIXTURE="+dir, "BEAM_LINUX_CHECK_TRIES=2")
+			cmd.Env = append(os.Environ(), "PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"), "GITHUB_REPOSITORY=owner/beam", "FIXTURE="+dir, "RIMOKON_LINUX_CHECK_TRIES=2")
 			out, err := cmd.CombinedOutput()
 			if (err == nil) != tc.pass {
 				t.Errorf("gate: %v, want success %v: %s", err, tc.pass, out)

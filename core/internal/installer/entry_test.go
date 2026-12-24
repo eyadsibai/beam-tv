@@ -39,7 +39,7 @@ func TestInstallerPrivateBuildUsesActualDummyToolAndNoConfigDiscovery(t *testing
 	receipt := filepath.Join(filepath.Dir(f.src), "receipt")
 	settings := f.homePath(".config/beam/config.toml")
 	writeFile(t, settings, "default = [\n", 0o600)
-	env := []string{helperMode + "=build", "PATH=" + tools, "HOME=" + f.home, "BEAM_INSTALLER_RECEIPT=" + receipt, "BEAM_NO_DISCOVERY=0"}
+	env := []string{helperMode + "=build", "PATH=" + tools, "HOME=" + f.home, "RIMOKON_INSTALLER_RECEIPT=" + receipt, "BEAM_NO_DISCOVERY=0"}
 	args := []string{InstallFlag, f.src, caller, "--build-only"}
 	var out, diagnostic bytes.Buffer
 	if handled, code := Dispatch(t.Context(), args, env, "", nil, &out, &diagnostic); !handled || code != 0 || out.String() != "built rimokon\n" || diagnostic.Len() != 0 {
@@ -52,7 +52,7 @@ func TestInstallerPrivateBuildUsesActualDummyToolAndNoConfigDiscovery(t *testing
 	wantAbsent(t, f.srcPath(beamRel+".new"))
 	out.Reset()
 	diagnostic.Reset()
-	if handled, code := Dispatch(t.Context(), args, append(env, "BEAM_INSTALLER_BAD_BUILD=1"), "", nil, &out, &diagnostic); !handled || code != 1 || !strings.Contains(diagnostic.String(), "dummy build failed\ninstall.sh: couldn't build Rimokon") || out.Len() != 0 {
+	if handled, code := Dispatch(t.Context(), args, append(env, "RIMOKON_INSTALLER_BAD_BUILD=1"), "", nil, &out, &diagnostic); !handled || code != 1 || !strings.Contains(diagnostic.String(), "dummy build failed\ninstall.sh: couldn't build Rimokon") || out.Len() != 0 {
 		t.Fatalf("failed dummy build: %v, %d, %q, %q", handled, code, out.String(), diagnostic.String())
 	}
 	wantFile(t, f.srcPath(beamRel), "dummy rimokon\n")
@@ -99,7 +99,7 @@ func TestInstallerNativeCapabilityRunsWithoutGo(t *testing.T) {
 	tools := filepath.Join(filepath.Dir(f.src), "dummy-tools")
 	symlink(t, testExecutable(t), filepath.Join(tools, "go"))
 	receipt := filepath.Join(filepath.Dir(f.src), "receipt")
-	env := []string{helperMode + "=build", "PATH=" + tools, "HOME=" + f.home, "BEAM_INSTALLER_RECEIPT=" + receipt, "BEAM_INSTALLER_DUMMY_NATIVE=1"}
+	env := []string{helperMode + "=build", "PATH=" + tools, "HOME=" + f.home, "RIMOKON_INSTALLER_RECEIPT=" + receipt, "RIMOKON_INSTALLER_DUMMY_NATIVE=1"}
 	var out, diagnostic bytes.Buffer
 	args := []string{InstallFlag, f.src, filepath.Dir(f.src), "--build-only"}
 	if handled, code := Dispatch(t.Context(), args, env, "", nil, &out, &diagnostic); !handled || code != 0 {

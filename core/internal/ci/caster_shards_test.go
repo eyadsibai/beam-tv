@@ -27,12 +27,12 @@ func validateCasterContractMatrix(job, mode string) error {
 		stepName = "Go contract tests against the release-style beam"
 		want = `        working-directory: core
         run: |
-          BEAM_BIN="$GITHUB_WORKSPACE/.local/bin/beam" BEAM_CONTRACT_STRICT=1 BEAM_TEST_OWN_NETWORK=1 \
+          RIMOKON_BIN="$GITHUB_WORKSPACE/.local/bin/beam" RIMOKON_CONTRACT_STRICT=1 RIMOKON_TEST_OWN_NETWORK=1 \
             go run ./cmd/contract-shards linux run normal "${{ matrix.shard }}"`
 	case "loopback":
 		stepName = "Contract tests in Go, with one loopback address, as on a Mac"
 		want = `        working-directory: core
-        run: BEAM_CONTRACT_STRICT=1 BEAM_TEST_OWN_NETWORK=1 BEAM_TEST_ONE_LOOPBACK=1 go run ./cmd/contract-shards linux run loopback "${{ matrix.shard }}"`
+        run: RIMOKON_CONTRACT_STRICT=1 RIMOKON_TEST_OWN_NETWORK=1 RIMOKON_TEST_ONE_LOOPBACK=1 go run ./cmd/contract-shards linux run loopback "${{ matrix.shard }}"`
 	default:
 		return fmt.Errorf("unknown mode %s", mode)
 	}
@@ -83,7 +83,7 @@ func TestLinuxCasterContractMatrixRefusesDroppedOrSkippedRunners(t *testing.T) {
 				{"ignore failed matrix", "    strategy:\n", "    continue-on-error: true\n    strategy:\n"},
 				{"skip execution", "        working-directory: core\n        run: ", "        if: matrix.shard != 'caster-2'\n        working-directory: core\n        run: "},
 				{"wrong shard", `"${{ matrix.shard }}"`, `"other"`},
-				{"disable strict contracts", "BEAM_CONTRACT_STRICT=1 BEAM_TEST_OWN_NETWORK=1", "BEAM_CONTRACT_STRICT=0 BEAM_TEST_OWN_NETWORK=1"},
+				{"disable strict contracts", "RIMOKON_CONTRACT_STRICT=1 RIMOKON_TEST_OWN_NETWORK=1", "RIMOKON_CONTRACT_STRICT=0 RIMOKON_TEST_OWN_NETWORK=1"},
 			} {
 				t.Run(change.name, func(t *testing.T) {
 					// Only mutate the execution step when the provisioning

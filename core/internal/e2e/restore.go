@@ -130,7 +130,7 @@ func (r *Restorer) Save(ctx context.Context) error {
 		return fmt.Errorf("real-Sonos mode stopped before any test: the TV is %s; turn it on first (waking it, and turning it off again, would reach a soundbar over HDMI-CEC)", power)
 	}
 	if !tv.IsOn() && !r.options.AllowWake {
-		return errors.New("real LG mode needs the TV on, or BEAM_E2E_WOL=1 to wake it explicitly")
+		return errors.New("real LG mode needs the TV on, or RIMOKON_E2E_WOL=1 to wake it explicitly")
 	}
 	if r.options.HasSpeaker {
 		speaker, err := r.readSpeaker(ctx)

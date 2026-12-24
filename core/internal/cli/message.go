@@ -9,8 +9,8 @@ import (
 	"os"
 	"strings"
 
-	"github.com/eyadsibai/beam-tv/core/internal/message"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/naming"
+	"github.com/eyadsibai/rimokon/core/internal/message"
+	"github.com/eyadsibai/rimokon/core/internal/shared/naming"
 )
 
 func messageHelp() string {

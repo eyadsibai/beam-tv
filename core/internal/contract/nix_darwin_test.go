@@ -38,7 +38,7 @@ func TestDarwinNixWitnessRequiresStorePaths(t *testing.T) {
 	beam := "/nix/store/" + hash + "-beam/bin/beam"
 	for _, c := range []struct{ witness, beam, message string }{
 		{"/tmp/witness", beam, "invalid Nix sandbox witness path"},
-		{witness, "/tmp/beam", "actual Nix-built BEAM_BIN"},
+		{witness, "/tmp/beam", "actual Nix-built RIMOKON_BIN"},
 		{witness, beam, "stat the Nix sandbox witness"},
 	} {
 		if err := verifyDarwinNixSandbox(c.witness, c.beam); err == nil || !strings.Contains(err.Error(), c.message) {

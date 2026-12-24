@@ -5,7 +5,7 @@ import (
 	"net/netip"
 	"strings"
 
-	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 )
 
 // TV is what tells one TV from another that has its name later: the kind, and the MAC address or,

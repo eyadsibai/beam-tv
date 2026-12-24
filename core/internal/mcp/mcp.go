@@ -28,10 +28,10 @@ import (
 	"sync"
 	"unicode/utf8"
 
-	"github.com/eyadsibai/beam-tv/core/internal/py"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/naming"
-	"github.com/eyadsibai/beam-tv/core/internal/version"
+	"github.com/eyadsibai/rimokon/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/shared/naming"
+	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
+	"github.com/eyadsibai/rimokon/core/internal/version"
 )
 
 var (
@@ -340,7 +340,7 @@ func (s *Server) run(ctx context.Context, t *tool, args *py.Object) (o outcome) 
 	defer func() {
 		if p := recover(); p != nil {
 			fmt.Fprintf(os.Stderr, "%s mcp: error in %s: %v\n", naming.Command(), t.name, p)
-			beamlog.LogSafe("mcp", "ERROR", "error in "+t.name, fmt.Sprint(p))
+			rimokonlog.LogSafe("mcp", "ERROR", "error in "+t.name, fmt.Sprint(p))
 			o = outcome{t.name + ": internal error", true}
 		}
 	}()

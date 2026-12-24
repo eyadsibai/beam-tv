@@ -17,9 +17,9 @@ import (
 	"testing"
 	"time"
 
-	heossim "github.com/eyadsibai/beam-tv/core/internal/sim/heos"
-	musiccastsim "github.com/eyadsibai/beam-tv/core/internal/sim/musiccast"
-	sonossim "github.com/eyadsibai/beam-tv/core/internal/sim/sonos"
+	heossim "github.com/eyadsibai/rimokon/core/internal/sim/heos"
+	musiccastsim "github.com/eyadsibai/rimokon/core/internal/sim/musiccast"
+	sonossim "github.com/eyadsibai/rimokon/core/internal/sim/sonos"
 )
 
 // Disable SSDP replies without shortening the TCP stage. Each fixture runs on

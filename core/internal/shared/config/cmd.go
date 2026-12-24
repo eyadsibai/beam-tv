@@ -5,7 +5,7 @@ import (
 	"io"
 	"strings"
 
-	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/py"
 )
 
 // pad is Python's f"{s:<n}": left-aligned, padded to n characters.

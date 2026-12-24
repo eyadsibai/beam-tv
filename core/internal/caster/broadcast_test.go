@@ -16,8 +16,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/py"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
+	"github.com/eyadsibai/rimokon/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
 )
 
 // A broadcast on TVs of the tests' own, each followed by a goroutine of its own as in the real
@@ -372,7 +372,7 @@ func TestOneThatFailsLeavesTheOthers(t *testing.T) {
 			t.Errorf("the log hasn't %q: %s", want, all)
 		}
 	}
-	kept, _ := os.ReadFile(beamlog.Path())
+	kept, _ := os.ReadFile(rimokonlog.Path())
 	if all += string(kept); strings.Contains(all, "private") || strings.Contains(all, "secret") || !strings.Contains(all, "broadcast: playing (file, on 3 TVs)") {
 		t.Error("the log:", all)
 	}

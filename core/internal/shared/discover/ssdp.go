@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/py"
 )
 
 // What's asked for by SSDP (UPnP discovery): anything that plays video, and three makers' own.

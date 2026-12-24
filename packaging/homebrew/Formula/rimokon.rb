@@ -24,8 +24,8 @@ class Rimokon < Formula
     rm_f [bin_dir/"beam", bin_dir/"rimokon"]
     cd "core" do
       flags = "-s -w"
-      flags += " -X github.com/eyadsibai/beam-tv/core/internal/version.release=v#{version}" unless build.head?
-      system "go", "build", *std_go_args(output: bin_dir/"rimokon", ldflags: flags), "./cmd/beam"
+      flags += " -X github.com/eyadsibai/rimokon/core/internal/version.release=v#{version}" unless build.head?
+      system "go", "build", *std_go_args(output: bin_dir/"rimokon", ldflags: flags), "./cmd/rimokon"
     end
     ln_s "rimokon", bin_dir/"beam"
     rm bin_dir/"tv-screen" # Linux only (Hyprland, Sunshine)

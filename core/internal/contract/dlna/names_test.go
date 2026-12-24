@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/eyadsibai/beam-tv/core/internal/contract"
+	"github.com/eyadsibai/rimokon/core/internal/contract"
 )
 
 func TestNames_ANumber(t *testing.T)    { names(t, false) }

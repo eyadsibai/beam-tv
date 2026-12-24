@@ -10,7 +10,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/eyadsibai/beam-tv/core/internal/shared/naming"
+	"github.com/eyadsibai/rimokon/core/internal/shared/naming"
 )
 
 const casterPackage = rootPackage + "/caster"
@@ -174,16 +174,16 @@ func runLinux(args []string) error {
 		return fmt.Errorf("usage: contract-shards linux list|run normal|loopback other|caster-1|caster-2")
 	}
 	action, mode, shard := args[0], args[1], args[2]
-	if os.Getenv("BEAM_CONTRACT_STRICT") != "1" || os.Getenv("BEAM_TEST_OWN_NETWORK") != "1" {
-		return fmt.Errorf("Linux contract shards need BEAM_CONTRACT_STRICT=1 and BEAM_TEST_OWN_NETWORK=1")
+	if os.Getenv("RIMOKON_CONTRACT_STRICT") != "1" || os.Getenv("RIMOKON_TEST_OWN_NETWORK") != "1" {
+		return fmt.Errorf("Linux contract shards need RIMOKON_CONTRACT_STRICT=1 and RIMOKON_TEST_OWN_NETWORK=1")
 	}
 	loopback := mode == "loopback"
-	if loopback != (os.Getenv("BEAM_TEST_ONE_LOOPBACK") == "1") {
-		return fmt.Errorf("Linux contract mode %s disagrees with BEAM_TEST_ONE_LOOPBACK", mode)
+	if loopback != (os.Getenv("RIMOKON_TEST_ONE_LOOPBACK") == "1") {
+		return fmt.Errorf("Linux contract mode %s disagrees with RIMOKON_TEST_ONE_LOOPBACK", mode)
 	}
-	artifact := os.Getenv("BEAM_BIN")
+	artifact := os.Getenv("RIMOKON_BIN")
 	if (!loopback || artifact != "") && (!filepath.IsAbs(artifact) || !naming.IsCommand(filepath.Base(artifact))) {
-		return fmt.Errorf("release-style contracts need BEAM_BIN set to the absolute path of the built beam")
+		return fmt.Errorf("release-style contracts need RIMOKON_BIN set to the absolute path of the built beam")
 	}
 	flags := []string{"test", "-count=1", "-v"}
 	if loopback {

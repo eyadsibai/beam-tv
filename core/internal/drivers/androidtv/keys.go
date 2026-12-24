@@ -3,8 +3,8 @@ package androidtv
 import (
 	"strings"
 
-	"github.com/eyadsibai/beam-tv/core/internal/drivers/androidtv/remotev2"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/textfmt"
+	"github.com/eyadsibai/rimokon/core/internal/drivers/androidtv/remotev2"
+	"github.com/eyadsibai/rimokon/core/internal/shared/textfmt"
 )
 
 // keys are the key names lgtv and samsungtv take (and the bar's remote sends), as Android's,

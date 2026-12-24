@@ -11,8 +11,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/eyadsibai/beam-tv/core/internal/py"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/runtime"
+	"github.com/eyadsibai/rimokon/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/shared/runtime"
 )
 
 // checkCasting is about the cast service, and whether the firewall lets each TV fetch from it.

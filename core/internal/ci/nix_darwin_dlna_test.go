@@ -27,7 +27,7 @@ func TestDarwinNixDLNAArtifactCoverage(t *testing.T) {
 			t.Fatal("missing artifact-specific Darwin Nix DLNA check derivation")
 		}
 		if !strings.Contains(check, `nativeCheckInputs = [ go bashInteractive jq procps ];`) ||
-			!strings.Contains(check, `export BEAM_TEST_PS="${procps}/bin/ps"`) {
+			!strings.Contains(check, `export RIMOKON_TEST_PS="${procps}/bin/ps"`) {
 			t.Error("the dedicated Darwin DLNA check must provide the pinned Nix process inspector")
 		}
 		namespace, err := os.ReadFile("../contract/namespace_darwin.go")
@@ -38,7 +38,7 @@ func TestDarwinNixDLNAArtifactCoverage(t *testing.T) {
 			fmt.Fprintln(os.Stderr, "contract: Darwin Nix sandbox: watchdog cannot identify its process:", err)
 			return 1, true
 		}`
-		const sandboxProof = `if err := verifyDarwinNixSandbox(witness, os.Getenv("BEAM_BIN")); err != nil {
+		const sandboxProof = `if err := verifyDarwinNixSandbox(witness, os.Getenv("RIMOKON_BIN")); err != nil {
 			fmt.Fprintln(os.Stderr, "contract: Darwin Nix sandbox:", err)
 			return 1, true
 		}`
@@ -49,7 +49,7 @@ func TestDarwinNixDLNAArtifactCoverage(t *testing.T) {
 		}
 		for _, want := range []string{
 			`__darwinAllowLocalNetworking = true;`,
-			`BEAM_BIN=${beam-core}/bin/beam BEAM_CONTRACT_STRICT=1 BEAM_NIX_DARWIN_WITNESS=${sandboxWitness}`,
+			`RIMOKON_BIN=${beam-core}/bin/beam RIMOKON_CONTRACT_STRICT=1 RIMOKON_NIX_DARWIN_WITNESS=${sandboxWitness}`,
 			`echo "Darwin DLNA artifact: ${beam-core}/bin/beam"`,
 			`${go}/bin/go -C core test -count=1 -v ./internal/contract/dlna`,
 			`touch "$out/passed"`,
@@ -86,7 +86,7 @@ func TestDarwinNixDLNAArtifactCoverage(t *testing.T) {
 		}
 		_, wrapper, found := strings.Cut(text, "\n      package = ")
 		wrapper, _, end = strings.Cut(wrapper, "\n      darwinDlnaCheck = ")
-		if !found || !end || strings.Contains(wrapper, "darwinDlna") || strings.Contains(wrapper, "sandboxProfile") || strings.Contains(wrapper, "BEAM_NIX_DARWIN_WITNESS") {
+		if !found || !end || strings.Contains(wrapper, "darwinDlna") || strings.Contains(wrapper, "sandboxProfile") || strings.Contains(wrapper, "RIMOKON_NIX_DARWIN_WITNESS") {
 			t.Error("the ordinary Darwin package build must not require a custom sandbox configuration")
 		}
 		_, checks, found := strings.Cut(text, "      checks = forAllSystems (pkgs: {")
@@ -172,7 +172,7 @@ func TestDarwinNixCoreChecksCollectAllPackages(t *testing.T) {
 	phase, _, closed := strings.Cut(phase, "\n        '';")
 	const want = `runHook preCheck
           export GOFLAGS="''${GOFLAGS//-trimpath/}"
-          export BEAM_TEST_PS="${procps}/bin/ps"
+          export RIMOKON_TEST_PS="${procps}/bin/ps"
           go test -count=1 -v -vet=off -p 1 -ldflags="''${ldflags[*]}" ./...
           runHook postCheck`
 	if !found || !end || !ok || !closed || strings.TrimSpace(phase) != want {

@@ -21,11 +21,11 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/dbus"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/naming"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/omarchy"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/runtime"
+	"github.com/eyadsibai/rimokon/core/internal/shared/dbus"
+	"github.com/eyadsibai/rimokon/core/internal/shared/naming"
+	"github.com/eyadsibai/rimokon/core/internal/shared/omarchy"
+	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
+	"github.com/eyadsibai/rimokon/core/internal/shared/runtime"
 )
 
 // How often, and how long.
@@ -138,7 +138,7 @@ func (b *bridge) logSafe(note, safe, detail string) {
 	b.errMu.Lock()
 	fmt.Fprintln(b.o.Stderr, naming.Command()+" mpris: "+note)
 	b.errMu.Unlock()
-	beamlog.LogSafe("mpris", "WARN", safe, detail)
+	rimokonlog.LogSafe("mpris", "WARN", safe, detail)
 }
 
 // ownName is the player's name on the bus, held while there's something to control.

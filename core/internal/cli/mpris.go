@@ -8,9 +8,9 @@ import (
 	"path/filepath"
 	goruntime "runtime"
 
-	"github.com/eyadsibai/beam-tv/core/internal/mpris"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/naming"
+	"github.com/eyadsibai/rimokon/core/internal/mpris"
+	"github.com/eyadsibai/rimokon/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/shared/naming"
 )
 
 var runMpris = mpris.Run

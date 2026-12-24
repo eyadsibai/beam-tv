@@ -8,12 +8,12 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/eyadsibai/beam-tv/core/internal/device"
-	"github.com/eyadsibai/beam-tv/core/internal/drivers/androidtv/remotev2"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/apps"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/textfmt"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/wol"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/youtube"
+	"github.com/eyadsibai/rimokon/core/internal/device"
+	"github.com/eyadsibai/rimokon/core/internal/drivers/androidtv/remotev2"
+	"github.com/eyadsibai/rimokon/core/internal/shared/apps"
+	"github.com/eyadsibai/rimokon/core/internal/shared/textfmt"
+	"github.com/eyadsibai/rimokon/core/internal/shared/wol"
+	"github.com/eyadsibai/rimokon/core/internal/shared/youtube"
 )
 
 // Apps, links and YouTube go to the TV as app links: a package as the Play Store's

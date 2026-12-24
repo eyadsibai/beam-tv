@@ -4,7 +4,7 @@ import (
 	"context"
 	"strconv"
 
-	"github.com/eyadsibai/beam-tv/core/internal/device"
+	"github.com/eyadsibai/rimokon/core/internal/device"
 )
 
 func (s *session) audioTarget() device.AudioTarget {

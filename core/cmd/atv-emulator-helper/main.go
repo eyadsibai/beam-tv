@@ -7,7 +7,7 @@ package main
 import (
 	"os"
 
-	"github.com/eyadsibai/beam-tv/core/internal/atvemulatorhelper"
+	"github.com/eyadsibai/rimokon/core/internal/atvemulatorhelper"
 )
 
 func main() {

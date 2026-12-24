@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/doctor"
+	"github.com/eyadsibai/rimokon/core/internal/doctor"
 )
 
 const tries = 3

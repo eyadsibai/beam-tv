@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/shared/pbwire"
+	"github.com/eyadsibai/rimokon/core/internal/shared/pbwire"
 )
 
 // The golden bytes, made with androidtvremote2 (tests/fixtures/atvremote/make.py)
