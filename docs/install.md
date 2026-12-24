@@ -189,12 +189,20 @@ To update: `git pull && ./install.sh`. This rebuilds the Go executable, refreshe
 - It **never overwrites** a file that isn't already its own: it skips it and tells you. `./install.sh --force` replaces such files, keeping the old one as `<file>.bak`.
 - Running it again removes files that were deleted from the repo. Use `rimokon` in your own scripts and links.
 - `./install.sh --dev` links the plugin's files instead of copying them, so your edits show up on the bar as you save (for working on the plugin).
-- `./install.sh --uninstall` disarms saved recurring schedules and stops their Rimokon-owned timer before removing what it installed, menu entries included. If the timer or saved schedules cannot be disarmed, the installer warns and continues. Follow the printed `systemctl --user stop rimokon-schedule.timer && systemctl --user disable rimokon-schedule.timer` instruction before reinstalling, then review the saved schedules. An active timer owned by another store must be stopped from that store first. Your settings in `~/.config/rimokon` are kept.
-
-Before uninstalling a package on Linux, use `rimokon schedule list` and `rimokon schedule disable ID` for each schedule (or `rimokon schedule remove ID`). This disarms the saved schedules and stops Rimokon's timer when the last one is disabled. Do this as the user who enabled the schedules.
 - `./install.sh --build-only` only builds the Go program into the checkout's `.local/bin`, and touches nothing in your home folder: for a setup (such as home-manager) that links the checkout's files itself, to run after a `git pull`.
+- `./install.sh --uninstall` disarms saved schedules and stops the timer owned by this installation. It removes the files and menu entries it installed and keeps your settings in `~/.config/rimokon`.
 
 ## Removing Rimokon
+
+Before removing a **Linux package**, run `rimokon schedule list` as the user who enabled the schedules. Run `rimokon schedule disable ID` or `rimokon schedule remove ID` for each one. Disabling the last active schedule stops the timer.
+
+If the **checkout uninstaller** warns that it could not disarm the timer, check that the timer belongs to this installation. If another settings profile owns it, stop it from that profile. For your own timer, stop it before disabling it so systemd still has its unit file when it stops.
+
+```sh
+systemctl --user stop rimokon-schedule.timer && systemctl --user disable rimokon-schedule.timer
+```
+
+Review the saved schedules before reinstalling.
 
 | Installed with | Remove it with |
 |---|---|
