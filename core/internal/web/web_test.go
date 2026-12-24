@@ -73,7 +73,10 @@ func newFake(t *testing.T) (*fake, *Beam) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir()) // no TVs, whatever yours are called
 	f := &fake{at: time.Unix(1000, 0)}
 	return f, &Beam{Path: func() string { return "beam" }, run1: f.run, now: func() time.Time { return f.at }, IsCommand: func(string) bool { return false },
-		About: func(string) Kind { return Kind{Pipe: true, Apps: true, YouTube: true} }}
+		About: func(kind string) Kind { // as cli tells it
+			can := kind != "dlna"
+			return Kind{Pipe: can, Apps: can, YouTube: can}
+		}}
 }
 
 // shown is what the page shows for the apps, once nothing is being asked.

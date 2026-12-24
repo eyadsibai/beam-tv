@@ -97,6 +97,12 @@ type Kind struct {
 	// Moonlight is the ID of its Moonlight app, for a TV that can be the wireless screen: "" for one
 	// that can't.
 	Moonlight string
+	// Players are the IDs of the apps that show what's cast to it, for a TV that says which app is on
+	// its screen (SaysApp).
+	Players []string
+	// HDMIApps are the IDs that the app on its screen has while an HDMI input shows, for a TV that
+	// says so and can list its inputs.
+	HDMIApps []string
 
 	// What it can do. Its driver, or the session, has the interface named, or doesn't refuse the call.
 	Remote           bool // its keys (Session.Key): it's more than something to cast to

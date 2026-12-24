@@ -24,6 +24,8 @@ func New(c device.Config) device.Driver { ... } // c: kind, host and fields from
 
 `cli` imports each driver for its side effect (`_ ".../drivers/lg"` in `cli.go`). Add yours beside it, and the kind to `OwnKinds` and `TVKinds` in `shared/config`. A test that asks about a kind has to import its driver: `About` stops it otherwise.
 
+No other code asks which kind a TV is: it asks `device.About(kind)` what it can do. The few places that still name one are listed with their reasons in `internal/ci/kind_names_test.go`, which fails for a new one.
+
 Build only on what's shared, and add to `shared/` whatever a second driver would also need:
 
 | Package | What it gives a driver |
@@ -126,7 +128,7 @@ Register the new kind and its aliases in `shared/config` and its driver in `cli.
 A speaker (Sonos, HEOS, MusicCast) isn't a TV: `beam` asks it its volume, sets it, mutes it, and asks what it plays. So it has its own small interface and registry in `device` (`speaker.go`), not a `Driver` and a `Session`:
 
 ```go
-func init() { device.RegisterSpeaker("sonos", device.SpeakerKind{New: New, Port: defaultPort}) }
+func init() { device.RegisterSpeaker("sonos", device.SpeakerKind{New: New, Port: defaultPort, Transport: true}) }
 
 func New(c device.SpeakerConfig) (device.Speaker, error) { ... } // c: kind, host and fields from [speaker.<name>]
 ```

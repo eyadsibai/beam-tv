@@ -165,7 +165,7 @@ func speakerCanPlayPause(kind string, sp device.Speaker) bool {
 	_, ok := sp.(interface {
 		TransportCommand(context.Context, string) (string, error)
 	})
-	return speakerVoices[kind].plays && ok
+	return device.AboutSpeaker(kind).Transport && ok
 }
 
 // speakerLine is the speaker's line in beam status. A Sonos's always has its two parts;
@@ -337,7 +337,6 @@ type speakerVoice struct {
 	name      string // the speaker in the log's words: "the Sonos didn't answer"
 	badVolume string // what a vol that isn't a level says
 	badCode   int    // and its exit code
-	plays     bool   // it's played and paused by Beam itself, when its driver can (TransportCommand)
 	twoParts  bool   // its line in beam status has the playback even when it didn't say it
 	refuses   bool   // a vol past 100, with spaces or of more than three digits is bad too, as speaker.py had it; sonos.py held it to 100
 }
@@ -350,7 +349,7 @@ func speakerPy(name string) speakerVoice {
 
 // speakerVoices are the voices of the kinds of speaker Go has.
 var speakerVoices = map[string]speakerVoice{
-	"sonos":     {tool: "sonos", name: "Sonos", badVolume: "usage: volume [0-100]", badCode: 1, plays: true, twoParts: true},
+	"sonos":     {tool: "sonos", name: "Sonos", badVolume: "usage: volume [0-100]", badCode: 1, twoParts: true},
 	"heos":      speakerPy("HEOS speaker"),
 	"musiccast": speakerPy("MusicCast speaker"),
 }

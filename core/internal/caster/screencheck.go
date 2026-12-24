@@ -236,7 +236,8 @@ var (
 // the foreground again after the receiver loads a pattern. A zero value is a
 // TV that cannot report a previous app reliably.
 type ScreenForeground struct {
-	App     string // that one, as Current says it
+	App     string   // that one, as Current says it
+	Players []string // the TV's own that show what's cast, as Current says them
 	Current func(context.Context) (string, error)
 	Restore func(context.Context) error
 }

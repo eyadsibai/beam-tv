@@ -25,7 +25,9 @@ func init() {
 		Ports: []int{3001, 3000}, LatePlayer: true,
 		Name: "LG webOS", SetupWords: "LG webOS: full control", Key: clientKey, Moonlight: moonlightID,
 		Remote: true, MediaKeys: true, OpensApps: true, ListsApps: true, SaysApp: true, QuickPipe: true,
-		YouTube: true, YouTubeSearch: true, Messages: true, Alerts: true, DevMode: true})
+		YouTube: true, YouTubeSearch: true, Messages: true, Alerts: true, DevMode: true,
+		Players:  []string{"com.webos.app.mediaplayer", "com.webos.app.mediadiscovery", "com.webos.app.photovideo"},
+		HDMIApps: []string{"com.webos.app.hdmi1", "com.webos.app.hdmi2", "com.webos.app.hdmi3", "com.webos.app.hdmi4"}})
 }
 
 // Driver is an LG webOS TV, as set up (or, with none set up, the one LGTV_HOST or mDNS

@@ -42,7 +42,7 @@ func init() {
 		Ports: []int{apiPort}, PortFields: []string{"api_port", "pair_port"}, Cast: device.ByCastField,
 		Name: "Android TV", SetupWords: "Android/Google TV: full control", SharedKeys: []string{certPEM, keyPEM},
 		Moonlight: moonlightPkg, Remote: true, MediaKeys: true, OpensApps: true, SaysApp: true, QuickPipe: true,
-		YouTube: true, NetworkDebugging: true})
+		YouTube: true, NetworkDebugging: true, Players: []string{"com.google.android.apps.mediashell"}})
 }
 
 // clientName is the name this machine pairs under, in its certificate and on the TV.

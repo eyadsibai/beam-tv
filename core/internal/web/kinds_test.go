@@ -48,3 +48,15 @@ func TestWhatAKindGets(t *testing.T) {
 		})
 	}
 }
+
+// Until the status has said which TV it is, a key is a command of its own: no pipe is opened, even
+// where the kind that's meant with none has one.
+func TestNoPipeWithoutAKind(t *testing.T) {
+	_, b := newFake(t)
+	answering(t, b, "")
+	defer b.Close()
+	b.About = func(string) Kind { return Kind{Pipe: true} }
+	if pipes(b, "key UP") {
+		t.Error("a pipe to a TV that nobody has named")
+	}
+}

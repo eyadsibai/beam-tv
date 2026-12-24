@@ -10,6 +10,9 @@ import (
 	"testing"
 
 	"github.com/eyadsibai/rimokon/core/internal/device"
+	_ "github.com/eyadsibai/rimokon/core/internal/drivers/heos"
+	_ "github.com/eyadsibai/rimokon/core/internal/drivers/musiccast"
+	_ "github.com/eyadsibai/rimokon/core/internal/drivers/sonos"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 	"github.com/eyadsibai/rimokon/core/internal/shared/pair"
 )
@@ -62,6 +65,12 @@ func TestWhatAKindSaysOfItself(t *testing.T) {
 				t.Errorf("%s: %s %t, and its driver: %t", kind, what, is[0], is[1])
 			}
 		}
+		if (len(about.Players) > 0) != about.SaysApp {
+			t.Errorf("%s: SaysApp %t, and the apps that show a cast: %q", kind, about.SaysApp, about.Players)
+		}
+		if len(about.HDMIApps) > 0 && !about.SaysApp {
+			t.Errorf("%s doesn't say which app is on, and those of its HDMI inputs are %q", kind, about.HDMIApps)
+		}
 		if about.Name == "" {
 			t.Errorf("%s has no name for people", kind)
 		}
@@ -72,6 +81,17 @@ func TestWhatAKindSaysOfItself(t *testing.T) {
 			if len(about.Ports) == 0 {
 				t.Errorf("%s: %s changes a port it hasn't", kind, field)
 			}
+		}
+	}
+}
+
+func TestWhatAKindOfSpeakerSaysOfItself(t *testing.T) {
+	for _, kind := range config.OwnSpeakerKinds {
+		about := device.AboutSpeaker(kind)
+		sp, err := about.New(device.SpeakerConfig{Name: "box", Kind: kind, Host: "127.0.0.9"})
+		must(t, err)
+		if _, commands := sp.(device.SonosCommander); about.Transport != commands {
+			t.Errorf("%s: Transport %t, and its driver: %t", kind, about.Transport, commands)
 		}
 	}
 }
