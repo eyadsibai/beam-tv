@@ -103,6 +103,10 @@ If live typing in the Omarchy remote is paused after a disconnect, have the user
 
 If a command fails with "isn't available on ..." or "unknown command", tell the user that their TV can't do it. Don't try another tool.
 
+For a local message picture, use `rimokon message --save picture.png --stdin` and pass the text on stdin. FFmpeg with libass renders the PNG without reading the TV settings or connecting to a device. Choose `--size small|medium|large`, `--font rounded` or a custom font, and contrasting hex colours if requested.
+
+Only show a full-screen message when the user requests it. Send the approved text on stdin to `rimokon -t living message --stdin`, substituting the exact TV name. The TV must already be on and support DLNA or Google Cast. Playback needs libx264. The default is 15 seconds, with `--for` from `5s` to `10m`. Use `rimokon -t living message --clear` to end it early. Ask before interrupting a film with `--over`. It pauses and resumes a single Rimokon film on that TV and refuses a broadcast. Other apps may need Play again. Exit 3 means the TV was off or unreachable before sending. Leave it off. Exit 1 may mean the message appeared, so don't retry automatically. Do not schedule messages.
+
 For a visual screen check, tell the user to run `rimokon test-screen` in a terminal, after finishing any cast and running `rimokon cast quit`. They step through generated patterns by typing next or prev and stop when done. It cannot diagnose or repair panel defects. On LG, `rimokon test-screen --panel-care` opens settings for the user to choose the TV's own panel care.
 
 ## Ask before you run these
@@ -123,7 +127,7 @@ These change more than the TV in front of the user, need a person, or can't be u
 
 ## Volume limits
 
-The user can set quiet hours (the loudest volume for a TV or speaker between two times) and the volume an app starts with: [volume limits](../../docs/configuration.md#volume-limits). When a command is refused because of one, tell the user the highest level allowed. Don't look for a way around it, with `soco-cli` or `curl` say, and don't change the limits unless the user asks. If it says that another command is busy with the device, try once more after a few seconds. On a Samsung with quiet hours, don't hold volume up or mute.
+The user can set quiet hours (the loudest volume for a TV or speaker between two times) and the volume an app starts with: [volume limits](../../docs/configuration.md#volume-limits). When a command is refused because of one, tell the user the highest level allowed. Don't look for a way around it, with `soco-cli` or `curl` say, and don't change the limits unless the user asks. If it says that another command is busy with the device, try once more after a few seconds. On Android TV and over HDMI-CEC, turning up is also refused within 10 of the limit, and may stop a little below it. On a Samsung with quiet hours, don't hold volume up or mute.
 
 ## Don't run these
 

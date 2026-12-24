@@ -305,6 +305,79 @@ Finish any cast and run `rimokon cast quit` first. The check uses the same casti
 
 On LG, `rimokon test-screen --panel-care` opens the TV's settings so you can find the OLED or panel-care page, if your model provides it. You decide whether to run that TV's own panel-care operation.
 
+### Show a full-screen message
+
+Choose a TV that's on and can play videos over DLNA or Google Cast.
+Rimokon shows the picture for 15 seconds by default. Set `--for` to a
+duration from `5s` to `10m`. Press Ctrl-C or run `message --clear` for the
+same TV to finish early. Clearing when no message is active does nothing.
+
+If the TV reports standby or its picture is off, or Rimokon can't reach
+the receiver before sending, the command exits with code 3 and tells you
+how to turn the TV or picture on. For a plain DLNA TV or Chromecast,
+use the TV's own remote. A separate receiver may have no way to tell
+whether its display is on. Exit 1 can mean the TV received the message
+but didn't confirm it. Check before sending it again.
+
+If another device answers at a saved LG address, Rimokon stops before
+sending the pairing key or the picture. Check the TV's address and run
+`rimokon setup` to confirm it.
+
+```sh
+rimokon -t living message "Dinner is ready!"
+rimokon -t living message --for 20s --size large "العشاء جاهز"
+printf '%s\n' 'العشاء جاهز — Dinner is ready' | rimokon -t living message --stdin
+rimokon -t living message --clear
+```
+
+The TV fetches a short silent video from this computer. FFmpeg needs libass
+and libx264. The casting port must be reachable from the TV. Rimokon
+stops serving the temporary video when the message ends.
+
+If Rimokon is already casting a film to this TV, it asks you to choose
+whether to interrupt it. Run `rimokon -t living message --over "Dinner is ready!"`
+to pause a single film, show the picture and continue from the saved place.
+A film you already paused stays paused. If playback cannot restart, check
+the TV and use `rimokon cast resume`. End a broadcast before showing a
+message, since pausing it would interrupt the other TVs too. Wait for a
+film playing on another TV to end first.
+
+Rimokon tries to bring back the previous app or input on LG and supported
+Android TVs. You may need to press Play again or select the input yourself.
+The app to restore is the one open when the picture finishes rendering.
+If someone opens another app while the TV is loading the message, Rimokon
+leaves it alone and exits with code 1. Switching away after the message
+appears is fine. The command never asks the TV to turn on.
+
+#### Preview a full-screen message
+
+Save a 1920×1080 PNG on this computer with FFmpeg and libass. No TV connection
+or settings are required. English, Arabic and mixed sentences use the bundled
+rounded fonts. Long text wraps, then gets smaller to fit. The preview drops
+a standalone dash where a line breaks, keeping dashes within a line.
+Rimokon refuses text that still overflows.
+
+```sh
+rimokon message --save dinner.png "Dinner is ready!"
+rimokon message --save dinner-ar.png --size large --font rounded "العشاء جاهز"
+rimokon message --save bedtime.png --size medium --color '#BCDCCB' --background '#3A1238' "Bedtime in 10 minutes"
+printf '%s\n' 'العشاء جاهز — Dinner is ready' | rimokon message --save mixed.png --stdin
+```
+
+Use `--size small|medium|large` (large by default), `--font rounded` (default),
+the name of an installed font (requires the fontconfig `fc-match` command),
+or a `.ttf`, `.otf` or `.ttc` file (up to 32 MiB, the first face of a
+collection). Choose text and background colours in `#RRGGBB` format, with a
+contrast ratio of at least 4.5:1. The default text is plum on mint. The bundled
+rounded typefaces match the remote. Baloo Bhaijaan 2 renders Arabic punctuation
+and digits at the same weight as the letters. Other glyphs may use a system
+font. The preview accepts at most 1,200 characters and 24 explicit lines.
+Tabs wrap as four ordinary spaces. Excessively wide unbroken gaps are refused
+if they cannot be measured safely at a readable size.
+Use `--stdin` to keep the original text out of the process list. Subtitle
+text and private renderer diagnostics are temporary. An existing PNG
+or link is never overwritten.
+
 ### Android TV: network debugging (ADB)
 
 An Android TV works without anything extra: power, keys, apps, typing and YouTube go over the protocol Google's own phone remote uses. Turning on the TV's **network debugging** adds more, the way LG's Developer Mode does for LG. It's optional; `rimokon setup` asks about it after pairing, and `rimokon tv adb setup` walks you through it any time:

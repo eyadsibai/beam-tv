@@ -1,0 +1,152 @@
+alone: explain status --json
+  invented:
+    exit 1, status status
+    speaker, box, unknown, first_speaker, configured, unsupported
+    the selected speaker has an unknown kind
+alone: explain vol
+  invented:
+    exit 1, vol vol
+    speaker, box, unknown, first_speaker, configured, unsupported
+    the selected speaker has an unknown kind
+alone: explain vol 20
+  invented:
+    exit 1, vol vol
+    speaker, box, unknown, first_speaker, configured, unsupported
+    the selected speaker has an unknown kind
+alone: explain mute
+  invented:
+    exit 1, mute mute
+    speaker, box, unknown, first_speaker, configured, unsupported
+    the selected speaker has an unknown kind
+alone: explain unmute
+  invented:
+    exit 1, unmute unmute
+    speaker, box, unknown, first_speaker, configured, unsupported
+    the selected speaker has an unknown kind
+alone: explain sonos volume
+  invented:
+    exit 1, sonos volume
+    speaker, box, unknown, only_speaker, configured, unsupported
+    the selected speaker has an unknown kind
+alone: explain sonos play
+  invented:
+    exit 1, sonos play
+    speaker, box, unknown, only_speaker, configured, unsupported
+    the selected speaker has an unknown kind
+alone: explain sonos favourites
+  invented:
+    exit 1, sonos sonos
+    speaker, box, unknown, only_speaker, configured, unsupported
+    the selected speaker has an unknown kind
+linked to a TV: explain status --json
+  invented:
+    exit 0, status status
+    tv, den, dlna, default, configured, supported
+    speaker, box, unknown, linked, configured, unknown
+    the speaker kind is unknown
+linked to a TV: explain vol
+  invented:
+    exit 1, vol vol
+    speaker, box, unknown, linked, configured, unsupported
+    the selected speaker has an unknown kind
+linked to a TV: explain vol 20
+  invented:
+    exit 1, vol vol
+    speaker, box, unknown, linked, configured, unsupported
+    the selected speaker has an unknown kind
+linked to a TV: explain mute
+  invented:
+    exit 1, mute mute
+    speaker, box, unknown, linked, configured, unsupported
+    the selected speaker has an unknown kind
+linked to a TV: explain unmute
+  invented:
+    exit 1, unmute unmute
+    speaker, box, unknown, linked, configured, unsupported
+    the selected speaker has an unknown kind
+linked to a TV: explain sonos volume
+  invented:
+    exit 1, sonos volume
+    speaker, box, unknown, linked, configured, unsupported
+    the selected speaker has an unknown kind
+linked to a TV: explain sonos play
+  invented:
+    exit 1, sonos play
+    speaker, box, unknown, linked, configured, unsupported
+    the selected speaker has an unknown kind
+linked to a TV: explain sonos favourites
+  invented:
+    exit 1, sonos sonos
+    speaker, box, unknown, linked, configured, unsupported
+    the selected speaker has an unknown kind
+with no address: explain status --json
+  invented:
+    exit 0, status status
+    speaker, box, unknown, first_speaker, unconfigured, unknown
+    the selected speaker has no address
+with no address: explain vol
+  invented:
+    exit 1, vol vol
+    the selected speaker has no address
+with no address: explain vol 20
+  invented:
+    exit 1, vol vol
+    the selected speaker has no address
+with no address: explain mute
+  invented:
+    exit 1, mute mute
+    the selected speaker has no address
+with no address: explain unmute
+  invented:
+    exit 1, unmute unmute
+    the selected speaker has no address
+with no address: explain sonos volume
+  invented:
+    exit 1, sonos volume
+    the selected speaker has no address
+with no address: explain sonos play
+  invented:
+    exit 1, sonos play
+    the selected speaker has no address
+with no address: explain sonos favourites
+  invented:
+    exit 1, sonos sonos
+    the selected speaker has no address
+sonos volume
+  invented:
+    exit 1
+    rimokon: 127.0.0.9 is a <kind> speaker, not a Sonos; rimokon vol and rimokon mute work on it
+linked to a TV: vol 20
+  invented:
+    exit 1
+    rimokon: speaker box has an unknown kind '<kind>' (sonos, heos or musiccast)
+linked to a TV: vol up
+  invented:
+    exit 1
+    rimokon: speaker box has an unknown kind '<kind>' (sonos, heos or musiccast)
+linked to a TV: mute
+  invented:
+    exit 1
+    rimokon: speaker box has an unknown kind '<kind>' (sonos, heos or musiccast)
+linked to a TV: unmute
+  invented:
+    exit 1
+    rimokon: speaker box has an unknown kind '<kind>' (sonos, heos or musiccast)
+with a volume limit: soco-cli may be given a change
+  invented:
+    true
+found: a speaker
+  invented:
+    false
+status's line, all answered
+  invented:
+    <kind>: volume 10, muted, PLAYING
+status's line, nothing answered
+  invented:
+    <kind>: volume ?
+can play and pause, by a driver that has it
+  invented:
+    false
+can play and pause, by one that hasn't
+  invented:
+    false

@@ -459,7 +459,7 @@ Item {
     "audio", "cast", "clear", "close", "daemon", "devmode", "discover", "doctor", "explain", "extend",
     "fetch", "ff", "find", "firewall", "foreground", "forget", "gridtype", "gui", "headless",
     "help", "host", "input", "install", "jump", "key", "library", "link", "list", "log", "logs",
-    "mcp", "menu", "mirror", "moonlight", "move", "mpris", "mute", "next", "notify", "off",
+    "mcp", "menu", "message", "mirror", "moonlight", "move", "mpris", "mute", "next", "notify", "off",
     "on", "open", "pair", "pause", "peek", "pipe", "play", "playback", "playing", "prev",
     "quit", "recent", "relative_volume", "remote", "remove", "renew", "restart", "resume",
     "resync", "rew", "scenes", "schedule", "screen", "search", "seek", "set", "setup", "settings", "shot", "sonos",

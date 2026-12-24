@@ -359,6 +359,16 @@ complete -c beam -n __beam_needs_command -a demo -d 'Try a simulated TV and spea
 complete -c beam -n '__beam_at demo' -l help
 complete -c beam -n __beam_needs_command -a test-screen -d 'Show patterns for a visual screen check'
 complete -c beam -n '__beam_at test-screen' -l panel-care -d 'Open LG TV settings'
+complete -c beam -n __beam_needs_command -a message -d 'Show a full-screen message or save a preview'
+complete -c beam -n '__beam_at message' -l for -x -d 'Duration from 5s to 10m'
+complete -c beam -n '__beam_at message' -l clear -d 'End this message early'
+complete -c beam -n '__beam_at message' -l over -d 'Pause and resume a single film'
+complete -c beam -n '__beam_at message' -l save -r -F -d 'Save the PNG'
+complete -c beam -n '__beam_at message' -l size -r -a 'small medium large'
+complete -c beam -n '__beam_at message' -l font -r -F -a rounded
+complete -c beam -n '__beam_at message' -l color -r -d 'Text colour (#RRGGBB)'
+complete -c beam -n '__beam_at message' -l background -r -d 'Background colour (#RRGGBB)'
+complete -c beam -n '__beam_at message' -l stdin -d 'Read message text from stdin'
 complete -c beam -n __beam_needs_command -a play -d Play
 complete -c beam -n __beam_needs_command -a pause -d Pause
 complete -c beam -n __beam_needs_command -a stop -d Stop

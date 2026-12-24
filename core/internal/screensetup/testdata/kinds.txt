@@ -1,0 +1,22 @@
+the steps, adb = 
+  lg:
+      ✓ tv: box (LG webOS)
+      ! developer mode on box: no Developer Mode token saved, so Rimokon can't renew the session automatically; when it runs out, the TV removes Moonlight  → rimokon -t box devmode fetch
+      ✗ moonlight on the TV: not installed (com.limelight.webos)  → install it with: rimokon devmode install moonlight
+      - renewal timer: no systemd here  → renew by hand before 1000 hours: rimokon devmode renew
+  samsung chromecast dlna cec toaster:
+      ✗ tv: box is a <kind> TV; the wireless screen needs an LG or Android TV  → rimokon -t <tv> screen setup, for another TV (see: rimokon tvs)
+  androidtv:
+      ✓ tv: box (Android TV)
+      ! moonlight on the TV: Rimokon can't see the TV's apps without its network debugging  → install Moonlight Game Streaming from Google Play on the TV; to let Rimokon check (and open it straight into the stream): rimokon -t box tv adb setup
+the steps, adb = 1
+  lg:
+      ✓ tv: box (LG webOS)
+      ! developer mode on box: no Developer Mode token saved, so Rimokon can't renew the session automatically; when it runs out, the TV removes Moonlight  → rimokon -t box devmode fetch
+      ✗ moonlight on the TV: not installed (com.limelight.webos)  → install it with: rimokon devmode install moonlight
+      - renewal timer: no systemd here  → renew by hand before 1000 hours: rimokon devmode renew
+  samsung chromecast dlna cec toaster:
+      ✗ tv: box is a <kind> TV; the wireless screen needs an LG or Android TV  → rimokon -t <tv> screen setup, for another TV (see: rimokon tvs)
+  androidtv:
+      ✓ tv: box (Android TV)
+      ✗ moonlight on the TV: not installed (com.limelight)  → install Moonlight Game Streaming from Google Play on the TV

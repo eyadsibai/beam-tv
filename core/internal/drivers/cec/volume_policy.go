@@ -3,8 +3,10 @@ package cec
 import (
 	"context"
 	"strconv"
+	"time"
 
 	"github.com/eyadsibai/rimokon/core/internal/device"
+	"github.com/eyadsibai/rimokon/core/internal/shared/keypress"
 )
 
 func (s *session) audioTarget() device.AudioTarget {
@@ -37,12 +39,13 @@ func (s *session) policyPress(ctx context.Context, name string) error {
 		if _, named := audioKeys[keyName(name)]; !named {
 			read = unknownTVVolume
 		}
-		return target.ChangeVolume(ctx, device.VolumeChange{Step: step}, 0, read, func(device.VolumeChange, int, bool) error {
+		_, err := target.ChangeVolumeByKeys(ctx, device.VolumeChange{Step: step}, read, s.volumeKeys, func(device.VolumeChange, int, bool) error {
 			if err := target.CheckVolumeRetry(ctx, device.VolumeChange{Step: step}); err != nil {
 				return err
 			}
 			return send()
 		})
+		return err
 	case 0x43:
 		if _, named := audioKeys[keyName(name)]; !named {
 			// A raw code is sent to the TV, not the AVR. CEC cannot
@@ -67,6 +70,56 @@ func (s *session) policyPress(ctx context.Context, name string) error {
 		return send()
 	}
 }
+
+// volumeKeys gives use the audio system's keys, for turning it up within a limit.
+func (s *session) volumeKeys(ctx context.Context, use func(context.Context, device.VolumeKeys) error) error {
+	return use(ctx, volumeKeys{s})
+}
+
+type volumeKeys struct{ *session }
+
+// VolumeUp asks for the level until two answers in a row are the same: an audio system may answer
+// before it's done with the press.
+func (k volumeKeys) VolumeUp(ctx context.Context, from int) (device.Volume, error) {
+	b, err := k.bus(ctx)
+	if err != nil {
+		return device.Volume{}, err
+	}
+	if err := keypress.Go(ctx); err != nil {
+		return device.Volume{}, err
+	}
+	end := time.Now().Add(reportWait)
+	last, ok, err := b.volStep(ctx, true)
+	for err == nil && ok {
+		var now audio
+		if now, ok, err = b.audio(ctx); err != nil || !ok {
+			break
+		}
+		if time.Now().After(end) {
+			return device.Volume{}, nil
+		}
+		if now.level > from && now.level == last.level {
+			return device.Volume{Level: now.level, Known: true, Muted: now.muted}, nil
+		}
+		last = now
+		select {
+		case <-ctx.Done():
+			return device.Volume{}, ctx.Err()
+		case <-time.After(reportEvery):
+		}
+	}
+	if err != nil {
+		k.Close() // as press does: the next key opens the adapter again
+	}
+	return device.Volume{}, err
+}
+
+// How long the audio system has to say its level after a press within a limit, and how long that is
+// left to settle before it's asked again.
+const (
+	reportWait  = 2 * time.Second
+	reportEvery = 100 * time.Millisecond
+)
 
 func unknownTVVolume(context.Context) (device.Volume, error) {
 	return device.Volume{}, nil
