@@ -144,6 +144,7 @@ func (s *Speaker) transportState(ctx context.Context) (string, error) {
 type topologyMember struct {
 	UID        string           `xml:"UUID,attr"`
 	Location   string           `xml:"Location,attr"`
+	Invisible  string           `xml:"Invisible,attr"` // "1": no room of its own
 	Satellites []topologyMember `xml:"Satellite"`
 }
 
