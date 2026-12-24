@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 )
@@ -77,12 +78,16 @@ func TestUndoingASetupUndoesWhatTheTVSaid(t *testing.T) {
 			Taken(file)
 		} else {
 			Refused(file, "k1", "10.0.0.1")
+			Silent(file, "k1", "10.0.0.1", time.Now())
 		}
 		if err := before.Restore(); err != nil {
 			t.Fatal(err)
 		}
 		if got := said(file) != ""; got != was {
 			t.Errorf("a note before: %t, after undoing: %t", was, got)
+		}
+		if _, err := os.Stat(silentFile(file)); err == nil {
+			t.Errorf("a silence during the setup is still noted (a note before: %t)", was)
 		}
 		if got := NotPaired(file, "k1", "10.0.0.1"); got != was {
 			t.Errorf("a refused key before: %t, after undoing: %t", was, got)
