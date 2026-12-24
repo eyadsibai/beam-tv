@@ -10,11 +10,11 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/device"
-	"github.com/eyadsibai/beam-tv/core/internal/drivers/androidtv/remotev2"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/jsonv"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/textfmt"
+	"github.com/eyadsibai/rimokon/core/internal/device"
+	"github.com/eyadsibai/rimokon/core/internal/drivers/androidtv/remotev2"
+	"github.com/eyadsibai/rimokon/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/shared/jsonv"
+	"github.com/eyadsibai/rimokon/core/internal/shared/textfmt"
 )
 
 // beam pair [address]: pair this machine with the TV, as androidtv pair did. The TV shows

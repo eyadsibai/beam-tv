@@ -6,7 +6,7 @@ import (
 	"bytes"
 	"testing"
 
-	"github.com/eyadsibai/beam-tv/core/internal/contract"
+	"github.com/eyadsibai/rimokon/core/internal/contract"
 )
 
 // A request lost, or an answer that comes late (#186). What they ask of a search:

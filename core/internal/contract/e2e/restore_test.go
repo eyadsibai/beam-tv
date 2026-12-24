@@ -18,15 +18,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/contract"
-	acceptance "github.com/eyadsibai/beam-tv/core/internal/e2e"
-	"github.com/eyadsibai/beam-tv/core/internal/sim/sonos"
+	"github.com/eyadsibai/rimokon/core/internal/contract"
+	acceptance "github.com/eyadsibai/rimokon/core/internal/e2e"
+	"github.com/eyadsibai/rimokon/core/internal/sim/sonos"
 )
 
 const (
-	drillEnv   = "BEAM_E2E_RESTORE_DRILL"
-	recordEnv  = "BEAM_E2E_RESTORE_RECORD"
-	invalidEnv = "BEAM_E2E_INVALID_NATIVE_FIXTURE"
+	drillEnv   = "RIMOKON_E2E_RESTORE_DRILL"
+	recordEnv  = "RIMOKON_E2E_RESTORE_RECORD"
+	invalidEnv = "RIMOKON_E2E_INVALID_NATIVE_FIXTURE"
 )
 
 // A native in-process simulator has no staged executable/banner. Its actual
@@ -39,7 +39,7 @@ func TestInvalidExplicitSonosSimulatorDoesNotSkip(t *testing.T) {
 		startSpeakerWithOptions(t, sonos.Options{Host: "127.0.0.1", Volume: &bad})
 		t.Fatal("invalid simulator accepted")
 	}
-	said, err := contract.Alone("^TestInvalidExplicitSonosSimulatorDoesNotSkip$", invalidEnv+"=options", "BEAM_CONTRACT_STRICT=")
+	said, err := contract.Alone("^TestInvalidExplicitSonosSimulatorDoesNotSkip$", invalidEnv+"=options", "RIMOKON_CONTRACT_STRICT=")
 	if err == nil {
 		t.Fatal("invalid native simulator was skipped or accepted")
 	}
@@ -57,7 +57,7 @@ func TestWrongExplicitSonosSimulatorBannerDoesNotSkip(t *testing.T) {
 		startSpeakerWithOptions(t, sonos.Options{Host: "127.0.0.1", Port: port})
 		t.Fatal("simulator reported ready before binding")
 	}
-	said, err := contract.Alone("^TestWrongExplicitSonosSimulatorBannerDoesNotSkip$", invalidEnv+"=bind", "BEAM_CONTRACT_STRICT=")
+	said, err := contract.Alone("^TestWrongExplicitSonosSimulatorBannerDoesNotSkip$", invalidEnv+"=bind", "RIMOKON_CONTRACT_STRICT=")
 	if err == nil {
 		t.Fatal("unready native simulator was skipped or accepted")
 	}
@@ -349,5 +349,5 @@ func TestASpeakerJourneyThatFails(t *testing.T) { restoreDrill(t, "fail", 0) }
 func TestATVThatsOffIsRefused(t *testing.T)     { restoreDrill(t, "off", 3) }
 
 func TestRealSonosMode(t *testing.T) {
-	t.Skip("real-Sonos mode is off: it runs only with BEAM_E2E_REAL=1, BEAM_E2E_HOST=<the TV's address> and BEAM_E2E_SPEAKER=<the Sonos's name in your config> (never in CI); these runs used the Sonos simulator")
+	t.Skip("real-Sonos mode is off: it runs only with RIMOKON_E2E_REAL=1, RIMOKON_E2E_HOST=<the TV's address> and RIMOKON_E2E_SPEAKER=<the Sonos's name in your config> (never in CI); these runs used the Sonos simulator")
 }

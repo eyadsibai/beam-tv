@@ -4,11 +4,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/eyadsibai/beam-tv/core/internal/drivers/samsung"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/discover"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/pair"
-	samsungsim "github.com/eyadsibai/beam-tv/core/internal/sim/samsung"
+	"github.com/eyadsibai/rimokon/core/internal/drivers/samsung"
+	"github.com/eyadsibai/rimokon/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/shared/discover"
+	"github.com/eyadsibai/rimokon/core/internal/shared/pair"
+	samsungsim "github.com/eyadsibai/rimokon/core/internal/sim/samsung"
 )
 
 // A Samsung that has forgotten Beam's token asks again during setup's check; nobody answers,

@@ -12,11 +12,11 @@ import (
 	"sync"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/device"
-	"github.com/eyadsibai/beam-tv/core/internal/py"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/image"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/ws"
+	"github.com/eyadsibai/rimokon/core/internal/device"
+	"github.com/eyadsibai/rimokon/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/shared/image"
+	"github.com/eyadsibai/rimokon/core/internal/shared/ws"
 )
 
 func init() { device.Register("lg", New) }

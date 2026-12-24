@@ -14,10 +14,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/device"
-	"github.com/eyadsibai/beam-tv/core/internal/py"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/apps"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/device"
+	"github.com/eyadsibai/rimokon/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/shared/apps"
+	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 )
 
 // statusJSON is beam status --json, for the bar, the Mac app and the web remote: the TV,

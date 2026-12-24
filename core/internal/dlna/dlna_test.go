@@ -91,7 +91,7 @@ func readMIMEOracle(t *testing.T) mimeOracle {
 	return oracle
 }
 
-const mimeTestScenario = "BEAM_DLNA_MIME_TEST_SCENARIO"
+const mimeTestScenario = "RIMOKON_DLNA_MIME_TEST_SCENARIO"
 const mimeFixtureRun = "^TestMIMEOracleFixtureProcess$"
 
 // Each child starts with an unused typesOnce and its own knownFiles list. This

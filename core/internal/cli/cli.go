@@ -16,19 +16,19 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/device"
-	_ "github.com/eyadsibai/beam-tv/core/internal/drivers/androidtv"  // registers the androidtv driver
-	_ "github.com/eyadsibai/beam-tv/core/internal/drivers/cec"        // registers the cec driver
-	_ "github.com/eyadsibai/beam-tv/core/internal/drivers/chromecast" // registers the chromecast driver
-	_ "github.com/eyadsibai/beam-tv/core/internal/drivers/dlnatv"     // registers the dlna driver
-	_ "github.com/eyadsibai/beam-tv/core/internal/drivers/lg"         // registers the lg driver
-	_ "github.com/eyadsibai/beam-tv/core/internal/drivers/samsung"    // registers the samsung driver
-	"github.com/eyadsibai/beam-tv/core/internal/planning"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/naming"
-	"github.com/eyadsibai/beam-tv/core/internal/sleeptimer"
-	"github.com/eyadsibai/beam-tv/core/internal/version"
+	"github.com/eyadsibai/rimokon/core/internal/device"
+	_ "github.com/eyadsibai/rimokon/core/internal/drivers/androidtv"  // registers the androidtv driver
+	_ "github.com/eyadsibai/rimokon/core/internal/drivers/cec"        // registers the cec driver
+	_ "github.com/eyadsibai/rimokon/core/internal/drivers/chromecast" // registers the chromecast driver
+	_ "github.com/eyadsibai/rimokon/core/internal/drivers/dlnatv"     // registers the dlna driver
+	_ "github.com/eyadsibai/rimokon/core/internal/drivers/lg"         // registers the lg driver
+	_ "github.com/eyadsibai/rimokon/core/internal/drivers/samsung"    // registers the samsung driver
+	"github.com/eyadsibai/rimokon/core/internal/planning"
+	"github.com/eyadsibai/rimokon/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/shared/naming"
+	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
+	"github.com/eyadsibai/rimokon/core/internal/sleeptimer"
+	"github.com/eyadsibai/rimokon/core/internal/version"
 )
 
 // commandWords contains every public command, so a command is never taken for a TV name.
@@ -78,7 +78,7 @@ type beam struct {
 func Main(args []string) int {
 	start := time.Now()
 	args = sleepFiring(args)
-	errs := &beamlog.LastLine{W: os.Stderr}
+	errs := &rimokonlog.LastLine{W: os.Stderr}
 	b := &beam{env: os.Environ(), executable: executablePath(), startedAs: invocationPath(), stdout: os.Stdout, stderr: errs}
 	// A scene's line has both (sceneLine); BEAM_SCENE_TV alone is ignored.
 	b.sceneTV, b.inScene = os.LookupEnv("BEAM_SCENE_TV")
@@ -91,15 +91,15 @@ func Main(args []string) int {
 	}
 	code := b.run(context.Background(), args)
 	// Record the command's result with its existing log component.
-	name, quiet := beamlog.Name(b.words, isScene)
+	name, quiet := rimokonlog.Name(b.words, isScene)
 	lastErr := b.logErr
 	if lastErr == "" {
-		lastErr = strings.TrimPrefix(errs.Last(), naming.Command()+": ") // redacted by beamlog
+		lastErr = strings.TrimPrefix(errs.Last(), naming.Command()+": ") // redacted by rimokonlog
 	}
 	if b.serves && b.endBy != 0 {
-		beamlog.Stopped(b.logAs, name, code, time.Since(start))
+		rimokonlog.Stopped(b.logAs, name, code, time.Since(start))
 	} else if b.logAs != "-" {
-		beamlog.CommandBy(cmp.Or(b.logAs, "beam-core"), name, code, time.Since(start), lastErr, quiet)
+		rimokonlog.CommandBy(cmp.Or(b.logAs, "beam-core"), name, code, time.Since(start), lastErr, quiet)
 	}
 	if b.endBy != 0 {
 		endBySignal(b.endBy)

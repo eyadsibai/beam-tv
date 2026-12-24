@@ -12,12 +12,12 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/device"
-	"github.com/eyadsibai/beam-tv/core/internal/drivers/androidtv/remotev2"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/jsonv"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/term"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/textfmt"
+	"github.com/eyadsibai/rimokon/core/internal/device"
+	"github.com/eyadsibai/rimokon/core/internal/drivers/androidtv/remotev2"
+	"github.com/eyadsibai/rimokon/core/internal/shared/jsonv"
+	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
+	"github.com/eyadsibai/rimokon/core/internal/shared/term"
+	"github.com/eyadsibai/rimokon/core/internal/shared/textfmt"
 )
 
 // beam pipe: one connection driven from stdin, for the bar's remote. Commands in, one a
@@ -152,13 +152,13 @@ func (p *pipe) say(format string, a ...any) {
 func (s *session) Pipe(ctx context.Context, in io.Reader, out io.Writer) (err error) {
 	s.audioSettings.WarnOnInvalidConfig(s.d.stderr, "androidtv pipe")
 	start := time.Now()
-	beamlog.LogSafe("beam-core", "INFO", "androidtv pipe: opened for the TV", "")
+	rimokonlog.LogSafe("beam-core", "INFO", "androidtv pipe: opened for the TV", "")
 	defer func() {
 		how := "closed"
 		if err != nil {
 			how = "ended by a failure"
 		}
-		beamlog.LogSafe("beam-core", "INFO", fmt.Sprintf("androidtv pipe: %s after %.0fs", how, time.Since(start).Seconds()), "")
+		rimokonlog.LogSafe("beam-core", "INFO", fmt.Sprintf("androidtv pipe: %s after %.0fs", how, time.Since(start).Seconds()), "")
 	}()
 	in, release := term.Interruptible(in)
 	defer release()

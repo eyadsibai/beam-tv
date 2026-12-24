@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/contract"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/runtime"
+	"github.com/eyadsibai/rimokon/core/internal/contract"
+	"github.com/eyadsibai/rimokon/core/internal/shared/runtime"
 )
 
 func TestMain(m *testing.M) { contract.Main(m, nil) }

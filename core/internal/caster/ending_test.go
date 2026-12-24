@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/py"
 )
 
 // The moments when a service is hard to reach: too busy to take a connection, ending, or with

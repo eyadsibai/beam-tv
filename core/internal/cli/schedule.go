@@ -20,11 +20,11 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/eyadsibai/beam-tv/core/internal/device"
-	"github.com/eyadsibai/beam-tv/core/internal/schedule"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/apps"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
-	"github.com/eyadsibai/beam-tv/core/internal/sleeptimer"
+	"github.com/eyadsibai/rimokon/core/internal/device"
+	"github.com/eyadsibai/rimokon/core/internal/schedule"
+	"github.com/eyadsibai/rimokon/core/internal/shared/apps"
+	"github.com/eyadsibai/rimokon/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/sleeptimer"
 )
 
 const scheduleUsage = "usage: beam schedule add daily|weekdays|weekends HH:MM [--zone ZONE] [-t =TV|-s =SPEAKER] ACTION\n       beam schedule list [--json]\n       beam schedule disable|remove ID"

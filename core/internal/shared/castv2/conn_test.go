@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/shared/castv2"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/castv2/casttest"
+	"github.com/eyadsibai/rimokon/core/internal/shared/castv2"
+	"github.com/eyadsibai/rimokon/core/internal/shared/castv2/casttest"
 )
 
 // device is a fake Cast device on 127.0.0.1, with castv2 pointed at it and its timeouts

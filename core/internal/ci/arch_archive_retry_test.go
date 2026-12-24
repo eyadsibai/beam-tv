@@ -71,7 +71,7 @@ if ((count <= FAILS)); then echo 'archive download failed' >&2; exit 1; fi
 			stub("go", `printf 'go %s\n' "$*" >> "$FIXTURE/calls"
 if [[ $3 == "$FAIL_GO" ]]; then exit 7; fi
 `)
-			env := ciPlanEnv(dir, "PATH="+dir, "BEAM_CONTRACT_STRICT=1", "FIXTURE="+dir, "FAILS="+strconv.Itoa(tc.fails), "FAIL_GO="+tc.failGo)
+			env := ciPlanEnv(dir, "PATH="+dir, "RIMOKON_CONTRACT_STRICT=1", "FIXTURE="+dir, "FAILS="+strconv.Itoa(tc.fails), "FAIL_GO="+tc.failGo)
 			code, out, errOut := ciWorkflowRunScript(t, dir, script, env)
 			calls, err := os.ReadFile(filepath.Join(dir, "calls"))
 			if err != nil || string(calls) != tc.want || code != tc.code {

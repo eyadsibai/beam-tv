@@ -11,8 +11,8 @@ import (
 	"os"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/py"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/image"
+	"github.com/eyadsibai/rimokon/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/shared/image"
 )
 
 // Config is a TV as it's set up in Beam's settings: BEAM_TV_<name>="<kind> <host> k=v ...".

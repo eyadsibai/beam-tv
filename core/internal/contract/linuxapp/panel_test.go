@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/contract"
+	"github.com/eyadsibai/rimokon/core/internal/contract"
 )
 
 func readSource(t *testing.T, parts ...string) string {
@@ -146,7 +146,7 @@ func TestReviewPanelWaitsForCapabilityBeforeOpening(t *testing.T) {
 	}
 	node, err := exec.LookPath("node")
 	if err != nil {
-		if os.Getenv("BEAM_LINUX_APP_QS_REQUIRED") == "1" {
+		if os.Getenv("RIMOKON_LINUX_APP_QS_REQUIRED") == "1" {
 			t.Fatal("the Linux app job needs Node for the panel handler")
 		}
 		t.Skip("needs node")

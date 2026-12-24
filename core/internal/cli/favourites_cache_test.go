@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/shared/apps"
+	"github.com/eyadsibai/rimokon/core/internal/shared/apps"
 )
 
 func TestAppCacheUsesPrivateTemporaryFiles(t *testing.T) {

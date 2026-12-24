@@ -21,16 +21,16 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/contract"
-	acceptance "github.com/eyadsibai/beam-tv/core/internal/e2e"
-	"github.com/eyadsibai/beam-tv/core/internal/py"
-	"github.com/eyadsibai/beam-tv/core/internal/sim/lg"
-	"github.com/eyadsibai/beam-tv/core/internal/sim/sonos"
+	"github.com/eyadsibai/rimokon/core/internal/contract"
+	acceptance "github.com/eyadsibai/rimokon/core/internal/e2e"
+	"github.com/eyadsibai/rimokon/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/sim/lg"
+	"github.com/eyadsibai/rimokon/core/internal/sim/sonos"
 )
 
 func TestMain(m *testing.M) {
-	if os.Getenv("BEAM_E2E_REAL") != "" {
-		fmt.Fprintln(os.Stderr, "the simulator E2E suite cannot run hardware acceptance; use the explicitly built beam-e2e-real with the hardware opt-ins (see core/cmd/beam-e2e-real/README.md)")
+	if os.Getenv("RIMOKON_E2E_REAL") != "" {
+		fmt.Fprintln(os.Stderr, "the simulator E2E suite cannot run hardware acceptance; use the explicitly built rimokon-e2e-real with the hardware opt-ins (see core/cmd/rimokon-e2e-real/README.md)")
 		os.Exit(2)
 	}
 	contract.Main(m, contract.Programs{"sonos": e2eSoco})
@@ -59,8 +59,8 @@ type journey struct {
 // its old runner, needs a verified private Linux network.
 func requireNetwork(t *testing.T) {
 	t.Helper()
-	if os.Getenv("BEAM_E2E_SIM") != "1" {
-		t.Skip("set BEAM_E2E_SIM=1 to run the native simulator journeys")
+	if os.Getenv("RIMOKON_E2E_SIM") != "1" {
+		t.Skip("set RIMOKON_E2E_SIM=1 to run the native simulator journeys")
 	}
 	if runtime.GOOS != "linux" {
 		t.Skip("the simulator E2E runner requires a private Linux network namespace")

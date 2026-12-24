@@ -24,10 +24,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/dlna"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/ws"
-	"github.com/eyadsibai/beam-tv/core/internal/sim/simkit"
-	"github.com/eyadsibai/beam-tv/core/internal/sim/simtest"
+	"github.com/eyadsibai/rimokon/core/internal/dlna"
+	"github.com/eyadsibai/rimokon/core/internal/shared/ws"
+	"github.com/eyadsibai/rimokon/core/internal/sim/simkit"
+	"github.com/eyadsibai/rimokon/core/internal/sim/simtest"
 )
 
 func tvOn(t *testing.T) *Sim {

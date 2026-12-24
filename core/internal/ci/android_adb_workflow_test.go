@@ -200,7 +200,7 @@ func TestAndroidWorkflowValidatesPrivateConsoleHome(t *testing.T) {
 	}
 	job := nativeJob(t, string(workflow), "emulator")
 	step := proofStep(t, job, "Android emulator in sealed loopback")
-	_, body, ok := strings.Cut(step, "          emulator_home=\"$BEAM_ATV_CACHE/android-home\"\n")
+	_, body, ok := strings.Cut(step, "          emulator_home=\"$RIMOKON_ATV_CACHE/android-home\"\n")
 	if !ok {
 		t.Fatal("missing private SDK home metadata guard")
 	}
@@ -216,7 +216,7 @@ func TestAndroidWorkflowValidatesPrivateConsoleHome(t *testing.T) {
 	if !ok {
 		t.Fatal("missing postboot token guard")
 	}
-	script := `emulator_home="$BEAM_ATV_CACHE/android-home"` + "\n" + preflight + postflight
+	script := `emulator_home="$RIMOKON_ATV_CACHE/android-home"` + "\n" + preflight + postflight
 	bash, err := exec.LookPath("bash")
 	if err != nil {
 		t.Fatal(err)
@@ -286,7 +286,7 @@ func TestAndroidWorkflowValidatesPrivateConsoleHome(t *testing.T) {
 				if err := os.WriteFile(filepath.Join(foreign, ".emulator_console_auth_token"), []byte("fixture"), 0600); err != nil {
 					t.Fatal(err)
 				}
-				caseScript = `emulator_home="$BEAM_ATV_CACHE/android-home"` + "\n" + preflight + `mv "$emulator_home" "$emulator_home-old"` + "\n" + `ln -s "$FOREIGN_HOME" "$emulator_home"` + "\n" + postflight
+				caseScript = `emulator_home="$RIMOKON_ATV_CACHE/android-home"` + "\n" + preflight + `mv "$emulator_home" "$emulator_home-old"` + "\n" + `ln -s "$FOREIGN_HOME" "$emulator_home"` + "\n" + postflight
 			}
 			bin := filepath.Join(root, "bin")
 			if err := os.Mkdir(bin, 0700); err != nil {
@@ -304,7 +304,7 @@ func TestAndroidWorkflowValidatesPrivateConsoleHome(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
 			cmd := exec.CommandContext(ctx, bash, "--noprofile", "--norc", "-e", "-o", "pipefail", "-c", caseScript)
-			cmd.Env = []string{"PATH=" + bin, "BEAM_ATV_CACHE=" + cache, "FOREIGN_HOME=" + filepath.Join(root, "foreign-home")}
+			cmd.Env = []string{"PATH=" + bin, "RIMOKON_ATV_CACHE=" + cache, "FOREIGN_HOME=" + filepath.Join(root, "foreign-home")}
 			out, err := cmd.CombinedOutput()
 			if ctx.Err() != nil || (err == nil) != (name == "owned") {
 				t.Errorf("metadata guard = %v, want success %v: %s", err, name == "owned", out)
@@ -463,9 +463,9 @@ func TestAndroidWorkflowFailureLogsRequireOwnedPaths(t *testing.T) {
 			defer cancel()
 			cmd := exec.CommandContext(ctx, bash, "--noprofile", "--norc", "-e", "-c", script)
 			cmd.Dir = root
-			cmd.Env = []string{"PATH=" + bin, "HOME=" + home, "RUNNER_TEMP=" + runnerTemp, "GITHUB_OUTPUT=" + output, "BEAM_ATV_LOG_DIR=" + diagnostics}
+			cmd.Env = []string{"PATH=" + bin, "HOME=" + home, "RUNNER_TEMP=" + runnerTemp, "GITHUB_OUTPUT=" + output, "RIMOKON_ATV_LOG_DIR=" + diagnostics}
 			if name != "missing_env" {
-				cmd.Env = append(cmd.Env, "BEAM_ATV_CACHE="+cache)
+				cmd.Env = append(cmd.Env, "RIMOKON_ATV_CACHE="+cache)
 			}
 			out, err := cmd.CombinedOutput()
 			if err != nil || ctx.Err() != nil {

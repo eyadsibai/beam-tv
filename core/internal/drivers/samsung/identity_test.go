@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/eyadsibai/beam-tv/core/internal/device"
+	"github.com/eyadsibai/rimokon/core/internal/device"
 )
 
 // A Samsung says which it is by the MAC address in its device info, the one remember saves:

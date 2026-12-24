@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/eyadsibai/beam-tv/core/internal/device"
+	"github.com/eyadsibai/rimokon/core/internal/device"
 )
 
 type speakerWithTransport struct{ device.Speaker }

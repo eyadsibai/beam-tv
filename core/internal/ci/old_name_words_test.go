@@ -146,7 +146,7 @@ func oldNameTexts(t *testing.T) map[string]string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	program := regexp.MustCompile(`^core/(cmd/beam|internal)/.*\.(go|txt|html|json)$`)
+	program := regexp.MustCompile(`^core/(cmd/rimokon|internal)/.*\.(go|txt|html|json)$`)
 	notSaid := regexp.MustCompile(`_test\.go$|/testdata/|^core/internal/(ci|contract|dlna/dlnatest|e2e|sim|testguard|shared/dbus/dbustest)/`)
 	apps := regexp.MustCompile(`^(apps/linux|\.config/omarchy/plugins/eyad\.rimokon|extension|macos/Sources)/.*\.(qml|js|json|html|swift)$`)
 	completions := regexp.MustCompile(`^\.(config/fish/completions|local/share/(zsh/site-functions|bash-completion/completions))/`)

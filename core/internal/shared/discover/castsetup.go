@@ -5,7 +5,7 @@ import (
 	"net/netip"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/shared/castv2"
+	"github.com/eyadsibai/rimokon/core/internal/shared/castv2"
 )
 
 func setupCast(ctx context.Context, ip netip.Addr, mdns *Cast, open bool) *Cast {

@@ -7,8 +7,8 @@ import (
 	"net/http"
 	"slices"
 
-	"github.com/eyadsibai/beam-tv/core/internal/py"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/library"
+	"github.com/eyadsibai/rimokon/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/shared/library"
 )
 
 // Libraries is the media libraries that beam library sets up, for the caster.

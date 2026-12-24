@@ -18,7 +18,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/shared/dbus/dbustest"
+	"github.com/eyadsibai/rimokon/core/internal/shared/dbus/dbustest"
 )
 
 func TestTypes(t *testing.T) {
@@ -208,7 +208,7 @@ func bus(t *testing.T) string {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { os.RemoveAll(dir) })
-	return dbustest.Start(t, filepath.Join(dir, "bus"), os.Getenv("BEAM_CONTRACT_STRICT") != "").Address
+	return dbustest.Start(t, filepath.Join(dir, "bus"), os.Getenv("RIMOKON_CONTRACT_STRICT") != "").Address
 }
 
 func dial(t *testing.T, addr string) *Conn {
@@ -309,7 +309,7 @@ func TestBus_Gone(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer os.RemoveAll(dir)
-	b := dbustest.Start(t, filepath.Join(dir, "bus"), os.Getenv("BEAM_CONTRACT_STRICT") != "")
+	b := dbustest.Start(t, filepath.Join(dir, "bus"), os.Getenv("RIMOKON_CONTRACT_STRICT") != "")
 	c := dial(t, b.Address)
 	b.Stop()
 	select {
@@ -601,7 +601,7 @@ func TestBus_OddFolder(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { os.RemoveAll(dir) })
-	b := dbustest.Start(t, filepath.Join(dir, "bus"), os.Getenv("BEAM_CONTRACT_STRICT") != "")
+	b := dbustest.Start(t, filepath.Join(dir, "bus"), os.Getenv("RIMOKON_CONTRACT_STRICT") != "")
 	if c := dial(t, b.Address); !strings.HasPrefix(c.Name(), ":") {
 		t.Errorf("name %q", c.Name())
 	}

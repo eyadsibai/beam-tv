@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/eyadsibai/beam-tv/core/internal/shared/discover"
+	"github.com/eyadsibai/rimokon/core/internal/shared/discover"
 )
 
 func TestDevicesJSON(t *testing.T) {

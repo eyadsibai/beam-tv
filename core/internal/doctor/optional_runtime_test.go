@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/eyadsibai/beam-tv/core/internal/shared/installhint"
+	"github.com/eyadsibai/rimokon/core/internal/shared/installhint"
 )
 
 func TestDoctorWithoutExtractorOrJQ(t *testing.T) {

@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
+	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
 )
 
 func TestMain(m *testing.M) { os.Setenv("BEAM_NO_DISCOVERY", "1"); os.Exit(m.Run()) }
@@ -356,7 +356,7 @@ func TestFailedOccurrenceLogsOnlyIDAndResult(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	log, err := os.ReadFile(beamlog.Path())
+	log, err := os.ReadFile(rimokonlog.Path())
 	if err != nil || strings.Count(string(log), row.ID+" failed") != 1 || strings.Contains(string(log), "private fixture text") || !strings.Contains(string(log), " WARN ") {
 		t.Fatalf("failed run warning missing or unsafe: %v", err)
 	}

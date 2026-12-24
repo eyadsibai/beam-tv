@@ -80,7 +80,7 @@ func TestNativeE2ERunnerRequiresItsSealedSuites(t *testing.T) {
 			stub("go", `
 printf 'go %s\n' "$*" >> "$WITNESS"
 if [[ "$1" == build ]]; then
-  if [[ "${*: -1}" != ./cmd/beam ]]; then
+  if [[ "${*: -1}" != ./cmd/rimokon ]]; then
     printf 'unexpected simulator build\n' >> "$WITNESS"
     exit 0
   fi
@@ -90,12 +90,12 @@ if [[ "$1" == build ]]; then
   exit 0
 fi
 [[ "$1" = test ]]
-[[ "$BEAM_E2E_SIM" = 1 && "$BEAM_CONTRACT_STRICT" = 1 && "$BEAM_TEST_OWN_NETWORK" = 1 && "$BEAM_NO_DISCOVERY" = 1 ]]
-[[ -z "${BEAM_E2E_REAL:-}${BEAM_E2E_HOST:-}${BEAM_E2E_SPEAKER:-}${BEAM_E2E_WOL:-}${BEAM_E2E_NETNS:-}${BEAM_TEST_ONE_LOOPBACK:-}" ]]
-[[ -z "${BEAM_E2E_GENERIC:-}${BEAM_E2E_SCREENSHOT:-}${BEAM_E2E_PUBLIC_YOUTUBE:-}${BEAM_E2E_DEVMODE:-}${BEAM_E2E_SKIP_DEVMODE:-}${BEAM_E2E_LATE_BOOT:-}${BEAM_E2E_RUN:-}${BEAM_E2E_4K:-}" ]]
-[[ "$BEAM_BIN" = /*/beam && "$(<"$BEAM_BIN")" = "release artifact" ]]
+[[ "$RIMOKON_E2E_SIM" = 1 && "$RIMOKON_CONTRACT_STRICT" = 1 && "$RIMOKON_TEST_OWN_NETWORK" = 1 && "$BEAM_NO_DISCOVERY" = 1 ]]
+[[ -z "${RIMOKON_E2E_REAL:-}${RIMOKON_E2E_HOST:-}${RIMOKON_E2E_SPEAKER:-}${RIMOKON_E2E_WOL:-}${RIMOKON_E2E_NETNS:-}${RIMOKON_TEST_ONE_LOOPBACK:-}" ]]
+[[ -z "${RIMOKON_E2E_GENERIC:-}${RIMOKON_E2E_SCREENSHOT:-}${RIMOKON_E2E_PUBLIC_YOUTUBE:-}${RIMOKON_E2E_DEVMODE:-}${RIMOKON_E2E_SKIP_DEVMODE:-}${RIMOKON_E2E_LATE_BOOT:-}${RIMOKON_E2E_RUN:-}${RIMOKON_E2E_4K:-}" ]]
+[[ "$RIMOKON_BIN" = /*/beam && "$(<"$RIMOKON_BIN")" = "release artifact" ]]
 if [[ "$*" == *"./internal/e2e/real"* ]]; then
-  [[ "$BEAM_E2E_REAL_TEST_SIM" = 1 && -z "${BEAM_E2E_SOCO_CLI:-}" ]]
+  [[ "$RIMOKON_E2E_REAL_TEST_SIM" = 1 && -z "${RIMOKON_E2E_SOCO_CLI:-}" ]]
   # Each of the two that run together waits for the other to start.
   beside() {
     printf started > "$WITNESS.$1"
@@ -125,7 +125,7 @@ if [[ "$*" == *"./internal/e2e/real"* ]]; then
   fi
   exit "$DIRECTED_EXIT"
 fi
-[[ -z "${BEAM_E2E_REAL_TEST_SIM:-}" && "${BEAM_E2E_SOCO_CLI:-}" = "$EXPECTED_SOCO" ]]
+[[ -z "${RIMOKON_E2E_REAL_TEST_SIM:-}" && "${RIMOKON_E2E_SOCO_CLI:-}" = "$EXPECTED_SOCO" ]]
 [[ "$*" == *"./internal/e2e ./internal/contract/e2e"* ]]
 printf 'native verified\n' >> "$WITNESS"
 if [[ "$MISSING" != native && "$MISSING" != both ]]; then
@@ -159,12 +159,12 @@ exec "$@"`)
 			}
 			cmd.Env = []string{
 				"PATH=" + tools, "HOME=" + root, "TMPDIR=" + root,
-				"GITHUB_ACTIONS=" + tc.hosted, "BEAM_CONTRACT_STRICT=1", "BEAM_E2E_REAL=" + tc.real,
-				"BEAM_E2E_HOST=192.0.2.99", "BEAM_E2E_SPEAKER=fixture", "BEAM_E2E_WOL=1",
-				"BEAM_TEST_ONE_LOOPBACK=1", "WITNESS=" + witness,
-				"BEAM_E2E_REAL_TEST_SIM=1", "BEAM_E2E_GENERIC=1", "BEAM_E2E_SCREENSHOT=1",
-				"BEAM_E2E_PUBLIC_YOUTUBE=1", "BEAM_E2E_DEVMODE=1", "BEAM_E2E_SKIP_DEVMODE=1",
-				"BEAM_E2E_LATE_BOOT=1", "BEAM_E2E_RUN=fixture", "BEAM_E2E_4K=1", "BEAM_E2E_SOCO_CLI=" + tc.soco,
+				"GITHUB_ACTIONS=" + tc.hosted, "RIMOKON_CONTRACT_STRICT=1", "RIMOKON_E2E_REAL=" + tc.real,
+				"RIMOKON_E2E_HOST=192.0.2.99", "RIMOKON_E2E_SPEAKER=fixture", "RIMOKON_E2E_WOL=1",
+				"RIMOKON_TEST_ONE_LOOPBACK=1", "WITNESS=" + witness,
+				"RIMOKON_E2E_REAL_TEST_SIM=1", "RIMOKON_E2E_GENERIC=1", "RIMOKON_E2E_SCREENSHOT=1",
+				"RIMOKON_E2E_PUBLIC_YOUTUBE=1", "RIMOKON_E2E_DEVMODE=1", "RIMOKON_E2E_SKIP_DEVMODE=1",
+				"RIMOKON_E2E_LATE_BOOT=1", "RIMOKON_E2E_RUN=fixture", "RIMOKON_E2E_4K=1", "RIMOKON_E2E_SOCO_CLI=" + tc.soco,
 				"EXPECTED_SOCO=" + expectedSoco, "NATIVE_EXIT=" + tc.nativeExit,
 				"DIRECTED_EXIT=" + tc.directedExit, "MISSING=" + tc.missing, "SUPERVISOR_FAIL=" + supervisorFail,
 			}

@@ -4,8 +4,8 @@ import (
 	"errors"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/py"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/image"
+	"github.com/eyadsibai/rimokon/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/shared/image"
 )
 
 // caller makes a request on the TV's socket and returns its payload.

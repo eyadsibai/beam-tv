@@ -23,7 +23,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/contract"
+	"github.com/eyadsibai/rimokon/core/internal/contract"
 )
 
 // The golden bytes, made with androidtvremote2 (tests/fixtures/atvremote/make.py)

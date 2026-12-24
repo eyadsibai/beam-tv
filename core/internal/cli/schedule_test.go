@@ -13,16 +13,16 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/device"
-	driverlg "github.com/eyadsibai/beam-tv/core/internal/drivers/lg"
-	"github.com/eyadsibai/beam-tv/core/internal/drivers/samsung"
-	"github.com/eyadsibai/beam-tv/core/internal/schedule"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
-	simlg "github.com/eyadsibai/beam-tv/core/internal/sim/lg"
-	simsamsung "github.com/eyadsibai/beam-tv/core/internal/sim/samsung"
-	simsonos "github.com/eyadsibai/beam-tv/core/internal/sim/sonos"
-	"github.com/eyadsibai/beam-tv/core/internal/sleeptimer"
+	"github.com/eyadsibai/rimokon/core/internal/device"
+	driverlg "github.com/eyadsibai/rimokon/core/internal/drivers/lg"
+	"github.com/eyadsibai/rimokon/core/internal/drivers/samsung"
+	"github.com/eyadsibai/rimokon/core/internal/schedule"
+	"github.com/eyadsibai/rimokon/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
+	simlg "github.com/eyadsibai/rimokon/core/internal/sim/lg"
+	simsamsung "github.com/eyadsibai/rimokon/core/internal/sim/samsung"
+	simsonos "github.com/eyadsibai/rimokon/core/internal/sim/sonos"
+	"github.com/eyadsibai/rimokon/core/internal/sleeptimer"
 )
 
 const scheduleConfig = `default = 'living'
@@ -437,7 +437,7 @@ func TestScheduleWorkerReviewsRunsAndStopsIdleTimer(t *testing.T) {
 	if rows[0].ID != changedID || rows[0].Enabled || rows[0].LastResult != "needs review" || rows[1].ID != good.ID || rows[1].LastResult != "succeeded" || sound.State().Volume != 19 {
 		t.Fatalf("worker skipped review or run: %+v", rows)
 	}
-	log, dataErr := os.ReadFile(beamlog.Path())
+	log, dataErr := os.ReadFile(rimokonlog.Path())
 	if dataErr != nil || !strings.Contains(string(log), changedID+" needs review") || strings.Contains(string(log), "127.0.0.") {
 		t.Fatalf("missing or unsafe review warning: %v", dataErr)
 	}
@@ -450,7 +450,7 @@ func TestScheduleWorkerReviewsRunsAndStopsIdleTimer(t *testing.T) {
 		t.Fatal("worker didn't stop the idle timer")
 	}
 	// The same review must be logged only once, even on a subsequent tick.
-	log, err = os.ReadFile(beamlog.Path())
+	log, err = os.ReadFile(rimokonlog.Path())
 	if err != nil || strings.Count(string(log), changedID+" needs review") != 1 {
 		t.Fatal("review warning repeated")
 	}
@@ -740,7 +740,7 @@ func TestScheduledOffRecordsCleanupFailureSeparately(t *testing.T) {
 	if err != nil || len(rows) != 1 || rows[0].LastResult != partial || !rows[0].Enabled || tv.State().Power == "Active" {
 		t.Fatalf("off delivery and cleanup need distinct outcomes: %+v %v", rows, err)
 	}
-	log, err := os.ReadFile(beamlog.Path())
+	log, err := os.ReadFile(rimokonlog.Path())
 	if err != nil || !strings.Contains(string(log), row.ID+" "+partial) {
 		t.Fatal("partial outcome was not logged")
 	}

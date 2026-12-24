@@ -13,10 +13,10 @@ import (
 	"slices"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/shared/apps"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/runtime"
+	"github.com/eyadsibai/rimokon/core/internal/shared/apps"
+	"github.com/eyadsibai/rimokon/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
+	"github.com/eyadsibai/rimokon/core/internal/shared/runtime"
 )
 
 const sleepCleanupResult = "off delivered; sleep timer cleanup failed"
@@ -44,7 +44,7 @@ type Store struct {
 
 func UserStore() Store {
 	return Store{Dir: filepath.Join(config.StateDir(), "schedule"), warn: func(id, result string) {
-		beamlog.LogSafe("schedule", "WARN", "schedule "+id+" "+result, "")
+		rimokonlog.LogSafe("schedule", "WARN", "schedule "+id+" "+result, "")
 	}}
 }
 

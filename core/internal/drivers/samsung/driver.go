@@ -16,7 +16,7 @@
 // core/internal/contract/samsung holds it to that. Of what the TV sends, its
 // errors repeat only an event's name in a known shape and an HTTP status code (remote.go's
 // said), and dlna's what DLNA answered; the TV's tokens are taken out of all that's said on
-// stderr or logged (beamlog.NoteSecret).
+// stderr or logged (rimokonlog.NoteSecret).
 package samsung
 
 import (
@@ -25,12 +25,12 @@ import (
 	"os"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/device"
-	"github.com/eyadsibai/beam-tv/core/internal/dlna"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/jsonv"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/wol"
+	"github.com/eyadsibai/rimokon/core/internal/device"
+	"github.com/eyadsibai/rimokon/core/internal/dlna"
+	"github.com/eyadsibai/rimokon/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/shared/jsonv"
+	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
+	"github.com/eyadsibai/rimokon/core/internal/shared/wol"
 )
 
 func init() { device.Register("samsung", New) }
@@ -103,8 +103,8 @@ func (d *Driver) remember(dev *jsonv.Object) {
 		return
 	}
 	mac, _ := dev.Get("wifiMac").(string)
-	if err := config.SaveTVConf("samsung", d.host, mac); err != nil && !beamlog.NotSaved("samsung", err) {
-		beamlog.LogSafe("beam-core", "DEBUG", "samsung: couldn't save the TV's address and MAC", osText(err))
+	if err := config.SaveTVConf("samsung", d.host, mac); err != nil && !rimokonlog.NotSaved("samsung", err) {
+		rimokonlog.LogSafe("beam-core", "DEBUG", "samsung: couldn't save the TV's address and MAC", osText(err))
 	}
 }
 

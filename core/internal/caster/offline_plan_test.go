@@ -24,7 +24,7 @@ func TestOfflineProbeOutputIsBounded(t *testing.T) {
 // that boundary independently of the initial stat, in a bounded process so
 // a regression to a blocking FIFO open cannot hang the rest of the tests.
 func TestOfflineProbeRejectsReplacedFIFO(t *testing.T) {
-	const childMode = "BEAM_TEST_PROBE_FIFO"
+	const childMode = "RIMOKON_TEST_PROBE_FIFO"
 	if path := os.Getenv(childMode); path != "" {
 		st, err := os.Stat(path)
 		if err != nil || st.Mode()&os.ModeNamedPipe == 0 {

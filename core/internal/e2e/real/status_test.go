@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	acceptance "github.com/eyadsibai/beam-tv/core/internal/e2e"
+	acceptance "github.com/eyadsibai/rimokon/core/internal/e2e"
 )
 
 // A successful exit by the staged Beam is not evidence that its status is

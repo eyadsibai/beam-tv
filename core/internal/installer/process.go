@@ -12,7 +12,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/shared/proc"
+	"github.com/eyadsibai/rimokon/core/internal/shared/proc"
 )
 
 // OSCommands runs the installer's explicit commands in a snapshot of the

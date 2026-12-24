@@ -34,9 +34,9 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/eyadsibai/beam-tv/core/internal/py"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/naming"
+	"github.com/eyadsibai/rimokon/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/shared/naming"
+	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
 )
 
 //go:embed web.html
@@ -198,7 +198,7 @@ func logRequest(method, path string, code int, began time.Time, from string) {
 	if host, _, err := net.SplitHostPort(from); err == nil {
 		from = host
 	}
-	beamlog.LogSafe("web", level, fmt.Sprintf("%s %s %d in %.2fs from %s", method, path, code, time.Since(began).Seconds(), from), "")
+	rimokonlog.LogSafe("web", level, fmt.Sprintf("%s %s %d in %.2fs from %s", method, path, code, time.Since(began).Seconds(), from), "")
 }
 
 // request is one request, being answered.
@@ -231,7 +231,7 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		if p != http.ErrAbortHandler {
 			// Not the request: its address may carry the key
 			fmt.Fprintf(os.Stderr, "%s web: error: %v\n%s", naming.Command(), p, debug.Stack())
-			beamlog.LogSafe("web", "ERROR", "error in a request", fmt.Sprint(p))
+			rimokonlog.LogSafe("web", "ERROR", "error in a request", fmt.Sprint(p))
 		}
 		panic(http.ErrAbortHandler) // the connection ends here
 	}()
@@ -486,7 +486,7 @@ func (q *request) post() {
 	case action == "log":
 		// An error in the page (signed in only): made private, then cut short
 		if msg, _ := body["message"].(string); py.Strip(msg) != "" {
-			beamlog.Log("web-page", "WARN", head(beamlog.Redact(pageError(msg)), 300))
+			rimokonlog.Log("web-page", "WARN", head(rimokonlog.Redact(pageError(msg)), 300))
 		}
 		a = answer{ok: true}
 	case actions[action] == nil:

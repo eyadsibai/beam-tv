@@ -34,11 +34,11 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/py"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/naming"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/runtime"
+	"github.com/eyadsibai/rimokon/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/shared/naming"
+	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
+	"github.com/eyadsibai/rimokon/core/internal/shared/runtime"
 )
 
 const (
@@ -626,7 +626,7 @@ func Fire(ctx context.Context, tv, token string, stderr io.Writer) int {
 	})
 	if err != nil {
 		fmt.Fprintf(stderr, "%s: %s\n", naming.Command(), err)
-		beamlog.LogSafe("sleep", "ERROR", "the sleep timer couldn't turn the TV off", err.Error())
+		rimokonlog.LogSafe("sleep", "ERROR", "the sleep timer couldn't turn the TV off", err.Error())
 		return 1
 	}
 	if r == nil {
@@ -686,7 +686,7 @@ func turnOff(ctx context.Context, r *record, stderr io.Writer) int {
 		why = "couldn't run rimokon to turn the TV off"
 	}
 	fmt.Fprintf(stderr, "%s: couldn't turn %s off: %s (%s)\n", naming.Command(), r.TV, why, r.Beam)
-	beamlog.LogSafe("sleep", "ERROR", why, "")
+	rimokonlog.LogSafe("sleep", "ERROR", why, "")
 	return 1
 }
 

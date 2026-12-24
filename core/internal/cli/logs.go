@@ -14,16 +14,16 @@ import (
 	"strings"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/naming"
+	"github.com/eyadsibai/rimokon/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/shared/naming"
+	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
 )
 
 const (
 	logUsage  = "usage: rimokon log COMPONENT DEBUG|INFO|WARN|ERROR --stdin | MESSAGE..."
 	logsUsage = "usage: rimokon logs [-n N] [-f] [--component NAME] [--level DEBUG|INFO|WARN|ERROR] | " +
 		"--bundle [FILE] [--keep-ips] | --debug-on | --debug-off | --path"
-	logLineMax = 4096 // characters read of a line on stdin: more than beamlog looks at
+	logLineMax = 4096 // characters read of a line on stdin: more than rimokonlog looks at
 )
 
 var (
@@ -53,7 +53,7 @@ func (b *beam) log(args []string) int {
 			return b.die("nothing came on stdin")
 		}
 	}
-	beamlog.Log(args[0], args[1], msg)
+	rimokonlog.Log(args[0], args[1], msg)
 	return 0
 }
 
@@ -162,7 +162,7 @@ func (b *beam) logs(args []string) int {
 	if !ok {
 		return b.die(logsUsage)
 	}
-	path := beamlog.Path()
+	path := rimokonlog.Path()
 	switch a.now {
 	case "--path":
 		fmt.Fprintln(b.stdout, path)
@@ -184,7 +184,7 @@ func (b *beam) logs(args []string) int {
 	}
 	wanted := regexp.MustCompile("^[^ ]+ " + part + " (?:" + levels + ") ")
 	if a.bundle {
-		out, err := beamlog.Bundle(a.out, a.keepIPs)
+		out, err := rimokonlog.Bundle(a.out, a.keepIPs)
 		if err != nil {
 			fmt.Fprintf(b.stderr, "%s: %v\n", naming.Command(), err)
 			return 2
