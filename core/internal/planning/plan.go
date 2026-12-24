@@ -199,15 +199,13 @@ func ValueAfterExport(snapshot config.DispatchSettings, name string) string {
 	return os.Getenv(name)
 }
 
-// TVTarget finds the address source that the driver will use. When an
-// explicit host override selects another saved TV, name that device, not the
-// selected room whose address was overridden; never expose the address.
-func TVTarget(snapshot config.DispatchSettings, tv *config.Dict, selection, kind string) Target {
+// SavedTVTarget is the TV as the settings have it, whatever variable gives another address.
+func SavedTVTarget(snapshot config.DispatchSettings, tv *config.Dict, selection, kind string) Target {
 	t := Target{Role: "tv", Kind: kind, Selection: selection, AddressSource: "unconfigured", Capability: "unknown"}
 	host := ""
-	names, tvs := config.TVs(snapshot.Values)
 	if tv != nil {
 		host = tv.Value("host")
+		_, tvs := config.TVs(snapshot.Values)
 		// A raw learned setting may contain an arbitrary name= field.
 		// Only an actual configured record name may appear in the plan.
 		name := tv.Value("name")
@@ -218,7 +216,15 @@ func TVTarget(snapshot config.DispatchSettings, tv *config.Dict, selection, kind
 	if host != "" {
 		t.AddressSource = "configured"
 	}
-	overrideKey := map[string]string{"lg": "LGTV_HOST", "samsung": "SAMSUNGTV_HOST", "androidtv": "ANDROIDTV_HOST", "chromecast": "CAST_HOST", "dlna": "CAST_HOST"}[kind]
+	return t
+}
+
+// TVTarget finds the address source that the driver will use. When an
+// explicit host override selects another saved TV, name that device, not the
+// selected room whose address was overridden; never expose the address.
+func TVTarget(snapshot config.DispatchSettings, tv *config.Dict, selection, kind string) Target {
+	t := SavedTVTarget(snapshot, tv, selection, kind)
+	overrideKey := config.AddressVariable(kind)
 	if overrideKey == "" {
 		return t
 	}
@@ -227,11 +233,12 @@ func TVTarget(snapshot config.DispatchSettings, tv *config.Dict, selection, kind
 		return t
 	}
 	t.AddressSource = overrideKey
-	if override == host {
+	if tv != nil && override == tv.Value("host") {
 		return t
 	}
 	t.SelectedName = t.Name
 	t.Name = ""
+	names, tvs := config.TVs(snapshot.Values)
 	for _, name := range names {
 		d := tvs[name]
 		if d.Value("kind") == kind && d.Value("host") == override {
