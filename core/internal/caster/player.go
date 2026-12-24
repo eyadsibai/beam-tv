@@ -42,7 +42,8 @@ type queuePlayer struct {
 	index   int // -1 for none
 	state   string
 	message string
-	tv      tv
+	note    string // for whoever gave the command (Note)
+	tv      tv     // with a name and no address, one that a queue from its file waits for: ready looks that up
 
 	group   *broadcast     // one video on several TVs, instead of the queue; nil for none
 	attempt *attempt       // the newest; its video is what the TV has, once it's been sent
@@ -223,7 +224,7 @@ func (p *queuePlayer) Do(cmd string, args []any, opts *py.Object) error {
 	// that's already going (next from the bar or the media keys, which mean the current TV)
 	// stays on the queue's own
 	var to *py.Object
-	if cmd == "play" || cmd == "add" || resting(p.state) {
+	if cmd == "play" || cmd == "add" || resting(p.state) || p.tvGone() {
 		to = opts
 	}
 	switch cmd {
@@ -245,7 +246,7 @@ func (p *queuePlayer) Do(cmd string, args []any, opts *py.Object) error {
 		p.asked.owes = false
 		switch {
 		case p.asked.waits:
-			p.start(p.index, false, nil)
+			p.start(p.index, false, to)
 		case p.state == "paused":
 			p.tick()
 			p.tv.screen.play(30 * time.Second)
@@ -353,12 +354,16 @@ func (p *queuePlayer) Do(cmd string, args []any, opts *py.Object) error {
 		p.set("idle", "")
 		p.saveQueue()
 	case "stop":
+		waited := p.asked.waits
 		p.savePosition()
 		p.halt()
 		if len(p.items) > 0 {
 			p.set("stopped", "")
 		} else {
 			p.set("idle", "")
+		}
+		if waited { // its file says so
+			p.saveQueue()
 		}
 	default:
 		return refusal("unknown command " + py.Repr(cmd))
@@ -392,6 +397,9 @@ func forward(where string) bool { return relativeRe.MatchString(where) && where[
 const noJump = " didn't take the jump"
 
 func (p *queuePlayer) seek(where string) error {
+	if p.state == "idle" { // a queue from its file, say: no service has played it
+		return refusal("nothing is playing")
+	}
 	if p.state != "playing" && p.state != "paused" && p.state != "starting" {
 		return nil
 	}
