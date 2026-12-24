@@ -2,6 +2,7 @@ package discover
 
 import (
 	"context"
+	"fmt"
 	"net/netip"
 	"sync"
 	"testing"
@@ -80,5 +81,24 @@ func TestAgainWhenOff(t *testing.T) {
 		if got != "" {
 			t.Errorf("%s: found %q", name, got)
 		}
+	}
+}
+
+// However many answer, only so many are asked whether they're the one.
+func TestLookAgainAsksSoMany(t *testing.T) {
+	t.Setenv("BEAM_NO_DISCOVERY", "0")
+	var mu sync.Mutex
+	asked := 0
+	all := make([]string, 0, maxAgain+8)
+	for i := range maxAgain + 8 {
+		all = append(all, fmt.Sprintf("192.0.2.%d", i+1))
+	}
+	got := askThem(context.Background(), func(_ context.Context, answered func(netip.Addr, []byte)) {
+		for _, a := range all {
+			answered(netip.MustParseAddr(a), nil)
+		}
+	}, nil, func(context.Context, string) bool { mu.Lock(); defer mu.Unlock(); asked++; return false })
+	if got != "" || asked != maxAgain {
+		t.Errorf("found %q, asked %d", got, asked)
 	}
 }
