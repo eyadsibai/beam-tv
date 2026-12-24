@@ -79,7 +79,7 @@ func (m *member) unplayed(silent bool) {
 	} else {
 		why, what = unplayed(m.tv.screen.played(), m.reached(), silent), "didn't start"
 	}
-	m.tv.screen.stop() // after that, as it may have the TV answer a Play it held
+	m.tv.screen.stopOurs() // after that, as it may have the TV answer a Play it held
 	m.fail(why, what)
 }
 
@@ -115,7 +115,7 @@ func (m *member) lookStart(l looked, settled bool) {
 	case plays:
 		m.firstPlays(l, at, known)
 	case why != nil:
-		m.tv.screen.stop()
+		m.tv.screen.stopOurs()
 		m.fail(why, "refused")
 	case stopped && l.why == "ERROR":
 		m.fail(errors.New("The Cast device couldn't play the video"), "refused")

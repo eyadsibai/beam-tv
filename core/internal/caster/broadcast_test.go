@@ -89,6 +89,7 @@ func (c *couch) load(v handed) error {
 func (c *couch) stop() {
 	c.tell("stop", func() { c.say = looked{state: "STOPPED", why: "CANCELLED"} })
 }
+func (c *couch) stopOurs()          { c.stop() }
 func (c *couch) pause()             { c.tell("pause", func() { c.say.state = "PAUSED_PLAYBACK" }) }
 func (c *couch) play(time.Duration) { c.tell("play", func() { c.say.state = "PLAYING" }) }
 func (c *couch) played() toPlay     { return toPlay{} }
@@ -293,6 +294,9 @@ func TestEachTVGoesItsOwnWayAndEachFormatIsMadeOnce(t *testing.T) {
 		t.Error("the Cast devices get", v.convert.Video)
 	}
 	st := w.Status()
+	if st.State.Get("waiting") != false { // it has no queue to wait: a jump is taken, paused too
+		t.Errorf("a broadcast says that it waits: %v", st.State.Get("waiting"))
+	}
 	if text(st.State.Get("leader")) != "a" || st.TV != "a" || text(st.State.Get("state")) != "playing" || len(listed(st.State.Get("group"))) != 5 {
 		t.Error(py.Dumps(st.State, true))
 	}

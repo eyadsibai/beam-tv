@@ -20,10 +20,17 @@ func (p *queuePlayer) forget() {
 	p.heard.idles, p.heard.unknowns = 0, 0
 }
 
-// halt stops the TV, and getting ready or sending whatever we were.
-func (p *queuePlayer) halt() {
+// halt stops the TV, and getting ready or sending whatever we were, for somebody who asked for that or for
+// another video.
+func (p *queuePlayer) halt() { p.halts(screen.stop) }
+
+// letGo is halt for what the caster does by itself: a TV that plays another sender's video by now is
+// left alone (#744).
+func (p *queuePlayer) letGo() { p.halts(screen.stopOurs) }
+
+func (p *queuePlayer) halts(stop func(screen)) {
 	if p.attempt != nil && (p.state == "starting" || p.state == "playing" || p.state == "paused") {
-		p.tv.screen.stop()
+		stop(p.tv.screen)
 	}
 	p.takeBack()
 }
@@ -284,7 +291,7 @@ func (p *queuePlayer) inHD() bool {
 	}
 	p.log("INFO", "the Cast device didn't play it above 1080p; converting it to 1080p")
 	c.hd = true
-	p.halt()
+	p.letGo()
 	p.getReady("Converting it to 1080p for this Cast device…", *c, at)
 	return true
 }

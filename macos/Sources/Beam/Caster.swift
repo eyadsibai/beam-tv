@@ -65,6 +65,8 @@ final class Caster: ObservableObject {
     init(store: Store) { self.store = store }
 
     @Published var state = "idle"
+    /// The queue only waits, paused, for someone to go on with it: no TV has its video yet
+    @Published var waiting = false
     @Published var title = ""
     @Published var src = ""
     @Published var position: Double = 0
@@ -119,6 +121,8 @@ final class Caster: ObservableObject {
 
     var active: Bool { ["preparing", "starting", "playing", "paused"].contains(state) }
     var playing: Bool { state == "playing" }
+    /// The caster refuses a jump in a video that only waits to start
+    var canSeek: Bool { active && !waiting }
 
     private var watcher: LineProcess?
     private var thumbs: LineProcess?
@@ -142,6 +146,7 @@ final class Caster: ObservableObject {
     private func take(_ line: String) {
         guard let s = JSON.object(line) else { return }
         state = s.str("state").isEmpty ? "idle" : s.str("state")
+        waiting = s.bool("waiting")  // an older service doesn't say
         title = s.str("title")
         src = s.str("src")
         position = s.num("position")
