@@ -74,7 +74,7 @@ func TestInstallerPrivateUninstallNeedsNoGo(t *testing.T) {
 	// Linux checks for a schedule timer even without a store. With no
 	// systemctl available, ordinary uninstall still works and warns.
 	if runtime.GOOS == "linux" {
-		if !strings.Contains(diagnostic.String(), "systemctl --user disable --now rimokon-schedule.timer") {
+		if !strings.Contains(diagnostic.String(), "systemctl --user stop rimokon-schedule.timer && systemctl --user disable rimokon-schedule.timer") {
 			t.Fatalf("missing manual timer instruction: %q", diagnostic.String())
 		}
 	} else if diagnostic.Len() != 0 {

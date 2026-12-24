@@ -280,7 +280,7 @@ func (s Systemd) StopUsing(ctx context.Context, run func(context.Context, ...str
 	if err != nil || !linked {
 		return err
 	}
-	return disableUnit(ctx, run, "--now", "rimokon-schedule.timer")
+	return disableUnit(ctx, run, filepath.Base(path))
 }
 
 // Remove is used only after the last schedule has been removed. Check both
@@ -305,7 +305,7 @@ func (s Systemd) Remove(ctx context.Context) error {
 		return err
 	}
 	if timerLinked {
-		if err := disableUnit(ctx, systemctlOutput, "--now", filepath.Base(timer)); err != nil {
+		if err := disableUnit(ctx, systemctlOutput, filepath.Base(timer)); err != nil {
 			return err
 		}
 	}
@@ -375,13 +375,24 @@ func ownedUnit(ctx context.Context, path string, run func(context.Context, ...st
 	return true, nil
 }
 
-func disableUnit(ctx context.Context, run func(context.Context, ...string) ([]byte, error), args ...string) error {
-	stop, cancel := context.WithTimeout(ctx, 15*time.Second)
-	defer cancel()
-	if _, err := run(stop, append([]string{"--user", "disable"}, args...)...); err != nil {
-		return errors.New("couldn't update the systemd user timer; recurring schedules require a running systemd user manager")
+func disableUnit(ctx context.Context, run func(context.Context, ...string) ([]byte, error), unit string) error {
+	update := func(verb string) error {
+		command, cancel := context.WithTimeout(ctx, 15*time.Second)
+		defer cancel()
+		if _, err := run(command, "--user", verb, unit); err != nil {
+			return errors.New("couldn't update the systemd user timer; recurring schedules require a running systemd user manager")
+		}
+		return nil
 	}
-	return nil
+	// For a linked timer, disable --now unlinks and reloads before stopping
+	// the active timer. That can leave a failed unit with no fragment.
+	// Never interrupt an in-flight service or unlink after a failed stop.
+	if unit == "rimokon-schedule.timer" {
+		if err := update("stop"); err != nil {
+			return err
+		}
+	}
+	return update("disable")
 }
 
 // resolveMissingUnitPath resolves existing parent links while preserving a
