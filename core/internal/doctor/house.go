@@ -172,6 +172,9 @@ func (d *Doctor) checkConfig(r *Report) house {
 			r.add("config", Warn, "volume limits", fmt.Sprintf("[volume_limits.%s.%s] names an unknown %s; this limit is not applied", kind.key, name, kind.label), "use a name from "+kind.command)
 		}
 	}
+	for _, tv := range h.tvs {
+		checkStartupApps(r, tv, h.settings.VolumeLimits())
+	}
 
 	d.checkScenes(r)
 	checkKeys(r)
