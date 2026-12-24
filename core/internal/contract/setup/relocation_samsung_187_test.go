@@ -148,17 +148,49 @@ func TestRelocation187AnAddressGivenIsntLeft(t *testing.T) {
 	}
 }
 
-// A volume limit for the TV goes with it to its new address.
+// A volume limit for the TV goes with it to its new address, also when that can't be saved: with a
+// read-only config the settings still have the old one, so only the driver's word that it's the TV
+// named den (ConfirmedName) has the limit apply. A level within the limit shows that the TV was
+// reached there at all.
 func TestRelocation187TheLimitGoesWithTheSamsung(t *testing.T) {
-	h, before := samsungHome(t)
-	h.write(before + `[volume_limits]
+	const limits = `[volume_limits]
 timezone = "UTC"
 [volume_limits.tv.den]
 quiet_hours = [{from="00:00",to="12:00",max=20},{from="12:00",to="00:00",max=20}]
-`)
-	r := h.lab.Beam(h.With("BEAM_NO_DISCOVERY="), []contract.Device{moved()}, "-t", "den", "vol", "30")
-	if r.Code != 1 || !strings.Contains(r.Err, "volume limit is 20 right now") {
-		t.Errorf("exit %d, %q, %q", r.Code, r.Out, r.Err)
+`
+	for name, readOnly := range map[string]bool{"saved": false, "read-only config": true} {
+		t.Run(name, func(t *testing.T) {
+			h, before := samsungHome(t)
+			h.write(before + limits)
+			if readOnly {
+				if os.Geteuid() == 0 {
+					t.Skip("root writes what's read-only")
+				}
+				file, dir := h.Path(config), h.Path("config/beam")
+				must(t, os.Chmod(file, 0o400))
+				must(t, os.Chmod(dir, 0o500))
+				t.Cleanup(func() { os.Chmod(dir, 0o700) })
+			}
+			for _, tc := range []struct {
+				level string
+				code  int
+				says  string
+			}{{"15", 0, ""}, {"30", 1, "volume limit is 20 right now"}} {
+				r := h.lab.Beam(h.With("BEAM_NO_DISCOVERY="), []contract.Device{moved()}, "-t", "den", "vol", tc.level)
+				if r.Code != tc.code || !strings.Contains(r.Err, tc.says) || tc.says == "" && r.Err != "" {
+					t.Errorf("vol %s: exit %d, %q, %q", tc.level, r.Code, r.Out, r.Err)
+				}
+				if asked := searches(r.Heard[samsungIP]); readOnly && len(asked) != 1 {
+					t.Errorf("vol %s: the TV heard %q", tc.level, asked)
+				}
+			}
+			if log := h.read(logFile); strings.Contains(log, "another address now; saved") == readOnly {
+				t.Errorf("the log says %q", log)
+			}
+			if readOnly && h.conf() != before+limits {
+				t.Errorf("the config is %q", h.conf())
+			}
+		})
 	}
 }
 
@@ -178,7 +210,8 @@ func TestRelocation187ReplaceSamsungAtSameAddress(t *testing.T) {
 				pairing = "deny"
 			}
 			h.Stub("replace", `"$1" setup "$2" && "$1" -t den vol 30 && echo volume-set`)
-			r := h.lab.RunOnATerminal(h.With("BEAM_NO_DISCOVERY="), []contract.Device{tv("samsung", samsungOld, pairing, "mac="+samsungOther)},
+			// A question that never comes fails the test sooner than its usual 60 s
+			r := h.lab.RunOnATerminal(h.With("BEAM_NO_DISCOVERY=", "RIMOKON_CONTRACT_QUESTION_WAIT=30s"), []contract.Device{tv("samsung", samsungOld, pairing, "mac="+samsungOther)},
 				answers, "replace", h.Path("install/bin/rimokon"), samsungOld)
 			if tc == "yes" {
 				if r.Code != 0 || !strings.Contains(r.Out, "volume-set") {

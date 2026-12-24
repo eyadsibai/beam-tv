@@ -256,3 +256,40 @@ func TestMoveTV(t *testing.T) {
 		})
 	}
 }
+
+// A read-only config that has the TV's address keeps it: the new one isn't saved where it wouldn't be
+// read, and that's said, without the address, as it goes to the log. One without it leaves the address
+// to what Beam learned, which can change.
+func TestMoveTVInAReadOnlyConfig(t *testing.T) {
+	for name, tc := range map[string]struct {
+		conf, learned string
+		moved         bool
+	}{
+		"has the address": {"[tv.den]\nkind = 'samsung'\nhost = '192.0.2.5'\n", "", false},
+		"learned":         {"default = 'den'\n", "BEAM_TV_den='samsung 192.0.2.5'\n", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			for _, k := range []string{"HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME"} {
+				t.Setenv(k, filepath.Join(root, k))
+			}
+			os.MkdirAll(ConfigDir(), 0o700)
+			os.MkdirAll(StateDir(), 0o700)
+			os.WriteFile(ConfigFile(), []byte(tc.conf), 0o400)
+			if tc.learned != "" {
+				os.WriteFile(LearnedFile(), []byte(tc.learned), 0o600)
+			}
+			if ConfigWritable() {
+				t.Skip("root writes what's read-only")
+			}
+			moved, err := MoveTV("samsung", "den", "192.0.2.5", "192.0.2.9")
+			if moved != tc.moved || (err == nil) != tc.moved || err != nil && strings.Contains(err.Error(), "192.0.2") {
+				t.Errorf("%v, %v", moved, err)
+			}
+			got, _ := os.ReadFile(LearnedFile())
+			if want := strings.Replace(tc.learned, "192.0.2.5", "192.0.2.9", 1); string(got) != want {
+				t.Errorf("learned %q, want %q", got, want)
+			}
+		})
+	}
+}
