@@ -808,10 +808,16 @@ func TestDid(t *testing.T) {
 					goesOn = true
 				}()
 				<-done
+				said := r.end()
+				if running == nil { // nothing ran: New ended it, for want of a tool say
+					if !t.Skipped() {
+						t.Fatalf("the test never got to its steps: %q", said)
+					}
+					return
+				}
 				if goesOn != c.goesOn {
 					t.Errorf("the test went on: %v, want %v", goesOn, c.goesOn)
 				}
-				said := r.end()
 				if len(c.says) == 0 && said != "" || len(r.said) > 1 {
 					t.Errorf("it said %q", said)
 				}
