@@ -18,9 +18,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/device"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/image"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/installhint"
+	"github.com/eyadsibai/rimokon/core/internal/device"
+	"github.com/eyadsibai/rimokon/core/internal/shared/image"
+	"github.com/eyadsibai/rimokon/core/internal/shared/installhint"
 )
 
 // adbDriver is a driver that does everything itself, with no session of beam's, as Android

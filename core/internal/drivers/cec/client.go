@@ -14,10 +14,10 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/device"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/installhint"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/runtime"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/textfmt"
+	"github.com/eyadsibai/rimokon/core/internal/device"
+	"github.com/eyadsibai/rimokon/core/internal/shared/installhint"
+	"github.com/eyadsibai/rimokon/core/internal/shared/runtime"
+	"github.com/eyadsibai/rimokon/core/internal/shared/textfmt"
 )
 
 // bus is the HDMI-CEC bus as the driver uses it, held open for a command's steps (a key

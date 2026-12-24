@@ -10,10 +10,10 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/eyadsibai/beam-tv/core/internal/shared/naming"
+	"github.com/eyadsibai/rimokon/core/internal/shared/naming"
 )
 
-const rootPackage = "github.com/eyadsibai/beam-tv/core/internal/contract"
+const rootPackage = "github.com/eyadsibai/rimokon/core/internal/contract"
 const shardCount = 3
 const newPackageSeconds = 30
 
@@ -26,7 +26,6 @@ var seconds = map[string]int{
 	"androidtv":      34,
 	"appbuttons":     11,
 	"apps":           104,
-	"beam":           23,
 	"caster":         455,
 	"castlauncher":   2,
 	"cec":            1,
@@ -51,6 +50,7 @@ var seconds = map[string]int{
 	"plugin":         1,
 	"refusals":       2,
 	"renamed":        3,
+	"rimokon":        23,
 	"samsung":        334,
 	"scenes":         5,
 	"screen":         1,
@@ -173,10 +173,10 @@ func run(args []string) error {
 		return nil
 	}
 
-	// A missing BEAM_BIN must not silently exercise another source build.
-	artifact := os.Getenv("BEAM_BIN")
-	if !filepath.IsAbs(artifact) || !naming.IsCommand(filepath.Base(artifact)) || os.Getenv("BEAM_CONTRACT_STRICT") != "1" {
-		return fmt.Errorf("run needs BEAM_CONTRACT_STRICT=1 and BEAM_BIN set to the absolute path of the built beam")
+	// A missing RIMOKON_BIN must not silently exercise another source build.
+	artifact := os.Getenv("RIMOKON_BIN")
+	if !filepath.IsAbs(artifact) || !naming.IsCommand(filepath.Base(artifact)) || os.Getenv("RIMOKON_CONTRACT_STRICT") != "1" {
+		return fmt.Errorf("run needs RIMOKON_CONTRACT_STRICT=1 and RIMOKON_BIN set to the absolute path of the built beam")
 	}
 	cmd = exec.Command("go", append([]string{"test", "-count=1", "-p", "1", "-timeout", "30m", "-v"}, packages...)...)
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr

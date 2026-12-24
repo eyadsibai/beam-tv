@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/eyadsibai/beam-tv/core/internal/contract/desktop"
+	"github.com/eyadsibai/rimokon/core/internal/contract/desktop"
 )
 
 // ---------- an update while the screen is on: what the bash tv-screen of 0.7 started, this

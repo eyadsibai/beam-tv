@@ -17,7 +17,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/device"
+	"github.com/eyadsibai/rimokon/core/internal/device"
 )
 
 // fake is a Sonos on 127.0.0.1: each action's reply, by action ("" for the usual one), and

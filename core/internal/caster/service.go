@@ -18,9 +18,9 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/py"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/runtime"
+	"github.com/eyadsibai/rimokon/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
+	"github.com/eyadsibai/rimokon/core/internal/shared/runtime"
 )
 
 // The background service. It has the TV, and does one thing at a time: what clients ask for on
@@ -367,7 +367,7 @@ func (s *Service) loop() {
 					message := err.Error()
 					if a.what == resumeForAdd || a.what == addAfterResume {
 						// The daemon may have noted secrets this client hasn't seen.
-						message = beamlog.HideSecrets(message)
+						message = rimokonlog.HideSecrets(message)
 					}
 					r.Set("error", message)
 				} else {
@@ -597,7 +597,7 @@ func (l *serviceLog) own(text string) {
 func (l *serviceLog) line(level, text string) {
 	l.own(text)
 	if level != "" {
-		beamlog.Log("cast", level, text)
+		rimokonlog.Log("cast", level, text)
 	}
 }
 
@@ -607,15 +607,15 @@ func (l *serviceLog) failed(what string, err error) {
 	l.own(what + ": " + err.Error())
 	var named *Error
 	if errors.As(err, &named) && named.LogMessage != "" {
-		beamlog.LogSafe("cast", "WARN", word(what)+": "+named.LogMessage, "")
+		rimokonlog.LogSafe("cast", "WARN", word(what)+": "+named.LogMessage, "")
 		return
 	}
-	beamlog.LogSafe("cast", "WARN", word(what), err.Error())
+	rimokonlog.LogSafe("cast", "WARN", word(what), err.Error())
 }
 
 func (l *serviceLog) crash(what string, why any, stack []byte) {
 	l.own(what + ": crashed: " + fmt.Sprint(why) + "\n" + string(stack))
-	beamlog.LogSafe("cast", "ERROR", word(what)+" crashed", fmt.Sprint(why))
+	rimokonlog.LogSafe("cast", "ERROR", word(what)+" crashed", fmt.Sprint(why))
 }
 
 // logWords are cast's commands, which a line in beam's log may name.

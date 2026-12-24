@@ -11,13 +11,13 @@ import (
 	"regexp"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/device"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/jsonv"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/pair"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/textfmt"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/ws"
+	"github.com/eyadsibai/rimokon/core/internal/device"
+	"github.com/eyadsibai/rimokon/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/shared/jsonv"
+	"github.com/eyadsibai/rimokon/core/internal/shared/pair"
+	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
+	"github.com/eyadsibai/rimokon/core/internal/shared/textfmt"
+	"github.com/eyadsibai/rimokon/core/internal/shared/ws"
 )
 
 // The remote control WebSocket, wss://<tv>:8002/api/v2/channels/samsung.remote.control:
@@ -200,7 +200,7 @@ func (s *session) open(ctx context.Context) (*channel, error) {
 	case device.PairIfNeeded:
 		token, _ = pair.Load(tokenFile)
 	}
-	beamlog.NoteSecret(token)
+	rimokonlog.NoteSecret(token)
 	c, issued, err := s.connectRemote(ctx, h, token, tokenFile)
 	if err != nil {
 		return nil, err
@@ -226,7 +226,7 @@ func (s *session) connectRemote(ctx context.Context, h, token, tokenFile string)
 	// built, not parsed: the token is never in an error url.Parse would make of it
 	u := &url.URL{Scheme: "wss", Host: net.JoinHostPort(h, s.d.tlsPort),
 		Path: "/api/v2/channels/samsung.remote.control", RawQuery: q.Encode()}
-	beamlog.LogSafe("beam-core", "DEBUG", "samsung: connecting", h)
+	rimokonlog.LogSafe("beam-core", "DEBUG", "samsung: connecting", h)
 	dial, wait := dialWait, connectWait
 	if token == "" {
 		dial, wait = pairDialWait, pairWait
@@ -297,7 +297,7 @@ func (s *session) handshake(ctx context.Context, c *channel, wait time.Duration,
 		data, _ := msg.Get("data").(*jsonv.Object)
 		for _, o := range []*jsonv.Object{msg, data} { // a token it gives, taken or not
 			if o != nil {
-				beamlog.NoteSecret(tokenText(o.Get("token")))
+				rimokonlog.NoteSecret(tokenText(o.Get("token")))
 			}
 		}
 		switch event {
@@ -340,7 +340,7 @@ var knownEvent = regexp.MustCompile(`^ms(?:\.[A-Za-z]{1,24}){1,4}$`)
 // printed it (the message's repr: {'event': 'ms.channel.unauthorized', 'from': 'host'}),
 // but only its event, when that's one of the channel's (knownEvent), and who sent it, when
 // that's the TV itself ("host"). Anything else is left out: a TV may put the token it was
-// sent in any of it. (beamlog.NoteSecret is the second guard, on all that's said and logged.)
+// sent in any of it. (rimokonlog.NoteSecret is the second guard, on all that's said and logged.)
 func said(msg *jsonv.Object) string {
 	o := jsonv.NewObject()
 	if v, ok := msg.Get("event").(string); ok && knownEvent.MatchString(v) {

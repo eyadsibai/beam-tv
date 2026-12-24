@@ -5,8 +5,8 @@ on:
     paths:
       - 'install.sh'
       - 'core/internal/installer/**'
-      - 'core/cmd/beam/installer_entry*.go'
-      - 'core/cmd/beam/main.go'
+      - 'core/cmd/rimokon/installer_entry*.go'
+      - 'core/cmd/rimokon/main.go'
       - 'core/internal/ci/installer_workflow_test.go'
       - '.github/workflows/installer.yml'
       - 'core/go.mod'
@@ -22,8 +22,8 @@ on:
     paths:
       - 'install.sh'
       - 'core/internal/installer/**'
-      - 'core/cmd/beam/installer_entry*.go'
-      - 'core/cmd/beam/main.go'
+      - 'core/cmd/rimokon/installer_entry*.go'
+      - 'core/cmd/rimokon/main.go'
       - 'core/internal/ci/installer_workflow_test.go'
       - '.github/workflows/installer.yml'
       - 'core/go.mod'
@@ -74,13 +74,13 @@ jobs:
         run: bash --version
       - name: Build release-style Beam
         working-directory: core
-        run: CGO_ENABLED=0 go build -trimpath -o ../.local/bin/beam ./cmd/beam
+        run: CGO_ENABLED=0 go build -trimpath -o ../.local/bin/beam ./cmd/rimokon
       - name: Native checkout installer Go round trips
         shell: bash
         working-directory: core
         env:
-          BEAM_INSTALLER_HOSTED: "1"
-          BEAM_INSTALLER_TEST_BEAM: ${{ github.workspace }}/.local/bin/beam
+          RIMOKON_INSTALLER_HOSTED: "1"
+          RIMOKON_INSTALLER_TEST_BEAM: ${{ github.workspace }}/.local/bin/beam
         run: |
           set -o pipefail
           log="$RUNNER_TEMP/installer-go.log"
@@ -173,8 +173,8 @@ jobs:
         shell: bash
         working-directory: core
         env:
-          BEAM_INSTALLER_HOSTED: "1"
-          BEAM_INSTALLER_TEST_BEAM: ${{ github.workspace }}/result/lib/beam-tv/bin/beam
+          RIMOKON_INSTALLER_HOSTED: "1"
+          RIMOKON_INSTALLER_TEST_BEAM: ${{ github.workspace }}/result/lib/beam-tv/bin/beam
         run: |
           set -o pipefail
           log="$RUNNER_TEMP/installer-go.log"

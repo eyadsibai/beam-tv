@@ -49,8 +49,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/py"
-	"github.com/eyadsibai/beam-tv/core/internal/sim/simkit"
+	"github.com/eyadsibai/rimokon/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/sim/simkit"
 )
 
 // The TCP ports it serves on, a real TV's own. SSDP's UDP 1900 is the other one it needs.

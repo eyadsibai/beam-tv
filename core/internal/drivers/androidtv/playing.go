@@ -10,8 +10,8 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/eyadsibai/beam-tv/core/internal/device"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/textfmt"
+	"github.com/eyadsibai/rimokon/core/internal/device"
+	"github.com/eyadsibai/rimokon/core/internal/shared/textfmt"
 )
 
 // What plays, as `dumpsys media_session` says it, written against AOSP's own output:

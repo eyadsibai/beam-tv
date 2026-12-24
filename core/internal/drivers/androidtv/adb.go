@@ -12,11 +12,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/device"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/discover"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/installhint"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/textfmt"
+	"github.com/eyadsibai/rimokon/core/internal/device"
+	"github.com/eyadsibai/rimokon/core/internal/shared/discover"
+	"github.com/eyadsibai/rimokon/core/internal/shared/installhint"
+	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
+	"github.com/eyadsibai/rimokon/core/internal/shared/textfmt"
 )
 
 // Android TV over ADB on the network: the optional extras for a TV whose network debugging
@@ -141,7 +141,7 @@ func runAdb(ctx context.Context, timeout time.Duration, argv ...string) (adbOut,
 	var exit *exec.ExitError
 	switch {
 	case tctx.Err() != nil:
-		beamlog.LogSafe("beam-core", "DEBUG", "androidtv: adb didn't finish in time", "")
+		rimokonlog.LogSafe("beam-core", "DEBUG", "androidtv: adb didn't finish in time", "")
 		return adbOut{}, errAdbGone(fmt.Sprintf("adb didn't finish within %ss (is the TV on, and network debugging still on?)",
 			strconv.FormatFloat(timeout.Seconds(), 'g', 6, 64)))
 	case out.over || errs.over: // not the start of a screenshot, taken for all of it
@@ -149,7 +149,7 @@ func runAdb(ctx context.Context, timeout time.Duration, argv ...string) (adbOut,
 	case err == nil || errors.Is(err, exec.ErrWaitDelay):
 		return adbOut{out.buf.Bytes(), errs.buf.Bytes(), true}, nil
 	case errors.As(err, &exit):
-		beamlog.LogSafe("beam-core", "DEBUG", fmt.Sprintf("androidtv: adb exited %d", exit.ExitCode()), "")
+		rimokonlog.LogSafe("beam-core", "DEBUG", fmt.Sprintf("androidtv: adb exited %d", exit.ExitCode()), "")
 		return adbOut{out.buf.Bytes(), errs.buf.Bytes(), false}, nil
 	}
 	return adbOut{}, errAdbMissing(fmt.Sprintf("can't run adb (%s). %s", osText(err), adbInstallHint()))

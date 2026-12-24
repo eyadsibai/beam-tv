@@ -44,11 +44,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:
-      BEAM_ATV_KEEP_DOWNLOADS: "1"
-      BEAM_ATV_MEMORY: "3072"
-      BEAM_ATV_TAG: ${{ inputs.tag || 'google-tv' }}
-      BEAM_ATV_API_LEVEL: ${{ inputs.api || '36' }}
-      BEAM_ATV_ABI: ${{ inputs.abi || 'x86' }}
+      RIMOKON_ATV_KEEP_DOWNLOADS: "1"
+      RIMOKON_ATV_MEMORY: "3072"
+      RIMOKON_ATV_TAG: ${{ inputs.tag || 'google-tv' }}
+      RIMOKON_ATV_API_LEVEL: ${{ inputs.api || '36' }}
+      RIMOKON_ATV_ABI: ${{ inputs.abi || 'x86' }}
     steps:
       - uses: actions/checkout@v4
       # beam, which does the TV's commands
@@ -78,11 +78,11 @@ jobs:
       # Fetch dependencies only before isolation; setup does not start the emulator.
       - name: Prepare SDK and test tools
         run: |
-          export BEAM_ATV_CACHE="$HOME/.cache/beam-atv-emulator"
+          export RIMOKON_ATV_CACHE="$HOME/.cache/beam-atv-emulator"
           scripts/android-tv-emulator setup
-          (cd core && go build -o ../.local/bin/beam ./cmd/beam)
-          echo "BEAM_ATV_CACHE=$BEAM_ATV_CACHE" >> "$GITHUB_ENV"
-          echo "BEAM_BIN=$GITHUB_WORKSPACE/.local/bin/beam" >> "$GITHUB_ENV"
+          (cd core && go build -o ../.local/bin/beam ./cmd/rimokon)
+          echo "RIMOKON_ATV_CACHE=$RIMOKON_ATV_CACHE" >> "$GITHUB_ENV"
+          echo "RIMOKON_BIN=$GITHUB_WORKSPACE/.local/bin/beam" >> "$GITHUB_ENV"
 
       # Saved as soon as the downloads are there, so a failing test doesn't lose them
       - uses: actions/cache/save@v4
@@ -97,26 +97,26 @@ jobs:
       - name: Android emulator in sealed loopback
         id: parity
         run: |
-          BEAM_PROOF_PARENT_NET="$(readlink /proc/self/ns/net)"
-          export BEAM_PROOF_PARENT_NET
+          RIMOKON_PROOF_PARENT_NET="$(readlink /proc/self/ns/net)"
+          export RIMOKON_PROOF_PARENT_NET
           # ADB shell commands may read stdin. Give the sealed shell a script
           # file and /dev/null, so a child cannot consume the remaining tests.
           payload="$(mktemp "$RUNNER_TEMP/beam-atv-payload.XXXXXX")"
           proof=""
           trap 'rm -f -- "$payload" "$proof"' EXIT
           proof="$(mktemp "$RUNNER_TEMP/beam-atv-proof.XXXXXX")"
-          export BEAM_ATV_PROOF_FILE="$proof"
+          export RIMOKON_ATV_PROOF_FILE="$proof"
           logs="$(mktemp -d "$RUNNER_TEMP/beam-atv-logs.XXXXXX")"
           test "$(realpath -e "$logs")" = "$logs"
-          export BEAM_ATV_LOG_DIR="$logs"
-          echo "BEAM_ATV_LOG_DIR=$logs" >> "$GITHUB_ENV"
+          export RIMOKON_ATV_LOG_DIR="$logs"
+          echo "RIMOKON_ATV_LOG_DIR=$logs" >> "$GITHUB_ENV"
           cat > "$payload" <<'SEALED'
           actual_net="$(readlink /proc/self/ns/net)"
-          test -n "$BEAM_PROOF_PARENT_NET"
-          test "$actual_net" != "$BEAM_PROOF_PARENT_NET"
+          test -n "$RIMOKON_PROOF_PARENT_NET"
+          test "$actual_net" != "$RIMOKON_PROOF_PARENT_NET"
           awk '/^(CapEff|CapPrm|CapInh|CapAmb):/ {if ($2 != "0000000000000000") exit 1; n++} END {if (n != 4) exit 1}' /proc/self/status
           awk '/^NoNewPrivs:/ {ok=($2==1)} END {exit !ok}' /proc/self/status
-          export GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local BEAM_CONTRACT_STRICT=1
+          export GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local RIMOKON_CONTRACT_STRICT=1
           # ADB treats only a missing hostname or literal localhost as local
           # for daemon startup. Its numeric loopback socket cannot autostart.
           export ADB_SERVER_SOCKET=tcp:localhost:5037
@@ -126,17 +126,17 @@ jobs:
           # Both the emulator console and adb use HOME for their auth token.
           # Keep the SDK in its owned home; never let it use the runner's
           # ambient console token. Go keeps its separate build/test HOME.
-          emulator_home="$BEAM_ATV_CACHE/android-home"
+          emulator_home="$RIMOKON_ATV_CACHE/android-home"
           home_owned() {
-            [[ -d "$BEAM_ATV_CACHE" && ! -L "$BEAM_ATV_CACHE" && -O "$BEAM_ATV_CACHE" && -d "$emulator_home" && ! -L "$emulator_home" && -O "$emulator_home" && $(realpath -e "$emulator_home") == "$emulator_home" ]]
+            [[ -d "$RIMOKON_ATV_CACHE" && ! -L "$RIMOKON_ATV_CACHE" && -O "$RIMOKON_ATV_CACHE" && -d "$emulator_home" && ! -L "$emulator_home" && -O "$emulator_home" && $(realpath -e "$emulator_home") == "$emulator_home" ]]
           }
           if ! home_owned; then
             echo "invalid emulator console home"
             exit 1
           fi
-          chmod 700 "$BEAM_ATV_CACHE" "$emulator_home"
+          chmod 700 "$RIMOKON_ATV_CACHE" "$emulator_home"
           home_private() {
-            home_owned && [[ $(stat -c '%a' -- "$BEAM_ATV_CACHE") == 700 && $(stat -c '%a' -- "$emulator_home") == 700 ]]
+            home_owned && [[ $(stat -c '%a' -- "$RIMOKON_ATV_CACHE") == 700 && $(stat -c '%a' -- "$emulator_home") == 700 ]]
           }
           token="$emulator_home/.emulator_console_auth_token"
           token_private() {
@@ -145,15 +145,15 @@ jobs:
           token_or_missing() {
             home_private && { [[ ! -e "$token" && ! -L "$token" ]] || token_private; }
           }
-          emulator_log="$BEAM_ATV_CACHE/emulator.log"
+          emulator_log="$RIMOKON_ATV_CACHE/emulator.log"
           log_private() {
             home_private && [[ -f "$emulator_log" && ! -L "$emulator_log" && -O "$emulator_log" && $(stat -c '%h' -- "$emulator_log") == 1 ]]
           }
           logs_private() {
-            [[ "$BEAM_ATV_LOG_DIR" == "$RUNNER_TEMP"/beam-atv-logs.* && -d "$BEAM_ATV_LOG_DIR" && ! -L "$BEAM_ATV_LOG_DIR" && -O "$BEAM_ATV_LOG_DIR" && $(realpath -e "$BEAM_ATV_LOG_DIR") == "$BEAM_ATV_LOG_DIR" && $(stat -c '%a' -- "$BEAM_ATV_LOG_DIR") == 700 ]]
+            [[ "$RIMOKON_ATV_LOG_DIR" == "$RUNNER_TEMP"/beam-atv-logs.* && -d "$RIMOKON_ATV_LOG_DIR" && ! -L "$RIMOKON_ATV_LOG_DIR" && -O "$RIMOKON_ATV_LOG_DIR" && $(realpath -e "$RIMOKON_ATV_LOG_DIR") == "$RIMOKON_ATV_LOG_DIR" && $(stat -c '%a' -- "$RIMOKON_ATV_LOG_DIR") == 700 ]]
           }
           diagnostic_target() {
-            logs_private && [[ ! -e "$BEAM_ATV_LOG_DIR/$1" && ! -L "$BEAM_ATV_LOG_DIR/$1" ]]
+            logs_private && [[ ! -e "$RIMOKON_ATV_LOG_DIR/$1" && ! -L "$RIMOKON_ATV_LOG_DIR/$1" ]]
           }
           if ! token_or_missing; then
             echo "invalid emulator console token metadata"
@@ -167,17 +167,17 @@ jobs:
             if ((status != 0)) && logs_private; then
               if ((started)) && token_private; then
                 if diagnostic_target screen.png; then
-                  (set -o noclobber; a exec-out screencap -p > "$BEAM_ATV_LOG_DIR/screen.png") || true
+                  (set -o noclobber; a exec-out screencap -p > "$RIMOKON_ATV_LOG_DIR/screen.png") || true
                 fi
                 if diagnostic_target ui.xml; then
-                  (set -o noclobber; a shell uiautomator dump /data/local/tmp/ui.xml && a exec-out cat /data/local/tmp/ui.xml > "$BEAM_ATV_LOG_DIR/ui.xml") || true
+                  (set -o noclobber; a shell uiautomator dump /data/local/tmp/ui.xml && a exec-out cat /data/local/tmp/ui.xml > "$RIMOKON_ATV_LOG_DIR/ui.xml") || true
                 fi
                 if diagnostic_target logcat.txt; then
-                  (set -o noclobber; a logcat -d > "$BEAM_ATV_LOG_DIR/logcat.txt") || true
+                  (set -o noclobber; a logcat -d > "$RIMOKON_ATV_LOG_DIR/logcat.txt") || true
                 fi
               fi
               if log_private && diagnostic_target emulator.log; then
-                cp --no-clobber -- "$emulator_log" "$BEAM_ATV_LOG_DIR/emulator.log" || true
+                cp --no-clobber -- "$emulator_log" "$RIMOKON_ATV_LOG_DIR/emulator.log" || true
               fi
             fi
             if ((attempted)); then
@@ -196,11 +196,11 @@ jobs:
           }
           trap cleanup EXIT
           a() { token_or_missing && HOME="$emulator_home" timeout --kill-after=5s 20s scripts/android-tv-emulator adb "$@"; }
-          (cd core && BEAM_ANDROID_EMULATOR_GUARD_CHECK=1 go test -count=1 -v ./internal/contract/androidemulator -run '^TestSealedLoopbackGuard$')
+          (cd core && RIMOKON_ANDROID_EMULATOR_GUARD_CHECK=1 go test -count=1 -v ./internal/contract/androidemulator -run '^TestSealedLoopbackGuard$')
           # Missing prefetched tools or image must fail, not try to download in the seal.
-          test -x "$BEAM_ATV_CACHE/sdk/emulator/emulator"
-          test -x "$BEAM_ATV_CACHE/sdk/platform-tools/adb"
-          test -f "$BEAM_ATV_CACHE/sdk/system-images/android-$BEAM_ATV_API_LEVEL/$BEAM_ATV_TAG/$BEAM_ATV_ABI/system.img"
+          test -x "$RIMOKON_ATV_CACHE/sdk/emulator/emulator"
+          test -x "$RIMOKON_ATV_CACHE/sdk/platform-tools/adb"
+          test -f "$RIMOKON_ATV_CACHE/sdk/system-images/android-$RIMOKON_ATV_API_LEVEL/$RIMOKON_ATV_TAG/$RIMOKON_ATV_ABI/system.img"
           attempted=1
           getent ahosts localhost | awk '$1 != "127.0.0.1" && $1 != "::1" {bad=1} END {exit NR==0 || bad}'
           a start-server
@@ -227,15 +227,15 @@ jobs:
           # The second run strictly requires the saved pairing. Both completions
           # must be recorded before the sealed run succeeds.
           mark() {
-            printf '%s\n' "$1" >> "$BEAM_ATV_PROOF_FILE"
+            printf '%s\n' "$1" >> "$RIMOKON_ATV_PROOF_FILE"
             printf 'external client completed: %s\n' "$1"
           }
           result=0
           if ! token_private; then echo "invalid emulator console token metadata"; exit 1; fi
-          if (cd core && BEAM_ANDROID_EMULATOR_TEST=1 BEAM_EMULATOR_HOME="$RUNNER_TEMP/beam-emulator-go" go test -race -count=1 -v ./internal/contract/androidemulator -run '^TestAndroidSDKEmulator$'); then
+          if (cd core && RIMOKON_ANDROID_EMULATOR_TEST=1 RIMOKON_EMULATOR_HOME="$RUNNER_TEMP/beam-emulator-go" go test -race -count=1 -v ./internal/contract/androidemulator -run '^TestAndroidSDKEmulator$'); then
             mark go-pair
             if ! token_private; then echo "invalid emulator console token metadata"; exit 1; fi
-            if (cd core && BEAM_ANDROID_EMULATOR_TEST=1 BEAM_ANDROID_EMULATOR_REUSE_ONLY=1 BEAM_EMULATOR_HOME="$RUNNER_TEMP/beam-emulator-go" go test -race -count=1 -v ./internal/contract/androidemulator -run '^TestAndroidSDKEmulator$'); then
+            if (cd core && RIMOKON_ANDROID_EMULATOR_TEST=1 RIMOKON_ANDROID_EMULATOR_REUSE_ONLY=1 RIMOKON_EMULATOR_HOME="$RUNNER_TEMP/beam-emulator-go" go test -race -count=1 -v ./internal/contract/androidemulator -run '^TestAndroidSDKEmulator$'); then
               mark go-reuse
             else
               result=1
@@ -275,7 +275,7 @@ jobs:
           safe_file() {
             [[ -f "$1" && ! -L "$1" && -O "$1" && $(stat -c '%h' -- "$1") == 1 ]]
           }
-          logs="${BEAM_ATV_LOG_DIR:-}"
+          logs="${RIMOKON_ATV_LOG_DIR:-}"
           if [[ "$logs" == "$RUNNER_TEMP"/beam-atv-logs.* && -d "$logs" && ! -L "$logs" && -O "$logs" && $(realpath -e "$logs") == "$logs" && $(stat -c '%a' -- "$logs") == 700 ]]; then
             for name in screen.png ui.xml logcat.txt emulator.log; do
               if safe_file "$logs/$name"; then
@@ -283,7 +283,7 @@ jobs:
               fi
             done
           fi
-          cache="${BEAM_ATV_CACHE:-}"
+          cache="${RIMOKON_ATV_CACHE:-}"
           home="$cache/android-home"
           log="$cache/emulator.log"
           # Do not follow an unsafe path after a failure in the private-home guard.

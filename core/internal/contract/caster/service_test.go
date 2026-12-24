@@ -17,7 +17,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/contract"
+	"github.com/eyadsibai/rimokon/core/internal/contract"
 )
 
 const outOfDate = "cast: the background service is out of date (%s); it restarts at the next `cast play` or `cast add`\n"

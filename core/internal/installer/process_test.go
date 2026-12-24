@@ -19,7 +19,7 @@ import (
 	"time"
 )
 
-const helperMode = "BEAM_INSTALLER_PROCESS_FIXTURE"
+const helperMode = "RIMOKON_INSTALLER_PROCESS_FIXTURE"
 
 // The test executable doubles as a dummy tool. The actual installer adapter
 // launches it with a deliberately supplied environment. No compiler, menu,
@@ -39,7 +39,7 @@ func processFixture(mode string, args []string) int {
 		input, _ := io.ReadAll(os.Stdin)
 		_ = json.NewEncoder(os.Stdout).Encode(map[string]string{
 			"cwd": cwd, "pwd": os.Getenv("PWD"), "home": os.Getenv("HOME"), "path": os.Getenv("PATH"),
-			"test": os.Getenv("BEAM_INSTALLER_TEST_VALUE"), "ambient": os.Getenv("BEAM_INSTALLER_AMBIENT"), "input": string(input),
+			"test": os.Getenv("RIMOKON_INSTALLER_TEST_VALUE"), "ambient": os.Getenv("RIMOKON_INSTALLER_AMBIENT"), "input": string(input),
 		})
 		fmt.Fprint(os.Stderr, "dummy diagnostic")
 		return 0
@@ -50,18 +50,18 @@ func processFixture(mode string, args []string) int {
 		time.Sleep(time.Second)
 		return 99
 	case "marker":
-		_ = os.WriteFile(os.Getenv("BEAM_INSTALLER_RECEIPT"), []byte("ran"), 0o600)
+		_ = os.WriteFile(os.Getenv("RIMOKON_INSTALLER_RECEIPT"), []byte("ran"), 0o600)
 		return 0
 	case "build":
-		if len(args) != 5 || args[0] != "build" || args[1] != "-trimpath" || args[2] != "-o" || args[4] != "./cmd/beam" || os.Getenv("BEAM_NO_DISCOVERY") != "1" {
+		if len(args) != 5 || args[0] != "build" || args[1] != "-trimpath" || args[2] != "-o" || args[4] != "./cmd/rimokon" || os.Getenv("BEAM_NO_DISCOVERY") != "1" {
 			return 64
 		}
 		cwd, _ := os.Getwd()
-		if err := os.WriteFile(os.Getenv("BEAM_INSTALLER_RECEIPT"), []byte(cwd+"\n"+os.Getenv("PWD")+"\n"+os.Getenv("HOME")+"\n"), 0o600); err != nil {
+		if err := os.WriteFile(os.Getenv("RIMOKON_INSTALLER_RECEIPT"), []byte(cwd+"\n"+os.Getenv("PWD")+"\n"+os.Getenv("HOME")+"\n"), 0o600); err != nil {
 			return 65
 		}
 		body := []byte("dummy rimokon\n")
-		if os.Getenv("BEAM_INSTALLER_DUMMY_NATIVE") == "1" {
+		if os.Getenv("RIMOKON_INSTALLER_DUMMY_NATIVE") == "1" {
 			self, err := os.Executable()
 			if err != nil {
 				return 66
@@ -74,16 +74,16 @@ func processFixture(mode string, args []string) int {
 		if err := os.WriteFile(args[3], body, 0o755); err != nil {
 			return 66
 		}
-		if os.Getenv("BEAM_INSTALLER_BAD_BUILD") == "1" {
+		if os.Getenv("RIMOKON_INSTALLER_BAD_BUILD") == "1" {
 			fmt.Fprintln(os.Stderr, "dummy build failed")
 			return 7
 		}
 		return 0
 	case "hosted-copy":
-		if len(args) != 5 || args[0] != "build" || args[1] != "-trimpath" || args[2] != "-o" || args[4] != "./cmd/beam" || os.Getenv("BEAM_NO_DISCOVERY") != "1" {
+		if len(args) != 5 || args[0] != "build" || args[1] != "-trimpath" || args[2] != "-o" || args[4] != "./cmd/rimokon" || os.Getenv("BEAM_NO_DISCOVERY") != "1" {
 			return 64
 		}
-		if err := copyFile(os.Getenv("BEAM_INSTALLER_HOSTED_ARTIFACT"), args[3]); err != nil {
+		if err := copyFile(os.Getenv("RIMOKON_INSTALLER_HOSTED_ARTIFACT"), args[3]); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			return 65
 		}
@@ -98,23 +98,23 @@ func processFixture(mode string, args []string) int {
 		interrupts := make(chan os.Signal, 1)
 		signal.Notify(interrupts, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
 		defer signal.Stop(interrupts)
-		if err := os.WriteFile(os.Getenv("BEAM_INSTALLER_RECEIPT"), nil, 0o600); err != nil {
+		if err := os.WriteFile(os.Getenv("RIMOKON_INSTALLER_RECEIPT"), nil, 0o600); err != nil {
 			return 64
 		}
 		deadline := time.Now().Add(10 * time.Second)
 		for time.Now().Before(deadline) {
 			select {
 			case sig := <-interrupts:
-				if err := os.WriteFile(os.Getenv("BEAM_INSTALLER_CLEANED"), nil, 0o600); err != nil {
+				if err := os.WriteFile(os.Getenv("RIMOKON_INSTALLER_CLEANED"), nil, 0o600); err != nil {
 					return 65
 				}
-				if os.Getenv("BEAM_INSTALLER_EXIT_ZERO") == "1" {
+				if os.Getenv("RIMOKON_INSTALLER_EXIT_ZERO") == "1" {
 					return 0
 				}
 				return 128 + int(sig.(syscall.Signal))
 			default:
 			}
-			if _, err := os.Stat(os.Getenv("BEAM_INSTALLER_RELEASE")); err == nil {
+			if _, err := os.Stat(os.Getenv("RIMOKON_INSTALLER_RELEASE")); err == nil {
 				return 0
 			}
 			time.Sleep(10 * time.Millisecond)
@@ -134,7 +134,7 @@ func processFixture(mode string, args []string) int {
 		_ = child.Wait()
 		return 0
 	case "group-child":
-		if err := os.WriteFile(os.Getenv("BEAM_INSTALLER_RECEIPT"), []byte(strconv.Itoa(os.Getpid())), 0o600); err != nil {
+		if err := os.WriteFile(os.Getenv("RIMOKON_INSTALLER_RECEIPT"), []byte(strconv.Itoa(os.Getpid())), 0o600); err != nil {
 			return 64
 		}
 		// This synthetic child has an independent release file. Killing only
@@ -142,7 +142,7 @@ func processFixture(mode string, args []string) int {
 		// last-resort cleanup if a failed test loses its parent.
 		deadline := time.Now().Add(10 * time.Second)
 		for time.Now().Before(deadline) {
-			if _, err := os.Stat(os.Getenv("BEAM_INSTALLER_RELEASE")); err == nil {
+			if _, err := os.Stat(os.Getenv("RIMOKON_INSTALLER_RELEASE")); err == nil {
 				return 0
 			}
 			time.Sleep(10 * time.Millisecond)
@@ -207,8 +207,8 @@ func TestOSCommandsEnvironmentStreamsAndDirectories(t *testing.T) {
 	}
 	home := filepath.Join(root, "home")
 	path := filepath.Join(root, "tools")
-	t.Setenv("BEAM_INSTALLER_AMBIENT", "must not leak")
-	p := commands(t, root, []string{helperMode + "=report", "HOME=" + home, "PATH=" + path, "PWD=old", "BEAM_INSTALLER_TEST_VALUE=one"}, strings.NewReader("input\n"))
+	t.Setenv("RIMOKON_INSTALLER_AMBIENT", "must not leak")
+	p := commands(t, root, []string{helperMode + "=report", "HOME=" + home, "PATH=" + path, "PWD=old", "RIMOKON_INSTALLER_TEST_VALUE=one"}, strings.NewReader("input\n"))
 	var out, diagnostic bytes.Buffer
 	if err := p.Run(t.Context(), Command{Path: testExecutable(t), Dir: dir, Stdout: &out, Stderr: &diagnostic}); err != nil {
 		t.Fatal(err)
@@ -253,7 +253,7 @@ func TestOSCommandsFailureAndSignals(t *testing.T) {
 func TestOSCommandsCanceledBeforeLaunch(t *testing.T) {
 	root := t.TempDir()
 	marker := filepath.Join(root, "marker")
-	p := commands(t, root, []string{helperMode + "=marker", "BEAM_INSTALLER_RECEIPT=" + marker}, nil)
+	p := commands(t, root, []string{helperMode + "=marker", "RIMOKON_INSTALLER_RECEIPT=" + marker}, nil)
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	if err := p.Run(ctx, Command{Path: testExecutable(t)}); !errors.Is(err, context.Canceled) {
@@ -266,7 +266,7 @@ func TestOSCommandsCancelProcessGroup(t *testing.T) {
 	root := t.TempDir()
 	ready, release := filepath.Join(root, "ready"), filepath.Join(root, "release")
 	t.Cleanup(func() { _ = os.WriteFile(release, nil, 0o600) })
-	p := commands(t, root, []string{helperMode + "=group-parent", "BEAM_INSTALLER_RECEIPT=" + ready, "BEAM_INSTALLER_RELEASE=" + release}, nil)
+	p := commands(t, root, []string{helperMode + "=group-parent", "RIMOKON_INSTALLER_RECEIPT=" + ready, "RIMOKON_INSTALLER_RELEASE=" + release}, nil)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	done := make(chan error, 1)

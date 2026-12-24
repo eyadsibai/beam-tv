@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/py"
 )
 
 const standaloneStdinLink = "https://example.com/watch?v=dQw4w9WgXcQ&token=s3cret-t0ken"

@@ -17,10 +17,10 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/py"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/discover"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/urlopen"
+	"github.com/eyadsibai/rimokon/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/shared/discover"
+	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
+	"github.com/eyadsibai/rimokon/core/internal/shared/urlopen"
 )
 
 const (
@@ -220,7 +220,7 @@ func unreached(err error, where, address string, wait time.Duration) error {
 	}
 	why, ok := py.OSError(err)
 	if !ok { // a certificate's names may be in it
-		why = discover.Clean(beamlog.HideSecrets(urlopen.Scrub(err.Error(), address)))
+		why = discover.Clean(rimokonlog.HideSecrets(urlopen.Scrub(err.Error(), address)))
 		return &Error{Msg: fmt.Sprintf("can't reach %s (%s)", where, why), ForLog: "can't reach the server (why is on stderr)"}
 	}
 	if strings.HasPrefix(why, "[Errno ") {

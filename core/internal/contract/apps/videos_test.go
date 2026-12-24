@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/contract"
+	"github.com/eyadsibai/rimokon/core/internal/contract"
 )
 
 // video makes a file in the home, changed at mtime (seconds), size bytes long.

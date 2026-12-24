@@ -26,7 +26,7 @@ func (slowCleanup) Pair(ctx context.Context, _ io.Writer) (string, error) {
 // the process group, and from the bash beam's supervisor passing it on): it used to end beam
 // before the clean-up, leaving the file it paired into (#391). Beam still ends by the signal.
 func TestASecondSignalWaitsForPairingsCleanUp(t *testing.T) {
-	if os.Getenv("BEAM_TEST_SIGNAL_CHILD") == "1" {
+	if os.Getenv("RIMOKON_TEST_SIGNAL_CHILD") == "1" {
 		c := &command{beam: &beam{stdout: os.Stdout, stderr: os.Stderr}, kind: "samsung", drv: slowCleanup{}}
 		code := c.pair(context.Background(), nil)
 		fmt.Printf("code %d, to end by %v\n", code, c.endBy)

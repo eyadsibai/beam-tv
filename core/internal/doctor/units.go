@@ -6,7 +6,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/eyadsibai/beam-tv/core/internal/shared/naming"
+	"github.com/eyadsibai/rimokon/core/internal/shared/naming"
 )
 
 // removedTools are the commands Beam no longer has, and what does their work now.

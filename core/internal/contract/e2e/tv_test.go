@@ -17,8 +17,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/contract"
-	"github.com/eyadsibai/beam-tv/core/internal/sim/lg"
+	"github.com/eyadsibai/rimokon/core/internal/contract"
+	"github.com/eyadsibai/rimokon/core/internal/sim/lg"
 )
 
 func (h *journey) turnOffAndSeeOff() {
@@ -393,5 +393,5 @@ func TestDevmodeStatusIsReadOnly(t *testing.T) {
 }
 
 func TestRealTVMode(t *testing.T) {
-	t.Skip("real-TV mode is off: it runs only with BEAM_E2E_REAL=1 and BEAM_E2E_HOST=<the TV's address> both set (never in CI); these runs used the simulator")
+	t.Skip("real-TV mode is off: it runs only with RIMOKON_E2E_REAL=1 and RIMOKON_E2E_HOST=<the TV's address> both set (never in CI); these runs used the simulator")
 }

@@ -161,7 +161,7 @@ esac
 			}
 			wantEnv := ""
 			if tc.wantLoaded {
-				wantEnv = "BEAM_CEC_VIVID_IDENTITIES=" + filepath.Join(root, "dev/cec0") + "=1:101:ed:0 " + filepath.Join(root, "dev/cec1") + "=1:102:ed:1\n"
+				wantEnv = "RIMOKON_CEC_VIVID_IDENTITIES=" + filepath.Join(root, "dev/cec0") + "=1:101:ed:0 " + filepath.Join(root, "dev/cec1") + "=1:102:ed:1\n"
 			}
 			if string(env) != wantEnv {
 				t.Errorf("pinned adapters = %q, want %q", env, wantEnv)
@@ -360,7 +360,7 @@ esac
 			defer cancel()
 			cmd := exec.CommandContext(ctx, bash, "--noprofile", "--norc", "-e", "-o", "pipefail", "-c", vividScratchPaths(script))
 			cmd.Dir = root
-			cmd.Env = []string{"PATH=" + bin, "ROOT=" + root, "REAL_READLINK=" + readlink, "FAIL=" + name, "BEAM_CEC_VIVID_IDENTITIES=" + pins}
+			cmd.Env = []string{"PATH=" + bin, "ROOT=" + root, "REAL_READLINK=" + readlink, "FAIL=" + name, "RIMOKON_CEC_VIVID_IDENTITIES=" + pins}
 			out, err := cmd.CombinedOutput()
 			wantFailure := name != "verified_pair"
 			if ctx.Err() != nil || (err != nil) != wantFailure {

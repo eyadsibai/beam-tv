@@ -11,7 +11,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/eyadsibai/beam-tv/core/internal/contract"
+	"github.com/eyadsibai/rimokon/core/internal/contract"
 )
 
 // outcome is a run and the files it leaves, the home's folder written as ~.

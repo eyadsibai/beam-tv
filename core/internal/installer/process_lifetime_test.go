@@ -17,10 +17,10 @@ import (
 	"time"
 )
 
-const lifetimeRole = "BEAM_INSTALLER_LIFETIME_FIXTURE"
-const lifetimeDir = "BEAM_INSTALLER_LIFETIME_DIR"
-const lifetimeParent = "BEAM_INSTALLER_LIFETIME_PARENT"
-const lifetimeExit = "BEAM_INSTALLER_LIFETIME_EXIT"
+const lifetimeRole = "RIMOKON_INSTALLER_LIFETIME_FIXTURE"
+const lifetimeDir = "RIMOKON_INSTALLER_LIFETIME_DIR"
+const lifetimeParent = "RIMOKON_INSTALLER_LIFETIME_PARENT"
+const lifetimeExit = "RIMOKON_INSTALLER_LIFETIME_EXIT"
 
 // A compiler can exit while its worker keeps the copied output pipe open.
 // A separate owned test group retains the same pipe too, to prove the group
@@ -226,7 +226,7 @@ func TestOSCommandsPreservesCombinedAndDirectOutput(t *testing.T) {
 	const expected = "first stdout\nstderr\nlast stdout\n"
 	t.Run("no copied streams", func(t *testing.T) {
 		marker := filepath.Join(root, "marker")
-		p := commands(t, root, []string{helperMode + "=marker", "BEAM_INSTALLER_RECEIPT=" + marker, "BEAM_NO_DISCOVERY=1"}, nil)
+		p := commands(t, root, []string{helperMode + "=marker", "RIMOKON_INSTALLER_RECEIPT=" + marker, "BEAM_NO_DISCOVERY=1"}, nil)
 		if err := p.Run(t.Context(), Command{Path: testExecutable(t)}); err != nil {
 			t.Fatal(err)
 		}

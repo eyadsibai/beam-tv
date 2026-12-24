@@ -4,7 +4,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/py"
 )
 
 func TestPipePointerDeltaMustFitInt(t *testing.T) {

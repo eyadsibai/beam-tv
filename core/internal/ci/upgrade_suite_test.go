@@ -25,7 +25,7 @@ func TestCIUpgradesFromAPublishedProgram(t *testing.T) {
 	want := `          curl -fsSL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/v0.12.0" \
             https://github.com/eyadsibai/beam-tv/releases/download/v0.12.0/beam-linux-amd64
           echo "$SHA256  $RUNNER_TEMP/v0.12.0" | sha256sum --check --strict
-          RIMOKON_FROM="$RUNNER_TEMP/v0.12.0" BEAM_BIN="$GITHUB_WORKSPACE/.local/bin/beam" BEAM_CONTRACT_STRICT=1 BEAM_TEST_OWN_NETWORK=1 \
+          RIMOKON_FROM="$RUNNER_TEMP/v0.12.0" RIMOKON_BIN="$GITHUB_WORKSPACE/.local/bin/beam" RIMOKON_CONTRACT_STRICT=1 RIMOKON_TEST_OWN_NETWORK=1 \
             go test -count=1 -v -parallel 12 ./internal/contract/upgrade`
 	if script != want {
 		t.Errorf("the upgrade step runs\n%s\nnot\n%s", script, want)

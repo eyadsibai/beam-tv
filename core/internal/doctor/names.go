@@ -3,8 +3,8 @@ package doctor
 import (
 	"strings"
 
-	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/naming"
+	"github.com/eyadsibai/rimokon/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/shared/naming"
 )
 
 // checkNames is about what still has Beam's old name: each thing works for now, and is said with

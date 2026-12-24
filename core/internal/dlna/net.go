@@ -12,8 +12,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/py"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/netdial"
+	"github.com/eyadsibai/rimokon/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/shared/netdial"
 )
 
 // replyLimit is the most of any reply from the TV that dlna reads (Python's REPLY_LIMIT):

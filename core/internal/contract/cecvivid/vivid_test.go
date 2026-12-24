@@ -380,7 +380,7 @@ func mkdir(t *testing.T, dir string) {
 func newVividHome(t *testing.T) *vividHome {
 	t.Helper()
 	adapter := os.Getenv("CECTV_ADAPTER")
-	enabled, err := vividOptIn(os.Getenv("BEAM_CEC_VIVID"), adapter, os.Getenv("CI"), os.Getenv("GITHUB_ACTIONS"), os.Getenv("RUNNER_ENVIRONMENT"))
+	enabled, err := vividOptIn(os.Getenv("RIMOKON_CEC_VIVID"), adapter, os.Getenv("CI"), os.Getenv("GITHUB_ACTIONS"), os.Getenv("RUNNER_ENVIRONMENT"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -392,13 +392,13 @@ func newVividHome(t *testing.T) *vividHome {
 		t.Fatalf("unsafe CEC test setup: %v", err)
 	}
 	// Only after this metadata check can we resolve any real test tools.
-	beam := os.Getenv("BEAM_BIN")
+	beam := os.Getenv("RIMOKON_BIN")
 	if !filepath.IsAbs(beam) || filepath.Base(beam) != "beam" {
-		t.Fatal("BEAM_BIN must be the absolute built Rimokon binary for this CI job")
+		t.Fatal("RIMOKON_BIN must be the absolute built Rimokon binary for this CI job")
 	}
 	info, err := os.Lstat(beam)
 	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0o111 == 0 {
-		t.Fatalf("BEAM_BIN must be a regular executable: %v", err)
+		t.Fatalf("RIMOKON_BIN must be a regular executable: %v", err)
 	}
 	artifact, err := os.Open(beam)
 	if err != nil {
@@ -408,7 +408,7 @@ func newVividHome(t *testing.T) *vividHome {
 	_, readErr := io.ReadFull(artifact, magic[:])
 	artifact.Close()
 	if readErr != nil || string(magic[:]) != "\x7fELF" {
-		t.Fatal("BEAM_BIN must be a built Linux executable")
+		t.Fatal("RIMOKON_BIN must be a built Linux executable")
 	}
 	client, err := exec.LookPath("cec-client")
 	if err != nil {

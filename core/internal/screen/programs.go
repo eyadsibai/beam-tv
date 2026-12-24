@@ -17,7 +17,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/shared/discover"
+	"github.com/eyadsibai/rimokon/core/internal/shared/discover"
 )
 
 // The programs themselves. Each run is in a process group of its own, so that a terminal's

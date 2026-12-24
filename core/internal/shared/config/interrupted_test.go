@@ -12,7 +12,7 @@ import (
 
 func TestStoppedWhileSettingsAreChecked(t *testing.T) {
 	const before = "default = 'a'\n[tv.a]\nkind = 'lg'\nhost = '192.0.2.1'\n[tv.b]\nkind = 'lg'\nhost = '192.0.2.2'\n"
-	if ready := os.Getenv("BEAM_TEST_SETTINGS_RENAME"); ready != "" {
+	if ready := os.Getenv("RIMOKON_TEST_SETTINGS_RENAME"); ready != "" {
 		rename = func(_, _ string) error {
 			if err := os.WriteFile(ready, nil, 0600); err != nil {
 				return err
@@ -30,7 +30,7 @@ func TestStoppedWhileSettingsAreChecked(t *testing.T) {
 			write(t, LearnedFile(), "A=1\n")
 			ready := filepath.Join(home, "rename-ready")
 			cmd := exec.Command(os.Args[0], "-test.run=^TestStoppedWhileSettingsAreChecked$")
-			cmd.Env = append(os.Environ(), "BEAM_TEST_SETTINGS_RENAME="+ready)
+			cmd.Env = append(os.Environ(), "RIMOKON_TEST_SETTINGS_RENAME="+ready)
 			if err := cmd.Start(); err != nil {
 				t.Fatal(err)
 			}

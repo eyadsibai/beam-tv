@@ -29,9 +29,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/py"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/urlopen"
+	"github.com/eyadsibai/rimokon/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
+	"github.com/eyadsibai/rimokon/core/internal/shared/urlopen"
 )
 
 // What a link's server can't have Beam fetch: anything on this computer or the home network,
@@ -1022,7 +1022,7 @@ func TestACertificateFromTheVisitedAddress(t *testing.T) {
 
 // The user's own proxy, from the environment, which Go reads once: so in a process of its own.
 func TestAProxyFromTheEnvironment(t *testing.T) {
-	if os.Getenv("BEAM_TEST_PROXIED") != "" {
+	if os.Getenv("RIMOKON_TEST_PROXIED") != "" {
 		proxied(t)
 		return
 	}
@@ -1043,7 +1043,7 @@ func TestAProxyFromTheEnvironment(t *testing.T) {
 	defer proxy.Close()
 	cmd := exec.Command(os.Args[0], "-test.run=^TestAProxyFromTheEnvironment$", "-test.v")
 	// (CAST_PROXY_DNS=1: the proxy finds the names, which this computer's DNS doesn't know)
-	cmd.Env = append(os.Environ(), "BEAM_TEST_PROXIED=1", "http_proxy="+proxy.URL, "HTTP_PROXY="+proxy.URL, "no_proxy=", "NO_PROXY=", "CAST_PROXY_DNS=1")
+	cmd.Env = append(os.Environ(), "RIMOKON_TEST_PROXIED=1", "http_proxy="+proxy.URL, "HTTP_PROXY="+proxy.URL, "no_proxy=", "NO_PROXY=", "CAST_PROXY_DNS=1")
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
@@ -1056,7 +1056,7 @@ func TestAProxyFromTheEnvironment(t *testing.T) {
 // The developer's own proxy has no part in the tests: names that only they answer go nowhere
 // through it. In a process of its own, as Go reads the environment once.
 func TestNotTheDevelopersProxy(t *testing.T) {
-	if os.Getenv("BEAM_TEST_PROXIED") != "" {
+	if os.Getenv("RIMOKON_TEST_PROXIED") != "" {
 		t.Skip("in TestAProxyFromTheEnvironment's process")
 	}
 	cmd := exec.Command(os.Args[0], "-test.run=^(TestWhereALinkIs|TestANameThatChanges|TestWhyItIsKept)$", "-test.count=1")
@@ -1419,12 +1419,12 @@ func TestTheLoginStaysOutOfTheLog(t *testing.T) {
 var ffmpegLog func(level, line string) // runFFmpeg's, when a test wants it
 
 // needFFmpeg skips a test that runs the real ffmpeg when there's none, or fails it on CI
-// (BEAM_CONTRACT_STRICT), where the link rules must have been tried against it.
+// (RIMOKON_CONTRACT_STRICT), where the link rules must have been tried against it.
 func needFFmpeg(t *testing.T) {
 	t.Helper()
 	if _, err := exec.LookPath("ffmpeg"); err != nil {
-		if os.Getenv("BEAM_CONTRACT_STRICT") != "" {
-			t.Fatal("no ffmpeg (BEAM_CONTRACT_STRICT is set)")
+		if os.Getenv("RIMOKON_CONTRACT_STRICT") != "" {
+			t.Fatal("no ffmpeg (RIMOKON_CONTRACT_STRICT is set)")
 		}
 		t.Skip("no ffmpeg")
 	}
@@ -1911,7 +1911,7 @@ func TestABroadcastOfALinkThatLeadsHome(t *testing.T) {
 		if looks != 1 || len(w.ran) != 0 || len(inner.was()) != 0 {
 			t.Errorf("looked up %d times, ran %q, asked here for %q", looks, w.ran, inner.was())
 		}
-		kept, _ := os.ReadFile(beamlog.Path())
+		kept, _ := os.ReadFile(rimokonlog.Path())
 		log := strings.Join(w.log, "\n")
 		if strings.Count(log, "): "+c.log+"; cast status has why") != 4 {
 			t.Error("the log:", log)

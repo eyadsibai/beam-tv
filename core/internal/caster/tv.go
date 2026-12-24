@@ -8,9 +8,9 @@ import (
 	"slices"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/dlna"
-	"github.com/eyadsibai/beam-tv/core/internal/drivers/chromecast"
-	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/dlna"
+	"github.com/eyadsibai/rimokon/core/internal/drivers/chromecast"
+	"github.com/eyadsibai/rimokon/core/internal/py"
 )
 
 // screen is a TV's player, found and answering: over DLNA, or a Google Cast device's.

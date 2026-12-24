@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/device"
+	"github.com/eyadsibai/rimokon/core/internal/device"
 )
 
 // checkedHolder holds keys, and knows which it has (device.KeyChecker).

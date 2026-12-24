@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/shared/castv2"
+	"github.com/eyadsibai/rimokon/core/internal/shared/castv2"
 )
 
 // These match the ownership errors of the media protocol.
