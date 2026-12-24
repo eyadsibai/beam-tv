@@ -347,7 +347,7 @@ func (c *client) startService() (*net.UnixConn, error) {
 
 // reach connects to this install's service for a command, and starts it if need be. replaced is
 // what one from another install said of itself, when it was stopped just now; else nil. With
-// start false there may be none: nil. A new one isn't started only to be told to stop.
+// start false there may be none: nil, as for a stop with nothing to stop.
 func (c *client) reach(cmd string, start bool) (conn *net.UnixConn, replaced *other, err error) {
 	if conn, err = c.open(); err != nil {
 		return nil, nil, fmt.Errorf("can't reach the background service: %w", err)
@@ -365,7 +365,7 @@ func (c *client) reach(cmd string, start bool) (conn *net.UnixConn, replaced *ot
 			return nil, nil, nil
 		}
 		if !stays {
-			if cmd == "stop" {
+			if cmd == "stop" && !start {
 				return nil, o, nil
 			}
 			conn, err = c.startService()
@@ -385,7 +385,11 @@ func (c *client) reach(cmd string, start bool) (conn *net.UnixConn, replaced *ot
 // command needs none (status, stop, quit). via is how the TV called this is sent
 // its videos (tv_via's answer).
 func (c *client) send(cmd string, args []any, opts *py.Object, via func(tv string) string) (*py.Object, error) {
-	conn, replaced, err := c.reach(cmd, cmd != "quit" && cmd != "status" && cmd != "stop")
+	start := cmd != "quit" && cmd != "status" && cmd != "stop"
+	if cmd == "stop" { // a queue that waits in its file is stopped too, by a service that has it
+		start = savedQueue(c.stateDir).Get("waiting") == true
+	}
+	conn, replaced, err := c.reach(cmd, start)
 	if err != nil {
 		if replaced != nil && active(replaced.state) && cmd == "add" {
 			return nil, notAdded(err.Error())

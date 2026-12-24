@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"os"
 	"slices"
 	"sync/atomic"
 	"time"
@@ -13,6 +14,7 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/dlna"
 	"github.com/eyadsibai/rimokon/core/internal/drivers/chromecast"
 	"github.com/eyadsibai/rimokon/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 )
 
 // screen is a TV's player, found and answering: over DLNA, or a Google Cast device's.
@@ -540,6 +542,8 @@ type finder struct {
 	cast     func(ctx context.Context, host string) (s screen, model string, err error)
 	beam     func(ctx context.Context, name, stdin string, wait time.Duration, args ...string) (ok bool)
 	kind     func(name string) string
+	known    func(name string) bool                             // whether the settings have it
+	where    func(ctx context.Context, name string) (tv, error) // that one, with its address; the default one for ""
 	facing   func(ctx context.Context, host string) (string, error)
 	stands   func(ctx context.Context, host string) []string
 	settle   time.Duration // a TV that's just been woken needs a moment more
@@ -575,7 +579,31 @@ func newFinder(port func() int, log func(level, line string), debug bool) *finde
 			}
 			return &castScreen{s: s, log: log, answered: answers}, s.Model, nil
 		},
-		kind: kindOf}
+		kind: kindOf, known: inSettings, where: settingsTV}
+}
+
+// inSettings is whether a TV of just this name is set up. While the settings can't be read it counts as
+// one: whatever needs its address says why then.
+func inSettings(name string) bool {
+	s, err := config.Settings()
+	if err != nil {
+		return true
+	}
+	_, tvs := config.TVs(s)
+	return tvs[name] != nil
+}
+
+// settingsTV is the TV of this name, or the default one for "", and its address. An error is a noTV.
+func settingsTV(ctx context.Context, name string) (t tv, err error) {
+	if t.name = name; name == "" {
+		t.name, t.host, err = tvTarget(ctx)
+	} else {
+		t.host, err = tvHost(ctx, name)
+	}
+	if err == nil {
+		t.via = (&command{stderr: os.Stderr}).via(t.name)
+	}
+	return t, err
 }
 
 // timedOut is whether err is a TV that hadn't answered yet: no reply to discovery, or a step

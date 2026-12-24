@@ -184,6 +184,9 @@ func (c *command) run(args []string, play func(*Service, string) player) error {
 	if e := answer.Get("error"); py.Truthy(e) {
 		return errors.New(py.Str(e))
 	}
+	if note := text(answer.Get("note")); note != "" {
+		fmt.Fprintln(c.stderr, "cast: "+note)
+	}
 	st := py.AsObject(answer.Get("state"))
 	if st == nil {
 		st = py.NewObject()

@@ -1,6 +1,7 @@
 package caster
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -27,15 +28,16 @@ import (
 // table is a player on a bench: its goroutine is the test's, which does what's posted (settle).
 type table struct {
 	*queuePlayer
-	t      *testing.T
-	dir    string
-	posted chan func()
-	clock  time.Time
-	shown  atomic.Int64      // the clock, for the server's goroutines
-	tvs    map[string]*stage // by address
-	model  string
-	runs   []string // of beam
-	lines  []string
+	t        *testing.T
+	dir      string
+	posted   chan func()
+	clock    time.Time
+	shown    atomic.Int64      // the clock, for the server's goroutines
+	tvs      map[string]*stage // by address
+	model    string
+	settings map[string]*tv // the TVs in them
+	runs     []string       // of beam
+	lines    []string
 }
 
 // stage is a TV's player. Its position and state are what a test says.
@@ -129,7 +131,8 @@ func newTable(t *testing.T) *table {
 	os.Mkdir(bin, 0o700)
 	script(t, bin, "ffprobe", probed)
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
-	k := &table{t: t, dir: dir, posted: make(chan func(), 1000), clock: time.Unix(1_800_000_000, 0), tvs: map[string]*stage{}}
+	k := &table{t: t, dir: dir, posted: make(chan func(), 1000), clock: time.Unix(1_800_000_000, 0), tvs: map[string]*stage{},
+		settings: map[string]*tv{"tv1": {name: "tv1", host: "192.0.2.1", via: "chromecast"}, "tv2": {name: "tv2", host: "192.0.2.2", via: "dlna"}, "tv3": {name: "tv3", host: "192.0.2.3", via: "dlna"}}}
 	for _, host := range []string{"192.0.2.1", "192.0.2.2", "192.0.2.3"} {
 		k.tvs[host] = &stage{t: k, closed: make(chan bool, 9)}
 	}
@@ -163,7 +166,14 @@ func (k *table) begin() {
 				k.posted <- func() { k.runs = append(k.runs, name+"|"+strings.Join(args, " ")) }
 				return true
 			},
-			kind:   func(string) string { return "androidtv" },
+			kind:  func(string) string { return "androidtv" },
+			known: func(name string) bool { return k.settings[name] != nil },
+			where: func(_ context.Context, name string) (tv, error) {
+				if t := k.settings[cmp.Or(name, "tv3")]; t != nil {
+					return *t, nil
+				}
+				return tv{}, noTV("")
+			},
 			facing: func(context.Context, string) (string, error) { return "127.0.0.1", nil },
 			stands: func(_ context.Context, host string) []string { return []string{host} },
 		},

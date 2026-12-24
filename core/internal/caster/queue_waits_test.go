@@ -71,6 +71,29 @@ func TestAQueueThatWaitsDoesntKeepTheService(t *testing.T) {
 	}
 }
 
+// Nor does it keep one that no client came for, or whose install was upgraded: the next has it (#829).
+func TestAServiceThatIsntNeededEndsUnderAQueueThatWaits(t *testing.T) {
+	for _, waits := range []bool{true, false} {
+		for _, why := range []string{"no client came", "this install of cast is gone or was upgraded"} {
+			t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
+			t.Setenv("XDG_STATE_HOME", t.TempDir())
+			var said bytes.Buffer
+			s := newService(t.TempDir(), 0, &serviceLog{w: &said})
+			s.tick, s.lookEvery = time.Millisecond, 0
+			if s.self = (install{Script: "/nonexistent/cast", Build: "1"}); why == "no client came" {
+				s.aloneEnd = 0
+			} else {
+				s.asked.Store(true)
+			}
+			s.player = &looksOnly{s: s, is: status{State: py.NewObject().Set("state", "paused"), waits: waits}, looks: 20}
+			s.loop()
+			if ended := strings.Contains(said.String(), why+"; exiting"); ended != waits {
+				t.Errorf("it waits: %t. It ended as %s: %t; it said %q", waits, why, ended, said.String())
+			}
+		}
+	}
+}
+
 // The player says when the queue only waits: not when a TV has its video, paused. Clients are told it
 // too, next to a state that's paused all the same, as a jump is refused then (#819).
 func TestThePlayerSaysThatItsQueueOnlyWaits(t *testing.T) {
@@ -95,14 +118,17 @@ func TestThePlayerSaysThatItsQueueOnlyWaits(t *testing.T) {
 	says(false)
 }
 
-// Once the service has ended under a queue that waits, nothing of that is lost: a new one is at the
-// video that waited, and a resume starts it, on the TV that the command names.
+// Once the service has ended under a queue that waits, nothing of that is lost: a new one waits at the
+// same video, and a resume starts it on the same TV, not on the one that the command names (#829).
 func TestAQueueThatWaitedGoesOnInANewService(t *testing.T) {
 	k, _ := shortOne(t, "a.mp4", "b.mp4", "c.mp4")
 	k.is("paused", "")
 	k.End()
 	k.begin()
-	k.is("idle", "")
+	k.is("paused", "")
+	if st := k.Status(); !st.waits || st.TV != "tv1" || st.Via != "chromecast" {
+		t.Errorf("a new one waits: %t, for %q over %s; want tv1 over chromecast", st.waits, st.TV, st.Via)
+	}
 	// What status says with no service is what clients of a new one are told, field for field
 	if saved, says := py.Dumps(savedQueue(k.dir), true), py.Dumps(k.Status().State, true); saved != says {
 		t.Errorf("with no service, status says\n%s\na new one says\n%s", saved, says)
@@ -110,11 +136,14 @@ func TestAQueueThatWaitedGoesOnInANewService(t *testing.T) {
 	if k.index != 1 || len(k.items) != 3 {
 		t.Fatalf("a new one is at %d of %d, want 1 of 3", k.index, len(k.items))
 	}
-	k.do("resume", cast(on("192.0.2.1")))
+	k.do("resume", on("192.0.2.2"))
 	k.settle()
 	k.is("starting", "Starting on the TV…")
 	if tv := k.tvs["192.0.2.1"]; k.index != 1 || tv.last.title != "b.mp4" {
 		t.Errorf("it started %d, %q, want b.mp4", k.index, tv.last.title)
+	}
+	if note := k.Note(); note != "" || k.tv.host != "192.0.2.1" {
+		t.Errorf("it's at %s, and said %q", k.tv.host, note)
 	}
 }
 

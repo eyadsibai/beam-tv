@@ -376,6 +376,11 @@ func (s *Service) loop() {
 				} else {
 					r.Set("ok", true)
 				}
+				if p, ok := s.player.(interface{ Note() string }); ok {
+					if note := p.Note(); note != "" {
+						r.Set("note", note)
+					}
+				}
 				a.reply <- r
 			}
 			idleSince = time.Now()
@@ -385,8 +390,8 @@ func (s *Service) loop() {
 		s.safely("poll", func() error { s.player.Poll(); return nil })
 		s.publish()
 		st := s.last.Load()
-		on := active(st.doing())
-		if on && !st.waits { // a queue that only waits is kept in its file: a new service goes on with it (#788)
+		on := active(st.doing()) && !st.waits // a queue that only waits is kept in its file: a new service goes on with it (#788)
+		if on {
 			idleSince = time.Now()
 		} else if time.Since(idleSince) > s.idleEnd && !s.watched() {
 			s.log.line("INFO", "idle for an hour; exiting")
