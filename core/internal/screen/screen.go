@@ -415,20 +415,20 @@ func (s *Screen) connected(ctx context.Context) bool {
 
 // connectedLog interprets the log once Sunshine is known to be running.
 func (s *Screen) connectedLog() bool {
-	log := s.readLog()
+	log, _ := s.readLog()
 	return bytes.LastIndex(log, []byte("CLIENT CONNECTED")) > bytes.LastIndex(log, []byte("CLIENT DISCONNECTED"))
 }
 
-// readLog is the running Sunshine's log, nil when it can't be read.
-func (s *Screen) readLog() []byte {
+// readLog is the running Sunshine's log, and whether it could be read.
+func (s *Screen) readLog() (log []byte, ok bool) {
 	at := s.sunLog()
 	if conf, err := os.ReadFile(s.runningFile()); err == nil { // an earlier Beam's was elsewhere
 		if m := logLine.FindSubmatch(conf); m != nil {
 			at = string(m[1])
 		}
 	}
-	log, _ := os.ReadFile(at)
-	return log
+	log, err := os.ReadFile(at)
+	return log, err == nil
 }
 
 func names(mons []Monitor) []string {
@@ -565,7 +565,10 @@ func (s *Screen) status(ctx context.Context, asJSON bool) error {
 // can't be told.
 func (s *Screen) waiting() time.Duration {
 	st, err := os.Stat(s.runningFile())
-	if err != nil || bytes.Contains(s.readLog(), []byte("CLIENT CONNECTED")) {
+	if err != nil {
+		return 0
+	}
+	if log, ok := s.readLog(); !ok || bytes.Contains(log, []byte("CLIENT CONNECTED")) {
 		return 0
 	}
 	return time.Since(st.ModTime())

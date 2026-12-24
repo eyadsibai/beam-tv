@@ -188,6 +188,7 @@ func TestScreenStatus_WhatKeepsTheTVOut(t *testing.T) {
 	h.File("run/tv-screen/stream-output", "eDP-1\n", 0o600)
 	h.File("run/tv-screen/layout", "mirror\n", 0o600)
 	h.File("run/tv-screen/sunshine.conf.running", "", 0o600)
+	h.File("config/sunshine/tv-screen.log", "", 0o600)
 	ago := time.Now().Add(-90 * time.Second)
 	must(t, os.Chtimes(h.Path("run/tv-screen/sunshine.conf.running"), ago, ago))
 	r := h.lab.Beam(h.Home, nil, "screen", "status")

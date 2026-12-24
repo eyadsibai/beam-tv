@@ -135,6 +135,12 @@ func TestStatus_NoTVHasConnected(t *testing.T) {
 	h.Screen("status").Want(0, strings.Replace(line, "waiting for Moonlight", "streaming", 1), "")
 	h.Connect(false)
 	h.Screen("status").Want(0, line, "")
+	// With a log that can't be read, whether one has isn't known
+	log := filepath.Join(h.Sun, "tv-screen.log")
+	if err := os.Remove(log); err != nil {
+		t.Fatal(err)
+	}
+	h.Screen("status").Want(0, line, "")
 }
 
 // ---------- the ways in from beam: beam screen, beam <tv> screen, beam headless, beam status ----------
