@@ -67,8 +67,7 @@ func (c *command) testScreen(ctx context.Context, args []string, tv *config.Dict
 	if host == "" {
 		return c.die("no TV address; run: rimokon setup")
 	}
-	useCast := kind == "chromecast" || kind == "androidtv" && tv != nil &&
-		!slices.Contains([]string{"", "0", "no", "off", "false", "dlna"}, strings.ToLower(tv.Value("cast")))
+	useCast := screenUsesCast(kind, tv)
 	return c.stoppablyThen(ctx, holdForCleanUp, func(ctx context.Context) int {
 		err := caster.ScreenCheck(ctx, host, useCast, kind == "lg", os.Stdin, c.stdout, remember)
 		if err != nil && ctx.Err() == nil {
@@ -120,4 +119,9 @@ func (c *command) rememberScreen(ctx context.Context) caster.ScreenForeground {
 			return s.Launch(ctx, app, nil)
 		},
 	}
+}
+
+func screenUsesCast(kind string, tv *config.Dict) bool {
+	return kind == "chromecast" || kind == "androidtv" && tv != nil &&
+		!slices.Contains([]string{"", "0", "no", "off", "false", "dlna"}, strings.ToLower(tv.Value("cast")))
 }

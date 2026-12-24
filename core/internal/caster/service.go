@@ -133,6 +133,8 @@ type Service struct {
 	unlock           func()
 	player           player
 	freshForRecovery bool        // unused since startup, owned by the action goroutine
+	checked          checkedFilm // playback seen before rendering a message
+	film             *heldFilm   // held only by the action goroutine
 	recovery         addRecovery // owned by the action goroutine
 	actions          chan action
 	quit             chan struct{} // told to end: one is enough
@@ -498,6 +500,7 @@ func (s *Service) safely(what string, do func() error) (err error) {
 // publish says what the player is at now: to clients that ask, and to the watchers when it's
 // not what they were told last.
 func (s *Service) publish() {
+	s.checkFilm()
 	st := s.player.Status()
 	s.last.Store(&st)
 	line := py.Dumps(st.State, true) + "\n"

@@ -320,7 +320,9 @@ func (tv *TV) registerWithin(ctx context.Context, quiet bool) error {
 // A routed peer may have no local entry. Only a known mismatch is evidence
 // that another TV now answers at this address.
 func (tv *TV) checkPeer(conn *ws.Conn) (string, error) {
-	if host := override(); host != "" && host == tv.host {
+	// Only an override to a different address has its own pairing.
+	// Naming the saved address explicitly still uses the saved key.
+	if host := override(); host != "" && host == tv.host && host != tv.conf.host {
 		return "", nil
 	}
 	peer, ok := conn.RemoteAddr().(*net.TCPAddr)
