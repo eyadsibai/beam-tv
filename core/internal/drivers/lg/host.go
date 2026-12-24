@@ -104,6 +104,7 @@ var errNoTV = device.Wrap(device.ErrUnreachable, "can't find the TV ("+mdnsName+
 
 // findHost is the TV's address: LGTV_HOST, else the saved one while it answers, else
 // LGwebOSTV.local when it's this TV (by its MAC), else the saved one (maybe in standby).
+// With no address saved, LGwebOSTV.local is taken unless it's known to be another TV.
 func (c tvConf) findHost() (string, error) {
 	if override() != "" {
 		return override(), nil
@@ -112,13 +113,31 @@ func (c tvConf) findHost() (string, error) {
 		return c.host, nil
 	}
 	found := lookUp(mdnsName)
-	if found != "" && (c.host == "" || c.mac != "" && sameTV(found, c.mac)) {
+	if c.host == "" {
+		switch {
+		case found == "":
+			return "", errNoTV
+		case c.anotherTV(found):
+			return "", device.Errorf(device.ErrUnreachable, fmt.Sprintf("an LG TV answers at %s, but its MAC address isn't %s's; if it is %[2]s, set tv.%[2]s.host in %[3]s",
+				found, c.name, config.ConfigFile()))
+		}
 		return found, nil
 	}
-	if c.host == "" {
-		return "", errNoTV
+	if found != "" && c.mac != "" && sameTV(found, c.mac) {
+		return found, nil
 	}
 	return c.host, nil
+}
+
+// anotherTV says whether the TV at host is known to have another MAC than the one saved: every
+// LG TV answers to the same name (#834). Knocking first puts it in the ARP table.
+func (c tvConf) anotherTV(host string) bool {
+	if config.NormMAC(c.mac) == "" {
+		return false
+	}
+	knock(host)
+	mac := macOf(host)
+	return mac != "" && !discover.SameMAC(mac, c.mac)
 }
 
 // remember stores the TV's address and MAC after a successful connection, unless

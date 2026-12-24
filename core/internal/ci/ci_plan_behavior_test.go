@@ -14,18 +14,22 @@ import (
 
 // Keep the exact output order consumed by GitHub's plan step.
 func ciPlanWords(code, mac, draft, full, pkg, twice, arm bool) string {
-	return fmt.Sprintf("code=%t\nmac=%t\ndraft=%t\nfull=%t\npkg=%t\ntwice=%t\narm=%t\n", code, mac, draft, full, pkg, twice, arm)
+	return fmt.Sprintf("code=%t\nmac=%t\ndraft=%t\nfull=%t\npkg=%t\ntwice=%t\nraycast=false\narm=%t\n", code, mac, draft, full, pkg, twice, arm)
+}
+
+func withRaycast(plan string) string {
+	return strings.Replace(plan, "raycast=false", "raycast=true", 1)
 }
 
 var (
-	ciPlanAll         = ciPlanWords(true, true, false, true, true, true, true)
-	ciPlanPush        = ciPlanWords(true, false, false, true, true, true, false)
+	ciPlanAll         = withRaycast(ciPlanWords(true, true, false, true, true, true, true))
+	ciPlanPush        = withRaycast(ciPlanWords(true, false, false, true, true, true, false))
 	ciPlanPR          = ciPlanWords(true, false, false, true, false, false, false)
 	ciPlanRelease     = ciPlanWords(true, false, false, true, false, false, true)
 	ciPlanPackage     = ciPlanWords(true, false, false, true, true, false, false)
 	ciPlanMac         = ciPlanWords(true, true, false, true, false, false, false)
 	ciPlanMacPackage  = ciPlanWords(true, true, false, true, true, false, false)
-	ciPlanEverything  = ciPlanWords(true, true, false, true, true, false, true)
+	ciPlanEverything  = withRaycast(ciPlanWords(true, true, false, true, true, false, true))
 	ciPlanChecks      = ciPlanWords(false, false, false, false, false, false, false)
 	ciPlanDraft       = ciPlanWords(true, false, true, false, false, false, false)
 	ciPlanDraftChecks = ciPlanWords(false, false, true, false, false, false, false)
@@ -114,14 +118,15 @@ func TestCIPlanClassification(t *testing.T) {
 	})
 	t.Run("draft_gets_checks_unit_and_go", func(t *testing.T) {
 		for _, tc := range []struct{ change, base string }{
-			{"M\t.local/bin/beam", "main"}, {"M\tdocs/install.md", "main"}, {"M\tREADME.md", "other"},
+			{"M\t.local/bin/beam", "main"}, {"M\tdocs/install.md", "main"},
 			{"M\tflake.nix", "main"}, {"M\tmacos/Package.swift", "main"},
 		} {
 			check(t, "pull_request", tc.base, "true", ciPlanDraft, tc.change)
 		}
 		check(t, "pull_request", "main", "false", ciPlanPR, "M\t.local/bin/beam")
 		check(t, "pull_request", "other", "false", ciPlanAll, "M\tREADME.md")
-		check(t, "pull_request", "main", "true", ciPlanDraft)
+		check(t, "pull_request", "main", "true", withRaycast(ciPlanDraft))
+		check(t, "pull_request", "other", "true", withRaycast(ciPlanDraft), "M\tREADME.md")
 		check(t, "pull_request", "main", "true", ciPlanDraftChecks, "M\tREADME.md")
 		check(t, "pull_request", "main", "false", ciPlanChecks, "M\tREADME.md")
 	})
@@ -144,10 +149,19 @@ func TestCIPlanClassification(t *testing.T) {
 		}
 		pr(t, ciPlanChecks, "M\tdocs/macos.md")
 	})
+	t.Run("raycast_paths", func(t *testing.T) {
+		for _, change := range []string{"M\traycast/src/ui.tsx", "A\traycast/tests/new.test.mjs", "D\traycast/package-lock.json", "M\tassets/logo.png"} {
+			pr(t, withRaycast(ciPlanPR), "M\tREADME.md", change)
+			check(t, "pull_request", "main", "true", withRaycast(ciPlanDraft), change)
+		}
+		pr(t, withRaycast(ciPlanPackage), "M\t.github/ci-plan.sh")
+		check(t, "pull_request", "main", "true", withRaycast(ciPlanDraft), "M\t.github/ci-plan.sh")
+		pr(t, ciPlanPR, "M\traycast-old/file.ts")
+	})
 	t.Run("package_paths", func(t *testing.T) {
 		for _, change := range []string{"M\tflake.nix", "M\tflake.lock", "M\tinstall.sh", "M\t.stow-local-ignore", "M\tdocs/install.md", "M\tscripts/distro-check", "A\tnix/module.nix",
 			"M\tpackaging/aur/beam-tv/PKGBUILD", "M\tpackaging/aur/install-files.sh", "M\tpackaging/aur/beam-tv-bin/PKGBUILD", "M\tpackaging/aur/rimokon/PKGBUILD", "M\tpackaging/aur/rimokon-bin/PKGBUILD", "A\tpackaging/aur/check-arm64.sh", "M\tcore/go.mod", "M\tcore/go.sum",
-			"M\ttests/own-network.sh", "M\t.github/ci-plan.sh", "M\t.github/apt-install.sh", "A\t.local/bin/newtool", "D\t.local/share/beam/tvcommon.py",
+			"M\ttests/own-network.sh", "M\t.github/apt-install.sh", "A\t.local/bin/newtool", "D\t.local/share/beam/tvcommon.py",
 			"A\t.config/fish/completions/x.fish", "D\t.config/omarchy/plugins/eyad.beam/Old.qml", "A\texamples/scenes/movie", "A\tskills/beam/extra.md", "T\t.local/bin/cast",
 			":100644 100755 1a2b 3c4d M\t.local/share/beam/tvcommon.py", ":100755 100644 1a2b 3c4d M\t.local/bin/beam"} {
 			pr(t, ciPlanPackage, change)
@@ -179,7 +193,11 @@ func TestCIPlanClassification(t *testing.T) {
 		for _, tc := range []struct{ change, want string }{
 			{"M\tcore/internal/cli/cli.go", ciPlanPR}, {"M\tinstall.sh", ciPlanPackage}, {"M\tmacos/Sources/Beam/Shell.swift", ciPlanMac}, {"M\t.github/workflows/ci.yml", ciPlanEverything}, {"M\t.github/workflows/release.yml", ciPlanRelease},
 		} {
-			check(t, "pull_request", "main", "true", ciPlanDraft, tc.change)
+			draft := ciPlanDraft
+			if tc.want == ciPlanEverything {
+				draft = withRaycast(draft)
+			}
+			check(t, "pull_request", "main", "true", draft, tc.change)
 			check(t, "pull_request", "main", "false", tc.want, tc.change)
 		}
 	})

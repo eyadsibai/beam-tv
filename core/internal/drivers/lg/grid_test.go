@@ -125,6 +125,12 @@ type fakePlex struct {
 	layouts     []layout
 	switchAfter int
 	pending     int // screenshots until a pressed toggle shows (0: none pending)
+	// beside is the key that brings the highlight back from beside the letters ("": it's on
+	// them); any other does nothing there. drops says which presses (counted from 1) the app
+	// loses, busy with something else.
+	beside string
+	drops  func(n int, name string) bool
+	gone   bool // the grid isn't on the screen any more
 }
 
 // toggle shows the other alphabet, the highlight on its toggle key. Call with mu held.
@@ -141,6 +147,15 @@ func (f *fakePlex) press(name string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.keys = append(f.keys, name)
+	if f.drops != nil && f.drops(len(f.keys), name) {
+		return
+	}
+	if f.beside != "" {
+		if name == f.beside {
+			f.beside = ""
+		}
+		return
+	}
 	g := f.g
 	switch name {
 	case "UP":
@@ -226,8 +241,11 @@ func (f *fakePlex) draw() []byte {
 	}
 	fill(0, 0, 959, 419, 20)
 	key := func(x, y int, lit bool) {
+		if f.gone {
+			return
+		}
 		bg := uint8(g.keyBg)
-		if lit {
+		if lit && f.beside == "" {
 			bg = 240
 		}
 		fill(x-15, y-15, x+15, y+15, bg)

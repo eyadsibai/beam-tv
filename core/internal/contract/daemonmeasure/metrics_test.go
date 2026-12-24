@@ -55,3 +55,21 @@ func TestNearestRank(t *testing.T) {
 		t.Fatal("percentile changed input")
 	}
 }
+
+func TestBarActionUsesMute(t *testing.T) {
+	if !measurementNetwork() {
+		t.Skip("measurement action requires sealed loopback")
+	}
+	for _, mode := range []string{"today", "coalesced", "service"} {
+		t.Run(mode, func(t *testing.T) {
+			w := newWorkload(t, mode, false)
+			before := w.sim.State()
+			for _, want := range []bool{!before.Muted, before.Muted} {
+				w.key(time.Now())
+				if state := w.sim.State(); state.Muted != want || len(state.Keys) != len(before.Keys) {
+					t.Fatalf("bar middle click: mute=%v want %v; arrow key count %d want %d", state.Muted, want, len(state.Keys), len(before.Keys))
+				}
+			}
+		})
+	}
+}

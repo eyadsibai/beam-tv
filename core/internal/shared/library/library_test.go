@@ -336,14 +336,17 @@ func TestNothingSaysTheToken(t *testing.T) {
 	status, _ := serve(t, func(w http.ResponseWriter, r *http.Request) { http.Error(w, secret, 500) })
 	slow, _ := serve(t, func(w http.ResponseWriter, r *http.Request) { <-r.Context().Done() })
 	where := "http://" + broken.Addr().String()
-	for _, k := range []struct{ at, want string }{
-		{where, where + " sent a broken reply (BadStatusLine)"},
-		{"http://" + gone.Addr().String(), "can't reach http://" + gone.Addr().String() + " (Connection refused)"},
-		{status, status + " answered HTTP 500"},
-		{slow, slow + " didn't answer within 0.2s"},
-		{"http://127.0.0.1:1\x7f", ""},
+	for _, k := range []struct {
+		at, want string
+		wait     time.Duration // short for the slow server alone: a busy computer takes a while to say no too
+	}{
+		{where, where + " sent a broken reply (BadStatusLine)", timeout},
+		{"http://" + gone.Addr().String(), "can't reach http://" + gone.Addr().String() + " (Connection refused)", timeout},
+		{status, status + " answered HTTP 500", timeout},
+		{slow, slow + " didn't answer within 0.2s", 200 * time.Millisecond},
+		{"http://127.0.0.1:1\x7f", "", timeout},
 	} {
-		_, err := fetch(context.Background(), k.at+"/x?ApiKey="+secret, http.Header{"Authorization": {secret}}, nil, 200*time.Millisecond)
+		_, err := fetch(context.Background(), k.at+"/x?ApiKey="+secret, http.Header{"Authorization": {secret}}, nil, k.wait)
 		if err == nil || k.want != "" && err.Error() != k.want || strings.Contains(err.Error(), secret) {
 			t.Errorf("%s: %v, want %s", k.at, err, k.want)
 		}

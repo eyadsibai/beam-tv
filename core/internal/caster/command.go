@@ -112,6 +112,8 @@ func (c *command) run(args []string, play func(*Service, string) player) error {
 		}
 	}
 	switch cmd {
+	case "recent":
+		return c.recentItems(args)
 	case "videos":
 		return c.videos()
 	case "thumbs":
@@ -174,17 +176,26 @@ func (c *command) run(args []string, play func(*Service, string) player) error {
 		if cmd == "status" && held(dir) {
 			return errors.New("can't reach the background service that's running")
 		}
-		answer = py.NewObject().Set("state", py.NewObject().Set("state", "idle").Set("message", "").
-			Set("index", -1).Set("title", "").Set("queue", []any{}).Set("position", 0).Set("duration", 0))
+		st := savedQueue(c.client.stateDir)
+		if st == nil {
+			st = py.NewObject().Set("state", "idle").Set("message", "").
+				Set("index", -1).Set("title", "").Set("queue", []any{}).Set("position", 0).Set("duration", 0)
+		}
+		answer = py.NewObject().Set("state", st)
 	}
 	if e := answer.Get("error"); py.Truthy(e) {
 		return errors.New(py.Str(e))
+	}
+	if note := text(answer.Get("note")); note != "" {
+		fmt.Fprintln(c.stderr, "cast: "+note)
 	}
 	st := py.AsObject(answer.Get("state"))
 	if st == nil {
 		st = py.NewObject()
 	}
 	switch {
+	case cmd == "sub-offset":
+		fmt.Fprintln(c.stdout, subtitleDelayText(st))
 	case cmd == "status" && asJSON:
 		fmt.Fprintln(c.stdout, py.Dumps(st, true))
 	case cmd == "status" || (cmd == "play" || cmd == "add") && c.onTerminal():
@@ -233,13 +244,18 @@ func (c *command) parse(cmd string, args []string) ([]any, *py.Object, error) {
 			return nil, nil, err
 		}
 	} else {
-		n, known := map[string]int{"seek": 1, "jump": 1, "remove": 1, "move": 2, "pause": -1, "resume": -1, "toggle": -1, "next": -1,
+		n, known := map[string]int{"sub-offset": 1, "seek": 1, "jump": 1, "remove": 1, "move": 2, "pause": -1, "resume": -1, "toggle": -1, "next": -1,
 			"prev": -1, "restart": -1, "clear": -1, "stop": -1, "status": -1, "quit": -1, "resync": -1}[cmd]
 		if !known {
 			return nil, nil, fmt.Errorf("unknown command %s; see: cast --help", py.Repr(cmd))
 		}
 		if n >= 0 && len(args) != n {
 			return nil, nil, errors.New("usage: see cast --help")
+		}
+	}
+	if cmd == "sub-offset" {
+		if _, err := subtitleOffset(0).adjusted(args[0]); err != nil {
+			return nil, nil, err
 		}
 	}
 	if slices.Contains([]string{"play", "add", "resume", "toggle", "next", "prev", "jump", "restart"}, cmd) && !opts.Has("group") {
@@ -627,6 +643,14 @@ func clock(secs any) string {
 	return fmt.Sprintf("%d:%02d", s/60, s%60)
 }
 
+func subtitleDelayText(st *py.Object) string {
+	line := fmt.Sprintf("Subtitle offset %+.3f s", number(st.Get("subtitle_offset_ms"))/1000)
+	if py.Truthy(st.Get("subtitle_offset_pending")) {
+		line += ". This player cannot replace captions live. To apply now, run rimokon cast stop, then rimokon cast resume. This keeps your place from 30 s in until the last minute."
+	}
+	return line
+}
+
 func (c *command) printStatus(st *py.Object) {
 	var b strings.Builder
 	defer func() { io.WriteString(c.stdout, b.String()) }()
@@ -644,6 +668,9 @@ func (c *command) printStatus(st *py.Object) {
 		b.WriteString("  (" + m + ")")
 	}
 	b.WriteByte('\n')
+	if st.Has("subtitle_offset_ms") {
+		fmt.Fprintln(&b, subtitleDelayText(st))
+	}
 	group, _ := st.Get("group").([]any) // a broadcast: each TV
 	width := 0
 	for _, v := range group {

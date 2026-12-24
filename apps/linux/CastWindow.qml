@@ -31,7 +31,7 @@ FloatingWindow {
   // A switch to another TV is being asked about here (the tests read it)
   readonly property bool promptShown: switchPrompt.visible
   readonly property color urgent: Style.urgent
-  readonly property color dim: Qt.darker(foreground, 1.55)
+  readonly property color dim: Style.quietFor(foreground, 1.55)
   readonly property string fontFamily: Style.font.family
   readonly property var fakeBar: QtObject {
     readonly property color foreground: win.foreground
@@ -101,6 +101,9 @@ FloatingWindow {
   property int libIndex: 0
   property int seekPreview: -1
   readonly property bool active: ["preparing", "starting", "playing", "paused"].indexOf(cs.state) >= 0
+  // No jump in a video that only waits, paused, to start: the caster refuses it
+  readonly property bool canSeek: active && cs.waiting !== true
+  function jump(by) { if (canSeek) cast(["seek", by]) }
   readonly property bool playing: cs.state === "playing"
   readonly property string query: search.text.trim()
   // A pasted link (Service.linkKind): a YouTube video plays in the TV's YouTube app (where the
@@ -301,8 +304,8 @@ FloatingWindow {
       if (k === Qt.Key_Escape) { win.closeRequested(); event.accepted = true }
       else if (k === Qt.Key_Slash) { search.forceActiveFocus(); event.accepted = true }
       else if (k === Qt.Key_Space) { win.cast(["toggle"]); event.accepted = true }
-      else if (k === Qt.Key_Left) { win.cast(["seek", "-10"]); event.accepted = true }
-      else if (k === Qt.Key_Right) { win.cast(["seek", "+10"]); event.accepted = true }
+      else if (k === Qt.Key_Left) { win.jump("-10"); event.accepted = true }
+      else if (k === Qt.Key_Right) { win.jump("+10"); event.accepted = true }
       else if (event.text === "n") { win.cast(["next"]); event.accepted = true }
       else if (event.text === "p") { win.cast(["prev"]); event.accepted = true }
       else if (event.text === "s") { win.cast(["stop"]); event.accepted = true }
@@ -724,6 +727,43 @@ FloatingWindow {
             wrapMode: Text.Wrap
           }
 
+          ColumnLayout {
+            Layout.fillWidth: true
+            visible: !!(win.active && win.cs.subtitles && !win.cs.group && win.cs.subtitle_offset_ms !== undefined)
+            spacing: Style.space(4)
+            Text {
+              Layout.fillWidth: true
+              textFormat: Text.PlainText
+              wrapMode: Text.Wrap
+              color: win.dim
+              font.family: win.fontFamily
+              font.pixelSize: Style.font.caption
+              text: {
+                var ms = win.cs.subtitle_offset_ms || 0
+                var delay = (ms > 0 ? "+" : "") + (ms / 1000).toFixed(3)
+                return strings.t(win.cs.subtitle_offset_pending ? "cast.offsetPending" : "cast.offset").arg(delay)
+              }
+            }
+            RowLayout {
+              spacing: Style.space(6)
+              Repeater {
+                model: [
+                  { delta: "-0.5", label: strings.t("cast.earlier") },
+                  { delta: "+0.5", label: strings.t("cast.later") },
+                  { delta: "reset", label: strings.t("cast.resetOffset") }
+                ]
+                Button {
+                  required property var modelData
+                  text: modelData.label
+                  foreground: win.foreground
+                  fontFamily: win.fontFamily
+                  fontSize: Style.font.caption
+                  onClicked: win.cast(["sub-offset", modelData.delta])
+                }
+              }
+            }
+          }
+
           // A broadcast: each TV and what it's doing, and a button to line them up again
           Repeater {
             model: win.cs.group || []
@@ -777,7 +817,7 @@ FloatingWindow {
             spacing: Style.space(8)
             LayoutMirroring.enabled: false
             LayoutMirroring.childrenInherit: true
-            visible: win.active && win.cs.duration > 0
+            visible: win.canSeek && win.cs.duration > 0
             Text {
               textFormat: Text.PlainText
               text: win.formatTime(win.seekPreview >= 0 ? win.seekPreview : win.cs.position)
@@ -821,8 +861,8 @@ FloatingWindow {
             IconButton {
               iconText: "󰴪"; tooltipText: strings.t("cast.tip.back10")
               foreground: win.foreground; fontFamily: win.fontFamily
-              enabled: win.active
-              onClicked: win.cast(["seek", "-10"])
+              enabled: win.canSeek
+              onClicked: win.jump("-10")
             }
             IconButton {
               iconText: win.playing ? "󰏤" : "󰐊"
@@ -836,8 +876,8 @@ FloatingWindow {
             IconButton {
               iconText: "󰵱"; tooltipText: strings.t("cast.tip.forward10")
               foreground: win.foreground; fontFamily: win.fontFamily
-              enabled: win.active
-              onClicked: win.cast(["seek", "+10"])
+              enabled: win.canSeek
+              onClicked: win.jump("+10")
             }
             IconButton {
               iconText: "󰒭"; tooltipText: strings.t("cast.tip.next")
@@ -989,7 +1029,7 @@ FloatingWindow {
       textFormat: Text.PlainText
       text: "󰕧"
       color: win.foreground
-      opacity: 0.35
+      opacity: Style.iconOpacity(0.35)
       font.family: win.fontFamily
       font.pixelSize: th.glyphSize
     }
@@ -1008,12 +1048,12 @@ FloatingWindow {
       visible: th.playing
       anchors.centerIn: parent
       width: Style.space(24); height: width; radius: width / 2
-      color: Qt.rgba(0, 0, 0, 0.55)
+      color: Style.badge
       Text {
         anchors.centerIn: parent
         textFormat: Text.PlainText
         text: "󰐊"
-        color: "white"
+        color: Style.badgeInk
         font.family: win.fontFamily
         font.pixelSize: Style.font.bodySmall
       }

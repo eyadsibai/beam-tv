@@ -69,6 +69,9 @@ func OfflinePlan(ctx context.Context, snapshot config.DispatchSettings, tv *conf
 			kind = tv.Value("kind")
 		}
 		t := planning.TVTarget(snapshot, tv, selection, kind)
+		if kind == "cec" { // casting doesn't go by CECTV_ADAPTER
+			t = planning.SavedTVTarget(snapshot, tv, selection, kind)
+		}
 		// The caster's global host overrides even a saved non-Cast TV.
 		if host := planning.ValueAfterExport(snapshot, "CAST_HOST"); host != "" {
 			t.AddressSource = "CAST_HOST"

@@ -27,6 +27,24 @@ var TVKinds = map[string]string{"lg": "lg", "lgtv": "lg", "webos": "lg", "samsun
 	"googletv": "androidtv", "dlna": "dlna", "other": "dlna", "chromecast": "chromecast",
 	"googlecast": "chromecast", "nest": "chromecast", "cec": "cec", "hdmi": "cec", "hdmicec": "cec"}
 
+// AddressVariable is the variable that gives a TV of the kind another address for one command (or,
+// for HDMI-CEC, another adapter): "" for a kind that has none.
+func AddressVariable(kind string) string {
+	switch kind {
+	case "lg":
+		return "LGTV_HOST"
+	case "samsung":
+		return "SAMSUNGTV_HOST"
+	case "androidtv":
+		return "ANDROIDTV_HOST"
+	case "chromecast", "dlna":
+		return "CAST_HOST"
+	case "cec":
+		return "CECTV_ADAPTER"
+	}
+	return ""
+}
+
 // SpeakerKinds maps the kinds a speaker may be written as to Beam's own.
 var SpeakerKinds = map[string]string{"sonos": "sonos", "heos": "heos", "denon": "heos", "marantz": "heos",
 	"musiccast": "musiccast", "yamaha": "musiccast"}

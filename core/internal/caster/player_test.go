@@ -1,6 +1,7 @@
 package caster
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -27,15 +28,16 @@ import (
 // table is a player on a bench: its goroutine is the test's, which does what's posted (settle).
 type table struct {
 	*queuePlayer
-	t      *testing.T
-	dir    string
-	posted chan func()
-	clock  time.Time
-	shown  atomic.Int64      // the clock, for the server's goroutines
-	tvs    map[string]*stage // by address
-	model  string
-	runs   []string // of beam
-	lines  []string
+	t        *testing.T
+	dir      string
+	posted   chan func()
+	clock    time.Time
+	shown    atomic.Int64      // the clock, for the server's goroutines
+	tvs      map[string]*stage // by address
+	model    string
+	settings map[string]*tv // the TVs in them
+	runs     []string       // of beam
+	lines    []string
 }
 
 // stage is a TV's player. Its position and state are what a test says.
@@ -52,6 +54,7 @@ type stage struct {
 	closed  chan bool
 	slow    time.Duration // how long it takes to say where it is
 	unknown bool          // it doesn't say where it is
+	said    toPlay        // to the last Play
 }
 
 func (s *stage) tell(what string) { s.told = append(s.told, what) }
@@ -65,8 +68,10 @@ func (s *stage) load(v handed) error {
 	return nil
 }
 func (s *stage) stop()              { s.tell("stop"); s.say = looked{state: "STOPPED", why: "CANCELLED"} }
+func (s *stage) stopOurs()          { s.stop() }
 func (s *stage) pause()             { s.tell("pause"); s.say.state = "PAUSED_PLAYBACK" }
 func (s *stage) play(time.Duration) { s.tell("play") }
+func (s *stage) played() toPlay     { return s.said }
 func (s *stage) look() looked       { return s.say }
 func (s *stage) place() (float64, bool, float64) {
 	if s.slow > 0 && s.t != nil {
@@ -126,7 +131,8 @@ func newTable(t *testing.T) *table {
 	os.Mkdir(bin, 0o700)
 	script(t, bin, "ffprobe", probed)
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
-	k := &table{t: t, dir: dir, posted: make(chan func(), 1000), clock: time.Unix(1_800_000_000, 0), tvs: map[string]*stage{}}
+	k := &table{t: t, dir: dir, posted: make(chan func(), 1000), clock: time.Unix(1_800_000_000, 0), tvs: map[string]*stage{},
+		settings: map[string]*tv{"tv1": {name: "tv1", host: "192.0.2.1", via: "chromecast"}, "tv2": {name: "tv2", host: "192.0.2.2", via: "dlna"}, "tv3": {name: "tv3", host: "192.0.2.3", via: "dlna"}}}
 	for _, host := range []string{"192.0.2.1", "192.0.2.2", "192.0.2.3"} {
 		k.tvs[host] = &stage{t: k, closed: make(chan bool, 9)}
 	}
@@ -160,7 +166,14 @@ func (k *table) begin() {
 				k.posted <- func() { k.runs = append(k.runs, name+"|"+strings.Join(args, " ")) }
 				return true
 			},
-			kind:   func(string) string { return "androidtv" },
+			kind:  func(string) string { return "androidtv" },
+			known: func(name string) bool { return k.settings[name] != nil },
+			where: func(_ context.Context, name string) (tv, error) {
+				if t := k.settings[cmp.Or(name, "tv3")]; t != nil {
+					return *t, nil
+				}
+				return tv{}, noTV("")
+			},
 			facing: func(context.Context, string) (string, error) { return "127.0.0.1", nil },
 			stands: func(_ context.Context, host string) []string { return []string{host} },
 		},
@@ -301,8 +314,8 @@ func TestWhereItGoesOnFrom(t *testing.T) {
 	k.told(tv, "stop")
 	k.do("resume", nil)
 	k.settle()
-	if k.resumed != 200 || k.at != 200 {
-		t.Error(k.resumed, k.at)
+	if k.on.resumed != 200 || k.pos.at != 200 {
+		t.Error(k.on.resumed, k.pos.at)
 	}
 	// A DLNA TV is told to jump once it plays, and may need telling more than once
 	tv.noSeeks = 2
@@ -311,7 +324,7 @@ func TestWhereItGoesOnFrom(t *testing.T) {
 	k.told(tv, "load", "seek 200", "seek 200", "seek 200")
 	k.do("restart", nil)
 	k.settle()
-	if k.resumed != 0 || k.positions.Has(a) {
+	if k.on.resumed != 0 || k.positions.Has(a) {
 		t.Error("it didn't start over")
 	}
 	// A Cast device is told where to start with the video
@@ -346,12 +359,12 @@ func TestAJumpBeforeItPlays(t *testing.T) {
 func TestAJumpInAConversionOfUnknownLength(t *testing.T) {
 	k := newTable(t)
 	tv := k.plays(on("192.0.2.1"), k.film("old.mp4"))
-	k.length = 0
+	k.on.length = 0
 	was := k.attempt.sent
 	k.do("seek", nil, "100")
 	k.is("starting", "Jumping…")
-	if k.at != 100 || !strings.Contains(tv.last.url, "/video.mkv?t=100&n=") {
-		t.Error(k.at, tv.last.url)
+	if k.pos.at != 100 || !strings.Contains(tv.last.url, "/video.mkv?t=100&n=") {
+		t.Error(k.pos.at, tv.last.url)
 	}
 	if was == k.attempt.sent || k.server.find(was.token) != nil {
 		t.Error("the old conversion is still there to fetch")
@@ -361,8 +374,8 @@ func TestAJumpInAConversionOfUnknownLength(t *testing.T) {
 	k.after(time.Second)
 	tv.at = 7
 	k.after(9 * time.Second)
-	if k.at != 107 {
-		t.Error("it's at", k.at)
+	if k.pos.at != 107 {
+		t.Error("it's at", k.pos.at)
 	}
 }
 
@@ -395,7 +408,7 @@ func TestHowAVideoEnds(t *testing.T) {
 			a := k.film("a.mp4")
 			tv := k.plays(opts, a)
 			if c.app {
-				k.mode = "app"
+				k.on.mode = "app"
 			}
 			tv.at, tv.length = c.at, 600
 			k.after(time.Second)
@@ -469,8 +482,8 @@ func TestATVThatPlaysButSaysTransitioning(t *testing.T) {
 		k.after(time.Second)
 	}
 	k.is("playing", "")
-	if k.at != 2 { // where the TV's clock was
-		t.Errorf("the player at %v", k.at)
+	if k.pos.at != 2 { // where the TV's clock was
+		t.Errorf("the player at %v", k.pos.at)
 	}
 }
 
@@ -632,8 +645,8 @@ func TestAnotherTV(t *testing.T) {
 	// play goes where it says
 	two := k.plays(on("192.0.2.2"), a)
 	k.told(one, "stop")
-	if k.resumed != 200 || k.Status().Host != "192.0.2.2" || k.Status().TV != "tv2" {
-		t.Error(k.resumed, k.Status())
+	if k.on.resumed != 200 || k.Status().Host != "192.0.2.2" || k.Status().TV != "tv2" {
+		t.Error(k.on.resumed, k.Status())
 	}
 	<-one.closed
 	if !reflect.DeepEqual(k.server.tvs, map[string]int{"192.0.2.2": 1}) {
@@ -876,11 +889,11 @@ func TestARefusedJumpHidesNothing(t *testing.T) {
 				k.do("pause", nil)
 				k.after(graceSeek + time.Second)
 			}
-			state, at := k.state, k.at
+			state, at := k.state, k.pos.at
 			tv.noSeeks = 1
 			k.refused(words[0], words[1:]...)
-			if k.state != state || k.at != at || !k.now().After(k.graceEnd) {
-				t.Errorf("%q, paused %t: it's %s at %v, not %s at %v; its grace ends at %v", words, paused, k.state, k.at, state, at, k.graceEnd)
+			if k.state != state || k.pos.at != at || !k.now().After(k.heard.graceEnd) {
+				t.Errorf("%q, paused %t: it's %s at %v, not %s at %v; its grace ends at %v", words, paused, k.state, k.pos.at, state, at, k.heard.graceEnd)
 			}
 			tv.say = looked{state: "PAUSED_PLAYBACK"}
 			for range 2 {
@@ -893,8 +906,8 @@ func TestARefusedJumpHidesNothing(t *testing.T) {
 			tv.say = looked{state: "PLAYING"}
 			k.after(time.Second)
 			k.do("seek", nil, "70") // and the next one goes there
-			if k.at != 70 {
-				t.Errorf("%q, paused %t: then it's at %v", words, paused, k.at)
+			if k.pos.at != 70 {
+				t.Errorf("%q, paused %t: then it's at %v", words, paused, k.pos.at)
 			}
 		}
 	}
@@ -910,8 +923,8 @@ func TestAJumpIsKeptWhenItsGotReadyAgain(t *testing.T) {
 	tv.say = looked{state: "STOPPED", why: "ERROR"}
 	k.after(time.Second)
 	k.settle()
-	if k.mode != "stream" || k.at != 200 || !strings.Contains(tv.last.url, "?t=200&") {
-		t.Error(k.mode, k.at, tv.last.url)
+	if k.on.mode != "stream" || k.pos.at != 200 || !strings.Contains(tv.last.url, "?t=200&") {
+		t.Error(k.on.mode, k.pos.at, tv.last.url)
 	}
 }
 
@@ -932,20 +945,20 @@ func TestYouTubeOnACastDevice(t *testing.T) {
 		return &Link{Title: "A song", Duration: "100"}, nil
 	}
 	tv := k.plays(cast(on("192.0.2.1")), link)
-	if tv.last.app != "dQw4w9WgXcQ" || tv.last.url != "" || k.mode != "app" || k.at != 70 || looks != 0 {
-		t.Error(tv.last, k.mode, k.at, looks)
+	if tv.last.app != "dQw4w9WgXcQ" || tv.last.url != "" || k.on.mode != "app" || k.pos.at != 70 || looks != 0 {
+		t.Error(tv.last, k.on.mode, k.pos.at, looks)
 	}
 	k.do("restart", nil) // from the start means it
 	k.settle()
-	if k.at != 0 || k.pending != 0 || tv.last.start != 0 {
-		t.Error(k.at, k.pending, tv.last)
+	if k.pos.at != 0 || k.asked.pending != 0 || tv.last.start != 0 {
+		t.Error(k.pos.at, k.asked.pending, tv.last)
 	}
 	// Its app doesn't take it: the link is streamed, from there
 	tv.refuse = errors.New("no")
 	k.do("play", cast(on("192.0.2.1")), link)
-	for k.mode != "stream" && k.state != "error" {
+	for k.on.mode != "stream" && k.state != "error" {
 		(<-k.posted)()
-		if k.mode == "app" || k.message == "Streaming the link instead…" {
+		if k.on.mode == "app" || k.message == "Streaming the link instead…" {
 			tv.refuse = nil
 		}
 	}
@@ -962,19 +975,19 @@ func TestYouTubeOnACastDevice(t *testing.T) {
 	k.prep.resolve = func(context.Context, string, *Encoder) (*Link, error) { return &Link{Title: "Live", Live: true}, nil }
 	k.do("play", on("192.0.2.1"), link)
 	k.settle()
-	if k.at != 0 || !tv.last.live {
-		t.Error(k.at, tv.last)
+	if k.pos.at != 0 || !tv.last.live {
+		t.Error(k.pos.at, tv.last)
 	}
 	// nor anywhere to jump to: it starts over where the stream is now, which the TV counts from 0
 	k.do("seek", nil, "100")
-	if k.at != 0 || k.offset != 0 || !strings.Contains(tv.last.url, "?t=0&") {
-		t.Error(k.at, k.offset, tv.last.url)
+	if k.pos.at != 0 || k.on.offset != 0 || !strings.Contains(tv.last.url, "?t=0&") {
+		t.Error(k.pos.at, k.on.offset, tv.last.url)
 	}
 	tv.say, tv.at = looked{state: "PLAYING"}, 7
 	k.after(time.Second)
 	k.after(10 * time.Second)
-	if k.at != 7 {
-		t.Error("it's at", k.at)
+	if k.pos.at != 7 {
+		t.Error("it's at", k.pos.at)
 	}
 }
 
@@ -1074,20 +1087,20 @@ func TestALibrarysVideo(t *testing.T) {
 	k.library, k.prep.library = s, s
 	src := LibraryPrefix + "films/1"
 	tv := k.plays(on("192.0.2.1"), src)
-	if s.server != "one" || k.current().Title != "A film" || k.at != 120 || k.resumed != 120 || tv.last.subs == "" {
-		t.Error(s.server, k.current(), k.at, k.resumed, tv.last)
+	if s.server != "one" || k.current().Title != "A film" || k.pos.at != 120 || k.on.resumed != 120 || tv.last.subs == "" {
+		t.Error(s.server, k.current(), k.pos.at, k.on.resumed, tv.last)
 	}
 	// Where it was stopped here counts for more, and from the start means it
 	k.do("stop", nil)
 	k.positions.Remember(src, 200, 600)
 	k.plays(on("192.0.2.1"), src)
-	if k.resumed != 200 {
-		t.Error(k.resumed)
+	if k.on.resumed != 200 {
+		t.Error(k.on.resumed)
 	}
 	k.do("restart", nil)
 	k.settle()
-	if k.resumed != 0 {
-		t.Error(k.resumed)
+	if k.on.resumed != 0 {
+		t.Error(k.on.resumed)
 	}
 	s.same = false
 	k.do("restart", nil)
@@ -1117,8 +1130,8 @@ func TestStepsThroughTheQueue(t *testing.T) {
 	// The TV says where it was for a moment after a jump
 	tv.at = 50
 	k.after(time.Second)
-	if k.at != 0 {
-		t.Error("it's back at", k.at)
+	if k.pos.at != 0 {
+		t.Error("it's back at", k.pos.at)
 	}
 	k.do("seek", nil, "599") // a TV asked for the very end may not answer
 	k.told(tv, "seek 597")
@@ -1138,8 +1151,8 @@ func TestTheEndOfAConversionInTheQueue(t *testing.T) {
 	tv.at, tv.length = 100, 9 // what a TV says of a stream's length is what it has so far
 	k.after(time.Second)
 	k.after(saveEvery + time.Second)
-	if k.length != 600 || k.positions.Saved(a) != 100 {
-		t.Error(k.length, k.positions.Saved(a))
+	if k.on.length != 600 || k.positions.Saved(a) != 100 {
+		t.Error(k.on.length, k.positions.Saved(a))
 	}
 	resp, err := http.Get(tv.last.url)
 	if err != nil {

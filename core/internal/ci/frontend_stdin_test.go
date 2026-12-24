@@ -271,6 +271,28 @@ func TestMacAppKeepsPastedValuesOffArgv(t *testing.T) {
 	sourceHas(t, empty, "Text(caster.error)")
 }
 
+// The Mac's cast window offers no jump in a queue that only waits, paused: the caster refuses one (#819).
+// (The Linux windows run in the linuxapp contracts.)
+func TestMacAppOffersNoJumpInAQueueThatWaits(t *testing.T) {
+	caster := frontendSource(t, macFrontend, "Caster.swift")
+	sourceHas(t, caster, "var canSeek: Bool { active && !waiting }")
+	sourceHas(t, sourceSection(t, caster, "private func take(", "\n    }"), `waiting = s.bool("waiting")`)
+	view := frontendSource(t, macFrontend, "CastView.swift")
+	slider, _, _ := strings.Cut(view, "Slider(value:")
+	if i := strings.LastIndex(slider, "if caster."); i < 0 || !strings.HasPrefix(slider[i:], "if caster.canSeek ") {
+		t.Error("the seek bar is there while the queue waits")
+	}
+	jumps := regexp.MustCompile(`(?m)^.*\["seek", "[-+]10"\].*\n(.*)$`).FindAllStringSubmatch(view, -1)
+	if len(jumps) != 2 {
+		t.Fatalf("%d jump buttons, want 2", len(jumps))
+	}
+	for _, j := range jumps {
+		if strings.TrimSpace(j[1]) != ".disabled(!caster.canSeek)" {
+			t.Errorf("a jump button stays on while the queue waits: %s", j[0])
+		}
+	}
+}
+
 func TestPluginStdinJobRefusesLineBreaksAndCleansUp(t *testing.T) {
 	service := frontendSource(t, appFrontend, "Service.qml")
 	body := sourceSection(t, service, "function castInput", "function cast(path)")

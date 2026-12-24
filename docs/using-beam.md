@@ -86,7 +86,44 @@ On an LG TV that has just woken, casting retries renderer discovery within a min
 
 - **A jump the TV refuses:** the command says `the TV didn't take the jump` and ends with exit code 1. With several TVs it names them. The video goes on where it was.
 - **A jump on an LG TV** can land some seconds before the time you asked for, because the TV can only start at certain pictures of the video (keyframes). `rimokon cast status` then shows where the TV really is. If a jump forward, such as `rimokon cast seek +10`, lands before where you were, Rimokon tries once more. With several TVs it doesn't, so that they stay together.
-- **A pause that comes too late:** if you pause a very short video on a Cast device and it's already over, the queue stops at the next video, paused, until you resume it.
+- **A pause that comes too late:** if the video is already over when you pause it, in its last second say, the queue stops at the next video, paused, until you resume it. It waits for as long as that takes, also after `rimokon cast quit` or a restart of the computer: `rimokon cast resume` starts it on the TV it was on, `rimokon cast add` only adds to the queue, and `rimokon cast stop` ends the wait. If that TV isn't in the settings any more, `resume` says so and uses the default one. While it waits there's nothing to jump in, so the cast windows offer no jump then, and `rimokon cast status --json` says `"waiting": true`. That goes for a pause made with Rimokon. After one from the TV's own remote the queue goes on, because Rimokon can't tell that from a TV that says it's paused at the end of each video.
+
+### Subtitle timing and recent plays
+
+For a video with subtitles on one TV, `rimokon cast sub-offset +0.5`
+delays the captions by half a second. Use `-0.5` to advance them, or
+`reset` to undo all adjustments for this queue item. The Cast window on
+Linux has the same controls. `rimokon cast status` shows the requested
+offset and whether it is pending. The JSON fields are `subtitle_offset_ms`
+and `subtitle_offset_pending`.
+
+Changing the offset leaves the video playing and the original file intact.
+To apply the new timing now, run `rimokon cast stop` followed by
+`rimokon cast resume`. In the Linux Cast window, press **Stop**, then
+**Play**. Rimokon resumes from the saved position if you have played at
+least 30 seconds and more than a minute remains. Near the beginning or
+end it starts over.
+
+If you prefer to keep watching, the offset takes effect on the next load.
+A seek in a converted stream reloads the captions. A direct seek does not.
+Use `rimokon cast restart` to play from the beginning. Each new queue item
+starts with its own timing, initially zero.
+
+`rimokon cast recent` lists confirmed plays by time, TV and title. Add
+`--json` for the same list with opaque IDs. Recording is **off by default**.
+On this computer, `rimokon cast recent enable` keeps up to 128 plays for
+30 days. Each TV in a broadcast gets an entry when playback is confirmed.
+The private file in `$XDG_STATE_HOME/cast/recent/` (normally
+`~/.local/state/cast/recent/`) can contain original paths and links,
+including private parameters. The list omits those references. Entries
+expire on access.
+
+- `rimokon cast recent remove ID` removes one entry.
+- `rimokon cast recent clear` clears the list without changing recording.
+- `rimokon cast recent disable` stops recording and keeps the list.
+  Add `--purge` to erase it too.
+
+These commands leave saved resume positions alone.
 
 ### One video on several TVs
 
@@ -213,7 +250,7 @@ On an LG TV, or an Android TV with [network debugging](#android-tv-network-debug
 
 Run `rimokon test-screen` with the TV already on. Rimokon generates full-screen white, greys, red, green, blue, black and a moving gradient using FFmpeg. Type `next` or `prev` and press Enter to step through the patterns manually. The solid colours stay paused on the TV and the moving gradient plays for 30 seconds. Type `stop`, close stdin or press Ctrl-C to finish.
 
-The patterns help you look for burn-in, image retention, uneven areas and dead or stuck pixels. Rimokon cannot see what the physical panel displays and does not diagnose or repair it. This works with TVs that can receive DLNA or Google Cast video. Rimokon restores the previous app or input when the TV can report it (LG and supported Android TVs), but cannot restore the exact playback position or an unknown app. The other TVs stop the pattern and need you to select the previous input or app yourself. If another sender's video or a changed foreground app has replaced the pattern, Rimokon ends the check without interrupting it. If the TV no longer reports which video or app is active, Rimokon reports that uncertainty and only stops a pattern whose media URI it can still confirm.
+The patterns help you look for burn-in, image retention, uneven areas and dead or stuck pixels. Rimokon cannot see what the physical panel displays and does not diagnose or repair it. This works with TVs that can receive DLNA or Google Cast video. Rimokon restores the previous app or input when the TV can report it (LG and supported Android TVs), but cannot restore the exact playback position or an unknown app. If you stop the check while a pattern is still loading and the TV shows an app that Rimokon can't place, it stops the pattern and leaves that app on. The other TVs stop the pattern and need you to select the previous input or app yourself. If another sender's video or a changed foreground app has replaced the pattern, Rimokon ends the check without interrupting it. If the TV no longer reports which video or app is active, Rimokon reports that uncertainty and only stops a pattern whose media URI it can still confirm.
 
 Finish any cast and run `rimokon cast quit` first. The check uses the same casting port and holds the caster's service lock while it runs. It leaves the saved queue and your resume positions alone, and stops serving the patterns and removes its temporary files when you stop it.
 

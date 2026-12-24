@@ -230,6 +230,7 @@ func checkShell(t *testing.T, h *shellHome, c complete) {
 	const castOptions = "--transcode --no-subs --folder --library --stdin --to --all"
 	matches(t, c, "cast play --", castOptions)
 	subset(t, "beam cast", c("beam cast "), h.subs["cast"].without(castInternal))
+	subset(t, "cast controls", c("beam cast "), words("recent sub-offset"))
 	noneOf(t, "beam cast", c("beam cast "), castInternal)
 	line := "beam cast " + h.Path("videos/mo")
 	subset(t, line, fileNames(c(line)), words("movie.mkv"))
