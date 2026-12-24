@@ -17,6 +17,9 @@ import (
 type SpeakerConfig struct {
 	Name, Kind, Host string
 	Fields           map[string]string // the k=v fields (zone=, pid=, port=)
+	// Found says that the speaker called Name was found at Host, which its settings may not have
+	Found bool
+	Given bool // chosen by its address (config.Dict.ByAddress): it's used there and nowhere else
 }
 
 // Field is one of the k=v fields, "" when it isn't set.
@@ -92,6 +95,10 @@ type SpeakerFactory func(SpeakerConfig) (Speaker, error)
 type SpeakerKind struct {
 	New  SpeakerFactory
 	Port int // the one it's controlled on, unless its port field says another
+	// ID asks the speaker at the config's Host for the id it keeps for good, "" when it has none: false when it
+	// doesn't answer. Nil is a kind that has nothing of the sort.
+	ID     func(ctx context.Context, c SpeakerConfig) (id string, said bool)
+	Search string // the UPnP device type it answers a search for
 }
 
 var speakers = newRegistry[SpeakerKind]("speaker drivers")

@@ -592,17 +592,22 @@ func newFinder(port func() int, log func(level, line string), debug bool) *finde
 		kind: kindOf, known: inSettings, where: settingsTV}
 }
 
+// driverConfig is the TV on this line, for its driver.
+func driverConfig(line *config.Dict) device.Config {
+	c := device.Config{Name: line.Value("name"), Kind: line.Value("kind"), Host: line.Value("host"), Fields: map[string]string{}}
+	for _, k := range line.Keys() {
+		c.Fields[k] = line.Value(k)
+	}
+	return c
+}
+
 // onNow is whether the TV of this name, at this address, says it's on.
 func onNow(ctx context.Context, name, host string) bool {
 	line := tvLine(name)
 	if line == nil || line.Value("host") != host {
 		return false
 	}
-	c := device.Config{Name: line.Value("name"), Kind: line.Value("kind"), Host: host, Fields: map[string]string{}}
-	for _, k := range line.Keys() {
-		c.Fields[k] = line.Value(k)
-	}
-	d, err := device.Open(c)
+	d, err := device.Open(driverConfig(line))
 	if err != nil {
 		return false
 	}

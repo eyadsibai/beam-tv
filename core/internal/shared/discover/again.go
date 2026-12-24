@@ -17,28 +17,12 @@ const maxAgain = 32
 // address, or "". The question goes out by multicast alone, not to each address as when setup looks,
 // for a command waits for the answer. Nothing is asked when Off.
 func SamsungAgain(ctx context.Context, is func(ctx context.Context, host string) bool) string {
-	nets, err := Networks()
-	if err != nil {
-		return ""
-	}
-	s := ssdpSweep
-	s.port = CastingPort() // the one a firewall may have open for a TV
-	s.packets = [][]byte{searchRequest("urn:samsung.com:device:RemoteControlReceiver:1")}
-	return lookAgain(ctx, nets, s, nil, is)
+	return ssdpAgain(ctx, "urn:samsung.com:device:RemoteControlReceiver:1", is)
 }
 
 // AndroidTVAgain is SamsungAgain for an Android TV, by mDNS.
 func AndroidTVAgain(ctx context.Context, is func(ctx context.Context, host string) bool) string {
-	nets, err := Networks()
-	if err != nil {
-		return ""
-	}
-	s := mdnsSweep
-	s.port = CastingPort()
-	s.packets = [][]byte{question(AndroidTVService)}
-	return lookAgain(ctx, nets, s, func(answer []byte) bool {
-		return len(parseServices(answer, []string{AndroidTVService})) > 0
-	}, is)
+	return mdnsAgain(ctx, AndroidTVService, is)
 }
 
 // lookAgain asks nets by s's multicast, and gives the first address that answered and that is says it is.
@@ -77,4 +61,38 @@ func lookAgain(ctx context.Context, nets []Network, s sweep, may func(answer []b
 	default:
 		return ""
 	}
+}
+
+// CastAgain is SamsungAgain for a Google Cast device, by mDNS.
+func CastAgain(ctx context.Context, is func(ctx context.Context, host string) bool) string {
+	return mdnsAgain(ctx, CastService, is)
+}
+
+// SpeakerAgain is SamsungAgain for a speaker that answers a search for this device type.
+func SpeakerAgain(ctx context.Context, target string, is func(ctx context.Context, host string) bool) string {
+	return ssdpAgain(ctx, target, is)
+}
+
+func ssdpAgain(ctx context.Context, target string, is func(ctx context.Context, host string) bool) string {
+	nets, err := Networks()
+	if err != nil {
+		return ""
+	}
+	s := ssdpSweep
+	s.port = CastingPort() // the one a firewall may have open for a TV
+	s.packets = [][]byte{searchRequest(target)}
+	return lookAgain(ctx, nets, s, nil, is)
+}
+
+func mdnsAgain(ctx context.Context, service string, is func(ctx context.Context, host string) bool) string {
+	nets, err := Networks()
+	if err != nil {
+		return ""
+	}
+	s := mdnsSweep
+	s.port = CastingPort()
+	s.packets = [][]byte{question(service)}
+	return lookAgain(ctx, nets, s, func(answer []byte) bool {
+		return len(parseServices(answer, []string{service})) > 0
+	}, is)
 }

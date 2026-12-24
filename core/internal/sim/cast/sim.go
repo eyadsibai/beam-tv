@@ -9,6 +9,7 @@
 package cast
 
 import (
+	"cmp"
 	"crypto/tls"
 	"net"
 	"sync"
@@ -38,12 +39,16 @@ const (
 
 // Options selects the simulator's IPv4 loopback address. An empty Host chooses
 // one with all three ports free.
-type Options struct{ Host string }
+type Options struct {
+	Host    string
+	UDN     string // the device's id ("": the usual one)
+	Network bool   // Host may be in 192.0.2.0/24, which a lab has on a network of its own
+}
 
 // Sim is a running device. All state and all listener/connection registrations
 // are protected by mu; no network I/O waits while mu is held.
 type Sim struct {
-	host              string
+	host, udn         string
 	tlsConfig         *tls.Config
 	mu                sync.Mutex
 	wg                sync.WaitGroup
@@ -82,21 +87,23 @@ func Start(opts Options) (*Sim, error) {
 	}
 	tc := &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12}
 	if opts.Host != "" {
-		if err := simkit.CheckHost(opts.Host, false); err != nil {
+		if err := simkit.CheckHost(opts.Host, opts.Network); err != nil {
 			return nil, err
 		}
-		return start(opts.Host, tc)
+		return start(opts, tc)
 	}
 	var sim *Sim
 	err = simkit.OwnHost(func(host string) (err error) {
-		sim, err = start(host, tc)
+		opts.Host = host
+		sim, err = start(opts, tc)
 		return err
 	})
 	return sim, err
 }
 
-func start(host string, tc *tls.Config) (*Sim, error) {
-	s := &Sim{host: host, tlsConfig: tc, next: 1, done: make(chan struct{}),
+func start(opts Options, tc *tls.Config) (*Sim, error) {
+	host := opts.Host
+	s := &Sim{host: host, udn: cmp.Or(opts.UDN, udn), tlsConfig: tc, next: 1, done: make(chan struct{}),
 		sockets: make(map[net.Conn]bool), conns: make(map[*connection]bool)}
 	s.resetLocked()
 	var err error

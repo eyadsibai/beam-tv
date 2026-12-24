@@ -163,7 +163,8 @@ func (b *beam) oncePaired(ctx context.Context, d discover.Device, name string) e
 	switch d.Kind {
 	case "lg", "samsung", "androidtv":
 	default:
-		return nil
+		b.learn(ctx, name)
+		return ctx.Err()
 	}
 	if d.Kind == "androidtv" {
 		if err := b.offerADB(ctx, d, name); err != nil {
@@ -175,6 +176,22 @@ func (b *beam) oncePaired(ctx context.Context, d discover.Device, name string) e
 	}
 	b.answers(ctx, name, io.Discard) // learns its MAC, for turning it on
 	return ctx.Err()
+}
+
+// learn has a TV that isn't paired known by its id from now on (device.Recogniser).
+func (b *beam) learn(ctx context.Context, name string) {
+	s, err := config.Settings()
+	if err != nil {
+		return
+	}
+	_, all := config.TVs(s)
+	drv, err := device.Open(tvConfig(name, all[name]))
+	if err != nil {
+		return
+	}
+	if r, ok := drv.(device.Recogniser); ok {
+		r.Learn(ctx)
+	}
 }
 
 // offerADB offers an Android TV's network debugging: optional, like LG's Developer Mode.

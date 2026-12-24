@@ -353,7 +353,9 @@ func ResolveSpeaker(want string, tv *Dict, s *Dict, onlyIfOne bool) (*Dict, erro
 		if isAddr {
 			for _, n := range names {
 				if spk[n].Value("host") == host && (kind == "" || spk[n].Value("kind") == kind) {
-					return spk[n], nil
+					d := spk[n].Copy()
+					d.byAddress = true
+					return d, nil
 				}
 			}
 			if kind == "" {

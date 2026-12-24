@@ -90,6 +90,13 @@ func (b *beam) setUp(ctx context.Context, want string, renewYes bool) error {
 	if err != nil {
 		return err
 	}
+	if moved, err := b.followSpeakers(ctx, s, found); err != nil {
+		return err
+	} else if moved {
+		if s, err = config.Settings(); err != nil {
+			return err
+		}
+	}
 	hosts := speakerHosts(ctx, s, found)
 	if ctx.Err() != nil {
 		return ctx.Err()

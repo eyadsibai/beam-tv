@@ -18,7 +18,7 @@ import (
 // ErrAnother is another device at the TV's address. Only this may have the TV looked for elsewhere
 // after something was tried: it comes before the TV's key, token or a command goes out, and what
 // failed after that must never be sent again.
-var ErrAnother = device.Errorf(device.ErrRefused, "another device answers at the TV's address. Run rimokon setup to confirm the TV")
+var ErrAnother error = device.Errorf(device.ErrRefused, "another device answers at the TV's address. Run rimokon setup to confirm the TV")
 
 // Way is how to get to a TV that's saved at an address.
 type Way struct {
@@ -54,13 +54,24 @@ func (w Way) Use(ctx context.Context, use func(host string) error) error {
 }
 
 // Remember saves the address the TV called name turned out to have, in that TV's settings and
-// whichever is the current one. It's left alone when the address there isn't from any more.
-func Remember(kind, name, from, to string) {
+// whichever is the current one: whether it did. It's left alone when the address there isn't from any more.
+func Remember(kind, name, from, to string) bool {
 	moved, err := config.MoveTV(kind, name, from, to)
+	return noted(kind, "TV", moved, err)
+}
+
+// RememberSpeaker is Remember for a speaker.
+func RememberSpeaker(kind, name, from, to string) bool {
+	moved, err := config.MoveSpeaker(kind, name, from, to)
+	return noted(kind, "speaker", moved, err)
+}
+
+func noted(kind, what string, moved bool, err error) bool {
 	switch {
 	case err == nil && moved:
-		rimokonlog.LogSafe("beam-core", "INFO", kind+": the TV has another address now; saved", "")
+		rimokonlog.LogSafe("beam-core", "INFO", kind+": the "+what+" has another address now; saved", "")
 	case err != nil && !rimokonlog.NotSaved(kind, err):
-		rimokonlog.LogSafe("beam-core", "INFO", kind+": the TV has another address now, which couldn't be saved", err.Error())
+		rimokonlog.LogSafe("beam-core", "INFO", kind+": the "+what+" has another address now, which couldn't be saved", err.Error())
 	}
+	return moved && err == nil
 }

@@ -112,7 +112,7 @@ func nameTaken(name string, old *config.Dict, d discover.Device) string {
 	if host := old.Value("host"); host != "" {
 		is += " at " + discover.Clean(host)
 	}
-	if kind == d.Kind && (!toldApart(kind) || old.Value("host") != d.IP) {
+	if kind == d.Kind && (!toldApart(kind) && kind != "chromecast" || old.Value("host") != d.IP) {
 		return fmt.Sprintf("%s is already saved (%s). Is this the same TV, at a new address?", name, is)
 	}
 	return fmt.Sprintf("you already have a TV named %s (%s). Replace it with this one?", name, is)

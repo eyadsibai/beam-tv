@@ -72,9 +72,13 @@ func TestLookAgainLeavesNoiseAlone(t *testing.T) {
 	}
 }
 
-func TestAndroidTVAgainWhenOff(t *testing.T) {
+func TestAgainWhenOff(t *testing.T) {
 	t.Setenv("BEAM_NO_DISCOVERY", "1")
-	if got := AndroidTVAgain(context.Background(), func(context.Context, string) bool { t.Error("asked"); return true }); got != "" {
-		t.Errorf("found %q", got)
+	is := func(context.Context, string) bool { t.Error("asked"); return true }
+	for name, got := range map[string]string{"androidtv": AndroidTVAgain(context.Background(), is), "cast": CastAgain(context.Background(), is),
+		"speaker": SpeakerAgain(context.Background(), "ssdp:all", is)} {
+		if got != "" {
+			t.Errorf("%s: found %q", name, got)
+		}
 	}
 }

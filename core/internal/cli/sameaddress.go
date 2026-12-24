@@ -34,6 +34,22 @@ func identityOf(ctx context.Context, c device.Config) string {
 	return id.Identity(ctx)
 }
 
+// isThe says whether the device found is the TV that c is, by the id it gives, and whether that can be told.
+func isThe(ctx context.Context, c device.Config, d discover.Device) (same, told bool) {
+	if c.Kind != d.Kind || ctx.Err() != nil {
+		return false, false
+	}
+	drv, err := device.Open(c)
+	if err != nil {
+		return false, false
+	}
+	r, ok := drv.(device.Recogniser)
+	if !ok {
+		return false, false
+	}
+	return r.Is(ctx, d.IP)
+}
+
 // tvConfig is the TV saved as name, for its driver.
 func tvConfig(name string, tv *config.Dict) device.Config {
 	c := device.Config{Name: name, Kind: tv.Value("kind"), Host: tv.Value("host"), Fields: map[string]string{}}
@@ -47,7 +63,8 @@ func tvConfig(name string, tv *config.Dict) device.Config {
 // its address that it isn't: they had it before. Of those saved there, it's the one whose MAC
 // address it gives; one that saved another is another TV. With nothing to tell them apart, it's
 // the first there of its kind, or else the first there (one saved for casting may be this TV,
-// better recognised now).
+// better recognised now). A TV that isn't paired and has another address now is known by its id
+// (device.Recogniser).
 func savedAs(ctx context.Context, s *config.Dict, d discover.Device) (name string, others []string) {
 	names, all := config.TVs(s)
 	var at []string
@@ -65,6 +82,12 @@ func savedAs(ctx context.Context, s *config.Dict, d discover.Device) (name strin
 	slices.SortStableFunc(at, func(a, b string) int { return cmp.Compare(other(a), other(b)) }) // its kind first
 	nameOf := func(n string) string { return cmp.Or(all[n].Value("name"), n) }
 	for _, n := range at {
+		if same, told := isThe(ctx, tvConfig(n, all[n]), d); same {
+			return nameOf(n), others
+		} else if told {
+			others = append(others, nameOf(n))
+			continue
+		}
 		saved := all[n].Value("mac")
 		if all[n].Value("kind") != d.Kind || config.NormMAC(saved) == "" {
 			continue
@@ -75,6 +98,14 @@ func savedAs(ctx context.Context, s *config.Dict, d discover.Device) (name strin
 			return nameOf(n), others
 		default:
 			others = append(others, nameOf(n))
+		}
+	}
+	for _, n := range names {
+		if slices.Contains(at, n) {
+			continue
+		}
+		if same, _ := isThe(ctx, tvConfig(n, all[n]), d); same {
+			return nameOf(n), others
 		}
 	}
 	for _, n := range at {

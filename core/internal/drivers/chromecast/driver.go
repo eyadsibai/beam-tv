@@ -22,6 +22,8 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/device"
 	"github.com/eyadsibai/rimokon/core/internal/shared/castv2"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/shared/discover"
+	"github.com/eyadsibai/rimokon/core/internal/shared/follow"
 	"github.com/eyadsibai/rimokon/core/internal/shared/youtube"
 )
 
@@ -32,12 +34,54 @@ func init() {
 // Driver is one Cast device, as set up.
 type Driver struct {
 	name, host string
+	known      *follow.Known // nil for an address given in place of the one saved
+	given      bool          // CAST_HOST gives the address saved: it's never left for another
 }
 
 // New is the driver for a Cast device set up as BEAM_TV_<name>="chromecast <host>".
 // CAST_HOST, when set, is its address instead (as the bash beam took it).
 func New(c device.Config) device.Driver {
-	return &Driver{name: c.Name, host: cmp.Or(config.OtherAddress("chromecast"), c.Host)}
+	other := config.OtherAddress("chromecast")
+	d := &Driver{name: c.Name, host: cmp.Or(other, c.Host), given: other != ""}
+	if other == "" || other == c.Host {
+		d.known = known(c)
+	}
+	return d
+}
+
+var errAnother = follow.AnotherOf("Cast device")
+
+func known(c device.Config) *follow.Known {
+	return &follow.Known{Kind: "chromecast", Name: c.Name, Host: c.Host, Port: castv2.CastPort, Another: errAnother,
+		ID: func(ctx context.Context, host string) (string, bool) {
+			info, said := castv2.DeviceInfo(ctx, host)
+			return info.ID, said
+		},
+		Again: discover.CastAgain,
+		Save:  func(from, to string) bool { return follow.Remember("chromecast", c.Name, from, to) }}
+}
+
+// Learn is follow.Known's (device.Recogniser).
+func (d *Driver) Learn(ctx context.Context) {
+	if d.known != nil {
+		d.known.Learn(ctx)
+	}
+}
+
+// Is is follow.Known's.
+func (d *Driver) Is(ctx context.Context, host string) (same, told bool) {
+	if d.known != nil {
+		return d.known.Is(ctx, host)
+	}
+	return false, false
+}
+
+// where is the device's address now (follow.Known.Where).
+func (d *Driver) where(ctx context.Context, look bool) (string, error) {
+	if d.known == nil {
+		return d.host, nil
+	}
+	return d.known.Where(ctx, look && !d.given)
 }
 
 // Info says which device it drives; Host is the address it reaches (CAST_HOST's, if set).
@@ -45,28 +89,43 @@ func (d *Driver) Info() device.Info {
 	return device.Info{Kind: "chromecast", Name: d.name, Host: d.host}
 }
 
-// Host is that address too (device.Locator: beam tv host); without one, beam has said so.
-func (d *Driver) Host(context.Context) (string, error) { return d.host, nil }
+// Host is where the device is now (device.Locator: beam tv host); without an address, beam has said so.
+func (d *Driver) Host(ctx context.Context) (string, error) { return d.where(ctx, true) }
 
 // Connect connects to the device and waits for its first status: there's no pairing.
 func (d *Driver) Connect(ctx context.Context, mode device.PairMode) (device.Session, error) {
-	c, err := d.dial(ctx)
+	return d.open(ctx, true)
+}
+
+// ConnectForStatus is Connect for what's asked every few seconds: the device isn't looked for.
+func (d *Driver) ConnectForStatus(ctx context.Context) (device.Session, error) {
+	return d.open(ctx, false)
+}
+
+func (d *Driver) open(ctx context.Context, look bool) (device.Session, error) {
+	c, host, err := d.dial(ctx, look)
 	if err != nil {
 		return nil, err
 	}
-	return &session{host: d.host, c: c}, nil
+	s := &session{host: host, c: c}
+	if d.known != nil && d.known.Moved() {
+		s.name = d.name
+	}
+	return s, nil
 }
 
-func (d *Driver) dial(ctx context.Context) (*castv2.Conn, error) {
+func (d *Driver) dial(ctx context.Context, look bool) (c *castv2.Conn, host string, err error) {
 	if d.host == "" {
-		return nil, device.Errorf(device.ErrCantDo, "no address set up for the Cast device")
+		return nil, "", device.Errorf(device.ErrCantDo, "no address set up for the Cast device")
 	}
-	c, err := castv2.Dial(ctx, d.host)
-	if err != nil {
+	if host, err = d.where(ctx, look); err != nil {
+		return nil, "", err
+	}
+	if c, err = castv2.Dial(ctx, host); err != nil {
 		// chromecast.py's words, whatever went wrong (refused, silent, dropped)
-		return nil, device.Wrap(device.ErrUnreachable, "can't reach the Cast device at "+d.host, err)
+		return nil, "", device.Wrap(device.ErrUnreachable, "can't reach the Cast device at "+host, err)
 	}
-	return c, nil
+	return c, host, nil
 }
 
 // session is a connection to the device, for one command.
@@ -77,6 +136,7 @@ type session struct {
 	device.NoInputs
 
 	host string
+	name string // the TV's in the settings, when it was followed to host: they may still have the old address
 	c    *castv2.Conn
 }
 
@@ -162,7 +222,8 @@ func (s *session) audioTarget() device.AudioTarget {
 			host, _, _ = net.SplitHostPort(addr.String())
 		}
 	}
-	return device.AudioTarget{Output: "tv", Info: device.Info{Kind: "chromecast", Host: s.host}, LockHost: host}
+	return device.AudioTarget{Output: "tv", Info: device.Info{Kind: "chromecast", Name: s.name, Host: s.host}, LockHost: host,
+		ConfirmedName: s.name != ""}
 }
 
 func (s *session) policyVolume(ctx context.Context) (device.Volume, error) {
@@ -285,7 +346,7 @@ func (d *Driver) PlayYouTube(ctx context.Context, link string, say func(string))
 	if err != nil {
 		return device.Wrap(device.ErrCantDo, "", err)
 	}
-	c, err := d.dial(ctx)
+	c, _, err := d.dial(ctx, true)
 	if err != nil {
 		return err
 	}

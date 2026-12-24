@@ -46,7 +46,7 @@ func (s *Sim) answer(path string) (int, *py.Object) {
 	refuse := func(code int) (int, *py.Object) { return 200, simkit.Dict("response_code", code) }
 	switch what {
 	case "system/getDeviceInfo":
-		return ok("model_name", "WXC-50", "device_id", "SIMULATED001", "api_version", py.Number("2.04"))
+		return ok("model_name", "WXC-50", "device_id", s.id, "api_version", py.Number("2.04"))
 	case "system/getNetworkStatus":
 		return ok("network_name", "MusicCast room", "ip_address", s.host)
 	}

@@ -6,6 +6,7 @@ import (
 
 	"github.com/eyadsibai/rimokon/core/internal/device"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/shared/follow"
 )
 
 // appWithStartupVolume keeps setting and confirming the startup level and
@@ -31,6 +32,9 @@ func (c *command) appWithStartupVolume(ctx context.Context, session device.Sessi
 		cfg, ok := speakerOf(speakers[name])
 		if !ok {
 			return device.Errorf(device.ErrCantDo, "can't set app startup volume: linked speaker isn't configured")
+		}
+		if cfg, err = follow.Speaker(ctx, cfg, true); err != nil {
+			return err
 		}
 		speaker, err := device.OpenSpeaker(cfg)
 		if err != nil {
