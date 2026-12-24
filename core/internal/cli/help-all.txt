@@ -64,15 +64,15 @@ HDMI-CEC), speakers and casting.
                               hold one key on a supported TV (for example: --hold 1s RIGHT)
   rimokon notify <message>    show a message on the TV (LG)
                               -t <tv> notify --stdin reads one line (up to 160 characters)
-                              the TV must be paired; never wakes the TV
+                              the TV must be paired; --wake turns it on first, if it's off
                               exits 3 if the TV is off or can't be reached
-  rimokon alert [--for <duration>] <message>
+  rimokon alert [--for <duration>] [--wake] <message>
                               a small window with an OK button, low on the screen (LG);
                               it stays until someone presses OK
                               --for closes it after a duration (e.g. 30s)
                               -t <tv> alert --stdin reads one line (up to 160 characters)
                               use -- before a literal message starting with a dash
-                              the TV must already be paired; never wakes the TV
+                              the TV must already be paired; --wake turns it on first, if it's off
                               exits 3 if the TV is off or can't be reached
   rimokon open <url>          open a link in the TV's web browser (--stdin: the link on stdin)
   rimokon type [--enter] <text>  type into the TV's on-screen keyboard (a search box, say);
