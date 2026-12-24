@@ -2,11 +2,13 @@ package androidtv
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"sync"
 	"time"
 
+	"github.com/eyadsibai/rimokon/core/internal/device"
 	"github.com/eyadsibai/rimokon/core/internal/drivers/androidtv/remotev2"
 	"github.com/eyadsibai/rimokon/core/internal/shared/jsonv"
 	"github.com/eyadsibai/rimokon/core/internal/shared/keypress"
@@ -105,9 +107,18 @@ func (s *session) Pipe(ctx context.Context, in <-chan keypress.Line, out io.Writ
 		inBackground(&tasks, func() { p.followPlaying(ctx, input.started) })
 	}
 	// An arrow that fails ends the connection, and so the pipe (s.r.Done)
-	inBackground(&tasks, func() { input.arrows.send(ctx, func(k string) { s.press(ctx, k) }) })
+	inBackground(&tasks, func() {
+		input.arrows.send(ctx, func(k string) {
+			p := keypress.Now(ctx, "move")
+			defer p.Done()
+			s.press(p.In(ctx), k)
+		})
+	})
 
-	return input.run(ctx, in)
+	err = input.run(ctx, in)
+	// (not s.gone(): after a write that failed, the reader may not have ended yet)
+	lost := errors.Is(err, device.ErrUnreachable) && ctx.Err() == nil && (input.typing || s.r.Link().TextLost() || keypress.TypedLeft(in))
+	return keypress.Ended(err, lost)
 }
 
 // listen says that the pipe is ready and how the TV is, and from then on what the TV says.

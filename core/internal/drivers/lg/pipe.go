@@ -25,6 +25,7 @@ type pipeSession struct {
 	state   *pipeState
 	order   *pipeOrder
 	lines   <-chan keypress.Line // the commands; closed at their end
+	typing  bool                 // the line that failed was one that types
 	leave   chan struct{}        // closed at the end, for a watcher whose TV is still there
 	watched chan struct{}        // closed once the watcher has said the TV's last message
 }
@@ -60,7 +61,9 @@ func runPipe(ctx context.Context, tv *TV, in <-chan keypress.Line, out io.Writer
 		s.state.watch(ctx, tv, wakeOnOpen, s.leave)
 	}()
 	lost, err := s.run(ctx)
-	return s.end(ctx, lost, err)
+	err = s.end(ctx, lost, err)
+	return keypress.Ended(err, lost && ctx.Err() == nil &&
+		(s.typing || tv.link.TextLost() || pointer.link.TextLost() || keypress.TypedLeft(in)))
 }
 
 // run is the input loop: it does the commands until they end, ctx is done, or the TV is lost,
@@ -90,7 +93,9 @@ func (s *pipeSession) run(ctx context.Context) (lost bool, err error) {
 			break // the sockets being aborted may have made another case ready too
 		}
 		s.order.wrote = false
+		s.typing = line.Typed()
 		pending, err = s.do(line.In(ctx), line.Text)
+		s.typing = s.typing && err != nil
 		line.Done()
 		if errors.Is(err, keypress.ErrLate) || errors.Is(err, device.ErrVolumePolicy) && line.Late() {
 			continue // dropped, and said

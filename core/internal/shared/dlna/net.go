@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/eyadsibai/rimokon/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/shared/keypress"
 	"github.com/eyadsibai/rimokon/core/internal/shared/netdial"
 )
 
@@ -34,6 +35,12 @@ func transport(timeout time.Duration) *http.Transport {
 			c, err := dialer.DialContext(ctx, network, addr)
 			if err != nil {
 				return nil, err
+			}
+			if ctx.Value(changes{}) != nil {
+				if err := keypress.Once(ctx, c); err != nil {
+					c.Close()
+					return nil, err
+				}
 			}
 			return netdial.WithIOTimeout(c, timeout), nil
 		},

@@ -89,6 +89,10 @@ func (s *Sim) dialLaunch(w http.ResponseWriter) {
 func (s *Sim) dialStop(w http.ResponseWriter) {
 	dial := &s.st.DIAL
 	dial.Log = append(dial.Log, "DELETE")
+	if s.more.dialStopRace {
+		s.more.dialStopRace = false
+		s.stopApp(youTube)
+	}
 	switch {
 	case dial.StopRefused:
 		simkit.Reply(w, http.StatusForbidden, "text/plain", "Forbidden")

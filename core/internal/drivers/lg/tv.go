@@ -65,11 +65,13 @@ func (e tvError) Error() string { return e.text }
 // TV is an SSAP connection to the TV.
 type TV struct {
 	conf          tvConf
+	peerMAC       string // observed once on this SSAP connection, before registering
 	host          string
 	port          string    // the TV's TLS port, 3001 (tests change it)
 	began         time.Time // when it began to connect
 	forcePair     bool
 	ws            *ws.Conn
+	link          *keypress.Link // what's on its way on ws
 	n             int
 	mu            sync.Mutex
 	pending       map[string]chan message
@@ -99,7 +101,7 @@ func (tv *TV) connectWithin(ctx context.Context, deadline time.Duration) error {
 
 // startReading attaches a connected SSAP socket and starts its message reader.
 func (tv *TV) startReading(ws *ws.Conn) {
-	tv.ws = ws
+	tv.ws, tv.link = ws, keypress.NewLink(ws.NetConn())
 	tv.pending = map[string]chan message{}
 	tv.events = make(chan message, 1024)
 	tv.done = make(chan struct{})
@@ -108,6 +110,7 @@ func (tv *TV) startReading(ws *ws.Conn) {
 
 func (tv *TV) read() {
 	defer close(tv.done)
+	defer tv.link.End()
 	for {
 		raw, err := tv.ws.Recv()
 		if err != nil {
@@ -171,7 +174,7 @@ func (tv *TV) dial(ctx context.Context) error {
 		tv.close()
 		return err
 	}
-	remember(tv.host)
+	tv.conf.remember(tv.host, tv.peerMAC)
 	tv.times = [3]time.Time{t0, t1, time.Now()}
 	return nil
 }
@@ -309,6 +312,35 @@ func (tv *TV) registerWithin(ctx context.Context, quiet bool) error {
 	return err
 }
 
+// checkPeer inspects the neighbour of the actual socket, after connecting.
+// A routed peer may have no local entry. Only a known mismatch is evidence
+// that another TV now answers at this address.
+func (tv *TV) checkPeer(conn *ws.Conn) (string, error) {
+	if host := override(); host != "" && host == tv.host {
+		return "", nil
+	}
+	peer, ok := conn.RemoteAddr().(*net.TCPAddr)
+	if !ok {
+		return "", nil
+	}
+	mac := macOf(peer.AddrPort().Addr().Unmap().String())
+	if tv.conf.mismatch(mac) {
+		return "", errOtherLG
+	}
+	return mac, nil
+}
+
+// Both ordinary and saved-key-only registrations pass this gate. No pairing
+// data goes over the socket until its peer has been checked.
+func (tv *TV) sendRegistration(payload map[string]any) error {
+	mac, err := tv.checkPeer(tv.ws)
+	if err != nil {
+		return err
+	}
+	tv.peerMAC = mac
+	return tv.send(map[string]any{"type": "register", "id": "register", "payload": payload})
+}
+
 func registrationPayload() map[string]any {
 	return map[string]any{"forcePairing": false, "pairingType": "PROMPT",
 		"manifest": map[string]any{"manifestVersion": 1, "appVersion": "1.1", "permissions": permissions}}
@@ -327,7 +359,10 @@ func (tv *TV) register(quiet bool) error {
 	} else if quiet {
 		return errNotPaired
 	}
-	if err := tv.send(map[string]any{"type": "register", "id": "register", "payload": payload}); err != nil {
+	if err := tv.sendRegistration(payload); err != nil {
+		if errors.Is(err, device.ErrRefused) {
+			return err
+		}
 		return device.Wrap(device.ErrUnreachable, fmt.Sprintf("pairing failed: %v", err), err)
 	}
 	return tv.awaitRegistration(quiet, keyfile, 120*time.Second)
@@ -521,7 +556,15 @@ func (tv *TV) buttons() (*ws.Conn, error) {
 	if strings.HasPrefix(path, "ws://") { // newer firmware only serves TLS on 3001
 		path = "wss://" + strings.Replace(path[5:], ":3000/", ":3001/", 1)
 	}
-	return openWS(context.Background(), path, 10*time.Second, "pointer socket")
+	conn, err := openWS(context.Background(), path, 10*time.Second, "pointer socket")
+	if err != nil {
+		return nil, err
+	}
+	if _, err := tv.checkPeer(conn); err != nil {
+		conn.Abort()
+		return nil, err
+	}
+	return conn, nil
 }
 
 // buttonsCtx is buttons, given up on when ctx is done first: it returns ctx.Err() at
@@ -577,16 +620,20 @@ var pointerPingEvery, pointerPongWait = 20 * time.Second, 20 * time.Second
 // still use closeSock; the pipe and remote need this reader for Ping, Pong and Close.
 type pointerWatch struct {
 	sock        *ws.Conn
+	link        *keypress.Link // what's on its way on sock
 	done        chan struct{}
 	checkpoints chan chan error
-	err         error // available once done is closed
+	answered    time.Time // when the TV last answered a flush, or let the socket in
+	err         error     // available once done is closed
 }
 
 func watchPointer(sock *ws.Conn) *pointerWatch {
-	p := &pointerWatch{sock: sock, done: make(chan struct{}), checkpoints: make(chan chan error)}
+	p := &pointerWatch{sock: sock, link: keypress.NewLink(sock.NetConn()), done: make(chan struct{}),
+		checkpoints: make(chan chan error), answered: time.Now()}
 	every, wait := pointerPingEvery, pointerPongWait
 	go func() {
 		defer close(p.done)
+		defer p.link.End()
 		p.err = sock.DrainWithKeepalive(every, wait, p.checkpoints)
 	}()
 	return p
@@ -615,6 +662,7 @@ func (p *pointerWatch) flush(ctx context.Context, ssapDone <-chan struct{}) erro
 			return io.ErrClosedPipe
 		default:
 		}
+		p.answered = time.Now()
 		return ctx.Err() // cancellation wins over a concurrent acknowledgement
 	case <-p.done:
 		return p.err
@@ -623,6 +671,31 @@ func (p *pointerWatch) flush(ctx context.Context, ssapDone <-chan struct{}) erro
 	case <-ctx.Done():
 		return ctx.Err()
 	}
+}
+
+// pointerFresh is how long after an answer the TV isn't asked again whether it's there. Asked before
+// each key, a pointer that moves would wait for an answer every few pixels.
+var pointerFresh = 250 * time.Millisecond
+
+// ready asks a TV that hasn't answered just now whether it does, before ctx's press goes out: its
+// system takes a key also while its programs hang, and they'd get to it whenever they're back (#760).
+// Without an answer in time, it's ErrLate. What's typed isn't held up.
+func (p *pointerWatch) ready(ctx context.Context, ssapDone <-chan struct{}) error {
+	if p == nil || !keypress.IsPress(ctx) || time.Since(p.answered) < pointerFresh {
+		return nil
+	}
+	ctx, cancel := keypress.Until(ctx)
+	defer cancel()
+	asked := time.Now()
+	err := p.flush(ctx, ssapDone)
+	if err != nil && errors.Is(context.Cause(ctx), keypress.ErrLate) {
+		debug("no answer in time for a key")
+		return keypress.ErrLate
+	}
+	if err == nil {
+		debug(fmt.Sprintf("answered before a key in %d ms", time.Since(asked).Milliseconds()))
+	}
+	return err
 }
 
 // A TV can close its pointer socket before SSAP delivers the final power report.

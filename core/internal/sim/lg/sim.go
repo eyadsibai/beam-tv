@@ -386,6 +386,7 @@ type settings struct {
 	// how long an ask for the app on screen takes to be answered
 	foregroundDelay Seconds
 	leaveOnceSeen   [2]string // once an answer names [0] on screen, [1] comes on ("": none)
+	dialStopRace    bool      // YouTube exits just before the next DIAL DELETE
 }
 
 type capture struct{ path, image string }
@@ -762,6 +763,8 @@ func checkPairing(v string) error {
 //   - "dial_reattach": false: a DIAL POST to a YouTube started over SSAP doesn't give it a screen
 //     id (only a fresh start does); "dial_screens": false: YouTube never names one over DIAL, an
 //     app stuck starting; "dial_stop_refused": true: DIAL's DELETE answers 403;
+//   - "dial_stop_race": true: YouTube exits on its own immediately before the next DELETE,
+//     so that DELETE answers 404;
 //   - "dial_errors": N: the next N DIAL requests answer 503; "dial_garbled": N: they get a reply
 //     that isn't HTTP; "standby_dial": false: in Quick Start+ standby DIAL's connections are
 //     dropped, while SSAP answers;
@@ -839,6 +842,8 @@ func (s *Sim) set(changes *py.Object) error {
 			err = simkit.SetBool(k, v, &st.DIAL.Screens)
 		case "dial_stop_refused":
 			err = simkit.SetBool(k, v, &st.DIAL.StopRefused)
+		case "dial_stop_race":
+			err = simkit.SetBool(k, v, &more.dialStopRace)
 		case "dial_errors":
 			err = count(k, v, &st.DIAL.Errors)
 		case "dial_garbled":
