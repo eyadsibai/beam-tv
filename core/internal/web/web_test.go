@@ -23,6 +23,7 @@ import (
 
 	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/naming"
 )
 
 // What the server does for a phone is in core/internal/contract/web. Here is what takes a
@@ -348,7 +349,7 @@ func TestAStopEndsWhatRuns(t *testing.T) {
 	var pid, child int // beam tv on, and what it started
 	for began := time.Now(); child == 0; time.Sleep(10 * time.Millisecond) {
 		if time.Since(began) > 10*time.Second {
-			t.Fatal("beam tv on never started")
+			t.Fatal("rimokon tv on never started")
 		}
 		data, _ := os.ReadFile(pidFile)
 		fmt.Sscan(string(data), &pid, &child)
@@ -359,10 +360,44 @@ func TestAStopEndsWhatRuns(t *testing.T) {
 	case <-time.After(20 * time.Second):
 		t.Fatal("the server didn't end")
 	}
-	for what, pid := range map[string]int{"beam tv on": pid, "what beam tv on started": child} {
+	for what, pid := range map[string]int{"rimokon tv on": pid, "what rimokon tv on started": child} {
 		if syscall.Kill(pid, 0) == nil {
 			syscall.Kill(pid, syscall.SIGKILL)
 			t.Errorf("%s still runs", what)
+		}
+	}
+}
+
+// What it prints of a fault starts with the name the program was run as.
+func TestAFaultSaysWhichProgram(t *testing.T) {
+	t.Setenv("BEAM_STARTED", "1")
+	defer naming.Start(naming.New, nil, os.Stderr)
+	for _, name := range []string{naming.Old, naming.New} {
+		naming.Start(name, nil, os.Stderr)
+		_, b := newFake(t)
+		b.run1 = func([]string, time.Duration, string) (bool, string) { panic("a fault") }
+		token, _ := LoadToken(false)
+		r := httptest.NewRequest("POST", "http://127.0.0.1:8770/api/media?t="+token.Get(), strings.NewReader(`{"cmd": "play"}`))
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("X-Beam-Token", token.Get())
+		said, err := os.Create(filepath.Join(t.TempDir(), "stderr"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		stderr := os.Stderr
+		os.Stderr = said
+		func() {
+			defer func() {
+				os.Stderr = stderr
+				if p := recover(); p != http.ErrAbortHandler {
+					t.Errorf("it ended by %v", p)
+				}
+			}()
+			(&Server{Beam: b, Token: token}).handle(httptest.NewRecorder(), r)
+		}()
+		said.Close()
+		if got, _ := os.ReadFile(said.Name()); !strings.HasPrefix(string(got), name+" web: error: a fault\n") {
+			t.Errorf("run as %s: %.200q", name, got)
 		}
 	}
 }
@@ -571,6 +606,33 @@ func TestParse(t *testing.T) {
 	for _, in := range []string{``, `{} {}`, `{}]`, `{`, "\"\xff\"", `{"a": 1,}`, strings.Repeat("[", 8000)} {
 		if got, ok := parse([]byte(in)); ok {
 			t.Errorf("parse(%.20q) = %v", in, got)
+		}
+	}
+}
+
+// The key is taken by the header's new name and by the one before; sent by both, the new one's
+// is what counts.
+func TestTheKeyByEitherHeader(t *testing.T) {
+	_, b := newFake(t)
+	token, err := LoadToken(false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{Beam: b, Token: token}
+	for _, c := range []struct {
+		now, before string
+		want        bool
+	}{{token.Get(), "", true}, {"", token.Get(), true}, {token.Get(), "wrong", true}, {"wrong", token.Get(), false}, {"", "", false}} {
+		r := httptest.NewRequest("GET", "/tvs", nil)
+		if c.now != "" {
+			r.Header.Set("X-Rimokon-Token", c.now)
+		}
+		if c.before != "" {
+			r.Header.Set("X-Beam-Token", c.before)
+		}
+		q := &request{Request: r, s: s}
+		if got := q.authorized(); got != c.want {
+			t.Errorf("new %t, old %t: %t, want %t", c.now == token.Get(), c.before == token.Get(), got, c.want)
 		}
 	}
 }

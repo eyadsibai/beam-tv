@@ -228,7 +228,7 @@ func TestPairs_AWrongPIN(t *testing.T) {
 	if n, pins := strings.Count(r.Out, wrong), len(h.sun.Pins()); n != 2 || pins != 3 || r.Err != "" {
 		t.Errorf("wrong %d times, %d PINs, stderr %q", n, pins, r.Err)
 	}
-	wantEnd(t, r.Out, "not paired; run beam screen pair to try again\n")
+	wantEnd(t, r.Out, "not paired; run rimokon screen pair to try again\n")
 }
 
 func TestPairs_AWrongLogin(t *testing.T) {
@@ -239,7 +239,7 @@ func TestPairs_AWrongLogin(t *testing.T) {
 	}
 	r = h.pair(1, user, "nope", user, "nope", user, "nope")
 	if want := "beam screen pair: Sunshine turned down that username and password. Forgot them? Stop Sunshine " +
-		"(beam screen off), then: sunshine --creds <username> <password>\n"; r.Err != want {
+		"(rimokon screen off), then: sunshine --creds <username> <password>\n"; r.Err != want {
 		t.Errorf("stderr %q", r.Err)
 	}
 }
@@ -277,10 +277,12 @@ func TestPairs_ANewLogin(t *testing.T) {
 	// (made only in a terminal, where there's a yes: TestAsks_ItPairs)
 	h := newPairs(t)
 	h.sun.Change(func(c *desktop.SunshineConf) { c.Login = nil })
-	r := h.pair(1)
-	if want := "beam screen pair: Sunshine has no login yet: open https://localhost:47990 to make one, then: beam " +
-		"screen pair\n"; r.Err != want {
-		t.Errorf("stderr %q", r.Err)
+	for _, name := range []string{"beam", "rimokon"} { // the one that was run starts it; the advice has the new one
+		r := h.Run(name, "screen", "pair")
+		if want := name + " screen pair: Sunshine has no login yet: open https://localhost:47990 to make one, then: rimokon " +
+			"screen pair\n"; r.Code != 1 || r.Err != want {
+			t.Errorf("exit %d, stderr %q, want %q", r.Code, r.Err, want)
+		}
 	}
 	if made := h.made(); len(made) > 0 {
 		t.Errorf("a login was made: %v", made)
@@ -317,7 +319,7 @@ func TestPairs_SomethingElseOnThePortIsSentNothing(t *testing.T) {
 	port := strconv.Itoa(h.sun.Port)
 	r := h.pair(1, user, password, pin)
 	if want := "beam screen pair: what answers on port " + port + " isn't this Sunshine (its certificate isn't " + pem +
-		"), so Beam sends it nothing\n"; r.Err != want {
+		"), so Rimokon sends it nothing\n"; r.Err != want {
 		t.Errorf("stderr %q\nwant   %q", r.Err, want)
 	}
 	if err := os.Remove(pem); err != nil {
@@ -402,18 +404,20 @@ func TestPairs_AScreenThatDoesntStart(t *testing.T) {
 	if reqs := h.sun.Requests(); r.Code != 1 || len(reqs) > 0 {
 		t.Errorf("exit %d, Sunshine was sent %v", r.Code, reqs)
 	}
-	wantEnd(t, r.Out, "beam screen pair: beam screen on didn't start; see what it said above\n")
+	wantEnd(t, r.Out, "rimokon screen pair: rimokon screen on didn't start; see what it said above\n")
 }
 
 func TestPairs_ATVThatCant(t *testing.T) {
 	h := newPairs(t)
 	box := *h
 	box.Home = h.With("BEAM_TV=box")
-	box.fed(nil, "pair").Want(1, "", "beam screen: box is a samsung TV; the wireless screen needs an LG or Android TV (pick "+
-		"one: beam -t <tv> screen pair)\n")
+	for _, name := range []string{"beam", "rimokon"} {
+		box.Run(name, "screen", "pair").Want(1, "", name+" screen: box is a samsung TV; the wireless screen needs an LG or Android TV (pick "+
+			"one: rimokon -t <tv> screen pair)\n")
+	}
 	if acts := h.Acts(); len(acts) > 0 {
 		t.Errorf("done on the desktop: %q", acts)
 	}
 	h.ConfigTOML("# none yet\n")
-	h.fed(nil, "pair").Want(1, "", "beam screen: no TV set up yet; run: beam setup\n")
+	h.fed(nil, "pair").Want(1, "", "beam screen: no TV set up yet; run: rimokon setup\n")
 }

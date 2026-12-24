@@ -23,16 +23,16 @@ func TestVoiceLG(t *testing.T) {
 	for _, kind := range []string{"", "lg"} {
 		v := voiceOf(kind)
 		for cmd, want := range map[string]string{
-			"vol":      "usage: beam tv vol [N|up|down]",
-			"app":      "usage: beam tv app <name|id> [--params JSON]",
-			"close":    "usage: beam tv close [--home] <name|id>",
-			"key":      "usage: beam tv key UP|DOWN|LEFT|RIGHT|ENTER|BACK|HOME|EXIT|MENU|INFO|VOLUMEUP|... (several allowed)",
-			"notify":   "usage: beam tv notify <message>",
-			"open":     "usage: beam tv open <url> | --stdin",
-			"type":     "usage: beam tv type [--enter] <text> | --stdin   (with the TV's keyboard open)",
-			"gridtype": "usage: beam tv gridtype [--replace] <text>   (Plex, Prime Video or Shahid, search open)",
-			"peek":     "usage: beam tv peek [seconds between frames]",
-			"youtube":  "usage: beam tv youtube <url|id> | --stdin",
+			"vol":      "usage: rimokon tv vol [N|up|down]",
+			"app":      "usage: rimokon tv app <name|id> [--params JSON]",
+			"close":    "usage: rimokon tv close [--home] <name|id>",
+			"key":      "usage: rimokon tv key UP|DOWN|LEFT|RIGHT|ENTER|BACK|HOME|EXIT|MENU|INFO|VOLUMEUP|... (several allowed)",
+			"notify":   "usage: rimokon tv notify <message> | --stdin",
+			"open":     "usage: rimokon tv open <url> | --stdin",
+			"type":     "usage: rimokon tv type [--enter] <text> | --stdin   (with the TV's keyboard open)",
+			"gridtype": "usage: rimokon tv gridtype [--replace] <text>   (Plex, Prime Video or Shahid, search open)",
+			"peek":     "usage: rimokon tv peek [seconds between frames]",
+			"youtube":  "usage: rimokon tv youtube <url|id> | --stdin",
 		} {
 			if got := v.usage(cmd); got != want {
 				t.Errorf("%q usage(%s) = %q, want %q", kind, cmd, got, want)
@@ -52,11 +52,11 @@ func TestVoiceLG(t *testing.T) {
 func TestVoiceSamsung(t *testing.T) {
 	v := voiceOf("samsung")
 	for cmd, want := range map[string]string{
-		"vol":     "usage: beam tv vol [N|up|down]",
-		"key":     "usage: beam tv key UP|DOWN|ENTER|RETURN|HOME|... (several allowed)",
-		"input":   "usage: beam tv input [N]   (N = HDMI number)",
-		"open":    "usage: beam tv open <url> | --stdin",
-		"youtube": "usage: beam tv youtube <url|id> | --stdin",
+		"vol":     "usage: rimokon tv vol [N|up|down]",
+		"key":     "usage: rimokon tv key UP|DOWN|ENTER|RETURN|HOME|... (several allowed)",
+		"input":   "usage: rimokon tv input [N]   (N = HDMI number)",
+		"open":    "usage: rimokon tv open <url> | --stdin",
+		"youtube": "usage: rimokon tv youtube <url|id> | --stdin",
 	} {
 		if got := v.usage(cmd); got != want {
 			t.Errorf("usage(%s) = %q, want %q", cmd, got, want)
@@ -68,7 +68,7 @@ func TestVoiceSamsung(t *testing.T) {
 		t.Errorf("said %q, want %q", b.String(), want)
 	}
 	// a kind with no tool of its own speaks as beam
-	if got := voiceOf("roku").usage("vol"); got != "usage: beam vol [N|up|down]" {
+	if got := voiceOf("roku").usage("vol"); got != "usage: rimokon vol [N|up|down]" {
 		t.Errorf("roku: %q", got)
 	}
 }
@@ -78,8 +78,8 @@ func TestVoiceSamsung(t *testing.T) {
 func TestVoiceCEC(t *testing.T) {
 	v := voiceOf("cec")
 	for cmd, want := range map[string]string{
-		"vol": "usage: beam tv vol [N|up|down]",
-		"key": "usage: beam tv key UP|DOWN|LEFT|RIGHT|ENTER|BACK|HOME|... (several allowed)",
+		"vol": "usage: rimokon tv vol [N|up|down]",
+		"key": "usage: rimokon tv key UP|DOWN|LEFT|RIGHT|ENTER|BACK|HOME|... (several allowed)",
 	} {
 		if got := v.usage(cmd); got != want {
 			t.Errorf("usage(%s) = %q, want %q", cmd, got, want)
@@ -97,8 +97,8 @@ func TestVoiceCEC(t *testing.T) {
 		"gridtype": {"type on an app's letter grid", ""},
 		"pair":     {"pair", ""},
 		"close":    {"close apps", ""},
-		"dance":    {"", "unknown command 'dance'; see: beam tv --help"},
-		"it's":     {"", `unknown command "it's"; see: beam tv --help`},
+		"dance":    {"", "unknown command 'dance'; see: rimokon tv --help"},
+		"it's":     {"", `unknown command "it's"; see: rimokon tv --help`},
 	} {
 		if what, msg, ok := v.refuses(verb); !ok || what != want[0] || msg != want[1] {
 			t.Errorf("refuses(%q) = %q %q %v, want %q", verb, what, msg, ok, want)
@@ -110,8 +110,8 @@ func TestVoiceCEC(t *testing.T) {
 			t.Errorf("refuses(%q): %q %q", verb, what, msg)
 		}
 	}
-	if !strings.HasPrefix(v.help, "beam tv — the TV this computer is plugged into") ||
-		!strings.Contains(v.help, "`beam adapters`") || strings.Contains(v.help, "cectv") {
+	if !strings.HasPrefix(v.help, "rimokon tv — the TV this computer is plugged into") ||
+		!strings.Contains(v.help, "`rimokon adapters`") || strings.Contains(v.help, "cectv") {
 		t.Errorf("help: %q", v.help)
 	}
 	// lgtv took whatever beam passed it
@@ -232,12 +232,12 @@ func TestUnsupportedAndCantDo(t *testing.T) {
 		for _, asJSON := range []bool{false, true} {
 			errOut.Reset()
 			if code := c.appsAll(context.Background(), asJSON); code != 2 || out.Len() != 0 ||
-				errOut.String() != "beam: the den (fake) can't list its apps\n" {
+				errOut.String() != "rimokon: the den (fake) can't list its apps\n" {
 				t.Errorf("%s apps --all (json %v): exit %d, out %q, err %q", kind, asJSON, code, out.String(), errOut.String())
 			}
 		}
 		errOut.Reset()
-		if code := c.failed("off", device.Unsupported("turn off")); code != 2 || errOut.String() != "beam: the den (fake) can't turn off\n" {
+		if code := c.failed("off", device.Unsupported("turn off")); code != 2 || errOut.String() != "rimokon: the den (fake) can't turn off\n" {
 			t.Errorf("%s failed(unsupported): exit %d, %q", kind, code, errOut.String())
 		}
 		errOut.Reset()
@@ -250,7 +250,7 @@ func TestUnsupportedAndCantDo(t *testing.T) {
 	// a Connect that says the kind can't: the same line, exit 2
 	var errOut bytes.Buffer
 	c := &command{beam: &beam{stdout: io.Discard, stderr: &errOut}, kind: "samsung", drv: refusingDriver{}}
-	if code := c.key(context.Background(), []string{"UP"}); code != 2 || errOut.String() != "beam: the den (fake) can't connect\n" {
+	if code := c.key(context.Background(), []string{"UP"}); code != 2 || errOut.String() != "rimokon: the den (fake) can't connect\n" {
 		t.Errorf("connect unsupported: exit %d, %q", code, errOut.String())
 	}
 }
@@ -285,7 +285,7 @@ func TestAppBlankWithResolver(t *testing.T) {
 	var launched []device.App
 	c := &command{beam: &beam{stdout: io.Discard, stderr: &errOut}, kind: "samsung",
 		drv: fakeDriver{s: resolverTV{launched: &launched, err: errors.New("asked")}}}
-	if code := c.app(context.Background(), []string{" ", ""}); code != 1 || errOut.String() != "samsungtv: no app named; see: beam tv apps\n" {
+	if code := c.app(context.Background(), []string{" ", ""}); code != 1 || errOut.String() != "samsungtv: no app named; see: rimokon tv apps\n" {
 		t.Errorf("blank app: exit %d, %q", code, errOut.String())
 	}
 }
@@ -300,7 +300,7 @@ func TestUnsupportedWrapped(t *testing.T) {
 		fmt.Errorf("outer: %w", device.Wrap(device.ErrNoAnswer, "", fmt.Errorf("inner: %w", device.Unsupported("list its inputs")))),
 	} {
 		errOut.Reset()
-		if code := c.say(err); code != 2 || errOut.String() != "beam: the den (fake) can't list its inputs\n" {
+		if code := c.say(err); code != 2 || errOut.String() != "rimokon: the den (fake) can't list its inputs\n" {
 			t.Errorf("%v: exit %d, %q", err, code, errOut.String())
 		}
 	}
@@ -393,7 +393,7 @@ func TestOnWithoutWaker(t *testing.T) {
 	}
 	c.drv = unreachableDriver{}
 	if code := c.on(context.Background()); code != 1 || out.Len() != 0 || errOut.String() !=
-		"chromecast: can't reach the Cast device at 10.0.0.3\nbeam: the Chromecast at 10.0.0.3 doesn't answer; is its TV on?\n" {
+		"chromecast: can't reach the Cast device at 10.0.0.3\nrimokon: the Chromecast at 10.0.0.3 doesn't answer; is its TV on?\n" {
 		t.Errorf("on, unreachable: exit %d, out %q, err %q", code, out.String(), errOut.String())
 	}
 }
@@ -406,8 +406,8 @@ func TestVoiceChromecastYoutubeArguments(t *testing.T) {
 		code int
 		err  string
 	}{
-		{nil, 1, "beam: usage: beam tv youtube <url|id>\n"},
-		{[]string{"a", "b"}, 1, "beam: usage: beam tv youtube <url|id>\n"},
+		{nil, 1, "rimokon: usage: rimokon tv youtube <url|id>\n"},
+		{[]string{"a", "b"}, 1, "rimokon: usage: rimokon tv youtube <url|id>\n"},
 		{[]string{"notalink"}, 2, "chromecast: can't find a YouTube video id in the link\n"},
 		{[]string{"https://www.youtube.com/playlist?list=PLx"}, 2,
 			"chromecast: that YouTube link is a playlist with no video picked: open a video in it and copy that link\n"},
@@ -456,7 +456,7 @@ func TestNoAppListDoesntConnect(t *testing.T) {
 	var out, errOut bytes.Buffer
 	c := &command{beam: &beam{stdout: &out, stderr: &errOut}, kind: "chromecast", drv: unreachableDriver{}}
 	if code := c.appsAll(context.Background(), false); code != 2 || out.Len() != 0 ||
-		errOut.String() != "beam: the kitchen (chromecast) can't list its apps\n" {
+		errOut.String() != "rimokon: the kitchen (chromecast) can't list its apps\n" {
 		t.Errorf("exit %d, out %q, err %q", code, out.String(), errOut.String())
 	}
 }
@@ -560,7 +560,7 @@ func TestInputUnlisted(t *testing.T) {
 	}{
 		{nil, 0, "", "menu"},
 		{[]string{"3"}, 0, "", "input HDMI_3"},
-		{[]string{"hdmi2"}, 1, "samsungtv: usage: beam tv input [N]   (N = HDMI number)\n", ""},
+		{[]string{"hdmi2"}, 1, "samsungtv: usage: rimokon tv input [N]   (N = HDMI number)\n", ""},
 	} {
 		did = nil
 		c2, out, errOut := samsungOn(samsungTV{did: &did})
@@ -571,7 +571,7 @@ func TestInputUnlisted(t *testing.T) {
 	}
 	// without a menu, input alone says the TV can't list its inputs
 	c, _, errOut := samsungOn(noInputsTV{})
-	if code := c.input(ctx, nil); code != 2 || errOut.String() != "beam: the den (fake) can't list its inputs\n" {
+	if code := c.input(ctx, nil); code != 2 || errOut.String() != "rimokon: the den (fake) can't list its inputs\n" {
 		t.Errorf("no menu: exit %d, %q", code, errOut.String())
 	}
 }
@@ -585,7 +585,7 @@ func TestAppListsTheFallback(t *testing.T) {
 	}
 	out.Reset()
 	if code := c.appsAll(context.Background(), false); code != 2 || out.Len() != 0 ||
-		errOut.String() != "beam: the den (fake) can't list its apps\n" {
+		errOut.String() != "rimokon: the den (fake) can't list its apps\n" {
 		t.Errorf("apps --all: exit %d, %q %q", code, out.String(), errOut.String())
 	}
 }
@@ -655,7 +655,7 @@ func TestAppParamsRefusedFirst(t *testing.T) {
 	var did []string
 	c, out, errOut := samsungOn(noParamsTV{samsungTV{did: &did}})
 	if code := c.app(context.Background(), []string{"netflix", "--params", `{"a": 1}`}); code != 2 || out.Len() != 0 ||
-		errOut.String() != "beam: the den (fake) can't open an app with --params\n" || len(did) != 0 {
+		errOut.String() != "rimokon: the den (fake) can't open an app with --params\n" || len(did) != 0 {
 		t.Errorf("exit %d, %q %q, did %v", code, out.String(), errOut.String(), did)
 	}
 	if code := c.app(context.Background(), []string{"netflix"}); code != 0 || strings.Join(did, ",") != "resolve,launch" {
@@ -724,7 +724,7 @@ func TestCantDoComesFirst(t *testing.T) {
 		{"peek abc", func(c *command) int { return c.peek(ctx, []string{"abc"}) }, "take a screenshot"},
 	} {
 		cmd, out, errOut := samsungOn(cantTV{})
-		if code := c.run(cmd); code != 2 || out.Len() != 0 || errOut.String() != "beam: the den (fake) can't "+c.what+"\n" {
+		if code := c.run(cmd); code != 2 || out.Len() != 0 || errOut.String() != "rimokon: the den (fake) can't "+c.what+"\n" {
 			t.Errorf("%s: exit %d, %q %q", c.name, code, out.String(), errOut.String())
 		}
 	}
@@ -860,8 +860,8 @@ func TestPairWithAnAddress(t *testing.T) {
 		t.Errorf("exit %d, %q %q", code, out.String(), errOut.String())
 	}
 	c = &command{beam: &beam{stdout: &out, stderr: &errOut}, kind: "samsung", tv: "living", drv: d}
-	if code := c.pair(context.Background(), []string{"127.0.0.9"}); code != 2 || errOut.String() != "beam: beam pair takes no address for the living ("+d.Info().Kind+
-		"); to set up the TV at an address: beam setup <ip>\n" || out.Len() != len("paired 127.0.0.9\n") {
+	if code := c.pair(context.Background(), []string{"127.0.0.9"}); code != 2 || errOut.String() != "rimokon: rimokon pair takes no address for the living ("+d.Info().Kind+
+		"); to set up the TV at an address: rimokon setup <ip>\n" || out.Len() != len("paired 127.0.0.9\n") {
 		t.Errorf("not an AddressPairer: exit %d, %q", code, errOut.String())
 	}
 	// the address of another TV that's set up: how to pair that one
@@ -870,8 +870,8 @@ func TestPairWithAnAddress(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for addr, want := range map[string]string{"127.0.0.9": "the TV at 127.0.0.9 is the bedroom: beam -t bedroom pair\n",
-		"127.0.0.8": "to set up the TV at an address: beam setup <ip>\n"} {
+	for addr, want := range map[string]string{"127.0.0.9": "the TV at 127.0.0.9 is the bedroom: rimokon -t bedroom pair\n",
+		"127.0.0.8": "to set up the TV at an address: rimokon setup <ip>\n"} {
 		errOut.Reset()
 		c = &command{beam: &beam{stdout: &out, stderr: &errOut, settings: s}, kind: "samsung", tv: "living", drv: d}
 		if code := c.pair(context.Background(), []string{addr}); code != 2 || !strings.HasSuffix(errOut.String(), "; "+want) {
@@ -889,15 +889,15 @@ func TestCECNotTheToolsCommands(t *testing.T) {
 	var launchOut, launchErr bytes.Buffer
 	b := &beam{stdout: &launchOut, stderr: &launchErr}
 	if code := b.run(context.Background(), []string{"launch", "x"}); code != 1 || launchOut.String() != "" ||
-		launchErr.String() != "beam: unknown command or scene 'launch' (beam --help, beam scenes)\n" {
-		t.Errorf("beam launch x: exit %d, said %q %q", code, launchOut.String(), launchErr.String())
+		launchErr.String() != "rimokon: unknown command or scene 'launch' (rimokon --help, rimokon scenes)\n" {
+		t.Errorf("rimokon launch x: exit %d, said %q %q", code, launchOut.String(), launchErr.String())
 	}
 	for _, c := range []struct {
 		args      []string
 		code      int
 		out, errs string
 	}{
-		{[]string{"youtube", "search", "--on-tv", "x"}, 2, "", "beam: YouTube search on the TV isn't supported for cec TVs " +
+		{[]string{"youtube", "search", "--on-tv", "x"}, 2, "", "rimokon: YouTube search on the TV isn't supported for cec TVs " +
 			"(LG only); without --on-tv it lists the results here\n"},
 		{[]string{"desk", "apps"}, 0, "favourites (apps) on desk (cec)\n" +
 			"  --  Netflix          HDMI-CEC can't open apps\n  --  YouTube          HDMI-CEC can't open apps\n" +

@@ -36,7 +36,7 @@ func (d *Driver) ToolCommand(ctx context.Context, verb string, args []string, ou
 	case "find":
 		return d.find(ctx, args, out)
 	}
-	return device.Errorf(device.ErrCantDo, "unknown command "+textfmt.Repr(verb)+"; see: beam tv --help")
+	return device.Errorf(device.ErrCantDo, "unknown command "+textfmt.Repr(verb)+"; see: rimokon tv --help")
 }
 
 // find lists the adapters cec-client finds (cec-client -l, with the adapter held, as no
@@ -44,7 +44,7 @@ func (d *Driver) ToolCommand(ctx context.Context, verb string, args []string, ou
 func (d *Driver) find(ctx context.Context, args []string, out io.Writer) error {
 	asJSON := len(args) == 1 && args[0] == "--json"
 	if len(args) > 0 && !asJSON {
-		return device.Errorf(device.ErrCantDo, "usage: beam tv find [--json]")
+		return device.Errorf(device.ErrCantDo, "usage: rimokon tv find [--json]")
 	}
 	unlock, err := lock(ctx, d.waits)
 	if err != nil {
@@ -96,7 +96,7 @@ func (d *Driver) find(ctx context.Context, args []string, out io.Writer) error {
 		return nil
 	}
 	if len(found) == 0 {
-		fmt.Fprintln(out, "no HDMI-CEC adapter found (beam adapters lists /dev/cec* and USB-CEC adapters)")
+		fmt.Fprintln(out, "no HDMI-CEC adapter found (rimokon adapters lists /dev/cec* and USB-CEC adapters)")
 		return nil
 	}
 	for _, a := range found {

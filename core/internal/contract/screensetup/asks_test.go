@@ -79,7 +79,7 @@ func TestAsks_ATestThatFails(t *testing.T) {
 	if code != 1 || strings.Contains(out, press) {
 		t.Errorf("exit %d: %q", code, out)
 	}
-	wantEnd(t, out, "  ✗ test: beam screen on failed (see what it said above)  → beam screen on, then: beam screen "+
+	wantEnd(t, out, "  ✗ test: rimokon screen on failed (see what it said above)  → rimokon screen on, then: rimokon screen "+
 		"setup\n"+toFix)
 	h.Untouched(nil)
 }
@@ -233,7 +233,7 @@ func TestAsks_APairingThatFailsIsStillToDo(t *testing.T) {
 	if reqs := h.sun.Requests(); code != 1 || len(reqs) > 0 {
 		t.Errorf("exit %d, Sunshine was sent %v: %q", code, reqs, out)
 	}
-	wantIn(t, out, "beam screen pair: what answers on port ")
+	wantIn(t, out, "rimokon screen pair: what answers on port ")
 	wantEnd(t, out, "\n"+toFix)
 }
 
@@ -247,5 +247,5 @@ func TestAsks_ItDoesntPairBeforeTheRestIsThere(t *testing.T) {
 	if code != 1 {
 		t.Errorf("exit %d: %q", code, out)
 	}
-	wantIn(t, out, "  → beam screen pair\n    (pair once the steps above are done)\n2 to fix")
+	wantIn(t, out, "  → rimokon screen pair\n    (pair once the steps above are done)\n2 to fix")
 }

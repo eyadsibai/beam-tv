@@ -79,6 +79,9 @@ type Status struct {
 	App      string // the app on screen; "" when it isn't known
 	Volume   Volume
 	Answered Answered
+	// Endpoint is the established connection's address, when the session can
+	// identify it. The aggregate status can expose it to an opt-in client.
+	Endpoint string
 	// Playing is what plays, for a TV whose status can say (an Android TV with network
 	// debugging); nil when it can't, or nothing does.
 	Playing *Playing
@@ -196,6 +199,25 @@ type Piper interface {
 	Pipe(ctx context.Context, in io.Reader, out io.Writer) error
 }
 
+// EndpointReporter identifies the actual connected remote endpoint. It can
+// differ from the address in the user's saved settings.
+type EndpointReporter interface {
+	ConnectedEndpoint() string
+}
+
+// WakeTargetReporter fingerprints the driver's wake-relevant settings and,
+// when available, its established endpoint. A desktop may ask for an automatic
+// wake only if the pipe still matches a prior status snapshot.
+type WakeTargetReporter interface {
+	WakeTarget(endpoint string) string
+}
+
+// OpenWakePiper can wake the initial standby TV from the same session used by
+// the pipe. It preserves the settings snapshot and does so only once.
+type OpenWakePiper interface {
+	PipeWithWakeOnOpen(ctx context.Context, in io.Reader, out io.Writer) error
+}
+
 // PowerPoller is a Session that can say quickly whether its TV is on (HDMI-CEC's `pow`),
 // for beam's own pipe (a session that isn't a Piper): the pipe asks every PollEvery, and
 // says {"power": "Active"} or {"power": "Standby"} each time that changes. An error of
@@ -310,6 +332,12 @@ type CodePairer interface {
 // given, at least one of them.
 type AppOpener interface {
 	OpenApp(ctx context.Context, words []string) error
+}
+
+// PreparedAppOpener calls prepare after resolving an explicit app, allowing it
+// to wrap launching the app. Its session may be nil when another transport opens the app.
+type PreparedAppOpener interface {
+	OpenAppPrepared(ctx context.Context, words []string, prepare func(context.Context, Session, App, func(context.Context) error) error) error
 }
 
 // AppLaunchPreparer wakes a TV, if needed, before beam app looks up and launches an app.
@@ -448,9 +476,16 @@ type PeekChecker interface {
 	CheckPeek(ctx context.Context) error
 }
 
-// Notifier is a Session that shows a message on the TV.
+// Notifier is a Driver that shows a message on the TV.
 type Notifier interface {
 	Notify(ctx context.Context, msg string) error
+	NotifyDirect(ctx context.Context, msg string) error // the exact saved address only
+}
+
+// Alerter shows a small window with one button, which only closes it, on a paired TV.
+// The driver accepts a fixed localized label and owns the remote alert ID.
+type Alerter interface {
+	Alert(ctx context.Context, msg, label string, duration time.Duration) error
 }
 
 // Event is something that changed on the TV: one of the fields is set.

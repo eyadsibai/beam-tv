@@ -5,14 +5,16 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/eyadsibai/beam-tv/core/internal/shared/naming"
 )
 
 // removedTools are the commands Beam no longer has, and what does their work now.
 var removedTools = map[string]string{
-	"lgtv":      "an LG TV's commands are beam -t <name> tv <command> (and lgtv devmode is beam devmode)",
-	"samsungtv": "a Samsung TV's commands are beam -t <name> tv <command>",
-	"androidtv": "an Android TV's commands are beam -t <name> tv <command>",
-	"cectv":     "an HDMI-CEC TV's commands are beam -t <name> tv <command> (and cectv find is beam adapters)",
+	"lgtv":      "an LG TV's commands are rimokon -t <name> tv <command> (and lgtv devmode is rimokon devmode)",
+	"samsungtv": "a Samsung TV's commands are rimokon -t <name> tv <command>",
+	"androidtv": "an Android TV's commands are rimokon -t <name> tv <command>",
+	"cectv":     "an HDMI-CEC TV's commands are rimokon -t <name> tv <command> (and cectv find is rimokon adapters)",
 }
 
 var (
@@ -30,7 +32,7 @@ var (
 	dashC      = regexp.MustCompile(`^-\w*c\w*$`)
 )
 
-// unitRuns are the commands Beam no longer has that a unit's own run, each once, in order.
+// unitRuns are the commands Beam no longer has, and beam (its old name), that a unit's own run, each once, in order.
 func unitRuns(text string) (found []string) {
 	for _, m := range unitExec.FindAllStringSubmatch(lineGoesOn.ReplaceAllString(text, " "), -1) {
 		words, closed := shellWords(m[1], "")
@@ -79,7 +81,7 @@ func removedIn(words []string) (found []string) {
 		}
 		return nil
 	}
-	if removedTools[name] != "" {
+	if removedTools[name] != "" || name == naming.Old {
 		return []string{name}
 	}
 	return nil

@@ -71,11 +71,11 @@ func TestAndroidTVChecksFirst(t *testing.T) {
 		err  string
 		did  string
 	}{
-		"key alone":     {run: func(c *command) int { return c.key(ctx, nil) }, code: 1, err: "androidtv: usage: beam tv key UP|DOWN|ENTER|BACK|HOME|... (several allowed)\n"},
-		"app alone":     {run: func(c *command) int { return c.app(ctx, nil) }, code: 1, err: "androidtv: usage: beam tv app <name|package|url>   (see: beam tv apps)\n"},
-		"open alone":    {run: func(c *command) int { return c.open(ctx, nil) }, code: 1, err: "androidtv: usage: beam tv open <url> | --stdin\n"},
+		"key alone":     {run: func(c *command) int { return c.key(ctx, nil) }, code: 1, err: "androidtv: usage: rimokon tv key UP|DOWN|ENTER|BACK|HOME|... (several allowed)\n"},
+		"app alone":     {run: func(c *command) int { return c.app(ctx, nil) }, code: 1, err: "androidtv: usage: rimokon tv app <name|package|url>   (see: rimokon tv apps)\n"},
+		"open alone":    {run: func(c *command) int { return c.open(ctx, nil) }, code: 1, err: "androidtv: usage: rimokon tv open <url> | --stdin\n"},
 		"bad params":    {run: func(c *command) int { return c.app(ctx, []string{"x", "--params", "1"}) }, code: 1, err: "androidtv: --params needs a JSON object, e.g. --params '{\"key\": 1}'\n"},
-		"params":        {run: func(c *command) int { return c.app(ctx, []string{"none", "--params", `{"a": 1}`}) }, code: 2, err: "beam: the den (androidtv) can't open an app with --params\n"},
+		"params":        {run: func(c *command) int { return c.app(ctx, []string{"none", "--params", `{"a": 1}`}) }, code: 2, err: "rimokon: the den (androidtv) can't open an app with --params\n"},
 		"app":           {run: func(c *command) int { return c.app(ctx, []string{"a", "b"}) }, did: "app a b"},
 		"a refused app": {run: func(c *command) int { return c.app(ctx, []string{"a"}) }, fail: device.Errorf(device.ErrCantDo, "no"), code: 1, err: "androidtv: no\n", did: "app a"},
 		"open":          {run: func(c *command) int { return c.open(ctx, []string{"https://x"}) }, did: "connect,open https://x"},
@@ -166,10 +166,10 @@ func TestAndroidTVToolCommands(t *testing.T) {
 		}
 		o, _ := parseTool("androidtv", words)
 		if o == opNone || o == opTVUnknown {
-			t.Errorf("beam tv %s: op %d isn't Go's", verb, o)
+			t.Errorf("rimokon tv %s: op %d isn't Go's", verb, o)
 		}
 		if _, _, no := v.refuses(verb); no {
-			t.Errorf("beam tv %s is refused", verb)
+			t.Errorf("rimokon tv %s is refused", verb)
 		}
 	}
 	for verb, want := range map[string]string{"notify": "show a message", "screen": "turn its screen off or on",
@@ -179,7 +179,7 @@ func TestAndroidTVToolCommands(t *testing.T) {
 		}
 	}
 	for _, verb := range []string{"devmode", "find", "nonsense"} {
-		if _, msg, _ := v.refuses(verb); msg != "unknown command '"+verb+"'; see: beam tv --help" {
+		if _, msg, _ := v.refuses(verb); msg != "unknown command '"+verb+"'; see: rimokon tv --help" {
 			t.Errorf("%s: %q", verb, msg)
 		}
 	}

@@ -26,3 +26,14 @@ func TestNixBeamCoreBuildsWithoutCGO(t *testing.T) {
 	}
 	t.Fatal("Nix must build beam-core with CGO_ENABLED=0, as the release artifacts are built")
 }
+
+// go test ends a package after 10 minutes by itself. The caster's contracts take that long on a
+// hosted runner, so without a limit of its own the build fails though every test passes.
+func TestNixBeamCoreGivesTheCasterTime(t *testing.T) {
+	flake := ciPlanRead(t, "flake.nix")
+	_, rest, found := strings.Cut(flake, "\n      beamCore = ")
+	core, _, end := strings.Cut(rest, "\n      package = ")
+	if !found || !end || !strings.Contains(core, "\n          checkFlags = [ \"-timeout=30m\" ];\n") {
+		t.Error("beam-core's tests need checkFlags with a -timeout of 30m")
+	}
+}

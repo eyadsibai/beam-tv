@@ -14,7 +14,7 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/contract"
 )
 
-const skill = "skills/beam/SKILL.md"
+const skill = "skills/rimokon/SKILL.md"
 
 func TestSkillFrontMatter(t *testing.T) {
 	text := read(t, contract.Repo(skill))
@@ -30,7 +30,7 @@ func TestSkillFrontMatter(t *testing.T) {
 		}
 		fields[key] = value
 	}
-	if fields["name"] != "beam" {
+	if fields["name"] != "rimokon" {
 		t.Errorf("skill name = %q", fields["name"])
 	}
 	if n := utf8.RuneCountInString(fields["description"]); n <= 50 || n > 1024 {
@@ -41,10 +41,10 @@ func TestSkillFrontMatter(t *testing.T) {
 type skillCommand struct{ tool, sub, span string }
 
 // Equivalent to the old skill check's split on commas, slashes, and "then" only
-// when a Beam command follows. RE2 consumes the following tool's prefix; retain it
+// when a Rimokon command follows. RE2 consumes the following tool's prefix; retain it
 // in the next segment using the capture group's byte position.
 func skillParts(text string) []string {
-	sep := regexp.MustCompile(`\s*(?:,|/|\bthen\b)\s*(beam |cast |tv-screen )`)
+	sep := regexp.MustCompile(`\s*(?:,|/|\bthen\b)\s*(rimokon |rimokon |cast |tv-screen )`)
 	var parts []string
 	at := 0
 	for _, m := range sep.FindAllStringSubmatchIndex(text, -1) {
@@ -68,10 +68,13 @@ func skillCommands(text string) []skillCommand {
 		text, _, _ := strings.Cut(span, "#")
 		for _, part := range skillParts(strings.TrimSpace(text)) {
 			w := strings.Fields(part)
-			if len(w) < 2 || w[0] != "beam" && w[0] != "cast" && w[0] != "tv-screen" {
+			if len(w) < 2 || w[0] != "rimokon" && w[0] != "beam" && w[0] != "cast" && w[0] != "tv-screen" {
 				continue
 			}
 			tool, rest := w[0], w[1:]
+			if tool == "rimokon" {
+				tool = "beam" // the same program
+			}
 			for tool == "beam" && len(rest) >= 2 && (rest[0] == "-t" || rest[0] == "-s") {
 				rest = rest[2:]
 			}

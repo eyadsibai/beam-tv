@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -18,6 +19,7 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/drivers/lg"
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/naming"
 	"github.com/eyadsibai/beam-tv/core/internal/sleeptimer"
 )
 
@@ -50,6 +52,10 @@ func (c *command) report(w io.Writer, cmd string, err error, asFailed bool) int 
 	if what, ok := unsupported(err); ok {
 		return c.cantDoTo(w, what)
 	}
+	if errors.Is(err, device.ErrNoTV) && c.tv == "" {
+		c.noTV(w)
+		return 1
+	}
 	var te *device.ToolError
 	if errors.As(err, &te) { // another tool's failure, said in its voice (samsungtv's dlna)
 		fmt.Fprintln(w, te)
@@ -61,6 +67,15 @@ func (c *command) report(w io.Writer, cmd string, err error, asFailed bool) int 
 		c.voice().say(w, err)
 	}
 	return 1
+}
+
+// noTV says that no TV is set up, and that so there's none by the name asked for.
+func (c *command) noTV(w io.Writer) {
+	called := ""
+	if c.beam != nil && c.wantTV != "" {
+		called = "no TV called " + c.wantTV + ": "
+	}
+	fmt.Fprintf(w, "%s: %sno TV is set up yet; run: rimokon setup\n", naming.Command(), called)
 }
 
 // unsupported is what the TV can't do, from the ErrUnsupported *device.Error in err's
@@ -180,6 +195,9 @@ func (c *command) tvStatusResult(ctx context.Context, out, stderr io.Writer) (de
 	}
 	defer s.Close()
 	st, err := s.Status(ctx)
+	if endpoint, ok := s.(device.EndpointReporter); ok {
+		st.Endpoint = endpoint.ConnectedEndpoint()
+	}
 	io.WriteString(out, statusLines(st, c.voice()))
 	if err != nil {
 		// A TV that said its power and isn't on (Samsung's standby, cectv) has said so in
@@ -223,7 +241,7 @@ func (c *command) on(ctx context.Context) int {
 		}
 		s, code := c.connect(ctx, c.stderr)
 		if code != 0 {
-			fmt.Fprintf(c.stderr, "beam: "+v.notOn+"\n", c.drv.Info().Host)
+			fmt.Fprintf(c.stderr, naming.Command()+": "+v.notOn+"\n", c.drv.Info().Host)
 			return 1
 		}
 		defer s.Close()
@@ -283,7 +301,7 @@ func (c *command) off(ctx context.Context) int {
 func (c *command) vol(ctx context.Context, args []string) int {
 	v := c.voice()
 	if v.badVolume != "" && len(args) > 1 {
-		fmt.Fprintln(c.stderr, "beam: usage: beam vol [N|up|down]") // the tool printed its whole help
+		fmt.Fprintln(c.stderr, naming.Command()+": usage: rimokon vol [N|up|down]") // the tool printed its whole help
 		return 2
 	}
 	if v.toolVol && !(len(args) == 0 || len(args) == 1 && py.IsDigits(args[0])) {
@@ -291,7 +309,7 @@ func (c *command) vol(ctx context.Context, args []string) int {
 			v.say(c.stderr, err)
 			return 1
 		}
-		fmt.Fprintln(c.stderr, "beam: DLNA volume takes a number from 0 to 100")
+		fmt.Fprintln(c.stderr, naming.Command()+": DLNA volume takes a number from 0 to 100")
 		return 2
 	}
 	if len(args) > 0 && v.argsFirst && args[0] != "up" && args[0] != "+" && args[0] != "down" && args[0] != "-" {
@@ -420,9 +438,26 @@ func (c *command) mute(ctx context.Context, on bool) int {
 // to be off first ({"power": "off"}), before connecting gives up on it. It exits 0 when
 // stdin ends and 1 when the TV goes away, and ends by the signal on Ctrl-C, a SIGTERM (as the bar
 // and the Mac app stop it) or a SIGHUP, with its line in the log.
-func (c *command) pipe(ctx context.Context) int {
+func (c *command) pipe(ctx context.Context, args []string) int {
+	withTarget := slices.Contains(args, "--target")
+	wakeReporter, canWake := c.drv.(device.WakeTargetReporter)
+	var expectedWake string
+	for _, arg := range args {
+		if token, ok := strings.CutPrefix(arg, "--wake-target="); ok {
+			expectedWake = token
+		}
+	}
+	wakeOnOpen := withTarget && canWake && expectedWake != "" && slices.Contains(args, "--wake-on-open")
 	if k, ok := c.drv.(device.Knocker); ok && k.Off(ctx) {
 		fmt.Fprintln(c.stdout, `{"power": "off"}`)
+		if wakeOnOpen && expectedWake == wakeReporter.WakeTarget("") {
+			wakeOnOpen = false // the connection below must not wake it again.
+			if w, ok := c.drv.(device.Waker); ok {
+				if _, err := w.Wake(ctx); err != nil {
+					c.report(c.stderr, "wake", err, true)
+				}
+			}
+		}
 	}
 	s, code := c.connect(ctx, c.stderr)
 	if code != 0 {
@@ -431,8 +466,16 @@ func (c *command) pipe(ctx context.Context) int {
 	defer s.Close()
 	ctx, catching := untilSignal(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer catching.stop()
+	var connectedEndpoint string
+	if endpoint, ok := s.(device.EndpointReporter); withTarget && ok {
+		connectedEndpoint = endpoint.ConnectedEndpoint()
+		fmt.Fprintln(c.stdout, py.Dumps(py.NewObject().Set("target", py.NewObject().Set("id", c.tv).Set("endpoint", connectedEndpoint)), false))
+	}
+	wakeOnOpen = wakeOnOpen && connectedEndpoint != "" && expectedWake == wakeReporter.WakeTarget(connectedEndpoint)
 	var err error
-	if p, ok := s.(device.Piper); ok {
+	if p, ok := s.(device.OpenWakePiper); wakeOnOpen && ok {
+		err = p.PipeWithWakeOnOpen(ctx, os.Stdin, c.stdout)
+	} else if p, ok := s.(device.Piper); ok {
 		err = p.Pipe(ctx, os.Stdin, c.stdout)
 	} else if p, ok := s.(device.PowerPoller); ok { // beam's own pipe (pipe.go)
 		err = c.sessionPipe(ctx, s, p, os.Stdin, c.stdout)
@@ -645,6 +688,6 @@ func (c *command) cantDo(what string) int { return c.cantDoTo(c.stderr, what) }
 
 func (c *command) cantDoTo(w io.Writer, what string) int {
 	info := c.drv.Info()
-	fmt.Fprintf(w, "beam: the %s (%s) can't %s\n", or(info.Name, "TV"), info.Kind, what)
+	fmt.Fprintf(w, "%s: the %s (%s) can't %s\n", naming.Command(), or(info.Name, "TV"), info.Kind, what)
 	return 2
 }

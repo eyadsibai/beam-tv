@@ -183,8 +183,15 @@ func (s *Sim) dmrControl(w http.ResponseWriter, r *http.Request, service string)
 	if service == "AVTransport" {
 		slow = s.loading.slow(s.opts.LoadTransition, time.Now())
 		from := s.player.State().State
-		status, reply = s.player.Do(action, body)
+		if action == "Seek" && s.seekRefused(from) {
+			status, reply = 500, simkit.Fault(701, "Transition not available")
+		} else {
+			status, reply = s.player.Do(action, body)
+		}
 		s.transition(action, body, from, status, &reply)
+		if held := s.opts.LoadTransition.Held; held > 0 && action == "Play" && status == 200 && from != "PAUSED_PLAYBACK" && from != "PLAYING" {
+			slow, status, reply = held, 500, simkit.Fault(501, "Action Failed")
+		}
 	} else {
 		status, reply = s.renderingControl(action, body)
 	}
@@ -295,6 +302,7 @@ func (s *Sim) transition(action, body, from string, status int, reply *string) {
 		l.resumed = time.Time{}
 		if from == "PAUSED_PLAYBACK" && load.Resume > 0 {
 			l.resumed = time.Now()
+			s.player.GoesOnWhole()
 		}
 		if from != "PAUSED_PLAYBACK" && from != "PLAYING" {
 			name := named(l.now.uri)
@@ -305,8 +313,13 @@ func (s *Sim) transition(action, body, from string, status int, reply *string) {
 		return
 	case "Stop", "Pause", "Seek":
 		l.at, l.resumed = time.Time{}, time.Time{}
-		if action == "Seek" && from == "PLAYING" && load.SeekBehind > 0 {
-			s.player.GoesOnLate(load.SeekBehind)
+		if action == "Seek" && from == "PLAYING" {
+			to := time.Duration(s.player.State().Position) * time.Second
+			if load.Keyframes > 0 && to%load.Keyframes > 0 {
+				s.player.LandsOn(to.Truncate(load.Keyframes), load.SeekBehind)
+			} else if load.SeekBehind > 0 {
+				s.player.GoesOnLate(load.SeekBehind)
+			}
 		}
 		return
 	}

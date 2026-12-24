@@ -239,7 +239,7 @@ func Pick(want string, names []string, what string) (string, error) {
 	if len(starts) == 0 {
 		known := strings.Join(names, ", ")
 		if known == "" {
-			known = "none yet; run: beam setup"
+			known = "none yet; run: rimokon setup"
 		}
 		why = "known: " + known
 	}
@@ -254,7 +254,7 @@ func exactDevice(name string, names []string, devices map[string]*Dict, what str
 	}
 	known := strings.Join(names, ", ")
 	if known == "" {
-		known = "none yet; run: beam setup"
+		known = "none yet; run: rimokon setup"
 	}
 	return nil, LookupError{What: what, Name: py.Repr(name), Why: "known: " + known}
 }
@@ -357,6 +357,13 @@ func ResolveSpeaker(want string, tv *Dict, s *Dict, onlyIfOne bool) (*Dict, erro
 		return spk[names[0]], nil
 	}
 	return nil, nil
+}
+
+// SpeakerIsAddress reports whether the speaker selector is an address according
+// to ResolveSpeaker's grammar, including normalized IPv6 and kind:address.
+func SpeakerIsAddress(want string) bool {
+	_, _, isAddr, err := speakerAddress(want)
+	return err == nil && isAddr
 }
 
 // speakerAddress is tvcommon.speaker_address: want as an address (-s 192.168.1.41,

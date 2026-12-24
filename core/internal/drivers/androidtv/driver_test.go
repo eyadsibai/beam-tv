@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"os"
@@ -19,6 +20,7 @@ import (
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
 	"github.com/eyadsibai/beam-tv/core/internal/drivers/androidtv/remotev2"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/apps"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 	"github.com/eyadsibai/beam-tv/core/internal/sim/atvremote"
 )
@@ -154,7 +156,7 @@ func TestKeyCodes(t *testing.T) {
 func TestAddressAndPorts(t *testing.T) {
 	d := New(device.Config{Kind: "androidtv"}).(*Driver)
 	_, err := d.address()
-	says(t, err, device.ErrCantDo, "no TV set up yet. Run: beam setup")
+	says(t, err, device.ErrCantDo, "no TV set up yet. Run: rimokon setup")
 	if _, err := d.Connect(bg, device.PairIfNeeded); err == nil || !errors.Is(err, device.ErrCantDo) {
 		t.Errorf("connecting with no TV: %v", err)
 	}
@@ -325,10 +327,10 @@ func TestWakeATVThatRefuses(t *testing.T) {
 	sim, d := aTV(t, nil)
 	set(t, sim, map[string]any{"forget_client": true})
 	_, err := d.Wake(bg)
-	says(t, err, device.ErrNotPaired, "the TV doesn't know this machine any more; pair again: beam -t living pair")
+	says(t, err, device.ErrNotPaired, "the TV doesn't know this machine any more; pair again: rimokon -t living pair")
 }
 
-const notPairedLiving = "not paired yet. Run: beam -t living pair"
+const notPairedLiving = "not paired yet. Run: rimokon -t living pair"
 
 func TestConnectErrors(t *testing.T) {
 	sim, d := unpaired(t, nil)
@@ -348,7 +350,7 @@ func TestConnectErrors(t *testing.T) {
 	quiet := New(device.Config{Host: "127.0.0.1", Fields: map[string]string{
 		"api_port": strconv.Itoa(l.Addr().(*net.TCPAddr).Port)}}).(*Driver)
 	_, err = quiet.open(bg)
-	says(t, err, device.ErrUnreachable, "TV at 127.0.0.1 not reachable (no answer). Is it on? Try: beam on")
+	says(t, err, device.ErrUnreachable, "TV at 127.0.0.1 not reachable (no answer). Is it on? Try: rimokon on")
 	ctx, cancel := context.WithCancel(bg)
 	cancel()
 	if _, err := quiet.open(ctx); !errors.Is(err, context.Canceled) || errors.Is(err, device.ErrUnreachable) {
@@ -357,7 +359,7 @@ func TestConnectErrors(t *testing.T) {
 	port := strconv.Itoa(l.Addr().(*net.TCPAddr).Port)
 	l.Close()
 	_, err = quiet.open(bg)
-	says(t, err, device.ErrUnreachable, "TV at 127.0.0.1 not reachable (Couldn't connect to 127.0.0.1:"+port+"). Is it on? Try: beam on")
+	says(t, err, device.ErrUnreachable, "TV at 127.0.0.1 not reachable (Couldn't connect to 127.0.0.1:"+port+"). Is it on? Try: rimokon on")
 	if w := why("h", 1, remotev2.ErrClosed); w != "Connection closed" {
 		t.Errorf("closed: %q", w)
 	}
@@ -394,7 +396,7 @@ func TestStatusWaitsLessForATVThatsOff(t *testing.T) {
 		"another": {func() (device.Session, error) { return quiet.Connect(bg, device.PairIfNeeded) }, 1500 * time.Millisecond, time.Minute}} {
 		began := time.Now()
 		_, err := c.connect()
-		says(t, err, device.ErrUnreachable, "TV at 127.0.0.1 not reachable (no answer). Is it on? Try: beam on")
+		says(t, err, device.ErrUnreachable, "TV at 127.0.0.1 not reachable (no answer). Is it on? Try: rimokon on")
 		if took := time.Since(began); took < c.from || took > c.til {
 			t.Errorf("%s waited %s", name, took)
 		}
@@ -419,7 +421,7 @@ func TestSameDevice(t *testing.T) {
 	h := sim.Host()
 	_, err := d.open(bg)
 	says(t, err, device.ErrNotPaired, "a different device answers at "+h+" than the one saved for living. "+
-		"If it's the right TV, pair it again with: beam -t living pair")
+		"If it's the right TV, pair it again with: rimokon -t living pair")
 	for end := time.Now().Add(5 * time.Second); sim.State().Open > 0; time.Sleep(10 * time.Millisecond) {
 		if time.Now().After(end) {
 			t.Fatal("the connection was left open")
@@ -548,7 +550,7 @@ func TestKeysAndInputs(t *testing.T) {
 		}
 	}
 	for _, bad := range []string{"HDMI_0", "HDMI_5", "HDMI_x", "3", "HDMI_18446744073709551619"} {
-		says(t, s.SetInput(bg, device.Input{ID: bad}), device.ErrCantDo, "usage: beam tv input [1-4]")
+		says(t, s.SetInput(bg, device.Input{ID: bad}), device.ErrCantDo, "usage: rimokon tv input [1-4]")
 	}
 	says(t, s.SetInput(bg, device.Input{ID: "HDMI_02"}), device.ErrCantDo, "unknown key 'TV_INPUT_HDMI_02'")
 	time.Sleep(50 * time.Millisecond)
@@ -616,10 +618,32 @@ func TestClose(t *testing.T) {
 	s.Close() // nowhere to say it
 }
 
+func TestFindAppDottedDisplayName(t *testing.T) {
+	// The static catalogue currently has no dotted display names. Add a
+	// fixture proving that a literal-looking substring can name an app.
+	old := apps.Catalog
+	apps.Catalog = append(append([]apps.App(nil), old...),
+		apps.App{Label: "Watcha.TV Films", AndroidTV: "com.example.watcha"})
+	t.Cleanup(func() { apps.Catalog = old })
+	for query, want := range map[string]string{
+		"watcha.tv":           "com.example.watcha",
+		"WATCHA.TV":           "com.example.watcha",
+		"com.Example.Missing": "com.Example.Missing",
+		"Prime.Video":         "Prime.Video",
+	} {
+		a, err := (&Driver{}).findApp([]string{query})
+		if err != nil || a.ID != want {
+			t.Errorf("%q: got %v, %v; want %q", query, a, err, want)
+		}
+	}
+}
+
 func TestFindApp(t *testing.T) {
 	for words, want := range map[string]device.App{"netflix": {ID: "com.netflix.ninja"}, "Prime Video": {ID: "com.amazon.amazonvideo.livingroom"},
 		"jelly": {ID: "org.jellyfin.androidtv"}, "Prime V": {ID: "com.amazon.amazonvideo.livingroom"},
 		"com.example.app": {ID: "com.example.app"}, "spotify:track:x": {ID: "spotify:track:x", Name: "the link"},
+		"Prime.Video": {ID: "Prime.Video"}, "spotify:": {ID: "spotify:", Name: "the link"},
+		"youtube.leanback.v4":      {ID: "com.google.android.youtube.tv"},
 		"1.x:y":                    {ID: "1.x:y"},
 		"https://example.com/?t=s": {ID: "https://example.com/?t=s", Name: "the link"}} {
 		if a, err := (&Driver{}).findApp(strings.Fields(words)); err != nil || a != want {
@@ -628,8 +652,8 @@ func TestFindApp(t *testing.T) {
 	}
 	for _, words := range []string{"you", "peacock", "nothing"} { // several; not on Android TV; none
 		_, err := (&Driver{}).findApp([]string{words})
-		says(t, err, device.ErrCantDo, "no app called '"+words+"' that Beam knows; give its package name (e.g. com.example.app; "+
-			"see: beam tv apps), or set up network debugging (beam tv adb setup) so any installed app opens by name")
+		says(t, err, device.ErrCantDo, "no app called '"+words+"' that Rimokon knows; give its package name (e.g. com.example.app; "+
+			"see: rimokon tv apps), or set up network debugging (rimokon tv adb setup) so any installed app opens by name")
 	}
 	for link, want := range map[string]bool{"https://x": true, "spotify:x": true, "a+b-c.1:x": true, "com.example.app": false,
 		":x": false, "1a:x": false, " https://x": true, "\x00\thttps://x": true, "ht\ttp\r\ns://x": true, " com.example.app": false, "a b:x": false, "": false} {
@@ -731,7 +755,7 @@ func TestPairWithCode(t *testing.T) {
 		"at the second": {answers: []func(string) string{wrong, right}, out: asks + again},
 		"three wrong":   {answers: []func(string) string{wrong, wrong, wrong, right}, out: asks + again + again + "that code didn't match; try again\n", err: "pairing didn't finish"},
 		"none":          {out: asks, err: "no code given"},
-		"closed":        {answers: []func(string) string{right}, set: map[string]any{"close_pairing": true}, out: asks, err: "the TV closed the pairing; try again: beam -t living pair"},
+		"closed":        {answers: []func(string) string{right}, set: map[string]any{"close_pairing": true}, out: asks, err: "the TV closed the pairing; try again: rimokon -t living pair"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			sim, d := unpaired(t, nil)
@@ -796,7 +820,7 @@ func TestPairingElsewhereIsntSaved(t *testing.T) {
 	d.host = "127.0.0.9"
 	in, out = typing(s2, right)
 	line, err := d.PairWithCode(bg, "", in, out)
-	if err != nil || line != "paired; not saved, since ANDROIDTV_HOST names a TV other than the one set up (beam setup <ip> sets it up)" {
+	if err != nil || line != "paired; not saved, since ANDROIDTV_HOST names a TV other than the one set up (rimokon setup <ip> sets it up)" {
 		t.Errorf("elsewhere: %q %v", line, err)
 	}
 	if _, err := os.Stat(config.ConfigFile()); err == nil {
@@ -1060,7 +1084,7 @@ func TestAnAppsNameThatStartsAnothers(t *testing.T) {
 	sim, d := aTV(t, nil)
 	s := open(t, d)
 	defer s.Close()
-	says(t, s.SetInput(bg, device.Input{ID: "HDMI_x2"}), device.ErrCantDo, "usage: beam tv input [1-4]")
+	says(t, s.SetInput(bg, device.Input{ID: "HDMI_x2"}), device.ErrCantDo, "usage: rimokon tv input [1-4]")
 	if k := pressed(sim); len(k) != 0 {
 		t.Errorf("pressed %v", k)
 	}
@@ -1224,7 +1248,7 @@ func TestADifferentDeviceWithNoName(t *testing.T) {
 	d.info.Name = ""
 	_, err := d.open(bg)
 	says(t, err, device.ErrNotPaired, "a different device answers at "+sim.Host()+" than the one saved for this TV. "+
-		"If it's the right TV, pair it again with: beam pair")
+		"If it's the right TV, pair it again with: rimokon pair")
 }
 
 // What a TV without a feature lacks is said in the library's fixed words, once closed.
@@ -1273,7 +1297,7 @@ func TestTypingWaitsForTheFocusedEditor(t *testing.T) {
 	ctx, cancel := context.WithTimeout(bg, 5*time.Second)
 	defer cancel()
 	done := make(chan error, 1)
-	go func() { done <- d.TypeText(ctx, "beam test", false, false) }()
+	go func() { done <- d.TypeText(ctx, "rimokon test", false, false) }()
 	defer func() {
 		cancel()
 		if done != nil {
@@ -1298,7 +1322,7 @@ func TestTypingWaitsForTheFocusedEditor(t *testing.T) {
 	}
 	done = nil
 	state := sim.State()
-	if len(state.Edits) != 1 || state.Edits[0].Text != "beam test" || state.Edits[0].FieldCounter != 1 || state.Edits[0].ImeCounter != state.IMECounter {
+	if len(state.Edits) != 1 || state.Edits[0].Text != "rimokon test" || state.Edits[0].FieldCounter != 1 || state.Edits[0].ImeCounter != state.IMECounter {
 		t.Fatalf("expected one edit with the announced counters: %+v (IME %d)", state.Edits, state.IMECounter)
 	}
 }
@@ -1374,5 +1398,119 @@ func TestInfoIsALongPressOfOK(t *testing.T) {
 	eventually(t, "KEYCODE_INFO", func() bool { return len(sim.State().Keys) > before })
 	if k := sim.State().Keys[before:]; len(k) != 1 || k[0].Code != codes(t, "INFO")[0] || k[0].Direction != int(remotev2.Short) {
 		t.Errorf("KEYCODE_INFO: the TV got %+v", k)
+	}
+}
+
+func TestVolumePolicyMuteDoesNotTrustAnOldSession(t *testing.T) {
+	sim, d := aTV(t, nil)
+	if err := os.MkdirAll(config.ConfigDir(), 0700); err != nil {
+		t.Fatal(err)
+	}
+	settings := fmt.Sprintf(`[tv.living]
+kind="androidtv"
+host=%q
+[volume_limits]
+timezone="UTC"
+[volume_limits.tv.living]
+quiet_hours=[{from="00:00",to="12:00",max=20},{from="12:00",to="00:00",max=20}]
+`, sim.Host())
+	if err := os.WriteFile(config.ConfigFile(), []byte(settings), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, raw := range []bool{false, true} {
+		set(t, sim, map[string]any{"clear": true, "volume": 25, "muted": false})
+		s := open(t, d)
+		v, err := s.Volume(bg)
+		if err != nil || !v.Known || v.Muted {
+			t.Fatalf("initial volume: %+v %v", v, err)
+		}
+		// The old session retains its report while the TV changes its mute
+		// state and stops reporting volume. A toggle would now unmute it.
+		set(t, sim, map[string]any{"volume": nil, "muted": true})
+		if raw {
+			err = s.Key(bg, "MUTE")
+		} else {
+			err = s.Mute(bg, true)
+		}
+		s.Close()
+		if !errors.Is(err, device.ErrVolumePolicy) || !sim.State().Muted || len(pressed(sim)) != 0 {
+			t.Errorf("raw=%t sent a toggle from an old report: %v, muted=%t keys=%v", raw, err, sim.State().Muted, pressed(sim))
+		}
+	}
+}
+
+func TestVolumePolicyAndroidStopsAnIncreaseWhenQuietHoursStart(t *testing.T) {
+	sim, d := aTV(t, nil)
+	s := open(t, d)
+	defer s.Close()
+	stepGap = time.Second
+	if err := os.MkdirAll(config.ConfigDir(), 0700); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	settings := fmt.Sprintf(`[tv.living]
+kind="androidtv"
+host=%q
+[volume_limits]
+timezone="UTC"
+[volume_limits.tv.living]
+`, sim.Host())
+	write := func(windows string) {
+		path := config.ConfigFile() + ".test"
+		if err := os.WriteFile(path, []byte(settings+windows), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(path, config.ConfigFile()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(fmt.Sprintf(`quiet_hours=[{from=%q,to=%q,max=25}]`, now.Add(time.Hour).Format("15:04"), now.Add(2*time.Hour).Format("15:04")))
+	ctx, cancel := context.WithTimeout(bg, 10*time.Second)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { _, err := s.SetLevel(ctx, 29); done <- err }()
+	end := time.Now().Add(3 * time.Second)
+	for len(pressed(sim)) == 0 && time.Now().Before(end) {
+		time.Sleep(time.Millisecond)
+	}
+	if len(pressed(sim)) == 0 {
+		cancel()
+		<-done
+		t.Fatal("first permitted key did not arrive")
+	}
+	write(`quiet_hours=[{from="00:00",to="12:00",max=25},{from="12:00",to="00:00",max=25}]`)
+	if err := <-done; !errors.Is(err, device.ErrVolumePolicy) {
+		t.Errorf("want policy refusal at next upward key: %v", err)
+	}
+	if keys := pressed(sim); len(keys) != 1 {
+		t.Errorf("sent %v: later keys crossed the new cap", keys)
+	}
+}
+
+func TestVolumePolicyMuteRefusesAStaleReportWhenLimitsAppear(t *testing.T) {
+	sim, d := aTV(t, nil)
+	if err := os.MkdirAll(config.ConfigDir(), 0700); err != nil {
+		t.Fatal(err)
+	}
+	set(t, sim, map[string]any{"clear": true, "volume": 25, "muted": false})
+	s := open(t, d)
+	defer s.Close()
+	v, err := s.Volume(bg)
+	if err != nil || !v.Known || v.Muted {
+		t.Fatalf("initial volume: %+v %v", v, err)
+	}
+	// The route selected the existing connection before the limit was
+	// configured. Its report is now stale; a toggle would unmute the TV.
+	set(t, sim, map[string]any{"volume": nil, "muted": true})
+	settings := fmt.Sprintf("[tv.living]\nkind=\"androidtv\"\nhost=%q\n[volume_limits]\ntimezone=\"UTC\"\n[volume_limits.tv.living]\nquiet_hours=[{from=\"00:00\",to=\"12:00\",max=20},{from=\"12:00\",to=\"00:00\",max=20}]\n", sim.Host())
+	if err := os.WriteFile(config.ConfigFile(), []byte(settings), 0600); err != nil {
+		t.Fatal(err)
+	}
+	err = s.mute(bg, true, 0, false, false)
+	if err == nil {
+		eventually(t, "the unsafe mute toggle", func() bool { return len(pressed(sim)) > 0 })
+	}
+	if !errors.Is(err, device.ErrVolumePolicy) || !sim.State().Muted || len(pressed(sim)) != 0 {
+		t.Errorf("stale policy decision allowed a toggle: %v, muted=%t keys=%v", err, sim.State().Muted, pressed(sim))
 	}
 }

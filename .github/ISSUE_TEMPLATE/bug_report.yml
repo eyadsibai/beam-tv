@@ -6,7 +6,7 @@ body:
     id: tool
     attributes:
       label: Which part?
-      options: ["beam (LG, Samsung or Android TV)", beam (HDMI-CEC), cast / dlna, tv-screen, beam / scenes, Omarchy bar remote, install.sh]
+      options: ["rimokon (LG, Samsung or Android TV)", rimokon (HDMI-CEC), cast / dlna, tv-screen, rimokon / scenes, Omarchy bar remote, install.sh]
     validations:
       required: true
   - type: input
@@ -25,7 +25,7 @@ body:
     id: what
     attributes:
       label: What happened, and what you expected
-      description: Include the exact command and its output. Remove your TV's IP and MAC address if you'd rather not share them. Please attach the file `beam logs --bundle` writes (it takes out your addresses and TV names; look it over first).
+      description: Include the exact command and its output. Remove your TV's IP and MAC address if you'd rather not share them. Please attach the file `rimokon logs --bundle` writes (it takes out your addresses and TV names; look it over first).
       render: text
     validations:
       required: true

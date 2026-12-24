@@ -124,7 +124,7 @@ func TestForgetTVUnremovableKey(t *testing.T) {
 		t.Cleanup(func() { os.Chmod(KeysDir(), 0o700) })
 
 		_, err := ForgetTV("den")
-		if err == nil || !errors.Is(err, fs.ErrPermission) || err.Error() != "can't remove "+denKey+": permission denied; fix that and run beam forget again" {
+		if err == nil || !errors.Is(err, fs.ErrPermission) || err.Error() != "can't remove "+denKey+": permission denied; fix that and run rimokon forget again" {
 			t.Fatalf("err = %v", err)
 		}
 		if got := read(t, ConfigFile()); got != conf {
@@ -210,7 +210,7 @@ func TestForgetTVUnremovableKey(t *testing.T) {
 			return os.Remove(p)
 		}
 		_, err := ForgetTV("den")
-		if err == nil || err.Error() != "can't remove "+k2+": busy; fix that and run beam forget again" {
+		if err == nil || err.Error() != "can't remove "+k2+": busy; fix that and run rimokon forget again" {
 			t.Fatalf("err = %v", err)
 		}
 		if exists(ConfigFile()) {

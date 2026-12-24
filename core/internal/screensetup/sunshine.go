@@ -194,7 +194,7 @@ func (a *api) isSunshine(certs [][]byte, _ [][]*x509.Certificate) error {
 			"is Sunshine set up with another config folder?", a.cert, a.port)
 	}
 	if len(certs) == 0 || !bytes.Equal(certs[0], own.Bytes) {
-		return failf("what answers on port %d isn't this Sunshine (its certificate isn't %s), so Beam sends it nothing",
+		return failf("what answers on port %d isn't this Sunshine (its certificate isn't %s), so Rimokon sends it nothing",
 			a.port, a.cert)
 	}
 	return nil

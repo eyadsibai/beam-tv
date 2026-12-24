@@ -27,7 +27,7 @@ func TestExampleScenesUseBeamCommands(t *testing.T) {
 		for n, line := range strings.Split(string(data), "\n") {
 			line, _, _ = strings.Cut(line, "#")
 			if words := strings.Fields(line); len(words) > 0 && !isCommand(words[0]) {
-				t.Errorf("%s:%d: %q is not a Beam command", scene.Name(), n+1, line)
+				t.Errorf("%s:%d: %q is not a Rimokon command", scene.Name(), n+1, line)
 			}
 		}
 	}

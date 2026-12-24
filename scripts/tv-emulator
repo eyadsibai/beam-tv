@@ -221,7 +221,7 @@ start() { # start <kind>
       bin="$(gmediarender_bin)" || exit 1   # it has said why
       ns_start
       # fakesink sync=true plays at real speed (a plain fakesink finishes a video at once)
-      cmd=("$bin" -I dlna0 -p 49494 -f "Beam Test Renderer" -u "beam-test-renderer-0001"
+      cmd=("$bin" -I dlna0 -p 49494 -f "Rimokon Test Renderer" -u "beam-test-renderer-0001"
            --gstout-audiopipe "fakesink sync=true" --gstout-videopipe "fakesink sync=true"
            --logfile stdout) ;;
     lg|samsung|roku)

@@ -189,7 +189,7 @@ func TestVolume_NoLevel(t *testing.T) {
 
 func TestVolume_BadArgument(t *testing.T) {
 	h := newTV(t)
-	h.Beam("vol", "loud").Want(1, "", errf("usage: beam tv vol [N|up|down]"))
+	h.Beam("vol", "loud").Want(1, "", errf("usage: rimokon tv vol [N|up|down]"))
 	h.wantKeys()
 }
 
@@ -257,7 +257,7 @@ func TestKeys_Unknown(t *testing.T) {
 
 func TestKeys_None(t *testing.T) {
 	h := newTV(t)
-	h.Beam("key").Want(1, "", errf("usage: beam tv key UP|DOWN|ENTER|BACK|HOME|... (several allowed)"))
+	h.Beam("key").Want(1, "", errf("usage: rimokon tv key UP|DOWN|ENTER|BACK|HOME|... (several allowed)"))
 	h.wantKeys()
 }
 
@@ -272,7 +272,7 @@ func TestKeys_Input(t *testing.T) {
 func TestKeys_BadInput(t *testing.T) {
 	h := newTV(t)
 	for _, arg := range []string{"9", "0", "hdmi"} {
-		h.Beam("input", arg).Want(1, "", errf("usage: beam tv input [1-4]"))
+		h.Beam("input", arg).Want(1, "", errf("usage: rimokon tv input [1-4]"))
 	}
 	h.wantKeys()
 }

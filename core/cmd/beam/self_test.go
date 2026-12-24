@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -32,10 +33,19 @@ func TestSelf(t *testing.T) {
 	if err := os.Symlink(filepath.Join(cellar, "beam"), brewBeam); err != nil {
 		t.Fatal(err)
 	}
+	// Under the new name: rimokon is the program, and beam a link to it
+	now := filepath.Join(dir, "now")
+	rimokon, asBeam, asCast := filepath.Join(now, "rimokon"), filepath.Join(now, "beam"), filepath.Join(now, "cast")
+	if err := errors.Join(os.Mkdir(now, 0o755), os.WriteFile(rimokon, nil, 0o755), os.Symlink("rimokon", asBeam), os.Symlink("rimokon", asCast)); err != nil {
+		t.Fatal(err)
+	}
 	for exe, want := range map[string][]string{
 		beam:                          {beam},
 		dlna:                          {beam},
 		brewBeam:                      {brewBeam},
+		rimokon:                       {rimokon},
+		asBeam:                        {asBeam},
+		asCast:                        {rimokon},
 		filepath.Join(dir, "unknown"): nil,
 	} {
 		if got := self(exe); !slices.Equal(got, want) {

@@ -497,9 +497,9 @@ func TestParseSrc(t *testing.T) {
 	}
 	for _, k := range []struct{ src, err string }{
 		{"32", "which library? --library NAME (library, films)"},
-		{"films:../x", "not a library item: 'films:../x' (see: beam library search)"},
-		{"films:", "not a library item: 'films:' (see: beam library search)"},
-		{"films:" + strings.Repeat("a", 65), "not a library item: 'films:" + strings.Repeat("a", 65) + "' (see: beam library search)"},
+		{"films:../x", "not a library item: 'films:../x' (see: rimokon library search)"},
+		{"films:", "not a library item: 'films:' (see: rimokon library search)"},
+		{"films:" + strings.Repeat("a", 65), "not a library item: 'films:" + strings.Repeat("a", 65) + "' (see: rimokon library search)"},
 		{"tv:1", "no library called 'tv' (known: library, films)"}} {
 		if _, _, err := ParseSrc(k.src); err == nil || err.Error() != k.err {
 			t.Errorf("%s: %v, want %s", k.src, err, k.err)

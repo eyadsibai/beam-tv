@@ -5,7 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"path/filepath"
 	"slices"
+	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -21,11 +24,12 @@ import (
 // The peer answers status and records each request. Its audio readiness
 // changes only at the test's barrier, while power and foreground stay put.
 type postWakeAudioPeer struct {
-	mu     sync.Mutex
-	ready  bool
-	volume int
-	muted  bool
-	refuse func(string) map[string]any
+	mu       sync.Mutex
+	ready    bool
+	volume   int
+	muted    bool
+	omitMute bool
+	refuse   func(string) map[string]any
 }
 
 func (p *postWakeAudioPeer) answer(c *wstest.Conn, text string) {
@@ -48,7 +52,10 @@ func (p *postWakeAudioPeer) answer(c *wstest.Conn, text string) {
 	case "ssap://com.webos.applicationManager/getForegroundAppInfo":
 		payload["appId"] = "com.webos.app.hdmi1"
 	case "ssap://audio/getVolume":
-		payload["volume"], payload["muted"] = p.volume, p.muted
+		payload["volume"] = p.volume
+		if !p.omitMute {
+			payload["muted"] = p.muted
+		}
 	case "ssap://audio/setVolume", "ssap://audio/volumeUp", "ssap://audio/volumeDown", "ssap://audio/setMute":
 		if !p.ready {
 			response = p.refuse(request.ID)
@@ -332,4 +339,233 @@ func TestPostWakeAudioDeadlineKeepsSupersessionAndUncertainty(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestVolumePolicyLGRechecksBeforeFirstWrite(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("BEAM_NO_DISCOVERY", "1")
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	if err := os.MkdirAll(config.ConfigDir(), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(config.ConfigFile(), []byte(`[tv.den]
+kind="lg"
+host="127.0.0.1"
+[volume_limits]
+timezone="UTC"
+[volume_limits.tv.den]
+quiet_hours=[{from="00:00",to="12:00",max=10},{from="12:00",to="00:00",max=10}]
+`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	p := &postWakeAudioPeer{volume: 12, muted: true, ready: true}
+	s, srv := postWakeAudioSession(t, p)
+	for _, req := range []struct {
+		uri     string
+		payload any
+	}{{"ssap://audio/setVolume", map[string]any{"volume": 20}}, {"ssap://audio/setMute", map[string]any{"mute": false}}} {
+		if err := s.audioWrite(t.Context(), req.uri, req.payload, nil); !errors.Is(err, device.ErrVolumePolicy) {
+			t.Errorf("%s: %v", req.uri, err)
+		}
+	}
+	postWakeURIs(t, srv, 0, "ssap://audio/getVolume")
+}
+
+func TestVolumePolicyLGRawToggleRecordsAndHonorsIntent(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	t.Setenv("BEAM_NO_DISCOVERY", "1")
+	if err := os.MkdirAll(config.ConfigDir(), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(config.ConfigFile(), []byte(`[tv.den]
+kind="lg"
+host="127.0.0.1"
+[volume_limits]
+timezone="UTC"
+[volume_limits.tv.den]
+quiet_hours=[{from="00:00",to="12:00",max=25},{from="12:00",to="00:00",max=25}]
+`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	s, _ := postWakeAudioSession(t, &postWakeAudioPeer{volume: 12, omitMute: true, ready: true})
+	want := "lg-" + s.tv.host + ".want"
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	unlock, err := config.LockState(ctx, s.AudioDestination().PolicyLockNames(ctx)[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sent atomic.Int32
+	accepted := config.Want(want, "mute")
+	done := make(chan error, 1)
+	go func() { done <- s.policyKey(ctx, "MUTE", nil, func() error { sent.Add(1); return nil }) }()
+	path := filepath.Join(config.StateDir(), want)
+	// The raw toggle reserves its order before waiting, but must not
+	// supersede the already-admitted mute until the toggle is authorized.
+	for {
+		data, _ := os.ReadFile(path)
+		fields := strings.Fields(string(data))
+		if len(fields) > 0 {
+			n, _ := strconv.ParseInt(fields[0], 10, 64)
+			reserved, _ := os.ReadFile(path + ".seq")
+			v, _ := strconv.ParseInt(strings.TrimSpace(string(reserved)), 10, 64)
+			high := max(n, v)
+			if high > accepted {
+				if n != accepted {
+					t.Error("unvalidated raw toggle superseded admitted mute")
+				}
+				break
+			}
+		}
+		select {
+		case <-ctx.Done():
+			unlock()
+			<-done
+			t.Fatal("raw intent not reserved before lock")
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+	config.Want(want, "mute")
+	unlock()
+	if err := <-done; err != nil || sent.Load() != 0 {
+		t.Fatalf("superseded raw toggle: sent=%d err=%v", sent.Load(), err)
+	}
+	if err := s.policyKey(ctx, "MUTE", nil, func() error { sent.Add(1); return nil }); err != nil || sent.Load() != 1 {
+		t.Fatalf("next raw toggle: sent=%d err=%v", sent.Load(), err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil || !strings.HasSuffix(string(data), " 0 toggle\n") {
+		t.Fatalf("raw intent not settled: %q, %v", data, err)
+	}
+}
+
+func TestVolumePolicyLGBadSequenceStillChecksLimit(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	t.Setenv("BEAM_NO_DISCOVERY", "1")
+	if err := os.MkdirAll(config.ConfigDir(), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(config.ConfigFile(), []byte(`[tv.den]
+kind="lg"
+host="127.0.0.1"
+[volume_limits]
+timezone="UTC"
+[volume_limits.tv.den]
+quiet_hours=[{from="00:00",to="12:00",max=25},{from="12:00",to="00:00",max=25}]
+`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	p := &postWakeAudioPeer{volume: 12, muted: true, ready: true}
+	s, srv := postWakeAudioSession(t, p)
+	want := s.muteIntentFile()
+	accepted := config.Want(want, "mute")
+	if accepted == 0 {
+		t.Fatal("couldn't record safe mute")
+	}
+	// A nonempty directory cannot be atomically replaced. Safe unmute
+	// still checks the cap and uses the accepted intent where possible.
+	if err := os.MkdirAll(filepath.Join(config.StateDir(), want+".seq", "keep"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Mute(t.Context(), false); err != nil {
+		t.Errorf("safe unmute after failed reservation: %v", err)
+	}
+	p.mu.Lock()
+	if p.muted {
+		t.Error("safe unmute left TV muted")
+	}
+	p.muted, p.volume = true, 40
+	p.mu.Unlock()
+	before := len(srv.Messages())
+	if err := s.Mute(t.Context(), false); !errors.Is(err, device.ErrVolumePolicy) || !strings.Contains(err.Error(), "volume limit is 25 right now") {
+		t.Errorf("unsafe unmute: %v", err)
+	}
+	if err := s.policyKey(t.Context(), "MUTE", nil, func() error { t.Error("unguarded raw toggle sent"); return nil }); !errors.Is(err, device.ErrVolumePolicy) || !strings.Contains(err.Error(), "volume limit is 25 right now") {
+		t.Errorf("unsafe raw toggle: %v", err)
+	}
+	for _, msg := range srv.Messages()[before:] {
+		if strings.Contains(msg, "audio/setMute") {
+			t.Errorf("guarded write reached TV: %s", msg)
+		}
+	}
+	p.mu.Lock()
+	p.volume = 12
+	p.mu.Unlock()
+	if err := s.policyKey(t.Context(), "MUTE", nil, func() error { t.Error("expected explicit unmute"); return nil }); err != nil {
+		t.Errorf("safe raw toggle: %v", err)
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.muted {
+		t.Error("safe raw toggle left TV muted")
+	}
+}
+
+// The ordering file may be unavailable while the policy lock survives.
+// Best effort here does not bypass the actual volume-cap check.
+func TestVolumePolicyLGUnwritableIntentStillChecksLimit(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	t.Setenv("BEAM_NO_DISCOVERY", "1")
+	if err := os.MkdirAll(config.ConfigDir(), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(config.ConfigFile(), []byte(`[tv.den]
+kind="lg"
+host="127.0.0.1"
+[volume_limits]
+timezone="UTC"
+[volume_limits.tv.den]
+quiet_hours=[{from="00:00",to="12:00",max=25},{from="12:00",to="00:00",max=25}]
+`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	p := &postWakeAudioPeer{volume: 12, muted: true, ready: true}
+	s, _ := postWakeAudioSession(t, p)
+	if err := os.MkdirAll(filepath.Join(config.StateDir(), s.muteIntentFile()), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Mute(t.Context(), false); err != nil {
+		t.Fatalf("safe unmute without ordering: %v", err)
+	}
+	p.mu.Lock()
+	if p.muted {
+		t.Error("safe unmute left TV muted")
+	}
+	p.muted, p.volume = true, 40
+	p.mu.Unlock()
+	if err := s.Mute(t.Context(), false); !errors.Is(err, device.ErrVolumePolicy) {
+		t.Errorf("unsafe unmute without ordering: %v", err)
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if !p.muted {
+		t.Error("unsafe unmute reached TV")
+	}
+}
+
+func TestVolumePolicyLGNoRulesVolumeKeysDoNotReadVolume(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	t.Setenv("BEAM_NO_DISCOVERY", "1")
+	p := &postWakeAudioPeer{volume: 12, ready: true}
+	s, srv := postWakeAudioSession(t, p)
+	before := len(srv.Messages())
+	var keys []string
+	for _, key := range []string{"VOLUMEUP", "VOLUMEDOWN", "MUTE"} {
+		if err := s.policyKey(t.Context(), key, nil, func() error { keys = append(keys, key); return nil }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !slices.Equal(keys, []string{"VOLUMEUP", "VOLUMEDOWN", "MUTE"}) {
+		t.Errorf("raw keys: %v", keys)
+	}
+	postWakeURIs(t, srv, before)
 }

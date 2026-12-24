@@ -168,7 +168,7 @@ func TestPeekTerminalSignalOrdering(t *testing.T) {
 				}
 				got, err := os.ReadFile(filepath.Join(dir, "viewer-signal"))
 				if err != nil || string(got) != syscall.SIGTERM.String() {
-					t.Errorf("mpv should be stopped by Beam's cleanup, got %q %v", got, err)
+					t.Errorf("mpv should be stopped by Rimokon's cleanup, got %q %v", got, err)
 				}
 			}
 			if tc.descendant {
@@ -395,5 +395,5 @@ func TestKilledPeekStopsViewer(t *testing.T) {
 	deadline, stop := context.WithTimeout(context.Background(), 5*time.Second)
 	defer stop()
 	peekMarker(t, deadline, filepath.Join(dir, "viewer-parent-closed"))
-	peekReapUntil(t, deadline, released, "viewer did not exit after Beam was killed")
+	peekReapUntil(t, deadline, released, "viewer did not exit after Rimokon was killed")
 }

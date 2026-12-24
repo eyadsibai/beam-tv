@@ -336,8 +336,7 @@ func playerControl(t *testing.T, s *Sim, method, path, body string, wantStatus i
 		t.Fatal(err)
 	}
 	req.Header.Set("Content-Type", "application/json")
-	client := &http.Client{Timeout: 10 * time.Second}
-	resp, err := client.Do(req)
+	resp, err := simtest.HTTP.Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -421,5 +420,20 @@ func TestStateForAbsentPlayerIsRefused(t *testing.T) {
 	playerControl(t, s, "POST", "/_sim/set", `{"volume": {"99": 5}}`, 400)
 	if _, exists := playerState(t, s).Volume["99"]; exists {
 		t.Error("absent player acquired volume")
+	}
+}
+
+// A simulator is often started on the address another has just left: every test's is, on a Mac.
+// A request to the new one mustn't go out on a connection kept from the old one, which it can
+// be before the client has noticed that the old one hung up. A POST isn't sent again then: it
+// fails (#802). With one processor, the client notices late in about every second round.
+func TestControlOfTheNextSimulator(t *testing.T) {
+	simtest.Alone(t)
+	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(1))
+	s := heosOn(t, Options{})
+	for range 100 {
+		playerControl(t, s, "POST", "/_sim/set", `{"volume": {"99": 5}}`, 400)
+		s.Close()
+		s = heosOn(t, Options{Host: s.Host()})
 	}
 }

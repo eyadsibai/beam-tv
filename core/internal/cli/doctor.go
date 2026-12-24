@@ -17,7 +17,7 @@ func (b *beam) doctor(ctx context.Context, args []string) int {
 		return b.failed(err)
 	}
 	if len(args) > 1 || len(args) == 1 && args[0] != "--json" {
-		fmt.Fprintln(b.stderr, "usage: beam doctor [--json]")
+		fmt.Fprintln(b.stderr, "usage: rimokon doctor [--json]")
 		return 2
 	}
 	d := doctor.New()

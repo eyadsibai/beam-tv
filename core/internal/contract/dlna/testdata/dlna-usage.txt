@@ -12,4 +12,4 @@ dlna — talk to any DLNA/UPnP TV (LG, Samsung, ...).
 
 The TV fetches the file from this machine on TCP port $DLNA_PORT (default 8765) and
 answers discovery on UDP to the same port, so a firewall must allow both:
-  sudo ufw allow from <tv-ip> to any port 8765      (or just: beam firewall)
+  sudo ufw allow from <tv-ip> to any port 8765      (or just: rimokon firewall)

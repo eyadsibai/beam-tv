@@ -108,7 +108,7 @@ func TestYoutubePlays(t *testing.T) {
 	for _, args := range [][]string{nil, {"a", "b"}, {"--stdin", "a"}} {
 		did = nil
 		code, _, errOut := runYT(t, ytDriver{did: &did}, func(c *command) int { return c.youtube(context.Background(), args) })
-		if code != 1 || errOut != "lgtv: usage: beam tv youtube <url|id> | --stdin\n" || did != nil {
+		if code != 1 || errOut != "lgtv: usage: rimokon tv youtube <url|id> | --stdin\n" || did != nil {
 			t.Errorf("%q: %d %q %q", args, code, errOut, did)
 		}
 	}
@@ -158,7 +158,7 @@ func TestYoutubeSearchOnTV(t *testing.T) {
 
 func TestYoutubeSearchArguments(t *testing.T) {
 	t.Setenv("LC_ALL", "C")
-	usage := "beam: usage: beam youtube search [--on-tv] <query> | --stdin\n"
+	usage := "rimokon: usage: rimokon youtube search [--on-tv] <query> | --stdin\n"
 	for _, c := range []struct {
 		args  []string
 		stdin string
@@ -172,8 +172,8 @@ func TestYoutubeSearchArguments(t *testing.T) {
 		{[]string{"--on-tv", "--stdin"}, " \n", 1, usage},
 		{[]string{"--on-tv", "--stdin"}, "", 1, usage},
 		{[]string{"--on-tv", "--stdin"}, "\xff\n", 1, "lgtv: what came on stdin isn't UTF-8 text\n"},
-		{[]string{"--stdin"}, "\xff\n", 2, "beam: what came on stdin isn't UTF-8 text\n"},
-		{[]string{"--stdin"}, strings.Repeat("a", 20000), 2, "beam: the line on stdin is longer than 16 KB\n"},
+		{[]string{"--stdin"}, "\xff\n", 2, "rimokon: what came on stdin isn't UTF-8 text\n"},
+		{[]string{"--stdin"}, strings.Repeat("a", 20000), 2, "rimokon: the line on stdin is longer than 16 KB\n"},
 		{[]string{"--on-tv", " "}, "", 1, "lgtv: nothing came on stdin\n"}, // not bash's white space in C
 	} {
 		stdinFrom(t, c.stdin)
@@ -242,12 +242,12 @@ func TestSearchListedHere(t *testing.T) {
 		t.Fatal(err)
 	}
 	if code, out, errOut := runYT(t, ytDriver{did: &did}, func(c *command) int { return c.youtubeSearch(context.Background(), []string{"x"}) }); code != 2 ||
-		out != "" || errOut != "beam: yt-dlp's answer isn't JSON\n" {
+		out != "" || errOut != "rimokon: yt-dlp's answer isn't JSON\n" {
 		t.Errorf("not JSON: %d %q %q", code, out, errOut)
 	}
 	t.Setenv("PATH", t.TempDir())
 	if code, _, errOut := runYT(t, ytDriver{did: &did}, func(c *command) int { return c.youtubeSearch(context.Background(), []string{"x"}) }); code != 1 ||
-		errOut != "beam: YouTube search needs yt-dlp ("+installhint.YTDLP.Hint()+")\n" {
+		errOut != "rimokon: YouTube search needs yt-dlp ("+installhint.YTDLP.Hint()+")\n" {
 		t.Errorf("no yt-dlp: %d %q", code, errOut)
 	}
 }

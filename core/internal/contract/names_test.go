@@ -50,3 +50,32 @@ func TestLocalNameFixtureSeal(t *testing.T) {
 		refused()
 	}
 }
+
+// A child gets the variables as they are: beam takes the new name's, and a script or an older
+// beam the old one's. Neither may lead to a real device.
+func TestSealReadsBothNamesOfAVariable(t *testing.T) {
+	const out, in, called = "192.0.2.1", "127.0.0.1", "real-tv"
+	h := New(t)
+	for _, name := range []string{"TV_HOST", "SPEAKER", "TV_den"} {
+		value := func(host string) string {
+			return map[string]string{"TV_HOST": host, "SPEAKER": "heos:" + host, "TV_den": "lg " + host}[name]
+		}
+		for _, c := range []struct {
+			old, new string
+			ok       bool
+		}{{in, in, true}, {out, in, false}, {in, out, false}, {called, in, false}, {in, called, false}} {
+			env := h.With("BEAM_"+name+"="+value(c.old), "RIMOKON_"+name+"="+value(c.new)).env
+			if err := sealed(h.Dir, []string{"tv", "host"}, "", env, nil); (err == nil) != c.ok {
+				t.Errorf("%s: %s by the old name, %s by the new: %v", name, c.old, c.new, err)
+			}
+		}
+	}
+	env := h.With("BEAM_NO_DISCOVERY=", "RIMOKON_NO_DISCOVERY=1").env
+	if err := sealed(h.Dir, []string{"discover"}, "", env, nil); err == nil {
+		t.Error("an older rimokon may search the network")
+	}
+	env = h.Without("BEAM_NO_DISCOVERY").With("RIMOKON_NO_DISCOVERY=1").env
+	if err := sealed(h.Dir, []string{"tv", "host"}, "", env, nil); err != nil {
+		t.Errorf("by the new name alone: %v", err)
+	}
+}

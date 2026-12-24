@@ -61,7 +61,7 @@ func TestYouTube_UsageAndInvalidInput(t *testing.T) {
 	}
 	h.wantNoMessages()
 	for _, args := range [][]string{{"tv", "youtube"}, {"tv", "youtube", video, "extra"}} {
-		h.Beam(args...).Want(1, "", "beam: usage: beam tv youtube <url|id>\n")
+		h.Beam(args...).Want(1, "", "beam: usage: rimokon tv youtube <url|id>\n")
 	}
 }
 

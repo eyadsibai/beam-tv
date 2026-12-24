@@ -196,13 +196,13 @@ func TestRetiredLogStoredSecretsCLI(t *testing.T) {
 
 func TestRetiredLogWriteThenReadCLI(t *testing.T) {
 	home := retiredLogSandbox(t, "")
-	wantLogCLI(t, "beam tv youtube: exit 1: "+retiredLogURL+"\n", "log", "plugin", "WARN", "--stdin")
+	wantLogCLI(t, "rimokon tv youtube: exit 1: "+retiredLogURL+"\n", "log", "plugin", "WARN", "--stdin")
 	runLogCLI(t, "", "frobnicate")
 	if r := runLogCLI(t, "", "log", "Plugin", "LOUD", "x"); r.code != 1 {
 		t.Errorf("invalid log command exit %d, want 1", r.code)
 	}
 	out := wantLogCLI(t, "", "logs").out
-	if !strings.Contains(out, "plugin WARN") || !strings.Contains(out, "beam tv youtube: exit 1: the link") || strings.Contains(logCLIText(t), retiredLogSecret) {
+	if !strings.Contains(out, "plugin WARN") || !strings.Contains(out, "rimokon tv youtube: exit 1: the link") || strings.Contains(logCLIText(t), retiredLogSecret) {
 		t.Error("the written warning was not read back with its link redacted")
 	}
 	if strings.Contains(wantLogCLI(t, "", "logs", "--component", "plugin").out, "frobnicate") || strings.Contains(wantLogCLI(t, "", "logs", "--level", "ERROR").out, "plugin WARN") {
@@ -211,7 +211,7 @@ func TestRetiredLogWriteThenReadCLI(t *testing.T) {
 	if got := strings.TrimSuffix(wantLogCLI(t, "", "logs", "-n", "1").out, "\n"); got == "" || strings.Contains(got, "\n") {
 		t.Error("read -n 1 did not return one line")
 	}
-	if got := strings.TrimSpace(wantLogCLI(t, "", "logs", "--path").out); got != filepath.Join(home, "state/beam/beam.log") {
+	if got := strings.TrimSpace(wantLogCLI(t, "", "logs", "--path").out); got != filepath.Join(home, "state/rimokon/beam.log") {
 		t.Errorf("log path: %q", got)
 	}
 }
@@ -220,7 +220,7 @@ func TestRetiredLogBundleCLI(t *testing.T) {
 	home := retiredLogSandbox(t, "[tv.den]\nkind = 'lg'\nhost = '10.0.0.7'\n")
 	t.Setenv("USER", "pat")
 	t.Setenv("LOGNAME", "pat")
-	log := filepath.Join(home, "state/beam/beam.log")
+	log := filepath.Join(home, "state/rimokon/beam.log")
 	bundle := func(name string, flags ...string) string {
 		t.Helper()
 		out := filepath.Join(home, name)

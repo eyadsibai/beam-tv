@@ -126,7 +126,7 @@ func (s *Screen) within(ctx context.Context, limit time.Duration, what string, d
 }
 
 func (s *Screen) notBack(what string) {
-	s.warn("couldn't put back %s: no answer in time (beam screen off tries again)", what)
+	s.warn("couldn't put back %s: no answer in time (rimokon screen off tries again)", what)
 }
 
 // through does a step that must be done even if a signal comes: the program running then is

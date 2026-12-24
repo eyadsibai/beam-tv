@@ -48,10 +48,10 @@ func TestDistroCheckFindsGuidesCommands(t *testing.T) {
 			if strings.Contains(result.out, "uv tool install") || strings.Contains(result.out, "github.com") {
 				t.Errorf("unexpected installation or external checkout: %s", result.out)
 			}
-			if !slices.Contains(lines, "git clone "+packagingRoot(t)+" ~/dev/beam-tv") {
+			if !slices.Contains(lines, "git clone "+packagingRoot(t)+" ~/dev/rimokon") {
 				t.Errorf("missing local clone: %q", lines)
 			}
-			want := []string{"~/dev/beam-tv/install.sh", `export PATH="$HOME/.local/bin:$PATH"`}
+			want := []string{"~/dev/rimokon/install.sh", `export PATH="$HOME/.local/bin:$PATH"`}
 			if len(lines) < 2 || !slices.Equal(lines[len(lines)-2:], want) {
 				t.Errorf("want last two lines %q, got %q", want, lines)
 			}

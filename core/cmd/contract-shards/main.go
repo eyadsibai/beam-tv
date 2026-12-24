@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/eyadsibai/beam-tv/core/internal/shared/naming"
 )
 
 const rootPackage = "github.com/eyadsibai/beam-tv/core/internal/contract"
@@ -48,6 +50,7 @@ var seconds = map[string]int{
 	"mpris":          1,
 	"plugin":         1,
 	"refusals":       2,
+	"renamed":        3,
 	"samsung":        334,
 	"scenes":         5,
 	"screen":         1,
@@ -61,11 +64,25 @@ var seconds = map[string]int{
 	"websend":        1,
 }
 
-// The workflow gives job indices 1 and 2 extra work outside the contract
-// invocation. In the same native run, source harness/install/Shell took 39s
-// and the DASH-capable FFmpeg setup and caster race tests took 247s. Start
-// with these rounded costs so balancing contracts also balances the jobs.
-var extraJobSeconds = [shardCount]int{0, 40, 250}
+// Additional job-specific steps measured in the same native run 50873060794.
+// Keep their names and runner indices aligned with ci.yml (the workflow test
+// checks both, including any newly conditional step).
+var extraSteps = map[string]struct{ index, seconds int }{
+	"Source-built contract harness installs the program and aliases": {1, 8},
+	"DASH-capable FFmpeg for the caster's Go tests":                  {2, 88},
+	"The caster's Go tests":                                          {2, 159},
+	"macOS app's Shell against real commands":                        {1, 15},
+	"beam runs":                 {1, 1},
+	"Install script round-trip": {1, 16},
+}
+
+func jobSeconds() [shardCount]int {
+	var totals [shardCount]int
+	for _, cost := range extraSteps {
+		totals[cost.index] += cost.seconds
+	}
+	return totals
+}
 
 func weight(pkg string) int {
 	name := "."
@@ -115,7 +132,7 @@ func plan(packages []string) ([][]string, error) {
 		return strings.Compare(a, b)
 	})
 	result := make([][]string, shardCount)
-	loads := extraJobSeconds
+	loads := jobSeconds()
 	for i, pkg := range ordered {
 		// Seed every job even for a tiny package set; an empty go test
 		// invocation would test the planner instead of a contract package.
@@ -130,6 +147,9 @@ func plan(packages []string) ([][]string, error) {
 }
 
 func run(args []string) error {
+	if len(args) > 0 && args[0] == "linux" {
+		return runLinux(args[1:])
+	}
 	if len(args) != 2 || args[0] != "list" && args[0] != "run" {
 		return fmt.Errorf("usage: contract-shards list|run job:J/%d", shardCount)
 	}
@@ -155,7 +175,7 @@ func run(args []string) error {
 
 	// A missing BEAM_BIN must not silently exercise another source build.
 	artifact := os.Getenv("BEAM_BIN")
-	if !filepath.IsAbs(artifact) || filepath.Base(artifact) != "beam" || os.Getenv("BEAM_CONTRACT_STRICT") != "1" {
+	if !filepath.IsAbs(artifact) || !naming.IsCommand(filepath.Base(artifact)) || os.Getenv("BEAM_CONTRACT_STRICT") != "1" {
 		return fmt.Errorf("run needs BEAM_CONTRACT_STRICT=1 and BEAM_BIN set to the absolute path of the built beam")
 	}
 	cmd = exec.Command("go", append([]string{"test", "-count=1", "-p", "1", "-timeout", "30m", "-v"}, packages...)...)

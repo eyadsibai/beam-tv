@@ -158,11 +158,11 @@ struct PanelView: View {
 
     private var missing: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Label("Beam's commands aren't installed", systemImage: "exclamationmark.triangle")
+            Label("Rimokon's commands aren't installed", systemImage: "exclamationmark.triangle")
                 .font(.headline)
-            Text("This app runs the beam command. Install Beam with Homebrew:")
+            Text("This app runs rimokon or the older beam command. Install Rimokon with Homebrew:")
                 .font(.callout).foregroundStyle(.secondary)
-            Text("brew install eyadsibai/tap/beam-tv")
+            Text("brew install eyadsibai/tap/rimokon")
                 .font(.system(.caption, design: .monospaced))
                 .textSelection(.enabled)
                 .padding(8)
@@ -174,7 +174,7 @@ struct PanelView: View {
     private var setup: some View {
         VStack(alignment: .leading, spacing: 8) {
             Label("No devices set up yet", systemImage: "tv").font(.headline)
-            Text("Beam finds the TVs and speakers on your network and pairs with them.")
+            Text("Rimokon finds the TVs and speakers on your network and pairs with them.")
                 .font(.callout).foregroundStyle(.secondary)
             Button("Set up your devices…") { store.setup() }
                 .buttonStyle(.borderedProminent)

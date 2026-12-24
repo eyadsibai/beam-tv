@@ -31,7 +31,7 @@ func TestNetworksOf(t *testing.T) {
 		want  string // own, link and search of each
 	}{
 		{"wlan0", up, "192.168.8.5/24", "192.168.8.5 192.168.8.0/24 192.168.8.0/24"},
-		{"eth0", up, "10.1.2.3/22", "10.1.2.3 10.1.0.0/22 10.1.0.0/22"}, // 1024 addresses: all of them
+		{"eth0", up, "10.1.2.3/22", "10.1.2.3 10.1.0.0/22 10.1.0.0/22"}, // preserve the complete /22
 		{"eth0", up, "10.1.2.3/21", "10.1.2.3 10.1.0.0/21 10.1.2.0/24"}, // more: those around its own
 		{"eth0", up, "172.31.255.9/12", "172.31.255.9 172.16.0.0/12 172.31.255.0/24"},
 		{"eth0", up, "169.254.7.7/16", "169.254.7.7 169.254.0.0/16 169.254.7.0/24"},
@@ -69,7 +69,7 @@ func TestNetworksOf(t *testing.T) {
 		}
 	}
 	// discover.py's SKIP_IFACES, as they were, macOS's among them
-	for _, name := range strings.Fields("docker0 br-1a2b veth9 virbr0 tailscale0 wg0 tun0 ztabc utun3 awdl0 llw0 gif0 stf0 anpi0 ap1") {
+	for _, name := range strings.Fields("docker0 br-1a2b veth9 virbr0 podman0 cni-pod lxcbr0 vmnet8 vboxnet0 tailscale0 wg0 tun0 ztabc utun3 awdl0 llw0 gif0 stf0 anpi0 ap1") {
 		if n := networksOf(name, up, []net.Addr{ip("192.168.8.5/24")}); n != nil {
 			t.Errorf("%s is searched", name)
 		}
@@ -247,9 +247,11 @@ func TestBatches(t *testing.T) {
 	}
 	// Of more than two batches hold, another start leaves out others
 	_, one, _ := count(0, small, large)
-	_, two, _ := count(512, small, large)
-	for a := range two {
-		one[a]++
+	for _, start := range []int{256, 512, 768, 1023} {
+		_, next, _ := count(start, small, large)
+		for a := range next {
+			one[a]++
+		}
 	}
 	if len(one) != 253+1021 {
 		t.Errorf("only %d ever asked", len(one))

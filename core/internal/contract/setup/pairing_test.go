@@ -69,7 +69,7 @@ func TestAndroidTV_CodesThatAreWrong(t *testing.T) {
 	wrong.WrongChecksum = true
 	r := h.setup(atvDevices, []contract.Answer{atvName, wrong, wrong, wrong})
 	if r.Code != 1 || strings.Count(r.Out, "that code didn't match; try again\n") != 3 ||
-		!strings.HasSuffix(r.Out, "\nbeam: pairing didn't finish; run beam setup again\n") {
+		!strings.HasSuffix(r.Out, "\nrimokon: pairing didn't finish; run rimokon setup again\n") {
 		t.Errorf("exit %d; the terminal shows %q", r.Code, r.Out)
 	}
 	if h.hasConfig() {
@@ -88,7 +88,7 @@ func TestAndroidTV_ADB(t *testing.T) {
 	asks := `Does the TV have "Wireless debugging"? [y/N] `
 	// Each way out of it leaves the TV set up, without adb; a signal ends setup too
 	for _, e := range []end{
-		{"the end of input", contract.Answer{Type: "\x04"}, 0, "androidtv: no answer given\nskipped; any time later: beam -t attic tv adb setup\n"},
+		{"the end of input", contract.Answer{Type: "\x04"}, 0, "androidtv: no answer given\nskipped; any time later: rimokon -t attic tv adb setup\n"},
 		{"Ctrl-C", contract.Answer{Type: "\x03"}, 130, ""},
 		{"SIGTERM", contract.Answer{Signal: syscall.SIGTERM}, 143, ""},
 	} {
@@ -107,7 +107,7 @@ func TestAndroidTV_ADB(t *testing.T) {
 	}
 	r := h.setup(atvDevices, []contract.Answer{code, asked(adbAsk, "y"), asked(asks, "n"), asked("press Enter to connect", "")})
 	ended(t, r)
-	if !strings.Contains(r.Out, "\nnetwork debugging is set up ("+atvIP+":5555). Now: beam -t attic tv shot") {
+	if !strings.Contains(r.Out, "\nnetwork debugging is set up ("+atvIP+":5555). Now: rimokon -t attic tv shot") {
 		t.Errorf("the terminal shows %q", r.Out)
 	}
 	if got := h.conf(); !regexp.MustCompile(`\Adefault = 'attic'\n\[tv\.attic\]\nkind = 'androidtv'\nhost = '[^']+'\nmac = '[^']+'\nadb = true\n(cast = '[^']+'\n)?\z`).MatchString(got) {
@@ -231,6 +231,31 @@ func TestAndroidTV_TheSameTVAtANewAddress(t *testing.T) {
 	}
 }
 
+// A Cast setup API can report someone else's UUID. Finding a display at
+// this address must not take that as proof of the saved TV's identity.
+func TestAndroidTV_CastSetupClaimCannotReplaceSavedTV(t *testing.T) {
+	h := newHome(t)
+	old := "[tv.attic]\nkind = 'androidtv'\nhost = '192.0.2.40'\ncast = '" + castID + "'\n"
+	h.write("default = 'attic'\n" + old)
+	rogue := atv
+	rogue.MDNS = nil
+	rogue.TCP = []int{8009}
+	rogue.HTTPPort = 8008
+	rogue.Pages = map[string]contract.Page{
+		"/setup/eureka_info?params=device_info,name": {
+			Body: `{"name":"Attic TV","device_info":{"model_name":"BRAVIA 4K","capabilities":{"display_supported":true},"ssdp_udn":"` + castID + `"}}`,
+		},
+	}
+	asks := "attic is already saved (androidtv at 192.0.2.40). Is this the same TV, at a new address? [y/N] "
+	r := h.setup([]contract.Device{rogue}, []contract.Answer{atvName, asked(asks, "n"), asked(atvName.After, "box"), code, asked(adbAsk, "")})
+	ended(t, r)
+	if got := h.conf(); !strings.Contains(got, old) ||
+		!strings.Contains(got, "[tv.box]\nkind = 'androidtv'\nhost = '"+atvIP+"'\n") ||
+		!strings.Contains(got, "cast = 'yes'\n") {
+		t.Errorf("setup did not preserve the saved TV and retain only the new display capability: %q", got)
+	}
+}
+
 func TestAndroidTV_TheOtherTVsStayPaired(t *testing.T) {
 	// One certificate and key for every Android TV: a TV that isn't paired in the end mustn't cost them
 	h := newHome(t)
@@ -327,7 +352,7 @@ func TestSamsungTV_ANewOne(t *testing.T) {
 func TestSamsungTV_OneThatRefuses(t *testing.T) {
 	h := newHome(t)
 	r := h.setup([]contract.Device{tv("samsung", samsungIP, "deny")}, nil)
-	if r.Code != 1 || !strings.HasSuffix(r.Err, "\nbeam: pairing didn't finish; run beam setup again\n") {
+	if r.Code != 1 || !strings.HasSuffix(r.Err, "\nbeam: pairing didn't finish; run rimokon setup again\n") {
 		t.Errorf("exit %d, stderr %q", r.Code, r.Err)
 	}
 	if h.hasConfig() || h.exists(token) {
