@@ -1,6 +1,7 @@
 package doctor
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"os"
@@ -95,7 +96,7 @@ func TestTheRouteThatIsntChecked(t *testing.T) {
 	}
 	l.ip(atHome, "wlan0")
 	l.probe = func(context.Context, string, int) portReply { return portReply{err: errors.New("off")} }
-	if got := l.check("tv box", "route"); got.Status != Skip || got.Detail != "not checked: a TV that doesn't answer has no address behind its name" {
+	if got := l.check("tv box", "route"); got.Status != Skip || got.Detail != "not checked: the address behind its name isn't known" {
 		t.Errorf("a name: %+v", got)
 	}
 	l.probe = func(context.Context, string, int) portReply { return portReply{open: true, peer: "192.0.2.10"} }
@@ -195,6 +196,45 @@ func TestTheFirewallAndSunshineNotChecked(t *testing.T) {
 	for _, title := range []string{title, "firewall"} {
 		if got := l.check("screen", title); got != (Check{}) {
 			t.Errorf("a firewall that's off: %+v", got)
+		}
+	}
+}
+
+// A TV set up by its name: ufw takes only addresses, so the advice has the one it answered at.
+func TestTheFirewallAndATVByName(t *testing.T) {
+	const (
+		title   = "firewall lets box in"
+		numbers = "a firewall rule needs its address, in numbers (or run: rimokon setup)"
+	)
+	l := newLab(t, "tv.box.kind = \"androidtv\"\ntv.box.host = \"den.local\"\n")
+	l.tools["ufw"], l.tools["sunshine"] = true, true
+	l.write(os.Getenv("HOME")+sunshine, "")
+	rules := l.root + "/etc/ufw/user.rules"
+	denied := "### tuple ### deny any any 0.0.0.0/0 any 0.0.0.0/0 in\n### tuple ### allow any any 0.0.0.0/0 any 0.0.0.0/0 in\n"
+	for _, peer := range []string{"192.0.2.10", ""} {
+		l.probe = func(context.Context, string, int) portReply { return portReply{open: peer != "", peer: peer} }
+		who := cmp.Or(peer, "den.local")
+		for _, tc := range []struct{ rules, casting, screen string }{
+			{denied, "sudo ufw insert 1 allow from " + peer + " to any port 8765", "sudo ufw insert 1 allow proto udp from " + peer + " to any port 47998:48000"},
+			{"", numbers, numbers},
+		} {
+			if peer == "" {
+				tc.casting, tc.screen = numbers, numbers
+			}
+			l.write(rules, tc.rules)
+			for group, fix := range map[string]string{"casting": tc.casting, "screen": tc.screen} {
+				if got := l.check(group, title); got.Status != Fail || !strings.Contains(got.Detail, " "+who+" ") || !strings.HasSuffix(got.Fix, fix) {
+					t.Errorf("at %q, %s: %+v; want the fix to end %q", peer, group, got, fix)
+				}
+			}
+		}
+	}
+	// The rule for its address is found too
+	l.probe = func(context.Context, string, int) portReply { return portReply{open: true, peer: "192.0.2.10"} }
+	l.write(rules, "### tuple ### allow any any 0.0.0.0/0 any 192.0.2.10 in\n")
+	for _, group := range []string{"casting", "screen"} {
+		if got := l.check(group, title); got.Status != OK {
+			t.Errorf("allowed by its address, %s: %+v", group, got)
 		}
 	}
 }

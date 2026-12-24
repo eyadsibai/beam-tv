@@ -16,7 +16,7 @@ import (
 )
 
 // checkCasting is about the cast service, and whether the firewall lets each TV fetch from it.
-func (d *Doctor) checkCasting(ctx context.Context, r *Report, h house) {
+func (d *Doctor) checkCasting(ctx context.Context, r *Report, h house, answered map[address]portReply) {
 	dir, err := runtime.Find("cast")
 	switch {
 	case err != nil:
@@ -63,6 +63,7 @@ func (d *Doctor) checkCasting(ctx context.Context, r *Report, h house) {
 			continue
 		}
 		title := "firewall lets " + name + " in"
+		host, fix, named := ruleHost(tv, answered)
 		rules, readable := all.of(host)
 		said := unsettled
 		if readable {
@@ -75,12 +76,15 @@ func (d *Doctor) checkCasting(ctx context.Context, r *Report, h house) {
 			r.add("casting", Warn, title, "can't tell from ufw's rules whether "+host+" may fetch what's cast (port "+port+")",
 				"sudo ufw status numbered   (the first rule that matches wins)")
 		case ufwVerdict(rules, host, port, true) == allowed:
+			first := " or: sudo ufw insert 1 allow from " + host + " to any port " + port
+			if named {
+				first = "; " + fix
+			}
 			r.add("casting", Fail, title, "an earlier ufw rule blocks "+host+" from fetching what's cast (port "+port+
-				"), before the one that allows it", "sudo ufw status numbered, then delete that rule or: sudo ufw insert 1 allow from "+
-				host+" to any port "+port)
+				"), before the one that allows it", "sudo ufw status numbered, then delete that rule"+first)
 		default:
 			r.add("casting", Fail, title, "ufw blocks "+host+" from fetching what's cast (port "+port+")",
-				"rimokon -t "+name+" firewall")
+				fix)
 		}
 	}
 }

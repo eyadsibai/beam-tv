@@ -156,7 +156,7 @@ func (d *Doctor) checkCEC(r *Report, group, host string) {
 
 // checkScreen is about the wireless screen: Linux, an LG or Android TV, Sunshine, and on LG a
 // Developer Mode session.
-func (d *Doctor) checkScreen(ctx context.Context, r *Report, h house) {
+func (d *Doctor) checkScreen(ctx context.Context, r *Report, h house, answered map[address]portReply) {
 	tvs := h.tvs
 	skip := func(why string) { r.add("screen", Skip, "wireless screen", why, "") }
 	has := func(kind string) bool {
@@ -184,7 +184,7 @@ func (d *Doctor) checkScreen(ctx context.Context, r *Report, h house) {
 			r.Checks = append(r.Checks, DevMode(ctx, tv, d.DevMode))
 		}
 	}
-	d.checkSunshinePorts(ctx, r, tvs, d.screensTV(h))
+	d.checkSunshinePorts(ctx, r, tvs, d.screensTV(h), answered)
 	r.add("screen", Skip, "moonlight on the TV", "the doctor doesn't ask the TV",
 		"rimokon screen setup   (checks Moonlight and the pairing, and pairs)")
 }

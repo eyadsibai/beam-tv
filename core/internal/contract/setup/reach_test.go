@@ -3,6 +3,7 @@
 package setup
 
 import (
+	"encoding/hex"
 	"encoding/json"
 	"os"
 	"runtime"
@@ -24,6 +25,8 @@ const (
 	udpRule  = "### tuple ### allow udp 47998:48000 0.0.0.0/0 any 192.0.2.9 in comment=00\n"
 	addTCP   = "ufw allow proto tcp from 192.0.2.9 to any port 47984,47989,48010 comment rimokon: rimokon screen (tcp 47984,47989,48010)"
 	addUDP   = "ufw allow proto udp from 192.0.2.9 to any port 47998:48000 comment rimokon: rimokon screen (udp 47998:48000)"
+	delTCP   = "ufw delete allow proto tcp from 192.0.2.9 to any port 47984,47989,48010"
+	delUDP   = "ufw delete allow proto udp from 192.0.2.9 to any port 47998:48000"
 	okTCP    = "ok:       rimokon screen (tcp 47984,47989,48010)\n"
 	okUDP    = "ok:       rimokon screen (udp 47998:48000)\n"
 	okCast   = "ok:       rimokon cast (tcp+udp 8765)\n"
@@ -86,12 +89,46 @@ func TestFirewall_TheWirelessScreensPorts(t *testing.T) {
 
 func TestFirewall_TheWirelessScreensPortsClosedAgain(t *testing.T) {
 	h := newScreenFirewall(t)
-	const delTCP, delUDP = "ufw delete allow proto tcp from 192.0.2.9 to any port 47984,47989,48010", "ufw delete allow proto udp from 192.0.2.9 to any port 47998:48000"
 	h.ufw(rule+tcpRule+udpRule, false)
 	h.firewall([]string{"firewall", "remove"}, 0, "removing: rimokon cast (tcp+udp 8765)\nremoving: rimokon screen (tcp 47984,47989,48010)\nremoving: rimokon screen (udp 47998:48000)\n",
 		asksFor(deleted, delTCP, delUDP), deleted, delTCP, delUDP)
 	h.ufw("", false)
 	h.firewall([]string{"firewall", "remove"}, 0, "", asksFor())
+}
+
+// commented is a rule with a comment, which ufw keeps in hex.
+func commented(rule, comment string) string {
+	before, _, _ := strings.Cut(strings.TrimSuffix(rule, "\n"), " comment=")
+	return before + " comment=" + hex.EncodeToString([]byte(comment)) + "\n"
+}
+
+// A rule that lets everything in doesn't keep Rimokon's own from going, and it's said to stay.
+func TestFirewall_ClosedAgainWithEverythingAllowed(t *testing.T) {
+	h := newScreenFirewall(t)
+	const everything = "### tuple ### allow any any 0.0.0.0/0 any 192.0.2.9 in\n"
+	const stays = "a rule of ufw still allows everything from 192.0.2.9: sudo ufw status numbered\n"
+	h.ufw(rule+everything+udpRule, false)
+	h.firewall([]string{"firewall", "remove"}, 0, "removing: rimokon cast (tcp+udp 8765)\nremoving: rimokon screen (udp 47998:48000)\n"+stays,
+		asksFor(deleted, delUDP), deleted, delUDP)
+	h.ufw(everything, false)
+	h.firewall([]string{"firewall", "remove"}, 0, stays, asksFor())
+}
+
+// The ports may have changed since: Rimokon's rules for this TV go by their comment. Another
+// TV's stay, and so do the user's own.
+func TestFirewall_ClosedAgainAfterThePortsChanged(t *testing.T) {
+	h := newScreenFirewall(t)
+	other := strings.NewReplacer("47984,47989,48010", "49995,50000,50021", "47998:48000", "50009:50011", "8765", "9000").Replace
+	oldCast := commented(other(rule), "beam: beam cast (tcp+udp 9000)") // from before the new name
+	oldTCP := commented(other(tcpRule), "rimokon: rimokon screen (tcp 49995,50000,50021)")
+	oldUDP := commented(other(udpRule), "rimokon: rimokon screen (udp 50009:50011)")
+	theirs := commented(strings.Replace(oldTCP, "192.0.2.9 ", "192.0.2.99 ", 1), "rimokon: rimokon screen (tcp 49995,50000,50021)") +
+		commented(strings.Replace(oldUDP, "50009:50011", "60000", 1), "my game") +
+		"### tuple ### allow tcp 60001 0.0.0.0/0 any 192.0.2.9 in\n"
+	h.ufw(theirs+oldCast+oldTCP+oldUDP+tcpRule, false)
+	h.firewall([]string{"firewall", "remove"}, 0, "removing: rimokon cast (tcp+udp 9000)\nremoving: rimokon screen (tcp 49995,50000,50021)\n"+
+		"removing: rimokon screen (udp 50009:50011)\nremoving: rimokon screen (tcp 47984,47989,48010)\n",
+		asksFor(other(deleted), other(delTCP), other(delUDP), delTCP), other(deleted), other(delTCP), other(delUDP), delTCP)
 }
 
 // The offer is for a wireless screen that's in use, on a TV that can show it.

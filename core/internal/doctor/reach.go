@@ -24,7 +24,7 @@ func ScreenReach(ctx context.Context, tv *config.Dict) []Check {
 	}
 	d, r := New(), &Report{}
 	d.checkRoute(ctx, r, tv, nil)
-	d.checkSunshinePorts(ctx, r, []*config.Dict{tv}, tv.Value("name"))
+	d.checkSunshinePorts(ctx, r, []*config.Dict{tv}, tv.Value("name"), nil)
 	return r.Checks
 }
 
@@ -36,16 +36,7 @@ func (d *Doctor) checkRoute(ctx context.Context, r *Report, tv *config.Dict, ans
 		return
 	}
 	add := func(status Status, detail, fix string) { r.add("tv "+tv.Value("name"), status, "route", detail, fix) }
-	at, err := netip.ParseAddr(host)
-	if err != nil {
-		ports, _ := portsOf(tv)
-		for _, p := range ports {
-			if ip, err := netip.ParseAddr(answered[address{host, p}].peer); err == nil {
-				at = ip
-			}
-		}
-	}
-	at = at.Unmap()
+	at := addressOf(tv, answered)
 	switch {
 	case at.IsLoopback() || at.IsLinkLocalUnicast(): // on this computer, or with no way but its own network
 		return
@@ -53,7 +44,7 @@ func (d *Doctor) checkRoute(ctx context.Context, r *Report, tv *config.Dict, ans
 		add(Skip, "not checked: ip isn't installed", "")
 		return
 	case !at.IsValid():
-		add(Skip, "not checked: a TV that doesn't answer has no address behind its name", "")
+		add(Skip, "not checked: the address behind its name isn't known", "")
 		return
 	}
 	way, ok := d.wayTo(ctx, at)
@@ -72,6 +63,37 @@ func (d *Doctor) checkRoute(ctx context.Context, r *Report, tv *config.Dict, ans
 		add(Fail, "what this computer sends to "+at.String()+" leaves through "+way.dev+", not through "+way.home+
 			", where the TV is: the TV gets no answer from it, so casting and the wireless screen don't work", fix)
 	}
+}
+
+// addressOf is the TV's address: the one it's set up with, or for a name the one it answered at,
+// the zero one when that isn't known.
+func addressOf(tv *config.Dict, answered map[address]portReply) netip.Addr {
+	host := tv.Value("host")
+	if ip, err := netip.ParseAddr(host); err == nil {
+		return ip.Unmap()
+	}
+	ports, _ := portsOf(tv)
+	for _, p := range ports {
+		if ip, err := netip.ParseAddr(answered[address{host, p}].peer); err == nil {
+			return ip.Unmap().WithZone("")
+		}
+	}
+	return netip.Addr{}
+}
+
+// ruleHost is the TV as a rule of ufw has it, its address where that's known (else named is
+// true, and ufw takes no rule for it), and what adds the rules it's missing: rimokon firewall
+// refuses a name too.
+func ruleHost(tv *config.Dict, answered map[address]portReply) (host, fix string, named bool) {
+	host, fix = tv.Value("host"), "rimokon -t "+tv.Value("name")+" firewall"
+	if _, err := netip.ParseAddr(host); err == nil {
+		return host, fix, false
+	}
+	fix = "a firewall rule needs its address, in numbers (or run: rimokon setup)"
+	if at := addressOf(tv, answered); at.IsValid() {
+		return at.String(), fix, false
+	}
+	return host, fix, true
 }
 
 // way is how this computer's answers reach an address: the interface they leave through, and
@@ -150,7 +172,7 @@ func (d *Doctor) leaves(ctx context.Context, to netip.Addr, from ...string) stri
 
 // checkSunshinePorts is whether the firewall lets the TVs reach Sunshine, once the wireless
 // screen has been on. picked is the TV it goes to; another may never be meant for it.
-func (d *Doctor) checkSunshinePorts(ctx context.Context, r *Report, tvs []*config.Dict, picked string) {
+func (d *Doctor) checkSunshinePorts(ctx context.Context, r *Report, tvs []*config.Dict, picked string, answered map[address]portReply) {
 	ports, used := screen.SunshinePorts(filepath.Dir(config.ConfigDir()))
 	if !used || !d.ufwIsOn(ctx) {
 		return
@@ -171,6 +193,7 @@ func (d *Doctor) checkSunshinePorts(ctx context.Context, r *Report, tvs []*confi
 			r.add("screen", Skip, title, "not checked: its address isn't in the config", "rimokon setup")
 			continue
 		}
+		host, fix, named := ruleHost(tv, answered)
 		var shut, unclear []screen.Ports
 		denied := true // by a rule before one that allows it
 		for _, p := range ports {
@@ -192,10 +215,14 @@ func (d *Doctor) checkSunshinePorts(ctx context.Context, r *Report, tvs []*confi
 			for _, p := range shut {
 				insert = append(insert, "sudo ufw insert 1 allow proto "+p.Proto+" from "+host+" to any port "+p.Rule)
 			}
+			first := " or: " + strings.Join(insert, " && ")
+			if named {
+				first = "; " + fix
+			}
 			r.add("screen", status, title, "an earlier ufw rule blocks "+host+" from Sunshine ("+screen.ListPorts(shut)+"), before the one that allows it",
-				"sudo ufw status numbered, then delete that rule or: "+strings.Join(insert, " && "))
+				"sudo ufw status numbered, then delete that rule"+first)
 		case len(shut) > 0:
-			r.add("screen", status, title, "ufw blocks "+host+" from Sunshine ("+screen.ListPorts(shut)+")", "rimokon -t "+name+" firewall")
+			r.add("screen", status, title, "ufw blocks "+host+" from Sunshine ("+screen.ListPorts(shut)+")", fix)
 		case len(unclear) > 0:
 			r.add("screen", Warn, title, "can't tell from ufw's rules whether "+host+" may reach Sunshine ("+screen.ListPorts(unclear)+")",
 				"sudo ufw status numbered   (the first rule that matches wins)")

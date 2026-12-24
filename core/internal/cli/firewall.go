@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"net/netip"
@@ -179,6 +180,9 @@ func (b *beam) firewall(ctx context.Context, name, action string) int {
 			return strings.Contains(t+" ", rule)
 		})
 	}
+	if action == "remove" {
+		return b.closeFirewall(ctx, ip, string(rules), lets("any", "any"))
+	}
 	if lets("any", "any") {
 		fmt.Fprintf(b.stdout, "the firewall already allows everything from %s\n", ip)
 		return 0
@@ -186,17 +190,9 @@ func (b *beam) firewall(ctx context.Context, name, action string) int {
 	port := strconv.Itoa(discover.CastingPort())
 	rule := []string{"allow", "from", ip.String(), "to", "any", "port", port}
 	what := "rimokon cast (tcp+udp " + port + ")"
-	there := lets("any", port)
-	switch {
-	case action == "remove" && there:
-		fmt.Fprintln(b.stdout, "removing: "+what)
-		if !b.sudo(ctx, os.Stdout, append([]string{"ufw", "delete"}, rule...)...) {
-			return b.die("ufw didn't remove it")
-		}
-	case action == "remove":
-	case there:
+	if lets("any", port) {
 		fmt.Fprintln(b.stdout, "ok:       "+what)
-	default:
+	} else {
 		fmt.Fprintln(b.stdout, "adding:   "+what)
 		if !b.sudo(ctx, io.Discard, append(append([]string{"ufw"}, rule...), "comment", naming.New+": "+what)...) {
 			return b.die("ufw didn't add it, so the TV still can't reach this machine")
@@ -206,31 +202,58 @@ func (b *beam) firewall(ctx context.Context, name, action string) int {
 	if kind := tv.Value("kind"); kind != "lg" && kind != "androidtv" {
 		return 0
 	}
-	return b.screenPorts(ctx, name, action, ip, string(rules), lets)
+	return b.screenPorts(ctx, name, ip, string(rules), lets)
+}
+
+// ourRule is a rule as ufw keeps it, of the shape Rimokon adds: from one address, to ports.
+var ourRule = regexp.MustCompile(`^### tuple ### allow (any|tcp|udp) ([0-9][0-9,:]*) (\S+) any (\S+) in(?: comment=([0-9a-f]+))?$`)
+
+// ourComment is what Rimokon, or Beam before it, wrote at a rule.
+var ourComment = regexp.MustCompile(`^(?:rimokon: rimokon (?:cast|screen)|beam: beam cast) \(`)
+
+// closeFirewall takes away Rimokon's rules for the TV at ip: those for today's ports, and those
+// with its comment, whatever the ports were then. open is whether another lets everything in.
+func (b *beam) closeFirewall(ctx context.Context, ip netip.Addr, rules string, open bool) int {
+	today := map[string]bool{"any " + strconv.Itoa(discover.CastingPort()): true}
+	ports, _ := screen.SunshinePorts(filepath.Dir(config.ConfigDir()))
+	for _, p := range ports {
+		today[p.Proto+" "+p.Rule] = true
+	}
+	_, anywhere := ufwRules(ip)
+	for _, line := range tuples.FindAllString(rules, -1) {
+		m := ourRule.FindStringSubmatch(line)
+		if m == nil || m[3] != anywhere || m[4] != ip.String() {
+			continue
+		}
+		proto, port := m[1], m[2]
+		if comment, _ := hex.DecodeString(m[5]); !today[proto+" "+port] && !ourComment.Match(comment) {
+			continue
+		}
+		what, rule := "rimokon cast (tcp+udp "+port+")", []string{"ufw", "delete", "allow"}
+		if proto != "any" {
+			what, rule = "rimokon screen ("+proto+" "+port+")", append(rule, "proto", proto)
+		}
+		fmt.Fprintln(b.stdout, "removing: "+what)
+		if !b.sudo(ctx, os.Stdout, append(rule, "from", ip.String(), "to", "any", "port", port)...) {
+			return b.die("ufw didn't remove it")
+		}
+	}
+	if open {
+		fmt.Fprintf(b.stdout, "a rule of ufw still allows everything from %s: sudo ufw status numbered\n", ip)
+	}
+	return 0
 }
 
 // screenPorts is firewall for Sunshine's ports, which the TV reaches for the wireless screen:
 // opened only after a yes, and for the TV's address alone. there says whether ufw has a rule.
-func (b *beam) screenPorts(ctx context.Context, name, action string, ip netip.Addr, rules string, there func(proto, port string) bool) int {
+func (b *beam) screenPorts(ctx context.Context, name string, ip netip.Addr, rules string, there func(proto, port string) bool) int {
 	ports, used := screen.SunshinePorts(filepath.Dir(config.ConfigDir()))
+	if !used {
+		return 0
+	}
 	what := func(p screen.Ports) string { return "rimokon screen (" + p.Proto + " " + p.Rule + ")" }
 	rule := func(p screen.Ports) []string {
 		return []string{"allow", "proto", p.Proto, "from", ip.String(), "to", "any", "port", p.Rule}
-	}
-	if action == "remove" {
-		for _, p := range ports {
-			if !there(p.Proto, p.Rule) {
-				continue
-			}
-			fmt.Fprintln(b.stdout, "removing: "+what(p))
-			if !b.sudo(ctx, os.Stdout, append([]string{"ufw", "delete"}, rule(p)...)...) {
-				return b.die("ufw didn't remove it")
-			}
-		}
-		return 0
-	}
-	if !used {
-		return 0
 	}
 	var shut []screen.Ports
 	late := false // whether a rule before ours decides

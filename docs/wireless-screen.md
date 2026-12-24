@@ -41,7 +41,7 @@ It only does a step after you say yes, and only the steps that can be undone: tu
 
 Moonlight connects to this computer, so a firewall or a VPN here can keep the TV out while the remote still works. When no TV has connected, `rimokon screen on`, `extend` and `mirror` say what's in the way, or what to check when they can't tell; `rimokon screen status` does so once Sunshine has run for a minute. `rimokon doctor` has the details.
 
-- **Firewall:** with ufw on, `rimokon firewall` offers to let the TV's address, and no other, reach the ports Moonlight needs: TCP 47984, 47989 and 48010, and UDP 47998 to 48000 (they move with `port` in Sunshine's settings). It asks first, once the wireless screen has been on. Port 47990, Sunshine's own page, stays closed. `rimokon firewall remove` takes the rules away again.
+- **Firewall:** with ufw on, `rimokon firewall` offers to let the TV's address, and no other, reach the ports Moonlight needs: TCP 47984, 47989 and 48010, and UDP 47998 to 48000 (they move with `port` in Sunshine's settings). It asks first, once the wireless screen has been on. Port 47990, Sunshine's own page, stays closed. `rimokon firewall remove` takes the rules away again, those for casting too, also when the ports have changed since.
 - **VPN:** a VPN that takes your home network too, such as Tailscale accepting another computer's subnet routes, carries off this computer's answers to the TV. See [Troubleshooting](troubleshooting.md).
 
 ### Pairing from the terminal: `rimokon screen pair`
