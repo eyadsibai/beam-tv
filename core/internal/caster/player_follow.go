@@ -110,11 +110,23 @@ func (p *queuePlayer) recounts(l looked, now time.Time) {
 // unanswered is for a look that got no answer.
 func (p *queuePlayer) unanswered(l looked) {
 	p.heard.clock.sameSince = time.Time{}
-	if p.heard.unknowns++; p.heard.unknowns > looksLost || l.gone {
+	switch p.heard.unknowns++; {
+	case p.heard.unknowns > looksLost || l.gone:
 		p.savePosition()
 		p.halt()
 		p.set("stopped", "Lost the TV")
+	case p.state == "starting" && p.heard.silent(p.now()):
+		p.fail(p.unplayed(true))
 	}
+}
+
+// unplayed is why the video hasn't started in time. silent: the TV answers nothing, either.
+func (p *queuePlayer) unplayed(silent bool) error {
+	if why := p.server.Refused(); why != nil {
+		return why
+	}
+	a := p.attempt
+	return unplayed(p.tv.screen.played(), a != nil && a.sent != nil && a.sent.Reached(), silent)
 }
 
 // heeds goes by a TV that plays, is paused or loads, once that belongs to what it was last told: its
@@ -346,12 +358,8 @@ func (p *queuePlayer) pollStart(l looked) {
 		}
 	case stopped && l.why == "FINISHED" && p.on.mode != "app" && now.After(p.heard.graceEnd):
 		p.finished() // a short one, over between two looks: it's what we loaded
-	case now.After(p.heard.deadline) && p.server.Refused() != nil:
-		p.fail(p.server.Refused())
-	case now.After(p.heard.deadline) && fetched.Bytes > 0: // so it isn't the firewall
-		p.fail(errors.New("The TV fetched the start of the video but didn't play it"))
 	case now.After(p.heard.deadline):
-		p.fail(errors.New("The TV didn't start playing. If it never fetched the video, run: rimokon firewall"))
+		p.fail(p.unplayed(false))
 	}
 }
 

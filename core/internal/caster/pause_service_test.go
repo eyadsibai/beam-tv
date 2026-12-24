@@ -274,7 +274,7 @@ func TestAQuitUnlessSomethingIsOn(t *testing.T) {
 		s, dir, ended := within(t, p, nil)
 		begin := at(t, s, action{what: "play", do: play(p)})
 		answer := make(chan *py.Object, 1)
-		go func() { o, _ := asks(t, dir, quitUnlessOn()); answer <- o }()
+		go func() { o, _ := asks(t, dir, quitUnlessOn(time.Now().Add(time.Minute))); answer <- o }()
 		waits(t, s, 2)
 		begin()
 		if o := <-answer; o.Get("ok") == true || text(o.Get("error")) == "" || text(py.AsObject(o.Get("state")).Get("state")) != "playing" {
@@ -303,7 +303,7 @@ func TestAQuitUnlessSomethingIsOn(t *testing.T) {
 			s, dir, ended := within(t, p, func(s *Service) { s.replyWait = 3 * time.Second })
 			begin := at(t, s)
 			quit, played := make(chan *py.Object, 1), make(chan *py.Object, 1)
-			go func() { o, _ := asks(t, dir, quitUnlessOn()); quit <- o }()
+			go func() { o, _ := asks(t, dir, quitUnlessOn(time.Now().Add(time.Minute))); quit <- o }()
 			waits(t, s, 1)
 			go func() { o, _ := asks(t, dir, request("play", []any{"a.mp4"}, nil)); played <- o }()
 			waits(t, s, 2)
@@ -353,6 +353,38 @@ func TestPauseLeavesAVideoThatHasJustStarted(t *testing.T) {
 		t.Errorf("%v, not %v", err, ErrPlaying)
 	}
 	if o, err := asks(t, dir, request("status", nil, nil)); err != nil || text(py.AsObject(o.Get("state")).Get("state")) != "playing" {
+		t.Errorf("then %v, %v", o, err)
+	}
+}
+
+// One that's held up by something slow until Pause has given up isn't ended by it afterwards: what
+// it was told is still among its commands, and is too late (#775).
+func TestPauseThatGaveUpEndsNothingLater(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	s, dir, ended := within(t, &pretend{state: "idle", index: -1}, nil)
+	let, busy := make(chan struct{}), make(chan struct{})
+	begin := sync.OnceFunc(func() { close(let) })
+	t.Cleanup(begin)
+	s.actions <- action{what: "seek", do: func() error { close(busy); <-let; return nil }}
+	<-busy
+	if _, err := (&client{dir: dir, helloWait: 5 * time.Second}).pause(time.Second); !errors.Is(err, ErrServiceStays) {
+		t.Fatalf("%v, not %v", err, ErrServiceStays)
+	}
+	if len(s.actions) != 1 {
+		t.Fatalf("%d commands wait, want the quit", len(s.actions))
+	}
+	begin()
+	done := make(chan struct{})
+	s.actions <- action{what: "seek", do: func() error { close(done); return nil }}
+	select {
+	case <-done:
+	case err := <-ended:
+		ended <- err // for the cleanup
+		t.Fatal("it ended, though Pause had given up on it")
+	case <-time.After(10 * time.Second):
+		t.Fatal("it does nothing more")
+	}
+	if o, err := asks(t, dir, request("status", nil, nil)); err != nil || o.Get("ok") != true {
 		t.Errorf("then %v, %v", o, err)
 	}
 }

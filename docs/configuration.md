@@ -98,7 +98,7 @@ The following table maps the former setting names to TOML keys. In the environme
 | `CAST_HWENC` | `cast.hwenc` | string | `auto` (default), `vaapi`, `nvenc`, `videotoolbox` (Mac), or `off` (CPU libx264) |
 | `DLNA_PORT` | `cast.dlna_port` | integer | 8765; a value of 0 requests a kernel-selected port when casting starts. With a configured network TV and ufw running, `rimokon doctor` advises setting a fixed port. `rimokon firewall` refuses a changing port |
 | `CAST_PROXY_DNS` | `cast.proxy_dns` | boolean | false; see the proxy and debugging notes below |
-| `CAST_DEBUG` | `cast.debug` | boolean | false; logs the TV’s requests, its playback states while a video starts, and a DLNA TV’s answer to Play |
+| `CAST_DEBUG` | `cast.debug` | boolean | false; logs the TV’s requests, its playback states while a video starts, and its answer to Play (a Cast device’s to the load too) |
 | `TV_SCREEN_LAYOUT` | `screen.layout` | string | `extend` (default) or `mirror` |
 | `TV_SCREEN_MODE` | `screen.mode` | string | `3840x2160@60`; mode syntax remains the screen tool's |
 | `TV_SCREEN_SCALE` | `screen.scale` | number (integer or finite float) | 2; positive scale |
@@ -215,7 +215,7 @@ Rimokon searches the network only when you run `rimokon discover` or `rimokon se
 - Set `disabled = true` under `[discovery]` or run a command with `RIMOKON_NO_DISCOVERY=1` to disable discovery. This stops mDNS, searches by `rimokon discover` and undirected `rimokon setup`, and Wake-on-LAN broadcast beyond this computer. TVs and speakers explicitly addressed in settings or the process environment still work, as does directed setup against a loopback simulator. This setting is not a network sandbox and does not restrict explicitly addressed devices or external tools such as soco-cli. Tests set it by default and use [sealed networks](../CONTRIBUTING.md#tests) for discovery tests.
 - `LGTV_DEBUG=1 rimokon tv status` prints LG connection, pairing and command timings to stderr for one invocation. Use `RIMOKON_DEBUG=1 rimokon <command>` for one invocation's detailed log. For persistent DEBUG logging, run `rimokon logs --debug-on` or set `debug = true` under `[log]`. Use `rimokon logs --debug-off` to turn it off.
 - Proxy variables are `http_proxy`, `https_proxy`, `ftp_proxy`, `all_proxy`, `no_proxy` or their uppercase forms. Keep credentials in the private process environment. When only the proxy can resolve a name (for instance split DNS), use `proxy_dns = true` under `[cast]` or the environment override `CAST_PROXY_DNS=1`. Rimokon gives those names to the proxy and cannot check where they resolve. Other names still use the addresses Rimokon checked. See [troubleshooting](troubleshooting.md) for the restrictions.
-- To log the TV's requests, the playback states it reports while a video starts, and a DLNA TV's answer to Play (with how long it took) to `~/.local/state/cast/daemon.log`, set `debug = true` under `[cast]` (or `CAST_DEBUG=1` in the environment). Stop the caster with `rimokon cast quit` first so the next command starts it with the changed settings.
+- To log the TV's requests, the playback states it reports while a video starts, and its answer to Play (a Cast device's to the load too) with how long it took, to `~/.local/state/cast/daemon.log`, set `debug = true` under `[cast]` (or `CAST_DEBUG=1` in the environment). Stop the caster with `rimokon cast quit` first so the next command starts it with the changed settings.
 
 ## Security notes
 

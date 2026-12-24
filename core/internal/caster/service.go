@@ -444,9 +444,13 @@ func (s *Service) end() {
 	s.safely("quit", func() error { s.player.End(); return nil })
 }
 
-// endUnlessOn ends the service if nothing is playing or paused. It's one of the player's commands,
-// so nothing starts between the look and the end.
-func (s *Service) endUnlessOn() error {
+// endUnlessOn ends the service if nothing is playing or paused, and it isn't past by yet (in Unix
+// milliseconds; 0 for any time). It's one of the player's commands, so nothing starts between the
+// look and the end.
+func (s *Service) endUnlessOn(by float64) error {
+	if by > 0 && float64(time.Now().UnixMilli()) > by { // it came late to this, and its client has given up
+		return refusal("it's too late to end the background service")
+	}
 	if st := s.player.Status(); active(st.doing()) {
 		return refusal("something is playing or paused")
 	}
@@ -563,7 +567,7 @@ func (s *Service) serve(c net.Conn) {
 		}
 		do := func() error { return s.do(cmd, args, opts) }
 		if cmd == "quit" {
-			do = s.endUnlessOn
+			do = func() error { return s.endUnlessOn(number(opts.Get("by"))) }
 		}
 		reply := make(chan *py.Object, 1)
 		late := time.After(s.replyWait)

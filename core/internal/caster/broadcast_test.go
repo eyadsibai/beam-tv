@@ -91,6 +91,7 @@ func (c *couch) stop() {
 }
 func (c *couch) pause()             { c.tell("pause", func() { c.say.state = "PAUSED_PLAYBACK" }) }
 func (c *couch) play(time.Duration) { c.tell("play", func() { c.say.state = "PLAYING" }) }
+func (c *couch) played() toPlay     { return toPlay{} }
 func (c *couch) seek(to float64) bool {
 	if c.slow != nil {
 		<-c.slow

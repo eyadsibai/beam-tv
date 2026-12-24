@@ -30,6 +30,7 @@ type Sent struct {
 
 	mu      sync.Mutex
 	fetches map[string]*Fetch // of a conversion, by the address of the TV that fetched it
+	asked   map[string]bool   // the same, of the TVs that fetched a file, whatever parts of it
 }
 
 // Fetch counts all bytes received and tracks the most recent continuous run of reads.
@@ -53,6 +54,32 @@ func (v *Sent) Fetched(ips ...string) (f Fetch) {
 		}
 	}
 	return f
+}
+
+// Reached says whether a TV has got anything of it at all, a file or a conversion, at these addresses
+// (all, when none are given).
+func (v *Sent) Reached(ips ...string) bool {
+	if v.Fetched(ips...).Bytes > 0 {
+		return true
+	}
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	for ip := range v.asked {
+		if len(ips) == 0 || slices.Contains(ips, ip) {
+			return true
+		}
+	}
+	return false
+}
+
+// asks notes that the TV at this address is sent some of the file.
+func (v *Sent) asks(from string) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if v.asked == nil {
+		v.asked = map[string]bool{}
+	}
+	v.asked[from] = true
 }
 
 // took notes that the TV at this address has taken n more bytes of it.
