@@ -77,3 +77,91 @@ func TestInsist(t *testing.T) {
 		t.Errorf("a search that doesn't insist asked %d times", n)
 	}
 }
+
+// A search that repeats its requests runs beside the read of the address the player had last
+// (#854). Whichever finds it ends the other at once, and so does a stop.
+func TestInsistBesideTheDirectRead(t *testing.T) {
+	const soon = 700 * time.Millisecond // before a second request, or the end of the direct read's own second
+	stopped := func(t *testing.T, r *rendererFixture) {
+		t.Helper()
+		select {
+		case <-r.stopped:
+		case <-time.After(soon):
+			t.Error("the direct read goes on")
+		}
+	}
+	// silent is no further request, past when the next was due
+	silent := func(t *testing.T, asked interface{ Load() int32 }) {
+		t.Helper()
+		n := asked.Load()
+		time.Sleep(1300 * time.Millisecond)
+		if now := asked.Load(); now != n {
+			t.Errorf("the search goes on: %d requests, then %d", n, now)
+		}
+	}
+	known := func(t *testing.T) *rendererFixture {
+		r := rendererWithFirewall(t)
+		r.open(t, r.first)
+		return r
+	}
+	t.Run("the direct read finds it", func(t *testing.T) {
+		r := known(t)
+		r.ssdp.Enable(false)
+		ctx, asked := Insist(t.Context())
+		start := time.Now()
+		p, err := FindPlayer(ctx, r.host, 0)
+		if took := time.Since(start); err != nil || p.ctrl != r.first+"/control" || took > soon {
+			t.Fatalf("%v, %v after %v", p, err, took)
+		}
+		silent(t, asked)
+	})
+	t.Run("the search finds it", func(t *testing.T) {
+		r := known(t)
+		r.moved.Store(true)
+		r.hang.Store(true)
+		ctx, asked := Insist(t.Context())
+		start := time.Now()
+		p, err := FindPlayer(ctx, r.host, 0)
+		if took := time.Since(start); err != nil || p.ctrl != r.second+"/control" || took > soon {
+			t.Fatalf("%v, %v after %v", p, err, took)
+		}
+		stopped(t, r)
+		silent(t, asked)
+	})
+	t.Run("a later request finds it, somewhere else", func(t *testing.T) {
+		r := known(t)
+		r.moved.Store(true)
+		r.changed.Store(true) // so the direct read, which answers, doesn't count
+		r.ssdp.Enable(false)
+		time.AfterFunc(500*time.Millisecond, func() { r.ssdp.Enable(true) })
+		ctx, asked := Insist(t.Context())
+		start := time.Now()
+		p, err := FindPlayer(ctx, r.host, 0)
+		if took := time.Since(start); err != nil || p.ctrl != r.second+"/control" || took < 900*time.Millisecond || took > 2*time.Second || asked.Load() != 2 {
+			t.Fatalf("%v, %v after %v and %d requests", p, err, took, asked.Load())
+		}
+		silent(t, asked)
+	})
+	t.Run("a stop", func(t *testing.T) {
+		r := known(t)
+		r.ssdp.Enable(false)
+		r.hang.Store(true)
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		ctx, asked := Insist(ctx)
+		done := make(chan error, 1)
+		go func() { _, err := FindPlayer(ctx, r.host, 0); done <- err }()
+		<-r.started
+		cancel()
+		select {
+		case err := <-done:
+			if !errors.Is(err, context.Canceled) {
+				t.Error(err)
+			}
+		case <-time.After(soon):
+			t.Fatal("it goes on")
+		}
+		stopped(t, r)
+		silent(t, asked)
+	})
+}
