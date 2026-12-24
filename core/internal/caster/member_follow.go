@@ -102,6 +102,7 @@ func (m *member) lookStart(l looked, settled bool) {
 	now = g.now()
 	switch {
 	case !plays && loading(l.state) && fetched.flowing(now): // it plays, as the player's
+		confirmRecent(g.history, m.tv)
 		m.heard.stuck = true
 		m.do(func() {
 			m.asked.pending, m.asked.owes = 0, true
@@ -113,6 +114,7 @@ func (m *member) lookStart(l looked, settled bool) {
 			g.log("INFO", "broadcast: "+m.name+": starting: the TV fetches the stream as it plays it, so it plays")
 		}
 	case plays:
+		confirmRecent(g.history, m.tv)
 		m.firstPlays(l, at, known)
 	case why != nil:
 		m.tv.screen.stopOurs()

@@ -88,6 +88,37 @@ On an LG TV that has just woken, casting retries renderer discovery within a min
 - **A jump on an LG TV** can land some seconds before the time you asked for, because the TV can only start at certain pictures of the video (keyframes). `rimokon cast status` then shows where the TV really is. If a jump forward, such as `rimokon cast seek +10`, lands before where you were, Rimokon tries once more. With several TVs it doesn't, so that they stay together.
 - **A pause that comes too late:** if the video is already over when you pause it, in its last second say, the queue stops at the next video, paused, until you resume it. If nobody does for an hour, `rimokon cast status` may say `idle`, with that video marked; `rimokon cast resume` still starts it. While it waits there's nothing to jump in, so the cast windows offer no jump then, and `rimokon cast status --json` says `"waiting": true`. That goes for a pause made with Rimokon. After one from the TV's own remote the queue goes on, because Rimokon can't tell that from a TV that says it's paused at the end of each video.
 
+### Subtitle timing and recent plays
+
+For a video with subtitles on one TV, `rimokon cast sub-offset +0.5`
+delays the captions by half a second. Use `-0.5` to advance them, or
+`reset` to undo all adjustments for this queue item. The Cast window on
+Linux has the same controls. `rimokon cast status` shows the requested
+offset and whether it is pending. The JSON fields are `subtitle_offset_ms`
+and `subtitle_offset_pending`.
+
+Changing the offset leaves the video playing and the original file intact.
+Current receivers need a new load to pick up different captions. A seek
+in a converted stream loads them again. A direct seek does not. To reload
+from the beginning, use `rimokon cast restart`. The next queue item has its
+own timing, initially zero.
+
+`rimokon cast recent` lists confirmed plays by time, TV and title. Add
+`--json` for the same list with opaque IDs. Recording is **off by default**.
+On this computer, `rimokon cast recent enable` keeps up to 128 plays for
+30 days. Each TV in a broadcast gets an entry when playback is confirmed.
+The private file in `$XDG_STATE_HOME/cast/recent/` (normally
+`~/.local/state/cast/recent/`) can contain original paths and links,
+including private parameters. The list omits those references. Entries
+expire on access.
+
+- `rimokon cast recent remove ID` removes one entry.
+- `rimokon cast recent clear` clears the list without changing recording.
+- `rimokon cast recent disable` stops recording and keeps the list.
+  Add `--purge` to erase it too.
+
+These commands leave saved resume positions alone.
+
 ### One video on several TVs
 
 A broadcast plays one video, a file or a link, on several TVs at once, whatever their make:

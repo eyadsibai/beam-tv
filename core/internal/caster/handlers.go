@@ -144,11 +144,21 @@ func (v *Sent) serveSubs(w http.ResponseWriter, r *http.Request, path string, pa
 		webserve.Error(w, r, 404, "")
 		return
 	}
+	var from float64
 	if len(parts) > 3 { // /subs/<token>/t<seconds>/subtitles.vtt
 		if at := subsAtRe.FindStringSubmatch(parts[2]); at != nil {
 			n, _ := strconv.Atoi(at[1])
-			data = ShiftSubs(data, float64(n))
+			from = float64(n)
 		}
+	}
+	if v.delay != 0 {
+		data, err = v.delay.render(data, from)
+		if err != nil {
+			webserve.Error(w, r, 500, "")
+			return
+		}
+	} else {
+		data = ShiftSubs(data, from)
 	}
 	h := w.Header()
 	h["Content-Type"] = []string{"text/srt"}

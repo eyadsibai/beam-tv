@@ -37,6 +37,7 @@ func TestBeamCastDispatch(t *testing.T) {
 		})
 	}
 	for _, args := range [][]string{
+		{"sub-offset", "+0.5"}, {"recent", "--json"},
 		{"pause"}, {"resume"}, {"toggle"}, {"next"}, {"prev"}, {"jump", "3"}, {"restart"},
 		{"remove", "2"}, {"move", "2", "1"}, {"clear"}, {"stop"}, {"status", "--json"},
 		{"quit"}, {"add", "b.mkv"}, {"seek", "+30"}, {"--help"},

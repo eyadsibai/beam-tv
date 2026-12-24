@@ -1,13 +1,13 @@
 # Subtitle offset transport and integration (#268)
 
-The [approved subtitle design](https://github.com/eyadsibai/beam-tv/issues/268#issuecomment-7951161247)
+The [approved subtitle design](https://github.com/eyadsibai/rimokon/issues/268#issuecomment-7951161247)
 calls for a cumulative delay on the current queue item. A positive adjustment
 delays the captions and a negative adjustment advances them. The video's
 playback must continue when an offset is requested.
 
-This checkpoint implements the timing and immutable caption primitives. The
-public command, queue integration, status and Cast controls await coordination
-with the current player and broadcast changes.
+The command, Linux Cast controls and status expose the next-load behavior
+described in [Using Rimokon](../using-beam.md#subtitle-timing-and-recent-plays).
+Changing the value makes no request to the TV.
 
 ## Timing primitive
 
@@ -50,73 +50,34 @@ was refused. The passing characterization tests pin those observations.
 The simulators expose transport state and metadata. Actual subtitle
 rendering and live caption replacement on hardware remain unverified.
 
-The first supported behavior should therefore record the pending offset
-and apply it on the next explicit load. The offset command should issue
+Rimokon records the pending offset and applies it on the next explicit
+load. The offset command issues
 no media reload, pause, stop, seek or other device request. A future
 receiver-specific live implementation needs positive evidence that its
 caption replacement holds the same video session and playhead.
 
-## Remaining integration
+## Queue and receiver contract
 
-- `core/internal/caster/ready.go` defines the queue item. Add its
-  `subtitleOffset` value here. Each newly created item starts at zero.
-  Use the same item's value across seeks and conversions.
-- `queuePlayer.loadQueue` and `saveQueue` in `player.go` must keep the
-  current item's offset with its private queue, with zero for records
-  written before this feature. Other queue entries have independent
-  values. In `queuePlayer.Do`, update the current item's requested value
-  using the validated primitive and refuse an absent item or absent
-  subtitles. Mark it pending for the next explicit load. The player and
-  broadcast files are held by the merge lead's current caster work.
-- `queuePlayer.Status` and `broadcast.status` must report the requested
-  offset in signed seconds and whether it is pending. Track the offset
-  applied to the currently loaded captions separately. The message for
-  a receiver with no proven live replacement should say the adjustment
-  will apply on the next explicit load. Do not change the playback clock.
-- The video handoff in `queuePlayer.send` and the format/member handoff in
-  `broadcast.go` must pass an immutable applied-offset snapshot for an
-  explicit load. Direct file seeks that keep the current media session
-  retain the existing captions. A seek that explicitly creates a new
-  conversion can apply the queued offset on that load. Ordinary
-  automatic recovery must preserve the applied caption version until
-  an explicit load takes place. Broadcast members retain their own
-  active caption versions while sharing any applicable conversion.
-- The media server's `Sent`, `SubsPath`, `captions` and `serveSubs`
-  in `core/internal/caster/server.go` need the applied-offset snapshot
-  and an immutable versioned caption address. Recompute each caption
-  stream from the original source with the actual conversion start.
-  That computation replaces the existing conversion-start-only shift
-  for an adjusted item. A new explicit load must publish a distinct
-  caption token/version so the receiver cannot reuse cached old data.
-  Retire old assets when the owning load ends. This file is held by
-  another open PR.
-- Register `sub-offset` in `command.parse`, the service command-word
-  list, the cast help and completions once the queue operation exists.
-  The CLI parser and usage changes must follow the working service path.
-- The Cast controls in `macos/Sources/Beam/CastView.swift` and the
-  Linux Cast window need earlier/later/reset actions, the signed
-  requested offset and the pending/applied indication. Coordinate
-  frontend changes with the Linux application migration. Update the
-  README, usage, skills and site when the command is available.
+An item in `queue.json` has an optional `subtitle_offset_ms`. Older items
+default to zero. Each private media token gets an immutable copy of the
+requested offset when it is published. The HTTP handler combines that
+value with the conversion start exactly once. It reads the original file,
+then converts to WebVTT for Cast when requested. Re-fetching the active
+token after an adjustment returns the same captions.
+
+The queue status reports the requested milliseconds and whether they
+differ from the current load. A direct seek keeps the same token.
+Seeking in a converted stream replaces the token and uses the pending
+value. A restart explicitly reloads the current item. A broadcast or an
+item without a subtitle track refuses the adjustment.
 
 ## Verification
 
-Run these from inside Beam's sealed test environment, with discovery
-disabled and the hermetic home:
-
-```sh
-cd core
-BEAM_CONTRACT_STRICT=1 BEAM_NO_DISCOVERY=1 go test -race ./internal/caster -run '^(TestSubtitleOffset|TestItDecidesAsThePythonCastDid|TestAFileAndItsSubtitles)'
-BEAM_CONTRACT_STRICT=1 BEAM_NO_DISCOVERY=1 go test -race ./internal/contract/caster -run '^TestSubtitleOffsetTransport'
-```
-
-The eventual integration acceptance should verify offset adjustments and
-reset while a video is playing, persistence of the current item's value
-through an actual conversion seek, a new item's zero offset, pending and
-applied status, and no Stop or Load caused by an adjustment request. Test
-the chosen applied caption bytes through the real caster server and both
-receiver simulators. The lead can later check actual subtitle timing and
-uninterrupted playback on hardware with permission.
+The player tests exercise reset, queue persistence, a new item, and the
+absence of a reload or TV command. The DLNA integration test checks the
+original captions before a conversion seek and the actual shifted bytes
+served afterwards. The receiver probes above cover Cast and DLNA behavior
+in the simulators. Only a hardware test can verify what is rendered.
 
 Missing-subtitle lookup stays a separate consent and provider design.
 Whisper is a separate experiment.

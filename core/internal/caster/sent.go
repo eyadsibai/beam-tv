@@ -21,6 +21,7 @@ type Sent struct {
 	Subs    string      // a subtitle file, "" for none
 	Cast    bool        // for Cast devices: their web player needs to be let in from another site
 
+	delay  subtitleOffset // immutable for this load, including repeated HTTP requests
 	server *Server
 	token  string
 	ended  context.Context // done once it's taken back

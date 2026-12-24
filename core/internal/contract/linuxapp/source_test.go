@@ -235,3 +235,12 @@ func TestRenamedLinuxAppIdentity(t *testing.T) {
 		}
 	}
 }
+
+func TestCastSubtitleTimingActions(t *testing.T) {
+	src := readSource(t, "apps", "linux", "CastWindow.qml")
+	for _, s := range []string{`win.cs.subtitles && !win.cs.group`, `win.cs.subtitle_offset_pending`, `win.cs.subtitle_offset_ms`, `win.cast(["sub-offset",`, `"-0.5"`, `"+0.5"`, `"reset"`} {
+		if !strings.Contains(src, s) {
+			t.Errorf("Cast window lacks %s", s)
+		}
+	}
+}

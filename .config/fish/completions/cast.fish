@@ -9,6 +9,8 @@ complete -c cast -n __fish_use_subcommand -a seek -d 'Jump to a point, or N seco
 complete -c cast -n __fish_use_subcommand -a next -d 'Next in the queue'
 complete -c cast -n __fish_use_subcommand -a prev -d 'Previous in the queue'
 complete -c cast -n __fish_use_subcommand -a jump -d 'Play the nth in the queue'
+complete -c cast -n __fish_use_subcommand -a sub-offset -d 'Adjust subtitle timing on the next load'
+complete -c cast -n __fish_use_subcommand -a recent -d 'Manage private recent plays'
 complete -c cast -n __fish_use_subcommand -a restart -d 'Play the current video from the start'
 complete -c cast -n __fish_use_subcommand -a remove -d 'Remove the nth from the queue'
 complete -c cast -n __fish_use_subcommand -a move -d 'Move the nth to place m'

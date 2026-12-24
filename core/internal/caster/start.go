@@ -73,10 +73,13 @@ func (p *queuePlayer) start(n int, fromStart bool, to *py.Object) {
 			p.log("INFO", "switching to the TV at "+host+how)
 			p.leave(p.tv.screen)
 			// Nothing learned about the old one carries over: its addresses mustn't fetch from us
-			p.tv = tv{name: text(to.Get("tv")), host: host, via: via}
+			p.tv = tv{host: host, via: via}
 		}
+		// An explicit target can have a new name even when its address is unchanged.
+		p.tv.name = text(to.Get("tv"))
 	}
 	p.index = n
+	p.history = p.recentSession(p.items[n])
 	from := -1
 	if fromStart {
 		from = 0
@@ -235,7 +238,7 @@ func (p *queuePlayer) give(a *attempt) {
 	if a.sent != nil {
 		a.sent.Back()
 	}
-	a.sent = &Sent{File: a.video.file, Convert: a.video.convert, Subs: a.video.subs, Cast: p.tv.cast()}
+	a.sent = &Sent{delay: p.current().delay, File: a.video.file, Convert: a.video.convert, Subs: a.video.subs, Cast: p.tv.cast()}
 	p.server.Send(a.sent)
 }
 

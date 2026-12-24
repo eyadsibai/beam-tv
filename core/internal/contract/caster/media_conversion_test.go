@@ -527,3 +527,29 @@ func TestMediaCastWebVTT(t *testing.T) {
 		t.Fatalf("bad WebVTT: %q", b)
 	}
 }
+
+func TestMediaSubtitleOffsetAndRecent(t *testing.T) {
+	f := newFixture(t)
+	f.beamCast("recent", "enable").Want(0, "", "")
+	film := f.mediaFilm(mediaInfo(mediaAVI, "mpeg4", "aac"), object{"srt": mediaSRT})
+	f.play(film)
+	before := f.mediaPath()
+	actions := f.actions()
+	f.beamCast("sub-offset", "+0.5").Want(0, "Subtitle offset +0.500 s. This player cannot replace captions live. The offset takes effect on the next load.\n", "")
+	mediaEqual(t, f.mediaPath(), before)
+	mediaEqual(t, f.actions(), actions)
+	_, beforeSubs := f.subs()
+	mediaEqual(t, string(beforeSubs), mediaSRT)
+	f.ok("seek", "101")
+	f.until(object{"state": "playing", "subtitle_offset_pending": false})
+	token := mediaToken(t, f.mediaPath())
+	_, _, b := f.get("/subs/" + token + "/t101/subtitles.srt")
+	mediaEqual(t, string(b), "2\n00:00:00,000 --> 00:00:04,500\nLater\n")
+	r := f.beamCast("recent", "--json")
+	r.Want(0, r.Out, "")
+	if strings.Count(r.Out, `"played_at"`) != 1 || !strings.Contains(r.Out, `"device":"living"`) || strings.Contains(r.Out, film) {
+		t.Fatal("recent list missing confirmed play, repeated after seek, or exposed source")
+	}
+	f.beamCast("recent", "disable", "--purge").Want(0, "", "")
+	f.beamCast("recent", "--json").Want(0, "{\"enabled\":false,\"items\":[]}\n", "")
+}

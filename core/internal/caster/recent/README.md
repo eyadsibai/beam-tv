@@ -1,6 +1,6 @@
 # Recent plays for the command palette
 
-This is the local store and integration interface for the approved small recent-items part of [#274](https://github.com/eyadsibai/beam-tv/issues/274) and [#265](https://github.com/eyadsibai/beam-tv/issues/265). The palette and the playback-confirmation hooks are still to be connected. There is no new public command or setting yet.
+This is the local store and integration interface for the approved small recent-items part of [#274](https://github.com/eyadsibai/rimokon/issues/274) and [#265](https://github.com/eyadsibai/rimokon/issues/265). Use `rimokon cast recent --json` for the display-only list. The palette and interactive replay are separate work.
 
 ## Storage and privacy
 
@@ -10,15 +10,15 @@ The list response includes only ID, display title, device name and confirmation 
 
 Disabling can explicitly retain or purge the entries. Clearing or purging an existing history advances a deletion watermark, even when the list is empty, so a confirmation queued before the deletion cannot bring it back. Removing one or clearing all does not change `positions.json`; replay uses the ordinary caster path and its existing resume policy. Replaying an ID needs a current exact matching device name and identity. A missing, renamed, replaced or ambiguous device requires a new user choice. The callback must dispatch to the verified target without a new prefix match, implicit default or fallback. It must hold the same resolved target through delivery and apply the existing library-server identity check. Callback failures are reported in generic words so secrets in driver errors do not escape.
 
-## Connect the confirmed-play lifecycle
+## Playback confirmation
 
-When the caster integration is available:
+The queue creates a session for each play, including a new queue item or
+a repeat. Preparation, fallback, conversion and seeks keep that session.
+A broadcast shares one session and confirms members independently.
+Only the existing playback checks in `player_follow.go` and
+`member_follow.go` can record a session. A launch acknowledgement on its
+own is insufficient. Unnamed targets and unavailable storage are skipped.
 
-1. Create a `Session` for each logical play request, with the original source and playback options. Do not create another session for preparation, conversion, fallback, retry or polling. A new explicit play or real queue advance gets a new session.
-2. Pass the same session to broadcast members. Call `Confirm` once the member is actually playing, with its canonical saved name and identity. The queue's proven-playback transition and the individual broadcast member transitions are the appropriate hooks. Launch acknowledgments and optimistic state transitions by themselves are insufficient. If the TV's app exposes no playback proof, leave it unrecorded until that proof is available.
-3. Keep session identity through pauses, resumes and seeks. A session ignores later confirmations for a target already confirmed, including when its first confirmation occurred while disabled, the store was unavailable, or its record has subsequently been deleted.
-4. Expose the list, replay, removal, clear and enable/disable interfaces to the palette. Keep private source values out of list/search results, command arguments and diagnostic text. Keep history off until the user chooses to enable it, and offer a purge choice when disabling.
-
-The hooks in `player.go` and `broadcast.go` are being coordinated with the caster clock, readiness and resume work. This isolated package cannot infer true playback from preparation or service status. Before closing #274, add sealed simulator coverage at the actual queue and broadcast transitions, including failed or retried starts, the TV-app path, configuration changes and exact-target replay. No public UI is delivered by the store alone.
-
-The package's sealed Go tests cover opt-in, confirmed-only recording, repeated and concurrent member confirmations, independent repeat plays, title/source privacy, exact-target replay, retention, deletion, explicit disable/purge, cross-process writes, and refusal of corrupt or unsafe state.
+See [the user guide](../../../../docs/using-beam.md#subtitle-timing-and-recent-plays)
+for the recording controls. The command exposes no replay action. Any future
+replay must verify the exact device and library identity before dispatch.

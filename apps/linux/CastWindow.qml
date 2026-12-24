@@ -727,6 +727,43 @@ FloatingWindow {
             wrapMode: Text.Wrap
           }
 
+          ColumnLayout {
+            Layout.fillWidth: true
+            visible: win.active && win.cs.subtitles && !win.cs.group && win.cs.subtitle_offset_ms !== undefined
+            spacing: Style.space(4)
+            Text {
+              Layout.fillWidth: true
+              textFormat: Text.PlainText
+              wrapMode: Text.Wrap
+              color: win.dim
+              font.family: win.fontFamily
+              font.pixelSize: Style.font.caption
+              text: {
+                var ms = win.cs.subtitle_offset_ms || 0
+                var delay = (ms > 0 ? "+" : "") + (ms / 1000).toFixed(3)
+                return strings.t(win.cs.subtitle_offset_pending ? "cast.offsetPending" : "cast.offset").arg(delay)
+              }
+            }
+            RowLayout {
+              spacing: Style.space(6)
+              Repeater {
+                model: [
+                  { delta: "-0.5", label: strings.t("cast.earlier") },
+                  { delta: "+0.5", label: strings.t("cast.later") },
+                  { delta: "reset", label: strings.t("cast.resetOffset") }
+                ]
+                Button {
+                  required property var modelData
+                  text: modelData.label
+                  foreground: win.foreground
+                  fontFamily: win.fontFamily
+                  fontSize: Style.font.caption
+                  onClicked: win.cast(["sub-offset", modelData.delta])
+                }
+              }
+            }
+          }
+
           // A broadcast: each TV and what it's doing, and a button to line them up again
           Repeater {
             model: win.cs.group || []

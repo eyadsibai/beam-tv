@@ -71,7 +71,8 @@ func TestSubtitleOffsetTransportCast(t *testing.T) {
 	app, err := conn.Launch(ctx, castv2.MediaReceiver)
 	must(t, err)
 	video := castv2.Video{URL: site.URL + "/movie.mp4", Mime: "video/mp4", Title: "Caption test", Subtitles: site.URL + "/old.vtt", Start: 20}
-	must(t, conn.Load(ctx, app.TransportID, video))
+	_, err = conn.Load(ctx, app, video)
+	must(t, err)
 	before, err := conn.MediaStatus(ctx, app.TransportID)
 	must(t, err)
 	if !before.HasSession || before.PlayerState != "PLAYING" {
@@ -103,7 +104,8 @@ func TestSubtitleOffsetTransportCast(t *testing.T) {
 	// new media session and must never be disguised as a live adjustment.
 	video.Subtitles = site.URL + "/new.vtt"
 	video.Start = after.CurrentTime.Value
-	must(t, conn.Load(ctx, app.TransportID, video))
+	_, err = conn.Load(ctx, app, video)
+	must(t, err)
 	newSession, err := conn.MediaStatus(ctx, app.TransportID)
 	must(t, err)
 	if !newSession.HasSession || newSession.SessionID == before.SessionID || newSession.ContentID != before.ContentID || newSession.PlayerState != "PLAYING" {

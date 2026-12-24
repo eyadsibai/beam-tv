@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/eyadsibai/rimokon/core/internal/caster/recent"
 	"github.com/eyadsibai/rimokon/core/internal/dlna"
 	"github.com/eyadsibai/rimokon/core/internal/py"
 	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
@@ -38,6 +39,7 @@ type queuePlayer struct {
 	now       func() time.Time
 	nap       func(time.Duration)
 
+	history *recent.Session
 	items   []item
 	index   int // -1 for none
 	state   string
@@ -156,6 +158,13 @@ func (p *queuePlayer) Status() status {
 		Set("position", int(position)).Set("duration", int(p.on.length)).
 		Set("mode", p.on.mode).Set("subtitles", p.on.subs).Set("resumed_from", p.on.resumed).
 		Set("via", p.tv.via).Set("queue", queue)}
+	if p.on.subs || cur.delay != 0 {
+		var loaded subtitleOffset
+		if p.attempt != nil && p.attempt.sent != nil {
+			loaded = p.attempt.sent.delay
+		}
+		st.State.Set("subtitle_offset_ms", py.Number(strconv.FormatInt(int64(cur.delay), 10))).Set("subtitle_offset_pending", cur.delay != loaded)
+	}
 	if p.state == "playing" && !p.pos.runsFrom.IsZero() {
 		st.at, st.runs, st.length, st.upTo, st.pace = p.pos.at, p.pos.runsFrom, p.on.length, p.runsUpTo(), p.runsAt()
 	}
@@ -227,6 +236,25 @@ func (p *queuePlayer) Do(cmd string, args []any, opts *py.Object) error {
 		to = opts
 	}
 	switch cmd {
+	case "sub-offset":
+		it := p.current()
+		if it == nil || !p.on.subs || p.attempt == nil || p.attempt.sent == nil {
+			return refusal("the current video has no subtitles to adjust")
+		}
+		if len(args) != 1 {
+			return refusal("use cast sub-offset with signed seconds or reset")
+		}
+		word, err := argument(args, 0)
+		if err != nil {
+			return err
+		}
+		delay, err := it.delay.adjusted(word)
+		if err != nil {
+			return refusal(err.Error())
+		}
+		it.delay = delay
+		p.saveQueue()
+		return nil
 	case "play", "add":
 		return p.add(cmd == "play", args, opts)
 	case "pause":

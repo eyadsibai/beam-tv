@@ -89,6 +89,14 @@ func TestWordsAsThePythonCast(t *testing.T) {
 			if !strings.Contains(got, helpNow) {
 				t.Errorf("cast %q: the help doesn't describe when the service starts:\n%s", args, got)
 			}
+			want = strings.Replace(want, "  cast next |", `  cast sub-offset <+N|-N|reset>   delay (+) or advance (-) subtitles in seconds on the next
+                                  load of this item, without interrupting the video now
+  cast recent [--json]            list confirmed plays, recorded only after recent enable
+  cast recent enable              start recording locally for 30 days
+  cast recent disable [--purge]   stop recording and optionally erase the list
+  cast recent remove ID           remove one entry
+  cast recent clear               erase the list, keeping saved positions
+`+"  cast next |", 1)
 			got = strings.Replace(got, helpNow, helpWas, 1)
 			want = strings.Replace(want, "or its line says cast=", "or its TV table has a cast field", 1)
 			want = strings.Replace(want, "cast seek <secs|H:MM:SS|+N|-N>  jump", "cast seek <secs|M:SS|H:MM:SS|+N|-N>\n                                  jump", 1)
