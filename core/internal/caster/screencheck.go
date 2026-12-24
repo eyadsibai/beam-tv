@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -187,8 +188,11 @@ func checkReceiver(ctx context.Context, host string, useCast bool, port int) (sc
 	}, nil
 }
 
+// patternWait is how long a TV may take to show a pattern; the tests are in more of a hurry.
+var patternWait = 45 * time.Second
+
 func waitPattern(ctx context.Context, r screenCheckReceiver, lg bool) error {
-	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, patternWait)
 	defer cancel()
 	watch := clockWatch{}
 	start := time.Now()
@@ -232,14 +236,24 @@ var (
 // the foreground again after the receiver loads a pattern. A zero value is a
 // TV that cannot report a previous app reliably.
 type ScreenForeground struct {
+	App     string // that one, as Current says it
 	Current func(context.Context) (string, error)
 	Restore func(context.Context) error
+}
+
+// patternApps are the apps that may be on the TV as a pattern is.
+type patternApps struct {
+	ids []string
+	// loading: the pattern hasn't been seen to play, so its app isn't known yet. It may still be the
+	// one from before, or the one the last pattern showed in. Any other may be the TV's player, or
+	// one the user has opened: the pattern is stopped, as it may still come on, and that app stays.
+	loading bool
 }
 
 // confirmScreen distinguishes a replacement from an unavailable identity. If
 // only the media URI is confirmed, stopping our media is safe but reopening
 // the previous app is not.
-func confirmScreen(ctx context.Context, receiver screenCheckReceiver, foreground ScreenForeground, shown string) (own, restore bool, err error) {
+func confirmScreen(ctx context.Context, receiver screenCheckReceiver, foreground ScreenForeground, apps patternApps) (own, restore bool, err error) {
 	own, err = receiver.owns(ctx)
 	finished := errors.Is(err, errScreenFinished)
 	if !finished && (err != nil || !own) {
@@ -248,15 +262,15 @@ func confirmScreen(ctx context.Context, receiver screenCheckReceiver, foreground
 	if foreground.Current == nil {
 		return own, false, err
 	}
-	if shown == "" {
+	if len(apps.ids) == 0 {
 		return own, false, errors.New("couldn't confirm the current foreground app or input")
 	}
 	current, err := foreground.Current(ctx)
 	if err != nil || current == "" {
 		return own, false, errors.New("couldn't confirm the current foreground app or input")
 	}
-	if shown != current {
-		return false, false, nil
+	if !slices.Contains(apps.ids, current) {
+		return own && apps.loading, false, nil
 	}
 	if finished {
 		return false, false, errScreenFinished
@@ -306,7 +320,7 @@ func ScreenCheck(ctx context.Context, host string, useCast, lg bool, in io.Reade
 	}()
 	var sent *Sent
 	var touched bool
-	var shown string
+	var apps patternApps
 	foreground := remember(ctx)
 	superseded := func() {
 		fmt.Fprintln(out, "Another video or app replaced the pattern; ending the check.")
@@ -320,7 +334,7 @@ func ScreenCheck(ctx context.Context, host string, useCast, lg bool, in io.Reade
 		}
 		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 		defer cancel()
-		own, restore, ownershipErr := confirmScreen(cleanup, receiver, foreground, shown)
+		own, restore, ownershipErr := confirmScreen(cleanup, receiver, foreground, apps)
 		if errors.Is(ownershipErr, errScreenFinished) {
 			return
 		}
@@ -352,6 +366,8 @@ func ScreenCheck(ctx context.Context, host string, useCast, lg bool, in io.Reade
 			if restoreErr := foreground.Restore(cleanup); restoreErr != nil {
 				err = errors.Join(err, errors.New("couldn't restore the previous app or input"))
 			}
+		} else if ownershipErr == nil && foreground.Restore != nil {
+			fmt.Fprintln(out, "The TV shows another app now, so the one before wasn't put back.")
 		}
 	}()
 
@@ -374,7 +390,7 @@ func ScreenCheck(ctx context.Context, host string, useCast, lg bool, in io.Reade
 			return err
 		}
 		if touched {
-			own, _, err := confirmScreen(ctx, receiver, foreground, shown)
+			own, _, err := confirmScreen(ctx, receiver, foreground, apps)
 			if errors.Is(err, errScreenFinished) {
 				// The preceding pattern ended on the receiver. The user's
 				// next/prev explicitly chooses a new one; no STOP is needed.
@@ -393,7 +409,9 @@ func ScreenCheck(ctx context.Context, host string, useCast, lg bool, in io.Reade
 		sent = &Sent{File: file, Cast: useCast}
 		server.Send(sent)
 		touched = true
-		shown = ""
+		if apps.loading = true; foreground.App != "" {
+			apps.ids = append(apps.ids, foreground.App)
+		}
 		if err := receiver.load(ctx, p.title, base+sent.FilePath()); err != nil {
 			if ctx.Err() != nil {
 				return ctx.Err()
@@ -414,8 +432,10 @@ func ScreenCheck(ctx context.Context, host string, useCast, lg bool, in io.Reade
 		}
 		// Before the pause, which may not come: the clean-up goes by it
 		if foreground.Current != nil {
-			if app, err := foreground.Current(ctx); err == nil {
-				shown = app
+			if app, err := foreground.Current(ctx); err == nil && app != "" {
+				apps = patternApps{ids: []string{app}}
+			} else if ctx.Err() == nil { // else it goes by what it knew as the pattern loaded
+				apps = patternApps{}
 			}
 		}
 		if !p.moving {
