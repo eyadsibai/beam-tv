@@ -259,6 +259,44 @@ func SaveTVConf(kind, host, mac string) error {
 	return saveTV(tv.Value("name"), nt)
 }
 
+// MoveTV saves the address the TV called name has now: whether it did. It doesn't when the TV isn't one of
+// this kind at from any more, as when its address was changed meanwhile. A read-only config that has the
+// address itself is an error, which doesn't name it: one saved beside it wouldn't be read.
+func MoveTV(kind, name, from, to string) (moved bool, err error) {
+	if !hostRe.MatchString(to) {
+		return false, fmt.Errorf("not an address: %q", to)
+	}
+	err = changeSettings(func(c *change) error {
+		s, err := c.settings()
+		if err != nil {
+			return err
+		}
+		_, all := TVs(s)
+		tv := all[name]
+		if tv == nil || tv.Value("kind") != kind || tv.Value("host") != from || from == to {
+			return nil
+		}
+		if !ConfigWritable() {
+			f, err := c.file(ConfigFile())
+			if err != nil {
+				return err
+			}
+			d, err := f.dict()
+			if err != nil {
+				return err
+			}
+			if d.Record(TVPrefix + name).Has("host") {
+				return errors.New("the config is read-only (e.g. managed by home-manager) and has the TV's address itself: change it there")
+			}
+		}
+		moved = true
+		nt := tv.Copy()
+		nt.Set("host", to)
+		return c.saveTV(name, nt)
+	})
+	return moved && err == nil, err
+}
+
 // SaveTVMAC saves the MAC address of the TV of this kind at host on the line named, and on
 // each other line there that may be it, whichever TV is current. (SaveTVConf is about the
 // current one, which $BEAM_TV may still say is the TV before the one a pairing just made

@@ -37,7 +37,7 @@ func ParseTV(value string) *Dict {
 func FormatTV(tv *Dict) string {
 	kind := tv.Value("kind")
 	if kind == "" {
-		kind = "lg"
+		kind = DefaultKind
 	}
 	fields := []string{kind, tv.Value("host")}
 	for _, k := range tv.Keys() {
@@ -81,7 +81,7 @@ func TVs(s *Dict) (names []string, tvs map[string]*Dict) {
 			tv.Set("name", name)
 			tv.Update(s.Record(k))
 			if tv.Value("kind") == "" && tv.Value("host") != "" {
-				tv.Set("kind", "lg")
+				tv.Set("kind", DefaultKind)
 				tv.kindTaken = true
 			}
 			names = append(names, name)
@@ -98,7 +98,7 @@ func ParseSpeaker(value string) *Dict {
 	if len(words) == 1 && !strings.Contains(words[0], "=") {
 		if _, ok := SpeakerKinds[py.Lower(words[0])]; !ok {
 			out := NewDict()
-			out.Set("kind", "sonos")
+			out.Set("kind", DefaultSpeakerKind)
 			out.Set("host", words[0])
 			return out
 		}
@@ -357,7 +357,7 @@ func ResolveSpeaker(want string, tv *Dict, s *Dict, onlyIfOne bool) (*Dict, erro
 				}
 			}
 			if kind == "" {
-				kind = "sonos"
+				kind = DefaultSpeakerKind
 			}
 			d := NewDict()
 			d.Set("name", "")

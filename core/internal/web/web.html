@@ -91,7 +91,9 @@ header{display:flex;align-items:center;gap:12px}
 .chips::-webkit-scrollbar{display:none}
 .chips button{flex:none;max-width:80vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .row{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:8px}
-.row button{display:grid;place-items:center}
+.row button{display:grid;place-items:center;min-width:0;padding:0}
+.row button:last-child:nth-child(5){grid-column:1/-1;grid-row:2}
+.row:has(button:nth-child(5)){grid-auto-flow:row;grid-template-columns:repeat(4,minmax(0,1fr))}
 .group{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
 .apps{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 .type{display:flex}
@@ -163,7 +165,7 @@ header{display:flex;align-items:center;gap:12px}
     <div class="muted" id="now-group" hidden></div>
   </section>
 
-  <section class="ring" aria-label="Remote">
+  <section class="ring" id="ring" aria-label="Remote">
     <div class="side">
       <button type="button" data-key="back"><i><svg aria-hidden="true"><use href="#i-back"/></svg></i>Back</button>
       <button type="button" data-key="menu"><i><svg aria-hidden="true"><use href="#i-menu"/></svg></i>Menu</button>
@@ -181,9 +183,9 @@ header{display:flex;align-items:center;gap:12px}
     </div>
   </section>
 
-  <section class="vol" aria-label="Volume">
+  <section class="vol" id="audio" aria-label="Volume">
     <button type="button" class="round" id="mute" aria-label="Mute" aria-pressed="false"><svg aria-hidden="true"><use href="#i-mute"/></svg></button>
-    <div class="rocker">
+    <div class="rocker" id="volume-row">
       <button type="button" data-vol="down" aria-label="Volume down"><svg aria-hidden="true"><use href="#i-minus"/></svg></button>
       <div><b id="vol">–</b><span id="vol-label" dir="auto">Volume</span></div>
       <button type="button" data-vol="up" aria-label="Volume up"><svg aria-hidden="true"><use href="#i-plus"/></svg></button>
@@ -195,12 +197,8 @@ header{display:flex;align-items:center;gap:12px}
     <div class="chips" id="scenes"></div>
   </section>
 
-  <section class="row" aria-label="Playback on the TV">
-    <button type="button" data-media="rew" aria-label="Rewind"><svg aria-hidden="true"><use href="#i-rew"/></svg></button>
-    <button type="button" data-media="play" aria-label="Play"><svg aria-hidden="true"><use href="#i-play"/></svg></button>
-    <button type="button" data-media="pause" aria-label="Pause"><svg aria-hidden="true"><use href="#i-pause"/></svg></button>
-    <button type="button" data-media="ff" aria-label="Fast forward"><svg aria-hidden="true"><use href="#i-ff"/></svg></button>
-  </section>
+  <section class="row" id="playback" aria-label="Playback on the TV" hidden></section>
+  <div id="inputs" class="chips" role="group" aria-label="TV inputs" hidden></div>
 
   <section class="group" id="apps-card" aria-label="Apps">
     <span class="label">Apps</span>
@@ -226,7 +224,7 @@ header{display:flex;align-items:center;gap:12px}
 <script>
 "use strict";
 const $ = (id) => document.getElementById(id);
-let state = null, busy = false, toastTimer = 0;
+let state = null, busy = false, toastTimer = 0, view = 0;
 
 // An error stays longer, to be read (and it's in rimokon logs on the computer)
 function toast(msg, ms = 3500) {
@@ -250,7 +248,11 @@ async function api(action, body = {}, limit = 0) {
     toast(stop.signal.aborted ? "No answer from the computer running rimokon web" : "Can't reach the computer running rimokon web");
     return null;
   } finally { clearTimeout(timer); }
-  if (!j.ok) { toast(j.error || "That didn't work", 10000); return null; }
+  if (!j.ok) {
+    toast(j.error || "That didn't work", 10000);
+    if (body.source) refreshControls();
+    return null;
+  }
   return j;
 }
 // An error in this page goes to rimokon's log on the computer (rimokon logs), a few a visit. Rimokon
@@ -301,7 +303,7 @@ async function sendAll(queue) {
     while (waiting[queue].length) {
       const p = waiting[queue].shift(), all = [p];
       // Presses of one volume key that waited together are one request
-      while (p.body.step && waiting[queue].length && waiting[queue][0].body.step === p.body.step) all.push(waiting[queue].shift());
+      while (p.body.step && waiting[queue].length && waiting[queue][0].body.step === p.body.step && waiting[queue][0].body.source === p.body.source) all.push(waiting[queue].shift());
       for (const q of all) clearTimeout(q.timer);
       const body = { ...p.body };
       if (all.length > 1) body.times = all.length;
@@ -320,6 +322,7 @@ function forgetPresses() {
 // ---- end of presses ----
 async function act(action, body, refresh = true) {
   buzz();
+  if (refresh) view++;
   const j = await api(action, body);
   if (j && refresh) setTimeout(poll, 600);
   return j;
@@ -347,13 +350,75 @@ function rebuild(id, items, key, make) {
   $(id).replaceChildren(...items.map(make));
 }
 
+let switching = false;
+let switches = 0;  // another TV picked: an answer about the one before is dropped
 let tvCount = 0;  // TVs set up: "On all TVs" shows for two or more
+// Every action stays on the phone's normal command path. Only controls for
+// this exact source carry its stamp. A refresh of the same source keeps them.
+const transport = ["rew", "play", "pause", "ff"];
+const labels = { rew: "Rewind", play: "Play", pause: "Pause", ff: "Fast forward",
+  inputs: "Inputs", search_youtube: "Search YouTube" };
+
+async function listInputs(source) {
+  const asked = switches;
+  const j = await act("inputs", { source }, false);
+  if (asked !== switches || source !== state?.contextual?.source || !j || !Array.isArray(j.data)) return;
+  const rows = j.data.filter(i => i && typeof i.id === "string" && i.id);
+  rebuild("inputs", rows, i => [source, i.id, i.label, i.connected], i => {
+    const b = el("button", { type: "button", dir: "auto" }, (i.label || i.id) + (i.connected ? "" : " (disconnected)"));
+    b.addEventListener("click", () => act("inputs", { source, id: i.id }));
+    return b;
+  });
+  $("inputs").hidden = rows.length === 0;
+  if (!rows.length) toast("The TV listed no inputs");
+}
+
+function playbackButton(item) {
+  const {action, source, enabled} = item, label = labels[action];
+  const b = el("button", { type: "button", disabled: !enabled, title: label });
+  b.setAttribute("aria-label", label);
+  if (action === "inputs" || action === "search_youtube") {
+    b.textContent = label;
+    b.addEventListener("click", () => {
+      if (source !== state?.contextual?.source) return;
+      if (action === "inputs") listInputs(source);
+      else $("text").focus();
+    });
+  } else {
+    b.dataset.media = action;
+    if (source) b.dataset.source = source;
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("aria-hidden", "true");
+    const use = document.createElementNS(svg.namespaceURI, "use");
+    use.setAttribute("href", "#i-" + action);
+    svg.append(use); b.append(svg);
+  }
+  return b;
+}
+
 function render(s) {
+  if (s.superseded && state) return;
+  // An overlapping read can update the level without replacing the buttons
+  // under a finger. Only keep the exact source the server still accepts.
+  if (s.keep_source && s.keep_source === state?.contextual?.source) {
+    s = { ...s, contextual: state.contextual };
+  }
+  const strip = s.contextual || {}, old = state?.contextual;
+  if (old && old.instance === strip.instance && strip.sequence && strip.sequence < old.sequence) return;
+  if (old?.source !== strip.source) {
+    $("inputs").hidden = true;
+    delete built.inputs;
+  }
   state = s;
   const tv = s.tv || {}, sonos = s.speaker || s.sonos || {};
-  $("tv-name").textContent = (tv.id || "TV").replace(/_/g, " ");
+  const speaker = strip.route === "speaker" || !tv.id && !!sonos.id && !(s.tvs || []).length;
+  $("power").hidden = $("ring").hidden = speaker;
+  $("tv-name").textContent = (speaker ? sonos.id : tv.id || "TV").replace(/_/g, " ");
   const on = !!tv.on;
-  $("tv-state").textContent = s.error ? s.error : tv.paired === false ? "Not paired: run rimokon pair" : !tv.reachable ? "Not answering" : tv.screen_off ? "On · screen off" : on ? ["On", tv.app_name || tv.app].filter(Boolean).join(" · ") : "Off";
+  const details = tv.paired === false ? "Not paired: run rimokon pair" : !tv.reachable ? "Not answering" : tv.screen_off ? "On · screen off" :
+    on ? ["On", tv.app_name || tv.app].filter(Boolean).join(" · ") : "Off";
+  const audioState = sonos.reachable ? "Speaker" : "Not answering";
+  $("tv-state").textContent = s.error || (speaker ? audioState : details);
   $("power").setAttribute("aria-label", on ? "Turn off" : "Turn on");
   // The sleep timer (rimokon tv off --in 45m), while one runs
   // (from sleep_at, the deadline itself: sleep_in was sampled before the TV answered)
@@ -369,13 +434,22 @@ function render(s) {
     el("option", { value: t.id, selected: !!t.current }, t.id.replace(/_/g, " ")));
 
   // Volume: the speaker linked to the TV, else the TV's own
-  const useSonos = sonos.host && sonos.reachable;
+  const useSonos = speaker || sonos.host && sonos.reachable;
   const v = useSonos ? sonos.volume : tv.volume, muted = useSonos ? sonos.muted : tv.muted;
   $("vol-label").textContent = useSonos ? (sonos.id || "Speaker").replace(/_/g, " ") : "TV volume";
   $("vol").textContent = v == null ? "–" : String(v);
   $("mute").setAttribute("aria-pressed", String(!!muted));
   $("mute").classList.toggle("on", !!muted);
 
+  const controls = strip.controls || [];
+  const has = a => controls.some(c => c.action === a && c.enabled);
+  $("mute").hidden = speaker && !has("mute") && !has("unmute");
+  // A phone opened during a scene can read the level before the speaker
+  // buttons have a destination. A press must never follow the default.
+  const readOnly = speaker && !strip.source && v != null;
+  $("volume-row").hidden = speaker && !readOnly && !has("volume_up") && !has("volume_down");
+  for (const b of $("volume-row").querySelectorAll("[data-vol]")) b.disabled = readOnly;
+  $("audio").hidden = $("volume-row").hidden && $("mute").hidden;
   const scenes = s.scenes || [];
   $("scenes-card").hidden = !scenes.length;
   rebuild("scenes", scenes, (sc) => [sc.name, sc.description || ""], (sc) => {
@@ -393,6 +467,18 @@ function render(s) {
     b.addEventListener("click", () => act("app", { app: a.id }));
     return b;
   });
+
+  // Keep the TV's playback keys as a fallback. A speaker-only room has
+  // just the transport actions its driver and status actually provide.
+  const items = speaker ? [] : transport.map(action => ({ action, enabled: true }));
+  for (const c of controls) {
+    if (speaker ? ["play", "pause"].includes(c.action) : ["inputs", "search_youtube"].includes(c.action)) {
+      items.push({ ...c, source: strip.source });
+    }
+  }
+  $("playback").hidden = items.length === 0;
+  $("playback").setAttribute("aria-label", speaker ? "Playback on the speaker" : "Playback on the TV");
+  rebuild("playback", items, c => [c.action, c.enabled, c.source], playbackButton);
 
   const c = s.cast || {}, casting = c.state === "playing" || c.state === "paused";
   $("now").hidden = !casting;
@@ -416,27 +502,50 @@ function render(s) {
   canTvSearch = kind === "lg";   // only LG's YouTube app takes a search
   syncTextButtons();
   // HDMI-CEC: keys, power and volume; no apps, typing or casting
-  $("apps-card").hidden = kind === "cec";
-  $("type-card").hidden = kind === "cec";
+  $("apps-card").hidden = speaker || !apps.length || kind === "cec";
+  $("type-card").hidden = speaker || kind === "cec";
   $("foot").textContent = kind === "samsung" ? "Typing and search aren't available on Samsung TVs." :
     kind === "dlna" || kind === "chromecast" ? "This TV takes casting only." :
     kind === "cec" ? "This TV is controlled over HDMI-CEC: power, volume and the keys it accepts." : "";
 }
 
 async function poll() {
-  if (busy || document.hidden) return;
+  if (busy || switching || document.hidden) return;
   busy = true;
-  try { const j = await api("status"); if (j) render(j.data); } finally { busy = false; }
+  const stamp = view;
+  try {
+    const j = await api("status");
+    if (j && stamp === view) render(j.data);
+  } finally {
+    busy = false;
+    if (pollAgain) { pollAgain = false; poll(); }
+  }
+}
+
+// Coalesce source changes that finish while an earlier poll is in flight.
+let pollAgain = false;
+function refreshControls() {
+  view++;
+  if (busy) pollAgain = true;
+  else poll();
 }
 
 async function setVolume(body) {
+  if (state?.contextual?.route === "speaker") body.source = state.contextual.source;
   if (await inTurn("levels", "volume", body)) setTimeout(poll, 600);
 }
 document.addEventListener("click", (e) => {
   const b = e.target.closest("button");
   if (!b) return;
-  if (b.dataset.key) inTurn("keys", "key", { key: b.dataset.key });
-  else if (b.dataset.media) inTurn("keys", "media", { cmd: b.dataset.media });
+  if (b.dataset.key) {
+    const key = b.dataset.key;
+    const sent = inTurn("keys", "key", { key });
+    if (["ok", "home", "back", "menu"].includes(key)) sent.then(refreshControls);
+  } else if (b.dataset.media) {
+    const body = { cmd: b.dataset.media };
+    if (b.dataset.source) body.source = b.dataset.source;
+    inTurn("keys", "media", body);
+  }
   else if (b.dataset.vol) setVolume({ step: b.dataset.vol });
   else if (b.dataset.cast) act("cast", { cmd: b.dataset.cast });
 });
@@ -447,15 +556,26 @@ $("power").addEventListener("click", () => {
 });
 // A switch that fails puts the list back on the TV the page is still for
 $("tvs").addEventListener("change", async () => {
+  switching = true;
+  switches++;
+  view++;
   forgetPresses();
-  if (await act("use", { tv: $("tvs").value })) return;
+  $("inputs").hidden = true;
+  $("playback").hidden = true;
+  $("tvs").disabled = true;
+  try {
+    if (await act("use", { tv: $("tvs").value })) return;
+  } finally {
+    $("tvs").disabled = false;
+    switching = false;
+  }
   delete built.tvs;
   if (state) render(state);
 });
 $("sleep-cancel").addEventListener("click", () => { $("sleep").hidden = true; act("sleep", { cancel: true }); });
 $("mute").addEventListener("click", () => {
   const tv = (state && state.tv) || {}, sonos = (state && (state.speaker || state.sonos)) || {};
-  const muted = sonos.host && sonos.reachable ? sonos.muted : tv.muted;
+  const muted = state?.contextual?.route === "speaker" || sonos.host && sonos.reachable ? sonos.muted : tv.muted;
   setVolume({ mute: !muted });
 });
 

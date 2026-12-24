@@ -7,7 +7,7 @@ import (
 
 // Why pairing failed, in the same words for setup, pair and doctor (#758): what was seen, the
 // likely cause where that's a guess, and one thing to do. Each driver names the cause in its
-// errors and registers its kind's words, which can be read without opening a TV.
+// errors and has its words in its Kind, which can be read without opening a TV.
 
 var (
 	// ErrPairDenied is the TV refusing this computer: somebody said No to it there, now or
@@ -71,15 +71,9 @@ func (a PairAdvice) Lines() (lines []string) {
 // PairWords are a kind's words, for the causes it can tell.
 type PairWords map[PairCause]PairAdvice
 
-var pairWords = newRegistry[PairWords]("pairing words")
-
-// RegisterPairWords makes the words of a kind of TV known. Its driver does, once, from init.
-func RegisterPairWords(kind string, words PairWords) { pairWords.register(kind, words) }
-
 // PairAdviceFor is what this kind of TV has to say of a cause; ok is false when it's nothing.
 func PairAdviceFor(kind string, cause PairCause) (advice PairAdvice, ok bool) {
-	words, _ := pairWords.lookup(kind)
-	advice, ok = words[cause]
+	advice, ok = About(kind).PairWords[cause]
 	return advice, ok
 }
 

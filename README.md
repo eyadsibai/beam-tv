@@ -34,7 +34,7 @@ A *rimokon* (リモコン) is what people in Japan call a remote control. This o
 - **Control any TV by name.** Turn it on or off, change the volume, open an app, press its keys.
 - **Play a film from your computer** on one TV or on [several at once](docs/using-beam.md#one-video-on-several-tvs), with subtitles.
 - **Start movie night with one command.** You write the steps once; [here's how](#movie-night-in-four-lines).
-- **Use it your way:** from the terminal, from a window on your desktop, from [your phone's browser](docs/using-beam.md#from-your-phone), or by [asking an AI agent](docs/using-beam.md#from-an-ai-agent).
+- **Use it your way:** from the terminal, from a window on your desktop, from [your phone's browser](docs/using-beam.md#from-your-phone) with controls that follow what's on screen, or by [asking an AI agent](docs/using-beam.md#from-an-ai-agent).
 - **Make a TV your second screen**, [without a cable](docs/wireless-screen.md) (on some Linux desktops).
 
 Did you have Beam? Rimokon is the same program with a new name. [How to update](docs/install.md#coming-from-beam).
@@ -55,7 +55,7 @@ The first finds your TVs and speakers in a few seconds, and pairs the one you pi
 
 Run `rimokon setup` again for each other TV. It saves the speakers it finds by itself. `rimokon tvs` lists your TVs and marks the one commands go to when you don't name one.
 
-- **LG TV changed address?** Rimokon can find it again by its saved MAC address. If a different device answers and the LG can't be found, check the TV's address and run `rimokon setup`.
+- **LG or Samsung TV changed address?** Rimokon can find it again by its saved MAC address. If a different device answers and the TV can't be found, check the TV's address and run `rimokon setup`.
 - **Setup missed your TV?** Give it the TV's address: `rimokon setup <TV IP>`.
 - **Something doesn't work?** `rimokon doctor` checks your setup, and [`rimokon logs`](docs/using-beam.md#the-log) shows what failed. `rimokon version` says which version you have.
 - **Looking for a command?** `rimokon --help` is a short guide. `rimokon help cast` explains one command, as `--help` after any command does, `rimokon help all` lists every one, and `rimokon help config` is about the settings.

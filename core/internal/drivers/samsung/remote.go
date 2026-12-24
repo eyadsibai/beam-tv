@@ -174,6 +174,9 @@ func (s *session) open(ctx context.Context) (*channel, error) {
 	}
 	defer keypress.Opening(ctx)()
 	h, err := s.d.address()
+	if s.pairInto == "" { // pairing is with whichever TV is there
+		h, err = s.d.whereNow(ctx)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -447,7 +450,7 @@ func (s *session) keyErr(err error) error {
 	if !errors.As(err, &re) {
 		return err // nil, or no TV set up (said as it is)
 	}
-	h, _ := s.d.address()
+	h := s.d.now()
 	return device.Wrap(re.kind, fmt.Sprintf("TV at %s didn't take the key press (%s). Is it on and paired?", h, re.why), err)
 }
 

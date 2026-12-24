@@ -67,7 +67,7 @@ func (inventedSpeaker) Status(context.Context) (device.SpeakerStatus, error) {
 
 func inventSpeaker(heard *loudness) string {
 	kind := fmt.Sprintf("invented-speaker-%d", screenDriverNumber.Add(1))
-	device.RegisterSpeaker(kind, func(c device.SpeakerConfig) (device.Speaker, error) { return inventedSpeaker{c, heard}, nil })
+	device.RegisterSpeaker(kind, device.SpeakerKind{New: func(c device.SpeakerConfig) (device.Speaker, error) { return inventedSpeaker{c, heard}, nil }})
 	return kind
 }
 

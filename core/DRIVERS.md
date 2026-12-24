@@ -11,12 +11,14 @@ The [v0.12 remote design](../docs/design/remote-controls.md#a-small-shared-contr
 `internal/drivers/<kind>/`, registered from `init`:
 
 ```go
-func init() { device.Register("samsung", New) }
+func init() { device.Register("samsung", device.Kind{New: New, PairWords: pairWords, WakeOnLAN: true, Ports: []int{8002, 8001}, InfoPort: 8001}) }
 
 func New(c device.Config) device.Driver { ... } // c: kind, host and fields from [tv.<name>]
 ```
 
-`cli` imports each driver for its side effect (`_ ".../drivers/lg"` in `cli.go`). Add yours beside it.
+`device.Kind` is what Rimokon has to know of the kind without opening a TV: facts that are the same for each TV of the kind. `device.About(kind)` reads them. What takes the open TV, or its settings, is an interface (section 2). `internal/drivers/kinds_test.go` holds the facts against what the driver does.
+
+`cli` imports each driver for its side effect (`_ ".../drivers/lg"` in `cli.go`). Add yours beside it, and the kind to `OwnKinds` and `TVKinds` in `shared/config`. A test that asks about a kind has to import its driver: `About` stops it otherwise.
 
 Build only on what's shared, and add to `shared/` whatever a second driver would also need:
 
@@ -119,7 +121,7 @@ Register the new kind and its aliases in `shared/config` and its driver in `cli.
 A speaker (Sonos, HEOS, MusicCast) isn't a TV: `beam` asks it its volume, sets it, mutes it, and asks what it plays. So it has its own small interface and registry in `device` (`speaker.go`), not a `Driver` and a `Session`:
 
 ```go
-func init() { device.RegisterSpeaker("sonos", New) }
+func init() { device.RegisterSpeaker("sonos", device.SpeakerKind{New: New, Port: defaultPort}) }
 
 func New(c device.SpeakerConfig) (device.Speaker, error) { ... } // c: kind, host and fields from [speaker.<name>]
 ```

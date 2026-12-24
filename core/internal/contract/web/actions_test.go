@@ -17,12 +17,12 @@ func tvStatus(id, backend string) object {
 
 func (w *remote) tv(id, backend string) {
 	w.t.Helper()
-	w.answer(object{"beam status --json": tvStatus(id, backend)})
+	w.answer(object{"beam status --json --remote-controls": tvStatus(id, backend)})
 }
 
 func TestTheCommandEachRuns(t *testing.T) {
 	w := running(t)
-	w.answer(object{"beam status --json": plus(tvStatus("living", "samsung"), object{"tvs": []any{}, "scenes": []any{}})})
+	w.answer(object{"beam status --json --remote-controls": plus(tvStatus("living", "samsung"), object{"tvs": []any{}, "scenes": []any{}})})
 	w.scene("movie")
 	w.statusWithApps()
 	for i, tc := range []struct {
@@ -90,12 +90,12 @@ func TestWhatIsRefusedRunsNothing(t *testing.T) {
 func TestTheStatus(t *testing.T) {
 	w := running(t)
 	s := w.statusWithApps()
-	jsonEqual(t, s, plus(w.answers["beam status --json"].(object), object{"cast": object{"state": "idle"}, "pinned": false, "apps": buttons}))
+	jsonEqual(t, s, plus(w.answers["beam status --json --remote-controls"].(object), object{"cast": object{"state": "idle"}, "pinned": false, "apps": buttons}))
 	if w.count("beam", "-t", "living", "apps", "--json") == 0 {
 		t.Fatal("no app lookup for the TV named by status")
 	}
 	movie := object{"name": "movie", "description": "lights down"}
-	w.answer(object{"beam status --json": plus(tvStatus("living", "lg"), object{"scenes": []any{
+	w.answer(object{"beam status --json --remote-controls": plus(tvStatus("living", "lg"), object{"scenes": []any{
 		object{"name": "mcp", "description": ""}, movie, "x",
 	}})})
 	jsonEqual(t, w.status()["scenes"], []any{movie, "x"})
@@ -110,7 +110,7 @@ func TestAStatusThatCannotBeHad(t *testing.T) {
 		{"[1, 2]", notJSON}, {"not json", notJSON},
 		{object{"fails": "beam: no TV set up"}, "beam: no TV set up"},
 	} {
-		w.answer(object{"beam status --json": tc.says, "cast status --json": "nonsense"})
+		w.answer(object{"beam status --json --remote-controls": tc.says, "cast status --json": "nonsense"})
 		s := w.status()
 		equals(t, s["error"], tc.err)
 		jsonEqual(t, s["cast"], object{})
@@ -121,9 +121,9 @@ func TestAStatusThatCannotBeHad(t *testing.T) {
 func TestAStatusIsKeptForTwoSeconds(t *testing.T) {
 	w := running(t)
 	w.status()
-	asked := w.count("beam", "status", "--json")
+	asked := w.count("beam", "status", "--json", "--remote-controls")
 	w.api("status", nil)
-	equals(t, w.count("beam", "status", "--json"), asked)
+	equals(t, w.count("beam", "status", "--json", "--remote-controls"), asked)
 }
 
 func TestTheAppButtonsFollowTheTV(t *testing.T) {
@@ -134,14 +134,14 @@ func TestTheAppButtonsFollowTheTV(t *testing.T) {
 		object{"tv": "living", "apps": defaults["beam -t living apps --json"].(object)["apps"]}, []int{1}, "nonsense",
 		object{"tv": "bedroom", "apps": 5}, object{"apps": []any{5, "x", object{"id": 3}}},
 	} {
-		w.answer(object{"beam status --json": tvStatus("bedroom", "lg"), "beam -t bedroom apps --json": said})
+		w.answer(object{"beam status --json --remote-controls": tvStatus("bedroom", "lg"), "beam -t bedroom apps --json": said})
 		before := w.count("beam", "-t", "bedroom", "apps", "--json")
 		jsonEqual(t, w.status()["apps"], []any{})
 		w.Until("the question", func() bool { return w.count("beam", "-t", "bedroom", "apps", "--json") > before })
 		time.Sleep(200 * time.Millisecond)
 		jsonEqual(t, w.status()["apps"], []any{})
 		w.refused("app", object{"app": "netflix"})
-		w.answer(object{"beam status --json": defaults["beam status --json"]})
+		w.answer(object{"beam status --json --remote-controls": defaults["beam status --json --remote-controls"]})
 		w.statusWithApps()
 	}
 }
@@ -176,7 +176,7 @@ func TestKeysAndTextGoThroughOnePipe(t *testing.T) {
 	w.status()
 	w.api("key", object{"key": "down"})
 	w.Until("the key", func() bool { return lastLine() == "key DOWN\n" })
-	w.answer(object{"beam status --json": defaultAnswers()["beam status --json"]})
+	w.answer(object{"beam status --json --remote-controls": defaultAnswers()["beam status --json --remote-controls"]})
 	w.status()
 	w.api("key", object{"key": "up"})
 	w.Until("the key", func() bool { return lastLine() == "key UP\n" })
