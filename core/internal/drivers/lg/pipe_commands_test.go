@@ -345,7 +345,7 @@ func TestPipeTellsTheTVsLastWords(t *testing.T) {
 		tv.events <- obj("id", "pw", "payload", obj("state", state))
 		fmt.Fprintf(&want, "{\"power\": %q}\n", state)
 	}
-	newPipeState(&out, "").watch(t.Context(), tv, false)
+	newPipeState(&out, "").watch(t.Context(), tv, false, nil)
 	if out.String() != want.String() {
 		t.Errorf("told %d of %d", strings.Count(out.String(), "\n"), cap(tv.events))
 	}

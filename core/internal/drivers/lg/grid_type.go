@@ -90,6 +90,8 @@ type gridTyper struct {
 // saying why it stopped, or "" when all of it went; err for what failed underneath
 // (a screenshot, the connection). progress hears how many are left.
 //
+// All of it, call included, is on the caller's goroutine: the pipe numbers its requests there.
+//
 // Before each OK it checks on a fresh screenshot that the intended key is highlighted,
 // and walks again from wherever the highlight really is if not: an app busy loading
 // results can drop or delay a press.

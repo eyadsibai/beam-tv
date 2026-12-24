@@ -153,3 +153,48 @@ func TestPipeLeavesNothingRunning(t *testing.T) {
 		})
 	}
 }
+
+// Stopped with the pad's arrows waiting, and commands waiting for them: none of the arrows
+// goes out any more, nor what waited, on whatever the highlight has got to.
+func TestPipeStoppedSendsNothingThatWaited(t *testing.T) {
+	sim, d := aTV(t, nil)
+	right := codes(t, "DPAD_RIGHT")[0]
+	for range 12 { // each time it was chance what went out
+		ctx, cancel := context.WithCancel(bg)
+		p := pipeUntil(t, ctx, d)
+		n := len(pressed(sim))
+		p.send("move 900 0\nclick\nkey HOME\ntext x\ndel")
+		eventually(t, "an arrow", func() bool { return len(pressed(sim)) > n })
+		n = len(pressed(sim))
+		cancel()
+		p.soon("it was stopped with arrows waiting")
+		time.Sleep(60 * time.Millisecond)
+		if more := pressed(sim)[n:]; len(more) > 1 || len(more) == 1 && more[0] != right { // (one may be on its way)
+			t.Errorf("after the stop came %v", more)
+		}
+		if got := p.errs.String(); got != "" {
+			t.Errorf("said %q", got)
+		}
+	}
+	if got := edits(sim); len(got) > 0 {
+		t.Errorf("typed %q", got)
+	}
+}
+
+// Stopped in the gap after the last arrow: what waited for it isn't sent either.
+func TestArrowQueueStoppedWhileWaitedFor(t *testing.T) {
+	ctx, cancel := context.WithCancel(bg)
+	defer cancel()
+	q := newArrowQueue()
+	out := make(chan struct{})
+	go q.send(ctx, func(string) { close(out) })
+	q.add([]string{"UP"})
+	time.AfterFunc(arrowGap/2, cancel)
+	if q.wait(ctx) {
+		t.Error("stopped while it waited, and it says to go on")
+	}
+	<-out
+	if stopped := newArrowQueue(); !stopped.wait(ctx) {
+		t.Error("nothing to wait for, and it says to stop") // a key made just before the stop goes out
+	}
+}

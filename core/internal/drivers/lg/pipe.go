@@ -26,6 +26,7 @@ type pipeSession struct {
 	state   *pipeState
 	order   *pipeOrder
 	lines   <-chan string // the commands; closed at their end
+	leave   chan struct{} // closed at the end, for a watcher whose TV is still there
 	watched chan struct{} // closed once the watcher has said the TV's last message
 }
 
@@ -56,14 +57,14 @@ func runPipe(ctx context.Context, tv *TV, in io.Reader, out io.Writer, wakeOnOpe
 	}()
 
 	s := &pipeSession{tv: tv, pointer: pointer, state: newPipeState(out, tv.host),
-		order: &pipeOrder{tv: tv, sock: sock, pointer: pointer}, lines: pipeLines(in, stop), watched: make(chan struct{})}
+		order: &pipeOrder{tv: tv, sock: sock, pointer: pointer}, lines: pipeLines(in, stop), leave: make(chan struct{}), watched: make(chan struct{})}
 	if err := subscribePipe(tv); err != nil {
 		return err
 	}
 	s.state.emit(obj("ready", true, "keyboard", false))
 	go func() {
 		defer close(s.watched)
-		s.state.watch(ctx, tv, wakeOnOpen)
+		s.state.watch(ctx, tv, wakeOnOpen, s.leave)
 	}()
 	lost, err := s.run(ctx)
 	return s.end(ctx, lost, err)
@@ -123,6 +124,8 @@ func (s *pipeSession) end(ctx context.Context, lost bool, sendErr error) error {
 		// naturally or when abortOnLoss ends the bounded drain.
 		<-s.watched
 	}
+	close(s.leave)
+	<-s.watched // nothing is said, or followed, once the pipe has ended
 	s.state.endPlaying()
 	if ctx.Err() != nil {
 		return ctx.Err()

@@ -21,12 +21,15 @@ func subscribePipe(tv *TV) error {
 }
 
 // watch says what the TV tells until its connection ends, the messages that came before that
-// included. With wakeOnOpen, a TV whose first power state is a standby is woken, once.
-func (p *pipeState) watch(ctx context.Context, tv *TV, wakeOnOpen bool) {
+// included, or until leave closes. With wakeOnOpen, a TV whose first power state is a standby
+// is woken, once.
+func (p *pipeState) watch(ctx context.Context, tv *TV, wakeOnOpen bool, leave <-chan struct{}) {
 	for {
 		var msg message
 		select {
 		case msg = <-tv.events:
+		case <-leave:
+			return
 		case <-tv.done:
 			select {
 			case msg = <-tv.events:

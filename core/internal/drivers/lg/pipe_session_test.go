@@ -299,3 +299,54 @@ func TestPipeDropsItsYouTubeLinkAtTheEnd(t *testing.T) {
 	// No YouTube answers here, so the link waits 5 seconds, and must then see that it's dropped
 	waitUntil(t, "end of the link", func() bool { return links() <= before })
 }
+
+// However the pipe ends, nothing of it runs on: the reader of its commands, the watcher (the
+// TV's next report would be said, or start following YouTube), the watch on the pointer's
+// loss, and the clock that counts YouTube's playbar on.
+func TestPipeLeavesNothingRunning(t *testing.T) {
+	parts := []string{"lg.pipeLines.func", "(*pipeState).watch(", "(*pointerWatch).abortOnLoss.func", "(*pipeState).ytFollow.func"}
+	running := func() map[string]int {
+		b := make([]byte, 1<<20)
+		stacks := string(b[:runtime.Stack(b, true)])
+		n := map[string]int{}
+		for _, part := range parts {
+			// (a goroutine's own function is followed by its arguments, its creator isn't)
+			n[part] = strings.Count(stacks, part) - strings.Count(stacks, "created by github.com/eyadsibai/rimokon/core/internal/drivers/"+strings.TrimPrefix(part, "lg."))
+		}
+		return n
+	}
+	for how, end := range map[string]func(pointerPipe){
+		"its input ends": func(p pointerPipe) { p.input.Close() },
+		"it's stopped":   func(p pointerPipe) { p.cancel() },
+		"the TV goes":    func(p pointerPipe) { p.ssap.Frame(wstest.OpClose, true, []byte{0x03, 0xe8}) },
+	} {
+		t.Run(how, func(t *testing.T) {
+			noPeriodicPointerPing(t, time.Hour)
+			pointer, _ := pointerPeer(t)
+			before := running()
+			p := pipeWithPointer(t, pointer)
+			pipeForeground(t, p, youtubeApp, "")
+			for _, part := range parts {
+				waitUntil(t, part, func() bool { return running()[part] > before[part] })
+			}
+			end(p)
+			p.endsWithin(t, 5*time.Second, how)
+			// The reader waits in its input (stdin is one it can be called back from): it takes
+			// one more line, for nobody
+			fmt.Fprintln(p.input, "key UP")
+			time.Sleep(1200 * time.Millisecond) // the clock looks each second whether it's stopped
+			if how == "its input ends" {        // the connection is the caller's, and still open
+				select {
+				case <-p.tv.done:
+					t.Error("the connection to the TV was closed")
+				default:
+				}
+			}
+			for part, n := range running() {
+				if n > before[part] {
+					t.Errorf("%s still runs", part)
+				}
+			}
+		})
+	}
+}
