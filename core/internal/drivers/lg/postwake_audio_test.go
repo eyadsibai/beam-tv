@@ -14,11 +14,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/device"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/ws"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/ws/wstest"
-	lgsim "github.com/eyadsibai/beam-tv/core/internal/sim/lg"
+	"github.com/eyadsibai/rimokon/core/internal/device"
+	"github.com/eyadsibai/rimokon/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/shared/ws"
+	"github.com/eyadsibai/rimokon/core/internal/shared/ws/wstest"
+	lgsim "github.com/eyadsibai/rimokon/core/internal/sim/lg"
 )
 
 // The peer answers status and records each request. Its audio readiness

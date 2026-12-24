@@ -3,8 +3,8 @@ package dlnatv
 import (
 	"context"
 
-	"github.com/eyadsibai/beam-tv/core/internal/device"
-	"github.com/eyadsibai/beam-tv/core/internal/dlna"
+	"github.com/eyadsibai/rimokon/core/internal/device"
+	"github.com/eyadsibai/rimokon/core/internal/dlna"
 )
 
 func (d *Driver) Inventory(ctx context.Context, conf device.Config) device.Inventory {

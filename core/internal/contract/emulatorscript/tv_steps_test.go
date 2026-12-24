@@ -55,7 +55,7 @@ func TestTVEmulatorNativeBuildBeforeNamespace(t *testing.T) {
 			f := tv(t)
 			f.env["TEST_KIND"] = tc.kind
 			f.fake(pathIn(f.bin, "go"), `
-                printf '%s\n' "$PWD" "$@" > "$BEAM_EMULATOR_DIR/build"
+                printf '%s\n' "$PWD" "$@" > "$RIMOKON_EMULATOR_DIR/build"
                 while [ "$#" -gt 0 ]; do
                     if [ "$1" = -o ]; then
                         shift
@@ -69,7 +69,7 @@ func TestTVEmulatorNativeBuildBeforeNamespace(t *testing.T) {
             `)
 			f.fake(pathIn(f.bin, "uv"), "exit 91")
 			f.fake(pathIn(f.bin, "nsenter"), tvRecordSelf+`
-                printf '%s\n' "$@" > "$BEAM_EMULATOR_DIR/entered"
+                printf '%s\n' "$@" > "$RIMOKON_EMULATOR_DIR/entered"
                 exec sleep 60
             `)
 			f.cleanStandIn()

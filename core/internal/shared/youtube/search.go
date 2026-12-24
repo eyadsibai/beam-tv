@@ -19,9 +19,9 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/eyadsibai/beam-tv/core/internal/py"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/installhint"
+	"github.com/eyadsibai/rimokon/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/shared/installhint"
+	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
 )
 
 // linkRe is tvcommon.LINK_RE, matched whole: what the remotes take for a pasted link.
@@ -92,7 +92,7 @@ func Search(ctx context.Context, query string, n int, out io.Writer) error {
 	var stdout, stderr strings.Builder
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	err = cmd.Run()
-	if strings.TrimSpace(stderr.String()) != "" && beamlog.Debugging() {
+	if strings.TrimSpace(stderr.String()) != "" && rimokonlog.Debugging() {
 		// yt-dlp's own words, at DEBUG: the lines about the search left out, links redacted
 		lines := strings.Split(hideSearch(stderr.String(), query), "\n")
 		var keep []string
@@ -102,7 +102,7 @@ func Search(ctx context.Context, query string, n int, out io.Writer) error {
 			}
 		}
 		for _, l := range keep[max(0, len(keep)-40):] {
-			beamlog.Log("yt-dlp", "DEBUG", l)
+			rimokonlog.Log("yt-dlp", "DEBUG", l)
 		}
 	}
 	if ctx.Err() != nil {

@@ -21,7 +21,7 @@ func TestHostedE2EGateUsesTheStrictLauncher(t *testing.T) {
 		t.Fatal("the hosted E2E gate must invoke the simulator runner")
 	}
 	step, _, _ := strings.Cut(after, "\n      - ")
-	for _, want := range []string{`BEAM_CONTRACT_STRICT: "1"`, "run: tests/e2e/run -v"} {
+	for _, want := range []string{`RIMOKON_CONTRACT_STRICT: "1"`, "run: tests/e2e/run -v"} {
 		if !strings.Contains(step, want) {
 			t.Errorf("the hosted E2E gate is missing %q", want)
 		}

@@ -5,8 +5,8 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/device"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/device"
+	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 )
 
 // REST status needs no pairing WebSocket. Unlike the command session, the

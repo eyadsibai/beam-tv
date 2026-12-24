@@ -15,13 +15,13 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/jsonv"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/netdial"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/pair"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/textfmt"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/ws"
+	"github.com/eyadsibai/rimokon/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/shared/jsonv"
+	"github.com/eyadsibai/rimokon/core/internal/shared/netdial"
+	"github.com/eyadsibai/rimokon/core/internal/shared/pair"
+	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
+	"github.com/eyadsibai/rimokon/core/internal/shared/textfmt"
+	"github.com/eyadsibai/rimokon/core/internal/shared/ws"
 )
 
 // The TV's REST API: what it is (port 8001, no pairing), and an app's status and launch
@@ -232,7 +232,7 @@ func (d *Driver) tighten() {
 	}
 	for _, f := range []string{d.mainToken(), overrideToken(d.host), overrideToken(override())} {
 		if t, ok := pair.Load(f); ok {
-			beamlog.NoteSecret(t)
+			rimokonlog.NoteSecret(t)
 		}
 	}
 }

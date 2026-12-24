@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/sim/atvremote"
+	"github.com/eyadsibai/rimokon/core/internal/sim/atvremote"
 )
 
 // A file that's there but can't be read isn't a missing one: the identity every paired TV

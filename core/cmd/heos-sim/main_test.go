@@ -16,8 +16,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/sim/heos"
-	"github.com/eyadsibai/beam-tv/core/internal/sim/simtest"
+	"github.com/eyadsibai/rimokon/core/internal/sim/heos"
+	"github.com/eyadsibai/rimokon/core/internal/sim/simtest"
 )
 
 // The test binary runs main itself when asked to: heos-sim as a test can start it.

@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Run the native simulator E2E suites with the staged Beam in verified
 # private Linux networks. No simulator or hardware command is run without
-# that proof. Use the separately built beam-e2e-real for authorized hardware.
+# that proof. Use the separately built rimokon-e2e-real for authorized hardware.
 set -euo pipefail
-if [[ -n ${BEAM_E2E_REAL:-} ]]; then
-  echo "tests/e2e/run is the simulator's; for a real TV use the explicitly built beam-e2e-real (see core/cmd/beam-e2e-real/README.md)" >&2
+if [[ -n ${RIMOKON_E2E_REAL:-} ]]; then
+  echo "tests/e2e/run is the simulator's; for a real TV use the explicitly built rimokon-e2e-real (see core/cmd/rimokon-e2e-real/README.md)" >&2
   exit 2
 fi
 if [[ $OSTYPE != linux* ]]; then
@@ -119,20 +119,20 @@ if ! run_supervised true; then
   exit 1
 fi
 
-if [[ -z ${BEAM_E2E_BEAM:-} ]]; then
+if [[ -z ${RIMOKON_E2E_BEAM:-} ]]; then
   cd core
-  run_supervised env CGO_ENABLED=0 go build -trimpath -o "$tmp/beam" ./cmd/beam
-  BEAM_E2E_BEAM="$tmp/beam"
+  run_supervised env CGO_ENABLED=0 go build -trimpath -o "$tmp/beam" ./cmd/rimokon
+  RIMOKON_E2E_BEAM="$tmp/beam"
   cd "$ROOT"
 fi
-if [[ ! -f "$BEAM_E2E_BEAM" || ! -x "$BEAM_E2E_BEAM" ]]; then
+if [[ ! -f "$RIMOKON_E2E_BEAM" || ! -x "$RIMOKON_E2E_BEAM" ]]; then
   echo "native E2E tests need the staged Beam executable" >&2
   exit 1
 fi
-artifact="$(readlink -f "$BEAM_E2E_BEAM")"
+artifact="$(readlink -f "$RIMOKON_E2E_BEAM")"
 mkdir "$tmp/native"
 ln -s "$artifact" "$tmp/native/beam"
-optional_soco=${BEAM_E2E_SOCO_CLI:-}
+optional_soco=${RIMOKON_E2E_SOCO_CLI:-}
 cd "$ROOT/core"
 
 # start_suite starts one in the background, as this shell's own child (a
@@ -142,16 +142,16 @@ start_suite() {
   local kind=$1
   shift
   local -a child_env=(env
-    -u BEAM_E2E_REAL -u BEAM_E2E_HOST -u BEAM_E2E_SPEAKER -u BEAM_E2E_WOL -u BEAM_E2E_NETNS
-    -u BEAM_E2E_GENERIC -u BEAM_E2E_SCREENSHOT -u BEAM_E2E_PUBLIC_YOUTUBE -u BEAM_E2E_DEVMODE -u BEAM_E2E_SKIP_DEVMODE
-    -u BEAM_E2E_REAL_TEST_SIM -u BEAM_E2E_LATE_BOOT -u BEAM_E2E_RUN -u BEAM_E2E_4K -u BEAM_E2E_SOCO_CLI -u BEAM_TEST_ONE_LOOPBACK -u BEAM_SIM_DIR
-    "BEAM_BIN=$tmp/native/beam" BEAM_E2E_SIM=1 BEAM_CONTRACT_STRICT=1
-    BEAM_TEST_OWN_NETWORK=1 BEAM_NO_DISCOVERY=1
+    -u RIMOKON_E2E_REAL -u RIMOKON_E2E_HOST -u RIMOKON_E2E_SPEAKER -u RIMOKON_E2E_WOL -u RIMOKON_E2E_NETNS
+    -u RIMOKON_E2E_GENERIC -u RIMOKON_E2E_SCREENSHOT -u RIMOKON_E2E_PUBLIC_YOUTUBE -u RIMOKON_E2E_DEVMODE -u RIMOKON_E2E_SKIP_DEVMODE
+    -u RIMOKON_E2E_REAL_TEST_SIM -u RIMOKON_E2E_LATE_BOOT -u RIMOKON_E2E_RUN -u RIMOKON_E2E_4K -u RIMOKON_E2E_SOCO_CLI -u RIMOKON_TEST_ONE_LOOPBACK -u RIMOKON_SIM_DIR
+    "RIMOKON_BIN=$tmp/native/beam" RIMOKON_E2E_SIM=1 RIMOKON_CONTRACT_STRICT=1
+    RIMOKON_TEST_OWN_NETWORK=1 BEAM_NO_DISCOVERY=1
   )
   if [[ $kind != native ]]; then
-    child_env+=(BEAM_E2E_REAL_TEST_SIM=1)
+    child_env+=(RIMOKON_E2E_REAL_TEST_SIM=1)
   elif [[ ${GITHUB_ACTIONS:-} != true && -n $optional_soco ]]; then
-    child_env+=("BEAM_E2E_SOCO_CLI=$optional_soco")
+    child_env+=("RIMOKON_E2E_SOCO_CLI=$optional_soco")
   fi
   # The job's own limit is the one that counts: e2e/real alone takes near go test's default 10 min
   # under -race (459 s on main before #629's LG load)

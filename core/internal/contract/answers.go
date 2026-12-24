@@ -18,7 +18,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/shared/netdial"
+	"github.com/eyadsibai/rimokon/core/internal/shared/netdial"
 )
 
 // answersName is this test binary as the program that runs a command on a terminal of its own
@@ -91,7 +91,7 @@ func (h *Home) OnATerminal(answers []Answer, args ...string) *Result {
 
 // questionWait is how long the answers program waits for each question (60 s when unset): a
 // test of that limit sets it shorter.
-const questionWait = "BEAM_CONTRACT_QUESTION_WAIT"
+const questionWait = "RIMOKON_CONTRACT_QUESTION_WAIT"
 
 // questionsMax is the most the questions may add to a run's limit.
 const questionsMax = 24 * time.Hour

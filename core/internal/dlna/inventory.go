@@ -5,7 +5,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/py"
 )
 
 // Inventory is a direct read of the renderer and its volume controls. A

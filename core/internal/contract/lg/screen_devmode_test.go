@@ -9,7 +9,7 @@ import (
 	"os"
 	"testing"
 
-	"github.com/eyadsibai/beam-tv/core/internal/sim/lg"
+	"github.com/eyadsibai/rimokon/core/internal/sim/lg"
 )
 
 const (

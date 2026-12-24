@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/eyadsibai/beam-tv/core/internal/sim/lg"
+	"github.com/eyadsibai/rimokon/core/internal/sim/lg"
 )
 
 func TestVolumePolicyMCP(t *testing.T) {

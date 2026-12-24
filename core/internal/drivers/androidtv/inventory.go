@@ -3,7 +3,7 @@ package androidtv
 import (
 	"context"
 
-	"github.com/eyadsibai/beam-tv/core/internal/device"
+	"github.com/eyadsibai/rimokon/core/internal/device"
 )
 
 // Read using the existing remote identity, without pairing, ADB or learning a

@@ -12,9 +12,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/py"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/runtime"
+	"github.com/eyadsibai/rimokon/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
+	"github.com/eyadsibai/rimokon/core/internal/shared/runtime"
 )
 
 const oldVideo = "/v/previous.mp4"
@@ -466,7 +466,7 @@ func (p *refusingRecovery) Do(cmd string, args []any, opts *py.Object) error {
 }
 
 func TestUpgradeReplyHidesServiceSecrets(t *testing.T) {
-	beamlog.NoteSecret(daemonOnlySecret)
+	rimokonlog.NoteSecret(daemonOnlySecret)
 	s := newService("", 0, &serviceLog{w: io.Discard})
 	p := &refusingRecovery{pretend{state: "idle", index: 0, srcs: []string{oldVideo}}}
 	s.player = p

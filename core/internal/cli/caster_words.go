@@ -10,8 +10,8 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
-	proc "github.com/eyadsibai/beam-tv/core/internal/shared/command"
+	proc "github.com/eyadsibai/rimokon/core/internal/shared/command"
+	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
 )
 
 // casterWords runs the desktop caster or the separate cast command with the selected TV's
@@ -57,7 +57,7 @@ func (b *beam) foregroundCommand(ctx context.Context, name string, args ...strin
 	defer catching.stop()
 	cmd := exec.Command(name, args...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, b.stdout, b.stderr
-	if last, ok := b.stderr.(*beamlog.LastLine); ok {
+	if last, ok := b.stderr.(*rimokonlog.LastLine); ok {
 		cmd.Stderr = last.W
 	}
 	var report string

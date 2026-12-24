@@ -17,7 +17,7 @@ import (
 
 // psOverride names the explicit Nix build-time Darwin process inspector. The
 // normal macOS test runner uses the system tool, regardless of PATH.
-const psOverride = "BEAM_TEST_PS"
+const psOverride = "RIMOKON_TEST_PS"
 
 // ProcessStartTime identifies a leader by when it started, so a later
 // process with the same PID cannot pass the watchdog or journey checks.
@@ -70,7 +70,7 @@ func configuredPS(path, store string) (string, error) {
 	if path == "" {
 		return "/bin/ps", nil
 	}
-	invalid := errors.New("BEAM_TEST_PS must name a read-only Nix store bin/ps executable")
+	invalid := errors.New("RIMOKON_TEST_PS must name a read-only Nix store bin/ps executable")
 	inStore := func(candidate string) bool {
 		return filepath.IsAbs(candidate) && filepath.Clean(candidate) == candidate &&
 			filepath.Base(candidate) == "ps" && filepath.Base(filepath.Dir(candidate)) == "bin" &&

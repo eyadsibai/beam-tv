@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/device"
+	"github.com/eyadsibai/rimokon/core/internal/device"
 )
 
 // slowRelease holds a key until ctx ends, then takes a moment to release it, as a release
@@ -30,7 +30,7 @@ func (slowRelease) HoldKey(ctx context.Context, key device.Key, duration time.Du
 // end beam before the release, leaving the key held on the TV (#413). Beam still ends by the
 // signal once the key is up.
 func TestASecondSignalWaitsForTheKeyRelease(t *testing.T) {
-	if os.Getenv("BEAM_TEST_SIGNAL_CHILD") == "1" {
+	if os.Getenv("RIMOKON_TEST_SIGNAL_CHILD") == "1" {
 		c := &command{beam: &beam{stdout: os.Stdout, stderr: os.Stderr}, kind: "samsung", drv: slowRelease{}}
 		code := c.holdKey(context.Background(), []string{"30s", "enter"})
 		fmt.Printf("code %d, to end by %v\n", code, c.endBy)

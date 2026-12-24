@@ -7,7 +7,7 @@ import (
 	"os"
 	"testing"
 
-	"github.com/eyadsibai/beam-tv/core/internal/sim/atvremote"
+	"github.com/eyadsibai/rimokon/core/internal/sim/atvremote"
 )
 
 type inventoryTV struct {

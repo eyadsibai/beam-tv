@@ -3,8 +3,8 @@ package chromecast
 import (
 	"context"
 
-	"github.com/eyadsibai/beam-tv/core/internal/device"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/castv2"
+	"github.com/eyadsibai/rimokon/core/internal/device"
+	"github.com/eyadsibai/rimokon/core/internal/shared/castv2"
 )
 
 // Receiver status is a read, even when no receiver app is running. An answer

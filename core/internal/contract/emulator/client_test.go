@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/contract"
+	"github.com/eyadsibai/rimokon/core/internal/contract"
 )
 
 const (
@@ -68,8 +68,8 @@ func Need(t testing.TB, host string, port int) {
 		conn.Close()
 		return
 	}
-	if os.Getenv("BEAM_EMU_REQUIRE") == "1" {
-		t.Fatalf("nothing at %s:%d, and BEAM_EMU_REQUIRE=1: %v", host, port, err)
+	if os.Getenv("RIMOKON_EMU_REQUIRE") == "1" {
+		t.Fatalf("nothing at %s:%d, and RIMOKON_EMU_REQUIRE=1: %v", host, port, err)
 	}
 	t.Skipf("nothing at %s:%d; start it with scripts/tv-emulator", host, port)
 }

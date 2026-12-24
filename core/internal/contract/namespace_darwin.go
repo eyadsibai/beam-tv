@@ -16,7 +16,7 @@ func runInNamespace() (code int, ran bool) {
 			fmt.Fprintln(os.Stderr, "contract: the Darwin Nix sandbox is only for its DLNA artifact check")
 			return 1, true
 		}
-		if err := verifyDarwinNixSandbox(witness, os.Getenv("BEAM_BIN")); err != nil {
+		if err := verifyDarwinNixSandbox(witness, os.Getenv("RIMOKON_BIN")); err != nil {
 			fmt.Fprintln(os.Stderr, "contract: Darwin Nix sandbox:", err)
 			return 1, true
 		}

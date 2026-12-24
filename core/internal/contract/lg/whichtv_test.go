@@ -11,7 +11,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/eyadsibai/beam-tv/core/internal/contract"
+	"github.com/eyadsibai/rimokon/core/internal/contract"
 )
 
 // twoTVs is newTV with a second TV, bedroom, paired too.

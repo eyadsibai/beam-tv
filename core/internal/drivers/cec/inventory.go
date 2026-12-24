@@ -3,7 +3,7 @@ package cec
 import (
 	"context"
 
-	"github.com/eyadsibai/beam-tv/core/internal/device"
+	"github.com/eyadsibai/rimokon/core/internal/device"
 )
 
 func (d *Driver) Inventory(ctx context.Context, conf device.Config) device.Inventory {

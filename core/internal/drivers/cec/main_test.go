@@ -15,14 +15,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/shared/runtime"
+	"github.com/eyadsibai/rimokon/core/internal/shared/runtime"
 )
 
 // TestMain gives every test here a scratch home and runtime folder, none of the user's TV
 // settings, and a PATH whose only program is a fake cec-client: this test binary, run
-// again with BEAM_CEC_FAKE=1. No test can open an adapter (/dev/cec*, a USB one).
+// again with RIMOKON_CEC_FAKE=1. No test can open an adapter (/dev/cec*, a USB one).
 func TestMain(m *testing.M) {
-	if os.Getenv("BEAM_CEC_FAKE") == "1" {
+	if os.Getenv("RIMOKON_CEC_FAKE") == "1" {
 		os.Exit(fakeClient(os.Args[1:]))
 	}
 	home, err := scratchHome()
@@ -46,7 +46,7 @@ func TestMain(m *testing.M) {
 		"XDG_STATE_HOME": filepath.Join(home, "state"), "XDG_DATA_HOME": filepath.Join(home, "share"),
 		"XDG_CACHE_HOME": filepath.Join(home, "cache"), "XDG_RUNTIME_DIR": run, "PATH": bin,
 		"BEAM_TV": "", "CECTV_ADAPTER": "", "BEAM_NO_DISCOVERY": "1", "BEAM_TEST_CEC_WAIT": "1",
-		"BEAM_CEC_FAKE": "1"} { // set for the fake cec-client this binary runs as: TestMain began without it
+		"RIMOKON_CEC_FAKE": "1"} { // set for the fake cec-client this binary runs as: TestMain began without it
 		os.Setenv(k, v)
 	}
 	if p, err := exec.LookPath("cec-client"); err != nil || !strings.HasPrefix(p, home) {

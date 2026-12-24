@@ -3,8 +3,8 @@ package lg
 import (
 	"context"
 
-	"github.com/eyadsibai/beam-tv/core/internal/device"
-	"github.com/eyadsibai/beam-tv/core/internal/dlna"
+	"github.com/eyadsibai/rimokon/core/internal/device"
+	"github.com/eyadsibai/rimokon/core/internal/dlna"
 )
 
 // A saved LG key can be stale: quiet SSAP registration can still prompt on

@@ -13,7 +13,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/shared/installhint"
+	"github.com/eyadsibai/rimokon/core/internal/shared/installhint"
 )
 
 // on starts the screen, or switches the one that's on.

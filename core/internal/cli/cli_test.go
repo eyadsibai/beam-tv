@@ -20,9 +20,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/py"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/discover"
+	"github.com/eyadsibai/rimokon/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/shared/discover"
 )
 
 // sandbox gives the test a scratch home, and none of the user's TV settings, so nothing
@@ -534,7 +534,7 @@ func TestStopped(t *testing.T) {
 // default handler, and ends beam even when what runs didn't stop for the first. A child
 // process (this test, run again) waits on regardless after the first.
 func TestASecondCtrlCEndsBeamOutright(t *testing.T) {
-	if os.Getenv("BEAM_TEST_SIGNAL_CHILD") == "1" {
+	if os.Getenv("RIMOKON_TEST_SIGNAL_CHILD") == "1" {
 		ctx, catching := untilSignal(context.Background(), os.Interrupt)
 		defer catching.stop()
 		fmt.Println("ready")
@@ -559,7 +559,7 @@ func TestASecondCtrlCEndsBeamOutright(t *testing.T) {
 // One Ctrl-C goes to a whole pipeline: whoever read beam is gone, and beam gets it too, before
 // or after it has noticed. It mustn't end beam in its clean-up; the next one does.
 func TestTheSignalThatTookTheReader(t *testing.T) {
-	if os.Getenv("BEAM_TEST_SIGNAL_CHILD") == "1" {
+	if os.Getenv("RIMOKON_TEST_SIGNAL_CHILD") == "1" {
 		r, w, err := os.Pipe()
 		if err != nil {
 			os.Exit(3)
@@ -593,7 +593,7 @@ func TestTheSignalThatTookTheReader(t *testing.T) {
 // own). One signal reaches both, so the inner one may see it once the outer has already ended
 // the context: it's still the first, and beam has its clean-up to do.
 func TestOneSignalCaughtTwice(t *testing.T) {
-	if os.Getenv("BEAM_TEST_SIGNAL_CHILD") == "1" {
+	if os.Getenv("RIMOKON_TEST_SIGNAL_CHILD") == "1" {
 		outer, end := context.WithCancelCause(context.Background())
 		end(gotSignal{syscall.SIGTERM})
 		_, inner := untilSignal(outer, syscall.SIGTERM)
@@ -606,14 +606,14 @@ func TestOneSignalCaughtTwice(t *testing.T) {
 	next("cleaned up")
 }
 
-// signalChild runs this test again as a child process, with BEAM_TEST_SIGNAL_CHILD=1. next
+// signalChild runs this test again as a child process, with RIMOKON_TEST_SIGNAL_CHILD=1. next
 // reads its output up to a line, send signals it, and exited waits for its end from then on.
 func signalChild(t *testing.T) (next func(string), send func(os.Signal), exited func() <-chan error) {
 	t.Helper()
 	sandbox(t, "")
 	takeSignals(t)
 	cmd := exec.Command(os.Args[0], "-test.run=^"+t.Name()+"$")
-	cmd.Env = append(os.Environ(), "BEAM_TEST_SIGNAL_CHILD=1")
+	cmd.Env = append(os.Environ(), "RIMOKON_TEST_SIGNAL_CHILD=1")
 	out, err := cmd.StdoutPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -660,7 +660,7 @@ func endedBy(t *testing.T, exited <-chan error, sig syscall.Signal) {
 // A signal that comes while a command is taking its signals (untilSignal) is never lost:
 // beam ends by it, or the command has it; it isn't left to a command that never got it (#386).
 func TestASignalWhileACommandTakesItsSignals(t *testing.T) {
-	if os.Getenv("BEAM_TEST_SIGNAL_CHILD") == "1" {
+	if os.Getenv("RIMOKON_TEST_SIGNAL_CHILD") == "1" {
 		arrived := make(chan struct{})
 		receivedSignal = func() {
 			if catchers.TryLock() {

@@ -58,7 +58,7 @@ func Start(t testing.TB, socket string, strict bool) *Bus {
 	daemon := Daemon()
 	if daemon == "" {
 		if strict {
-			t.Fatal("no dbus-daemon on the PATH (BEAM_CONTRACT_STRICT is set)")
+			t.Fatal("no dbus-daemon on the PATH (RIMOKON_CONTRACT_STRICT is set)")
 		}
 		t.Skip("no dbus-daemon on the PATH, to run a session bus of the test's own")
 	}

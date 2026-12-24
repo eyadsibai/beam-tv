@@ -25,7 +25,7 @@ func TestExternalEmulatorsRunAllNativeCasesAndStopAfterFailure(t *testing.T) {
 		t.Error("the simulator startup step must precede the native package")
 	}
 	nativeStep, _, _ := strings.Cut(job[native+len(nativeName):], "\n      - ")
-	const full = `BEAM_BIN="$PWD/.local/bin/beam" scripts/tv-emulator run bash -c 'cd core && go test -race -count=1 -v ./internal/contract/emulator' | tee "$proof"`
+	const full = `RIMOKON_BIN="$PWD/.local/bin/beam" scripts/tv-emulator run bash -c 'cd core && go test -race -count=1 -v ./internal/contract/emulator' | tee "$proof"`
 	proofLines(t, nativeStep, full)
 	if strings.Contains(nativeStep, "-failfast") || strings.Contains(nativeStep, "if:") || strings.Contains(nativeStep, "|| true") {
 		t.Error("every native TV and renderer case must run without filtering or early failure suppression")

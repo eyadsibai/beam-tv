@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"math"
 
-	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/py"
 )
 
 func asFloat(v any) (float64, bool) {

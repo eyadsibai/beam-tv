@@ -25,7 +25,7 @@ func TestOptInRequiresActualEmulatorNamespace(t *testing.T) {
 		t.Fatal(err)
 	}
 	cmd := exec.Command(exe, "-test.run=^$")
-	cmd.Env = append(os.Environ(), "BEAM_LIVINGROOM=1", "BEAM_EMULATOR_DIR="+t.TempDir())
+	cmd.Env = append(os.Environ(), "BEAM_LIVINGROOM=1", "RIMOKON_EMULATOR_DIR="+t.TempDir())
 	out, err := cmd.CombinedOutput()
 	if err == nil || !strings.Contains(string(out), "contract: emulator network:") {
 		t.Fatalf("forged opt-in: %v, output %q", err, out)

@@ -13,7 +13,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/shared/netdial"
+	"github.com/eyadsibai/rimokon/core/internal/shared/netdial"
 )
 
 // The namespaces: urn:x-cast:com.google.cast.<name>, and YouTube's own.

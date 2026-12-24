@@ -22,7 +22,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/shared/installhint"
+	"github.com/eyadsibai/rimokon/core/internal/shared/installhint"
 )
 
 const adbHelp = `rimokon tv adb [status|setup|pair|connect|off]  network debugging (ADB) on the TV
