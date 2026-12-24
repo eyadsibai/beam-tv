@@ -14,11 +14,9 @@ import (
 	"time"
 
 	"github.com/eyadsibai/rimokon/core/internal/device"
-	"github.com/eyadsibai/rimokon/core/internal/dlna"
-	"github.com/eyadsibai/rimokon/core/internal/drivers/cec"
-	"github.com/eyadsibai/rimokon/core/internal/drivers/lg"
 	"github.com/eyadsibai/rimokon/core/internal/py"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/shared/dlna"
 	"github.com/eyadsibai/rimokon/core/internal/shared/keypress"
 	"github.com/eyadsibai/rimokon/core/internal/shared/naming"
 	"github.com/eyadsibai/rimokon/core/internal/sleeptimer"
@@ -224,7 +222,7 @@ func (c *command) status(ctx context.Context) int {
 	if spk, ok := speakerOf(c.spk); ok {
 		fmt.Fprintln(c.stdout, speakerLine(spk.Kind, <-said))
 	}
-	if c.kind == "cec" && (errors.Is(err, device.ErrBusy) || errors.Is(err, cec.ErrAdapterTimeout)) {
+	if c.kind == "cec" && (errors.Is(err, device.ErrBusy) || errors.Is(err, device.ErrAdapterTimeout)) {
 		return 1
 	}
 	return 0
@@ -306,7 +304,7 @@ func (c *command) vol(ctx context.Context, args []string) int {
 		return 2
 	}
 	if v.toolVol && !(len(args) == 0 || len(args) == 1 && py.IsDigits(args[0])) {
-		if err := dlna.CheckPort(); err != nil {
+		if _, err := dlna.Port(); err != nil {
 			v.say(c.stderr, err)
 			return 1
 		}
@@ -420,11 +418,11 @@ func (c *command) mute(ctx context.Context, on bool) int {
 	if !on {
 		name = "unmute"
 	}
-	if errors.Is(err, lg.ErrUnconfirmed) { // sent: say so, as lgtv does, and exit 0
+	if errors.Is(err, device.ErrUnconfirmed) { // sent: say so, as lgtv does, and exit 0
 		c.voice().say(c.stderr, name+" "+err.Error())
 		return 0
 	}
-	if errors.Is(err, lg.ErrSuperseded) { // refused, and not tried again: the later one decides
+	if errors.Is(err, device.ErrSuperseded) { // refused, and not tried again: the later one decides
 		c.voice().say(c.stderr, name+" "+err.Error())
 		return 1
 	}

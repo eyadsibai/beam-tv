@@ -64,9 +64,6 @@ func (e *remoteErr) Error() string { return e.why }
 
 func (e *remoteErr) Unwrap() error { return e.kind }
 
-// ErrPairPromptTimeout means the TV showed a prompt and received no answer.
-var ErrPairPromptTimeout = fmt.Errorf("pairing prompt timed out: %w", device.ErrNotPaired)
-
 // channel is an open remote WebSocket, read by a goroutine of its own.
 type channel struct {
 	conn *ws.Conn
@@ -314,7 +311,7 @@ func (s *session) handshake(ctx context.Context, c *channel, wait time.Duration,
 			}
 			return "", nil
 		case "ms.channel.timeOut":
-			return "", &remoteErr{ErrPairPromptTimeout, said(msg)}
+			return "", &remoteErr{device.ErrPairPromptTimeout, said(msg)}
 		case "ms.channel.unauthorized":
 			return "", &remoteErr{device.ErrNotPaired, said(msg)}
 		}

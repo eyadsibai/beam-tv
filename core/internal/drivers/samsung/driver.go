@@ -23,12 +23,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"time"
 
 	"github.com/eyadsibai/rimokon/core/internal/device"
-	"github.com/eyadsibai/rimokon/core/internal/dlna"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/shared/dlna"
 	"github.com/eyadsibai/rimokon/core/internal/shared/jsonv"
 	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
 	"github.com/eyadsibai/rimokon/core/internal/shared/wol"
@@ -77,7 +76,7 @@ func New(c device.Config) device.Driver {
 func (d *Driver) Info() device.Info { return d.info }
 
 // override is SAMSUNGTV_HOST: a Samsung TV given by address, for this command.
-func override() string { return os.Getenv("SAMSUNGTV_HOST") }
+func override() string { return config.OtherAddress("samsung") }
 
 // elsewhere says whether SAMSUNGTV_HOST points at another TV than the one set up.
 func (d *Driver) elsewhere() bool { return override() != "" && override() != d.host }

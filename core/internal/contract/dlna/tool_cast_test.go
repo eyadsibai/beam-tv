@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -324,4 +325,37 @@ func (h *toolHome) checkServer(path string) {
 	get("GET", "/subtitles.srt", "bytes=0-1", 200, subsHeaders, subtitlePayload)
 	get("HEAD", "/x.srt", "", 200, subsHeaders, "")
 	get("POST", path, "", 501, nil, "")
+}
+
+// Only the TV, by its own address, and this computer get the file: nobody else on the network.
+func TestToolCastServesOnlyTheTV(t *testing.T) {
+	if contract.OneLoopback() {
+		t.Skip("the TV, this computer and a stranger need three loopback addresses")
+	}
+	h := newTool(t)
+	h.playback(true, playbackFrame{"PLAYING", "0:00:01", "0:00:40"})
+	p := h.startCast(h.video("c.mp4"), false)
+	stranger := contract.Loopback(t)
+	for stranger == h.r.host {
+		stranger = contract.Loopback(t)
+	}
+	for _, c := range []struct {
+		who, from string
+		status    int
+		body      string
+	}{{"the TV", h.r.host, 200, videoPayload}, {"this computer", "127.0.0.1", 200, videoPayload}, {"a stranger", stranger, 403, ""}} {
+		client := &http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{DisableKeepAlives: true,
+			DialContext: (&net.Dialer{LocalAddr: &net.TCPAddr{IP: net.ParseIP(c.from)}}).DialContext}}
+		resp, err := client.Get(h.base() + "/c.mp4")
+		must(t, err)
+		body, err := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		must(t, err)
+		if resp.StatusCode != c.status || (string(body) == videoPayload) != (c.body != "") {
+			t.Errorf("%s got %d and %q, want %d and %q", c.who, resp.StatusCode, body, c.status, c.body)
+		}
+	}
+	p.Signal(syscall.SIGTERM)
+	p.Wait()
+	h.wantLastStop()
 }

@@ -1,4 +1,4 @@
-package speakerutil
+package speaker
 
 import (
 	"context"

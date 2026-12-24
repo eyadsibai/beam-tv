@@ -8,9 +8,9 @@ import (
 	"strings"
 
 	"github.com/eyadsibai/rimokon/core/internal/device"
-	"github.com/eyadsibai/rimokon/core/internal/drivers/androidtv"
 	"github.com/eyadsibai/rimokon/core/internal/planning"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/shared/pair"
 )
 
 const explainHelp = `rimokon explain [--json] <command...>
@@ -286,7 +286,7 @@ func (b *beam) explainWords(words []string, snapshot config.DispatchSettings, ou
 	case opVol, opMute, opUnmute, opOn, opOff, opStatus, opStatusJSON, opTVStatus, opToolStatus:
 		target.Capability = "supported"
 		if kind == "androidtv" {
-			if androidtv.HasIdentityFiles() {
+			if is, _ := pair.Paired(kind, ""); is {
 				plan.Incomplete("the Android TV's pairing must be verified at execution")
 			} else {
 				plan.Incomplete("the Android TV remote needs pairing")

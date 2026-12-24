@@ -10,10 +10,9 @@ import (
 	"time"
 
 	"github.com/eyadsibai/rimokon/core/internal/device"
-	"github.com/eyadsibai/rimokon/core/internal/dlna"
-	"github.com/eyadsibai/rimokon/core/internal/drivers/samsung"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 	"github.com/eyadsibai/rimokon/core/internal/shared/discover"
+	"github.com/eyadsibai/rimokon/core/internal/shared/dlna"
 	"github.com/eyadsibai/rimokon/core/internal/shared/pair"
 )
 
@@ -35,7 +34,7 @@ func (b *beam) pairNew(ctx context.Context, d discover.Device, name string) erro
 			return b.quit("couldn't connect to %s; run rimokon setup again", d.Name)
 		}
 	case "samsung":
-		if host := os.Getenv("SAMSUNGTV_HOST"); host != "" && host != d.IP {
+		if host := config.OtherAddress("samsung"); host != "" && host != d.IP {
 			return b.quit("SAMSUNGTV_HOST points at a different TV; unset it, then run rimokon setup again")
 		}
 		c := b.openTV(name)
@@ -54,8 +53,8 @@ func (b *beam) pairNew(ctx context.Context, d discover.Device, name string) erro
 			s.Close()
 		case ctx.Err() != nil:
 			return ctx.Err()
-		case errors.Is(err, samsung.ErrPairPromptTimeout):
-			return b.quit("pairing prompt on %s timed out; run rimokon setup again and accept it on the TV\n%s", d.Name, samsung.PairingHelp)
+		case errors.Is(err, device.ErrPairPromptTimeout):
+			return b.quit("pairing prompt on %s timed out; run rimokon setup again and accept it on the TV\n%s", d.Name, c.drv.(device.SetupPairer).PairHelp())
 		case errors.Is(err, device.ErrNotPaired):
 			fmt.Fprintln(b.stderr, prompt)
 			return pairTV()
@@ -107,7 +106,7 @@ func (b *beam) answers(ctx context.Context, name string, stderr io.Writer) bool 
 	return soon(ctx, func() bool {
 		if s, err := config.Settings(); err == nil {
 			if _, all := config.TVs(s); all[name] != nil && all[name].Value("kind") == "dlna" {
-				_, err := dlna.State(ctx, cmp.Or(os.Getenv("CAST_HOST"), all[name].Value("host")))
+				_, err := dlna.State(ctx, cmp.Or(config.OtherAddress("dlna"), all[name].Value("host")))
 				return err == nil
 			}
 		}
@@ -150,7 +149,7 @@ func (b *beam) pairAt(ctx context.Context, name, address string) bool {
 		switch p := c.drv.(type) { // not c.pair, which ends quietly at a signal: as if it had paired
 		case device.CodePairer:
 			line, err = p.PairWithCode(ctx, address, os.Stdin, b.stderr)
-		case *samsung.Driver:
+		case device.SetupPairer:
 			line, err = p.PairForSetup(ctx, address, b.stderr)
 		case device.AddressPairer:
 			line, err = p.PairAt(ctx, address, b.stderr)

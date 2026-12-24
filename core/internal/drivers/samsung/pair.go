@@ -17,8 +17,8 @@ import (
 
 // beam pair: pair with the TV again, as samsungtv pair did.
 
-// PairingHelp explains how to restore a prompt using the TV's Device List.
-const PairingHelp = "If the prompt didn't appear, remove Beam from the TV's Settings > General > External Device Manager > " +
+// pairingHelp explains how to restore a prompt using the TV's Device List.
+const pairingHelp = "If the prompt didn't appear, remove Beam from the TV's Settings > General > External Device Manager > " +
 	"Device Connect Manager > Device List, then pair again. Deleting Rimokon's token doesn't clear that list."
 
 // Pair pairs with the TV (device.Pairer): it checks the TV answers REST, says to accept
@@ -67,13 +67,16 @@ func (d *Driver) PairAt(ctx context.Context, addr string, out io.Writer) (string
 	return d.pairAt(ctx, addr, out)
 }
 
-// PairForSetup pairs the TV that setup found. A matching override still names that TV.
+// PairForSetup pairs the TV that setup found (device.SetupPairer). A matching override still names that TV.
 func (d *Driver) PairForSetup(ctx context.Context, addr string, out io.Writer) (string, error) {
 	if host := override(); host != "" && host != addr {
 		return "", device.Errorf(device.ErrCantDo, "SAMSUNGTV_HOST points at a different TV; unset it, then run rimokon setup again")
 	}
 	return d.pairAt(ctx, addr, out)
 }
+
+// PairHelp is how to get the TV's prompt back (device.SetupPairer).
+func (d *Driver) PairHelp() string { return pairingHelp }
 
 func (d *Driver) pairAt(ctx context.Context, addr string, out io.Writer) (string, error) {
 	d.tighten()
@@ -158,7 +161,7 @@ func (d *Driver) pairTemp(ctx context.Context, token string, out io.Writer) (tmp
 	if errors.As(err, &re) {
 		message := "pairing failed: " + re.why
 		if errors.Is(err, device.ErrNotPaired) || errors.Is(err, device.ErrNoAnswer) {
-			message += "\n" + PairingHelp
+			message += "\n" + pairingHelp
 		}
 		return "", false, device.Wrap(re.kind, message, err)
 	}

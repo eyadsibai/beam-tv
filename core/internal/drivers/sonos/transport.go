@@ -13,7 +13,7 @@ import (
 	"strings"
 
 	"github.com/eyadsibai/rimokon/core/internal/device"
-	"github.com/eyadsibai/rimokon/core/internal/drivers/speakerutil"
+	"github.com/eyadsibai/rimokon/core/internal/drivers/speaker"
 	"github.com/eyadsibai/rimokon/core/internal/shared/netdial"
 )
 
@@ -249,7 +249,7 @@ func (s *Speaker) uid(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	var seen speakerutil.FirstLine
+	var seen speaker.FirstLine
 	tr := transport(ctx, &seen)
 	defer tr.CloseIdleConnections()
 	resp, err := tr.RoundTrip(req)

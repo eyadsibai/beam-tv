@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/rimokon/core/internal/dlna"
+	"github.com/eyadsibai/rimokon/core/internal/shared/dlna"
 )
 
 // What a paused TV does with a jump is told as it is: a refusal isn't wrong, but Beam saying otherwise

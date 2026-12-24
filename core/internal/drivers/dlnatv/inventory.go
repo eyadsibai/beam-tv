@@ -4,7 +4,7 @@ import (
 	"context"
 
 	"github.com/eyadsibai/rimokon/core/internal/device"
-	"github.com/eyadsibai/rimokon/core/internal/dlna"
+	"github.com/eyadsibai/rimokon/core/internal/shared/dlna"
 )
 
 func (d *Driver) Inventory(ctx context.Context, conf device.Config) device.Inventory {
