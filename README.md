@@ -139,7 +139,8 @@ Casting works with most smart TVs, even ones Rimokon has no remote for, and play
 
 - **A queue that survives restarts**, and it resumes where you stopped. Control it from any terminal: `rimokon cast pause`, `rimokon cast next`, `rimokon cast status`.
 - **Several TVs at once**, of any make: `rimokon cast movie.mkv --to living,bedroom`, or `--all` for every configured TV that can cast. When conversion is needed, TVs that start together share a stream per protocol (DLNA or Google Cast). `rimokon cast pause`, `seek` and `stop` then go to every TV, and `rimokon cast resync` lines them up again: each TV buffers on its own, so they drift a second or two apart. A YouTube link opens in the YouTube app of each LG, Samsung or Google Cast TV, and the others get a cast. The Cast windows and `rimokon web` have an *All TVs* choice.
-- **Subtitles** from `.srt` files or the video itself.
+- **Subtitles** from `.srt` files or the video itself. `rimokon cast sub-offset +0.5` delays them by half a second on the next load of the current item.
+- **Recent plays** are off by default. `rimokon cast recent enable` starts a private, 30-day list. [Manage the list](docs/using-beam.md#subtitle-timing-and-recent-plays).
 - **Web links**: YouTube and most video sites, not just files. On a Google Cast device, YouTube links open in its own YouTube app.
 - **Send to TV from the browser**: a Firefox and Chrome [extension](extension/README.md) (and a bookmarklet) sends the page you're on, or a link or video on it, to the TV or its queue in a click, through `rimokon web`. On YouTube it starts where you are.
 - **Your Jellyfin or Plex library**: search it in the Cast window or with `rimokon library search arrival`, and play movies and episodes with the same queue, resume and subtitles.

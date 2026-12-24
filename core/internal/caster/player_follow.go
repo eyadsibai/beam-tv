@@ -314,6 +314,9 @@ func (p *queuePlayer) pollStart(l looked) {
 	fetched := p.fetched()
 	now := p.now()
 	flows := !plays && loading(l.state) && fetched.flowing(now)
+	if flows || plays {
+		confirmRecent(p.history, p.tv)
+	}
 	switch {
 	case flows: // it plays, though its clock stands still: where it is goes by the stream
 		p.set("playing", "")

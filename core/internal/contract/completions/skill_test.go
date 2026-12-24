@@ -63,7 +63,7 @@ func skillCommands(text string) []skillCommand {
 		spans = append(spans, strings.Split(m[1], "\n")...)
 	}
 	var commands []skillCommand
-	castWord := regexp.MustCompile(`\A[a-z|]+\z`)
+	castWord := regexp.MustCompile(`\A[a-z|-]+\z`)
 	for _, span := range spans {
 		text, _, _ := strings.Cut(span, "#")
 		for _, part := range skillParts(strings.TrimSpace(text)) {

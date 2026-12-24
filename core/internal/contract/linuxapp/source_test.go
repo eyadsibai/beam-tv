@@ -235,3 +235,32 @@ func TestRenamedLinuxAppIdentity(t *testing.T) {
 		}
 	}
 }
+
+func TestCastSubtitleTimingActions(t *testing.T) {
+	src := readSource(t, "apps", "linux", "CastWindow.qml")
+	for _, s := range []string{`win.cs.subtitles && !win.cs.group`, `win.cs.subtitle_offset_pending`, `win.cs.subtitle_offset_ms`, `win.cast(["sub-offset",`, `"-0.5"`, `"+0.5"`, `"reset"`} {
+		if !strings.Contains(src, s) {
+			t.Errorf("Cast window lacks %s", s)
+		}
+	}
+}
+
+func TestCastPendingOffsetNamesTheControls(t *testing.T) {
+	for _, lang := range []string{"en", "ar"} {
+		var labels struct {
+			Pending string `json:"cast.offsetPending"`
+			Stop    string `json:"cast.tip.stop"`
+			Play    string `json:"cast.tip.resume"`
+		}
+		if err := json.Unmarshal([]byte(readSource(t, "apps", "linux", "i18n", lang+".json")), &labels); err != nil {
+			t.Fatal(err)
+		}
+		pending := labels.Pending
+		stop, _, _ := strings.Cut(labels.Stop, " (")
+		play, _, _ := strings.Cut(labels.Play, " (")
+		_, after, found := strings.Cut(pending, stop)
+		if stop == "" || play == "" || !found || !strings.Contains(after, play) || strings.Contains(pending, "rimokon cast") {
+			t.Errorf("%s: pending hint should name Stop then Play: %q", lang, pending)
+		}
+	}
+}
