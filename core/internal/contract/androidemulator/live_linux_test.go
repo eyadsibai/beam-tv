@@ -120,7 +120,7 @@ func TestAndroidSDKEmulator(t *testing.T) {
 			}
 			return false
 		})
-		e.command("type", "beam test").ok(t)
+		e.typeWithIMETrace(t, "beam test").ok(t)
 		e.wait("typed text in the field", 20*time.Second, func() bool {
 			for _, n := range e.ui() {
 				if n.Class == "android.widget.EditText" && strings.Contains(n.Text, "beam test") {
