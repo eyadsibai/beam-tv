@@ -28,7 +28,12 @@ func TestVolumePolicyLGLaterKeyMuteSurvivesFailedCompletionMarker(t *testing.T) 
 	}
 	before := h.muteSequence()
 	older := h.start("unmute")
-	h.Within(5*time.Second, "older unmute reserves before policy lock", func() bool { return h.muteSequence() > before || older.Ended() })
+	path := h.Path("state/beam/lg-" + h.host + ".want")
+	// It writes its place in the order down before it lets go of that file: stopped in between, it
+	// would keep the file locked for the later key.
+	h.Within(5*time.Second, "older unmute reserves before policy lock", func() bool {
+		return h.muteSequence() > before && !locked(path) || older.Ended()
+	})
 	if older.Ended() {
 		t.Fatal("older unmute ended before reservation")
 	}
@@ -41,7 +46,6 @@ func TestVolumePolicyLGLaterKeyMuteSurvivesFailedCompletionMarker(t *testing.T) 
 		t.Fatal(err)
 	}
 	newer := h.startAsked("key", "MUTE")
-	path := h.Path("state/beam/lg-" + h.host + ".want")
 	intent, err := os.OpenFile(path, os.O_RDWR, 0600)
 	if err != nil {
 		t.Fatal(err)
@@ -69,4 +73,14 @@ func TestVolumePolicyLGLaterKeyMuteSurvivesFailedCompletionMarker(t *testing.T) 
 	h.signal(older, "older unmute", syscall.SIGCONT)
 	older.Wait().Want(0, "", "")
 	h.wantMuted(true)
+}
+
+// locked says whether another process has the file at path locked.
+func locked(path string) bool {
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	return syscall.Flock(int(f.Fd()), syscall.LOCK_SH|syscall.LOCK_NB) != nil
 }

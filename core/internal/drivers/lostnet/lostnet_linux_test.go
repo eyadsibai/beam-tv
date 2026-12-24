@@ -154,8 +154,17 @@ func start(t *testing.T, tv aTV, how string) remote {
 	out, ended := &said{}, make(chan error, 1)
 	if how == "terminal" {
 		master, tty := pty(t)
+		over := make(chan struct{})
+		t.Cleanup(func() { // it puts its terminal back by number, which may be another test's once it's closed
+			select {
+			case <-over:
+			case <-time.After(40 * time.Second):
+				t.Error("the remote didn't end with its test")
+			}
+		})
 		go io.Copy(out, master)
 		go func() {
+			defer close(over)
 			r, ok := d.(device.Remoter)
 			if !ok {
 				s, err := d.Connect(t.Context(), device.PairIfNeeded)
