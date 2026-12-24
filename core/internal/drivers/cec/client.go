@@ -40,7 +40,7 @@ type bus interface {
 }
 
 // errBusy is cectv's Busy: another command (the bar's status, the remote) has the adapter.
-var errBusy = device.Errorf(device.ErrBusy, "the adapter is busy (another Beam command is using it); try again")
+var errBusy = device.Errorf(device.ErrBusy, "the adapter is busy (another Rimokon command is using it); try again")
 
 // ErrAdapterTimeout distinguishes a stalled cec-client operation from a TV
 // that answered with an unknown power state. It underlies device.ErrNoAnswer.
@@ -150,7 +150,7 @@ func (d *Driver) openFailure(lines []string) error {
 	}
 	return device.Errorf(device.ErrUnreachable, where+". Is it plugged in, and can you use it? (your user needs to be "+
 		"in the group that owns /dev/cec* or the USB adapter, often video, uucp or dialout); is another program "+
-		"(Kodi, say) using it? See: beam adapters")
+		"(Kodi, say) using it? See: rimokon adapters")
 }
 
 // runOnce runs one command through `cec-client -s`, which opens the adapter, runs it and

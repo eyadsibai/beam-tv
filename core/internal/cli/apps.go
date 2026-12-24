@@ -15,7 +15,7 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 )
 
-// The TV's apps, inputs, keys and messages: beam app, close, input, key and notify. Each
+// The TV's apps, inputs and keys: beam app, close, input and key. Each
 // connects first and checks its arguments after, as lgtv did, so a TV that's off says
 // so before a missing argument does.
 
@@ -127,12 +127,13 @@ func (c *command) appsAll(ctx context.Context, asJSON bool) int {
 	return 0
 }
 
-// findApp is the app best matching the words: an id or name exactly (any case), then one
-// containing them, then, for a word with a dot, an id the TV's list leaves out (an input:
-// com.webos.app.hdmi1). apps is the list if asked already. code is the exit code when
-// there's none (said already).
+// findApp is the app best matching the words: an id or name exactly (any case),
+// then a name containing the words, then a single dotted id (which the list
+// may omit), then an id containing the words. apps is the list if asked already. code is
+// the exit code when there's none (said already).
 func (c *command) findApp(ctx context.Context, s device.Session, name string, words []string, apps []device.App) (app device.App, code int) {
-	q := py.Lower(strings.Join(words, " "))
+	literal := strings.Join(words, " ")
+	q := py.Lower(literal)
 	if py.Strip(q) == "" {
 		return app, c.usage("no app named; see: " + c.voice().named() + " apps")
 	}
@@ -148,12 +149,17 @@ func (c *command) findApp(ctx context.Context, s device.Session, name string, wo
 		}
 	}
 	for _, a := range apps {
-		if strings.Contains(py.Lower(a.Name), q) || strings.Contains(py.Lower(a.ID), q) {
+		if strings.Contains(py.Lower(a.Name), q) {
 			return a, 0
 		}
 	}
-	if strings.Contains(q, ".") && !strings.Contains(q, " ") {
-		return device.App{ID: q, Name: label(s, q, apps)}, 0
+	if strings.Contains(literal, ".") && !strings.Contains(literal, " ") {
+		return device.App{ID: literal, Name: label(s, literal, apps)}, 0
+	}
+	for _, a := range apps {
+		if strings.Contains(py.Lower(a.ID), q) {
+			return a, 0
+		}
 	}
 	return app, c.usage(fmt.Sprintf("no app matching %s; see: %s apps", py.Repr(q), c.voice().named()))
 }
@@ -240,7 +246,9 @@ func (c *command) app(ctx context.Context, args []string) int {
 			return code
 		}
 	}
-	if err := s.Launch(ctx, a, params); err != nil {
+	if err := c.appWithStartupVolume(ctx, s, a, func(ctx context.Context) error {
+		return s.Launch(ctx, a, params)
+	}); err != nil {
 		return c.gone("app", err)
 	}
 	fmt.Fprintf(c.stdout, "launched %s\n", a.Name)
@@ -264,7 +272,13 @@ func (c *command) openApp(ctx context.Context, o device.AppOpener, args []string
 	if w, ok := c.drv.(device.Prompter); ok {
 		w.PromptTo(c.stderr)
 	}
-	if err := o.OpenApp(ctx, args); err != nil {
+	var err error
+	if p, ok := o.(device.PreparedAppOpener); ok {
+		err = p.OpenAppPrepared(ctx, args, c.appWithStartupVolume)
+	} else {
+		err = o.OpenApp(ctx, args)
+	}
+	if err != nil {
 		return c.say(err)
 	}
 	return 0
@@ -521,26 +535,6 @@ func (c *command) holdKey(ctx context.Context, args []string) int {
 	}
 	if err != nil {
 		return c.gone("key", err)
-	}
-	return 0
-}
-
-// notify is beam notify <message>: show a message on the TV.
-func (c *command) notify(ctx context.Context, args []string) int {
-	s, code := c.connect(ctx, c.stderr)
-	if code != 0 {
-		return code
-	}
-	defer s.Close()
-	n, ok := s.(device.Notifier)
-	if !ok { // whatever it was given
-		return c.cantDo("show a message")
-	}
-	if len(args) == 0 {
-		return c.usage(c.voice().usage("notify"))
-	}
-	if err := n.Notify(ctx, strings.Join(args, " ")); err != nil {
-		return c.gone("notify", err)
 	}
 	return 0
 }

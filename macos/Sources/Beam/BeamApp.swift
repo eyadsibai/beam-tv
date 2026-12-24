@@ -26,14 +26,14 @@ struct BeamApp: App {
         }
         .menuBarExtraStyle(.window)
 
-        Window("Beam remote", id: "remote") {
-            RemoteWindow(initialSpeakerID: store.selectedSpeakerID)
+        Window("Rimokon remote", id: "remote") {
+            RemoteWindow(initialSpeakerID: store.selectedSpeakerID, menuStore: store)
                 .frame(minWidth: 380, idealWidth: 400, maxWidth: 480, minHeight: 640, idealHeight: 720)
         }
         .defaultSize(width: 400, height: 720)
         .windowResizability(.contentSize)
         .defaultPosition(.topTrailing)
-        .handlesExternalEvents(matching: ["remote"])   // open beam://remote
+        .handlesExternalEvents(matching: ["remote"])   // open rimokon://remote
 
         Window("Cast", id: "cast") {
             Group {
@@ -50,7 +50,7 @@ struct BeamApp: App {
             .frame(minWidth: 760, idealWidth: 960, minHeight: 480, idealHeight: 620)
         }
         .defaultPosition(.center)
-        .handlesExternalEvents(matching: ["cast"])     // open beam://cast
+        .handlesExternalEvents(matching: ["cast"])     // open rimokon://cast
     }
 }
 

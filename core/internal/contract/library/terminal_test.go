@@ -54,7 +54,7 @@ func TestOnATerminal_TheEndOfInputCancels(t *testing.T) {
 		tm.WaitFor(c.prompt)
 		tm.Type("\x04")
 		tm.WantEnd(1)
-		if !strings.Contains(tm.Screen(), "beam: cancelled") {
+		if !strings.Contains(tm.Screen(), "rimokon: cancelled") {
 			t.Errorf("missing cancellation: %q", tm.Screen())
 		}
 	}
@@ -69,7 +69,7 @@ func TestOnATerminal_CtrlCPutsTheTerminalBack(t *testing.T) {
 	tm.WaitFor("Plex token: ")
 	tm.CtrlC()
 	tm.WantEnd(-int(syscall.SIGINT))
-	if !strings.Contains(tm.Screen(), "beam: cancelled") {
+	if !strings.Contains(tm.Screen(), "rimokon: cancelled") {
 		t.Errorf("missing cancellation: %q", tm.Screen())
 	}
 	if len(l.px.paths()) != 0 {

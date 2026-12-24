@@ -1,5 +1,5 @@
 {
-  "instructions": "Controls the user's TVs (LG, Samsung, Android TV, DLNA, or one plugged in over HDMI-CEC) and speakers (Sonos, HEOS, MusicCast) through Beam. Look first: status and list_tvs. Commands go to the current TV unless `tv` names another from list_tvs; if the user names a TV that isn't there, ask rather than guess. Ask the user before turning a TV off when they didn't ask for it, and before running a scene. If a call fails, tell the user what it said; `beam doctor` (run by the user) explains the setup.",
+  "instructions": "Controls the user's TVs (LG, Samsung, Android TV, DLNA, or one plugged in over HDMI-CEC) and speakers (Sonos, HEOS, MusicCast) through Rimokon. Look first: status and list_tvs. Alert always requires an exact named TV. Other commands go to the current TV unless `tv` names another from list_tvs; if the user names a TV that isn't there, ask rather than guess. Ask the user before turning a TV off when they didn't ask for it, and before running a scene. If a call fails, tell the user what it said; `rimokon doctor` (run by the user) explains the setup.",
   "tools": [
     {
       "name": "status",
@@ -168,9 +168,25 @@
       "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false}
     },
     {
+      "name": "alert",
+      "title": "Show an alert",
+      "description": "Show one message in a small window with an OK button, low on the screen, on a named, already paired LG TV without waking or pairing it. Use text appropriate for a shared screen. By default it stays until dismissed. Optionally close it after up to 30 seconds. Use a known exact TV name and ask before displaying a message the user didn't request.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tv": {"type": "string", "pattern": "^[a-z0-9_]+$", "maxLength": 256, "description": "Exact TV name from list_tvs."},
+          "message": {"type": "string", "minLength": 1, "maxLength": 160},
+          "seconds": {"type": "integer", "minimum": 1, "maximum": 30, "description": "Close this alert after the given seconds."}
+        },
+        "required": ["tv", "message"],
+        "additionalProperties": false
+      },
+      "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false}
+    },
+    {
       "name": "run_scene",
       "title": "Run a scene",
-      "description": "Run one of the user's scenes (names in status). A scene can run any beam command, turning TVs off included: confirm with the user first.",
+      "description": "Run one of the user's scenes (names in status). A scene can run any rimokon command, turning TVs off included: confirm with the user first.",
       "inputSchema": {
         "type": "object",
         "properties": {

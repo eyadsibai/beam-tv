@@ -44,9 +44,9 @@ const (
 	liveTV     = "com.webos.app.livetv"
 	tvStatus   = "power:   Active\napp:     " + liveTV + "\nvolume:  12 \n"
 	prompt     = "Accept the pairing prompt on the TV...\n"
-	notSonos   = "beam: den is a heos speaker, not a Sonos; beam vol and beam mute work on it\n"
+	notSonos   = "beam: den is a heos speaker, not a Sonos; rimokon vol and rimokon mute work on it\n"
 	badVolume  = "speaker: the volume is a number from 0 to 100\n"
-	sonosUsage = "beam: usage: beam sonos volume [N] | relative_volume N | mute [on|off] | playback | state | play | pause | stop | track\n"
+	sonosUsage = "beam: usage: rimokon sonos volume [N] | relative_volume N | mute [on|off] | playback | state | play | pause | stop | track\n"
 	deadProxy  = "http://127.0.0.1:9" // nothing answers there
 	pid        = "-1234"              // the HEOS simulator's player at its address
 )
@@ -305,6 +305,7 @@ type statusJSON struct {
 		Speaker string `json:"speaker"`
 		Sonos   string `json:"sonos"`
 		Current bool   `json:"current"`
+		Default bool   `json:"default"`
 		SleepAt *int   `json:"sleep_at"`
 		SleepIn *int   `json:"sleep_in"`
 	} `json:"tvs"`
@@ -336,9 +337,10 @@ func (h *home) status(s speakerJSON) *statusJSON {
 		Speaker string `json:"speaker"`
 		Sonos   string `json:"sonos"`
 		Current bool   `json:"current"`
+		Default bool   `json:"default"`
 		SleepAt *int   `json:"sleep_at"`
 		SleepIn *int   `json:"sleep_in"`
-	}{ID: "living", Kind: "lg", Host: h.tvHost, Speaker: h.link, Sonos: h.link, Current: true})
+	}{ID: "living", Kind: "lg", Host: h.tvHost, Speaker: h.link, Sonos: h.link, Current: true, Default: true})
 	for _, k := range [][2]string{{"arc", "sonos"}, {"den", "heos"}, {"study", "musiccast"}, {"upstairs", "musiccast"}} {
 		j.Speakers = append(j.Speakers, speakerEntry{ID: k[0], Kind: k[1], Host: loopback, Current: k[0] == s.ID})
 	}

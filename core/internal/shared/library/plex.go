@@ -200,7 +200,7 @@ func (p plex) play(s *Server, id string, m *py.Object) (*Playable, error) {
 		return nil, &Error{Msg: s.Name + " has no file for " + title, ForLog: "library: the server has no file for the item"}
 	}
 	if len(parts) > 1 {
-		return nil, &Error{Msg: fmt.Sprintf("%s is split into %d files on %s; Beam plays videos that are one file", title, len(parts), s.Name),
+		return nil, &Error{Msg: fmt.Sprintf("%s is split into %d files on %s; Rimokon plays videos that are one file", title, len(parts), s.Name),
 			ForLog: fmt.Sprintf("library: the item is split into %d files", len(parts))}
 	}
 	r := p.row(s, m)

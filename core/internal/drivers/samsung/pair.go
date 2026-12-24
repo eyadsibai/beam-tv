@@ -19,7 +19,7 @@ import (
 
 // PairingHelp explains how to restore a prompt using the TV's Device List.
 const PairingHelp = "If the prompt didn't appear, remove Beam from the TV's Settings > General > External Device Manager > " +
-	"Device Connect Manager > Device List, then pair again. Deleting Beam's token doesn't clear that list."
+	"Device Connect Manager > Device List, then pair again. Deleting Rimokon's token doesn't clear that list."
 
 // Pair pairs with the TV (device.Pairer): it checks the TV answers REST, says to accept
 // the prompt on out, and pairs into a file of this attempt's own, which replaces the
@@ -62,7 +62,7 @@ func pairedLine(paired bool) string {
 func (d *Driver) PairAt(ctx context.Context, addr string, out io.Writer) (string, error) {
 	if override() != "" {
 		return "", device.Errorf(device.ErrCantDo, "SAMSUNGTV_HOST and an address to pair both name a TV; "+
-			"unset SAMSUNGTV_HOST, or run beam pair without an address")
+			"unset SAMSUNGTV_HOST, or run rimokon pair without an address")
 	}
 	return d.pairAt(ctx, addr, out)
 }
@@ -70,7 +70,7 @@ func (d *Driver) PairAt(ctx context.Context, addr string, out io.Writer) (string
 // PairForSetup pairs the TV that setup found. A matching override still names that TV.
 func (d *Driver) PairForSetup(ctx context.Context, addr string, out io.Writer) (string, error) {
 	if host := override(); host != "" && host != addr {
-		return "", device.Errorf(device.ErrCantDo, "SAMSUNGTV_HOST points at a different TV; unset it, then run beam setup again")
+		return "", device.Errorf(device.ErrCantDo, "SAMSUNGTV_HOST points at a different TV; unset it, then run rimokon setup again")
 	}
 	return d.pairAt(ctx, addr, out)
 }
@@ -96,7 +96,7 @@ func (d *Driver) pairAt(ctx context.Context, addr string, out io.Writer) (string
 	// Into the config before its token is put in place: if it can't be saved, no token is
 	// left behind, nor one it had replaced
 	if at.name, err = config.AdoptTV("samsung", addr, d.name); err != nil {
-		return "", device.Errorf(device.ErrCantDo, "can't save the TV in Beam's settings: "+osText(err))
+		return "", device.Errorf(device.ErrCantDo, "can't save the TV in Rimokon's settings: "+osText(err))
 	}
 	if err := place(tmp, at.mainToken(), paired); err != nil {
 		return "", err
@@ -117,7 +117,7 @@ func stillPicks(name string) string {
 	if was == "" || was == name {
 		return ""
 	}
-	return fmt.Sprintf("\nyour config (%s) is read-only and still picks %s: set default = %q in that file, or name the TV (beam -t %s ...)",
+	return fmt.Sprintf("\nyour config (%s) is read-only and still picks %s: set default = %q in that file, or name the TV (rimokon -t %s ...)",
 		config.ConfigFile(), was, name, name)
 }
 

@@ -20,7 +20,7 @@ func (d *Driver) Inventory(ctx context.Context, conf device.Config) device.Inven
 	if out.App == "" {
 		out.App = st.AppID
 	}
-	if st.LevelKnown {
+	if st.VolumeKnown {
 		n := level(st)
 		out.Volume = &n
 	}

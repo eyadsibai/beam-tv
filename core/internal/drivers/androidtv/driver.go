@@ -103,7 +103,7 @@ func (d *Driver) address() (string, error) {
 		return h, nil
 	}
 	if d.host == "" {
-		return "", device.Errorf(device.ErrCantDo, "no TV set up yet. Run: beam setup")
+		return "", device.Errorf(device.ErrCantDo, "no TV set up yet. Run: rimokon setup")
 	}
 	return d.host, nil
 }
@@ -137,6 +137,18 @@ func (d *Driver) ports(h string) (api, pair int, err error) {
 // The client's identity: one for every Android TV.
 func certFile() string { return config.SecretFile("androidtv-cert.pem") }
 func keyFile() string  { return config.SecretFile("androidtv-key.pem") }
+
+// HasIdentityFiles reports whether the two regular identity files exist. It
+// does not read the private key or verify that the TV still knows this remote.
+func HasIdentityFiles() bool {
+	for _, path := range []string{certFile(), keyFile()} {
+		st, err := os.Stat(path)
+		if err != nil || !st.Mode().IsRegular() || st.Size() == 0 {
+			return false
+		}
+	}
+	return true
+}
 
 // tighten makes the keys folder and the identity's files this user's alone, when they
 // were left readable by others (made by hand, or by an old version).
@@ -174,9 +186,9 @@ var writePrivate = config.WritePrivate
 // beam pair or beam tv would go to, whatever its kind.
 func beamOn(name, words string) string {
 	if name == "" {
-		return "beam " + words
+		return "rimokon " + words
 	}
-	return "beam -t " + name + " " + words
+	return "rimokon -t " + name + " " + words
 }
 
 func (d *Driver) beam(words string) string { return beamOn(d.info.Name, words) }
@@ -197,7 +209,7 @@ func unreachable(h, why string, err error) error {
 		why = "no answer"
 	}
 	return device.Wrap(device.ErrUnreachable,
-		fmt.Sprintf("TV at %s not reachable (%s). Is it on? Try: beam on", h, why), err)
+		fmt.Sprintf("TV at %s not reachable (%s). Is it on? Try: rimokon on", h, why), err)
 }
 
 // why is what a failed connection says, in androidtvremote2's words where the Python tool
@@ -229,7 +241,6 @@ func (d *Driver) open(ctx context.Context) (*session, error) { return d.openIn(c
 // openIn connects to the TV, as androidtv's TV(): the address, the certificate, the ports;
 // then the connection, within wait; then the device check; then a moment's pause.
 func (d *Driver) openIn(ctx context.Context, wait time.Duration) (*session, error) {
-	tighten()
 	h, err := d.address()
 	if err != nil {
 		return nil, err
@@ -237,8 +248,8 @@ func (d *Driver) openIn(ctx context.Context, wait time.Duration) (*session, erro
 	return d.openAt(ctx, h, wait)
 }
 
-// openAt opens at an explicit address without selecting or modifying settings.
 func (d *Driver) openAt(ctx context.Context, h string, wait time.Duration) (*session, error) {
+	tighten()
 	c, err := d.client()
 	if err != nil {
 		return nil, err
@@ -247,7 +258,8 @@ func (d *Driver) openAt(ctx context.Context, h string, wait time.Duration) (*ses
 	if err != nil {
 		return nil, err
 	}
-	s := &session{d: d, host: h}
+	s := &session{d: d, host: h, audioSettings: &device.AudioPolicySettings{}}
+	s.audioSettings.Prime()
 	cctx, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
 	beamlog.LogSafe("beam-core", "DEBUG", "androidtv: connecting", h)

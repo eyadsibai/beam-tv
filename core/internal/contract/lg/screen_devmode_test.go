@@ -14,8 +14,8 @@ import (
 
 const (
 	screenDevToken   = "abcdEFGH1234_-"
-	screenDevNoToken = "lgtv: no Developer Mode token saved; run `beam tv devmode fetch` (after adding the TV in " +
-		"`beam tv devmode gui`) or `beam tv devmode set <token>`\n"
+	screenDevNoToken = "lgtv: no Developer Mode token saved; run `rimokon tv devmode fetch` (after adding the TV in " +
+		"`rimokon tv devmode gui`) or `rimokon tv devmode set <token>`\n"
 	screenDevStatus  = "Developer Mode session: 512:00:00 remaining\n"
 	screenDevRenewed = "Developer Mode session renewed (512:00:00 remaining)\n"
 	screenDevRefused = "lgtv: LG refused the Developer Mode token (Invalid session token)\n"
@@ -105,7 +105,7 @@ func TestScreenDevModeFetch(t *testing.T) {
 	const nova = ".webos/ose/novacom-devices.json"
 	path := h.Path(nova)
 	h.Beam("devmode", "fetch").Want(1, "", fmt.Sprintf("lgtv: no webOS Dev Manager devices in %s; "+
-		"add the TV in `beam tv devmode gui` first, or pass the token directly with `beam tv devmode set <token>`\n", path))
+		"add the TV in `rimokon tv devmode gui` first, or pass the token directly with `rimokon tv devmode set <token>`\n", path))
 	must(t, os.MkdirAll(h.Path(".webos", "ose"), 0o700))
 	h.File(nova, "[]", 0o600)
 	h.Beam("devmode", "fetch").Want(1, "", "lgtv: "+path+" has no devices\n")

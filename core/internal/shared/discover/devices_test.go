@@ -359,10 +359,10 @@ func TestKnocks(t *testing.T) {
 		}
 	}
 	// A whole batch begins well within knockFor, and may all be waiting at once
-	if d := time.Duration(3*wasAt/knockBurst) * knockPause; d > knockFor*4/5 || knockFor+3*time.Second > wasEvery {
+	if d := time.Duration(4*wasAt/knockBurst) * knockPause; d > knockFor*4/5 || knockFor+3*time.Second > wasEvery {
 		t.Error(d)
 	}
-	if n := knocksAtOnce(); n < 1 || n > 3*askedAtOnce {
+	if n := knocksAtOnce(4); n < 1 || n > 4*askedAtOnce {
 		t.Error(n)
 	}
 	// Once it's stopped, the next batch isn't begun
@@ -507,7 +507,7 @@ func TestDeviceOf(t *testing.T) {
 		{"sonos", description{name: "Arc"}, nil, Device{Name: "Arc"}},
 	} {
 		c.want.IP, c.want.Kind = "127.0.0.1", c.kind
-		if got := deviceOf(loopback, c.kind, c.d, c.c); got != c.want {
+		if got := deviceOf(loopback, c.kind, c.d, c.c); !reflect.DeepEqual(got, c.want) {
 			t.Errorf("%s %+v:\n got %+v\nwant %+v", c.kind, c.d, got, c.want)
 		}
 	}

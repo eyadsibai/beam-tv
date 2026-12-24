@@ -32,7 +32,7 @@ func TestWrite_DifferentLevelsAndDurations(t *testing.T) {
 func TestWrite_RotatedLogRemainsPrivate(t *testing.T) {
 	h := newHome(t)
 	h.put([]string{strings.Repeat("x", 5000)})
-	h.with("BEAM_LOG_MAX=4000").Run("bash", "-c", "umask 022; beam log plugin WARN after").Want(0, "", "")
+	h.with("BEAM_LOG_MAX=4000").Run("bash", "-c", "umask 022; rimokon log plugin WARN after").Want(0, "", "")
 	if mode := h.mode(log); mode != 0o600 {
 		t.Errorf("rotated log mode %o, want 600", mode)
 	}

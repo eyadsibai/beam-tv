@@ -3,6 +3,7 @@
 package beam
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -131,7 +132,7 @@ func TestMenu_RemoveWithNothingThere(t *testing.T) {
 func TestMenu_Refused(t *testing.T) {
 	t.Parallel()
 	h := contract.New(t)
-	h.Beam("menu", "add").Want(1, "", "beam: usage: beam menu [install|remove]\n")
+	h.Beam("menu", "add").Want(1, "", "beam: usage: rimokon menu [install|remove]\n")
 	// No line ends with a brace: nothing is written. (Only that's looked at: a file whose last
 	// brace is inside isn't refused, and the rows go before that line.)
 	for _, text := range []string{"{\n  \"music\": 1\n", "{\n  \"x\": {},\n"} {
@@ -154,7 +155,7 @@ func TestMenu_ReadOnly(t *testing.T) {
 		t.Skip("this user can write a read-only file (root)")
 	}
 	h.Beam("menu").Want(1, "", "beam: "+h.Path(menuFile)+" isn't writable (managed by another tool?); add the rows from: "+
-		"beam menu print\n")
+		"rimokon menu print\n")
 	h.Beam("menu", "remove").Want(0, noRows, "") // (nothing to take out comes first)
 	if got := menu(t, h); got != "{\n}\n" {
 		t.Errorf("read-only menu changed: %q", got)
@@ -244,6 +245,35 @@ func TestMenu_TheLog(t *testing.T) {
 	h := contract.New(t)
 	h.Beam("menu", "install").Want(0, added, "")
 	logLine(t, h, regexp.QuoteMeta("beam INFO [")+`\d+\] menu install: exit 0 in \S+`)
-	h.Beam("menu", "add").Want(1, "", "beam: usage: beam menu [install|remove]\n")
-	logLine(t, h, regexp.QuoteMeta("beam ERROR [")+`\d+\] menu add: exit 1 in \S+: usage: beam menu \[install\|remove\]`)
+	h.Beam("menu", "add").Want(1, "", "beam: usage: rimokon menu [install|remove]\n")
+	logLine(t, h, regexp.QuoteMeta("beam ERROR [")+`\d+\] menu add: exit 1 in \S+: usage: rimokon menu \[install\|remove\]`)
+}
+
+func TestMenuRemoteUsesInstalledPlugin(t *testing.T) {
+	h := contract.New(t)
+	result := h.Beam("menu", "print")
+	result.Want(0, rows(t), "")
+	var items map[string]struct{ Action string }
+	text := strings.TrimSpace(result.Out)
+	if err := json.Unmarshal([]byte("{"+strings.TrimSuffix(text, ",")+"}"), &items); err != nil {
+		t.Fatal(err)
+	}
+	h.Stub("omarchy-shell", `printf '%s\n' "$*"`)
+	for _, tc := range []struct{ list, plugin string }{
+		{`[{"id":"eyad.rimokon","enabled":true}]`, "eyad.rimokon"},
+		{`[{"id":"eyad.rimokon","enabled":false},{"id":"eyad.beam","enabled":true}]`, "eyad.beam"},
+	} {
+		h.Stub("omarchy", `echo '`+tc.list+`'`)
+		for _, action := range []struct{ row, verb string }{{"tv.remote", "remote"}, {"tv.cast", "caster"}} {
+			process := h.Script(items[action.row].Action)
+			process.CloseInput()
+			process.Wait().Want(0, tc.plugin+" "+action.verb+"\n", "")
+		}
+	}
+	// A menu written by the new CLI also works when the user rolls back to a
+	// version of beam that doesn't offer --widget-status id.
+	h.Stub("beam", `echo "unknown argument"; exit 2`)
+	process := h.Script(items["tv.remote"].Action)
+	process.CloseInput()
+	process.Wait().Want(0, "eyad.beam remote\n", "")
 }

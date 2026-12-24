@@ -101,6 +101,7 @@ func (c *command) typeText(ctx context.Context, args []string) int {
 		return c.cantDo("type")
 	}
 	enter := false
+	args, literal := splitAtDelimiter(args)
 	var words []string
 	for _, a := range args {
 		if a == "--enter" {
@@ -109,7 +110,7 @@ func (c *command) typeText(ctx context.Context, args []string) int {
 			words = append(words, a)
 		}
 	}
-	text, code := c.textArg(words)
+	text, code := c.textArg(words, literal)
 	if code != 0 {
 		return code
 	}
@@ -133,11 +134,11 @@ func (c *command) typeText(ctx context.Context, args []string) int {
 
 // textArg is the text beam type was given: its words, or with --stdin alone, stdin's first
 // line as it comes, spaces and all.
-func (c *command) textArg(words []string) (string, int) {
+func (c *command) textArg(words, literal []string) (string, int) {
 	if !slices.Contains(words, "--stdin") {
-		return strings.Join(words, " "), 0
+		return strings.Join(append(words, literal...), " "), 0
 	}
-	if len(words) != 1 {
+	if len(words) != 1 || len(literal) != 0 {
 		return "", c.usage(c.voice().usage("type"))
 	}
 	text, err := py.StdinLine(os.Stdin, true)
@@ -151,6 +152,7 @@ func (c *command) textArg(words []string) (string, int) {
 // without beam's session (device.TextTyper, Android TV). It takes some text, always.
 func (c *command) driverType(ctx context.Context, t device.TextTyper, args []string) int {
 	enter, asKeys := false, false
+	args, literal := splitAtDelimiter(args)
 	var words []string
 	for _, a := range args {
 		switch a {
@@ -162,7 +164,7 @@ func (c *command) driverType(ctx context.Context, t device.TextTyper, args []str
 			words = append(words, a)
 		}
 	}
-	text, code := c.textArg(words)
+	text, code := c.textArg(words, literal)
 	if code != 0 {
 		return code
 	}
@@ -197,7 +199,8 @@ func (c *command) gridType(ctx context.Context, args []string) int {
 	if replace {
 		args = args[1:]
 	}
-	if err := g.GridType(ctx, strings.Join(args, " "), replace); err != nil {
+	words, literal := splitAtDelimiter(args)
+	if err := g.GridType(ctx, strings.Join(append(slices.Clone(words), literal...), " "), replace); err != nil {
 		return c.gone("gridtype", err)
 	}
 	return 0
@@ -671,7 +674,7 @@ func (c *command) peekIn(ctx context.Context, sh peeker, mpv string, every time.
 		}
 		// An older mpv refuses the option that ends it with beam; anything else is mpv's to say
 		if strings.Contains(said.String(), "input-ipc-client") {
-			return c.usage("mpv didn't start; beam peek needs mpv with --input-ipc-client support"), nil
+			return c.usage("mpv didn't start; rimokon peek needs mpv with --input-ipc-client support"), nil
 		}
 		return c.usage("mpv didn't start"), nil
 	}

@@ -91,7 +91,7 @@ func TestStatusAllowsKnownLGPower(t *testing.T) {
 		power         string
 		reachable, on bool
 	}{
-		{"Active", true, true}, {"Screen Off", true, true}, {"Active Standby", true, false}, {"Suspend", true, false}, {"Standby", true, false}, {"Power Off", true, false}, {"off", true, false}, {"", false, false},
+		{"Active", true, true}, {"Screen Off", true, true}, {"Screen Saver", true, true}, {"Active Standby", true, false}, {"Suspend", true, false}, {"Standby", true, false}, {"Power Off", true, false}, {"off", true, false}, {"", false, false},
 	} {
 		t.Run(tc.power, func(t *testing.T) {
 			text := fmt.Sprintf(`{"tv":{"id":"living","backend":"lg","reachable":%t,"power":%q,"on":%t,"volume":22,"muted":false,"app":"com.webos.app.livetv"}}`, tc.reachable, tc.power, tc.on)

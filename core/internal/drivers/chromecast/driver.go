@@ -15,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"net"
 	"os"
 	"time"
 
@@ -118,6 +119,22 @@ func (s *session) Volume(ctx context.Context) (device.Volume, error) {
 
 // SetVolume sets a level from 0 to 100, or steps by 5 from the level it has.
 func (s *session) SetVolume(ctx context.Context, ch device.VolumeChange) error {
+	return s.audioTarget().ChangeVolumeViaAbsolute(ctx, ch, 5, s.policyVolume, func(change device.VolumeChange, cap int, active bool) error {
+		if active && change.Step != 0 {
+			current, err := s.policyVolume(ctx)
+			if err != nil {
+				return err
+			}
+			if !current.Known {
+				return device.Wrap(device.ErrCantDo, fmt.Sprintf("volume limit is %d right now; can't safely step an unknown level", cap), device.ErrVolumePolicy)
+			}
+			change = device.VolumeChange{To: current.Level + 5*change.Step}
+		}
+		return s.setVolume(ctx, change)
+	})
+}
+
+func (s *session) setVolume(ctx context.Context, ch device.VolumeChange) error {
 	to := ch.To
 	if ch.Step != 0 {
 		to = level(s.c.Receiver()) + 5*ch.Step
@@ -133,7 +150,30 @@ func setVolume(ctx context.Context, c *castv2.Conn, to int) error {
 	return nil
 }
 
-func (s *session) Mute(ctx context.Context, on bool) error { return setMuted(ctx, s.c, on) }
+func (s *session) Mute(ctx context.Context, on bool) error {
+	return s.audioTarget().MuteVolume(ctx, on, s.policyVolume, func(_ int, _ bool) error {
+		return setMuted(ctx, s.c, on)
+	})
+}
+
+func (s *session) audioTarget() device.AudioTarget {
+	var host string
+	if s.c != nil {
+		if addr := s.c.RemoteAddr(); addr != nil {
+			host, _, _ = net.SplitHostPort(addr.String())
+		}
+	}
+	return device.AudioTarget{Output: "tv", Info: device.Info{Kind: "chromecast", Host: s.host}, LockHost: host}
+}
+
+func (s *session) policyVolume(ctx context.Context) (device.Volume, error) {
+	st, err := s.c.GetStatus(ctx)
+	if err != nil {
+		return device.Volume{}, err
+	}
+	upper, known := st.UpperVolumePercent()
+	return device.Volume{Level: upper, Known: known, Muted: st.Muted}, nil
+}
 
 func setMuted(ctx context.Context, c *castv2.Conn, on bool) error {
 	if _, err := c.SetMuted(ctx, on); err != nil {

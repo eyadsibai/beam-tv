@@ -62,7 +62,7 @@ func TestDebug_AnOldConfigNamesMigration(t *testing.T) {
 				t.Cleanup(func() { must(t, os.Chmod(dir, 0o700)) })
 			}
 			for _, flag := range []string{"--debug-on", "--debug-off"} {
-				h.Beam("logs", flag).Want(78, "", "beam: the old settings format is no longer read; run: beam settings migrate (or: beam settings migrate --print)\n")
+				h.Beam("logs", flag).Want(78, "", "beam: the old settings format is no longer read; run: rimokon settings migrate (or: rimokon settings migrate --print)\n")
 				if h.exists(config) || h.read(oldPath) != old {
 					t.Fatalf("%s migrated the old file", flag)
 				}

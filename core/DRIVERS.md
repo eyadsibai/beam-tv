@@ -130,7 +130,7 @@ Each kind is added to `speakerVoices` (`cli/speaker.go`) in the PR that lands it
 
 ## 4. The contract tests
 
-A contract test runs the real `beam`, in a scratch home whose TV is a simulator, and checks stdout, stderr, the exit code and what the TV got, byte for byte. Write a new kind's in Go, as below. The kinds that came from Python have theirs in `tests/contract/` until each moves ([#197](https://github.com/eyadsibai/beam-tv/issues/197)); that's the second half of this section.
+A contract test runs the real `beam`, in a scratch home whose TV is a simulator, and checks stdout, stderr, the exit code and what the TV got, byte for byte. Write a new kind's in Go, as below. The kinds that came from Python have theirs in `tests/contract/` until each moves ([#197](https://github.com/eyadsibai/rimokon/issues/197)); that's the second half of this section.
 
 ### In Go
 

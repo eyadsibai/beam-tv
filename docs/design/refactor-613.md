@@ -1,5 +1,7 @@
 # Refactor plan for the Go code (#613)
 
+> Rimokon was called Beam when this was written, and the old name is kept here.
+
 **Status: proposal, for approval before any code moves.** Issue: [#613](https://github.com/eyadsibai/beam-tv/issues/613). Milestone: v0.11.0.
 
 The Go code grew as a port beside the Python and bash programs. This plan says what changes, in which PRs, and in which order. Behaviour stays the same: no output, exit code, file or protocol changes, and no new features. The contract suites, the simulators and `beam-e2e-real` are the check.

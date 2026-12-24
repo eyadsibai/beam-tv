@@ -24,6 +24,8 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/discover"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/naming"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/omarchy"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/pair"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/term"
 )
@@ -34,7 +36,7 @@ import (
 // What a device calls itself comes from the network. It's printed only as discover.Clean leaves
 // it, saved only as config.Slug makes a name of it, and never in a command.
 
-const setupHelp = `beam setup [ip]   find the TVs and speakers on this network, pair them, name them, save them
+const setupHelp = `rimokon setup [ip]  find the TVs and speakers on this network, pair them, name them, save them
 
 Finds LG webOS, Samsung Tizen and Android/Google TVs (full control), Chromecasts and Nest
 displays (Google Cast), any other DLNA TV (casting only), and speakers: Sonos, Denon/Marantz
@@ -42,9 +44,9 @@ displays (Google Cast), any other DLNA TV (casting only), and speakers: Sonos, D
 Cast. On Linux with libcec's cec-client, it also offers the TV this computer is plugged into,
 over HDMI-CEC. Set up one TV or all of them; run it again any time to add another. Nothing
 found? The TV must be on and on the same network as this machine
-(not a guest network); you can also give its address: beam setup 192.168.1.20, even when
+(not a guest network); you can also give its address: rimokon setup 192.168.1.20, even when
 it's on another network of your home that this machine can reach
-On Omarchy, without Beam's bar widget, it then offers to put it on the bar (asks first).
+On Omarchy, without Rimokon's bar widget, it then offers to put it on the bar (asks first).
 `
 
 // kindWords say what Beam can do with each kind of TV, in setup's list ("": casting only).
@@ -149,19 +151,24 @@ func (b *beam) quit(format string, args ...any) error {
 
 func (b *beam) setUp(ctx context.Context, want string) error {
 	fmt.Fprintln(b.stdout, "searching the network for TVs and speakers...")
-	found := append(findDevices(ctx, want, b.stderr), b.onHDMI(ctx)...)
+	found, err := findDevices(ctx, want, b.stderr)
+	if err != nil {
+		return err
+	}
+	found = append(found, b.onHDMI(ctx)...)
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
 	if want != "" {
-		found = slices.DeleteFunc(found, func(d discover.Device) bool { return d.IP != want })
-		if len(found) == 0 {
-			return b.quit("%s didn't answer as a TV or speaker. Is it on, and on this network?", discover.Clean(want))
-		}
+		found = slices.DeleteFunc(found, func(d discover.Device) bool { return !d.AtAddress(want) })
 	}
 	s, err := config.Settings()
 	if err != nil {
 		return err
+	}
+	b.reportMissingSpeakers(s, found, want)
+	if want != "" && len(found) == 0 {
+		return b.quit("%s didn't answer as a TV or speaker. Is it on, and on this network?", discover.Clean(want))
 	}
 	setUpAs := namesOf(s)
 	var tvs, speakers []discover.Device // the speakers: new ones
@@ -178,7 +185,7 @@ func (b *beam) setUp(ctx context.Context, want string) error {
 			return err
 		}
 	} else if len(found) == 0 {
-		return b.quit("no TV found. Turn the TV on, make sure it's on the same network (not a guest one), then try again, or: beam setup <tv ip>")
+		return b.quit("no TV found. Turn the TV on, make sure it's on the same network (not a guest one), then try again, or: rimokon setup <tv ip>")
 	} else {
 		fmt.Fprintln(b.stdout, "found speakers but no TV (a TV that's off doesn't answer)")
 	}
@@ -210,7 +217,7 @@ func (b *beam) setUp(ctx context.Context, want string) error {
 		fmt.Fprintf(b.stdout, "\n%s is managed by another tool, so this was saved in %s.\n", config.ConfigFile(), config.LearnedFile())
 		native, err := config.EncodeSettings(config.ParseSettings(string(learned)))
 		if err != nil {
-			fmt.Fprintln(b.stdout, "Review the learned devices with beam tvs and beam speakers before adding their tables to your config.")
+			fmt.Fprintln(b.stdout, "Review the learned devices with rimokon tvs and rimokon speakers before adding their tables to your config.")
 		} else {
 			fmt.Fprintln(b.stdout, "To keep it with your config, put root keys before the first table and merge these fields into any existing tables:")
 			for _, l := range strings.Split(strings.TrimSuffix(native, "\n"), "\n") {
@@ -232,11 +239,11 @@ func (b *beam) setUp(ctx context.Context, want string) error {
 	fmt.Fprintln(b.stdout)
 	switch {
 	case len(names) > 1:
-		fmt.Fprintf(b.stdout, "done. Commands go to %s; pick another with: beam -t <name> ..., or: beam use <name>\n", names[0])
+		fmt.Fprintf(b.stdout, "done. Commands go to %s; pick another with: rimokon -t <name> ..., or: rimokon use <name>\n", names[0])
 	case len(toLink) == 0:
-		fmt.Fprintln(b.stdout, "done. No TV is set up yet to send its volume to a speaker: turn it on, then beam setup again")
+		fmt.Fprintln(b.stdout, "done. No TV is set up yet to send its volume to a speaker: turn it on, then rimokon setup again")
 	default:
-		fmt.Fprintln(b.stdout, "done. Try: beam status")
+		fmt.Fprintln(b.stdout, "done. Try: rimokon status")
 	}
 	return nil
 }
@@ -271,7 +278,7 @@ func (b *beam) setUpTVs(ctx context.Context, tvs []discover.Device, s *config.Di
 	}
 	if len(tvs) > 1 {
 		if !onTerminal(os.Stdin) {
-			return nil, b.quit("found %d TVs; pick one: beam setup <ip>", len(tvs))
+			return nil, b.quit("found %d TVs; pick one: rimokon setup <ip>", len(tvs))
 		}
 		answer, err := b.ask(ctx, fmt.Sprintf("Which TV? [1-%d, or a for all] ", len(tvs)))
 		if err != nil {
@@ -320,7 +327,7 @@ func (b *beam) cantSave(err error, lines ...string) error {
 	}
 	code := b.failed(err)
 	if text, convertErr := config.EncodeSettings(config.ParseSettings(strings.Join(lines, "\n"))); convertErr == nil && text != "" {
-		fmt.Fprintf(b.stderr, "Add this to %s yourself, then run beam setup again:\n", config.ConfigFile())
+		fmt.Fprintf(b.stderr, "Add this to %s yourself, then run rimokon setup again:\n", config.ConfigFile())
 		fmt.Fprint(b.stderr, text)
 	}
 	return exitCode(code)
@@ -417,11 +424,11 @@ func (b *beam) putBack(restore func() error, name, host string, isNew bool) {
 	if err == nil {
 		return
 	}
-	fmt.Fprintf(b.stderr, "beam: couldn't put the settings back as they were: %s\n", config.Describe(err))
+	fmt.Fprintf(b.stderr, "%s: couldn't put the settings back as they were: %s\n", naming.Command(), config.Describe(err))
 	if isNew {
-		fmt.Fprintf(b.stderr, "%s may still be there, half set up; to take it out: beam forget %s\n", name, name)
+		fmt.Fprintf(b.stderr, "%s may still be there, half set up; to take it out: rimokon forget %s\n", name, name)
 	} else {
-		fmt.Fprintf(b.stderr, "%s may have to be paired again: beam setup %s\n", name, host)
+		fmt.Fprintf(b.stderr, "%s may have to be paired again: rimokon setup %s\n", name, host)
 	}
 }
 
@@ -552,21 +559,21 @@ func (b *beam) pairNew(ctx context.Context, d discover.Device, name string) erro
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		return b.quit("pairing didn't finish; run beam setup again")
+		return b.quit("pairing didn't finish; run rimokon setup again")
 	}
 	switch d.Kind {
 	case "lg":
 		fmt.Fprintln(b.stderr, "connecting (if the TV asks whether to allow this machine, accept it)...")
 		if !b.answers(ctx, name, b.stderr) && ctx.Err() == nil {
-			return b.quit("couldn't connect to %s; run beam setup again", d.Name)
+			return b.quit("couldn't connect to %s; run rimokon setup again", d.Name)
 		}
 	case "samsung":
 		if host := os.Getenv("SAMSUNGTV_HOST"); host != "" && host != d.IP {
-			return b.quit("SAMSUNGTV_HOST points at a different TV; unset it, then run beam setup again")
+			return b.quit("SAMSUNGTV_HOST points at a different TV; unset it, then run rimokon setup again")
 		}
 		c := b.openTV(name)
 		if c == nil {
-			return b.quit("couldn't open %s; run beam setup again", d.Name)
+			return b.quit("couldn't open %s; run rimokon setup again", d.Name)
 		}
 		// A TV that has forgotten its token can ask for approval during the check.
 		const prompt = "accept the prompt on the TV to let this machine control it..."
@@ -581,12 +588,12 @@ func (b *beam) pairNew(ctx context.Context, d discover.Device, name string) erro
 		case ctx.Err() != nil:
 			return ctx.Err()
 		case errors.Is(err, samsung.ErrPairPromptTimeout):
-			return b.quit("pairing prompt on %s timed out; run beam setup again and accept it on the TV\n%s", d.Name, samsung.PairingHelp)
+			return b.quit("pairing prompt on %s timed out; run rimokon setup again and accept it on the TV\n%s", d.Name, samsung.PairingHelp)
 		case errors.Is(err, device.ErrNotPaired):
 			fmt.Fprintln(b.stderr, prompt)
 			return pairTV()
 		default:
-			return b.quit("couldn't check pairing with %s (%s). Is it on? Turn it on, then run beam setup again", d.Name, err)
+			return b.quit("couldn't check pairing with %s (%s). Is it on? Turn it on, then run rimokon setup again", d.Name, err)
 		}
 	case "androidtv":
 		if !b.paired(ctx, name) {
@@ -597,15 +604,15 @@ func (b *beam) pairNew(ctx context.Context, d discover.Device, name string) erro
 			return pairTV()
 		}
 	case "chromecast":
-		fmt.Fprintf(b.stderr, "%s is a Google Cast device: beam cast, vol and mute work\n", d.Name)
+		fmt.Fprintf(b.stderr, "%s is a Google Cast device: rimokon cast, vol and mute work\n", d.Name)
 	case "cec": // nothing to pair; its status asks the TV over the cable
 		if b.answers(ctx, name, io.Discard) {
 			fmt.Fprintln(b.stderr, "the TV answers over HDMI-CEC")
 		} else if ctx.Err() == nil {
-			fmt.Fprintf(b.stderr, "the TV didn't answer over HDMI-CEC yet; turn on CEC in its settings (Anynet+, SimpLink, Bravia Sync, ...), then: beam -t %s tv status\n", name)
+			fmt.Fprintf(b.stderr, "the TV didn't answer over HDMI-CEC yet; turn on CEC in its settings (Anynet+, SimpLink, Bravia Sync, ...), then: rimokon -t %s tv status\n", name)
 		}
 	default:
-		fmt.Fprintf(b.stderr, "%s can be cast to (beam cast <file|url>) but not controlled\n", d.Name)
+		fmt.Fprintf(b.stderr, "%s can be cast to (rimokon cast <file|url>) but not controlled\n", d.Name)
 	}
 	return ctx.Err()
 }
@@ -725,7 +732,7 @@ func (b *beam) offerADB(ctx context.Context, d discover.Device, name string) err
 		return err
 	}
 	if !b.adbSetup(ctx, name) && ctx.Err() == nil {
-		fmt.Fprintf(b.stderr, "skipped; any time later: beam -t %s tv adb setup\n", name)
+		fmt.Fprintf(b.stderr, "skipped; any time later: rimokon -t %s tv adb setup\n", name)
 	}
 	return ctx.Err()
 }
@@ -778,7 +785,7 @@ func (b *beam) noteCast(name, id string) {
 	}
 	if err != nil {
 		b.failed(err)
-		fmt.Fprintf(b.stderr, "beam: couldn't note that %s takes Google Cast\n", name)
+		fmt.Fprintf(b.stderr, "%s: couldn't note that %s takes Google Cast\n", naming.Command(), name)
 	}
 }
 
@@ -825,6 +832,24 @@ func (b *beam) onHDMI(ctx context.Context) []discover.Device {
 		found = append(found, discover.Device{IP: a.Port, Kind: "cec", Name: "HDMI-CEC", Model: discover.Clean(a.Type), CanControl: true})
 	}
 	return found
+}
+
+// A missing speaker may be asleep or hidden by a firewall. Its saved
+// settings (including any TV link) still belong to the user.
+func (b *beam) reportMissingSpeakers(s *config.Dict, found []discover.Device, want string) {
+	names, speakers := config.Speakers(s)
+	for _, name := range names {
+		sp := speakers[name]
+		host := sp.Value("host")
+		if want != "" && host != want {
+			continue
+		}
+		if !slices.ContainsFunc(found, func(d discover.Device) bool {
+			return isSpeaker(d) && d.Kind == sp.Value("kind") && d.AtAddress(host)
+		}) {
+			fmt.Fprintf(b.stdout, "saved speaker '%s' wasn't found; keeping it\n", discover.Clean(name))
+		}
+	}
 }
 
 // saveSpeakers saves the speakers found that aren't yet, each named after its room.
@@ -923,7 +948,7 @@ func (b *beam) offerFirewall(ctx context.Context, names []string) error {
 		}
 	}
 	if !yes {
-		fmt.Fprintln(b.stdout, "your firewall (ufw) may block casting; to let the TV in, run: beam firewall")
+		fmt.Fprintln(b.stdout, "your firewall (ufw) may block casting; to let the TV in, run: rimokon firewall")
 		return nil
 	}
 	for _, n := range tvs {
@@ -932,60 +957,48 @@ func (b *beam) offerFirewall(ctx context.Context, names []string) error {
 	return ctx.Err()
 }
 
-const pluginRepo = "https://github.com/eyadsibai/omarchy-beam-plugin"
-
-type widgetState uint8
-
-const (
-	widgetUnknown widgetState = iota
-	widgetMissing
-	widgetDisabled
-	widgetEnabled
-)
-
-// omarchyWidget asks only for the plugin list. An unavailable or malformed list
-// cannot establish whether the widget needs installation or enabling.
-func omarchyWidget(ctx context.Context) widgetState {
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	list := exec.CommandContext(ctx, "omarchy", "plugin", "list", "--json")
-	list.WaitDelay = time.Second
-	out, err := list.Output()
-	var plugins []struct {
-		ID      any `json:"id"`
-		Enabled any `json:"enabled"`
-		State   any `json:"state"`
-	}
-	if err != nil || json.Unmarshal(out, &plugins) != nil || plugins == nil {
-		return widgetUnknown
-	}
-	state := widgetMissing
-	for _, p := range plugins {
-		if p.ID != "eyad.beam" {
-			continue
-		}
-		if p.Enabled == true || p.State == "enabled" {
-			return widgetEnabled
-		}
-		state = widgetDisabled
-	}
-	return state
-}
-
 // widgetStatus is the installer's silent widget predicate, independent of TV settings.
-func (b *beam) widgetStatus(ctx context.Context) int {
+func (b *beam) widgetStatus(ctx context.Context, showID bool) int {
 	b.logAs = "-"
-	switch omarchyWidget(ctx) {
-	case widgetEnabled:
+	id, state := omarchy.Read(ctx).Preferred()
+	if showID {
+		fmt.Fprintln(b.stdout, id)
 		return 0
-	case widgetMissing, widgetDisabled:
+	}
+	switch state {
+	case omarchy.Enabled:
+		return 0
+	case omarchy.Missing, omarchy.Disabled:
 		return 1
 	default:
 		return 2
 	}
 }
 
-// offerWidget offers to put Beam's widget on Omarchy's bar, where it isn't yet (Beam installed
+// widgetMigrate is an explicit user request to switch from the archived widget.
+func (b *beam) widgetMigrate(ctx context.Context) int {
+	b.logAs = "-"
+	home, err := os.UserHomeDir()
+	onBar := false
+	if err == nil {
+		onBar, err = omarchy.InstallAndMigrate(ctx, home, omarchy.Run)
+	}
+	if err != nil {
+		return b.die(err.Error())
+	}
+	if !onBar {
+		how := "To put it there: "
+		if omarchy.Stopped(ctx, omarchy.Run) {
+			how = "Start Omarchy's shell, then run: "
+		}
+		fmt.Fprintln(b.stdout, "Rimokon widget is installed, but it isn't on the bar. "+how+"omarchy plugin enable "+omarchy.ID)
+		return 0
+	}
+	fmt.Fprintln(b.stdout, "Rimokon widget is installed; existing bar settings kept.")
+	return 0
+}
+
+// offerWidget offers to put Rimokon's widget on Omarchy's bar, where it isn't yet (Rimokon installed
 // first, from the AUR say). Only in a terminal (in and out: omarchy plugin add and enable ask
 // their own questions there) and only on a yes, so the bar's config is never changed unasked;
 // nothing at all when Omarchy's shell can't be asked.
@@ -993,13 +1006,14 @@ func (b *beam) offerWidget(ctx context.Context) error {
 	if !onTerminal(os.Stdin) || !onTerminal(os.Stdout) {
 		return nil
 	}
-	args := []string{"plugin", "add", pluginRepo, "--enable"}
-	question := "add Beam's widget to the Omarchy bar?"
-	switch omarchyWidget(ctx) {
-	case widgetUnknown, widgetEnabled:
+	args := []string{"plugin", "add", omarchy.Repo, "--enable"}
+	question := "add Rimokon's widget to the Omarchy bar?"
+	id, state := omarchy.Read(ctx).Preferred()
+	switch state {
+	case omarchy.Unknown, omarchy.Enabled:
 		return ctx.Err()
-	case widgetDisabled:
-		args, question = []string{"plugin", "enable", "eyad.beam"}, "put Beam's widget on the Omarchy bar?"
+	case omarchy.Disabled:
+		args, question = []string{"plugin", "enable", id}, "put Rimokon's widget on the Omarchy bar?"
 	}
 	cmd := "omarchy " + strings.Join(args, " ")
 	fmt.Fprintln(b.stdout)
@@ -1007,7 +1021,7 @@ func (b *beam) offerWidget(ctx context.Context) error {
 		return err
 	}
 	if onTheTerminal(ctx, os.Stdout, "omarchy", args...) != nil && ctx.Err() == nil {
-		fmt.Fprintln(b.stderr, "beam: that didn't work; try: "+cmd)
+		fmt.Fprintln(b.stderr, naming.Command()+": that didn't work; try: "+cmd)
 	}
 	return ctx.Err()
 }

@@ -3,6 +3,7 @@ package castv2
 import (
 	"context"
 	"errors"
+	"math"
 	"slices"
 	"time"
 )
@@ -18,8 +19,8 @@ const (
 // and the app on it (the first of its applications), if any.
 type ReceiverStatus struct {
 	Level       float64 // 0 to 1 (1 when the device doesn't say)
+	VolumeKnown bool    // the receiver explicitly reported a valid level
 	Muted       bool
-	LevelKnown  bool
 	MutedKnown  bool
 	AppID       string
 	DisplayName string
@@ -27,6 +28,20 @@ type ReceiverStatus struct {
 	SessionID   string
 	TransportID string
 	StatusText  string
+}
+
+// UpperVolumePercent gives the integer upper bound of a reported level.
+// Compare in the receiver's units after rounding to avoid floating-point
+// multiplication nudging an exact percentage above its own bound.
+func (s ReceiverStatus) UpperVolumePercent() (int, bool) {
+	if !s.VolumeKnown || s.Level < 0 || s.Level > 1 || math.IsNaN(s.Level) {
+		return 0, false
+	}
+	percent := int(math.RoundToEven(s.Level * 100))
+	if s.Level > float64(percent)/100 {
+		percent++
+	}
+	return percent, true
 }
 
 // HasNamespace says whether the app on the device speaks ns.
@@ -45,11 +60,10 @@ func obj(p Payload, k string) Payload {
 func parseReceiverStatus(p Payload) ReceiverStatus {
 	st := obj(p, "status")
 	vol := obj(st, "volume")
-	s := ReceiverStatus{Level: 1}
-	if level, ok := number(vol["level"]); ok {
-		s.Level = level.Value
-		s.LevelKnown = level.Value >= 0 && level.Value <= 1
-	}
+	level := Number{Value: 1}
+	set(&level, vol, "level", number)
+	_, known := number(vol["level"])
+	s := ReceiverStatus{Level: level.Value, VolumeKnown: known && level.Value >= 0 && level.Value <= 1}
 	s.Muted, s.MutedKnown = vol["muted"].(bool)
 	apps, _ := st["applications"].([]any)
 	if len(apps) > 0 {

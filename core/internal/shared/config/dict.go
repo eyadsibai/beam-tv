@@ -10,10 +10,11 @@ import (
 // Dict is a string map that remembers the order keys were first set in, as a Python
 // dict does: Beam lists TVs in the order they were added.
 type Dict struct {
-	keys    []string
-	vals    map[string]string
-	lists   map[string][]string
-	records map[string]*Dict
+	keys         []string
+	vals         map[string]string
+	lists        map[string][]string
+	records      map[string]*Dict
+	volumeLimits *VolumeLimits
 }
 
 // NewDict makes an empty Dict.
@@ -68,6 +69,9 @@ func (d *Dict) Len() int { return len(d.keys) }
 
 // Update is Python's d |= other: other's values win, new keys go at the end.
 func (d *Dict) Update(other *Dict) {
+	if other.volumeLimits != nil {
+		d.volumeLimits = other.volumeLimits
+	}
 	for _, k := range other.keys {
 		d.Set(k, other.vals[k])
 		if list, ok := other.List(k); ok {

@@ -3,6 +3,7 @@
 package discover
 
 import (
+	"bytes"
 	"testing"
 
 	"github.com/eyadsibai/beam-tv/core/internal/contract"
@@ -42,14 +43,16 @@ func TestAsksAgain_EveryRequestIsSentAgain(t *testing.T) {
 				t.Errorf("%s %s: sent %d times, want 3", how, st, n)
 			}
 		}
-		n := 0
-		for _, q := range heard["192.0.2.14"].MDNS {
-			if q.How == how {
-				n++
+		for _, query := range [][]byte{castQuestion, androidQuestion} {
+			n := 0
+			for _, q := range heard["192.0.2.14"].MDNS {
+				if q.How == how && bytes.Equal(q.Data, query) {
+					n++
+				}
 			}
-		}
-		if n != 3 {
-			t.Errorf("%s mDNS: sent %d times, want 3", how, n)
+			if n != 3 {
+				t.Errorf("%s mDNS query: sent %d times, want 3", how, n)
+			}
 		}
 	}
 }

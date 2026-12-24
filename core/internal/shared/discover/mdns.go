@@ -21,6 +21,8 @@ import (
 const (
 	CastService      = "_googlecast._tcp.local"
 	AndroidTVService = "_androidtvremote2._tcp.local"
+	SonosService     = "_sonos._tcp.local"
+	HEOSService      = "_heos-audio._tcp.local"
 )
 
 const (

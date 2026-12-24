@@ -14,13 +14,17 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/cli"
 	"github.com/eyadsibai/beam-tv/core/internal/dlna"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/naming"
 	"github.com/eyadsibai/beam-tv/core/internal/sleeptimer"
 )
 
 var tools = map[string]func(args []string) int{
 	"dlna": dlna.Main,
 	"cast": castMain,
-	"beam": cli.Main,
+	// By either name; as beam it says on a terminal that it has another now (naming.Start)
+	naming.New:    cli.Main,
+	naming.Old:    cli.Main,
+	"open-window": cli.OpenWindow,
 	// The wireless screen remains available under its public name.
 	"tv-screen": cli.Screen,
 }
@@ -40,6 +44,9 @@ func names() string {
 	return strings.Join(n, ", ")
 }
 
+// toolName is the tool that the program is run as.
+func toolName(path string) string { return strings.TrimSuffix(filepath.Base(path), ".exe") }
+
 func run(argv []string) (code int) {
 	defer func() {
 		if failure := recover(); failure != nil {
@@ -54,11 +61,11 @@ func run(argv []string) (code int) {
 				}
 			}
 			beamlog.LogSafe("beam-core", "ERROR", message, "")
-			fmt.Fprintln(os.Stderr, "beam: unexpected internal error; see beam logs")
+			fmt.Fprintln(os.Stderr, naming.Command()+": unexpected internal error; see rimokon logs")
 			code = 1
 		}
 	}()
-	name := strings.TrimSuffix(filepath.Base(argv[0]), ".exe")
+	name := toolName(argv[0])
 	args := argv[1:]
 	if handled, code := checkoutInstaller(name, args); handled {
 		return code
@@ -66,7 +73,7 @@ func run(argv []string) (code int) {
 	if tool, ok := tools[name]; ok {
 		return tool(args)
 	}
-	fmt.Fprintf(os.Stderr, "beam: no tool called %s (it has: %s)\n", name, names())
+	fmt.Fprintf(os.Stderr, "%s: no tool called %s (it has: %s)\n", naming.Command(), name, names())
 	return 127
 }
 
@@ -75,21 +82,23 @@ func run(argv []string) (code int) {
 // which outlives a brew upgrade. Run by another tool's name (on macOS
 // os.Executable is the link it was run by, dlna say), resolve the link.
 func self(exe string) []string {
-	name := func(p string) string { return strings.TrimSuffix(filepath.Base(p), ".exe") }
-	if name(exe) != "beam" {
+	if !naming.IsCommand(toolName(exe)) {
 		if real, err := filepath.EvalSymlinks(exe); err == nil {
 			exe = real
 		}
 	}
-	if name(exe) == "beam" {
+	if naming.IsCommand(toolName(exe)) {
 		return []string{exe}
 	}
 	return nil
 }
 
 func main() {
+	naming.Start(toolName(os.Args[0]), os.Args[1:], os.Stderr) // first: it settles the variables
 	if exe, err := os.Executable(); err == nil {
-		sleeptimer.Self = self(exe)
+		if me := self(exe); len(me) > 0 {
+			sleeptimer.Self, caster.Self = me, me[0]
+		}
 	}
 	os.Exit(run(os.Args))
 }

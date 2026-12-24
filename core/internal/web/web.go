@@ -7,17 +7,17 @@
 //
 // The browser extension (extension/ in the repo) and the bookmarklet send pages to the TV with
 // POST /cast, and list the TVs with GET /tvs. The extension posts from its own origin with the
-// key in the X-Beam-Token header: CORS lets only extensions read the answers, never with cookies,
-// and any other site's request is refused. The bookmarklet opens /send, a page served here, which
-// uses the cookie as the remote does. A link to play travels only in a JSON body, never in the
-// address.
+// key in the X-Rimokon-Token header (X-Beam-Token before): CORS lets only extensions read the
+// answers, never with cookies, and any other site's request is refused. The bookmarklet opens /send, a page
+// served here, which uses the cookie as the remote does. A link to play travels only in a JSON
+// body, never in the address.
 package web
 
 import (
 	"bytes"
 	"context"
 	"crypto/subtle"
-	_ "embed"
+	"embed"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -36,17 +36,24 @@ import (
 
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/naming"
 )
 
 //go:embed web.html
 var page []byte
 
+// The remote's fonts (their licence is fonts/OFL.txt), served from here so that the page
+// asks no other server for them.
+//
+//go:embed fonts/*.woff2
+var fonts embed.FS
+
 //go:embed send.html
 var sendPage []byte
 
-const icon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14"
-fill="#080b17"/><rect x="10" y="14" width="44" height="28" rx="4" fill="none" stroke="#a78bfa" stroke-width="4"/>
-<path d="M24 50h16" stroke="#22d3ee" stroke-width="4" stroke-linecap="round"/></svg>`
+const icon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="125" fill="#3A1238"/>
+<g transform="translate(69 69) scale(3.74) translate(-10 -13)" fill="none" stroke="#FF5A36" stroke-width="24" stroke-linecap="round">
+<path d="M36 28V62"/><path d="M84 28V60C84 82 72 94 52 98"/></g></svg>`
 
 const (
 	// Name is how the server calls itself (the Server header).
@@ -223,7 +230,7 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		}
 		if p != http.ErrAbortHandler {
 			// Not the request: its address may carry the key
-			fmt.Fprintf(os.Stderr, "beam web: error: %v\n%s", p, debug.Stack())
+			fmt.Fprintf(os.Stderr, "%s web: error: %v\n%s", naming.Command(), p, debug.Stack())
 			beamlog.LogSafe("web", "ERROR", "error in a request", fmt.Sprint(p))
 		}
 		panic(http.ErrAbortHandler) // the connection ends here
@@ -312,9 +319,17 @@ func (q *request) key() string {
 	return q.theKey
 }
 
+// sentKey is the key in the request's header: by its new name, else by the one before.
+func (q *request) sentKey() string {
+	if sent, ok := q.Header["X-Rimokon-Token"]; ok {
+		return sent[0]
+	}
+	return q.Header.Get("X-Beam-Token")
+}
+
 // authorized says whether the request has the key: in the header, or without one in the cookie.
 func (q *request) authorized() bool {
-	sent := q.Header.Get("X-Beam-Token")
+	sent := q.sentKey()
 	if sent == "" {
 		for _, part := range strings.Split(q.Header.Get("Cookie"), ";") {
 			if k, v, _ := strings.Cut(strings.TrimSpace(part), "="); k == cookie {
@@ -340,7 +355,7 @@ func (q *request) maySend() bool {
 	// comes from outside a browser.
 	ext := q.extension()
 	if o, ok := q.Header["Origin"]; ok && ext == "" && o[0] != "http://"+q.Host {
-		q.refuse(403, "only the Beam extension or this server's own pages can send")
+		q.refuse(403, "only the Rimokon extension or this server's own pages can send")
 		return false
 	}
 	// The link goes in the JSON body; a query would put it in logs and the history
@@ -349,7 +364,7 @@ func (q *request) maySend() bool {
 		return false
 	}
 	// From an extension only the header counts (it never has the cookie)
-	if ext != "" && !same(q.Header.Get("X-Beam-Token"), q.key()) || !q.authorized() {
+	if ext != "" && !same(q.sentKey(), q.key()) || !q.authorized() {
 		q.refuse(403, "pairing rejected: the key is wrong or out of date")
 		return false
 	}
@@ -365,7 +380,7 @@ func (q *request) preflight() {
 		return
 	}
 	headers := []string{"Access-Control-Allow-Methods", "GET, POST",
-		"Access-Control-Allow-Headers", "Content-Type, X-Beam-Token", "Access-Control-Max-Age", "600"}
+		"Access-Control-Allow-Headers", "Content-Type, X-Rimokon-Token, X-Beam-Token", "Access-Control-Max-Age", "600"}
 	// Chromium asks before a request reaches a private address (Private Network Access)
 	if q.Header.Get("Access-Control-Request-Private-Network") == "true" {
 		headers = append(headers, "Access-Control-Allow-Private-Network", "true")
@@ -390,14 +405,21 @@ func (q *request) get() {
 		if q.authorized() {
 			start = "/?t=" + q.key()
 		}
-		body, _ := json.Marshal(object{"name": "Beam", "short_name": "Beam", "start_url": start, "display": "standalone",
-			"background_color": "#080b17", "theme_color": "#080b17",
+		body, _ := json.Marshal(object{"name": "Rimokon", "short_name": "Rimokon", "start_url": start, "display": "standalone",
+			"background_color": "#bcdccb", "theme_color": "#bcdccb",
 			"icons": []object{{"src": "/icon.svg", "sizes": "any", "type": "image/svg+xml"}}})
 		q.send(200, body, "application/manifest+json")
 	case "/icon.svg":
 		q.send(200, []byte(icon), "image/svg+xml")
 	case "/":
 		q.home()
+	case "/fonts/latin-500", "/fonts/latin-800", "/fonts/arabic":
+		font, err := fonts.ReadFile(q.path[1:] + ".woff2")
+		if err != nil {
+			q.text(404, "not found")
+			return
+		}
+		q.send(200, font, "font/woff2", "Cache-Control", "max-age=604800")
 	default:
 		q.text(404, "not found")
 	}
@@ -409,7 +431,7 @@ func (q *request) home() {
 	if given := q.URL.Query().Get("t"); given != "" {
 		current := q.key()
 		if !same(given, current) {
-			q.text(403, "That link is out of date. Run beam web and open the new one.")
+			q.text(403, "That link is out of date. Run rimokon web and open the new one.")
 			return
 		}
 		q.send(303, nil, "text/plain; charset=utf-8", "Location", "/",
@@ -417,11 +439,11 @@ func (q *request) home() {
 		return
 	}
 	if !q.authorized() {
-		q.text(403, "Open the link that beam web printed (or scan its QR code).")
+		q.text(403, "Open the link that rimokon web printed (or scan its QR code).")
 		return
 	}
 	q.send(200, page, "text/html; charset=utf-8",
-		"Content-Security-Policy", csp+" https://i.ytimg.com; manifest-src 'self'")
+		"Content-Security-Policy", csp+" https://i.ytimg.com; manifest-src 'self'; font-src 'self'")
 }
 
 func (q *request) post() {

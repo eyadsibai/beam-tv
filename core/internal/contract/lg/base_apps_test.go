@@ -67,7 +67,7 @@ func TestLGApps_LaunchParams(t *testing.T) {
 	const bad = "lgtv: --params needs a JSON object, e.g. --params '{\"key\": 1}'\n"
 	h.Beam("tv", "app", "netflix", "--params", "{nope").Want(1, "", bad)
 	h.Beam("tv", "app", "netflix", "--params").Want(1, "", bad)
-	h.Beam("tv", "app", "--params", "{}").Want(1, "", "lgtv: usage: beam tv app <name|id> [--params JSON]\n")
+	h.Beam("tv", "app", "--params", "{}").Want(1, "", "lgtv: usage: rimokon tv app <name|id> [--params JSON]\n")
 	h.baseWantLaunches()
 	h.Beam("tv", "app", "netflix", "--params", `{"contentTarget": "x"}`).Want(0, "launched Netflix\n", "")
 	h.baseWantLaunches(lgsim.Launch{ID: "netflix", Params: map[string]any{"contentTarget": "x"}})
@@ -75,9 +75,9 @@ func TestLGApps_LaunchParams(t *testing.T) {
 
 func TestLGApps_UnknownApps(t *testing.T) {
 	h := newTV(t)
-	h.Beam("tv", "app", "home").Want(1, "", "lgtv: no app matching 'home'; see: beam tv apps\n")
-	h.Beam("tv", "app", "no", "such", "app").Want(1, "", "lgtv: no app matching 'no such app'; see: beam tv apps\n")
-	h.Beam("tv", "close", "nothing").Want(1, "", "lgtv: no app matching 'nothing'; see: beam tv apps\n")
+	h.Beam("tv", "app", "home").Want(1, "", "lgtv: no app matching 'home'; see: rimokon tv apps\n")
+	h.Beam("tv", "app", "no", "such", "app").Want(1, "", "lgtv: no app matching 'no such app'; see: rimokon tv apps\n")
+	h.Beam("tv", "close", "nothing").Want(1, "", "lgtv: no app matching 'nothing'; see: rimokon tv apps\n")
 	h.Beam("tv", "app", "com.example.gone").Want(1, "", "lgtv: app failed: \"com.example.gone\" was not found OR Unsupported Application Type\n")
 	h.baseWantLaunches()
 }
@@ -182,6 +182,6 @@ func TestLGApps_ExpiredPreviousApp(t *testing.T) {
 func TestLGApps_CloseNeedsAnApp(t *testing.T) {
 	h := newTV(t)
 	for _, args := range [][]string{{"tv", "close"}, {"tv", "close", "--home"}} {
-		h.Beam(args...).Want(1, "", "lgtv: usage: beam tv close [--home] <name|id>\n")
+		h.Beam(args...).Want(1, "", "lgtv: usage: rimokon tv close [--home] <name|id>\n")
 	}
 }

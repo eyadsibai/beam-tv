@@ -94,8 +94,8 @@ func TestLastAct_ATVCommandsLineOnce(t *testing.T) {
 
 func TestLastAct_ATVCommandThatFails(t *testing.T) {
 	h := newTV(t)
-	h.Beam("app", "nosuchapp").Want(1, "", "lgtv: no app matching 'nosuchapp'; see: beam tv apps\n")
-	h.wantLog(part() + " ERROR app: exit 1 in T: lgtv: no app matching '…'; see: beam tv apps")
+	h.Beam("app", "nosuchapp").Want(1, "", "lgtv: no app matching 'nosuchapp'; see: rimokon tv apps\n")
+	h.wantLog(part() + " ERROR app: exit 1 in T: lgtv: no app matching '…'; see: rimokon tv apps")
 }
 
 // A SIGTERM for beam (the bar and the Mac app stop their pipe so), or a SIGHUP (its terminal

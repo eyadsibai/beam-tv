@@ -50,7 +50,7 @@ func TestHoldKey_InterruptReleasesOnTheSameConnection(t *testing.T) {
 
 func TestHoldKey_RejectsInvalidDurationBeforeSendingAKey(t *testing.T) {
 	h := newTV(t)
-	const usage = "samsungtv: usage: beam tv key --hold <duration> <key> (for example: --hold 1s RIGHT; up to 30s)\n"
+	const usage = "samsungtv: usage: rimokon tv key --hold <duration> <key> (for example: --hold 1s RIGHT; up to 30s)\n"
 	for _, duration := range []string{"1", "0s", "-1s", "31s"} {
 		h.Beam("tv", "key", "--hold", duration, "right").Want(1, "", usage)
 	}

@@ -22,11 +22,11 @@ func TestAURCurrentCheckToolsAreProvisioned(t *testing.T) {
 		t.Fatal("AUR test tools step does not install the tools")
 	}
 	tools := strings.Fields(command)
-	declared := unquoteFields(packageField(aurPKGBUILD(t, "beam-tv"), "checkdepends"))
-	declared = append(declared, "go", "ffmpeg")
+	// The strict Arch tests need them all: the source package only checks fast units itself.
+	declared := []string{"go", "ffmpeg", "jq", "iproute2", "openssl", "dbus", "git", "nodejs", "fish", "zsh", "procps-ng"}
 	for _, tool := range declared {
 		if !slices.Contains(tools, tool) {
-			t.Errorf("AUR check recipe requires %s but CI does not provision it", tool)
+			t.Errorf("the Arch tests require %s but CI does not provision it", tool)
 		}
 	}
 	for _, tool := range []string{"python", "python3", "uv", "yt-dlp"} {

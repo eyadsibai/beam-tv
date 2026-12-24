@@ -19,6 +19,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/eyadsibai/beam-tv/core/internal/device"
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/netdial"
@@ -44,7 +45,7 @@ const usage = `dlna — talk to any DLNA/UPnP TV (LG, Samsung, ...).
 
 The TV fetches the file from this machine on TCP port $DLNA_PORT (default 8765) and
 answers discovery on UDP to the same port, so a firewall must allow both:
-  sudo ufw allow from <tv-ip> to any port 8765      (or just: beam firewall)
+  sudo ufw allow from <tv-ip> to any port 8765      (or just: rimokon firewall)
 `
 
 var stdout io.Writer = os.Stdout
@@ -103,7 +104,11 @@ func run(ctx context.Context, a []string) error {
 		return seek(ctx, a[1], t, port)
 	case len(a) >= 1 && a[0] == "volume" && (len(a) == 2 || len(a) == 3 && py.IsDigits(a[2])):
 		if len(a) == 3 {
-			return setVolume(ctx, a[1], clampVolume(digitsValue(a[2])), port)
+			target := toolAudioTarget(a[1])
+			change := device.VolumeChange{To: clampVolume(digitsValue(a[2]))}
+			return target.ChangeVolume(ctx, change, 1, policyVolumeAt(a[1], port), func(ch device.VolumeChange, _ int, _ bool) error {
+				return setVolume(ctx, a[1], ch.To, port)
+			})
 		}
 		v, err := volumeText(ctx, a[1], port)
 		if err != nil {
@@ -111,11 +116,32 @@ func run(ctx context.Context, a []string) error {
 		}
 		fmt.Fprintln(stdout, v)
 	case len(a) == 3 && a[0] == "mute" && (a[2] == "on" || a[2] == "off"):
-		return setMute(ctx, a[1], a[2] == "on", port)
+		target := toolAudioTarget(a[1])
+		on := a[2] == "on"
+		return target.MuteVolume(ctx, on, policyVolumeAt(a[1], port), func(_ int, _ bool) error {
+			return setMute(ctx, a[1], on, port)
+		})
 	default:
 		return errUsage
 	}
 	return nil
+}
+
+// Compatibility tool commands have their own direct entry point; guard
+// those mutations too. Library operations remain under their driver's guard.
+func toolAudioTarget(host string) device.AudioTarget {
+	return device.AudioTarget{Output: "tv", Info: device.Info{Kind: "dlna", Host: host}}
+}
+
+func policyVolumeAt(host string, port int) func(context.Context) (device.Volume, error) {
+	return func(ctx context.Context) (device.Volume, error) {
+		text, err := volumeText(ctx, host, port)
+		if err != nil || text == "?" {
+			return device.Volume{}, err
+		}
+		n := digitsValue(text)
+		return device.Volume{Level: int(n), Known: n >= 0 && n <= 100}, nil
+	}
 }
 
 // readPort is $DLNA_PORT or the setting, 8765 by default: the TCP port the TV fetches
@@ -277,7 +303,7 @@ func between(s, open, close string, sameLine bool, all bool) []string {
 // ErrDiscoveryTimeout is a missing SSDP reply, rather than an invalid description
 // or a service the TV explicitly doesn't offer.
 var ErrDiscoveryTimeout = errors.New("didn't answer DLNA discovery. Is the TV on? If it is, the firewall is\n" +
-	"probably dropping the reply. Fix it once with:  beam firewall")
+	"probably dropping the reply. Fix it once with:  rimokon firewall")
 
 // cutShort is a step that failed as its time ran out: it says what the step said, and is the
 // context's error for errors.Is.
@@ -398,7 +424,7 @@ func soap(ctx context.Context, ctrl, service, action string, args []arg, timeout
 	if err != nil {
 		var he *httpError
 		if errors.As(err, &he) {
-			return "", fmt.Errorf("TV rejected %s: %s", action, py.Head(py.DecodeIgnore(he.body), 300))
+			return "", &rejected{fmt.Sprintf("TV rejected %s: %s", action, py.Head(py.DecodeIgnore(he.body), 300)), he}
 		}
 		return "", fmt.Errorf("TV didn't answer %s: %w", action, err)
 	}
@@ -557,6 +583,16 @@ func Volume(ctx context.Context, host string) (level int, known bool, err error)
 		return 0, false, err
 	}
 	return clampVolume(digitsValue(v)), true, nil
+}
+
+// VolumeForPolicy retains whether the device reported a valid 0-100 level.
+// The ordinary Volume API clamps out-of-range replies for display compatibility.
+func VolumeForPolicy(ctx context.Context, host string) (device.Volume, error) {
+	port, err := readPort()
+	if err != nil {
+		return device.Volume{}, err
+	}
+	return policyVolumeAt(host, port)(ctx)
 }
 
 // VolumeText is the TV's volume as the dlna tool prints it: the digits of its

@@ -4,6 +4,7 @@ package scenes
 
 import (
 	"os"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -14,9 +15,8 @@ import (
 func dispatchHome(t *testing.T) *contract.Home {
 	t.Helper()
 	h := newHome(t)
+	h.ForbidTools("omarchy-shell")
 	h.ConfigTOML("default = 'box'\n[tv.box]\nkind = 'dlna'\nhost = '127.0.0.9'\n[tv.kitchen]\nkind = 'chromecast'\nhost = '127.0.0.10'\n[tv.desk]\nkind = 'cec'\nhost = 'auto'\n[tv.living]\nkind = 'lg'\nhost = '127.0.0.13'\n")
-	h.Stub("omarchy-shell", `echo "omarchy-shell [$BEAM_TV $BEAM_TV_KIND $BEAM_TV_HOST] $*" >>'`+h.Path("runs")+`'
-echo 'out of omarchy-shell'; echo 'err of omarchy-shell' >&2`)
 	return h
 }
 
@@ -79,7 +79,7 @@ func TestCasterDispatch(t *testing.T) {
 func TestCastingFromCEC(t *testing.T) {
 	h := dispatchHome(t)
 	h.Beam("-t", "desk", "cast", "x.mkv").Want(1, "",
-		"beam: desk is controlled over HDMI-CEC, which can't cast; cast to another TV: beam -t <tv> cast ...\n")
+		"beam: desk is controlled over HDMI-CEC, which can't cast; cast to another TV: rimokon -t <tv> cast ...\n")
 	wantRan(t, h)
 	for _, target := range [][]string{{"--to", "box"}, {"--to=box"}, {"--all"}} {
 		args := append([]string{"-t", "desk", "cast"}, target...)
@@ -90,8 +90,31 @@ func TestCastingFromCEC(t *testing.T) {
 
 func TestBarsCaster(t *testing.T) {
 	h := dispatchHome(t)
-	h.Beam("gui").Want(0, "out of omarchy-shell\n", "err of omarchy-shell\n")
-	wantRan(t, h, "omarchy-shell [box dlna 127.0.0.9] eyad.beam caster")
+	must(t, os.MkdirAll(h.Path("app"), 0o700))
+	h.File("app/shell.qml", "// the IPC stand-in implements the caster window\n", 0o600)
+	h = h.With("BEAM_APP_DIR=" + h.Path("app"))
+	h.Stub("qs", `printf '%s\n' "$*" >> "$HOME/window-calls"
+# The new app reads Rimokon's selected default from its inherited scratch config.
+rimokon --complete tvs > "$HOME/window-tvs"`)
+	if runtime.GOOS == "darwin" {
+		h.Beam("gui").Want(1, "", "beam: on a Mac, the remote and the caster are in the Mac app (Rimokon, in the menu bar)\n")
+		if _, err := os.Stat(h.Path("window-calls")); !os.IsNotExist(err) {
+			t.Errorf("GUI tried to open the Linux app on a Mac: %v", err)
+		}
+	} else {
+		h.Beam("gui").Want(0, "", "")
+		calls, err := os.ReadFile(h.Path("window-calls"))
+		must(t, err)
+		if want := "-p " + h.Path("app") + " ipc call beam open cast\n"; string(calls) != want {
+			t.Errorf("GUI calls %q, want %q", calls, want)
+		}
+		tvs, err := os.ReadFile(h.Path("window-tvs"))
+		must(t, err)
+		if !strings.Contains(string(tvs), "* box") {
+			t.Errorf("GUI's Rimokon commands lost the configured default: %q", tvs)
+		}
+	}
+	wantRan(t, h)
 }
 
 func TestCasterGetsConfigOverLearned(t *testing.T) {
@@ -105,19 +128,19 @@ func TestCasterGetsConfigOverLearned(t *testing.T) {
 
 func TestDispatchRefusals(t *testing.T) {
 	h := dispatchHome(t)
-	const unknown = "unknown command or scene 'pleh' (beam --help, beam scenes)"
+	const unknown = "unknown command or scene 'pleh' (rimokon --help, rimokon scenes)"
 	for _, c := range []struct {
 		args []string
 		why  string
 	}{
 		{[]string{"pleh"}, unknown},
 		{[]string{"living", "pleh"}, unknown},
-		{[]string{"cast"}, "usage: beam cast <file|dir|url>... | --library <id>...  or  beam cast pause|next|status|...  (beam cast --help)"},
-		{[]string{"seek"}, "usage: beam seek <secs|M:SS|H:MM:SS>"},
-		{[]string{"menu", "add"}, "usage: beam menu [install|remove]"},
-		{[]string{"key", "up"}, "box is set up for casting only (kind dlna): beam cast, vol, mute work; 'key' doesn't"},
+		{[]string{"cast"}, "usage: rimokon cast <file|dir|url>... | --library <id>...  or  rimokon cast pause|next|status|...  (rimokon cast --help)"},
+		{[]string{"seek"}, "usage: rimokon seek <secs|M:SS|H:MM:SS>"},
+		{[]string{"menu", "add"}, "usage: rimokon menu [install|remove]"},
+		{[]string{"key", "up"}, "box is set up for casting only (kind dlna): rimokon cast, vol, mute work; 'key' doesn't"},
 		{[]string{"devmode", "status"}, "devmode is for LG webOS TVs only"},
-		{[]string{"-t", "kitchen", "key", "up"}, "kitchen is a Google Cast device (kind chromecast): beam cast, vol, mute, and beam tv play, pause, stop, youtube work; 'key' doesn't"},
+		{[]string{"-t", "kitchen", "key", "up"}, "kitchen is a Google Cast device (kind chromecast): rimokon cast, vol, mute, and rimokon tv play, pause, stop, youtube work; 'key' doesn't"},
 	} {
 		h.Beam(c.args...).Want(1, "", "beam: "+c.why+"\n")
 	}

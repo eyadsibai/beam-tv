@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540">
+<title>The Last Crossing</title>
+<desc>A full moon over a night sea, drawn with the same rounded strokes as the logo</desc>
+<rect width="960" height="540" fill="#4a2148"/>
+<circle cx="672" cy="190" r="118" fill="#f3faf5"/>
+<g stroke-linecap="round" fill="none">
+<path stroke="#6b3f68" stroke-width="22" d="M92 96h150M282 96h46M742 62h120M560 340h-300M150 340h40"/>
+<path stroke="#6b3f68" stroke-width="22" d="M182 150h92"/>
+</g>
+<path fill="#9cc4af" d="M0 372h960v168H0z"/>
+<g stroke-linecap="round" fill="none" stroke-width="22">
+<path stroke="#f3faf5" d="M586 398h172M622 438h110M600 478h54M694 478h60M650 518h40"/>
+<path stroke="#bcdccb" d="M40 398h120M210 398h34M330 398h180M812 398h86M96 438h206M352 438h52M470 438h70M800 438h130M20 478h84M156 478h190M400 478h110M840 478h62M66 518h130M250 518h60M372 518h180M752 518h150"/>
+</g>
+</svg>

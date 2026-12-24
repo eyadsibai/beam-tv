@@ -24,7 +24,7 @@ func TestSearch_StdinWithNoTV(t *testing.T) {
 			t.Error("yt-dlp arguments changed or search was not quoted on stdin")
 		}
 	}
-	const linkError = "beam: that's a link, not a search: play it with beam tv youtube (a YouTube video) or beam cast (any other link)\n"
+	const linkError = "beam: that's a link, not a search: play it with rimokon tv youtube (a YouTube video) or rimokon cast (any other link)\n"
 	for _, link := range []string{
 		"https://example.com/watch?v=dQw4w9WgXcQ&token=s3cret-t0ken",
 		" HTTPS://youtu.be/dQw4w9WgXcQ?si=s3cret-t0ken ",

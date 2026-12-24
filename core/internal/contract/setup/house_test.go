@@ -16,8 +16,8 @@ import (
 func TestSetup_OneTV(t *testing.T) {
 	h := newHome(t)
 	want(t, h.setup([]contract.Device{bravia}, nil), 0,
-		search+"\n"+braviaRow+"\n\n\n* dlna           dlna       192.0.2.9\n\ndone. Try: beam status\n",
-		"setting up Bravia (192.0.2.9) as dlna\nBravia can be cast to (beam cast <file|url>) but not controlled\n")
+		search+"\n"+braviaRow+"\n\n\n* dlna           dlna       192.0.2.9\n\ndone. Try: rimokon status\n",
+		"setting up Bravia (192.0.2.9) as dlna\nBravia can be cast to (rimokon cast <file|url>) but not controlled\n")
 	if got := h.conf(); got != "default = 'dlna'\n[tv.dlna]\nkind = 'dlna'\nhost = '192.0.2.9'\n" {
 		t.Errorf("the config is %q", got)
 	}
@@ -28,7 +28,7 @@ func TestSetup_AnLGTVIsPaired(t *testing.T) {
 	r := h.setup([]contract.Device{tv("lg", lgIP), bravia}, nil, lgIP)
 	want(t, r, 0,
 		whole(regexp.QuoteMeta(search)+`\n  1\) `+lgName+` — `+lgIP+`  \(LG webOS: full control\)\n\n\n`+
-			`\* lg             lg         `+regexp.QuoteMeta(lgIP)+`( +mac=\S+)?\n\ndone\. Try: beam status\n`),
+			`\* lg             lg         `+regexp.QuoteMeta(lgIP)+`( +mac=\S+)?\n\ndone\. Try: rimokon status\n`),
 		regexp.MustCompile(`\Asetting up `+lgName+` \(`+regexp.QuoteMeta(lgIP)+`\) as lg\nconnecting \(if the TV asks whether to allow `+
 			`this machine, accept it\)\.\.\.\n`))
 	if mode := fileMode(t, h.Path(keys, "lg.lg-client-key")); mode != 0o600 {
@@ -44,7 +44,7 @@ func TestSetup_ATVThatRefusesIsForgotten(t *testing.T) {
 	before := "default = 'box'\n[tv.den]\nkind = 'dlna'\nhost = '192.0.2.41'\n[tv.box]\nkind = 'dlna'\nhost = '192.0.2.40'\n"
 	h.write(before)
 	r := h.setup([]contract.Device{tv("lg", lgIP, "deny")}, nil, lgIP)
-	if r.Code != 1 || !strings.HasSuffix(r.Err, "\nbeam: couldn't connect to "+lgName+"; run beam setup again\n") {
+	if r.Code != 1 || !strings.HasSuffix(r.Err, "\nbeam: couldn't connect to "+lgName+"; run rimokon setup again\n") {
 		t.Errorf("exit %d, stderr %q", r.Code, r.Err)
 	}
 	if got := h.conf(); got != before { // the current TV too
@@ -62,7 +62,7 @@ func TestSetup_ATVSetUpBeforeThatRefusesIsKept(t *testing.T) {
 	h.File(keys+"/den.lg-client-key", "one-it-does-not-know", 0o600)
 	r := h.setup([]contract.Device{tv("lg", lgIP, "deny")}, nil, lgIP)
 	if r.Code != 1 || !strings.Contains(r.Out, "[set up as den]") ||
-		!strings.HasSuffix(r.Err, "\nbeam: couldn't connect to "+lgName+"; run beam setup again\n") {
+		!strings.HasSuffix(r.Err, "\nbeam: couldn't connect to "+lgName+"; run rimokon setup again\n") {
 		t.Errorf("exit %d, stdout %q, stderr %q", r.Code, r.Out, r.Err)
 	}
 	if got, key := h.conf(), h.read(keys+"/den.lg-client-key"); got != before || key != "one-it-does-not-know" {
@@ -90,7 +90,7 @@ func TestSetup_AgainItKeepsItsNameAndWhatWasSaved(t *testing.T) {
 func TestSetup_NothingFound(t *testing.T) {
 	h := newHome(t)
 	want(t, h.setup(nil, nil), 1, search, "beam: no TV found. Turn the TV on, make sure it's on the same network (not a guest "+
-		"one), then try again, or: beam setup <tv ip>\n")
+		"one), then try again, or: rimokon setup <tv ip>\n")
 	want(t, h.setup([]contract.Device{bravia}, nil, "192.0.2.30"), 1, search,
 		"beam: 192.0.2.30 didn't answer as a TV or speaker. Is it on, and on this network?\n")
 	if h.hasConfig() && h.conf() != "" {
@@ -102,7 +102,7 @@ func TestSetup_SeveralTVsAndNobodyToAsk(t *testing.T) {
 	h := newHome(t)
 	want(t, h.setup([]contract.Device{bravia, chromecast}, nil), 1,
 		search+"\n"+braviaRow+"\n  2) Den TV — 192.0.2.14  (Google Cast: casting, volume)\n\n",
-		"beam: found 2 TVs; pick one: beam setup <ip>\n")
+		"beam: found 2 TVs; pick one: rimokon setup <ip>\n")
 	if h.hasConfig() && h.conf() != "" {
 		t.Errorf("the config is %q", h.conf())
 	}
@@ -116,7 +116,7 @@ func TestSetup_PickingOnATerminal(t *testing.T) {
 	both := []contract.Device{bravia, chromecast}
 	for _, pick := range []string{"3", "0", "", "x"} {
 		r := h.setup(both, []contract.Answer{asked(which, pick)})
-		if r.Code != 1 || !strings.HasSuffix(r.Out, "\nbeam: no TV "+pick+"\n") {
+		if r.Code != 1 || !strings.HasSuffix(r.Out, "\nrimokon: no TV "+pick+"\n") {
 			t.Errorf("%q: exit %d, the terminal shows %q", pick, r.Code, r.Out)
 		}
 	}
@@ -131,7 +131,7 @@ func TestSetup_PickingOnATerminal(t *testing.T) {
 	if got := h.conf(); got != "default = 'dlna'\n[tv.dlna]\nkind = 'dlna'\nhost = '192.0.2.9'\n[tv.chromecast]\nkind = 'chromecast'\nhost = '192.0.2.14'\n" {
 		t.Errorf("the config is %q", got)
 	}
-	if !strings.HasSuffix(r.Out, "\ndone. Commands go to dlna; pick another with: beam -t <name> ..., or: beam use <name>\n") {
+	if !strings.HasSuffix(r.Out, "\ndone. Commands go to dlna; pick another with: rimokon -t <name> ..., or: rimokon use <name>\n") {
 		t.Errorf("the terminal shows %q", r.Out)
 	}
 }
@@ -271,7 +271,7 @@ func TestSetup_WithNoNewTVOnlyTheCurrentOneIsAskedAbout(t *testing.T) {
 func TestSetup_SpeakersOnly(t *testing.T) {
 	h := newHome(t)
 	want(t, h.setup([]contract.Device{arc}, nil), 0, search+"found speakers but no TV (a TV that's off doesn't answer)\n\n\n"+
-		"done. No TV is set up yet to send its volume to a speaker: turn it on, then beam setup again\n", "")
+		"done. No TV is set up yet to send its volume to a speaker: turn it on, then rimokon setup again\n", "")
 	if got := h.conf(); got != "[speaker.living_room]\nkind = 'sonos'\nhost = '192.0.2.16'\n" {
 		t.Errorf("the config is %q", got)
 	}
@@ -308,7 +308,7 @@ func TestSetup_TheFirewall(t *testing.T) {
 	h := newHome(t)
 	h.ufw("", false)
 	r := h.setup([]contract.Device{bravia}, nil)
-	if !strings.Contains(r.Out, "\nyour firewall (ufw) may block casting; to let the TV in, run: beam firewall\n") {
+	if !strings.Contains(r.Out, "\nyour firewall (ufw) may block casting; to let the TV in, run: rimokon firewall\n") {
 		t.Errorf("stdout %q", r.Out)
 	}
 	if ran := h.sudo(); len(ran) > 0 { // nothing as root without asking
@@ -319,7 +319,7 @@ func TestSetup_TheFirewall(t *testing.T) {
 		t.Errorf("after no, sudo ran %q", ran)
 	}
 	h.setup([]contract.Device{bravia}, []contract.Answer{asked(firewallAsk, "y")})
-	if ran := h.sudo(); len(ran) == 0 || ran[len(ran)-1] != "ufw allow from 192.0.2.9 to any port 8765 comment beam: beam cast (tcp+udp 8765)" {
+	if ran := h.sudo(); len(ran) == 0 || ran[len(ran)-1] != "ufw allow from 192.0.2.9 to any port 8765 comment rimokon: rimokon cast (tcp+udp 8765)" {
 		t.Errorf("sudo ran %q", ran)
 	}
 }
@@ -331,18 +331,18 @@ func TestSetup_AFirewallThatCantBeChanged(t *testing.T) {
 	h.Stub("sudo", "echo no >&2; exit 1")
 	r := h.setup([]contract.Device{bravia}, []contract.Answer{asked("name for Bravia", ""), asked("(asks for sudo) [Y/n] ", "y")})
 	ended(t, r)
-	if !strings.Contains(r.Out, "\nrunning:  sudo cat /etc/ufw/user.rules\nno\nbeam: can't read /etc/ufw/user.rules to check the rules\n") ||
-		!strings.HasSuffix(r.Out, "\ndone. Try: beam status\n") {
+	if !strings.Contains(r.Out, "\nrunning:  sudo cat /etc/ufw/user.rules\nno\nrimokon: can't read /etc/ufw/user.rules to check the rules\n") ||
+		!strings.HasSuffix(r.Out, "\ndone. Try: rimokon status\n") {
 		t.Errorf("the terminal shows %q", r.Out)
 	}
 }
 
-const pluginRepo = "https://github.com/eyadsibai/omarchy-beam-plugin"
+const pluginRepo = "https://github.com/eyadsibai/omarchy-rimokon-plugin"
 
 func TestSetup_TheBarWidgetIsOffered(t *testing.T) {
 	h := newHome(t)
 	h.Stub("omarchy", `echo "$*" >> '`+h.Path("omarchy-runs")+"'\n"+`[ "$1 $2" = "plugin list" ] && echo "[]"`+"\nexit 0")
-	ask := "add Beam's widget to the Omarchy bar? (omarchy plugin add " + pluginRepo + " --enable) [Y/n] "
+	ask := "add Rimokon's widget to the Omarchy bar? (omarchy plugin add " + pluginRepo + " --enable) [Y/n] "
 	h.setup([]contract.Device{bravia}, nil) // nobody to ask
 	if ran := h.lines("omarchy-runs"); len(ran) > 0 {
 		t.Errorf("with nobody to ask, omarchy ran %q", ran)
@@ -361,14 +361,14 @@ func TestSetup_ABarWidgetThatsThereButOff(t *testing.T) {
 	h := newHome(t)
 	runs := h.Path("omarchy-runs")
 	h.Stub("omarchy", `echo "$*" >> '`+runs+"'\n"+`[ "$1 $2" = "plugin list" ] || exit 1`+"\n"+
-		`echo '[{"id": "eyad.beam", "enabled": false}]'`)
-	ask := "put Beam's widget on the Omarchy bar? (omarchy plugin enable eyad.beam) [Y/n] "
+		`echo '[{"id": "eyad.rimokon", "enabled": false}]'`)
+	ask := "put Rimokon's widget on the Omarchy bar? (omarchy plugin enable eyad.rimokon) [Y/n] "
 	r := h.setup([]contract.Device{bravia}, []contract.Answer{asked("name for Bravia", ""), asked(ask, "Y")})
 	ended(t, r)
-	if ran := h.lines("omarchy-runs"); !slices.Equal(ran, []string{"plugin list --json", "plugin enable eyad.beam"}) {
+	if ran := h.lines("omarchy-runs"); !slices.Equal(ran, []string{"plugin list --json", "plugin enable eyad.rimokon"}) {
 		t.Errorf("omarchy ran %q", ran)
 	}
-	if !strings.Contains(r.Out, "beam: that didn't work; try: omarchy plugin enable eyad.beam\n") {
+	if !strings.Contains(r.Out, "rimokon: that didn't work; try: omarchy plugin enable eyad.rimokon\n") {
 		t.Errorf("the terminal shows %q", r.Out)
 	}
 	h.Stub("omarchy", `echo "$*" >> '`+runs+"'\n"+`echo '[{"id": "eyad.beam", "enabled": true}]'`)
@@ -387,9 +387,9 @@ func TestSetup_ABarWidgetThatsThereButOff(t *testing.T) {
 func TestSetup_ABarWidgetThatCantBeAdded(t *testing.T) {
 	h := newHome(t)
 	h.Stub("omarchy", `[ "$1 $2" = "plugin list" ] && echo "[]" || { echo "no network" >&2; exit 1; }`)
-	r := h.setup([]contract.Device{bravia}, []contract.Answer{asked("name for Bravia", ""), asked("add Beam's widget to the Omarchy bar?", "y")})
+	r := h.setup([]contract.Device{bravia}, []contract.Answer{asked("name for Bravia", ""), asked("add Rimokon's widget to the Omarchy bar?", "y")})
 	ended(t, r) // the TV is set up all the same
-	if !strings.Contains(r.Out, "\nno network\nbeam: that didn't work; try: omarchy plugin add "+pluginRepo+" --enable\n") {
+	if !strings.Contains(r.Out, "\nno network\nrimokon: that didn't work; try: omarchy plugin add "+pluginRepo+" --enable\n") {
 		t.Errorf("the terminal shows %q", r.Out)
 	}
 }
@@ -409,8 +409,30 @@ func TestSetup_NoOmarchyShellToAsk(t *testing.T) {
 
 func TestSetup_HelpSearchesNothing(t *testing.T) {
 	h := newHome(t)
-	want(t, h.setup([]contract.Device{bravia}, nil, "--help"), 0, regexp.MustCompile(`\Abeam setup \[ip\] `), "")
+	want(t, h.setup([]contract.Device{bravia}, nil, "--help"), 0, regexp.MustCompile(`\Arimokon setup \[ip\] `), "")
 	if heard := h.heard["192.0.2.9"].SSDP; len(heard) > 0 {
 		t.Errorf("Bravia heard %v", heard)
+	}
+}
+
+// The old widget is archived: one that's switched off is never offered again, the new one is.
+func TestSetup_AnArchivedWidgetThatsOffIsNotOffered(t *testing.T) {
+	for _, tc := range []struct{ name, list, ask, run string }{
+		{"only the old one", `[{"id":"eyad.beam","enabled":false}]`,
+			"add Rimokon's widget to the Omarchy bar? (omarchy plugin add " + pluginRepo + " --enable) [Y/n] ",
+			"plugin add " + pluginRepo + " --enable"},
+		{"the new one is there too", `[{"id":"eyad.beam","enabled":false},{"id":"eyad.rimokon","enabled":false}]`,
+			"put Rimokon's widget on the Omarchy bar? (omarchy plugin enable eyad.rimokon) [Y/n] ",
+			"plugin enable eyad.rimokon"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHome(t)
+			h.Stub("omarchy", `echo "$*" >> '`+h.Path("omarchy-runs")+"'\n"+
+				`if [ "$1 $2" = "plugin list" ]; then echo '`+tc.list+`'; fi`)
+			ended(t, h.setup([]contract.Device{bravia}, []contract.Answer{asked("name for Bravia", ""), asked(tc.ask, "y")}))
+			if ran := h.lines("omarchy-runs"); !slices.Equal(ran, []string{"plugin list --json", tc.run}) {
+				t.Errorf("omarchy ran %q", ran)
+			}
+		})
 	}
 }

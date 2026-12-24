@@ -38,7 +38,7 @@ func (h *home) interrupt(c interruption) *contract.Result {
 	})
 	// A cec-client that's held isn't in beam's process group, so a terminal's SIGINT reaches beam alone
 	if group, err := syscall.Getpgid(h.log()[0].PID); slices.Equal(h.runs()[0], held) && (err != nil || group == p.PID()) {
-		h.t.Errorf("cec-client is in process group %d (%v), with beam", group, err)
+		h.t.Errorf("cec-client is in process group %d (%v), with rimokon", group, err)
 	}
 	if c.stop != nil {
 		c.stop(p)

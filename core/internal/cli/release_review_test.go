@@ -14,13 +14,13 @@ func TestReleaseVersionCommandsAndHelp(t *testing.T) {
 	sandbox(t, "")
 	version := runLogCLI(t, "", "version")
 	alias := runLogCLI(t, "", "--version")
-	if version.code != 0 || version.errs != "" || !strings.HasPrefix(version.out, "Beam ") || version.out != alias.out || alias.code != 0 {
+	if version.code != 0 || version.errs != "" || !strings.HasPrefix(version.out, "Rimokon ") || version.out != alias.out || alias.code != 0 {
 		t.Errorf("version = %+v, alias = %+v", version, alias)
 	}
 	for _, verb := range []string{"devmode", "menu"} {
 		for _, flag := range []string{"-h", "--help"} {
 			r := runLogCLI(t, "", verb, flag)
-			if r.code != 0 || r.errs != "" || !strings.Contains(r.out, "beam "+verb) {
+			if r.code != 0 || r.errs != "" || !strings.Contains(r.out, "rimokon "+verb) {
 				t.Errorf("%s %s: %+v", verb, flag, r)
 			}
 		}
@@ -29,7 +29,7 @@ func TestReleaseVersionCommandsAndHelp(t *testing.T) {
 		t.Errorf("help/version logged errors: %s", log)
 	}
 	h := runLogCLI(t, "", "help", "all")
-	if !strings.Contains(h.out, "config.toml") || strings.Contains(h.out, "shell syntax") || !strings.Contains(h.out, "beam version") {
+	if !strings.Contains(h.out, "config.toml") || strings.Contains(h.out, "shell syntax") || !strings.Contains(h.out, "rimokon version") {
 		t.Error("help omits version or describes shell syntax")
 	}
 }
@@ -60,7 +60,7 @@ func TestDevmodeSubcommandHelpNeverActs(t *testing.T) {
 			for _, help := range []string{"--help", "-h"} {
 				args := append(append([]string{}, prefix...), sub, help)
 				got := runLogCLI(t, "", args...)
-				if got.code != 0 || got.errs != "" || !strings.Contains(got.out, "usage: beam devmode") {
+				if got.code != 0 || got.errs != "" || !strings.Contains(got.out, "usage: rimokon devmode") {
 					t.Errorf("%v: %+v", args, got)
 				}
 			}
