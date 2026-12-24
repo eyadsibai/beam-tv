@@ -612,6 +612,7 @@ rimokon devmode [renew|status|fetch|set <tok>|gui]
                                LG Developer Mode session renewal & webOS Dev Manager
 rimokon wait-tv [secs]         wait until the TV answers (default 40s)
 rimokon firewall [remove]      let the TV reach this machine for casting (asks for sudo)
+                               and for the wireless screen, once it has been used
 rimokon <scene>                run ~/.config/rimokon/scenes/<scene> (one rimokon command per line)
 rimokon scenes                 list scenes
 rimokon mpris                  on Linux, show TV playback and casting as a media player (MPRIS), so

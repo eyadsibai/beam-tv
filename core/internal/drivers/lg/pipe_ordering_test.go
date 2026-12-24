@@ -118,7 +118,7 @@ func TestPipeDoesNotRetryGridAfterForegroundChanges(t *testing.T) {
 func seekFixture(q urlopen.Form) *pipeState {
 	p := &pipeState{out: bufio.NewWriter(&bytes.Buffer{}), lookupTitle: func(string) (string, string) { return "fixture title", "fixture channel" }}
 	link := &youtubeLink{q: q}
-	p.yt.link, p.yt.id, p.yt.rate = link, "fixture-video", 1
+	p.yt.link, p.yt.stopTick, p.yt.id, p.yt.rate = link, make(chan struct{}), "fixture-video", 1
 	p.ytEvent(link, "nowPlaying", obj("videoId", p.yt.id, "state", "2", "currentTime", "20", "duration", "100"))
 	return p
 }

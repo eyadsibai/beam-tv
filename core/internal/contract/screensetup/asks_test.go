@@ -215,6 +215,9 @@ func TestAsks_ItPairs(t *testing.T) {
 	}
 	wantIn(t, out, "  ✓ paired: just now\n  ✓ sunshine login: made just now\n")
 	wantEnd(t, out, allSet)
+	if strings.Contains(out, "hasn't connected") || strings.Contains(out, "To check") { // it can't, before it's paired
+		t.Errorf("while pairing it says what to check: %q", out)
+	}
 	if strings.Contains(out, password) {
 		t.Errorf("the password is shown: %q", out)
 	}

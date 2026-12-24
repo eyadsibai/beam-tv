@@ -27,6 +27,7 @@ var oldNameWords = []struct{ file, words, why string }{
 	{"core/internal/cli/help-all.txt", `If you had Beam, these folders|are called beam until you run`, "the old folders are still read"},
 	{"core/internal/shared/config/move.go", `a Beam that was running`, "an older version, from before the new name"},
 	{"core/internal/installer/mpris_unit.go", `The keys run beam tv, beam vol and cast`, "the unit v0.12 came with, byte for byte: only that one is replaced"},
+	{"core/internal/cli/firewall.go", `beam: beam cast`, "the comment an older version gave its rule in ufw"},
 	{"extension/common.js", "`beam web` on older versions", "the extension also works with an older version"},
 	{"extension/options.html", `<code>beam web( --new-token)?</code>`, "the extension also works with an older version"},
 	{"extension/popup.html", `<code>beam web</code> on older versions`, "the extension also works with an older version"},

@@ -306,6 +306,11 @@ func (r *remote) keys(ctx context.Context, keys []string) (quit bool, err error)
 			})
 		}
 		if errors.Is(err, device.ErrVolumePolicy) {
+			select {
+			case <-r.tv.done: // that's why the level wasn't known: the limits refused nothing
+				return false, r.tv.gone()
+			default:
+			}
 			r.show(err.Error())
 			continue
 		}
