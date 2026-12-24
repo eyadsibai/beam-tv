@@ -26,6 +26,7 @@ func (s *pipeSession) grid(ctx context.Context, first op, app string, appRevisio
 	}
 	ops, next, ok := s.gather(ctx, first)
 	if !ok {
+		s.untyped = errors.New("that's too much to delete")
 		return nil, nil
 	}
 	if err := s.order.flushSSAP(ctx); err != nil {
@@ -33,6 +34,7 @@ func (s *pipeSession) grid(ctx context.Context, first op, app string, appRevisio
 	}
 	gridCtx, finish, ok := s.state.startGrid(ctx, app, appRevision)
 	if !ok {
+		s.untyped = errAnotherApp
 		return next, nil // the edits belonged to the app at dispatch
 	}
 	defer finish()
@@ -41,11 +43,18 @@ func (s *pipeSession) grid(ctx context.Context, first op, app string, appRevisio
 	// Its final keys also need a checkpoint before subsequent SSAP input.
 	s.order.unacked = true
 	msg := s.tryGrid(gridCtx, app, &units)
+	if gridCtx.Err() != nil {
+		s.untyped = errAnotherApp
+	} else if msg != "" {
+		s.untyped = errors.New(msg)
+	}
 	if !s.state.sayGrid(ctx, gridCtx, msg, len(units)) {
 		return nil, nil
 	}
 	return next, nil
 }
+
+var errAnotherApp = errors.New("another app came to the front before that was typed")
 
 // gather reads the edits that follow first within pipeGridGatherWait of one another, and
 // the line that ended them, if one did. Not ok: a deletion that isn't valid, or too many of
@@ -60,6 +69,9 @@ func (s *pipeSession) gather(ctx context.Context, first op) (ops []op, next *key
 				return ops, nil, true
 			}
 			c, a := pipeCommand(line.Text)
+			if c == "text" && a != "" || c == "del" {
+				s.gathered = append(s.gathered, line)
+			}
 			switch {
 			case c == "text" && a != "":
 				ops = append(ops, op{kind: "text", text: a})

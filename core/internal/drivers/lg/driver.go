@@ -157,7 +157,7 @@ func (d *Driver) Connect(ctx context.Context, mode device.PairMode) (device.Sess
 }
 
 func (d *Driver) connectAt(ctx context.Context, host string, mode device.PairMode) (device.Session, error) {
-	tv := &TV{began: time.Now(), conf: d.conf, host: host, port: d.port, forcePair: mode == device.PairAgain, say: d.Stderr}
+	tv := &TV{began: time.Now(), conf: d.conf, host: host, port: d.port, forcePair: mode == device.PairAgain, onlySaved: mode == device.PairSaved, say: d.Stderr}
 	tv.audioSettings.Prime()
 	if mode == device.PairNever {
 		if err := tv.connectWithin(ctx, 14*time.Second); err != nil {
@@ -469,22 +469,25 @@ func (s *session) mute(ctx context.Context, on bool, want string, n int64, prote
 func (s *session) Key(ctx context.Context, key device.Key) error {
 	name := strings.ToUpper(string(key))
 	return s.policyKey(ctx, name, nil, func() error {
-		return s.rawKey(name)
+		return s.rawKey(ctx, name)
 	})
 }
 
-func (s *session) rawKey(name string) error {
+func (s *session) rawKey(ctx context.Context, name string) error {
 	if s.sock == nil {
-		sock, err := s.tv.buttons()
+		sock, err := s.tv.buttonsCtx(ctx)
 		if err != nil {
 			return typed(err)
 		}
 		s.sock = sock
 	}
+	if err := keypress.Once(ctx, s.sock.NetConn()); err != nil {
+		return err
+	}
 	if err := press(s.sock, name); err != nil {
 		return typed(errLost{err})
 	}
-	return nil
+	return typed(keypress.Arrived(ctx, s.sock.NetConn()))
 }
 
 // Apps are the TV's launch points, by title.
@@ -683,8 +686,10 @@ func (s *session) Media(ctx context.Context, action string) error {
 	if !ok {
 		return device.Errorf(device.ErrCantDo, "no media control called "+action)
 	}
-	_, err := s.call("ssap://media.controls/"+uri, nil)
-	return err
+	return s.tv.link.Send(ctx, func() error {
+		_, err := s.call("ssap://media.controls/"+uri, nil)
+		return err
+	})
 }
 
 // Shot is a picture of the TV's screen: the file it sent (a JPEG), and its pixels. A

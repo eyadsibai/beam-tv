@@ -295,10 +295,15 @@ func (q *request) json(code int, v object) {
 
 func (q *request) refuse(code int, why string) { q.json(code, object{"ok": false, "error": why}) }
 
+// nowHeader has this computer's clock, in ms since 1970, so that the page can say when a key was pressed
+// (madeAt).
+const nowHeader = "X-Rimokon-Now"
+
 func (q *request) answer(a answer) {
 	if a.ok {
 		a.msg = ""
 	}
+	q.w.Header().Set(nowHeader, strconv.FormatInt(time.Now().UnixMilli(), 10))
 	q.json(200, object{"ok": a.ok, "error": a.msg, "data": a.data})
 }
 
