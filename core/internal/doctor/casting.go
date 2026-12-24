@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/eyadsibai/rimokon/core/internal/device"
 	"github.com/eyadsibai/rimokon/core/internal/py"
 	"github.com/eyadsibai/rimokon/core/internal/shared/runtime"
 )
@@ -53,7 +54,7 @@ func (d *Doctor) checkCasting(ctx context.Context, r *Report, h house, answered 
 	}
 	if n, ok := py.Int(port); ok && n.Sign() == 0 {
 		for _, tv := range h.tvs {
-			if tv.Value("host") == "" || tv.Value("kind") == "cec" {
+			if tv.Value("host") == "" || device.About(tv.Value("kind")).NoNetwork {
 				continue
 			}
 			r.add("casting", Warn, "firewall", "ufw is running. A firewall rule can't follow a randomly selected casting port. Firewall reachability was not assessed",
@@ -70,7 +71,7 @@ func (d *Doctor) checkCasting(ctx context.Context, r *Report, h house, answered 
 	}
 	for _, tv := range h.tvs {
 		name, host := tv.Value("name"), tv.Value("host")
-		if host == "" || tv.Value("kind") == "cec" { // (no network to let through)
+		if host == "" || device.About(tv.Value("kind")).NoNetwork { // (no network to let through)
 			continue
 		}
 		title := "firewall lets " + name + " in"

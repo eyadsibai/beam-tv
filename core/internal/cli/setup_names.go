@@ -107,7 +107,7 @@ func freshName(text, def string, taken []string) string {
 // nameTaken asks about a name that's old's already, so that yes is right for a TV that only got
 // a new address.
 func nameTaken(name string, old *config.Dict, d discover.Device) string {
-	kind := discover.Clean(cmp.Or(old.Value("kind"), "lg"))
+	kind := discover.Clean(cmp.Or(old.Value("kind"), config.DefaultKind))
 	is := kind
 	if host := old.Value("host"); host != "" {
 		is += " at " + discover.Clean(host)

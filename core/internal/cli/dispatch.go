@@ -137,7 +137,7 @@ func (b *beam) onTV(ctx context.Context, r *request) int {
 		return (&command{beam: b, tv: r.tv.Value("name"), kind: kind}).devmode(ctx, rest)
 	}
 	if r.tool {
-		o, rest = parseTool(cmp.Or(kind, "lg"), words[1:])
+		o, rest = parseTool(cmp.Or(kind, config.DefaultKind), words[1:])
 	}
 	if o == opNone && !r.tool {
 		if words[0] == "apps" {
@@ -147,7 +147,7 @@ func (b *beam) onTV(ctx context.Context, r *request) int {
 		return b.die(fmt.Sprintf("unknown command or scene '%s' (rimokon --help, rimokon scenes)", words[0]))
 	}
 	b.exportFor(r)
-	cfg, name := device.Config{Kind: "lg"}, ""
+	cfg, name := device.Config{Kind: config.DefaultKind}, ""
 	if r.tv != nil {
 		name = r.tv.Value("name")
 	}

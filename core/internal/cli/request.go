@@ -157,9 +157,9 @@ func (b *beam) settle(ctx context.Context, words []string) (*request, int) {
 		// env), whatever the command and the TV
 		return nil, b.notThere(err)
 	}
-	if !tvKinds[r.kind] { // a kind there isn't: said before any command, a scene's too
-		fmt.Fprintf(b.stderr, "%s: TV '%s' has an unknown kind '%s' (lg, samsung, androidtv, chromecast, dlna or cec)\n", naming.Command(),
-			r.tv.Value("name"), r.kind)
+	if !knownKind(r.kind) { // a kind there isn't: said before any command, a scene's too
+		fmt.Fprintf(b.stderr, "%s: TV '%s' has an unknown kind '%s' (%s)\n", naming.Command(),
+			r.tv.Value("name"), r.kind, config.OneOf(config.OwnKinds))
 		return nil, 1
 	}
 	if r.notifying && r.kind != "" && r.kind != "lg" {
