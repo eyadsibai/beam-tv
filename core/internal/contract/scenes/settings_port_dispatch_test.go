@@ -160,7 +160,7 @@ func TestSceneOnATV(t *testing.T) {
 	h.ConfigTOML("default = 'living'\n[tv.living]\nkind = 'lg'\nhost = '" + (sim.Host()) + "'\n")
 	h.Beam("vol").Want(0, "volume:  12 \n", "Accept the pairing prompt on the TV...\n")
 	scene(t, h, "evening", "vol 9\nmute\ntv off\n")
-	h.Beam("evening").WantMatch(0, `> beam vol 9\n(.*\n)*?> beam mute\n(.*\n)*?> beam tv off\n`, `\A\z`)
+	h.Beam("evening").DidMatch(`> beam vol 9\n(.*\n)*?> beam mute\n(.*\n)*?> beam tv off\n`, `\A\z`)
 	var state lg.State
 	sim.State(&state)
 	if state.Volume != 9 || !state.Muted {

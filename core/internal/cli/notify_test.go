@@ -1,9 +1,13 @@
 package cli
 
 import (
+	"context"
 	"errors"
+	"io"
 	"strings"
 	"testing"
+
+	"github.com/eyadsibai/rimokon/core/internal/device"
 )
 
 type interruptedNotification struct{}
@@ -43,6 +47,29 @@ func TestNotificationArgvKeepsLegacyText(t *testing.T) {
 	for _, message := range []string{"line one\nline two", strings.Repeat("界", 161), "👩\u200d👧", "می\u200cتوانم"} {
 		if got, err := notificationText([]string{message}, strings.NewReader("")); err != nil || got != message {
 			t.Errorf("argv notification changed or refused: %v", err)
+		}
+	}
+}
+
+func TestNotShownExitCode(t *testing.T) {
+	gone := device.Errorf(device.ErrUnreachable, "gone")
+	for _, tc := range []struct {
+		name, tv string
+		err      error
+		code     int
+	}{
+		{"off", "living", device.Errorf(device.ErrOff, "off"), 3},
+		{"not reachable", "living", gone, 3},
+		{"not found, with a TV set up", "living", device.Wrap(device.ErrUnreachable, "no TV", device.ErrNoTV), 3},
+		{"no TV set up", "", device.Wrap(device.ErrUnreachable, "no TV", device.ErrNoTV), 1},
+		{"lost after it was sent", "living", device.Wrap(device.ErrNoAnswer, "no answer", gone), 1},
+		{"refused", "living", device.Errorf(device.ErrRefused, "refused"), 1},
+		{"not paired", "living", device.Errorf(device.ErrNotPaired, "not paired"), 1},
+		{"stopped", "living", device.Wrap(device.ErrUnreachable, "gone", context.Canceled), 130},
+	} {
+		c := &command{beam: &beam{stdout: io.Discard, stderr: io.Discard}, kind: "lg", tv: tc.tv}
+		if code := c.notShown("notify", tc.err); code != tc.code {
+			t.Errorf("%s: exit %d, want %d", tc.name, code, tc.code)
 		}
 	}
 }

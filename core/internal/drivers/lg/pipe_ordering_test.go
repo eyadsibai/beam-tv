@@ -61,12 +61,12 @@ func TestPipeDropsGatheredGridWhenForegroundChanges(t *testing.T) {
 			fmt.Fprintln(p.input, "text pending")
 			ids := pipeRequests(t, p, "insertText")
 			pipeForeground(t, p, "cdp-30", "Plex")
-			// Separate writes to the pipe imply the reader delivered each of
-			// the preceding two lines through the unbuffered lines channel.
-			// Receiving the second line proves the first selected the grid.
+			// The third write returns once the two lines before it wait for the pipe. When it has
+			// taken the second, the first has selected the grid.
 			for _, line := range []string{"text x", "text y", "key RIGHT"} {
 				fmt.Fprintln(p.input, line)
 			}
+			waitUntil(t, "the pipe to gather the batch", p.taken)
 			pipeForeground(t, p, "amazon", "Prime Video")
 			if returnToOriginal {
 				pipeForeground(t, p, "cdp-30", "Plex")

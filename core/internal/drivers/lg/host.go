@@ -91,7 +91,8 @@ func (c tvConf) keyFileWithMove(move bool) (string, error) {
 var knock = func(host string) bool { return discover.Knock(host, "3001", 700*time.Millisecond) }
 
 // lookUp is mDNS's address for a name; macOf the MAC of an address on this network.
-var lookUp, macOf = discover.MDNS, discover.MAC
+var lookUp = discover.MDNS
+var macOf = func(host string) string { return discover.MACWithin(host, 200*time.Millisecond) }
 
 // sameTV says whether the TV at host has this MAC. Knocking first puts it in the ARP table.
 func sameTV(host, mac string) bool {
@@ -102,31 +103,63 @@ func sameTV(host, mac string) bool {
 // errNoTV is no LG TV set up, none given by LGTV_HOST, and none found by mDNS.
 var errNoTV = device.Wrap(device.ErrUnreachable, "can't find the TV ("+mdnsName+"); set LGTV_HOST", device.ErrNoTV)
 
-// findHost is the TV's address: LGTV_HOST, else the saved one while it answers, else
-// LGwebOSTV.local when it's this TV (by its MAC), else the saved one (maybe in standby).
-// With no address saved, LGwebOSTV.local is taken unless it's known to be another TV.
-func (c tvConf) findHost() (string, error) {
-	if override() != "" {
-		return override(), nil
+// Only a mismatch before registration permits trying another address.
+// A failure after sending a key or command must never replay it.
+var errOtherLG = device.Errorf(device.ErrRefused, "another device answers at the TV's address. Run rimokon setup to confirm the TV")
+
+func (c tvConf) mismatch(mac string) bool {
+	saved, seen := config.NormMAC(c.mac), config.NormMAC(mac)
+	return saved != "" && seen != "" && saved != seen
+}
+
+// withHost tries the saved address first. A dead address or one that has
+// changed hands gets one mDNS lookup. A new address needs a positive match,
+// and registration will check the actual connected peer again.
+func (c tvConf) withHost(ctx context.Context, use func(string) error) error {
+	if host := override(); host != "" {
+		return use(host)
 	}
+	var mismatch error
 	if c.host != "" && knock(c.host) {
-		return c.host, nil
+		mismatch = use(c.host)
+		if !errors.Is(mismatch, errOtherLG) || discover.Off() || ctx.Err() != nil {
+			return mismatch
+		}
 	}
 	found := lookUp(mdnsName)
 	if c.host == "" {
 		switch {
 		case found == "":
-			return "", errNoTV
+			return errNoTV
 		case c.anotherTV(found):
-			return "", device.Errorf(device.ErrUnreachable, fmt.Sprintf("an LG TV answers at %s, but its MAC address isn't %s's; if it is %[2]s, set tv.%[2]s.host in %[3]s",
-				found, c.name, config.ConfigFile()))
+			return device.Errorf(device.ErrUnreachable, fmt.Sprintf("an LG TV answers at %s, but its MAC address isn't %s's; if it is %[2]s, set tv.%[2]s.host in %[3]s", found, c.name, config.ConfigFile()))
 		}
-		return found, nil
+		return use(found)
 	}
-	if found != "" && c.mac != "" && sameTV(found, c.mac) {
-		return found, nil
+	if found != "" && found != c.host && config.NormMAC(c.mac) != "" && sameTV(found, c.mac) {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		return use(found)
 	}
-	return c.host, nil
+	if mismatch != nil {
+		return mismatch
+	}
+	return use(c.host) // possibly in standby
+}
+
+// A caller that needs only the host doesn't open an SSAP socket. Check the
+// saved address after the existing probe instead.
+func (c tvConf) findHost() (string, error) {
+	var host string
+	err := c.withHost(context.Background(), func(candidate string) error {
+		if candidate == c.host && override() == "" && config.NormMAC(c.mac) != "" && c.mismatch(macOf(candidate)) {
+			return errOtherLG
+		}
+		host = candidate
+		return nil
+	})
+	return host, err
 }
 
 // anotherTV says whether the TV at host is known to have another MAC than the one saved: every
@@ -142,11 +175,19 @@ func (c tvConf) anotherTV(host string) bool {
 
 // remember stores the TV's address and MAC after a successful connection, unless
 // LGTV_HOST is in use.
-func remember(host string) {
+func (c tvConf) remember(host, mac string) {
 	if override() != "" {
 		return
 	}
-	if err := config.SaveTVConf("lg", host, macOf(host)); err != nil && !rimokonlog.NotSaved("lg", err) {
+	if config.NormMAC(c.mac) != "" {
+		// Keep the saved identity, including its spelling. A routed peer
+		// with no neighbour entry is usable, but cannot establish a move.
+		if !discover.SameMAC(c.mac, mac) || host == c.host {
+			return
+		}
+		mac = c.mac
+	}
+	if err := config.SaveTVConf("lg", host, mac); err != nil && !rimokonlog.NotSaved("lg", err) {
 		debug(fmt.Sprintf("couldn't save the TV's address: %v", err))
 	}
 }

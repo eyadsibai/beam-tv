@@ -18,18 +18,8 @@ func nixJob(t *testing.T) string {
 	return nativeJob(t, string(workflow), "nix")
 }
 
-func nixStep(t *testing.T, job, name string) string {
-	t.Helper()
-	_, rest, found := strings.Cut(job, "      - name: "+name+"\n")
-	if !found {
-		t.Fatalf("missing Nix step %q", name)
-	}
-	step, _, _ := strings.Cut(rest, "\n      - ")
-	return step
-}
-
 func TestNixFlakeCheckPreservesBuildLogs(t *testing.T) {
-	step := nixStep(t, nixJob(t), "Flake check")
+	step := proofStep(t, nixJob(t), "nix flake check")
 	if !strings.Contains(step, "        shell: bash\n") {
 		t.Error("Flake check must explicitly use the pipefail-enabled Bash shell")
 	}
@@ -130,7 +120,10 @@ esac
 
 func TestNixFlakeCheckUploadsFailureLog(t *testing.T) {
 	job := nixJob(t)
-	step := nixStep(t, job, "Retain Nix failure log")
+	// After the check and before the build, which it then says nothing about
+	beforeBuild, _ := beforeAndStep(t, job, "nix build .#default")
+	before, step := beforeAndStep(t, beforeBuild, "path: ${{ runner.temp }}/nix-flake-check.log")
+	proofStep(t, before, "nix flake check")
 	for _, want := range []string{
 		"        if: failure()",
 		"        uses: actions/upload-artifact@v4",
@@ -144,8 +137,5 @@ func TestNixFlakeCheckUploadsFailureLog(t *testing.T) {
 			t.Errorf("failure log upload is missing %q", want)
 		}
 	}
-	if strings.Index(job, "name: Flake check\n") > strings.Index(job, "name: Retain Nix failure log\n") ||
-		strings.Index(job, "name: Retain Nix failure log\n") > strings.Index(job, "name: Build and run\n") {
-		t.Error("upload the log on failure between Flake check and Build and run")
-	}
+
 }

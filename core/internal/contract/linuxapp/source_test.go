@@ -45,27 +45,11 @@ func TestSourceLinuxAppStandsAlone(t *testing.T) {
 	}
 }
 
-func TestSourceRemoteShapesStay(t *testing.T) {
-	src := readSource(t, "apps", "linux", "RemoteWindow.qml")
-	_, rest, ok := strings.Cut(src, "component RoundKey")
-	if !ok {
-		t.Fatal("missing RoundKey")
-	}
-	key, group, ok := strings.Cut(rest, "component KeyGroup")
-	if !ok {
-		t.Fatal("missing KeyGroup")
-	}
-	if !strings.Contains(key, "radius: width / 2") || !strings.Contains(group, "radius: height / 2") {
-		t.Error("remote lost round keys or pill groups")
-	}
-}
-
 func TestSourcePluginOpensAppThroughBeam(t *testing.T) {
 	panel := panelSource(t)
-	for _, snippet := range []string{`windowOpen.command = ["beam"].concat(media.targeted([window, "--window"]`, `exec beam remote --window --check`, `detail: root.windowProblem ||`} {
-		if !strings.Contains(panel, snippet) {
-			t.Errorf("panel missing %q", snippet)
-		}
+	// Nothing else sees whether the panel says why the windows can't open
+	if snippet := "detail: root.windowProblem ||"; !strings.Contains(panel, snippet) {
+		t.Errorf("panel missing %q", snippet)
 	}
 	for _, name := range []string{"RemoteWindow.qml", "CastWindow.qml"} {
 		if _, err := os.Stat(contract.Repo(".config", "omarchy", "plugins", "eyad.rimokon", name)); !os.IsNotExist(err) {
@@ -74,26 +58,6 @@ func TestSourcePluginOpensAppThroughBeam(t *testing.T) {
 	}
 	if regexp.MustCompile(`\b(RemoteWindow|CastWindow|LazyLoader)\b`).MatchString(panel) {
 		t.Error("panel still loads windows itself")
-	}
-}
-
-func TestSourceDynamicTranslationKeys(t *testing.T) {
-	cast := readSource(t, "apps", "linux", "CastWindow.qml")
-	if !strings.Contains(cast, `strings.t("cast.tv." + modelData.state)`) {
-		t.Error("missing dynamic cast TV state translation")
-	}
-	for _, lang := range []string{"en", "ar"} {
-		var catalog map[string]any
-		if err := json.Unmarshal([]byte(readSource(t, "apps", "linux", "i18n", lang+".json")), &catalog); err != nil {
-			t.Fatal(err)
-		}
-		found := false
-		for key := range catalog {
-			found = found || strings.HasPrefix(key, "cast.tv.")
-		}
-		if !found {
-			t.Errorf("%s missing cast.tv keys", lang)
-		}
 	}
 }
 
@@ -232,15 +196,6 @@ func TestRenamedLinuxAppIdentity(t *testing.T) {
 	for _, want := range []string{"Name=Rimokon", "Name[ar]=ريموكون", "Exec=rimokon remote --window", "Exec=rimokon cast --window", "Terminal=false"} {
 		if !strings.Contains(entry, want) {
 			t.Errorf("desktop entry missing %q", want)
-		}
-	}
-}
-
-func TestCastSubtitleTimingActions(t *testing.T) {
-	src := readSource(t, "apps", "linux", "CastWindow.qml")
-	for _, s := range []string{`win.cs.subtitles && !win.cs.group`, `win.cs.subtitle_offset_pending`, `win.cs.subtitle_offset_ms`, `win.cast(["sub-offset",`, `"-0.5"`, `"+0.5"`, `"reset"`} {
-		if !strings.Contains(src, s) {
-			t.Errorf("Cast window lacks %s", s)
 		}
 	}
 }

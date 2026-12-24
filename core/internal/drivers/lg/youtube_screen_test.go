@@ -12,6 +12,7 @@ import (
 // usual ways).
 func TestYoutubeScreenWithAnAwkwardTV(t *testing.T) {
 	const noScreen = "the TV's YouTube app didn't give a screen id"
+	const missing = "can't reach the TV's YouTube app over DIAL (HTTP Error 404: Not Found); is the TV on?"
 	const cantReach = "can't reach the TV's YouTube app over DIAL (HTTP Error 503: Service Unavailable); is the TV on?"
 	for name, c := range map[string]struct {
 		tv     *fakeDIAL
@@ -21,6 +22,12 @@ func TestYoutubeScreenWithAnAwkwardTV(t *testing.T) {
 		err    string
 		got    []string
 	}{
+		"app exited just before DELETE": {tv: &fakeDIAL{running: true, goneOn: "DELETE"}, wait: 20 * time.Second,
+			screen: "screen3", got: []string{"POST", "DELETE", "POST"}},
+		"missing run, relaunched app never gives a screen": {tv: &fakeDIAL{running: true, goneOn: "DELETE", noScreen: true}, wait: 3 * time.Second,
+			err: noScreen, got: []string{"POST", "DELETE", "POST"}},
+		"missing GET endpoint":  {tv: &fakeDIAL{goneOn: "GET"}, wait: 20 * time.Second, err: missing, got: []string{}},
+		"missing POST endpoint": {tv: &fakeDIAL{goneOn: "POST"}, wait: 20 * time.Second, err: missing, got: []string{"POST"}},
 		"launched here long ago, it may be stopped": {tv: &fakeDIAL{running: true}, ago: 2 * dialWait, wait: 20 * time.Second,
 			screen: "screen3", got: []string{"POST", "DELETE", "POST"}},
 		"one that wasn't running isn't stopped": {tv: &fakeDIAL{noScreen: true}, wait: 3 * time.Second,

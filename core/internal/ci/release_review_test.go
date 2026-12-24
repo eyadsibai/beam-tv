@@ -223,18 +223,19 @@ func TestReleaseTestStepsCannotMaskFailures(t *testing.T) {
 	}
 	w := ciWorkflowRead(t, ".github/workflows/release.yml")
 	checked := map[string]bool{}
-	for _, step := range []struct{ job, name string }{
-		{"linux-ci", "Require successful Linux CI on the tag"},
-		{"macos", "Require successful macOS CI on this commit"},
-		{"linux", "Build, test and smoke-test the release binary"},
-		{"linux", "Build and verify Linux packages"},
-		{"aur", "Build both packages"},
+	for _, step := range []struct{ job, command string }{
+		{"linux-ci", "linux-check.sh"},
+		{"macos", "macos-check.sh"},
+		{"linux", "./internal/contract/..."},
+		{"linux", "packaging/linux/build-and-check.sh"},
+		{"aur", "makepkg --nodeps"},
 	} {
-		script := ciWorkflowScript(t, proofStep(t, w.jobs[step.job], step.name))
-		checked[step.job+"/"+step.name] = true
+		body := proofStep(t, w.jobs[step.job], step.command)
+		script := ciWorkflowScript(t, body)
+		checked[step.job+"/"+body] = true
 		for i, line := range strings.Split(script, "\n") {
 			if m := releaseStepMask(line); m != "" {
-				t.Errorf("%s, %q line %d: %s: %q", step.job, step.name, i+1, m, strings.TrimSpace(line))
+				t.Errorf("%s, the step with %q, line %d: %s: %q", step.job, step.command, i+1, m, strings.TrimSpace(line))
 			}
 		}
 	}
@@ -242,10 +243,9 @@ func TestReleaseTestStepsCannotMaskFailures(t *testing.T) {
 	tests := regexp.MustCompile(`\bgo (?:-C \S+ )?(?:test|vet)\b|check(?:-files)?\.sh|-check\.sh|\b(?:just|make)\b[^\n]*\b(?:test|check|smoke)`)
 	for job, body := range w.jobs {
 		for _, part := range strings.Split(body, "\n      - ")[1:] {
-			first, _, _ := strings.Cut(part, "\n")
-			name, _ := strings.CutPrefix(first, "name: ")
-			if tests.MatchString(part) && !checked[job+"/"+name] {
-				t.Errorf("release.yml %s step %q tests or checks the release: add it to this test's list", job, name)
+			if tests.MatchString(part) && !checked[job+"/"+withoutName(part)] {
+				first, _, _ := strings.Cut(part, "\n")
+				t.Errorf("release.yml %s step %q tests or checks the release: add it to this test's list", job, first)
 			}
 		}
 	}
@@ -358,7 +358,7 @@ func TestAURTestsAreStrictAndThePackageCheckIsShort(t *testing.T) {
 	ciWorkflowExcludes(t, "short source package check", check, "go test ./...")
 	job := ciWorkflowRead(t, ".github/workflows/aur.yml").jobs["aur"]
 	// They must not pass by skipping, nor stop at go test's ten minutes: ci.yml has every test
-	arch := proofStep(t, job, "Tests that use Arch's own tools")
+	arch := proofStep(t, job, "go test -timeout 25m")
 	ciWorkflowContains(t, "Arch tests", arch, "BEAM_NO_DISCOVERY=1 RIMOKON_CONTRACT_STRICT=1 go test -timeout 25m", "rimokon-$VERSION/core",
 		"./internal/caster ", "./internal/ci ", "./internal/installer ", "./internal/mpris ", "./internal/shared/dbus ", "./internal/contract/completions ", "./internal/contract/mpris'")
 	ciWorkflowExcludes(t, "Arch tests", arch, "continue-on-error:", "        if:", "|| true")
@@ -518,7 +518,7 @@ func TestLinuxReleaseGateWaitsForARerunThatStartsDuringTheCheck(t *testing.T) {
 
 func TestDiscoveryGuardIsUnconditionalCI(t *testing.T) {
 	w := ciWorkflowRead(t, ".github/workflows/ci.yml")
-	step := proofStep(t, w.jobs["checks"], "Go test discovery guard")
+	step := proofStep(t, w.jobs["checks"], "TestEveryGoTestPackageDisablesDiscovery")
 	ciWorkflowContains(t, "discovery guard step", step, "TestEveryGoTestPackageDisablesDiscovery", "TestDiscoveryGuardFixtures")
 	ciWorkflowExcludes(t, "discovery guard step", step, "        if:", "continue-on-error:", "|| true")
 }
@@ -543,7 +543,7 @@ func TestReleasePublisherGuardsPublicAssets(t *testing.T) {
 	}
 	shebang := "#!" + bash + "\n"
 	w := ciWorkflowRead(t, ".github/workflows/release.yml")
-	script := ciWorkflowScript(t, proofStep(t, w.jobs["release"], "Publish verified release assets"))
+	script := ciWorkflowScript(t, proofStep(t, w.jobs["release"], `sha256sum "${assets[@]}" > SHA256SUMS`))
 	for _, tc := range []struct {
 		name, tagSHA, mode, want string
 		pass                     bool

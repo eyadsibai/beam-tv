@@ -11,6 +11,11 @@ import (
 
 // The caster's real-media contracts require FFmpeg, ffprobe and yt-dlp in strict mode.
 // Check the jobs that actually run those contracts, not another job's tools.
+const (
+	mediaInstall = `.github/apt-install.sh --no-install-recommends "${packages[@]}"`
+	goTestRun    = "go test -timeout 25m -race -count=1 ./..."
+)
+
 func TestStrictCasterContractsProvisionRealMediaTools(t *testing.T) {
 	workflow, err := os.ReadFile("../../../.github/workflows/ci.yml")
 	if err != nil {
@@ -19,24 +24,18 @@ func TestStrictCasterContractsProvisionRealMediaTools(t *testing.T) {
 	for _, tc := range []struct {
 		job, provision, execution, install, ytdlp string
 	}{
-		{"contract-go", "FFmpeg, ffprobe and yt-dlp", "Go contract tests against the release-style beam", ".github/apt-install.sh --no-install-recommends ffmpeg", ".github/apt-install.sh --no-install-recommends yt-dlp"},
-		{"contract-one-loopback", "FFmpeg, ffprobe and yt-dlp", "Contract tests in Go, with one loopback address, as on a Mac", ".github/apt-install.sh --no-install-recommends ffmpeg", ".github/apt-install.sh --no-install-recommends yt-dlp"},
-		{"go", "ffmpeg and yt-dlp", "go test", ".github/apt-install.sh --no-install-recommends ffmpeg", ".github/apt-install.sh --no-install-recommends yt-dlp"},
-		{"macos-contract-go", "Bash 4+ and jq", "Sharded Go contract tests against the built beam", "brew install ffmpeg", "brew install yt-dlp"},
+		{"contract-go", mediaInstall, casterContractRun + "normal", ".github/apt-install.sh --no-install-recommends ffmpeg", ".github/apt-install.sh --no-install-recommends yt-dlp"},
+		{"contract-one-loopback", mediaInstall, casterContractRun + "loopback", ".github/apt-install.sh --no-install-recommends ffmpeg", ".github/apt-install.sh --no-install-recommends yt-dlp"},
+		{"go", mediaInstall, goTestRun, ".github/apt-install.sh --no-install-recommends ffmpeg", ".github/apt-install.sh --no-install-recommends yt-dlp"},
+		{"macos-contract-go", "brew install yt-dlp", macContractRun, "brew install ffmpeg", "brew install yt-dlp"},
 	} {
 		t.Run(tc.job, func(t *testing.T) {
 			job := nativeJob(t, string(workflow), tc.job)
-			provision := "\n      - name: " + tc.provision + "\n"
-			execution := "\n      - name: " + tc.execution + "\n"
-			before, run, found := strings.Cut(job, execution)
-			if !found || !strings.Contains(strings.SplitN(run, "\n      - ", 2)[0], "RIMOKON_CONTRACT_STRICT") {
+			before, run := beforeAndStep(t, job, tc.execution)
+			if !strings.Contains(run, "RIMOKON_CONTRACT_STRICT") {
 				t.Fatal("missing strict Go contract execution")
 			}
-			_, step, found := strings.Cut(before, provision)
-			if !found {
-				t.Fatal("missing real-media tool provisioning before strict contracts")
-			}
-			step, _, _ = strings.Cut(step, "\n      - ")
+			step := proofStep(t, before, tc.provision) // before the strict contracts
 			for _, line := range strings.Split(step, "\n") {
 				value, continueOnError := strings.CutPrefix(line, "        continue-on-error:")
 				if strings.HasPrefix(line, "        if:") || continueOnError && strings.TrimSpace(value) != "false" {
@@ -83,12 +82,7 @@ func TestLinuxMediaProvisioningUsesOneSharedInstall(t *testing.T) {
 	}
 	workflow := packagingRead(t, filepath.Join(packagingRoot(t), ".github", "workflows", "ci.yml"))
 	for _, jobName := range []string{"go", "contract-go", "contract-one-loopback"} {
-		name := "FFmpeg, ffprobe and yt-dlp"
-		if jobName == "go" {
-			name = "ffmpeg and yt-dlp"
-		}
-		job := nativeJob(t, workflow, jobName)
-		script := ciWorkflowScript(t, proofStep(t, job, name))
+		script := ciWorkflowScript(t, proofStep(t, nativeJob(t, workflow, jobName), mediaInstall))
 		for _, tc := range []struct {
 			name, existing, want string
 			fail                 bool
@@ -129,13 +123,9 @@ done
 // and TestMediaRealYtDlpLink failed there (#626's first release-arm64 run).
 func TestReleaseContractsProvisionRealMediaTools(t *testing.T) {
 	w := ciWorkflowRead(t, ".github/workflows/release.yml")
-	job := w.jobs["linux"]
-	const provision, execution = "Prepare sealed native contract tools", "Build, test and smoke-test the release binary"
-	if strings.Index(job, "      - name: "+provision+"\n") > strings.Index(job, "      - name: "+execution+"\n") {
-		t.Fatal("the tools must be ready before the strict contracts")
-	}
-	ciWorkflowContains(t, "release contracts", proofStep(t, job, execution), "RIMOKON_CONTRACT_STRICT=1")
-	script := ciWorkflowScript(t, proofStep(t, job, provision))
+	before, contracts := beforeAndStep(t, w.jobs["linux"], "./internal/contract/...")
+	ciWorkflowContains(t, "release contracts", contracts, "RIMOKON_CONTRACT_STRICT=1")
+	script := ciWorkflowScript(t, proofStep(t, before, "command -v yt-dlp")) // ready before them
 	var install []string
 	for _, line := range strings.Split(script, "\n") {
 		if words, ok := strings.CutPrefix(line, ".github/apt-install.sh --no-install-recommends "); ok {

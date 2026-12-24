@@ -19,6 +19,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/eyadsibai/rimokon/core/internal/sim/simtest"
 )
 
 // candidatePort is used only by the relay fixture's bounded bind retry.
@@ -223,17 +225,29 @@ func checkEphemeralPortAdvertisedByEveryDoor(t *testing.T, claim func(string) (n
 
 // The server listens at the address it's given, and no other, until the last TV there is done.
 func TestItListensOnlyTowardsTheTVs(t *testing.T) {
-	s := &Server{}
-	base, one, err := s.Open("127.0.0.1", []string{"192.0.2.7", "2001:DB8::7%eth0"})
-	port := strconv.Itoa(s.port())
-	if err != nil || base != "http://127.0.0.1:"+port {
-		t.Fatal(base, err)
+	var s *Server
+	var port string
+	var one func()
+	open := func() string {
+		s = &Server{}
+		base, done, err := s.Open("127.0.0.1", []string{"192.0.2.7", "2001:DB8::7%eth0"})
+		if port = strconv.Itoa(s.port()); err != nil || base != "http://127.0.0.1:"+port {
+			t.Fatal(base, err)
+		}
+		t.Cleanup(done)
+		one = done
+		return port
+	}
+	if runtime.GOOS == "linux" { // the only system with more than one loopback address
+		simtest.SamePort(t, "127.0.0.2", open).Close()
+	} else {
+		open()
 	}
 	_, two, err := s.Open("127.0.0.1", []string{"192.0.2.7"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if runtime.GOOS == "linux" { // the only system with more than one loopback address
+	if runtime.GOOS == "linux" {
 		if listens("127.0.0.2:" + port) {
 			t.Error("it listens on every address")
 		}
@@ -433,13 +447,21 @@ func TestTwoDoorsOnOnePort(t *testing.T) {
 	} else if lan == "" {
 		t.Skip("no address but the loopback one")
 	}
-	s := &Server{}
-	for _, a := range []string{"127.0.0.1", lan} {
+	var s *Server
+	open := func(a string) {
 		_, done, err := s.Open(a, []string{"192.0.2.7"})
 		if err != nil {
 			t.Fatal(a, ": ", err)
 		}
-		defer done()
+		t.Cleanup(done)
+	}
+	simtest.SamePort(t, lan, func() string {
+		s = &Server{}
+		open("127.0.0.1")
+		return strconv.Itoa(s.port())
+	}).Close()
+	open(lan)
+	for _, a := range []string{"127.0.0.1", lan} {
 		if !listens(net.JoinHostPort(a, strconv.Itoa(s.port()))) {
 			t.Error(a, ": it doesn't listen")
 		}

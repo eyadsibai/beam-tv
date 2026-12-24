@@ -177,8 +177,12 @@ type releaseTapStep struct {
 
 func releaseTapSteps(t *testing.T) (steps []releaseTapStep) {
 	t.Helper()
-	for _, step := range strings.Split(ciWorkflowRead(t, ".github/workflows/release.yml").jobs["tap"], "\n      - name: ")[1:] {
-		name, body, _ := strings.Cut(step, "\n")
+	for _, step := range strings.Split(ciWorkflowRead(t, ".github/workflows/release.yml").jobs["tap"], "\n      - ")[1:] {
+		if strings.HasPrefix(step, "uses: ") {
+			continue
+		}
+		name, _, _ := strings.Cut(step, "\n")
+		body := withoutName(step)
 		env, _, _ := strings.Cut(body, "        run: |\n")
 		steps = append(steps, releaseTapStep{name, env, ciWorkflowScript(t, body)})
 	}
@@ -203,14 +207,17 @@ func TestOnlyThePushToTheTapHasItsKey(t *testing.T) {
 			continue
 		}
 		with = append(with, step.name)
+		if !strings.Contains(step.script, "git push --no-verify git@github.com:eyadsibai/homebrew-tap.git HEAD\n") {
+			t.Errorf("step %q has the tap's key and doesn't push", step.name)
+		}
 		for _, other := range []string{"packaging", "ruby", "tap.sh", "gh ", "curl", "git clone", "git checkout", "git commit"} {
 			if strings.Contains(step.script, other) {
 				t.Errorf("step %q has the tap's key and runs more than the push: %s", step.name, other)
 			}
 		}
 	}
-	if !reflect.DeepEqual(with, []string{"Push to the Homebrew tap"}) {
-		t.Errorf("the steps with the tap's key are %q", with)
+	if len(with) != 1 {
+		t.Errorf("the steps with the tap's key are %q, want one", with)
 	}
 }
 

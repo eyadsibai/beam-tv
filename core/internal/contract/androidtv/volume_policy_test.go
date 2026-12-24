@@ -148,14 +148,18 @@ quiet_hours=[{from="00:00",to="12:00",max=20},{from="12:00",to="00:00",max=20}]
 `
 	h.ConfigTOML(valid)
 	p.send("key VOLUMEUP", "key RIGHT")
-	h.Until("new cap applied", func() bool { return len(h.keys()) >= 5 || p.Ended() })
+	h.Until("new cap applied", func() bool {
+		return len(h.keys()) >= 5 && strings.Contains(p.Err(), "volume limit is 20 right now") || p.Ended()
+	})
 	h.wantKeys("VOLUME_MUTE", "DPAD_LEFT", "VOLUME_DOWN", "DPAD_UP", "DPAD_RIGHT")
 	if !strings.Contains(p.Err(), "volume limit is 20 right now") {
 		t.Errorf("new cap wasn't applied: %s", p.Err())
 	}
 	h.ConfigTOML(invalid)
 	p.send("key VOLUMEUP", "key HOME")
-	h.Until("last valid rule remains effective", func() bool { return len(h.keys()) >= 6 || p.Ended() })
+	h.Until("last valid rule remains effective", func() bool {
+		return len(h.keys()) >= 6 && strings.Count(p.Err(), "volume limit is 20 right now") >= 2 || p.Ended()
+	})
 	h.wantKeys("VOLUME_MUTE", "DPAD_LEFT", "VOLUME_DOWN", "DPAD_UP", "DPAD_RIGHT", "HOME")
 	if p.Ended() {
 		t.Fatalf("pipe ended after invalid settings: %s", p.Err())

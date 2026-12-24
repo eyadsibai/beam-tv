@@ -3,6 +3,7 @@ package lg
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/url"
@@ -51,21 +52,22 @@ func (d *Driver) withNotificationTV(ctx context.Context, direct bool, savedKeyFi
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	host := d.conf.host
-	if direct {
-		if over := override(); over != "" && over != host {
-			return device.Errorf(device.ErrCantDo, "LGTV_HOST points at a different TV; no notification sent")
-		}
-		if host == "" {
-			return device.Errorf(device.ErrCantDo, "set the TV's host first; no notification sent")
-		}
-	} else {
-		var err error
-		host, err = d.conf.findHost()
-		if err != nil {
-			return err
-		}
+	if !direct {
+		return d.conf.withHost(ctx, func(host string) error {
+			return d.notifyAt(ctx, host, false, savedKeyFile, run)
+		})
 	}
+	host := d.conf.host
+	if over := override(); over != "" && over != host {
+		return device.Errorf(device.ErrCantDo, "LGTV_HOST points at a different TV; no notification sent")
+	}
+	if host == "" {
+		return device.Errorf(device.ErrCantDo, "set the TV's host first; no notification sent")
+	}
+	return d.notifyAt(ctx, host, true, savedKeyFile, run)
+}
+
+func (d *Driver) notifyAt(ctx context.Context, host string, direct bool, savedKeyFile func() (string, error), run func(*TV) error) error {
 	if strings.ContainsAny(host, "/@?#") {
 		return device.Errorf(device.ErrCantDo, "the TV's configured host isn't an address; no notification sent")
 	}
@@ -85,11 +87,11 @@ func (d *Driver) withNotificationTV(ctx context.Context, direct bool, savedKeyFi
 		conn, err := ws.DialURL(connectCtx, &url.URL{Scheme: "wss", Host: net.JoinHostPort(host, d.port)}, nil)
 		cancel()
 		if err != nil {
-			return device.Wrap(device.ErrUnreachable, "the TV couldn't be reached; no notification sent", err)
+			return d.notShown(device.ErrUnreachable, "is off or can't be reached", "on", err)
 		}
 		tv.startReading(conn)
 	} else if err := tv.connectWithin(ctx, 14*time.Second); err != nil {
-		return device.Wrap(device.ErrUnreachable, "the TV couldn't be reached; no notification sent", err)
+		return d.notShown(device.ErrUnreachable, "is off or can't be reached", "on", err)
 	}
 	defer tv.close()
 
@@ -100,6 +102,9 @@ func (d *Driver) withNotificationTV(ctx context.Context, direct bool, savedKeyFi
 		// Never wait for a second registration reply or save a replacement
 		// key if the TV has forgotten the saved one.
 		tv.ws.Abort()
+		if errors.Is(err, errOtherLG) {
+			return err
+		}
 		if errors.Is(err, errNotPaired) {
 			return notPaired
 		}
@@ -112,18 +117,29 @@ func (d *Driver) withNotificationTV(ctx context.Context, direct bool, savedKeyFi
 		return device.Wrap(kind, "can't confirm pairing with the TV; no notification sent", err)
 	}
 	if !direct {
-		remember(host)
+		tv.conf.remember(host, tv.peerMAC)
 	}
 	// Some webOS models do not expose this query. Refuse a known off state,
 	// but allow a paired TV that answers other requests without a power state.
 	if p, err := tv.callWithin(ctx, "ssap://com.webos.service.tvpower/power/getPowerState", nil, 3*time.Second); err == nil {
 		power, _ := p.Get("state").(string)
 		switch power {
-		case "Active Standby", "Screen Off", "Suspend", "Standby", "off":
-			return device.Errorf(device.ErrOff, "the TV's screen is not on; no notification sent")
+		case "Active Standby", "Suspend", "Standby", "off":
+			return d.notShown(device.ErrOff, "is off", "on", nil)
+		case "Screen Off":
+			return d.notShown(device.ErrOff, "has its picture off", "tv screen on", nil)
 		}
 	}
 	return run(tv)
+}
+
+// notShown is a message that nobody could see: how the TV is, and the command that turns it on.
+func (d *Driver) notShown(kind error, how, on string, err error) error {
+	tv, cmd := "the TV", "rimokon "
+	if name := d.conf.name; name != "" && !d.conf.elsewhere() {
+		tv, cmd = "the "+name+" TV", "rimokon -t "+name+" "
+	}
+	return device.Wrap(kind, fmt.Sprintf("%s %s, so the message wasn't shown. To turn it on: %s", tv, how, cmd+on), err)
 }
 
 // registerSavedKey gives webOS only the saved key. The first response
@@ -137,7 +153,7 @@ func (tv *TV) registerSavedKey(ctx context.Context, savedKey string) error {
 	defer stop()
 	payload := registrationPayload()
 	payload["client-key"] = savedKey
-	if err := tv.send(map[string]any{"type": "register", "id": "register", "payload": payload}); err != nil {
+	if err := tv.sendRegistration(payload); err != nil {
 		return err
 	}
 	msg, _ := tv.next(3 * time.Second)
