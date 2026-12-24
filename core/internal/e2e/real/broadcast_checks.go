@@ -63,31 +63,36 @@ func castBroadcastChecks(ctx context.Context, tv castTV, name, video string) err
 	return nil
 }
 
-// resyncStays: the only TV of a broadcast leads it, so a resync leaves it playing where it is.
-func resyncStays(ctx context.Context, tv castTV) error {
+// goesOn runs a cast command that may not move the video, and wants it in that state within limit, where
+// it was: at most castSlack back, or on by the time that took and castSlack.
+func goesOn(ctx context.Context, tv castTV, command, state string, limit time.Duration) (castSnapshot, error) {
 	started := tv.now()
 	at, err := tv.castStatus(ctx)
 	if err != nil {
-		return err
+		return at, err
 	}
-	if _, err = tv.okWithin(ctx, 60*time.Second, "cast", "resync"); err != nil {
-		return err
+	if _, err = tv.okWithin(ctx, 60*time.Second, "cast", command); err != nil {
+		return at, err
 	}
-	s, err := waitPlaying(ctx, tv, seekLandsWithin)
+	s, err := pollCast(ctx, tv, limit, "the broadcast to be "+state, func(s castSnapshot) (bool, error) { return s.State == state, nil })
 	if err != nil {
-		return fmt.Errorf("after cast resync: %w", err)
+		return s, fmt.Errorf("after cast %s: %w", command, err)
 	}
-	if high := float64(at.Position) + tv.now().Sub(started).Seconds() + castSlack; s.Position < at.Position-castSlack || float64(s.Position) > high {
-		return fmt.Errorf("cast resync took the leader from %ds to %ds, not to %d-%.0fs", at.Position, s.Position, at.Position-castSlack, high)
+	low, high := at.Position-castSlack, float64(at.Position)+tv.now().Sub(started).Seconds()+castSlack
+	if s.Position < low || float64(s.Position) > high {
+		return s, fmt.Errorf("cast %s took it from %ds to %ds, not to %d-%.0fs", command, at.Position, s.Position, low, high)
 	}
-	return nil
+	return s, nil
+}
+
+// resyncStays: the only TV of a broadcast leads it, so a resync leaves it playing where it is.
+func resyncStays(ctx context.Context, tv castTV) error {
+	_, err := goesOn(ctx, tv, "resync", "playing", seekLandsWithin)
+	return err
 }
 
 func pauseHolds(ctx context.Context, tv castTV) error {
-	if _, err := tv.okWithin(ctx, 60*time.Second, "cast", "pause"); err != nil {
-		return err
-	}
-	held, err := pollCast(ctx, tv, 5*time.Second, "the broadcast to be paused", func(s castSnapshot) (bool, error) { return s.State == "paused", nil })
+	held, err := goesOn(ctx, tv, "pause", "paused", 5*time.Second)
 	if err != nil {
 		return err
 	}
@@ -101,14 +106,8 @@ func pauseHolds(ctx context.Context, tv castTV) error {
 	if off := s.Position - held.Position; s.State != "paused" || off < -castSlack || off > castSlack {
 		return fmt.Errorf("the pause didn't hold: from %ds to %ds in %v (%s)", held.Position, s.Position, broadcastPause, s.State)
 	}
-	if _, err = tv.okWithin(ctx, 60*time.Second, "cast", "resume"); err != nil {
+	if _, err = goesOn(ctx, tv, "resume", "playing", 15*time.Second); err != nil {
 		return err
-	}
-	if s, err = waitPlaying(ctx, tv, 15*time.Second); err != nil {
-		return fmt.Errorf("after cast resume: %w", err)
-	}
-	if s.Position < held.Position-castSlack {
-		return fmt.Errorf("cast resume went on from %ds, not from %ds", s.Position, held.Position)
 	}
 	return followsTheClock(ctx, tv, fileClockSpan)
 }

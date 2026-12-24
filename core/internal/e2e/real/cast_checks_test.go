@@ -50,7 +50,8 @@ type castFixture struct {
 	noLeader bool
 	resyncTo int  // where a resync takes it, if not to where it is
 	noPause  bool // cast pause says paused, and the video goes on
-	fromZero bool // cast resume starts it over
+	pauseTo  int  // cast pause leaves it here, if not where it was
+	resumeTo int  // and cast resume goes on from here
 	pausedAt time.Time
 }
 
@@ -155,20 +156,23 @@ func (f *castFixture) okWithin(_ context.Context, _ time.Duration, args ...strin
 		if !f.noMove && to >= 0 && to < len(f.queue) {
 			f.index, f.state, f.castAt = to, "starting", f.clock
 		}
-	case args[0] == "cast" && len(args) == 2 && f.castTook > 0:
-		f.clock = f.clock.Add(f.castTook)
-		f.state, f.src, f.castAt = "starting", args[1], f.clock
 	case command == "cast resync":
 		if f.resyncTo > 0 {
 			f.base, f.since = f.resyncTo, f.clock
 		}
 	case command == "cast pause":
 		f.base, f.state, f.pausedAt = f.position(), "paused", f.clock
+		if f.pauseTo > 0 {
+			f.base = f.pauseTo
+		}
 	case command == "cast resume":
-		if f.fromZero {
-			f.base = 0
+		if f.resumeTo > 0 {
+			f.base = f.resumeTo
 		}
 		f.state, f.since = "playing", f.clock
+	case args[0] == "cast" && len(args) == 2 && f.castTook > 0:
+		f.clock = f.clock.Add(f.castTook)
+		f.state, f.src, f.castAt = "starting", args[1], f.clock
 	case args[0] == "cast" && len(args) == 4 && args[2] == "--to":
 		f.group, f.state, f.src, f.castAt = args[3], "starting", args[1], f.clock
 	case args[0] == "cast" && len(args) > 2:
@@ -485,9 +489,11 @@ func TestCastBroadcastChecks(t *testing.T) {
 		{"nobody leads", func(f *castFixture) { f.noLeader = true }, "alone in the broadcast, playing and leading: 1 in it, its own leader: false"},
 		{"the position stands still", func(f *castFixture) { f.frozen = true }, "position stood at 0s"},
 		{"seek doesn't move it", func(f *castFixture) { f.noSeek = true }, "beam seek 30"},
-		{"a resync moves the leader", func(f *castFixture) { f.resyncTo = 3 }, "cast resync took the leader from"},
+		{"a resync moves the leader", func(f *castFixture) { f.resyncTo = 3 }, "cast resync took it from"},
 		{"a pause doesn't hold", func(f *castFixture) { f.noPause = true }, "the pause didn't hold"},
-		{"a resume starts it over", func(f *castFixture) { f.fromZero = true }, "cast resume went on from 0s"},
+		{"a pause starts it over", func(f *castFixture) { f.pauseTo = 1 }, "cast pause took it from"},
+		{"a resume starts it over", func(f *castFixture) { f.resumeTo = 1 }, "cast resume took it from"},
+		{"a resume skips ahead", func(f *castFixture) { f.resumeTo = 60 }, "cast resume took it from"},
 		{"the earlier app doesn't come back", func(f *castFixture) { f.stopApp = "com.webos.app.mediaplayer" }, "didn't bring back the app"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
