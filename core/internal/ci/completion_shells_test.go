@@ -14,24 +14,19 @@ func TestLinuxCompletionContractsProvisionShells(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const provision = "\n      - name: Shells for completion contracts\n"
 	const install = "        run: .github/apt-install.sh fish zsh"
 	for _, tc := range []struct{ job, execution string }{
-		{"contract-go", "Go contract tests against the release-style beam"},
-		{"go", "go test"},
-		{"contract-one-loopback", "Contract tests in Go, with one loopback address, as on a Mac"},
+		{"contract-go", casterContractRun + "normal"},
+		{"go", goTestRun},
+		{"contract-one-loopback", casterContractRun + "loopback"},
 	} {
 		t.Run(tc.job, func(t *testing.T) {
 			job := nativeJob(t, string(workflow), tc.job)
-			before, run, found := strings.Cut(job, "\n      - name: "+tc.execution+"\n")
-			if !found || !strings.Contains(strings.SplitN(run, "\n      - ", 2)[0], "RIMOKON_CONTRACT_STRICT") {
+			before, run := beforeAndStep(t, job, tc.execution)
+			if !strings.Contains(run, "RIMOKON_CONTRACT_STRICT") {
 				t.Fatal("missing strict Go contract execution")
 			}
-			_, step, found := strings.Cut(before, provision)
-			if !found {
-				t.Fatal("missing Fish and Zsh provisioning before strict contracts")
-			}
-			step, _, _ = strings.Cut(step, "\n      - ")
+			step := proofStep(t, before, strings.TrimSpace(install)) // before the strict contracts
 			if !strings.Contains("\n"+step+"\n", "\n"+install+"\n") {
 				t.Fatal("the completion contract provisioning must install both shells")
 			}

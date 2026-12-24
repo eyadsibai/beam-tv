@@ -14,11 +14,7 @@ func TestCIUpgradesFromAPublishedProgram(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	contracts, step, found := strings.Cut(nativeJob(t, string(workflow), "contract-go"), "      - name: Upgrade from v0.12.0's published program\n")
-	if !found {
-		t.Fatal("contract-go doesn't run the upgrade suite")
-	}
-	step, _, _ = strings.Cut(step, "\n      - ")
+	contracts, step := beforeAndStep(t, nativeJob(t, string(workflow), "contract-go"), "./internal/contract/upgrade")
 	// All of it, line by line: a line that's commented out or followed by || true isn't the same
 	_, script, _ := strings.Cut(step, "        run: |\n")
 	script, _, _ = strings.Cut(script, "\n\n")

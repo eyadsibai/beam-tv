@@ -422,22 +422,21 @@ exit 1`)
 
 func TestCIMediaArchiveCachePrecedesBoundedProvisioning(t *testing.T) {
 	root := packagingRoot(t)
-	for _, tc := range []struct{ workflow, job, step string }{
-		{"ci.yml", "contract-go", "FFmpeg, ffprobe and yt-dlp"},
-		{"ci.yml", "contract-one-loopback", "FFmpeg, ffprobe and yt-dlp"},
-		{"ci.yml", "go", "ffmpeg and yt-dlp"},
-		{"ci.yml", "e2e", "ffmpeg, yt-dlp and user namespaces"},
-		{"ci.yml", "release-arm64", "Prepare sealed native contract tools"},
-		{"emulators.yml", "tvs", "ffmpeg (to make test videos, and for cast)"},
+	for _, tc := range []struct{ workflow, job, install string }{
+		{"ci.yml", "contract-go", mediaInstall},
+		{"ci.yml", "contract-one-loopback", mediaInstall},
+		{"ci.yml", "go", mediaInstall},
+		{"ci.yml", "e2e", ".github/apt-install.sh --no-install-recommends ffmpeg yt-dlp"},
+		{"ci.yml", "release-arm64", "command -v yt-dlp"},
+		{"emulators.yml", "tvs", ".github/apt-install.sh ffmpeg"},
 	} {
 		workflow := packagingRead(t, filepath.Join(root, ".github", "workflows", tc.workflow))
 		job := nativeJob(t, workflow, tc.job)
-		before, after, found := strings.Cut(job, "      - name: "+tc.step+"\n")
-		if !found || !strings.Contains(before, "uses: ./.github/actions/apt-media-cache") {
+		before, step := beforeAndStep(t, job, tc.install)
+		if !strings.Contains(before, "uses: ./.github/actions/apt-media-cache") {
 			t.Errorf("%s must restore media archives before provisioning", tc.job)
 			continue
 		}
-		step, _, _ := strings.Cut(after, "\n      - ")
 		if !strings.Contains(step, "timeout-minutes: 12") || !strings.Contains(step, "APT_ARCHIVE_CACHE: ${{ steps.media-archives.outputs.path }}") || strings.Count(step, ".github/apt-install.sh") != 1 {
 			t.Errorf("%s missing bounded cache-backed provisioning", tc.job)
 		}

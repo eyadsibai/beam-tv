@@ -105,14 +105,8 @@ func TestDarwinNixDLNAArtifactCoverage(t *testing.T) {
 			t.Fatal(err)
 		}
 		job := nativeJob(t, string(data), "macos-unit")
-		const setupName = "      - name: Install Nix for Darwin DLNA artifact checks\n"
-		const checkName = "      - name: Nix-built DLNA contracts on macOS\n"
-		setupAt, checkAt := strings.Index(job, setupName), strings.Index(job, checkName)
-		if setupAt < 0 || checkAt <= setupAt {
-			t.Fatal("one existing Mac unit shard must build the Darwin Nix DLNA artifact check")
-		}
-		setup, _, _ := strings.Cut(job[setupAt+len(setupName):], "\n      - ")
-		check, _, _ := strings.Cut(job[checkAt+len(checkName):], "\n      - ")
+		before, check := beforeAndStep(t, job, "nix build --option sandbox relaxed")
+		setup := proofStep(t, before, "uses: cachix/install-nix-action@")
 		const when = "        if: strategy.job-index == 2 && needs.plan.outputs.pkg != 'false'\n"
 		for _, step := range []string{setup, check} {
 			if !strings.HasPrefix(step, when) || strings.Count(step, "        if:") != 1 || strings.Contains(step, "continue-on-error:") {

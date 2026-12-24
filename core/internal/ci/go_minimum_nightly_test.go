@@ -25,7 +25,7 @@ func TestPullRequestsBuildWithGoModMinimum(t *testing.T) {
 	if !ok {
 		t.Fatal("CI has no go-minimum job")
 	}
-	step := proofStep(t, job, "Build and vet with go.mod's minimum Go")
+	step := proofStep(t, job, "go build ./...")
 	// GOTOOLCHAIN with no +auto runs that release and never moves up from it.
 	proofLines(t, step,
 		"working-directory: core",
@@ -68,27 +68,25 @@ func TestNightlyRunsTheReleaseArm64Contracts(t *testing.T) {
 	// cache changes neither package prerequisites nor the contracts. Exclude
 	// just that exact setup step and the preparation step's cache plumbing.
 	// Compare the remaining work whole (env, blank lines and all) but for the
-	// TAG they stamp in; checkout and setup-go by their first line
+	// names and the TAG they stamp in; checkout and setup-go by their first line
 	// (TestCIAndReleaseUseOnePinnedGo pins the Go). The job env is not compared:
 	// ARCH is checked above, and BEAM_NO_DISCOVERY comes from ci.yml's top level.
 	const archiveSetup = "      - uses: ./.github/actions/apt-media-cache\n        id: media-archives\n"
 	const archiveEnv = "        timeout-minutes: 12\n        env:\n          APT_ARCHIVE_CACHE: ${{ steps.media-archives.outputs.path }}\n"
-	uncachedJob := strings.Replace(job, archiveSetup, "", 1)
+	uncachedJob := strings.Replace(strings.Replace(job, archiveSetup, "", 1), archiveEnv, "", 1)
 	// Native packages are checked separately on both architectures.
-	releaseSteps, _, _ := strings.Cut(release.jobs["linux"], "      - name: Build and verify Linux packages\n")
-	if got, want := armStepHeads(uncachedJob), armStepHeads(releaseSteps); !slices.Equal(got, want) {
-		t.Errorf("release-arm64's steps are %q, the release's %q", got, want)
+	releaseSteps, _ := beforeAndStep(t, release.jobs["linux"], "packaging/linux/build-and-check.sh")
+	got, want := armSteps(uncachedJob), armSteps(releaseSteps)
+	if len(got) != len(want) || len(want) < 4 {
+		t.Fatalf("release-arm64 has %d steps, the release %d:\n%q\nwant:\n%q", len(got), len(want), got, want)
 	}
-	tag := regexp.MustCompile(`(?m)^          TAG: .*$`)
-	for _, name := range []string{"Prepare sealed native contract tools", "Build, test and smoke-test the release binary"} {
-		want := tag.ReplaceAllString(armStep(proofStep(t, releaseSteps, name)), "TAG")
-		got := tag.ReplaceAllString(armStep(proofStep(t, job, name)), "TAG")
-		if name == "Prepare sealed native contract tools" {
-			got = strings.Replace(got, archiveEnv, "", 1)
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("release-arm64's step %d differs from the release's:\n%s\nwant:\n%s", i+1, got[i], want[i])
 		}
-		if got != want {
-			t.Errorf("release-arm64's %q differs from the release's:\n%s\nwant:\n%s", name, got, want)
-		}
+	}
+	for _, command := range []string{"command -v yt-dlp", "go -C core test"} {
+		proofStep(t, releaseSteps, command)
 	}
 	ciWorkflowExcludes(t, "release-arm64", job, "continue-on-error", "|| true", "gh release", "upload-artifact")
 	needs := ciNeeds.FindStringSubmatch(ci.jobs["test"])
@@ -110,15 +108,20 @@ func TestNightlyRunsTheReleaseArm64Contracts(t *testing.T) {
 	}
 }
 
-// armStepHeads lists a job's steps by their first line: "uses: ..." or
-// "name: ...".
-func armStepHeads(job string) []string {
-	var heads []string
+// armSteps lists a job's steps: an action by its first line, "uses: ...", and
+// what's run whole, but for its name and TAG.
+func armSteps(job string) []string {
+	tag := regexp.MustCompile(`(?m)^          TAG: .*$`)
+	var steps []string
 	for _, step := range strings.Split(job, "\n      - ")[1:] {
-		head, _, _ := strings.Cut(step, "\n")
-		heads = append(heads, head)
+		if strings.HasPrefix(step, "uses: ") {
+			step, _, _ = strings.Cut(step, "\n")
+		} else {
+			step = tag.ReplaceAllString(armStep(withoutName(step)), "TAG")
+		}
+		steps = append(steps, step)
 	}
-	return heads
+	return steps
 }
 
 // armStep is a step up to its last line of its own: a job's last step would
