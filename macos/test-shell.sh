@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Builds and runs the Shell tests (Tests/ShellTests) against real commands, and pinned's and ActionError's.
+# Builds and runs the Shell tests (Tests/ShellTests) against real commands, and pinned's and ActionError's,
+# and how the app reads the caster's lines (Tests/CastStateTests).
 # macOS only: Shell.swift uses Darwin's process table.
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -26,6 +27,10 @@ for ((attempt = 1; attempt <= repetitions; attempt++)); do
     printf 'ShellTests run %d/%d\n' "$attempt" "$repetitions"
     "$out/shelltests"
 done
+
+# The caster's own lines, which a Go test keeps as the caster writes them.
+swiftc -o "$out/caststatetests" Sources/Beam/CastState.swift Tests/CastStateTests/main.swift
+"$out/caststatetests" ../core/internal/caster/testdata/watch-lines.jsonl
 
 # The native Swift remote receives volume/mute updates from a sealed LG simulator.
 RIMOKON_MAC_SWIFT_VOLUME=1 RIMOKON_CONTRACT_STRICT=1 go -C ../core test -count=1 -run '^TestMacPipeVolumeSimulator$' -v ./internal/contract/frontend
