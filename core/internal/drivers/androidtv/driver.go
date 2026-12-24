@@ -92,7 +92,7 @@ func (d *Driver) Info() device.Info { return d.info }
 func (d *Driver) PromptTo(w io.Writer) { d.stderr = w }
 
 // override is ANDROIDTV_HOST: an Android TV given by address, for this command.
-func override() string { return os.Getenv("ANDROIDTV_HOST") }
+func override() string { return config.OtherAddress("androidtv") }
 
 // elsewhere says whether ANDROIDTV_HOST points at another TV than the one set up.
 func (d *Driver) elsewhere() bool { return override() != "" && override() != d.host }

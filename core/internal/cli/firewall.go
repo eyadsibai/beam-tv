@@ -81,7 +81,7 @@ func (b *beam) hasAddress(name string) bool {
 	}
 	switch kind := tv.Value("kind"); kind {
 	case "samsung", "androidtv", "chromecast", "dlna":
-		return os.Getenv(config.AddressVariable(kind)) != ""
+		return config.OtherAddress(kind) != ""
 	}
 	return true
 }
@@ -155,7 +155,7 @@ func (b *beam) firewall(ctx context.Context, name, action string) int {
 	}
 	host := tv.Value("host")
 	if k := tv.Value("kind"); k == "dlna" || k == "chromecast" {
-		host = cmp.Or(os.Getenv("CAST_HOST"), host)
+		host = cmp.Or(config.OtherAddress(k), host)
 	}
 	if c := b.openTV(name); c != nil {
 		if l, ok := c.drv.(device.Locator); ok { // an LG TV's may be looked up, or LGTV_HOST
@@ -218,11 +218,9 @@ func (b *beam) firewall(ctx context.Context, name, action string) int {
 // one that's set; nothing is looked up for it.
 func letIn(tv *config.Dict) string {
 	host := tv.Value("host")
-	switch tv.Value("kind") {
-	case "lg":
-		host = cmp.Or(os.Getenv("LGTV_HOST"), host)
-	case "dlna", "chromecast":
-		host = cmp.Or(os.Getenv("CAST_HOST"), host)
+	switch kind := tv.Value("kind"); kind {
+	case "lg", "dlna", "chromecast":
+		host = cmp.Or(config.OtherAddress(kind), host)
 	}
 	from := "the TV"
 	if ip, err := netip.ParseAddr(host); err == nil && ip.Zone() == "" {

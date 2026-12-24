@@ -6,12 +6,13 @@
 package dlnatv
 
 import (
+	"cmp"
 	"context"
-	"os"
 	"strings"
 
 	"github.com/eyadsibai/rimokon/core/internal/device"
 	"github.com/eyadsibai/rimokon/core/internal/dlna"
+	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 	"github.com/eyadsibai/rimokon/core/internal/shared/textfmt"
 )
 
@@ -25,11 +26,7 @@ type Driver struct {
 // New is the driver for a TV set up as BEAM_TV_<name>="dlna <host>". CAST_HOST, when set, is
 // its address instead (as the bash beam took it).
 func New(c device.Config) device.Driver {
-	host := os.Getenv("CAST_HOST")
-	if host == "" {
-		host = c.Host
-	}
-	return &Driver{name: c.Name, host: host}
+	return &Driver{name: c.Name, host: cmp.Or(config.OtherAddress("dlna"), c.Host)}
 }
 
 // Info says which TV it drives; Host is the address it reaches (CAST_HOST's, if set).

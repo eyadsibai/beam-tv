@@ -572,7 +572,7 @@ func onlyScheduledEnv(d *config.Dict, typ string) (func(), error) {
 	kind, host := d.Value("kind"), d.Value("host")
 	if typ == "tv" {
 		values["BEAM_TV"], values["BEAM_TV_KIND"], values["BEAM_TV_HOST"] = d.Value("name"), kind, host
-		if key := map[string]string{"lg": "LGTV_HOST", "samsung": "SAMSUNGTV_HOST", "androidtv": "ANDROIDTV_HOST", "chromecast": "CAST_HOST", "dlna": "CAST_HOST", "cec": "CECTV_ADAPTER"}[kind]; key != "" {
+		if key := config.AddressVariable(kind); key != "" {
 			values[key] = host
 		}
 	} else {

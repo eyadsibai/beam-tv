@@ -452,12 +452,12 @@ func tvTarget(ctx context.Context) (name, host string, err error) {
 // tvHost is a TV's address: a Cast device's and an Android TV's is in its line, as nothing
 // looks for one; `beam tv host` tells any other's. An error is a noTV.
 func tvHost(ctx context.Context, name string) (string, error) {
-	if host := os.Getenv("CAST_HOST"); host != "" {
+	if host := os.Getenv(config.CastAddressVariable); host != "" {
 		return host, nil
 	}
 	if tv := tvLine(name); tv != nil {
 		kind := tv.Value("kind")
-		if host := os.Getenv("ANDROIDTV_HOST"); kind == "androidtv" && host != "" {
+		if host := config.OtherAddress(kind); kind == "androidtv" && host != "" {
 			return host, nil
 		}
 		if host := tv.Value("host"); (kind == "chromecast" || kind == "androidtv") && host != "" {

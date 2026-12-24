@@ -38,7 +38,7 @@ func (b *beam) carryOut(ctx context.Context, r *request) int {
 	// including queue control. Other tools' tv cast always plays the arguments.
 	if r.tool && r.verb() == "cast" && (kind == "chromecast" || kind == "dlna") {
 		b.exportFor(r)
-		if kind == "dlna" && os.Getenv("CAST_HOST") == "" && os.Getenv("BEAM_TV_HOST") == "" {
+		if kind == "dlna" && config.OtherAddress(kind) == "" && os.Getenv("BEAM_TV_HOST") == "" {
 			return b.die(fmt.Sprintf("set the TV's host in %s (or run: rimokon setup)", config.ConfigFile()))
 		}
 		return b.casterWords(ctx, words[1:])

@@ -34,7 +34,7 @@ func (b *beam) pairNew(ctx context.Context, d discover.Device, name string) erro
 			return b.quit("couldn't connect to %s; run rimokon setup again", d.Name)
 		}
 	case "samsung":
-		if host := os.Getenv("SAMSUNGTV_HOST"); host != "" && host != d.IP {
+		if host := config.OtherAddress("samsung"); host != "" && host != d.IP {
 			return b.quit("SAMSUNGTV_HOST points at a different TV; unset it, then run rimokon setup again")
 		}
 		c := b.openTV(name)
@@ -106,7 +106,7 @@ func (b *beam) answers(ctx context.Context, name string, stderr io.Writer) bool 
 	return soon(ctx, func() bool {
 		if s, err := config.Settings(); err == nil {
 			if _, all := config.TVs(s); all[name] != nil && all[name].Value("kind") == "dlna" {
-				_, err := dlna.State(ctx, cmp.Or(os.Getenv("CAST_HOST"), all[name].Value("host")))
+				_, err := dlna.State(ctx, cmp.Or(config.OtherAddress("dlna"), all[name].Value("host")))
 				return err == nil
 			}
 		}

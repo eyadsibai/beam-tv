@@ -1,4 +1,4 @@
-# Adding a driver to the Go beam
+#; `pair.Paired(kind, tv)` says whether they are there | `config.AddressVariable`, `config.OtherAddress` | the variable that gives a kind of TV another address for one command (`LGTV_HOST`, ...), and what it says: a new kind's goes in that table Adding a driver to the Go beam
 
 A driver is one kind of TV or speaker (`lg`, `samsung`, `androidtv`, `cec`, `cast`, ...) inside the one Go `beam`. This page says how to add one. Read [docs/go-redesign.md](../docs/go-redesign.md) first for why the code is shaped this way. Read `internal/drivers/lg` for a complete example.
 
@@ -48,6 +48,10 @@ Report failures with the typed errors. `cli` turns them into words and exit code
 - **`ErrCantDo`**: the TV can't do it now, for a reason the user can fix (no MAC address saved yet, no media control by that name). Said in the kind's voice, exit 1.
 - **`ErrSaid`**: the driver has said it all on its output (`beam tv adb status` when it isn't set up): exit 1, nothing more printed.
 - **`ErrOff`, `ErrUnreachable`, `ErrNoAnswer`, `ErrRefused`, `ErrBadReply`, `ErrNotPaired`, `ErrBusy`**: said in the kind's voice, exit 1. `ErrBusy` is another command using what only one can use at a time (HDMI-CEC's adapter); the pipe asks again later. A refused or unanswered request reads `<tool>: <command> failed: <why>` when the voice says so (section 3).
+- **`ErrUnconfirmed`, `ErrSuperseded`**: `Mute` sent the change but the TV hasn't confirmed it (said, exit 0), or a later mute or unmute replaced it (said, exit 1).
+- **`ErrAdapterTimeout`**: an HDMI-CEC adapter that stalled, under an `ErrNoAnswer`. **`ErrPairPromptTimeout`**: nobody answered the TV's pairing prompt; it is an `ErrNotPaired` too.
+
+`cli` imports a driver only to register it (`internal/ci` checks this), so an error that a command has to know apart belongs in `device`.
 
 Use `device.Errorf(kind, msg)` or `device.Wrap(kind, msg, err)`; `msg` is what the user reads. While a port keeps a Python tool's words, a failure that tool let another tool say (samsungtv ran `dlna`, whose `dlna: ...` came through) is a `*device.ToolError{Tool, Err}`: `beam` says `<Tool>: <Err>`, exit 1.
 

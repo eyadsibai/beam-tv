@@ -7,12 +7,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	goruntime "runtime"
 	"strings"
 	"time"
 
 	"github.com/eyadsibai/rimokon/core/internal/device"
+	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 	"github.com/eyadsibai/rimokon/core/internal/shared/keypress"
 	"github.com/eyadsibai/rimokon/core/internal/shared/textfmt"
 )
@@ -52,7 +52,7 @@ func (d *Driver) Supported() error {
 func (d *Driver) adapter() (string, error) {
 	a := ""
 	if !d.configuredAdapter {
-		a = os.Getenv("CECTV_ADAPTER")
+		a = config.OtherAddress("cec")
 	}
 	if a == "" {
 		a = d.info.Host
