@@ -51,7 +51,7 @@ func fakeRemote(t *testing.T) (r *remote, pointer, ssap *wstest.Server) {
 		return c
 	}
 	var out strings.Builder
-	return &remote{tv: &TV{ws: dial(ssap)}, sock: dial(pointer), out: &out, presses: keypress.New(func(string) { t.Error("a key was dropped") })}, pointer, ssap
+	return &remote{tv: &TV{ws: dial(ssap)}, sock: dial(pointer), pointer: &pointerWatch{answered: time.Now()}, out: &out, presses: keypress.New(func(string) { t.Error("a key was dropped") })}, pointer, ssap
 }
 
 // readOf is a read of these keys, now.

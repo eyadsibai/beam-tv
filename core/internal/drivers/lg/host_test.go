@@ -83,9 +83,9 @@ func TestTheSavedHostThatAnswersIsTakenWithoutMDNS(t *testing.T) {
 
 func TestLGTVHostIsTakenAsGivenAndNeverSaved(t *testing.T) {
 	ownConfig(t)
-	asked := network(t, "10.0.0.7", map[string]string{"10.0.0.9": "aa:bb:cc:dd:ee:ff", "10.0.0.2": "aa:bb:cc:dd:ee:ff"})
-	t.Setenv("LGTV_HOST", "10.0.0.9")
-	if got, err := (tvConf{host: "10.0.0.2"}).findHost(); err != nil || got != "10.0.0.9" {
+	asked := network(t, "192.0.2.7", map[string]string{"192.0.2.9": "aa:bb:cc:dd:ee:ff", "192.0.2.2": "aa:bb:cc:dd:ee:ff"})
+	t.Setenv("LGTV_HOST", "192.0.2.9")
+	if got, err := (tvConf{host: "192.0.2.2"}).findHost(); err != nil || got != "192.0.2.9" {
 		t.Errorf("findHost = %q, %v", got, err)
 	}
 	if len(*asked) != 0 {
@@ -104,13 +104,13 @@ func TestLGTVHostIsTakenAsGivenAndNeverSaved(t *testing.T) {
 		}
 		return strings.Join(all, "\n")
 	}
-	remember("10.0.0.9")
-	if s := saved(); strings.Contains(s, "10.0.0.9") {
+	tvConf{}.remember("192.0.2.9", macOf("192.0.2.9"))
+	if s := saved(); strings.Contains(s, "192.0.2.9") {
 		t.Errorf("LGTV_HOST's address saved:\n%s", s)
 	}
 	t.Setenv("LGTV_HOST", "")
-	remember("10.0.0.2")
-	if s := saved(); !strings.Contains(s, "10.0.0.2") || !strings.Contains(s, "aa:bb:cc:dd:ee:ff") {
+	tvConf{}.remember("192.0.2.2", macOf("192.0.2.2"))
+	if s := saved(); !strings.Contains(s, "192.0.2.2") || !strings.Contains(s, "aa:bb:cc:dd:ee:ff") {
 		t.Errorf("the TV's address and MAC not saved:\n%s", s)
 	}
 }

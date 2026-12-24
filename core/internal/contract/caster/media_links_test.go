@@ -228,7 +228,7 @@ func TestMediaLinksError(t *testing.T) {
 	f := newMediaLinks(t)
 	for _, c := range []struct{ err, want string }{{"ERROR: Unsupported URL: " + f.link, "Unsupported URL: the link"}, {"", "yt-dlp failed"}, {"WARNING: x\nERROR: [gen] Video unavailable", "[gen] Video unavailable"}, {"mise ERROR Python runtime unavailable\nmise ERROR Run with --verbose for more information", "mise ERROR Python runtime unavailable"}} {
 		f.setPlan(object{"link": object{"fails": c.err}})
-		f.Input(f.link+"\n").Run("cast", "play", "--stdin").Want(0, "", "")
+		f.Input(f.link+"\n").Run("cast", "play", "--stdin").Did("", "")
 		if got := f.until(object{"state": "error"})["message"]; got != c.want {
 			t.Errorf("extractor failure %q: got %q, want %q", c.err, got, c.want)
 		}
@@ -302,7 +302,7 @@ func TestMediaRelaySecretsStayAtOrigin(t *testing.T) {
 	other := newMediaSite(t, map[string]mediaPage{"/film.mp4": {kind: "video/mp4", data: []byte("elsewhere")}})
 	f.web.put("/away", mediaPage{redirect: other.URL + "/film.mp4?api_key=" + mediaSecret + "&q=1"})
 	f.setPlan(object{"link": object{"url": f.web.URL + "/away", "vcodec": "avc1", "http_headers": object{"Cookie": mediaSecret}}})
-	f.Input(f.link+"\n").Run("cast", "play", "--stdin").Want(0, "", "")
+	f.Input(f.link+"\n").Run("cast", "play", "--stdin").Did("", "")
 	u, err := url.Parse(other.URL)
 	must(t, err)
 	f.until(object{"state": "error", "message": func(v any) bool {

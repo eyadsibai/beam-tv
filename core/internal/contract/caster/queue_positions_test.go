@@ -42,7 +42,7 @@ func TestQueueAdd(t *testing.T) {
 	equal(t, f.status()["title"], "a.mp4")
 	equal(t, f.titles(), []string{"a.mp4", "b.mp4"})
 	f.ok("stop")
-	f.Input(v[2]+"\n").Run("cast", "add", "--stdin").Want(0, "", "")
+	f.Input(v[2]+"\n").Run("cast", "add", "--stdin").Did("", "")
 	f.until(object{"state": "playing", "title": "c.mp4", "index": 2})
 	equal(t, f.titles(), []string{"a.mp4", "b.mp4", "c.mp4"})
 	equal(t, count(f.actions(), "SetAVTransportURI"), 2)
@@ -295,7 +295,7 @@ func TestSeveralTVsPlayOnAnother(t *testing.T) {
 	living, bedroom := f.tvs["living"], f.tvs["bedroom"]
 	a, b := f.video("a.mp4", nil, nil), f.video("b.mp4", nil, nil)
 	f.play(a)
-	f.With("BEAM_TV=bedroom").Run("cast", "play", a, b).Want(0, "", "")
+	f.With("BEAM_TV=bedroom").Run("cast", "play", a, b).Did("", "")
 	f.until(object{"state": "playing"})
 	equal(t, bedroom.State().State, "PLAYING")
 	acts := f.actions(living)
@@ -303,7 +303,7 @@ func TestSeveralTVsPlayOnAnother(t *testing.T) {
 		t.Fatal("first TV received no commands")
 	}
 	equal(t, []string{living.State().State, acts[len(acts)-1]}, []string{"STOPPED", "Stop"})
-	f.With("BEAM_TV=living").Run("cast", "next").Want(0, "", "")
+	f.With("BEAM_TV=living").Run("cast", "next").Did("", "")
 	f.until(object{"state": "playing", "title": "b.mp4"})
 	equal(t, []string{bedroom.State().State, living.State().State}, []string{"PLAYING", "STOPPED"})
 	f.ok("stop")
@@ -314,7 +314,7 @@ func TestSeveralTVsPlayOnAnother(t *testing.T) {
 
 func TestSeveralTVsCastHost(t *testing.T) {
 	f := newFixture(t, "living", "bedroom")
-	f.With("CAST_HOST="+f.tvs["bedroom"].Host()).Run("cast", "play", f.video("a.mp4", nil, nil)).Want(0, "", "")
+	f.With("CAST_HOST="+f.tvs["bedroom"].Host()).Run("cast", "play", f.video("a.mp4", nil, nil)).Did("", "")
 	f.until(object{"state": "playing"})
 	equal(t, f.tvs["bedroom"].State().State, "PLAYING")
 	equal(t, f.tv.State().Actions, []string{})

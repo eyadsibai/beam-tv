@@ -14,6 +14,7 @@ import (
 
 	"github.com/eyadsibai/rimokon/core/internal/device"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/shared/keypress"
 	"github.com/eyadsibai/rimokon/core/internal/shared/term"
 	"github.com/eyadsibai/rimokon/core/internal/sim/atvremote"
 )
@@ -90,7 +91,12 @@ func TestPipeLosesTheTVWhileTyping(t *testing.T) {
 	n := sim.State().Connections
 	sim.Close()
 	go p.send("text two", "enter")
-	says(t, p.soon("the TV went away"), device.ErrUnreachable, "the connection to the TV closed")
+	err := p.soon("the TV went away")
+	if _, lost := keypress.TextLostWith(err); lost { // ("text two" may come only once the pipe has ended)
+		says(t, err, device.ErrUnreachable, "the connection to the TV closed; what you typed last wasn't sent")
+	} else {
+		says(t, err, device.ErrUnreachable, "the connection to the TV closed")
+	}
 	if got := edits(sim); !reflect.DeepEqual(got, []string{"one"}) || len(pressed(sim)) != 0 {
 		t.Errorf("typed %q, pressed %v", got, pressed(sim))
 	}

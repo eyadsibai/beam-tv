@@ -30,9 +30,10 @@ import (
 type fakeDIAL struct {
 	mu       sync.Mutex
 	running  bool
-	started  bool // DIAL launched it
-	fresh    bool // its current run began with a DIAL launch (not over SSAP)
-	refuse   bool // DELETE answers 403
+	started  bool   // DIAL launched it
+	fresh    bool   // its current run began with a DIAL launch (not over SSAP)
+	refuse   bool   // DELETE answers 403
+	goneOn   string // request that answers 404; on DELETE the app has just exited
 	screen   string
 	reattach bool
 	noScreen bool // never names a screen (an app stuck starting)
@@ -54,6 +55,10 @@ func (d *fakeDIAL) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case r.Method == http.MethodGet && r.URL.Path == "/apps/YouTube":
+		if d.goneOn == http.MethodGet {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
 		state, extra := "stopped", ""
 		if d.running {
 			state = "running"
@@ -72,6 +77,10 @@ func (d *fakeDIAL) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			`<options allowStop="true"/><state>%s</state>%s</service>`, state, extra)
 	case r.Method == http.MethodPost && r.URL.Path == "/apps/YouTube":
 		d.log = append(d.log, "POST")
+		if d.goneOn == http.MethodPost {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
 		if d.noPOST {
 			w.WriteHeader(http.StatusServiceUnavailable)
 			return
@@ -90,6 +99,10 @@ func (d *fakeDIAL) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if d.refuse {
 			w.WriteHeader(http.StatusForbidden)
 			return
+		}
+		if d.goneOn == http.MethodDelete {
+			d.running, d.started, d.fresh, d.screen = false, false, false, ""
+			d.goneOn = ""
 		}
 		if !d.running {
 			w.WriteHeader(http.StatusNotFound)

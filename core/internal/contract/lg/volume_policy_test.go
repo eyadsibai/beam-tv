@@ -534,7 +534,9 @@ func TestVolumePolicyLGPipeKeepsLastGoodSettings(t *testing.T) {
 			p := h.pipe("tv").opened()
 			h.ConfigTOML(invalid)
 			p.send("key VOLUMEUP", "key LEFT")
-			h.Until("pipe continues after invalid settings", func() bool { return slices.Contains(h.state().Keys, "LEFT") || p.Ended() })
+			h.Until("pipe continues after invalid settings", func() bool {
+				return slices.Contains(h.state().Keys, "LEFT") && (!limited || strings.Contains(p.Err(), "volume limit is 25 right now")) || p.Ended()
+			})
 			if p.Ended() {
 				t.Fatalf("pipe disconnected: %s", p.Err())
 			}
@@ -560,7 +562,9 @@ func TestVolumePolicyLGPipeKeepsLastGoodSettings(t *testing.T) {
 			}
 			h.ConfigTOML("default='living'\n" + tvSettings("living", "lg", h.host) + strings.ReplaceAll(tvCaps, "max=25", "max=10"))
 			p.send("key VOLUMEUP", "key RIGHT")
-			h.Until("pipe applies newly valid settings", func() bool { return slices.Contains(h.state().Keys, "RIGHT") || p.Ended() })
+			h.Until("pipe applies newly valid settings", func() bool {
+				return slices.Contains(h.state().Keys, "RIGHT") && strings.Contains(p.Err(), "volume limit is 10 right now") || p.Ended()
+			})
 			if p.Ended() || !strings.Contains(p.Err(), "volume limit is 10 right now") {
 				t.Fatalf("new cap not applied: %s", p.Err())
 			}

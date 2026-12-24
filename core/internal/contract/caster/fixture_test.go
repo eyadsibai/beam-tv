@@ -276,7 +276,7 @@ func (f *fixture) beamCast(args ...string) *contract.Result {
 	return f.Beam(append([]string{"cast"}, args...)...)
 }
 
-func (f *fixture) ok(args ...string) { f.t.Helper(); f.cast(args...).Want(0, "", "") }
+func (f *fixture) ok(args ...string) { f.t.Helper(); f.cast(args...).Did("", "") }
 
 func (f *fixture) fails(err string, args ...string) {
 	f.t.Helper()

@@ -137,6 +137,7 @@ func pointerSession(t *testing.T, opened <-chan *wstest.Conn) *wstest.Conn {
 type pointerPipe struct {
 	tv         *TV
 	input      *io.PipeWriter
+	taken      func() bool // every command read so far is with the pipe
 	ended      <-chan error
 	cancel     context.CancelFunc
 	lines      <-chan string
@@ -158,6 +159,7 @@ type pipeSetup struct {
 	stderr     io.Writer
 	wakeOnOpen bool
 	heard      func(c *wstest.Conn, text string)
+	dropped    func(cmd string) // a key that was too late (nil: none may be)
 }
 
 func pipeWith(t *testing.T, pointer *wstest.Server, with pipeSetup) pointerPipe {
@@ -188,7 +190,14 @@ func pipeWith(t *testing.T, pointer *wstest.Server, with pipeSetup) pointerPipe 
 	inR, inW := io.Pipe()
 	outR, outW := io.Pipe()
 	ended, done := make(chan error, 1), make(chan struct{})
-	commands := linesOf(t, inR)
+	var commands <-chan keypress.Line
+	if with.dropped == nil {
+		commands = linesOf(t, inR)
+	} else {
+		lines, stop := keypress.New(with.dropped).Lines(inR)
+		t.Cleanup(stop)
+		commands = lines
+	}
 	go func() {
 		defer close(done)
 		defer outW.Close()
@@ -226,7 +235,7 @@ func pipeWith(t *testing.T, pointer *wstest.Server, with pipeSetup) pointerPipe 
 			t.Fatalf("pipe never said %q", want)
 		}
 	}
-	return pointerPipe{tv: tv, input: inW, ended: ended, cancel: cancel, lines: lines, output: outR, ssap: <-ssapOpen, ssapServer: ssap}
+	return pointerPipe{tv: tv, input: inW, taken: func() bool { return len(commands) == 0 }, ended: ended, cancel: cancel, lines: lines, output: outR, ssap: <-ssapOpen, ssapServer: ssap}
 }
 
 func TestPipeAnswersPointerPing(t *testing.T) {
@@ -514,7 +523,7 @@ func TestPipeDoesNotSendSSAPAfterPointerCheckpointTimeout(t *testing.T) {
 	peer.Frame(wstest.OpPong, true, []byte("wrong checkpoint"))
 	select {
 	case err := <-p.ended:
-		if err == nil || err.Error() != "lost the connection to the TV (WebSocket keepalive ping timed out)" {
+		if err == nil || err.Error() != "lost the connection to the TV (WebSocket keepalive ping timed out); what you typed last wasn't sent" {
 			t.Fatalf("checkpoint timed out: %v", err)
 		}
 	case <-time.After(5 * time.Second):
@@ -612,7 +621,7 @@ func TestPipeSSAPLossWhileWaitingForPointerCheckpoint(t *testing.T) {
 	p.ssap.Frame(wstest.OpClose, true, []byte{0x03, 0xe8})
 	select {
 	case err := <-p.ended:
-		if err == nil || err.Error() != "lost the connection to the TV" {
+		if err == nil || err.Error() != "lost the connection to the TV; what you typed last wasn't sent" {
 			t.Fatalf("SSAP closed: %v", err)
 		}
 	case <-time.After(5 * time.Second):

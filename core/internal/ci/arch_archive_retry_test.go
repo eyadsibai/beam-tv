@@ -15,7 +15,7 @@ import (
 // No Docker, package manager, network, or actual QML tests run in this fixture.
 func TestPluginQMLRetriesPinnedArchTransaction(t *testing.T) {
 	w := ciWorkflowRead(t, ".github/workflows/ci.yml")
-	step := proofStep(t, w.jobs["checks"], "Plugin QML with Quickshell and qmllint")
+	step := proofStep(t, w.jobs["checks"], "./internal/contract/plugin")
 	containerStart := regexp.MustCompile(`archlinux@sha256:[0-9a-f]{64} bash -euc '`)
 	at := containerStart.FindStringIndex(step)
 	if at == nil {

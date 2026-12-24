@@ -4,6 +4,8 @@ package config
 
 import (
 	"os"
+	"path"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -384,6 +386,56 @@ func TestLegacyOddSpellingConversion(t *testing.T) {
 			if read(t, h, legacyConfigFile) != c.input {
 				t.Error("legacy input changed")
 			}
+		})
+	}
+}
+
+// The guide's own commands, run as they stand there: each block converts the old file and leaves it
+// as it was, and what the second one prints works where the guide says to save it.
+func TestLegacyConverterGuideCommandsWork(t *testing.T) {
+	guide, err := os.ReadFile(contract.Repo("docs", "configuration.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, section, found := strings.Cut(string(guide), "\n### Upgrading to v0.11.0\n")
+	section, _, _ = strings.Cut(section, "\n## ")
+	section, _, _ = strings.Cut(section, "\n### ")
+	blocks := regexp.MustCompile("(?s)```sh\n(.*?)```").FindAllStringSubmatch(section, -1)
+	saved := regexp.MustCompile("`~/(\\.config/[^`]*/config\\.toml)`").FindStringSubmatch(section)
+	if !found || len(blocks) != 2 || saved == nil {
+		t.Fatalf("the guide has %d blocks of commands and names %q for the new file", len(blocks), saved)
+	}
+	const old = "# living room\nBEAM_TV=desk\nBEAM_TV_desk='cec auto'\n"
+	for i, block := range blocks {
+		t.Run([]string{"converted", "printed"}[i], func(t *testing.T) {
+			h := contract.New(t)
+			h = h.With("XDG_CONFIG_HOME=" + h.Path(".config")) // where the guide says it is
+			folder := func(file string) {
+				t.Helper()
+				if err := os.MkdirAll(h.Path(path.Dir(file)), 0o700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			folder(".config/beam/config")
+			h.File(".config/beam/config", old, 0o400)
+			if got := h.Script(block[1]).Wait(); got.Code != 0 {
+				t.Fatalf("exit %d: %s%s", got.Code, got.Out, got.Err)
+			}
+			if i == 1 {
+				review := h.Path("config.toml.review")
+				if st, err := os.Stat(review); err != nil || st.Mode().Perm() != 0o600 {
+					t.Fatalf("what it printed isn't in a private file: %v, %v", st, err)
+				}
+				if _, err := os.Stat(h.Path(".config/beam/config.toml")); !os.IsNotExist(err) {
+					t.Fatal("--print wrote the new settings file itself")
+				}
+				folder(saved[1])
+				h.File(saved[1], read(t, h, "config.toml.review"), 0o600)
+			}
+			if got := read(t, h, ".config/beam/config"); got != old {
+				t.Errorf("the old file is now %q", got)
+			}
+			h.Beam("tvs").Want(0, "* desk           cec        auto\n", "")
 		})
 	}
 }

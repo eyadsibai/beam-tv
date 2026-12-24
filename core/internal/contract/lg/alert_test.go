@@ -69,7 +69,7 @@ func TestAlertRefusesBeforeAnyDeviceMutation(t *testing.T) {
 		t.Fatal("invalid alerts contacted TV")
 	}
 	h.sim.Set(to{"power": "Screen Off"})
-	h.Beam("alert", "hello").Want(1, "", "lgtv: the TV's screen is not on; no notification sent\n")
+	h.Beam("alert", "hello").Want(3, "", notifyDark)
 	if got := h.state(); got.Power != "Screen Off" || len(got.Alerts) != 0 {
 		t.Fatal("alert woke the screen")
 	}

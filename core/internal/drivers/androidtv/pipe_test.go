@@ -275,7 +275,7 @@ func TestPipeEnds(t *testing.T) {
 	p.send("del 1000000000")
 	eventually(t, "a few", func() bool { return len(pressed(sim)) > 2 })
 	sim.Close()
-	says(t, p.ends(), device.ErrUnreachable, "the connection to the TV closed")
+	says(t, p.ends(), device.ErrUnreachable, "the connection to the TV closed; what you typed last wasn't sent")
 	if got := p.errs.String(); got != "" { // beam says how it ended
 		t.Errorf("said %q", got)
 	}

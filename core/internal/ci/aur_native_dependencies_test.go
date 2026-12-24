@@ -12,15 +12,8 @@ import (
 func TestAURCurrentCheckToolsAreProvisioned(t *testing.T) {
 	workflow := ciWorkflowRead(t, ".github/workflows/aur.yml")
 	job := workflow.jobs["aur"]
-	_, after, found := strings.Cut(job, "      - name: Install build, test and FFmpeg tools")
-	if !found {
-		t.Fatal("AUR test tools step is missing")
-	}
-	step, _, _ := strings.Cut(after, "\n      - ")
-	_, command, found := strings.Cut(step, "        run: pacman -Syu --noconfirm --needed ")
-	if !found {
-		t.Fatal("AUR test tools step does not install the tools")
-	}
+	const install = "run: pacman -Syu --noconfirm --needed "
+	_, command, _ := strings.Cut(proofStep(t, job, install), install)
 	tools := strings.Fields(command)
 	// The strict Arch tests need them all: the source package only checks fast units itself.
 	declared := []string{"go", "ffmpeg", "jq", "iproute2", "openssl", "dbus", "git", "nodejs", "fish", "zsh", "procps-ng"}
@@ -40,20 +33,14 @@ func TestAURCurrentCheckToolsAreProvisioned(t *testing.T) {
 // are stand-ins in a private PATH. No real recipe or installer is executed.
 func TestReleaseProvisionsSelectedPackageDependencies(t *testing.T) {
 	job := ciWorkflowRead(t, ".github/workflows/release.yml").jobs["aur"]
-	const stepName = "      - name: Provision selected AUR package dependencies\n"
-	fill, marker, build := strings.Index(job, "      - name: Fill in the release\n"),
-		strings.Index(job, stepName), strings.Index(job, "      - name: Build both packages\n")
-	if fill < 0 || marker <= fill || build <= marker {
-		t.Fatal("dependency metadata must be read after the selected-tag recipes are prepared and before building")
-	}
-	if strings.Count(job, stepName) != 1 {
-		t.Fatal("release must provision selected-tag dependencies exactly once")
-	}
-	before := job[:marker]
-	ciWorkflowExcludes(t, "release build tools", before[:fill], " python ", " python3 ", " uv ")
-	prepared := before[fill:]
+	const provision = `pacman -S --needed --noconfirm -- "${deps[@]}"`
+	// The dependencies are read once, after the selected tag's recipes are there and before the build
+	proofStep(t, job, provision)
+	beforeBuild, _ := beforeAndStep(t, job, "makepkg --nodeps")
+	before, step := beforeAndStep(t, beforeBuild, provision)
+	tools, prepared := beforeAndStep(t, before, "packaging/aur/$p/PKGBUILD > /home/builder/$p/PKGBUILD")
+	ciWorkflowExcludes(t, "release build tools", tools, " python ", " python3 ", " uv ")
 	ciWorkflowContains(t, "release preparation", prepared, "TAG=$latest", "packaging/aur/$p/PKGBUILD > /home/builder/$p/PKGBUILD", "chown -R builder: /home/builder")
-	step, _, _ := strings.Cut(job[marker+len(stepName):], "\n      - ")
 	if !strings.HasPrefix(step, "        shell: bash\n        run: |\n") {
 		t.Fatal("dependency step must run in Bash without conditional or suppressed failure")
 	}

@@ -39,10 +39,7 @@ func (s *session) policyKey(ctx context.Context, code remotev2.KeyCode) error {
 					}
 				}
 			}
-			if err := keypress.Go(ctx); err != nil {
-				return err
-			}
-			return s.send(code)
+			return s.r.Link().Send(ctx, func() error { return s.send(code) })
 		})
 	case remotev2.KeyVolumeMute:
 		return s.withMuteSession(ctx, func(ctx context.Context, current *session, hasQuietHours bool) error {
@@ -62,10 +59,7 @@ func (s *session) policyKey(ctx context.Context, code remotev2.KeyCode) error {
 			})
 		})
 	default:
-		if err := keypress.Go(ctx); err != nil {
-			return err
-		}
-		return s.send(code)
+		return s.r.Link().Send(ctx, func() error { return s.send(code) })
 	}
 }
 

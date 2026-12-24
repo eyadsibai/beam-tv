@@ -12,7 +12,6 @@ import (
 
 	"github.com/eyadsibai/rimokon/core/internal/device"
 	"github.com/eyadsibai/rimokon/core/internal/drivers/androidtv/remotev2"
-	"github.com/eyadsibai/rimokon/core/internal/shared/keypress"
 	"github.com/eyadsibai/rimokon/core/internal/shared/textfmt"
 )
 
@@ -102,12 +101,14 @@ func (s *session) send(code remotev2.KeyCode) error {
 }
 
 // text puts text in the TV's focused text field.
-func (s *session) text(text string) error {
-	s.pressed.Store(true) // text too is input the TV drops if the connection closes first
-	if err := s.r.SendText(text); err != nil {
-		return s.lost(err)
-	}
-	return nil
+func (s *session) text(ctx context.Context, text string) error {
+	return s.r.Link().Send(ctx, func() error {
+		s.pressed.Store(true) // text too is input the TV drops if the connection closes first
+		if err := s.r.SendText(text); err != nil {
+			return s.lost(err)
+		}
+		return nil
+	})
 }
 
 // lost is a connection that went away under a request.
@@ -318,10 +319,7 @@ func (s *session) mute(ctx context.Context, on bool, cap int, active, hasQuietHo
 }
 
 func (s *session) toggleMute(ctx context.Context, on, confirm bool) error {
-	if err := keypress.Go(ctx); err != nil {
-		return err
-	}
-	if err := s.send(remotev2.KeyVolumeMute); err != nil {
+	if err := s.r.Link().Send(ctx, func() error { return s.send(remotev2.KeyVolumeMute) }); err != nil {
 		return err
 	}
 	if !confirm {
@@ -362,10 +360,7 @@ func (s *session) Key(ctx context.Context, k device.Key) error {
 // press presses a key by name, and waits for nothing but a long press's hold.
 func (s *session) press(ctx context.Context, name string) error {
 	if isInfo(name) {
-		if err := keypress.Go(ctx); err != nil {
-			return err
-		}
-		return s.longPress(remotev2.KeyDpadCenter)
+		return s.longPress(ctx, remotev2.KeyDpadCenter)
 	}
 	code, ok := keyCode(name)
 	if !ok {
@@ -392,7 +387,7 @@ func isInfo(name string) bool {
 // remote ends its pipe, SIGHUP from a closed terminal) lets go of the key first, so the TV isn't
 // left with it held: the signal is held back until then, and then ends beam as it would have.
 // The hold isn't cut short, which the TV would take for a press of the key.
-func (s *session) longPress(code remotev2.KeyCode) error {
+func (s *session) longPress(ctx context.Context, code remotev2.KeyCode) error {
 	defer device.HoldSignals()() // (let go of after the signal held back is sent again)
 	caught := make(chan os.Signal, len(holdSignals))
 	signal.Notify(caught, holdSignals...)
@@ -407,9 +402,14 @@ func (s *session) longPress(code remotev2.KeyCode) error {
 			}
 		}
 	}()
-	s.pressed.Store(true)
-	if err := s.r.SendKey(code, remotev2.StartLong); err != nil {
-		return s.lost(err)
+	if err := s.r.Link().Send(ctx, func() error {
+		s.pressed.Store(true)
+		if err := s.r.SendKey(code, remotev2.StartLong); err != nil {
+			return s.lost(err)
+		}
+		return nil
+	}); err != nil {
+		return err
 	}
 	time.Sleep(infoHold)
 	if err := s.r.SendKey(code, remotev2.EndLong); err != nil {
