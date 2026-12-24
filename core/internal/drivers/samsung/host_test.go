@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -185,6 +186,13 @@ func TestFollowsTheTV(t *testing.T) {
 // What answers a search is used only when the neighbour table says that it's the TV saved: what a
 // device says of itself, anything on the network can say while the TV is off.
 func TestDoesntFollowAnotherTV(t *testing.T) {
+	nobody := device.ErrUnreachable
+	if runtime.GOOS != "linux" { // a Mac has only 127.0.0.1: nothing answers at the others
+		nobody = device.ErrNoAnswer
+	}
+	was := dialWait
+	t.Cleanup(func() { dialWait = was })
+	dialWait = time.Second
 	for name, tc := range map[string]struct{ saved, neighbour string }{
 		"another":                             {otherMAC, tvMAC},
 		"not in the neighbour table":          {otherMAC, ""},
@@ -198,7 +206,7 @@ func TestDoesntFollowAnotherTV(t *testing.T) {
 			lan(t, "127.0.0.1", map[string]string{"127.0.0.1": tc.neighbour})
 			tv := newFakeTV(t)
 			token(t, "12345678")
-			if err := connect(t, tv.at(emptied, tc.saved)).Key(context.Background(), "home"); !errors.Is(err, device.ErrUnreachable) || !strings.Contains(err.Error(), emptied) {
+			if err := connect(t, tv.at(emptied, tc.saved)).Key(context.Background(), "home"); !errors.Is(err, nobody) || !strings.Contains(err.Error(), emptied) {
 				t.Errorf("%v", err)
 			}
 			if tv.opened() != 0 || conf(t) != before {
