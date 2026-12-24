@@ -174,7 +174,7 @@ func (s *session) open(ctx context.Context) (*channel, error) {
 	defer keypress.Opening(ctx)()
 	h, err := s.d.address()
 	if s.pairInto == "" { // pairing is with whichever TV is there
-		h, err = s.d.where(ctx)
+		h, err = s.d.whereNow(ctx)
 	}
 	if err != nil {
 		return nil, err

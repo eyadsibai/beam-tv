@@ -140,7 +140,7 @@ func TestAnotherTVGetsNothing(t *testing.T) {
 // The TV has another address: it's found once, and gets the command, its token and nothing twice.
 func TestFollowsTheTV(t *testing.T) {
 	fresh(t, savedAt(emptied, tvMAC)+"[tv.other]\nkind = 'samsung'\nhost = '127.0.0.9'\nmac = '"+otherMAC+"'\n")
-	searches := lan(t, "127.0.0.1", nil)
+	searches := lan(t, "127.0.0.1", map[string]string{"127.0.0.1": tvMAC})
 	tv := newFakeTV(t)
 	token(t, "12345678")
 	tv.tokens["12345678"] = true
@@ -182,23 +182,103 @@ func TestFollowsTheTV(t *testing.T) {
 	}
 }
 
-// A TV that answers a search but isn't the one saved isn't used, and neither is one that can't be told.
+// What answers a search is used only when the neighbour table says that it's the TV saved: what a
+// device says of itself, anything on the network can say while the TV is off.
 func TestDoesntFollowAnotherTV(t *testing.T) {
-	for name, info := range map[string]string{"another": "", "no MAC address": `={"device": {"PowerState": "on"}}`, "no answer": "text"} {
+	for name, tc := range map[string]struct{ saved, neighbour string }{
+		"another":                             {otherMAC, tvMAC},
+		"not in the neighbour table":          {otherMAC, ""},
+		"one that says it's the TV":           {tvMAC, otherMAC},
+		"one that says so, not in the table":  {tvMAC, ""},
+		"the TV, on a cable, its Wi-Fi saved": {tvMAC, "02:00:00:00:00:33"}, // can't be told from the one above
+	} {
 		t.Run(name, func(t *testing.T) {
-			before := savedAt(emptied, otherMAC)
+			before := savedAt(emptied, tc.saved)
 			fresh(t, before)
-			lan(t, "127.0.0.1", nil)
+			lan(t, "127.0.0.1", map[string]string{"127.0.0.1": tc.neighbour})
 			tv := newFakeTV(t)
-			tv.info = info
 			token(t, "12345678")
-			if err := connect(t, tv.at(emptied, otherMAC)).Key(context.Background(), "home"); !errors.Is(err, device.ErrUnreachable) || !strings.Contains(err.Error(), emptied) {
+			if err := connect(t, tv.at(emptied, tc.saved)).Key(context.Background(), "home"); !errors.Is(err, device.ErrUnreachable) || !strings.Contains(err.Error(), emptied) {
 				t.Errorf("%v", err)
 			}
-			if tv.opens != 0 || conf(t) != before {
-				t.Errorf("%d connections, the config %q", tv.opens, conf(t))
+			if tv.opened() != 0 || conf(t) != before {
+				t.Errorf("%d connections, the config %q", tv.opened(), conf(t))
 			}
 		})
+	}
+}
+
+// A program that stays open asks who's there before each connection that shows the token: the
+// address may be another TV's since the last one.
+func TestTheTokenIsntShownToALaterTV(t *testing.T) {
+	for name, saved := range map[string]string{"at the saved address": "127.0.0.1", "at the one it was found at": emptied} {
+		t.Run(name, func(t *testing.T) {
+			fresh(t, savedAt(saved, tvMAC))
+			macs := map[string]string{"127.0.0.1": tvMAC}
+			lan(t, "127.0.0.1", macs)
+			tv := newFakeTV(t)
+			token(t, "12345678")
+			tv.tokens["12345678"] = true
+			d := tv.at(saved, tvMAC)
+			ctx := context.Background()
+			for range 2 {
+				s := connect(t, d)
+				if err := s.Key(ctx, "home"); err != nil {
+					t.Fatal(err)
+				}
+				s.Close()
+			}
+			opened := tv.opened()
+			macs["127.0.0.1"] = otherMAC
+			tv.set(func() { tv.info = `={"device": {"PowerState": "on", "wifiMac": "` + otherMAC + `"}}` })
+			if err := connect(t, d).Key(ctx, "home"); !errors.Is(err, follow.ErrAnother) {
+				t.Errorf("%v", err)
+			}
+			if tv.opened() != opened {
+				t.Error("the token went to another TV")
+			}
+			// and what needs no token, before long
+			was := trusted
+			trusted = 0
+			defer func() { trusted = was }()
+			if err := connect(t, d).Mute(ctx, true); !errors.Is(err, follow.ErrAnother) {
+				t.Errorf("mute: %v", err)
+			}
+		})
+	}
+}
+
+// Such a program finds the TV again when it moves once more, but doesn't search at each key while
+// it's off.
+func TestAnotherMoveLater(t *testing.T) {
+	fresh(t, savedAt("127.0.0.3", tvMAC))
+	macs := map[string]string{"127.0.0.1": tvMAC}
+	searches := lan(t, "", macs)
+	tv := newFakeTV(t)
+	d := tv.at("127.0.0.3", tvMAC)
+	ctx := context.Background()
+	for range 3 {
+		if h, err := d.Host(ctx); h != "127.0.0.3" || err != nil {
+			t.Fatalf("%q, %v", h, err)
+		}
+	}
+	if *searches != 1 {
+		t.Errorf("%d searches", *searches)
+	}
+	was := searchEvery
+	searchEvery = 0
+	defer func() { searchEvery = was }()
+	again = func(ctx context.Context, is func(context.Context, string) bool) string {
+		if is(ctx, "127.0.0.1") {
+			return "127.0.0.1"
+		}
+		return ""
+	}
+	if h, err := d.Host(ctx); h != "127.0.0.1" || err != nil {
+		t.Errorf("%q, %v", h, err)
+	}
+	if conf(t) != savedAt("127.0.0.1", tvMAC) {
+		t.Errorf("the config is %q", conf(t))
 	}
 }
 
@@ -251,7 +331,7 @@ func TestATVThatCantBeTold(t *testing.T) {
 			token(t, "12345678")
 			tv.tokens["12345678"] = true
 			s := connect(t, tv.at("127.0.0.1", tc.mac))
-			for range 2 { // it's asked who it is once
+			for range 2 { // it's asked who it is once for a connection
 				if err := s.Key(context.Background(), "home"); err != nil {
 					t.Fatal(err)
 				}

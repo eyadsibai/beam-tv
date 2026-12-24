@@ -31,6 +31,7 @@ func samsungHome(t *testing.T) (h *home, before string) {
 	h.Stub("ip", `case "$3" in
 `+samsungOld+`) echo "$3 dev lan0 lladdr `+samsungOther+` REACHABLE";;
 `+samsungIP+`) echo "$3 dev lan0 lladdr `+samsung.DefaultMAC+` REACHABLE";;
+192.0.2.14) echo "$3 dev lan0 lladdr `+samsungOther+` REACHABLE";;
 esac`)
 	return h, before
 }
@@ -63,6 +64,10 @@ func searches(h contract.Heard) (all []string) {
 // multicast alone, and gets the command; the other gets no token and no command.
 func TestRelocation187FollowsTheSavedSamsung(t *testing.T) {
 	was, is := anotherSamsung(samsungOld), moved()
+	// It says that it's the TV, which the neighbour table doesn't. The TV on a cable, saved with its
+	// Wi-Fi address, looks the same.
+	posing := anotherSamsung("192.0.2.14")
+	posing.Pages["/api/v2/"] = contract.Page{Body: strings.Replace(posing.Pages["/api/v2/"].Body, samsungOther, samsung.DefaultMAC, 1)}
 	for name, tc := range map[string]struct {
 		devices []contract.Device
 		off     string
@@ -75,6 +80,8 @@ func TestRelocation187FollowsTheSavedSamsung(t *testing.T) {
 		"reused, and the search is off":      {[]contract.Device{was, is}, "1", false, samsungGone},
 		"silent, and the search is off":      {[]contract.Device{is}, "1", false, ""},
 		"silent, and only another TV around": {[]contract.Device{anotherSamsung("192.0.2.14")}, "", false, ""},
+		"silent, and another poses as it":    {[]contract.Device{posing}, "", false, ""},
+		"reused, and another poses as it":    {[]contract.Device{was, posing}, "", false, samsungGone},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h, before := samsungHome(t)

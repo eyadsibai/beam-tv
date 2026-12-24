@@ -104,10 +104,11 @@ On an LG TV that has just woken, casting retries renderer discovery within a min
 
 If a different device answers and Rimokon can't find a match, check the address on your TV and run `rimokon setup <ip>`. Enter its saved name and approve replacing it only if you recognise the LG. If pairing fails, Rimokon restores the previous settings and key. Tailscale and other routed networks can hide the neighbour's MAC address. In that case you can still use the configured address. Rimokon won't replace a known address based on an unknown MAC. An explicit `LGTV_HOST` still selects the address you give it.
 
-**Samsung:** the MAC address is checked before anything is sent to the TV. If nothing answers at the saved address or another TV does, Rimokon sends one search for Samsung TVs to the local network, for at most 2 seconds. It uses the TV with the saved MAC address, and saves its new address under that TV's name. Another TV never gets the pairing token or a command: Rimokon says that another device answers there. If the other TV has replaced yours, run `rimokon setup <ip>`, enter the saved name and approve replacing it.
+**Samsung:** the MAC address is checked before anything is sent to the TV. If nothing answers at the saved address or another TV does, Rimokon sends one search for Samsung TVs to the local network, for at most 2 seconds. It uses the TV only when this computer's own neighbour table has the saved MAC address for it, whatever the TV says of itself, and saves its new address under that TV's name. Another TV never gets the pairing token or a command: Rimokon says that another device answers there. If the other TV has replaced yours, run `rimokon setup <ip>`, enter the saved name and approve replacing it.
 
 - `rimokon status` only says that another TV is there. It never searches.
 - A firewall on this computer can block the answer from the new address. Then run `rimokon setup`, which asks each address.
+- A TV on a cable that was saved with its Wi-Fi's MAC address isn't followed: this computer sees the cable's. Commands work as before while its address stays the same. Run `rimokon setup` when it changes.
 - When a MAC address isn't known (none saved, or the TV is behind a router), the saved address is used as it is.
 - With discovery disabled, or an address given by `SAMSUNGTV_HOST`, Rimokon doesn't search.
 

@@ -9,7 +9,7 @@ import (
 )
 
 // lookFor asks the device at 127.77.0.3 as the multicast group, and one beside it that must hear nothing.
-func lookFor(t *testing.T, ctx context.Context, reply string, may func([]byte) bool, is func(context.Context, string) bool) string {
+func lookFor(t *testing.T, ctx context.Context, reply string, is func(context.Context, string) bool) string {
 	t.Helper()
 	t.Setenv("BEAM_NO_DISCOVERY", "0")
 	n := loopbackNet(t)
@@ -17,14 +17,12 @@ func lookFor(t *testing.T, ctx context.Context, reply string, may func([]byte) b
 	device(t, "127.77.0.6", port, func(int, []byte) []string { t.Error("asked address by address"); return nil })
 	s := quick(port, "ask")
 	s.group = netip.AddrPortFrom(netip.MustParseAddr("127.77.0.3"), uint16(port))
-	return lookAgain(ctx, []Network{n}, s, may, is)
+	return lookAgain(ctx, []Network{n}, s, is)
 }
-
-func anything([]byte) bool { return true }
 
 func TestLookAgain(t *testing.T) {
 	start := time.Now()
-	if got := lookFor(t, context.Background(), "me", func(p []byte) bool { return string(p) == "me" },
+	if got := lookFor(t, context.Background(), "me",
 		func(_ context.Context, host string) bool { return host == "127.77.0.3" }); got != "127.77.0.3" {
 		t.Errorf("found %q", got)
 	}
@@ -33,19 +31,14 @@ func TestLookAgain(t *testing.T) {
 	}
 }
 
-// Something that isn't the one is asked once, however often it answers; nothing that can't be is.
+// Something that isn't the one is asked once, however often it answers.
 func TestLookAgainForAnother(t *testing.T) {
 	var mu sync.Mutex
 	asked := 0
 	ctx, stop := context.WithTimeout(context.Background(), 700*time.Millisecond)
 	defer stop()
 	is := func(context.Context, string) bool { mu.Lock(); defer mu.Unlock(); asked++; return false }
-	if got := lookFor(t, ctx, "other", anything, is); got != "" || asked != 1 {
-		t.Errorf("found %q, asked %d times", got, asked)
-	}
-	ctx, stop = context.WithTimeout(context.Background(), 700*time.Millisecond)
-	defer stop()
-	if got := lookFor(t, ctx, "other", func([]byte) bool { return false }, is); got != "" || asked != 1 {
+	if got := lookFor(t, ctx, "other", is); got != "" || asked != 1 {
 		t.Errorf("found %q, asked %d times", got, asked)
 	}
 }
@@ -54,7 +47,7 @@ func TestLookAgainForAnother(t *testing.T) {
 func TestLookAgainEnds(t *testing.T) {
 	start := time.Now()
 	hangs := func(ctx context.Context, _ string) bool { <-ctx.Done(); return false }
-	if got := lookFor(t, context.Background(), "me", anything, hangs); got != "" {
+	if got := lookFor(t, context.Background(), "me", hangs); got != "" {
 		t.Errorf("found %q", got)
 	}
 	if d := time.Since(start); d > againFor+3*time.Second {

@@ -16,8 +16,9 @@ import (
 // has one of its own.
 type spot struct {
 	mu     sync.Mutex
-	host   string // where something answered that isn't another TV, "" until then
-	looked bool   // it was looked for elsewhere, which is done once
+	moved  string    // where it was found instead of the address saved, "" while it wasn't
+	asked  time.Time // when something that isn't another TV last answered at its address
+	looked time.Time // when it was last looked for elsewhere
 }
 
 // They're variables so the tests can stand in for the network.
@@ -31,10 +32,23 @@ const (
 	identityWait = 2 * time.Second // for the TV to say which it is
 )
 
+// How long an answer to who's there holds, and how long after a search the next may come. A short
+// command searches once at most. A program that stays open asks again, as the address may be another
+// TV's by then. The tests change them.
+var (
+	trusted     = 5 * time.Second
+	searchEvery = time.Minute
+)
+
 // where is the TV's address, asked before anything goes to the TV. Another TV there is
 // follow.ErrAnother, unless this one is found elsewhere. One that can't be told, with no MAC address
 // saved, say, is taken for the TV. An address SAMSUNGTV_HOST gives is never left for another.
-func (d *Driver) where(ctx context.Context) (string, error) {
+func (d *Driver) where(ctx context.Context) (string, error) { return d.find(ctx, trusted) }
+
+// whereNow is where for what shows the TV's token: who's there is asked each time.
+func (d *Driver) whereNow(ctx context.Context) (string, error) { return d.find(ctx, 0) }
+
+func (d *Driver) find(ctx context.Context, trust time.Duration) (string, error) {
 	h, err := d.address()
 	if err != nil || d.elsewhere() || config.NormMAC(d.mac) == "" {
 		return h, err
@@ -45,28 +59,28 @@ func (d *Driver) where(ctx context.Context) (string, error) {
 	}
 	at.mu.Lock()
 	defer at.mu.Unlock()
-	if at.host != "" {
-		return at.host, nil
+	if at.moved != "" && override() == "" {
+		h = at.moved
+	}
+	if time.Since(at.asked) < trust {
+		return h, nil
 	}
 	answers := false
 	way := follow.Way{Saved: h, Answers: func() bool {
 		answers = discover.Knock(h, d.infoPort, knockWait)
 		return answers
 	}}
-	if override() == "" && !at.looked {
+	if override() == "" && (at.looked.IsZero() || time.Since(at.looked) >= searchEvery) {
 		way.Find = func(ctx context.Context) string {
-			at.looked = true
-			return again(ctx, func(ctx context.Context, host string) bool {
-				in, ok := d.deviceInfo(ctx, host, identityWait)
-				return ok && d.whose(in, macOf(host)) == same
-			})
+			defer func() { at.looked = time.Now() }()
+			return again(ctx, d.proven)
 		}
 	}
 	host := h
 	err = way.Use(ctx, func(there string) error {
 		host = there
 		if there != h {
-			at.host = there
+			at.moved, at.asked = there, time.Now()
 			follow.Remember("samsung", d.name, h, there)
 			return nil
 		}
@@ -77,20 +91,28 @@ func (d *Driver) where(ctx context.Context) (string, error) {
 			return follow.ErrAnother
 		}
 		if ctx.Err() == nil {
-			at.host = h
+			at.asked = time.Now()
 		}
 		return nil
 	})
 	return host, err
 }
 
+// proven says whether what answered a search at host is the TV, by the neighbour table alone. What it
+// says of itself proves nothing: while the TV is off, anything on the network can give its MAC
+// address, and would get its token. Knocking first puts it in the table.
+func (d *Driver) proven(_ context.Context, host string) bool {
+	discover.Knock(host, d.infoPort, knockWait)
+	return discover.SameMAC(macOf(host), d.mac)
+}
+
 // now is the address last used, for a message or a note.
 func (d *Driver) now() string {
-	if at := d.at; at != nil && !d.elsewhere() {
+	if at := d.at; at != nil && override() == "" {
 		at.mu.Lock()
 		defer at.mu.Unlock()
-		if at.host != "" {
-			return at.host
+		if at.moved != "" {
+			return at.moved
 		}
 	}
 	h, _ := d.address()
