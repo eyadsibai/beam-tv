@@ -499,6 +499,7 @@ func (a ownApp) load(handed) error               { return nil }
 func (a ownApp) stop()                           { a.tell("stop") }
 func (a ownApp) pause()                          { a.tell("pause") }
 func (a ownApp) play(time.Duration)              { a.tell("play") }
+func (a ownApp) played() toPlay                  { return toPlay{} }
 func (a ownApp) seek(float64) bool               { return false }
 func (a ownApp) look() looked                    { return looked{state: "?"} }
 func (a ownApp) place() (float64, bool, float64) { return 0, false, 0 }
