@@ -20,6 +20,7 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/discover"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/naming"
 )
 
 // waitTV is beam wait-tv [secs]: waits until the TV answers.
@@ -28,12 +29,12 @@ func (b *beam) waitTV(ctx context.Context, name string, args []string) int {
 	if len(args) > 0 {
 		n, err := strconv.Atoi(args[0])
 		if err != nil || !py.IsDigits(args[0]) || n > 1<<20 {
-			return b.die("usage: beam wait-tv [seconds]")
+			return b.die("usage: rimokon wait-tv [seconds]")
 		}
 		secs = n
 	}
 	if !b.hasAddress(name) {
-		return b.die(fmt.Sprintf("set the TV's host in %s (or run: beam setup)", config.ConfigFile()))
+		return b.die(fmt.Sprintf("set the TV's host in %s (or run: rimokon setup)", config.ConfigFile()))
 	}
 	return b.stoppably(ctx, func(ctx context.Context) int {
 		fmt.Fprintf(b.stdout, "waiting for the TV (up to %ds)...\n", secs)
@@ -125,7 +126,7 @@ func (b *beam) firewall(ctx context.Context, name, action string) int {
 	}
 	if runtime.GOOS == "darwin" {
 		fmt.Fprint(b.stdout, "On a Mac there's nothing to add. When macOS asks about incoming connections,\n"+
-			"allow beam-core for casting.\n")
+			"allow rimokon for casting.\n")
 		return 0
 	}
 	if !ufwIsOn(ctx) {
@@ -151,11 +152,11 @@ func (b *beam) firewall(ctx context.Context, name, action string) int {
 		}
 	}
 	if host == "" {
-		return b.die(fmt.Sprintf("set the TV's host in %s (or run: beam setup)", config.ConfigFile()))
+		return b.die(fmt.Sprintf("set the TV's host in %s (or run: rimokon setup)", config.ConfigFile()))
 	}
 	ip, err := netip.ParseAddr(host)
 	if err != nil || ip.Zone() != "" {
-		return b.die(fmt.Sprintf("%s is set up as %s; a firewall rule needs its address, in numbers (or run: beam setup)",
+		return b.die(fmt.Sprintf("%s is set up as %s; a firewall rule needs its address, in numbers (or run: rimokon setup)",
 			cmp.Or(name, "the TV"), discover.Clean(host)))
 	}
 	file, anywhere := ufwRules(ip)
@@ -180,7 +181,7 @@ func (b *beam) firewall(ctx context.Context, name, action string) int {
 	}
 	port := strconv.Itoa(discover.CastingPort())
 	rule := []string{"allow", "from", ip.String(), "to", "any", "port", port}
-	what := "beam cast (tcp+udp " + port + ")"
+	what := "rimokon cast (tcp+udp " + port + ")"
 	there := lets(port)
 	switch {
 	case action == "remove" && there:
@@ -193,7 +194,7 @@ func (b *beam) firewall(ctx context.Context, name, action string) int {
 		fmt.Fprintln(b.stdout, "ok:       "+what)
 	default:
 		fmt.Fprintln(b.stdout, "adding:   "+what)
-		if !b.sudo(ctx, io.Discard, append(append([]string{"ufw"}, rule...), "comment", "beam: "+what)...) {
+		if !b.sudo(ctx, io.Discard, append(append([]string{"ufw"}, rule...), "comment", naming.New+": "+what)...) {
 			return b.die("ufw didn't add it, so the TV still can't reach this machine")
 		}
 		fmt.Fprintf(b.stdout, "done. %s can now reach this machine for casting.\n", ip)

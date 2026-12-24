@@ -112,6 +112,12 @@ func TestSpeakerJourneyAllowlistRefusesPowerAndLargeSteps(t *testing.T) {
 			t.Errorf("unlinked allowlist %v = %v, want %v", tc.args, got, tc.want)
 		}
 	}
+	// The Home screen is put back with its key.
+	home := []string{"tv", "key", "HOME"}
+	same(t, allowedArgs(r, home), false)
+	r.savedTV.App = "com.webos.app.home"
+	same(t, allowedArgs(r, home), true)
+	same(t, allowedArgs(r, []string{"tv", "app", "com.webos.app.home"}), false)
 }
 
 type fakeSpeakerSetup struct {

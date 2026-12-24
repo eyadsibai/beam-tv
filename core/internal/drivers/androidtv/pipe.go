@@ -14,9 +14,10 @@ import (
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
 	"github.com/eyadsibai/beam-tv/core/internal/drivers/androidtv/remotev2"
-	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/jsonv"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/term"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/textfmt"
 )
 
 // beam pipe: one connection driven from stdin, for the bar's remote. Commands in, one a
@@ -108,7 +109,7 @@ type pipe struct {
 }
 
 // emit writes a JSON line, with p.mu held.
-func (p *pipe) emit(o *py.Object) { io.WriteString(p.out, py.Dumps(o, true)+"\n") }
+func (p *pipe) emit(o *jsonv.Object) { io.WriteString(p.out, jsonv.Dumps(o, true)+"\n") }
 
 func (p *pipe) power(on bool) {
 	now := "Standby"
@@ -118,14 +119,14 @@ func (p *pipe) power(on bool) {
 	}
 	if now != p.said.power {
 		p.said.power = now
-		p.emit(py.NewObject().Set("power", now))
+		p.emit(jsonv.NewObject().Set("power", now))
 	}
 }
 
 func (p *pipe) app(app string) {
 	if app != "" && app != p.said.app {
 		p.said.app = app
-		p.emit(py.NewObject().Set("app", app).Set("grid", ""))
+		p.emit(jsonv.NewObject().Set("app", app).Set("grid", ""))
 	}
 }
 
@@ -149,6 +150,7 @@ func (p *pipe) say(format string, a ...any) {
 
 // Pipe runs the pipe (device.Piper).
 func (s *session) Pipe(ctx context.Context, in io.Reader, out io.Writer) (err error) {
+	s.audioSettings.WarnOnInvalidConfig(s.d.stderr, "androidtv pipe")
 	start := time.Now()
 	beamlog.LogSafe("beam-core", "INFO", "androidtv pipe: opened for the TV", "")
 	defer func() {
@@ -172,7 +174,7 @@ func (s *session) Pipe(ctx context.Context, in io.Reader, out io.Writer) (err er
 	s.ev.on, s.ev.live = p.event, true
 	s.ev.mu.Unlock()
 	st := s.r.State()
-	p.emit(py.NewObject().Set("ready", true).Set("keyboard", true).Set("pad", "dpad"))
+	p.emit(jsonv.NewObject().Set("ready", true).Set("keyboard", true).Set("pad", "dpad"))
 	p.power(st.On)
 	p.app(st.App)
 	p.mu.Unlock()
@@ -212,7 +214,7 @@ func (s *session) Pipe(ctx context.Context, in io.Reader, out io.Writer) (err er
 			case <-ctx.Done():
 				return
 			case k := <-arrows:
-				s.press(k) // one that fails ends the connection, and so the pipe (s.r.Done)
+				s.press(ctx, k) // one that fails ends the connection, and so the pipe (s.r.Done)
 				sleep(ctx, arrowGap)
 				waiting.Add(-1)
 			}
@@ -239,7 +241,7 @@ func (s *session) Pipe(ctx context.Context, in io.Reader, out io.Writer) (err er
 			line, err := r.ReadBytes('\n')
 			if len(line) > 0 {
 				select {
-				case lines <- strings.TrimRight(py.DecodeIgnore(line), "\n"):
+				case lines <- strings.TrimRight(textfmt.DecodeIgnore(line), "\n"):
 				case <-quit:
 					return
 				}
@@ -255,7 +257,7 @@ func (s *session) Pipe(ctx context.Context, in io.Reader, out io.Writer) (err er
 		cmd, rest, _ := strings.Cut(line, " ")
 		switch cmd {
 		case "move":
-			f := py.Fields(rest)
+			f := textfmt.Fields(rest)
 			if len(f) < 2 {
 				return fmt.Errorf("not enough values to unpack (expected 2, got %d)", len(f))
 			}
@@ -287,20 +289,20 @@ func (s *session) Pipe(ctx context.Context, in io.Reader, out io.Writer) (err er
 		switch cmd {
 		case "key":
 			if rest != "" {
-				return s.press(rest)
+				return s.press(ctx, rest)
 			}
 		case "text":
 			if rest != "" {
 				return s.text(rest)
 			}
 		case "enter":
-			return s.press("ENTER")
+			return s.press(ctx, "ENTER")
 		case "del":
 			n := int64(1)
 			if rest != "" {
-				v, ok := py.Int(rest)
+				v, ok := textfmt.Int(rest)
 				if !ok {
-					return fmt.Errorf("invalid literal for int() with base 10: %s", py.Repr(rest))
+					return fmt.Errorf("invalid literal for int() with base 10: %s", textfmt.Repr(rest))
 				}
 				if !v.IsInt64() {
 					return errors.New("that's too many")
@@ -308,7 +310,7 @@ func (s *session) Pipe(ctx context.Context, in io.Reader, out io.Writer) (err er
 				n = max(1, v.Int64())
 			}
 			for ; n > 0 && ctx.Err() == nil; n-- {
-				if err := s.press("DEL"); err != nil {
+				if err := s.press(ctx, "DEL"); err != nil {
 					return err
 				}
 			}
@@ -324,7 +326,7 @@ func (s *session) Pipe(ctx context.Context, in io.Reader, out io.Writer) (err er
 			}
 		case "click":
 			pad.x, pad.y = 0, 0
-			return s.press("ENTER")
+			return s.press(ctx, "ENTER")
 		case "seek":
 			if watch == nil {
 				select {
@@ -371,11 +373,11 @@ func inBackground(tasks *sync.WaitGroup, f func()) {
 }
 
 func number(s string) (float64, error) {
-	f, ok := py.ParseFloat(s)
+	f, ok := textfmt.ParseFloat(s)
 	if !ok {
-		return 0, fmt.Errorf("could not convert string to float: %s", py.Repr(s))
+		return 0, fmt.Errorf("could not convert string to float: %s", textfmt.Repr(s))
 	}
-	if strings.EqualFold(strings.TrimLeft(py.Strip(s), "+-"), "nan") { // (ParseFloat gives -Inf)
+	if strings.EqualFold(strings.TrimLeft(textfmt.Strip(s), "+-"), "nan") { // (ParseFloat gives -Inf)
 		return math.NaN(), nil
 	}
 	return f, nil
@@ -434,7 +436,7 @@ func (w *playWatch) tell() {
 		return
 	}
 	w.last, w.spoke = cur, true
-	w.p.emit(py.NewObject().Set("playing", device.PlayingJSON(cur)))
+	w.p.emit(jsonv.NewObject().Set("playing", device.PlayingJSON(cur)))
 }
 
 func (w *playWatch) run(ctx context.Context) {

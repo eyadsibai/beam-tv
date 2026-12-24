@@ -44,7 +44,7 @@ Build only on what's shared, and add to `shared/` whatever a second driver would
 
 Report failures with the typed errors. `cli` turns them into words and exit codes in one place (`report` in `internal/cli/commands.go`), so a driver never prints:
 
-- **`ErrUnsupported`**: the kind of TV can't do this at all (Samsung can't list its inputs). Return `device.Unsupported("list its inputs")`, from any method, `Connect` included. `beam` says `beam: the <tv> (<kind>) can't list its inputs`, exit 2, the same line for every kind.
+- **`ErrUnsupported`**: the kind of TV can't do this at all (Samsung can't list its inputs). Return `device.Unsupported("list its inputs")`, from any method, `Connect` included. `beam` says `beam: the <tv> (<kind>) can't list its inputs`, exit 2, the same line for every kind. A kind with no apps, inputs or keys at all can embed `device.NoApps`, `device.NoInputs` or `device.NoKeys` in its session instead of writing those methods (CEC, Chromecast and DLNA do); a method the driver defines itself wins.
 - **`ErrCantDo`**: the TV can't do it now, for a reason the user can fix (no MAC address saved yet, no media control by that name). Said in the kind's voice, exit 1.
 - **`ErrSaid`**: the driver has said it all on its output (`beam tv adb status` when it isn't set up): exit 1, nothing more printed.
 - **`ErrOff`, `ErrUnreachable`, `ErrNoAnswer`, `ErrRefused`, `ErrBadReply`, `ErrNotPaired`, `ErrBusy`**: said in the kind's voice, exit 1. `ErrBusy` is another command using what only one can use at a time (HDMI-CEC's adapter); the pipe asks again later. A refused or unanswered request reads `<tool>: <command> failed: <why>` when the voice says so (section 3).
@@ -130,7 +130,7 @@ Each kind is added to `speakerVoices` (`cli/speaker.go`) in the PR that lands it
 
 ## 4. The contract tests
 
-A contract test runs the real `beam`, in a scratch home whose TV is a simulator, and checks stdout, stderr, the exit code and what the TV got, byte for byte. Write a new kind's in Go, as below. The kinds that came from Python have theirs in `tests/contract/` until each moves ([#197](https://github.com/eyadsibai/beam-tv/issues/197)); that's the second half of this section.
+A contract test runs the real `beam`, in a scratch home whose TV is a simulator, and checks stdout, stderr, the exit code and what the TV got, byte for byte. Write a new kind's in Go, as below. The kinds that came from Python have theirs in `tests/contract/` until each moves ([#197](https://github.com/eyadsibai/rimokon/issues/197)); that's the second half of this section.
 
 ### In Go
 

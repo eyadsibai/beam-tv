@@ -1,6 +1,8 @@
 # Beam settings in TOML
 
-Approved for [#326](https://github.com/eyadsibai/beam-tv/issues/326), v0.11.0, with the maintainer’s [final conversion policy](https://github.com/eyadsibai/beam-tv/pull/620#issuecomment-7893704731). The user configuration is TOML only. The one-time converter and old-file stop message are temporary for v0.11.0 and will be removed in v0.12.0.
+> Rimokon was called Beam when this was written, and the old name is kept here.
+
+Approved for [#326](https://github.com/eyadsibai/beam-tv/issues/326), v0.11.0, with the maintainer’s [final conversion policy](https://github.com/eyadsibai/beam-tv/pull/620#issuecomment-7893704731). The user configuration is TOML only. The one-time converter and old-file stop message are temporary: added in v0.11.0, they will be removed in a later release (moved from v0.12.0 on 2026-12-22, since v0.11.0 and v0.12.0 shipped the same day; #621).
 
 ## 1. File and schema
 

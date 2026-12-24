@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/naming"
 )
 
 // The tests in core/internal/contract/mcp run the server end to end. These cover failures
@@ -81,7 +82,7 @@ func TestACommandThatTakesTooLong(t *testing.T) {
 	b := stubBeam(t, "sleep 60")
 	began := time.Now()
 	got := b.do(context.Background(), 500*time.Millisecond, "", "", "status", "--json")
-	if want := (outcome{"beam status --json: no answer within 0.5 s", true}); got != want {
+	if want := (outcome{"rimokon status --json: no answer within 0.5 s", true}); got != want {
 		t.Errorf("%+v", got)
 	}
 	if took := time.Since(began); took > 10*time.Second {
@@ -93,7 +94,7 @@ func TestACommandThatTakesTooLong(t *testing.T) {
 func TestPowerOnWaits(t *testing.T) {
 	b := stubBeam(t, `case "$*" in "tv on") echo on ;; "tvs --json") echo '[{"name": "a"}]' ;; "-t a tv on") echo a on ;; *) echo "$*" >&2; exit 1 ;; esac`)
 	got, err := call(t, b, "power_on", `{"wait": true}`)
-	if want := (outcome{"on\nbeam wait-tv 40 failed: wait-tv 40", true}); got != want || err != nil {
+	if want := (outcome{"on\nrimokon wait-tv 40 failed: wait-tv 40", true}); got != want || err != nil {
 		t.Errorf("%+v, %v", got, err)
 	}
 	if got, err := call(t, b, "power_on", `{"tv": "a"}`); got != (outcome{"a on", false}) || err != nil {
@@ -105,12 +106,12 @@ func TestPowerOnWaits(t *testing.T) {
 func TestListsThatArent(t *testing.T) {
 	for _, says := range []string{"", "{}", "[1]", "nonsense"} {
 		got, err := call(t, stubBeam(t, "echo '"+says+"'"), "status", `{"tv": "a"}`)
-		if got != (outcome{"couldn't list the TVs (beam tvs --json failed)", true}) || err != nil {
+		if got != (outcome{"couldn't list the TVs (rimokon tvs --json failed)", true}) || err != nil {
 			t.Errorf("%q: %+v, %v", says, got, err)
 		}
 	}
 	_, err := call(t, stubBeam(t, "echo '[]'"), "status", `{"tv": "a"}`)
-	if err == nil || err.Error() != "no TV called 'a'; the TVs are: none (run beam setup)" {
+	if err == nil || err.Error() != "no TV called 'a'; the TVs are: none (run rimokon setup)" {
 		t.Error(err)
 	}
 	_, err = call(t, stubBeam(t, "exit 1"), "run_scene", `{"name": "movie"}`)
@@ -172,6 +173,30 @@ func TestAFaultInATool(t *testing.T) {
 		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"run_scene","arguments":{"name":"movie"}}}` + "\n"))
 	if want := `{"content":[{"text":"run_scene: internal error","type":"text"}],"isError":true}`; !strings.Contains(out.bytes.String(), want) {
 		t.Error(out.bytes.String())
+	}
+}
+
+// What it prints of a fault starts with the name the program was run as.
+func TestAFaultSaysWhichProgram(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	t.Setenv("BEAM_STARTED", "1")
+	defer naming.Start(naming.New, nil, os.Stderr)
+	b := stubBeam(t, "echo movie")
+	b.IsCommand = nil
+	for _, name := range []string{naming.Old, naming.New} {
+		naming.Start(name, nil, os.Stderr)
+		said, err := os.Create(filepath.Join(t.TempDir(), "stderr"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		stderr := os.Stderr
+		os.Stderr = said
+		(&Server{Beam: b}).run(t.Context(), tools["run_scene"], py.NewObject().Set("name", "movie"))
+		os.Stderr = stderr
+		said.Close()
+		if got, _ := os.ReadFile(said.Name()); !strings.HasPrefix(string(got), name+" mcp: error in run_scene: ") {
+			t.Errorf("run as %s: %q", name, got)
+		}
 	}
 }
 

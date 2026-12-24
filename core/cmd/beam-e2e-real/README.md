@@ -19,7 +19,7 @@ restoration after each journey and after signals.
 | --- | --- |
 | Directed LG, 21 journeys | `BEAM_E2E_WOL=1` (IPv4 and saved unicast MAC required) |
 | Directed Sonos, 8 journeys | `BEAM_E2E_SPEAKER=<saved Sonos name>` with an already-on LG |
-| Generic LG, 31 journeys | `BEAM_E2E_GENERIC=1`; LG must already be on if WOL is not authorized |
+| Generic LG, 36 journeys | `BEAM_E2E_GENERIC=1`; LG must already be on if WOL is not authorized |
 
 The generic mode retains the simulator-only skips and additionally supports
 separately authorized journeys. Each requires its own flag:
@@ -47,6 +47,45 @@ separately authorized journeys. Each requires its own flag:
 - `BEAM_E2E_DEVMODE=1` authorizes a read-only Developer Mode session check.
   It copies the saved token into scratch if present. The old opt-out
   `BEAM_E2E_SKIP_DEVMODE=1` suppresses this case.
+
+Five more run only when `BEAM_E2E_RUN` names them, as `BEAM_E2E_RUN=timing`
+does: `timing_of_starts`, `timing_of_pauses`, `timing_of_quick_pauses`,
+`timing_of_seeks` and `timing_of_seeks_then_pauses`, about 8 minutes in all
+(1 to 2 each). They check `cast status` against the TV's own
+clock (#666). Each casts a silent 200-second clip, and asks Beam and the TV's
+DLNA player where it is four times a second as it:
+
+- starts three times in a row, each with a new caster, and gives the seconds
+  until status says playing and until the TV's clock moves.
+- pauses ten times in normal play. Status may move on once in a pause, by a
+  second and within 2 s; it never goes back, and ends on the TV's second or the
+  one after.
+- pauses, resumes and pauses again within 4 s, three times. The same, but the
+  step may take 6 s.
+- seeks ten times, five forward and five back, then runs `cast prev`. Status
+  never goes back, and shows no second for over 1.9 s (or the TV's own longest).
+  Once the TV plays past the target, status is within a second of it. One sample
+  may be two off, or more of them for half a second in all. The clip has a keyframe
+  every 10 s, and two targets, 35 and 117, are between them: a TV may land on the
+  one before. Status then has to go there, once, within 2.5 s of the TV saying so.
+- seeks four times, each with a pause 1 to 2 s later and a resume 3 s after that.
+  Status never goes back, and follows the resumed TV as it does after a seek. An
+  LG that starts 0.8 s late both times takes it back by two seconds, once: a
+  known limit of #730, not a new fault.
+
+Every sample goes to standard error as
+`e2e: sample <seconds> <beam or tv> <state> <second> <seconds to answer>`, then a
+line for each action, `ok` or `WRONG`. A pause nobody asked Beam for, from the TV's
+own remote say, gets a line too. The TV has two answers, `0.12+0.03`: its
+state, then its position. The samples begin with the load, once a second until it
+plays; until then `app` lines have the app on screen and the TV's power.
+
+A cast has 75 s to play, as Beam's own error comes at 60 s: without that error, the
+TV didn't answer in time. The casters run with `CAST_DEBUG=1`. If anything fails
+or is `WRONG`, and after each of the three starts, the TV's power and app follow, and what
+`daemon.log` and `beam.log` have had since the load, with the TV's answer to Play.
+Keep it all with `2>timing.log`. None of it gives an IPv4 address, a MAC or the
+TV's address.
 
 Without `BEAM_E2E_WOL=1`, the generic runner refuses power cycles and removes
 the saved MAC from its scratch profile. Beam learns the MAC again from the
@@ -119,9 +158,10 @@ after a wake.
   pass a TV that has stopped (#629); then after each of `seek 30`, `seek +10` and
   `seek -5`, the first `cast status` that plays, within 5 s, must read from
   the target less 1 s to the target plus the time since the position was read
-  before the seek plus 3 s. The caster shows the landing at once, and holds the
-  bare target for 4 s while the TV plays on. Then `cast stop` must bring back
-  the app from before.
+  before the seek plus 3 s. The caster shows the landing at once, and goes on
+  from it for the 4 s it doesn't believe the TV after a seek (#645; before, it
+  held the bare target, which the check also allows). Then `cast stop` must
+  bring back the app from before.
 - `cast_a_queue_next_jump_and_prev` casts two such clips, then runs `cast next`,
   `cast jump 1`, and `cast next` then at once `cast prev` (which restarts a
   video it has played 10 s of, instead of going back). After each of next,
@@ -133,16 +173,21 @@ after a wake.
   STOPPED, then TRANSITIONING, with slow replies, so `cast status` must say
   `starting` until the TV plays the new video. A video it has played before
   it loads as the real one did (#636): STOPPED, then PLAYING at once, its
-  clock saying 0:00 for 7 s as it plays and about 2.5 s behind after that, so
-  `cast status` must count on from when that PLAYING is believed. The fakes
+  clock saying 0:00 for 7 s as it plays. The fakes have one clock, which
+  starts 2.5 s after that PLAYING, and say where it is after the 7 s; what
+  they say they have played starts that late too. `cast status` must count on
+  from when that PLAYING is believed. The fakes
   know a file as played before by its name (the caster's
   `/file/<token>/<name>` address), so `jump 1`, the second `next` and `prev`
   load as played before. A conversion's address has a new `n=` for each load,
   so the fakes load every conversion as a first load: a played-before
-  conversion is only checked on a real TV.
+  conversion is only checked on a real TV. After a seek as it plays (`prev`
+  over 10 s into a video, say), the fakes' clock goes on from the target
+  1.5 s after the seek, as the real one's did (#645). This journey's `prev`
+  comes too soon for that; the LG caster contract test checks it.
 - The power-off journey also requires `tv vol` to fail, while the TV doesn't
   answer, within 25 s (the LG driver waits 14 s for a connection) and with
-  "Is it on? Try: beam on" said once: no retry loop.
+  "Is it on? Try: rimokon on" said once: no retry loop.
 - `sound_right_after_wake_on_lan` (wake required) leaves the TV off for a
   minute, runs `beam on` and `wait-tv 40`, then at once `vol` (at the level it
   had), `mute`, `unmute` and `status`. At most one may fail, with a one-line
@@ -177,7 +222,12 @@ From the repository root, `tests/e2e/run -v` runs the native simulator
 and directed fake-device suites against the built Beam. Set
 `BEAM_E2E_BEAM` to the absolute path to test a specific staged executable.
 An unfiltered run requires the actual native LG and Sonos simulator,
-in-flight signal restoration drill, directed LG, Sonos and generic PASS markers.
+in-flight signal restoration drill, directed LG, Sonos and generic PASS markers,
+and the timing checks'.
+
+The timing checks (`TestTiming...`) mostly wait on a video's own clock, so an
+unfiltered run has them beside the directed suite, in a private network of
+their own. With `-k` or `-run`, they run in turn with the others.
 
 Use Linux with working unprivileged user namespaces, including a Linux
 VM or container. The old simulator fallback without a private network

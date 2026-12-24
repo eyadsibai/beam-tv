@@ -12,5 +12,5 @@ func TestMain(m *testing.M) { contract.Main(m, nil) }
 func TestOffLinux_ItNeedsLinux(t *testing.T) {
 	t.Parallel()
 	h := contract.New(t)
-	h.Beam("mpris").Want(1, "", "beam: beam mpris needs Linux (MPRIS is a D-Bus interface)\n")
+	h.Beam("mpris").Want(1, "", "beam: rimokon mpris needs Linux (MPRIS is a D-Bus interface)\n")
 }

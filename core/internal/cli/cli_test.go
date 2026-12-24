@@ -196,12 +196,12 @@ func TestStandaloneDispatch(t *testing.T) {
 		code      int
 		out, errs string
 	}{
-		{[]string{"-t"}, 2, "", "beam: -t needs a TV name\n"},
-		{[]string{"--sonos"}, 2, "", "beam: --sonos needs a speaker name\n"},
-		{[]string{"-t", "sam", "tv", "find"}, 0, "nothing found (see: beam setup --help)\n", "searching the network...\n"},
+		{[]string{"-t"}, 2, "", "rimokon: -t needs a TV name\n"},
+		{[]string{"--sonos"}, 2, "", "rimokon: --sonos needs a speaker name\n"},
+		{[]string{"-t", "sam", "tv", "find"}, 0, "nothing found (see: rimokon setup --help)\n", "searching the network...\n"},
 		{[]string{"-t", "kit", "tv", "cast", "pause"}, 0, "kit|pause|\n", ""},
 		{[]string{"-t", "box", "tv", "cast", "movie.mp4"}, 0, "box|play|movie.mp4\n", ""},
-		{[]string{"-t", "kit", "tv", "cast"}, 1, "", "beam: usage: beam cast <file|dir|url>... | --library <id>...  or  beam cast pause|next|status|...  (beam cast --help)\n"},
+		{[]string{"-t", "kit", "tv", "cast"}, 1, "", "rimokon: usage: rimokon cast <file|dir|url>... | --library <id>...  or  rimokon cast pause|next|status|...  (rimokon cast --help)\n"},
 	} {
 		code, out, errs, _ := runBeam(t, tc.args...)
 		if code != tc.code || out != tc.out || errs != tc.errs {
@@ -219,15 +219,15 @@ func TestDiscoverSettingsGuard(t *testing.T) {
 	for _, args := range [][]string{{"discover"}, {"tv", "find"}} {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {
 			called := false
-			findDevices = func(context.Context, string, io.Writer) []discover.Device {
+			findDevices = func(context.Context, string, io.Writer) ([]discover.Device, error) {
 				called = true
 				if got := os.Getenv("BEAM_NO_DISCOVERY"); got != "1" {
 					t.Errorf("search saw BEAM_NO_DISCOVERY=%q, want saved value 1", got)
 				}
-				return nil
+				return nil, nil
 			}
 			code, out, errs, _ := runBeam(t, args...)
-			if !called || code != 0 || out != "nothing found (see: beam setup --help)\n" ||
+			if !called || code != 0 || out != "nothing found (see: rimokon setup --help)\n" ||
 				errs != "searching the network...\n" {
 				t.Errorf("search called %v; exit %d, stdout %q, stderr %q", called, code, out, errs)
 			}
@@ -267,7 +267,7 @@ func TestTVCommandByKind(t *testing.T) {
 	sandbox(t, "default = 'sam'\n[tv.sam]\nkind = 'samsung'\nhost = '127.0.0.5'\n[tv.living]\nkind = 'lg'\nhost = '127.0.0.8'\n[tv.box]\nkind = 'dlna'\nhost = '127.0.0.4'\n[tv.lounge]\nkind = 'androidtv'\nhost = '127.0.0.9'\n[tv.kit]\nkind = 'chromecast'\nhost = '127.0.0.3'\n[tv.nowhere]\nkind = 'chromecast'\n")
 	t.Setenv("CAST_HOST", "")
 	cant := func(verb string) string {
-		return "beam: kit is a Google Cast device (kind chromecast): beam cast, vol, mute, and beam tv play, pause, " +
+		return "rimokon: kit is a Google Cast device (kind chromecast): rimokon cast, vol, mute, and rimokon tv play, pause, " +
 			"stop, youtube work; '" + verb + "' doesn't\n"
 	}
 	for _, c := range []struct {
@@ -279,17 +279,17 @@ func TestTVCommandByKind(t *testing.T) {
 	}{
 		{"sam", []string{"host"}, 0, "127.0.0.5\n", ""},
 		{"", []string{"host"}, 0, "127.0.0.5\n", ""},
-		{"sam", []string{"foreground"}, 1, "", "samsungtv: unknown command 'foreground'; see: beam tv --help\n"},
-		{"sam", []string{"cast"}, 1, "", "samsungtv: usage: beam tv cast <file|dir|url>...   (see: cast --help)\n"},
+		{"sam", []string{"foreground"}, 1, "", "samsungtv: unknown command 'foreground'; see: rimokon tv --help\n"},
+		{"sam", []string{"cast"}, 1, "", "samsungtv: usage: rimokon tv cast <file|dir|url>...   (see: cast --help)\n"},
 		{"sam", nil, 0, samsungHelp, ""},
 		{"living", []string{"host"}, 0, "127.0.0.8\n", ""},
 		{"living", nil, 0, tvHelpText, ""},
-		{"living", []string{"frob"}, 1, "", "lgtv: unknown command 'frob'; see: beam tv --help\n"},
+		{"living", []string{"frob"}, 1, "", "lgtv: unknown command 'frob'; see: rimokon tv --help\n"},
 		{"box", []string{"--help"}, 0, dlnaHelp, ""},
 		{"lounge", []string{"host"}, 0, "127.0.0.9\n", ""},
 		{"lounge", nil, 0, androidtvHelp + "\n", ""},
-		{"lounge", []string{"notify", "hi"}, 2, "", "beam: the lounge (androidtv) can't show a message\n"},
-		{"lounge", []string{"frob"}, 1, "", "androidtv: unknown command 'frob'; see: beam tv --help\n"},
+		{"lounge", []string{"notify", "hi"}, 2, "", "rimokon: the lounge (androidtv) can't show a message\n"},
+		{"lounge", []string{"frob"}, 1, "", "androidtv: unknown command 'frob'; see: rimokon tv --help\n"},
 		{"kit", []string{"host"}, 0, "127.0.0.3\n", ""},
 		{"kit", nil, 1, "", cant("")},
 		{"kit", []string{"--help"}, 0, chromecastHelp, ""},
@@ -297,8 +297,8 @@ func TestTVCommandByKind(t *testing.T) {
 		{"kit", []string{"apps", "--json"}, 1, "", cant("apps")},
 		{"kit", []string{"devmode"}, 1, "", cant("devmode")},
 		{"kit", []string{"frob"}, 1, "", cant("frob")},
-		{"kit", []string{"youtube"}, 1, "", "beam: usage: beam tv youtube <url|id>\n"},
-		{"nowhere", []string{"host"}, 1, "", "beam: set the TV's host in " + config.ConfigFile() + " (or run: beam setup)\n"},
+		{"kit", []string{"youtube"}, 1, "", "rimokon: usage: rimokon tv youtube <url|id>\n"},
+		{"nowhere", []string{"host"}, 1, "", "rimokon: set the TV's host in " + config.ConfigFile() + " (or run: rimokon setup)\n"},
 	} {
 		t.Setenv("BEAM_TV", c.tv)
 		code, out, errs, _ := runBeam(t, append([]string{"tv"}, c.args...)...)
@@ -312,7 +312,7 @@ func TestTVCommandByKind(t *testing.T) {
 func TestTVCommandWithNoTV(t *testing.T) {
 	sandbox(t, "")
 	code, out, errs, _ := runBeam(t, "tv", "frob")
-	if code != 1 || out != "" || errs != "lgtv: unknown command 'frob'; see: beam tv --help\n" {
+	if code != 1 || out != "" || errs != "lgtv: unknown command 'frob'; see: rimokon tv --help\n" {
 		t.Errorf("exit %d, %q %q", code, out, errs)
 	}
 	if code, out, errs, _ = runBeam(t, "tv", "--help"); code != 0 || out != tvHelpText || errs != "" {
@@ -348,7 +348,7 @@ func TestStatusHelpers(t *testing.T) {
 // A command gets its line in the log, preserving the existing component and redaction.
 func TestMainLogsTheCommand(t *testing.T) {
 	home := sandbox(t, "[tv.living]\nmac = 'aa:bb:cc:dd:ee:ff'\nkind = 'lg'\nhost = '127.0.0.1'\n")
-	log := filepath.Join(home, "state", "beam", "beam.log")
+	log := filepath.Join(home, "state", "rimokon", "beam.log")
 	stderr := os.Stderr
 	devnull, _ := os.Open(os.DevNull)
 	os.Stderr = devnull
@@ -374,7 +374,7 @@ func TestBrokenInstallLogsTheVerbOnly(t *testing.T) {
 	os.Stderr = devnull
 	code := Main([]string{"cast", "/home/me/secret film.mkv"})
 	os.Stderr = stderr
-	b, _ := os.ReadFile(filepath.Join(home, "state", "beam", "beam.log"))
+	b, _ := os.ReadFile(filepath.Join(home, "state", "rimokon", "beam.log"))
 	if code != 127 || strings.Contains(string(b), "secret") || !strings.Contains(string(b), "] cast: exit 127") {
 		t.Errorf("exit %d, log %q", code, b)
 	}
@@ -444,7 +444,7 @@ func (l lateTV) SearchYouTube(context.Context, string, func(string)) (string, er
 // running beam stops.
 func TestCtrlCAsACommandEnds(t *testing.T) {
 	for name, run := range map[string]func(c *command) int{
-		"pipe":   func(c *command) int { return c.pipe(context.Background()) },
+		"pipe":   func(c *command) int { return c.pipe(context.Background(), nil) },
 		"remote": func(c *command) int { return c.remote(context.Background()) },
 		"search": func(c *command) int { return c.searchOnTV(context.Background(), "rain") },
 		// any command for a TV over HDMI-CEC, which catches them for all it does

@@ -56,7 +56,7 @@ func (d *Doctor) checkCasting(ctx context.Context, r *Report, h house) {
 	rules6, err6 := os.ReadFile(d.root + "/etc/ufw/user6.rules")
 	if err != nil && err6 != nil {
 		r.add("casting", Skip, "firewall", "ufw is running but its rules can't be read without sudo",
-			"beam firewall   (checks and adds what's missing)")
+			"rimokon firewall   (checks and adds what's missing)")
 		return
 	}
 	for _, tv := range h.tvs {
@@ -85,7 +85,7 @@ func (d *Doctor) checkCasting(ctx context.Context, r *Report, h house) {
 				host+" to any port "+port)
 		default:
 			r.add("casting", Fail, title, "ufw blocks "+host+" from fetching what's cast (port "+port+")",
-				"beam -t "+name+" firewall")
+				"rimokon -t "+name+" firewall")
 		}
 	}
 }

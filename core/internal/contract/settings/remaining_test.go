@@ -138,8 +138,8 @@ func TestPublicSettingsCommandsAtOnce(t *testing.T) {
 func TestSettingsListsExactUsage(t *testing.T) {
 	h := newHome(t)
 	h.write(usual, nil)
-	h.Beam("tvs", "--yaml").Want(2, "", "beam: usage: beam tvs [--json]\n")
-	h.Beam("speakers", "arc").Want(2, "", "beam: usage: beam speakers [--json]\n")
+	h.Beam("tvs", "--yaml").Want(2, "", "beam: usage: rimokon tvs [--json]\n")
+	h.Beam("speakers", "arc").Want(2, "", "beam: usage: rimokon speakers [--json]\n")
 }
 
 func TestSettingsCommandsNameAnUnreadableFile(t *testing.T) {

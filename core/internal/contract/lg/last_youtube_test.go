@@ -11,8 +11,8 @@ import (
 	"time"
 )
 
-const lastSearchUsage = "beam: usage: beam youtube search [--on-tv] <query> | --stdin\n"
-const lastLinkNotSearch = "lgtv: that's a link, not a search: play it with beam tv youtube (a YouTube video) or beam cast (any other link)\n"
+const lastSearchUsage = "beam: usage: rimokon youtube search [--on-tv] <query> | --stdin\n"
+const lastLinkNotSearch = "lgtv: that's a link, not a search: play it with rimokon tv youtube (a YouTube video) or rimokon cast (any other link)\n"
 
 func TestLGPublicYouTubeSearch_Launch(t *testing.T) {
 	h := newTV(t)
@@ -218,7 +218,7 @@ exit 1`)
 		t.Errorf("malformed yt-dlp response: %d %q %q", p.Code, p.Out, p.Err)
 	}
 	seen := h.ytdlp()
-	h.input("https://youtu.be/dQw4w9WgXcQ?t=s3cret\n").Home.Beam("youtube", "search", "--stdin").Want(1, "", "beam: that's a link, not a search: play it with beam tv youtube (a YouTube video) or beam cast (any other link)\n")
+	h.input("https://youtu.be/dQw4w9WgXcQ?t=s3cret\n").Home.Beam("youtube", "search", "--stdin").Want(1, "", "beam: that's a link, not a search: play it with rimokon tv youtube (a YouTube video) or rimokon cast (any other link)\n")
 	if _, err := os.Stat(h.Path(seen)); !os.IsNotExist(err) {
 		t.Errorf("link invoked yt-dlp: %v", err)
 	}

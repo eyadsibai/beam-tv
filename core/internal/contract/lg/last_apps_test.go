@@ -18,7 +18,7 @@ import (
 
 const (
 	lastInputs      = "HDMI_1       Game Console\nHDMI_2       PC\nHDMI_3       HDMI 3   (nothing connected)\nHDMI_4       HDMI 4   (nothing connected)\n"
-	lastKeyUsage    = "lgtv: usage: beam tv key UP|DOWN|LEFT|RIGHT|ENTER|BACK|HOME|EXIT|MENU|INFO|VOLUMEUP|... (several allowed)\n"
+	lastKeyUsage    = "lgtv: usage: rimokon tv key UP|DOWN|LEFT|RIGHT|ENTER|BACK|HOME|EXIT|MENU|INFO|VOLUMEUP|... (several allowed)\n"
 	lastAppsAllJSON = `[
   {
     "id": "netflix",
@@ -61,7 +61,7 @@ func TestLGPublicApps_ParamsAndUsage(t *testing.T) {
 	const bad = "lgtv: --params needs a JSON object, e.g. --params '{\"key\": 1}'\n"
 	h.Home.Beam("app", "netflix", "--params", "{nope").Want(1, "", bad)
 	h.Home.Beam("app", "netflix", "--params").Want(1, "", bad)
-	h.Home.Beam("app", "--params", "{}").Want(1, "", "lgtv: usage: beam tv app <name|id> [--params JSON]\n")
+	h.Home.Beam("app", "--params", "{}").Want(1, "", "lgtv: usage: rimokon tv app <name|id> [--params JSON]\n")
 	h.baseWantLaunches()
 	h.Home.Beam("app", "netflix", "--params", `{"contentTarget": "x", "n": 1.0}`).Want(0, "launched Netflix\n", "")
 	first := lgsim.Launch{ID: "netflix", Params: map[string]any{"contentTarget": "x", "n": float64(1)}}
@@ -72,10 +72,10 @@ func TestLGPublicApps_ParamsAndUsage(t *testing.T) {
 
 func TestLGPublicApps_UnknownAndRefused(t *testing.T) {
 	h := newTV(t)
-	h.Home.Beam("app", "home").Want(1, "", "lgtv: no app matching 'home'; see: beam tv apps\n")
-	h.Home.Beam("app", "no", "such", "app").Want(1, "", "lgtv: no app matching 'no such app'; see: beam tv apps\n")
-	h.Home.Beam("app", " ").Want(1, "", "lgtv: no app named; see: beam tv apps\n")
-	h.Home.Beam("close", "nothing").Want(1, "", "lgtv: no app matching 'nothing'; see: beam tv apps\n")
+	h.Home.Beam("app", "home").Want(1, "", "lgtv: no app matching 'home'; see: rimokon tv apps\n")
+	h.Home.Beam("app", "no", "such", "app").Want(1, "", "lgtv: no app matching 'no such app'; see: rimokon tv apps\n")
+	h.Home.Beam("app", " ").Want(1, "", "lgtv: no app named; see: rimokon tv apps\n")
+	h.Home.Beam("close", "nothing").Want(1, "", "lgtv: no app matching 'nothing'; see: rimokon tv apps\n")
 	h.Home.Beam("app", "com.example.gone").Want(1, "", "lgtv: app failed: \"com.example.gone\" was not found OR Unsupported Application Type\n")
 	h.baseWantLaunches()
 	h.sim.Set(to{"errors": to{"ssap://com.webos.applicationManager/listLaunchPoints": "401 insufficient permissions"}})
@@ -212,7 +212,7 @@ func TestLGPublicClose_ReopeningFails(t *testing.T) {
 func TestLGPublicClose_RefusedAndUsage(t *testing.T) {
 	h := newTV(t)
 	for _, args := range [][]string{{"close"}, {"close", "--home"}} {
-		h.Home.Beam(args...).Want(1, "", "lgtv: usage: beam tv close [--home] <name|id>\n")
+		h.Home.Beam(args...).Want(1, "", "lgtv: usage: rimokon tv close [--home] <name|id>\n")
 	}
 	h.Home.Beam("app", "netflix").Want(0, "launched Netflix\n", "")
 	h.sim.Set(to{"errors": to{"ssap://system.launcher/close": "401 insufficient permissions"}})
@@ -281,7 +281,7 @@ func TestLGPublicInputs(t *testing.T) {
 	h := newTV(t)
 	h.Home.Beam("input").Want(0, lastInputs, "")
 	for _, arg := range []string{"9", "dvd"} {
-		h.Home.Beam("input", arg).Want(1, "", "lgtv: no input matching '"+arg+"'; see: beam tv input\n")
+		h.Home.Beam("input", arg).Want(1, "", "lgtv: no input matching '"+arg+"'; see: rimokon tv input\n")
 	}
 	h.baseWantApp(liveTV)
 	for _, c := range []struct{ arg, number, title string }{{"2", "2", "PC"}, {"hdmi_1", "1", "Game Console"}, {"game", "1", "Game Console"}, {"pc", "2", "PC"}, {"4", "4", "HDMI 4"}} {
@@ -308,7 +308,7 @@ func TestLGPublicKeysAndNotify(t *testing.T) {
 	h.sim.Set(to{"errors": to{"ssap://com.webos.service.networkinput/getPointerInputSocket": "401 insufficient permissions"}})
 	h.Home.Beam("key", "up").Want(1, "", "lgtv: key failed: 401 insufficient permissions\n")
 	h.sim.Set(to{"errors": to{}})
-	h.Home.Beam("notify").Want(1, "", "lgtv: usage: beam tv notify <message>\n")
+	h.Home.Beam("notify").Want(1, "", notifyUsage)
 	if got := h.state().Toasts; len(got) != 0 {
 		t.Errorf("toasts = %q", got)
 	}
@@ -318,7 +318,7 @@ func TestLGPublicKeysAndNotify(t *testing.T) {
 		t.Errorf("toasts = %q", got)
 	}
 	h.sim.Set(to{"errors": to{"ssap://system.notifications/createToast": "401 insufficient permissions"}})
-	h.Home.Beam("notify", "hi").Want(1, "", "lgtv: notify failed: 401 insufficient permissions\n")
+	h.Home.Beam("notify", "hi").Want(1, "", "lgtv: notify failed: the TV refused the notification\n")
 }
 
 func TestLGPublicApps_ScreenOffAndTVOff(t *testing.T) {
@@ -330,9 +330,12 @@ func TestLGPublicApps_ScreenOffAndTVOff(t *testing.T) {
 		t.Errorf("app %q, keys %q, power %q", s.App, s.Keys, s.Power)
 	}
 	h.sim.Set(to{"power": "off"})
-	for _, args := range [][]string{{"app"}, {"app", "netflix"}, {"close", "netflix"}, {"close"}, {"input"}, {"input", "2"}, {"key", "up"}, {"key"}, {"notify", "hi"}, {"notify"}} {
+	for _, args := range [][]string{{"app"}, {"app", "netflix"}, {"close", "netflix"}, {"close"}, {"input"}, {"input", "2"}, {"key", "up"}, {"key"}} {
 		h.Home.Beam(args...).WantMatch(1, "", unreachable(h.host))
 	}
+	h.Home.Beam("notify", "hi").Want(1, "", "lgtv: the TV couldn't be reached; no notification sent\n")
+	h.Home.Beam("notify").Want(1, "", notifyUsage)
+	h.wantPower("off")
 }
 
 func TestLGPublicApps_LinkedSpeaker(t *testing.T) {
@@ -378,10 +381,11 @@ func TestLGPublicApps_ChooseTV(t *testing.T) {
 func TestLGPublicApps_CastingOnlyTV(t *testing.T) {
 	h := newTV(t)
 	h.tvs("living", tvSettings("living", "lg", h.host), tvSettings("box", "dlna", "127.0.0.9"))
-	for _, args := range [][]string{{"box", "app", "netflix"}, {"-t", "box", "input"}, {"box", "key", "up"}, {"box", "notify", "x"}, {"box", "close", "netflix"}} {
+	for _, args := range [][]string{{"box", "app", "netflix"}, {"-t", "box", "input"}, {"box", "key", "up"}, {"box", "close", "netflix"}} {
 		p := h.Home.Beam(args...)
 		if p.Code != 1 || !strings.Contains(p.Err, "is set up for casting only") {
 			t.Errorf("beam %v: exit %d, stderr %q", args, p.Code, p.Err)
 		}
 	}
+	h.Home.Beam("box", "notify", "x").Want(2, "", "beam: the box (dlna) can't show a message\n")
 }

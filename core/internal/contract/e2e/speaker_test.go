@@ -160,7 +160,7 @@ func TestSpeakerJourneyPickSpeaker(t *testing.T) {
 	contains(t, r.Err, "no speaker called 'attic'")
 	r = h.Beam("sonos", "volume")
 	want(t, r.Code, 1)
-	contains(t, r.Err, "which speaker? beam -s <name> ... (den, kitchen)")
+	contains(t, r.Err, "which speaker? rimokon -s <name> ... (den, kitchen)")
 	vols(31, 27)
 }
 
@@ -196,10 +196,10 @@ func TestSpeakerJourneyBeamSonosOwnCommands(t *testing.T) {
 		args []string
 		err  string
 	}{
-		{[]string{"sonos"}, "usage: beam sonos volume [N]"},
+		{[]string{"sonos"}, "usage: rimokon sonos volume [N]"},
 		{[]string{"sonos", "volume", "-5"}, "usage: volume [0-100]"},
 		{[]string{"sonos", "relative_volume", "x"}, "usage: relative_volume <+/-N>"},
-		{[]string{"sonos", "mute", "maybe"}, "usage: beam sonos mute [on|off]"},
+		{[]string{"sonos", "mute", "maybe"}, "usage: rimokon sonos mute [on|off]"},
 	} {
 		before := len(h.den.State().Actions)
 		r := h.Beam(c.args...)
@@ -233,7 +233,7 @@ func e2eSoco(args []string) int {
 	if len(args) != 2 || net.ParseIP(args[0]) == nil || !net.ParseIP(args[0]).IsLoopback() {
 		return fail(fmt.Errorf("sonos fixture needs one simulator address and command"))
 	}
-	action := map[string]string{"state": "GetTransportInfo", "track": "GetPositionInfo", "pause": "Pause", "play": "Play", "stop": "Stop"}[args[1]]
+	action := map[string]string{"state": "GetTransportInfo", "track": "GetPositionInfo", "pause": "Pause", "play": "Play", "stop": "Stop", "start": "Play"}[args[1]]
 	if action == "" {
 		return fail(fmt.Errorf("unexpected sonos fixture command"))
 	}
@@ -333,18 +333,16 @@ func TestSpeakerJourneySocoPassthrough(t *testing.T) {
 	contains(t, r.Err, "UPnP Error 701")
 	h.ok("-s", "kitchen", "sonos", "pause")
 	want(t, []string{h.den.State().Playback, h.kitchen.State().Playback}, []string{"STOPPED", "PAUSED_PLAYBACK"})
-	var seen []string
-	for _, a := range h.den.State().Actions {
-		switch a.Action {
-		case "Play", "Pause", "Stop", "GetPositionInfo":
-			agent, _, _ := strings.Cut(a.Agent, "/")
-			want(t, agent, socoAgent)
-			seen = append(seen, a.Action)
-		}
-	}
-	want(t, seen, []string{"Pause", "Play", "Stop", "GetPositionInfo", "Pause"})
+	// All five commands use only the native driver, even with a soco-cli
+	// executable installed. Its start alias remains an external command.
+	speakerAgents(h, false)
 	want(t, len(h.den.State().Unknown), 0)
 	tvUntouched(h, before)
+	if _, err := os.Stat(h.Path("soco-argv.jsonl")); !os.IsNotExist(err) {
+		t.Fatal("native transport unexpectedly invoked the optional executable")
+	}
+	h.ok("sonos", "start")
+	want(t, h.den.State().Playback, "PLAYING")
 	data, err := os.Open(h.Path("soco-argv.jsonl"))
 	must(t, err)
 	defer data.Close()
@@ -359,16 +357,12 @@ func TestSpeakerJourneySocoPassthrough(t *testing.T) {
 		must(t, err)
 		argv = append(argv, row)
 	}
-	var expected []socoInvocation
-	for _, cmd := range []string{"pause", "state", "play", "stop", "track", "pause"} {
-		expected = append(expected, socoInvocation{[]string{h.den.Host(), cmd}, "1"})
-	}
-	expected = append(expected, socoInvocation{[]string{h.kitchen.Host(), "pause"}, "1"})
-	want(t, argv, expected)
+	want(t, argv, []socoInvocation{{[]string{h.den.Host(), "start"}, "1"}})
 	must(t, os.Remove(h.Path("bin/sonos")))
-	r = h.Beam("sonos", "play")
+	r = h.Beam("sonos", "start")
 	want(t, r.Code, 1)
-	contains(t, r.Err, "beam sonos knows volume, relative_volume, mute and playback; for 'play', install soco-cli")
+	contains(t, r.Err, "rimokon sonos knows volume, relative_volume, mute, playback, state, play, pause, stop and track; for 'start', install soco-cli")
+	h.ok("sonos", "stop")
 	want(t, h.den.State().Playback, "STOPPED")
 }
 
@@ -450,22 +444,41 @@ func barView(status map[string]any) barSound {
 func TestSpeakerJourneyBarVolume(t *testing.T) {
 	h := newSpeakerJourney(t)
 	before := tvSound(h)
-	plugin := filepath.Join("..", "..", "..", "..", ".config/omarchy/plugins/eyad.beam")
-	service, err := os.ReadFile(filepath.Join(plugin, "Service.qml"))
-	must(t, err)
-	for _, line := range []string{
-		"sonos = parsed.speaker || parsed.sonos || {}",
-		"readonly property bool hasSonos: !!sonos.host",
-		"readonly property bool muted: hasSonos ? sonosMuted : tv.muted === true",
-		"readonly property var _reportedVolume: hasSonos ? sonos.volume : tv.volume",
-		"readonly property bool volumeReachable: hasSonos ? sonosReachable : tvOn",
-		`onTriggered: root.runVolume(["vol", String(root._volume)])`,
-		`runVolume([muted ? "mute" : "unmute"])`,
-	} {
-		contains(t, string(service), line)
+	plugin := filepath.Join("..", "..", "..", "..", ".config/omarchy/plugins/eyad.rimokon")
+	app := filepath.Join("..", "..", "..", "..", "apps", "linux")
+	for _, path := range []string{plugin, app} {
+		service, err := os.ReadFile(filepath.Join(path, "Service.qml"))
+		must(t, err)
+		for _, line := range []string{
+			"sonos = parsed.speaker || parsed.sonos || {}",
+			"readonly property bool hasSonos: !!sonos.host",
+			"readonly property var _reportedVolume: hasSonos ? sonos.volume : tv.volume",
+			"readonly property bool volumeReachable: hasSonos ? sonosReachable : tvOn",
+			"readonly property bool muted: _muted >= 0 ? _muted === 1 : (hasSonos ? sonosMuted : tv.muted === true)",
+			// A linked speaker follows its selected TV. A speaker-only home's
+			// delayed and queued edits instead retain that exact speaker.
+			`readonly property string standaloneSpeaker: !target && hasSonos ? String(sonos.id || "") : ""`,
+			"_volumeSpeakerFor = standaloneSpeaker",
+			`onTriggered: root.runVolume(["vol", String(root._volume)], root._volumeFor, root._volumeSpeakerFor)`,
+			`root.runVolume(next.args, next.target, next.speaker)`,
+			`volumeProcess.command = ["beam"].concat(speaker ? ["-s", "=" + speaker].concat(args) : targetedFor(name, args))`,
+			`function targetedFor(name, args) { return name ? ["-t", "=" + name].concat(args) : args }`,
+			// Both surfaces show an immediate mute change, but a refusal
+			// restores the reported value unless a newer mute was accepted.
+			"var next = !muted",
+			"_muted = next ? 1 : 0",
+			`runVolume([next ? "mute" : "unmute"])`,
+			`root.rollbackVolume(volumeProcess.args, volumeProcess.forTarget, volumeProcess.forSpeaker)`,
+			"if (name !== target || speaker !== standaloneSpeaker) return",
+			"if (!here || !isMute(pending.args[0])) _muted = -1",
+		} {
+			if !strings.Contains(string(service), line) {
+				t.Errorf("%s/Service.qml does not contain %q", path, line)
+			}
+		}
+		contains(t, strings.ReplaceAll(string(service), "'", `"`), `command: ["beam", "status", "--json"]`)
 	}
-	contains(t, strings.ReplaceAll(string(service), "'", `"`), `command: ["beam", "status", "--json"]`)
-	remote, err := os.ReadFile(filepath.Join(plugin, "RemoteWindow.qml"))
+	remote, err := os.ReadFile(filepath.Join(app, "RemoteWindow.qml"))
 	must(t, err)
 	contains(t, string(remote), "win.svc.volume")
 	want(t, barView(h.statusJSON()), barSound{true, "Sonos", true, false, 25})
@@ -489,4 +502,25 @@ func TestSpeakerJourneyBarVolume(t *testing.T) {
 	want(t, view.HasSpeaker, true)
 	want(t, view.Reachable, false)
 	want(t, view.Volume, float64(0))
+}
+
+// With a speaker linked, the bar's pipe still says the TV's own volume when it changes on
+// the TV, and nothing is sent to the speaker, whose level stays the one the bar shows; the
+// bar applies the line to the TV only (plugin's TestVolume_ThePipesVolumeLineIsTheTVsOnly) (#617).
+func TestSpeakerJourneyPipeSaysTheTVsVolumeOnly(t *testing.T) {
+	h := newSpeakerJourney(t)
+	before := sound(h.den)
+	p := h.Start("tv", "pipe")
+	h.Within(15*time.Second, "the pipe to open", func() bool { return strings.Contains(p.Out(), `{"power": "Active"}`) })
+	h.setTV(map[string]any{"volume": 31, "muted": true})
+	h.Within(2*time.Second, "the TV's volume line", func() bool { return strings.Contains(p.Out(), `{"volume": 31, "muted": true}`+"\n") })
+	p.CloseInput()
+	p.Wait().Want(0, p.Out(), "")
+	want(t, sound(h.den), before)
+	for _, a := range h.den.State().Actions {
+		if strings.HasPrefix(a.Action, "Set") {
+			t.Errorf("the speaker was sent %s", a.Action)
+		}
+	}
+	want(t, barView(h.statusJSON()), barSound{true, "Sonos", true, before.Muted, float64(before.Volume)})
 }

@@ -3,7 +3,6 @@ package device
 import (
 	"context"
 	"fmt"
-	"sort"
 )
 
 // A speaker isn't a TV: it has a volume and a mute, and says what it plays, and that's all
@@ -20,6 +19,13 @@ type SpeakerConfig struct {
 
 // Field is one of the k=v fields, "" when it isn't set.
 func (c SpeakerConfig) Field(k string) string { return c.Fields[k] }
+
+// SpeakerAudioOutput resolves a speaker's actual output before a multi-step
+// operation. The returned speaker keeps that destination (e.g. HEOS PID)
+// for every subsequent write and read.
+type SpeakerAudioOutput interface {
+	AudioOutput(ctx context.Context) (AudioTarget, Speaker, error)
+}
 
 // Speaker is a speaker a TV's sound goes to (Sonos, HEOS, MusicCast). Each call is a
 // request of its own: there's no session to open or close.
@@ -72,51 +78,33 @@ type SpeakerReader interface {
 type SonosCommander interface {
 	SpeakerReader
 	RelativeVolume(ctx context.Context, step int) error
+	// TransportCommand runs the coordinator-aware soco-cli compatibility subset.
+	TransportCommand(ctx context.Context, command string) (string, error)
 }
 
 // SpeakerFactory makes a kind's speaker as set up. Its error is a setup the driver can't
 // use (a bad port, say).
 type SpeakerFactory func(SpeakerConfig) (Speaker, error)
 
-var speakers = map[string]SpeakerFactory{} // guarded by regMu, as the TVs' registry
+var speakers = newRegistry[SpeakerFactory]("speaker drivers")
 
 // RegisterSpeaker makes kind's speaker driver known. Each driver registers itself once,
 // from init.
-func RegisterSpeaker(kind string, f SpeakerFactory) {
-	regMu.Lock()
-	defer regMu.Unlock()
-	if _, dup := speakers[kind]; dup {
-		panic("device: two speaker drivers for " + kind)
-	}
-	speakers[kind] = f
-}
+func RegisterSpeaker(kind string, f SpeakerFactory) { speakers.register(kind, f) }
 
 // HasSpeaker says whether kind of speaker has a driver.
 func HasSpeaker(kind string) bool {
-	regMu.RLock()
-	defer regMu.RUnlock()
-	_, ok := speakers[kind]
+	_, ok := speakers.lookup(kind)
 	return ok
 }
 
 // SpeakerKinds are the kinds of speaker that have a driver, sorted.
-func SpeakerKinds() []string {
-	regMu.RLock()
-	defer regMu.RUnlock()
-	var k []string
-	for kind := range speakers {
-		k = append(k, kind)
-	}
-	sort.Strings(k)
-	return k
-}
+func SpeakerKinds() []string { return speakers.kinds() }
 
 // OpenSpeaker is the speaker as set up: an Error of kind ErrCantDo when its kind has no
 // driver, or the driver's own error.
 func OpenSpeaker(c SpeakerConfig) (Speaker, error) {
-	regMu.RLock()
-	f, ok := speakers[c.Kind]
-	regMu.RUnlock()
+	f, ok := speakers.lookup(c.Kind)
 	if !ok {
 		return nil, Errorf(ErrCantDo, fmt.Sprintf("no driver for %s speakers (%s)", c.Kind, c.Name))
 	}

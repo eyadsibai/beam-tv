@@ -54,7 +54,7 @@ func TestAppWithOnlyParamsNamesNoAppAndSendsNothing(t *testing.T) {
 	for _, args := range [][]string{{"--params", "{}"}, {"--params", `{"a": 1}`}} {
 		tv := &recordingTV{}
 		code, out, errOut := runOn(t, tv, func(c *command) int { return c.app(context.Background(), args) })
-		if code != 1 || out != "" || errOut != "lgtv: usage: beam tv app <name|id> [--params JSON]\n" {
+		if code != 1 || out != "" || errOut != "lgtv: usage: rimokon tv app <name|id> [--params JSON]\n" {
 			t.Errorf("%q: exit %d, %q, %q", args, code, out, errOut)
 		}
 		if len(tv.asked) != 0 { // nothing launched, not even the app list asked for

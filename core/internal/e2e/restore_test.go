@@ -21,6 +21,7 @@ type settlingAudio struct {
 	failApp         int
 	refuseApp       bool
 	allowOtherAudio bool
+	home            bool // tv key HOME brings the Home screen, and nothing else does
 }
 
 func (f *settlingAudio) Status(context.Context) (TV, error) {
@@ -37,6 +38,12 @@ func (f *settlingAudio) Run(_ context.Context, args ...string) error {
 	f.commands = append(f.commands, strings.Join(args, " "))
 	switch args[0] {
 	case "tv":
+		if f.home {
+			if args[1] == "key" {
+				f.tv.App = "com.webos.app.home"
+			}
+			return nil
+		}
 		if f.refuseApp || f.failApp > 0 {
 			f.failApp--
 			return errors.New("app launch refused")
@@ -81,6 +88,24 @@ func TestRestoreAudioAfterInputSettles(t *testing.T) {
 	}
 	if want := []string{"tv app youtube.leanback.v4"}; !reflect.DeepEqual(f.commands, want) {
 		t.Fatalf("wrote audio before it settled or when already restored: %v", f.commands)
+	}
+}
+
+// Not every LG lists its Home screen, and `beam tv app` then opens another app: its key does it.
+func TestRestoreHomeWithItsKey(t *testing.T) {
+	muted := false
+	f := &settlingAudio{tv: TV{Reachable: true, Power: "Active", App: "com.webos.app.home", Volume: intPtr(20), Muted: &muted}, home: true}
+	r := NewRestorer(f, RestoreOptions{Wait: time.Second, Poll: time.Millisecond})
+	ctx := context.Background()
+	if err := r.Save(ctx); err != nil {
+		t.Fatal(err)
+	}
+	f.tv.App = "com.webos.app.browser"
+	if err := r.RestoreSome(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"tv key HOME"}; !reflect.DeepEqual(f.commands, want) {
+		t.Fatalf("put the Home screen back with %v", f.commands)
 	}
 }
 

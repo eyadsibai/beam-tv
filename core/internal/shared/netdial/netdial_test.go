@@ -311,6 +311,29 @@ func TestDeadline(t *testing.T) {
 	}
 }
 
+// A source binding must survive both literal and system-resolved destinations.
+// Hold the source port open so losing the binding would connect successfully.
+func TestDialerPreservesLocalAddress(t *testing.T) {
+	occupied, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer occupied.Close()
+	port := listen(t)
+	useDNS(t, &dns{mode: "no"})
+	useGetent(t, hasDen)
+	d := Dialer{LocalAddr: occupied.Addr(), Timeout: time.Second}
+	for _, host := range []string{"127.0.0.1", "den.local"} {
+		c, err := d.DialContext(t.Context(), "tcp4", net.JoinHostPort(host, port))
+		if c != nil {
+			c.Close()
+		}
+		if !errors.Is(err, syscall.EADDRINUSE) {
+			t.Errorf("%s: lost the source binding: %v", host, err)
+		}
+	}
+}
+
 // An address that never answers leaves time for the next, and the last error is the one
 // said, as Python's create_connection.
 func TestDialEach(t *testing.T) {

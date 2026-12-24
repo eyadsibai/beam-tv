@@ -15,6 +15,14 @@ type holder struct {
 	pid  int
 }
 
+// portHolder is one program that's in the way of this address on this port, or none.
+func portHolder(address string, port int) holder {
+	for _, h := range portHolders(address, port) {
+		return h
+	}
+	return holder{}
+}
+
 // programName is what a person would call the program with this command line: a script by its
 // own name, not its interpreter's ("python3 -B /usr/bin/cast daemon" is cast). Nothing else of
 // the command line is said: it may hold a file's name or a link.

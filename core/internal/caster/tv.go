@@ -3,6 +3,8 @@ package caster
 import (
 	"context"
 	"errors"
+	"fmt"
+	"math"
 	"slices"
 	"time"
 
@@ -76,6 +78,139 @@ const stillPlaying = 2 * time.Second
 // loading since: on a first load it says TRANSITIONING, and a PLAYING at 0:00 after that is
 // where it is, as for a TV that buffers.
 const standsFor = 8 * time.Second
+
+// seekRunsFor is how far status counts on from where a playing TV was taken, or from where a
+// resume went on, while graceSeek has the caster not believe what the TV says (#645): the grace,
+// and a look slow to answer after it. Before, status stood there for the whole grace while the TV
+// played on.
+const seekRunsFor = graceSeek + 2*time.Second
+
+// seekLag is how long after a TV takes a seek status counts on from (#645), until the TV's own clock
+// is seen to run from there. The real LG's was 0 to 0.9 s late in 11 seeks of 2026-12-22, usually
+// under 0.5 s, and 1.3-1.9 s in two captures before, after prev: no number fits them all, so it's
+// only until then (taken). The DLNA, Samsung and Cast simulators go on at once, and no capture
+// shows another TV lag: for them, none. A resume has no lag on any of them: the real LG (2026-12-22,
+// 3 rounds) said TRANSITIONING at the paused second about 0.4 s after cast resume, then PLAYING a
+// second on about 0.9 s after it, and on each second after that.
+func seekLag(lg bool) time.Duration {
+	if lg {
+		return 500 * time.Millisecond
+	}
+	return 0
+}
+
+// taken is a seek a TV took as it played. Through graceSeek a TV may still say its old place, but
+// one that says PLAYING past the new place, no further than it can have played since, and where the
+// old one can't be by now, runs from there: it's followed at once (#666). In 11 seeks of the real
+// LG, no answer after the seek gave the old place.
+//
+// It may land on the keyframe before instead: the real LG (2026-12-23), told to go to 0:35, said that
+// for 0.7 s, then 0:30, and went on from there. So one that says an earlier second, no further back
+// than keyframes are apart, and then goes on from it, runs from there (#781).
+type taken struct {
+	to       float64   // the place
+	when     time.Time // zero: none
+	from, on float64   // the old place then: no further back than from, no further on than on
+	was      float64   // where status had it then
+	seek     bool      // not a resume
+	onward   bool      // one by so much forward: never to go back (further)
+	there    bool      // it has said it's at the new place, so what it says next isn't the old one
+	landed   float64   // the earlier second it has said
+	landedAt time.Time // when it first did (zero: it hasn't)
+}
+
+// keyframes is how far apart a video's keyframes are at most, in seconds: x264 and x265 have one
+// every 250 frames unless told otherwise, 10.4 s of a film.
+const keyframes = 12
+
+// resumedAt is instead a resume from there, where a TV said it was paused: it was nowhere else.
+func resumedAt(to float64, now time.Time) taken {
+	return taken{to: to, when: now, from: math.Inf(1), on: math.Inf(-1)}
+}
+
+// takes is a seek after this one, the TV being somewhere from least to most as it took it. If it
+// wasn't seen to run after this one, it may still be at the place before both, or on the keyframe
+// before this one's.
+func (s taken) takes(to, least, most float64, now time.Time) taken {
+	next := taken{to: to, when: now, was: most, seek: true}
+	if !s.when.IsZero() {
+		least, most = min(least, s.from), max(most, s.on+now.Sub(s.when).Seconds())
+		if s.seek {
+			least = min(least, s.to-keyframes)
+		}
+	}
+	next.from, next.on = least, most
+	return next
+}
+
+// says is what a PLAYING at tv tells of it: that the TV's clock runs from the new place, or from the
+// keyframe before; or that it's there, and hasn't gone on. Neither, when that may be the old place
+// still, or for no seek.
+func (s *taken) says(tv float64, now time.Time) (runs, waits bool) {
+	since := now.Sub(s.when).Seconds()
+	past, on := math.Floor(tv)-math.Floor(s.to), math.Floor(tv)-math.Floor(s.landed)
+	if past < 0 && !s.landedAt.IsZero() && on >= 1 && on <= now.Sub(s.landedAt).Seconds()+1 {
+		return true, false // it may have come to its old place since, but it wasn't there as it landed
+	}
+	old := !s.there && tv <= s.on+since+1
+	if s.seek && past < 0 && past >= -keyframes && !(old && tv >= math.Floor(s.from)) && (s.landedAt.IsZero() || on < 0) {
+		s.landed, s.landedAt = tv, now
+	}
+	if past < 0 || old && tv >= s.from-1 {
+		return false, false
+	}
+	s.there, s.landedAt = s.seek, time.Time{} // whatever it said before, it's there
+	return past >= 1 && past <= since+1, past == 0
+}
+
+// further is where to take a TV that landed before where it was, though it was asked to go on by so
+// much: twice as far from there, which is past the next keyframe for +5 or more, if they're
+// 10 s apart. Whoever asked would only ask again. Once: wherever that lands, it stays. Not in a
+// broadcast, where one TV could go on without the others. ok is false when it needn't, or when that's
+// past the end.
+func (s taken) further(length float64) (to float64, ok bool) {
+	if !s.onward || s.landedAt.IsZero() || s.landed >= math.Floor(s.was) || s.to <= s.was {
+		return 0, false
+	}
+	to = s.to + s.to - math.Floor(s.landed)
+	return to, length <= 0 || to <= length-3
+}
+
+// goesOnFrom is where status counts on from, resumed at shown, for a TV that last said it was at tv:
+// from the start of that second, if it said so as it was paused (said), or is an LG. The real one
+// goes on from the start of its own, 0 to 0.8 s late (16 resumes, 2026-12-22); others may go on from
+// inside it, but late too. What status is ahead by would add up with each resume (#666). A TV that
+// said it was paused further on goes on from there: it may not have answered for a while before.
+// behind is whether the TV has yet to come to that second.
+func goesOnFrom(shown, tv float64, said, lg bool) (at float64, behind bool) {
+	if said || lg {
+		shown = math.Floor(shown)
+	}
+	if !said {
+		return shown, false
+	}
+	return max(shown, tv), shown > math.Floor(tv)
+}
+
+// easePace is how fast status counts when it has come to a second the TV isn't at yet: the TV
+// catches up 0.3 s in each, and no second shows for longer than about 1.4 s. Going back, or
+// waiting there for the TV, up to 3 s after a seek, would show (#666).
+const easePace = 0.7
+
+// easesTo is how far status may count so, the TV at sure: until just short of three seconds on from
+// that one, as its clock runs, or may start late after a seek; or of two, if it said the same second
+// again: its clock may have stopped.
+func easesTo(sure float64, runs bool) float64 {
+	if runs {
+		return math.Floor(sure) + 2.99
+	}
+	return math.Floor(sure) + 1.99
+}
+
+// easesFor is how long it takes from at to there: never 0, which runsOn takes for runOn.
+func easesFor(at, to float64) time.Duration {
+	return max(1, time.Duration((to-at)/easePace*float64(time.Second)))
+}
 
 // news is whether a TV that says PLAYING while it starts, since seconds after the load, is
 // playing the new video; at and known are where it says it is, for a PLAYING. Just after a
@@ -203,6 +338,7 @@ func (c *clockWatch) note(l looked, log func(level, line string)) {
 type dlnaScreen struct {
 	p          *dlna.Player
 	unlessOver func(play, stop func())
+	log        func(level, line string) // CAST_DEBUG: the TV's answers to Play (nil: not logged)
 }
 
 func (s *dlnaScreen) load(v handed) error {
@@ -216,7 +352,17 @@ func (s *dlnaScreen) load(v handed) error {
 func (s *dlnaScreen) stop()  { s.p.Stop(context.Background()) }
 func (s *dlnaScreen) pause() { s.p.Pause(context.Background()) }
 func (s *dlnaScreen) play(wait time.Duration) {
-	go s.unlessOver(func() { s.p.Play(context.Background(), wait) }, s.stop)
+	go s.unlessOver(func() {
+		asked := time.Now()
+		err := s.p.Play(context.Background(), wait)
+		if s.log != nil { // only that: a TV may answer an error, and play (dlna.Player.Play)
+			said := "answered"
+			if err != nil {
+				said = dlna.Why(err)
+			}
+			s.log("DEBUG", fmt.Sprintf("Play: %s after %.1fs", said, time.Since(asked).Seconds()))
+		}
+	}, s.stop)
 }
 func (s *dlnaScreen) seek(to float64) bool             { return s.p.Seek(context.Background(), int64(to)) == nil }
 func (s *dlnaScreen) look() looked                     { return looked{state: s.p.State(context.Background())} }
@@ -334,14 +480,18 @@ func (f *finder) searchPort() int {
 	return f.port()
 }
 
-func newFinder(port func() int, log func(level, line string)) *finder {
+func newFinder(port func() int, log func(level, line string), debug bool) *finder {
+	var answers func(level, line string)
+	if debug {
+		answers = log
+	}
 	return &finder{port: port, settle: 3 * time.Second, facing: dlna.Facing, stands: dlna.Addresses, beam: runBeam,
 		dlna: func(ctx context.Context, host string, port int) (screen, error) {
 			p, err := dlna.FindPlayer(ctx, host, port)
 			if err != nil {
 				return nil, err
 			}
-			return &dlnaScreen{p: p}, nil
+			return &dlnaScreen{p: p, log: answers}, nil
 		},
 		cast: func(ctx context.Context, host string) (screen, string, error) {
 			s, err := chromecast.Connect(ctx, host)

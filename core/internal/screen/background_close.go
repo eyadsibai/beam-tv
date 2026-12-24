@@ -87,7 +87,7 @@ func (s *Screen) closeMoonlight(ctx context.Context, restoreForeground bool) (er
 		// The Android adapter reports its ADB errors. Its cancellation/timeout errors
 		// are silent, so report an independent deadline if the caller is still live.
 		if ctx.Err() == nil && errors.Is(err, context.DeadlineExceeded) {
-			s.warn("couldn't close Moonlight in time (beam screen off tries again)")
+			s.warn("couldn't close Moonlight in time (rimokon screen off tries again)")
 		}
 		return nil, true
 	}
@@ -97,7 +97,7 @@ func (s *Screen) closeMoonlight(ctx context.Context, restoreForeground bool) (er
 		if err := note(s.closedFile(), completedCloseNote(path)); err != nil {
 			// Preserve the completed result in the independent close record instead.
 			if err := note(path, "done"); err != nil {
-				s.warn("couldn't save Moonlight's close result: %v (beam screen off tries again)", err)
+				s.warn("couldn't save Moonlight's close result: %v (rimokon screen off tries again)", err)
 			}
 			return nil, true
 		}
@@ -105,7 +105,7 @@ func (s *Screen) closeMoonlight(ctx context.Context, restoreForeground bool) (er
 	if err := s.clearBackgroundClose(); err != nil {
 		// A record that could not be unlinked must not ask for another close.
 		_ = note(path, "done")
-		s.warn("couldn't clear Moonlight's close note: %v (beam screen off tries again)", err)
+		s.warn("couldn't clear Moonlight's close note: %v (rimokon screen off tries again)", err)
 	}
 	return nil, true
 }

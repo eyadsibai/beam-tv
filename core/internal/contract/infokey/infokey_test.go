@@ -72,7 +72,7 @@ func TestInfoKey_ReleaseCanBeBufferedWhenBeamEnds(t *testing.T) {
 		t.Fatalf("exit %d, want ended by SIGHUP; stderr %q", r.Code, r.Err)
 	}
 	if elapsed := time.Since(sent); elapsed < 700*time.Millisecond {
-		t.Errorf("Beam ended after %v, before the full Info hold", elapsed)
+		t.Errorf("Rimokon ended after %v, before the full Info hold", elapsed)
 	}
 	first := true
 	ks := wantReleased(t, h, func() atvremote.State {

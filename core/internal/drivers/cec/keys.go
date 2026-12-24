@@ -9,7 +9,7 @@ import (
 	"unicode"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
-	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/textfmt"
 )
 
 // keys are the CEC user control codes (CEC_USER_CONTROL_CODE_* in libcec's
@@ -50,7 +50,7 @@ var rawCode = regexp.MustCompile(`^0X[0-9A-F]{1,2}$`)
 
 // keyName is a key's name as cectv looks it up: name.strip().upper().replace("_", "").
 func keyName(name string) string {
-	return strings.ReplaceAll(upper(py.Strip(name)), "_", "")
+	return strings.ReplaceAll(upper(textfmt.Strip(name)), "_", "")
 }
 
 // upper is Python's str.upper(): unicode.ToUpper, and the letters that become two (ß is
@@ -83,7 +83,7 @@ func keyCode(name string) (int, error) {
 		code, _ := strconv.ParseInt(n[2:], 16, 0)
 		return int(code), nil
 	}
-	return 0, device.Errorf(device.ErrCantDo, fmt.Sprintf("no HDMI-CEC key %s (keys: %s, 0-9)", py.Repr(name), keyList()))
+	return 0, device.Errorf(device.ErrCantDo, fmt.Sprintf("no HDMI-CEC key %s (keys: %s, 0-9)", textfmt.Repr(name), keyList()))
 }
 
 // keyList is the key names, digits left out, sorted.

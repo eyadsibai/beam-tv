@@ -2,12 +2,16 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:">
-<title>Beam · v0.12 remote design</title>
-<meta name="description" content="Try the v0.12 design for Beam’s panel, Remote and Cast with sample TVs and speakers on Omarchy, macOS, Linux, Windows and a phone.">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: 'self'; font-src 'self'">
+<title>Rimokon · v0.12 remote design</title>
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<meta name="description" content="Try the v0.12 design for Rimokon’s panel, Remote and Cast with sample TVs and speakers on Omarchy, macOS, Linux, Windows and a phone.">
 <style>
+@font-face{font-family:Rounded;font-weight:500;src:url(fonts/latin-500.woff2) format("woff2");unicode-range:U+20-7E,U+A0-FF,U+2013-2014,U+2018-2019,U+201C-201D,U+2026,U+2212}
+@font-face{font-family:RoundedArabic;font-weight:400 800;src:url(fonts/arabic.woff2) format("woff2");unicode-range:U+600-6FF,U+200C-200F}
+@font-face{font-family:Rounded;font-weight:600 800;src:url(fonts/latin-800.woff2) format("woff2");unicode-range:U+20-7E,U+A0-FF,U+2013-2014,U+2018-2019,U+201C-201D,U+2026,U+2212}
 *{box-sizing:border-box}
-:root{color-scheme:dark;--paper:#0e0c09;--fg:#f4f0e7;--soft:#c6c0b7;--muted:#b1a99d;--line:#39342c;--accent:#fcba43;--base:#15120f;--surface:#25221e;--edge:#625d54;--on:#171108;--focus:#fcba43;--round:7px;--mono:"JetBrains Mono","SFMono-Regular",Consolas,"Liberation Mono",monospace;--sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif}
+:root{color-scheme:light;--paper:#bcdccb;--fg:#3a1238;--soft:#5a3557;--muted:#5a3557;--line:#9cc4af;--accent:#3a1238;--base:#f3faf5;--surface:#d5eadd;--edge:#7f6a7d;--on:#f3faf5;--focus:#3a1238;--round:18px;--ar:RoundedArabic;--mono:Rounded,ui-rounded,"SFMono-Regular",Consolas,"Liberation Mono",monospace;--sans:Rounded,-apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif}
 body{margin:0;background:var(--paper);color:var(--fg);font:15px/1.45 var(--sans)}
 header,main,footer{width:min(1240px,94%);margin:auto}
 header,.tools,.line,.titlebar,.spread,.group,.bar,.cap,.row,.center,.segments,.transport,.stack,.hero,.target,.tiny,.caption,.tabline,.dock,button{display:flex;align-items:center;gap:10px}
@@ -45,16 +49,17 @@ select{font:13px var(--mono);background:var(--base);max-width:100%}
 .study.one{max-width:390px;margin:auto;grid-template-columns:1fr}
 section{min-width:0;scroll-margin-top:10px}
 .cap{padding:0 0 12px;color:var(--soft);min-height:38px}
-.cap b{color:var(--accent);margin-inline-end:10px;font-weight:500;font-size:13px}
 .cap span{font:12px var(--mono);color:var(--muted)}
 .unit{background:var(--base);border:1px solid var(--edge);border-radius:12px;padding:18px;position:relative;color:var(--fg);font-size:14px;min-width:0}
-.omarchy .unit,.omarchy .bar{--base:#1c1e2a;--surface:#2b2f40;--fg:#ecedfa;--soft:#d2d6ed;--muted:#b3b9d1;--accent:#a5c8ff;--line:#3b4053;--edge:#5a637e;--on:#111926;--round:4px;font-family:var(--mono);border-radius:5px;font-size:13px}
-.mac .unit,.mac .bar{color-scheme:light;--base:#f7f7f8;--surface:#e7e7e9;--muted:#5e5e65;--fg:#19191c;--soft:#343438;--line:#d5d5d8;--accent:#0668d7;--edge:#ababaf;--on:#fff;--round:8px;font-family:var(--sans);font-size:14px}
+.omarchy .unit,.omarchy .bar{--ar:Tahoma;color-scheme:dark;--mono:"JetBrains Mono",Consolas,"Liberation Mono",monospace;--base:#1c1e2a;--surface:#2b2f40;--fg:#ecedfa;--soft:#d2d6ed;--muted:#b3b9d1;--accent:#a5c8ff;--line:#3b4053;--edge:#5a637e;--on:#111926;--round:4px;font-family:var(--mono);border-radius:5px;font-size:13px}
+.mac .unit,.mac .bar{--ar:Tahoma;--sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;--mono:ui-monospace,"SFMono-Regular",Consolas,monospace;color-scheme:light;--base:#f7f7f8;--surface:#e7e7e9;--muted:#5e5e65;--fg:#19191c;--soft:#343438;--line:#d5d5d8;--accent:#0668d7;--edge:#ababaf;--on:#fff;--round:8px;font-family:var(--sans);font-size:14px}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--paper:#240a23;--fg:#f3faf5;--soft:#cdb9cc;--muted:#cdb9cc;--line:#6b3f68;--accent:#bcdccb;--base:#3a1238;--surface:#4a2148;--edge:#8d6a8a;--on:#3a1238;--focus:#bcdccb}}
 .phone .unit{border-radius:26px;padding:19px 16px}
 .phone .unit button{min-height:44px;min-width:44px}
 .mac .unit{border-radius:16px}
 /* Windows preview. Keep the study controls outside the app's colour scheme. */
 .windows .unit,.windows .bar{
+ --ar:Tahoma;
  color-scheme:light;--base:#f3f6fb;--surface:#fff;--fg:#191d23;--soft:#323942;--muted:#525e6a;
  --accent:#0067b9;--on:white;--line:#d5dce4;--edge:#a5b3c2;--round:5px;--tint:#e1ebf9;--hover:#e3eaf2;
  font:14px/1.43 "Segoe UI Variable Text","Segoe UI",var(--sans);border-radius:9px;
@@ -100,9 +105,9 @@ section{min-width:0;scroll-margin-top:10px}
 #theme svg{width:15px}
 @media(max-width:1090px){.windows .unit{--pad:14px}}
 @media(max-width:420px){.windows .unit{--pad:11px}.windows .media{padding:9px}.windows .bar{padding:0 6px}.windows .media .thumb{width:42px}.windows .media .transport{gap:6px}}
-.unit:lang(ar){font-family:Tahoma,Arial,sans-serif;font-size:15px;line-height:1.5}
-.unit:lang(ar) small{font:14px/1.5 Tahoma,Arial,sans-serif}
-.unit:lang(ar) .tiny,.unit:lang(ar) .tag{letter-spacing:0;font:14px Tahoma,Arial,sans-serif}
+.unit:lang(ar){font-family:var(--ar),Tahoma,Arial,sans-serif;font-size:15px;line-height:1.5}
+.unit:lang(ar) small{font:14px/1.5 var(--ar),Tahoma,Arial,sans-serif}
+.unit:lang(ar) .tiny,.unit:lang(ar) .tag{letter-spacing:0;font:14px var(--ar),Tahoma,Arial,sans-serif}
 .unit,.bar{background:var(--base);color:var(--fg)}
 .bar{border-radius:9px;min-height:36px;margin-bottom:8px;padding:0 12px;font:13px var(--mono);gap:9px}
 .bar svg{width:16px}
@@ -232,29 +237,8 @@ kbd{font:12px var(--mono);color:var(--muted);padding:5px;background:var(--surfac
 </style>
 <header>
 <div class="line brand">
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
-  <title>Beam</title>
-  <g id="beam-mark">
-  <rect width="512" height="512" rx="112" fill="#15120F"/>
-  <rect x="4" y="4" width="504" height="504" rx="108" fill="none" stroke="#F4F0E7" stroke-opacity=".1" stroke-width="8"/>
-  <defs>
-    <g id="logo-set">
-      <rect x="152" y="72" width="304" height="188" rx="24"/>
-      <path d="M290 260H318V271H338V284H270V271H290Z"/>
-    </g>
-    <path id="light" d="M104 396 169 94 436 239Z"/>
-    <clipPath id="beam"><use href="#light"/></clipPath>
-  </defs>
-  <use href="#logo-set" fill="#646059"/>
-  <use href="#light" fill="#FCBA43"/>
-  <use href="#logo-set" fill="#634617" clip-path="url(#beam)"/>
-  <rect x="168" y="88" width="272" height="153" rx="8" fill="#FBE6B3"/>
-  <circle cx="304" cy="250" r="4" fill="#FBE6B3"/>
-  <circle cx="104" cy="396" r="64" fill="#15120F"/>
-  <circle cx="104" cy="396" r="44" fill="#F4F0E7"/>
-  </g>
-</svg>
-Beam <small>v0.12 design</small></div>
+<svg viewBox="22 14 76 98" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="24" stroke-linecap="round" d="M36 28V62M84 28V60C84 82 72 94 52 98"/></svg>
+Rimokon <small>v0.12 design</small></div>
 <nav id="modes" class="segments controls" aria-label="Platform"></nav>
 <div class="group"><button id="arabic" lang="ar">العربية</button><button class="icon" id="reset" title="Reset demo" aria-label="Reset demo"></button></div>
 </header>
@@ -265,7 +249,7 @@ Beam <small>v0.12 design</small></div>
 </main>
 <footer class="spread">
   <span>Design preview · Sample devices and media · No TV access</span>
-  <span><a href="https://github.com/eyadsibai/beam-tv/blob/main/docs/design/remote-controls.md">Design reference</a> &nbsp; / &nbsp; <a href="https://github.com/eyadsibai/beam-tv/issues/453">Decision #453</a> &nbsp; / &nbsp; <a href="https://github.com/eyadsibai/beam-tv/pull/168">Linux app #168</a></span>
+  <span><a href="https://github.com/eyadsibai/rimokon/blob/main/docs/design/remote-controls.md">Design reference</a> &nbsp; / &nbsp; <a href="https://github.com/eyadsibai/rimokon/issues/453">Decision #453</a> &nbsp; / &nbsp; <a href="https://github.com/eyadsibai/rimokon/pull/168">Linux app #168</a></span>
 </footer>
 <dialog id="sheet" aria-labelledby="sheetHeading"></dialog>
 <script>
@@ -304,7 +288,7 @@ function icon(k,cls=''){
 // Fictional thumbnails, drawn here so the study can run offline.
 function poster(i){
  const [sky,sun,pale,ridge,rock,water,deep]=[
- ['#f8b75a','#fff2c8','#ffdc84','#d98237','#944326','#ffce72','#331f1c'],
+ ['#4a2148','#f3faf5','#6b3f68','#7d5279','#3a1238','#9cc4af','#240a23'],
  ['#94bbbd','#fff6db','#dbe0c6','#648f97','#375b69','#9ebdc1','#142b38'],
  ['#d57b57','#ffe3a8','#ffa071','#ab4949','#662c3d','#ffad78','#321e2e'],
  ['#b4b47c','#fff9d7','#d6d89b','#838a54','#525e35','#bbbd79','#222f24']
@@ -331,7 +315,7 @@ const devices={
 const samples=['The Last Crossing','Coast to Coast','After Sundown','Into the Pines']
 const times=[3120,1456,2334,1754]
 const platforms={omarchy:'Omarchy',mac:'macOS',linux:'Linux',windows:'Windows',phone:'Phone'}
-const cases={movie:'Casting · LG + Sonos',tv:'TV app · Plex playlist',switch:'Two rooms · different targets',bed:'Bedroom · standby',dark:'LG · picture off',den:'Samsung · unreachable',desk:'HDMI-CEC · keys only',kitchen:'Speaker only · no TV',studio:'Chromecast · no TV keys',edit:'Typing · connection lost',install:'Install Beam',setup:'No devices yet'}
+const cases={movie:'Casting · LG + Sonos',tv:'TV app · Plex playlist',switch:'Two rooms · different targets',bed:'Bedroom · standby',dark:'LG · picture off',den:'Samsung · unreachable',desk:'HDMI-CEC · keys only',kitchen:'Speaker only · no TV',studio:'Chromecast · no TV keys',edit:'Typing · connection lost',install:'Install Rimokon',setup:'No devices yet'}
 let ar=false, platform='omarchy', s, modal=''
 const t=(en,arabic)=>ar?arabic:en
 const name=id=>ar?devices[id].ar:devices[id].en
@@ -353,7 +337,7 @@ function reset(key=sample()){
  s.rooms.living.blank=key==='dark'
  if(key==='dark')s.rooms.living.app='Plex'
  if(key==='edit'||key==='tv')s.rooms.bed.app='Plex'
- // The TV app and Beam Cast can be playing independently in different rooms.
+ // The TV app and Rimokon Cast can be playing independently in different rooms.
  if(key==='tv')s.rooms.bed.playback={queue:[1,3,2],index:1,pos:388,paused:false}
  closeSheet()
  render()
@@ -367,7 +351,7 @@ const ib=(action,k,label,cls='icon')=>btn(action,label,icon(k),cls)
 function row(action,k,label,detail='',right='right'){
  return btn(action,label,`${icon(k)}<span class="fill">${label}${detail?`<small>${detail}</small>`:''}</span>${right?icon(right,right==='right'?'flip':''):''}`,'row')
 }
-function cap(n,a,b){return `<div class="cap"><h2><b>${n}</b>${a}</h2><span>${b}</span></div>`}
+function cap(n,a,b){return `<div class="cap"><h2>${a}</h2><span>${b}</span></div>`}
 const rule='<div class="rule"></div>'
 function status(id){
  const d=state(id)
@@ -445,33 +429,33 @@ function special(id){
 }
 function entry(){
  const install=s.first==='install'
- return `<div class="empty">${icon(install?'remote':'tv')}<h3>${install?t('Beam is missing','لم يُثبّت Beam'):t('Add a TV or speaker','أضف تلفازًا أو مكبر صوت')}</h3><p>${install?t('Keep this widget. Add the Beam command to use it.','ثبّت أمر Beam لاستخدام الأداة.'):t('Find a device on your network and pair it.','اعثر على جهاز على شبكتك واقترن به.')}</p>${btn('nextsetup',s.first,install?t('Install Beam','تثبيت Beam'):t('Set up a device','إعداد جهاز'),'promo')}</div>`
+ return `<div class="empty">${icon(install?'remote':'tv')}<h3>${install?t('Rimokon is missing','لم يُثبّت ريموكون'):t('Add a TV or speaker','أضف تلفازًا أو مكبر صوت')}</h3><p>${install?t('Keep this widget. Add the Rimokon command to use it.','ثبّت أمر ريموكون لاستخدام الأداة.'):t('Find a device on your network and pair it.','اعثر على جهاز على شبكتك واقترن به.')}</p>${btn('nextsetup',s.first,install?t('Install Rimokon','تثبيت ريموكون'):t('Set up a device','إعداد جهاز'),'promo')}</div>`
 }
 const screenRow=id=>state(id).screen&&['linux','omarchy'].includes(platform)?row('display:'+id,'screen',state(id).display||t('Use as display','استخدام كشاشة'),'',state(id).display?'stop':'right'):''
 // Minimize and close affect only the preview window. Playback belongs to the device.
 const winTitle=id=>id==='remote'?t('Remote','التحكم'):t('Cast','البث')
-const beamMark='<svg aria-hidden="true" viewBox="0 0 512 512"><use href="#beam-mark"/></svg>'
+const mark='<svg aria-hidden="true" viewBox="0 0 512 512"><rect width="512" height="512" rx="125" fill="#3a1238"/><g transform="translate(69 69) scale(3.74) translate(-10 -13)" fill="none" stroke="#ff5a36" stroke-width="24" stroke-linecap="round"><path d="M36 28V62M84 28V60C84 82 72 94 52 98"/></g></svg>'
 function winWindow(id,body){
- const title='Beam · '+winTitle(id)
+ const title='Rimokon · '+winTitle(id)
  if(s.windows[id]!=='open'){
   const verb=s.windows[id]==='minimized'?t('Restore','استعادة'):t('Open','فتح')
   return btn('restore:'+id,verb+' '+title,icon(id)+verb+' '+title,'window-return')
  }
- return `<div class="titlebar">${beamMark}<span class="fill">${title}</span>
+ return `<div class="titlebar">${mark}<span class="fill">${title}</span>
  ${ib('minimize:'+id,'minus',t('Minimize','تصغير')+' '+title)}
  ${ib('dismiss:'+id,'close',t('Close','إغلاق')+' '+title)}</div>${body}`
 }
 function winTray(content){
  const tasks=['remote','cast'].filter(id=>!s.first&&!s.only&&s.windows[id]!=='closed'&&(id!=='cast'||showCast()))
  const taskButtons=tasks.map(id=>btn('restore:'+id,winTitle(id),icon(id),'icon task '+s.windows[id])).join('')
- const tray=btn('bar',t('Toggle Beam tray','إظهار لوحة Beam أو إخفاؤها'),beamMark,'icon',`aria-expanded="${s.open}"`)
+ const tray=btn('bar',t('Toggle Rimokon tray','إظهار لوحة ريموكون أو إخفاؤها'),mark,'icon',`aria-expanded="${s.open}"`)
  const bar=`<div class="bar" dir="ltr">${taskButtons}<span class="fill"></span>${icon('up')}${tray}${icon('wifi')}${icon('vol')}<span class="clock">9:32 PM<br>12/21/2026</span></div>`
  // Keep the tray icon stationary when the flyout closes.
- const away=s.open?'':`<div class="tray-away">${beamMark}${t('Beam is in the system tray','Beam في علبة النظام')}</div>`
+ const away=s.open?'':`<div class="tray-away">${mark}${t('Rimokon is in the system tray','ريموكون في علبة النظام')}</div>`
  return `<div class="tray"><div class="tray-slot"><div class="unit" ${s.open?'':'inert'}>${content}</div>${away}</div>${bar}</div>`
 }
 function winHint(){
- if(!s.open)return '<p class="try"><b>Open Beam</b>Click the Beam icon by the clock to show the tray again.</p>'
+ if(!s.open)return '<p class="try"><b>Open Rimokon</b>Click the Rimokon icon by the clock to show the tray again.</p>'
  if(!playback(s.panel))return '<p class="try"><b>Media keys idle</b>The selected device has no known playback. Other rooms keep playing.</p>'
  return `<p class="try"><b>Try media keys · <bdi>${name(s.panel)}</bdi></b>Hold Shift and press ←, P or → for Previous, Play/Pause or Next. Only the selected room responds.</p>`
 }
@@ -608,7 +592,7 @@ function openSheet(kind,arg=''){
  }else if(kind==='type'||kind==='lost'||kind==='link'){
   const link=kind==='link'
   title=link?t('Paste a link','لصق رابط'):t('Type on ','اكتب على ')+name(id)
-  html=kind==='lost'?`<p>${t('Connection lost while typing. Check the TV field. Beam will not resend or delete text.','انقطع الاتصال أثناء الكتابة. تحقق من حقل التلفاز. لن يعيد Beam إرسال النص أو يحذفه.')}</p>`+prompt(t('Start fresh','البدء من جديد'),'fresh'):
+  html=kind==='lost'?`<p>${t('Connection lost while typing. Check the TV field. Rimokon will not resend or delete text.','انقطع الاتصال أثناء الكتابة. تحقق من حقل التلفاز. لن يعيد ريموكون إرسال النص أو يحذفه.')}</p>`+prompt(t('Start fresh','البدء من جديد'),'fresh'):
    `<small>${t('Demo only. Use sample text.','تجربة فقط. استخدم نصًا تجريبيًا.')}</small><input type="text" id="draft" dir="auto" autocomplete="off" aria-label="${title}" placeholder="${link?'https://…':t('Type here…','اكتب هنا…')}"><div id="choices" class="stack"></div>`
  }else if(kind==='replace'){
   title=t('Replace this cast?','استبدال البث الحالي؟')
@@ -618,7 +602,7 @@ function openSheet(kind,arg=''){
   html=`<p>${t('No response. Make sure the device is awake and on this network. Check pairing if it still won’t answer.','لا توجد استجابة. تأكد من تشغيل الجهاز واتصاله بالشبكة، ثم تحقق من الاقتران.')}</p>`+prompt(t('Set up devices','إعداد الأجهزة'),'setup')
  }else if(kind==='setup'){
   title=t('Set up devices','إعداد الأجهزة')
-  html=`<p>${t('Beam would start setup in a terminal. Accept the prompt or read the code on your device.','سيفتح Beam الإعداد في الطرفية. اقبل الطلب أو اقرأ الرمز على جهازك.')}</p>`+prompt(t('Try a paired TV','تجربة تلفاز مقترن'),'demo:movie')
+  html=`<p>${t('Rimokon would start setup in a terminal. Accept the prompt or read the code on your device.','سيفتح ريموكون الإعداد في الطرفية. اقبل الطلب أو اقرأ الرمز على جهازك.')}</p>`+prompt(t('Try a paired TV','تجربة تلفاز مقترن'),'demo:movie')
  }
  dialog.className=view()
  dialog.innerHTML=`<div class="unit" lang="${ar?'ar':'en'}" dir="${ar?'rtl':'ltr'}"><div class="spread"><h3 id="sheetHeading">${title}</h3>${ib('close','close',t('Close','إغلاق'))}</div>${rule}<div class="stack">${html}</div></div>`

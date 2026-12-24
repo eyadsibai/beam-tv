@@ -1,0 +1,176 @@
+package lg
+
+import (
+	"context"
+	"errors"
+	"io"
+	"net"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/eyadsibai/beam-tv/core/internal/device"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/pair"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/ws"
+)
+
+// Notify delivers an ordinary argument message using the same host resolution
+// and staggered connection attempts as the other LG commands.
+func (d *Driver) Notify(ctx context.Context, msg string) error {
+	return d.notify(ctx, msg, false)
+}
+
+// NotifyDirect delivers a private stdin message only to the exact saved
+// address, with no discovery or connection retry. Neither form wakes or pairs.
+func (d *Driver) NotifyDirect(ctx context.Context, msg string) error {
+	return d.notify(ctx, msg, true)
+}
+
+func (d *Driver) notify(ctx context.Context, msg string, direct bool) error {
+	return d.withNotificationTV(ctx, direct, d.conf.keyFile, func(tv *TV) error {
+		reply, err := tv.callWithin(ctx, "ssap://system.notifications/createToast", map[string]any{"message": msg}, 5*time.Second)
+		if err != nil {
+			// Device replies may quote the message; use only our own words.
+			var refused tvError
+			if errors.As(err, &refused) {
+				return device.Wrap(device.ErrRefused, "the TV refused the notification", err)
+			}
+			return device.Wrap(device.ErrNoAnswer, "the TV didn't acknowledge the notification", err)
+		}
+		acknowledged, _ := reply.Get("returnValue").(bool)
+		if !acknowledged {
+			return device.Errorf(device.ErrBadReply, "the TV didn't acknowledge the notification")
+		}
+		return nil
+	})
+}
+
+// withNotificationTV connects to an already paired TV without waking it or
+// accepting a pairing prompt. Private notifications and alerts use direct.
+func (d *Driver) withNotificationTV(ctx context.Context, direct bool, savedKeyFile func() (string, error), run func(*TV) error) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	host := d.conf.host
+	if direct {
+		if over := override(); over != "" && over != host {
+			return device.Errorf(device.ErrCantDo, "LGTV_HOST points at a different TV; no notification sent")
+		}
+		if host == "" {
+			return device.Errorf(device.ErrCantDo, "set the TV's host first; no notification sent")
+		}
+	} else {
+		var err error
+		host, err = d.conf.findHost()
+		if err != nil {
+			return err
+		}
+	}
+	if strings.ContainsAny(host, "/@?#") {
+		return device.Errorf(device.ErrCantDo, "the TV's configured host isn't an address; no notification sent")
+	}
+	notPaired := device.Errorf(device.ErrNotPaired, "not paired with the TV; pair it first with rimokon pair")
+	keyfile, err := savedKeyFile()
+	if err != nil {
+		return notPaired
+	}
+	key, ok := pair.Load(keyfile)
+	if !ok || key == "" {
+		return notPaired
+	}
+
+	tv := &TV{conf: d.conf, host: host, port: d.port, say: io.Discard}
+	if direct {
+		connectCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		conn, err := ws.DialURL(connectCtx, &url.URL{Scheme: "wss", Host: net.JoinHostPort(host, d.port)}, nil)
+		cancel()
+		if err != nil {
+			return device.Wrap(device.ErrUnreachable, "the TV couldn't be reached; no notification sent", err)
+		}
+		tv.startReading(conn)
+	} else if err := tv.connectWithin(ctx, 14*time.Second); err != nil {
+		return device.Wrap(device.ErrUnreachable, "the TV couldn't be reached; no notification sent", err)
+	}
+	defer tv.close()
+
+	pairCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	err = tv.registerForNotification(pairCtx, key)
+	cancel()
+	if err != nil {
+		// Never wait for a second registration reply or save a replacement
+		// key if the TV has forgotten the saved one.
+		tv.ws.Abort()
+		if errors.Is(err, errNotPaired) {
+			return notPaired
+		}
+		kind := device.ErrNoAnswer
+		if errors.Is(err, device.ErrBadReply) {
+			kind = device.ErrBadReply
+		} else if errors.Is(err, device.ErrRefused) {
+			kind = device.ErrRefused
+		}
+		return device.Wrap(kind, "can't confirm pairing with the TV; no notification sent", err)
+	}
+	if !direct {
+		remember(host)
+	}
+	// Some webOS models do not expose this query. Refuse a known off state,
+	// but allow a paired TV that answers other requests without a power state.
+	if p, err := tv.callWithin(ctx, "ssap://com.webos.service.tvpower/power/getPowerState", nil, 3*time.Second); err == nil {
+		power, _ := p.Get("state").(string)
+		switch power {
+		case "Active Standby", "Screen Off", "Suspend", "Standby", "off":
+			return device.Errorf(device.ErrOff, "the TV's screen is not on; no notification sent")
+		}
+	}
+	return run(tv)
+}
+
+// registerForNotification gives webOS only the saved key. The first response
+// must acknowledge exactly that key. A toast is never permission to pair, to
+// accept a replacement key, or to rewrite the pairing file.
+func (tv *TV) registerForNotification(ctx context.Context, savedKey string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	stop := context.AfterFunc(ctx, tv.ws.Abort)
+	defer stop()
+	payload := registrationPayload()
+	payload["client-key"] = savedKey
+	if err := tv.send(map[string]any{"type": "register", "id": "register", "payload": payload}); err != nil {
+		return err
+	}
+	msg, _ := tv.next(3 * time.Second)
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if msg == nil {
+		return errNoAnswer
+	}
+	if msg.Get("id") != "register" {
+		return device.ErrBadReply
+	}
+	switch msg.Get("type") {
+	case "registered":
+		key, _ := payloadOf(msg).Get("client-key").(string)
+		if key == savedKey {
+			return nil
+		}
+		return errNotPaired
+	case "response":
+		if payloadOf(msg).Get("pairingType") == "PROMPT" {
+			return errNotPaired
+		}
+		fallthrough
+	case "error":
+		var refused tvError
+		if errors.As(refusal(msg), &refused) {
+			words := strings.Fields(refused.text)
+			if refused.code == "401" || refused.code == "403" || len(words) > 0 && (words[0] == "401" || words[0] == "403") {
+				return errNotPaired
+			}
+			return device.Wrap(device.ErrRefused, "registration refused", refused)
+		}
+	}
+	return device.ErrBadReply
+}

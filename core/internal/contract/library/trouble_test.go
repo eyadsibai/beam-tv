@@ -65,6 +65,9 @@ func TestThumbnails_ARowWithoutOne(t *testing.T) {
 func TestThumbnails_TheCacheCantBeWritten(t *testing.T) {
 	l := newLibraries(t)
 	l.putOnly("jf")
+	if err := os.RemoveAll(l.h.Path("cache")); err != nil {
+		t.Fatal(err)
+	}
 	l.write(l.h.Path("cache"), "a file")
 	wantNoThumbs(t, l.rows(l.h, "recent"))
 }
@@ -72,7 +75,7 @@ func TestThumbnails_TheCacheCantBeWritten(t *testing.T) {
 func TestTrouble_Errors(t *testing.T) {
 	l := newLibraries(t)
 	l.put()
-	const signin = "refused Beam's sign-in (HTTP %d); set the library up again: beam library add ..."
+	const signin = "refused Rimokon's sign-in (HTTP %d); set the library up again: rimokon library add ..."
 	for _, c := range []struct {
 		how  reply
 		says string
@@ -315,7 +318,7 @@ func TestTrouble_AnotherServersTokenIsNeverSent(t *testing.T) {
 	l := newLibraries(t)
 	l.putOnly("px")
 	l.token("px", object{"url": l.jf.URL, "token": token})
-	l.beam(l.h, "recent").Want(1, "", "beam: px: no token for the library px; add it again: beam library add plex "+l.px.URL+"\n")
+	l.beam(l.h, "recent").Want(1, "", "beam: px: no token for the library px; add it again: rimokon library add plex "+l.px.URL+"\n")
 	if len(l.px.paths()) != 0 {
 		t.Error("token for another address reached Plex")
 	}
@@ -351,7 +354,7 @@ func TestGoOnly_RemoveSaysWhenASessionStays(t *testing.T) {
 	l := newLibraries(t)
 	l.putOnly("jf")
 	l.token("jf", object{"url": "http://127.0.0.2:8096", "token": token, "session": true})
-	l.beam(l.h, "remove", "jf").Want(0, "removed the library jf\n", "beam: couldn't sign Beam out of "+l.jf.URL+" (its token is for another address); its session stays until you end it there: Dashboard > Devices\n")
+	l.beam(l.h, "remove", "jf").Want(0, "removed the library jf\n", "beam: couldn't sign Rimokon out of "+l.jf.URL+" (its token is for another address); its session, called Beam there, stays until you end it there: Dashboard > Devices\n")
 	if len(l.jf.paths()) != 0 {
 		t.Error("session at another address reached this library")
 	}
@@ -360,7 +363,7 @@ func TestGoOnly_RemoveSaysWhenASessionStays(t *testing.T) {
 func TestGoOnly_ATokenOfAnyLetters(t *testing.T) {
 	l := newLibraries(t)
 	l.px = plexWithToken(t, "tök")
-	l.beam(l.h.Input("tök\n"), "add", "plex", l.px.URL).WantMatch(1, "", regexp.QuoteMeta(plexAsks)+`.*refused Beam's sign-in.*\n`)
+	l.beam(l.h.Input("tök\n"), "add", "plex", l.px.URL).WantMatch(1, "", regexp.QuoteMeta(plexAsks)+`.*refused Rimokon's sign-in.*\n`)
 }
 
 func TestGoOnly_PicturesThatDontComeHoldTheRowsUp15SAtMost(t *testing.T) {

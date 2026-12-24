@@ -1,25 +1,34 @@
 package settings
 
 import (
+	"os"
 	"os/exec"
 	"strings"
 	"testing"
+
+	"github.com/eyadsibai/beam-tv/core/internal/contract"
 )
 
-func TestSettingsFileOnAFullDisk(t *testing.T) {
-	unshare, e1 := exec.LookPath("unshare")
-	mount, e2 := exec.LookPath("mount")
-	if e1 != nil || e2 != nil {
-		t.Skip("needs a disk of its own (unshare -rm)")
+// diskTool is util-linux's name, by the path in env when the run gives one (the Nix check: its
+// PATH has no util-linux), else from PATH.
+func diskTool(t *testing.T, env, name string) string {
+	t.Helper()
+	if given := os.Getenv(env); given != "" {
+		name = given
 	}
+	path, err := exec.LookPath(name)
+	contract.Need(t, err == nil, "needs a disk of its own: no "+name+" here (util-linux; or set "+env+")")
+	return path
+}
+
+func TestSettingsFileOnAFullDisk(t *testing.T) {
+	unshare, mount := diskTool(t, "BEAM_TEST_UNSHARE", "unshare"), diskTool(t, "BEAM_TEST_MOUNT", "mount")
 	h := newHome(t)
 	const text = "default = 'den'\n[tv.den]\nkind = 'lg'\nhost = '127.0.0.20'\n[tv.loft]\nkind = 'lg'\nhost = '127.0.0.21'\n"
 	home := h.With("TEST_UNSHARE="+unshare, "TEST_MOUNT="+mount, "TEST_CONFIG="+text)
 	p := home.Script(`exec "$TEST_UNSHARE" -rm sh -c 'exit 0'`)
 	p.CloseInput()
-	if p.Wait().Code != 0 {
-		t.Skip("needs a disk of its own (unshare -rm)")
-	}
+	contract.Need(t, p.Wait().Code == 0, "needs a disk of its own: unshare -rm isn't allowed here")
 	// A private mount over only this test's scratch directory. Exhaust its 64 KiB,
 	// invoke the installed executable, and inspect the old bytes and directory.
 	p = home.Script(`exec "$TEST_UNSHARE" -rm sh -c '

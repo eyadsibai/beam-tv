@@ -66,11 +66,11 @@ func TestAMistakeStopsItBeforeItsFirstLine(t *testing.T) {
 		{"cast pause\ncast \"Movie #1.mkv\ncast next\n", "2: a quote that isn't closed"},
 		{"cast pause\n\n# the rest\ncast 'it\n", "4: a quote that isn't closed"},
 		{"cast pause\ncast 'next' \\\n", "2: a \\ at the end of the line"}, // (with a quote: as a shell reads it)
-		{"pleh\ncast next\n", "1: unknown command or scene 'pleh' (beam --help, beam scenes)"},
-		{"cast pause\npleh\ncast next\n", "2: unknown command or scene 'pleh' (beam --help, beam scenes)"},
+		{"pleh\ncast next\n", "1: unknown command or scene 'pleh' (rimokon --help, rimokon scenes)"},
+		{"cast pause\npleh\ncast next\n", "2: unknown command or scene 'pleh' (rimokon --help, rimokon scenes)"},
 		// a TV's name before the command is for beam's command line, not a scene's
-		{"cast pause\nkitchen cast pause\n", "2: unknown command or scene 'kitchen' (beam --help, beam scenes)"},
-		{"cast pause\n-t kitchen pleh\n", "2: unknown command or scene 'pleh' (beam --help, beam scenes)"},
+		{"cast pause\nkitchen cast pause\n", "2: unknown command or scene 'kitchen' (rimokon --help, rimokon scenes)"},
+		{"cast pause\n-t kitchen pleh\n", "2: unknown command or scene 'pleh' (rimokon --help, rimokon scenes)"},
 		{"cast pause\n-t\n", "2: -t needs a TV name"},
 		{"cast pause\n--speaker\n", "2: --speaker needs a speaker name"},
 		// the TV or speaker a line names is there
@@ -79,7 +79,7 @@ func TestAMistakeStopsItBeforeItsFirstLine(t *testing.T) {
 		{"cast pause\n-s nowhere cast next\n", "2: no speaker called 'nowhere' (known: arc, den)"},
 		{"cast pause\n--sonos=nowhere cast next\n", "2: no speaker called 'nowhere' (known: arc, den)"},
 		// after a TV's name on a line of its own run, the command is checked too
-		{"cast pause\n-t kitchen box pleh\n", "2: unknown command or scene 'pleh' (beam --help, beam scenes)"},
+		{"cast pause\n-t kitchen box pleh\n", "2: unknown command or scene 'pleh' (rimokon --help, rimokon scenes)"},
 	} {
 		path := scene(t, h, "movie", c.text)
 		h.Beam("movie").Want(1, "", "beam: "+path+":"+c.why+"; nothing in the scene ran\n")
@@ -87,17 +87,17 @@ func TestAMistakeStopsItBeforeItsFirstLine(t *testing.T) {
 	// In a scene it runs: that one's file and line
 	scene(t, h, "movie", "cast pause\ninner\n")
 	inner := scene(t, h, "inner", "cast next\n\npleh\n")
-	h.Beam("movie").Want(1, "", "beam: "+inner+":3: unknown command or scene 'pleh' (beam --help, beam scenes); "+
+	h.Beam("movie").Want(1, "", "beam: "+inner+":3: unknown command or scene 'pleh' (rimokon --help, rimokon scenes); "+
 		"nothing in the scene ran\n")
 	logLine(t, h, `ERROR \[\d+\] scene: exit 1 in \S+: line 3 of the scene '…': unknown command or scene '…' `+
-		`\(beam --help, beam scenes\); nothing in the scene ran`)
+		`\(rimokon --help, rimokon scenes\); nothing in the scene ran`)
 	// past a TV's name, and a scene with a command's name that runs as one (youtube alone)
 	scene(t, h, "movie", "cast pause\n-t kitchen box inner\n")
-	h.Beam("movie").Want(1, "", "beam: "+inner+":3: unknown command or scene 'pleh' (beam --help, beam scenes); "+
+	h.Beam("movie").Want(1, "", "beam: "+inner+":3: unknown command or scene 'pleh' (rimokon --help, rimokon scenes); "+
 		"nothing in the scene ran\n")
 	scene(t, h, "movie", "cast pause\nyoutube\n")
 	youtube := scene(t, h, "youtube", "cast next\npleh\n")
-	h.Beam("movie").Want(1, "", "beam: "+youtube+":2: unknown command or scene 'pleh' (beam --help, beam scenes); "+
+	h.Beam("movie").Want(1, "", "beam: "+youtube+":2: unknown command or scene 'pleh' (rimokon --help, rimokon scenes); "+
 		"nothing in the scene ran\n")
 	wantRan(t, h)
 
@@ -163,7 +163,7 @@ func TestALineThatFails(t *testing.T) {
 	// its line by the file's lines, comments and blank ones too
 	scene(t, h, "third", "# the film\n\ncast pause\n")
 	h.With("STUB_EXIT=5").Beam("third").Want(5, "> beam cast pause\n"+cast, castErr)
-	logLine(t, h, `ERROR \[\d+\] scene: exit 5 in \S+: its line 3 \(beam cast pause\) ended with exit 5`)
+	logLine(t, h, `ERROR \[\d+\] scene: exit 5 in \S+: its line 3 \(rimokon cast pause\) ended with exit 5`)
 }
 
 // A scene runs another; a scene's name wins over a TV's
@@ -193,18 +193,18 @@ func TestATVThatsNotThere(t *testing.T) {
 func TestUnknown(t *testing.T) {
 	h := newHome(t)
 	for _, args := range [][]string{{"pleh"}, {"pleh", "x"}, {"-t", "kitchen", "pleh"}, {"kitchen", "pleh"}} {
-		h.Beam(args...).Want(1, "", "beam: unknown command or scene 'pleh' (beam --help, beam scenes)\n")
+		h.Beam(args...).Want(1, "", "beam: unknown command or scene 'pleh' (rimokon --help, rimokon scenes)\n")
 	}
 
-	logLine(t, h, `ERROR \[\d+\] unknown: exit 1 in \S+: unknown command or scene '…' \(beam --help, beam scenes\)`)
+	logLine(t, h, `ERROR \[\d+\] unknown: exit 1 in \S+: unknown command or scene '…' \(rimokon --help, rimokon scenes\)`)
 }
 
 // A scene called youtube, from before that was a command: beam youtube alone runs it
 func TestYoutube(t *testing.T) {
 	h := newHome(t)
 	path := scene(t, h, "youtube", "cast pause\n")
-	h.Beam("youtube").Want(0, "> beam cast pause\n"+cast, "beam: the scene 'youtube' has the name of a beam command: "+
-		"'beam youtube' with nothing after it still runs it, but beam web and the MCP server hide it; rename it: mv "+
+	h.Beam("youtube").Want(0, "> beam cast pause\n"+cast, "beam: the scene 'youtube' has the name of a rimokon command: "+
+		"'rimokon youtube' with nothing after it still runs it, but rimokon web and the MCP server hide it; rename it: mv "+
 		path+" "+path+"-scene\n"+castErr)
 	wantRan(t, h, box+"pause")
 
@@ -309,7 +309,7 @@ func TestAWideSceneIsReadOnce(t *testing.T) {
 	top := scene(t, h, "wide", "w1\npleh\n")
 	p := h.Start("wide")
 	h.Within(10*time.Second, "beam wide to find its mistake", p.Ended)
-	p.Wait().Want(1, "", "beam: "+top+":2: unknown command or scene 'pleh' (beam --help, beam scenes); nothing in the scene ran\n")
+	p.Wait().Want(1, "", "beam: "+top+":2: unknown command or scene 'pleh' (rimokon --help, rimokon scenes); nothing in the scene ran\n")
 	wantRan(t, h)
 }
 

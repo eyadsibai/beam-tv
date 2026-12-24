@@ -38,7 +38,7 @@ func read(t *testing.T, path string) string {
 
 func TestCommandLine(t *testing.T) {
 	home := sandbox(t)
-	path := filepath.Join(home, "state", "beam", "beam.log")
+	path := filepath.Join(home, "state", "rimokon", "beam.log")
 	if Path() != path {
 		t.Fatalf("Path() = %q, want %q", Path(), path)
 	}
@@ -61,7 +61,7 @@ func TestCommandLine(t *testing.T) {
 
 func TestRotation(t *testing.T) {
 	home := sandbox(t)
-	path := filepath.Join(home, "state", "beam", "beam.log")
+	path := filepath.Join(home, "state", "rimokon", "beam.log")
 	os.MkdirAll(filepath.Dir(path), 0o700)
 	os.WriteFile(path, []byte(strings.Repeat("x", int(Max))), 0o600)
 	Write("after")
@@ -300,9 +300,9 @@ func TestName(t *testing.T) {
 func TestLastLine(t *testing.T) {
 	var sink strings.Builder
 	l := &LastLine{W: &sink}
-	l.Write([]byte("beam: first\nbeam: sec"))
+	l.Write([]byte("rimokon: first\nrimokon: sec"))
 	l.Write([]byte("ond\n\n"))
-	if l.Last() != "beam: second" || sink.String() != "beam: first\nbeam: second\n\n" {
+	if l.Last() != "rimokon: second" || sink.String() != "rimokon: first\nrimokon: second\n\n" {
 		t.Errorf("Last() = %q, passed on %q", l.Last(), sink.String())
 	}
 	l.Write([]byte("unfinished"))
@@ -311,9 +311,9 @@ func TestLastLine(t *testing.T) {
 	}
 	// An unfinished line that starts with more blanks than are kept: its words still count
 	l = &LastLine{W: &sink}
-	l.Write([]byte("beam: earlier\n" + strings.Repeat(" ", 5000)))
-	l.Write([]byte("beam: later"))
-	if l.Last() != "beam: later" {
+	l.Write([]byte("rimokon: earlier\n" + strings.Repeat(" ", 5000)))
+	l.Write([]byte("rimokon: later"))
+	if l.Last() != "rimokon: later" {
 		t.Errorf("Last() = %q", l.Last())
 	}
 }
@@ -324,7 +324,7 @@ func TestDebugAddsTheKind(t *testing.T) {
 	t.Setenv("BEAM_TV_KIND", "lg")
 	t.Setenv("BEAM_TV", "living")
 	Command("status", 0, 0, "", true)
-	if got := read(t, filepath.Join(home, "state", "beam", "beam.log")); !strings.Contains(got, " beam-core DEBUG [") ||
+	if got := read(t, filepath.Join(home, "state", "rimokon", "beam.log")); !strings.Contains(got, " beam-core DEBUG [") ||
 		!strings.Contains(got, "] status: exit 0 in 0.00s (tv living, lg)\n") {
 		t.Errorf("log: %q", got)
 	}
@@ -345,7 +345,7 @@ func TestConcurrentWriters(t *testing.T) {
 	for w := 0; w < 8; w++ {
 		<-done
 	}
-	lines := strings.Split(strings.TrimSuffix(read(t, filepath.Join(home, "state", "beam", "beam.log")), "\n"), "\n")
+	lines := strings.Split(strings.TrimSuffix(read(t, filepath.Join(home, "state", "rimokon", "beam.log")), "\n"), "\n")
 	whole := regexp.MustCompile(`^\S+ test INFO \[\d+\] (\d{3}) (g{300}|h{300}|i{300}|j{300}|k{300}|l{300}|m{300}|n{300})$`)
 	if len(lines) != 1600 {
 		t.Fatalf("%d lines", len(lines))
@@ -405,7 +405,7 @@ func TestRedactCorpus(t *testing.T) {
 func TestLogSafe(t *testing.T) {
 	home := sandbox(t)
 	LogSafe("beam-core", "ERROR", "cast: exit 1 in 0.10s", "no such file: /home/me/My Film.mkv")
-	got := read(t, filepath.Join(home, "state", "beam", "beam.log"))
+	got := read(t, filepath.Join(home, "state", "rimokon", "beam.log"))
 	if !strings.HasSuffix(got, "] cast: exit 1 in 0.10s: no such file: …\n") || strings.Contains(got, "My Film") {
 		t.Errorf("log: %q", got)
 	}
@@ -415,7 +415,7 @@ func TestLogSafe(t *testing.T) {
 func TestLogSafeWebPrefix(t *testing.T) {
 	home := sandbox(t)
 	LogSafe("web", "INFO", "GET /api/key 200", "no such file: /home/u/Secret Film.mkv")
-	got := read(t, filepath.Join(home, "state", "beam", "beam.log"))
+	got := read(t, filepath.Join(home, "state", "rimokon", "beam.log"))
 	if !strings.HasSuffix(got, "] GET /api/key 200: no such file: …\n") || strings.Contains(got, "Secret Film") {
 		t.Errorf("log: %q", got)
 	}
@@ -428,7 +428,7 @@ func TestRepeatsLeftOut(t *testing.T) {
 		Command("cast watch", 1, time.Duration(i)*time.Millisecond*30, "the service isn't running", true)
 	}
 	Command("cast watch", 1, 0, "something else", true)
-	lines := strings.Split(strings.TrimSpace(read(t, filepath.Join(home, "state", "beam", "beam.log"))), "\n")
+	lines := strings.Split(strings.TrimSpace(read(t, filepath.Join(home, "state", "rimokon", "beam.log"))), "\n")
 	if len(lines) != 2 {
 		t.Errorf("%d lines: %q", len(lines), lines)
 	}
@@ -443,7 +443,7 @@ func TestARepeatedEntryLeftOut(t *testing.T) {
 		Write(entry...)
 	}
 	Write(stamp+" go ERROR [1] crashed: boom", stamp+" go ERROR [1] trace: b.go:9 in g")
-	lines := strings.Split(strings.TrimSpace(read(t, filepath.Join(home, "state", "beam", "beam.log"))), "\n")
+	lines := strings.Split(strings.TrimSpace(read(t, filepath.Join(home, "state", "rimokon", "beam.log"))), "\n")
 	if len(lines) != 4 {
 		t.Errorf("%d lines: %q", len(lines), lines)
 	}
@@ -472,7 +472,7 @@ func TestRotationUnderTheLock(t *testing.T) {
 	old := Max
 	Max = 4000
 	defer func() { Max = old }()
-	path := filepath.Join(home, "state", "beam", "beam.log")
+	path := filepath.Join(home, "state", "rimokon", "beam.log")
 	var wg sync.WaitGroup
 	for w := 0; w < 8; w++ {
 		wg.Add(1)
@@ -634,7 +634,7 @@ func TestSamsungURLLeavesNoToken(t *testing.T) {
 	url := "wss://127.0.0.9:8002/api/v2/channels/samsung.remote.control?name=QmVhbQ==&token=" + samsungToken
 	LogSafe("beam-core", "ERROR", "tv key: exit 1 in 0.10s",
 		"Handshake status 401: "+url+" ("+samsungToken+", token=87651234) name=QmVhbQ==&token="+samsungToken)
-	got := read(t, filepath.Join(home, "state", "beam", "beam.log"))
+	got := read(t, filepath.Join(home, "state", "rimokon", "beam.log"))
 	if !strings.HasSuffix(got, "] tv key: exit 1 in 0.10s: Handshake status 401: the link (a key, token=… name=QmVhbQ==&token=…\n") ||
 		strings.Contains(got, samsungToken) || strings.Contains(got, "87651234") {
 		t.Errorf("log: %q", got)
@@ -732,8 +732,8 @@ func TestBundleReportsBeamVersion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(data), "# Beam version: ") {
-		t.Errorf("bundle missing Beam version: %s", data)
+	if !strings.Contains(string(data), "# Rimokon version: ") {
+		t.Errorf("bundle missing Rimokon version: %s", data)
 	}
 }
 

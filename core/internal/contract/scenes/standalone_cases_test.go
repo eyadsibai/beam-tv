@@ -167,7 +167,7 @@ func TestSceneSleepTimerForms(t *testing.T) {
 		cancel := []string{"off --cancel", "tv off --cancel", "tv off --cancel"}[i]
 		scene(t, h, "later", set+"\n")
 		h.Beam("later").WantMatch(0, regexp.QuoteMeta("> beam "+set+"\n")+
-			`living turns off in 5 min, at \d\d:\d\d \(cancel: beam -t living tv off --cancel\)
+			`living turns off in 5 min, at \d\d:\d\d \(cancel: rimokon -t living tv off --cancel\)
 `, "")
 		data, err := os.ReadFile(record)
 		must(t, err)

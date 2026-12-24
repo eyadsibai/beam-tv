@@ -27,9 +27,9 @@ import (
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
 	"github.com/eyadsibai/beam-tv/core/internal/dlna"
-	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/jsonv"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/wol"
 )
 
@@ -87,7 +87,7 @@ func (d *Driver) address() (string, error) {
 		return h, nil
 	}
 	if d.host == "" {
-		return "", device.Errorf(device.ErrCantDo, "no TV set up yet. Run: beam setup")
+		return "", device.Errorf(device.ErrCantDo, "no TV set up yet. Run: rimokon setup")
 	}
 	return d.host, nil
 }
@@ -98,7 +98,7 @@ func (d *Driver) Host(ctx context.Context) (string, error) { return d.address() 
 // remember saves the TV's address and the MAC address its REST info gives, unless
 // SAMSUNGTV_HOST is in use: that one command is about another TV, which mustn't replace
 // or add to the one set up.
-func (d *Driver) remember(dev *py.Object) {
+func (d *Driver) remember(dev *jsonv.Object) {
 	if override() != "" {
 		return
 	}
@@ -144,7 +144,7 @@ func (d *Driver) sendWake(h string) error {
 			"address, which is only saved for the configured TV (SAMSUNGTV_HOST points elsewhere)", h))
 	}
 	if d.mac == "" {
-		return device.Errorf(device.ErrCantDo, "no MAC address saved yet; run beam status once while the TV is on")
+		return device.Errorf(device.ErrCantDo, "no MAC address saved yet; run rimokon status once while the TV is on")
 	}
 	if err := wol.Send(d.mac, h); err != nil {
 		return device.Wrap(device.ErrCantDo, err.Error(), err)
@@ -179,7 +179,7 @@ func (d *Driver) TurnOff(ctx context.Context) (string, error) {
 
 // poweredOn says whether a device description says the TV is on. Older TVs leave
 // PowerState out, but they answer at all only while they're on.
-func poweredOn(dev *py.Object) bool {
+func poweredOn(dev *jsonv.Object) bool {
 	if !dev.Has("PowerState") {
 		return true
 	}
@@ -209,7 +209,7 @@ func (s *session) Status(ctx context.Context) (device.Status, error) {
 	}
 	in, ok := s.d.deviceInfo(ctx, h, 3*time.Second)
 	if !ok {
-		return st, device.Errorf(device.ErrUnreachable, fmt.Sprintf("TV at %s not reachable. Is it on? Try: beam on", h))
+		return st, device.Errorf(device.ErrUnreachable, fmt.Sprintf("TV at %s not reachable. Is it on? Try: rimokon on", h))
 	}
 	s.d.remember(in.dev)
 	name, model := any("?"), any("")
@@ -219,12 +219,12 @@ func (s *session) Status(ctx context.Context) (device.Status, error) {
 	if in.dev.Has("modelName") {
 		model = in.dev.Get("modelName")
 	}
-	st.Name = py.Str(name) + " " + py.Str(model)
+	st.Name = jsonv.Str(name) + " " + jsonv.Str(model)
 	var power any = "on"
 	if in.dev.Has("PowerState") {
 		power = in.dev.Get("PowerState")
 	}
-	st.Power, st.Answered.Power = py.Str(power), true
+	st.Power, st.Answered.Power = jsonv.Str(power), true
 	if power != "on" {
 		return st, device.Errorf(device.ErrOff, "the TV at "+h+" isn't on")
 	}
@@ -280,7 +280,9 @@ func (s *session) SetVolume(ctx context.Context, c device.VolumeChange) error {
 	if err != nil {
 		return err
 	}
-	return dlnaErr(s.d.setVolume(ctx, h, c.To))
+	return s.audioTarget(h).ChangeVolume(ctx, c, 1, s.policyVolume, func(ch device.VolumeChange, _ int, _ bool) error {
+		return dlnaErr(s.d.setVolume(ctx, h, ch.To))
+	})
 }
 
 // Mute mutes or unmutes over DLNA: KEY_MUTE would toggle.
@@ -289,7 +291,9 @@ func (s *session) Mute(ctx context.Context, on bool) error {
 	if err != nil {
 		return err
 	}
-	return dlnaErr(s.d.setMute(ctx, h, on))
+	return s.audioTarget(h).MuteVolume(ctx, on, s.policyVolume, func(_ int, _ bool) error {
+		return dlnaErr(s.d.setMute(ctx, h, on))
+	})
 }
 
 // Key presses a remote key: the shared names, or a Samsung KEY_ code.
@@ -303,6 +307,15 @@ func (d *Driver) HoldKey(ctx context.Context, key device.Key, duration time.Dura
 	s := &session{d: d, mode: device.PairIfNeeded}
 	defer s.Close()
 	code := keyCode(string(key))
+	return s.policyKey(ctx, code, true, func() error {
+		return s.holdKey(ctx, code, duration)
+	})
+}
+
+func (s *session) holdKey(ctx context.Context, code string, duration time.Duration) error {
+	if err := s.checkHeldAudioKey(ctx, code); err != nil {
+		return err
+	}
 	c, err := s.sendKey(ctx, "Press", code)
 	if err != nil {
 		return s.keyErr(err)

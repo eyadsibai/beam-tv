@@ -1,7 +1,7 @@
 // Package sonos is the Sonos speaker driver: a speaker's volume, mute and what it plays,
 // over its own UPnP (SOAP on port 1400). It's a port of sonos.py, the Python Beam had for
-// it, and says what that said, byte for byte. Like soco-cli's sonos, it acts on the one
-// speaker at its address, not on its group.
+// it, and says what that said, byte for byte. The extended native transport commands
+// act through the Sonos group's coordinator, like soco-cli.
 package sonos
 
 import (
@@ -72,11 +72,25 @@ func (s *Speaker) Volume(ctx context.Context) (device.Volume, error) {
 	return device.Volume{Level: n, Known: true}, nil
 }
 
+func (s *Speaker) AudioOutput(context.Context) (device.AudioTarget, device.Speaker, error) {
+	return s.audioTarget(), s, nil
+}
+
+func (s *Speaker) audioTarget() device.AudioTarget {
+	return device.AudioTarget{Output: "speaker", Info: s.info}
+}
+
 // SetVolume is SetVolume, held to 0-100 as sonos.py held it, or SetRelativeVolume for a
 // step.
 func (s *Speaker) SetVolume(ctx context.Context, change device.VolumeChange) error {
+	return s.audioTarget().ChangeVolume(ctx, change, 1, s.Volume, func(ch device.VolumeChange, _ int, _ bool) error {
+		return s.setVolume(ctx, ch)
+	})
+}
+
+func (s *Speaker) setVolume(ctx context.Context, change device.VolumeChange) error {
 	if change.Step != 0 {
-		return s.RelativeVolume(ctx, change.Step)
+		return s.relativeVolume(ctx, change.Step)
 	}
 	level := max(0, min(100, change.To))
 	_, err := s.call(ctx, renderingControl, "SetVolume", master(arg{"DesiredVolume", strconv.Itoa(level)}))
@@ -86,6 +100,15 @@ func (s *Speaker) SetVolume(ctx context.Context, change device.VolumeChange) err
 // RelativeVolume is SetRelativeVolume: the volume moved by step points (the speaker
 // holds it to 0-100). Its reply must say the new volume.
 func (s *Speaker) RelativeVolume(ctx context.Context, step int) error {
+	if step == 0 {
+		return s.relativeVolume(ctx, 0)
+	}
+	return s.audioTarget().ChangeVolume(ctx, device.VolumeChange{Step: step}, 1, s.Volume, func(ch device.VolumeChange, _ int, _ bool) error {
+		return s.setVolume(ctx, ch)
+	})
+}
+
+func (s *Speaker) relativeVolume(ctx context.Context, step int) error {
 	xml, err := s.call(ctx, renderingControl, "SetRelativeVolume", master(arg{"Adjustment", strconv.Itoa(step)}))
 	if err != nil {
 		return err
@@ -95,6 +118,12 @@ func (s *Speaker) RelativeVolume(ctx context.Context, step int) error {
 }
 
 func (s *Speaker) Mute(ctx context.Context, on bool) error {
+	return s.audioTarget().MuteVolume(ctx, on, s.Volume, func(_ int, _ bool) error {
+		return s.mute(ctx, on)
+	})
+}
+
+func (s *Speaker) mute(ctx context.Context, on bool) error {
 	v := "0"
 	if on {
 		v = "1"

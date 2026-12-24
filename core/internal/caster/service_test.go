@@ -3,6 +3,7 @@ package caster
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -46,7 +47,19 @@ func TestMain(m *testing.M) {
 			os.Exit(0)
 		}
 		if os.Getenv("CASTER_TEST_CAST") == "elsewhere" { // one that serves a TV, at a socket this test's clients don't know of (client_test.go)
-			l, err := net.Listen("tcp4", net.JoinHostPort("127.0.0.1", os.Getenv("DLNA_PORT")))
+			// Stop knows a caster by its port, at any address. This has the port at every IPv4
+			// address, so no other test's service is taken for it on Linux, and leaves IPv6's to
+			// the program that shares it. (Without SO_REUSEADDR macOS picks a port nobody has.)
+			lc := net.ListenConfig{Control: func(_, _ string, c syscall.RawConn) error {
+				var optionErr error
+				if err := c.Control(func(fd uintptr) {
+					optionErr = syscall.SetsockoptInt(int(fd), syscall.SOL_SOCKET, syscall.SO_REUSEADDR, 0)
+				}); err != nil {
+					return err
+				}
+				return optionErr
+			}}
+			l, err := lc.Listen(context.Background(), "tcp4", net.JoinHostPort("", os.Getenv("DLNA_PORT")))
 			if err != nil {
 				os.Exit(3)
 			}
@@ -519,7 +532,7 @@ func TestAnErrorsOtherTextInBeamsLog(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	var own bytes.Buffer
 	(&serviceLog{w: &own}).failed("play", fmt.Errorf("it: %w", &Error{"can't play Secret Film", "can't play a file"}))
-	data, _ := os.ReadFile(filepath.Join(os.Getenv("XDG_STATE_HOME"), "beam", "beam.log"))
+	data, _ := os.ReadFile(filepath.Join(os.Getenv("XDG_STATE_HOME"), "rimokon", "beam.log"))
 	if !strings.Contains(string(data), "play: can't play a file") || strings.Contains(string(data), "Secret") {
 		t.Errorf("%q", data)
 	}
@@ -641,7 +654,7 @@ func TestWhatGoesWrongInThePlayer(t *testing.T) {
 	h.ok("", "play", h.path("a.mp4"))
 	pid := h.pid()
 	h.ok("cast: the TV said no to /v/secret.mp4\nexit 1", "jump", "/v/secret.mp4")
-	h.ok("cast: something went wrong in Beam; see: beam logs\nexit 1", "restart")
+	h.ok("cast: something went wrong in Rimokon; see: rimokon logs\nexit 1", "restart")
 	h.ok("", "pause")
 	if h.pid() != pid {
 		t.Error("the service ended")
@@ -650,17 +663,17 @@ func TestWhatGoesWrongInThePlayer(t *testing.T) {
 	if log := h.log(); !strings.Contains(log, "restart: crashed: oh no\n") || !strings.Contains(log, "pretend).Do") {
 		t.Error(log)
 	}
-	data, err := os.ReadFile(h.path("state/beam/beam.log"))
+	data, err := os.ReadFile(h.path("state/rimokon/beam.log"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, want := range []string{" cast WARN ", "jump: the TV said no to ", "restart crashed: oh no", " cast ERROR "} {
 		if !strings.Contains(string(data), want) {
-			t.Errorf("no %q in beam's log:\n%s", want, data)
+			t.Errorf("no %q in rimokon's log:\n%s", want, data)
 		}
 	}
 	if strings.Contains(string(data), "secret") {
-		t.Errorf("a name is in beam's log:\n%s", data)
+		t.Errorf("a name is in rimokon's log:\n%s", data)
 	}
 }
 

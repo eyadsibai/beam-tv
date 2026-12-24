@@ -27,28 +27,15 @@ func TestDispatch(t *testing.T) {
 		code int
 	}{
 		{[]string{"/usr/bin/dlna", "--help"}, 0},
-		{[]string{"beam-core", "dlna", "--help"}, 0},
-		{[]string{"beam-core", "--help"}, 0},
-		{[]string{"beam-core"}, 2},
-		{[]string{"beam-core", "--api"}, 127},
-		{[]string{"beam-core", "--api", "x"}, 127},
-		{[]string{"/x/lgtv", "--help"}, 127}, // gone: an LG TV is beam tv
-		{[]string{"beam-core", "lgtv", "status"}, 127},
+		{[]string{"beam-core", "--help"}, 127},
+		{[]string{"beam-core", "beam", "--help"}, 127},
+		{[]string{"/x/cast", "nope"}, 1},
+		{[]string{"/x/lgtv", "--help"}, 127},  // gone: an LG TV is beam tv
 		{[]string{"/x/androidtv", "on"}, 127}, // gone too
 		{[]string{"/x/samsungtv", "on"}, 127},
-		{[]string{"beam-core", "chromecast-pipe", "--help"}, 127}, // gone with the Python cast (C6)
-		{[]string{"beam-core", "cast", "--help"}, 0},              // the caster (C5)
 		{[]string{"/x/cast", "--help"}, 0},
-		{[]string{"beam-core", "cast", "nope"}, 1},
-		{[]string{"beam-core", "nope"}, 127},
 		{[]string{"tvcommon", "slug", "A b"}, 127},
-		{[]string{"beam-core", "tvcommon", "slug", "A b"}, 127},
-		{[]string{"beam-core", "tv", "--help"}, 127},
-		{[]string{"beam-core", "speaker", "--help"}, 127},
-		{[]string{"beam-core", "discover", "--help"}, 127},
-		{[]string{"beam-core", "beam", "--help"}, 0},
 		{[]string{"/x/beam", "--help"}, 0},
-		{[]string{"beam-core", "tv-screen", "--help"}, screenCode},
 		{[]string{"/x/tv-screen", "--help"}, screenCode},
 	}
 	for _, c := range cases {
@@ -60,10 +47,13 @@ func TestDispatch(t *testing.T) {
 
 // The checkout installs these links by name; the basename selects the tool.
 func TestCheckoutAliases(t *testing.T) {
-	for _, name := range []string{"beam-core", "cast", "dlna", "tv-screen"} {
+	if _, err := os.Lstat("../../../.local/bin/beam-core"); !os.IsNotExist(err) {
+		t.Errorf("retired checkout alias beam-core remains: %v", err)
+	}
+	for _, name := range []string{"cast", "dlna", "tv-screen"} {
 		path := "../../../.local/bin/" + name
 		if target, err := os.Readlink(path); err != nil || target != "beam" {
-			t.Errorf("%s -> %q (%v), want beam", path, target, err)
+			t.Errorf("%s -> %q (%v), want rimokon", path, target, err)
 		}
 	}
 }

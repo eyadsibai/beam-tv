@@ -151,7 +151,7 @@ func TestBundleOverALinkToTheLog(t *testing.T) {
 	if err := os.Symlink(Path(), link); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Bundle(link, false); err == nil || !strings.Contains(err.Error(), "Beam's own log") {
+	if _, err := Bundle(link, false); err == nil || !strings.Contains(err.Error(), "Rimokon's own log") {
 		t.Errorf("a link to the log was written over: %v", err)
 	}
 	if !strings.Contains(read(t, Path()), "hello") {

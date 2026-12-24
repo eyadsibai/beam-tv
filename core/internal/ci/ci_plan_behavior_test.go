@@ -137,7 +137,8 @@ func TestCIPlanClassification(t *testing.T) {
 			pr(t, ciPlanMac, change)
 			pr(t, ciPlanMac, "M\tREADME.md", change, "M\tcore/internal/cli/cli.go")
 		}
-		pr(t, ciPlanMacPackage, "M\tpackaging/homebrew/beam.rb")
+		pr(t, ciPlanMacPackage, "M\tpackaging/homebrew/Casks/rimokon.rb")
+		pr(t, ciPlanMacPackage, "M\tpackaging/homebrew/Formula/rimokon.rb")
 		for _, change := range []string{"M\t.github/workflows/ci.yml", ":100644 100644 1a2b 3c4d M\t\"docs/caf\\303\\251.md\"", "README.md", ""} {
 			pr(t, ciPlanEverything, change)
 		}
@@ -145,7 +146,7 @@ func TestCIPlanClassification(t *testing.T) {
 	})
 	t.Run("package_paths", func(t *testing.T) {
 		for _, change := range []string{"M\tflake.nix", "M\tflake.lock", "M\tinstall.sh", "M\t.stow-local-ignore", "M\tdocs/install.md", "M\tscripts/distro-check", "A\tnix/module.nix",
-			"M\tpackaging/aur/beam-tv/PKGBUILD", "M\tpackaging/aur/install-files.sh", "M\tpackaging/aur/beam-tv-bin/PKGBUILD", "M\tcore/go.mod", "M\tcore/go.sum",
+			"M\tpackaging/aur/beam-tv/PKGBUILD", "M\tpackaging/aur/install-files.sh", "M\tpackaging/aur/beam-tv-bin/PKGBUILD", "M\tpackaging/aur/rimokon/PKGBUILD", "M\tpackaging/aur/rimokon-bin/PKGBUILD", "A\tpackaging/aur/check-arm64.sh", "M\tcore/go.mod", "M\tcore/go.sum",
 			"M\ttests/own-network.sh", "M\t.github/ci-plan.sh", "M\t.github/apt-install.sh", "A\t.local/bin/newtool", "D\t.local/share/beam/tvcommon.py",
 			"A\t.config/fish/completions/x.fish", "D\t.config/omarchy/plugins/eyad.beam/Old.qml", "A\texamples/scenes/movie", "A\tskills/beam/extra.md", "T\t.local/bin/cast",
 			":100644 100755 1a2b 3c4d M\t.local/share/beam/tvcommon.py", ":100755 100644 1a2b 3c4d M\t.local/bin/beam"} {

@@ -16,9 +16,6 @@ import (
 // through (save_setting, _write_setting, the settings lock). The same files, lines and
 // lock as the Python tools, so either can run beside the other.
 
-// StateDir is ~/.local/state/beam: what the tools learn and remember between runs.
-func StateDir() string { return filepath.Dir(LearnedFile()) }
-
 // writable is os.access(path, W_OK).
 func writable(path string) bool { return syscall.Access(path, 2) == nil }
 

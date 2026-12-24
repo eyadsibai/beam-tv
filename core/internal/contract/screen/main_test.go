@@ -30,7 +30,7 @@ const (
 	flatpaks = "app-dev.lizardbyte.app.Sunshine.service"
 	extended = "TV is an extra screen: TV (3840x2160, scale 2) beside your display, audio: tv\n"
 	mirrored = "mirroring eDP-1 (2560x1600) to the TV, audio: tv\n"
-	headless = "virtual screen TV active (3840x2160@60, scale 2) — run 'beam headless' again or 'beam screen off' to " +
+	headless = "virtual screen TV active (3840x2160@60, scale 2) — run 'rimokon headless' again or 'rimokon screen off' to " +
 		"remove it\n"
 	// What a failed or interrupted command puts back
 	monitors, sound, ours, earlier = "the monitors", "the sound", "your own Sunshine", "the screen from before"

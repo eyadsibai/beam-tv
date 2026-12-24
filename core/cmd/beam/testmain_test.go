@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// TestMain never runs the tests when something starts this program as it would start beam-core
+// TestMain never runs the tests when something starts this program as it would start beam
 // (beam --sleep-timer ...): see internal/cli's.
 func TestMain(m *testing.M) {
 	if len(os.Args) > 1 && !strings.HasPrefix(os.Args[1], "-test.") {

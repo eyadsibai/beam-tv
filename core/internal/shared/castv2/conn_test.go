@@ -308,7 +308,7 @@ func TestDeviceInfo(t *testing.T) {
 	castv2.EurekaHTTPPort = eurekaServer(t, false, func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte(`{"device_info": {}}`))
 	})
-	if info, ok := castv2.DeviceInfo(context.Background(), "127.0.0.1"); !ok || info != (castv2.Info{Name: "Kitchen", Model: "Chromecast Ultra", NameKnown: true}) {
+	if info, ok := castv2.DeviceInfo(context.Background(), "127.0.0.1"); !ok || info != (castv2.Info{Name: "Kitchen", Model: "Chromecast Ultra", NameKnown: true, ModelKnown: true}) {
 		t.Errorf("%+v %v", info, ok)
 	}
 	if len(hosts) != 2 || hosts[0] != "127.0.0.1:"+strconv.Itoa(castv2.EurekaHTTPSPort) || hosts[1] != "" {
@@ -322,6 +322,26 @@ func TestDeviceInfo(t *testing.T) {
 	castv2.EurekaHTTPPort = closedPort(t)
 	if _, ok := castv2.DeviceInfo(context.Background(), "127.0.0.1"); ok {
 		t.Error("no eureka, yet an answer")
+	}
+}
+
+func TestDeviceInfoBoundsUntrustedResponseHeaders(t *testing.T) {
+	https, httpPort, timeout := castv2.EurekaHTTPSPort, castv2.EurekaHTTPPort, castv2.EurekaTimeout
+	t.Cleanup(func() { castv2.EurekaHTTPSPort, castv2.EurekaHTTPPort, castv2.EurekaTimeout = https, httpPort, timeout })
+	castv2.EurekaHTTPSPort = closedPort(t)
+	castv2.EurekaTimeout = time.Second
+	castv2.EurekaHTTPPort = eurekaServer(t, false, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("X-Oversized", strings.Repeat("x", 128<<10))
+		w.Write([]byte(`{"name":"Display"}`))
+	})
+	if _, ok := castv2.DeviceInfo(context.Background(), "127.0.0.1"); ok {
+		t.Error("accepted an oversized setup response header")
+	}
+	castv2.EurekaHTTPPort = eurekaServer(t, false, func(w http.ResponseWriter, _ *http.Request) {
+		w.Write([]byte(strings.Repeat(" ", 96<<10) + `{"name":"Display"}`))
+	})
+	if info, ok := castv2.DeviceInfo(context.Background(), "127.0.0.1"); !ok || info.Name != "Display" {
+		t.Errorf("a normal header with a larger permitted body was refused: %+v %v", info, ok)
 	}
 }
 

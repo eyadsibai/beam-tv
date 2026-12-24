@@ -49,6 +49,12 @@ var notAddrChars = regexp.MustCompile(`[^A-Za-z0-9.-]`)
 // keyFile is the client key to pair with. An LGTV_HOST at another address than the
 // configured TV's is another TV, with a key file of its own named from the address.
 func (c tvConf) keyFile() (string, error) {
+	return c.keyFileWithMove(true)
+}
+
+// keyFileWithMove can reuse a same-address override pairing without moving
+// any files. For alert, retain the saved key and refuse another address.
+func (c tvConf) keyFileWithMove(move bool) (string, error) {
 	keyfile := pair.Path("lg", c.name, "client-key")
 	own := func(addr string) string {
 		addr = strings.Trim(notAddrChars.ReplaceAllString(addr, "_"), ".")
@@ -58,12 +64,18 @@ func (c tvConf) keyFile() (string, error) {
 		return filepath.Join(filepath.Dir(keyfile), "override-"+addr+".lg-client-key")
 	}
 	if c.elsewhere() {
+		if !move {
+			return "", errors.New("the override is another TV")
+		}
 		return own(override()), nil
 	}
 	// A TV paired through LGTV_HOST and set up since keeps that pairing (moved, not copied)
 	if c.host != "" {
 		if _, err := os.Stat(keyfile); errors.Is(err, os.ErrNotExist) {
 			if _, err := os.Stat(own(c.host)); err == nil {
+				if !move {
+					return own(c.host), nil
+				}
 				if err := config.CopyPrivate(own(c.host), keyfile); err != nil {
 					return "", fmt.Errorf("can't move the pairing key: %v", err)
 				}
@@ -88,7 +100,7 @@ func sameTV(host, mac string) bool {
 }
 
 // errNoTV is no LG TV set up, none given by LGTV_HOST, and none found by mDNS.
-var errNoTV = device.Errorf(device.ErrUnreachable, "can't find the TV ("+mdnsName+"); set LGTV_HOST")
+var errNoTV = device.Wrap(device.ErrUnreachable, "can't find the TV ("+mdnsName+"); set LGTV_HOST", device.ErrNoTV)
 
 // findHost is the TV's address: LGTV_HOST, else the saved one while it answers, else
 // LGwebOSTV.local when it's this TV (by its MAC), else the saved one (maybe in standby).

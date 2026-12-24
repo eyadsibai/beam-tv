@@ -47,7 +47,7 @@ func TestCant_Gridtype(t *testing.T) {
 }
 
 func TestCant_Unknown(t *testing.T) {
-	newTV(t).Beam("tv", "nonsense").Want(1, "", errf("unknown command 'nonsense'; see: beam tv --help"))
+	newTV(t).Beam("tv", "nonsense").Want(1, "", errf("unknown command 'nonsense'; see: rimokon tv --help"))
 }
 
 // ---------- what the TV reports as an error ----------
@@ -193,7 +193,7 @@ func TestDifferences_AMACSavedOnTheWrongTV(t *testing.T) {
 		t.Fatalf("exit %d, stderr %q", r.Code, r.Err)
 	}
 	h.wantKeys()
-	_, fix, _ := strings.Cut(strings.TrimSpace(r.Err), "pair it again with: beam ")
+	_, fix, _ := strings.Cut(strings.TrimSpace(r.Err), "pair it again with: rimokon ")
 	if r := h.pair(nil, nil, strings.Fields(fix)...); r.Code != 0 || r.Err != "" {
 		t.Fatalf("beam %s: exit %d, stderr %q", fix, r.Code, r.Err)
 	}
@@ -329,7 +329,7 @@ func TestDifferences_ACertificateWithoutItsKey(t *testing.T) {
 	// load it; beam takes a certificate without its key for not paired
 	h := newTV(t)
 	must(t, os.Remove(h.Path(keys, "androidtv-key.pem")))
-	h.Beam("key", "up").Want(1, "", errf("not paired yet. Run: beam -t living pair"))
+	h.Beam("key", "up").Want(1, "", errf("not paired yet. Run: rimokon -t living pair"))
 	if c := h.state().Connections; c != 0 {
 		t.Errorf("%d connections to the TV", c)
 	}

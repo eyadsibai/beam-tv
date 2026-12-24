@@ -73,7 +73,7 @@ func TestSound_BadLevelAndUsage(t *testing.T) {
 	h.wantTypeCount("receiver", "SET_VOLUME", 0)
 	h.reset()
 	for _, args := range [][]string{{"vol", "5", "6"}, {"volume", "up", "5"}, {"tv", "vol", "5", "6"}} {
-		h.Beam(args...).Want(2, "", "beam: usage: beam vol [N|up|down]\n")
+		h.Beam(args...).Want(2, "", "beam: usage: rimokon vol [N|up|down]\n")
 	}
 	h.wantNoMessages()
 }

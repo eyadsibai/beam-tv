@@ -34,8 +34,8 @@ func TestWrite_AnUnwritableLogBreaksNoCommand(t *testing.T) {
 	if err := os.MkdirAll(h.Path(log), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	h.Home.Beam("frobnicate").Want(1, "", "beam: unknown command or scene 'frobnicate' (beam --help, beam scenes)\n")
-	h.Home.Beam("tvs").Want(0, "", "")
+	h.Home.Beam("frobnicate").Want(1, "", "beam: unknown command or scene 'frobnicate' (rimokon --help, rimokon scenes)\n")
+	h.Home.Beam("tvs").Want(0, "", "beam: no TV is set up yet; run: rimokon setup\n")
 }
 
 func TestWrite_WhatIsPrivateStaysOut(t *testing.T) {

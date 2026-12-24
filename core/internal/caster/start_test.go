@@ -35,7 +35,7 @@ func TestStartLogKeepsUnknownTransportStateOutOfBeamLog(t *testing.T) {
 		t.Errorf("the known LG state is missing from the debug log: %s", log)
 	}
 	if strings.Contains(string(log), private) {
-		t.Error("the unknown device state reached the Beam log")
+		t.Error("the unknown device state reached the Rimokon log")
 	}
 	if !strings.Contains(string(log), "starting: the TV says an unrecognized playback state") {
 		t.Error("the debug log omitted the unrecognized playback state")
@@ -220,7 +220,7 @@ func TestATVThatNeverFetches(t *testing.T) {
 	for range 61 {
 		k.after(time.Second)
 	}
-	k.is("error", "The TV didn't start playing. If it never fetched the video, run: beam firewall")
+	k.is("error", "The TV didn't start playing. If it never fetched the video, run: rimokon firewall")
 	k.told(tv, "load", "stop")
 }
 
@@ -545,7 +545,7 @@ func TestABroadcastToATVThatNeverSaysPlaying(t *testing.T) {
 		w.pass(time.Second)
 	}
 	w.states("a playing", "b error")
-	if m := text(w.row("b").Get("message")); m != "The TV didn't start playing. If it never fetched the video, run: beam firewall" {
+	if m := text(w.row("b").Get("message")); m != "The TV didn't start playing. If it never fetched the video, run: rimokon firewall" {
 		t.Error(m)
 	}
 	if at := w.place("a"); at < 60 || at > 70 {

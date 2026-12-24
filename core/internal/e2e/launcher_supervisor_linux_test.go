@@ -132,7 +132,7 @@ func TestNativeE2ERunnerReapsDescendantsOnOuterDeath(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, phase := range []string{"build", "test"} {
+	for _, phase := range []string{"build", "test", "two suites"} {
 		for _, sig := range []syscall.Signal{syscall.SIGTERM, syscall.SIGKILL} {
 			t.Run(phase+"/"+sig.String(), func(t *testing.T) {
 				root := t.TempDir()
@@ -155,8 +155,12 @@ func TestNativeE2ERunnerReapsDescendantsOnOuterDeath(t *testing.T) {
 				// holds its lock for only six seconds in this private test.
 				if err := os.WriteFile(filepath.Join(tools, "go"), []byte(`#!/bin/sh
 set -eu
-if [ "$1" = "$HOLD_PHASE" ]; then
-  flock -x "$LOCK_FILE" sh -c 'printf started > "$READY_FILE"; exec sleep 6' &
+phase=$1
+if [ "$HOLD_PHASE" = "two suites" ]; then
+  case "$*" in *./internal/e2e/real) phase=$HOLD_PHASE ;; esac
+fi
+if [ "$phase" = "$HOLD_PHASE" ]; then
+  flock -s "$LOCK_FILE" sh -c 'printf started >> "$READY_FILE"; exec sleep 6' &
   wait
   exit 79
 fi
@@ -196,7 +200,11 @@ exit 88
 					"HOLD_PHASE=" + phase, "LOCK_FILE=" + lockPath, "READY_FILE=" + readyPath,
 					"BEAM_CONTRACT_STRICT=1",
 				}
-				if phase == "test" {
+				started := "started"
+				if phase == "two suites" {
+					started += "started"
+				}
+				if phase != "build" {
 					artifact := filepath.Join(root, "beam")
 					if err := os.WriteFile(artifact, []byte("release artifact"), 0o700); err != nil {
 						t.Fatal(err)
@@ -225,10 +233,10 @@ exit 88
 					}
 				})
 				if !pollLauncher(8*time.Second, func() bool {
-					_, err := os.Stat(readyPath)
-					return err == nil && !lockFree()
+					got, err := os.ReadFile(readyPath)
+					return err == nil && string(got) == started && !lockFree()
 				}) {
-					t.Fatal("fake descendant never acquired its scratch lock")
+					t.Fatal("fake descendants never acquired their scratch lock")
 				}
 				if err := cmd.Process.Signal(sig); err != nil {
 					t.Fatal(err)
