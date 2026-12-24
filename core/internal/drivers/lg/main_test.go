@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 // TestMain gives every test here a scratch home, and none of the user's TV settings:
@@ -22,6 +23,7 @@ func TestMain(m *testing.M) {
 		"BEAM_TV": "", "LGTV_HOST": "", "BEAM_NO_DISCOVERY": "1", "BEAM_TEST_KEY_WAIT": "3600"} {
 		os.Setenv(k, v)
 	}
+	pointerFresh = time.Hour // most TVs here answer no ping before a key; TestKeyNeedsAnAnswer asks for one
 	code := m.Run()
 	os.RemoveAll(home)
 	os.Exit(code)

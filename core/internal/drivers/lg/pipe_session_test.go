@@ -254,7 +254,7 @@ func TestPipeHearsThePowerAfterAPointerCheckpointFails(t *testing.T) {
 	}
 	p.ssap.Text(`{"type":"response","id":"pw","payload":{"state":"Active Standby"}}`)
 	p.wantLine(t, `{"power": "Active Standby"}`)
-	if err := p.endsWithin(t, 3*time.Second, "the checkpoint failed"); err == nil || err.Error() != "lost the connection to the TV (WebSocket keepalive ping timed out)" {
+	if err := p.endsWithin(t, 3*time.Second, "the checkpoint failed"); err == nil || err.Error() != "lost the connection to the TV (WebSocket keepalive ping timed out); what you typed last wasn't sent" {
 		t.Errorf("ended with %v", err)
 	}
 	if p.sawSSAP("sendEnterKey") {

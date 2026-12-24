@@ -73,6 +73,8 @@ type remote struct {
 	typing, tvKeyboard, mouse bool
 	n                         int
 	presses                   *keypress.Presses
+	pointer                   *pointerWatch // sock's
+	unsent                    bool          // what was typed last couldn't be sent
 }
 
 func (r *remote) show(msg string) { fmt.Fprintf(r.out, "\r\x1b[K%s", msg) }
@@ -101,6 +103,29 @@ func (r *remote) send(uri string, payload any) error {
 	return r.tv.send(msg)
 }
 
+// button does write, which sends ctx's press on the pointer socket: after what was typed, which goes
+// over the other connection, and once the TV has shown that it's there.
+func (r *remote) button(ctx context.Context, write func() error) error {
+	if err := r.tv.link.Settled(ctx); err != nil {
+		return err
+	}
+	if err := r.pointer.ready(ctx, r.tv.done); err != nil {
+		return err
+	}
+	return r.pointer.link.Send(ctx, write)
+}
+
+// typed sends what types, after the keys before it.
+func (r *remote) typed(ctx context.Context, uri string, payload any) error {
+	ctx = r.presses.In(ctx)
+	if err := r.pointer.link.Settled(ctx); err != nil {
+		return err
+	}
+	err := r.tv.link.Send(ctx, func() error { return r.send(uri, payload) })
+	r.unsent = err != nil
+	return err
+}
+
 // keys does what the keys read at once say, in order. A key is dropped once it's too late to send
 // it, but for those that type. Pointer moves in a row go as one move, and text typed (or pasted)
 // in a row as one insert. quit is true at q, Ctrl-C or Ctrl-D. Called with mu held.
@@ -118,12 +143,7 @@ func (r *remote) keys(ctx context.Context, read term.Read) (quit bool, err error
 	}
 	// button is pressed for what goes straight to the pointer socket
 	button := func(send func() error) error {
-		return pressed(func(ctx context.Context) error {
-			if err := keypress.Go(ctx); err != nil {
-				return err
-			}
-			return send()
-		})
+		return pressed(func(ctx context.Context) error { return r.button(ctx, send) })
 	}
 	flush := func() error {
 		if dx != 0 || dy != 0 {
@@ -136,7 +156,7 @@ func (r *remote) keys(ctx context.Context, read term.Read) (quit bool, err error
 		if text != "" {
 			t := text
 			text = ""
-			return r.send("ssap://com.webos.service.ime/insertText", map[string]any{"text": t, "replace": 0})
+			return r.typed(ctx, "ssap://com.webos.service.ime/insertText", map[string]any{"text": t, "replace": 0})
 		}
 		return nil
 	}
@@ -185,9 +205,9 @@ func (r *remote) keys(ctx context.Context, read term.Read) (quit bool, err error
 			case "\x1b[A", "\x1b[B", "\x1b[C", "\x1b[D":
 				err = button(func() error { return press(r.sock, remoteKeys[k]) })
 			case "\r", "\n":
-				err = r.send("ssap://com.webos.service.ime/sendEnterKey", nil)
+				err = r.typed(ctx, "ssap://com.webos.service.ime/sendEnterKey", nil)
 			case "\x7f", "\x08":
-				err = r.send("ssap://com.webos.service.ime/deleteCharacters", map[string]any{"count": 1})
+				err = r.typed(ctx, "ssap://com.webos.service.ime/deleteCharacters", map[string]any{"count": 1})
 			}
 		case k == "q":
 			return true, nil
@@ -199,10 +219,7 @@ func (r *remote) keys(ctx context.Context, read term.Read) (quit bool, err error
 			audio := &session{tv: r.tv}
 			err = pressed(func(ctx context.Context) error {
 				return audio.policyKey(ctx, remoteKeys[k], nil, func() error {
-					if err := keypress.Go(ctx); err != nil {
-						return err
-					}
-					return press(r.sock, remoteKeys[k])
+					return r.button(ctx, func() error { return press(r.sock, remoteKeys[k]) })
 				})
 			})
 		}
@@ -254,7 +271,7 @@ func runRemote(ctx context.Context, tv *TV, tty *os.File, out io.Writer) error {
 	defer pointer.close()
 	finishWatch := pointer.abortOnLoss(ctx, tv.ws, tv.done)
 	defer finishWatch()
-	r.sock = sock
+	r.sock, r.pointer = sock, pointer
 	if err := tv.subscribe("kbd", "ssap://com.webos.service.ime/registerRemoteKeyboard"); err != nil {
 		return errLost{err}
 	}
@@ -283,7 +300,8 @@ func runRemote(ctx context.Context, tv *TV, tty *os.File, out io.Writer) error {
 	r.mu.Lock()
 	r.modeLine()
 	r.mu.Unlock()
-	return r.run(ctx, pointer, input)
+	err = r.run(ctx, pointer, input)
+	return keypress.Ended(err, ctx.Err() == nil && (r.unsent || tv.link.TextLost()))
 }
 
 // followKeyboard follows the TV's keyboard until stop closes or the TV goes: typing mode
