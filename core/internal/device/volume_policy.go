@@ -39,7 +39,8 @@ type AudioTarget struct {
 
 // AudioPolicySettings keeps the last valid immutable settings snapshot for
 // a live connection. Always try the current file, so a completed edit is
-// effective without reconnecting. A failed read cannot erase an active cap.
+// effective without reconnecting. A failed read cannot erase an active cap,
+// nor can a missing or empty file, as some editors leave it while they save.
 type AudioPolicySettings struct {
 	mu            sync.Mutex
 	last          *config.Dict
@@ -70,7 +71,8 @@ func (settings *AudioPolicySettings) snapshot() (*config.Dict, error) {
 	}
 	settings.mu.Lock()
 	current, err := config.Settings()
-	if err == nil {
+	saving := err == nil && current.NoConfig() && settings.last != nil && !settings.last.NoConfig()
+	if err == nil && !saving {
 		settings.last = current
 		settings.warned = false
 		settings.mu.Unlock()
@@ -95,6 +97,20 @@ func (settings *AudioPolicySettings) snapshot() (*config.Dict, error) {
 
 func (target AudioTarget) SettingsSnapshot() (*config.Dict, error) {
 	return target.Settings.snapshot()
+}
+
+// keepingSettings is target for one change of its volume: without a connection that keeps settings,
+// the change keeps those it begins with, so its later looks at the limits can't lose them.
+func (target AudioTarget) keepingSettings() (AudioTarget, error) {
+	if target.Settings != nil {
+		return target, nil
+	}
+	settings, err := config.Settings()
+	if err != nil {
+		return target, err
+	}
+	target.Settings = &AudioPolicySettings{last: settings}
+	return target, nil
 }
 
 func canonicalAudioHost(host string) string {
@@ -126,14 +142,9 @@ func (target AudioTarget) policyLockNames(ctx context.Context) ([]string, bool) 
 			known = false
 		}
 	case "cec":
-		adapter := cecLockAdapter(target.Host)
-		logical := target.Channel
-		if logical == "" {
-			logical = "0"
-		}
-		// A bus may share an AVR between logical TV addresses. The
-		// adapter identity also covers those shared audio operations.
-		identities = []string{"tv/cec/" + adapter, "tv/cec/" + adapter + "/" + logical}
+		// One for every adapter of this computer: auto may be any of them, and
+		// a bus may share an AVR between logical TV addresses.
+		identities = []string{"tv/cec"}
 	default:
 		host := target.Host
 		if target.LockHost != "" {
@@ -172,7 +183,8 @@ func (target AudioTarget) policyLockNames(ctx context.Context) ([]string, bool) 
 	return slices.Compact(names), known
 }
 
-func cecLockAdapter(adapter string) string {
+// cecDevice is what an adapter's path names, whichever way it's written.
+func cecDevice(adapter string) string {
 	if adapter == "" || adapter == "auto" {
 		return "auto"
 	}
@@ -289,7 +301,7 @@ func sameCECAdapter(a, b string) bool {
 		return true
 	}
 	// Two explicit adapter paths may be aliases to the same device node.
-	return cecLockAdapter(a) == cecLockAdapter(b)
+	return cecDevice(a) == cecDevice(b)
 }
 
 // HasQuietHours identifies any rule that can govern this physical output,
@@ -511,6 +523,10 @@ func (target AudioTarget) ChangeVolumeViaAbsolute(ctx context.Context, change Vo
 }
 
 func (target AudioTarget) changeVolume(ctx context.Context, change VolumeChange, points int, read volumeReader, send func(VolumeChange, int, bool) error, directDown bool) error {
+	target, err := target.keepingSettings()
+	if err != nil {
+		return err
+	}
 	var fallback policyFallback
 	if directDown && change.Step < 0 {
 		fallback = func(cap int, active bool, _ error) error { return send(change, cap, active) }
@@ -566,6 +582,10 @@ func (target AudioTarget) MuteVolume(ctx context.Context, on bool, read volumeRe
 // without claiming their mute toggle is always a safe reduction. A nil
 // fallback requires the lock. Unmute always requires it.
 func (target AudioTarget) MuteVolumeWithFallback(ctx context.Context, on bool, read volumeReader, send func(int, bool) error, fallback func(int, bool, error) error) error {
+	target, err := target.keepingSettings()
+	if err != nil {
+		return err
+	}
 	if !on {
 		fallback = nil
 	}
@@ -627,6 +647,10 @@ func (target AudioTarget) CheckUnmuteRetry(ctx context.Context, read volumeReade
 // when the driver's reply includes a known mute state. An unknown toggle might
 // unmute, so it requires a known level under the cap.
 func (target AudioTarget) ToggleMute(ctx context.Context, read func(context.Context) (Volume, bool, error), send func(on, explicit bool) error) error {
+	target, err := target.keepingSettings()
+	if err != nil {
+		return err
+	}
 	return target.guarded(ctx, func(cap int, active bool) error {
 		if !active {
 			return send(false, false)

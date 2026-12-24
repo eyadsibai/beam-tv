@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/eyadsibai/rimokon/core/internal/device"
+	"github.com/eyadsibai/rimokon/core/internal/shared/keypress"
 )
 
 // pollTV is a session for beam's own pipe: its power answers come from a script (the
@@ -70,7 +71,7 @@ func TestSessionPipeLines(t *testing.T) {
 	var out, errOut bytes.Buffer
 	tv := &pollTV{answers: []error{nil}, every: time.Hour}
 	in := strings.NewReader("key up\ntext hello\ndel 2\nmove 3 4\nenter\nkey nope\nkey\nbogus\nwake\nkey down")
-	err := pipeCommand("cec", &out, &errOut).sessionPipe(context.Background(), tv, tv, in, &out)
+	err := pipeCommand("cec", &out, &errOut).sessionPipe(context.Background(), tv, tv, linesOf(t, in), &out)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,7 +124,7 @@ func TestSessionPipePolls(t *testing.T) {
 	r, w := io.Pipe()
 	done := make(chan error, 1)
 	go func() {
-		done <- pipeCommand("cec", &out, io.Discard).sessionPipe(context.Background(), tv, tv, r, &out)
+		done <- pipeCommand("cec", &out, io.Discard).sessionPipe(context.Background(), tv, tv, linesOf(t, r), &out)
 	}()
 	want := "{\"power\": \"Active\"}\n{\"ready\": true, \"keyboard\": false}\n{\"power\": \"Standby\"}\n"
 	for end := time.Now().Add(5 * time.Second); out.String() != want && time.Now().Before(end); {
@@ -144,14 +145,14 @@ func TestSessionPipeEnds(t *testing.T) {
 	var out bytes.Buffer
 	busy := device.Errorf(device.ErrBusy, "the adapter is busy")
 	tv := &pollTV{answers: []error{busy}, every: time.Hour}
-	if err := pipeCommand("cec", &out, io.Discard).sessionPipe(context.Background(), tv, tv, strings.NewReader("key up\n"), &out); err != busy || out.Len() != 0 || len(tv.keys) != 0 {
+	if err := pipeCommand("cec", &out, io.Discard).sessionPipe(context.Background(), tv, tv, linesOf(t, strings.NewReader("key up\n")), &out); err != busy || out.Len() != 0 || len(tv.keys) != 0 {
 		t.Errorf("first poll busy: %v, out %q, keys %q", err, out.String(), tv.keys)
 	}
 	gone := device.Errorf(device.ErrNoAnswer, "cec-client didn't answer (pow) within 2s")
 	tv = &pollTV{answers: []error{nil, gone}, every: 10 * time.Millisecond}
 	r, w := io.Pipe()
 	defer w.Close()
-	if err := pipeCommand("cec", &out, io.Discard).sessionPipe(context.Background(), tv, tv, r, &out); err != gone {
+	if err := pipeCommand("cec", &out, io.Discard).sessionPipe(context.Background(), tv, tv, linesOf(t, r), &out); err != gone {
 		t.Errorf("a later poll failing: %v", err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -162,7 +163,7 @@ func TestSessionPipeEnds(t *testing.T) {
 	}()
 	r2, w2 := io.Pipe()
 	defer w2.Close()
-	if err := pipeCommand("cec", io.Discard, io.Discard).sessionPipe(ctx, tv, tv, r2, io.Discard); !errors.Is(err, context.Canceled) {
+	if err := pipeCommand("cec", io.Discard, io.Discard).sessionPipe(ctx, tv, tv, linesOf(t, r2), io.Discard); !errors.Is(err, context.Canceled) {
 		t.Errorf("ctx done: %v", err)
 	}
 }
@@ -195,7 +196,9 @@ func TestSessionPipeIdle(t *testing.T) {
 	tv := &idleTV{pollTV: &pollTV{answers: []error{nil}, every: time.Hour}, after: 150 * time.Millisecond}
 	in, w := io.Pipe()
 	done := make(chan error, 1)
-	go func() { done <- pipeCommand("cec", &out, &errOut).sessionPipe(context.Background(), tv, tv, in, &out) }()
+	go func() {
+		done <- pipeCommand("cec", &out, &errOut).sessionPipe(context.Background(), tv, tv, linesOf(t, in), &out)
+	}()
 	for i := 0; i < 4; i++ { // a key every 50 ms: never idle
 		time.Sleep(50 * time.Millisecond)
 		io.WriteString(w, "key up\n")
@@ -277,7 +280,7 @@ func TestSessionPipeLinesFirst(t *testing.T) {
 	tv := &orderTV{pollTV: &pollTV{answers: []error{nil}, every: time.Nanosecond}, drained: in.drained}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() { done <- pipeCommand("cec", &out, &errOut).sessionPipe(ctx, tv, tv, in, &out) }()
+	go func() { done <- pipeCommand("cec", &out, &errOut).sessionPipe(ctx, tv, tv, linesOf(t, in), &out) }()
 	end := time.Now().Add(10 * time.Second)
 	for {
 		tv.mu.Lock()
@@ -322,8 +325,16 @@ func TestSessionPipeStopped(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	tv := &stopTV{pollTV: &pollTV{answers: []error{nil}, every: time.Hour}, cancel: cancel}
-	err := pipeCommand("cec", &out, &errOut).sessionPipe(ctx, tv, tv, strings.NewReader("key up\nkey down\n"), &out)
+	err := pipeCommand("cec", &out, &errOut).sessionPipe(ctx, tv, tv, linesOf(t, strings.NewReader("key up\nkey down\n")), &out)
 	if !errors.Is(err, context.Canceled) || errOut.Len() != 0 {
 		t.Errorf("%v, said %q", err, errOut.String())
 	}
+}
+
+// linesOf is in as the pipe's commands; no key is ever too old for these tests.
+func linesOf(t *testing.T, in io.Reader) <-chan keypress.Line {
+	t.Helper()
+	lines, stop := keypress.New(func(cmd string) { t.Errorf("%s: dropped", cmd) }).Lines(in)
+	t.Cleanup(stop)
+	return lines
 }

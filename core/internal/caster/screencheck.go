@@ -13,9 +13,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/eyadsibai/rimokon/core/internal/dlna"
 	"github.com/eyadsibai/rimokon/core/internal/drivers/chromecast"
 	"github.com/eyadsibai/rimokon/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/shared/dlna"
 	"github.com/eyadsibai/rimokon/core/internal/shared/runtime"
 )
 

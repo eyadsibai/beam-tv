@@ -100,6 +100,8 @@ type Options struct {
 	// PlayFault is what goes wrong when the renderer is told to play a video from its beginning (#770).
 	// None was seen on a real TV: they're what the caster has to cope with.
 	PlayFault string
+	// Gate, when there is one, stands before the ports a client uses (all but the control port).
+	Gate *simkit.Gate
 }
 
 // The faults of Options.PlayFault.
@@ -518,7 +520,7 @@ func (s *Sim) serve() error {
 			}
 			return err
 		}
-		ls = append(ls, l)
+		ls = append(ls, s.opts.Gate.Listener(l))
 	}
 	s.turnedOn, s.goOff = context.WithCancel(context.Background())
 	ssap := simkit.Routes{

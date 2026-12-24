@@ -42,10 +42,6 @@ type bus interface {
 // errBusy is cectv's Busy: another command (the bar's status, the remote) has the adapter.
 var errBusy = device.Errorf(device.ErrBusy, "the adapter is busy (another Rimokon command is using it); try again")
 
-// ErrAdapterTimeout distinguishes a stalled cec-client operation from a TV
-// that answered with an unknown power state. It underlies device.ErrNoAnswer.
-var ErrAdapterTimeout = errors.New("cec-client timed out")
-
 // lock is the adapter's lock, $XDG_RUNTIME_DIR/cectv/adapter.lock, as the Python cectv
 // named it: one cec-client at a time on this computer, as two can't share an adapter. It waits w.lock for another to let it go.
 func lock(ctx context.Context, w waits) (unlock func(), err error) {
@@ -199,7 +195,7 @@ func (d *Driver) runOnce(ctx context.Context, command string, wait secs) ([]stri
 		cmd.Process.Kill()
 		<-done
 		verb, _, _ := strings.Cut(strings.TrimLeft(command, " "), " ")
-		return nil, device.Wrap(device.ErrNoAnswer, fmt.Sprintf("cec-client didn't finish %s within %ss", textfmt.Repr(verb), limit), ErrAdapterTimeout)
+		return nil, device.Wrap(device.ErrNoAnswer, fmt.Sprintf("cec-client didn't finish %s within %ss", textfmt.Repr(verb), limit), device.ErrAdapterTimeout)
 	}
 	lines := textfmt.SplitLines(universal(stdout.String()))
 	if why := d.openFailure(append(lines, textfmt.SplitLines(universal(stderr.String()))...)); why != nil {
@@ -324,7 +320,7 @@ func (c *cecClient) answer(ctx context.Context, wait secs, what string, last fun
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		case <-timer.C:
-			return nil, device.Wrap(device.ErrNoAnswer, fmt.Sprintf("cec-client didn't answer (%s) within %ss", what, wait), ErrAdapterTimeout)
+			return nil, device.Wrap(device.ErrNoAnswer, fmt.Sprintf("cec-client didn't answer (%s) within %ss", what, wait), device.ErrAdapterTimeout)
 		case line, ok := <-c.lines:
 			if !ok {
 				if why := c.d.openFailure(out); why != nil {

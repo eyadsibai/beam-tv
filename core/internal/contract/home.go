@@ -58,6 +58,9 @@ func New(t testing.TB) *Home {
 		"XDG_CONFIG_HOME": h.Path("config"), "XDG_STATE_HOME": h.Path("state"), "XDG_DATA_HOME": h.Path("share"),
 		"XDG_CACHE_HOME": h.Path("cache"), "XDG_RUNTIME_DIR": h.Path("run"),
 		"BEAM_NO_DISCOVERY": "1",
+		// A remote drops a key that's a second old (keypress): never here, where a loaded computer may
+		// take that long, but in the tests of that (contract/latekeys)
+		"BEAM_TEST_KEY_WAIT": "3600",
 		// The stand-ins are this test binary: built with -race, each run would wait a second as
 		// it ends (GORACE's atexit_sleep_ms), and a test that runs adb ten times, ten seconds
 		"GORACE": "atexit_sleep_ms=0",

@@ -16,6 +16,7 @@ package sleeptimer
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -107,6 +108,9 @@ type record struct {
 	// (Beam 0.8.0 and older) has neither.
 	Beam string `json:"beam,omitempty"`
 	Is   *TV    `json:"is,omitempty"`
+	// Profile distinguishes settings profiles sharing one runtime directory.
+	// Older records omit it and can still be matched by physical TV identity.
+	Profile string `json:"profile,omitempty"`
 	// Fired is when it began to turn the TV off; 0 until then.
 	Fired float64 `json:"fired,omitempty"`
 }
@@ -216,18 +220,38 @@ func isToken(s string) bool { return s != "" && strings.Trim(s, "0123456789abcde
 
 // read is the TV's timer, or nil.
 func read(dir, tv string) *record {
+	r, _ := readChecked(dir, tv)
+	return r
+}
+
+// readChecked distinguishes an absent timer from state that cannot be read.
+func readChecked(dir, tv string) (*record, error) {
 	if !config.IsTVKey(config.TVPrefix + tv) {
-		return nil
+		return nil, errors.New("invalid sleep timer name")
 	}
-	data, err := os.ReadFile(recordFile(dir, tv))
+	path := recordFile(dir, tv)
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
 	if err != nil {
-		return nil
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, errors.New("invalid sleep timer record")
+	}
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
 	}
 	var r record
 	if json.Unmarshal(data, &r) != nil || r.TV != tv || !isToken(r.Token) {
-		return nil
+		return nil, errors.New("invalid sleep timer record")
 	}
-	return &r
+	return &r, nil
 }
 
 func (h held) write(r *record) error {
@@ -383,8 +407,12 @@ func Set(ctx context.Context, tv string, is TV, secs int, beam string) (time.Tim
 	if err := maySet(); err != nil { // before the one it had is stopped
 		return time.Time{}, err
 	}
-	r := &record{TV: tv, At: clock() + float64(secs), Seconds: secs, Beam: beam, Is: &is}
-	err := locked(ctx, changeFor, func(h held) error {
+	profile, err := profileID()
+	if err != nil {
+		return time.Time{}, err
+	}
+	r := &record{TV: tv, At: clock() + float64(secs), Seconds: secs, Beam: beam, Is: &is, Profile: profile}
+	err = locked(ctx, changeFor, func(h held) error {
 		if old := read(h.dir, tv); old != nil {
 			h.stop(old)
 			h.remove(old)
@@ -394,21 +422,107 @@ func Set(ctx context.Context, tv string, is TV, secs int, beam string) (time.Tim
 	return at(r.At), err
 }
 
+// profileID binds a timer to the logical settings and learned-state
+// directories, even if another profile gives the same TV a shared name.
+func profileID() (string, error) {
+	settings, err := filepath.Abs(config.ConfigDir())
+	if err != nil {
+		return "", err
+	}
+	state, err := filepath.Abs(config.StateDir())
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(config.ProfilePath(filepath.Dir(settings))+"\x00"+config.ProfilePath(filepath.Dir(state))))), nil
+}
+
+// Cancellation identifies a matching timer as it existed before an off
+// action. Its zero value means no matching timer was present.
+type Cancellation struct{ record *record }
+
+// CaptureCancellation reads the exact matching timer without creating any
+// state. A replacement after this read is protected by the token comparison.
+func CaptureCancellation(tv string, is TV) (Cancellation, error) {
+	dir, err := folder(false)
+	if err != nil || dir == "" {
+		return Cancellation{}, err
+	}
+	r, err := readChecked(dir, tv)
+	if err != nil || r == nil {
+		return Cancellation{}, err
+	}
+	if r.Is == nil {
+		return Cancellation{}, errors.New("sleep timer has no receiver identity")
+	}
+	if !r.Is.Same(is) {
+		return Cancellation{}, nil
+	}
+	profile, err := profileID()
+	if err != nil {
+		return Cancellation{}, err
+	}
+	if r.Profile != "" && r.Profile != profile {
+		return Cancellation{}, nil
+	}
+	return Cancellation{record: r}, nil
+}
+
+// Cancel revokes only the captured timer, with its identity and token still
+// matching under the change lock. Removing its authoritative record is what
+// prevents a pending service/process from turning the TV off, even if stopping
+// that process fails. An already in-flight off may still finish.
+func (c Cancellation) Cancel(ctx context.Context) error {
+	if c.record == nil {
+		return nil
+	}
+	return locked(ctx, changeFor, func(h held) error {
+		r, err := readChecked(h.dir, c.record.TV)
+		if err != nil || r == nil {
+			return err
+		}
+		if r.Token != c.record.Token || r.Profile != c.record.Profile || r.Is == nil || !r.Is.Same(*c.record.Is) {
+			return nil
+		}
+		return h.revoke(r)
+	})
+}
+
+func (h held) revoke(r *record) error {
+	if err := os.Remove(recordFile(h.dir, r.TV)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	// Persist the revocation before relying on it across a restart.
+	dir, err := os.Open(h.dir)
+	if err == nil {
+		err = dir.Sync()
+		dir.Close()
+	}
+	h.stop(r)
+	h.unlinkPID(r)
+	return err
+}
+
 // Cancel stops tv's timer; there is false when it had none. One that's turning the TV off
 // already doesn't try again.
 func Cancel(ctx context.Context, tv string) (there bool, err error) {
-	if dir, err := folder(false); err != nil || dir == "" || read(dir, tv) == nil {
+	if !config.IsTVKey(config.TVPrefix + tv) {
+		return false, nil
+	}
+	dir, err := folder(false)
+	if err != nil || dir == "" {
+		return false, err
+	}
+	r, err := readChecked(dir, tv)
+	if err != nil || r == nil {
 		return false, err
 	}
 	err = locked(ctx, changeFor, func(h held) error {
-		r := read(h.dir, tv)
-		if r == nil {
-			return nil
+		r, err := readChecked(h.dir, tv)
+		if err != nil || r == nil {
+			return err
 		}
 		there = true
-		h.stop(r)
-		h.remove(r)
-		return nil
+		return h.revoke(r)
 	})
 	return there, err
 }

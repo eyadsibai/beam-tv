@@ -302,11 +302,10 @@ func TestPipeDropsItsYouTubeLinkAtTheEnd(t *testing.T) {
 	waitUntil(t, "end of the link", func() bool { return links() <= before })
 }
 
-// However the pipe ends, nothing of it runs on: the reader of its commands, the watcher (the
-// TV's next report would be said, or start following YouTube), the watch on the pointer's
-// loss, and the clock that counts YouTube's playbar on.
+// However the pipe ends, nothing of it runs on: the watcher (the TV's next report would be
+// said, or start following YouTube), the watch on the pointer's loss, and the clock that counts YouTube's playbar on.
 func TestPipeLeavesNothingRunning(t *testing.T) {
-	parts := []string{"lg.pipeLines.func", "(*pipeState).watch(", "(*pointerWatch).abortOnLoss.func", "(*pipeState).ytFollow.func"}
+	parts := []string{"(*pipeState).watch(", "(*pointerWatch).abortOnLoss.func", "(*pipeState).ytFollow.func"}
 	running := func() map[string]int {
 		b := make([]byte, 1<<20)
 		stacks := string(b[:runtime.Stack(b, true)])
@@ -333,9 +332,6 @@ func TestPipeLeavesNothingRunning(t *testing.T) {
 			}
 			end(p)
 			p.endsWithin(t, 5*time.Second, how)
-			// The reader waits in its input (stdin is one it can be called back from): it takes
-			// one more line, for nobody
-			fmt.Fprintln(p.input, "key UP")
 			time.Sleep(1200 * time.Millisecond) // the clock looks each second whether it's stopped
 			if how == "its input ends" {        // the connection is the caller's, and still open
 				select {

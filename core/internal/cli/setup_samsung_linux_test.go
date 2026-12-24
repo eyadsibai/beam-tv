@@ -4,7 +4,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/eyadsibai/rimokon/core/internal/drivers/samsung"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 	"github.com/eyadsibai/rimokon/core/internal/shared/discover"
 	"github.com/eyadsibai/rimokon/core/internal/shared/pair"
@@ -27,7 +26,7 @@ func TestSetupOfASamsungWhosePromptTimesOut(t *testing.T) {
 		t.Fatal(err)
 	}
 	code, _, errs, _ := runBeam(t, "setup", tv.Host())
-	want := "rimokon: pairing prompt on Hall timed out; run rimokon setup again and accept it on the TV\n" + samsung.PairingHelp + "\n"
+	want := "rimokon: pairing prompt on Hall timed out; run rimokon setup again and accept it on the TV\n" + "If the prompt didn't appear, remove Beam from the TV's Settings > General > External Device Manager > Device Connect Manager > Device List, then pair again. Deleting Rimokon's token doesn't clear that list.\n"
 	if code != 1 || !strings.HasSuffix(errs, want) {
 		t.Errorf("exit %d, stderr %q, want it to end %q", code, errs, want)
 	}

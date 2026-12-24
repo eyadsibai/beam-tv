@@ -2,10 +2,13 @@ package dlna
 
 import (
 	"context"
+	"fmt"
+	"net"
 	"strings"
 	"time"
 
 	"github.com/eyadsibai/rimokon/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/shared/netdial"
 	"github.com/eyadsibai/rimokon/core/internal/shared/webserve"
 )
 
@@ -41,8 +44,13 @@ func (p *Player) Position(ctx context.Context) (at int64, known bool, length int
 	return at, known, length
 }
 
-func (p *Player) Stop(ctx context.Context) error  { return p.do(ctx, "Stop", 5*time.Second) }
+func (p *Player) Stop(ctx context.Context) error  { return p.StopWithin(ctx, 5*time.Second) }
 func (p *Player) Pause(ctx context.Context) error { return p.do(ctx, "Pause", 10*time.Second) }
+
+// StopWithin is Stop with the time that the TV has for its answer.
+func (p *Player) StopWithin(ctx context.Context, wait time.Duration) error {
+	return p.do(ctx, "Stop", wait)
+}
 
 // Play may take long: LG holds it for some 30 s while its player opens, then answers 500 and
 // plays anyway.
@@ -51,7 +59,7 @@ func (p *Player) Play(ctx context.Context, wait time.Duration) error {
 }
 
 func (p *Player) Seek(ctx context.Context, to int64) error {
-	return p.do(ctx, "Seek", 10*time.Second, arg{"Unit", "REL_TIME"}, arg{"Target", hms(to)})
+	return p.do(ctx, "Seek", 10*time.Second, arg{"Unit", "REL_TIME"}, arg{"Target", HMS(to)})
 }
 
 // Video is what a TV is told of a video. Seekable is a file, which it can fetch any part of;
@@ -69,7 +77,19 @@ func (p *Player) Load(ctx context.Context, v Video) error {
 	}
 	didl := didlVideo(v.Title, v.URL, "http-get:*:"+v.MIME+":DLNA.ORG_OP="+op+";DLNA.ORG_CI="+made+";DLNA.ORG_FLAGS="+webserve.DLNAFlags, v.Subs)
 	p.Stop(ctx)
-	return p.do(ctx, "SetAVTransportURI", 10*time.Second, arg{"CurrentURI", escape(v.URL)}, arg{"CurrentURIMetaData", escape(didl)})
+	return p.set(ctx, v.URL, didl)
+}
+
+// LoadFile is Load for the dlna command, which says nothing of what the TV may do with the
+// file (v.Seekable isn't used), and gives it longer to stop.
+func (p *Player) LoadFile(ctx context.Context, v Video) error {
+	didl := didlVideo(v.Title, v.URL, "http-get:*:"+v.MIME+":*", v.Subs)
+	p.StopWithin(ctx, 10*time.Second) // clear a session an earlier run left stuck
+	return p.set(ctx, v.URL, didl)
+}
+
+func (p *Player) set(ctx context.Context, url, didl string) error {
+	return p.do(ctx, "SetAVTransportURI", 10*time.Second, arg{"CurrentURI", escape(url)}, arg{"CurrentURIMetaData", escape(didl)})
 }
 
 // Addresses are the addresses a host stands for, itself among them; only itself when it
@@ -82,13 +102,23 @@ func Addresses(ctx context.Context, host string) []string {
 	return out
 }
 
-// Facing is this computer's address that faces a host. Nothing is sent.
-func Facing(ctx context.Context, host string) (string, error) { return localIPFor(ctx, host) }
+// findTime is how long Facing looks host up for (a var for tests).
+var findTime = 10 * time.Second
+
+// Facing is the address this computer reaches host from. Nothing is sent.
+func Facing(ctx context.Context, host string) (string, error) {
+	c, err := netdial.Dialer{Timeout: findTime}.DialContext(ctx, "udp4", net.JoinHostPort(host, "9"))
+	if err != nil {
+		return "", fmt.Errorf("can't reach %s: %s", host, reasonFor(err))
+	}
+	defer c.Close()
+	return c.LocalAddr().(*net.UDPAddr).IP.String(), nil
+}
 
 // Seconds reads a cast seek time: 90, 90.5, M:SS or H:MM:SS.
 // The DLNA wire parser remains restricted to the TV's time formats.
 func Seconds(s string) (int64, bool) {
-	if at, ok := secs(s); ok {
+	if at, ok := ParseTime(s); ok {
 		return at, true
 	}
 	whole, frac, dotted := strings.Cut(py.Strip(s), ".")

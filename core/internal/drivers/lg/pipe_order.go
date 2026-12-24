@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/eyadsibai/rimokon/core/internal/shared/keypress"
 	"github.com/eyadsibai/rimokon/core/internal/shared/ws"
 )
 
@@ -65,9 +66,12 @@ func (o *pipeOrder) request(ctx context.Context, uri string, payload any) error 
 	return o.tv.send(msg)
 }
 
-// button sends pointer input, by write, after SSAP's.
+// button sends pointer input, by write, after SSAP's, unless the wait for that made it too late.
 func (o *pipeOrder) button(ctx context.Context, write func(*ws.Conn) error) error {
 	if err := o.flushSSAP(ctx); err != nil {
+		return err
+	}
+	if err := keypress.Go(ctx); err != nil {
 		return err
 	}
 	o.wrote = true

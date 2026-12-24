@@ -6,7 +6,8 @@ import (
 	"time"
 
 	"github.com/eyadsibai/rimokon/core/internal/device"
-	"github.com/eyadsibai/rimokon/core/internal/dlna"
+	"github.com/eyadsibai/rimokon/core/internal/shared/dlna"
+	"github.com/eyadsibai/rimokon/core/internal/shared/keypress"
 )
 
 func (s *session) audioTarget(host string) device.AudioTarget {
@@ -67,6 +68,9 @@ func (s *session) policyKey(ctx context.Context, code string, hold bool, send fu
 	}
 	return target.ChangeVolume(ctx, device.VolumeChange{Step: step}, points, s.policyVolume, func(ch device.VolumeChange, _ int, active bool) error {
 		if active && ch.Step == 0 {
+			if err := keypress.Go(ctx); err != nil {
+				return err
+			}
 			return dlnaErr(s.d.setVolume(ctx, host, ch.To))
 		}
 		return send()

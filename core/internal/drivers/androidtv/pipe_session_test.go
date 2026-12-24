@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"reflect"
 	"runtime"
@@ -15,6 +14,7 @@ import (
 
 	"github.com/eyadsibai/rimokon/core/internal/device"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/shared/term"
 	"github.com/eyadsibai/rimokon/core/internal/sim/atvremote"
 )
 
@@ -103,7 +103,7 @@ func TestPipeLosesTheTVWhileTyping(t *testing.T) {
 }
 
 // However the pipe ends, its background work has ended when it returns: adb asking what
-// plays, a seek, the pad's arrows. And its input isn't read on.
+// plays, a seek, the pad's arrows.
 func TestPipeLeavesNothingRunning(t *testing.T) {
 	a := withAdb(t, nil)
 	for how, end := range map[string]func(*piping, context.CancelFunc, *atvremote.Sim){
@@ -134,26 +134,6 @@ func TestPipeLeavesNothingRunning(t *testing.T) {
 			if n := background(); n != before {
 				t.Errorf("%d background goroutines left", n-before)
 			}
-			// the line it was waiting for is the last it reads
-			taken := make(chan int, 1)
-			go func() {
-				n := 0
-				for range 3 {
-					if _, err := io.WriteString(p.in, "key UP\n"); err != nil {
-						break
-					}
-					n++
-					taken <- n
-				}
-			}()
-			time.Sleep(100 * time.Millisecond)
-			for len(taken) > 0 {
-				if n := <-taken; n > 1 {
-					t.Error("the pipe reads on after its end")
-				}
-				time.Sleep(20 * time.Millisecond)
-			}
-			p.in.Close()
 		})
 	}
 }
@@ -244,7 +224,9 @@ func TestLostDuringAVolumeKeyIsntTheLimits(t *testing.T) {
 					defer s.Close()
 					var out strings.Builder
 					letter := map[string]string{"VOLUMEUP": "+", "MUTE": "m"}[key]
-					err = s.keysFrom(bg, iotest.OneByteReader(strings.NewReader(letter+letter+letter)), &out)
+					keys := term.ReadKeys(iotest.OneByteReader(strings.NewReader(letter+letter+letter)), time.Time{})
+					err = s.keysFrom(bg, keys, pressesTo(&out), &out)
+					keys.Stop()
 					said = out.String()
 				}
 				if !errors.Is(err, device.ErrUnreachable) || said != "" {

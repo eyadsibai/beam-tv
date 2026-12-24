@@ -8,51 +8,6 @@ import (
 	"testing"
 )
 
-func TestDirectPythonContractStepsRetired(t *testing.T) {
-	files, err := filepath.Glob("../../../tests/contract/test*.py")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(files) != 0 {
-		t.Errorf("direct Python contracts remain: %v", files)
-	}
-	workflow, err := os.ReadFile("../../../.github/workflows/ci.yml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Lstat("../../../.github/test-shards.py"); !os.IsNotExist(err) {
-		t.Errorf("the retired Python planner must be absent: %v", err)
-	}
-	if strings.Contains(string(workflow), "test-shards.py run") || strings.Contains(string(workflow), "\n  unit:\n") {
-		t.Error("the retired Python unit/direct contract commands remain scheduled")
-	}
-	for _, check := range []struct{ job, command string }{
-		{"contract-go", "go run ./cmd/contract-shards linux run normal"},
-		{"contract-one-loopback", "RIMOKON_TEST_ONE_LOOPBACK=1 go run ./cmd/contract-shards linux run loopback"},
-		{"macos-contract-go", "go run ./cmd/contract-shards run job:${{ strategy.job-index }}/${{ strategy.job-total }}"},
-		{"e2e", "run: tests/e2e/run -v"},
-	} {
-		if !strings.Contains(nativeJob(t, string(workflow), check.job), check.command) {
-			t.Errorf("%s must retain %q", check.job, check.command)
-		}
-	}
-	requireNixNativeChecks(t)
-	// Keep the independent external native simulator checks scheduled.
-	for _, check := range []struct{ path, command string }{
-		{"emulators.yml", "scripts/tv-emulator run bash -c 'cd core && go test -race -count=1 -v ./internal/contract/emulator'"},
-		{"emulators.yml", "go test -race -count=1 -v ./internal/contract/cecvivid"},
-		{"android-tv-emulator.yml", "go test -race -count=1 -v ./internal/contract/androidemulator -run '^TestAndroidSDKEmulator$'"},
-	} {
-		body, err := os.ReadFile(filepath.Join("../../../.github/workflows", check.path))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !strings.Contains(string(body), check.command) {
-			t.Errorf("%s must retain %q", check.path, check.command)
-		}
-	}
-}
-
 func TestMacRetiredPythonUnitCoverage(t *testing.T) {
 	workflow, err := os.ReadFile("../../../.github/workflows/ci.yml")
 	if err != nil {
@@ -94,7 +49,7 @@ func TestMacRetiredPythonUnitCoverage(t *testing.T) {
 		{"./internal/shared/castv2", "^(TestGoldenFrameCoverage|TestGoldenFrames|TestCodecRandomRoundTrips|TestCodecTruncatedAndFixedWidthFields|TestBadFrames|TestUnknownFieldsSkipped)$", 6},
 		{"./internal/sim/heos", "^(TestRemovedPlayerIsRefusedAndLosesState|TestAddedPlayerAnswers|TestStateForAbsentPlayerIsRefused)$", 3},
 		{"./internal/sim/roku", "^(TestParity_Recorded|TestECP|TestSet_WhatTheOtherTook)$", 3},
-		{"./internal/ci", "^(TestWorkflowEachCheckCanFail|TestWorkflowWhatCountsAsJoined|TestDistroCheck(FindsGuidesCommands|EveryMarkedBlockRuns|UnknownPackageManagerSaysSo|RefusesOutsideContainer)|TestDirectPythonContractStepsRetired|TestMacRetiredPythonUnitCoverage)$", 8},
+		{"./internal/ci", "^(TestWorkflowEachCheckCanFail|TestWorkflowWhatCountsAsJoined|TestDistroCheck(FindsGuidesCommands|EveryMarkedBlockRuns|UnknownPackageManagerSaysSo|RefusesOutsideContainer)|TestNixNativeChecks|TestMacRetiredPythonUnitCoverage)$", 8},
 	}
 	commands := []string{"node --version"}
 	for _, selected := range selections {

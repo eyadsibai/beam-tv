@@ -16,6 +16,7 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/py"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 	"github.com/eyadsibai/rimokon/core/internal/shared/image"
+	"github.com/eyadsibai/rimokon/core/internal/shared/keypress"
 	"github.com/eyadsibai/rimokon/core/internal/shared/ws"
 )
 
@@ -150,7 +151,7 @@ func (d *Driver) Connect(ctx context.Context, mode device.PairMode) (device.Sess
 	if err != nil {
 		return nil, err
 	}
-	tv := &TV{conf: d.conf, host: host, port: d.port, forcePair: mode == device.PairAgain, say: d.Stderr}
+	tv := &TV{began: time.Now(), conf: d.conf, host: host, port: d.port, forcePair: mode == device.PairAgain, say: d.Stderr}
 	tv.audioSettings.Prime()
 	if mode == device.PairNever {
 		if err := tv.connectWithin(ctx, 14*time.Second); err != nil {
@@ -326,10 +327,6 @@ func (s *session) setVolume(ctx context.Context, c device.VolumeChange) error {
 // long it waits its turn before going ahead anyway.
 var muteConfirm, lockWait = 3 * time.Second, 10 * time.Second
 
-// ErrUnconfirmed is Mute's answer when it sent the change but the TV didn't report it in
-// time (or couldn't be asked): the request was taken, so beam says so and exits 0.
-var ErrUnconfirmed = errors.New("sent; the TV hasn't confirmed it yet")
-
 // Mute mutes or unmutes. A TV answers setMute before it has taken the change, so a mute
 // and an unmute straight after it could land in the wrong order and leave it muted
 // (#132). So Mute sends it once accepted (a second accepted ask could land after the next command) and
@@ -422,7 +419,7 @@ func (s *session) mute(ctx context.Context, on bool, want string, n int64, prote
 		return orderingErr // a known later request speaks for both
 	}
 	// Refused after a wake, and replaced while it waited to retry, it wasn't taken:
-	// ErrSuperseded, which beam says and exits 1 for
+	// device.ErrSuperseded, which beam says and exits 1 for
 	err = s.audioWrite(ctx, "ssap://audio/setMute", map[string]any{"mute": on}, superseded)
 	if orderingErr != nil {
 		return orderingErr
@@ -437,12 +434,12 @@ func (s *session) mute(ctx context.Context, on bool, want string, n int64, prote
 	for {
 		left := time.Until(end)
 		if left <= 0 {
-			return ErrUnconfirmed
+			return device.ErrUnconfirmed
 		}
 		v, err := s.volume(min(time.Second, left))
 		if err != nil {
 			debug(fmt.Sprintf("reading the mute back: %v", err))
-			return ErrUnconfirmed // refused, no answer, the connection gone: no way to tell
+			return device.ErrUnconfirmed // refused, no answer, the connection gone: no way to tell
 		}
 		if v.Muted == on {
 			return nil
@@ -451,7 +448,7 @@ func (s *session) mute(ctx context.Context, on bool, want string, n int64, prote
 		select {
 		case <-ctx.Done():
 			t.Stop()
-			return ErrUnconfirmed
+			return device.ErrUnconfirmed
 		case <-t.C:
 		}
 	}
@@ -693,7 +690,7 @@ func (s *session) Shot(ctx context.Context) (*image.Shot, error) {
 }
 
 // Pipe is beam pipe on this connection (pipe.go): the bar's live connection.
-func (s *session) Pipe(ctx context.Context, in io.Reader, out io.Writer) error {
+func (s *session) Pipe(ctx context.Context, in <-chan keypress.Line, out io.Writer) error {
 	return typed(runPipe(ctx, s.tv, in, out, false))
 }
 
@@ -706,7 +703,7 @@ func (s *session) ConnectedEndpoint() string {
 	return ""
 }
 
-func (s *session) PipeWithWakeOnOpen(ctx context.Context, in io.Reader, out io.Writer) error {
+func (s *session) PipeWithWakeOnOpen(ctx context.Context, in <-chan keypress.Line, out io.Writer) error {
 	return typed(runPipe(ctx, s.tv, in, out, true))
 }
 

@@ -411,7 +411,7 @@ func (androidScreen) AtHome(app string) bool { return strings.Contains(app, "lau
 // BackgroundCloseTarget identifies the TV whose configured ADB close may need a retry.
 // An explicit host override pointing elsewhere has no claim on this saved TV's notes.
 func (t androidScreen) BackgroundCloseTarget() (string, bool) {
-	if t.cfg.Host == "" || (os.Getenv("ANDROIDTV_HOST") != "" && os.Getenv("ANDROIDTV_HOST") != t.cfg.Host) {
+	if other := config.OtherAddress("androidtv"); t.cfg.Host == "" || other != "" && other != t.cfg.Host {
 		return "", false
 	}
 	return t.cfg.Name + "\x00" + t.cfg.Host, config.FlagOn(t.cfg.Field("adb"))

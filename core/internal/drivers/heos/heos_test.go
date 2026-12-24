@@ -18,7 +18,7 @@ import (
 	"time"
 
 	"github.com/eyadsibai/rimokon/core/internal/device"
-	"github.com/eyadsibai/rimokon/core/internal/drivers/speakerutil"
+	"github.com/eyadsibai/rimokon/core/internal/drivers/speaker"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 )
 
@@ -365,7 +365,7 @@ func TestConnectingIsHeldToTheDeadline(t *testing.T) {
 	was := dial
 	defer func() { dial = was }()
 	for _, hangs := range []error{context.DeadlineExceeded, &net.DNSError{Err: "i/o timeout", IsTimeout: true}} {
-		dial = speakerutil.Dial(func(ctx context.Context, _, _ string) (net.Conn, error) { <-ctx.Done(); return nil, hangs })
+		dial = speaker.Dial(func(ctx context.Context, _, _ string) (net.Conn, error) { <-ctx.Done(); return nil, hangs })
 		patient(t, 50*time.Millisecond)
 		_, err := open(t, "192.0.2.1", 1255).Volume(context.Background())
 		wantErr(t, err, device.ErrNoAnswer, "192.0.2.1 didn't answer (HEOS, port 1255)")

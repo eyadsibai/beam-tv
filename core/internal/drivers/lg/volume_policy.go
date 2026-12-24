@@ -8,6 +8,7 @@ import (
 
 	"github.com/eyadsibai/rimokon/core/internal/device"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/shared/keypress"
 )
 
 func (s *session) AudioDestination() device.AudioTarget {
@@ -150,8 +151,12 @@ func (s *session) policyKey(ctx context.Context, name string, flush func() error
 
 // A code-19 refusal means no audio request was taken. Check the current
 // policy again before a delayed retry, since a quiet window or the settings
-// can change while the TV gets ready.
+// can change while the TV gets ready. And a key pressed on a remote may have waited
+// too long by then.
 func (s *session) recheckAudioPolicy(ctx context.Context, uri string, payload any) error {
+	if err := keypress.Go(ctx); err != nil {
+		return err
+	}
 	switch uri {
 	case "ssap://audio/volumeUp":
 		return s.AudioDestination().CheckVolumeRetry(ctx, device.VolumeChange{Step: 1})

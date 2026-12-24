@@ -6,6 +6,7 @@ import (
 
 	"github.com/eyadsibai/rimokon/core/internal/device"
 	"github.com/eyadsibai/rimokon/core/internal/drivers/androidtv/remotev2"
+	"github.com/eyadsibai/rimokon/core/internal/shared/keypress"
 )
 
 func (s *session) AudioDestination() device.AudioTarget {
@@ -38,6 +39,9 @@ func (s *session) policyKey(ctx context.Context, code remotev2.KeyCode) error {
 					}
 				}
 			}
+			if err := keypress.Go(ctx); err != nil {
+				return err
+			}
 			return s.send(code)
 		})
 	case remotev2.KeyVolumeMute:
@@ -58,6 +62,9 @@ func (s *session) policyKey(ctx context.Context, code remotev2.KeyCode) error {
 			})
 		})
 	default:
+		if err := keypress.Go(ctx); err != nil {
+			return err
+		}
 		return s.send(code)
 	}
 }
@@ -95,7 +102,9 @@ func (s *session) withMuteSession(ctx context.Context, run func(context.Context,
 		host = target.LockHost
 	}
 	return target.WithVolumePolicy(ctx, func(ctx context.Context) error {
+		opened := keypress.Opening(ctx)
 		fresh, err := s.d.openAt(ctx, host, connectWait)
+		opened()
 		if err != nil {
 			return err
 		}

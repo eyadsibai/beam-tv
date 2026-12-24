@@ -45,7 +45,7 @@ func TestMain(m *testing.M) {
 	for k, v := range map[string]string{"HOME": home, "XDG_CONFIG_HOME": filepath.Join(home, "config"),
 		"XDG_STATE_HOME": filepath.Join(home, "state"), "XDG_DATA_HOME": filepath.Join(home, "share"),
 		"XDG_CACHE_HOME": filepath.Join(home, "cache"), "XDG_RUNTIME_DIR": run, "PATH": bin,
-		"BEAM_TV": "", "CECTV_ADAPTER": "", "BEAM_NO_DISCOVERY": "1", "BEAM_TEST_CEC_WAIT": "1",
+		"BEAM_TV": "", "CECTV_ADAPTER": "", "BEAM_NO_DISCOVERY": "1", "BEAM_TEST_KEY_WAIT": "3600", "BEAM_TEST_CEC_WAIT": "1",
 		"RIMOKON_CEC_FAKE": "1"} { // set for the fake cec-client this binary runs as: TestMain began without it
 		os.Setenv(k, v)
 	}

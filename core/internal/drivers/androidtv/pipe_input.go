@@ -1,11 +1,9 @@
 package androidtv
 
 import (
-	"bufio"
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"math"
 	"strings"
 	"sync"
@@ -13,10 +11,11 @@ import (
 
 	"github.com/eyadsibai/rimokon/core/internal/device"
 	"github.com/eyadsibai/rimokon/core/internal/drivers/androidtv/remotev2"
+	"github.com/eyadsibai/rimokon/core/internal/shared/keypress"
 	"github.com/eyadsibai/rimokon/core/internal/shared/textfmt"
 )
 
-// The pipe's commands: read a line at a time, and done one after another.
+// The pipe's commands, done one after another.
 
 // pipeInput is the pipe's commands loop, and what only that loop's goroutine uses.
 type pipeInput struct {
@@ -28,31 +27,8 @@ type pipeInput struct {
 	watch   *playWatch      // taken from started by the first seek after that
 }
 
-// readLines is in's lines (the last may have no end), until in ends or quit closes.
-func readLines(in io.Reader, quit <-chan struct{}) <-chan string {
-	lines := make(chan string)
-	go func() {
-		defer close(lines)
-		r := bufio.NewReader(in)
-		for {
-			line, err := r.ReadBytes('\n')
-			if len(line) > 0 {
-				select {
-				case lines <- strings.TrimRight(textfmt.DecodeIgnore(line), "\n"):
-				case <-quit:
-					return
-				}
-			}
-			if err != nil {
-				return
-			}
-		}
-	}()
-	return lines
-}
-
 // run does the commands until they end (nil), ctx does, or the TV goes away.
-func (in *pipeInput) run(ctx context.Context, lines <-chan string) error {
+func (in *pipeInput) run(ctx context.Context, lines <-chan keypress.Line) error {
 	s := in.p.s
 	for {
 		select {
@@ -64,13 +40,18 @@ func (in *pipeInput) run(ctx context.Context, lines <-chan string) error {
 			if !ok {
 				return nil
 			}
-			cmd, rest, _ := strings.Cut(line, " ")
-			if err := in.do(ctx, cmd, rest); err != nil { // one bad line mustn't end the session
+			cmd, rest, _ := strings.Cut(strings.TrimRight(textfmt.DecodeIgnore([]byte(line.Text)), "\n"), " ")
+			err := in.do(line.In(ctx), cmd, rest)
+			line.Done()
+			if errors.Is(err, keypress.ErrLate) || errors.Is(err, device.ErrVolumePolicy) && line.Late() {
+				continue // dropped, and said
+			}
+			if gone := s.gone(); gone != nil && errors.Is(err, device.ErrVolumePolicy) {
+				return gone
+			}
+			if err != nil { // one bad line mustn't end the session
 				if errors.Is(err, device.ErrUnreachable) {
 					return err
-				}
-				if gone := s.gone(); gone != nil && errors.Is(err, device.ErrVolumePolicy) {
-					return gone
 				}
 				if ctx.Err() != nil {
 					return ctx.Err() // stopped meanwhile: not one more line, and nothing to say
@@ -86,13 +67,13 @@ func (in *pipeInput) run(ctx context.Context, lines <-chan string) error {
 func (in *pipeInput) do(ctx context.Context, cmd, rest string) error {
 	switch cmd {
 	case "move":
-		return in.move(rest)
+		return in.move(ctx, rest)
 	case "scroll":
 		n, err := whole(rest)
-		if err == nil {
-			in.arrows.add(scrolled(n))
+		if err != nil {
+			return err
 		}
-		return err
+		return in.add(ctx, scrolled(n))
 	}
 	if !in.arrows.wait(ctx) {
 		return ctx.Err()
@@ -125,7 +106,7 @@ func (in *pipeInput) do(ctx context.Context, cmd, rest string) error {
 }
 
 // move queues the arrows for "DX DY" of movement on the pad.
-func (in *pipeInput) move(rest string) error {
+func (in *pipeInput) move(ctx context.Context, rest string) error {
 	f := textfmt.Fields(rest)
 	if len(f) < 2 {
 		return fmt.Errorf("not enough values to unpack (expected 2, got %d)", len(f))
@@ -142,8 +123,17 @@ func (in *pipeInput) move(rest string) error {
 		return err
 	}
 	if d := dx + dy; !math.IsNaN(d) && !math.IsInf(d, 0) { // "nan" would stall the pad
-		in.arrows.add(in.pad.move(time.Now(), dx, dy))
+		return in.add(ctx, in.pad.move(time.Now(), dx, dy))
 	}
+	return nil
+}
+
+// add queues the arrows a line makes, unless it waited too long.
+func (in *pipeInput) add(ctx context.Context, arrows []string) error {
+	if err := keypress.Go(ctx); err != nil {
+		return err
+	}
+	in.arrows.add(arrows)
 	return nil
 }
 

@@ -21,13 +21,13 @@ package samsung
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"os"
 	"time"
 
 	"github.com/eyadsibai/rimokon/core/internal/device"
-	"github.com/eyadsibai/rimokon/core/internal/dlna"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/shared/dlna"
 	"github.com/eyadsibai/rimokon/core/internal/shared/jsonv"
 	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
 	"github.com/eyadsibai/rimokon/core/internal/shared/wol"
@@ -76,7 +76,7 @@ func New(c device.Config) device.Driver {
 func (d *Driver) Info() device.Info { return d.info }
 
 // override is SAMSUNGTV_HOST: a Samsung TV given by address, for this command.
-func override() string { return os.Getenv("SAMSUNGTV_HOST") }
+func override() string { return config.OtherAddress("samsung") }
 
 // elsewhere says whether SAMSUNGTV_HOST points at another TV than the one set up.
 func (d *Driver) elsewhere() bool { return override() != "" && override() != d.host }
@@ -156,6 +156,16 @@ func (d *Driver) sendWake(h string) error {
 // on (one that doesn't answer, or says standby, is "already off"), and never on an answer
 // that isn't a device description, which can't say.
 func (d *Driver) TurnOff(ctx context.Context) (string, error) {
+	return d.turnOff(ctx, device.PairIfNeeded)
+}
+
+// TurnOffPaired keeps the already-off check while forbidding a pairing prompt
+// from an unattended power-off action.
+func (d *Driver) TurnOffPaired(ctx context.Context) (string, error) {
+	return d.turnOff(ctx, device.PairNever)
+}
+
+func (d *Driver) turnOff(ctx context.Context, mode device.PairMode) (string, error) {
 	d.tighten()
 	h, err := d.address()
 	if err != nil {
@@ -172,7 +182,7 @@ func (d *Driver) TurnOff(ctx context.Context) (string, error) {
 	if !poweredOn(in.dev) {
 		return "already off", nil
 	}
-	s := &session{d: d, mode: device.PairIfNeeded}
+	s := &session{d: d, mode: mode}
 	defer s.Close()
 	return "", s.press(ctx, "KEY_POWER")
 }
@@ -336,7 +346,15 @@ func (s *session) holdKey(ctx context.Context, code string, duration time.Durati
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	return s.keyErr(err)
+	select {
+	case <-c.done: // a write to a connection the TV has left can still succeed
+		err = errors.Join(err, c.err)
+	default:
+	}
+	if err != nil {
+		return device.Wrap(device.ErrUnreachable, "the connection to the TV closed before Rimokon let go of the key", err)
+	}
+	return nil
 }
 
 // Inputs can't be listed: a Samsung TV's remote API has no list of them.

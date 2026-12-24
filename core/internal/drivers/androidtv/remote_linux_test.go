@@ -133,20 +133,20 @@ func TestKeysFrom(t *testing.T) {
 	s := open(t, d)
 	defer s.Close()
 	run := func(reads ...string) (string, error) {
-		i := 0
 		var out strings.Builder
-		err := s.keysFrom(context.Background(), readerFunc(func(b []byte) (int, error) {
-			if i == len(reads) {
+		keys := term.ReadKeys(readerFunc(func(b []byte) (int, error) {
+			if len(reads) == 0 {
 				return 0, io.EOF
 			}
-			i++
-			return copy(b, reads[i-1]), nil
-		}), &out)
-		if err == nil && i != len(reads) {
-			out.WriteString("<" + strconv.Itoa(len(reads)-i) + " unread>")
-		}
+			n := copy(b, reads[0])
+			reads = reads[1:]
+			return n, nil
+		}), time.Time{})
+		defer keys.Stop()
+		err := s.keysFrom(context.Background(), keys, pressesTo(&out), &out)
 		return out.String(), err
 	}
+	keys := len(pressed(sim))
 	const prompt = "\r\ntype (Enter sends, Esc cancels): "
 	for _, c := range []struct {
 		reads []string
@@ -161,9 +161,9 @@ func TestKeysFrom(t *testing.T) {
 		{[]string{"t", "h", "\x04"}, prompt + "h", nil},
 		{[]string{"t", "h"}, prompt + "h", nil},
 		{[]string{"z", "\x03"}, "", nil}, {[]string{"\x04"}, "", nil}, {[]string{"q"}, "", nil},
-		// what comes after a quit isn't read
-		{[]string{"\x03", "h"}, "<1 unread>", nil}, {[]string{"\x04", "h"}, "<1 unread>", nil}, {[]string{"q", "h"}, "<1 unread>", nil},
-		{[]string{"t", "\x03", "h"}, prompt + "<1 unread>", nil}, {[]string{"t", "\x04", "h"}, prompt + "<1 unread>", nil},
+		// what comes after a quit is no key
+		{[]string{"\x03", "h"}, "", nil}, {[]string{"\x04", "h"}, "", nil}, {[]string{"q", "h"}, "", nil},
+		{[]string{"t", "\x03", "h"}, prompt, nil}, {[]string{"t", "\x04", "h"}, prompt, nil},
 	} {
 		before := len(edits(sim))
 		out, err := run(c.reads...)
@@ -185,11 +185,14 @@ func TestKeysFrom(t *testing.T) {
 	if got := edits(sim); !reflect.DeepEqual(got, []string{"hi", "é", "end"}) {
 		t.Errorf("typed %v", got)
 	}
+	if got := pressed(sim); len(got) != keys {
+		t.Errorf("pressed %v", got[keys:])
+	}
 	for _, c := range []struct {
 		err  error
 		want string
 	}{{syscall.EIO, ""}, {io.EOF, ""}, {syscall.EBADF, "can't read the terminal: Bad file descriptor"}} {
-		err := s.keysFrom(context.Background(), readerFunc(func([]byte) (int, error) { return 0, c.err }), io.Discard)
+		err := s.keysFrom(context.Background(), term.ReadKeys(readerFunc(func([]byte) (int, error) { return 0, c.err }), time.Time{}), pressesTo(io.Discard), io.Discard)
 		if c.want == "" && err != nil || c.want != "" && (err == nil || !strings.HasPrefix(err.Error(), c.want[:24])) {
 			t.Errorf("%v: %v", c.err, err)
 		}

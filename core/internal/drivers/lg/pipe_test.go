@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/eyadsibai/rimokon/core/internal/shared/keypress"
 	"github.com/eyadsibai/rimokon/core/internal/shared/ws"
 	"github.com/eyadsibai/rimokon/core/internal/shared/ws/wstest"
 )
@@ -52,7 +53,7 @@ func TestPipeALateReplyDoesntStopTheWatcher(t *testing.T) {
 	outR, outW := io.Pipe()
 	ended := make(chan error, 1)
 	go func() {
-		err := runPipe(context.Background(), tv, inR, outW, false)
+		err := runPipe(context.Background(), tv, linesOf(t, inR), outW, false)
 		outW.Close()
 		ended <- err
 	}()
@@ -187,10 +188,11 @@ func pipeWith(t *testing.T, pointer *wstest.Server, with pipeSetup) pointerPipe 
 	inR, inW := io.Pipe()
 	outR, outW := io.Pipe()
 	ended, done := make(chan error, 1), make(chan struct{})
+	commands := linesOf(t, inR)
 	go func() {
 		defer close(done)
 		defer outW.Close()
-		ended <- runPipe(ctx, tv, inR, outW, with.wakeOnOpen)
+		ended <- runPipe(ctx, tv, commands, outW, with.wakeOnOpen)
 	}()
 	t.Cleanup(func() {
 		cancel()
@@ -1073,4 +1075,13 @@ func TestPipeDroppedGridBatchDoesNotWaitForIME(t *testing.T) {
 	if p.sawSSAP("executeOneShot") || len(pointer.Messages()) != 0 {
 		t.Fatal("the dropped grid batch reached the TV")
 	}
+}
+
+// linesOf is in as the pipe's commands. No key is ever too old for these tests
+// (BEAM_TEST_KEY_WAIT).
+func linesOf(t *testing.T, in io.Reader) <-chan keypress.Line {
+	t.Helper()
+	lines, stop := keypress.New(func(cmd string) { t.Errorf("%s: dropped", cmd) }).Lines(in)
+	t.Cleanup(stop)
+	return lines
 }

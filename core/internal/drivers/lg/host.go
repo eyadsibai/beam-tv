@@ -39,7 +39,7 @@ func confOf(c device.Config) tvConf {
 }
 
 // override is LGTV_HOST: an LG TV given by address, for this command.
-func override() string { return os.Getenv("LGTV_HOST") }
+func override() string { return config.OtherAddress("lg") }
 
 // elsewhere says whether LGTV_HOST points at another TV than the one set up.
 func (c tvConf) elsewhere() bool { return override() != "" && override() != c.host }

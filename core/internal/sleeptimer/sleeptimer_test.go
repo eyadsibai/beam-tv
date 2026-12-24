@@ -697,3 +697,147 @@ func TestWhoMayStartOne(t *testing.T) {
 	}
 	until(t, "the process to end", func() bool { reap(); return h.record("living") == nil })
 }
+
+// Captured cancellation is an identity- and token-specific operation. A user
+// can set a new timer while the scheduled device action is still in progress.
+func TestCapturedCancellationKeepsReplacement(t *testing.T) {
+	h := setUp(t, true)
+	h.set("living", 300)
+	c, err := CaptureCancellation("living", lgTV)
+	if err != nil {
+		t.Fatal(err)
+	}
+	replacement := h.set("living", 600)
+	if err := c.Cancel(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := Current("living", replacement.Token); !ok {
+		t.Fatal("captured cancellation removed a replacement timer")
+	}
+}
+
+func TestCapturedCancellationChecksIdentityAgain(t *testing.T) {
+	h := setUp(t, true)
+	r := h.set("living", 300)
+	c, err := CaptureCancellation("living", lgTV)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := TV{Kind: "lg", Host: "192.0.2.21"}
+	r.Is = &other
+	if err := (held{dir: h.dir()}).write(r); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Cancel(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := Current("living", r.Token); !ok {
+		t.Fatal("captured cancellation removed a changed identity")
+	}
+}
+
+func TestCapturedCancellationCanRevokeLegacyIdentityWithoutProfile(t *testing.T) {
+	h := setUp(t, true)
+	r := h.set("living", 300)
+	r.Profile = ""
+	if err := (held{dir: h.dir()}).write(r); err != nil {
+		t.Fatal(err)
+	}
+	c, err := CaptureCancellation("living", lgTV)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Cancel(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := Current("living", r.Token); ok {
+		t.Fatal("legacy timer with matching physical identity stayed armed")
+	}
+}
+
+// A process that the manager cannot stop is harmless once its record is
+// revoked. A failure to unlink that record, on the other hand, is an error.
+func TestCapturedCancellationRevokesAuthorityEvenWhenStopFails(t *testing.T) {
+	h := setUp(t, true)
+	r := h.set("living", 300)
+	c, err := CaptureCancellation("living", lgTV)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.stub("systemctl", "exit 1")
+	if err := c.Cancel(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := Current("living", r.Token); ok {
+		t.Fatal("failed systemctl left the timer's authority intact")
+	}
+	if code := h.fire("living", r.Token); code != 0 || len(h.runs("beam")) != 0 {
+		t.Fatal("revoked timer could still turn off the TV")
+	}
+}
+
+func TestRevokeReportsUnlinkFailure(t *testing.T) {
+	h := setUp(t, true)
+	r := h.set("living", 300)
+	path := recordFile(h.dir(), r.TV)
+	if err := os.Rename(path, path+".saved"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(path, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(path, "child"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	before := len(h.runs("systemctl"))
+	if err := (held{dir: h.dir()}).revoke(r); err == nil {
+		t.Fatal("unlink failure was reported as a successful revocation")
+	}
+	if len(h.runs("systemctl")) != before {
+		t.Fatal("stop attempted before revoking the authoritative record")
+	}
+}
+
+func TestCancelReportsUnreadableRecord(t *testing.T) {
+	h := setUp(t, true)
+	r := h.set("living", 300)
+	path := recordFile(h.dir(), r.TV)
+	if err := os.Rename(path, path+".saved"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(path, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Cancel(t.Context(), r.TV); err == nil {
+		t.Fatal("manual cancellation hid an unreadable timer record")
+	}
+}
+
+func TestCapturedCancellationSurvivesSettingsMove(t *testing.T) {
+	h := setUp(t, true)
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(h.root, "cache"))
+	for _, sub := range []string{"config", "state"} {
+		if err := os.Mkdir(filepath.Join(h.root, sub, "beam"), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r := h.set("living", 300)
+	if left, err := config.MoveFolders(&bytes.Buffer{}); err != nil || len(left) != 0 {
+		t.Fatal(left, err)
+	}
+	alias := filepath.Join(h.root, "alias")
+	if err := os.Symlink(filepath.Join(h.root, "config"), alias); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("XDG_CONFIG_HOME", alias)
+	c, err := CaptureCancellation("living", lgTV)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Cancel(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := Current("living", r.Token); ok {
+		t.Fatal("same timer was left armed after settings move")
+	}
+}

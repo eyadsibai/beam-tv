@@ -115,7 +115,7 @@ func strOf(v any) string {
 // within ten minutes), "tv", "stale" (an older list: the TV didn't say), or "" with no list.
 func (b *beam) installed(ctx context.Context, tv *config.Dict, refresh bool) ([]apps.Listed, string) {
 	saved := appsCache{name: tv.Value("name"), kind: tv.Value("kind"), host: tv.Value("host")}
-	if h := os.Getenv(config.AddressVariable(saved.kind)); h != "" {
+	if h := config.OtherAddress(saved.kind); h != "" {
 		saved.host = h // beam tv asks the TV there
 	}
 	if !refresh {

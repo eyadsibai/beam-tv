@@ -4,7 +4,8 @@
 #   mac=false    the macOS jobs don't run
 #   draft=true   it's a draft pull request: `test` and `macos` pass under other names, not the
 #                required ones
-#   full=false   the contract suite against the built beam (contract-go) and e2e don't run
+#   full=false   the contract suites against the built beam (contract-go) and with one loopback address
+#                (contract-one-loopback), and e2e, don't run
 #   pkg=false    the packages aren't built: nix and the distros don't run
 #   twice=false  the focused LG/DLNA fixed-port overlap check does not run
 #   raycast=false the Raycast checks do not run
@@ -20,8 +21,9 @@
 # (Into another branch, its changes aren't all that it would bring to main, and its checks would
 # still count if it was then pointed at main, as GitHub doesn't run them again: so there it gets
 # everything.)
-# A draft gets the checks, the unit tests and the Go core's: runners are few, and the rest is for
-# what's ready. Its `test` and `macos` go by other names (ci.yml) and pass, so it shows no red for
+# A draft gets the checks, the unit tests and the Go core's, which run the contracts too: runners are
+# few, and the rest (the built beam's contracts, those with one loopback address, e2e) is for what's
+# ready. Its `test` and `macos` go by other names (ci.yml) and pass, so it shows no red for
 # what didn't run; GitHub won't merge a draft. Marking it ready starts a new run, with all it
 # needs, and the required `test` and `macos` wait for that run's.
 # A DRAFT that's neither true nor false counts as ready.

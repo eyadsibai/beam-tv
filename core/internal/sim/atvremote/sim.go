@@ -41,6 +41,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/eyadsibai/rimokon/core/internal/sim/simkit"
 )
 
 // Options: who the simulated TV is.
@@ -61,6 +63,8 @@ type Options struct {
 	// AfterKey, if set, runs after recording a key, before reading the next frame.
 	// A test can hold the receiver there while the client writes its next key.
 	AfterKey func(code, direction int)
+	// Gate, when there is one, stands before its two ports (not the control port).
+	Gate *simkit.Gate
 }
 
 // Defaults for Options' empty fields.
@@ -242,8 +246,8 @@ func Start(opts Options) (*Sim, error) {
 	}
 	s.http = &http.Server{Handler: s.handler(), ReadHeaderTimeout: 10 * time.Second}
 	s.wg.Add(3)
-	go s.accept(s.api, s.serveRemote)
-	go s.accept(s.pair, s.servePairing)
+	go s.accept(opts.Gate.Listener(s.api), s.serveRemote)
+	go s.accept(opts.Gate.Listener(s.pair), s.servePairing)
 	go func() {
 		defer s.wg.Done()
 		s.http.Serve(s.ctl)

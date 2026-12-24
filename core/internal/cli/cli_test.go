@@ -23,6 +23,7 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/py"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 	"github.com/eyadsibai/rimokon/core/internal/shared/discover"
+	"github.com/eyadsibai/rimokon/core/internal/shared/keypress"
 )
 
 // sandbox gives the test a scratch home, and none of the user's TV settings, so nothing
@@ -433,7 +434,10 @@ type lateTV struct {
 	t *testing.T
 }
 
-func (l lateTV) Pipe(context.Context, io.Reader, io.Writer) error  { signalled(l.t); return nil }
+func (l lateTV) Pipe(context.Context, <-chan keypress.Line, io.Writer) error {
+	signalled(l.t)
+	return nil
+}
 func (l lateTV) Remote(context.Context, *os.File, io.Writer) error { signalled(l.t); return nil }
 func (l lateTV) SearchYouTube(context.Context, string, func(string)) (string, error) {
 	signalled(l.t)
