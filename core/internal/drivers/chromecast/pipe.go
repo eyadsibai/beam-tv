@@ -156,6 +156,10 @@ type caster struct {
 	expected string    // what we loaded, "" for nothing: another sender's media isn't ours to follow
 	app      string    // the app we started (the receiver, or YouTube)
 	asked    time.Time // when status last asked the app
+
+	// for a clean-up (stop_ours): what we had it play last, and what it was sent since that it hasn't
+	// answered, or not with its media session
+	ours, sent *castv2.OurMedia
 }
 
 // do runs one request: the fields of its reply, if any.
@@ -176,6 +180,9 @@ func (s *caster) do(ctx context.Context, req *jsonv.Object) (*jsonv.Object, erro
 			return nil, err
 		}
 		s.app, s.expected = castv2.YouTubeApp, ""
+		// The app says which media session it plays that in, later (learns)
+		st := c.Receiver()
+		s.ours, s.sent = nil, &castv2.OurMedia{Transport: st.TransportID, AppSession: st.SessionID, Content: jsonv.Str(req.Get("video"))}
 		return nil, nil
 	case "play", "pause":
 		return nil, media(ctx, c, cmd, func() (string, castv2.Payload, error) { return cmd, nil, nil })
@@ -185,6 +192,21 @@ func (s *caster) do(ctx context.Context, req *jsonv.Object) (*jsonv.Object, erro
 			return nil, nil // nothing to stop, now that we've asked
 		}
 		return nil, err
+	case "stop_ours":
+		var all []castv2.OurMedia
+		for _, o := range []*castv2.OurMedia{s.ours, s.sent} {
+			if o != nil {
+				all = append(all, *o)
+			}
+		}
+		err := c.StopOurs(ctx, all...)
+		if errors.Is(err, castv2.ErrOtherMedia) {
+			return jsonv.NewObject().Set("left", true), nil
+		}
+		if err != nil {
+			return nil, mediaFailed(c, "", "stop", "stop", err)
+		}
+		return nil, nil
 	case "seek":
 		return nil, media(ctx, c, cmd, func() (string, castv2.Payload, error) {
 			t, err := toFloat(req.Get("t"))
@@ -217,6 +239,7 @@ func (s *caster) status(ctx context.Context, c *castv2.Conn, up bool) *jsonv.Obj
 		c.AskMedia(ctx, st.TransportID)
 	}
 	ms, _ := c.Media(st.TransportID)
+	s.learns(st, ms)
 	state, known := states[ms.PlayerState]
 	if !known { // no media session (yet)
 		state = "STOPPED"
@@ -244,6 +267,15 @@ func (s *caster) status(ctx context.Context, c *castv2.Conn, up bool) *jsonv.Obj
 		Set("idle_reason", idle).Set("content", ms.ContentID).
 		// another app (not the backdrop) took over: not our video ending
 		Set("other_app", foreign && st.AppID != "" && st.AppID != castv2.Backdrop)
+}
+
+// learns is for a video whose media session the app didn't name as it took it: it's the one that a status
+// says has it.
+func (s *caster) learns(st castv2.ReceiverStatus, ms castv2.MediaStatus) {
+	if o := s.sent; o != nil && ms.HasSession && ms.ContentID == o.Content && st.TransportID == o.Transport && st.SessionID == o.AppSession {
+		o.Session, o.Known = ms.SessionID, true
+		s.ours, s.sent = o, nil
+	}
 }
 
 // plays says whether the app on the device speaks the media namespace.
@@ -299,7 +331,10 @@ func (s *caster) load(ctx context.Context, c *castv2.Conn, req *jsonv.Object) er
 		return fmt.Errorf("the Cast device didn't open its media player (%s)", reason)
 	}
 	s.app, s.expected = castv2.MediaReceiver, url
-	err = c.Load(ctx, st.TransportID, v)
+	ours, err := c.Load(ctx, st, v)
+	if s.sent = &ours; ours.Known {
+		s.ours, s.sent = &ours, nil
+	}
 	var te castv2.TimeoutError
 	var re castv2.RefusedError
 	switch {
@@ -308,6 +343,7 @@ func (s *caster) load(ctx context.Context, c *castv2.Conn, req *jsonv.Object) er
 	case errors.As(err, &te):
 		return fmt.Errorf("the Cast device didn't answer the video in %vs", seconds(te.After))
 	case errors.As(err, &re):
+		s.sent = nil // and what was on may still be
 		return fmt.Errorf("the Cast device refused the video (%s)", refusal(re))
 	}
 	return fmt.Errorf("the Cast device didn't take the video (%s)", why("load", err))

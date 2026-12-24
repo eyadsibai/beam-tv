@@ -70,7 +70,16 @@ func (p *queuePlayer) saveQueue() {
 		}
 		items = append(items, o)
 	}
-	p.kept(config.WritePrivate(p.queueFile, []byte(py.Dumps(py.NewObject().Set("items", items).Set("index", p.index), true))))
+	err := config.WritePrivate(p.queueFile, []byte(py.Dumps(py.NewObject().Set("items", items).Set("index", p.index), true)))
+	p.saves.behind = err != nil
+	p.kept(err)
+}
+
+// catchUp writes the queue again if that failed the last time. Until it's written, only this service has it.
+func (p *queuePlayer) catchUp() {
+	if p.saves.behind {
+		p.saveQueue()
+	}
 }
 
 // kept logs, once, that the queue or a position couldn't be written: the video goes on.
@@ -200,6 +209,7 @@ func (p *queuePlayer) finished() {
 		// to play. A TV's own word that it's paused isn't enough, as some may say so at each video's end.
 		p.wait(p.index + 1)
 	default:
+		p.letGo()
 		p.start(p.index+1, false, nil)
 	}
 }

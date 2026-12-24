@@ -53,6 +53,8 @@ type Device struct {
 	NoPong    bool   // PINGs go unanswered
 	Refuse    bool   // the media app refuses PLAY, PAUSE, SEEK and STOP (INVALID_PLAYER_STATE)
 	Content   string // what it plays (the last LOAD's link)
+	Bare      bool   // the answer to a LOAD doesn't say what's on
+	NoLook    bool   // the media app doesn't answer GET_STATUS
 
 	RefuseReason string    // optional reason for a refused media command
 	BeforeHandle func(Got) // test barrier after recording, called without Mu held
@@ -335,7 +337,7 @@ func (d *Device) receiverStatus(rid int) map[string]any {
 
 // mediaStatus is the app's MEDIA_STATUS; lock Mu.
 func (d *Device) mediaStatus(rid int) map[string]any {
-	var list []any
+	list := []any{}
 	if d.Session != 0 {
 		list = append(list, map[string]any{"mediaSessionId": d.Session, "playerState": d.State, "currentTime": 1.5,
 			"media": map[string]any{"contentId": d.Content, "duration": 60.0}})
@@ -395,6 +397,9 @@ func (d *Device) handle(c *conn, m castv2.Message, typ string, rid int, p map[st
 		tid := d.Transport
 		switch typ {
 		case "GET_STATUS":
+			if d.NoLook {
+				return
+			}
 		case "LOAD":
 			if d.LoadType != "" {
 				c.send(tid, castv2.NSMedia, map[string]any{"type": d.LoadType, "requestId": rid, "reason": d.LoadReason})
@@ -404,6 +409,10 @@ func (d *Device) handle(c *conn, m castv2.Message, typ string, rid int, p map[st
 			d.Content, _ = media["contentId"].(string)
 			d.Session, d.State = d.next, "PLAYING"
 			d.next++
+			if d.Bare {
+				c.send(tid, castv2.NSMedia, map[string]any{"type": "MEDIA_STATUS", "requestId": rid, "status": []any{}})
+				return
+			}
 		case "PLAY", "PAUSE", "STOP", "SEEK":
 			if d.Refuse {
 				reply := map[string]any{"type": "INVALID_PLAYER_STATE", "requestId": rid}

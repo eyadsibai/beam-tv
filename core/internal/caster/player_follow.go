@@ -26,7 +26,11 @@ func (p *queuePlayer) Poll() {
 		p.group.tick()
 		return
 	}
-	if p.state != "starting" && p.state != "playing" && p.state != "paused" || p.asked.waits {
+	if p.asked.waits {
+		p.catchUp()
+		return
+	}
+	if p.state != "starting" && p.state != "playing" && p.state != "paused" {
 		return
 	}
 	now := p.now()
@@ -113,7 +117,7 @@ func (p *queuePlayer) unanswered(l looked) {
 	switch p.heard.unknowns++; {
 	case p.heard.unknowns > looksLost || l.gone:
 		p.savePosition()
-		p.halt()
+		p.letGo()
 		p.set("stopped", "Lost the TV")
 	case p.state == "starting" && p.heard.silent(p.now()):
 		p.fail(p.unplayed(true))

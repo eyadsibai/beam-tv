@@ -178,6 +178,7 @@ func (s unlockedStage) free(what string) {
 
 func (s unlockedStage) load(v handed) error { s.free("load"); return s.stage.load(v) }
 func (s unlockedStage) stop()               { s.free("stop"); s.stage.stop() }
+func (s unlockedStage) stopOurs()           { s.stop() }
 func (s unlockedStage) pause()              { s.free("pause"); s.stage.pause() }
 func (s unlockedStage) play(w time.Duration) {
 	s.free("play")

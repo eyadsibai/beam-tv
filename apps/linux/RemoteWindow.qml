@@ -1677,7 +1677,7 @@ FloatingWindow {
               }
             }
             RowLayout {
-              visible: win.svc.casting && win.svc.castDuration > 0
+              visible: win.svc.castCanSeek && win.svc.castDuration > 0
               Layout.fillWidth: true
               LayoutMirroring.enabled: false
               LayoutMirroring.childrenInherit: true
