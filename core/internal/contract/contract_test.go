@@ -781,6 +781,68 @@ func TestWhatFails(t *testing.T) {
 	}
 }
 
+// A step the rest of a test needs: when it didn't work, the test ends there, and what it had running
+// is stopped as ever. When only its words are wrong, the test says so and goes on.
+func TestDid(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name, script string
+		says         []string // of the failure, in this order; none when it's right
+		goesOn       bool
+	}{
+		{"right", `printf 'a\n'; printf b >&2`, nil, true},
+		{"other words", `printf 'c\n'; printf b >&2`, []string{`got exit 0, stdout "c\n"`, `want exit 0, stdout "a\n"`}, true},
+		{"it failed, with the right words", `printf 'a\n'; printf b >&2; exit 3`, []string{`got exit 3, stdout "a\n"`, `want exit 0, stdout "a\n"`}, false},
+		{"it failed", `echo why >&2; exit 1`, []string{`got exit 1, stdout ""`, `stderr "why\n"`, `want exit 0, stdout "a\n"`}, false},
+	} {
+		for as, did := range map[string]func(r *Result){
+			"Did": func(r *Result) { r.Did("a\n", "b") }, "DidMatch": func(r *Result) { r.DidMatch(`[a]\n`, `b+`) },
+		} {
+			t.Run(c.name+", "+as, func(t *testing.T) {
+				t.Parallel()
+				r, goesOn := &recorder{TB: t}, false
+				var running *Process
+				done := make(chan struct{})
+				go func() {
+					defer close(done)
+					h := New(r)
+					running = h.Script("sleep 121")
+					did(h.Script(c.script).Wait())
+					goesOn = true
+				}()
+				<-done
+				said := r.end()
+				if running == nil { // nothing ran: New ended it, for want of a tool say
+					if !t.Skipped() {
+						t.Fatalf("the test never got to its steps: %q", said)
+					}
+					return
+				}
+				if goesOn != c.goesOn {
+					t.Errorf("the test went on: %v, want %v", goesOn, c.goesOn)
+				}
+				if len(c.says) == 0 && said != "" || len(r.said) > 1 {
+					t.Errorf("it said %q", said)
+				}
+				rest := said
+				for _, want := range c.says {
+					if as == "DidMatch" {
+						want = strings.Replace(want, `want exit 0, stdout "a\n"`, `want exit 0, stdout like [a]\n`, 1)
+					}
+					_, after, ok := strings.Cut(rest, want)
+					if !ok {
+						t.Errorf("it said %q, without %q", said, want)
+					}
+					rest = after
+				}
+				if !running.Ended() {
+					t.Error("what the test had running still is")
+				}
+			})
+		}
+	}
+}
+
 // A Ctrl-C in a loop ends it when the command in it dies of the signal, and not when the
 // command ends well.
 func TestScript_CtrlCInALoop(t *testing.T) {

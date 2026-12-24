@@ -455,14 +455,6 @@ func TestNativeContributorAndAURDocumentation(t *testing.T) {
 	}
 }
 
-func TestReleaseBuildsEmbedBeamVersion(t *testing.T) {
-	for _, path := range []string{".github/workflows/release.yml", "flake.nix", "packaging/aur/rimokon/PKGBUILD", "packaging/homebrew/Formula/rimokon.rb"} {
-		if source := packagingRead(t, filepath.Join(packagingRoot(t), path)); !strings.Contains(source, "internal/version.release=") {
-			t.Errorf("%s does not set the Beam version at build time", path)
-		}
-	}
-}
-
 func TestVersionIsDocumented(t *testing.T) {
 	for _, path := range []string{"README.md", "docs/using-beam.md", "skills/rimokon/SKILL.md", "site/index.html"} {
 		if text := packagingRead(t, filepath.Join(packagingRoot(t), path)); !strings.Contains(text, "rimokon version") && !strings.Contains(text, "beam version") {

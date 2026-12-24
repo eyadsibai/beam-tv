@@ -185,7 +185,7 @@ const opened = "opened https://localhost:47990 (accept the self-signed certifica
 
 func TestPages_ThePage(t *testing.T) {
 	h := newHome(t)
-	h.Screen("pair", "--web").Want(0, opened, "")
+	h.Screen("pair", "--web").Did(opened, "")
 	h.Until("the browser", func() bool { return len(h.Lines("acts")) > 0 }) // it doesn't wait for it
 	acts(t, h, "xdg-open https://localhost:47990")
 }
@@ -199,7 +199,7 @@ func TestPages_ThePageOverSSH(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { l.Close() })
-	h.Screen("pair", "--web").Want(0, opened, "")
+	h.Screen("pair", "--web").Did(opened, "")
 	h.Until("the browser", func() bool { return len(h.Lines("acts")) > 0 })
 	if got := h.State().Wayland; got == nil || *got != "wayland-7" {
 		t.Errorf("the browser was opened on %v", got)
