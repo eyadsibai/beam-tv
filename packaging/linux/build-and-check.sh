@@ -50,6 +50,8 @@ sed 's|%h/.local/bin/rimokon|/usr/bin/rimokon|g' \
     examples/systemd/rimokon-mpris.service > "$SYSTEMD_UNITS/rimokon-mpris.service"
 sed 's|%h/.local/bin/beam|/usr/bin/rimokon|g; s|%h/.local/bin/rimokon|/usr/bin/rimokon|g' \
     examples/systemd/lgtv-devmode-renew.service > "$SYSTEMD_UNITS/lgtv-devmode-renew.service"
+# Every file of the windows, to compare with what a package installs
+(cd apps/linux && find . -type f -print0 | sort -z | xargs -0 sha256sum) > "$scratch/verify/APP_SHA256SUMS"
 # mktemp creates a private directory. The container's root must be able to
 # access the mounted children, even if Docker uses a user namespace.
 chmod 755 "$scratch/verify"

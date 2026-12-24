@@ -5,12 +5,10 @@ package real
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -130,9 +128,9 @@ func TestGenericAllAlreadyOnJourneysOnFakeDevices(t *testing.T) {
 	if err := RunDirected(context.Background(), intent, f.sources, f.parent, &out, &diag); err != nil {
 		t.Fatalf("generic acceptance: %v\n%s\n%s", err, out.String(), diag.String())
 	}
-	passed, skipped := 19, 17
+	passed, skipped := 20, 17
 	if runtime.GOOS == "linux" { // without wake, no real sleep timer
-		passed, skipped = 18, 18
+		passed, skipped = 19, 18
 	}
 	same(t, strings.Count(out.String(), "PASS "), passed+1)
 	same(t, strings.Count(out.String(), "SKIP "), skipped)
@@ -508,7 +506,7 @@ func TestDifferentMACRefusesEveryLaterCommand(t *testing.T) {
 	f := setupFake(t)
 	before := f.tv.State()
 	var later error
-	refusedAt, quit, casterIdle := -1, false, ""
+	refusedAt, quit, casterLeft := -1, false, true
 	cases := []journey{{"refused", func(ctx context.Context, r *runner, _ io.Writer) error {
 		video, err := r.longVideo(ctx)
 		if err != nil {
@@ -519,6 +517,9 @@ func TestDifferentMACRefusesEveryLaterCommand(t *testing.T) {
 		}
 		if _, err = waitPlaying(ctx, r, 60*time.Second); err != nil {
 			return err
+		}
+		if !casterRuns(r) {
+			t.Error("a cast plays, and no caster answers")
 		}
 		if err = foreignMAC(r, f.tv.Host()); err != nil {
 			return err
@@ -538,14 +539,7 @@ func TestDifferentMACRefusesEveryLaterCommand(t *testing.T) {
 				return
 			}
 			quit = true
-			cmd := exec.Command(r.beam, "cast", "status", "--json")
-			cmd.Env = environment(r.env)
-			out, err := cmd.Output()
-			var s castSnapshot
-			if err == nil {
-				err = json.Unmarshal(out, &s)
-			}
-			casterIdle = fmt.Sprintf("%s %d %d %v", s.State, s.Index, len(s.Queue), err)
+			casterLeft = casterRuns(r)
 		}
 		return refused
 	}}, {"must_not_run", func(context.Context, *runner, io.Writer) error {
@@ -565,7 +559,7 @@ func TestDifferentMACRefusesEveryLaterCommand(t *testing.T) {
 	}
 	same(t, f.tv.State().Registrations, refusedAt)
 	same(t, quit, true)
-	same(t, casterIdle, "idle -1 0 <nil>")
+	same(t, casterLeft, false)
 	includes(t, out.String(), "FAIL refused\n")
 	includes(t, diag.String(), "e2e: NOT PUTTING THE TV BACK")
 	f.verify(t, before)

@@ -17,7 +17,7 @@ import (
 // A forged opt-in never runs any test code. The launcher must already have
 // established the namespace before the suite asks to run in it.
 func TestOptInRequiresActualEmulatorNamespace(t *testing.T) {
-	if os.Getenv("BEAM_LIVINGROOM") == "1" {
+	if os.Getenv("RIMOKON_LIVINGROOM") == "1" {
 		t.Skip("ordinary suite tests the rejected opt-in")
 	}
 	exe, err := os.Executable()
@@ -25,7 +25,7 @@ func TestOptInRequiresActualEmulatorNamespace(t *testing.T) {
 		t.Fatal(err)
 	}
 	cmd := exec.Command(exe, "-test.run=^$")
-	cmd.Env = append(os.Environ(), "BEAM_LIVINGROOM=1", "RIMOKON_EMULATOR_DIR="+t.TempDir())
+	cmd.Env = append(os.Environ(), "RIMOKON_LIVINGROOM=1", "RIMOKON_EMULATOR_DIR="+t.TempDir())
 	out, err := cmd.CombinedOutput()
 	if err == nil || !strings.Contains(string(out), "contract: emulator network:") {
 		t.Fatalf("forged opt-in: %v, output %q", err, out)
@@ -51,7 +51,7 @@ func TestOnlyFixedEmulatorAddressesAreAllowed(t *testing.T) {
 }
 
 func TestEmulatorHTTPIsDirectBoundedAndDoesNotFollowRedirects(t *testing.T) {
-	if os.Getenv("BEAM_LIVINGROOM") != "1" {
+	if os.Getenv("RIMOKON_LIVINGROOM") != "1" {
 		t.Skip("runs inside scripts/tv-emulator run")
 	}
 	guard(t)

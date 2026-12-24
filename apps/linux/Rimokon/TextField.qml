@@ -20,7 +20,7 @@ TextField {
   color: foreground
   selectionColor: Style.selectionFillFor(foreground, accent)
   selectedTextColor: foreground
-  placeholderTextColor: Qt.darker(foreground, 1.6)
+  placeholderTextColor: Style.quietFor(foreground, 1.6)
 
   leftPadding: horizontalPadding + _border
   rightPadding: horizontalPadding + _border

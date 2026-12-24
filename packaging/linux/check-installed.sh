@@ -196,15 +196,23 @@ for tool in cast dlna tv-screen; do
     "$tool" --help > "$HOME/$tool-help"
     test -s "$HOME/$tool-help"
 done
-# The package has no windows (#773): the commands say so, and nothing that a reinstall would mend.
+# The remote and caster windows (#773): every file, and no other
+(cd /usr/share/rimokon/apps/linux && sha256sum --quiet -c /verify/APP_SHA256SUMS)
+[[ $(find /usr/share/rimokon/apps/linux -type f | wc -l) == "$(wc -l < /verify/APP_SHA256SUMS)" ]]
+test -s /usr/share/applications/rimokon.desktop
+# There's no Quickshell here: the commands say how to get it, and with a stand-in they find the app
+mkdir "$HOME/quickshell"
+printf '#!/bin/sh\nexit 9\n' > "$HOME/quickshell/qs"
+chmod 755 "$HOME/quickshell/qs"
 for window in remote cast; do
     code=0
     rimokon "$window" --window > "$HOME/window" 2>&1 || code=$?
-    [[ $code == 5 ]]
-    grep -Fq "aren't in the .deb and .rpm packages yet" "$HOME/window"
-    if grep -q reinstall "$HOME/window"; then exit 1; fi
+    [[ $code == 4 ]]
+    grep -Fq "needs Quickshell" "$HOME/window"
+    PATH="$HOME/quickshell:$PATH" rimokon "$window" --window --check > "$HOME/window"
+    grep -Fq "the $window window opens with $HOME/quickshell/qs" "$HOME/window"
 done
-rimokon web --help >/dev/null # which it names instead
+rimokon web --help >/dev/null # which they name where there's no Quickshell
 # No setup/discovery, and no TV outside the container's private loopback.
 /verify/lg-sim --host 127.0.0.1 > "$HOME/lg-sim.log" 2>&1 &
 sim_pid=$!
@@ -247,4 +255,10 @@ esac
 settings_snapshot > "$after_removal"
 assert_same_snapshot "$before_removal" "$after_removal"
 [[ ! -e /usr/bin/rimokon && ! -L /usr/bin/rimokon && ! -e /usr/bin/beam && ! -L /usr/bin/beam ]]
+for path in /usr/share/rimokon /usr/share/beam-tv /usr/share/applications/rimokon.desktop; do
+    if [[ -e $path || -L $path ]]; then
+        echo "removal left $path" >&2
+        exit 1
+    fi
+done
 echo "Installed $format on $(uname -m): help, release version, aliases, loopback LG volume and retained settings after removal verified."

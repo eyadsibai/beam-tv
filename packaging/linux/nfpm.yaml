@@ -32,15 +32,23 @@ contents:
   - src: /usr/bin/rimokon
     dst: /usr/bin/beam
     type: symlink
+    file_info:
+      mode: 0777
   - src: /usr/bin/rimokon
     dst: /usr/bin/cast
     type: symlink
+    file_info:
+      mode: 0777
   - src: /usr/bin/rimokon
     dst: /usr/bin/dlna
     type: symlink
+    file_info:
+      mode: 0777
   - src: /usr/bin/rimokon
     dst: /usr/bin/tv-screen
     type: symlink
+    file_info:
+      mode: 0777
   - src: .local/share/bash-completion/completions/beam
     dst: /usr/share/bash-completion/completions/beam
     file_info:
@@ -48,15 +56,23 @@ contents:
   - src: /usr/share/bash-completion/completions/beam
     dst: /usr/share/bash-completion/completions/rimokon
     type: symlink
+    file_info:
+      mode: 0777
   - src: /usr/share/bash-completion/completions/beam
     dst: /usr/share/bash-completion/completions/cast
     type: symlink
+    file_info:
+      mode: 0777
   - src: /usr/share/bash-completion/completions/beam
     dst: /usr/share/bash-completion/completions/dlna
     type: symlink
+    file_info:
+      mode: 0777
   - src: /usr/share/bash-completion/completions/beam
     dst: /usr/share/bash-completion/completions/tv-screen
     type: symlink
+    file_info:
+      mode: 0777
   - src: .config/fish/completions/beam.fish
     dst: /usr/share/fish/vendor_completions.d/beam.fish
     file_info:
@@ -76,6 +92,8 @@ contents:
   - src: /usr/share/fish/vendor_completions.d/beam.fish
     dst: /usr/share/fish/vendor_completions.d/rimokon.fish
     type: symlink
+    file_info:
+      mode: 0777
   - src: .local/share/zsh/site-functions/_beam
     dst: /usr/share/zsh/vendor-completions/_beam
     packager: deb
@@ -84,6 +102,8 @@ contents:
   - src: _beam
     dst: /usr/share/zsh/vendor-completions/_rimokon
     type: symlink
+    file_info:
+      mode: 0777
     packager: deb
   - src: .local/share/zsh/site-functions/_beam
     dst: /usr/share/zsh/site-functions/_beam
@@ -93,6 +113,8 @@ contents:
   - src: _beam
     dst: /usr/share/zsh/site-functions/_rimokon
     type: symlink
+    file_info:
+      mode: 0777
     packager: rpm
   - src: ${SYSTEMD_UNITS}/rimokon-mpris.service
     dst: /usr/lib/systemd/user/rimokon-mpris.service
@@ -102,6 +124,8 @@ contents:
   - src: rimokon-mpris.service
     dst: /usr/lib/systemd/user/beam-mpris.service
     type: symlink
+    file_info:
+      mode: 0777
   - src: ${SYSTEMD_UNITS}/lgtv-devmode-renew.service
     dst: /usr/lib/systemd/user/lgtv-devmode-renew.service
     expand: true
@@ -125,6 +149,27 @@ contents:
     packager: rpm
     file_info:
       mode: 0644
+  # The remote and caster windows, a Quickshell app. Without Quickshell they say how to get it.
+  - src: apps/linux/*.qml
+    dst: /usr/share/rimokon/apps/linux
+    file_info:
+      mode: 0644
+  - src: apps/linux/Rimokon/*.qml
+    dst: /usr/share/rimokon/apps/linux/Rimokon
+    file_info:
+      mode: 0644
+  - src: apps/linux/Rimokon/*.js
+    dst: /usr/share/rimokon/apps/linux/Rimokon
+    file_info:
+      mode: 0644
+  - src: apps/linux/i18n/*.json
+    dst: /usr/share/rimokon/apps/linux/i18n
+    file_info:
+      mode: 0644
+  - src: .local/share/applications/rimokon.desktop
+    dst: /usr/share/applications/rimokon.desktop
+    file_info:
+      mode: 0644
   - src: skills/beam/SKILL.md
     dst: /usr/share/rimokon/skills/rimokon/SKILL.md
     file_info:
@@ -132,9 +177,13 @@ contents:
   - src: /usr/share/rimokon/skills/rimokon
     dst: /usr/share/rimokon/skills/beam
     type: symlink
+    file_info:
+      mode: 0777
   - src: /usr/share/rimokon/skills/rimokon/SKILL.md
     dst: /usr/share/beam-tv/skills/beam/SKILL.md
     type: symlink
+    file_info:
+      mode: 0777
   # RPM does not remove implicit parent directories when their files go away.
   - dst: /usr/share/beam-tv
     type: dir
@@ -152,6 +201,18 @@ contents:
     type: dir
     packager: rpm
   - dst: /usr/share/rimokon
+    type: dir
+    packager: rpm
+  - dst: /usr/share/rimokon/apps
+    type: dir
+    packager: rpm
+  - dst: /usr/share/rimokon/apps/linux
+    type: dir
+    packager: rpm
+  - dst: /usr/share/rimokon/apps/linux/Rimokon
+    type: dir
+    packager: rpm
+  - dst: /usr/share/rimokon/apps/linux/i18n
     type: dir
     packager: rpm
   - dst: /usr/share/rimokon/skills

@@ -34,7 +34,7 @@ Rectangle {
     x: Math.round((root.width - width) / 2)
     y: Math.round((root.height - height) / 2)
     text: root.iconText
-    color: root.enabled ? (root._hot ? root.hoverColor : root.foreground) : Qt.darker(root.foreground, 2.0)
+    color: root.enabled ? (root._hot ? root.hoverColor : root.foreground) : Style.disabledFor(root.foreground)
     font.family: root.fontFamily
     font.pixelSize: root.fontSize
   }

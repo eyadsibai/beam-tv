@@ -456,7 +456,7 @@ func dlnaClip(t *testing.T, h *contract.Home, media, name string, seconds, tone 
 }
 
 func TestDLNAGeneratedMediaKeepsScratchHomeSealed(t *testing.T) {
-	if os.Getenv("BEAM_LIVINGROOM") != "1" {
+	if os.Getenv("RIMOKON_LIVINGROOM") != "1" {
 		t.Skip("runs inside scripts/tv-emulator run")
 	}
 	h, media := dlnaMediaHome(t)
