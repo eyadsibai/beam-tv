@@ -698,3 +698,52 @@ func TestSymmetricUnbrokenGapsCannotHideOuterWords(t *testing.T) {
 		}
 	}
 }
+
+// Compare with the same two lines separated by an explicit break. This
+// checks the final libass layout, including the position of the RTL text.
+func TestWrappedMessageDropsSeparatorAtEitherEdge(t *testing.T) {
+	for _, tc := range []struct{ first, second string }{
+		{"العشاء جاهز", "Dinner is ready"},
+		{"Dinner is ready", "العشاء جاهز"},
+	} {
+		want := picture(t, Options{Text: tc.first + "\n" + tc.second})
+		for _, sep := range []string{" — ", " – ", " - ", " —\n", "\n– ", " -\n"} {
+			got := picture(t, Options{Text: tc.first + sep + tc.second})
+			if !bytes.Equal(got.Image.(*image.RGBA).Pix, want.Image.(*image.RGBA).Pix) {
+				t.Errorf("first line %q, separator %q: wrapped picture should be the two lines without a dash", tc.first, sep)
+			}
+		}
+	}
+}
+
+func TestMessageKeepsInlineSeparatorsAndHyphens(t *testing.T) {
+	requireAss(t)
+	ctx := t.Context()
+	dir := t.TempDir()
+	fonts, err := prepareFonts(ctx, dir, "rounded")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bg := color.RGBA{0, 0, 0, 255}
+	if err := writeBackground(dir, bg); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ text, want string }{
+		{"A — B", "A — B"}, {"A – B", "A – B"}, {"A - B", "A - B"},
+		{"Wi-Fi\n-5", "Wi-Fi\n-5"},
+		{"العشاء – جاهز — Dinner is ready", "العشاء – جاهز\nDinner is ready"},
+		{"Dinner is ready — العشاء – جاهز", "Dinner is ready\nالعشاء – جاهز"},
+	} {
+		opts, _, _, size, err := validated(Options{Text: tc.text})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := wrappedText(ctx, "ffmpeg", dir, opts.Text, fonts, bg, size)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != tc.want {
+			t.Errorf("wrapped message %q, want %q", got, tc.want)
+		}
+	}
+}

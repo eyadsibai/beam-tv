@@ -76,6 +76,8 @@ func validated(o Options) (Options, color.RGBA, color.RGBA, int, error) {
 	if strings.TrimSpace(o.Text) == "" || strings.ContainsFunc(o.Text, func(r rune) bool { return unicode.IsControl(r) && r != '\n' && r != '\t' }) {
 		return o, zero, zero, 0, errors.New("message needs non-empty text without control characters")
 	}
+	o.Text = endDash.ReplaceAllString(o.Text, "\n")
+	o.Text = startDash.ReplaceAllString(o.Text, "\n")
 	lines := strings.Count(o.Text, "\n") + 1
 	if lines > 24 {
 		return o, zero, zero, 0, errors.New("message has too many lines")
@@ -160,13 +162,12 @@ func unbrokenGap(text string, rounded bool) int {
 	return longest
 }
 
-// ASS has its own escapes. A word joiner after a literal backslash prevents
-// the N/n/h escape from taking effect; libass supports escaped braces. The
-// only override tags in this file are generated font names and sizes.
 func isArabic(r rune) bool {
 	return unicode.Is(unicode.Arabic, r) || r >= 0x0600 && r <= 0x06ff
 }
 
+// A word joiner after a literal backslash prevents ASS's N/n/h escapes.
+// Only the renderer inserts font or colour overrides.
 func dialogue(text, font string, rounded bool, size int) (string, bool, bool) {
 	var b strings.Builder
 	current := font
@@ -348,6 +349,13 @@ func (w *boundedLog) Write(p []byte) (int, error) {
 	return n, nil
 }
 
+func renderSubtitle(ctx context.Context, ffmpeg, dir, data string) (image.Image, string, error) {
+	if err := os.WriteFile(filepath.Join(dir, "message.ass"), []byte(data), 0600); err != nil {
+		return nil, "", errors.New("could not prepare the message text")
+	}
+	return renderFrame(ctx, ffmpeg, dir)
+}
+
 func Render(ctx context.Context, opts Options) (Picture, error) {
 	opts, ink, bg, size, err := validated(opts)
 	if err != nil {
@@ -381,11 +389,12 @@ func Render(ctx context.Context, opts Options) (Picture, error) {
 		if err := ctx.Err(); err != nil {
 			return Picture{}, err
 		}
-		data, latin, arabic := subtitle(opts.Text, fonts.primary.name, fonts.arabic != nil, ink, size)
-		if err := os.WriteFile(filepath.Join(dir, "message.ass"), []byte(data), 0600); err != nil {
-			return Picture{}, errors.New("could not prepare the message text")
+		text, err := wrappedText(ctx, ffmpeg, dir, opts.Text, fonts, bg, size)
+		if err != nil {
+			return Picture{}, err
 		}
-		img, trace, err := renderFrame(ctx, ffmpeg, dir)
+		data, latin, arabic := subtitle(text, fonts.primary.name, fonts.arabic != nil, ink, size)
+		img, trace, err := renderSubtitle(ctx, ffmpeg, dir, data)
 		if err != nil {
 			return Picture{}, err
 		}

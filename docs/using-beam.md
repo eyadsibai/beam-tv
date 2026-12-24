@@ -280,8 +280,9 @@ On LG, `rimokon test-screen --panel-care` opens the TV's settings so you can fin
 
 Save a 1920×1080 PNG on this computer with FFmpeg and libass. No TV connection
 or settings are required. English, Arabic and mixed sentences use the bundled
-rounded fonts. Long text wraps, then gets smaller to fit; an overflowing
-message is refused.
+rounded fonts. Long text wraps, then gets smaller to fit. The preview drops
+a standalone dash where a line breaks, keeping dashes within a line.
+Rimokon refuses text that still overflows.
 
 ```sh
 rimokon message --save dinner.png "Dinner is ready!"
