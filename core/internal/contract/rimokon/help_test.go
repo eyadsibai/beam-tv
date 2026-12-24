@@ -97,7 +97,7 @@ func TestHelpTopics(t *testing.T) {
 		{"volume", "up|down"}, {"mute", "linked speaker"}, {"unmute", "linked speaker"}, {"remote", "arrows"}, {"pipe", "JSON lines"},
 		{"cast", "--transcode"}, {"seek", "M:SS"}, {"videos", "JSON"}, {"gui", "caster"},
 		{"library", "--api-key"}, {"screen", "--mode"}, {"headless", "--mode"}, {"devmode", "--quiet"},
-		{"wait-tv", "seconds"}, {"firewall", "remove"}, {"scenes", "scenes"}, {"mpris", "MPRIS"},
+		{"wait-tv", "seconds"}, {"firewall", "remove"}, {"scenes", "scenes"}, {"schedule", "--zone"}, {"mpris", "MPRIS"},
 		{"menu", "print"}, {"web", "--new-token"}, {"mcp", "MCP"}, {"settings", "--print"},
 		{"help", "rimokon help all"},
 	} {

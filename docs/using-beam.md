@@ -234,6 +234,34 @@ The timer keeps running after you close the terminal. On Linux it's a systemd us
 
 `rimokon status` shows it (`sleep:   off in 32 min`), and so does `rimokon status --json`, as `sleep_at` (when, with the time zone) and `sleep_in` (seconds left) on the TV. While it runs, the Omarchy panel, the Mac menu-bar app and the phone remote say *Off in 32 min* and can cancel it.
 
+### Recurring schedules (Linux)
+
+A computer running a systemd user manager can run an action at the same local time each day, on weekdays or on weekends. For example, turn the living-room TV off at 23:00 every weekday:
+
+```sh
+rimokon schedule add weekdays 23:00 --zone Europe/London -t '=living' off
+rimokon schedule add daily 08:00 --zone Europe/London -s '=kitchen' vol 20
+rimokon schedule add weekends 20:00 --zone Europe/London -t '=living' scene movie
+rimokon schedule list
+rimokon schedule list --json
+rimokon schedule disable ID
+rimokon schedule remove ID
+```
+
+`daily`, `weekdays` and `weekends` use a 24-hour clock. `--zone` pins a named time zone, or Rimokon uses the computer's named zone when it can identify it. If it cannot, supply `--zone`, such as `UTC` or `Europe/London`. Changing the computer's time zone later does not move existing schedules. A skipped local time at the spring daylight-saving change is skipped. A repeated local time in autumn runs once at its first occurrence.
+
+Use exact saved device names. `-t '=living' vol 20` sets the TV's own volume. Use `-s '=kitchen'` for the named speaker, including one linked to a TV. The default TV, prefixes and temporary address overrides are never used. Devices need a saved address, and HDMI-CEC needs an explicit adapter. A scheduled scene uses the explicit target on each line or the target given when adding the schedule. A scene without a root target needs explicit targets in all its actions. Rimokon pins each receiver's name, kind and identity, and the contents of all scenes it runs, including nested scenes. A TV with the same known MAC can move to a new address. If either MAC is unknown, the address must agree. The schedule remembers a MAC learned later at the original address. HDMI-CEC must keep its adapter and logical target. The worker checks these identities and scene contents each minute and again before an occurrence. If the receiver or scene changes, the schedule needs review. If the settings file or a scene is missing, the result is `unavailable`. The schedule stays on. Restore the file for the next occurrence. The missed action will not run late. An unsupported saved record is also marked needs review; other schedules keep running. Remove it by ID and add it again after checking the receiver or scene.
+
+The permitted unattended actions are `on`, `off`, `mute`, `unmute`, absolute `vol N` (0–100), TV media `play`, `pause`, `stop`, `wait-tv [seconds]` (up to 60 seconds), and `app NAME` for apps in Rimokon's catalog on LG, Samsung or Android TV. Actions must be supported by the selected device. For speakers use volume or mute. Scenes may contain these commands and nested named scenes. Their explicit `wait-tv` steps must total no more than two minutes. Arbitrary text, links, casting, app parameters and shell commands cannot be scheduled. Pair the TV before scheduling it.
+
+The schedules are kept privately in `$XDG_STATE_HOME/rimokon/schedule` (normally `~/.local/state/rimokon/schedule`). If your folders still have the old name, `rimokon settings move` keeps the schedules enabled and leaves the old name as a link. If a scheduled command is running, wait two minutes and try the move again. The `rimokon-schedule.timer` systemd user timer invokes Rimokon once a minute. Each store is bound to its settings and state folders while any schedule is enabled. Adding a schedule refreshes the worker's executable and PATH in that same profile. To switch profiles, review and disable or remove all the store's schedules first. If the worker unit is missing while schedules are enabled, review and disable those schedules before creating a new worker.
+
+The worker evaluates the current occurrence and allows up to 60 seconds of start jitter. If the computer is asleep, off, logged out without a running user manager, or busy past that grace, the occurrence is skipped. A second command delayed beyond that minute by a long first one is marked `missed`. Future occurrences still run. Rimokon records each claim before sending actions, prevents simultaneous schedule workers, and does not retry a failed or uncertain action. An interrupted claim appears as `claimed` in the last result and is not replayed. A claim dated more than one civil day in the future is ignored, so correcting a badly set clock does not block future occurrences. Failed occurrences and schedules requiring review write a warning with their ID and result to `rimokon logs`. A scene stops before its next action after two minutes of wall time, including time the computer spent asleep. Disabling or removing stops future occurrences. An already claimed action may finish.
+
+A successful scheduled off cancels a matching sleep timer that was present before the off action. It leaves other TVs, other settings profiles and any newly replaced timer alone. Older sleep timers without a profile are matched by their saved TV identity. If off was delivered but the matching timer could not be revoked, the schedule reports `off delivered; sleep timer cleanup failed` and logs the schedule ID. Check the listed target and cancel its sleep timer manually if needed. The off action is not replayed.
+
+This suits a computer that stays on. For always-on automation, triggers or more complex conditions consider [Home Assistant](https://github.com/eyadsibai/rimokon/issues/49). Recurring schedules currently require Linux and systemd; the schedule list is available as JSON for future desktop and web integration. macOS acceptance is pending before those UI changes.
+
 ### See the TV's screen from the laptop
 
 On an LG TV, or an Android TV with [network debugging](#android-tv-network-debugging-adb), `rimokon shot` saves a screenshot to `~/Pictures` (`rimokon shot - | wl-copy` copies it instead), and `rimokon peek` opens a window that follows the TV's screen at about one frame a second (it needs `mpv` with `--input-ipc-client` support). The camera and eye buttons at the top of the Remote window do the same. The TV hides protected video (Netflix, Prime Video, live TV, HDMI inputs) from both, so those come out black.

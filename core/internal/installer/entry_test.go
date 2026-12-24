@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 	"testing"
@@ -67,8 +68,17 @@ func TestInstallerPrivateUninstallNeedsNoGo(t *testing.T) {
 	writeFile(t, settings, "# mine\n", 0o600)
 	var out, diagnostic bytes.Buffer
 	args := []string{InstallFlag, f.src, filepath.Dir(f.src), "--uninstall"}
-	if handled, code := Dispatch(t.Context(), args, []string{"HOME=" + f.home, "PATH="}, "", nil, &out, &diagnostic); !handled || code != 0 || diagnostic.Len() != 0 || !strings.Contains(out.String(), "Uninstalled Rimokon") {
+	if handled, code := Dispatch(t.Context(), args, []string{"HOME=" + f.home, "PATH=" + t.TempDir()}, "", nil, &out, &diagnostic); !handled || code != 0 || !strings.Contains(out.String(), "Uninstalled Rimokon") {
 		t.Fatalf("uninstall without compiler: %v, %d, %q, %q", handled, code, out.String(), diagnostic.String())
+	}
+	// Linux checks for a schedule timer even without a store. With no
+	// systemctl available, ordinary uninstall still works and warns.
+	if runtime.GOOS == "linux" {
+		if !strings.Contains(diagnostic.String(), "systemctl --user disable --now rimokon-schedule.timer") {
+			t.Fatalf("missing manual timer instruction: %q", diagnostic.String())
+		}
+	} else if diagnostic.Len() != 0 {
+		t.Fatalf("unexpected uninstall warning: %q", diagnostic.String())
 	}
 	wantAbsent(t, f.homePath(beamRel))
 	wantFile(t, settings, "# mine\n")

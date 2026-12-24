@@ -76,8 +76,12 @@ func Dispatch(ctx context.Context, args, environment []string, executable string
 		fmt.Fprintf(diagnostic, "install.sh: %v\n", err)
 		return true, 1
 	}
+	stateHome := envValue(environment, "XDG_STATE_HOME")
+	if stateHome != "" && !filepath.IsAbs(stateHome) {
+		stateHome = filepath.Join(args[2], stateHome)
+	}
 	return true, Run(ctx, Environment{
-		Source: args[1], Home: envValue(environment, "HOME"), OmarchyPath: envValue(environment, "OMARCHY_PATH"),
+		Source: args[1], Home: envValue(environment, "HOME"), OmarchyPath: envValue(environment, "OMARCHY_PATH"), StateHome: stateHome,
 		Out: stdout, Err: diagnostic, Commands: commands, BuiltExecutable: built,
 	}, args[3:])
 }

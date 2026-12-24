@@ -376,6 +376,7 @@ complete -c beam -n __beam_needs_command -a devmode -d 'LG Developer Mode'
 complete -c beam -n __beam_needs_command -a wait-tv -d 'Wait until the TV answers'
 complete -c beam -n __beam_needs_command -a firewall -d 'Let the TV reach this machine'
 complete -c beam -n __beam_needs_command -a scenes -d 'List scenes'
+complete -c beam -n __beam_needs_command -a schedule -d 'Recurring actions (Linux)'
 complete -c beam -n __beam_needs_command -a mpris -d 'The TV as a media player for media keys'
 complete -c beam -n __beam_needs_command -a menu -d 'The TV submenu in the Omarchy menu'
 complete -c beam -n __beam_needs_command -a web -d 'A remote for phones on your network'
@@ -383,6 +384,9 @@ complete -c beam -n __beam_needs_command -a mcp -d 'An MCP server, for AI apps t
 complete -c beam -n __beam_needs_command -a youtube -d 'Play a YouTube video, or search YouTube'
 complete -c beam -n __beam_needs_command -a '(__beam_scenes)' -d Scene
 
+complete -c beam -n '__beam_at schedule 0' -a 'add list disable remove'
+complete -c beam -n '__beam_at schedule 1; and contains add (commandline -opc)' -a 'daily weekdays weekends'
+complete -c beam -n '__beam_at schedule; and contains list (commandline -opc)' -l json -d 'As JSON'
 complete -c beam -n '__beam_at use 0; or __beam_at forget 0' -a '(__beam_tvs)'
 complete -c beam -n '__beam_at link 0' -a '(__beam_speakers) none'
 complete -c beam -n '__beam_at discover; or __beam_at adapters; or __beam_at doctor; or __beam_at status' -l json -d 'As JSON'
