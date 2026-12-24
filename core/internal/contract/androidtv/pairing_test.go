@@ -97,7 +97,7 @@ func TestPairing_NoCode(t *testing.T) {
 func TestPairing_TheTVClosesThePairing(t *testing.T) {
 	eachPairing(t, func(t *testing.T, h *home, args []string) {
 		h.sim.Set(to{"close_pairing": true})
-		h.pair(nil, nil, args...).Want(1, prompt, errf("the TV closed the pairing; try again: beam -t living pair"))
+		h.pair(nil, nil, args...).Want(1, prompt, errf("the TV closed the pairing; try again: rimokon -t living pair"))
 		h.wantPairings()
 	})
 }
@@ -120,7 +120,7 @@ func TestPairing_TheTVRefusesTheSecret(t *testing.T) {
 	// Today: the same as a TV that closes it
 	eachPairing(t, func(t *testing.T, h *home, args []string) {
 		h.sim.Set(to{"reject_secret": true})
-		h.pair(nil, nil, args...).Want(1, prompt, errf("the TV closed the pairing; try again: beam -t living pair"))
+		h.pair(nil, nil, args...).Want(1, prompt, errf("the TV closed the pairing; try again: rimokon -t living pair"))
 		h.wantPairings()
 	})
 }

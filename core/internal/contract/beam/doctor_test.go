@@ -59,10 +59,10 @@ func readDoctorReport(t *testing.T, h *contract.Home, before ...string) []doctor
 func doctorVersionHeader(t *testing.T, h *contract.Home) string {
 	t.Helper()
 	r := h.Beam("version")
-	if r.Code != 0 || r.Err != "" || !strings.HasPrefix(r.Out, "Beam ") {
+	if r.Code != 0 || r.Err != "" || !strings.HasPrefix(r.Out, "Rimokon ") {
 		t.Fatalf("version: %+v", r)
 	}
-	return "beam:\n  ✓ version: " + strings.TrimPrefix(r.Out, "Beam ")
+	return "beam:\n  ✓ version: " + strings.TrimPrefix(r.Out, "Rimokon ")
 }
 
 func expectDoctorCheck(t *testing.T, checks []doctor.Check, want doctor.Check) {
@@ -106,7 +106,7 @@ host = 'HERE'
 `)
 	h.Stub("adb", `echo ran >>"$HOME/asked-adb"; exit 99`)
 	rows := readDoctorReport(t, h.Home)
-	checkDoctor(t, rows, "tv droid", "network debugging", doctor.OK, "adb installed; beam -t droid tv adb status checks the TV", "")
+	checkDoctor(t, rows, "tv droid", "network debugging", doctor.OK, "adb installed; rimokon -t droid tv adb status checks the TV", "")
 	noDoctorCheck(t, rows, "tv plain", "network debugging")
 	must(t, os.Remove(h.Path("bin/adb")))
 	expectDoctorCheck(t, readDoctorReport(t, h.Home), doctor.Check{Group: "tv droid", Title: "network debugging", Status: doctor.Warn,
@@ -135,7 +135,7 @@ host = '/dev/cec-none'
 	checkDoctor(t, rows, "tv desk", "cec-client", doctor.OK, "", "")
 	checkDoctor(t, rows, "tv desk", "adapter", doctor.OK, "/dev/null", "")
 	checkDoctor(t, rows, "tv gone", "adapter", doctor.Fail, "/dev/cec-none isn't there",
-		"plug the adapter in (or the HDMI cable, for a graphics card with CEC); beam adapters lists them")
+		"plug the adapter in (or the HDMI cable, for a graphics card with CEC); rimokon adapters lists them")
 	must(t, os.Remove(h.Path("bin/cec-client")))
 	expectDoctorCheck(t, readDoctorReport(t, h.Home), doctor.Check{Group: "tv desk", Title: "cec-client", Status: doctor.Fail,
 		Detail: "not installed; HDMI-CEC needs it",
@@ -166,11 +166,11 @@ host = 'HERE'
 	checkDoctor(t, rows, "screen", "sunshine", doctor.OK, "", "")
 	checkDoctor(t, rows, "screen", "hyprland", doctor.OK, "installed, so extend and mirror both work", "")
 	checkDoctor(t, rows, "screen", "moonlight on the TV", doctor.Skip, "the doctor doesn't ask the TV",
-		"beam screen setup   (checks Moonlight and the pairing, and pairs)")
+		"rimokon screen setup   (checks Moonlight and the pairing, and pairs)")
 	noDoctorCheck(t, rows, "screen", "developer mode on tv")
 	must(t, os.Remove(h.Path("bin/hyprctl")))
 	expectDoctorCheck(t, readDoctorReport(t, h.Home), doctor.Check{Group: "screen", Title: "hyprland", Status: doctor.Warn,
-		Detail: "not installed, so beam screen extend and mirror won't work", Fix: installhint.Hyprland.Hint()})
+		Detail: "not installed, so rimokon screen extend and mirror won't work", Fix: installhint.Hyprland.Hint()})
 	if _, err := os.Stat(h.Path("asked-screen")); !os.IsNotExist(err) {
 		t.Error("doctor ran a screen program")
 	}
@@ -207,7 +207,7 @@ port = %d
 	screen := "screen:\n  - wireless screen: needs Linux\n"
 	if runtime.GOOS == "linux" {
 		casting += "  ✓ firewall: ufw isn't running, so nothing is blocked\n"
-		const detail = "Sunshine isn't installed (only needed for beam screen)"
+		const detail = "Sunshine isn't installed (only needed for rimokon screen)"
 		fix := ""
 		for _, row := range readDoctorReport(t, h.Home) {
 			if row.Group == "screen" && row.Title == "wireless screen" {
@@ -219,12 +219,17 @@ port = %d
 		}
 		screen = "screen:\n  - wireless screen: " + detail + "  → " + fix + "\n"
 	}
-	h.Beam("doctor").Want(0, doctorVersionHeader(t, h.Home)+"config:\n  ✓ config: 2 TVs, 1 speaker\n  ✓ commands go to: bedroom\n"+
+	// With nothing left that has the old name, none is mentioned
+	if r := h.Run("rimokon", "settings", "move"); r.Code != 0 {
+		t.Fatalf("settings move: %+v", r)
+	}
+	now := h.With("RIMOKON_NO_DISCOVERY=1").Without("BEAM_NO_DISCOVERY")
+	now.Run("rimokon", "doctor").Want(0, doctorVersionHeader(t, h.Home)+"config:\n  ✓ config: 2 TVs, 1 speaker\n  ✓ commands go to: bedroom\n"+
 		"tools:\n  ✓ ffmpeg\n  ✓ yt-dlp\n"+
-		"tv bedroom:\n  ✓ paired: local pairing key file present; TV acceptance not checked; if the TV refuses it, confirm its address, then: beam -t bedroom pair\n  ✓ answers: "+h.here+" accepts a TCP connection; device identity not checked\n"+
+		"tv bedroom:\n  ✓ paired: local pairing key file present; TV acceptance not checked; if the TV refuses it, confirm its address, then: rimokon -t bedroom pair\n  ✓ answers: "+h.here+" accepts a TCP connection; device identity not checked\n"+
 		"tv box:\n  - answers: "+h.here+": a casting-only TV is checked when you cast\n"+
 		"speaker den:\n  ✓ answers: "+h.here+" (heos)\n"+casting+screen+
-		"log:\n  ✓ log: "+h.Path("state/beam/beam.log")+"  (beam logs; beam logs --bundle for a bug report)\nall good\n", "")
+		"log:\n  ✓ log: "+h.Path("state/rimokon/beam.log")+"  (rimokon logs; rimokon logs --bundle for a bug report)\nall good\n", "")
 
 }
 

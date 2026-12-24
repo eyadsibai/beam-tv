@@ -381,6 +381,8 @@ func TestPlayer_Clock(t *testing.T) {
 		{"Play", "", 0, 0}, {"", "", 900 * time.Millisecond, 0}, {"", "", 100 * time.Millisecond, 1}, {"Play", "", 4 * time.Second, 5},
 		{"Pause", "", time.Minute, 5}, {"Play", "", 2 * time.Second, 7}, {"Seek", "<Unit>REL_TIME</Unit><Target>0:00:50</Target>", 0, 50},
 		{"", "", 9 * time.Second, 59}, {"", "", time.Hour, 60}, {"Stop", "", time.Second, 0}, {"Play", "", time.Second, 1},
+		// It says whole seconds, but a pause keeps where in its second it was, as a real one's does (#666)
+		{"", "", 600 * time.Millisecond, 1}, {"Pause", "", time.Second, 1}, {"Play", "", 500 * time.Millisecond, 2},
 	} {
 		if step.action != "" {
 			if status, reply := p.Do(step.action, step.args); status != 200 {

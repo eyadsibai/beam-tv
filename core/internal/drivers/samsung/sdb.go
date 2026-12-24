@@ -37,7 +37,7 @@ func sdbApps(ctx context.Context, host string) ([]device.App, error) {
 	cmd.Stdout = &out
 	if err := cmd.Run(); err != nil {
 		if out.tooLarge {
-			return nil, device.Errorf(device.ErrCantDo, fmt.Sprintf("sdb's app list is larger than Beam reads (%d MiB)", sdbMaxList>>20))
+			return nil, device.Errorf(device.ErrCantDo, fmt.Sprintf("sdb's app list is larger than Rimokon reads (%d MiB)", sdbMaxList>>20))
 		}
 		return nil, device.Errorf(device.ErrCantDo, "sdb couldn't list apps; check Developer Mode and make sure this TV is connected in sdb")
 	}

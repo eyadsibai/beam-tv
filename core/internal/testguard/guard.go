@@ -13,6 +13,7 @@ func Enable() {
 	if err := os.Setenv("BEAM_NO_DISCOVERY", "1"); err != nil {
 		panic(err)
 	}
+	os.Unsetenv("RIMOKON_NO_DISCOVERY") // it would win
 }
 
 // Main is the TestMain for a suite without other setup.

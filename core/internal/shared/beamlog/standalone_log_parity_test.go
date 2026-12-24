@@ -216,7 +216,7 @@ func TestCheckingDebugSettingsDoesNotMigrateOldConfig(t *testing.T) {
 	if read(t, conf) != confText || read(t, legacy) != legacyText {
 		t.Fatal("checking debugging changed settings")
 	}
-	if _, err := os.Stat(filepath.Join(home, "state", "beam", "learned")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(home, "state", "rimokon", "learned")); !os.IsNotExist(err) {
 		t.Fatalf("checking debugging migrated settings: %v", err)
 	}
 }
@@ -245,7 +245,7 @@ func TestBundleConfiguredHostnamesStayAnonymousWithKeepIPs(t *testing.T) {
 func TestLogMessagesAtDifferentLevelsAreNotDuplicates(t *testing.T) {
 	sandbox(t)
 	for i := range 5 {
-		Log("plugin", "WARN", fmt.Sprintf("beam cast watch: exit 1 in 0.0%ds: no service", i))
+		Log("plugin", "WARN", fmt.Sprintf("rimokon cast watch: exit 1 in 0.0%ds: no service", i))
 	}
 	Log("plugin", "WARN", "something else")
 	Log("plugin", "ERROR", "something else")

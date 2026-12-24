@@ -43,7 +43,11 @@ func (c tvConf) wake() (string, error) {
 		return "", wakeOverrideError(override())
 	}
 	if c.mac == "" {
-		return "", device.Errorf(device.ErrCantDo, "no MAC address saved yet; run any beam command once while the TV is on")
+		const why = "no MAC address saved yet; run any rimokon command once while the TV is on"
+		if c.name == "" && c.host == "" { // none is set up
+			return "", device.Wrap(device.ErrCantDo, why, device.ErrNoTV)
+		}
+		return "", device.Errorf(device.ErrCantDo, why)
 	}
 	if err := sendWOL(c.mac, c.host); err != nil {
 		return "", err
@@ -93,7 +97,7 @@ func (c tvConf) loadDevmodeToken() (string, error) {
 	}
 	if !tokenRe.MatchString(tok) {
 		return "", fmt.Errorf("%s doesn't look like an LG Developer Mode token; "+
-			"run `beam tv devmode fetch` (after adding the TV in `beam tv devmode gui`) or `beam tv devmode set <token>`",
+			"run `rimokon tv devmode fetch` (after adding the TV in `rimokon tv devmode gui`) or `rimokon tv devmode set <token>`",
 			c.devmodeFile())
 	}
 	return tok, nil
@@ -162,7 +166,7 @@ func (c tvConf) fetchDevmodeToken() error {
 	if host := override(); host != "" {
 		if selected != "" && selected != host {
 			return errors.New("LGTV_HOST points at a different TV than the configured LG TV; " +
-				"unset LGTV_HOST or select the matching TV with `beam -t <tv> tv devmode fetch`")
+				"unset LGTV_HOST or select the matching TV with `rimokon -t <tv> tv devmode fetch`")
 		}
 		selected = host
 	}
@@ -174,8 +178,8 @@ func (c tvConf) fetchDevmodeToken() error {
 		v, err = py.Load(data)
 	}
 	if err != nil {
-		return fmt.Errorf("no webOS Dev Manager devices in %s; add the TV in `beam tv devmode gui` first, "+
-			"or pass the token directly with `beam tv devmode set <token>`", nova)
+		return fmt.Errorf("no webOS Dev Manager devices in %s; add the TV in `rimokon tv devmode gui` first, "+
+			"or pass the token directly with `rimokon tv devmode set <token>`", nova)
 	}
 	devices, ok := v.([]any)
 	if !ok || len(devices) == 0 {
@@ -196,7 +200,7 @@ func (c tvConf) fetchDevmodeToken() error {
 		}
 		if dev == nil {
 			return fmt.Errorf("no webOS Dev Manager device for %s in %s; "+
-				"add the selected TV in `beam tv devmode gui` first, or pass its token directly with `beam tv devmode set <token>`",
+				"add the selected TV in `rimokon tv devmode gui` first, or pass its token directly with `rimokon tv devmode set <token>`",
 				py.Repr(selected), nova)
 		}
 	}
@@ -344,7 +348,7 @@ func (d *Driver) DevMode(ctx context.Context, args []string, out io.Writer) erro
 		return nil
 	case "set":
 		if len(rest) != 2 {
-			return errors.New("usage: beam tv devmode set <sessionToken>")
+			return errors.New("usage: rimokon tv devmode set <sessionToken>")
 		}
 		if err := c.saveDevmodeToken(rest[1]); err != nil {
 			return err
@@ -357,7 +361,7 @@ func (d *Driver) DevMode(ctx context.Context, args []string, out io.Writer) erro
 		sub = "renew"
 	}
 	if sub != "renew" && sub != "status" {
-		return errors.New("usage: beam tv devmode [renew [--quiet] | status | fetch | set <token> | gui]")
+		return errors.New("usage: rimokon tv devmode [renew [--quiet] | status | fetch | set <token> | gui]")
 	}
 	tok, err := c.loadDevmodeToken()
 	if err != nil {
@@ -367,8 +371,8 @@ func (d *Driver) DevMode(ctx context.Context, args []string, out io.Writer) erro
 		if quiet {
 			return nil
 		}
-		return errors.New("no Developer Mode token saved; run `beam tv devmode fetch` (after adding the TV in `beam tv devmode gui`) " +
-			"or `beam tv devmode set <token>`")
+		return errors.New("no Developer Mode token saved; run `rimokon tv devmode fetch` (after adding the TV in `rimokon tv devmode gui`) " +
+			"or `rimokon tv devmode set <token>`")
 	}
 	if sub == "renew" {
 		if _, err := devmodeCall(devmodeReset(), tok); err != nil {

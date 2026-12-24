@@ -8,12 +8,12 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
-<meta name="apple-mobile-web-app-title" content="Beam">
+<meta name="apple-mobile-web-app-title" content="Rimokon">
 <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
 <link rel="icon" href="/icon.svg">
-<title>Beam</title>
+<title>Rimokon</title>
 <style>
-/* The fonts come from Beam itself: the page asks no other server for them */
+/* The fonts come from Rimokon itself: the page asks no other server for them */
 @font-face{font-family:Rounded;font-weight:500;font-display:swap;src:url(/fonts/latin-500) format("woff2");unicode-range:U+20-7E,U+A0-FF,U+2013-2014,U+2018-2019,U+201C-201D,U+2026,U+2212}
 @font-face{font-family:Rounded;font-weight:800;font-display:swap;src:url(/fonts/latin-800) format("woff2");unicode-range:U+20-7E,U+A0-FF,U+2013-2014,U+2018-2019,U+201C-201D,U+2026,U+2212}
 /* A family of its own: Chrome picks a face by weight first, and would never come to this one */
@@ -139,7 +139,7 @@ header{display:flex;align-items:center;gap:12px}
 <main>
   <header>
     <div class="who">
-      <h1><span id="tv-name" dir="auto">Beam</span><svg aria-hidden="true" id="tvs-open" hidden><use href="#i-chev"/></svg></h1>
+      <h1><span id="tv-name" dir="auto">Rimokon</span><svg aria-hidden="true" id="tvs-open" hidden><use href="#i-chev"/></svg></h1>
       <p id="tv-state">Connecting…</p>
       <select id="tvs" hidden aria-label="TV"></select>
     </div>
@@ -220,7 +220,7 @@ header{display:flex;align-items:center;gap:12px}
     </div>
     <div class="results" id="results" hidden></div>
   </section>
-  <p class="muted" id="foot">Beam</p>
+  <p class="muted" id="foot">Rimokon</p>
 </main>
 <div id="toast" role="status" dir="auto" hidden></div>
 <script>
@@ -228,7 +228,7 @@ header{display:flex;align-items:center;gap:12px}
 const $ = (id) => document.getElementById(id);
 let state = null, busy = false, toastTimer = 0;
 
-// An error stays longer, to be read (and it's in beam logs on the computer)
+// An error stays longer, to be read (and it's in rimokon logs on the computer)
 function toast(msg, ms = 3500) {
   const t = $("toast");
   t.textContent = msg; t.hidden = false;
@@ -241,13 +241,13 @@ async function api(action, body = {}) {
   try {
     r = await fetch("/api/" + action, { method: "POST", credentials: "same-origin",
       headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-  } catch (e) { toast("Can't reach the computer running beam web"); return null; }
-  if (r.status === 403) { toast("Signed out: open the link beam web printed"); return null; }
+  } catch (e) { toast("Can't reach the computer running rimokon web"); return null; }
+  if (r.status === 403) { toast("Signed out: open the link rimokon web printed"); return null; }
   const j = await r.json().catch(() => ({ ok: false, error: "bad answer" }));
   if (!j.ok) { toast(j.error || "That didn't work", 10000); return null; }
   return j;
 }
-// An error in this page goes to beam's log on the computer (beam logs), a few a visit. Beam
+// An error in this page goes to rimokon's log on the computer (rimokon logs), a few a visit. Rimokon
 // redacts it there, then cuts it to 300 characters; a quote this cut leaves open is dropped whole.
 let logged = 0;
 // Cut at a space: a key or MAC cut short could be too short for the redactor to know
@@ -300,14 +300,14 @@ function render(s) {
   const on = !!tv.on;
   $("tv-state").textContent = s.error ? s.error : !tv.reachable ? "Not answering" : tv.screen_off ? "On · screen off" : on ? ["On", tv.app_name || tv.app].filter(Boolean).join(" · ") : "Off";
   $("power").setAttribute("aria-label", on ? "Turn off" : "Turn on");
-  // The sleep timer (beam tv off --in 45m), while one runs
+  // The sleep timer (rimokon tv off --in 45m), while one runs
   // (from sleep_at, the deadline itself: sleep_in was sampled before the TV answered)
   const sleepAt = tv.sleep_at ? Date.parse(tv.sleep_at) : NaN;
   const sleepIn = !isNaN(sleepAt) ? (sleepAt - Date.now()) / 1000 : typeof tv.sleep_in === "number" ? tv.sleep_in : null;
   $("sleep").hidden = sleepIn === null;
   if (sleepIn !== null) $("sleep-text").textContent = `Off in ${Math.max(1, Math.ceil(sleepIn / 60))} min`;
 
-  // TVs: the name opens the list, unless the page is pinned to one (beam -t TV web)
+  // TVs: the name opens the list, unless the page is pinned to one (rimokon -t TV web)
   const tvs = s.tvs || [];
   $("tvs").hidden = $("tvs-open").toggleAttribute("hidden", !!s.pinned || tvs.length < 2);
   rebuild("tvs", tvs, (t) => [t.id, !!t.current], (t) =>
@@ -471,7 +471,7 @@ async function castLink() {
   if (await act("link", { url })) { $("text").value = ""; syncTextButtons(); toast(app ? "Playing on the TV" : "Casting…"); }
 }
 $("do-link").addEventListener("click", castLink);
-// The link on every TV at once (`beam cast --all`): each TV's YouTube app, or a cast
+// The link on every TV at once (`rimokon cast --all`): each TV's YouTube app, or a cast
 async function castLinkAll() {
   const url = $("text").value.trim();
   if (!url || linkKind(url) === "youtubeNoVideo") return castLink();

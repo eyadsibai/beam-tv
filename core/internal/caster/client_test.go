@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -339,6 +338,33 @@ func TestOnlyAddGoesOn(t *testing.T) {
 	}
 }
 
+// TestHelloToAServiceThatHungUp: one that's ending can hang up before it's asked anything. Writing to it
+// fails then, and that's no word from it either: stop said nothing at all, on a Mac under load.
+func TestHelloToAServiceThatHungUp(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	if err := os.MkdirAll(h.run, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	l, err := net.Listen("unix", filepath.Join(h.run, "control.sock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	conn, err := connect(h.run, time.Second)
+	if conn == nil {
+		t.Fatal("no connection: ", err)
+	}
+	theirs, err := l.Accept()
+	if err != nil {
+		t.Fatal(err)
+	}
+	theirs.Close()
+	if o := h.client(io.Discard).hello(conn); !o.silent || o.state != "" {
+		t.Errorf("silent %t, state %q; want silent, and no state", o.silent, o.state)
+	}
+}
+
 // TestStopAServiceThatsEnding: a service of another install (an upgrade) that is ending by
 // itself hangs up without a word, and has let go of its lock by the time it's looked at. It
 // isn't playing, and nothing was stopped: stop says nothing is playing (#383).
@@ -541,22 +567,13 @@ func TestStopSaysWhatItCantReach(t *testing.T) {
 	if err != nil || parseErr != nil || port <= 0 {
 		t.Fatalf("it didn't start: %q (%v, %v)", line, err, parseErr)
 	}
-	// A different host or address family can share a port picked on just
-	// one loopback address. Keep any competing listener open for the stop
-	// probe: the fixture must identify the child unambiguously.
-	for _, at := range []struct{ network, host string }{{"tcp4", "127.0.0.2"}, {"tcp6", "::1"}} {
-		available, err := net.Listen(at.network, net.JoinHostPort(at.host, "0"))
-		if err != nil {
-			continue // this loopback address/family is unavailable here
-		}
-		available.Close()
-		other, err := net.Listen(at.network, net.JoinHostPort(at.host, strconv.Itoa(port)))
-		if err == nil {
-			t.Errorf("another listener could take the child's numeric port on %s", at.host)
-			defer other.Close()
-		} else if !errors.Is(err, syscall.EADDRINUSE) {
-			t.Errorf("checking the child's port on %s: %v", at.host, err)
-		}
+	// Another program, this one, has the same port at another address: the service listens at
+	// one only. It's the older process, so it's the first that's found.
+	other, err := net.Listen("tcp6", net.JoinHostPort("::1", strconv.Itoa(port)))
+	if err != nil {
+		t.Log("no other program on the port: ", err)
+	} else {
+		defer other.Close()
 	}
 	h.env = append(h.env, "DLNA_PORT="+strconv.Itoa(port))
 	h.ok(fmt.Sprintf("cast: can't reach the background service that's running (process %d), so it goes on as it is\nexit 1", cmd.Process.Pid), "stop")

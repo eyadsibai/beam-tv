@@ -37,6 +37,8 @@ import (
 	"sync"
 	"syscall"
 	"testing"
+
+	"github.com/eyadsibai/beam-tv/core/internal/shared/naming"
 )
 
 // Programs are the stand-ins a suite's homes can have on their PATH (Home.Install): by
@@ -237,8 +239,8 @@ var beamBinary = sync.OnceValues(func() (string, error) {
 		return "", err
 	}
 	if path := os.Getenv("BEAM_BIN"); path != "" {
-		if !filepath.IsAbs(path) || filepath.Base(path) != "beam" {
-			return "", fmt.Errorf("BEAM_BIN=%s: it must be a whole path to a file called beam (it picks its command by its name)", path)
+		if !filepath.IsAbs(path) || !naming.IsCommand(filepath.Base(path)) {
+			return "", fmt.Errorf("BEAM_BIN=%s: it must be a whole path to a file called beam or rimokon (it picks its command by its name)", path)
 		}
 		// Never put a hard link to a user's packaged artifact in a scratch
 		// installation; the tests may replace binaries during a simulated upgrade.

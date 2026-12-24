@@ -40,7 +40,7 @@ func ask(t *testing.T, s *Sim, method, path, body string) (int, string, string) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	resp, err := (&http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{DisableKeepAlives: true}}).Do(req)
+	resp, err := simtest.HTTP.Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}

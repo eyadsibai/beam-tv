@@ -129,7 +129,7 @@ func tvHelp(t *testing.T, file, name string) set {
 			v := spec.(*ast.ValueSpec)
 			for i, n := range v.Names {
 				if n.Name == name && i < len(v.Values) {
-					return parseHelp(constText(t, v.Values[i]), "beam tv")
+					return parseHelp(constText(t, v.Values[i]), "rimokon tv")
 				}
 			}
 		}
@@ -162,7 +162,7 @@ func commandHelp(t *testing.T, run func(string, ...string) *contract.Result, too
 		return parseHelp(read(t, contract.Repo("core/internal/screen/help.txt")), tool)
 	}
 	if tool == "beam" {
-		return parseHelp(run(tool, "help", "all").Out, tool)
+		return parseHelp(run(tool, "help", "all").Out, "rimokon")
 	}
 	r := run(tool, "--help")
 	return parseHelp(r.Out+r.Err, tool)

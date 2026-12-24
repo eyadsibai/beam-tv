@@ -234,6 +234,6 @@ func TestOtherTVs_BeamSonosWithNoTV(t *testing.T) {
 	want(t, "muted", h.sonos.State().Muted, true)
 	h.fails(sonosUsage, "sonos")
 	h.ConfigTOML("")
-	h.fails("beam: no speaker set up (beam setup finds them)\n", "sonos", "volume")
+	h.fails("beam: no speaker set up (rimokon setup finds them)\n", "sonos", "volume")
 	h.tvUntouched()
 }

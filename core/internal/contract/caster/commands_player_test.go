@@ -100,7 +100,7 @@ func TestWordsMissingFiles(t *testing.T) {
 func TestWordsTVWithNoAddress(t *testing.T) {
 	f := wordsFixture(t)
 	good := f.video("a.mp4", nil, nil)
-	f.With("BEAM_TV=attic").Run("cast", "play", good).Want(1, "", "cast: can't find the address of the TV 'attic'; is it on? (`beam tvs` lists them)\n")
+	f.With("BEAM_TV=attic").Run("cast", "play", good).Want(1, "", "cast: can't find the address of the TV 'attic'; is it on? (`rimokon tvs` lists them)\n")
 }
 
 func TestWordsBroadcast(t *testing.T) {
@@ -115,7 +115,7 @@ func TestWordsBroadcast(t *testing.T) {
 	f.fails("a broadcast plays one video at a time", "play", "--all", a, b)
 	f.fails("skipping desk: it's controlled over HDMI-CEC, which can't take a video\ncast: none of those TVs can take a video", "play", "--to", "desk", a)
 	f.configure()
-	f.fails("no TVs are set up yet; run: beam setup", "play", "--all", a)
+	f.fails("no TVs are set up yet; run: rimokon setup", "play", "--all", a)
 }
 
 func TestWordsStatusAndQuitStartNothing(t *testing.T) {
@@ -150,7 +150,7 @@ func TestThroughBeamCECRefusal(t *testing.T) {
 	f := wordsFixture(t)
 	film := f.video("a film.mp4", nil, nil)
 	f.configure(tvConfig{"desk", "cec", ""}, tvConfig{"living", "dlna", f.tv.Host()})
-	f.beamCast(film).Want(1, "", "beam: desk is controlled over HDMI-CEC, which can't cast; cast to another TV: beam -t <tv> cast ...\n")
+	f.beamCast(film).Want(1, "", "beam: desk is controlled over HDMI-CEC, which can't cast; cast to another TV: rimokon -t <tv> cast ...\n")
 }
 
 func TestPlayerFilePlaysAsItIs(t *testing.T) {
@@ -361,7 +361,7 @@ func TestPlayerTVStaysOff(t *testing.T) {
 	f.configure(tvConfig{"living", "dlna", offHost})
 	f.ok("play", f.video("a.mp4", nil, nil))
 	st := f.until(object{"state": "error"})
-	equal(t, st["message"], offHost+" didn't answer DLNA discovery. Is the TV on? If it is, the firewall is\nprobably dropping the reply. Fix it once with:  beam firewall")
+	equal(t, st["message"], offHost+" didn't answer DLNA discovery. Is the TV on? If it is, the firewall is\nprobably dropping the reply. Fix it once with:  rimokon firewall")
 	equal(t, f.beamRuns(), []string{"living|tv on", "living|wait-tv 45"})
 }
 

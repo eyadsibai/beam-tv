@@ -288,7 +288,7 @@ func TestStatus(t *testing.T) {
 	}
 	tv.set(func() { tv.info = "text" })
 	_, err = connect(t, tv.driver()).Status(ctx)
-	if !errors.Is(err, device.ErrUnreachable) || err.Error() != "TV at 127.0.0.1 not reachable. Is it on? Try: beam on" {
+	if !errors.Is(err, device.ErrUnreachable) || err.Error() != "TV at 127.0.0.1 not reachable. Is it on? Try: rimokon on" {
 		t.Errorf("not JSON: %v", err)
 	}
 	// the volume's failure is dlna's, in its voice
@@ -639,7 +639,7 @@ func TestWakeAndTurnOff(t *testing.T) {
 		t.Errorf("off in standby: %q, %v", msg, err)
 	}
 	d.mac = ""
-	if _, err := d.Wake(ctx); err == nil || err.Error() != "no MAC address saved yet; run beam status once while the TV is on" {
+	if _, err := d.Wake(ctx); err == nil || err.Error() != "no MAC address saved yet; run rimokon status once while the TV is on" {
 		t.Errorf("no MAC: %v", err)
 	}
 	t.Setenv("SAMSUNGTV_HOST", "127.0.0.9")

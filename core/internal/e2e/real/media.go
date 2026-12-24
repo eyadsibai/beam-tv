@@ -18,6 +18,7 @@ import (
 	"time"
 
 	acceptance "github.com/eyadsibai/beam-tv/core/internal/e2e"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/naming"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/netdial"
 )
 
@@ -90,9 +91,17 @@ func (r *runner) clip(ctx context.Context, name string, seconds int) (string, er
 	// Exactly the directed acceptance clips: seconds of generated
 	// H.264/AAC, no downloaded media or real-home input.
 	length := strconv.Itoa(seconds)
+	sound := "sine=frequency=440:duration=" + length
+	if name == timingClipName { // it plays for minutes
+		sound = "anullsrc=duration=" + length
+	}
 	argv := []string{filepath.Join(r.root, "tools", "ffmpeg"), "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=duration=" + length + ":size=320x240:rate=25",
-		"-f", "lavfi", "-i", "sine=frequency=440:duration=" + length, "-c:v", "libx264", "-pix_fmt", "yuv420p",
-		"-c:a", "aac", "-shortest", "-movflags", "+faststart", path}
+		"-f", "lavfi", "-i", sound, "-c:v", "libx264", "-pix_fmt", "yuv420p"}
+	if name == timingClipName { // its keyframes are where the seeks' judge has them
+		apart := strconv.Itoa(25 * timingKeyframes)
+		argv = append(argv, "-g", apart, "-keyint_min", apart, "-sc_threshold", "0")
+	}
+	argv = append(argv, "-c:a", "aac", "-shortest", "-movflags", "+faststart", path)
 	deadline, cancel := context.WithTimeout(ctx, 120*time.Second)
 	defer cancel()
 	p, err := r.procs.start(deadline, argv, environment(r.env), childIO{})
@@ -359,7 +368,7 @@ func (r *runner) startWeb(ctx context.Context) (webSession, error) {
 	if err != nil {
 		return webSession{}, err
 	}
-	tokenPath := filepath.Join(r.root, "state", "beam", "web-token")
+	tokenPath := filepath.Join(naming.Path(filepath.Join(r.root, "state")), "web-token")
 	err = waitFor(ctx, 30*time.Second, "the web service to answer", func(ctx context.Context) (bool, error) {
 		if p.isEnded() {
 			return false, errors.New("beam web exited before becoming ready")

@@ -37,7 +37,7 @@ func TestThePageNeedsTheLink(t *testing.T) {
 	}
 	r = w.req("GET", "/", nil, headers{"Cookie": "a=1; beam_web=" + w.token + "; b=2"})
 	equals(t, r.code, 200)
-	contains(t, string(r.body), "<title>Beam</title>")
+	contains(t, string(r.body), "<title>Rimokon</title>")
 	lacks(t, string(r.body), w.token)
 	equals(t, r.head.Get("Content-Security-Policy"), "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src 'self' https://i.ytimg.com; manifest-src 'self'; font-src 'self'")
 }
@@ -79,7 +79,7 @@ func TestTheManifestTheIconAndTheSendPageArePublic(t *testing.T) {
 	}
 	delete(manifest, "start_url")
 	jsonEqual(t, manifest, object{
-		"name": "Beam", "short_name": "Beam", "display": "standalone",
+		"name": "Rimokon", "short_name": "Rimokon", "display": "standalone",
 		"background_color": "#bcdccb", "theme_color": "#bcdccb",
 		"icons": []object{{"src": "/icon.svg", "sizes": "any", "type": "image/svg+xml"}},
 	})
@@ -228,7 +228,7 @@ func TestANewKeySignsEverybodyOut(t *testing.T) {
 	equals(t, p.Err, "")
 	w.rememberToken()
 	lacks(t, old["Cookie"], w.token)
-	prefix := "beam web is already running: it takes only this new link now, and every phone is signed out.\n\n" +
+	prefix := "rimokon web is already running: it takes only this new link now, and every phone is signed out.\n\n" +
 		"Open this on your phone (on the same Wi-Fi):\n\n  " + w.baseURL() + "/?t=" + w.token + "\n"
 	equals(t, strings.HasPrefix(p.Out, prefix), true)
 	lacks(t, p.Out, "Ctrl+C")
@@ -247,7 +247,7 @@ func TestANewKeySignsEverybodyOut(t *testing.T) {
 	equals(t, w.req("POST", "/api/status", "{}", w.cookie()).code, 200)
 	w.restore()
 	p = w.Beam("web", "--host", "127.0.0.1", "--port", w.port())
-	equals(t, strings.HasPrefix(p.Out, "beam web is already running.\n"), true)
+	equals(t, strings.HasPrefix(p.Out, "rimokon web is already running.\n"), true)
 	if strings.TrimSpace(read(t, w.Path(tokenFile))) != w.token {
 		t.Fatal("the existing key was replaced")
 	}

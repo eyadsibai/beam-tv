@@ -34,7 +34,7 @@ func runDoctor(t *testing.T, h *contract.Home) map[[2]string]doctorCheck {
 	t.Helper()
 	r := h.Beam("doctor", "--json")
 	if r.Err != "" {
-		t.Fatalf("beam doctor --json stderr = %q, want empty", r.Err)
+		t.Fatalf("rimokon doctor --json stderr = %q, want empty", r.Err)
 	}
 	var report doctorReport
 	must(t, json.Unmarshal([]byte(r.Out), &report))
@@ -137,8 +137,8 @@ func TestDoctor_DeveloperMode(t *testing.T) {
 		srv := newLGDevModeServer(t, map[string]string{"result": "success", "errorMsg": "31:12:00"})
 		withURL := h.With("LGTV_DEVMODE_URL=" + srv.srv.URL)
 		wantDoctorCheck(t, runDoctor(t, withURL), "screen", title, "warn",
-			"no Developer Mode token saved, so Beam can't renew the session automatically; when it runs out, the TV removes Moonlight",
-			"beam -t tv devmode fetch")
+			"no Developer Mode token saved, so Rimokon can't renew the session automatically; when it runs out, the TV removes Moonlight",
+			"rimokon -t tv devmode fetch")
 		if got := srv.requests(); len(got) != 0 {
 			t.Fatalf("asked LG without a token: %q", got)
 		}
@@ -154,7 +154,7 @@ func TestDoctor_DeveloperMode(t *testing.T) {
 		refused := newLGDevModeServer(t, map[string]string{"result": "fail", "errorMsg": "INVALID_SESSION"})
 		wantDoctorCheck(t, runDoctor(t, h.With("LGTV_DEVMODE_URL="+refused.srv.URL)), "screen", title, "fail",
 			"lgtv: LG refused the Developer Mode token (INVALID_SESSION)",
-			"turn Developer Mode on again on the TV, reinstall Moonlight, then: beam -t tv devmode fetch")
+			"turn Developer Mode on again on the TV, reinstall Moonlight, then: rimokon -t tv devmode fetch")
 
 		// What the config sets counts (a proxy, say).
 		fromConfig := newLGDevModeServer(t, map[string]string{"result": "success", "errorMsg": "8:00:00"})
@@ -165,8 +165,8 @@ func TestDoctor_DeveloperMode(t *testing.T) {
 		// Nothing there: that says nothing of the session.
 		h.ConfigTOML("[tv.tv]\nkind = 'lg'\nhost = '127.0.0.9'\n")
 		c := runDoctor(t, h.With("LGTV_DEVMODE_URL=http://127.0.0.1:9"))[[2]string{"screen", title}]
-		if c.Status != "warn" || c.Fix != "try again later: beam doctor" {
-			t.Errorf("unreachable server: got (%q, %q), want (warn, try again later: beam doctor)", c.Status, c.Fix)
+		if c.Status != "warn" || c.Fix != "try again later: rimokon doctor" {
+			t.Errorf("unreachable server: got (%q, %q), want (warn, try again later: rimokon doctor)", c.Status, c.Fix)
 		}
 		if !regexp.MustCompile(`^couldn't check the session with LG \(lgtv: couldn't reach developer\.lge\.com \(.*\)\)$`).MatchString(c.Detail) {
 			t.Errorf("unreachable detail = %q", c.Detail)
@@ -183,9 +183,9 @@ func TestDoctor_DeveloperMode(t *testing.T) {
 		h.File("config/beam/keys/tv.lg-devmode-token", "short\n", 0o600)
 		wantDoctorCheck(t, runDoctor(t, withURL), "screen", title, "fail",
 			fmt.Sprintf("lgtv: %s doesn't look like an LG Developer Mode token; "+
-				"run `beam tv devmode fetch` (after adding the TV in `beam tv devmode gui`) "+
-				"or `beam tv devmode set <token>`", token),
-			"beam -t tv devmode fetch")
+				"run `rimokon tv devmode fetch` (after adding the TV in `rimokon tv devmode gui`) "+
+				"or `rimokon tv devmode set <token>`", token),
+			"rimokon -t tv devmode fetch")
 
 		wantDoctorCheck(t, runDoctor(t, withURL.With("LGTV_DEVMODE_TOKEN=short")), "screen", title, "fail",
 			"lgtv: LGTV_DEVMODE_TOKEN doesn't look like an LG Developer Mode token; "+

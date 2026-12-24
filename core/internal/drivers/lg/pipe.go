@@ -363,6 +363,7 @@ var pipeGridGatherWait = 350 * time.Millisecond
 // returns nil when in ends, ctx.Err() when ctx is done, and the error to say when the TV
 // goes away (errTVGone) or a request fails.
 func runPipe(ctx context.Context, tv *TV, in io.Reader, out io.Writer, wakeOnOpen bool) error {
+	tv.audioSettings.WarnOnInvalidConfig(tv.stderr(), "lgtv pipe")
 	sock, err := tv.buttonsCtx(ctx)
 	if err != nil {
 		return err
@@ -676,7 +677,16 @@ loop:
 		case onGrid && cmd == "enter":
 			// these apps search as you type
 		case cmd == "key" && rest != "":
-			err = sendPointer(func() error { return press(sock, strings.ToUpper(py.Strip(rest))) })
+			name := strings.ToUpper(py.Strip(rest))
+			audio := &session{tv: tv}
+			err = audio.policyKey(ctx, name, func() error {
+				if err := flushPointer(); err != nil {
+					return err
+				}
+				return flushSSAP()
+			}, func() error {
+				return sendPointer(func() error { return press(sock, name) })
+			})
 		case cmd == "move":
 			f := py.Fields(rest)
 			if len(f) < 2 {
@@ -718,6 +728,10 @@ loop:
 			if work := p.seekWork(rest); work != nil {
 				go work()
 			}
+		}
+		if errors.Is(err, device.ErrVolumePolicy) {
+			fmt.Fprintf(tv.stderr(), "lgtv pipe: key: %v\n", err)
+			continue
 		}
 		if err != nil {
 			lostTV, sendErr = true, err

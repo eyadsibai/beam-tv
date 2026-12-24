@@ -87,11 +87,16 @@ type Options struct {
 	AudioWakeDelay  time.Duration // time after wake before audio writes are accepted
 	DLNAStreamReads bool          // consume a conversion continuously instead of sampling its first bytes
 	Moonlight       bool          // Moonlight is sideloaded on it (com.limelight.webos), as the wireless screen needs
+	DottedAppName   bool          // a launcher title containing a dot, distinct from its ID
+	HomeDashboard   bool          // the launcher lists Home Dashboard, but not the Home screen
 	WOL             bool          // hear Wake-on-LAN on UDP 9 and 7, on every address (scripts/tv-emulator's network only)
 	// LoadTransition is what the renderer says while it loads a video it's told to play from its
 	// beginning, as a real LG does (#606, #629). RealLoad is the real TV's; the zero value plays
 	// at once.
 	LoadTransition Load
+	// PausedSeekRefused has the renderer refuse a Seek while it's paused, as a real LG C1 paused at the
+	// TV itself seemed to (#782). Its answer wasn't recorded: here it's UPnP's 701.
+	PausedSeekRefused bool
 }
 
 // Load is what an LG's renderer says after SetAVTransportURI and Play, phase by phase, each
@@ -118,13 +123,19 @@ type Options struct {
 // LG's picture went on before its DLNA clock did; the simulator has no picture of its own.
 //
 // Taken elsewhere by a Seek as it plays, its clock (and Played) goes on from there SeekBehind
-// after the Seek. Resumed (a Play while PAUSED_PLAYBACK), it says TRANSITIONING for Resume, its
-// clock going on at once.
+// after the Seek. With Keyframes, how far apart the video's are, it goes on from the one before the
+// target instead, and says the target until then: a real LG did, 0.7 s after a Seek to 0:35 (#781).
+// RealLoad has none, as the simulator can't know the video's. Resumed (a Play while
+// PAUSED_PLAYBACK), it says TRANSITIONING for Resume, its clock going on at once from the start of the second it was paused in.
+//
+// Held is how long its answer to the Play that starts a video takes, though the video loads and
+// plays: then an error, as an LG's is (dlna.Player.Play).
 type Load struct {
 	Stale, Stopped, Unknown, Running time.Duration
 	Slow, Settle                     time.Duration
 	Again, Still, Behind             time.Duration
-	SeekBehind, Resume               time.Duration
+	SeekBehind, Resume, Held         time.Duration
+	Keyframes                        time.Duration
 }
 
 // RealLoad is what a real LG does (#629): its renderer answered PLAYING for the video before
@@ -147,8 +158,8 @@ type Load struct {
 //
 // After cast resume (real LG, 2026-12-22, 3 rounds, asked every 0.5 s), it said TRANSITIONING at
 // the paused second about 0.4 s after the command, then PLAYING a second on about 0.9 s after
-// it, and on each second after that: its clock went on at once. So here it says TRANSITIONING
-// for 0.5 s after a resume.
+// it, and on each second after that: its clock went on at once, from the start of that second. So
+// here it says TRANSITIONING for 0.5 s after a resume, and is a second on 1 s after it.
 func RealLoad() Load {
 	return Load{Stale: 1500 * time.Millisecond, Stopped: 500 * time.Millisecond, Unknown: 3500 * time.Millisecond,
 		Running: 2500 * time.Millisecond, Slow: time.Second, Settle: 3 * time.Second,
@@ -160,7 +171,7 @@ func RealLoad() Load {
 func (l Load) Scaled(by float64) Load {
 	f := func(d time.Duration) time.Duration { return time.Duration(float64(d) * by) }
 	return Load{Stale: f(l.Stale), Stopped: f(l.Stopped), Unknown: f(l.Unknown), Running: f(l.Running), Slow: f(l.Slow), Settle: f(l.Settle),
-		Again: f(l.Again), Still: f(l.Still), Behind: f(l.Behind), SeekBehind: f(l.SeekBehind), Resume: f(l.Resume)}
+		Again: f(l.Again), Still: f(l.Still), Behind: f(l.Behind), SeekBehind: f(l.SeekBehind), Resume: f(l.Resume), Held: f(l.Held), Keyframes: l.Keyframes}
 }
 
 // again is whether a video it has played before loads as Again and Still have it.
@@ -237,6 +248,7 @@ type State struct {
 	Keys          []string  `json:"keys"`     // the pointer socket's buttons, and the keyboard's "ENTER"
 	Pointer       []Pointer `json:"pointer"`
 	Toasts        []string  `json:"toasts"`
+	Alerts        []Alert   `json:"alerts,omitempty"` // alerts still visible
 	Launches      []Launch  `json:"launches"`
 	Media         []string  `json:"media"` // "play", "pause", ...
 	Paired        int       `json:"paired"`
@@ -262,6 +274,13 @@ type State struct {
 	QuickStart      bool              `json:"quick_start"`
 	DevMode         DevModeState      `json:"devmode"`
 	DLNA            *DLNAState        `json:"dlna"` // nil without Options.DLNA
+}
+
+// Alert is a visible notification with its own closeable identifier.
+type Alert struct {
+	ID      string `json:"id"`
+	Message string `json:"message"`
+	Button  string `json:"button"`
 }
 
 // DIALState is the DIAL server's, and YouTube's as it knows it.
@@ -318,6 +337,7 @@ type Sim struct {
 	audioReadyAt time.Time       // audio write availability after wake
 	loading      loading         // the load under way (Options.LoadTransition)
 	played       map[string]bool // the videos its renderer has been told to play, by file name
+	noSeeks      int             // it refuses so many more (RefuseSeeks)
 	goOff        func()
 	running      map[string]bool
 	searched     bool // YouTubeSearch is one, though it may be ""
@@ -333,7 +353,10 @@ type Sim struct {
 	actions        []string // the SOAP actions of both DLNA services
 	sockets        map[*simkit.WS]string
 	subs           []subscription
+	alertSerial    uint64 // never reuse an ID after an alert is closed
 	lastUnanswered string // the last SSAP request it intentionally left without an answer
+
+	dismissedAlerts map[string]bool // IDs dismissed by the viewer, for a later timed close
 }
 
 // settings are what only /_sim/set sees.
@@ -572,6 +595,22 @@ func (s *Sim) Subscribed(uri string) bool {
 	return slices.ContainsFunc(s.subs, func(sub subscription) bool { return sub.uri == uri })
 }
 
+// RefuseSeeks has its renderer refuse the next n times it's told to go elsewhere.
+func (s *Sim) RefuseSeeks(n int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.noSeeks = n
+}
+
+// seekRefused is whether it refuses this one. The lock is held.
+func (s *Sim) seekRefused(state string) bool {
+	if s.noSeeks > 0 {
+		s.noSeeks--
+		return true
+	}
+	return s.opts.PausedSeekRefused && state == "PAUSED_PLAYBACK"
+}
+
 // Played is where its renderer's video is, by its own clock, whatever it says (seconds; 0 when
 // it isn't playing one).
 func (s *Sim) Played() int {
@@ -593,6 +632,7 @@ func (s *Sim) state() State {
 	st := s.st
 	st.Paired = len(s.keys)
 	st.Keys, st.Pointer, st.Toasts = slices.Clone(st.Keys), slices.Clone(st.Pointer), slices.Clone(st.Toasts)
+	st.Alerts = slices.Clone(st.Alerts)
 	st.Launches, st.Media, st.Inputs = slices.Clone(st.Launches), slices.Clone(st.Media), maps.Clone(st.Inputs)
 	st.DIAL.Log, st.Unanswered = slices.Clone(st.DIAL.Log), append([]string{}, st.Unanswered...)
 	st.Running = slices.Sorted(maps.Keys(s.running))
@@ -695,6 +735,7 @@ func checkPairing(v string) error {
 //   - "devmode_token": "<token>": the Developer Mode session token LG's server accepts;
 //     "devmode_echo": true: its refusal says the token back, as sent and as the link spelled it;
 //   - "name" and "model": the ones in its descriptions;
+//   - "dismiss_alert": an open alert ID the viewer dismisses with OK;
 //   - "forget": true: every client it knew is a new one; "clear": true: what clients did goes.
 func (s *Sim) Set(changes map[string]any) error {
 	o, err := simkit.Changes(changes)
@@ -709,7 +750,7 @@ func (s *Sim) set(changes *py.Object) error {
 	defer s.mu.Unlock()
 	st, more := s.st, s.more
 	st.Inputs = maps.Clone(st.Inputs)
-	var power, app string
+	var power, app, dismissedAlert string
 	var forget, clearLog bool
 	for _, k := range changes.Keys {
 		var err error
@@ -779,6 +820,15 @@ func (s *Sim) set(changes *py.Object) error {
 			err = simkit.SetText(k, v, &more.name)
 		case "model":
 			err = simkit.SetText(k, v, &more.model)
+		case "dismiss_alert":
+			if err = simkit.SetText(k, v, &dismissedAlert); err == nil {
+				at := slices.IndexFunc(st.Alerts, func(alert Alert) bool { return alert.ID == dismissedAlert })
+				if at < 0 {
+					err = errors.New("dismiss_alert: unknown open alert")
+				} else {
+					st.Alerts = slices.Delete(slices.Clone(st.Alerts), at, at+1)
+				}
+			}
 		case "forget":
 			err = simkit.SetBool(k, v, &forget)
 		case "clear":
@@ -794,6 +844,12 @@ func (s *Sim) set(changes *py.Object) error {
 	// as webOS does; as is a new sound output
 	heard := st.Volume != s.st.Volume || st.Muted != s.st.Muted || changes.Has("sound_output")
 	s.st, s.more = st, more
+	if dismissedAlert != "" {
+		if s.dismissedAlerts == nil {
+			s.dismissedAlerts = make(map[string]bool)
+		}
+		s.dismissedAlerts[dismissedAlert] = true
+	}
 	if changes.Has("muted") {
 		s.muting++
 	}

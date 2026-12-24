@@ -114,10 +114,10 @@ func wantLinkOutsideArguments(t *testing.T, beamPID int, sentinel string) {
 			seen++
 		}
 		if bytes.Contains(argv, []byte(sentinel)) {
-			t.Errorf("a beam cast command line contains the fixture link token (PID %d)", pid)
+			t.Errorf("a rimokon cast command line contains the fixture link token (PID %d)", pid)
 		}
 	}
 	if seen == 0 {
-		t.Fatal("the beam cast process group has no live command lines")
+		t.Fatal("the rimokon cast process group has no live command lines")
 	}
 }

@@ -218,6 +218,6 @@ func unreachable(host string) string {
 }
 
 func cant(word string) string {
-	return "beam: kitchen is a Google Cast device (kind chromecast): beam cast, vol, mute, and beam tv play, pause, stop, youtube work; '" +
+	return "beam: kitchen is a Google Cast device (kind chromecast): rimokon cast, vol, mute, and rimokon tv play, pause, stop, youtube work; '" +
 		word + "' doesn't\n"
 }

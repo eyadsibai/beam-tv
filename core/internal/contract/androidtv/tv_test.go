@@ -36,16 +36,16 @@ func TestCommands_ATVOnlyInTheLearnedFile(t *testing.T) {
 	h.wantKeys("DPAD_UP", "DPAD_UP")
 	h.Beam("tv", "app", "netflix").Want(0, "", "")
 	h.wantLaunches(market + "com.netflix.ninja")
-	h.Beam("tv", "adb").Want(1, h.adbStatus("set up:   no (beam -t living tv adb setup)\n"), "")
+	h.Beam("tv", "adb").Want(1, h.adbStatus("set up:   no (rimokon -t living tv adb setup)\n"), "")
 	h.sim.Set(to{"app": launcher})
 	p := h.started()
 	if e := p.finish(); e != "" {
 		t.Errorf("stderr %q", e)
 	}
-	h.Beam("tv", "frob").Want(1, "", errf("unknown command 'frob'; see: beam tv --help"))
+	h.Beam("tv", "frob").Want(1, "", errf("unknown command 'frob'; see: rimokon tv --help"))
 	r := h.Beam("tv", "--help")
 	if r.Code != 0 || !strings.Contains(r.Out, "On an Android TV or Google TV") || r.Err != "" {
-		t.Errorf("beam tv --help: exit %d, stdout %q, stderr %q", r.Code, r.Out, r.Err)
+		t.Errorf("rimokon tv --help: exit %d, stdout %q, stderr %q", r.Code, r.Out, r.Err)
 	}
 }
 
@@ -83,7 +83,7 @@ func TestCommands_WithASpeakerLinked(t *testing.T) {
 	h.sim.Set(to{"clear": true})
 	r := h.input("key up\n").Home.Beam("pipe")
 	if r.Code != 0 || r.Err != "" || !strings.Contains(r.Out, `"ready"`) {
-		t.Errorf("beam pipe: exit %d, stdout %q, stderr %q", r.Code, r.Out, r.Err)
+		t.Errorf("rimokon pipe: exit %d, stdout %q, stderr %q", r.Code, r.Out, r.Err)
 	}
 	h.wantKeys("DPAD_UP")
 }
@@ -121,10 +121,10 @@ func TestCommands_Help(t *testing.T) {
 	h := newTV(t)
 	want := h.Home.Beam("tv", "--help").Out
 	if !strings.Contains(want, "On an Android TV or Google TV") || strings.Contains(want, "androidtv ") {
-		t.Errorf("beam tv --help says %q", want) // (androidtv: a command that's gone)
+		t.Errorf("rimokon tv --help says %q", want) // (androidtv: a command that's gone)
 	}
-	if out := h.Home.Beam("tv").Out; out != want { // beam tv alone
-		t.Errorf("beam tv says %q", out)
+	if out := h.Home.Beam("tv").Out; out != want { // rimokon tv alone
+		t.Errorf("rimokon tv says %q", out)
 	}
 }
 
@@ -198,7 +198,7 @@ func TestSetup_NetworkDebuggingIsSetUpOnTheTVFound(t *testing.T) {
 	tm.Type("n\n")
 	tm.WaitFor("press Enter to connect to " + other.Host())
 	tm.Type("\n")
-	tm.WaitFor("Now: beam -t den tv shot")
+	tm.WaitFor("Now: rimokon -t den tv shot")
 	if r := tm.End(); r.Code != 0 {
 		t.Errorf("exit %d; the terminal shows %q", r.Code, tm.Screen())
 	}
@@ -211,7 +211,7 @@ func TestSetup_NetworkDebuggingIsSetUpOnTheTVFound(t *testing.T) {
 func TestSetup_APairingThatFails(t *testing.T) {
 	h := newSetup(t)
 	r := h.input("zz\nzz\nzz\n").Home.Beam("setup", h.host)
-	if r.Code != 1 || !strings.Contains(r.Err, "pairing didn't finish; run beam setup again") {
+	if r.Code != 1 || !strings.Contains(r.Err, "pairing didn't finish; run rimokon setup again") {
 		t.Errorf("exit %d, stderr %q", r.Code, r.Err)
 	}
 	if c := h.read(config); strings.Contains(c, "androidtv") { // forgotten again
@@ -281,7 +281,7 @@ func TestFromPython_NothingIsSetUpAgain(t *testing.T) {
 				t.Errorf("adb was run with %q", h.adbCalls())
 			}
 			if r := h.Home.Beam("tv", "adb", "status"); !strings.Contains(r.Out, h.host+":37123") {
-				t.Errorf("beam tv adb status says %q", r.Out)
+				t.Errorf("rimokon tv adb status says %q", r.Out)
 			}
 			if n := h.state().PairConnections; n != 0 {
 				t.Errorf("%d pairing connections", n)

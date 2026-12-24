@@ -1,4 +1,4 @@
-# fish completion for cast (Beam: https://github.com/eyadsibai/beam-tv)
+# fish completion for cast (Beam: https://github.com/eyadsibai/rimokon)
 complete -c cast -f
 complete -c cast -n __fish_use_subcommand -a play -d 'Replace the queue with these and play'
 complete -c cast -n __fish_use_subcommand -a add -d 'Add to the end of the queue'

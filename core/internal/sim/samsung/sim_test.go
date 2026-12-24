@@ -83,7 +83,7 @@ func TestFromGo(t *testing.T) {
 	}
 
 	// the same, over /_sim/ as the contract harness asks
-	resp, err := http.Get(fmt.Sprintf("http://%s:%d/_sim/state", s.Host(), s.ControlPort()))
+	resp, err := simtest.HTTP.Get(fmt.Sprintf("http://%s:%d/_sim/state", s.Host(), s.ControlPort()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -433,7 +433,7 @@ func TestNoToken(t *testing.T) {
 	if msg := hear(t, dial(t, s, ""), "connect"); strings.Contains(msg, "token") {
 		t.Errorf("a token: %s", msg)
 	}
-	resp, err := http.Get("http://" + s.Host() + ":8001/api/v2/")
+	resp, err := simtest.HTTP.Get("http://" + s.Host() + ":8001/api/v2/")
 	if err != nil {
 		t.Fatal(err)
 	}

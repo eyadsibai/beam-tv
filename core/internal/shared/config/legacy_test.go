@@ -148,7 +148,7 @@ func TestLegacyDeepManagedDirectoryDoesNotReceiveTOML(t *testing.T) {
 	}
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(link, "conf"))
 	err := MigrateLegacy(false, io.Discard, io.Discard)
-	if err == nil || !strings.Contains(err.Error(), "the destination is a link into managed files; run: beam settings migrate --print, then create a new config.toml in the managed source and link it at "+ConfigFile()) {
+	if err == nil || !strings.Contains(err.Error(), "the destination is a link into managed files; run: rimokon settings migrate --print, then create a new config.toml in the managed source and link it at "+ConfigFile()) {
 		t.Fatalf("wanted print instructions, got %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(managed, "config.toml")); !errors.Is(err, os.ErrNotExist) {
@@ -270,7 +270,7 @@ func TestOldUserConfigStopsUntilExplicitConversion(t *testing.T) {
 	tomlHome(t)
 	old := filepath.Join(ConfigDir(), "config")
 	write(t, old, "BEAM_TV=desk\nBEAM_TV_desk='cec auto'\n")
-	if _, err := ReadDispatchSettings(); err == nil || !strings.Contains(err.Error(), "beam settings migrate --print") {
+	if _, err := ReadDispatchSettings(); err == nil || !strings.Contains(err.Error(), "rimokon settings migrate --print") {
 		t.Fatalf("want converter instructions, got %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(ConfigDir(), "config.toml")); !os.IsNotExist(err) {

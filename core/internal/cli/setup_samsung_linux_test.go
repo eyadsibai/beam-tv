@@ -27,7 +27,7 @@ func TestSetupOfASamsungWhosePromptTimesOut(t *testing.T) {
 		t.Fatal(err)
 	}
 	code, _, errs, _ := runBeam(t, "setup", tv.Host())
-	want := "beam: pairing prompt on Hall timed out; run beam setup again and accept it on the TV\n" + samsung.PairingHelp + "\n"
+	want := "rimokon: pairing prompt on Hall timed out; run rimokon setup again and accept it on the TV\n" + samsung.PairingHelp + "\n"
 	if code != 1 || !strings.HasSuffix(errs, want) {
 		t.Errorf("exit %d, stderr %q, want it to end %q", code, errs, want)
 	}

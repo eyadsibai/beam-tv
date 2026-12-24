@@ -15,12 +15,12 @@ struct VolumePipeTests {
 
     @MainActor
     static func scenario() async throws {
-        // The Go contract supplies an isolated home, a local Beam binary, a
+        // The Go contract supplies an isolated home, a local rimokon binary, a
         // paired LG simulator and no discovery. Refuse to run a different CLI.
         let env = ProcessInfo.processInfo.environment
         guard env["BEAM_NO_DISCOVERY"] == "1", let home = env["HOME"],
-              Shell.which("beam") == home + "/bin/beam" else {
-            throw failure("isolated Beam executable required")
+              Shell.which("beam") == home + "/bin/rimokon" else {
+            throw failure("isolated rimokon executable required")
         }
         try check(TVPipeVolume(["volume": 32, "muted": true]) != nil, "valid pipe volume line")
         let malformed: [[String: Any]] = [
@@ -224,7 +224,7 @@ struct VolumePipeTests {
         let legacyRemote = RemoteSession()
         legacyRemote.store = legacy
         legacyRemote.start()
-        try check(!legacyRemote.connected && !legacyRemote.pipeReady && legacyRemote.error.contains("Update beam"), "old CLI enabled an unverified LG pipe")
+        try check(!legacyRemote.connected && !legacyRemote.pipeReady && legacyRemote.error.contains("Update Rimokon"), "old CLI enabled an unverified LG pipe")
         legacyRemote.stop()
     }
 

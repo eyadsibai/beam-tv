@@ -410,7 +410,7 @@ func TestPastedJellyfinTokenChecksAfterOngoingLogout(t *testing.T) {
 	remove.Wait().Want(0, "removed the library one\n", "")
 	r := add.Wait()
 	l.shown = append(l.shown, r.Out, r.Err)
-	if r.Code != 1 || r.Out != "" || !strings.Contains(r.Err, "refused Beam's sign-in (HTTP 401)") {
+	if r.Code != 1 || r.Out != "" || !strings.Contains(r.Err, "refused Rimokon's sign-in (HTTP 401)") {
 		t.Errorf("add should refuse the revoked token: exit %d, stdout %q, stderr %q", r.Code, r.Out, r.Err)
 	}
 	if _, err := os.Stat(l.keys("two.token")); !os.IsNotExist(err) {

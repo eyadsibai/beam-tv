@@ -7,8 +7,8 @@
   },
   "aliases and case: speakers": {
     "Code": 0,
-    "Out": "\n",
-    "Err": "",
+    "Out": "",
+    "Err": "beam: no speaker is set up yet; run: rimokon setup\n",
     "Config": "default = 'webos'\n[tv.a]\nkind = 'webOS'\nhost = '127.0.0.32'\n[tv.b]\nkind = 'TIZEN'\nhost = '127.0.0.31'\n[tv.c]\nkind = 'hdmi'\n"
   },
   "aliases and case: speakers --json": {
@@ -37,8 +37,8 @@
   },
   "last legacy value: speakers": {
     "Code": 0,
-    "Out": "\n",
-    "Err": "",
+    "Out": "",
+    "Err": "beam: no speaker is set up yet; run: rimokon setup\n",
     "Config": "default = 'b'\n[tv.a]\nkind = 'samsung'\nhost = '127.0.0.22'\n[tv.b]\nkind = 'lg'\nhost = '127.0.0.21'\n"
   },
   "last legacy value: speakers --json": {
@@ -97,8 +97,8 @@
   },
   "other fields: speakers": {
     "Code": 0,
-    "Out": "\n",
-    "Err": "",
+    "Out": "",
+    "Err": "beam: no speaker is set up yet; run: rimokon setup\n",
     "Config": "[tv.a]\nextra.current = 'x'\nextra.zz = '1'\nmac = ''\ncast = 'c-1'\nspeaker = 's'\nkind = 'lg'\nhost = '127.0.0.20'\n"
   },
   "other fields: speakers --json": {
