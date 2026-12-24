@@ -224,7 +224,14 @@ func TestCloseKeepsTheRefusalOtherwise(t *testing.T) {
 	}
 }
 
+// The simulated app changes state on a request, not a timer. Keep the same
+// number of polls before a restart and the same deadlines relative to it.
+const testDialTick = 125 * time.Millisecond
+
 func fastYoutube(t *testing.T) {
+	oldTick := dialTick
+	dialTick = testDialTick
+	t.Cleanup(func() { dialTick = oldTick })
 	oldR, oldS := reattach, ytSettle
 	reattach, ytSettle = 2, 0
 	launchedMu.Lock()
@@ -286,10 +293,10 @@ func TestYoutubeScreenIsBoundedByItsDeadline(t *testing.T) {
 	d := &fakeDIAL{running: true, noScreen: true}
 	serveDIAL(t, d)
 	start := time.Now()
-	if _, err := youtubeScreen("127.0.0.1", 4*time.Second); err == nil || !strings.Contains(err.Error(), "didn't give a screen id") {
+	if _, err := youtubeScreen("127.0.0.1", 4*testDialTick); err == nil || !strings.Contains(err.Error(), "didn't give a screen id") {
 		t.Fatal(err)
 	}
-	if took := time.Since(start); took > 7*time.Second {
+	if took := time.Since(start); took > 7*testDialTick {
 		t.Errorf("took %v", took)
 	}
 	if got := d.requests(); !reflect.DeepEqual(got, []string{"POST", "DELETE", "POST"}) {
@@ -304,10 +311,10 @@ func TestYoutubeScreenDoesntStopWhenTheReattachWaitOutlastsTheDeadline(t *testin
 	d := &fakeDIAL{running: true, noScreen: true}
 	serveDIAL(t, d)
 	start := time.Now()
-	if _, err := youtubeScreen("127.0.0.1", 2*time.Second); err == nil {
+	if _, err := youtubeScreen("127.0.0.1", 2*testDialTick); err == nil {
 		t.Fatal("no error")
 	}
-	if took := time.Since(start); took > 5*time.Second {
+	if took := time.Since(start); took > 5*testDialTick {
 		t.Errorf("took %v, past its deadline", took)
 	}
 	if got := d.requests(); !reflect.DeepEqual(got, []string{"POST"}) {
@@ -321,10 +328,10 @@ func TestYoutubeScreenDoesntStopAnAppItJustLaunched(t *testing.T) {
 	fastYoutube(t)
 	d := &fakeDIAL{noScreen: true}
 	serveDIAL(t, d)
-	if _, err := youtubeScreen("127.0.0.1", 2*time.Second); err == nil {
+	if _, err := youtubeScreen("127.0.0.1", 2*testDialTick); err == nil {
 		t.Fatal("no error")
 	}
-	if _, err := youtubeScreen("127.0.0.1", 3*time.Second); err == nil {
+	if _, err := youtubeScreen("127.0.0.1", 3*testDialTick); err == nil {
 		t.Fatal("no error")
 	}
 	if got := d.requests(); !reflect.DeepEqual(got, []string{"POST", "POST"}) {
@@ -534,7 +541,9 @@ func TestAWokenTVIsOnForASearchByItsPower(t *testing.T) {
 	serveDIALOn(t, &fakeDIAL{errors: 1000000}, host) // DIAL answers 503
 	oldPower, oldWait, oldEvery, oldRetry := peekPower, wakeWait, wakeEvery, dialRetryWait
 	t.Cleanup(func() { peekPower, wakeWait, wakeEvery, dialRetryWait = oldPower, oldWait, oldEvery, oldRetry })
-	wakeWait, wakeEvery, dialRetryWait = 2*time.Second, 20*time.Millisecond, time.Millisecond
+	// The fake advances one power state per request. Leave fifty chances
+	// to get through the longest script (three answers), even under load.
+	wakeWait, wakeEvery, dialRetryWait = 500*time.Millisecond, 10*time.Millisecond, time.Millisecond
 	t.Setenv("BEAM_TEST_NO_WOL", "1")
 	t.Setenv("LGTV_HOST", host)
 	for _, c := range []struct {
