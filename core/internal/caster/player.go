@@ -183,7 +183,7 @@ func (p *queuePlayer) place() string {
 // fail ends this attempt with an error to show. An *Error's message may name the video: the log
 // gets its other one.
 func (p *queuePlayer) fail(err error) {
-	p.halt()
+	p.letGo()
 	var named *Error
 	if errors.As(err, &named) {
 		p.state, p.message = "error", named.Message
@@ -461,10 +461,13 @@ func (p *queuePlayer) jumped(to float64) {
 // ---------- the end ----------
 
 func (p *queuePlayer) End() {
+	if g := p.group; g != nil && g.ctx.Err() == nil { // one that was stopped before may still be at it
+		g.unasked = true
+	}
 	p.endBroadcast(min(endWait, p.pace.command))
 	p.savePosition()
 	p.catchUp()
-	p.halt()
+	p.letGo()
 	// ffmpeg and yt-dlp are ended with their attempt; a service that went first would leave them
 	done := make(chan struct{})
 	go func() {

@@ -209,6 +209,7 @@ func (p *queuePlayer) finished() {
 		// to play. A TV's own word that it's paused isn't enough, as some may say so at each video's end.
 		p.wait(p.index + 1)
 	default:
+		p.letGo()
 		p.start(p.index+1, false, nil)
 	}
 }

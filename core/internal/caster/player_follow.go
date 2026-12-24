@@ -117,7 +117,7 @@ func (p *queuePlayer) unanswered(l looked) {
 	switch p.heard.unknowns++; {
 	case p.heard.unknowns > looksLost || l.gone:
 		p.savePosition()
-		p.halt()
+		p.letGo()
 		p.set("stopped", "Lost the TV")
 	case p.state == "starting" && p.heard.silent(p.now()):
 		p.fail(p.unplayed(true))

@@ -20,6 +20,9 @@ type screen interface {
 	// load hands it a video, and starts it.
 	load(v handed) error
 	stop()
+	// stopOurs is for a stop that nobody asked for: what another sender has put on the TV since plays on,
+	// where the TV can tell (#744).
+	stopOurs()
 	pause()
 	// play isn't waited for: an LG TV answers it when its player has opened, some 30 s later.
 	play(wait time.Duration)
@@ -384,6 +387,10 @@ func (s *dlnaScreen) load(v handed) error {
 
 func (s *dlnaScreen) stop()  { s.p.Stop(context.Background()) }
 func (s *dlnaScreen) pause() { s.p.Pause(context.Background()) }
+
+// stopOurs stops whatever is on: DLNA's Stop can't say which video it's for. Asking for the address first
+// would leave a video that comes between the two, and a TV may give ours in another form.
+func (s *dlnaScreen) stopOurs() { s.stop() }
 func (s *dlnaScreen) play(wait time.Duration) {
 	waits := &toPlay{none: true}
 	s.said.Store(waits)
@@ -473,7 +480,14 @@ func (c *castScreen) load(v handed) error {
 	return err
 }
 
-func (c *castScreen) stop()                        { c.ask(castWait, "stop") }
+func (c *castScreen) stop() { c.ask(castWait, "stop") }
+
+func (c *castScreen) stopOurs() {
+	if answer, _ := c.ask(castWait, "stop_ours"); py.Truthy(answer.Get("left")) {
+		c.log("INFO", "what's on the Cast device isn't known to be ours: it's left alone")
+	}
+}
+
 func (c *castScreen) pause()                       { c.ask(castWait, "pause") }
 func (c *castScreen) answers(context.Context) bool { return !c.s.Gone() }
 func (c *castScreen) close()                       { c.s.Close() }

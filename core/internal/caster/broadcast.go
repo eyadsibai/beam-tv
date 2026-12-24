@@ -66,6 +66,7 @@ type broadcast struct {
 	saved           time.Time
 	seen, forgotten bool
 	released        bool
+	unasked         bool // its end is the service's: nobody asked for a stop (set before it's cancelled; its TVs read it then)
 }
 
 // pace is how often, and how long, a broadcast waits.

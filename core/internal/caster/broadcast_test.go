@@ -89,6 +89,7 @@ func (c *couch) load(v handed) error {
 func (c *couch) stop() {
 	c.tell("stop", func() { c.say = looked{state: "STOPPED", why: "CANCELLED"} })
 }
+func (c *couch) stopOurs()          { c.stop() }
 func (c *couch) pause()             { c.tell("pause", func() { c.say.state = "PAUSED_PLAYBACK" }) }
 func (c *couch) play(time.Duration) { c.tell("play", func() { c.say.state = "PLAYING" }) }
 func (c *couch) played() toPlay     { return toPlay{} }
