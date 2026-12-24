@@ -117,7 +117,7 @@ func newTV(t *testing.T, kind string, limited, field bool) *tv {
 		}
 		d.did = func() []string {
 			s := sim.State()
-			did := append(s.Keys, changed(s.Volume != was, s.Muted, s.Power != "Active")...)
+			did := slices.Concat(s.Keys, s.Media, changed(s.Volume != was, s.Muted, s.Power != "Active"))
 			for _, p := range s.Pointer {
 				if p.Type != "move" || p.DX != "0" || p.DY != "0" { // (one of nothing shows the pointer)
 					did = append(did, p.Type)

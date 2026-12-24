@@ -92,11 +92,15 @@ func standIn(args []string) int {
 		in := bufio.NewReader(os.Stdin)
 		for {
 			line, err := in.ReadString('\n')
-			if line != "" {
+			if front, rest, ok := strings.Cut(line, " "); ok { // @7:850 key UP
+				line = rest
 				note(call{Pipe: line})
 				if stop, err := os.ReadFile(filepath.Join(dir, "pipe-breaks-at")); err == nil && line == string(stop) {
 					return 1
 				}
+				id, _, _ := strings.Cut(front[1:], ":")
+				_, silent := os.Stat(filepath.Join(dir, "pipe-not-sent"))
+				fmt.Printf("{\"id\": %s, \"sent\": %t}\n", id, silent != nil)
 			}
 			if err != nil {
 				break

@@ -4,6 +4,7 @@ package web
 
 import (
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -182,7 +183,23 @@ func TestKeysAndTextGoThroughOnePipe(t *testing.T) {
 	equals(t, w.count("beam", "tv", "pipe"), 3)
 }
 
-func TestWhenOnlyTheEnterFailsTheTextIsNotTypedAgain(t *testing.T) {
+func TestAKeyTheTVDidntTakeIsToldSo(t *testing.T) {
+	w := running(t)
+	w.status()
+	w.File("stand-in/pipe-not-sent", "", 0o600)
+	for action, body := range map[string]object{"key": {"key": "up"}, "type": {"text": "dune", "enter": true}} {
+		j := w.api(action, body)
+		equals(t, j["ok"], false)
+		equals(t, j["error"], "The TV isn't answering")
+	}
+	if got := w.piped(); slices.Contains(got, "enter\n") || len(got) != 2 {
+		t.Errorf("the pipe got %q", got)
+	}
+	must(t, os.Remove(w.Path("stand-in/pipe-not-sent")))
+	w.accepted("key", object{"key": "down"})
+}
+
+func TestTextThatMayBeLostIsNotTypedAgain(t *testing.T) {
 	w := running(t)
 	w.File("stand-in/pipe-breaks-at", "text dune\n", 0o600)
 	w.status()
@@ -190,8 +207,8 @@ func TestWhenOnlyTheEnterFailsTheTextIsNotTypedAgain(t *testing.T) {
 	w.Until("the key", func() bool { return slices.Equal(w.piped(), []string{"key UP\n"}) })
 	n := len(w.commands())
 	for range 2 {
-		w.accepted("type", object{"text": "dune", "enter": true})
-		time.Sleep(300 * time.Millisecond)
+		j := w.api("type", object{"text": "dune", "enter": true})
+		equals(t, j["error"], "The TV isn't answering")
 	}
 	var times int
 	for _, line := range w.piped() {
@@ -199,8 +216,8 @@ func TestWhenOnlyTheEnterFailsTheTextIsNotTypedAgain(t *testing.T) {
 			times++
 		}
 	}
-	if times > 2 {
-		t.Fatalf("text typed %d times, for two requests", times)
+	if times != 2 || slices.Contains(w.piped(), "enter\n") {
+		t.Fatalf("for two requests, the pipe got %q", w.piped())
 	}
 	for _, c := range w.commands()[n:] {
 		equals(t, slices.Contains(c.Argv, "type"), false)

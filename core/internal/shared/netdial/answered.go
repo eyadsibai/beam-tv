@@ -1,6 +1,7 @@
 package netdial
 
 import (
+	"context"
 	"crypto/tls"
 	"errors"
 	"net"
@@ -20,6 +21,14 @@ var errNoLimit = errors.New("can't limit how long this connection waits for an a
 // on its way already, and can be set anew before each write. 0 is the system's own limit.
 func AnsweredWithin(c net.Conn, d time.Duration) error {
 	return control(c, func(fd int) error { return answeredWithin(fd, d) })
+}
+
+type limitKey struct{}
+
+// Limited is ctx for connections that only one press of a key needs: each Dialer connection made with it
+// has AnsweredWithin's limit from the start.
+func Limited(ctx context.Context, d time.Duration) context.Context {
+	return context.WithValue(ctx, limitKey{}, d)
 }
 
 // Unanswered is how many bytes sent on c the other end hasn't acknowledged yet. (Once c is closed

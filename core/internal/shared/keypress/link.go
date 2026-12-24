@@ -97,6 +97,26 @@ func Once(ctx context.Context, conn net.Conn) error {
 	return nil
 }
 
+// Arrived says whether the TV's system has what ctx's press sent on conn (Once): ErrLost when it hasn't
+// by the time the connection must have ended. It doesn't wait for a single command's.
+func Arrived(ctx context.Context, conn net.Conn) error {
+	k, _ := ctx.Value(pressKey{}).(*Press)
+	if k == nil {
+		return nil
+	}
+	for end := time.Now().Add(2*k.of.wait + poll); ; time.Sleep(poll) {
+		n, err := netdial.Unanswered(conn)
+		switch {
+		case n == 0 && err == nil:
+			return nil
+		case err != nil || time.Now().After(end):
+			return ErrLost
+		case ctx.Err() != nil:
+			return context.Cause(ctx)
+		}
+	}
+}
+
 // Settled waits until all that was sent has been acknowledged, or the connection has ended; ErrLate
 // when that makes ctx's press too late.
 func (l *Link) Settled(ctx context.Context) error {
@@ -104,6 +124,20 @@ func (l *Link) Settled(ctx context.Context) error {
 		return nil
 	}
 	return l.wait(ctx, nothing, func() error { return nil })
+}
+
+// Arrived waits, as Settled, and says whether the TV's system has all that was sent: ErrLost when the
+// connection ended first.
+func (l *Link) Arrived(ctx context.Context) error {
+	if l == nil {
+		return nil
+	}
+	return l.wait(ctx, nothing, func() error {
+		if l.lost != nothing {
+			return ErrLost
+		}
+		return nil
+	})
 }
 
 // wait does then, with mu held, once nothing is on its way but this kind.
