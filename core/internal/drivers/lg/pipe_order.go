@@ -100,3 +100,18 @@ func (o *pipeOrder) failed(err error) error {
 	}
 	return err
 }
+
+// lost says whether a connection went while a volume key asked the TV its level, with why as
+// failed says it: the limits refuse the key whatever kept the level from being read.
+func (o *pipeOrder) lost() (bool, error) {
+	if o.pointerErr != nil {
+		return true, o.failed(o.pointerErr)
+	}
+	select {
+	case <-o.tv.done:
+	case <-o.pointer.done:
+	default:
+		return false, nil
+	}
+	return true, nil
+}

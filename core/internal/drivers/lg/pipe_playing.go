@@ -213,12 +213,15 @@ func (p *pipeState) ytFollow(on bool) {
 	p.sayPlaying()
 }
 
-// endPlaying drops the link to YouTube, and any seek not sent yet, as the pipe ends.
+// endPlaying drops the link to YouTube, the clock that counts its playbar on, and any seek
+// not sent yet, as the pipe ends.
 func (p *pipeState) endPlaying() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.yt.link != nil {
 		p.yt.link.stop()
+		close(p.yt.stopTick)
+		p.yt.link, p.yt.stopTick = nil, nil
 	}
 	p.yt.queuedSeek = nil
 	p.yt.videoRevision++

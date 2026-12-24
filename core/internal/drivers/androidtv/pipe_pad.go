@@ -96,13 +96,16 @@ func (q *arrowQueue) add(keys []string) {
 	}
 }
 
-// send presses the queued arrows, arrowGap apart, until ctx is done.
+// send presses the queued arrows, arrowGap apart, until ctx is done; those left then are dropped.
 func (q *arrowQueue) send(ctx context.Context, press func(string)) {
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case k := <-q.keys:
+			if ctx.Err() != nil { // both were ready
+				return
+			}
 			press(k)
 			sleep(ctx, arrowGap)
 			q.waiting.Add(-1)
@@ -110,9 +113,14 @@ func (q *arrowQueue) send(ctx context.Context, press func(string)) {
 	}
 }
 
-// wait waits until the queued arrows are out, or ctx is done.
-func (q *arrowQueue) wait(ctx context.Context) {
+// wait waits until the queued arrows are out. False when ctx was done first: arrows may have
+// been dropped, so what waited for them isn't to be sent either.
+func (q *arrowQueue) wait(ctx context.Context) bool {
+	if q.waiting.Load() == 0 {
+		return true
+	}
 	for q.waiting.Load() > 0 && ctx.Err() == nil {
 		sleep(ctx, arrowGap/8)
 	}
+	return ctx.Err() == nil
 }
