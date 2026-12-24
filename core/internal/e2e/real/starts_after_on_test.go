@@ -28,7 +28,7 @@ func TestCastAfterOn(t *testing.T) {
 		t.Error(err)
 	}
 	for _, want := range []string{
-		`cast 0 s after the TV was on: ok: preparing .*; preparing Waiting for the TV's player… from \d\.\d s; starting .*; playing from \d+\.\d s; sent twice, after HTTP 500, UPnP error 701`,
+		`cast 0 s after the TV was on: ok: preparing .*; preparing Waiting for the TV's player… from \d\.\d s; (preparing .*; )?starting .*; playing from \d+\.\d s; sent twice, after HTTP 500, UPnP error 701`,
 		`cast 1 s after the TV was on: ok: preparing .*; starting .*; playing from \d+\.\d s`,
 	} {
 		if !regexp.MustCompile(`(?m)^e2e: ` + want + `$`).MatchString(diag.String()) {

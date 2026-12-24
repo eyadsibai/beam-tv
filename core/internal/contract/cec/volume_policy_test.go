@@ -101,3 +101,37 @@ quiet_hours=[{from="00:00",to="12:00",max=25},{from="12:00",to="00:00",max=25}]
 		t.Fatalf("wrong mute/down writes: %v", sent)
 	}
 }
+
+// The remote's window is a pipe held open: it keeps its limits while the config is being saved
+// (#752), and says once that it does.
+func TestVolumePolicyCECPipeKeepsItsLimitWhileTheConfigIsSaved(t *testing.T) {
+	for _, how := range []string{"missing", "empty"} {
+		t.Run(how, func(t *testing.T) {
+			h := newTV(t, "auto")
+			h.ConfigTOML(`default="desk"
+[tv.desk]
+kind="cec"
+host="auto"
+[volume_limits]
+timezone="UTC"
+[volume_limits.tv.desk]
+quiet_hours=[{from="00:00",to="12:00",max=25},{from="12:00",to="00:00",max=25}]
+`)
+			p := h.With(audio20).Start("pipe")
+			h.Until("the pipe to be ready", func() bool { return strings.Contains(p.Out(), ready) || p.Ended() })
+			h.ConfigTOML("")
+			if how == "missing" {
+				if err := os.Remove(h.Path("config/beam/config.toml")); err != nil {
+					t.Fatal(err)
+				}
+			}
+			p.Write("key VOLUMEUP\nkey VOLUMEUP\nkey up\n")
+			p.CloseInput()
+			p.Wait().Want(0, active+ready, "cectv pipe: config.toml could not be read; using last valid volume settings\n"+
+				strings.Repeat("cectv pipe: key: volume limit is 25 right now; this output has no safely bounded volume increase\n", 2))
+			if sent := h.sent(); slices.Contains(sent, "volup") || !slices.Contains(sent, press("01")[0]) {
+				t.Errorf("cec-client was sent %q", sent)
+			}
+		})
+	}
+}
