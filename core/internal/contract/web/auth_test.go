@@ -37,9 +37,9 @@ func TestThePageNeedsTheLink(t *testing.T) {
 	}
 	r = w.req("GET", "/", nil, headers{"Cookie": "a=1; beam_web=" + w.token + "; b=2"})
 	equals(t, r.code, 200)
-	contains(t, string(r.body), "<title>Beam</title>")
+	contains(t, string(r.body), "<title>Rimokon</title>")
 	lacks(t, string(r.body), w.token)
-	equals(t, r.head.Get("Content-Security-Policy"), "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src 'self' https://i.ytimg.com; manifest-src 'self'")
+	equals(t, r.head.Get("Content-Security-Policy"), "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src 'self' https://i.ytimg.com; manifest-src 'self'; font-src 'self'")
 }
 
 func TestEveryAnswerIsKeptOutOfCachesFramesAndReferrers(t *testing.T) {
@@ -79,8 +79,8 @@ func TestTheManifestTheIconAndTheSendPageArePublic(t *testing.T) {
 	}
 	delete(manifest, "start_url")
 	jsonEqual(t, manifest, object{
-		"name": "Beam", "short_name": "Beam", "display": "standalone",
-		"background_color": "#080b17", "theme_color": "#080b17",
+		"name": "Rimokon", "short_name": "Rimokon", "display": "standalone",
+		"background_color": "#bcdccb", "theme_color": "#bcdccb",
 		"icons": []object{{"src": "/icon.svg", "sizes": "any", "type": "image/svg+xml"}},
 	})
 	r = w.req("GET", "/manifest.webmanifest", nil, headers{"Cookie": "beam_web=nope"})
@@ -93,6 +93,22 @@ func TestTheManifestTheIconAndTheSendPageArePublic(t *testing.T) {
 	equals(t, r.code, 200)
 	contains(t, string(r.body), "<title>Send to TV</title>")
 	equals(t, r.head.Get("Content-Security-Policy"), "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src 'self'")
+}
+
+func TestTheRemotesFontsComeFromBeamItself(t *testing.T) {
+	w := running(t)
+	body := string(w.req("GET", "/", nil, w.cookie()).body)
+	for _, name := range []string{"latin-500", "latin-800", "arabic"} {
+		path := "/fonts/" + name
+		contains(t, body, "url("+path+")")
+		r := w.req("GET", path, nil, nil)
+		equals(t, r.code, 200)
+		equals(t, r.head.Get("Content-Type"), "font/woff2")
+		equals(t, strings.HasPrefix(string(r.body), "wOF2"), true)
+	}
+	for _, path := range []string{"/fonts/", "/fonts/OFL.txt", "/fonts/../web.html"} {
+		equals(t, w.req("GET", path, nil, w.cookie()).code, 404)
+	}
 }
 
 func TestNothingElseIsThere(t *testing.T) {
@@ -212,7 +228,7 @@ func TestANewKeySignsEverybodyOut(t *testing.T) {
 	equals(t, p.Err, "")
 	w.rememberToken()
 	lacks(t, old["Cookie"], w.token)
-	prefix := "beam web is already running: it takes only this new link now, and every phone is signed out.\n\n" +
+	prefix := "rimokon web is already running: it takes only this new link now, and every phone is signed out.\n\n" +
 		"Open this on your phone (on the same Wi-Fi):\n\n  " + w.baseURL() + "/?t=" + w.token + "\n"
 	equals(t, strings.HasPrefix(p.Out, prefix), true)
 	lacks(t, p.Out, "Ctrl+C")
@@ -231,7 +247,7 @@ func TestANewKeySignsEverybodyOut(t *testing.T) {
 	equals(t, w.req("POST", "/api/status", "{}", w.cookie()).code, 200)
 	w.restore()
 	p = w.Beam("web", "--host", "127.0.0.1", "--port", w.port())
-	equals(t, strings.HasPrefix(p.Out, "beam web is already running.\n"), true)
+	equals(t, strings.HasPrefix(p.Out, "rimokon web is already running.\n"), true)
 	if strings.TrimSpace(read(t, w.Path(tokenFile))) != w.token {
 		t.Fatal("the existing key was replaced")
 	}

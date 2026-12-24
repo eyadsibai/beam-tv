@@ -39,7 +39,7 @@ func ask(t *testing.T, s *Sim, method, path, action, body string) (int, string, 
 	if action != "" {
 		req.Header.Set("SOAPACTION", action)
 	}
-	resp, err := (&http.Client{Timeout: 10 * time.Second}).Do(req)
+	resp, err := simtest.HTTP.Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}

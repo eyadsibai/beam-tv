@@ -143,7 +143,7 @@ func TestInput_InputMakesThisComputerTheActiveSource(t *testing.T) {
 
 func TestInput_InputTakesNoArgument(t *testing.T) {
 	h := newTV(t, "auto")
-	h.Beam("input", "2").Want(1, "", "cectv: over HDMI-CEC, input switches the TV to this computer: beam input\n")
+	h.Beam("input", "2").Want(1, "", "cectv: over HDMI-CEC, input switches the TV to this computer: rimokon input\n")
 	h.wantUntouched()
 }
 
@@ -242,7 +242,7 @@ func TestVolume_UpAndDownGoToTheTVWithoutOne(t *testing.T) {
 
 func TestVolume_ABadLevel(t *testing.T) {
 	h := newTV(t, "auto")
-	h.Beam("vol", "loud").Want(1, "", "cectv: usage: beam tv vol [N|up|down]\n")
+	h.Beam("vol", "loud").Want(1, "", "cectv: usage: rimokon tv vol [N|up|down]\n")
 	h.wantUntouched()
 }
 
@@ -315,7 +315,7 @@ func TestKeys_ABadNameSendsNothing(t *testing.T) {
 
 func TestKeys_NoKeys(t *testing.T) {
 	h := newTV(t, "auto")
-	h.Beam("key").Want(1, "", "cectv: usage: beam tv key UP|DOWN|LEFT|RIGHT|ENTER|BACK|HOME|... (several allowed)\n")
+	h.Beam("key").Want(1, "", "cectv: usage: rimokon tv key UP|DOWN|LEFT|RIGHT|ENTER|BACK|HOME|... (several allowed)\n")
 	h.wantUntouched()
 }
 
@@ -408,7 +408,7 @@ func TestAdapters_ANameThatIsntAnAdapter(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			h := newTV(t, c.adapter)
-			h.With(c.env).Beam("on").Want(1, "", "cectv: '"+c.name+"' isn't an adapter cec-client knows; see: beam adapters\n")
+			h.With(c.env).Beam("on").Want(1, "", "cectv: '"+c.name+"' isn't an adapter cec-client knows; see: rimokon adapters\n")
 			h.wantUntouched()
 		})
 	}
@@ -531,7 +531,7 @@ func TestAdapters_Find(t *testing.T) {
 	h.Beam("tv", "find", "--json").Want(0, usbJSON, "")
 	h.With(noAdapters).Beam("tv", "find").Want(0, noneFound, "")
 	h.With(noAdapters).Beam("tv", "find", "--json").Want(0, "[]\n", "")
-	h.Beam("tv", "find", "x").Want(1, "", "cectv: usage: beam tv find [--json]\n")
+	h.Beam("tv", "find", "x").Want(1, "", "cectv: usage: rimokon tv find [--json]\n")
 }
 
 // What HDMI-CEC can't do is beam's "can't", exit 2, as for every kind of TV; what beam doesn't
@@ -574,7 +574,7 @@ func TestUnsupported_PairAndClose(t *testing.T) {
 
 func TestUnsupported_Unknown(t *testing.T) {
 	h := newTV(t, "auto")
-	h.Beam("tv", "dance").Want(1, "", "cectv: unknown command 'dance'; see: beam tv --help\n")
+	h.Beam("tv", "dance").Want(1, "", "cectv: unknown command 'dance'; see: rimokon tv --help\n")
 	h.wantUntouched()
 }
 
@@ -592,7 +592,7 @@ func TestUnsupported_AppsAll(t *testing.T) {
 
 func TestUnsupported_Cast(t *testing.T) {
 	newTV(t, "auto").Beam("cast", "movie.mkv").Want(1, "", "beam: desk is controlled over HDMI-CEC, which can't cast; "+
-		"cast to another TV: beam -t <tv> cast ...\n")
+		"cast to another TV: rimokon -t <tv> cast ...\n")
 }
 
 func TestUnsupported_Devmode(t *testing.T) {

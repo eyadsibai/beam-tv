@@ -9,6 +9,7 @@ import (
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/naming"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/pair"
 )
 
@@ -46,11 +47,11 @@ func (c *command) pair(ctx context.Context, args []string) int {
 		if name == "" {
 			name = "current TV"
 		}
-		how := "to set up the TV at an address: beam setup <ip>"
+		how := "to set up the TV at an address: rimokon setup <ip>"
 		if there := c.tvAt(args[0]); there != "" {
-			how = fmt.Sprintf("the TV at %s is the %s: beam -t %s pair", args[0], there, there)
+			how = fmt.Sprintf("the TV at %s is the %s: rimokon -t %s pair", args[0], there, there)
 		}
-		fmt.Fprintf(c.stderr, "beam: beam pair takes no address for the %s (%s); %s\n", name, c.drv.Info().Kind, how)
+		fmt.Fprintf(c.stderr, "%s: rimokon pair takes no address for the %s (%s); %s\n", naming.Command(), name, c.drv.Info().Kind, how)
 		return 2
 	}
 	if p, ok := c.drv.(device.Pairer); ok {

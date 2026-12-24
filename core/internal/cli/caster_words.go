@@ -20,15 +20,18 @@ func (b *beam) casterWords(ctx context.Context, words []string) int {
 	args := words[1:]
 	switch words[0] {
 	case "gui":
-		return b.foregroundCommand(ctx, "omarchy-shell", "eyad.beam", "caster")
+		if len(args) != 0 {
+			return b.die("usage: rimokon gui   (the caster window, as rimokon cast --window)")
+		}
+		return b.openWindow(ctx, "cast", nil)
 	case "seek":
 		if len(args) != 1 {
-			return b.die("usage: beam seek <secs|M:SS|H:MM:SS>")
+			return b.die("usage: rimokon seek <secs|M:SS|H:MM:SS>")
 		}
 		return b.foregroundCommand(ctx, "cast", "seek", args[0])
 	}
 	if len(args) == 0 {
-		return b.die("usage: beam cast <file|dir|url>... | --library <id>...  or  beam cast pause|next|status|...  (beam cast --help)")
+		return b.die("usage: rimokon cast <file|dir|url>... | --library <id>...  or  rimokon cast pause|next|status|...  (rimokon cast --help)")
 	}
 	switch args[0] {
 	case "pause", "resume", "toggle", "seek", "next", "prev", "jump", "restart",
@@ -39,7 +42,7 @@ func (b *beam) casterWords(ctx context.Context, words []string) int {
 		!slices.ContainsFunc(args, func(arg string) bool {
 			return arg == "--to" || strings.HasPrefix(arg, "--to=") || arg == "--all"
 		}) {
-		return b.die(os.Getenv("BEAM_TV") + " is controlled over HDMI-CEC, which can't cast; cast to another TV: beam -t <tv> cast ...")
+		return b.die(os.Getenv("BEAM_TV") + " is controlled over HDMI-CEC, which can't cast; cast to another TV: rimokon -t <tv> cast ...")
 	}
 	if args[0] != "play" && args[0] != "add" {
 		args = append([]string{"play"}, args...)

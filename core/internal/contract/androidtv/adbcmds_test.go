@@ -25,22 +25,23 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/shared/installhint"
 )
 
-const adbHelp = "beam tv adb [status|setup|pair|connect|off]   network debugging (ADB) on the TV\n" +
-	"\n" +
-	"  beam tv adb [status]            whether it's set up and the TV answers\n" +
-	"  beam tv adb setup               walk through turning it on and connecting (asks questions)\n" +
-	"  beam tv adb pair [<ip>:]<port> <code>\n" +
-	"                                  Android 11+ Wireless debugging: pair with the port and the\n" +
-	"                                  6-digit code \"Pair device with pairing code\" shows, then connect\n" +
-	"                                  (on the connection port, found by itself or asked for; without\n" +
-	"                                  a terminal to ask, run beam tv adb connect <port> next)\n" +
-	"  beam tv adb connect [port]      connect (5555 for Network debugging; Wireless debugging shows\n" +
-	"                                  its own port under \"IP address & Port\") and save adb = true\n" +
-	"  beam tv adb off                 stop using it for this TV (turn it off on the TV too)\n" +
-	"\n" +
-	"Optional. It adds screenshots (shot, peek), the installed apps, what's playing and where,\n" +
-	"seeking, typing into any field, and Moonlight opening straight into beam screen.\n" +
-	"It needs adb, from Android's platform-tools; adb keeps its key in ~/.android.\n"
+const adbHelp = `rimokon tv adb [status|setup|pair|connect|off]  network debugging (ADB) on the TV
+
+  rimokon tv adb [status]         whether it's set up and the TV answers
+  rimokon tv adb setup            walk through turning it on and connecting (asks questions)
+  rimokon tv adb pair [<ip>:]<port> <code>
+                                  Android 11+ Wireless debugging: pair with the port and the
+                                  6-digit code "Pair device with pairing code" shows, then connect
+                                  (on the connection port, found by itself or asked for; without
+                                  a terminal to ask, run rimokon tv adb connect <port> next)
+  rimokon tv adb connect [port]   connect (5555 for Network debugging; Wireless debugging shows
+                                  its own port under "IP address & Port") and save adb = true
+  rimokon tv adb off              stop using it for this TV (turn it off on the TV too)
+
+Optional. It adds screenshots (shot, peek), the installed apps, what's playing and where,
+seeking, typing into any field, and Moonlight opening straight into rimokon screen.
+It needs adb, from Android's platform-tools; adb keeps its key in ~/.android.
+`
 
 // pngOf is a small PNG of one colour, as screencap writes.
 func pngOf(width, height int, c color.NRGBA) string {
@@ -69,7 +70,7 @@ func (h *home) adbStatus(rest string) string { return "adb:      " + h.Path("bin
 func TestADB_StatusNotSetUp(t *testing.T) {
 	h := newTV(t)
 	for _, args := range [][]string{{"tv", "adb"}, {"tv", "adb", "status"}} {
-		h.Beam(args...).Want(1, h.adbStatus("set up:   no (beam -t living tv adb setup)\n"), "")
+		h.Beam(args...).Want(1, h.adbStatus("set up:   no (rimokon -t living tv adb setup)\n"), "")
 	}
 }
 
@@ -92,7 +93,7 @@ func TestADB_StatusUnauthorized(t *testing.T) {
 	h.withADB(map[string]string{"devstate": "unauthorized", "serial": h.serial()})
 	h.Beam("tv", "adb", "status").Want(1, h.adbStatus("set up:   yes, "+h.serial()+"\n"), errf("the TV hasn't "+
 		"allowed this computer yet: accept \"Allow USB debugging?\" on the TV (tick \"Always allow\"), then try again. "+
-		"If no prompt shows: beam -t living tv adb setup"))
+		"If no prompt shows: rimokon -t living tv adb setup"))
 }
 
 func TestADB_StatusWithoutADBInstalled(t *testing.T) {
@@ -106,7 +107,7 @@ func TestADB_StatusWithoutADBInstalled(t *testing.T) {
 
 func TestADB_Connect(t *testing.T) {
 	h := newTV(t)
-	h.Beam("tv", "adb", "connect").Want(0, "network debugging is set up ("+h.serial()+"). Now: beam -t living tv "+
+	h.Beam("tv", "adb", "connect").Want(0, "network debugging is set up ("+h.serial()+"). Now: rimokon -t living tv "+
 		"shot, peek, apps, playing, seek\n", "")
 	h.wantFile(config, "default = 'living'\n"+h.table("living", line{adb: true}))
 	h.wantADB([]string{"devices"}, []string{"connect", h.serial()}, []string{"devices"})
@@ -114,7 +115,7 @@ func TestADB_Connect(t *testing.T) {
 
 func TestADB_ConnectOnAPort(t *testing.T) {
 	h := newTV(t)
-	h.Beam("tv", "adb", "connect", "37123").Want(0, "network debugging is set up ("+h.host+":37123). Now: beam -t "+
+	h.Beam("tv", "adb", "connect", "37123").Want(0, "network debugging is set up ("+h.host+":37123). Now: rimokon -t "+
 		"living tv shot, peek, apps, playing, seek\n", "")
 	h.wantFile(config, "default = 'living'\n"+h.table("living", line{adb: true})+"adbport = 37123\n")
 }
@@ -124,7 +125,7 @@ func TestADB_ConnectRefused(t *testing.T) {
 	h.adb(map[string]string{"connect": "failed to connect to '" + h.serial() + "': Connection refused"})
 	before := h.read(config)
 	h.Beam("tv", "adb", "connect").Want(1, "", errf("couldn't connect to adb at %s: failed to connect to '%s': "+
-		"Connection refused. Is network debugging on? (beam -t living tv adb setup)", h.serial(), h.serial()))
+		"Connection refused. Is network debugging on? (rimokon -t living tv adb setup)", h.serial(), h.serial()))
 	h.wantFile(config, before)
 }
 
@@ -133,14 +134,14 @@ func TestADB_ConnectRefusedWithEscapes(t *testing.T) {
 	h := newTV(t)
 	h.adb(map[string]string{"connect": "failed: \x1b[2J\x1b]0;x\x07no"})
 	h.Beam("tv", "adb", "connect").Want(1, "", errf("couldn't connect to adb at %s: failed: [2J]0;xno. Is network "+
-		"debugging on? (beam -t living tv adb setup)", h.serial()))
+		"debugging on? (rimokon -t living tv adb setup)", h.serial()))
 }
 
 func TestADB_PairWithoutATerminal(t *testing.T) {
 	// Paired, but with BEAM_NO_DISCOVERY adb isn't asked over mDNS for the port to connect on
 	h := newTV(t)
 	h.Beam("tv", "adb", "pair", "37099", "123456").Want(1, "paired.\n",
-		errf(`now connect with the port under "IP address & Port": beam -t living tv adb connect <port>`))
+		errf(`now connect with the port under "IP address & Port": rimokon -t living tv adb connect <port>`))
 	h.wantADB([]string{"pair", h.host + ":37099", "123456"})
 }
 
@@ -151,21 +152,21 @@ func TestADB_PairWrongCode(t *testing.T) {
 
 func TestADB_PairUsage(t *testing.T) {
 	h := newTV(t)
-	h.Beam("tv", "adb", "pair", "37099").Want(1, "", errf("usage: beam -t living tv adb pair [<ip>:]<port> <code>   "+
+	h.Beam("tv", "adb", "pair", "37099").Want(1, "", errf("usage: rimokon -t living tv adb pair [<ip>:]<port> <code>   "+
 		"(from \"Pair device with pairing code\")"))
 	h.Beam("tv", "adb", "pair", nowhere+":37099", "123456").Want(1, "", errf("that's %s, not this TV (%s)", nowhere, h.host))
 	h.wantADB()
 }
 
 func TestADB_SetupWithoutATerminal(t *testing.T) {
-	newTV(t).Beam("tv", "adb", "setup").Want(1, "", errf("setup asks questions; without a terminal use: beam -t "+
-		"living tv adb pair ... / beam -t living tv adb connect"))
+	newTV(t).Beam("tv", "adb", "setup").Want(1, "", errf("setup asks questions; without a terminal use: rimokon -t "+
+		"living tv adb pair ... / rimokon -t living tv adb connect"))
 }
 
 func TestADB_Off(t *testing.T) {
 	h := newTV(t)
 	h.withADB(nil)
-	h.Beam("tv", "adb", "off").Want(0, "Beam no longer uses network debugging on this TV; turn it off on the TV "+
+	h.Beam("tv", "adb", "off").Want(0, "Rimokon no longer uses network debugging on this TV; turn it off on the TV "+
 		"too (Developer options), if nothing else uses it\n", "")
 	h.wantFile(config, "default = 'living'\n"+h.table("living", line{}))
 	h.wantADB([]string{"disconnect", h.serial()})
@@ -180,7 +181,7 @@ func TestADB_AndroidTVHostElsewhere(t *testing.T) {
 	h.withADB(nil)
 	elsewhere := h.with("ANDROIDTV_HOST=" + nowhere)
 	elsewhere.Beam("tv", "adb", "connect").Want(1, "", errf("network debugging is set up for the configured TV; "+
-		"pick it with beam -t <name>, not ANDROIDTV_HOST"))
+		"pick it with rimokon -t <name>, not ANDROIDTV_HOST"))
 	elsewhere.Beam("tv", "shot").Want(1, "", needsADB("shot"))
 }
 
@@ -469,7 +470,7 @@ func TestPlaying_SeekNothingPlaying(t *testing.T) {
 
 func TestPlaying_SeekUsage(t *testing.T) {
 	h := newTV(t)
-	h.Beam("tv", "seek").Want(1, "", errf("usage: beam tv seek <secs|M:SS|H:MM:SS|+N|-N>"))
+	h.Beam("tv", "seek").Want(1, "", errf("usage: rimokon tv seek <secs|M:SS|H:MM:SS|+N|-N>"))
 	h.Beam("tv", "seek", "soon").Want(1, "", errf("not a time: 'soon' (seconds, M:SS or H:MM:SS)"))
 }
 
@@ -490,7 +491,7 @@ func TestPlaying_Close(t *testing.T) {
 }
 
 func TestPlaying_CloseUsage(t *testing.T) {
-	newTV(t).Beam("tv", "close").Want(1, "", errf("usage: beam tv close <name|package>"))
+	newTV(t).Beam("tv", "close").Want(1, "", errf("usage: rimokon tv close <name|package>"))
 }
 
 func TestPlaying_Moonlight(t *testing.T) {
@@ -523,5 +524,5 @@ func TestPlaying_MoonlightWithoutADB(t *testing.T) {
 		"Desktop\n", "")
 	h.Beam("tv", "moonlight").Want(0, "opened Moonlight\n", "")
 	h.wantLaunches(market+"com.limelight", market+"com.limelight")
-	h.Beam("tv", "moonlight", "one").Want(1, "", errf("usage: beam tv moonlight [<host-uuid> <app-id>]"))
+	h.Beam("tv", "moonlight", "one").Want(1, "", errf("usage: rimokon tv moonlight [<host-uuid> <app-id>]"))
 }

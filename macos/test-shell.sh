@@ -3,6 +3,29 @@
 # macOS only: Shell.swift uses Darwin's process table.
 set -euo pipefail
 cd "$(dirname "$0")"
+repetitions=${BEAM_SHELLTEST_REPETITIONS:-1}
+if [[ ! $repetitions =~ ^([1-9]|10)$ ]]; then
+    echo "BEAM_SHELLTEST_REPETITIONS must be an integer from 1 to 10" >&2
+    exit 2
+fi
 out=$(mktemp -d)
-swiftc -o "$out/shelltests" Sources/Beam/Shell.swift Sources/Beam/Pin.swift Sources/Beam/ActionError.swift Tests/ShellTests/main.swift
-"$out/shelltests"
+trap 'rm -rf -- "$out"' EXIT
+swiftc -o "$out/shelltests" Sources/Beam/Shell.swift Sources/Beam/Pin.swift Sources/Beam/ActionError.swift Sources/Beam/SpeakerOutput.swift Tests/ShellTests/main.swift
+# A deliberately stalled case must fail with its own name before the full
+# suite runs. Native Swift CI exercises the watchdog itself on every run.
+witness_status=0
+"$out/shelltests" --watchdog-witness > "$out/watchdog.log" 2>&1 || witness_status=$?
+cat "$out/watchdog.log"
+if [[ $witness_status != 124 ]] ||
+    ! grep -Fxq 'START diagnostic stall witness' "$out/watchdog.log" ||
+    ! grep -Fxq 'FAIL ShellTests watchdog timed out while running: diagnostic stall witness' "$out/watchdog.log"; then
+    echo "ShellTests watchdog witness failed (exit $witness_status)" >&2
+    exit 1
+fi
+for ((attempt = 1; attempt <= repetitions; attempt++)); do
+    printf 'ShellTests run %d/%d\n' "$attempt" "$repetitions"
+    "$out/shelltests"
+done
+
+# The native Swift remote receives volume/mute updates from a sealed LG simulator.
+BEAM_MAC_SWIFT_VOLUME=1 BEAM_CONTRACT_STRICT=1 go -C ../core test -count=1 -run '^TestMacPipeVolumeSimulator$' -v ./internal/contract/frontend

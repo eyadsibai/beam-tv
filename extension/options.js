@@ -1,4 +1,4 @@
-// Pairing: the link beam web prints (or its parts), checked against beam web before it's kept.
+// Pairing: the link rimokon web prints (or its parts), checked against rimokon web before it's kept.
 import { api, bookmarklet, getPairing, getSettings, listTVs, parsePairing } from "./common.js";
 
 const $ = (id) => document.getElementById(id);
@@ -31,13 +31,13 @@ $("pair").addEventListener("click", async () => {
     return;
   }
   $("pair").disabled = true;
-  say("Checking with beam web…");
+  say("Checking with rimokon web…");
   try {
     const data = await listTVs(pairing);
     await api.storage.local.set({ base: pairing.base, token: pairing.token, last: null });
     const tvs = (data.tvs || []).map((t) => t.name);
-    say(`Paired with beam web at ${pairing.base}.` +
-        (tvs.length ? ` TVs: ${tvs.join(", ")}.` : " It has no TVs set up yet: run beam setup there."), "good");
+    say(`Paired with rimokon web at ${pairing.base}.` +
+        (tvs.length ? ` TVs: ${tvs.join(", ")}.` : " It has no TVs set up yet: run rimokon setup there."), "good");
     showPaired(pairing);
   } catch (e) {
     say(e.message, "bad");
@@ -58,6 +58,6 @@ $("oneClick").addEventListener("change", () => api.storage.local.set({ oneClick:
 (async () => {
   const pairing = await getPairing();
   showPaired(pairing);
-  if (pairing) say(`Paired with beam web at ${pairing.base}.`, "good");
+  if (pairing) say(`Paired with rimokon web at ${pairing.base}.`, "good");
   $("oneClick").checked = (await getSettings()).oneClick;
 })();

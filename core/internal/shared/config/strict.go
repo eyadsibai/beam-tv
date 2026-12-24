@@ -35,8 +35,8 @@ func (e NotPlain) ForLog() string {
 const RedactSettingValuesEnv = "BEAM_CORE_REDACT_SETTING_VALUES"
 
 const (
-	notRun      = "settings are plain values, which Beam doesn't run as shell"
-	notALine    = "settings are plain NAME=value lines, comments and blank lines, which Beam doesn't run as shell; this one isn't"
+	notRun      = "settings are plain values, which Rimokon doesn't run as shell"
+	notALine    = "settings are plain NAME=value lines, comments and blank lines, which Rimokon doesn't run as shell; this one isn't"
 	writeItOut  = notRun + ": write the value out, as %s=value"
 	writeItAs   = notRun + ": write it as %s"
 	theEnvs     = notRun + ": %s is the environment's, not a setting; set it there instead"

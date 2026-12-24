@@ -26,7 +26,7 @@ func decode(t *testing.T, text string, v any) {
 }
 
 const deviceListHelp = "If the prompt didn't appear, remove Beam from the TV's Settings > General > External Device Manager > " +
-	"Device Connect Manager > Device List, then pair again. Deleting Beam's token doesn't clear that list.\n"
+	"Device Connect Manager > Device List, then pair again. Deleting Rimokon's token doesn't clear that list.\n"
 
 func TestPairing_PairSavesAPrivateToken(t *testing.T) {
 	h := newTV(t) // over the token it had
@@ -111,7 +111,7 @@ func TestSetupChecksSamsungPairing(t *testing.T) {
 			"same TV", 1, 1, "10203040", "pairing failed"},
 		{"different override", to{}, nowhere, 1, 0, "10203040", "SAMSUNGTV_HOST points at a different TV"},
 		{"unanswered prompt", to{"forget": true, "pairing": "timeout"},
-			"", 1, 1, "10203040", "timed out; run beam setup again and accept it on the TV\n" + deviceListHelp},
+			"", 1, 1, "10203040", "timed out; run rimokon setup again and accept it on the TV\n" + deviceListHelp},
 		{"closed remote", to{"power": "standby"}, "", 1, 0, "10203040", "couldn't check pairing"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -351,7 +351,7 @@ func TestPairing_PairWithAnAddressThatCantBeSaved(t *testing.T) {
 						must(t, os.Chmod(h.Path(path), mode))
 					}
 				}()
-				h.Beam("pair", h.host).WantMatch(1, regexp.QuoteMeta(prompt), "samsungtv: can't save the TV in Beam's settings: .+\n")
+				h.Beam("pair", h.host).WantMatch(1, regexp.QuoteMeta(prompt), "samsungtv: can't save the TV in Rimokon's settings: .+\n")
 			})
 		})
 	}
@@ -364,7 +364,7 @@ func TestPairing_PairWithAnAddressWhenTheConfigIsReadOnly(t *testing.T) {
 	h.tv(nowhere)
 	must(t, os.Chmod(h.Path(config), 0o400))
 	h.Beam("pair", h.host).Want(0, prompt+"paired.\nyour config ("+h.Path(config)+
-		") is read-only and still picks living: set default = \"samsung\" in that file, or name the TV (beam -t samsung ...)\n", "")
+		") is read-only and still picks living: set default = \"samsung\" in that file, or name the TV (rimokon -t samsung ...)\n", "")
 	h.Beam("-t", "samsung", "vol").Want(0, "15\n", "")
 }
 
@@ -372,7 +372,7 @@ func TestPairing_PairWithAnAddressAndSamsungtvHostIsRefused(t *testing.T) {
 	h := newTV(t)
 	h.wantUnchanged(func() {
 		h.with("SAMSUNGTV_HOST="+h.host).Beam("tv", "pair", h.host).Want(1, "", "samsungtv: SAMSUNGTV_HOST and an address to pair both "+
-			"name a TV; unset SAMSUNGTV_HOST, or run beam pair without an address\n")
+			"name a TV; unset SAMSUNGTV_HOST, or run rimokon pair without an address\n")
 	})
 	h.wantPrompts(0)
 }

@@ -177,7 +177,7 @@ func TestApps_TheTVOff(t *testing.T) {
 	h.noMAC()
 	h.sim.Set(to{"power": "standby"})
 	h.with(noWOL).Beam("app", "netflix").Want(1, "",
-		"samsungtv: no MAC address saved yet; run beam status once while the TV is on\n")
+		"samsungtv: no MAC address saved yet; run rimokon status once while the TV is on\n")
 	h.wantProbes()
 	h.wantLaunches()
 }
@@ -351,7 +351,7 @@ func TestApps_SDBListTooLarge(t *testing.T) {
 	h := newTV(t)
 	h.ConfigTOML("default = 'living'\n[tv.living]\nsdb = true\nkind = 'samsung'\nhost = '" + (h.host) + "'\n")
 	h.Stub("sdb", `head -c 3000000 /dev/zero | tr '\0' x`)
-	h.Beam("tv", "apps", "--all").Want(1, "", "samsungtv: sdb's app list is larger than Beam reads (2 MiB)\n")
+	h.Beam("tv", "apps", "--all").Want(1, "", "samsungtv: sdb's app list is larger than Rimokon reads (2 MiB)\n")
 	h.wantListAsks(0)
 }
 
@@ -380,7 +380,7 @@ func TestLinks_YouTubeFromStdin(t *testing.T) {
 func TestLinks_YouTubeUsageAndBadLinks(t *testing.T) {
 	h := newTV(t)
 	h.Beam("youtube", "not a link").Want(1, "", "samsungtv: can't find a YouTube video id in the link\n")
-	h.Beam("tv", "youtube").Want(1, "", "samsungtv: usage: beam tv youtube <url|id> | --stdin\n")
+	h.Beam("tv", "youtube").Want(1, "", "samsungtv: usage: rimokon tv youtube <url|id> | --stdin\n")
 	h.wantLaunches()
 }
 
@@ -397,7 +397,7 @@ func TestLinks_Open(t *testing.T) {
 func TestLinks_OpenUsage(t *testing.T) {
 	h := newTV(t)
 	for _, args := range [][]string{{"open"}, {"tv", "open"}, {"open", "a", "b"}, {"open", "--stdin", "x"}} {
-		h.Beam(args...).Want(1, "", "samsungtv: usage: beam tv open <url> | --stdin\n")
+		h.Beam(args...).Want(1, "", "samsungtv: usage: rimokon tv open <url> | --stdin\n")
 	}
 	h.wantLaunches()
 }

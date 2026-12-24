@@ -58,6 +58,16 @@ func ciWorkflowRead(t *testing.T, path string) ciWorkflowSource {
 	return ciWorkflowSource{head, jobs, raw}
 }
 
+func TestRetiredBeamCoreStubIsGone(t *testing.T) {
+	const stub = "tests/stubs/beam-core"
+	if _, err := os.Lstat(filepath.Join(packagingRoot(t), stub)); !os.IsNotExist(err) {
+		t.Errorf("retired stub %s still exists or cannot be inspected: %v", stub, err)
+	}
+	for _, path := range []string{".github/workflows/ci.yml", "CONTRIBUTING.md"} {
+		ciWorkflowExcludes(t, path, ciPlanRead(t, path), stub)
+	}
+}
+
 func ciWorkflowContains(t *testing.T, where, text string, snippets ...string) {
 	t.Helper()
 	for _, want := range snippets {
@@ -112,7 +122,7 @@ func TestCIWorkflowSchedulingPolicy(t *testing.T) {
 	})
 	t.Run("jobs_skipped_only_by_plan", func(t *testing.T) {
 		fixed := map[string]string{"plan": "", "checks": "", "test": "always()", "macos": "always()"}
-		by := map[string]string{"go": "code", "go-minimum": "code", "contract-one-loopback": "code", "release-arm64": "arm", "contract-go": "full", "e2e": "full",
+		by := map[string]string{"go": "code", "linux-app": "code", "go-minimum": "code", "contract-one-loopback": "code", "release-arm64": "arm", "contract-go": "full", "e2e": "full",
 			"nix": "pkg", "distros": "pkg", "macos-unit": "mac", "macos-contract-go": "mac", "macos-app": "mac", "homebrew": "mac"}
 		want := maps.Clone(fixed)
 		for name, out := range by {
@@ -163,7 +173,7 @@ func TestCIWorkflowSchedulingPolicy(t *testing.T) {
 		const unpack = `tar -xJf "$archive" -C "$RUNNER_TEMP" shellcheck-v0.11.0/shellcheck`
 		const binary = `"$RUNNER_TEMP/shellcheck-v0.11.0/shellcheck"`
 		proofLines(t, shellcheck, `archive="$RUNNER_TEMP/shellcheck-v0.11.0.linux.x86_64.tar.xz"`, fetch, verify, unpack,
-			binary+` scripts/tv-emulator tests/e2e/run scripts/distro-check install.sh packaging/aur/install-files.sh packaging/aur/check-files.sh .local/share/bash-completion/completions/beam tests/stubs/beam-core tests/own-network.sh .github/ci-plan.sh .github/apt-install.sh .github/linux-check.sh`)
+			binary+` scripts/tv-emulator tests/e2e/run scripts/distro-check install.sh packaging/aur/install-files.sh packaging/aur/check-files.sh packaging/aur/check-upgrade.sh packaging/aur/check-arm64.sh .local/share/bash-completion/completions/beam tests/own-network.sh .github/ci-plan.sh .github/apt-install.sh .github/apt-media-cache-key.sh .github/linux-check.sh`)
 		if strings.Index(shellcheck, fetch) >= strings.Index(shellcheck, verify) || strings.Index(shellcheck, verify) >= strings.Index(shellcheck, unpack) || strings.Index(shellcheck, unpack) >= strings.Index(shellcheck, binary) {
 			t.Error("native ShellCheck must verify the pinned archive before unpacking and running it")
 		}
@@ -191,8 +201,8 @@ func TestCIWorkflowSchedulingPolicy(t *testing.T) {
 	t.Run("one_loopback_beside_go", func(t *testing.T) {
 		job := w.jobs["contract-one-loopback"]
 		ciWorkflowExcludes(t, "normal Go", w.jobs["go"], "BEAM_TEST_ONE_LOOPBACK")
-		if !regexp.MustCompile(`(?m)^        run: BEAM_CONTRACT_STRICT=1 BEAM_TEST_OWN_NETWORK=1 BEAM_TEST_ONE_LOOPBACK=1 go test -timeout [0-9]+m \./internal/contract/\.\.\.$`).MatchString(job) {
-			t.Error("one-loopback contracts need their own strict timed command")
+		if err := validateCasterContractMatrix(job, "loopback"); err != nil {
+			t.Error(err)
 		}
 		ciWorkflowContains(t, "one-loopback", job, "        working-directory: core\n",
 			"sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0\n",
@@ -210,8 +220,10 @@ func TestCIWorkflowSchedulingPolicy(t *testing.T) {
 		}
 	})
 	t.Run("packaged_go_artifacts", func(t *testing.T) {
+		if err := validateCasterContractMatrix(w.jobs["contract-go"], "normal"); err != nil {
+			t.Error(err)
+		}
 		for _, tc := range []struct{ name, body, artifact string }{
-			{"Linux CI", w.jobs["contract-go"], `"$GITHUB_WORKSPACE/.local/bin/beam"`},
 			{"Nix", ciNixCheckPhase(t), "${beam-core}/bin/beam"},
 		} {
 			var runs [][]string
@@ -246,7 +258,7 @@ func TestCIWorkflowSchedulingPolicy(t *testing.T) {
 		step, _, _ := strings.Cut(tail, "\n      - ")
 		const selected = "^(TestStatus|TestStatus_JSONNamesTheAppOnScreen|TestStatusJSON|TestVolume)$"
 		ciWorkflowContains(t, "overlapping fixed-port check", step,
-			"if: needs.plan.outputs.twice != 'false'", "working-directory: core", "BEAM_BIN: ${{ github.workspace }}/.local/bin/beam",
+			"if: needs.plan.outputs.twice != 'false' && matrix.shard == 'other'", "working-directory: core", "BEAM_BIN: ${{ github.workspace }}/.local/bin/beam",
 			`BEAM_CONTRACT_STRICT: "1"`, `BEAM_TEST_OWN_NETWORK: "1"`, "selected='"+selected+"'", "& one=$!", "& two=$!", "wait \"$one\" || status=1", "wait \"$two\" || status=1", "exit \"$status\"")
 		ciWorkflowExcludes(t, "overlapping fixed-port check", step, "BEAM_IMPL", "test-shards.py")
 		if strings.Count(step, `go test -count=1 -p 1 -v -run "$selected" ./internal/contract/lg ./internal/contract/dlna`) != 2 {
@@ -412,17 +424,17 @@ func TestCIWorkflowRequiredGateVerdicts(t *testing.T) {
 		}
 	}
 	t.Run("linux", func(t *testing.T) {
-		ok := map[string]string{"plan": "success", "checks": "success", "go": "success", "go_minimum": "success", "contract_go": "success", "contract_one_loopback": "success", "e2e": "success", "distros": "success", "release_arm64": "skipped", "pkg": "true", "code": "true", "full": "true", "arm": "false", "draft": "false"}
+		ok := map[string]string{"plan": "success", "checks": "success", "go": "success", "go_minimum": "success", "linux_app": "success", "contract_go": "success", "contract_one_loopback": "success", "e2e": "success", "distros": "success", "release_arm64": "skipped", "pkg": "true", "code": "true", "full": "true", "arm": "false", "draft": "false"}
 		arm := maps.Clone(ok)
 		maps.Copy(arm, map[string]string{"release_arm64": "success", "arm": "true"})
 		docs := maps.Clone(ok)
-		maps.Copy(docs, map[string]string{"go": "skipped", "go_minimum": "skipped", "contract_go": "skipped", "contract_one_loopback": "skipped", "e2e": "skipped", "distros": "skipped", "pkg": "false", "code": "false", "full": "false"})
+		maps.Copy(docs, map[string]string{"go": "skipped", "go_minimum": "skipped", "linux_app": "skipped", "contract_go": "skipped", "contract_one_loopback": "skipped", "e2e": "skipped", "distros": "skipped", "pkg": "false", "code": "false", "full": "false"})
 		draft := maps.Clone(ok)
 		maps.Copy(draft, map[string]string{"contract_go": "skipped", "e2e": "skipped", "distros": "skipped", "pkg": "false", "full": "false", "draft": "true", "event_draft": "true"})
 		for _, values := range []map[string]string{ok, arm, docs, draft} {
 			assert(t, "test", values, true)
-			for _, job := range []string{"plan", "checks", "go", "go_minimum", "contract_go", "contract_one_loopback", "e2e", "distros", "release_arm64"} {
-				for _, result := range []string{"failure", "cancelled", "skipped", "success"} {
+			for _, job := range []string{"plan", "checks", "go", "go_minimum", "linux_app", "contract_go", "contract_one_loopback", "e2e", "distros", "release_arm64"} {
+				for _, result := range []string{"failure", "cancelled", "skipped", "success", ""} {
 					if result != values[job] {
 						assert(t, "test", ciGateChanged(values, job, result), false)
 					}

@@ -748,7 +748,7 @@ func volFailsFast(ctx context.Context, r *runner, reachable bool) error {
 // offVolFailure checks how beam tv vol failed with the TV off: within
 // offVolWait, once, and saying what to do.
 func offVolFailure(result Result, took time.Duration) error {
-	const hint = "Is it on? Try: beam on"
+	const hint = "Is it on? Try: rimokon on"
 	if result.Code == 0 {
 		return errors.New("beam tv vol exited 0 with the TV off")
 	}

@@ -1,4 +1,4 @@
-# fish completion for dlna (Beam: https://github.com/eyadsibai/beam-tv)
+# fish completion for dlna (Beam: https://github.com/eyadsibai/rimokon)
 complete -c dlna -f
 complete -c dlna -n __fish_use_subcommand -a cast -d 'Serve a video file and play it on the TV'
 complete -c dlna -n __fish_use_subcommand -a seek -d 'Jump to a point'

@@ -22,10 +22,11 @@ func simulatorOnly(reason string) func(context.Context, *runner, io.Writer) erro
 	return func(context.Context, *runner, io.Writer) error { return skipped{reason} }
 }
 
-// The generic real-TV suite is the directed journeys and ten more. Its
+// The generic real-TV suite is the directed journeys and fifteen more. Its
 // power journeys require the same wake opt-in. The screenshot, public
 // YouTube, 4K, peek and Developer Mode cases are individually authorized;
-// the four simulator-only cases skip.
+// the four simulator-only cases skip, and the timing ones run only when
+// BEAM_E2E_RUN names them.
 var genericJourneys = append(append([]journey{}, directedJourneys...),
 	journey{"power_off_with_quick_start_is_standby", simulatorOnly("whether a real TV has Quick Start+ on is its own setting")},
 	journey{"sleep_timer_turns_the_tv_off", simulatorOnly("this one lets the timer fire")},
@@ -37,6 +38,12 @@ var genericJourneys = append(append([]journey{}, directedJourneys...),
 	journey{"cast_a_converted_4k60_link", castConverted4K},
 	journey{"peek_then_ctrl_c", peekThenInterrupt},
 	journey{"devmode_status_is_read_only", developerModeJourney},
+	// Without "cast" in their names, BEAM_E2E_RUN=cast doesn't add their 8 minutes.
+	journey{"timing_of_starts", castStarts(3)},
+	journey{"timing_of_pauses", castTiming(timePauses(10))},
+	journey{"timing_of_quick_pauses", castTiming(timeQuickPauses(3))},
+	journey{"timing_of_seeks", castTiming(timeSeeks(90, 40, 120, 60, 150, 80, 130, 35, 117, 70))},
+	journey{"timing_of_seeks_then_pauses", castTiming(timeSeeksThenPauses(90, 40, 120, 60))},
 )
 
 func pngFile(path string) error {

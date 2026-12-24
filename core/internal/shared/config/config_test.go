@@ -88,7 +88,7 @@ func TestKeys(t *testing.T) {
 	dir := sandbox(t)
 	os.MkdirAll(filepath.Dir(ConfigFile()), 0o700)
 	os.WriteFile(ConfigFile(), []byte("default = 'den'\n[tv.den]\nkind = 'lg'\nhost = '127.0.0.2'\n"), 0o600)
-	if got, err := TVSecret("lg", "client-key"); err != nil || got != filepath.Join(dir, "config", "beam", "keys", "den.lg-client-key") {
+	if got, err := TVSecret("lg", "client-key"); err != nil || got != filepath.Join(dir, "config", "rimokon", "keys", "den.lg-client-key") {
 		t.Errorf("TVSecret = %s, %v", got, err)
 	}
 	if got, err := TVSecret("samsung", "token"); err != nil || filepath.Base(got) != "samsung.samsung-token" {

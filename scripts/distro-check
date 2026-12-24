@@ -96,7 +96,7 @@ doc="$src/docs/install.md"
 user=beam-check
 
 # The guide's commands for package manager $1 (apt or dnf), as this check runs them: the
-# ```sh block right after its marker line, without the closing `beam setup` (it asks
+# ```sh block right after its marker line, without the closing `rimokon setup` (it asks
 # questions; the check sets up a simulator instead), cloning this checkout
 guide_block() {
   local pm="$1" block
@@ -106,10 +106,10 @@ guide_block() {
     found == 2 && /^```$/ { exit }
     found == 2 { print }' "$doc")
   [[ -n $block ]] || { echo "distro-check: no '<!-- distro-check: $pm -->' line followed by a \`\`\`sh block in $doc" >&2; return 1; }
-  [[ $(tail -n 1 <<<"$block") == "beam setup" ]] || { echo "distro-check: the $pm block doesn't end in beam setup" >&2; return 1; }
+  [[ $(tail -n 1 <<<"$block") == "rimokon setup" ]] || { echo "distro-check: the $pm block doesn't end in rimokon setup" >&2; return 1; }
   block=$(sed '$d' <<<"$block")
-  grep -q 'https://github.com/eyadsibai/beam-tv.git' <<<"$block" || { echo "distro-check: the $pm block doesn't clone Beam" >&2; return 1; }
-  printf '%s\n' "${block//https:\/\/github.com\/eyadsibai\/beam-tv.git/$(printf %q "$src")}"
+  grep -q 'https://github.com/eyadsibai/rimokon.git' <<<"$block" || { echo "distro-check: the $pm block doesn't clone Rimokon" >&2; return 1; }
+  printf '%s\n' "${block//https:\/\/github.com\/eyadsibai\/rimokon.git/$(printf %q "$src")}"
 }
 
 case ${1:-} in
@@ -164,7 +164,7 @@ test ! -e "/home/$user/.config/omarchy/extensions/omarchy-menu.jsonc"
 # A new terminal: what the guide installed is on PATH there
 as_user 'command -v beam ffmpeg ffprobe
 beam --help >/tmp/help.txt  # not piped into grep -q, whose early exit fails it under pipefail
-grep -q "beam help <command>" /tmp/help.txt
+grep -q "rimokon help <command>" /tmp/help.txt
 beam tvs'
 
 echo "::group::beam doctor"
@@ -193,7 +193,7 @@ echo "::endgroup::"
 
 echo "::group::an LG TV simulator on 127.0.0.1"
 # The Go simulator on loopback; the container has its own network namespace.
-as_user 'cd ~/dev/beam-tv/core
+as_user 'cd ~/dev/rimokon/core
 GOPROXY=off go build -o /tmp/beam-check-lg-sim ./cmd/lg-sim
 nohup /tmp/beam-check-lg-sim --host 127.0.0.1 </dev/null >/tmp/lgtv_sim.log 2>&1 &
 echo "$!" >/tmp/beam-check-lg-sim.pid'

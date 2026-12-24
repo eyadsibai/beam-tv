@@ -251,20 +251,21 @@ func (c cast) answer() []byte {
 	}
 	service := "_googlecast._tcp.local"
 	inst := dnsName(strings.ReplaceAll(c.model, " ", "-") + "-" + c.uid + "." + service)
-	record := func(owner []byte, kind uint16, data []byte) []byte {
-		b := binary.BigEndian.AppendUint16(slices.Clone(owner), kind)
-		b = binary.BigEndian.AppendUint16(b, 1)
-		b = binary.BigEndian.AppendUint32(b, 120)
-		b = binary.BigEndian.AppendUint16(b, uint16(len(data)))
-		return append(b, data...)
-	}
 	var txt []byte
 	for _, s := range []string{"id=" + c.uid, "md=" + c.model, "fn=" + c.name, "ca=" + c.caps} {
 		txt = append(append(txt, byte(len(s))), s...)
 	}
 	srv := append([]byte{0, 0, 0, 0, byte(c.port >> 8), byte(c.port)}, dnsName("cast.local")...)
 	head := []byte{0, 0, 0x84, 0, 0, 0, 0, 1, 0, 0, 0, 2}
-	return slices.Concat(head, record(dnsName(service), 12, inst), record(inst, 16, txt), record(inst, 33, srv))
+	return slices.Concat(head, mdnsRecord(dnsName(service), 12, inst), mdnsRecord(inst, 16, txt), mdnsRecord(inst, 33, srv))
+}
+
+func mdnsRecord(owner []byte, kind uint16, data []byte) []byte {
+	b := binary.BigEndian.AppendUint16(slices.Clone(owner), kind)
+	b = binary.BigEndian.AppendUint16(b, 1)
+	b = binary.BigEndian.AppendUint32(b, 120)
+	b = binary.BigEndian.AppendUint16(b, uint16(len(data)))
+	return append(b, data...)
 }
 
 func or(s, otherwise string) string {
@@ -277,6 +278,9 @@ func or(s, otherwise string) string {
 // castQuestion is beam's mDNS question: PTR, class IN, with the bit that asks for the answer
 // to come straight back.
 var castQuestion = slices.Concat([]byte{0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0}, dnsName("_googlecast._tcp.local"), []byte{0, 12, 0x80, 1})
+var androidQuestion = slices.Concat([]byte{0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0}, dnsName("_androidtvremote2._tcp.local"), []byte{0, 12, 0x80, 1})
+var sonosQuestion = slices.Concat([]byte{0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0}, dnsName("_sonos._tcp.local"), []byte{0, 12, 0x80, 1})
+var heosQuestion = slices.Concat([]byte{0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0}, dnsName("_heos-audio._tcp.local"), []byte{0, 12, 0x80, 1})
 
 func castDevice(ip string, c cast) contract.Device {
 	return contract.Device{IP: ip, MDNS: [][]byte{c.answer()}}

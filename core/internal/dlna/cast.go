@@ -289,7 +289,7 @@ func follow(ctx context.Context, o *out, ctrl, host string, srv *server, tty boo
 	}
 	if !srv.fetched.Load() {
 		o.print(fmt.Sprintf("\nThe TV hasn't fetched the file after 60s. The firewall is probably blocking it.\n"+
-			"Fix it once with:  beam firewall   (or: sudo ufw allow from %s to any port %d)\n"+
+			"Fix it once with:  rimokon firewall   (or: sudo ufw allow from %s to any port %d)\n"+
 			"Still waiting; Ctrl-C to stop.\n", host, port))
 	}
 	// Follow playback; once the TV has stopped (the video ended, or another app took over)

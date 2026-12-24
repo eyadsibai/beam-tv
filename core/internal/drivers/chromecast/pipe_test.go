@@ -17,9 +17,10 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/castv2"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/castv2/casttest"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/jsonv"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/textfmt"
 )
 
 // helper is the pipe, running against a fake device.
@@ -868,7 +869,7 @@ func TestPipeLines(t *testing.T) {
 func TestTenths(t *testing.T) {
 	for n, want := range map[castv2.Number]string{{Value: 0}: "0", {Value: 0, Whole: true}: "0", {Value: 600, Whole: true}: "600",
 		{Value: 600}: "600.0", {Value: 0.25}: "0.2", {Value: 0.35}: "0.3", {Value: 5400.06}: "5400.1", {Value: 0.04}: "0.0"} {
-		if got := py.Dumps(tenths(n), true); got != want {
+		if got := jsonv.Dumps(tenths(n), true); got != want {
 			t.Errorf("%+v: %s, want %s", n, got, want)
 		}
 	}
@@ -879,8 +880,8 @@ func TestTenths(t *testing.T) {
 // pipe serves requests from in, JSON lines (Session.Do's), until it ends or ctx does: what
 // beam-core chromecast-pipe was, for the Python cast. The tests drive the caster through it.
 func pipe(ctx context.Context, host string, in io.Reader, out io.Writer) int {
-	say := func(o *py.Object) bool {
-		_, err := io.WriteString(out, py.Dumps(o, true)+"\n")
+	say := func(o *jsonv.Object) bool {
+		_, err := io.WriteString(out, jsonv.Dumps(o, true)+"\n")
 		return err == nil
 	}
 	// the real Connect: the name and model it gives, and its words when it can't connect
@@ -889,12 +890,12 @@ func pipe(ctx context.Context, host string, in io.Reader, out io.Writer) int {
 		if ctx.Err() != nil {
 			return 130
 		}
-		say(py.NewObject().Set("ready", false).Set("error", err.Error()))
+		say(jsonv.NewObject().Set("ready", false).Set("error", err.Error()))
 		return 1
 	}
 	defer sess.Close()
 	s := sess.caster
-	if !say(py.NewObject().Set("ready", true).Set("name", sess.Name).Set("model", sess.Model)) {
+	if !say(jsonv.NewObject().Set("ready", true).Set("name", sess.Name).Set("model", sess.Model)) {
 		return 0
 	}
 	lines := make(chan []byte)
@@ -925,10 +926,10 @@ func pipe(ctx context.Context, host string, in io.Reader, out io.Writer) int {
 		if !more {
 			return 0
 		}
-		if py.Strip(string(line)) == "" {
+		if textfmt.Strip(string(line)) == "" {
 			continue
 		}
-		reply := make(chan *py.Object, 1)
+		reply := make(chan *jsonv.Object, 1)
 		go func() { reply <- s.reply(ctx, line) }()
 		select {
 		case r := <-reply:
@@ -942,18 +943,18 @@ func pipe(ctx context.Context, host string, in io.Reader, out io.Writer) int {
 }
 
 // reply is the answer to one line.
-func (s *caster) reply(ctx context.Context, line []byte) *py.Object {
-	var req *py.Object
+func (s *caster) reply(ctx context.Context, line []byte) *jsonv.Object {
+	var req *jsonv.Object
 	if utf8.Valid(line) {
-		v, err := py.Load(line)
+		v, err := jsonv.Load(line)
 		if err == nil {
-			req = py.AsObject(v)
+			req = jsonv.AsObject(v)
 		}
 	}
 	if req == nil {
-		return py.NewObject().Set("error", "bad request")
+		return jsonv.NewObject().Set("error", "bad request")
 	}
-	out := py.NewObject().Set("id", req.Get("id"))
+	out := jsonv.NewObject().Set("id", req.Get("id"))
 	fields, err := s.do(ctx, req)
 	if err != nil {
 		return out.Set("error", err.Error())

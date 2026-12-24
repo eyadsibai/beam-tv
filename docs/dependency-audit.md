@@ -1,5 +1,7 @@
 # Dependency audit and compiled-core plan
 
+> Rimokon was called Beam when this was written, and the old name is kept here.
+
 This is the plan for [#81](https://github.com/eyadsibai/beam-tv/issues/81). It changes no code. It lists every package and program Beam depends on, measures what they cost, gives a verdict for each, and recommends whether and how to move the control path to a compiled language. The user decides before any rewrite starts.
 
 Measured on 2026-12-10 against `origin/main` at `3fa4adf`, on an x86_64 laptop with 4 cores running Arch (Omarchy), Python 3.14.10, uv 0.13.12, Go 1.27.4 and hyperfine 2.0.0. Every command ran with a scratch `HOME` and `XDG_*` directories and talked only to the simulators from #76 on 127.0.0.1. Nothing touched a real TV, speaker or the user's config. Section 2 has the method. Anything not verified is marked **(unverified)**.
@@ -100,7 +102,7 @@ Found with a word search of `.local/bin`, `.local/share/beam`, the plugin, the M
 | `sonos` (soco-cli) | optional | `beam` lines 465-468, 712, 722-733; `doctor.py` line 155 | Sonos volume, relative volume, mute, playback, and `beam sonos …` passthrough | 27 MB, 26 Python packages (below) |
 | `cec-client` (libcec) | optional | `cectv` lines 175-436, `beam`, `doctor.py` | HDMI-CEC | Arch 1.4 MiB |
 | `sunshine` | optional, Linux | `tv-screen` (25 uses) | wireless screen | AUR |
-| `hyprctl`, `pactl` | optional, Linux | `tv-screen`, plugin `RemoteWindow.qml`, `doctor.py` | virtual monitor, audio routing | part of Hyprland, PipeWire |
+| `hyprctl`, `pactl` | optional, Linux | `tv-screen`, the remote app (`apps/linux`: the touchpad, Hyprland's corners), `doctor.py` | virtual monitor, audio routing | part of Hyprland, PipeWire |
 | `adb` | optional (#78) | `atvadb.py` on #78 | Android TV screenshots, app list, playback position | Arch 8.7 MiB |
 | `avahi-resolve` | optional | `lgtv` lines 109-113 | find `LGwebOSTV.local` without an address | Arch 1.9 MiB |
 | `ssh` | optional | `lgtv` lines 1134-1150 | read LG Developer Mode's token | base system |

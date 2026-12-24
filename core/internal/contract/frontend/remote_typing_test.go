@@ -28,7 +28,7 @@ func TestRemoteTypingPipeRecovery(t *testing.T) {
 	field := block(source, "            id: typeBox", "\n          }")
 	var functions strings.Builder
 	// Include the implementation functions, not equivalents in the fixture.
-	for _, name := range []string{"send", "sendTyping", "syncText", "invalidateTyping", "startFreshTyping", "fieldCleared", "playLink", "searchOnTv"} {
+	for _, name := range []string{"send", "sendTyping", "syncText", "invalidateTyping", "startFreshTyping", "fieldCleared", "playLink", "searchOnTv", "rebind"} {
 		start := "  function " + name + "("
 		if strings.Contains(source, start) {
 			functions.WriteString(block(source, start, "\n  }") + "\n")
@@ -44,14 +44,16 @@ func TestRemoteTypingPipeRecovery(t *testing.T) {
 	functions.WriteString("function acceptText() " + strings.TrimPrefix(block(field, "onAccepted: {", "\n            }"), "onAccepted: ") + "\n")
 	functions.WriteString("var textKey = " + strings.TrimPrefix(block(field, "Keys.onPressed: function(event)", "\n            }"), "Keys.onPressed: ") + "\n")
 	const mock = `
-var win = globalThis, connected = false, visible = true, everConnected = false;
+var win = globalThis, connected = false, visible = true, live = true, rebinding = false, everConnected = false;
 var tvKeyboard = false, tvGrid = "", tvInfo = true, gridLeft = 0, gridError = "";
 var error = "", keyError = "", pipeErrors = "", playing = null, restarting = false;
 var backspaceDeletes = false, sentText = "", typingUncertain = false, typingSent = false;
+var pendingX = 0, pendingY = 0, padOn = false, pad = {primed: false, travelled: 0}, lit = "", paused = false, seekPreview = -1, waking = false, wakeDecided = false;
+var wakeGiveUp = {stop() {}};
 var power = "", tvOff = false, screenOff = false, lines = [], draft = "", played = [];
 var Qt = {Key_Escape: 1};
-var pipe = {running: false, write(line) { lines.push(line.trimEnd()); }};
-var command = ["beam", "tv", "pipe"], svc = {logFailure() {}}, strings = {t(x) {return x;}};
+var pipe = {running: false, forTarget:"den", write(line) { lines.push(line.trimEnd()); }};
+var command = ["beam", "tv", "pipe"], svc = {target:"den", canControlTV: true, observed:[], applyTvVolume(level, muted) {this.observed.push([this.target,level,muted]);}, beam(args) {return ["beam", "-t", "den"].concat(args);}, clearBarVolume() {}, logFailure() {}}, strings = {t(x) {return x;}};
 var reconnect = {restart() {}, stop() {}}, autoWake = () => {}, leaveTextBox = () => {};
 var typeBox = {get text() {return draft;}, set text(v) { if (draft !== v) { draft = v; syncText(v); } }, forceActiveFocus() {}};
 Object.defineProperties(globalThis, {
@@ -151,6 +153,20 @@ edit("ab"); writes("text abc", "del 1", "text d", "del 3", "text ab");
 stop(); start(); ready(false); report({grid:"Plex",grid_left:0}); report({keyboard:true});
 edit("a"); check(typingUncertain && draft === "a", "grid/focus update must not resolve uncertainty");
 writes("text abc", "del 1", "text d", "del 3", "text ab");`},
+		{"old pipe cannot rebind to a new room", `
+start(); ready(); edit("abc"); writes("text abc");
+svc.target = "bedroom"; rebind();
+// The old child can report after a stop is requested, before its exited signal.
+pipe.running = true; report({ready:true,keyboard:true,volume:42,muted:true});
+check(!connected && rebinding && svc.observed.length === 0, "old room report made new room ready or changed its volume");
+pipe.running = false; exited(0); start(); ready(); report({volume:23,muted:false});
+check(connected && JSON.stringify(svc.observed) === JSON.stringify([["bedroom",23,false]]), "new room report lost");
+`},
+		{"retarget clears baseline without editing old room", `
+start(); ready(); edit("abc"); writes("text abc");
+rebind(); check(draft === "" && sentText === "" && !typingUncertain && !typingSent, "explicit room switch clears old baseline");
+writes("text abc"); exited(0); start(); ready(); edit("new");
+writes("text abc","text new");`},
 		{"untouched connection loss", `
 start(); ready(); stop(); check(!typingUncertain, "nothing was sent, so no uncertainty");
 start(); ready(); edit("a"); writes("text a");`},

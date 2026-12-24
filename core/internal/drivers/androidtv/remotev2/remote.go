@@ -113,6 +113,14 @@ type Remote struct {
 	startedCh      chan struct{}
 }
 
+// RemoteAddr is the address of the established remote channel.
+func (r *Remote) RemoteAddr() net.Addr {
+	if r.conn == nil {
+		return nil
+	}
+	return r.conn.RemoteAddr()
+}
+
 // Connect opens the remote channel on the TV's remote port (addr), answers the TV's setup
 // as androidtvremote2 does, and returns once the TV says the remote has started (its
 // remote_start, which says whether it's on). on, if not nil, is called with each Event,

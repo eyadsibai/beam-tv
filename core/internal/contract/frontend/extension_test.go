@@ -310,3 +310,58 @@ console.log(JSON.stringify([
 		t.Errorf("got %v, want %v", got, want)
 	}
 }
+
+func TestExtensionNegotiatesHeaderBeforeSendingLink(t *testing.T) {
+	const script = `
+const pairing = {base: "http://127.0.0.1:8770", token: "test-token"};
+const outcomes = [];
+for (const mode of ["new", "old-cors", "old-rejects", "post-error", "post-lost", "both-reject"]) {
+  const requests = [];
+  globalThis.fetch = async (url, opts) => {
+    const path = new URL(url).pathname;
+    const token = opts.headers["X-Rimokon-Token"] ? "new" : opts.headers["X-Beam-Token"] ? "old" : "missing";
+    requests.push(opts.method + " " + path + " " + token);
+    // Recorded v0.12 CORS response permits only Content-Type and X-Beam-Token.
+    const allowed = "Content-Type, X-Beam-Token".toLowerCase().split(", ");
+    if (mode === "old-cors" && Object.keys(opts.headers).some(k => !allowed.includes(k.toLowerCase()))) {
+      throw new TypeError("CORS header not allowed");
+    }
+    let status = 200;
+    if ((mode === "old-rejects" && token === "new") || mode === "both-reject" || (mode === "post-error" && opts.method === "POST")) status = 403;
+    if (mode === "post-lost" && opts.method === "POST") throw new TypeError("response lost");
+    return {status, ok: status === 200, json: async () => ({ok: status === 200, data: path === "/tvs" ? ["tv"] : "sent"})};
+  };
+  let result;
+  try { result = await c.sendLink(pairing, "https://example.com/video", {mode: "queue"}); }
+  catch (e) { result = e.kind; }
+  outcomes.push({mode, requests, result});
+}
+console.log(JSON.stringify(outcomes));
+`
+	var got []struct {
+		Mode     string
+		Requests []string
+		Result   string
+	}
+	commonJS(t, script, &got)
+	want := map[string]struct {
+		requests []string
+		result   string
+	}{
+		"new":         {[]string{"GET /tvs new", "POST /cast new"}, "sent"},
+		"old-cors":    {[]string{"GET /tvs new", "GET /tvs old", "POST /cast old"}, "sent"},
+		"old-rejects": {[]string{"GET /tvs new", "GET /tvs old", "POST /cast old"}, "sent"},
+		"post-error":  {[]string{"GET /tvs new", "POST /cast new"}, "pairing"},
+		"post-lost":   {[]string{"GET /tvs new", "POST /cast new"}, "down"},
+		"both-reject": {[]string{"GET /tvs new", "GET /tvs old"}, "pairing"},
+	}
+	if len(got) != len(want) {
+		t.Fatalf("got %d out of %d cases", len(got), len(want))
+	}
+	for _, entry := range got {
+		w := want[entry.Mode]
+		if !slices.Equal(entry.Requests, w.requests) || entry.Result != w.result {
+			t.Errorf("%s: requests %v result %q, want %v %q", entry.Mode, entry.Requests, entry.Result, w.requests, w.result)
+		}
+	}
+}

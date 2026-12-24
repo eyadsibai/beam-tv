@@ -205,7 +205,8 @@ func TestPlayingTVsThatDontSayTheyLoad(t *testing.T) {
 
 // A TV slow to say where it is doesn't stop the clock cast status shows: it goes on from where
 // the TV said it was, halfway through its answer, until the next look says, up to runOn; and
-// not for a clock that stands, a jump, or a pause (#629).
+// not for a clock that stands, or a pause (#629). After a jump it goes on from there, as the TV
+// plays on, though the TV isn't believed for graceSeek (#645).
 func TestStatusGoesOnWhileTheTVIsSlowToAnswer(t *testing.T) {
 	k := newTable(t)
 	tv := k.plays(on("192.0.2.1"), k.film("a.mp4"))
@@ -237,14 +238,14 @@ func TestStatusGoesOnWhileTheTVIsSlowToAnswer(t *testing.T) {
 	tv.at = 12
 	k.after(time.Second)
 	k.do("seek", nil, "100")
-	if got := position(3 * time.Second); got != 100 {
-		t.Errorf("after a jump: %g", got)
+	if got := position(3 * time.Second); got != 103 {
+		t.Errorf("3 s after a jump to 100: %g", got)
 	}
 	k.after(graceSeek + time.Second) // the TV has taken it
 	tv.at = 106
 	k.after(time.Second)
-	k.do("pause", nil)
-	if got := position(3 * time.Second); k.state != "paused" || got != 106 {
+	k.do("pause", nil) // where status was, halfway through the TV's answer and on (#666)
+	if got := position(3 * time.Second); k.state != "paused" || got != 107 {
 		t.Errorf("paused: %s at %g", k.state, got)
 	}
 }
@@ -406,12 +407,15 @@ func TestAnLGsStandingClockAfterALoadRunsOn(t *testing.T) {
 				case tc == "its clock stands too long" && s > (stillPlaying+standsFor).Seconds():
 					want = 0 // what it says goes, once that's too long
 				}
+				if tc == "its clock moves" && s == 7 { // a second behind the count, which waits for it (#666)
+					want++
+				}
 				if got := position(); k.state != "playing" || got != want {
 					t.Errorf("%g s after the TV first said PLAYING, at 0:00 (%g): %s at %g, want %g", s, tv.at, k.state, got, want)
 				}
 				if tc == "its clock moves" && s == 7 { // the hand-over runs on from that look, too
-					if st := k.Status(); number(st.as(k.clock.Add(1500*time.Millisecond)).Get("position")) != 5 {
-						t.Errorf("1.5 s after the TV's clock said 4: %v", st.as(k.clock.Add(1500*time.Millisecond)).Get("position"))
+					if st := k.Status(); number(st.as(k.clock.Add(1400*time.Millisecond)).Get("position")) != 5 {
+						t.Errorf("1.4 s after the TV's clock said 4: %v", st.as(k.clock.Add(1400*time.Millisecond)).Get("position"))
 					}
 				}
 				if (tc == "a look with no answer" || tc == "a look that doesn't say where") && s == 6 {
@@ -620,5 +624,557 @@ func TestAStandIsPublishedAsItCounts(t *testing.T) {
 	}
 	if got := number(st.as(k.clock.Add(1500 * time.Millisecond)).Get("position")); got != 4 {
 		t.Errorf("1.5 s later, a client is told %g, want 4", got)
+	}
+}
+
+// An LG can say LG_TRANSITIONING in the middle of a video, its clock standing for some 5 s,
+// then on by as much: 0:01, 0:02, then 0:03 from 34 s to 39 s, then 0:08 (the real LG,
+// 2026-12-22, twice in one run). It plays on: status counts on from the last look its clock
+// moved at, up to runOn, then goes by the TV's clock again. Once it has counted on, it never
+// steps back more than a second: it holds where it was until the TV's clock comes on to it.
+func TestAnLGsClockStandingMidPlayRunsOn(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		stands int     // how many looks its clock stands at 3, saying LG_TRANSITIONING
+		then   float64 // where its clock says it is after that
+	}{
+		{"its clock catches up", 5, 8},
+		{"it stands longer than runOn", 7, 10},
+		{"its clock comes back behind", 5, 4},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			k := newTable(t)
+			k.finder.kind = func(string) string { return "lg" }
+			k.do("play", on("192.0.2.1"), k.film("a.mp4"))
+			k.settle()
+			tv := k.tvs["192.0.2.1"]
+			tv.say = looked{state: "TRANSITIONING"}
+			k.after(time.Second)
+			tv.say, tv.length = looked{state: "PLAYING"}, 40
+			k.after(time.Second)
+			k.is("playing", "")
+			position := func() float64 { st := k.Status(); return number(st.as(k.clock).Get("position")) }
+			for s := 1.0; s <= 3; s++ {
+				tv.at = s
+				k.after(time.Second)
+			}
+			if got := position(); got != 3 {
+				t.Fatalf("playing at 3: status at %g", got)
+			}
+			last := 3.0
+			step := func(when string, want float64) {
+				t.Helper()
+				got := position()
+				if k.state != "playing" || got != want {
+					t.Errorf("%s: %s at %g, want %g", when, k.state, got, want)
+				}
+				if got < last {
+					t.Errorf("%s: status went back from %g to %g", when, last, got)
+				}
+				last = got
+			}
+			tv.say.state = "LG_TRANSITIONING"
+			for i := 1; i <= tc.stands; i++ {
+				k.after(time.Second)
+				want := min(3+float64(i), 3+runOn.Seconds())
+				step(fmt.Sprintf("%d s into LG_TRANSITIONING at 0:03", i), want)
+				// watchers are told it too, a look at a time, as polling clients count it
+				if st := k.Status(); number(st.State.Get("position")) != want {
+					t.Errorf("%d s into LG_TRANSITIONING: watchers told %v, want %g", i, st.State.Get("position"), want)
+				}
+			}
+			tv.say.state, tv.at = "PLAYING", tc.then
+			k.after(time.Second)
+			counted := min(3+float64(tc.stands), 3+runOn.Seconds())
+			switch {
+			case tc.then >= counted-1: // what it says goes
+				step("its clock moves again", tc.then)
+			default: // it holds where it was, until the TV's clock comes on to it
+				step("its clock comes back behind", counted)
+				for at := tc.then + 1; at <= counted+2; at++ {
+					tv.at = at
+					k.after(time.Second)
+					want := counted
+					if at > counted {
+						want = at
+					}
+					step(fmt.Sprintf("the TV at %g", at), want)
+				}
+			}
+		})
+	}
+}
+
+// Another TV's clock standing mid-play, as it says it's loading, stands in status too: only an
+// LG's is known to play on so.
+func TestAnotherTVsClockStandingMidPlayStands(t *testing.T) {
+	k := newTable(t)
+	k.finder.kind = func(string) string { return "dlna" }
+	tv := k.plays(on("192.0.2.1"), k.film("a.mp4"))
+	tv.length = 40
+	for s := 1.0; s <= 3; s++ {
+		tv.at = s
+		k.after(time.Second)
+	}
+	tv.say.state = "TRANSITIONING"
+	for range 3 { // status had come to 4 as a look found it standing, and stays there (#666)
+		k.after(time.Second)
+		if st := k.Status(); number(st.as(k.clock).Get("position")) != 4 || k.sure() != 3 {
+			t.Fatalf("a DLNA TV loading at 0:03 went on to %v", st.as(k.clock).Get("position"))
+		}
+	}
+}
+
+// midPlay has an LG play a video, its clock moving to 0:03.
+func midPlay(t *testing.T, k *table) *stage {
+	t.Helper()
+	k.finder.kind = func(string) string { return "lg" }
+	k.do("play", on("192.0.2.1"), k.film("a.mp4"))
+	k.settle()
+	tv := k.tvs["192.0.2.1"]
+	tv.say = looked{state: "TRANSITIONING"}
+	k.after(time.Second)
+	tv.say, tv.length = looked{state: "PLAYING"}, 40
+	k.after(time.Second)
+	k.is("playing", "")
+	for s := 1.0; s <= 3; s++ {
+		tv.at = s
+		k.after(time.Second)
+	}
+	k.statusAt("playing at 0:03", "playing", 3)
+	return tv
+}
+
+// statusAt is whether cast status says this state and position.
+func (k *table) statusAt(when, state string, want float64) {
+	k.t.Helper()
+	st := k.Status()
+	if got := number(st.as(k.clock).Get("position")); k.state != state || got != want {
+		k.t.Errorf("%s: %s at %g, want %s at %g", when, k.state, got, state, want)
+	}
+}
+
+// says has an LG say this for so many looks, a second each.
+func (k *table) says(tv *stage, state string, looks int) {
+	for range looks {
+		tv.say.state = state
+		k.after(time.Second)
+	}
+}
+
+// An LG's run-on counts from the look its clock last moved at, though a look since said PLAYING
+// at the same second. One whose clock stood longer than runOn had stopped, one taken back hasn't
+// been seen to move from there: they don't run on (#664).
+func TestAnLGsRunOnCountsFromItsClocksLastMove(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		at      float64 // where its clock goes from 0:03
+		playing int     // for so many looks, as it says PLAYING
+		want    float64 // 1 s into LG_TRANSITIONING
+	}{{"one look more", 4, 2, 6}, {"longer than runOn", 4, 7, 5}, {"taken back", 1, 1, 1}} {
+		t.Run(tc.name, func(t *testing.T) {
+			k := newTable(t)
+			tv := midPlay(t, k)
+			for tv.at = 0; k.clock.Before(k.graceEnd); { // past the load's grace
+				tv.at++
+				k.says(tv, "PLAYING", 1)
+			}
+			tv.at = 3
+			k.says(tv, "PLAYING", 1)
+			tv.at = tc.at
+			k.says(tv, "PLAYING", tc.playing)
+			stood := tc.at
+			if tc.playing > 1 { // status had come to the next second by then, and stays there (#666)
+				stood++
+			}
+			k.statusAt("PLAYING, its clock standing", "playing", stood)
+			k.says(tv, "LG_TRANSITIONING", 1)
+			k.statusAt("1 s into LG_TRANSITIONING", "playing", tc.want)
+		})
+	}
+}
+
+// Paused as an LG's run-on counts, or as status holds where that came to, status stays there,
+// though the TV's clock is behind; resumed, it holds on until the TV's clock comes on to it: it
+// doesn't count as from a stand at 0:00 (#664).
+func TestAnLGPausedMidPlayStaysWhereItWas(t *testing.T) {
+	for _, tc := range []string{"as it counts", "as it holds", "its own remote", "its own remote, not saying where"} {
+		t.Run(tc, func(t *testing.T) {
+			k := newTable(t)
+			tv := midPlay(t, k)
+			k.says(tv, "LG_TRANSITIONING", 5)
+			k.statusAt("5 s into LG_TRANSITIONING", "playing", 8)
+			switch tc {
+			case "as it holds":
+				k.says(tv, "PLAYING", 1)
+				k.statusAt("its clock came back behind", "playing", 8)
+				k.do("pause", nil)
+			case "as it counts":
+				k.do("pause", nil)
+			default:
+				tv.unknown = tc != "its own remote"
+				k.says(tv, "PAUSED_PLAYBACK", 1)
+			}
+			k.statusAt("paused", "paused", 8)
+			tv.unknown = false
+			k.after(graceSeek + time.Second)
+			k.statusAt("paused, the TV at 0:03", "paused", 8)
+			k.do("resume", nil)
+			k.statusAt("resumed", "playing", 8)
+			tv.say.state = "PLAYING"
+			for range 6 {
+				k.after(time.Second)
+				k.statusAt("resumed, the TV at 0:03", "playing", 8)
+			}
+			tv.at = 7
+			k.after(time.Second)
+			k.statusAt("the TV has come on to it, within a second", "playing", 8)
+			tv.at = 9
+			k.after(time.Second)
+			k.statusAt("the TV past it", "playing", 9)
+		})
+	}
+}
+
+// A look with no answer, or that doesn't say where an LG is, or that says PAUSED_PLAYBACK in the
+// load's grace, doesn't end its run-on, nor take status back (#664).
+func TestAnLGsRunOnGoesThroughAnUnknownPosition(t *testing.T) {
+	for _, tc := range []string{"unknown", "unknown, PLAYING", "no answer", "paused in the grace"} {
+		t.Run(tc, func(t *testing.T) {
+			k := newTable(t)
+			tv := midPlay(t, k)
+			k.says(tv, "LG_TRANSITIONING", 2)
+			state := map[string]string{"unknown": "LG_TRANSITIONING", "unknown, PLAYING": "PLAYING", "no answer": "?", "paused in the grace": "PAUSED_PLAYBACK"}[tc]
+			tv.unknown = strings.HasPrefix(tc, "unknown")
+			k.says(tv, state, 1)
+			k.statusAt("the look", "playing", 6)
+			tv.unknown = false
+			k.says(tv, "LG_TRANSITIONING", 1)
+			k.statusAt("it says where again", "playing", 7)
+			tv.unknown = true
+			k.says(tv, "LG_TRANSITIONING", 4)
+			k.statusAt("past runOn", "playing", 8)
+		})
+	}
+}
+
+// A seek ends the run-on: the TV's clock there hasn't been seen to move yet (#664).
+func TestASeekEndsAnLGsRunOn(t *testing.T) {
+	k := newTable(t)
+	tv := midPlay(t, k)
+	k.says(tv, "LG_TRANSITIONING", 2)
+	tv.told = nil
+	k.do("seek", nil, "+10")
+	k.told(tv, "seek 15")
+	k.says(tv, "LG_TRANSITIONING", 6)
+	k.statusAt("the TV loading at the target", "playing", 15)
+}
+
+// Paused after a seek that ended an LG's run-on, status goes by the TV's clock, which may have
+// landed a little before the target: it isn't held as in a run-on (#664).
+func TestAPauseAfterASeekInAnLGsRunOnGoesByTheTV(t *testing.T) {
+	k := newTable(t)
+	tv := midPlay(t, k)
+	k.says(tv, "LG_TRANSITIONING", 2)
+	k.do("seek", nil, "+10")
+	k.do("pause", nil)
+	tv.at = 13
+	k.after(graceSeek + time.Second)
+	k.statusAt("paused, the TV at 0:13", "paused", 13)
+}
+
+// In a conversion, the time a run-on counted isn't counted again as a stall of the TV's clock,
+// once that comes back behind (#664).
+func TestAnLGsRunOnIsntCountedTwiceInAStream(t *testing.T) {
+	k := newTable(t)
+	k.finder.kind = func(string) string { return "lg" }
+	streaming(k, 0)
+	tv := k.tvs["192.0.2.1"]
+	k.do("play", on("192.0.2.1"), k.film("old.mp4"))
+	k.settle()
+	if k.mode != "stream" {
+		t.Fatal("it's", k.mode)
+	}
+	read := pulling(t, tv.last.url)
+	tv.say = looked{state: "TRANSITIONING"}
+	k.after(time.Second)
+	tv.say = looked{state: "PLAYING"}
+	for s := 0.0; s <= 10; s++ {
+		tv.at = s
+		k.second(read)
+	}
+	k.statusAt("playing at 0:10", "playing", 10)
+	tv.say.state = "LG_TRANSITIONING"
+	for range 5 {
+		k.second(read)
+	}
+	k.statusAt("5 s into LG_TRANSITIONING", "playing", 15)
+	tv.say.state = "PLAYING"
+	for range 3 {
+		k.second(read)
+		k.statusAt("PLAYING at 0:10", "playing", 15)
+	}
+}
+
+// Watchers are told where it is as status counts on through a seek's or a resume's grace, a
+// look at a time, not where the seek took it or the resume went on from (#645).
+func TestASeeksOrResumesGraceIsPublishedAsItCounts(t *testing.T) {
+	for _, c := range []struct {
+		kind  string
+		seek  bool
+		after float64 // where watchers are told it is 3 s on
+	}{{"lg", true, 122}, {"dlna", true, 123}, {"lg", false, 15}, {"dlna", false, 15}} {
+		t.Run(fmt.Sprint(c.kind, map[bool]string{true: " seek", false: " resume"}[c.seek]), func(t *testing.T) {
+			k := newTable(t)
+			if c.seek {
+				seekPlaying(t, k, c.kind, 120)
+			} else {
+				playingTo12(t, k, c.kind)
+				k.do("pause", nil)
+				k.after(graceSeek + time.Second)
+				k.do("resume", nil)
+				k.tvs["192.0.2.1"].say = looked{state: "PLAYING"}
+			}
+			k.tvs["192.0.2.1"].unknown = true // else it goes by the TV's clock
+			for range 3 {
+				k.after(time.Second)
+			}
+			if got := number(k.Status().State.Get("position")); got != c.after {
+				t.Errorf("3 s on: watchers are told %g, want %g", got, c.after)
+			}
+		})
+	}
+}
+
+// seekPlaying has the table play a video on a TV of this kind, its clock running to 12 s, then
+// seek to `to`. It returns once the TV has taken the seek.
+func seekPlaying(t *testing.T, k *table, kind string, to float64) *stage {
+	t.Helper()
+	tv := playingTo12(t, k, kind)
+	k.do("seek", nil, fmt.Sprint(to))
+	k.told(tv, fmt.Sprint("seek ", to))
+	return tv
+}
+
+// playingTo12 has the table play a video on a TV of this kind, its clock running to 12 s.
+func playingTo12(t *testing.T, k *table, kind string) *stage {
+	t.Helper()
+	k.finder.kind = func(string) string { return kind }
+	k.do("play", on("192.0.2.1"), k.film("a.mp4"))
+	k.settle()
+	tv := k.tvs["192.0.2.1"]
+	tv.say = looked{state: "TRANSITIONING"}
+	k.after(time.Second)
+	tv.say = looked{state: "PLAYING"}
+	k.after(time.Second)
+	k.is("playing", "")
+	for at := 1.0; at <= 12; at++ {
+		tv.at = at
+		k.after(time.Second)
+	}
+	tv.told = nil
+	return tv
+}
+
+// steady says what's wrong with readings of status a quarter second apart: a step back, a jump on
+// of more than 1 s, or the same position for more than 1.5 s (#645, #666).
+func steady(read []float64) string {
+	same := 0
+	for i := 1; i < len(read); i++ {
+		switch {
+		case read[i] < read[i-1]:
+			return fmt.Sprintf("back from %g to %g", read[i-1], read[i])
+		case read[i] > read[i-1]+1:
+			return fmt.Sprintf("on from %g to %g", read[i-1], read[i])
+		case read[i] == read[i-1]:
+			if same++; same >= 6 {
+				return fmt.Sprintf("at %g for %g s", read[i], float64(same+1)/4)
+			}
+		default:
+			same = 0
+		}
+	}
+	return ""
+}
+
+// After a seek a playing TV takes, status goes on from where it was taken, though for graceSeek
+// it doesn't believe what the TV says (a TV still says what it did before), then goes over to
+// the TV's clock (#645). Before, it stood at the target for the grace while the TV played on.
+// On the real LG's numbers, its clock goes on 1.5 s after it took the seek; another's at once,
+// as their simulators' do. Looked at and read each quarter second, status never steps back
+// more than 1 s, never jumps on more than 1 s, and never stands for more than about 1 s.
+func TestStatusGoesOnThroughASeeksGrace(t *testing.T) {
+	for _, kind := range []string{"lg", "dlna"} {
+		for _, to := range []float64{0, 120} {
+			t.Run(fmt.Sprint(kind, " to ", to), func(t *testing.T) {
+				k := newTable(t)
+				tv := seekPlaying(t, k, kind, to)
+				lag := map[string]float64{"lg": 1.5, "dlna": 0}[kind]
+				var read []float64
+				var said []string
+				for quarter := 1; quarter <= 48; quarter++ {
+					s := float64(quarter) / 4 // since the TV took the seek
+					tv.at = to + math.Floor(max(0, s-lag))
+					k.after(250 * time.Millisecond)
+					st := k.Status()
+					got := number(st.as(k.clock).Get("position"))
+					read, said = append(read, got), append(said, fmt.Sprintf("%g at %gs (the TV: %g)", got, s, tv.at))
+				}
+				wrong := steady(read)
+				if end := read[len(read)-1]; wrong == "" && (k.state != "playing" || end != tv.at) {
+					wrong = fmt.Sprintf("%s at %g, not the TV's %g", k.state, end, tv.at)
+				}
+				if wrong != "" {
+					t.Errorf("%s: %s", wrong, strings.Join(said, ", "))
+				}
+			})
+		}
+	}
+}
+
+// After a seek's grace, a look that says PLAYING but not where it is (a GetPositionInfo that
+// failed, or a reply without one) doesn't take status back to where the seek took it: it counts
+// on, up to seekRunsFor, as for a broadcast (#645).
+func TestASeeksCountGoesOnThroughALookWithNoPosition(t *testing.T) {
+	for _, kind := range []string{"lg", "dlna"} {
+		t.Run(kind, func(t *testing.T) {
+			k := newTable(t)
+			tv := seekPlaying(t, k, kind, 120)
+			tv.unknown = true
+			var read []float64
+			var said []string
+			for quarter := 1; quarter <= 40; quarter++ {
+				k.after(250 * time.Millisecond)
+				st := k.Status()
+				got := number(st.as(k.clock).Get("position"))
+				read, said = append(read, got), append(said, fmt.Sprintf("%g at %gs", got, float64(quarter)/4))
+				if quarter > 1 && got < read[quarter-2] {
+					t.Fatalf("back from %g to %g: %s", read[quarter-2], got, strings.Join(said, ", "))
+				}
+			}
+			if wrong := steady(read[:22]); wrong != "" { // up to 5.5 s, before the count's cap
+				t.Errorf("%s: %s", wrong, strings.Join(said, ", "))
+			}
+			if end := read[len(read)-1]; end != 126 {
+				t.Errorf("10 s after the seek, with no position said: at %g, want the cap's 126: %s", end, strings.Join(said, ", "))
+			}
+		})
+	}
+}
+
+// Through a seek's grace, a TV that doesn't answer doesn't stop status counting on, but it goes
+// no further than seekRunsFor from where it was taken. Once the TV is believed again, a TV slow
+// to answer runs on runOn, as before the seek (#645).
+func TestASeeksCountGoesNoFurtherThanItsCap(t *testing.T) {
+	k := newTable(t)
+	tv := seekPlaying(t, k, "dlna", 120)
+	tv.say = looked{state: "?"}
+	for range 10 {
+		k.after(time.Second)
+	}
+	if st := k.Status(); number(st.as(k.clock).Get("position")) != 126 { // the grace, and 2 s more
+		t.Errorf("10 s after the seek, no answer: at %v, not 126", st.as(k.clock).Get("position"))
+	}
+	tv.say, tv.at = looked{state: "PLAYING"}, 130
+	k.after(time.Second)
+	if st := k.Status(); number(st.as(k.clock.Add(time.Minute)).Get("position")) != 130+runOn.Seconds() {
+		t.Errorf("believed again at 130, a minute with no word: at %v, not %g", st.as(k.clock.Add(time.Minute)).Get("position"), 130+runOn.Seconds())
+	}
+}
+
+// A pause in a seek's grace stops where status said, as in an LG's stand (#636), not at the
+// target; once the TV is believed again, its clock goes (#645).
+func TestAPauseInASeeksGraceStopsWhereStatusSaid(t *testing.T) {
+	for _, kind := range []string{"lg", "dlna"} {
+		t.Run(kind, func(t *testing.T) {
+			k := newTable(t)
+			tv := seekPlaying(t, k, kind, 120)
+			k.after(3 * time.Second)
+			position := func() float64 { st := k.Status(); return number(st.as(k.clock).Get("position")) }
+			want := math.Floor(123 - seekLag(kind == "lg").Seconds())
+			k.do("pause", nil)
+			if got := position(); k.state != "paused" || got != want {
+				t.Fatalf("paused 3 s after the seek: %s at %g, want %g", k.state, got, want)
+			}
+			tv.at = want // where it was paused
+			for range 3 {
+				k.after(graceSeek)
+				if got := position(); k.state != "paused" || got != want {
+					t.Errorf("paused: %s at %g, want %g", k.state, got, want)
+				}
+			}
+		})
+	}
+}
+
+// A pause from the TV's own remote while an LG's clock stands at 0:00 after a load of a video it
+// has played holds where status said, as a pause from beam does: the TV's 0:00 as it's paused
+// isn't where it is (#645).
+func TestARemotePauseInAStandHoldsWhereStatusSaid(t *testing.T) {
+	k := newTable(t)
+	tv := standIn(t, k)
+	k.after(time.Second) // it first says PLAYING: 0 s
+	for range 7 {        // past the load's grace
+		k.after(time.Second)
+	}
+	position := func() float64 { st := k.Status(); return number(st.as(k.clock).Get("position")) }
+	was := position()
+	if k.state != "playing" || was < 4 {
+		t.Fatalf("in the stand: %s at %g", k.state, was)
+	}
+	tv.say = looked{state: "PAUSED_PLAYBACK"} // from its own remote
+	k.after(time.Second)
+	paused := position()
+	if k.state != "paused" || paused < was || paused > was+1 {
+		t.Fatalf("paused from the remote at %g: %s at %g", was, k.state, paused)
+	}
+	for range 3 {
+		k.after(graceSeek)
+		if got := position(); k.state != "paused" || got != paused {
+			t.Errorf("paused, the TV at 0:00: %s at %g, not %g", k.state, got, paused)
+		}
+	}
+}
+
+// A resume, like a seek, goes on from where it was paused through graceSeek, though the TV isn't
+// believed then (a TV still says what it did before), then goes over to the TV's clock (#645).
+// Before, it stood there for the grace while the TV played on. The real LG's clock goes on at
+// once after a resume (2026-12-22, 3 rounds), as the other TVs' do. Looked at and read each
+// quarter second, status never steps back more than 1 s, never jumps on more than 1 s, never
+// stands for more than about 1 s, and is never ahead of the picture nor 1 s behind it.
+func TestStatusGoesOnThroughAResumesGrace(t *testing.T) {
+	for _, kind := range []string{"lg", "dlna"} {
+		t.Run(kind, func(t *testing.T) {
+			k := newTable(t)
+			tv := playingTo12(t, k, kind)
+			k.do("pause", nil)
+			k.after(graceSeek + time.Second)
+			if st := k.Status(); k.state != "paused" || number(st.as(k.clock).Get("position")) != 12 {
+				got := number(st.as(k.clock).Get("position"))
+				t.Fatalf("paused: %s at %g", k.state, got)
+			}
+			k.do("resume", nil)
+			tv.say = looked{state: "PLAYING"}
+			var read []float64
+			var said []string
+			for quarter := 1; quarter <= 48; quarter++ {
+				s := float64(quarter) / 4 // since the resume
+				tv.at = 12 + math.Floor(s)
+				k.after(250 * time.Millisecond)
+				st := k.Status()
+				got := number(st.as(k.clock).Get("position"))
+				read, said = append(read, got), append(said, fmt.Sprintf("%g at %gs (the TV: %g)", got, s, tv.at))
+				if got > 12+s || got <= 12+s-1 {
+					t.Errorf("%g s after the resume, at %g: the picture is at %g", s, got, 12+s)
+				}
+			}
+			wrong := steady(read)
+			if end := read[len(read)-1]; wrong == "" && (k.state != "playing" || end != tv.at) {
+				wrong = fmt.Sprintf("%s at %g, not the TV's %g", k.state, end, tv.at)
+			}
+			if wrong != "" {
+				t.Errorf("%s: %s", wrong, strings.Join(said, ", "))
+			}
+		})
 	}
 }

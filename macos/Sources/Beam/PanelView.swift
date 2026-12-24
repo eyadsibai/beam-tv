@@ -12,11 +12,21 @@ struct PanelView: View {
                 missing
             } else if !store.configured {
                 setup
+            } else if !store.loaded {
+                Text(store.statusLine).font(.callout)
+            } else if store.speakerMode {
+                DevicePicker()
+                SpeakerControls()
+                Divider()
+                PanelRow(symbol: "speaker.wave.2", title: "Remote", detail: "Speaker controls") {
+                    closePanel(); openWindow(id: "remote"); bringForward()
+                }
             } else {
                 header
                 if store.tvOn && store.screenOff { screenOffRow }
                 if let minutes = store.sleepMinutes { sleepTimer(minutes) }
                 if store.tvs.count > 1 { tvPicker }
+                DevicePicker()
                 volume
                 if !store.scenes.isEmpty { scenes }
                 if caster.active { nowCasting }
@@ -25,7 +35,7 @@ struct PanelView: View {
             }
             Divider()
             HStack {
-                Button("Set up TVs…") { store.setup() }
+                Button("Set up devices…") { store.setup() }
                     .buttonStyle(.link)
                 Spacer()
                 Button("Quit") { NSApp.terminate(nil) }
@@ -86,7 +96,7 @@ struct PanelView: View {
     }
 
     private var tvPicker: some View {
-        Picker("TV", selection: Binding(get: { store.tvs.first(where: \.current)?.id ?? "" },
+        Picker("TV", selection: Binding(get: { store.currentTV?.id ?? "" },
                                         set: { id in if let tv = store.tvs.first(where: { $0.id == id }) { store.useTV(tv) } })) {
             ForEach(store.tvs) { Text($0.title).tag($0.id) }
         }
@@ -148,11 +158,11 @@ struct PanelView: View {
 
     private var missing: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Label("Beam's commands aren't installed", systemImage: "exclamationmark.triangle")
+            Label("Rimokon's commands aren't installed", systemImage: "exclamationmark.triangle")
                 .font(.headline)
-            Text("This app runs the beam command. Install Beam with Homebrew:")
+            Text("This app runs rimokon or the older beam command. Install Rimokon with Homebrew:")
                 .font(.callout).foregroundStyle(.secondary)
-            Text("brew install eyadsibai/tap/beam-tv")
+            Text("brew install eyadsibai/tap/rimokon")
                 .font(.system(.caption, design: .monospaced))
                 .textSelection(.enabled)
                 .padding(8)
@@ -163,10 +173,10 @@ struct PanelView: View {
 
     private var setup: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Label("No TV set up yet", systemImage: "tv").font(.headline)
-            Text("Beam finds the TVs and speakers on your network and pairs with them.")
+            Label("No devices set up yet", systemImage: "tv").font(.headline)
+            Text("Rimokon finds the TVs and speakers on your network and pairs with them.")
                 .font(.callout).foregroundStyle(.secondary)
-            Button("Set up your TV…") { store.setup() }
+            Button("Set up your devices…") { store.setup() }
                 .buttonStyle(.borderedProminent)
         }
     }

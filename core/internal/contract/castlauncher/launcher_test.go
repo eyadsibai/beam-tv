@@ -18,7 +18,7 @@ func TestMain(m *testing.M) { contract.Main(m, nil) }
 func TestCastCompatibilityName(t *testing.T) {
 	t.Parallel()
 	h := contract.New(t)
-	want := h.Run("beam-core", "cast", "--help")
+	want := h.Run("../install/bin/cast", "--help")
 	if want.Code != 0 || !strings.Contains(want.Out, "cast") || want.Err != "" {
 		t.Fatalf("cast help: exit %d, stdout %q, stderr %q", want.Code, want.Out, want.Err)
 	}
@@ -68,7 +68,7 @@ func TestInstalledCastAndDLNAFileErrorsStayPrivateInTheLog(t *testing.T) {
 			t.Errorf("empty folder: exit %d, stdout %q, stderr %q", r.Code, r.Out, r.Err)
 		}
 		b.Input(missing+"\n").Beam("cast", "--stdin").Want(1, "", "cast: no such file: line 1 of stdin\n")
-		b.Run("beam-core", "dlna", "cast", "127.0.0.1", missing).Want(1, "", "dlna: no such file: "+missing+"\n")
+		b.Run("dlna", "cast", "127.0.0.1", missing).Want(1, "", "dlna: no such file: "+missing+"\n")
 		b.Run("dlna", "cast", "127.0.0.1", h.Path("real.mkv"), missing+".srt").Want(1, "", "dlna: no such subtitle file: "+missing+".srt\n")
 	}
 	log, err := os.ReadFile(h.Path("state/beam/beam.log"))

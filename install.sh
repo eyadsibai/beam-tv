@@ -68,7 +68,7 @@ missing_compiler() {
   if [[ $mode == uninstall ]]; then
     echo "install.sh: this checkout has no verified native installer; install Go 1.24 or newer, or uninstall from the previous checkout before updating to this one." >&2
   else
-    echo "install.sh: Beam needs Go 1.24 or newer to build Beam." >&2
+    echo "install.sh: Rimokon needs Go 1.24 or newer to build Rimokon." >&2
     echo "Install Go (https://go.dev/dl/, or your distribution's golang package), then run ./install.sh again. Nothing was installed." >&2
   fi
   return 1
@@ -78,9 +78,9 @@ build_failed() {
   if [[ $mode == uninstall ]]; then
     echo "install.sh: couldn't build the native uninstaller; it needs Go 1.24 or newer, or a verified installer from a previous native build." >&2
   elif [[ -x $BEAM ]]; then
-    echo "install.sh: couldn't build Beam (go's errors are above), so this update wasn't applied: the binary and the install from before stay; Beam needs Go 1.24 or newer" >&2
+    echo "install.sh: couldn't build Rimokon (go's errors are above), so this update wasn't applied: the binary and the install from before stay; Rimokon needs Go 1.24 or newer" >&2
   else
-    echo "install.sh: couldn't build Beam (go's errors are above), so nothing was installed; Beam needs Go 1.24 or newer" >&2
+    echo "install.sh: couldn't build Rimokon (go's errors are above), so nothing was installed; Rimokon needs Go 1.24 or newer" >&2
   fi
 }
 

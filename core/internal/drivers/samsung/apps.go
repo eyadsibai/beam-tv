@@ -14,10 +14,10 @@ import (
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
-	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/apps"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/netdial"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/textfmt"
 )
 
 // unlistedFor is how long beam app remembers that a TV wouldn't list its apps (many 2020+
@@ -62,7 +62,7 @@ func (s *session) appList(ctx context.Context) ([]device.App, bool) {
 	if !listed {
 		return nil, false
 	}
-	sort.SliceStable(list, func(i, j int) bool { return py.Lower(list[i].Name) < py.Lower(list[j].Name) })
+	sort.SliceStable(list, func(i, j int) bool { return textfmt.Lower(list[i].Name) < textfmt.Lower(list[j].Name) })
 	return list, true
 }
 
@@ -215,14 +215,14 @@ func (s *session) Resolve(ctx context.Context, words []string) (device.App, erro
 // listMatch is the app the TV lists for q: an exact id or name, else the first with q in
 // its name or id (any case).
 func listMatch(q string, list []device.App) (device.App, bool) {
-	low := py.Lower(q)
+	low := textfmt.Lower(q)
 	for _, a := range list {
-		if py.Lower(a.ID) == low || py.Lower(a.Name) == low {
+		if textfmt.Lower(a.ID) == low || textfmt.Lower(a.Name) == low {
 			return a, true
 		}
 	}
 	for _, a := range list {
-		if strings.Contains(py.Lower(a.Name), low) || strings.Contains(py.Lower(a.ID), low) {
+		if strings.Contains(textfmt.Lower(a.Name), low) || strings.Contains(textfmt.Lower(a.ID), low) {
 			return a, true
 		}
 	}

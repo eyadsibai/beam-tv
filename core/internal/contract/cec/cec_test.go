@@ -42,17 +42,17 @@ const (
 	noLevel = "cectv: this TV doesn't report its volume over HDMI-CEC (only an audio system does); " +
 		"use vol up and vol down\n"
 	cantOpen = ". Is it plugged in, and can you use it? (your user needs to be in the group that owns /dev/cec* or " +
-		"the USB adapter, often video, uucp or dialout); is another program (Kodi, say) using it? See: beam adapters\n"
+		"the USB adapter, often video, uucp or dialout); is another program (Kodi, say) using it? See: rimokon adapters\n"
 	noAdapter       = "cectv: no HDMI-CEC adapter found" + cantOpen
 	detectedAdapter = "cectv: couldn't open the detected HDMI-CEC adapter" + cantOpen
 	unknownAdapter  = "cectv: couldn't open an HDMI-CEC adapter" + cantOpen
-	busy            = "cectv: the adapter is busy (another Beam command is using it); try again\n"
+	busy            = "cectv: the adapter is busy (another Rimokon command is using it); try again\n"
 	turnedOn        = "asked the TV to turn on\n"
 	turnedOff       = "asked the TV to go to standby\n"
 	usb             = "/dev/ttyACM0     Pulse-Eight USB-CEC Adapter\n"
 	usbJSON         = `[{"com_port": "/dev/ttyACM0", "vendor_id": "2548", "product_id": "1002", ` +
 		`"firmware_version": "12", "type": "Pulse-Eight USB-CEC Adapter"}]` + "\n"
-	noneFound = "no HDMI-CEC adapter found (beam adapters lists /dev/cec* and USB-CEC adapters)\n"
+	noneFound = "no HDMI-CEC adapter found (rimokon adapters lists /dev/cec* and USB-CEC adapters)\n"
 
 	// What the stand-in is told to be (see internal/sim/cecclient)
 	audio20      = "CEC_STUB_AUDIO=14"      // an audio system at 20

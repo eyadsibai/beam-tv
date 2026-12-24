@@ -41,7 +41,7 @@ func TestChecks_EverythingInPlace(t *testing.T) {
 func TestChecks_SunshinesLogin(t *testing.T) {
 	h := newHome(t)
 	h.state(false, "living")
-	h.setupSays(1, says(map[line]string{login: "  ✗ sunshine login: none yet; Sunshine needs one to pair  → beam screen " +
+	h.setupSays(1, says(map[line]string{login: "  ✗ sunshine login: none yet; Sunshine needs one to pair  → rimokon screen " +
 		"pair offers to make one (or open https://localhost:47990 while the screen is on)\n"})+toFix)
 	creds := h.Path("config", "sunshine", "mine.json") // sunshine.conf may keep it elsewhere
 	h.sunshine("credentials_file = mine.json\n", desktop.Certs()[0])
@@ -57,22 +57,22 @@ func TestChecks_WhoIsPaired(t *testing.T) {
 	path := h.Path("config", "sunshine", "sunshine_state.json")
 	h.state(true, "Steam Deck", "phone")
 	h.setupSays(0, says(map[line]string{pairedLine: "  ✓ paired: Sunshine knows Steam Deck, phone (if the TV isn't one " +
-		"of them: beam screen pair)\n"})+allSet)
+		"of them: rimokon screen pair)\n"})+allSet)
 	h.state(true)
 	h.setupSays(1, says(map[line]string{pairedLine: "  ✗ paired: Moonlight on the TV isn't paired with Sunshine yet  → " +
-		"beam screen pair\n"})+toFix)
+		"rimokon screen pair\n"})+toFix)
 	// an older Sunshine's
 	h.File("config/sunshine/sunshine_state.json", `{"username": "eve", "root": {"devices": [{"uniqueid": "0", "certs": ["a", "b"]}]}}`, 0o600)
 	h.setupSays(0, says(map[line]string{pairedLine: "  ✓ paired: Sunshine knows unnamed, unnamed (if the TV isn't one of " +
-		"them: beam screen pair)\n"})+allSet)
+		"them: rimokon screen pair)\n"})+allSet)
 	for _, text := range []string{"{not json", "null", `["not", "an", "object"]`} {
 		h.File("config/sunshine/sunshine_state.json", text, 0o600)
 		h.setupSays(0, says(map[line]string{login: "  ! sunshine login: can't read " + path + "\n",
-			pairedLine: "  ! paired: can't read " + path + "  → beam screen pair\n"})+allSet)
+			pairedLine: "  ! paired: can't read " + path + "  → rimokon screen pair\n"})+allSet)
 	}
 }
 
-var cantAsk = regexp.MustCompile(`  ! moonlight on the TV: couldn't ask the TV \(lgtv: .+\)  → turn the TV on, then run beam ` +
+var cantAsk = regexp.MustCompile(`  ! moonlight on the TV: couldn't ask the TV \(lgtv: .+\)  → turn the TV on, then run rimokon ` +
 	`screen setup again\n`)
 
 func TestChecks_Moonlight(t *testing.T) {
@@ -94,9 +94,9 @@ func TestChecks_AnAndroidTV(t *testing.T) {
 	h.state(true, "droid")
 	h.Home = h.With("BEAM_TV=droid")
 	h.setupSays(0, says(map[line]string{tv: "  ✓ tv: droid (Android TV)\n", devmode: "", renewal: "",
-		moonlight: "  ! moonlight on the TV: Beam can't see the TV's apps without its network debugging  → install " +
-			"Moonlight Game Streaming from Google Play on the TV; to let Beam check (and open it straight into the " +
-			"stream): beam -t droid tv adb setup\n",
+		moonlight: "  ! moonlight on the TV: Rimokon can't see the TV's apps without its network debugging  → install " +
+			"Moonlight Game Streaming from Google Play on the TV; to let Rimokon check (and open it straight into the " +
+			"stream): rimokon -t droid tv adb setup\n",
 		pairedLine: "  ✓ paired: Sunshine knows the TV as droid\n"})+allSet)
 }
 
@@ -112,10 +112,10 @@ func TestChecks_ATVThatCant(t *testing.T) {
 	}
 	box := *h
 	box.Home = h.With("BEAM_TV=box")
-	box.setupSays(1, says(with("  ✗ tv: box is a samsung TV; the wireless screen needs an LG or Android TV  → beam -t <tv> "+
-		"screen setup, for another TV (see: beam tvs)\n"))+toFix)
+	box.setupSays(1, says(with("  ✗ tv: box is a samsung TV; the wireless screen needs an LG or Android TV  → rimokon -t <tv> "+
+		"screen setup, for another TV (see: rimokon tvs)\n"))+toFix)
 	h.ConfigTOML("# none yet\n")
-	h.setupSays(1, says(with("  ✗ tv: no TV set up yet  → beam setup\n"))+toFix)
+	h.setupSays(1, says(with("  ✗ tv: no TV set up yet  → rimokon setup\n"))+toFix)
 }
 
 func TestChecks_DeveloperMode(t *testing.T) {
@@ -125,9 +125,9 @@ func TestChecks_DeveloperMode(t *testing.T) {
 	}
 	h.timer("is-enabled", "disabled\n", "", 1)
 	h.setupSays(0, says(map[line]string{
-		devmode: "  ! developer mode on living: no Developer Mode token saved, so Beam can't renew the session " +
-			"automatically; when it runs out, the TV removes Moonlight  → beam -t living devmode fetch\n",
-		renewal: "  ! renewal timer: off; it renews with the Developer Mode token, which isn't saved yet  → beam -t " +
+		devmode: "  ! developer mode on living: no Developer Mode token saved, so Rimokon can't renew the session " +
+			"automatically; when it runs out, the TV removes Moonlight  → rimokon -t living devmode fetch\n",
+		renewal: "  ! renewal timer: off; it renews with the Developer Mode token, which isn't saved yet  → rimokon -t " +
 			"living devmode fetch, then: systemctl --user enable --now " + timer + "\n"})+allSet)
 }
 

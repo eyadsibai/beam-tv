@@ -62,7 +62,7 @@ func (s *Screen) create(ctx context.Context, undo *undoList) (string, error) {
 	s.strays(was)
 	before := names(was)
 	if slices.Contains(before, monitor) { // not noted: the user's own, or the note was lost
-		return "", failf("there's a monitor called %s already that beam screen has no note of making; "+
+		return "", failf("there's a monitor called %s already that rimokon screen has no note of making; "+
 			"if you don't need it, remove it and try again: hyprctl output remove %s", monitor, monitor)
 	}
 	// Noted before it's there: killed right after, the next off still finds it (own), or says
@@ -108,7 +108,7 @@ func (s *Screen) create(ctx context.Context, undo *undoList) (string, error) {
 		if !ok {
 			s.left = or(out, pending)
 			if ctx.Err() == nil {
-				s.warn("couldn't remove the monitor %s (beam screen off tries again)", or(out, monitor))
+				s.warn("couldn't remove the monitor %s (rimokon screen off tries again)", or(out, monitor))
 			}
 		}
 	})
@@ -145,7 +145,7 @@ func (s *Screen) strays(mons []Monitor) {
 	}
 	for _, n := range names(mons) {
 		if virtual(n) && !slices.Contains(before, n) {
-			s.warn("the monitor %s may be one that beam screen asked Hyprland for; if you don't need it, remove it: "+
+			s.warn("the monitor %s may be one that rimokon screen asked Hyprland for; if you don't need it, remove it: "+
 				"hyprctl output remove %s", n, n)
 		}
 	}
@@ -199,7 +199,7 @@ func (s *Screen) setRule(ctx context.Context, out string, o Options) error {
 // from a Lua one, as that does (Omarchy's default since Hyprland 0.55).
 func (s *Screen) rule(ctx context.Context, out, mode, pos, scale string) (bool, error) {
 	if own, _, _ := s.own(); !virtual(out) || out != own {
-		return false, failf("won't change the monitor %s: beam screen didn't make it", out)
+		return false, failf("won't change the monitor %s: rimokon screen didn't make it", out)
 	}
 	for _, w := range []string{out, mode, pos} { // these go into a line of Lua, or of hyprlang
 		if !ruleWord.MatchString(w) {
@@ -284,7 +284,7 @@ func (s *Screen) dropMonitor(ctx context.Context) {
 	if out == "" && ok { // else it may still be there: off can try again
 		os.Remove(s.outFile())
 	} else if own, _, _ := s.own(); ctx.Err() == nil && exists(s.outFile()) {
-		s.warn("couldn't remove the monitor %s (beam screen off tries again)", own)
+		s.warn("couldn't remove the monitor %s (rimokon screen off tries again)", own)
 	}
 }
 
@@ -309,7 +309,7 @@ func (s *Screen) headless(ctx context.Context, args []string) error {
 			s.undo(ctx, "couldn't add the virtual screen", &undo)
 			return errSaid
 		}
-		s.say("virtual screen %s active (%s, scale %s) — run 'beam headless' again or 'beam screen off' to remove it",
+		s.say("virtual screen %s active (%s, scale %s) — run 'rimokon headless' again or 'rimokon screen off' to remove it",
 			out, o.Mode, o.Scale)
 		return nil
 	})

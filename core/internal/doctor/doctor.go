@@ -20,6 +20,8 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/discover"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/naming"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/netdial"
 	"github.com/eyadsibai/beam-tv/core/internal/version"
 )
@@ -115,17 +117,18 @@ type Doctor struct {
 	DevMode func(ctx context.Context, tv *config.Dict) (said string, ok bool)
 	Command func(word string) bool // whether a word is one of beam's commands
 
-	linux   bool
-	root    string // where /etc, /dev and /sys are: "" but in tests
-	which   func(program string) bool
-	answers func(ctx context.Context, host string, port int) bool
-	run     func(ctx context.Context, program string, args ...string) (out string, err error)
-	canUse  func(path string) bool
+	linux  bool
+	root   string // where /etc, /dev and /sys are: "" but in tests
+	which  func(program string) bool
+	probe  func(ctx context.Context, host string, port int) portReply
+	mac    func(host string) string
+	run    func(ctx context.Context, program string, args ...string) (out string, err error)
+	canUse func(path string) bool
 }
 
 // New is a Doctor for this computer.
 func New() *Doctor {
-	return &Doctor{linux: runtime.GOOS == "linux", which: Installed, answers: Answers, run: run, canUse: canUse}
+	return &Doctor{linux: runtime.GOOS == "linux", which: Installed, probe: probePort, mac: discover.MAC, run: run, canUse: canUse}
 }
 
 // Run makes every check.
@@ -148,6 +151,7 @@ func (d *Doctor) Run(ctx context.Context) *Report {
 		d.checkScreen(ctx, r, h.tvs)
 	}
 	checkLog(r, logPath)
+	checkNames(r, naming.StillUsed())
 	return r
 }
 
@@ -160,15 +164,29 @@ func Installed(program string) bool {
 // Answers says whether something takes a connection at host and port within a moment: that and
 // no more, so it wakes nothing.
 func Answers(ctx context.Context, host string, port int) bool {
+	return probePort(ctx, host, port).open
+}
+
+// portReply retains what the local network actually told us. A TCP connection
+// proves only that a port is open, not what device or application took it.
+type portReply struct {
+	open bool
+	peer string // the connected peer's numeric address, including an IPv6 zone
+	mac  string // optional local neighbour-cache evidence, never printed
+	err  error
+}
+
+func probePort(ctx context.Context, host string, port int) portReply {
 	ctx, stop := context.WithTimeout(ctx, knock)
 	defer stop()
 	var d netdial.Dialer
 	c, err := d.DialContext(ctx, "tcp", net.JoinHostPort(host, strconv.Itoa(port)))
 	if err != nil {
-		return false
+		return portReply{err: err}
 	}
+	peer, _, _ := net.SplitHostPort(c.RemoteAddr().String())
 	c.Close()
-	return true
+	return portReply{open: true, peer: peer}
 }
 
 // run is what a read-only program prints on stdout, and why when it fails.

@@ -16,11 +16,11 @@ func TestTheServiceFindsTheTV(t *testing.T) {
 		t.Setenv(name, "")
 	}
 	bin := filepath.Join(k.dir, "bin")
-	script(t, bin, "beam", `[ "$*" = "tv host" ] || exit 2; echo 'beam: no TV is set up yet' >&2; echo >&2; echo 'beam: run: beam setup' >&2; exit 1`)
+	script(t, bin, "beam", `[ "$*" = "tv host" ] || exit 2; echo 'beam: no TV is set up yet' >&2; echo >&2; echo 'beam: run: rimokon setup' >&2; exit 1`)
 	a := k.film("a.mp4")
 	k.do("play", py.NewObject(), a)
 	k.settle()
-	k.is("error", "can't find the TV: no TV is set up yet; run: beam setup")
+	k.is("error", "can't find the TV: no TV is set up yet; run: rimokon setup")
 
 	// When beam knows it, it plays there
 	script(t, bin, "beam", `[ "$*" = "tv host" ] && echo 192.0.2.2`)

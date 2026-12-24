@@ -14,9 +14,11 @@ import (
 	_ "github.com/eyadsibai/beam-tv/core/internal/drivers/heos"      // registers the heos speaker driver
 	_ "github.com/eyadsibai/beam-tv/core/internal/drivers/musiccast" // registers the musiccast speaker driver
 	_ "github.com/eyadsibai/beam-tv/core/internal/drivers/sonos"     // registers the sonos speaker driver
+	"github.com/eyadsibai/beam-tv/core/internal/planning"
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/naming"
 )
 
 // The speakers: beam vol, mute and unmute through the speaker linked to the TV (or picked
@@ -133,8 +135,8 @@ func (c *speakerCommand) vol(ctx context.Context, args []string) int {
 
 // askSpeaker asks the speaker for beam status, on the side: its answer comes on said, empty
 // when it has none (a failure is reported as a part missing, and only logged), or when no
-// speaker is picked or linked.
-func (b *command) askSpeaker(ctx context.Context) (said <-chan device.SpeakerStatus) {
+// speaker is picked or linked. The second result reports native play/pause support.
+func (b *command) askSpeaker(ctx context.Context) (<-chan device.SpeakerStatus, bool) {
 	ch := make(chan device.SpeakerStatus, 1)
 	cfg, ok := speakerOf(b.spk)
 	var c *speakerCommand
@@ -146,7 +148,7 @@ func (b *command) askSpeaker(ctx context.Context) (said <-chan device.SpeakerSta
 	}
 	if !ok || c.setup != nil {
 		ch <- device.SpeakerStatus{}
-		return ch
+		return ch, false
 	}
 	go func() {
 		st, err := c.sp.Status(ctx)
@@ -155,7 +157,16 @@ func (b *command) askSpeaker(ctx context.Context) (said <-chan device.SpeakerSta
 		}
 		ch <- st
 	}()
-	return ch
+	return ch, speakerCanPlayPause(cfg.Kind, c.sp)
+}
+
+// speakerCanPlayPause reports whether Beam has native transport commands for
+// this speaker. A playback status alone does not imply transport controls.
+func speakerCanPlayPause(kind string, sp device.Speaker) bool {
+	_, ok := sp.(interface {
+		TransportCommand(context.Context, string) (string, error)
+	})
+	return kind == "sonos" && ok
 }
 
 // speakerLine is the speaker's line in beam status. A Sonos's always has its two parts;
@@ -201,26 +212,29 @@ func (b *beam) sonos(ctx context.Context, args []string, spk *config.Dict) int {
 		name, host, kind = spk.Value("name"), spk.Value("host"), or(spk.Value("kind"), "sonos")
 	}
 	if host == "" { // none linked or picked: the only one set up (its kind as written)
-		names, all := config.Speakers(b.settings)
-		switch len(names) {
-		case 0:
-			return b.die("no speaker set up (beam setup finds them)")
-		case 1:
-			host, kind = all[names[0]].Value("host"), all[names[0]].Value("kind")
-		default:
-			return b.die(fmt.Sprintf("which speaker? beam -s <name> ... (%s)", strings.Join(names, ", ")))
+		choice, _ := planning.SonosChoice(spk, b.settings)
+		if choice == nil {
+			names, _ := config.Speakers(b.settings)
+			if len(names) == 0 {
+				return b.die("no speaker set up (rimokon setup finds them)")
+			}
+			return b.die(fmt.Sprintf("which speaker? rimokon -s <name> ... (%s)", strings.Join(names, ", ")))
 		}
+		host, kind = choice.Value("host"), choice.Value("kind")
 	}
 	if kind != "sonos" {
-		return b.die(fmt.Sprintf("%s is a %s speaker, not a Sonos; beam vol and beam mute work on it", or(name, host), kind))
+		return b.die(fmt.Sprintf("%s is a %s speaker, not a Sonos; rimokon vol and rimokon mute work on it", or(name, host), kind))
 	}
 	if host == "" { // a line with no address: soco-cli would look for a speaker itself
 		return b.die("the Sonos has no address; set host in its [speaker.<name>] table")
 	}
 	if len(args) == 0 || args[0] == "" {
-		return b.die("usage: beam sonos volume [N] | relative_volume N | mute [on|off] | playback | state | play | pause | stop | track")
+		return b.die("usage: rimokon sonos volume [N] | relative_volume N | mute [on|off] | playback | state | play | pause | stop | track")
 	}
 	if !sonosOwn[args[0]] {
+		if !b.sonosDelegationAllowed(args) {
+			return b.die("volume limits are configured for Sonos; can't safely delegate this command to soco-cli")
+		}
 		return b.soco(host, args)
 	}
 	cfg := device.SpeakerConfig{Name: name, Kind: kind, Host: host}
@@ -240,10 +254,10 @@ func (b *beam) sonos(ctx context.Context, args []string, spk *config.Dict) int {
 
 // sonosUsage gives the usage of each supported Sonos command.
 var sonosUsage = map[string]string{
-	"volume":          "beam sonos volume [N]",
-	"relative_volume": "beam sonos relative_volume N",
-	"mute":            "beam sonos mute [on|off]",
-	"playback":        "beam sonos playback",
+	"volume":          "rimokon sonos volume [N]",
+	"relative_volume": "rimokon sonos relative_volume N",
+	"mute":            "rimokon sonos mute [on|off]",
+	"playback":        "rimokon sonos playback",
 }
 
 // sonosCommand is one of beam sonos's own commands: its arguments checked before the
@@ -313,7 +327,7 @@ func onOff(on bool) string {
 
 // die says msg as the bash beam's die does: "beam: <msg>", exit 1.
 func (b *beam) die(msg string) int {
-	fmt.Fprintf(b.stderr, "beam: %s\n", msg)
+	fmt.Fprintf(b.stderr, "%s: %s\n", naming.Command(), msg)
 	return 1
 }
 
