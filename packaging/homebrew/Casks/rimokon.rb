@@ -16,8 +16,8 @@ cask "rimokon" do
   app "Rimokon.app"
 
   # Built and ad-hoc signed by the release workflow, not notarized
-  postflight do
-    system_command "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "#{appdir}/Rimokon.app"]
+  postflight_steps do
+    run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{appdir}}/Rimokon.app"]
   end
 
   uninstall quit: "tv.beam.Beam"
