@@ -17,7 +17,7 @@ func TestHostedScheduleWorkflow(t *testing.T) {
 		t.Fatal(err)
 	}
 	w := ciWorkflowRead(t, ".github/workflows/schedules.yml")
-	ciWorkflowContains(t, "schedule trial", w.head,
+	ciWorkflowContains(t, "schedule trial", w.head, "concurrency:", "cancel-in-progress: false",
 		"\n  pull_request:\n    paths:", "\n  workflow_dispatch:", "\npermissions:\n  contents: read\n")
 	for _, path := range []string{"core/internal/schedule/**", "core/internal/cli/schedule*.go",
 		"core/internal/cli/settings.go", "core/internal/shared/config/move*.go",
@@ -31,10 +31,11 @@ func TestHostedScheduleWorkflow(t *testing.T) {
 	}
 	job := w.jobs["schedules"]
 	ciWorkflowContains(t, "hosted schedule job", job,
+		"go vet -tags=hosted_schedules ./internal/schedule", "gofmt -l internal/schedule/hosted*go",
 		"runs-on: ubuntu-24.04", "github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository",
 		"RIMOKON_TRIAL_RUNNER: ${{ runner.environment }}", `BEAM_NO_DISCOVERY: "1"`,
 		`RIMOKON_SCHEDULE_TRIAL: "1"`, `CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/rimokon" ./cmd/rimokon`,
-		`go test -tags=hosted_schedules -count=1 -timeout=8m -v ./internal/schedule -run '^TestHostedSchedules$'`,
+		`go test -race -tags=hosted_schedules -count=1 -timeout=8m -v ./internal/schedule -run '^TestHostedSchedules$'`,
 		`grep -Eq '^--- PASS: TestHostedSchedules \(`)
 	for _, forbidden := range []string{"pull_request_target:", "continue-on-error:", "self-hosted", "GITHUB_ACTIONS:", "GITHUB_JOB:", "sudo "} {
 		if strings.Contains(w.raw, forbidden) {
