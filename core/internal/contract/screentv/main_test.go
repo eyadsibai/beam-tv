@@ -109,7 +109,7 @@ func (h *home) paired() {
 // exactly out and err.
 func (h *home) ok(out, err string, args ...string) {
 	h.t.Helper()
-	h.Screen(args...).Want(0, out, err)
+	h.Screen(args...).Did(out, err)
 }
 
 // untouched fails the test unless the desktop is as it was before any screen command.
