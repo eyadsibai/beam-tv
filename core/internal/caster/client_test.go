@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/eyadsibai/rimokon/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/shared/pair"
 )
 
 const (
@@ -630,13 +631,21 @@ func TestAddAsAnOldServiceEnds(t *testing.T) {
 	}()
 	var said bytes.Buffer
 	c := h.client(&said)
-	c.start = func(*os.File) *exec.Cmd { return h.command("daemon") }
+	var service *exec.Cmd
+	c.start = func(*os.File) *exec.Cmd {
+		service = h.command("daemon")
+		service.Env = append(service.Environ(), pair.NoAsking) // as when rimokon web starts it
+		return service
+	}
 	answer, err := c.send("add", []any{h.path("a.mp4")}, nil, nil)
 	if err != nil || answer.Get("ok") != true || said.Len() > 0 {
 		t.Fatalf("add: %v, %v; it said %q", answer, err, said.String())
 	}
 	if queue, _ := py.AsObject(answer.Get("state")).Get("queue").([]any); len(queue) != 1 {
 		t.Errorf("the queue has %d videos, want the one added", len(queue))
+	}
+	if slices.Contains(service.Env, pair.NoAsking) { // it stays, for what people type too
+		t.Error("the service would never have a TV ask whether to pair")
 	}
 }
 

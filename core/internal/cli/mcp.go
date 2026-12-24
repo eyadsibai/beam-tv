@@ -12,6 +12,7 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/mcp"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 	"github.com/eyadsibai/rimokon/core/internal/shared/naming"
+	"github.com/eyadsibai/rimokon/core/internal/shared/pair"
 	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
 	"github.com/eyadsibai/rimokon/core/internal/shared/term"
 )
@@ -76,7 +77,7 @@ func (b *beam) mcp(ctx context.Context) int {
 		// Made here, it replies to the stdout that stoppably watches: an app that stops reading it
 		// ends the server, and no call goes on with nobody to hear it
 		s := &mcp.Server{Out: b.stdout, Beam: mcp.Beam{Path: b.beamNow, TV: b.wantTV, Speaker: b.wantSp,
-			Env: b.childEnv(), IsCommand: isCommand}}
+			Env: append(b.childEnv(), pair.NoAsking), IsCommand: isCommand}}
 		ended := make(chan struct{})
 		go func() {
 			defer close(ended)

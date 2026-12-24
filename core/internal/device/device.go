@@ -36,15 +36,13 @@ type Info struct {
 type PairMode int
 
 const (
-	// PairIfNeeded pairs when there's no key the TV takes, which may prompt on the TV.
+	// PairIfNeeded pairs when there's no key the TV takes, which may prompt on the TV (not when ctx is
+	// for what nobody typed: pair.ByItself).
 	PairIfNeeded PairMode = iota
 	// PairAgain pairs even with a key (beam pair).
 	PairAgain
 	// PairNever fails with ErrNotPaired rather than prompt on the TV.
 	PairNever
-	// PairSaved is PairIfNeeded with the key that's saved: ErrNotPaired without one the TV takes. (PairNever
-	// is for checking a pairing: it says less of a TV that isn't there.)
-	PairSaved
 )
 
 // Driver is one kind of TV. Connect opens a session to the TV; the rest of what a TV can
