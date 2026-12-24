@@ -700,6 +700,10 @@ func (s *Sim) clear() {
 	s.st.DIAL.Log = []string{}
 	s.forgetYouTube()
 	s.st.DevMode, s.more.devEcho = DevModeState{}, false
+	if st := s.st.MoonlightInstall; st != nil {
+		// The recording is cleared. The staged file and installed apps remain.
+		*st = MoonlightInstallState{StagedBytes: st.StagedBytes}
+	}
 	s.actions = []string{}
 	s.player.Clear()
 	s.loading, s.played = loading{}, map[string]bool{}

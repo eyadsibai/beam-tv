@@ -76,7 +76,8 @@ func (b *beam) screenCommand(ctx context.Context, args []string) int {
 		return b.failed(err)
 	}
 	s := snapshot.Values
-	tv, err := config.ResolveTV(os.Getenv("BEAM_TV"), s)
+	b.wantTV = os.Getenv("BEAM_TV")
+	tv, err := config.ResolveTV(b.wantTV, s)
 	if err != nil {
 		return b.screenDie(2, "beam", err)
 	}
@@ -163,6 +164,15 @@ func guided(args []string) bool {
 	return len(args) == 1 && (args[0] == "setup" || args[0] == "pair") || len(args) > 1 && args[0] == "pair" && args[1] == ""
 }
 
+// screenTarget returns the resolved name, even for a prefix or positional
+// selector. Without a selector screen uses the default TV.
+func (b *beam) screenTarget(name string) string {
+	if b.wantTV != "" {
+		return name
+	}
+	return ""
+}
+
 // screenSetup is beam screen setup, or beam screen pair (internal/screensetup).
 func (b *beam) screenSetup(ctx context.Context, what, dir string, tv *config.Dict, setting func(string) string) int {
 	if what == "pair" {
@@ -195,6 +205,9 @@ func (b *beam) screenSetup(ctx context.Context, what, dir string, tv *config.Dic
 			}
 			return code == 0
 		},
+	}
+	if tv != nil {
+		s.Target = b.screenTarget(tv.Value("name"))
 	}
 	do := s.Guide
 	if what == "pair" {
@@ -387,8 +400,9 @@ func (t lgScreen) Open(ctx context.Context, host string, app int) (open, into bo
 		return s.Launch(ctx, device.App{ID: t.App(), Name: "Moonlight"}, params)
 	})
 	if err != nil {
-		return false, false, []string{"Install Moonlight on the TV with 'rimokon devmode install moonlight', then pair once: rimokon screen pair " +
-			"(rimokon screen setup checks it all)"}
+		target := t.b.screenTarget(t.cfg.Name)
+		return false, false, []string{"Install Moonlight on the TV with '" + screensetup.Command(target, "devmode install moonlight") +
+			"', then pair once: " + screensetup.Command(target, "screen pair") + " (" + screensetup.Command(target, "screen setup") + " checks it all)"}
 	}
 	return true, true, nil
 }

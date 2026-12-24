@@ -16,7 +16,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -177,6 +176,8 @@ func (s moonlightConnection) run(ctx context.Context, command string, in io.Read
 	limited, stop := context.WithTimeout(ctx, 30*time.Second)
 	defer stop()
 	cmd := s.command(limited, s.knownHosts, command)
+	var diag sshDiagnostic
+	cmd.Stderr = &diag
 	cmd.Stdin = in
 	cmd.WaitDelay = time.Second
 	stdout, err := cmd.StdoutPipe()
@@ -193,7 +194,16 @@ func (s moonlightConnection) run(ctx context.Context, command string, in io.Read
 		_ = cmd.Wait()
 		return nil, errors.New("couldn't read the Developer Mode reply within its size limit")
 	}
-	return data, cmd.Wait()
+	if err := cmd.Wait(); err != nil {
+		if why := diag.reason(s.knownHosts); why != nil {
+			return nil, why
+		}
+		if command == moonlightList {
+			return nil, errors.New("is the TV on with Developer Mode enabled and its key authorized?")
+		}
+		return nil, err
+	}
+	return data, nil
 }
 
 type moonlightReply struct {
@@ -205,7 +215,7 @@ type moonlightReply struct {
 func (s moonlightConnection) installed(ctx context.Context) (bool, error) {
 	data, err := s.run(ctx, moonlightList, nil)
 	if err != nil {
-		return false, errors.New("couldn't connect to LG Developer Mode; is the TV on with Developer Mode enabled and its key authorized?")
+		return false, fmt.Errorf("couldn't connect to LG Developer Mode: %w", err)
 	}
 	var reply moonlightReply
 	if err := json.Unmarshal(data, &reply); err != nil || reply.ReturnValue == nil || !*reply.ReturnValue || reply.Apps == nil {
@@ -226,6 +236,8 @@ func (s moonlightConnection) install(ctx context.Context, remoteFile string) (re
 	defer stop()
 	command := lunaSend + "-i luna://com.webos.appInstallService/dev/install '{\"id\":\"" + moonlightID + "\",\"ipkUrl\":\"" + remoteFile + "\",\"subscribe\":true}'"
 	cmd := s.command(limited, s.knownHosts, command)
+	var diag sshDiagnostic
+	cmd.Stderr = &diag
 	cmd.WaitDelay = time.Second
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
@@ -237,6 +249,12 @@ func (s moonlightConnection) install(ctx context.Context, remoteFile string) (re
 	defer func() {
 		stop()
 		_ = cmd.Wait()
+		if err != nil {
+			if why := diag.reason(s.knownHosts); why != nil {
+				refused = true
+				err = why
+			}
+		}
 	}()
 	dec := json.NewDecoder(io.LimitReader(stdout, 1024*1024))
 	for {
@@ -274,10 +292,10 @@ func (c tvConf) installMoonlight(ctx context.Context, out io.Writer) (resultErr 
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(config.KeysDir(), 0o700); err != nil {
+	connection := moonlightConnection{ssh, config.SecretFile("lg-devmode-known-hosts")}
+	if err := prepareKnownHosts(connection.knownHosts); err != nil {
 		return err
 	}
-	connection := moonlightConnection{ssh, filepath.Join(config.KeysDir(), "lg-devmode-known-hosts")}
 	fmt.Fprintln(out, "Checking LG Developer Mode and installed apps...")
 	present, err := connection.installed(ctx)
 	if err != nil {
@@ -311,7 +329,7 @@ func (c tvConf) installMoonlight(ctx context.Context, out io.Writer) (resultErr 
 	}()
 	fmt.Fprintln(out, "Uploading the verified package to the TV...")
 	if _, err := connection.run(ctx, "mkdir -p /media/developer/temp && mkdir -m 755 "+dir+" && cat > "+remoteFile+" && chmod 644 "+remoteFile, bytes.NewReader(pkg)); err != nil {
-		return errors.New("couldn't upload the Moonlight package; installation was not started")
+		return fmt.Errorf("couldn't upload the Moonlight package; installation was not started: %w", err)
 	}
 	// Recheck just before asking the package manager. Do not update an app
 	// installed while the package was downloading or being uploaded.
@@ -335,8 +353,11 @@ func (c tvConf) installMoonlight(ctx context.Context, out io.Writer) (resultErr 
 		return err
 	}
 	if !refused && checkErr == nil && present {
-		fmt.Fprintln(out, "Moonlight installed (confirmed after reconnecting).")
+		fmt.Fprintln(out, "Moonlight is on the TV (seen after reconnecting; the installer's own answer was lost).")
 		return nil
+	}
+	if checkErr != nil {
+		err = fmt.Errorf("%w; recheck failed: %v", err, checkErr)
 	}
 	return fmt.Errorf("%w; installation outcome is uncertain, check the TV's apps before retrying", err)
 }

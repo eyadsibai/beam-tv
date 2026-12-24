@@ -11,6 +11,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -28,6 +30,17 @@ func moonlightSSH(args []string) int {
 	host := strings.TrimPrefix(args[len(args)-2], "prisoner@")
 	if !net.ParseIP(host).IsLoopback() {
 		return 2
+	}
+	if os.Getenv("CHECK_KNOWN_HOSTS") != "" {
+		if !slices.Contains(args, "StrictHostKeyChecking=accept-new") ||
+			!slices.Contains(args, `UserKnownHostsFile="`+os.Getenv("CHECK_KNOWN_HOSTS")+`"`) {
+			fmt.Fprintln(os.Stderr, "expected one quoted known-hosts path and accept-new")
+			return 255
+		}
+	}
+	if diagnostic := os.Getenv("SSH_DIAGNOSTIC"); diagnostic != "" {
+		fmt.Fprintln(os.Stderr, diagnostic)
+		return 255
 	}
 	req, err := http.NewRequest("POST", "http://"+host+":1817/_sim/devmode-ssh", os.Stdin)
 	if err != nil {
@@ -159,7 +172,9 @@ func TestMoonlightInstallReconcilesLostReply(t *testing.T) {
 	h := moonlightHome(t, "")
 	h.sim.Set(to{"devmode_install_mode": "committed-drop"})
 	r := h.Beam("devmode", "install", "moonlight")
-	if r.Code != 0 || !strings.Contains(r.Out, "confirmed after reconnecting") {
+	if r.Code != 0 || !strings.Contains(r.Out, "Moonlight is on the TV") ||
+		!strings.Contains(r.Out, "seen after reconnecting") || !strings.Contains(r.Out, "installer's own answer was lost") ||
+		strings.Contains(r.Out, "Moonlight installed") {
 		t.Fatalf("install: %d %s %s", r.Code, r.Out, r.Err)
 	}
 	state := h.state().MoonlightInstall
@@ -177,17 +192,25 @@ func TestMoonlightInstallReconcilesLostReply(t *testing.T) {
 }
 
 func TestMoonlightInstallInterrupted(t *testing.T) {
-	h := moonlightHome(t, "")
-	h.sim.Set(to{"devmode_install_mode": "hang"})
-	p := h.start("devmode", "install", "moonlight")
-	h.Until("package manager started", func() bool {
-		state := h.state().MoonlightInstall
-		return state != nil && state.Installs == 1
-	})
-	p.Signal(syscall.SIGINT)
-	r := p.Wait()
-	if state := h.state().MoonlightInstall; state == nil || state.StagedBytes != 0 || state.Cleanups != 1 {
-		t.Errorf("interrupted install left a staged package: %+v; stdout %q stderr %q", state, r.Out, r.Err)
+	for _, words := range [][]string{{"devmode", "install", "moonlight"}, {"tv", "devmode", "install", "moonlight"}} {
+		t.Run(strings.Join(words, "_"), func(t *testing.T) {
+			h := moonlightHome(t, "")
+			h.sim.Set(to{"devmode_install_mode": "hang"})
+			p := h.start(words...)
+			h.Until("package manager started", func() bool {
+				state := h.state().MoonlightInstall
+				return state != nil && state.Installs == 1
+			})
+			h.sim.Set(to{"clear": true})
+			if st := h.state().MoonlightInstall; st == nil || st.StagedBytes != len(moonlightPackage) || st.UploadedSHA != "" || st.Installs != 0 || st.Uploads != 0 {
+				t.Errorf("clearing history should keep the staged file: %+v", st)
+			}
+			p.Signal(syscall.SIGINT)
+			r := p.Wait()
+			if state := h.state().MoonlightInstall; state == nil || state.StagedBytes != 0 || state.Cleanups != 1 {
+				t.Errorf("interrupted install left a staged package: %+v; stdout %q stderr %q", state, r.Out, r.Err)
+			}
+		})
 	}
 }
 
@@ -202,5 +225,87 @@ func TestMoonlightInstallNeedsAuthorizedSSHKey(t *testing.T) {
 	}
 	if state := h.state().MoonlightInstall; state != nil {
 		t.Errorf("missing SSH connection changed the TV: %+v", state)
+	}
+}
+
+func TestMoonlightClearPreservesApp(t *testing.T) {
+	h := moonlightHome(t, "")
+	if r := h.Beam("devmode", "install", "moonlight"); r.Code != 0 {
+		t.Fatal(r.Err)
+	}
+	h.sim.Set(to{"clear": true})
+	if st := h.state().MoonlightInstall; st != nil && (st.Uploads != 0 || st.Installs != 0 || st.Cleanups != 0 || st.UploadedSHA != "") {
+		t.Errorf("clear left installer history: %+v", st)
+	}
+	if r := h.Beam("devmode", "install", "moonlight"); r.Code != 0 || !strings.Contains(r.Out, "already installed") {
+		t.Fatalf("clearing history lost app: %s %s", r.Out, r.Err)
+	}
+}
+
+const hostsFile = "config/beam/keys/lg-devmode-known-hosts"
+
+func TestMoonlightNeedsWritableKnownHosts(t *testing.T) {
+	for _, tc := range []string{"directory", "read-only", "link"} {
+		t.Run(tc, func(t *testing.T) {
+			h := moonlightHome(t, "")
+			h.ForbidTools("ssh")
+			switch tc {
+			case "directory":
+				must(t, os.MkdirAll(h.Path(hostsFile), 0700))
+			case "read-only":
+				h.File(hostsFile, "original", 0400)
+			case "link":
+				h.File("other", "original", 0600)
+				must(t, os.Symlink(h.Path("other"), h.Path(hostsFile)))
+			}
+			r := h.Beam("devmode", "install", "moonlight")
+			if r.Code != 1 || !strings.Contains(r.Err, "lg-devmode-known-hosts") || h.state().MoonlightInstall != nil {
+				t.Errorf("wanted known-hosts refusal before SSH: %d %s %s", r.Code, r.Out, r.Err)
+			}
+		})
+	}
+}
+
+func TestMoonlightKnownHostsWithSpace(t *testing.T) {
+	h := moonlightHome(t, "")
+	dir := h.Path("my settings")
+	must(t, os.MkdirAll(filepath.Join(dir, "beam"), 0700))
+	h.File("my settings/beam/config.toml", h.read(config), 0600)
+	path := filepath.Join(dir, "beam", "keys", "lg-devmode-known-hosts")
+	r := h.with("XDG_CONFIG_HOME="+dir, "CHECK_KNOWN_HOSTS="+path).Beam("devmode", "install", "moonlight")
+	if r.Code != 0 || !strings.Contains(r.Out, "Moonlight installed") {
+		t.Fatalf("failed to keep known hosts in one path: %d %s %s", r.Code, r.Out, r.Err)
+	}
+	if f, err := os.Stat(path); err != nil || f.Mode().Perm() != 0600 {
+		t.Fatalf("want private known-hosts file: %v %v", f, err)
+	}
+}
+
+func TestMoonlightSSHDiagnostics(t *testing.T) {
+	for _, tc := range []struct {
+		name, diag string
+		want       []string
+	}{
+		{"changed", "@ WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED! @\nOffending ED25519 key in PATH:42\nHost key verification failed.", []string{"TV's SSH host key", "factory reset", "another device", "line 42", "PATH"}},
+		{"refused", "ssh: connect to host tv port 9922: Connection refused", []string{"refused the SSH connection"}},
+		{"timeout", "ssh: connect to host tv port 9922: Connection timed out", []string{"SSH connection timed out"}},
+		{"unrecognized", "unknown failure", []string{"is the TV on with Developer Mode enabled and its key authorized?"}},
+		{"unauthorized", "prisoner@tv: Permission denied (publickey).", []string{"didn't accept the Developer Mode SSH key"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := moonlightHome(t, "")
+			path := h.Path(hostsFile)
+			h.File(hostsFile, "original", 0600)
+			diagnostic := "private-detail\n" + strings.ReplaceAll(tc.diag, "PATH", path)
+			r := h.with("SSH_DIAGNOSTIC="+diagnostic).Beam("devmode", "install", "moonlight")
+			if r.Code != 1 || strings.Contains(r.Err+r.Out, "private-detail") || h.read(hostsFile) != "original" || h.state().MoonlightInstall != nil {
+				t.Fatalf("unsafe diagnostic: %d %s %s", r.Code, r.Out, r.Err)
+			}
+			for _, want := range tc.want {
+				if !strings.Contains(r.Err, strings.ReplaceAll(want, "PATH", path)) {
+					t.Errorf("missing %q in %q", want, r.Err)
+				}
+			}
+		})
 	}
 }

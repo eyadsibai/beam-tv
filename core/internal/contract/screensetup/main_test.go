@@ -91,6 +91,11 @@ type home struct {
 
 func newHome(t *testing.T) *home {
 	t.Helper()
+	return homeWithMoonlight(t, true)
+}
+
+func homeWithMoonlight(t *testing.T, installed bool) *home {
+	t.Helper()
 	if runtime.GOOS != "linux" {
 		t.Skip("the wireless screen is Linux only")
 	}
@@ -98,7 +103,7 @@ func newHome(t *testing.T) *home {
 	gate.Pass(t)
 	d := desktop.NewHome(t)
 	sim := contract.NewSim(t, func() (contract.Simulator, error) {
-		return lg.Start(lg.Options{Host: contract.Loopback(t, lg.Ports...), Moonlight: true})
+		return lg.Start(lg.Options{Host: contract.Loopback(t, lg.Ports...), Moonlight: installed})
 	})
 	h := &home{t: t, sim: sim, config: []string{"default = 'living'", "tv.living.kind = 'lg'", "tv.living.host = '" + sim.Host() + "'",
 		"tv.box.kind = 'samsung'", "tv.box.host = '127.250.250.250'", "tv.droid.kind = 'androidtv'", "tv.droid.host = '127.250.250.250'"}}

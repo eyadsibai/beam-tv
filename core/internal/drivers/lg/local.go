@@ -334,7 +334,7 @@ func (s *devmodeSSH) command(ctx context.Context, knownHosts, command string) *e
 		args = append(args, "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null")
 	} else {
 		args = append(args, "-F", "/dev/null", "-o", "StrictHostKeyChecking=accept-new",
-			"-o", "UserKnownHostsFile="+knownHosts, "-o", "GlobalKnownHostsFile=/dev/null",
+			"-o", knownHostsOption(knownHosts), "-o", "GlobalKnownHostsFile=/dev/null",
 			"-o", "ClearAllForwardings=yes", "-o", "ForwardAgent=no", "-o", "ForwardX11=no",
 			"-o", "PreferredAuthentications=publickey", "-o", "IdentityAgent=none", "-o", "RequestTTY=no",
 			"-o", "NumberOfPasswordPrompts=1")
@@ -342,6 +342,9 @@ func (s *devmodeSSH) command(ctx context.Context, knownHosts, command string) *e
 	args = append(args, "-o", "LogLevel=ERROR", "-o", "ConnectTimeout=8")
 	cmd := exec.CommandContext(ctx, "ssh", append(args, s.user+"@"+s.host, command)...)
 	cmd.Env = s.env
+	if knownHosts != "" {
+		cmd.Env = append(cmd.Env, "LC_ALL=C")
+	}
 	return cmd
 }
 

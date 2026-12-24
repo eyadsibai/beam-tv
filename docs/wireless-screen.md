@@ -68,7 +68,7 @@ What `rimokon screen setup` walks you through, step by step:
    ]
    ```
 
-   Keep the entry and key private. The first SSH connection records the TV's host key, and later connections refuse a changed key. An already installed Moonlight is left alone. If the TV drops the connection during installation, Rimokon checks its installed apps if possible. If the outcome is uncertain, check the TV's apps before trying again.
+   Keep the entry and key private. Rimokon checks that it can save the TV's SSH host key in `keys/lg-devmode-known-hosts` before connecting. The first connection records the key. If it changes, check whether the TV was reset or another device took its address. Verify the new key independently before removing the reported line from that file. Rimokon never removes it for you. An already installed Moonlight is left alone. If the TV drops the connection during installation, Rimokon checks its installed apps if possible. Seeing Moonlight after reconnecting confirms that it is present. It cannot establish which installation put it there. If the outcome is uncertain, check the TV's apps before trying again.
 4. **Pair once.** Run `rimokon screen pair`, pick this computer in Moonlight on the TV, and type the PIN it shows. (Or by hand: run `rimokon screen on`; Moonlight shows a PIN on the TV; open <https://localhost:47990> on the laptop, accept its self-signed certificate, and enter the PIN under *PIN*.) From then on, `rimokon screen on` opens Moonlight straight into the stream, with nothing to click on the TV.
 5. **Keep Developer Mode alive** with the timer below; otherwise Moonlight disappears after 1000 hours.
 

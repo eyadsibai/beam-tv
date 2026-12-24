@@ -153,3 +153,27 @@ func TestChecks_TheRenewalTimer(t *testing.T) {
 	h.setupSays(0, says(map[line]string{renewal: "  ! renewal timer: enabled but stopped, so it renews nothing until the " +
 		"next login  → systemctl --user start " + timer + "\n"})+allSet)
 }
+
+func TestMoonlightSelectedTVInstructions(t *testing.T) {
+	h := homeWithMoonlight(t, false)
+	h.state(true)
+	for _, tc := range []struct {
+		args   []string
+		prefix string
+	}{
+		{nil, "rimokon"},
+		{[]string{"-t", "living"}, "rimokon -t living"},
+		{[]string{"-t", "guest"}, "rimokon -t guest"},
+	} {
+		h.ConfigTOML(strings.Join(h.config, "\n") + "\n[tv.guest]\nkind='lg'\nhost='" + h.sim.Host() + "'\n")
+		r := h.Beam(append(tc.args, "screen", "setup")...)
+		if r.Code != 1 {
+			t.Fatalf("missing Moonlight: %d %q %q", r.Code, r.Out, r.Err)
+		}
+		for _, cmd := range []string{"devmode install moonlight", "screen pair", "screen setup again"} {
+			if !strings.Contains(r.Out, tc.prefix+" "+cmd) {
+				t.Errorf("missing %s %s in %q", tc.prefix, cmd, r.Out)
+			}
+		}
+	}
+}
