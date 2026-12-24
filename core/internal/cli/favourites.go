@@ -67,7 +67,7 @@ func (b *beam) favourites(ctx context.Context, tv *config.Dict, args []string) i
 	checked := true
 	if name := tv.Value("name"); name != "" {
 		which = &apps.TV{Name: name, Kind: tv.Value("kind")}
-		if which.Kind == "lg" || which.Kind == "samsung" {
+		if device.About(which.Kind).ListsApps {
 			var source string
 			listed, source = b.installed(ctx, tv, refresh)
 			checked = source == "cache" || source == "tv"

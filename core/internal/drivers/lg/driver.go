@@ -22,7 +22,10 @@ import (
 
 func init() {
 	device.Register("lg", device.Kind{New: New, PairWords: pairWords, Searched: true, WakeOnLAN: true,
-		Ports: []int{3001, 3000}, LatePlayer: true})
+		Ports: []int{3001, 3000}, LatePlayer: true,
+		Name: "LG webOS", SetupWords: "LG webOS: full control", Key: clientKey, Moonlight: moonlightID,
+		Remote: true, MediaKeys: true, OpensApps: true, ListsApps: true, SaysApp: true, QuickPipe: true,
+		YouTube: true, YouTubeSearch: true, Messages: true, Alerts: true, DevMode: true})
 }
 
 // Driver is an LG webOS TV, as set up (or, with none set up, the one LGTV_HOST or mDNS
