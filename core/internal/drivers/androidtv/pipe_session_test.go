@@ -1,0 +1,155 @@
+package androidtv
+
+import (
+	"context"
+	"errors"
+	"io"
+	"reflect"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/eyadsibai/rimokon/core/internal/device"
+	"github.com/eyadsibai/rimokon/core/internal/sim/atvremote"
+)
+
+// How a pipe's session ends: in the middle of something, with nothing left running.
+
+// soon is the pipe's error, which must come well before a wait that ctx should have cut short.
+func (p *piping) soon(what string) error {
+	p.t.Helper()
+	select {
+	case err := <-p.done:
+		return err
+	case <-time.After(3 * time.Second):
+		p.t.Fatalf("the pipe went on after %s", what)
+		return nil
+	}
+}
+
+// background is how many of the pipes' background goroutines run now.
+func background() int {
+	b := make([]byte, 1<<20)
+	return strings.Count(string(b[:runtime.Stack(b, true)]), "androidtv.inBackground.func")
+}
+
+// quiet waits for the keys that were on their way, then checks that no more come.
+func quiet(t *testing.T, sim *atvremote.Sim) {
+	t.Helper()
+	time.Sleep(150 * time.Millisecond)
+	n := len(pressed(sim))
+	time.Sleep(150 * time.Millisecond)
+	if now := len(pressed(sim)); now != n {
+		t.Errorf("%d keys came after the pipe ended", now-n)
+	}
+}
+
+// Stopped while a command waits for the pad's arrows: it ends at once, not when they're out
+// (which nobody presses any more).
+func TestPipeStoppedWhileArrowsWait(t *testing.T) {
+	sim, d := aTV(t, nil)
+	ctx, cancel := context.WithCancel(bg)
+	defer cancel()
+	p := pipeUntil(t, ctx, d)
+	p.send("move 900 0", "key bogus") // (a key that's never sent, whenever its turn comes)
+	eventually(t, "an arrow", func() bool { return len(pressed(sim)) > 0 })
+	cancel()
+	if err := p.soon("it was stopped with arrows waiting"); !errors.Is(err, context.Canceled) {
+		t.Errorf("ended with %v", err)
+	}
+	quiet(t, sim)
+}
+
+// Stopped in the middle of a long delete: no more of it goes out.
+func TestPipeStoppedInALongDelete(t *testing.T) {
+	sim, d := aTV(t, nil)
+	ctx, cancel := context.WithCancel(bg)
+	defer cancel()
+	p := pipeUntil(t, ctx, d)
+	p.send("del 1000000000")
+	eventually(t, "a few deletes", func() bool { return len(pressed(sim)) > 2 })
+	cancel()
+	if err := p.soon("it was stopped in a long delete"); !errors.Is(err, context.Canceled) {
+		t.Errorf("ended with %v", err)
+	}
+	quiet(t, sim)
+}
+
+// The TV goes away while text is typed: what went out isn't sent again, on this connection or
+// a new one, and what comes after it isn't either.
+func TestPipeLosesTheTVWhileTyping(t *testing.T) {
+	sim, d := aTV(t, nil)
+	p := pipeTo(t, d)
+	p.send("text one")
+	eventually(t, "the text", func() bool { return len(edits(sim)) == 1 })
+	n := sim.State().Connections
+	sim.Close()
+	go p.send("text two", "enter")
+	says(t, p.soon("the TV went away"), device.ErrUnreachable, "the connection to the TV closed")
+	if got := edits(sim); !reflect.DeepEqual(got, []string{"one"}) || len(pressed(sim)) != 0 {
+		t.Errorf("typed %q, pressed %v", got, pressed(sim))
+	}
+	if now := sim.State().Connections; now != n {
+		t.Errorf("%d connections, %d before the TV went away", now, n)
+	}
+	if got := p.errs.String(); got != "" { // beam says how it ended
+		t.Errorf("said %q", got)
+	}
+}
+
+// However the pipe ends, its background work has ended when it returns: adb asking what
+// plays, a seek, the pad's arrows. And its input isn't read on.
+func TestPipeLeavesNothingRunning(t *testing.T) {
+	a := withAdb(t, nil)
+	for how, end := range map[string]func(*piping, context.CancelFunc, *atvremote.Sim){
+		"its input ends": func(p *piping, _ context.CancelFunc, _ *atvremote.Sim) { p.in.Close() },
+		"it's stopped":   func(_ *piping, cancel context.CancelFunc, _ *atvremote.Sim) { cancel() },
+		"the TV goes":    func(_ *piping, _ context.CancelFunc, sim *atvremote.Sim) { sim.Close() },
+	} {
+		t.Run(how, func(t *testing.T) {
+			sim, d := aTV(t, map[string]string{"adb": "1"})
+			// what plays is asked, and not answered
+			serial := d.host + ":5555"
+			a.set(map[string][]adbSays{"devices": {{Out: serial + "\tdevice\n"}},
+				"-s " + serial + " shell " + nowPlayingScript: {{Wait: 5 * time.Second}}})
+			ctx, cancel := context.WithCancel(bg)
+			defer cancel()
+			before := background()
+			p := pipeUntil(t, ctx, d)
+			eventually(t, "the question of what plays", func() bool {
+				return strings.Contains(strings.Join(a.calls(), "\n"), nowPlayingScript)
+			})
+			p.send("move 900 0")
+			eventually(t, "an arrow", func() bool { return len(pressed(sim)) > 0 })
+			if background() == before {
+				t.Fatal("no background work seen to end")
+			}
+			end(p, cancel, sim)
+			p.soon(how)
+			if n := background(); n != before {
+				t.Errorf("%d background goroutines left", n-before)
+			}
+			// the line it was waiting for is the last it reads
+			taken := make(chan int, 1)
+			go func() {
+				n := 0
+				for range 3 {
+					if _, err := io.WriteString(p.in, "key UP\n"); err != nil {
+						break
+					}
+					n++
+					taken <- n
+				}
+			}()
+			time.Sleep(100 * time.Millisecond)
+			for len(taken) > 0 {
+				if n := <-taken; n > 1 {
+					t.Error("the pipe reads on after its end")
+				}
+				time.Sleep(20 * time.Millisecond)
+			}
+			p.in.Close()
+		})
+	}
+}
