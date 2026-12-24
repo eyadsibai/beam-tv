@@ -6,8 +6,8 @@ Local development extension for macOS. It uses the `rimokon` CLI from v0.13.0 or
 
 - **Turn TV on / off** — select the configured TV to control.
 - **TV Volume** — set 0–100, step up or down, mute, unmute, or read the reported percentage. Rimokon sends audio commands to the speaker linked to that TV when it has one.
-- **Cast File** — choose one or more existing files to play on the selected TV.
-- **Run Scene** — choose a configured TV and a scene with a simple name (letters, numbers, underscore, or hyphen). Names conflicting with installed Rimokon commands are refused.
+- **Cast File** — choose one or more local files. A saved `CAST_HOST` in Rimokon settings decides where they play, even if you select another TV in Raycast. Without that override, the selected TV receives the files.
+- **Run Scene** — the selected TV is the default for TV commands on lines that don't name a TV. A line can name another TV. Cast controls act on the current player, and a saved `CAST_HOST` can override the destination for `cast play`. Choose a scene with a simple name (letters, numbers, underscore, or hyphen). Names conflicting with installed Rimokon commands are refused.
 - **Switch TV** — remember which TV Raycast selects for its commands. The CLI's saved default and the Mac app's selection stay independent. Opening a command does not send an action. A removed TV selection requires choosing again.
 - **Open Remote** — open `Rimokon.app`'s native remote window using `rimokon://remote`. Pick the TV in Rimokon's own remote.
 
