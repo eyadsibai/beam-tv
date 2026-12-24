@@ -875,7 +875,7 @@ func TestUninstallChecksTimerEvenWhenDefaultStoreIsAbsent(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newFixture(t)
 			f.wantCode(0)
-			dir := f.homePath(".local/state/beam/schedule")
+			dir := f.homePath(".local/state/rimokon/schedule")
 			if tc.storeExists {
 				if err := os.MkdirAll(dir, 0700); err != nil {
 					t.Fatal(err)
