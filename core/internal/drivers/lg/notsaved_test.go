@@ -25,7 +25,7 @@ func TestAnAddressTheConfigCantTakeIsInTheLog(t *testing.T) {
 		t.Fatal(err)
 	}
 	for range 2 {
-		remember("192.0.2.2")
+		tvConf{}.remember("192.0.2.2", "")
 	}
 	b, _ := os.ReadFile(rimokonlog.Path())
 	const want = "lg: the TV's address isn't saved, so it may be looked for each time: " +

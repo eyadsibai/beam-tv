@@ -281,6 +281,18 @@ func TestLGDIAL_StopsAndStartsAppThatWillNotReattach(t *testing.T) {
 	h.baseWantDIALLog("POST", "DELETE", "POST")
 }
 
+// YouTube quit between the last running-state poll and DELETE. The 404 on
+// that stop is equivalent to a successful stop, and a fresh POST is needed.
+func TestLGDIAL_RelaunchesAfterStopRace(t *testing.T) {
+	h := newTV(t)
+	h.sim.Set(to{"dial_reattach": false, "dial_stop_race": true})
+	h.baseDIALPreviouslyOpenedOverSSAP()
+	h.baseStopAfterDIALScreen(h.with(noWOL).start("tv", "youtube", baseYTVideo))
+	h.baseWantApp(baseYouTube)
+	h.baseWantDIALLog("POST", "DELETE", "POST")
+	h.baseWantYouTubeRunning(true)
+}
+
 func TestLGDIAL_TimesOutWaitingForScreenID(t *testing.T) {
 	h := newTV(t)
 	h.sim.Set(to{"dial_screens": false})
