@@ -58,7 +58,17 @@ What `rimokon screen setup` walks you through, step by step:
 
 1. **Sunshine on the laptop.** On Omarchy: `sudo pacman -S sunshine`. Elsewhere, see [Sunshine's install guide](https://docs.lizardbyte.dev/projects/sunshine/). If you already run Sunshine as a user service, `rimokon screen` stops it while it streams and `rimokon screen off` starts it again.
 2. **Developer Mode on the TV.** Install *Developer Mode* from the LG Content Store, sign in with a free [LG developer account](https://webostv.developer.lge.com/), turn it on, and let the TV restart.
-3. **Moonlight on the TV.** Install it from the [Homebrew Channel](https://repo.webosbrew.org/apps/com.limelight.webos/), or with webOS Dev Manager (`rimokon devmode gui` opens it).
+3. **Moonlight on the TV.** With the TV on and its Developer Mode SSH key already authorized, run `rimokon devmode install moonlight`. Rimokon downloads the pinned Moonlight 1.6.36 release from the [Homebrew Channel's upstream repository](https://repo.webosbrew.org/apps/com.limelight.webos/), checks the manifest and package SHA-256 before uploading, and prints each step. The installer uses OpenSSH and the same saved connection as `rimokon devmode fetch`.
+
+   If you already have an authorized SSH key without webOS Dev Manager, save an entry like this in `~/.webos/ose/novacom-devices.json`. Keep other entries in the array. Replace `<ip>` with the exact address of the selected TV in Rimokon's settings, and point `privateKey` at your authorized key in `~/.ssh/`.
+
+   ```json
+   [
+     {"host": "<ip>", "port": 9922, "username": "prisoner", "privateKey": "lg-key"}
+   ]
+   ```
+
+   Keep the entry and key private. Rimokon checks that it can save the TV's SSH host key in `keys/lg-devmode-known-hosts` before connecting. The first connection records the key. If it changes, check whether the TV was reset or another device took its address. Verify the new key independently before removing the reported line from that file. Rimokon never removes it for you. An already installed Moonlight is left alone. If the TV drops the connection during installation, Rimokon checks its installed apps if possible. Seeing Moonlight after reconnecting confirms that it is present. It cannot establish which installation put it there. If the outcome is uncertain, check the TV's apps before trying again.
 4. **Pair once.** Run `rimokon screen pair`, pick this computer in Moonlight on the TV, and type the PIN it shows. (Or by hand: run `rimokon screen on`; Moonlight shows a PIN on the TV; open <https://localhost:47990> on the laptop, accept its self-signed certificate, and enter the PIN under *PIN*.) From then on, `rimokon screen on` opens Moonlight straight into the stream, with nothing to click on the TV.
 5. **Keep Developer Mode alive** with the timer below; otherwise Moonlight disappears after 1000 hours.
 
@@ -74,7 +84,7 @@ After that, `rimokon screen on` opens Moonlight and you pick this computer and *
 
 ### Keeping LG Developer Mode alive
 
-Sideloaded apps on LG TVs stop working when the 1000-hour Developer Mode session expires. First save the TV's Developer Mode token, either with `rimokon devmode fetch` (reads it over SSH; set up webOS Dev Manager first, `rimokon devmode gui`) or `rimokon devmode set <token>`. When the TV's address is configured or given by `LGTV_HOST`, fetch requires that exact address in webOS Dev Manager and refuses an override that disagrees with the configured address. When `rimokon devmode status` shows the session, install the weekly renewal timer.
+Sideloaded apps on LG TVs stop working when the 1000-hour Developer Mode session expires. First save the TV's Developer Mode token, either with `rimokon devmode fetch` (reads it over the saved SSH connection described above) or `rimokon devmode set <token>`. When the TV's address is configured or given by `LGTV_HOST`, fetch requires that exact address in the saved SSH entry and refuses an override that disagrees with the configured address. When `rimokon devmode status` shows the session, `rimokon setup` offers to turn on the installed weekly renewal timer for that TV. Use `rimokon setup --yes` to accept that offer noninteractively. The timer renews all saved LG sessions.
 
 **From the AUR, `.deb` or `.rpm` package**, which installs the timer, just enable it:
 

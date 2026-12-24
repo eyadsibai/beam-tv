@@ -159,13 +159,21 @@ func devmodeCall(u, tok string) (string, error) {
 	return "", nil
 }
 
-// fetchDevmodeToken reads /var/luna/preferences/devmode_enabled over SSH, with webOS Dev
-// Manager's saved device entry (~/.webos/ose/novacom-devices.json), and keeps it.
-func (c tvConf) fetchDevmodeToken() error {
+// devmodeSSH uses the saved Developer Mode connection, for both fetching the token
+// and installing a verified package. The key and askpass helper live only for this operation.
+type devmodeSSH struct {
+	host, port, user, key, temp string
+	env                         []string
+}
+
+func (c tvConf) prepareDevmodeSSH(installing bool) (*devmodeSSH, error) {
 	selected := c.host
 	if host := override(); host != "" {
 		if selected != "" && selected != host {
-			return errors.New("LGTV_HOST points at a different TV than the configured LG TV; " +
+			if installing {
+				return nil, errors.New("LGTV_HOST points at a different TV than the configured LG TV; unset LGTV_HOST or select the matching TV before installing Moonlight")
+			}
+			return nil, errors.New("LGTV_HOST points at a different TV than the configured LG TV; " +
 				"unset LGTV_HOST or select the matching TV with `rimokon -t <tv> tv devmode fetch`")
 		}
 		selected = host
@@ -174,17 +182,16 @@ func (c tvConf) fetchDevmodeToken() error {
 	nova := filepath.Join(home, ".webos", "ose", "novacom-devices.json")
 	dev, err := devManagerDevice(nova, selected)
 	if err != nil {
-		return err
+		if installing {
+			return nil, fmt.Errorf("authorize a Developer Mode SSH key and save the selected TV's SSH connection in %s (see docs/wireless-screen.md)", nova)
+		}
+		return nil, err
 	}
 	login, err := c.sshLogin(dev, home, nova)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	tok, err := login.readToken()
-	if err != nil {
-		return err
-	}
-	return c.saveDevmodeToken(tok)
+	return login.prepare()
 }
 
 // devManagerDevice is webOS Dev Manager's entry in nova for the TV at selected, or its first
@@ -265,26 +272,99 @@ func (c tvConf) sshLogin(dev *py.Object, home, nova string) (l devmodeLogin, err
 // sshWait is how long ssh may take (tests shorten it).
 var sshWait = 15 * time.Second
 
-// readToken runs ssh for the token on the TV.
-func (l devmodeLogin) readToken() (string, error) {
+// prepare lends one private key copy to the token fetch or the install.
+// The caller closes it after the last SSH command.
+func (l devmodeLogin) prepare() (_ *devmodeSSH, resultErr error) {
 	tmp, err := os.MkdirTemp("", "")
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	defer os.RemoveAll(tmp)
+	defer func() {
+		if resultErr != nil {
+			os.RemoveAll(tmp)
+		}
+	}()
 	// Copy the key with 0600 permissions in case webos-dev-manager left it readable to others
-	key := filepath.Join(tmp, "id_tv")
-	data, err := os.ReadFile(l.keyPath)
+	tmpKey := filepath.Join(tmp, "id_tv")
+	keyData, err := os.ReadFile(l.keyPath)
 	if err == nil {
-		err = os.WriteFile(key, data, 0o600)
+		err = os.WriteFile(tmpKey, keyData, 0o600)
 	}
 	if err != nil {
-		return "", errors.New(oserr(err, l.keyPath))
+		return nil, errors.New(oserr(err, l.keyPath))
 	}
+	env, err := l.askpass(tmp)
+	if err != nil {
+		return nil, err
+	}
+	return &devmodeSSH{host: l.host, port: l.port, user: l.user, key: tmpKey, temp: tmp, env: env}, nil
+}
+
+func (l devmodeLogin) askpass(tmp string) ([]string, error) {
+	env := os.Environ()
+	if l.passphrase != "" {
+		ask := filepath.Join(tmp, "askpass.sh")
+		if err := os.WriteFile(ask, []byte("#!/bin/sh\nprintf '%s\\n' \"$LGTV_SSH_PASS\"\n"), 0o700); err != nil {
+			return nil, err
+		}
+		display := os.Getenv("DISPLAY")
+		if display == "" {
+			display = ":0"
+		}
+		env = append(env, "SSH_ASKPASS="+ask, "SSH_ASKPASS_REQUIRE=force", "LGTV_SSH_PASS="+l.passphrase, "DISPLAY="+display)
+	}
+	return env, nil
+}
+
+func (s *devmodeSSH) close() { os.RemoveAll(s.temp) }
+
+func (s *devmodeSSH) command(ctx context.Context, knownHosts, command string) *exec.Cmd {
+	// webOS Developer Mode runs an older Dropbear SSH server with legacy ssh-rsa keys
+	args := []string{"-p", s.port, "-i", s.key,
+		"-o", "IdentitiesOnly=yes",
+		// Older OpenSSH (8.x) refuses options it doesn't know
+		"-o", "IgnoreUnknown=RequiredRSASize,PubkeyAcceptedAlgorithms,PubkeyAcceptedKeyTypes",
+		"-o", "HostKeyAlgorithms=+ssh-rsa",
+		"-o", "PubkeyAcceptedKeyTypes=+ssh-rsa",
+		"-o", "PubkeyAcceptedAlgorithms=+ssh-rsa",
+		"-o", "KexAlgorithms=+diffie-hellman-group14-sha1,diffie-hellman-group1-sha1",
+		"-o", "RequiredRSASize=1024",
+	}
+	if knownHosts == "" {
+		args = append(args, "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null")
+	} else {
+		args = append(args, "-F", "/dev/null", "-o", "StrictHostKeyChecking=accept-new",
+			"-o", knownHostsOption(knownHosts), "-o", "GlobalKnownHostsFile=/dev/null",
+			"-o", "ClearAllForwardings=yes", "-o", "ForwardAgent=no", "-o", "ForwardX11=no",
+			"-o", "PreferredAuthentications=publickey", "-o", "IdentityAgent=none", "-o", "RequestTTY=no",
+			"-o", "NumberOfPasswordPrompts=1")
+	}
+	args = append(args, "-o", "LogLevel=ERROR", "-o", "ConnectTimeout=8")
+	cmd := exec.CommandContext(ctx, "ssh", append(args, s.user+"@"+s.host, command)...)
+	cmd.Env = s.env
+	if knownHosts != "" {
+		cmd.Env = append(cmd.Env, "LC_ALL=C")
+	}
+	return cmd
+}
+
+func (c tvConf) fetchDevmodeToken() error {
+	s, err := c.prepareDevmodeSSH(false)
+	if err != nil {
+		return err
+	}
+	defer s.close()
+	tok, err := s.readToken()
+	if err != nil {
+		return err
+	}
+	return c.saveDevmodeToken(tok)
+}
+
+func (s *devmodeSSH) readToken() (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), sshWait)
 	defer cancel()
-	cmd := l.ssh(ctx, key, "cat /var/luna/preferences/devmode_enabled")
-	cmd.Env = append(os.Environ(), l.askpass(tmp)...)
+	cmd := s.command(ctx, "", "cat /var/luna/preferences/devmode_enabled")
 	var stdout, stderr strings.Builder
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	runErr := cmd.Run()
@@ -299,49 +379,15 @@ func (l devmodeLogin) readToken() (string, error) {
 		if len(lines) > 0 {
 			why = lines[len(lines)-1]
 		}
-		return "", fmt.Errorf("couldn't read token from %s:%s (%s); is the TV on with Developer Mode Key Server active?", l.host, l.port, why)
+		return "", fmt.Errorf("couldn't read token from %s:%s (%s); is the TV on with Developer Mode Key Server active?", s.host, s.port, why)
 	}
 	return tok, nil
 }
 
-// askpass is the environment that has ssh ask a program, made in dir, for the key's
-// passphrase; nothing for a key without one.
-func (l devmodeLogin) askpass(dir string) []string {
-	if l.passphrase == "" {
-		return nil
-	}
-	ask := filepath.Join(dir, "askpass.sh")
-	os.WriteFile(ask, []byte("#!/bin/sh\nprintf '%s\\n' \"$LGTV_SSH_PASS\"\n"), 0o700)
-	display := os.Getenv("DISPLAY")
-	if display == "" {
-		display = ":0"
-	}
-	return []string{"SSH_ASKPASS=" + ask, "SSH_ASKPASS_REQUIRE=force", "LGTV_SSH_PASS=" + l.passphrase, "DISPLAY=" + display}
-}
-
-// ssh is the command that runs run on the TV, whose webOS Developer Mode has an older
-// Dropbear SSH server with legacy ssh-rsa keys.
-func (l devmodeLogin) ssh(ctx context.Context, key, run string) *exec.Cmd {
-	return exec.CommandContext(ctx, "ssh", "-p", l.port, "-i", key,
-		"-o", "IdentitiesOnly=yes",
-		// Older OpenSSH (8.x) refuses options it doesn't know
-		"-o", "IgnoreUnknown=RequiredRSASize,PubkeyAcceptedAlgorithms,PubkeyAcceptedKeyTypes",
-		"-o", "HostKeyAlgorithms=+ssh-rsa",
-		"-o", "PubkeyAcceptedKeyTypes=+ssh-rsa",
-		"-o", "PubkeyAcceptedAlgorithms=+ssh-rsa",
-		"-o", "KexAlgorithms=+diffie-hellman-group14-sha1,diffie-hellman-group1-sha1",
-		"-o", "RequiredRSASize=1024",
-		"-o", "StrictHostKeyChecking=no",
-		"-o", "UserKnownHostsFile=/dev/null",
-		"-o", "LogLevel=ERROR",
-		"-o", "ConnectTimeout=8",
-		l.user+"@"+l.host, run)
-}
-
-// DevMode is beam devmode [renew [--quiet] | status | fetch | set <token> | gui]: keep LG
+// DevMode is beam devmode [renew [--quiet] | status | fetch | set <token> | gui | install moonlight]: keep LG
 // Developer Mode's 1000-hour session alive (for sideloaded apps such as Moonlight), or
-// open webOS Dev Manager. It talks to LG's server, not the TV (fetch reads the token from
-// the TV over ssh). What it says goes to out; its errors are lgtv's words.
+// open webOS Dev Manager. Renewal talks to LG's server; fetch and install use the TV's
+// Developer Mode SSH connection. What it says goes to out; its errors are lgtv's words.
 func (d *Driver) DevMode(ctx context.Context, args []string, out io.Writer) error {
 	c := d.conf
 	quiet := false
@@ -358,6 +404,11 @@ func (d *Driver) DevMode(ctx context.Context, args []string, out io.Writer) erro
 		sub = rest[0]
 	}
 	switch sub {
+	case "install":
+		if len(rest) != 2 || rest[1] != "moonlight" || quiet {
+			return errors.New("usage: rimokon devmode install moonlight")
+		}
+		return c.installMoonlight(ctx, out)
 	case "gui":
 		exe := ""
 		for _, b := range []string{"webos-dev-manager", "dev-manager-desktop"} {
@@ -392,7 +443,7 @@ func (d *Driver) DevMode(ctx context.Context, args []string, out io.Writer) erro
 		sub = "renew"
 	}
 	if sub != "renew" && sub != "status" {
-		return errors.New("usage: rimokon tv devmode [renew [--quiet] | status | fetch | set <token> | gui]")
+		return errors.New("usage: rimokon tv devmode [renew [--quiet] | status | fetch | set <token> | gui | install moonlight]")
 	}
 	tok, err := c.loadDevmodeToken()
 	if err != nil {

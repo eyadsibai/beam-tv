@@ -150,6 +150,18 @@ On an LG TV. `rimokon remote` runs in a terminal (`q` quits); the bar's remote i
 | `rimokon pair` | The TV asks to allow the connection; accept it with the TV's remote, and Rimokon says it paired | Nothing: the new pairing replaces the old one |
 | `rimokon screen pair` | Moonlight opens on the TV; pick this computer, and the TV shows a PIN; type it where Rimokon asks, and Rimokon says it paired | Press Home on the TV's remote |
 
+### LG Developer Mode and Moonlight installation (#108)
+
+Only run these manually with the maintainer's permission, an LG in Developer Mode and an already authorized Developer Mode SSH key. Use a disposable TV setup without Moonlight for the initial install.
+
+| Do | You should see | Put back |
+|---|---|---|
+| Run `rimokon devmode install moonlight` | Manifest and package downloads, verified SHA-256, upload, installation confirmation. Moonlight appears in the TV's apps. | Remove the newly installed Moonlight only if it was absent originally. |
+| Run the install again with Moonlight present | Rimokon says it is already installed, preserving its version and settings. | Nothing. |
+| Try with Developer Mode disabled, or disconnect the TV during upload or installation | A clear refusal or uncertain-outcome message. After reconnecting, inspect installed apps and the temporary package directory. Rimokon must not retry the package-manager operation automatically. | Re-enable Developer Mode, clear only the temporary Rimokon package if necessary and restore the original app list. |
+| With the valid saved session and the renewal timer installed but off, run `rimokon setup`, decline the renewal offer, then repeat with `rimokon setup --yes` | First the timer stays off, then it is enabled and running. | Restore the timer's previous state. |
+| Run `rimokon screen setup` followed by `rimokon screen pair` | The guide recognizes the newly installed Moonlight and pairs it using the PIN from the TV. | Restore the previous Sunshine pairing if changed. |
+
 ### The Omarchy bar and the remote
 
 | Do | You should see or feel | Put back |

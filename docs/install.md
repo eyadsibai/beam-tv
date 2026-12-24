@@ -46,7 +46,7 @@ The Homebrew formula, the AUR package and the Nix flake bring Rimokon and FFmpeg
 | `sunshine`, `hyprctl`, `pactl` | optional: the TV as a wireless screen (Linux) | `sunshine`, `hyprland` | — | — |
 | `ufw` | optional: `rimokon firewall` | `ufw` | — | — |
 | `mpv` | optional: `rimokon peek`, watching the TV's screen | `mpv` | `mpv` | — |
-| `ssh` | optional: `rimokon devmode fetch` reads LG Developer Mode's token | `openssh` | built in | — |
+| `ssh` | optional: `rimokon devmode fetch` reads LG Developer Mode's token, `rimokon devmode install moonlight` installs Moonlight | `openssh` | built in | — |
 | `qrencode` | optional: the QR code `rimokon web` shows | `qrencode` | `qrencode` | — |
 | `sonos` (soco-cli) | optional: `rimokon sonos` commands beyond volume, relative volume, mute, playback, state, play, pause, stop and track (with [volume limits](configuration.md#volume-limits) for a Sonos, only those that read) | `soco-cli` | — | — |
 

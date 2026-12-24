@@ -125,7 +125,7 @@ func (c *command) pairWithCode(ctx context.Context, p device.CodePairer, args []
 	return 0
 }
 
-// devmode is beam devmode [renew [--quiet] | status | fetch | set <token> | gui]: LG
+// devmode is beam devmode [renew [--quiet] | status | fetch | set <token> | gui | install moonlight]: LG
 // Developer Mode's session. beam devmode renew with no TV named (the weekly timer's)
 // renews every LG TV with a token saved, and the current TV when none has one.
 func (c *command) devmode(ctx context.Context, args []string) int {

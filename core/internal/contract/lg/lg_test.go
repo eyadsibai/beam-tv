@@ -21,7 +21,9 @@ import (
 	"github.com/pelletier/go-toml/v2"
 )
 
-func TestMain(m *testing.M) { contract.Main(m, contract.Programs{"mpv": screenMPV}) }
+func TestMain(m *testing.M) {
+	contract.Main(m, contract.Programs{"mpv": screenMPV, "ssh": moonlightSSH})
+}
 
 const (
 	mac     = lg.DefaultMAC

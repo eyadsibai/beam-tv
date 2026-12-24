@@ -571,6 +571,8 @@ TV's volume, rimokon vol the speaker's). On an LG webOS TV:
   rimokon tv cast <file|url>...  play videos on the TV (rimokon cast)
   rimokon tv devmode [renew|status|fetch|set <tok>|gui]
                                  keep LG Developer Mode's timer alive (for Moonlight)
+  rimokon tv devmode install moonlight
+                                 install verified Moonlight over Developer Mode SSH
   rimokon tv pair                (re)pair; accept the prompt on the TV
   rimokon tv host                print the TV's address
 

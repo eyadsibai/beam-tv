@@ -155,7 +155,7 @@ _beam_tool() {
     androidtv:adb) (( n == 1 )) && compadd status setup pair connect off ;;
     androidtv:apps|androidtv:playing) compadd -- --json ;;
     lgtv:gridtype) (( n == 1 )) && compadd -- --replace ;;
-    lgtv:devmode) (( n == 1 )) && compadd renew status fetch set gui ;;
+    lgtv:devmode) if (( n == 1 )); then compadd renew status fetch set gui install; elif (( n == 2 )) && [[ $words[CURRENT-1] == install ]]; then compadd moonlight; fi ;;
     cast:(play|add))
       if [[ $PREFIX == -* ]]; then compadd -- --transcode --no-subs --folder --library --stdin --to --all; else _files; fi ;;
     cast:status|tv-screen:status) compadd -- --json ;;
@@ -260,7 +260,7 @@ _beam_main() {
       words=(tv-screen ${words[i,-1]})
       (( CURRENT -= i - 2 ))
       _beam_tool tv-screen ;;
-    devmode) (( n == 1 )) && compadd renew status fetch set gui ;;
+    devmode) if (( n == 1 )); then compadd renew status fetch set gui install; elif (( n == 2 )) && [[ $words[CURRENT-1] == install ]]; then compadd moonlight; fi ;;
     shot) (( n == 1 )) && { compadd -- -; _files; } ;;
     app|close|input|key|notify|alert|open|type|gridtype) # as beam tv <command>
       local tool=$(_beam_tv_tool "$tv")
@@ -268,6 +268,7 @@ _beam_main() {
       words=($tool ${words[i,-1]})
       (( CURRENT -= i - 2 ))
       _beam_tool $tool ;;
+    setup) compadd -- --yes ;;
     firewall) (( n == 1 )) && compadd remove ;;
     menu) (( n == 1 )) && compadd install remove ;;
     web) compadd -- --port --new-token --host ;;

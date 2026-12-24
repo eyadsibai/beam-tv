@@ -5,13 +5,54 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"time"
 
+	"github.com/eyadsibai/rimokon/core/internal/screensetup"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 	"github.com/eyadsibai/rimokon/core/internal/shared/naming"
 	"github.com/eyadsibai/rimokon/core/internal/shared/omarchy"
+	"github.com/eyadsibai/rimokon/core/internal/shared/pair"
 )
+
+// offerRenewal checks the saved session of each selected LG. The timer is a
+// single user service that renews all saved LG sessions, so one offer is enough.
+func (b *beam) offerRenewal(ctx context.Context, names []string, accept bool) error {
+	// Status uses an override if supplied, but the timer renews saved
+	// sessions. Never mistake the override's session for another TV's.
+	if len(names) == 0 || os.Getenv("LGTV_DEVMODE_TOKEN") != "" {
+		return nil
+	}
+	current := os.Getenv("BEAM_TV")
+	defer func() { b.current(current) }()
+	settings, err := config.Settings()
+	if err != nil {
+		return err
+	}
+	_, tvs := config.TVs(settings)
+	for _, name := range names {
+		tv := tvs[name]
+		if tv == nil || tv.Value("kind") != "lg" {
+			continue
+		}
+		st, err := os.Stat(pair.Path("lg", name, "devmode-token"))
+		if err != nil || !st.Mode().IsRegular() || st.Size() == 0 {
+			continue
+		}
+		if _, ok := b.devModeStatus(ctx, tv); !ok || os.Getenv("LGTV_DEVMODE_TOKEN") != "" {
+			continue
+		}
+		return screensetup.OfferRenewal(ctx, name, filepath.Join(filepath.Dir(b.beamPath()), "..", "..", "examples", "systemd"), b.stdout,
+			func(ctx context.Context, question string) (bool, error) {
+				if accept {
+					return true, nil
+				}
+				return b.yes(ctx, question, false)
+			})
+	}
+	return ctx.Err()
+}
 
 // offerFirewall lets the TVs set up reach this computer, if a firewall is on: not one that's
 // controlled over HDMI-CEC, which isn't cast to.

@@ -560,3 +560,19 @@ func TestAndroidTV_ATVThatNeverAnswers(t *testing.T) {
 	h.ok(off, "", "off")
 	h.untouched()
 }
+
+func TestAndroidTV_MoonlightSelectedTVInstructions(t *testing.T) {
+	for _, adb := range []bool{true, false} {
+		t.Run("adb="+strconv.FormatBool(adb), func(t *testing.T) {
+			h, tv := newATV(t, adb)
+			h.paired()
+			if adb {
+				tv.adb(map[string]string{"installed": ""})
+			}
+			r := h.Beam("-t", "living", "screen", "on")
+			if r.Code != 0 || !contains(r.Out, "rimokon -t living screen pair") || !adb && !contains(r.Out, "rimokon -t living tv adb setup") {
+				t.Errorf("lost selected Android TV in instructions: %d %q %q", r.Code, r.Out, r.Err)
+			}
+		})
+	}
+}

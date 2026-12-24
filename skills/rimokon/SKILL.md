@@ -114,7 +114,7 @@ These change more than the TV in front of the user, need a person, or can't be u
 - `rimokon use NAME`, `rimokon link NAME`: change the saved default TV or speaker. For a one-off, use `-t` / `-s` instead.
 - `rimokon screen on|off|extend|mirror`: adds or removes a monitor and moves audio on the user's desktop.
 - `rimokon close APP` (or `rimokon tv close APP`): stops an app on an Android TV, losing its place.
-- `rimokon menu install|remove`, `rimokon devmode set`: change the desktop or the TV's developer settings.
+- `rimokon menu install|remove`, `rimokon devmode set`, `rimokon devmode install moonlight`: change the desktop or the TV's developer settings and apps. The Moonlight installer needs the TV’s existing authorized Developer Mode SSH key and verifies the downloaded IPK. `rimokon setup --yes` accepts the renewal timer offer.
 - `rimokon tv off` when the user didn't ask for it, e.g. while tidying up after a scene.
 - A scene you haven't read. A scene is a file of `rimokon` commands (`~/.config/rimokon/scenes/NAME`): read it before running it, and any scene it runs in turn (a line that's just a scene's name), and if any of them holds a command on this list, ask first.
 

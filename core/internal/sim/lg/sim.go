@@ -277,15 +277,16 @@ type State struct {
 	YouTubeSearch string           `json:"youtube_search"` // the search YouTube shows its results for ("", null in JSON: none)
 	LaunchDelay   Seconds          `json:"launch_delay"`
 	// StallHandshakes is how many WebSocket handshakes it will leave unanswered
-	StallHandshakes int               `json:"stall_handshakes"`
-	DIAL            DIALState         `json:"dial"`
-	Stalled         int               `json:"stalled"` // how many it has
-	Errors          map[string]string `json:"errors"`
-	Unanswered      []string          `json:"unanswered"`
-	MuteDelay       MuteDelay         `json:"mute_delay"`
-	QuickStart      bool              `json:"quick_start"`
-	DevMode         DevModeState      `json:"devmode"`
-	DLNA            *DLNAState        `json:"dlna"` // nil without Options.DLNA
+	StallHandshakes  int                    `json:"stall_handshakes"`
+	DIAL             DIALState              `json:"dial"`
+	Stalled          int                    `json:"stalled"` // how many it has
+	Errors           map[string]string      `json:"errors"`
+	Unanswered       []string               `json:"unanswered"`
+	MuteDelay        MuteDelay              `json:"mute_delay"`
+	QuickStart       bool                   `json:"quick_start"`
+	MoonlightInstall *MoonlightInstallState `json:"moonlight_install,omitempty"`
+	DevMode          DevModeState           `json:"devmode"`
+	DLNA             *DLNAState             `json:"dlna"` // nil without Options.DLNA
 }
 
 // Alert is a visible notification with its own closeable identifier.
@@ -375,12 +376,13 @@ type Sim struct {
 
 // settings are what only /_sim/set sees.
 type settings struct {
-	errors      *py.Object // State.Errors, in the order they were given
-	screen      string     // the image on screen
-	name, model string
-	devToken    string
-	devEcho     bool
-	buttonDelay Seconds // how long a button on the pointer socket takes to be pressed
+	errors         *py.Object // State.Errors, in the order they were given
+	screen         string     // the image on screen
+	name, model    string
+	devToken       string
+	devInstallMode string
+	devEcho        bool
+	buttonDelay    Seconds // how long a button on the pointer socket takes to be pressed
 	// how long an ask for the app on screen takes to be answered
 	foregroundDelay Seconds
 	leaveOnceSeen   [2]string // once an answer names [0] on screen, [1] comes on ("": none)
@@ -483,6 +485,7 @@ func (s *Sim) listen() error {
 		{Methods: "GET", Path: "/description.xml", Handle: s.description},
 		{Methods: "GET", Path: "/dmr.xml", Handle: s.dmr},
 		{Methods: "POST", Path: "/dmr/control/{service}", Handle: s.dmrControl},
+		{Methods: "POST", Path: "/_sim/devmode-ssh", Handle: s.devmodeSSH},
 		{Methods: "GET", Path: "/secure/CheckDevModeSession.dev", Handle: s.devMode(false)},
 		{Methods: "GET", Path: "/secure/ResetDevModeSession.dev", Handle: s.devMode(true)},
 	}, simkit.ControlRoutes(s.stateJSON, s.set)...))
@@ -652,6 +655,10 @@ func (s *Sim) LastUnansweredRequest() string {
 // state is State, with s.mu held.
 func (s *Sim) state() State {
 	st := s.st
+	if st.MoonlightInstall != nil {
+		copy := *st.MoonlightInstall
+		st.MoonlightInstall = &copy
+	}
 	st.Paired = len(s.keys)
 	st.Keys, st.Pointer, st.Toasts = slices.Clone(st.Keys), slices.Clone(st.Pointer), slices.Clone(st.Toasts)
 	st.Alerts = slices.Clone(st.Alerts)
@@ -705,6 +712,10 @@ func (s *Sim) clear() {
 	s.st.DIAL.Log = []string{}
 	s.forgetYouTube()
 	s.st.DevMode, s.more.devEcho = DevModeState{}, false
+	if st := s.st.MoonlightInstall; st != nil {
+		// The recording is cleared. The staged file and installed apps remain.
+		*st = MoonlightInstallState{StagedBytes: st.StagedBytes}
+	}
 	s.actions = []string{}
 	s.player.Clear()
 	s.loading, s.played = loading{}, map[string]bool{}
@@ -834,6 +845,8 @@ func (s *Sim) set(changes *py.Object) error {
 			err = count(k, v, &st.DIAL.Garbled)
 		case "standby_dial":
 			err = simkit.SetBool(k, v, &st.DIAL.Standby)
+		case "devmode_install_mode":
+			err = simkit.SetText(k, v, &more.devInstallMode)
 		case "devmode_token":
 			err = simkit.SetText(k, v, &more.devToken)
 		case "devmode_echo":
