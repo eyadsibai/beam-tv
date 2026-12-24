@@ -30,6 +30,7 @@ func said(keyFile string) string {
 
 // say notes word. A note that can't be written changes nothing: the TV asks again.
 func say(keyFile, word string) {
+	Answered(keyFile)
 	if said(keyFile) != word {
 		config.WritePrivate(saidFile(keyFile), []byte(word))
 	}
@@ -39,7 +40,10 @@ func say(keyFile, word string) {
 func Refused(keyFile, key, host string) { say(keyFile, refused+about(key, host)) }
 
 // Taken notes that the TV took the key in keyFile.
-func Taken(keyFile string) { os.Remove(saidFile(keyFile)) }
+func Taken(keyFile string) {
+	Answered(keyFile)
+	os.Remove(saidFile(keyFile))
+}
 
 // aTV names tv, or the one at host when tv is "".
 func aTV(tv, host string) string {

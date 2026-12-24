@@ -22,6 +22,9 @@ func (b *beam) nobodyTyped(ctx context.Context, words []string) context.Context 
 		words = words[1:]
 	}
 	read := len(words) > 0 && (words[0] == "status" || words[0] == "apps") && slices.Contains(words, "--json")
+	if read {
+		ctx = pair.OverAgain(ctx)
+	}
 	if b.byItself = b.byItself || read || pair.RunByItself(); b.byItself {
 		return pair.ByItself(ctx)
 	}

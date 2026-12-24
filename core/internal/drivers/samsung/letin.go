@@ -79,13 +79,26 @@ func (d *Driver) letInBefore(h string) bool {
 	return err == nil && json.Unmarshal(data, &list) == nil && list.Kind == "samsung" && list.Host == h && !d.sdb
 }
 
+// noteSilent notes that the TV at h said nothing on its remote control's connection, if it's on: one that's
+// off or starting has said nothing about this computer.
+func (d *Driver) noteSilent(ctx context.Context, file, token, h string) {
+	if in, ok := d.deviceInfo(context.WithoutCancel(ctx), h, 2*time.Second); ok && poweredOn(in.dev) {
+		pair.Silent(file, token, h, clock())
+	}
+}
+
+// savedToken is the token file for the TV at h.
+func (d *Driver) savedToken(h string) string {
+	if d.elsewhere() {
+		return overrideToken(h)
+	}
+	return d.mainToken()
+}
+
 // notPaired says that the TV at h won't take keys from here, without asking it: there's no token for
 // it, though it gives them out, or it has refused what there is.
 func (d *Driver) notPaired(h string, dev *jsonv.Object) bool {
-	file := d.mainToken()
-	if d.elsewhere() {
-		file = overrideToken(h)
-	}
+	file := d.savedToken(h)
 	token, ok := pair.Load(file)
 	if !ok && !d.elsewhere() { // one paired by its address, before it was set up (tokenFile moves it)
 		token, _ = pair.Load(overrideToken(d.host))

@@ -31,6 +31,7 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/shared/follow"
 	"github.com/eyadsibai/rimokon/core/internal/shared/jsonv"
 	"github.com/eyadsibai/rimokon/core/internal/shared/keypress"
+	"github.com/eyadsibai/rimokon/core/internal/shared/pair"
 	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
 	"github.com/eyadsibai/rimokon/core/internal/shared/wol"
 )
@@ -232,6 +233,9 @@ func (s *session) Status(ctx context.Context) (device.Status, error) {
 		return st, err
 	}
 	in, ok := s.d.deviceInfo(ctx, h, 3*time.Second)
+	if !ok || !poweredOn(in.dev) { // it starts anew, so a silence before says nothing any more
+		pair.Answered(s.d.savedToken(h))
+	}
 	if !ok {
 		return st, notReachable(h)
 	}
