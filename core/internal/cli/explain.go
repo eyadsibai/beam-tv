@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"slices"
@@ -95,6 +96,11 @@ func (b *beam) makeExplainPlan(args []string, positional string) (planning.Plan,
 	if inner.wantTV != b.wantTV {
 		positional = ""
 	}
+	// The name as it was typed: what's in outer is already matched to a TV, or from the environment
+	own := beam{}
+	if own.options(args); !own.explicitTVSet {
+		inner.explicitTV = cmp.Or(positional, b.explicitTV)
+	}
 	return inner.explainWords(words, snapshot, positional)
 }
 
@@ -113,7 +119,7 @@ func (b *beam) explainWords(words []string, snapshot config.DispatchSettings, ou
 		if name, ok := config.TVNamed(words[0], s); ok {
 			wantTV = words[0]
 			positional = true
-			b.wantTV, words = name, words[1:]
+			b.explicitTV, b.wantTV, words = words[0], name, words[1:]
 		}
 	}
 	if isCommand(words[0]) {
@@ -124,12 +130,16 @@ func (b *beam) explainWords(words []string, snapshot config.DispatchSettings, ou
 		plan.Incomplete("this command depends on local settings or runtime state")
 		return plan, 0
 	}
+	l := classify(words)
+	if l.private && !b.namesTVExactly(s) {
+		plan.Refuse(errPrivateTV.Error())
+		return plan, 2
+	}
 	tv, err := config.ResolveTV(b.wantTV, s)
 	if err != nil {
 		plan.Refuse(selectionError("TV", err))
 		return plan, 2
 	}
-	l := classify(words)
 	speaker, err := b.speakerFor(l, snapshot, tv)
 	if err != nil {
 		plan.Refuse(selectionError("speaker", err))

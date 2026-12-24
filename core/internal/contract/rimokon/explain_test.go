@@ -439,3 +439,35 @@ func TestExplainRefusesWithTheCommandsExitCode(t *testing.T) {
 		t.Errorf("explain refused only %d of them", refused)
 	}
 }
+
+// A private message needs the TV's whole name on the command line; explain says so too (#749).
+func TestExplainAPrivateMessagesTV(t *testing.T) {
+	t.Parallel()
+	h := orderHome(t, orderTVs, nil)
+	refused := func(h *contract.Home, explain, command []string) {
+		t.Helper()
+		plan := readExplain(t, h.Beam(explain...), 2)
+		if plan.Error != "notify --stdin needs an explicit, exact TV name (-t NAME)" {
+			t.Errorf("%q: %+v", explain, plan)
+		}
+		h.Beam(command...).Want(2, "", "beam: notify --stdin needs an explicit, exact TV name (-t NAME)\n")
+	}
+	private := []string{"notify", "--stdin"}
+	with := func(before []string, after ...string) []string { return append(append(before, after...), private...) }
+	refused(h, with(nil, "explain", "--json"), private)
+	refused(h, with(nil, "explain", "--json", "tv"), with(nil, "tv"))
+	refused(h.With("BEAM_TV=bedroom"), with(nil, "explain", "--json"), private)
+	refused(h, with(nil, "explain", "--json", "-t", "bed"), with(nil, "-t", "bed"))
+	refused(h, with(nil, "-t", "bed", "explain", "--json"), with(nil, "-t", "bed"))
+	refused(h, with(nil, "explain", "--json", "bed"), with(nil, "bed"))
+	refused(h, with(nil, "bed", "explain", "--json"), with(nil, "bed"))
+	refused(h, with(nil, "-t", "bedroom", "bed", "explain", "--json"), with(nil, "-t", "bedroom", "bed"))
+	for _, explain := range [][]string{with(nil, "explain", "--json", "-t", "bedroom"), with(nil, "-t", "bedroom", "explain", "--json"),
+		with(nil, "-t", "=bedroom", "explain", "--json"), with(nil, "explain", "--json", "bedroom"), with(nil, "bedroom", "explain", "--json"),
+		{"explain", "--json", "notify", "--", "--stdin"}} {
+		plan := readExplain(t, h.Beam(explain...), 0)
+		if len(plan.Targets) != 1 || plan.Targets[0].Name != "bedroom" {
+			t.Errorf("%q: %+v", explain, plan)
+		}
+	}
+}

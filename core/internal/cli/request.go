@@ -109,7 +109,7 @@ func (b *beam) settle(ctx context.Context, words []string) (*request, int) {
 	}
 	r := &request{line: classify(words), snapshot: snapshot}
 	if r.private && !b.namesTVExactly(s) {
-		fmt.Fprintln(b.stderr, naming.Command()+": notify --stdin needs an explicit, exact TV name (-t NAME)")
+		fmt.Fprintln(b.stderr, naming.Command()+": "+errPrivateTV.Error())
 		return nil, 2
 	}
 	r.tv, err = config.ResolveTV(b.wantTV, s)
@@ -220,6 +220,9 @@ func (b *beam) unreadable(ctx context.Context, words []string, err error) int {
 	}
 	return b.failed(err)
 }
+
+// errPrivateTV: a private message mustn't end up on another TV.
+var errPrivateTV = errors.New("notify --stdin needs an explicit, exact TV name (-t NAME)")
 
 // namesTVExactly is whether the command line itself has a TV's whole name.
 func (b *beam) namesTVExactly(s *config.Dict) bool {
