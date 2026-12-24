@@ -35,6 +35,7 @@ type Home struct {
 	t     testing.TB
 	env   map[string]string
 	input string
+	runs  *runs
 }
 
 var homes atomic.Int64
@@ -52,7 +53,7 @@ func New(t testing.TB) *Home {
 		t.Fatal(err)
 	}
 	dir := filepath.Join(run.root, "h"+strconv.FormatInt(homes.Add(1), 10)) // short: a Unix socket's path has a limit
-	h := &Home{Dir: dir, t: t}
+	h := &Home{Dir: dir, t: t, runs: &runs{}}
 	h.env = map[string]string{
 		"HOME": dir, "PATH": h.Path("bin"), "TMPDIR": h.Path("tmp"), "LANG": "C.UTF-8",
 		"XDG_CONFIG_HOME": h.Path("config"), "XDG_STATE_HOME": h.Path("state"), "XDG_DATA_HOME": h.Path("share"),
@@ -257,7 +258,7 @@ func (h *Home) Until(what string, cond func() bool) {
 func (h *Home) Within(limit time.Duration, what string, cond func() bool) {
 	h.t.Helper()
 	if !wait(limit, cond) {
-		h.t.Fatalf("waited %v for %s", limit, what)
+		h.t.Fatalf("waited %v for %s%s", limit, what, h.runs.said())
 	}
 }
 
