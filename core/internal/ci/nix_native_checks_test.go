@@ -7,8 +7,7 @@ import (
 
 // Keep the previous wrapper unit witnesses under its no-C-compiler environment.
 // The Linux full contracts below independently exercise the packaged executable.
-func requireNixNativeChecks(t *testing.T) {
-	t.Helper()
+func TestNixNativeChecks(t *testing.T) {
 	phase := ciNixCheckPhase(t)
 	const prefix = "${ownNetwork} ${go}/bin/go -C core test -count=1 -v "
 	const artifact = "export RIMOKON_BIN=${beam-core}/bin/beam"
@@ -51,10 +50,7 @@ func requireNixNativeChecks(t *testing.T) {
 		"CGO_ENABLED=0", "GOPROXY=off", "GOTOOLCHAIN=local",
 		"${go}/bin/go -C core test -timeout 30m -count=1 -v ./internal/contract/...")
 	ciWorkflowExcludes(t, "Nix checks", phase, "unittest discover", "python3 ", "|| true")
-}
 
-func TestNixNativeChecks(t *testing.T) {
-	requireNixNativeChecks(t)
 	flake := ciPlanRead(t, "flake.nix")
 	_, native, found := strings.Cut(flake, "\n      beamCore = ")
 	core, wrapper, end := strings.Cut(native, "\n      package = ")
