@@ -22,6 +22,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -109,12 +110,15 @@ type Options struct{ Mode, Pos, Scale, Audio, Layout string }
 
 // Screen is one beam screen command.
 type Screen struct {
-	Hypr     Compositor
-	Units    Services
-	Sun      Sunshine
-	Sound    Sound
-	TV       TV                          // nil for a TV Beam can't wake or open Moonlight on
-	Web      func(context.Context) error // opens Sunshine's page
+	Hypr  Compositor
+	Units Services
+	Sun   Sunshine
+	Sound Sound
+	TV    TV                          // nil for a TV Beam can't wake or open Moonlight on
+	Web   func(context.Context) error // opens Sunshine's page
+	// InTheWay is what's known to keep the TV from reaching Sunshine, each with what to do; nil
+	// when it can't be told.
+	InTheWay func(context.Context) []string
 	Defaults Options
 	ConfDir  string // ~/.config
 	Runtime  string // the folder of what off acts on (RuntimeDir)
@@ -411,17 +415,20 @@ func (s *Screen) connected(ctx context.Context) bool {
 
 // connectedLog interprets the log once Sunshine is known to be running.
 func (s *Screen) connectedLog() bool {
+	log := s.readLog()
+	return bytes.LastIndex(log, []byte("CLIENT CONNECTED")) > bytes.LastIndex(log, []byte("CLIENT DISCONNECTED"))
+}
+
+// readLog is the running Sunshine's log, nil when it can't be read.
+func (s *Screen) readLog() []byte {
 	at := s.sunLog()
 	if conf, err := os.ReadFile(s.runningFile()); err == nil { // an earlier Beam's was elsewhere
 		if m := logLine.FindSubmatch(conf); m != nil {
 			at = string(m[1])
 		}
 	}
-	log, err := os.ReadFile(at)
-	if err != nil {
-		return false
-	}
-	return bytes.LastIndex(log, []byte("CLIENT CONNECTED")) > bytes.LastIndex(log, []byte("CLIENT DISCONNECTED"))
+	log, _ := os.ReadFile(at)
+	return log
 }
 
 func names(mons []Monitor) []string {
@@ -543,8 +550,50 @@ func (s *Screen) status(ctx context.Context, asJSON bool) error {
 			how = "streaming"
 		}
 		s.say("screen:  %s, %s, audio: %s", what, how, st.Audio)
+		if since := s.waiting(); !st.Streaming && since >= time.Minute {
+			long := "1 minute"
+			if m := int(since / time.Minute); m > 1 {
+				long = strconv.Itoa(m) + " minutes"
+			}
+			s.notReached(ctx, "no TV has connected in "+long)
+		}
 	}
 	return nil
+}
+
+// waiting is how long Sunshine has run with no TV connecting; 0 once one has, or when that
+// can't be told.
+func (s *Screen) waiting() time.Duration {
+	st, err := os.Stat(s.runningFile())
+	if err != nil || bytes.Contains(s.readLog(), []byte("CLIENT CONNECTED")) {
+		return 0
+	}
+	return time.Since(st.ModTime())
+}
+
+// notReached says what keeps the TV out when that's known, else what to check.
+func (s *Screen) notReached(ctx context.Context, what string) {
+	var why []string
+	if s.InTheWay != nil {
+		why = s.InTheWay(ctx)
+	}
+	if ctx.Err() != nil {
+		return
+	}
+	if len(why) > 0 {
+		s.say("%s. What's in the way:", what)
+	} else {
+		s.say("%s. To check:", what)
+		why = []string{
+			"Moonlight on the TV: it shows this computer, and not as Offline",
+			"the pairing: rimokon screen pair",
+			"the firewall: rimokon firewall",
+			"a VPN on this computer that takes the home network: rimokon doctor",
+		}
+	}
+	for _, w := range why {
+		s.say("  - %s", w)
+	}
 }
 
 // ---------- the runtime folder ----------

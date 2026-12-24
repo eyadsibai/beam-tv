@@ -5,9 +5,11 @@ package setup
 import (
 	"encoding/json"
 	"os"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/eyadsibai/rimokon/core/internal/contract"
 )
@@ -136,16 +138,46 @@ func TestFirewall_TheWirelessScreensPortsThatCantBeOpened(t *testing.T) {
 	}
 }
 
+// beam screen status, a while after the wireless screen started, names what it finds in the way.
+func TestScreenStatus_WhatKeepsTheTVOut(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("the wireless screen is Linux only")
+	}
+	h := newScreenFirewall(t)
+	h.ufw("", false)
+	h.Stub("systemctl", "exit 0") // Sunshine runs, and ufw
+	h.vpn("tailscale0")
+	must(t, os.MkdirAll(h.Path("run/tv-screen"), 0o700))
+	h.File("run/tv-screen/stream-output", "eDP-1\n", 0o600)
+	h.File("run/tv-screen/layout", "mirror\n", 0o600)
+	h.File("run/tv-screen/sunshine.conf.running", "", 0o600)
+	ago := time.Now().Add(-90 * time.Second)
+	must(t, os.Chtimes(h.Path("run/tv-screen/sunshine.conf.running"), ago, ago))
+	r := h.lab.Beam(h.Home, nil, "screen", "status")
+	lines := strings.Split(r.Out, "\n")
+	if r.Code != 0 || len(lines) != 4 || !strings.HasPrefix(lines[0], "screen:  mirroring eDP-1, waiting for Moonlight, audio: ") ||
+		lines[1] != "no TV has connected in 1 minute. What's in the way:" ||
+		lines[2] != "  - what this computer sends to 192.0.2.9 leaves through tailscale0, not through wlan0, where the TV is: the TV gets no answer from it, "+
+			"so casting and the wireless screen don't work  → sudo tailscale set --accept-routes=false   (while you're at home)" {
+		t.Errorf("exit %d, stdout %q, stderr %q", r.Code, r.Out, r.Err)
+	}
+}
+
+// vpn is an ip that says what's sent to the TV leaves through dev, at home.
+func (h *home) vpn(dev string) {
+	h.Stub("ip", `case "$*" in
+"-j addr show") echo '[{"ifname":"wlan0","operstate":"UP","addr_info":[{"local":"192.0.2.5","prefixlen":24}]}]' ;;
+"-j route get 192.0.2.9 from 192.0.2.5") echo '[{"dst":"192.0.2.9","from":"192.0.2.5","dev":"`+dev+`"}]' ;;
+*) echo "$*" >>"$HOME/odd"; exit 1 ;;
+esac`)
+}
+
 // At home, with a VPN that takes the home network's own route: doctor fails. Only ip is asked,
 // and no TV. (doctor's own tests have the other cases.)
 func TestDoctor_AVPNThatTakesTheAnswersToTheTV(t *testing.T) {
 	h := newFirewall(t)
 	h.Stub("systemctl", "exit 3")
-	h.Stub("ip", `case "$*" in
-"-j addr show") echo '[{"ifname":"wlan0","operstate":"UP","addr_info":[{"local":"192.0.2.5","prefixlen":24}]}]' ;;
-"-j route get 192.0.2.9 from 192.0.2.5") echo '[{"dst":"192.0.2.9","from":"192.0.2.5","dev":"tailscale0"}]' ;;
-*) echo "$*" >>"$HOME/odd"; exit 1 ;;
-esac`)
+	h.vpn("tailscale0")
 	r := h.lab.Beam(h.Home, nil, "doctor", "--json")
 	var said struct {
 		Checks []struct{ Group, Status, Title, Detail, Fix string }

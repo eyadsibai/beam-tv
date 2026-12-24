@@ -5,10 +5,12 @@ package screen
 import (
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"reflect"
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/eyadsibai/rimokon/core/internal/contract"
 	"github.com/eyadsibai/rimokon/core/internal/contract/desktop"
@@ -108,6 +110,31 @@ func TestWords_TheReasonGoesToBeamsLog(t *testing.T) {
 	if fi, err := os.Stat(said); err != nil || fi.Mode().Perm() != 0o600 {
 		t.Errorf("BEAM_ERRFILE: %v %v", fi, err)
 	}
+}
+
+// A minute after it started, a stream no TV has come to says what to check (#801); one that a TV
+// was connected to doesn't.
+func TestStatus_NoTVHasConnected(t *testing.T) {
+	h := newHome(t)
+	h.Screen("on").Want(0, extended, "")
+	const line = "screen:  extra screen TV, waiting for Moonlight, audio: tv\n"
+	h.Screen("status").Want(0, line, "")
+	started := time.Now().Add(-200 * time.Second)
+	if err := os.Chtimes(filepath.Join(h.Runtime, "sunshine.conf.running"), started, started); err != nil {
+		t.Fatal(err)
+	}
+	h.Screen("status").Want(0, line+"no TV has connected in 3 minutes. To check:\n"+
+		"  - Moonlight on the TV: it shows this computer, and not as Offline\n"+
+		"  - the pairing: rimokon screen pair\n"+
+		"  - the firewall: rimokon firewall\n"+
+		"  - a VPN on this computer that takes the home network: rimokon doctor\n", "")
+	if r := h.Screen("status", "--json"); r.Code != 0 || strings.Contains(r.Out, "To check") {
+		t.Errorf("--json: %+v", r)
+	}
+	h.Connect(true)
+	h.Screen("status").Want(0, strings.Replace(line, "waiting for Moonlight", "streaming", 1), "")
+	h.Connect(false)
+	h.Screen("status").Want(0, line, "")
 }
 
 // ---------- the ways in from beam: beam screen, beam <tv> screen, beam headless, beam status ----------

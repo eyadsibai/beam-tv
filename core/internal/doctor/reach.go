@@ -19,6 +19,9 @@ import (
 // ScreenReach is what this computer can tell of whether the TV reaches Sunshine on it: the route
 // and the firewall. A check that couldn't be made is there as Skip.
 func ScreenReach(ctx context.Context, tv *config.Dict) []Check {
+	if tv == nil {
+		return nil
+	}
 	d, r := New(), &Report{}
 	d.checkRoute(ctx, r, tv, nil)
 	d.checkSunshinePorts(ctx, r, []*config.Dict{tv}, tv.Value("name"))

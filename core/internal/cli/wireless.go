@@ -15,6 +15,7 @@ import (
 	"syscall"
 
 	"github.com/eyadsibai/rimokon/core/internal/device"
+	"github.com/eyadsibai/rimokon/core/internal/doctor"
 	"github.com/eyadsibai/rimokon/core/internal/screen"
 	"github.com/eyadsibai/rimokon/core/internal/screensetup"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
@@ -131,6 +132,14 @@ func (b *beam) runScreen(ctx context.Context, args []string, dir string, tv *con
 	s := &screen.Screen{
 		Hypr: &screen.Hyprctl{}, Units: screen.Systemd{}, Sun: screen.SunshineUnit{}, Sound: screen.Pactl{},
 		TV: b.screenTV(tv), Web: screen.OpenPage,
+		InTheWay: func(ctx context.Context) (why []string) {
+			for _, c := range doctor.ScreenReach(ctx, tv) {
+				if c.Status == doctor.Fail {
+					why = append(why, c.Detail+"  → "+c.Fix)
+				}
+			}
+			return why
+		},
 		Defaults: screen.Options{
 			Mode:   or(setting("TV_SCREEN_MODE"), "3840x2160@60"),
 			Pos:    or(setting("TV_SCREEN_POS"), "auto-right"),
