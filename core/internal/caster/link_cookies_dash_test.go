@@ -18,7 +18,7 @@ func cookieMedia(t *testing.T, address, cookies string) Media {
 	t.Helper()
 	o := py.NewObject().Set("url", address).Set("cookies", cookies).
 		Set("http_headers", headers("Cookie", "unscoped-test-value", "X-Test", "preserved"))
-	l := linkOf(o)
+	l := linkOf(o, "")
 	if l == nil || len(l.Media) != 1 {
 		t.Fatal("no selected media")
 	}
@@ -134,7 +134,7 @@ func TestLinkCookiesStayWithTheirSelectedFormat(t *testing.T) {
 			py.NewObject().Set("url", picture).Set("cookies", "pic="+linkCookieValue+"; Domain=.example.test; Path=/; Secure"),
 			py.NewObject().Set("url", sound),
 		})
-	l := linkOf(o)
+	l := linkOf(o, "")
 	w := onWeb(t, map[string]func(*http.Request) *http.Response{picture: answer(200, "v"), sound: answer(200, "a")})
 	s, get, _ := relayServer(t, &Page{URL: page}, l.Media...)
 	for _, r := range s.relays {
@@ -247,6 +247,9 @@ func TestLinkCookiesMalformedGroupsAndQuotedValues(t *testing.T) {
 				t.Fatalf("media request failed: %d", got.Code)
 			}
 			expectLinkCookies(t, w.asked[0], row.names...)
+			if row.name == "quoted" && w.asked[0].Header.Get("Cookie") != "sid="+linkCookieValue {
+				t.Fatal("wire header still includes the extractor quoting")
+			}
 		})
 	}
 }
@@ -316,7 +319,7 @@ func TestLinkCookieValuesDoNotBecomeATitle(t *testing.T) {
 		{"sid=" + linkCookieValue + "; Domain=unrelated.test; Path=/", nil},
 	} {
 		o := py.NewObject().Set("url", media).Set("title", "video "+linkCookieValue).Set("cookies", row.raw).Set("http_headers", row.headers)
-		l := linkOf(o)
+		l := linkOf(o, "")
 		if l == nil || strings.Contains(l.Title, linkCookieValue) {
 			t.Fatal("credentials survived in the title")
 		}
@@ -355,7 +358,7 @@ func TestLinkCookieMalformedMetadataDoesNotBecomeATitle(t *testing.T) {
 		{"", headers("Cookie", `sid="`+linkCookieValue)},
 	} {
 		o := py.NewObject().Set("url", "https://media.example.test/v").Set("title", "video "+linkCookieValue).Set("cookies", row.raw).Set("http_headers", row.headers)
-		l := linkOf(o)
+		l := linkOf(o, "")
 		if l == nil || strings.Contains(l.Title, linkCookieValue) {
 			t.Fatal("malformed credentials survived in the title")
 		}
@@ -432,7 +435,7 @@ func TestLinkCookieUnselectedMetadataStaysPrivate(t *testing.T) {
 			py.NewObject().Set("cookies", "unused="+nestedCookie+"; Domain=media.example.test; Path=/"),
 		}),
 	})
-	l := linkOf(o)
+	l := linkOf(o, "")
 	if l == nil || strings.Contains(l.Title, otherCookie) || strings.Contains(l.Title, rawCookie) || strings.Contains(l.Title, nestedCookie) {
 		t.Fatal("unselected metadata credential escaped in the title")
 	}
@@ -453,7 +456,7 @@ func TestLinkCookieAmbiguousAttributeTitleFailsClosed(t *testing.T) {
 		t.Run(row.name, func(t *testing.T) {
 			o := py.NewObject().Set("url", "https://media.example.test/v").
 				Set("title", "Film "+linkCookieValue).Set("cookies", row.field)
-			l := linkOf(o)
+			l := linkOf(o, "")
 			if l == nil || strings.Contains(l.Title, linkCookieValue) {
 				t.Fatal("ambiguous or malformed cookie attribute escaped in the title")
 			}
@@ -470,7 +473,7 @@ func TestLinkCookieEscapedValuesDoNotBecomeATitle(t *testing.T) {
 	} {
 		o := py.NewObject().Set("url", "https://media.example.test/v").
 			Set("title", title).Set("cookies", "session="+value+"; Domain=media.example.test; Path=/; prefix=review; Domain=media.example.test; Path=/")
-		l := linkOf(o)
+		l := linkOf(o, "")
 		if l == nil || l.Title != "link" {
 			t.Fatal("encoded credential escaped in the title")
 		}
@@ -509,5 +512,73 @@ esac`})
 				t.Fatalf("media identity gate: got %v, mismatch=%v", err, row.fail)
 			}
 		})
+	}
+}
+
+func TestLinkCookiesWireValues(t *testing.T) {
+	const media = "https://media.example.test/a/v"
+	for _, tc := range []struct{ name, encoded, want string }{
+		{"cdn", `hdntl="exp=1700000000~acl=/*~hmac=abcdef"`, "hdntl=exp=1700000000~acl=/*~hmac=abcdef"},
+		{"comma", `pref="a\054b"`, "pref=a,b"},
+		{"space", `pref="a b"`, "pref=a b"},
+		{"literal quotes", `pref="\"abc\""`, `pref="abc"`},
+		{"backslash", `pref="a\\b"`, `pref=a\b`},
+		{"single escape", `pref="a\xb"`, "pref=axb"},
+		{"two", `a="1\0542"; Domain=.example.test; Path=/; b="x=y"`, "a=1,2; b=x=y"},
+		{"no delimiter", `pref="a\073b"`, ""},
+		{"no CR", `pref="a\015b"`, ""},
+		{"no LF", `pref="a\012b"`, ""},
+		{"no zero", `pref="a\000b"`, ""},
+		{"no delete", `pref="a\177b"`, ""},
+		{"no trailing text", `pref="ok"x`, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := onWeb(t, map[string]func(*http.Request) *http.Response{media: answer(200, "video")})
+			path, get, _ := relaying(t, cookieMedia(t, media, tc.encoded+"; Domain=.example.test; Path=/"), "")
+			if get("GET", path).Code != 200 || len(w.asked) != 1 {
+				t.Fatal("expected one successful request")
+			}
+			if got := w.asked[0].Header.Values("Cookie"); len(got) > 1 || w.asked[0].Header.Get("Cookie") != tc.want {
+				t.Fatal("relay did not send the exact decoded cookie header")
+			}
+		})
+	}
+}
+
+func TestLinkCookieTitleThreshold(t *testing.T) {
+	for _, tc := range []struct{ name, cookies, title, want string }{
+		{"digit", "GPS=1", "The Queen, episode 1", "The Queen, episode 1"},
+		{"language", "lang=en", "The Queen, episode 1", "The Queen, episode 1"},
+		{"encoded", "lang=en", "The Que%65n", "The Que%65n"},
+		{"seven", "city=Toronto", "Toronto", "Toronto"},
+		{"unicode preference", `city="الرياض"`, "الرياض", "الرياض"},
+		{"eight", "id=abcd1234", "show abcd1234", "show …"},
+		{"decoded", `sid="abcd\054123"`, "show abcd,123", "show …"},
+		{"short octal", `pref="a\054b"`, "a,b", "a,b"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			l := linkOf(py.NewObject().Set("title", tc.title).Set("url", "https://media.example.test/v").Set("cookies", tc.cookies+"; Domain=.example.test; Path=/"), "")
+			if l == nil || l.Title != tc.want {
+				t.Fatal("title did not protect long credentials while retaining ordinary short text")
+			}
+		})
+	}
+}
+
+func TestLinkCookieMalformedTitleUsesPage(t *testing.T) {
+	const page = "https://page.example.test/film?private=query"
+	_, _ = tools(t, map[string]string{"yt-dlp": `printf '%s\n' '{"url":"https://media.example.test/v","title":"untrusted","cookies":"bad; Domain=.example.test"}'`})
+	l, err := ResolveLink(context.Background(), page, nil)
+	if err != nil || l.Title != "page.example.test/film" {
+		t.Fatal("malformed cookie metadata should use the query-free page title")
+	}
+}
+
+func TestLinkCookieSignInAdviceSurvives(t *testing.T) {
+	const why = "Sign in to confirm you're not a bot. Use --cookies-from-browser or --cookies for the authentication"
+	_, _ = tools(t, map[string]string{"yt-dlp": `echo "ERROR: ` + why + `" >&2; exit 1`})
+	_, err := ResolveLink(context.Background(), "https://page.example.test/w", nil)
+	if err == nil || err.Error() != why {
+		t.Fatal("the extractor's sign-in instructions were hidden")
 	}
 }

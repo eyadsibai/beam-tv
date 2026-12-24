@@ -16,8 +16,8 @@ import (
 var (
 	urlRe = regexp.MustCompile(`(?i)^https?://`)
 	// anyLinkRe is a web address in an error, which may quote the link it was given
-	anyLinkRe     = regexp.MustCompile(`(?i)\b[a-z][a-z0-9+.-]*://\S+`)
-	cookieErrorRe = regexp.MustCompile(`(?i)\bcookie(?:s|2)?\b`)
+	anyLinkRe      = regexp.MustCompile(`(?i)\b[a-z][a-z0-9+.-]*://\S+`)
+	cookieHeaderRe = regexp.MustCompile(`(?i)\bcookie(?:s|2)?\s*[:=].*`)
 )
 
 // IsURL says whether s is a link rather than a file. One with a line break in it is neither: it
@@ -184,10 +184,8 @@ func resolveFormat(ctx context.Context, url, format, title string) (*Link, error
 	}
 	fail := func(why string) error { return &Error{why, "the link couldn't be played"} }
 	if r.code != 0 {
-		// A failed extractor can have emitted partial private metadata, or
-		// a cookie diagnostic with values embedded in free text. Do not
-		// echo either alongside its error.
-		if strings.TrimSpace(r.out) != "" || cookieErrorRe.MatchString(r.err) {
+		// A failed extractor can have emitted partial private metadata.
+		if strings.TrimSpace(r.out) != "" {
 			return nil, fail("yt-dlp failed")
 		}
 		why := ""
@@ -204,6 +202,9 @@ func resolveFormat(ctx context.Context, url, format, title string) (*Link, error
 		if why == "" {
 			why = "yt-dlp failed"
 		}
+		// A dump of a Cookie header can contain login data. The
+		// --cookies and --cookies-from-browser options are useful advice.
+		why = cookieHeaderRe.ReplaceAllString(why, "Cookie: …")
 		return nil, fail(py.Head(withoutLinks(why), 200))
 	}
 	lines := py.SplitLines(r.out)
@@ -223,7 +224,7 @@ func resolveFormat(ctx context.Context, url, format, title string) (*Link, error
 	} else if !py.Truthy(o.Get("title")) {
 		o.Set("title", LinkTitle(url))
 	}
-	l := linkOf(o)
+	l := linkOf(o, url)
 	if l == nil {
 		return nil, fail("yt-dlp found no video at the link")
 	}
@@ -240,7 +241,7 @@ func resolveFormat(ctx context.Context, url, format, title string) (*Link, error
 }
 
 // linkOf reads yt-dlp's answer, or is nil when it has no address to play.
-func linkOf(o *py.Object) *Link {
+func linkOf(o *py.Object, page string) *Link {
 	l := &Link{Duration: "0", Live: py.Truthy(o.Get("is_live")), webFormats: true,
 		mediaID: text(o.Get("id")), extractorID: asciiLower(text(o.Get("extractor_key"))),
 		liveStatus: asciiLower(text(o.Get("live_status"))), identityValid: true}
@@ -324,9 +325,8 @@ func linkOf(o *py.Object) *Link {
 	if private.unknownValues {
 		// The extractor provided malformed credential data. Its title
 		// cannot be safely separated from those values.
-		l.Title = "link"
-	} else {
-		l.Title = hideCookieValues(l.Title, private.values)
+		l.Title = LinkTitle(page)
 	}
+	l.Title = hideCookieValues(l.Title, private.values)
 	return l
 }

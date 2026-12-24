@@ -47,3 +47,21 @@ func TestMediaLinkCookieStaysInRelay(t *testing.T) {
 		}
 	}
 }
+
+func TestMediaLinkCookiesDecodedOnTheWire(t *testing.T) {
+	f := newMediaLinks(t)
+	site, err := url.Parse(f.web.URL)
+	must(t, err)
+	scope := "; Domain=" + site.Hostname() + "; Path=/"
+	link := f.oneLink("/media.mp4", object{
+		"cookies": `hdntl="exp=1700000000~acl=/*~hmac=abcdef"` + scope +
+			`; pref="a\054b"` + scope + `; val="\"abc\""` + scope + `; bad="a\073b"` + scope,
+	})
+	code, _, _ := f.relay(link, "GET")
+	mediaEqual(t, code, 200)
+	requests := f.web.requests()
+	const want = `hdntl=exp=1700000000~acl=/*~hmac=abcdef; pref=a,b; val="abc"`
+	if len(requests) != 1 || requests[0].headers.Get("Cookie") != want {
+		t.Fatal("loopback media server received the wrong cookie header")
+	}
+}

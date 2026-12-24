@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/eyadsibai/rimokon/core/internal/py"
 )
@@ -100,6 +102,47 @@ func cookieAttribute(name string) bool {
 	return false
 }
 
+// yt-dlp uses SimpleCookie's quoted encoding, not HTTP wire quoting.
+// A backslash escapes one character or three octal digits in 000..377.
+// Reject embedded separators and controls after decoding as well as before.
+func extractorCookie(field string) (*http.Cookie, bool) {
+	name, value, ok := strings.Cut(field, "=")
+	if !ok || !strings.HasPrefix(value, `"`) {
+		c, err := http.ParseSetCookie(field)
+		return c, err == nil
+	}
+	c, err := http.ParseSetCookie(name + "=")
+	if err != nil || len(value) < 2 || value[len(value)-1] != '"' {
+		return nil, false
+	}
+	var decoded strings.Builder
+	for s := value[1 : len(value)-1]; len(s) > 0; {
+		if s[0] == '"' {
+			return nil, false
+		}
+		if s[0] == '\\' {
+			s = s[1:]
+			if len(s) == 0 {
+				return nil, false
+			}
+			if len(s) >= 3 && s[0] >= '0' && s[0] <= '3' {
+				if b, err := strconv.ParseUint(s[:3], 8, 8); err == nil {
+					decoded.WriteRune(rune(b))
+					s = s[3:]
+					continue
+				}
+			}
+		}
+		decoded.WriteByte(s[0])
+		s = s[1:]
+	}
+	c.Value = decoded.String()
+	if !utf8.ValidString(c.Value) || strings.ContainsRune(c.Value, ';') || strings.IndexFunc(c.Value, unicode.IsControl) >= 0 {
+		return nil, false
+	}
+	return c, true
+}
+
 // Cookies are private to the media format that supplied them. Unscoped or
 // malformed groups are dropped. A missing Path gets the RFC default for that
 // media URL. Only the original media host (with relay's same-port/upgrade
@@ -126,7 +169,6 @@ func linkCookies(raw any, media string) extractedCookies {
 		return result
 	}
 	u, _ := url.Parse(media)
-	var err error
 	var current *http.Cookie
 	var invalid bool
 	seen := map[string]bool{}
@@ -137,7 +179,11 @@ func linkCookies(raw any, media string) extractedCookies {
 		if !seen["path"] {
 			current.Path = cookieDefaultPath(u)
 		}
-		if !strings.HasPrefix(current.Path, "/") || current.Valid() != nil {
+		// Validate name and scope separately. Cookie.Valid rejects a
+		// literal quote or backslash even after safe extractor decoding.
+		scope := *current
+		scope.Value = ""
+		if !strings.HasPrefix(current.Path, "/") || scope.Valid() != nil {
 			return
 		}
 		current.Raw = ""
@@ -158,12 +204,16 @@ func linkCookies(raw any, media string) extractedCookies {
 				continue
 			}
 			commit()
-			current, err = http.ParseSetCookie(field)
-			invalid = err != nil
+			current, ok = extractorCookie(field)
+			invalid = !ok
 			if invalid {
 				result.unknownValues = true
 			} else if current.Value != "" {
 				result.values = append(result.values, current.Value)
+				if strings.HasPrefix(value, `"`) && credentialLength(current.Value) {
+					// A title can repeat the escaped form instead of the decoded one.
+					result.values = append(result.values, value[1:len(value)-1])
+				}
 			}
 			seen = map[string]bool{}
 			continue
@@ -305,6 +355,12 @@ func decodeTitleEscapes(title string) string {
 	return out.String()
 }
 
+// Short preferences like lang=en can be ordinary title text. Count characters,
+// not bytes, so a few non-ASCII letters don't blank the title either.
+func credentialLength(value string) bool {
+	return utf8.RuneCountInString(value) >= 8
+}
+
 func hideCookieValues(title string, values []string) string {
 	if len(values) == 0 {
 		return title
@@ -315,7 +371,7 @@ func hideCookieValues(title string, values []string) string {
 	for _, decoded := range []string{decodeTitleEscapes(title), decodeTitleEscapes(strings.ReplaceAll(title, "+", " "))} {
 		if decoded != title {
 			for _, value := range values {
-				if strings.Contains(decoded, value) {
+				if credentialLength(value) && strings.Contains(decoded, value) {
 					return "link"
 				}
 			}
@@ -326,6 +382,9 @@ func hideCookieValues(title string, values []string) string {
 	seen := map[string]bool{}
 	var forms []string
 	for _, value := range values {
+		if !credentialLength(value) {
+			continue
+		}
 		for _, form := range []string{value, url.QueryEscape(value), url.PathEscape(value)} {
 			if !seen[form] {
 				seen[form] = true
@@ -345,11 +404,21 @@ func hideCookieValues(title string, values []string) string {
 // redirect and for each HLS entry. The media origin is checked by the relay.
 // Use the logical URL here, even when its connection was pinned to an IP.
 func addLinkCookies(req *http.Request, to *url.URL, cookies []http.Cookie, now time.Time) {
+	var header strings.Builder
 	for i := range cookies {
 		c := &cookies[i]
 		if cookieDomain(c.Domain, to.Hostname()) && cookiePath(c.Path, to.EscapedPath()) &&
 			(!c.Secure || to.Scheme == "https") && (c.Expires.IsZero() || now.Before(c.Expires)) {
-			req.AddCookie(c)
+			// AddCookie would quote spaces and commas a second time.
+			if header.Len() > 0 {
+				header.WriteString("; ")
+			}
+			header.WriteString(c.Name)
+			header.WriteByte('=')
+			header.WriteString(c.Value)
 		}
+	}
+	if header.Len() > 0 {
+		req.Header.Set("Cookie", header.String())
 	}
 }
