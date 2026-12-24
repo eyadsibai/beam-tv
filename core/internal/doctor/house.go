@@ -317,25 +317,6 @@ func (d *Doctor) knockOnAll(ctx context.Context, h house) map[address]portReply 
 	return answered
 }
 
-// paired says whether the TV's pairing key is there; known is false for a kind without one.
-func paired(tv *config.Dict) (is, known bool) {
-	there := func(path string) bool {
-		st, err := os.Stat(path)
-		return err == nil && st.Mode().IsRegular() && st.Size() > 0
-	}
-	name := tv.Value("name")
-	switch tv.Value("kind") {
-	case "lg":
-		return there(pair.Path("lg", name, "client-key")), true
-	case "samsung":
-		return there(pair.Path("samsung", name, "token")), true
-	case "androidtv": // one for every Android TV
-		dir := config.KeysDir()
-		return there(filepath.Join(dir, "androidtv-cert.pem")) && there(filepath.Join(dir, "androidtv-key.pem")), true
-	}
-	return false, false
-}
-
 func (d *Doctor) checkTV(r *Report, tv *config.Dict, answered map[address]portReply) {
 	name, kind, host := tv.Value("name"), tv.Value("kind"), tv.Value("host")
 	group := "tv " + name
@@ -352,7 +333,7 @@ func (d *Doctor) checkTV(r *Report, tv *config.Dict, answered map[address]portRe
 		replies = append(replies, answered[address{host, p}])
 	}
 	identity := tvIdentity(tv.Value("mac"), replies)
-	if is, known := paired(tv); known {
+	if is, known := pair.Paired(kind, name); known {
 		// A saved key says nothing about whether the TV still accepts it.
 		// Pairing to a possibly reassigned address could affect another TV.
 		if is {

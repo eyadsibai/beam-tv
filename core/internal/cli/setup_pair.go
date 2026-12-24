@@ -11,7 +11,6 @@ import (
 
 	"github.com/eyadsibai/rimokon/core/internal/device"
 	"github.com/eyadsibai/rimokon/core/internal/dlna"
-	"github.com/eyadsibai/rimokon/core/internal/drivers/samsung"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 	"github.com/eyadsibai/rimokon/core/internal/shared/discover"
 	"github.com/eyadsibai/rimokon/core/internal/shared/pair"
@@ -54,8 +53,8 @@ func (b *beam) pairNew(ctx context.Context, d discover.Device, name string) erro
 			s.Close()
 		case ctx.Err() != nil:
 			return ctx.Err()
-		case errors.Is(err, samsung.ErrPairPromptTimeout):
-			return b.quit("pairing prompt on %s timed out; run rimokon setup again and accept it on the TV\n%s", d.Name, samsung.PairingHelp)
+		case errors.Is(err, device.ErrPairPromptTimeout):
+			return b.quit("pairing prompt on %s timed out; run rimokon setup again and accept it on the TV\n%s", d.Name, c.drv.(device.SetupPairer).PairHelp())
 		case errors.Is(err, device.ErrNotPaired):
 			fmt.Fprintln(b.stderr, prompt)
 			return pairTV()
@@ -150,7 +149,7 @@ func (b *beam) pairAt(ctx context.Context, name, address string) bool {
 		switch p := c.drv.(type) { // not c.pair, which ends quietly at a signal: as if it had paired
 		case device.CodePairer:
 			line, err = p.PairWithCode(ctx, address, os.Stdin, b.stderr)
-		case *samsung.Driver:
+		case device.SetupPairer:
 			line, err = p.PairForSetup(ctx, address, b.stderr)
 		case device.AddressPairer:
 			line, err = p.PairAt(ctx, address, b.stderr)

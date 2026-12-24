@@ -32,6 +32,19 @@ var (
 	// ErrNoTV is no TV set up, and none found without that. It's under an Error of another
 	// kind; beam says it in its own words, whatever the command (#784).
 	ErrNoTV = errors.New("no TV is set up")
+	// ErrUnconfirmed is Session.Mute's answer when it sent the change but the TV didn't report
+	// it in time (or couldn't be asked): the request was taken, so beam says so and exits 0.
+	ErrUnconfirmed = errors.New("sent; the TV hasn't confirmed it yet")
+	// ErrSuperseded is Session.Mute's answer when the TV refused the change and a later mute
+	// or unmute replaced it before a retry: the TV didn't take this one, and the later one is
+	// what it ends with. beam says so and exits 1.
+	ErrSuperseded = errors.New("superseded by a later mute/unmute")
+	// ErrAdapterTimeout is an HDMI-CEC adapter that stalled, rather than a TV that answered
+	// with an unknown power state. It's under an Error of kind ErrNoAnswer.
+	ErrAdapterTimeout = errors.New("cec-client timed out")
+	// ErrPairPromptTimeout is a TV that showed its pairing prompt and got no answer: not
+	// paired, too.
+	ErrPairPromptTimeout = fmt.Errorf("pairing prompt timed out: %w", ErrNotPaired)
 )
 
 // Error is a driver's failure: its kind (one of the Err values above), what to tell the

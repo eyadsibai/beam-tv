@@ -30,3 +30,40 @@ func TestKeys(t *testing.T) {
 		t.Errorf("loaded %q %v", k, ok)
 	}
 }
+
+// Paired looks for a kind's key files, of which Android TV has two for every TV.
+func TestPaired(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	for _, c := range []struct {
+		kind  string
+		files []string
+	}{
+		{"lg", []string{"den.lg-client-key"}},
+		{"samsung", []string{"den.samsung-token"}},
+		{"androidtv", []string{"androidtv-cert.pem", "androidtv-key.pem"}},
+	} {
+		for _, f := range c.files {
+			if is, known := Paired(c.kind, "den"); is || !known {
+				t.Errorf("%s without %s: %v %v", c.kind, f, is, known)
+			}
+			path := filepath.Join(filepath.Dir(Path("lg", "den", "client-key")), f)
+			for _, data := range []string{"", "a key"} {
+				if is, _ := Paired(c.kind, "den"); is {
+					t.Errorf("%s: %s is empty or missing", c.kind, f)
+				}
+				if err := Save(path, data); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		if is, known := Paired(c.kind, "den"); !is || !known {
+			t.Errorf("%s with its keys: %v %v", c.kind, is, known)
+		}
+		if is, _ := Paired(c.kind, "attic"); is != (c.kind == "androidtv") {
+			t.Errorf("%s: another TV is paired: %v", c.kind, is)
+		}
+	}
+	if is, known := Paired("chromecast", "den"); is || known {
+		t.Errorf("chromecast: %v %v", is, known)
+	}
+}

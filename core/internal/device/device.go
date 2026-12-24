@@ -319,6 +319,14 @@ type AddressPairer interface {
 	PairAt(ctx context.Context, addr string, out io.Writer) (string, error)
 }
 
+// SetupPairer is a Pairer that setup pairs in its own way (Samsung): PairForSetup pairs with
+// the TV setup found, at addr, and PairHelp says how to get the TV's prompt back when
+// nobody answered it (ErrPairPromptTimeout).
+type SetupPairer interface {
+	PairForSetup(ctx context.Context, addr string, out io.Writer) (string, error)
+	PairHelp() string
+}
+
 // CodePairer is a Driver whose pairing reads a code the TV shows (Android TV): beam pair
 // [address] runs PairWithCode with the address given ("" for the TV set up), which says
 // what it's doing on out, asks for the code there and reads it from in, and returns the
