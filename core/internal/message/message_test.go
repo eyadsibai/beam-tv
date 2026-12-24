@@ -32,7 +32,7 @@ func requireAss(t *testing.T) {
 		}
 		t.Skip(why)
 	}
-	ffmpeg, err := exec.LookPath("ffmpeg")
+	ffmpeg, err := FFmpeg(context.Background())
 	need(err == nil, "message picture needs FFmpeg with libass")
 	out, err := exec.Command(ffmpeg, "-hide_banner", "-filters").CombinedOutput()
 	need(err == nil && strings.Contains(string(out), " Render ASS subtitles "), "FFmpeg does not have libass")
@@ -121,7 +121,7 @@ func TestBundledFacesAreReallyUsed(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "message.ass"), []byte(data), 0600); err != nil {
 		t.Fatal(err)
 	}
-	ffmpeg, _ := exec.LookPath("ffmpeg")
+	ffmpeg, _ := FFmpeg(context.Background())
 	_, trace, err := renderFrame(ctx, ffmpeg, dir)
 	if err != nil {
 		t.Fatal(err)
@@ -334,7 +334,7 @@ func TestMissingFFmpegExplainsRequirement(t *testing.T) {
 
 func TestFontFileNeedsNoFontconfigCommand(t *testing.T) {
 	requireAss(t)
-	ffmpeg, _ := exec.LookPath("ffmpeg")
+	ffmpeg, _ := FFmpeg(context.Background())
 	dir := t.TempDir()
 	if err := os.Symlink(ffmpeg, filepath.Join(dir, "ffmpeg")); err != nil {
 		t.Fatal(err)
@@ -538,7 +538,7 @@ func TestArabicPunctuationAndDigitsUseTheArabicFace(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "message.ass"), []byte(ass), 0600); err != nil {
 		t.Fatal(err)
 	}
-	ffmpeg, _ := exec.LookPath("ffmpeg")
+	ffmpeg, _ := FFmpeg(context.Background())
 	_, trace, err := renderFrame(ctx, ffmpeg, dir)
 	if err != nil {
 		t.Fatal(err)
@@ -738,7 +738,11 @@ func TestMessageKeepsInlineSeparatorsAndHyphens(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		got, err := wrappedText(ctx, "ffmpeg", dir, opts.Text, fonts, bg, size)
+		ffmpeg, err := FFmpeg(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := wrappedText(ctx, ffmpeg, dir, opts.Text, fonts, bg, size)
 		if err != nil {
 			t.Fatal(err)
 		}
