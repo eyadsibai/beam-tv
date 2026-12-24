@@ -65,7 +65,7 @@ Use `rimokon version` to identify the installed build when reporting a bug. When
 | Type into a search box on the TV | `rimokon type --enter "the query"` (LG and Android TV; `--stdin` takes the text on stdin, off the command line) |
 | Type in Plex's, Prime Video's or Shahid's search on LG (their own letter grid, which `rimokon type` can't reach) | `rimokon gridtype "the query"` with the app's search open (`--replace` clears the box first) |
 | Open a web page on the TV | `rimokon open <url>` (the TV's browser; `--stdin` takes the link on stdin) |
-| Play a YouTube video | `rimokon youtube <url-or-id>` |
+| Play a YouTube video | `rimokon youtube <url-or-id>`. If the LG asks “Who's watching?”, ask the user to choose an account on the TV. Never send keys to guess a profile. A video may already be playing behind the picker. |
 | Find a YouTube video | `rimokon youtube search "query"`: one JSON line per result (optional `yt-dlp`); pick one, then `rimokon youtube <id>`. On LG, use `rimokon youtube search --on-tv "query"` to search directly in the TV app |
 | Something failed earlier (in the bar, a remote, `rimokon web`) | `rimokon logs` (`-n 200`, `--level ERROR`, `--component cast`); `RIMOKON_DEBUG=1 rimokon <command>` for detail. Links and searches are never in it. For a bug report: `rimokon logs --bundle` (home, user name, addresses and names taken out; `--keep-ips` keeps IPv4 addresses) |
 | Show YouTube's results on the TV itself, for the user to pick with the remote | `rimokon youtube search --on-tv "query"` (LG only; other kinds exit 2 saying so). The search can wake the TV from Quick Start+ standby when its MAC address is saved. The TV's YouTube app opens its results page. Use `rimokon tv key DOWN`, `RIGHT`, and `ENTER` to move and pick |
