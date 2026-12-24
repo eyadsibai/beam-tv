@@ -11,7 +11,7 @@ import (
 	"testing"
 	"unicode"
 
-	"github.com/eyadsibai/beam-tv/core/internal/contract"
+	"github.com/eyadsibai/rimokon/core/internal/contract"
 )
 
 // Nobody answers: what was set up stays, and what wasn't leaves nothing.
@@ -86,7 +86,7 @@ func interruptSearch() contract.Answer {
 // then wait to be interrupted. The same answer is used by the setup contract.
 func TestStopped_SearchPromptIncludesNewline(t *testing.T) {
 	t.Parallel()
-	h := contract.New(t).With("BEAM_CONTRACT_QUESTION_WAIT=5s")
+	h := contract.New(t).With("RIMOKON_CONTRACT_QUESTION_WAIT=5s")
 	h.File("install/bin/beam", `#!/bin/sh
 printf '%s' "$1"
 sleep 1 || exit $?

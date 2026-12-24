@@ -8,7 +8,7 @@ import (
 	"net/netip"
 	"strings"
 
-	"github.com/eyadsibai/beam-tv/core/internal/shared/textfmt"
+	"github.com/eyadsibai/rimokon/core/internal/shared/textfmt"
 )
 
 // URL is what urllib.parse.urlsplit returns; nil-able parts are pointers in Python

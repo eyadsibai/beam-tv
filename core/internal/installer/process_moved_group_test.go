@@ -14,10 +14,10 @@ import (
 	"time"
 )
 
-const movedRole = "BEAM_INSTALLER_MOVED_GROUP_FIXTURE"
-const movedRoot = "BEAM_INSTALLER_MOVED_GROUP_ROOT"
-const movedTarget = "BEAM_INSTALLER_MOVED_GROUP_TARGET"
-const movedWorker = "BEAM_INSTALLER_MOVED_GROUP_WORKER"
+const movedRole = "RIMOKON_INSTALLER_MOVED_GROUP_FIXTURE"
+const movedRoot = "RIMOKON_INSTALLER_MOVED_GROUP_ROOT"
+const movedTarget = "RIMOKON_INSTALLER_MOVED_GROUP_TARGET"
+const movedWorker = "RIMOKON_INSTALLER_MOVED_GROUP_WORKER"
 
 // A command can leave the process group assigned at Start. Cancel still
 // owns the command itself, even if its original group is now empty or has

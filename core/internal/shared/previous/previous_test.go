@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/py"
 )
 
 // The records carry over from the Python lgtv: the same file, keys and rules.

@@ -24,7 +24,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/contract"
+	"github.com/eyadsibai/rimokon/core/internal/contract"
 	"github.com/pelletier/go-toml/v2"
 )
 
@@ -139,7 +139,7 @@ func explicitPath(t *testing.T, name string) string {
 
 func openBeamArtifact(binary string) (*os.File, error) {
 	if !filepath.IsAbs(binary) || filepath.Base(binary) != "beam" {
-		return nil, fmt.Errorf("BEAM_BIN must name an absolute executable file called beam")
+		return nil, fmt.Errorf("RIMOKON_BIN must name an absolute executable file called beam")
 	}
 	artifact, err := os.OpenFile(binary, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
@@ -148,12 +148,12 @@ func openBeamArtifact(binary string) (*os.File, error) {
 	info, err := artifact.Stat()
 	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0o111 == 0 {
 		artifact.Close()
-		return nil, fmt.Errorf("BEAM_BIN must be a regular executable")
+		return nil, fmt.Errorf("RIMOKON_BIN must be a regular executable")
 	}
 	var magic [4]byte
 	if _, err := io.ReadFull(artifact, magic[:]); err != nil || string(magic[:]) != "\x7fELF" {
 		artifact.Close()
-		return nil, fmt.Errorf("BEAM_BIN must be a built Linux executable")
+		return nil, fmt.Errorf("RIMOKON_BIN must be a built Linux executable")
 	}
 	if _, err := artifact.Seek(0, io.SeekStart); err != nil {
 		artifact.Close()
@@ -330,14 +330,14 @@ func consoleHome(cache string) (string, error) {
 
 func newEmulator(t *testing.T) *emulator {
 	t.Helper()
-	if os.Getenv("BEAM_ANDROID_EMULATOR_TEST") != "1" {
+	if os.Getenv("RIMOKON_ANDROID_EMULATOR_TEST") != "1" {
 		t.Skip("opt in to the caller-started SDK emulator in a sealed loopback network")
 	}
 	if os.Getenv("BEAM_NO_DISCOVERY") != "1" {
 		t.Fatal("BEAM_NO_DISCOVERY=1 is required")
 	}
 	must(t, contract.CheckAndroidEmulatorNetwork())
-	cache := explicitPath(t, "BEAM_ATV_CACHE")
+	cache := explicitPath(t, "RIMOKON_ATV_CACHE")
 	identity := verifyEmulator(t, cache)
 	e := &emulator{t: t, cache: cache, adb: filepath.Join(cache, "sdk/platform-tools/adb"), identity: identity}
 	authHome, err := consoleHome(cache)
@@ -358,14 +358,14 @@ func newEmulator(t *testing.T) *emulator {
 
 	// A kept home is owned by this test and stores the pairing for the second
 	// run. An arbitrary existing directory is refused before writing anything.
-	api, pair := port(t, "BEAM_ATV_API_PORT", 6466), port(t, "BEAM_ATV_PAIR_PORT", 6467)
+	api, pair := port(t, "RIMOKON_ATV_API_PORT", 6466), port(t, "RIMOKON_ATV_PAIR_PORT", 6467)
 	if api == pair {
 		t.Fatal("emulator ports must differ")
 	}
 	if !beamForwardingReply(e.adbRun("emu", "redir", "list").ok(t), api, pair) {
 		t.Fatal("emulator forwarding does not match configured ports")
 	}
-	e.home = explicitPath(t, "BEAM_EMULATOR_HOME")
+	e.home = explicitPath(t, "RIMOKON_EMULATOR_HOME")
 	parent, err := filepath.EvalSymlinks(filepath.Dir(e.home))
 	must(t, err)
 	if parent != filepath.Dir(e.home) {
@@ -434,7 +434,7 @@ func newEmulator(t *testing.T) *emulator {
 	bin, err := os.MkdirTemp(e.home, "install-")
 	must(t, err)
 	t.Cleanup(func() { must(t, os.RemoveAll(bin)) })
-	binary := explicitPath(t, "BEAM_BIN")
+	binary := explicitPath(t, "RIMOKON_BIN")
 	src, err := openBeamArtifact(binary)
 	must(t, err)
 	defer src.Close()
@@ -503,7 +503,7 @@ func (e *emulator) checkConfig() {
 	}
 	data, err := os.ReadFile(conf)
 	must(e.t, err)
-	must(e.t, validateConfig(string(data), port(e.t, "BEAM_ATV_API_PORT", 6466), port(e.t, "BEAM_ATV_PAIR_PORT", 6467)))
+	must(e.t, validateConfig(string(data), port(e.t, "RIMOKON_ATV_API_PORT", 6466), port(e.t, "RIMOKON_ATV_PAIR_PORT", 6467)))
 	// No read-only settings or learned overrides are needed here.
 	learned := filepath.Join(e.home, "state/beam/learned")
 	if info, err := os.Lstat(learned); err == nil {
@@ -801,7 +801,7 @@ func (e *emulator) paired() {
 	if _, err := os.Stat(key); err == nil && e.active() {
 		return
 	}
-	if os.Getenv("BEAM_ANDROID_EMULATOR_REUSE_ONLY") == "1" {
+	if os.Getenv("RIMOKON_ANDROID_EMULATOR_REUSE_ONLY") == "1" {
 		e.t.Fatal("the existing emulator pairing could not be reused")
 	}
 	p := e.live("tv", "pair")

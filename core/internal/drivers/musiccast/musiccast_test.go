@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/device"
+	"github.com/eyadsibai/rimokon/core/internal/device"
 )
 
 // server answers each path under /YamahaExtendedControl/v1/ with replies[path], the bytes

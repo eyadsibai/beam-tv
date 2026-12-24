@@ -208,9 +208,12 @@ jobs:
             echo "no Beam command in the checked-out tag" >&2
             exit 1
           fi
+          # The tag's own source: from before the module and its command were renamed, or after
+          module=$(sed -n 's/^module //p' core/go.mod)
+          if [ "$module" = github.com/eyadsibai/rimokon/core ]; then source_program=rimokon; fi
           mkdir dist
           (cd core && CGO_ENABLED=0 GOOS=linux GOARCH=$ARCH go build -trimpath \
-            -ldflags="-s -w -X github.com/eyadsibai/beam-tv/core/internal/version.release=$TAG" \
+            -ldflags="-s -w -X $module/internal/version.release=$TAG" \
             -o "../dist/$program-linux-$ARCH" "./cmd/$source_program")
           case "$program" in
           beam|rimokon)
@@ -221,6 +224,7 @@ jobs:
             bash packaging/aur/install-files.sh "$stage" "$PWD/dist/$program-linux-$ARCH" "$package"
             testbin="$stage/usr/lib/beam-tv/bin/$program"
             cmp "$testbin" "dist/$program-linux-$ARCH"
+            RIMOKON_BIN="$testbin" RIMOKON_CONTRACT_STRICT=1 RIMOKON_TEST_OWN_NETWORK=1 \
             BEAM_BIN="$testbin" BEAM_CONTRACT_STRICT=1 BEAM_TEST_OWN_NETWORK=1 \
               go -C core test -timeout 25m -count=1 -v ./internal/contract/...
             bash packaging/aur/check-files.sh "$stage"

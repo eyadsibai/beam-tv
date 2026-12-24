@@ -18,14 +18,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
-	"github.com/eyadsibai/beam-tv/core/internal/sim/lg"
+	"github.com/eyadsibai/rimokon/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/sim/lg"
 )
 
 func genericIntentEnv(host, artifact string) map[string]string {
 	values := fakeIntentEnv(host, artifact)
-	values["BEAM_E2E_GENERIC"] = "1"
-	delete(values, "BEAM_E2E_WOL")
+	values["RIMOKON_E2E_GENERIC"] = "1"
+	delete(values, "RIMOKON_E2E_WOL")
 	return values
 }
 
@@ -34,7 +34,7 @@ func TestGenericModeNeedsExplicitAuthorization(t *testing.T) {
 	if _, err := ParseIntent(lookup(values)); err != nil {
 		t.Fatalf("already-on generic mode was refused: %v", err)
 	}
-	for _, flag := range []string{"BEAM_E2E_SCREENSHOT", "BEAM_E2E_PUBLIC_YOUTUBE", "BEAM_E2E_DEVMODE"} {
+	for _, flag := range []string{"RIMOKON_E2E_SCREENSHOT", "RIMOKON_E2E_PUBLIC_YOUTUBE", "RIMOKON_E2E_DEVMODE"} {
 		values[flag] = "1"
 		if _, err := ParseIntent(lookup(values)); err != nil {
 			t.Fatalf("explicit %s opt-in refused: %v", flag, err)
@@ -46,16 +46,16 @@ func TestGenericModeNeedsExplicitAuthorization(t *testing.T) {
 			}
 		}
 		values[flag] = "1"
-		delete(values, "BEAM_E2E_GENERIC")
-		values["BEAM_E2E_WOL"] = "1"
+		delete(values, "RIMOKON_E2E_GENERIC")
+		values["RIMOKON_E2E_WOL"] = "1"
 		if _, err := ParseIntent(lookup(values)); err == nil {
 			t.Fatalf("accepted %s outside generic mode", flag)
 		}
-		delete(values, "BEAM_E2E_WOL")
-		values["BEAM_E2E_GENERIC"] = "1"
+		delete(values, "RIMOKON_E2E_WOL")
+		values["RIMOKON_E2E_GENERIC"] = "1"
 		delete(values, flag)
 	}
-	values["BEAM_E2E_SPEAKER"] = "den"
+	values["RIMOKON_E2E_SPEAKER"] = "den"
 	if _, err := ParseIntent(lookup(values)); err == nil {
 		t.Fatal("generic LG mode must not be combined with Sonos")
 	}
@@ -72,7 +72,7 @@ func TestGenericAlreadyOnRefusesOffBeforeContact(t *testing.T) {
 	if err == nil {
 		t.Fatal("generic mode woke an off TV")
 	}
-	includes(t, err.Error(), "real LG mode needs the TV on, or BEAM_E2E_WOL=1 to wake it explicitly")
+	includes(t, err.Error(), "real LG mode needs the TV on, or RIMOKON_E2E_WOL=1 to wake it explicitly")
 	same(t, out.String(), "")
 	f.verify(t, before)
 }
@@ -80,9 +80,9 @@ func TestGenericAlreadyOnRefusesOffBeforeContact(t *testing.T) {
 func TestGenericOptionalCommandsUseOnlyScratchAndExplicitTargets(t *testing.T) {
 	f := setupFake(t)
 	values := genericIntentEnv(f.tv.Host(), f.intent.artifact)
-	values["BEAM_E2E_SCREENSHOT"] = "1"
-	values["BEAM_E2E_PUBLIC_YOUTUBE"] = "1"
-	values["BEAM_E2E_DEVMODE"] = "1"
+	values["RIMOKON_E2E_SCREENSHOT"] = "1"
+	values["RIMOKON_E2E_PUBLIC_YOUTUBE"] = "1"
+	values["RIMOKON_E2E_DEVMODE"] = "1"
 	intent, err := ParseIntent(lookup(values))
 	check(t, err)
 	sourceToken := filepath.Join(f.sources.ConfigDir, "keys", f.name+".lg-devmode-token")
@@ -123,7 +123,7 @@ func TestGenericAllAlreadyOnJourneysOnFakeDevices(t *testing.T) {
 	f := setupFake(t)
 	before := f.tv.State()
 	values := genericIntentEnv(f.tv.Host(), f.intent.artifact)
-	values["BEAM_E2E_SCREENSHOT"] = "1"
+	values["RIMOKON_E2E_SCREENSHOT"] = "1"
 	intent, err := ParseIntent(lookup(values))
 	check(t, err)
 	var out, diag bytes.Buffer
@@ -137,18 +137,18 @@ func TestGenericAllAlreadyOnJourneysOnFakeDevices(t *testing.T) {
 	same(t, strings.Count(out.String(), "PASS "), passed+1)
 	same(t, strings.Count(out.String(), "SKIP "), skipped)
 	includes(t, out.String(), fmt.Sprintf("summary: %d passed, 0 failed, %d skipped\n", passed, skipped))
-	includes(t, out.String(), "SKIP sound_right_after_wake_on_lan: real LG power journeys require BEAM_E2E_WOL=1 to wake the exact saved TV")
-	includes(t, out.String(), "SKIP cast_right_after_wake_on_lan: real LG power journeys require BEAM_E2E_WOL=1 to wake the exact saved TV")
-	includes(t, out.String(), "SKIP cast_a_public_link_to_the_end: set BEAM_E2E_PUBLIC_YOUTUBE=1")
-	includes(t, out.String(), "SKIP cast_a_converted_4k60_link: set BEAM_E2E_PUBLIC_YOUTUBE=1")
+	includes(t, out.String(), "SKIP sound_right_after_wake_on_lan: real LG power journeys require RIMOKON_E2E_WOL=1 to wake the exact saved TV")
+	includes(t, out.String(), "SKIP cast_right_after_wake_on_lan: real LG power journeys require RIMOKON_E2E_WOL=1 to wake the exact saved TV")
+	includes(t, out.String(), "SKIP cast_a_public_link_to_the_end: set RIMOKON_E2E_PUBLIC_YOUTUBE=1")
+	includes(t, out.String(), "SKIP cast_a_converted_4k60_link: set RIMOKON_E2E_PUBLIC_YOUTUBE=1")
 	includes(t, out.String(), "PASS cast_a_queue_next_jump_and_prev")
 	includes(t, out.String(), "PASS peek_then_ctrl_c")
-	includes(t, out.String(), "SKIP timing_of_seeks: set BEAM_E2E_RUN=timing")
-	includes(t, out.String(), "SKIP power_off_then_status_and_pipe_say_off: real LG power journeys require BEAM_E2E_WOL=1 to wake the exact saved TV")
-	includes(t, out.String(), "SKIP power_on_with_wake_on_lan: real LG power journeys require BEAM_E2E_WOL=1 to wake the exact saved TV")
+	includes(t, out.String(), "SKIP timing_of_seeks: set RIMOKON_E2E_RUN=timing")
+	includes(t, out.String(), "SKIP power_off_then_status_and_pipe_say_off: real LG power journeys require RIMOKON_E2E_WOL=1 to wake the exact saved TV")
+	includes(t, out.String(), "SKIP power_on_with_wake_on_lan: real LG power journeys require RIMOKON_E2E_WOL=1 to wake the exact saved TV")
 	includes(t, out.String(), "PASS screenshot")
-	includes(t, out.String(), "SKIP youtube: set BEAM_E2E_PUBLIC_YOUTUBE=1")
-	includes(t, out.String(), "SKIP devmode_status_is_read_only: set BEAM_E2E_DEVMODE=1")
+	includes(t, out.String(), "SKIP youtube: set RIMOKON_E2E_PUBLIC_YOUTUBE=1")
+	includes(t, out.String(), "SKIP devmode_status_is_read_only: set RIMOKON_E2E_DEVMODE=1")
 	// The screenshot journey's two, the Arabic notice, the keys before and after, and peek's frames.
 	if shots := f.tv.State().Shots - before.Shots; shots < 7 {
 		t.Fatalf("%d screenshots, want at least 7", shots)
@@ -159,7 +159,7 @@ func TestGenericAllAlreadyOnJourneysOnFakeDevices(t *testing.T) {
 func TestGenericDeveloperModeReadsLocalTokenOnly(t *testing.T) {
 	f := setupFake(t)
 	values := genericIntentEnv(f.tv.Host(), f.intent.artifact)
-	values["BEAM_E2E_DEVMODE"] = "1"
+	values["RIMOKON_E2E_DEVMODE"] = "1"
 	intent, err := ParseIntent(lookup(values))
 	check(t, err)
 	sourceToken := filepath.Join(f.sources.ConfigDir, "keys", f.name+".lg-devmode-token")
@@ -189,7 +189,7 @@ func TestGenericDeveloperModeReadsLocalTokenOnly(t *testing.T) {
 	check(t, runJourneys(context.Background(), intent, f.sources, f.parent, &out, &diag, cases))
 	includes(t, out.String(), "SKIP devmode_status_is_read_only: no Developer Mode token saved for this TV")
 	same(t, f.tv.State().DevMode, lg.DevModeState{Checks: 1, Resets: 0})
-	values["BEAM_E2E_SKIP_DEVMODE"] = "1"
+	values["RIMOKON_E2E_SKIP_DEVMODE"] = "1"
 	intent, err = ParseIntent(lookup(values))
 	check(t, err)
 	same(t, intent.optional.devmode, false)
@@ -282,7 +282,7 @@ func TestGenericPublicVideoExactCommandsAndRestorableApp(t *testing.T) {
 
 func TestGenericExternalProxyExceptionIsCommandLocal(t *testing.T) {
 	values := genericIntentEnv("127.80.1.20", "/staged/beam")
-	for _, flag := range []string{"BEAM_E2E_PUBLIC_YOUTUBE", "BEAM_E2E_DEVMODE"} {
+	for _, flag := range []string{"RIMOKON_E2E_PUBLIC_YOUTUBE", "RIMOKON_E2E_DEVMODE"} {
 		values[flag] = "1"
 	}
 	intent, err := ParseIntent(lookup(values))

@@ -5,8 +5,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/py"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/webserve"
+	"github.com/eyadsibai/rimokon/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/shared/webserve"
 )
 
 // Player is a TV's player (its AVTransport), found once and then asked many times: the caster's.

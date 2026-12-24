@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/eyadsibai/beam-tv/core/internal/device"
+	"github.com/eyadsibai/rimokon/core/internal/device"
 )
 
 // The auto-selection failure should only claim detection or failed detection

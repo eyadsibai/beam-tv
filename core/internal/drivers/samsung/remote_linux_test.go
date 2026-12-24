@@ -12,8 +12,8 @@ import (
 	"time"
 	"unsafe"
 
-	"github.com/eyadsibai/beam-tv/core/internal/device"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/term"
+	"github.com/eyadsibai/rimokon/core/internal/device"
+	"github.com/eyadsibai/rimokon/core/internal/shared/term"
 )
 
 // openPty is a new pseudo-terminal: the master, which the test types into, and the

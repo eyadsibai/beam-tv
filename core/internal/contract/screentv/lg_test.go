@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/contract"
-	"github.com/eyadsibai/beam-tv/core/internal/contract/desktop"
-	"github.com/eyadsibai/beam-tv/core/internal/sim/lg"
+	"github.com/eyadsibai/rimokon/core/internal/contract"
+	"github.com/eyadsibai/rimokon/core/internal/contract/desktop"
+	"github.com/eyadsibai/rimokon/core/internal/sim/lg"
 )
 
 // An LG TV, with Moonlight's webOS port.

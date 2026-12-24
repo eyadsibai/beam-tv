@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/eyadsibai/beam-tv/core/internal/shared/library"
+	"github.com/eyadsibai/rimokon/core/internal/shared/library"
 )
 
 // With a server behind it, it's covered by the media-library cases in internal/contract/caster.

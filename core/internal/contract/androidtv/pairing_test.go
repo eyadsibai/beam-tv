@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/sim/atvremote"
+	"github.com/eyadsibai/rimokon/core/internal/sim/atvremote"
 )
 
 const prompt = "pairing with " + name + ". The TV shows a 6-character code.\ncode: "

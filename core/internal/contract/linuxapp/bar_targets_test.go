@@ -86,7 +86,7 @@ func runNode(t *testing.T, script string) {
 	t.Helper()
 	node, err := exec.LookPath("node")
 	if err != nil {
-		if os.Getenv("BEAM_LINUX_APP_QS_REQUIRED") == "1" {
+		if os.Getenv("RIMOKON_LINUX_APP_QS_REQUIRED") == "1" {
 			t.Fatal("the Linux app job needs Node for the bar's handlers")
 		}
 		t.Skip("needs node")

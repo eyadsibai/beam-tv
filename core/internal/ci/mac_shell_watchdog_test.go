@@ -51,7 +51,7 @@ chmod +x "$2"
 `, 0700)
 			// What runs after the suite: the Swift remote against the LG simulator.
 			testFile(t, filepath.Join(bin, "go"), "#!/bin/sh\necho 'volume simulator'\n", 0700)
-			result := runPackaging(t, root, bin, []string{"TMPDIR=" + root, "WITNESS_CODE=" + tc.witnessCode, "STARTED=" + tc.started, "DIAGNOSTIC=" + tc.diagnostic, "SUITE_CODE=" + tc.suiteCode, "BEAM_SHELLTEST_REPETITIONS=" + tc.repeats}, true, script)
+			result := runPackaging(t, root, bin, []string{"TMPDIR=" + root, "WITNESS_CODE=" + tc.witnessCode, "STARTED=" + tc.started, "DIAGNOSTIC=" + tc.diagnostic, "SUITE_CODE=" + tc.suiteCode, "RIMOKON_SHELLTEST_REPETITIONS=" + tc.repeats}, true, script)
 			if result.code != tc.wantCode || strings.Count(result.out, "normal suite started") != tc.wantRuns || strings.Contains(result.out, "START diagnostic stall witness") != tc.wantStart {
 				t.Errorf("exit %d, output %q; want exit %d, %d suites and witness start=%t", result.code, result.out, tc.wantCode, tc.wantRuns, tc.wantStart)
 			}
@@ -76,7 +76,7 @@ func TestMacShellDiagnosticRepeatIsOptIn(t *testing.T) {
 		t.Error("a stuck native test must not hold the runner for GitHub's six hours")
 	}
 	step := proofStep(t, job, "macOS app's Shell against real commands")
-	if !strings.Contains(step, "BEAM_SHELLTEST_REPETITIONS: ${{ inputs.shelltest_repetitions }}") || !strings.Contains(step, "run: macos/test-shell.sh") {
+	if !strings.Contains(step, "RIMOKON_SHELLTEST_REPETITIONS: ${{ inputs.shelltest_repetitions }}") || !strings.Contains(step, "run: macos/test-shell.sh") {
 		t.Error("the existing native Shell step must pass the opt-in repeat input to the real suite")
 	}
 }

@@ -34,8 +34,8 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/eyadsibai/beam-tv/core/internal/py"
-	"github.com/eyadsibai/beam-tv/core/internal/sim/simkit"
+	"github.com/eyadsibai/rimokon/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/sim/simkit"
 )
 
 // Modes are how it answers: "ok"; "drip" (a reply a byte at a time, slower than a command's

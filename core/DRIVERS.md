@@ -36,7 +36,7 @@ Build only on what's shared, and add to `shared/` whatever a second driver would
 | `shared/castv2`, `castv2/casttest` | a Google Cast sender: TLS to port 8009, `CastMessage` by hand, heartbeat, virtual connections, request ids, the receiver, media and YouTube MDX namespaces, and eureka_info's name and model; and a fake device for tests |
 | `shared/runtime` | `Dir(name)`: a private folder for sockets and locks, as `tvcommon.runtime_dir` makes it (`$XDG_RUNTIME_DIR/<name>`, else a checked `/tmp/<name>-<uid>`); `Lock(path, wait)` (`LockContext` to give up with a ctx): an `flock` the Python tools' locks on the same file exclude, `ErrBusy` once `wait` has passed |
 | `shared/pbwire` | the protobuf wire format, by hand: `Append*` for fields (the `3` forms leave a proto3 zero value out), `Parse` into fields, and `AppendFrame`/`ReadFrame` for varint-framed messages on a stream. Write fields in the order the `.proto` numbers them and the bytes match protobuf's own; hold them to golden bytes from the reference library |
-| `shared/beamlog` | `LogSafe(component, level, safe, message)`: our own words in `safe`, anything from the TV or the network in `message` (redacted) |
+| `shared/rimokonlog` | `LogSafe(component, level, safe, message)`: our own words in `safe`, anything from the TV or the network in `message` (redacted) |
 
 ## 2. The interfaces
 
@@ -147,8 +147,8 @@ package roku
 import (
 	"testing"
 
-	"github.com/eyadsibai/beam-tv/core/internal/contract"
-	rokusim "github.com/eyadsibai/beam-tv/core/internal/sim/roku"
+	"github.com/eyadsibai/rimokon/core/internal/contract"
+	rokusim "github.com/eyadsibai/rimokon/core/internal/sim/roku"
 )
 
 func TestMain(m *testing.M) { contract.Main(m, nil) }
@@ -188,7 +188,7 @@ The rest of what a test needs:
 | another environment, or something to read on stdin | `h.With("NAME=value").Beam(...)`, `h.Input("text\n").Beam(...)` |
 | text that isn't the same everywhere | `WantMatch(code, outPattern, errPattern)`; a pattern is for the whole text |
 | long output | `Golden(t, "help.txt")`, from the suite's `testdata` |
-| a second simulator in one test, at an address of its own or on a TV's own ports | skip first with `if contract.OneLoopback() { t.Skip(contract.TwoSimulators) }`: macOS has only 127.0.0.1, and the second would wait for the first's turn forever (the harness fails it at once). `BEAM_TEST_ONE_LOOPBACK=1 go test ...` checks this on Linux |
+| a second simulator in one test, at an address of its own or on a TV's own ports | skip first with `if contract.OneLoopback() { t.Skip(contract.TwoSimulators) }`: macOS has only 127.0.0.1, and the second would wait for the first's turn forever (the harness fails it at once). `RIMOKON_TEST_ONE_LOOPBACK=1 go test ...` checks this on Linux |
 | `beam pipe`, or a command to interrupt | `p := h.Start("pipe")`, then `p.Write`, `p.Out`, `p.Signal`, `p.CtrlC`, `p.Wait` |
 | output nobody reads, as after `\| head -1` | `h.Unread("status")`, a `Process` as `Start`'s |
 | `beam remote` | `tm := h.Terminal("remote")`, then `tm.WaitFor`, `tm.WaitRaw`, `tm.Type`, `tm.WantEnd` (the exit code, and the terminal's settings put back) |
@@ -200,14 +200,14 @@ When a suite's tests say the same few things about the TV, give them a `home` ty
 Run them as CI does, where what a test lacks fails it rather than skips it:
 
 ```sh
-BEAM_CONTRACT_STRICT=1 go test -race ./internal/contract/...
+RIMOKON_CONTRACT_STRICT=1 go test -race ./internal/contract/...
 ```
 
 To see that a suite would catch a mistake, make one: change a line of the driver and run it. A change that nothing catches is a test to write.
 
 ### A new device contract
 
-Add a sealed Go contract suite under `core/internal/contract/<kind>` using a simulator or local stand-in. Test the real `beam` CLI, including output, exit status, device requests, pairing and refusal cases. Set `BEAM_BIN` to the absolute path of a packaged executable when checking an artifact; use `-count=1`. Keep historical fixture expectations stable and use Go tests for new Go behavior.
+Add a sealed Go contract suite under `core/internal/contract/<kind>` using a simulator or local stand-in. Test the real `beam` CLI, including output, exit status, device requests, pairing and refusal cases. Set `RIMOKON_BIN` to the absolute path of a packaged executable when checking an artifact; use `-count=1`. Keep historical fixture expectations stable and use Go tests for new Go behavior.
 
 ## 5. Hermetic tests (strict)
 
@@ -219,7 +219,7 @@ A Go test once woke a real TV through the real config, so these rules are not op
   - `discover.Off()` is on in test binaries, but it only stops searches and broadcasts (section 1): a unicast connection in a test must go to a fake on loopback.
   - `wol.Send` only reaches loopback there; set `BEAM_TEST_NO_WOL=1` to build the packet and send nothing.
   - A real broadcast runs only inside `scripts/tv-emulator run` or the sealed network ([native lab checks](internal/contract/labcheck_test.go)).
-- **No secrets in output.** Never put a token, key, MAC, link or a TV's raw reply in an error or a log message. Build errors from your own words plus the net/TLS error. Give TV replies to `beamlog` only as its redacted `message`. Add a Go contract case to the relevant suite under `internal/contract` that fails if any of them shows up.
+- **No secrets in output.** Never put a token, key, MAC, link or a TV's raw reply in an error or a log message. Build errors from your own words plus the net/TLS error. Give TV replies to `rimokonlog` only as its redacted `message`. Add a Go contract case to the relevant suite under `internal/contract` that fails if any of them shows up.
 - **Never against a real TV.** The simulators are the target. Checks on a real TV are deliberate and done by hand, never by a test.
 - `go test -race ./...`, `gofmt -l .` (empty) and `go vet ./...` must pass.
 

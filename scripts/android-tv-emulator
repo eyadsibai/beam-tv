@@ -9,7 +9,7 @@
 #   scripts/android-tv-emulator adb <args>...        adb, pointed at the emulator
 #   scripts/android-tv-emulator setup                only download (the SDK tools and the system image)
 #
-# Everything lives in ~/.cache/beam-atv-emulator (BEAM_ATV_CACHE): nothing is installed system-wide,
+# Everything lives in ~/.cache/beam-atv-emulator (RIMOKON_ATV_CACHE): nothing is installed system-wide,
 # and your own ~/.android is left alone. A checkout with Go builds a small local parser as needed.
 # With Nix, the emulator and adb come from nixpkgs' androidenv;
 # without it, from Google's own packages on dl.google.com, checked against Google's SHA-1 sums. The
@@ -19,34 +19,34 @@
 # The Google TV image (system-images;android-36;google-tv;x86) ships the Android TV Remote Service
 # (com.google.android.tv.remote.service, in /product/priv-app/AtvRemoteService), the app that
 # answers Google's phone remote and Beam on ports 6466 and 6467. The android-tv images carry it too
-# (BEAM_ATV_TAG=android-tv); Beam's CI tests the google-tv one.
+# (RIMOKON_ATV_TAG=android-tv); Beam's CI tests the google-tv one.
 #
 # Settings (environment):
-#   BEAM_ATV_API_LEVEL=36  BEAM_ATV_TAG=google-tv  BEAM_ATV_ABI=x86 (arm64-v8a on Arm)
-#   BEAM_ATV_MEMORY=2048   the emulator's RAM in MB
-#   BEAM_ATV_CONSOLE_PORT=5584   the emulator's console port; its adb serial is emulator-<port>
-#   BEAM_ATV_API_PORT=6466 BEAM_ATV_PAIR_PORT=6467   the 127.0.0.1 ports the remote's ports appear on
-#   BEAM_ATV_BOOT_TIMEOUT=900    seconds to wait for the boot
-#   BEAM_ATV_SETTLE_TIMEOUT=150  seconds to wait for the Play Store to update itself after a first boot
-#   BEAM_ATV_NO_NIX=1      use Google's packages even when Nix is there
-#   BEAM_ATV_KEEP_DOWNLOADS=1    keep the zips in downloads/ (CI caches them: 1.3 GB, not 9)
-#   BEAM_ATV_CACHE=~/.cache/beam-atv-emulator   where all of it lives
+#   RIMOKON_ATV_API_LEVEL=36  RIMOKON_ATV_TAG=google-tv  RIMOKON_ATV_ABI=x86 (arm64-v8a on Arm)
+#   RIMOKON_ATV_MEMORY=2048   the emulator's RAM in MB
+#   RIMOKON_ATV_CONSOLE_PORT=5584   the emulator's console port; its adb serial is emulator-<port>
+#   RIMOKON_ATV_API_PORT=6466 RIMOKON_ATV_PAIR_PORT=6467   the 127.0.0.1 ports the remote's ports appear on
+#   RIMOKON_ATV_BOOT_TIMEOUT=900    seconds to wait for the boot
+#   RIMOKON_ATV_SETTLE_TIMEOUT=150  seconds to wait for the Play Store to update itself after a first boot
+#   RIMOKON_ATV_NO_NIX=1      use Google's packages even when Nix is there
+#   RIMOKON_ATV_KEEP_DOWNLOADS=1    keep the zips in downloads/ (CI caches them: 1.3 GB, not 9)
+#   RIMOKON_ATV_CACHE=~/.cache/beam-atv-emulator   where all of it lives
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-CACHE="${BEAM_ATV_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/beam-atv-emulator}"
-API="${BEAM_ATV_API_LEVEL:-36}"
-TAG="${BEAM_ATV_TAG:-google-tv}"
+CACHE="${RIMOKON_ATV_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/beam-atv-emulator}"
+API="${RIMOKON_ATV_API_LEVEL:-36}"
+TAG="${RIMOKON_ATV_TAG:-google-tv}"
 # x86, not x86_64: the remote service's APK carries 32-bit ARM code only, which the x86 image runs
 # through its ARM translation and the x86_64 image (64-bit only) refuses (it skips the app at boot).
 case "$(uname -m)" in arm64|aarch64) default_abi=arm64-v8a ;; *) default_abi=x86 ;; esac
-ABI="${BEAM_ATV_ABI:-$default_abi}"
-MEMORY="${BEAM_ATV_MEMORY:-2048}"
-CONSOLE_PORT="${BEAM_ATV_CONSOLE_PORT:-5584}"
-API_PORT="${BEAM_ATV_API_PORT:-6466}"
-PAIR_PORT="${BEAM_ATV_PAIR_PORT:-6467}"
-BOOT_TIMEOUT="${BEAM_ATV_BOOT_TIMEOUT:-900}"
-SETTLE_TIMEOUT="${BEAM_ATV_SETTLE_TIMEOUT:-150}"
+ABI="${RIMOKON_ATV_ABI:-$default_abi}"
+MEMORY="${RIMOKON_ATV_MEMORY:-2048}"
+CONSOLE_PORT="${RIMOKON_ATV_CONSOLE_PORT:-5584}"
+API_PORT="${RIMOKON_ATV_API_PORT:-6466}"
+PAIR_PORT="${RIMOKON_ATV_PAIR_PORT:-6467}"
+BOOT_TIMEOUT="${RIMOKON_ATV_BOOT_TIMEOUT:-900}"
+SETTLE_TIMEOUT="${RIMOKON_ATV_SETTLE_TIMEOUT:-150}"
 AVD="beam-atv"
 REMOTE_PKG="com.google.android.tv.remote.service"
 REPO_URL="https://dl.google.com/android/repository"
@@ -65,17 +65,17 @@ say() { echo "android-tv-emulator: $*" >&2; }
 die() { say "$*"; exit 1; }
 
 for n in "$API_PORT" "$PAIR_PORT" "$CONSOLE_PORT" "$MEMORY" "$BOOT_TIMEOUT" "$SETTLE_TIMEOUT"; do
-  [[ $n =~ ^[0-9]{1,9}$ ]] || die "BEAM_ATV_API_PORT, _PAIR_PORT, _CONSOLE_PORT, _MEMORY, _BOOT_TIMEOUT and _SETTLE_TIMEOUT are numbers"
+  [[ $n =~ ^[0-9]{1,9}$ ]] || die "RIMOKON_ATV_API_PORT, _PAIR_PORT, _CONSOLE_PORT, _MEMORY, _BOOT_TIMEOUT and _SETTLE_TIMEOUT are numbers"
 done
 for port in "$API_PORT" "$PAIR_PORT" "$CONSOLE_PORT"; do
-  ((${#port} <= 5 && 10#$port > 0 && 10#$port < 65536)) || die "BEAM_ATV_API_PORT, _PAIR_PORT and _CONSOLE_PORT are ports, 1 to 65535"
+  ((${#port} <= 5 && 10#$port > 0 && 10#$port < 65536)) || die "RIMOKON_ATV_API_PORT, _PAIR_PORT and _CONSOLE_PORT are ports, 1 to 65535"
 done
 # decimal, whatever the leading zeros (bash would read 0900 as octal, and fail)
 API_PORT=$((10#$API_PORT)) PAIR_PORT=$((10#$PAIR_PORT)) CONSOLE_PORT=$((10#$CONSOLE_PORT))
 MEMORY=$((10#$MEMORY)) BOOT_TIMEOUT=$((10#$BOOT_TIMEOUT)) SETTLE_TIMEOUT=$((10#$SETTLE_TIMEOUT))
-((API_PORT != PAIR_PORT)) || die "BEAM_ATV_API_PORT and BEAM_ATV_PAIR_PORT must differ"
+((API_PORT != PAIR_PORT)) || die "RIMOKON_ATV_API_PORT and RIMOKON_ATV_PAIR_PORT must differ"
 SERIAL="emulator-$CONSOLE_PORT"
-[[ $API =~ ^[0-9]+$ && $TAG =~ ^[a-z0-9-]+$ && $ABI =~ ^[a-z0-9_-]+$ ]] || die "odd BEAM_ATV_API_LEVEL, _TAG or _ABI"
+[[ $API =~ ^[0-9]+$ && $TAG =~ ^[a-z0-9-]+$ && $ABI =~ ^[a-z0-9_-]+$ ]] || die "odd RIMOKON_ATV_API_LEVEL, _TAG or _ABI"
 
 adb() { "$ADB" -s "$SERIAL" "$@"; }
 
@@ -135,7 +135,7 @@ fetch_unzip() { # fetch_unzip <url> <sha1> <size> <into dir> <name, for messages
   fi
   [[ "$(sha1_of "$tmp")" == "$sha" ]] || { rm -f "$tmp"; die "$name: checksum mismatch, deleted; try again"; }
   unzip -q -o "$tmp" -d "$into"
-  [[ ${BEAM_ATV_KEEP_DOWNLOADS:-} == 1 ]] || rm -f "$tmp"  # CI keeps the zips, to cache them
+  [[ ${RIMOKON_ATV_KEEP_DOWNLOADS:-} == 1 ]] || rm -f "$tmp"  # CI keeps the zips, to cache them
 }
 
 # The emulator and adb from nixpkgs' androidenv, pinned to this repo's flake.lock. Unfree, so the
@@ -167,7 +167,7 @@ ensure_tools() {
   ensure_helper
   mkdir -p "$SDK"
   rm -rf "$SDK/emulator" "$SDK/platform-tools"
-  if command -v nix >/dev/null 2>&1 && [[ ${BEAM_ATV_NO_NIX:-} != 1 ]] && nix_tools; then
+  if command -v nix >/dev/null 2>&1 && [[ ${RIMOKON_ATV_NO_NIX:-} != 1 ]] && nix_tools; then
     return
   fi
   local pick
@@ -260,7 +260,7 @@ emulator_pid() {
 }
 
 # The running emulator's serial is the one it was started with (saved next to its pid), not the one
-# BEAM_ATV_CONSOLE_PORT names now: stop must never reach some other emulator on that port.
+# RIMOKON_ATV_CONSOLE_PORT names now: stop must never reach some other emulator on that port.
 use_saved_serial() {
   local pid port
   emulator_pid >/dev/null || return 0

@@ -24,7 +24,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/shared/netdial"
+	"github.com/eyadsibai/rimokon/core/internal/shared/netdial"
 )
 
 // Conn is one WebSocket connection. Send may be called from any goroutine; Recv from

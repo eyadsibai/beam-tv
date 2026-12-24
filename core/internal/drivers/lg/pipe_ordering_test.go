@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/shared/urlopen"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/youtube"
+	"github.com/eyadsibai/rimokon/core/internal/shared/urlopen"
+	"github.com/eyadsibai/rimokon/core/internal/shared/youtube"
 )
 
 func pipeForeground(t *testing.T, p pointerPipe, app, grid string) {

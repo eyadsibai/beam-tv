@@ -9,9 +9,9 @@ import (
 	"math/big"
 	"syscall"
 
-	"github.com/eyadsibai/beam-tv/core/internal/shared/jsonv"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/textfmt"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/weburl"
+	"github.com/eyadsibai/rimokon/core/internal/shared/jsonv"
+	"github.com/eyadsibai/rimokon/core/internal/shared/textfmt"
+	"github.com/eyadsibai/rimokon/core/internal/shared/weburl"
 )
 
 // From shared/textfmt.

@@ -9,8 +9,8 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/library"
+	"github.com/eyadsibai/rimokon/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/shared/library"
 )
 
 func TestCastUsesThePixelFormatJellyfinReports(t *testing.T) {

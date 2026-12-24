@@ -27,7 +27,7 @@ func tv(t *testing.T) *tvFixture {
 	t.Helper()
 	f := fixture(t, "tv-emulator")
 	state := pathIn(f.dir, "state")
-	f.env["BEAM_EMULATOR_DIR"] = state
+	f.env["RIMOKON_EMULATOR_DIR"] = state
 	f.env["PATH"] = f.bin
 	for _, tool := range []string{"bash", "dirname", "readlink", "id", "mkdir", "chmod", "flock", "cat", "tr", "sed",
 		"rm", "seq", "grep", "sleep", "mktemp", "mv", "touch", "tail", "pgrep", "uname"} {
@@ -337,7 +337,7 @@ func TestTVEmulatorStateFolderCannotBeLink(t *testing.T) {
 	if err := os.Symlink(f.state, link); err != nil {
 		t.Fatal(err)
 	}
-	f.env["BEAM_EMULATOR_DIR"] = link
+	f.env["RIMOKON_EMULATOR_DIR"] = link
 	r := f.run("dlna", "start")
 	r.failure(t)
 	contains(t, r.err, "symbolic link")

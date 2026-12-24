@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/eyadsibai/beam-tv/core/internal/shared/omarchy"
+	"github.com/eyadsibai/rimokon/core/internal/shared/omarchy"
 )
 
 var (

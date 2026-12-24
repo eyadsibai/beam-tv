@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	acceptance "github.com/eyadsibai/beam-tv/core/internal/e2e"
+	acceptance "github.com/eyadsibai/rimokon/core/internal/e2e"
 )
 
 var directedSpeakerJourneys = []journey{

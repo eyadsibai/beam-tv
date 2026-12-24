@@ -11,14 +11,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/contract"
-	"github.com/eyadsibai/beam-tv/core/internal/sim/lg"
+	"github.com/eyadsibai/rimokon/core/internal/contract"
+	"github.com/eyadsibai/rimokon/core/internal/sim/lg"
 )
 
 // macos/test-shell.sh always runs this test on the hosted native Mac. Other
 // Go-only Darwin builds (including Nix) do not require the Swift compiler.
 func TestMacPipeVolumeSimulator(t *testing.T) {
-	if os.Getenv("BEAM_MAC_SWIFT_VOLUME") != "1" {
+	if os.Getenv("RIMOKON_MAC_SWIFT_VOLUME") != "1" {
 		t.Skip("run through macos/test-shell.sh with the Swift toolchain")
 	}
 	h, sim := macAudioFixture(t)

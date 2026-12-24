@@ -9,10 +9,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/py"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/urlopen"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/youtube"
+	"github.com/eyadsibai/rimokon/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
+	"github.com/eyadsibai/rimokon/core/internal/shared/urlopen"
+	"github.com/eyadsibai/rimokon/core/internal/shared/youtube"
 )
 
 // item is a video in the queue.
@@ -153,7 +153,7 @@ func (p *preparer) prepareFor(ctx context.Context, it item, link *found, target 
 	case "url":
 		if link.qualityNotice != "" {
 			note(link.qualityNotice)
-			beamlog.LogSafe("cast", "WARN", link.qualityNotice, "")
+			rimokonlog.LogSafe("cast", "WARN", link.qualityNotice, "")
 		}
 		v = p.link(it, link, target, resume, encoder)
 	default:

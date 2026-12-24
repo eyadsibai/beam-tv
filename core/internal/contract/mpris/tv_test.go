@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/shared/dbus"
+	"github.com/eyadsibai/rimokon/core/internal/shared/dbus"
 )
 
 // The simulator's name for itself, which beam tv status says

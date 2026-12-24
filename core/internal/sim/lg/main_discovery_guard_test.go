@@ -3,7 +3,7 @@ package lg
 import (
 	"testing"
 
-	"github.com/eyadsibai/beam-tv/core/internal/testguard"
+	"github.com/eyadsibai/rimokon/core/internal/testguard"
 )
 
 func TestMain(m *testing.M) { testguard.Main(m) }

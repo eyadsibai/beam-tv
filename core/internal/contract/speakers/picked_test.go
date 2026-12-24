@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/eyadsibai/beam-tv/core/internal/contract"
-	"github.com/eyadsibai/beam-tv/core/internal/sim/sonos"
+	"github.com/eyadsibai/rimokon/core/internal/contract"
+	"github.com/eyadsibai/rimokon/core/internal/sim/sonos"
 )
 
 // -s, --speaker, --sonos, BEAM_SPEAKER and BEAM_SONOS pick the speaker, whatever the TV's link.
@@ -98,7 +98,7 @@ func TestSonosPicked_AStatusLineForThePickedSpeaker(t *testing.T) {
 // Two Sonos speakers: arc on 127.0.0.1 and kitchen on an address of its own, the same port.
 
 // newSecondSonos is the home with kitchen too, at volume 40. With one loopback address (macOS,
-// or BEAM_TEST_ONE_LOOPBACK=1) it's skipped, even under BEAM_CONTRACT_STRICT: there's no
+// or RIMOKON_TEST_ONE_LOOPBACK=1) it's skipped, even under RIMOKON_CONTRACT_STRICT: there's no
 // second address to have.
 func newSecondSonos(t *testing.T) (*home, *sonos.Sim) {
 	if contract.OneLoopback() { // not a test's want: the system's (as Python's skipUnless was)
