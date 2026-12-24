@@ -19,6 +19,8 @@ func nativeJob(t *testing.T, workflow, name string) string {
 	return rest
 }
 
+const macContractRun = "go run ./cmd/contract-shards run job:"
+
 func TestMacContractShardsUseReleaseArtifact(t *testing.T) {
 	workflow, err := os.ReadFile("../../../.github/workflows/ci.yml")
 	if err != nil {
@@ -34,12 +36,7 @@ func TestMacContractShardsUseReleaseArtifact(t *testing.T) {
 			t.Errorf("native contract artifact job is missing %q", want)
 		}
 	}
-	const stepName = "      - name: Sharded Go contract tests against the built beam\n"
-	before, after, found := strings.Cut(job, stepName)
-	if !found {
-		t.Fatal("each native shard must run the release-artifact Go contract planner")
-	}
-	step, _, _ := strings.Cut(after, "\n      - ")
+	before, step := beforeAndStep(t, job, macContractRun)
 	for _, want := range []string{
 		`working-directory: core`,
 		`RIMOKON_BIN: ${{ github.workspace }}/.local/bin/beam`,
