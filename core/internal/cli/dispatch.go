@@ -47,9 +47,7 @@ func (b *beam) carryOut(ctx context.Context, r *request) int {
 		b.exportFor(r)
 		return b.casterWords(ctx, words)
 	}
-	// beam youtube search, listed here, needs no TV; on the TV's screen, an LG TV's alone
-	searchArgs, _ := splitAtDelimiter(r.rest)
-	if r.op == opYoutubeSearch && (!slices.Contains(searchArgs, "--on-tv") || kind != "" && kind != "lg") {
+	if r.searchesHere(kind) {
 		b.exportFor(r)
 		return b.searchAnywhere(ctx, r.rest, kind)
 	}

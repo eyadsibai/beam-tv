@@ -230,3 +230,79 @@ func TestOrder_ExplainSaysWhatOldSettingsNeed(t *testing.T) {
 		t.Errorf("%+v", plan)
 	}
 }
+
+// After --, --on-tv is a word to look for: the results are listed here, and no TV is asked.
+func TestOrder_ExplainReadsTheWordsAfterTheDelimiter(t *testing.T) {
+	t.Parallel()
+	h := orderHome(t, orderTVs, nil)
+	for _, tc := range []struct {
+		args    []string
+		targets int
+	}{
+		{[]string{"youtube", "search", "--", "--on-tv"}, 0},
+		{[]string{"youtube", "search", "cats", "--", "--on-tv"}, 0},
+		{[]string{"youtube", "search", "--on-tv", "--", "cats"}, 1},
+		{[]string{"youtube", "search", "--on-tv", "--", "--on-tv"}, 1},
+	} {
+		plan := readExplain(t, h.Beam(append([]string{"explain", "--json"}, tc.args...)...), 0)
+		if len(plan.Targets) != tc.targets {
+			t.Errorf("%q: explain names %+v; the command asks %d TVs", tc.args, plan.Targets, tc.targets)
+		}
+	}
+}
+
+// A cast can be stopped with only the old settings there; the caster's other commands wait for
+// them to be moved over.
+func TestOrder_OldSettingsLetACastBeStopped(t *testing.T) {
+	t.Parallel()
+	h := contract.New(t)
+	h.File("config/beam/config", "TVS=(\"bedroom=lg 127.250.250.250\")\n", 0o600)
+	h.Stub("cast", `echo "cast $*"`)
+	h.Beam("cast", "quit").Want(0, "cast quit\n", "")
+	for _, args := range [][]string{{"cast", "pause"}, {"cast", "quit", "now"}} {
+		if r := h.Beam(args...); r.Code != 78 || r.Out != "" {
+			t.Errorf("%q: exit %d, stdout %q; want the settings moved over first", args, r.Code, r.Out)
+		}
+	}
+}
+
+// beam tv cast is the caster's too: its options decide which TVs it plays on.
+func TestOrder_ExplainLeavesTVCastToTheCaster(t *testing.T) {
+	t.Parallel()
+	h := orderHome(t, orderTVs, nil)
+	for _, tv := range []string{"bedroom", "stick"} {
+		for _, args := range [][]string{{"cast", "movie.mp4"}, {"tv", "cast", "movie.mp4"}} {
+			plan := readExplain(t, h.Beam(append([]string{"explain", "--json", "-t", tv}, args...)...), 0)
+			if len(plan.Targets) != 0 || plan.Complete {
+				t.Errorf("%s, %q: %+v; want no TV named, and incomplete", tv, args, plan)
+			}
+		}
+	}
+}
+
+// CAST_HOST stands in for the address a DLNA TV hasn't been given.
+func TestOrder_CastHostIsADLNATVsAddress(t *testing.T) {
+	t.Parallel()
+	h := orderHome(t, "default = 'wall'\n[tv.wall]\nkind = 'dlna'\n", nil)
+	h.Stub("cast", `echo "cast $* at $CAST_HOST"`)
+	if r := h.Beam("tv", "cast", "status"); r.Code != 1 || r.Out != "" {
+		t.Errorf("with no address: exit %d, stdout %q", r.Code, r.Out)
+	}
+	h.With("CAST_HOST=127.250.250.250").Beam("tv", "cast", "status").Want(0, "cast status at 127.250.250.250\n", "")
+}
+
+// With no TV set up, --on-tv is for the LG TV at LGTV_HOST; without it, the search is here.
+func TestOrder_SearchOnTheTVWithNoneSetUp(t *testing.T) {
+	t.Parallel()
+	h := orderHome(t, "", nil).With("LGTV_HOST=127.250.250.250")
+	h.Stub("yt-dlp", "echo >'"+h.Path("searched")+"'")
+	for _, tc := range []struct {
+		args []string
+		here bool
+	}{{[]string{"--on-tv", "cats"}, false}, {[]string{"cats"}, true}} {
+		r := h.Beam(append([]string{"youtube", "search"}, tc.args...)...)
+		if _, err := os.Stat(h.Path("searched")); (err == nil) != tc.here || !tc.here && !strings.Contains(r.Err, "lgtv: ") {
+			t.Errorf("%q: searched here %v; exit %d, stderr %q", tc.args, err == nil, r.Code, r.Err)
+		}
+	}
+}

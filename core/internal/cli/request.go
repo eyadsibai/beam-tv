@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/eyadsibai/rimokon/core/internal/planning"
@@ -27,6 +28,16 @@ type line struct {
 	scene     bool
 	notifying bool // beam notify
 	private   bool // beam notify --stdin
+}
+
+// searchesHere: beam youtube search, listed here, needs no TV. On the TV's screen (--on-tv), it's
+// an LG TV's alone.
+func (l line) searchesHere(kind string) bool {
+	if l.op != opYoutubeSearch {
+		return false
+	}
+	options, _ := splitAtDelimiter(l.rest)
+	return !slices.Contains(options, "--on-tv") || kind != "" && kind != "lg"
 }
 
 func classify(words []string) line {
@@ -90,7 +101,7 @@ type request struct {
 	line
 	snapshot config.DispatchSettings
 	tv       *config.Dict // nil: none is set up
-	kind     string       // "": no TV, or one with no kind
+	kind     string       // "": no TV, or one with neither kind nor address
 	speaker  speakerChoice
 }
 
