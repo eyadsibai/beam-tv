@@ -128,9 +128,54 @@ quiet_hours=[{from="00:00",to="12:00",max=25},{from="12:00",to="00:00",max=25}]
 			p.Write("key VOLUMEUP\nkey VOLUMEUP\nkey up\n")
 			p.CloseInput()
 			p.Wait().Want(0, active+ready, "cectv pipe: config.toml could not be read; using last valid volume settings\n"+
-				strings.Repeat("cectv pipe: key: volume limit is 25 right now; this output has no safely bounded volume increase\n", 2))
+				strings.Repeat("cectv pipe: key: volume limit is 25 right now, and the volume is 20; turning it up with a volume key needs at least 10 below the limit\n", 2))
 			if sent := h.sent(); slices.Contains(sent, "volup") || !slices.Contains(sent, press("01")[0]) {
 				t.Errorf("cec-client was sent %q", sent)
+			}
+		})
+	}
+}
+
+// Within a limit the audio system is turned up a press at a time, by what it says after each (#789).
+func TestVolumePolicyCECTurnsUpWithinTheLimit(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		env     []string
+		args    []string
+		code    int
+		said    string // on stdout, or in stderr's one line with code 1
+		presses int
+	}{
+		{"up", []string{"CEC_STUB_VOL_STEP=1"}, []string{"vol", "up"}, 0, "", 1},
+		{"a level, steps of 1", []string{"CEC_STUB_VOL_STEP=1"}, []string{"vol", "24"}, 0, "24\n", 4},
+		{"the limit, steps of 2", []string{"CEC_STUB_VOL_STEP=2"}, []string{"vol", "50"}, 0, "48\n", 14},
+		{"each level on the way", []string{"CEC_STUB_VOL_STEP=3", "CEC_STUB_VOL_GLIDE=1"}, []string{"vol", "50"}, 0, "47\n", 9},
+		{"a press goes too far", []string{"CEC_STUB_VOL_STEP=11"}, []string{"vol", "50"}, 1, "from 20 to 31, further than the 10 allowed for", 1},
+		{"no change", []string{"CEC_STUB_VOL_STEP=0"}, []string{"vol", "50"}, 1, "no louder level was reported in time", 1},
+		{"the TV's own key", nil, []string{"key", "0x41"}, 1, "without a known level", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newTV(t, "auto")
+			h.ConfigTOML("default='desk'\n[tv.desk]\nkind='cec'\nhost='auto'\n" + `
+[volume_limits]
+timezone="UTC"
+[volume_limits.tv.desk]
+quiet_hours=[{from="00:00",to="12:00",max=50},{from="12:00",to="00:00",max=50}]
+`)
+			r := h.With(append([]string{audio20}, tc.env...)...).Beam(tc.args...)
+			if tc.code == 0 {
+				r.Want(0, tc.said, "")
+			} else {
+				r.WantMatch(1, "^$", ".*"+tc.said+".*\n")
+			}
+			n := 0
+			for _, s := range h.sent() {
+				if s == "volup" {
+					n++
+				}
+			}
+			if n != tc.presses {
+				t.Errorf("volume up was pressed %d times, want %d", n, tc.presses)
 			}
 		})
 	}

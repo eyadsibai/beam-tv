@@ -363,7 +363,8 @@ const (
 	safeVolumePolicyWait = 250 * time.Millisecond
 )
 
-type volumeMutation func(cap int, active bool) error
+// Its context is the one that holds the lock.
+type volumeMutation func(ctx context.Context, cap int, active bool) error
 type policyFallback func(cap int, active bool, lockErr error) error
 
 func (target AudioTarget) guarded(ctx context.Context, mutate volumeMutation, fallback policyFallback) error {
@@ -372,7 +373,7 @@ func (target AudioTarget) guarded(ctx context.Context, mutate volumeMutation, fa
 		return err
 	}
 	if settings.VolumeLimits() == nil {
-		return mutate(0, false)
+		return mutate(ctx, 0, false)
 	}
 	apply := func(ctx context.Context) error {
 		// Read again under the lock; rules may have changed while waiting.
@@ -380,7 +381,7 @@ func (target AudioTarget) guarded(ctx context.Context, mutate volumeMutation, fa
 		if err != nil {
 			return err
 		}
-		return mutate(cap, active)
+		return mutate(ctx, cap, active)
 	}
 	var onUnavailable func(error) error
 	if fallback != nil {
@@ -520,16 +521,16 @@ func knownLevel(ctx context.Context, read volumeReader, cap int) (int, error) {
 // maps a positive relative change to an exact absolute change. Zero means
 // that the driver's volume can only be stepped and no upward bound is known.
 func (target AudioTarget) ChangeVolume(ctx context.Context, change VolumeChange, points int, read volumeReader, send func(VolumeChange, int, bool) error) error {
-	return target.changeVolume(ctx, change, points, read, send, true)
+	return target.changeVolume(ctx, change, points, read, nil, send, true)
 }
 
 // ChangeVolumeViaAbsolute is for a driver whose decrement reads the current
 // level and sends an absolute write. It cannot safely bypass a busy lock.
 func (target AudioTarget) ChangeVolumeViaAbsolute(ctx context.Context, change VolumeChange, points int, read volumeReader, send func(VolumeChange, int, bool) error) error {
-	return target.changeVolume(ctx, change, points, read, send, false)
+	return target.changeVolume(ctx, change, points, read, nil, send, false)
 }
 
-func (target AudioTarget) changeVolume(ctx context.Context, change VolumeChange, points int, read volumeReader, send func(VolumeChange, int, bool) error, directDown bool) error {
+func (target AudioTarget) changeVolume(ctx context.Context, change VolumeChange, points int, read volumeReader, raise func(context.Context) error, send func(VolumeChange, int, bool) error, directDown bool) error {
 	target, err := target.keepingSettings()
 	if err != nil {
 		return err
@@ -538,7 +539,7 @@ func (target AudioTarget) changeVolume(ctx context.Context, change VolumeChange,
 	if directDown && change.Step < 0 {
 		fallback = func(cap int, active bool, _ error) error { return send(change, cap, active) }
 	}
-	return target.guarded(ctx, func(cap int, active bool) error {
+	return target.guarded(ctx, func(ctx context.Context, cap int, active bool) error {
 		if !active || change.Step < 0 {
 			return send(change, cap, active)
 		}
@@ -565,6 +566,12 @@ func (target AudioTarget) changeVolume(ctx context.Context, change VolumeChange,
 		}
 		if points == 0 {
 			if change.Step != 0 || to > level {
+				if raise != nil && level < cap {
+					if level+firstPressRoom > cap {
+						return firstPressRefusal(cap, level)
+					}
+					return raise(ctx)
+				}
 				return volumePolicyError(fmt.Sprintf("volume limit is %d right now; this output has no safely bounded volume increase", cap))
 			}
 			return send(change, cap, active)
@@ -596,7 +603,7 @@ func (target AudioTarget) MuteVolumeWithFallback(ctx context.Context, on bool, r
 	if !on {
 		fallback = nil
 	}
-	return target.guarded(ctx, func(cap int, active bool) error {
+	return target.guarded(ctx, func(ctx context.Context, cap int, active bool) error {
 		if !active || on {
 			return send(cap, active)
 		}
@@ -658,7 +665,7 @@ func (target AudioTarget) ToggleMute(ctx context.Context, read func(context.Cont
 	if err != nil {
 		return err
 	}
-	return target.guarded(ctx, func(cap int, active bool) error {
+	return target.guarded(ctx, func(ctx context.Context, cap int, active bool) error {
 		if !active {
 			return send(false, false)
 		}
