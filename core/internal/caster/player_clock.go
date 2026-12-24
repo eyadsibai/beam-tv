@@ -11,10 +11,10 @@ import (
 // starts over with a video that's got ready, and with a seek (goesTo); the counting with another
 // state, and with a seek (stopsCounting).
 //
-// It isn't memberPosition, much as they look alike: between looks this one's status counts on from
-// runsFrom by itself, for clients. A broadcast's clients are shown the second the TV last said, while
-// its other TVs are taken to where it is by now, so that has both, from seen. Merged, one of the two
-// would get the other's rules.
+// It isn't memberPosition, much as they look alike: here one count, from runsFrom, is what clients are
+// shown and where commands go from. A broadcast's other TVs are taken to where one is by now, which
+// that keeps apart from what clients are shown, from seen. Merged, one of the two would get the
+// other's rules.
 type queuePosition struct {
 	at    float64 // seconds
 	ahead float64 // how much of at is only what status counted to, as it was paused: sure is without it (#645)
