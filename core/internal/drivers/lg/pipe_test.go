@@ -137,6 +137,7 @@ func pointerSession(t *testing.T, opened <-chan *wstest.Conn) *wstest.Conn {
 type pointerPipe struct {
 	tv         *TV
 	input      *io.PipeWriter
+	taken      func() bool // every command read so far is with the pipe
 	ended      <-chan error
 	cancel     context.CancelFunc
 	lines      <-chan string
@@ -234,7 +235,7 @@ func pipeWith(t *testing.T, pointer *wstest.Server, with pipeSetup) pointerPipe 
 			t.Fatalf("pipe never said %q", want)
 		}
 	}
-	return pointerPipe{tv: tv, input: inW, ended: ended, cancel: cancel, lines: lines, output: outR, ssap: <-ssapOpen, ssapServer: ssap}
+	return pointerPipe{tv: tv, input: inW, taken: func() bool { return len(commands) == 0 }, ended: ended, cancel: cancel, lines: lines, output: outR, ssap: <-ssapOpen, ssapServer: ssap}
 }
 
 func TestPipeAnswersPointerPing(t *testing.T) {
