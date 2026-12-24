@@ -209,6 +209,13 @@ func askKind(t *testing.T, kind, named string, answer func(what, said string)) {
 // after it wouldn't run, and that mustn't look like a pass.
 func fakeUFW(t *testing.T) {
 	t.Helper()
+	rules := t.TempDir()
+	if err := os.WriteFile(filepath.Join(rules, "user.rules"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	was := ufwDir
+	ufwDir = rules
+	t.Cleanup(func() { ufwDir = was })
 	for name, script := range map[string]string{"ufw": "exit 1", "systemctl": `[ "$*" = "is-active -q ufw" ]`, "sudo": ":",
 		"cast": `echo "the caster is run: $*"; exit 3`} {
 		if err := os.WriteFile(filepath.Join(os.Getenv("PATH"), name), []byte("#!/bin/sh\n"+script+"\n"), 0o755); err != nil {
