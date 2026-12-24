@@ -387,7 +387,6 @@ func runRemote(ctx context.Context, tv *TV, tty *os.File, out io.Writer) error {
 	finishWatch := pointer.abortOnLoss(ctx, tv.ws, tv.done)
 	defer finishWatch()
 	r := &remote{tv: tv, sock: sock, out: out}
-	// Follow the TV's keyboard: typing mode switches on when it opens, off when it closes
 	if err := tv.subscribe("kbd", "ssap://com.webos.service.ime/registerRemoteKeyboard"); err != nil {
 		return errLost{err}
 	}
@@ -410,31 +409,51 @@ func runRemote(ctx context.Context, tv *TV, tty *os.File, out io.Writer) error {
 	}()
 	go func() {
 		defer close(watching)
-		for {
-			select {
-			case msg := <-tv.events:
-				focus, ok := keyboardFocus(msg, "kbd")
-				if !ok {
-					continue
-				}
-				r.mu.Lock()
-				if focus != r.tvKeyboard {
-					r.tvKeyboard, r.typing = focus, focus
-					if !r.mouse {
-						r.modeLine()
-					}
-				}
-				r.mu.Unlock()
-			case <-tv.done:
-				return
-			case <-stop:
-				return
-			}
-		}
+		r.followKeyboard(stop)
 	}()
 	r.mu.Lock()
 	r.modeLine()
 	r.mu.Unlock()
+	return r.run(ctx, pointer, input)
+}
+
+// followKeyboard follows the TV's keyboard until stop closes or the TV goes: typing mode
+// switches on when it opens, off when it closes.
+func (r *remote) followKeyboard(stop <-chan struct{}) {
+	for {
+		select {
+		case msg := <-r.tv.events:
+			focus, ok := keyboardFocus(msg, "kbd")
+			if !ok {
+				continue
+			}
+			r.mu.Lock()
+			if focus != r.tvKeyboard {
+				r.tvKeyboard, r.typing = focus, focus
+				if !r.mouse {
+					r.modeLine()
+				}
+			}
+			r.mu.Unlock()
+		case <-r.tv.done:
+			return
+		case <-stop:
+			return
+		}
+	}
+}
+
+// run does what's typed until one of runRemote's ends, which it returns.
+func (r *remote) run(ctx context.Context, pointer *pointerWatch, input <-chan []byte) error {
+	// the pointer socket's own reason is the one said when that went
+	pointerLost := func() bool {
+		select {
+		case <-pointer.done:
+			return true
+		default:
+			return false
+		}
+	}
 	var kr keyReader
 	var wait <-chan time.Time
 	for {
@@ -448,7 +467,7 @@ func runRemote(ctx context.Context, tv *TV, tty *os.File, out io.Writer) error {
 			}
 		case <-wait:
 			keys = kr.expire()
-		case <-tv.done:
+		case <-r.tv.done:
 			lost = true
 		case <-pointer.done:
 			lost = true
@@ -461,13 +480,11 @@ func runRemote(ctx context.Context, tv *TV, tty *os.File, out io.Writer) error {
 		if eof {
 			return nil
 		}
+		if lost && pointerLost() {
+			return pointer.gone()
+		}
 		if lost {
-			select {
-			case <-pointer.done:
-				return pointer.gone()
-			default:
-				return tv.gone()
-			}
+			return r.tv.gone()
 		}
 		wait = nil
 		if d := kr.wait(); d > 0 {
@@ -479,13 +496,11 @@ func runRemote(ctx context.Context, tv *TV, tty *os.File, out io.Writer) error {
 		if ctx.Err() != nil {
 			return ctx.Err() // the press failed because the sockets were aborted
 		}
+		if err != nil && pointerLost() {
+			return pointer.gone()
+		}
 		if err != nil {
-			select {
-			case <-pointer.done:
-				return pointer.gone()
-			default:
-				return errLost{err}
-			}
+			return errLost{err}
 		}
 		if quit {
 			return nil
