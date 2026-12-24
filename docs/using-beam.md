@@ -561,7 +561,28 @@ Scripts can use the same endpoint, `POST /cast` with the key in the `X-Rimokon-T
 
 Rimokon comes with an [agent skill](../skills/rimokon/SKILL.md), so you can ask an AI agent instead of typing: *"put the movie scene on"*, *"bedroom TV to 15"*, *"find the new Veritasium video and play it on the living room TV"*. The skill teaches the agent Rimokon's commands, how to find your TVs, speakers and scenes, and which commands to ask you about first (forgetting a TV, the firewall, the wireless screen). It doesn't give the agent anything new: it runs the same `rimokon` commands you would, on your machine.
 
-In Claude Code:
+Run `rimokon agents install`. It finds the agents you use by their config folders and installs the skill from your copy of Rimokon. It needs no download, TV or setup. You can also name just the agents you want:
+
+```sh
+rimokon agents install claude codex
+rimokon agents status
+rimokon agents remove claude
+```
+
+| Name | Where the skill goes |
+| --- | --- |
+| `claude` (Claude Code) | `~/.claude/skills/rimokon/SKILL.md` |
+| `codex`, `gemini`, `opencode` (or `shared`) | One copy in `~/.agents/skills/rimokon/SKILL.md` |
+
+**Removing the shared copy for one removes it for all three.** If you have an older copy in a tool's own folder, Rimokon points it out and leaves it alone. You may see the skill twice.
+
+Without names, Rimokon looks for `~/.claude` and, for the shared copy, `~/.agents/skills`, `~/.codex`, `~/.gemini` or `$XDG_CONFIG_HOME/opencode` (normally `~/.config/opencode`). Naming an agent lets it create that skills folder. If your skills folder is a link to your dotfiles, the output shows the real location. A linked `rimokon` folder or `SKILL.md` stays yours.
+
+`rimokon agents` is the same as `rimokon agents status`. After an upgrade, run `rimokon agents install` again. `rimokon doctor` flags outdated copies. Rimokon checks the file against its installation marker before updating or removing it. It leaves edited and manually installed skills in place. Move your copy aside first if you want the bundled one instead. If Rimokon recognises a skill from before v0.13, it mentions it and leaves it in place.
+
+For Claude Desktop, Cursor and VS Code, `rimokon agents install` prints the [MCP configuration](#any-mcp-app-rimokon-mcp) with the full program path. To see a single example, run `rimokon agents install cursor` (or `claude-desktop` or `vscode`). Copy the server entry into your app's configuration yourself. Rimokon never edits the app's settings.
+
+If you prefer the Claude Code plugin:
 
 ```text
 /plugin marketplace add eyadsibai/rimokon
