@@ -92,15 +92,15 @@ func namesOf(s *config.Dict) func(discover.Device) string {
 	tvNames, tvs := config.TVs(s)
 	spkNames, spks := config.Speakers(s)
 	return func(d discover.Device) string {
-		names, set, usual := tvNames, tvs, "lg" // a TV saved without its kind is an LG
+		names, set := tvNames, tvs
 		if isSpeaker(d) {
-			names, set, usual = spkNames, spks, ""
+			names, set = spkNames, spks
 		}
 		found, member := "", ""
 		for _, n := range names {
 			host := set[n].Value("host")
 			name := cmp.Or(set[n].Value("name"), n)
-			kind := cmp.Or(set[n].Value("kind"), usual)
+			kind := set[n].Value("kind")
 			if host != d.IP {
 				if isSpeaker(d) && kind == d.Kind && d.AtAddress(host) {
 					member = cmp.Or(member, name)

@@ -83,3 +83,35 @@ func TestSetup_TheOrderOfTheTVs(t *testing.T) {
 		t.Errorf("the terminal shows %q", r.Out)
 	}
 }
+
+// However setup is stopped at the question after a TV is paired, that TV stays, and setup goes no
+// further: with several TVs, commands go to the first only once all are set up.
+func TestStopped_AfterPairingTheSecondTV(t *testing.T) {
+	h := newHome(t)
+	h.Install("adb")
+	for _, e := range ends {
+		for _, k := range h.keyFiles() {
+			must(t, removeFile(h.Path(keys, k)))
+		}
+		h.write("")
+		r := h.setup([]contract.Device{tv("samsung", samsungIP), atv}, []contract.Answer{asked("Which TV? [1-2, or a for all] ", "a"),
+			asked("[samsung] ", ""), atvName, code, e.at(adbAsk)})
+		got := h.conf()
+		if r.Code != e.code || strings.Contains(r.Out, "\ndone.") || !strings.HasSuffix(r.Out, e.says) ||
+			!strings.HasPrefix(got, "default = 'attic'\n") || !strings.Contains(got, "[tv.samsung]\n") || !strings.Contains(got, "[tv.attic]\n") {
+			t.Errorf("%s: exit %d, the config %q; the terminal shows %q", e.name, r.Code, got, r.Out)
+		}
+	}
+}
+
+// Every question comes before the TVs are listed and setup says it's done.
+func TestSetup_TheBarWidgetIsAskedAboutBeforeItsDone(t *testing.T) {
+	h := newHome(t)
+	h.Stub("omarchy", `[ "$1 $2" = "plugin list" ] && echo "[]"; exit 0`)
+	r := h.setup([]contract.Device{bravia}, []contract.Answer{asked("name for Bravia", ""), asked("add Rimokon's widget to the Omarchy bar?", "n")})
+	ended(t, r)
+	question, listed, done := strings.Index(r.Out, "add Rimokon's widget"), strings.Index(r.Out, "\n* dlna "), strings.Index(r.Out, "\ndone. ")
+	if question < 0 || listed < question || done < listed {
+		t.Errorf("the terminal shows %q", r.Out)
+	}
+}

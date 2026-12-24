@@ -181,6 +181,10 @@ func (d *Doctor) checkConfig(r *Report) house {
 // checkTVLine is what's wrong with a TV's line in the config.
 func checkTVLine(r *Report, tv *config.Dict, h house) {
 	name, kind := tv.Value("name"), tv.Value("kind")
+	if tv.KindTaken() {
+		r.add("config", Warn, name, "no kind, so it's taken for an LG TV",
+			"write kind = \"lg\" in [tv."+name+"] in "+config.ConfigFile()+", or its own: samsung, androidtv, chromecast, dlna or cec")
+	}
 	switch _, known := tvPorts[kind]; {
 	case !known && kind != "dlna" && kind != "cec":
 		r.add("config", Fail, name, "unknown kind "+py.Repr(kind), "use lg, samsung, androidtv, chromecast, dlna or cec")
