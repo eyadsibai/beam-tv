@@ -48,7 +48,7 @@ Then turn on your TV and run:
 ```sh
 rimokon setup
 rimokon status
-rimokon status --all  # every configured TV and speaker, without waking any
+rimokon status --all
 ```
 
 The first finds your TVs and speakers in a few seconds, and pairs the one you pick. The second says whether the TV is on, what it's showing and how loud it is.

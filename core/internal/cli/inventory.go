@@ -19,6 +19,7 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/device"
 	"github.com/eyadsibai/rimokon/core/internal/shared/apps"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/shared/naming"
 )
 
 const inventoryTimeout = 3 * time.Second
@@ -57,7 +58,7 @@ func configuredInventoryKey(group string, d *config.Dict) string {
 }
 
 func newInventoryRow(group string, d *config.Dict) inventoryRow {
-	kind := or(d.Value("kind"), "lg")
+	kind := d.Value("kind")
 	if group == "speaker" {
 		kind = or(d.Value("kind"), "sonos")
 	}
@@ -113,7 +114,7 @@ func (r *inventoryRow) askTV(ctx context.Context, d *config.Dict) {
 	r.Speaker = config.LinkedSpeaker(d)
 	conf := tvConfig(r.ID, d)
 	conf.Kind = r.Kind
-	if conf.Host == "" && conf.Kind != "cec" {
+	if conf.Kind == "" || conf.Host == "" && conf.Kind != "cec" {
 		return // Never fall back to an unspecified device or discovery.
 	}
 	drv, err := device.Open(conf)
@@ -246,7 +247,7 @@ func (b *beam) inventory(ctx context.Context, words []string, environment *confi
 				continue
 			}
 		}
-		fmt.Fprintln(b.stderr, "usage: beam status [--all] [--json]")
+		fmt.Fprintln(b.stderr, "usage: "+naming.Command()+" status [--all] [--json]")
 		return 2
 	}
 	// Export the validated environment once, without selecting any device. The
