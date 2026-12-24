@@ -9,6 +9,7 @@ import (
 	"net/netip"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"runtime"
 	"slices"
@@ -17,7 +18,9 @@ import (
 	"time"
 
 	"github.com/eyadsibai/rimokon/core/internal/device"
+	"github.com/eyadsibai/rimokon/core/internal/doctor"
 	"github.com/eyadsibai/rimokon/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/screen"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 	"github.com/eyadsibai/rimokon/core/internal/shared/discover"
 	"github.com/eyadsibai/rimokon/core/internal/shared/naming"
@@ -106,7 +109,8 @@ var tuples = regexp.MustCompile(`(?m)^### tuple.*$`)
 
 // firewall is beam firewall [remove] for the TV name: the rules casting needs. The TV fetches
 // files from us over TCP and answers DLNA discovery over UDP from a random port, which ufw's
-// connection tracking doesn't match. dlna and cast listen on one port for both.
+// connection tracking doesn't match. dlna and cast listen on one port for both. Once the wireless
+// screen has been on, it offers Sunshine's ports too (screenPorts).
 //
 // Nothing that came from the network goes to sudo: the TV's address does, and only as the
 // numbers it's parsed to. Each command is shown before sudo asks for a password.
@@ -169,20 +173,20 @@ func (b *beam) firewall(ctx context.Context, name, action string) int {
 		rules = out.Bytes()
 	}
 	// Whole words: route:allow is about traffic passed on, and in_eth0 about one interface
-	lets := func(port string) bool {
-		rule := " allow any " + port + " " + anywhere + " any " + ip.String() + " in "
+	lets := func(proto, port string) bool {
+		rule := " allow " + proto + " " + port + " " + anywhere + " any " + ip.String() + " in "
 		return slices.ContainsFunc(tuples.FindAllString(string(rules), -1), func(t string) bool {
 			return strings.Contains(t+" ", rule)
 		})
 	}
-	if lets("any") {
+	if lets("any", "any") {
 		fmt.Fprintf(b.stdout, "the firewall already allows everything from %s\n", ip)
 		return 0
 	}
 	port := strconv.Itoa(discover.CastingPort())
 	rule := []string{"allow", "from", ip.String(), "to", "any", "port", port}
 	what := "rimokon cast (tcp+udp " + port + ")"
-	there := lets(port)
+	there := lets("any", port)
 	switch {
 	case action == "remove" && there:
 		fmt.Fprintln(b.stdout, "removing: "+what)
@@ -198,6 +202,73 @@ func (b *beam) firewall(ctx context.Context, name, action string) int {
 			return b.die("ufw didn't add it, so the TV still can't reach this machine")
 		}
 		fmt.Fprintf(b.stdout, "done. %s can now reach this machine for casting.\n", ip)
+	}
+	if kind := tv.Value("kind"); kind != "lg" && kind != "androidtv" {
+		return 0
+	}
+	return b.screenPorts(ctx, name, action, ip, string(rules), lets)
+}
+
+// screenPorts is firewall for Sunshine's ports, which the TV reaches for the wireless screen:
+// opened only after a yes, and for the TV's address alone. there says whether ufw has a rule.
+func (b *beam) screenPorts(ctx context.Context, name, action string, ip netip.Addr, rules string, there func(proto, port string) bool) int {
+	ports, used := screen.SunshinePorts(filepath.Dir(config.ConfigDir()))
+	what := func(p screen.Ports) string { return "rimokon screen (" + p.Proto + " " + p.Rule + ")" }
+	rule := func(p screen.Ports) []string {
+		return []string{"allow", "proto", p.Proto, "from", ip.String(), "to", "any", "port", p.Rule}
+	}
+	if action == "remove" {
+		for _, p := range ports {
+			if !there(p.Proto, p.Rule) {
+				continue
+			}
+			fmt.Fprintln(b.stdout, "removing: "+what(p))
+			if !b.sudo(ctx, os.Stdout, append([]string{"ufw", "delete"}, rule(p)...)...) {
+				return b.die("ufw didn't remove it")
+			}
+		}
+		return 0
+	}
+	if !used {
+		return 0
+	}
+	var shut []screen.Ports
+	late := false // whether a rule before ours decides
+	for _, p := range ports {
+		switch {
+		case doctor.UFWLets(rules, ip.String(), p):
+			fmt.Fprintln(b.stdout, "ok:       "+what(p))
+		case there(p.Proto, p.Rule):
+			late = true
+		default:
+			shut = append(shut, p)
+		}
+	}
+	if len(shut) > 0 {
+		list, yes := screen.ListPorts(shut), false
+		if onTerminal(os.Stdin) {
+			var err error
+			if yes, err = b.yes(ctx, fmt.Sprintf("the wireless screen has been used here: let %s reach Sunshine too (%s)? (asks for sudo)", ip, list), true); err != nil {
+				return 1 // (said already)
+			}
+		}
+		if !yes {
+			fmt.Fprintf(b.stdout, "the wireless screen's ports stay closed to %s (%s); to open them, run in a terminal: rimokon -t %s firewall\n", ip, list, name)
+			return 0
+		}
+	}
+	for _, p := range shut {
+		fmt.Fprintln(b.stdout, "adding:   "+what(p))
+		if !b.sudo(ctx, io.Discard, append(append([]string{"ufw"}, rule(p)...), "comment", naming.New+": "+what(p))...) {
+			return b.die("ufw didn't add it, so the TV still can't reach this machine")
+		}
+		_, anywhere := ufwRules(ip)
+		late = late || !doctor.UFWLets(rules+"\n### tuple ### allow "+p.Proto+" "+p.Rule+" "+anywhere+" any "+ip.String()+" in\n", ip.String(), p)
+	}
+	if late {
+		fmt.Fprintf(b.stdout, "an earlier rule of ufw may still keep %s out: sudo ufw status numbered   (the first rule that matches wins)\n", ip)
+	} else if len(shut) > 0 {
+		fmt.Fprintf(b.stdout, "done. %s can now reach this machine for the wireless screen.\n", ip)
 	}
 	return 0
 }

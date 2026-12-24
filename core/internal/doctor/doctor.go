@@ -146,11 +146,12 @@ func (d *Doctor) Run(ctx context.Context) *Report {
 	answered := d.knockOnAll(ctx, h)
 	for _, tv := range h.tvs {
 		d.checkTV(r, tv, answered)
+		d.checkRoute(ctx, r, tv, answered)
 	}
 	checkSpeakers(r, h.speakers, answered)
 	if len(h.tvs) > 0 {
 		d.checkCasting(ctx, r, h)
-		d.checkScreen(ctx, r, h.tvs)
+		d.checkScreen(ctx, r, h)
 	}
 	checkLog(r, logPath)
 	checkNames(r, naming.StillUsed())

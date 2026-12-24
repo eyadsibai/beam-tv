@@ -51,10 +51,8 @@ func (d *Doctor) checkCasting(ctx context.Context, r *Report, h house) {
 		}
 		return
 	}
-	// ufw keeps the rules for IPv6 apart
-	rules, err := os.ReadFile(d.root + "/etc/ufw/user.rules")
-	rules6, err6 := os.ReadFile(d.root + "/etc/ufw/user6.rules")
-	if err != nil && err6 != nil {
+	all := d.readUFW()
+	if !all.ok4 && !all.ok6 {
 		r.add("casting", Skip, "firewall", "ufw is running but its rules can't be read without sudo",
 			"rimokon firewall   (checks and adds what's missing)")
 		return
@@ -65,10 +63,7 @@ func (d *Doctor) checkCasting(ctx context.Context, r *Report, h house) {
 			continue
 		}
 		title := "firewall lets " + name + " in"
-		rules, readable := string(rules), err == nil
-		if ip, err := netip.ParseAddr(host); err == nil && ip.Is6() {
-			rules, readable = string(rules6), err6 == nil
-		}
+		rules, readable := all.of(host)
 		said := unsettled
 		if readable {
 			said = ufwVerdict(rules, host, port, false)
@@ -122,6 +117,11 @@ const (
 // allow; with none, ufw's default blocks. allowsOnly leaves the deny rules out: is there an
 // allow at all?
 func ufwVerdict(rules, host, port string, allowsOnly bool) verdict {
+	return protoVerdict(rules, host, "tcp", port, allowsOnly)
+}
+
+// protoVerdict is ufwVerdict for a port of either protocol, tcp or udp.
+func protoVerdict(rules, host, by, port string, allowsOnly bool) verdict {
 	for _, line := range strings.Split(rules, "\n") {
 		words, ok := strings.CutPrefix(line, "### tuple ### ")
 		if !ok {
@@ -139,7 +139,7 @@ func ufwVerdict(rules, host, port string, allowsOnly bool) verdict {
 		action, _, _ := strings.Cut(f[0], "_") // allow_log, deny_log-all: logging doesn't change what it does
 		proto, dport, dst, sport, src, way := f[1], f[2], f[3], f[4], f[5], f[len(f)-1]
 		lets := action == "allow" || action == "limit"
-		if allowsOnly && !lets || !strings.HasPrefix(way, "in") || proto != "any" && proto != "tcp" {
+		if allowsOnly && !lets || !strings.HasPrefix(way, "in") || proto != "any" && proto != by {
 			continue
 		}
 		from, to := addressIn(src, host), portIn(dport, port)

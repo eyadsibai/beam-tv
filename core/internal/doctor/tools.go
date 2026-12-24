@@ -156,7 +156,8 @@ func (d *Doctor) checkCEC(r *Report, group, host string) {
 
 // checkScreen is about the wireless screen: Linux, an LG or Android TV, Sunshine, and on LG a
 // Developer Mode session.
-func (d *Doctor) checkScreen(ctx context.Context, r *Report, tvs []*config.Dict) {
+func (d *Doctor) checkScreen(ctx context.Context, r *Report, h house) {
+	tvs := h.tvs
 	skip := func(why string) { r.add("screen", Skip, "wireless screen", why, "") }
 	has := func(kind string) bool {
 		return slices.ContainsFunc(tvs, func(tv *config.Dict) bool { return tv.Value("kind") == kind })
@@ -183,6 +184,7 @@ func (d *Doctor) checkScreen(ctx context.Context, r *Report, tvs []*config.Dict)
 			r.Checks = append(r.Checks, DevMode(ctx, tv, d.DevMode))
 		}
 	}
+	d.checkSunshinePorts(ctx, r, tvs, d.screensTV(h))
 	r.add("screen", Skip, "moonlight on the TV", "the doctor doesn't ask the TV",
 		"rimokon screen setup   (checks Moonlight and the pairing, and pairs)")
 }
