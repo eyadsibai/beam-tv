@@ -231,9 +231,16 @@ func TestLGEndpointSurvivesOverrideChange(t *testing.T) {
 			tvSettings("bedroom", "lg", h.host2) + "[environment]\nLGTV_HOST = " + contract.TOMLString(host) + "\n")
 	}
 	configure(h.host)
+	pairs := func() {
+		if r := h.Beam("tv", "status"); r.Code != 0 { // (the status that apps read doesn't)
+			t.Fatalf("tv status, to pair: exit %d %q", r.Code, r.Err)
+		}
+	}
+	pairs()
 	wantEndpoint(t, endpointStatus(t, h.home, true), h.host)
 	p := targetPipe(h.home, h.host)
 	configure(h.host2)
+	pairs()
 	wantEndpoint(t, endpointStatus(t, h.home, true), h.host2)
 	h.sim.Set(to{"volume": 32, "muted": true})
 	p.expect(2*time.Second, `{"volume": 32, "muted": true}`)

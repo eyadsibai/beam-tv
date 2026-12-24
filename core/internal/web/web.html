@@ -353,7 +353,7 @@ function render(s) {
   const tv = s.tv || {}, sonos = s.speaker || s.sonos || {};
   $("tv-name").textContent = (tv.id || "TV").replace(/_/g, " ");
   const on = !!tv.on;
-  $("tv-state").textContent = s.error ? s.error : !tv.reachable ? "Not answering" : tv.screen_off ? "On · screen off" : on ? ["On", tv.app_name || tv.app].filter(Boolean).join(" · ") : "Off";
+  $("tv-state").textContent = s.error ? s.error : tv.paired === false ? "Not paired: run rimokon pair" : !tv.reachable ? "Not answering" : tv.screen_off ? "On · screen off" : on ? ["On", tv.app_name || tv.app].filter(Boolean).join(" · ") : "Off";
   $("power").setAttribute("aria-label", on ? "Turn off" : "Turn on");
   // The sleep timer (rimokon tv off --in 45m), while one runs
   // (from sleep_at, the deadline itself: sleep_in was sampled before the TV answered)

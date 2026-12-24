@@ -70,7 +70,6 @@ type TV struct {
 	port          string    // the TV's TLS port, 3001 (tests change it)
 	began         time.Time // when it began to connect
 	forcePair     bool
-	onlySaved     bool // never prompt (device.PairSaved)
 	ws            *ws.Conn
 	link          *keypress.Link // what's on its way on ws
 	n             int
@@ -171,7 +170,7 @@ func (tv *TV) dial(ctx context.Context) error {
 			tv.host, connect.Describe(err, tv.host, port)), err)
 	}
 	t1 := time.Now()
-	if err := tv.registerWithin(ctx, tv.onlySaved); err != nil {
+	if err := tv.registerWithin(ctx, !pair.MayAsk(ctx)); err != nil {
 		tv.close()
 		if errors.Is(err, errNotPaired) {
 			return device.Wrap(device.ErrNotPaired, "", err)
