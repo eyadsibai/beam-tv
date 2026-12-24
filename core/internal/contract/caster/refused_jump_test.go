@@ -5,6 +5,7 @@ package caster
 import (
 	"context"
 	"math"
+	"strings"
 	"testing"
 	"time"
 
@@ -44,4 +45,32 @@ func TestLGCastSaysTheTVRefusedAJump(t *testing.T) {
 	f.until(object{"state": "playing"})
 	f.ok("seek", "25")
 	f.until(object{"position": func(v any) bool { return num(v) >= 25 }})
+}
+
+// A jump that came while the video was starting is made once it plays. When the TV refuses it then, cast
+// status says so, and is where the TV is.
+func TestLGCastSaysTheTVRefusedAJumpThatWaited(t *testing.T) {
+	f := bareFixture(t)
+	sim, err := lg.Start(lg.Options{Host: contract.Loopback(t, lg.Ports...), DLNA: true, LoadTransition: lg.RealLoad()})
+	must(t, err)
+	t.Cleanup(func() { must(t, sim.Close()) })
+	f.configure(tvConfig{"living", "lg", sim.Host()})
+	t.Cleanup(f.end)
+	sim.RefuseSeeks(3) // all its tries
+	f.ok("play", f.video("a.mp4", nil, nil))
+	f.until(object{"state": "starting"})
+	f.ok("seek", "200")
+	const says = "The TV didn't take the jump to 3:20"
+	f.untilFor(45*time.Second, object{"state": "playing", "message": says})
+	for range 8 {
+		if st, played := obj(f.ask(object{"cmd": "status"})["state"]), sim.Played(); st["message"] != says || math.Abs(float64(num(st["position"])-played)) > 1.5 {
+			t.Errorf("cast status says %q at %v; the TV plays at %d", st["message"], st["position"], played)
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+	if out := f.cast("status").Out; !strings.Contains(out, says) {
+		t.Errorf("cast status prints\n%s", out)
+	}
+	f.ok("seek", "25")
+	f.until(object{"state": "playing", "message": "", "position": func(v any) bool { return num(v) >= 25 }})
 }
