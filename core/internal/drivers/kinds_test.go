@@ -1,12 +1,20 @@
 package drivers
 
 import (
+	"context"
 	"errors"
+	"os"
+	"path/filepath"
+	"runtime"
 	"slices"
 	"testing"
 
 	"github.com/eyadsibai/rimokon/core/internal/device"
+	_ "github.com/eyadsibai/rimokon/core/internal/drivers/heos"
+	_ "github.com/eyadsibai/rimokon/core/internal/drivers/musiccast"
+	_ "github.com/eyadsibai/rimokon/core/internal/drivers/sonos"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/shared/pair"
 )
 
 // What a kind registers of itself is what its driver does: each yes or no is held against the
@@ -44,10 +52,140 @@ func TestWhatAKindSaysOfItself(t *testing.T) {
 		if about.NoNetwork && (about.Searched || len(about.Ports) > 0 || about.Cast != device.ByDLNA || about.LatePlayer) {
 			t.Errorf("%s has no network, and %+v", kind, about)
 		}
+		_, video := drv.(device.YouTubePlayer)
+		_, message := drv.(device.Notifier)
+		_, alert := drv.(device.Alerter)
+		_, devMode := drv.(device.DevModer)
+		_, debugged := drv.(interface{ UsesADB() bool })
+		for what, is := range map[string][2]bool{
+			"YouTube": {about.YouTube, video}, "Messages": {about.Messages, message}, "Alerts": {about.Alerts, alert},
+			"DevMode": {about.DevMode, devMode}, "NetworkDebugging": {about.NetworkDebugging, debugged},
+		} {
+			if is[0] != is[1] {
+				t.Errorf("%s: %s %t, and its driver: %t", kind, what, is[0], is[1])
+			}
+		}
+		if (len(about.Players) > 0) != about.SaysApp {
+			t.Errorf("%s: SaysApp %t, and the apps that show a cast: %q", kind, about.SaysApp, about.Players)
+		}
+		if len(about.HDMIApps) > 0 && !about.SaysApp {
+			t.Errorf("%s doesn't say which app is on, and those of its HDMI inputs are %q", kind, about.HDMIApps)
+		}
+		if about.Name == "" {
+			t.Errorf("%s has no name for people", kind)
+		}
+		if about.Key != "" && about.SharedKeys != nil {
+			t.Errorf("%s: a key of its own, %s, and the shared %v", kind, about.Key, about.SharedKeys)
+		}
 		for _, field := range about.PortFields {
 			if len(about.Ports) == 0 {
 				t.Errorf("%s: %s changes a port it hasn't", kind, field)
 			}
 		}
+	}
+}
+
+func TestWhatAKindOfSpeakerSaysOfItself(t *testing.T) {
+	for _, kind := range config.OwnSpeakerKinds {
+		about := device.AboutSpeaker(kind)
+		sp, err := about.New(device.SpeakerConfig{Name: "box", Kind: kind, Host: "127.0.0.9"})
+		must(t, err)
+		if _, commands := sp.(device.SonosCommander); about.Transport != commands {
+			t.Errorf("%s: Transport %t, and its driver: %t", kind, about.Transport, commands)
+		}
+	}
+}
+
+// What a kind says of a TV that's connected to is what its session does.
+func TestWhatAKindSaysOfItsSession(t *testing.T) {
+	home := t.TempDir()
+	for k, v := range map[string]string{"HOME": home, "XDG_CONFIG_HOME": home + "/config", "XDG_STATE_HOME": home + "/state",
+		"XDG_CACHE_HOME": home + "/cache", "XDG_RUNTIME_DIR": home + "/run", "BEAM_TEST_NO_WOL": "1", "BEAM_NO_DISCOVERY": "1"} {
+		t.Setenv(k, v)
+	}
+	must(t, os.MkdirAll(home+"/run", 0o700))
+	must(t, os.MkdirAll(config.KeysDir(), 0o700))
+	starts := map[string]func(*testing.T, string) aTV{"lg": lgTV, "samsung": samsungTV, "androidtv": androidTV,
+		"chromecast": chromecastTV, "dlna": dlnaTV,
+		"cec": func(*testing.T, string) aTV { return aTV{Config: device.Config{Kind: "cec", Host: "auto"}} }}
+	for _, kind := range config.OwnKinds {
+		t.Run(kind, func(t *testing.T) {
+			if kind != "chromecast" && kind != "dlna" {
+				t.Setenv(config.AddressVariable(kind), "")
+			}
+			t.Setenv(config.CastAddressVariable, "")
+			if kind == "androidtv" && runtime.GOOS != "linux" {
+				t.Skip("its simulator needs a loopback address of its own")
+			}
+			drv, err := device.Open(starts[kind](t, "").Config)
+			must(t, err)
+			s, err := drv.Connect(t.Context(), device.PairIfNeeded)
+			must(t, err)
+			defer s.Close()
+
+			// What a session can't do at all it refuses before it asks the TV, so none of these reaches it
+			ended, end := context.WithCancel(t.Context())
+			end()
+			can := func(err error) bool { return !errors.Is(err, device.ErrUnsupported) }
+			about := device.About(kind)
+			_, media := s.(device.MediaKeys)
+			_, search := s.(device.YouTubeSearcher)
+			_, pipe := s.(device.Piper)
+			_, poll := s.(device.PowerPoller)
+			_, lister := drv.(device.AppLister) // it lists the apps that Rimokon knows, unless adb says better
+			_, front := s.Foreground(ended)
+			_, list := s.Apps(ended)
+			for what, is := range map[string][2]bool{
+				"Remote": {about.Remote, can(s.Key(ended, "UP"))}, "MediaKeys": {about.MediaKeys, media},
+				"OpensApps": {about.OpensApps, can(s.Launch(ended, device.App{ID: "x"}, nil))},
+				"SaysApp":   {about.SaysApp, can(front)}, "YouTubeSearch": {about.YouTubeSearch, search},
+				"QuickPipe": {about.QuickPipe, pipe || poll},
+			} {
+				if is[0] != is[1] {
+					t.Errorf("%s %t, and its session: %t", what, is[0], is[1])
+				}
+			}
+			_, some := s.(device.FallbackApps) // Samsung lists its apps on some models, or over sdb
+			if lists := !lister && (can(list) || some); about.ListsApps != lists {
+				t.Errorf("ListsApps %t, and its session: %t (%v)", about.ListsApps, lists, list)
+			}
+		})
+	}
+}
+
+// Paired looks for a kind's key files, of which Android TV has two for every TV.
+func TestPaired(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	for _, c := range []struct {
+		kind  string
+		files []string
+	}{
+		{"lg", []string{"den.lg-client-key"}},
+		{"samsung", []string{"den.samsung-token"}},
+		{"androidtv", []string{"androidtv-cert.pem", "androidtv-key.pem"}},
+	} {
+		for _, f := range c.files {
+			if is, known := device.Paired(c.kind, "den"); is || !known {
+				t.Errorf("%s without %s: %v %v", c.kind, f, is, known)
+			}
+			path := filepath.Join(filepath.Dir(pair.Path("lg", "den", "client-key")), f)
+			for _, data := range []string{"", "a key"} {
+				if is, _ := device.Paired(c.kind, "den"); is {
+					t.Errorf("%s: %s is empty or missing", c.kind, f)
+				}
+				if err := pair.Save(path, data); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		if is, known := device.Paired(c.kind, "den"); !is || !known {
+			t.Errorf("%s with its keys: %v %v", c.kind, is, known)
+		}
+		if is, _ := device.Paired(c.kind, "attic"); is != (c.kind == "androidtv") {
+			t.Errorf("%s: another TV is paired: %v", c.kind, is)
+		}
+	}
+	if is, known := device.Paired("chromecast", "den"); is || known {
+		t.Errorf("chromecast: %v %v", is, known)
 	}
 }

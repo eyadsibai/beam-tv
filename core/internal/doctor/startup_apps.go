@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/eyadsibai/rimokon/core/internal/device"
 	"github.com/eyadsibai/rimokon/core/internal/py"
 	"github.com/eyadsibai/rimokon/core/internal/shared/apps"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
@@ -15,7 +16,7 @@ import (
 // others it says nothing: Rimokon doesn't know every app.
 func checkStartupApps(r *Report, tv *config.Dict, limits *config.VolumeLimits) {
 	kind := tv.Value("kind")
-	if kind != "lg" && kind != "samsung" && kind != "androidtv" {
+	if !device.About(kind).OpensApps {
 		return // it opens no apps
 	}
 	name := tv.Value("name")

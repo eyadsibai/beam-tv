@@ -4,18 +4,17 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
 
 	"github.com/eyadsibai/rimokon/core/internal/shared/dbus/dbustest"
 )
 
-// Which kinds are asked again and again what they play: not those with nothing to ask, nor one
-// over HDMI-CEC, whose adapter it would keep busy.
-func TestWhichKindsAreAsked(t *testing.T) {
-	for kind, want := range map[string]bool{"lg": true, "samsung": true, "androidtv": true, "toaster": true,
-		"chromecast": false, "dlna": false, "cec": false} {
-		t.Run(kind, func(t *testing.T) {
+// A TV is asked again and again what it plays only when it's one to ask. (Which kinds are is cli's.)
+func TestWhetherTheTVIsAsked(t *testing.T) {
+	for _, want := range []bool{true, false} {
+		t.Run(strconv.FormatBool(want), func(t *testing.T) {
 			dir := t.TempDir()
 			asked, beam := filepath.Join(dir, "asked"), filepath.Join(dir, "beam")
 			if err := os.WriteFile(beam, []byte("#!/bin/sh\n: >'"+asked+"'\nexit 1\n"), 0o755); err != nil {
@@ -25,7 +24,7 @@ func TestWhichKindsAreAsked(t *testing.T) {
 			t.Setenv("DBUS_SESSION_BUS_ADDRESS", bus.Address)
 			ended := make(chan int, 1)
 			go func() {
-				ended <- Run(nil, Options{Stdout: io.Discard, Stderr: io.Discard, Beam: beam, Cast: beam, Kind: kind})
+				ended <- Run(nil, Options{Stdout: io.Discard, Stderr: io.Discard, Beam: beam, Cast: beam, Remote: true, Asked: want})
 			}()
 			within := 10 * time.Second
 			if !want {

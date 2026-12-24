@@ -2,12 +2,14 @@ package device
 
 import (
 	"fmt"
+	"os"
 	"slices"
 	"sort"
 	"sync"
 	"testing"
 
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/shared/pair"
 )
 
 // Factory makes a kind's driver for a TV as set up.
@@ -82,6 +84,40 @@ type Kind struct {
 	// for a TV without such a port.
 	InfoPort int
 
+	// Name is what people call it. SetupWords say what Rimokon can do with one, in setup's list: ""
+	// for casting only.
+	Name, SetupWords string
+
+	// Key is what pair.Path calls the file with a TV's own pairing key. SharedKeys are the files in
+	// config.toml's folder (config.SecretFile) that pair with every TV of the kind. A kind without
+	// either has nothing to pair.
+	Key        string
+	SharedKeys []string
+
+	// Moonlight is the ID of its Moonlight app, for a TV that can be the wireless screen: "" for one
+	// that can't.
+	Moonlight string
+	// Players are the IDs of the apps that show what's cast to it, for a TV that says which app is on
+	// its screen (SaysApp).
+	Players []string
+	// HDMIApps are the IDs that the app on its screen has while an HDMI input shows, for a TV that
+	// says so and can list its inputs.
+	HDMIApps []string
+
+	// What it can do. Its driver, or the session, has the interface named, or doesn't refuse the call.
+	Remote           bool // its keys (Session.Key): it's more than something to cast to
+	MediaKeys        bool // MediaKeys
+	OpensApps        bool // Session.Launch
+	ListsApps        bool // Session.Apps: it's asked which apps it has, not taken to have those Rimokon knows
+	SaysApp          bool // Session.Foreground
+	QuickPipe        bool // Piper or PowerPoller: a pipe that stays open, so that keys are quick
+	YouTube          bool // YouTubePlayer
+	YouTubeSearch    bool // YouTubeSearcher
+	Messages         bool // Notifier
+	Alerts           bool // Alerter
+	DevMode          bool // DevModer
+	NetworkDebugging bool // Android's, which its adb field turns on
+
 	// Cast is how it's sent a video.
 	Cast CastBy
 	// LatePlayer is a TV whose own DLNA player comes up some time after it's asked for, and speaks of
@@ -103,6 +139,26 @@ const (
 func UsesGoogleCast(kind, castField string) bool {
 	by := About(kind).Cast
 	return by == ByGoogleCast || by == ByCastField && config.CastOn(castField)
+}
+
+// Paired says whether what pairing left for a kind of TV, called tv in the settings, is on this
+// computer: its files, which aren't read, so the TV may still refuse them. known is false for a kind
+// that has nothing to pair.
+func Paired(kind, tv string) (is, known bool) {
+	about := About(kind)
+	var files []string
+	if about.Key != "" {
+		files = append(files, pair.Path(kind, tv, about.Key))
+	}
+	for _, name := range about.SharedKeys {
+		files = append(files, config.SecretFile(name))
+	}
+	for _, path := range files {
+		if st, err := os.Stat(path); err != nil || !st.Mode().IsRegular() || st.Size() == 0 {
+			return false, true
+		}
+	}
+	return len(files) > 0, len(files) > 0
 }
 
 var tvs = newRegistry[Kind]("drivers")

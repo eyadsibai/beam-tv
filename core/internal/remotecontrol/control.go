@@ -91,7 +91,7 @@ type SpeakerReport struct {
 func ObserveSpeaker(s device.Speaker, st device.SpeakerStatus) *SpeakerReport {
 	target := SpeakerTarget(s)
 	_, transport := s.(device.SonosCommander)
-	return &SpeakerReport{target, st, target.Kind == "sonos" && transport}
+	return &SpeakerReport{target, st, device.AboutSpeaker(target.Kind).Transport && transport}
 }
 
 type Report struct {
@@ -145,8 +145,7 @@ func on(power string) bool {
 }
 
 func youtube(kind, id string) bool {
-	// Only these drivers identify the foreground app by ID.
-	if kind != "lg" && kind != "androidtv" {
+	if !device.About(kind).SaysApp {
 		return false
 	}
 	a := apps.Find("YouTube")
@@ -154,10 +153,7 @@ func youtube(kind, id string) bool {
 }
 
 func hdmi(kind, id string) bool {
-	if kind != "lg" {
-		return false
-	}
-	return slices.Contains([]string{"com.webos.app.hdmi1", "com.webos.app.hdmi2", "com.webos.app.hdmi3", "com.webos.app.hdmi4"}, id)
+	return slices.Contains(device.About(kind).HDMIApps, id)
 }
 
 func speakerStrip(s Strip, sp SpeakerReport) Strip {
