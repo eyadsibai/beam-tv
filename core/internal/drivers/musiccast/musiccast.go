@@ -22,7 +22,7 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/shared/textfmt"
 )
 
-func init() { device.RegisterSpeaker("musiccast", New) }
+func init() { device.RegisterSpeaker("musiccast", device.SpeakerKind{New: New, Port: defaultPort}) }
 
 const defaultPort = 80
 

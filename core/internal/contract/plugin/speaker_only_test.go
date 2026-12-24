@@ -15,7 +15,7 @@ import (
 
 // Execute the real QML handlers and bindings with recording process and loader
 // doubles. A speaker-only status must never start a TV command through either
-// the switch, keyboard/IPC handlers, or the remote's pipe.
+// the switch, keyboard/IPC handlers, or the remote's pipe. The remote it opens is the speaker's.
 func TestSpeakerOnlyPanelNeverStartsTVCommands(t *testing.T) {
 	service, panel, remote := qml(t, "Service"), qml(t, "Panel"), appQML(t, "RemoteWindow")
 	var source strings.Builder
@@ -59,7 +59,8 @@ var target = "", starts = [], strings = {t(x) {return x;}}, timer = {restart() {
 var statusClear = timer, errorHold = timer, powerSettle = timer, screenSettle = timer;
 var tvOn = false;
 var actionProcess = {command: [], get running() {return false;}, set running(v) {if (v) starts.push(this.command.join(' '));}};
-var media = {get missingCli() {return missingCli;}, get needsSetup() {return needsSetup;}, get canControlTV() {return globalThis.canControlTV;}};
+var media = {get missingCli() {return missingCli;}, get needsSetup() {return needsSetup;}, get canControlTV() {return globalThis.canControlTV;},
+  pickedSpeaker: "arc", get speakerMode() {return this.pickedSpeaker !== "";}, canControlAudio: true};
 var win = {visible: true, svc: media, get live() {return this.visible && media.canControlTV;}};
 var windowOpen = {command: [], get running() {return false;}, set running(v) {if (v) starts.push(this.command.join(' '));}};
 media.targeted = args => args;
@@ -72,11 +73,16 @@ function check(want, description) {
 }
 // These call sites simulate keyboard, IPC, direct action and Return, even if
 // the UI binding is disabled. Recording a remote load records its pipe start.
-toggleTvPower(); setTvPower(false); primaryAction(); toggleRemote(); openRemote();
+toggleTvPower(); setTvPower(false);
 toggleScreen(); setScreenLayout('mirror'); toggleHeadless(); openCaster();
 check([], 'speaker-only status started TV commands');
 if (powerEnabled() || pipeRuns()) throw new Error('speaker-only TV controls enabled');
 if (!audioVisible()) throw new Error('speaker-only audio controls hidden');
+for (const open of [primaryAction, openRemote, toggleRemote]) { open(); root.openingWindow = false; }
+check(['beam -s =arc remote --window', 'beam -s =arc remote --window', 'beam -s =arc remote --window --toggle'], "the speaker's remote");
+media.canControlAudio = false; // out of the settings
+primaryAction(); toggleRemote(); check([], 'a speaker that is gone has no remote');
+media.pickedSpeaker = "";
 
 // A saved but sleeping TV is valid, as is a reachable explicit host override.
 for (const status of [{tvs:[{id:'den'}], tv:{reachable:false}}, {tvs:[], tv:{reachable:true}}]) {

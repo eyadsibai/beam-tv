@@ -88,7 +88,7 @@ func (b *beam) makeCastPlan(ctx context.Context, args []string, positional strin
 		p.Refuse(selectionError("TV", err))
 		return p, 2
 	}
-	if tv != nil && !tvKinds[tv.Value("kind")] {
+	if tv != nil && !knownKind(tv.Value("kind")) {
 		p.Refuse("the selected TV has an unknown kind")
 		return p, 1
 	}

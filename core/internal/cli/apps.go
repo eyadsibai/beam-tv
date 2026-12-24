@@ -390,7 +390,12 @@ func (c *command) closeApp(ctx context.Context, args []string) int {
 // input is beam input [<n|name>]: list the inputs, or switch to one (a number is HDMI n).
 // A TV that can only be switched to this computer (device.ActiveSourcer) is switched to it.
 func (c *command) input(ctx context.Context, args []string) int {
+	listJSON := len(args) == 1 && args[0] == "--json"
+	exact := len(args) == 2 && args[0] == "--exact"
 	if a, ok := c.drv.(device.ActiveSourcer); ok {
+		if listJSON || exact {
+			return c.cantDo("list and select inputs by ID")
+		}
 		msg, err := a.ActiveSource(ctx, args)
 		if err != nil {
 			return c.failed("input", err)
@@ -405,10 +410,21 @@ func (c *command) input(ctx context.Context, args []string) int {
 	defer s.Close()
 	inputs, err := s.Inputs(ctx)
 	if _, cant := unsupported(err); cant {
+		if listJSON || exact {
+			return c.cantDo("list and select inputs by ID")
+		}
 		return c.inputUnlisted(ctx, s, args, err)
 	}
 	if err != nil {
 		return c.gone("input", err)
+	}
+	if listJSON {
+		rows := []any{}
+		for _, in := range inputs {
+			rows = append(rows, py.NewObject().Set("id", in.ID).Set("label", in.Label).Set("connected", in.Connected))
+		}
+		fmt.Fprint(c.stdout, jqDump(rows))
+		return 0
 	}
 	if len(args) == 0 {
 		for _, in := range inputs {
@@ -421,13 +437,21 @@ func (c *command) input(ctx context.Context, args []string) int {
 		return 0
 	}
 	q := args[0]
+	if exact {
+		q = args[1]
+	}
 	want := q
-	if py.IsDigits(q) {
+	if !exact && py.IsDigits(q) {
 		want = "HDMI_" + q
 	}
 	// An exact input ID wins even if an earlier input's label contains the query.
-	index := slices.IndexFunc(inputs, func(in device.Input) bool { return py.Lower(in.ID) == py.Lower(want) })
-	if index < 0 {
+	index := slices.IndexFunc(inputs, func(in device.Input) bool {
+		if exact {
+			return in.ID == want
+		}
+		return py.Lower(in.ID) == py.Lower(want)
+	})
+	if index < 0 && !exact {
 		index = slices.IndexFunc(inputs, func(in device.Input) bool { return strings.Contains(py.Lower(in.Label), py.Lower(q)) })
 	}
 	if index < 0 {

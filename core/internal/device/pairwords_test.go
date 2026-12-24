@@ -11,8 +11,8 @@ import (
 // madeUp registers a kind of TV that no other code knows, with these words, for this test.
 func madeUp(t *testing.T, words PairWords) string {
 	t.Helper()
-	RegisterPairWords("madeup", words)
-	t.Cleanup(func() { pairWords.forget("madeup") })
+	Register("madeup", Kind{PairWords: words})
+	t.Cleanup(func() { tvs.forget("madeup") })
 	return "madeup"
 }
 

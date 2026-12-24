@@ -10,15 +10,13 @@ import (
 
 // A TV may say No with no prompt, since it was told No before; that looks just as when somebody
 // says it now. The way back is the same for both, and for a prompt that never showed.
-func init() {
-	device.RegisterPairWords("samsung", device.PairWords{
-		device.PairDenied:     {Seen: "The TV refused this computer.", Try: forgetBeam},
-		device.PairUnanswered: {Seen: "Nobody answered the prompt on the TV.", Try: "accept the prompt on the TV. If none appears, " + forgetBeam},
-		device.PairNoWord:     {Seen: "The TV didn't say whether it lets this computer in.", Try: "accept the prompt on the TV. If none appears, " + forgetBeam},
-		device.PairStandby:    {Seen: "The TV is in standby.", Try: "turn it on and run it again."},
-		device.PairPortShut: {Seen: "The TV's address answers, but refuses the remote's port.",
-			Likely: "the TV is still starting.", Try: "wait a minute and run it again."},
-	})
+var pairWords = device.PairWords{
+	device.PairDenied:     {Seen: "The TV refused this computer.", Try: forgetBeam},
+	device.PairUnanswered: {Seen: "Nobody answered the prompt on the TV.", Try: "accept the prompt on the TV. If none appears, " + forgetBeam},
+	device.PairNoWord:     {Seen: "The TV didn't say whether it lets this computer in.", Try: "accept the prompt on the TV. If none appears, " + forgetBeam},
+	device.PairStandby:    {Seen: "The TV is in standby.", Try: "turn it on and run it again."},
+	device.PairPortShut: {Seen: "The TV's address answers, but refuses the remote's port.",
+		Likely: "the TV is still starting.", Try: "wait a minute and run it again."},
 }
 
 // The kinds of a remoteErr that also say why (device.PairCauseOf).

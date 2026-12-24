@@ -268,7 +268,7 @@ func (b *beam) explainAlert(args []string, positional string, snapshot config.Di
 		return plan, 2, true
 	}
 	kind := tv.Value("kind")
-	if !tvKinds[kind] || kind == "" {
+	if !knownKind(kind) || kind == "" {
 		plan.Refuse("the selected TV has no supported kind")
 		return plan, 2, true
 	}
