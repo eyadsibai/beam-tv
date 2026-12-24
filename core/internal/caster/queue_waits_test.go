@@ -29,19 +29,25 @@ func (p *looksOnly) Poll() {
 }
 
 // A queue that only waits, paused, for someone to go on with it doesn't keep the service past its idle
-// hour. A video that's paused on a TV does, and so does somebody who watches (#788).
+// hour. A video that's paused on a TV does, and so does somebody who watches (#788), but not one who
+// only listens (#818).
 func TestAQueueThatWaitsDoesntKeepTheService(t *testing.T) {
 	for _, c := range []struct {
-		name          string
-		state         string
-		waits, isSeen bool
-		ends          bool // by itself
+		name    string
+		state   string
+		waits   bool
+		watched string // by whom
+		ends    bool   // by itself
 	}{
-		{"it waits", "paused", true, false, true},
-		{"it waits, and is watched", "paused", true, true, false},
-		{"paused on a TV", "paused", false, false, false},
-		{"playing", "playing", false, false, false},
-		{"stopped", "stopped", false, false, true},
+		{"it waits", "paused", true, "", true},
+		{"it waits, and is watched", "paused", true, "a window", false},
+		{"it waits, and is listened to", "paused", true, "a listener", true},
+		{"it waits, and is watched and listened to", "paused", true, "a window, a listener", false},
+		{"paused on a TV", "paused", false, "a listener", false},
+		{"playing", "playing", false, "", false},
+		{"stopped", "stopped", false, "", true},
+		{"stopped, and listened to", "stopped", false, "a listener", true},
+		{"stopped, and watched", "stopped", false, "a window", false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
@@ -51,9 +57,11 @@ func TestAQueueThatWaitsDoesntKeepTheService(t *testing.T) {
 			s.tick, s.idleEnd, s.lookEvery = time.Millisecond, 0, time.Hour
 			s.asked.Store(true)
 			s.player = &looksOnly{s: s, is: status{State: py.NewObject().Set("state", c.state), waits: c.waits}, looks: 20}
-			if c.isSeen {
-				s.watchers = append(s.watchers, nil)
-				s.lastLine = py.Dumps(s.player.Status().State, true) + "\n" // so that it needn't be told
+			s.lastLine = py.Dumps(s.player.Status().State, true) + "\n" // so that no watcher need be told
+			for who, only := range map[string]bool{"a window": false, "a listener": true} {
+				if strings.Contains(c.watched, who) {
+					s.watchers = append(s.watchers, watcher{listens: only})
+				}
 			}
 			s.loop()
 			if ended := strings.Contains(said.String(), "idle for an hour; exiting"); ended != c.ends {

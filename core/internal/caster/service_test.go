@@ -433,6 +433,10 @@ func TestItEndsByItself(t *testing.T) {
 	c := h.connect()
 	defer c.Close()
 	io.WriteString(c, `{"cmd": "watch"}`+"\n")
+	// One that only listens (rimokon mpris) is told as much, but the service doesn't stay for it (#818)
+	l := h.connect()
+	defer l.Close()
+	io.WriteString(l, `{"cmd": "watch", "opts": {"listens": true}}`+"\n")
 	h.ok("", "stop")
 	time.Sleep(700 * time.Millisecond)
 	if h.pid() == 0 {
@@ -440,6 +444,9 @@ func TestItEndsByItself(t *testing.T) {
 	}
 	c.Close()
 	h.until("its idle end", func() bool { return h.pid() == 0 })
+	if heard, err := io.ReadAll(l); err != nil || !strings.Contains(string(heard), `"state": "playing"`) || !strings.Contains(string(heard), `"state": "stopped"`) {
+		t.Errorf("one that only listens heard %q, %v", heard, err)
+	}
 
 	// Its socket was taken away (a cleaned-up runtime folder): nobody can reach it again
 	h.env = h.env[:len(h.env)-1]

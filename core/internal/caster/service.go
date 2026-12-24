@@ -32,7 +32,8 @@ import (
 //
 //	{"cmd": "hello"}   who it is, and what it's doing ("ok", "script", "build", "pid", "instance", "state", "host", "tv", "via")
 //	{"cmd": "status"}  "ok" and "state"
-//	{"cmd": "watch"}   the state, then each change of it, until one side hangs up
+//	{"cmd": "watch"}   the state, then each change of it, until one side hangs up. The service stays while
+//	                   somebody watches, but not for one with "opts": {"listens": true} (rimokon mpris)
 //	{"cmd": <any other>, "args": [...], "opts": {...}}   "ok" or "error", and "state"
 //
 // A field either side doesn't know is left alone, and a command it doesn't know is an error.
@@ -125,7 +126,7 @@ type Service struct {
 	last             atomic.Pointer[status] // what clients are told while the player is busy
 
 	watching sync.Mutex // held while the watchers are sent a line
-	watchers []net.Conn
+	watchers []watcher
 	lastLine string
 	asked    atomic.Bool // whether a client has ever connected
 
@@ -482,7 +483,7 @@ func (s *Service) publish() {
 		return
 	}
 	s.lastLine = line
-	s.watchers = slices.DeleteFunc(s.watchers, func(c net.Conn) bool { return !s.tell(c, line) })
+	s.watchers = slices.DeleteFunc(s.watchers, func(w watcher) bool { return !s.tell(w.conn, line) })
 }
 
 // tell sends a watcher a line. One that doesn't read them is hung up on, so that it can't hold
@@ -496,18 +497,25 @@ func (s *Service) tell(c net.Conn, line string) bool {
 	return true
 }
 
+// watcher is a client that's told each change of the state.
+type watcher struct {
+	conn    net.Conn
+	listens bool // no more than that: it's there whether or not anybody is about to cast
+}
+
+// watched is whether the service stays, idle, for somebody who watches.
 func (s *Service) watched() bool {
 	s.watching.Lock()
 	defer s.watching.Unlock()
-	return len(s.watchers) > 0
+	return slices.ContainsFunc(s.watchers, func(w watcher) bool { return !w.listens })
 }
 
 // watch sends a client the state from now on, until it hangs up.
-func (s *Service) watch(c net.Conn) {
+func (s *Service) watch(c net.Conn, listens bool) {
 	s.watching.Lock()
 	ok := s.tell(c, s.lastLine)
 	if ok {
-		s.watchers = append(s.watchers, c)
+		s.watchers = append(s.watchers, watcher{c, listens})
 	}
 	s.watching.Unlock()
 	if !ok {
@@ -516,7 +524,7 @@ func (s *Service) watch(c net.Conn) {
 	io.Copy(io.Discard, c) // until either side hangs up
 	s.watching.Lock()
 	defer s.watching.Unlock()
-	s.watchers = slices.DeleteFunc(s.watchers, func(w net.Conn) bool { return w == c })
+	s.watchers = slices.DeleteFunc(s.watchers, func(w watcher) bool { return w.conn == c })
 }
 
 func (s *Service) serve(c net.Conn) {
@@ -544,7 +552,7 @@ func (s *Service) serve(c net.Conn) {
 	case cmd == "status":
 		say(py.NewObject().Set("ok", true).Set("state", st.as(time.Now())))
 	case cmd == "watch":
-		s.watch(c)
+		s.watch(c, py.AsObject(req.Get("opts")).Get("listens") == true)
 	case cmd == "quit" && py.AsObject(req.Get("opts")).Get("unless_on") != true:
 		s.stop()
 		io.Copy(io.Discard, c) // it answers by ending
