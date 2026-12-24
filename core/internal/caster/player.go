@@ -111,7 +111,7 @@ func NewPlayer(library Library) func(s *Service, stateDir string) player {
 			finder: newFinder(server.port, s.log.line, server.Debug),
 			prep: &preparer{library: library, positions: positions, runtime: s.dir, port: server.port, kind: kindOf, visit: visit, resolve: ResolveLink,
 				encoders: &Encoders{Log: func(line string) { s.log.line("INFO", line) }}},
-			queueFile: filepath.Join(stateDir, "queue.json"), now: time.Now, nap: time.Sleep,
+			queueFile: queueIn(stateDir), now: time.Now, nap: time.Sleep,
 			pace: pace{look: time.Second, command: 15 * time.Second, models: time.Minute},
 		})
 	}
@@ -149,7 +149,7 @@ func (p *queuePlayer) Status() status {
 	if p.state == "playing" && (!p.pos.stand.IsZero() || !p.pos.midRun.IsZero() || !p.pos.goesOn.IsZero()) {
 		position = p.where() // watchers are told it as status counts on, a look at a time (#636, #664, #645)
 	}
-	st := status{Host: p.tv.host, TV: p.tv.name, Via: p.tv.via, State: py.NewObject().
+	st := status{Host: p.tv.host, TV: p.tv.name, Via: p.tv.via, waits: p.asked.waits, State: py.NewObject().
 		Set("state", p.state).Set("message", p.message).Set("index", p.index).
 		Set("title", cur.Title).Set("src", cur.Src).Set("kind", cur.Kind).
 		Set("position", int(position)).Set("duration", int(p.on.length)).

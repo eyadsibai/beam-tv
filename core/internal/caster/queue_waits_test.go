@@ -1,0 +1,135 @@
+package caster
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/eyadsibai/rimokon/core/internal/py"
+)
+
+// looksOnly is a player that's in one state for good, and ends the service after so many looks: a test
+// of when the service ends by itself needs no clock then.
+type looksOnly struct {
+	s     *Service
+	is    status
+	looks int
+}
+
+func (p *looksOnly) Do(string, []any, *py.Object) error { return nil }
+func (p *looksOnly) Status() status                     { return p.is }
+func (p *looksOnly) End()                               {}
+func (p *looksOnly) Poll() {
+	if p.looks--; p.looks == 0 {
+		p.s.stop()
+	}
+}
+
+// A queue that only waits, paused, for someone to go on with it doesn't keep the service past its idle
+// hour. A video that's paused on a TV does, and so does somebody who watches (#788).
+func TestAQueueThatWaitsDoesntKeepTheService(t *testing.T) {
+	for _, c := range []struct {
+		name          string
+		state         string
+		waits, isSeen bool
+		ends          bool // by itself
+	}{
+		{"it waits", "paused", true, false, true},
+		{"it waits, and is watched", "paused", true, true, false},
+		{"paused on a TV", "paused", false, false, false},
+		{"playing", "playing", false, false, false},
+		{"stopped", "stopped", false, false, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
+			t.Setenv("XDG_STATE_HOME", t.TempDir())
+			var said bytes.Buffer
+			s := newService(t.TempDir(), 0, &serviceLog{w: &said})
+			s.tick, s.idleEnd, s.lookEvery = time.Millisecond, 0, time.Hour
+			s.asked.Store(true)
+			s.player = &looksOnly{s: s, is: status{State: py.NewObject().Set("state", c.state), waits: c.waits}, looks: 20}
+			if c.isSeen {
+				s.watchers = append(s.watchers, nil)
+				s.lastLine = py.Dumps(s.player.Status().State, true) + "\n" // so that it needn't be told
+			}
+			s.loop()
+			if ended := strings.Contains(said.String(), "idle for an hour; exiting"); ended != c.ends {
+				t.Errorf("it ended by itself: %t, want %t; it said %q", ended, c.ends, said.String())
+			}
+		})
+	}
+}
+
+// The player says when the queue only waits: not when a TV has its video, paused.
+func TestThePlayerSaysThatItsQueueOnlyWaits(t *testing.T) {
+	k, _ := shortOne(t, "a.mp4", "b.mp4")
+	k.is("paused", "")
+	if !k.Status().waits {
+		t.Error("the queue waits, and it doesn't say so")
+	}
+	k.do("resume", nil)
+	k.settle()
+	if k.Status().waits {
+		t.Error("the video starts, and it says that the queue only waits")
+	}
+	k = newTable(t)
+	k.plays(on("192.0.2.1"), k.film("a.mp4"))
+	k.do("pause", nil)
+	if k.is("paused", ""); k.Status().waits {
+		t.Error("the TV has the video, paused, and it says that the queue only waits")
+	}
+}
+
+// Once the service has ended under a queue that waits, nothing of that is lost: a new one is at the
+// video that waited, and a resume starts it, on the TV that the command names.
+func TestAQueueThatWaitedGoesOnInANewService(t *testing.T) {
+	k, _ := shortOne(t, "a.mp4", "b.mp4", "c.mp4")
+	k.is("paused", "")
+	k.End()
+	k.begin()
+	k.is("idle", "")
+	if k.index != 1 || len(k.items) != 3 {
+		t.Fatalf("a new one is at %d of %d, want 1 of 3", k.index, len(k.items))
+	}
+	k.do("resume", cast(on("192.0.2.1")))
+	k.settle()
+	k.is("starting", "Starting on the TV…")
+	if tv := k.tvs["192.0.2.1"]; k.index != 1 || tv.last.title != "b.mp4" {
+		t.Errorf("it started %d, %q, want b.mp4", k.index, tv.last.title)
+	}
+}
+
+// With no service, status says what's queued: that's kept, and a resume goes on with it.
+func TestStatusWithNoServiceSaysWhatIsQueued(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	if err := os.MkdirAll(h.state, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	queue := filepath.Join(h.state, "queue.json")
+	const kept = `{"items": [{"src": "/v/a.mp4", "kind": "file", "title": "a.mp4"}, {"src": "/v/b.mp4", "kind": "file", "title": "b.mp4"}], "index": 1}`
+	if err := os.WriteFile(queue, []byte(kept), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.ok("idle\n   1. a.mp4\n▶  2. b.mp4\n", "status")
+	v, err := py.Load([]byte(h.cast("status", "--json")))
+	st := py.AsObject(v)
+	if err != nil || text(st.Get("state")) != "idle" || number(st.Get("index")) != 1 || text(st.Get("title")) != "b.mp4" || number(st.Get("position")) != 0 {
+		t.Errorf("status --json says %s, %v", py.Dumps(v, true), err)
+	}
+	if h.pid() != 0 {
+		t.Error("status started a service")
+	}
+	if now, _ := os.ReadFile(queue); string(now) != kept {
+		t.Errorf("status changed the queue's file: %s", now)
+	}
+	for _, none := range []string{`{"items": [], "index": -1}`, "nonsense"} {
+		if err := os.WriteFile(queue, []byte(none), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		h.ok("nothing queued\n", "status")
+	}
+}

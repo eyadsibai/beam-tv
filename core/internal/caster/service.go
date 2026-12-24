@@ -61,6 +61,8 @@ type status struct {
 	runs       time.Time
 	upTo       time.Duration
 	pace       float64 // seconds of it in one (seekPace)
+
+	waits bool // paused, but no TV has anything of it: the queue only waits to go on
 }
 
 // runOn is the furthest a status goes on from where the TV was last seen, while the next look
@@ -381,8 +383,16 @@ func (s *Service) loop() {
 		}
 		s.safely("poll", func() error { s.player.Poll(); return nil })
 		s.publish()
-		if active(s.last.Load().doing()) {
+		st := s.last.Load()
+		on := active(st.doing())
+		if on && !st.waits { // a queue that only waits is kept in its file: a new service goes on with it (#788)
 			idleSince = time.Now()
+		} else if time.Since(idleSince) > s.idleEnd && !s.watched() {
+			s.log.line("INFO", "idle for an hour; exiting")
+			s.end()
+			return
+		}
+		if on {
 			// A client that asks whether there's a service has the lock for a moment: look again.
 			// The video goes on while nobody else is here
 			if _, is := s.reachable(true); !is {
@@ -394,11 +404,6 @@ func (s *Service) loop() {
 				continue
 			}
 			s.log.line("INFO", "another service has taken its place; exiting")
-			s.end()
-			return
-		}
-		if time.Since(idleSince) > s.idleEnd && !s.watched() {
-			s.log.line("INFO", "idle for an hour; exiting")
 			s.end()
 			return
 		}

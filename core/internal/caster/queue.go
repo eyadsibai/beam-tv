@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -45,6 +46,19 @@ func (p *queuePlayer) loadQueue() {
 		p.index = max(-1, min(int(number(o.Get("index"))), len(p.items)-1))
 	}
 }
+
+// savedQueue is the state that a new service would start with: idle, at the queue that the last one
+// kept. nil when that is empty, or there is none.
+func savedQueue(stateDir string) *py.Object {
+	p := &queuePlayer{queueFile: queueIn(stateDir), state: "idle", index: -1, tv: tv{via: "dlna"}}
+	if p.loadQueue(); len(p.items) == 0 {
+		return nil
+	}
+	return p.Status().State
+}
+
+// queueIn is the file that keeps the queue.
+func queueIn(stateDir string) string { return filepath.Join(stateDir, "queue.json") }
 
 func (p *queuePlayer) saveQueue() {
 	items := []any{}
