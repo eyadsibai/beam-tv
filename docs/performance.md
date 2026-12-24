@@ -1,51 +1,96 @@
-# Speed and footprint, measured
+# Rimokon v0.13.0 speed and footprint
 
-Beam is one program, `beam`, written in Go. This page gives measured numbers, with the method,
-so anyone can check them. A claim about Beam's speed belongs here first, with how it was measured.
+These measurements use the [published v0.13.0 Linux amd64 executable](https://github.com/eyadsibai/rimokon/releases/tag/v0.13.0).
+It is 15,265,952 bytes (14.56 MiB), statically linked and stripped. Its build
+metadata reports Go 1.27.5, `CGO_ENABLED=0` and revision `f8c76777`. Optional
+external programs for specific commands are separate from this file.
 
-## The program
+## Starting the CLI
 
-Measured on 2026-12-22, at main `b560aa37`, built as the release builds it (`CGO_ENABLED=0 go
-build -trimpath -ldflags='-s -w'`, Go 1.27, linux/amd64). The machine has an AMD Ryzen 9 8945HS.
+On 23 December 2026, on an AMD Ryzen 9 8945HS running Linux 7.3.10-4-omarchy,
+each command started 205 fresh processes. The first five warmed the filesystem
+cache. These are the nearest-rank median and 90th percentile of the other
+200 calls, and the largest resident set of any of those children. Each timing
+includes starting the process and waiting for it to exit. Output went to the
+null device. Background work on this shared computer can affect the results.
 
-| | |
-|---|---|
-| Size | 13.9 MB, one file |
-| Linked | statically: no libraries, no Python, uv, jq or other runtime |
-| Start-up, `beam version` | 5.5 ms median, 6.2 ms at the 90th percentile |
-| Start-up, `beam --help` | 5.6 ms median, 6.5 ms at the 90th percentile |
-| Start-up, `beam help all` | 5.6 ms median, 6.8 ms at the 90th percentile |
-| Memory, `beam help all` | 14.4 MiB at most (the most it held at once) |
+| Command | Median | 90th percentile | Peak RSS |
+| --- | ---: | ---: | ---: |
+| `rimokon version` | 6.249 ms | 7.942 ms | 15.68 MiB |
+| `rimokon --help` | 5.935 ms | 7.236 ms | 15.74 MiB |
+| `rimokon help all` | 5.836 ms | 6.847 ms | 15.74 MiB |
 
-Each start-up time is the median of 200 runs, after 5 to warm up. Each run starts the program
-afresh from a script, with an empty settings folder and nothing else in its environment. So these
-numbers are the program's own cost to start, without a TV.
+### Repeat on Linux
 
-To measure it yourself:
+Download `rimokon-linux-amd64` and `SHA256SUMS` from the release into a new
+scratch directory. Check the hash before executing the binary. The executable
+uses its invocation name to select a command.
 
 ```sh
-cd core
-CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o /tmp/beam ./cmd/rimokon
-ls -l /tmp/beam
-ldd /tmp/beam                       # "not a dynamic executable"
-mkdir -p /tmp/beam-home
-for i in $(seq 200); do
-  /usr/bin/env -i HOME=/tmp/beam-home PATH=/usr/bin /tmp/beam version >/dev/null
-done                                # time this with your tool of choice, for example hyperfine
+grep "  rimokon-linux-amd64$" SHA256SUMS | sha256sum --check - || exit 1
+cp rimokon-linux-amd64 rimokon
+chmod 700 rimokon
+stat -c %s rimokon
+file rimokon
+go version -m rimokon
 ```
 
-## Polling and a background service
+Save this timing program as `startup.go` in that directory. Run it inside a
+private network namespace with only loopback, an empty scratch HOME and
+fresh XDG directories. The original run used CPUs 0–2 and nice 19.
 
-What the Omarchy bar's polling costs, and what a background service would save, is measured
-against the LG simulator in [daemon-185-measurements.md](design/daemon-185-measurements.md) (#185).
+```go
+package main
 
-## Still to measure
+import (
+	"fmt"
+	"os"
+	"os/exec"
+	"sort"
+	"syscall"
+	"time"
+)
 
-These need the real TV, and aren't measured yet:
+func main() {
+	for _, args := range [][]string{{"version"}, {"--help"}, {"help", "all"}} {
+		var ms []float64
+		var peak int64
+		for i := -5; i < 200; i++ {
+			c := exec.Command(os.Args[1], args...)
+			c.Env = []string{"PATH=/usr/bin:/bin", "RIMOKON_NO_DISCOVERY=1"}
+			for _, name := range []string{"HOME", "XDG_CONFIG_HOME", "XDG_RUNTIME_DIR",
+				"XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME"} {
+				c.Env = append(c.Env, name+"="+os.Getenv(name))
+			}
+			start := time.Now()
+			if err := c.Run(); err != nil {
+				panic(err)
+			}
+			elapsed := float64(time.Since(start)) / 1e6
+			if i >= 0 {
+				ms = append(ms, elapsed)
+				peak = max(peak, c.ProcessState.SysUsage().(*syscall.Rusage).Maxrss)
+			}
+		}
+		sort.Float64s(ms)
+		fmt.Printf("%v median=%.3f p90=%.3f peak=%.3f MiB\n", args, ms[99], ms[179], float64(peak)/1024)
+	}
+}
+```
 
-- **Time from command to TV:** how long `beam vol up` and `beam status` take, from the command to
-  the TV acting. This would be measured on a real LG, on the same network, as the median of many
-  runs.
-- **The same, on 0.7.0:** that was the last release with the Python tools, for comparison.
+```sh
+nice -n19 taskset -c 0-2 go run startup.go "$PWD/rimokon"
+```
 
-They'll be added here with their method once measured.
+## Device commands and polling
+
+[The service study](design/daemon-185-measurements.md) compares polling, a
+short-lived shared status file and a test-only process using the LG simulator.
+It measures time to a simulated device effect separately from CLI startup.
+It also reports connection churn, scheduler activity, memory and recovery.
+
+## What remains unmeasured
+
+A directed hardware run would be needed to time `rimokon vol up` and
+`rimokon status` over Wi-Fi on a real TV. There is no comparison with
+the pre-Go v0.7.0 release here.
