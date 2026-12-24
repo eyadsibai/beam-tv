@@ -1101,6 +1101,33 @@ func TestYouTubeInEachTVsOwnApp(t *testing.T) {
 	}
 }
 
+// A Cast device's YouTube app fetches the video from the internet: when it never plays there, this
+// computer's firewall isn't suggested, as it is for a TV that was to fetch it from here.
+func TestABroadcastThatACastDevicesYouTubeAppNeverPlays(t *testing.T) {
+	w, to := newWall(t, "cc chromecast cast", "old dlna")
+	w.prep.visit = nowhere
+	w.prep.resolve = func(context.Context, string, *Encoder) (*Link, error) {
+		return &Link{Title: "A song", Info: Info{Streams: []Stream{}}}, nil
+	}
+	for _, c := range w.tvs {
+		c.stays, c.say = true, looked{state: "TRANSITIONING"}
+	}
+	w.do("play", to, "https://www.youtube.com/watch?v=dQw4w9WgXcQ")
+	w.states("cc starting", "old starting")
+	if cc, old := w.last("cc"), w.last("old"); cc.app != "dQw4w9WgXcQ" || cc.url != "" || !strings.Contains(old.url, "/stream/") {
+		t.Fatalf("they were given %+v and %+v", cc, old)
+	}
+	w.pass(startWait + time.Second)
+	w.states("cc error", "old error")
+	const why = "The TV didn't start playing"
+	if m := text(w.row("cc").Get("message")); m != why {
+		t.Errorf("cc: %s", m)
+	}
+	if m := text(w.row("old").Get("message")); m != why+". If it never fetched the video, run: rimokon firewall" {
+		t.Errorf("old: %s", m)
+	}
+}
+
 // From the start means it, even when it doesn't get to play.
 func TestARestartForgetsWhereItWas(t *testing.T) {
 	w, to := newWall(t, "a dlna")
