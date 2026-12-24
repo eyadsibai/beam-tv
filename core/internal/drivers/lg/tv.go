@@ -624,7 +624,7 @@ func (p *pointerWatch) flush(ctx context.Context, ssapDone <-chan struct{}) erro
 
 // A TV can close its pointer socket before SSAP delivers the final power report.
 // Give those already-in-flight events a short, bounded interval to arrive.
-const pointerSSAPGrace = 250 * time.Millisecond
+var pointerSSAPGrace = 250 * time.Millisecond
 
 // abortOnLoss ends a write or an SSAP request in progress on cancellation or pointer
 // loss. Cancellation aborts both immediately. On pointer loss only, allow SSAP to

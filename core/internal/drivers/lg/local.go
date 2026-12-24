@@ -159,6 +159,9 @@ func devmodeCall(u, tok string) (string, error) {
 	return "", nil
 }
 
+// sshWait is how long ssh may take (tests shorten it).
+var sshWait = 15 * time.Second
+
 // fetchDevmodeToken reads /var/luna/preferences/devmode_enabled over SSH, with webOS Dev
 // Manager's saved device entry (~/.webos/ose/novacom-devices.json), and keeps it.
 func (c tvConf) fetchDevmodeToken() error {
@@ -272,7 +275,7 @@ func (c tvConf) fetchDevmodeToken() error {
 		env = append(env, "SSH_ASKPASS="+ask, "SSH_ASKPASS_REQUIRE=force", "LGTV_SSH_PASS="+passphrase, "DISPLAY="+display)
 	}
 	// webOS Developer Mode runs an older Dropbear SSH server with legacy ssh-rsa keys
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), sshWait)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "ssh", "-p", port, "-i", tmpKey,
 		"-o", "IdentitiesOnly=yes",
