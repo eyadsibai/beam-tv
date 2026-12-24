@@ -33,7 +33,7 @@ func TestDocsAuditDevModeFetchAndGUI(t *testing.T) {
 	}
 	h.wantDevMode(1, 1)
 	h.Stub("webos-dev-manager", `printf '%s|%s\n' "$WEBKIT_DISABLE_DMABUF_RENDERER" "$#" > "$HOME/gui-launched"`)
-	h.Beam("devmode", "gui").Want(0, "", "")
+	h.Beam("devmode", "gui").Did("", "")
 	h.Until("stand-in manager launch", func() bool {
 		raw, err := os.ReadFile(h.Path("gui-launched"))
 		return err == nil && string(raw) == "1|0\n"

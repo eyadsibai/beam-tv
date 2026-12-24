@@ -113,7 +113,7 @@ func TestPower_Off(t *testing.T) {
 	for _, args := range [][]string{{"off"}, {"tv", "off"}} {
 		t.Run(name(args), func(t *testing.T) {
 			h := newTV(t)
-			h.Beam(args...).Want(0, "", "")
+			h.Beam(args...).Did("", "")
 			h.wantKeys("KEY_POWER")
 			h.Until("the TV to go to standby", func() bool { return h.state().Power == "standby" })
 		})
@@ -271,7 +271,7 @@ func TestKeys_AGapBetweenKeys(t *testing.T) {
 	// back-to-back when the simulated TV's reader was delayed (#524).
 	h := newTV(t)
 	began := time.Now()
-	h.Beam("key", "up", "down", "left").Want(0, "", "")
+	h.Beam("key", "up", "down", "left").Did("", "")
 	if elapsed := time.Since(began); elapsed < 400*time.Millisecond {
 		t.Errorf("three keys took %v, want at least 400ms", elapsed)
 	}

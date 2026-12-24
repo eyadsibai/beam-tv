@@ -81,7 +81,7 @@ func TestToolCastFollowsAndFinishes(t *testing.T) {
 	h := newTool(t)
 	vid := h.video("a b.beamtest")
 	h.playback(false, playbackFrame{"PLAYING", "0:00:03", "0:00:40"}, playbackFrame{"PAUSED_PLAYBACK", "0:00:05", "0:00:40"}, playbackFrame{"TRANSITIONING", "NOT_IMPLEMENTED", "0:00:40"}, playbackFrame{"PLAYING", "7", "0:00:00"})
-	h.dlna("cast", vid).Want(0, "casting a b.beamtest. Ctrl-C to stop.\nplaying on the TV.\nposition 3 40 PLAYING\nposition 5 40 PAUSED_PLAYBACK\nposition 7 0 PLAYING\nfinished.\n", "")
+	h.dlna("cast", vid).Did("casting a b.beamtest. Ctrl-C to stop.\nplaying on the TV.\nposition 3 40 PLAYING\nposition 5 40 PAUSED_PLAYBACK\nposition 7 0 PLAYING\nfinished.\n", "")
 	names := h.actionNames()
 	if len(names) < 2 || !slices.Equal(names[:2], []string{"Stop", "SetAVTransportURI"}) || slices.Contains(names[2:], "Stop") {
 		t.Errorf("action order %q", names)

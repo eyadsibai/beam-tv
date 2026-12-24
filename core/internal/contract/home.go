@@ -269,12 +269,35 @@ type Result struct {
 	what     string // the command, for what a failed check says
 }
 
-// Want fails the test unless the run ended with this exit code and printed exactly this.
+// Want fails the test unless the run ended with this exit code and printed exactly this. The test
+// goes on: Did is for a run that what follows needs.
 func (r *Result) Want(code int, out, err string) {
 	r.t.Helper()
 	if r.Code != code || r.Out != out || r.Err != err {
 		r.t.Errorf("%s:\n got exit %d, stdout %q\n          stderr %q\nwant exit %d, stdout %q\n          stderr %q",
 			r.what, r.Code, r.Out, r.Err, code, out, err)
+	}
+}
+
+// Did is Want(0, out, err) for a step that the rest of the test needs, before a wait for what it
+// does above all: if it failed, the test ends here, and doesn't wait for what isn't coming. If only
+// its words are others, the test goes on.
+func (r *Result) Did(out, err string) {
+	r.t.Helper()
+	r.Want(0, out, err)
+	r.endIfFailed()
+}
+
+// DidMatch is Did with a pattern for each output, as WantMatch has.
+func (r *Result) DidMatch(out, err string) {
+	r.t.Helper()
+	r.WantMatch(0, out, err)
+	r.endIfFailed()
+}
+
+func (r *Result) endIfFailed() {
+	if r.Code != 0 {
+		r.t.FailNow()
 	}
 }
 

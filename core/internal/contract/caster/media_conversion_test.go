@@ -309,7 +309,7 @@ func newEncoderFixture(t *testing.T) *fixture {
 func (f *fixture) encodeWith(encoders, fails []string, v, pix, hwenc string) [][]string {
 	f.setPlan(object{"encoders": encoders, "stream": object{"fails": fails}})
 	film := f.video("a.avi", nil, mediaInfo(mediaAVI, v, "aac", mediaPixmap(pix)))
-	f.With("CAST_HWENC="+hwenc).Run("cast", "play", film).Want(0, "", "")
+	f.With("CAST_HWENC="+hwenc).Run("cast", "play", film).Did("", "")
 	f.until(object{"state": "playing", "mode": "stream"})
 	f.fetched()
 	return f.conversions()
@@ -568,7 +568,7 @@ func TestMediaSubtitleOffsetStopResume(t *testing.T) {
 			f.ok("seek", "120")
 			f.until(object{"state": "playing", "position": func(v any) bool { return num(v) >= 120 }})
 			reply := f.beamCast("sub-offset", "+0.5")
-			reply.Want(0, reply.Out, "")
+			reply.Did(reply.Out, "")
 			f.until(object{"subtitle_offset_pending": true})
 			old := f.mediaPath()
 			f.beamCast("stop").Want(0, "", "")
@@ -576,7 +576,7 @@ func TestMediaSubtitleOffsetStopResume(t *testing.T) {
 			if !inRange(saved, 120, 150) {
 				t.Fatalf("stopped at %v, expected about two minutes", saved)
 			}
-			f.beamCast("resume").Want(0, "", "")
+			f.beamCast("resume").Did("", "")
 			f.until(object{"state": "playing", "resumed_from": saved, "subtitle_offset_pending": false, "subtitle_offset_ms": 500})
 			uri := f.mediaPath()
 			if uri == old {
