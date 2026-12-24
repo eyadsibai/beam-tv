@@ -302,7 +302,7 @@ func (b *beam) settingsCommand(cmd string, args []string, snapshot config.Dispat
 	case "sleep":
 		return exit(b.sleepOf(context.Background(), tv, args))
 	case "apps":
-		return exit(b.favourites(context.Background(), tv, args))
+		return exit(b.favourites(b.nobodyTyped(context.Background(), append([]string{"apps"}, args...)), tv, args))
 	case "videos":
 		return exit(b.videos())
 	case "web":

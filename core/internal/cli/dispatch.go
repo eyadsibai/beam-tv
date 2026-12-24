@@ -12,11 +12,26 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/shared/keypress"
 	"github.com/eyadsibai/rimokon/core/internal/shared/naming"
 	"github.com/eyadsibai/rimokon/core/internal/shared/netdial"
+	"github.com/eyadsibai/rimokon/core/internal/shared/pair"
 )
+
+// nobodyTyped is ctx for these words: pair.ByItself when rimokon web and the like run them, and for the
+// JSON that the bar and the apps read, again and again.
+func (b *beam) nobodyTyped(ctx context.Context, words []string) context.Context {
+	if len(words) > 0 && words[0] == "tv" {
+		words = words[1:]
+	}
+	read := len(words) > 0 && (words[0] == "status" || words[0] == "apps") && slices.Contains(words, "--json")
+	if b.byItself = b.byItself || read || pair.RunByItself(); b.byItself {
+		return pair.ByItself(ctx)
+	}
+	return ctx
+}
 
 // carryOut does what the command line asks, for the TV and the speaker settled on. When rimokon web
 // runs it for a press of a key, it isn't done late: it ends once it's too late, and says so last.
 func (b *beam) carryOut(ctx context.Context, r *request) int {
+	ctx = b.nobodyTyped(ctx, r.words)
 	made, times, pressed := keypress.OfCommand()
 	if !pressed {
 		return b.carry(ctx, r)

@@ -2,6 +2,7 @@ package web
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -11,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -18,6 +20,7 @@ import (
 
 	"github.com/eyadsibai/rimokon/core/internal/py"
 	"github.com/eyadsibai/rimokon/core/internal/shared/command"
+	"github.com/eyadsibai/rimokon/core/internal/shared/pair"
 )
 
 const (
@@ -130,7 +133,10 @@ func (b *Beam) runWith(env, argv []string, timeout time.Duration, input string) 
 		return true, py.Strip(r.Out)
 	}
 	if lines := py.SplitLines(py.Strip(r.Err)); len(lines) > 0 {
-		return false, lines[len(lines)-1]
+		if last := lines[len(lines)-1]; !strings.HasSuffix(last, pair.ErrDidntAsk.Error()) {
+			return false, last
+		}
+		return false, pair.ErrDidntAsk.Error()
 	}
 	return false, "exit " + strconv.Itoa(r.Code)
 }
@@ -337,9 +343,18 @@ type pipe struct {
 	cmd   *exec.Cmd
 	in    *os.File
 	ended chan struct{} // closed once it has
+	said  *firstOf      // its stderr, for why it ended: read it then
 
 	asked   int                     // the number of the last line it was given
 	waiting map[int]chan pipeAnswer // the lines it hasn't answered yet, under Beam.mu
+}
+
+// firstOf keeps the first 2 KB written to it.
+type firstOf struct{ kept bytes.Buffer } // (not embedded: its ReadFrom would keep it all)
+
+func (f *firstOf) Write(b []byte) (int, error) {
+	f.kept.Write(b[:min(len(b), 2048-f.kept.Len())])
+	return len(b), nil
 }
 
 // pipeWait is how long a line may take to go into the pipe. One that stops reading fills up
@@ -355,6 +370,8 @@ func (b *Beam) openPipe() bool {
 	argv := b.argv(b.TV, "tv", "pipe")
 	c := exec.Command(argv[0], argv[1:]...)
 	c.Env = b.Env
+	why := &firstOf{}
+	c.Stderr, c.WaitDelay = why, time.Second // (something it started may still have it)
 	c.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	r, w, err := os.Pipe() // (StdinPipe's has no deadline)
 	if err != nil {
@@ -375,7 +392,7 @@ func (b *Beam) openPipe() bool {
 		said.Close()
 		return false
 	}
-	p := &pipe{cmd: c, in: w, ended: make(chan struct{}), waiting: map[int]chan pipeAnswer{}}
+	p := &pipe{cmd: c, in: w, ended: make(chan struct{}), said: why, waiting: map[int]chan pipeAnswer{}}
 	read := make(chan struct{})
 	go func() {
 		defer close(read)

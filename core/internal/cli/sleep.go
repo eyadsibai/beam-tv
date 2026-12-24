@@ -12,6 +12,7 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/schedule"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 	"github.com/eyadsibai/rimokon/core/internal/shared/naming"
+	"github.com/eyadsibai/rimokon/core/internal/shared/pair"
 	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
 	"github.com/eyadsibai/rimokon/core/internal/sleeptimer"
 )
@@ -221,7 +222,7 @@ func (b *beam) sleepOff(ctx context.Context, name, token string) int {
 	if err != nil {
 		return b.die(err.Error())
 	}
-	b.settings = s
+	b.settings, b.byItself = s, true
 	c := &command{beam: b, drv: drv, tv: name, kind: cfg.Kind, timer: true}
-	return c.dispatch(ctx, opOff, nil, tv, "off", true)
+	return c.dispatch(pair.ByItself(ctx), opOff, nil, tv, "off", true)
 }
