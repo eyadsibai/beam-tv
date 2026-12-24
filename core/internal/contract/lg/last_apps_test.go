@@ -333,7 +333,7 @@ func TestLGPublicApps_ScreenOffAndTVOff(t *testing.T) {
 	for _, args := range [][]string{{"app"}, {"app", "netflix"}, {"close", "netflix"}, {"close"}, {"input"}, {"input", "2"}, {"key", "up"}, {"key"}} {
 		h.Home.Beam(args...).WantMatch(1, "", unreachable(h.host))
 	}
-	h.Home.Beam("notify", "hi").Want(1, "", "lgtv: the TV couldn't be reached; no notification sent\n")
+	h.Home.Beam("notify", "hi").Want(3, "", notifyGone)
 	h.Home.Beam("notify").Want(1, "", notifyUsage)
 	h.wantPower("off")
 }

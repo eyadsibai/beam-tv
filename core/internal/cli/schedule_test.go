@@ -446,7 +446,7 @@ func TestScheduleWorkerReviewsRunsAndStopsIdleTimer(t *testing.T) {
 	}
 	worker()
 	calls, err := os.ReadFile(logPath)
-	if err != nil || !strings.Contains(string(calls), "disable\n--now\nrimokon-schedule.timer") {
+	if err != nil || !strings.Contains(string(calls), "stop\nrimokon-schedule.timer\n--user\ndisable\nrimokon-schedule.timer") {
 		t.Fatal("worker didn't stop the idle timer")
 	}
 	// The same review must be logged only once, even on a subsequent tick.
@@ -980,7 +980,7 @@ fi
 		}
 	}
 	calls, err := os.ReadFile(log)
-	if err != nil || !strings.Contains(string(calls), "disable\nrimokon-schedule.service\n") || !strings.Contains(string(calls), "disable\n--now\nrimokon-schedule.timer\n") {
+	if err != nil || !strings.Contains(string(calls), "disable\nrimokon-schedule.service\n") || !strings.Contains(string(calls), "stop\nrimokon-schedule.timer\n--user\ndisable\nrimokon-schedule.timer\n") {
 		t.Fatalf("owned links not disabled: %q %v", calls, err)
 	}
 }

@@ -46,6 +46,7 @@ type memberOn struct {
 	mode   string  // direct, stream, app (a Cast device's YouTube app) or tvapp (a TV's own)
 	offset float64 // where in the video its conversion starts
 	length float64 // seconds; 0 when unknown
+	keeps  float64 // where the broadcast was to resume from, but the TV didn't take it there (as queueOn's)
 }
 
 // memberOrder is what the broadcast's commands want of the TV, and how far it has got with that.
@@ -370,9 +371,23 @@ func (m *member) load(joining bool) error {
 	if late != "" {
 		g.log("INFO", late)
 	}
+	again := m.tv.late
+	m.tv.late = false
 	if err := m.tv.screen.load(h); err != nil {
 		if m.jumps() { // what it was handed is gone already
 			return m.load(false)
+		}
+		var no *notTaken
+		if again && errors.As(err, &no) { // as queuePlayer.loadAgain: once more, after a moment
+			g.log("WARN", "broadcast: "+m.name+"'s player has only just come up and didn't take the video ("+no.why+"); giving it once more")
+			m.set("starting", "Starting on the TV…")
+			if !pause(g.ctx, g.finder.settle) {
+				return g.ctx.Err()
+			}
+			if err := m.hold(); err != nil {
+				return err
+			}
+			return m.load(joining)
 		}
 		if m.cast() {
 			err = errors.New("The Cast device refused the video: " + err.Error())
@@ -434,7 +449,11 @@ func (m *member) catchUp() error {
 				m.pos.stopsCounting()
 				m.pos.at, m.pos.ahead, m.pos.on, m.pos.seen, m.pos.held, m.pos.heldMid = at, at-sure, where-sure, g.now(), standing || counting, counting
 			})
-			m.set("paused", "")
+			m.do(func() {
+				if m.state = "paused"; !saysHeldJump(m.message) {
+					m.message = ""
+				}
+			})
 		} else if !paused && m.state == "paused" {
 			m.tv.screen.play(30 * time.Second)
 			m.do(func() {
@@ -478,7 +497,7 @@ func (m *member) jumped(to float64) {
 	if m.pos.goesOn.IsZero() {
 		m.pos.taken = taken{}
 	}
-	m.do(func() { m.pos.taken = m.pos.taken.takes(to, m.sure(), max(m.where(), m.shown()), now) })
+	m.do(func() { m.on.keeps, m.pos.taken = 0, m.pos.taken.takes(to, m.sure(), max(m.where(), m.shown()), now) })
 	m.moved(to)
 	m.heard.clock.from = to - m.on.offset // the jump there isn't its clock moving
 	// it plays on from there, though what the TV says isn't believed until its clock is seen

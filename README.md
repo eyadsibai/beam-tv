@@ -171,7 +171,7 @@ Check the physical TV panel for burn-in and stuck pixels with [`rimokon test-scr
 - **extend**: a separate 4K@60 monitor beside yours, with its own workspaces.
 - **mirror**: the TV shows the same thing as your screen.
 
-It opens Moonlight straight into the stream, routes the audio, and puts the TV back on what it was showing when you stop. Either way it needs Linux with Hyprland, and Moonlight on the TV: on LG through Developer Mode, on Android TV from Google Play. For the one-time setup, run `rimokon screen setup`: it checks each piece, says what to do next, and pairs Moonlight from the terminal ([details](docs/wireless-screen.md#the-tv-as-a-wireless-screen)).
+It opens Moonlight straight into the stream, routes the audio, and puts the TV back on what it was showing when you stop. Either way it needs Linux with Hyprland, and Moonlight on the TV: on LG through Developer Mode (`rimokon devmode install moonlight`), on Android TV from Google Play. For the one-time setup, run `rimokon screen setup`: it checks each piece, says what to do next, and pairs Moonlight from the terminal ([details](docs/wireless-screen.md#the-tv-as-a-wireless-screen)).
 
 ## Will it work with my TV?
 

@@ -46,7 +46,7 @@ func TestSetupStoppedAsTheSearchEnds(t *testing.T) {
 		}
 		var stdout, stderr bytes.Buffer
 		b := &beam{stdout: &stdout, stderr: &stderr, undo: &undoable{}}
-		if err := b.setUp(ctx, ""); !errors.Is(err, context.Canceled) {
+		if err := b.setUp(ctx, "", false); !errors.Is(err, context.Canceled) {
 			t.Errorf("%s: setup returned %v", name, err)
 		}
 		if stdout.String() != "searching the network for TVs and speakers...\n" || stderr.String() != "" || configNow(t) != conf {

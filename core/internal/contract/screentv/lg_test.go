@@ -22,7 +22,7 @@ const (
 	lgMoonlight = "com.limelight.webos"
 	lgHome      = "com.webos.app.home"
 	// installIt is what on says when Moonlight can't be opened on an LG TV
-	installIt = "Install Moonlight on the TV with 'rimokon devmode gui', then pair once: rimokon screen pair " +
+	installIt = "Install Moonlight on the TV with 'rimokon devmode install moonlight', then pair once: rimokon screen pair " +
 		"(rimokon screen setup checks it all)\n"
 )
 
@@ -427,5 +427,24 @@ func TestLG_StoppedWhileItWaitsForMoonlight(t *testing.T) {
 		screenStatus{Active: true, Mode: "sunshine", Layout: "extend", Output: "TV", Sunshine: true})
 	h.ok(off, "", "off")
 	h.wantApp("netflix")
+	h.untouched()
+}
+
+func TestLG_MoonlightSelectedTVInstructions(t *testing.T) {
+	h, tv := newLG(t)
+	h.paired()
+	h.ConfigTOML("default='box'\n[tv.box]\nkind='samsung'\nhost='127.250.250.250'\n[tv.guest]\nkind='lg'\nhost='" + tv.sim.Host() + "'\n")
+	tv.sim.Set(to{"errors": map[string]string{"ssap://system.launcher/launch": "404 no such app"}})
+	r := h.Beam("-t", "guest", "screen", "on")
+	if r.Code != 0 {
+		t.Fatalf("screen on: %d %s %s", r.Code, r.Out, r.Err)
+	}
+	for _, cmd := range []string{"devmode install moonlight", "screen pair", "screen setup"} {
+		if !contains(r.Out, "rimokon -t guest "+cmd) {
+			t.Errorf("missing TV for %s in %q", cmd, r.Out)
+		}
+	}
+	tv.sim.Set(to{"errors": map[string]string{}})
+	h.Beam("-t", "guest", "screen", "off").Want(0, off, "")
 	h.untouched()
 }

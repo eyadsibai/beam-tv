@@ -64,6 +64,7 @@ type queueOn struct {
 	offset  float64 // where in the video a conversion starts
 	length  float64 // seconds; 0 when unknown
 	resumed int     // where it was started from, seconds
+	keeps   int     // where it was to be, but the TV didn't take it there: that stays saved until it has come so far (#782)
 	subs    bool    // it has subtitles
 	played  bool    // it has played
 }
@@ -93,6 +94,7 @@ type attempt struct {
 	sent      *Sent
 	base      string
 	closeDoor func()
+	again     bool // the TV didn't take it, has nothing of it, and gets it once more soon
 }
 
 const (
@@ -225,6 +227,9 @@ func argument(args []any, n int) (string, error) {
 func (p *queuePlayer) Do(cmd string, args []any, opts *py.Object) error {
 	if opts == nil {
 		opts = py.NewObject()
+	}
+	if saysHeldJump(p.message) {
+		p.message = ""
 	}
 	if done, err := p.steer(cmd, args, opts); done {
 		return err
@@ -409,7 +414,7 @@ func (p *queuePlayer) pause() {
 	}
 	p.tv.screen.pause()
 	p.stops() // where status says (#636, #664, #645, #666)
-	p.set("paused", "")
+	p.set("paused", p.message)
 	p.asked.paused = true
 	p.pos.pausing = pausing{open: true, early: heard && !standing && !counting && !p.heard.stuck}
 	p.pos.held, p.pos.heldMid = standing || counting, counting
@@ -423,6 +428,12 @@ func forward(where string) bool { return relativeRe.MatchString(where) && where[
 
 // noJump is what a TV did, when it refused one.
 const noJump = " didn't take the jump"
+
+// heldJump begins what status says of a jump that waited until the video plays, or of the place to resume
+// from, when the TV refused it then. It's said until the next command, or the end of the video (#782).
+const heldJump = "The TV" + noJump + " to "
+
+func saysHeldJump(message string) bool { return strings.HasPrefix(message, heldJump) }
 
 func (p *queuePlayer) seek(where string) error {
 	if p.state == "idle" { // a queue from its file, say: no service has played it
@@ -457,6 +468,9 @@ func (p *queuePlayer) seek(where string) error {
 		p.pos.goesTo(math.Floor(to)) // where its address has it start, and its subtitles
 		p.give(p.attempt)
 		p.on.offset = p.pos.at
+		if p.attempt.again { // it starts from there then
+			return nil
+		}
 		if p.load() {
 			p.heard.idles, p.heard.unknowns = 0, 0
 			p.set("starting", "Jumping…")
@@ -478,6 +492,7 @@ func (p *queuePlayer) seek(where string) error {
 // jumped is for a playing or paused TV that has taken a jump.
 func (p *queuePlayer) jumped(to float64) {
 	now := p.now()
+	p.on.keeps = 0
 	if p.pos.goesOn.IsZero() {
 		p.pos.taken = taken{}
 	}

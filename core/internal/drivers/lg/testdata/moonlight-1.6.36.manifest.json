@@ -1,0 +1,15 @@
+{
+  "id": "com.limelight.webos",
+  "version": "1.6.36",
+  "type": "native",
+  "title": "Moonlight",
+  "appDescription": "Open Source NVIDIA GameStream Client",
+  "iconUri": "https://github.com/mariotaku/moonlight-tv/raw/main/deploy/webos/icon.png",
+  "sourceUrl": "https://github.com/mariotaku/moonlight-tv",
+  "ipkUrl": "com.limelight.webos_1.6.36_arm.ipk",
+  "ipkHash": {
+    "sha256": "74d9788be634b57fed0591e7e82c9e3d8856dc46d14d29998a481724299d8824"
+  },
+  "ipkSize": 1508072,
+  "installedSize": 4300994
+}

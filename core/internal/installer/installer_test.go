@@ -115,7 +115,7 @@ func (f *fakeCommands) Run(ctx context.Context, c Command) error {
 			fmt.Fprintln(c.Stdout, f.scheduleFragment)
 			return f.scheduleShowErr
 		}
-		if slices.Equal(c.Args, []string{"--user", "disable", "--now", "rimokon-schedule.timer"}) {
+		if slices.Equal(c.Args, []string{"--user", "stop", "rimokon-schedule.timer"}) || slices.Equal(c.Args, []string{"--user", "disable", "rimokon-schedule.timer"}) {
 			return nil
 		}
 		f.t.Fatalf("unexpected systemctl command: %v", c.Args)
@@ -761,7 +761,7 @@ func TestUninstallDisablesSchedulesBeforeRemovingBeam(t *testing.T) {
 			if err != nil || len(rows) != 1 {
 				t.Fatal(rows, err)
 			}
-			stopped := slices.Contains(f.commandNames(), "systemctl --user disable --now rimokon-schedule.timer")
+			stopped := slices.Contains(f.commandNames(), "systemctl --user stop rimokon-schedule.timer")
 			if tc.foreign {
 				if code == 0 || stopped || !rows[0].Enabled || !strings.Contains(f.err.String(), "another store") || !strings.Contains(f.err.String(), "XDG_STATE_HOME") {
 					t.Fatal("foreign timer did not have safe actionable refusal")
@@ -771,7 +771,8 @@ func TestUninstallDisablesSchedulesBeforeRemovingBeam(t *testing.T) {
 				}
 				return
 			}
-			if code != 0 || !stopped || rows[0].Enabled {
+			calls := f.commandNames()
+			if code != 0 || !stopped || rows[0].Enabled || slices.Index(calls, "systemctl --user disable rimokon-schedule.timer") <= slices.Index(calls, "systemctl --user stop rimokon-schedule.timer") {
 				t.Fatalf("uninstall didn't disable recurring schedules: %d %v %+v", code, stopped, rows)
 			}
 		})
@@ -810,10 +811,10 @@ func TestUninstallWarnsAndContinuesWhenScheduleStateCannotBeStopped(t *testing.T
 			f.commands.tools["systemctl"] = tc.manager
 			f.commands.scheduleFragment = timer
 			code := f.run("--uninstall")
-			if code != 0 || !strings.Contains(f.err.String(), "rimokon-schedule.timer") || !strings.Contains(f.err.String(), "systemctl --user disable --now rimokon-schedule.timer") {
+			if code != 0 || !strings.Contains(f.err.String(), "rimokon-schedule.timer") || !strings.Contains(f.err.String(), "systemctl --user stop rimokon-schedule.timer && systemctl --user disable rimokon-schedule.timer") {
 				t.Fatalf("uninstall should continue with manual timer instruction: %d %s", code, f.err.String())
 			}
-			if got := slices.Contains(f.commandNames(), "systemctl --user disable --now rimokon-schedule.timer"); got != tc.stopped {
+			if got := slices.Contains(f.commandNames(), "systemctl --user stop rimokon-schedule.timer"); got != tc.stopped {
 				t.Errorf("stop calls %v, want stop=%t", f.commandNames(), tc.stopped)
 			}
 			if _, err := os.Lstat(f.homePath(".local/bin/beam")); !os.IsNotExist(err) {
@@ -905,14 +906,14 @@ func TestUninstallChecksTimerEvenWhenDefaultStoreIsAbsent(t *testing.T) {
 					t.Fatalf("uninstall failed: %d %s", code, f.err.String())
 				}
 				wantAbsent(t, f.homePath(".local/bin/beam"))
-				if (!tc.manager || tc.queryFails || tc.ownMissing) && !strings.Contains(f.err.String(), "systemctl --user disable --now rimokon-schedule.timer") {
+				if (!tc.manager || tc.queryFails || tc.ownMissing) && !strings.Contains(f.err.String(), "systemctl --user stop rimokon-schedule.timer && systemctl --user disable rimokon-schedule.timer") {
 					t.Fatal("unavailable manager did not give the manual stop instruction")
 				}
 			}
 			if tc.manager && !slices.Contains(f.commandNames(), "systemctl --user show --property=FragmentPath --value rimokon-schedule.timer") {
 				t.Fatal("systemd timer ownership wasn't checked")
 			}
-			if slices.Contains(f.commandNames(), "systemctl --user disable --now rimokon-schedule.timer") {
+			if slices.Contains(f.commandNames(), "systemctl --user stop rimokon-schedule.timer") || slices.Contains(f.commandNames(), "systemctl --user disable rimokon-schedule.timer") {
 				t.Fatal("stopped a timer without proving ownership")
 			}
 			if !tc.storeExists {

@@ -215,7 +215,7 @@ func TestCIWorkflowSchedulingPolicy(t *testing.T) {
 		ciWorkflowExcludes(t, "normal Go", w.jobs["go"], "RIMOKON_TEST_ONE_LOOPBACK")
 		ciWorkflowContains(t, "one-loopback", job, "        working-directory: core\n",
 			"sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0\n",
-			"sudo sysctl -w net.ipv4.ip_local_reserved_ports=47984,47989,47990,48010\n",
+			"sudo sysctl -w net.ipv4.ip_local_reserved_ports=36866,47984,47989,47990,48010\n",
 			".github/apt-install.sh --no-install-recommends dbus-daemon\n")
 		ciWorkflowExcludes(t, "one-loopback", job, "go vet", "setup-uv", "TestParity_", "go build", "-race")
 		needs := ciNeeds.FindStringSubmatch(w.jobs["test"])

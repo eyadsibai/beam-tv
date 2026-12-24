@@ -223,7 +223,7 @@ func TestAURInstallsTheMacGateTestDependency(t *testing.T) {
 func TestAURReservesSunshinePorts(t *testing.T) {
 	// Neither the PR check nor the release packaging can unshare its network.
 	// The screen contracts need the same reservations as the other Linux CI jobs.
-	const setting = "net.ipv4.ip_local_reserved_ports=47984,47989,47990,48010"
+	const setting = "net.ipv4.ip_local_reserved_ports=36866,47984,47989,47990,48010"
 	for _, workflow := range []string{"aur.yml", "release.yml"} {
 		t.Run(workflow, func(t *testing.T) {
 			options := aurContainerOptions(t, workflow)

@@ -110,7 +110,7 @@ fi
 				t.Fatalf("removed schedule is still listed: %s", out)
 			}
 			units, err := os.ReadFile(filepath.Join(home, "units"))
-			if err != nil || !strings.Contains(string(units), "disable --now rimokon-schedule.timer") || !strings.Contains(string(units), "disable rimokon-schedule.service") {
+			if err != nil || !strings.Contains(string(units), "stop rimokon-schedule.timer\n--user disable rimokon-schedule.timer") || !strings.Contains(string(units), "disable rimokon-schedule.service") {
 				t.Errorf("lost unit ownership after move: %s %v", units, err)
 			}
 		})

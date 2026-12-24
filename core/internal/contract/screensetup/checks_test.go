@@ -97,7 +97,7 @@ func TestChecks_AnAndroidTV(t *testing.T) {
 		moonlight: "  ! moonlight on the TV: Rimokon can't see the TV's apps without its network debugging  → install " +
 			"Moonlight Game Streaming from Google Play on the TV; to let Rimokon check (and open it straight into the " +
 			"stream): rimokon -t droid tv adb setup\n",
-		pairedLine: "  ✓ paired: Sunshine knows the TV as droid\n"})+allSet)
+		pairedLine: "  ✓ paired: Sunshine knows the TV as droid\n"})+"all set: rimokon -t droid screen on (or the bar's screen row) streams to the TV\n")
 }
 
 func TestChecks_ATVThatCant(t *testing.T) {
@@ -152,4 +152,28 @@ func TestChecks_TheRenewalTimer(t *testing.T) {
 	h.timer("is-active", "", "", 3)
 	h.setupSays(0, says(map[line]string{renewal: "  ! renewal timer: enabled but stopped, so it renews nothing until the " +
 		"next login  → systemctl --user start " + timer + "\n"})+allSet)
+}
+
+func TestMoonlightSelectedTVInstructions(t *testing.T) {
+	h := homeWithMoonlight(t, false)
+	h.state(true)
+	for _, tc := range []struct {
+		args   []string
+		prefix string
+	}{
+		{nil, "rimokon"},
+		{[]string{"-t", "living"}, "rimokon -t living"},
+		{[]string{"-t", "guest"}, "rimokon -t guest"},
+	} {
+		h.ConfigTOML(strings.Join(h.config, "\n") + "\n[tv.guest]\nkind='lg'\nhost='" + h.sim.Host() + "'\n")
+		r := h.Beam(append(tc.args, "screen", "setup")...)
+		if r.Code != 1 {
+			t.Fatalf("missing Moonlight: %d %q %q", r.Code, r.Out, r.Err)
+		}
+		for _, cmd := range []string{"devmode install moonlight", "screen pair", "screen setup again"} {
+			if !strings.Contains(r.Out, tc.prefix+" "+cmd) {
+				t.Errorf("missing %s %s in %q", tc.prefix, cmd, r.Out)
+			}
+		}
+	}
 }

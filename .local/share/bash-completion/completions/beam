@@ -122,7 +122,7 @@ _beam_tool() {
         adb) [[ $tool == androidtv ]] && ((n == 1)) && _beam_reply "status setup pair connect off" ;;
         apps|playing) [[ $tool == androidtv ]] && _beam_reply "--json" ;;
         gridtype) ((n == 1)) && _beam_reply "--replace" ;;
-        devmode) ((n == 1)) && _beam_reply "renew status fetch set gui" ;;
+        devmode) if ((n == 1)); then _beam_reply "renew status fetch set gui install"; elif ((n == 2)) && [[ ${COMP_WORDS[COMP_CWORD-1]} == install ]]; then _beam_reply "moonlight"; fi ;;
       esac ;;
     cast)
       case $sub in
@@ -228,7 +228,8 @@ _beam() {
     vol) ((n == 1)) && _beam_reply "up down" ;;
     app|close|input|key|notify|alert|open|type|gridtype) _beam_tool "$(_beam_tv_tool "$tv")" "$i" ;; # as beam tv <command>
     headless) _beam_tool tv-screen "$i" ;; # beam headless ... is tv-screen headless ...
-    devmode) ((n == 1)) && _beam_reply "renew status fetch set gui" ;;
+    devmode) if ((n == 1)); then _beam_reply "renew status fetch set gui install"; elif ((n == 2)) && [[ ${COMP_WORDS[COMP_CWORD-1]} == install ]]; then _beam_reply "moonlight"; fi ;;
+    setup) _beam_reply "--yes" ;;
     firewall) ((n == 1)) && _beam_reply "remove" ;;
     menu) ((n == 1)) && _beam_reply "install remove" ;;
     web) _beam_reply "--port --new-token --host" ;;

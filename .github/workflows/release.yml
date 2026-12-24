@@ -185,7 +185,7 @@ jobs:
       - name: Prepare sealed native contract tools
         run: |
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          sudo sysctl -w net.ipv4.ip_local_reserved_ports=47984,47989,47990,48010
+          sudo sysctl -w net.ipv4.ip_local_reserved_ports=36866,47984,47989,47990,48010
           .github/apt-install.sh --no-install-recommends dbus-daemon ffmpeg fish zsh iproute2 jq openssl lsof yt-dlp
           command -v ffmpeg >/dev/null
           command -v ffprobe >/dev/null
@@ -359,7 +359,7 @@ jobs:
     container:
       image: archlinux:base-devel
       # Like the AUR check job, reap stopped children and reserve Sunshine ports.
-      options: --init --sysctl net.ipv4.ip_local_reserved_ports=47984,47989,47990,48010
+      options: --init --sysctl net.ipv4.ip_local_reserved_ports=36866,47984,47989,47990,48010
     concurrency: aur-release
     permissions:
       contents: read

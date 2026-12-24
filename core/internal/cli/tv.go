@@ -554,11 +554,13 @@ TV's volume, rimokon vol the speaker's). On an LG webOS TV:
   rimokon tv notify <message> | --stdin
                                  show a toast on the TV
                                  the TV must already be paired and its screen on
+                                 exits 3 if it's off or can't be reached
                                  --stdin reads one line (up to 160 characters)
                                  and requires an explicit, exact TV name
   rimokon tv alert [--for <duration>] <message> | --stdin
                                  a small window with an OK button, low on the screen,
                                  on an already paired TV; --for closes just this one
+                                 exits 3 if the TV is off or can't be reached
                                  --stdin requires an explicit, exact TV name
   rimokon tv shot [file|-]       save a screenshot of the TV
   rimokon tv peek [secs]         watch the TV's screen in a window (mpv)
@@ -571,6 +573,8 @@ TV's volume, rimokon vol the speaker's). On an LG webOS TV:
   rimokon tv cast <file|url>...  play videos on the TV (rimokon cast)
   rimokon tv devmode [renew|status|fetch|set <tok>|gui]
                                  keep LG Developer Mode's timer alive (for Moonlight)
+  rimokon tv devmode install moonlight
+                                 install verified Moonlight over Developer Mode SSH
   rimokon tv pair                (re)pair; accept the prompt on the TV
   rimokon tv host                print the TV's address
 

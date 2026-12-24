@@ -160,6 +160,11 @@ func (c *command) dispatch(ctx context.Context, o op, rest []string, tv *config.
 			return 1
 		}
 	}
+	if (o == opDevmode || o == opTVDevmode) && len(rest) > 0 && rest[0] == "install" {
+		// Cancel the install on a signal, but keep its bounded reconnect and
+		// staging cleanup alive until they finish, even after another signal.
+		return c.stoppablyThen(ctx, func(func()) {}, func(ctx context.Context) int { return c.do(ctx, o, rest, tv) })
+	}
 	if !stoppable[c.kind] {
 		return c.signalled(ctx, func(ctx context.Context) int { return c.do(ctx, o, rest, tv) })
 	}

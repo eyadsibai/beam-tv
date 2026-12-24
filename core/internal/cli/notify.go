@@ -103,7 +103,22 @@ func (c *command) notify(ctx context.Context, args []string) int {
 	}
 	if err != nil {
 		c.logErr = "notification failed"
-		return c.gone("notify", err)
+		return c.notShown("notify", err)
 	}
 	return 0
+}
+
+// notShown is the exit code of a message that failed: 3 when the TV is off or can't be reached,
+// so a script can tell that from anything else. The error's own kind says so, not one under it: a
+// connection lost after the message was sent may have shown it.
+func (c *command) notShown(name string, err error) int {
+	code := c.gone(name, err)
+	var e *device.Error
+	if code != 1 || !errors.As(err, &e) || errors.Is(err, device.ErrNoTV) && c.tv == "" {
+		return code
+	}
+	if e.Kind == device.ErrOff || e.Kind == device.ErrUnreachable {
+		return 3
+	}
+	return code
 }

@@ -30,7 +30,7 @@ jobs:
       # An init as process 1, as a real system has: the caster's service leaves its client, and
       # its tests wait for it to be gone, which it isn't while nothing collects it
       # This container cannot unshare the network for the screen contracts.
-      options: --init --sysctl net.ipv4.ip_local_reserved_ports=47984,47989,47990,48010
+      options: --init --sysctl net.ipv4.ip_local_reserved_ports=36866,47984,47989,47990,48010
     steps:
       - name: Install build, test and FFmpeg tools # git first, so the checkout is a git repository (for git archive)
         run: pacman -Syu --noconfirm --needed git go jq iproute2 openssl dbus ffmpeg nodejs fish zsh procps-ng

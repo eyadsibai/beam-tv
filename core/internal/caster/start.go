@@ -30,7 +30,7 @@ func (p *queuePlayer) halt() { p.halts(screen.stop) }
 func (p *queuePlayer) letGo() { p.halts(screen.stopOurs) }
 
 func (p *queuePlayer) halts(stop func(screen)) {
-	if p.attempt != nil && (p.state == "starting" || p.state == "playing" || p.state == "paused") {
+	if p.attempt != nil && !p.attempt.again && (p.state == "starting" || p.state == "playing" || p.state == "paused") {
 		stop(p.tv.screen)
 	}
 	p.takeBack()
@@ -245,10 +245,44 @@ func (p *queuePlayer) send(a *attempt) {
 		p.fail(err)
 		return
 	}
+	p.begin()
+}
+
+// begin hands the TV the video, and waits for it to start.
+func (p *queuePlayer) begin() {
 	if p.load() {
 		p.set("starting", "Starting on the TV…")
 		p.heard.starts(p.now().Add(startWait))
 	}
+}
+
+// loadAgain has a player that has only just come up, and didn't take its first video, get it once
+// more after a moment, as one that has just been woken gets that moment beforehand (#690). False
+// for any other failure.
+func (p *queuePlayer) loadAgain(err error) bool {
+	var no *notTaken
+	if !errors.As(err, &no) {
+		return false
+	}
+	a, host := p.attempt, p.tv.host
+	p.log("WARN", "the TV's player has only just come up and didn't take the video ("+no.why+"); giving it once more")
+	a.again = true
+	p.set("starting", "Starting on the TV…")
+	p.getting.Add(1)
+	go func() {
+		defer p.getting.Done()
+		if !pause(a.ctx, p.finder.settle) {
+			return
+		}
+		p.finder.turns.free(a.ctx, host)
+		p.post("load", func() {
+			if p.attempt == a && a.ctx.Err() == nil {
+				p.begin()
+				a.again = false
+			}
+		})
+	}()
+	return true
 }
 
 // serve makes the video fetchable, for this TV alone.
@@ -304,6 +338,8 @@ func (p *queuePlayer) load() bool {
 	if p.tv.cast() && p.on.mode == "direct" { // it can start further in by itself
 		h.start, p.asked.jumps = p.asked.pending, false
 	}
+	late := p.tv.late
+	p.tv.late = false
 	err := p.tv.screen.load(h)
 	switch {
 	case err == nil:
@@ -316,6 +352,7 @@ func (p *queuePlayer) load() bool {
 	case p.tv.cast() && p.inHD():
 	case p.tv.cast():
 		p.fail(errors.New("The Cast device refused the video: " + err.Error()))
+	case late && p.loadAgain(err):
 	default:
 		p.fail(err)
 	}
