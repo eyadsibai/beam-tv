@@ -29,7 +29,7 @@ func TestWhatATVSaidIsForOneKeyAtOneAddress(t *testing.T) {
 	is("taken", "k1", "10.0.0.1", false)
 }
 
-func TestALetInIsForOneTVAtOneAddress(t *testing.T) {
+func TestALetInIsForOneTV(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "living.samsung-token")
 	is := func(when, tv, host string, wantIn, wantNoted bool) {
 		t.Helper()
@@ -41,12 +41,16 @@ func TestALetInIsForOneTVAtOneAddress(t *testing.T) {
 	LetIn(file, "tv1", "10.0.0.1")
 	is("let in", "tv1", "10.0.0.1", true, true)
 	is("let in", "tv2", "10.0.0.1", false, true)
-	is("let in", "tv1", "10.0.0.2", false, true)
+	is("moved", "tv1", "10.0.0.2", true, true)
 	Refused(file, "", "10.0.0.1")
 	is("refused", "tv1", "10.0.0.1", false, true)
 	LetIn(file, "tv1", "10.0.0.1")
 	Taken(file)
 	is("given a key", "tv1", "10.0.0.1", false, false)
+	LetIn(file, "", "10.0.0.1") // it doesn't say which TV it is
+	is("nameless", "", "10.0.0.1", true, true)
+	is("nameless, elsewhere", "", "10.0.0.2", false, true)
+	is("nameless, now a TV that says", "tv1", "10.0.0.1", false, true)
 }
 
 // Undoing a setup puts what the TV said back with its key: gone when it's new, there when it was.
