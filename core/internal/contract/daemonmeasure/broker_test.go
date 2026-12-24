@@ -3,7 +3,7 @@
 package daemonmeasure
 
 // Experimental service: this file is part of a measurement package only. Its
-// fixed protocol handles a TV status sample and one non-text key.
+// fixed protocol handles a TV status sample, mute/unmute and UP.
 import (
 	"bufio"
 	"context"
@@ -103,6 +103,10 @@ func runBroker(args []string) int {
 					refreshed = time.Now()
 				}
 				result = status
+			case "mute\n", "unmute\n":
+				err = session.Mute(ctx, request == "mute\n")
+				refreshed = time.Time{}
+				result = true
 			case "key\n":
 				err = session.Key(ctx, device.Key("UP"))
 				result = true
