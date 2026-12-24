@@ -128,9 +128,9 @@ func TestGenericAllAlreadyOnJourneysOnFakeDevices(t *testing.T) {
 	if err := RunDirected(context.Background(), intent, f.sources, f.parent, &out, &diag); err != nil {
 		t.Fatalf("generic acceptance: %v\n%s\n%s", err, out.String(), diag.String())
 	}
-	passed, skipped := 20, 18
+	passed, skipped := 20, 19
 	if runtime.GOOS == "linux" { // without wake, no real sleep timer
-		passed, skipped = 19, 19
+		passed, skipped = 19, 20
 	}
 	same(t, strings.Count(out.String(), "PASS "), passed+1)
 	same(t, strings.Count(out.String(), "SKIP "), skipped)
@@ -143,6 +143,7 @@ func TestGenericAllAlreadyOnJourneysOnFakeDevices(t *testing.T) {
 	includes(t, out.String(), "PASS peek_then_ctrl_c")
 	includes(t, out.String(), "SKIP timing_of_seeks: set RIMOKON_E2E_RUN=timing")
 	includes(t, out.String(), "SKIP timing_of_jumps_while_paused: set RIMOKON_E2E_RUN=timing")
+	includes(t, out.String(), "SKIP starts_after_on: set RIMOKON_E2E_RUN=starts_after_on")
 	includes(t, out.String(), "SKIP power_off_then_status_and_pipe_say_off: real LG power journeys require RIMOKON_E2E_WOL=1 to wake the exact saved TV")
 	includes(t, out.String(), "SKIP power_on_with_wake_on_lan: real LG power journeys require RIMOKON_E2E_WOL=1 to wake the exact saved TV")
 	includes(t, out.String(), "PASS screenshot")
