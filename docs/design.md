@@ -8,12 +8,12 @@ Rimokon is a remote control for the TVs and speakers in a home. It should look l
 
 On a phone: [by day](design/after-mobile.png), [at night](design/after-mobile-night.png). Before the change: [desktop](design/before-desktop.png), [phone](design/before-mobile.png), [logo](design/before-logo-sizes.png), [social card](design/before-social.png).
 
-Files: [site.css](../site/site.css), [site.js](../site/site.js), [the pictures](../assets) and [the preview of the remotes](../site/remote-study.html). The phone remote carries its own copy of the colours and fonts, in [web.html](../core/internal/web/web.html), because it is served without the site.
+Files: [site.css](../site/site.css), [site.js](../site/site.js), [the pictures](../assets) and [the preview of the remotes](../site/remote-study.html). The phone remote carries its own copy of the colours and fonts, in [web.html](../core/internal/web/web.html), because it is served without the site. The Linux app’s windows have a copy of the colours alone, for desktops other than Omarchy, in [Style.qml](../apps/linux/Rimokon/Style.qml).
 
 ## Principles
 
 1. **The logo is the remote.** On the first screen its plus and minus keys work. Nothing else on the page competes with that.
-2. **Persimmon means “do this”.** It is for the one main action: Install on the site, Power on the phone remote. If two things on a screen are persimmon, one of them is wrong. The app icon is the only other place for it.
+2. **Persimmon means “do this”.** It is for the one main action: Install on the site, Power on the phone remote and, outside Omarchy, in the Linux app. If two things on a screen are persimmon, one of them is wrong. The app icon is the only other place for it.
 3. **Bands and keys, not cards.** A page is a stack of flat bands of colour. Things you press are round. No shadows, no gradients, no thin outlines.
 4. **It follows the visitor.** Celadon by day, aubergine at night, from their system setting. There is no switch.
 5. **Commands are words.** They are set in M PLUS 1 Code, so l and 1, or - and --, can’t be mixed up. Everything else stays in the rounded type. No terminal windows, no monospaced labels.

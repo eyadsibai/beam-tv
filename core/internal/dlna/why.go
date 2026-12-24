@@ -18,6 +18,12 @@ type rejected struct {
 func (e *rejected) Error() string { return e.text }
 func (e *rejected) Unwrap() error { return e.answer }
 
+// Answered says whether err is what the TV answered, not that it said nothing.
+func Answered(err error) bool {
+	var he *httpError
+	return errors.As(err, &he)
+}
+
 var upnpErrorRE = regexp.MustCompile(`<errorCode>\s*(\d{1,5})\s*</errorCode>`)
 
 // Why is what went wrong with a command, for a log: no address, and none of the TV's own words.

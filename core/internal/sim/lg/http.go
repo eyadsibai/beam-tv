@@ -183,13 +183,21 @@ func (s *Sim) dmrControl(w http.ResponseWriter, r *http.Request, service string)
 	if service == "AVTransport" {
 		slow = s.loading.slow(s.opts.LoadTransition, time.Now())
 		from := s.player.State().State
-		if action == "Seek" && s.seekRefused(from) {
+		starts := action == "Play" && from != "PAUSED_PLAYBACK" && from != "PLAYING"
+		switch {
+		case action == "Seek" && s.seekRefused(from), starts && s.opts.PlayFault == PlayRefused:
 			status, reply = 500, simkit.Fault(701, "Transition not available")
-		} else {
+		case starts && s.opts.PlayFault == PlayLost:
+			s.mu.Unlock()
+			panic(http.ErrAbortHandler)
+		default:
 			status, reply = s.player.Do(action, body)
 		}
 		s.transition(action, body, from, status, &reply)
-		if held := s.opts.LoadTransition.Held; held > 0 && action == "Play" && status == 200 && from != "PAUSED_PLAYBACK" && from != "PLAYING" {
+		if starts && s.opts.PlayFault == PlayStops {
+			time.AfterFunc(time.Second, func() { s.player.Ends(0) })
+		}
+		if held := s.opts.LoadTransition.Held; held > 0 && starts && status == 200 {
 			slow, status, reply = held, 500, simkit.Fault(501, "Action Failed")
 		}
 	} else {

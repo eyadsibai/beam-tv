@@ -86,7 +86,10 @@ func TestServiceQuit(t *testing.T) {
 	if p := obj(f.saved("positions.json")[film])["pos"]; !inRange(p, 200, 220) {
 		t.Errorf("saved position %v", p)
 	}
-	f.cast("status").Want(0, "nothing queued\n", "")
+	f.cast("status").Want(0, "idle\n▶  1. a.mp4\n", "") // kept, for a resume (#788)
+	if n := len(f.services()); n != 0 {
+		t.Errorf("status left %d services running", n)
+	}
 }
 
 func TestServiceSIGTERMIsQuit(t *testing.T) {
@@ -115,9 +118,10 @@ func TestServiceAfterCrash(t *testing.T) {
 	if !exists(f.Path("run/cast/control.sock")) {
 		t.Error("crash did not leave socket")
 	}
-	equal(t, f.status(), idle)
+	st := f.status() // with no service
+	equal(t, []any{st["state"], st["index"], f.titles()}, []any{"idle", 1, []string{"a.mp4", "b.mp4"}})
 	f.ok("pause")
-	st := f.status()
+	st = f.status()
 	equal(t, []any{st["state"], st["index"], f.titles()}, []any{"idle", 1, []string{"a.mp4", "b.mp4"}})
 	if exists(f.Path("run/cast/item7")) {
 		t.Error("abandoned preparation files still exist")

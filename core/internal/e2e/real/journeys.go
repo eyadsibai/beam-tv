@@ -40,6 +40,7 @@ var directedJourneys = []journey{
 	{"cast_a_file_and_stop", castFile},
 	{"cast_a_queue_next_jump_and_prev", castQueue},
 	{"cast_a_link_and_stop", castLink},
+	{"cast_a_broadcast_and_stop", castBroadcast},
 	{"web_cast_with_the_token", webCast},
 	{"power_off_then_status_and_pipe_say_off", powerOffAndWake},
 	{"power_on_with_wake_on_lan", powerOffAndWake},

@@ -113,7 +113,7 @@ func TestARemotePauseInAStandKeepsTheTVsPlace(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			k := newTable(t)
 			tv := standIn(t, k)
-			k.offset = tc.starts
+			k.on.offset = tc.starts
 			for range 10 {
 				k.after(time.Second)
 			}
@@ -158,8 +158,8 @@ func TestABroadcastRemotePauseInAStandKeepsTheTVsPlace(t *testing.T) {
 						t.Error(err)
 					}
 				}}
-			m := &member{g: g, tv: tv{screen: screen}, kind: "lg", via: "dlna", state: "playing", mode: "direct",
-				at: tc.starts, offset: tc.starts, seen: stand, stand: stand, length: 600}
+			m := &member{g: g, tv: tv{screen: screen}, kind: "lg", via: "dlna", state: "playing", on: memberOn{mode: "direct", offset: tc.starts, length: 600},
+				pos: memberPosition{at: tc.starts, seen: stand, stand: stand}}
 			g.members = []*member{m}
 			look := func() { now = now.Add(time.Second); m.look() }
 			for range 7 {

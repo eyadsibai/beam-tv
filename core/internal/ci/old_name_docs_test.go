@@ -97,10 +97,7 @@ var oldNamePhrases = []struct{ file, words, why string }{
 	{"docs/using-beam.md", "(?m)^2026\\S+ beam (INFO|ERROR)|`beam`, `beam-core`", "what the log calls the program"},
 	{"docs/using-beam.md", `beam-sleep-\*`, "the sleep timer's units: a timer set before an update must still be found"},
 	{"extension/README.md", `'beam_send'`, "the bookmarklet's window, as people have it saved"},
-	{"CONTRIBUTING.md", `"beam-core"|rimokonlog|BeamLog`, "names in the code"},
-	{"CONTRIBUTING.md", "core/cmd/rimokon|\\./cmd/rimokon|cmd/rimokon-e2e-real|core/internal/contract/rimokon|`Beam/`", "folders in the code"},
-	{"docs/testing-on-a-real-tv.md", `cmd/rimokon\b`, "folders in the code"},
-	{"", `rimokon-e2e-real|rimokon_e2e_real`, "the real-TV checks' program and build tag"},
+	{"CONTRIBUTING.md", `"beam-core"|BeamLog`, "names in the code"},
 	{"CONTRIBUTING.md", "`\\.local/bin/beam`", "the file install.sh builds"},
 	{"docs/install.md", "`\\.local/bin/beam`", "the file install.sh builds, which people have linked to"},
 	{"CONTRIBUTING.md", `bash-completion/completions/beam`, "the completions' file name"},
@@ -108,7 +105,7 @@ var oldNamePhrases = []struct{ file, words, why string }{
 	{"CONTRIBUTING.md", `checks\.x86_64-linux\.beam-tv|beam-darwin-dlna`, "Nix checks keep their names"},
 	{"CONTRIBUTING.md", `beam-tv-emulator|beam-atv-emulator`, "the emulators' folders"},
 	{"CONTRIBUTING.md", `BEAM_NO_DISCOVERY`, "settings of the tests, which read only these names"},
-	{"", `RIMOKON_(BIN|CONTRACT_|TEST_|E2E_|EMU_|EMULATOR_|ATV_|ANDROID_)[A-Z_]*\*?`, "settings of the tests, which read only these names"},
+	{"", `RIMOKON_E2E_BEAM\b`, "the real-TV checks' setting for the program to test"},
 }
 
 // oldNameProblems is every line of the documents that says Beam without being allowed to, and
@@ -133,7 +130,7 @@ func oldNameProblems(documents map[string]string) []string {
 				continue
 			}
 			words := regexp.MustCompile(p.words)
-			used[i] = used[i] || words.MatchString(text)
+			used[i] = used[i] || strings.Contains(strings.ToLower(strings.Join(words.FindAllString(text, -1), " ")), "beam")
 			left = words.ReplaceAllString(left, "")
 		}
 		lines := strings.Split(text, "\n")
@@ -145,7 +142,7 @@ func oldNameProblems(documents map[string]string) []string {
 	}
 	for i, p := range oldNamePhrases {
 		if !used[i] {
-			problems = append(problems, fmt.Sprintf("nothing says %q in %q any more: take it off the list (%s)", p.words, p.file, p.why))
+			problems = append(problems, fmt.Sprintf("%q in %q allows no Beam any more: take it off the list (%s)", p.words, p.file, p.why))
 		}
 	}
 	slices.Sort(problems)
@@ -202,6 +199,14 @@ func TestDocumentsOldNameCheckFindsAPlantedBeam(t *testing.T) {
 			}
 		})
 	}
+	t.Run("an entry that only allows the new name", func(t *testing.T) {
+		saved := oldNamePhrases
+		defer func() { oldNamePhrases = saved }()
+		oldNamePhrases = append(slices.Clone(saved), struct{ file, words, why string }{"README.md", `Rimokon`, "planted"})
+		if !slices.ContainsFunc(oldNameProblems(oldNameDocs(t)), func(p string) bool { return strings.Contains(p, "planted") }) {
+			t.Error("the check keeps an entry whose words don't say Beam")
+		}
+	})
 	t.Run("an entry nothing needs", func(t *testing.T) {
 		documents := oldNameDocs(t)
 		documents["README.md"] = strings.ReplaceAll(documents["README.md"], "Did you have Beam?", "")

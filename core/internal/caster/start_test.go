@@ -107,8 +107,8 @@ func TestTheTrialsLG(t *testing.T) {
 	k.do("play", on("192.0.2.1"), k.film("old.mp4"))
 	k.settle()
 	k.is("starting", "Starting on the TV…")
-	if k.mode != "stream" {
-		t.Fatal("it's", k.mode)
+	if k.on.mode != "stream" {
+		t.Fatal("it's", k.on.mode)
 	}
 	tv.say = looked{state: "?"} // one look with no answer
 	k.after(time.Second)
@@ -130,8 +130,8 @@ func TestTheTrialsLG(t *testing.T) {
 	k.is("playing", "")
 	k.told(tv, "load")
 	// Where it is is the stream's own clock: from when the TV began fetching it
-	if k.at < 60 || k.at > 70 {
-		t.Error("it's at", k.at)
+	if k.pos.at < 60 || k.pos.at > 70 {
+		t.Error("it's at", k.pos.at)
 	}
 }
 
@@ -153,33 +153,33 @@ func TestATVThatNeverSaysPlaying(t *testing.T) {
 	}
 	k.do("pause", nil)
 	k.is("paused", "")
-	at := k.at
+	at := k.pos.at
 	tv.say.state = "PAUSED_PLAYBACK"
 	for range 10 {
 		k.after(time.Second)
 	}
-	if k.at != at {
-		t.Error("paused, it went from", at, "to", k.at)
+	if k.pos.at != at {
+		t.Error("paused, it went from", at, "to", k.pos.at)
 	}
 	k.do("resume", nil)
 	tv.say.state = "LG_TRANSITIONING"
 	for range 3 {
 		k.second(read)
 	}
-	if k.state != "playing" || k.at < at+2 || k.at > at+4 {
-		t.Error(k.state, "at", k.at, "from", at)
+	if k.state != "playing" || k.pos.at < at+2 || k.pos.at > at+4 {
+		t.Error(k.state, "at", k.pos.at, "from", at)
 	}
 	k.do("seek", nil, "300")
 	k.is("starting", "Jumping…")
-	if k.at != 300 || !strings.Contains(tv.last.url, "?t=300&") {
-		t.Fatal(k.at, tv.last.url)
+	if k.pos.at != 300 || !strings.Contains(tv.last.url, "?t=300&") {
+		t.Fatal(k.pos.at, tv.last.url)
 	}
 	read = pulling(t, tv.last.url)
 	for k.state == "starting" {
 		k.second(read)
 	}
-	if k.at < 300+15 || k.at > 300+20 {
-		t.Error("after the jump it's at", k.at)
+	if k.pos.at < 300+15 || k.pos.at > 300+20 {
+		t.Error("after the jump it's at", k.pos.at)
 	}
 	k.told(tv, "load", "pause", "play", "load")
 	k.do("stop", nil)
@@ -246,19 +246,19 @@ func TestLoadingPositionTracksTVClockAfterStartup(t *testing.T) {
 			clock := func() time.Time { return now }
 			screen := &stage{say: looked{state: "LG_TRANSITIONING"}, at: 76, length: 600}
 			watch := clockWatch{from: 2, have: true}
-			p := &queuePlayer{tv: tv{screen: screen}, state: "playing", offset: 30, at: 32,
-				now: clock, saved: now, ticked: now, clock: watch, stuck: stuck}
-			m := &member{tv: tv{screen: screen}, state: "playing", offset: 30, at: 32,
-				g: &broadcast{now: clock}, seen: now, clock: watch, stuck: stuck}
+			p := &queuePlayer{tv: tv{screen: screen}, state: "playing", on: queueOn{offset: 30}, pos: queuePosition{at: 32, ticked: now},
+				now: clock, saves: queueSaves{last: now}, heard: heard{clock: watch, stuck: stuck}}
+			m := &member{tv: tv{screen: screen}, state: "playing", on: memberOn{offset: 30}, pos: memberPosition{at: 32, seen: now},
+				g: &broadcast{now: clock}, heard: heard{clock: watch, stuck: stuck}}
 
 			now = now.Add(time.Second)
 			p.Poll()
 			m.look()
-			if p.at != 106 || p.stuck || p.state != "playing" {
-				t.Errorf("queue skipped the loading TV clock: position=%g local=%v state=%s", p.at, p.stuck, p.state)
+			if p.pos.at != 106 || p.heard.stuck || p.state != "playing" {
+				t.Errorf("queue skipped the loading TV clock: position=%g local=%v state=%s", p.pos.at, p.heard.stuck, p.state)
 			}
-			if m.at != 106 || m.stuck || m.state != "playing" {
-				t.Errorf("broadcast skipped the loading TV clock: position=%g local=%v state=%s", m.at, m.stuck, m.state)
+			if m.pos.at != 106 || m.heard.stuck || m.state != "playing" {
+				t.Errorf("broadcast skipped the loading TV clock: position=%g local=%v state=%s", m.pos.at, m.heard.stuck, m.state)
 			}
 		})
 	}
@@ -308,16 +308,16 @@ func TestStreamStartupMeasuresFlowAfterTVQueries(t *testing.T) {
 			server := &Server{}
 			sent := &Sent{fetches: map[string]*Fetch{flowFixtureIP: sustainedFetch(atLastRead)}}
 			server.Send(sent)
-			p := &queuePlayer{tv: tv{screen: screen}, state: "starting", mode: "stream", server: server,
+			p := &queuePlayer{tv: tv{screen: screen}, state: "starting", on: queueOn{mode: "stream"}, server: server,
 				attempt: &attempt{sent: sent, cancel: func() {}}, now: func() time.Time { return now },
-				deadline: atLastRead.Add(10 * time.Second), log: func(string, string) {}}
+				heard: heard{deadline: atLastRead.Add(10 * time.Second)}, log: func(string, string) {}}
 
 			p.Poll()
 			if !tc.plays {
-				if p.state != "starting" || p.stuck {
-					t.Fatalf("expired stream run started playback: state=%s local=%v", p.state, p.stuck)
+				if p.state != "starting" || p.heard.stuck {
+					t.Fatalf("expired stream run started playback: state=%s local=%v", p.state, p.heard.stuck)
 				}
-				now = p.deadline.Add(time.Second)
+				now = p.heard.deadline.Add(time.Second)
 				p.Poll()
 				if p.state != "error" || p.message != "The TV fetched the start of the video but didn't play it" {
 					t.Errorf("startup timeout: state=%s message=%q", p.state, p.message)
@@ -325,9 +325,9 @@ func TestStreamStartupMeasuresFlowAfterTVQueries(t *testing.T) {
 				return
 			}
 			want := (flowFor + tc.statusDelay + tc.positionDelay).Seconds()
-			if p.state != "playing" || !p.stuck || p.at != want || p.ticked != now {
+			if p.state != "playing" || !p.heard.stuck || p.pos.at != want || p.pos.ticked != now {
 				t.Errorf("fresh run: state=%s local=%v position=%g (want %g) tick=%s (want %s)",
-					p.state, p.stuck, p.at, want, p.ticked, now)
+					p.state, p.heard.stuck, p.pos.at, want, p.pos.ticked, now)
 			}
 		})
 	}
@@ -343,9 +343,9 @@ func TestStalledStreamKeepsTheQueueCheckpoint(t *testing.T) {
 	screen := &stage{say: looked{state: "LG_TRANSITIONING"}}
 	src := LibraryPrefix + "example:1"
 	positions := &Positions{Path: filepath.Join(dir, "positions.json")}
-	p := &queuePlayer{tv: tv{screen: screen}, state: "starting", mode: "stream", server: server,
+	p := &queuePlayer{tv: tv{screen: screen}, state: "starting", on: queueOn{mode: "stream", offset: 100, length: 200}, server: server,
 		attempt: &attempt{sent: sent, cancel: func() {}}, now: func() time.Time { return now },
-		items: []item{{Src: src}}, positions: positions, offset: 100, length: 200}
+		items: []item{{Src: src}}, positions: positions}
 	p.Poll()
 	p.savePosition()
 	if got := positions.Saved(src); got != 115 {
@@ -354,8 +354,8 @@ func TestStalledStreamKeepsTheQueueCheckpoint(t *testing.T) {
 
 	now = now.Add(2 * time.Second)
 	p.Poll()
-	if p.at != 117 {
-		t.Errorf("brief buffering reset the estimate: %g, want 117", p.at)
+	if p.pos.at != 117 {
+		t.Errorf("brief buffering reset the estimate: %g, want 117", p.pos.at)
 	}
 	now = now.Add(28 * time.Second)
 	p.Poll()
@@ -370,8 +370,8 @@ func TestStalledStreamKeepsTheQueueCheckpoint(t *testing.T) {
 	sent.fetches[flowFixtureIP] = sustainedFetch(now)
 	p.Poll()
 	p.savePosition()
-	if got := positions.Saved(src); p.at != 133 || got != 133 {
-		t.Errorf("resumed queue carried over time without flow: position=%g checkpoint=%d, want 133", p.at, got)
+	if got := positions.Saved(src); p.pos.at != 133 || got != 133 {
+		t.Errorf("resumed queue carried over time without flow: position=%g checkpoint=%d, want 133", p.pos.at, got)
 	}
 
 	now = now.Add(time.Minute)
@@ -398,8 +398,7 @@ func TestStalledBroadcastCannotLeadOrReplaceTheCheckpoint(t *testing.T) {
 			}
 		}, log: func(string, string) {}}
 	screen := &stage{say: looked{state: "LG_TRANSITIONING"}}
-	m := &member{g: g, name: "loading", tv: tv{screen: screen}, state: "starting", mode: "stream",
-		offset: 100, length: 200, ips: []string{flowFixtureIP}}
+	m := &member{g: g, name: "loading", tv: tv{screen: screen}, state: "starting", on: memberOn{mode: "stream", offset: 100, length: 200}, device: memberDevice{ips: []string{flowFixtureIP}}}
 	g.members = []*member{m}
 	m.look()
 	g.savePosition()
@@ -418,8 +417,8 @@ func TestStalledBroadcastCannotLeadOrReplaceTheCheckpoint(t *testing.T) {
 	}
 
 	join := &member{g: g, name: "late", tv: tv{screen: &stage{}}}
-	if err := join.load(true); err != nil || join.pending != 0 {
-		t.Errorf("late receiver used the stalled estimate: position=%g error=%v", join.pending, err)
+	if err := join.load(true); err != nil || join.asked.pending != 0 {
+		t.Errorf("late receiver used the stalled estimate: position=%g error=%v", join.asked.pending, err)
 	}
 
 	now = now.Add(30 * time.Second)
@@ -432,12 +431,12 @@ func TestStalledBroadcastCannotLeadOrReplaceTheCheckpoint(t *testing.T) {
 	if got := positions.Saved(src); g.where(m) != 133 || got != 133 {
 		t.Errorf("resumed leader carried over time without flow: position=%g checkpoint=%d, want 133", g.where(m), got)
 	}
-	if err := join.load(true); err != nil || join.pending != 133 {
-		t.Errorf("late receiver didn't use the resumed leader: position=%g error=%v", join.pending, err)
+	if err := join.load(true); err != nil || join.asked.pending != 133 {
+		t.Errorf("late receiver didn't use the resumed leader: position=%g error=%v", join.asked.pending, err)
 	}
 
 	now = now.Add(flowGap + time.Second)
-	healthy := &member{g: g, name: "healthy", state: "playing", mode: "direct", at: 42, seen: now}
+	healthy := &member{g: g, name: "healthy", state: "playing", on: memberOn{mode: "direct"}, pos: memberPosition{at: 42, seen: now}}
 	g.members = append(g.members, healthy)
 	if err := g.resync(); err != nil || g.from != 42 {
 		t.Errorf("resync didn't use the healthy receiver: position=%g error=%v", g.from, err)
@@ -453,15 +452,14 @@ func TestSharedConversionFailureBeatsEstimatedEnd(t *testing.T) {
 			g := &broadcast{now: func() time.Time { return now }, ctx: context.Background(), server: &Server{},
 				formats: map[bool]*format{false: {sent: sent}}, changed: func() {}, log: func(string, string) {}}
 			screen := &stage{say: looked{state: "PLAYING"}, at: 15}
-			m := &member{g: g, tv: tv{screen: screen}, state: "starting", mode: "stream",
-				offset: 120, length: 150, ips: []string{flowFixtureIP}}
+			m := &member{g: g, tv: tv{screen: screen}, state: "starting", on: memberOn{mode: "stream", offset: 120, length: 150}, device: memberDevice{ips: []string{flowFixtureIP}}}
 			if estimated {
 				screen.say.state, screen.at = "LG_TRANSITIONING", 0
 			}
 			m.look()
 			m.look()
-			if m.state != "playing" || m.at != 135 || m.stuck != estimated {
-				t.Fatalf("before failure: state=%s position=%g local=%v", m.state, m.at, m.stuck)
+			if m.state != "playing" || m.pos.at != 135 || m.heard.stuck != estimated {
+				t.Fatalf("before failure: state=%s position=%g local=%v", m.state, m.pos.at, m.heard.stuck)
 			}
 
 			shared.done, shared.failed = true, true
@@ -486,11 +484,10 @@ func TestResumingAllowsBriefBufferingWithoutFreshFlow(t *testing.T) {
 	clock := func() time.Time { return now }
 	expired := flowClock{until: now.Add(-time.Second)}
 	screen := &stage{say: looked{state: "LG_TRANSITIONING"}}
-	p := &queuePlayer{tv: tv{screen: screen}, state: "paused", at: 65, now: clock,
-		saved: now, ticked: now, stuck: true, flow: expired}
+	p := &queuePlayer{tv: tv{screen: screen}, state: "paused", pos: queuePosition{at: 65, ticked: now, flow: expired}, now: clock,
+		saves: queueSaves{last: now}, heard: heard{stuck: true}}
 	g := &broadcast{now: clock, changed: func() {}}
-	m := &member{g: g, tv: tv{screen: screen}, state: "paused", at: 65, seen: now, stuck: true,
-		flow: expired, owes: true}
+	m := &member{g: g, tv: tv{screen: screen}, state: "paused", pos: memberPosition{at: 65, seen: now, flow: expired}, heard: heard{stuck: true}, asked: memberAsked{owes: true}}
 	g.members = []*member{m}
 	if err := p.Do("resume", nil, nil); err != nil {
 		t.Fatal(err)
@@ -502,8 +499,8 @@ func TestResumingAllowsBriefBufferingWithoutFreshFlow(t *testing.T) {
 		now = now.Add(2 * time.Second)
 		p.Poll()
 		m.look()
-		if p.at != want || g.where(m) != want {
-			t.Errorf("buffered resume positions: queue=%g broadcast=%g, want %g", p.at, g.where(m), want)
+		if p.pos.at != want || g.where(m) != want {
+			t.Errorf("buffered resume positions: queue=%g broadcast=%g, want %g", p.pos.at, g.where(m), want)
 		}
 		if p.positionTrusted() || g.leader() != nil {
 			t.Error("resuming made a position usable without any fresh stream evidence")
