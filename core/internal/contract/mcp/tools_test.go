@@ -238,7 +238,7 @@ func TestToolEnvironment(t *testing.T) {
 	}
 	same(t, v.Env["PATH"], f.Path("bin")+string(os.PathListSeparator)+f.Path("install/bin"))
 	same(t, v.Env["HOME"], f.Dir)
-	for _, name := range []string{"RIMOKON_SCRIPT", "BEAM_CORE_DECLINED", "BEAM_ERRFILE", "BEAM_LOG_CMD", "BEAM_LOG_START", "BEAM_CORE_API_SEEN"} {
+	for _, name := range []string{"BEAM_SCRIPT", "BEAM_CORE_DECLINED", "BEAM_ERRFILE", "BEAM_LOG_CMD", "BEAM_LOG_START", "BEAM_CORE_API_SEEN"} {
 		if _, ok := v.Env[name]; ok {
 			t.Errorf("tool inherited %s", name)
 		}

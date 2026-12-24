@@ -392,9 +392,9 @@ func TestDirectedAcceptanceAllJourneysOnFakeDevices(t *testing.T) {
 	if err != nil {
 		t.Fatalf("directed acceptance: %v\n%s\n%s", err, out.String(), diagnostic.String())
 	}
-	same(t, strings.Count(out.String(), "PASS "), 22)
+	same(t, strings.Count(out.String(), "PASS "), 23)
 	includes(t, out.String(), "PASS cast_a_queue_next_jump_and_prev")
-	includes(t, out.String(), "summary: 21 passed, 0 failed, 0 skipped\n")
+	includes(t, out.String(), "summary: 22 passed, 0 failed, 0 skipped\n")
 	if strings.Contains(out.String(), "SKIP ") {
 		t.Fatalf("unexpected fake-device skip: %s", out.String())
 	}
@@ -1109,7 +1109,7 @@ func TestDirectedRunSelectsJourneysByName(t *testing.T) {
 	for _, j := range selectJourneys(directedJourneys, intent.run) {
 		names = append(names, j.name)
 	}
-	same(t, names, []string{"mute_and_unmute", "cast_a_file_and_stop", "cast_a_queue_next_jump_and_prev", "cast_a_link_and_stop", "web_cast_with_the_token", "cast_right_after_wake_on_lan"})
+	same(t, names, []string{"mute_and_unmute", "cast_a_file_and_stop", "cast_a_queue_next_jump_and_prev", "cast_a_link_and_stop", "cast_a_broadcast_and_stop", "web_cast_with_the_token", "cast_right_after_wake_on_lan"})
 	same(t, len(selectJourneys(directedJourneys, nil)), len(directedJourneys))
 	for _, bad := range []string{"(", "[a", `\`} {
 		values["RIMOKON_E2E_RUN"] = bad
@@ -1219,16 +1219,13 @@ func TestEachJourneyQuitsTheCaster(t *testing.T) {
 			if err = r.Run(ctx, "cast", video); err != nil {
 				return err
 			}
-			_, err = waitPlaying(ctx, r, 60*time.Second)
-			return err
-		}},
-		{"finds_no_caster", func(ctx context.Context, r *runner, _ io.Writer) error {
-			status, err := r.castStatus(ctx)
-			if err != nil {
+			if _, err = waitPlaying(ctx, r, 60*time.Second); err != nil {
 				return err
 			}
-			return expect(status.Index == -1 && len(status.Queue) == 0 && status.State == "idle",
-				fmt.Sprintf("the caster from the journey before still runs: %s, %d queued", status.State, len(status.Queue)))
+			return expect(casterRuns(r), "a cast plays, and no caster answers")
+		}},
+		{"finds_no_caster", func(_ context.Context, r *runner, _ io.Writer) error {
+			return expect(!casterRuns(r), "the caster from the journey before still runs")
 		}},
 	}
 	if err := runJourneys(context.Background(), f.intent, f.sources, f.parent, &out, &diag, cases); err != nil {
@@ -1236,6 +1233,17 @@ func TestEachJourneyQuitsTheCaster(t *testing.T) {
 	}
 	includes(t, out.String(), "PASS leaves_a_cast_playing\nRUN finds_no_caster\nPASS finds_no_caster\n")
 	f.verify(t, before)
+}
+
+// casterRuns is whether a caster answers in the run's own scratch. Not by cast status: with none running,
+// that says what a new one would start with (#788).
+func casterRuns(r *runner) bool {
+	c, err := net.Dial("unix", filepath.Join(r.env["XDG_RUNTIME_DIR"], "cast", "control.sock"))
+	if err != nil {
+		return false
+	}
+	c.Close()
+	return true
 }
 
 // The simulator tests shorten the waits a real TV needs (TestMain); the
