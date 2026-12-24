@@ -30,10 +30,12 @@ func TestPairSaysWhy(t *testing.T) {
 		h.tvs("living", tvSettings("living", "lg", shut.Host()))
 		r := h.Beam("pair")
 		if r.Code != 1 || r.Out != "" || !strings.HasPrefix(r.Err, "lgtv: TV at "+shut.Host()+" not reachable (") ||
-			!strings.HasSuffix(r.Err, "\nThe TV's address answers, but refuses the remote's port.\n"+
+			strings.Count(r.Err, "Try: ") != 1 || // the advice's
+			!strings.HasSuffix(r.Err, ").\nThe TV's address answers, but refuses the remote's port.\n"+
 				"Likely: LG Connect Apps (or Mobile TV On) is off, or the TV is in standby.\n"+
 				"Try: turn the TV on, then check that setting under Network.\n") {
 			t.Errorf("exit %d, %q, %q", r.Code, r.Out, r.Err)
 		}
+		h.Beam("vol").WantMatch(1, "", unreachable(shut.Host())) // which has no advice to add
 	})
 }

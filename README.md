@@ -306,7 +306,7 @@ To update: `git pull && ./install.sh`; the caster's background service picks up 
 
 ## Learn more
 
-- **[AI agents](docs/using-beam.md#from-an-ai-agent)**: a skill and an MCP server for Claude Desktop, Cursor and VS Code
+- **[AI agents](docs/using-beam.md#from-an-ai-agent)**: `rimokon agents install` adds the skill for Claude Code, Codex, Gemini CLI and OpenCode, and prints the MCP settings for Claude Desktop, Cursor and VS Code
 - **[The website](https://rimokon.dev/)**: the tour, with a demo
 - **[Installing Rimokon](docs/install.md)**: what it needs, tab completion, and how to update from an older version
 - **[Using Rimokon](docs/using-beam.md)**: several TVs and speakers, scenes, media keys, your phone as a remote, AI agents, every command

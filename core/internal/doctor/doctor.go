@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/eyadsibai/rimokon/core/internal/agents"
 	"github.com/eyadsibai/rimokon/core/internal/py"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 	"github.com/eyadsibai/rimokon/core/internal/shared/discover"
@@ -139,6 +140,13 @@ func (d *Doctor) Run(ctx context.Context) *Report {
 	r := &Report{}
 	r.add("beam", OK, "version", version.Current(), "")
 	d.checkHomebrew(ctx, r)
+	targets, _ := agents.Targets(nil)
+	agents.Skills(targets, "status", func(name, path, state string, err error) {
+		if state == "out of date" {
+			agent, _, _ := strings.Cut(name, ",")
+			r.add("agents", Warn, agent+" skill", state, "rimokon agents install "+agent)
+		}
+	})
 	logPath := rimokonlog.Path() // before DevMode, which may set what the config sets, XDG_STATE_HOME too
 	h := d.checkConfig(r)
 	d.checkTools(r)
