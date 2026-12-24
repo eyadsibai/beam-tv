@@ -218,8 +218,8 @@ func TestExplainIncompleteAndRefusal(t *testing.T) {
 	}
 	h.ConfigTOML("[tv.living]\nhost = '127.0.0.9'\n")
 	noKind := readExplain(t, h.Beam("explain", "--json", "vol", "20"), 0)
-	if noKind.Complete || len(noKind.Targets) != 1 || noKind.Targets[0].AddressSource != "unconfigured" {
-		t.Errorf("missing kind uses ordinary LG fallback: %+v", noKind)
+	if !noKind.Complete || len(noKind.Targets) != 1 || noKind.Targets[0].Name != "living" || noKind.Targets[0].AddressSource != "configured" {
+		t.Errorf("a TV with an address and no kind isn't the LG at it: %+v", noKind)
 	}
 	h.ConfigTOML("default = 'box'\n[tv.box]\nkind = 'dlna'\nhost = '127.0.0.9'\n")
 	refusal := readExplain(t, h.Beam("explain", "--json", "app", "netflix"), 1)
