@@ -155,25 +155,31 @@ func TestWindowHelp(t *testing.T) {
 
 func TestWindowFindsPackagedApp(t *testing.T) {
 	linuxOnly(t)
-	h := choicesHome(t).Without("BEAM_APP_DIR")
-	prefix := h.Path("install/usr")
-	bin := filepath.Join(prefix, "lib/beam-tv/bin")
-	app := filepath.Join(prefix, "share/beam-tv/apps/linux")
-	for _, dir := range []string{bin, app} {
-		if err := os.MkdirAll(dir, 0700); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := os.Link(h.Path("install/bin/beam"), filepath.Join(bin, "beam")); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(app, "shell.qml"), []byte("// stand-in\n"), 0644); err != nil {
-		t.Fatal(err)
-	}
-	h.Run("../install/usr/lib/beam-tv/bin/beam", "remote", "--window").Want(0, "", "")
-	got, err := os.ReadFile(h.Path("choices"))
-	if err != nil || string(got) != "-p "+app+" ipc call beam open remote||\n" {
-		t.Errorf("packaged app: %q (%v)", got, err)
+	for _, tc := range []struct{ name, bin, app string }{
+		{"AUR, Homebrew and Nix", "lib/beam-tv/bin", "share/beam-tv/apps/linux"},
+		{".deb and .rpm (#773)", "bin", "share/rimokon/apps/linux"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := choicesHome(t).Without("BEAM_APP_DIR")
+			prefix := h.Path("install/usr")
+			bin, app := filepath.Join(prefix, tc.bin), filepath.Join(prefix, tc.app)
+			for _, dir := range []string{bin, app} {
+				if err := os.MkdirAll(dir, 0700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := os.Link(h.Path("install/bin/beam"), filepath.Join(bin, "beam")); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(app, "shell.qml"), []byte("// stand-in\n"), 0644); err != nil {
+				t.Fatal(err)
+			}
+			h.Run("../install/usr/"+tc.bin+"/beam", "remote", "--window").Want(0, "", "")
+			got, err := os.ReadFile(h.Path("choices"))
+			if err != nil || string(got) != "-p "+app+" ipc call beam open remote||\n" {
+				t.Errorf("packaged app: %q (%v)", got, err)
+			}
+		})
 	}
 }
 
@@ -203,7 +209,7 @@ func TestWindowMissingApp(t *testing.T) {
 		if runtime.GOOS == "darwin" {
 			h.Beam(args...).Want(1, "", macMessage)
 		} else {
-			h.Beam(args...).Want(5, "", "beam: the remote app isn't installed (share/beam-tv/apps/linux); update or reinstall Rimokon\n")
+			h.Beam(args...).Want(5, "", "beam: the remote app isn't installed; update or reinstall Rimokon\n")
 		}
 	}
 }
