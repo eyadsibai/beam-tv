@@ -228,6 +228,7 @@ type words struct {
 	fault              string     // DLNA volume requests fail, saying this
 	rejectUnknownToken bool       // refuse an unknown token before accepting a new pairing
 	tlsDelayMS         int        // after coming on, its TLS port opens this much later
+	noTokenAuth        bool       // TokenAuthSupport is false in its device info
 }
 
 // Start starts the TV; it's listening once Start returns.
@@ -401,6 +402,7 @@ func checkPairing(v string) error {
 //   - "refuse": true: the DLNA player refuses every video;
 //   - "forget": true: every client it knew is a new one; "clear": true: what clients did goes.
 //   - "reject_unknown_token": true: reject an unknown token, but permit pairing without one.
+//   - "token_auth": false: its device info says that it gives no tokens (which issue_token decides);
 //   - "tls_delay_ms": n: when it comes on from standby, its TLS port (the remote, and the REST
 //     app API on it) takes connections only n ms later, as a TV that's still starting.
 func (s *Sim) Set(changes map[string]any) error {
@@ -440,6 +442,10 @@ func (s *Sim) set(changes *py.Object) error {
 			}
 		case "issue_token":
 			err = simkit.SetBool(k, v, &st.IssueToken)
+		case "token_auth":
+			gives := true
+			err = simkit.SetBool(k, v, &gives)
+			says.noTokenAuth = !gives
 		case "garbled":
 			st.Garbled = nil
 			if g, _ := v.(string); g == "text" || g == "no_device" {
@@ -611,6 +617,7 @@ func (s *Sim) deviceInfo(w http.ResponseWriter, r *http.Request, _ string) {
 	s.mu.Lock()
 	s.asked++
 	silent, garbled, power := slices.Contains(s.st.Silent, "rest"), s.st.Garbled, s.st.Power
+	gives := strconv.FormatBool(!s.says.noTokenAuth)
 	s.mu.Unlock()
 	if silent { // until the client gives up
 		select {
@@ -624,7 +631,7 @@ func (s *Sim) deviceInfo(w http.ResponseWriter, r *http.Request, _ string) {
 		return
 	}
 	device := simkit.Dict("FrameTVSupport", "false", "GamePadSupport", "true", "ImeSyncedSupport", "true",
-		"Language", "en_US", "OS", "Tizen", "PowerState", power, "TokenAuthSupport", "true", "VoiceSupport", "true",
+		"Language", "en_US", "OS", "Tizen", "PowerState", power, "TokenAuthSupport", gives, "VoiceSupport", "true",
 		"WallScreenRatio", "0", "WallService", "false", "countryCode", "US", "description", "Samsung DTV RCR",
 		"developerIP", "0.0.0.0", "developerMode", "0", "duid", s.udn, "firmwareVersion", "Unknown",
 		"id", s.udn, "ip", s.opts.Host, "model", "21_PONTUSM_UHD", "modelName", s.opts.Model, "name", s.opts.Name,

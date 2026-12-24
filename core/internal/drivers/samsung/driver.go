@@ -30,7 +30,6 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/shared/dlna"
 	"github.com/eyadsibai/rimokon/core/internal/shared/jsonv"
 	"github.com/eyadsibai/rimokon/core/internal/shared/keypress"
-	"github.com/eyadsibai/rimokon/core/internal/shared/pair"
 	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
 	"github.com/eyadsibai/rimokon/core/internal/shared/wol"
 )
@@ -215,21 +214,6 @@ type session struct {
 // notReachable is a TV none of whose ports answered.
 func notReachable(host string) error {
 	return device.Errorf(device.ErrUnreachable, fmt.Sprintf("TV at %s not reachable. Is it on? Try: rimokon on", host))
-}
-
-// notPaired says that the TV at h won't take keys from here, which it isn't asked: there's no token for
-// it, though it gives them out, or it has refused the one there is.
-func (d *Driver) notPaired(h string, dev *jsonv.Object) bool {
-	file := d.mainToken()
-	if d.elsewhere() {
-		file = overrideToken(h)
-	}
-	token, ok := pair.Load(file)
-	if !ok && !d.elsewhere() { // one paired by its address, before it was set up (tokenFile moves it)
-		token, _ = pair.Load(overrideToken(d.host))
-	}
-	gives := dev.Get("TokenAuthSupport")
-	return pair.NotPaired(file, token, h) && (token != "" || gives == "true" || gives == true)
 }
 
 // Status is the TV's name and model and its power state, from REST, then its volume, from

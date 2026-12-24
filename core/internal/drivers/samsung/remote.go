@@ -203,8 +203,10 @@ func (s *session) open(ctx context.Context) (*channel, error) {
 	case device.PairIfNeeded:
 		token, _ = pair.Load(tokenFile)
 	}
-	if !pair.MayAsk(ctx) && pair.NotPaired(tokenFile, token, h) {
-		return nil, &remoteErr{device.ErrNotPaired, "not paired"}
+	if !pair.MayAsk(ctx) {
+		if err := s.d.wouldAsk(ctx, tokenFile, token, h); err != nil {
+			return nil, err
+		}
 	}
 	rimokonlog.NoteSecret(token)
 	c, issued, err := s.connectRemote(ctx, h, token, tokenFile)
@@ -246,11 +248,14 @@ func (s *session) connectRemote(ctx context.Context, h, token, tokenFile string)
 	c := &channel{conn: conn, link: keypress.NewLink(conn.NetConn()), msgs: make(chan string, 256), done: make(chan struct{})}
 	go c.read()
 	issued, err := s.handshake(ctx, c, wait, tokenFile)
-	if s.pairInto == "" { // (place does it for a pairing)
-		if errors.Is(err, errDenied) || errors.Is(err, device.ErrPairPromptTimeout) {
+	if s.pairInto == "" { // (a pairing does it itself)
+		switch {
+		case saysNo(err):
 			pair.Refused(tokenFile, token, h)
-		} else if err == nil {
-			pair.Taken(tokenFile, cmp.Or(issued, token), h)
+		case err == nil && cmp.Or(issued, token) != "":
+			pair.Taken(tokenFile)
+		case err == nil:
+			s.d.noteLetIn(ctx, tokenFile, h)
 		}
 	}
 	if err != nil {

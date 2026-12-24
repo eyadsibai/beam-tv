@@ -399,7 +399,7 @@ func (tv *TV) awaitRegistration(quiet bool, keyfile string, wait time.Duration) 
 			if err := pair.Save(keyfile, key); err != nil {
 				return fmt.Errorf("can't save the pairing key: %v", err)
 			}
-			pair.Taken(keyfile, key, tv.host)
+			pair.Taken(keyfile)
 			return nil
 		}
 		prompts := py.AsObject(msg.Get("payload")).Get("pairingType") == "PROMPT"
