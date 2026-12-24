@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"slices"
@@ -24,6 +25,27 @@ func notifyForm(words []string) ([]string, bool) {
 		return words[1:], true
 	}
 	return nil, false
+}
+
+// wakeOption takes --wake out of a message's words: one before "--" is the option.
+func wakeOption(args []string) (rest []string, wake bool) {
+	before, _ := splitAtDelimiter(args)
+	at := slices.Index(before, "--wake")
+	if at < 0 {
+		return args, false
+	}
+	return slices.Delete(slices.Clone(args), at, at+1), true
+}
+
+const wakeNote = "--wake may turn the TV on"
+
+// wakeFirst turns the TV on for a message, when it's off.
+func (c *command) wakeFirst(ctx context.Context, direct bool) error {
+	w, ok := c.drv.(device.MessageWaker)
+	if !ok {
+		return device.Unsupported("turn on for a message")
+	}
+	return w.WakeForMessage(ctx, direct, func(msg string) { fmt.Fprintln(c.stdout, msg) })
 }
 
 func notificationFromStdin(args []string) bool {
@@ -89,6 +111,7 @@ func (c *command) notify(ctx context.Context, args []string) int {
 	if !ok {
 		return c.cantDo("show a message")
 	}
+	args, wake := wakeOption(args)
 	msg, err := notificationText(args, os.Stdin)
 	if err != nil {
 		if errors.Is(err, errNotifyUsage) {
@@ -96,9 +119,13 @@ func (c *command) notify(ctx context.Context, args []string) int {
 		}
 		return c.usage(err.Error())
 	}
-	if notificationFromStdin(args) {
+	direct := notificationFromStdin(args)
+	if wake {
+		err = c.wakeFirst(ctx, direct)
+	}
+	if err == nil && direct {
 		err = n.NotifyDirect(ctx, msg)
-	} else {
+	} else if err == nil {
 		err = n.Notify(ctx, msg)
 	}
 	if err != nil {

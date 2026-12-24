@@ -519,8 +519,9 @@ func (d *Driver) wokenUp(ctx context.Context, host string, foreground bool) bool
 var wakeWait, wakeEvery = 60 * time.Second, 2 * time.Second
 
 var errNoAnswerOff = errors.New("the TV doesn't answer; is it on?")
-var errDidntWake = errors.New("the TV didn't turn on; is Turn on via Wi-Fi on in its settings " +
-	"(General > Devices > TV Management)?")
+var errDidntWake = errors.New("the TV didn't turn on; " + wifiHint)
+
+const wifiHint = "is Turn on via Wi-Fi on in its settings (General > Devices > TV Management)?"
 
 const wakingUp = "the TV is off: turning it on"
 

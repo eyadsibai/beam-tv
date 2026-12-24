@@ -165,8 +165,13 @@ func (c tvConf) withHost(ctx context.Context, use func(string) error) error {
 func (c tvConf) findHost() (string, error) {
 	var host string
 	err := c.withHost(context.Background(), func(candidate string) error {
-		if candidate == c.host && override() == "" && config.NormMAC(c.mac) != "" && c.mismatch(macOf(candidate)) {
-			return errOtherLG
+		if candidate == c.host && config.NormMAC(c.mac) != "" {
+			if override() != "" { // not probed yet, so the neighbour table may not have it
+				knock(candidate)
+			}
+			if c.mismatch(macOf(candidate)) {
+				return errOtherLG
+			}
 		}
 		host = candidate
 		return nil

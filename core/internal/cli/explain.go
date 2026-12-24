@@ -293,6 +293,9 @@ func (b *beam) explainWords(words []string, snapshot config.DispatchSettings, ou
 			}
 		}
 	default:
+		if _, wake := wakeOption(l.rest); wake && o == opNotify {
+			plan.Notes = append(plan.Notes, wakeNote)
+		}
 		plan.Incomplete("command capability depends on the selected TV and its runtime state")
 	}
 	if target.AddressSource == "unconfigured" {
