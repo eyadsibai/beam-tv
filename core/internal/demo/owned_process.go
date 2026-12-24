@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"runtime"
 	"syscall"
 	"time"
 
@@ -24,7 +25,9 @@ func signalOwned(cmd *exec.Cmd, group bool, signal syscall.Signal) error {
 	var err error
 	if group {
 		err = syscall.Kill(-cmd.Process.Pid, signal)
-		if errors.Is(err, syscall.ESRCH) {
+		// macOS says EPERM when everything in the group has ended and only waits to be reaped, where Linux
+		// takes the signal. The group is this program's own, so nothing else can be behind it.
+		if errors.Is(err, syscall.ESRCH) || runtime.GOOS == "darwin" && errors.Is(err, syscall.EPERM) {
 			err = nil
 		}
 	}
