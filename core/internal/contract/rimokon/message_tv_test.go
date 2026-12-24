@@ -128,41 +128,43 @@ func TestMessageDLNAExpires(t *testing.T) {
 }
 
 func TestMessageCastOwnership(t *testing.T) {
-	for _, takeover := range []bool{false, true} {
-		h := contract.New(t)
-		tv := contract.NewSim(t, func() (contract.Simulator, error) {
-			return castsim.Start(castsim.Options{Host: contract.Loopback(t, castsim.CastPort, castsim.HTTPSPort, castsim.HTTPPort)})
-		})
-		h = h.With("NO_PROXY="+tv.Host(), "no_proxy="+tv.Host())
-		h.ConfigTOML("default='den'\n[cast]\ndlna_port=0\n[tv.den]\nkind='chromecast'\nhost=" + contract.TOMLString(tv.Host()) + "\n")
-		messageRenderer(t, h)
-		p := h.Start("message", "Dinner")
-		waitScreen(t, h, p, "Showing message")
-		if takeover {
-			tv.Set(map[string]any{"foreign": "load"})
-		}
-		h.Beam("message", "--clear").Want(0, "", "")
-		if r := p.Wait(); r.Code != 0 {
-			t.Fatalf("cast: %+v", r)
-		}
-		var st struct {
-			Messages []struct{ NS, Type string }
-			Media    struct{ State string }
-		}
-		tv.State(&st)
-		var actions []string
-		for _, m := range st.Messages {
-			if m.NS == "media" && m.Type != "GET_STATUS" {
-				actions = append(actions, m.Type)
+	for name, takeover := range map[string]bool{"ours": false, "taken over": true} {
+		t.Run(name, func(t *testing.T) {
+			h := contract.New(t)
+			tv := contract.NewSim(t, func() (contract.Simulator, error) {
+				return castsim.Start(castsim.Options{Host: contract.Loopback(t, castsim.CastPort, castsim.HTTPSPort, castsim.HTTPPort)})
+			})
+			h = h.With("NO_PROXY="+tv.Host(), "no_proxy="+tv.Host())
+			h.ConfigTOML("default='den'\n[cast]\ndlna_port=0\n[tv.den]\nkind='chromecast'\nhost=" + contract.TOMLString(tv.Host()) + "\n")
+			messageRenderer(t, h)
+			p := h.Start("message", "Dinner")
+			waitScreen(t, h, p, "Showing message")
+			if takeover {
+				tv.Set(map[string]any{"foreign": "load"})
 			}
-		}
-		want := []string{"LOAD", "PAUSE"}
-		if !takeover {
-			want = append(want, "STOP")
-		}
-		if !slices.Equal(actions, want) || takeover && st.Media.State != "PLAYING" {
-			t.Fatalf("Cast effects %v, state %s", actions, st.Media.State)
-		}
+			h.Beam("message", "--clear").Want(0, "", "")
+			if r := p.Wait(); r.Code != 0 {
+				t.Fatalf("cast: %+v", r)
+			}
+			var st struct {
+				Messages []struct{ NS, Type string }
+				Media    struct{ State string }
+			}
+			tv.State(&st)
+			var actions []string
+			for _, m := range st.Messages {
+				if m.NS == "media" && m.Type != "GET_STATUS" {
+					actions = append(actions, m.Type)
+				}
+			}
+			want := []string{"LOAD", "PAUSE"}
+			if !takeover {
+				want = append(want, "STOP")
+			}
+			if !slices.Equal(actions, want) || takeover && st.Media.State != "PLAYING" {
+				t.Fatalf("Cast effects %v, state %s", actions, st.Media.State)
+			}
+		})
 	}
 }
 
@@ -233,12 +235,13 @@ func TestMessageSamsungStandby(t *testing.T) {
 	h.Beam("message", "Dinner").Want(3, "", "samsungtv: the den TV is off, so the message wasn't shown. To turn it on: rimokon -t den on\n")
 }
 
+const nobody = "127.0.0.9" // a loopback address nothing answers on
+
 func TestMessageCastHostWinsOverDriverAddress(t *testing.T) {
 	h, tv := screenHome(t)
 	must(t, tv.Set(map[string]any{"power": "Screen Off"}))
 	h.ForbidTools("ffmpeg")
-	other := contract.Loopback(t, lg.Ports...)
-	h.With("CAST_HOST="+tv.Host(), "LGTV_HOST="+other).Beam("message", "Dinner").
+	h.With("CAST_HOST="+tv.Host(), "LGTV_HOST="+nobody).Beam("message", "Dinner").
 		Want(3, "", "lgtv: the living TV has its picture off, so the message wasn't shown. To turn it on: rimokon -t living tv screen on\n")
 }
 
@@ -268,7 +271,7 @@ func TestMessageRefusesAnotherLGAtTheSavedAddress(t *testing.T) {
 			case "both":
 				h = h.With("CAST_HOST="+tv.Host(), "LGTV_HOST="+tv.Host())
 			case "different LG override":
-				h = h.With("CAST_HOST="+tv.Host(), "LGTV_HOST="+contract.Loopback(t, lg.Ports...))
+				h = h.With("CAST_HOST="+tv.Host(), "LGTV_HOST="+nobody)
 			case "no key":
 				must(t, os.Remove(h.Path("config/beam/keys/living.lg-client-key")))
 				h = h.With("CAST_HOST=" + tv.Host())
@@ -287,11 +290,11 @@ func TestMessageCastDeliveryBoundary(t *testing.T) {
 	for _, phase := range []string{"unreachable", "unreachable DLNA", "refused after load"} {
 		t.Run(phase, func(t *testing.T) {
 			h := contract.New(t)
-			host := contract.Loopback(t, castsim.CastPort, castsim.HTTPSPort, castsim.HTTPPort)
-			kind := "chromecast"
+			kind, ports := "chromecast", []int{castsim.CastPort, castsim.HTTPSPort, castsim.HTTPPort}
 			if phase == "unreachable DLNA" {
-				host, kind = contract.Loopback(t, 1900), "dlna"
+				kind, ports = "dlna", []int{1900}
 			}
+			host := contract.Loopback(t, ports...)
 			h.ConfigTOML("default='den'\n[cast]\ndlna_port=0\n[tv.den]\nkind='" + kind + "'\nhost=" + contract.TOMLString(host) + "\n")
 			messageRenderer(t, h)
 			if phase != "refused after load" {
