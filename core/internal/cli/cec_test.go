@@ -209,3 +209,39 @@ func TestAnotherWriteErrorIsntAReaderGone(t *testing.T) {
 		t.Errorf("exit %d, want the command's own", code)
 	}
 }
+
+// explain says so too, with the command's exit code, whatever the command is (dispatch's order).
+func TestExplainWhereATVWorks(t *testing.T) {
+	was := supportedHere
+	t.Cleanup(func() { supportedHere = was })
+	supportedHere = func(kind string) error {
+		if kind == "cec" {
+			return errors.New("needs Linux")
+		}
+		return nil
+	}
+	sandbox(t, "default = 'desk'\n[tv.desk]\nkind = 'cec'\nhost = 'auto'\n[tv.den]\nkind = 'dlna'\nhost = '127.250.250.250'\n")
+	for _, c := range []struct {
+		args string
+		code int
+		says bool
+	}{
+		{"app x", 1, true},
+		{"vol 5", 1, true},
+		{"off", 1, true},
+		{"key up", 1, true},
+		{"tv dance", 1, true},
+		{"tv screen off", 1, true},
+		{"status", 0, false},     // says it itself, and exits 0
+		{"tv --help", 0, false},  // its help is shown everywhere
+		{"apps --all", 0, false}, // beam's own: the TV would be asked
+		{"notify hi", 2, false},  // an LG TV's alone, refused before any driver is asked
+		{"-t den vol 5", 0, false},
+	} {
+		var out bytes.Buffer
+		b := &beam{stdout: &out, stderr: &bytes.Buffer{}}
+		if code := b.explain(strings.Fields(c.args), ""); code != c.code || strings.Contains(out.String(), "needs Linux") != c.says {
+			t.Errorf("explain %s: exit %d, %q", c.args, code, out.String())
+		}
+	}
+}
