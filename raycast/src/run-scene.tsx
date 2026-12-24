@@ -20,26 +20,31 @@ export default function Command() {
         description="Create a scene in Rimokon's scenes folder. Use a simple name that does not conflict with a command."
         icon={Icon.Play}
       />
-      {data.scenes.map((scene) => (
-        <List.Item
-          key={scene}
-          title={scene}
-          icon={Icon.Play}
-          actions={
-            <ActionPanel>
-              <Action
-                title="Run Scene"
-                onAction={() =>
-                  run("Running scene", async () => {
-                    await rimokon.runScene(data.tv, scene);
-                    return "Scene completed";
-                  })
-                }
-              />
-            </ActionPanel>
-          }
-        />
-      ))}
+      <List.Section
+        title="Selected TV for lines that don't name a TV"
+        subtitle="Cast controls use the current player. CAST_HOST can redirect play."
+      >
+        {data.scenes.map((scene) => (
+          <List.Item
+            key={scene}
+            title={scene}
+            icon={Icon.Play}
+            actions={
+              <ActionPanel>
+                <Action
+                  title="Run Scene"
+                  onAction={() =>
+                    run("Running scene", async () => {
+                      await rimokon.runScene(data.tv, scene);
+                      return "Scene completed";
+                    })
+                  }
+                />
+              </ActionPanel>
+            }
+          />
+        ))}
+      </List.Section>
     </List>
   );
 }

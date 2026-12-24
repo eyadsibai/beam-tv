@@ -49,7 +49,7 @@
     {
       "name": "run-scene",
       "title": "Run Scene",
-      "description": "Run a configured Rimokon scene on a TV.",
+      "description": "Use the selected TV for TV commands on lines that don't name a TV. Cast controls use the current player. CAST_HOST can override the cast play destination.",
       "mode": "view"
     },
     {
