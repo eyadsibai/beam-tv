@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
-# No installed CLI, accounts or LAN. Accept the namespace guard in either
-# spelling while the repo's own test tools move to the new name.
-if [[ ${RIMOKON_NO_DISCOVERY:-${BEAM_NO_DISCOVERY:-}} != 1 || ${RIMOKON_TEST_OWN_NETWORK:-${RIMOKON_TEST_OWN_NETWORK:-}} != 1 ]]; then
+# Never run the simulators without the isolated test network.
+if [[ ${RIMOKON_NO_DISCOVERY:-${BEAM_NO_DISCOVERY:-}} != 1 || ${RIMOKON_TEST_OWN_NETWORK:-} != 1 ]]; then
   echo 'Run through the sealed simulator test harness with discovery disabled and its own network.' >&2
   exit 2
 fi
@@ -12,9 +11,7 @@ repo=$PWD
 build=$(mktemp -d)
 trap 'rm -rf "$build"' EXIT
 cd core
-pkg=./cmd/rimokon
-[[ ! -d cmd/rimokon ]] || pkg=./cmd/rimokon
-go build -o "$build/rimokon" "$pkg"
+go build -o "$build/rimokon" ./cmd/rimokon
 "$build/rimokon" --version >/dev/null
 ln -s rimokon "$build/cast"
 go build -o "$build/lg-sim" ./cmd/lg-sim
