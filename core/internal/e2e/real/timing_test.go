@@ -351,7 +351,7 @@ func TestTimingJudgesASeekThenAPause(t *testing.T) {
 func TestTimingRunsOnlyByName(t *testing.T) {
 	r := &runner{root: "/private/scratch", intent: Intent{generic: true}}
 	clip := filepath.Join(r.root, "Videos", timingClipName)
-	commands := [][]string{{"cast", "seek", "90"}, {"cast", clip}}
+	commands := [][]string{{"cast", "seek", "90"}, {"cast", clip}, {"tv", "key", "PAUSE"}}
 	for _, args := range commands {
 		if allowedArgs(r, args) {
 			t.Errorf("allowed %q in a run that chose no journey", args)
@@ -369,12 +369,12 @@ func TestTimingRunsOnlyByName(t *testing.T) {
 			t.Errorf("refused %q", args)
 		}
 	}
-	for _, args := range [][]string{{"cast", "seek"}, {"cast", "seek", "-5"}, {"cast", "seek", "200"}, {"cast", "seek", "090"}, {"cast", "seek", "90", "x"}, {"cast", "pause", "x"}, {"cast", "/home/" + timingClipName}, {"cast", "toggle"}} {
+	for _, args := range [][]string{{"cast", "seek"}, {"cast", "seek", "-5"}, {"cast", "seek", "200"}, {"cast", "seek", "090"}, {"cast", "seek", "90", "x"}, {"cast", "pause", "x"}, {"cast", "/home/" + timingClipName}, {"cast", "toggle"}, {"tv", "key", "PLAY"}, {"tv", "key", "PAUSE", "PAUSE"}} {
 		if allowedArgs(r, args) {
 			t.Errorf("allowed %q", args)
 		}
 	}
-	for pattern, want := range map[string]int{"cast": 0, "timing": 5, "timing_of_starts": 1, "timing_of_pauses": 1, "timing_of_quick": 1, "timing_of_seeks": 2, "timing_of_seeks_then": 1} {
+	for pattern, want := range map[string]int{"cast": 0, "timing": 6, "timing_of_jumps": 1, "timing_of_starts": 1, "timing_of_pauses": 1, "timing_of_quick": 1, "timing_of_seeks": 2, "timing_of_seeks_then": 1} {
 		got := 0
 		for _, j := range selectJourneys(genericJourneys, regexp.MustCompile(pattern)) {
 			if strings.HasPrefix(j.name, "timing_") {
@@ -385,7 +385,7 @@ func TestTimingRunsOnlyByName(t *testing.T) {
 	}
 }
 
-// A pause, a seek, a prev, and a pause soon after a seek on the simulated LG. The real run takes 7 minutes.
+// A pause, a seek, a prev, and a pause soon after a seek on the simulated LG. The real run takes 9 minutes.
 func TestTimingOnFakeDevices(t *testing.T) {
 	f := setupFake(t)
 	before := f.tv.State()

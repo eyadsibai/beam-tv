@@ -48,10 +48,10 @@ separately authorized journeys. Each requires its own flag:
   It copies the saved token into scratch if present. The old opt-out
   `RIMOKON_E2E_SKIP_DEVMODE=1` suppresses this case.
 
-Five more run only when `RIMOKON_E2E_RUN` names them, as `RIMOKON_E2E_RUN=timing`
+Six more run only when `RIMOKON_E2E_RUN` names them, as `RIMOKON_E2E_RUN=timing`
 does: `timing_of_starts`, `timing_of_pauses`, `timing_of_quick_pauses`,
-`timing_of_seeks` and `timing_of_seeks_then_pauses`, about 8 minutes in all
-(1 to 2 each). They check `cast status` against the TV's own
+`timing_of_seeks`, `timing_of_seeks_then_pauses` and
+`timing_of_jumps_while_paused`, about 10 minutes in all (1 to 2 each). They check `cast status` against the TV's own
 clock (#666). Each casts a silent 200-second clip, and asks Beam and the TV's
 DLNA player where it is four times a second as it:
 
@@ -72,6 +72,12 @@ DLNA player where it is four times a second as it:
   Status never goes back, and follows the resumed TV as it does after a seek. An
   LG that starts 0.8 s late both times takes it back by two seconds, once: a
   known limit of #730, not a new fault.
+- jumps four times while paused: 6 s and 1 s after `cast pause`, and the same after
+  the PAUSE key of the TV's own remote. Each line says whether the TV took the jump,
+  where it then was and where it played on from (#782). When it refuses one, it's
+  asked once more, not through Beam, and the line has its own answer, such as
+  `HTTP 500, UPnP error 701`. A refusal isn't `WRONG`; Beam saying otherwise than what
+  the TV did is, and so is a TV the key didn't pause.
 
 Every sample goes to standard error as
 `e2e: sample <seconds> <beam or tv> <state> <second> <seconds to answer>`, then a

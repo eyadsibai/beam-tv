@@ -48,6 +48,7 @@ const timingHolds = 5 * time.Second
 // timing watches a cast's position: beam cast status beside the TV's own word (#666).
 type timing struct {
 	r       *runner
+	player  *dlna.Player // the TV's
 	began   time.Time
 	sent    atomic.Bool // beam cast has answered: there's a service to ask
 	playing atomic.Bool // cast status has said so once
@@ -221,7 +222,7 @@ func castStarts(n int) func(context.Context, *runner, io.Writer) error {
 func timed(run func(context.Context, *runner, io.Writer) error) func(context.Context, *runner, io.Writer) error {
 	return func(ctx context.Context, r *runner, diagnostic io.Writer) error {
 		if r.intent.run == nil {
-			return skipped{"set RIMOKON_E2E_RUN=timing to authorize the checks of cast status against the TV's own clock (about 8 minutes)"}
+			return skipped{"set RIMOKON_E2E_RUN=timing to authorize the checks of cast status against the TV's own clock (about 10 minutes)"}
 		}
 		r.env["CAST_DEBUG"] = "1"
 		defer delete(r.env, "CAST_DEBUG")
@@ -244,7 +245,7 @@ func timeCast(ctx context.Context, r *runner, diagnostic io.Writer, explains boo
 		return nil, err
 	}
 	defer func() { err = errors.Join(err, r.castCleanup(ctx)) }()
-	m = &timing{r: r, logged: r.logged(), began: time.Now()}
+	m = &timing{r: r, player: player, logged: r.logged(), began: time.Now()}
 	err = m.sample(ctx, player, func(ctx context.Context, m *timing) error {
 		if _, err := r.okWithin(ctx, 120*time.Second, "cast", video); err != nil {
 			return err
