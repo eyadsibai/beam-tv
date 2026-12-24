@@ -20,26 +20,28 @@ export default function Command() {
         description="Create a scene in Rimokon's scenes folder. Use a simple name that does not conflict with a command."
         icon={Icon.Play}
       />
-      {data.scenes.map((scene) => (
-        <List.Item
-          key={scene}
-          title={scene}
-          icon={Icon.Play}
-          actions={
-            <ActionPanel>
-              <Action
-                title="Run Scene"
-                onAction={() =>
-                  run("Running scene", async () => {
-                    await rimokon.runScene(data.tv, scene);
-                    return "Scene completed";
-                  })
-                }
-              />
-            </ActionPanel>
-          }
-        />
-      ))}
+      <List.Section title="The selected TV applies to lines that don't name a TV">
+        {data.scenes.map((scene) => (
+          <List.Item
+            key={scene}
+            title={scene}
+            icon={Icon.Play}
+            actions={
+              <ActionPanel>
+                <Action
+                  title="Run Scene"
+                  onAction={() =>
+                    run("Running scene", async () => {
+                      await rimokon.runScene(data.tv, scene);
+                      return "Scene completed";
+                    })
+                  }
+                />
+              </ActionPanel>
+            }
+          />
+        ))}
+      </List.Section>
     </List>
   );
 }

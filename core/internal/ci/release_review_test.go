@@ -367,6 +367,49 @@ func TestAURTestsAreStrictAndThePackageCheckIsShort(t *testing.T) {
 	}
 }
 
+// The checker comes from the workflow's commit. The files it inspects
+// must come from the target commit, even when repairing an older release.
+func fakeTagTree(t *testing.T, dir, sha, listing string) {
+	t.Helper()
+	testFile(t, filepath.Join(dir, "git"), `#!/bin/sh
+[ "$*" = "ls-tree -d --name-only `+sha+` -- raycast" ] || exit 2
+`+listing+"\n", 0o755)
+}
+
+func TestLinuxReleaseGateRaycastByTarget(t *testing.T) {
+	const sha = "a123456789abcdef0123456789abcdef01234567"
+	const tag = "v0.13.0"
+	for _, tc := range []struct {
+		name, listing, omit string
+		pass                bool
+	}{
+		{"before Raycast", "exit 0", "raycast-tests", true},
+		{"still needs e2e", "exit 0", "raycast-tests e2e", false},
+		{"Raycast missing", "echo raycast", "raycast-tests", false},
+		{"Raycast passed", "echo raycast", "", true},
+		{"cannot read tag", "exit 1", "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := fakeGitHub(t)
+			fakeTagTree(t, dir, sha, tc.listing)
+			fixtureRows(t, filepath.Join(dir, "runs"), []fixtureObject{{"id": 12, "head_sha": sha, "head_branch": tag, "event": "push", "status": "completed", "run_attempt": 1}})
+			var jobs []fixtureObject
+			for _, name := range linuxTagJobs(t) {
+				if !slices.Contains(strings.Fields(tc.omit), name) {
+					jobs = append(jobs, fixtureObject{"name": name, "head_sha": sha, "status": "completed", "conclusion": "success"})
+				}
+			}
+			fixtureRows(t, filepath.Join(dir, "jobs-12"), jobs)
+			cmd := exec.Command("bash", filepath.Join(packagingRoot(t), ".github/linux-check.sh"), sha, tag)
+			cmd.Env = append(os.Environ(), "PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"), "GITHUB_REPOSITORY=owner/rimokon", "FIXTURE="+dir, "RIMOKON_LINUX_CHECK_TRIES=1")
+			out, err := cmd.CombinedOutput()
+			if (err == nil) != tc.pass {
+				t.Errorf("gate: %v, want success %v: %s", err, tc.pass, out)
+			}
+		})
+	}
+}
+
 func TestLinuxReleaseGateRequiresAllExactTagJobs(t *testing.T) {
 	if _, err := exec.LookPath("jq"); err != nil {
 		t.Fatal("jq is required to test the Linux release gate")
@@ -397,6 +440,7 @@ func TestLinuxReleaseGateRequiresAllExactTagJobs(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := fakeGitHub(t)
+			fakeTagTree(t, dir, sha, "echo raycast")
 			fixtureRows(t, filepath.Join(dir, "runs"), []fixtureObject{{"id": 12, "head_sha": tc.head, "head_branch": tc.runTag, "event": "push", "status": "completed", "run_attempt": 1}})
 			var results []fixtureObject
 			for _, job := range jobs {
@@ -443,6 +487,7 @@ func TestLinuxReleaseGateWaitsForARerunThatStartsDuringTheCheck(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := fakeGitHub(t)
+			fakeTagTree(t, dir, sha, "echo raycast")
 			fixtureRows(t, filepath.Join(dir, "runs"), []fixtureObject{{"id": 12, "head_sha": sha, "head_branch": tag, "event": "push", "status": "completed", "run_attempt": 1}})
 			var pending, passed []fixtureObject
 			for _, job := range linuxTagJobs(t) {

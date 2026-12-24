@@ -49,7 +49,7 @@
     {
       "name": "run-scene",
       "title": "Run Scene",
-      "description": "Run a configured Rimokon scene on a TV.",
+      "description": "Use the selected TV for scene lines that don't name a TV.",
       "mode": "view"
     },
     {
