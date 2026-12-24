@@ -75,7 +75,7 @@ func TestMacShellDiagnosticRepeatIsOptIn(t *testing.T) {
 	if !strings.Contains(job, "\n    timeout-minutes: ") {
 		t.Error("a stuck native test must not hold the runner for GitHub's six hours")
 	}
-	step := proofStep(t, job, "macOS app's Shell against real commands")
+	step := proofStep(t, job, "macos/test-shell.sh")
 	if !strings.Contains(step, "RIMOKON_SHELLTEST_REPETITIONS: ${{ inputs.shelltest_repetitions }}") || !strings.Contains(step, "run: macos/test-shell.sh") {
 		t.Error("the existing native Shell step must pass the opt-in repeat input to the real suite")
 	}

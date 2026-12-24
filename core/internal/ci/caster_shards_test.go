@@ -9,6 +9,11 @@ import (
 
 const casterContractMatrix = "    strategy:\n      fail-fast: false\n      matrix:\n        shard: [\"other\", \"caster-1\", \"caster-2\"]\n"
 
+const (
+	casterContractRun = "go run ./cmd/contract-shards linux run " // and the mode
+	fixedPortsRun     = `go test -count=1 -p 1 -v -run "$selected" ./internal/contract/lg ./internal/contract/dlna`
+)
+
 func validateCasterContractMatrix(job, mode string) error {
 	_, strategy, present := strings.Cut(job, "    strategy:\n")
 	if end := regexp.MustCompile(`(?m)^    [^ ]`).FindStringIndex(strategy); end != nil {
@@ -17,31 +22,28 @@ func validateCasterContractMatrix(job, mode string) error {
 	if !present || "    strategy:\n"+strategy != casterContractMatrix {
 		return fmt.Errorf("need the exact three independent contract runners")
 	}
-	header, steps, ok := strings.Cut(job, "    steps:\n")
+	header, _, ok := strings.Cut(job, "    steps:\n")
 	if !ok || strings.Contains(header, "\n    continue-on-error:") || strings.Contains(header, "\n    name:") {
 		return fmt.Errorf("matrix may not suppress failures or change release check names")
 	}
-	var stepName, want string
+	var want string
 	switch mode {
 	case "normal":
-		stepName = "Go contract tests against the release-style beam"
 		want = `        working-directory: core
         run: |
           RIMOKON_BIN="$GITHUB_WORKSPACE/.local/bin/beam" RIMOKON_CONTRACT_STRICT=1 RIMOKON_TEST_OWN_NETWORK=1 \
             go run ./cmd/contract-shards linux run normal "${{ matrix.shard }}"`
 	case "loopback":
-		stepName = "Contract tests in Go, with one loopback address, as on a Mac"
+
 		want = `        working-directory: core
         run: RIMOKON_CONTRACT_STRICT=1 RIMOKON_TEST_OWN_NETWORK=1 RIMOKON_TEST_ONE_LOOPBACK=1 go run ./cmd/contract-shards linux run loopback "${{ matrix.shard }}"`
 	default:
 		return fmt.Errorf("unknown mode %s", mode)
 	}
-	marker := "      - name: " + stepName + "\n"
-	if strings.Count(steps, marker) != 1 {
-		return fmt.Errorf("expected exactly one contract execution step")
+	_, step, err := findStep(job, casterContractRun+mode)
+	if err != nil {
+		return err
 	}
-	_, tail, _ := strings.Cut(steps, marker)
-	step, _, _ := strings.Cut(tail, "\n      - ")
 	// Comments at the step/job indentation belong to the following item.
 	// Do not discard executable lines or settings within the step.
 	if next := regexp.MustCompile(`(?m)^ {2,6}#`).FindStringIndex(step); next != nil {
@@ -51,8 +53,8 @@ func validateCasterContractMatrix(job, mode string) error {
 		return fmt.Errorf("every matrix runner must execute its exact strict command")
 	}
 	if mode == "normal" {
-		_, fixed, exists := strings.Cut(steps, "      - name: LG and DLNA fixed ports in two overlapping runs\n")
-		if !exists || !strings.HasPrefix(fixed, "        if: needs.plan.outputs.twice != 'false' && matrix.shard == 'other'\n") {
+		_, fixed, err := findStep(job, fixedPortsRun)
+		if err != nil || !strings.HasPrefix(fixed, "        if: needs.plan.outputs.twice != 'false' && matrix.shard == 'other'\n") {
 			return fmt.Errorf("the overlapping LG/DLNA check must run on the non-caster runner exactly once")
 		}
 	}
@@ -90,15 +92,8 @@ func TestLinuxCasterContractMatrixRefusesDroppedOrSkippedRunners(t *testing.T) {
 					// steps also have a working-directory and a run command.
 					target := job
 					if change.name == "skip execution" {
-						marker := "      - name: Go contract tests against the release-style beam\n"
-						if tc.mode == "loopback" {
-							marker = "      - name: Contract tests in Go, with one loopback address, as on a Mac\n"
-						}
-						before, after, ok := strings.Cut(job, marker)
-						if !ok {
-							t.Fatal("missing execution step")
-						}
-						target = before + marker + strings.Replace(after, change.from, change.to, 1)
+						step := proofStep(t, job, casterContractRun+tc.mode)
+						target = strings.Replace(job, step, strings.Replace(step, change.from, change.to, 1), 1)
 					} else {
 						target = strings.Replace(job, change.from, change.to, 1)
 					}

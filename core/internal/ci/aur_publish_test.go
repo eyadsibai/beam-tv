@@ -17,7 +17,7 @@ func aurPublish(t *testing.T, prepare func(aur, built string)) (code int, said s
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("needs git")
 	}
-	script := ciWorkflowScript(t, proofStep(t, ciWorkflowRead(t, ".github/workflows/release.yml").jobs["aur"], "Push to the AUR"))
+	script := ciWorkflowScript(t, proofStep(t, ciWorkflowRead(t, ".github/workflows/release.yml").jobs["aur"], "ssh://aur@aur.archlinux.org"))
 	dir := t.TempDir()
 	aur, built, home := filepath.Join(dir, "aur"), filepath.Join(dir, "built"), filepath.Join(dir, "home")
 	env := []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home, "AUR_KEY=key", "RELEASE_PROGRAM=rimokon",

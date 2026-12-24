@@ -609,7 +609,7 @@ func TestSet_Strict(t *testing.T) {
 		"power": {"standby", nil}, "volume": {"3", 1.5}, "muted": {1}, "app": {nil, ""}, "keyboard": {"yes"}, "text": {5}, "pairing": {"later", nil},
 		"sound_output": {nil}, "quick_start": {0}, "stall_handshakes": {"2"}, "launch_delay": {"1", -1, nil}, "button_delay": {"1", -1}, "foreground_delay": {"1", -1},
 		"leave_once_seen": {nil, "netflix", map[string]any{}, map[string]any{"a": 1}, map[string]any{"a": ""}, map[string]any{"": "b"}, map[string]any{"a": "b", "c": "d"}}, "mute_delay": {nil, true},
-		"dial_reattach": {1}, "dial_screens": {1}, "dial_stop_refused": {1}, "dial_errors": {1.5}, "dial_garbled": {nil}, "standby_dial": {"no"},
+		"dial_reattach": {1}, "dial_screens": {1}, "dial_stop_refused": {1}, "dial_stop_race": {1}, "dial_errors": {1.5}, "dial_garbled": {nil}, "standby_dial": {"no"},
 		"devmode_token": {5}, "devmode_echo": {1}, "name": {5}, "model": {nil}, "forget": {1}, "clear": {"yes"}, "volumes": {3},
 		"inputs": {nil, []any{}, map[string]any{"HDMI_9": map[string]any{}}, map[string]any{"HDMI_1": map[string]any{"on": true}}, map[string]any{"HDMI_1": map[string]any{"connected": 1}}},
 		"errors": {nil}, "unanswered": {nil}, "screenshot": {nil, []any{1, 2, "3"}, []any{1, 2, 3, 4}},
@@ -913,6 +913,24 @@ func TestStuckReader(t *testing.T) {
 	s.Close()
 	if took := time.Since(began); took > 3*time.Second {
 		t.Errorf("another client, off and the end took %v", took)
+	}
+}
+
+// An ordinary successful DELETE would give the same sequence of
+// launches in the command's log. Check the one-shot race directly.
+func TestDIAL_ExitJustBeforeStop(t *testing.T) {
+	simtest.Turn(t)
+	s := tvOn(t)
+	if err := s.Set(map[string]any{"dial_stop_race": true}); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []int{http.StatusNotFound, http.StatusOK} {
+		s.dial(s.dialLaunch)(httptest.NewRecorder(), httptest.NewRequest("POST", "/apps/YouTube", nil), "YouTube")
+		stop := httptest.NewRecorder()
+		s.dial(s.dialStop)(stop, httptest.NewRequest("DELETE", "/apps/YouTube/run", nil), "YouTube")
+		if stop.Code != want || s.State().DIAL.Screen != "" {
+			t.Fatalf("stop returned %d, want %d and no active screen", stop.Code, want)
+		}
 	}
 }
 

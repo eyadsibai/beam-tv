@@ -445,21 +445,23 @@ func TestSameTV(t *testing.T) {
 		{"androidtv 192.0.2.40", discover.Device{Kind: "androidtv"}, false},
 	} {
 		_, all := config.TVs(config.ParseSettings("BEAM_TV_den='" + c.line + "'\n"))
-		if got := sameTV(all["den"], c.d); got != c.want {
+		if got, _ := compareTV(all["den"], c.d); got != c.want {
 			t.Errorf("%s: %v", c.line, got)
 		}
 	}
 }
 
 func TestNameTaken(t *testing.T) {
-	for _, c := range []struct{ line, kind, want string }{
-		{"lg 192.0.2.7", "lg", "den is already saved (lg at 192.0.2.7). Is this the same TV, at a new address?"},
-		{"lg", "lg", "den is already saved (lg). Is this the same TV, at a new address?"},
-		{"lg 192.0.2.7", "androidtv", "you already have a TV named den (lg at 192.0.2.7). Replace it with this one?"},
-		{"lg", "androidtv", "you already have a TV named den (lg). Replace it with this one?"},
+	for _, c := range []struct{ line, kind, host, want string }{
+		{"lg 192.0.2.7", "lg", "192.0.2.7", "you already have a TV named den (lg at 192.0.2.7). Replace it with this one?"},
+		{"lg 192.0.2.7", "lg", "192.0.2.8", "den is already saved (lg at 192.0.2.7). Is this the same TV, at a new address?"},
+		{"lg", "lg", "192.0.2.8", "den is already saved (lg). Is this the same TV, at a new address?"},
+		{"lg 192.0.2.7", "androidtv", "192.0.2.7", "you already have a TV named den (lg at 192.0.2.7). Replace it with this one?"},
+		{"lg", "androidtv", "192.0.2.7", "you already have a TV named den (lg). Replace it with this one?"},
 	} {
 		_, all := config.TVs(config.ParseSettings("BEAM_TV_den='" + c.line + "'\n"))
-		if got := nameTaken("den", all["den"], discover.Device{Kind: c.kind}); got != c.want {
+		found := discover.Device{Kind: c.kind, IP: c.host}
+		if got := nameTaken("den", all["den"], found); got != c.want {
 			t.Errorf("%s: %q", c.line, got)
 		}
 	}

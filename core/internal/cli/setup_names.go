@@ -30,21 +30,22 @@ func (b *beam) keepName(ctx context.Context, d discover.Device, as string) (stri
 
 // askName is the name for a new TV. A name of another TV's is that TV at its new address, or
 // replaces it once the user has said so; but two TVs set up in one run can't have the same one.
-func (b *beam) askName(ctx context.Context, d discover.Device, taken []string) (string, error) {
+// Its second result is a changed LG identity explicitly accepted at the same address.
+func (b *beam) askName(ctx context.Context, d discover.Device, taken []string) (string, string, error) {
 	s, err := config.Settings()
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	// A model name ("LG webOS TV OLED83C1PVA") makes a poor name; the kind is short and clear
 	names, all := config.TVs(s)
 	fresh := freshName(d.Kind, "tv", names)
 	if !onTerminal(os.Stdin) {
-		return fresh, nil
+		return fresh, "", nil
 	}
 	for {
 		answer, err := b.ask(ctx, fmt.Sprintf("name for %s (%s)? (one word, like living_room) [%s] ", d.Name, d.IP, fresh))
 		if err != nil {
-			return "", err
+			return "", "", err
 		}
 		name := fresh
 		var folded, dropped, truncated bool
@@ -69,17 +70,18 @@ func (b *beam) askName(ctx context.Context, d discover.Device, taken []string) (
 			}
 			yes, err := b.yes(ctx, fmt.Sprintf("%s; use %s?", why, name), false)
 			if err != nil {
-				return "", err
+				return "", "", err
 			}
 			if !yes {
 				continue
 			}
 		}
 		old := all[name]
-		if old != nil && !sameTV(old, d) {
+		same, replacementMAC := compareTV(old, d)
+		if old != nil && !same {
 			yes, err := b.yes(ctx, nameTaken(name, old, d), false)
 			if err != nil {
-				return "", err
+				return "", "", err
 			}
 			if !yes {
 				continue
@@ -88,7 +90,7 @@ func (b *beam) askName(ctx context.Context, d discover.Device, taken []string) (
 		if folded && !dropped && !truncated {
 			fmt.Fprintf(b.stderr, "using %s (names are a-z, 0-9 and _)\n", name)
 		}
-		return name, nil
+		return name, replacementMAC, nil
 	}
 }
 
@@ -110,21 +112,34 @@ func nameTaken(name string, old *config.Dict, d discover.Device) string {
 	if host := old.Value("host"); host != "" {
 		is += " at " + discover.Clean(host)
 	}
-	if kind == d.Kind {
+	if kind == d.Kind && (kind != "lg" || old.Value("host") != d.IP) {
 		return fmt.Sprintf("%s is already saved (%s). Is this the same TV, at a new address?", name, is)
 	}
 	return fmt.Sprintf("you already have a TV named %s (%s). Replace it with this one?", name, is)
 }
 
-// sameTV says whether the TV found is surely the one saved as old, at another address.
-func sameTV(old *config.Dict, d discover.Device) bool {
-	if old.Value("kind") != d.Kind {
-		return false
+// compareTV recognises a saved TV that moved. For an LG replacement at
+// the same address, keep the MAC observed before asking for approval.
+// Pairing checks that identity again on the actual connection.
+func compareTV(old *config.Dict, d discover.Device) (same bool, replacementMAC string) {
+	if old == nil || old.Value("kind") != d.Kind {
+		return false, ""
 	}
 	if len(d.Cast) > len("yes") && old.Value("cast") == d.Cast { // its id: not just that it's a Cast device
-		return true
+		return true, ""
 	}
-	return old.Value("mac") != "" && discover.SameMAC(old.Value("mac"), macOf(d.IP))
+	saved := old.Value("mac")
+	if saved == "" {
+		return false, ""
+	}
+	seen := macOf(d.IP)
+	if discover.SameMAC(saved, seen) {
+		return true, ""
+	}
+	if d.Kind == "lg" && old.Value("host") == d.IP && config.NormMAC(saved) != "" && config.NormMAC(seen) != "" {
+		return false, seen
+	}
+	return false, ""
 }
 
 // macOf is discover.MAC; the unit tests have their own.

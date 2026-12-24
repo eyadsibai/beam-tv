@@ -32,6 +32,7 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/py"
 	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
 	"github.com/eyadsibai/rimokon/core/internal/shared/urlopen"
+	"github.com/eyadsibai/rimokon/core/internal/sim/simtest"
 )
 
 // What a link's server can't have Beam fetch: anything on this computer or the home network,
@@ -580,6 +581,11 @@ func hosting(t *testing.T, ip, port string, pages map[string]string) *host {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return hostingOn(t, l, pages)
+}
+
+func hostingOn(t *testing.T, l net.Listener, pages map[string]string) *host {
+	t.Helper()
 	h := &host{url: "http://" + l.Addr().String()}
 	_, h.port, _ = net.SplitHostPort(l.Addr().String())
 	s := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -647,8 +653,9 @@ func TestWhereALinkIs(t *testing.T) {
 // A name is looked up again for each connection, and may have another answer by then.
 func TestANameThatChanges(t *testing.T) {
 	web, d := onTheWeb(t), named(t)
-	home := hosting(t, "127.0.0.1", "0", map[string]string{"/v.m3u8": "#EXTM3U\n1.ts\n", "/1.ts": "seg", "/v": "film"})
-	out := hosting(t, web, home.port, map[string]string{"/v.m3u8": "#EXTM3U\n1.ts\n", "/1.ts": "seg", "/v": "film"})
+	pages := map[string]string{"/v.m3u8": "#EXTM3U\n1.ts\n", "/1.ts": "seg", "/v": "film"}
+	var home *host
+	out := hostingOn(t, simtest.SamePort(t, web, func() string { home = hosting(t, "127.0.0.1", "0", pages); return home.port }), pages)
 	link := "http://page.test:" + home.port
 	ask := func(page *Page) (*Server, func() []string) {
 		s, get, _ := relayServer(t, page, Media{URL: link + "/v.m3u8"})
@@ -991,15 +998,20 @@ func TestAPublicNameAtHomeOverHTTPS(t *testing.T) {
 func TestACertificateFromTheVisitedAddress(t *testing.T) {
 	web, d := onTheWeb(t), named(t)
 	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, "film") }))
-	l, err := net.Listen("tcp", net.JoinHostPort(web, "0"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	srv.Listener = l
+	srv.Listener.Close()
+	var port string
+	home := hostingOn(t, simtest.SamePort(t, "127.0.0.1", func() string { // a device at home, with no certificate for the name
+		l, err := net.Listen("tcp", net.JoinHostPort(web, "0"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { l.Close() })
+		srv.Listener = l
+		_, port, _ = net.SplitHostPort(l.Addr().String())
+		return port
+	}), nil)
 	srv.StartTLS()
 	defer srv.Close()
-	_, port, _ := net.SplitHostPort(l.Addr().String())
-	home := hosting(t, "127.0.0.1", port, nil) // a device at home, with no certificate for the name
 	trusted := x509.NewCertPool()
 	trusted.AddCert(srv.Certificate())
 	wasRoots, wasDial := visitRoots, visitDial

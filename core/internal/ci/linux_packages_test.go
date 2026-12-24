@@ -28,7 +28,7 @@ func TestLinuxReleasePackagesAreVerifiedBeforeUpload(t *testing.T) {
 	w := ciWorkflowRead(t, ".github/workflows/release.yml")
 	ciWorkflowContains(t, "package eligibility from approved tag", w.jobs["linux-ci"], "packages: ${{ steps.verify.outputs.packages }}", "nfpm.yaml upgrade-fixture.yaml build-and-check.sh check-installed.sh", "packaging/linux/$input")
 	build := w.jobs["linux"]
-	ciWorkflowContains(t, "native package build", build, "name: Build and verify Linux packages", "needs.linux-ci.outputs.packages == 'yes'", "packaging/linux/build-and-check.sh")
+	ciWorkflowContains(t, "native package build", build, "needs.linux-ci.outputs.packages == 'yes'", "packaging/linux/build-and-check.sh")
 	verify := strings.Index(build, "packaging/linux/build-and-check.sh")
 	if verify < 0 || verify > strings.Index(build, "actions/upload-artifact@") {
 		t.Error("native packages must be verified before upload")
@@ -40,7 +40,7 @@ func TestLinuxReleasePackagesAreVerifiedBeforeUpload(t *testing.T) {
 func TestNativePackageEligibilityFailsClosed(t *testing.T) {
 	shebang := linuxPackageMockShebang(t)
 	w := ciWorkflowRead(t, ".github/workflows/release.yml")
-	script := ciWorkflowScript(t, proofStep(t, w.jobs["linux-ci"], "Require successful Linux CI on the tag"))
+	script := ciWorkflowScript(t, proofStep(t, w.jobs["linux-ci"], "linux-check.sh"))
 	paths := []string{"nfpm.yaml", "upgrade-fixture.yaml", "build-and-check.sh", "check-installed.sh"}
 	for _, tc := range []struct {
 		tag   string
