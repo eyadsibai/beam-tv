@@ -206,7 +206,8 @@ func (b *beam) screenSetup(ctx context.Context, what, dir string, tv *config.Dic
 			return code == 0
 		},
 	}
-	if tv != nil {
+	// An unsupported TV needs a different selection on the next try.
+	if b.cantPair(tv) == "" {
 		s.Target = b.screenTarget(tv.Value("name"))
 	}
 	do := s.Guide

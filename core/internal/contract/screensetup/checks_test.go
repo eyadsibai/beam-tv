@@ -97,7 +97,7 @@ func TestChecks_AnAndroidTV(t *testing.T) {
 		moonlight: "  ! moonlight on the TV: Rimokon can't see the TV's apps without its network debugging  → install " +
 			"Moonlight Game Streaming from Google Play on the TV; to let Rimokon check (and open it straight into the " +
 			"stream): rimokon -t droid tv adb setup\n",
-		pairedLine: "  ✓ paired: Sunshine knows the TV as droid\n"})+allSet)
+		pairedLine: "  ✓ paired: Sunshine knows the TV as droid\n"})+"all set: rimokon -t droid screen on (or the bar's screen row) streams to the TV\n")
 }
 
 func TestChecks_ATVThatCant(t *testing.T) {
