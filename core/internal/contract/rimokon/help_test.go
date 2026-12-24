@@ -75,7 +75,7 @@ func TestAllHelpPreservesPreviousGuidance(t *testing.T) {
 			t.Errorf("help all lost %q", line)
 		}
 	}
-	for _, entry := range []string{"rimokon help <command>", "rimokon log ", "rimokon --complete ", "rimokon --widget-status", "rimokon --sleep-timer"} {
+	for _, entry := range []string{"rimokon help <command>", "rimokon message --save", "rimokon message --clear", "rimokon message [--for", "--over", "rimokon log ", "rimokon --complete ", "rimokon --widget-status", "rimokon --sleep-timer"} {
 		if !strings.Contains(r.Out, entry) {
 			t.Errorf("help all omitted %q", entry)
 		}
@@ -99,7 +99,7 @@ func TestHelpTopics(t *testing.T) {
 		{"library", "--api-key"}, {"screen", "--mode"}, {"headless", "--mode"}, {"devmode", "--quiet"}, {"devmode", "install moonlight"},
 		{"wait-tv", "seconds"}, {"firewall", "remove"}, {"scenes", "scenes"}, {"schedule", "--zone"}, {"mpris", "MPRIS"},
 		{"menu", "print"}, {"web", "--new-token"}, {"mcp", "MCP"}, {"settings", "--print"},
-		{"help", "rimokon help all"},
+		{"help", "rimokon help all"}, {"message", "--save"},
 	} {
 		t.Run(tc.topic, func(t *testing.T) {
 			h := contract.New(t)

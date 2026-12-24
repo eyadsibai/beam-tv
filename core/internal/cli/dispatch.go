@@ -53,6 +53,9 @@ func (b *beam) carryOut(ctx context.Context, r *request) int {
 
 func (b *beam) carry(ctx context.Context, r *request) int {
 	words, kind := r.words, r.kind
+	if len(words) > 0 && words[0] == "message" {
+		return b.messagePicture(ctx, words[1:], r)
+	}
 	switch ownCommand(words) { // for any TV, once the settings are read
 	case "help":
 		b.logAs = "beam"
