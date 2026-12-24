@@ -16,12 +16,14 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/caster"
 	"github.com/eyadsibai/rimokon/core/internal/device"
 	"github.com/eyadsibai/rimokon/core/internal/kindtable"
+	"github.com/eyadsibai/rimokon/core/internal/mpris"
 	"github.com/eyadsibai/rimokon/core/internal/planning"
 	"github.com/eyadsibai/rimokon/core/internal/schedule"
 	"github.com/eyadsibai/rimokon/core/internal/shared/apps"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 	"github.com/eyadsibai/rimokon/core/internal/shared/discover"
 	"github.com/eyadsibai/rimokon/core/internal/shared/pair"
+	"github.com/eyadsibai/rimokon/core/internal/web"
 )
 
 // What each kind of TV gets from every command that says something before it asks the TV:
@@ -339,6 +341,44 @@ func TestScheduledAppOfEachKind(t *testing.T) {
 		err := scheduledApp(t.Context(), tv, kind, "Netflix")
 		if want := map[string]string{"androidtv": "com.netflix.ninja"}[kind]; tv.opened != want || (err == nil) != (want != "") {
 			t.Errorf("%s: opened %q (%v), want %q", kind, tv.opened, err, want)
+		}
+	}
+}
+
+// What the media player and beam web's page are told of each kind: the player shows what a TV with a
+// remote plays itself, and asks it, but not over HDMI-CEC, whose adapter that would keep busy.
+func TestWhatThePlayerAndThePageHearOfEachKind(t *testing.T) {
+	previous := runMpris
+	t.Cleanup(func() { runMpris = previous })
+	var player mpris.Options
+	runMpris = func(_ []string, o mpris.Options) int { player = o; return 0 }
+	for _, c := range []struct {
+		kind          string
+		remote, asked bool
+		page          web.Kind
+	}{
+		{"lg", true, true, web.Kind{Pipe: true, Apps: true, YouTube: true}},
+		{"samsung", true, true, web.Kind{Apps: true, YouTube: true}},
+		{"androidtv", true, true, web.Kind{Pipe: true, Apps: true, YouTube: true}},
+		{"chromecast", false, false, web.Kind{YouTube: true}},
+		{"dlna", false, false, web.Kind{}},
+		{"cec", true, false, web.Kind{Pipe: true}},
+		{"", true, true, web.Kind{Pipe: true, Apps: true, YouTube: true}}, // an LG, when nothing says it
+		{"toaster", false, false, web.Kind{}},                             // a kind that nobody knows
+	} {
+		config := ""
+		if c.kind != "" {
+			config = "default = 'box'\n[tv.box]\nkind = '" + c.kind + "'\nhost = '127.0.0.9'\n"
+		}
+		setupBox(t, config)
+		if runtime.GOOS == "linux" {
+			b := &beam{stdout: io.Discard, stderr: io.Discard}
+			if code := b.mpris(nil); code != 0 || player.Remote != c.remote || player.Asked != c.asked {
+				t.Errorf("%q: the player is told %+v (exit %d), want a remote %t, asked %t", c.kind, player, code, c.remote, c.asked)
+			}
+		}
+		if got := webKind(c.kind); got != c.page {
+			t.Errorf("%q: the page is told %+v, want %+v", c.kind, got, c.page)
 		}
 	}
 }

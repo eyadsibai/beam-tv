@@ -93,7 +93,7 @@ func Run(args []string, o Options) int {
 	go b.watchCast()
 	// A DLNA TV or a Chromecast has nothing to ask, and one over HDMI-CEC doesn't say what plays
 	// (and asking every 10 s would keep its adapter busy)
-	if !castOnly[o.Kind] && o.Kind != "cec" {
+	if o.Asked {
 		b.work.Add(1)
 		go b.watchTV()
 	}
@@ -173,7 +173,7 @@ func (b *bridge) update() {
 		b.app, b.assumed = app, "Playing"
 	}
 	expected := b.position() // where the last report has it now (b.cast is already the next)
-	v := decide(b.cast, b.tv, b.o.Kind, b.assumed, b.o.Speaker)
+	v := decide(b.cast, b.tv, b.o.Remote, b.assumed, b.o.Speaker)
 	b.view, b.posAt, b.moving = v, time.Now(), b.cast.state() == "playing"
 	snap := b.snapshot()
 	changed, said := map[string]dbus.Variant{}, map[string]string{}

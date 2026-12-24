@@ -79,7 +79,7 @@ func (d *Driver) CheckMessage(ctx context.Context, host string) error {
 	if host == d.conf.host && d.conf.elsewhere() {
 		// CAST_HOST selected the configured TV even though LGTV_HOST
 		// names another. Never send the override's key to the saved TV.
-		keyFile = func() (string, error) { return pair.Path("lg", d.conf.name, "client-key"), nil }
+		keyFile = func() (string, error) { return pair.Path("lg", d.conf.name, clientKey), nil }
 	}
 	return d.notifyAt(ctx, host, true, keyFile, nil)
 }

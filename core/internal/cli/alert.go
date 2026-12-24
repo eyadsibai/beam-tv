@@ -186,7 +186,8 @@ func (b *beam) alert(ctx context.Context, args []string, snapshot config.Dispatc
 		fmt.Fprintln(b.stderr, naming.Command()+": "+err.Error())
 		return 2
 	}
-	if kind := tv.Value("kind"); kind != "lg" {
+	kind := tv.Value("kind")
+	if !device.About(kind).Alerts {
 		fmt.Fprintf(b.stderr, "%s: the %s (%s) can't show an alert; that works on an LG only\n", naming.Command(), tv.Value("name"), kind)
 		return 2
 	}
@@ -196,7 +197,7 @@ func (b *beam) alert(ctx context.Context, args []string, snapshot config.Dispatc
 		return 1
 	}
 	b.exportSnapshot(snapshot.Environment, tv)
-	cfg := device.Config{Name: tv.Value("name"), Kind: "lg", Host: tv.Value("host"), Fields: map[string]string{}}
+	cfg := device.Config{Name: tv.Value("name"), Kind: kind, Host: tv.Value("host"), Fields: map[string]string{}}
 	for _, key := range tv.Keys() {
 		cfg.Fields[key] = tv.Value(key)
 	}
@@ -279,15 +280,16 @@ func (b *beam) explainAlert(args []string, positional string, snapshot config.Di
 	if host != "" {
 		target.AddressSource = "configured"
 	}
-	if kind != "lg" {
+	if !device.About(kind).Alerts {
 		target.Capability = "unsupported"
 		plan.Targets = append(plan.Targets, target)
 		plan.Refuse("this TV can't display an alert")
 		return plan, 2, true
 	}
 	plan.Targets = append(plan.Targets, target)
-	if override := planning.ValueAfterExport(snapshot, config.AddressVariable("lg")); override != "" && override != host {
-		plan.Refuse("LGTV_HOST points at a different TV")
+	variable := config.AddressVariable(kind)
+	if override := planning.ValueAfterExport(snapshot, variable); override != "" && override != host {
+		plan.Refuse(variable + " points at a different TV")
 		return plan, 1, true
 	}
 	if host == "" || strings.ContainsAny(host, "/@?#") {

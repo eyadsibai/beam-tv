@@ -70,7 +70,7 @@ func (b *beam) carry(ctx context.Context, r *request) int {
 	if r.scene {
 		return b.sceneOrUnknown(ctx, words[0], r.tv)
 	}
-	if r.tool && r.verb() == "find" && kind == "samsung" {
+	if r.tool && r.verb() == "find" && voiceOf(kind).discovers {
 		b.exportFor(r)
 		// Samsung's wrapper called beam discover without forwarding arguments.
 		if err := b.discover(false, r.snapshot.Values); err != nil {
@@ -80,9 +80,9 @@ func (b *beam) carry(ctx context.Context, r *request) int {
 	}
 	// The Cast/DLNA tools historically use the caster's ordinary commands here,
 	// including queue control. Other tools' tv cast always plays the arguments.
-	if r.tool && r.verb() == "cast" && (kind == "chromecast" || kind == "dlna") {
+	if r.tool && r.verb() == "cast" && voiceOf(kind).casts {
 		b.exportFor(r)
-		if kind == "dlna" && config.OtherAddress(kind) == "" && os.Getenv("BEAM_TV_HOST") == "" {
+		if voiceOf(kind).castsToHost && config.OtherAddress(kind) == "" && os.Getenv("BEAM_TV_HOST") == "" {
 			return b.die(fmt.Sprintf("set the TV's host in %s (or run: rimokon setup)", config.ConfigFile()))
 		}
 		return b.casterWords(ctx, words[1:])
@@ -135,7 +135,7 @@ func (b *beam) onTV(ctx context.Context, r *request) int {
 	words, o, rest, kind := r.words, r.op, r.rest, r.kind
 	// beam devmode is an LG TV's, whatever the current TV: renew with no TV named renews
 	// every LG TV's token, and the rest is said to be LG's alone (devmode)
-	if o == opDevmode && kind != "" && kind != "lg" {
+	if o == opDevmode && kind != "" && !device.About(kind).DevMode {
 		b.exportFor(r)
 		return (&command{beam: b, tv: r.tv.Value("name"), kind: kind}).devmode(ctx, rest)
 	}
@@ -206,17 +206,14 @@ func (c *command) dispatch(ctx context.Context, o op, rest []string, tv *config.
 		// staging cleanup alive until they finish, even after another signal.
 		return c.stoppablyThen(ctx, func(func()) {}, func(ctx context.Context) int { return c.do(ctx, o, rest, tv) })
 	}
-	if !stoppable[c.kind] {
+	// Its adapter has to be let go: cec-client would keep it if Rimokon ended without stopping it (it
+	// runs in a session of its own, where the terminal's Ctrl-C doesn't reach it). So these run until a
+	// signal that ends Rimokon (untilSignal), and the session is closed.
+	if !device.About(c.kind).NoNetwork {
 		return c.signalled(ctx, func(ctx context.Context) int { return c.do(ctx, o, rest, tv) })
 	}
 	return c.stoppably(ctx, func(ctx context.Context) int { return c.do(ctx, o, rest, tv) })
 }
-
-// stoppable are the kinds whose sessions give up when ctx is done, and must be closed so:
-// HDMI-CEC's holds cec-client, which would keep the adapter if beam ended without
-// stopping it (it runs in a session of its own, where the terminal's Ctrl-C doesn't reach
-// it). Their commands run until a signal that ends beam (untilSignal).
-var stoppable = map[string]bool{"cec": true}
 
 // do runs the command o for this TV.
 func (c *command) do(ctx context.Context, o op, rest []string, tv *config.Dict) int {
