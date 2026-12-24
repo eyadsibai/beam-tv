@@ -129,3 +129,16 @@ func TestAMessageWithWakeStopped(t *testing.T) {
 		t.Errorf("shown after it was stopped: %q", s)
 	}
 }
+
+// Nor is a TV turned on that has refused the key here, for a message that nobody typed (#884).
+func TestAMessageWithWakeAfterARefusedKey(t *testing.T) {
+	h := newTV(t)
+	h.withMAC()
+	h.sim.Set(to{"forget": true, "pairing": "deny"})
+	h.Beam("tv", "key", "UP")
+	h.sim.Set(to{"power": "off"})
+	for _, cmd := range []string{"notify", "alert"} {
+		h.with(noWOL, "BEAM_NO_PAIRING=1").Beam(cmd, "--wake", "hello").Want(1, "", "beam: The TV isn't paired. On the computer, run: rimokon pair\n")
+	}
+	h.wantNoWake()
+}
