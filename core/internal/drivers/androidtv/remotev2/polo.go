@@ -35,6 +35,11 @@ type Client struct {
 	// s, as the library: the TV pings every 5 s when nothing's sent). 0 is the default; a
 	// negative one never closes.
 	IdleTimeout time.Duration
+	// DialWait is how long the TV has to take the connection (0: as long as the context says).
+	DialWait time.Duration
+	// Check, if set, is asked which TV it is during the handshake. Its error ends that before the
+	// TV has seen this machine's certificate, and is the connection's.
+	Check func(Peer) error
 }
 
 const (
@@ -207,6 +212,9 @@ func (p *Pairing) Finish(ctx context.Context, code string) error {
 
 // Close ends the pairing.
 func (p *Pairing) Close() error { return p.conn.Close() }
+
+// Peer is the TV it's with. The code is made with its key too.
+func (p *Pairing) Peer() Peer { return peerOf(p.conn.ConnectionState().PeerCertificates) }
 
 func (p *Pairing) send(msg []byte) error {
 	p.conn.SetWriteDeadline(time.Now().Add(p.c.stepTimeout()))

@@ -134,6 +134,9 @@ func (d *Driver) PairWithCode(ctx context.Context, address string, in io.Reader,
 	if err != nil {
 		return "", device.Wrap(device.ErrCantDo, "paired, but the TV couldn't be saved: "+err.Error(), err)
 	}
+	if err := replaceFingerprint(ctx, saved, p.Peer().Key); err != nil {
+		return "", device.Wrap(device.ErrCantDo, "paired, but the TV's fingerprint couldn't be saved: "+osText(err), err)
+	}
 	if err := config.SaveTVMAC(saved, "androidtv", h, mac); err != nil {
 		return "", device.Wrap(device.ErrCantDo, "paired, but the TV's MAC address couldn't be saved: "+err.Error(), err)
 	}
@@ -204,14 +207,14 @@ func (d *Driver) Identity(ctx context.Context) string {
 	if err != nil {
 		return ""
 	}
-	c, err := d.client()
+	if _, err := d.client(); err != nil {
+		return ""
+	}
+	ctx, cancel := context.WithTimeout(ctx, stepTimeout)
+	defer cancel()
+	p, err := remotev2.Ask(ctx, net.JoinHostPort(d.host, strconv.Itoa(pairPort)), 0)
 	if err != nil {
 		return ""
 	}
-	c.StepTimeout = stepTimeout
-	_, mac, err := c.PeerIdentity(ctx, net.JoinHostPort(d.host, strconv.Itoa(pairPort)))
-	if err != nil {
-		return ""
-	}
-	return mac
+	return p.MAC
 }

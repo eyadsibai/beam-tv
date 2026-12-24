@@ -183,18 +183,13 @@ func tlsError(err error) bool {
 	return false
 }
 
-// Peer is the name and MAC address the TV's certificate on this connection gives
-// (NameAndMAC), either "" when it has none.
-func (r *Remote) Peer() (name, mac string) {
+// Peer is the TV this connection is with.
+func (r *Remote) Peer() Peer {
 	tc, ok := r.conn.(*tls.Conn)
 	if !ok {
-		return "", ""
+		return Peer{}
 	}
-	certs := tc.ConnectionState().PeerCertificates
-	if len(certs) == 0 {
-		return "", ""
-	}
-	return NameAndMAC(certs[0])
+	return peerOf(tc.ConnectionState().PeerCertificates)
 }
 
 // State is what the TV has said so far.

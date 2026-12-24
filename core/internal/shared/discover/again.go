@@ -24,11 +24,26 @@ func SamsungAgain(ctx context.Context, is func(ctx context.Context, host string)
 	s := ssdpSweep
 	s.port = CastingPort() // the one a firewall may have open for a TV
 	s.packets = [][]byte{searchRequest("urn:samsung.com:device:RemoteControlReceiver:1")}
-	return lookAgain(ctx, nets, s, is)
+	return lookAgain(ctx, nets, s, nil, is)
+}
+
+// AndroidTVAgain is SamsungAgain for an Android TV, by mDNS.
+func AndroidTVAgain(ctx context.Context, is func(ctx context.Context, host string) bool) string {
+	nets, err := Networks()
+	if err != nil {
+		return ""
+	}
+	s := mdnsSweep
+	s.port = CastingPort()
+	s.packets = [][]byte{question(AndroidTVService)}
+	return lookAgain(ctx, nets, s, func(answer []byte) bool {
+		return len(parseServices(answer, []string{AndroidTVService})) > 0
+	}, is)
 }
 
 // lookAgain asks nets by s's multicast, and gives the first address that answered and that is says it is.
-func lookAgain(ctx context.Context, nets []Network, s sweep, is func(ctx context.Context, host string) bool) string {
+// An answer that may (nil: any may) says no to doesn't count.
+func lookAgain(ctx context.Context, nets []Network, s sweep, may func(answer []byte) bool, is func(ctx context.Context, host string) bool) string {
 	ctx, cancel := context.WithTimeout(ctx, againFor)
 	defer cancel()
 	s.rounds, s.wait = 2, againFor
@@ -40,8 +55,8 @@ func lookAgain(ctx context.Context, nets []Network, s sweep, is func(ctx context
 	var asking sync.WaitGroup
 	found := make(chan string, maxAgain)
 	asked := map[netip.Addr]bool{}
-	s.run(ctx, group, func(from netip.Addr, _ []byte) {
-		if asked[from] || len(asked) == maxAgain {
+	s.run(ctx, group, func(from netip.Addr, answer []byte) {
+		if asked[from] || len(asked) == maxAgain || may != nil && !may(answer) {
 			return
 		}
 		asked[from] = true
