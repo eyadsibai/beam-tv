@@ -49,7 +49,7 @@ func UserStore() Store {
 }
 
 func (s Store) warnResult(id, result string) {
-	if s.warn != nil && (result == "failed" || result == "needs review" || result == sleepCleanupResult) {
+	if s.warn != nil && (result == sleepCleanupResult || result == "failed" || result == "needs review" || result == "missed" || result == "unavailable") {
 		s.warn(id, result)
 	}
 }
@@ -76,6 +76,7 @@ func (p Plan) valid() bool {
 			return false
 		}
 	}
+	waits := 0
 	for _, a := range p.Actions {
 		if (a.Target.Type != "tv" && a.Target.Type != "speaker") || !config.IsName(a.Target.Name) || !revisionPattern.MatchString(a.Target.Revision) ||
 			a.Target.MACRevision != "" && !revisionPattern.MatchString(a.Target.MACRevision) {
@@ -91,7 +92,8 @@ func (p Plan) valid() bool {
 				return false
 			}
 		case "wait-tv":
-			if a.Level < 1 || a.Level > 60 || a.App != "" {
+			waits += a.Level
+			if waits > 120 || a.Level < 1 || a.Level > 60 || a.App != "" {
 				return false
 			}
 		case "app":
@@ -174,7 +176,7 @@ func (r Record) valid() bool {
 		}
 	}
 	switch r.LastResult {
-	case "", "claimed", "succeeded", "failed", "needs review", sleepCleanupResult:
+	case "", "claimed", "succeeded", "failed", sleepCleanupResult, "needs review", "missed", "unavailable":
 		return true
 	default:
 		return false
@@ -274,7 +276,7 @@ func (s Store) Add(ctx context.Context, rule Rule, plan Plan, now time.Time, ins
 func active(rows []Record) bool {
 	return slices.ContainsFunc(rows, func(r Record) bool { return r.Enabled })
 }
-func (s Store) Change(ctx context.Context, id string, remove bool, stop func() error) error {
+func (s Store) Change(ctx context.Context, id string, remove bool, stop func(removeUnits bool) error) error {
 	if !idPattern.MatchString(id) {
 		return errors.New("no schedule with that ID")
 	}
@@ -292,7 +294,7 @@ func (s Store) Change(ctx context.Context, id string, remove bool, stop func() e
 			return err
 		}
 		if !active(rows) && stop != nil {
-			return stop()
+			return stop(remove && len(rows) == 0)
 		}
 		return nil
 	})
@@ -321,19 +323,49 @@ func (s Store) RunDue(ctx context.Context, now func() time.Time, run func(contex
 		return err
 	}
 	defer unlock()
+	// Remember occurrences this worker saw while another action was waiting.
+	// If their grace expires in the queue, durably consume them as missed.
+	pending := map[string]string{}
 	for ctx.Err() == nil {
 		var claimed Record
 		err := s.locked(ctx, func(rows []Record) error {
+			at := now()
+			changed := false
+			var missed []string
 			for i, r := range rows {
 				if !r.Enabled {
+					delete(pending, r.ID)
 					continue
 				}
-				if date := r.Rule.Due(now(), r.Created, r.LastClaim); date != "" {
-					rows[i].LastClaim = date
-					rows[i].LastResult = "claimed"
-					claimed = rows[i]
-					return s.write(rows)
+				if date := pending[r.ID]; date != "" && r.Rule.expired(date, at) {
+					if r.LastClaim != date {
+						rows[i].LastClaim = date
+						rows[i].LastResult = "missed"
+						missed = append(missed, r.ID)
+						changed = true
+					}
+					delete(pending, r.ID)
 				}
+				if date := r.Rule.Due(at, r.Created, rows[i].LastClaim); date != "" {
+					if claimed.ID == "" {
+						rows[i].LastClaim = date
+						rows[i].LastResult = "claimed"
+						claimed = rows[i]
+						delete(pending, r.ID)
+						changed = true
+					} else {
+						pending[r.ID] = date
+					}
+				}
+			}
+			if !changed {
+				return nil
+			}
+			if err := s.write(rows); err != nil {
+				return err
+			}
+			for _, id := range missed {
+				s.warnResult(id, "missed")
 			}
 			return nil
 		})
@@ -353,6 +385,8 @@ func (s Store) RunDue(ctx context.Context, now func() time.Time, run func(contex
 			result = "needs review"
 		} else if errors.Is(err, ErrSleepCleanup) {
 			result = sleepCleanupResult
+		} else if errors.Is(err, ErrUnavailable) {
+			result = "unavailable"
 		} else if err != nil {
 			result = "failed"
 		}
@@ -379,21 +413,31 @@ func (s Store) RunDue(ctx context.Context, now func() time.Time, run func(contex
 
 // Review disables any plan whose exact saved inputs have changed, even before
 // it is due. Verification is local and has no device effects.
-func (s Store) Review(ctx context.Context, verify func(Plan) error) error {
+func (s Store) Review(ctx context.Context, verify func(Plan) (Plan, error)) error {
 	return s.locked(ctx, func(rows []Record) error {
 		var stopped []string
+		changed := false
 		for i := range rows {
 			if rows[i].invalidChanged {
 				stopped = append(stopped, rows[i].ID)
+				changed = true
 				continue
 			}
-			if rows[i].Enabled && errors.Is(verify(rows[i].Plan), ErrChanged) {
+			if !rows[i].Enabled {
+				continue
+			}
+			fresh, err := verify(rows[i].Plan)
+			if errors.Is(err, ErrChanged) {
 				rows[i].Enabled = false
 				rows[i].LastResult = "needs review"
 				stopped = append(stopped, rows[i].ID)
+				changed = true
+			} else if err == nil && !slices.Equal(rows[i].Plan.Actions, fresh.Actions) {
+				rows[i].Plan = fresh
+				changed = true
 			}
 		}
-		if len(stopped) == 0 {
+		if !changed {
 			return nil
 		}
 		if err := s.write(rows); err != nil {

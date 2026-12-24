@@ -84,7 +84,12 @@ func (b *beam) scheduleCommand(ctx context.Context, args []string) int {
 		if len(args) != 2 {
 			return bad(errors.New(scheduleUsage))
 		}
-		if err := store.Change(ctx, args[1], args[0] == "remove", func() error { return timer.Stop(ctx) }); err != nil {
+		if err := store.Change(ctx, args[1], args[0] == "remove", func(removeUnits bool) error {
+			if removeUnits {
+				return timer.Remove(ctx)
+			}
+			return timer.Stop(ctx)
+		}); err != nil {
 			return b.die(err.Error())
 		}
 		fmt.Fprintf(b.stdout, "%sd schedule %s\n", args[0], args[1])
@@ -104,12 +109,12 @@ func (b *beam) scheduleWorker(ctx context.Context) int {
 	}
 	ctx, cancel := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
 	defer cancel()
-	if err := store.Review(ctx, func(plan schedule.Plan) error {
+	if err := store.Review(ctx, func(plan schedule.Plan) (schedule.Plan, error) {
 		settings, err := config.Settings()
 		if err != nil {
-			return err
+			return plan, err
 		} // temporary unreadability remains retryable next occurrence
-		return validateSchedule(settings, plan)
+		return refreshSchedule(settings, plan)
 	}); err != nil {
 		return b.die("couldn't check scheduled settings")
 	}
@@ -154,10 +159,16 @@ func (b *beam) showSchedules(rows []schedule.Record, asJSON bool) int {
 	for _, r := range rows {
 		v := scheduleView{ID: r.ID, Days: r.Rule.Days, Time: r.Rule.Clock, Zone: r.Rule.Zone, State: "disabled", Scene: r.Plan.Scene, LastClaim: r.LastClaim, LastResult: r.LastResult}
 		if r.Enabled {
+			var validationErr error
+			if settingsErr == nil {
+				validationErr = validateSchedule(settings, r.Plan)
+			}
 			switch {
 			case settingsErr != nil:
 				v.State = "settings unavailable"
-			case validateSchedule(settings, r.Plan) != nil:
+			case errors.Is(validationErr, schedule.ErrUnavailable):
+				v.State = "inputs unavailable"
+			case validationErr != nil:
 				v.State = "needs review"
 			default:
 				v.State = "enabled"
@@ -361,16 +372,22 @@ func readScheduledScene(name string) ([]byte, error) {
 	}
 	f, err := os.OpenFile(filepath.Join(scenesDir(), name), os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
-		return nil, errors.New("can't read the scheduled scene")
+		return nil, fmt.Errorf("can't read the scheduled scene: %w", schedule.ErrUnavailable)
 	}
 	defer f.Close()
 	st, err := f.Stat()
-	if err != nil || !st.Mode().IsRegular() {
+	if err != nil {
+		return nil, schedule.ErrUnavailable
+	}
+	if !st.Mode().IsRegular() {
 		return nil, errors.New("the scheduled scene must be a regular file")
 	}
 	data, err := io.ReadAll(io.LimitReader(f, 65537))
-	if err != nil || len(data) > 65536 {
-		return nil, errors.New("the scheduled scene is too large or unreadable")
+	if err != nil {
+		return nil, schedule.ErrUnavailable
+	}
+	if len(data) > 65536 {
+		return nil, errors.New("the scheduled scene is too large")
 	}
 	return data, nil
 }
@@ -456,6 +473,15 @@ func compileSchedule(s *config.Dict, root schedule.Selection, words []string) (s
 	if len(plan.Actions) == 0 {
 		return schedule.Plan{}, errors.New("the scheduled scene has no actions")
 	}
+	waits := 0
+	for _, action := range plan.Actions {
+		if action.Command == "wait-tv" {
+			waits += action.Level
+		}
+	}
+	if waits > 120 {
+		return schedule.Plan{}, errors.New("the scheduled scene waits longer than the two-minute limit")
+	}
 	return plan, nil
 }
 
@@ -470,22 +496,76 @@ func actionWords(a schedule.Action) []string {
 	}
 }
 func validateSchedule(s *config.Dict, plan schedule.Plan) error {
-	if plan.Scene != "" {
-		fresh, err := compileSchedule(s, plan.Root, []string{"scene", plan.Scene})
-		if err != nil || !maps.Equal(plan.Revisions, fresh.Revisions) || !slices.EqualFunc(plan.Actions, fresh.Actions, sameScheduleAction) {
-			return schedule.ErrChanged
+	_, err := currentSchedule(s, plan)
+	return err
+}
+
+// Refresh only a previously unknown identity observed at the exact saved
+// address. Never replace a known digest or mutate any other plan field.
+func refreshSchedule(s *config.Dict, plan schedule.Plan) (schedule.Plan, error) {
+	fresh, err := currentSchedule(s, plan)
+	if err != nil {
+		return plan, err
+	}
+	plan.Actions = slices.Clone(plan.Actions)
+	for i := range plan.Actions {
+		old, current := &plan.Actions[i].Target, fresh.Actions[i].Target
+		if old.MACRevision == "" && old.Revision == current.Revision {
+			old.MACRevision = current.MACRevision
 		}
-		return nil
+	}
+	return plan, nil
+}
+
+func currentSchedule(s *config.Dict, plan schedule.Plan) (schedule.Plan, error) {
+	// A missing config can make an otherwise valid named target disappear.
+	// It is unsafe to execute, but wait for the file to return before
+	// treating the target as deliberately changed.
+	changed := func() error {
+		if _, err := os.Stat(config.ConfigFile()); err != nil {
+			return schedule.ErrUnavailable
+		}
+		return schedule.ErrChanged
+	}
+	if plan.Scene != "" {
+		// Check every saved source, including implicit nested scenes which
+		// would otherwise be mistaken for unknown commands while absent.
+		missing := false
+		for name, revision := range plan.Revisions {
+			data, err := readScheduledScene(name)
+			if errors.Is(err, schedule.ErrUnavailable) {
+				missing = true
+				continue
+			}
+			if err != nil {
+				return plan, schedule.ErrChanged
+			}
+			digest := sha256.Sum256(data)
+			if hex.EncodeToString(digest[:]) != revision {
+				return plan, schedule.ErrChanged
+			}
+		}
+		if missing {
+			return plan, schedule.ErrUnavailable
+		}
+		fresh, err := compileSchedule(s, plan.Root, []string{"scene", plan.Scene})
+		if errors.Is(err, schedule.ErrUnavailable) {
+			return plan, schedule.ErrUnavailable
+		}
+		if err != nil || !maps.Equal(plan.Revisions, fresh.Revisions) || !slices.EqualFunc(plan.Actions, fresh.Actions, sameScheduleAction) {
+			return plan, changed()
+		}
+		return fresh, nil
 	}
 	if len(plan.Actions) != 1 {
-		return schedule.ErrChanged
+		return plan, schedule.ErrChanged
 	}
 	a := plan.Actions[0]
 	fresh, err := bindScheduleAction(s, schedule.Selection{Type: a.Target.Type, Name: a.Target.Name}, actionWords(a))
 	if err != nil || !sameScheduleAction(a, fresh) {
-		return schedule.ErrChanged
+		return plan, changed()
 	}
-	return nil
+	return schedule.Plan{Actions: []schedule.Action{fresh}}, nil
 }
 
 // onlyScheduledEnv pins the host override to the saved address, so a driver
@@ -537,7 +617,7 @@ func runSchedulePlanWithClock(ctx context.Context, plan schedule.Plan, now func(
 	deadline := now().Round(0).Add(2 * time.Minute)
 	s, err := config.Settings()
 	if err != nil {
-		return errors.New("couldn't read scheduled settings")
+		return schedule.ErrUnavailable
 	}
 	// Validate every leaf and scene revision before the first device operation.
 	// Use this same snapshot for each action, with no default re-resolution.
