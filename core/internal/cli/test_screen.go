@@ -14,6 +14,8 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/shared/naming"
 )
 
+var screenCheck = caster.ScreenCheck
+
 func (c *command) testScreen(ctx context.Context, args []string, tv *config.Dict) (code int) {
 	defer func() {
 		if code != 0 {
@@ -70,7 +72,7 @@ func (c *command) testScreen(ctx context.Context, args []string, tv *config.Dict
 	useCast := kind == "chromecast" || kind == "androidtv" && tv != nil &&
 		!slices.Contains([]string{"", "0", "no", "off", "false", "dlna"}, strings.ToLower(tv.Value("cast")))
 	return c.stoppablyThen(ctx, holdForCleanUp, func(ctx context.Context) int {
-		err := caster.ScreenCheck(ctx, host, useCast, kind == "lg", os.Stdin, c.stdout, remember)
+		err := screenCheck(ctx, host, useCast, kind == "lg", os.Stdin, c.stdout, remember)
 		if err != nil && ctx.Err() == nil {
 			return c.die(err.Error())
 		}
