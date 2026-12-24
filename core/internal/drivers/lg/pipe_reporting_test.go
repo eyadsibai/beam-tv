@@ -77,6 +77,7 @@ func TestPipeRejectsOversizedGridDeletion(t *testing.T) {
 		{"gathered negative count", "text x\ndel -2", false},
 		{"aggregate count", "del 700\ndel 400", false},
 		{"aggregate across text", "del 700\ntext x\ndel 400", false},
+		{"aggregate after text", "text x\ndel 600\ndel 600", false},
 		{"at aggregate ceiling", "del 600\ndel 424", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

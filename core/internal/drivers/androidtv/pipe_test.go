@@ -111,12 +111,18 @@ type piping struct {
 
 func pipeTo(t *testing.T, d *Driver) *piping {
 	t.Helper()
+	return pipeUntil(t, bg, d)
+}
+
+// pipeUntil is pipeTo, ended by ctx too.
+func pipeUntil(t *testing.T, ctx context.Context, d *Driver) *piping {
+	t.Helper()
 	p := &piping{t: t, done: make(chan error, 1)}
 	d.PromptTo(&p.errs)
 	p.s = open(t, d)
 	r, w := io.Pipe()
 	p.in = w
-	go func() { p.done <- p.s.Pipe(bg, r, &p.out) }()
+	go func() { p.done <- p.s.Pipe(ctx, r, &p.out) }()
 	t.Cleanup(func() { w.Close(); p.s.Close() })
 	return p
 }
