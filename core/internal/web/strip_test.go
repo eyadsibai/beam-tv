@@ -131,11 +131,11 @@ func TestPhoneStripRebuildsOnlyWhenItsButtonsChange(t *testing.T) {
 	}
 	const journey = `
 const assert=require("assert").strict;
-let state, canType, canTvSearch, active, busy, calls=[], textFocused=false;
+let reply, state, canType, canTvSearch, active, busy, calls=[], textFocused=false;
 const elements={}, $=id=>elements[id]??=Object.assign(mock(),{id});
 function mock(){return {children:[],dataset:{},style:{},classList:{toggle(){}},querySelector:()=>mock(),querySelectorAll:()=>[],append(){},setAttribute(k,v){this[k]=v},toggleAttribute(){},addEventListener(k,f){this[k]=f},replaceChildren(...kids){this.children=kids},focus(){textFocused=true}}}
 const document={createElement:mock,createElementNS:mock,querySelector:mock};
-const syncTextButtons=()=>{},act=(...args)=>calls.push(args),toast=()=>{};
+const syncTextButtons=()=>{},act=(...args)=>{calls.push(args);return reply},toast=()=>{};
 const show=(mode,actions,serial=1)=> render({...(mode==="speaker" ? {speaker:{id:"room",reachable:true}} : {tv:{backend:"lg",id:"room"}}), contextual:{mode,target:"room",sequence:serial,source:"room"+serial,controls:actions.map(action=>({action,enabled:true}))}});
 const row=$("playback");
 render({tv:{id:"room",paired:false,reachable:false}});
@@ -171,6 +171,9 @@ show("basic",[],6);assert(!row.hidden);assert.equal(row.children.length,4);
 // Switching to a fresh server starts its sequence again at one.
 render({tv:{id:"new"},contextual:{instance:"new-server",mode:"hdmi",source:"new",sequence:1,controls:[{action:"inputs",enabled:true}]}});
 assert(row.children.some(k=>k.textContent==="Inputs"));
+// An input list that comes after another TV was picked isn't shown; one in time is.
+const listed=(late,then)=>{let answer;reply=new Promise(r=>answer=r);row.children.find(k=>k.textContent==="Inputs").click();if(late)switches++;answer({data:[{id:"HDMI_1",label:"PC"}]});setImmediate(()=>then($("inputs").hidden))};
+listed(true,hidden=>{assert(hidden,"the menu of the TV before was shown");listed(false,hidden=>{assert(!hidden,"no input list");console.log("done")})});
 `
 	code := pageSection(t, html, "function el(", "async function poll")
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
@@ -178,7 +181,7 @@ assert(row.children.some(k=>k.textContent==="Inputs"));
 	cmd := exec.CommandContext(ctx, node, "-e", journey[:strings.Index(journey, "const show=")]+code+journey[strings.Index(journey, "const show="):])
 	cmd.Dir = t.TempDir()
 	cmd.Env = []string{"HOME=" + cmd.Dir, "PATH=" + filepath.Dir(node)}
-	if out, err := cmd.CombinedOutput(); err != nil {
+	if out, err := cmd.CombinedOutput(); err != nil || string(out) != "done\n" {
 		t.Fatalf("phone page: %v %s", err, out)
 	}
 }

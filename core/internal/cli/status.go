@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -170,10 +171,10 @@ func (c *command) statusJSON(ctx context.Context, tv *config.Dict, withTarget, w
 			}
 		} else if c.drv != nil {
 			info := c.drv.Info()
-			report.Target = remotecontrol.Target{Output: remotecontrol.TV, Name: c.tv, Kind: info.Kind, Endpoint: info.Host}
 			if host, _, err := net.SplitHostPort(tvStatus.Endpoint); err == nil {
 				tvStatus.Endpoint = host
 			}
+			report.Target = remotecontrol.Target{Output: remotecontrol.TV, Name: c.tv, Kind: info.Kind, Endpoint: controlsHost(info, tvStatus.Endpoint)}
 			report.TV = &tvStatus
 		}
 		data, err := json.Marshal(remotecontrol.Decide(report))
@@ -185,6 +186,15 @@ func (c *command) statusJSON(ctx context.Context, tv *config.Dict, withTarget, w
 	}
 	io.WriteString(c.stdout, jqDump(out))
 	return 0
+}
+
+// controlsHost is the address the TV is expected at. A TV saved by a name is wherever that name led the
+// connection, unless an address given for this command (LGTV_HOST) took its place.
+func controlsHost(info device.Info, connected string) string {
+	if _, err := netip.ParseAddr(info.Host); err != nil && info.Host != "" && config.OtherAddress(info.Kind) == "" {
+		return connected
+	}
+	return info.Host
 }
 
 // noSpaces is tr -d '[:space:]'.

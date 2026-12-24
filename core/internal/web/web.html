@@ -351,6 +351,7 @@ function rebuild(id, items, key, make) {
 }
 
 let switching = false;
+let switches = 0;  // another TV picked: an answer about the one before is dropped
 let tvCount = 0;  // TVs set up: "On all TVs" shows for two or more
 // Every action stays on the phone's normal command path. Only controls for
 // this exact source carry its stamp. A refresh of the same source keeps them.
@@ -359,8 +360,9 @@ const labels = { rew: "Rewind", play: "Play", pause: "Pause", ff: "Fast forward"
   inputs: "Inputs", search_youtube: "Search YouTube" };
 
 async function listInputs(source) {
+  const asked = switches;
   const j = await act("inputs", { source }, false);
-  if (source !== state?.contextual?.source || !j || !Array.isArray(j.data)) return;
+  if (asked !== switches || source !== state?.contextual?.source || !j || !Array.isArray(j.data)) return;
   const rows = j.data.filter(i => i && typeof i.id === "string" && i.id);
   rebuild("inputs", rows, i => [source, i.id, i.label, i.connected], i => {
     const b = el("button", { type: "button", dir: "auto" }, (i.label || i.id) + (i.connected ? "" : " (disconnected)"));
@@ -555,6 +557,7 @@ $("power").addEventListener("click", () => {
 // A switch that fails puts the list back on the TV the page is still for
 $("tvs").addEventListener("change", async () => {
   switching = true;
+  switches++;
   view++;
   forgetPresses();
   $("inputs").hidden = true;

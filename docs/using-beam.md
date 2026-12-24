@@ -686,8 +686,8 @@ rimokon app [<name|id>] [--params JSON]
                                list the TV's apps
 rimokon close [--home] <app>   close an app; when it was on screen, go back to what was on
                                before rimokon opened it (--home: stay on the Home screen)
-rimokon input --json            list input IDs, labels and connection status
-rimokon input --exact <id>      switch by the exact input ID
+rimokon input --json           list the input IDs, labels and what is connected (LG)
+rimokon input --exact <id>     switch by the exact input ID (LG)
 rimokon input [<n|name>]       list the TV's inputs, or switch to one (rimokon input 2: HDMI 2)
 rimokon key <key>...           press remote keys: up, down, left, right, enter, back, home, ...
 rimokon key --hold <duration> <key>
