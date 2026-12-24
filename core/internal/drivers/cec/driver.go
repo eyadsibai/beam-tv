@@ -352,12 +352,12 @@ func (s *session) SetLevel(ctx context.Context, to int) (int, error) {
 		return 0, err
 	}
 	var level int
-	err := s.audioTarget().ChangeVolume(ctx, device.VolumeChange{To: to}, 0, s.Volume, func(ch device.VolumeChange, _ int, active bool) error {
+	reached, err := s.audioTarget().ChangeVolumeByKeys(ctx, device.VolumeChange{To: to}, s.Volume, s.volumeKeys, func(ch device.VolumeChange, _ int, active bool) error {
 		var err error
 		level, err = s.setLevel(ctx, ch.To, active)
 		return err
 	})
-	return level, err
+	return max(level, reached), err
 }
 
 func (s *session) setLevel(ctx context.Context, to int, limited bool) (int, error) {

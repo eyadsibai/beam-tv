@@ -22,6 +22,7 @@
 //	CEC_STUB_VERSION      libcec's version; default 7.1.1. Before 7.1.1 there's no `gas`
 //	CEC_STUB_VOL_STEP     how far volup and voldown move the audio system's volume; default 2
 //	                      (0: a volume that's stuck)
+//	CEC_STUB_VOL_GLIDE    1: after volup or voldown, each answer is one point nearer the new volume
 //	CEC_STUB_BUSY_LINES   N: libcec log lines (a busy bus) before each answer; default 0
 //	CEC_STUB_POWER_AFTER  N:STATE: the TV's power is STATE (as CEC_STUB_POWER) once N `pow`
 //	                      have been answered, counted across runs in $CEC_STUB_LOG (the pipe's
@@ -189,6 +190,7 @@ func Main(argv []string) int {
 	}
 	tv := &tv{power: power(env("CEC_STUB_POWER", "on")), audio: number("CEC_STUB_AUDIO", 16, 0x7f),
 		self: number("CEC_STUB_SELF", 10, 4), step: number("CEC_STUB_VOL_STEP", 10, 2), gas: hasGas(version)}
+	tv.said, tv.glide = tv.audio, env("CEC_STUB_VOL_GLIDE", "") == "1"
 	busy := number("CEC_STUB_BUSY_LINES", 10, 0)
 	for in := bufio.NewReader(os.Stdin); ; {
 		line, err := in.ReadString('\n')
@@ -268,6 +270,21 @@ type tv struct {
 	self  int
 	step  int
 	gas   bool
+	glide bool
+	said  int // the audio status it says, which gets to audio a point at a time with glide
+}
+
+// status is the audio status as the audio system says it now.
+func (tv *tv) status() int {
+	switch {
+	case !tv.glide:
+		tv.said = tv.audio
+	case tv.said < tv.audio:
+		tv.said++
+	case tv.said > tv.audio:
+		tv.said--
+	}
+	return tv.said
 }
 
 func (tv *tv) do(cmd, arg string) {
@@ -285,7 +302,7 @@ func (tv *tv) do(cmd, arg string) {
 		fmt.Printf("OSD name of device %d is 'TV'\n", n)
 	case "gas":
 		if tv.gas {
-			fmt.Printf("Audio Status: %02x\n", tv.audio)
+			fmt.Printf("Audio Status: %02x\n", tv.status())
 		}
 	case "volup", "voldown":
 		step := tv.step
@@ -295,7 +312,7 @@ func (tv *tv) do(cmd, arg string) {
 		if system {
 			tv.audio = tv.audio&0x80 | max(0, min(100, tv.audio&0x7f+step))
 		}
-		fmt.Printf("volume %s: %2X\n", strings.TrimPrefix(cmd, "vol"), tv.audio)
+		fmt.Printf("volume %s: %2X\n", strings.TrimPrefix(cmd, "vol"), tv.status())
 	case "mute":
 		if system {
 			tv.audio ^= 0x80
