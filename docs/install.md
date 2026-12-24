@@ -39,7 +39,7 @@ The Homebrew formula, the AUR package and the Nix flake bring Rimokon and FFmpeg
 | `bash` ≥ 4 | checkout installer only (macOS ships 3.2) | `bash` | `bash` | — |
 | `ffmpeg`, `ffprobe` | casting (probing, transcoding, subtitles, thumbnails) | `ffmpeg` | `ffmpeg` | `ffmpeg-headless` |
 | `yt-dlp` | optional: casting web links and listing YouTube search results | `yt-dlp` | `yt-dlp` | `yt-dlp` (optional) |
-| `ip` | optional: Linux neighbour lookup fallback for Wake-on-LAN | `iproute2` | built in | `iproute2` (optional) |
+| `ip` | optional: Linux neighbour lookup fallback for Wake-on-LAN, and the doctor's check of the route to the TV | `iproute2` | built in | `iproute2` (optional) |
 | `avahi-resolve` | optional: finding an LG TV as `LGwebOSTV.local` | `avahi` | Bonjour, built in | — |
 | `cec-client` | optional: [a TV over HDMI-CEC](#a-tv-over-hdmi-cec) (Linux) | `libcec` | — | — |
 | `adb` | optional: an Android TV's [network debugging](using-beam.md#android-tv-network-debugging-adb) (installed apps, what's playing) | `android-tools` | `android-platform-tools` | — |

@@ -130,7 +130,12 @@ type fakePlex struct {
 	// loses, busy with something else.
 	beside string
 	drops  func(n int, name string) bool
-	gone   bool // the grid isn't on the screen any more
+	gone   bool        // the grid isn't on the screen any more
+	at     []time.Time // when each of keys came
+	// lag is how many screenshots after a change the box shows it (0: at once); early counts
+	// the OKs that came before the change ahead of them showed.
+	lag, unseen, early int
+	shown              []rune
 }
 
 // toggle shows the other alphabet, the highlight on its toggle key. Call with mu held.
@@ -147,6 +152,10 @@ func (f *fakePlex) press(name string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.keys = append(f.keys, name)
+	f.at = append(f.at, time.Now())
+	if f.lag > 0 && name == "ENTER" && string(f.shown) != string(f.typed) {
+		f.early++
+	}
 	if f.drops != nil && f.drops(len(f.keys), name) {
 		return
 	}
@@ -263,7 +272,16 @@ func (f *fakePlex) draw() []byte {
 		lit := f.r == g.B+1 && e.name == "accents" || f.r == g.B+g.clearBelow && e.name == "clear"
 		key(e.x, e.y, lit)
 	}
-	for i := range f.typed {
+	shown := f.typed
+	if f.lag > 0 {
+		if string(f.shown) != string(f.typed) {
+			if f.unseen++; f.unseen >= f.lag {
+				f.shown, f.unseen = slices.Clone(f.typed), 0
+			}
+		}
+		shown = f.shown
+	}
+	for i := range shown {
 		if g.field == nil {
 			break
 		}

@@ -69,6 +69,12 @@ func (in *pipeInput) run(ctx context.Context, lines <-chan string) error {
 				if errors.Is(err, device.ErrUnreachable) {
 					return err
 				}
+				if gone := s.gone(); gone != nil && errors.Is(err, device.ErrVolumePolicy) {
+					return gone
+				}
+				if ctx.Err() != nil {
+					return ctx.Err() // stopped meanwhile: not one more line, and nothing to say
+				}
 				in.p.say("%s: %v", cmd, err)
 			}
 		}
@@ -88,7 +94,9 @@ func (in *pipeInput) do(ctx context.Context, cmd, rest string) error {
 		}
 		return err
 	}
-	in.arrows.wait(ctx)
+	if !in.arrows.wait(ctx) {
+		return ctx.Err()
+	}
 	s := in.p.s
 	switch cmd {
 	case "key":
