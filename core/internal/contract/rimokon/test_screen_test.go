@@ -22,10 +22,14 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/sim/lg"
 )
 
-func screenHome(t *testing.T) (*contract.Home, *lg.Sim) {
+func screenHome(t *testing.T, load ...lg.Load) (*contract.Home, *lg.Sim) {
 	t.Helper()
 	h := contract.New(t)
-	tv, err := lg.Start(lg.Options{Host: contract.Loopback(t, lg.Ports...), DLNA: true})
+	options := lg.Options{Host: contract.Loopback(t, lg.Ports...), DLNA: true}
+	for _, l := range load {
+		options.LoadTransition = l
+	}
+	tv, err := lg.Start(options)
 	must(t, err)
 	t.Cleanup(func() { must(t, tv.Close()) })
 	h.ConfigTOML("default = 'living'\n[cast]\ndlna_port = 0\n[tv.living]\nkind = 'lg'\nhost = " + contract.TOMLString(tv.Host()) + "\n")
@@ -131,6 +135,37 @@ func TestScreenCheckInterruptRestores(t *testing.T) {
 		t.Errorf("interrupt didn't stop and restore: %s, launches %v", st.DLNA.State, st.Launches)
 	}
 	noScreenResidue(t, h)
+}
+
+// So does a Ctrl-C while the TV still loads the pattern; but not over an app opened meanwhile. (#769)
+func TestScreenCheckInterruptDuringLoad(t *testing.T) {
+	for _, opened := range []string{"", "youtube.leanback.v4"} {
+		t.Run("opened="+opened, func(t *testing.T) {
+			h, tv := screenHome(t, lg.Load{Held: time.Minute, Unknown: time.Hour})
+			p := h.Start("test-screen")
+			h.Within(15*time.Second, "the pattern loading", func() bool { return tv.State().DLNA.State == "PLAYING" })
+			if opened != "" {
+				must(t, tv.Set(map[string]any{"app": opened}))
+			}
+			p.Signal(syscall.SIGINT)
+			if r := p.Wait(); r.Code != -int(syscall.SIGINT) || r.Err != "" || strings.Contains(r.Out, "The TV shows another app now") != (opened != "") {
+				t.Errorf("interrupt: %+v", r)
+			}
+			st := tv.State()
+			var launched []string
+			for _, l := range st.Launches {
+				launched = append(launched, l.ID)
+			}
+			want := []string{"com.webos.app.hdmi1"}
+			if opened != "" {
+				want = nil
+			}
+			if st.DLNA.State != "STOPPED" || !slices.Equal(launched, want) {
+				t.Errorf("the pattern is %s, and the TV was sent to %v, want %v", st.DLNA.State, launched, want)
+			}
+			noScreenResidue(t, h)
+		})
+	}
 }
 
 func TestScreenCheckRefusesExistingCast(t *testing.T) {

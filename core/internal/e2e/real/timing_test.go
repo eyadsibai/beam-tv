@@ -555,11 +555,11 @@ func TestTimingWaitsForBeamsOwnError(t *testing.T) {
 	intent.run = regexp.MustCompile("^timing_")
 	var out, diag bytes.Buffer
 	err := runJourneys(context.Background(), intent, f.sources, f.parent, &out, &diag, []journey{{"timing_starts", castStarts(1)}})
-	if err == nil || !strings.Contains(err.Error(), "The TV didn't start playing") {
+	if err == nil || !strings.Contains(err.Error(), "The TV fetched the start of the video but didn't play it") {
 		t.Fatalf("%v\n%s", err, diag.String())
 	}
 	includes(t, diag.String(), " Play: answered after 0.")
-	if !regexp.MustCompile(`e2e: start 1: WRONG: .*The TV didn't start playing`).MatchString(diag.String()) {
+	if !regexp.MustCompile(`e2e: start 1: WRONG: .*The TV fetched the start of the video but didn't play it`).MatchString(diag.String()) {
 		t.Errorf("the start doesn't say why\n%s", diag.String())
 	}
 	f.verify(t, before)

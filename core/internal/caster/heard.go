@@ -23,6 +23,10 @@ func (h *heard) starts(deadline time.Time) {
 	h.deadline, h.clock, h.stuck = deadline, clockWatch{}, false
 }
 
+// silent is whether a TV that hasn't started in time doesn't answer, either: not for a look or two, as
+// it may have started meanwhile.
+func (h *heard) silent(now time.Time) bool { return h.unknowns >= looksIdle && now.After(h.deadline) }
+
 // doubts has what it says of its place not believed until end, after a seek, a pause or a resume;
 // and its clock may stand meanwhile.
 func (h *heard) doubts(end time.Time) {

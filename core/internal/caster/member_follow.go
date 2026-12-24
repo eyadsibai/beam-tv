@@ -62,9 +62,25 @@ func (m *member) look() {
 func (m *member) unanswered(l looked) {
 	m.heard.clock.sameSince = time.Time{}
 	m.do(m.stopsEasing)
-	if m.heard.unknowns++; m.heard.unknowns > looksLost || l.gone {
+	switch m.heard.unknowns++; {
+	case m.heard.unknowns > looksLost || l.gone:
 		m.fail(errors.New("Lost the TV"), "lost")
+	case m.state == "starting" && m.heard.silent(m.g.now()):
+		m.unplayed(true)
 	}
+}
+
+// unplayed is for a video that hasn't started in time, as the player's.
+func (m *member) unplayed(silent bool) {
+	var why error
+	what := "refused"
+	if no := m.g.server.Refused(); no != nil {
+		why = no
+	} else {
+		why, what = unplayed(m.tv.screen.played(), m.reached(), silent), "didn't start"
+	}
+	m.tv.screen.stop() // after that, as it may have the TV answer a Play it held
+	m.fail(why, what)
 }
 
 // lookStart is for a TV that hasn't been seen to play yet, as the player's pollStart.
@@ -106,16 +122,7 @@ func (m *member) lookStart(l looked, settled bool) {
 	case stopped && l.why == "FINISHED" && m.on.mode != "app" && settled:
 		m.set("finished", "") // a short one, over between two looks
 	case now.After(m.heard.deadline):
-		m.tv.screen.stop()
-		if why = g.server.Refused(); why != nil {
-			m.fail(why, "refused")
-			return
-		}
-		if fetched.Bytes > 0 { // so it isn't the firewall
-			m.fail(errors.New("The TV fetched the start of the video but didn't play it"), "didn't start")
-			return
-		}
-		m.fail(errors.New("The TV didn't start playing. If it never fetched the video, run: rimokon firewall"), "didn't start")
+		m.unplayed(false)
 	}
 }
 
@@ -349,32 +356,39 @@ func (m *member) follows(k memberLook, shown float64, paused, eased bool) {
 	m.pos.flow = flowClock{}
 }
 
+// sent is what it can fetch: one for all TVs that play this format, or its own.
+func (m *member) sent() *Sent {
+	if m.own != nil {
+		return m.own
+	}
+	m.g.mu.Lock()
+	defer m.g.mu.Unlock()
+	return m.g.formats[m.cast()].sent
+}
+
 // fetched is what the TV has fetched of its conversion, as for the queue's player.
 func (m *member) fetched() Fetch {
 	if m.on.mode != "stream" {
 		return Fetch{}
 	}
-	m.g.mu.Lock()
-	sent := m.g.formats[m.cast()].sent
-	m.g.mu.Unlock()
-	if m.own != nil {
-		sent = m.own
-	}
-	if sent != nil {
+	if sent := m.sent(); sent != nil {
 		return sent.Fetched(m.device.ips...)
 	}
 	return Fetch{}
 }
 
+// reached is whether the TV has got anything of the video, a file too.
+func (m *member) reached() bool {
+	sent := m.sent()
+	return sent != nil && sent.Reached(m.device.ips...)
+}
+
 // refused is why ffmpeg gave up on the link, as for the queue's player.
 func (m *member) refused() *Error {
-	m.g.mu.Lock()
-	sent := m.g.formats[m.cast()].sent
-	m.g.mu.Unlock()
-	if m.own != nil {
-		sent = m.own
+	if m.on.mode != "stream" {
+		return nil
 	}
-	if m.on.mode == "stream" && sent != nil && sent.Failed(m.device.ips...) {
+	if sent := m.sent(); sent != nil && sent.Failed(m.device.ips...) {
 		return m.g.server.Refused()
 	}
 	return nil

@@ -103,6 +103,7 @@ func (c *command) rememberScreen(ctx context.Context) caster.ScreenForeground {
 		return caster.ScreenForeground{}
 	}
 	return caster.ScreenForeground{
+		App: app.ID,
 		Current: func(ctx context.Context) (string, error) {
 			a, err := current(ctx)
 			return a.ID, err
