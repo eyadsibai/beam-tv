@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 )
 
 func TestWhatATVSaidIsForOneKeyAtOneAddress(t *testing.T) {
@@ -45,4 +47,41 @@ func TestALetInIsForOneTVAtOneAddress(t *testing.T) {
 	LetIn(file, "tv1", "10.0.0.1")
 	Taken(file)
 	is("given a key", "tv1", "10.0.0.1", false, false)
+}
+
+// Undoing a setup puts what the TV said back with its key: gone when it's new, there when it was.
+func TestUndoingASetupUndoesWhatTheTVSaid(t *testing.T) {
+	for _, was := range []bool{false, true} {
+		home := t.TempDir()
+		for _, v := range []string{"HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME", "XDG_RUNTIME_DIR"} {
+			t.Setenv(v, home)
+		}
+		file := Path("lg", "den", "client-key")
+		if was {
+			Save(file, "k1")
+			Refused(file, "k1", "10.0.0.1")
+		}
+		before, err := config.Remember("den")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := config.AddTV("den", "lg", "10.0.0.1"); err != nil {
+			t.Fatal(err)
+		}
+		if was { // setup paired it
+			Save(file, "k2")
+			Taken(file)
+		} else {
+			Refused(file, "k1", "10.0.0.1")
+		}
+		if err := before.Restore(); err != nil {
+			t.Fatal(err)
+		}
+		if got := said(file) != ""; got != was {
+			t.Errorf("a note before: %t, after undoing: %t", was, got)
+		}
+		if got := NotPaired(file, "k1", "10.0.0.1"); got != was {
+			t.Errorf("a refused key before: %t, after undoing: %t", was, got)
+		}
+	}
 }
