@@ -98,6 +98,12 @@ On an LG TV that has just woken, casting retries renderer discovery within a min
 - **A jump on an LG TV** can land some seconds before the time you asked for, because the TV can only start at certain pictures of the video (keyframes). `rimokon cast status` then shows where the TV really is. If a jump forward, such as `rimokon cast seek +10`, lands before where you were, Rimokon tries once more. With several TVs it doesn't, so that they stay together.
 - **A pause that comes too late:** if the video is already over when you pause it, in its last second say, the queue stops at the next video, paused, until you resume it. It waits for as long as that takes, also after `rimokon cast quit` or a restart of the computer: `rimokon cast resume` starts it on the TV it was on, `rimokon cast add` only adds to the queue, and `rimokon cast stop` ends the wait. If that TV isn't in the settings any more, `resume` says so and uses the default one. While it waits there's nothing to jump in, so the cast windows offer no jump then, and `rimokon cast status --json` says `"waiting": true`. That goes for a pause made with Rimokon. After one from the TV's own remote the queue goes on, because Rimokon can't tell that from a TV that says it's paused at the end of each video.
 
+### When an LG TV changes address
+
+If a saved address stops answering or another device has taken it, Rimokon looks up `LGwebOSTV.local` once. When the MAC address matches, it connects to the LG and checks again before sending the pairing key. A successful command can save the new address. With discovery disabled, Rimokon skips the lookup.
+
+If a different device answers and Rimokon can't find a match, check the address on your TV and run `rimokon setup <ip>`. Enter its saved name and approve replacing it only if you recognise the LG. If pairing fails, Rimokon restores the previous settings and key. Tailscale and other routed networks can hide the neighbour's MAC address. In that case you can still use the configured address. Rimokon won't replace a known address based on an unknown MAC. An explicit `LGTV_HOST` still selects the address you give it.
+
 ### Finding a DLNA player
 
 The first time you cast to a TV, Rimokon asks that address for its media player. When the TV supplies a usable description and a stable device ID, Rimokon saves the description location and a fingerprint of the ID in a private file under `$XDG_STATE_HOME/rimokon/renderers/` (normally `~/.local/state/rimokon/renderers/`).
@@ -315,6 +321,12 @@ The Info key (ⓘ, and `rimokon tv key info`) is a long press of OK on an Androi
 ### Closing an app (LG)
 
 `rimokon close netflix` closes an app. If it was on screen and Rimokon opened it (`rimokon app`, `rimokon youtube`, or a link with `rimokon open`) over another app or an HDMI input, the TV goes back to that one, as long as that was in the last 12 hours. That is best effort: if the TV didn't say what was on when the app opened, or won't reopen it, it stays at Home. Otherwise the TV shows its Home screen, as it does when you close an app with the remote. `rimokon close --home netflix` doesn't go back, so the TV stays on Home. Closing an app that runs in the background leaves what's on screen as it is, with or without `--home`. Rimokon keeps what was on before in `~/.local/state/rimokon/lg-previous.json`, readable only by you.
+
+### YouTube playback on LG
+
+Use `rimokon youtube <url-or-id>` to play a video. If Rimokon can't reconnect to a running YouTube app, it can stop and reopen the app. If YouTube quits on its own just before that stop, Rimokon goes ahead and opens it again within the original time limit.
+
+If the TV shows “Who's watching?”, choose an account on the TV. Sound can start behind the picker. Rimokon leaves the choice to you because remote keys could affect a video that's already playing.
 
 ### YouTube search on the TV (LG)
 

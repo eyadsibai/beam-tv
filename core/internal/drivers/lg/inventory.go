@@ -14,9 +14,9 @@ import (
 )
 
 // The renderer and webOS share the row's deadline. Either can answer alone.
-func (d *Driver) Inventory(ctx context.Context, conf device.Config) device.Inventory {
+func (d *Driver) Inventory(ctx context.Context, _ device.Config) device.Inventory {
 	renderer := make(chan dlna.Inventory, 1)
-	go func() { renderer <- dlna.ReadInventory(ctx, conf.Host) }()
+	go func() { renderer <- dlna.ReadInventory(ctx, d.conf.host) }()
 	power, app := d.inventoryPeek(ctx)
 	st := <-renderer
 	return device.Inventory{
