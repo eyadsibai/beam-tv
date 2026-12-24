@@ -147,28 +147,58 @@ func (s *Speaker) level(c *conn, pid string) (device.Volume, error) {
 	return device.Volume{Level: int(n.Int64()), Known: true}, nil
 }
 
+func (s *Speaker) AudioOutput(ctx context.Context) (device.AudioTarget, device.Speaker, error) {
+	resolved := *s
+	if resolved.pid == "" {
+		err := s.player(ctx, func(_ *conn, pid string) error {
+			resolved.pid = pid
+			return nil
+		})
+		if err != nil {
+			return device.AudioTarget{}, nil, err
+		}
+	}
+	return resolved.audioTarget(resolved.pid), &resolved, nil
+}
+
+func (s *Speaker) audioTarget(pid string) device.AudioTarget {
+	return device.AudioTarget{Output: "speaker", Info: s.info, Channel: pid}
+}
+
 // SetVolume is set_volume (held to 0-100), or a step: volume_up and volume_down take one of
 // 1 to 10 (4.2.8, 4.2.9), and a longer one is the volume asked and set.
 func (s *Speaker) SetVolume(ctx context.Context, change device.VolumeChange) error {
 	return s.player(ctx, func(c *conn, pid string) error {
-		to, step, name := change.To, change.Step, "player/volume_up"
-		if step < 0 {
-			step, name = -step, "player/volume_down"
+		read := func(context.Context) (device.Volume, error) { return s.level(c, pid) }
+		target := s.audioTarget(pid)
+		guard := target.ChangeVolume
+		if change.Step < -10 {
+			guard = target.ChangeVolumeViaAbsolute
 		}
-		if step >= 1 && step <= 10 {
-			_, _, err := c.command(name, "pid", pid, "step", strconv.Itoa(step))
+		return guard(c.ctx, change, 1, read, func(ch device.VolumeChange, _ int, _ bool) error {
+			return s.setVolume(c, pid, ch)
+		})
+	})
+}
+
+func (s *Speaker) setVolume(c *conn, pid string, change device.VolumeChange) error {
+	to, step, name := change.To, change.Step, "player/volume_up"
+	if step < 0 {
+		step, name = -step, "player/volume_down"
+	}
+	if step >= 1 && step <= 10 {
+		_, _, err := c.command(name, "pid", pid, "step", strconv.Itoa(step))
+		return err
+	}
+	if step != 0 {
+		now, err := s.level(c, pid)
+		if err != nil {
 			return err
 		}
-		if step != 0 {
-			now, err := s.level(c, pid)
-			if err != nil {
-				return err
-			}
-			to = now.Level + change.Step
-		}
-		_, _, err := c.command("player/set_volume", "pid", pid, "level", strconv.Itoa(max(0, min(100, to))))
-		return err
-	})
+		to = now.Level + change.Step
+	}
+	_, _, err := c.command("player/set_volume", "pid", pid, "level", strconv.Itoa(max(0, min(100, to))))
+	return err
 }
 
 // Mute is set_mute.
@@ -178,8 +208,11 @@ func (s *Speaker) Mute(ctx context.Context, on bool) error {
 		state = "on"
 	}
 	return s.player(ctx, func(c *conn, pid string) error {
-		_, _, err := c.command("player/set_mute", "pid", pid, "state", state)
-		return err
+		read := func(context.Context) (device.Volume, error) { return s.level(c, pid) }
+		return s.audioTarget(pid).MuteVolume(c.ctx, on, read, func(_ int, _ bool) error {
+			_, _, err := c.command("player/set_mute", "pid", pid, "state", state)
+			return err
+		})
 	})
 }
 

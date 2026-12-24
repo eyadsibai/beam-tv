@@ -47,6 +47,9 @@ var asker = &http.Client{
 
 // ask is what the device at ip answers at link, or nil. The link must be http, on ip itself.
 func ask(ctx context.Context, link string, ip netip.Addr) []byte {
+	if ctx.Err() != nil {
+		return nil
+	}
 	u, err := url.Parse(link)
 	if err != nil || u.Scheme != "http" || u.Hostname() != ip.String() || !Allowed(ip.String()) {
 		return nil

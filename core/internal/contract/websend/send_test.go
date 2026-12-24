@@ -111,8 +111,8 @@ func (w *web) ready(p *contract.Process) (bool, error) {
 	// The already-running path also saves a token and prints a link. Only
 	// the process that actually bound the port says how to stop its server.
 	out := p.Out()
-	if strings.Contains(out, "beam web is already running") {
-		return false, errors.New("another beam web has the fixture port")
+	if strings.Contains(out, "rimokon web is already running") {
+		return false, errors.New("another rimokon web has the fixture port")
 	}
 	if p.Ended() {
 		return false, errors.New("web exited before listening")
@@ -126,7 +126,7 @@ func (w *web) ready(p *contract.Process) (bool, error) {
 	}
 	token := strings.TrimSpace(string(key))
 	if token == "" {
-		return false, errors.New("beam web did not save a key")
+		return false, errors.New("rimokon web did not save a key")
 	}
 	// A public icon is not proof that this scratch home's web server is
 	// listening. Pair through the same authenticated path as the real tests.
@@ -269,7 +269,7 @@ while [ ! -e "$HOME/qr-release" ]; do sleep 0.02; done`)
 	})
 	other.Until("the second web command to report the existing server", func() bool {
 		_, err := os.Stat(other.Path("qr-blocked"))
-		return err == nil && strings.HasPrefix(p.Out(), "beam web is already running.")
+		return err == nil && strings.HasPrefix(p.Out(), "rimokon web is already running.")
 	})
 	if p.Ended() {
 		t.Fatal("the second process was not held at the QR stand-in")

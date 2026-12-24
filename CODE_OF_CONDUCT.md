@@ -1,6 +1,6 @@
 # Code of conduct
 
-Beam follows the [Contributor Covenant, version 2.1](https://www.contributor-covenant.org/version/2/1/code_of_conduct/). Everyone who takes part, in issues, pull requests, discussions or anywhere else in the project, agrees to it.
+Rimokon follows the [Contributor Covenant, version 2.1](https://www.contributor-covenant.org/version/2/1/code_of_conduct/). Everyone who takes part, in issues, pull requests, discussions or anywhere else in the project, agrees to it.
 
 In short: be welcoming and patient, assume good faith, give and take criticism of the work rather than the person, and leave out harassment, insults and personal attacks of any kind.
 

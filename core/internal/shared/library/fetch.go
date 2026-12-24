@@ -158,7 +158,7 @@ func fetch(ctx context.Context, address string, headers http.Header, body []byte
 	}
 	req, err := http.NewRequestWithContext(ctx, method, address, r)
 	if err != nil { // its text has the whole address
-		return nil, fail("can't reach %s (not an address Beam can ask)", where)
+		return nil, fail("can't reach %s (not an address Rimokon can ask)", where)
 	}
 	req.Header.Set("User-Agent", clientID+"/"+version)
 	req.Header.Set("Accept", "application/json")
@@ -175,8 +175,8 @@ func fetch(ctx context.Context, address string, headers http.Header, body []byte
 	defer resp.Body.Close()
 	switch code := resp.StatusCode; {
 	case code == 401 || code == 403:
-		return nil, &Error{Status: code, Msg: fmt.Sprintf("%s refused Beam's sign-in (HTTP %d); "+
-			"set the library up again: beam library add ...", where, code)}
+		return nil, &Error{Status: code, Msg: fmt.Sprintf("%s refused Rimokon's sign-in (HTTP %d); "+
+			"set the library up again: rimokon library add ...", where, code)}
 	case code == 404:
 		return nil, &Error{Status: code, Msg: where + " has nothing at that address (HTTP 404); is the address right, " +
 			"and is it that kind of server?"}

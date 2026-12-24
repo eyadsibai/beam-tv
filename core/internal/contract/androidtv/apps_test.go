@@ -44,8 +44,8 @@ func TestApps_APrefix(t *testing.T) {
 func TestApps_AnAmbiguousPrefix(t *testing.T) {
 	// YouTube and YouTube Music
 	h := newTV(t)
-	h.Beam("app", "you").Want(1, "", errf("no app called 'you' that Beam knows; give its package name (e.g. "+
-		"com.example.app; see: beam -t living tv apps), or set up network debugging (beam -t living tv adb setup) "+
+	h.Beam("app", "you").Want(1, "", errf("no app called 'you' that Rimokon knows; give its package name (e.g. "+
+		"com.example.app; see: rimokon -t living tv apps), or set up network debugging (rimokon -t living tv adb setup) "+
 		"so any installed app opens by name"))
 	h.wantLaunches()
 }
@@ -59,7 +59,7 @@ func TestApps_APackageOrALink(t *testing.T) {
 
 func TestApps_Usage(t *testing.T) {
 	h := newTV(t)
-	h.Beam("app").Want(1, "", errf("usage: beam tv app <name|package|url>   (see: beam tv apps)"))
+	h.Beam("app").Want(1, "", errf("usage: rimokon tv app <name|package|url>   (see: rimokon tv apps)"))
 }
 
 func TestApps_Refused(t *testing.T) {
@@ -95,7 +95,7 @@ func TestApps_WithADBAnAmbiguousName(t *testing.T) {
 func TestApps_WithADBNotInstalled(t *testing.T) {
 	h := newTV(t)
 	h.withADB(map[string]string{"components": fixture("adb/query-activities.txt")})
-	h.Beam("app", "nothing").Want(1, "", errf("no app called 'nothing' is installed on the TV (see: beam -t living tv apps)"))
+	h.Beam("app", "nothing").Want(1, "", errf("no app called 'nothing' is installed on the TV (see: rimokon -t living tv apps)"))
 	h.wantLaunches()
 }
 
@@ -121,12 +121,12 @@ func TestApps_ListWithoutADB(t *testing.T) {
 	for _, a := range apps.Known("androidtv") {
 		fmt.Fprintf(&table, "%-14s %s\n", a.Label, a.AndroidTV)
 	}
-	note := "(the apps Beam knows by name; with network debugging it lists what's installed: beam -t living tv adb setup)\n"
+	note := "(the apps Rimokon knows by name; with network debugging it lists what's installed: rimokon -t living tv adb setup)\n"
 	h.Beam("apps", "--all").Want(0, table.String(), note)
 	h.Beam("tv", "apps").Want(0, table.String(), note)
 	h.Beam("apps", "--all", "--json").Want(1, "", needsADB("listing the installed apps"))
 	h.Beam("tv", "apps", "--json").Want(1, "", needsADB("listing the installed apps"))
-	h.Beam("tv", "apps", "--other").Want(1, "", errf("usage: beam tv apps [--json]"))
+	h.Beam("tv", "apps", "--other").Want(1, "", errf("usage: rimokon tv apps [--json]"))
 }
 
 func TestApps_ListWithADB(t *testing.T) {
@@ -206,7 +206,7 @@ func TestLinks_OpenStdin(t *testing.T) {
 
 func TestLinks_OpenUsage(t *testing.T) {
 	h := newTV(t)
-	h.Beam("tv", "open").Want(1, "", errf("usage: beam tv open <url> | --stdin"))
+	h.Beam("tv", "open").Want(1, "", errf("usage: rimokon tv open <url> | --stdin"))
 }
 
 func TestLinks_ARefusedLinkIsNeverQuoted(t *testing.T) {
@@ -283,9 +283,16 @@ func TestTyping_Stdin(t *testing.T) {
 	h.wantEdits(edit{"  two  spaces ", 14, 14, 1})
 }
 
+func TestTyping_LiteralHelpFlag(t *testing.T) {
+	h := newTV(t)
+	h.Beam("tv", "type", "--", "--help", "--enter").Want(0, "", "")
+	h.wantEdits(edit{"--help --enter", 14, 14, 1})
+	h.wantKeys()
+}
+
 func TestTyping_Usage(t *testing.T) {
 	h := newTV(t)
-	h.Beam("type").Want(1, "", errf("usage: beam tv type [--enter] [--adb] <text> | --stdin"))
+	h.Beam("type").Want(1, "", errf("usage: rimokon tv type [--enter] [--adb] <text> | --stdin"))
 }
 
 func TestTyping_TheCountersFollowTheTV(t *testing.T) {
@@ -341,4 +348,27 @@ func TestTyping_WithADBTextADBCantType(t *testing.T) {
 	h.Beam("type", "héllo").Want(0, "", "")
 	h.wantEdits(edit{"héllo", 5, 5, 1})
 	h.wantADB()
+}
+
+func TestApps_ExplicitPackageIsNotAKnownName(t *testing.T) {
+	h := newTV(t)
+	// The dotted name is a valid package, even though removing punctuation
+	// would make it the title of an app in Beam's catalogue.
+	h.Beam("tv", "app", "Prime.Video").Want(0, "", "")
+	h.wantLaunches(market + "Prime.Video")
+	if s := h.state(); s.App != "Prime.Video" {
+		t.Errorf("opened %q instead of the explicit package", s.App)
+	}
+	h.Beam("app", "Prime Video").Want(0, "", "")
+	h.Beam("app", "Prime V").Want(0, "", "")
+	h.Beam("app", "Tube Music").Want(0, "", "")
+	h.Beam("app", "spotify:").Want(0, "", "")
+	h.wantLaunches(market+"Prime.Video", market+"com.amazon.amazonvideo.livingroom", market+"com.amazon.amazonvideo.livingroom", market+"com.google.android.youtube.tvmusic", "spotify:")
+}
+
+func TestApps_CloseExplicitPackageIsNotAKnownName(t *testing.T) {
+	h := newTV(t)
+	h.withADB(nil)
+	h.Beam("tv", "close", "Prime.Video").Want(0, "closed Prime.Video\n", "")
+	h.wantADB(append(h.connectCalls(), h.shell("am force-stop Prime.Video"))...)
 }

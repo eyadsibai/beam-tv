@@ -570,7 +570,7 @@ func TestEndedAtEveryStep(t *testing.T) {
 // A program that never answers while the desktop is put back holds the command up for a
 // while only. What wasn't put back for it is told, and the next off does it.
 func TestNothingAnswersInTheUndo(t *testing.T) {
-	const tries = " (beam screen off tries again)"
+	const tries = " (rimokon screen off tries again)"
 	all := []string{"stop " + unit, "gone", "remove", "monitors", "default", "sound", "start " + usersOwn}
 	for _, c := range []struct {
 		before []string
@@ -728,8 +728,8 @@ func TestOnlyItsOwnMonitor(t *testing.T) {
 // What the undo can't do for want of an answer is told, and off does it later.
 func TestHyprlandGoesQuiet(t *testing.T) {
 	for _, c := range []struct{ before, args, at, says string }{
-		{"", "on", "create", "tv-screen: couldn't remove the monitor TV (beam screen off tries again)\n"},
-		{"", "on", "rule", "tv-screen: couldn't remove the monitor HEADLESS-2 (beam screen off tries again)\n"},
+		{"", "on", "create", "tv-screen: couldn't remove the monitor TV (rimokon screen off tries again)\n"},
+		{"", "on", "rule", "tv-screen: couldn't remove the monitor HEADLESS-2 (rimokon screen off tries again)\n"},
 		{"headless on", "on --mode 1280x720@60", "run", "tv-screen: couldn't give the monitor HEADLESS-2 its mode from before again (3840x2160@60)\n"},
 	} {
 		w, s, out := newWorld(t)
@@ -767,7 +767,7 @@ func TestOneLookThatFailsInTheUndo(t *testing.T) {
 }
 
 const (
-	toldTV    = "tv-screen: couldn't put back what the TV showed: no answer in time (beam screen off tries again)\n"
+	toldTV    = "tv-screen: couldn't put back what the TV showed: no answer in time (rimokon screen off tries again)\n"
 	toldWont  = "tv-screen: couldn't put back what the TV showed: it won't open netflix, so it's on its Home screen\n"
 	toldIsOff = "wireless screen off\n"
 )
@@ -1256,7 +1256,7 @@ func TestTheMonitorStays(t *testing.T) {
 		ctx, stop := context.WithCancel(context.Background())
 		w.stopOn, w.how, w.stop, w.stuck, w.late = "create", "after", stop, late == 0, late
 		again(s).Run(ctx, []string{"on"})
-		said := strings.Contains(out.String(), "couldn't remove the monitor HEADLESS-2 (beam screen off tries again)")
+		said := strings.Contains(out.String(), "couldn't remove the monitor HEADLESS-2 (rimokon screen off tries again)")
 		if late > 0 {
 			if said || len(w.mons) != 1 {
 				t.Errorf("late: %v, %s", w.mons, out)
@@ -1295,7 +1295,7 @@ func TestTheTVDoesntAnswerOff(t *testing.T) {
 	if err := note(s.closedFile(), "yes"); err != nil {
 		t.Fatal(err)
 	}
-	const told = "tv-screen: couldn't put back what the TV showed: no answer in time (beam screen off tries again)\n"
+	const told = "tv-screen: couldn't put back what the TV showed: no answer in time (rimokon screen off tries again)\n"
 	for _, c := range []struct{ shows, says, then string }{{"", told, ""}, {"home", "", "netflix"}} {
 		out.Reset()
 		w.app = c.shows
@@ -1387,7 +1387,7 @@ func TestOthersAtAnyMoment(t *testing.T) {
 				what := fmt.Sprintf("%v, then %v at question %d: %s", first, others, at, out)
 				if others[len(others)-1] != "off" {
 					// (a failed switch doesn't open one again that was opened by hand, and says so)
-					told := before == "home" && strings.Contains(out.String(), "beam screen on opens it")
+					told := before == "home" && strings.Contains(out.String(), "rimokon screen on opens it")
 					if w.app != "moonlight" && !told || len(w.mons)+len(w.units) < 3 {
 						t.Errorf("%s: the TV shows %s", what, w.app)
 					}
@@ -1423,8 +1423,8 @@ func TestItsTurnNeverComes(t *testing.T) {
 	began := time.Now()
 	code := one.Run(context.Background(), []string{"off"})
 	if took := time.Since(began); code != 1 || took < 600*time.Millisecond || took > 20*time.Second ||
-		out.String() != "tv-screen: waiting for another beam screen command to finish\n"+
-			"tv-screen: another beam screen command is still at work; try again in a moment\n" {
+		out.String() != "tv-screen: waiting for another rimokon screen command to finish\n"+
+			"tv-screen: another rimokon screen command is still at work; try again in a moment\n" {
 		t.Errorf("exit %d after %v: %s", code, took, out)
 	}
 }
@@ -1485,7 +1485,7 @@ func TestItWaitsTwice(t *testing.T) {
 			t.Error("the second lock was never waited for")
 		}
 	}
-	if out.String() != "tv-screen: waiting for another beam screen command to finish\n" {
+	if out.String() != "tv-screen: waiting for another rimokon screen command to finish\n" {
 		t.Errorf("it said %q", out.String())
 	}
 }
@@ -1500,7 +1500,7 @@ func TestAnotherProgramsMonitor(t *testing.T) {
 		left  []string // after an off
 	}{
 		{[]string{"HEADLESS-5", "TV"}, 0, "TV is an extra screen: TV ", []string{"eDP-1", "HEADLESS-5"}},
-		{[]string{"HEADLESS-2", "HEADLESS-5"}, 1, "tv-screen: the monitor HEADLESS-5 may be one that beam screen asked Hyprland for; " +
+		{[]string{"HEADLESS-2", "HEADLESS-5"}, 1, "tv-screen: the monitor HEADLESS-5 may be one that rimokon screen asked Hyprland for; " +
 			"if you don't need it, remove it: hyprctl output remove HEADLESS-5\n", []string{"eDP-1", "HEADLESS-2", "HEADLESS-5"}},
 	} {
 		w, s, out := newWorld(t)
@@ -1528,7 +1528,7 @@ func TestAnotherProgramsMonitor(t *testing.T) {
 // Hyprland made the monitor and stopped answering before its name was known: the next command
 // finds TV by itself, and of one that an older Hyprland named it says what it may be.
 func TestAMonitorWhoseNameIsntKnown(t *testing.T) {
-	const stray = "tv-screen: the monitor HEADLESS-2 may be one that beam screen asked Hyprland for; if you don't need it, " +
+	const stray = "tv-screen: the monitor HEADLESS-2 may be one that rimokon screen asked Hyprland for; if you don't need it, " +
 		"remove it: hyprctl output remove HEADLESS-2\n"
 	for _, made := range []string{"TV", "HEADLESS-2"} {
 		for _, next := range []string{"off", "on"} {
@@ -1538,7 +1538,7 @@ func TestAMonitorWhoseNameIsntKnown(t *testing.T) {
 			ctx, stop := context.WithCancel(context.Background())
 			w.stopOn, w.how, w.stop = "create", "after", func() { w.mute = true; stop() }
 			again(s).Run(ctx, []string{"on"})
-			if !strings.Contains(out.String(), "couldn't remove the monitor TV (beam screen off tries again)\n") {
+			if !strings.Contains(out.String(), "couldn't remove the monitor TV (rimokon screen off tries again)\n") {
 				t.Errorf("%s: %s", made, out)
 			}
 			w.mute, w.stopOn, w.at, w.makes = false, "", 0, []string{"TV"}
@@ -1597,7 +1597,7 @@ func TestThePrivateSettings(t *testing.T) {
 
 // Where the sound was stays noted while the sound server doesn't run, and that's said.
 func TestTheSoundServerIsGone(t *testing.T) {
-	const told = "tv-screen: couldn't put back the sound: no answer in time (beam screen off tries again)\n"
+	const told = "tv-screen: couldn't put back the sound: no answer in time (rimokon screen off tries again)\n"
 	for _, how := range []string{"off", "a failed on"} {
 		w, s, out := newWorld(t)
 		w.def = "hdmi" // not the first, which off would take without a note

@@ -10,6 +10,7 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/caster"
 	"github.com/eyadsibai/beam-tv/core/internal/planning"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/naming"
 )
 
 // Recognize a plan before settings, dispatch and logging. A misplaced plan
@@ -35,7 +36,7 @@ func (b *beam) castPlanRequest(ctx context.Context, words []string) (int, bool) 
 		words[0] == "cast" || words[0] == "seek" ||
 		len(words) > 1 && words[0] == "tv" && (words[1] == "cast" || caster.HasPlanFlag(words[1:2])) {
 		b.logAs = "-"
-		fmt.Fprintln(b.stderr, "beam: use beam cast --plan FILE; --plan is only accepted at the start of cast's arguments")
+		fmt.Fprintln(b.stderr, naming.Command()+": use rimokon cast --plan FILE; --plan is only accepted at the start of cast's arguments")
 		return 2, true
 	}
 	return 0, false
@@ -55,14 +56,14 @@ func (b *beam) castPlan(ctx context.Context, args []string, positional string) i
 func (b *beam) makeCastPlan(ctx context.Context, args []string, positional string) (planning.Plan, int) {
 	p := planning.New("cast")
 	if positional != "" && safeScene(positional) {
-		p.Refuse("TV selector also names a scene; use -t TV with beam cast --plan")
+		p.Refuse("TV selector also names a scene; use -t TV with rimokon cast --plan")
 		return p, 2
 	}
 	snapshot, err := config.ReadDispatchSettings()
 	if err != nil {
 		var legacy config.LegacyConfig
 		if errors.As(err, &legacy) {
-			p.Refuse("settings need migration; run beam settings migrate")
+			p.Refuse("settings need migration; run rimokon settings migrate")
 			return p, config.LegacyConfigExit
 		}
 		p.Refuse("settings cannot be read or validated")

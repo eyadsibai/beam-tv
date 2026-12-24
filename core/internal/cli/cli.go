@@ -34,7 +34,7 @@ import (
 // commandWords contains every public command, so a command is never taken for a TV name.
 var commandWords = []string{"", "-h", "--help", "help", "version", "--version", "settings", "setup", "discover", "tvs", "speakers", "scenes",
 	"use", "link", "forget", "status", "explain", "tv", "on", "off", "apps", "sonos", "vol", "volume", "mute", "unmute",
-	"pipe", "remote", "app", "close", "input", "key", "notify", "open", "type", "gridtype", "shot", "peek",
+	"pipe", "remote", "app", "close", "input", "key", "notify", "alert", "open", "type", "gridtype", "shot", "peek",
 	"play", "pause", "stop", "ff", "rew", "pair", "cast", "seek", "videos", "library", "gui", "screen", "headless", "devmode", "wait-tv", "firewall",
 	"mpris", "menu", "web", "doctor", "mcp", "youtube", "logs", "log", "adapters", "test-screen", "message"}
 
@@ -58,6 +58,7 @@ type beam struct {
 	windowKind     string // the kind of the TV a window command names (window.go)
 	windowDefault  string // the default TV a new window app starts on, when none is named
 	explicitTV     string // the literal TV selector passed on the command line, before prefix matching
+	explicitTVSet  bool   // an explicit selector may be empty
 	// A scene's line for the scene's TV (BEAM_SCENE_TV, from sceneLine): sceneTV is the TV the
 	// scene was told, none for the current one, which its commands go by once BEAM_TV's found
 	inScene  bool
@@ -91,7 +92,7 @@ func Main(args []string) int {
 	name, quiet := beamlog.Name(b.words, isScene)
 	lastErr := b.logErr
 	if lastErr == "" {
-		lastErr = strings.TrimPrefix(errs.Last(), "beam: ") // redacted by beamlog
+		lastErr = strings.TrimPrefix(errs.Last(), naming.Command()+": ") // redacted by beamlog
 	}
 	if b.serves && b.endBy != 0 {
 		beamlog.Stopped(b.logAs, name, code, time.Since(start))
@@ -167,7 +168,7 @@ func (b *beam) beamNow() string {
 
 // options reads global options before the command. A missing value returns false.
 func (b *beam) options(args []string) (rest []string, ok bool) {
-	b.explicitTV = ""
+	b.explicitTV, b.explicitTVSet = "", false
 	b.wantTV = os.Getenv("BEAM_TV")
 	b.wantSp = os.Getenv("BEAM_SPEAKER")
 	if b.wantSp == "" {
@@ -181,14 +182,14 @@ func (b *beam) options(args []string) (rest []string, ok bool) {
 				return nil, false
 			}
 			if a == "-t" || a == "--tv" {
-				b.wantTV, b.explicitTV = args[1], args[1]
+				b.wantTV, b.explicitTV, b.explicitTVSet = args[1], args[1], true
 			} else {
 				b.wantSp = args[1]
 			}
 			args = args[2:]
 		case strings.HasPrefix(a, "--tv="):
 			b.wantTV, args = a[len("--tv="):], args[1:]
-			b.explicitTV = b.wantTV
+			b.explicitTV, b.explicitTVSet = b.wantTV, true
 		case strings.HasPrefix(a, "--speaker=") || strings.HasPrefix(a, "--sonos="):
 			b.wantSp, args = a[strings.IndexByte(a, '=')+1:], args[1:]
 		default:
@@ -408,19 +409,6 @@ func isScene(word string) bool {
 	return err == nil && st.Mode().IsRegular()
 }
 
-// devmodeHelp handles help before a developer-mode operation can contact the TV,
-// renew a session, write a token or start a graphical manager.
-func (b *beam) devmodeHelp(words []string) bool {
-	if len(words) > 0 && words[0] == "tv" {
-		words = words[1:]
-	}
-	if len(words) < 2 || words[0] != "devmode" || !slices.ContainsFunc(words[1:], func(word string) bool { return word == "--help" || word == "-h" }) {
-		return false
-	}
-	fmt.Fprintln(b.stdout, devmodeUsage)
-	return true
-}
-
 func (b *beam) run(ctx context.Context, args []string) int {
 	words, ok := b.options(args)
 	b.words = words
@@ -430,14 +418,34 @@ func (b *beam) run(ctx context.Context, args []string) int {
 		if option == "-t" || option == "--tv" {
 			target = "TV"
 		}
-		fmt.Fprintf(b.stderr, "beam: %s needs a %s name\n", option, target)
+		fmt.Fprintf(b.stderr, "%s: %s needs a %s name\n", naming.Command(), option, target)
 		return 2
 	}
+	words = helpWords(words)
 	if len(words) > 0 && words[0] == "message" {
 		return b.messagePicture(ctx, words[1:])
 	}
+	if len(words) > 1 && !isCommand(words[0]) && helpFlag(words[1:]) != "" && isScene(words[0]) {
+		return b.sceneHelp()
+	}
 	if code, done := b.castPlanRequest(ctx, words); done {
 		return code
+	}
+	if alertArgs, ok, err := b.alertWords(words, isScene); ok {
+		if alertHelpRequested(alertArgs) {
+			fmt.Fprint(b.stdout, helpDetails("alert"))
+			return 0
+		}
+		if err != nil {
+			fmt.Fprintln(b.stderr, naming.Command()+": "+err.Error())
+			return 2
+		}
+		snapshot, err := config.ReadDispatchSettings()
+		if err != nil {
+			return b.failed(err)
+		}
+		b.settings = snapshot.Values
+		return b.alert(ctx, alertArgs, snapshot)
 	}
 	if len(words) > 0 && words[0] == "explain" {
 		return b.explain(words[1:], "")
@@ -446,10 +454,9 @@ func (b *beam) run(ctx context.Context, args []string) int {
 		return b.explain(words[2:], words[0])
 	}
 	if len(words) == 1 && (words[0] == "version" || words[0] == "--version") {
-		fmt.Fprintln(b.stdout, "Beam "+version.Current())
+		fmt.Fprintln(b.stdout, "Rimokon "+version.Current())
 		return 0
 	}
-	words = tvHelpWords(words)
 	if code, done := b.commandHelp(words); done {
 		return code
 	}
@@ -478,17 +485,22 @@ func (b *beam) run(ctx context.Context, args []string) int {
 			return b.casterWords(ctx, words)
 		}
 	}
-	if b.devmodeHelp(words) {
-		return 0
-	}
 	if len(words) == 1 && words[0] == "cast" && config.LegacyPending() != nil {
 		return b.casterWords(ctx, words)
 	}
 	if code, done := b.windowForm(ctx, words); done {
 		return code
 	}
-	if len(words) == 1 && words[0] == "--widget-status" {
-		return b.widgetStatus(ctx)
+	if len(words) == 1 && words[0] == "--widget-migrate" {
+		return b.widgetMigrate(ctx)
+	}
+	if len(words) > 0 && words[0] == "--widget-status" {
+		if len(words) == 1 {
+			return b.widgetStatus(ctx, false)
+		}
+		if len(words) == 2 && words[1] == "id" {
+			return b.widgetStatus(ctx, true)
+		}
 	}
 	if adaptersForm(words) { // does not need settings
 		return b.adapters(ctx, words[1:])
@@ -510,9 +522,20 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	}
 	snapshot, err := config.ReadDispatchSettings()
 	if err != nil {
+		// An unreadable config cannot resolve a positional TV name. The
+		// requested command's help is still available without selecting it.
+		if len(words) > 2 && !isCommand(words[0]) && isCommand(words[1]) && helpFlag(words[1:]) != "" {
+			words = helpWords(words[1:])
+			if code, done := b.commandHelp(words); done {
+				return code
+			}
+		}
 		if tvHelpRequested(words) {
 			fmt.Fprint(b.stdout, tvHelpText)
 			return 0
+		}
+		if casterHelpRequested(words) {
+			return b.casterWords(ctx, words)
 		}
 		if ownCommand(words) == "help" {
 			return b.help()
@@ -532,17 +555,20 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	// when the word isn't a command or a scene
 	if len(words) > 1 && !isCommand(words[0]) && !isScene(words[0]) {
 		if name, ok := config.TVNamed(words[0], s); ok {
-			b.explicitTV = words[0]
+			b.explicitTV, b.explicitTVSet = words[0], true
 			b.wantTV, words = name, words[1:]
 		}
 	}
 	b.words = words
-	words = tvHelpWords(words)
+	words = helpWords(words)
 	if code, done := b.commandHelp(words); done {
 		return code
 	}
-	if b.devmodeHelp(words) {
-		return 0
+	if len(words) > 1 && !isCommand(words[0]) && helpFlag(words[1:]) != "" {
+		if isScene(words[0]) {
+			return b.sceneHelp()
+		}
+		return b.noSuchHelp(words[0])
 	}
 	if len(words) > 0 && words[0] == "scenes" { // before the TV: it needs none, nor one that's there
 		return b.listScenes()
@@ -570,15 +596,29 @@ func (b *beam) run(ctx context.Context, args []string) int {
 		_, tvs := config.TVs(s)
 		name := strings.TrimPrefix(b.explicitTV, "=")
 		if name == "" || tvs[name] == nil {
-			fmt.Fprintln(b.stderr, "beam: notify --stdin needs an explicit, exact TV name (-t NAME)")
+			fmt.Fprintln(b.stderr, naming.Command()+": notify --stdin needs an explicit, exact TV name (-t NAME)")
 			return 2
 		}
 	}
 	tv, err := config.ResolveTV(b.wantTV, s)
+	if tvHelpRequested(words) {
+		kind := ""
+		if err == nil && tv != nil {
+			kind = tv.Value("kind")
+		}
+		fmt.Fprintln(b.stdout, strings.TrimSuffix(tvHelpForKind(kind), "\n"))
+		return 0
+	}
+	if casterHelpRequested(words) {
+		if err == nil {
+			b.exportSnapshot(snapshot.Environment, tv)
+		}
+		return b.casterWords(ctx, words)
+	}
 	if err != nil {
 		// A TV that isn't there (a LookupError, its only error): the bash beam says so before
 		// any command (tvcommon env), a scene's too, and before a speaker that isn't there
-		fmt.Fprintf(b.stderr, "beam: %s\n", err)
+		fmt.Fprintf(b.stderr, "%s: %s\n", naming.Command(), err)
 		var lookup config.LookupError
 		if errors.As(err, &lookup) {
 			b.logErr = lookup.ForLog() // the log's line doesn't list the TVs there are
@@ -586,7 +626,7 @@ func (b *beam) run(ctx context.Context, args []string) int {
 		return 2
 	}
 	if privateNotification && tv == nil && b.wantTV != "" {
-		fmt.Fprintln(b.stderr, "beam: no configured TV matches the notification target")
+		fmt.Fprintln(b.stderr, naming.Command()+": no configured TV matches the notification target")
 		return 2
 	}
 	if b.inScene {
@@ -603,7 +643,7 @@ func (b *beam) run(ctx context.Context, args []string) int {
 		// env), whatever the command and the TV
 		var lookup config.LookupError
 		if errors.As(err, &lookup) {
-			fmt.Fprintf(b.stderr, "beam: %s\n", err.Error())
+			fmt.Fprintf(b.stderr, "%s: %s\n", naming.Command(), err.Error())
 			b.logErr = lookup.ForLog() // nor the speakers
 			return 2
 		}
@@ -618,17 +658,13 @@ func (b *beam) run(ctx context.Context, args []string) int {
 		}
 	}
 	if !tvKinds[kind] { // a kind there isn't: said before any command, a scene's too
-		fmt.Fprintf(b.stderr, "beam: TV '%s' has an unknown kind '%s' (lg, samsung, androidtv, chromecast, dlna or cec)\n",
+		fmt.Fprintf(b.stderr, "%s: TV '%s' has an unknown kind '%s' (lg, samsung, androidtv, chromecast, dlna or cec)\n", naming.Command(),
 			tv.Value("name"), kind)
 		return 1
 	}
 	if notifying && kind != "" && kind != "lg" {
-		fmt.Fprintf(b.stderr, "beam: the %s (%s) can't show a message\n", tv.Value("name"), kind)
+		fmt.Fprintf(b.stderr, "%s: the %s (%s) can't show a message\n", naming.Command(), tv.Value("name"), kind)
 		return 2
-	}
-	if tvHelpRequested(words) {
-		fmt.Fprintln(b.stdout, strings.TrimSuffix(tvHelpForKind(kind), "\n"))
-		return 0
 	}
 	if own != "" {
 		b.logAs = "beam"
@@ -653,7 +689,7 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	if toolCmd && len(words) > 1 && words[1] == "cast" && (kind == "chromecast" || kind == "dlna") {
 		b.exportSnapshot(snapshot.Environment, tv)
 		if kind == "dlna" && os.Getenv("CAST_HOST") == "" && os.Getenv("BEAM_TV_HOST") == "" {
-			return b.die(fmt.Sprintf("set the TV's host in %s (or run: beam setup)", config.ConfigFile()))
+			return b.die(fmt.Sprintf("set the TV's host in %s (or run: rimokon setup)", config.ConfigFile()))
 		}
 		return b.casterWords(ctx, words[1:])
 	}
@@ -662,7 +698,8 @@ func (b *beam) run(ctx context.Context, args []string) int {
 		return b.casterWords(ctx, words)
 	}
 	// beam youtube search, listed here, needs no TV; on the TV's screen, an LG TV's alone
-	if o == opYoutubeSearch && (!slices.Contains(rest, "--on-tv") || kind != "" && kind != "lg") {
+	searchArgs, _ := splitAtDelimiter(rest)
+	if o == opYoutubeSearch && (!slices.Contains(searchArgs, "--on-tv") || kind != "" && kind != "lg") {
 		b.exportSnapshot(snapshot.Environment, tv)
 		return b.searchAnywhere(ctx, rest, kind)
 	}
@@ -721,10 +758,10 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	toolVerb := toolCmd || reachesTool(o)
 	if o == opNone && !toolCmd {
 		if words[0] == "apps" {
-			fmt.Fprintln(b.stderr, "beam: usage: beam apps --all [--json]   (or: beam apps [--json] [--refresh])")
+			fmt.Fprintln(b.stderr, naming.Command()+": usage: rimokon apps --all [--json]   (or: rimokon apps [--json] [--refresh])")
 			return 2
 		}
-		return b.die(fmt.Sprintf("unknown command or scene '%s' (beam --help, beam scenes)", words[0]))
+		return b.die(fmt.Sprintf("unknown command or scene '%s' (rimokon --help, rimokon scenes)", words[0]))
 	}
 	b.exportSnapshot(snapshot.Environment, tv)
 	cfg := device.Config{Kind: "lg"}
@@ -774,11 +811,11 @@ func (c *command) dispatch(ctx context.Context, o op, rest []string, tv *config.
 		// The bash beam's function for this kind wanted an address first,
 		// then said what it didn't pass on to the tool
 		if c.drv.Info().Host == "" {
-			fmt.Fprintf(c.stderr, "beam: set the TV's host in %s (or run: beam setup)\n", config.ConfigFile())
+			fmt.Fprintf(c.stderr, "%s: set the TV's host in %s (or run: rimokon setup)\n", naming.Command(), config.ConfigFile())
 			return 1
 		}
 		if !v.wraps[verb] {
-			fmt.Fprintf(c.stderr, "beam: "+v.wrapper+"\n", c.tv, verb)
+			fmt.Fprintf(c.stderr, naming.Command()+": "+v.wrapper+"\n", c.tv, verb)
 			return 1
 		}
 	}
@@ -971,7 +1008,7 @@ func (c *command) do(ctx context.Context, o op, rest []string, tv *config.Dict) 
 	case opTVUnknown:
 		return c.tvUnknown(rest)
 	}
-	return c.die("unknown TV command (beam tv --help)")
+	return c.die("unknown TV command (rimokon tv --help)")
 }
 
 // export sets what the bash beam exports to the programs it runs: every setting in the

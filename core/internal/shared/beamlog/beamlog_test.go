@@ -300,9 +300,9 @@ func TestName(t *testing.T) {
 func TestLastLine(t *testing.T) {
 	var sink strings.Builder
 	l := &LastLine{W: &sink}
-	l.Write([]byte("beam: first\nbeam: sec"))
+	l.Write([]byte("rimokon: first\nrimokon: sec"))
 	l.Write([]byte("ond\n\n"))
-	if l.Last() != "beam: second" || sink.String() != "beam: first\nbeam: second\n\n" {
+	if l.Last() != "rimokon: second" || sink.String() != "rimokon: first\nrimokon: second\n\n" {
 		t.Errorf("Last() = %q, passed on %q", l.Last(), sink.String())
 	}
 	l.Write([]byte("unfinished"))
@@ -311,9 +311,9 @@ func TestLastLine(t *testing.T) {
 	}
 	// An unfinished line that starts with more blanks than are kept: its words still count
 	l = &LastLine{W: &sink}
-	l.Write([]byte("beam: earlier\n" + strings.Repeat(" ", 5000)))
-	l.Write([]byte("beam: later"))
-	if l.Last() != "beam: later" {
+	l.Write([]byte("rimokon: earlier\n" + strings.Repeat(" ", 5000)))
+	l.Write([]byte("rimokon: later"))
+	if l.Last() != "rimokon: later" {
 		t.Errorf("Last() = %q", l.Last())
 	}
 }
@@ -732,8 +732,8 @@ func TestBundleReportsBeamVersion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(data), "# Beam version: ") {
-		t.Errorf("bundle missing Beam version: %s", data)
+	if !strings.Contains(string(data), "# Rimokon version: ") {
+		t.Errorf("bundle missing Rimokon version: %s", data)
 	}
 }
 

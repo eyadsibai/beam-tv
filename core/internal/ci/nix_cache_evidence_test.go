@@ -96,17 +96,21 @@ func TestNixCheckedArtifactRequiresOwnNetwork(t *testing.T) {
 	ciWorkflowContains(t, "Nix wrapper network",
 		phase, "ownNetwork = lib.optionalString stdenvNoCC.hostPlatform.isLinux\n"+
 			"              \"BEAM_TEST_OWN_NETWORK=1 UNSHARE=${util-linux}/bin/unshare IP=${iproute2}/bin/ip sh tests/own-network.sh\";")
-	// The check and default package must name the same checked derivation,
-	// which includes the real shell helper in its source and runs its checks.
+	// The check runs the default package's own phases, from the same source with the real shell
+	// helper, against the same beam-core: only the installed one leaves the tests out.
 	_, wrapper, found := strings.Cut(flake, "\n      package = ")
 	if !found {
 		t.Fatal("Nix wrapper derivation is missing")
 	}
 	wrapper, _, _ = strings.Cut(wrapper, "\n      darwinCoreChecks = ")
-	ciWorkflowContains(t, "Nix checked wrapper", wrapper, "src = lib.cleanSource ./.;", "doCheck = true;")
-	ciWorkflowExcludes(t, "Nix checked wrapper", wrapper, "doCheck = false;", "|| true")
+	ciWorkflowContains(t, "Nix checked wrapper", wrapper, "src = lib.cleanSource ./.;", "doCheck = tested;")
+	ciWorkflowExcludes(t, "Nix checked wrapper", wrapper, "doCheck = false;", "doCheck = true;", "|| true")
 	ciWorkflowContains(t, "Nix output identity", flake,
-		"default = beam-tv;", "beam-tv = self.packages.${pkgs.stdenv.hostPlatform.system}.default;")
+		"default = rimokon;", "beam-tv = rimokon;",
+		"beam-core = pkgs.callPackage beamCore { tested = true; };",
+		"beam-tv = pkgs.callPackage package {\n          beam-core = self.packages.${pkgs.stdenv.hostPlatform.system}.beam-core;\n          tested = true;\n        };")
+	// Built at the same time, the two suites would slow each other down, and many tests go by the clock
+	ciWorkflowContains(t, "Nix flake check", nixJob(t), "nix flake check --all-systems --max-jobs 1 ")
 
 	// The independent native unit and full packaged contract commands must
 	// require the outer or inner private network on Linux, respectively.
@@ -134,9 +138,9 @@ func TestNixCheckedArtifactRequiresOwnNetwork(t *testing.T) {
 func TestNixCachedCheckedArtifactStillRuns(t *testing.T) {
 	step := nixStep(t, nixJob(t), "Build and run")
 	script := ciWorkflowScript(t, step)
-	const buildCommand = "nix build .#checks.x86_64-linux.beam-tv\n"
+	const buildCommand = "nix build .#default\n"
 	if !strings.HasPrefix(script, "set -o pipefail\n"+buildCommand) {
-		t.Error("must propagate failing pipeline commands and build the exact checked Nix artifact before testing it")
+		t.Error("must propagate failing pipeline commands and build the package that people install before testing it")
 	}
 	ciWorkflowExcludes(t, "Nix packaged check", step, "nix log", "continue-on-error:", "        if:", " | grep -q", " | grep -Fq")
 	const oldCalls = "beam:help\ncast:--help\ndlna:--help\ntv-screen:--help\nbeam:--complete tvs\nbeam:--complete speakers\nbeam:tvs\nbeam:youtube search rain\nbeam:youtube search rain\n"
@@ -180,7 +184,7 @@ esac
 printf '%s:%s\n' "$name" "$*" >>"$RECEIPT"
 case "$name:$*" in
   beam:help)
-    printf 'beam help <command>\n'
+    printf 'rimokon help <command>\n'
     [[ "$BROKEN" != 1 ]] || exit 47
     if [[ "$VERBOSE_HELP" == 1 ]]; then
       for ((i=0; i<10000; i++)); do printf 'help output after the matching line\n'; done
@@ -238,7 +242,7 @@ esac
 			// must enable pipefail rather than borrowing it from the fixture.
 			result := runPackaging(t, root, tools, env, false, "-e", "-c", script)
 			got := packagingRead(t, receipt)
-			const buildReceipt = "nix:build .#checks.x86_64-linux.beam-tv\n"
+			const buildReceipt = "nix:build .#default\n"
 			switch {
 			case tc.build != 0:
 				if result.code != tc.build || got != buildReceipt {

@@ -38,11 +38,12 @@ func (f fileInventory) links(dev bool) []string {
 }
 
 const retiredCoreRel = ".local/bin/beam-core"
+const rimokonRel = ".local/bin/rimokon"
 
 // inventory uses exactly the checkout's tracked paths, or its files and links
 // for an archive. The generated binary is part of either installation.
 func (s *session) inventory(ctx context.Context) (fileInventory, error) {
-	paths := []string{beamRel}
+	paths := []string{beamRel, rimokonRel}
 	tracked := false
 	if git, err := s.Commands.LookPath("git"); err == nil {
 		var root bytes.Buffer
@@ -259,6 +260,12 @@ func (s *session) backup(rel string) error {
 
 func (s *session) installLink(rel string) error {
 	dest, target := s.home(rel), s.source(rel)
+	if rel == rimokonRel {
+		// The source installer's verified generated artifact retains its
+		// internal name during the bridge. Both home commands resolve it;
+		// do not install a second or independently built executable.
+		target = s.source(beamRel)
+	}
 	if err := s.checkDestinationParent(dest); err != nil {
 		return err
 	}
@@ -401,6 +408,9 @@ func (s *session) prune(files fileInventory, all bool) error {
 }
 
 func (s *session) pruneDir(rel string, all bool) error {
+	if !all && rel == oldPluginRel {
+		return nil
+	}
 	if strings.HasPrefix(rel, pluginsRoot+"/") {
 		root := s.home(pluginsRoot)
 		info, err := os.Stat(root)

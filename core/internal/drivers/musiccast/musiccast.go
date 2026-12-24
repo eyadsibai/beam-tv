@@ -221,8 +221,22 @@ func (s *Speaker) Volume(ctx context.Context) (device.Volume, error) {
 	return device.Volume{Level: level, Known: true, Muted: status.Get("mute") == any(true)}, nil
 }
 
+func (s *Speaker) AudioOutput(context.Context) (device.AudioTarget, device.Speaker, error) {
+	return s.audioTarget(), s, nil
+}
+
+func (s *Speaker) audioTarget() device.AudioTarget {
+	return device.AudioTarget{Output: "speaker", Info: s.info, Channel: s.zone}
+}
+
 // SetVolume sets the zone's volume to a percentage of its range, or moves it by Step.
 func (s *Speaker) SetVolume(ctx context.Context, change device.VolumeChange) error {
+	return s.audioTarget().ChangeVolumeViaAbsolute(ctx, change, 1, s.Volume, func(ch device.VolumeChange, cap int, active bool) error {
+		return s.setVolume(ctx, ch, cap, active)
+	})
+}
+
+func (s *Speaker) setVolume(ctx context.Context, change device.VolumeChange, cap int, active bool) error {
 	ctx, cancel, err := s.begin(ctx)
 	if err != nil {
 		return err
@@ -243,11 +257,20 @@ func (s *Speaker) SetVolume(ctx context.Context, change device.VolumeChange) err
 	if err != nil {
 		return err
 	}
+	if active && r.percent(r.raw(change.To)) > cap {
+		return device.Errorf(device.ErrCantDo, fmt.Sprintf("volume limit is %d right now; this output would round the requested level above it", cap))
+	}
 	return s.set(ctx, change.To, r)
 }
 
 // Mute is setMute.
 func (s *Speaker) Mute(ctx context.Context, on bool) error {
+	return s.audioTarget().MuteVolume(ctx, on, s.Volume, func(_ int, _ bool) error {
+		return s.mute(ctx, on)
+	})
+}
+
+func (s *Speaker) mute(ctx context.Context, on bool) error {
 	ctx, cancel, err := s.begin(ctx)
 	if err != nil {
 		return err

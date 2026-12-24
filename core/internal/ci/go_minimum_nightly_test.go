@@ -74,7 +74,8 @@ func TestNightlyRunsTheReleaseArm64Contracts(t *testing.T) {
 	const archiveSetup = "      - uses: ./.github/actions/apt-media-cache\n        id: media-archives\n"
 	const archiveEnv = "        timeout-minutes: 12\n        env:\n          APT_ARCHIVE_CACHE: ${{ steps.media-archives.outputs.path }}\n"
 	uncachedJob := strings.Replace(job, archiveSetup, "", 1)
-	releaseSteps, _, _ := strings.Cut(release.jobs["linux"], "      - uses: actions/upload-artifact@")
+	// Native packages are checked separately on both architectures.
+	releaseSteps, _, _ := strings.Cut(release.jobs["linux"], "      - name: Build and verify Linux packages\n")
 	if got, want := armStepHeads(uncachedJob), armStepHeads(releaseSteps); !slices.Equal(got, want) {
 		t.Errorf("release-arm64's steps are %q, the release's %q", got, want)
 	}

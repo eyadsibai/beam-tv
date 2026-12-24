@@ -36,6 +36,7 @@ import (
 
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/naming"
 )
 
 //go:embed web.html
@@ -229,7 +230,7 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		}
 		if p != http.ErrAbortHandler {
 			// Not the request: its address may carry the key
-			fmt.Fprintf(os.Stderr, "beam web: error: %v\n%s", p, debug.Stack())
+			fmt.Fprintf(os.Stderr, "%s web: error: %v\n%s", naming.Command(), p, debug.Stack())
 			beamlog.LogSafe("web", "ERROR", "error in a request", fmt.Sprint(p))
 		}
 		panic(http.ErrAbortHandler) // the connection ends here
@@ -354,7 +355,7 @@ func (q *request) maySend() bool {
 	// comes from outside a browser.
 	ext := q.extension()
 	if o, ok := q.Header["Origin"]; ok && ext == "" && o[0] != "http://"+q.Host {
-		q.refuse(403, "only the Beam extension or this server's own pages can send")
+		q.refuse(403, "only the Rimokon extension or this server's own pages can send")
 		return false
 	}
 	// The link goes in the JSON body; a query would put it in logs and the history
@@ -404,7 +405,7 @@ func (q *request) get() {
 		if q.authorized() {
 			start = "/?t=" + q.key()
 		}
-		body, _ := json.Marshal(object{"name": "Beam", "short_name": "Beam", "start_url": start, "display": "standalone",
+		body, _ := json.Marshal(object{"name": "Rimokon", "short_name": "Rimokon", "start_url": start, "display": "standalone",
 			"background_color": "#bcdccb", "theme_color": "#bcdccb",
 			"icons": []object{{"src": "/icon.svg", "sizes": "any", "type": "image/svg+xml"}}})
 		q.send(200, body, "application/manifest+json")
@@ -430,7 +431,7 @@ func (q *request) home() {
 	if given := q.URL.Query().Get("t"); given != "" {
 		current := q.key()
 		if !same(given, current) {
-			q.text(403, "That link is out of date. Run beam web and open the new one.")
+			q.text(403, "That link is out of date. Run rimokon web and open the new one.")
 			return
 		}
 		q.send(303, nil, "text/plain; charset=utf-8", "Location", "/",
@@ -438,7 +439,7 @@ func (q *request) home() {
 		return
 	}
 	if !q.authorized() {
-		q.text(403, "Open the link that beam web printed (or scan its QR code).")
+		q.text(403, "Open the link that rimokon web printed (or scan its QR code).")
 		return
 	}
 	q.send(200, page, "text/html; charset=utf-8",

@@ -171,7 +171,7 @@ func TestPipe(t *testing.T) {
 	// The keys are sent by now, but the TV may not have read them. A key after them on the same
 	// connection, which is still open, comes last
 	last := codes(t, "INFO")[0]
-	if err := p.s.press("KEYCODE_INFO"); err != nil {
+	if err := p.s.press(context.Background(), "KEYCODE_INFO"); err != nil {
 		t.Error(err)
 	}
 	eventually(t, "the wake, then the last key", func() bool { return slices.Contains(pressed(sim)[n:], last) })
@@ -357,7 +357,7 @@ func TestPipeWithNoAdbAnswer(t *testing.T) {
 	p.send("key up", "seek 5")
 	eventually(t, "the key", func() bool { return len(pressed(sim)) == 1 })
 	eventually(t, "why there's no playbar", func() bool {
-		return p.errs.String() == "androidtv pipe: network debugging is set up but adb can't reach the TV; no playbar (see: beam -t living tv adb status)\n"
+		return p.errs.String() == "androidtv pipe: network debugging is set up but adb can't reach the TV; no playbar (see: rimokon -t living tv adb status)\n"
 	})
 	p.in.Close()
 	if err := p.ends(); err != nil || strings.Contains(p.out.String(), "playing") {

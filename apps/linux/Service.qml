@@ -1,7 +1,7 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
-import qs.Beam
+import qs.Rimokon
 
 // State and actions for the remote and the caster. Everything goes through the
 // `beam` command, so the app follows the default TV and the speaker in
@@ -346,7 +346,10 @@ Item {
     let notice = barVolumePending
     barVolumePending = null
     if (!canControlTV || notice.target !== target || notice.target !== tv.id) return
-    barVolumeNotice.command = ["env", "OMARCHY_SHELL_IPC_TIMEOUT=2s", "omarchy-shell", "-q", "eyad.beam", "tvVolume", notice.target, String(notice.level), String(notice.muted)]
+    // The old bar can still be installed. Only an explicit missing-target
+    // answer proves the new handler did not receive this observation.
+    let relay = "reply=$(omarchy-shell eyad.rimokon tvVolume \"$@\" 2>&1) || case $reply in 'Target not found.'|'Target not found') omarchy-shell -q eyad.beam tvVolume \"$@\";; esac"
+    barVolumeNotice.command = ["env", "OMARCHY_SHELL_IPC_TIMEOUT=2s", "sh", "-c", relay, "sh", notice.target, String(notice.level), String(notice.muted)]
     barVolumeNotice.running = true
   }
   function clearBarVolume() {
@@ -401,7 +404,15 @@ Item {
 
   // The process inherited the TV named when the app first opened. A later
   // accepted switch must retarget every cast command, including queue control.
-  function castCmd(args) { if (canControlTV) Quickshell.execDetached(beam(["cast"].concat(args))) }
+  function castCmd(args) {
+    if (!canControlTV) return
+    // The TV may refuse a jump, and then the window says so
+    if (args[0] !== "seek" && args[0] !== "prev") { Quickshell.execDetached(beam(["cast"].concat(args))); return }
+    lastError = ""   // the next action clears an earlier one's failure
+    errorHold.stop()
+    var job = jumpJob.createObject(root, { command: beam(["cast"].concat(args)) })
+    if (job) job.running = true
+  }
   // `cast play|add` with files, folders or links. They go on its stdin, one a line, never in
   // its arguments: any program on this computer can read those, and a link may carry a token.
   function castInput(args, targets) {
@@ -431,7 +442,7 @@ Item {
   // a word of a search) is "…"
   readonly property var knownWords: [
     "--all", "--audio", "--extend", "--help", "--json", "--library", "--mirror", "--mode",
-    "--no-audio", "--pos", "--scale", "--stdin", "--version", "-f", "-h", "-n", "adapters", "adb", "add", "app", "apps",
+    "--no-audio", "--pos", "--scale", "--stdin", "--version", "-f", "-h", "-n", "adapters", "adb", "add", "alert", "app", "apps",
     "audio", "cast", "clear", "close", "daemon", "devmode", "discover", "doctor", "explain", "extend",
     "fetch", "ff", "find", "firewall", "foreground", "forget", "gridtype", "gui", "headless",
     "help", "host", "input", "install", "jump", "key", "library", "link", "list", "log", "logs",
@@ -688,6 +699,25 @@ Item {
       onStarted: { began = true; write(input); stdinEnabled = false }
       onExited: function(code) { if (code !== 0) root.logFailure(command, code, ""); finish() }
       onRunningChanged: if (!running && !began) finish()
+    }
+  }
+
+  // One castCmd jump, which goes as stdinJob does.
+  Component {
+    id: jumpJob
+    Process {
+      property bool began: false
+      stderr: StdioCollector { id: jumpErr; waitForEnd: true }
+      onStarted: began = true
+      onExited: function(code) {
+        if (code !== 0) {
+          root.logFailure(command, code, jumpErr.text)
+          let lines = String(jumpErr.text || "").trim().split("\n")
+          root.holdError(lines[lines.length - 1] || strings.t("service.failed").arg("cast"))
+        }
+        destroy()
+      }
+      onRunningChanged: if (!running && !began) destroy()
     }
   }
 

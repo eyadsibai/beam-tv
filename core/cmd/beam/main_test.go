@@ -53,7 +53,7 @@ func TestCheckoutAliases(t *testing.T) {
 	for _, name := range []string{"cast", "dlna", "tv-screen"} {
 		path := "../../../.local/bin/" + name
 		if target, err := os.Readlink(path); err != nil || target != "beam" {
-			t.Errorf("%s -> %q (%v), want beam", path, target, err)
+			t.Errorf("%s -> %q (%v), want rimokon", path, target, err)
 		}
 	}
 }

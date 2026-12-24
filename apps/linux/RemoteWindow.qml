@@ -3,7 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Io
-import qs.Beam
+import qs.Rimokon
 
 // The living-room remote: TV power, speaker volume, scenes, then two tabs. Remote
 // is a touchpad for the TV's pointer, remote buttons, a text box that types

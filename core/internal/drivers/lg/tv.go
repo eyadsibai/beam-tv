@@ -63,21 +63,22 @@ func (e tvError) Error() string { return e.text }
 
 // TV is an SSAP connection to the TV.
 type TV struct {
-	conf        tvConf
-	host        string
-	port        string // the TV's TLS port, 3001 (tests change it)
-	forcePair   bool
-	ws          *ws.Conn
-	n           int
-	mu          sync.Mutex
-	pending     map[string]chan message
-	pipePending map[string]struct{}
-	pipeAcked   chan struct{} // closed once all outstanding pipe requests have replies
-	events      chan message  // what no request waits for: subscriptions, other replies
-	done        chan struct{}
-	readErr     error
-	times       [3]time.Time
-	say         io.Writer // where prompts go (os.Stderr when nil)
+	conf          tvConf
+	host          string
+	port          string // the TV's TLS port, 3001 (tests change it)
+	forcePair     bool
+	ws            *ws.Conn
+	n             int
+	mu            sync.Mutex
+	pending       map[string]chan message
+	pipePending   map[string]struct{}
+	pipeAcked     chan struct{} // closed once all outstanding pipe requests have replies
+	events        chan message  // what no request waits for: subscriptions, other replies
+	done          chan struct{}
+	readErr       error
+	times         [3]time.Time
+	say           io.Writer // where prompts go (os.Stderr when nil)
+	audioSettings device.AudioPolicySettings
 }
 
 // connect opens wss://host:3001 and starts reading it.
@@ -160,7 +161,7 @@ func (tv *TV) dial(ctx context.Context) error {
 	if err := tv.connectWithin(ctx, 14*time.Second); err != nil {
 		debug(fmt.Sprintf("connect failed after %.2fs: %v", time.Since(t0).Seconds(), err))
 		port, _ := strconv.Atoi(tv.port)
-		return device.Wrap(device.ErrUnreachable, fmt.Sprintf("TV at %s not reachable (%s). Is it on? Try: beam on",
+		return device.Wrap(device.ErrUnreachable, fmt.Sprintf("TV at %s not reachable (%s). Is it on? Try: rimokon on",
 			tv.host, connect.Describe(err, tv.host, port)), err)
 	}
 	t1 := time.Now()

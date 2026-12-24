@@ -92,7 +92,7 @@ func TestPeekExplainsUnsupportedLifetimeIPC(t *testing.T) {
 	defer cancel()
 	code, _, errOut := runOn(t, &screenTV{}, func(c *command) int { return c.peek(ctx, nil) })
 	if code != 1 || errOut != "Error parsing option input-ipc-client (option not found)\n"+
-		"lgtv: mpv didn't start; beam peek needs mpv with --input-ipc-client support\n" {
+		"lgtv: mpv didn't start; rimokon peek needs mpv with --input-ipc-client support\n" {
 		t.Errorf("exit %d, stderr %q", code, errOut)
 	}
 }

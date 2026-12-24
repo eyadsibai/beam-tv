@@ -1,4 +1,4 @@
-# fish completion for beam (Beam: https://github.com/eyadsibai/beam-tv)
+# fish completion for beam (Beam: https://github.com/eyadsibai/rimokon)
 
 # As beam picks it (naming.Path): rimokon's folder, or beam's while the other isn't there or is empty.
 # A link by the new name is in use wherever it leads, but for one to itself (settings move makes one).
@@ -165,6 +165,9 @@ complete -c __beam_lg -n __fish_use_subcommand -a youtube -d 'Play a YouTube vid
 complete -c __beam_lg -n __fish_use_subcommand -a ytsearch -d 'Search YouTube'
 complete -c __beam_lg -n __fish_use_subcommand -a notify -d 'Show a toast on the TV'
 complete -c __beam_lg -n '__fish_seen_subcommand_from notify' -l stdin -d 'Read the message on stdin'
+complete -c __beam_lg -n __fish_use_subcommand -a alert -d 'Show a message with an OK button'
+complete -c __beam_lg -n '__fish_seen_subcommand_from alert' -l stdin -d 'Read the message on stdin'
+complete -c __beam_lg -n '__fish_seen_subcommand_from alert' -l for -r -d 'Close after a duration'
 complete -c __beam_lg -n __fish_use_subcommand -a shot -d 'Save a screenshot of the TV'
 complete -c __beam_lg -n __fish_use_subcommand -a peek -d 'Watch the TV\'s screen in a window'
 complete -c __beam_lg -n __fish_use_subcommand -a key -d 'Press remote keys'
@@ -279,7 +282,7 @@ complete -c __beam_androidtv -n __fish_use_subcommand -a peek -d 'Watch the TV\'
 complete -c __beam_androidtv -n __fish_use_subcommand -a playing -d 'What\'s playing and where (ADB)'
 complete -c __beam_androidtv -n __fish_use_subcommand -a seek -d 'Jump in what\'s playing (ADB)'
 complete -c __beam_androidtv -n __fish_use_subcommand -a close -d 'Stop an app (ADB)'
-complete -c __beam_androidtv -n __fish_use_subcommand -a moonlight -d 'Open Moonlight (beam screen uses it)'
+complete -c __beam_androidtv -n __fish_use_subcommand -a moonlight -d 'Open Moonlight (rimokon screen uses it)'
 
 complete -c __beam_androidtv -n '__fish_seen_subcommand_from key' -a 'UP DOWN LEFT RIGHT ENTER BACK HOME MENU INFO SEARCH SETTINGS GUIDE INPUT POWER VOLUMEUP VOLUMEDOWN MUTE PLAY PAUSE PLAYPAUSE STOP FF REW NEXT PREV CHANNELUP CHANNELDOWN RED GREEN YELLOW BLUE'
 complete -c __beam_androidtv -n '__fish_seen_subcommand_from vol' -a 'up down'
@@ -314,8 +317,8 @@ complete -c beam -n __beam_needs_command -l sonos -x -a '(__beam_speakers)' -d '
 
 complete -c beam -n __beam_needs_command -a help -d 'Command help and settings'
 complete -c beam -n '__beam_at help 0' -a '(command beam --complete help 2>/dev/null </dev/null)'
-complete -c beam -n __beam_needs_command -a version -d 'Installed Beam version'
-complete -c beam -n __beam_needs_command -l version -d 'Installed Beam version'
+complete -c beam -n __beam_needs_command -a version -d 'Installed Rimokon version'
+complete -c beam -n __beam_needs_command -l version -d 'Installed Rimokon version'
 complete -c beam -n __beam_needs_command -a setup -d 'Find, pair, name and save TVs and speakers'
 complete -c beam -n __beam_needs_command -a tvs -d "The TVs set up"
 complete -c beam -n __beam_needs_command -a speakers -d 'The speakers set up'
@@ -326,7 +329,7 @@ complete -c beam -n __beam_needs_command -a discover -d 'List the TVs and speake
 complete -c beam -n __beam_needs_command -a adapters -d 'List the HDMI-CEC adapters on this computer'
 complete -c beam -n __beam_needs_command -a doctor -d 'Check the setup and say what to fix'
 complete -c beam -n __beam_needs_command -a log -d 'Write a log line'
-complete -c beam -n __beam_needs_command -a logs -d 'What Beam did and why it failed'
+complete -c beam -n __beam_needs_command -a logs -d 'What Rimokon did and why it failed'
 complete -c beam -n '__beam_at logs' -a '-f -n --component --level --bundle --keep-ips --debug-on --debug-off --path'
 complete -c beam -n __beam_needs_command -a status -d 'TV power, app and volume'
 complete -c beam -n __beam_needs_command -a explain -d 'Show the intended target without running a command'
@@ -345,6 +348,7 @@ complete -c beam -n __beam_needs_command -a close -d 'Close an app, back to what
 complete -c beam -n __beam_needs_command -a input -d "List the TV's inputs, or switch to one"
 complete -c beam -n __beam_needs_command -a key -d 'Press remote keys'
 complete -c beam -n __beam_needs_command -a notify -d 'A message on the TV'
+complete -c beam -n __beam_needs_command -a alert -d 'A message with an OK button'
 complete -c beam -n __beam_needs_command -a open -d "Open a link in the TV's browser"
 complete -c beam -n __beam_needs_command -a type -d "Type into the TV's keyboard"
 complete -c beam -n __beam_needs_command -a gridtype -d "Type on an app's letter grid (Plex, Prime Video, Shahid)"
@@ -394,8 +398,8 @@ complete -c beam -n '__beam_at apps' -l refresh -d 'Ask the TV again'
 complete -c beam -n '__beam_at apps' -l all -d 'Every app installed on the TV'
 complete -c beam -n '__beam_at vol 0' -a 'up down'
 complete -c beam -n '__beam_at headless' -a '(__beam_delegate tv-screen keep)'
-# beam app, close, input, key, notify, open, type, gridtype: as beam tv <command>
-complete -c beam -n '__beam_at app; or __beam_at close; or __beam_at input; or __beam_at key; or __beam_at notify; or __beam_at open; or __beam_at type; or __beam_at gridtype' -a '(__beam_delegate (__beam_tv_tool) keep)'
+# beam app, close, input, key, notify, alert, open, type, gridtype: as beam tv <command>
+complete -c beam -n '__beam_at app; or __beam_at close; or __beam_at input; or __beam_at key; or __beam_at notify; or __beam_at alert; or __beam_at open; or __beam_at type; or __beam_at gridtype' -a '(__beam_delegate (__beam_tv_tool) keep)'
 complete -c beam -n '__beam_at shot 0' -F -a '-' -d 'A PNG to stdout'
 complete -c beam -n '__beam_at devmode 0' -a 'renew status fetch set gui'
 complete -c beam -n '__beam_at firewall 0' -a remove
@@ -445,3 +449,6 @@ complete -c beam -n '__beam_at tv; and not __beam_sleep_args' -a '(__beam_delega
 complete -c beam -n '__beam_sleep_args' -l in -x -a '15m 30m 45m 1h 1h30m 2h' -d 'Turn the TV off after this long'
 complete -c beam -n '__beam_sleep_args' -l cancel -d "Stop the TV's sleep timer"
 complete -c beam -n '__beam_at screen' -a '(__beam_delegate tv-screen)'
+
+# Both public command names share the same completion rules.
+complete -c rimokon -w beam

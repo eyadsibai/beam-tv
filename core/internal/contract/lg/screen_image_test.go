@@ -90,7 +90,7 @@ func TestScreenShot(t *testing.T) {
 func TestScreenShotErrors(t *testing.T) {
 	screenAliases(t, func(h *home, prefix []string) {
 		for _, name := range []string{"tv.gif", "tv", ".png", ""} {
-			h.Beam(screenCommand(prefix, "shot", name)...).Want(1, "", "lgtv: beam tv shot saves a .png or a .jpg\n")
+			h.Beam(screenCommand(prefix, "shot", name)...).Want(1, "", "lgtv: rimokon tv shot saves a .png or a .jpg\n")
 		}
 		if got := h.state().Shots; got != 0 {
 			h.t.Errorf("invalid paths took %d screenshots", got)
@@ -212,7 +212,7 @@ func TestScreenPeek(t *testing.T) {
 	screenAliases(t, func(h *home, prefix []string) {
 		peek := screenCommand(prefix, "peek")
 		for _, interval := range []string{"soon", "1,5", ""} {
-			h.Beam(screenCommand(peek, interval)...).Want(1, "", "lgtv: usage: beam tv peek [seconds between frames]\n")
+			h.Beam(screenCommand(peek, interval)...).Want(1, "", "lgtv: usage: rimokon tv peek [seconds between frames]\n")
 		}
 		h.sim.Set(to{"screenshot": []int{0, 0, 0}})
 		h.mpv(2).Beam(screenCommand(peek, "0.3")...).Want(0, "", peeking+black)

@@ -125,7 +125,7 @@ func TestWhichTV_AWordThatNamesNoTVIsAnUnknownCommand(t *testing.T) {
 	h := newTwoTVs(t)
 	h.tvs("living", tvSettings("living", "lg", h.host), tvSettings("bedroom", "lg", h.host2), tvSettings("bed2", "lg", nowhere))
 	for _, word := range []string{"kitchen", "be", "lg"} {
-		h.Beam(word, "vol").Want(1, "", "beam: unknown command or scene '"+word+"' (beam --help, beam scenes)\n")
+		h.Beam(word, "vol").Want(1, "", "beam: unknown command or scene '"+word+"' (rimokon --help, rimokon scenes)\n")
 	}
 	h.wantVols(12, 12)
 }
@@ -207,12 +207,12 @@ func TestWhichTV_StatusJSONSaysTheSavedDefault(t *testing.T) {
 		{[]string{"BEAM_TV=bedroom"}, []string{"status", "--json"}},
 	} {
 		if got := defaults(c.env, c.args...); !maps.Equal(got, want) {
-			t.Errorf("%v beam %v: defaults %v, want %v", c.env, c.args, got, want)
+			t.Errorf("%v rimokon %v: defaults %v, want %v", c.env, c.args, got, want)
 		}
 	}
 	h.Beam("use", "bedroom").Want(0, "commands now go to bedroom\n", "")
 	if got := defaults(nil, "-t", "living", "status", "--json"); !maps.Equal(got, map[string]bool{"living": false, "bedroom": true}) {
-		t.Errorf("after beam use bedroom: defaults %v", got)
+		t.Errorf("after rimokon use bedroom: defaults %v", got)
 	}
 	// A saved default that names no TV set up: none is the default, as plain beam refuses
 	h.tvs("attic", tvSettings("living", "lg", h.host), tvSettings("bedroom", "lg", h.host2))

@@ -89,6 +89,9 @@ jobs:
           test -e .git
           go -C core test -count=1 ./internal/ci -run '^(TestRepositoryHasNoPython|TestNoPythonGuardFixtures)$'
 
+      - name: Documents say Rimokon, not Beam
+        run: go -C core test -count=1 ./internal/ci -run '^(TestDocumentsSayRimokon|TestDocumentsOldNameCheckFindsAPlantedBeam)$'
+
       - name: Go test discovery guard
         run: go -C core test -count=1 ./internal/ci -run '^(TestEveryGoTestPackageDisablesDiscovery|TestDiscoveryGuardFixtures)$'
 
@@ -98,7 +101,7 @@ jobs:
           curl -fsSL --retry 3 -o "$archive" https://github.com/koalaman/shellcheck/releases/download/v0.11.0/shellcheck-v0.11.0.linux.x86_64.tar.xz
           printf '%s  %s\n' 8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198 "$archive" | sha256sum -c -
           tar -xJf "$archive" -C "$RUNNER_TEMP" shellcheck-v0.11.0/shellcheck
-          "$RUNNER_TEMP/shellcheck-v0.11.0/shellcheck" scripts/tv-emulator tests/e2e/run scripts/distro-check install.sh packaging/aur/install-files.sh packaging/aur/check-files.sh .local/share/bash-completion/completions/beam tests/own-network.sh .github/ci-plan.sh .github/apt-install.sh .github/apt-media-cache-key.sh .github/linux-check.sh
+          "$RUNNER_TEMP/shellcheck-v0.11.0/shellcheck" scripts/tv-emulator tests/e2e/run scripts/distro-check install.sh packaging/aur/install-files.sh packaging/aur/check-files.sh packaging/aur/check-upgrade.sh packaging/aur/check-arm64.sh .local/share/bash-completion/completions/beam tests/own-network.sh .github/ci-plan.sh .github/apt-install.sh .github/apt-media-cache-key.sh .github/linux-check.sh
 
       # Quickshell's modules aren't available here, so qmllint can't resolve types;
       # qmlformat still parses every file and fails on syntax errors. (The linux-app job
@@ -106,7 +109,7 @@ jobs:
       - name: QML syntax and plugin manifest
         run: |
           .github/apt-install.sh qt6-declarative-dev-tools
-          for f in .config/omarchy/plugins/*/*.qml apps/linux/*.qml apps/linux/Beam/*.qml; do
+          for f in .config/omarchy/plugins/*/*.qml apps/linux/*.qml apps/linux/Rimokon/*.qml; do
             /usr/lib/qt6/bin/qmlformat "$f" >/dev/null || { echo "::error file=$f::QML doesn't parse"; exit 1; }
           done
           jq -e '.id and .entryPoints' .config/omarchy/plugins/*/manifest.json >/dev/null
@@ -149,7 +152,7 @@ jobs:
           test -L "$home/.local/share/bash-completion/completions/cast"
           test -L "$home/.config/fish/completions/beam.fish"
           # The plugin is a copy (omarchy plugin validate refuses symlinks), with the menu block
-          plugin="$home/.config/omarchy/plugins/eyad.beam"
+          plugin="$home/.config/omarchy/plugins/eyad.rimokon"
           test -f "$plugin/manifest.json"
           test -f "$plugin/i18n/en.json"
           test -z "$(find "$plugin" -type l)"
@@ -204,6 +207,10 @@ jobs:
     needs: plan
     if: ${{ !cancelled() && needs.plan.outputs.full != 'false' }}
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ["other", "caster-1", "caster-2"]
     steps:
       - uses: actions/checkout@v4
 
@@ -255,17 +262,34 @@ jobs:
       - name: Shells for completion contracts
         run: .github/apt-install.sh fish zsh
 
+      # contract/caster takes 9 to 9.5 min, near go test's own limit of 10: two of the shards halve it
       - name: Go contract tests against the release-style beam
         working-directory: core
         run: |
           BEAM_BIN="$GITHUB_WORKSPACE/.local/bin/beam" BEAM_CONTRACT_STRICT=1 BEAM_TEST_OWN_NETWORK=1 \
-            go test -count=1 -v ./internal/contract/...
+            go run ./cmd/contract-shards linux run normal "${{ matrix.shard }}"
+
+      # An upgrade as a person does it, with the last release's own program, which contract/upgrade
+      # skips without. In one shard only, after its contracts.
+      # Its tests mostly wait, so more of them run at once than CPUs.
+      - name: Upgrade from v0.12.0's published program
+        if: matrix.shard == 'other'
+        timeout-minutes: 8
+        working-directory: core
+        env:
+          SHA256: 19247e0049d5fdc54895a129da51ea13a985df11d6ca9266fc7d2805d3d8b34c
+        run: |
+          curl -fsSL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/v0.12.0" \
+            https://github.com/eyadsibai/beam-tv/releases/download/v0.12.0/beam-linux-amd64
+          echo "$SHA256  $RUNNER_TEMP/v0.12.0" | sha256sum --check --strict
+          RIMOKON_FROM="$RUNNER_TEMP/v0.12.0" BEAM_BIN="$GITHUB_WORKSPACE/.local/bin/beam" BEAM_CONTRACT_STRICT=1 BEAM_TEST_OWN_NETWORK=1 \
+            go test -count=1 -v -parallel 12 ./internal/contract/upgrade
 
       # Exercise the LG and DLNA simulators' fixed ports in two independent
       # contract processes on the same runner (#143). The suites each require
       # their own network; use the exact release-style artifact and test assertions.
       - name: LG and DLNA fixed ports in two overlapping runs
-        if: needs.plan.outputs.twice != 'false'
+        if: needs.plan.outputs.twice != 'false' && matrix.shard == 'other'
         working-directory: core
         env:
           BEAM_BIN: ${{ github.workspace }}/.local/bin/beam
@@ -314,7 +338,7 @@ jobs:
           echo "plan, checks: $ALWAYS; go: $GO, linux-app: $LINUX_APP, go-minimum: $MINIMUM, contract-one-loopback: $LOOPBACK (planned: $CODE);" \
             "contract-go: $CONTRACT, e2e: $END_TO_END (planned: $FULL); distros: $DISTROS (planned: $PKG);" \
             "release-arm64: $ARM_RELEASE (planned: $ARM)"
-          for r in $ALWAYS; do [ "$r" = success ] || exit 1; done
+          [ "$ALWAYS" = 'success success' ] || exit 1
           case $DRAFT in
             true) [ "$EVENT_DRAFT" = true ] || exit 1
                   echo "the contract suites run when this is ready for review" ;;
@@ -504,6 +528,10 @@ jobs:
     needs: plan
     if: ${{ !cancelled() && needs.plan.outputs.code != 'false' }}
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ["other", "caster-1", "caster-2"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -546,13 +574,12 @@ jobs:
       - name: Shells for completion contracts
         run: .github/apt-install.sh fish zsh
 
-      # With one address, the suites that need a TV's fixed ports take turns across packages,
-      # so a package's time is mostly its wait for the others: contract/lg alone takes some 4-5
-      # minutes, and passed Go's default 10 here once the LG screen suites came (#403)
-      # and contract/caster some 29 (40 leaves it room)
+      # With one address, suites using a TV's fixed ports take turns across packages.
+      # Run the two caster parts beside the remaining contracts on independent runners.
+      # No package or caster test is omitted from this mode.
       - name: Contract tests in Go, with one loopback address, as on a Mac
         working-directory: core
-        run: BEAM_CONTRACT_STRICT=1 BEAM_TEST_OWN_NETWORK=1 BEAM_TEST_ONE_LOOPBACK=1 go test -timeout 40m ./internal/contract/...
+        run: BEAM_CONTRACT_STRICT=1 BEAM_TEST_OWN_NETWORK=1 BEAM_TEST_ONE_LOOPBACK=1 go run ./cmd/contract-shards linux run loopback "${{ matrix.shard }}"
 
   # The release's arm64 build and sealed contract run (release.yml, its linux job): the same steps,
   # on the same runner (#610). Nightly and by hand, and on a pull request that changes the release
@@ -591,10 +618,15 @@ jobs:
           TAG: v0.0.0-ci
         run: |
           # A manual rerun of an older tag uses that tag's layout and asset name.
-          if [ -d core/cmd/beam ]; then
+          if [ -f packaging/aur/rimokon/PKGBUILD ]; then
+            program=rimokon
+            source_program=beam
+          elif [ -d core/cmd/beam ]; then
             program=beam
+            source_program=beam
           elif [ -d core/cmd/beam-core ]; then
             program=beam-core
+            source_program=beam-core
           else
             echo "no Beam command in the checked-out tag" >&2
             exit 1
@@ -602,22 +634,32 @@ jobs:
           mkdir dist
           (cd core && CGO_ENABLED=0 GOOS=linux GOARCH=$ARCH go build -trimpath \
             -ldflags="-s -w -X github.com/eyadsibai/beam-tv/core/internal/version.release=$TAG" \
-            -o "../dist/$program-linux-$ARCH" "./cmd/$program")
-          if [ "$program" = beam ]; then
+            -o "../dist/$program-linux-$ARCH" "./cmd/$source_program")
+          case "$program" in
+          beam|rimokon)
+            package=beam-tv-bin
+            if [ "$program" = rimokon ]; then package=rimokon-bin; fi
             stage=$(mktemp -d "$RUNNER_TEMP/beam-release.XXXXXX")
             trap 'rm -rf -- "$stage"' EXIT
-            bash packaging/aur/install-files.sh "$stage" "$PWD/dist/$program-linux-$ARCH" beam-tv-bin
-            testbin="$stage/usr/lib/beam-tv/bin/beam"
+            bash packaging/aur/install-files.sh "$stage" "$PWD/dist/$program-linux-$ARCH" "$package"
+            testbin="$stage/usr/lib/beam-tv/bin/$program"
             cmp "$testbin" "dist/$program-linux-$ARCH"
             BEAM_BIN="$testbin" BEAM_CONTRACT_STRICT=1 BEAM_TEST_OWN_NETWORK=1 \
               go -C core test -timeout 25m -count=1 -v ./internal/contract/...
             bash packaging/aur/check-files.sh "$stage"
             cmp "$testbin" "dist/$program-linux-$ARCH"
-          else
+            if [ "$program" = rimokon ]; then
+              cp "dist/$program-linux-$ARCH" "dist/beam-linux-$ARCH"
+              cmp "dist/$program-linux-$ARCH" "dist/beam-linux-$ARCH"
+            fi
+            ;;
+          beam-core)
             # The historical beam-core has its own invocation name.
             ln -s "$PWD/dist/$program-linux-$ARCH" "$RUNNER_TEMP/beam-core"
             "$RUNNER_TEMP/beam-core" --help
-          fi
+            ;;
+          *) exit 1 ;;
+          esac
 
   # Mirrors docs/install.md, "Ubuntu, Debian, Fedora": scripts/distro-check runs that
   # section's own commands, unchanged but for cloning this checkout, as a new user with sudo
@@ -674,7 +716,7 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          nix flake check --all-systems --print-build-logs 2>&1 | tee "$RUNNER_TEMP/nix-flake-check.log"
+          nix flake check --all-systems --max-jobs 1 --print-build-logs 2>&1 | tee "$RUNNER_TEMP/nix-flake-check.log"
       - name: Retain Nix failure log
         if: failure()
         uses: actions/upload-artifact@v4
@@ -683,14 +725,18 @@ jobs:
           path: ${{ runner.temp }}/nix-flake-check.log
           if-no-files-found: ignore
           retention-days: 7
+      - name: Old Nix attribute still selects the same package
+        run: |
+          canonical=$(nix eval --raw .#packages.x86_64-linux.rimokon.drvPath)
+          legacy=$(nix eval --raw .#packages.x86_64-linux.beam-tv.drvPath)
+          test "$canonical" = "$legacy"
       - name: Build and run
         run: |
           set -o pipefail
-          nix build .#checks.x86_64-linux.beam-tv
-          # This derivation requires the private test network before it can succeed.
-          # A trusted cached result proves the same check even when its log is unavailable.
+          nix build .#default
+          # What people install: built without the tests, which nix flake check runs against it.
           # Read all output so a successful producer cannot get SIGPIPE from grep.
-          ./result/bin/beam help | grep -F 'beam help <command>' >/dev/null
+          ./result/bin/beam help | grep -F 'rimokon help <command>' >/dev/null
           ./result/bin/cast --help | grep -F 'cast play' >/dev/null
           ./result/bin/dlna --help | grep -F 'dlna seek' >/dev/null
           ./result/bin/tv-screen --help
@@ -777,10 +823,13 @@ jobs:
         shell: bash
         run: |
           go -C core test -count=1 -v ./internal/contract -run '^TestDarwinNixWitness'
-          # Build the ordinary wrapper and its core under Darwin's default first.
+          # The tests first, one build at a time: many of them go by the clock.
+          system=$(nix eval --impure --raw --expr builtins.currentSystem)
+          nix build --option sandbox false --max-jobs 1 --no-link -L ".#checks.$system.beam-core" ".#checks.$system.beam-tv"
+          # Build the ordinary wrapper and its core under Darwin's default, as people get them.
           # Only the dedicated artifact contract needs the custom sandbox.
           nix build --option sandbox false -L .#beam-tv
-          ./result/bin/beam help | grep -q 'beam help <command>'
+          ./result/bin/beam help | grep -q 'rimokon help <command>'
           packaged=$(readlink ./result/lib/beam-tv/bin/beam)
           core="$(nix path-info .#beam-core)/bin/beam"
           test "$packaged" = "$core"
@@ -947,7 +996,7 @@ jobs:
         if: strategy.job-index == 1
         run: |
           export HOME=$(mktemp -d)
-          .local/bin/beam help | grep -q 'beam help <command>'
+          .local/bin/beam help | grep -q 'rimokon help <command>'
           .local/bin/beam tvs
           .local/bin/beam firewall | grep -q 'macOS'
           if .local/bin/beam screen status 2>/dev/null; then echo 'beam screen should refuse on macOS'; exit 1; fi
@@ -1001,7 +1050,7 @@ jobs:
           for r in $RESULTS; do [ "$r" = "$want" ] || exit 1; done
 
   # The menu-bar app: built here because SwiftUI only builds on a Mac. The
-  # zipped Beam.app is kept with the run, to download and try.
+  # zipped Rimokon.app is kept with the run, to download and try.
   macos-app:
     needs: plan
     if: ${{ !cancelled() && needs.plan.outputs.mac != 'false' }}
@@ -1011,16 +1060,16 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Build Beam.app
+      - name: Build Rimokon.app
         run: macos/build-app.sh
 
       - name: Zip it
-        run: cd macos/build && ditto -c -k --keepParent Beam.app Beam-macOS.zip
+        run: cd macos/build && ditto -c -k --keepParent Rimokon.app Rimokon-macOS.zip
 
       - uses: actions/upload-artifact@v4
         with:
-          name: Beam-macOS
-          path: macos/build/Beam-macOS.zip
+          name: Rimokon-macOS
+          path: macos/build/Rimokon-macOS.zip
 
       # A look at it, with a stand-in beam: the panel, the remote and the caster
       - name: Screenshots
@@ -1030,35 +1079,23 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: Beam-macOS-screenshots
+          name: Rimokon-macOS-screenshots
           path: shots/
 
-  # The Homebrew formula, installed from this checkout as `brew install --HEAD`
-  # would from GitHub, then its own test.
+  # The published v0.12.0, upgraded to this checkout with a plain `brew upgrade`: the commands
+  # and the app
   homebrew:
     needs: plan
     if: ${{ !cancelled() && needs.plan.outputs.mac != 'false' }}
     runs-on: macos-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
       # Advisory: brew style holds a tap to homebrew-core's rules (Sorbet sigils, the newest helpers)
       - name: Style
         continue-on-error: true
-        run: brew style packaging/homebrew/beam-tv.rb packaging/homebrew/beam.rb
+        run: brew style packaging/homebrew/Formula/rimokon.rb packaging/homebrew/Casks/rimokon.rb
 
-      - name: Install and test the formula
-        run: |
-          git branch -f ci-head HEAD
-          brew tap-new --no-git beam/local
-          tap="$(brew --repository)/Library/Taps/beam/homebrew-local"
-          sed -e "s|head \"https://github.com/eyadsibai/beam-tv.git\", branch: \"main\"|head \"file://$PWD\", branch: \"ci-head\", using: :git|" \
-            packaging/homebrew/beam-tv.rb > "$tap/Formula/beam-tv.rb"
-          grep -n 'head ' "$tap/Formula/beam-tv.rb"
-          brew install --HEAD beam/local/beam-tv
-          # brew test needs the formula's actual current dependencies
-          deps=$(brew deps beam/local/beam-tv); [ -n "$deps" ] && brew upgrade $deps || true
-          brew test beam/local/beam-tv
-          beam help | head -3
-          file "$(brew --prefix beam-tv)/libexec/.local/bin/beam"
-
+      - name: Upgrade from v0.12.0, then move to the new name
+        run: packaging/homebrew/check-upgrade.sh

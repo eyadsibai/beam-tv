@@ -9,6 +9,7 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/caster"
 	"github.com/eyadsibai/beam-tv/core/internal/mpris"
 	"github.com/eyadsibai/beam-tv/core/internal/screen"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/naming"
 )
 
 //go:embed help.txt
@@ -17,22 +18,72 @@ var helpText string
 //go:embed help-all.txt
 var allHelpText string
 
-const devmodeUsage = "usage: beam devmode [renew [--quiet] | status | fetch | set <token> | gui]"
+const devmodeUsage = "usage: rimokon devmode [renew [--quiet] | status | fetch | set <token> | gui]"
 
 func (b *beam) help() int {
 	fmt.Fprint(b.stdout, helpText)
 	return 0
 }
 
-// Keep TV help specific to the selected TV, including the -t and named-TV forms.
-func tvHelpWords(words []string) []string {
-	if len(words) == 3 && words[0] == "tv" && words[1] == "notify" && (words[2] == "--help" || words[2] == "-h") {
-		return words[1:]
+func (b *beam) sceneHelp() int {
+	fmt.Fprintln(b.stdout, "rimokon <scene> runs the commands in a saved scene (rimokon scenes lists them).")
+	return 0
+}
+
+// splitAtDelimiter separates command options from literal operands following --.
+func splitAtDelimiter(args []string) (before, literal []string) {
+	if i := slices.Index(args, "--"); i >= 0 {
+		return args[:i], args[i+1:]
 	}
+	return args, nil
+}
+
+func helpFlag(words []string) string {
+	before, _ := splitAtDelimiter(words)
+	for _, word := range before {
+		if word == "--help" || word == "-h" {
+			return word
+		}
+	}
+	return ""
+}
+
+// helpWords normalizes a help request before any command can act. TV and
+// caster help continue through their own dispatch paths, using the selected TV.
+// A positional TV name is resolved later, with scene precedence unchanged.
+func helpWords(words []string) []string {
 	if len(words) == 2 && words[0] == "help" && words[1] == "tv" {
 		return []string{"tv", "--help"}
 	}
-	return words
+	if len(words) < 2 {
+		return words
+	}
+	flag := helpFlag(words[1:])
+	if flag == "" {
+		return words
+	}
+	topic := words[0]
+	if !isCommand(topic) {
+		if slices.Contains([]string{"--complete", "--widget-status", "--sleep-timer"}, topic) {
+			return []string{"help", topic}
+		}
+		if len(words) > 2 && !strings.HasPrefix(words[1], "-") && isCommand(words[1]) {
+			return append([]string{topic}, helpWords(words[1:])...)
+		}
+		return words
+	}
+	if topic == "tv" && len(words) > 2 {
+		// These commands have public help topics of their own.
+		switch words[1] {
+		case "notify", "alert", "devmode":
+			topic = words[1]
+		}
+	}
+	return []string{topic, flag}
+}
+
+func casterHelpRequested(words []string) bool {
+	return len(words) == 2 && words[0] == "cast" && slices.Contains([]string{"--help", "-h", "help"}, words[1])
 }
 
 func tvHelpRequested(words []string) bool {
@@ -120,9 +171,9 @@ func (b *beam) helpWithUsage(topic string) int {
 	case "devmode":
 		fmt.Fprintln(b.stdout, devmodeUsage)
 	case "menu":
-		fmt.Fprintln(b.stdout, "usage: beam menu [install|remove|print]")
+		fmt.Fprintln(b.stdout, "usage: rimokon menu [install|remove|print]")
 	case "wait-tv":
-		fmt.Fprintln(b.stdout, "usage: beam wait-tv [seconds] (default 40s)")
+		fmt.Fprintln(b.stdout, "usage: rimokon wait-tv [seconds] (default 40s)")
 	}
 	if code == 0 {
 		fmt.Fprint(b.stdout, helpDetails(topic))
@@ -131,8 +182,8 @@ func (b *beam) helpWithUsage(topic string) int {
 }
 
 func (b *beam) noSuchHelp(topic string) int {
-	fmt.Fprintf(b.stderr, "beam: no such command: %s; beam help all lists them\n", topic)
-	b.logErr = "no such command; beam help all lists them"
+	fmt.Fprintf(b.stderr, "%s: no such command: %s; rimokon help all lists them\n", naming.Command(), topic)
+	b.logErr = "no such command; rimokon help all lists them"
 	return 2
 }
 
@@ -161,7 +212,7 @@ func helpDetails(topic string) string {
 	var out strings.Builder
 	include := false
 	for _, line := range strings.Split(allHelpText, "\n") {
-		if entry, ok := strings.CutPrefix(line, "  beam "); ok {
+		if entry, ok := strings.CutPrefix(line, "  rimokon "); ok {
 			command, _, _ := strings.Cut(entry, " ")
 			include = command == topic
 		} else if !strings.HasPrefix(line, "    ") {

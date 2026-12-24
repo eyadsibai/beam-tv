@@ -38,7 +38,7 @@ func TestStatusError_OnlyTheMigrationDiagnosticIsShown(t *testing.T) {
 				"root.applyStatus(statusOut.text)")
 			failure := indentedBlock(t, service, "  function statusFailure(code) {")
 			contains(t, failure, `lastError = code === 78 ? strings.t("service.migrationRequired") : strings.t("service.statusFailed")`)
-			excludes(t, failure, "text.trim()", "beam settings migrate")
+			excludes(t, failure, "text.trim()", "rimokon settings migrate")
 		})
 	}
 }
@@ -69,7 +69,7 @@ func TestTranslation_MigrationInstructionsInEveryLanguage(t *testing.T) {
 				if !ok {
 					t.Fatal("missing localized migration instruction")
 				}
-				contains(t, instruction, "beam settings migrate", "beam settings migrate --print")
+				contains(t, instruction, "rimokon settings migrate", "rimokon settings migrate --print")
 			})
 		}
 	}
@@ -166,6 +166,16 @@ func TestActionError_TheNextActionClearsIt(t *testing.T) {
 
 func TestActionError_CastInputHoldsTheLineBreakError(t *testing.T) {
 	matches(t, indentedBlock(t, appQML(t, "Service"), "  function castInput(args, targets) {"), `root\.holdError\(strings\.t\("service\.castLineBreak"\)\)\s*\n\s*return`)
+}
+
+// A jump the TV refuses (#782) shows in the caster's window. Any other command goes on by itself.
+func TestActionError_ARefusedJumpShows(t *testing.T) {
+	service := appQML(t, "Service")
+	start := indentedBlock(t, service, "  function castCmd(args) {")
+	contains(t, start, `args[0] !== "seek" && args[0] !== "prev"`, "errorHold.stop()", "jumpJob.createObject(")
+	matches(t, start, `\blastError = ""`)
+	job := indentedBlock(t, service, "  Component {\n    id: jumpJob\n")
+	contains(t, job, "root.holdError(lines[lines.length - 1] ||", "root.logFailure(command, code, jumpErr.text)", "destroy()")
 }
 
 func swiftFunction(t *testing.T, text, name string) string {

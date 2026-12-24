@@ -307,7 +307,7 @@ func TestDevmodeTokenValidatedFromEnvAndFile(t *testing.T) {
 
 	// Bad token in the saved file: refused, names the file, never echoes the token
 	t.Setenv("LGTV_DEVMODE_TOKEN", "")
-	wantFileErr := file + " doesn't look like an LG Developer Mode token; run `beam tv devmode fetch` (after adding the TV in `beam tv devmode gui`) or `beam tv devmode set <token>`"
+	wantFileErr := file + " doesn't look like an LG Developer Mode token; run `rimokon tv devmode fetch` (after adding the TV in `rimokon tv devmode gui`) or `rimokon tv devmode set <token>`"
 	for _, tok := range bad {
 		if err := os.WriteFile(file, []byte(tok+"\n"), 0o600); err != nil {
 			t.Fatal(err)

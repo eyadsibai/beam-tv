@@ -27,8 +27,8 @@ func TestDirectPythonContractStepsRetired(t *testing.T) {
 		t.Error("the retired Python unit/direct contract commands remain scheduled")
 	}
 	for _, check := range []struct{ job, command string }{
-		{"contract-go", "go test -count=1 -v ./internal/contract/..."},
-		{"contract-one-loopback", "BEAM_TEST_ONE_LOOPBACK=1 go test"},
+		{"contract-go", "go run ./cmd/contract-shards linux run normal"},
+		{"contract-one-loopback", "BEAM_TEST_ONE_LOOPBACK=1 go run ./cmd/contract-shards linux run loopback"},
 		{"macos-contract-go", "go run ./cmd/contract-shards run job:${{ strategy.job-index }}/${{ strategy.job-total }}"},
 		{"e2e", "run: tests/e2e/run -v"},
 	} {

@@ -175,7 +175,7 @@ func TestEnvironmentTableTakesTheNewNames(t *testing.T) {
 		}
 	}
 	if d.Has("RIMOKON_DEBUG") {
-		t.Error("RIMOKON_DEBUG is kept too: it would win in the programs beam runs")
+		t.Error("RIMOKON_DEBUG is kept too: it would win in the programs rimokon runs")
 	}
 	for _, key := range []string{"RIMOKON_SCENES", "RIMOKON_TV", "RIMOKON_TEST_X"} { // as BEAM_SCENES and the like are
 		if _, err := parseTOML("config.toml", "[environment]\n"+key+" = \"x\"\n"); err == nil {

@@ -17,7 +17,7 @@ import (
 // every command names its TV, the one it was meant for even when another is picked first.
 
 func barService(t *testing.T) string {
-	return readSource(t, ".config", "omarchy", "plugins", "eyad.beam", "Service.qml")
+	return readSource(t, ".config", "omarchy", "plugins", "eyad.rimokon", "Service.qml")
 }
 
 // qmlBlock is the text from start to the first line at indent that closes it.
@@ -157,7 +157,7 @@ later.shift()();
 want("for den", statusProcess.command, ["beam", "-t", "=den", "status", "--json"]);
 statusErr.text = "beam: /home/x/.config/beam/config.toml:3: invalid TOML settings\n";
 statusExited(2);
-want("settings beam can't read keep the pick", root.selected, "den");
+want("settings rimokon can't read keep the pick", root.selected, "den");
 want("and say so", failed, [2]);
 later.length = 0;
 statusErr.text = "beam: no TV called 'den' (known: bedroom)\n";
@@ -182,7 +182,7 @@ want("the heading", root.targetLabel, "den");
 	for _, c := range []struct{ file, snippet string }{
 		{"apps/linux/RemoteWindow.qml", "text: win.svc.targetLabel || "},
 		{"apps/linux/CastWindow.qml", "text: win.svc && win.svc.targetLabel ? win.svc.targetLabel : "},
-		{".config/omarchy/plugins/eyad.beam/Panel.qml", "readonly property string title: media.targetLabel || "},
+		{".config/omarchy/plugins/eyad.rimokon/Panel.qml", "readonly property string title: media.targetLabel || "},
 	} {
 		if !strings.Contains(readSource(t, strings.Split(c.file, "/")...), c.snippet) {
 			t.Errorf("%s isn't headed with the TV's name (%q)", c.file, c.snippet)

@@ -1,6 +1,6 @@
 name: Website
 
-# Publishes site/ (with assets/) to GitHub Pages: https://eyadsibai.github.io/beam-tv/
+# Publishes site/ (with assets/) to GitHub Pages: https://rimokon.dev/
 # Each deploy shows under the repo's Deployments, in the github-pages environment.
 on:
   push:

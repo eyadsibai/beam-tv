@@ -72,7 +72,7 @@ func TestSealReadsBothNamesOfAVariable(t *testing.T) {
 	}
 	env := h.With("BEAM_NO_DISCOVERY=", "RIMOKON_NO_DISCOVERY=1").env
 	if err := sealed(h.Dir, []string{"discover"}, "", env, nil); err == nil {
-		t.Error("an older beam may search the network")
+		t.Error("an older rimokon may search the network")
 	}
 	env = h.Without("BEAM_NO_DISCOVERY").With("RIMOKON_NO_DISCOVERY=1").env
 	if err := sealed(h.Dir, []string{"tv", "host"}, "", env, nil); err != nil {

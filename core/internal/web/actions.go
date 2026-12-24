@@ -106,7 +106,7 @@ func (b *Beam) everywhere(body object) (bool, error) {
 
 // pinned is what's said to a request for another TV than the one beam web is for.
 func (b *Beam) pinned() error {
-	return badRequest("this beam web is pinned to " + b.TV + " (beam -t)")
+	return badRequest("this rimokon web is pinned to " + b.TV + " (rimokon -t)")
 }
 
 func (b *Beam) power(body object) (answer, error) {
@@ -197,7 +197,7 @@ func (b *Beam) scene(body object) (answer, error) {
 
 func (b *Beam) use(body object) (answer, error) {
 	if b.TV != "" {
-		return answer{}, badRequest("this page is pinned to " + b.TV + " (beam -t)")
+		return answer{}, badRequest("this page is pinned to " + b.TV + " (rimokon -t)")
 	}
 	tv := word(body, "tv")
 	if !b.isTV(tv) {

@@ -11,10 +11,10 @@ import (
 
 // removedTools are the commands Beam no longer has, and what does their work now.
 var removedTools = map[string]string{
-	"lgtv":      "an LG TV's commands are beam -t <name> tv <command> (and lgtv devmode is beam devmode)",
-	"samsungtv": "a Samsung TV's commands are beam -t <name> tv <command>",
-	"androidtv": "an Android TV's commands are beam -t <name> tv <command>",
-	"cectv":     "an HDMI-CEC TV's commands are beam -t <name> tv <command> (and cectv find is beam adapters)",
+	"lgtv":      "an LG TV's commands are rimokon -t <name> tv <command> (and lgtv devmode is rimokon devmode)",
+	"samsungtv": "a Samsung TV's commands are rimokon -t <name> tv <command>",
+	"androidtv": "an Android TV's commands are rimokon -t <name> tv <command>",
+	"cectv":     "an HDMI-CEC TV's commands are rimokon -t <name> tv <command> (and cectv find is rimokon adapters)",
 }
 
 var (

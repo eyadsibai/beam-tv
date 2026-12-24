@@ -312,7 +312,7 @@ func Bundle(out string, keepIPs bool) (string, error) {
 	}
 	system := strings.ToUpper(runtime.GOOS[:1]) + runtime.GOOS[1:]
 	goVersion, _, _ := strings.Cut(strings.TrimPrefix(runtime.Version(), "go"), " ")
-	head := fmt.Sprintf("# Beam log bundle, %s\n# %s %s, Go %s\n# Beam version: %s\n# Messages redacted again; the home folder is ~; "+
+	head := fmt.Sprintf("# Rimokon log bundle, %s\n# %s %s, Go %s\n# Rimokon version: %s\n# Messages redacted again; the home folder is ~; "+
 		"your user name, %s, host names and TV and speaker names are replaced%s.\n",
 		time.Now().Format("2006-01-02T15:04:05.000-0700"), system, osRelease(), goVersion, version.Current(), addresses, kept)
 	var legacy config.LegacyConfig
@@ -335,7 +335,7 @@ func Bundle(out string, keepIPs bool) (string, error) {
 	}
 	for _, own := range []string{Path(), Path() + ".1"} { // truncating would empty it
 		if o, oerr := os.Stat(own); err == nil && oerr == nil && os.SameFile(st, o) {
-			return "", BundleError(out + " is Beam's own log; give another file for the bundle")
+			return "", BundleError(out + " is Rimokon's own log; give another file for the bundle")
 		}
 	}
 	if len(lines) > 0 {

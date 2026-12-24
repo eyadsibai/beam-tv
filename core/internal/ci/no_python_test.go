@@ -141,10 +141,16 @@ func pythonSourcePath(path string) bool {
 func nativeSourceAlias(path, target string) bool {
 	switch path {
 	case ".local/bin/cast", ".local/bin/dlna", ".local/bin/tv-screen",
-		".local/share/bash-completion/completions/cast", ".local/share/bash-completion/completions/dlna", ".local/share/bash-completion/completions/tv-screen":
+		".local/share/bash-completion/completions/rimokon", ".local/share/bash-completion/completions/cast", ".local/share/bash-completion/completions/dlna", ".local/share/bash-completion/completions/tv-screen":
 		return target == "beam"
+	case ".local/share/zsh/site-functions/_rimokon":
+		return target == "_beam"
+	case ".config/fish/completions/rimokon.fish":
+		return target == "beam.fish"
 	case "packaging/aur/beam-tv/beam-tv.install", "packaging/aur/beam-tv-bin/beam-tv.install":
 		return target == "../beam-tv.install"
+	case "packaging/aur/rimokon/rimokon.install", "packaging/aur/rimokon-bin/rimokon.install":
+		return target == "../rimokon.install"
 	}
 	return false
 }

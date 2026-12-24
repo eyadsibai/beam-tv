@@ -76,7 +76,7 @@ func TestDocsExactBedroomWeb(t *testing.T) {
 	w := exactDocWeb(t, "127.0.0.1:8770", 0, "-t", "bedroom", "web")
 	w.accepted("media", object{"cmd": "play"})
 	w.lastCommand([]string{"beam", "-t", "bedroom", "tv", "play"}, "")
-	equals(t, w.refused("use", object{"tv": "living"}), "this page is pinned to bedroom (beam -t)")
+	equals(t, w.refused("use", object{"tv": "living"}), "this page is pinned to bedroom (rimokon -t)")
 	equals(t, w.stop(syscall.SIGINT), 0)
 }
 func TestDocsWebPortAndLoopback(t *testing.T) {

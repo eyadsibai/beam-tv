@@ -13,6 +13,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/eyadsibai/beam-tv/core/internal/device"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/term"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/ws"
 )
@@ -227,7 +228,7 @@ func (r *remote) send(uri string, payload any) error {
 // keys does what the keys read at once say, in order. Pointer moves in a row go as one
 // move, and text typed (or pasted) in a row as one insert. quit is true at q, Ctrl-C or
 // Ctrl-D. Called with mu held.
-func (r *remote) keys(keys []string) (quit bool, err error) {
+func (r *remote) keys(ctx context.Context, keys []string) (quit bool, err error) {
 	dx, dy, text := 0, 0, ""
 	flush := func() error {
 		if dx != 0 || dy != 0 {
@@ -299,7 +300,14 @@ func (r *remote) keys(keys []string) (quit bool, err error) {
 			r.modeLine()
 			err = move(r.sock, 0, 0) // wakes the pointer so it shows up
 		case remoteKeys[k] != "":
-			err = press(r.sock, remoteKeys[k])
+			audio := &session{tv: r.tv}
+			err = audio.policyKey(ctx, remoteKeys[k], nil, func() error {
+				return press(r.sock, remoteKeys[k])
+			})
+		}
+		if errors.Is(err, device.ErrVolumePolicy) {
+			r.show(err.Error())
+			continue
 		}
 		if err != nil {
 			return false, err
@@ -461,7 +469,7 @@ func runRemote(ctx context.Context, tv *TV, tty *os.File, out io.Writer) error {
 			wait = time.After(d)
 		}
 		r.mu.Lock()
-		quit, err := r.keys(keys)
+		quit, err := r.keys(ctx, keys)
 		r.mu.Unlock()
 		if ctx.Err() != nil {
 			return ctx.Err() // the press failed because the sockets were aborted

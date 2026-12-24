@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"slices"
 	"strings"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
@@ -26,33 +27,60 @@ const marketLaunch = "market://launch?id="
 // androidtv's second of them, and once more as it closed.
 const refusalChecks = 21
 
-// findApp is the app the user's words name, as androidtv's find_app: an app Beam knows
-// by name, else the only one whose name starts so (any case, spaces aside), else the words
-// as given when they look like a package or a link. Its Name is how a failure names it:
-// "" for the package itself, "the link" for a link, which may carry a token.
+// findApp is the app the user's words name: an exact known app, then a
+// unique substring of a displayed name, then a literal package or link.
+// Other name spellings and unique prefixes (any case, spaces aside) still
+// work. Its Name is how a failure names it: "" for the package itself,
+// "the link" for a link, which may carry a token.
 func (d *Driver) findApp(words []string) (device.App, error) {
 	name := strings.Join(words, " ")
-	want := strings.ReplaceAll(textfmt.Lower(name), " ", "")
-	if a := apps.Find(name); a != nil && a.AndroidTV != "" {
-		return device.App{ID: a.AndroidTV}, nil
-	}
-	var starts []string
-	for _, a := range apps.Known("androidtv") {
-		if strings.HasPrefix(strings.ReplaceAll(textfmt.Lower(a.Label), " ", ""), want) {
-			starts = append(starts, a.AndroidTV)
+	lower := textfmt.Lower(name)
+	want := strings.ReplaceAll(lower, " ", "")
+	link := hasScheme(name)
+	literal := packageRe.MatchString(name) || link
+	known := apps.Known("androidtv")
+	found := apps.Find(name)
+	if a := found; a != nil && a.AndroidTV != "" {
+		// An exact displayed name or ID can match, but normalizing
+		// punctuation must not turn Prime.Video into Prime Video.
+		if a.AndroidTV == name || slices.Contains(a.LG, name) || slices.Contains(a.Samsung, name) ||
+			slices.ContainsFunc(a.Names(), func(n string) bool { return strings.EqualFold(n, name) }) {
+			return device.App{ID: a.AndroidTV}, nil
 		}
 	}
-	if len(starts) == 1 {
-		return device.App{ID: starts[0]}, nil
+	if lower != "" {
+		var matches []string
+		for _, a := range known {
+			if strings.Contains(textfmt.Lower(a.Label), lower) {
+				matches = append(matches, a.AndroidTV)
+			}
+		}
+		if len(matches) == 1 {
+			return device.App{ID: matches[0]}, nil
+		}
 	}
-	if strings.Contains(name, ".") || strings.Contains(name, ":") {
+	if !literal {
+		if found != nil && found.AndroidTV != "" {
+			return device.App{ID: found.AndroidTV}, nil
+		}
+		var starts []string
+		for _, a := range known {
+			if strings.HasPrefix(strings.ReplaceAll(textfmt.Lower(a.Label), " ", ""), want) {
+				starts = append(starts, a.AndroidTV)
+			}
+		}
+		if len(starts) == 1 {
+			return device.App{ID: starts[0]}, nil
+		}
+	}
+	if literal || strings.Contains(name, ".") || strings.Contains(name, ":") {
 		a := device.App{ID: name}
-		if hasScheme(name) { // spotify:track:... too, not only https://...
+		if link { // spotify:track:... too, not only https://...
 			a.Name = "the link"
 		}
 		return a, nil
 	}
-	return device.App{}, device.Errorf(device.ErrCantDo, fmt.Sprintf("no app called %s that Beam knows; "+
+	return device.App{}, device.Errorf(device.ErrCantDo, fmt.Sprintf("no app called %s that Rimokon knows; "+
 		"give its package name (e.g. com.example.app; see: %s), or set up network debugging "+
 		"(%s) so any installed app opens by name", textfmt.Repr(name), d.beam("tv apps"), d.beam("tv adb setup")))
 }

@@ -40,21 +40,21 @@ const (
 	token     = "devModeToken123"
 	extended  = "TV is an extra screen: TV (3840x2160, scale 2) beside your display, audio: tv\n"
 	off       = "wireless screen off\n"
-	head      = "beam screen setup: the TV as a wireless screen\n"
-	allSet    = "all set: beam screen on (or the bar's screen row) streams to the TV\n"
+	head      = "rimokon screen setup: the TV as a wireless screen\n"
+	allSet    = "all set: rimokon screen on (or the bar's screen row) streams to the TV\n"
 	renewed   = "  ✓ renewal timer: " + timer + " renews Developer Mode weekly\n"
 	try       = "try it: turn the screen on, then off? [Y/n] "
 	press     = "press Enter to turn it off "
-	pairNow   = "pair now? (Beam opens Moonlight on the TV and asks for the PIN it shows) [Y/n] "
+	pairNow   = "pair now? (Rimokon opens Moonlight on the TV and asks for the PIN it shows) [Y/n] "
 	goneAfter = "so Developer Mode, and Moonlight with it, goes away after 1000 hours"
-	toFix     = "1 to fix; then run beam screen setup again\n"
+	toFix     = "1 to fix; then run rimokon screen setup again\n"
 	// uuid is Sunshine's ID, in its state file
 	uuid = "8D2F5E6A-1B2C-4D3E-9F00-112233445566"
 
-	opening = "opening Moonlight on the TV (beam screen on)...\n"
-	signIn  = "Sunshine's login (the one for https://localhost:47990; Beam doesn't keep it):\n"
+	opening = "opening Moonlight on the TV (rimokon screen on)...\n"
+	signIn  = "Sunshine's login (the one for https://localhost:47990; Rimokon doesn't keep it):\n"
 	paired  = "paired: Sunshine knows the TV as living. On the TV, pick Desktop to start;\n" +
-		"from now on, beam screen on opens Moonlight straight into the stream.\n"
+		"from now on, rimokon screen on opens Moonlight straight into the stream.\n"
 	wrong = "Sunshine didn't take it: the PIN was wrong, or Moonlight stopped waiting. In Moonlight on the TV, pick this " +
 		"computer again for a new PIN.\n"
 	user, password, pin = desktop.User, desktop.Password, desktop.PIN
@@ -234,7 +234,7 @@ const (
 // everything are setup's lines with everything in place.
 var everything = [lines]string{
 	"  ✓ linux\n", "  ✓ hyprland\n", "  ✓ sunshine: installed\n",
-	"  ✓ sunshine login: set (Beam asks for it when it pairs, and doesn't keep it)\n",
+	"  ✓ sunshine login: set (Rimokon asks for it when it pairs, and doesn't keep it)\n",
 	"  ✓ tv: living (LG webOS)\n",
 	"  ✓ developer mode on living: Developer Mode session: 512:00:00 remaining\n",
 	"  ✓ moonlight on the TV: com.limelight.webos\n", renewed,
@@ -298,7 +298,7 @@ func (h *home) typed(answers []answer, args ...string) (int, string) {
 			return asked || tm.Ended()
 		})
 		if !asked {
-			h.t.Fatalf("beam screen %s ended before it asked %q; the terminal shows %q", strings.Join(args, " "),
+			h.t.Fatalf("rimokon screen %s ended before it asked %q; the terminal shows %q", strings.Join(args, " "),
 				ans.after, tm.Screen())
 		}
 		switch {

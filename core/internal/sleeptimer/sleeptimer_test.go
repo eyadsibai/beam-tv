@@ -156,7 +156,7 @@ func TestWithSystemd(t *testing.T) {
 	t.Setenv("BEAM_PYTHON", "/opt/python3")
 	os.Unsetenv("UV_PYTHON")
 	r := h.set("living", 2700)
-	want := []string{"--user", "--quiet", "--collect", "--unit=" + r.Unit, "--description=beam: turn living off",
+	want := []string{"--user", "--quiet", "--collect", "--unit=" + r.Unit, "--description=rimokon: turn living off",
 		"--on-calendar=" + time.UnixMicro(int64(r.At*1e6)).UTC().Format("2006-01-02 15:04:05") + " UTC",
 		"--timer-property=AccuracySec=1s", "--timer-property=RemainAfterElapse=no"}
 	got := h.runs("systemd")
@@ -294,7 +294,7 @@ func TestTheLauncherIsGone(t *testing.T) {
 		t.Error(code, says.String())
 	}
 	log, _ := os.ReadFile(filepath.Join(h.root, "state", "rimokon", "beam.log"))
-	if want := "] couldn't run beam to turn the TV off: no such file or directory\n"; !strings.Contains(string(log), " sleep ERROR [") ||
+	if want := "] couldn't run rimokon to turn the TV off: no such file or directory\n"; !strings.Contains(string(log), " sleep ERROR [") ||
 		!strings.Contains(string(log), want) {
 		t.Errorf("%q", log)
 	}
@@ -679,7 +679,7 @@ func TestWhoMayStartOne(t *testing.T) {
 			}
 		}
 		Self = nil
-		refused("not beam")
+		refused("not rimokon")
 		Self = self
 		t.Setenv(inTimer, "1")
 		refused("in a timer")

@@ -3,7 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Io
-import qs.Beam
+import qs.Rimokon
 
 // The caster: a window for the `cast` service (~/.local/bin/cast). Library on the
 // left (search, or paste a link), what's playing and the queue on the right. The
@@ -284,7 +284,7 @@ FloatingWindow {
       win.libSeen = seen
       // beam's message (the server's address and what went wrong) stays as it sends it
       var lines = String(libErr.text).trim().split("\n")
-      win.libError = Array.isArray(rows) ? "" : (lines[lines.length - 1].replace(/^beam: /, "") || strings.t("cast.state.error"))
+      win.libError = Array.isArray(rows) ? "" : (lines[lines.length - 1].replace(/^(?:beam|rimokon): /, "") || strings.t("cast.state.error"))
     }
   }
 

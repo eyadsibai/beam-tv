@@ -157,7 +157,7 @@ func TestInstalledBinaryAndAliases(t *testing.T) {
 	beam, err := os.Lstat(h.Path("install/bin/beam"))
 	h.must(err)
 	if !beam.Mode().IsRegular() || beam.Mode()&0o111 == 0 {
-		t.Fatalf("the installed beam is not an executable file: %s", beam.Mode())
+		t.Fatalf("the installed rimokon is not an executable file: %s", beam.Mode())
 	}
 	for _, dir := range []string{"bin", "install/bin"} {
 		if _, err := os.Lstat(h.Path(dir, "beam-core")); !os.IsNotExist(err) {
@@ -172,8 +172,8 @@ func TestInstalledBinaryAndAliases(t *testing.T) {
 		}
 	}
 	help := h.Beam("--help")
-	if help.Code != 0 || help.Err != "" || !strings.Contains(help.Out, "beam help <command>") {
-		t.Fatalf("installed beam --help: %+v", help)
+	if help.Code != 0 || help.Err != "" || !strings.Contains(help.Out, "rimokon help <command>") {
+		t.Fatalf("installed rimokon --help: %+v", help)
 	}
 	h.Run("beam", "--help").Want(help.Code, help.Out, help.Err)
 	for _, name := range []string{"cast", "dlna", "tv-screen"} {
@@ -269,11 +269,11 @@ func TestAnUnsealedRunIsRefused(t *testing.T) {
 			h.ConfigTOML("default = 'den'\n[tv.den]\nmac = '02:00:00:00:00:01'\nkind = 'lg'\nhost = '192.0.2.7'\n")
 			return h
 		}, "192.0.2.7 isn't a loopback address"},
-		"what beam has learned": {func(h *Home) *Home {
+		"what rimokon has learned": {func(h *Home) *Home {
 			h.File("config/beam/learned", "BEAM_TV_den='lg 192.0.2.7'\n", 0o600)
 			return h
 		}, "192.0.2.7 isn't a loopback address"},
-		"what beam keeps": {func(h *Home) *Home {
+		"what rimokon keeps": {func(h *Home) *Home {
 			h.must(os.MkdirAll(h.Path("state/beam"), 0o700))
 			h.File("state/beam/learned", "BEAM_TV_den='lg tv'\n", 0o600)
 			return h
@@ -369,7 +369,7 @@ func TestAnUnsealedRunIsRefused(t *testing.T) {
 		})
 	}
 	t.Run("a script that changes the PATH", func(t *testing.T) {
-		for _, script := range []string{"PATH=/usr/bin beam status", "export PATH+=:/usr/bin", "env HOME=/ beam status", "BEAM_NO_DISCOVERY=0 beam"} {
+		for _, script := range []string{"PATH=/usr/bin beam status", "export PATH+=:/usr/bin", "env HOME=/ beam status", "BEAM_NO_DISCOVERY=0 rimokon"} {
 			if said := failures(t, New(t), func(h *Home) { h.Script(script) }); !strings.Contains(said, "wasn't run") {
 				t.Errorf("%s: it said %q", script, said)
 			}
@@ -435,8 +435,8 @@ func TestAHostAsBeamFindsIt(t *testing.T) {
 		"a variable for all of it":               {config("A='lg tv'\nBEAM_TV_den=\"$A\"\n"), false},
 		"fields first":                           {config("BEAM_TV_den=\"mac=02:00:00:00:00:01 lg x=y tv\"\n"), false},
 		"LG's server in the config":              {config("LGTV_DEVMODE_URL=http://tv\n"), false},
-		"the config from before Beam":            {file("config/media/config", "MEDIA_SONOS=10.1\n"), false},
-		"LG's config from before Beam":           {file("config/lgtv/config.json", `{"host": "tv"}`), false},
+		"the config from before Rimokon":         {file("config/media/config", "MEDIA_SONOS=10.1\n"), false},
+		"LG's config from before Rimokon":        {file("config/lgtv/config.json", `{"host": "tv"}`), false},
 		"a number in it":                         {file("config/lgtv/config.json", `{"host": "10.1"}`), false},
 		"state":                                  {file("state/beam/tvs.json", `{"tvs": [{"Host": "tv"}]}`), false},
 		"a number in state":                      {file("state/beam/tvs.json", `{"host": "10.1"}`), false},
@@ -584,7 +584,7 @@ func TestSafeSettings(t *testing.T) {
 		`true; BEAM_TV_den=dlna\ 127.0.0.1`:      true,
 		`true; BEAM_TV_den='dlna 127.0.'0.1`:     true,
 		// beam's log, saying where an address goes: an unquoted value ends where bash's word does
-		"... beam ERROR [1] vol: exit 1 in 0.1s: set BEAM_TV_HOST=<tv ip> in /h/config (or run: beam setup)\n": true,
+		"... beam ERROR [1] vol: exit 1 in 0.1s: set BEAM_TV_HOST=<tv ip> in /h/config (or run: rimokon setup)\n": true,
 		"x BEAM_TV_HOST=>f\n": true, "x BEAM_TV_HOST=|f\n": true, "x BEAM_TV_HOST=&\n": true, "x BEAM_TV_HOST=(\n": true,
 		"x BEAM_TV_HOST=192.0.2.7<f\n": false, "x BEAM_TV_HOST=tv|f\n": false, "x BEAM_TV_HOST=tv;f\n": false,
 		"x BEAM_TV_HOST='<tv'\n": false,

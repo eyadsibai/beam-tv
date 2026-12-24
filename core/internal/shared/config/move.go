@@ -57,11 +57,10 @@ func unlinked() (moved []oldFolder) {
 	return moved
 }
 
-// OldFolders says what's old of the folders, and what to do, for beam doctor. The command to
-// run has the name this one was run as, which works for whoever reads it.
+// OldFolders says what is old of the folders, and what to do, for rimokon doctor.
 func OldFolders() (said [][2]string) {
 	for _, o := range oldFolders() {
-		detail, fix := o.before+" still has the old name, and works", naming.Command()+" settings move"
+		detail, fix := o.before+" still has the old name, and works", naming.New+" settings move"
 		if why := o.stays(); why != nil {
 			detail, fix = why.Error(), o.instead()
 		}

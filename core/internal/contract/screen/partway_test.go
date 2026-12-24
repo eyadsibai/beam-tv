@@ -428,7 +428,7 @@ func TestPartway_WhatNeverAnswersDoesntHoldUpTheUndo(t *testing.T) {
 	hanging(t, h, p, "the monitor")
 	h.Hold(remove, "before", 300)
 	p.Signal(syscall.SIGINT)
-	tries := "tv-screen: couldn't put back the monitors: no answer in time (beam screen off tries again)\n"
+	tries := "tv-screen: couldn't put back the monitors: no answer in time (rimokon screen off tries again)\n"
 	p.Wait().Want(-int(syscall.SIGINT), "", undoing(monitors)+tries)
 	files(t, h, map[string]string{"output": "TV\n"})
 	h.Screen("off").Want(0, off, "")
@@ -635,7 +635,7 @@ func TestPartway_AMonitorCalledTVThatsTheUsers(t *testing.T) {
 		return append(m, &tv)
 	}
 	h.Set(func(st *desktop.State) { st.Monitors = mons() })
-	there := "tv-screen: there's a monitor called TV already that beam screen has no note of making; if you don't need it, " +
+	there := "tv-screen: there's a monitor called TV already that rimokon screen has no note of making; if you don't need it, " +
 		"remove it and try again: hyprctl output remove TV\n"
 	status(t, h, "screen:  off", offStatus)
 	h.Screen("on").Want(1, "", there+undoing())

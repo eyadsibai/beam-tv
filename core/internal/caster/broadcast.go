@@ -149,7 +149,7 @@ func (g *broadcast) start() {
 func (g *broadcast) ready(cast bool, note func(string)) (*format, error) {
 	f := g.formats[cast]
 	f.once.Do(func() {
-		f.err = errors.New("something went wrong in Beam; see: beam logs") // unless it gets to the end of this
+		f.err = errors.New("something went wrong in Rimokon; see: rimokon logs") // unless it gets to the end of this
 		f.err = g.make(f, cast, note)
 	})
 	if g.ctx.Err() != nil {
@@ -432,8 +432,7 @@ func (g *broadcast) seek(where string) error {
 	if length > 0 {
 		to = min(to, length-3)
 	}
-	g.seekTo(max(0, to), nil)
-	return nil
+	return g.seekTo(max(0, to), nil)
 }
 
 // resync takes the others to where the leader is.
@@ -450,13 +449,13 @@ func (g *broadcast) resync() error {
 	}
 	g.mu.Unlock()
 	g.log("INFO", "broadcast: resync to "+clock(to)+", where "+lead.name+" is")
-	g.seekTo(to, stays)
-	return nil
+	return g.seekTo(to, stays)
 }
 
 // seekTo takes every TV there, but for one that stays where it is. A conversion starts over from
-// there, once for each format; a TV that hasn't got the video yet starts there.
-func (g *broadcast) seekTo(to float64, stays *member) {
+// there, once for each format; a TV that hasn't got the video yet starts there. It names those that
+// refuse in time: one that's slower to answer than a command may take counts as neither refused nor done.
+func (g *broadcast) seekTo(to float64, stays *member) error {
 	g.mu.Lock()
 	g.from = to
 	for _, f := range g.formats {
@@ -472,9 +471,22 @@ func (g *broadcast) seekTo(to float64, stays *member) {
 	}
 	for _, m := range g.members {
 		m.jump = m != stays // one that hasn't got the video forgets it, and starts there
+		m.refusedJump = false
 	}
 	g.mu.Unlock()
 	g.wait(g.caughtUp, g.pace.command)
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	var refused []string
+	for _, m := range g.members {
+		if m.refusedJump {
+			refused = append(refused, m.name)
+		}
+	}
+	if len(refused) > 0 {
+		return refusal(strings.Join(refused, ", ") + noJump)
+	}
+	return nil
 }
 
 // stop stops every TV, and lets go of all that the broadcast holds. One that's still getting
@@ -526,6 +538,7 @@ type member struct {
 	clock     clockWatch // while starting
 	stuck     bool       // its clock stands still as it plays: where it is goes by the time (where)
 	graceEnd  time.Time
+	loadGrace bool // graceEnd is a load's: its clock may be followed before it (#719)
 	idles     int
 	unknowns  int
 
@@ -558,6 +571,7 @@ type member struct {
 	following      bool
 	jump           bool // to g.from
 	jumping        bool // it's on its way there
+	refusedJump    bool // the TV didn't take the last one
 	turn           int
 	left           bool
 }
@@ -730,7 +744,7 @@ func (m *member) run() {
 		if r := recover(); r != nil {
 			m.g.crash("broadcast", r, debug.Stack())
 			m.giveUp()
-			m.set("error", "something went wrong in Beam; see: beam logs")
+			m.set("error", "something went wrong in Rimokon; see: rimokon logs")
 		}
 	}()
 	if err := m.begin(); err != nil {
@@ -888,9 +902,13 @@ func (m *member) begin() error {
 	return m.load(true)
 }
 
+// doubts has what the TV says of its place not believed for graceSeek, after a seek, a pause or a resume.
+func (m *member) doubts() { m.graceEnd, m.loadGrace = m.g.now().Add(graceSeek), false }
+
 func (m *member) starting() {
 	m.idles, m.unknowns = 0, 0
 	m.deadline, m.graceEnd, m.clock, m.stuck = m.g.now().Add(startWait), m.g.now().Add(graceLoad), clockWatch{}, false
+	m.loadGrace = true
 	m.do(func() {
 		m.flow, m.stand, m.held = flowClock{}, time.Time{}, false
 		m.midRun, m.wentOn, m.goesOn = time.Time{}, time.Time{}, time.Time{}
@@ -985,26 +1003,17 @@ func (m *member) catchUp() error {
 		m.moved(to)
 	default:
 		if m.tv.screen.seek(to) {
-			now := g.now()
-			if m.goesOn.IsZero() {
-				m.taken = taken{}
-			}
-			m.do(func() { m.taken = m.taken.takes(to, m.sure(), max(m.where(), m.shown()), now) })
-			m.moved(to)
-			m.clock.from = to - m.offset // the jump there isn't its clock moving
-			// it plays on from there, though what the TV says isn't believed until its clock is seen
-			// to run from there, or graceSeek is over (#645, #666)
-			m.do(func() { m.goesOn = now.Add(seekLag(m.lg())) })
+			m.jumped(to)
+		} else { // it goes on as it was, and what the TV says is believed (#782)
+			m.do(func() { m.refusedJump = true })
 		}
-		m.graceEnd = g.now().Add(graceSeek)
-		m.clock.sameSince = time.Time{}
 	}
 	if m.owes && m.going() {
 		m.owes = false
 		if paused && m.state == "playing" {
 			settled := g.now().After(m.graceEnd)
 			m.tv.screen.pause()
-			m.graceEnd = g.now().Add(graceSeek)
+			m.doubts()
 			m.clock.sameSince = time.Time{}
 			m.do(func() {
 				standing, counting := !m.stand.IsZero(), !m.midRun.IsZero() || m.held // (it holds where the count came to)
@@ -1014,10 +1023,7 @@ func (m *member) catchUp() error {
 				}
 				m.pausing = pausing{open: true, early: heard && !standing && !counting && !m.stuck}
 				at, sure, where := m.shown(), m.sure(), m.where()
-				switch {
-				case standing:
-					sure = where
-				case !counting && m.goesOn.IsZero() && m.eased.IsZero(): // it stays there; the TV has said only its last second (#666)
+				if !standing && !counting && m.goesOn.IsZero() && m.eased.IsZero() { // it stays there; the TV has said only its last second (#666)
 					at = where
 				}
 				m.at, m.ahead, m.on, m.seen, m.held, m.heldMid = at, at-sure, where-sure, g.now(), standing || counting, counting
@@ -1029,7 +1035,8 @@ func (m *member) catchUp() error {
 			m.clock.sameSince = time.Time{}
 			m.do(func() {
 				now := g.now()
-				m.seen, m.graceEnd, m.wentOn = now, now.Add(graceSeek), time.Time{}
+				m.doubts()
+				m.seen, m.wentOn = now, time.Time{}
 				if m.held && !m.heldMid { // it goes on from where it was said to be, while the LG's clock stands:
 					// as if the stand had begun so long before, so it ends standsFor after that
 					m.stand, m.held = now.Add(-time.Duration((m.at-m.offset)*float64(time.Second))), false
@@ -1058,6 +1065,23 @@ func (m *member) catchUp() error {
 	}
 	m.do(func() { m.turn, m.jumping = turn, false })
 	return nil
+}
+
+// jumped is for a TV that has taken a jump, as the queue's player's.
+func (m *member) jumped(to float64) {
+	g := m.g
+	now := g.now()
+	if m.goesOn.IsZero() {
+		m.taken = taken{}
+	}
+	m.do(func() { m.taken = m.taken.takes(to, m.sure(), max(m.where(), m.shown()), now) })
+	m.moved(to)
+	m.clock.from = to - m.offset // the jump there isn't its clock moving
+	// it plays on from there, though what the TV says isn't believed until its clock is seen
+	// to run from there, or graceSeek is over (#645, #666)
+	m.do(func() { m.goesOn = now.Add(seekLag(m.lg())) })
+	m.doubts()
+	m.clock.sameSince = time.Time{}
 }
 
 // look follows the TV, as the queue's player follows its own.
@@ -1111,7 +1135,7 @@ func (m *member) look() {
 					pause(g.ctx, g.pace.look)
 				}
 				m.clock.from = m.pending - m.offset // as for a jump
-				m.graceEnd = g.now().Add(graceSeek)
+				m.doubts()
 				m.clock.sameSince = time.Time{}
 			} else if l.state == "PLAYING" && known {
 				m.clock.observe(at, g.now())
@@ -1143,7 +1167,7 @@ func (m *member) look() {
 				m.fail(errors.New("The TV fetched the start of the video but didn't play it"), "didn't start")
 				return
 			}
-			m.fail(errors.New("The TV didn't start playing. If it never fetched the video, run: beam firewall"), "didn't start")
+			m.fail(errors.New("The TV didn't start playing. If it never fetched the video, run: rimokon firewall"), "didn't start")
 		}
 		return
 	}
@@ -1164,7 +1188,8 @@ func (m *member) look() {
 		if early { // as for the queue's player (#666)
 			if at, known, length = m.tv.screen.place(); known {
 				now := g.now()
-				runs, waits := m.taken.says(m.offset+at, now)
+				var runs, waits bool
+				m.do(func() { runs, waits = m.taken.says(m.offset+at, now) })
 				if waits {
 					m.do(func() {
 						if shown := m.shown(); math.Floor(shown) > math.Floor(m.sure()) {
@@ -1177,7 +1202,20 @@ func (m *member) look() {
 				}
 			}
 		}
-		if !settled {
+		inLoad := !settled && m.loadGrace && l.state != "PAUSED_PLAYBACK"
+		if inLoad { // as for the queue's player: once its clock is seen to run near the new video's start (#719)
+			at, known, length = m.tv.screen.place()
+			now := g.now()
+			since := now.Sub(m.graceEnd.Add(-graceLoad)).Seconds()
+			if !known {
+				return
+			}
+			if at > max(0, m.at-m.offset)+since+1 || m.wentOn.IsZero() && !(m.clock.have && at > m.clock.from) {
+				m.clock.observe(at, now)
+				return
+			}
+		}
+		if !settled && !inLoad {
 			if m.pausing.early && l.state == "PAUSED_PLAYBACK" && m.state == "paused" {
 				if at, known, _ := m.tv.screen.place(); known {
 					m.do(func() {
@@ -1189,7 +1227,7 @@ func (m *member) look() {
 			}
 			return
 		}
-		if !early {
+		if !early && !inLoad {
 			at, known, length = m.tv.screen.place()
 		}
 		if known && m.stuck && at-m.clock.from >= 2 {
@@ -1206,7 +1244,7 @@ func (m *member) look() {
 		advanced, back := false, known && m.clock.have && at < m.clock.from
 		if known && !m.stuck {
 			advanced = m.clock.observe(at, now)
-			if l.state == "PLAYING" && m.state == "playing" && m.mode == "stream" && !standing { // (a stand counts on by itself)
+			if settled && l.state == "PLAYING" && m.state == "playing" && m.mode == "stream" && !standing { // (a stand counts on by itself)
 				fetched = m.fetched()
 				estimate, stalled = m.clock.stalled(now, fetched)
 			}
@@ -1300,7 +1338,7 @@ func (m *member) look() {
 			} else if known && m.held && m.ahead > 0 { // status stands there still; the TV has said where it is
 				m.ahead = m.at - (m.offset + at)
 			}
-			if length > 0 && m.mode != "stream" {
+			if settled && length > 0 && m.mode != "stream" {
 				m.length = length
 			}
 		})

@@ -79,10 +79,13 @@ var tv = simtest.TV{
 	},
 }
 
-// withDLNA is the same TV as it is for beam cast.
-func withDLNA() simtest.TV {
+// withDLNA is the same TV as it is for beam cast. Give the reserved
+// failing-media address the name used by the frozen transcript.
+func withDLNA(closedMedia string) simtest.TV {
 	dlna := tv
-	dlna.LiteralLoopback = true
+	dlna.Names = func(host string) [][2]string {
+		return append(tv.Names(host), [2]string{closedMedia, "127.0.0.1:1"})
+	}
 	dlna.Start = func() (simtest.Sim, error) {
 		opts := Options{PromptTime: 20 * time.Millisecond, DLNA: true, Name: "Tom & Jerry's <Den>", Model: "X<1>"}
 		if contract.OneLoopback() {
@@ -435,6 +438,7 @@ func TestParity_DevModeAndSSDP(t *testing.T) {
 
 func TestParity_DLNA(t *testing.T) {
 	simtest.Turn(t)
+	closedMedia := simtest.CloseOnAccept(t)
 	do := func(service, action, args string) simtest.Step {
 		urn := "urn:schemas-upnp-org:service:" + service + ":1"
 		return simtest.Step{Op: "http", Method: "POST", Port: controlPort, Path: "/dmr/control/" + service,
@@ -459,7 +463,7 @@ func TestParity_DLNA(t *testing.T) {
 		av("Seek", "<Unit>REL_TIME</Unit><Target>9:00:00</Target>"), av("GetPositionInfo", ""), av("Seek", "<Unit>TRACK_NR</Unit><Target>1</Target>"),
 		av("Seek", "<Unit>REL_TIME</Unit><Target>soon</Target>"), state, av("Stop", ""), state,
 		load("http://{media}/missing", ""), av("Play", ""), until(`"fetches": \[200, 404\]`), av("Stop", ""),
-		load("http://127.0.0.1:1/none", ""), av("Play", ""), until(`"fetches": \[200, 404, 0\]`), av("Stop", ""),
+		load("http://"+closedMedia+"/none", ""), av("Play", ""), until(`"fetches": \[200, 404, 0\]`), av("Stop", ""),
 		load("https://{media}/video.mp4", ""), av("Play", ""), until(`"fetches": \[200, 404, 0, 0\]`), state,
 		rc("GetVolume", ""), rc("SetVolume", "<Channel>Master</Channel><DesiredVolume>33</DesiredVolume>"), rc("SetVolume", "<DesiredVolume>loud</DesiredVolume>"),
 		rc("SetVolume", "<DesiredVolume>99999999999999999999999</DesiredVolume>"), rc("GetVolume", ""), rc("SetVolume", ""),
@@ -469,5 +473,5 @@ func TestParity_DLNA(t *testing.T) {
 		do("ConnectionManager", "GetProtocolInfo", ""), call("GET", controlPort, "/dmr/control/AVTransport", ""), call("POST", controlPort, "/dmr/control/AVTransport", ""), state,
 		set(`{"clear": true}`), state, av("GetMediaInfo", ""), set(`{"power": "off"}`), call("GET", controlPort, "/dmr.xml", ""), av("GetMediaInfo", ""),
 		set(`{"power": "on"}`), av("GetMediaInfo", ""), state)
-	withDLNA().Check(t, "dlna", steps)
+	withDLNA(closedMedia).Check(t, "dlna", steps)
 }

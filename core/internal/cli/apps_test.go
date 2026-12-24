@@ -51,7 +51,7 @@ func TestFindApp(t *testing.T) {
 		"video":    {ID: "amazon", Name: "Prime Video"},
 		"cdp":      {ID: "cdp-30", Name: "Plex"},
 		"com.x.y":  {ID: "com.x.y", Name: "com.x.y"}, // an id the list leaves out, by its id here
-		"Com.X.Y":  {ID: "com.x.y", Name: "com.x.y"},
+		"Com.X.Y":  {ID: "Com.X.Y", Name: "Com.X.Y"}, // preserve the spelling of an unlisted ID
 		"dup":      {ID: "dup", Name: ""},
 		"Plex":     {ID: "cdp-30", Name: "Plex"},
 		"prime vi": {ID: "amazon", Name: "Prime Video"},
@@ -61,8 +61,8 @@ func TestFindApp(t *testing.T) {
 			t.Errorf("findApp(%q) = %v %d, want %v", words, got, code, want)
 		}
 	}
-	for words, err := range map[string]string{"": "lgtv: no app named; see: beam tv apps\n",
-		"no such": "lgtv: no app matching 'no such'; see: beam tv apps\n", "a.b c": "lgtv: no app matching 'a.b c'; see: beam tv apps\n"} {
+	for words, err := range map[string]string{"": "lgtv: no app named; see: rimokon tv apps\n",
+		"no such": "lgtv: no app matching 'no such'; see: rimokon tv apps\n", "a.b c": "lgtv: no app matching 'a.b c'; see: rimokon tv apps\n"} {
 		stderr.Reset()
 		if _, code := c.findApp(context.Background(), tv, "app", []string{words}, nil); code != 1 || stderr.String() != err {
 			t.Errorf("findApp(%q): exit %d, said %q", words, code, stderr.String())

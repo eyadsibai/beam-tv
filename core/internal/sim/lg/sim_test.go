@@ -13,6 +13,7 @@ import (
 	"math"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"regexp"
 	"runtime"
@@ -159,6 +160,16 @@ func TestARendererLoadsAsARealLG(t *testing.T) {
 // askDMR asks its renderer's AVTransport: what it said, and how long it took to.
 func askDMR(t *testing.T, s *Sim, action, args string) (string, time.Duration) {
 	t.Helper()
+	status, reply, took := tellDMR(t, s, action, args)
+	if status != 200 {
+		t.Fatalf("%s: %d %s", action, status, reply)
+	}
+	return reply, took
+}
+
+// tellDMR is askDMR for one the renderer may refuse.
+func tellDMR(t *testing.T, s *Sim, action, args string) (int, string, time.Duration) {
+	t.Helper()
 	urn := simkit.AVTransport
 	req, err := http.NewRequestWithContext(t.Context(), "POST", "http://"+s.Host()+":1817/dmr/control/AVTransport",
 		strings.NewReader(`<u:`+action+` xmlns:u="`+urn+`"><InstanceID>0</InstanceID>`+args+`</u:`+action+`>`))
@@ -167,16 +178,13 @@ func askDMR(t *testing.T, s *Sim, action, args string) (string, time.Duration) {
 	}
 	req.Header.Set("SOAPAction", `"`+urn+"#"+action+`"`)
 	began := time.Now()
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := simtest.HTTP.Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer resp.Body.Close()
 	b, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode != 200 {
-		t.Fatalf("%s: %d %s", action, resp.StatusCode, b)
-	}
-	return string(b), time.Since(began)
+	return resp.StatusCode, string(b), time.Since(began)
 }
 
 // replyField is the text of a reply's element name, or "?".
@@ -326,6 +334,110 @@ func eventually(t *testing.T, what string, is func() bool) {
 	}
 }
 
+func TestDLNAFetchRecordsFailureWhenPeerCloses(t *testing.T) {
+	s := newSim(Options{Host: "127.0.0.1", DLNA: true})
+	t.Cleanup(s.player.Close)
+	l, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	link := "http://" + l.Addr().String() + "/none"
+	if status, body := s.player.Do("SetAVTransportURI", "<CurrentURI>"+link+"</CurrentURI>"); status != 200 {
+		t.Fatalf("load: %d %s", status, body)
+	}
+	if status, body := s.player.Do("Play", ""); status != 200 {
+		t.Fatalf("play: %d %s", status, body)
+	}
+	if err := l.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	conn, err := l.Accept()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if err := conn.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	line, err := bufio.NewReader(conn).ReadString('\n')
+	if err != nil || line != "GET /none HTTP/1.1\r\n" {
+		t.Fatalf("media request: %q (%v)", line, err)
+	}
+	// The real media fetch is waiting on a live connection. The LG state
+	// does not count it as a failure yet. Closing it makes the result
+	// visible without waiting for the fetch's 20-second deadline.
+	if fetches := s.State().DLNA.Fetches; len(fetches) != 0 {
+		t.Fatalf("fetch completed before the peer closed: %v", fetches)
+	}
+	if err := conn.Close(); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "failed video fetch recorded", func() bool {
+		return slices.Equal(s.State().DLNA.Fetches, []int{0})
+	})
+}
+
+// With Keyframes, a Seek between them has the renderer say the target for SeekBehind, then go on from
+// the keyframe before it, as a real LG did (#781).
+func TestASeekLandsOnAKeyframe(t *testing.T) {
+	s, err := Start(Options{DLNA: true, LoadTransition: Load{SeekBehind: 700 * time.Millisecond, Keyframes: 10 * time.Second}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	askDMR(t, s, "SetAVTransportURI", "<CurrentURI>http://"+s.Host()+":9/file/t1/a.mp4</CurrentURI><CurrentURIMetaData></CurrentURIMetaData>")
+	askDMR(t, s, "Play", "")
+	for _, to := range []struct {
+		target string
+		want   []string
+	}{{"0:00:35", []string{"0:00:35", "0:00:30", "0:00:31"}}, {"0:00:40", []string{"0:00:40", "0:00:41"}}} {
+		askDMR(t, s, "Seek", "<Unit>REL_TIME</Unit><Target>"+to.target+"</Target>")
+		var said []string
+		for began := time.Now(); time.Since(began) < 2*time.Second; time.Sleep(20 * time.Millisecond) {
+			reply, _ := askDMR(t, s, "GetPositionInfo", "")
+			if at := replyField(reply, "RelTime"); len(said) == 0 || at != said[len(said)-1] {
+				said = append(said, at)
+			}
+		}
+		if !slices.Equal(said, to.want) {
+			t.Errorf("taken to %s it said %q, not %q", to.target, said, to.want)
+		}
+	}
+}
+
+// Told to refuse a Seek, or while it's paused with PausedSeekRefused, the renderer stays where it is.
+func TestRefusedSeeks(t *testing.T) {
+	s, err := Start(Options{DLNA: true, PausedSeekRefused: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	seek := func(want int) {
+		t.Helper()
+		if got, _, _ := tellDMR(t, s, "Seek", "<Unit>REL_TIME</Unit><Target>0:01:00</Target>"); got != want {
+			t.Errorf("it answered %d, not %d", got, want)
+		}
+	}
+	video := httptest.NewServer(http.NotFoundHandler())
+	defer video.Close()
+	askDMR(t, s, "SetAVTransportURI", "<CurrentURI>"+video.URL+"/a.mp4</CurrentURI><CurrentURIMetaData></CurrentURIMetaData>")
+	askDMR(t, s, "Play", "")
+	s.RefuseSeeks(1)
+	seek(500)
+	if at := s.Played(); at >= 60 {
+		t.Error("it went to", at)
+	}
+	seek(200)
+	if at := s.Played(); at < 60 {
+		t.Error("it stayed at", at)
+	}
+	askDMR(t, s, "Pause", "")
+	seek(500)
+	askDMR(t, s, "Play", "")
+	seek(200)
+}
+
 // button_delay holds a button on the pointer socket back, so what comes over SSAP after it is
 // pressed first: two connections, which the TV needn't take in the order they were sent.
 func TestButtonDelay(t *testing.T) {
@@ -469,7 +581,7 @@ func TestFromGo(t *testing.T) {
 	}
 
 	// the same, over /_sim/ as the contract harness asks
-	resp, err := (&http.Client{Timeout: 10 * time.Second}).Get(fmt.Sprintf("http://%s:%d/_sim/state", s.Host(), s.ControlPort()))
+	resp, err := simtest.HTTP.Get(fmt.Sprintf("http://%s:%d/_sim/state", s.Host(), s.ControlPort()))
 	if err != nil {
 		t.Fatal(err)
 	}

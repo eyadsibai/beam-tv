@@ -245,7 +245,7 @@ func TestBundleConfiguredHostnamesStayAnonymousWithKeepIPs(t *testing.T) {
 func TestLogMessagesAtDifferentLevelsAreNotDuplicates(t *testing.T) {
 	sandbox(t)
 	for i := range 5 {
-		Log("plugin", "WARN", fmt.Sprintf("beam cast watch: exit 1 in 0.0%ds: no service", i))
+		Log("plugin", "WARN", fmt.Sprintf("rimokon cast watch: exit 1 in 0.0%ds: no service", i))
 	}
 	Log("plugin", "WARN", "something else")
 	Log("plugin", "ERROR", "something else")

@@ -40,8 +40,9 @@ type menuRow struct{ key, icon, label, description, when, checked, action string
 
 func menuRows() []menuRow {
 	const (
-		plugin = "[[ -f $HOME/.config/omarchy/plugins/eyad.beam/manifest.json ]]"
-		term   = "omarchy-launch-floating-terminal-with-presentation"
+		plugin       = "[[ -f $HOME/.config/omarchy/plugins/eyad.rimokon/manifest.json || -f $HOME/.config/omarchy/plugins/eyad.beam/manifest.json ]]"
+		pluginAction = `id=$(beam --widget-status id 2>/dev/null) || id=eyad.beam; omarchy-shell "$id" `
+		term         = "omarchy-launch-floating-terminal-with-presentation"
 	)
 	quiet := func(cmd string) string { // a command that says only how it failed, in a notification
 		return `out=$(` + cmd + ` 2>&1) || notify-send -u critical TV "$(tail -n1 <<<"$out")"`
@@ -54,8 +55,8 @@ func menuRows() []menuRow {
 	return []menuRow{
 		{key: "tv", icon: "󰔂", label: "TV", description: "Living-room TV, casting and the TV as a screen",
 			when: "command -v beam >/dev/null"},
-		{key: "tv.remote", icon: "󰑔", label: "Remote", when: plugin, action: "omarchy-shell eyad.beam remote"},
-		{key: "tv.cast", icon: "󰐊", label: "Cast a Video", when: plugin, action: "omarchy-shell eyad.beam caster"},
+		{key: "tv.remote", icon: "󰑔", label: "Remote", when: plugin, action: pluginAction + "remote"},
+		{key: "tv.cast", icon: "󰐊", label: "Cast a Video", when: plugin, action: pluginAction + "caster"},
 		{key: "tv.on", icon: "󰐥", label: "Turn TV On", action: quiet("beam tv on")},
 		{key: "tv.off", icon: "󰤂", label: "Turn TV Off", action: quiet("beam tv off")},
 		{key: "tv.screen", icon: "󰍹", label: "TV as a Screen", when: "command -v sunshine >/dev/null"},
@@ -115,7 +116,7 @@ func (b *beam) menu(args []string) int {
 		return 0
 	}
 	if action != "install" && action != "remove" {
-		return b.die("usage: beam menu [install|remove]")
+		return b.die("usage: rimokon menu [install|remove]")
 	}
 	file := menuFile()
 	if action == "remove" {
@@ -127,7 +128,7 @@ func (b *beam) menu(args []string) int {
 	}
 	if _, err := os.Stat(file); err == nil {
 		if target, err := filepath.EvalSymlinks(file); err == nil && syscall.Access(target, 2) != nil { // (W_OK)
-			return b.die(file + " isn't writable (managed by another tool?); add the rows from: beam menu print")
+			return b.die(file + " isn't writable (managed by another tool?); add the rows from: rimokon menu print")
 		}
 	}
 	if err := writeMenu(file, action == "install"); err != nil {

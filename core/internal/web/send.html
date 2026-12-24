@@ -10,7 +10,7 @@
   The bookmarklet's page. The bookmarklet opens it with the page to send after the # (which
   the browser never sends to a server), and this page drops it from the address at once.
   It sends nothing until you click: any site could open this page, and only you choose to cast.
-  It signs in with the cookie this browser got from beam web's link, as the remote does.
+  It signs in with the cookie this browser got from rimokon web's link, as the remote does.
 -->
 <style>
 :root{--night:#080b17;--deep:#0c1022;--panel:#11162c;--raise:#171c3a;--line:#242b4d;--line-2:#3a4374;
@@ -80,11 +80,11 @@ async function load() {
   try {
     r = await fetch("/tvs", { credentials: "same-origin", cache: "no-store" });
   } catch (e) {
-    say("beam web stopped: start it again with `beam web`.", "bad");
+    say("rimokon web stopped: start it again with `rimokon web`.", "bad");
     return;
   }
   if (r.status === 403) {
-    say("This browser isn't signed in: open the link `beam web` printed in this browser once, then try again.", "bad");
+    say("This browser isn't signed in: open the link `rimokon web` printed in this browser once, then try again.", "bad");
     return;
   }
   const j = await r.json().catch(() => ({}));
@@ -124,10 +124,10 @@ async function send(mode) {
       setTimeout(() => window.close(), 1200);
       return;
     }
-    say(r.status === 403 ? "This browser isn't signed in: open the link `beam web` printed, then try again."
+    say(r.status === 403 ? "This browser isn't signed in: open the link `rimokon web` printed, then try again."
                          : (j.error || "That didn't work (" + r.status + ")."), "bad");
   } catch (e) {
-    say("beam web stopped: start it again with `beam web`.", "bad");
+    say("rimokon web stopped: start it again with `rimokon web`.", "bad");
   }
   $("now").disabled = false;
   $("queue").disabled = $("tv").value === "*all";

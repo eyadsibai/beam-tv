@@ -121,6 +121,9 @@ func (c *conn) command(name string, attrs ...string) (map[string]string, any, er
 		b.WriteString(attrs[i] + "=" + quote.Replace(attrs[i+1]))
 	}
 	b.WriteString("\r\n")
+	if err := c.ctx.Err(); err != nil {
+		return nil, nil, speakerutil.Fail(device.ErrNoAnswer, c.host+" didn't answer in time (HEOS)", err)
+	}
 	if _, err := io.WriteString(c.net, b.String()); err != nil {
 		return nil, nil, c.lost(err)
 	}

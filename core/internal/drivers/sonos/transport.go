@@ -152,7 +152,7 @@ type topologyGroup struct {
 	Members     []topologyMember `xml:"ZoneGroupMember"`
 }
 
-func (s *Speaker) coordinator(ctx context.Context) (*Speaker, error) {
+func (s *Speaker) topology(ctx context.Context) ([]topologyGroup, error) {
 	fields, err := s.fields(ctx, zoneGroupTopology, "GetZoneGroupState", nil, "ZoneGroupState")
 	if err != nil {
 		return nil, err
@@ -163,10 +163,18 @@ func (s *Speaker) coordinator(ctx context.Context) (*Speaker, error) {
 	if err := xml.Unmarshal([]byte(fields["ZoneGroupState"]), &topology); err != nil {
 		return nil, device.Wrap(device.ErrBadReply, "invalid Sonos group topology", err)
 	}
+	return topology.Groups, nil
+}
+
+func (s *Speaker) coordinator(ctx context.Context) (*Speaker, error) {
+	groups, err := s.topology(ctx)
+	if err != nil {
+		return nil, err
+	}
 	// Compare the endpoint, not the room name (which can be duplicated).
 	// If the configured address is a hostname or the speaker advertises
 	// another interface, its own description identifies the UUID instead.
-	group := findGroup(topology.Groups, func(member topologyMember) bool {
+	group := findGroup(groups, func(member topologyMember) bool {
 		uri, err := url.Parse(member.Location)
 		return err == nil && strings.EqualFold(uri.Hostname(), s.info.Host) && uri.Port() == strconv.Itoa(s.port)
 	})
@@ -175,7 +183,7 @@ func (s *Speaker) coordinator(ctx context.Context) (*Speaker, error) {
 		if err != nil {
 			return nil, err
 		}
-		group = findGroup(topology.Groups, func(member topologyMember) bool { return member.UID == uid })
+		group = findGroup(groups, func(member topologyMember) bool { return member.UID == uid })
 	}
 	if group == nil || group.Coordinator == "" {
 		return nil, device.Errorf(device.ErrBadReply, "the Sonos group topology has no coordinator for this speaker")

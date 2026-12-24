@@ -196,13 +196,13 @@ func TestRetiredLogStoredSecretsCLI(t *testing.T) {
 
 func TestRetiredLogWriteThenReadCLI(t *testing.T) {
 	home := retiredLogSandbox(t, "")
-	wantLogCLI(t, "beam tv youtube: exit 1: "+retiredLogURL+"\n", "log", "plugin", "WARN", "--stdin")
+	wantLogCLI(t, "rimokon tv youtube: exit 1: "+retiredLogURL+"\n", "log", "plugin", "WARN", "--stdin")
 	runLogCLI(t, "", "frobnicate")
 	if r := runLogCLI(t, "", "log", "Plugin", "LOUD", "x"); r.code != 1 {
 		t.Errorf("invalid log command exit %d, want 1", r.code)
 	}
 	out := wantLogCLI(t, "", "logs").out
-	if !strings.Contains(out, "plugin WARN") || !strings.Contains(out, "beam tv youtube: exit 1: the link") || strings.Contains(logCLIText(t), retiredLogSecret) {
+	if !strings.Contains(out, "plugin WARN") || !strings.Contains(out, "rimokon tv youtube: exit 1: the link") || strings.Contains(logCLIText(t), retiredLogSecret) {
 		t.Error("the written warning was not read back with its link redacted")
 	}
 	if strings.Contains(wantLogCLI(t, "", "logs", "--component", "plugin").out, "frobnicate") || strings.Contains(wantLogCLI(t, "", "logs", "--level", "ERROR").out, "plugin WARN") {

@@ -1,8 +1,9 @@
 name: AUR
 
-# Checks that the AUR packages (beam-tv-bin and beam-tv) build from this checkout, as if it
-# were a release. The full core tests and package installer read across the tree;
-# all changes trigger this check so new inputs cannot silently escape it.
+# Checks that the AUR packages (rimokon and rimokon-bin, and the same two under their old names,
+# beam-tv and beam-tv-bin) build from this checkout, as if it were a release. The core tests here
+# and the package installer read across the tree; all changes trigger this check so new inputs
+# cannot silently escape it.
 # The release workflow (release.yml) builds and pushes them for each tag.
 
 on:
@@ -22,6 +23,8 @@ concurrency:
 jobs:
   aur:
     runs-on: ubuntu-latest
+    env:
+      VERSION: 0.13.0 # the release that this checkout is packaged as
     container:
       image: archlinux:base-devel
       # An init as process 1, as a real system has: the caster's service leaves its client, and
@@ -38,29 +41,65 @@ jobs:
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           useradd -m builder
-          # beam-tv and beam-tv-bin as a release of this checkout: its source as GitHub's tag
+          # The packages as a release of this checkout: its source as GitHub's tag
           # tarball has it, and beam built as the release workflow builds it
-          v=0.0.1
-          git archive --prefix=beam-tv-$v/ -o /home/builder/beam-tv-$v.tar.gz HEAD
-          (cd core && CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o /home/builder/beam-$v-x86_64 ./cmd/beam)
-          for p in beam-tv beam-tv-bin; do
+          v=$VERSION
+          git archive --prefix=rimokon-$v/ -o /home/builder/rimokon-$v.tar.gz HEAD
+          (cd core && CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o /home/builder/rimokon-$v-x86_64 ./cmd/beam)
+          for p in rimokon rimokon-bin beam-tv beam-tv-bin; do
             cp -RL packaging/aur/$p /home/builder/$p
-            cp /home/builder/beam-tv-$v.tar.gz /home/builder/beam-$v-x86_64 /home/builder/$p/
-            sed -i -e "s/^pkgver=.*/pkgver=$v/" -e "s|^source=.*|source=(beam-tv-$v.tar.gz)|" \
-              -e "s|^source_x86_64=.*|source_x86_64=(beam-$v-x86_64)|" /home/builder/$p/PKGBUILD
+            cp /home/builder/rimokon-$v.tar.gz /home/builder/rimokon-$v-x86_64 /home/builder/$p/
+            sed -i -e "s/^pkgver=.*/pkgver=$v/" -e "s|^source=.*|source=(rimokon-$v.tar.gz)|" \
+              -e "s|^source_x86_64=.*|source_x86_64=(rimokon-$v-x86_64)|" /home/builder/$p/PKGBUILD
+            grep -Fxq "source=(rimokon-$v.tar.gz)" /home/builder/$p/PKGBUILD  # not the published one
+          done
+          (cd core && CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags='-s -w' -o /home/builder/rimokon-$v-aarch64 ./cmd/beam)
+          for p in rimokon-bin beam-tv-bin; do
+            cp -RL packaging/aur/$p /home/builder/$p-arm64
+            cp /home/builder/rimokon-$v.tar.gz /home/builder/rimokon-$v-aarch64 /home/builder/$p-arm64/
+            sed -i -e "s/^pkgver=.*/pkgver=$v/" -e "s|^source=.*|source=(rimokon-$v.tar.gz)|" \
+              -e "s|^source_aarch64=.*|source_aarch64=(rimokon-$v-aarch64)|" /home/builder/$p-arm64/PKGBUILD
+            grep -Fxq "source_aarch64=(rimokon-$v-aarch64)" /home/builder/$p-arm64/PKGBUILD
           done
           chown -R builder: /home/builder
       - name: Build the packages
         run: |
           su builder -c 'set -e
-            for p in beam-tv beam-tv-bin; do
+            for p in rimokon rimokon-bin beam-tv beam-tv-bin; do
               cd ~/$p && makepkg --nodeps --noconfirm && makepkg --printsrcinfo >/dev/null
-              tar -tf "$p"-[0-9]*.pkg.tar.zst | grep -qx usr/lib/beam-tv/bin/beam
+              tar -tf "$p"-[0-9]*.pkg.tar.zst | grep -qx usr/lib/beam-tv/bin/rimokon
               stage=$(mktemp -d)
               tar -xf "$p"-[0-9]*.pkg.tar.zst -C "$stage"
               bash "$GITHUB_WORKSPACE/packaging/aur/check-files.sh" "$stage"
+              case "$p" in *-bin)
+                cmp "$stage/usr/lib/beam-tv/bin/rimokon" "$HOME"/rimokon-*-x86_64
+                ;;
+              esac
               rm -rf "$stage"
               tar -tf "$p"-[0-9]*.pkg.tar.zst | grep -qx usr/bin/beam
               tar -tf "$p"-[0-9]*.pkg.tar.zst | grep -qx usr/share/beam-tv/apps/linux/open-window
               echo "$p: $(ls "$p"-[0-9]*.pkg.tar.zst)"
             done'
+      - name: Verify arm64 finished binary package bytes
+        run: |
+          for p in rimokon-bin beam-tv-bin; do
+            P=$p su builder -c 'bash "$GITHUB_WORKSPACE/packaging/aur/check-arm64.sh" "$HOME/$P-arm64"'
+          done
+      # Arch's shells, FFmpeg, D-Bus, Node and Go are newer than Ubuntu's, where ci.yml runs every
+      # test. The rest need namespaces that this container can't make.
+      - name: Tests that use Arch's own tools
+        run: |
+          su builder -c 'set -e
+            cd ~/rimokon/src/rimokon-$VERSION/core
+            BEAM_NO_DISCOVERY=1 BEAM_CONTRACT_STRICT=1 go test -timeout 25m \
+              ./internal/caster ./internal/ci ./internal/installer ./internal/mpris ./internal/shared/dbus \
+              ./internal/contract/completions ./internal/contract/mpris'
+      - name: Verify package rename upgrades
+        run: |
+          for p in beam-tv beam-tv-bin; do
+            case "$p" in
+              beam-tv) new=rimokon ;;
+              beam-tv-bin) new=rimokon-bin ;;
+            esac
+            bash packaging/aur/check-upgrade.sh "$p" /home/builder/"$p"/"$p"-[0-9]*.pkg.tar.zst /home/builder/"$new"/"$new"-[0-9]*.pkg.tar.zst
+          done

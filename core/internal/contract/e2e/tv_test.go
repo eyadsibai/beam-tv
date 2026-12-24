@@ -305,7 +305,7 @@ func TestScreenshot(t *testing.T) {
 }
 
 func TestYouTube(t *testing.T) {
-	t.Skip("not on the simulator: beam tv youtube goes through DIAL and YouTube's own servers on the internet; the simulator has neither, and these tests don't reach the internet")
+	t.Skip("not on the simulator: rimokon tv youtube goes through DIAL and YouTube's own servers on the internet; the simulator has neither, and these tests don't reach the internet")
 }
 
 func TestYouTubeSearchOnTV(t *testing.T) {

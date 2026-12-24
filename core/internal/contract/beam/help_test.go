@@ -21,7 +21,7 @@ func TestHelp(t *testing.T) {
 	t.Parallel()
 	want := usage(t)
 	if !strings.Contains(want, "Everyday") {
-		t.Fatalf("not beam's help: %q", want)
+		t.Fatalf("not rimokon's help: %q", want)
 	}
 	h := contract.New(t)
 	for _, args := range [][]string{{}, {"help"}, {"-h"}, {"--help"}} {
@@ -50,7 +50,7 @@ func TestHelp_SettingsThatStopIt(t *testing.T) {
 	h.ConfigTOML("default = 'y'\n[tv.x]\nkind = 'lg'\nhost = '127.0.0.12'\n")
 	h.Beam("help").Want(2, "", "beam: no TV called 'y' (known: x)\n")
 	h.ConfigTOML("[tv.x]\nkind = 'lg'\nhost = '127.0.0.12'\n")
-	h.Beam("-s", "nowhere", "help").Want(2, "", "beam: no speaker called 'nowhere' (known: none yet; run: beam setup)\n")
+	h.Beam("-s", "nowhere", "help").Want(2, "", "beam: no speaker called 'nowhere' (known: none yet; run: rimokon setup)\n")
 }
 
 // What's written to the log: help is asked often (a line only with DEBUG on), and by beam
@@ -75,7 +75,7 @@ func TestAllHelpPreservesPreviousGuidance(t *testing.T) {
 			t.Errorf("help all lost %q", line)
 		}
 	}
-	for _, entry := range []string{"beam help <command>", "beam message --save", "beam log ", "beam --complete ", "beam --widget-status", "beam --sleep-timer"} {
+	for _, entry := range []string{"rimokon help <command>", "rimokon message --save", "rimokon log ", "rimokon --complete ", "rimokon --widget-status", "rimokon --sleep-timer"} {
 		if !strings.Contains(r.Out, entry) {
 			t.Errorf("help all omitted %q", entry)
 		}
@@ -85,10 +85,10 @@ func TestAllHelpPreservesPreviousGuidance(t *testing.T) {
 func TestHelpTopics(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct{ topic, detail string }{
-		{"version", "--version"}, {"setup", "beam setup"}, {"tvs", "--json"}, {"speakers", "--json"},
+		{"version", "--version"}, {"setup", "rimokon setup"}, {"tvs", "--json"}, {"speakers", "--json"},
 		{"use", "<tv>"}, {"link", "none"}, {"forget", "pairing key"}, {"discover", "--json"},
 		{"adapters", "--json"}, {"status", "--json"}, {"doctor", "--json"}, {"explain", "--json"}, {"logs", "--bundle"},
-		{"log", "--stdin"}, {"on", "Wake-on-LAN"}, {"off", "Wake-on-LAN"}, {"tv", "beam tv"},
+		{"log", "--stdin"}, {"on", "Wake-on-LAN"}, {"off", "Wake-on-LAN"}, {"tv", "rimokon tv"},
 		{"youtube", "--on-tv"}, {"apps", "--refresh"}, {"app", "--params"}, {"close", "--home"},
 		{"input", "HDMI"}, {"key", "--hold"}, {"notify", "<message>"}, {"open", "--stdin"},
 		{"type", "--enter"}, {"gridtype", "--replace"}, {"play", "media keys"}, {"pause", "media keys"},
@@ -99,7 +99,7 @@ func TestHelpTopics(t *testing.T) {
 		{"library", "--api-key"}, {"screen", "--mode"}, {"headless", "--mode"}, {"devmode", "--quiet"},
 		{"wait-tv", "seconds"}, {"firewall", "remove"}, {"scenes", "scenes"}, {"mpris", "MPRIS"},
 		{"menu", "print"}, {"web", "--new-token"}, {"mcp", "MCP"}, {"settings", "--print"},
-		{"help", "beam help all"}, {"message", "--save"},
+		{"help", "rimokon help all"}, {"message", "--save"},
 	} {
 		t.Run(tc.topic, func(t *testing.T) {
 			h := contract.New(t)
@@ -113,9 +113,9 @@ func TestHelpTopics(t *testing.T) {
 	}
 	h := contract.New(t)
 	for _, topic := range []string{"nosuch", "[-t", "<scene>", "cast pause"} {
-		h.Beam("help", topic).Want(2, "", "beam: no such command: "+topic+"; beam help all lists them\n")
+		h.Beam("help", topic).Want(2, "", "beam: no such command: "+topic+"; rimokon help all lists them\n")
 	}
-	h.Beam("help", "cast", "pause").Want(2, "", "beam: no such command: cast pause; beam help all lists them\n")
+	h.Beam("help", "cast", "pause").Want(2, "", "beam: no such command: cast pause; rimokon help all lists them\n")
 }
 
 func TestConfigHelpAndTopicsWithoutSettings(t *testing.T) {
@@ -133,19 +133,19 @@ func TestConfigHelpAndTopicsWithoutSettings(t *testing.T) {
 		if r.Code != 0 || r.Err != "" {
 			t.Fatalf("config help: %+v", r)
 		}
-		for _, want := range []string{"config.toml", "[tv.living_room]", "[speaker.arc]", "docs/configuration.md", "beam settings migrate", "cast.dlna_port", "screen.mode", "video_dirs", "library.<name>", "log.debug", "web.port", "discovery.disabled", "environment"} {
+		for _, want := range []string{"config.toml", "[tv.living_room]", "[speaker.arc]", "docs/configuration.md", "rimokon settings migrate", "cast.dlna_port", "screen.mode", "video_dirs", "library.<name>", "log.debug", "web.port", "discovery.disabled", "environment"} {
 			if !strings.Contains(r.Out, want) {
 				t.Errorf("config help lost %q", want)
 			}
 		}
-		h.Beam("help", "nosuch").Want(2, "", "beam: no such command: nosuch; beam help all lists them\n")
+		h.Beam("help", "nosuch").Want(2, "", "beam: no such command: nosuch; rimokon help all lists them\n")
 		r = h.Beam("help", "on")
 		if r.Code != 0 || r.Err != "" || !strings.Contains(r.Out, "Wake-on-LAN") {
 			t.Errorf("help on: %+v", r)
 		}
 		h.Beam("on", "--help").Want(r.Code, r.Out, r.Err)
 		r = h.Beam("help", "tv")
-		if r.Code != 0 || r.Err != "" || !strings.Contains(r.Out, "beam tv") {
+		if r.Code != 0 || r.Err != "" || !strings.Contains(r.Out, "rimokon tv") {
 			t.Errorf("generic TV help: %+v", r)
 		}
 		h.Beam("tv", "--help").Want(r.Code, r.Out, r.Err)
@@ -164,7 +164,7 @@ func TestConfigHelpAndTopicsWithoutSettings(t *testing.T) {
 func TestTVHelpTopicsByKind(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct{ kind, detail string }{
-		{"lg", "beam tv"}, {"samsung", "Samsung"}, {"androidtv", "adb = true"},
+		{"lg", "rimokon tv"}, {"samsung", "Samsung"}, {"androidtv", "adb = true"},
 		{"cec", "over HDMI-CEC"}, {"dlna", "DLNA"}, {"chromecast", "Google Cast"},
 	} {
 		t.Run(tc.kind, func(t *testing.T) {
@@ -205,8 +205,8 @@ func TestHelpTopicsRetainCatalog(t *testing.T) {
 			}
 			selected, count := false, 0
 			for _, line := range strings.Split(all.Out, "\n") {
-				if strings.HasPrefix(line, "  beam ") {
-					selected = strings.HasPrefix(line, "  beam "+topic+" ")
+				if strings.HasPrefix(line, "  rimokon ") {
+					selected = strings.HasPrefix(line, "  rimokon "+topic+" ")
 				} else if !strings.HasPrefix(line, "    ") {
 					selected = false
 				}
@@ -231,6 +231,8 @@ func TestSelectedCasterHelpIsDispatched(t *testing.T) {
 	h.Stub("cast", `printf 'caster %s: %s\n' "$BEAM_TV" "$*"`)
 	h.Beam("-t", "bedroom", "cast", "--help").Want(0, "caster bedroom: --help\n", "")
 	h.Beam("bedroom", "cast", "--help").Want(0, "caster bedroom: --help\n", "")
+	h.Beam("-t", "bedroom", "cast", "stop", "--help").Want(0, "caster bedroom: --help\n", "")
+	h.Beam("bedroom", "cast", "play", "movie.mp4", "-h").Want(0, "caster bedroom: -h\n", "")
 	r := h.Beam("help", "cast")
 	if r.Code != 0 || r.Err != "" || !strings.Contains(r.Out, "--transcode") {
 		t.Errorf("help cast: %+v", r)
@@ -325,19 +327,19 @@ func TestMisalignedHelpRows(t *testing.T) {
 		name, row string
 		bad       bool
 	}{
-		{"in column 31", "  beam scenes                 list scenes", false},
-		{"a label of 29", "  beam cast <file|dir|url>... play videos on the TV", false},
-		{"in column 30", "  beam scenes                list scenes", true},
-		{"in column 32", "  beam scenes                  list scenes", true},
+		{"in column 31", "  rimokon scenes              list scenes", false},
+		{"a label of 29", "  rimokon notify <message>... show a message on the TV", false},
+		{"in column 30", "  rimokon scenes             list scenes", true},
+		{"in column 32", "  rimokon scenes               list scenes", true},
 		{"one space", "  [environment] permitted environment overrides as strings", true},
 		{"one space, a word in column 31", "  [environment] certain extra environment overrides", true},
-		{"one space, wrapped", "  beam shot [file|-] a screenshot of the TV" + below, true},
+		{"one space, wrapped", "  rimokon shot [file|-] a screenshot of the TV" + below, true},
 		{"five spaces", "  [environment]     permitted environment overrides as strings", true},
 		{"five spaces, a word in column 31", "  [environment]     permitted environment overrides", true},
-		{"a short label, described below", "  beam mute | unmute" + below, true},
-		{"no description", "  beam scenes", true},
-		{"a long label, described below", "  beam youtube search [--on-tv] <query>" + below, false},
-		{"a long label of choices", "  beam play | pause | stop | ff | rew" + below, false},
+		{"a short label, described below", "  rimokon mute | unmute" + below, true},
+		{"no description", "  rimokon scenes", true},
+		{"a long label, described below", "  rimokon youtube search [--on-tv] <query>" + below, false},
+		{"a long label of choices", "  rimokon play | pause | stop | ff | rew" + below, false},
 	} {
 		if bad, _ := misaligned(tc.row); len(bad) > 0 != tc.bad {
 			t.Errorf("%s: misaligned %t, want %t: %q", tc.name, !tc.bad, tc.bad, tc.row)
