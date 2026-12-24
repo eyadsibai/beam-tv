@@ -67,7 +67,7 @@ func (b *beam) carry(ctx context.Context, r *request) int {
 	if r.scene {
 		return b.sceneOrUnknown(ctx, words[0], r.tv)
 	}
-	if r.tool && r.verb() == "find" && kind == "samsung" {
+	if r.tool && r.verb() == "find" && voiceOf(kind).discovers {
 		b.exportFor(r)
 		// Samsung's wrapper called beam discover without forwarding arguments.
 		if err := b.discover(false, r.snapshot.Values); err != nil {
@@ -77,9 +77,9 @@ func (b *beam) carry(ctx context.Context, r *request) int {
 	}
 	// The Cast/DLNA tools historically use the caster's ordinary commands here,
 	// including queue control. Other tools' tv cast always plays the arguments.
-	if r.tool && r.verb() == "cast" && (kind == "chromecast" || kind == "dlna") {
+	if r.tool && r.verb() == "cast" && voiceOf(kind).casts {
 		b.exportFor(r)
-		if kind == "dlna" && config.OtherAddress(kind) == "" && os.Getenv("BEAM_TV_HOST") == "" {
+		if voiceOf(kind).castsToHost && config.OtherAddress(kind) == "" && os.Getenv("BEAM_TV_HOST") == "" {
 			return b.die(fmt.Sprintf("set the TV's host in %s (or run: rimokon setup)", config.ConfigFile()))
 		}
 		return b.casterWords(ctx, words[1:])

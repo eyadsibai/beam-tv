@@ -25,6 +25,8 @@ type voice struct {
 	// "<tool>: <command> failed: <why>" (lgtv), false the driver's sentence alone,
 	// "<tool>: <why>" (samsungtv, whose driver words each failure whole).
 	failedAs bool
+	// parse is what beam tv <words> does (parseTool), when that isn't what it does for any kind.
+	parse func(words []string) (op, []string)
 	// usages are the usage lines that differ from the shared ones (usages below), by
 	// command.
 	usages map[string]string
@@ -92,6 +94,14 @@ type voice struct {
 	// it reached the TV, where the rest are checked after connecting (androidtv: key, app,
 	// open). argsFirst is every command's.
 	usageFirst []string
+
+	// discovers: beam tv find is beam discover.
+	discovers bool
+	// casts: beam tv cast is all of beam cast, its queue's commands too; another kind's plays what
+	// it's given. castsToHost: it says first when the TV has no address.
+	casts, castsToHost bool
+	// statusWhy: beam tv status says why the TV didn't answer, once it has said the rest.
+	statusWhy bool
 }
 
 // usages are what each command takes, as its usage line says after "usage: <tool> ".
@@ -112,12 +122,12 @@ var usages = map[string]string{
 // voices are the voices by kind. A kind with none (one whose driver isn't ported from a
 // Python tool) speaks as beam, with the shared usages and "<command> failed: ...".
 var voices = map[string]voice{
-	"lg": {tool: "lgtv", command: "rimokon tv", failedAs: true},
-	"samsung": {tool: "samsungtv", command: "rimokon tv", plainVolume: true, help: samsungHelp, usages: map[string]string{
+	"lg": {tool: "lgtv", command: "rimokon tv", failedAs: true, parse: parseTV},
+	"samsung": {tool: "samsungtv", command: "rimokon tv", parse: parseSamsung, discovers: true, plainVolume: true, help: samsungHelp, usages: map[string]string{
 		"key":   "key UP|DOWN|ENTER|RETURN|HOME|... (several allowed)",
 		"input": "input [N]   (N = HDMI number)",
 	}},
-	"chromecast": {tool: "chromecast", help: chromecastHelp,
+	"chromecast": {tool: "chromecast", parse: parseChromecast, casts: true, help: chromecastHelp,
 		wrapper: "%[1]s is a Google Cast device (kind chromecast): rimokon cast, vol, mute, and rimokon tv play, pause, " +
 			"stop, youtube work; '%[2]s' doesn't",
 		wraps: map[string]bool{"status": true, "host": true, "on": true, "vol": true, "volume": true, "mute": true, "unmute": true,
@@ -128,7 +138,7 @@ var voices = map[string]voice{
 		badVolume:    "the volume is a number from 0 to 100, up or down",
 		noAppList:    true,
 	},
-	"dlna": {tool: "dlna", help: dlnaHelp,
+	"dlna": {tool: "dlna", parse: parseDLNA, casts: true, castsToHost: true, help: dlnaHelp,
 		wrapper: "%[1]s is set up for casting only (kind dlna): rimokon cast, vol, mute work; '%[2]s' doesn't",
 		wraps: map[string]bool{"status": true, "host": true, "vol": true, "volume": true, "mute": true, "unmute": true,
 			"cast": true},
@@ -136,6 +146,7 @@ var voices = map[string]voice{
 		levelOnly:    true,
 		joinedVolume: true,
 		quietStatus:  true,
+		statusWhy:    true,
 		volumeAlways: true,
 		toolVol:      true,
 	},
@@ -152,7 +163,7 @@ var voices = map[string]voice{
 			"close": "close apps"},
 		help: cecHelp,
 	},
-	"androidtv": {tool: "androidtv", command: "rimokon tv", levelOnly: true, joinedVolume: true,
+	"androidtv": {tool: "androidtv", command: "rimokon tv", parse: parseAndroidTV, levelOnly: true, joinedVolume: true,
 		usageFirst: []string{"key", "app", "open"},
 		usages: map[string]string{
 			"key":      "key UP|DOWN|ENTER|BACK|HOME|... (several allowed)",
