@@ -1,6 +1,7 @@
 package ci
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -337,7 +338,7 @@ func TestReleasePublishesVerifiedArtifacts(t *testing.T) {
 	}
 	ciWorkflowExcludes(t, "Linux builds", build, "gh release create", "gh release upload")
 	publish := w.jobs["release"]
-	ciWorkflowContains(t, "publish", publish, "needs: [linux-ci, linux, macos]", "actions/download-artifact@", "sha256sum", "Beam-macOS.zip", "SHA256SUMS", "gh release create", "--draft", "gh release upload", "gh release edit")
+	ciWorkflowContains(t, "publish", publish, "needs: [linux-ci, linux, macos, prepare]", "actions/download-artifact@", "sha256sum", "Beam-macOS.zip", "SHA256SUMS", "gh release create", "--draft", "gh release upload", "gh release edit")
 	if strings.Index(publish, "sha256sum") > strings.Index(publish, "gh release create") || strings.Index(publish, "gh release upload") > strings.Index(publish, "gh release edit") {
 		t.Error("publish before verified assets and checksums")
 	}
@@ -543,7 +544,8 @@ func TestReleasePublisherGuardsPublicAssets(t *testing.T) {
 	}
 	shebang := "#!" + bash + "\n"
 	w := ciWorkflowRead(t, ".github/workflows/release.yml")
-	script := ciWorkflowScript(t, proofStep(t, w.jobs["release"], `sha256sum "${assets[@]}" > SHA256SUMS`))
+	script := ciWorkflowScript(t, proofStep(t, w.jobs["release"], `sha256sum "${assets[@]}" | cmp - SHA256SUMS`))
+
 	for _, tc := range []struct {
 		name, tagSHA, mode, want string
 		pass                     bool
@@ -614,6 +616,24 @@ func TestReleasePublisherGuardsPublicAssets(t *testing.T) {
 					testFile(t, filepath.Join(assets, "beam-linux-amd64"), "changed", 0600)
 				}
 			}
+			// The publisher now consumes a signed file. Keep this guard independent
+			// of the signer, and give the publisher the exact verified input.
+			var manifest strings.Builder
+			files := releaseFiles
+			if rename == "no" {
+				files = append([]string{"beam-linux-amd64", "beam-linux-arm64", "Beam-macOS.zip"}, releaseFiles[3:7]...)
+			}
+			for _, name := range files {
+				data, err := os.ReadFile(filepath.Join(assets, name))
+				if os.IsNotExist(err) {
+					continue
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+				fmt.Fprintf(&manifest, "%x  %s\n", sha256.Sum256(data), name)
+			}
+			testFile(t, filepath.Join(assets, "SHA256SUMS"), manifest.String(), 0600)
 			// The release job is Linux, but run the shell fixture on macOS too.
 			// macOS supplies the same checksum format via shasum.
 			if _, err := exec.LookPath("sha256sum"); err != nil {

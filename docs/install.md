@@ -68,6 +68,30 @@ brew install bash ffmpeg go
 
 On a Mac, allow incoming connections for `rimokon` when macOS asks so the TV can fetch the file.
 
+## Verify a download
+
+Starting with **v0.14.0**, you can check which GitHub workflow produced a download before installing it. Each binary, package and Mac ZIP has a GitHub attestation. The checksum file has its own attestation too. For earlier releases, use the checksums published with that release.
+
+Download the file and `SHA256SUMS` from the same [release](https://github.com/eyadsibai/rimokon/releases). In that folder, use a recent, signed-in GitHub CLI (`gh`). Set `tag` to the exact release and `file` to the original filename. For example, on Ubuntu or Debian:
+
+```sh
+tag=v0.14.0
+file=rimokon-linux-amd64.deb
+repo=eyadsibai/rimokon
+verify() {
+  gh attestation verify "$1" --repo "$repo" \
+    --cert-identity "https://github.com/$repo/.github/workflows/release.yml@refs/tags/$tag" \
+    --cert-oidc-issuer https://token.actions.githubusercontent.com \
+    --source-ref "refs/tags/$tag" --predicate-type https://slsa.dev/provenance/v1 \
+    --deny-self-hosted-runners
+}
+verify SHA256SUMS && verify "$file" &&
+  entry=$(awk -v file="$file" '$2 == file {print; n++} END {if (n != 1) exit 1}' SHA256SUMS) &&
+  printf '%s\n' "$entry" | shasum -a 256 -c -
+```
+
+Install only if both attestations verify and the last line says `OK`. On a Linux system without `shasum`, use `sha256sum -c -` for the last check. If you have the full commit SHA from an independent trusted source, add `--source-digest "$sha" --signer-digest "$sha"` to the `gh` command with `sha` set to that commit.
+
 ## Ubuntu, Debian, Fedora
 
 Since v0.13.0, Rimokon has a `.deb` and an `.rpm`. Download the one for your computer and the file `SHA256SUMS` from the [release page](https://github.com/eyadsibai/rimokon/releases/latest): `rimokon-linux-amd64` is for 64-bit Intel and AMD, `rimokon-linux-arm64` for 64-bit ARM. Then, in the download folder (for ARM, write `arm64` instead of `amd64`, both times):
