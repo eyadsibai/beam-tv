@@ -40,7 +40,7 @@ func demoListener(l net.Listener) bool {
 
 func demoPost(path string) bool {
 	switch path {
-	case "/api/status", "/api/key", "/api/media", "/api/volume", "/api/app", "/api/type", "/api/cast", "/api/demo-sample":
+	case "/api/status", "/api/inputs", "/api/tvsearch", "/api/key", "/api/media", "/api/volume", "/api/app", "/api/type", "/api/cast", "/api/demo-sample":
 		return true
 	default:
 		return false

@@ -24,7 +24,7 @@ func TestWhatEachKindGets(t *testing.T) {
 			answering(t, b, "")
 			var ran []string
 			b.run1 = func(argv []string, limit time.Duration, in string) (bool, string) {
-				if said := strings.Join(argv[1:], " "); !strings.HasSuffix(said, "--json") {
+				if said := strings.Join(argv[1:], " "); !strings.Contains(said, "--json") {
 					ran = append(ran, said)
 				}
 				return f.run(argv, limit, in)

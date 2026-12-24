@@ -13,6 +13,7 @@ import (
 	"unicode"
 
 	"github.com/eyadsibai/rimokon/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/remotecontrol"
 	"github.com/eyadsibai/rimokon/core/internal/shared/youtube"
 )
 
@@ -33,6 +34,7 @@ type answer struct {
 }
 
 var actions = map[string]func(*Beam, object) (answer, error){
+	"inputs": (*Beam).inputs,
 	"status": func(b *Beam, _ object) (answer, error) { return answer{ok: true, data: b.status()}, nil },
 	"power":  (*Beam).power, "sleep": (*Beam).sleep, "key": (*Beam).key, "media": (*Beam).media,
 	"volume": (*Beam).volume, "app": (*Beam).app, "scene": (*Beam).scene, "use": (*Beam).use,
@@ -115,7 +117,7 @@ func (b *Beam) power(body object) (answer, error) {
 	if !ok {
 		return answer{}, badRequest("power needs on: true or false")
 	}
-	b.forgetStatus()
+	defer b.beginChange()()
 	how := "off"
 	if on {
 		how = "on"
@@ -138,6 +140,9 @@ func (b *Beam) key(body object) (answer, error) {
 		return answer{}, badRequest("unknown key")
 	}
 	return b.inTurn(&b.keys, body, false, func(t turn) answer {
+		if key == "HOME" || key == "BACK" || key == "MENU" || key == "ENTER" {
+			defer b.beginChange()()
+		}
 		how, why := b.sendPipe("key "+key, t)
 		if how == noPipe {
 			return b.pressCommand(t, 1, "tv", "key", key)
@@ -151,7 +156,17 @@ func (b *Beam) media(body object) (answer, error) {
 	if !slices.Contains(mediaCmds, cmd) {
 		return answer{}, badRequest("unknown media command")
 	}
-	return b.inTurn(&b.keys, body, false, func(t turn) answer { return b.pressCommand(t, 1, "tv", cmd) })
+	return b.inTurn(&b.keys, body, false, func(t turn) answer {
+		if _, stamped := body["source"]; stamped {
+			s, err := b.destination(body, remotecontrol.Action(cmd))
+			if err != nil || s.Route != "speaker" || cmd != "play" && cmd != "pause" {
+				return answer{msg: "the speaker controls changed; try again"}
+			}
+			defer b.forgetStatus()
+			return b.pressCommand(t, 1, "-s", "="+s.Target, "sonos", cmd)
+		}
+		return b.pressCommand(t, 1, "tv", cmd)
+	})
 }
 
 func (b *Beam) volume(body object) (answer, error) {
@@ -179,6 +194,17 @@ func (b *Beam) volume(body object) (answer, error) {
 		return answer{}, badRequest("volume needs step: up|down or mute: true|false")
 	}
 	return b.inTurn(&b.levels, body, false, func(t turn) answer {
+		if _, stamped := body["source"]; stamped {
+			action := remotecontrol.Action(args[0])
+			if args[0] == "vol" {
+				action = remotecontrol.Action("volume_" + args[1])
+			}
+			selected, err := b.destination(body, action)
+			if err != nil || selected.Route != "speaker" {
+				return answer{msg: "the speaker controls changed; try again"}
+			}
+			args = append([]string{"-s", "=" + selected.Target}, args...)
+		}
 		defer b.forgetStatus()
 		return b.pressCommand(t, times, args...)
 	})
@@ -193,6 +219,7 @@ func (b *Beam) app(body object) (answer, error) {
 	if !known || id == "" {
 		return answer{}, badRequest("unknown app")
 	}
+	defer b.beginChange()()
 	return ran(b.beam(usual, "", "tv", "app", id))
 }
 
@@ -202,7 +229,7 @@ func (b *Beam) scene(body object) (answer, error) {
 	name := word(body, "name")
 	if nameRe.MatchString(name) && !b.IsCommand(name) {
 		if st, err := os.Stat(filepath.Join(b.Scenes, name)); err == nil && st.Mode().IsRegular() {
-			b.forgetStatus()
+			defer b.beginChange()()
 			return ran(b.beam(120*time.Second, "", name))
 		}
 	}
@@ -217,6 +244,7 @@ func (b *Beam) use(body object) (answer, error) {
 	if !b.isTV(tv) {
 		return answer{}, badRequest("unknown TV")
 	}
+	defer b.beginChange()()
 	b.forgetTV()
 	return ran(b.beam(usual, "", "use", tv))
 }
@@ -308,6 +336,7 @@ func (b *Beam) tvSearch(body object) (answer, error) {
 	if played != nil {
 		return *played, nil
 	}
+	defer b.beginChange()()
 	ok, msg := b.beam(youtubeTimeout, q, "youtube", "search", "--on-tv", "--stdin")
 	if !ok {
 		return answer{msg: msg}, nil
@@ -356,6 +385,7 @@ func (b *Beam) link(body object) (answer, error) {
 	if video {
 		if kind := b.kindNow(); kind != "dlna" && kind != "cec" {
 			// The whole link, so its start time (t=) comes along
+			defer b.beginChange()()
 			return ran(b.beam(youtubeTimeout, url, "tv", "youtube", "--stdin"))
 		}
 	}
@@ -367,7 +397,7 @@ func (b *Beam) cast(body object) (answer, error) {
 	if !slices.Contains(castCmds, cmd) {
 		return answer{}, badRequest("unknown cast command")
 	}
-	b.forgetStatus()
+	defer b.beginChange()()
 	return ran(b.run([]string{"cast", cmd}, usual, ""))
 }
 
@@ -456,7 +486,7 @@ func (b *Beam) send(body object) (answer, error) {
 		if b.TV != "" {
 			return answer{}, b.pinned()
 		}
-		b.forgetStatus()
+		defer b.beginChange()()
 		ok, msg := b.beam(castTimeout, url, "cast", "play", "--all", "--stdin")
 		return answer{ok, msg, object{"tv": nil, "all": true, "mode": mode}}, nil
 	}
@@ -471,7 +501,7 @@ func (b *Beam) send(body object) (answer, error) {
 	case tv == "":
 		tv = b.TV
 	}
-	b.forgetStatus()
+	defer b.beginChange()()
 	how := "play"
 	if mode == "queue" {
 		how = "add"

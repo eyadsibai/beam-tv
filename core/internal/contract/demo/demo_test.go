@@ -368,3 +368,85 @@ func TestDemoTourDoesNotTellPeopleToPair(t *testing.T) {
 		t.Fatalf("tour did not start paired (code %d, error %q)", r.Code, r.Err)
 	}
 }
+
+func TestDemoChangesRemoteControlsWithTheSimulatedSource(t *testing.T) {
+	h := contract.New(t)
+	p := h.Script("exec rimokon demo")
+	h.Within(12*time.Second, "prompt", func() bool { return strings.Contains(p.Out(), "demo> ") || p.Ended() })
+	if p.Ended() {
+		t.Fatal("demo quit before the prompt")
+	}
+	b := browserFor(t, p.Out())
+	read := func(mode string) string {
+		t.Helper()
+		var j struct {
+			Data struct {
+				Strip   struct{ Mode, Source string } `json:"contextual"`
+				Speaker struct{ ID string }
+			}
+		}
+		// A command at the prompt can change the simulated TV while the
+		// browser still has a cached status for the previous app.
+		h.Within(8*time.Second, "phone controls for "+mode, func() bool {
+			if err := json.Unmarshal(b.post(t, "/api/status", "{}"), &j); err != nil {
+				t.Fatal(err)
+			}
+			return j.Data.Strip.Mode == mode || p.Ended()
+		})
+		if j.Data.Strip.Source == "" || j.Data.Speaker.ID != "demo_speaker" {
+			t.Fatalf("want %s with linked speaker, got %q and %q", mode, j.Data.Strip.Mode, j.Data.Speaker.ID)
+		}
+		return j.Data.Strip.Source
+	}
+	do := func(command string) {
+		t.Helper()
+		before := strings.Count(p.Out(), "demo> ")
+		p.Write(command + "\n")
+		h.Within(8*time.Second, "next prompt", func() bool { return strings.Count(p.Out(), "demo> ") > before || p.Ended() })
+		if p.Ended() || p.Err() != "" {
+			t.Fatalf("demo command failed: %s", p.Err())
+		}
+	}
+	read("basic")
+	do("rimokon app YouTube")
+
+	yt := read("youtube")
+	if !strings.Contains(string(b.post(t, "/api/tvsearch", `{"q":"wild birds"}`)), `"ok":true`) {
+		t.Fatal("the simulated TV refused a local YouTube search")
+	}
+	read("youtube")
+	do("rimokon tv app com.webos.app.hdmi1")
+
+	hdmi := read("hdmi")
+	if hdmi == yt {
+		t.Fatal("YouTube binding survived input change")
+	}
+	data := b.post(t, "/api/inputs", `{"source":"`+hdmi+`"}`)
+	if !strings.Contains(string(data), `"HDMI_2"`) {
+		t.Fatal("missing simulated HDMI 2")
+	}
+	if !strings.Contains(string(b.post(t, "/api/inputs", `{"source":"`+hdmi+`","id":"HDMI_2"}`)), `"ok":true`) {
+		t.Fatal("input switch refused")
+	}
+	if read("hdmi") == hdmi {
+		t.Fatal("HDMI selection did not change the source")
+	}
+	initial := b.state(t)
+	b.post(t, "/api/volume", `{"step":"up"}`)
+	if state := b.state(t); state.SpeakerVolume <= initial.SpeakerVolume || state.TVVolume != initial.TVVolume {
+		t.Fatal("volume did not control only the speaker")
+	}
+	do("rimokon -s demo_speaker sonos pause")
+	p.CloseInput()
+	if r := p.Wait(); r.Code != 0 || r.Err != "" {
+		t.Fatalf("speaker pause: %s", r.Err)
+	}
+}
+
+func TestDemoUnavailableCommandPointsToHelp(t *testing.T) {
+	h := contract.New(t)
+	r := h.Input("rimokon discover\nexit\n").Run("rimokon", "demo")
+	if r.Code != 0 || r.Err != "command is unavailable in the demo. Type help to see what works.\n" {
+		t.Fatalf("refusal: code %d and %q", r.Code, r.Err)
+	}
+}

@@ -163,7 +163,7 @@ var buttons = []object{{"id": "netflix", "label": "Netflix"}, {"id": "amazon", "
 
 func defaultAnswers() map[string]any {
 	return map[string]any{
-		"beam status --json": object{"tv": object{"id": "living", "backend": "lg", "on": true}, "tvs": []any{}, "scenes": []any{}},
+		"beam status --json --remote-controls": object{"tv": object{"id": "living", "backend": "lg", "on": true}, "tvs": []any{}, "scenes": []any{}},
 		"beam tvs --json": []object{
 			{"name": "living", "kind": "lg", "host": "127.0.0.20", "current": true},
 			{"name": "bedroom", "kind": "lg", "host": "127.0.0.30", "current": false},

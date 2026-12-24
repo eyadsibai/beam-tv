@@ -85,3 +85,57 @@ func TestExactSpeakerSelectorRetainsSpeakerMode(t *testing.T) {
 		t.Fatalf("speaker target was lost: %+v %v", a, err)
 	}
 }
+
+func TestDemoRemoteCommands(t *testing.T) {
+	for _, args := range [][]string{
+		{"status", "--json", "--remote-controls"},
+		{"-t", "=demo_tv", "tv", "input", "--json"},
+		{"-t", "=demo_tv", "tv", "input", "--exact", "HDMI_2"},
+		{"-s", "=demo_speaker", "status", "--json", "--remote-controls"},
+		{"-s", "=demo_speaker", "sonos", "pause"},
+		{"-s", "=demo_speaker", "vol", "up"},
+	} {
+		a, err := authorize(append([]string{"rimokon"}, args...), "")
+		if err != nil {
+			t.Errorf("%v: %v", args, err)
+			continue
+		}
+		if args[0] == "-s" && !reflect.DeepEqual(a.Args, args) {
+			t.Errorf("lost speaker target: %q", a.Args)
+		}
+	}
+	for _, args := range [][]string{
+		{"apps", "--json", "--remote-controls"}, {"cast", "status", "--json", "--remote-controls"},
+		{"status", "--json", "--remote-controls", "--all"},
+		{"-t", "=other", "tv", "input", "--json"}, {"-t", "=other", "tv", "input", "--exact", "HDMI_1"},
+		{"-s", "=other", "vol", "up"}, {"-s", "=other", "sonos", "pause"},
+		{"input", "--exact", "--help"}, {"input", "--exact", "../chosen.mp4"},
+		{"input", "--exact", "https://example.invalid/input"}, {"input", "--exact", "HDMI_1", "--all"},
+	} {
+		if _, err := authorize(append([]string{"rimokon"}, args...), ""); err == nil {
+			t.Errorf("allowed %q", args)
+		}
+	}
+}
+
+func TestDemoContextualYouTubeIsOnlyAnLGCommand(t *testing.T) {
+	args := []string{"youtube", "search", "--on-tv", "--stdin"}
+	a, err := authorize(append([]string{"rimokon", "-t", "=demo_tv"}, args...), "rain")
+	if err != nil || !reflect.DeepEqual(a.Args, args) || a.Input != "rain" {
+		t.Fatalf("local simulated search: %+v %v", a, err)
+	}
+	for _, words := range [][]string{
+		{"rimokon", "youtube", "search", "--stdin"}, {"rimokon", "youtube", "search", "--on-tv", "rain"},
+		{"rimokon", "-s", "demo_speaker", "youtube", "search", "--on-tv", "--stdin"},
+		{"rimokon", "youtube", "search", "--on-tv", "--stdin", "--json"},
+	} {
+		if _, err := authorize(words, "rain"); err == nil {
+			t.Errorf("unsafe search: %q", words)
+		}
+	}
+	for _, val := range []string{"", "https://example.invalid/file", "rain\nmore"} {
+		if _, err := authorize(append([]string{"rimokon"}, args...), val); err == nil {
+			t.Error("allowed link or invalid input")
+		}
+	}
+}

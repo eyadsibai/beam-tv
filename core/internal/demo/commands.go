@@ -9,13 +9,15 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+
+	"github.com/eyadsibai/rimokon/core/internal/shared/youtube"
 )
 
 const maxPrompt = 8192
 
 var errDemoMedia = errors.New("The demo can cast only sample.mp4. To cast your own files, run rimokon setup.")
 
-var errCommand = errors.New("command is unavailable in the demo")
+var errCommand = errors.New("command is unavailable in the demo. Type help to see what works.")
 
 // parseLine accepts literal words with quotes and escapes. There is no shell
 // evaluation, expansion, environment assignment, or redirection.
@@ -182,13 +184,24 @@ func authorize(words []string, input string) (action, error) {
 	if cmd == "type" {
 		return authorizeType(prefix, rest, input)
 	}
+	// Only a local SSAP command to the simulated LG can receive a query.
+	// A search without --on-tv would ask an online service for results.
+	if !speakerSelected && !tvPrefix && slices.Equal(args, []string{"youtube", "search", "--on-tv", "--stdin"}) &&
+		cleanText(input, 120) && !youtube.IsLink(input) {
+		return action{Tool: tool, Args: args, Input: input}, nil
+	}
 	if input != "" {
 		return action{}, errCommand
 	}
 	allowed := false
 	switch cmd {
-	case "status", "apps":
+	case "status":
+		allowed = jsonOption(rest) || slices.Equal(rest, []string{"--json", "--remote-controls"})
+	case "apps":
 		allowed = jsonOption(rest)
+	case "input":
+		allowed = len(rest) == 0 || namedArg(rest) || slices.Equal(rest, []string{"--json"}) ||
+			len(rest) == 2 && rest[0] == "--exact" && slices.Contains([]string{"HDMI_1", "HDMI_2", "HDMI_3", "HDMI_4"}, rest[1])
 	case "tvs", "speakers", "videos":
 		allowed = !tvPrefix && jsonOption(rest)
 	case "vol", "volume":
@@ -197,7 +210,7 @@ func authorize(words []string, input string) (action, error) {
 		allowed = len(rest) == 0
 	case "key":
 		allowed = keys(rest)
-	case "app", "input", "close":
+	case "app", "close":
 		allowed = len(rest) == 0 || namedArg(rest)
 	case "sonos":
 		allowed = !tvPrefix && speakerArgs(rest)

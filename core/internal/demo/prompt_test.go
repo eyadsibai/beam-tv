@@ -32,7 +32,7 @@ func TestPromptDispatchesLiteralCommandsAndRefusesOverlongLines(t *testing.T) {
 	if !strings.Contains(out.String(), "demo text") || !strings.Contains(out.String(), "last") || strings.Contains(out.String(), "after exit") || strings.Contains(out.String(), "tail") {
 		t.Fatalf("wrong prompt output: %q", out.String())
 	}
-	if strings.Count(diagnostic.String(), "unavailable") != 2 || strings.Count(diagnostic.String(), errDemoMedia.Error()) != 1 {
+	if strings.Count(diagnostic.String(), "command is unavailable in the demo. Type help to see what works.") != 2 || strings.Count(diagnostic.String(), errDemoMedia.Error()) != 1 {
 		t.Fatalf("unexpected refusals: %q", diagnostic.String())
 	}
 }

@@ -19,10 +19,12 @@ func TestDemoWebUsesOnlyItsExecutorAndCookie(t *testing.T) {
 		calls = append(calls, strings.Join(argv, " ")+"|"+input)
 		mu.Unlock()
 		switch argv[len(argv)-1] {
-		case "--json":
-			if argv[len(argv)-2] == "status" {
-				return true, `{"tv":{"id":"demo_tv","backend":"lg","reachable":true,"on":true},"speaker":{"volume":25}}`
+		case "--remote-controls":
+			if argv[len(argv)-2] != "--json" {
+				return false, "missing --json"
 			}
+			return true, `{"tv":{"id":"demo_tv","backend":"lg","reachable":true,"on":true},"speaker":{"volume":25}}`
+		case "--json":
 			return true, `[]`
 		default:
 			return true, ""
@@ -99,7 +101,7 @@ func TestDemoWebUsesOnlyItsExecutorAndCookie(t *testing.T) {
 			t.Errorf("demo exposed %s: %d", path, status)
 		}
 	}
-	for _, path := range []string{"/api/power", "/api/sleep", "/api/search", "/api/tvsearch", "/api/youtube", "/api/link", "/api/use", "/api/scene", "/api/log", "/cast", "/guest", "/guest/owner"} {
+	for _, path := range []string{"/api/power", "/api/sleep", "/api/search", "/api/youtube", "/api/link", "/api/use", "/api/scene", "/api/log", "/cast", "/guest", "/guest/owner"} {
 		if status, _, _ := call("POST", path, `{}`, true); status != 403 {
 			t.Errorf("demo allowed %s: %d", path, status)
 		}
@@ -107,7 +109,13 @@ func TestDemoWebUsesOnlyItsExecutorAndCookie(t *testing.T) {
 	if status, _, _ := call("POST", "/api/cast", `{"cmd":"resync"}`, true); status != 400 {
 		t.Error("demo allowed broadcast resync")
 	}
-	for _, tc := range []struct{ path, body string }{{"/api/key", `{"key":"up"}`}, {"/api/type", `{"text":"demo text","enter":true}`}, {"/api/demo-sample", `{}`}, {"/api/cast", `{"cmd":"pause"}`}} {
+	for _, tc := range []struct{ path, body string }{
+		{"/api/tvsearch", `{"q":"demo birds"}`},
+		{"/api/key", `{"key":"up"}`},
+		{"/api/type", `{"text":"demo text","enter":true}`},
+		{"/api/demo-sample", `{}`},
+		{"/api/cast", `{"cmd":"pause"}`},
+	} {
 		if status, _, _ := call("POST", tc.path, tc.body, true); status != 200 {
 			t.Errorf("demo %s: %d", tc.path, status)
 		}
@@ -115,7 +123,14 @@ func TestDemoWebUsesOnlyItsExecutorAndCookie(t *testing.T) {
 	mu.Lock()
 	all := strings.Join(calls, "\n")
 	mu.Unlock()
-	for _, want := range []string{"rimokon -t demo_tv tv key UP|", "rimokon -t demo_tv tv type --enter --stdin|demo text", "cast play sample.mp4|", "cast pause|"} {
+	for _, want := range []string{
+		"rimokon -t demo_tv status --json --remote-controls|",
+		"rimokon -t demo_tv youtube search --on-tv --stdin|demo birds",
+		"rimokon -t demo_tv tv key UP|",
+		"rimokon -t demo_tv tv type --enter --stdin|demo text",
+		"cast play sample.mp4|",
+		"cast pause|",
+	} {
 		if !strings.Contains(all, want) {
 			t.Errorf("executor didn't get %s", want)
 		}
