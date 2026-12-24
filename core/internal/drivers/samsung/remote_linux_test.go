@@ -196,13 +196,13 @@ func TestRemoteReadGivesEIO(t *testing.T) {
 	tv := newFakeTV(t)
 	_, tty := openPty(t)
 	before, _ := term.Get(tty.Fd())
-	old := interruptible
-	t.Cleanup(func() { interruptible = old })
-	interruptible = func(io.Reader) (io.Reader, func()) {
+	old := readKeys
+	t.Cleanup(func() { readKeys = old })
+	readKeys = func(io.Reader, time.Time) *term.Keys {
 		if st, _ := term.Get(tty.Fd()); st.Lflag&syscall.ICANON != 0 {
 			t.Error("not raw when it reads")
 		}
-		return io.MultiReader(strings.NewReader("h"), failingReader{syscall.EIO}), func() {}
+		return term.ReadKeys(io.MultiReader(strings.NewReader("h"), failingReader{syscall.EIO}), time.Time{})
 	}
 	s := connect(t, tv.driver())
 	var out lockedBuilder

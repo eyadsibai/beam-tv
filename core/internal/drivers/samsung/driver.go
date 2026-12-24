@@ -21,6 +21,7 @@ package samsung
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"time"
@@ -346,7 +347,15 @@ func (s *session) holdKey(ctx context.Context, code string, duration time.Durati
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	return s.keyErr(err)
+	select {
+	case <-c.done: // a write to a connection the TV has left can still succeed
+		err = errors.Join(err, c.err)
+	default:
+	}
+	if err != nil {
+		return device.Wrap(device.ErrUnreachable, "the connection to the TV closed before Rimokon let go of the key", err)
+	}
+	return nil
 }
 
 // Inputs can't be listed: a Samsung TV's remote API has no list of them.

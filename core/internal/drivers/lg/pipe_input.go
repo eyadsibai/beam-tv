@@ -1,39 +1,15 @@
 package lg
 
 import (
-	"bufio"
 	"context"
-	"io"
 	"math"
 	"strconv"
 	"strings"
 
 	"github.com/eyadsibai/rimokon/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/shared/keypress"
 	"github.com/eyadsibai/rimokon/core/internal/shared/ws"
 )
-
-// pipeLines is in's lines, ends included, until in ends or stop closes.
-func pipeLines(in io.Reader, stop <-chan struct{}) <-chan string {
-	lines := make(chan string)
-	go func() {
-		r := bufio.NewReader(in)
-		for {
-			line, err := r.ReadString('\n')
-			if line != "" {
-				select {
-				case lines <- line:
-				case <-stop:
-					return
-				}
-			}
-			if err != nil {
-				close(lines)
-				return
-			}
-		}
-	}()
-	return lines
-}
 
 // pipeCommand is a line's command and what follows it.
 func pipeCommand(line string) (cmd, rest string) {
@@ -43,7 +19,7 @@ func pipeCommand(line string) (cmd, rest string) {
 
 // do does one line. Typing goes to the letter grid when an app that has one is in front and
 // the TV's own keyboard is closed; that can read on, and returns the line to do next.
-func (s *pipeSession) do(ctx context.Context, line string) (next string, err error) {
+func (s *pipeSession) do(ctx context.Context, line string) (next *keypress.Line, err error) {
 	cmd, rest := pipeCommand(line)
 	p := s.state
 	p.mu.Lock()
@@ -58,11 +34,11 @@ func (s *pipeSession) do(ctx context.Context, line string) (next string, err err
 		if k, ok := pipeDeleteCount(rest); ok {
 			return s.grid(ctx, op{kind: "del", n: k}, app, appRevision)
 		}
-		return "", nil
+		return nil, nil
 	case onGrid && cmd == "enter":
-		return "", nil // these apps search as you type
+		return nil, nil // these apps search as you type
 	}
-	return "", s.send(ctx, cmd, rest, power)
+	return nil, s.send(ctx, cmd, rest, power)
 }
 
 // send does a command that goes straight to the TV, which is in this power state. One it

@@ -21,7 +21,7 @@ func TestMain(m *testing.M) {
 	for k, v := range map[string]string{"HOME": home, "XDG_CONFIG_HOME": filepath.Join(home, "config"),
 		"XDG_STATE_HOME": filepath.Join(home, "state"), "XDG_DATA_HOME": filepath.Join(home, "share"),
 		"XDG_CACHE_HOME": filepath.Join(home, "cache"), "XDG_RUNTIME_DIR": filepath.Join(home, "run"),
-		"BEAM_TV": "", "ANDROIDTV_HOST": "", "BEAM_NO_DISCOVERY": "1", "BEAM_TEST_NO_WOL": "1",
+		"BEAM_TV": "", "ANDROIDTV_HOST": "", "BEAM_NO_DISCOVERY": "1", "BEAM_TEST_KEY_WAIT": "3600", "BEAM_TEST_NO_WOL": "1",
 		"PATH": filepath.Join(home, "bin")} /* no adb but a test's own */ {
 		os.Setenv(k, v)
 	}

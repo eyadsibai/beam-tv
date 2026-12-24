@@ -19,6 +19,7 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/device"
 	"github.com/eyadsibai/rimokon/core/internal/drivers/androidtv/remotev2"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/shared/keypress"
 )
 
 func TestDpad(t *testing.T) {
@@ -122,8 +123,9 @@ func pipeUntil(t *testing.T, ctx context.Context, d *Driver) *piping {
 	p.s = open(t, d)
 	r, w := io.Pipe()
 	p.in = w
-	go func() { p.done <- p.s.Pipe(ctx, r, &p.out) }()
-	t.Cleanup(func() { w.Close(); p.s.Close() })
+	lines, stop := keypress.New(func(cmd string) { t.Errorf("%s: dropped", cmd) }).Lines(r)
+	go func() { p.done <- p.s.Pipe(ctx, lines, &p.out) }()
+	t.Cleanup(func() { w.Close(); stop(); p.s.Close() })
 	return p
 }
 
@@ -293,9 +295,7 @@ func TestPipeEnds(t *testing.T) {
 	defer s.Close()
 	ctx, cancel := context.WithCancel(bg)
 	cancel()
-	r, w := io.Pipe()
-	defer w.Close()
-	if err := s.Pipe(ctx, r, io.Discard); !errors.Is(err, context.Canceled) {
+	if err := s.Pipe(ctx, make(chan keypress.Line), io.Discard); !errors.Is(err, context.Canceled) {
 		t.Errorf("stopped: %v", err)
 	}
 	if s.ev.on != nil || s.ev.live {
@@ -527,4 +527,9 @@ func TestALinkRefusedLate(t *testing.T) {
 	if said.String() != "androidtv: the TV reported an error (it refused remote_app_link_launch_request)\n" {
 		t.Errorf("said %q", said.String())
 	}
+}
+
+// pressesTo are a terminal remote's presses, whose dropped ones are said to out.
+func pressesTo(out io.Writer) *keypress.Presses {
+	return keypress.New(func(string) { fmt.Fprintln(out, keypress.ErrLate) })
 }

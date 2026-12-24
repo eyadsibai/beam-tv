@@ -14,6 +14,7 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/device"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 	"github.com/eyadsibai/rimokon/core/internal/shared/jsonv"
+	"github.com/eyadsibai/rimokon/core/internal/shared/keypress"
 	"github.com/eyadsibai/rimokon/core/internal/shared/pair"
 	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
 	"github.com/eyadsibai/rimokon/core/internal/shared/textfmt"
@@ -170,6 +171,7 @@ func (s *session) open(ctx context.Context) (*channel, error) {
 	if s.ch != nil {
 		return s.ch, nil
 	}
+	defer keypress.Opening(ctx)()
 	h, err := s.d.address()
 	if err != nil {
 		return nil, err
@@ -402,6 +404,9 @@ func (s *session) sendKey(ctx context.Context, cmd, code string) (*channel, erro
 		return nil, err
 	}
 	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if err := keypress.Go(ctx); err != nil {
 		return nil, err
 	}
 	err = c.send(remoteKey(cmd, code))

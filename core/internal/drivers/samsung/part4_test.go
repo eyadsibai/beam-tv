@@ -15,6 +15,7 @@ import (
 
 	"github.com/eyadsibai/rimokon/core/internal/device"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/shared/term"
 )
 
 // linksSent is what the TV was asked to open.
@@ -184,7 +185,9 @@ func TestPart4Interfaces(t *testing.T) {
 // The end of input ends the remote (samsungtv read on and on there).
 func TestKeysFromEnd(t *testing.T) {
 	done := make(chan error, 1)
-	go func() { done <- (&session{}).keysFrom(context.Background(), strings.NewReader(""), io.Discard) }()
+	go func() {
+		done <- (&session{}).keysFrom(context.Background(), term.ReadKeys(strings.NewReader(""), time.Time{}), io.Discard)
+	}()
 	select {
 	case err := <-done:
 		if err != nil {
@@ -212,24 +215,24 @@ func (c *chunks) Read(b []byte) (int, error) {
 	return n, nil
 }
 
-// A read is a key as a whole: one it doesn't know (x, or x and + read together) is no
-// key; q ends it, whatever follows.
+// Each key of a read is one, in order: one it doesn't know (x) is no key, one cut in two reads is
+// whole, and q ends it, whatever follows.
 func TestKeysFromReads(t *testing.T) {
 	fresh(t, living)
 	tv := newFakeTV(t)
 	s := connect(t, tv.driver())
-	in := chunks{"x", "x+", "q+", "+", "\x1b[A", "q", "+"} // (q+: no key, not a quit)
-	if err := s.keysFrom(context.Background(), &in, io.Discard); err != nil {
+	in := chunks{"x", "x+", "\x1b[A\x1b", "[B", "q+", "+"}
+	if err := s.keysFrom(context.Background(), term.ReadKeys(&in, time.Time{}), io.Discard); err != nil {
 		t.Fatal(err)
 	}
 	s.Close() // (what was sent has reached the TV)
 	for end := time.Now().Add(2 * time.Second); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
-		if keys, _, _, _, _ := tv.state(); len(keys) >= 2 {
+		if keys, _, _, _, _ := tv.state(); len(keys) >= 3 {
 			break
 		}
 	}
-	if keys, _, _, _, _ := tv.state(); strings.Join(keys, " ") != "KEY_VOLUP KEY_UP" || len(in) != 1 {
-		t.Errorf("keys %v, left %q", keys, in)
+	if keys, _, _, _, _ := tv.state(); strings.Join(keys, " ") != "KEY_VOLUP KEY_UP KEY_DOWN" {
+		t.Errorf("keys %v", keys)
 	}
 }
 
@@ -237,7 +240,7 @@ func TestKeysFromReads(t *testing.T) {
 // nothing. (TestRemoteTerminalGone has a real one, where it's either.)
 func TestKeysFromTerminalGone(t *testing.T) {
 	for _, err := range []error{syscall.EIO, &os.PathError{Op: "read", Path: "/dev/stdin", Err: syscall.EIO}} {
-		if got := (&session{}).keysFrom(context.Background(), failingReader{err}, io.Discard); got != nil {
+		if got := (&session{}).keysFrom(context.Background(), term.ReadKeys(failingReader{err}, time.Time{}), io.Discard); got != nil {
 			t.Errorf("%v: got %v, want the end", err, got)
 		}
 	}
@@ -246,7 +249,7 @@ func TestKeysFromTerminalGone(t *testing.T) {
 // A read that fails any other way ends the remote, saying so: exit 1.
 func TestKeysFromFails(t *testing.T) {
 	in := failingReader{&os.PathError{Op: "read", Path: "/dev/stdin", Err: syscall.EBADF}}
-	err := (&session{}).keysFrom(context.Background(), in, io.Discard)
+	err := (&session{}).keysFrom(context.Background(), term.ReadKeys(in, time.Time{}), io.Discard)
 	want := "can't read the terminal: [Errno 9] Bad file descriptor"
 	if err == nil || err.Error() != want || !errors.Is(err, device.ErrCantDo) {
 		t.Errorf("got %v, want %q (ErrCantDo: exit 1)", err, want)

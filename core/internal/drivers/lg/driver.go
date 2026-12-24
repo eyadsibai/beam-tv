@@ -16,6 +16,7 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/py"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 	"github.com/eyadsibai/rimokon/core/internal/shared/image"
+	"github.com/eyadsibai/rimokon/core/internal/shared/keypress"
 	"github.com/eyadsibai/rimokon/core/internal/shared/ws"
 )
 
@@ -150,7 +151,7 @@ func (d *Driver) Connect(ctx context.Context, mode device.PairMode) (device.Sess
 	if err != nil {
 		return nil, err
 	}
-	tv := &TV{conf: d.conf, host: host, port: d.port, forcePair: mode == device.PairAgain, say: d.Stderr}
+	tv := &TV{began: time.Now(), conf: d.conf, host: host, port: d.port, forcePair: mode == device.PairAgain, say: d.Stderr}
 	tv.audioSettings.Prime()
 	if mode == device.PairNever {
 		if err := tv.connectWithin(ctx, 14*time.Second); err != nil {
@@ -693,7 +694,7 @@ func (s *session) Shot(ctx context.Context) (*image.Shot, error) {
 }
 
 // Pipe is beam pipe on this connection (pipe.go): the bar's live connection.
-func (s *session) Pipe(ctx context.Context, in io.Reader, out io.Writer) error {
+func (s *session) Pipe(ctx context.Context, in <-chan keypress.Line, out io.Writer) error {
 	return typed(runPipe(ctx, s.tv, in, out, false))
 }
 
@@ -706,7 +707,7 @@ func (s *session) ConnectedEndpoint() string {
 	return ""
 }
 
-func (s *session) PipeWithWakeOnOpen(ctx context.Context, in io.Reader, out io.Writer) error {
+func (s *session) PipeWithWakeOnOpen(ctx context.Context, in <-chan keypress.Line, out io.Writer) error {
 	return typed(runPipe(ctx, s.tv, in, out, true))
 }
 

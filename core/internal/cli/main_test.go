@@ -14,5 +14,6 @@ func TestMain(m *testing.M) {
 		os.Exit(97)
 	}
 	os.Setenv("BEAM_NO_DISCOVERY", "1")
+	os.Setenv("BEAM_TEST_KEY_WAIT", "3600") // no key is too old for a slow computer
 	os.Exit(m.Run())
 }

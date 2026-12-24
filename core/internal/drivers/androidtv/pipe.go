@@ -9,8 +9,8 @@ import (
 
 	"github.com/eyadsibai/rimokon/core/internal/drivers/androidtv/remotev2"
 	"github.com/eyadsibai/rimokon/core/internal/shared/jsonv"
+	"github.com/eyadsibai/rimokon/core/internal/shared/keypress"
 	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
-	"github.com/eyadsibai/rimokon/core/internal/shared/term"
 )
 
 // beam pipe: one connection driven from stdin, for the bar's remote. Commands in, one a
@@ -78,7 +78,7 @@ func (p *pipe) say(format string, a ...any) {
 // Pipe runs the pipe (device.Piper). It owns the session's life: it listens to the TV,
 // starts the pipe's background work (what plays, the pad's arrows), and when the commands,
 // the TV or ctx end it, stops listening and waits for that work.
-func (s *session) Pipe(ctx context.Context, in io.Reader, out io.Writer) (err error) {
+func (s *session) Pipe(ctx context.Context, in <-chan keypress.Line, out io.Writer) (err error) {
 	s.audioSettings.WarnOnInvalidConfig(s.d.stderr, "androidtv pipe")
 	start := time.Now()
 	rimokonlog.LogSafe("beam-core", "INFO", "androidtv pipe: opened for the TV", "")
@@ -89,8 +89,6 @@ func (s *session) Pipe(ctx context.Context, in io.Reader, out io.Writer) (err er
 		}
 		rimokonlog.LogSafe("beam-core", "INFO", fmt.Sprintf("androidtv pipe: %s after %.0fs", how, time.Since(start).Seconds()), "")
 	}()
-	in, release := term.Interruptible(in)
-	defer release()
 	ctx, cancel := context.WithCancel(ctx)
 	var tasks sync.WaitGroup
 	defer tasks.Wait()
@@ -109,9 +107,7 @@ func (s *session) Pipe(ctx context.Context, in io.Reader, out io.Writer) (err er
 	// An arrow that fails ends the connection, and so the pipe (s.r.Done)
 	inBackground(&tasks, func() { input.arrows.send(ctx, func(k string) { s.press(ctx, k) }) })
 
-	quit := make(chan struct{})
-	defer close(quit)
-	return input.run(ctx, readLines(in, quit))
+	return input.run(ctx, in)
 }
 
 // listen says that the pipe is ready and how the TV is, and from then on what the TV says.

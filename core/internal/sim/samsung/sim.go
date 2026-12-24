@@ -72,8 +72,9 @@ type Options struct {
 	Pairing string // what the person at the TV does with the prompt: "accept" (default), "deny", "timeout" (nothing)
 	// PromptTime is how long that person takes (0: 0.3 s)
 	PromptTime time.Duration
-	NoToken    bool // an older TV: it lets a client in once the prompt is accepted, but issues no token
-	WOL        bool // hear Wake-on-LAN on UDP 9 and 7, on every address (scripts/tv-emulator's network only)
+	NoToken    bool         // an older TV: it lets a client in once the prompt is accepted, but issues no token
+	WOL        bool         // hear Wake-on-LAN on UDP 9 and 7, on every address (scripts/tv-emulator's network only)
+	Gate       *simkit.Gate // stands before its ports, the control port (which is DLNA's) too
 }
 
 // Defaults for Options' empty fields.
@@ -274,7 +275,7 @@ func start(opts Options) (s *Sim, err error) {
 		if err != nil {
 			return nil, err
 		}
-		taken, ls = append(taken, l), append(ls, l)
+		taken, ls = append(taken, l), append(ls, opts.Gate.Listener(l))
 	}
 	cert, err := simkit.Certificate(opts.Host)
 	if err != nil {
