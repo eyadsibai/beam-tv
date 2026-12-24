@@ -21,7 +21,7 @@ import (
 
 // What the pipe says first: it's ready, the TV is on, and shows its launcher.
 const (
-	ready      = `{"ready": true, "keyboard": true, "pad": "dpad"}`
+	ready      = `{"ready": true, "keyboard": true, "pad": "dpad", "hold_keys": ["UP", "DOWN", "LEFT", "RIGHT", "ENTER", "HOME", "BACK"]}`
 	active     = `{"power": "Active"}`
 	onLauncher = `{"app": "` + launcher + `", "grid": ""}`
 )

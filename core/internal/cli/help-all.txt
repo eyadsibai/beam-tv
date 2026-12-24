@@ -97,6 +97,9 @@ HDMI-CEC), speakers and casting.
   rimokon mute | unmute       mute or unmute the TV or linked speaker
   rimokon remote              a remote in this terminal: arrows, OK, back, home, volume,
                               typing where the TV takes it, and on LG its pointer (q quits)
+                              Android TV holds in Kitty or a terminal with Kitty key-up events:
+                              RIMOKON_REMOTE_KEY_EVENTS=1 rimokon remote
+                              Other terminals keep single taps.
   rimokon remote --window [--toggle]
                               the remote in a window of its own (Linux, with Quickshell);
                               --toggle closes it when it's open, and --window --check says
