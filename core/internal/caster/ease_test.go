@@ -168,7 +168,7 @@ func TestALoadEndsTheSlowCount(t *testing.T) {
 	convert := &Conversion{}
 	g := &broadcast{now: func() time.Time { return now }, ctx: context.Background(), changed: func() {}, from: 50, server: &Server{},
 		formats: map[bool]*format{false: {sent: &Sent{Convert: convert}, video: &prepared{length: 7200, convert: convert}}}}
-	m := &member{g: g, tv: tv{screen: screen}, kind: "lg", via: "dlna", state: "playing", mode: "stream", at: 101, seen: now, length: 7200}
+	m := &member{g: g, tv: tv{screen: screen}, kind: "lg", via: "dlna", state: "playing", on: memberOn{mode: "stream", length: 7200}, pos: memberPosition{at: 101, seen: now}}
 	m.ease(101, 102.2, now, true)
 	if err := m.load(false); err != nil {
 		t.Fatal(err)
@@ -181,10 +181,10 @@ func TestALoadEndsTheSlowCount(t *testing.T) {
 	for i := 0; i < 6 && m.state == "starting"; i++ {
 		looks("PLAYING")
 	}
-	if m.state != "playing" || m.stand.IsZero() {
-		t.Fatalf("%s, its clock standing: %t", m.state, !m.stand.IsZero())
+	if m.state != "playing" || m.pos.stand.IsZero() {
+		t.Fatalf("%s, its clock standing: %t", m.state, !m.pos.stand.IsZero())
 	}
-	if want := 50 + now.Sub(m.stand).Seconds(); m.shown() != want {
+	if want := 50 + now.Sub(m.pos.stand).Seconds(); m.shown() != want {
 		t.Errorf("at %g, want %g", m.shown(), want)
 	}
 }

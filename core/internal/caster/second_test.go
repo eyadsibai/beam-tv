@@ -439,13 +439,13 @@ func TestAPauseSoonAfterAResumeIsSettledAtOnce(t *testing.T) {
 func TestABroadcastPausedBeforeTheTVIsFollowedWaits(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0)
 	for name, set := range map[string]func(m *member){
-		"a load's grace":     func(m *member) { m.graceEnd = now.Add(time.Second) },
-		"no look since then": func(m *member) { m.goesOn = now.Add(-graceSeek - time.Millisecond) },
+		"a load's grace":     func(m *member) { m.heard.graceEnd = now.Add(time.Second) },
+		"no look since then": func(m *member) { m.pos.goesOn = now.Add(-graceSeek - time.Millisecond) },
 	} {
 		clock := now
 		g := &broadcast{now: func() time.Time { return clock }, ctx: context.Background(), changed: func() {}, formats: map[bool]*format{false: {}}, paused: true, pauses: 1}
 		screen := &stage{say: looked{state: "PLAYING"}, at: 100}
-		m := &member{g: g, tv: tv{screen: screen}, kind: "lg", via: "dlna", state: "playing", mode: "direct", at: 100, seen: now, length: 7200}
+		m := &member{g: g, tv: tv{screen: screen}, kind: "lg", via: "dlna", state: "playing", on: memberOn{mode: "direct", length: 7200}, pos: memberPosition{at: 100, seen: now}}
 		set(m)
 		if err := m.catchUp(); err != nil {
 			t.Fatal(err)
@@ -560,8 +560,8 @@ func TestABroadcastsPausedStatusStands(t *testing.T) {
 					now := time.Unix(1_800_000_000, 0)
 					g := &broadcast{now: func() time.Time { return now }, ctx: context.Background(), changed: func() {}, formats: map[bool]*format{false: {}}}
 					tv0 := &stage{say: looked{state: "PLAYING"}, at: 100}
-					m := &member{g: g, tv: tv{screen: tv0}, kind: kind, via: "dlna", state: "playing", mode: "direct", at: 100, seen: now, length: 7200}
-					m.clock.observe(99, now)
+					m := &member{g: g, tv: tv{screen: tv0}, kind: kind, via: "dlna", state: "playing", on: memberOn{mode: "direct", length: 7200}, pos: memberPosition{at: 100, seen: now}}
+					m.heard.clock.observe(99, now)
 					at := 100 + float64(tenth)/10
 					goes := func(d time.Duration, runs bool) {
 						now = now.Add(d)
@@ -606,9 +606,9 @@ func TestABroadcastsPausedStatusStands(t *testing.T) {
 					if off := float64(paused) - tv0.at; off < 0 || off > 1 || m.sure() != tv0.at {
 						t.Errorf("paused at %d, what's kept at %g, the TV at %g", paused, m.sure(), tv0.at)
 					}
-					before := m.at - m.ahead
+					before := m.pos.at - m.pos.ahead
 					g.paused, g.pauses = false, g.pauses+1
-					m.owes = m.owes || remote // (as catchUp has it, once beam has paused it too)
+					m.asked.owes = m.asked.owes || remote // (as catchUp has it, once beam has paused it too)
 					if err := m.catchUp(); err != nil {
 						t.Fatal(err)
 					}
@@ -643,7 +643,7 @@ func TestStatusNeverGoesBackInALoadsGrace(t *testing.T) {
 			before := k.shows()
 			tv.say.state = state
 			k.after(0)
-			if !k.clock.Before(k.graceEnd) {
+			if !k.clock.Before(k.heard.graceEnd) {
 				t.Fatal("the load's grace is over")
 			}
 			if got := k.shows(); before != 4 || got != before || k.sure() != 3 {
@@ -673,10 +673,10 @@ func TestStatusEasesIntoStepWithTheTV(t *testing.T) {
 	to(5*time.Second, true)
 	tv.at = 105
 	k.clock = k.clock.Add(time.Second)
-	k.goesTo(106)
-	k.runsFrom = time.Time{}
+	k.pos.goesTo(106)
+	k.pos.runsFrom = time.Time{}
 	k.clock = k.clock.Add(time.Second)
-	k.queuePlayer.clock.from = 104
+	k.queuePlayer.heard.clock.from = 104
 	k.after(0)
 	for _, c := range []struct {
 		later time.Duration
@@ -753,7 +753,7 @@ func TestABroadcastPausedGoesOnFromWhereItPlayedTo(t *testing.T) {
 			now := time.Unix(1_800_000_000, 0)
 			g := &broadcast{now: func() time.Time { return now }, ctx: context.Background(), changed: func() {}, formats: map[bool]*format{false: {}}}
 			screen := &stage{say: looked{state: "PLAYING"}, unknown: true}
-			m := &member{g: g, tv: tv{screen: screen}, kind: "lg", via: "dlna", state: "playing", mode: "direct", at: 500, seen: now, length: 7200}
+			m := &member{g: g, tv: tv{screen: screen}, kind: "lg", via: "dlna", state: "playing", on: memberOn{mode: "direct", length: 7200}, pos: memberPosition{at: 500, seen: now}}
 			g.members = []*member{m}
 			is := func(when string, where, sure float64) {
 				t.Helper()
@@ -801,7 +801,7 @@ func TestABroadcastPausedGoesOnFromWhereItPlayedTo(t *testing.T) {
 			do(false)
 			now = now.Add(3 * time.Second)
 			do(true)
-			g.from, m.jump = 100, true // a seek
+			g.from, m.order.jump = 100, true // a seek
 			if err := m.catchUp(); err != nil {
 				t.Fatal(err)
 			}
