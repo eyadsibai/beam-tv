@@ -7,7 +7,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/eyadsibai/rimokon/core/internal/shared/demomode"
 	"net"
+	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
@@ -249,6 +251,14 @@ func search(ctx context.Context, host, st string, port int, addrs map[string]boo
 // lets the reply in), then returns the control URL of service st. The reply comes back to
 // UDP port, or to any port when another program has that one.
 func findService(ctx context.Context, host, st string, port int) (string, error) {
+	if demo := demomode.Active(); demo != nil {
+		control := demo.Endpoints().LGControl
+		if host != control.Addr().String() {
+			return "", demomode.ErrOutside
+		}
+		ctrl, _, err := readService(ctx, host, st, "http://"+control.String()+"/dmr.xml", map[string]bool{host: true})
+		return ctrl, err
+	}
 	addrs := hostAddresses(ctx, host)
 	loc, err := searchDescription(ctx, host, st, port, addrs)
 	if err != nil {
@@ -294,6 +304,12 @@ func readService(ctx context.Context, host, st, loc string, addrs map[string]boo
 		joined, err := py.Join(loc, ctrl)
 		if err != nil {
 			return "", nil, fmt.Errorf("the TV's control URL isn't on %s: %s", host, py.Head(ctrl, 200))
+		}
+		if d := demomode.Active(); d != nil {
+			u, e := url.Parse(joined)
+			if e != nil || u.Scheme != "http" || u.Host != d.Endpoints().LGControl.String() || !d.AllowsURL(u) {
+				return "", nil, demomode.ErrOutside
+			}
 		}
 		url := tvURL(joined, addrs)
 		if url == "" {

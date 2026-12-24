@@ -2,6 +2,29 @@
 
 Setting up, several TVs and speakers, scenes, media keys, your phone as a remote, AI agents, and every command.
 
+## Try it without a TV
+
+Run `rimokon demo`. It starts a simulated LG TV and Sonos speaker on this computer and prints a private browser link. Open it here to see what the TV and speaker do as you type. You can also press the buttons in the browser.
+
+Enter these at the `demo>` prompt. Raising the volume changes the linked speaker. Adding `tv` changes the TV itself.
+
+```text
+rimokon status
+rimokon vol up
+rimokon tv vol up
+rimokon key home
+rimokon sonos volume
+rimokon cast sample.mp4
+rimokon cast status
+rimokon cast pause
+rimokon cast resume
+rimokon cast stop
+```
+
+`sample.mp4` always means the bundled 20-second test clip, even if your folder contains a file with that name. The demo plays the clip offline and rejects other files, folders and links. To cast your own files, exit the demo and run `rimokon setup`.
+
+Type `exit` or press Ctrl+C to stop. Closing the browser leaves the prompt running. Each session has its own temporary settings and pairing keys. The demo never reads your settings, discovers devices or contacts a real TV or speaker. **Commands in another terminal still use your normal setup.**
+
 ## First run
 
 If you are upgrading from a previous plain settings file, [convert it first](configuration.md#upgrading-to-v0110) using `rimokon settings migrate`.

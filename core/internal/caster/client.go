@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/eyadsibai/rimokon/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/shared/demomode"
 	"github.com/eyadsibai/rimokon/core/internal/shared/runtime"
 )
 
@@ -349,6 +350,24 @@ func (c *client) startService() (*net.UnixConn, error) {
 // what one from another install said of itself, when it was stopped just now; else nil. With
 // start false there may be none: nil, as for a stop with nothing to stop.
 func (c *client) reach(cmd string, start bool) (conn *net.UnixConn, replaced *other, err error) {
+	if demo := demomode.Active(); demo != nil {
+		dir, err := demo.CasterDir(false)
+		if err != nil || dir != c.dir || demo.CasterPID() == 0 {
+			return nil, nil, demomode.ErrOutside
+		}
+		info, err := os.Lstat(socketIn(dir))
+		if err != nil || info.Mode()&os.ModeSocket == 0 || info.Mode().Perm() != 0600 {
+			return nil, nil, demomode.ErrOutside
+		}
+		conn, err := connect(dir, c.helloWait)
+		if err != nil || conn == nil || peerPID(conn) != demo.CasterPID() {
+			if conn != nil {
+				conn.Close()
+			}
+			return nil, nil, demomode.ErrOutside
+		}
+		return conn, nil, nil
+	}
 	if conn, err = c.open(); err != nil {
 		return nil, nil, fmt.Errorf("can't reach the background service: %w", err)
 	}

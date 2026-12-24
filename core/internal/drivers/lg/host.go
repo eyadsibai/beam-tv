@@ -12,6 +12,7 @@ import (
 
 	"github.com/eyadsibai/rimokon/core/internal/device"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/shared/demomode"
 	"github.com/eyadsibai/rimokon/core/internal/shared/discover"
 	"github.com/eyadsibai/rimokon/core/internal/shared/pair"
 	"github.com/eyadsibai/rimokon/core/internal/shared/previous"
@@ -39,7 +40,12 @@ func confOf(c device.Config) tvConf {
 }
 
 // override is LGTV_HOST: an LG TV given by address, for this command.
-func override() string { return config.OtherAddress("lg") }
+func override() string {
+	if demomode.Active() != nil {
+		return ""
+	}
+	return config.OtherAddress("lg")
+}
 
 // elsewhere says whether LGTV_HOST points at another TV than the one set up.
 func (c tvConf) elsewhere() bool { return override() != "" && override() != c.host }
@@ -116,6 +122,12 @@ func (c tvConf) mismatch(mac string) bool {
 // changed hands gets one mDNS lookup. A new address needs a positive match,
 // and registration will check the actual connected peer again.
 func (c tvConf) withHost(ctx context.Context, use func(string) error) error {
+	if policy := demomode.Active(); policy != nil {
+		if c.host != policy.Endpoints().LGTLS.Addr().String() {
+			return demomode.ErrOutside
+		}
+		return use(c.host)
+	}
 	if host := override(); host != "" {
 		return use(host)
 	}
@@ -176,7 +188,7 @@ func (c tvConf) anotherTV(host string) bool {
 // remember stores the TV's address and MAC after a successful connection, unless
 // LGTV_HOST is in use.
 func (c tvConf) remember(host, mac string) {
-	if override() != "" {
+	if demomode.Active() != nil || override() != "" {
 		return
 	}
 	if config.NormMAC(c.mac) != "" {

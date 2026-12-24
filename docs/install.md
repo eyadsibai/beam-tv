@@ -2,6 +2,8 @@
 
 The quick way is in the [README](../README.md#install). This page has the details: what Rimokon needs, tab completion, and [moving from Beam](#coming-from-beam).
 
+After installing, try [`rimokon demo`](using-beam.md#try-it-without-a-tv) before setup. It starts a simulated TV and speaker on your computer. The bundled clip plays offline with no extra tools. The optional tools below are for your own devices and media.
+
 ## What you need
 
 Only the bar widget needs Omarchy. Pick the parts that match your setup:

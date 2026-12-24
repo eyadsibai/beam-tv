@@ -15,6 +15,7 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/device"
 	"github.com/eyadsibai/rimokon/core/internal/py"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/shared/demomode"
 	"github.com/eyadsibai/rimokon/core/internal/shared/image"
 	"github.com/eyadsibai/rimokon/core/internal/shared/keypress"
 	"github.com/eyadsibai/rimokon/core/internal/shared/ws"
@@ -35,7 +36,11 @@ type Driver struct {
 // New is the driver for an LG TV as set up. A Config of another kind (or none) is an LG
 // TV that isn't set up: LGTV_HOST or mDNS finds it.
 func New(c device.Config) device.Driver {
-	return &Driver{conf: confOf(c), info: device.Info{Kind: "lg", Name: c.Name, Host: c.Host}, port: "3001"}
+	port := "3001"
+	if demo := demomode.Active(); demo != nil {
+		port = fmt.Sprint(demo.Endpoints().LGTLS.Port())
+	}
+	return &Driver{conf: confOf(c), info: device.Info{Kind: "lg", Name: c.Name, Host: c.Host}, port: port}
 }
 
 // Info says which TV this is.

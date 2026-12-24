@@ -28,6 +28,8 @@ import (
 	"syscall"
 	"time"
 	"unicode/utf8"
+
+	"github.com/eyadsibai/rimokon/core/internal/shared/demomode"
 )
 
 // asksGetent is whether this build needs getent (a var, so tests can have it either way).
@@ -53,6 +55,19 @@ func (d Dialer) DialContext(ctx context.Context, network, addr string) (net.Conn
 
 func (d Dialer) dial(ctx context.Context, network, addr string) (net.Conn, error) {
 	plain := net.Dialer{Timeout: d.Timeout, LocalAddr: d.LocalAddr, ControlContext: d.ControlContext}
+	if demo := demomode.Active(); demo != nil {
+		// Bypass numeric aliases and all name resolution in a demo child.
+		if (network != "tcp" && network != "tcp4") || !demo.AllowsTCP(addr) {
+			return nil, demomode.ErrOutside
+		}
+		if d.LocalAddr != nil {
+			local, ok := d.LocalAddr.(*net.TCPAddr)
+			if !ok || local == nil || (len(local.IP) != 0 && !local.IP.IsLoopback()) {
+				return nil, demomode.ErrOutside
+			}
+		}
+		return plain.DialContext(ctx, "tcp4", addr)
+	}
 	switch network {
 	case "unix", "unixgram", "unixpacket": // these addresses are paths, even with a colon
 		return plain.DialContext(ctx, network, addr)
@@ -99,6 +114,12 @@ func DialTLS(ctx context.Context, network, addr string, cfg *tls.Config) (net.Co
 
 // LookupIPAddr is host's addresses, as net.Resolver's does.
 func LookupIPAddr(ctx context.Context, host string) ([]net.IPAddr, error) {
+	if demo := demomode.Active(); demo != nil {
+		if !demo.AllowsHost(host) {
+			return nil, demomode.ErrOutside
+		}
+		return []net.IPAddr{{IP: net.ParseIP(host).To4()}}, nil
+	}
 	host = inetAton(host)
 	byGo := func(ctx context.Context) ([]net.IPAddr, error) { return net.DefaultResolver.LookupIPAddr(ctx, host) }
 	if !mayNeedSystem(host) {
@@ -110,6 +131,9 @@ func LookupIPAddr(ctx context.Context, host string) ([]net.IPAddr, error) {
 // ResolveUDP4 is where to send UDP to addr ("host:port") over IPv4, as net.ResolveUDPAddr's
 // "udp4" is.
 func ResolveUDP4(ctx context.Context, addr string) (*net.UDPAddr, error) {
+	if demomode.Active() != nil {
+		return nil, demomode.ErrOutside
+	}
 	addr = numeric(addr)
 	host, port, err := net.SplitHostPort(addr)
 	if err != nil || isAddress(host) {

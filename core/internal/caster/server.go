@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/base64"
+	"github.com/eyadsibai/rimokon/core/internal/shared/demomode"
 	"net"
 	"net/url"
 	"os"
@@ -109,6 +110,9 @@ func (s *Server) Relay(media []Media, page *Page) ([]string, error) {
 }
 
 func (s *Server) addRelays(media []Media, page *Page) ([]string, error) {
+	if demomode.Active() != nil {
+		return nil, demomode.ErrOutside
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.inside == nil {

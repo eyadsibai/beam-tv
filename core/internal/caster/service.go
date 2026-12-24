@@ -2,6 +2,7 @@ package caster
 
 import (
 	"bufio"
+	"context"
 	"crypto/rand"
 	"errors"
 	"fmt"
@@ -19,6 +20,7 @@ import (
 	"time"
 
 	"github.com/eyadsibai/rimokon/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/shared/demomode"
 	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
 	"github.com/eyadsibai/rimokon/core/internal/shared/runtime"
 )
@@ -252,6 +254,13 @@ func (s *Service) claim(wait time.Duration) (unlock func(), err error) {
 // Run is the service, from its start to its end. play makes the player once this is the only
 // service, so that nothing else has its files.
 func (s *Service) Run(play func(*Service) player) error {
+	return s.RunContext(context.Background(), play)
+}
+
+func (s *Service) RunContext(ctx context.Context, play func(*Service) player) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	unlock, err := s.claim(10 * time.Second)
 	if err != nil {
 		return err
@@ -279,6 +288,8 @@ func (s *Service) Run(play func(*Service) player) error {
 	go func() {
 		select {
 		case <-signals:
+			s.stop()
+		case <-ctx.Done():
 			s.stop()
 		case <-ended:
 		}
@@ -315,7 +326,17 @@ func (s *Service) listen() error {
 // has its place. When it's neither, as with a runtime folder that went at a logout and that only
 // the system can make again, it may be better later.
 func (s *Service) reachable(again bool) (ok, taken bool) {
+	demo := demomode.Active()
+	if demo != nil {
+		dir, err := demo.CasterDir(false)
+		if err != nil || dir != s.dir {
+			return false, true
+		}
+	}
 	if now, err := os.Stat(lockIn(s.dir)); err != nil || !os.SameFile(now, s.lock) {
+		if demo != nil {
+			return false, true
+		}
 		if dir, err := runtime.Dir("cast"); err != nil || dir != s.dir { // it makes the folder, if it may
 			return false, false
 		}
