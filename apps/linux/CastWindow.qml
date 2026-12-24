@@ -729,7 +729,7 @@ FloatingWindow {
 
           ColumnLayout {
             Layout.fillWidth: true
-            visible: win.active && win.cs.subtitles && !win.cs.group && win.cs.subtitle_offset_ms !== undefined
+            visible: !!(win.active && win.cs.subtitles && !win.cs.group && win.cs.subtitle_offset_ms !== undefined)
             spacing: Style.space(4)
             Text {
               Layout.fillWidth: true
