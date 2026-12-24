@@ -98,10 +98,16 @@ offset and whether it is pending. The JSON fields are `subtitle_offset_ms`
 and `subtitle_offset_pending`.
 
 Changing the offset leaves the video playing and the original file intact.
-Current receivers need a new load to pick up different captions. A seek
-in a converted stream loads them again. A direct seek does not. To reload
-from the beginning, use `rimokon cast restart`. The next queue item has its
-own timing, initially zero.
+To apply the new timing now, run `rimokon cast stop` followed by
+`rimokon cast resume`. In the Linux Cast window, press **Stop**, then
+**Play**. Rimokon resumes from the saved position if you have played at
+least 30 seconds and more than a minute remains. Near the beginning or
+end it starts over.
+
+If you prefer to keep watching, the offset takes effect on the next load.
+A seek in a converted stream reloads the captions. A direct seek does not.
+Use `rimokon cast restart` to play from the beginning. Each new queue item
+starts with its own timing, initially zero.
 
 `rimokon cast recent` lists confirmed plays by time, TV and title. Add
 `--json` for the same list with opaque IDs. Recording is **off by default**.

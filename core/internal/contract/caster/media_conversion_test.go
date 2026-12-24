@@ -535,7 +535,7 @@ func TestMediaSubtitleOffsetAndRecent(t *testing.T) {
 	f.play(film)
 	before := f.mediaPath()
 	actions := f.actions()
-	f.beamCast("sub-offset", "+0.5").Want(0, "Subtitle offset +0.500 s. This player cannot replace captions live. The offset takes effect on the next load.\n", "")
+	f.beamCast("sub-offset", "+0.5").Want(0, "Subtitle offset +0.500 s. This player cannot replace captions live. To apply now, run rimokon cast stop, then rimokon cast resume. This keeps your place from 30 s in until the last minute.\n", "")
 	mediaEqual(t, f.mediaPath(), before)
 	mediaEqual(t, f.actions(), actions)
 	_, beforeSubs := f.subs()
@@ -552,4 +552,58 @@ func TestMediaSubtitleOffsetAndRecent(t *testing.T) {
 	}
 	f.beamCast("recent", "disable", "--purge").Want(0, "", "")
 	f.beamCast("recent", "--json").Want(0, "{\"enabled\":false,\"items\":[]}\n", "")
+}
+
+func TestMediaSubtitleOffsetStopResume(t *testing.T) {
+	for _, mode := range []string{"direct", "converted"} {
+		t.Run(mode, func(t *testing.T) {
+			f := newFixture(t)
+			var probe object
+			if mode == "converted" {
+				probe = aviProbe()
+			}
+			const cue = "1\n00:03:20,000 --> 00:03:24,000\nAfter the break\n"
+			film := f.mediaFilm(probe, object{"srt": cue})
+			f.play(film)
+			f.ok("seek", "120")
+			f.until(object{"state": "playing", "position": func(v any) bool { return num(v) >= 120 }})
+			reply := f.beamCast("sub-offset", "+0.5")
+			reply.Want(0, reply.Out, "")
+			f.until(object{"subtitle_offset_pending": true})
+			old := f.mediaPath()
+			f.beamCast("stop").Want(0, "", "")
+			saved := obj(f.saved("positions.json")[film])["pos"]
+			if !inRange(saved, 120, 150) {
+				t.Fatalf("stopped at %v, expected about two minutes", saved)
+			}
+			f.beamCast("resume").Want(0, "", "")
+			f.until(object{"state": "playing", "resumed_from": saved, "subtitle_offset_pending": false, "subtitle_offset_ms": 500})
+			uri := f.mediaPath()
+			if uri == old {
+				t.Fatal("TV still has the original media")
+			}
+			start := 0
+			if mode == "converted" {
+				start = num(saved)
+				if !strings.Contains(uri, fmt.Sprintf("?t=%d&", start)) {
+					t.Fatal("conversion did not start at the saved position")
+				}
+			} else if !inRange(f.tv.State().Position, num(saved), num(saved)+15) {
+				t.Fatalf("TV position %v, saved %v", f.tv.State().Position, saved)
+			}
+			// Follow the actual caption link advertised on the TV's new media URL.
+			_, h, _ := f.head(uri)
+			captions := h.Get("CaptionInfo.sec")
+			if captions == "" {
+				t.Fatal("TV was not offered captions")
+			}
+			code, _, body := f.get(mediaPath(t, captions))
+			mediaEqual(t, code, 200)
+			at := func(s int) string { return fmt.Sprintf("00:%02d:%02d,500", s/60, s%60) }
+			mediaEqual(t, string(body), "1\n"+at(200-start)+" --> "+at(204-start)+"\nAfter the break\n")
+			if !strings.Contains(reply.Out, "rimokon cast stop") || !strings.Contains(reply.Out, "rimokon cast resume") {
+				t.Error("pending offset response does not say how to reload at the saved position")
+			}
+		})
+	}
 }

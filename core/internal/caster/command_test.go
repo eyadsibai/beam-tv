@@ -91,6 +91,8 @@ func TestWordsAsThePythonCast(t *testing.T) {
 			}
 			want = strings.Replace(want, "  cast next |", `  cast sub-offset <+N|-N|reset>   delay (+) or advance (-) subtitles in seconds on the next
                                   load of this item, without interrupting the video now
+                                  To apply now: rimokon cast stop, then rimokon cast resume.
+                                  This keeps your place from 30 s in until the last minute.
   cast recent [--json]            list confirmed plays, recorded only after recent enable
   cast recent enable              start recording locally for 30 days
   cast recent disable [--purge]   stop recording and optionally erase the list

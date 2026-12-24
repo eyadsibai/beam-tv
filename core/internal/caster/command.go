@@ -643,7 +643,7 @@ func clock(secs any) string {
 func subtitleDelayText(st *py.Object) string {
 	line := fmt.Sprintf("Subtitle offset %+.3f s", number(st.Get("subtitle_offset_ms"))/1000)
 	if py.Truthy(st.Get("subtitle_offset_pending")) {
-		line += ". This player cannot replace captions live. The offset takes effect on the next load."
+		line += ". This player cannot replace captions live. To apply now, run rimokon cast stop, then rimokon cast resume. This keeps your place from 30 s in until the last minute."
 	}
 	return line
 }
