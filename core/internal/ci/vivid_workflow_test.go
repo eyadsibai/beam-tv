@@ -23,7 +23,7 @@ func TestVividWorkflowFindsTheRunningKernelsModule(t *testing.T) {
 		t.Fatal(err)
 	}
 	job := nativeJob(t, string(workflow), "cec")
-	step := proofStep(t, job, "Load vivid (a virtual HDMI input and output, joined by a CEC bus)")
+	step := proofStep(t, job, "sudo modprobe vivid")
 	_, script, found := strings.Cut(step, "        run: |\n")
 	if !found {
 		t.Fatal("missing loader script")
@@ -249,7 +249,7 @@ func TestVividWorkflowRechecksAdaptersBeforeControl(t *testing.T) {
 		t.Fatal(err)
 	}
 	job := nativeJob(t, string(workflow), "cec")
-	step := proofStep(t, job, "A TV on the bus")
+	step := proofStep(t, job, "--set-ctrl hdmi_000_0_is_connected_to=2")
 	_, script, found := strings.Cut(step, "        run: |\n")
 	if !found {
 		t.Fatal("missing bus setup")

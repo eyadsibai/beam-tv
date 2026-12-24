@@ -64,31 +64,22 @@ func TestDedicatedInstallerWorkflow(t *testing.T) {
 		job, artifact, build string
 		prerequisites        []string
 	}{
-		{"checkout", "/.local/bin/beam", "      - name: Build release-style Beam\n", []string{
+		{"checkout", "/.local/bin/beam", "go build -trimpath -o ../.local/bin/beam ./cmd/rimokon", []string{
 			"runs-on: ${{ matrix.os }}", "os: [ubuntu-latest, macos-latest]", "fail-fast: false",
 			"uses: actions/setup-go@v5", "brew install bash", "bash --version", "CGO_ENABLED=0 go build -trimpath -o ../.local/bin/beam ./cmd/rimokon",
 		}},
-		{"nix", "/result/lib/beam-tv/bin/beam", "      - name: Build the Nix package\n", []string{
+		{"nix", "/result/lib/beam-tv/bin/beam", "nix build .#default", []string{
 			"runs-on: ubuntu-latest", "uses: cachix/install-nix-action@v31", "uses: DeterminateSystems/magic-nix-cache-action@v15",
 			"sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0", "nix build .#default", "uses: actions/setup-go@v5", "bash --version",
 		}},
 	} {
 		t.Run(check.job, func(t *testing.T) {
 			job := nativeJob(t, workflow, check.job)
-			const name = "      - name: Native checkout installer Go round trips\n"
-			if strings.Count(job, name) != 1 {
-				t.Fatal("the hosted installer acceptance must be selected exactly once in this job")
-			}
-			before, after, _ := strings.Cut(job, name)
-			step, _, _ := strings.Cut(after, "\n      - ")
-			if !strings.Contains(before, check.build) {
-				t.Error("installer acceptance must follow the artifact build")
-			}
+			before, step := beforeAndStep(t, job, installerAcceptance)
+			build := proofStep(t, before, check.build)
 			if check.job == "nix" {
-				_, build, _ := strings.Cut(before, check.build)
-				step, _, _ := strings.Cut(build, "\n      - ")
-				if !strings.Contains(step+"\n", "        run: |\n          nix build .#default\n") ||
-					strings.Contains(step, "nix log") || strings.Contains(step, "|| true") || strings.Contains(step, "        if:") {
+				if !strings.Contains(build+"\n", "        run: |\n          nix build .#default\n") ||
+					strings.Contains(build, "nix log") || strings.Contains(build, "|| true") || strings.Contains(build, "        if:") {
 					t.Error("installer acceptance requires the package that people install, including on trusted cache hits")
 				}
 			}
@@ -114,6 +105,8 @@ func TestDedicatedInstallerWorkflow(t *testing.T) {
 		})
 	}
 }
+
+const installerAcceptance = "go test -count=1 -v ./internal/installer -run '^TestHostedCheckoutInstaller$'"
 
 func installerWitnessScript(t *testing.T, step string) string {
 	t.Helper()
@@ -157,12 +150,8 @@ fi
 	for _, jobName := range []string{"checkout", "nix"} {
 		t.Run(jobName, func(t *testing.T) {
 			job := nativeJob(t, workflow, jobName)
-			const name = "      - name: Native checkout installer Go round trips\n"
-			_, after, found := strings.Cut(job, name)
-			if !found {
-				t.Fatal("missing native installer witness")
-			}
-			step, upload, _ := strings.Cut(after, "\n      - ")
+			step := proofStep(t, job, installerAcceptance)
+			_, upload, _ := strings.Cut(job, step)
 			for _, want := range []string{"uses: actions/upload-artifact@v4", "if: always()", "path: ${{ runner.temp }}/installer-go.log"} {
 				if !strings.Contains(upload, want) {
 					t.Errorf("native installer witness log retention missing %q", want)
@@ -198,12 +187,8 @@ fi
 // workflow's status/completeness guard with synthetic Go output only.
 func TestNativeInstallerProcessWitnessRejectsIncompleteOutput(t *testing.T) {
 	job := nativeJob(t, installerWorkflow(t), "checkout")
-	const name = "      - name: Native installer process-group regressions\n"
-	if strings.Count(job, name) != 1 {
-		t.Fatal("missing mandatory native installer process-group regressions")
-	}
-	before, after, _ := strings.Cut(job, name)
-	step, upload, _ := strings.Cut(after, "\n      - ")
+	before, step := beforeAndStep(t, job, "TestBootstrapParentSignalWaitsForChild")
+	_, upload, _ := strings.Cut(job, step)
 	if !strings.Contains(before, "os: [ubuntu-latest, macos-latest]") || !strings.Contains(before, "brew install bash") ||
 		!strings.Contains(step, "        shell: bash\n") || !strings.Contains(step, "        working-directory: core\n") ||
 		strings.Contains(step, "        if:") || strings.Contains(step, "continue-on-error:") {

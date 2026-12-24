@@ -10,17 +10,18 @@ import (
 	"testing"
 )
 
-func mirrorStep(t *testing.T, name string) string {
+const mirrorPush = `git clone "$MIRROR" mirror`
+
+func mirrorStep(t *testing.T, command string) string {
 	t.Helper()
-	job := ciWorkflowRead(t, ".github/workflows/plugin-mirror.yml").jobs["mirror"]
-	_, step, ok := strings.Cut(job, "      - name: "+name+"\n")
+	return mirrorScript(t, ciWorkflowRead(t, ".github/workflows/plugin-mirror.yml").jobs["mirror"], command)
+}
+
+func mirrorScript(t *testing.T, job, command string) string {
+	t.Helper()
+	_, body, ok := strings.Cut(proofStep(t, job, command), "        run: |\n")
 	if !ok {
-		t.Fatalf("missing mirror step %q", name)
-	}
-	step, _, _ = strings.Cut(step, "\n      - ")
-	_, body, ok := strings.Cut(step, "        run: |\n")
-	if !ok {
-		t.Fatalf("missing shell script in %q", name)
+		t.Fatalf("missing shell script in the step with %q", command)
 	}
 	var lines []string
 	for _, line := range strings.Split(body, "\n") {
@@ -57,7 +58,7 @@ func TestPluginMirrorWaitsForRelease(t *testing.T) {
 }
 
 func TestPluginMirrorRefusesUnpublishedOrUntrustedRelease(t *testing.T) {
-	script := mirrorStep(t, "Verify the published release")
+	script := mirrorStep(t, "beam-mirror-assets.XXXXXX")
 	const sha = "0123456789012345678901234567890123456789"
 	const tagSHA = "1234567890123456789012345678901234567890"
 	const repo = "eyadsibai/rimokon"
@@ -211,7 +212,7 @@ esac
 }
 
 func TestPluginMirrorStageRejectsSymlinksBeforeCredentials(t *testing.T) {
-	script := mirrorStep(t, "Stage verified plugin files")
+	script := mirrorStep(t, "beam-plugin-mirror.XXXXXX")
 	const manifest = ".config/omarchy/plugins/eyad.rimokon/manifest.json"
 	for _, bad := range []string{"", "LICENSE", "assets/omarchy-panel.png", ".config/omarchy/plugins/eyad.rimokon/unsafe", manifest, "gitlink", "missing manifest", "wrong manifest ID", "malformed manifest", "trailing malformed JSON", "extra JSON document"} {
 		t.Run(bad, func(t *testing.T) {
@@ -265,7 +266,9 @@ func TestPluginMirrorStageRejectsSymlinksBeforeCredentials(t *testing.T) {
 }
 
 func TestPluginMirrorRecheckRejectsMovedOrOldTag(t *testing.T) {
-	script := mirrorStep(t, "Recheck release before deployment")
+	// The one before the push: the old widget's push has a check like it
+	before, _ := beforeAndStep(t, ciWorkflowRead(t, ".github/workflows/plugin-mirror.yml").jobs["mirror"], mirrorPush)
+	script := mirrorScript(t, before, "git ls-remote origin")
 	const sha = "0123456789012345678901234567890123456789"
 	const old = "1234567890123456789012345678901234567890"
 	const tag = "refs/tags/v1.2.3"
@@ -325,7 +328,7 @@ func TestPluginMirrorsKeepSeparateIdentities(t *testing.T) {
 }
 
 func TestPluginMirrorLegacyStageRejectsSymlinks(t *testing.T) {
-	script := mirrorStep(t, "Stage final legacy plugin")
+	script := mirrorStep(t, "beam-legacy-mirror.XXXXXX")
 	// A compact fixture for the pinned archive, independent of checkout depth.
 	for _, bad := range []string{"", ".github/legacy-plugin/README.md", "LICENSE", "assets/omarchy-panel.png"} {
 		t.Run(bad, func(t *testing.T) {
@@ -372,7 +375,7 @@ func TestPluginMirrorLegacyStageRejectsSymlinks(t *testing.T) {
 // deploy script against a bare local repository, without any real credentials
 // or non-file transport, and verify a recovery run does not duplicate a commit.
 func TestPluginMirrorBootstrapsEmptyLocalRepository(t *testing.T) {
-	script := mirrorStep(t, "Push the plugin folder to the mirror")
+	script := mirrorStep(t, mirrorPush)
 	remote := filepath.Join(t.TempDir(), "mirror.git")
 	ciWorkflowGit(t, t.TempDir(), filepath.Dir(remote), "init", "--bare", "-b", "main", remote)
 	stage := t.TempDir()

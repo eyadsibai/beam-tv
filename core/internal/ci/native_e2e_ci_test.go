@@ -15,12 +15,7 @@ func TestHostedE2EGateUsesTheStrictLauncher(t *testing.T) {
 		t.Fatal(err)
 	}
 	job := nativeJob(t, string(workflow), "e2e")
-	const stepName = "      - name: End-to-end tests against the simulator\n"
-	before, after, ok := strings.Cut(job, stepName)
-	if !ok {
-		t.Fatal("the hosted E2E gate must invoke the simulator runner")
-	}
-	step, _, _ := strings.Cut(after, "\n      - ")
+	before, step := beforeAndStep(t, job, "tests/e2e/run")
 	for _, want := range []string{`RIMOKON_CONTRACT_STRICT: "1"`, "run: tests/e2e/run -v"} {
 		if !strings.Contains(step, want) {
 			t.Errorf("the hosted E2E gate is missing %q", want)
