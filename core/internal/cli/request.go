@@ -118,6 +118,9 @@ func (b *beam) settle(ctx context.Context, words []string) (*request, int) {
 	if code, done := b.withoutTV(ctx, words); done {
 		return nil, code
 	}
+	if inventoryForm(words) {
+		return nil, b.inventory(ctx, words, snapshot.Environment)
+	}
 	r := &request{line: classify(words), snapshot: snapshot}
 	if r.private && !b.namesTVExactly(s) {
 		fmt.Fprintln(b.stderr, naming.Command()+": "+errPrivateTV.Error())

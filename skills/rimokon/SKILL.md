@@ -21,6 +21,7 @@ Apps that can't load this skill (Claude Desktop, Cursor, VS Code) can use `rimok
 | `rimokon speakers --json` | The speakers: `[{"name", "kind", "host"}]`; kind is sonos, heos or musiccast |
 | `rimokon scenes` | The user's scenes, one name per line |
 | `rimokon status` | Power, the app on screen, volume (and the linked speaker's) |
+| Every room at a glance | `rimokon status --all` (or `--all --json`). Omit TV and speaker selectors. Three seconds per device. `-` means unreported, `no answer` means unreachable or busy. LG power and app need a key accepted within the last 7 days |
 | `rimokon explain --json bedroom vol 20` | The route and capabilities a command would use, offline and without acting |
 | `rimokon cast --plan --json movie.mp4 --to living,bedroom` | How each TV would play a file, without contacting any device |
 
@@ -66,7 +67,7 @@ Use `rimokon version` to identify the installed build when reporting a bug. When
 | Find a YouTube video | `rimokon youtube search "query"`: one JSON line per result (optional `yt-dlp`); pick one, then `rimokon youtube <id>`. On LG, use `rimokon youtube search --on-tv "query"` to search directly in the TV app |
 | Something failed earlier (in the bar, a remote, `rimokon web`) | `rimokon logs` (`-n 200`, `--level ERROR`, `--component cast`); `RIMOKON_DEBUG=1 rimokon <command>` for detail. Links and searches are never in it. For a bug report: `rimokon logs --bundle` (home, user name, addresses and names taken out; `--keep-ips` keeps IPv4 addresses) |
 | Show YouTube's results on the TV itself, for the user to pick with the remote | `rimokon youtube search --on-tv "query"` (LG only; other kinds exit 2 saying so). The search can wake the TV from Quick Start+ standby when its MAC address is saved. The TV's YouTube app opens its results page. Use `rimokon tv key DOWN`, `RIGHT`, and `ENTER` to move and pick |
-| Play a file, folder or link | `rimokon cast FILE-DIR-OR-URL...` (web links use optional yt-dlp) |
+| Play a file, folder or link | `rimokon cast FILE-DIR-OR-URL...` (web links use optional yt-dlp with scoped media cookies and a non-DASH alternative where available) |
 | A link with a token in it (`?token=`, `?sig=`, a signed address) | Pipe it instead, so it stays out of the process list: `printf '%s\n' "$URL" \| rimokon cast --stdin`; `rimokon youtube --stdin` and `rimokon youtube search [--on-tv] --stdin` read one line the same way |
 | A YouTube link to play | `rimokon youtube` (a watch, youtu.be, shorts, live or embed link, or a bare id; its `t=` start time is kept on LG and Android TV). A playlist or channel link, YouTube's home page or a link cut short has no video: it says which; ask for one video's link. `rimokon youtube search` refuses a link (it's for words) |
 | Play a movie or show from Jellyfin or Plex | `rimokon library search "title" --json`, pick an item, then `rimokon cast --library ID` (`--folder` too: the rest of that season). `rimokon library recent --json` lists what's new; `rimokon library list --json` the servers set up |
