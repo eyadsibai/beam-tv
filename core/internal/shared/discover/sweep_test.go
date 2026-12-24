@@ -833,6 +833,7 @@ func TestARoundKeepsToTheClock(t *testing.T) {
 	c.SetReadBuffer(1 << 20)
 	heard := 0
 	done := make(chan struct{})
+	t.Cleanup(func() { c.Close(); <-done })
 	go func() {
 		defer close(done)
 		for buf := make([]byte, 9); ; heard++ {

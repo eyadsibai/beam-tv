@@ -135,8 +135,9 @@ brew update
 brew upgrade
 installed formula beam-tv 0.12.0
 says beam 0.12.0 # else Homebrew doesn't skip it now, and docs/install.md needn't say that it does
-# (only shown: nobody has seen yet whether the app is skipped too)
-[[ ! $mac ]] || echo "the app after that: $(brew list --cask --versions beam)"
+# The app is skipped too (`brew list` refuses to show a cask that isn't trusted)
+[[ ! $mac || ( -d /Applications/Beam.app && ! -e /Applications/Rimokon.app ) ]] ||
+  fail "brew upgrade didn't skip the app: $(ls -d /Applications/{Beam,Rimokon}.app 2>&1)"
 
 step "the steps in docs/install.md"
 sed -n '/^- \*\*Homebrew:\*\*$/,/^  ```$/s/^  brew /brew /p' docs/install.md >"$scratch/guide"
