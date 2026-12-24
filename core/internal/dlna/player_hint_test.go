@@ -297,3 +297,27 @@ func TestRendererTimeoutKeepsFirewallAdvice(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestRendererDirectReadWithDiscoveryOff(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	t.Setenv("BEAM_NO_DISCOVERY", "1")
+	// A named host is outside the numeric loopback exception for test
+	// discovery. The simulator itself still listens only on loopback.
+	const host = "localhost"
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	if _, err := FindPlayer(ctx, host, 0); !errors.Is(err, ErrDiscoveryTimeout) {
+		t.Fatalf("expected no search without a hint, got %v", err)
+	}
+	const desc = `<root><device><deviceType>urn:schemas-upnp-org:device:MediaRenderer:1</deviceType><UDN>uuid:local</UDN><serviceList><service><serviceType>` + AVT + `</serviceType><controlURL>/av</controlURL></service></serviceList></device></root>`
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		io.WriteString(w, desc)
+	}))
+	defer s.Close()
+	loc, ctrl := s.URL+"/description", s.URL+"/av"
+	h := rendererHint{Location: loc, Identity: rendererID([]byte(desc), loc, ctrl)}
+	h.save(hintPath(host), hostAddresses(t.Context(), host))
+	if p, err := FindPlayer(t.Context(), host, 0); err != nil || p.ctrl != ctrl {
+		t.Fatalf("direct check with discovery off: %v, %v", p, err)
+	}
+}

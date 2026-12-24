@@ -5,6 +5,8 @@ package caster
 import (
 	"context"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -62,6 +64,28 @@ func TestRendererFactoryResetDoesNotWakeTV(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer found.screen.close()
+	// A responsive player is not enough. Finish the hand-off and wait for
+	// the simulated TV itself to fetch the chosen media.
+	fetched := make(chan string, 1)
+	video := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		_, _ = w.Write([]byte("media"))
+		select {
+		case fetched <- req.URL.Path:
+		default:
+		}
+	}))
+	defer video.Close()
+	if err := found.screen.load(handed{url: video.URL + "/reset.mp4", title: "reset", mime: "video/mp4"}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case path := <-fetched:
+		if state := s.State().State; path != "/reset.mp4" || state != "PLAYING" {
+			t.Fatalf("unexpected playback after reset: %q, %s", path, state)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("the rediscovered TV never fetched the video")
+	}
 	if !found.screen.answers(t.Context()) {
 		t.Fatal("the live renderer did not answer")
 	}
