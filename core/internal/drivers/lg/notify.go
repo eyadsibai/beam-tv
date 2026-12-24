@@ -3,6 +3,7 @@ package lg
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/url"
@@ -85,11 +86,11 @@ func (d *Driver) withNotificationTV(ctx context.Context, direct bool, savedKeyFi
 		conn, err := ws.DialURL(connectCtx, &url.URL{Scheme: "wss", Host: net.JoinHostPort(host, d.port)}, nil)
 		cancel()
 		if err != nil {
-			return device.Wrap(device.ErrUnreachable, "the TV couldn't be reached; no notification sent", err)
+			return d.notShown(device.ErrUnreachable, "is off or can't be reached", "on", err)
 		}
 		tv.startReading(conn)
 	} else if err := tv.connectWithin(ctx, 14*time.Second); err != nil {
-		return device.Wrap(device.ErrUnreachable, "the TV couldn't be reached; no notification sent", err)
+		return d.notShown(device.ErrUnreachable, "is off or can't be reached", "on", err)
 	}
 	defer tv.close()
 
@@ -119,11 +120,22 @@ func (d *Driver) withNotificationTV(ctx context.Context, direct bool, savedKeyFi
 	if p, err := tv.callWithin(ctx, "ssap://com.webos.service.tvpower/power/getPowerState", nil, 3*time.Second); err == nil {
 		power, _ := p.Get("state").(string)
 		switch power {
-		case "Active Standby", "Screen Off", "Suspend", "Standby", "off":
-			return device.Errorf(device.ErrOff, "the TV's screen is not on; no notification sent")
+		case "Active Standby", "Suspend", "Standby", "off":
+			return d.notShown(device.ErrOff, "is off", "on", nil)
+		case "Screen Off":
+			return d.notShown(device.ErrOff, "has its picture off", "tv screen on", nil)
 		}
 	}
 	return run(tv)
+}
+
+// notShown is a message that nobody could see: how the TV is, and the command that turns it on.
+func (d *Driver) notShown(kind error, how, on string, err error) error {
+	tv, cmd := "the TV", "rimokon "
+	if name := d.conf.name; name != "" && !d.conf.elsewhere() {
+		tv, cmd = "the "+name+" TV", "rimokon -t "+name+" "
+	}
+	return device.Wrap(kind, fmt.Sprintf("%s %s, so the message wasn't shown. To turn it on: %s", tv, how, cmd+on), err)
 }
 
 // registerSavedKey gives webOS only the saved key. The first response
