@@ -140,3 +140,57 @@ func TestVolumePolicySamsungLockUnavailable(t *testing.T) {
 		t.Fatal("mute not applied")
 	}
 }
+
+// The remote asks for the level over DLNA, not on its own connection. Once that's gone, a volume
+// key ends the remote as any other key does, instead of being refused for good (#839).
+func TestVolumePolicySamsungTerminalEndsWhenTheTVIsGone(t *testing.T) {
+	for name, tc := range map[string]struct{ before, key, says string }{
+		"volume up": {"h", "+", "Connection to remote host was lost."},
+		"mute":      {"h", "m", "Connection to remote host was lost."},
+		// It connects at its first key
+		"volume up first": {"", "+", "not reachable. Is it on? Try: rimokon on"},
+		"mute first":      {"", "m", "not reachable. Is it on? Try: rimokon on"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newTV(t)
+			h.volumePolicyConfig(reviewCaps)
+			tm := h.Terminal("remote")
+			tm.WaitFor("q quit\r\n")
+			tm.WaitRaw()
+			if tc.before != "" {
+				tm.Type(tc.before)
+				h.Until("the key before", func() bool { return len(h.state().Keys) > 0 })
+			}
+			if err := h.sim.Close(); err != nil {
+				t.Fatal(err)
+			}
+			tm.Type(tc.key)
+			tm.WantEnd(1)
+			if s := tm.Screen(); !strings.Contains(s, tc.says) || strings.Contains(s, "volume limit") {
+				t.Errorf("the terminal shows %q", s)
+			}
+		})
+	}
+}
+
+// With the connection still there, the TV is too: a level it doesn't say is refused, and the
+// remote goes on.
+func TestVolumePolicySamsungTerminalRefusesWithoutALevel(t *testing.T) {
+	h := newTV(t)
+	h.volumePolicyConfig(reviewCaps)
+	tm := h.Terminal("remote")
+	tm.WaitFor("q quit\r\n")
+	tm.WaitRaw()
+	h.sim.Set(to{"fault": "no"})
+	for n, key := range []string{"+", "m"} { // before it's connected, and after
+		tm.Type(key)
+		h.Until("a refusal", func() bool {
+			return strings.Count(tm.Screen(), "volume limit is 25 right now; can't safely increase or unmute without a known level") > n
+		})
+		tm.Type("h")
+		h.Until("the home key", func() bool { return len(h.state().Keys) > n })
+	}
+	tm.Type("q")
+	tm.WantEnd(0)
+	h.wantKeys("KEY_HOME", "KEY_HOME")
+}

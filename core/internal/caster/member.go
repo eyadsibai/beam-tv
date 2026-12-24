@@ -443,7 +443,7 @@ func (m *member) catchUp() error {
 				m.pos.pausing = pausing{open: true, early: heard && !standing && !counting && !m.heard.stuck}
 				at, sure, where := m.shown(), m.sure(), m.where()
 				if !standing && !counting && m.pos.goesOn.IsZero() && m.pos.eased.IsZero() { // it stays there; the TV has said only its last second (#666)
-					at = where
+					at = max(at, where)
 				}
 				m.pos.stopsCounting()
 				m.pos.at, m.pos.ahead, m.pos.on, m.pos.seen, m.pos.held, m.pos.heldMid = at, at-sure, where-sure, g.now(), standing || counting, counting

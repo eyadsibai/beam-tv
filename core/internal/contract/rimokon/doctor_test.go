@@ -203,10 +203,11 @@ port = %d
 	h.Stub("ffmpeg", "exit 99")
 	h.Stub("yt-dlp", "exit 99")
 	h.Stub("ufw", "echo 'Status: inactive'")
+	h.Stub("systemctl", noFirewall)
 	casting := "casting:\n  ✓ cast service: not running; it starts with the next cast\n"
 	screen := "screen:\n  - wireless screen: needs Linux\n"
 	if runtime.GOOS == "linux" {
-		casting += "  ✓ firewall: ufw isn't running, so nothing is blocked\n"
+		casting += "  ✓ firewall: no firewall service is running that Rimokon knows (ufw, firewalld, nftables, iptables)\n"
 		const detail = "Sunshine isn't installed (only needed for rimokon screen)"
 		fix := ""
 		for _, row := range readDoctorReport(t, h.Home) {
@@ -232,6 +233,15 @@ port = %d
 		"log:\n  ✓ log: "+h.Path("state/rimokon/beam.log")+"  (rimokon logs; rimokon logs --bundle for a bug report)\nall good\n", "")
 
 }
+
+// noFirewall is a systemctl that says no firewall is on, asked only that.
+const noFirewall = `case "$*" in
+"is-active -q ufw") ;;
+"is-active firewalld nftables iptables ip6tables netfilter-persistent shorewall firewall")
+	printf 'inactive\ninactive\ninactive\ninactive\ninactive\ninactive\ninactive\n' ;;
+*) echo "$*" >>"$HOME/odd" ;;
+esac
+exit 3`
 
 // answeringPort is a port on host where something takes connections.
 func answeringPort(t *testing.T, host string) int {

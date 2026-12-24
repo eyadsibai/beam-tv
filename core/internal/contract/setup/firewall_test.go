@@ -78,8 +78,8 @@ func TestFirewall_APortChosenEachTime(t *testing.T) {
 	h.with("DLNA_PORT=0").firewall([]string{"firewall"}, 1, "", refused)
 	h.ufw(rule, false)
 	h.with("DLNA_PORT=0").firewall([]string{"firewall", "remove"}, 1, "", refused)
-	h.Stub("systemctl", "exit 3")
-	h.with("DLNA_PORT=0").firewall([]string{"firewall"}, 0, "ufw isn't running, so nothing is blocked.\n", "")
+	h.services()
+	h.with("DLNA_PORT=0").firewall([]string{"firewall"}, 0, "no firewall service is running that Rimokon knows (ufw, firewalld, nftables, iptables).\n", "")
 }
 
 func TestFirewall_AnotherTVsRuleIsntThisOnes(t *testing.T) {
@@ -119,8 +119,64 @@ func TestFirewall_NothingToDo(t *testing.T) {
 	h := newFirewall(t)
 	h.ufw("", false)
 	h.firewall([]string{"-t", "desk", "firewall"}, 0, "desk is controlled over HDMI-CEC, with no network, so there's nothing to let through.\n", "")
-	h.Stub("systemctl", "exit 3")
-	h.firewall([]string{"firewall"}, 0, "ufw isn't running, so nothing is blocked.\n", "")
+	h.services()
+	h.firewall([]string{"firewall"}, 0, "no firewall service is running that Rimokon knows (ufw, firewalld, nftables, iptables).\n", "")
+}
+
+// services has systemctl say that only these firewall services are on.
+func (h *home) services(on ...string) {
+	says := ""
+	for _, unit := range []string{"firewalld", "nftables", "iptables", "ip6tables", "netfilter-persistent", "shorewall", "firewall"} {
+		if slices.Contains(on, unit) {
+			says += "active\\n"
+		} else {
+			says += "inactive\\n"
+		}
+	}
+	h.Stub("systemctl", `case "$*" in
+"is-active -q ufw") exit `+map[bool]string{true: "0", false: "3"}[slices.Contains(on, "ufw")]+` ;;
+"is-active firewalld nftables iptables ip6tables netfilter-persistent shorewall firewall") printf '`+says+`'; exit `+map[bool]string{true: "0", false: "3"}[len(on) > 0]+` ;;
+*) echo "$*" >>"$HOME/odd"; exit 1 ;;
+esac`)
+}
+
+// Another firewall than ufw isn't Rimokon's to change: what to let in there is said, and
+// nothing is asked of sudo (#833).
+func TestFirewall_AnotherThanUfw(t *testing.T) {
+	h := newScreenFirewall(t)
+	const (
+		firewalld = "firewalld is running, and Rimokon only changes ufw: "
+		sunshine  = ", and TCP 47984, 47989, 48010 and UDP 47998 to 48000 for the wireless screen"
+	)
+	h.ufw("", false)
+	h.services("firewalld")
+	h.firewall([]string{"firewall"}, 0, firewalld+"there, let 192.0.2.9 reach TCP and UDP 8765 for casting"+sunshine+".\n", "")
+	h.firewall([]string{"-t", "kitchen", "firewall"}, 0, firewalld+"there, let 192.0.2.9 reach TCP and UDP 8765 for casting.\n", "")
+	h.with("DLNA_PORT=8799").firewall([]string{"-t", "kitchen", "firewall"}, 0, firewalld+"there, let 192.0.2.9 reach TCP and UDP 8799 for casting.\n", "")
+	h.with("DLNA_PORT=0").firewall([]string{"-t", "kitchen", "firewall"}, 0,
+		firewalld+"casting picks a free port each time, which no rule can follow (set cast.dlna_port).\n", "")
+	h.with("DLNA_PORT=0").firewall([]string{"firewall"}, 0, firewalld+"casting picks a free port each time, which no rule can follow (set cast.dlna_port); "+
+		"there, let 192.0.2.9 reach TCP 47984, 47989, 48010 and UDP 47998 to 48000 for the wireless screen.\n", "")
+	h.firewall([]string{"firewall", "remove"}, 0, firewalld+"remove there what you let in for the TV.\n", "")
+	h.write("default = 'living'\n[tv.living]\nkind = 'lg'\n")
+	h.firewall([]string{"firewall"}, 0, firewalld+"there, let the TV reach TCP and UDP 8765 for casting"+sunshine+".\n", "")
+	h.Stub("systemctl", "exit 1")
+	h.firewall([]string{"firewall"}, 0, "not checked: systemctl didn't say which firewall is on.\n", "")
+	if odd := h.lines("odd"); len(odd) > 0 {
+		t.Errorf("systemctl was asked %q", odd)
+	}
+}
+
+// With ufw on as well, its rules are seen to, and the other firewall is said first.
+func TestFirewall_UfwAndAnother(t *testing.T) {
+	h := newFirewall(t)
+	h.ufw("", false)
+	h.services("ufw", "nftables")
+	h.firewall([]string{"firewall"}, 0, "nftables is running too, and Rimokon only changes ufw: there, let 192.0.2.9 reach TCP and UDP 8765 for casting.\n"+
+		"adding:   rimokon cast (tcp+udp 8765)\ndone. 192.0.2.9 can now reach this machine for casting.\n", asksFor(shown), add)
+	h.ufw(rule, false)
+	h.services("ufw", "nftables")
+	h.firewall([]string{"firewall", "remove"}, 0, "removing: rimokon cast (tcp+udp 8765)\n", asksFor(deleted), deleted)
 }
 
 func TestFirewall_AUFWThatFailsIsSaid(t *testing.T) {

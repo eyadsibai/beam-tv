@@ -132,7 +132,13 @@ func allowedArgs(r *runner, args []string) bool {
 
 // allowedTiming are the timing journeys' own commands, in a run that asked for journeys by name.
 func allowedTiming(r *runner, args []string) bool {
-	if r.intent.run == nil || len(args) < 2 || args[0] != "cast" {
+	if r.intent.run == nil || len(args) < 2 {
+		return false
+	}
+	if slices.Equal(args, []string{"tv", "key", "PAUSE"}) {
+		return true
+	}
+	if args[0] != "cast" {
 		return false
 	}
 	if len(args) == 3 && args[1] == "seek" {

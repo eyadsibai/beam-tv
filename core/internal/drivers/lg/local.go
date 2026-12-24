@@ -172,109 +172,157 @@ func (c tvConf) fetchDevmodeToken() error {
 	}
 	home := py.PathStr(os.Getenv("HOME"))
 	nova := filepath.Join(home, ".webos", "ose", "novacom-devices.json")
+	dev, err := devManagerDevice(nova, selected)
+	if err != nil {
+		return err
+	}
+	login, err := c.sshLogin(dev, home, nova)
+	if err != nil {
+		return err
+	}
+	tok, err := login.readToken()
+	if err != nil {
+		return err
+	}
+	return c.saveDevmodeToken(tok)
+}
+
+// devManagerDevice is webOS Dev Manager's entry in nova for the TV at selected, or its first
+// one when no TV is.
+func devManagerDevice(nova, selected string) (*py.Object, error) {
 	data, err := os.ReadFile(nova)
 	var v any
 	if err == nil {
 		v, err = py.Load(data)
 	}
 	if err != nil {
-		return fmt.Errorf("no webOS Dev Manager devices in %s; add the TV in `rimokon tv devmode gui` first, "+
+		return nil, fmt.Errorf("no webOS Dev Manager devices in %s; add the TV in `rimokon tv devmode gui` first, "+
 			"or pass the token directly with `rimokon tv devmode set <token>`", nova)
 	}
 	devices, ok := v.([]any)
 	if !ok || len(devices) == 0 {
-		return fmt.Errorf("%s has no devices", nova)
+		return nil, fmt.Errorf("%s has no devices", nova)
 	}
-	var dev *py.Object
 	if selected == "" {
-		dev = py.AsObject(devices[0])
-	} else {
-		// SSH host names can be aliases. Require the saved address itself, without
-		// resolving names or assuming different spellings refer to the same TV.
-		for _, d := range devices {
-			entry := py.AsObject(d)
-			if h, ok := entry.Get("host").(string); ok && h == selected {
-				dev = entry
-				break
-			}
+		if dev := py.AsObject(devices[0]); dev != nil {
+			return dev, nil
 		}
-		if dev == nil {
-			return fmt.Errorf("no webOS Dev Manager device for %s in %s; "+
-				"add the selected TV in `rimokon tv devmode gui` first, or pass its token directly with `rimokon tv devmode set <token>`",
-				py.Repr(selected), nova)
+		return nil, fmt.Errorf("%s has no devices", nova)
+	}
+	// SSH host names can be aliases. Require the saved address itself, without
+	// resolving names or assuming different spellings refer to the same TV.
+	for _, d := range devices {
+		dev := py.AsObject(d)
+		if h, ok := dev.Get("host").(string); ok && h == selected {
+			return dev, nil
 		}
 	}
-	if dev == nil {
-		return fmt.Errorf("%s has no devices", nova)
+	return nil, fmt.Errorf("no webOS Dev Manager device for %s in %s; "+
+		"add the selected TV in `rimokon tv devmode gui` first, or pass its token directly with `rimokon tv devmode set <token>`",
+		py.Repr(selected), nova)
+}
+
+// devmodeLogin is how the TV's Developer Mode is reached over SSH. passphrase is its key's.
+type devmodeLogin struct{ host, port, user, keyPath, passphrase string }
+
+// sshLogin is the login that webOS Dev Manager's entry dev says, whose key must be there.
+func (c tvConf) sshLogin(dev *py.Object, home, nova string) (l devmodeLogin, err error) {
+	said := func(name, otherwise string) string {
+		if py.Truthy(dev.Get(name)) {
+			return py.Str(dev.Get(name))
+		}
+		return otherwise
 	}
-	host := ""
-	if py.Truthy(dev.Get("host")) {
-		host = py.Str(dev.Get("host"))
-	} else if host, err = c.findHost(); err != nil {
-		return err
+	if l.host = said("host", ""); l.host == "" {
+		if l.host, err = c.findHost(); err != nil {
+			return l, err
+		}
 	}
-	port := "9922"
-	if py.Truthy(dev.Get("port")) {
-		port = py.Str(dev.Get("port"))
-	}
-	user := "prisoner"
-	if py.Truthy(dev.Get("username")) {
-		user = py.Str(dev.Get("username"))
-	}
+	l.port, l.user, l.passphrase = said("port", "9922"), said("username", "prisoner"), said("passphrase", "")
 	keyName := ""
-	if pk := py.AsObject(dev.Get("privateKey")); pk != nil {
-		if pk.Has("openSsh") {
-			keyName = py.Str(pk.Get("openSsh"))
-		}
-	} else if py.Truthy(dev.Get("privateKey")) {
-		keyName = py.Str(dev.Get("privateKey"))
+	if pk := py.AsObject(dev.Get("privateKey")); pk == nil {
+		keyName = said("privateKey", "")
+	} else if pk.Has("openSsh") {
+		keyName = py.Str(pk.Get("openSsh"))
 	}
 	if keyName == "" {
-		name := any(host)
+		name := any(l.host)
 		if dev.Has("name") {
 			name = dev.Get("name")
 		}
-		return fmt.Errorf("device %s in %s has no SSH privateKey", py.ValueRepr(name), nova)
+		return l, fmt.Errorf("device %s in %s has no SSH privateKey", py.ValueRepr(name), nova)
 	}
-	keyPath := py.PathStr(py.ExpandUser(keyName))
-	if !filepath.IsAbs(keyPath) {
-		keyPath = filepath.Join(home, ".ssh", keyName)
+	l.keyPath = py.PathStr(py.ExpandUser(keyName))
+	if !filepath.IsAbs(l.keyPath) {
+		l.keyPath = filepath.Join(home, ".ssh", keyName)
 	}
-	if _, err := os.Stat(keyPath); err != nil {
-		return fmt.Errorf("SSH key %s not found", keyPath)
+	if _, err := os.Stat(l.keyPath); err != nil {
+		return l, fmt.Errorf("SSH key %s not found", l.keyPath)
 	}
-	passphrase := ""
-	if py.Truthy(dev.Get("passphrase")) {
-		passphrase = py.Str(dev.Get("passphrase"))
-	}
+	return l, nil
+}
+
+// sshWait is how long ssh may take (tests shorten it).
+var sshWait = 15 * time.Second
+
+// readToken runs ssh for the token on the TV.
+func (l devmodeLogin) readToken() (string, error) {
 	tmp, err := os.MkdirTemp("", "")
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer os.RemoveAll(tmp)
 	// Copy the key with 0600 permissions in case webos-dev-manager left it readable to others
-	tmpKey := filepath.Join(tmp, "id_tv")
-	keyData, err := os.ReadFile(keyPath)
+	key := filepath.Join(tmp, "id_tv")
+	data, err := os.ReadFile(l.keyPath)
 	if err == nil {
-		err = os.WriteFile(tmpKey, keyData, 0o600)
+		err = os.WriteFile(key, data, 0o600)
 	}
 	if err != nil {
-		return errors.New(oserr(err, keyPath))
+		return "", errors.New(oserr(err, l.keyPath))
 	}
-	env := os.Environ()
-	if passphrase != "" {
-		ask := filepath.Join(tmp, "askpass.sh")
-		os.WriteFile(ask, []byte("#!/bin/sh\nprintf '%s\\n' \"$LGTV_SSH_PASS\"\n"), 0o700)
-		display := os.Getenv("DISPLAY")
-		if display == "" {
-			display = ":0"
-		}
-		env = append(env, "SSH_ASKPASS="+ask, "SSH_ASKPASS_REQUIRE=force", "LGTV_SSH_PASS="+passphrase, "DISPLAY="+display)
-	}
-	// webOS Developer Mode runs an older Dropbear SSH server with legacy ssh-rsa keys
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), sshWait)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "ssh", "-p", port, "-i", tmpKey,
+	cmd := l.ssh(ctx, key, "cat /var/luna/preferences/devmode_enabled")
+	cmd.Env = append(os.Environ(), l.askpass(tmp)...)
+	var stdout, stderr strings.Builder
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	runErr := cmd.Run()
+	var ee *exec.ExitError
+	if runErr != nil && !errors.As(runErr, &ee) && ctx.Err() == nil {
+		return "", fmt.Errorf("can't run ssh (%v)", runErr)
+	}
+	tok := py.Strip(stdout.String())
+	if runErr != nil || tok == "" {
+		lines := py.SplitLines(py.Strip(stderr.String()))
+		why := "SSH failed"
+		if len(lines) > 0 {
+			why = lines[len(lines)-1]
+		}
+		return "", fmt.Errorf("couldn't read token from %s:%s (%s); is the TV on with Developer Mode Key Server active?", l.host, l.port, why)
+	}
+	return tok, nil
+}
+
+// askpass is the environment that has ssh ask a program, made in dir, for the key's
+// passphrase; nothing for a key without one.
+func (l devmodeLogin) askpass(dir string) []string {
+	if l.passphrase == "" {
+		return nil
+	}
+	ask := filepath.Join(dir, "askpass.sh")
+	os.WriteFile(ask, []byte("#!/bin/sh\nprintf '%s\\n' \"$LGTV_SSH_PASS\"\n"), 0o700)
+	display := os.Getenv("DISPLAY")
+	if display == "" {
+		display = ":0"
+	}
+	return []string{"SSH_ASKPASS=" + ask, "SSH_ASKPASS_REQUIRE=force", "LGTV_SSH_PASS=" + l.passphrase, "DISPLAY=" + display}
+}
+
+// ssh is the command that runs run on the TV, whose webOS Developer Mode has an older
+// Dropbear SSH server with legacy ssh-rsa keys.
+func (l devmodeLogin) ssh(ctx context.Context, key, run string) *exec.Cmd {
+	return exec.CommandContext(ctx, "ssh", "-p", l.port, "-i", key,
 		"-o", "IdentitiesOnly=yes",
 		// Older OpenSSH (8.x) refuses options it doesn't know
 		"-o", "IgnoreUnknown=RequiredRSASize,PubkeyAcceptedAlgorithms,PubkeyAcceptedKeyTypes",
@@ -287,24 +335,7 @@ func (c tvConf) fetchDevmodeToken() error {
 		"-o", "UserKnownHostsFile=/dev/null",
 		"-o", "LogLevel=ERROR",
 		"-o", "ConnectTimeout=8",
-		user+"@"+host, "cat /var/luna/preferences/devmode_enabled")
-	cmd.Env = env
-	var stdout, stderr strings.Builder
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	runErr := cmd.Run()
-	var ee *exec.ExitError
-	if runErr != nil && !errors.As(runErr, &ee) && ctx.Err() == nil {
-		return fmt.Errorf("can't run ssh (%v)", runErr)
-	}
-	if runErr != nil || py.Strip(stdout.String()) == "" {
-		lines := py.SplitLines(py.Strip(stderr.String()))
-		why := "SSH failed"
-		if len(lines) > 0 {
-			why = lines[len(lines)-1]
-		}
-		return fmt.Errorf("couldn't read token from %s:%s (%s); is the TV on with Developer Mode Key Server active?", host, port, why)
-	}
-	return c.saveDevmodeToken(py.Strip(stdout.String()))
+		l.user+"@"+l.host, run)
 }
 
 // DevMode is beam devmode [renew [--quiet] | status | fetch | set <token> | gui]: keep LG

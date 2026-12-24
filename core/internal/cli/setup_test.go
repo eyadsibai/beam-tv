@@ -307,7 +307,7 @@ func TestChoice(t *testing.T) {
 // With no ufw (and on a Mac) there's nothing to do, and nothing is run as root.
 func TestFirewallWithoutUfw(t *testing.T) {
 	setupBox(t, "default = 'box'\n[tv.box]\nkind = 'dlna'\nhost = '192.0.2.40'\n[tv.desk]\nkind = 'cec'\nhost = 'auto'\n")
-	want := "ufw isn't running, so nothing is blocked.\n"
+	want := "not checked: systemctl isn't there to ask.\n" // (nor is ufw)
 	if runtime.GOOS == "darwin" {
 		want = "On a Mac there's nothing to add. When macOS asks about incoming connections,\n" +
 			"allow rimokon for casting.\n"

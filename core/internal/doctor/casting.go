@@ -35,11 +35,22 @@ func (d *Doctor) checkCasting(ctx context.Context, r *Report, h house, answered 
 	if !d.linux {
 		return
 	}
+	port := cmp.Or(h.settings.Value("DLNA_PORT"), os.Getenv("DLNA_PORT"), "8765") // the config wins, as for every command
+	others, err := d.others(ctx)
 	if !d.ufwIsOn(ctx) {
-		r.add("casting", OK, "firewall", "ufw isn't running, so nothing is blocked", "")
+		switch {
+		case err != nil:
+			r.add("casting", Skip, "firewall", "not checked: "+err.Error(), "")
+		case others != "":
+			r.add("casting", Skip, "firewall", unread(others, port, h.tvs), "")
+		default:
+			r.add("casting", OK, "firewall", NoFirewall, "")
+		}
 		return
 	}
-	port := cmp.Or(h.settings.Value("DLNA_PORT"), os.Getenv("DLNA_PORT"), "8765") // the config wins, as for every command
+	if others != "" {
+		r.add("casting", Skip, "other firewall", unread(others, port, h.tvs), "")
+	}
 	if n, ok := py.Int(port); ok && n.Sign() == 0 {
 		for _, tv := range h.tvs {
 			if tv.Value("host") == "" || tv.Value("kind") == "cec" {

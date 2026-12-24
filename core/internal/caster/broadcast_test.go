@@ -1809,16 +1809,14 @@ func TestABroadcastLGsClockStandingMidPlayRunsOn(t *testing.T) {
 			// land a second on, and the run-on count from there
 			w.lookedAt("a")
 			for i := 1; i <= 5; i++ {
-				w.put(func() { w.tvs["b"].at = float64(10 + i) })
-				w.pass(time.Second)
+				w.goesTo(float64(10+i), "b")
 				w.lookedAt("a", "b")
 				step(fmt.Sprintf("%d s into LG_TRANSITIONING at 0:10", i), 10+i)
 				if b := w.place("b"); b != 10+i {
 					t.Errorf("the other TV at %d, want %d", b, 10+i)
 				}
 			}
-			w.put(func() { w.tvs["a"].say.state, w.tvs["a"].at = "PLAYING", tc.then })
-			w.pass(time.Second)
+			w.put(func() { w.tvs["a"].say.state, w.tvs["a"].at, w.at = "PLAYING", tc.then, w.at.Add(time.Second) }) // at once: see goesTo
 			w.lookedAt("a")
 			if !tc.holds {
 				step("its clock moves again", int(tc.then))
@@ -1826,8 +1824,7 @@ func TestABroadcastLGsClockStandingMidPlayRunsOn(t *testing.T) {
 			}
 			step("its clock comes back behind", 15)
 			for at := tc.then + 1; at <= 17; at++ {
-				w.put(func() { w.tvs["a"].at = at })
-				w.pass(time.Second)
+				w.goesTo(at, "a")
 				w.lookedAt("a")
 				want := max(15, int(at))
 				step(fmt.Sprintf("the TV at %g", at), want)
@@ -1875,13 +1872,13 @@ func (w *wall) stands(state string, seconds int) {
 
 // A broadcast LG's run-on counts from the look its clock last moved at, not from a later look
 // that said PLAYING at the same second. One whose clock stood longer than runOn had stopped, and
-// doesn't run on (#664).
+// doesn't run on (#664): status is a second on by then, at most, and stays there (#753).
 func TestABroadcastLGsRunOnCountsFromItsClocksLastMove(t *testing.T) {
-	for _, tc := range []struct{ playing, want int }{{1, 12}, {6, 10}} {
+	for _, tc := range []struct{ playing, want int }{{1, 12}, {6, 11}} {
 		t.Run(fmt.Sprintf("PLAYING at 0:10 for %d s more", tc.playing), func(t *testing.T) {
 			w := wallMid(t)
 			w.stands("PLAYING", tc.playing)
-			w.lgAt("PLAYING, its clock standing", 10)
+			w.lgAt("PLAYING, its clock standing", 11)
 			w.stands("LG_TRANSITIONING", 1)
 			w.lgAt("1 s into LG_TRANSITIONING", tc.want)
 		})
@@ -1992,8 +1989,7 @@ func wallSeeks(t *testing.T, to int) *wall {
 	w, group := newWall(t, "a lg", "b dlna")
 	w.plays(group, w.film("a.mp4"))
 	for s := 1; s <= 12; s++ { // past the load's grace, their clocks running
-		w.put(func() { w.tvs["a"].at, w.tvs["b"].at = float64(s), float64(s) })
-		w.pass(time.Second)
+		w.goesTo(float64(s), "a", "b")
 		w.lookedAt("a", "b")
 	}
 	if a, b := w.place("a"), w.place("b"); a != 12 || b != 12 {
@@ -2020,8 +2016,8 @@ func TestABroadcastGoesOnThroughASeeksGrace(t *testing.T) {
 				w.put(func() {
 					w.tvs["a"].at = float64(to) + math.Floor(max(0, s-1.5))
 					w.tvs["b"].at = float64(to) + math.Floor(s)
+					w.at = w.at.Add(250 * time.Millisecond) // at once: see goesTo
 				})
-				w.pass(250 * time.Millisecond)
 				w.lookedAt("a", "b")
 				for _, name := range []string{"a", "b"} {
 					read[name] = append(read[name], float64(w.place(name)))
@@ -2125,8 +2121,7 @@ func TestABroadcastGoesOnThroughAResumesGrace(t *testing.T) {
 	w, group := newWall(t, "a lg", "b dlna")
 	w.plays(group, w.film("a.mp4"))
 	for s := 1; s <= 12; s++ { // past the load's grace, their clocks running
-		w.put(func() { w.tvs["a"].at, w.tvs["b"].at = float64(s), float64(s) })
-		w.pass(time.Second)
+		w.goesTo(float64(s), "a", "b")
 		w.lookedAt("a", "b")
 	}
 	w.do("pause", nil)
@@ -2142,8 +2137,10 @@ func TestABroadcastGoesOnThroughAResumesGrace(t *testing.T) {
 	var said []string
 	for quarter := 1; quarter <= 48; quarter++ {
 		s := float64(quarter) / 4 // since the resume
-		w.put(func() { w.tvs["a"].at, w.tvs["b"].at = 12+math.Floor(s), 12+math.Floor(s) })
-		w.pass(250 * time.Millisecond)
+		w.put(func() {            // at once: see goesTo
+			w.tvs["a"].at, w.tvs["b"].at = 12+math.Floor(s), 12+math.Floor(s)
+			w.at = w.at.Add(250 * time.Millisecond)
+		})
 		w.lookedAt("a", "b")
 		for _, name := range []string{"a", "b"} {
 			got := float64(w.place(name))

@@ -199,6 +199,16 @@ func (s *session) Volume(ctx context.Context) (device.Volume, error) {
 	return device.Volume{Level: v.Level, Known: true, Muted: v.Muted}, nil
 }
 
+// policyVolume is Volume for the volume limits: a connection that went before the TV said its
+// level is why it isn't known.
+func (s *session) policyVolume(ctx context.Context) (device.Volume, error) {
+	vol, err := s.Volume(ctx)
+	if err == nil && !vol.Known {
+		err = s.gone()
+	}
+	return vol, err
+}
+
 // SetVolume steps it once (the protocol has only the volume keys), or to a level.
 func (s *session) SetVolume(ctx context.Context, change device.VolumeChange) error {
 	switch {
@@ -224,7 +234,7 @@ const rounds = 3
 // level it says it got to (device.Leveler).
 func (s *session) SetLevel(ctx context.Context, to int) (int, error) {
 	var level int
-	err := s.AudioDestination().ChangeVolume(ctx, device.VolumeChange{To: to}, 0, s.Volume, func(ch device.VolumeChange, _ int, active bool) error {
+	err := s.AudioDestination().ChangeVolume(ctx, device.VolumeChange{To: to}, 0, s.policyVolume, func(ch device.VolumeChange, _ int, active bool) error {
 		var err error
 		level, err = s.setLevel(ctx, ch.To, active)
 		return err
@@ -273,7 +283,7 @@ func (s *session) setLevel(ctx context.Context, to int, limited bool) (int, erro
 // Mute presses VOLUME_MUTE, which toggles: unless the TV said it's that way already.
 func (s *session) Mute(ctx context.Context, on bool) error {
 	return s.withMuteSession(ctx, func(ctx context.Context, current *session, hasQuietHours bool) error {
-		return current.AudioDestination().MuteVolumeWithFallback(ctx, on, current.Volume, func(cap int, active bool) error {
+		return current.AudioDestination().MuteVolumeWithFallback(ctx, on, current.policyVolume, func(cap int, active bool) error {
 			return current.mute(ctx, on, cap, active, hasQuietHours)
 		}, nil)
 	})
@@ -293,7 +303,7 @@ func (s *session) mute(ctx context.Context, on bool, cap int, active, hasQuietHo
 		// can unmute even when the caller requested mute.
 		return s.AudioDestination().MuteVolume(ctx, on && v != nil, func(context.Context) (device.Volume, error) {
 			if v == nil {
-				return device.Volume{}, nil
+				return device.Volume{}, s.gone()
 			}
 			return device.Volume{Level: v.Level, Known: true, Muted: v.Muted}, nil
 		}, func(_ int, active bool) error {
