@@ -907,7 +907,7 @@ jobs:
           go test -race -count=1 -v ./internal/shared/castv2 -run '^(TestGoldenFrameCoverage|TestGoldenFrames|TestCodecRandomRoundTrips|TestCodecTruncatedAndFixedWidthFields|TestBadFrames|TestUnknownFieldsSkipped)$'
           go test -race -count=1 -v ./internal/sim/heos -run '^(TestRemovedPlayerIsRefusedAndLosesState|TestAddedPlayerAnswers|TestStateForAbsentPlayerIsRefused)$'
           go test -race -count=1 -v ./internal/sim/roku -run '^(TestParity_Recorded|TestECP|TestSet_WhatTheOtherTook)$'
-          go test -race -count=1 -v ./internal/ci -run '^(TestWorkflowEachCheckCanFail|TestWorkflowWhatCountsAsJoined|TestDistroCheck(FindsGuidesCommands|EveryMarkedBlockRuns|UnknownPackageManagerSaysSo|RefusesOutsideContainer)|TestDirectPythonContractStepsRetired|TestMacRetiredPythonUnitCoverage)$'
+          go test -race -count=1 -v ./internal/ci -run '^(TestWorkflowEachCheckCanFail|TestWorkflowWhatCountsAsJoined|TestDistroCheck(FindsGuidesCommands|EveryMarkedBlockRuns|UnknownPackageManagerSaysSo|RefusesOutsideContainer)|TestNixNativeChecks|TestMacRetiredPythonUnitCoverage)$'
 
       - name: Native CI policy and protocol oracle tests
         if: strategy.job-index == 1
