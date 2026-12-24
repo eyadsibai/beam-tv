@@ -98,7 +98,7 @@ On an LG TV that has just woken, casting retries renderer discovery within a min
 - **A jump on an LG TV** can land some seconds before the time you asked for, because the TV can only start at certain pictures of the video (keyframes). `rimokon cast status` then shows where the TV really is. If a jump forward, such as `rimokon cast seek +10`, lands before where you were, Rimokon tries once more. With several TVs it doesn't, so that they stay together.
 - **A pause that comes too late:** if the video is already over when you pause it, in its last second say, the queue stops at the next video, paused, until you resume it. It waits for as long as that takes, also after `rimokon cast quit` or a restart of the computer: `rimokon cast resume` starts it on the TV it was on, `rimokon cast add` only adds to the queue, and `rimokon cast stop` ends the wait. If that TV isn't in the settings any more, `resume` says so and uses the default one. While it waits there's nothing to jump in, so the cast windows offer no jump then, and `rimokon cast status --json` says `"waiting": true`. That goes for a pause made with Rimokon. After one from the TV's own remote the queue goes on, because Rimokon can't tell that from a TV that says it's paused at the end of each video.
 
-### When an LG or Samsung TV changes address
+### When a TV changes address
 
 **LG:** if a saved address stops answering or another device has taken it, Rimokon looks up `LGwebOSTV.local` once. When the MAC address matches, it connects to the LG and checks again before sending the pairing key. A successful command can save the new address. With discovery disabled, Rimokon skips the lookup.
 
@@ -110,6 +110,14 @@ If a different device answers and Rimokon can't find a match, check the address 
 - A firewall on this computer can block the answer from the new address. Then run `rimokon setup`, which asks each address.
 - A TV on a cable that was saved with its Wi-Fi's MAC address isn't followed: this computer sees the cable's. Commands work as before while its address stays the same. Run `rimokon setup` when it changes.
 - When a MAC address isn't known (none saved, or the TV is behind a router), the saved address is used as it is.
+
+**Android TV:** the TV is known by the key of its certificate. Rimokon saves that key's fingerprint when it pairs with the TV, or at the first command that reaches the TV at its saved address. If nothing takes the connection there, or a TV with another MAC address does, Rimokon sends one search for Android TVs to the local network, for at most 2 seconds. It uses and saves an address only when the TV there proves that it has the same key. Another TV gets neither this computer's certificate nor a command.
+
+- `rimokon status` never searches, and an address in `ANDROIDTV_HOST` is never left for another.
+- A TV paired before this can only be followed once a command has reached it at its old address. If its address has changed already, run `rimokon setup`.
+- A firewall on this computer can block the answer from the new address. Then run `rimokon setup`.
+- A factory reset may give the TV a new key. At its saved address it says that it doesn't know this computer any more: pair it again. If its address changes too, run `rimokon setup`.
+- A TV at the saved address with another key and the same MAC address, or none, is used as before.
 - With discovery disabled, or an address given by `SAMSUNGTV_HOST`, Rimokon doesn't search.
 - A read-only config (home-manager, say) that has the TV's address keeps it, so Rimokon looks for the TV at each command. Change the address there.
 
@@ -404,7 +412,7 @@ The Info key (ⓘ, and `rimokon tv key info`) is a long press of OK on an Androi
 
 On Android TV, hold an arrow to move through a list, or hold OK, Home or Back for the app's long-press action. For example, `rimokon key --hold 1s ENTER` holds OK for one second. Choose a duration up to 30 seconds. Ctrl-C releases the key early. Samsung also supports `rimokon key --hold`.
 
-The Mac Remote handles holds with the mouse and keyboard. In Kitty or another terminal that supports the Kitty keyboard protocol's key-up events, run `RIMOKON_REMOTE_KEY_EVENTS=1 rimokon remote` for Android TV. A quick press sends one tap. The first keyboard repeat starts a hold, and letting go or leaving the window ends it. Other terminals keep the usual taps. Volume changes remain separate steps, each subject to the TV's volume limits.
+The Remote window, on Linux and on the Mac, handles holds with the mouse and keyboard. On a TV without long presses, an arrow or the TV's volume buttons repeat while held. In Kitty or another terminal that supports the Kitty keyboard protocol's key-up events, run `RIMOKON_REMOTE_KEY_EVENTS=1 rimokon remote` for Android TV. A quick press sends one tap. The first keyboard repeat starts a hold, and letting go or leaving the window ends it. Other terminals keep the usual taps. Volume changes remain separate steps, each subject to the TV's volume limits.
 
 An Android TV pipe lists the keys it can hold in the ready line's `hold_keys` array. Send `hold ENTER` and then `release ENTER` through the **same** pipe. Close the pipe to cancel. After a disconnect, start with a new press. Rimokon never retries a hold on a different connection.
 
