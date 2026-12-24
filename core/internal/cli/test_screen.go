@@ -4,8 +4,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"slices"
-	"strings"
 	"time"
 
 	"github.com/eyadsibai/rimokon/core/internal/caster"
@@ -124,6 +122,5 @@ func (c *command) rememberScreen(ctx context.Context) caster.ScreenForeground {
 }
 
 func screenUsesCast(kind string, tv *config.Dict) bool {
-	return kind == "chromecast" || kind == "androidtv" && tv != nil &&
-		!slices.Contains([]string{"", "0", "no", "off", "false", "dlna"}, strings.ToLower(tv.Value("cast")))
+	return kind == "chromecast" || kind == "androidtv" && tv != nil && config.CastOn(tv.Value("cast"))
 }

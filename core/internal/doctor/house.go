@@ -155,7 +155,7 @@ func (d *Doctor) checkConfig(r *Report) house {
 		name := sp.Value("name")
 		switch {
 		case speakerPorts[sp.Value("kind")] == 0:
-			r.add("config", Fail, "speaker "+name, "unknown kind "+py.Repr(sp.Value("kind")), "use sonos, heos or musiccast")
+			r.add("config", Fail, "speaker "+name, "unknown kind "+py.Repr(sp.Value("kind")), "use "+config.OneOf(config.OwnSpeakerKinds))
 		case sp.Value("host") == "":
 			r.add("config", Fail, "speaker "+name, "no address", "rimokon setup")
 		case speakerPort(sp) == 0:
@@ -186,14 +186,14 @@ func checkTVLine(r *Report, tv *config.Dict, h house) {
 	name, kind := tv.Value("name"), tv.Value("kind")
 	if tv.KindTaken() {
 		r.add("config", Warn, name, "no kind, so it's taken for an LG TV",
-			"write kind = \"lg\" in [tv."+name+"] in "+config.ConfigFile()+", or its own: samsung, androidtv, chromecast, dlna or cec")
+			"write kind = \"lg\" in [tv."+name+"] in "+config.ConfigFile()+", or its own: "+config.OneOf(config.OwnKinds[1:]))
 	}
 	switch _, known := tvPorts[kind]; {
 	case !known && kind != "dlna" && kind != "cec":
-		r.add("config", Fail, name, "unknown kind "+py.Repr(kind), "use lg, samsung, androidtv, chromecast, dlna or cec")
+		r.add("config", Fail, name, "unknown kind "+py.Repr(kind), "use "+config.OneOf(config.OwnKinds))
 	case tv.Value("host") == "":
 		r.add("config", Fail, name, "no address", "rimokon setup")
-	case kind != "androidtv" && castOn(tv.Value("cast")):
+	case kind != "androidtv" && config.CastOn(tv.Value("cast")):
 		r.add("config", Warn, name, "the cast field is ignored on a "+kind+" TV (only androidtv takes it)", "remove cast from [tv."+name+"] or set cast = \"no\" there")
 	}
 	if kind == "androidtv" {
@@ -214,15 +214,6 @@ func checkTVLine(r *Report, tv *config.Dict, h house) {
 		}
 	}
 	r.add("config", Fail, name, "linked to a speaker that isn't set up: "+linked, "rimokon -t "+name+" link <speaker|none>")
-}
-
-// castOn says whether cast= asks for Google Cast.
-func castOn(v string) bool {
-	switch py.Lower(v) {
-	case "", "0", "no", "off", "false", "dlna":
-		return false
-	}
-	return true
 }
 
 // files are the files in a folder that match, a name's first dot included, and links followed.

@@ -25,7 +25,7 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/shared/youtube"
 )
 
-func init() { device.Register("chromecast", New) }
+func init() { device.Register("chromecast", device.Kind{New: New}) }
 
 // Driver is one Cast device, as set up.
 type Driver struct {

@@ -81,7 +81,7 @@ func (c *command) statusJSON(ctx context.Context, tv *config.Dict, withTarget bo
 			Set("state", state).Set("position", position).Set("duration", nil)
 	}
 	t := py.NewObject().
-		Set("id", c.tv).Set("backend", or(c.kind, "lg")).Set("reachable", reachable).
+		Set("id", c.tv).Set("backend", or(c.kind, config.DefaultKind)).Set("reachable", reachable).
 		Set("power", power).Set("app", app).Set("name", field("tv")).
 		Set("app_name", appName).Set("app_builtin", appBuiltin).
 		Set("on", reachable && powerOn(power)).Set("screen_off", reachable && asciiLower(power) == "screen off").

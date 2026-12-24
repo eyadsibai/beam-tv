@@ -37,7 +37,7 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/shared/textfmt"
 )
 
-func init() { device.Register("androidtv", New) }
+func init() { device.Register("androidtv", device.Kind{New: New, PairWords: pairWords}) }
 
 // clientName is the name this machine pairs under, in its certificate and on the TV.
 const clientName = "Beam"

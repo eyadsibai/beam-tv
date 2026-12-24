@@ -1,131 +1,152 @@
 explain status
   invented:
-    exit 1, status status
-    the selected TV has an unknown kind
+    exit 0, status status, complete
+    tv, box, <kind>, default, configured, supported
 explain status --json
   invented:
-    exit 1, status status
-    the selected TV has an unknown kind
+    exit 0, status status, complete
+    tv, box, <kind>, default, configured, supported
 explain on
   invented:
-    exit 1, on on
-    the selected TV has an unknown kind
+    exit 0, on on, complete
+    tv, box, <kind>, default, configured, supported
 explain off
   invented:
-    exit 1, off off
-    the selected TV has an unknown kind
+    exit 0, off off, complete
+    tv, box, <kind>, default, configured, supported
 explain vol
   invented:
-    exit 1, vol vol
-    the selected TV has an unknown kind
+    exit 0, vol vol, complete
+    tv, box, <kind>, default, configured, supported
 explain vol 20
   invented:
-    exit 1, vol vol
-    the selected TV has an unknown kind
+    exit 0, vol vol, complete
+    tv, box, <kind>, default, configured, supported
 explain mute
   invented:
-    exit 1, mute mute
-    the selected TV has an unknown kind
+    exit 0, mute mute, complete
+    tv, box, <kind>, default, configured, supported
 explain unmute
   invented:
-    exit 1, unmute unmute
-    the selected TV has an unknown kind
+    exit 0, unmute unmute, complete
+    tv, box, <kind>, default, configured, supported
 explain apps
   invented:
     exit 0, apps apps
     this command depends on local settings or runtime state
 explain apps --all
   invented:
-    exit 1, apps apps
-    the selected TV has an unknown kind
+    exit 0, apps apps
+    tv, box, <kind>, default, configured, unknown
+    command capability depends on the selected TV and its runtime state
 explain app netflix
   invented:
-    exit 1, app app
-    the selected TV has an unknown kind
+    exit 0, app app
+    tv, box, <kind>, default, configured, unknown
+    command capability depends on the selected TV and its runtime state
 explain close netflix
   invented:
-    exit 1, close close
-    the selected TV has an unknown kind
+    exit 0, close close
+    tv, box, <kind>, default, configured, unknown
+    command capability depends on the selected TV and its runtime state
 explain input 1
   invented:
-    exit 1, input input
-    the selected TV has an unknown kind
+    exit 0, input input
+    tv, box, <kind>, default, configured, unknown
+    command capability depends on the selected TV and its runtime state
 explain key UP
   invented:
-    exit 1, key key
-    the selected TV has an unknown kind
+    exit 0, key key
+    tv, box, <kind>, default, configured, unknown
+    command capability depends on the selected TV and its runtime state
 explain notify hello
   invented:
-    exit 1, notify notify
-    the selected TV has an unknown kind
+    exit 0, notify notify
+    tv, box, <kind>, default, configured, unknown
+    command capability depends on the selected TV and its runtime state
 explain alert hello
   invented:
     exit 2, alert alert
-    the selected TV has no supported kind
+    tv, box, <kind>, default, configured, unsupported
+    this TV can't display an alert
 explain open https://example.invalid/
   invented:
-    exit 1, open open
-    the selected TV has an unknown kind
+    exit 0, open open
+    tv, box, <kind>, default, configured, unknown
+    command capability depends on the selected TV and its runtime state
 explain type hello
   invented:
-    exit 1, type type
-    the selected TV has an unknown kind
+    exit 0, type type
+    tv, box, <kind>, default, configured, unknown
+    command capability depends on the selected TV and its runtime state
 explain gridtype hello
   invented:
-    exit 1, gridtype gridtype
-    the selected TV has an unknown kind
+    exit 0, gridtype gridtype
+    tv, box, <kind>, default, configured, unknown
+    command capability depends on the selected TV and its runtime state
 explain shot
   invented:
-    exit 1, shot shot
-    the selected TV has an unknown kind
+    exit 0, shot shot
+    tv, box, <kind>, default, configured, unknown
+    command capability depends on the selected TV and its runtime state
 explain peek
   invented:
-    exit 1, peek peek
-    the selected TV has an unknown kind
+    exit 0, peek peek
+    tv, box, <kind>, default, configured, unknown
+    command capability depends on the selected TV and its runtime state
 explain play
   invented:
-    exit 1, play play
-    the selected TV has an unknown kind
+    exit 0, play play
+    tv, box, <kind>, default, configured, unknown
+    command capability depends on the selected TV and its runtime state
 explain pause
   invented:
-    exit 1, pause pause
-    the selected TV has an unknown kind
+    exit 0, pause pause
+    tv, box, <kind>, default, configured, unknown
+    command capability depends on the selected TV and its runtime state
 explain stop
   invented:
-    exit 1, stop stop
-    the selected TV has an unknown kind
+    exit 0, stop stop
+    tv, box, <kind>, default, configured, unknown
+    command capability depends on the selected TV and its runtime state
 explain ff
   invented:
-    exit 1, ff ff
-    the selected TV has an unknown kind
+    exit 0, ff ff
+    tv, box, <kind>, default, configured, unknown
+    command capability depends on the selected TV and its runtime state
 explain rew
   invented:
-    exit 1, rew rew
-    the selected TV has an unknown kind
+    exit 0, rew rew
+    tv, box, <kind>, default, configured, unknown
+    command capability depends on the selected TV and its runtime state
 explain seek 10
   invented:
-    exit 1, seek seek
-    the selected TV has an unknown kind
+    exit 0, seek seek
+    casting targets depend on the caster's options and media capabilities
 explain pair
   invented:
-    exit 1, pair pair
-    the selected TV has an unknown kind
+    exit 0, pair pair
+    tv, box, <kind>, default, configured, unknown
+    command capability depends on the selected TV and its runtime state
 explain pipe
   invented:
-    exit 1, pipe pipe
-    the selected TV has an unknown kind
+    exit 0, pipe pipe
+    tv, box, <kind>, default, configured, unknown
+    command capability depends on the selected TV and its runtime state
 explain remote
   invented:
-    exit 1, remote remote
-    the selected TV has an unknown kind
+    exit 0, remote remote
+    tv, box, <kind>, default, configured, unknown
+    command capability depends on the selected TV and its runtime state
 explain cast a.mp4
   invented:
-    exit 1, cast cast
-    the selected TV has an unknown kind
+    exit 0, cast cast
+    casting targets depend on the caster's options and media capabilities
 explain screen on
   invented:
-    exit 1, screen screen
-    the selected TV has an unknown kind
+    exit 0, screen screen
+    tv, box, <kind>, default, configured, unknown
+    wireless screen setup and availability depend on local and TV state
 explain firewall
   invented:
     exit 0, firewall firewall
@@ -133,203 +154,243 @@ explain firewall
 explain devmode status
   invented:
     exit 1, devmode devmode
-    the selected TV has an unknown kind
+    tv, box, <kind>, default, configured, unsupported
+    Developer Mode is for LG webOS TVs
 explain devmode renew
   invented:
     exit 1, devmode devmode
-    the selected TV has an unknown kind
+    tv, box, <kind>, default, configured, unsupported
+    Developer Mode is for LG webOS TVs
 explain wait-tv
   invented:
     exit 0, wait-tv wait-tv
     this command depends on local settings or runtime state
 explain test-screen
   invented:
-    exit 1, test-screen test-screen
-    the selected TV has an unknown kind
+    exit 0, test-screen test-screen
+    tv, box, <kind>, default, configured, unknown
+    command capability depends on the selected TV and its runtime state
 explain youtube https://youtu.be/abcdefghijk
   invented:
-    exit 1, youtube youtube
-    the selected TV has an unknown kind
+    exit 0, youtube youtube
+    tv, box, <kind>, default, configured, unknown
+    command capability depends on the selected TV and its runtime state
 explain youtube search cats
   invented:
-    exit 1, youtube youtube
-    the selected TV has an unknown kind
+    exit 0, youtube youtube
+    search depends on the local search provider
 explain youtube search --on-tv cats
   invented:
-    exit 1, youtube youtube
-    the selected TV has an unknown kind
+    exit 0, youtube youtube
+    search depends on the local search provider
 explain sonos volume
   invented:
-    exit 1, sonos sonos
-    the selected TV has an unknown kind
+    exit 1, sonos volume
+    pick a speaker or set one up
 explain tv
   invented:
-    exit 1, tv tv
-    the selected TV has an unknown kind
+    exit 0, tv tv
+    tv, box, <kind>, default, configured, unknown
+    command capability depends on the selected TV and its runtime state
 explain tv help
   invented:
-    exit 1, tv tv
-    the selected TV has an unknown kind
+    exit 0, tv help
+    tv, box, <kind>, default, configured, unknown
+    command capability depends on the selected TV and its runtime state
 explain tv find
   invented:
-    exit 1, tv tv
-    the selected TV has an unknown kind
+    exit 0, tv find
+    tv, box, <kind>, default, configured, unknown
+    command capability depends on the selected TV and its runtime state
 explain tv host
   invented:
-    exit 1, tv tv
-    the selected TV has an unknown kind
+    exit 0, tv host
+    tv, box, <kind>, default, configured, unknown
+    command capability depends on the selected TV and its runtime state
 explain tv status
   invented:
-    exit 1, tv tv
-    the selected TV has an unknown kind
+    exit 0, tv status, complete
+    tv, box, <kind>, default, configured, supported
 explain tv on
   invented:
-    exit 1, tv tv
-    the selected TV has an unknown kind
+    exit 0, tv on, complete
+    tv, box, <kind>, default, configured, supported
 explain tv off
   invented:
-    exit 1, tv tv
-    the selected TV has an unknown kind
+    exit 0, tv off, complete
+    tv, box, <kind>, default, configured, supported
 explain tv vol 20
   invented:
-    exit 1, tv tv
-    the selected TV has an unknown kind
+    exit 0, tv vol, complete
+    tv, box, <kind>, default, configured, supported
 explain tv mute
   invented:
-    exit 1, tv tv
-    the selected TV has an unknown kind
+    exit 0, tv mute, complete
+    tv, box, <kind>, default, configured, supported
 explain tv apps
   invented:
-    exit 1, tv tv
-    the selected TV has an unknown kind
+    exit 1, tv apps
+    tv, box, <kind>, default, configured, unsupported
+    the selected TV kind does not support this command
 explain tv app netflix
   invented:
-    exit 1, tv tv
-    the selected TV has an unknown kind
+    exit 0, tv app
+    tv, box, <kind>, default, configured, unknown
+    command capability depends on the selected TV and its runtime state
 explain tv launch netflix
   invented:
-    exit 1, tv tv
-    the selected TV has an unknown kind
+    exit 1, tv launch
+    tv, box, <kind>, default, configured, unsupported
+    the selected TV kind does not support this command
 explain tv foreground
   invented:
-    exit 1, tv tv
-    the selected TV has an unknown kind
+    exit 1, tv foreground
+    tv, box, <kind>, default, configured, unsupported
+    the selected TV kind does not support this command
 explain tv close netflix
   invented:
-    exit 1, tv tv
-    the selected TV has an unknown kind
+    exit 0, tv close
+    tv, box, <kind>, default, configured, unknown
+    command capability depends on the selected TV and its runtime state
 explain tv input 1
   invented:
-    exit 1, tv tv
-    the selected TV has an unknown kind
+    exit 0, tv input
+    tv, box, <kind>, default, configured, unknown
+    command capability depends on the selected TV and its runtime state
 explain tv hdmi 1
   invented:
-    exit 1, tv tv
-    the selected TV has an unknown kind
+    exit 0, tv hdmi
+    tv, box, <kind>, default, configured, unknown
+    command capability depends on the selected TV and its runtime state
 explain tv key UP
   invented:
-    exit 1, tv tv
-    the selected TV has an unknown kind
+    exit 0, tv key
+    tv, box, <kind>, default, configured, unknown
+    command capability depends on the selected TV and its runtime state
 explain tv notify hello
   invented:
-    exit 1, tv tv
-    the selected TV has an unknown kind
+    exit 0, tv notify
+    tv, box, <kind>, default, configured, unknown
+    command capability depends on the selected TV and its runtime state
 explain tv open https://example.invalid/
   invented:
-    exit 1, tv tv
-    the selected TV has an unknown kind
+    exit 0, tv open
+    tv, box, <kind>, default, configured, unknown
+    command capability depends on the selected TV and its runtime state
 explain tv type hello
   invented:
-    exit 1, tv tv
-    the selected TV has an unknown kind
+    exit 0, tv type
+    tv, box, <kind>, default, configured, unknown
+    command capability depends on the selected TV and its runtime state
 explain tv gridtype hello
   invented:
-    exit 1, tv tv
-    the selected TV has an unknown kind
+    exit 0, tv gridtype
+    tv, box, <kind>, default, configured, unknown
+    command capability depends on the selected TV and its runtime state
 explain tv shot
   invented:
-    exit 1, tv tv
-    the selected TV has an unknown kind
+    exit 0, tv shot
+    tv, box, <kind>, default, configured, unknown
+    command capability depends on the selected TV and its runtime state
 explain tv peek
   invented:
-    exit 1, tv tv
-    the selected TV has an unknown kind
+    exit 0, tv peek
+    tv, box, <kind>, default, configured, unknown
+    command capability depends on the selected TV and its runtime state
 explain tv playing
   invented:
-    exit 1, tv tv
-    the selected TV has an unknown kind
+    exit 1, tv playing
+    tv, box, <kind>, default, configured, unsupported
+    the selected TV kind does not support this command
 explain tv play
   invented:
-    exit 1, tv tv
-    the selected TV has an unknown kind
+    exit 0, tv play
+    tv, box, <kind>, default, configured, unknown
+    command capability depends on the selected TV and its runtime state
 explain tv pause
   invented:
-    exit 1, tv tv
-    the selected TV has an unknown kind
+    exit 0, tv pause
+    tv, box, <kind>, default, configured, unknown
+    command capability depends on the selected TV and its runtime state
 explain tv stop
   invented:
-    exit 1, tv tv
-    the selected TV has an unknown kind
+    exit 0, tv stop
+    tv, box, <kind>, default, configured, unknown
+    command capability depends on the selected TV and its runtime state
 explain tv next
   invented:
-    exit 1, tv tv
-    the selected TV has an unknown kind
+    exit 0, tv next
+    tv, box, <kind>, default, configured, unknown
+    command capability depends on the selected TV and its runtime state
 explain tv prev
   invented:
-    exit 1, tv tv
-    the selected TV has an unknown kind
+    exit 0, tv prev
+    tv, box, <kind>, default, configured, unknown
+    command capability depends on the selected TV and its runtime state
 explain tv seek 10
   invented:
-    exit 1, tv tv
-    the selected TV has an unknown kind
+    exit 1, tv seek
+    tv, box, <kind>, default, configured, unsupported
+    the selected TV kind does not support this command
 explain tv pair
   invented:
-    exit 1, tv tv
-    the selected TV has an unknown kind
+    exit 0, tv pair
+    tv, box, <kind>, default, configured, unknown
+    command capability depends on the selected TV and its runtime state
 explain tv pipe
   invented:
-    exit 1, tv tv
-    the selected TV has an unknown kind
+    exit 0, tv pipe
+    tv, box, <kind>, default, configured, unknown
+    command capability depends on the selected TV and its runtime state
 explain tv remote
   invented:
-    exit 1, tv tv
-    the selected TV has an unknown kind
+    exit 0, tv remote
+    tv, box, <kind>, default, configured, unknown
+    command capability depends on the selected TV and its runtime state
 explain tv cast a.mp4
   invented:
-    exit 1, tv tv
-    the selected TV has an unknown kind
+    exit 0, tv tv
+    casting targets depend on the caster's options and media capabilities
 explain tv screen off
   invented:
-    exit 1, tv tv
-    the selected TV has an unknown kind
+    exit 1, tv screen
+    tv, box, <kind>, default, configured, unsupported
+    the selected TV kind does not support this command
 explain tv adb status
   invented:
-    exit 1, tv tv
-    the selected TV has an unknown kind
+    exit 1, tv adb
+    tv, box, <kind>, default, configured, unsupported
+    the selected TV kind does not support this command
 explain tv moonlight
   invented:
-    exit 1, tv tv
-    the selected TV has an unknown kind
+    exit 1, tv moonlight
+    tv, box, <kind>, default, configured, unsupported
+    the selected TV kind does not support this command
 explain tv youtube https://youtu.be/abcdefghijk
   invented:
-    exit 1, tv tv
-    the selected TV has an unknown kind
+    exit 1, tv youtube
+    tv, box, <kind>, default, configured, unsupported
+    the selected TV kind does not support this command
 explain tv ytsearch cats
   invented:
-    exit 1, tv tv
-    the selected TV has an unknown kind
+    exit 1, tv ytsearch
+    tv, box, <kind>, default, configured, unsupported
+    the selected TV kind does not support this command
 explain tv dance
   invented:
     exit 1, tv tv
-    the selected TV has an unknown kind
+    tv, box, <kind>, default, configured, unsupported
+    the selected TV kind does not support this command
 cast --plan
   invented:
-    exit 1, cast cast
-    the selected TV has an unknown kind
+    exit 0, cast cast
+    tv, box, <kind>, default, configured, supported, unknown, links, library items and manifests are resolved only at execution
+    links, library items and manifests are resolved only at execution
 cast --plan --all
   invented:
-    exit 1, cast cast
-    the selected TV has an unknown kind
+    exit 0, cast cast
+    tv, box, <kind>, broadcast, configured, supported, unknown, links, library items and manifests are resolved only at execution
+    links, library items and manifests are resolved only at execution
 apps --json
   invented:
     exit 0
@@ -337,15 +398,15 @@ apps --json
 tv cast a.mp4
   invented:
     exit 1
-    rimokon: TV 'box' has an unknown kind '<kind>' (lg, samsung, androidtv, chromecast, dlna or cec)
+    rimokon: unknown TV command (rimokon tv --help)
 cast a.mp4
   invented:
-    exit 1
-    rimokon: TV 'box' has an unknown kind '<kind>' (lg, samsung, androidtv, chromecast, dlna or cec)
+    exit 3
+    the caster is run: play a.mp4
 test-screen
   invented:
     exit 1
-    rimokon: TV 'box' has an unknown kind '<kind>' (lg, samsung, androidtv, chromecast, dlna or cec)
+    rimokon: no TV address; run: rimokon setup
 firewall
   invented:
     exit 0
@@ -354,44 +415,44 @@ firewall
     running:  sudo ufw allow from 127.0.0.9 to any port 8765 comment 'rimokon: rimokon cast (tcp+udp 8765)'
 notify hello
   invented:
-    exit 1
-    rimokon: TV 'box' has an unknown kind '<kind>' (lg, samsung, androidtv, chromecast, dlna or cec)
+    exit 2
+    rimokon: the box (<kind>) can't show a message
 alert hello
   invented:
     exit 2
     rimokon: the box (<kind>) can't show an alert; that works on an LG only
 youtube search --on-tv cats
   invented:
-    exit 1
-    rimokon: TV 'box' has an unknown kind '<kind>' (lg, samsung, androidtv, chromecast, dlna or cec)
+    exit 2
+    rimokon: YouTube search on the TV isn't supported for <kind> TVs (LG only); without --on-tv it lists the results here
 devmode status
   invented:
     exit 1
-    rimokon: TV 'box' has an unknown kind '<kind>' (lg, samsung, androidtv, chromecast, dlna or cec)
+    rimokon: devmode is for LG webOS TVs only
 screen pair
   invented:
     exit 1
-    rimokon: TV 'box' has an unknown kind '<kind>' (lg, samsung, androidtv, chromecast, dlna or cec)
+    rimokon screen: box is a <kind> TV; the wireless screen needs an LG or Android TV (pick one: rimokon -t <tv> screen pair)
 test-screen --panel-care
   invented:
-    exit 1
-    rimokon: TV 'box' has an unknown kind '<kind>' (lg, samsung, androidtv, chromecast, dlna or cec)
+    exit 2
+    rimokon: the box (<kind>) can't open panel care settings with rimokon
 tv off --in 1h
   invented:
     exit 1
     rimokon: a sleep timer needs rimokon itself
 tv find
   invented:
-    exit 1
-    rimokon: TV 'box' has an unknown kind '<kind>' (lg, samsung, androidtv, chromecast, dlna or cec)
+    exit 2
+    rimokon: the box (<kind>) can't run its tool's command
 tv dance
   invented:
     exit 1
-    rimokon: TV 'box' has an unknown kind '<kind>' (lg, samsung, androidtv, chromecast, dlna or cec)
+    rimokon: unknown TV command (rimokon tv --help)
 tv notify hello
   invented:
-    exit 1
-    rimokon: TV 'box' has an unknown kind '<kind>' (lg, samsung, androidtv, chromecast, dlna or cec)
+    exit 2
+    rimokon: the box (<kind>) can't show a message
 firewall, with a wireless screen
   invented:
     exit 0
@@ -420,16 +481,20 @@ setup, about pairing, key: saved
     Den can be cast to (rimokon cast <file|url>) but not controlled
 with no address: explain vol 20
   invented:
-    exit 1, vol vol
-    the selected TV has an unknown kind
+    exit 0, vol vol
+    tv, box, <kind>, default, unconfigured, supported
+    the TV address has to be found at execution
 with no address: cast --plan
   invented:
-    exit 1, cast cast
-    the selected TV has an unknown kind
+    exit 0, cast cast
+    tv, box, <kind>, default, unconfigured, supported, unknown, links, library items and manifests are resolved only at execution
+    the receiver address or identity needs runtime resolution
+    links, library items and manifests are resolved only at execution
 with no address: cast --plan --all
   invented:
     exit 1, cast cast
-    the selected TV has an unknown kind
+    tv, box, <kind>, broadcast, configured, unsupported, skipped, it has no address in the settings
+    none of the selected TVs can take a video
 with no address: somewhere to ask for it
   invented:
     true
@@ -439,16 +504,18 @@ with no address: firewall
     rimokon: set the TV's host in <home>/config/beam/config.toml (or run: rimokon setup)
 with a cast field: explain vol 20
   invented:
-    exit 1, vol vol
-    the selected TV has an unknown kind
+    exit 0, vol vol, complete
+    tv, box, <kind>, default, configured, supported
 with a cast field: cast --plan
   invented:
-    exit 1, cast cast
-    the selected TV has an unknown kind
+    exit 0, cast cast
+    tv, box, <kind>, default, configured, supported, unknown, links, library items and manifests are resolved only at execution
+    links, library items and manifests are resolved only at execution
 with a cast field: cast --plan --all
   invented:
-    exit 1, cast cast
-    the selected TV has an unknown kind
+    exit 0, cast cast
+    tv, box, <kind>, broadcast, configured, supported, unknown, links, library items and manifests are resolved only at execution
+    links, library items and manifests are resolved only at execution
 with a cast field: somewhere to ask for it
   invented:
     true

@@ -11,12 +11,14 @@ The [v0.12 remote design](../docs/design/remote-controls.md#a-small-shared-contr
 `internal/drivers/<kind>/`, registered from `init`:
 
 ```go
-func init() { device.Register("samsung", New) }
+func init() { device.Register("samsung", device.Kind{New: New, PairWords: pairWords}) }
 
 func New(c device.Config) device.Driver { ... } // c: kind, host and fields from [tv.<name>]
 ```
 
-`cli` imports each driver for its side effect (`_ ".../drivers/lg"` in `cli.go`). Add yours beside it.
+`device.Kind` is what Rimokon has to know of the kind without opening a TV: facts that are the same for each TV of the kind. `device.About(kind)` reads them. What takes the open TV, or its settings, is an interface (section 2).
+
+`cli` imports each driver for its side effect (`_ ".../drivers/lg"` in `cli.go`). Add yours beside it, and the kind to `OwnKinds` and `TVKinds` in `shared/config`. A test that asks about a kind has to import its driver: `About` stops it otherwise.
 
 Build only on what's shared, and add to `shared/` whatever a second driver would also need:
 

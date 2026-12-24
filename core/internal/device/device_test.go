@@ -52,7 +52,7 @@ func (f fake) Connect(context.Context, PairMode) (Session, error) {
 }
 
 func TestRegistry(t *testing.T) {
-	Register("test-fake", func(c Config) Driver { return fake{c} })
+	Register("test-fake", Kind{New: func(c Config) Driver { return fake{c} }})
 	t.Cleanup(func() {
 		tvs.forget("test-fake")
 	})
@@ -87,7 +87,7 @@ func TestRegistry(t *testing.T) {
 			t.Errorf("a second driver for a kind: %v", got)
 		}
 	}()
-	Register("test-fake", func(c Config) Driver { return fake{c} })
+	Register("test-fake", Kind{New: func(c Config) Driver { return fake{c} }})
 }
 
 type fakeSpeaker struct {

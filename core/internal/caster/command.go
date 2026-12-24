@@ -546,7 +546,7 @@ func (c *command) via(name string) string {
 }
 
 func wantsCast(tv *config.Dict) bool {
-	return tv != nil && !slices.Contains([]string{"", "0", "no", "off", "false", "dlna"}, py.Lower(tv.Value("cast")))
+	return tv != nil && config.CastOn(tv.Value("cast"))
 }
 
 func usesCast(tv *config.Dict) bool {
@@ -605,7 +605,7 @@ func (c *command) group(to *string) (members, skipped []any, err error) {
 	for _, name := range names {
 		kind, host, why := known[name].Value("kind"), known[name].Value("host"), ""
 		if kind == "" {
-			kind = "lg"
+			kind = config.DefaultKind
 		}
 		why = groupRefusal(kind, host)
 		if why != "" {

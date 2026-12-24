@@ -34,7 +34,7 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/shared/wol"
 )
 
-func init() { device.Register("samsung", New) }
+func init() { device.Register("samsung", device.Kind{New: New, PairWords: pairWords}) }
 
 // The TV's ports: REST over HTTP, and REST and the remote WebSocket over TLS.
 const (

@@ -3,6 +3,8 @@ package device
 import (
 	"context"
 	"fmt"
+
+	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 )
 
 // A speaker isn't a TV: it has a volume and a mute, and says what it plays, and that's all
@@ -95,6 +97,9 @@ func RegisterSpeaker(kind string, f SpeakerFactory) { speakers.register(kind, f)
 // HasSpeaker says whether kind of speaker has a driver.
 func HasSpeaker(kind string) bool {
 	_, ok := speakers.lookup(kind)
+	if !ok {
+		notLinked(kind, config.OwnSpeakerKinds)
+	}
 	return ok
 }
 

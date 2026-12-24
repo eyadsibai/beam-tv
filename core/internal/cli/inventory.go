@@ -60,7 +60,7 @@ func configuredInventoryKey(group string, d *config.Dict) string {
 func newInventoryRow(group string, d *config.Dict) inventoryRow {
 	kind := d.Value("kind")
 	if group == "speaker" {
-		kind = or(d.Value("kind"), "sonos")
+		kind = or(d.Value("kind"), config.DefaultSpeakerKind)
 	}
 	return inventoryRow{ID: d.Value("name"), Kind: kind, key: configuredInventoryKey(group, d)}
 }

@@ -225,8 +225,7 @@ func (b *beam) noteCast(name, id string) {
 	s, err := config.Settings()
 	if err == nil {
 		_, all := config.TVs(s)
-		switch strings.ToLower(all[name].Value("cast")) {
-		case "0", "no", "off", "false", "dlna":
+		if said := all[name].Value("cast"); said != "" && !config.CastOn(said) {
 			return
 		}
 		err = config.SetCast(name, id)

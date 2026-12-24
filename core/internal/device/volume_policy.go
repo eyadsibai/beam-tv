@@ -259,7 +259,7 @@ func hostMatch(ctx context.Context, a, b string) (matched, known bool) {
 func (target AudioTarget) matches(ctx context.Context, record *config.Dict) (matched, known bool) {
 	kind := record.Value("kind")
 	if target.Output == "speaker" && kind == "" {
-		kind = "sonos"
+		kind = config.DefaultSpeakerKind
 	}
 	if target.Output == "speaker" && target.Kind != kind {
 		return false, true

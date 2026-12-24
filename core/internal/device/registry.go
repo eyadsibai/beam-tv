@@ -2,8 +2,12 @@ package device
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"sync"
+	"testing"
+
+	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 )
 
 // Factory makes a kind's driver for a TV as set up.
@@ -55,15 +59,42 @@ func (r *registry[F]) forget(kind string) {
 	delete(r.byKind, kind)
 }
 
-var tvs = newRegistry[Factory]("drivers")
+// Kind is what Rimokon knows of a kind of TV without opening one. They're facts, the same for each TV
+// of the kind: what takes the open TV, or its settings, is an interface that its driver has.
+type Kind struct {
+	New       Factory
+	PairWords PairWords // why pairing failed, for the causes it can tell
+}
 
-// Register makes kind's driver known. Each driver registers itself once, from init.
-func Register(kind string, f Factory) { tvs.register(kind, f) }
+var tvs = newRegistry[Kind]("drivers")
+
+// Register makes a kind of TV known. Its driver does, once, from init.
+func Register(kind string, k Kind) { tvs.register(kind, k) }
 
 // Has says whether kind has a driver.
 func Has(kind string) bool {
 	_, ok := tvs.lookup(kind)
+	if !ok {
+		notLinked(kind, config.OwnKinds)
+	}
 	return ok
+}
+
+// About is what's known of a kind of TV: nothing, for one that has no driver.
+func About(kind string) Kind {
+	k, ok := tvs.lookup(kind)
+	if !ok {
+		notLinked(kind, config.OwnKinds)
+	}
+	return k
+}
+
+// notLinked stops a test that asks about one of Rimokon's own kinds in a package without its driver:
+// it would pass or fail on "can't do anything", which is nothing that Rimokon says of that kind.
+func notLinked(kind string, own []string) {
+	if testing.Testing() && slices.Contains(own, kind) {
+		panic("device: this test needs the " + kind + " driver: import it for its init")
+	}
 }
 
 // Kinds are the kinds that have a driver, sorted.
@@ -71,9 +102,9 @@ func Kinds() []string { return tvs.kinds() }
 
 // Open is the driver for a TV as set up, an Error of kind ErrCantDo when its kind has none.
 func Open(c Config) (Driver, error) {
-	f, ok := tvs.lookup(c.Kind)
+	k, ok := tvs.lookup(c.Kind)
 	if !ok {
 		return nil, Errorf(ErrCantDo, fmt.Sprintf("no driver for %s TVs (%s)", c.Kind, c.Name))
 	}
-	return f(c), nil
+	return k.New(c), nil
 }

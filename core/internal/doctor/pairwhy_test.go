@@ -9,9 +9,6 @@ import (
 	"testing"
 
 	"github.com/eyadsibai/rimokon/core/internal/device"
-	_ "github.com/eyadsibai/rimokon/core/internal/drivers/androidtv"
-	_ "github.com/eyadsibai/rimokon/core/internal/drivers/lg"
-	_ "github.com/eyadsibai/rimokon/core/internal/drivers/samsung"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 )
 
