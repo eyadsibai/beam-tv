@@ -594,6 +594,10 @@ func (p *queuePlayer) startBroadcast(args []any, opts *py.Object) error {
 		p.state = "stopped"
 	}
 	p.message = ""
+	if p.asked.waits { // no longer: it's as one that was stopped
+		p.asked.waits = false
+		p.saveQueue()
+	}
 	p.group = p.newBroadcast(p.newItem(src, opts), opts, false)
 	p.group.start()
 	return nil

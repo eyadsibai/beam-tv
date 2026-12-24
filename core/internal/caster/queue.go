@@ -45,10 +45,18 @@ func (p *queuePlayer) loadQueue() {
 	if o.Has("index") {
 		p.index = max(-1, min(int(number(o.Get("index"))), len(p.items)-1))
 	}
+	if o.Get("waits") == true && p.current() != nil { // it waits on (#829): one from before v0.14.0 doesn't say so
+		on := py.AsObject(o.Get("tv"))
+		p.state, p.asked.waits = "paused", true
+		p.tv.name, p.tv.host = text(on.Get("name")), text(on.Get("host"))
+		if text(on.Get("via")) == "chromecast" {
+			p.tv.via = "chromecast"
+		}
+	}
 }
 
-// savedQueue is the state that a new service would start with: idle, at the queue that the last one
-// kept. nil when that is empty, or there is none.
+// savedQueue is the state that a new service would start with, at the queue that the last one kept: idle,
+// or paused if that waits. nil when it's empty, or there is none.
 func savedQueue(stateDir string) *py.Object {
 	p := &queuePlayer{queueFile: queueIn(stateDir), state: "idle", index: -1, tv: tv{via: "dlna"}}
 	if p.loadQueue(); len(p.items) == 0 {
@@ -70,7 +78,15 @@ func (p *queuePlayer) saveQueue() {
 		}
 		items = append(items, o)
 	}
-	err := config.WritePrivate(p.queueFile, []byte(py.Dumps(py.NewObject().Set("items", items).Set("index", p.index), true)))
+	o := py.NewObject().Set("items", items).Set("index", p.index)
+	if p.asked.waits { // a service from before v0.14.0 leaves these two alone, and drops them as it writes
+		on := py.NewObject().Set("name", p.tv.name).Set("via", p.tv.via)
+		if p.tv.host != "" && !p.finder.known(p.tv.name) { // the settings have the others' addresses
+			on.Set("host", p.tv.host)
+		}
+		o.Set("waits", true).Set("tv", on)
+	}
+	err := config.WritePrivate(p.queueFile, []byte(py.Dumps(o, true)))
 	p.saves.behind = err != nil
 	p.kept(err)
 }
@@ -137,6 +153,7 @@ func (p *queuePlayer) add(instead bool, args []any, opts *py.Object) error {
 		p.savePosition()
 	}
 	p.items, p.index = items, -1
+	p.asked.waits = false // that was the queue before
 	p.start(start, false, opts)
 	return nil
 }

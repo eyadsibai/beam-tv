@@ -1,6 +1,7 @@
 package caster
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -60,6 +61,13 @@ func (p *queuePlayer) takeBack() {
 func (p *queuePlayer) start(n int, fromStart bool, to *py.Object) {
 	p.halt()
 	p.asked.owes = false
+	if p.tvGone() {
+		if p.asked.waits { // else it's another queue, for a TV of its own
+			p.note = "the TV " + p.tv.name + " isn't in the settings any more; playing on " + cmp.Or(text(to.Get("tv")), "the default one") + " instead"
+			p.log("WARN", p.note)
+		}
+		p.tv = tv{via: "dlna"}
+	}
 	if host := text(to.Get("host")); host != "" {
 		via := "dlna"
 		if text(to.Get("via")) == "chromecast" {
@@ -83,6 +91,18 @@ func (p *queuePlayer) start(n int, fromStart bool, to *py.Object) {
 	}
 	p.getReady("Getting ready…", p.items[n], from)
 	p.saveQueue()
+}
+
+// tvGone is whether a queue from its file waits for a TV that the settings no longer have.
+func (p *queuePlayer) tvGone() bool {
+	return p.tv.name != "" && p.tv.host == "" && !p.finder.known(p.tv.name)
+}
+
+// Note is what whoever gave the last command should know, though it was done; "" for nothing.
+func (p *queuePlayer) Note() string {
+	said := p.note
+	p.note = ""
+	return said
 }
 
 // leave closes a TV's player that's no longer ours, without waiting for it.
@@ -130,13 +150,13 @@ func (p *queuePlayer) ready(a *attempt, was tv, it item) {
 			failed(errors.New("something went wrong in Rimokon; see: rimokon logs"))
 		}
 	}()
-	if was.host == "" { // the client didn't say: it's older, or found no TV
-		name, host, err := tvTarget(a.ctx)
+	if was.host == "" { // the client didn't say: it's older, or found no TV; or the queue comes from its file
+		t, err := p.finder.where(a.ctx, was.name)
 		if err != nil {
 			failed(fmt.Errorf("can't find the TV%w", err))
 			return
 		}
-		was = tv{name: name, host: host, via: (&command{stderr: os.Stderr}).via(name)}
+		was = t
 	}
 	var link *found
 	if it.Kind == "url" && !forApp(it, was.cast()) {

@@ -11,6 +11,7 @@ import (
 // which asks beam for the address, and says so in beam's words when it can't.
 func TestTheServiceFindsTheTV(t *testing.T) {
 	k := newTable(t)
+	k.finder.where = settingsTV
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(k.dir, "no settings"))
 	for _, name := range []string{"BEAM_TV", "CAST_HOST", "ANDROIDTV_HOST"} {
 		t.Setenv(name, "")
