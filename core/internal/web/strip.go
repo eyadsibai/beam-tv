@@ -47,12 +47,11 @@ func (b *Beam) bindStrip(state, tv object, seq uint64) {
 	if b.source != source || b.sourceStamp == "" || !slices.Equal(strip.Controls, previous.Controls) {
 		b.source = source
 		b.sourceStamp = rand.Text()
-		b.generation++
 	}
 	if b.instance == "" {
 		b.instance = rand.Text()
 	}
-	strip.Instance, strip.Generation = b.instance, b.generation
+	strip.Instance = b.instance
 	strip.Sequence, strip.Source = seq, b.sourceStamp
 	b.strip = strip
 	state["contextual"] = strip

@@ -248,7 +248,11 @@ async function api(action, body = {}, limit = 0) {
     toast(stop.signal.aborted ? "No answer from the computer running rimokon web" : "Can't reach the computer running rimokon web");
     return null;
   } finally { clearTimeout(timer); }
-  if (!j.ok) { toast(j.error || "That didn't work", 10000); return null; }
+  if (!j.ok) {
+    toast(j.error || "That didn't work", 10000);
+    if (body.source) refreshControls();
+    return null;
+  }
   return j;
 }
 // An error in this page goes to rimokon's log on the computer (rimokon logs), a few a visit. Rimokon
@@ -369,7 +373,7 @@ async function listInputs(source) {
 
 function playbackButton(item) {
   const {action, source, enabled} = item, label = labels[action];
-  const b = el("button", { type: "button", disabled: !enabled, title: item.reason || label });
+  const b = el("button", { type: "button", disabled: !enabled, title: label });
   b.setAttribute("aria-label", label);
   if (action === "inputs" || action === "search_youtube") {
     b.textContent = label;
@@ -391,7 +395,12 @@ function playbackButton(item) {
 }
 
 function render(s) {
-  if (s.refreshing) return;
+  if (s.superseded && state) return;
+  // An overlapping read can update the level without replacing the buttons
+  // under a finger. Only keep the exact source the server still accepts.
+  if (s.keep_source && s.keep_source === state?.contextual?.source) {
+    s = { ...s, contextual: state.contextual };
+  }
   const strip = s.contextual || {}, old = state?.contextual;
   if (old && old.instance === strip.instance && strip.sequence && strip.sequence < old.sequence) return;
   if (old?.source !== strip.source) {
@@ -433,7 +442,11 @@ function render(s) {
   const controls = strip.controls || [];
   const has = a => controls.some(c => c.action === a && c.enabled);
   $("mute").hidden = speaker && !has("mute") && !has("unmute");
-  $("volume-row").hidden = speaker && !has("volume_up") && !has("volume_down");
+  // A phone opened during a scene can read the level before the speaker
+  // buttons have a destination. A press must never follow the default.
+  const readOnly = speaker && !strip.source && v != null;
+  $("volume-row").hidden = speaker && !readOnly && !has("volume_up") && !has("volume_down");
+  for (const b of $("volume-row").querySelectorAll("[data-vol]")) b.disabled = readOnly;
   $("audio").hidden = $("volume-row").hidden && $("mute").hidden;
   const scenes = s.scenes || [];
   $("scenes-card").hidden = !scenes.length;
@@ -463,7 +476,7 @@ function render(s) {
   }
   $("playback").hidden = items.length === 0;
   $("playback").setAttribute("aria-label", speaker ? "Playback on the speaker" : "Playback on the TV");
-  rebuild("playback", items, c => [c.action, c.enabled, c.source, c.reason], playbackButton);
+  rebuild("playback", items, c => [c.action, c.enabled, c.source], playbackButton);
 
   const c = s.cast || {}, casting = c.state === "playing" || c.state === "paused";
   $("now").hidden = !casting;
@@ -501,7 +514,18 @@ async function poll() {
   try {
     const j = await api("status");
     if (j && stamp === view) render(j.data);
-  } finally { busy = false; }
+  } finally {
+    busy = false;
+    if (pollAgain) { pollAgain = false; poll(); }
+  }
+}
+
+// Coalesce source changes that finish while an earlier poll is in flight.
+let pollAgain = false;
+function refreshControls() {
+  view++;
+  if (busy) pollAgain = true;
+  else poll();
 }
 
 async function setVolume(body) {
@@ -511,8 +535,11 @@ async function setVolume(body) {
 document.addEventListener("click", (e) => {
   const b = e.target.closest("button");
   if (!b) return;
-  if (b.dataset.key) inTurn("keys", "key", { key: b.dataset.key });
-  else if (b.dataset.media) {
+  if (b.dataset.key) {
+    const key = b.dataset.key;
+    const sent = inTurn("keys", "key", { key });
+    if (["ok", "home", "back", "menu"].includes(key)) sent.then(refreshControls);
+  } else if (b.dataset.media) {
     const body = { cmd: b.dataset.media };
     if (b.dataset.source) body.source = b.dataset.source;
     inTurn("keys", "media", body);

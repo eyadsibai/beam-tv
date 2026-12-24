@@ -26,7 +26,7 @@ func TestPhoneStripSelectsTheExactSpeakerAndRejectsOldButtons(t *testing.T) {
 	}
 	report := b.status()
 	strip, ok := report["contextual"].(remotecontrol.Strip)
-	if !ok || strip.Generation == 0 || strip.Sequence == 0 {
+	if !ok || strip.Source == "" || strip.Sequence == 0 {
 		t.Fatalf("missing source stamp: %v", report["contextual"])
 	}
 	req := object{"cmd": "pause", "source": strip.Source}
@@ -68,7 +68,7 @@ func TestPhoneStripIgnoresTheEarlierPoll(t *testing.T) {
 	b.status()
 	close(release)
 	late := <-got
-	if word(late["tv"].(object), "id") != "room" || b.id != "room" {
+	if word(late["tv"].(object), "id") != "old" || late["contextual"] != nil || late["superseded"] != true || b.id != "room" || word(b.last["tv"].(object), "id") != "room" {
 		t.Error("late report selected the previous room")
 	}
 }
@@ -133,11 +133,15 @@ func TestPhoneStripRebuildsOnlyWhenItsButtonsChange(t *testing.T) {
 const assert=require("assert").strict;
 let state, canType, canTvSearch, active, busy, calls=[], textFocused=false;
 const elements={}, $=id=>elements[id]??=Object.assign(mock(),{id});
-function mock(){return {children:[],dataset:{},style:{},classList:{toggle(){}},querySelector:()=>mock(),append(){},setAttribute(k,v){this[k]=v},toggleAttribute(){},addEventListener(k,f){this[k]=f},replaceChildren(...kids){this.children=kids},focus(){textFocused=true}}}
+function mock(){return {children:[],dataset:{},style:{},classList:{toggle(){}},querySelector:()=>mock(),querySelectorAll:()=>[],append(){},setAttribute(k,v){this[k]=v},toggleAttribute(){},addEventListener(k,f){this[k]=f},replaceChildren(...kids){this.children=kids},focus(){textFocused=true}}}
 const document={createElement:mock,createElementNS:mock,querySelector:mock};
 const syncTextButtons=()=>{},act=(...args)=>calls.push(args),toast=()=>{};
-const show=(mode,actions,serial=1)=> render({...(mode==="speaker" ? {speaker:{id:"room",reachable:true}} : {tv:{backend:"lg",id:"room"}}), contextual:{mode,target:"room",generation:serial,sequence:serial,source:"room"+serial,controls:actions.map(action=>({action,enabled:true}))}});
+const show=(mode,actions,serial=1)=> render({...(mode==="speaker" ? {speaker:{id:"room",reachable:true}} : {tv:{backend:"lg",id:"room"}}), contextual:{mode,target:"room",sequence:serial,source:"room"+serial,controls:actions.map(action=>({action,enabled:true}))}});
 const row=$("playback");
+render({speaker:{id:"room",volume:16,reachable:true}});
+assert.equal($("vol").textContent,"16");
+assert(!$("audio").hidden,"a new phone lost its only speaker during a scene");
+assert($("ring").hidden && row.hidden);
 show("basic",[]);
 assert.deepEqual(row.children.map(k=>k.dataset.media),["rew","play","pause","ff"]);
 const basic=row.children[0];show("basic",[]);assert.equal(row.children[0],basic);
@@ -146,6 +150,15 @@ assert(row.children.some(k=>k.textContent==="Search YouTube"));
 row.children.find(k=>k.textContent==="Search YouTube").click();assert(textFocused);
 show("hdmi",["inputs"],3);assert(row.children.some(k=>k.textContent==="Inputs"));
 show("youtube",["search_youtube"],2);assert(row.children.some(k=>k.textContent==="Inputs"));
+const inputs=row.children[4];
+render({tv:{...state.tv,volume:31},keep_source:"room3"});
+assert.equal($("vol").textContent,"31");
+assert.equal(row.children[4],inputs,"level update dropped Inputs");
+render({superseded:true, tv:{id:"previous room"}});
+assert.equal(state.tv.id,"room","older poll changed room");
+render({tv:{...state.tv,app:"different"},cast:{state:"playing",title:"Movie"}});
+assert.equal($("now-title").textContent,"Movie");
+assert.equal(row.children.length,4,"Inputs survived the change of source");
 show("speaker",["volume_up","volume_down","mute","pause"],4);
 assert.deepEqual(row.children.map(k=>k.dataset.media),["pause"]);
 assert.equal(calls.length,0);
@@ -236,5 +249,53 @@ func TestPhoneStripKeepsTheNextLevelStepWhileRefreshing(t *testing.T) {
 	}
 	if n := strings.Count(strings.Join(f.ran, ";"), "beam -s =study vol up"); n != 2 {
 		t.Errorf("each step must send its own volume request. Commands: %v", f.ran)
+	}
+}
+
+func TestPhoneStripRefreshesAfterSourceKeysAndRefusals(t *testing.T) {
+	html := pageText(t)
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("needs Node for the phone page")
+	}
+	const setup = `
+const assert=require("assert").strict;
+const document={addEventListener:(name,f)=>document[name]=f};
+let state=null, busy=false, switching=false, view=0, polls=0, unblock;
+const buzz=()=>{}, heardAt=()=>{}, toast=()=>{}, inTurn=async()=>({ok:true});
+const render=()=>{polls++};
+const fetch=async(url)=>({headers:{get:()=>null},json:async()=>{
+  if (url==="/api/inputs") return {ok:false,error:"the TV input changed; try again"};
+  if(unblock) await new Promise(resolve=>unblock=resolve);
+  return {ok:true,data:{}};
+}});
+`
+	const exercise = `
+(async()=>{
+  const settle=()=>new Promise(resolve=>setImmediate(resolve));
+  for (const key of ["ok","back","home","menu"]) {
+    const before=polls;
+    document.click({target:{closest:()=>({dataset:{key}})}});
+    await settle();
+    assert.equal(polls,before+1,key+" left controls stale");
+  }
+  await api("inputs",{source:"old"});
+  await settle();
+  assert.equal(polls,5,"refusal did not refresh the source");
+  unblock=true;
+  const beforeKey=poll();
+  await settle();
+  document.click({target:{closest:()=>({dataset:{key:"home"}})}});
+  await settle();
+  const release=unblock;unblock=null;release();await beforeKey;await settle();
+  assert.equal(polls,6,"poll in flight swallowed the key refresh or rendered its outdated result");
+})().catch(e=>{console.error(e);process.exitCode=1});
+`
+	code := setup + pageSection(t, html, "async function api(", "// An error in this page") + pageSection(t, html, "async function poll()", `$("power").addEventListener`) + exercise
+	cmd := exec.CommandContext(t.Context(), node, "-e", code)
+	cmd.Dir = t.TempDir()
+	cmd.Env = []string{"HOME=" + cmd.Dir, "PATH=" + filepath.Dir(node)}
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("phone refresh: %v %s", err, out)
 	}
 }

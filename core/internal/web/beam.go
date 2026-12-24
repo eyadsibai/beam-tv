@@ -47,7 +47,7 @@ type Beam struct {
 	strip                 remotecontrol.Strip
 	source                [5]string
 	instance, sourceStamp string
-	generation, request   uint64
+	request               uint64
 	changing              int
 	last                  object // the last status, and when
 	lastAt                time.Time
@@ -148,12 +148,8 @@ func (b *Beam) status() object {
 		defer b.mu.Unlock()
 		return b.last
 	}
-	if b.changing != 0 {
-		b.mu.Unlock()
-		return object{"refreshing": true}
-	}
 	b.request++
-	seq := b.request
+	seq, changing := b.request, b.changing != 0
 	b.mu.Unlock()
 
 	ok, out := b.beam(20*time.Second, "", "status", "--json", "--remote-controls")
@@ -183,11 +179,26 @@ func (b *Beam) status() object {
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if seq != b.request {
-		if b.last != nil {
-			return b.last
+	// A slow command or another phone's poll can overtake this read.
+	// Return its levels and cast just the same, without publishing a new
+	// destination, changing rooms or caching the possibly stale report.
+	if changing || seq != b.request {
+		delete(state, "contextual")
+		state["apps"] = []button{}
+		if b.appsFor == [2]string{kind, id} {
+			state["apps"] = b.apps
 		}
-		return object{"refreshing": true}
+		// A level press can overlap several polls. Keep existing controls
+		// only for a phone already bound to this exact room and app.
+		sp, _ := state["speaker"].(object)
+		same := kind == b.kind && id == b.id && b.source[2] == word(tv, "app") &&
+			(b.strip.Route != "speaker" || b.strip.Target == word(sp, "id"))
+		if same && b.strip.Source != "" {
+			state["keep_source"] = b.strip.Source
+		} else if !same && b.last != nil {
+			state["superseded"] = true
+		}
+		return state
 	}
 	b.bindStrip(state, tv, seq)
 	if kind == "" || b.strip.Mode == remotecontrol.SpeakerOnly {
@@ -211,13 +222,13 @@ func (b *Beam) status() object {
 // kindNow is the kind of the TV that commands go to.
 func (b *Beam) kindNow() string {
 	b.mu.Lock()
-	kind := b.kind
+	kind, changing := b.kind, b.changing != 0
 	b.mu.Unlock()
-	if kind == "" {
-		b.status()
-		b.mu.Lock()
-		kind = b.kind
-		b.mu.Unlock()
+	if kind == "" || changing {
+		// An overlapping read still identifies the TV, even when we
+		// can't install its controls or remember it for the next key.
+		tv, _ := b.status()["tv"].(object)
+		return word(tv, "backend")
 	}
 	return kind
 }
