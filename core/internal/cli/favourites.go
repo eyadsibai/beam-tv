@@ -10,11 +10,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/device"
-	"github.com/eyadsibai/beam-tv/core/internal/py"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/apps"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/naming"
+	"github.com/eyadsibai/rimokon/core/internal/device"
+	"github.com/eyadsibai/rimokon/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/shared/apps"
+	"github.com/eyadsibai/rimokon/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/shared/naming"
 )
 
 // beam apps [--json] [--refresh]: your favourite apps (apps in config.toml), and which of them the TV can

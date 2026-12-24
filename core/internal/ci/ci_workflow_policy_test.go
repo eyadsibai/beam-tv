@@ -181,7 +181,7 @@ func TestCIWorkflowSchedulingPolicy(t *testing.T) {
 	})
 	t.Run("darwin_packaged_installer_acceptance", func(t *testing.T) {
 		macNix := proofStep(t, w.jobs["macos-unit"], "Nix-built DLNA contracts on macOS")
-		const macArtifact = `BEAM_INSTALLER_HOSTED=1 BEAM_INSTALLER_TEST_BEAM="$PWD/result/lib/beam-tv/bin/beam" \`
+		const macArtifact = `RIMOKON_INSTALLER_HOSTED=1 RIMOKON_INSTALLER_TEST_BEAM="$PWD/result/lib/beam-tv/bin/beam" \`
 		proofLines(t, macNix, `set -o pipefail`, `installer_log="$RUNNER_TEMP/installer-darwin-nix.log"`, macArtifact,
 			`go -C core test -count=1 -v ./internal/installer -run '^TestHostedCheckoutInstaller$' 2>&1 | tee "$installer_log"`,
 			`if grep -Eq '^[[:space:]]*--- SKIP: TestHostedCheckoutInstaller([ /]|$)' "$installer_log"; then`,
@@ -200,7 +200,7 @@ func TestCIWorkflowSchedulingPolicy(t *testing.T) {
 	})
 	t.Run("one_loopback_beside_go", func(t *testing.T) {
 		job := w.jobs["contract-one-loopback"]
-		ciWorkflowExcludes(t, "normal Go", w.jobs["go"], "BEAM_TEST_ONE_LOOPBACK")
+		ciWorkflowExcludes(t, "normal Go", w.jobs["go"], "RIMOKON_TEST_ONE_LOOPBACK")
 		if err := validateCasterContractMatrix(job, "loopback"); err != nil {
 			t.Error(err)
 		}
@@ -237,7 +237,7 @@ func TestCIWorkflowSchedulingPolicy(t *testing.T) {
 				t.Errorf("%s has %d full Go contract commands, want one", tc.name, len(runs))
 				continue
 			}
-			for _, want := range []string{"BEAM_BIN=" + tc.artifact, "-count=1", "BEAM_CONTRACT_STRICT=1", "BEAM_TEST_OWN_NETWORK=1"} {
+			for _, want := range []string{"RIMOKON_BIN=" + tc.artifact, "-count=1", "RIMOKON_CONTRACT_STRICT=1", "RIMOKON_TEST_OWN_NETWORK=1"} {
 				if !slices.Contains(runs[0], want) {
 					t.Errorf("%s full contract command is missing %q", tc.name, want)
 				}
@@ -258,8 +258,8 @@ func TestCIWorkflowSchedulingPolicy(t *testing.T) {
 		step, _, _ := strings.Cut(tail, "\n      - ")
 		const selected = "^(TestStatus|TestStatus_JSONNamesTheAppOnScreen|TestStatusJSON|TestVolume)$"
 		ciWorkflowContains(t, "overlapping fixed-port check", step,
-			"if: needs.plan.outputs.twice != 'false' && matrix.shard == 'other'", "working-directory: core", "BEAM_BIN: ${{ github.workspace }}/.local/bin/beam",
-			`BEAM_CONTRACT_STRICT: "1"`, `BEAM_TEST_OWN_NETWORK: "1"`, "selected='"+selected+"'", "& one=$!", "& two=$!", "wait \"$one\" || status=1", "wait \"$two\" || status=1", "exit \"$status\"")
+			"if: needs.plan.outputs.twice != 'false' && matrix.shard == 'other'", "working-directory: core", "RIMOKON_BIN: ${{ github.workspace }}/.local/bin/beam",
+			`RIMOKON_CONTRACT_STRICT: "1"`, `RIMOKON_TEST_OWN_NETWORK: "1"`, "selected='"+selected+"'", "& one=$!", "& two=$!", "wait \"$one\" || status=1", "wait \"$two\" || status=1", "exit \"$status\"")
 		ciWorkflowExcludes(t, "overlapping fixed-port check", step, "BEAM_IMPL", "test-shards.py")
 		if strings.Count(step, `go test -count=1 -p 1 -v -run "$selected" ./internal/contract/lg ./internal/contract/dlna`) != 2 {
 			t.Error("both overlapping contract runs must use the exact scoped tests")

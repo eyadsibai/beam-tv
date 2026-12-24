@@ -17,9 +17,9 @@ import (
 	"strings"
 	"time"
 
-	acceptance "github.com/eyadsibai/beam-tv/core/internal/e2e"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/naming"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/netdial"
+	acceptance "github.com/eyadsibai/rimokon/core/internal/e2e"
+	"github.com/eyadsibai/rimokon/core/internal/shared/naming"
+	"github.com/eyadsibai/rimokon/core/internal/shared/netdial"
 )
 
 func (r *runner) tool(name string) bool {
@@ -246,10 +246,10 @@ const publicLinkDomains = "youtube.com,googlevideo.com,ytimg.com,ggpht.com,googl
 
 func (r *runner) publicCast(ctx context.Context, needs4K bool, run func() error) (err error) {
 	if !r.intent.optional.publicYouTube {
-		return skipped{"set BEAM_E2E_PUBLIC_YOUTUBE=1 to authorize casting a public YouTube video"}
+		return skipped{"set RIMOKON_E2E_PUBLIC_YOUTUBE=1 to authorize casting a public YouTube video"}
 	}
 	if needs4K && !r.intent.optional.fourK {
-		return skipped{"set BEAM_E2E_4K=1 to authorize the heavy converted 4K60 cast"}
+		return skipped{"set RIMOKON_E2E_4K=1 to authorize the heavy converted 4K60 cast"}
 	}
 	if !r.castPortFree {
 		return skipped{"port 8765 (the one beam firewall opens for casting) is taken, probably by your own cast service: run beam cast quit, then these tests"}

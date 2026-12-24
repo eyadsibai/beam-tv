@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/eyadsibai/beam-tv/core/internal/device"
+	"github.com/eyadsibai/rimokon/core/internal/device"
 )
 
 // The session's own Foreground wins over NoApps's, with its own words.

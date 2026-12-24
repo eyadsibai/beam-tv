@@ -15,8 +15,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/contract"
-	beamconfig "github.com/eyadsibai/beam-tv/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/contract"
+	beamconfig "github.com/eyadsibai/rimokon/core/internal/shared/config"
 )
 
 // The wireless screen's contract tests (contract/screen, screentv, screensetup) share this: a

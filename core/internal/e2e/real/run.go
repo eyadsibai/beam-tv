@@ -15,7 +15,7 @@ import (
 	"sync/atomic"
 	"syscall"
 
-	acceptance "github.com/eyadsibai/beam-tv/core/internal/e2e"
+	acceptance "github.com/eyadsibai/rimokon/core/internal/e2e"
 )
 
 // RunDirected is the explicit native LG and optional Sonos acceptance program. The entrypoint
@@ -38,7 +38,7 @@ func modeJourneys(speaker, generic bool) ([]journey, string) {
 	return directedJourneys, "directed LG"
 }
 
-// selectJourneys are the journeys whose names BEAM_E2E_RUN matches.
+// selectJourneys are the journeys whose names RIMOKON_E2E_RUN matches.
 func selectJourneys(journeys []journey, pattern *regexp.Regexp) []journey {
 	if pattern == nil {
 		return journeys
@@ -88,7 +88,7 @@ func (t *tally) print(out io.Writer) {
 		}
 	}
 	if t.chosen != t.all {
-		fmt.Fprintf(out, " (BEAM_E2E_RUN chose %d of %d)", t.chosen, t.all)
+		fmt.Fprintf(out, " (RIMOKON_E2E_RUN chose %d of %d)", t.chosen, t.all)
 	}
 	fmt.Fprintln(out)
 	if len(t.failed) > 0 {
@@ -102,7 +102,7 @@ var beforeJourneys func(*runner)
 func runJourneys(ctx context.Context, intent Intent, sources Sources, parent string, out, diagnostic io.Writer, journeys []journey) (err error) {
 	all := len(journeys)
 	if journeys = selectJourneys(journeys, intent.run); len(journeys) == 0 {
-		return errors.New("BEAM_E2E_RUN matches none of the journeys")
+		return errors.New("RIMOKON_E2E_RUN matches none of the journeys")
 	}
 	r, err := prepare(ctx, intent, sources, parent)
 	if err != nil {
@@ -110,7 +110,7 @@ func runJourneys(ctx context.Context, intent Intent, sources Sources, parent str
 	}
 	defer func() { err = errors.Join(err, r.close()) }()
 	if r.hostDefaulted {
-		fmt.Fprintf(diagnostic, "e2e: BEAM_E2E_HOST isn't set: testing the first LG TV in the config, called %s\n", r.selection.TV.Name)
+		fmt.Fprintf(diagnostic, "e2e: RIMOKON_E2E_HOST isn't set: testing the first LG TV in the config, called %s\n", r.selection.TV.Name)
 	}
 	restorer := acceptance.NewRestorer(r, acceptance.RestoreOptions{
 		HasSpeaker: r.selection.Speaker != nil, AllowWake: intent.wake && r.selection.Speaker == nil, MAC: r.selection.TV.MAC, LateBoot: intent.lateBoot,

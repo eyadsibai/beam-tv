@@ -6,7 +6,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/eyadsibai/beam-tv/core/internal/shared/discover"
+	"github.com/eyadsibai/rimokon/core/internal/shared/discover"
 )
 
 func validSource(src Source) bool {

@@ -20,8 +20,8 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/eyadsibai/beam-tv/core/internal/dlna"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/naming"
+	"github.com/eyadsibai/rimokon/core/internal/dlna"
+	"github.com/eyadsibai/rimokon/core/internal/shared/naming"
 )
 
 const (
@@ -163,7 +163,7 @@ func timeSeeksThenPauses(targets ...int) func(context.Context, *timing) error {
 }
 
 // castTiming casts a silent clip and samples where Beam and the TV say it is, through what actions
-// does; then judges each action. It runs only when BEAM_E2E_RUN names it.
+// does; then judges each action. It runs only when RIMOKON_E2E_RUN names it.
 func castTiming(actions func(context.Context, *timing) error) func(context.Context, *runner, io.Writer) error {
 	return timed(func(ctx context.Context, r *runner, diagnostic io.Writer) error {
 		m, err := timeCast(ctx, r, diagnostic, false, func(ctx context.Context, m *timing) error {
@@ -216,12 +216,12 @@ func castStarts(n int) func(context.Context, *runner, io.Writer) error {
 	})
 }
 
-// timed is a journey that runs only when BEAM_E2E_RUN names it. Its casters log what the TV says as
+// timed is a journey that runs only when RIMOKON_E2E_RUN names it. Its casters log what the TV says as
 // a cast starts (CAST_DEBUG).
 func timed(run func(context.Context, *runner, io.Writer) error) func(context.Context, *runner, io.Writer) error {
 	return func(ctx context.Context, r *runner, diagnostic io.Writer) error {
 		if r.intent.run == nil {
-			return skipped{"set BEAM_E2E_RUN=timing to authorize the checks of cast status against the TV's own clock (about 8 minutes)"}
+			return skipped{"set RIMOKON_E2E_RUN=timing to authorize the checks of cast status against the TV's own clock (about 8 minutes)"}
 		}
 		r.env["CAST_DEBUG"] = "1"
 		defer delete(r.env, "CAST_DEBUG")

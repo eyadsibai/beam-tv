@@ -15,10 +15,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/py"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/image"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/ws"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/ws/wstest"
+	"github.com/eyadsibai/rimokon/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/shared/image"
+	"github.com/eyadsibai/rimokon/core/internal/shared/ws"
+	"github.com/eyadsibai/rimokon/core/internal/shared/ws/wstest"
 )
 
 // picture is a decoded screenshot: pixels(x, y) gives (r, g, b).

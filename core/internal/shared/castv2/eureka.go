@@ -12,7 +12,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/shared/netdial"
+	"github.com/eyadsibai/rimokon/core/internal/shared/netdial"
 )
 
 // The ports the device serves its eureka_info page on, HTTPS first, and how long each

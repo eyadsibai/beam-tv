@@ -28,17 +28,17 @@ import (
 // -v a run says which it is.
 
 const (
-	stageVar     = "BEAM_CONTRACT_NAMESPACE"        // "": not tried; "enter": to set up; "in": there
-	parentPIDVar = "BEAM_CONTRACT_NAMESPACE_PARENT" // wrapper PID, only for "enter"
-	notThere     = 125                              // the exit code of "enter" when it can't be set up
-	sysAdmin     = 21                               // CAP_SYS_ADMIN, for the mounts
-	netAdmin     = 12                               // CAP_NET_ADMIN, for loopback and the reserved ports
-	prAmbient    = 47                               // PR_CAP_AMBIENT
-	clearAll     = 4                                // PR_CAP_AMBIENT_CLEAR_ALL
+	stageVar     = "RIMOKON_CONTRACT_NAMESPACE"        // "": not tried; "enter": to set up; "in": there
+	parentPIDVar = "RIMOKON_CONTRACT_NAMESPACE_PARENT" // wrapper PID, only for "enter"
+	notThere     = 125                                 // the exit code of "enter" when it can't be set up
+	sysAdmin     = 21                                  // CAP_SYS_ADMIN, for the mounts
+	netAdmin     = 12                                  // CAP_NET_ADMIN, for loopback and the reserved ports
+	prAmbient    = 47                                  // PR_CAP_AMBIENT
+	clearAll     = 4                                   // PR_CAP_AMBIENT_CLEAR_ALL
 	// Sunshine's ports, as tests/own-network.sh and ci.yml have them
 	sunshinePorts = "47984,47989,47990,48010"
 	// "<low> <high>": a test's narrower range of ports for connections out, in its network only
-	portRangeVar = "BEAM_CONTRACT_PORT_RANGE"
+	portRangeVar = "RIMOKON_CONTRACT_PORT_RANGE"
 	e2eParentFD  = 3 // inherited parent network namespace for the E2E setup child
 )
 
@@ -55,7 +55,7 @@ func runInNamespace() (code int, ran bool) {
 	}
 	switch stage {
 	case "in":
-		if os.Getenv("BEAM_E2E_SIM") == "1" {
+		if os.Getenv("RIMOKON_E2E_SIM") == "1" {
 			if err := checkE2EReadyNetwork(); err != nil {
 				noNamespace(err)
 				return 1, true
@@ -89,7 +89,7 @@ func runInNamespace() (code int, ran bool) {
 	cmd := exec.Command(self)
 	cmd.Args = os.Args
 	cmd.Env = append(os.Environ(), stageVar+"=enter", parentPIDVar+"="+strconv.Itoa(os.Getpid()))
-	if os.Getenv("BEAM_E2E_SIM") == "1" {
+	if os.Getenv("RIMOKON_E2E_SIM") == "1" {
 		parentNet, err := os.Open("/proc/self/ns/net")
 		if err != nil {
 			noNamespace(err)
@@ -166,7 +166,7 @@ func rearmParentDeath(parentPID int) error {
 // enterNamespace sets the namespaces up and becomes the tests' process, on the locked
 // thread. It returns only when it can't: why.
 func enterNamespace() error {
-	if os.Getenv("BEAM_E2E_SIM") == "1" {
+	if os.Getenv("RIMOKON_E2E_SIM") == "1" {
 		if err := verifyE2ENamespaceParent(e2eParentFD); err != nil {
 			return err
 		}
@@ -197,7 +197,7 @@ func enterNamespace() error {
 	if err := loopbackUp(); err != nil {
 		return fmt.Errorf("loopback: %w", err)
 	}
-	if os.Getenv("BEAM_E2E_SIM") == "1" {
+	if os.Getenv("RIMOKON_E2E_SIM") == "1" {
 		if err := allowE2EWakePorts(); err != nil {
 			return err
 		}
@@ -220,7 +220,7 @@ func enterNamespace() error {
 	}
 	// Under E2E, the simulator and external test tools must not retain or regain the
 	// capabilities that set up this private network.
-	if err := dropPowers(os.Getenv("BEAM_E2E_SIM") == "1"); err != nil {
+	if err := dropPowers(os.Getenv("RIMOKON_E2E_SIM") == "1"); err != nil {
 		return err
 	}
 	return syscall.Exec(self, os.Args, append(os.Environ(), stageVar+"=in"))

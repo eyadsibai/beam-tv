@@ -6,7 +6,7 @@ import (
 	"os"
 	"testing"
 
-	"github.com/eyadsibai/beam-tv/core/internal/contract"
+	"github.com/eyadsibai/rimokon/core/internal/contract"
 )
 
 // The live Linux command-line check exercises cast play. Both public

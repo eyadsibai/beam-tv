@@ -18,10 +18,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/py"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/discover"
+	"github.com/eyadsibai/rimokon/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/shared/discover"
+	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
 )
 
 const secret = "tok-3f9a1c0d5e7b4a2f"
@@ -357,7 +357,7 @@ func TestNothingSaysTheToken(t *testing.T) {
 	}
 	asJSON, _ := json.Marshal([]any{p, *p, p.Subtitles})
 	for _, said := range []string{fmt.Sprint(p, *p, p.Subtitles, s, *s), fmt.Sprintf("%+v %#v %+v %#v %+v", *p, *p, *p.Subtitles, *p.Subtitles, *s),
-		string(asJSON), beamlog.Redact("refused " + secret)} {
+		string(asJSON), rimokonlog.Redact("refused " + secret)} {
 		if strings.Contains(said, secret) {
 			t.Errorf("says the token: %s", said)
 		}

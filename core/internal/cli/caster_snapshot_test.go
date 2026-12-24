@@ -11,9 +11,9 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/eyadsibai/beam-tv/core/internal/device"
-	"github.com/eyadsibai/beam-tv/core/internal/mpris"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/device"
+	"github.com/eyadsibai/rimokon/core/internal/mpris"
+	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 )
 
 func TestCasterUsesOneSettingsSnapshot(t *testing.T) {

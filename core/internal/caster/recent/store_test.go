@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/testguard"
+	"github.com/eyadsibai/rimokon/core/internal/testguard"
 )
 
 func TestMain(m *testing.M) { testguard.Main(m) }
@@ -241,7 +241,7 @@ func TestRecentConcurrentWriters(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 			defer cancel()
 			c := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestRecentProcess$")
-			c.Env = append(os.Environ(), "BEAM_TEST_RECENT_CHILD="+filepath.Dir(s.dir))
+			c.Env = append(os.Environ(), "RIMOKON_TEST_RECENT_CHILD="+filepath.Dir(s.dir))
 			if err := c.Run(); err != nil {
 				t.Error(err)
 			}
@@ -260,7 +260,7 @@ func TestRecentConcurrentWriters(t *testing.T) {
 }
 
 func TestRecentProcess(t *testing.T) {
-	dir := os.Getenv("BEAM_TEST_RECENT_CHILD")
+	dir := os.Getenv("RIMOKON_TEST_RECENT_CHILD")
 	if dir == "" {
 		return
 	}

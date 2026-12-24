@@ -21,7 +21,7 @@ func TestE2ENamespaceRejectsUnprovenParentDescriptor(t *testing.T) {
 	defer regular.Close()
 	// A fabricated environment identity cannot make any invalid descriptor
 	// sufficient proof that network-local policy changes are safe.
-	t.Setenv("BEAM_E2E_PARENT_NETNS", "net:[not-the-real-parent]")
+	t.Setenv("RIMOKON_E2E_PARENT_NETNS", "net:[not-the-real-parent]")
 	for _, tc := range []struct {
 		name string
 		fd   int
@@ -39,8 +39,8 @@ func TestE2ENamespaceRejectsUnprovenParentDescriptor(t *testing.T) {
 }
 
 func TestE2ENamespaceLowPortsOnlyInVerifiedChild(t *testing.T) {
-	const child = "BEAM_E2E_POLICY_CHILD"
-	const witnessVar = "BEAM_E2E_POLICY_WITNESS"
+	const child = "RIMOKON_E2E_POLICY_CHILD"
+	const witnessVar = "RIMOKON_E2E_POLICY_WITNESS"
 	const policy = "/proc/sys/net/ipv4/ip_unprivileged_port_start"
 	if os.Getenv(child) == "1" {
 		if !E2ENetwork() {
@@ -85,7 +85,7 @@ func TestE2ENamespaceLowPortsOnlyInVerifiedChild(t *testing.T) {
 	})
 	witness := filepath.Join(t.TempDir(), "child-net")
 	said, err := Alone("^TestE2ENamespaceLowPortsOnlyInVerifiedChild$", child+"=1",
-		witnessVar+"="+witness, "BEAM_E2E_SIM=1", needVar+"=1")
+		witnessVar+"="+witness, "RIMOKON_E2E_SIM=1", needVar+"=1")
 	if err != nil {
 		t.Fatalf("private child failed: %v\n%s", err, said)
 	}

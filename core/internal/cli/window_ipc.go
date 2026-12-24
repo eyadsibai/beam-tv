@@ -16,9 +16,9 @@ import (
 	"slices"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/naming"
-	beamruntime "github.com/eyadsibai/beam-tv/core/internal/shared/runtime"
+	"github.com/eyadsibai/rimokon/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/shared/naming"
+	beamruntime "github.com/eyadsibai/rimokon/core/internal/shared/runtime"
 )
 
 // OpenWindow runs the app's native compatibility entry, a link to the Beam binary

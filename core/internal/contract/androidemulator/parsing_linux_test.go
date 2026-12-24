@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/eyadsibai/beam-tv/core/internal/contract"
+	"github.com/eyadsibai/rimokon/core/internal/contract"
 )
 
 func TestUIAndPairingCodeFixtures(t *testing.T) {
@@ -231,7 +231,7 @@ func TestKeptEmulatorConfigRejectsOtherTargets(t *testing.T) {
 }
 
 func TestSealedLoopbackGuard(t *testing.T) {
-	if os.Getenv("BEAM_ANDROID_EMULATOR_GUARD_CHECK") != "1" {
+	if os.Getenv("RIMOKON_ANDROID_EMULATOR_GUARD_CHECK") != "1" {
 		t.Skip("run explicitly inside a sealed loopback-only namespace")
 	}
 	if err := contract.CheckAndroidEmulatorNetwork(); err != nil {

@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/contract"
+	"github.com/eyadsibai/rimokon/core/internal/contract"
 )
 
 const noFetch = `globalThis.fetch = () => { throw new Error("network disabled in frontend tests"); };`

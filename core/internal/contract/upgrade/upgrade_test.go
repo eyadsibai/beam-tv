@@ -8,7 +8,7 @@
 //	gh release download v0.12.0 --pattern beam-linux-amd64 && chmod +x beam-linux-amd64
 //	RIMOKON_FROM=$PWD/beam-linux-amd64 go test -count=1 ./internal/contract/upgrade/
 //
-// BEAM_BIN is the new program, if not this tree's. Everything is a simulator on loopback.
+// RIMOKON_BIN is the new program, if not this tree's. Everything is a simulator on loopback.
 package upgrade
 
 import (
@@ -20,8 +20,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/contract"
-	"github.com/eyadsibai/beam-tv/core/internal/sim/lg"
+	"github.com/eyadsibai/rimokon/core/internal/contract"
+	"github.com/eyadsibai/rimokon/core/internal/sim/lg"
 )
 
 func TestMain(m *testing.M) { contract.Main(m, nil) }

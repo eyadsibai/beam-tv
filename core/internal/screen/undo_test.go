@@ -18,7 +18,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/device"
+	"github.com/eyadsibai/rimokon/core/internal/device"
 )
 
 // world is a desktop and a TV, all of it pretend: no program is run. Each call that may

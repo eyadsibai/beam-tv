@@ -6,8 +6,8 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/shared/jsonv"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/textfmt"
+	"github.com/eyadsibai/rimokon/core/internal/shared/jsonv"
+	"github.com/eyadsibai/rimokon/core/internal/shared/textfmt"
 )
 
 // secs is a wait in seconds, kept as cectv keeps it, so that the messages that name one

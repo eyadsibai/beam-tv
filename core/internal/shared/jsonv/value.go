@@ -15,7 +15,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/eyadsibai/beam-tv/core/internal/shared/textfmt"
+	"github.com/eyadsibai/rimokon/core/internal/shared/textfmt"
 )
 
 // JSON as Python's json module reads it: Load gives nil, bool, Number, string, []any and

@@ -9,9 +9,9 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/eyadsibai/beam-tv/core/internal/shared/jsonv"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/textfmt"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/weburl"
+	"github.com/eyadsibai/rimokon/core/internal/shared/jsonv"
+	"github.com/eyadsibai/rimokon/core/internal/shared/textfmt"
+	"github.com/eyadsibai/rimokon/core/internal/shared/weburl"
 )
 
 // The frozen inputs and expected results are the independent CPython transcript from

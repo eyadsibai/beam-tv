@@ -44,7 +44,7 @@ jobs:
 
       # Build the checkout's beam, as install.sh does
       - name: Build beam
-        run: cd core && go build -o ../.local/bin/beam ./cmd/beam
+        run: cd core && go build -o ../.local/bin/beam ./cmd/rimokon
 
       # Ubuntu 24.04 confines unprivileged user namespaces with AppArmor; the emulator's
       # network is one
@@ -68,13 +68,13 @@ jobs:
       # a device that died fails its tests instead of skipping them.
       - name: Beam against the simulated TVs and renderer
         env:
-          BEAM_EMU_REQUIRE: "1"
-          BEAM_CONTRACT_STRICT: "1"
+          RIMOKON_EMU_REQUIRE: "1"
+          RIMOKON_CONTRACT_STRICT: "1"
         run: |
           set -euo pipefail
           proof="$(mktemp "$RUNNER_TEMP/beam-emulator-helpers.XXXXXX")"
           trap 'rm -f -- "$proof"' EXIT
-          BEAM_BIN="$PWD/.local/bin/beam" scripts/tv-emulator run bash -c 'cd core && go test -race -count=1 -v ./internal/contract/emulator' | tee "$proof"
+          RIMOKON_BIN="$PWD/.local/bin/beam" scripts/tv-emulator run bash -c 'cd core && go test -race -count=1 -v ./internal/contract/emulator' | tee "$proof"
           for test in \
             TestEmulatorClientHomeDropsAmbientTargets \
             TestEmulatorClientNeedMissingDeviceVerdict \
@@ -144,7 +144,7 @@ jobs:
           sudo chmod a+rw "${adapters[@]}"
           ls -l "${adapters[@]}"
           for d in "${adapters[@]}"; do cec-ctl -d "$d" | sed -n '1,12p'; done
-          echo "BEAM_CEC_VIVID_IDENTITIES=$snapshot" >> "$GITHUB_ENV"
+          echo "RIMOKON_CEC_VIVID_IDENTITIES=$snapshot" >> "$GITHUB_ENV"
           echo "loaded=1" >> "$GITHUB_OUTPUT"
 
       - name: A TV on the bus
@@ -152,7 +152,7 @@ jobs:
         run: |
           tv="" player=""
           snapshot="$(bash .github/vivid-devices.sh cec)"
-          if [[ $snapshot != "$BEAM_CEC_VIVID_IDENTITIES" ]]; then
+          if [[ $snapshot != "$RIMOKON_CEC_VIVID_IDENTITIES" ]]; then
             echo "vivid CEC adapter identity changed"
             exit 1
           fi
@@ -232,18 +232,18 @@ jobs:
         id: cec_tools
         if: steps.vivid.outputs.loaded == '1'
         run: |
-          (cd core && go build -o ../.local/bin/beam ./cmd/beam)
+          (cd core && go build -o ../.local/bin/beam ./cmd/rimokon)
           # cec-client from nixpkgs: Ubuntu's libcec is built without the Linux CEC framework
           libcec=$(nix build --no-link --print-out-paths --inputs-from . "nixpkgs#libcec^bin")
           export PATH="$libcec/bin:$PATH"
           cec-client -l || true
           echo "$libcec/bin" >> "$GITHUB_PATH"
-          echo "BEAM_BIN=$GITHUB_WORKSPACE/.local/bin/beam" >> "$GITHUB_ENV"
+          echo "RIMOKON_BIN=$GITHUB_WORKSPACE/.local/bin/beam" >> "$GITHUB_ENV"
 
       - name: Native vivid CEC contracts
         if: ${{ !cancelled() && steps.cec_tools.outcome == 'success' }}
         env:
-          BEAM_CEC_VIVID: "1"
+          RIMOKON_CEC_VIVID: "1"
         run: cd core && go test -race -count=1 -v ./internal/contract/cecvivid
 
       - name: Logs

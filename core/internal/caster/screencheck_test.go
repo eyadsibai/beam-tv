@@ -12,7 +12,7 @@ import (
 
 func TestScreenPatternMedia(t *testing.T) {
 	if _, err := exec.LookPath("ffmpeg"); err != nil {
-		if os.Getenv("BEAM_CONTRACT_STRICT") == "1" {
+		if os.Getenv("RIMOKON_CONTRACT_STRICT") == "1" {
 			t.Fatal(err)
 		}
 		t.Skip("real pattern test needs FFmpeg")
