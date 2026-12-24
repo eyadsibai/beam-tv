@@ -30,7 +30,7 @@ func (p *queuePlayer) Poll() {
 		p.catchUp()
 		return
 	}
-	if p.state != "starting" && p.state != "playing" && p.state != "paused" {
+	if p.state != "starting" && p.state != "playing" && p.state != "paused" || p.attempt != nil && p.attempt.again {
 		return
 	}
 	now := p.now()

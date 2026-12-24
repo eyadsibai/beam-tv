@@ -93,6 +93,7 @@ type attempt struct {
 	sent      *Sent
 	base      string
 	closeDoor func()
+	again     bool // the TV didn't take it, has nothing of it, and gets it once more soon
 }
 
 const (
@@ -457,6 +458,9 @@ func (p *queuePlayer) seek(where string) error {
 		p.pos.goesTo(math.Floor(to)) // where its address has it start, and its subtitles
 		p.give(p.attempt)
 		p.on.offset = p.pos.at
+		if p.attempt.again { // it starts from there then
+			return nil
+		}
 		if p.load() {
 			p.heard.idles, p.heard.unknowns = 0, 0
 			p.set("starting", "Jumping…")

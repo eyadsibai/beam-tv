@@ -370,9 +370,23 @@ func (m *member) load(joining bool) error {
 	if late != "" {
 		g.log("INFO", late)
 	}
+	again := m.tv.late
+	m.tv.late = false
 	if err := m.tv.screen.load(h); err != nil {
 		if m.jumps() { // what it was handed is gone already
 			return m.load(false)
+		}
+		var no *notTaken
+		if again && errors.As(err, &no) { // as queuePlayer.loadAgain: once more, after a moment
+			g.log("WARN", "broadcast: "+m.name+"'s player has only just come up and didn't take the video ("+no.why+"); giving it once more")
+			m.set("starting", "Starting on the TV…")
+			if !pause(g.ctx, g.finder.settle) {
+				return g.ctx.Err()
+			}
+			if err := m.hold(); err != nil {
+				return err
+			}
+			return m.load(joining)
 		}
 		if m.cast() {
 			err = errors.New("The Cast device refused the video: " + err.Error())

@@ -179,6 +179,16 @@ func (s *Sim) dmrControl(w http.ResponseWriter, r *http.Request, service string)
 		return
 	}
 	s.actions = append(s.actions, action)
+	if action == "SetAVTransportURI" && s.noLoads > 0 {
+		s.noLoads--
+		fault := s.loadFault
+		s.mu.Unlock()
+		if fault == PlayLost {
+			panic(http.ErrAbortHandler)
+		}
+		simkit.Reply(w, 500, "text/xml", simkit.Fault(701, "Transition not available"))
+		return
+	}
 	status, reply, slow := 0, "", time.Duration(0)
 	if service == "AVTransport" {
 		slow = s.loading.slow(s.opts.LoadTransition, time.Now())
