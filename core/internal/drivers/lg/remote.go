@@ -305,12 +305,14 @@ func (r *remote) keys(ctx context.Context, keys []string) (quit bool, err error)
 				return press(r.sock, remoteKeys[k])
 			})
 		}
-		if errors.Is(err, device.ErrVolumePolicy) {
+		if errors.Is(err, device.ErrVolumePolicy) || errors.Is(err, device.ErrUnreachable) {
 			select {
 			case <-r.tv.done: // that's why the level wasn't known: the limits refused nothing
 				return false, r.tv.gone()
 			default:
 			}
+		}
+		if errors.Is(err, device.ErrVolumePolicy) {
 			r.show(err.Error())
 			continue
 		}

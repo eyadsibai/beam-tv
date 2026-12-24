@@ -480,10 +480,16 @@ func unknownVolume(cap int) error {
 	return volumePolicyError(fmt.Sprintf("volume limit is %d right now; can't safely increase or unmute without a known level", cap))
 }
 
+// knownLevel is the level, or why it isn't made louder: a TV that can't be reached is said to be
+// that (ErrUnreachable, as its driver says it), and whatever else kept the level from being
+// read is the limits' refusal. Nothing is sent either way.
 func knownLevel(ctx context.Context, read volumeReader, cap int) (int, error) {
 	vol, err := read(ctx)
 	if ctx.Err() != nil {
 		return 0, ctx.Err()
+	}
+	if errors.Is(err, ErrUnreachable) {
+		return 0, err
 	}
 	if err != nil || !vol.Known || vol.Level < 0 || vol.Level > 100 {
 		return 0, unknownVolume(cap)
@@ -638,6 +644,9 @@ func (target AudioTarget) ToggleMute(ctx context.Context, read func(context.Cont
 		}
 		if err == nil && muteKnown && !vol.Muted {
 			return send(true, true)
+		}
+		if errors.Is(err, ErrUnreachable) {
+			return err
 		}
 		if err != nil || !vol.Known || vol.Level < 0 || vol.Level > 100 {
 			return unknownVolume(cap)

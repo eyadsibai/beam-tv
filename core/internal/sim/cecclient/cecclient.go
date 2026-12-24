@@ -18,6 +18,7 @@
 //	CEC_STUB_SELF         the logical address libcec claims; default 4 (playback device 1)
 //	CEC_STUB_OPEN         fail: the adapter can't be opened
 //	CEC_STUB_HANG         open, list (-l), or a command (pow, tx, ...): hang there, as on a stuck bus
+//	CEC_STUB_END          a command (pow, gas, ...): it ends there, as when it crashes
 //	CEC_STUB_VERSION      libcec's version; default 7.1.1. Before 7.1.1 there's no `gas`
 //	CEC_STUB_VOL_STEP     how far volup and voldown move the audio system's volume; default 2
 //	                      (0: a volume that's stuck)
@@ -199,6 +200,9 @@ func Main(argv []string) int {
 		cmd, arg, _ := strings.Cut(line, " ")
 		if cmd != "" && cmd == hangAt {
 			hang()
+		}
+		if cmd != "" && cmd == os.Getenv("CEC_STUB_END") {
+			return 1
 		}
 		if cmd == "q" { // the real one closes the connection and exits
 			return 0

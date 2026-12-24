@@ -338,7 +338,7 @@ func search(ctx context.Context, host, st string, port int, addrs map[string]boo
 	req := "M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\n" +
 		"MX: 2\r\nST: " + st + "\r\n\r\n"
 	if _, err := conn.WriteToUDP([]byte(req), dst); err != nil {
-		return nil, fmt.Errorf("can't reach %s: %s", host, reasonFor(err))
+		return nil, device.Wrap(device.ErrUnreachable, fmt.Sprintf("can't reach %s: %s", host, reasonFor(err)), err)
 	}
 	wait := time.NewTimer(3 * time.Second)
 	defer wait.Stop()
