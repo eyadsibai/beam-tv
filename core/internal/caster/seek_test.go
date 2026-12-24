@@ -96,7 +96,7 @@ var followers = []struct {
 		k := newTable(t)
 		tv := playingTo12(t, k, kind)
 		k.after(graceLoad)
-		tv.length, k.length, tv.at = 7200, 7200, from
+		tv.length, k.on.length, tv.at = 7200, 7200, from
 		k.after(0)
 		k.after(time.Second)
 		tv.at++
@@ -119,13 +119,13 @@ var followers = []struct {
 		g := &broadcast{now: func() time.Time { return now }, ctx: context.Background(), changed: func() {}, formats: map[bool]*format{false: {}},
 			log: func(string, string) {}}
 		screen := &stage{say: looked{state: "PLAYING"}, at: from, length: 7200}
-		m := &member{g: g, tv: tv{screen: screen, lg: kind == "lg"}, kind: kind, via: "dlna", state: "playing", mode: "direct", at: from, seen: now, length: 7200}
+		m := &member{g: g, tv: tv{screen: screen, lg: kind == "lg"}, kind: kind, via: "dlna", state: "playing", on: memberOn{mode: "direct", length: 7200}, pos: memberPosition{at: from, seen: now}}
 		g.members = []*member{m}
 		m.look()
 		now = now.Add(time.Second)
 		screen.at++
 		m.look()
-		g.from, m.jump = to, true
+		g.from, m.order.jump = to, true
 		if err := m.catchUp(); err != nil {
 			t.Fatal(err)
 		}
@@ -144,7 +144,7 @@ var followers = []struct {
 					if forward(where) {
 						by += m.where()
 					}
-					g.from, m.jump = by, true
+					g.from, m.order.jump = by, true
 				} else {
 					g.paused, g.pauses = cmd == "pause", g.pauses+1
 				}

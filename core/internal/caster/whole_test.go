@@ -42,7 +42,7 @@ func convertedInTheQueue(t *testing.T, kind string) converted {
 	k.do("seek", nil, "+30")
 	return converted{pass: func(d time.Duration) { k.clock = k.clock.Add(d) }, look: look, do: func(cmd string) { k.do(cmd, nil) },
 		shows: func() float64 { return float64(k.shows()) }, sure: k.sure,
-		start: func() (float64, []float64) { return k.offset, starts(t, tv.last) }}
+		start: func() (float64, []float64) { return k.on.offset, starts(t, tv.last) }}
 }
 
 func convertedInABroadcast(t *testing.T, kind string) converted {
@@ -50,7 +50,7 @@ func convertedInABroadcast(t *testing.T, kind string) converted {
 	screen := &stage{length: 7200}
 	g := &broadcast{now: func() time.Time { return now }, ctx: context.Background(), changed: func() {}, server: &Server{}, log: func(string, string) {},
 		formats: map[bool]*format{false: {video: &prepared{length: 7200, convert: &Conversion{}, subs: "old.srt"}}}}
-	m := &member{g: g, tv: tv{screen: screen, lg: kind == "lg"}, kind: kind, via: "dlna", state: "playing", mode: "stream"}
+	m := &member{g: g, tv: tv{screen: screen, lg: kind == "lg"}, kind: kind, via: "dlna", state: "playing", on: memberOn{mode: "stream"}}
 	g.members = []*member{m}
 	g.seekTo(130.7, nil)
 	if err := m.catchUp(); err != nil {
@@ -66,7 +66,7 @@ func convertedInABroadcast(t *testing.T, kind string) converted {
 		},
 		shows: func() float64 { return math.Floor(m.shown()) }, sure: m.sure,
 		start: func() (float64, []float64) {
-			return m.offset, append(starts(t, screen.last), g.formats[false].sent.Shared.at)
+			return m.on.offset, append(starts(t, screen.last), g.formats[false].sent.Shared.at)
 		}}
 }
 

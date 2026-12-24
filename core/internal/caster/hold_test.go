@@ -183,12 +183,12 @@ type followed struct {
 // playerAt is the queue's player with an LG playing at 500 s, or a conversion there.
 func playerAt(t *testing.T, stream bool) followed {
 	k, tv := midPlayAt(t, 500)
-	tv.length, k.length = 1e6, 1e6
+	tv.length, k.on.length = 1e6, 1e6
 	fetch := &Fetch{First: k.clock.Add(-time.Minute), Last: k.clock, Bytes: 1}
 	if stream {
 		was := k.attempt.sent
 		t.Cleanup(func() { k.attempt.sent = was })
-		k.mode, k.attempt.sent = "stream", &Sent{fetches: map[string]*Fetch{flowFixtureIP: fetch}}
+		k.on.mode, k.attempt.sent = "stream", &Sent{fetches: map[string]*Fetch{flowFixtureIP: fetch}}
 	}
 	return followed{tv: tv,
 		do: func(cmd string, to float64) {
@@ -199,17 +199,17 @@ func playerAt(t *testing.T, stream bool) followed {
 			k.do(cmd, nil)
 		},
 		look:   func() { fetch.Last, fetch.Bytes = k.clock.Add(time.Second), fetch.Bytes+1024; k.after(time.Second) },
-		settle: func() bool { return k.clock.After(k.graceEnd) },
+		settle: func() bool { return k.clock.After(k.heard.graceEnd) },
 		at:     func() (float64, float64) { return number(k.Status().State.Get("position")), k.where() },
 		sure:   k.sure,
 		stand: func() {
 			tv.at = 0
-			k.goesTo(0)
-			k.stand = k.clock.Add(-7 * time.Second)
-			k.runsFrom, k.wentOn = k.stand, time.Time{}
+			k.pos.goesTo(0)
+			k.pos.stand = k.clock.Add(-7 * time.Second)
+			k.pos.runsFrom, k.heard.wentOn = k.pos.stand, time.Time{}
 		},
 		doing:  func() string { return k.state },
-		counts: func() (bool, bool, bool) { return !k.midRun.IsZero(), k.held, k.stuck },
+		counts: func() (bool, bool, bool) { return !k.pos.midRun.IsZero(), k.pos.held, k.heard.stuck },
 		cast:   func() { k.tv.via, k.tv.lg = "chromecast", false },
 		pass:   func(d time.Duration) { k.clock = k.clock.Add(d) },
 	}
@@ -222,17 +222,17 @@ func memberAt(_ *testing.T, stream bool) followed {
 	g := &broadcast{now: func() time.Time { return now }, ctx: context.Background(), changed: func() {},
 		formats: map[bool]*format{false: {sent: &Sent{fetches: map[string]*Fetch{flowFixtureIP: fetch}}}}}
 	screen := &stage{say: looked{state: "PLAYING"}, at: 500, length: 1e6}
-	m := &member{g: g, tv: tv{screen: screen}, kind: "lg", via: "dlna", state: "playing", mode: "direct",
-		at: 500, seen: now, length: 1e6, ips: []string{flowFixtureIP}}
+	m := &member{g: g, tv: tv{screen: screen}, kind: "lg", via: "dlna", state: "playing", on: memberOn{mode: "direct", length: 1e6},
+		pos: memberPosition{at: 500, seen: now}, device: memberDevice{ips: []string{flowFixtureIP}}}
 	if stream {
-		m.mode = "stream"
+		m.on.mode = "stream"
 	}
-	m.clock.observe(499, now)
+	m.heard.clock.observe(499, now)
 	return followed{tv: screen,
 		do: func(cmd string, to float64) {
 			switch cmd {
 			case "seek":
-				g.from, m.jump = to, true
+				g.from, m.order.jump = to, true
 			default:
 				g.paused = cmd == "pause"
 				g.pauses++
@@ -246,16 +246,16 @@ func memberAt(_ *testing.T, stream bool) followed {
 			fetch.Last, fetch.Bytes = now, fetch.Bytes+1024
 			m.look()
 		},
-		settle: func() bool { return now.After(m.graceEnd) },
+		settle: func() bool { return now.After(m.heard.graceEnd) },
 		at:     func() (float64, float64) { return m.shown(), m.where() },
 		sure:   m.sure,
 		stand: func() {
 			screen.at = 0
-			m.at, m.ahead, m.stand, m.wentOn = 0, 0, now.Add(-7*time.Second), time.Time{}
-			m.seen = m.stand
+			m.pos.at, m.pos.ahead, m.pos.stand, m.heard.wentOn = 0, 0, now.Add(-7*time.Second), time.Time{}
+			m.pos.seen = m.pos.stand
 		},
 		doing:  func() string { return m.state },
-		counts: func() (bool, bool, bool) { return !m.midRun.IsZero(), m.held, m.stuck },
+		counts: func() (bool, bool, bool) { return !m.pos.midRun.IsZero(), m.pos.held, m.heard.stuck },
 		cast:   func() { m.via, m.kind = "chromecast", "chromecast" },
 		pass:   func(d time.Duration) { now = now.Add(d) },
 	}
@@ -569,8 +569,8 @@ func TestABroadcastLGsStandAfterAnEarlierHold(t *testing.T) {
 	now := stand
 	g := &broadcast{now: func() time.Time { return now }, ctx: context.Background(), changed: func() {}, formats: map[bool]*format{false: {}}}
 	screen := &stage{say: looked{state: "PLAYING"}, at: 11}
-	m := &member{g: g, tv: tv{screen: screen}, kind: "lg", via: "dlna", state: "playing", mode: "direct", at: 11, seen: now, length: 600}
-	m.clock.observe(10, now)
+	m := &member{g: g, tv: tv{screen: screen}, kind: "lg", via: "dlna", state: "playing", on: memberOn{mode: "direct", length: 600}, pos: memberPosition{at: 11, seen: now}}
+	m.heard.clock.observe(10, now)
 	look := func(state string, looks int) {
 		for range looks {
 			now = now.Add(time.Second)
@@ -581,12 +581,12 @@ func TestABroadcastLGsStandAfterAnEarlierHold(t *testing.T) {
 	look("PLAYING", 1)
 	look("LG_TRANSITIONING", 4)
 	look("PLAYING", 1)
-	if !m.held {
+	if !m.pos.held {
 		t.Fatal("status doesn't hold")
 	}
 	m.starting() // loaded again, and it plays, its clock at 0:00
-	screen.at, m.graceEnd = 0, now
-	m.do(func() { m.state, m.at, m.seen, m.stand = "playing", 0, now, now })
+	screen.at, m.heard.graceEnd = 0, now
+	m.do(func() { m.state, m.pos.at, m.pos.seen, m.pos.stand = "playing", 0, now, now })
 	look("PLAYING", 6)
 	look("PAUSED_PLAYBACK", 1)
 	if got := m.shown(); m.state != "paused" || got != 7 {

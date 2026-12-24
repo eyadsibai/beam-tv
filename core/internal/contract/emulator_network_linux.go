@@ -208,9 +208,9 @@ func verifyEmulatorLayout(links []labLink, routes []labRoute, answers func(strin
 }
 
 // CheckEmulatorNetwork refuses to run against the host's network even if someone
-// sets BEAM_LIVINGROOM, supplies a stale pid file, or changes the emulator layout.
+// sets RIMOKON_LIVINGROOM, supplies a stale pid file, or changes the emulator layout.
 func CheckEmulatorNetwork() error {
-	if os.Getenv("BEAM_LIVINGROOM") != "1" {
+	if os.Getenv("RIMOKON_LIVINGROOM") != "1" {
 		return fmt.Errorf("run the emulator tests through scripts/tv-emulator run")
 	}
 	for key, want := range map[string]string{

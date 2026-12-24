@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/eyadsibai/rimokon/core/internal/contract"
+	"github.com/eyadsibai/rimokon/core/internal/shared/installhint"
 )
 
 func appHome(t *testing.T) *contract.Home {
@@ -145,10 +146,10 @@ func TestNativeWindowMissingQuickshell(t *testing.T) {
 		{"cast", []string{"cast", "--window", "--check"}},
 		{"cast", []string{"gui"}},
 	} {
-		h.Beam(tc.args...).Want(4, "", "beam: the "+tc.window+" window needs Quickshell (the qs command); install it from your distribution (Arch: pacman -S quickshell)\n")
+		h.Beam(tc.args...).Want(4, "", "beam: the "+tc.window+" window needs Quickshell (the qs command): "+installhint.QuickshellHint()+"\n")
 	}
 	h.File("bin/qs", "#!/bin/sh\nexit 0\n", 0o600)
-	h.Beam("gui").Want(4, "", "beam: the cast window needs Quickshell (the qs command); install it from your distribution (Arch: pacman -S quickshell)\n")
+	h.Beam("gui").Want(4, "", "beam: the cast window needs Quickshell (the qs command): "+installhint.QuickshellHint()+"\n")
 }
 
 func TestNativeWindowAlias(t *testing.T) {

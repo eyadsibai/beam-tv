@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/shared/installhint"
 	"github.com/eyadsibai/rimokon/core/internal/shared/naming"
 	beamruntime "github.com/eyadsibai/rimokon/core/internal/shared/runtime"
 )
@@ -44,7 +45,7 @@ func OpenWindow(args []string) int {
 			return launchWindow(context.Background(), dir, args[0], args[1:], windowDevice{}, os.Environ(), windowToolBin(dir, invocationPath(), executablePath()), os.Stdout, os.Stderr)
 		}
 	}
-	fmt.Fprintln(os.Stderr, naming.Command()+": the remote app isn't installed (share/beam-tv/apps/linux); update or reinstall Rimokon")
+	fmt.Fprintln(os.Stderr, naming.Command()+": "+missingWindowApp)
 	return 5
 }
 
@@ -54,7 +55,7 @@ func launchWindow(ctx context.Context, dir, window string, args []string, device
 		qs, err = exec.LookPath("quickshell")
 	}
 	if err != nil {
-		fmt.Fprintf(stderr, "%s: the %s window needs Quickshell (the qs command); install it from your distribution (Arch: pacman -S quickshell)\n", naming.Command(), window)
+		fmt.Fprintf(stderr, "%s: the %s window needs Quickshell (the qs command): %s\n", naming.Command(), window, installhint.QuickshellHint())
 		return 4
 	}
 	call := "open"

@@ -17,9 +17,9 @@ restoration after each journey and after signals.
 
 | Mode | Additional environment flags |
 | --- | --- |
-| Directed LG, 21 journeys | `RIMOKON_E2E_WOL=1` (IPv4 and saved unicast MAC required) |
+| Directed LG, 22 journeys | `RIMOKON_E2E_WOL=1` (IPv4 and saved unicast MAC required) |
 | Directed Sonos, 8 journeys | `RIMOKON_E2E_SPEAKER=<saved Sonos name>` with an already-on LG |
-| Generic LG, 36 journeys | `RIMOKON_E2E_GENERIC=1`; LG must already be on if WOL is not authorized |
+| Generic LG, 37 journeys | `RIMOKON_E2E_GENERIC=1`; LG must already be on if WOL is not authorized |
 
 The generic mode retains the simulator-only skips and additionally supports
 separately authorized journeys. Each requires its own flag:
@@ -162,6 +162,12 @@ after a wake.
   from it for the 4 s it doesn't believe the TV after a seek (#645; before, it
   held the bare target, which the check also allows). Then `cast stop` must
   bring back the app from before.
+- `cast_a_broadcast_and_stop` casts the 75-second clip with `--to` this TV, as
+  a broadcast to one TV. `cast status` must have it alone in the group, playing
+  and leading, and follow the clock as above. After `seek 30` it must read where
+  it should, after `cast resync` be within 3 s of where it was, and hold its
+  place for 6 s of `cast pause`. It must go on from there after `cast resume`,
+  and `cast stop` must bring back the app from before.
 - `cast_a_queue_next_jump_and_prev` casts two such clips, then runs `cast next`,
   `cast jump 1`, and `cast next` then at once `cast prev` (which restarts a
   video it has played 10 s of, instead of going back). After each of next,

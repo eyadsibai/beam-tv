@@ -166,14 +166,6 @@ type Video struct {
 	Live                        bool
 }
 
-// Load has the app at transport (the Default Media Receiver) play v, shaped as
-// pychromecast's play_media: a RefusedError when the app refuses it. The links hold the
-// caster's token, so no error or log line may have them.
-func (c *Conn) Load(ctx context.Context, transport string, v Video) error {
-	_, err := c.sessionRequest(ctx, transport, loadPayload(v))
-	return err
-}
-
 func loadPayload(v Video) Payload {
 	metadata := Payload{}
 	if v.Title != "" {

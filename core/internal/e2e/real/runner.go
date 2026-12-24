@@ -467,7 +467,7 @@ func (r *runner) start(ctx context.Context, args []string, overrides map[string]
 		// The one message after a refusal, on purpose: the run's own
 		// caster, reached through the scratch's runtime directory, is told
 		// to quit. As it quits it stops its video on the device at that
-		// address (player.go's halt), as it was already driving it. Left
+		// address (start.go's halt), as it was already driving it. Left
 		// running, the caster would go on driving that device after the
 		// run, and on a Mac nothing would stop it.
 		return r.procs.start(ctx, []string{r.beam, "cast", "quit"}, environment(r.env), streams)
