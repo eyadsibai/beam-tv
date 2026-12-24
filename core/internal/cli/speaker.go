@@ -135,7 +135,7 @@ func (c *speakerCommand) vol(ctx context.Context, args []string) int {
 // askSpeaker asks the speaker for beam status, on the side: its answer comes on said, empty
 // when it has none (a failure is reported as a part missing, and only logged), or when no
 // speaker is picked or linked. The second result reports native play/pause support.
-func (b *command) askSpeaker(ctx context.Context) (<-chan device.SpeakerStatus, bool) {
+func (b *command) askSpeaker(ctx context.Context) (<-chan device.SpeakerStatus, bool, device.Speaker) {
 	ch := make(chan device.SpeakerStatus, 1)
 	cfg, ok := speakerOf(b.spk)
 	var c *speakerCommand
@@ -147,7 +147,7 @@ func (b *command) askSpeaker(ctx context.Context) (<-chan device.SpeakerStatus, 
 	}
 	if !ok || c.setup != nil {
 		ch <- device.SpeakerStatus{}
-		return ch, false
+		return ch, false, nil
 	}
 	go func() {
 		st, err := c.sp.Status(ctx)
@@ -156,7 +156,7 @@ func (b *command) askSpeaker(ctx context.Context) (<-chan device.SpeakerStatus, 
 		}
 		ch <- st
 	}()
-	return ch, speakerCanPlayPause(cfg.Kind, c.sp)
+	return ch, speakerCanPlayPause(cfg.Kind, c.sp), c.sp
 }
 
 // speakerCanPlayPause reports whether Beam has native transport commands for

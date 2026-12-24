@@ -270,7 +270,9 @@ func TestStatus(t *testing.T) {
 	fresh(t, living)
 	tv := newFakeTV(t)
 	ctx := context.Background()
-	st, err := connect(t, tv.driver()).Status(ctx)
+	d := tv.driver()
+	d.mac = "" // as living has none saved
+	st, err := connect(t, d).Status(ctx)
 	if err != nil || st.Name != "[TV] Q60 QE55" || st.Power != "on" || !st.Volume.Known || st.Volume.Level != 15 ||
 		!st.Answered.Power || !st.Answered.Volume || st.Answered.App {
 		t.Errorf("on: %+v, %v", st, err)
@@ -295,7 +297,7 @@ func TestStatus(t *testing.T) {
 	}
 	// the volume's failure is dlna's, in its voice
 	tv.set(func() { tv.info = "" })
-	d := tv.driver()
+	d = tv.driver()
 	d.volume = func(ctx context.Context, host string) (int, bool, error) { return 0, false, errors.New("no answer") }
 	var te *device.ToolError
 	if _, err = connect(t, d).Status(ctx); !errors.As(err, &te) || err.Error() != "dlna: no answer" {

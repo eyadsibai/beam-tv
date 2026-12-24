@@ -10,14 +10,15 @@ import (
 )
 
 func (s *session) audioTarget(host string) device.AudioTarget {
-	return device.AudioTarget{Output: "tv", Info: device.Info{Kind: "samsung", Name: s.d.info.Name, Host: host}, Settings: s.audioSettings}
+	return device.AudioTarget{Output: "tv", Info: device.Info{Kind: "samsung", Name: s.d.info.Name, Host: host},
+		ConfirmedName: s.d.followed(host), Settings: s.audioSettings}
 }
 
 // policyVolume is the level for the volume limits, over DLNA. A level that isn't known says
 // nothing about the TV by itself (many answer DLNA only now and then), so what else is known of
 // it decides whether it can't be reached: the remote's connection, or else its REST API.
 func (s *session) policyVolume(ctx context.Context) (device.Volume, error) {
-	host, err := s.d.address()
+	host, err := s.d.where(ctx)
 	if err != nil {
 		return device.Volume{}, err
 	}
@@ -47,7 +48,7 @@ func (s *session) policyKey(ctx context.Context, code string, hold bool, send fu
 	default:
 		return send()
 	}
-	host, err := s.d.address()
+	host, err := s.d.where(ctx)
 	if err != nil {
 		return err
 	}
@@ -81,7 +82,7 @@ func (s *session) checkAudioKey(ctx context.Context, cmd, code string) error {
 	if code != "KEY_VOLUP" && code != "KEY_MUTE" {
 		return nil
 	}
-	host, err := s.d.address()
+	host, err := s.d.where(ctx)
 	if err != nil {
 		return err
 	}
@@ -101,7 +102,7 @@ func (s *session) checkHeldAudioKey(ctx context.Context, code string) error {
 	if code != "KEY_VOLUP" && code != "KEY_MUTE" {
 		return nil
 	}
-	host, err := s.d.address()
+	host, err := s.d.where(ctx)
 	if err != nil {
 		return err
 	}

@@ -112,15 +112,19 @@ func nameTaken(name string, old *config.Dict, d discover.Device) string {
 	if host := old.Value("host"); host != "" {
 		is += " at " + discover.Clean(host)
 	}
-	if kind == d.Kind && (kind != "lg" || old.Value("host") != d.IP) {
+	if kind == d.Kind && (!toldApart(kind) || old.Value("host") != d.IP) {
 		return fmt.Sprintf("%s is already saved (%s). Is this the same TV, at a new address?", name, is)
 	}
 	return fmt.Sprintf("you already have a TV named %s (%s). Replace it with this one?", name, is)
 }
 
-// compareTV recognises a saved TV that moved. For an LG replacement at
-// the same address, keep the MAC observed before asking for approval.
-// Pairing checks that identity again on the actual connection.
+// toldApart says whether a TV of this kind is refused at its address once another MAC address is
+// saved for it, so that the one replacing it can't keep that one.
+func toldApart(kind string) bool { return kind == "lg" || kind == "samsung" }
+
+// compareTV recognises a saved TV that moved. For an LG's or a Samsung's replacement
+// at the same address, keep the MAC observed before asking for approval. Pairing checks
+// an LG's identity again on the actual connection, and saves the one a Samsung gives.
 func compareTV(old *config.Dict, d discover.Device) (same bool, replacementMAC string) {
 	if old == nil || old.Value("kind") != d.Kind {
 		return false, ""
@@ -136,7 +140,7 @@ func compareTV(old *config.Dict, d discover.Device) (same bool, replacementMAC s
 	if discover.SameMAC(saved, seen) {
 		return true, ""
 	}
-	if d.Kind == "lg" && old.Value("host") == d.IP && config.NormMAC(saved) != "" && config.NormMAC(seen) != "" {
+	if toldApart(d.Kind) && old.Value("host") == d.IP && config.NormMAC(saved) != "" && config.NormMAC(seen) != "" {
 		return false, seen
 	}
 	return false, ""
