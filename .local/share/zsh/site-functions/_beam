@@ -244,7 +244,8 @@ _beam_main() {
     help) (( n == 1 )) && compadd -- ${(f)"$(command beam --complete help 2>/dev/null </dev/null)"} ;;
     use|forget) (( n == 1 )) && compadd -- ${(f)"$(_beam_tvs)"} ;;
     link) (( n == 1 )) && compadd -- ${(f)"$(_beam_speakers)"} none ;;
-    discover|adapters|doctor|status) compadd -- --json ;;
+    discover|adapters|doctor) compadd -- --json ;;
+    status) compadd -- --all --json ;;
     explain) (( n == 1 )) && compadd -- --json ;;
     apps) compadd -- --json --refresh --all ;;
     logs) compadd -- -f -n --component --level --bundle --keep-ips --debug-on --debug-off --path ;;
