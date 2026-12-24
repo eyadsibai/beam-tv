@@ -2,12 +2,15 @@ package lg
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -15,6 +18,7 @@ import (
 
 	"github.com/eyadsibai/rimokon/core/internal/device"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/shared/discover"
 	"github.com/eyadsibai/rimokon/core/internal/shared/pair"
 	"github.com/eyadsibai/rimokon/core/internal/shared/ws/wstest"
 	lgsim "github.com/eyadsibai/rimokon/core/internal/sim/lg"
@@ -312,5 +316,82 @@ func TestRelocation187InventoryKeepsReadsTogether(t *testing.T) {
 	st := d.Inventory(ctx, device.Config{Name: "den", Kind: "lg", Host: old})
 	if st.Power != "Active" || st.Volume == nil || *st.Volume != sim.State().Volume {
 		t.Error("split the power and volume reads between two TVs")
+	}
+}
+
+// The TV is off, and another LG has its address. Woken for a message, it comes up at a new one:
+// the message goes there, and the other LG gets nothing, the key least of all.
+func TestRelocation187WakeForMessage(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("each TV needs a loopback address of its own")
+	}
+	for _, tc := range []struct {
+		name           string
+		direct, search bool
+		follows        bool
+	}{
+		{"found by its name", false, true, true},
+		{"the exact address only", true, true, false},
+		{"discovery off", false, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sims := make([]*lgsim.Sim, 2)
+			for i := range sims {
+				sim, err := lgsim.Start(lgsim.Options{PromptTime: time.Millisecond})
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer sim.Close()
+				sims[i] = sim
+			}
+			right, other := sims[0], sims[1]
+			d := relocationLG(t, right.Host(), lgsim.DefaultMAC)
+			t.Setenv("BEAM_TEST_NO_WOL", "1")
+			network(t, "", map[string]string{right.Host(): lgsim.DefaultMAC, other.Host(): "aa:bb:cc:dd:ee:ff"})
+			oldEvery, oldSettle := wakeEvery, messageSettle
+			t.Cleanup(func() { wakeEvery, messageSettle = oldEvery, oldSettle })
+			wakeEvery, messageSettle = 10*time.Millisecond, 10*time.Millisecond
+			knock = func(host string) bool { return discover.Knock(host, "3001", time.Second) }
+			var on atomic.Bool
+			lookUp = func(string) string { // every LG answers to the same name
+				if on.Load() {
+					return right.Host()
+				}
+				return other.Host()
+			}
+			s, err := d.Connect(t.Context(), device.PairIfNeeded)
+			if err != nil {
+				t.Fatal(err)
+			}
+			s.Close()
+			d.conf.host = other.Host()
+			if tc.search { // the lookup, the neighbours and the wake packet are all stood in for above
+				t.Setenv("BEAM_NO_DISCOVERY", "0")
+			}
+			right.Set(map[string]any{"power": "off"})
+			before := other.State()
+			var said []string
+			err = d.WakeForMessage(t.Context(), tc.direct, func(msg string) {
+				said = append(said, msg)
+				right.Set(map[string]any{"power": "on"})
+				on.Store(true)
+			})
+			if tc.follows {
+				if err != nil || !slices.Equal(said, []string{wakingUp}) {
+					t.Fatalf("%v, said %q", err, said)
+				}
+				if err := d.Notify(t.Context(), "hello"); err != nil {
+					t.Error(err)
+				}
+				if got := right.State().Toasts; !slices.Equal(got, []string{"hello"}) {
+					t.Errorf("shown: %q", got)
+				}
+			} else if !errors.Is(err, errOtherLG) || said != nil {
+				t.Errorf("%v, said %q", err, said)
+			}
+			if after := other.State(); after.Registrations != before.Registrations || after.Prompts != before.Prompts || len(after.Toasts) != 0 {
+				t.Error("the other LG was asked to register")
+			}
+		})
 	}
 }
