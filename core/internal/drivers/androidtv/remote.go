@@ -65,52 +65,149 @@ func (d *Driver) Remote(ctx context.Context, tty *os.File, out io.Writer) error 
 // keysFrom presses the keys, as remoteKeys says, and types a line after t, until a quit or the
 // end of input (nil: EIO, a terminal that went away, is one too), ctx's end, the TV going away,
 // or a key it didn't take. A key that can't go out in time is dropped, and that's said.
-func (s *session) keysFrom(ctx context.Context, keys *term.Keys, presses *keypress.Presses, out io.Writer) error {
+func (s *session) keysFrom(ctx context.Context, keys *term.Keys, presses *keypress.Presses, out io.Writer) (err error) {
+	enhanced := os.Getenv("BEAM_REMOTE_KEY_EVENTS") == "1"
+	if enhanced {
+		restore, err := term.EnableRemoteKeyEvents(out)
+		if err != nil {
+			return err
+		}
+		defer restore()
+	}
+
+	// A tap on key-up or a start on the first repeat belongs to the original
+	// press. A release never has to meet the deadline for that press.
 	var read term.Read
-	next := func() (string, error) {
-		for len(read.Keys) == 0 {
-			var ok bool
-			select {
-			case read, ok = <-keys.C:
-				if !ok {
-					return "", cmp.Or(keys.Err(), io.EOF)
+	var down time.Time
+	held := term.NewRemoteHold(func(key string) error {
+		name := remoteKeys[key]
+		at := down
+		if name == "VOLUMEUP" || name == "VOLUMEDOWN" {
+			at = read.At // each discrete volume step is a new press
+		}
+		p := presses.At("key", at)
+		defer p.Done()
+		err := s.press(p.In(ctx), name)
+		if errors.Is(err, device.ErrVolumePolicy) && p.Late() {
+			return keypress.ErrLate
+		}
+		return err
+	}, func(key string) (func() error, error) {
+		code, err := nativeHoldCode(device.Key(remoteKeys[key]))
+		if err != nil {
+			return nil, err
+		}
+		p := presses.At("hold", down)
+		defer p.Done()
+		return s.beginNativeHold(p.In(ctx), code)
+	})
+	defer func() {
+		if releaseErr := held.Cancel(); err == nil {
+			err = releaseErr
+		}
+	}()
+	next := func() (term.RemoteKeyEvent, error) {
+		for {
+			if err := ctx.Err(); err != nil {
+				return term.RemoteKeyEvent{}, err
+			}
+			if err := s.gone(); err != nil {
+				return term.RemoteKeyEvent{}, err
+			}
+			if len(read.Keys) == 0 {
+				var ok bool
+				select {
+				case read, ok = <-keys.C:
+					if !ok {
+						return term.RemoteKeyEvent{}, cmp.Or(keys.Err(), io.EOF)
+					}
+				case <-s.r.Done():
+				case <-ctx.Done():
+				case <-held.Deadline():
+					if err := held.Cancel(); err != nil {
+						return term.RemoteKeyEvent{}, err
+					}
 				}
-			case <-s.r.Done():
-				return "", s.lost(s.r.Err())
-			case <-ctx.Done():
-				return "", ctx.Err()
+				continue
+			}
+			k := read.Keys[0]
+			read.Keys = read.Keys[1:]
+			if !enhanced {
+				return term.RemoteKeyEvent{Key: k, Phase: term.KeyLegacyTap}, nil
+			}
+			if event, ok := term.RemoteEvent(k); ok {
+				return event, nil
 			}
 		}
-		k := read.Keys[0]
-		read.Keys = read.Keys[1:]
-		return k, nil
 	}
 	for {
-		k, err := next()
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		if err != nil || k == "q" || k == "\x03" || k == "\x04" {
+		e, err := next()
+		if err != nil {
 			return endOfTerminal(err)
 		}
-		if k == "t" {
-			if quit, err := s.typeLine(presses.In(ctx), next, out); quit || err != nil {
-				return endOfTerminal(err)
-			}
-		} else if name, ok := remoteKeys[k]; ok {
-			p := presses.At("key", read.At)
-			err := s.press(p.In(ctx), name)
-			p.Done()
-			switch {
-			case errors.Is(err, keypress.ErrLate) || errors.Is(err, device.ErrVolumePolicy) && p.Late():
-			case errors.Is(err, device.ErrVolumePolicy):
-				if gone := s.gone(); gone != nil {
-					return gone
+		mode := term.TapOnly
+		if e.Phase == term.KeyPress || e.Phase == term.KeyLegacyTap {
+			down = read.At
+			switch e.Key {
+			case "q", "\x03", "\x04":
+				return nil
+			case "t":
+				if err := held.Cancel(); err != nil {
+					return err
 				}
-				fmt.Fprintf(out, "\r\n%v\r\n", err)
-			case err != nil:
-				return err
+				if quit, err := s.typeLine(presses.In(ctx), textKeys(next, e.Physical), out); quit || err != nil {
+					return endOfTerminal(err)
+				}
+				continue
 			}
+			name, ok := remoteKeys[e.Key]
+			if !ok {
+				if err := held.Cancel(); err != nil {
+					return err
+				}
+				continue
+			}
+			if _, err := nativeHoldCode(device.Key(name)); err == nil {
+				mode = term.NativeHold
+			} else if name == "VOLUMEUP" || name == "VOLUMEDOWN" {
+				mode = term.RepeatHold
+			}
+		}
+		err = held.Handle(e, mode)
+		switch {
+		case errors.Is(err, keypress.ErrLate): // dropped, and said
+		case errors.Is(err, device.ErrVolumePolicy):
+			if gone := s.gone(); gone != nil {
+				return gone
+			}
+			fmt.Fprintf(out, "\r\n%v\r\n", err)
+		case err != nil:
+			return err
+		}
+	}
+}
+
+// textKeys preserves associated text (including composed characters), without
+// typing a repeat of the shortcut that just opened the editor.
+func textKeys(next func() (term.RemoteKeyEvent, error), shortcut string) func() (string, error) {
+	return func() (string, error) {
+		for {
+			e, err := next()
+			if err != nil {
+				return "", err
+			}
+			if e.Phase == term.KeyRelease && e.Physical == shortcut {
+				shortcut = ""
+			}
+			switch e.Phase {
+			case term.KeyRelease, term.KeyFocusLost:
+				continue
+			case term.KeyRepeat:
+				if e.Physical == shortcut {
+					continue
+				}
+			}
+			return cmp.Or(e.Text, e.Key), nil
 		}
 	}
 }

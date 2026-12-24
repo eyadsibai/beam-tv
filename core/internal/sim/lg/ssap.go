@@ -259,6 +259,9 @@ func (s *Sim) register(ws *simkit.WS, id any, payload *py.Object, isObject bool)
 	if _, connected := s.sockets[ws]; !connected { // the TV went off meanwhile, and the prompt with it
 		return false, false
 	}
+	if s.st.Pairing == "timeout" { // the prompt stays, and nothing's said
+		return false, true
+	}
 	if s.st.Pairing != "accept" {
 		ws.SendJSON(failure(id, "403 User denied access"))
 		return false, true

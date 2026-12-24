@@ -59,6 +59,13 @@ func (settings *AudioPolicySettings) WarnOnInvalidConfig(w io.Writer, prefix str
 	settings.warningPrefix = prefix
 }
 
+// KeptAudioSettings are the settings of a connection being opened, primed.
+func KeptAudioSettings() *AudioPolicySettings {
+	settings := &AudioPolicySettings{}
+	settings.Prime()
+	return settings
+}
+
 // Prime takes the initial snapshot while the connection is established.
 // On failure the first volume command can refresh or refuse safely.
 func (settings *AudioPolicySettings) Prime() {

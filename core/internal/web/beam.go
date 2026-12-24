@@ -1,9 +1,11 @@
 package web
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -55,6 +57,9 @@ type Beam struct {
 
 	pipe     *pipe
 	pipeUsed time.Time
+
+	keys, levels *queue // what's pressed and typed, and the volume, for the TV there is (inTurn)
+	closed       bool   // Close was called: no more pipes
 }
 
 type button struct {
@@ -89,6 +94,11 @@ func (b *Beam) beam(timeout time.Duration, input string, args ...string) (ok boo
 // run is what argv printed, or the last line of why it failed. A command that takes too long is
 // ended, with the tool it runs.
 func (b *Beam) run(argv []string, timeout time.Duration, input string) (ok bool, out string) {
+	return b.runWith(nil, argv, timeout, input)
+}
+
+// runWith is run with these in the command's environment too.
+func (b *Beam) runWith(env, argv []string, timeout time.Duration, input string) (ok bool, out string) {
 	b.running.Add(1)
 	defer b.running.Add(-1)
 	if b.run1 != nil {
@@ -108,7 +118,7 @@ func (b *Beam) run(argv []string, timeout time.Duration, input string) (ok bool,
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	r, err := command.Run(ctx, argv, b.Env, input)
+	r, err := command.Run(ctx, argv, slices.Concat(b.Env, env), input)
 	switch {
 	case errors.Is(err, context.DeadlineExceeded):
 		return false, "the TV took too long to answer"
@@ -165,6 +175,9 @@ func (b *Beam) status() object {
 	// Another TV (picked here, on the bar or with beam use): the pipe still talks to the old one,
 	// even when both are LGs, so the next key opens a new one
 	if kind != b.kind || id != b.id {
+		if b.kind != "" {
+			b.endQueues()
+		}
 		b.closePipe()
 		b.kind, b.id = kind, id
 	}
@@ -269,6 +282,7 @@ func (b *Beam) forgetTV() {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.last = nil
+	b.endQueues()
 	b.closePipe()
 	b.kind, b.id = "", ""
 }
@@ -323,50 +337,21 @@ type pipe struct {
 	cmd   *exec.Cmd
 	in    *os.File
 	ended chan struct{} // closed once it has
+
+	asked   int                     // the number of the last line it was given
+	waiting map[int]chan pipeAnswer // the lines it hasn't answered yet, under Beam.mu
 }
 
 // pipeWait is how long a line may take to go into the pipe. One that stops reading fills up
 // (64 KiB), and is then taken as broken.
 const pipeWait = 2 * time.Second
 
-// sendPipe writes a line to the pipe; false when this TV has none, or it's gone. It doesn't hold
-// b.mu while it writes, so a pipe that has stopped reading holds up nothing else.
-func (b *Beam) sendPipe(line string) bool {
-	b.mu.Lock()
-	if !slices.Contains(pipeKinds, b.kind) {
-		b.mu.Unlock()
-		return false
-	}
-	if b.pipe != nil {
-		select {
-		case <-b.pipe.ended: // its end of the pipe is closed with it
-			b.closePipe()
-		default:
-		}
-	}
-	if b.pipe == nil && !b.openPipe() {
-		b.mu.Unlock()
-		return false
-	}
-	p := b.pipe
-	b.mu.Unlock()
-
-	p.in.SetWriteDeadline(time.Now().Add(pipeWait))
-	_, err := p.in.WriteString(line + "\n")
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	if err != nil {
-		if b.pipe == p {
-			b.closePipe()
-		}
-		return false
-	}
-	b.pipeUsed = b.clock()
-	return true
-}
-
-// openPipe starts one. What the TV reports on it isn't read: the page asks for the status.
+// openPipe starts one. Of what it says, only the answers to the lines it's given are read: the page asks
+// for the status.
 func (b *Beam) openPipe() bool {
+	if b.closed {
+		return false
+	}
 	argv := b.argv(b.TV, "tv", "pipe")
 	c := exec.Command(argv[0], argv[1:]...)
 	c.Env = b.Env
@@ -375,20 +360,64 @@ func (b *Beam) openPipe() bool {
 	if err != nil {
 		return false
 	}
-	c.Stdin = r
-	err = c.Start()
-	r.Close()
+	said, says, err := os.Pipe()
 	if err != nil {
+		r.Close()
 		w.Close()
 		return false
 	}
-	p := &pipe{c, w, make(chan struct{})}
+	c.Stdin, c.Stdout = r, says
+	err = c.Start()
+	r.Close()
+	says.Close()
+	if err != nil {
+		w.Close()
+		said.Close()
+		return false
+	}
+	p := &pipe{cmd: c, in: w, ended: make(chan struct{}), waiting: map[int]chan pipeAnswer{}}
+	read := make(chan struct{})
+	go func() {
+		defer close(read)
+		b.answers(p, said)
+	}()
 	go func() {
 		c.Wait()
+		said.SetReadDeadline(time.Now().Add(time.Second)) // something it started may still have the other end
+		<-read
+		said.Close()
 		close(p.ended)
 	}()
 	b.pipe = p
 	return true
+}
+
+// answers hands out what the pipe says of the lines it was given, until it ends.
+func (b *Beam) answers(p *pipe, said io.Reader) {
+	for r := bufio.NewReader(said); ; {
+		text, err := r.ReadBytes('\n')
+		var a pipeAnswer
+		if json.Unmarshal(text, &a) == nil && a.ID != 0 {
+			b.mu.Lock()
+			if asked := p.waiting[a.ID]; asked != nil {
+				asked <- a
+				delete(p.waiting, a.ID)
+			}
+			b.mu.Unlock()
+		}
+		if err != nil {
+			return
+		}
+	}
+}
+
+// endPipe is closePipe for p, unless there's another by now.
+func (b *Beam) endPipe(p *pipe) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.pipe == p {
+		b.closePipe()
+	}
 }
 
 // closePipe ends the pipe, if there's one; the caller has b.mu. A line that's being written to it
@@ -409,7 +438,7 @@ func (b *Beam) closePipe() {
 func (b *Beam) closeIdlePipe() {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if b.clock().Sub(b.pipeUsed) > pipeIdle {
+	if b.pipe != nil && len(b.pipe.waiting) == 0 && b.clock().Sub(b.pipeUsed) > pipeIdle {
 		b.closePipe()
 	}
 }
@@ -418,6 +447,8 @@ func (b *Beam) closeIdlePipe() {
 // (command.Stopping).
 func (b *Beam) Close() {
 	b.mu.Lock()
+	b.closed = true
+	b.endQueues()
 	b.closePipe()
 	b.mu.Unlock()
 	for end := time.Now().Add(command.Stopping + time.Second); b.running.Load() > 0 && time.Now().Before(end); {

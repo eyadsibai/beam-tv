@@ -18,9 +18,9 @@ import (
 // beam pipe: one connection driven from stdin, for the bar's remote. Commands in, one a
 // line:
 //
-//	key NAME · text STR · enter · del [N] · wake · move DX DY · click · scroll N · seek SECS
+//	key NAME · hold NAME · release NAME · text STR · enter · del [N] · wake · move DX DY · click · scroll N · seek SECS
 //
-// and JSON lines out: {"ready": true, "keyboard": true, "pad": "dpad"} first, then
+// and JSON lines out: ready with keyboard, pad and hold_keys first, then
 // {"power": ...} and {"app": ..., "grid": ""} as they change, and with network debugging
 // {"playing": {...}|null}, each second something plays.
 
@@ -131,7 +131,11 @@ func (p *pipe) listen() {
 	s.ev.on, s.ev.live = p.event, true
 	s.ev.mu.Unlock()
 	st := s.r.State()
-	p.emit(jsonv.NewObject().Set("ready", true).Set("keyboard", true).Set("pad", "dpad"))
+	names := make([]any, len(holdKeys))
+	for i, key := range holdKeys {
+		names[i] = key
+	}
+	p.emit(jsonv.NewObject().Set("ready", true).Set("keyboard", true).Set("pad", "dpad").Set("hold_keys", names))
 	p.power(st.On)
 	p.app(st.App)
 }

@@ -48,7 +48,7 @@ func (s *session) Media(ctx context.Context, action string) error {
 	if !ok {
 		return device.Unsupported(action)
 	}
-	return s.press(ctx, k)
+	return s.arrived(ctx, s.press(ctx, k))
 }
 
 // youtubeApp is the YouTube app's id on Samsung TVs.

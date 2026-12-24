@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	goruntime "runtime"
 	"strings"
 	"time"
@@ -192,7 +193,7 @@ func (d *Driver) CheckKeys(ks []device.Key) error {
 // Connect opens a session. It's lazy: cec-client starts (and takes the adapter) at the
 // session's first command that needs the bus.
 func (d *Driver) Connect(ctx context.Context, mode device.PairMode) (device.Session, error) {
-	return &session{d: d}, nil
+	return &session{d: d, audioSettings: device.KeptAudioSettings()}, nil
 }
 
 // session is cec-client held open while a command needs it.
@@ -204,6 +205,13 @@ type session struct {
 
 	d *Driver
 	b bus
+	// audioSettings keeps the volume limits while config.toml is being saved
+	audioSettings *device.AudioPolicySettings
+}
+
+// WarnOnInvalidConfig has beam's pipe told when config.toml can't be read (device.SettingsWarner).
+func (s *session) WarnOnInvalidConfig(w io.Writer, prefix string) {
+	s.audioSettings.WarnOnInvalidConfig(w, prefix)
 }
 
 // bus is the open bus, opened now if it isn't.

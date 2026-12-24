@@ -41,7 +41,7 @@ func setupBox(t *testing.T, conf string, devices ...discover.Device) {
 	}
 	was := findDevices
 	t.Cleanup(func() { findDevices = was })
-	findDevices = func(context.Context, string, io.Writer) ([]discover.Device, error) { return devices, nil }
+	findDevices = func(context.Context, string, io.Writer) ([]discover.Device, bool, error) { return devices, false, nil }
 }
 
 func configNow(t *testing.T) string {
@@ -464,5 +464,28 @@ func TestNameTaken(t *testing.T) {
 		if got := nameTaken("den", all["den"], found); got != c.want {
 			t.Errorf("%s: %q", c.line, got)
 		}
+	}
+}
+
+// The guest network is a likely cause only when nothing at all answered the search (#758).
+func TestSetupWhenNothingAnswers(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		args  []string
+		quiet bool
+		want  string
+	}{
+		{"nothing at all", nil, true, "Nothing answered on this network.\nLikely: the TV is off, or this is a guest network or a router that keeps devices apart.\n" +
+			"Try: turn the TV on and use the same Wi-Fi as the TV.\nrimokon: no TV found; run rimokon setup again, or: rimokon setup <tv ip>\n"},
+		{"something else did", nil, false, "rimokon: no TV found. Turn the TV on, make sure it's on the same network (not a guest one), then try again, or: rimokon setup <tv ip>\n"},
+		{"at an address", []string{"127.0.0.9"}, true, "rimokon: 127.0.0.9 didn't answer as a TV or speaker. Is it on, and on this network?\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			setupBox(t, "")
+			findDevices = func(context.Context, string, io.Writer) ([]discover.Device, bool, error) { return nil, tc.quiet, nil }
+			if code, _, errs, _ := runBeam(t, append([]string{"setup"}, tc.args...)...); code != 1 || errs != tc.want {
+				t.Errorf("exit %d, %q", code, errs)
+			}
+		})
 	}
 }

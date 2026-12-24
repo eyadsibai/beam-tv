@@ -53,11 +53,16 @@ func set(t *testing.T, s *atvremote.Sim, changes map[string]any) {
 // unpaired is a simulated TV, the driver for it as set up, and an empty scratch config.
 func unpaired(t *testing.T, fields map[string]string) (*atvremote.Sim, *Driver) {
 	t.Helper()
+	return unpairedWith(t, fields, atvremote.Options{})
+}
+
+func unpairedWith(t *testing.T, fields map[string]string, options atvremote.Options) (*atvremote.Sim, *Driver) {
+	t.Helper()
 	quick(t)
 	dir := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(dir, "config"))
 	t.Setenv("XDG_STATE_HOME", filepath.Join(dir, "state"))
-	s, err := atvremote.Start(atvremote.Options{})
+	s, err := atvremote.Start(options)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,7 +77,12 @@ func unpaired(t *testing.T, fields map[string]string) (*atvremote.Sim, *Driver) 
 // aTV is unpaired, then paired.
 func aTV(t *testing.T, fields map[string]string) (*atvremote.Sim, *Driver) {
 	t.Helper()
-	s, d := unpaired(t, fields)
+	return pairedWith(t, fields, atvremote.Options{})
+}
+
+func pairedWith(t *testing.T, fields map[string]string, options atvremote.Options) (*atvremote.Sim, *Driver) {
+	t.Helper()
+	s, d := unpairedWith(t, fields, options)
 	if err := ensureIdentity(bg); err != nil {
 		t.Fatal(err)
 	}
@@ -788,7 +798,7 @@ func TestPairingWontReach(t *testing.T) {
 	stepTimeout = 300 * time.Millisecond
 	h := sim.Host()
 	_, err := d.PairWithCode(bg, "127.0.0.9", strings.NewReader(""), io.Discard)
-	says(t, err, device.ErrUnreachable, "can't reach an Android TV at 127.0.0.9 (no answer). Is it on?")
+	says(t, err, device.ErrUnreachable, "can't reach an Android TV at 127.0.0.9 (connection refused). Is it on?")
 	set(t, sim, map[string]any{"silent": []string{"pair"}})
 	_, err = d.PairWithCode(bg, h, strings.NewReader(""), io.Discard)
 	says(t, err, device.ErrUnreachable, "can't reach an Android TV at "+h+" (No response from the Android TV within 0.3 seconds). Is it on?")

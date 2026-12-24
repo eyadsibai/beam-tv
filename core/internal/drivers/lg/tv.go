@@ -70,6 +70,7 @@ type TV struct {
 	port          string    // the TV's TLS port, 3001 (tests change it)
 	began         time.Time // when it began to connect
 	forcePair     bool
+	onlySaved     bool // never prompt (device.PairSaved)
 	ws            *ws.Conn
 	link          *keypress.Link // what's on its way on ws
 	n             int
@@ -170,8 +171,11 @@ func (tv *TV) dial(ctx context.Context) error {
 			tv.host, connect.Describe(err, tv.host, port)), err)
 	}
 	t1 := time.Now()
-	if err := tv.registerWithin(ctx, false); err != nil {
+	if err := tv.registerWithin(ctx, tv.onlySaved); err != nil {
 		tv.close()
+		if errors.Is(err, errNotPaired) {
+			return device.Wrap(device.ErrNotPaired, "", err)
+		}
 		return err
 	}
 	tv.conf.remember(tv.host, tv.peerMAC)
@@ -373,6 +377,7 @@ func (tv *TV) register(quiet bool) error {
 // awaitRegistration waits for the result of a sent registration request.
 func (tv *TV) awaitRegistration(quiet bool, keyfile string, wait time.Duration) error {
 	deadline := time.Now().Add(wait)
+	var prompted error // why nothing came of it, once the TV has said it shows its prompt
 	for {
 		left := time.Until(deadline)
 		if left <= 0 {
@@ -399,13 +404,19 @@ func (tv *TV) awaitRegistration(quiet bool, keyfile string, wait time.Duration) 
 			return errNotPaired
 		}
 		if msg.Get("type") == "error" {
-			return device.Errorf(device.ErrRefused, fmt.Sprintf("pairing refused: %s", py.Str(msg.Get("error"))))
+			said := py.Str(msg.Get("error"))
+			var why error
+			if strings.HasPrefix(said, "403 ") { // "403 User denied access"
+				why = device.ErrPairDenied
+			}
+			return device.Wrap(device.ErrRefused, "pairing refused: "+said, why)
 		}
 		if py.AsObject(msg.Get("payload")).Get("pairingType") == "PROMPT" {
+			prompted = device.ErrPairPromptTimeout
 			fmt.Fprintln(tv.stderr(), "Accept the pairing prompt on the TV...")
 		}
 	}
-	return device.Errorf(device.ErrNotPaired, "pairing prompt not accepted on the TV (timed out)")
+	return device.Wrap(device.ErrNotPaired, "pairing prompt not accepted on the TV (timed out)", prompted)
 }
 
 func (tv *TV) dropRequest(id string) {

@@ -26,7 +26,8 @@ func TestSetupOfASamsungWhosePromptTimesOut(t *testing.T) {
 		t.Fatal(err)
 	}
 	code, _, errs, _ := runBeam(t, "setup", tv.Host())
-	want := "rimokon: pairing prompt on Hall timed out; run rimokon setup again and accept it on the TV\n" + "If the prompt didn't appear, remove Beam from the TV's Settings > General > External Device Manager > Device Connect Manager > Device List, then pair again. Deleting Rimokon's token doesn't clear that list.\n"
+	want := "Nobody answered the prompt on the TV.\nTry: accept the prompt on the TV. If none appears, remove Beam from the TV's Settings > General > External Device Manager > Device Connect Manager > Device List, then pair again. Deleting Rimokon's token doesn't clear that list.\n" +
+		"rimokon: pairing prompt on Hall timed out; run rimokon setup again\n"
 	if code != 1 || !strings.HasSuffix(errs, want) {
 		t.Errorf("exit %d, stderr %q, want it to end %q", code, errs, want)
 	}

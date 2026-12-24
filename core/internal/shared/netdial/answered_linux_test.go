@@ -2,6 +2,7 @@ package netdial
 
 import (
 	"bufio"
+	"context"
 	"crypto/tls"
 	"errors"
 	"net"
@@ -28,7 +29,7 @@ func deaf(t *testing.T, c net.Conn) (heard func()) {
 }
 
 // pair is a connection, over TLS or not, and the other end: its lines, and its TCP connection.
-func pair(t *testing.T, overTLS bool) (c net.Conn, lines <-chan string, peer net.Conn) {
+func pair(t *testing.T, ctx context.Context, overTLS bool) (c net.Conn, lines <-chan string, peer net.Conn) {
 	t.Helper()
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -55,9 +56,9 @@ func pair(t *testing.T, overTLS bool) (c net.Conn, lines <-chan string, peer net
 		}
 	}()
 	if overTLS {
-		c, err = DialTLS(t.Context(), "tcp", l.Addr().String(), &tls.Config{InsecureSkipVerify: true})
+		c, err = DialTLS(ctx, "tcp", l.Addr().String(), &tls.Config{InsecureSkipVerify: true})
 	} else {
-		c, err = Dialer{}.DialContext(t.Context(), "tcp", l.Addr().String())
+		c, err = Dialer{}.DialContext(ctx, "tcp", l.Addr().String())
 	}
 	if err != nil {
 		t.Fatal(err)
@@ -79,7 +80,7 @@ func TestAnsweredWithin(t *testing.T) {
 	for name, overTLS := range map[string]bool{"tcp": false, "tls": true} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			c, lines, peer := pair(t, overTLS)
+			c, lines, peer := pair(t, t.Context(), overTLS)
 			if err := AnsweredWithin(c, time.Second); err != nil {
 				t.Fatal(err)
 			}
@@ -109,7 +110,7 @@ func TestAnsweredInTime(t *testing.T) {
 	for name, d := range map[string]time.Duration{"no limit": 0, "a longer limit": time.Minute} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			c, lines, peer := pair(t, false)
+			c, lines, peer := pair(t, t.Context(), false)
 			if err := errors.Join(AnsweredWithin(c, time.Second), AnsweredWithin(c, d)); err != nil {
 				t.Fatal(err)
 			}
@@ -130,5 +131,24 @@ func TestAnsweredWithinOtherConnections(t *testing.T) {
 	defer b.Close()
 	if err := AnsweredWithin(a, time.Second); !errors.Is(err, errNoLimit) {
 		t.Errorf("a pipe: %v", err)
+	}
+}
+
+// The connections of a context that's Limited have the limit from the start.
+func TestLimited(t *testing.T) {
+	if !testguard.OwnNetwork(t) {
+		return
+	}
+	for name, overTLS := range map[string]bool{"tcp": false, "tls": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			c, _, peer := pair(t, Limited(t.Context(), time.Second), overTLS)
+			deaf(t, peer)
+			c.Write([]byte("key\n"))
+			c.SetReadDeadline(time.Now().Add(20 * time.Second))
+			if _, err := c.Read(make([]byte, 1)); !errors.Is(err, syscall.ETIMEDOUT) {
+				t.Errorf("the connection: %v", err)
+			}
+		})
 	}
 }

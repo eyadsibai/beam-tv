@@ -89,6 +89,8 @@ final class RemoteSession: ObservableObject {
     func start() {
         wanted = true
         guard pipe == nil || !(pipe?.running ?? false) else { return }
+        cancelHold()
+        nativeKeys.removeAll()
         if targetProtocol { discardLGInput() }
         pipe?.stop()
         flush?.invalidate()
@@ -122,6 +124,7 @@ final class RemoteSession: ObservableObject {
     }
 
     func stop() {
+        cancelHold()
         if targetProtocol { discardLGInput() }
         wanted = false
         flush?.invalidate()
@@ -155,6 +158,7 @@ final class RemoteSession: ObservableObject {
     }
 
     private func discardLGInput() {
+        cancelHold()
         if tvKeyboard || !sentText.isEmpty { typingNeedsFreshStart = true }
         sentText = ""
         tvKeyboard = false
@@ -174,6 +178,7 @@ final class RemoteSession: ObservableObject {
                menuStore?.tvAudioTarget != connectedTarget { menuStore?.refresh(reconcile: true) }
         }
         if m["ready"] != nil {
+            nativeKeys = Set(m["hold_keys"] as? [String] ?? [])
             pipeReady = true
             updateControlReadiness()
             padKind = m.str("pad").isEmpty ? "pointer" : m.str("pad")
@@ -222,6 +227,7 @@ final class RemoteSession: ObservableObject {
     }
 
     private func ended(_ code: Int32, _ reason: String) {
+        cancelHold()
         if targetProtocol { discardLGInput() }
         connected = false
         pipeReady = false
@@ -235,8 +241,90 @@ final class RemoteSession: ObservableObject {
 
     func send(_ line: String) {
         guard canSend else { return }
+        cancelHold()
         store?.newAction()
         pipe?.write(line)
+    }
+
+    // A press belongs to one particular pipe, even when a later connection
+    // has the same TV name. A delayed mouse-up cannot tap the new TV.
+    private struct Press {
+        let id = UUID()
+        let began = ProcessInfo.processInfo.systemUptime
+        let key: String
+        let pipe: LineProcess
+        let native: Bool
+        var sent = false
+    }
+    private var held: Press?
+    private var holdTask: Task<Void, Never>?
+    private var nativeKeys = Set<String>()
+
+    func press(_ key: String) -> UUID? {
+        cancelHold()
+        guard connected, canSend, let pipe, pipe.running else { return nil }
+        let arrow = ["UP", "DOWN", "LEFT", "RIGHT"].contains(key)
+        let native = nativeKeys.contains(key) && (arrow || ["HOME", "BACK", "ENTER"].contains(key))
+        var press = Press(key: key, pipe: pipe, native: native)
+        guard current(press) else { return nil }
+        // Only a native long press could turn this tap into another action.
+        // All other keys take effect immediately. A repeat is a separate step.
+        if !press.native {
+            self.key(key)
+            press.sent = true
+        }
+        held = press
+        guard native || arrow || key == "VOLUMEUP" || key == "VOLUMEDOWN" else { return press.id }
+        let id = press.id
+        holdTask = Task { [weak self] in
+            do {
+                try await Task.sleep(nanoseconds: 400_000_000)
+                while !Task.isCancelled && self?.holdTick(id) == true {
+                    try await Task.sleep(nanoseconds: 150_000_000)
+                }
+            } catch { return } // released or canceled
+        }
+        return id
+    }
+
+    private func current(_ press: Press) -> Bool {
+        connected && canSend && pipe === press.pipe && press.pipe.running &&
+            (store?.boundTVID ?? "") == targetTVID
+    }
+
+    /// Only the driver can advertise a native hold. Even if a broken pipe
+    /// advertises volume, use separate policy-checked steps for audio.
+    private func holdTick(_ id: UUID) -> Bool {
+        guard var press = held, press.id == id else { return false }
+        let elapsed = ProcessInfo.processInfo.systemUptime - press.began
+        guard current(press), elapsed < 30, press.sent || elapsed < 1 else {
+            cancelHold()
+            return false
+        }
+        let key = press.key
+        press.sent = true
+        held = press
+        light(key)
+        store?.newAction()
+        press.pipe.write(press.native ? "hold \(key)" : "key \(key)")
+        return !press.native
+    }
+
+    func release(_ id: UUID, canceled: Bool = false) {
+        guard let press = held, press.id == id else { return }
+        cancelHold()
+        if !canceled && !press.sent && current(press) && ProcessInfo.processInfo.systemUptime - press.began < 1 {
+            key(press.key)
+        }
+    }
+
+    func cancelHold() {
+        holdTask?.cancel()
+        holdTask = nil
+        if let press = held, press.native && press.sent {
+            press.pipe.write("release \(press.key)")
+        }
+        held = nil
     }
 
     func key(_ name: String) {
@@ -273,6 +361,7 @@ final class RemoteSession: ObservableObject {
         guard canSend else { pendingX = 0; pendingY = 0; return }
         let dx = pendingX.rounded(.towardZero), dy = pendingY.rounded(.towardZero)
         if dx != 0 || dy != 0 {
+            cancelHold()
             pipe?.write("move \(Int(dx)) \(Int(dy))")
             pendingX -= dx
             pendingY -= dy

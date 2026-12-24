@@ -55,12 +55,37 @@ func (l *Link) Send(ctx context.Context, write func() error) error {
 	if err := l.begin(ctx); err != nil {
 		return err
 	}
-	defer func() {
-		l.mu.Lock()
-		l.writing--
-		l.mu.Unlock()
-	}()
+	defer l.wrote()
 	return write()
+}
+
+// Release always attempts key-up, even after the start's deadline or a
+// cancellation. Give the network the same limit as a new key. Otherwise a
+// lost release after an acknowledged start can leave the pipe open forever.
+func (l *Link) Release(write func() error) error {
+	if l != nil {
+		l.mu.Lock()
+		l.track(aKey, Wait)
+		l.mu.Unlock()
+		defer l.wrote()
+	}
+	return write()
+}
+
+// track starts watching a write with mu held. A release can follow an
+// uncertain write while its caller is still inside Send.
+func (l *Link) track(what kind, limit time.Duration) {
+	l.writing++
+	if l.onItsWay == nothing && !l.ended && netdial.AnsweredWithin(l.conn, limit) == nil {
+		l.onItsWay = what
+		go l.settle()
+	}
+}
+
+func (l *Link) wrote() {
+	l.mu.Lock()
+	l.writing--
+	l.mu.Unlock()
 }
 
 // begin has the connection limited for what ctx is for, which is about to be written.
@@ -73,12 +98,7 @@ func (l *Link) begin(ctx context.Context) error {
 		if err := Go(ctx); err != nil {
 			return err
 		}
-		l.writing++
-		// One that can't be limited, or has ended, is written to all the same: the write says why
-		if l.onItsWay == nothing && !l.ended && netdial.AnsweredWithin(l.conn, limit) == nil {
-			l.onItsWay = what
-			go l.settle()
-		}
+		l.track(what, limit)
 		return nil
 	})
 }
@@ -97,6 +117,26 @@ func Once(ctx context.Context, conn net.Conn) error {
 	return nil
 }
 
+// Arrived says whether the TV's system has what ctx's press sent on conn (Once): ErrLost when it hasn't
+// by the time the connection must have ended. It doesn't wait for a single command's.
+func Arrived(ctx context.Context, conn net.Conn) error {
+	k, _ := ctx.Value(pressKey{}).(*Press)
+	if k == nil {
+		return nil
+	}
+	for end := time.Now().Add(2*k.of.wait + poll); ; time.Sleep(poll) {
+		n, err := netdial.Unanswered(conn)
+		switch {
+		case n == 0 && err == nil:
+			return nil
+		case err != nil || time.Now().After(end):
+			return ErrLost
+		case ctx.Err() != nil:
+			return context.Cause(ctx)
+		}
+	}
+}
+
 // Settled waits until all that was sent has been acknowledged, or the connection has ended; ErrLate
 // when that makes ctx's press too late.
 func (l *Link) Settled(ctx context.Context) error {
@@ -104,6 +144,20 @@ func (l *Link) Settled(ctx context.Context) error {
 		return nil
 	}
 	return l.wait(ctx, nothing, func() error { return nil })
+}
+
+// Arrived waits, as Settled, and says whether the TV's system has all that was sent: ErrLost when the
+// connection ended first.
+func (l *Link) Arrived(ctx context.Context) error {
+	if l == nil {
+		return nil
+	}
+	return l.wait(ctx, nothing, func() error {
+		if l.lost != nothing {
+			return ErrLost
+		}
+		return nil
+	})
 }
 
 // wait does then, with mu held, once nothing is on its way but this kind.

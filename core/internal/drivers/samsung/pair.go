@@ -17,8 +17,8 @@ import (
 
 // beam pair: pair with the TV again, as samsungtv pair did.
 
-// pairingHelp explains how to restore a prompt using the TV's Device List.
-const pairingHelp = "If the prompt didn't appear, remove Beam from the TV's Settings > General > External Device Manager > " +
+// forgetBeam is how to undo a No, and to get a prompt back: in the TV's Device List.
+const forgetBeam = "remove Beam from the TV's Settings > General > External Device Manager > " +
 	"Device Connect Manager > Device List, then pair again. Deleting Rimokon's token doesn't clear that list."
 
 // Pair pairs with the TV (device.Pairer): it checks the TV answers REST, says to accept
@@ -42,6 +42,9 @@ func (d *Driver) Pair(ctx context.Context, out io.Writer) (string, error) {
 	}
 	paired, err := d.pairInto(ctx, token, out)
 	if err != nil {
+		if off := in.standby(); off != nil { // which it said before it was asked to pair
+			err = device.Wrap(device.KindOf(err), err.Error(), errors.Join(err, off))
+		}
 		return "", err
 	}
 	d.remember(in.dev)
@@ -75,14 +78,11 @@ func (d *Driver) PairForSetup(ctx context.Context, addr string, out io.Writer) (
 	return d.pairAt(ctx, addr, out)
 }
 
-// PairHelp is how to get the TV's prompt back (device.SetupPairer).
-func (d *Driver) PairHelp() string { return pairingHelp }
-
 func (d *Driver) pairAt(ctx context.Context, addr string, out io.Writer) (string, error) {
 	d.tighten()
 	in, ok := d.deviceInfo(ctx, addr, 3*time.Second)
 	if !ok || !in.described || !poweredOn(in.dev) {
-		return "", device.Errorf(device.ErrUnreachable, addr+" doesn't look like a Samsung TV that's on")
+		return "", device.Wrap(device.ErrUnreachable, addr+" doesn't look like a Samsung TV that's on", in.standby())
 	}
 	name, err := config.NameFor("samsung", addr, d.name)
 	if err != nil {
@@ -159,11 +159,7 @@ func (d *Driver) pairTemp(ctx context.Context, token string, out io.Writer) (tmp
 	s.Close()
 	var re *remoteErr
 	if errors.As(err, &re) {
-		message := "pairing failed: " + re.why
-		if errors.Is(err, device.ErrNotPaired) || errors.Is(err, device.ErrNoAnswer) {
-			message += "\n" + pairingHelp
-		}
-		return "", false, device.Wrap(re.kind, message, err)
+		return "", false, device.Wrap(re.kind, "pairing failed: "+re.why, err)
 	}
 	if err != nil {
 		return "", false, err

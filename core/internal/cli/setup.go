@@ -82,7 +82,7 @@ func (b *beam) quit(format string, args ...any) error {
 // setUp goes through setup's phases. What one has saved stays, whatever ends a later one; only a
 // TV that isn't paired in the end is undone (orPutBack).
 func (b *beam) setUp(ctx context.Context, want string, renewYes bool) error {
-	found, err := b.lookFor(ctx, want)
+	found, quiet, err := b.lookFor(ctx, want)
 	if err != nil {
 		return err
 	}
@@ -97,8 +97,15 @@ func (b *beam) setUp(ctx context.Context, want string, renewYes bool) error {
 	b.reportMissingSpeakers(s, hosts, found, want)
 	switch {
 	case len(found) == 0 && want != "":
+		if quiet {
+			b.advise(ctx, "", want, nil)
+		}
 		return b.quit("%s didn't answer as a TV or speaker. Is it on, and on this network?", discover.Clean(want))
 	case len(found) == 0:
+		if quiet {
+			b.sayAdvice(device.NothingAnswered())
+			return b.quit("no TV found; run rimokon setup again, or: rimokon setup <tv ip>")
+		}
 		return b.quit("no TV found. Turn the TV on, make sure it's on the same network (not a guest one), then try again, or: rimokon setup <tv ip>")
 	}
 	setUpAs := namesOf(s, hosts)
@@ -133,21 +140,21 @@ func (b *beam) setUp(ctx context.Context, want string, renewYes bool) error {
 }
 
 // lookFor finds the TVs and speakers on the network and the TV on this computer's HDMI-CEC: only
-// what's at the address want, when there's one.
-func (b *beam) lookFor(ctx context.Context, want string) ([]discover.Device, error) {
+// what's at the address want, when there's one. quiet is search's.
+func (b *beam) lookFor(ctx context.Context, want string) (found []discover.Device, quiet bool, err error) {
 	fmt.Fprintln(b.stdout, "searching the network for TVs and speakers...")
-	found, err := findDevices(ctx, want, b.stderr)
+	found, quiet, err = findDevices(ctx, want, b.stderr)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	found = append(found, b.onHDMI(ctx)...)
 	if ctx.Err() != nil {
-		return nil, ctx.Err()
+		return nil, false, ctx.Err()
 	}
 	if want != "" {
 		found = slices.DeleteFunc(found, func(d discover.Device) bool { return !d.AtAddress(want) })
 	}
-	return found, nil
+	return found, quiet, nil
 }
 
 // sortOut is the TVs found, and the speakers that aren't set up yet.

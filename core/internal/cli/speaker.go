@@ -121,9 +121,9 @@ func (c *speakerCommand) vol(ctx context.Context, args []string) int {
 			fmt.Fprintln(c.stdout, v.Level)
 		}
 	case "up":
-		err = c.sp.SetVolume(ctx, device.VolumeChange{Step: 5})
+		err = c.sp.SetVolume(ctx, device.VolumeChange{Step: min(5*max(1, c.times), louderMost)})
 	case "down":
-		err = c.sp.SetVolume(ctx, device.VolumeChange{Step: -5})
+		err = c.sp.SetVolume(ctx, device.VolumeChange{Step: -5 * max(1, c.times)})
 	default:
 		err = c.sp.SetVolume(ctx, device.VolumeChange{To: level})
 	}

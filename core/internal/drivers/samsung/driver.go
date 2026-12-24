@@ -29,6 +29,7 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 	"github.com/eyadsibai/rimokon/core/internal/shared/dlna"
 	"github.com/eyadsibai/rimokon/core/internal/shared/jsonv"
+	"github.com/eyadsibai/rimokon/core/internal/shared/keypress"
 	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
 	"github.com/eyadsibai/rimokon/core/internal/shared/wol"
 )
@@ -112,7 +113,7 @@ func (d *Driver) remember(dev *jsonv.Object) {
 // Other modes are lazy, so a TV that's off says so in the first request's words.
 func (d *Driver) Connect(ctx context.Context, mode device.PairMode) (device.Session, error) {
 	d.tighten()
-	s := &session{d: d, mode: mode}
+	s := &session{d: d, mode: mode, audioSettings: device.KeptAudioSettings()}
 	if mode == device.PairNever {
 		if _, err := s.open(ctx); err != nil {
 			return nil, err
@@ -206,6 +207,8 @@ type session struct {
 	asked   string    // what the user called the app Resolve found, for Launch's failure
 	// pairInto is where a pairing saves the token the TV issues ("": the TV's token file)
 	pairInto string
+	// audioSettings keeps the volume limits while config.toml is being saved
+	audioSettings *device.AudioPolicySettings
 }
 
 // notReachable is a TV none of whose ports answered.
@@ -287,9 +290,9 @@ func (s *session) Volume(ctx context.Context) (device.Volume, error) {
 func (s *session) SetVolume(ctx context.Context, c device.VolumeChange) error {
 	switch {
 	case c.Step > 0:
-		return s.press(ctx, "KEY_VOLUP")
+		return s.arrived(ctx, s.press(ctx, "KEY_VOLUP"))
 	case c.Step < 0:
-		return s.press(ctx, "KEY_VOLDOWN")
+		return s.arrived(ctx, s.press(ctx, "KEY_VOLDOWN"))
 	}
 	h, err := s.d.address()
 	if err != nil {
@@ -313,13 +316,25 @@ func (s *session) Mute(ctx context.Context, on bool) error {
 
 // Key presses a remote key: the shared names, or a Samsung KEY_ code.
 func (s *session) Key(ctx context.Context, k device.Key) error {
-	return s.press(ctx, keyCode(string(k)))
+	return s.arrived(ctx, s.press(ctx, keyCode(string(k))))
+}
+
+// arrived is err, how sending a key went, or that the TV never had it, when it's a press's. (A single
+// command's isn't waited for.)
+func (s *session) arrived(ctx context.Context, err error) error {
+	if err != nil || s.ch == nil || !keypress.IsPress(ctx) {
+		return err
+	}
+	if err := s.ch.link.Arrived(ctx); err != nil {
+		return device.Wrap(device.ErrUnreachable, err.Error(), err)
+	}
+	return nil
 }
 
 // HoldKey lets the TV do its own repeat while the key is down.
 func (d *Driver) HoldKey(ctx context.Context, key device.Key, duration time.Duration) error {
 	d.tighten()
-	s := &session{d: d, mode: device.PairIfNeeded}
+	s := &session{d: d, mode: device.PairIfNeeded, audioSettings: device.KeptAudioSettings()}
 	defer s.Close()
 	code := keyCode(string(key))
 	return s.policyKey(ctx, code, true, func() error {

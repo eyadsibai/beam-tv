@@ -46,6 +46,8 @@ type Shortfall struct {
 	// together, others each time, and as a network is too large, always the same ones
 	Unasked, Outside int
 	TimedOut         bool // the whole search used its time budget
+	// Whether anything answered, a TV or not: this computer then does reach others on its network
+	Answered bool
 }
 
 const (
@@ -126,6 +128,9 @@ func Find(ctx context.Context, nets []Network) (found []Device, short Shortfall,
 	for ip := range seen {
 		ips = append(ips, ip)
 	}
+	short.Answered = slices.ContainsFunc(ips, func(ip netip.Addr) bool {
+		return !slices.ContainsFunc(nets, func(n Network) bool { return n.Own == ip && !n.far })
+	})
 	// A common HTTP port must not delay existing TV descriptions or the
 	// stronger Sonos and HEOS hints. Keep each class in address order.
 	priority := func(ip netip.Addr) int {

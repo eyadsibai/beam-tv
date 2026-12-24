@@ -12,6 +12,7 @@ import (
 
 	"github.com/eyadsibai/rimokon/core/internal/device"
 	"github.com/eyadsibai/rimokon/core/internal/drivers/androidtv/remotev2"
+	"github.com/eyadsibai/rimokon/core/internal/shared/keypress"
 	"github.com/eyadsibai/rimokon/core/internal/shared/textfmt"
 )
 
@@ -88,6 +89,18 @@ func (s *session) Close() error {
 	s.ev.mu.Lock()
 	defer s.ev.mu.Unlock()
 	s.tell()
+	return nil
+}
+
+// arrived is err, how sending a key went, or that the TV never had it, when it's a press's. (A single
+// command's isn't waited for.)
+func (s *session) arrived(ctx context.Context, err error) error {
+	if err != nil || !keypress.IsPress(ctx) {
+		return err
+	}
+	if err := s.r.Link().Arrived(ctx); err != nil {
+		return s.lost(err)
+	}
 	return nil
 }
 
@@ -215,9 +228,9 @@ func (s *session) policyVolume(ctx context.Context) (device.Volume, error) {
 func (s *session) SetVolume(ctx context.Context, change device.VolumeChange) error {
 	switch {
 	case change.Step > 0:
-		return s.policyKey(ctx, remotev2.KeyVolumeUp)
+		return s.arrived(ctx, s.policyKey(ctx, remotev2.KeyVolumeUp))
 	case change.Step < 0:
-		return s.policyKey(ctx, remotev2.KeyVolumeDown)
+		return s.arrived(ctx, s.policyKey(ctx, remotev2.KeyVolumeDown))
 	}
 	_, err := s.SetLevel(ctx, change.To)
 	return err
@@ -350,7 +363,7 @@ func (s *session) PacesKeys() {}
 
 // Key presses a key by beam's name for it, or Android's (keyCode), then waits keyGap.
 func (s *session) Key(ctx context.Context, k device.Key) error {
-	if err := s.press(ctx, string(k)); err != nil {
+	if err := s.arrived(ctx, s.press(ctx, string(k))); err != nil {
 		return err
 	}
 	sleep(ctx, keyGap)
@@ -402,20 +415,12 @@ func (s *session) longPress(ctx context.Context, code remotev2.KeyCode) error {
 			}
 		}
 	}()
-	if err := s.r.Link().Send(ctx, func() error {
-		s.pressed.Store(true)
-		if err := s.r.SendKey(code, remotev2.StartLong); err != nil {
-			return s.lost(err)
-		}
-		return nil
-	}); err != nil {
+	end, err := s.beginNativeHold(ctx, code)
+	if err != nil {
 		return err
 	}
 	time.Sleep(infoHold)
-	if err := s.r.SendKey(code, remotev2.EndLong); err != nil {
-		return s.lost(err)
-	}
-	return nil
+	return end()
 }
 
 // holdSignals are those held back while a key is held down.
@@ -431,7 +436,7 @@ func (s *session) Media(ctx context.Context, action string) error {
 		return device.Unsupported(action)
 	}
 	code, _ := keyCode(name)
-	return s.send(code)
+	return s.arrived(ctx, s.r.Link().Send(ctx, func() error { return s.send(code) }))
 }
 
 // Apps: the remote can't list what's installed (Driver.ListApps does, over adb).

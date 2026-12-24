@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/eyadsibai/rimokon/core/internal/device"
@@ -30,11 +31,26 @@ import (
 // A session that holds what other commands need (device.Idler: HDMI-CEC's adapter) lets
 // it go whenever the pipe hasn't used it for its IdleAfter.
 
+// lines is where a pipe's lines go, each written at once: some come from other goroutines.
+type lines struct {
+	mu sync.Mutex
+	w  io.Writer
+}
+
+func (l *lines) Write(b []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.w.Write(b)
+}
+
 // wakePoll is how soon after a wake the power is asked again.
 const wakePoll = 5 * time.Second
 
 // sessionPipe runs beam's own pipe on s, which says its power through p.
 func (c *command) sessionPipe(ctx context.Context, s device.Session, p device.PowerPoller, lines <-chan keypress.Line, out io.Writer) error {
+	if w, ok := s.(device.SettingsWarner); ok {
+		w.WarnOnInvalidConfig(c.stderr, c.voice().tool+" pipe")
+	}
 	emit := func(line string) { io.WriteString(out, line+"\n") }
 	// idle fires once the session has gone unused for its IdleAfter (never, without Idler)
 	idler, _ := s.(device.Idler)
@@ -93,6 +109,9 @@ func (c *command) sessionPipe(ctx context.Context, s device.Session, p device.Po
 			return
 		}
 		used()
+		if ctx.Err() == nil {
+			line.Answer(ctx, err)
+		}
 		if errors.Is(err, keypress.ErrLate) || errors.Is(err, device.ErrVolumePolicy) && line.Late() {
 			return // dropped, and said
 		}
