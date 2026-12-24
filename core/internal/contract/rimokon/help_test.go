@@ -346,3 +346,13 @@ func TestMisalignedHelpRows(t *testing.T) {
 		}
 	}
 }
+
+func TestStatusInventoryHelp(t *testing.T) {
+	t.Parallel()
+	h := contract.New(t)
+	r := h.Beam("help", "status")
+	if r.Code != 0 || r.Err != "" || !strings.Contains(r.Out, "--all [--json] shows every configured TV and speaker without waking or pairing") {
+		t.Fatalf("status help omitted inventory: exit %d, %q, %q", r.Code, r.Out, r.Err)
+	}
+	h.Beam("status", "--help").Want(r.Code, r.Out, r.Err)
+}

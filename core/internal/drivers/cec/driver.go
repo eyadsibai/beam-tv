@@ -19,9 +19,10 @@ func init() { device.Register("cec", New) }
 
 // Driver is a TV over HDMI-CEC, as set up: BEAM_TV_<name>="cec <adapter> [addr=<0-14>]".
 type Driver struct {
-	info  device.Info
-	addr  string // addr= as set up
-	waits waits
+	info              device.Info
+	addr              string // addr= as set up
+	configuredAdapter bool   // inventory ignores the command-wide adapter override
+	waits             waits
 }
 
 // New is the driver for a TV over HDMI-CEC as set up.
@@ -47,7 +48,10 @@ func (d *Driver) Supported() error {
 // adapter is the port to open: CECTV_ADAPTER, else the TV's, else auto (the first one
 // cec-client finds). One that isn't a port's name (or starts with "-") is refused.
 func (d *Driver) adapter() (string, error) {
-	a := os.Getenv("CECTV_ADAPTER")
+	a := ""
+	if !d.configuredAdapter {
+		a = os.Getenv("CECTV_ADAPTER")
+	}
 	if a == "" {
 		a = d.info.Host
 	}

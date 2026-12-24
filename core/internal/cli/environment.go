@@ -18,13 +18,17 @@ func (b *beam) export(tv *config.Dict) error {
 }
 
 func (b *beam) exportSnapshot(environment *config.Dict, tv *config.Dict) {
+	exportEnvironment(environment)
+	b.exportSelection(tv)
+}
+
+func exportEnvironment(environment *config.Dict) {
 	for _, key := range environment.Keys() {
 		if key == "BEAM_NO_DISCOVERY" && os.Getenv(key) != "" && os.Getenv(key) != "0" {
 			continue
 		}
 		os.Setenv(key, environment.Value(key))
 	}
-	b.exportSelection(tv)
 }
 
 // exportFor is exportSnapshot, for what r is for.
