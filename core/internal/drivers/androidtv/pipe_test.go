@@ -146,7 +146,7 @@ func (p *piping) ends() error {
 	}
 }
 
-const readyLine = `{"ready": true, "keyboard": true, "pad": "dpad"}` + "\n"
+const readyLine = `{"ready": true, "keyboard": true, "pad": "dpad", "hold_keys": ["UP", "DOWN", "LEFT", "RIGHT", "ENTER", "HOME", "BACK"]}` + "\n"
 
 func TestPipe(t *testing.T) {
 	sim, d := aTV(t, nil)

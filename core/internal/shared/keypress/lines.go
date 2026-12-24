@@ -112,7 +112,7 @@ func TypedLeft(lines <-chan Line) bool {
 
 // presses are the commands that act on what's on screen when they're given: late, they'd do something
 // else, or too much.
-var presses = map[string]bool{"key": true, "click": true, "move": true, "scroll": true}
+var presses = map[string]bool{"key": true, "hold": true, "click": true, "move": true, "scroll": true}
 
 // ahead is how many commands may wait. More of them wait in the pipe, unread, and count as given only
 // once they're read.
