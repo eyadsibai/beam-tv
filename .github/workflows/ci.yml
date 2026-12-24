@@ -50,6 +50,7 @@ jobs:
       full: ${{ steps.plan.outputs.full }}
       pkg: ${{ steps.plan.outputs.pkg }}
       twice: ${{ steps.plan.outputs.twice }}
+      raycast: ${{ steps.plan.outputs.raycast }}
       arm: ${{ steps.plan.outputs.arm }}
     steps:
       - uses: actions/checkout@v4
@@ -305,6 +306,29 @@ jobs:
           for n in 1 2; do echo "::group::fixed-port run $n"; cat "$RUNNER_TEMP/fixed-run$n.log"; echo "::endgroup::"; done
           exit "$status"
 
+  raycast-tests:
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.outputs.raycast != 'false' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '26.13.1'
+          cache: npm
+          cache-dependency-path: raycast/package-lock.json
+      - name: Test and build the Raycast extension
+        working-directory: raycast
+        run: |
+          npm ci
+          npm test
+          npm run typecheck
+          npm run lint
+          npm run build
+
   # The check branch protection requires: Linux's checks, Go tests, the build and vet on go.mod's
   # minimum Go, release-artifact contract tests and, when planned, the release's arm64 run passed.
   # A failed or cancelled one fails it, and so does a skipped one, unless the plan skipped it. A draft
@@ -312,7 +336,7 @@ jobs:
   # marking it ready starts a new run, whose test is the one that counts, and the required test
   # waits for it.
   test:
-    needs: [plan, checks, go, go-minimum, contract-go, contract-one-loopback, e2e, distros, release-arm64, linux-app]
+    needs: [plan, checks, go, go-minimum, contract-go, contract-one-loopback, e2e, distros, release-arm64, linux-app, raycast-tests]
     name: ${{ github.event.pull_request.draft && 'test (the contract suites run once this is ready for review)' || 'test' }}
     if: always()
     runs-on: ubuntu-latest
@@ -332,12 +356,14 @@ jobs:
           CONTRACT: ${{ needs.contract-go.result }}
           LOOPBACK: ${{ needs.contract-one-loopback.result }}
           LINUX_APP: ${{ needs.linux-app.result }}
+          RAYCAST: ${{ needs.plan.outputs.raycast }}
+          RAYCAST_TESTS: ${{ needs.raycast-tests.result }}
           ARM_RELEASE: ${{ needs.release-arm64.result }}
           ARM: ${{ needs.plan.outputs.arm }}
         run: |
           echo "plan, checks: $ALWAYS; go: $GO, linux-app: $LINUX_APP, go-minimum: $MINIMUM, contract-one-loopback: $LOOPBACK (planned: $CODE);" \
             "contract-go: $CONTRACT, e2e: $END_TO_END (planned: $FULL); distros: $DISTROS (planned: $PKG);" \
-            "release-arm64: $ARM_RELEASE (planned: $ARM)"
+            "raycast-tests: $RAYCAST_TESTS (planned: $RAYCAST); release-arm64: $ARM_RELEASE (planned: $ARM)"
           [ "$ALWAYS" = 'success success' ] || exit 1
           case $DRAFT in
             true) [ "$EVENT_DRAFT" = true ] || exit 1
@@ -345,7 +371,7 @@ jobs:
             false) ;;
             *) exit 1 ;;
           esac
-          for pair in "$GO:$CODE" "$MINIMUM:$CODE" "$LOOPBACK:$CODE" "$LINUX_APP:$CODE" "$CONTRACT:$FULL" "$END_TO_END:$FULL" "$DISTROS:$PKG" "$ARM_RELEASE:$ARM"; do
+          for pair in "$GO:$CODE" "$MINIMUM:$CODE" "$LOOPBACK:$CODE" "$LINUX_APP:$CODE" "$CONTRACT:$FULL" "$END_TO_END:$FULL" "$DISTROS:$PKG" "$RAYCAST_TESTS:$RAYCAST" "$ARM_RELEASE:$ARM"; do
             case ${pair#*:} in true) want=success ;; false) want=skipped ;; *) exit 1 ;; esac
             [ "${pair%%:*}" = "$want" ] || exit 1
           done

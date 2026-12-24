@@ -98,6 +98,7 @@ _beam_tool() {
       cmds=('play:replace the queue with these and play' 'add:add to the end of the queue' pause
         resume 'toggle:pause or resume' 'seek:jump to a point, or N seconds forward/back'
         'next:next in the queue' 'prev:previous in the queue' 'jump:play the nth in the queue'
+        'sub-offset:adjust subtitle timing on the next load' 'recent:manage private recent plays'
         'restart:play the current video from the start' 'remove:remove the nth from the queue'
         'move:move the nth to place m' 'clear:empty the queue' 'stop:stop the TV, keep the queue'
         "status:what's playing" "resync:in a broadcast, every TV to the leader's position"
@@ -280,6 +281,7 @@ _beam_main() {
       queue=('play:replace the queue with these and play' 'add:add to the end of the queue' pause resume
         'toggle:pause or resume' 'seek:jump to a point, or N seconds forward/back' 'next:next in the queue'
         'prev:previous in the queue' 'jump:play the nth in the queue'
+        'sub-offset:adjust subtitle timing on the next load' 'recent:manage private recent plays'
         'restart:play the current video from the start' 'remove:remove the nth from the queue'
         'move:move the nth to place m' 'clear:empty the queue' 'stop:stop the TV, keep the queue'
         "status:what's playing" "resync:in a broadcast, every TV to the leader's position"

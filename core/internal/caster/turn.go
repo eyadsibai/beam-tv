@@ -122,7 +122,11 @@ func (s *inTurn) untaken(mine int) {
 		return
 	}
 	s.turn.landed, s.turn.over = false, true
-	if s.turn.owed || s.turn.on == s { // the older one, or its own, is still on
+	switch {
+	case s.turn.on == s: // its own is still on
+		s.screen.stopOurs()
+		s.turn.on = nil
+	case s.turn.owed: // the older one is: another screen's, so this one can't say which that is
 		s.screen.stop()
 		s.turn.on = nil
 	}
@@ -132,11 +136,14 @@ func (s *inTurn) untaken(mine int) {
 // may says whether a stop for this video is right: no other is on the TV. The turn's lock is held.
 func (s *inTurn) may(video int) bool { return video == 0 || video == s.turn.now || s.turn.over }
 
-func (s *inTurn) stop() {
+func (s *inTurn) stop()     { s.stops(screen.stop) }
+func (s *inTurn) stopOurs() { s.stops(screen.stopOurs) }
+
+func (s *inTurn) stops(stop func(screen)) {
 	s.turn.mu.Lock()
 	defer s.turn.mu.Unlock()
 	if s.over = true; s.may(s.mine) {
-		s.screen.stop()
+		stop(s.screen)
 		s.turn.owed, s.turn.on = false, nil
 	} else {
 		s.heldBack()

@@ -1,0 +1,87 @@
+{
+  "$schema": "https://www.raycast.com/schemas/extension.json",
+  "name": "rimokon",
+  "title": "Rimokon",
+  "description": "Control your TVs with Rimokon from Raycast.",
+  "icon": "rimokon.png",
+  "author": "eyadsibai",
+  "platforms": [
+    "macOS"
+  ],
+  "categories": [
+    "Applications",
+    "Productivity"
+  ],
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "commands": [
+    {
+      "name": "turn-tv-on",
+      "title": "Turn TV on",
+      "description": "Turn on a configured TV.",
+      "mode": "view"
+    },
+    {
+      "name": "turn-tv-off",
+      "title": "Turn TV off",
+      "description": "Turn off a configured TV.",
+      "mode": "view"
+    },
+    {
+      "name": "tv-volume",
+      "title": "TV Volume",
+      "description": "Control the TV's volume or linked speaker.",
+      "mode": "view"
+    },
+    {
+      "name": "cast-file",
+      "title": "Cast File",
+      "description": "Play a local video file on a configured TV.",
+      "mode": "view"
+    },
+    {
+      "name": "open-remote",
+      "title": "Open Remote",
+      "description": "Open the Rimokon app's native remote window.",
+      "mode": "no-view"
+    },
+    {
+      "name": "run-scene",
+      "title": "Run Scene",
+      "description": "Run a configured Rimokon scene on a TV.",
+      "mode": "view"
+    },
+    {
+      "name": "switch-tv",
+      "title": "Switch TV",
+      "description": "Choose the TV selected by default in Raycast.",
+      "mode": "view"
+    }
+  ],
+  "preferences": [
+    {
+      "name": "rimokonPath",
+      "title": "Rimokon executable",
+      "description": "Optional absolute path to rimokon. Leave empty to find a Homebrew or user installation.",
+      "type": "textfield",
+      "required": false
+    }
+  ],
+  "scripts": {
+    "build": "ray build -e dist -o dist",
+    "dev": "ray develop",
+    "lint": "eslint src && prettier --check 'src/**/*.{ts,tsx}' 'tests/*.mjs' package.json tsconfig.json eslint.config.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test tests/*.test.mjs"
+  },
+  "dependencies": {
+    "@raycast/api": "2.18.1"
+  },
+  "devDependencies": {
+    "@raycast/eslint-config": "2.2.0",
+    "eslint": "9.39.4",
+    "prettier": "3.8.1",
+    "typescript": "5.9.3"
+  }
+}

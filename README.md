@@ -101,7 +101,7 @@ Now run `rimokon movie`. Rimokon waits for the TV to wake before it sets the vol
 | `rimokon vol 25` | Sets the volume |
 | `rimokon screen extend` | Adds a wireless screen, on Linux with Hyprland |
 
-On Linux Rimokon has a remote app (`rimokon remote --window`, with [Quickshell](https://quickshell.org): Arch, Omarchy, Nix), which the [Omarchy](https://omarchy.org) bar widget opens, and on a Mac a menu-bar app, each with a full remote (a touchpad, typing, YouTube search) and a caster window. A remote for Ubuntu, Debian and Fedora is planned separately ([#162](https://github.com/eyadsibai/rimokon/issues/162)):
+On Linux Rimokon has a remote app (`rimokon remote --window`, with [Quickshell](https://quickshell.org)), which the [Omarchy](https://omarchy.org) bar widget opens, and on a Mac a menu-bar app, each with a full remote (a touchpad, typing, YouTube search) and a caster window. A remote app for Linux that doesn't need Quickshell is planned ([#162](https://github.com/eyadsibai/rimokon/issues/162)):
 
 <table align="center">
   <tr>
@@ -139,7 +139,8 @@ Casting works with most smart TVs, even ones Rimokon has no remote for, and play
 
 - **A queue that survives restarts**, and it resumes where you stopped. Control it from any terminal: `rimokon cast pause`, `rimokon cast next`, `rimokon cast status`.
 - **Several TVs at once**, of any make: `rimokon cast movie.mkv --to living,bedroom`, or `--all` for every configured TV that can cast. When conversion is needed, TVs that start together share a stream per protocol (DLNA or Google Cast). `rimokon cast pause`, `seek` and `stop` then go to every TV, and `rimokon cast resync` lines them up again: each TV buffers on its own, so they drift a second or two apart. A YouTube link opens in the YouTube app of each LG, Samsung or Google Cast TV, and the others get a cast. The Cast windows and `rimokon web` have an *All TVs* choice.
-- **Subtitles** from `.srt` files or the video itself.
+- **Subtitles** from `.srt` files or the video itself. `rimokon cast sub-offset +0.5` delays them by half a second on the next load of the current item.
+- **Recent plays** are off by default. `rimokon cast recent enable` starts a private, 30-day list. [Manage the list](docs/using-beam.md#subtitle-timing-and-recent-plays).
 - **Web links**: YouTube and most video sites, not just files. On a Google Cast device, YouTube links open in its own YouTube app.
 - **Send to TV from the browser**: a Firefox and Chrome [extension](extension/README.md) (and a bookmarklet) sends the page you're on, or a link or video on it, to the TV or its queue in a click, through `rimokon web`. On YouTube it starts where you are.
 - **Your Jellyfin or Plex library**: search it in the Cast window or with `rimokon library search arrival`, and play movies and episodes with the same queue, resume and subtitles.
@@ -275,7 +276,7 @@ The flake (x86_64 and aarch64, Linux and macOS) brings the Go executable, ffmpeg
 
 ### On Ubuntu, Debian or Fedora
 
-Download the `.deb` (Ubuntu, Debian) or `.rpm` (Fedora) for your computer from the [release page](https://github.com/eyadsibai/rimokon/releases/latest), and follow [these steps](docs/install.md#ubuntu-debian-fedora). They also say how to change over from a source install. The remote and caster windows aren't in these packages yet.
+Download the `.deb` (Ubuntu, Debian) or `.rpm` (Fedora) for your computer from the [release page](https://github.com/eyadsibai/rimokon/releases/latest), and follow [these steps](docs/install.md#ubuntu-debian-fedora). They also say how to change over from a source install. The remote and caster windows need Quickshell, and Ubuntu 24.04 has no package for that.
 
 Nix (above), [Homebrew on Linux](https://docs.brew.sh/Homebrew-on-Linux) (`brew install eyadsibai/tap/rimokon`) and the source work too.
 

@@ -240,7 +240,7 @@ func TestSealedLoopbackGuard(t *testing.T) {
 }
 
 func TestAndroidGuardRejectsSyntheticTVNetwork(t *testing.T) {
-	if os.Getenv("BEAM_LIVINGROOM") != "1" {
+	if os.Getenv("RIMOKON_LIVINGROOM") != "1" {
 		t.Skip("run explicitly in the external synthetic TV namespace")
 	}
 	if err := contract.CheckEmulatorNetwork(); err != nil {

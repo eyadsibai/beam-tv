@@ -231,6 +231,10 @@ func (s *Screen) openMoonlight(ctx context.Context) error {
 	for _, l := range lines {
 		s.say("%s", l)
 	}
+	if s.Pairing && (!into || host == "") {
+		s.notReached(ctx, "")
+		return ctx.Err()
+	}
 	if !into {
 		return nil
 	}
@@ -267,7 +271,7 @@ func (s *Screen) openMoonlight(ctx context.Context) error {
 		return err
 	}
 	if ctx.Err() == nil {
-		s.say("Moonlight opened on the TV but hasn't connected yet; if it shows Offline, check the firewall (rimokon firewall)")
+		s.notReached(ctx, "Moonlight opened on the TV but hasn't connected yet")
 	}
 	return ctx.Err()
 }

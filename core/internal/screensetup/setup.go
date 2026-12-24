@@ -50,8 +50,8 @@ type Setup struct {
 	Units    string       // where the renewal timer's files are, in a checkout
 	In       *os.File
 	Out      io.Writer
-	// Screen is beam screen on or off, which says how it went: whether it went well. It turns
-	// the screen off even once ctx is done
+	// Screen is beam screen on or off, or on ToPair, which says how it went: whether it went
+	// well. It turns the screen off even once ctx is done
 	Screen func(ctx context.Context, word string) bool
 	// Apps are the ids of the TV's apps, or what it said when it can't be asked
 	Apps    func(ctx context.Context, tv *config.Dict) (ids []string, said string, ok bool)

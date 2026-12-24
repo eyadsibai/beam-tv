@@ -160,17 +160,10 @@ func LinkSpeaker(tvName, speaker string) error {
 				field = "sonos"
 			}
 		}
-		linked := NewDict() // a link keeps the place the line's own field has; a new one goes last
-		for _, k := range tv.Keys() {
-			v := tv.Value(k)
-			if k == "sonos" || k == "speaker" {
-				v = ""
-				if k == field {
-					v = speaker
-				}
-			}
-			if k != "speaker" && k != "sonos" || v != "" {
-				linked.Set(k, v)
+		linked := tv.Copy() // a link keeps the place the line's own field has; a new one goes last
+		for _, k := range linkFields {
+			if k != field {
+				linked.Delete(k)
 			}
 		}
 		if field != "" {

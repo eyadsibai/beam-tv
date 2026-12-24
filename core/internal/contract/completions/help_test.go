@@ -208,7 +208,7 @@ func TestHelpIsParsed(t *testing.T) {
 	for tool, want := range map[string]set{
 		"beam": words("speakers"), lg: words("rew"), samsung: words("pair"),
 		cec: words("find host on off prev"), android: words("adb pair playing seek"),
-		"cast": union(words("move clear prev jump"), castInternal),
+		"cast": union(words("move clear prev jump sub-offset recent"), castInternal),
 	} {
 		subset(t, tool, subs[tool], want)
 	}

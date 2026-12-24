@@ -27,6 +27,7 @@ var oldNameWords = []struct{ file, words, why string }{
 	{"core/internal/cli/help-all.txt", `If you had Beam, these folders|are called beam until you run`, "the old folders are still read"},
 	{"core/internal/shared/config/move.go", `a Beam that was running`, "an older version, from before the new name"},
 	{"core/internal/installer/mpris_unit.go", `The keys run beam tv, beam vol and cast`, "the unit v0.12 came with, byte for byte: only that one is replaced"},
+	{"core/internal/cli/firewall.go", `beam: beam cast`, "the comment an older version gave its rule in ufw"},
 	{"extension/common.js", "`beam web` on older versions", "the extension also works with an older version"},
 	{"extension/options.html", `<code>beam web( --new-token)?</code>`, "the extension also works with an older version"},
 	{"extension/popup.html", `<code>beam web</code> on older versions`, "the extension also works with an older version"},
@@ -45,7 +46,7 @@ var oldNameWords = []struct{ file, words, why string }{
 	{"core/internal/cli/library.go", `called Beam there`, "the name in Jellyfin's list of devices"},
 	{"core/internal/shared/castv2/conn.go", `^Beam$`, "an identifier in the Cast protocol"},
 	{"", `User-Agent: [Bb]eam`, "an identifier in HTTP"},
-	{"core/internal/caster/server.go", `Basic realm="beam"`, "an identifier in HTTP, which ffmpeg answers"},
+	{"core/internal/caster/handlers.go", `Basic realm="beam"`, "an identifier in HTTP, which ffmpeg answers"},
 
 	// Commands that are run, not read: the old name works with every version
 	{"core/internal/cli/menu.go", `(^| )beam (tv (on|off)|screen (extend|mirror|off|status)|setup|devmode status|firewall)\b|\$\(beam (--widget-status|screen status)|command -v beam`, "the menu's rows run these"},

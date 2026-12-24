@@ -128,11 +128,7 @@ func TestAQRCodeAndTheFirewall(t *testing.T) {
 
 func TestThePortFromTheConfig(t *testing.T) {
 	w := newRemote(t)
-	address := freeAddress(t, "127.0.0.1")
-	_, port, err := net.SplitHostPort(address)
-	must(t, err)
-	w.File("config/beam/config.toml", config+"[web]\nport = "+port+"\n", 0o600)
-	w.start(startWeb{address: address})
+	w.start(startWeb{inConfig: true})
 	w.Until("the startup text", func() bool { return strings.Contains(w.proc.Out(), "Ctrl+C stops it.") })
 	equals(t, w.proc.Err(), "")
 }

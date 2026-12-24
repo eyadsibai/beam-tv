@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"slices"
@@ -95,6 +96,11 @@ func (b *beam) makeExplainPlan(args []string, positional string) (planning.Plan,
 	if inner.wantTV != b.wantTV {
 		positional = ""
 	}
+	// The name as it was typed: what's in outer is already matched to a TV, or from the environment
+	own := beam{}
+	if own.options(args); !own.explicitTVSet {
+		inner.explicitTV = cmp.Or(positional, b.explicitTV)
+	}
 	return inner.explainWords(words, snapshot, positional)
 }
 
@@ -113,7 +119,7 @@ func (b *beam) explainWords(words []string, snapshot config.DispatchSettings, ou
 		if name, ok := config.TVNamed(words[0], s); ok {
 			wantTV = words[0]
 			positional = true
-			b.wantTV, words = name, words[1:]
+			b.explicitTV, b.wantTV, words = words[0], name, words[1:]
 		}
 	}
 	if isCommand(words[0]) {
@@ -124,12 +130,17 @@ func (b *beam) explainWords(words []string, snapshot config.DispatchSettings, ou
 		plan.Incomplete("this command depends on local settings or runtime state")
 		return plan, 0
 	}
+	l := classify(words)
+	if l.private && !b.namesTVExactly(s) {
+		plan.Refuse(errPrivateTV.Error())
+		return plan, 2
+	}
 	tv, err := config.ResolveTV(b.wantTV, s)
 	if err != nil {
 		plan.Refuse(selectionError("TV", err))
 		return plan, 2
 	}
-	sp, spWhy, err := planning.SpeakerChoice(b.wantSp, tv, s)
+	speaker, err := b.speakerFor(l, snapshot, tv)
 	if err != nil {
 		plan.Refuse(selectionError("speaker", err))
 		return plan, 2
@@ -150,21 +161,13 @@ func (b *beam) explainWords(words []string, snapshot config.DispatchSettings, ou
 	if positional && tv != nil && wantTV != tv.Value("name") {
 		selection = "prefix"
 	}
-	o, rest := parse(words)
-	tool := tvForm(words) && !tvOnOff(words)
-	audioCommand := o == opVol || o == opMute || o == opUnmute
-	standalone := false
-	wantSp := planning.SpeakerWant(b.wantSp, s)
-	if !tool && (o == opStatusJSON || audioCommand) {
-		if speaker := planning.StandaloneSpeaker(snapshot, b.wantTV, wantSp, tv, sp); speaker != nil {
-			sp, spWhy, standalone = speaker, "first_speaker", true
-		}
-	}
-	_, hasSpeaker := speakerOf(sp)
-	if audioCommand && sp != nil && !hasSpeaker && (standalone || strings.HasPrefix(wantSp, "=")) {
+	o, rest, tool := l.op, l.rest, l.tool
+	sp, spWhy, standalone := speaker.picked, speaker.why, speaker.standalone
+	if speaker.noAddress(l) {
 		plan.Refuse("the selected speaker has no address")
 		return plan, 1
 	}
+	_, hasSpeaker := speakerOf(sp)
 	if standalone && o == opStatusJSON && !hasSpeaker {
 		kind := or(sp.Value("kind"), "sonos")
 		if _, ok := speakerVoices[kind]; !ok {
@@ -196,26 +199,20 @@ func (b *beam) explainWords(words []string, snapshot config.DispatchSettings, ou
 			return plan, 0
 		}
 	}
-	if words[0] == "cast" || words[0] == "seek" || words[0] == "gui" || tool && len(words) > 1 && words[1] == "cast" {
+	if l.caster || tool && l.verb() == "cast" {
 		plan.Incomplete("casting targets depend on the caster's options and media capabilities")
 		return plan, 0
 	}
-	if o == opYoutubeSearch && (!slices.Contains(rest, "--on-tv") || kind != "lg") {
+	if l.searchesHere(kind) {
 		plan.Incomplete("search depends on the local search provider")
 		return plan, 0
 	}
-	if screenForm(words) {
+	if l.screen {
 		plan.Targets = append(plan.Targets, planning.TVTarget(snapshot, tv, selection, kind))
 		plan.Incomplete("wireless screen setup and availability depend on local and TV state")
 		return plan, 0
 	}
-	verb := words[0]
-	if tvForm(words) {
-		verb = ""
-		if len(words) > 1 {
-			verb = words[1]
-		}
-	}
+	verb := l.verb()
 	if tool {
 		o, rest = parseTool(kind, words[1:])
 	}
@@ -234,7 +231,7 @@ func (b *beam) explainWords(words []string, snapshot config.DispatchSettings, ou
 		return plan, 1
 	}
 	// Execution opens the default LG driver without configured Name/Host
-	// when the settings did not name a kind.
+	// when the settings have neither a kind nor an address.
 	if defaultLG {
 		tv = nil
 		selection = "discovery"
@@ -262,6 +259,9 @@ func (b *beam) explainWords(words []string, snapshot config.DispatchSettings, ou
 		target.Capability = "unsupported"
 		plan.Targets = append(plan.Targets, target)
 		plan.Refuse("the selected TV kind does not support this command")
+		if l.notifying { // settle refuses it, for every kind alike
+			return plan, 2
+		}
 		return plan, 1
 	}
 	if o == opTVUnknown || o == opNone && tool || o == opAppsAll && voice.noAppList {

@@ -111,16 +111,12 @@ func strOf(v any) string {
 	return s
 }
 
-// hostOverride is the variable that gives a kind's TV another address: beam tv then asks the
-// TV there, so its list is saved under that address.
-var hostOverride = map[string]string{"lg": "LGTV_HOST", "samsung": "SAMSUNGTV_HOST"}
-
 // installed is an LG or Samsung TV's list of its apps, and where it came from: "cache" (asked
 // within ten minutes), "tv", "stale" (an older list: the TV didn't say), or "" with no list.
 func (b *beam) installed(ctx context.Context, tv *config.Dict, refresh bool) ([]apps.Listed, string) {
 	saved := appsCache{name: tv.Value("name"), kind: tv.Value("kind"), host: tv.Value("host")}
-	if h := os.Getenv(hostOverride[saved.kind]); h != "" {
-		saved.host = h
+	if h := os.Getenv(config.AddressVariable(saved.kind)); h != "" {
+		saved.host = h // beam tv asks the TV there
 	}
 	if !refresh {
 		if list, ok := saved.read(appsCacheFor); ok {

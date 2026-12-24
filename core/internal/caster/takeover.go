@@ -228,11 +228,16 @@ func (s *Service) do(cmd string, args []any, opts *py.Object) error {
 		return changedDuringTakeover
 	}
 	if cmd == resumeForAdd {
-		if !s.freshForRecovery || st.doing() != "idle" {
+		waits := st.State.Get("waiting") == true
+		if !s.freshForRecovery || st.doing() != "idle" && !waits {
 			return changedDuringTakeover
 		}
 		s.freshForRecovery = false
 		s.recovery = addRecovery{}
+		if waits { // it did in the old service, and goes on waiting: there's nothing to resume (#829)
+			s.recovery = addRecovery{token: token, queueKey: key, host: st.Host, via: st.Via}
+			return nil
+		}
 		if err := s.player.Do("resume", nil, opts); err != nil {
 			return err
 		}

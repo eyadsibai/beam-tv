@@ -45,8 +45,13 @@ type State struct {
 	Features int
 	// The text field's counters, which text sent to it must carry.
 	ImeCounter, FieldCounter int32
-	// FieldSeen is whether the TV has told of a text field: text only reaches one it has.
+	// FieldSeen is whether the last field status advertises an editor.
 	FieldSeen bool
+	// FieldAnnounced distinguishes a lost editor from receivers that never report one.
+	// FieldUpdated is when the last key-inject/show field status arrived, including
+	// another show of the same field during an input-method handover.
+	FieldAnnounced bool
+	FieldUpdated   time.Time
 }
 
 // EventKind says what an Event is.
@@ -230,10 +235,35 @@ func (r *Remote) LaunchApp(link string) error { return r.send(appLinkLaunch(link
 // SendText puts text in the TV's focused text field, with the cursor after it, as the
 // library's send_text: with the counters the TV last gave for the field.
 func (r *Remote) SendText(text string) error {
+	return r.sendText(text, nil)
+}
+
+// ErrEditorChanged means the editor changed before an edit was sent.
+var ErrEditorChanged = errors.New("the TV's text field changed while connecting; focus it and try again")
+
+// SendTextToField checks the last observed field status while preparing one edit.
+// A zero updated time selects the legacy fallback, allowed only while no field
+// has been announced. A changed editor is refused, and edits are never retried.
+// Connected remote typing uses SendText directly.
+func (r *Remote) SendTextToField(text string, updated time.Time) error {
+	return r.sendText(text, &updated)
+}
+
+func (r *Remote) sendText(text string, updated *time.Time) error {
 	if text == "" {
 		return errors.New("no text to send")
 	}
 	r.mu.Lock()
+	if updated != nil {
+		unchanged := r.hasFld && r.st.FieldUpdated == *updated
+		if updated.IsZero() {
+			unchanged = !r.st.FieldAnnounced
+		}
+		if !unchanged {
+			r.mu.Unlock()
+			return ErrEditorChanged
+		}
+	}
 	ime, fld := r.st.ImeCounter, r.st.FieldCounter
 	r.mu.Unlock()
 	return r.send(imeBatchEdit(ime, fld, text))
@@ -360,6 +390,7 @@ func (r *Remote) handle(m pbwire.Message) (reply []byte, ev *Event) {
 		r.st.App = app.String(12)
 		r.st.ImeCounter, r.st.FieldCounter = app.Int32(1), field.Int32(1)
 		r.hasIme, r.hasFld = r.st.ImeCounter != 0, r.st.FieldCounter != 0
+		r.noteEditor()
 		return nil, &Event{Kind: EventApp, App: r.st.App}
 	case m.Has(rmImeShowRequest):
 		show, ok := sub(m, rmImeShowRequest)
@@ -372,6 +403,7 @@ func (r *Remote) handle(m pbwire.Message) (reply []byte, ev *Event) {
 				return nil, nil
 			}
 			r.st.FieldCounter, r.hasFld = field.Int32(1), true
+			r.noteEditor()
 		}
 	case m.Has(rmImeBatchEdit):
 		edit, ok := sub(m, rmImeBatchEdit)
@@ -427,6 +459,12 @@ func (r *Remote) handle(m pbwire.Message) (reply []byte, ev *Event) {
 		return nil, &Event{Kind: EventError, Refused: refused}
 	}
 	return nil, nil
+}
+
+// noteEditor records a field announcement, with r.mu held.
+func (r *Remote) noteEditor() {
+	r.st.FieldAnnounced = r.st.FieldAnnounced || r.hasFld
+	r.st.FieldUpdated = time.Now()
 }
 
 // sub is message field num of m, parsed (nil when it isn't there). ok is false when it

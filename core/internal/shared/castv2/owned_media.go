@@ -75,19 +75,24 @@ func mediaIdentity(p Payload) (int, string, bool) {
 	if !ok {
 		return 0, "", false
 	}
-	content := ""
+	content, ok := mediaContent(st)
+	return id, content, ok && content != ""
+}
+
+// mediaContent is what a status says is on, "" when it doesn't; ok is false when it names two things.
+func mediaContent(st Payload) (content string, ok bool) {
 	for _, media := range mediaRecords(st) {
 		if raw := media["contentId"]; raw != nil {
 			text, ok := raw.(string)
 			if !ok || (content != "" && text != "" && text != content) {
-				return 0, "", false
+				return "", false
 			}
 			if text != "" {
 				content = text
 			}
 		}
 	}
-	return id, content, content != ""
+	return content, true
 }
 
 func mediaSessionID(st Payload) (int, bool) {

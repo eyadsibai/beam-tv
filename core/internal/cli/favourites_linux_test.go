@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/eyadsibai/rimokon/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/shared/apps"
 	"github.com/eyadsibai/rimokon/core/internal/sim/lg"
 )
 
@@ -110,5 +111,22 @@ func TestAppsFromLGTVHost(t *testing.T) {
 	t.Setenv("LGTV_HOST", "")
 	if got := favouritesJSON(t); got.Checked {
 		t.Errorf("the TV set up was given the list of the one at LGTV_HOST: %+v", got)
+	}
+}
+
+// The variable that gives a kind's TV another address says whose list it is: it's never the list
+// saved for the TV set up.
+func TestAppCacheIsForTheTVAtTheOtherAddress(t *testing.T) {
+	for kind, variable := range map[string]string{"lg": "LGTV_HOST", "samsung": "SAMSUNGTV_HOST"} {
+		sandbox(t, "default = 'den'\napps = ['Netflix']\n[tv.den]\nkind = '"+kind+"'\nhost = '127.250.250.250'\n")
+		cache := appsCache{name: "den", kind: kind, host: "127.250.250.251"}
+		if err := os.MkdirAll(filepath.Dir(cache.file()), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		cache.write([]apps.Listed{{ID: "a", Name: "Netflix"}})
+		t.Setenv(variable, cache.host)
+		if got := favouritesJSON(t); !got.Checked {
+			t.Errorf("%s=%s: %+v; want the list saved for the TV there", variable, cache.host, got)
+		}
 	}
 }

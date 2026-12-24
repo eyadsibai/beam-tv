@@ -303,7 +303,7 @@ function __beam_sleep_args
 end
 
 # beam cast <file|dir|url>... plays; beam cast pause, next, ... are cast's own
-set -g __beam_cast_cmds play add pause resume toggle seek next prev jump restart remove move clear stop status resync quit
+set -g __beam_cast_cmds play add pause resume toggle seek next prev jump restart sub-offset recent remove move clear stop status resync quit
 
 # beam cast <one of those> ...: the command wins even over a file of that name (./name plays it)
 function __beam_cast_sub

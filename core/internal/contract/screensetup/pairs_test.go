@@ -38,9 +38,6 @@ func (h *home) pair(code int, lines ...string) *contract.Result {
 	if !ok {
 		h.t.Fatalf("it didn't start with the screen on: stdout %q, stderr %q", r.Out, r.Err)
 	}
-	if strings.HasPrefix(rest, "Moonlight opened") {
-		_, rest, _ = strings.Cut(rest, "\n")
-	}
 	r.Out = rest
 	return r
 }

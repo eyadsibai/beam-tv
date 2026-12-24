@@ -1,9 +1,10 @@
-# Measuring the case for a Beam service (#185)
+# Measuring the case for a Rimokon service (#185)
 
-> Rimokon was called Beam when this was written, and the old name is kept here.
+The original study used Beam before the rename and sent an arrow key even for
+the bar. This rerun uses the bar's mute action and supersedes those results.
 
-This experiment compares the current Go CLI, a shared short-lived snapshot, and
-an experimental process holding one LG session. It uses Beam's native LG
+This experiment compares the published v0.13.0 CLI, a shared snapshot and
+an experimental process holding one LG session. It uses Rimokon's native LG
 simulator and existing cast service. The prototype is part of a Linux test binary.
 
 ## Reproduce the experiment
@@ -13,36 +14,43 @@ Run this from the repository in a sealed environment as described in
 loopback, a scratch HOME and XDG directories. The contract harness creates an
 additional private home for every run, and the experiment refuses a non-loopback
 network. Never substitute a real TV or config. On a Linux machine, select up to four
-available CPUs and keep the affinity constant across runs. For example, inside
-the sealed environment:
+available CPUs and keep the affinity constant across runs. Set `scratch` to the
+absolute path of the [verified v0.13.0 artifact directory](../performance.md#repeat-on-linux).
+The following commands use this checkout’s test variable names inside the seal.
 
 ```sh
-export BEAM_NO_DISCOVERY=1 BEAM_CONTRACT_STRICT=1 BEAM_TEST_OWN_NETWORK=1
-export BEAM_DAEMON_MEASURE=1
-export BEAM_MEASURE_IDLE_SECONDS=20 BEAM_MEASURE_KEYS=40 BEAM_MEASURE_REPEATS=3
-nice -n19 taskset -c 8-11 go -C core test -v -count=1 ./internal/contract/daemonmeasure
+export RIMOKON_NO_DISCOVERY=1 RIMOKON_CONTRACT_STRICT=1 RIMOKON_TEST_OWN_NETWORK=1
+export RIMOKON_BIN="$scratch/rimokon"
+export RIMOKON_DAEMON_MEASURE=1
+export RIMOKON_MEASURE_IDLE_SECONDS=20 RIMOKON_MEASURE_KEYS=40 RIMOKON_MEASURE_REPEATS=3
+nice -n19 taskset -c 0-2 go -C core test -timeout 15m -v -count=1 ./internal/contract/daemonmeasure
 ```
 
-The default test invocation runs the cache and statistics tests without the
-long-running experiment. The opt-in run emits a `DAEMON_MEASURE` JSON record for
-each individual trial. Preserve those records for comparison.
+The default test invocation runs the cache and statistics tests and checks the
+bar action in a sealed network, without the long-running experiment. The opt-in
+run emits a `DAEMON_MEASURE` JSON record for each individual trial. Preserve
+those records for comparison.
 
 ## Workload
 
-- **Bar alone:** one status request immediately and then every five seconds. A
-  key action uses `beam tv key UP` in the current and coalesced cases.
-- **Both windows open:** two status readers, as in the approved v0.12 design,
-  staggered one second apart, plus the actual `beam tv pipe` and `cast watch`
+- **`bar`:** one status request immediately and then every five seconds. The
+  timed actions are alternating `rimokon mute` and `rimokon unmute`, as the Omarchy
+  bar's middle click sends through `Panel.qml` and `Service.qml`. The harness
+  checks the simulator's mute state after each action and rejects any arrow key.
+- **`both-windows`:** two status readers, as in the approved v0.12 design,
+  staggered one second apart, plus the actual `rimokon tv pipe` and `cast watch`
   commands. The cast watcher starts the existing caster and the TV is idle.
-- **Coalesced:** both readers use the same two-second snapshot protected by a
+  The timed action is `UP` through the remote pipe or prototype.
+- **`today`:** each status reader launches `rimokon status --json` on its own.
+- **`coalesced`:** both readers use the same two-second snapshot protected by a
   file lock. A stale or incomplete snapshot is fetched using the actual CLI.
-  Keys go through the same path as today.
-- **Service:** the test-only prototype uses the native LG driver to connect
-  once, and a two-second cached driver status and persistent key session. It
+  Actions go through the same path as `today`.
+- **`service`:** the test-only prototype uses the native LG driver to connect
+  once, and a two-second cached driver status and persistent control session. It
   replaces the TV pipe and per-poll CLI calls. The cast watcher and caster stay
-  as they are. The interface is a private Unix socket accepting fixed status
-  and UP requests. No text, links or secrets are sent on process arguments or
-  written to the measurement records. Direct CLI operation is unchanged.
+  as they are. The interface is a private Unix socket accepting fixed status,
+  mute/unmute and UP requests. No text, links or secrets are sent on process
+  arguments or written to the measurement records.
 
 Each trial gets a fresh simulator, saved pairing and private runtime. An idle
 window precedes key samples and a clean controller restart. Cases are interleaved
@@ -50,18 +58,28 @@ and rotated between trials to reduce order bias.
 
 ## Measurements and scope
 
-The experiment models the online-TV workload in the approved design. The bar
-and the windows themselves are not launched. The two status timers are produced
-by the harness at the known cadence. All three alternatives dispatch the same
-non-text key so the simulated device effect can be compared directly.
+The experiment models the online-TV workload in the proposed status design (#185). The bar
+and the windows themselves are not launched. The status timers are produced
+by the harness at the known cadence. For each workload, all three alternatives
+produce the same non-text device effect. Compare timings within each workload
+because mute/unmute and UP use different driver operations.
 
-- **Key latency:** start the clock before dispatching `UP`, and stop when the
-  simulator records the key. Observe the simulator's in-process state every
-  millisecond, rather than making an additional network request. The first key
-  follows the idle window; each subsequent trial starts a new action after a
-  50 ms quiet interval. The direct bar case launches a new CLI process each
-  time. The pipe and the prototype use an already-established control session
-  (the pointer connection can still be opened lazily). Compute nearest-rank
+The one-second stagger is the best case for coalescing: two polls fit within the
+two-second cache lifetime, so one fetch serves each pair. With fixed independent
+five-second timers and a uniformly distributed relative phase, the shorter gap
+is less than two seconds for four seconds of the five-second phase range. Thus
+about 80% of pairs would share a fetch, or about 40% fewer fetches overall under
+that model. Polling delays, fetch duration, timer jitter and action-triggered
+invalidation can change the actual sharing rate. The measurements below retain
+the fixed one-second stagger to reproduce the best case.
+
+- **Action latency:** start the clock before dispatching the action, and stop when
+  the simulator records the mute change or UP key. Observe the simulator's
+  in-process state every millisecond, rather than making an additional network
+  request. The first action follows the idle window. Each subsequent sample
+  starts a new action after a 50 ms quiet interval. The direct bar case launches
+  a new CLI process each time. The pipe and the prototype use an established
+  control session (the pointer connection can still be opened lazily). Compute nearest-rank
   median and p95 from all samples for a workload. This includes dispatch and
   simulator observation latency, but excludes desktop widget event handling.
 - **Idle connections:** count actual SSAP registrations at the LG simulator
@@ -79,7 +97,7 @@ non-text key so the simulated device effect can be compared directly.
   can be missed in the persistent-process delta. The status request count
   provides a separate measurement of the polling timers' activity.
 - **Memory:** sample the sum of worker `VmRSS` values every 10 ms during idle.
-  Include the actual `beam status` children when running, the remote pipe or
+  Include the actual `rimokon status` children when running, the remote pipe or
   prototype, `cast watch`, and its caster service. Report the sample-weighted
   mean and maximum across trials. Exclude the simulated TV, harness, polling
   clients, desktop UI and kernel caches. Short-lived processes may run between
@@ -92,54 +110,66 @@ non-text key so the simulated device effect can be compared directly.
   automatic restart supervision, crashes, stale sockets, device outages or an
   entire desktop restart.
 
+The service status clients run inside the harness, and their consumption of
+memory and scheduler activity is excluded from the worker measurements. The
+`today` CLI status processes are included. A bar that launched a small `rimokon`
+client on each poll would give back much of the process-launch saving. A
+persistent desktop client that reads the local socket directly could realize
+more of it, but its own processing and transport costs still need measuring.
+
 The service is a deliberately small prototype. It calls the real LG driver's
-status (power, foreground app, volume) and key methods, rather than producing
-all of Beam's `status --json` inventory, speaker, application and cast metadata.
+status (power, foreground app, volume), mute and key methods. Its status
+response covers fewer fields than the full `rimokon status --json` output.
 The file alternative does read the complete existing status output. Treat the
-prototype's cost as an estimate for a persistent control path, not as the cost
-of a complete service. All workloads use one paired, online LG simulator with
-an idle caster in the two-window case. Performance on real Wi-Fi, on TVs with
-slow sessions, with active playback or with multiple devices needs separate
+prototype's cost as an initial estimate for a persistent control path. All
+workloads use one paired, online LG simulator with an idle caster in the
+two-window case. Loopback hides the Wi-Fi connection
+setup cost, so the latency gains from reusing a device connection are likely
+larger on Wi-Fi. Their size remains unmeasured. Performance on TVs with slow
+sessions, with active playback or with multiple devices needs separate
 measurement.
 
 ## Results
 
-Measured on 2026-12-21 against Beam at `e1ca63f3`, on Linux 7.3.10 x86-64,
-AMD Ryzen 9 8945HS (16 logical CPUs), Go `go1.27.4-X:nodwarf5`. The sealed run
-used nice 19 and CPUs 8–11. Other development work was running concurrently.
-Three rotated trials of each workload completed in 445.35 s, covering 360 s of
-idle measurement, 720 timed keys and 18 clean recovery keys. Each row below
-pools 120 key samples and 60.000–60.003 seconds of idle observations.
+Measured on 23 December 2026 on Linux x86-64, AMD Ryzen 9 8945HS.
+The CLI and caster used the published v0.13.0 Linux amd64 binary built with
+Go 1.27.5. The test-only prototype and simulator used source from the same
+tag (`f8c76777`) with the #687 harness changes. This was before the Go module
+rename. The harness used `go1.27.4-X:nodwarf5`. The machine was shared,
+with the sealed run at nice 19 on CPUs 0–2. Three rotated trials per workload
+took 408.47 seconds in total, including 360 seconds of idle measurement, 720
+timed actions and 18 clean recovery actions. Each row pools 120 timed actions
+and about 60 seconds of idle observations. The earlier UP-based bar
+measurements are superseded.
 
-| Workload | Approach | Key median / p95 (ms) | Status requests / CLI fetches | SSAP registrations/min | Voluntary switches/min | Idle RSS mean / peak (MiB) |
+| Workload | Approach | Action median / p95 (ms) | Status requests / CLI fetches | SSAP registrations/min | Voluntary switches/min | Idle RSS mean / peak (MiB) |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Bar | Current | 12.39 / 17.80 | 12 / 12 | 12 | 3,213 | 0.04 / 17.12 |
-| Bar | Coalesced | 12.90 / 23.17 | 12 / 12 | 12 | 3,239 | 0.04 / 17.22 |
-| Bar | Service | 1.27 / 1.69 | 12 / 0 | 0 | 358 | 13.97 / 14.03 |
-| Both | Current | 1.27 / 1.35 | 24 / 24 | 24 | 9,542 | 47.84 / 65.62 |
-| Both | Coalesced | 1.28 / 1.57 | 24 / 12 | 12 | 6,057 | 48.26 / 65.46 |
-| Both | Service | 1.27 / 1.67 | 24 / 0 | 0 | 864 | 45.08 / 45.23 |
+| `bar` | `today` | 14.37 / 27.06 | 12 / 12 | 12 | 3,138 | 0.04 / 18.26 |
+| `bar` | `coalesced` | 13.27 / 16.27 | 12 / 12 | 12 | 2,974 | 0.03 / 18.11 |
+| `bar` | `service` | 1.46 / 3.20 | 12 / 0 | 0 | 320 | 15.08 / 15.23 |
+| `both-windows` | `today` | 1.35 / 2.21 | 24 / 24 | 24 | 8,936 | 49.65 / 68.02 |
+| `both-windows` | `coalesced` | 1.30 / 1.45 | 24 / 12 | 12 | 5,802 | 49.22 / 67.52 |
+| `both-windows` | `service` | 1.29 / 1.48 | 24 / 0 | 0 | 861 | 46.60 / 46.77 |
 
-The status request and fetch columns count events across all three trials; the
+The status request and fetch columns count events across all three trials. The
 connection and switch columns are per-minute rates. Actual registration counts
-were 12, 12, 0, 24, 12 and 0 respectively. Each total is derived from the
-simulator's counter, rather than inferred from the number of child processes.
-The memory means use 5,994–6,000 samples per workload. The current bar's mean
-is low because its status processes exit between polls.
+were 12, 12, 0, 24, 12 and 0 respectively. Each total comes from the
+simulator's counter. The memory means use 5,999–6,000 samples per workload. The
+`today` bar's mean is low because its status processes exit between polls.
 
-| Workload | Approach | Switches/min, range across trials | First key after 20 s idle, median / p95 (ms) | Clean restart, median (range) ms |
+| Workload | Approach | Switches/min, range across trials | First action after 20 s idle, median / p95 (ms) | Clean restart, median (range) ms |
 | --- | --- | ---: | ---: | ---: |
-| Bar | Current | 3,156–3,312 | 12.21 / 12.44 | 24.90 (21.63–29.25) |
-| Bar | Coalesced | 3,114–3,453 | 17.91 / 30.59 | 25.09 (23.77–29.50) |
-| Bar | Service | 243–423 | 3.33 / 3.34 | 26.28 (25.13–29.80) |
-| Both | Current | 8,973–9,855 | 1.22 / 1.24 | 37.55 (37.38–37.56) |
-| Both | Coalesced | 5,892–6,201 | 1.54 / 1.62 | 41.09 (35.11–66.77) |
-| Both | Service | 714–1,026 | 2.93 / 3.18 | 26.07 (25.05–31.07) |
+| `bar` | `today` | 2,997–3,267 | 13.14 / 20.09 | 32.64 (26.69–74.67) |
+| `bar` | `coalesced` | 2,874–3,042 | 13.29 / 14.19 | 28.43 (26.61–30.01) |
+| `bar` | `service` | 216–372 | 1.46 / 1.95 | 24.37 (23.37–24.41) |
+| `both-windows` | `today` | 8,823–9,018 | 1.29 / 1.31 | 40.10 (39.10–53.50) |
+| `both-windows` | `coalesced` | 5,697–5,901 | 1.26 / 1.33 | 40.24 (39.45–42.34) |
+| `both-windows` | `service` | 807–906 | 3.24 / 6.14 | 25.27 (25.16–26.87) |
 
 The second table's first-after-idle and recovery columns each have just three
-observations per workload. In particular, nearest-rank p95 there is the maximum
-of three samples. These numbers describe the observed initial actions and clean
-restart times, with limited precision for rare delays.
+observations per workload. Nearest-rank p95 there is the maximum of three
+samples. These numbers describe the observed initial actions and clean restart
+times, with limited precision for rare delays.
 
 To reproduce the pooled figures, save the verbose test output as
 `measurement.log` in scratch storage. The JSON preserves the individual key
@@ -170,23 +200,17 @@ sed -n 's/^DAEMON_MEASURE //p' measurement.log | jq -s '
 
 ## Recommendation
 
-Start with the coalesced status file and keep the existing remote pipe and
-caster independently usable. In the two-window workload the file halves the
-registered connection churn (24 to 12 per minute) and cuts the voluntary
-context-switch proxy by about 37%, with roughly the same mean memory and key
-latency. With only one reader the file has no opportunity to share a fetch, so
-there is little benefit in that case. A production snapshot needs atomic,
-owner-only writes, action-triggered invalidation, a freshness limit and
-identity/generation checks as specified in the approved design.
+Try sharing the short-lived snapshot first. With two readers one second
+apart it halves idle registrations from 24 to 12 per minute and reduces
+voluntary switches by 35%. The median UP time changes from
+1.35 to 1.30 ms. Independent reader phases would save about
+40% of fetches under the model above. A single bar cannot share a fetch.
 
-The persistent service has a measurable advantage for idle connection churn
-and scheduler activity. With the bar alone it removes roughly 11 ms of median
-key dispatch time on loopback, at the cost of about 14 MiB of resident memory.
-With both windows open the existing pipe already dispatches a key in roughly
-1.3 ms. The service removes status process launches and repeated registrations,
-with a smaller measured difference in clean recovery. Its narrower status API
-and limited lifecycle make the measured savings an optimistic estimate for a
-complete implementation.
+For the bar alone, the prototype saves 12.9 ms on the median
+mute action while adding 15.0 MiB of mean idle RSS. With both windows
+open a clean restart takes 25.3 ms for the prototype and 40.1 ms
+for the existing pipe. The narrower status response, excluded client costs
+and simplified lifecycle make these optimistic estimates for a full service.
 
 Before choosing a production daemon, repeat the comparison with equivalent
 full status and capabilities for multiple TV and speaker drivers, active casts,
