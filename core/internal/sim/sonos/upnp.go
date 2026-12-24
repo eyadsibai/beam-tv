@@ -401,10 +401,14 @@ func (s *Sim) macAddress() string {
 func (s *Sim) zoneGroupState() string {
 	group := s.group
 	if len(group) == 0 {
-		group = []groupMember{{s.host, s.uid, s.name, s.port}}
+		group = []groupMember{{s.host, s.uid, s.name, s.port, false}}
 	}
 	var members strings.Builder
 	for _, room := range group {
+		paired := ""
+		if room.paired {
+			paired = ` Invisible="1"`
+		}
 		members.WriteString(fmt.Sprintf(`<ZoneGroupMember UUID="%s" Location="http://%s:%d/xml/device_description.xml" `, room.uid, room.host, room.port) +
 			`ZoneName=` + simkit.XMLQuoteAttr(room.name) + ` Icon="" Configuration="1" SoftwareVersion="80.1-55014" ` +
 			`SWGen="2" MinCompatibleVersion="79.0-00000" LegacyCompatibleVersion="58.0-00000" ` +
@@ -412,7 +416,7 @@ func (s *Sim) zoneGroupState() string {
 			`WirelessLeafOnly="0" ChannelFreq="2412" BehindWifiExtender="0" WifiEnabled="1" ` +
 			`EthLink="1" Orientation="0" RoomCalibrationState="4" SecureRegState="3" ` +
 			`VoiceConfigState="0" MicEnabled="0" AirPlayEnabled="0" IdleState="0" ` +
-			`MoreInfo="" SSLPort="1443" HHSSLPort="1843"/>`)
+			`MoreInfo="" SSLPort="1443" HHSSLPort="1843"` + paired + `/>`)
 	}
 	return fmt.Sprintf(`<ZoneGroupState><ZoneGroups><ZoneGroup Coordinator="%s" ID="%s:1">`, group[0].uid, group[0].uid) +
 		members.String() + `</ZoneGroup></ZoneGroups><VanishedDevices></VanishedDevices></ZoneGroupState>`

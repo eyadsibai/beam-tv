@@ -80,20 +80,26 @@ func (b *beam) setUp(ctx context.Context, want string) error {
 	if err != nil {
 		return err
 	}
-	b.reportMissingSpeakers(s, found, want)
+	hosts := speakerHosts(ctx, s, found)
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	b.reportMissingSpeakers(s, hosts, found, want)
 	switch {
 	case len(found) == 0 && want != "":
 		return b.quit("%s didn't answer as a TV or speaker. Is it on, and on this network?", discover.Clean(want))
 	case len(found) == 0:
 		return b.quit("no TV found. Turn the TV on, make sure it's on the same network (not a guest one), then try again, or: rimokon setup <tv ip>")
 	}
-	tvs, speakers := sortOut(found, s)
+	setUpAs := namesOf(s, hosts)
+	tvs, speakers := sortOut(found, setUpAs)
 	var names []string // of the TVs set up now
 	if len(tvs) == 0 {
 		fmt.Fprintln(b.stdout, "found speakers but no TV (a TV that's off doesn't answer)")
 	} else if names, err = b.setUpTVs(ctx, tvs, s); err != nil {
 		return err
 	}
+	b.nameGroupedRooms(found, setUpAs)
 	if err := b.saveSpeakers(ctx, speakers); err != nil {
 		return err
 	}
@@ -131,9 +137,8 @@ func (b *beam) lookFor(ctx context.Context, want string) ([]discover.Device, err
 	return found, nil
 }
 
-// sortOut is the TVs found, and the speakers that aren't in the settings s yet.
-func sortOut(found []discover.Device, s *config.Dict) (tvs, speakers []discover.Device) {
-	setUpAs := namesOf(s)
+// sortOut is the TVs found, and the speakers that aren't set up yet.
+func sortOut(found []discover.Device, setUpAs func(discover.Device) string) (tvs, speakers []discover.Device) {
 	for _, d := range found {
 		if !isSpeaker(d) {
 			tvs = append(tvs, d)
