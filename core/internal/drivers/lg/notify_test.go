@@ -341,7 +341,8 @@ func TestWakeForMessage(t *testing.T) {
 			t.Setenv("BEAM_TEST_NO_WOL", "1")
 			oldWait, oldEvery, oldSettle := wakeWait, wakeEvery, messageSettle
 			t.Cleanup(func() { wakeWait, wakeEvery, messageSettle = oldWait, oldEvery, oldSettle })
-			wakeWait, wakeEvery, messageSettle = 1500*time.Millisecond, 10*time.Millisecond, 100*time.Millisecond
+			// Power changes on a request. Keep the measured settle wait intact.
+			wakeWait, wakeEvery, messageSettle = 500*time.Millisecond, 10*time.Millisecond, 100*time.Millisecond
 			var look atomic.Int32
 			now := func() string { return tc.says[min(int(look.Load()), len(tc.says))-1] }
 			var others atomic.Int32 // requests that aren't about the TV's power

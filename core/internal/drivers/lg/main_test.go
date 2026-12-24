@@ -24,6 +24,9 @@ func TestMain(m *testing.M) {
 		os.Setenv(k, v)
 	}
 	pointerFresh = time.Hour // most TVs here answer no ping before a key; TestKeyNeedsAnAnswer asks for one
+	// The fake keyboard counts keys and screenshots, not seconds. The two
+	// tests that measure elapsed time restore the real spacing.
+	gridSecond = 100 * time.Millisecond
 	code := m.Run()
 	os.RemoveAll(home)
 	os.Exit(code)
