@@ -10,6 +10,7 @@ To check that everything works on your own TV, after an update say, see [Testing
 
 | Problem | Try |
 |---|---|
+| `brew upgrade` leaves Rimokon at an old version | Homebrew skips packages from a tap you haven't trusted, and doesn't say so. Run `brew trust eyadsibai/tap` once, then `brew update` and `brew upgrade` |
 | `rimokon setup` finds no TV | The TV must be on (not in standby) and on the same network as this machine: not a guest network, and some mesh/"client isolation" settings hide devices from each other. Try `rimokon setup <tv ip>` (the IP is in the TV's network settings). That also works for a TV on another network of your home, such as one for TVs and gadgets, if your router lets this machine reach it: `rimokon discover` and plain `rimokon setup` only look on the networks this machine is on |
 | `rimokon setup` finds the TV but pairing fails | Accept the prompt on the TV within 2 minutes; on LG, "LG Connect Apps" / "Mobile TV On" must be allowed in the TV's network settings. An Android TV shows a code instead: type it in the terminal |
 | A Samsung TV has forgotten this computer | Turn the TV on, verify its address, then run `rimokon -t <name> pair` and accept the new prompt. Run `rimokon setup` if its address has changed. A failed pairing leaves the old token in place. |

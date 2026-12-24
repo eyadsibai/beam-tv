@@ -2,9 +2,9 @@
 //
 // It only looks. It never powers, wakes or shows anything on a TV, and changes no file: it
 // reads the config, the pairing keys and the log, sees which programs are on PATH, whether
-// each TV and speaker takes a connection on its port, the casting service, the firewall's
-// rules, and on Linux the wireless screen's pieces. Everything it asks has a time limit, so a
-// TV that's off can't hold it up.
+// Homebrew updates this one, whether each TV and speaker takes a connection on its port, the
+// casting service, the firewall's rules, and on Linux the wireless screen's pieces. Everything it
+// asks has a time limit, so a TV that's off can't hold it up.
 package doctor
 
 import (
@@ -123,18 +123,20 @@ type Doctor struct {
 	probe  func(ctx context.Context, host string, port int) portReply
 	mac    func(host string) string
 	run    func(ctx context.Context, program string, args ...string) (out string, err error)
+	exe    string // this program's file, "" when that's unknown
 	canUse func(path string) bool
 }
 
 // New is a Doctor for this computer.
 func New() *Doctor {
-	return &Doctor{linux: runtime.GOOS == "linux", which: Installed, probe: probePort, mac: discover.MAC, run: run, canUse: canUse}
+	return &Doctor{linux: runtime.GOOS == "linux", which: Installed, probe: probePort, mac: discover.MAC, run: run, exe: executable(), canUse: canUse}
 }
 
 // Run makes every check.
 func (d *Doctor) Run(ctx context.Context) *Report {
 	r := &Report{}
 	r.add("beam", OK, "version", version.Current(), "")
+	d.checkHomebrew(ctx, r)
 	logPath := rimokonlog.Path() // before DevMode, which may set what the config sets, XDG_STATE_HOME too
 	h := d.checkConfig(r)
 	d.checkTools(r)
