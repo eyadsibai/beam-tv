@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -29,6 +30,7 @@ type explainTarget struct {
 }
 
 type explainPlan struct {
+	Notes    []string        `json:"notes"`
 	Verb     string          `json:"verb"`
 	Schema   int             `json:"schema"`
 	Command  string          `json:"command"`
@@ -373,6 +375,15 @@ func TestExplainAlertIsExactIncompleteAndPrivate(t *testing.T) {
 		refusal := readExplain(t, h.Beam(append([]string{"explain", "--json"}, args...)...), 2)
 		if refusal.Complete || len(refusal.Targets) != 0 || refusal.Error == "" {
 			t.Errorf("inexact alert: %+v", refusal)
+		}
+	}
+	for _, cmd := range []string{"alert", "notify"} {
+		const note = "--wake may turn the TV on"
+		if p := readExplain(t, h.Beam("explain", "--json", "-t", "living", cmd, "--wake", private), 0); !slices.Contains(p.Notes, note) {
+			t.Errorf("%s --wake isn't in the plan: %q", cmd, p.Notes)
+		}
+		if p := readExplain(t, h.Beam("explain", "--json", "-t", "living", cmd, "--", "--wake"), 0); slices.Contains(p.Notes, note) {
+			t.Errorf("%s: a message is in the plan as the option: %q", cmd, p.Notes)
 		}
 	}
 	conflict := readExplain(t, h.Beam("-t", "living", "box", "explain", "--json", "alert", private), 2)
