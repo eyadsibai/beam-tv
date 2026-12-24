@@ -194,3 +194,61 @@ func TestVolumePolicySamsungTerminalRefusesWithoutALevel(t *testing.T) {
 	tm.WantEnd(0)
 	h.wantKeys("KEY_HOME", "KEY_HOME")
 }
+
+// saving leaves the config as an editor may for a moment while it saves it.
+func (h *home) saving(how string) {
+	h.t.Helper()
+	h.ConfigTOML("")
+	if how == "missing" {
+		if err := os.Remove(h.Path("config/beam/config.toml")); err != nil {
+			h.t.Fatal(err)
+		}
+	}
+}
+
+// An open remote keeps its limits while the config is being saved (#752).
+func TestVolumePolicySamsungTerminalKeepsItsLimitWhileTheConfigIsSaved(t *testing.T) {
+	for _, how := range []string{"missing", "empty"} {
+		t.Run(how, func(t *testing.T) {
+			h := newTV(t)
+			h.volumePolicyConfig(reviewCaps)
+			h.sim.Set(to{"volume": 40, "muted": true})
+			tm := h.Terminal("remote")
+			tm.WaitFor("q quit\r\n")
+			tm.WaitRaw()
+			h.saving(how)
+			tm.Type("+")
+			tm.WaitFor("volume limit is 25 right now")
+			tm.Type("m")
+			tm.Type("h")
+			h.Until("the home key", func() bool { return len(h.state().Keys) > 0 })
+			tm.Type("q")
+			tm.WantEnd(0)
+			h.wantKeys("KEY_HOME")
+			if st := h.state(); st.Volume != 40 || !st.Muted {
+				t.Errorf("volume %d, muted %v", st.Volume, st.Muted)
+			}
+		})
+	}
+}
+
+// One command looks at the limits again once the TV has let it in: at those it began with, though
+// the config is being saved by then.
+func TestVolumePolicySamsungOneCommandKeepsItsLimitWhilePairing(t *testing.T) {
+	for _, how := range []string{"missing", "empty"} {
+		t.Run(how, func(t *testing.T) {
+			h := newUnpaired(t)
+			h.sim.Set(to{"volume": 20, "muted": true, "pairing_delay_ms": 2000})
+			h.volumePolicyConfig(reviewCaps)
+			p := h.Start("key", "MUTE")
+			h.Until("pairing prompt before mute key", func() bool { return h.state().Prompts > 0 || p.Ended() })
+			h.sim.Set(to{"volume": 40})
+			h.saving(how)
+			p.Wait().WantMatch(1, "(?s).*", "(?s).*volume limit is 25 right now.*\n")
+			h.wantKeys()
+			if !h.state().Muted {
+				t.Error("unmuted above the limit")
+			}
+		})
+	}
+}

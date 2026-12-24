@@ -12,7 +12,7 @@ func (s *session) audioTarget() device.AudioTarget {
 	// All audio callers have opened and validated the adapter already.
 	info.Host, _ = s.d.adapter()
 	address, _ := s.d.tvAddress()
-	return device.AudioTarget{Output: "tv", Info: info, Channel: strconv.Itoa(address)}
+	return device.AudioTarget{Output: "tv", Info: info, Channel: strconv.Itoa(address), Settings: s.audioSettings}
 }
 
 func (s *session) policyPress(ctx context.Context, name string) error {

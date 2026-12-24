@@ -246,8 +246,7 @@ func (d *Driver) openAt(ctx context.Context, h string, wait time.Duration) (*ses
 	if err != nil {
 		return nil, err
 	}
-	s := &session{d: d, host: h, audioSettings: &device.AudioPolicySettings{}}
-	s.audioSettings.Prime()
+	s := &session{d: d, host: h, audioSettings: device.KeptAudioSettings()}
 	cctx, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
 	rimokonlog.LogSafe("beam-core", "DEBUG", "androidtv: connecting", h)

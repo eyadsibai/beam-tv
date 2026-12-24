@@ -248,6 +248,12 @@ type Idler interface {
 	Release()
 }
 
+// SettingsWarner is a Session that keeps its volume limits while config.toml can't be read: beam's
+// pipe has it say so on w, once each time, with prefix in front.
+type SettingsWarner interface {
+	WarnOnInvalidConfig(w io.Writer, prefix string)
+}
+
 // InfoKeyer is a Session that says whether its TV acts on beam's INFO key, the remotes'
 // (i). One that doesn't (HDMI-CEC: no TV is documented to act on DISPLAY_INFORMATION) has
 // beam's pipe say "info": false, and the remotes grey theirs; INFO is still sent when asked.

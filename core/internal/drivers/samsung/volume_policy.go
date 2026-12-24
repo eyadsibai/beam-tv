@@ -10,7 +10,7 @@ import (
 )
 
 func (s *session) audioTarget(host string) device.AudioTarget {
-	return device.AudioTarget{Output: "tv", Info: device.Info{Kind: "samsung", Name: s.d.info.Name, Host: host}}
+	return device.AudioTarget{Output: "tv", Info: device.Info{Kind: "samsung", Name: s.d.info.Name, Host: host}, Settings: s.audioSettings}
 }
 
 // policyVolume is the level for the volume limits, over DLNA. A level that isn't known says
