@@ -21,7 +21,7 @@ class Rimokon < Formula
     libexec.install ".local"
     bin_dir = libexec/".local/bin"
     # The checked-out CLI may retain bridge links in .local/bin.
-    rm_f [bin_dir/"beam", bin_dir/"rimokon"]
+    rm [bin_dir/"beam", bin_dir/"rimokon"].select { |f| f.exist? || f.symlink? }
     cd "core" do
       flags = "-s -w"
       flags += " -X github.com/eyadsibai/rimokon/core/internal/version.release=v#{version}" unless build.head?
@@ -89,7 +89,7 @@ class Rimokon < Formula
     (testpath/"config/beam/keys/sentinel").write("paired\n")
 
     # Only Beam and FFmpeg on PATH, even when the build host has yt-dlp or Python.
-    ENV["PATH"] = "#{bin}:#{Formula["ffmpeg"].opt_bin}"
+    ENV["PATH"] = "#{bin}:#{formula_opt_bin("ffmpeg")}"
     assert_match "rimokon help <command>", shell_output("#{bin}/rimokon help")
     assert_equal shell_output("#{bin}/rimokon version"), shell_output("#{bin}/beam version")
     assert_match "cast play", shell_output("#{bin}/cast --help")
