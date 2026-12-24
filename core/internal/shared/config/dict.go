@@ -16,6 +16,7 @@ type Dict struct {
 	records      map[string]*Dict
 	volumeLimits *VolumeLimits
 	kindTaken    bool // a TV's kind isn't in the settings (TVs)
+	noConfig     bool // config.toml wasn't there or had nothing in it (Settings)
 }
 
 // NewDict makes an empty Dict.
@@ -100,6 +101,10 @@ func (d *Dict) Copy() *Dict {
 	out.kindTaken = d.kindTaken
 	return out
 }
+
+// NoConfig says whether config.toml was missing or empty when these settings were read. It is for a
+// moment while some editors save it, so what already had settings may keep those.
+func (d *Dict) NoConfig() bool { return d.noConfig }
 
 // KindTaken says whether a TV's kind isn't in the settings, only taken to be an LG's (TVs).
 func (d *Dict) KindTaken() bool { return d.kindTaken }
