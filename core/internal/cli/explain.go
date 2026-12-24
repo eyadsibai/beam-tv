@@ -9,6 +9,7 @@ import (
 
 	"github.com/eyadsibai/rimokon/core/internal/device"
 	"github.com/eyadsibai/rimokon/core/internal/planning"
+	"github.com/eyadsibai/rimokon/core/internal/screensetup"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 	"github.com/eyadsibai/rimokon/core/internal/shared/pair"
 )
@@ -285,18 +286,18 @@ func (b *beam) explainWords(words []string, snapshot config.DispatchSettings, ou
 	switch o {
 	case opVol, opMute, opUnmute, opOn, opOff, opStatus, opStatusJSON, opTVStatus, opToolStatus:
 		target.Capability = "supported"
-		if kind == "androidtv" {
-			if is, _ := pair.Paired(kind, ""); is {
-				plan.Incomplete("the Android TV's pairing must be verified at execution")
-			} else {
-				plan.Incomplete("the Android TV remote needs pairing")
-			}
+		if is, _ := pair.Paired(kind, ""); is && kind == "androidtv" {
+			plan.Incomplete("the Android TV's pairing must be verified at execution")
 		}
 	default:
 		if _, wake := wakeOption(l.rest); wake && o == opNotify {
 			plan.Notes = append(plan.Notes, wakeNote)
 		}
 		plan.Incomplete("command capability depends on the selected TV and its runtime state")
+	}
+	if !needsNoPairing(o) {
+		// the key of the TV that was picked, wherever a variable has it (an unnamed one is yet to be found)
+		noPairingKey(&plan, kind, cmp.Or(target.SelectedName, target.Name))
 	}
 	if target.AddressSource == "unconfigured" {
 		plan.Incomplete("the TV address has to be found at execution")
@@ -319,6 +320,20 @@ func (b *beam) explainWords(words []string, snapshot config.DispatchSettings, ou
 		plan.Targets = append(plan.Targets, speaker)
 	}
 	return plan, 0
+}
+
+// needsNoPairing says that o is about pairing itself, or works without the TV's key.
+func needsNoPairing(o op) bool {
+	return slices.Contains([]op{opPair, opToolHelp, opTVHelp, opTVHost, opDevmode, opTVDevmode, opTestScreen}, o)
+}
+
+// noPairingKey has plan say that the TV called name has no pairing key here, when its kind keeps one.
+// The TV isn't asked: one that lets this computer in without a key (some older Samsungs) has none either.
+func noPairingKey(plan *planning.Plan, kind, name string) {
+	if is, known := pair.Paired(kind, name); known && !is && name != "" {
+		plan.Incomplete("no pairing key for " + name + " is saved on this computer; if it isn't paired yet, run: " +
+			screensetup.Command(name, "pair"))
+	}
 }
 
 // supportedHere is why a kind's driver doesn't work on this system (device.Supporter), nil when it does.
