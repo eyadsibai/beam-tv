@@ -122,7 +122,7 @@ func TestCIWorkflowSchedulingPolicy(t *testing.T) {
 	})
 	t.Run("jobs_skipped_only_by_plan", func(t *testing.T) {
 		fixed := map[string]string{"plan": "", "checks": "", "test": "always()", "macos": "always()"}
-		by := map[string]string{"raycast-tests": "raycast", "go": "code", "linux-app": "code", "go-minimum": "code", "contract-one-loopback": "code", "release-arm64": "arm", "contract-go": "full", "e2e": "full",
+		by := map[string]string{"raycast-tests": "raycast", "go": "code", "linux-app": "code", "go-minimum": "code", "contract-one-loopback": "full", "release-arm64": "arm", "contract-go": "full", "e2e": "full",
 			"nix": "pkg", "distros": "pkg", "macos-unit": "mac", "macos-contract-go": "mac", "macos-app": "mac", "homebrew": "mac"}
 		want := maps.Clone(fixed)
 		for name, out := range by {
@@ -442,7 +442,7 @@ func TestCIWorkflowRequiredGateVerdicts(t *testing.T) {
 		docs := maps.Clone(ok)
 		maps.Copy(docs, map[string]string{"go": "skipped", "go_minimum": "skipped", "linux_app": "skipped", "contract_go": "skipped", "contract_one_loopback": "skipped", "e2e": "skipped", "distros": "skipped", "pkg": "false", "code": "false", "full": "false"})
 		draft := maps.Clone(ok)
-		maps.Copy(draft, map[string]string{"raycast": "true", "raycast_tests": "success", "contract_go": "skipped", "e2e": "skipped", "distros": "skipped", "pkg": "false", "full": "false", "draft": "true", "event_draft": "true"})
+		maps.Copy(draft, map[string]string{"raycast": "true", "raycast_tests": "success", "contract_go": "skipped", "contract_one_loopback": "skipped", "e2e": "skipped", "distros": "skipped", "pkg": "false", "full": "false", "draft": "true", "event_draft": "true"})
 		for _, values := range []map[string]string{ok, arm, docs, draft} {
 			assert(t, "test", values, true)
 			for _, job := range []string{"plan", "checks", "go", "go_minimum", "linux_app", "contract_go", "contract_one_loopback", "e2e", "distros", "release_arm64", "raycast_tests"} {

@@ -140,8 +140,8 @@ func TestLinuxAppWorkflowGatesRequiredTest(t *testing.T) {
 		{"unplanned skip", "true", "true", "false", "skipped", "success", "success", "success", "false", false},
 		{"docs", "false", "false", "false", "skipped", "skipped", "skipped", "skipped", "false", true},
 		{"docs unexpected success", "false", "false", "false", "success", "skipped", "skipped", "skipped", "false", false},
-		{"draft", "true", "false", "true", "success", "success", "success", "skipped", "true", true},
-		{"draft app failed", "true", "false", "true", "failure", "success", "success", "skipped", "true", false},
+		{"draft", "true", "false", "true", "success", "success", "skipped", "skipped", "true", true},
+		{"draft app failed", "true", "false", "true", "failure", "success", "skipped", "skipped", "true", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cmd := exec.Command("bash", "-e", "-c", script)

@@ -361,8 +361,8 @@ jobs:
           ARM_RELEASE: ${{ needs.release-arm64.result }}
           ARM: ${{ needs.plan.outputs.arm }}
         run: |
-          echo "plan, checks: $ALWAYS; go: $GO, linux-app: $LINUX_APP, go-minimum: $MINIMUM, contract-one-loopback: $LOOPBACK (planned: $CODE);" \
-            "contract-go: $CONTRACT, e2e: $END_TO_END (planned: $FULL); distros: $DISTROS (planned: $PKG);" \
+          echo "plan, checks: $ALWAYS; go: $GO, linux-app: $LINUX_APP, go-minimum: $MINIMUM (planned: $CODE);" \
+            "contract-go: $CONTRACT, contract-one-loopback: $LOOPBACK, e2e: $END_TO_END (planned: $FULL); distros: $DISTROS (planned: $PKG);" \
             "raycast-tests: $RAYCAST_TESTS (planned: $RAYCAST); release-arm64: $ARM_RELEASE (planned: $ARM)"
           [ "$ALWAYS" = 'success success' ] || exit 1
           case $DRAFT in
@@ -371,7 +371,7 @@ jobs:
             false) ;;
             *) exit 1 ;;
           esac
-          for pair in "$GO:$CODE" "$MINIMUM:$CODE" "$LOOPBACK:$CODE" "$LINUX_APP:$CODE" "$CONTRACT:$FULL" "$END_TO_END:$FULL" "$DISTROS:$PKG" "$RAYCAST_TESTS:$RAYCAST" "$ARM_RELEASE:$ARM"; do
+          for pair in "$GO:$CODE" "$MINIMUM:$CODE" "$LOOPBACK:$FULL" "$LINUX_APP:$CODE" "$CONTRACT:$FULL" "$END_TO_END:$FULL" "$DISTROS:$PKG" "$RAYCAST_TESTS:$RAYCAST" "$ARM_RELEASE:$ARM"; do
             case ${pair#*:} in true) want=success ;; false) want=skipped ;; *) exit 1 ;; esac
             [ "${pair%%:*}" = "$want" ] || exit 1
           done
@@ -549,10 +549,10 @@ jobs:
 
   # macOS has one loopback address, so a test with two simulators must skip there. Most pull
   # requests run no Mac jobs (only those that change something of theirs): this finds such a test
-  # first, the Go beam alone. A job of its own beside go, the longest, so it adds no time
+  # first, the Go beam alone. A job of its own beside go, the longest, so it adds no time. Not for a draft.
   contract-one-loopback:
     needs: plan
-    if: ${{ !cancelled() && needs.plan.outputs.code != 'false' }}
+    if: ${{ !cancelled() && needs.plan.outputs.full != 'false' }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
