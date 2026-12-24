@@ -36,6 +36,22 @@ type playWatch struct {
 	seeking bool
 }
 
+// followPlaying says what plays until ctx is done, once adb reaches the TV, and gives the
+// watch to started, for seeks.
+func (p *pipe) followPlaying(ctx context.Context, started chan<- *playWatch) {
+	t, err := p.s.d.adbDevice(ctx, "what's playing", adbTimeout)
+	if ctx.Err() != nil {
+		return
+	}
+	if err != nil {
+		p.say("network debugging is set up but adb can't reach the TV; no playbar (see: " + p.s.d.beam("tv adb status") + ")")
+		return
+	}
+	w := &playWatch{p: p, t: t}
+	started <- w
+	w.run(ctx)
+}
+
 // tell says what plays now, if it changed, with p.mu held.
 func (w *playWatch) tell() {
 	cur := w.now

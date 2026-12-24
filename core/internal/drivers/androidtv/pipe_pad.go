@@ -1,7 +1,9 @@
 package androidtv
 
 import (
+	"context"
 	"math"
+	"sync/atomic"
 	"time"
 )
 
@@ -69,4 +71,48 @@ func scrolled(steps float64) []string {
 		keys = append(keys, key)
 	}
 	return keys
+}
+
+// arrowQueue is the pad's arrows on their way to the TV: they go out paced, from a short
+// queue. What doesn't fit is dropped, so a long swipe can't build up seconds of arrows ahead
+// of the next click.
+type arrowQueue struct {
+	keys    chan string
+	waiting atomic.Int32 // the arrows queued, and the one going out
+}
+
+func newArrowQueue() *arrowQueue { return &arrowQueue{keys: make(chan string, dpadBacklog)} }
+
+// add queues keys, as many as fit.
+func (q *arrowQueue) add(keys []string) {
+	for _, k := range keys {
+		q.waiting.Add(1)
+		select {
+		case q.keys <- k:
+		default:
+			q.waiting.Add(-1)
+			return
+		}
+	}
+}
+
+// send presses the queued arrows, arrowGap apart, until ctx is done.
+func (q *arrowQueue) send(ctx context.Context, press func(string)) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case k := <-q.keys:
+			press(k)
+			sleep(ctx, arrowGap)
+			q.waiting.Add(-1)
+		}
+	}
+}
+
+// wait waits until the queued arrows are out, or ctx is done.
+func (q *arrowQueue) wait(ctx context.Context) {
+	for q.waiting.Load() > 0 && ctx.Err() == nil {
+		sleep(ctx, arrowGap/8)
+	}
 }
