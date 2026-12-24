@@ -161,7 +161,7 @@ CI job times vary with runner load, caches and mirrors. The following are approx
 | `contract-one-loopback` | 28–30 min |
 | `e2e` | 11–13 min |
 | `distros` | 1–4 min per image |
-| `nix` | 50–53 min on the sampled main runs, 1 min on the nightly |
+| `nix` | About 30 min, worked out from a 64 min run on main after its slowest step went from 49 to 14 min; 1 min on the nightly |
 | `macos-unit`, `macos-contract-go` | 1–27 min and 11–18 min per shard, respectively, before rebalancing |
 | `macos-app`, `homebrew` | About 2 min each |
 
