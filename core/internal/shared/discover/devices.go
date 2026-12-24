@@ -14,21 +14,27 @@ import (
 
 // Device is a TV or a speaker found on the network. Its texts are what it says about itself.
 type Device struct {
-	IP              string
-	Kind            string // lg, samsung, androidtv, chromecast, dlna (TVs); sonos, heos, musiccast (speakers)
-	Name            string
-	Maker           string
-	Model           string
-	CanCast         bool
-	CanControl      bool
-	Cast            string   // its Google Cast id, "yes" when it gives none, "" when it's no Cast device with a screen
-	AdvertisedMAC   string   `json:"-"` // unauthenticated Android mDNS claim; never a saved or verified identity
-	MemberAddresses []string `json:"-"` // independently confirmed group members, for matching saved speakers
+	IP            string
+	Kind          string // lg, samsung, androidtv, chromecast, dlna (TVs); sonos, heos, musiccast (speakers)
+	Name          string
+	Maker         string
+	Model         string
+	CanCast       bool
+	CanControl    bool
+	Cast          string   // its Google Cast id, "yes" when it gives none, "" when it's no Cast device with a screen
+	AdvertisedMAC string   `json:"-"` // unauthenticated Android mDNS claim; never a saved or verified identity
+	Members       []Member `json:"-"` // the other speakers of its group, each confirmed by itself
+}
+
+// Member is a speaker found in the group of another, which is listed for them all.
+type Member struct {
+	IP, Name string
+	Bonded   bool // part of another one's room (a stereo pair's second speaker), not a room
 }
 
 // AtAddress checks this row or its confirmed group members.
 func (d Device) AtAddress(address string) bool {
-	return d.IP == address || slices.Contains(d.MemberAddresses, address)
+	return d.IP == address || slices.ContainsFunc(d.Members, func(m Member) bool { return m.IP == address })
 }
 
 // Shortfall is what a search couldn't do.
@@ -47,6 +53,13 @@ const (
 	// The two UDP batches finish in about 7.4 s. Optional TCP probes
 	// cannot consume the remaining description/confirmation budget.
 	portProbeTimeout = 7400 * time.Millisecond
+	// How many of the addresses with nothing but a web server are asked at once whether they're a
+	// MusicCast. On some networks nearly all accept a connection and never answer, each for
+	// speakerDescriptionTimeout. With the other 32, it stays well under the 256 files a program
+	// may often have open on macOS.
+	webServersAtOnce = 128
+	// webServer is the class of those addresses in the order devices are asked: the last.
+	webServer = 2
 )
 
 // Find looks for TVs and speakers on nets, three ways at once: by SSDP, by mDNS (Google Cast, Android Remote, Sonos and HEOS)
@@ -129,7 +142,7 @@ func Find(ctx context.Context, nets []Network) (found []Device, short Shortfall,
 		if _, had := speakerAds[ip]; had || ports[sonosPort] || ports[heosPort] {
 			return 1
 		}
-		return 2
+		return webServer
 	}
 	slices.SortFunc(ips, func(a, b netip.Addr) int {
 		if c := cmp.Compare(priority(a), priority(b)); c != 0 {
@@ -139,10 +152,14 @@ func Find(ctx context.Context, nets []Network) (found []Device, short Shortfall,
 	})
 	found = make([]Device, len(ips))
 	groups := make([]speakerGroup, len(ips))
-	slots := make(chan struct{}, 32)
+	slots, webSlots := make(chan struct{}, 32), make(chan struct{}, webServersAtOnce)
 	// The deadline bounds network I/O, not the assembly of replies already received.
 	// Each worker stops enrichment on cancellation and still classifies the facts it has.
 	for i, ip := range ips {
+		slots := slots
+		if priority(ip) == webServer {
+			slots = webSlots
+		}
 		slots <- struct{}{}
 		wg.Add(1)
 		go func() {

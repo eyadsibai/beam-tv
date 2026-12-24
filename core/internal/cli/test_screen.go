@@ -48,7 +48,7 @@ func (c *command) testScreen(ctx context.Context, args []string, tv *config.Dict
 	if kind == "cec" {
 		return c.cantDo("receive screen test patterns")
 	}
-	host := os.Getenv("CAST_HOST")
+	host := os.Getenv(config.CastAddressVariable)
 	remember := c.rememberScreen
 	if host != "" {
 		// A cast address override may point to a completely different TV.
@@ -103,6 +103,7 @@ func (c *command) rememberScreen(ctx context.Context) caster.ScreenForeground {
 		return caster.ScreenForeground{}
 	}
 	return caster.ScreenForeground{
+		App: app.ID,
 		Current: func(ctx context.Context) (string, error) {
 			a, err := current(ctx)
 			return a.ID, err

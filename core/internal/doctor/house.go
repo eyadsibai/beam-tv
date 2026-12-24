@@ -16,7 +16,7 @@ import (
 	"syscall"
 
 	"github.com/eyadsibai/rimokon/core/internal/device"
-	"github.com/eyadsibai/rimokon/core/internal/drivers/speakerutil"
+	"github.com/eyadsibai/rimokon/core/internal/drivers/speaker"
 	"github.com/eyadsibai/rimokon/core/internal/py"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 	"github.com/eyadsibai/rimokon/core/internal/shared/installhint"
@@ -87,7 +87,7 @@ func speakerPort(sp *config.Dict) int {
 		return 0
 	}
 	c := device.SpeakerConfig{Fields: map[string]string{"port": sp.Value("port")}}
-	p, _ := speakerutil.Port(c, def)
+	p, _ := speaker.Port(c, def)
 	return p
 }
 
@@ -172,6 +172,9 @@ func (d *Doctor) checkConfig(r *Report) house {
 			r.add("config", Warn, "volume limits", fmt.Sprintf("[volume_limits.%s.%s] names an unknown %s; this limit is not applied", kind.key, name, kind.label), "use a name from "+kind.command)
 		}
 	}
+	for _, tv := range h.tvs {
+		checkStartupApps(r, tv, h.settings.VolumeLimits())
+	}
 
 	d.checkScenes(r)
 	checkKeys(r)
@@ -181,6 +184,10 @@ func (d *Doctor) checkConfig(r *Report) house {
 // checkTVLine is what's wrong with a TV's line in the config.
 func checkTVLine(r *Report, tv *config.Dict, h house) {
 	name, kind := tv.Value("name"), tv.Value("kind")
+	if tv.KindTaken() {
+		r.add("config", Warn, name, "no kind, so it's taken for an LG TV",
+			"write kind = \"lg\" in [tv."+name+"] in "+config.ConfigFile()+", or its own: samsung, androidtv, chromecast, dlna or cec")
+	}
 	switch _, known := tvPorts[kind]; {
 	case !known && kind != "dlna" && kind != "cec":
 		r.add("config", Fail, name, "unknown kind "+py.Repr(kind), "use lg, samsung, androidtv, chromecast, dlna or cec")
@@ -310,25 +317,6 @@ func (d *Doctor) knockOnAll(ctx context.Context, h house) map[address]portReply 
 	return answered
 }
 
-// paired says whether the TV's pairing key is there; known is false for a kind without one.
-func paired(tv *config.Dict) (is, known bool) {
-	there := func(path string) bool {
-		st, err := os.Stat(path)
-		return err == nil && st.Mode().IsRegular() && st.Size() > 0
-	}
-	name := tv.Value("name")
-	switch tv.Value("kind") {
-	case "lg":
-		return there(pair.Path("lg", name, "client-key")), true
-	case "samsung":
-		return there(pair.Path("samsung", name, "token")), true
-	case "androidtv": // one for every Android TV
-		dir := config.KeysDir()
-		return there(filepath.Join(dir, "androidtv-cert.pem")) && there(filepath.Join(dir, "androidtv-key.pem")), true
-	}
-	return false, false
-}
-
 func (d *Doctor) checkTV(r *Report, tv *config.Dict, answered map[address]portReply) {
 	name, kind, host := tv.Value("name"), tv.Value("kind"), tv.Value("host")
 	group := "tv " + name
@@ -345,7 +333,7 @@ func (d *Doctor) checkTV(r *Report, tv *config.Dict, answered map[address]portRe
 		replies = append(replies, answered[address{host, p}])
 	}
 	identity := tvIdentity(tv.Value("mac"), replies)
-	if is, known := paired(tv); known {
+	if is, known := pair.Paired(kind, name); known {
 		// A saved key says nothing about whether the TV still accepts it.
 		// Pairing to a possibly reassigned address could affect another TV.
 		if is {

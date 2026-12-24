@@ -461,10 +461,10 @@ host = 'auto'
 	checkDoctor(t, readDoctorReport(t, h.Home), "casting", "cast service", doctor.Fail, "won't use "+dir+": it isn't a directory. Remove it, or set XDG_RUNTIME_DIR.", "remove that folder, or set XDG_RUNTIME_DIR")
 	if runtime.GOOS == "linux" {
 		h.Stub("ufw", "exit 99")
-		h.Stub("systemctl", `[ "$*" = "is-active -q ufw" ] || echo "$*" >>"$HOME/odd"; exit 3`)
-		checkDoctor(t, readDoctorReport(t, h.Home), "casting", "firewall", doctor.OK, "ufw isn't running, so nothing is blocked", "")
+		h.Stub("systemctl", noFirewall)
+		checkDoctor(t, readDoctorReport(t, h.Home), "casting", "firewall", doctor.OK, "no firewall service is running that Rimokon knows (ufw, firewalld, nftables, iptables)", "")
 		if _, err := os.Stat(h.Path("odd")); !os.IsNotExist(err) {
-			t.Error("doctor asked systemctl for more than ufw's status")
+			t.Error("doctor asked systemctl for more than which firewall is on")
 		}
 	}
 }

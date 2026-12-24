@@ -27,7 +27,7 @@ func requireAss(t *testing.T) {
 		if ok {
 			return
 		}
-		if os.Getenv("RIMOKON_CONTRACT_STRICT") == "1" || os.Getenv("RIMOKON_CONTRACT_STRICT") == "1" {
+		if os.Getenv("RIMOKON_CONTRACT_STRICT") == "1" {
 			t.Fatal(why)
 		}
 		t.Skip(why)

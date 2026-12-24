@@ -37,6 +37,10 @@ type fakeDIAL struct {
 	reattach bool
 	noScreen bool // never names a screen (an app stuck starting)
 	errors   int  // requests to answer 503
+	noPOST   bool // a launch answers 503
+	after    int  // how many requests after each launch answer 503
+	stale    int  // for so many looks it says "stopped", with the screen it had before
+	stays    bool // DELETE is answered, but it runs on
 	log      []string
 }
 
@@ -57,6 +61,10 @@ func (d *fakeDIAL) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if d.screen != "" {
 				screen = "<screenId>" + d.screen + "</screenId>"
 			}
+			if d.stale > 0 {
+				d.stale--
+				state, screen = "stopped", "<screenId>old</screenId>"
+			}
 			extra = `<link rel="run" href="run"/><additionalData>` + screen + `</additionalData>`
 		}
 		fmt.Fprintf(w, `<?xml version="1.0" encoding="UTF-8"?>`+"\n"+
@@ -64,6 +72,11 @@ func (d *fakeDIAL) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			`<options allowStop="true"/><state>%s</state>%s</service>`, state, extra)
 	case r.Method == http.MethodPost && r.URL.Path == "/apps/YouTube":
 		d.log = append(d.log, "POST")
+		if d.noPOST {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		d.errors = d.after
 		if !d.running {
 			d.fresh = true
 		}
@@ -80,6 +93,9 @@ func (d *fakeDIAL) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		if !d.running {
 			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		if d.stays {
 			return
 		}
 		d.running, d.started, d.fresh, d.screen = false, false, false, ""
@@ -274,8 +290,12 @@ func TestYoutubeScreenDoesntStopWhenTheReattachWaitOutlastsTheDeadline(t *testin
 	reattach = 10
 	d := &fakeDIAL{running: true, noScreen: true}
 	serveDIAL(t, d)
+	start := time.Now()
 	if _, err := youtubeScreen("127.0.0.1", 2*time.Second); err == nil {
 		t.Fatal("no error")
+	}
+	if took := time.Since(start); took > 5*time.Second {
+		t.Errorf("took %v, past its deadline", took)
 	}
 	if got := d.requests(); !reflect.DeepEqual(got, []string{"POST"}) {
 		t.Errorf("DIAL got %q", got)

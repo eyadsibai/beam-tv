@@ -92,7 +92,7 @@ func (d *Driver) Info() device.Info { return d.info }
 func (d *Driver) PromptTo(w io.Writer) { d.stderr = w }
 
 // override is ANDROIDTV_HOST: an Android TV given by address, for this command.
-func override() string { return os.Getenv("ANDROIDTV_HOST") }
+func override() string { return config.OtherAddress("androidtv") }
 
 // elsewhere says whether ANDROIDTV_HOST points at another TV than the one set up.
 func (d *Driver) elsewhere() bool { return override() != "" && override() != d.host }
@@ -137,18 +137,6 @@ func (d *Driver) ports(h string) (api, pair int, err error) {
 // The client's identity: one for every Android TV.
 func certFile() string { return config.SecretFile("androidtv-cert.pem") }
 func keyFile() string  { return config.SecretFile("androidtv-key.pem") }
-
-// HasIdentityFiles reports whether the two regular identity files exist. It
-// does not read the private key or verify that the TV still knows this remote.
-func HasIdentityFiles() bool {
-	for _, path := range []string{certFile(), keyFile()} {
-		st, err := os.Stat(path)
-		if err != nil || !st.Mode().IsRegular() || st.Size() == 0 {
-			return false
-		}
-	}
-	return true
-}
 
 // tighten makes the keys folder and the identity's files this user's alone, when they
 // were left readable by others (made by hand, or by an old version).

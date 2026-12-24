@@ -162,9 +162,9 @@ func TestDarwinNixCoreChecksCollectAllPackages(t *testing.T) {
 	if !found || !end {
 		t.Fatal("Nix's beamCore derivation is missing")
 	}
-	const darwinOnly = "} // lib.optionalAttrs stdenv.hostPlatform.isDarwin (darwinCoreChecks procps));"
+	const darwinOnly = "\n          // lib.optionalAttrs stdenv.hostPlatform.isDarwin (darwinCoreChecks procps));"
 	if strings.Count(core, darwinOnly) != 1 || strings.Contains(core, "checkPhase = ") {
-		t.Fatal("only the Darwin core may override the standard Go package check phase")
+		t.Fatal("Darwin must pick its serial check phase exactly once, and the core have none of its own")
 	}
 	_, attrs, found := strings.Cut(string(data), "\n      darwinCoreChecks = procps: {\n")
 	attrs, _, end = strings.Cut(attrs, "\n      };\n")

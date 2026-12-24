@@ -218,8 +218,8 @@ func TestExplainIncompleteAndRefusal(t *testing.T) {
 	}
 	h.ConfigTOML("[tv.living]\nhost = '127.0.0.9'\n")
 	noKind := readExplain(t, h.Beam("explain", "--json", "vol", "20"), 0)
-	if noKind.Complete || len(noKind.Targets) != 1 || noKind.Targets[0].AddressSource != "unconfigured" {
-		t.Errorf("missing kind uses ordinary LG fallback: %+v", noKind)
+	if !noKind.Complete || len(noKind.Targets) != 1 || noKind.Targets[0].Name != "living" || noKind.Targets[0].AddressSource != "configured" {
+		t.Errorf("a TV with an address and no kind isn't the LG at it: %+v", noKind)
 	}
 	h.ConfigTOML("default = 'box'\n[tv.box]\nkind = 'dlna'\nhost = '127.0.0.9'\n")
 	refusal := readExplain(t, h.Beam("explain", "--json", "app", "netflix"), 1)
@@ -402,5 +402,72 @@ func TestExplainAlertIsExactIncompleteAndPrivate(t *testing.T) {
 	}
 	if !reflect.DeepEqual(before, explainFiles(t, h)) {
 		t.Fatal("alert plans changed scratch files")
+	}
+}
+
+// What explain says is refused is refused by the command too, with the same exit code (#749).
+func TestExplainRefusesWithTheCommandsExitCode(t *testing.T) {
+	t.Parallel()
+	kinds := []string{"lg", "samsung", "androidtv", "chromecast", "dlna", "cec"}
+	conf := "default = 'lg'\n"
+	for i, kind := range kinds {
+		host := fmt.Sprintf("127.250.250.%d", 230+i)
+		if kind == "cec" {
+			host = "auto"
+		}
+		conf += "[tv." + kind + "]\nkind = '" + kind + "'\nhost = '" + host + "'\n"
+	}
+	h := orderHome(t, conf, nil)
+	refused := 0
+	for _, kind := range kinds {
+		for _, words := range [][]string{{"notify", "hi"}, {"app", "netflix"}, {"apps"}, {"apps", "--all"}, {"input", "1"}, {"key", "up"},
+			{"type", "hi"}, {"gridtype", "hi"}, {"shot"}, {"peek"}, {"open", "https://example.org"}, {"youtube", "dQw4w9WgXcQ"},
+			{"close", "netflix"}, {"devmode", "status"}, {"remote"}, {"pair"}, {"play"}, {"ff"}, {"off"},
+			{"tv", "notify", "hi"}, {"tv", "app", "netflix"}, {"tv", "apps"}, {"tv", "dance"}, {"tv", "screen", "off"}, {"nothing_like_it"}} {
+			args := append([]string{"-t", kind}, words...)
+			plan := h.Beam(append([]string{"explain"}, args...)...)
+			if plan.Code == 0 { // the command would ask the TV
+				continue
+			}
+			refused++
+			if r := h.Beam(args...); r.Code != plan.Code {
+				t.Errorf("%q: exit %d (%q), and explain's is %d (%q)", args, r.Code, r.Err, plan.Code, plan.Out)
+			}
+		}
+	}
+	if refused < 20 {
+		t.Errorf("explain refused only %d of them", refused)
+	}
+}
+
+// A private message needs the TV's whole name on the command line; explain says so too (#749).
+func TestExplainAPrivateMessagesTV(t *testing.T) {
+	t.Parallel()
+	h := orderHome(t, orderTVs, nil)
+	refused := func(h *contract.Home, explain, command []string) {
+		t.Helper()
+		plan := readExplain(t, h.Beam(explain...), 2)
+		if plan.Error != "notify --stdin needs an explicit, exact TV name (-t NAME)" {
+			t.Errorf("%q: %+v", explain, plan)
+		}
+		h.Beam(command...).Want(2, "", "beam: notify --stdin needs an explicit, exact TV name (-t NAME)\n")
+	}
+	private := []string{"notify", "--stdin"}
+	with := func(before []string, after ...string) []string { return append(append(before, after...), private...) }
+	refused(h, with(nil, "explain", "--json"), private)
+	refused(h, with(nil, "explain", "--json", "tv"), with(nil, "tv"))
+	refused(h.With("BEAM_TV=bedroom"), with(nil, "explain", "--json"), private)
+	refused(h, with(nil, "explain", "--json", "-t", "bed"), with(nil, "-t", "bed"))
+	refused(h, with(nil, "-t", "bed", "explain", "--json"), with(nil, "-t", "bed"))
+	refused(h, with(nil, "explain", "--json", "bed"), with(nil, "bed"))
+	refused(h, with(nil, "bed", "explain", "--json"), with(nil, "bed"))
+	refused(h, with(nil, "-t", "bedroom", "bed", "explain", "--json"), with(nil, "-t", "bedroom", "bed"))
+	for _, explain := range [][]string{with(nil, "explain", "--json", "-t", "bedroom"), with(nil, "-t", "bedroom", "explain", "--json"),
+		with(nil, "-t", "=bedroom", "explain", "--json"), with(nil, "explain", "--json", "bedroom"), with(nil, "bedroom", "explain", "--json"),
+		{"explain", "--json", "notify", "--", "--stdin"}} {
+		plan := readExplain(t, h.Beam(explain...), 0)
+		if len(plan.Targets) != 1 || plan.Targets[0].Name != "bedroom" {
+			t.Errorf("%q: %+v", explain, plan)
+		}
 	}
 }

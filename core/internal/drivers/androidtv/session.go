@@ -12,6 +12,7 @@ import (
 
 	"github.com/eyadsibai/rimokon/core/internal/device"
 	"github.com/eyadsibai/rimokon/core/internal/drivers/androidtv/remotev2"
+	"github.com/eyadsibai/rimokon/core/internal/shared/keypress"
 	"github.com/eyadsibai/rimokon/core/internal/shared/textfmt"
 )
 
@@ -114,6 +115,17 @@ func (s *session) lost(err error) error {
 	return device.Wrap(device.ErrUnreachable, "the connection to the TV closed", err)
 }
 
+// gone is the connection lost, nil while it's there. The volume limits refuse a key whose TV
+// didn't say its level, also when it went away meanwhile.
+func (s *session) gone() error {
+	select {
+	case <-s.r.Done():
+		return s.lost(s.r.Err())
+	default:
+		return nil
+	}
+}
+
 // settle waits for the TV's first word of something after connecting (up to settleWait),
 // as androidtv's settle: true once it's said.
 func (s *session) settle(ctx context.Context, said func(remotev2.State) bool) bool {
@@ -188,6 +200,16 @@ func (s *session) Volume(ctx context.Context) (device.Volume, error) {
 	return device.Volume{Level: v.Level, Known: true, Muted: v.Muted}, nil
 }
 
+// policyVolume is Volume for the volume limits: a connection that went before the TV said its
+// level is why it isn't known.
+func (s *session) policyVolume(ctx context.Context) (device.Volume, error) {
+	vol, err := s.Volume(ctx)
+	if err == nil && !vol.Known {
+		err = s.gone()
+	}
+	return vol, err
+}
+
 // SetVolume steps it once (the protocol has only the volume keys), or to a level.
 func (s *session) SetVolume(ctx context.Context, change device.VolumeChange) error {
 	switch {
@@ -213,7 +235,7 @@ const rounds = 3
 // level it says it got to (device.Leveler).
 func (s *session) SetLevel(ctx context.Context, to int) (int, error) {
 	var level int
-	err := s.AudioDestination().ChangeVolume(ctx, device.VolumeChange{To: to}, 0, s.Volume, func(ch device.VolumeChange, _ int, active bool) error {
+	err := s.AudioDestination().ChangeVolume(ctx, device.VolumeChange{To: to}, 0, s.policyVolume, func(ch device.VolumeChange, _ int, active bool) error {
 		var err error
 		level, err = s.setLevel(ctx, ch.To, active)
 		return err
@@ -262,7 +284,7 @@ func (s *session) setLevel(ctx context.Context, to int, limited bool) (int, erro
 // Mute presses VOLUME_MUTE, which toggles: unless the TV said it's that way already.
 func (s *session) Mute(ctx context.Context, on bool) error {
 	return s.withMuteSession(ctx, func(ctx context.Context, current *session, hasQuietHours bool) error {
-		return current.AudioDestination().MuteVolumeWithFallback(ctx, on, current.Volume, func(cap int, active bool) error {
+		return current.AudioDestination().MuteVolumeWithFallback(ctx, on, current.policyVolume, func(cap int, active bool) error {
 			return current.mute(ctx, on, cap, active, hasQuietHours)
 		}, nil)
 	})
@@ -282,7 +304,7 @@ func (s *session) mute(ctx context.Context, on bool, cap int, active, hasQuietHo
 		// can unmute even when the caller requested mute.
 		return s.AudioDestination().MuteVolume(ctx, on && v != nil, func(context.Context) (device.Volume, error) {
 			if v == nil {
-				return device.Volume{}, nil
+				return device.Volume{}, s.gone()
 			}
 			return device.Volume{Level: v.Level, Known: true, Muted: v.Muted}, nil
 		}, func(_ int, active bool) error {
@@ -296,6 +318,9 @@ func (s *session) mute(ctx context.Context, on bool, cap int, active, hasQuietHo
 }
 
 func (s *session) toggleMute(ctx context.Context, on, confirm bool) error {
+	if err := keypress.Go(ctx); err != nil {
+		return err
+	}
 	if err := s.send(remotev2.KeyVolumeMute); err != nil {
 		return err
 	}
@@ -337,6 +362,9 @@ func (s *session) Key(ctx context.Context, k device.Key) error {
 // press presses a key by name, and waits for nothing but a long press's hold.
 func (s *session) press(ctx context.Context, name string) error {
 	if isInfo(name) {
+		if err := keypress.Go(ctx); err != nil {
+			return err
+		}
 		return s.longPress(remotev2.KeyDpadCenter)
 	}
 	code, ok := keyCode(name)

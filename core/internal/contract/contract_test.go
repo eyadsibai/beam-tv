@@ -134,7 +134,7 @@ func TestARunGetsNothingOfYours(t *testing.T) {
 	}
 	h := New(t)
 	r := h.Script("env; command -v systemctl hyprctl adb curl cec-client pkill; exit 0").Wait()
-	want := []string{"BEAM_NO_DISCOVERY=1", "DBUS_SESSION_BUS_ADDRESS=unix:path=" + h.Dir + "/run/bus",
+	want := []string{"BEAM_NO_DISCOVERY=1", "BEAM_TEST_KEY_WAIT=3600", "DBUS_SESSION_BUS_ADDRESS=unix:path=" + h.Dir + "/run/bus",
 		"DBUS_SYSTEM_BUS_ADDRESS=unix:path=" + h.Dir + "/run/bus", "GORACE=atexit_sleep_ms=0", "HOME=" + h.Dir, "HTTPS_PROXY=" + deadProxy,
 		"HTTP_PROXY=" + deadProxy, "LANG=C.UTF-8", "PATH=" + h.Dir + "/bin",
 		"TMPDIR=" + h.Dir + "/tmp", "XDG_CACHE_HOME=" + h.Dir + "/cache", "XDG_CONFIG_HOME=" + h.Dir + "/config",
@@ -1077,7 +1077,7 @@ func TestLoopback(t *testing.T) {
 func TestLoopback_AskedAgainInTheSameTest(t *testing.T) {
 	t.Parallel()
 	lock := filepath.Join(t.TempDir(), "lock") // not the run's: another run may have it
-	ports := []int{freePort(t)}                // a TV's own, as it were: one with none needs no turn
+	ports := []int{FreePort(t)}                // a TV's own, as it were: one with none needs no turn
 	held := &recorder{TB: t}
 	if host := loopback(held, true, lock, ports); host != "127.0.0.1" {
 		t.Fatal(host)
@@ -1122,7 +1122,7 @@ func TestLoopback_NoPortsNoTurn(t *testing.T) {
 	t.Parallel()
 	lock := filepath.Join(t.TempDir(), "lock")
 	held := &recorder{TB: t}
-	loopback(held, true, lock, []int{freePort(t)})
+	loopback(held, true, lock, []int{FreePort(t)})
 	defer held.end()
 	for _, as := range []testing.TB{named{t, t.Name() + "Too"}, held} {
 		r := &recorder{TB: as}
@@ -1133,17 +1133,6 @@ func TestLoopback_NoPortsNoTurn(t *testing.T) {
 			t.Errorf("%s: it said %q", as.Name(), said)
 		}
 	}
-}
-
-// freePort is a port free on 127.0.0.1 just now.
-func freePort(t *testing.T) int {
-	t.Helper()
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer l.Close()
-	return l.Addr().(*net.TCPAddr).Port
 }
 
 // named is t, by another name.

@@ -17,9 +17,9 @@ restoration after each journey and after signals.
 
 | Mode | Additional environment flags |
 | --- | --- |
-| Directed LG, 21 journeys | `RIMOKON_E2E_WOL=1` (IPv4 and saved unicast MAC required) |
+| Directed LG, 22 journeys | `RIMOKON_E2E_WOL=1` (IPv4 and saved unicast MAC required) |
 | Directed Sonos, 8 journeys | `RIMOKON_E2E_SPEAKER=<saved Sonos name>` with an already-on LG |
-| Generic LG, 36 journeys | `RIMOKON_E2E_GENERIC=1`; LG must already be on if WOL is not authorized |
+| Generic LG, 38 journeys | `RIMOKON_E2E_GENERIC=1`; LG must already be on if WOL is not authorized |
 
 The generic mode retains the simulator-only skips and additionally supports
 separately authorized journeys. Each requires its own flag:
@@ -48,15 +48,20 @@ separately authorized journeys. Each requires its own flag:
   It copies the saved token into scratch if present. The old opt-out
   `RIMOKON_E2E_SKIP_DEVMODE=1` suppresses this case.
 
-Five more run only when `RIMOKON_E2E_RUN` names them, as `RIMOKON_E2E_RUN=timing`
+Six more run only when `RIMOKON_E2E_RUN` names them, as `RIMOKON_E2E_RUN=timing`
 does: `timing_of_starts`, `timing_of_pauses`, `timing_of_quick_pauses`,
-`timing_of_seeks` and `timing_of_seeks_then_pauses`, about 8 minutes in all
-(1 to 2 each). They check `cast status` against the TV's own
+`timing_of_seeks`, `timing_of_seeks_then_pauses` and
+`timing_of_jumps_while_paused`, about 12 minutes in all (1 to 4 each). They check `cast status` against the TV's own
 clock (#666). Each casts a silent 200-second clip, and asks Beam and the TV's
 DLNA player where it is four times a second as it:
 
-- starts three times in a row, each with a new caster, and gives the seconds
-  until status says playing and until the TV's clock moves.
+- starts five times in a row, each with a new caster, and once more over each as
+  it plays: ten loads. Each line gives the seconds until status says playing and
+  until the TV's clock moves, the TV's answer to Play and when it came, and what the
+  TV said it was doing, in turn (#770). A load is watched until the TV has answered
+  Play, for up to 75 s. For one that never plays, the line also says how long the TV
+  had stood at `STOPPED` or `NO_MEDIA_PRESENT` when Beam gave up, at 60 s: that tells
+  whether sending Play once more could help.
 - pauses ten times in normal play. Status may move on once in a pause, by a
   second and within 2 s; it never goes back, and ends on the TV's second or the
   one after.
@@ -72,6 +77,12 @@ DLNA player where it is four times a second as it:
   Status never goes back, and follows the resumed TV as it does after a seek. An
   LG that starts 0.8 s late both times takes it back by two seconds, once: a
   known limit of #730, not a new fault.
+- jumps four times while paused: 6 s and 1 s after `cast pause`, and the same after
+  the PAUSE key of the TV's own remote. Each line says whether the TV took the jump,
+  where it then was and where it played on from (#782). When it refuses one, it's
+  asked once more, not through Beam, and the line has its own answer, such as
+  `HTTP 500, UPnP error 701`. A refusal isn't `WRONG`; Beam saying otherwise than what
+  the TV did is, and so is a TV the key didn't pause.
 
 Every sample goes to standard error as
 `e2e: sample <seconds> <beam or tv> <state> <second> <seconds to answer>`, then a
@@ -82,7 +93,7 @@ plays; until then `app` lines have the app on screen and the TV's power.
 
 A cast has 75 s to play, as Beam's own error comes at 60 s: without that error, the
 TV didn't answer in time. The casters run with `CAST_DEBUG=1`. If anything fails
-or is `WRONG`, and after each of the three starts, the TV's power and app follow, and what
+or is `WRONG`, and after each of the five starts, the TV's power and app follow, and what
 `daemon.log` and `beam.log` have had since the load, with the TV's answer to Play.
 Keep it all with `2>timing.log`. None of it gives an IPv4 address, a MAC or the
 TV's address.
@@ -162,6 +173,12 @@ after a wake.
   from it for the 4 s it doesn't believe the TV after a seek (#645; before, it
   held the bare target, which the check also allows). Then `cast stop` must
   bring back the app from before.
+- `cast_a_broadcast_and_stop` casts the 75-second clip with `--to` this TV, as
+  a broadcast to one TV. `cast status` must have it alone in the group, playing
+  and leading, and follow the clock as above. After `seek 30` it must read where
+  it should, after `cast resync` be within 3 s of where it was, and hold its
+  place for 6 s of `cast pause`. It must go on from there after `cast resume`,
+  and `cast stop` must bring back the app from before.
 - `cast_a_queue_next_jump_and_prev` casts two such clips, then runs `cast next`,
   `cast jump 1`, and `cast next` then at once `cast prev` (which restarts a
   video it has played 10 s of, instead of going back). After each of next,

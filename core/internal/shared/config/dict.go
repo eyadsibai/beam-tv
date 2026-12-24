@@ -15,6 +15,8 @@ type Dict struct {
 	lists        map[string][]string
 	records      map[string]*Dict
 	volumeLimits *VolumeLimits
+	kindTaken    bool // a TV's kind isn't in the settings (TVs)
+	noConfig     bool // config.toml wasn't there or had nothing in it (Settings)
 }
 
 // NewDict makes an empty Dict.
@@ -24,6 +26,9 @@ func NewDict() *Dict { return &Dict{vals: map[string]string{}} }
 func (d *Dict) Set(key, val string) {
 	delete(d.lists, key)
 	delete(d.records, key)
+	if key == "kind" {
+		d.kindTaken = false
+	}
 	if _, ok := d.vals[key]; !ok {
 		d.keys = append(d.keys, key)
 	}
@@ -93,8 +98,16 @@ func (d *Dict) Update(other *Dict) {
 func (d *Dict) Copy() *Dict {
 	out := NewDict()
 	out.Update(d)
+	out.kindTaken = d.kindTaken
 	return out
 }
+
+// NoConfig says whether config.toml was missing or empty when these settings were read. It is for a
+// moment while some editors save it, so what already had settings may keep those.
+func (d *Dict) NoConfig() bool { return d.noConfig }
+
+// KindTaken says whether a TV's kind isn't in the settings, only taken to be an LG's (TVs).
+func (d *Dict) KindTaken() bool { return d.kindTaken }
 
 // SetList retains the typed list as well as its legacy environment spelling.
 func (d *Dict) SetList(key string, list []string, sep string) {

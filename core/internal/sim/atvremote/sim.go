@@ -41,6 +41,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/eyadsibai/rimokon/core/internal/sim/simkit"
 )
 
 // Options: who the simulated TV is.
@@ -61,6 +63,8 @@ type Options struct {
 	// AfterKey, if set, runs after recording a key, before reading the next frame.
 	// A test can hold the receiver there while the client writes its next key.
 	AfterKey func(code, direction int)
+	// Gate, when there is one, stands before its two ports (not the control port).
+	Gate *simkit.Gate
 }
 
 // Defaults for Options' empty fields.
@@ -107,6 +111,11 @@ type State struct {
 	// IMEField: a text field has focus, and the TV says so (remote_ime_show_request and
 	// the field's counter in remote_ime_key_inject)
 	IMEField bool `json:"ime_field"`
+	// IMEFieldCounter identifies the editor within its app. During IMEHandover the
+	// old editor can still be advertised, but silently drops edits.
+	IMEFieldCounter int  `json:"ime_field_counter"`
+	IMEHandover     bool `json:"ime_handover"`
+	AppliedEdits    int  `json:"applied_edits"`
 	// RefuseLink: how many remote_errors a link launch gets (0: none; the TV opens it),
 	// RefuseGap seconds apart
 	RefuseLink   int      `json:"refuse_link"`
@@ -147,7 +156,7 @@ type State struct {
 func defaultState() State {
 	v := 25
 	return State{Power: "on", Volume: &v, Max: 100, App: "com.google.android.tvlauncher", Vendor: DefaultVendor,
-		Model: DefaultModel, Features: defaultFeatures, Silent: []string{}, Keys: []Key{}, Launches: []string{},
+		Model: DefaultModel, Features: defaultFeatures, IMEFieldCounter: 1, Silent: []string{}, Keys: []Key{}, Launches: []string{},
 		Edits: []Edit{}, Pairings: []Pairing{}}
 }
 
@@ -237,8 +246,8 @@ func Start(opts Options) (*Sim, error) {
 	}
 	s.http = &http.Server{Handler: s.handler(), ReadHeaderTimeout: 10 * time.Second}
 	s.wg.Add(3)
-	go s.accept(s.api, s.serveRemote)
-	go s.accept(s.pair, s.servePairing)
+	go s.accept(opts.Gate.Listener(s.api), s.serveRemote)
+	go s.accept(opts.Gate.Listener(s.pair), s.servePairing)
 	go func() {
 		defer s.wg.Done()
 		s.http.Serve(s.ctl)
@@ -660,7 +669,7 @@ func (s *Sim) started(rc *remoteConn) {
 func (s *Sim) appMessages() [][]byte {
 	field := 0
 	if s.st.IMEField {
-		field = 1
+		field = s.st.IMEFieldCounter
 	}
 	var out [][]byte
 	if s.st.App != "" || field != 0 {
@@ -765,8 +774,12 @@ func (s *Sim) edit(b fields) bool {
 			continue
 		}
 		obj, _ := info.msg(2)
-		s.st.Edits = append(s.st.Edits, Edit{ImeCounter: int(b.uint(1)), FieldCounter: int(b.uint(2)),
-			Insert: int(info.uint(1)), Text: obj.str(3), Start: int(obj.uint(1)), End: int(obj.uint(2))})
+		edit := Edit{ImeCounter: int(b.uint(1)), FieldCounter: int(b.uint(2)),
+			Insert: int(info.uint(1)), Text: obj.str(3), Start: int(obj.uint(1)), End: int(obj.uint(2))}
+		s.st.Edits = append(s.st.Edits, edit)
+		if s.st.IMEField && !s.st.IMEHandover && !s.st.RefuseText && edit.ImeCounter == s.ime && edit.FieldCounter == s.st.IMEFieldCounter {
+			s.st.AppliedEdits++
+		}
 	}
 	return s.st.RefuseText
 }
@@ -815,6 +828,7 @@ func (s *Sim) Set(changes map[string]json.RawMessage) error {
 			if err = decode(raw, &clear); err == nil && clear {
 				st.Keys, st.Launches, st.Edits, st.Pairings = []Key{}, []string{}, []Edit{}, []Pairing{}
 				st.Connections, st.Refused, st.PairConnections, st.PairRequests, st.Pongs, st.Code = 0, 0, 0, 0, 0, ""
+				st.AppliedEdits = 0
 			}
 		case "forget_client":
 			err = decode(raw, &forget)
@@ -841,6 +855,13 @@ func (s *Sim) Set(changes map[string]json.RawMessage) error {
 			err = decode(raw, &st.Features)
 		case "ime_field":
 			err = decode(raw, &st.IMEField)
+		case "ime_field_counter":
+			err = decode(raw, &st.IMEFieldCounter)
+			if err == nil && (st.IMEFieldCounter < 1 || st.IMEFieldCounter > 1<<31-1) {
+				err = errors.New("must be a positive int32")
+			}
+		case "ime_handover":
+			err = decode(raw, &st.IMEHandover)
 		case "refuse_link":
 			var b bool
 			if decode(raw, &b) == nil {
@@ -915,7 +936,7 @@ func (s *Sim) Set(changes map[string]json.RawMessage) error {
 	if st.App != old.App { // in standby too: the TV says the new app, counter and all, as it wakes
 		s.ime++
 	}
-	if st.Power == "on" && (st.App != old.App || st.IMEField != old.IMEField || st.Power != old.Power) {
+	if st.Power == "on" && (st.App != old.App || st.IMEField != old.IMEField || st.IMEFieldCounter != old.IMEFieldCounter || st.Power != old.Power) {
 		msgs = append(msgs, s.appMessages()...)
 	}
 	if st.Volume != nil && (old.Volume == nil || *st.Volume != *old.Volume || st.Muted != old.Muted ||

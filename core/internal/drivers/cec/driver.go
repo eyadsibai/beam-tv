@@ -5,13 +5,15 @@ package cec
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"os"
 	goruntime "runtime"
 	"strings"
 	"time"
 
 	"github.com/eyadsibai/rimokon/core/internal/device"
+	"github.com/eyadsibai/rimokon/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/shared/keypress"
 	"github.com/eyadsibai/rimokon/core/internal/shared/textfmt"
 )
 
@@ -19,9 +21,10 @@ func init() { device.Register("cec", New) }
 
 // Driver is a TV over HDMI-CEC, as set up: BEAM_TV_<name>="cec <adapter> [addr=<0-14>]".
 type Driver struct {
-	info  device.Info
-	addr  string // addr= as set up
-	waits waits
+	info              device.Info
+	addr              string // addr= as set up
+	configuredAdapter bool   // inventory ignores the command-wide adapter override
+	waits             waits
 }
 
 // New is the driver for a TV over HDMI-CEC as set up.
@@ -47,7 +50,10 @@ func (d *Driver) Supported() error {
 // adapter is the port to open: CECTV_ADAPTER, else the TV's, else auto (the first one
 // cec-client finds). One that isn't a port's name (or starts with "-") is refused.
 func (d *Driver) adapter() (string, error) {
-	a := os.Getenv("CECTV_ADAPTER")
+	a := ""
+	if !d.configuredAdapter {
+		a = config.OtherAddress("cec")
+	}
 	if a == "" {
 		a = d.info.Host
 	}
@@ -203,6 +209,7 @@ type session struct {
 // bus is the open bus, opened now if it isn't.
 func (s *session) bus(ctx context.Context) (bus, error) {
 	if s.b == nil {
+		defer keypress.Opening(ctx)()
 		c, err := s.d.open(ctx)
 		if err != nil {
 			return nil, err
@@ -431,6 +438,9 @@ func (s *session) mute(ctx context.Context, on bool) error {
 	case !ok:
 		return s.press(ctx, []string{"MUTEOFF"})
 	case a.muted != on:
+		if err := keypress.Go(ctx); err != nil {
+			return err
+		}
 		_, _, err = b.muteToggle(ctx)
 	}
 	return err
@@ -459,7 +469,11 @@ func (s *session) press(ctx context.Context, names []string) error {
 	if err != nil {
 		return err
 	}
-	if err := s.pressOn(ctx, b, names); err != nil {
+	err = s.pressOn(ctx, b, names)
+	if errors.Is(err, keypress.ErrLate) {
+		return err // nothing was sent, and nothing is wrong with the bus
+	}
+	if err != nil {
 		s.Close() // as cectv's remote and pipe did: the next key opens the adapter again
 		return err
 	}
@@ -481,6 +495,9 @@ func (s *session) pressOn(ctx context.Context, b bus, names []string) error {
 	}
 	for i, n := range names {
 		if cmd, ok := audioKeys[keyName(n)]; ok {
+			if err := keypress.Go(ctx); err != nil {
+				return err
+			}
 			var hasAudio bool
 			switch cmd {
 			case "volup", "voldown":
@@ -500,6 +517,9 @@ func (s *session) pressOn(ctx context.Context, b bus, names []string) error {
 			return err
 		}
 		hdr := fmt.Sprintf("%X%X", me, tv)
+		if err := keypress.Go(ctx); err != nil { // (not for the release: that always follows its press)
+			return err
+		}
 		if err := b.tx(ctx, fmt.Sprintf("%s:44:%02X", hdr, codes[i])); err != nil { // <User Control Pressed>
 			return err
 		}

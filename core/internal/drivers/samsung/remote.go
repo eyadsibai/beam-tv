@@ -14,6 +14,7 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/device"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 	"github.com/eyadsibai/rimokon/core/internal/shared/jsonv"
+	"github.com/eyadsibai/rimokon/core/internal/shared/keypress"
 	"github.com/eyadsibai/rimokon/core/internal/shared/pair"
 	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
 	"github.com/eyadsibai/rimokon/core/internal/shared/textfmt"
@@ -62,9 +63,6 @@ type remoteErr struct {
 func (e *remoteErr) Error() string { return e.why }
 
 func (e *remoteErr) Unwrap() error { return e.kind }
-
-// ErrPairPromptTimeout means the TV showed a prompt and received no answer.
-var ErrPairPromptTimeout = fmt.Errorf("pairing prompt timed out: %w", device.ErrNotPaired)
 
 // channel is an open remote WebSocket, read by a goroutine of its own.
 type channel struct {
@@ -170,6 +168,7 @@ func (s *session) open(ctx context.Context) (*channel, error) {
 	if s.ch != nil {
 		return s.ch, nil
 	}
+	defer keypress.Opening(ctx)()
 	h, err := s.d.address()
 	if err != nil {
 		return nil, err
@@ -312,7 +311,7 @@ func (s *session) handshake(ctx context.Context, c *channel, wait time.Duration,
 			}
 			return "", nil
 		case "ms.channel.timeOut":
-			return "", &remoteErr{ErrPairPromptTimeout, said(msg)}
+			return "", &remoteErr{device.ErrPairPromptTimeout, said(msg)}
 		case "ms.channel.unauthorized":
 			return "", &remoteErr{device.ErrNotPaired, said(msg)}
 		}
@@ -402,6 +401,9 @@ func (s *session) sendKey(ctx context.Context, cmd, code string) (*channel, erro
 		return nil, err
 	}
 	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if err := keypress.Go(ctx); err != nil {
 		return nil, err
 	}
 	err = c.send(remoteKey(cmd, code))

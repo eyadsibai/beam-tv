@@ -1,6 +1,7 @@
 package androidtv
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -8,11 +9,12 @@ import (
 	"os"
 	"strings"
 	"syscall"
+	"time"
 	"unicode"
 
 	"github.com/eyadsibai/rimokon/core/internal/device"
+	"github.com/eyadsibai/rimokon/core/internal/shared/keypress"
 	"github.com/eyadsibai/rimokon/core/internal/shared/term"
-	"github.com/eyadsibai/rimokon/core/internal/shared/textfmt"
 )
 
 // beam remote: the remote in a terminal.
@@ -20,7 +22,7 @@ import (
 const remoteHelp = `remote: arrows move · Enter OK · Backspace back · h home · u menu · i info · s source
         + / - volume · m mute · space play/pause · t type text · q quit`
 
-// remoteKeys are what a read from the terminal presses: the whole read.
+// remoteKeys are what the terminal's keys press.
 var remoteKeys = map[string]string{"\x1b[A": "UP", "\x1b[B": "DOWN", "\x1b[C": "RIGHT", "\x1b[D": "LEFT",
 	"\r": "ENTER", "\n": "ENTER", "\x7f": "BACK", "\x08": "BACK", "h": "HOME", "u": "MENU",
 	"i": "INFO", "s": "SOURCE", "+": "VOLUMEUP", "=": "VOLUMEUP", "-": "VOLUMEDOWN",
@@ -36,7 +38,11 @@ func (d *Driver) Remote(ctx context.Context, tty *os.File, out io.Writer) error 
 		return device.Errorf(device.ErrCantDo, "remote needs a terminal")
 	}
 	fmt.Fprintln(out, remoteHelp)
+	presses := keypress.New(func(string) { fmt.Fprintf(out, "\r\n%v\r\n", keypress.ErrLate) })
+	defer presses.End()
+	began, connected := time.Now(), keypress.Opening(presses.In(ctx))
 	s, err := d.open(ctx)
+	connected()
 	if err != nil {
 		return err
 	}
@@ -50,67 +56,61 @@ func (d *Driver) Remote(ctx context.Context, tty *os.File, out io.Writer) error 
 		term.Set(fd, old)
 		fmt.Fprintln(out)
 	}()
-	in, release := term.Interruptible(tty)
-	defer release()
-	defer context.AfterFunc(ctx, release)()
-	gone := make(chan struct{})
-	defer close(gone)
-	go func() { // a TV that goes away ends a read that waits
-		select {
-		case <-s.r.Done():
-			release()
-		case <-gone:
-		}
-	}()
-	err = s.keysFrom(ctx, in, out)
-	if ctx.Err() != nil {
-		return ctx.Err()
-	}
-	select {
-	case <-s.r.Done():
-		if err != nil {
-			return s.lost(s.r.Err())
-		}
-	default:
-	}
-	return err
+	keys := term.ReadKeys(tty, term.Waiting(int(fd), began)) // what was typed while it connected is as old as that
+	defer keys.Stop()
+	return s.keysFrom(ctx, keys, presses, out)
 }
 
-// keysFrom presses a key for each read from in, as remoteKeys says, and types a line after
-// t, until a quit or the end of input (nil: EIO, a terminal that went away, is one too) or a
-// key the TV didn't take.
-func (s *session) keysFrom(ctx context.Context, in io.Reader, out io.Writer) error {
-	read := terminalReads(in)
+// keysFrom presses the keys, as remoteKeys says, and types a line after t, until a quit or the
+// end of input (nil: EIO, a terminal that went away, is one too), ctx's end, the TV going away,
+// or a key it didn't take. A key that can't go out in time is dropped, and that's said.
+func (s *session) keysFrom(ctx context.Context, keys *term.Keys, presses *keypress.Presses, out io.Writer) error {
+	var read term.Read
+	next := func() (string, error) {
+		for len(read.Keys) == 0 {
+			var ok bool
+			select {
+			case read, ok = <-keys.C:
+				if !ok {
+					return "", cmp.Or(keys.Err(), io.EOF)
+				}
+			case <-s.r.Done():
+				return "", s.lost(s.r.Err())
+			case <-ctx.Done():
+				return "", ctx.Err()
+			}
+		}
+		k := read.Keys[0]
+		read.Keys = read.Keys[1:]
+		return k, nil
+	}
 	for {
-		k, err := read()
+		k, err := next()
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		if err != nil || k == "q" || k == "\x03" || k == "\x04" {
 			return endOfTerminal(err)
 		}
 		if k == "t" {
-			if quit, err := s.typeLine(read, out); quit || err != nil {
+			if quit, err := s.typeLine(next, out); quit || err != nil {
 				return endOfTerminal(err)
 			}
 		} else if name, ok := remoteKeys[k]; ok {
-			if err := s.press(ctx, name); err != nil {
-				if errors.Is(err, device.ErrVolumePolicy) {
-					fmt.Fprintf(out, "\r\n%v\r\n", err)
-					continue
+			p := presses.At("key", read.At)
+			err := s.press(p.In(ctx), name)
+			p.Done()
+			switch {
+			case errors.Is(err, keypress.ErrLate) || errors.Is(err, device.ErrVolumePolicy) && p.Late():
+			case errors.Is(err, device.ErrVolumePolicy):
+				if gone := s.gone(); gone != nil {
+					return gone
 				}
+				fmt.Fprintf(out, "\r\n%v\r\n", err)
+			case err != nil:
 				return err
 			}
 		}
-	}
-}
-
-// terminalReads reads a terminal a few bytes at a time, as a person types.
-func terminalReads(in io.Reader) func() (string, error) {
-	buf := make([]byte, 8)
-	return func() (string, error) {
-		n, err := in.Read(buf)
-		if err != nil {
-			return "", err
-		}
-		return textfmt.DecodeIgnore(buf[:n]), nil
 	}
 }
 
@@ -119,7 +119,7 @@ func endOfTerminal(err error) error {
 	if err == nil || errors.Is(err, io.EOF) || errors.Is(err, syscall.EIO) {
 		return nil
 	}
-	if errors.As(err, &known) {
+	if errors.As(err, &known) || errors.Is(err, context.Canceled) {
 		return err
 	}
 	return device.Errorf(device.ErrCantDo, "can't read the terminal: "+osText(err))
@@ -127,11 +127,11 @@ func endOfTerminal(err error) error {
 
 // typeLine reads a line in the raw terminal and sends it as text: Enter sends, Esc cancels,
 // Ctrl-C or Ctrl-D quits the remote.
-func (s *session) typeLine(read func() (string, error), out io.Writer) (quit bool, err error) {
+func (s *session) typeLine(next func() (string, error), out io.Writer) (quit bool, err error) {
 	io.WriteString(out, "\r\ntype (Enter sends, Esc cancels): ")
 	var text []rune
 	for {
-		k, err := read()
+		k, err := next()
 		switch {
 		case err != nil:
 			return false, err

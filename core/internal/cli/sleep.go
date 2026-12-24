@@ -9,6 +9,7 @@ import (
 
 	"github.com/eyadsibai/rimokon/core/internal/device"
 	"github.com/eyadsibai/rimokon/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/schedule"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 	"github.com/eyadsibai/rimokon/core/internal/shared/naming"
 	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
@@ -90,6 +91,8 @@ func (b *beam) sleepOf(ctx context.Context, tv *config.Dict, args []string) int 
 func (b *beam) sleepHidden(ctx context.Context, args []string) int {
 	b.logAs = "-"
 	switch {
+	case len(args) == 1 && args[0] == schedule.WorkerVerb:
+		return b.scheduleWorker(ctx)
 	case len(args) == 3 && args[0] == "fire":
 		return sleeptimer.Fire(ctx, args[1], args[2], os.Stderr)
 	case len(args) == 3 && args[0] == "wait":

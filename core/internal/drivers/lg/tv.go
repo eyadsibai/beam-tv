@@ -16,6 +16,7 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/device"
 	"github.com/eyadsibai/rimokon/core/internal/py"
 	"github.com/eyadsibai/rimokon/core/internal/shared/connect"
+	"github.com/eyadsibai/rimokon/core/internal/shared/keypress"
 	"github.com/eyadsibai/rimokon/core/internal/shared/pair"
 	"github.com/eyadsibai/rimokon/core/internal/shared/ws"
 )
@@ -65,7 +66,8 @@ func (e tvError) Error() string { return e.text }
 type TV struct {
 	conf          tvConf
 	host          string
-	port          string // the TV's TLS port, 3001 (tests change it)
+	port          string    // the TV's TLS port, 3001 (tests change it)
+	began         time.Time // when it began to connect
 	forcePair     bool
 	ws            *ws.Conn
 	n             int
@@ -525,6 +527,7 @@ func (tv *TV) buttons() (*ws.Conn, error) {
 // buttonsCtx is buttons, given up on when ctx is done first: it returns ctx.Err() at
 // once, and a socket that opens after that is closed.
 func (tv *TV) buttonsCtx(ctx context.Context) (*ws.Conn, error) {
+	defer keypress.Opening(ctx)()
 	type opened struct {
 		sock *ws.Conn
 		err  error
@@ -624,7 +627,7 @@ func (p *pointerWatch) flush(ctx context.Context, ssapDone <-chan struct{}) erro
 
 // A TV can close its pointer socket before SSAP delivers the final power report.
 // Give those already-in-flight events a short, bounded interval to arrive.
-const pointerSSAPGrace = 250 * time.Millisecond
+var pointerSSAPGrace = 250 * time.Millisecond
 
 // abortOnLoss ends a write or an SSAP request in progress on cancellation or pointer
 // loss. Cancellation aborts both immediately. On pointer loss only, allow SSAP to

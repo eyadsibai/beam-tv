@@ -120,8 +120,9 @@ func ToVTT(data []byte) []byte {
 }
 
 var (
-	blankRe   = regexp.MustCompile(`\n{2,}`)
-	subTimeRe = regexp.MustCompile(`(?:([0-9]+):)?([0-9]{1,2}):([0-9][0-9])[,.]([0-9]{1,3})`)
+	blankRe       = regexp.MustCompile(`\n{2,}`)
+	subTimeRe     = regexp.MustCompile(`(?:([0-9]+):)?([0-9]{1,2}):([0-9][0-9])[,.]([0-9]{1,3})`)
+	inlineVTTTime = regexp.MustCompile(`<(?:[0-9]{2,}:)?[0-9]{2}:[0-9]{2}\.[0-9]{3}>`)
 )
 
 // ShiftSubs are subtitles (SRT or WebVTT) for a stream that starts this many seconds into the
@@ -130,11 +131,27 @@ func ShiftSubs(data []byte, by float64) []byte {
 	if by <= 0 {
 		return data
 	}
+	return shiftSubtitleCues(data, -by)
+}
+
+// shiftSubtitleCues moves timestamps by a signed number of seconds. Both
+// the existing conversion start and a per-item delay can use the same cue
+// parsing, clipping and formatting.
+func shiftSubtitleCues(data []byte, delta float64) []byte {
 	var out []string
-	for _, block := range blankRe.Split(subText(data), -1) {
+	text := subText(data)
+	header, _, _ := strings.Cut(text, "\n")
+	vtt := header == "WEBVTT" || strings.HasPrefix(header, "WEBVTT ") || strings.HasPrefix(header, "WEBVTT\t")
+	for blockIndex, block := range blankRe.Split(text, -1) {
 		lines := strings.Split(block, "\n")
+		first := strings.TrimSpace(lines[0])
+		if (vtt && blockIndex == 0) || first == "NOTE" ||
+			strings.HasPrefix(first, "NOTE ") || strings.HasPrefix(first, "NOTE\t") {
+			out = append(out, block)
+			continue
+		}
 		i := slices.IndexFunc(lines, func(l string) bool { return strings.Contains(l, "-->") })
-		if i < 0 { // the WEBVTT header, a NOTE or a STYLE block: kept as it is
+		if i < 0 || (first == "STYLE" || first == "REGION") && i != 1 { // metadata, not an identified cue
 			out = append(out, block)
 			continue
 		}
@@ -144,7 +161,15 @@ func ShiftSubs(data []byte, by float64) []byte {
 			out = append(out, block)
 			continue
 		}
-		start, end := cueSeconds(a)-by, cueSeconds(subTimeRe.FindStringSubmatch(to))-by
+		originalStart, originalEnd := cueSeconds(a), cueSeconds(subTimeRe.FindStringSubmatch(to))
+		start, end := originalStart+delta, originalEnd+delta
+		if math.IsNaN(start) || math.IsNaN(end) || math.IsInf(start, 0) || math.IsInf(end, 0) ||
+			end < start || math.RoundToEven(max(start, end)*1000) >= float64(math.MaxInt64) {
+			// Preserve malformed or unrepresentable cues; never turn a
+			// timestamp into a negative integer through overflow.
+			out = append(out, block)
+			continue
+		}
 		if end <= 0 {
 			continue // over before the stream starts
 		}
@@ -154,9 +179,33 @@ func ShiftSubs(data []byte, by float64) []byte {
 		}
 		// The rest is a WebVTT cue's settings ("line:90%")
 		lines[i] = cueTime(max(start, 0), dot) + " --> " + cueTime(end, dot) + to[b[1]:]
+		if vtt {
+			for j := i + 1; j < len(lines); j++ {
+				lines[j] = shiftInlineVTT(lines[j], originalStart, originalEnd, delta)
+			}
+		}
 		out = append(out, strings.Join(lines, "\n"))
 	}
 	return []byte(strings.Join(out, "\n\n"))
+}
+
+// shiftInlineVTT moves valid activation tags with the cue. Tags whose text is
+// already active after clipping are removed without removing that text.
+func shiftInlineVTT(line string, start, end, delta float64) string {
+	from := math.RoundToEven(max(start+delta, 0) * 1000)
+	to := math.RoundToEven((end + delta) * 1000)
+	return inlineVTTTime.ReplaceAllStringFunc(line, func(tag string) string {
+		at := cueSeconds(subTimeRe.FindStringSubmatch(tag))
+		if at <= start || at >= end {
+			return tag
+		} // an invalid source tag
+		shifted := at + delta
+		ms := math.RoundToEven(shifted * 1000)
+		if ms <= from || ms >= to {
+			return ""
+		}
+		return "<" + cueTime(shifted, ".") + ">"
+	})
 }
 
 func cueSeconds(m []string) float64 {

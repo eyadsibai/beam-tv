@@ -11,6 +11,7 @@ import (
 	"syscall"
 
 	proc "github.com/eyadsibai/rimokon/core/internal/shared/command"
+	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
 )
 
@@ -34,11 +35,11 @@ func (b *beam) casterWords(ctx context.Context, words []string) int {
 		return b.die("usage: rimokon cast <file|dir|url>... | --library <id>...  or  rimokon cast pause|next|status|...  (rimokon cast --help)")
 	}
 	switch args[0] {
-	case "pause", "resume", "toggle", "seek", "next", "prev", "jump", "restart",
+	case "pause", "resume", "toggle", "seek", "sub-offset", "recent", "next", "prev", "jump", "restart",
 		"remove", "move", "clear", "stop", "status", "quit", "resync", "-h", "--help", "help":
 		return b.foregroundCommand(ctx, "cast", args...)
 	}
-	if os.Getenv("BEAM_TV_KIND") == "cec" && os.Getenv("CAST_HOST") == "" &&
+	if os.Getenv("BEAM_TV_KIND") == "cec" && os.Getenv(config.CastAddressVariable) == "" &&
 		!slices.ContainsFunc(args, func(arg string) bool {
 			return arg == "--to" || strings.HasPrefix(arg, "--to=") || arg == "--all"
 		}) {

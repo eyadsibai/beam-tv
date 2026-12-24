@@ -59,7 +59,7 @@ func address(t testing.TB, host string, port int) string {
 // CI opts in and requires every requested device to be up.
 func Need(t testing.TB, host string, port int) {
 	t.Helper()
-	if os.Getenv("BEAM_LIVINGROOM") != "1" {
+	if os.Getenv("RIMOKON_LIVINGROOM") != "1" {
 		t.Skip("runs inside scripts/tv-emulator run")
 	}
 	guard(t)

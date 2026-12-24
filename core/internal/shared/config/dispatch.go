@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+	"strings"
 	"unicode/utf8"
 )
 
@@ -19,6 +20,7 @@ func ReadDispatchSettings() (DispatchSettings, error) {
 		return DispatchSettings{}, err
 	}
 	var files [2]*Dict
+	noConfig := false
 	values := map[string]string{}
 	for i, path := range []string{LearnedFile(), ConfigFile()} {
 		data, err := os.ReadFile(path)
@@ -30,6 +32,7 @@ func ReadDispatchSettings() (DispatchSettings, error) {
 		}
 		text := string(data)
 		if i == 1 {
+			noConfig = strings.TrimSpace(text) == ""
 			files[i], err = parseTOML(path, text)
 			if err != nil {
 				return DispatchSettings{}, err
@@ -43,5 +46,7 @@ func ReadDispatchSettings() (DispatchSettings, error) {
 	}
 	environment := files[0].Copy()
 	environment.Update(files[1])
-	return DispatchSettings{Values: merged(files[0], files[1]), Environment: environment}, nil
+	all := merged(files[0], files[1])
+	all.noConfig = noConfig
+	return DispatchSettings{Values: all, Environment: environment}, nil
 }

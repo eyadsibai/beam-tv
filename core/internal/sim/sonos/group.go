@@ -7,6 +7,7 @@ package sonos
 type groupMember struct {
 	host, uid, name string
 	port            int
+	paired          bool // the second speaker of a stereo pair
 }
 
 // Group forms one simulated group, with coordinator first. Start all the rooms
@@ -16,12 +17,23 @@ func Group(coordinator *Sim, members ...*Sim) {
 	group := make([]groupMember, 0, len(rooms))
 	for _, room := range rooms {
 		room.mu.Lock()
-		group = append(group, groupMember{room.host, room.uid, room.name, room.port})
+		group = append(group, groupMember{room.host, room.uid, room.name, room.port, false})
 		room.mu.Unlock()
 	}
 	for _, room := range rooms {
 		room.mu.Lock()
 		room.group = group
+		room.mu.Unlock()
+	}
+}
+
+// Pair makes second the other half of first's room, a stereo pair, as a Sonos marks one: Invisible.
+func Pair(first, second *Sim) {
+	Group(first, second)
+	for _, room := range []*Sim{first, second} {
+		room.mu.Lock()
+		room.group = []groupMember{room.group[0], room.group[1]}
+		room.group[1].paired = true
 		room.mu.Unlock()
 	}
 }

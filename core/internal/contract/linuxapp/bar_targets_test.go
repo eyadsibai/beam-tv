@@ -51,7 +51,7 @@ const statusProcess = { running: false, command: null, forSelected: "", exited: 
 const volumeErr = { text: "" }, statusErr = { text: "" };
 const root = { loaded: true, missingCli: false, migrationPending: false, selected: "", tv: { id: "den" }, sonos: {}, tvs: [{ id: "den", kind: "lg", default: true }, { id: "bedroom", kind: "lg", default: false }],
   _volume: -1, _muted: -1, _tvPower: -1, _screenActive: -1, sleepEnd: 0, lastError: "", heldError: "", actionStatus: "", runningLabel: "", actionKind: "",
-  _refreshAgain: false, _volumeFor: "", _volumeSpeakerFor: "", _pendingVolume: null, _pendingSteps: 0, _stepsFor: "", speakerBrand: "Sonos",
+  _refreshAgain: false, _volumeFor: "", _volumeSpeakerFor: "", _pendingVolume: null, _steps: [], speakerBrand: "Sonos",
   logFailure() {}, log() {}, statusFailure() {}, applyStatus() {} };
 `)
 	for _, name := range []string{"tvReachable", "canControlTV", "standaloneSpeaker", "canControlAudio", "sonosMuted", "hasSonos", "muted", "target", "defaultTv", "canMakeDefault", "targetLabel"} {
@@ -62,7 +62,7 @@ const root = { loaded: true, missingCli: false, migrationPending: false, selecte
 		b.WriteString("Object.defineProperty(root, " + `"` + name + `"` + ", { get() { with (root) { return (" + m[1] + ") } } });\n")
 	}
 	b.WriteString("with (root) {\n")
-	for _, name := range []string{"targetedFor", "targeted", "tvLabel", "selectTv", "makeDefault", "refresh", "run", "setTvPower", "setVolume", "toggleMute", "runVolume", "rollbackVolume", "holdError"} {
+	for _, name := range []string{"targetedFor", "targeted", "tvLabel", "selectTv", "makeDefault", "refresh", "run", "setTvPower", "setVolume", "toggleMute", "runVolume", "rollbackVolume", "holdError", "nextStep"} {
 		fn := qmlBlock(t, src, "  function "+name+"(", "  ")
 		b.WriteString("root." + name + " = " + strings.TrimSpace(fn) + "\n")
 	}
@@ -236,4 +236,64 @@ volumeProcess.running = false; volumeExited(1);
 want("old failure preserved queued unmute",volumeProcess.command,["beam","-t","=den","unmute"]);
 want("newer value remains displayed",root.muted,false);
 `))
+}
+
+// Over HDMI-CEC there's often no level to set, only steps, which go one by one. A press that has
+// waited over a second for the one before is dropped, and that's said (#760); a TV no longer picked
+// gets none.
+func TestLateVolumeStepsAreDropped(t *testing.T) {
+	for _, c := range []struct{ app, src, exit, pick string }{
+		{"the bar", barService(t), "onExited: function(code) {", "selectTv"},
+		{"the Linux app", readSource(t, "apps", "linux", "Service.qml"), "function finish(code, failedStart) {", "switchTo"},
+	} {
+		t.Run(c.app, func(t *testing.T) {
+			nudge := strings.TrimSpace(qmlBlock(t, c.src, "  function nudgeVolume(", "  "))
+			pick := strings.TrimSpace(qmlBlock(t, c.src, "  function "+c.pick+"(", "  "))
+			next := strings.TrimSpace(qmlBlock(t, c.src, "  function nextStep(", "  "))
+			exit := qmlBlock(t, c.src[strings.Index(c.src, "id: volumeProcess"):], c.exit, "    ")
+			exit = "const ended = " + strings.TrimPrefix(exit, "onExited: ")
+			runNode(t, `
+let now = 0, ran, said, idle;
+const Date = { now() { return now } };
+const timer = { restart() {}, stop() {}, running: false };
+const command = [], volumeErr = { text: "" }, delayedRefresh = { restart() { idle++ } }, volumeDebounce = timer, errorHold = timer, powerSettle = timer, actionProcess = { running: false };
+const volumeProcess = { running: false }, strings = { t(id) { return id } };
+const root = { canControlAudio: true, volumeLevel: false, selected: "den", target: "den", volumeAccepted: false, _pendingVolume: null, _steps: [], lastError: "",
+  apps: [], refresh() {}, clearBarVolume() {}, retargeted() {}, logFailure() {}, rollbackVolume() {}, setVolume() { throw Error("there's no level") },
+  holdError(text) { this.lastError = text; said.push(text) },
+  runVolume(args) { this.lastError = ""; ran.push(args.join(" ")); this.volumeAccepted = volumeProcess.running = true } };
+with (root) {
+  `+nudge+"\n"+next+"\n"+pick+"\n"+exit+`
+  root.nextStep = nextStep;
+  const start = function() { now += 100000; ran = []; said = []; idle = 0; root._steps = []; root.lastError = "" };
+  const end = function(code) { volumeProcess.running = false; ended(code || 0, false) };
+  const want = function(what, steps, says) {
+    if (ran.join() !== steps || said.length !== says) throw Error(what + ": ran " + ran + ", said " + said);
+  };
+
+  start(); nudgeVolume(5); nudgeVolume(5); nudgeVolume(5); nudgeVolume(-5);
+  want("one at a time", "vol up", 0);
+  now += 300; end(); now += 300; end(); now += 300; end(); now += 300; end();
+  want("quick steps", "vol up,vol up,vol up,vol down", 0);
+  if (idle !== 1) throw Error("refreshed " + idle + " times");
+
+  start(); nudgeVolume(5); nudgeVolume(5); nudgeVolume(5); now += 900; nudgeVolume(-5); now += 200; end();
+  want("two waited too long", "vol up,vol down", 1);
+  if (root.lastError !== "service.keyLate") throw Error("shows " + root.lastError);
+  end();
+  want("nothing more", "vol up,vol down", 1);
+
+  start(); nudgeVolume(5); nudgeVolume(5); now += 1500; end();
+  want("all too long", "vol up", 1);
+
+  start(); nudgeVolume(5); nudgeVolume(5); volumeErr.text = "the TV said why"; now += 1500; end(1); volumeErr.text = "";
+  want("a step that failed", "vol up", 1);
+  if (root.lastError !== "the TV said why") throw Error("shows " + root.lastError);
+
+  start(); nudgeVolume(5); nudgeVolume(5); `+c.pick+`("bedroom"); now += 100; end();
+  want("another TV", "vol up", 0);
+}
+`)
+		})
+	}
 }

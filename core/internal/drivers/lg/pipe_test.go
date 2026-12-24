@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/eyadsibai/rimokon/core/internal/shared/keypress"
 	"github.com/eyadsibai/rimokon/core/internal/shared/ws"
 	"github.com/eyadsibai/rimokon/core/internal/shared/ws/wstest"
 )
@@ -52,7 +53,7 @@ func TestPipeALateReplyDoesntStopTheWatcher(t *testing.T) {
 	outR, outW := io.Pipe()
 	ended := make(chan error, 1)
 	go func() {
-		err := runPipe(context.Background(), tv, inR, outW, false)
+		err := runPipe(context.Background(), tv, linesOf(t, inR), outW, false)
 		outW.Close()
 		ended <- err
 	}()
@@ -139,6 +140,7 @@ type pointerPipe struct {
 	ended      <-chan error
 	cancel     context.CancelFunc
 	lines      <-chan string
+	output     io.Reader // what lines hasn't taken, once the pipe is cancelled
 	ssap       *wstest.Conn
 	ssapServer *wstest.Server
 }
@@ -147,8 +149,24 @@ type pointerPipe struct {
 // establishes that SSAP is healthy, and stdin remains open until the test ends.
 func pipeWithPointer(t *testing.T, pointer *wstest.Server) pointerPipe {
 	t.Helper()
+	return pipeWith(t, pointer, pipeSetup{})
+}
+
+// pipeSetup is what differs from pipeWithPointer: the pipe's stderr, whether it wakes the TV on
+// opening, and what the TV does first with a message.
+type pipeSetup struct {
+	stderr     io.Writer
+	wakeOnOpen bool
+	heard      func(c *wstest.Conn, text string)
+}
+
+func pipeWith(t *testing.T, pointer *wstest.Server, with pipeSetup) pointerPipe {
+	t.Helper()
 	ssapOpen := make(chan *wstest.Conn, 1)
 	ssap := wstest.New(t, func(c *wstest.Conn, text string) {
+		if with.heard != nil {
+			with.heard(c, text)
+		}
 		var req struct{ ID, URI, Type string }
 		json.Unmarshal([]byte(text), &req)
 		switch {
@@ -164,16 +182,17 @@ func pipeWithPointer(t *testing.T, pointer *wstest.Server) pointerPipe {
 		t.Fatal(err)
 	}
 	t.Cleanup(conn.Abort)
-	tv := &TV{host: "127.0.0.1", ws: conn, pending: map[string]chan message{}, events: make(chan message, 1024), done: make(chan struct{})}
+	tv := &TV{host: "127.0.0.1", ws: conn, pending: map[string]chan message{}, events: make(chan message, 1024), done: make(chan struct{}), say: with.stderr}
 	go tv.read()
 	ctx, cancel := context.WithCancel(context.Background())
 	inR, inW := io.Pipe()
 	outR, outW := io.Pipe()
 	ended, done := make(chan error, 1), make(chan struct{})
+	commands := linesOf(t, inR)
 	go func() {
 		defer close(done)
 		defer outW.Close()
-		ended <- runPipe(ctx, tv, inR, outW, false)
+		ended <- runPipe(ctx, tv, commands, outW, with.wakeOnOpen)
 	}()
 	t.Cleanup(func() {
 		cancel()
@@ -207,7 +226,7 @@ func pipeWithPointer(t *testing.T, pointer *wstest.Server) pointerPipe {
 			t.Fatalf("pipe never said %q", want)
 		}
 	}
-	return pointerPipe{tv: tv, input: inW, ended: ended, cancel: cancel, lines: lines, ssap: <-ssapOpen, ssapServer: ssap}
+	return pointerPipe{tv: tv, input: inW, ended: ended, cancel: cancel, lines: lines, output: outR, ssap: <-ssapOpen, ssapServer: ssap}
 }
 
 func TestPipeAnswersPointerPing(t *testing.T) {
@@ -1056,4 +1075,13 @@ func TestPipeDroppedGridBatchDoesNotWaitForIME(t *testing.T) {
 	if p.sawSSAP("executeOneShot") || len(pointer.Messages()) != 0 {
 		t.Fatal("the dropped grid batch reached the TV")
 	}
+}
+
+// linesOf is in as the pipe's commands. No key is ever too old for these tests
+// (BEAM_TEST_KEY_WAIT).
+func linesOf(t *testing.T, in io.Reader) <-chan keypress.Line {
+	t.Helper()
+	lines, stop := keypress.New(func(cmd string) { t.Errorf("%s: dropped", cmd) }).Lines(in)
+	t.Cleanup(stop)
+	return lines
 }

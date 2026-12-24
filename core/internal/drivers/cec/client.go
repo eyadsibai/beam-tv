@@ -42,10 +42,6 @@ type bus interface {
 // errBusy is cectv's Busy: another command (the bar's status, the remote) has the adapter.
 var errBusy = device.Errorf(device.ErrBusy, "the adapter is busy (another Rimokon command is using it); try again")
 
-// ErrAdapterTimeout distinguishes a stalled cec-client operation from a TV
-// that answered with an unknown power state. It underlies device.ErrNoAnswer.
-var ErrAdapterTimeout = errors.New("cec-client timed out")
-
 // lock is the adapter's lock, $XDG_RUNTIME_DIR/cectv/adapter.lock, as the Python cectv
 // named it: one cec-client at a time on this computer, as two can't share an adapter. It waits w.lock for another to let it go.
 func lock(ctx context.Context, w waits) (unlock func(), err error) {
@@ -58,6 +54,9 @@ func lock(ctx context.Context, w waits) (unlock func(), err error) {
 		return nil, errBusy
 	}
 	if ctx.Err() != nil {
+		if unlock != nil {
+			unlock()
+		}
 		return nil, ctx.Err()
 	}
 	if err != nil {
@@ -196,7 +195,7 @@ func (d *Driver) runOnce(ctx context.Context, command string, wait secs) ([]stri
 		cmd.Process.Kill()
 		<-done
 		verb, _, _ := strings.Cut(strings.TrimLeft(command, " "), " ")
-		return nil, device.Wrap(device.ErrNoAnswer, fmt.Sprintf("cec-client didn't finish %s within %ss", textfmt.Repr(verb), limit), ErrAdapterTimeout)
+		return nil, device.Wrap(device.ErrNoAnswer, fmt.Sprintf("cec-client didn't finish %s within %ss", textfmt.Repr(verb), limit), device.ErrAdapterTimeout)
 	}
 	lines := textfmt.SplitLines(universal(stdout.String()))
 	if why := d.openFailure(append(lines, textfmt.SplitLines(universal(stderr.String()))...)); why != nil {
@@ -239,6 +238,7 @@ type cecClient struct {
 	d      *Driver
 	cmd    *exec.Cmd
 	stdin  io.WriteCloser
+	output *os.File
 	lines  chan string // what it prints, closed at its end
 	exited chan struct{}
 	unlock func()
@@ -250,6 +250,12 @@ type cecClient struct {
 // One that won't start is ErrUnreachable, as an adapter that won't open is: cectv took both
 // for a moment's trouble (CecError), which a remote outlives.
 func (d *Driver) open(ctx context.Context) (*cecClient, error) {
+	return d.openWithCleanup(ctx, context.Background())
+}
+
+// An inventory has a deadline for both the read and cleanup. A normal
+// session retains its existing stop grace, including after an open failure.
+func (d *Driver) openWithCleanup(ctx, cleanupCtx context.Context) (*cecClient, error) {
 	if err := d.Supported(); err != nil {
 		return nil, err
 	}
@@ -268,6 +274,7 @@ func (d *Driver) open(ctx context.Context) (*cecClient, error) {
 		unlock()
 		return nil, device.Wrap(device.ErrUnreachable, "can't run cec-client: "+osError(err), err)
 	}
+	c.output = pr
 	c.cmd = exec.Command(argv[0], argv[1:]...)
 	c.cmd.Stdout, c.cmd.Stderr = pw, pw
 	// A session of its own, so a Ctrl-C in a remote is ours alone; ours stops it (close)
@@ -296,7 +303,7 @@ func (d *Driver) open(ctx context.Context) (*cecClient, error) {
 		close(c.exited)
 	}()
 	if _, err := c.answer(ctx, d.waits.open, "opening the adapter", func(l string) bool { return textfmt.Strip(l) == prompt }); err != nil {
-		c.close()
+		c.closeWithin(cleanupCtx)
 		return nil, err
 	}
 	return c, nil
@@ -313,7 +320,7 @@ func (c *cecClient) answer(ctx context.Context, wait secs, what string, last fun
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		case <-timer.C:
-			return nil, device.Wrap(device.ErrNoAnswer, fmt.Sprintf("cec-client didn't answer (%s) within %ss", what, wait), ErrAdapterTimeout)
+			return nil, device.Wrap(device.ErrNoAnswer, fmt.Sprintf("cec-client didn't answer (%s) within %ss", what, wait), device.ErrAdapterTimeout)
 		case line, ok := <-c.lines:
 			if !ok {
 				if why := c.d.openFailure(out); why != nil {
@@ -421,21 +428,39 @@ func (c *cecClient) standby(ctx context.Context, tv int) error {
 // close stops cec-client as Ctrl-C does (its signal handler closes the adapter): SIGINT,
 // waits.stop, then SIGKILL. Then the adapter is let go.
 func (c *cecClient) close() {
+	c.closeWithin(context.Background())
+}
+
+// closeWithin gives an inventory only its remaining deadline to stop the
+// client. Always reap the process and release the adapter, even if it had to
+// be killed. Ordinary sessions still wait up to their usual stop grace.
+func (c *cecClient) closeWithin(ctx context.Context) {
 	defer c.unlock()
+	drained := make(chan struct{})
+	go func() {
+		defer close(drained)
+		// Drain before waiting so output from the signal handler cannot
+		// block on the full scanner channel.
+		for range c.lines {
+		}
+	}()
 	select {
 	case <-c.exited:
 	default:
 		c.cmd.Process.Signal(syscall.SIGINT)
+		timer := time.NewTimer(c.d.waits.stop.dur())
+		defer timer.Stop()
 		select {
 		case <-c.exited:
-		case <-time.After(c.d.waits.stop.dur()):
+		case <-timer.C:
+			c.cmd.Process.Kill()
+			<-c.exited
+		case <-ctx.Done():
 			c.cmd.Process.Kill()
 			<-c.exited
 		}
 	}
 	c.stdin.Close()
-	go func() { // what it printed last, unread, mustn't hold the reader
-		for range c.lines {
-		}
-	}()
+	c.output.Close()
+	<-drained
 }

@@ -98,6 +98,7 @@ _beam_tool() {
       cmds=('play:replace the queue with these and play' 'add:add to the end of the queue' pause
         resume 'toggle:pause or resume' 'seek:jump to a point, or N seconds forward/back'
         'next:next in the queue' 'prev:previous in the queue' 'jump:play the nth in the queue'
+        'sub-offset:adjust subtitle timing on the next load' 'recent:manage private recent plays'
         'restart:play the current video from the start' 'remove:remove the nth from the queue'
         'move:move the nth to place m' 'clear:empty the queue' 'stop:stop the TV, keep the queue'
         "status:what's playing" "resync:in a broadcast, every TV to the leader's position"
@@ -195,7 +196,7 @@ _beam_main() {
     'screen:the TV as a wireless screen' 'headless:just the virtual TV monitor'
     'test-screen:show patterns for a visual screen check' 'message:save a local message picture'
     'devmode:LG Developer Mode' 'wait-tv:wait until the TV answers'
-    'firewall:let the TV reach this machine' 'scenes:list scenes'
+    'firewall:let the TV reach this machine' 'scenes:list scenes' 'schedule:recurring actions (Linux)'
     'mpris:the TV as a media player for media keys' 'menu:the TV submenu in the Omarchy menu'
     'web:a remote for phones on your network' 'mcp:an MCP server, for AI apps to control the TV'
     'youtube:play a YouTube video, or search YouTube (--on-tv: on the TV)')
@@ -241,9 +242,15 @@ _beam_main() {
   local sub=$words[i] n=$(( CURRENT - i ))
   case $sub in
     help) (( n == 1 )) && compadd -- ${(f)"$(command beam --complete help 2>/dev/null </dev/null)"} ;;
+    schedule)
+      if (( n == 1 )); then compadd add list disable remove
+      elif [[ $words[i+1] == add ]] && (( n == 2 )); then compadd daily weekdays weekends
+      elif [[ $words[i+1] == add ]] && (( n > 3 )); then compadd -- --zone -t -s on off mute unmute vol play pause stop wait-tv app scene
+      elif [[ $words[i+1] == list ]]; then compadd -- --json; fi ;;
     use|forget) (( n == 1 )) && compadd -- ${(f)"$(_beam_tvs)"} ;;
     link) (( n == 1 )) && compadd -- ${(f)"$(_beam_speakers)"} none ;;
-    discover|adapters|doctor|status) compadd -- --json ;;
+    discover|adapters|doctor) compadd -- --json ;;
+    status) compadd -- --all --json ;;
     explain) (( n == 1 )) && compadd -- --json ;;
     apps) compadd -- --json --refresh --all ;;
     logs) compadd -- -f -n --component --level --bundle --keep-ips --debug-on --debug-off --path ;;
@@ -287,6 +294,7 @@ _beam_main() {
       queue=('play:replace the queue with these and play' 'add:add to the end of the queue' pause resume
         'toggle:pause or resume' 'seek:jump to a point, or N seconds forward/back' 'next:next in the queue'
         'prev:previous in the queue' 'jump:play the nth in the queue'
+        'sub-offset:adjust subtitle timing on the next load' 'recent:manage private recent plays'
         'restart:play the current video from the start' 'remove:remove the nth from the queue'
         'move:move the nth to place m' 'clear:empty the queue' 'stop:stop the TV, keep the queue'
         "status:what's playing" "resync:in a broadcast, every TV to the leader's position"

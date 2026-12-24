@@ -237,3 +237,39 @@ func TestMoveFoldersInOnePlace(t *testing.T) {
 		})
 	}
 }
+
+func TestMoveHoldsScheduleWorkerLockWithoutASwap(t *testing.T) {
+	movable(t)
+	before := filepath.Join(os.Getenv("XDG_STATE_HOME"), "beam")
+	if err := os.MkdirAll(filepath.Join(before, "schedule"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	real, swap := rename, exchange
+	t.Cleanup(func() { rename, exchange = real, swap })
+	exchange = func(string, string) error { return syscall.ENOSYS }
+	gap := false
+	rename = func(from, to string) error {
+		if err := real(from, to); err != nil {
+			return err
+		}
+		if from != before {
+			return nil
+		}
+		gap = true
+		if _, err := os.Lstat(from); !os.IsNotExist(err) {
+			t.Fatalf("no gap: %v", err)
+		}
+		f, err := os.Open(filepath.Join(StateDir(), "schedule"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != syscall.EWOULDBLOCK {
+			t.Errorf("worker could claim before the old link existed: %v", err)
+		}
+		return nil
+	}
+	if left, err := MoveFolders(&bytes.Buffer{}); err != nil || len(left) > 0 || !gap {
+		t.Fatalf("gap %t, left %v, %v", gap, left, err)
+	}
+}

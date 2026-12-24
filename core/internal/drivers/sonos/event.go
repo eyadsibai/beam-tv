@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/eyadsibai/rimokon/core/internal/drivers/speakerutil"
+	"github.com/eyadsibai/rimokon/core/internal/drivers/speaker"
 	"github.com/eyadsibai/rimokon/core/internal/shared/netdial"
 )
 
@@ -103,7 +103,7 @@ func (s *Speaker) eventRequest(ctx context.Context, method string, headers http.
 		return ""
 	}
 	req.Header = headers
-	var seen speakerutil.FirstLine
+	var seen speaker.FirstLine
 	tr := transport(ctx, &seen)
 	defer tr.CloseIdleConnections()
 	resp, err := tr.RoundTrip(req)

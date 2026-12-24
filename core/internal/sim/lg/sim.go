@@ -97,7 +97,19 @@ type Options struct {
 	// PausedSeekRefused has the renderer refuse a Seek while it's paused, as a real LG C1 paused at the
 	// TV itself seemed to (#782). Its answer wasn't recorded: here it's UPnP's 701.
 	PausedSeekRefused bool
+	// PlayFault is what goes wrong when the renderer is told to play a video from its beginning (#770).
+	// None was seen on a real TV: they're what the caster has to cope with.
+	PlayFault string
+	// Gate, when there is one, stands before the ports a client uses (all but the control port).
+	Gate *simkit.Gate
 }
+
+// The faults of Options.PlayFault.
+const (
+	PlayRefused = "refused" // it answers UPnP's 701 at once, and stays STOPPED
+	PlayLost    = "lost"    // it hangs up without an answer, and stays STOPPED
+	PlayStops   = "stops"   // it takes it, and is STOPPED again a second later, by itself
+)
 
 // Load is what an LG's renderer says after SetAVTransportURI and Play, phase by phase, each
 // as long as given (0: none):
@@ -506,7 +518,7 @@ func (s *Sim) serve() error {
 			}
 			return err
 		}
-		ls = append(ls, l)
+		ls = append(ls, s.opts.Gate.Listener(l))
 	}
 	s.turnedOn, s.goOff = context.WithCancel(context.Background())
 	ssap := simkit.Routes{

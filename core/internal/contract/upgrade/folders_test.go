@@ -397,8 +397,8 @@ func TestTheMoveWithTheRemoteOpen(t *testing.T) {
 	r.upgrade()
 	r.ok("rimokon", "settings", "move")
 	r.Until("the window to have the state again", func() bool {
-		s := seen()
-		return strings.Contains(s[strings.LastIndex(s, "ended\n")+1:], `"state"`)
+		_, after, _ := strings.Cut(seen(), "ended\n") // nothing, until the first watch has ended
+		return strings.Contains(after, `"state"`)
 	})
 	r.startFilm()
 	r.Until("the window to show the film", func() bool { return strings.Contains(seen(), `"playing"`) })

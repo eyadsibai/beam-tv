@@ -1,5 +1,5 @@
 // Package message renders a local, full-screen message picture. It does not
-// read Beam settings, find a receiver, serve media, or control a device.
+// read Rimokon settings, find a receiver, serve media, or control a device.
 package message
 
 import (

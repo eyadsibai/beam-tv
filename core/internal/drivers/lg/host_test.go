@@ -145,3 +145,41 @@ func TestAKeyPairedThroughLGTVHostIsMovedOnceTheTVIsSetUp(t *testing.T) {
 		t.Errorf("keyFile = %q, want %q", same, own)
 	}
 }
+
+// An LG TV saved with its MAC and no address: another LG TV that answers to the name every LG
+// TV has isn't taken for it (#834). One whose MAC can't be told is, as ever.
+func TestFindHostOfATVSavedWithOnlyItsMAC(t *testing.T) {
+	const saved, other = "aa:bb:cc:dd:ee:ff", "11:22:33:44:55:66"
+	for _, c := range []struct {
+		name, mac, found, foundMAC, want string
+	}{
+		{"another LG TV", saved, "10.0.0.9", other, ""},
+		{"the TV itself", "AA-BB-CC-DD-EE-FF", "10.0.0.9", saved, "10.0.0.9"},
+		{"a MAC that isn't known", saved, "10.0.0.9", "", "10.0.0.9"},
+		{"what's saved is no MAC", "none", "10.0.0.9", other, "10.0.0.9"},
+		{"no MAC saved", "", "10.0.0.9", other, "10.0.0.9"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			network(t, c.found, nil)
+			reached := false // the neighbour table has an address once it's been tried
+			knock = func(host string) bool { reached = host == c.found; return true }
+			macOf = func(string) string {
+				if !reached {
+					return ""
+				}
+				return c.foundMAC
+			}
+			got, err := (tvConf{name: "den", mac: c.mac}).findHost()
+			if c.want != "" {
+				if err != nil || got != c.want {
+					t.Errorf("findHost = %q, %v; want %q", got, err, c.want)
+				}
+				return
+			}
+			want := "an LG TV answers at 10.0.0.9, but its MAC address isn't den's; if it is den, set tv.den.host in " + config.ConfigFile()
+			if got != "" || !errors.Is(err, device.ErrUnreachable) || err.Error() != want {
+				t.Errorf("findHost = %q, %v; want %q", got, err, want)
+			}
+		})
+	}
+}

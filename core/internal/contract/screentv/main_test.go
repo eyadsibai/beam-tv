@@ -43,8 +43,11 @@ const (
 	streaming  = "streaming to the TV\n"
 	waiting    = "waiting for the TV...\n"
 	// notConnected is what on says when Moonlight opened and didn't connect
-	notConnected = "Moonlight opened on the TV but hasn't connected yet; if it shows Offline, check the firewall " +
-		"(rimokon firewall)\n"
+	notConnected = "Moonlight opened on the TV but hasn't connected yet. To check:\n" +
+		"  - Moonlight on the TV: it shows this computer, and not as Offline\n" +
+		"  - the pairing: rimokon screen pair\n" +
+		"  - the firewall: rimokon firewall\n" +
+		"  - a VPN on this computer that takes the home network: rimokon doctor\n"
 	// uuid is Sunshine's ID, as Moonlight is told which computer to stream from
 	uuid = "8D2F5E6A-1B2C-4D3E-9F00-112233445566"
 	// appID is what Sunshine calls an app named "Desktop" with no image: the CRC32 of its name,

@@ -74,7 +74,7 @@ Item {
   // are deliberately absent: they last for the lifetime of the app.
   readonly property bool pendingActions: busy || youtubeAccepted || youtubeProcess.running
       || volumeAccepted || volumeProcess.running || volumeDebounce.running
-      || _pendingVolume !== null || _pendingSteps !== 0 || stdinJobs > 0
+      || _pendingVolume !== null || _steps.length > 0 || stdinJobs > 0
   // Process.running becomes true asynchronously. Mark an accepted action before
   // starting the process, so closing a window in that same event cannot kill it.
   property bool actionAccepted: false
@@ -92,6 +92,8 @@ Item {
   property var cs: ({ state: "idle", queue: [], index: -1, position: 0, duration: 0 })
   property bool watchCast: false
   readonly property bool casting: ["preparing", "starting", "playing", "paused"].indexOf(cs.state) >= 0
+  // No jump in a video that only waits, paused, to start: the caster refuses it
+  readonly property bool castCanSeek: casting && cs.waiting !== true
   readonly property string castPath: String(cs.src || "")
   readonly property string castName: String(cs.title || "")
   readonly property string castState: cs.state === "error" ? "failed" : (cs.state === "playing" || cs.state === "paused" ? cs.state : "starting")
@@ -161,7 +163,7 @@ Item {
       volumeDebounce.stop()
       runVolume(["vol", String(_volume)], _volumeFor, _volumeSpeakerFor)
     }
-    _pendingSteps = 0
+    _steps = []
     clearBarVolume()
     target = name
     tv = ({})
@@ -315,9 +317,22 @@ Item {
   function nudgeVolume(delta) {
     if (!canControlAudio) return
     if (volumeLevel) setVolume(volume + delta)
-    else if (volumeAccepted || volumeProcess.running) { _pendingSteps += delta > 0 ? 1 : -1; _stepsFor = target }   // every press counts
+    // No level to set (HDMI-CEC): a step for every press, one at a time
+    else if (volumeAccepted || volumeProcess.running) _steps.push({ up: delta > 0, at: Date.now() })
     else runVolume(["vol", delta > 0 ? "up" : "down"])
   }
+  // The next of the steps pressed while one was on its way. A press that has waited over a second is
+  // dropped, and that's said: late, they'd all go on long after it. False: there's none.
+  function nextStep(failed) {
+    let late = 0
+    while (late < _steps.length && Date.now() - _steps[late].at > 1000) late++
+    let next = _steps[late]
+    _steps = _steps.slice(late + 1)
+    if (next) runVolume(["vol", next.up ? "up" : "down"])
+    if (late > 0 && !failed) holdError(strings.t("service.keyLate"))
+    return next !== undefined
+  }
+  property var _steps: []   // { up, at }, when there's no level to set; another TV gets none of them
   function toggleMute() {
     if (!canControlAudio) return
     var next = !muted
@@ -395,8 +410,6 @@ Item {
     volumeProcess.running = true
   }
   property var _pendingVolume: null   // { args, target, speaker }
-  property int _pendingSteps: 0   // vol up (+) and down (-) presses waiting, when there's no level to set
-  property string _stepsFor: ""   // the TV they're for (a switch drops them)
 
   function refreshVideos() {
     if (!videosProcess.running) videosProcess.running = true
@@ -449,7 +462,7 @@ Item {
     "mcp", "menu", "mirror", "moonlight", "move", "mpris", "mute", "next", "notify", "off",
     "on", "open", "pair", "pause", "peek", "pipe", "play", "playback", "playing", "prev",
     "quit", "recent", "relative_volume", "remote", "remove", "renew", "restart", "resume",
-    "resync", "rew", "scenes", "screen", "search", "seek", "set", "setup", "settings", "shot", "sonos",
+    "resync", "rew", "scenes", "schedule", "screen", "search", "seek", "set", "setup", "settings", "shot", "sonos",
     "speakers", "status", "stop", "test-screen", "thumbs", "toggle", "tv", "tvs", "type", "unmute", "use",
     "version", "videos", "vol", "volume", "wait-tv", "watch", "web", "youtube", "ytsearch"
   ]
@@ -899,18 +912,14 @@ Item {
         root._volume = -1
         root._muted = -1
         root._pendingVolume = null
-        root._pendingSteps = 0
+        root._steps = []
       }
       root.volumeAccepted = false
       if (root._pendingVolume) {
         let next = root._pendingVolume
         root._pendingVolume = null
         root.runVolume(next.args, next.target, next.speaker)
-      } else if (root._pendingSteps !== 0) {
-        let up = root._pendingSteps > 0
-        root._pendingSteps += up ? -1 : 1
-        root.runVolume(["vol", up ? "up" : "down"], root._stepsFor)
-      } else {
+      } else if (!root.nextStep(code !== 0)) {
         delayedRefresh.restart()
       }
     }

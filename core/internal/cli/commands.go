@@ -14,11 +14,10 @@ import (
 	"time"
 
 	"github.com/eyadsibai/rimokon/core/internal/device"
-	"github.com/eyadsibai/rimokon/core/internal/dlna"
-	"github.com/eyadsibai/rimokon/core/internal/drivers/cec"
-	"github.com/eyadsibai/rimokon/core/internal/drivers/lg"
 	"github.com/eyadsibai/rimokon/core/internal/py"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/shared/dlna"
+	"github.com/eyadsibai/rimokon/core/internal/shared/keypress"
 	"github.com/eyadsibai/rimokon/core/internal/shared/naming"
 	"github.com/eyadsibai/rimokon/core/internal/sleeptimer"
 )
@@ -223,7 +222,7 @@ func (c *command) status(ctx context.Context) int {
 	if spk, ok := speakerOf(c.spk); ok {
 		fmt.Fprintln(c.stdout, speakerLine(spk.Kind, <-said))
 	}
-	if c.kind == "cec" && (errors.Is(err, device.ErrBusy) || errors.Is(err, cec.ErrAdapterTimeout)) {
+	if c.kind == "cec" && (errors.Is(err, device.ErrBusy) || errors.Is(err, device.ErrAdapterTimeout)) {
 		return 1
 	}
 	return 0
@@ -305,7 +304,7 @@ func (c *command) vol(ctx context.Context, args []string) int {
 		return 2
 	}
 	if v.toolVol && !(len(args) == 0 || len(args) == 1 && py.IsDigits(args[0])) {
-		if err := dlna.CheckPort(); err != nil {
+		if _, err := dlna.Port(); err != nil {
 			v.say(c.stderr, err)
 			return 1
 		}
@@ -419,11 +418,11 @@ func (c *command) mute(ctx context.Context, on bool) int {
 	if !on {
 		name = "unmute"
 	}
-	if errors.Is(err, lg.ErrUnconfirmed) { // sent: say so, as lgtv does, and exit 0
+	if errors.Is(err, device.ErrUnconfirmed) { // sent: say so, as lgtv does, and exit 0
 		c.voice().say(c.stderr, name+" "+err.Error())
 		return 0
 	}
-	if errors.Is(err, lg.ErrSuperseded) { // refused, and not tried again: the later one decides
+	if errors.Is(err, device.ErrSuperseded) { // refused, and not tried again: the later one decides
 		c.voice().say(c.stderr, name+" "+err.Error())
 		return 1
 	}
@@ -447,6 +446,11 @@ func (c *command) pipe(ctx context.Context, args []string) int {
 			expectedWake = token
 		}
 	}
+	// Its commands are read from the start, so that it's known how old a key pressed while it connects is
+	presses := keypress.New(func(cmd string) { fmt.Fprintf(c.stderr, "%s pipe: %s: %v\n", c.voice().tool, cmd, keypress.ErrLate) })
+	lines, stop := presses.Lines(os.Stdin)
+	defer stop()
+	connected := keypress.Opening(presses.In(ctx))
 	wakeOnOpen := withTarget && canWake && expectedWake != "" && slices.Contains(args, "--wake-on-open")
 	if k, ok := c.drv.(device.Knocker); ok && k.Off(ctx) {
 		fmt.Fprintln(c.stdout, `{"power": "off"}`)
@@ -460,6 +464,7 @@ func (c *command) pipe(ctx context.Context, args []string) int {
 		}
 	}
 	s, code := c.connect(ctx, c.stderr)
+	connected()
 	if code != 0 {
 		return code
 	}
@@ -474,11 +479,11 @@ func (c *command) pipe(ctx context.Context, args []string) int {
 	wakeOnOpen = wakeOnOpen && connectedEndpoint != "" && expectedWake == wakeReporter.WakeTarget(connectedEndpoint)
 	var err error
 	if p, ok := s.(device.OpenWakePiper); wakeOnOpen && ok {
-		err = p.PipeWithWakeOnOpen(ctx, os.Stdin, c.stdout)
+		err = p.PipeWithWakeOnOpen(presses.In(ctx), lines, c.stdout)
 	} else if p, ok := s.(device.Piper); ok {
-		err = p.Pipe(ctx, os.Stdin, c.stdout)
+		err = p.Pipe(presses.In(ctx), lines, c.stdout)
 	} else if p, ok := s.(device.PowerPoller); ok { // beam's own pipe (pipe.go)
-		err = c.sessionPipe(ctx, s, p, os.Stdin, c.stdout)
+		err = c.sessionPipe(presses.In(ctx), s, p, lines, c.stdout)
 	} else {
 		return c.cantDo("run a pipe")
 	}

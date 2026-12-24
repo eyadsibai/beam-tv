@@ -32,7 +32,7 @@ exit 99`)
 		t.Fatal("inherited FFREPORT could create a private-message log")
 	}
 	if log, err := os.ReadFile(h.Path("state/beam/beam.log")); err == nil && strings.Contains(string(log), "Private message") {
-		t.Fatal("message text reached the Beam log")
+		t.Fatal("message text reached the Rimokon log")
 	}
 	args, err := os.ReadFile(h.Path("ffmpeg-args"))
 	must(t, err)

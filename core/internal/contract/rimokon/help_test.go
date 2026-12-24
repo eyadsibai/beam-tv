@@ -97,7 +97,7 @@ func TestHelpTopics(t *testing.T) {
 		{"volume", "up|down"}, {"mute", "linked speaker"}, {"unmute", "linked speaker"}, {"remote", "arrows"}, {"pipe", "JSON lines"},
 		{"cast", "--transcode"}, {"seek", "M:SS"}, {"videos", "JSON"}, {"gui", "caster"},
 		{"library", "--api-key"}, {"screen", "--mode"}, {"headless", "--mode"}, {"devmode", "--quiet"},
-		{"wait-tv", "seconds"}, {"firewall", "remove"}, {"scenes", "scenes"}, {"mpris", "MPRIS"},
+		{"wait-tv", "seconds"}, {"firewall", "remove"}, {"scenes", "scenes"}, {"schedule", "--zone"}, {"mpris", "MPRIS"},
 		{"menu", "print"}, {"web", "--new-token"}, {"mcp", "MCP"}, {"settings", "--print"},
 		{"help", "rimokon help all"}, {"message", "--save"},
 	} {
@@ -345,4 +345,14 @@ func TestMisalignedHelpRows(t *testing.T) {
 			t.Errorf("%s: misaligned %t, want %t: %q", tc.name, !tc.bad, tc.bad, tc.row)
 		}
 	}
+}
+
+func TestStatusInventoryHelp(t *testing.T) {
+	t.Parallel()
+	h := contract.New(t)
+	r := h.Beam("help", "status")
+	if r.Code != 0 || r.Err != "" || !strings.Contains(r.Out, "--all [--json] shows every configured TV and speaker without waking or pairing") {
+		t.Fatalf("status help omitted inventory: exit %d, %q, %q", r.Code, r.Out, r.Err)
+	}
+	h.Beam("status", "--help").Want(r.Code, r.Out, r.Err)
 }

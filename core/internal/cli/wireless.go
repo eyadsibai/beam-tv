@@ -15,6 +15,7 @@ import (
 	"syscall"
 
 	"github.com/eyadsibai/rimokon/core/internal/device"
+	"github.com/eyadsibai/rimokon/core/internal/doctor"
 	"github.com/eyadsibai/rimokon/core/internal/screen"
 	"github.com/eyadsibai/rimokon/core/internal/screensetup"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
@@ -110,7 +111,7 @@ func (b *beam) screen(ctx context.Context, args []string, tv *config.Dict, setti
 	if guided(args) {
 		return b.screenSetup(ctx, args[0], dir, tv, setting)
 	}
-	code, sig := b.runScreen(ctx, args, dir, tv, setting)
+	code, sig := b.runScreen(ctx, args, dir, tv, setting, false)
 	return b.endedBy(sig, code)
 }
 
@@ -126,11 +127,20 @@ func (b *beam) endedBy(sig syscall.Signal, code int) int {
 }
 
 // runScreen is screen for what internal/screen does, with dir its runtime folder: its exit
-// code, and the signal that ended it, if one did.
-func (b *beam) runScreen(ctx context.Context, args []string, dir string, tv *config.Dict, setting func(string) string) (int, syscall.Signal) {
+// code, and the signal that ended it, if one did. pairing is an on to pair the TV.
+func (b *beam) runScreen(ctx context.Context, args []string, dir string, tv *config.Dict, setting func(string) string, pairing bool) (int, syscall.Signal) {
 	s := &screen.Screen{
 		Hypr: &screen.Hyprctl{}, Units: screen.Systemd{}, Sun: screen.SunshineUnit{}, Sound: screen.Pactl{},
 		TV: b.screenTV(tv), Web: screen.OpenPage,
+		InTheWay: func(ctx context.Context) (why []string) {
+			for _, c := range doctor.ScreenReach(ctx, tv) {
+				if c.Status == doctor.Fail {
+					why = append(why, c.Detail+"  → "+c.Fix)
+				}
+			}
+			return why
+		},
+		Pairing: pairing,
 		Defaults: screen.Options{
 			Mode:   or(setting("TV_SCREEN_MODE"), "3840x2160@60"),
 			Pos:    or(setting("TV_SCREEN_POS"), "auto-right"),
@@ -174,7 +184,11 @@ func (b *beam) screenSetup(ctx context.Context, what, dir string, tv *config.Dic
 			if word == "off" {
 				ctx = context.WithoutCancel(ctx)
 			}
-			code, sig := b.runScreen(ctx, []string{word}, dir, tv, setting)
+			pairing := word == screensetup.ToPair
+			if pairing {
+				word = "on"
+			}
+			code, sig := b.runScreen(ctx, []string{word}, dir, tv, setting, pairing)
 			if sig != 0 {
 				inner = sig
 				stop()
@@ -397,7 +411,7 @@ func (androidScreen) AtHome(app string) bool { return strings.Contains(app, "lau
 // BackgroundCloseTarget identifies the TV whose configured ADB close may need a retry.
 // An explicit host override pointing elsewhere has no claim on this saved TV's notes.
 func (t androidScreen) BackgroundCloseTarget() (string, bool) {
-	if t.cfg.Host == "" || (os.Getenv("ANDROIDTV_HOST") != "" && os.Getenv("ANDROIDTV_HOST") != t.cfg.Host) {
+	if other := config.OtherAddress("androidtv"); t.cfg.Host == "" || other != "" && other != t.cfg.Host {
 		return "", false
 	}
 	return t.cfg.Name + "\x00" + t.cfg.Host, config.FlagOn(t.cfg.Field("adb"))

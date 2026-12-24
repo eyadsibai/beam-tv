@@ -142,6 +142,73 @@ func TestVolumePolicyChecksRelativeAndUnmute(t *testing.T) {
 
 func boolPtr(b bool) *bool { return &b }
 
+// Only a TV that can't be reached says so itself; whatever else kept its level from being read is
+// the limits' refusal. Nothing that could make it louder is sent in either case (#839).
+func TestVolumePolicyWithoutALevel(t *testing.T) {
+	volumePolicyHome(t, caps)
+	ctx := context.Background()
+	target := AudioTarget{Output: "tv", Info: Info{Kind: "lg", Name: "den", Host: "127.0.0.2"}}
+	gone := Wrap(ErrUnreachable, "the TV is gone", errors.New("reset"))
+	sent := 0
+	change := func(VolumeChange, int, bool) error { sent++; return nil }
+	set := func(int, bool) error { sent++; return nil }
+	for _, op := range []struct {
+		name  string
+		reads bool
+		do    func(volumeReader) error
+	}{
+		{"up", true, func(r volumeReader) error { return target.ChangeVolume(ctx, VolumeChange{Step: 1}, 1, r, change) }},
+		{"up, stepped", true, func(r volumeReader) error { return target.ChangeVolume(ctx, VolumeChange{Step: 1}, 0, r, change) }},
+		{"up, absolute", true, func(r volumeReader) error {
+			return target.ChangeVolumeViaAbsolute(ctx, VolumeChange{Step: 1}, 1, r, change)
+		}},
+		{"set, stepped", true, func(r volumeReader) error { return target.ChangeVolume(ctx, VolumeChange{To: 10}, 0, r, change) }},
+		{"unmute", true, func(r volumeReader) error { return target.MuteVolume(ctx, false, r, set) }},
+		{"unmute again", true, func(r volumeReader) error { return target.CheckUnmuteRetry(ctx, r) }},
+		{"toggle mute", true, func(r volumeReader) error {
+			return target.ToggleMute(ctx, func(ctx context.Context) (Volume, bool, error) {
+				vol, err := r(ctx)
+				return vol, false, err
+			}, func(_, _ bool) error { sent++; return nil })
+		}},
+		{"down", false, func(r volumeReader) error { return target.ChangeVolume(ctx, VolumeChange{Step: -1}, 1, r, change) }},
+		{"mute", false, func(r volumeReader) error { return target.MuteVolume(ctx, true, r, set) }},
+	} {
+		for _, tc := range []struct {
+			name string
+			vol  Volume
+			err  error
+		}{
+			{"unreachable", Volume{}, gone},
+			{"unreachable, in a tool's words", Volume{}, &ToolError{Tool: "dlna", Err: gone}},
+			{"refused", Volume{}, Errorf(ErrRefused, "no")},
+			{"silent", Volume{}, Errorf(ErrNoAnswer, "no answer")},
+			{"a bad reply", Volume{}, Errorf(ErrBadReply, "what?")},
+			{"off", Volume{}, Errorf(ErrOff, "off")},
+			{"any other failure", Volume{}, errors.New("no")},
+			{"unknown", Volume{}, nil},
+			{"out of range", Volume{Level: 101, Known: true}, nil},
+		} {
+			sent = 0
+			err := op.do(func(context.Context) (Volume, error) { return tc.vol, tc.err })
+			switch {
+			case !op.reads:
+				if err != nil || sent != 1 {
+					t.Errorf("%s, %s: %v, sent %d", op.name, tc.name, err, sent)
+				}
+			case sent != 0:
+				t.Errorf("%s, %s: sent", op.name, tc.name)
+			case errors.Is(tc.err, ErrUnreachable):
+				if err != tc.err {
+					t.Errorf("%s, %s: %v, want the driver's own error", op.name, tc.name, err)
+				}
+			case !errors.Is(err, ErrVolumePolicy) || !strings.Contains(err.Error(), "without a known level"):
+				t.Errorf("%s, %s: %v, want the limits' refusal", op.name, tc.name, err)
+			}
+		}
+	}
+}
+
 func TestVolumePolicySerializesAliasIncreases(t *testing.T) {
 	volumePolicyHome(t, caps)
 	ctx := context.Background()

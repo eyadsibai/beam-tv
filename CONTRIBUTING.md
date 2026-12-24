@@ -88,7 +88,7 @@ Keep the upstream license, grammar and Go source unchanged.
 | `core/internal/sleeptimer` | The sleep timer: a systemd user timer, or a process that waits, and the record that says which TV it's for. Only `rimokon`'s `main` gives it the program to start (`Self`), so a test can't start itself over and over; a package whose tests could be started as `rimokon` has a `TestMain` that exits at once when they are |
 | `core/internal/mcp` | `rimokon mcp`, the MCP server for AI apps. `mcp.json` is what it says of its tools, and what it checks their arguments against. It runs `rimokon` for each, with `shared/command` |
 | `core/internal/web` | `rimokon web`, the remote for phones, and what the browser extension talks to. `web.html` and `send.html` are its pages, built into the program. `actions.go` is all that the page may have Rimokon do: each action checks its whole request and runs one `rimokon` or `cast` command |
-| `core/internal/dlna` | `dlna`, and the DLNA library the drivers call (volume, mute, state, seek), which returns errors instead of exiting |
+| `core/internal/dlna` | `dlna`, over `core/internal/shared/dlna`: the DLNA library that the drivers and the caster call (volume, mute, state, seek, the player), which returns errors instead of exiting |
 | `core/internal/shared/textfmt`, `jsonv`, `weburl` | The fixed rules Rimokon's output follows, so it keeps the same bytes: `textfmt` for whitespace, lower case, quoting, decoding, digits, stdin lines and how an OS error prints; `jsonv` for JSON read and printed with its keys in order; `weburl` for splitting, joining and quoting links. They follow CPython's rules, held to a frozen transcript (`textfmt/testdata`). `core/internal/py` only forwards to them until its last importers move (#613) |
 
 To add a TV or speaker driver, start from [core/DRIVERS.md](core/DRIVERS.md): the interfaces, the wording table, the contract tests and the rules that keep tests off real devices.
@@ -161,7 +161,7 @@ CI job times vary with runner load, caches and mirrors. The following are approx
 | `contract-one-loopback` | 28–30 min |
 | `e2e` | 11–13 min |
 | `distros` | 1–4 min per image |
-| `nix` | 50–53 min on the sampled main runs, 1 min on the nightly |
+| `nix` | About 30 min, worked out from a 64 min run on main after its slowest step went from 49 to 14 min; 1 min on the nightly |
 | `macos-unit`, `macos-contract-go` | 1–27 min and 11–18 min per shard, respectively, before rebalancing |
 | `macos-app`, `homebrew` | About 2 min each |
 

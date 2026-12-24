@@ -101,6 +101,7 @@ func allowedArgs(r *runner, args []string) bool {
 		{"seek", "30"}, {"seek", "+10"}, {"seek", "-5"},
 		{"cast", "status", "--json"}, {"cast", "stop"}, {"cast", "quit"},
 		{"cast", "next"}, {"cast", "prev"}, {"cast", "jump", "1"},
+		{"cast", "pause"}, {"cast", "resume"}, {"cast", "resync"},
 		{"tv", "vol"},
 		{"-t", r.selection.TV.Name, "status"}, {"use", r.selection.TV.Name},
 	} {
@@ -121,6 +122,8 @@ func allowedArgs(r *runner, args []string) bool {
 		return args[1] == filepath.Join(r.root, "Videos", clipName) || args[1] == filepath.Join(r.root, "Videos", longClipName) || clipURL(args[1])
 	case len(args) == 3 && args[0] == "cast":
 		return args[1] == filepath.Join(r.root, "Videos", longClipName) && args[2] == filepath.Join(r.root, "Videos", secondClipName)
+	case len(args) == 4 && args[0] == "cast" && args[2] == "--to":
+		return args[1] == filepath.Join(r.root, "Videos", longClipName) && args[3] == r.selection.TV.Name
 	case len(args) == 5 && slices.Equal(args[:4], []string{"web", "--host", "127.0.0.1", "--port"}):
 		return validPort(args[4])
 	}
@@ -129,14 +132,20 @@ func allowedArgs(r *runner, args []string) bool {
 
 // allowedTiming are the timing journeys' own commands, in a run that asked for journeys by name.
 func allowedTiming(r *runner, args []string) bool {
-	if r.intent.run == nil || len(args) < 2 || args[0] != "cast" {
+	if r.intent.run == nil || len(args) < 2 {
+		return false
+	}
+	if slices.Equal(args, []string{"tv", "key", "PAUSE"}) {
+		return true
+	}
+	if args[0] != "cast" {
 		return false
 	}
 	if len(args) == 3 && args[1] == "seek" {
 		n, err := strconv.Atoi(args[2])
 		return err == nil && n >= 0 && n < timingClipSeconds && args[2] == strconv.Itoa(n)
 	}
-	return len(args) == 2 && (args[1] == "pause" || args[1] == "resume" || args[1] == filepath.Join(r.root, "Videos", timingClipName))
+	return len(args) == 2 && args[1] == filepath.Join(r.root, "Videos", timingClipName)
 }
 
 // nearSpeaker is the same bounded two-point move as the real Sonos journey.

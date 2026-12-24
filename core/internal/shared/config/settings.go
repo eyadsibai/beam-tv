@@ -27,6 +27,36 @@ var TVKinds = map[string]string{"lg": "lg", "lgtv": "lg", "webos": "lg", "samsun
 	"googletv": "androidtv", "dlna": "dlna", "other": "dlna", "chromecast": "chromecast",
 	"googlecast": "chromecast", "nest": "chromecast", "cec": "cec", "hdmi": "cec", "hdmicec": "cec"}
 
+// CastAddressVariable is the one that casting goes by before the TV's own, whatever its kind.
+const CastAddressVariable = "CAST_HOST"
+
+// AddressVariable is the variable that gives a TV of the kind another address for one command (or,
+// for HDMI-CEC, another adapter): "" for a kind that has none.
+func AddressVariable(kind string) string {
+	switch kind {
+	case "lg":
+		return "LGTV_HOST"
+	case "samsung":
+		return "SAMSUNGTV_HOST"
+	case "androidtv":
+		return "ANDROIDTV_HOST"
+	case "chromecast", "dlna":
+		return CastAddressVariable
+	case "cec":
+		return "CECTV_ADAPTER"
+	}
+	return ""
+}
+
+// OtherAddress is the address that a TV of the kind has for this command instead of its own:
+// what AddressVariable's variable says, "" when it says nothing.
+func OtherAddress(kind string) string {
+	if v := AddressVariable(kind); v != "" {
+		return os.Getenv(v)
+	}
+	return ""
+}
+
 // SpeakerKinds maps the kinds a speaker may be written as to Beam's own.
 var SpeakerKinds = map[string]string{"sonos": "sonos", "heos": "heos", "denon": "heos", "marantz": "heos",
 	"musiccast": "musiccast", "yamaha": "musiccast"}
@@ -56,6 +86,10 @@ func ConfigDir() string { return folder("XDG_CONFIG_HOME", ".config") }
 
 // StateDir is ~/.local/state/rimokon, or beam: what the tools learn and remember between runs.
 func StateDir() string { return folder("XDG_STATE_HOME", ".local", "state") }
+
+// ProfilePath identifies a settings or state profile by its resolved XDG
+// parent. Moving the managed folder inside it doesn't change that identity.
+func ProfilePath(parent string) string { return resolve(parent) }
 
 // CacheDir is ~/.cache/rimokon, or beam: pictures, which can go at any time.
 func CacheDir() string { return folder("XDG_CACHE_HOME", ".cache") }

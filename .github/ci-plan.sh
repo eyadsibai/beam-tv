@@ -4,9 +4,11 @@
 #   mac=false    the macOS jobs don't run
 #   draft=true   it's a draft pull request: `test` and `macos` pass under other names, not the
 #                required ones
-#   full=false   the contract suite against the built beam (contract-go) and e2e don't run
+#   full=false   the contract suites against the built beam (contract-go) and with one loopback address
+#                (contract-one-loopback), and e2e, don't run
 #   pkg=false    the packages aren't built: nix and the distros don't run
 #   twice=false  the focused LG/DLNA fixed-port overlap check does not run
+#   raycast=false the Raycast checks do not run
 #   arm=false    the release's arm64 contract run (release-arm64) does not run
 # BASE is the branch a pull request goes into; DRAFT is true for one that's a draft.
 # Its changes come on stdin, as `git diff --raw --no-renames` prints them.
@@ -19,8 +21,9 @@
 # (Into another branch, its changes aren't all that it would bring to main, and its checks would
 # still count if it was then pointed at main, as GitHub doesn't run them again: so there it gets
 # everything.)
-# A draft gets the checks, the unit tests and the Go core's: runners are few, and the rest is for
-# what's ready. Its `test` and `macos` go by other names (ci.yml) and pass, so it shows no red for
+# A draft gets the checks, the unit tests and the Go core's, which run the contracts too: runners are
+# few, and the rest (the built beam's contracts, those with one loopback address, e2e) is for what's
+# ready. Its `test` and `macos` go by other names (ci.yml) and pass, so it shows no red for
 # what didn't run; GitHub won't merge a draft. Marking it ready starts a new run, with all it
 # needs, and the required `test` and `macos` wait for that run's.
 # A DRAFT that's neither true nor false counts as ready.
@@ -94,17 +97,21 @@ plain() { # the line up to its tab: ":<mode before> <mode after> <blob> <blob> <
   [[ $1 =~ ^:(000000|100644)\ 100644\ [0-9a-f]+\ [0-9a-f]+\ [AM]$ ]]
 }
 
-code=true mac=true draft=false full=true pkg=true twice=true arm=true
+code=true mac=true draft=false full=true pkg=true twice=true raycast=true arm=true
 case ${1:-} in
   push) mac=false arm=false ;;
   pull_request)
-    files=0 others=0 macs=0 packages=0 releases=0
+    files=0 others=0 macs=0 packages=0 releases=0 raycast_files=0
     while IFS=$'\t' read -r change file || [[ -n $change ]]; do
       files=$((files + 1))
       if ! { plain "$change" && documentation "$file"; }; then others=$((others + 1)); fi
       if for_macs "$file"; then macs=$((macs + 1)); fi
       if packaging "$change" "$file"; then packages=$((packages + 1)); fi
       if for_release "$file"; then releases=$((releases + 1)); fi
+      # The extension also tests its bundled icon against the shipped logo.
+      case $file in
+        '' | \"* | raycast/* | assets/logo.png | .github/ci-plan.sh | .github/workflows/ci.yml) raycast_files=$((raycast_files + 1)) ;;
+      esac
     done
     if [[ ${2:-} == main ]] && ((files > 0)); then
       twice=false
@@ -112,6 +119,7 @@ case ${1:-} in
       if ((others == 0 || macs == 0)); then mac=false; fi
       if ((others == 0 || packages == 0)); then pkg=false; fi
       if ((others == 0 || releases == 0)); then arm=false; fi
+      if ((raycast_files == 0)); then raycast=false; fi
     fi
     if [[ ${3:-} == true ]]; then mac=false draft=true full=false pkg=false twice=false arm=false; fi ;;
 esac
@@ -121,4 +129,5 @@ echo "draft=$draft"
 echo "full=$full"
 echo "pkg=$pkg"
 echo "twice=$twice"
+echo "raycast=$raycast"
 echo "arm=$arm"

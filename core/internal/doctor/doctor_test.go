@@ -591,7 +591,7 @@ func TestTheFirewallsLine(t *testing.T) {
 		t.Errorf("the config's port: %+v", c)
 	}
 	for _, ran := range l.ran {
-		if ran != "systemctl is-active -q ufw" && !strings.HasPrefix(ran, "python3 -I -S -c import sys; print") {
+		if ran != "systemctl is-active -q ufw" && ran != "systemctl "+asksOthers && !strings.HasPrefix(ran, "python3 -I -S -c import sys; print") {
 			t.Errorf("ran %s", ran)
 		}
 	}
@@ -655,6 +655,7 @@ func TestRandomCastingPortFirewallGuidance(t *testing.T) {
 	})
 	t.Run("ufw off", func(t *testing.T) {
 		l := newLab(t, tv+"cast.dlna_port = 0\n")
+		l.services()
 		if got := l.check("casting", "firewall"); got.Status != OK || got.Fix != "" {
 			t.Errorf("inactive firewall: %+v", got)
 		}
