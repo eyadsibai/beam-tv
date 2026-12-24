@@ -20,7 +20,10 @@ export default function Command() {
         description="Create a scene in Rimokon's scenes folder. Use a simple name that does not conflict with a command."
         icon={Icon.Play}
       />
-      <List.Section title="The selected TV applies to lines that don't name a TV">
+      <List.Section
+        title="Selected TV for lines that don't name a TV"
+        subtitle="Cast controls use the current player. CAST_HOST can redirect play."
+      >
         {data.scenes.map((scene) => (
           <List.Item
             key={scene}
