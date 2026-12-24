@@ -1068,6 +1068,9 @@ func TestScheduleRefusesMessagesEvenInScenes(t *testing.T) {
 
 // One that waits for the TV tries every second. It shows a key that the TV has forgotten once, not each time.
 func TestScheduleShowsAForgottenKeyOnce(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("Linux scheduler")
+	}
 	sim, err := simlg.Start(simlg.Options{})
 	if err != nil {
 		t.Fatal(err)
