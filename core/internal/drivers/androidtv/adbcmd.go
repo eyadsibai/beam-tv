@@ -191,7 +191,7 @@ func (d *Driver) adbStatus(ctx context.Context, out io.Writer) error {
 	if exe == "" {
 		return device.ErrSaid
 	}
-	t, err := d.adbDevice(ctx, "this", adbTimeout)
+	t, err := d.adbHere(ctx, "this", adbTimeout)
 	if err != nil {
 		return err
 	}

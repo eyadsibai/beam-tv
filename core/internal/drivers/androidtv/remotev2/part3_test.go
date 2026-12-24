@@ -125,13 +125,13 @@ func TestPeer(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer r.Close()
-	if name, mac := r.Peer(); name != "Den TV" || mac != "02:00:00:00:00:41" {
-		t.Errorf("peer %q %q", name, mac)
+	if p := r.Peer(); p.Name != "Den TV" || p.MAC != "02:00:00:00:00:41" || p.Key != peerOf([]*x509.Certificate{s.Certificate()}).Key {
+		t.Errorf("peer %+v", p)
 	}
 	a, b := net.Pipe()
 	defer b.Close()
-	if name, mac := (&Remote{conn: a}).Peer(); name != "" || mac != "" {
-		t.Errorf("a connection that isn't TLS: %q %q", name, mac)
+	if p := (&Remote{conn: a}).Peer(); p != (Peer{}) {
+		t.Errorf("a connection that isn't TLS: %+v", p)
 	}
 }
 
