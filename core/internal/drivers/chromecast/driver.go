@@ -168,6 +168,9 @@ func (s *session) audioTarget() device.AudioTarget {
 
 func (s *session) policyVolume(ctx context.Context) (device.Volume, error) {
 	st, err := s.c.GetStatus(ctx)
+	if errors.Is(err, castv2.ErrClosed) {
+		return device.Volume{}, device.Wrap(device.ErrUnreachable, "the connection to the Cast device was lost", err)
+	}
 	if err != nil {
 		return device.Volume{}, err
 	}

@@ -198,6 +198,11 @@ type session struct {
 	pairInto string
 }
 
+// notReachable is a TV none of whose ports answered.
+func notReachable(host string) error {
+	return device.Errorf(device.ErrUnreachable, fmt.Sprintf("TV at %s not reachable. Is it on? Try: rimokon on", host))
+}
+
 // Status is the TV's name and model and its power state, from REST, then its volume, from
 // DLNA. A TV in standby answers REST; its status is then those two lines and ErrOff,
 // before the volume (which DLNA wouldn't answer), as samsungtv exited 1 there.
@@ -209,7 +214,7 @@ func (s *session) Status(ctx context.Context) (device.Status, error) {
 	}
 	in, ok := s.d.deviceInfo(ctx, h, 3*time.Second)
 	if !ok {
-		return st, device.Errorf(device.ErrUnreachable, fmt.Sprintf("TV at %s not reachable. Is it on? Try: rimokon on", h))
+		return st, notReachable(h)
 	}
 	s.d.remember(in.dev)
 	name, model := any("?"), any("")
