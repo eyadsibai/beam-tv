@@ -86,11 +86,17 @@ func (p *queuePlayer) start(n int, fromStart bool, to *py.Object) {
 		// An explicit target can have a new name even when its address is unchanged.
 		p.tv.name = text(to.Get("tv"))
 	}
+	if p.asked.waits && (n != p.index || fromStart) {
+		// The held place only belongs to the film the message replaced.
+		p.forget()
+	}
 	p.index = n
 	p.history = p.recentSession(p.items[n])
 	from := -1
 	if fromStart {
 		from = 0
+	} else if p.asked.waits && p.on.played {
+		from = int(p.sure()) // held by message, even within the usual resume margins
 	}
 	p.getReady("Getting ready…", p.items[n], from)
 	p.saveQueue()
@@ -118,6 +124,7 @@ func (p *queuePlayer) leave(s screen) {
 // getReady starts an attempt at the current video, in place of the one before; from is where it
 // starts, -1 for where it was stopped.
 func (p *queuePlayer) getReady(message string, it item, from int) {
+	heldFilm := p.asked.waits && p.on.played
 	p.takeBack()
 	p.forget()
 	p.set("preparing", message)
@@ -128,12 +135,12 @@ func (p *queuePlayer) getReady(message string, it item, from int) {
 	p.getting.Add(1)
 	go func() {
 		defer p.getting.Done()
-		p.ready(a, was, it)
+		p.ready(a, was, it, heldFilm)
 	}()
 }
 
 // ready gets a video ready, away from the service's goroutine, and posts what came of it.
-func (p *queuePlayer) ready(a *attempt, was tv, it item) {
+func (p *queuePlayer) ready(a *attempt, was tv, it item, heldFilm bool) {
 	post := func(do func()) {
 		p.post("prepare", func() {
 			if p.attempt == a {
@@ -170,10 +177,20 @@ func (p *queuePlayer) ready(a *attempt, was tv, it item) {
 			return
 		}
 	}
-	t, err := p.finder.find(a.ctx, was, note)
-	if err != nil {
-		failed(err)
-		return
+	t := &was
+	if heldFilm {
+		// Returning from a message must never run the wake path.
+		if was.screen == nil || !was.screen.answers(a.ctx) {
+			failed(errors.New("the TV no longer answers"))
+			return
+		}
+	} else {
+		var err error
+		t, err = p.finder.find(a.ctx, was, note)
+		if err != nil {
+			failed(err)
+			return
+		}
 	}
 	p.post("prepare", func() {
 		if p.attempt != a { // a newer command, maybe for another TV

@@ -356,7 +356,10 @@ complete -c beam -n __beam_needs_command -a shot -d 'A screenshot of the TV'
 complete -c beam -n __beam_needs_command -a peek -d "Watch the TV's screen in a window"
 complete -c beam -n __beam_needs_command -a test-screen -d 'Show patterns for a visual screen check'
 complete -c beam -n '__beam_at test-screen' -l panel-care -d 'Open LG TV settings'
-complete -c beam -n __beam_needs_command -a message -d 'Save a local message picture'
+complete -c beam -n __beam_needs_command -a message -d 'Show a full-screen message or save a preview'
+complete -c beam -n '__beam_at message' -l for -x -d 'Duration from 5s to 10m'
+complete -c beam -n '__beam_at message' -l clear -d 'End this message early'
+complete -c beam -n '__beam_at message' -l over -d 'Pause and resume a single film'
 complete -c beam -n '__beam_at message' -l save -r -F -d 'Save the PNG'
 complete -c beam -n '__beam_at message' -l size -r -a 'small medium large'
 complete -c beam -n '__beam_at message' -l font -r -F -a rounded

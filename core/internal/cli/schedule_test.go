@@ -1007,3 +1007,23 @@ func TestSchedule726ListShowsMissedOccurrence(t *testing.T) {
 		t.Fatalf("json exit %d, output %q", code, out.String())
 	}
 }
+
+func TestScheduleRefusesMessagesEvenInScenes(t *testing.T) {
+	home := sandbox(t, scheduleConfig)
+	s, _ := config.Settings()
+	path := filepath.Join(home, "config", "beam", "scenes", "message-scene")
+	if err := os.WriteFile(path, []byte("message SECRET\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ test, words, prefix string }{
+		{"direct", "-t =living message SECRET", ""},
+		{"scene", "-t =living scene message-scene", "scheduled scene line 1: "},
+	} {
+		t.Run(tc.test, func(t *testing.T) {
+			_, err := compileSchedule(s, schedule.Selection{}, strings.Fields(tc.words))
+			if err == nil || err.Error() != tc.prefix+"unsupported scheduled action; see rimokon help schedule" {
+				t.Fatalf("unexpected schedule result %v", err)
+			}
+		})
+	}
+}

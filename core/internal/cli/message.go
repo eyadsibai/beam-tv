@@ -8,29 +8,38 @@ import (
 	"io"
 	"os"
 	"strings"
+	"time"
 
+	"github.com/eyadsibai/rimokon/core/internal/caster"
+	"github.com/eyadsibai/rimokon/core/internal/device"
 	"github.com/eyadsibai/rimokon/core/internal/message"
+	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 	"github.com/eyadsibai/rimokon/core/internal/shared/naming"
 )
 
 func messageHelp() string {
-	return fmt.Sprintf(`usage: %s message --save picture.png [--size small|medium|large]
-       [--font rounded|NAME|FILE] [--color '#RRGGBB']
-       [--background '#RRGGBB'] <text>|--stdin
-Save a 1920×1080 message picture locally. Large and rounded are the defaults.
-Text wraps and shrinks to fit. --stdin reads the text without putting it in the command line.
-This preview needs FFmpeg with libass and does not connect to a TV.
-Installed font names need fc-match (fontconfig); .ttf/.otf/.ttc files can be used directly.
+	return fmt.Sprintf(`usage: %[1]s message [--for 15s] [--over] [options] <text>|--stdin
+       %[1]s message --clear
+       %[1]s message --save picture.png [options] <text>|--stdin
+Show a full-screen message for 5s to 10m (default 15s). Never wake the TV.
+Ctrl-C or --clear ends this TV's message. A previous app may need Play again.
+--over pauses a single Rimokon film and resumes it afterwards. End broadcasts first.
+--save makes a local 1920×1080 picture without connecting to a TV.
+--size small|medium|large (default large), --font rounded|NAME|FILE,
+--color '#RRGGBB' and --background '#RRGGBB' set the picture's appearance.
+--stdin keeps the text out of the command line. Long text wraps and shrinks.
+Requires FFmpeg with libass and, for playback, libx264. Installed font names
+need fc-match (fontconfig). Use .ttf/.otf/.ttc files directly.
 `, naming.Command())
 }
 
-// messagePicture is deliberately dispatched before reading device settings.
-// The optional TV playback phase needs a separate approval and implementation.
-func (b *beam) messagePicture(ctx context.Context, args []string) int {
+// Parse before reading settings so help and --save also work offline.
+func (b *beam) messagePicture(ctx context.Context, args []string, r *request) int {
 	b.logAs = "-"
 	var opts message.Options
 	var path string
-	var stdin bool
+	var stdin, clear, over bool
+	var duration time.Duration
 	flags := flag.NewFlagSet("message", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	flags.StringVar(&path, "save", "", "")
@@ -39,36 +48,127 @@ func (b *beam) messagePicture(ctx context.Context, args []string) int {
 	flags.StringVar(&opts.Color, "color", "", "")
 	flags.StringVar(&opts.Background, "background", "", "")
 	flags.BoolVar(&stdin, "stdin", false, "")
+	flags.BoolVar(&clear, "clear", false, "")
+	flags.BoolVar(&over, "over", false, "")
+	flags.DurationVar(&duration, "for", 15*time.Second, "")
+	bad := func() int {
+		fmt.Fprintln(b.stderr, naming.Command()+": invalid message options; see "+naming.Command()+" message --help")
+		return 2
+	}
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			fmt.Fprint(b.stdout, messageHelp())
 			return 0
 		}
-		fmt.Fprintln(b.stderr, naming.Command()+": invalid message option; see "+naming.Command()+" message --help")
-		return 2
+		return bad()
 	}
-	if path == "" || stdin && flags.NArg() != 0 || !stdin && flags.NArg() == 0 {
-		fmt.Fprintln(b.stderr, naming.Command()+": message requires --save picture.png and text (or --stdin)")
-		return 2
+	set := map[string]bool{}
+	flags.Visit(func(f *flag.Flag) { set[f.Name] = true })
+	if set["save"] && (path == "" || set["for"] || set["over"] || set["clear"]) || duration < 5*time.Second || duration > 10*time.Minute {
+		return bad()
 	}
-	if stdin {
-		v, err := io.ReadAll(io.LimitReader(os.Stdin, message.MaxTextBytes+1))
-		if err != nil || len(v) > message.MaxTextBytes {
-			fmt.Fprintln(b.stderr, naming.Command()+": could not read message text or it is too long")
-			return 2
+	if clear {
+		if len(args) != 1 {
+			return bad()
 		}
-		opts.Text = string(v)
-	} else {
-		opts.Text = strings.Join(flags.Args(), " ")
+	} else if stdin == (flags.NArg() != 0) {
+		return bad()
 	}
-	return b.stoppably(ctx, func(ctx context.Context) int {
-		if err := message.Save(ctx, opts, path); err != nil {
-			if ctx.Err() == nil {
-				fmt.Fprintln(b.stderr, naming.Command()+":", err)
+	if path == "" && r == nil {
+		var code int
+		r, code = b.settle(ctx, []string{"message"})
+		if r == nil {
+			return code
+		}
+	}
+	return b.stoppablyThen(ctx, holdForCleanUp, func(ctx context.Context) int {
+		if stdin {
+			v, err := readMessage(ctx, os.Stdin)
+			if ctx.Err() != nil {
+				return 0
 			}
-			return 1
+			if err != nil || len(v) > message.MaxTextBytes {
+				fmt.Fprintln(b.stderr, naming.Command()+": could not read message text or it is too long")
+				return 2
+			}
+			opts.Text = string(v)
+		} else {
+			opts.Text = strings.Join(flags.Args(), " ")
 		}
-		fmt.Fprintln(b.stdout, "Picture saved.")
-		return 0
+		if path != "" {
+			if err := message.Save(ctx, opts, path); err != nil {
+				return b.messageError(ctx, err)
+			}
+			fmt.Fprintln(b.stdout, "Picture saved.")
+			return 0
+		}
+		if r.tv == nil {
+			if clear {
+				return 0
+			}
+			return b.die("choose a TV with rimokon setup before sending a message")
+		}
+		name := r.tv.Value("name")
+		if clear {
+			return b.messageError(ctx, caster.ClearMessage(name))
+		}
+		if r.kind == "cec" {
+			return b.die("an HDMI-CEC TV can't receive a message video")
+		}
+		b.exportFor(r)
+		drv, err := device.Open(tvConfig(name, r.tv))
+		if err != nil {
+			return b.failed(err)
+		}
+		c := &command{beam: b, drv: drv, tv: name, kind: r.kind}
+		host := os.Getenv(config.CastAddressVariable)
+		remember := c.rememberScreen
+		if host != "" {
+			remember = func(context.Context) caster.ScreenForeground { return caster.ScreenForeground{} }
+		} else {
+			host = r.tv.Value("host")
+			if locator, ok := drv.(device.Locator); ok {
+				host, err = locator.Host(ctx)
+				if err != nil {
+					return b.messageError(ctx, err)
+				}
+			}
+		}
+		if host == "" {
+			return b.die("no TV address; run: rimokon setup")
+		}
+		target := caster.MessageTarget{Name: name, Host: host, Cast: screenUsesCast(r.kind, r.tv), LG: r.kind == "lg", Remember: remember}
+		err = caster.ShowMessage(ctx, target, over, duration, b.stdout, func(ctx context.Context, dir string) (string, error) {
+			return message.Movie(ctx, dir, opts)
+		})
+		return b.messageError(ctx, err)
 	})
+}
+
+func (b *beam) messageError(ctx context.Context, err error) int {
+	if err == nil || err == ctx.Err() {
+		return 0
+	}
+	fmt.Fprintln(b.stderr, naming.Command()+":", err)
+	return 1
+}
+
+// The command owns stdin until it exits. A writer may keep the pipe open
+// while the user cancels the command, just as for test-screen.
+func readMessage(ctx context.Context, r io.Reader) ([]byte, error) {
+	type result struct {
+		data []byte
+		err  error
+	}
+	read := make(chan result, 1)
+	go func() {
+		data, err := io.ReadAll(io.LimitReader(r, message.MaxTextBytes+1))
+		read <- result{data, err}
+	}()
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case got := <-read:
+		return got.data, got.err
+	}
 }

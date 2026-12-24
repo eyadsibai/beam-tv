@@ -104,6 +104,17 @@ Not tried yet. Record the model and webOS version with the result:
 | Start one with `--for 1m`, then press Ctrl-C | It closes its own window, or says that it may still be open | Press OK if it's still open |
 | With the panel already off, try an alert | A refusal; the TV doesn't wake or ask to pair | Nothing |
 
+### Full-screen messages
+
+With the owner's permission, start on a known input and show a short
+English and Arabic message. Check the size, colours, joining and direction
+against the local `--save` preview. Check expiry, Ctrl-C and `message --clear`
+from another terminal. Verify the previous input returns where supported.
+Switch apps during a message and check that the new app stays in front.
+During a single Rimokon film, check that the default command refuses and
+`--over` pauses and resumes at the same place. Repeat with the film paused.
+With the TV in standby, check that it stays asleep. Restore the initial state.
+
 ### Picture and sound
 
 | Do | You should see or hear | Put back |

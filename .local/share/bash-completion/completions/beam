@@ -222,8 +222,8 @@ _beam() {
       case ${COMP_WORDS[COMP_CWORD-1]} in
         --size) _beam_reply "small medium large" ;;
         --font) _beam_reply "rounded" ;;
-        --save|--color|--background) ;;
-        *) [[ $_beam_cur == -* ]] && _beam_reply "--save --size --font --color --background --stdin" ;;
+        --save|--color|--background|--for) ;;
+        *) [[ $_beam_cur == -* ]] && _beam_reply "--save --size --font --color --background --stdin --for --clear --over" ;;
       esac ;;
     vol) ((n == 1)) && _beam_reply "up down" ;;
     app|close|input|key|notify|alert|open|type|gridtype) _beam_tool "$(_beam_tv_tool "$tv")" "$i" ;; # as beam tv <command>

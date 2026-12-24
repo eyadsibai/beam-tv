@@ -276,7 +276,37 @@ Finish any cast and run `rimokon cast quit` first. The check uses the same casti
 
 On LG, `rimokon test-screen --panel-care` opens the TV's settings so you can find the OLED or panel-care page, if your model provides it. You decide whether to run that TV's own panel-care operation.
 
-### Preview a full-screen message
+### Show a full-screen message
+
+Choose a TV that's on and can play videos over DLNA or Google Cast.
+Rimokon shows the picture for 15 seconds by default. Set `--for` to a
+duration from `5s` to `10m`. Press Ctrl-C or run `message --clear` for the
+same TV to finish early. Clearing when no message is active does nothing.
+
+```sh
+rimokon -t living message "Dinner is ready!"
+rimokon -t living message --for 20s --size large "العشاء جاهز"
+printf '%s\n' 'العشاء جاهز — Dinner is ready' | rimokon -t living message --stdin
+rimokon -t living message --clear
+```
+
+The TV fetches a short silent video from this computer. FFmpeg needs libass
+and libx264. The casting port must be reachable from the TV. Rimokon
+stops serving the temporary video when the message ends.
+
+If Rimokon is already casting a film, it asks you to choose whether to
+interrupt it. Run `rimokon -t living message --over "Dinner is ready!"`
+to pause a single film, show the picture and continue from the saved place.
+A film you already paused stays paused. If playback cannot restart, check
+the TV and use `rimokon cast resume`. End a broadcast before showing a
+message, since pausing it would interrupt the other TVs too.
+
+Rimokon tries to bring back the previous app or input on LG and supported
+Android TVs. You may need to press Play again or select the input yourself.
+If someone has switched apps or started another video, Rimokon leaves it
+alone. The command never asks the TV to turn on.
+
+#### Preview a full-screen message
 
 Save a 1920×1080 PNG on this computer with FFmpeg and libass. No TV connection
 or settings are required. English, Arabic and mixed sentences use the bundled
@@ -301,12 +331,9 @@ and digits at the same weight as the letters. Other glyphs may use a system
 font. The preview accepts at most 1,200 characters and 24 explicit lines.
 Tabs wrap as four ordinary spaces. Excessively wide unbroken gaps are refused
 if they cannot be measured safely at a readable size.
-Use `--stdin` to keep the original text out of the process list; subtitle
-text and private renderer diagnostics are temporary, and an existing PNG
+Use `--stdin` to keep the original text out of the process list. Subtitle
+text and private renderer diagnostics are temporary. An existing PNG
 or link is never overwritten.
-
-This is the local picture preview. Playback, duration and restoration of
-the previous TV activity are planned separately.
 
 ### Android TV: network debugging (ADB)
 

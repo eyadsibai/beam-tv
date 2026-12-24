@@ -260,8 +260,8 @@ _beam_main() {
         --size) compadd small medium large ;;
         --font) compadd rounded; _files ;;
         --save) _files ;;
-        --color|--background) ;;
-        *) compadd -- --save --size --font --color --background --stdin ;;
+        --color|--background|--for) ;;
+        *) compadd -- --save --size --font --color --background --stdin --for --clear --over ;;
       esac ;;
     vol) (( n == 1 )) && compadd up down ;;
     headless) # beam headless ... is tv-screen headless ...

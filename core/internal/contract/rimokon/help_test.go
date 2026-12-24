@@ -75,7 +75,7 @@ func TestAllHelpPreservesPreviousGuidance(t *testing.T) {
 			t.Errorf("help all lost %q", line)
 		}
 	}
-	for _, entry := range []string{"rimokon help <command>", "rimokon message --save", "rimokon log ", "rimokon --complete ", "rimokon --widget-status", "rimokon --sleep-timer"} {
+	for _, entry := range []string{"rimokon help <command>", "rimokon message --save", "rimokon message --clear", "rimokon message [--for", "--over", "rimokon log ", "rimokon --complete ", "rimokon --widget-status", "rimokon --sleep-timer"} {
 		if !strings.Contains(r.Out, entry) {
 			t.Errorf("help all omitted %q", entry)
 		}

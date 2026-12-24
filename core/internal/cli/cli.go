@@ -243,7 +243,7 @@ func (b *beam) commandLine(args []string) (words []string, ok bool) {
 // and the commands that read the settings themselves, so that they can say what's wrong with them.
 func (b *beam) withoutSettings(ctx context.Context, words []string) (code int, done bool) {
 	if len(words) > 0 && words[0] == "message" {
-		return b.messagePicture(ctx, words[1:]), true
+		return b.messagePicture(ctx, words[1:], nil), true
 	}
 	if len(words) > 1 && !isCommand(words[0]) && helpFlag(words[1:]) != "" && isScene(words[0]) {
 		return b.sceneHelp(), true

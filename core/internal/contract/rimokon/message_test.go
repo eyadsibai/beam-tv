@@ -49,14 +49,14 @@ exit 99`)
 	}
 }
 
-func TestMessagePreviewRequiresLocalSaveAndRefusesTVOptions(t *testing.T) {
+func TestMessageSaveRefusesTVOptionsBeforeReadingSettings(t *testing.T) {
 	h := contract.New(t)
 	h.ConfigTOML("[invalid")
 	h.ForbidTools("ffmpeg", "cast", "ffprobe", "adb", "cec-client", "curl", "wget")
 	for _, args := range [][]string{
-		{"message", "hello"},
+		{"message", "--save", h.Path("preview.png")},
 		{"message", "--save", h.Path("preview.png"), "--for", "20s", "hello"},
-		{"message", "--clear"},
+		{"message", "--save", h.Path("preview.png"), "--clear"},
 		{"message", "--save", h.Path("preview.png"), "--over", "hello"},
 		{"message", "--save", h.Path("preview.png"), "--stdin", "hello"},
 	} {
