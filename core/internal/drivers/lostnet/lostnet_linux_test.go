@@ -4,6 +4,7 @@
 package lostnet
 
 import (
+	"context"
 	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
@@ -66,6 +67,7 @@ type aTV struct {
 	gate *simkit.Gate
 	keys func() []string
 	text func() string
+	did  func() string // the keys and the volume
 }
 
 func newTV(t *testing.T, kind string) aTV {
@@ -77,12 +79,14 @@ func newTV(t *testing.T, kind string) aTV {
 		must(t, err)
 		t.Cleanup(func() { s.Close() })
 		must(t, s.Set(map[string]any{"keyboard": true}))
-		return aTV{device.Config{Kind: kind, Host: s.Host()}, g, func() []string { return s.State().Keys }, func() string { return s.State().Text }}
+		return aTV{device.Config{Kind: kind, Host: s.Host()}, g, func() []string { return s.State().Keys }, func() string { return s.State().Text },
+			func() string { return fmt.Sprint(s.State().Keys, s.State().Media, s.State().Volume) }}
 	case "samsung":
 		s, err := samsung.Start(samsung.Options{Gate: g})
 		must(t, err)
 		t.Cleanup(func() { s.Close() })
-		return aTV{device.Config{Kind: kind, Host: s.Host()}, g, func() []string { return s.State().Keys }, nil}
+		return aTV{device.Config{Kind: kind, Host: s.Host()}, g, func() []string { return s.State().Keys }, nil,
+			func() string { return fmt.Sprint(s.State().Keys, s.State().Volume) }}
 	}
 	mine, err := identity()
 	must(t, err)
@@ -102,7 +106,7 @@ func newTV(t *testing.T, kind string) aTV {
 			text += e.Text
 		}
 		return text
-	}}
+	}, func() string { return fmt.Sprint(s.State().Keys) }}
 }
 
 // identity is the certificate every Android TV here knows the drivers by.
@@ -180,6 +184,7 @@ func start(t *testing.T, tv aTV, how string) remote {
 	t.Cleanup(func() { s.Close() })
 	r, w := io.Pipe()
 	p := keypress.New(func(string) { fmt.Fprintln(out, keypress.ErrLate) })
+	p.AnswerTo(out)
 	lines, stop := p.Lines(r)
 	t.Cleanup(func() { w.Close(); stop() })
 	go func() { ended <- s.(device.Piper).Pipe(p.In(t.Context()), lines, out) }()
@@ -298,6 +303,82 @@ func TestKeyNeverComesLate(t *testing.T) {
 				t.Errorf("the TV got %q, and before that %q", got, before)
 			}
 		})
+	}
+}
+
+// A command that's run for a press says that the TV never had it, and it never comes.
+func TestACommandsKeyIsLostForGood(t *testing.T) {
+	if !testguard.OwnNetwork(t) {
+		return
+	}
+	does := map[string]func(context.Context, device.Session) error{
+		"key": func(ctx context.Context, s device.Session) error { return s.Key(ctx, "UP") },
+		"volume": func(ctx context.Context, s device.Session) error {
+			return s.SetVolume(ctx, device.VolumeChange{Step: 1})
+		},
+		"media": func(ctx context.Context, s device.Session) error { return s.(device.MediaKeys).Media(ctx, "pause") },
+	}
+	for _, kind := range []string{"lg", "androidtv", "samsung"} {
+		for name, do := range does {
+			t.Run(kind+"/"+name, func(t *testing.T) {
+				t.Parallel()
+				tv := newTV(t, kind)
+				d, err := device.Open(tv.conf)
+				must(t, err)
+				s, err := d.Connect(t.Context(), device.PairIfNeeded)
+				must(t, err)
+				defer s.Close()
+				presses := keypress.New(func(string) {})
+				press := func(do func(context.Context, device.Session) error) error {
+					p := presses.Behind("key", time.Now())
+					defer p.Done()
+					return do(p.In(t.Context()), s)
+				}
+				until(t, "a first key", func() bool { return press(does["key"]) == nil })
+				before := tv.did()
+				must(t, tv.gate.Deafen())
+				back := time.AfterFunc(3*time.Second, func() { tv.gate.Hear() })
+				defer back.Stop()
+				if err := press(do); err == nil {
+					t.Error("it says that it was sent")
+				}
+				time.Sleep(7 * time.Second)
+				if got := tv.did(); got != before {
+					t.Errorf("the TV did %s, and before that %s", got, before)
+				}
+			})
+		}
+	}
+}
+
+// What the network lost isn't answered as sent, though it was handed over; what came through a gap is.
+func TestLostLineIsAnsweredSo(t *testing.T) {
+	if !testguard.OwnNetwork(t) {
+		return
+	}
+	for _, kind := range []string{"lg", "androidtv"} {
+		for _, line := range []string{"key UP\n", "text ab\n"} {
+			t.Run(kind+"/"+line[:3], func(t *testing.T) {
+				t.Parallel()
+				tv := newTV(t, kind)
+				r := start(t, tv, "pipe")
+				r.ready(t, tv, "key HOME\n")
+				time.Sleep(300 * time.Millisecond) // it's acknowledged
+				must(t, tv.gate.Deafen())
+				if line[0] == 't' {
+					r.enter("@1:0 " + line)
+					time.Sleep(2 * time.Second)
+					if r.out.has(`"id": 1`) {
+						t.Error("answered before the TV had it")
+					}
+					must(t, tv.gate.Hear())
+					until(t, "the answer", func() bool { return r.out.has(`{"id": 1, "sent": true}`) })
+					must(t, tv.gate.Deafen())
+				}
+				r.enter("@2:0 " + line)
+				until(t, "the answer", func() bool { return r.out.has(`{"id": 2, "sent": false}`) })
+			})
+		}
 	}
 }
 

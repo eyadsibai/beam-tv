@@ -54,6 +54,28 @@ func open(t *testing.T) line {
 	return line{t, link, conn, tv, came, ended}
 }
 
+// The answer to a numbered line waits until the TV has what it sent, or the connection has ended.
+func TestArrived(t *testing.T) {
+	if !testguard.OwnNetwork(t) {
+		return
+	}
+	t.Setenv("BEAM_TEST_KEY_WAIT", "1")
+	l, p := open(t), New(func(string) {})
+	if err := l.key(p, "UP"); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.link.Arrived(t.Context()); err != nil {
+		t.Errorf("a key that arrived: %v", err)
+	}
+	l.network(false)
+	if err := l.key(p, "DOWN"); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.link.Arrived(t.Context()); !errors.Is(err, ErrLost) {
+		t.Errorf("a key that never did: %v", err)
+	}
+}
+
 func (l line) network(is bool) {
 	l.t.Helper()
 	f := simkit.Deafen

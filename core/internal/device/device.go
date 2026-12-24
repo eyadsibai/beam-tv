@@ -42,6 +42,9 @@ const (
 	PairAgain
 	// PairNever fails with ErrNotPaired rather than prompt on the TV.
 	PairNever
+	// PairSaved is PairIfNeeded with the key that's saved: ErrNotPaired without one the TV takes. (PairNever
+	// is for checking a pairing: it says less of a TV that isn't there.)
+	PairSaved
 )
 
 // Driver is one kind of TV. Connect opens a session to the TV; the rest of what a TV can

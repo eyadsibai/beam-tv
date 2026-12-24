@@ -292,8 +292,8 @@ func TestSound_MuteAndUnmuteAtOnce(t *testing.T) {
 	for _, cmd := range []string{"mute", "unmute", "mute", "unmute"} {
 		procs = append(procs, h.start(cmd))
 	}
-	for _, p := range procs {
-		p.Wait().Want(0, "", "")
+	for _, p := range procs { // on a slow computer, one may not hear in time that the TV did it
+		p.Wait().WantMatch(0, "", "(lgtv: (un)?mute sent; the TV hasn't confirmed it yet\n)?")
 	}
 	// Whichever asked last (the file says which) decided, and nothing is on its way
 	words := strings.Fields(h.read("state/beam/lg-" + h.host + ".want"))
@@ -301,7 +301,7 @@ func TestSound_MuteAndUnmuteAtOnce(t *testing.T) {
 		t.Fatal("lg-<host>.want is empty")
 	}
 	last := words[len(words)-1]
-	h.wantMuted(last == "mute")
+	h.Until("the TV to do the last one", func() bool { return h.state().Muted == (last == "mute") })
 	h.Beam("status").Want(0, map[bool]string{true: muted, false: status}[last == "mute"], "")
 }
 
