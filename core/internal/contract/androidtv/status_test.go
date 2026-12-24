@@ -62,7 +62,7 @@ func TestStatus_ATVThatNeverAnswers(t *testing.T) {
 	p.CloseInput()
 	h.Until("the connection", func() bool { return h.state().Admitted > 0 })
 	took := time.Now()
-	p.Wait().Want(0, "", errf("TV at %s not reachable (no answer). Is it on? Try: beam on", h.host))
+	p.Wait().Want(0, "", errf("TV at %s not reachable (no answer). Is it on? Try: rimokon on", h.host))
 	if took := time.Since(took); took >= 6*time.Second {
 		t.Errorf("status took %v after the TV took the connection", took)
 	}
@@ -99,7 +99,7 @@ func TestStatus_ATVWithNoVendor(t *testing.T) {
 func TestStatus_NotPaired(t *testing.T) {
 	h := newTV(t)
 	must(t, os.Remove(h.Path(keys, "androidtv-cert.pem")))
-	h.Beam("status").Want(0, "", errf("not paired yet. Run: beam -t living pair"))
+	h.Beam("status").Want(0, "", errf("not paired yet. Run: rimokon -t living pair"))
 	if n := h.state().Connections; n != 0 {
 		t.Errorf("%d connections to the TV, want none", n)
 	}
@@ -108,7 +108,7 @@ func TestStatus_NotPaired(t *testing.T) {
 func TestStatus_ATVThatForgotThisMachine(t *testing.T) {
 	h := newTV(t)
 	h.sim.Set(to{"forget_client": true})
-	h.Beam("status").Want(0, "", errf("the TV doesn't know this machine any more; pair again: beam -t living pair"))
+	h.Beam("status").Want(0, "", errf("the TV doesn't know this machine any more; pair again: rimokon -t living pair"))
 	if n := h.state().Refused; n != 1 {
 		t.Errorf("the TV refused %d connections, want 1", n)
 	}
@@ -197,7 +197,7 @@ func (h *home) statusJSON(host string, tv ...field) string {
 	}
 	return jq(obj{{"tv", want}, {"speaker", noSpeaker()}, {"screen", contract.InactiveScreenJSON()}, {"setup", obj{{"configured", true}}},
 		{"tvs", []obj{{{"id", "living"}, {"kind", "androidtv"}, {"host", cmpOr(host, h.host)}, {"speaker", ""},
-			{"sonos", ""}, {"current", true}, {"sleep_at", nil}, {"sleep_in", nil}}}},
+			{"sonos", ""}, {"current", true}, {"default", true}, {"sleep_at", nil}, {"sleep_in", nil}}}},
 		{"speakers", []any{}}, {"scenes", []any{}}, {"sonos", noSpeaker()}})
 }
 

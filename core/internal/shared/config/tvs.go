@@ -239,7 +239,7 @@ func Pick(want string, names []string, what string) (string, error) {
 	if len(starts) == 0 {
 		known := strings.Join(names, ", ")
 		if known == "" {
-			known = "none yet; run: beam setup"
+			known = "none yet; run: rimokon setup"
 		}
 		why = "known: " + known
 	}
@@ -254,7 +254,7 @@ func exactDevice(name string, names []string, devices map[string]*Dict, what str
 	}
 	known := strings.Join(names, ", ")
 	if known == "" {
-		known = "none yet; run: beam setup"
+		known = "none yet; run: rimokon setup"
 	}
 	return nil, LookupError{What: what, Name: py.Repr(name), Why: "known: " + known}
 }

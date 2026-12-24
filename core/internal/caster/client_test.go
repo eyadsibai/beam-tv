@@ -338,6 +338,33 @@ func TestOnlyAddGoesOn(t *testing.T) {
 	}
 }
 
+// TestHelloToAServiceThatHungUp: one that's ending can hang up before it's asked anything. Writing to it
+// fails then, and that's no word from it either: stop said nothing at all, on a Mac under load.
+func TestHelloToAServiceThatHungUp(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	if err := os.MkdirAll(h.run, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	l, err := net.Listen("unix", filepath.Join(h.run, "control.sock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	conn, err := connect(h.run, time.Second)
+	if conn == nil {
+		t.Fatal("no connection: ", err)
+	}
+	theirs, err := l.Accept()
+	if err != nil {
+		t.Fatal(err)
+	}
+	theirs.Close()
+	if o := h.client(io.Discard).hello(conn); !o.silent || o.state != "" {
+		t.Errorf("silent %t, state %q; want silent, and no state", o.silent, o.state)
+	}
+}
+
 // TestStopAServiceThatsEnding: a service of another install (an upgrade) that is ending by
 // itself hangs up without a word, and has let go of its lock by the time it's looked at. It
 // isn't playing, and nothing was stopped: stop says nothing is playing (#383).

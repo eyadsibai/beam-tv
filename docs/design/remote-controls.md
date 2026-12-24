@@ -1,5 +1,7 @@
 # Beam remote controls for v0.12.0
 
+> Rimokon was called Beam when this was written, and the old name is kept here.
+
 **Approved design reference · 21 December 2026 · [Decision #453](https://github.com/eyadsibai/beam-tv/issues/453) · [v0.12.0 milestone](https://github.com/eyadsibai/beam-tv/milestone/3)**
 
 Use this reference for the Omarchy panel, the macOS menu bar, Linux windows and phone remote. The layout and interaction decisions are approved. The [Windows tray preview](#windows-tray-preview) explores the same controls for a later port. Implementation belongs in [follow-up PRs](#implementation-order). [PR #168](https://github.com/eyadsibai/beam-tv/pull/168) covers the Linux app split. For what ships today, see [the desktop guide](../omarchy-and-mac.md) and [the phone guide](../using-beam.md#from-your-phone).

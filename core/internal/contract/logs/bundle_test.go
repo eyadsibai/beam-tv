@@ -15,9 +15,9 @@ import (
 
 // head is the bundle's first four lines. The second names the system and what made the
 // bundle; the third, what was replaced (%s: which addresses, and a note when IPv4 ones are kept).
-const head = `# Beam log bundle, \d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}\+0000\n` +
+const head = `# Rimokon log bundle, \d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}\+0000\n` +
 	`# (Linux|Darwin) \S+, Go \S+\n` +
-	`# Beam version: \S+\n` +
+	`# Rimokon version: \S+\n` +
 	`# Messages redacted again; the home folder is ~; your user name, %s, host names and TV and speaker ` +
 	`names are replaced%s\.\n`
 
@@ -84,7 +84,7 @@ func TestBundle_WithoutANameItGoesHome(t *testing.T) {
 	r.WantMatch(0, `^wrote .*/beam-log-\d{8}-\d{6}\.txt: look it over, then attach it\n$`, "")
 	made, _ := filepath.Glob(h.Path("beam-log-*.txt"))
 	if len(made) != 1 || !strings.Contains(r.Out, "wrote "+made[0]+":") {
-		t.Errorf("made %q in the home; beam said %q", made, r.Out)
+		t.Errorf("made %q in the home; rimokon said %q", made, r.Out)
 	}
 }
 
@@ -94,8 +94,8 @@ func TestBundle_WhatsRefused(t *testing.T) {
 	for _, c := range []struct{ where, why string }{
 		{h.Dir, h.Dir + " is a folder; give a file name"},
 		{"/missing/dir/x", "no folder /missing/dir to write the bundle in"},
-		{h.Path(log), h.Path(log) + " is Beam's own log; give another file for the bundle"},
-		{h.Path(older), h.Path(older) + " is Beam's own log; give another file for the bundle"},
+		{h.Path(log), h.Path(log) + " is Rimokon's own log; give another file for the bundle"},
+		{h.Path(older), h.Path(older) + " is Rimokon's own log; give another file for the bundle"},
 	} {
 		t.Run(c.where, func(t *testing.T) {
 			h.Beam("logs", "--bundle", c.where).Want(2, "", "beam: "+c.why+"\n")

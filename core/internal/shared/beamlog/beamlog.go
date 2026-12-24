@@ -36,15 +36,8 @@ const textMax = 500   // characters of a message kept
 const inputMax = 4000 // characters of free text looked at
 const repeatSecs = 60 // the same line again within this is left out
 
-// Path is the log: $XDG_STATE_HOME/beam/beam.log (~/.local/state when it isn't set).
-func Path() string {
-	base := os.Getenv("XDG_STATE_HOME")
-	if base == "" {
-		home, _ := os.UserHomeDir()
-		base = filepath.Join(home, ".local", "state")
-	}
-	return filepath.Join(base, "beam", "beam.log")
-}
+// Path is the log, beam.log in Beam's state folder (config.StateDir).
+func Path() string { return filepath.Join(config.StateDir(), "beam.log") }
 
 // The redactor's rules, in order, held to tests/redact_corpus.json as the Swift ones are.
 const exts = "m3u8|m3u|mkv|mka|mp4|m4v|m4a|m2v|mov|avi|webm|webp|wmv|wma|flv|flac|f4v|mpeg|mpg|m2ts|mts|ts|" +
@@ -536,13 +529,13 @@ var commands = map[string]bool{"-h": true, "--help": true, "help": true, "versio
 	"unmute": true, "cast": true, "seek": true, "videos": true, "library": true, "gui": true, "screen": true,
 	"headless": true, "devmode": true, "wait-tv": true, "firewall": true, "mpris": true, "menu": true, "adapters": true,
 	"web": true, "doctor": true, "mcp": true, "logs": true, "log": true, "pipe": true, "remote": true,
-	"youtube": true, "app": true, "close": true, "input": true, "key": true, "notify": true, "open": true,
+	"youtube": true, "app": true, "close": true, "input": true, "key": true, "notify": true, "alert": true, "open": true,
 	"type": true, "gridtype": true, "shot": true, "peek": true, "play": true, "pause": true, "stop": true, "ff": true,
 	"rew": true, "pair": true, "test-screen": true}
 
 // The words after a command that its line names: the bash beam's log_name lists
 var castSubs = map[string]bool{"play": true, "add": true, "pause": true, "resume": true, "toggle": true, "seek": true, "next": true, "prev": true, "jump": true, "restart": true, "remove": true, "move": true, "clear": true, "stop": true, "status": true, "quit": true, "resync": true, "watch": true, "--stdin": true, "--library": true, "--all": true}
-var tvSubs = map[string]bool{"status": true, "on": true, "off": true, "screen": true, "vol": true, "volume": true, "mute": true, "unmute": true, "play": true, "pause": true, "stop": true, "ff": true, "rew": true, "next": true, "prev": true, "input": true, "apps": true, "app": true, "close": true, "foreground": true, "open": true, "youtube": true, "ytsearch": true, "notify": true, "shot": true, "peek": true, "key": true, "type": true, "gridtype": true, "remote": true, "pipe": true, "cast": true, "devmode": true, "pair": true, "host": true, "find": true, "adb": true, "playing": true, "seek": true, "moonlight": true, "--help": true, "-h": true}
+var tvSubs = map[string]bool{"status": true, "on": true, "off": true, "screen": true, "vol": true, "volume": true, "mute": true, "unmute": true, "play": true, "pause": true, "stop": true, "ff": true, "rew": true, "next": true, "prev": true, "input": true, "apps": true, "app": true, "close": true, "foreground": true, "open": true, "youtube": true, "ytsearch": true, "notify": true, "alert": true, "shot": true, "peek": true, "key": true, "type": true, "gridtype": true, "remote": true, "pipe": true, "cast": true, "devmode": true, "pair": true, "host": true, "find": true, "adb": true, "playing": true, "seek": true, "moonlight": true, "--help": true, "-h": true}
 var screenSubs = map[string]bool{"on": true, "off": true, "toggle": true, "extend": true, "mirror": true, "audio": true, "headless": true, "status": true, "setup": true, "pair": true, "--extend": true, "--mirror": true, "--audio": true, "--no-audio": true, "--mode": true, "--pos": true, "--scale": true, "--help": true, "-h": true}
 var youtubeSubs = map[string]bool{"search": true, "--stdin": true, "--help": true, "-h": true}
 var otherSubs = map[string]bool{"add": true, "list": true, "remove": true, "search": true, "recent": true, "renew": true, "status": true, "fetch": true, "set": true, "gui": true, "install": true, "volume": true, "relative_volume": true, "mute": true, "playback": true, "--help": true, "-h": true}

@@ -40,7 +40,7 @@ func privateLog(t *testing.T, h *home, words ...string) string {
 	}
 	for _, line := range strings.Split(strings.TrimSuffix(text, "\n"), "\n") {
 		if !logLine.MatchString(line) {
-			t.Fatal("invalid Beam log line")
+			t.Fatal("invalid Rimokon log line")
 		}
 	}
 	return text

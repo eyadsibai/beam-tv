@@ -30,7 +30,7 @@ const (
 	muted   = "power:   Active\napp:     " + liveTV + "\nvolume:  12 (muted)\n"
 	woken   = "wake packet sent (needs TV setting: General > Devices > TV Management/Mobile TV On > Turn on via Wi-Fi)\n"
 	prompt  = "Accept the pairing prompt on the TV...\n"
-	noMAC   = "lgtv: no MAC address saved yet; run any beam command once while the TV is on\n"
+	noMAC   = "lgtv: no MAC address saved yet; run any rimokon command once while the TV is on\n"
 	noWOL   = "BEAM_TEST_NO_WOL=1" // the wake packet is made, not sent
 	nowhere = "127.0.0.9"          // a loopback address nothing answers on
 	config  = "config/beam/config.toml"
@@ -182,7 +182,7 @@ func (h *home) untilOff() {
 // unreachable is what beam says when nothing answers on the TV's port, a pattern: why, in
 // the parentheses, is the system's own words.
 func unreachable(host string) string {
-	return `lgtv: TV at ` + strings.ReplaceAll(host, ".", `\.`) + ` not reachable \(.+\)\. Is it on\? Try: beam on\n`
+	return `lgtv: TV at ` + strings.ReplaceAll(host, ".", `\.`) + ` not reachable \(.+\)\. Is it on\? Try: rimokon on\n`
 }
 
 // key is where the client key for the TV called living is kept.

@@ -137,7 +137,7 @@ func Pick(want string) (Library, error) {
 // PickFrom selects from the libraries already resolved by the caller.
 func PickFrom(want string, libs []Library) (Library, error) {
 	if len(libs) == 0 {
-		return Library{}, fail("no library set up; add one: beam library add jellyfin|plex URL")
+		return Library{}, fail("no library set up; add one: rimokon library add jellyfin|plex URL")
 	}
 	var names []string
 	for _, l := range libs {
@@ -284,7 +284,7 @@ func ParseSrc(src string) (l Library, id string, err error) {
 		return Library{}, "", err
 	}
 	if !isID(s) {
-		return Library{}, "", &Error{Msg: "not a library item: " + py.Repr(src) + " (see: beam library search)",
+		return Library{}, "", &Error{Msg: "not a library item: " + py.Repr(src) + " (see: rimokon library search)",
 			ForLog: "not a library item"}
 	}
 	return l, s, nil

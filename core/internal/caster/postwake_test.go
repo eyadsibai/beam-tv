@@ -204,7 +204,7 @@ func TestPostWakeCasterWaitsForPlaybackAfterAcceptedLoad(t *testing.T) {
 				k.told(tv, "load")
 			} else {
 				k.after(startWait + time.Second)
-				k.is("error", "The TV didn't start playing. If it never fetched the video, run: beam firewall")
+				k.is("error", "The TV didn't start playing. If it never fetched the video, run: rimokon firewall")
 				k.told(tv, "load", "stop")
 			}
 			if len(k.runs) != 0 {

@@ -145,7 +145,7 @@ func TestToolNoAnswer(t *testing.T) {
 	h := newTool(t)
 	h.ssdp("")
 	start := time.Now()
-	h.dlna("volume").Want(1, "", "dlna: "+h.r.host+" didn't answer DLNA discovery. Is the TV on? If it is, the firewall is\nprobably dropping the reply. Fix it once with:  beam firewall\n")
+	h.dlna("volume").Want(1, "", "dlna: "+h.r.host+" didn't answer DLNA discovery. Is the TV on? If it is, the firewall is\nprobably dropping the reply. Fix it once with:  rimokon firewall\n")
 	if time.Since(start) < 2900*time.Millisecond {
 		t.Error("discovery gave up before the reply timeout")
 	}

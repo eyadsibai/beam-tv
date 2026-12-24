@@ -29,8 +29,8 @@ const (
 	launcher     = "com.google.android.tvlauncher"
 	before       = "com.netflix.ninja" // what the TV shows before
 	market       = "market://launch?id="
-	pick         = "Moonlight opened on the TV: pick this computer, then Desktop (the first time: beam screen pair).\n"
-	setUp        = "With network debugging (beam tv adb setup) it goes straight into the stream.\n"
+	pick         = "Moonlight opened on the TV: pick this computer, then Desktop (the first time: rimokon screen pair).\n"
+	setUp        = "With network debugging (rimokon tv adb setup) it goes straight into the stream.\n"
 	unreached    = "tv-screen: couldn't reach Moonlight over the TV's network debugging: "
 	into         = "am start -n com.limelight/.ShortcutTrampoline --es UUID " + uuid + " --es AppId 958645192 --es AppName Desktop"
 	forceStop    = "am force-stop com.limelight"
@@ -293,7 +293,7 @@ func TestAndroidTV_MoonlightIsntInstalled(t *testing.T) {
 	h, tv := newATV(t, true)
 	tv.adb(map[string]string{"installed": ""})
 	h.ok(extended+"androidtv: Moonlight isn't installed on the TV; install it from Google Play (Moonlight Game "+
-		"Streaming)\nInstall Moonlight on the TV from Google Play (Moonlight Game Streaming), then pair once: beam "+
+		"Streaming)\nInstall Moonlight on the TV from Google Play (Moonlight Game Streaming), then pair once: rimokon "+
 		"screen pair\n", "", "on")
 	if !h.SunshineRuns() {
 		t.Error("Sunshine isn't running")
@@ -395,7 +395,7 @@ func TestAndroidTV_ASwitchThatsStopped(t *testing.T) {
 	for _, s := range desktop.Signals {
 		t.Run(s.Signal.String(), func(t *testing.T) {
 			h, err, _ := stopped(t, s.Signal, false)
-			if !contains(err, "Moonlight was closed on the TV: beam screen on opens it\n") ||
+			if !contains(err, "Moonlight was closed on the TV: rimokon screen on opens it\n") ||
 				contains(strings.Replace(err, "couldn't start the wireless screen", "", 1), "couldn't") {
 				t.Errorf("it said %q", err)
 			}

@@ -33,7 +33,7 @@ func TestRouting_Unsupported(t *testing.T) {
 func TestRouting_NoAddress(t *testing.T) {
 	h := newCast(t)
 	h.ConfigTOML("default = 'kitchen'\n[tv.kitchen]\nkind = 'chromecast'\n")
-	err := "beam: set the TV's host in " + h.Path("config/beam/config.toml") + " (or run: beam setup)\n"
+	err := "beam: set the TV's host in " + h.Path("config/beam/config.toml") + " (or run: rimokon setup)\n"
 	for _, args := range [][]string{
 		{"vol"}, {"vol", "20"}, {"tv", "vol"}, {"on"}, {"tv", "on"}, {"mute"}, {"play"}, {"status"},
 		{"youtube", video}, {"tv", "youtube"}, {"key", "up"}, {"tv", "bogus"}, {"off"}, {"tv", "host"}, {"tv", "status"}, {"tv"},

@@ -82,7 +82,7 @@ func TestFind(t *testing.T) {
 		t.Errorf("find --json: %q", out)
 	}
 	newFakeLog(t)
-	if out, err := find(); err != nil || out != "no HDMI-CEC adapter found (beam adapters lists /dev/cec* and USB-CEC adapters)\n" {
+	if out, err := find(); err != nil || out != "no HDMI-CEC adapter found (rimokon adapters lists /dev/cec* and USB-CEC adapters)\n" {
 		t.Errorf("none: %q %v", out, err)
 	}
 	if out, err := find("--json"); err != nil || out != "[]\n" {
@@ -90,7 +90,7 @@ func TestFind(t *testing.T) {
 	}
 	log = newFakeLog(t)
 	for _, args := range [][]string{{"x"}, {"--json", "x"}, {"--JSON"}} {
-		if _, err := find(args...); err == nil || err.Error() != "usage: beam tv find [--json]" {
+		if _, err := find(args...); err == nil || err.Error() != "usage: rimokon tv find [--json]" {
 			t.Errorf("find %q: %v", args, err)
 		}
 	}
@@ -177,7 +177,7 @@ func TestHost(t *testing.T) {
 		}
 	}
 	t.Setenv("CECTV_ADAPTER", "")
-	if _, err := host(driver("-x")); err == nil || err.Error() != "'-x' isn't an adapter cec-client knows; see: beam adapters" {
+	if _, err := host(driver("-x")); err == nil || err.Error() != "'-x' isn't an adapter cec-client knows; see: rimokon adapters" {
 		t.Errorf("bad: %v", err)
 	}
 	if err := driver("auto").ToolCommand(context.Background(), "dance", nil, &bytes.Buffer{}); err == nil {

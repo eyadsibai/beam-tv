@@ -15,11 +15,11 @@ import (
 
 const (
 	notifyTarget = "beam: notify --stdin needs an explicit, exact TV name (-t NAME)\n"
-	notifyUsage  = "lgtv: usage: beam tv notify <message> | --stdin\n"
+	notifyUsage  = "lgtv: usage: rimokon tv notify <message> | --stdin\n"
 	notifyText   = "lgtv: notification must be one non-blank line of printable UTF-8 text\n"
 	notifyLong   = "lgtv: notification must be at most 160 characters\n"
 	notifyOff    = "lgtv: the TV's screen is not on; no notification sent\n"
-	notifyPair   = "lgtv: not paired with the TV; pair it first with beam pair\n"
+	notifyPair   = "lgtv: not paired with the TV; pair it first with rimokon pair\n"
 )
 
 func TestNotifyStdinExactTarget(t *testing.T) {
@@ -202,7 +202,7 @@ func TestNotifyMissingTargetNeverFallsBack(t *testing.T) {
 	empty := contract.New(t)
 	empty.With("LGTV_HOST="+h.host).Beam("-t", "missing", "notify", "--stdin").
 		Want(2, "", notifyTarget)
-	empty.Beam("notify", "hello").Want(1, "", "lgtv: can't find the TV (LGwebOSTV.local); set LGTV_HOST\n")
+	empty.Beam("notify", "hello").Want(1, "", "beam: no TV is set up yet; run: rimokon setup\n")
 	if got := h.state(); got.Registrations != before.Registrations || len(got.Toasts) != 0 {
 		t.Error("missing notification target reached another TV")
 	}

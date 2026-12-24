@@ -160,7 +160,7 @@ func TestSpeakerJourneyPickSpeaker(t *testing.T) {
 	contains(t, r.Err, "no speaker called 'attic'")
 	r = h.Beam("sonos", "volume")
 	want(t, r.Code, 1)
-	contains(t, r.Err, "which speaker? beam -s <name> ... (den, kitchen)")
+	contains(t, r.Err, "which speaker? rimokon -s <name> ... (den, kitchen)")
 	vols(31, 27)
 }
 
@@ -196,10 +196,10 @@ func TestSpeakerJourneyBeamSonosOwnCommands(t *testing.T) {
 		args []string
 		err  string
 	}{
-		{[]string{"sonos"}, "usage: beam sonos volume [N]"},
+		{[]string{"sonos"}, "usage: rimokon sonos volume [N]"},
 		{[]string{"sonos", "volume", "-5"}, "usage: volume [0-100]"},
 		{[]string{"sonos", "relative_volume", "x"}, "usage: relative_volume <+/-N>"},
-		{[]string{"sonos", "mute", "maybe"}, "usage: beam sonos mute [on|off]"},
+		{[]string{"sonos", "mute", "maybe"}, "usage: rimokon sonos mute [on|off]"},
 	} {
 		before := len(h.den.State().Actions)
 		r := h.Beam(c.args...)
@@ -361,7 +361,7 @@ func TestSpeakerJourneySocoPassthrough(t *testing.T) {
 	must(t, os.Remove(h.Path("bin/sonos")))
 	r = h.Beam("sonos", "start")
 	want(t, r.Code, 1)
-	contains(t, r.Err, "beam sonos knows volume, relative_volume, mute, playback, state, play, pause, stop and track; for 'start', install soco-cli")
+	contains(t, r.Err, "rimokon sonos knows volume, relative_volume, mute, playback, state, play, pause, stop and track; for 'start', install soco-cli")
 	h.ok("sonos", "stop")
 	want(t, h.den.State().Playback, "STOPPED")
 }
@@ -444,22 +444,41 @@ func barView(status map[string]any) barSound {
 func TestSpeakerJourneyBarVolume(t *testing.T) {
 	h := newSpeakerJourney(t)
 	before := tvSound(h)
-	plugin := filepath.Join("..", "..", "..", "..", ".config/omarchy/plugins/eyad.beam")
-	service, err := os.ReadFile(filepath.Join(plugin, "Service.qml"))
-	must(t, err)
-	for _, line := range []string{
-		"sonos = parsed.speaker || parsed.sonos || {}",
-		"readonly property bool hasSonos: !!sonos.host",
-		"readonly property bool muted: hasSonos ? sonosMuted : tv.muted === true",
-		"readonly property var _reportedVolume: hasSonos ? sonos.volume : tv.volume",
-		"readonly property bool volumeReachable: hasSonos ? sonosReachable : tvOn",
-		`onTriggered: root.runVolume(["vol", String(root._volume)])`,
-		`runVolume([muted ? "mute" : "unmute"])`,
-	} {
-		contains(t, string(service), line)
+	plugin := filepath.Join("..", "..", "..", "..", ".config/omarchy/plugins/eyad.rimokon")
+	app := filepath.Join("..", "..", "..", "..", "apps", "linux")
+	for _, path := range []string{plugin, app} {
+		service, err := os.ReadFile(filepath.Join(path, "Service.qml"))
+		must(t, err)
+		for _, line := range []string{
+			"sonos = parsed.speaker || parsed.sonos || {}",
+			"readonly property bool hasSonos: !!sonos.host",
+			"readonly property var _reportedVolume: hasSonos ? sonos.volume : tv.volume",
+			"readonly property bool volumeReachable: hasSonos ? sonosReachable : tvOn",
+			"readonly property bool muted: _muted >= 0 ? _muted === 1 : (hasSonos ? sonosMuted : tv.muted === true)",
+			// A linked speaker follows its selected TV. A speaker-only home's
+			// delayed and queued edits instead retain that exact speaker.
+			`readonly property string standaloneSpeaker: !target && hasSonos ? String(sonos.id || "") : ""`,
+			"_volumeSpeakerFor = standaloneSpeaker",
+			`onTriggered: root.runVolume(["vol", String(root._volume)], root._volumeFor, root._volumeSpeakerFor)`,
+			`root.runVolume(next.args, next.target, next.speaker)`,
+			`volumeProcess.command = ["beam"].concat(speaker ? ["-s", "=" + speaker].concat(args) : targetedFor(name, args))`,
+			`function targetedFor(name, args) { return name ? ["-t", "=" + name].concat(args) : args }`,
+			// Both surfaces show an immediate mute change, but a refusal
+			// restores the reported value unless a newer mute was accepted.
+			"var next = !muted",
+			"_muted = next ? 1 : 0",
+			`runVolume([next ? "mute" : "unmute"])`,
+			`root.rollbackVolume(volumeProcess.args, volumeProcess.forTarget, volumeProcess.forSpeaker)`,
+			"if (name !== target || speaker !== standaloneSpeaker) return",
+			"if (!here || !isMute(pending.args[0])) _muted = -1",
+		} {
+			if !strings.Contains(string(service), line) {
+				t.Errorf("%s/Service.qml does not contain %q", path, line)
+			}
+		}
+		contains(t, strings.ReplaceAll(string(service), "'", `"`), `command: ["beam", "status", "--json"]`)
 	}
-	contains(t, strings.ReplaceAll(string(service), "'", `"`), `command: ["beam", "status", "--json"]`)
-	remote, err := os.ReadFile(filepath.Join(plugin, "RemoteWindow.qml"))
+	remote, err := os.ReadFile(filepath.Join(app, "RemoteWindow.qml"))
 	must(t, err)
 	contains(t, string(remote), "win.svc.volume")
 	want(t, barView(h.statusJSON()), barSound{true, "Sonos", true, false, 25})

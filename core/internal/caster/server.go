@@ -129,7 +129,7 @@ func (e *CannotListen) Error() string {
 	} else {
 		text += ": " + e.holder.String() + " has the port. Stop it"
 	}
-	return text + ", or set DLNA_PORT to a free port and run: cast quit; beam firewall"
+	return text + ", or set DLNA_PORT to a free port and run: cast quit; rimokon firewall"
 }
 
 func (e *CannotListen) Unwrap() error { return e.Err }

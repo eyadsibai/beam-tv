@@ -17,6 +17,7 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 	proc "github.com/eyadsibai/beam-tv/core/internal/shared/command"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/naming"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/netdial"
 	"github.com/eyadsibai/beam-tv/core/internal/web"
 )
@@ -25,7 +26,7 @@ import (
 // listens on, and what it prints. It starts with the settings in its environment, as all that beam
 // runs does, but for the current TV and speaker: its commands find those for themselves.
 
-const webUsage = "usage: beam web [-h] [--host HOST] [--port PORT] [--new-token]\n"
+const webUsage = "usage: rimokon web [-h] [--host HOST] [--port PORT] [--new-token]\n"
 
 const webHelp = webUsage + `
 A remote for phones and tablets on your network.
@@ -91,7 +92,7 @@ func port(s string) (int, error) {
 func (b *beam) webFirst(args []string) (code int, done bool) {
 	o, err := parseWeb(args)
 	if err != nil {
-		fmt.Fprintf(b.stderr, "%sbeam web: error: %s\n", webUsage, err)
+		fmt.Fprintf(b.stderr, "%s%s web: error: %s\n", webUsage, naming.Command(), err)
 		b.logErr = "wrong options"
 		return 2, true
 	}
@@ -122,7 +123,7 @@ func (b *beam) web(ctx context.Context, tv string, args []string) int {
 	}
 	l, err := net.Listen("tcp", net.JoinHostPort(host, strconv.Itoa(o.port)))
 	if err != nil && !webRunsAt(host, o.port) {
-		fmt.Fprintf(b.stderr, "beam web: can't listen on %s:%d (%s); try --port\n", host, o.port, proc.Why(err))
+		fmt.Fprintf(b.stderr, "%s web: can't listen on %s:%d (%s); try --port\n", naming.Command(), host, o.port, proc.Why(err))
 		b.logErr = "can't listen: " + proc.Why(err)
 		return 1
 	}
@@ -141,7 +142,7 @@ func (b *beam) web(ctx context.Context, tv string, args []string) int {
 		if o.newToken {
 			now = ": it takes only this new link now, and every phone is signed out."
 		}
-		fmt.Fprintln(b.stdout, "beam web is already running"+now)
+		fmt.Fprintln(b.stdout, "rimokon web is already running"+now)
 		b.showLink(ctx, link, "")
 		return 0
 	}
@@ -157,7 +158,7 @@ func (b *beam) web(ctx context.Context, tv string, args []string) int {
 				"  sudo ufw allow from 192.168.1.0/24 to any port %d proto tcp\n\n", o.port)
 		}
 		if err := <-served; err != nil {
-			return b.die("beam web stopped: " + err.Error())
+			return b.die("rimokon web stopped: " + err.Error())
 		}
 		return 0
 	})
@@ -197,7 +198,7 @@ func (b *beam) showLink(ctx context.Context, link, stops string) {
 	}
 	fmt.Fprint(b.stdout, "Keep the link to yourself: it's the key to the remote. On the phone, add the page to\n"+
 		"the home screen. To send pages from a browser, paste it into the Send to TV extension.\n"+
-		"`beam web --new-token` signs every phone and browser out."+stops+"\n\n")
+		"`rimokon web --new-token` signs every phone and browser out."+stops+"\n\n")
 }
 
 // lanAddress is the address that other devices on the network reach this computer at.

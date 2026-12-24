@@ -33,7 +33,7 @@ func OfflinePlan(ctx context.Context, snapshot config.DispatchSettings, tv *conf
 	plan := planning.New("cast")
 	inputs, flags, to, all, err := playOptions(args)
 	if err != nil || len(inputs) != 1 && !flags["--stdin"] {
-		plan.Refuse("use beam cast --plan with one file or link and valid cast options")
+		plan.Refuse("use rimokon cast --plan with one file or link and valid cast options")
 		return plan, 2
 	}
 	var targets []Target

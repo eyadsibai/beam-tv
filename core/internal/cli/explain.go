@@ -11,7 +11,7 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 )
 
-const explainHelp = `beam explain [--json] <command...>
+const explainHelp = `rimokon explain [--json] <command...>
 Show the TV or speaker a command would go to and why, without running it.
 Use the same TV names, -t, -s and environment overrides as a normal command.
 The plan marks what cannot be known from settings alone. Arguments and
@@ -44,14 +44,14 @@ func (b *beam) explain(args []string, positional string) int {
 func (b *beam) makeExplainPlan(args []string, positional string) (planning.Plan, int) {
 	plan := planning.New("unknown")
 	if positional != "" && safeScene(positional) {
-		plan.Refuse("TV selector also names a scene; use -t TV with beam explain")
+		plan.Refuse("TV selector also names a scene; use -t TV with rimokon explain")
 		return plan, 2
 	}
 	snapshot, err := config.ReadDispatchSettings()
 	if err != nil {
 		var legacy config.LegacyConfig
 		if errors.As(err, &legacy) {
-			plan.Refuse("settings need migration; run beam settings migrate")
+			plan.Refuse("settings need migration; run rimokon settings migrate")
 			return plan, config.LegacyConfigExit
 		}
 		// A parse error can quote an entire secret-bearing value.
@@ -62,6 +62,10 @@ func (b *beam) makeExplainPlan(args []string, positional string) (planning.Plan,
 			return plan, 2
 		}
 		return plan, 1
+	}
+
+	if alert, code, ok := b.explainAlert(args, positional, snapshot); ok {
+		return alert, code
 	}
 
 	// The real option parser already handles aliases and precedence.

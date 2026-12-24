@@ -60,6 +60,7 @@ type status struct {
 	at, length float64
 	runs       time.Time
 	upTo       time.Duration
+	pace       float64 // seconds of it in one (seekPace)
 }
 
 // runOn is the furthest a status goes on from where the TV was last seen, while the next look
@@ -72,16 +73,16 @@ func (s *status) as(now time.Time) *py.Object {
 		return s.State
 	}
 	o := &py.Object{Keys: slices.Clone(s.State.Keys), Vals: maps.Clone(s.State.Vals)}
-	return o.Set("position", int(runsOn(s.at, s.runs, s.length, now, s.upTo)))
+	return o.Set("position", int(runsOn(s.at, s.runs, s.length, now, s.upTo, s.pace)))
 }
 
 // runsOn is where a video is at now that was at at when runs, its clock running on: up to upTo
-// later (0: runOn), and no further than length (0: not known).
-func runsOn(at float64, runs time.Time, length float64, now time.Time, upTo time.Duration) float64 {
+// later (0: runOn), at pace, and no further than length (0: not known).
+func runsOn(at float64, runs time.Time, length float64, now time.Time, upTo time.Duration, pace float64) float64 {
 	if upTo <= 0 {
 		upTo = runOn
 	}
-	at += min(max(0, now.Sub(runs)), upTo).Seconds()
+	at += min(max(0, now.Sub(runs)), upTo).Seconds() * pace
 	if length > 0 {
 		at = min(at, length)
 	}
@@ -292,10 +293,10 @@ func (s *Service) listen() error {
 }
 
 // reachable says whether clients can get to this service, once it has made its socket again if
-// that was cleaned away, and has the lock again if that was. taken: another service has its
-// place. When it's neither, as with a runtime folder that went at a logout and that only the
-// system can make again, it may be better later.
-func (s *Service) reachable() (ok, taken bool) {
+// that was cleaned away and again is set, and has the lock again if that was. taken: another service
+// has its place. When it's neither, as with a runtime folder that went at a logout and that only
+// the system can make again, it may be better later.
+func (s *Service) reachable(again bool) (ok, taken bool) {
 	if now, err := os.Stat(lockIn(s.dir)); err != nil || !os.SameFile(now, s.lock) {
 		if dir, err := runtime.Dir("cast"); err != nil || dir != s.dir { // it makes the folder, if it may
 			return false, false
@@ -315,7 +316,7 @@ func (s *Service) reachable() (ok, taken bool) {
 		same := os.SameFile(now, s.mine)
 		return same, !same
 	}
-	if !errors.Is(err, os.ErrNotExist) || s.listen() != nil {
+	if !again || !errors.Is(err, os.ErrNotExist) || s.listen() != nil {
 		return false, false
 	}
 	s.log.line("INFO", "its socket was gone; it made another")
@@ -356,6 +357,9 @@ func (s *Service) loop() {
 			continue
 		case a := <-s.actions:
 			err := s.safely(a.what, a.do)
+			if s.ending.Load() {
+				return // it was endUnlessOn: what came after it isn't begun
+			}
 			s.publish()
 			if a.reply != nil {
 				r := py.NewObject()
@@ -381,7 +385,7 @@ func (s *Service) loop() {
 			idleSince = time.Now()
 			// A client that asks whether there's a service has the lock for a moment: look again.
 			// The video goes on while nobody else is here
-			if _, is := s.reachable(); !is {
+			if _, is := s.reachable(true); !is {
 				taken = 0
 			} else {
 				taken++
@@ -417,7 +421,7 @@ func (s *Service) loop() {
 			return
 		}
 		if _, err := os.Stat(s.socket()); err == nil {
-			if ok, _ := s.reachable(); ok {
+			if ok, _ := s.reachable(false); ok { // it may have gone since that look
 				continue
 			}
 		}
@@ -434,13 +438,23 @@ func (s *Service) end() {
 	s.safely("quit", func() error { s.player.End(); return nil })
 }
 
+// endUnlessOn ends the service if nothing is playing or paused. It's one of the player's commands,
+// so nothing starts between the look and the end.
+func (s *Service) endUnlessOn() error {
+	if st := s.player.Status(); active(st.doing()) {
+		return refusal("something is playing or paused")
+	}
+	s.end()
+	return nil
+}
+
 // safely does one thing of the player's. What goes wrong in it is logged, and the service goes
 // on, the video with it.
 func (s *Service) safely(what string, do func() error) (err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			s.log.crash(what, r, debug.Stack())
-			err = errors.New("something went wrong in Beam; see: beam logs")
+			err = errors.New("something went wrong in Rimokon; see: rimokon logs")
 		}
 	}()
 	err = do()
@@ -526,7 +540,7 @@ func (s *Service) serve(c net.Conn) {
 		say(py.NewObject().Set("ok", true).Set("state", st.as(time.Now())))
 	case cmd == "watch":
 		s.watch(c)
-	case cmd == "quit":
+	case cmd == "quit" && py.AsObject(req.Get("opts")).Get("unless_on") != true:
 		s.stop()
 		io.Copy(io.Discard, c) // it answers by ending
 	default:
@@ -534,11 +548,15 @@ func (s *Service) serve(c net.Conn) {
 		if opts == nil {
 			opts = py.NewObject()
 		}
+		do := func() error { return s.do(cmd, args, opts) }
+		if cmd == "quit" {
+			do = s.endUnlessOn
+		}
 		reply := make(chan *py.Object, 1)
 		late := time.After(s.replyWait)
 		r := py.NewObject()
 		select {
-		case s.actions <- action{what: cmd, reply: reply, do: func() error { return s.do(cmd, args, opts) }}:
+		case s.actions <- action{what: cmd, reply: reply, do: do}:
 		case <-late: // nor is it done later, when its client has given up
 			if !s.ending.Load() {
 				say(r.Set("error", "the background service is busy; try again").Set("state", s.last.Load().State))

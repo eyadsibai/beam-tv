@@ -234,7 +234,7 @@ final class Caster: ObservableObject {
         // (by scalar: "\r\n" is one Character, which contains("\n") wouldn't find)
         if targets.contains(where: { path in path.unicodeScalars.contains { $0 == "\n" || $0 == "\r" } }) {
             store.newAction()
-            error = "A file name with a line break in it can't be cast from here; use beam cast in Terminal"
+            error = "A file name with a line break in it can't be cast from here; use rimokon cast in Terminal"
             return
         }
         command(args + ["--stdin"], input: targets.joined(separator: "\n") + "\n")

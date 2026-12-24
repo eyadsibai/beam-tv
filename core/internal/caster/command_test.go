@@ -92,7 +92,7 @@ func TestWordsAsThePythonCast(t *testing.T) {
 			got = strings.Replace(got, helpNow, helpWas, 1)
 			want = strings.Replace(want, "or its line says cast=", "or its TV table has a cast field", 1)
 			want = strings.Replace(want, "cast seek <secs|H:MM:SS|+N|-N>  jump", "cast seek <secs|M:SS|H:MM:SS|+N|-N>\n                                  jump", 1)
-			want = strings.Replace(want, "\n\n  cast play <file|dir|url>...", "\n\n  beam cast --plan [--json] <file> [--to A,B | --all]\n                                  preview media playback decisions offline\n\n  cast play <file|dir|url>...", 1)
+			want = strings.Replace(want, "\n\n  cast play <file|dir|url>...", "\n\n  rimokon cast --plan [--json] <file> [--to A,B | --all]\n                                  preview media playback decisions offline\n\n  cast play <file|dir|url>...", 1)
 		}
 		if got != want {
 			t.Errorf("cast %q %q %q\nGo:     %s\nPython: %s", args, env, stdin, got, want)
@@ -141,11 +141,11 @@ func TestVideoListingErrors(t *testing.T) {
 		exit               int
 		withVideo          bool
 	}{
-		{name: "unavailable", exit: 2, why: "beam videos failed"},
-		{name: "with valid JSON", exit: 7, withVideo: true, why: "beam videos failed"},
+		{name: "unavailable", exit: 2, why: "rimokon videos failed"},
+		{name: "with valid JSON", exit: 7, withVideo: true, why: "rimokon videos failed"},
 		{name: "empty library", listing: "[]\n"},
 		{name: "empty stdout"},
-		{name: "invalid JSON", listing: "unexpected listing\n", why: "beam videos didn't give a list"},
+		{name: "invalid JSON", listing: "unexpected listing\n", why: "rimokon videos didn't give a list"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newHome(t)
@@ -203,7 +203,7 @@ echo picture > "$out"
 					t.Errorf("cast %s created an error file on success: %v", word, err)
 				}
 			}
-			log, err := os.ReadFile(h.path("state/beam/beam.log"))
+			log, err := os.ReadFile(h.path("state/rimokon/beam.log"))
 			if err != nil || strings.Contains(string(log), private) {
 				t.Errorf("listing diagnostics in beam.log: %q, %v", log, err)
 			}
@@ -241,7 +241,7 @@ func thumbOf(t *testing.T, path, cache string) string {
 		t.Fatal(err)
 	}
 	sum := sha1.Sum([]byte(path + "\x00" + strconv.FormatInt(st.Size(), 10) + "\x00" + strconv.FormatInt(st.ModTime().UnixNano(), 10)))
-	return filepath.Join(cache, "beam", "thumbs", hex.EncodeToString(sum[:])+".jpg")
+	return filepath.Join(cache, "rimokon", "thumbs", hex.EncodeToString(sum[:])+".jpg")
 }
 
 // shelf is a library with one season in it.
@@ -360,9 +360,9 @@ func TestWhereTheTVIs(t *testing.T) {
 		{"exit 1", "den", "ANDROIDTV_HOST=192.0.2.60", "192.0.2.60", ""},
 		{"echo 192.0.2.50", "living", "ANDROIDTV_HOST=192.0.2.60", "192.0.2.50", ""},
 		{"exit 1", "den", "CAST_HOST=192.0.2.70", "192.0.2.70", ""},
-		{"exit 1", "nest", "", "", no + "'nest'; is it on? (`beam tvs` lists them)"},
+		{"exit 1", "nest", "", "", no + "'nest'; is it on? (`rimokon tvs` lists them)"},
 		{"echo 'beam: no beam-core' >&2; echo >&2; echo 'beam: get Go' >&2; exit 1", "living", "", "", no + "'living': no beam-core; get Go"},
-		{"", "living", "", "", no + "'living': can't run beam (No such file or directory)"},
+		{"", "living", "", "", no + "'living': can't run rimokon (No such file or directory)"},
 		{"exit 1", "", "", "", ""}, // whichever the service has
 	} {
 		path := h.path("bin")
@@ -411,8 +411,8 @@ func TestInBeamsLog(t *testing.T) {
 	t.Parallel()
 	h := newHome(t)
 	log := func() string {
-		data, _ := os.ReadFile(h.path("state/beam/beam.log"))
-		os.Remove(h.path("state/beam/beam.log"))
+		data, _ := os.ReadFile(h.path("state/rimokon/beam.log"))
+		os.Remove(h.path("state/rimokon/beam.log"))
 		return string(data)
 	}
 	gone := "play"

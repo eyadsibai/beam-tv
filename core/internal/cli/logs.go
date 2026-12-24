@@ -16,11 +16,12 @@ import (
 
 	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/naming"
 )
 
 const (
-	logUsage  = "usage: beam log COMPONENT DEBUG|INFO|WARN|ERROR --stdin | MESSAGE..."
-	logsUsage = "usage: beam logs [-n N] [-f] [--component NAME] [--level DEBUG|INFO|WARN|ERROR] | " +
+	logUsage  = "usage: rimokon log COMPONENT DEBUG|INFO|WARN|ERROR --stdin | MESSAGE..."
+	logsUsage = "usage: rimokon logs [-n N] [-f] [--component NAME] [--level DEBUG|INFO|WARN|ERROR] | " +
 		"--bundle [FILE] [--keep-ips] | --debug-on | --debug-off | --path"
 	logLineMax = 4096 // characters read of a line on stdin: more than beamlog looks at
 )
@@ -185,7 +186,7 @@ func (b *beam) logs(args []string) int {
 	if a.bundle {
 		out, err := beamlog.Bundle(a.out, a.keepIPs)
 		if err != nil {
-			fmt.Fprintf(b.stderr, "beam: %v\n", err)
+			fmt.Fprintf(b.stderr, "%s: %v\n", naming.Command(), err)
 			return 2
 		}
 		fmt.Fprintf(b.stdout, "wrote %s: look it over, then attach it\n", out)

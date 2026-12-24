@@ -26,103 +26,156 @@ func indentedBlock(t *testing.T, text, start string) string {
 }
 
 func TestStatusError_OnlyTheMigrationDiagnosticIsShown(t *testing.T) {
-	service := qml(t, "Service")
-	process := indentedBlock(t, service, "  Process {\n    id: statusProcess\n")
-	contains(t, process, "stderr: StdioCollector { waitForEnd: true }",
-		"else root.statusFailure(code)",
-		`root.logFailure(command, code, "")`,
-		"root.applyStatus(statusOut.text)")
-	failure := indentedBlock(t, service, "  function statusFailure(code) {")
-	contains(t, failure, `lastError = code === 78 ? strings.t("service.migrationRequired") : strings.t("service.statusFailed")`)
-	excludes(t, failure, "text.trim()", "beam settings migrate")
+	for _, folder := range folders() {
+		t.Run(folder.name, func(t *testing.T) {
+			service := folder.qml(t, "Service")
+			process := indentedBlock(t, service, "  Process {\n    id: statusProcess\n")
+			// stderr is read only to tell a TV no longer set up from other failures; never shown
+			matches(t, process, `stderr: StdioCollector \{ (id: statusErr; )?waitForEnd: true \}`)
+			excludes(t, service, "= statusErr.text", "lastError = String(statusErr")
+			contains(t, process, "else root.statusFailure(code)",
+				`root.logFailure(command, code, "")`,
+				"root.applyStatus(statusOut.text)")
+			failure := indentedBlock(t, service, "  function statusFailure(code) {")
+			contains(t, failure, `lastError = code === 78 ? strings.t("service.migrationRequired") : strings.t("service.statusFailed")`)
+			excludes(t, failure, "text.trim()", "rimokon settings migrate")
+		})
+	}
 }
 
 func TestStatusError_OnlyMigrationSlowsPolling(t *testing.T) {
-	failure := indentedBlock(t, qml(t, "Service"), "  function statusFailure(code) {")
-	matches(t, failure, `(?s)if \(code === 78\) \{\s*migrationPending = true\s+missedPolls = Math.min\(missedPolls \+ 1, 5\)\s*\}`)
-	equal(t, "backoff updates", strings.Count(failure, "missedPolls ="), 1)
+	for _, folder := range folders() {
+		t.Run(folder.name, func(t *testing.T) {
+			failure := indentedBlock(t, folder.qml(t, "Service"), "  function statusFailure(code) {")
+			matches(t, failure, `(?s)if \(code === 78\) \{\s*migrationPending = true\s+missedPolls = Math.min\(missedPolls \+ 1, 5\)\s*\}`)
+			equal(t, "backoff updates", strings.Count(failure, "missedPolls ="), 1)
+		})
+	}
 }
 
+// The windows live in the Linux app; the bar's panel opens them.
 func TestStatusError_RemoteAndCastLocalizeMigration(t *testing.T) {
-	remote := qml(t, "RemoteWindow")
+	remote := appQML(t, "RemoteWindow")
 	matches(t, remote, `(?s)if \(code === 78\) \{.*?reconnect\.stop\(\)\s+win\.error = strings\.t\("service.migrationRequired"\)\s+return\s*\}`)
-	cast := qml(t, "CastWindow")
+	cast := appQML(t, "CastWindow")
 	matches(t, cast, `(?s)if \(code === 78\) \{\s*restartWatch\.stop\(\)\s+win\.cs = \(\{ state: "error", message: strings\.t\("service.migrationRequired"\),[^\n]+\}\)\s+return\s*\}`)
 }
 
 func TestTranslation_MigrationInstructionsInEveryLanguage(t *testing.T) {
-	for _, lang := range []string{"en", "ar"} {
-		t.Run(lang, func(t *testing.T) {
-			instruction, ok := catalog(t, lang)["service.migrationRequired"].(string)
-			if !ok {
-				t.Fatal("missing localized migration instruction")
-			}
-			contains(t, instruction, "beam settings migrate", "beam settings migrate --print")
-		})
-	}
-}
-
-func TestStatusError_MigrationStopsBackgroundWorkersUntilStatusSucceeds(t *testing.T) {
-	service := qml(t, "Service")
-	contains(t, service, "property bool migrationPending: false",
-		"pollIntervalSec: fastPolling && !migrationPending ? 5")
-	failure := indentedBlock(t, service, "  function statusFailure(code) {")
-	contains(t, failure, "migrationPending = true")
-	status := indentedBlock(t, service, "  function applyStatus(text) {")
-	contains(t, status, "migrationPending = false")
-	for _, name := range []string{"mprisProcess", "castWatch"} {
-		t.Run(name, func(t *testing.T) {
-			process := indentedBlock(t, service, "  Process {\n    id: "+name+"\n")
-			contains(t, lineWith(t, process, "running:"), "!root.migrationPending")
-			matches(t, process, `(?s)if \(code === 78\) \{\s*root\.migrationPending = true.*?return\s*\}`)
-			contains(t, process, "if (root.migrationPending) return")
-		})
-	}
-	contains(t, service, "return root.watchCast && !root.migrationPending")
-}
-
-func TestActionError_TheStatusLeavesAnActionsErrorBe(t *testing.T) {
-	status := indentedBlock(t, qml(t, "Service"), "  function applyStatus(text) {")
-	clear := regexp.MustCompile(`\blastError = ""`)
-	for _, line := range strings.Split(status, "\n") {
-		if clear.MatchString(line) {
-			contains(t, line, "!errorHold.running")
+	for _, folder := range folders() {
+		for _, lang := range []string{"en", "ar"} {
+			t.Run(folder.name+"/"+lang, func(t *testing.T) {
+				instruction, ok := folder.catalog(t, lang)["service.migrationRequired"].(string)
+				if !ok {
+					t.Fatal("missing localized migration instruction")
+				}
+				contains(t, instruction, "rimokon settings migrate", "rimokon settings migrate --print")
+			})
 		}
 	}
 }
 
+// The bar runs the media keys (mpris); the app follows the caster (castWatch).
+func TestStatusError_MigrationStopsBackgroundWorkersUntilStatusSucceeds(t *testing.T) {
+	workers := map[string][]string{"bar": {"mprisProcess"}, "app": {"castWatch"}}
+	for _, folder := range folders() {
+		t.Run(folder.name, func(t *testing.T) {
+			service := folder.qml(t, "Service")
+			contains(t, service, "property bool migrationPending: false",
+				"pollIntervalSec: fastPolling && !migrationPending ? 5")
+			failure := indentedBlock(t, service, "  function statusFailure(code) {")
+			contains(t, failure, "migrationPending = true")
+			status := indentedBlock(t, service, "  function applyStatus(text) {")
+			contains(t, status, "migrationPending = false")
+			for _, name := range workers[folder.name] {
+				t.Run(name, func(t *testing.T) {
+					process := indentedBlock(t, service, "  Process {\n    id: "+name+"\n")
+					contains(t, lineWith(t, process, "running:"), "!root.migrationPending")
+					matches(t, process, `(?s)if \(code === 78\) \{\s*root\.migrationPending = true.*?return\s*\}`)
+					contains(t, process, "if (root.migrationPending) return")
+				})
+			}
+		})
+	}
+	contains(t, appQML(t, "Service"), "return root.watchCast && !root.migrationPending")
+}
+
+func TestActionError_TheStatusLeavesAnActionsErrorBe(t *testing.T) {
+	for _, folder := range folders() {
+		t.Run(folder.name, func(t *testing.T) {
+			status := indentedBlock(t, folder.qml(t, "Service"), "  function applyStatus(text) {")
+			clear := regexp.MustCompile(`\blastError = ""`)
+			for _, line := range strings.Split(status, "\n") {
+				if clear.MatchString(line) {
+					contains(t, line, "!errorHold.running")
+				}
+			}
+		})
+	}
+}
+
 func TestActionError_AnActionsFailureIsHeldFor8Seconds(t *testing.T) {
-	service := qml(t, "Service")
-	matches(t, service, `Timer \{ id: errorHold; interval: 8000;`)
-	contains(t, indentedBlock(t, service, "  function holdError(text) {"), "errorHold.restart()")
+	for _, folder := range folders() {
+		t.Run(folder.name, func(t *testing.T) {
+			service := folder.qml(t, "Service")
+			matches(t, service, `Timer \{ id: errorHold; interval: 8000;`)
+			contains(t, indentedBlock(t, service, "  function holdError(text) {"), "errorHold.restart()")
+		})
+	}
 }
 
 func TestActionError_AHeldErrorsTimerLeavesANewerErrorBe(t *testing.T) {
-	service := qml(t, "Service")
-	matches(t, indentedBlock(t, service, "  function holdError(text) {"), `\bheldError = text\b`)
-	matches(t, service, `Timer \{ id: errorHold; interval: 8000; onTriggered: if \(!actionProcess\.running && root\.lastError === root\.heldError\) root\.lastError = "" \}`)
-	for _, name := range []string{"actionProcess", "youtubeProcess", "volumeProcess"} {
-		t.Run(name, func(t *testing.T) {
-			exited := suffix(t, indentedBlock(t, service, "  Process {\n    id: "+name+"\n"), "onExited")
-			rejects(t, exited, `root\.lastError =`)
-			contains(t, exited, "root.holdError(")
+	for _, folder := range folders() {
+		t.Run(folder.name, func(t *testing.T) {
+			service := folder.qml(t, "Service")
+			matches(t, indentedBlock(t, service, "  function holdError(text) {"), `\bheldError = text\b`)
+			matches(t, service, `Timer \{ id: errorHold; interval: 8000; onTriggered: if \(!actionProcess\.running && root\.lastError === root\.heldError\) root\.lastError = "" \}`)
+			processes := []string{"actionProcess", "volumeProcess"}
+			if folder.name == "app" {
+				processes = append(processes, "youtubeProcess")
+			}
+			for _, name := range processes {
+				t.Run(name, func(t *testing.T) {
+					exited := suffix(t, indentedBlock(t, service, "  Process {\n    id: "+name+"\n"), "onExited")
+					rejects(t, exited, `root\.lastError =`)
+					contains(t, exited, "root.holdError(")
+				})
+			}
 		})
 	}
 }
 
 func TestActionError_TheNextActionClearsIt(t *testing.T) {
-	service := qml(t, "Service")
-	for _, start := range []string{"  function run(args, label, kind) {", "  function playYouTubeLink(link) {", "  function runVolume(args) {", "  function castInput(args, targets) {"} {
-		t.Run(strings.TrimSpace(start), func(t *testing.T) {
-			body := indentedBlock(t, service, start)
-			contains(t, body, "errorHold.stop()")
-			matches(t, body, `\blastError = ""`)
+	for _, folder := range folders() {
+		t.Run(folder.name, func(t *testing.T) {
+			service := folder.qml(t, "Service")
+			starts := []string{"  function run(args, label, kind", "  function runVolume(args, forTarget, forSpeaker) {"}
+			if folder.name == "app" {
+				starts = append(starts, "  function playYouTubeLink(link) {", "  function castInput(args, targets) {")
+			}
+			for _, start := range starts {
+				t.Run(strings.TrimSpace(start), func(t *testing.T) {
+					body := indentedBlock(t, service, start)
+					contains(t, body, "errorHold.stop()")
+					matches(t, body, `\blastError = ""`)
+				})
+			}
 		})
 	}
 }
 
 func TestActionError_CastInputHoldsTheLineBreakError(t *testing.T) {
-	matches(t, indentedBlock(t, qml(t, "Service"), "  function castInput(args, targets) {"), `root\.holdError\(strings\.t\("service\.castLineBreak"\)\)\s*\n\s*return`)
+	matches(t, indentedBlock(t, appQML(t, "Service"), "  function castInput(args, targets) {"), `root\.holdError\(strings\.t\("service\.castLineBreak"\)\)\s*\n\s*return`)
+}
+
+// A jump the TV refuses (#782) shows in the caster's window. Any other command goes on by itself.
+func TestActionError_ARefusedJumpShows(t *testing.T) {
+	service := appQML(t, "Service")
+	start := indentedBlock(t, service, "  function castCmd(args) {")
+	contains(t, start, `args[0] !== "seek" && args[0] !== "prev"`, "errorHold.stop()", "jumpJob.createObject(")
+	matches(t, start, `\blastError = ""`)
+	job := indentedBlock(t, service, "  Component {\n    id: jumpJob\n")
+	contains(t, job, "root.holdError(lines[lines.length - 1] ||", "root.logFailure(command, code, jumpErr.text)", "destroy()")
 }
 
 func swiftFunction(t *testing.T, text, name string) string {
@@ -156,4 +209,11 @@ func TestActionError_MacOSRemoteActionsClearThePreviousError(t *testing.T) {
 	contains(t, remote, "session.store = store")
 	matches(t, remote, `store\.newAction\(\)\s+Shell\.fire\("beam", store\.tvArgs\(\["tv", "peek"\]\)`)
 	contains(t, read(t, contract.Repo("macos", "Sources", "Beam", "BeamApp.swift")), "Caster(store: store)")
+}
+
+// A window the panel can't open because the settings need converting says so in the
+// panel's language, not in beam's English stderr.
+func TestStatusError_PanelWindowLocalizesMigration(t *testing.T) {
+	problem := indentedBlock(t, qml(t, "Panel"), "  function problemFor(code, err) {")
+	matches(t, problem, `if \(code === 78\) return strings\.t\("service\.migrationRequired"\)\n`)
 }

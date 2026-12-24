@@ -23,6 +23,7 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/naming"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/runtime"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/term"
 )
@@ -49,7 +50,7 @@ func Main(args []string, library Library, play func(s *Service, stateDir string)
 	// The compatibility executable cannot plan; don't log, start a service,
 	// or send a command that the caller believed would be read-only.
 	if HasPlanFlag(args) {
-		fmt.Fprintln(os.Stderr, "cast: --plan is only available as beam cast --plan FILE")
+		fmt.Fprintln(os.Stderr, "cast: --plan is only available as rimokon cast --plan FILE")
 		return 2
 	}
 	word := "(no arguments)"
@@ -416,7 +417,7 @@ type noTV string
 // Error has beam's own words, which say what to do (what to install, or to set up).
 func (e noTV) Error() string {
 	if e == "" {
-		return "; is it on? (`beam tvs` lists them)"
+		return "; is it on? (`rimokon tvs` lists them)"
 	}
 	return ": " + string(e)
 }
@@ -456,7 +457,7 @@ func tvHost(ctx context.Context, name string) (string, error) {
 	cmd.Stderr = &said
 	out, err := cmd.Output()
 	if limited.Err() != nil {
-		return "", noTV("beam tv host took more than 15 s")
+		return "", noTV("rimokon tv host took more than 15 s")
 	}
 	if cmd.Process == nil {
 		why := err.Error()
@@ -467,7 +468,7 @@ func tvHost(ctx context.Context, name string) (string, error) {
 		if errno != 0 || errors.As(err, &errno) {
 			why = py.Strerror(errno)
 		}
-		return "", noTV("can't run beam (" + why + ")")
+		return "", noTV("can't run rimokon (" + why + ")")
 	}
 	if host := py.Strip(string(out)); host != "" {
 		return host, nil
@@ -475,7 +476,7 @@ func tvHost(ctx context.Context, name string) (string, error) {
 	var lines []string
 	for _, l := range strings.Split(said.String(), "\n") {
 		if py.Strip(l) != "" {
-			lines = append(lines, strings.TrimPrefix(l, "beam: "))
+			lines = append(lines, strings.TrimPrefix(strings.TrimPrefix(l, naming.New+": "), naming.Old+": "))
 		}
 	}
 	why := []rune(strings.Join(lines, "; "))
@@ -540,7 +541,7 @@ func usesCast(tv *config.Dict) bool {
 func groupNames(s *config.Dict, to *string) ([]string, map[string]*config.Dict, error) {
 	names, known := config.TVs(s)
 	if len(names) == 0 {
-		return nil, nil, errors.New("no TVs are set up yet; run: beam setup")
+		return nil, nil, errors.New("no TVs are set up yet; run: rimokon setup")
 	}
 	if to != nil {
 		var words []string
@@ -680,12 +681,12 @@ func localVideos() ([]any, error) {
 	}
 	if r.code != 0 {
 		// A failed listing may contain partial results or private diagnostics.
-		return nil, errors.New("beam videos failed")
+		return nil, errors.New("rimokon videos failed")
 	}
 	v, err := py.LoadText([]byte(r.out))
 	rows, ok := v.([]any)
 	if r.out != "" && (err != nil || !ok) {
-		return nil, errors.New("beam videos didn't give a list")
+		return nil, errors.New("rimokon videos didn't give a list")
 	}
 	return rows, nil
 }
@@ -703,7 +704,7 @@ func (c *command) videos() error {
 	for _, row := range rows {
 		v := py.AsObject(row)
 		if v == nil {
-			return errors.New("beam videos didn't give a list")
+			return errors.New("rimokon videos didn't give a list")
 		}
 		path := text(v.Get("path"))
 		at, length := savedPlace(py.AsObject(positions.Get(path)))
@@ -735,11 +736,7 @@ func thumbPath(path string) string {
 		return ""
 	}
 	sum := sha1.Sum(fmt.Appendf(nil, "%s\x00%d\x00%d", path, st.Size(), st.ModTime().UnixNano()))
-	base := os.Getenv("XDG_CACHE_HOME")
-	if base == "" {
-		base = py.ExpandUser("~/.cache")
-	}
-	return filepath.Join(base, "beam", "thumbs", hex.EncodeToString(sum[:])+".jpg")
+	return filepath.Join(config.CacheDir(), "thumbs", hex.EncodeToString(sum[:])+".jpg")
 }
 
 // thumbs makes the pictures that are missing, and prints each video that has one as it goes: as

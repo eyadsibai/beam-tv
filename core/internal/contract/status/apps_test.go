@@ -116,7 +116,7 @@ func TestApps_OtherKinds(t *testing.T) {
 		tv   string
 		want []string
 	}{{"box", three("this TV is for casting only")}, {"desk", three("HDMI-CEC can't open apps")},
-		{"bed", []string{"com.netflix.ninja", "not an app Beam knows on Android TV; add its package name to apps in config.toml",
+		{"bed", []string{"com.netflix.ninja", "not an app Rimokon knows on Android TV; add its package name to apps in config.toml",
 			"com.amazon.amazonvideo.livingroom"}}} {
 		if got := h.reasons(c.tv); !slices.Equal(got, c.want) {
 			t.Errorf("%s: %q, want %q", c.tv, got, c.want)
@@ -131,7 +131,7 @@ func TestApps_OtherKinds(t *testing.T) {
 		t.Error("with no TV, no favourites: want each, saying why it can't open")
 	}
 	for _, a := range got.Apps {
-		if a.Reason != "no TV set up (beam setup)" {
+		if a.Reason != "no TV set up (rimokon setup)" {
 			t.Errorf("with no TV, %s: %q", a.Name, a.Reason)
 		}
 	}
@@ -161,5 +161,5 @@ func TestApps_TheFavouritesByDefault(t *testing.T) {
 func TestApps_WhatsRefused(t *testing.T) {
 	h := newApps(t)
 	h.Beam("apps", "--yaml").WantMatch(2, "", `(?s).*\S.*`)
-	h.Beam("apps", "--help").WantMatch(0, `beam apps \[--json\] \[--refresh\]\n(?s:.*)`, "")
+	h.Beam("apps", "--help").WantMatch(0, `rimokon apps \[--json\] \[--refresh\]\n(?s:.*)`, "")
 }

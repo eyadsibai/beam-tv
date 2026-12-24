@@ -43,20 +43,20 @@ func TestInstallerPrivateBuildUsesActualDummyToolAndNoConfigDiscovery(t *testing
 	env := []string{helperMode + "=build", "PATH=" + tools, "HOME=" + f.home, "BEAM_INSTALLER_RECEIPT=" + receipt, "BEAM_NO_DISCOVERY=0"}
 	args := []string{InstallFlag, f.src, caller, "--build-only"}
 	var out, diagnostic bytes.Buffer
-	if handled, code := Dispatch(t.Context(), args, env, "", nil, &out, &diagnostic); !handled || code != 0 || out.String() != "built beam\n" || diagnostic.Len() != 0 {
+	if handled, code := Dispatch(t.Context(), args, env, "", nil, &out, &diagnostic); !handled || code != 0 || out.String() != "built rimokon\n" || diagnostic.Len() != 0 {
 		t.Fatalf("dummy build: %v, %d, %q, %q", handled, code, out.String(), diagnostic.String())
 	}
 	wantFile(t, receipt, f.srcPath("core")+"\n"+f.srcPath("core")+"\n"+f.home+"\n")
-	wantFile(t, f.srcPath(beamRel), "dummy beam\n")
+	wantFile(t, f.srcPath(beamRel), "dummy rimokon\n")
 	wantFile(t, settings, "default = [\n")
 	wantAbsent(t, f.homePath(".local"))
 	wantAbsent(t, f.srcPath(beamRel+".new"))
 	out.Reset()
 	diagnostic.Reset()
-	if handled, code := Dispatch(t.Context(), args, append(env, "BEAM_INSTALLER_BAD_BUILD=1"), "", nil, &out, &diagnostic); !handled || code != 1 || !strings.Contains(diagnostic.String(), "dummy build failed\ninstall.sh: couldn't build Beam") || out.Len() != 0 {
+	if handled, code := Dispatch(t.Context(), args, append(env, "BEAM_INSTALLER_BAD_BUILD=1"), "", nil, &out, &diagnostic); !handled || code != 1 || !strings.Contains(diagnostic.String(), "dummy build failed\ninstall.sh: couldn't build Rimokon") || out.Len() != 0 {
 		t.Fatalf("failed dummy build: %v, %d, %q, %q", handled, code, out.String(), diagnostic.String())
 	}
-	wantFile(t, f.srcPath(beamRel), "dummy beam\n")
+	wantFile(t, f.srcPath(beamRel), "dummy rimokon\n")
 	wantAbsent(t, f.srcPath(beamRel+".new"))
 }
 
@@ -68,7 +68,7 @@ func TestInstallerPrivateUninstallNeedsNoGo(t *testing.T) {
 	writeFile(t, settings, "# mine\n", 0o600)
 	var out, diagnostic bytes.Buffer
 	args := []string{InstallFlag, f.src, filepath.Dir(f.src), "--uninstall"}
-	if handled, code := Dispatch(t.Context(), args, []string{"HOME=" + f.home, "PATH=" + t.TempDir()}, "", nil, &out, &diagnostic); !handled || code != 0 || !strings.Contains(out.String(), "Uninstalled Beam") {
+	if handled, code := Dispatch(t.Context(), args, []string{"HOME=" + f.home, "PATH=" + t.TempDir()}, "", nil, &out, &diagnostic); !handled || code != 0 || !strings.Contains(out.String(), "Uninstalled Rimokon") {
 		t.Fatalf("uninstall without compiler: %v, %d, %q, %q", handled, code, out.String(), diagnostic.String())
 	}
 	// Linux checks for a schedule timer even without a store. With no
@@ -120,7 +120,7 @@ func TestInstallerNativeCapabilityRunsWithoutGo(t *testing.T) {
 	writeFile(t, f.homePath(".config/beam/config.toml"), "# mine\n", 0o600)
 	cmd := exec.Command(f.srcPath(expectedCapability), InstallFlag, f.src, filepath.Dir(f.src), "--uninstall")
 	cmd.Env = []string{helperMode + "=native-entry", "HOME=" + f.home, "PATH="}
-	if result, err := cmd.CombinedOutput(); err != nil || !strings.Contains(string(result), "Uninstalled Beam") {
+	if result, err := cmd.CombinedOutput(); err != nil || !strings.Contains(string(result), "Uninstalled Rimokon") {
 		t.Fatalf("capability uninstall without Go: %q (%v)", result, err)
 	}
 	wantAbsent(t, f.homePath(beamRel))
@@ -131,12 +131,12 @@ func TestInstallerNativeCapabilityRunsWithoutGo(t *testing.T) {
 func TestInstallerCapabilityFailurePreservesOldBinary(t *testing.T) {
 	f := newFixture(t)
 	beam := f.srcPath(beamRel)
-	writeFile(t, beam, "old beam\n", 0o755)
+	writeFile(t, beam, "old rimokon\n", 0o755)
 	outside := filepath.Join(filepath.Dir(f.src), "foreign")
 	writeFile(t, filepath.Join(outside, "beam"), "foreign\n", 0o600)
 	symlink(t, outside, filepath.Dir(f.srcPath(expectedCapability)))
 	f.wantCode(1, "--build-only")
-	wantFile(t, beam, "old beam\n")
+	wantFile(t, beam, "old rimokon\n")
 	wantFile(t, filepath.Join(outside, "beam"), "foreign\n")
 	wantAbsent(t, beam+".new")
 	wantLink(t, filepath.Dir(f.srcPath(expectedCapability)), outside)
@@ -190,7 +190,7 @@ func TestInstallerBuiltArtifactDoesNotRunGo(t *testing.T) {
 	self := testExecutable(t)
 	var out, diagnostic bytes.Buffer
 	args := []string{InstallBuiltFlag, f.src, filepath.Dir(f.src), "--build-only"}
-	if handled, code := Dispatch(t.Context(), args, []string{"PATH="}, self, nil, &out, &diagnostic); !handled || code != 0 || out.String() != "built beam\n" || diagnostic.Len() != 0 {
+	if handled, code := Dispatch(t.Context(), args, []string{"PATH="}, self, nil, &out, &diagnostic); !handled || code != 0 || out.String() != "built rimokon\n" || diagnostic.Len() != 0 {
 		t.Fatalf("reuse current artifact: %v, %d, %q, %q", handled, code, out.String(), diagnostic.String())
 	}
 	want, err := os.ReadFile(self)
@@ -238,7 +238,7 @@ func wantUsableCompanion(t *testing.T, f *fixture) {
 			return
 		}
 	}
-	t.Error("neither installer capability slot matches the published Beam")
+	t.Error("neither installer capability slot matches the published Rimokon")
 }
 
 func wantBothCompanions(t *testing.T, f *fixture) {
@@ -260,24 +260,24 @@ func TestInstallerCapabilitySurvivesInterruptedPublication(t *testing.T) {
 	f.wantCode(0, "--build-only")
 	stage, beam := f.srcPath(beamRel+".new"), f.srcPath(beamRel)
 	state := &session{Environment: f.env}
-	writeFile(t, stage, "next beam\n", 0o755)
+	writeFile(t, stage, "next rimokon\n", 0o755)
 	update, err := state.publishCapability(stage)
 	if err != nil {
 		t.Fatal(err)
 	}
 	// A crash before the binary rename must leave the old companion usable.
-	wantFile(t, beam, "new beam\n")
+	wantFile(t, beam, "new rimokon\n")
 	wantUsableCompanion(t, f)
 	if err := os.Rename(stage, beam); err != nil {
 		t.Fatal(err)
 	}
 	// A crash just after the binary rename must leave the new companion usable.
-	wantFile(t, beam, "next beam\n")
+	wantFile(t, beam, "next rimokon\n")
 	wantUsableCompanion(t, f)
 	_ = update // Model abrupt process exit: no finish/rollback runs.
 	// Start the next update from the interrupted publication. It must preserve
 	// the current binary's verified companion while preparing a third one.
-	writeFile(t, stage, "third beam\n", 0o755)
+	writeFile(t, stage, "third rimokon\n", 0o755)
 	third, err := state.publishCapability(stage)
 	if err != nil {
 		t.Fatal(err)
@@ -288,11 +288,11 @@ func TestInstallerCapabilitySurvivesInterruptedPublication(t *testing.T) {
 	}
 	wantUsableCompanion(t, f)
 	wantBothCompanions(t, f)
-	wantFile(t, beam, "next beam\n")
-	f.commands.buildOutput = "recovered beam\n"
+	wantFile(t, beam, "next rimokon\n")
+	f.commands.buildOutput = "recovered rimokon\n"
 	f.wantCode(0, "--build-only")
 	wantBothCompanions(t, f)
-	wantFile(t, beam, "recovered beam\n")
+	wantFile(t, beam, "recovered rimokon\n")
 }
 
 func TestConcurrentInstallerBuildCannotReplaceActiveStage(t *testing.T) {
@@ -307,7 +307,7 @@ func TestConcurrentInstallerBuildCannotReplaceActiveStage(t *testing.T) {
 		}
 	}
 	defer releaseFirst()
-	f.commands.buildOutput = "first updated beam\n"
+	f.commands.buildOutput = "first updated rimokon\n"
 	f.commands.afterBuild = func() { close(ready); <-release }
 	f.out.Reset()
 	f.err.Reset()
@@ -320,7 +320,7 @@ func TestConcurrentInstallerBuildCannotReplaceActiveStage(t *testing.T) {
 	// Independent producer and output buffers, but the same checkout.
 	second := *f.commands
 	second.commands = nil
-	second.buildOutput = "second competing beam\n"
+	second.buildOutput = "second competing rimokon\n"
 	enteredSecond := false
 	second.afterBuild = func() { enteredSecond = true }
 	var out, diagnostic bytes.Buffer
@@ -333,7 +333,7 @@ func TestConcurrentInstallerBuildCannotReplaceActiveStage(t *testing.T) {
 	if got := Run(ctx, environment, []string{"--build-only"}); got != 1 || enteredSecond || !strings.Contains(diagnostic.String(), "context deadline exceeded") {
 		t.Errorf("competing canceled build: exit %d, producer entered=%v, stderr %q", got, enteredSecond, diagnostic.String())
 	}
-	wantFile(t, f.srcPath(beamRel+".new"), "first updated beam\n")
+	wantFile(t, f.srcPath(beamRel+".new"), "first updated rimokon\n")
 	releaseFirst()
 	select {
 	case got := <-done:
@@ -343,7 +343,7 @@ func TestConcurrentInstallerBuildCannotReplaceActiveStage(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("first build did not complete")
 	}
-	wantFile(t, f.srcPath(beamRel), "first updated beam\n")
+	wantFile(t, f.srcPath(beamRel), "first updated rimokon\n")
 	wantCapability(t, f)
 	wantAbsent(t, f.srcPath(beamRel+".new"))
 	// After the lock is released another build can publish normally.
@@ -352,7 +352,7 @@ func TestConcurrentInstallerBuildCannotReplaceActiveStage(t *testing.T) {
 	if got := Run(t.Context(), environment, []string{"--build-only"}); got != 0 || !enteredSecond {
 		t.Errorf("second retry: %d producer entered=%v stderr %q", got, enteredSecond, diagnostic.String())
 	}
-	wantFile(t, f.srcPath(beamRel), "second competing beam\n")
+	wantFile(t, f.srcPath(beamRel), "second competing rimokon\n")
 	wantCapability(t, f)
 }
 
@@ -374,7 +374,7 @@ func TestInstallerBuildLockRefusesForeignEntries(t *testing.T) {
 			}
 			f.commands.buildOutput = "unwanted\n"
 			f.wantCode(1, "--build-only")
-			wantFile(t, f.srcPath(beamRel), "new beam\n")
+			wantFile(t, f.srcPath(beamRel), "new rimokon\n")
 			wantBothCompanions(t, f)
 			if len(f.commands.commands) != 0 {
 				t.Error("unsafe lock reached compiler")
@@ -398,12 +398,12 @@ func TestInstallerBuildRefusesWritableCapabilityDirectory(t *testing.T) {
 			if err := os.Chmod(dir, mode); err != nil {
 				t.Fatal(err)
 			}
-			f.commands.buildOutput = "unwanted beam\n"
+			f.commands.buildOutput = "unwanted rimokon\n"
 			f.wantCode(1, "--build-only")
 			if len(f.commands.commands) != 0 {
 				t.Error("unsafe capability directory reached compiler")
 			}
-			wantFile(t, f.srcPath(beamRel), "new beam\n")
+			wantFile(t, f.srcPath(beamRel), "new rimokon\n")
 			wantBothCompanions(t, f)
 			if info, err := os.Stat(dir); err != nil || info.Mode().Perm() != mode {
 				t.Errorf("foreign directory changed: %v (%v)", info, err)
@@ -412,7 +412,7 @@ func TestInstallerBuildRefusesWritableCapabilityDirectory(t *testing.T) {
 				t.Fatal(err)
 			}
 			f.wantCode(0, "--build-only")
-			wantFile(t, f.srcPath(beamRel), "unwanted beam\n")
+			wantFile(t, f.srcPath(beamRel), "unwanted rimokon\n")
 		})
 	}
 }

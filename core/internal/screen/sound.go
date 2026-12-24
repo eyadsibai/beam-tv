@@ -138,7 +138,7 @@ func (s *Screen) keepSound(before soundState) func(context.Context) {
 			s.mute = !back || ctx.Err() != nil
 			if !back && ctx.Err() == nil {
 				if routeErr != nil {
-					s.warn("couldn't put back the sound: pactl couldn't restore routing (beam screen off tries again)")
+					s.warn("couldn't put back the sound: pactl couldn't restore routing (rimokon screen off tries again)")
 				} else {
 					s.notBack(theSound)
 				}

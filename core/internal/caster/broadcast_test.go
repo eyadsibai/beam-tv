@@ -56,6 +56,7 @@ type couch struct {
 	loading   bool      // and is about to
 	looks     int       // it has been looked at so often
 	unknown   bool      // it doesn't say where it is
+	noSeeks   bool      // it refuses every jump
 }
 
 func (c *couch) tell(what string, change func()) {
@@ -94,8 +95,13 @@ func (c *couch) seek(to float64) bool {
 	if c.slow != nil {
 		<-c.slow
 	}
-	c.tell(fmt.Sprint("seek ", to), func() { c.at = to })
-	return true
+	took := false
+	c.tell(fmt.Sprint("seek ", to), func() {
+		if took = !c.noSeeks; took {
+			c.at = to
+		}
+	})
+	return took
 }
 func (c *couch) look() (l looked) {
 	c.w.put(func() {
@@ -389,7 +395,7 @@ func TestAFaultInOneTVsPart(t *testing.T) {
 			t.Error(crashed)
 		}
 	})
-	if m := text(w.row("b").Get("message")); m != "something went wrong in Beam; see: beam logs" {
+	if m := text(w.row("b").Get("message")); m != "something went wrong in Rimokon; see: rimokon logs" {
 		t.Error(m)
 	}
 	w.do("play", to, "/films/a secret.mp4")
@@ -1106,6 +1112,37 @@ func TestARestartForgetsWhereItWas(t *testing.T) {
 	}
 }
 
+// A TV that refuses a jump stays where it is, is believed as before, and is named; the others are taken
+// there (#782).
+func TestABroadcastJumpATVRefuses(t *testing.T) {
+	w, to := newWall(t, "a lg", "b sony", "c lg")
+	w.plays(to, w.film("a.mp4"))
+	w.states("a playing", "b playing", "c playing")
+	w.pass(graceLoad + time.Second)
+	w.goesTo(50, "a", "b", "c")
+	w.lookedAt("a", "b", "c")
+	w.put(func() { w.tvs["b"].noSeeks = true })
+	refused := func(cmd, want string, args ...any) {
+		t.Helper()
+		var no refusal
+		if err := w.Do(cmd, args, nil); !errors.As(err, &no) || string(no) != want {
+			t.Errorf("%s: %v", cmd, err)
+		}
+	}
+	refused("seek", "b didn't take the jump", "100")
+	if at := []int{w.place("a"), w.place("b"), w.place("c")}; !slices.Equal(at, []int{100, 50, 100}) {
+		t.Error("they're at", at)
+	}
+	w.put(func() { w.tvs["b"].say.state = "PAUSED_PLAYBACK" })
+	w.lookedAt("b")
+	w.states("a playing", "b paused", "c playing")
+	refused("resync", "b didn't take the jump")
+	w.put(func() { w.tvs["a"].noSeeks = true })
+	refused("seek", "a, b didn't take the jump", "200")
+	w.put(func() { w.tvs["a"].noSeeks, w.tvs["b"].noSeeks = false, false })
+	w.do("seek", nil, "300")
+}
+
 // A live stream can't be jumped in: it starts over where it is now, which the TVs count from 0.
 func TestAJumpInALiveStream(t *testing.T) {
 	w, to := newWall(t, "a dlna", "b chromecast cast")
@@ -1575,7 +1612,7 @@ func TestABroadcastLGsStandingClockRunsOn(t *testing.T) {
 			continue
 		}
 		want := s - 2 // from when its PLAYING was believed
-		if s >= 10 {
+		if s > 10 {   // (at 10 it's a second behind the count, which waits for it: #666)
 			want = s - 3
 		}
 		if got, b := w.place("a"), w.place("b"); text(w.row("a").Get("state")) != "playing" || got != want || b != 0 {
@@ -1787,10 +1824,7 @@ func TestABroadcastLGsClockStandingMidPlayRunsOn(t *testing.T) {
 				w.put(func() { w.tvs["a"].at = at })
 				w.pass(time.Second)
 				w.lookedAt("a")
-				want := 15
-				if at >= 14 {
-					want = int(at)
-				}
+				want := max(15, int(at))
 				step(fmt.Sprintf("the TV at %g", at), want)
 			}
 		})
@@ -1909,7 +1943,10 @@ func TestABroadcastLGPausedMidPlayStaysWhereItWas(t *testing.T) {
 			w.lgAt("resumed, the TV at 0:10", want)
 			w.goesTo(float64(want-1), "a")
 			w.lookedAt("a")
-			w.lgAt("the TV has come on to it", want-1)
+			w.lgAt("the TV has come on to it, within a second", want)
+			w.goesTo(want+1, "a")
+			w.lookedAt("a")
+			w.lgAt("the TV past it", want+1)
 		})
 	}
 }

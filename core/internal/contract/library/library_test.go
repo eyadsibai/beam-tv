@@ -339,7 +339,7 @@ func TestLibraryCacheDirectoryFromEnvironment(t *testing.T) {
 		t.Fatal("recent returned no videos")
 	}
 	thumb, ok := rows[0]["thumb"].(string)
-	if !ok || filepath.Dir(thumb) != filepath.Join(cache, "beam", "thumbs") {
+	if !ok || filepath.Dir(thumb) != filepath.Join(cache, "rimokon", "thumbs") {
 		t.Errorf("recent did not use the selected cache: %v", rows)
 	}
 }

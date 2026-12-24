@@ -340,6 +340,12 @@ type AppOpener interface {
 	OpenApp(ctx context.Context, words []string) error
 }
 
+// PreparedAppOpener calls prepare after resolving an explicit app, allowing it
+// to wrap launching the app. Its session may be nil when another transport opens the app.
+type PreparedAppOpener interface {
+	OpenAppPrepared(ctx context.Context, words []string, prepare func(context.Context, Session, App, func(context.Context) error) error) error
+}
+
 // AppLaunchPreparer wakes a TV, if needed, before beam app looks up and launches an app.
 type AppLaunchPreparer interface {
 	PrepareAppLaunch(ctx context.Context, say func(string)) error
@@ -480,6 +486,12 @@ type PeekChecker interface {
 type Notifier interface {
 	Notify(ctx context.Context, msg string) error
 	NotifyDirect(ctx context.Context, msg string) error // the exact saved address only
+}
+
+// Alerter shows a small window with one button, which only closes it, on a paired TV.
+// The driver accepts a fixed localized label and owns the remote alert ID.
+type Alerter interface {
+	Alert(ctx context.Context, msg, label string, duration time.Duration) error
 }
 
 // Event is something that changed on the TV: one of the fields is set.

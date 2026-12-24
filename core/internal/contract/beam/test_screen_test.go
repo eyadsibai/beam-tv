@@ -142,7 +142,7 @@ func TestScreenCheckRefusesExistingCast(t *testing.T) {
 	must(t, syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB))
 	for _, args := range [][]string{{"test-screen"}, {"test-screen", "--panel-care"}} {
 		r := h.Beam(args...)
-		if r.Code != 1 || !strings.Contains(r.Err, "beam cast quit") {
+		if r.Code != 1 || !strings.Contains(r.Err, "rimokon cast quit") {
 			t.Fatalf("should refuse existing caster: %+v", r)
 		}
 	}
@@ -234,7 +234,7 @@ func TestScreenCheckRefusesCECAndBadArguments(t *testing.T) {
 		t.Fatalf("CEC screen check: %+v", r)
 	}
 	r = h.Beam("test-screen", "--no-such-option")
-	if r.Code != 2 || !strings.Contains(r.Err, "usage: beam test-screen") {
+	if r.Code != 2 || !strings.Contains(r.Err, "usage: rimokon test-screen") {
 		t.Fatalf("invalid screen check arguments: %+v", r)
 	}
 }

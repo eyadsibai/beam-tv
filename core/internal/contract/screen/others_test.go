@@ -27,7 +27,7 @@ var (
 	oldOne = version{"old", func(h *desktop.Home, out string, args ...string) {
 		r := h.Run("tv-screen-old", args...)
 		r.Err = strings.Replace(r.Err, desktop.Running+"\n", "", 1)
-		r.Want(0, out, "")
+		r.Want(0, strings.ReplaceAll(out, "rimokon ", "beam "), "") // its own words
 	}}
 	newOne = version{"new", func(h *desktop.Home, out string, args ...string) { h.Screen(args...).Want(0, out, "") }}
 )
@@ -226,9 +226,9 @@ func TestPages_ALogBeingWrittenHasOnlyItsWholeLines(t *testing.T) {
 
 func TestOffLinux_ItNeedsLinux(t *testing.T) {
 	if runtime.GOOS == "linux" {
-		t.Skip("what beam screen says off Linux")
+		t.Skip("what rimokon screen says off Linux")
 	}
 	t.Parallel()
 	gate.Pass(t)
-	desktop.NewHome(t).Beam("screen", "on").Want(1, "", "beam: beam screen needs Linux (Hyprland, Sunshine and Moonlight)\n")
+	desktop.NewHome(t).Beam("screen", "on").Want(1, "", "beam: rimokon screen needs Linux (Hyprland, Sunshine and Moonlight)\n")
 }
