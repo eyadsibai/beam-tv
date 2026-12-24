@@ -202,9 +202,9 @@ func (s *session) open(ctx context.Context) (*channel, error) {
 		if token == "" {
 			return nil, &remoteErr{device.ErrNotPaired, "not paired"}
 		}
-	case device.PairIfNeeded, device.PairSaved:
+	case device.PairIfNeeded:
 		token, _ = pair.Load(tokenFile)
-		if token == "" && s.mode == device.PairSaved {
+		if token == "" && !pair.MayAsk(ctx) {
 			return nil, &remoteErr{device.ErrNotPaired, "not paired"}
 		}
 	}
@@ -213,7 +213,7 @@ func (s *session) open(ctx context.Context) (*channel, error) {
 	if err != nil {
 		return nil, err
 	}
-	if (s.mode == device.PairIfNeeded || s.mode == device.PairSaved) && issued != "" && issued != token {
+	if s.mode == device.PairIfNeeded && issued != "" && issued != token {
 		// Some TVs close the socket that raised the prompt as soon as they issue a
 		// token. Start the command on one authenticated connection after pairing.
 		c.close()

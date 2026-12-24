@@ -551,15 +551,17 @@ TV's volume, rimokon vol the speaker's). On an LG webOS TV:
                                  the results on the TV's own screen
                                  open, youtube and ytsearch take --stdin instead: the link
                                  or search on stdin's first line
-  rimokon tv notify <message> | --stdin
+  rimokon tv notify [--wake] <message> | --stdin
                                  show a toast on the TV
                                  the TV must already be paired and its screen on
+                                 --wake turns the TV or its screen on first, and waits for it
                                  exits 3 if it's off or can't be reached
                                  --stdin reads one line (up to 160 characters)
                                  and requires an explicit, exact TV name
-  rimokon tv alert [--for <duration>] <message> | --stdin
+  rimokon tv alert [--for <duration>] [--wake] <message> | --stdin
                                  a small window with an OK button, low on the screen,
                                  on an already paired TV; --for closes just this one
+                                 --wake turns the TV or its screen on first, and waits for it
                                  exits 3 if the TV is off or can't be reached
                                  --stdin requires an explicit, exact TV name
   rimokon tv shot [file|-]       save a screenshot of the TV

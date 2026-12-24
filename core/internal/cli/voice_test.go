@@ -27,7 +27,7 @@ func TestVoiceLG(t *testing.T) {
 			"app":      "usage: rimokon tv app <name|id> [--params JSON]",
 			"close":    "usage: rimokon tv close [--home] <name|id>",
 			"key":      "usage: rimokon tv key UP|DOWN|LEFT|RIGHT|ENTER|BACK|HOME|EXIT|MENU|INFO|VOLUMEUP|... (several allowed)",
-			"notify":   "usage: rimokon tv notify <message> | --stdin",
+			"notify":   "usage: rimokon tv notify [--wake] <message> | --stdin",
 			"open":     "usage: rimokon tv open <url> | --stdin",
 			"type":     "usage: rimokon tv type [--enter] <text> | --stdin   (with the TV's keyboard open)",
 			"gridtype": "usage: rimokon tv gridtype [--replace] <text>   (Plex, Prime Video or Shahid, search open)",

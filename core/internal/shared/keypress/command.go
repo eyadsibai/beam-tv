@@ -1,7 +1,6 @@
 package keypress
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"strconv"
@@ -17,18 +16,6 @@ const ofCommand = "BEAM_PRESS"
 func Command(made time.Time, times int) string {
 	return fmt.Sprintf("%s=%dx%d", ofCommand, max(0, time.Since(made).Milliseconds()), times)
 }
-
-// NoPairing is the environment for a rimokon command that's run for a press: the TV mustn't ask
-// whether to pair then.
-const NoPairing = noPairing + "=1"
-
-const noPairing = "BEAM_NO_PAIRING"
-
-// MayPair says whether this command may have the TV ask.
-func MayPair() bool { return os.Getenv(noPairing) == "" }
-
-// ErrNotPaired is what one that mayn't says last.
-var ErrNotPaired = errors.New("The TV isn't paired. On the computer, run: rimokon pair")
 
 // OfCommand is the press this command is run for, if it is for one. What the command runs isn't.
 func OfCommand() (made time.Time, times int, ok bool) {

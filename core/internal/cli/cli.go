@@ -67,6 +67,7 @@ type beam struct {
 	endBy    syscall.Signal // the signal Main ends this process by, when one stopped the command
 	logAs    string         // the component of the log's line ("": beam-core; "-": no line)
 	undo     *undoable      // beam setup's, while a TV is half set up
+	byItself bool           // nobody typed it, so the TV doesn't ask whether to pair (nobodyTyped)
 	times    int            // how often a volume key was pressed, for beam web's vol up or down (0: once)
 
 	scheduleClock func() time.Time // optional clock for the recurring schedule worker

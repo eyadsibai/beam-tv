@@ -47,6 +47,14 @@ func favouritesJSON(t *testing.T, args ...string) favouriteList {
 	return got
 }
 
+// pairLiving pairs living, as a person does: apps --json doesn't.
+func pairLiving(t *testing.T) {
+	t.Helper()
+	if code, _, errs, _ := runBeam(t, "tv", "status"); code != 0 {
+		t.Fatalf("rimokon tv status, to pair: exit %d, %q", code, errs)
+	}
+}
+
 // savedHost is the address the list saved for living was asked at.
 func savedHost(t *testing.T) any {
 	t.Helper()
@@ -73,6 +81,7 @@ func TestAppsFromALiveLG(t *testing.T) {
 	if err := os.WriteFile(cache.file(), []byte("[]"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	pairLiving(t)
 	got := favouritesJSON(t)
 	if got.TV != "living" || got.Kind != "lg" || !got.Checked {
 		t.Errorf("tv %q, kind %q, checked %v", got.TV, got.Kind, got.Checked)
@@ -101,6 +110,7 @@ func TestAppsFromLGTVHost(t *testing.T) {
 	sim := lgSim(t)
 	sandbox(t, "default = 'living'\napps = ['Netflix']\n[tv.living]\nkind = 'lg'\nhost = '"+lgNowhere+"'\n")
 	t.Setenv("LGTV_HOST", sim.Host())
+	pairLiving(t)
 	got := favouritesJSON(t)
 	if !got.Checked || len(got.Apps) != 1 || got.Apps[0].ID != "netflix" || !got.Apps[0].Available {
 		t.Errorf("at LGTV_HOST: %+v", got)

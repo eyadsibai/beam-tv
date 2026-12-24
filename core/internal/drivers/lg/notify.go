@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/eyadsibai/rimokon/core/internal/device"
+	"github.com/eyadsibai/rimokon/core/internal/shared/discover"
 	"github.com/eyadsibai/rimokon/core/internal/shared/pair"
 	"github.com/eyadsibai/rimokon/core/internal/shared/ws"
 )
@@ -48,13 +49,18 @@ func (d *Driver) notify(ctx context.Context, msg string, direct bool) error {
 // withNotificationTV connects to an already paired TV without waking it or
 // accepting a pairing prompt. Private notifications and alerts use direct.
 func (d *Driver) withNotificationTV(ctx context.Context, direct bool, savedKeyFile func() (string, error), run func(*TV) error) error {
+	return d.atMessageHost(ctx, direct, func(host string) error {
+		return d.notifyAt(ctx, host, direct, savedKeyFile, run)
+	})
+}
+
+// atMessageHost calls use with the address a message goes to: direct is the exact saved one.
+func (d *Driver) atMessageHost(ctx context.Context, direct bool, use func(host string) error) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	if !direct {
-		return d.conf.withHost(ctx, func(host string) error {
-			return d.notifyAt(ctx, host, false, savedKeyFile, run)
-		})
+		return d.conf.withHost(ctx, use)
 	}
 	host := d.conf.host
 	if over := override(); over != "" && over != host {
@@ -63,7 +69,7 @@ func (d *Driver) withNotificationTV(ctx context.Context, direct bool, savedKeyFi
 	if host == "" {
 		return device.Errorf(device.ErrCantDo, "set the TV's host first; no notification sent")
 	}
-	return d.notifyAt(ctx, host, true, savedKeyFile, run)
+	return use(host)
 }
 
 // CheckMessage uses the same saved-key and power check as a toast, without
@@ -81,18 +87,42 @@ func (d *Driver) CheckMessage(ctx context.Context, host string) error {
 // A nil run checks power for a video message. A missing webOS key
 // leaves power unknown, but a key rejected by the TV ends the attempt.
 func (d *Driver) notifyAt(ctx context.Context, host string, direct bool, savedKeyFile func() (string, error), run func(*TV) error) error {
+	return d.messageAt(ctx, host, direct, savedKeyFile, run != nil, func(tv *TV, name, power string) error {
+		if err := device.MessagePower(name, power); err != nil {
+			return err
+		}
+		if run != nil {
+			return run(tv)
+		}
+		return nil
+	})
+}
+
+var errMessageNotPaired = device.Errorf(device.ErrNotPaired, "not paired with the TV; pair it first with rimokon pair")
+
+// messageKey is the key to register with at host: "" when there's none to be had.
+func messageKey(host string, savedKeyFile func() (string, error)) (string, error) {
 	if strings.ContainsAny(host, "/@?#") {
-		return device.Errorf(device.ErrCantDo, "the TV's configured host isn't an address; no notification sent")
+		return "", device.Errorf(device.ErrCantDo, "the TV's configured host isn't an address; no notification sent")
 	}
-	notPaired := device.Errorf(device.ErrNotPaired, "not paired with the TV; pair it first with rimokon pair")
 	keyfile, err := savedKeyFile()
 	if err != nil {
-		return notPaired
+		return "", errMessageNotPaired
 	}
-	key, ok := pair.Load(keyfile)
-	if !ok || key == "" {
-		if run != nil {
-			return notPaired
+	key, _ := pair.Load(keyfile)
+	return key, nil
+}
+
+// messageAt calls use on a connection made with the saved key, with the TV's name and its power
+// state ("" when it doesn't say).
+func (d *Driver) messageAt(ctx context.Context, host string, direct bool, savedKeyFile func() (string, error), needsKey bool, use func(tv *TV, name, power string) error) error {
+	key, err := messageKey(host, savedKeyFile)
+	if err != nil {
+		return err
+	}
+	if key == "" {
+		if needsKey {
+			return errMessageNotPaired
 		}
 		if d.conf.mac == "" {
 			return nil
@@ -134,7 +164,7 @@ func (d *Driver) notifyAt(ctx context.Context, host string, direct bool, savedKe
 			return err
 		}
 		if errors.Is(err, errNotPaired) {
-			return notPaired
+			return errMessageNotPaired
 		}
 		kind := device.ErrNoAnswer
 		if errors.Is(err, device.ErrBadReply) {
@@ -147,18 +177,121 @@ func (d *Driver) notifyAt(ctx context.Context, host string, direct bool, savedKe
 	if !direct {
 		tv.conf.remember(host, tv.peerMAC)
 	}
-	// Some webOS models do not expose this query. Refuse a known off state,
-	// but allow a paired TV that answers other requests without a power state.
+	// Some webOS models do not expose this query. A known off state is refused,
+	// but a paired TV that answers other requests without a power state isn't.
+	power := ""
 	if p, err := tv.callWithin(ctx, "ssap://com.webos.service.tvpower/power/getPowerState", nil, 3*time.Second); err == nil {
-		power, _ := p.Get("state").(string)
-		if err := device.MessagePower(name, power); err != nil {
+		power, _ = p.Get("state").(string)
+	}
+	return use(tv, name, power)
+}
+
+// messageSettle is how long a TV that was woken gets, once it says it's on, before a message is
+// sent: what it shows while it starts may cover it. (tests change it)
+var messageSettle = 3 * time.Second
+
+// WakeForMessage turns the TV on, or only its picture, and waits until it can show a message
+// (device.MessageWaker). A TV that isn't paired is never turned on.
+func (d *Driver) WakeForMessage(ctx context.Context, direct bool, say func(string)) error {
+	const screenOff = "Screen Off"
+	theTV := "the TV"
+	if d.conf.name != "" && !d.conf.elsewhere() {
+		theTV = "the " + d.conf.name + " TV"
+	}
+	dark := func(err error) error {
+		return device.Wrap(device.ErrOff, theTV+" didn't turn its picture on, so the message wasn't shown", err)
+	}
+	deadline := time.Now().Add(wakeWait)
+	wait, cancel := context.WithDeadline(ctx, deadline)
+	defer cancel()
+	// look finds the TV, which may come up at a new address, and turns its picture on if only that
+	// is off. power is "off" for a TV that doesn't answer.
+	look := func() (power string, err error) {
+		keyFile := func() (string, error) { return d.conf.keyFileWithMove(!direct) }
+		err = d.atMessageHost(wait, direct, func(host string) error {
+			power = "off"
+			if key, err := messageKey(host, keyFile); err != nil {
+				return err
+			} else if key == "" {
+				return errMessageNotPaired
+			}
+			if !knock(host) { // sooner than a connection that isn't answered
+				return device.MessageUnreachable(d, "", nil)
+			}
+			return d.messageAt(wait, host, direct, keyFile, true, func(tv *TV, _, now string) error {
+				if power = now; power != screenOff {
+					return nil
+				}
+				defer context.AfterFunc(wait, tv.ws.Abort)()
+				return setScreen(tv, true)
+			})
+		})
+		return power, err
+	}
+	// With another TV at the saved address, this one can still be found by its name.
+	findable := !direct && override() == "" && !discover.Off()
+	woken, lit, last := false, false, ""
+	type looked struct {
+		power string
+		err   error
+	}
+	for {
+		// Finding the TV can take seconds, and can't be cut short: a stop leaves it behind.
+		done := make(chan looked, 1)
+		go func() {
+			power, err := look()
+			done <- looked{power, err}
+		}()
+		var now looked
+		select {
+		case now = <-done:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+		power, err := now.power, now.err
+		if err := ctx.Err(); err != nil {
 			return err
 		}
+		// The time ended this look too, so it says nothing about the TV. (By the clock: a connection
+		// can end at the deadline a moment before wait does.)
+		if !time.Now().Before(deadline) {
+			if last == screenOff {
+				return dark(nil)
+			}
+			return device.Errorf(device.ErrOff, theTV+" was asked to turn on, but didn't in time, so the message wasn't shown; "+wifiHint)
+		}
+		last = power
+		var e *device.Error // its own kind: a connection lost later has "unreachable" under it
+		gone := errors.As(err, &e) && e.Kind == device.ErrUnreachable
+		switch otherTV := errors.Is(err, errOtherLG); {
+		case err == nil || gone || otherTV && findable:
+		case power == screenOff && !woken:
+			return dark(err)
+		case !woken || otherTV || errors.Is(err, device.ErrNotPaired):
+			return err
+		} // else: while it starts, a TV may drop a connection or not answer yet
+		switch {
+		case err == nil && power == screenOff:
+			if !lit {
+				say(screenLit)
+				lit = true
+			}
+		case err == nil && device.MessagePower("", power) == nil:
+			if woken {
+				return sleepCtx(ctx, messageSettle)
+			}
+			return nil
+		default:
+			if _, err := d.conf.wake(); err != nil {
+				return device.Wrap(device.ErrOff, theTV+" is off or can't be reached, so the message wasn't shown. It can't be turned on: "+err.Error(), err)
+			}
+			if !woken {
+				say(wakingUp)
+				woken = true
+			}
+		}
+		sleepCtx(wait, wakeEvery)
 	}
-	if run != nil {
-		return run(tv)
-	}
-	return nil
 }
 
 // registerSavedKey gives webOS only the saved key. The first response

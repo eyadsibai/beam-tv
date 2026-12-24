@@ -49,6 +49,7 @@ Report failures with the typed errors. `cli` turns them into words and exit code
 - **`ErrSaid`**: the driver has said it all on its output (`beam tv adb status` when it isn't set up): exit 1, nothing more printed.
 - **`ErrOff`, `ErrUnreachable`, `ErrNoAnswer`, `ErrRefused`, `ErrBadReply`, `ErrNotPaired`, `ErrBusy`**: said in the kind's voice, exit 1. `ErrBusy` is another command using what only one can use at a time (HDMI-CEC's adapter); the pipe asks again later. A refused or unanswered request reads `<tool>: <command> failed: <why>` when the voice says so (section 3).
 - **`ErrUnconfirmed`, `ErrSuperseded`**: `Mute` sent the change but the TV hasn't confirmed it (said, exit 0), or a later mute or unmute replaced it (said, exit 1).
+- **Nobody typed it** (`pair.ByItself` on the context: the phone's page, an AI app, `rimokon mpris`, a timer, and `status --json` and `apps --json`): before a driver has the TV ask whether to pair, it looks at `pair.MayAsk(ctx)`, and returns `ErrNotPaired` when it mayn't.
 - **`ErrAdapterTimeout`**: an HDMI-CEC adapter that stalled, under an `ErrNoAnswer`. **`ErrPairPromptTimeout`**: nobody answered the TV's pairing prompt; it is an `ErrNotPaired` too.
 
 `cli` imports a driver only to register it (`internal/ci` checks this), so an error that a command has to know apart belongs in `device`.
@@ -63,7 +64,7 @@ The optional features are separate interfaces. Implement one only when the TV ca
   - `Waker`: turn on a TV that's off.
   - `PowerOff`: turn off without a session (`TurnOff(ctx) (msg, err)`). For a TV whose power key toggles: check it's on first, and say `already off` if it isn't. `beam off` uses it instead of `Session.Power(false)`, after `Prompter`, as for a connect.
   - `Prompter`: where pairing prompts go while connecting.
-  - `Knocker`, `DevModer`, `YouTubePlayer`, `AwaitOner`.
+  - `Knocker`, `DevModer`, `YouTubePlayer`, `AwaitOner`, `MessageWaker`.
   - `ToolCommander`: commands of the TV's kind that beam has no word of its own for (HDMI-CEC's `find` and `host`), run by `beam tv <verb>` without a session.
   - `Supporter`: whether the kind works on this computer at all (HDMI-CEC needs Linux). `beam` asks before anything else about the command, so every command but `--help` says the same.
   - `ActiveSourcer`: a TV that can only be switched to this computer (HDMI-CEC); `beam input` does that, without a session.
