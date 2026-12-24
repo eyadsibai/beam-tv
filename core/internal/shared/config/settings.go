@@ -75,6 +75,10 @@ func ConfigDir() string { return folder("XDG_CONFIG_HOME", ".config") }
 // StateDir is ~/.local/state/rimokon, or beam: what the tools learn and remember between runs.
 func StateDir() string { return folder("XDG_STATE_HOME", ".local", "state") }
 
+// ProfilePath identifies a settings or state profile by its resolved XDG
+// parent. Moving the managed folder inside it doesn't change that identity.
+func ProfilePath(parent string) string { return resolve(parent) }
+
 // CacheDir is ~/.cache/rimokon, or beam: pictures, which can go at any time.
 func CacheDir() string { return folder("XDG_CACHE_HOME", ".cache") }
 

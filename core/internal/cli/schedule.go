@@ -24,17 +24,18 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/schedule"
 	"github.com/eyadsibai/rimokon/core/internal/shared/apps"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/shared/naming"
 	"github.com/eyadsibai/rimokon/core/internal/sleeptimer"
 )
 
-const scheduleUsage = "usage: beam schedule add daily|weekdays|weekends HH:MM [--zone ZONE] [-t =TV|-s =SPEAKER] ACTION\n       beam schedule list [--json]\n       beam schedule disable|remove ID"
+const scheduleUsage = "usage: rimokon schedule add daily|weekdays|weekends HH:MM [--zone ZONE] [-t =TV|-s =SPEAKER] ACTION\n       rimokon schedule list [--json]\n       rimokon schedule disable|remove ID"
 
 func (b *beam) scheduleCommand(ctx context.Context, args []string) int {
 	// Arguments and device replies from a scheduled operation are never logged.
 	b.logAs = "-"
 	store := schedule.UserStore()
 	timer := schedule.Systemd{Dir: store.Dir, Launcher: b.launcher()}
-	bad := func(err error) int { fmt.Fprintln(b.stderr, "beam: "+err.Error()); return 2 }
+	bad := func(err error) int { fmt.Fprintln(b.stderr, naming.Command()+": "+err.Error()); return 2 }
 	if len(args) == 0 {
 		return bad(errors.New(scheduleUsage))
 	}
@@ -109,24 +110,23 @@ func (b *beam) scheduleWorker(ctx context.Context) int {
 	}
 	ctx, cancel := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
 	defer cancel()
-	if err := store.Review(ctx, func(plan schedule.Plan) (schedule.Plan, error) {
-		settings, err := config.Settings()
-		if err != nil {
-			return plan, err
-		} // temporary unreadability remains retryable next occurrence
-		return refreshSchedule(settings, plan)
-	}); err != nil {
-		return b.die("couldn't check scheduled settings")
-	}
 	now := b.scheduleClock
 	if now == nil {
 		now = time.Now
 	}
-	if err := store.RunDue(ctx, now, runSchedulePlan); err != nil {
-		return b.die("couldn't run Beam schedules")
+	worker := schedule.Worker{
+		Store: store, Now: now, Run: runSchedulePlan,
+		Review: func(plan schedule.Plan) (schedule.Plan, error) {
+			settings, err := config.Settings()
+			if err != nil {
+				return plan, err
+			}
+			return refreshSchedule(settings, plan)
+		},
+		Stop: func() error { return timer.Stop(ctx) },
 	}
-	if err := store.StopIfIdle(ctx, func() error { return timer.Stop(ctx) }); err != nil {
-		return b.die("couldn't stop the idle schedule timer")
+	if err := worker.Tick(ctx); err != nil {
+		return b.die("couldn't run Rimokon schedules")
 	}
 	return 0
 }
@@ -316,7 +316,7 @@ func bindScheduleAction(s *config.Dict, sel schedule.Selection, words []string) 
 	}
 	a := schedule.Action{Target: targetOf(d, sel), Command: words[0]}
 	arg := words[1:]
-	invalid := errors.New("unsupported scheduled action; see beam help schedule")
+	invalid := errors.New("unsupported scheduled action; see rimokon help schedule")
 	switch a.Command {
 	case "on", "off":
 		if sel.Type != "tv" || kind == "dlna" || kind == "chromecast" || len(arg) != 0 {

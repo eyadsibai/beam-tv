@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/eyadsibai/rimokon/core/internal/schedule"
+	"github.com/eyadsibai/rimokon/core/internal/shared/naming"
 )
 
 // Command is one external operation the checkout installer needs.
@@ -440,7 +441,7 @@ func (s *session) stopSchedules(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	store := schedule.Store{Dir: filepath.Join(base, "beam", "schedule")}
+	store := schedule.Store{Dir: filepath.Join(naming.Path(base), "schedule")}
 	timer := schedule.Systemd{Dir: store.Dir}
 	err = store.DisableAll(ctx, func() error {
 		return timer.StopUsing(ctx, func(ctx context.Context, args ...string) ([]byte, error) {
@@ -457,7 +458,7 @@ func (s *session) stopSchedules(ctx context.Context) error {
 		return fmt.Errorf("%w; use that store's XDG_STATE_HOME and stop its timer before uninstalling", err)
 	}
 	if err != nil {
-		fmt.Fprintf(s.Err, "Warning: couldn't fully disarm beam-schedule.timer (%v). Stop it by hand if needed: systemctl --user disable --now beam-schedule.timer. Review saved schedules before reinstalling.\n", err)
+		fmt.Fprintf(s.Err, "Warning: couldn't fully disarm rimokon-schedule.timer (%v). Stop it by hand if needed: systemctl --user disable --now rimokon-schedule.timer. Review saved schedules before reinstalling.\n", err)
 	}
 	return nil
 }

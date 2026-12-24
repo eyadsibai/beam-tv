@@ -383,7 +383,7 @@ func TestScheduleWorkerReviewsRunsAndStopsIdleTimer(t *testing.T) {
 	home, run := sleepHome(t, scheduleConfig)
 	bin := os.Getenv("PATH")
 	logPath := filepath.Join(home, "systemctl.log")
-	if err := os.WriteFile(filepath.Join(bin, "systemctl"), []byte("#!/bin/sh\nif [ \"$2\" = show ]; then printf '%s\\n' \"$XDG_STATE_HOME/beam/schedule/beam-schedule.timer\"; else printf '%s\\n' \"$@\" >> \"$HOME/systemctl.log\"; fi\n"), 0700); err != nil {
+	if err := os.WriteFile(filepath.Join(bin, "systemctl"), []byte("#!/bin/sh\nif [ \"$2\" = show ]; then printf '%s\\n' \"$XDG_STATE_HOME/rimokon/schedule/rimokon-schedule.timer\"; else printf '%s\\n' \"$@\" >> \"$HOME/systemctl.log\"; fi\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
 	sound, err := simsonos.Start(simsonos.Options{Host: "127.0.0.82"})
@@ -446,7 +446,7 @@ func TestScheduleWorkerReviewsRunsAndStopsIdleTimer(t *testing.T) {
 	}
 	worker()
 	calls, err := os.ReadFile(logPath)
-	if err != nil || !strings.Contains(string(calls), "disable\n--now\nbeam-schedule.timer") {
+	if err != nil || !strings.Contains(string(calls), "disable\n--now\nrimokon-schedule.timer") {
 		t.Fatal("worker didn't stop the idle timer")
 	}
 	// The same review must be logged only once, even on a subsequent tick.
@@ -945,8 +945,8 @@ func TestSchedule726RemovalCleansOnlyLastOwnedUnits(t *testing.T) {
 printf '%s\n' "$@" >> "$HOME/systemctl.log"
 if [ "$2" = show ]; then
   case "$5" in
-    beam-schedule.timer) printf '%s\n' "$XDG_STATE_HOME/beam/schedule/beam-schedule.timer" ;;
-    beam-schedule.service) printf '%s\n' "$XDG_STATE_HOME/beam/schedule/beam-schedule.service" ;;
+    rimokon-schedule.timer) printf '%s\n' "$XDG_STATE_HOME/rimokon/schedule/rimokon-schedule.timer" ;;
+    rimokon-schedule.service) printf '%s\n' "$XDG_STATE_HOME/rimokon/schedule/rimokon-schedule.service" ;;
   esac
 fi
 `
@@ -967,7 +967,7 @@ fi
 		if code, _, stderr := run("schedule", "remove", r.ID); code != 0 {
 			t.Fatal(stderr)
 		}
-		for _, unit := range []string{"beam-schedule.timer", "beam-schedule.service"} {
+		for _, unit := range []string{"rimokon-schedule.timer", "rimokon-schedule.service"} {
 			_, err := os.Stat(filepath.Join(store.Dir, unit))
 			if i == 0 && err != nil || i == 1 && !errors.Is(err, os.ErrNotExist) {
 				t.Fatalf("unit %s after removal %d: %v", unit, i, err)
@@ -975,7 +975,7 @@ fi
 		}
 	}
 	calls, err := os.ReadFile(log)
-	if err != nil || !strings.Contains(string(calls), "disable\nbeam-schedule.service\n") || !strings.Contains(string(calls), "disable\n--now\nbeam-schedule.timer\n") {
+	if err != nil || !strings.Contains(string(calls), "disable\nrimokon-schedule.service\n") || !strings.Contains(string(calls), "disable\n--now\nrimokon-schedule.timer\n") {
 		t.Fatalf("owned links not disabled: %q %v", calls, err)
 	}
 }

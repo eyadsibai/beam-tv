@@ -27,7 +27,7 @@ func TestSystemdRecurringTimer(t *testing.T) {
 		t.Fatal(err)
 	}
 	log := filepath.Join(home, "systemctl.log")
-	if err := os.WriteFile(filepath.Join(bin, "systemctl"), []byte("#!/bin/sh\nprintf '%s\\n' \"$@\" >> \"$HOME/systemctl.log\"\nif [ \"$2\" = show ]; then printf '%s\\n' \"$XDG_STATE_HOME/beam/schedule/beam-schedule.timer\"; fi\n"), 0700); err != nil {
+	if err := os.WriteFile(filepath.Join(bin, "systemctl"), []byte("#!/bin/sh\nprintf '%s\\n' \"$@\" >> \"$HOME/systemctl.log\"\nif [ \"$2\" = show ]; then printf '%s\\n' \"$XDG_STATE_HOME/beam/schedule/rimokon-schedule.timer\"; fi\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin)
@@ -40,8 +40,8 @@ func TestSystemdRecurringTimer(t *testing.T) {
 	if err := s.Install(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	timer, _ := os.ReadFile(filepath.Join(dir, "beam-schedule.timer"))
-	service, _ := os.ReadFile(filepath.Join(dir, "beam-schedule.service"))
+	timer, _ := os.ReadFile(filepath.Join(dir, "rimokon-schedule.timer"))
+	service, _ := os.ReadFile(filepath.Join(dir, "rimokon-schedule.service"))
 	calls, _ := os.ReadFile(log)
 	for _, want := range []string{"OnCalendar=*-*-* *:*:00", "AccuracySec=1s", "Persistent=false", "WakeSystem=false", "WantedBy=timers.target"} {
 		if !strings.Contains(string(timer), want) {
@@ -56,14 +56,14 @@ func TestSystemdRecurringTimer(t *testing.T) {
 	if strings.Contains(string(service), "never-persist-me") {
 		t.Fatal("secret passed to service")
 	}
-	if !strings.Contains(string(calls), "--user\nlink\n") || !strings.Contains(string(calls), "--user\nenable\n--now\n"+filepath.Join(dir, "beam-schedule.timer")+"\n") {
+	if !strings.Contains(string(calls), "--user\nlink\n") || !strings.Contains(string(calls), "--user\nenable\n--now\n"+filepath.Join(dir, "rimokon-schedule.timer")+"\n") {
 		t.Fatalf("systemctl calls %q", calls)
 	}
 	if err := s.Stop(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	calls, _ = os.ReadFile(log)
-	if !strings.Contains(string(calls), "--user\ndisable\n--now\nbeam-schedule.timer\n") {
+	if !strings.Contains(string(calls), "--user\ndisable\n--now\nrimokon-schedule.timer\n") {
 		t.Fatalf("stop calls %q", calls)
 	}
 }
@@ -73,7 +73,7 @@ func TestSystemdRefusesAnotherUnit(t *testing.T) {
 		t.Skip("Linux scheduler")
 	}
 	dir := t.TempDir()
-	p := filepath.Join(dir, "beam-schedule.service")
+	p := filepath.Join(dir, "rimokon-schedule.service")
 	if err := os.WriteFile(p, []byte("my unit"), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +98,7 @@ func TestStopRefusesForeignTimer(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("HOME", dir)
 	t.Setenv("PATH", dir)
-	if err := os.WriteFile(filepath.Join(dir, "beam-schedule.timer"), []byte(timerUnit), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "rimokon-schedule.timer"), []byte(timerUnit), 0600); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "systemctl"), []byte("#!/bin/sh\nif [ \"$2\" = show ]; then printf '%s\\n' /another/unit; else printf called > \"$HOME/stopped\"; fi\n"), 0700); err != nil {
@@ -142,7 +142,18 @@ func TestSystemdDoesNotReplaceBoundProfile(t *testing.T) {
 	if err := add(); err != nil {
 		t.Fatalf("same profile could not add another schedule: %v", err)
 	}
-	service := filepath.Join(s.Dir, "beam-schedule.service")
+	alias := filepath.Join(home, "alias")
+	if err := os.Symlink(home, alias); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(alias, "first"))
+	t.Setenv("XDG_STATE_HOME", filepath.Join(alias, "state"))
+	if err := s.Install(t.Context()); err != nil {
+		t.Fatalf("same profile via a link rejected: %v", err)
+	}
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, "first"))
+	t.Setenv("XDG_STATE_HOME", filepath.Join(home, "state"))
+	service := filepath.Join(s.Dir, "rimokon-schedule.service")
 	before, err := os.ReadFile(service)
 	if err != nil {
 		t.Fatal(err)
@@ -216,14 +227,14 @@ func TestStopUsingMissingFragmentWithLinkedStateParent(t *testing.T) {
 	if err := os.Symlink(real, link); err != nil {
 		t.Fatal(err)
 	}
-	own := filepath.Join(real, "beam", "schedule", "beam-schedule.timer")
+	own := filepath.Join(real, "beam", "schedule", "rimokon-schedule.timer")
 	s := Systemd{Dir: filepath.Join(link, "beam", "schedule")}
 	for _, tc := range []struct {
 		name, fragment string
 		foreign        bool
 	}{
 		{"same missing location", own, false},
-		{"other missing location", filepath.Join(home, "other", "beam", "schedule", "beam-schedule.timer"), true},
+		{"other missing location", filepath.Join(home, "other", "beam", "schedule", "rimokon-schedule.timer"), true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			calls := 0
@@ -257,9 +268,9 @@ func TestSystemdRefreshesWorkerOrRebindsInactiveStore(t *testing.T) {
 			t.Setenv("PATH", home)
 			const manager = `#!/bin/sh
 if [ "$2" = show ]; then
-	printf '%s\n' "$XDG_STATE_HOME/beam/schedule/beam-schedule.timer"
+	printf '%s\n' "$XDG_STATE_HOME/beam/schedule/rimokon-schedule.timer"
 elif [ "$2" = daemon-reload ]; then
-	while IFS= read -r line; do printf '%s\n' "$line"; done < "$XDG_STATE_HOME/beam/schedule/beam-schedule.service" > "$HOME/reloaded"
+	while IFS= read -r line; do printf '%s\n' "$line"; done < "$XDG_STATE_HOME/beam/schedule/rimokon-schedule.service" > "$HOME/reloaded"
 fi
 `
 			if err := os.WriteFile(filepath.Join(home, "systemctl"), []byte(manager), 0700); err != nil {
@@ -296,7 +307,7 @@ fi
 				t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, "second"))
 			}
 			second := add()
-			path := filepath.Join(timer.Dir, "beam-schedule.service")
+			path := filepath.Join(timer.Dir, "rimokon-schedule.service")
 			got, err := os.ReadFile(path)
 			want, unitErr := timer.serviceUnit()
 			if err != nil || unitErr != nil || string(got) != want {
@@ -398,7 +409,7 @@ func TestSystemdRefusesUnverifiedWorkerBinding(t *testing.T) {
 	if err := add(); err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(svc.Dir, "beam-schedule.service")
+	path := filepath.Join(svc.Dir, "rimokon-schedule.service")
 	prior, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
@@ -503,7 +514,7 @@ func TestSchedule726SpecialLauncherPassesSystemdParser(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(dir, "beam-schedule.service")
+	path := filepath.Join(dir, "rimokon-schedule.service")
 	if err := os.WriteFile(path, []byte(unit), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -520,7 +531,7 @@ func TestSchedule726RemovalRefusesForeignServiceBeforeDisablingTimer(t *testing.
 	dir := t.TempDir()
 	t.Setenv("HOME", dir)
 	t.Setenv("PATH", dir)
-	for name, text := range map[string]string{"beam-schedule.timer": timerUnit, "beam-schedule.service": generated + "[Service]\n"} {
+	for name, text := range map[string]string{"rimokon-schedule.timer": timerUnit, "rimokon-schedule.service": generated + "[Service]\n"} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -532,8 +543,8 @@ func TestSchedule726RemovalRefusesForeignServiceBeforeDisablingTimer(t *testing.
 	script := `#!/bin/sh
 if [ "$2" = show ]; then
   case "$5" in
-    beam-schedule.timer) printf '%s\n' "$HOME/beam-schedule.timer" ;;
-    beam-schedule.service) printf '%s\n' "$HOME/foreign.service" ;;
+    rimokon-schedule.timer) printf '%s\n' "$HOME/rimokon-schedule.timer" ;;
+    rimokon-schedule.service) printf '%s\n' "$HOME/foreign.service" ;;
   esac
 else
   printf called > "$HOME/changed"
@@ -548,7 +559,7 @@ fi
 	if _, err := os.Stat(filepath.Join(dir, "changed")); !os.IsNotExist(err) {
 		t.Fatal("systemctl mutated units before checking ownership")
 	}
-	for _, name := range []string{"beam-schedule.timer", "beam-schedule.service", "foreign.service"} {
+	for _, name := range []string{"rimokon-schedule.timer", "rimokon-schedule.service", "foreign.service"} {
 		if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
 			t.Fatal(err)
 		}

@@ -1,4 +1,4 @@
-// Package schedule stores recurring Beam actions and computes civil-time
+// Package schedule stores recurring Rimokon actions and computes civil-time
 // occurrences. Each occurrence is claimed durably before any device action.
 package schedule
 

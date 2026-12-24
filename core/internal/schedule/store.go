@@ -115,7 +115,7 @@ func (s Store) read() ([]Record, error) {
 		return nil, nil
 	}
 	if err != nil || !st.Mode().IsRegular() {
-		return nil, errors.New("can't read Beam's schedules safely")
+		return nil, errors.New("can't read Rimokon's schedules safely")
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -123,7 +123,7 @@ func (s Store) read() ([]Record, error) {
 	}
 	var saved fileState
 	if json.Unmarshal(data, &saved) != nil || saved.Version != 1 {
-		return nil, errors.New("Beam's schedule file is invalid")
+		return nil, errors.New("Rimokon's schedule file is invalid")
 	}
 	seen := map[string]bool{}
 	rows := make([]Record, 0, len(saved.Records))
@@ -134,7 +134,7 @@ func (s Store) read() ([]Record, error) {
 			ID string `json:"id"`
 		}
 		if json.Unmarshal(raw, &id) != nil || !idPattern.MatchString(id.ID) || seen[id.ID] {
-			return nil, errors.New("Beam's schedule file is invalid")
+			return nil, errors.New("Rimokon's schedule file is invalid")
 		}
 		seen[id.ID] = true
 		var r Record
@@ -145,7 +145,7 @@ func (s Store) read() ([]Record, error) {
 			// removed by ID; a bad record never blocks a valid neighbour.
 			var fields map[string]json.RawMessage
 			if err := json.Unmarshal(raw, &fields); err != nil {
-				return nil, errors.New("Beam's schedule file is invalid")
+				return nil, errors.New("Rimokon's schedule file is invalid")
 			}
 			dirty := string(fields["enabled"]) != "false" || string(fields["last_result"]) != `"needs review"`
 			fields["enabled"] = json.RawMessage("false")
@@ -312,17 +312,45 @@ func (s Store) StopIfIdle(ctx context.Context, stop func() error) error {
 // execution. A claim survives a crash and remains consumed even if delivery
 // failed or was ambiguous. Future dates remain independent occurrences.
 func (s Store) RunDue(ctx context.Context, now func() time.Time, run func(context.Context, Plan) error) error {
-	if _, err := runtime.PrivateDir(s.Dir); err != nil {
-		return err
-	}
-	unlock, err := runtime.LockContext(ctx, filepath.Join(s.Dir, ".worker"), 0)
-	if errors.Is(err, runtime.ErrBusy) {
+	return Worker{Store: s, Now: now, Run: run}.Tick(ctx)
+}
+
+// Worker holds a single lock across review, claim, action and idle cleanup.
+// Review and Stop are optional for callers without a managed timer.
+type Worker struct {
+	Store  Store
+	Now    func() time.Time
+	Run    func(context.Context, Plan) error
+	Review func(Plan) (Plan, error)
+	Stop   func() error
+}
+
+func (w Worker) Tick(ctx context.Context) error {
+	unlock, err := runtime.LockExistingDir(w.Store.Dir)
+	if errors.Is(err, runtime.ErrBusy) || errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
 	defer unlock()
+	if w.Review != nil {
+		if err := w.Store.Review(ctx, w.Review); err != nil {
+			return errors.New("couldn't check scheduled settings")
+		}
+	}
+	if err := w.Store.runDue(ctx, w.Now, w.Run); err != nil {
+		return err
+	}
+	if w.Stop != nil {
+		if err := w.Store.StopIfIdle(ctx, w.Stop); err != nil {
+			return errors.New("couldn't stop the idle schedule timer")
+		}
+	}
+	return nil
+}
+
+func (s Store) runDue(ctx context.Context, now func() time.Time, run func(context.Context, Plan) error) error {
 	// Remember occurrences this worker saw while another action was waiting.
 	// If their grace expires in the queue, durably consume them as missed.
 	pending := map[string]string{}

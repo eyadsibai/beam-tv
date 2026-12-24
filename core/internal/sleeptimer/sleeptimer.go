@@ -433,7 +433,7 @@ func profileID() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("%x", sha256.Sum256([]byte(settings+"\x00"+state))), nil
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(config.ProfilePath(filepath.Dir(settings))+"\x00"+config.ProfilePath(filepath.Dir(state))))), nil
 }
 
 // Cancellation identifies a matching timer as it existed before an off

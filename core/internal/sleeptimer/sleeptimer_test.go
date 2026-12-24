@@ -812,3 +812,32 @@ func TestCancelReportsUnreadableRecord(t *testing.T) {
 		t.Fatal("manual cancellation hid an unreadable timer record")
 	}
 }
+
+func TestCapturedCancellationSurvivesSettingsMove(t *testing.T) {
+	h := setUp(t, true)
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(h.root, "cache"))
+	for _, sub := range []string{"config", "state"} {
+		if err := os.Mkdir(filepath.Join(h.root, sub, "beam"), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r := h.set("living", 300)
+	if left, err := config.MoveFolders(&bytes.Buffer{}); err != nil || len(left) != 0 {
+		t.Fatal(left, err)
+	}
+	alias := filepath.Join(h.root, "alias")
+	if err := os.Symlink(filepath.Join(h.root, "config"), alias); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("XDG_CONFIG_HOME", alias)
+	c, err := CaptureCancellation("living", lgTV)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Cancel(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := Current("living", r.Token); ok {
+		t.Fatal("same timer was left armed after settings move")
+	}
+}
