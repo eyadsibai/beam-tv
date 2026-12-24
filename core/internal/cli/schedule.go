@@ -25,6 +25,7 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/shared/apps"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 	"github.com/eyadsibai/rimokon/core/internal/shared/naming"
+	"github.com/eyadsibai/rimokon/core/internal/shared/pair"
 	"github.com/eyadsibai/rimokon/core/internal/sleeptimer"
 )
 
@@ -108,7 +109,7 @@ func (b *beam) scheduleWorker(ctx context.Context) int {
 	if goruntime.GOOS != "linux" {
 		return b.die("recurring schedules currently require Linux with a systemd user manager")
 	}
-	ctx, cancel := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
+	ctx, cancel := signal.NotifyContext(pair.ByItself(ctx), syscall.SIGINT, syscall.SIGTERM)
 	defer cancel()
 	now := b.scheduleClock
 	if now == nil {

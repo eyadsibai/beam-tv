@@ -146,6 +146,7 @@
   "remote.status.setup": "Run rimokon setup",
   "remote.status.noTV": "No TV. Run rimokon setup",
   "remote.status.connecting": "Connecting…",
+  "remote.status.notPaired": "Not paired: run rimokon pair",
   "remote.status.off": "The TV is off (%1)",
   "remote.status.offUnreachable": "The TV is off",
   "remote.status.on": "TV on",

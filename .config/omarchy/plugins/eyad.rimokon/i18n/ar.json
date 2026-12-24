@@ -67,6 +67,7 @@
   "service.migrationRequired": "لم يعد ريموكون يقرأ تنسيق الإعدادات القديم. شغّل rimokon settings migrate (أو: rimokon settings migrate --print).",
   "service.missingCli": "لم يُثبَّت ريموكون بعد · افتح اللوحة لتثبيته",
   "service.needsSetup": "لم يُضبط أي تلفاز · شغّل rimokon setup",
+  "service.notPaired": "غير مقترن: شغّل rimokon pair",
   "service.running": "%1…",
   "service.screen": "شاشة التلفاز: %1",
   "service.screen.extended": "شاشة إضافية",

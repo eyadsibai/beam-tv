@@ -128,7 +128,8 @@ private struct TVRemoteView: View {
                 .opacity(session.connected ? 1 : 0.5)
             VStack(alignment: .leading, spacing: 1) {
                 Text(store.tvTitle).font(.title3.bold())
-                Text(!session.error.isEmpty ? session.error : !session.keyError.isEmpty ? session.keyError
+                Text(store.notPaired && !session.connected ? store.statusLine
+                     : !session.error.isEmpty ? session.error : !session.keyError.isEmpty ? session.keyError
                      : (session.connected ? store.statusLine : "Connecting…"))
                     .font(.caption)
                     .foregroundStyle(failed ? Color.red : Color.secondary)

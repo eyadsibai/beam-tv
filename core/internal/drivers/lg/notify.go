@@ -124,7 +124,7 @@ func (d *Driver) notifyAt(ctx context.Context, host string, direct bool, savedKe
 	}
 
 	pairCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
-	err = tv.registerSavedKey(pairCtx, key)
+	err = tv.registerSavedKey(pairCtx, keyfile, key)
 	cancel()
 	if err != nil {
 		// Never wait for a second registration reply or save a replacement
@@ -164,9 +164,12 @@ func (d *Driver) notifyAt(ctx context.Context, host string, direct bool, savedKe
 // registerSavedKey gives webOS only the saved key. The first response
 // must acknowledge exactly that key. A read or notification is never permission to pair, to
 // accept a replacement key, or to rewrite the pairing file.
-func (tv *TV) registerSavedKey(ctx context.Context, savedKey string) error {
+func (tv *TV) registerSavedKey(ctx context.Context, keyfile, savedKey string) error {
 	if err := ctx.Err(); err != nil {
 		return err
+	}
+	if !pair.MayAsk(ctx) && pair.NotPaired(keyfile, savedKey, tv.host) {
+		return errNotPaired
 	}
 	stop := context.AfterFunc(ctx, tv.ws.Abort)
 	defer stop()
@@ -194,6 +197,7 @@ func (tv *TV) registerSavedKey(ctx context.Context, savedKey string) error {
 		return errNotPaired
 	case "response":
 		if payloadOf(msg).Get("pairingType") == "PROMPT" {
+			pair.Refused(keyfile, savedKey, tv.host)
 			return errNotPaired
 		}
 		fallthrough

@@ -109,7 +109,7 @@ func (d *Driver) lightScreen(ctx context.Context) bool {
 		open = true
 		mu.Unlock()
 		defer tv.close()
-		if err := tv.register(true); err != nil {
+		if err := tv.register(context.Background(), true); err != nil {
 			done <- false
 			return
 		}

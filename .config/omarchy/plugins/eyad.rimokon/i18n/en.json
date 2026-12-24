@@ -67,6 +67,7 @@
   "service.migrationRequired": "The old settings format is no longer read. Run rimokon settings migrate (or: rimokon settings migrate --print).",
   "service.missingCli": "Rimokon isn't installed yet · open the panel to install it",
   "service.needsSetup": "No TV set up · run rimokon setup",
+  "service.notPaired": "Not paired: run rimokon pair",
   "service.running": "%1…",
   "service.screen": "TV screen %1",
   "service.screen.extended": "extended",

@@ -33,7 +33,7 @@ func (d *Driver) inventoryPeek(ctx context.Context) (string, string) {
 		return "", ""
 	}
 	return peekWithRegistration(ctx, tv, wait, true, true, func() error {
-		return tv.registerSavedKey(ctx, key)
+		return tv.registerSavedKey(ctx, pair.Path("lg", d.conf.name, "client-key"), key)
 	})
 }
 
@@ -41,7 +41,7 @@ func (d *Driver) inventoryPeek(ctx context.Context) (string, string) {
 // without a pairing prompt.
 func (d *Driver) quietly(ctx context.Context) (tv *TV, key string, wait time.Duration) {
 	path := pair.Path("lg", d.conf.name, "client-key")
-	if ctx.Err() != nil || d.conf.host == "" || strings.ContainsAny(d.conf.host, "/@?#") || !keyRecentlyTaken(path) {
+	if ctx.Err() != nil || d.conf.host == "" || strings.ContainsAny(d.conf.host, "/@?#") || !keyRecentlyTaken(path, d.conf.host) {
 		return nil, "", 0
 	}
 	key, ok := pair.Load(path)
@@ -67,7 +67,7 @@ func (d *Driver) OnNow(ctx context.Context) bool {
 	}
 	var on atomic.Bool
 	peekWithRegistration(ctx, tv, wait, false, false, func() error {
-		if err := tv.registerSavedKey(ctx, key); err != nil {
+		if err := tv.registerSavedKey(ctx, pair.Path("lg", d.conf.name, "client-key"), key); err != nil {
 			return err
 		}
 		p, err := tv.call("ssap://com.webos.service.tvpower/power/getPowerState", nil)

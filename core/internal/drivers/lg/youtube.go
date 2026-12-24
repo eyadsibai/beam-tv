@@ -17,6 +17,7 @@ import (
 
 	"github.com/eyadsibai/rimokon/core/internal/py"
 	"github.com/eyadsibai/rimokon/core/internal/shared/discover"
+	"github.com/eyadsibai/rimokon/core/internal/shared/pair"
 	"github.com/eyadsibai/rimokon/core/internal/shared/urlopen"
 	"github.com/eyadsibai/rimokon/core/internal/shared/youtube"
 )
@@ -557,9 +558,10 @@ func wakeForYoutube(ctx context.Context, c tvConf, host string, say func(string)
 // registration rewrites the key file), as webOS has no registration that can't prompt.
 const keyFresh = 7 * 24 * time.Hour
 
-func keyRecentlyTaken(keyfile string) bool {
+func keyRecentlyTaken(keyfile, host string) bool {
 	st, err := os.Stat(keyfile)
-	return err == nil && time.Since(st.ModTime()) < keyFresh
+	key, _ := pair.Load(keyfile)
+	return err == nil && time.Since(st.ModTime()) < keyFresh && !pair.NotPaired(keyfile, key, host)
 }
 
 // peekForeground is the app on screen, asked quietly: "" when the TV isn't paired (or its
@@ -577,14 +579,14 @@ func peekTV(ctx context.Context, c tvConf, host, port string, wait time.Duration
 		return "", ""
 	}
 	keyfile, err := c.keyFile()
-	if err != nil || !keyRecentlyTaken(keyfile) {
+	if err != nil || !keyRecentlyTaken(keyfile, host) {
 		return "", ""
 	}
 	return peekOn(ctx, &TV{conf: c, host: host, port: port, say: io.Discard}, wait, power, app)
 }
 
 func peekOn(ctx context.Context, tv *TV, wait time.Duration, power, app bool) (string, string) {
-	return peekWithRegistration(ctx, tv, wait, power, app, func() error { return tv.register(true) })
+	return peekWithRegistration(ctx, tv, wait, power, app, func() error { return tv.register(ctx, true) })
 }
 
 func peekWithRegistration(ctx context.Context, tv *TV, wait time.Duration, power, app bool, register func() error) (string, string) {

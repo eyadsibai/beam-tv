@@ -519,6 +519,7 @@ FloatingWindow {
   Process {
     id: pipe
     command: win.svc.beam(["tv", "pipe"])
+    environment: win.pipeEnvironment
     property string forTarget: "" // the actual child, even while its command binding changes
     running: win.live
     stdinEnabled: true
@@ -591,17 +592,21 @@ FloatingWindow {
         reconnect.stop()
         return
       }
-      if (win.restarting) { win.restarting = false; if (win.live) pipe.running = true; return }
+      if (win.restarting) { win.restarting = false; win.retrying = true; if (win.live) pipe.running = true; return }
       if (code !== 0) {
         let lines = String(win.pipeErrors || "").trim().split("\n")
         win.error = lines[lines.length - 1] || strings.t("remote.lostTv")
         // Unreachable from the start: most likely off, so wake it (once)
-        if (!win.everConnected) win.autoWake(true)
+        if (!win.everConnected && !win.notPaired) win.autoWake(true)
       }
       if (win.live) reconnect.restart()
     }
   }
-  Timer { id: reconnect; interval: 3000; onTriggered: if (win.live) pipe.running = true }
+  Timer { id: reconnect; interval: 3000; onTriggered: { win.retrying = true; if (win.live) pipe.running = true } }
+  // Opening the remote has a TV that isn't paired ask whether to pair, once: these tries don't
+  property bool retrying: false
+  readonly property var pipeEnvironment: retrying ? ({ BEAM_NO_PAIRING: "1" }) : ({})
+  readonly property bool notPaired: svc.tv.paired === false && !connected
 
   // The app moved to another TV (a switch accepted): close the pipe to the old one, let go
   // of whatever was held or half-typed for it, and take keys again once the new pipe says
@@ -614,7 +619,7 @@ FloatingWindow {
   readonly property bool live: visible && !held && svc.canControlTV
   onLiveChanged: {
     if (!live) { reconnect.stop(); pipe.running = false }
-    else if (!restarting) pipe.running = true
+    else if (!restarting) { retrying = false; pipe.running = true }
   }
   onHeldChanged: if (!held) svc.refreshApps(true)
   Connections {
@@ -623,6 +628,7 @@ FloatingWindow {
   }
   function rebind() {
     rebinding = true
+    retrying = false
     reconnect.stop()
     wakeGiveUp.stop()
     waking = false
@@ -786,6 +792,7 @@ FloatingWindow {
                 text: win.svc.migrationPending ? strings.t("service.migrationRequired")
                     : win.waking && (win.tvOff || !win.connected) ? strings.t("remote.status.waking")
                     : win.tvOff ? (win.power === "off" ? strings.t("remote.status.offUnreachable") : strings.t("remote.status.off").arg(win.power))
+                    : win.notPaired ? strings.t("remote.status.notPaired")
                     : win.error !== "" ? win.error
                     : win.keyError !== "" ? win.keyError
                     : win.svc.lastError !== "" ? win.svc.lastError
@@ -797,7 +804,7 @@ FloatingWindow {
                     : strings.t("remote.status.connecting")
                 color: win.svc.migrationPending ? win.urgent
                      : win.waking && (win.tvOff || !win.connected) ? win.accent
-                     : win.error !== "" || win.keyError !== "" || win.tvOff || win.svc.lastError !== "" ? win.urgent : win.dim
+                     : win.error !== "" || win.keyError !== "" || win.notPaired || win.tvOff || win.svc.lastError !== "" ? win.urgent : win.dim
                 font.family: win.fontFamily
                 font.pixelSize: Style.font.bodySmall
               }

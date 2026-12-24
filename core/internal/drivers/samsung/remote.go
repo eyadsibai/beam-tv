@@ -1,6 +1,7 @@
 package samsung
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"errors"
@@ -201,9 +202,9 @@ func (s *session) open(ctx context.Context) (*channel, error) {
 		}
 	case device.PairIfNeeded:
 		token, _ = pair.Load(tokenFile)
-		if token == "" && !pair.MayAsk(ctx) {
-			return nil, &remoteErr{device.ErrNotPaired, "not paired"}
-		}
+	}
+	if !pair.MayAsk(ctx) && pair.NotPaired(tokenFile, token, h) {
+		return nil, &remoteErr{device.ErrNotPaired, "not paired"}
 	}
 	rimokonlog.NoteSecret(token)
 	c, issued, err := s.connectRemote(ctx, h, token, tokenFile)
@@ -245,6 +246,13 @@ func (s *session) connectRemote(ctx context.Context, h, token, tokenFile string)
 	c := &channel{conn: conn, link: keypress.NewLink(conn.NetConn()), msgs: make(chan string, 256), done: make(chan struct{})}
 	go c.read()
 	issued, err := s.handshake(ctx, c, wait, tokenFile)
+	if s.pairInto == "" { // (place does it for a pairing)
+		if errors.Is(err, errDenied) || errors.Is(err, device.ErrPairPromptTimeout) {
+			pair.Refused(tokenFile, token, h)
+		} else if err == nil {
+			pair.Taken(tokenFile, cmp.Or(issued, token), h)
+		}
+	}
 	if err != nil {
 		c.conn.Abort()
 		return nil, "", err

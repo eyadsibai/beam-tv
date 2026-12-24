@@ -84,6 +84,9 @@ type Status struct {
 	// Endpoint is the established connection's address, when the session can
 	// identify it. The aggregate status can expose it to an opt-in client.
 	Endpoint string
+	// NotPaired is a TV that answers, but is known not to take keys from this computer: it isn't
+	// paired with it. (One that says nothing at all until then fails with ErrNotPaired.)
+	NotPaired bool
 	// Playing is what plays, for a TV whose status can say (an Android TV with network
 	// debugging); nil when it can't, or nothing does.
 	Playing *Playing

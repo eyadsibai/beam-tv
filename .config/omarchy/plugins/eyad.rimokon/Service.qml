@@ -152,6 +152,7 @@ Item {
 
   // "TV on · YouTube", "TV off", ...: the TV's line in the panel and the tooltip.
   readonly property string tvSummary: !loaded ? strings.t("service.checking")
+      : tv.paired === false ? strings.t("service.notPaired")
       : !tvReachable ? strings.t("service.tvOff")
       : tvScreenOff ? strings.t("service.tvScreenOff")
       : tvOn ? (nowTitle || appName ? strings.t("service.tvOnApp").arg(nowTitle || appName) : strings.t("service.tvOn"))
