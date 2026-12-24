@@ -392,9 +392,9 @@ func TestDirectedAcceptanceAllJourneysOnFakeDevices(t *testing.T) {
 	if err != nil {
 		t.Fatalf("directed acceptance: %v\n%s\n%s", err, out.String(), diagnostic.String())
 	}
-	same(t, strings.Count(out.String(), "PASS "), 22)
+	same(t, strings.Count(out.String(), "PASS "), 23)
 	includes(t, out.String(), "PASS cast_a_queue_next_jump_and_prev")
-	includes(t, out.String(), "summary: 21 passed, 0 failed, 0 skipped\n")
+	includes(t, out.String(), "summary: 22 passed, 0 failed, 0 skipped\n")
 	if strings.Contains(out.String(), "SKIP ") {
 		t.Fatalf("unexpected fake-device skip: %s", out.String())
 	}
@@ -1109,7 +1109,7 @@ func TestDirectedRunSelectsJourneysByName(t *testing.T) {
 	for _, j := range selectJourneys(directedJourneys, intent.run) {
 		names = append(names, j.name)
 	}
-	same(t, names, []string{"mute_and_unmute", "cast_a_file_and_stop", "cast_a_queue_next_jump_and_prev", "cast_a_link_and_stop", "web_cast_with_the_token", "cast_right_after_wake_on_lan"})
+	same(t, names, []string{"mute_and_unmute", "cast_a_file_and_stop", "cast_a_queue_next_jump_and_prev", "cast_a_link_and_stop", "cast_a_broadcast_and_stop", "web_cast_with_the_token", "cast_right_after_wake_on_lan"})
 	same(t, len(selectJourneys(directedJourneys, nil)), len(directedJourneys))
 	for _, bad := range []string{"(", "[a", `\`} {
 		values["RIMOKON_E2E_RUN"] = bad

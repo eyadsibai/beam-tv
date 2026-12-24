@@ -45,7 +45,13 @@ type castFixture struct {
 	castTook time.Duration // beam cast takes this long to return
 	heldAt   int
 	heldTill time.Time
-	hangsAt  int // the TV's clock stops there and the TV stops answering: cast status runs on for castRunOn, then stands (#629)
+	hangsAt  int    // the TV's clock stops there and the TV stops answering: cast status runs on for castRunOn, then stands (#629)
+	group    string // the TV that cast --to named, "" for none
+	noLeader bool
+	resyncTo int  // where a resync takes it, if not to where it is
+	noPause  bool // cast pause says paused, and the video goes on
+	fromZero bool // cast resume starts it over
+	pausedAt time.Time
 }
 
 func newCastFixture() *castFixture {
@@ -89,6 +95,18 @@ func (f *castFixture) castStatus(context.Context) (castSnapshot, error) {
 	s := castSnapshot{State: f.state, Message: f.message, Position: f.position(), Title: "beam-e2e-long", Duration: f.length}
 	s.Mode = f.mode
 	s.Index = f.index
+	if f.group != "" {
+		s.Group = append(s.Group, struct {
+			Name  string `json:"name"`
+			State string `json:"state"`
+		}{f.group, f.state})
+		if !f.noLeader {
+			s.Leader = f.group
+		}
+	}
+	if f.state == "paused" && f.noPause {
+		s.Position += int(f.clock.Sub(f.pausedAt) / time.Second)
+	}
 	for _, src := range f.queue {
 		s.Queue = append(s.Queue, struct {
 			Src string `json:"src"`
@@ -140,6 +158,19 @@ func (f *castFixture) okWithin(_ context.Context, _ time.Duration, args ...strin
 	case args[0] == "cast" && len(args) == 2 && f.castTook > 0:
 		f.clock = f.clock.Add(f.castTook)
 		f.state, f.src, f.castAt = "starting", args[1], f.clock
+	case command == "cast resync":
+		if f.resyncTo > 0 {
+			f.base, f.since = f.resyncTo, f.clock
+		}
+	case command == "cast pause":
+		f.base, f.state, f.pausedAt = f.position(), "paused", f.clock
+	case command == "cast resume":
+		if f.fromZero {
+			f.base = 0
+		}
+		f.state, f.since = "playing", f.clock
+	case args[0] == "cast" && len(args) == 4 && args[2] == "--to":
+		f.group, f.state, f.src, f.castAt = args[3], "starting", args[1], f.clock
 	case args[0] == "cast" && len(args) > 2:
 		f.queue, f.index = args[1:], 0
 		f.state, f.src, f.castAt = "starting", args[1], f.clock
@@ -436,5 +467,35 @@ func TestSeekLandsWhileTheCasterHoldsTheTarget(t *testing.T) {
 		if err := seekLands(ctx, f, "+10", func(at int) int { return at + 10 }); err == nil {
 			t.Fatalf("a +10 that didn't move passed (%v)", took)
 		}
+	}
+}
+
+func TestCastBroadcastChecks(t *testing.T) {
+	const video = "/scratch/Videos/beam-e2e-long.mp4"
+	f := newCastFixture()
+	f.playIn = 2 * time.Second
+	check(t, castBroadcastChecks(context.Background(), f, "living", video))
+	same(t, f.events, []string{"cast " + video + " --to living", "seek 30", "cast resync", "cast pause", "cast resume", "cast stop"})
+	for _, tc := range []struct {
+		name  string
+		spoil func(*castFixture)
+		want  string
+	}{
+		{"it never plays", func(f *castFixture) { f.playIn = time.Hour }, "waiting for beam cast status: playing"},
+		{"nobody leads", func(f *castFixture) { f.noLeader = true }, "alone in the broadcast, playing and leading: 1 in it, its own leader: false"},
+		{"the position stands still", func(f *castFixture) { f.frozen = true }, "position stood at 0s"},
+		{"seek doesn't move it", func(f *castFixture) { f.noSeek = true }, "beam seek 30"},
+		{"a resync moves the leader", func(f *castFixture) { f.resyncTo = 3 }, "cast resync took the leader from"},
+		{"a pause doesn't hold", func(f *castFixture) { f.noPause = true }, "the pause didn't hold"},
+		{"a resume starts it over", func(f *castFixture) { f.fromZero = true }, "cast resume went on from 0s"},
+		{"the earlier app doesn't come back", func(f *castFixture) { f.stopApp = "com.webos.app.mediaplayer" }, "didn't bring back the app"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newCastFixture()
+			tc.spoil(f)
+			if err := castBroadcastChecks(context.Background(), f, "living", video); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("got %v, want a failure with %q", err, tc.want)
+			}
+		})
 	}
 }
