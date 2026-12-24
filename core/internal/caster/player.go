@@ -70,6 +70,7 @@ type queueAsked struct {
 	pending float64 // where to jump once it plays, when
 	jumps   bool    // it's to; until another video is got ready (forget)
 	owes    bool    // a pause came before it plays: to be made once it does (#684), unless it's started again or resumed
+	paused  bool    // a pause was made here, and holds: not one that only the TV said, by itself or from its own remote (#787)
 	waits   bool    // paused before it was got ready: the TV has nothing of it (wait), until another state (set)
 }
 
@@ -168,7 +169,7 @@ func (p *queuePlayer) set(state, message string) {
 		p.pos.stopsCounting()
 		p.heard.wentOn = time.Time{}
 	}
-	p.state, p.message, p.asked.waits = state, message, false
+	p.state, p.message, p.asked.paused, p.asked.waits = state, message, false, false
 }
 
 func (p *queuePlayer) place() string {
@@ -234,6 +235,8 @@ func (p *queuePlayer) Do(cmd string, args []any, opts *py.Object) error {
 		switch p.state {
 		case "playing":
 			p.pause()
+		case "paused": // perhaps only the TV said so
+			p.asked.paused = true
 		case "preparing", "starting": // once it plays: before that a TV takes no pause (#684)
 			p.asked.owes = true
 		}
@@ -373,6 +376,7 @@ func (p *queuePlayer) pause() {
 	p.tv.screen.pause()
 	p.stops() // where status says (#636, #664, #645, #666)
 	p.set("paused", "")
+	p.asked.paused = true
 	p.pos.pausing = pausing{open: true, early: heard && !standing && !counting && !p.heard.stuck}
 	p.pos.held, p.pos.heldMid = standing || counting, counting
 	p.heard.doubts(p.now().Add(graceSeek))

@@ -181,7 +181,9 @@ func (p *queuePlayer) finished() {
 	case p.index+1 >= len(p.items):
 		p.takeBack()
 		p.set("idle", "Finished")
-	case p.asked.owes: // a pause came before it was seen to play: whoever asked expects no more to play (#721)
+	case p.asked.owes, p.asked.paused:
+		// Paused before it was seen to play (#721), or as it ended (#787): whoever asked expects no more
+		// to play. A TV's own word that it's paused isn't enough, as some may say so at each video's end.
 		p.wait(p.index + 1)
 	default:
 		p.start(p.index+1, false, nil)
