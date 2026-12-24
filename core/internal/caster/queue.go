@@ -234,6 +234,7 @@ func (p *queuePlayer) finished() {
 	default:
 		p.letGo()
 		p.start(p.index+1, false, nil)
+		p.attempt.unasked = true
 	}
 }
 

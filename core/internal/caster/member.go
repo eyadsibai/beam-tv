@@ -349,7 +349,7 @@ func (m *member) load(joining bool) error {
 		m.part.handed = true // no load takes that back: only a YouTube app that refused has nothing to be stopped (begin)
 		m.pos.goesTo(at, g.now())
 		m.on, m.asked.pending = memberOn{mode: "direct", length: v.length}, at
-		h = handed{title: g.title, seekable: true, until: g.ctx}
+		h = handed{title: g.title, seekable: true, until: g.ctx, token: sent.token}
 		if v.convert != nil {
 			m.on.mode, m.on.offset, m.asked.pending = "stream", at, 0
 			h.url, h.mime, h.seekable, h.live = m.base+sent.StreamPath(int(at), 0), v.convert.mime(), false, v.convert.Live
@@ -523,6 +523,7 @@ func (a ownApp) tell(word string) {
 func (a ownApp) load(handed) error               { return nil }
 func (a ownApp) stop()                           { a.tell("stop") }
 func (a ownApp) stopOurs()                       { a.stop() }
+func (a ownApp) others() bool                    { return false }
 func (a ownApp) pause()                          { a.tell("pause") }
 func (a ownApp) play(time.Duration)              { a.tell("play") }
 func (a ownApp) played() toPlay                  { return toPlay{} }

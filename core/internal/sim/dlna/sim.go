@@ -69,7 +69,8 @@ type Sim struct {
 	volume                          int
 	muted                           bool
 	transitionFrom, transitionUntil int
-	loading                         string // what it says while it plays (SaysLoading)
+	loading                         string                  // what it says while it plays (SaysLoading)
+	names                           func(uri string) string // how it names what's on (Names)
 }
 
 // Start binds all of the renderer's ports before returning. SSDP is exclusive
@@ -188,9 +189,18 @@ func (s *Sim) SaysLoading(state string) {
 	s.loading = state
 }
 
+// Names has it name what's on another way than it was told: uri is that, "" for nothing. Some TVs may
+// give an address back in another form, or none.
+func (s *Sim) Names(as func(uri string) string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.names = as
+}
+
 var (
 	playingState = regexp.MustCompile(`<CurrentTransportState>PLAYING</CurrentTransportState>`)
 	relTime      = regexp.MustCompile(`<RelTime>[^<]*</RelTime>`)
+	namedURI     = regexp.MustCompile(`<(CurrentURI|TrackURI)>[^<]*</`)
 )
 
 // Do applies an AVTransport action as on the TV's own remote. It works like
@@ -210,7 +220,14 @@ func (s *Sim) Do(action, body string) (int, string) {
 	}
 	s.mu.Lock()
 	loading := s.loading
+	names := s.names
 	s.mu.Unlock()
+	if names != nil && status == 200 && (action == "GetMediaInfo" || action == "GetPositionInfo") {
+		uri := simkit.EscapeXML(names(s.player.State().URI))
+		response = namedURI.ReplaceAllStringFunc(response, func(was string) string {
+			return was[:strings.IndexByte(was, '>')+1] + uri + "</"
+		})
+	}
 	if loading != "" && status == 200 {
 		switch action {
 		case "GetTransportInfo":

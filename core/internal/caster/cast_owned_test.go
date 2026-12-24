@@ -46,7 +46,9 @@ func (b *between) lock() func() {
 	return b.mu.Unlock
 }
 
-func (b *between) stop()     { b.stops(b.screen.stop) }
+func (b *between) stop()          { b.stops(b.screen.stop) }
+func (b *between) knows(g *given) { b.screen.(*castScreen).knows(g) }
+
 func (b *between) stopOurs() { b.stops(b.screen.stopOurs) }
 
 func (b *between) stops(stop func()) {

@@ -359,7 +359,7 @@ func (p *queuePlayer) pollStart(l looked) {
 	case p.refused() != nil:
 		p.fail(p.refused())
 	case stopped && l.why == "ERROR":
-		if !p.inHD() {
+		if !p.inHD(true) {
 			p.fail(errors.New("The Cast device couldn't play the video"))
 		}
 	case stopped && l.why == "FINISHED" && p.on.mode != "app" && now.After(p.heard.graceEnd):
