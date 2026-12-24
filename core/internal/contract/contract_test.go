@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/eyadsibai/rimokon/core/internal/screen"
+	"github.com/eyadsibai/rimokon/core/internal/sim/lg"
 )
 
 // stands names the program this binary is, where its own name can't say so.
@@ -68,7 +69,8 @@ func stray([]string) int {
 }
 
 // holdsTheRange is a run in a network of its own that holds open as many connections as it's
-// given ports for them, and says what beam screen's check of Sunshine's ports finds.
+// given ports for them, and says which of an LG TV's ports are taken then, and what beam screen's
+// check of Sunshine's finds.
 func holdsTheRange([]string) int {
 	if code, ran := runInNamespace(); ran {
 		return code
@@ -84,7 +86,8 @@ func holdsTheRange([]string) int {
 			held = append(held, c)
 		}
 	}
-	fmt.Printf("%d connections held; screen's check: %q\n", len(held), screen.SunshineUnit{}.Busy(context.Background(), 47989))
+	fmt.Printf("%d connections held; an LG TV's ports: %q; screen's check: %q\n", len(held),
+		taken("127.0.0.1", lg.Ports), screen.SunshineUnit{}.Busy(context.Background(), 47989))
 	return 0
 }
 

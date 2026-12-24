@@ -1,10 +1,12 @@
 #!/bin/sh
 # own-network.sh <command...>: runs the command in a network of its own (loopback only) where no
-# connection out is given one of Sunshine's ports, as the test jobs on CI have it.
+# connection out is given one of Sunshine's ports, or an LG TV's 36866, as the test jobs on CI
+# have it.
 #
 # beam screen won't start Sunshine while a port it needs (47984, 47989, 47990, 48010) is taken,
 # and those lie in the range the system gives to connections out: a test's own connection on
-# 127.0.0.1 that happens to be given one fails the screen's tests. CI's runners reserve them with
+# 127.0.0.1 that happens to be given one fails the screen's tests. One that's given 36866 keeps the
+# LG simulator from starting on that address for a minute. CI's runners reserve them with
 # sysctl (.github/workflows/ci.yml); the Nix build can't, as its network is the sandbox's, so it
 # runs its tests through this, which makes a network of its own (user and network namespaces,
 # no root needed) and reserves them there. A reservation is a network's own: the Go contract
@@ -18,9 +20,10 @@
 set -eu
 unshare=${UNSHARE:-unshare}
 ip=${IP:-ip}
-ports=47984,47989,47990,48010
+# (the workflows and namespace_linux.go have the same list)
+ports=36866,47984,47989,47990,48010
 if ! "$unshare" --user --map-root-user --net true 2>/dev/null; then
-  echo "own-network.sh: no network of its own here (unshare --user --net isn't allowed); Sunshine's ports aren't kept free" >&2
+  echo "own-network.sh: no network of its own here (unshare --user --net isn't allowed); the reserved ports aren't kept free" >&2
   if [ "${RIMOKON_TEST_OWN_NETWORK:-0}" != 0 ]; then
     exit 1
   fi
