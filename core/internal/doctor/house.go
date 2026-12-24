@@ -20,7 +20,6 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/py"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 	"github.com/eyadsibai/rimokon/core/internal/shared/installhint"
-	"github.com/eyadsibai/rimokon/core/internal/shared/pair"
 )
 
 // house is what's set up.
@@ -317,7 +316,7 @@ func (d *Doctor) checkTV(ctx context.Context, r *Report, tv *config.Dict, answer
 		replies = append(replies, answered[address{host, p}])
 	}
 	identity := tvIdentity(tv.Value("mac"), replies)
-	if is, known := pair.Paired(kind, name); known {
+	if is, known := device.Paired(kind, name); known {
 		// A saved key says nothing about whether the TV still accepts it.
 		// Pairing to a possibly reassigned address could affect another TV.
 		if is {
@@ -334,7 +333,7 @@ func (d *Doctor) checkTV(ctx context.Context, r *Report, tv *config.Dict, answer
 			r.add(group, Fail, "paired", "no pairing key saved on this computer", fix)
 		}
 	}
-	if kind == "androidtv" && config.FlagOn(tv.Value("adb")) { // optional, so a missing adb only loses its extras
+	if device.About(kind).NetworkDebugging && config.FlagOn(tv.Value("adb")) { // optional, so a missing adb only loses its extras
 		if d.which("adb") {
 			r.add(group, OK, "network debugging", "adb installed; rimokon -t "+name+" tv adb status checks the TV", "")
 		} else {

@@ -2,17 +2,15 @@ package mpris
 
 import "testing"
 
-// Of which kinds the player shows what the TV plays itself, and not only what's cast to it.
-func TestWhatEachKindShows(t *testing.T) {
-	for kind, want := range map[string]bool{
-		"lg": true, "samsung": true, "androidtv": true, "chromecast": false, "dlna": false, "cec": true,
-		"toaster": true, // a kind that nobody knows
-	} {
-		if v := decide(castState{}, tvNetflix, kind, "Playing", false); (v != nil) != want {
-			t.Errorf("%s: %+v, want it shown: %v", kind, v, want)
+// A TV with a remote is shown with what it plays itself, and one without only with what's cast to it.
+// (Which kinds have one is cli's to say.)
+func TestWhatIsShownWithARemote(t *testing.T) {
+	for _, remote := range []bool{true, false} {
+		if v := decide(castState{}, tvNetflix, remote, "Playing", false); (v != nil) != remote {
+			t.Errorf("%+v, want it shown: %v", v, remote)
 		}
-		if v := decide(casting("playing"), tvNetflix, kind, "Playing", false); v == nil || v.source != "cast" {
-			t.Errorf("%s, with a cast: %+v", kind, v)
+		if v := decide(casting("playing"), tvNetflix, remote, "Playing", false); v == nil || v.source != "cast" {
+			t.Errorf("a remote: %v, with a cast: %+v", remote, v)
 		}
 	}
 }

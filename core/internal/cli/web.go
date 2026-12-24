@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"net"
@@ -14,6 +15,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/eyadsibai/rimokon/core/internal/device"
 	"github.com/eyadsibai/rimokon/core/internal/py"
 	proc "github.com/eyadsibai/rimokon/core/internal/shared/command"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
@@ -149,7 +151,8 @@ func (b *beam) web(ctx context.Context, tv string, args []string) int {
 	}
 	b.serves = true
 	s := &web.Server{Token: token, Beam: &web.Beam{Path: b.beamNow, TV: tv, Speaker: b.wantSp, Env: b.webEnv(tv),
-		Scenes: filepath.Join(config.ConfigDir(), "scenes"), IsCommand: isCommand}}
+		Scenes: filepath.Join(config.ConfigDir(), "scenes"), IsCommand: isCommand,
+		About: webKind}}
 	code := b.stoppably(ctx, func(ctx context.Context) int {
 		served := make(chan error, 1)
 		go func() { served <- s.Serve(ctx, l) }()
@@ -238,4 +241,10 @@ func webRunsAt(host string, port int) bool {
 	}
 	r.Body.Close()
 	return strings.HasPrefix(r.Header.Get("Server"), web.Name)
+}
+
+// webKind is what beam web's page needs to know of a kind of TV: an LG when nothing says it.
+func webKind(kind string) web.Kind {
+	about := device.About(cmp.Or(kind, config.DefaultKind))
+	return web.Kind{Pipe: about.QuickPipe, Apps: about.OpensApps, YouTube: about.YouTube}
 }

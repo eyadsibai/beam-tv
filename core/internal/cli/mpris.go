@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	goruntime "runtime"
 
+	"github.com/eyadsibai/rimokon/core/internal/device"
 	"github.com/eyadsibai/rimokon/core/internal/mpris"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 	"github.com/eyadsibai/rimokon/core/internal/shared/naming"
@@ -64,9 +65,6 @@ func (b *beam) mpris(args []string) int {
 		spk, err := config.ResolveSpeaker(wantSp, tv, s, false)
 		speaker = err == nil && spk != nil && spk.Value("host") != ""
 	}
-	if k, ok := map[string]string{"lgtv": "lg", "samsungtv": "samsung", "other": "dlna"}[kind]; ok {
-		kind = k
-	}
 	beam := b.beamNow()
 	if st, err := os.Stat(beam); beam == "" || err != nil || st.IsDir() {
 		beam = lookPath("beam")
@@ -75,8 +73,9 @@ func (b *beam) mpris(args []string) int {
 	if st, err := os.Stat(cast); err != nil || st.IsDir() || st.Mode()&0o111 == 0 {
 		cast = lookPath("cast")
 	}
-	return runMpris(args, mpris.Options{Stdout: b.stdout, Stderr: b.stderr, Beam: beam, Cast: cast, Kind: kind,
-		Speaker: speaker})
+	about := device.About(kind)
+	return runMpris(args, mpris.Options{Stdout: b.stdout, Stderr: b.stderr, Beam: beam, Cast: cast, Speaker: speaker,
+		Remote: about.Remote, Asked: about.Remote && !about.NoNetwork})
 }
 
 // lookPath is name's path on the PATH, else name.
