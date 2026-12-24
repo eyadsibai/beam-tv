@@ -51,7 +51,7 @@ type player interface {
 
 // status is what the service says of the player.
 type status struct {
-	State *py.Object // what clients show, the queue in it
+	State *py.Object // what clients show, the queue in it, and whether that only waits ("waiting": a jump is refused)
 	Host  string     // the TV's address, "" before there is one
 	TV    string     // its name
 	Via   string     // dlna or chromecast

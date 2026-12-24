@@ -150,7 +150,7 @@ func (p *queuePlayer) Status() status {
 		position = p.where() // watchers are told it as status counts on, a look at a time (#636, #664, #645)
 	}
 	st := status{Host: p.tv.host, TV: p.tv.name, Via: p.tv.via, waits: p.asked.waits, State: py.NewObject().
-		Set("state", p.state).Set("message", p.message).Set("index", p.index).
+		Set("state", p.state).Set("message", p.message).Set("waiting", p.asked.waits).Set("index", p.index).
 		Set("title", cur.Title).Set("src", cur.Src).Set("kind", cur.Kind).
 		Set("position", int(position)).Set("duration", int(p.on.length)).
 		Set("mode", p.on.mode).Set("subtitles", p.on.subs).Set("resumed_from", p.on.resumed).

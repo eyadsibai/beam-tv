@@ -71,24 +71,28 @@ func TestAQueueThatWaitsDoesntKeepTheService(t *testing.T) {
 	}
 }
 
-// The player says when the queue only waits: not when a TV has its video, paused.
+// The player says when the queue only waits: not when a TV has its video, paused. Clients are told it
+// too, next to a state that's paused all the same, as a jump is refused then (#819).
 func TestThePlayerSaysThatItsQueueOnlyWaits(t *testing.T) {
 	k, _ := shortOne(t, "a.mp4", "b.mp4")
-	k.is("paused", "")
-	if !k.Status().waits {
-		t.Error("the queue waits, and it doesn't say so")
+	says := func(want bool) {
+		t.Helper()
+		st := k.Status()
+		if told, is := st.State.Get("waiting").(bool); st.waits != want || !is || told != want {
+			t.Errorf("%s: it waits: %t, and clients are told %v; want %t", k.state, st.waits, st.State.Get("waiting"), want)
+		}
 	}
+	k.is("paused", "")
+	says(true)
 	k.do("resume", nil)
 	k.settle()
-	if k.Status().waits {
-		t.Error("the video starts, and it says that the queue only waits")
-	}
+	says(false)
 	k = newTable(t)
 	k.plays(on("192.0.2.1"), k.film("a.mp4"))
+	says(false)
 	k.do("pause", nil)
-	if k.is("paused", ""); k.Status().waits {
-		t.Error("the TV has the video, paused, and it says that the queue only waits")
-	}
+	k.is("paused", "")
+	says(false)
 }
 
 // Once the service has ended under a queue that waits, nothing of that is lost: a new one is at the
