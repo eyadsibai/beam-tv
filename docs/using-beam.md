@@ -88,10 +88,6 @@ On an LG TV that has just woken, casting retries renderer discovery within a min
 - **A jump on an LG TV** can land some seconds before the time you asked for, because the TV can only start at certain pictures of the video (keyframes). `rimokon cast status` then shows where the TV really is. If a jump forward, such as `rimokon cast seek +10`, lands before where you were, Rimokon tries once more. With several TVs it doesn't, so that they stay together.
 - **A pause that comes too late:** if the video is already over when you pause it, in its last second say, the queue stops at the next video, paused, until you resume it. It waits for as long as that takes, also after `rimokon cast quit` or a restart of the computer: `rimokon cast resume` starts it on the TV it was on, `rimokon cast add` only adds to the queue, and `rimokon cast stop` ends the wait. If that TV isn't in the settings any more, `resume` says so and uses the default one. While it waits there's nothing to jump in, so the cast windows offer no jump then, and `rimokon cast status --json` says `"waiting": true`. That goes for a pause made with Rimokon. After one from the TV's own remote the queue goes on, because Rimokon can't tell that from a TV that says it's paused at the end of each video.
 
-For web links, Rimokon uses the cookies yt-dlp supplies for each selected stream. Each cookie stays within the original media host and port, subject to its domain, path, expiry and HTTPS restrictions. The usual HTTP-to-HTTPS upgrade on standard ports is allowed. A site's page host or another CDN host cannot receive these cookies just because it belongs to the link. This also applies to redirects and HLS entries. If segments on a different host require the same cookie, playback will still fail. Rimokon keeps the cookies in the private relay, off ffmpeg's command line, the cast status and logs.
-
-When yt-dlp's usual choice is segmented DASH, Rimokon asks once for the best available file or HLS format using the same codec preferences and resolution limits. It uses the alternative only when yt-dlp confirms the same video ID and extractor. Rimokon reports a known reduction in resolution or frame rate, or a change from HDR to SDR, during preparation and in the log. If yt-dlp still finds only segmented DASH or its second answer identifies different media, Rimokon reports that it cannot play the link.
-
 ### Subtitle timing and recent plays
 
 For a video with subtitles on one TV, `rimokon cast sub-offset +0.5`
@@ -318,6 +314,12 @@ systemctl --user daemon-reload && systemctl --user enable --now rimokon-mpris.se
 ```
 
 LG, Samsung and Android TVs don't say whether an app is playing or paused, so for apps the player's state follows the keys you press; casting reports the real position, and seeking works.
+
+### Casting web links
+
+For web links, Rimokon uses the cookies yt-dlp supplies for each selected stream. Each cookie stays within the original media host and port, subject to its domain, path, expiry and HTTPS restrictions. The usual HTTP-to-HTTPS upgrade on standard ports is allowed. A site's page host or another CDN host cannot receive these cookies just because it belongs to the link. This also applies to redirects and HLS entries. If segments on a different host require the same cookie, playback will still fail. Rimokon keeps the cookies in the private relay, off ffmpeg's command line, the cast status and logs.
+
+When yt-dlp's usual choice is segmented DASH, Rimokon asks once for the best available file or HLS format using the same codec preferences and resolution limits. It uses the alternative only when yt-dlp confirms the same video ID and extractor. Rimokon reports a known reduction in resolution or frame rate, or a change from HDR to SDR, during preparation and in the log. If yt-dlp still finds only segmented DASH or its second answer identifies different media, Rimokon reports that it cannot play the link.
 
 ### From Jellyfin or Plex
 
