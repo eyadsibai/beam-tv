@@ -11,7 +11,7 @@ cask "rimokon" do
 
   conflicts_with cask: "eyadsibai/tap/beam"
   depends_on formula: "eyadsibai/tap/rimokon"
-  depends_on macos: ">= :ventura"
+  depends_on macos: :ventura # or newer
 
   app "Rimokon.app"
 

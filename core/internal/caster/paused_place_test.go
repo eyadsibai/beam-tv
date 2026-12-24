@@ -21,7 +21,7 @@ func TestAPauseInAStandKeepsTheTVsPlace(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			k := newTable(t)
 			tv := standIn(t, k)
-			k.offset = tc.starts
+			k.on.offset = tc.starts
 			for range 10 {
 				k.after(time.Second)
 			}
@@ -70,14 +70,14 @@ func TestABroadcastPauseKeepsTheTVsPlace(t *testing.T) {
 							t.Error(err)
 						}
 					}}
-				m := &member{g: g, tv: tv{screen: screen}, kind: "lg", via: "dlna", state: "playing", mode: "direct",
-					at: tc.from, seen: now, length: 600}
+				m := &member{g: g, tv: tv{screen: screen}, kind: "lg", via: "dlna", state: "playing", on: memberOn{mode: "direct", length: 600},
+					pos: memberPosition{at: tc.from, seen: now}}
 				played := 20.0
 				switch how {
 				case "a stand", "a stand, paused twice":
-					m.offset, m.stand, played = tc.from, now, 7
+					m.on.offset, m.pos.stand, played = tc.from, now, 7
 				case "a seek, then not saying where":
-					m.goesOn = now
+					m.pos.goesOn = now
 				}
 				g.members = []*member{m}
 				look := func() { now = now.Add(time.Second); m.look() }

@@ -196,7 +196,7 @@ struct CastView: View {
                         .help("Seek every TV to where the first one playing is")
                 }
             }
-            if caster.active && caster.duration > 0 {
+            if caster.canSeek && caster.duration > 0 {
                 HStack {
                     Text(Caster.time(seeking ?? caster.position)).font(.caption.monospacedDigit())
                     Slider(value: Binding(get: { seeking ?? caster.position }, set: { seeking = $0 }),
@@ -216,6 +216,7 @@ struct CastView: View {
                     Spacer()
                     control("backward.end.fill", "Previous") { caster.command(["prev"]) }
                     control("gobackward.10", "Back 10 seconds") { caster.command(["seek", "-10"]) }
+                        .disabled(!caster.canSeek)
                     Button { caster.command(["toggle"]) } label: {
                         Image(systemName: caster.playing ? "pause.circle.fill" : "play.circle.fill")
                             .font(.system(size: 40))
@@ -223,6 +224,7 @@ struct CastView: View {
                     .buttonStyle(.borderless)
                     .help(caster.playing ? "Pause" : "Play")
                     control("goforward.10", "Forward 10 seconds") { caster.command(["seek", "+10"]) }
+                        .disabled(!caster.canSeek)
                     control("forward.end.fill", "Next") { caster.command(["next"]) }
                     control("stop.fill", "Stop") { caster.command(["stop"]) }
                     Spacer()

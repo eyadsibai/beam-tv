@@ -392,7 +392,7 @@ func TestSmokeThemePalette(t *testing.T) {
 	s := newSmoke(t)
 	s.start("remote")
 	state := s.waitFor("connection", func(state appState) bool { return state.Connected })
-	if state.OmarchyTheme || state.Background != "#0e0c09" {
+	if state.OmarchyTheme || state.Background != "#240a23" {
 		t.Errorf("default palette %#v", state)
 	}
 	s.quit()
@@ -569,7 +569,7 @@ func TestReviewThemeRemovalRestoresDefaults(t *testing.T) {
 	if err := os.Remove(filepath.Join(s.home, theme)); err != nil {
 		t.Fatal(err)
 	}
-	s.waitFor("default theme restored", func(state appState) bool { return !state.OmarchyTheme && state.Background == "#0e0c09" })
+	s.waitFor("default theme restored", func(state appState) bool { return !state.OmarchyTheme && state.Background == "#240a23" })
 	s.quit()
 }
 

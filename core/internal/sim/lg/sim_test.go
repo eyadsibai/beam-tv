@@ -1487,3 +1487,41 @@ func TestARendererResumesAsARealLG(t *testing.T) {
 		})
 	}
 }
+
+// What goes wrong with a Play (#770): it's refused, never answered, or taken and given up a second later.
+func TestARendererWhosePlayGoesWrong(t *testing.T) {
+	for fault, status := range map[string]int{PlayRefused: 500, PlayLost: 0, PlayStops: 200} {
+		t.Run(fault, func(t *testing.T) {
+			simtest.Turn(t)
+			s, err := Start(Options{DLNA: true, PlayFault: fault})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { s.Close() })
+			askDMR(t, s, "SetAVTransportURI", "<CurrentURI>http://"+s.Host()+":9/file/t1/a.mp4</CurrentURI><CurrentURIMetaData></CurrentURIMetaData>")
+			req, err := http.NewRequestWithContext(t.Context(), "POST", "http://"+s.Host()+":1817/dmr/control/AVTransport",
+				strings.NewReader("<Speed>1</Speed>"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			req.Header.Set("SOAPAction", `"`+simkit.AVTransport+`#Play"`)
+			got := 0
+			if resp, err := simtest.HTTP.Do(req); err == nil {
+				resp.Body.Close()
+				got = resp.StatusCode
+			}
+			if got != status {
+				t.Errorf("it answered %d, not %d", got, status)
+			}
+			if fault == PlayStops {
+				if reply, _ := askDMR(t, s, "GetTransportInfo", ""); replyField(reply, "CurrentTransportState") != "PLAYING" {
+					t.Error("it didn't start: ", reply)
+				}
+			}
+			eventually(t, "it stopped", func() bool {
+				reply, _ := askDMR(t, s, "GetTransportInfo", "")
+				return replyField(reply, "CurrentTransportState") == "STOPPED"
+			})
+		})
+	}
+}

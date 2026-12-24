@@ -571,14 +571,16 @@ jobs:
         with:
           ref: ${{ inputs.tag || github.ref }}
 
-      - name: Update the Homebrew tap
+      # This runs what's in the release's checkout, so it isn't given the tap's key, only whether
+      # there is one. The push below has the key, and runs nothing else.
+      - name: Update a clone of the Homebrew tap
         env:
           GH_TOKEN: ${{ github.token }}
-          TAP_KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
+          HAS_TAP_KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY != '' }}
           TAG: ${{ inputs.tag || github.ref_name }}
         run: |
           set -o pipefail
-          if [ -z "$TAP_KEY" ]; then echo "no HOMEBREW_TAP_DEPLOY_KEY secret; skipping the tap"; exit 0; fi
+          if [ "$HAS_TAP_KEY" != true ]; then echo "no HOMEBREW_TAP_DEPLOY_KEY secret; skipping the tap"; exit 0; fi
           # Whatever tag started this job, the tap gets the latest release: redoing an older one
           # can't move it back, and a newer tag's replaced job isn't lost.
           # A failed lookup fails the job: it isn't taken to mean "not the latest".
@@ -603,15 +605,11 @@ jobs:
             [ "$try" = 5 ] && { echo "$TAG has no $app_asset"; exit 1; }
             sleep 60
           done
-          mkdir -p ~/.ssh && printf '%s\n' "$TAP_KEY" > ~/.ssh/tap && chmod 600 ~/.ssh/tap
-          # GitHub's host key, as published at https://api.github.com/meta (ssh_keys)
-          echo "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl" > ~/.ssh/known_hosts
-          export GIT_SSH_COMMAND="ssh -i $HOME/.ssh/tap -o IdentitiesOnly=yes -o UserKnownHostsFile=$HOME/.ssh/known_hosts -o StrictHostKeyChecking=yes"
           version=${TAG#v}
           tarball="https://github.com/${GITHUB_REPOSITORY}/archive/refs/tags/$TAG.tar.gz"
           src_sha=$(curl -fsSL "$tarball" | shasum -a 256 | cut -d' ' -f1)
           app_sha=$(shasum -a 256 "macos/build/$app_asset" | cut -d' ' -f1)
-          git clone git@github.com:eyadsibai/homebrew-tap.git tap
+          git clone https://github.com/eyadsibai/homebrew-tap.git tap
           if [ -f packaging/homebrew/tap.sh ]; then
             # Under both names, or people who have beam-tv stay where they are (tap.sh says why)
             bash packaging/homebrew/tap.sh tap "$version" "$src_sha" "$app_sha"
@@ -630,4 +628,16 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
           git commit -m "beam-tv $version" || exit 0
-          git push
+
+      - name: Push to the Homebrew tap
+        env:
+          TAP_KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
+        run: |
+          if [ -z "$TAP_KEY" ]; then echo "no HOMEBREW_TAP_DEPLOY_KEY secret; skipping the push"; exit 0; fi
+          mkdir -p ~/.ssh && printf '%s\n' "$TAP_KEY" > ~/.ssh/tap && chmod 600 ~/.ssh/tap
+          # GitHub's host key, as published at https://api.github.com/meta (ssh_keys)
+          echo "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl" > ~/.ssh/known_hosts
+          export GIT_SSH_COMMAND="ssh -i $HOME/.ssh/tap -o IdentitiesOnly=yes -o UserKnownHostsFile=$HOME/.ssh/known_hosts -o StrictHostKeyChecking=yes"
+          cd tap
+          # (--no-verify: no hook runs with the key either)
+          git push --no-verify git@github.com:eyadsibai/homebrew-tap.git HEAD

@@ -330,6 +330,27 @@ func TestCast_TheEnd(t *testing.T) {
 	d.waitGone()
 }
 
+// Once the caster's service has ended, by itself say, beam mpris starts none: it follows the next one
+// that somebody starts (#818).
+func TestCast_TheServiceIsntStartedAgain(t *testing.T) {
+	d := newDesk(t, dlnaTV)
+	d.stubCast()
+	d.startCaster(casting("paused"))
+	d.start()
+	d.waitShown("Paused")
+	d.stopCaster() // its socket's file stays, as the service leaves it
+	d.waitGone()
+	quiet(5 * time.Second) // it has looked for one more than once
+	if ran := d.castRuns(); len(ran) != 0 {
+		t.Errorf("it ran cast: %q", ran)
+	}
+	if d.shown() {
+		t.Error("the player is there with no service")
+	}
+	d.startCaster(casting("playing"))
+	d.waitShown("Playing")
+}
+
 // A TV with no remote (DLNA, a Chromecast) shows only what's cast, and is never asked
 // what it shows.
 func TestCast_ATVWithNoRemote(t *testing.T) {

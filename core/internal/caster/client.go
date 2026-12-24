@@ -128,9 +128,12 @@ func request(cmd string, args []any, opts *py.Object) *py.Object {
 	return py.NewObject().Set("cmd", cmd).Set("args", args).Set("opts", opts)
 }
 
-// quitUnlessOn has a service end unless something is playing or paused when it comes to this. One
-// from before v0.13.0 doesn't know that, and ends.
-func quitUnlessOn() *py.Object { return request("quit", nil, py.NewObject().Set("unless_on", true)) }
+// quitUnlessOn has a service end unless something is playing or paused when it comes to this, or that
+// is after by, when whoever asks has given up (#775). One from before v0.13.0 knows neither, and ends;
+// v0.13.0's doesn't know by.
+func quitUnlessOn(by time.Time) *py.Object {
+	return request("quit", nil, py.NewObject().Set("unless_on", true).Set("by", int(by.UnixMilli())))
+}
 
 // other is a service a client found, and what it said of itself.
 type other struct {
@@ -199,6 +202,35 @@ func (c *client) gone(o *other, wait time.Duration) bool {
 	return false
 }
 
+// hasLeft is whether a service that hung up without a word, as one that is ending does, has gone. It
+// lets go of its lock last (Run): while that is held it has time to end; one whose socket stays with
+// no lock held isn't ending, and is soon given up on.
+func (c *client) hasLeft(o *other) bool {
+	wait := c.heldWait
+	if !held(c.dir) {
+		wait = min(wait, time.Second)
+	}
+	for end := time.Now().Add(wait); time.Now().Before(end); {
+		if c.gone(o, 100*time.Millisecond) {
+			return true
+		}
+		// macOS may not say which process one that has hung up was. One that's ending says nothing more,
+		// so whoever answers now is another client's, in its place (#799).
+		if o.proc == nil {
+			if conn, _ := connect(c.dir, 0); conn != nil {
+				now := c.helloBy(conn, end) // (which closes the connection)
+				if now.proc != nil {
+					now.proc.Release() // it holds a descriptor, and this may be asked many times
+				}
+				if len(now.says.Keys) > 0 {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
 // stop ends a service as `cast quit` does; by a signal when it doesn't go.
 func (c *client) stop(o *other) {
 	if conn, _ := connect(c.dir, c.helloWait); conn != nil {
@@ -226,7 +258,7 @@ func (c *client) stop(o *other) {
 // it's playing and the command doesn't start a new video. If not, it has been stopped.
 func (c *client) mayStay(conn *net.UnixConn, cmd string) (bool, *other, error) {
 	o := c.hello(conn)
-	if o.silent && held(c.dir) && c.gone(o, c.heldWait) {
+	if o.silent && c.hasLeft(o) {
 		o.left = true
 		return false, o, nil
 	}
@@ -442,7 +474,7 @@ func (c *client) pause(wait time.Duration) (resume func(), err error) {
 			return nil, ErrPlaying
 		case knownInactive(o):
 			// Only the one that said so; when it hangs up, or has gone already, the lock tells
-			_, _ = c.askPeer(o, end, quitUnlessOn())
+			_, _ = c.askPeer(o, end, quitUnlessOn(end))
 		case !o.silent:
 			return nil, ErrServiceStays
 		}

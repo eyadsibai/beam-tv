@@ -29,8 +29,9 @@ const (
 	// each address, in 0.7 s
 	knockBurst = 16
 	knockPause = 3 * time.Millisecond
-	// knockCatchUp is how much of a delay is made up for, without pauses
-	knockCatchUp = 8 * knockPause
+	// catchUp is how many pauses are left out to make up for a delay. After a long stop, nine
+	// bursts then follow the one under way without a pause: 160 connections in all
+	catchUp = 8
 )
 
 // knockFor is how long after a batch's first knock its last one begins at the latest, when
@@ -68,7 +69,7 @@ func openPorts(ctx context.Context, nets []Network, ports ...int) map[netip.Addr
 					continue
 				}
 				if begun++; begun%knockBurst == 0 {
-					burst = nextBurst(burst, time.Now())
+					burst = nextBurst(burst, time.Now(), knockPause)
 					if sleep(ctx, time.Until(burst)) != nil {
 						break
 					}
@@ -118,12 +119,12 @@ func knocksAtOnce(ports int) int {
 	return min(most, max(32, int(l.Cur)-256))
 }
 
-// nextBurst is when the knocks after a burst may begin, going by when that one could rather than by
-// when it did: a timer that wakes late then doesn't make the whole batch late. What was missed is
-// made up for a few bursts at a time.
-func nextBurst(last, now time.Time) time.Time {
-	next := last.Add(knockPause)
-	if most := now.Add(-knockCatchUp); next.Before(most) {
+// nextBurst is when the knocks or requests after a burst may begin, pause apart, going by when that
+// one could rather than by when it did: a timer that wakes late then doesn't make the whole batch
+// late. What was missed is made up for a few bursts at a time.
+func nextBurst(last, now time.Time, pause time.Duration) time.Time {
+	next := last.Add(pause)
+	if most := now.Add(-catchUp * pause); next.Before(most) {
 		return most
 	}
 	return next

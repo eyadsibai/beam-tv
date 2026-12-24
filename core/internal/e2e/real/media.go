@@ -136,7 +136,12 @@ type castSnapshot struct {
 	Mode     string `json:"mode"`
 	Position int    `json:"position"` // seconds
 	Duration int    `json:"duration"`
-	Queue    []struct {
+	Leader   string `json:"leader"` // of a broadcast, with its TVs
+	Group    []struct {
+		Name  string `json:"name"`
+		State string `json:"state"`
+	} `json:"group"`
+	Queue []struct {
 		Src string `json:"src"`
 	} `json:"queue"`
 }

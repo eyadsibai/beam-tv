@@ -17,7 +17,7 @@ func TestDispatch(t *testing.T) {
 	t.Setenv("LGTV_HOST", "")
 	t.Setenv("BEAM_NO_DISCOVERY", "1") // no LAN lookups, in this binary or what it runs
 	t.Setenv("XDG_RUNTIME_DIR", home+"/run")
-	t.Setenv("RIMOKON_SCRIPT", "")
+	t.Setenv("BEAM_SCRIPT", "")
 	screenCode := 0
 	if runtime.GOOS != "linux" {
 		screenCode = 1
