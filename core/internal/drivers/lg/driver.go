@@ -629,7 +629,7 @@ func (s *session) Type(ctx context.Context, text string, enter bool) error {
 	return nil
 }
 
-// GridType types on the letter grid of Plex, Prime Video or Shahid (grid.go), when one
+// GridType types on the letter grid of Plex, Prime Video or Shahid (grid_type.go), when one
 // of them is on screen: with replace, the search box is cleared first.
 func (s *session) GridType(ctx context.Context, text string, replace bool) error {
 	if err := ctx.Err(); err != nil {

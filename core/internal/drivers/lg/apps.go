@@ -3,7 +3,7 @@
 // It began as the Go port of the Python lgtv, with its letter-grid typing (lggrid.py) and
 // YouTube lounge (ytlounge.py): what it prints and sends the TV are the Python one's.
 //
-// driver.go is the device.Driver beam uses, with pipe.go, remote.go, grid.go, screen.go
+// driver.go is the device.Driver beam uses, with pipe.go, remote.go, grid_type.go, screen.go
 // and local.go (devmode) behind it, and youtube.go (beam youtube, and a search on the
 // TV's screen). This file has what's left: the apps, the screen and the foreground.
 package lg
