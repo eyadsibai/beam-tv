@@ -174,7 +174,13 @@ app_startup = { netflix = 20 }
 quiet_hours = [{ from = "23:00", to = "07:00", max = 20 }]
 ```
 
-**On Android TV and over HDMI-CEC, the volume can only go down during quiet hours,** even when it's far below the limit ([#789](https://github.com/eyadsibai/rimokon/issues/789)). Rimokon can only press the volume keys there, and can't be sure how far one press goes.
+**On Android TV and over HDMI-CEC, turning up stops short of the limit during quiet hours** ([#789](https://github.com/eyadsibai/rimokon/issues/789)). Rimokon can only press the volume keys there, and no TV says how far one press goes. So it goes up one press at a time and reads the volume after each:
+
+- **The first press needs 10 to spare.** With a limit of 50, `rimokon vol up` works up to 40. That 10 is an assumption, not something the TV said. If the press goes further than that, it may pass the limit: Rimokon then doesn't press again, and says how far it went.
+- **After that, it keeps two presses clear of the limit,** by the largest step seen so far. `rimokon vol 50` may stop a little lower, and prints the volume it reached.
+- **If the TV doesn't say its new volume in time,** Rimokon stops and says so. If it doesn't say its volume at all, turning up is refused. Over HDMI-CEC only an audio system says it.
+
+This has only been tested with simulated TVs so far.
 
 - **Time zone:** a name such as `Europe/London`, or `UTC`. Summer and winter time are followed.
 - **Quiet hours:** times are 24-hour `HH:MM`, and levels are whole numbers from 0 to 100. The limit starts at `from` and ends just before `to`, which may be the next morning. The two can't be the same. Where two overlap, the lower limit counts.
@@ -194,7 +200,7 @@ Some devices need more care:
 | --- | --- |
 | Samsung | Holding volume up or mute is refused whenever the TV has quiet hours, at any time of day: the TV repeats the key itself. |
 | HDMI-CEC | `rimokon mute` works. The raw key that switches mute on and off, and "restore volume", are refused during quiet hours, because the audio system's report doesn't say how loud the TV is. Without an audio system, unmuting is refused too. |
-| Android TV | During quiet hours, an app with a startup volume opens only if the TV is at that volume or louder. The mute key only switches between on and off, so Rimokon asks the TV for its state first. |
+| Android TV | During quiet hours, an app with a startup volume opens only if the TV is at that volume or louder: Rimokon doesn't turn it up for that. The mute key only switches between on and off, so Rimokon asks the TV for its state first. |
 | HEOS | Set `pid` for each speaker with quiet hours. Until Rimokon knows it, the limit may count for another HEOS player too. |
 | MusicCast | Each zone can have its own limit. |
 | Sonos | With quiet hours for any Sonos, commands that go to `soco-cli` are refused unless they only read, such as `list_queue`. Rimokon's own Sonos commands work, within the limits. |

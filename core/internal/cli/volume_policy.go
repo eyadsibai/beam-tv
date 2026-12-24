@@ -70,7 +70,7 @@ func (c *command) appWithStartupVolume(ctx context.Context, session device.Sessi
 	}
 	return target.WithVolumePolicy(ctx, func(ctx context.Context) error {
 		if leveler, ok := session.(device.Leveler); ok {
-			actual, err := leveler.SetLevel(ctx, level)
+			actual, err := leveler.SetLevel(device.ExactVolume(ctx), level)
 			if err != nil {
 				return err
 			}
@@ -78,7 +78,7 @@ func (c *command) appWithStartupVolume(ctx context.Context, session device.Sessi
 				return device.Errorf(device.ErrCantDo, fmt.Sprintf("can't set app startup volume to %d; TV reached %d", level, actual))
 			}
 		} else {
-			if err := session.SetVolume(ctx, change); err != nil {
+			if err := session.SetVolume(device.ExactVolume(ctx), change); err != nil {
 				return err
 			}
 			actual, err := session.Volume(ctx)
