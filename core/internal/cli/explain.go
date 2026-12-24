@@ -249,6 +249,9 @@ func (b *beam) explainWords(words []string, snapshot config.DispatchSettings, ou
 		target.Capability = "unsupported"
 		plan.Targets = append(plan.Targets, target)
 		plan.Refuse("the selected TV kind does not support this command")
+		if l.notifying { // settle refuses it, for every kind alike
+			return plan, 2
+		}
 		return plan, 1
 	}
 	if o == opTVUnknown || o == opNone && tool || o == opAppsAll && voice.noAppList {

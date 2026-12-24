@@ -404,3 +404,38 @@ func TestExplainAlertIsExactIncompleteAndPrivate(t *testing.T) {
 		t.Fatal("alert plans changed scratch files")
 	}
 }
+
+// What explain says is refused is refused by the command too, with the same exit code (#749).
+func TestExplainRefusesWithTheCommandsExitCode(t *testing.T) {
+	t.Parallel()
+	kinds := []string{"lg", "samsung", "androidtv", "chromecast", "dlna", "cec"}
+	conf := "default = 'lg'\n"
+	for i, kind := range kinds {
+		host := fmt.Sprintf("127.250.250.%d", 230+i)
+		if kind == "cec" {
+			host = "auto"
+		}
+		conf += "[tv." + kind + "]\nkind = '" + kind + "'\nhost = '" + host + "'\n"
+	}
+	h := orderHome(t, conf, nil)
+	refused := 0
+	for _, kind := range kinds {
+		for _, words := range [][]string{{"notify", "hi"}, {"app", "netflix"}, {"apps"}, {"apps", "--all"}, {"input", "1"}, {"key", "up"},
+			{"type", "hi"}, {"gridtype", "hi"}, {"shot"}, {"peek"}, {"open", "https://example.org"}, {"youtube", "dQw4w9WgXcQ"},
+			{"close", "netflix"}, {"devmode", "status"}, {"remote"}, {"pair"}, {"play"}, {"ff"}, {"off"},
+			{"tv", "notify", "hi"}, {"tv", "app", "netflix"}, {"tv", "apps"}, {"tv", "dance"}, {"tv", "screen", "off"}, {"nothing_like_it"}} {
+			args := append([]string{"-t", kind}, words...)
+			plan := h.Beam(append([]string{"explain"}, args...)...)
+			if plan.Code == 0 { // the command would ask the TV
+				continue
+			}
+			refused++
+			if r := h.Beam(args...); r.Code != plan.Code {
+				t.Errorf("%q: exit %d (%q), and explain's is %d (%q)", args, r.Code, r.Err, plan.Code, plan.Out)
+			}
+		}
+	}
+	if refused < 20 {
+		t.Errorf("explain refused only %d of them", refused)
+	}
+}
