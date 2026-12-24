@@ -92,8 +92,8 @@ func TestABroadcastsLoadGraceRejectsThePreviousVideosClock(t *testing.T) {
 }
 
 // The real LG said LG_TRANSITIONING 3 s into a video it had just loaded, its clock at 0:03 for 5 s,
-// then 0:08 (2026-12-22): it plays on, and status with it, in a broadcast too. Another TV's stands
-// (#664, #719).
+// then 0:08 (2026-12-22): it plays on, and status with it, in a broadcast too. Another TV's stands,
+// a second on at most (#664, #719, #753).
 func TestABroadcastLGsRunOnInTheLoadGrace(t *testing.T) {
 	for _, kind := range []string{"lg", "dlna"} {
 		t.Run(kind, func(t *testing.T) {
@@ -108,9 +108,9 @@ func TestABroadcastLGsRunOnInTheLoadGrace(t *testing.T) {
 			}
 			for s := 1.0; s <= 5; s++ {
 				l.says("LG_TRANSITIONING", 3)
-				want := 3.0
+				want := 4.0
 				if kind == "lg" {
-					want += s
+					want = 3 + s
 				}
 				l.is("its clock stands at 0:03", "playing", want)
 				if got := l.sure(); got != 3 {
@@ -124,7 +124,8 @@ func TestABroadcastLGsRunOnInTheLoadGrace(t *testing.T) {
 }
 
 // Followed, its clock doesn't end the grace: a stop or a pause may still be the video before's, and
-// a clock that says nothing, or far more than can have played, changes nothing (#719).
+// a clock that says nothing, or far more than can have played, isn't gone by (#719): status, a second
+// on from the TV's last word by then, stays there (#753).
 func TestABroadcastsLoadGraceStillDoubtsTheTV(t *testing.T) {
 	for _, tc := range []struct {
 		state   string
@@ -139,7 +140,10 @@ func TestABroadcastsLoadGraceStillDoubtsTheTV(t *testing.T) {
 			l.screen.unknown = tc.unknown
 			for range looksIdle + 1 {
 				l.says(tc.state, tc.at)
-				l.is("in the grace", "playing", 2)
+				l.is("in the grace", "playing", 3)
+				if got := l.sure(); math.Abs(got-2) > 1e-6 {
+					t.Errorf("the TV at 2: it would resume from %g", got)
+				}
 			}
 			l.screen.unknown = false
 			l.says("PLAYING", 7)
@@ -180,9 +184,13 @@ func TestABroadcastsLoadGraceTakesOnlyTheClock(t *testing.T) {
 	t.Run("a conversion's clock", func(t *testing.T) {
 		l := convertsInABroadcast(t, "dlna")
 		l.says("PLAYING", 0)
+		want := 1.0
 		for l.at.Add(time.Second).Before(l.heard.graceEnd) {
 			l.says("PLAYING", 1)
-			l.is("it stands", "playing", 1)
+			if l.is("it stands", "playing", want); l.sure() != 1 {
+				t.Errorf("the TV at 1: it would resume from %g", l.sure())
+			}
+			want = 2 // a second on, and no further
 			if l.heard.stuck {
 				t.Fatal("in the grace, its clock is said to have stopped")
 			}
@@ -270,7 +278,9 @@ func TestACommandEndsABroadcastsLoadGrace(t *testing.T) {
 			l.says("PLAYING", at)
 		}
 		l.says("PAUSED_PLAYBACK", 9)
-		l.is("on its own remote", "paused", 9)
+		if l.is("on its own remote, within the second", "paused", 10); l.sure() != 9 {
+			t.Errorf("the TV at 9: it would resume from %g", l.sure())
+		}
 		l.g.paused, l.g.pauses = true, l.g.pauses+1
 		if err := l.catchUp(); err != nil {
 			t.Fatal(err)
@@ -306,4 +316,20 @@ func TestACommandEndsABroadcastsLoadGrace(t *testing.T) {
 			l.is("loading, still where it was paused", "playing", 2+s)
 		}
 	})
+}
+
+// A TV whose clock stands still as it fetches on goes by the stream from then: status's own count
+// since the clock last moved isn't put on top of that, however slow the TV is to answer (#753).
+func TestABroadcastsStreamTakesOverFromTheCount(t *testing.T) {
+	l := convertsInABroadcast(t, "dlna")
+	for at := 0.0; at <= 9; at++ {
+		l.says("PLAYING", at)
+	}
+	l.at = l.at.Add(5 * time.Second)
+	l.says("PLAYING", 9)
+	if l.is("its clock stands", "playing", 15); !l.heard.stuck || l.sure() != 15 {
+		t.Fatalf("by the stream: %t, what's kept at %g", l.heard.stuck, l.sure())
+	}
+	l.at = l.at.Add(time.Second)
+	l.is("a second on, no look", "playing", 15)
 }

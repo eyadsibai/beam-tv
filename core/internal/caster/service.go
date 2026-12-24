@@ -63,6 +63,9 @@ type status struct {
 	upTo       time.Duration
 	pace       float64 // seconds of it in one (seekPace)
 
+	// In a broadcast: where its leader is now, and each TV of its group in turn, as clients are shown
+	places func() (leader int, tvs []int)
+
 	waits bool // paused, but no TV has anything of it: the queue only waits to go on, and its file has all of it
 }
 
@@ -70,13 +73,25 @@ type status struct {
 // waits for the TV: as long as two slow replies, and the second between looks.
 const runOn = 5 * time.Second
 
-// as is State as of now: while it plays, where it is since the TV last said (#629).
+// as is State as of now: while it plays, where it is since the TV last said (#629). A broadcast's TVs
+// are looked at each by itself, between the service's own looks, so where they are is asked (#753).
 func (s *status) as(now time.Time) *py.Object {
+	if s.places != nil {
+		at, tvs := s.places()
+		group := slices.Clone(listed(s.State.Get("group")))
+		for i, at := range tvs {
+			group[i] = copied(py.AsObject(group[i])).Set("position", at)
+		}
+		return copied(s.State).Set("position", at).Set("group", group)
+	}
 	if s.runs.IsZero() {
 		return s.State
 	}
-	o := &py.Object{Keys: slices.Clone(s.State.Keys), Vals: maps.Clone(s.State.Vals)}
-	return o.Set("position", int(runsOn(s.at, s.runs, s.length, now, s.upTo, s.pace)))
+	return copied(s.State).Set("position", int(runsOn(s.at, s.runs, s.length, now, s.upTo, s.pace)))
+}
+
+func copied(o *py.Object) *py.Object {
+	return &py.Object{Keys: slices.Clone(o.Keys), Vals: maps.Clone(o.Vals)}
 }
 
 // runsOn is where a video is at now that was at at when runs, its clock running on: up to upTo

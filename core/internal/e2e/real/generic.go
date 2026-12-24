@@ -38,12 +38,13 @@ var genericJourneys = append(append([]journey{}, directedJourneys...),
 	journey{"cast_a_converted_4k60_link", castConverted4K},
 	journey{"peek_then_ctrl_c", peekThenInterrupt},
 	journey{"devmode_status_is_read_only", developerModeJourney},
-	// Without "cast" in their names, RIMOKON_E2E_RUN=cast doesn't add their 8 minutes.
-	journey{"timing_of_starts", castStarts(3)},
+	// Without "cast" in their names, RIMOKON_E2E_RUN=cast doesn't add their 12 minutes.
+	journey{"timing_of_starts", castStarts(5)},
 	journey{"timing_of_pauses", castTiming(timePauses(10))},
 	journey{"timing_of_quick_pauses", castTiming(timeQuickPauses(3))},
 	journey{"timing_of_seeks", castTiming(timeSeeks(90, 40, 120, 60, 150, 80, 130, 35, 117, 70))},
 	journey{"timing_of_seeks_then_pauses", castTiming(timeSeeksThenPauses(90, 40, 120, 60))},
+	journey{"timing_of_jumps_while_paused", castTiming(timePausedJumps(jumpsWhilePaused...))},
 )
 
 func pngFile(path string) error {
