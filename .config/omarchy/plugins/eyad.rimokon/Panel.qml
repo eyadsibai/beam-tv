@@ -23,10 +23,13 @@ Panel {
   readonly property string fontFamily: bar ? bar.fontFamily : Style.font.family
   // The panel is headed with the TV it controls. A title set in the widget's settings is
   // only a note under it: a fixed name could say one room while the controls work another.
-  readonly property string title: media.targetLabel || strings.t("panel.title")
+  readonly property string title: media.speakerMode ? media.speakerLabel(media.pickedSpeaker) : media.targetLabel || strings.t("panel.title")
   readonly property string note: String(setting("title", "") || "")
   readonly property bool hideWhenUnreachable: setting("hideWhenUnreachable", false) === true
   readonly property string tvGlyph: "󰔂"
+  readonly property string speakerGlyph: "󰓃"
+  readonly property string deviceGlyph: media.speakerMode ? speakerGlyph : tvGlyph
+  readonly property bool deviceOn: media.speakerMode ? media.sonosReachable : media.tvOn
   readonly property string volumeGlyph: media.muted ? "󰝟" : (media.volume < 34 ? "󰕿" : (media.volume < 67 ? "󰖀" : "󰕾"))
 
   visible: !(hideWhenUnreachable && media.loaded && !media.anyReachable)
@@ -186,7 +189,7 @@ Panel {
     }
   }
   function openWindow(window, toggle) {
-    if (!media.canControlTV || root.openingWindow || windowOpen.running) return
+    if (!(window === "remote" && media.speakerMode ? media.canControlAudio : media.canControlTV) || root.openingWindow || windowOpen.running) return
     root.requestedWindow = window
     root.requestedToggle = toggle
     root.checkWindows()
@@ -195,12 +198,14 @@ Panel {
     let window = root.requestedWindow, toggle = root.requestedToggle
     root.requestedWindow = ""
     if (!window) return
-    if (root.windowProblem || !root.beamStamp || !media.canControlTV) { root.open(); return }
+    let speaker = window === "remote" && media.speakerMode
+    if (root.windowProblem || !root.beamStamp || !(speaker ? media.canControlAudio : media.canControlTV)) { root.open(); return }
     root.close()
     root.openingWindow = true
     windowOpen.began = false
-    // The window opens on the TV this panel controls, and asks before moving one that runs
-    windowOpen.command = ["beam"].concat(media.targeted([window, "--window"].concat(toggle ? ["--toggle"] : [])))
+    // The window opens on what this panel controls, and asks before moving one that runs
+    let words = [window, "--window"].concat(toggle ? ["--toggle"] : [])
+    windowOpen.command = ["beam"].concat(speaker ? ["-s", "=" + media.pickedSpeaker].concat(words) : media.targeted(words))
     windowOpen.running = true
   }
   function openCaster() { openWindow("cast", false) }
@@ -273,9 +278,9 @@ Panel {
     anchors.fill: parent
     bar: root.bar
     foreground: root.barForeground
-    text: root.tvGlyph
-    opacity: (media.tvOn || media.screenActive) && !media.missingCli && !media.needsSetup ? 1.0 : 0.55
-    active: (media.tvOn && media.playing) || media.screenActive
+    text: root.deviceGlyph
+    opacity: (root.deviceOn || media.screenActive) && !media.missingCli && !media.needsSetup ? 1.0 : 0.55
+    active: (root.deviceOn && media.playing) || media.screenActive
     tooltipText: root.opened ? "" : media.summary
     onPressed: function(b) {
       if (b === Qt.MiddleButton) media.toggleMute()
@@ -309,9 +314,10 @@ Panel {
         var k = t.toLowerCase()
         if (k === "r") media.recheck()
         else if (k === "m") media.toggleMute()
-        else if (k === "p") media.toggleTvPower()
         else if (k === "+" || k === "=") media.nudgeVolume(5)
         else if (k === "-") media.nudgeVolume(-5)
+        else if (media.speakerMode && "pshx".indexOf(k) >= 0) return   // the TV's, which isn't shown
+        else if (k === "p") media.toggleTvPower()
         else if (k === "s") media.toggleScreen()
         else if (k === "h") media.toggleHeadless()
         else if (k === "x") media.setScreenLayout(media.screenActive && media.screenLayout === "mirror" ? "extend" : "mirror")
@@ -341,14 +347,15 @@ Panel {
             meta: (root.note !== "" && root.note !== root.title ? root.note + " · " : "")
                 + (media.missingCli ? strings.t("panel.notInstalled")
                 : media.needsSetup ? strings.t("panel.noTv")
+                : media.speakerMode ? media.speakerState
                 : media.canControlTV ? media.tvSummary : media.summary)
             foreground: root.foreground
             fontFamily: root.fontFamily
-            iconOpacity: media.tvOn ? 1.0 : 0.5
+            iconOpacity: root.deviceOn ? 1.0 : 0.5
             iconComponent: Component {
               Text {
                 textFormat: Text.PlainText
-                text: root.tvGlyph
+                text: root.deviceGlyph
                 color: root.foreground
                 font.family: root.fontFamily
                 font.pixelSize: Style.font.display
@@ -358,8 +365,8 @@ Panel {
               ToggleSwitch {
                 id: powerSwitch
                 checked: media.tvOn
-                visible: media.canControlTV
-                enabled: media.canControlTV
+                visible: media.canControlTV && !media.speakerMode
+                enabled: media.canControlTV && !media.speakerMode
                 busy: media.busy && media.actionKind === "power"
                 foreground: hero.foreground
                 onToggled: media.toggleTvPower()
@@ -375,7 +382,7 @@ Panel {
 
           // Screen Off (LG): the sound plays with the panel dark; a click brings the picture back
           ActionRow {
-            visible: media.canControlTV && media.tvScreenOff
+            visible: media.canControlTV && !media.speakerMode && media.tvScreenOff
             width: parent.width
             glyph: "󰶐"
             label: strings.t("panel.screenOff.label")
@@ -394,7 +401,7 @@ Panel {
 
           // The sleep timer, while one runs: when the TV turns off, and a way to stop it
           ActionRow {
-            visible: media.canControlTV && media.sleeping
+            visible: media.canControlTV && !media.speakerMode && media.sleeping
             width: parent.width
             glyph: "󰒲"
             label: media.sleepSummary
@@ -422,24 +429,32 @@ Panel {
             wrapMode: Text.WordWrap
           }
 
-          // More than one TV: pick the one the widget controls
-          ButtonGroup {
-            visible: !media.missingCli && media.tvs.length > 1
+          // More than one TV or speaker: pick the one the widget controls. A row that wraps, as a
+          // home may have a speaker in every room.
+          Flow {
+            visible: !media.missingCli && media.devices.length > 1
             width: parent.width
-            options: media.tvs.map(function(t) {
-              return { value: t.id, label: media.tvLabel(t.id), tooltip: t.kind + " · " + t.host }
-            })
-            value: media.target
-            foreground: root.foreground
-            fontFamily: root.fontFamily
-            focusable: false
-            // Only what this panel controls: the default stays as it is (Make default, below)
-            onChanged: function(v) { media.selectTv(v) }
+            spacing: Style.spacing.md
+            Repeater {
+              model: media.devices
+              Button {
+                required property var modelData
+                text: modelData.label
+                iconText: modelData.type === "speaker" ? root.speakerGlyph : media.speakers.length > 0 ? root.tvGlyph : ""
+                tooltipText: modelData.about
+                selected: modelData.current
+                bordered: true
+                foreground: root.foreground
+                fontFamily: root.fontFamily
+                // Only what this panel controls: the default stays as it is (Make default, below)
+                onClicked: modelData.type === "speaker" ? media.selectSpeaker(modelData.id) : media.selectTv(modelData.id)
+              }
+            }
           }
 
           // The TV picked isn't the default the terminal and the other remotes start on
           ActionRow {
-            visible: !media.missingCli && media.canMakeDefault
+            visible: !media.missingCli && !media.speakerMode && media.canMakeDefault
             width: parent.width
             glyph: "󰓎"
             label: strings.t("panel.makeDefault").arg(media.targetLabel)
@@ -538,11 +553,38 @@ Panel {
             }
           }
 
-          PanelSeparator { visible: media.canControlTV; foreground: root.foreground }
+          // A speaker's playback, where it takes that (a Sonos)
+          RowLayout {
+            visible: media.canPlayPause
+            width: parent.width
+            spacing: Style.space(10)
+            Button {
+              visible: media.canPlay
+              Layout.fillWidth: true
+              text: strings.t("service.play")
+              iconText: "󰐊"
+              bordered: true
+              foreground: root.foreground
+              fontFamily: root.fontFamily
+              onClicked: media.speakerPlay(true)
+            }
+            Button {
+              visible: media.canPause
+              Layout.fillWidth: true
+              text: strings.t("service.pause")
+              iconText: "󰏤"
+              bordered: true
+              foreground: root.foreground
+              fontFamily: root.fontFamily
+              onClicked: media.speakerPlay(false)
+            }
+          }
+
+          PanelSeparator { visible: remoteRow.visible; foreground: root.foreground }
 
           ActionRow {
             // The wireless screen streams over the network; a TV over HDMI-CEC is on the cable already
-            visible: media.canControlTV && (media.tv.backend !== "cec" || media.screenActive)
+            visible: media.canControlTV && !media.speakerMode && (media.tv.backend !== "cec" || media.screenActive)
             width: parent.width
             glyph: "󰍹"
             label: !media.screenActive ? strings.t("panel.screen.extend")
@@ -590,11 +632,13 @@ Panel {
           }
 
           ActionRow {
-            visible: media.canControlTV
+            id: remoteRow
+            visible: media.speakerMode ? media.canControlAudio : media.canControlTV
             width: parent.width
             glyph: "󰑔"
             label: strings.t("panel.remote")
-            detail: root.windowProblem || strings.t(media.tv.backend === "cec" ? "panel.remoteDetailCec" : "panel.remoteDetail")
+            detail: root.windowProblem || strings.t(media.speakerMode ? "panel.speakerControls"
+                : media.tv.backend === "cec" ? "panel.remoteDetailCec" : "panel.remoteDetail")
             onActivated: root.openRemote()
           }
         }

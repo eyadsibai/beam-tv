@@ -55,10 +55,11 @@ Item {
   // the same as `beam vol`.
   readonly property bool hasSonos: !!sonos.host
   // What to call it: the brand people see on the box
-  readonly property string speakerBrand: ({ heos: "HEOS", musiccast: "MusicCast" })[String(sonos.kind || "")] || "Sonos"
-  // In a speaker-only home, pin the selected speaker just as a TV is pinned.
-  readonly property string standaloneSpeaker: !target && hasSonos ? String(sonos.id || "") : ""
-  readonly property bool canControlAudio: canControlTV || (loaded && !missingCli && !migrationPending && standaloneSpeaker !== "")
+  function brandOf(kind) { return ({ heos: "HEOS", musiccast: "MusicCast" })[String(kind || "")] || "Sonos" }
+  readonly property string speakerBrand: brandOf(sonos.kind)
+  // A speaker picked, or the only kind of device there is, is pinned just as a TV is.
+  readonly property string standaloneSpeaker: pickedSpeaker || (!target && hasSonos ? String(sonos.id || "") : "")
+  readonly property bool canControlAudio: standaloneSpeaker !== "" ? loaded && !missingCli && !migrationPending && !speakerGone : canControlTV
   readonly property bool volumeReachable: hasSonos ? sonosReachable : tvOn
   readonly property bool muted: _muted >= 0 ? _muted === 1 : (hasSonos ? sonosMuted : tv.muted === true)
   readonly property var _reportedVolume: hasSonos ? sonos.volume : tv.volume
@@ -104,7 +105,7 @@ Item {
   // Any app on the TV sets it, and the bar's tooltip reads markup: no angle brackets
   readonly property string nowTitle: tv.playing && tv.playing.title ? String(tv.playing.title).replace(/</g, "‹").replace(/>/g, "›") : ""
   readonly property bool busy: actionProcess.running
-  readonly property bool playing: String(sonos.playback || "") === "PLAYING"
+  readonly property bool playing: playback === "PLAYING"
   property string runningLabel: ""
   // What the running action is, for showing a spinner in the right place:
   // "power", "screen", "scene", "key", or "" when nothing runs.
@@ -161,9 +162,10 @@ Item {
     if (missingCli) return strings.t("service.missingCli")
     if (!loaded) return strings.t("service.checking")
     if (needsSetup) return strings.t("service.needsSetup")
-    var parts = canControlTV ? [tvSummary] : []
+    var parts = speakerMode ? [speakerLabel(pickedSpeaker)] : canControlTV ? [tvSummary] : []
+    if (speakerMode && !sonosReachable) parts.push(speakerState)
     // Only mention the speaker when one is set up.
-    if (hasSonos) {
+    else if (hasSonos) {
       if (sonosReachable) parts.push(sonosMuted ? strings.t("service.speakerMuted").arg(speakerBrand) : strings.t("service.speakerVolume").arg(speakerBrand).arg(Commons.I18n.formatNumber(volume)))
       else parts.push(strings.t("service.speakerNotFound").arg(speakerBrand))
     }
@@ -187,23 +189,102 @@ Item {
   // TVs read the same. The Linux app's copy is the same.
   function tvLabel(id) { return String(id || "").replace(/_/g, " ") }
   readonly property string targetLabel: tvLabel(target)
+
+  // ---- which speaker: picked here, apart from the terminal's and the TV's own ----
+  // "" while this controls a TV. With no TV set up it's the first speaker that status names. It stays
+  // on that speaker even once it's out of the settings: no other one gets what was meant for it.
+  property var speakers: []
+  property string pickedSpeaker: ""
+  property bool speakerChosen: false   // by a person: a TV set up later doesn't take its place
+  property bool speakerGone: false     // out of the settings
+  readonly property bool speakerMode: pickedSpeaker !== ""
+  readonly property string playback: String(sonos.playback || "")
+  readonly property bool canPlayPause: speakerMode && canControlAudio && sonosReachable && sonos.can_play_pause === true
+  // Both buttons while it doesn't say which it is
+  readonly property bool canPlay: canPlayPause && playback !== "PLAYING"
+  readonly property bool canPause: canPlayPause && playback !== "PAUSED_PLAYBACK" && playback !== "STOPPED"
+  readonly property string speakerState: !loaded || sonos.reachable === undefined ? strings.t("service.checking")
+      : speakerGone ? strings.t("service.speakerGone")
+      : sonosReachable ? strings.t("service.speaker") : strings.t("service.speakerNotAnswering")
+  // What to call a speaker: as a TV, with its brand when a TV has the same name
+  function speakerLabel(id) {
+    var here = speakers.filter(function(s) { return s.id === id })[0] || sonos
+    return tvLabel(id) + (tvs.some(function(t) { return t.id === id }) ? " · " + brandOf(here.kind) : "")
+  }
+  // What there is to pick from: the TVs, then the speakers
+  readonly property var devices: {
+    var out = tvs.map(function(t) {
+      return { type: "tv", id: t.id, label: tvLabel(t.id), about: t.kind + " · " + t.host, current: !speakerMode && t.id === target }
+    })
+    // A TV given by its address alone has no name, and is still the way back from a speaker
+    if (out.length === 0 && tvReachable) out.push({ type: "tv", id: "", label: strings.t("service.tv"), about: "", current: !speakerMode })
+    var list = speakers.some(function(s) { return s.id === pickedSpeaker }) || !speakerMode ? speakers : speakers.concat([{ id: pickedSpeaker }])
+    return out.concat(list.map(function(s) {
+      var here = s.id === pickedSpeaker, gone = here && speakerGone
+      return { type: "speaker", id: s.id, label: gone ? strings.t("service.unavailable").arg(speakerLabel(s.id)) : speakerLabel(s.id),
+               about: s.host ? brandOf(s.kind) + " · " + s.host : "", current: here }
+    }))
+  }
+  // The speaker a status told of. While one is picked, only word of that one counts.
+  function takeSpeaker(said, known) {
+    var onTv = !!tv.id || tvReachable, was = speakerGone
+    speakers = known || []
+    if (setup.configured === false || !speakerChosen && onTv) pickedSpeaker = ""
+    else if (!pickedSpeaker && !onTv) pickedSpeaker = String(said.id || "")
+    if (!pickedSpeaker) {
+      speakerChosen = false
+      speakerGone = false
+      sonos = said
+      return
+    }
+    speakerGone = !!known && !known.some(function(s) { return s.id === pickedSpeaker })
+    if (!speakerGone && String(said.id || "") === pickedSpeaker) { sonos = said; return }
+    sonos = Object.assign({}, sonos, { reachable: false, can_play_pause: false, playback: "" })
+    if (was && !speakerGone) _refreshAgain = true   // it's back in the settings: ask for it by name
+  }
+  // One that's gone isn't asked for: the answer would be an error, with no word of the others
+  function askedSpeaker() { return pickedSpeaker && !speakerGone ? ["-s", "=" + pickedSpeaker] : [] }
+  function speakerPlay(on) {
+    if (on ? canPlay : canPause) run(["-s", "=" + pickedSpeaker, "sonos", on ? "play" : "pause"], strings.t(on ? "service.play" : "service.pause"), "speaker", true)
+  }
   function selectTv(id) {
-    if (!id || id === target) return
+    if (id === target ? !pickedSpeaker : !id) return
     // A level still waiting to be sent goes to the TV it was set for, before it is forgotten
     if (volumeDebounce.running) {
       volumeDebounce.stop()
       runVolume(["vol", String(_volume)], _volumeFor, _volumeSpeakerFor)
     }
-    selected = id
-    _steps = []
     // Nothing known of the old TV may show under the new one's name
-    tv = ({ id: id })
+    if (id !== target) tv = ({ id: id })
+    selected = id
+    pickedSpeaker = ""
+    speakerChosen = false
+    speakerGone = false
+    _steps = []
     sonos = ({})
     _volume = -1
     _muted = -1
     _tvPower = -1
     sleepEnd = 0
     powerSettle.stop()
+    refresh()
+  }
+  // A speaker on its own. The TV stays the one the TV's shortcuts go to.
+  function selectSpeaker(id) {
+    if (!id) return
+    if (id === pickedSpeaker) { speakerChosen = true; return }
+    if (volumeDebounce.running) {
+      volumeDebounce.stop()
+      runVolume(["vol", String(_volume)], _volumeFor, _volumeSpeakerFor)
+    }
+    pickedSpeaker = id
+    speakerChosen = true
+    speakerGone = false
+    _steps = []
+    // Its host says that there's a speaker, so no level of the TV's shows for it
+    sonos = Object.assign({ id: id, host: id }, speakers.filter(function(s) { return s.id === id })[0])
+    _volume = -1
+    _muted = -1
     refresh()
   }
   function makeDefault() {
@@ -213,11 +294,12 @@ Item {
 
   function refresh() {
     if (statusProcess.running) {
-      if (statusProcess.forSelected !== selected) _refreshAgain = true
+      if (statusProcess.forSelected !== selected || statusProcess.forSpeaker !== pickedSpeaker) _refreshAgain = true
       return
     }
     statusProcess.forSelected = selected
-    statusProcess.command = ["beam"].concat(targetedFor(selected, ["status", "--json"]))
+    statusProcess.forSpeaker = pickedSpeaker
+    statusProcess.command = ["beam"].concat(targetedFor(selected, askedSpeaker().concat(["status", "--json"])))
     statusProcess.running = true
   }
   property bool _refreshAgain: false
@@ -245,7 +327,7 @@ Item {
     tv = parsed.tv || {}
     setup = parsed.setup || {}
     tvs = parsed.tvs || []
-    sonos = parsed.speaker || parsed.sonos || {}
+    takeSpeaker(parsed.speaker || parsed.sonos || {}, parsed.speakers)
     screen = parsed.screen || {}
     scenes = parsed.scenes || []
     now = Date.now()
@@ -531,6 +613,7 @@ Item {
     id: statusProcess
     property bool exited: false
     property string forSelected: ""   // the pick it asked about: a reply for an earlier one is dropped
+    property string forSpeaker: ""
     command: ["beam", "status", "--json"]
     stdout: StdioCollector { id: statusOut; waitForEnd: true }
     stderr: StdioCollector { id: statusErr; waitForEnd: true }
@@ -545,7 +628,7 @@ Item {
       if (code !== 0) root.logFailure(command, code, "")
       exited = true
       root.missingCli = false
-      if (forSelected !== root.selected) {
+      if (forSelected !== root.selected || forSpeaker !== root.pickedSpeaker) {
         root._refreshAgain = false
         Qt.callLater(root.refresh)
         return
@@ -559,6 +642,12 @@ Item {
         root.sonos = ({})
         root.selected = ""
         root._steps = []
+        Qt.callLater(root.refresh)
+        return
+      }
+      else if (code === 2 && root.pickedSpeaker !== "" && !root.speakerGone && /^(?:beam|rimokon): no speaker called /m.test(String(statusErr.text || ""))) {
+        // The speaker picked is no longer set up: it stays picked, with nothing to press
+        root.takeSpeaker({}, root.speakers.filter(function(s) { return s.id !== root.pickedSpeaker }))
         Qt.callLater(root.refresh)
         return
       }
