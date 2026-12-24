@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -321,6 +322,9 @@ func TestRelocation187InventoryKeepsReadsTogether(t *testing.T) {
 // The TV is off, and another LG has its address. Woken for a message, it comes up at a new one:
 // the message goes there, and the other LG gets nothing, the key least of all.
 func TestRelocation187WakeForMessage(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("each TV needs a loopback address of its own")
+	}
 	for _, tc := range []struct {
 		name           string
 		direct, search bool
