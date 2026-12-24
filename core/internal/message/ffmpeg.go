@@ -21,12 +21,15 @@ func FFmpeg(ctx context.Context) (string, error) {
 	return full, nil
 }
 
-// homebrewFull is Homebrew's ffmpeg-full, "" for none. Homebrew has it beside the bin that's on the PATH:
-// opt/ffmpeg-full in /opt/homebrew, /usr/local or /home/linuxbrew/.linuxbrew.
+// homebrewFull is Homebrew's ffmpeg-full, "" for none. Homebrew has it beside the bin that's on the PATH with
+// brew itself in it: opt/ffmpeg-full in /opt/homebrew, /usr/local or /home/linuxbrew/.linuxbrew.
 func homebrewFull() string {
 	for _, dir := range filepath.SplitList(os.Getenv("PATH")) {
 		if !filepath.IsAbs(dir) {
 			continue
+		}
+		if _, err := exec.LookPath(filepath.Join(dir, "brew")); err != nil {
+			continue // not Homebrew's, and what's beside it is anyone's
 		}
 		if full, err := exec.LookPath(filepath.Join(dir, "..", "opt", "ffmpeg-full", "bin", "ffmpeg")); err == nil {
 			return full

@@ -17,7 +17,11 @@ func brewed(t *testing.T, name, libass string) (prefix, ffmpeg string) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", filepath.Join(prefix, "bin"))
-	return prefix, keg(t, prefix, name, libass, filepath.Join(prefix, "bin", "ffmpeg"))
+	ffmpeg = keg(t, prefix, name, libass, filepath.Join(prefix, "bin", "ffmpeg"))
+	if err := os.WriteFile(filepath.Join(prefix, "bin", "brew"), nil, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return prefix, ffmpeg
 }
 
 // keg installs a formula as Homebrew does: the program in its Cellar, with the links to it.
@@ -76,6 +80,16 @@ func TestHomebrewsFullFFmpegIsFound(t *testing.T) {
 			t.Fatal(err)
 		}
 		if got, err := FFmpeg(context.Background()); err != nil || got != filepath.Join(prefix, full) {
+			t.Errorf("%q, %v", got, err)
+		}
+	})
+	t.Run("a folder without brew isn't Homebrew's", func(t *testing.T) {
+		prefix, normal := brewed(t, "ffmpeg", "no")
+		keg(t, prefix, "ffmpeg-full", "yes", filepath.Join(prefix, full))
+		if err := os.Remove(filepath.Join(prefix, "bin", "brew")); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := FFmpeg(context.Background()); err != nil || got != normal {
 			t.Errorf("%q, %v", got, err)
 		}
 	})

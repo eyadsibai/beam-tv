@@ -95,6 +95,8 @@ func TestMessageSavesActualPictureWithoutSettings(t *testing.T) {
 func TestMessageFindsHomebrewsFullFFmpeg(t *testing.T) {
 	ffmpeg, err := message.FFmpeg(context.Background())
 	contract.Need(t, err == nil, "message previews need FFmpeg")
+	out, err := exec.Command(ffmpeg, "-hide_banner", "-filters").CombinedOutput()
+	contract.Need(t, err == nil && strings.Contains(string(out), " Render ASS subtitles "), "message previews need FFmpeg with libass")
 	h := contract.New(t)
 	program := func(name, script string) string {
 		t.Helper()
@@ -102,6 +104,7 @@ func TestMessageFindsHomebrewsFullFFmpeg(t *testing.T) {
 		must(t, os.WriteFile(h.Path(name), []byte("#!/bin/sh\n"+script+"\n"), 0o755))
 		return h.Path(name)
 	}
+	program("bin/brew", "exit 9")
 	must(t, os.Symlink(program("Cellar/ffmpeg/9.1/bin/ffmpeg", "exit 8"), h.Path("bin/ffmpeg")))
 	r := h.Beam("message", "--save", h.Path("picture.png"), "Dinner is ready")
 	if r.Code != 1 || !strings.Contains(r.Err, "brew install ffmpeg-full") {
