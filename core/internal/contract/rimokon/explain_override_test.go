@@ -4,10 +4,20 @@ package rimokon
 
 import (
 	"fmt"
+	"runtime"
 	"testing"
 
 	"github.com/eyadsibai/rimokon/core/internal/contract"
 )
+
+// cecPlan is explain's exit code for a command of an HDMI-CEC TV that would go through: on a Mac none does,
+// and explain says that. Its TV is the same.
+func cecPlan() int {
+	if runtime.GOOS == "darwin" {
+		return 1
+	}
+	return 0
+}
 
 // Each kind of TV has a variable that gives another address for one command: explain says it's
 // what counts, and which TV is there.
@@ -23,6 +33,10 @@ func TestExplain_NamesTheVariableThatGivesTheAddress(t *testing.T) {
 	} {
 		t.Run(tc.kind, func(t *testing.T) {
 			t.Parallel()
+			code := 0
+			if tc.kind == "cec" {
+				code = cecPlan()
+			}
 			settings := fmt.Sprintf("default = 'den'\n[tv.den]\nkind = '%s'\nhost = '%s'\n[tv.attic]\nkind = '%[1]s'\nhost = '%[3]s'\n",
 				tc.kind, tc.selected, tc.other)
 			for _, c := range []struct{ value, name, selected, source string }{
@@ -35,7 +49,7 @@ func TestExplain_NamesTheVariableThatGivesTheAddress(t *testing.T) {
 				plain.ConfigTOML(settings)
 				fromSettings.ConfigTOML(settings + "[environment]\n" + tc.variable + " = '" + c.value + "'\n")
 				for where, h := range map[string]*contract.Home{"environment": plain.With(tc.variable + "=" + c.value), "settings": fromSettings} {
-					plan := readExplain(t, h.Beam("explain", "--json", "vol", "up"), 0)
+					plan := readExplain(t, h.Beam("explain", "--json", "vol", "up"), code)
 					want := explainTarget{Role: "tv", Kind: tc.kind, Selection: "default", Name: c.name, SelectedName: c.selected,
 						AddressSource: c.source, Capability: "supported"}
 					if len(plan.Targets) == 1 {
@@ -72,7 +86,7 @@ func TestExplain_AnAdapterAloneDoesntNameATV(t *testing.T) {
 	} {
 		h := contract.New(t).With("CECTV_ADAPTER=/dev/cec1")
 		h.ConfigTOML("default = 'den'\n[tv.den]\nkind = 'cec'\nhost = '/dev/cec0'\n" + c.den + "[tv.attic]\nkind = 'cec'\nhost = '/dev/cec1'\n" + c.attic)
-		plan := readExplain(t, h.Beam("explain", "--json", "vol", "up"), 0)
+		plan := readExplain(t, h.Beam("explain", "--json", "vol", "up"), cecPlan())
 		if len(plan.Targets) != 1 || plan.Targets[0].Name != c.name || plan.Targets[0].SelectedName != "den" {
 			t.Errorf("den %q, attic %q: %+v; want %q", c.den, c.attic, plan.Targets, c.name)
 		}

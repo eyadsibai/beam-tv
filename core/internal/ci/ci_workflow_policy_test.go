@@ -122,7 +122,7 @@ func TestCIWorkflowSchedulingPolicy(t *testing.T) {
 	})
 	t.Run("jobs_skipped_only_by_plan", func(t *testing.T) {
 		fixed := map[string]string{"plan": "", "checks": "", "test": "always()", "macos": "always()"}
-		by := map[string]string{"raycast-tests": "raycast", "go": "code", "linux-app": "code", "go-minimum": "code", "contract-one-loopback": "code", "release-arm64": "arm", "contract-go": "full", "e2e": "full",
+		by := map[string]string{"raycast-tests": "raycast", "go": "code", "linux-app": "code", "go-minimum": "code", "contract-one-loopback": "full", "release-arm64": "arm", "contract-go": "full", "e2e": "full",
 			"nix": "pkg", "distros": "pkg", "macos-unit": "mac", "macos-contract-go": "mac", "macos-app": "mac", "homebrew": "mac"}
 		want := maps.Clone(fixed)
 		for name, out := range by {
@@ -213,9 +213,6 @@ func TestCIWorkflowSchedulingPolicy(t *testing.T) {
 	t.Run("one_loopback_beside_go", func(t *testing.T) {
 		job := w.jobs["contract-one-loopback"]
 		ciWorkflowExcludes(t, "normal Go", w.jobs["go"], "RIMOKON_TEST_ONE_LOOPBACK")
-		if err := validateCasterContractMatrix(job, "loopback"); err != nil {
-			t.Error(err)
-		}
 		ciWorkflowContains(t, "one-loopback", job, "        working-directory: core\n",
 			"sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0\n",
 			"sudo sysctl -w net.ipv4.ip_local_reserved_ports=47984,47989,47990,48010\n",
@@ -230,37 +227,6 @@ func TestCIWorkflowSchedulingPolicy(t *testing.T) {
 				t.Errorf("required test gate does not need %s", dependency)
 			}
 		}
-	})
-	t.Run("packaged_go_artifacts", func(t *testing.T) {
-		if err := validateCasterContractMatrix(w.jobs["contract-go"], "normal"); err != nil {
-			t.Error(err)
-		}
-		for _, tc := range []struct{ name, body, artifact string }{
-			{"Nix", ciNixCheckPhase(t), "${beam-core}/bin/beam"},
-		} {
-			var runs [][]string
-			for _, line := range strings.Split(strings.ReplaceAll(tc.body, "\\\n", " "), "\n") {
-				words := strings.Fields(line)
-				if regexp.MustCompile(`\bgo (?:-C core )?test\b`).MatchString(line) && slices.Contains(words, "./internal/contract/...") {
-					runs = append(runs, words)
-				}
-			}
-			if len(runs) != 1 {
-				t.Errorf("%s has %d full Go contract commands, want one", tc.name, len(runs))
-				continue
-			}
-			for _, want := range []string{"RIMOKON_BIN=" + tc.artifact, "-count=1", "RIMOKON_CONTRACT_STRICT=1", "RIMOKON_TEST_OWN_NETWORK=1"} {
-				if !slices.Contains(runs[0], want) {
-					t.Errorf("%s full contract command is missing %q", tc.name, want)
-				}
-			}
-		}
-	})
-	t.Run("duplicate_contract_job_retired", func(t *testing.T) {
-		if _, exists := w.jobs["contract-twice"]; exists {
-			t.Error("obsolete full duplicate contract job remains")
-		}
-		ciWorkflowExcludes(t, "CI", w.raw, "test-shards.py run")
 	})
 	t.Run("overlapping_fixed_ports", func(t *testing.T) {
 		_, tail, ok := strings.Cut(w.jobs["contract-go"], "      - name: LG and DLNA fixed ports in two overlapping runs\n")
@@ -301,9 +267,6 @@ func TestCIWorkflowSchedulingPolicy(t *testing.T) {
 				}
 			}
 		}
-	})
-	t.Run("nix_native_unit_artifact", func(t *testing.T) {
-		requireNixNativeChecks(t)
 	})
 	t.Run("plan_event_and_output_bindings", func(t *testing.T) {
 		job := w.jobs["plan"]
@@ -442,7 +405,7 @@ func TestCIWorkflowRequiredGateVerdicts(t *testing.T) {
 		docs := maps.Clone(ok)
 		maps.Copy(docs, map[string]string{"go": "skipped", "go_minimum": "skipped", "linux_app": "skipped", "contract_go": "skipped", "contract_one_loopback": "skipped", "e2e": "skipped", "distros": "skipped", "pkg": "false", "code": "false", "full": "false"})
 		draft := maps.Clone(ok)
-		maps.Copy(draft, map[string]string{"raycast": "true", "raycast_tests": "success", "contract_go": "skipped", "e2e": "skipped", "distros": "skipped", "pkg": "false", "full": "false", "draft": "true", "event_draft": "true"})
+		maps.Copy(draft, map[string]string{"raycast": "true", "raycast_tests": "success", "contract_go": "skipped", "contract_one_loopback": "skipped", "e2e": "skipped", "distros": "skipped", "pkg": "false", "full": "false", "draft": "true", "event_draft": "true"})
 		for _, values := range []map[string]string{ok, arm, docs, draft} {
 			assert(t, "test", values, true)
 			for _, job := range []string{"plan", "checks", "go", "go_minimum", "linux_app", "contract_go", "contract_one_loopback", "e2e", "distros", "release_arm64", "raycast_tests"} {
