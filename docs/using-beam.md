@@ -98,6 +98,16 @@ On an LG TV that has just woken, casting retries renderer discovery within a min
 - **A jump on an LG TV** can land some seconds before the time you asked for, because the TV can only start at certain pictures of the video (keyframes). `rimokon cast status` then shows where the TV really is. If a jump forward, such as `rimokon cast seek +10`, lands before where you were, Rimokon tries once more. With several TVs it doesn't, so that they stay together.
 - **A pause that comes too late:** if the video is already over when you pause it, in its last second say, the queue stops at the next video, paused, until you resume it. It waits for as long as that takes, also after `rimokon cast quit` or a restart of the computer: `rimokon cast resume` starts it on the TV it was on, `rimokon cast add` only adds to the queue, and `rimokon cast stop` ends the wait. If that TV isn't in the settings any more, `resume` says so and uses the default one. While it waits there's nothing to jump in, so the cast windows offer no jump then, and `rimokon cast status --json` says `"waiting": true`. That goes for a pause made with Rimokon. After one from the TV's own remote the queue goes on, because Rimokon can't tell that from a TV that says it's paused at the end of each video.
 
+### Finding a DLNA player
+
+The first time you cast to a TV, Rimokon asks that address for its media player. When the TV supplies a usable description and a stable device ID, Rimokon saves the description location and a fingerprint of the ID in a private file under `$XDG_STATE_HOME/rimokon/renderers/` (normally `~/.local/state/rimokon/renderers/`).
+
+On the next cast, Rimokon gives that location one second to reply while starting the usual directed search. It reads the description again and checks the identity and playback service. If the TV restarted on a different port, the search can win immediately. If search replies are blocked, the direct check alone can find the player. The first successful lookup still needs a search reply.
+
+If the device ID changes after a reset or a replacement, Rimokon ignores the saved location. A fresh search at the configured address can identify the player and update the saved entry.
+
+Finding the player and fetching the video are separate steps. Your firewall still has to let the TV reach the casting port on this computer. Run `rimokon doctor` to check the route and firewall.
+
 ### Subtitle timing and recent plays
 
 For a video with subtitles on one TV, `rimokon cast sub-offset +0.5`

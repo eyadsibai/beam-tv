@@ -14,7 +14,7 @@ type Player struct{ ctrl string }
 
 // FindPlayer asks the TV at host for its player; the answer comes back to UDP port.
 func FindPlayer(ctx context.Context, host string, port int) (*Player, error) {
-	ctrl, err := findService(ctx, host, AVT, port)
+	ctrl, err := playerControl(ctx, host, port)
 	if err != nil {
 		return nil, err
 	}
