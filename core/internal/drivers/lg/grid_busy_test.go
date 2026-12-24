@@ -160,3 +160,56 @@ func TestGridStopsWhenTheGridGoesAway(t *testing.T) {
 		t.Errorf("%q, left %v, pressed %v", msg, left, keys)
 	}
 }
+
+// Each delete waits until the one before it shows, however late the app shows them: the
+// screenshot a press is compared with is the latest.
+func TestGridWaitsForEachDeleteToShow(t *testing.T) {
+	box := []rune("abcdef")
+	tv := &fakePlex{g: layoutsOf("cdp-30")[0].g, memo: -1, typed: box, shown: box, lag: 2}
+	msg, left := typeOnto(t, tv, "cdp-30", unit{kind: "bksp", n: 4})
+	if typed, keys := tv.got(); msg != "" || len(left) != 0 || typed != "ab" || tv.early != 0 {
+		t.Errorf("%q, left %v, the box has %q, %d OKs too early (keys %v)", msg, left, typed, tv.early, keys)
+	}
+}
+
+// The alphabet changes in the middle of a walk (someone pressed its key on the TV): the
+// letter is planned again on the one that shows.
+func TestGridAlphabetChangesDuringAWalk(t *testing.T) {
+	shahid := layoutsOf("net.mbc.shahid-lgapp")
+	tv := &fakePlex{g: layoutNamed(shahid, "en"), memo: -1, layouts: shahid}
+	once := false
+	tv.afterKey = func(string) {
+		tv.mu.Lock()
+		defer tv.mu.Unlock()
+		if !once {
+			once = true
+			tv.toggle()
+		}
+	}
+	msg, left := typeOnto(t, tv, "net.mbc.shahid-lgapp", letters("c")...)
+	if typed, keys := tv.got(); msg != "" || len(left) != 0 || typed != "c" {
+		t.Errorf("%q, left %v, typed %q with %v", msg, left, typed, keys)
+	}
+}
+
+// Steps went missing: the ones after them come further apart.
+func TestGridSlowsDownWhenStepsAreLost(t *testing.T) {
+	tv := &fakePlex{g: layoutsOf("cdp-30")[0].g, memo: -1, drops: func(n int, _ string) bool { return n <= 2 }}
+	msg, _ := typeOnto(t, tv, "cdp-30", letters("z")...)
+	_, keys := tv.got()
+	if want := strings.Fields("DOWN DOWN DOWN DOWN RIGHT DOWN DOWN ENTER"); msg != "" || !slices.Equal(keys, want) {
+		t.Fatalf("%q, pressed %v", msg, keys)
+	}
+	if gap := tv.at[6].Sub(tv.at[5]); gap < 250*time.Millisecond {
+		t.Errorf("%v between steps after two were lost", gap)
+	}
+}
+
+// The highlight takes several steps to come back to the letters.
+func TestGridStepsBackSeveralTimes(t *testing.T) {
+	tv := &fakePlex{g: layoutsOf("cdp-30")[0].g, memo: -1, beside: "LEFT", drops: func(n int, _ string) bool { return n < 5 }}
+	msg, _ := typeOnto(t, tv, "cdp-30", letters("a")...)
+	if typed, keys := tv.got(); msg != "" || typed != "a" || !slices.Equal(keys, strings.Fields("LEFT LEFT LEFT LEFT LEFT ENTER")) {
+		t.Errorf("%q, typed %q with %v", msg, typed, keys)
+	}
+}
