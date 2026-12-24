@@ -380,9 +380,9 @@ FloatingWindow {
         visible: !!(win.svc && win.svc.pendingSwitch)
         Layout.fillWidth: true
         text: win.svc && win.svc.pendingSwitch ? strings.t("remote.switch.ask").arg(strings.t(win.svc.pendingSwitch.window === "cast" ? "remote.switch.cast" : "remote.switch.remote"))
-          .arg(win.svc.tvLabel(win.svc.pendingSwitch.from)).arg(win.svc.tvLabel(win.svc.pendingSwitch.to)) : ""
-        acceptText: win.svc && win.svc.pendingSwitch ? strings.t("remote.switch.accept").arg(win.svc.tvLabel(win.svc.pendingSwitch.to)) : ""
-        declineText: win.svc && win.svc.pendingSwitch ? strings.t("remote.switch.decline").arg(win.svc.tvLabel(win.svc.pendingSwitch.from)) : ""
+          .arg(win.svc.pendingSwitch.fromLabel).arg(win.svc.pendingSwitch.toLabel) : ""
+        acceptText: win.svc && win.svc.pendingSwitch ? strings.t("remote.switch.accept").arg(win.svc.pendingSwitch.toLabel) : ""
+        declineText: win.svc && win.svc.pendingSwitch ? strings.t("remote.switch.decline").arg(win.svc.pendingSwitch.fromLabel) : ""
         foreground: win.foreground
         accent: win.accent
         fontFamily: win.fontFamily

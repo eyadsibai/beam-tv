@@ -32,7 +32,7 @@ func TestRemoteShortcutHelpUsesInfoButton(t *testing.T) {
 		`if (event.text === "?") { win.toggleHelp(); event.accepted = true; return }`,
 		`else if (event.text === "i" && win.connected && win.tvInfo) { win.key("INFO"); event.accepted = true }`,
 		`.concat(connected && tvInfo ? [["i", "remote.key.info"]] : [])`,
-		`visible: win.tab === "cast"
+		`visible: win.tab === "cast" || win.speakerMode
               iconText: "\u{F0625}"`,
 		`function toggleHelp() {
     leaveTextBox()
