@@ -29,3 +29,18 @@ func TestMacRemoteHoldEvents(t *testing.T) {
 		}
 	}
 }
+
+func TestMacRemoteSendsOrdinaryKeysOnPress(t *testing.T) {
+	session := read(t, "macos", "Sources", "Beam", "RemoteSession.swift")
+	_, body, ok := strings.Cut(session, "func press(_ key: String) -> UUID? {")
+	if !ok {
+		t.Fatal("missing remote press")
+	}
+	down, _, ok := strings.Cut(body, "holdTask = Task")
+	if !ok || !strings.Contains(down, "if !press.native {") || !strings.Contains(down, "self.key(key)") || !strings.Contains(down, "press.sent = true") {
+		t.Fatal("an ordinary tap must be sent on key-down and consumed before scheduling a repeat")
+	}
+	if !strings.Contains(session, `press.pipe.write(press.native ? "hold \(key)" : "key \(key)")`) {
+		t.Fatal("repeats must go through the usual policy-checked key command")
+	}
+}

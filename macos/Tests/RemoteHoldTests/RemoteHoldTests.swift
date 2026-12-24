@@ -15,6 +15,7 @@ struct RemoteHoldTests {
         remote.start()
         await until("pipe ready") { remote.connected }
         let tap = remote.press("ENTER")!
+        precondition(remote.lit != "ENTER", "native key-down sent an extra tap")
         remote.release(tap)
         await until("one tap") { received("tap") }
         let abandoned = remote.press("LEFT")!

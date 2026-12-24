@@ -108,7 +108,7 @@ The bar widget, remote and caster follow the language picked under *Setup > Regi
 
 ## On a Mac: the menu-bar app
 
-Hold an arrow in the Remote with the mouse or keyboard to move through a list. On Android TV you can also hold OK, Home and Back for the TV's long-press action. Release the key or drag off the button to stop. Leaving the window, switching outputs or typing in the text box cancels a hold. The TV volume buttons repeat in individual steps so each change respects your volume limits.
+Hold an arrow in the Remote with the mouse or keyboard to move through a list. On a TV without native holds, pressing an arrow sends one step immediately and starts repeating after 400 ms. On Android TV you can also hold OK, Home and Back for the TV's long-press action. Release the key or drag off the button to stop. Leaving the window, switching outputs or typing in the text box cancels a hold. The TV volume buttons repeat in individual steps so each change respects your volume limits.
 
 **Rimokon for macOS** is a native menu-bar app over the same commands. The menu bar has the TV's power, volume, scenes and a TV picker, and while a [sleep timer](using-beam.md#a-sleep-timer) runs, *Off in 32 min — Cancel*; from it open the same **Remote** (round D-pad, touchpad, typing, YouTube search, the same keys, the same [app buttons](using-beam.md#app-buttons-your-favourites)) and **Cast** (your videos with thumbnails, or a Jellyfin or Plex library's, now playing, the queue) windows.
 

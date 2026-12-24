@@ -173,8 +173,11 @@ struct VolumePipeTests {
         try check(session.connected, "matching endpoint did not enable controls")
         session.resetText()
         try check(!session.typingNeedsFreshStart, "start fresh did not clear the typing hold")
-        session.key("UP")
+        guard let arrow = session.press("UP") else { throw failure("LG press refused") }
+        try check(session.lit == "UP", "the LG arrow must go out synchronously on key-down")
         marker("MATCHED_KEY")
+        try check(await eventually(5) { exists(home, "arrow-received") }, "the TV must receive Up before key-up")
+        session.release(arrow)
 
         // A refused foreground query does not erase the established socket's
         // identity. The pipe still supplies the TV's own audio.

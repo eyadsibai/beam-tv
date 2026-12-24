@@ -53,10 +53,10 @@ timezone="UTC"
 quiet_hours=[{from="00:00",to="12:00",max=25},{from="12:00",to="00:00",max=25}]
 `)
 	p := h.started()
-	p.send("key KEYCODE_VOLUME_UP", "key LEFT")
+	p.send("key KEYCODE_VOLUME_UP", "key VOLUMEUP", "key VOLUMEUP", "key LEFT")
 	h.Until("following safe key", func() bool { return len(h.keys()) > 0 })
 	h.wantKeys("DPAD_LEFT")
-	if got := p.finish(); !strings.Contains(got, "volume limit is 25 right now") {
+	if got := p.finish(); strings.Count(got, "volume limit is 25 right now") != 3 {
 		t.Fatalf("pipe refusal = %q", got)
 	}
 }

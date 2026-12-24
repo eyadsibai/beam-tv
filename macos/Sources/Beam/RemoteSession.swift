@@ -253,8 +253,8 @@ final class RemoteSession: ObservableObject {
         let began = ProcessInfo.processInfo.systemUptime
         let key: String
         let pipe: LineProcess
+        let native: Bool
         var sent = false
-        var native = false
     }
     private var held: Press?
     private var holdTask: Task<Void, Never>?
@@ -263,8 +263,18 @@ final class RemoteSession: ObservableObject {
     func press(_ key: String) -> UUID? {
         cancelHold()
         guard connected, canSend, let pipe, pipe.running else { return nil }
-        let press = Press(key: key, pipe: pipe)
+        let arrow = ["UP", "DOWN", "LEFT", "RIGHT"].contains(key)
+        let native = nativeKeys.contains(key) && (arrow || ["HOME", "BACK", "ENTER"].contains(key))
+        var press = Press(key: key, pipe: pipe, native: native)
+        guard current(press) else { return nil }
+        // Only a native long press could turn this tap into another action.
+        // All other keys take effect immediately. A repeat is a separate step.
+        if !press.native {
+            self.key(key)
+            press.sent = true
+        }
         held = press
+        guard native || arrow || key == "VOLUMEUP" || key == "VOLUMEDOWN" else { return press.id }
         let id = press.id
         holdTask = Task { [weak self] in
             do {
@@ -292,9 +302,6 @@ final class RemoteSession: ObservableObject {
             return false
         }
         let key = press.key
-        let arrow = ["UP", "DOWN", "LEFT", "RIGHT"].contains(key)
-        press.native = nativeKeys.contains(key) && (arrow || ["HOME", "BACK", "ENTER"].contains(key))
-        guard press.native || arrow || key == "VOLUMEUP" || key == "VOLUMEDOWN" else { return false }
         press.sent = true
         held = press
         light(key)
@@ -314,7 +321,7 @@ final class RemoteSession: ObservableObject {
     func cancelHold() {
         holdTask?.cancel()
         holdTask = nil
-        if let press = held, press.native {
+        if let press = held, press.native && press.sent {
             press.pipe.write("release \(press.key)")
         }
         held = nil
