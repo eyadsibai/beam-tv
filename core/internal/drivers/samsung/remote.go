@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+	"syscall"
 	"time"
 
 	"github.com/eyadsibai/rimokon/core/internal/device"
@@ -266,6 +267,8 @@ func dialErr(err error) error {
 			return &remoteErr{device.ErrNoAnswer, s}
 		}
 		return &remoteErr{device.ErrNoAnswer, "timed out"}
+	case errors.Is(err, syscall.ECONNREFUSED):
+		return &remoteErr{errPortShut, osText(err)}
 	}
 	return &remoteErr{device.ErrUnreachable, osText(err)}
 }
@@ -277,6 +280,9 @@ func (s *session) handshake(ctx context.Context, c *channel, wait time.Duration,
 	end := time.Now().Add(wait)
 	for {
 		raw, err := c.next(ctx, time.Until(end))
+		if errors.Is(err, device.ErrNoAnswer) {
+			return "", &remoteErr{errNoWord, err.Error()}
+		}
 		if err != nil {
 			return "", err
 		}
@@ -318,7 +324,7 @@ func (s *session) handshake(ctx context.Context, c *channel, wait time.Duration,
 		case "ms.channel.timeOut":
 			return "", &remoteErr{device.ErrPairPromptTimeout, said(msg)}
 		case "ms.channel.unauthorized":
-			return "", &remoteErr{device.ErrNotPaired, said(msg)}
+			return "", &remoteErr{errDenied, said(msg)}
 		}
 		return "", &remoteErr{device.ErrRefused, said(msg)}
 	}

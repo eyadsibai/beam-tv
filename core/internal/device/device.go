@@ -236,6 +236,12 @@ type PowerPoller interface {
 	PollEvery() time.Duration
 }
 
+// StandbyTeller is a Driver whose TV tells a computer that isn't paired whether it's in standby
+// (Samsung). InStandby asks it once, at the address set up, and is false for any other answer.
+type StandbyTeller interface {
+	InStandby(ctx context.Context) bool
+}
+
 // StatusConnector is a Driver that gives a TV less time to answer when all it's asked for is
 // its status: the bar asks every few seconds, and a TV that's off answers nothing.
 type StatusConnector interface {
@@ -249,6 +255,12 @@ type StatusConnector interface {
 type Idler interface {
 	IdleAfter() time.Duration
 	Release()
+}
+
+// SettingsWarner is a Session that keeps its volume limits while config.toml can't be read: beam's
+// pipe has it say so on w, once each time, with prefix in front.
+type SettingsWarner interface {
+	WarnOnInvalidConfig(w io.Writer, prefix string)
 }
 
 // InfoKeyer is a Session that says whether its TV acts on beam's INFO key, the remotes'
@@ -323,11 +335,9 @@ type AddressPairer interface {
 }
 
 // SetupPairer is a Pairer that setup pairs in its own way (Samsung): PairForSetup pairs with
-// the TV setup found, at addr, and PairHelp says how to get the TV's prompt back when
-// nobody answered it (ErrPairPromptTimeout).
+// the TV setup found, at addr.
 type SetupPairer interface {
 	PairForSetup(ctx context.Context, addr string, out io.Writer) (string, error)
-	PairHelp() string
 }
 
 // CodePairer is a Driver whose pairing reads a code the TV shows (Android TV): beam pair

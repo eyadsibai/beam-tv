@@ -375,6 +375,7 @@ func (tv *TV) register(quiet bool) error {
 // awaitRegistration waits for the result of a sent registration request.
 func (tv *TV) awaitRegistration(quiet bool, keyfile string, wait time.Duration) error {
 	deadline := time.Now().Add(wait)
+	var prompted error // why nothing came of it, once the TV has said it shows its prompt
 	for {
 		left := time.Until(deadline)
 		if left <= 0 {
@@ -401,13 +402,19 @@ func (tv *TV) awaitRegistration(quiet bool, keyfile string, wait time.Duration) 
 			return errNotPaired
 		}
 		if msg.Get("type") == "error" {
-			return device.Errorf(device.ErrRefused, fmt.Sprintf("pairing refused: %s", py.Str(msg.Get("error"))))
+			said := py.Str(msg.Get("error"))
+			var why error
+			if strings.HasPrefix(said, "403 ") { // "403 User denied access"
+				why = device.ErrPairDenied
+			}
+			return device.Wrap(device.ErrRefused, "pairing refused: "+said, why)
 		}
 		if py.AsObject(msg.Get("payload")).Get("pairingType") == "PROMPT" {
+			prompted = device.ErrPairPromptTimeout
 			fmt.Fprintln(tv.stderr(), "Accept the pairing prompt on the TV...")
 		}
 	}
-	return device.Errorf(device.ErrNotPaired, "pairing prompt not accepted on the TV (timed out)")
+	return device.Wrap(device.ErrNotPaired, "pairing prompt not accepted on the TV (timed out)", prompted)
 }
 
 func (tv *TV) dropRequest(id string) {

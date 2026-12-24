@@ -40,9 +40,9 @@ func TestSetupStoppedAsTheSearchEnds(t *testing.T) {
 	} {
 		setupBox(t, conf)
 		ctx, cancel := context.WithCancel(context.Background())
-		findDevices = func(context.Context, string, io.Writer) ([]discover.Device, error) {
+		findDevices = func(context.Context, string, io.Writer) ([]discover.Device, bool, error) {
 			cancel()
-			return found, nil
+			return found, false, nil
 		}
 		var stdout, stderr bytes.Buffer
 		b := &beam{stdout: &stdout, stderr: &stderr, undo: &undoable{}}

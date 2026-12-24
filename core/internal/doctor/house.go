@@ -317,7 +317,7 @@ func (d *Doctor) knockOnAll(ctx context.Context, h house) map[address]portReply 
 	return answered
 }
 
-func (d *Doctor) checkTV(r *Report, tv *config.Dict, answered map[address]portReply) {
+func (d *Doctor) checkTV(ctx context.Context, r *Report, tv *config.Dict, answered map[address]portReply) {
 	name, kind, host := tv.Value("name"), tv.Value("kind"), tv.Value("host")
 	group := "tv " + name
 	if kind == "cec" {
@@ -382,6 +382,19 @@ func (d *Doctor) checkTV(r *Report, tv *config.Dict, answered map[address]portRe
 		r.add(group, Warn, "answers", host+" accepts a TCP connection, but its neighbour MAC differs; the address may belong to another device or a changed network interface",
 			"confirm the TV's address, then: rimokon setup")
 		return
+	}
+	if cause := d.notReady(ctx, tv, answered); cause != device.PairUnknown {
+		detail, fix, _ := portShut(kind)
+		if cause == device.PairStandby {
+			detail, fix = "The TV is in standby.", "turn it on"
+			if mac {
+				fix = "rimokon -t " + name + " tv on"
+			}
+		}
+		r.add(group, Warn, "answers", detail+noMAC(mac), fix)
+		return
+	}
+	switch identity {
 	case sameMAC:
 		r.add(group, OK, "answers", host+" accepts a TCP connection; neighbour MAC matches the saved one", "")
 	default:
@@ -391,6 +404,41 @@ func (d *Doctor) checkTV(r *Report, tv *config.Dict, answered map[address]portRe
 		r.add(group, Warn, "can be woken", "no MAC address saved, so `rimokon tv on` can't wake it from standby",
 			"run rimokon setup while the TV is on")
 	}
+}
+
+// notReady is why a Samsung TV that answers can't be controlled: it says it's in standby, or its
+// remote's port refuses while the one that says what it is answers. That one is asked once, only to
+// read (#758). PairUnknown is nothing known.
+func (d *Doctor) notReady(ctx context.Context, tv *config.Dict, answered map[address]portReply) device.PairCause {
+	const info, remote = 8001, 8002
+	host := tv.Value("host")
+	if tv.Value("kind") != "samsung" || !answered[address{host, info}].open {
+		return device.PairUnknown
+	}
+	ctx, stop := context.WithTimeout(ctx, knock)
+	defer stop()
+	switch {
+	case d.InStandby != nil && d.InStandby(ctx, tv):
+		return device.PairStandby
+	case failedPort(answered[address{host, remote}].err) == refusedPort:
+		return device.PairPortShut
+	}
+	return device.PairUnknown
+}
+
+// portShut is what to say of this kind of TV when its remote's port refuses, with the likely cause
+// that pair and setup give; ok is false for a kind that has none.
+func portShut(kind string) (detail, fix string, ok bool) {
+	advice, ok := device.PairAdviceFor(kind, device.PairPortShut)
+	return "The TV's address answers, but refuses the remote's port. Likely: " + advice.Likely,
+		strings.TrimSuffix(advice.Try, ".") + "; rimokon setup if its address changed", ok
+}
+
+func noMAC(saved bool) string {
+	if saved {
+		return ""
+	}
+	return " No MAC address is saved, so Rimokon can't wake it."
 }
 
 type identityEvidence int
@@ -476,6 +524,9 @@ func unreachableTV(name, kind, host string, mac bool, why portFailure) (Status, 
 		status, fix = Warn, "if it's asleep, rimokon -t "+name+" tv on; if it's on, check its network and address; rimokon setup if it changed"
 	}
 	detail := host + " doesn't answer: can't tell whether it's off, asleep, at a new address, or blocked by the network or a firewall"
+	if shut, try, ok := portShut(kind); ok && why == refusedPort {
+		return status, shut + noMAC(mac), try
+	}
 	if why == refusedPort {
 		detail = host + ": TCP connection refused; a control service or firewall may be rejecting it"
 	}

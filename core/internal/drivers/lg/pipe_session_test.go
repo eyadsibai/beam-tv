@@ -225,7 +225,8 @@ func TestPipeStoppedWhileItGathersTyping(t *testing.T) {
 	p := pipeWithPointer(t, pointer)
 	pipeForeground(t, p, "cdp-30", "Plex")
 	fmt.Fprintln(p.input, "text x")
-	fmt.Fprintln(p.input, "text y") // read, so the batch is open
+	fmt.Fprintln(p.input, "text y") // read once the line before it waits for the pipe
+	waitUntil(t, "the pipe to open the batch", p.taken)
 	p.cancel()
 	if err := p.endsWithin(t, 3*time.Second, "it was stopped"); !errors.Is(err, context.Canceled) {
 		t.Errorf("ended with %v", err)

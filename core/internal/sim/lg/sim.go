@@ -79,9 +79,12 @@ type Options struct {
 	MAC     string // the one Wake-on-LAN wakes
 	Name    string
 	Model   string
-	Pairing string // what the person at the TV does with the prompt: "accept" (default) or "deny"
+	Pairing string // what the person at the TV does with the prompt: "accept" (default), "deny", "timeout" (nothing)
 	// PromptTime is how long that person takes (0: 0.3 s)
-	PromptTime      time.Duration
+	PromptTime time.Duration
+	// RemoteShut has 3000 and 3001 refuse connections while the rest answers (#758). Which ports a
+	// real LG shuts with "LG Connect Apps" off wasn't recorded.
+	RemoteShut      bool
 	DLNA            bool          // also the TV's DLNA MediaRenderer
 	DLNAWakeDelay   time.Duration // time after waking from off before the renderer answers
 	AudioWakeDelay  time.Duration // time after wake before audio writes are accepted
@@ -509,14 +512,18 @@ func (s *Sim) listen() error {
 	return nil
 }
 
-// serve listens on 3000, 3001 and DIAL's 36866, or on none of them.
+// serve listens on 3000, 3001 and DIAL's 36866 (that alone with RemoteShut), or on none of them.
 func (s *Sim) serve() error {
 	cert, err := simkit.Certificate(s.opts.Host)
 	if err != nil {
 		return err
 	}
 	var ls []net.Listener
-	for _, port := range []int{wsPort, wssPort, dialPort} {
+	ports := []int{dialPort, wsPort, wssPort}
+	if s.opts.RemoteShut {
+		ports = ports[:1]
+	}
+	for _, port := range ports {
 		l, err := simkit.Listen(s.opts.Host, port)
 		if err != nil {
 			for _, l := range ls {
@@ -532,9 +539,11 @@ func (s *Sim) serve() error {
 		{Methods: "GET", Path: s.pointer, Handle: s.socket(0, s.pointerInput)},
 		{Methods: "GET", Path: "/resources/{token}/capture.jpg", Handle: s.capture},
 	}
-	s.tv.Serve(ls[0], nil, ssap)
-	s.tv.Serve(ls[1], &cert, ssap)
-	s.tv.Serve(ls[2], nil, simkit.Routes{
+	if !s.opts.RemoteShut {
+		s.tv.Serve(ls[1], nil, ssap)
+		s.tv.Serve(ls[2], &cert, ssap)
+	}
+	s.tv.Serve(ls[0], nil, simkit.Routes{
 		{Methods: "GET", Path: "/apps/{name}", Handle: s.dial(s.dialApp)},
 		{Methods: "POST", Path: "/apps/{name}", Handle: s.dial(s.dialLaunch)},
 		{Methods: "DELETE", Path: "/apps/{name}/run", Handle: s.dial(s.dialStop)},
@@ -729,8 +738,8 @@ func (s *Sim) forgetYouTube() {
 }
 
 func checkPairing(v string) error {
-	if v != "accept" && v != "deny" {
-		return errors.New("pairing is accept or deny")
+	if v != "accept" && v != "deny" && v != "timeout" {
+		return errors.New("pairing is accept, deny or timeout")
 	}
 	return nil
 }

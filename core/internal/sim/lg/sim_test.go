@@ -631,7 +631,7 @@ func TestSet_Strict(t *testing.T) {
 func TestStart_Refuses(t *testing.T) {
 	simtest.Turn(t)
 	for _, o := range []Options{{Host: "192.0.2.1"}, {Host: "localhost"},
-		{Host: "0.0.0.0", Join: "127.0.0.1"}, {Host: "0.0.0.0", WOL: true, MAC: "02:00:00:00:00:01"}, {Host: "198.51.100.7", Join: "127.0.0.1"}, {Pairing: "timeout"}, {Host: "127.0.0.1", WOL: true, MAC: "02:00"}} {
+		{Host: "0.0.0.0", Join: "127.0.0.1"}, {Host: "0.0.0.0", WOL: true, MAC: "02:00:00:00:00:01"}, {Host: "198.51.100.7", Join: "127.0.0.1"}, {Pairing: "maybe"}, {Host: "127.0.0.1", WOL: true, MAC: "02:00"}} {
 		if s, err := Start(o); err == nil {
 			s.Close()
 			t.Errorf("%+v started", o)
