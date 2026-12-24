@@ -63,7 +63,7 @@ func TestSystemdRecurringTimer(t *testing.T) {
 		t.Fatal(err)
 	}
 	calls, _ = os.ReadFile(log)
-	if !strings.Contains(string(calls), "--user\ndisable\n--now\nrimokon-schedule.timer\n") {
+	if !strings.Contains(string(calls), "--user\nstop\nrimokon-schedule.timer\n--user\ndisable\nrimokon-schedule.timer\n") {
 		t.Fatalf("stop calls %q", calls)
 	}
 }
@@ -563,5 +563,51 @@ fi
 		if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+// A linked timer that loses its fragment while active can remain in
+// "not-found failed failed" after disable --now reloads the manager.
+func TestStopUsingStopsBeforeUnlinking(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("Linux timer")
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, "rimokon-schedule.timer")
+	if err := os.WriteFile(path, []byte(timerUnit), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, fail := range []string{"", "stop", "disable"} {
+		t.Run("failure="+fail, func(t *testing.T) {
+			active, linked := true, true
+			err := (Systemd{Dir: dir}).StopUsing(t.Context(), func(_ context.Context, args ...string) ([]byte, error) {
+				switch strings.Join(args, " ") {
+				case "--user show --property=FragmentPath --value rimokon-schedule.timer":
+					return []byte(path), nil
+				case "--user stop rimokon-schedule.timer":
+					if !linked {
+						t.Fatal("timer unlinked before stop")
+					}
+					if fail == "stop" {
+						return nil, errors.New("busy")
+					}
+					active = false
+				case "--user disable rimokon-schedule.timer":
+					if active {
+						t.Fatal("manager would reload with an active timer and a missing fragment")
+					}
+					if fail == "disable" {
+						return nil, errors.New("read-only")
+					}
+					linked = false
+				default:
+					t.Fatalf("unexpected command %q while active=%v linked=%v", args, active, linked)
+				}
+				return nil, nil
+			})
+			if (err != nil) != (fail != "") || active != (fail == "stop") || linked != (fail != "") {
+				t.Errorf("after %s: active=%v linked=%v err=%v", fail, active, linked, err)
+			}
+		})
 	}
 }
