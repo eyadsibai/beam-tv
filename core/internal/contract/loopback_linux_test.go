@@ -97,7 +97,7 @@ func TestLoopback_FailsWithWhatHasThePort(t *testing.T) {
 	}
 }
 
-// ended has port taken by a connection out that has ended.
+// ended has port taken by a connection out that has ended, in TIME_WAIT.
 func ended(t *testing.T, port int) {
 	t.Helper()
 	l, err := net.Listen("tcp4", "127.0.0.1:0")
@@ -116,4 +116,8 @@ func ended(t *testing.T, port int) {
 	out.Close() // this end first: the end that closes first is the one that keeps its port
 	io.Copy(io.Discard, in)
 	in.Close()
+	// The kernel may still have to hand the other end's close over, on a busy computer
+	for end := time.Now().Add(10 * time.Second); strings.Contains(strings.Join(taken("127.0.0.1", []int{port}), " "), "FIN_WAIT") && time.Now().Before(end); {
+		time.Sleep(time.Millisecond)
+	}
 }
