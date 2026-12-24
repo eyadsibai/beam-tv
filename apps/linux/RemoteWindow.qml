@@ -496,21 +496,21 @@ FloatingWindow {
   // single presses, each within the volume limits. Whatever else happens ends it (endHold).
   property var holdKeys: []
   readonly property var repeatKeys: ["UP", "DOWN", "LEFT", "RIGHT", "VOLUMEUP", "VOLUMEDOWN"]
-  property var pressing: null   // { name, by: the button or the keyboard's key, native, held: on the TV, since, last }
+  property var pressing: null   // { name, by: the button or the keyboard's key, longPress, held: on the TV, since, last }
   function press(name, by) {
     endHold()
     light(name)
-    let native = connected && holdKeys.indexOf(name) >= 0
-    if (!native) write("key " + name)
-    if (!connected || !native && repeatKeys.indexOf(name) < 0) return
-    pressing = { name: name, by: by, native: native, held: false, since: Date.now(), last: Date.now() }
+    let longPress = connected && holdKeys.indexOf(name) >= 0
+    if (!longPress) write("key " + name)
+    if (!connected || !longPress && repeatKeys.indexOf(name) < 0) return
+    pressing = { name: name, by: by, longPress: longPress, held: false, since: Date.now(), last: Date.now() }
     holdTimer.interval = 400
     holdTimer.restart()
   }
   function letGo(by) {
     let p = pressing
     if (!p || p.by !== by) return
-    let tap = p.native && !p.held && Date.now() - p.since < 1000
+    let tap = p.longPress && !p.held && Date.now() - p.since < 1000
     endHold()
     if (tap) write("key " + p.name)
   }
@@ -530,7 +530,7 @@ FloatingWindow {
       if (!p || !win.svc.canControlTV || now - p.since >= 30000 || !p.held && now - p.last > 1000) { win.endHold(); return }
       p.last = now
       interval = 150
-      if (!p.native) win.write("key " + p.name)
+      if (!p.longPress) win.write("key " + p.name)
       else if (!p.held) { p.held = true; win.write("hold " + p.name) }
     }
   }
