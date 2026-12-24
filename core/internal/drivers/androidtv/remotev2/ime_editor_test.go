@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/shared/pbwire"
+	"github.com/eyadsibai/rimokon/core/internal/shared/pbwire"
 )
 
 func TestEditorAnnouncementInvalidatesAnEarlierReadySnapshot(t *testing.T) {

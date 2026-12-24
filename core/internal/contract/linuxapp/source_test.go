@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/contract"
+	"github.com/eyadsibai/rimokon/core/internal/contract"
 )
 
 func appQML(t *testing.T, dirs ...string) []string {
@@ -103,7 +103,7 @@ func TestSourceQMLLint(t *testing.T) {
 	_, lintErr := os.Stat(lint)
 	_, qsErr := os.Stat(filepath.Join(modules, "Quickshell"))
 	if lintErr != nil || qsErr != nil {
-		if os.Getenv("BEAM_LINUX_APP_QS_REQUIRED") == "1" {
+		if os.Getenv("RIMOKON_LINUX_APP_QS_REQUIRED") == "1" {
 			t.Fatalf("Linux app job requires qmllint and Quickshell modules: %v %v", lintErr, qsErr)
 		}
 		t.Skip("needs qmllint and Quickshell's QML modules")

@@ -5,7 +5,7 @@ import (
 	"crypto/tls"
 	"errors"
 
-	"github.com/eyadsibai/beam-tv/core/internal/shared/netdial"
+	"github.com/eyadsibai/rimokon/core/internal/shared/netdial"
 )
 
 // cipherSuites are the TLS 1.2 suites this client offers: those of OpenSSL's defaults (what

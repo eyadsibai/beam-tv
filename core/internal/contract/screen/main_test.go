@@ -17,8 +17,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/eyadsibai/beam-tv/core/internal/contract"
-	"github.com/eyadsibai/beam-tv/core/internal/contract/desktop"
+	"github.com/eyadsibai/rimokon/core/internal/contract"
+	"github.com/eyadsibai/rimokon/core/internal/contract/desktop"
 )
 
 func TestMain(m *testing.M) { contract.Main(m, desktop.Programs()) }

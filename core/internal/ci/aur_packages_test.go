@@ -205,7 +205,7 @@ printf "%s\n" "$program"`
 				if program == "rimokon" {
 					packagingMkdir(t, filepath.Join(dir, "packaging", "aur", "rimokon"))
 					testFile(t, filepath.Join(dir, "packaging", "aur", "rimokon", "PKGBUILD"), "fixture", 0600)
-					packagingMkdir(t, filepath.Join(dir, "core", "cmd", "beam"))
+					packagingMkdir(t, filepath.Join(dir, "core", "cmd", "rimokon"))
 				} else if program != "" {
 					packagingMkdir(t, filepath.Join(dir, "core", "cmd", program))
 				}

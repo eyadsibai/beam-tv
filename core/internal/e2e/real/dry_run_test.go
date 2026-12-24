@@ -33,13 +33,13 @@ func TestDryRunRealConfigUsesFirstLGAndCopiesOnlySelection(t *testing.T) {
 		check(t, os.WriteFile(path, []byte(contents), 0o600))
 		check(t, os.Chtimes(path, savedTime, savedTime))
 	}
-	settings := map[string]string{"HOME": home, "XDG_CONFIG_HOME": filepath.Dir(confDir), "XDG_STATE_HOME": filepath.Dir(stateDir), "BEAM_E2E_SPEAKER": "den"}
+	settings := map[string]string{"HOME": home, "XDG_CONFIG_HOME": filepath.Dir(confDir), "XDG_STATE_HOME": filepath.Dir(stateDir), "RIMOKON_E2E_SPEAKER": "den"}
 	var out, diag bytes.Buffer
 	run := func() int {
 		t.Helper()
 		out.Reset()
 		diag.Reset()
-		return mainWithRun([]string{"beam-e2e-real", "--dry-run-real-config"}, lookup(settings), strings.NewReader(""), &out, &diag,
+		return mainWithRun([]string{"rimokon-e2e-real", "--dry-run-real-config"}, lookup(settings), strings.NewReader(""), &out, &diag,
 			func(context.Context, Intent, Sources, string, io.Writer, io.Writer) error {
 				t.Fatal("dry-run entered the hardware journeys")
 				return nil
@@ -49,7 +49,7 @@ func TestDryRunRealConfigUsesFirstLGAndCopiesOnlySelection(t *testing.T) {
 		t.Fatalf("artifact-free dry-run exit %d: %s", status, diag.String())
 	}
 	for _, want := range []string{
-		"(BEAM_E2E_HOST isn't set: using the first LG TV in the config, 192.0.2.20)",
+		"(RIMOKON_E2E_HOST isn't set: using the first LG TV in the config, 192.0.2.20)",
 		"would test the TV called z_first at 192.0.2.20 (MAC 02:00:00:00:00:01)",
 		"and the Sonos called den at 192.0.2.21: its volume and mute saved first and put back",
 		"copied: config.toml, z_first.lg-client-key",
@@ -64,24 +64,24 @@ func TestDryRunRealConfigUsesFirstLGAndCopiesOnlySelection(t *testing.T) {
 	}
 	// The legacy hardware-mode flag alone (no host) still allows an
 	// artifact-free configuration preview.
-	settings["BEAM_E2E_REAL"] = "1"
+	settings["RIMOKON_E2E_REAL"] = "1"
 	same(t, run(), 0)
-	delete(settings, "BEAM_E2E_REAL")
+	delete(settings, "RIMOKON_E2E_REAL")
 	// Explicit selection exercises the second saved TV, no speaker.
-	settings["BEAM_E2E_HOST"] = "192.0.2.22"
-	delete(settings, "BEAM_E2E_SPEAKER")
+	settings["RIMOKON_E2E_HOST"] = "192.0.2.22"
+	delete(settings, "RIMOKON_E2E_SPEAKER")
 	same(t, run(), 0)
 	includes(t, out.String(), "would test the TV called a_second at 192.0.2.22 (MAC not saved)")
-	includes(t, out.String(), "no speaker (BEAM_E2E_SPEAKER isn't set): the speaker journeys skip")
+	includes(t, out.String(), "no speaker (RIMOKON_E2E_SPEAKER isn't set): the speaker journeys skip")
 	includes(t, out.String(), "copied: config.toml, a_second.lg-client-key")
 	includes(t, out.String(), "no speaker and no other device in it; the tests would contact the TV 192.0.2.22; nothing was contacted")
-	settings["BEAM_E2E_REAL"] = "1"
+	settings["RIMOKON_E2E_REAL"] = "1"
 	if run() == 0 {
 		t.Fatal("dry-run of an explicitly selected real TV without the staged artifact succeeded")
 	}
-	includes(t, diag.String(), "hardware mode needs BEAM_E2E_BEAM=/path/to/staged/beam")
-	delete(settings, "BEAM_E2E_REAL")
-	settings["BEAM_E2E_HOST"] = "unknown.local"
+	includes(t, diag.String(), "hardware mode needs RIMOKON_E2E_BEAM=/path/to/staged/beam")
+	delete(settings, "RIMOKON_E2E_REAL")
+	settings["RIMOKON_E2E_HOST"] = "unknown.local"
 	if run() == 0 {
 		t.Fatal("dry-run accepted a hostname")
 	}
@@ -103,9 +103,9 @@ func TestDryProfileHelperRejectsDeviceCommandsAndOutsideScratch(t *testing.T) {
 	token, err := os.ReadFile(filepath.Join(root, ownerMarker))
 	check(t, err)
 	env := map[string]string{dryProfileRoot: root, watchdogToken: string(token), "HOME": root}
-	args := []string{"beam-e2e-real", dryProfileArg, "tvs"}
+	args := []string{"rimokon-e2e-real", dryProfileArg, "tvs"}
 	for _, bad := range []string{"status", "discover", "on", "devmode"} {
-		if err := dryProfileEnvironment([]string{"beam-e2e-real", dryProfileArg, bad}, lookup(env)); err == nil {
+		if err := dryProfileEnvironment([]string{"rimokon-e2e-real", dryProfileArg, bad}, lookup(env)); err == nil {
 			t.Fatalf("dry profile accepted device command %q", bad)
 		}
 	}
@@ -123,7 +123,7 @@ func TestDryProfileHelperRejectsDeviceCommandsAndOutsideScratch(t *testing.T) {
 
 func TestDryRunRealConfigUsesStagedArtifact(t *testing.T) {
 	f := setupFake(t)
-	settings := map[string]string{"BEAM_E2E_REAL": "1", "BEAM_E2E_BEAM": f.intent.artifact, "BEAM_E2E_HOST": f.tv.Host()}
+	settings := map[string]string{"RIMOKON_E2E_REAL": "1", "RIMOKON_E2E_BEAM": f.intent.artifact, "RIMOKON_E2E_HOST": f.tv.Host()}
 	var output bytes.Buffer
 	before := f.tv.State()
 	check(t, dryRun(context.Background(), lookup(settings), f.sources, f.parent, &output))
@@ -140,12 +140,12 @@ func TestDryRunRealConfigListsTheChosenJourneys(t *testing.T) {
 	check(t, os.WriteFile(filepath.Join(confDir, "config.toml"), []byte("tv.living.kind = \"lg\"\ntv.living.host = \"192.0.2.20\"\ntv.living.mac = \"02:00:00:00:00:01\"\n"), 0o600))
 	check(t, os.WriteFile(filepath.Join(confDir, "keys", "living.lg-client-key"), []byte("fixtureKey\n"), 0o600))
 	settings := map[string]string{"HOME": home, "XDG_CONFIG_HOME": filepath.Dir(confDir), "XDG_STATE_HOME": filepath.Join(home, "state"),
-		"BEAM_E2E_GENERIC": "1", "BEAM_E2E_RUN": "^mute|notify"}
+		"RIMOKON_E2E_GENERIC": "1", "RIMOKON_E2E_RUN": "^mute|notify"}
 	var out, diag bytes.Buffer
 	run := func() int {
 		out.Reset()
 		diag.Reset()
-		return mainWithRun([]string{"beam-e2e-real", "--dry-run-real-config"}, lookup(settings), strings.NewReader(""), &out, &diag,
+		return mainWithRun([]string{"rimokon-e2e-real", "--dry-run-real-config"}, lookup(settings), strings.NewReader(""), &out, &diag,
 			func(context.Context, Intent, Sources, string, io.Writer, io.Writer) error {
 				t.Fatal("dry-run entered the hardware journeys")
 				return nil
@@ -158,16 +158,16 @@ func TestDryRunRealConfigListsTheChosenJourneys(t *testing.T) {
 	for _, j := range selectJourneys(genericJourneys, regexp.MustCompile("^mute|notify")) {
 		names = append(names, j.name)
 	}
-	includes(t, out.String(), fmt.Sprintf("would run %d of the %d generic LG journeys (BEAM_E2E_RUN=^mute|notify): %s\n",
+	includes(t, out.String(), fmt.Sprintf("would run %d of the %d generic LG journeys (RIMOKON_E2E_RUN=^mute|notify): %s\n",
 		len(names), len(genericJourneys), strings.Join(names, ", ")))
-	delete(settings, "BEAM_E2E_RUN")
+	delete(settings, "RIMOKON_E2E_RUN")
 	same(t, run(), 0)
 	includes(t, out.String(), fmt.Sprintf("would run all %d generic LG journeys: ", len(genericJourneys)))
 	for _, bad := range []string{"(", "no_such_journey"} {
-		settings["BEAM_E2E_RUN"] = bad
+		settings["RIMOKON_E2E_RUN"] = bad
 		if run() == 0 {
-			t.Fatalf("dry run accepted BEAM_E2E_RUN=%s", bad)
+			t.Fatalf("dry run accepted RIMOKON_E2E_RUN=%s", bad)
 		}
-		includes(t, diag.String(), "BEAM_E2E_RUN")
+		includes(t, diag.String(), "RIMOKON_E2E_RUN")
 	}
 }

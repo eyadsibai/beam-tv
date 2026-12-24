@@ -1,4 +1,4 @@
-module github.com/eyadsibai/beam-tv/core
+module github.com/eyadsibai/rimokon/core
 
 go 1.24.0
 

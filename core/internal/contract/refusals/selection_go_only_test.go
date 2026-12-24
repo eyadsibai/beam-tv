@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/eyadsibai/beam-tv/core/internal/contract"
+	"github.com/eyadsibai/rimokon/core/internal/contract"
 )
 
 // The kind of another configured TV must not decide how a command for the

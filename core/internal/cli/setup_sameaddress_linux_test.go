@@ -4,9 +4,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/discover"
-	"github.com/eyadsibai/beam-tv/core/internal/sim/samsung"
+	"github.com/eyadsibai/rimokon/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/shared/discover"
+	"github.com/eyadsibai/rimokon/core/internal/sim/samsung"
 )
 
 // A Samsung whose device info gives another MAC address than the one saved for the TV at its

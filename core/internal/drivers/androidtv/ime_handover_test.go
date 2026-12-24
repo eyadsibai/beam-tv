@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/drivers/androidtv/remotev2"
+	"github.com/eyadsibai/rimokon/core/internal/drivers/androidtv/remotev2"
 )
 
 // A paired receiver can initially advertise the old, still nonzero editor

@@ -13,9 +13,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/dlna"
-	"github.com/eyadsibai/beam-tv/core/internal/py"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
+	"github.com/eyadsibai/rimokon/core/internal/dlna"
+	"github.com/eyadsibai/rimokon/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
 )
 
 // broadcast is one video on several TVs at once, of any make.
@@ -324,7 +324,7 @@ func (g *broadcast) tick() {
 	}
 	if state != g.state {
 		g.state = state
-		beamlog.LogSafe("cast", "INFO", fmt.Sprintf("broadcast: %s (%s, on %d TVs)", state, g.item.Kind, len(g.members)), "")
+		rimokonlog.LogSafe("cast", "INFO", fmt.Sprintf("broadcast: %s (%s, on %d TVs)", state, g.item.Kind, len(g.members)), "")
 	}
 	switch {
 	case state == "playing" && lead != nil:

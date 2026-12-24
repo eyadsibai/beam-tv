@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/eyadsibai/beam-tv/core/internal/sim/atvremote"
+	"github.com/eyadsibai/rimokon/core/internal/sim/atvremote"
 )
 
 // The one way to every simulator, with the Android TV's: each test's own, changed and asked

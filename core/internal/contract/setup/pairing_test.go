@@ -12,9 +12,9 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/eyadsibai/beam-tv/core/internal/contract"
-	"github.com/eyadsibai/beam-tv/core/internal/sim/atvremote"
-	"github.com/eyadsibai/beam-tv/core/internal/sim/samsung"
+	"github.com/eyadsibai/rimokon/core/internal/contract"
+	"github.com/eyadsibai/rimokon/core/internal/sim/atvremote"
+	"github.com/eyadsibai/rimokon/core/internal/sim/samsung"
 )
 
 // Pairing the simulated Android TV by the code it shows, and adb's offer.

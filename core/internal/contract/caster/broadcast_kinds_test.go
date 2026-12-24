@@ -7,10 +7,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/eyadsibai/beam-tv/core/internal/contract"
-	castsim "github.com/eyadsibai/beam-tv/core/internal/sim/cast"
-	"github.com/eyadsibai/beam-tv/core/internal/sim/samsung"
-	"github.com/eyadsibai/beam-tv/core/internal/sim/simkit"
+	"github.com/eyadsibai/rimokon/core/internal/contract"
+	castsim "github.com/eyadsibai/rimokon/core/internal/sim/cast"
+	"github.com/eyadsibai/rimokon/core/internal/sim/samsung"
+	"github.com/eyadsibai/rimokon/core/internal/sim/simkit"
 )
 
 // firstPlay is when a TV was first told to play (simkit's monotonic clock), and whether it was.

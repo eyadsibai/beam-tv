@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/device"
+	"github.com/eyadsibai/rimokon/core/internal/device"
 )
 
 // pollTV is a session for beam's own pipe: its power answers come from a script (the

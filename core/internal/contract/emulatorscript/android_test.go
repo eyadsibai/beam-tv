@@ -88,7 +88,7 @@ func TestAndroidHelp(t *testing.T) {
 	contains(t, r.out, "android-tv-emulator pair-code")
 	n := 0
 	for line := range strings.Lines(f.read(f.script)) {
-		if strings.HasPrefix(line, "#   BEAM_ATV_") {
+		if strings.HasPrefix(line, "#   RIMOKON_ATV_") {
 			name, _, _ := strings.Cut(line, "=")
 			contains(t, r.out, strings.Trim(name, "# "))
 			n++
@@ -103,13 +103,13 @@ func TestAndroidHelp(t *testing.T) {
 func TestAndroidPortsOutOfRange(t *testing.T) {
 	f := fixture(t, "android-tv-emulator")
 	for _, bad := range []string{"0", "65536", "99999999999999999999", "x"} {
-		f.env["BEAM_ATV_API_PORT"] = bad
+		f.env["RIMOKON_ATV_API_PORT"] = bad
 		r := f.run("config")
 		r.failure(t)
 		exact(t, r.out, "")
 	}
-	f.env["BEAM_ATV_API_PORT"] = "09000"
-	f.env["BEAM_ATV_PAIR_PORT"] = "6467"
+	f.env["RIMOKON_ATV_API_PORT"] = "09000"
+	f.env["RIMOKON_ATV_PAIR_PORT"] = "6467"
 	r := f.run("config")
 	r.success(t)
 	exact(t, strings.TrimSpace(r.out), `[tv.emulator]
@@ -120,12 +120,12 @@ api_port = 9000`)
 
 func TestAndroidPortsMustDiffer(t *testing.T) {
 	f := fixture(t, "android-tv-emulator")
-	f.env["BEAM_ATV_API_PORT"] = "9000"
-	f.env["BEAM_ATV_PAIR_PORT"] = "09000"
+	f.env["RIMOKON_ATV_API_PORT"] = "9000"
+	f.env["RIMOKON_ATV_PAIR_PORT"] = "09000"
 	r := f.run("config")
 	r.failure(t)
 	contains(t, r.err, "must differ")
-	f.env["BEAM_ATV_PAIR_PORT"] = "9001"
+	f.env["RIMOKON_ATV_PAIR_PORT"] = "9001"
 	r = f.run("config")
 	r.success(t)
 	contains(t, r.out, "api_port = 9000\npair_port = 9001")
@@ -135,8 +135,8 @@ func TestAndroidUnzipFailureLeavesNoToolBehind(t *testing.T) {
 	f := fixture(t, "android-tv-emulator")
 	parserEnvironment(f)
 	cache := pathIn(f.dir, "cache")
-	f.env["BEAM_ATV_CACHE"] = cache
-	f.env["BEAM_ATV_NO_NIX"] = "1"
+	f.env["RIMOKON_ATV_CACHE"] = cache
+	f.env["RIMOKON_ATV_NO_NIX"] = "1"
 	f.write(f.dir+"/catalogue.xml", strings.ReplaceAll(catalogue, "{sha}", fmt.Sprintf("%x", sha1.Sum([]byte("zip\n")))), 0o600)
 	f.fake(f.bin+"/curl", `for a; do [ "$prev" = -o ] && { echo zip >"$a"; exit 0; }; prev=$a; done; cat "$HOME/catalogue.xml"`)
 	f.fake(f.bin+"/unzip", `case "$3" in *platform-tools*) mkdir -p "$5/platform-tools"; echo trunc >"$5/platform-tools/adb";
@@ -163,7 +163,7 @@ func android(t *testing.T, emulator, sleep string, env map[string]string) *andro
 	}
 	f := fixture(t, "android-tv-emulator")
 	cache := pathIn(f.dir, "cache")
-	for k, v := range map[string]string{"BEAM_ATV_CACHE": cache, "BEAM_ATV_MEMORY": "1", "BEAM_ATV_ABI": "x86", "BEAM_ATV_API_LEVEL": "36", "BEAM_ATV_TAG": "google-tv"} {
+	for k, v := range map[string]string{"RIMOKON_ATV_CACHE": cache, "RIMOKON_ATV_MEMORY": "1", "RIMOKON_ATV_ABI": "x86", "RIMOKON_ATV_API_LEVEL": "36", "RIMOKON_ATV_TAG": "google-tv"} {
 		f.env[k] = v
 	}
 	for k, v := range env {
@@ -241,7 +241,7 @@ func TestAndroidStartingProcessCountsWhateverPSCallsIt(t *testing.T) {
 }
 
 func TestAndroidBootTimeoutLeadingZero(t *testing.T) {
-	android(t, "exec sleep 60", "", map[string]string{"BEAM_ATV_BOOT_TIMEOUT": "0900"}).start().success(t)
+	android(t, "exec sleep 60", "", map[string]string{"RIMOKON_ATV_BOOT_TIMEOUT": "0900"}).start().success(t)
 }
 
 func TestAndroidWaitsForRemoteServicePackage(t *testing.T) {
@@ -269,7 +269,7 @@ func TestAndroidWaitsForHomeScreenAndPlayStore(t *testing.T) {
 }
 
 func TestAndroidPlayStoreNeverUpdates(t *testing.T) {
-	r := android(t, "exec sleep 60", "", map[string]string{"VENDING_STALE": "1", "BEAM_ATV_SETTLE_TIMEOUT": "0"}).start()
+	r := android(t, "exec sleep 60", "", map[string]string{"VENDING_STALE": "1", "RIMOKON_ATV_SETTLE_TIMEOUT": "0"}).start()
 	r.success(t)
 	contains(t, r.err, "the Play Store didn't update itself within 0s")
 	contains(t, r.err, "ready")
@@ -300,7 +300,7 @@ func TestAndroidPairCodeSecondsLeadingZero(t *testing.T) {
 }
 
 func TestAndroidLaterCommandsUseRecordedSerial(t *testing.T) {
-	a := android(t, "exec STAND_IN", "", map[string]string{"BEAM_ATV_CONSOLE_PORT": "5586"})
+	a := android(t, "exec STAND_IN", "", map[string]string{"RIMOKON_ATV_CONSOLE_PORT": "5586"})
 	a.start().success(t)
 	calls := a.calls()
 	if len(calls) == 0 {
@@ -311,7 +311,7 @@ func TestAndroidLaterCommandsUseRecordedSerial(t *testing.T) {
 			t.Fatalf("unexpected serial in %q", call)
 		}
 	}
-	a.env["BEAM_ATV_CONSOLE_PORT"] = "5554"
+	a.env["RIMOKON_ATV_CONSOLE_PORT"] = "5554"
 	a.run("adb", "get-state").success(t)
 	calls = a.calls()
 	exact(t, calls[len(calls)-1], "emulator-5586 get-state")
@@ -333,7 +333,7 @@ func TestAndroidMultiCallSleepFallback(t *testing.T) {
 	if err := os.WriteFile(path, []byte("#!"+bash+"\n"+`case "${0##*/}" in sleep) exec "`+sleep+`" "$@" ;; *) echo "coreutils: unknown program" >&2; exit 1 ;; esac`+"\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	a := android(t, "exec STAND_IN", path, map[string]string{"BEAM_ATV_CONSOLE_PORT": "5586"})
+	a := android(t, "exec STAND_IN", path, map[string]string{"RIMOKON_ATV_CONSOLE_PORT": "5586"})
 	a.start().success(t)
 	a.run("adb", "get-state").success(t)
 	calls := a.calls()

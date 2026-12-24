@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/py"
 )
 
 // What a simulator whose Python one was http.server (not aiohttp) needs, to answer as it did.

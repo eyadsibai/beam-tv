@@ -20,7 +20,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/eyadsibai/beam-tv/core/internal/sim/musiccast"
+	"github.com/eyadsibai/rimokon/core/internal/sim/musiccast"
 )
 
 func main() {

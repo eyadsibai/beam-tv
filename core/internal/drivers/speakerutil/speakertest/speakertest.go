@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/eyadsibai/beam-tv/core/internal/drivers/speakerutil"
+	"github.com/eyadsibai/rimokon/core/internal/drivers/speakerutil"
 )
 
 // Main runs a driver's tests with a scratch home and none of the user's settings, its dial

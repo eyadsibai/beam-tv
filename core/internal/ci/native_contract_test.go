@@ -28,7 +28,7 @@ func TestMacContractShardsUseReleaseArtifact(t *testing.T) {
 	for _, want := range []string{
 		`name: macos-contract-go (${{ matrix.shard }}/3)`,
 		`shard: [1, 2, 3]`,
-		`CGO_ENABLED=0 go build -trimpath -o ../.local/bin/beam ./cmd/beam`,
+		`CGO_ENABLED=0 go build -trimpath -o ../.local/bin/beam ./cmd/rimokon`,
 	} {
 		if !strings.Contains(job, want) {
 			t.Errorf("native contract artifact job is missing %q", want)
@@ -42,8 +42,8 @@ func TestMacContractShardsUseReleaseArtifact(t *testing.T) {
 	step, _, _ := strings.Cut(after, "\n      - ")
 	for _, want := range []string{
 		`working-directory: core`,
-		`BEAM_BIN: ${{ github.workspace }}/.local/bin/beam`,
-		`BEAM_CONTRACT_STRICT: "1"`,
+		`RIMOKON_BIN: ${{ github.workspace }}/.local/bin/beam`,
+		`RIMOKON_CONTRACT_STRICT: "1"`,
 		`go run ./cmd/contract-shards run job:${{ strategy.job-index }}/${{ strategy.job-total }}`,
 	} {
 		if !strings.Contains(step, want) {
@@ -62,7 +62,7 @@ func TestMacContractShardsUseReleaseArtifact(t *testing.T) {
 	if strings.Count(job, "go run ./cmd/contract-shards run") != 1 {
 		t.Error("want one complete planned Go package shard per native job")
 	}
-	if !strings.Contains(job, "BEAM_BIN= BEAM_CONTRACT_STRICT=1 go test -count=1 -p 1 -run '^TestInstalledBinaryAndAliases$' ./internal/contract") {
+	if !strings.Contains(job, "RIMOKON_BIN= RIMOKON_CONTRACT_STRICT=1 go test -count=1 -p 1 -run '^TestInstalledBinaryAndAliases$' ./internal/contract") {
 		t.Error("the distinct source-built harness path must still be checked")
 	}
 }
@@ -75,7 +75,7 @@ func TestLinuxGoJobChecksExternalSourceWithoutResultCache(t *testing.T) {
 		t.Fatal(err)
 	}
 	job := nativeJob(t, string(workflow), "go")
-	const want = "BEAM_CONTRACT_STRICT=1 BEAM_TEST_OWN_NETWORK=1 go test -timeout 25m -race -count=1 ./..."
+	const want = "RIMOKON_CONTRACT_STRICT=1 RIMOKON_TEST_OWN_NETWORK=1 go test -timeout 25m -race -count=1 ./..."
 	if !strings.Contains(job, "run: "+want) {
 		t.Fatalf("the Linux Go job must check external source without result caching: want %s", want)
 	}

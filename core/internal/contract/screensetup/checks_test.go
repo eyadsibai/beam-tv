@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/eyadsibai/beam-tv/core/internal/contract/desktop"
+	"github.com/eyadsibai/rimokon/core/internal/contract/desktop"
 )
 
 // Without a terminal nothing is asked, and nothing done.

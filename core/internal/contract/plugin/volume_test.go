@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/contract"
+	"github.com/eyadsibai/rimokon/core/internal/contract"
 )
 
 // runShell runs a Quickshell shell offscreen in a scratch home until it quits, and returns

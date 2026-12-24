@@ -240,7 +240,7 @@ run_child() {
 
 build_installer() {
   local status=0
-  run_child "$src/core" go build -trimpath -o "$bootstrap/beam" ./cmd/beam || status=$?
+  run_child "$src/core" go build -trimpath -o "$bootstrap/beam" ./cmd/rimokon || status=$?
   if (( status == 0 )); then return 0; fi
   build_failed
   if (( status >= 128 )); then return "$status"; fi

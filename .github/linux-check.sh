@@ -8,7 +8,7 @@ required='["plan","checks","go","go-minimum","linux-app","contract-go (other)","
 
 # The tag and CI workflows start together, so allow time for the check run to
 # appear and finish. A failed, completed run must be rerun before publication.
-for ((try=1; try<=${BEAM_LINUX_CHECK_TRIES:-90}; try++)); do
+for ((try=1; try<=${RIMOKON_LINUX_CHECK_TRIES:-90}; try++)); do
   runs=$(gh api --paginate --method GET "repos/$repo/actions/workflows/ci.yml/runs" \
     -f per_page=100 -f "head_sha=$sha" -f "branch=$tag" --jq '.workflow_runs[]')
   matching=$(jq -cs --arg sha "$sha" --arg tag "$tag" '
@@ -40,7 +40,7 @@ for ((try=1; try<=${BEAM_LINUX_CHECK_TRIES:-90}; try++)); do
     done < <(jq -r '.[] | [.id, .run_attempt] | @tsv' <<<"$matching")
     if [[ $settled == true ]]; then break; fi
   fi
-  if ((try < ${BEAM_LINUX_CHECK_TRIES:-90})); then sleep 60; fi
+  if ((try < ${RIMOKON_LINUX_CHECK_TRIES:-90})); then sleep 60; fi
 done
 echo "::error::No CI run passed all Linux jobs on tag $tag ($sha)" >&2
 exit 1

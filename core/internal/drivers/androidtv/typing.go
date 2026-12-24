@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/device"
-	"github.com/eyadsibai/beam-tv/core/internal/drivers/androidtv/remotev2"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
+	"github.com/eyadsibai/rimokon/core/internal/device"
+	"github.com/eyadsibai/rimokon/core/internal/drivers/androidtv/remotev2"
+	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
 )
 
 // The TV can advertise the old editor before Android finishes reattaching its
@@ -26,7 +26,7 @@ var editorReady = func(st remotev2.State) bool {
 func (s *session) waitForEditor(ctx context.Context) (remotev2.State, bool) {
 	var observed remotev2.State
 	started := time.Now()
-	debug := beamlog.Debugging()
+	debug := rimokonlog.Debugging()
 	ready := s.settle(ctx, func(st remotev2.State) bool {
 		if debug && st.FieldUpdated != observed.FieldUpdated {
 			logEditor("observed", st, time.Since(started))
@@ -51,7 +51,7 @@ func logEditor(action string, st remotev2.State, elapsed time.Duration) {
 	if !st.FieldUpdated.IsZero() {
 		age = time.Since(st.FieldUpdated).Milliseconds()
 	}
-	beamlog.LogSafe("beam-core", "DEBUG", fmt.Sprintf("androidtv: IME %s ime=%d field=%d focused=%t wait_ms=%d age_ms=%d",
+	rimokonlog.LogSafe("beam-core", "DEBUG", fmt.Sprintf("androidtv: IME %s ime=%d field=%d focused=%t wait_ms=%d age_ms=%d",
 		action, st.ImeCounter, st.FieldCounter, st.FieldSeen, elapsed.Milliseconds(), age), "")
 }
 

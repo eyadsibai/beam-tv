@@ -139,7 +139,7 @@ esac
 			defer cancel()
 			cmd := exec.CommandContext(ctx, bash, "--noprofile", "--norc", "-e", "-c", script)
 			cmd.Dir = root
-			cmd.Env = []string{"PATH=" + bin, "ROOT=" + root, "PINS=" + pins, "BEAM_CEC_VIVID_IDENTITIES=" + pins, "GITHUB_ENV=" + filepath.Join(root, "env"), "FAIL=" + tc.name}
+			cmd.Env = []string{"PATH=" + bin, "ROOT=" + root, "PINS=" + pins, "RIMOKON_CEC_VIVID_IDENTITIES=" + pins, "GITHUB_ENV=" + filepath.Join(root, "env"), "FAIL=" + tc.name}
 			out, err := cmd.CombinedOutput()
 			if ctx.Err() != nil || (err == nil) != tc.success {
 				t.Errorf("bus setup = %v, want success %v: %s", err, tc.success, out)

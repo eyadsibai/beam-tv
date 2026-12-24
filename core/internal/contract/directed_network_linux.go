@@ -9,7 +9,7 @@ import (
 )
 
 func directedSyntheticWake() bool {
-	return os.Getenv("BEAM_E2E_SIM") == "1" && os.Getenv("BEAM_E2E_REAL_TEST_SIM") == "1"
+	return os.Getenv("RIMOKON_E2E_SIM") == "1" && os.Getenv("RIMOKON_E2E_REAL_TEST_SIM") == "1"
 }
 
 // checkDirectedE2ENetwork is stricter than the ordinary lab: exactly lo,

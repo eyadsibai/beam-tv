@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/py"
 )
 
 // Error is why a video couldn't be got ready. Its message may name the video; LogMessage is

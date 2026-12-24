@@ -74,7 +74,7 @@ exit "$PAYLOAD_STATUS"
 				"PROBE_STATUS=" + strconv.Itoa(tc.probe), "OUTER_STATUS=" + strconv.Itoa(tc.outer),
 				"IP_STATUS=" + strconv.Itoa(tc.ip), "PAYLOAD_STATUS=" + strconv.Itoa(tc.payload)}
 			if tc.required != "" {
-				env = append(env, "BEAM_TEST_OWN_NETWORK="+tc.required)
+				env = append(env, "RIMOKON_TEST_OWN_NETWORK="+tc.required)
 			}
 			result := runPackaging(t, root, tools, env, false, "-c", `exec sh "$SCRIPT" "$PAYLOAD" "fixture argument"`)
 			if (tc.code < 0 && result.code == 0) || (tc.code >= 0 && result.code != tc.code) {
@@ -95,7 +95,7 @@ func TestNixCheckedArtifactRequiresOwnNetwork(t *testing.T) {
 	phase := ciNixCheckPhase(t)
 	ciWorkflowContains(t, "Nix wrapper network",
 		phase, "ownNetwork = lib.optionalString stdenvNoCC.hostPlatform.isLinux\n"+
-			"              \"BEAM_TEST_OWN_NETWORK=1 UNSHARE=${util-linux}/bin/unshare IP=${iproute2}/bin/ip sh tests/own-network.sh\";")
+			"              \"RIMOKON_TEST_OWN_NETWORK=1 UNSHARE=${util-linux}/bin/unshare IP=${iproute2}/bin/ip sh tests/own-network.sh\";")
 	// The check runs the default package's own phases, from the same source with the real shell
 	// helper, against the same beam-core: only the installed one leaves the tests out.
 	_, wrapper, found := strings.Cut(flake, "\n      package = ")
@@ -122,7 +122,7 @@ func TestNixCheckedArtifactRequiresOwnNetwork(t *testing.T) {
 		}
 		if strings.Contains(line, "./internal/contract/...") {
 			full++
-			ciWorkflowContains(t, "Nix full contracts", line, "BEAM_BIN=${beam-core}/bin/beam", "BEAM_TEST_OWN_NETWORK=1", "BEAM_CONTRACT_STRICT=1")
+			ciWorkflowContains(t, "Nix full contracts", line, "RIMOKON_BIN=${beam-core}/bin/beam", "RIMOKON_TEST_OWN_NETWORK=1", "RIMOKON_CONTRACT_STRICT=1")
 		} else {
 			unit++
 			if !strings.HasPrefix(line, "${ownNetwork} ") {

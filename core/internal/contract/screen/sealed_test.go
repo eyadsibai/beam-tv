@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/eyadsibai/beam-tv/core/internal/contract"
-	"github.com/eyadsibai/beam-tv/core/internal/contract/desktop"
+	"github.com/eyadsibai/rimokon/core/internal/contract"
+	"github.com/eyadsibai/rimokon/core/internal/contract/desktop"
 )
 
 // Nothing here reaches this computer's own desktop. (contract's own tests check the seal
@@ -149,7 +149,7 @@ func TestSealed_ARealProgramOnItsPathIsRefused(t *testing.T) {
 
 // unsealed has TestSealed_NotPlantedBroken fail: in the run TestGate_AFocusedRunIsSealedFirst
 // starts, and so in the one that starts, alone.
-const unsealed = "BEAM_CONTRACT_PLANT_UNSEALED"
+const unsealed = "RIMOKON_CONTRACT_PLANT_UNSEALED"
 
 func TestSealed_NotPlantedBroken(t *testing.T) {
 	gate.Prove(t)

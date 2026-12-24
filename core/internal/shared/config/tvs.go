@@ -6,7 +6,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/py"
 )
 
 // ParseTV reads "lg 192.168.1.20 mac=... sonos=..." into kind, host and the key=value fields.

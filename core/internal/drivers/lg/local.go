@@ -14,13 +14,13 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/device"
-	"github.com/eyadsibai/beam-tv/core/internal/py"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/installhint"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/pair"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/urlopen"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/wol"
+	"github.com/eyadsibai/rimokon/core/internal/device"
+	"github.com/eyadsibai/rimokon/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/shared/installhint"
+	"github.com/eyadsibai/rimokon/core/internal/shared/pair"
+	"github.com/eyadsibai/rimokon/core/internal/shared/urlopen"
+	"github.com/eyadsibai/rimokon/core/internal/shared/wol"
 )
 
 // What doesn't hold an SSAP connection: on (Wake-on-LAN), cast, devmode.

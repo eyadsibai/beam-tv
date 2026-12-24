@@ -20,7 +20,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/contract"
+	"github.com/eyadsibai/rimokon/core/internal/contract"
 )
 
 const fakeStatus = `{"tv":{"id":"living_room","backend":"lg","reachable":true,"on":true,"volume":12,"app":"com.webos.app.home","app_builtin":"home"},"speaker":{},"screen":{},"setup":{"configured":true},"scenes":[{"name":"movie","description":"Lights down"}],"tvs":[{"id":"living_room","kind":"lg","host":"127.250.250.250"}]}`
@@ -144,7 +144,7 @@ func needQuickshell(t *testing.T) string {
 		qs, err = exec.LookPath("quickshell")
 	}
 	if err != nil {
-		if os.Getenv("BEAM_LINUX_APP_QS_REQUIRED") == "1" {
+		if os.Getenv("RIMOKON_LINUX_APP_QS_REQUIRED") == "1" {
 			t.Fatal("the Linux app job requires Quickshell")
 		}
 		t.Skip("needs Quickshell (qs)")

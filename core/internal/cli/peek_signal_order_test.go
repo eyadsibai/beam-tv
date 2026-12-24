@@ -19,14 +19,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/py"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/image"
+	"github.com/eyadsibai/rimokon/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/shared/image"
 )
 
-const peekSignalRole = "BEAM_TEST_PEEK_SIGNAL_ROLE"
-const peekSignalDir = "BEAM_TEST_PEEK_SIGNAL_DIR"
-const peekSignalDescendant = "BEAM_TEST_PEEK_SIGNAL_DESCENDANT"
-const peekSignalStubborn = "BEAM_TEST_PEEK_SIGNAL_STUBBORN"
+const peekSignalRole = "RIMOKON_TEST_PEEK_SIGNAL_ROLE"
+const peekSignalDir = "RIMOKON_TEST_PEEK_SIGNAL_DIR"
+const peekSignalDescendant = "RIMOKON_TEST_PEEK_SIGNAL_DESCENDANT"
+const peekSignalStubborn = "RIMOKON_TEST_PEEK_SIGNAL_STUBBORN"
 
 // A terminal's signal reaches the process group, and the viewer can close its
 // IPC connection before Beam's own signal handler runs. Exercise that delivery
@@ -220,7 +220,7 @@ func peekSignalViewer(t *testing.T) {
 		if value, ok := strings.CutPrefix(arg, "--input-ipc-server="); ok {
 			path = value
 		}
-		if arg == "--input-ipc-client=fd://3" && os.Getenv("BEAM_TEST_PEEK_KILL") == "1" {
+		if arg == "--input-ipc-client=fd://3" && os.Getenv("RIMOKON_TEST_PEEK_KILL") == "1" {
 			done := make(chan error, 1)
 			lifetime = done
 			go func() {
@@ -265,7 +265,7 @@ func peekSignalViewer(t *testing.T) {
 	if err != nil || string(frame) != "frame" {
 		t.Fatalf("viewer did not receive the fixture frame: %q %v", frame, err)
 	}
-	if os.Getenv("BEAM_TEST_PEEK_KILL") == "1" {
+	if os.Getenv("RIMOKON_TEST_PEEK_KILL") == "1" {
 		lock, err := os.OpenFile(filepath.Join(dir, "viewer-lock"), os.O_CREATE|os.O_RDWR, 0600)
 		if err != nil {
 			t.Fatal(err)
@@ -374,7 +374,7 @@ func TestKilledPeekStopsViewer(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 18*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, exe, "-test.run=^TestKilledPeekStopsViewer$")
-	cmd.Env = append(os.Environ(), peekSignalRole+"=driver", peekSignalDir+"="+dir, "BEAM_TEST_PEEK_KILL=1", "TMPDIR="+dir, "PATH="+dir+":"+os.Getenv("PATH"), "GORACE=atexit_sleep_ms=0")
+	cmd.Env = append(os.Environ(), peekSignalRole+"=driver", peekSignalDir+"="+dir, "RIMOKON_TEST_PEEK_KILL=1", "TMPDIR="+dir, "PATH="+dir+":"+os.Getenv("PATH"), "GORACE=atexit_sleep_ms=0")
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)

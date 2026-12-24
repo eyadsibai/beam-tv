@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/eyadsibai/beam-tv/core/internal/contract"
+	"github.com/eyadsibai/rimokon/core/internal/contract"
 )
 
 // The config most homes have: TVs of each kind, a speaker of each kind, a comment and a blank line.

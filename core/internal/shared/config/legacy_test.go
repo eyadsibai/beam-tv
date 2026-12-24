@@ -158,9 +158,9 @@ func TestLegacyDeepManagedDirectoryDoesNotReceiveTOML(t *testing.T) {
 
 func TestInterruptedLegacyMigration(t *testing.T) {
 	const old = "BEAM_TV_desk='cec auto'\n"
-	if ready := os.Getenv("BEAM_TEST_LEGACY_PUBLISH"); ready != "" {
+	if ready := os.Getenv("RIMOKON_TEST_LEGACY_PUBLISH"); ready != "" {
 		legacyPublish = func(tmp, dest string) error {
-			if os.Getenv("BEAM_TEST_LEGACY_AFTER_LINK") == "1" {
+			if os.Getenv("RIMOKON_TEST_LEGACY_AFTER_LINK") == "1" {
 				if err := os.Link(tmp, dest); err != nil {
 					return err
 				}
@@ -183,7 +183,7 @@ func TestInterruptedLegacyMigration(t *testing.T) {
 			if phase == "after" {
 				after = "1"
 			}
-			cmd.Env = append(os.Environ(), "BEAM_TEST_LEGACY_PUBLISH="+ready, "BEAM_TEST_LEGACY_AFTER_LINK="+after)
+			cmd.Env = append(os.Environ(), "RIMOKON_TEST_LEGACY_PUBLISH="+ready, "RIMOKON_TEST_LEGACY_AFTER_LINK="+after)
 			if err := cmd.Start(); err != nil {
 				t.Fatal(err)
 			}

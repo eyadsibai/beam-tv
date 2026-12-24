@@ -295,7 +295,7 @@ func TestTheEnvironmentACommandRunsIn(t *testing.T) {
 	env := w.env()
 	for _, k := range []string{
 		"BEAM_TV", "BEAM_TV_KIND", "BEAM_TV_HOST", "BEAM_SONOS", "BEAM_SPEAKER", "BEAM_SPEAKER_KIND",
-		"BEAM_SCRIPT", "BEAM_ERRFILE", "BEAM_LOG_CMD", "BEAM_WEB_NO_CORE",
+		"RIMOKON_SCRIPT", "BEAM_ERRFILE", "BEAM_LOG_CMD", "BEAM_WEB_NO_CORE",
 	} {
 		_, ok := env[k]
 		if ok {
