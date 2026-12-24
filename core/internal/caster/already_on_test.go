@@ -325,3 +325,17 @@ func TestABroadcastsSecondLoad(t *testing.T) {
 		})
 	}
 }
+
+// A search that ends at once, as with discovery switched off, isn't made over and over.
+func TestSearchesForAPlayerKeepTheirDistance(t *testing.T) {
+	k := newTable(t)
+	k.finder.kind = func(string) string { return "lg" }
+	k.finder.on = func(context.Context, string, string) bool { return true }
+	k.finder.wakeWait = 1500 * time.Millisecond
+	searches := 0
+	k.finder.dlna = func(context.Context, string, int) (screen, error) { searches++; return nil, dlna.ErrDiscoveryTimeout }
+	_, err := k.finder.find(t.Context(), tv{name: "tv2", host: "192.0.2.2", via: "dlna"}, func(string) {})
+	if !errors.Is(err, dlna.ErrDiscoveryTimeout) || searches > 4 {
+		t.Errorf("%d searches, %v", searches, err)
+	}
+}

@@ -742,10 +742,7 @@ func (f *finder) find(ctx context.Context, was tv, note func(string)) (*tv, erro
 				ready, cancel = context.WithTimeout(ctx, wait)
 				defer cancel()
 			}
-			gap := time.Second
-			if on {
-				gap = 0 // a search asks each second, and so goes on asking
-			} else {
+			if !on {
 				f.beam(ready, t.name, "", 60*time.Second, "wait-tv", "45")
 				if !t.cast() && !pause(ready, f.settle) || ready.Err() != nil {
 					if ctx.Err() != nil {
@@ -757,7 +754,12 @@ func (f *finder) find(ctx context.Context, was tv, note func(string)) (*tv, erro
 			ready, _ = dlna.Insist(ready)
 			last := err
 			for {
+				gap := time.Second
+				began := time.Now()
 				err = open(ready)
+				if on { // a search asks each second, and so goes on asking
+					gap -= time.Since(began)
+				}
 				if err == nil {
 					break
 				}
