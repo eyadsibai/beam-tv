@@ -203,3 +203,37 @@ func LockContext(ctx context.Context, path string, wait time.Duration) (unlock f
 		}
 	}
 }
+
+// LockExistingDir takes a nonblocking lock on a private directory itself.
+// A rename carries the lock with it. Never recreate a stale path while a
+// settings move is between the rename and the compatibility link.
+func LockExistingDir(path string) (unlock func(), err error) {
+	st, err := usable(path)
+	if err != nil {
+		return nil, err
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	current, err := f.Stat()
+	if err == nil && !os.SameFile(st, current) {
+		err = ErrBusy
+	}
+	if err == nil {
+		for {
+			err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+			if err != syscall.EINTR {
+				break
+			}
+		}
+	}
+	if err != nil {
+		f.Close()
+		if errors.Is(err, syscall.EWOULDBLOCK) {
+			return nil, ErrBusy
+		}
+		return nil, err
+	}
+	return func() { f.Close() }, nil
+}

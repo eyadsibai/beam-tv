@@ -130,9 +130,22 @@ func (b *beam) firewall(ctx context.Context, name, action string) int {
 			"allow rimokon for casting.\n")
 		return 0
 	}
+	others, err := doctor.OtherFirewalls(ctx)
 	if !ufwIsOn(ctx) {
-		fmt.Fprintln(b.stdout, "ufw isn't running, so nothing is blocked.")
+		switch {
+		case err != nil:
+			fmt.Fprintf(b.stdout, "not checked: %s.\n", err)
+		case others == "":
+			fmt.Fprintln(b.stdout, doctor.NoFirewall+".")
+		case action == "remove":
+			fmt.Fprintf(b.stdout, "%s, and Rimokon only changes ufw: remove there what you let in for the TV.\n", others)
+		default:
+			fmt.Fprintf(b.stdout, "%s, and Rimokon only changes ufw: %s.\n", others, letIn(tv))
+		}
 		return 0
+	}
+	if others != "" && action != "remove" {
+		fmt.Fprintf(b.stdout, "%s too, and Rimokon only changes ufw: %s.\n", others, letIn(tv))
 	}
 	// As discover.CastingPort reads it, and the caster takes it (a number as Python's int()
 	// reads one); before sudo asks for a password
@@ -199,6 +212,39 @@ func (b *beam) firewall(ctx context.Context, name, action string) int {
 		return 0
 	}
 	return b.screenPorts(ctx, name, ip, string(rules), lets)
+}
+
+// letIn is what a firewall Rimokon doesn't change has to let in from the TV. Its address is the
+// one that's set; nothing is looked up for it.
+func letIn(tv *config.Dict) string {
+	host := tv.Value("host")
+	switch tv.Value("kind") {
+	case "lg":
+		host = cmp.Or(os.Getenv("LGTV_HOST"), host)
+	case "dlna", "chromecast":
+		host = cmp.Or(os.Getenv("CAST_HOST"), host)
+	}
+	from := "the TV"
+	if ip, err := netip.ParseAddr(host); err == nil && ip.Zone() == "" {
+		from = ip.String()
+	}
+	screens := ""
+	if ports, used := screen.SunshinePorts(filepath.Dir(config.ConfigDir())); used && (tv.Value("kind") == "lg" || tv.Value("kind") == "androidtv") {
+		screens = screen.ListPorts(ports) + " for the wireless screen"
+	}
+	there := "there, let " + from + " reach "
+	if n, ok := py.Int(os.Getenv("DLNA_PORT")); ok && n.Sign() == 0 {
+		says := "casting picks a free port each time, which no rule can follow (set cast.dlna_port)"
+		if screens != "" {
+			says += "; " + there + screens
+		}
+		return says
+	}
+	there += fmt.Sprintf("TCP and UDP %d for casting", discover.CastingPort())
+	if screens != "" {
+		there += ", and " + screens
+	}
+	return there
 }
 
 // ourRule is a rule as ufw keeps it, of the shape Rimokon adds: from one address, to ports.

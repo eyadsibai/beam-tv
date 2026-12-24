@@ -394,7 +394,7 @@ Item {
     "mcp", "menu", "mirror", "moonlight", "move", "mpris", "mute", "next", "notify", "off",
     "on", "open", "pair", "pause", "peek", "pipe", "play", "playback", "playing", "prev",
     "quit", "recent", "relative_volume", "remote", "remove", "renew", "restart", "resume",
-    "resync", "rew", "scenes", "screen", "search", "seek", "set", "setup", "settings", "shot", "sonos",
+    "resync", "rew", "scenes", "schedule", "screen", "search", "seek", "set", "setup", "settings", "shot", "sonos",
     "speakers", "status", "stop", "test-screen", "thumbs", "toggle", "tv", "tvs", "type", "unmute", "use",
     "version", "videos", "vol", "volume", "wait-tv", "watch", "web", "youtube", "ytsearch"
   ]

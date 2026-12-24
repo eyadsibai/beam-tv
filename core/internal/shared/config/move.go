@@ -12,6 +12,7 @@ import (
 	"syscall"
 
 	"github.com/eyadsibai/rimokon/core/internal/shared/naming"
+	"github.com/eyadsibai/rimokon/core/internal/shared/runtime"
 )
 
 // oldFolder is one of Beam's folders that still has the old name: before, and now is what it
@@ -167,6 +168,17 @@ func FoldersToMove() bool { return len(unlinked()) > 0 || len(oldFolders()) > 0 
 // missing. What it couldn't do is in left. It's for when there's something to do (FoldersToMove):
 // the lock is in the state folder, which it makes if there's none.
 func MoveFolders(out io.Writer) (left []error, err error) {
+	// A worker can itself write settings. Take its lock first and keep it
+	// through the gap on filesystems without an atomic exchange.
+	release, err := runtime.LockExistingDir(filepath.Join(StateDir(), "schedule"))
+	switch {
+	case err == nil:
+		defer release()
+	case errors.Is(err, runtime.ErrBusy):
+		return nil, errors.New("a scheduled command is running, try again in two minutes")
+	case !errors.Is(err, os.ErrNotExist):
+		return nil, err
+	}
 	moved := unlinked() // before the settings lock, which makes a state folder when there's none
 	unlock, err := lockSettings()
 	if err != nil {

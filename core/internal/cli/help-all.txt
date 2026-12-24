@@ -37,6 +37,13 @@ HDMI-CEC), speakers and casting.
   rimokon tv off --in <time>  a sleep timer: turn the TV off in 90s, 45m, 1h30m or N minutes,
                               even after the terminal closes (a new one replaces it)
   rimokon tv off --cancel     stop the TV's sleep timer
+  rimokon schedule add daily|weekdays|weekends HH:MM [--zone ZONE] [-t =TV|-s =SPEAKER] ACTION
+                              recurring actions on Linux, with an exact saved device or scene
+                              (on/off, mute/unmute, vol N, play/pause/stop, wait-tv, app NAME;
+                              a scheduled scene may only use these supported actions)
+  rimokon schedule list [--json]  show recurring schedules, next run and named time zone
+  rimokon schedule disable|remove ID
+                              stop a recurring schedule or delete it
   rimokon youtube <url|id>    play a YouTube video on the TV (--stdin: the link on stdin)
   rimokon youtube search [--on-tv] <query>
                               search YouTube: one JSON line per video (any TV, or none), or

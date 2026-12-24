@@ -304,7 +304,15 @@ func (g *broadcast) status() status {
 	for _, f := range g.formats {
 		subs = subs || f.sent != nil && f.sent.Subs != ""
 	}
-	return status{Host: lead.host, TV: lead.name, Via: lead.via, State: py.NewObject().
+	places := func() (leader int, tvs []int) {
+		g.mu.Lock()
+		defer g.mu.Unlock()
+		for _, m := range g.members {
+			tvs = append(tvs, int(m.shown()))
+		}
+		return int(lead.shown()), tvs
+	}
+	return status{Host: lead.host, TV: lead.name, Via: lead.via, places: places, State: py.NewObject().
 		Set("state", state).Set("message", message).Set("waiting", false).Set("index", 0).
 		Set("title", g.title).Set("src", g.item.Src).Set("kind", g.item.Kind).
 		Set("position", int(lead.shown())).Set("duration", int(length)).

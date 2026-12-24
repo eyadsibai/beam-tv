@@ -338,7 +338,7 @@ func search(ctx context.Context, host, st string, port int, addrs map[string]boo
 	req := "M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\n" +
 		"MX: 2\r\nST: " + st + "\r\n\r\n"
 	if _, err := conn.WriteToUDP([]byte(req), dst); err != nil {
-		return nil, fmt.Errorf("can't reach %s: %s", host, reasonFor(err))
+		return nil, device.Wrap(device.ErrUnreachable, fmt.Sprintf("can't reach %s: %s", host, reasonFor(err)), err)
 	}
 	wait := time.NewTimer(3 * time.Second)
 	defer wait.Stop()
@@ -360,6 +360,15 @@ func search(ctx context.Context, host, st string, port int, addrs map[string]boo
 // UDP port, or to any port when another program has that one.
 func findService(ctx context.Context, host, st string, port int) (string, error) {
 	addrs := hostAddresses(ctx, host)
+	loc, err := searchDescription(ctx, host, st, port, addrs)
+	if err != nil {
+		return "", err
+	}
+	ctrl, _, err := readService(ctx, host, st, loc, addrs)
+	return ctrl, err
+}
+
+func searchDescription(ctx context.Context, host, st string, port int, addrs map[string]bool) (string, error) {
 	raw, err := search(ctx, host, st, port, addrs)
 	if err != nil {
 		return "", err
@@ -372,9 +381,15 @@ func findService(ctx context.Context, host, st string, port int) (string, error)
 	if loc == "" {
 		return "", fmt.Errorf("the TV's description URL isn't on %s: %s", host, py.Head(loc0, 200))
 	}
+	return loc, nil
+}
+
+// readService returns the description as well, so a caster can verify which
+// renderer supplied the control URL without fetching the description twice.
+func readService(ctx context.Context, host, st, loc string, addrs map[string]bool) (string, []byte, error) {
 	data, err := fetch(ctx, "GET", loc, nil, nil, 5*time.Second, replyLimit)
 	if err != nil {
-		return "", fmt.Errorf("couldn't read the TV's description at %s (%w)", py.Head(loc, 200), err)
+		return "", nil, fmt.Errorf("couldn't read the TV's description at %s (%w)", py.Head(loc, 200), err)
 	}
 	xml := py.DecodeIgnore(data)
 	for _, svc := range between(xml, "<service>", "</service>", false, true) {
@@ -383,25 +398,25 @@ func findService(ctx context.Context, host, st string, port int) (string, error)
 		}
 		ctrls := between(svc, "<controlURL>", "</controlURL>", true, false)
 		if len(ctrls) == 0 {
-			return "", errors.New("the TV's description has a service with no controlURL")
+			return "", nil, errors.New("the TV's description has a service with no controlURL")
 		}
 		ctrl := py.Strip(ctrls[0])
 		joined, err := py.Join(loc, ctrl)
 		if err != nil {
-			return "", fmt.Errorf("the TV's control URL isn't on %s: %s", host, py.Head(ctrl, 200))
+			return "", nil, fmt.Errorf("the TV's control URL isn't on %s: %s", host, py.Head(ctrl, 200))
 		}
 		url := tvURL(joined, addrs)
 		if url == "" {
-			return "", fmt.Errorf("the TV's control URL isn't on %s: %s", host, py.Head(ctrl, 200))
+			return "", nil, fmt.Errorf("the TV's control URL isn't on %s: %s", host, py.Head(ctrl, 200))
 		}
-		return url, nil
+		return url, data, nil
 	}
 	parts := strings.Split(st, ":")
 	name := st
 	if len(parts) >= 2 {
 		name = parts[len(parts)-2]
 	}
-	return "", errors.New("the TV doesn't offer " + name)
+	return "", nil, errors.New("the TV doesn't offer " + name)
 }
 
 // ---------- SOAP ----------

@@ -156,6 +156,16 @@ func (d *Driver) sendWake(h string) error {
 // on (one that doesn't answer, or says standby, is "already off"), and never on an answer
 // that isn't a device description, which can't say.
 func (d *Driver) TurnOff(ctx context.Context) (string, error) {
+	return d.turnOff(ctx, device.PairIfNeeded)
+}
+
+// TurnOffPaired keeps the already-off check while forbidding a pairing prompt
+// from an unattended power-off action.
+func (d *Driver) TurnOffPaired(ctx context.Context) (string, error) {
+	return d.turnOff(ctx, device.PairNever)
+}
+
+func (d *Driver) turnOff(ctx context.Context, mode device.PairMode) (string, error) {
 	d.tighten()
 	h, err := d.address()
 	if err != nil {
@@ -172,7 +182,7 @@ func (d *Driver) TurnOff(ctx context.Context) (string, error) {
 	if !poweredOn(in.dev) {
 		return "already off", nil
 	}
-	s := &session{d: d, mode: device.PairIfNeeded}
+	s := &session{d: d, mode: mode}
 	defer s.Close()
 	return "", s.press(ctx, "KEY_POWER")
 }
@@ -198,6 +208,11 @@ type session struct {
 	pairInto string
 }
 
+// notReachable is a TV none of whose ports answered.
+func notReachable(host string) error {
+	return device.Errorf(device.ErrUnreachable, fmt.Sprintf("TV at %s not reachable. Is it on? Try: rimokon on", host))
+}
+
 // Status is the TV's name and model and its power state, from REST, then its volume, from
 // DLNA. A TV in standby answers REST; its status is then those two lines and ErrOff,
 // before the volume (which DLNA wouldn't answer), as samsungtv exited 1 there.
@@ -209,7 +224,7 @@ func (s *session) Status(ctx context.Context) (device.Status, error) {
 	}
 	in, ok := s.d.deviceInfo(ctx, h, 3*time.Second)
 	if !ok {
-		return st, device.Errorf(device.ErrUnreachable, fmt.Sprintf("TV at %s not reachable. Is it on? Try: rimokon on", h))
+		return st, notReachable(h)
 	}
 	s.d.remember(in.dev)
 	name, model := any("?"), any("")

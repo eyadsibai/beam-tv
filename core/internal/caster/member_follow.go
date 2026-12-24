@@ -9,10 +9,7 @@ import (
 // look follows the TV by the same steps as the queue's player (Poll). Where the two look alike but
 // differ:
 //   - In a load's grace, a clock near the video's start (nearStart) is believed if it moved in an
-//     earlier look, too; and a look that doesn't say where the TV is changes nothing.
-//   - Clients are shown the second the TV last said, not one run on since, but for the counts of
-//     shown. So a count that's come some way into that second is dropped, unless it was eased
-//     (follows); the player's goes on from there.
+//     earlier look, too; and a look that doesn't say where the TV is only stops the count.
 //   - A TV that landed before where a seek onward was from isn't taken further on.
 //   - A look changes the place and what it counts on from in one go under the lock (goes), so that
 //     nobody sees it halfway. The TV is only ever asked without the lock.
@@ -46,6 +43,7 @@ func (m *member) look() {
 			m.heeds(r, settled)
 		}
 	case l.state == "STOPPED" || l.state == "NO_MEDIA_PRESENT":
+		m.do(m.stops)
 		if !m.pos.stand.IsZero() || !m.pos.goesOn.IsZero() || !m.pos.eased.IsZero() {
 			m.do(func() { m.pos.stand, m.pos.goesOn, m.pos.eased = time.Time{}, time.Time{}, time.Time{} }) // it goes by the TV's clock again (#636, #645)
 		}
@@ -61,7 +59,7 @@ func (m *member) look() {
 // unanswered is for a look that got no answer.
 func (m *member) unanswered(l looked) {
 	m.heard.clock.sameSince = time.Time{}
-	m.do(m.stopsEasing)
+	m.do(m.stops)
 	switch m.heard.unknowns++; {
 	case m.heard.unknowns > looksLost || l.gone:
 		m.fail(errors.New("Lost the TV"), "lost")
@@ -169,14 +167,19 @@ func (m *member) asks(l looked, settled bool) (r reply, over, goes bool) {
 		r.at, r.known, r.length = m.tv.screen.place()
 		now := m.g.now()
 		if !r.known {
+			m.do(m.stops)
 			return r, false, false
 		}
 		moved := !m.heard.wentOn.IsZero() || m.heard.clock.have && r.at > m.heard.clock.from
 		if !moved || !m.heard.nearStart(r.at, m.pos.at-m.on.offset, now) {
 			m.heard.clock.observe(r.at, now)
+			m.do(m.stops)
 			return r, false, false
 		}
 	case !settled:
+		if l.state == "PAUSED_PLAYBACK" && m.state == "playing" { // from its own remote, in a load's grace
+			m.do(m.stops)
+		}
 		if m.pos.pausing.early && l.state == "PAUSED_PLAYBACK" && m.state == "paused" {
 			if at, known, _ := m.tv.screen.place(); known {
 				m.do(func() {
@@ -249,7 +252,7 @@ func (m *member) heeds(r reply, settled bool) {
 
 // goes moves its place, its state and what it counts on from, by a look. The lock is held.
 func (m *member) goes(k memberLook) {
-	shown, paused, eased := m.shown(), m.state == "paused", !m.pos.eased.IsZero()
+	shown, paused, eased := m.shownAt(k.now), m.state == "paused", !m.pos.eased.IsZero()
 	m.endsCounts(k, shown)
 	if k.advanced {
 		m.heard.wentOn = k.now
@@ -264,7 +267,7 @@ func (m *member) goes(k memberLook) {
 		if m.on.length > 0 {
 			m.pos.at = min(m.pos.at, m.on.length)
 		}
-		m.pos.flow = flowClock{until: k.fetched.Last.Add(flowGap)}
+		m.pos.flow, m.pos.eased, m.pos.runsFrom = flowClock{until: k.fetched.Last.Add(flowGap)}, time.Time{}, time.Time{}
 	case k.known && !m.heard.stuck && !k.standing && !m.pos.held && !mid: // (paused in a stand, a TV clock still at 0:00 isn't where it is)
 		m.follows(k, shown, paused, eased)
 	case k.known && m.pos.held && m.pos.ahead > 0: // status stands there still; the TV has said where it is
@@ -281,7 +284,7 @@ func (m *member) endsCounts(k memberLook, shown float64) {
 	if !m.pos.eased.IsZero() && (k.known || k.state != "PLAYING") {
 		m.pos.at, m.pos.ahead, m.pos.eased = shown, m.pos.ahead+shown-m.pos.at, time.Time{}
 	} else if !k.known {
-		m.stopsEasing()
+		m.stops()
 	}
 	if !k.standing && !m.pos.stand.IsZero() {
 		if k.state == "PAUSED_PLAYBACK" && m.state == "playing" { // from its own remote: where it was said to be (#645)
@@ -309,7 +312,7 @@ func (m *member) midStands(k memberLook, shown float64) bool {
 		if m.pos.midRun.IsZero() {
 			m.pos.midRun, m.pos.seen = m.heard.wentOn, m.heard.wentOn
 			m.pos.at = max(shown, tv) // (a hold may have ended in this look, or a wait)
-			m.pos.ahead, m.pos.on = m.pos.at-tv, 0
+			m.pos.ahead, m.pos.on, m.pos.runsFrom = m.pos.at-tv, 0, time.Time{}
 		}
 	} else if !m.pos.midRun.IsZero() && (k.known || k.state == "PAUSED_PLAYBACK") {
 		m.pos.midRun = time.Time{}
@@ -338,8 +341,8 @@ func (m *member) turns(state string) {
 // follows has it be where the TV says, to the second, as the queue's player (#666); shown is where it
 // had come to, paused or eased until this look. The lock is held.
 func (m *member) follows(k memberLook, shown float64, paused, eased bool) {
-	tv := m.on.offset + k.at
-	m.pos.at, m.pos.ahead, m.pos.on, m.pos.seen, m.pos.goesOn = tv, 0, 0, k.now, time.Time{} // what it says goes again (#645)
+	tv, runs := m.on.offset+k.at, !m.pos.runsFrom.IsZero()
+	m.pos.at, m.pos.ahead, m.pos.on, m.pos.seen, m.pos.goesOn, m.pos.runsFrom = tv, 0, 0, k.now, time.Time{}, time.Time{} // what it says goes again (#645)
 	if eased && !k.advanced && shown < tv+3 && m.state == "playing" {
 		shown = min(shown, tv+1.99) // its clock stopped: back to the second after it
 	}
@@ -352,8 +355,12 @@ func (m *member) follows(k memberLook, shown float64, paused, eased bool) {
 		if shown > tv && stays(shown, tv) {
 			m.pos.at, m.pos.ahead = shown, shown-tv
 		}
-	case m.state == "playing" && !m.cast() && shown < tv+2 && (shown >= tv+1 || eased && shown > tv+0.5):
+	case m.state == "playing" && !m.cast() && shown >= tv+1 && shown < tv+2:
 		m.ease(tv, shown, k.now, k.advanced) // until the TV is there
+	case m.state == "playing" && !m.cast() && shown > tv && shown < tv+1: // it goes on from there: the TV was at tv that long before
+		m.pos.runsFrom = k.now.Add(-time.Duration((shown - tv) * float64(time.Second)))
+	case m.state == "playing" && (k.advanced || runs && shown == tv): // (a second look at the same moment ends nothing)
+		m.pos.runsFrom = k.now
 	}
 	m.pos.flow = flowClock{}
 }

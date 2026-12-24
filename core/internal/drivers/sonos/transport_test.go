@@ -52,7 +52,7 @@ func TestDiscoveryGroupBoundsMembers(t *testing.T) {
 		}
 		return previous(ctx, network, f.srv.Listener.Addr().String())
 	}
-	if leader, members := ReadGroup(t.Context(), netip.MustParseAddr("127.0.0.1"), "RINCON_1"); leader.IsValid() || len(members) != 0 {
-		t.Errorf("oversized discovery group retained %d members", len(members))
+	if g := ReadGroup(t.Context(), netip.MustParseAddr("127.0.0.1"), "RINCON_1"); g.Leader.IsValid() || len(g.Members) != 0 {
+		t.Errorf("oversized discovery group retained %d members", len(g.Members))
 	}
 }

@@ -87,8 +87,8 @@ func savedAs(ctx context.Context, s *config.Dict, d discover.Device) (name strin
 
 // knownAs gives the name a device found is set up under in s, "" for a new one: a TV by what it
 // says it is (savedAs), a speaker by its address.
-func knownAs(ctx context.Context, s *config.Dict) func(discover.Device) string {
-	speakers := namesOf(s)
+func knownAs(ctx context.Context, s *config.Dict, found []discover.Device) func(discover.Device) string {
+	speakers := namesOf(s, speakerHosts(ctx, s, found))
 	return func(d discover.Device) string {
 		if isSpeaker(d) {
 			return speakers(d)

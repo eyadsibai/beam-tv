@@ -577,6 +577,33 @@ func TestVolumePolicyLGPipeKeepsLastGoodSettings(t *testing.T) {
 	}
 }
 
+// An editor may leave config.toml missing or empty for a moment as it saves: an open remote keeps
+// its limit then too (#752).
+func TestVolumePolicyLGPipeKeepsItsLimitWhileTheConfigIsSaved(t *testing.T) {
+	for _, how := range []string{"missing", "empty"} {
+		t.Run(how, func(t *testing.T) {
+			h := newTV(t)
+			h.appendConfig(tvCaps)
+			h.sim.Set(to{"volume": 25})
+			p := h.pipe("tv").opened()
+			h.ConfigTOML("")
+			if how == "missing" {
+				if err := os.Remove(h.Path("config/beam/config.toml")); err != nil {
+					t.Fatal(err)
+				}
+			}
+			p.send("key VOLUMEUP", "key LEFT")
+			h.Until("the key after it", func() bool { return slices.Contains(h.state().Keys, "LEFT") || p.Ended() })
+			h.wantVolume(25, false)
+			p.CloseInput()
+			const want = "lgtv pipe: config.toml could not be read; using last valid volume settings\nlgtv pipe: key: volume limit is 25 right now\n"
+			if r := p.Wait(); r.Code != 0 || r.Err != want {
+				t.Errorf("exit %d, stderr %q, want %q", r.Code, r.Err, want)
+			}
+		})
+	}
+}
+
 func TestVolumePolicyNoRulesUnmuteWithUnwritableState(t *testing.T) {
 	h := newTV(t)
 	h.sim.Set(to{"volume": 12, "muted": true})

@@ -1,6 +1,7 @@
 package config
 
 import (
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -161,6 +162,14 @@ func parseVolumeLimits(value any, order map[string]int) (*VolumeLimits, []string
 		}
 	}
 	return policy, nil
+}
+
+// StartupApps are the apps with a startup volume on a TV, sorted, as the settings name them.
+func (p *VolumeLimits) StartupApps(tv string) []string {
+	if p == nil {
+		return nil
+	}
+	return slices.Sorted(maps.Keys(p.outputs["tv"][tv].startup))
 }
 
 // HasStartup reports whether an app has a startup rule on any configured name.

@@ -214,7 +214,7 @@ esac`)
 // and no TV. (doctor's own tests have the other cases.)
 func TestDoctor_AVPNThatTakesTheAnswersToTheTV(t *testing.T) {
 	h := newFirewall(t)
-	h.Stub("systemctl", "exit 3")
+	h.services()
 	h.vpn("tailscale0")
 	r := h.lab.Beam(h.Home, nil, "doctor", "--json")
 	var said struct {

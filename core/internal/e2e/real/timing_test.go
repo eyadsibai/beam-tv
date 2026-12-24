@@ -351,7 +351,7 @@ func TestTimingJudgesASeekThenAPause(t *testing.T) {
 func TestTimingRunsOnlyByName(t *testing.T) {
 	r := &runner{root: "/private/scratch", intent: Intent{generic: true}}
 	clip := filepath.Join(r.root, "Videos", timingClipName)
-	commands := [][]string{{"cast", "seek", "90"}, {"cast", clip}}
+	commands := [][]string{{"cast", "seek", "90"}, {"cast", clip}, {"tv", "key", "PAUSE"}}
 	for _, args := range commands {
 		if allowedArgs(r, args) {
 			t.Errorf("allowed %q in a run that chose no journey", args)
@@ -369,12 +369,12 @@ func TestTimingRunsOnlyByName(t *testing.T) {
 			t.Errorf("refused %q", args)
 		}
 	}
-	for _, args := range [][]string{{"cast", "seek"}, {"cast", "seek", "-5"}, {"cast", "seek", "200"}, {"cast", "seek", "090"}, {"cast", "seek", "90", "x"}, {"cast", "pause", "x"}, {"cast", "/home/" + timingClipName}, {"cast", "toggle"}} {
+	for _, args := range [][]string{{"cast", "seek"}, {"cast", "seek", "-5"}, {"cast", "seek", "200"}, {"cast", "seek", "090"}, {"cast", "seek", "90", "x"}, {"cast", "pause", "x"}, {"cast", "/home/" + timingClipName}, {"cast", "toggle"}, {"tv", "key", "PLAY"}, {"tv", "key", "PAUSE", "PAUSE"}} {
 		if allowedArgs(r, args) {
 			t.Errorf("allowed %q", args)
 		}
 	}
-	for pattern, want := range map[string]int{"cast": 0, "timing": 5, "timing_of_starts": 1, "timing_of_pauses": 1, "timing_of_quick": 1, "timing_of_seeks": 2, "timing_of_seeks_then": 1} {
+	for pattern, want := range map[string]int{"cast": 0, "timing": 6, "timing_of_jumps": 1, "timing_of_starts": 1, "timing_of_pauses": 1, "timing_of_quick": 1, "timing_of_seeks": 2, "timing_of_seeks_then": 1} {
 		got := 0
 		for _, j := range selectJourneys(genericJourneys, regexp.MustCompile(pattern)) {
 			if strings.HasPrefix(j.name, "timing_") {
@@ -385,7 +385,7 @@ func TestTimingRunsOnlyByName(t *testing.T) {
 	}
 }
 
-// A pause, a seek, a prev, and a pause soon after a seek on the simulated LG. The real run takes 7 minutes.
+// A pause, a seek, a prev, and a pause soon after a seek on the simulated LG. The real run takes 12 minutes.
 func TestTimingOnFakeDevices(t *testing.T) {
 	f := setupFake(t)
 	before := f.tv.State()
@@ -414,8 +414,10 @@ func TestTimingOnFakeDevices(t *testing.T) {
 	includes(t, diag.String(), " tv PAUSED_PLAYBACK ")
 	includes(t, out.String(), "PASS timing_starts\n")
 	for i := range 2 {
-		if !regexp.MustCompile(fmt.Sprintf(`e2e: start %d: ok: cast status said playing after \d+\.\d s; the TV's clock moved by \d+\.\d s\n`, i+1)).MatchString(diag.String()) {
-			t.Errorf("start %d isn't timed", i+1)
+		for _, over := range []string{"", ", over the one that plays"} {
+			if !regexp.MustCompile(fmt.Sprintf(`e2e: start %d%s: ok: cast status said playing after \d+\.\d s; the TV's clock moved by \d+\.\d s; the TV answered Play after \d\.\d s; it said .*PLAYING from \d+\.\d s\n`, i+1, over)).MatchString(diag.String()) {
+				t.Errorf("start %d%s isn't timed\n%s", i+1, over, diag.String())
+			}
 		}
 	}
 	// Sampled from the load on: the TV says what it does before Beam says playing.
@@ -425,7 +427,7 @@ func TestTimingOnFakeDevices(t *testing.T) {
 	// The starts give the caster's log each time, to compare with one that hangs; the rest only on a failure.
 	timed, starts, _ := strings.Cut(diag.String(), "seek to 120, then a pause: ok")
 	same(t, strings.Contains(timed, "e2e: cast log: "), false)
-	same(t, strings.Count(starts, " Play: answered after "), 2)
+	same(t, strings.Count(starts, " Play: answered after "), 4) // each start has another over it
 	if strings.Contains(out.String()+diag.String(), f.tv.Host()) {
 		t.Error("the output gives the TV's address")
 	}
@@ -517,7 +519,7 @@ func TestTimingOfAStartThatHangs(t *testing.T) {
 	intent := genericWithoutWake(t, f)
 	intent.run = regexp.MustCompile("^timing_")
 	var out, diag bytes.Buffer
-	err := runJourneys(context.Background(), intent, f.sources, f.parent, &out, &diag, []journey{{"timing_starts", castStarts(2)}})
+	err := runJourneys(context.Background(), intent, f.sources, f.parent, &out, &diag, []journey{{"timing_starts", castStarts(2)}}) // neither has another over it
 	if err == nil {
 		t.Fatalf("a cast that never played passed\n%s", diag.String())
 	}

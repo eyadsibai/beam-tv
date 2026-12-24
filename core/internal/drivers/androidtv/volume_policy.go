@@ -26,7 +26,7 @@ func (s *session) policyKey(ctx context.Context, code remotev2.KeyCode) error {
 		if code == remotev2.KeyVolumeDown {
 			step = -1
 		}
-		return target.ChangeVolume(ctx, device.VolumeChange{Step: step}, 0, s.Volume, func(device.VolumeChange, int, bool) error {
+		return target.ChangeVolume(ctx, device.VolumeChange{Step: step}, 0, s.policyVolume, func(device.VolumeChange, int, bool) error {
 			if step > 0 {
 				limited, err := target.HasQuietHours(ctx)
 				if err != nil {
@@ -43,14 +43,14 @@ func (s *session) policyKey(ctx context.Context, code remotev2.KeyCode) error {
 	case remotev2.KeyVolumeMute:
 		return s.withMuteSession(ctx, func(ctx context.Context, current *session, hasQuietHours bool) error {
 			return current.AudioDestination().ToggleMute(ctx, func(ctx context.Context) (device.Volume, bool, error) {
-				vol, err := current.Volume(ctx)
+				vol, err := current.policyVolume(ctx)
 				return vol, vol.Known, err
 			}, func(on, explicit bool) error {
 				if err := current.requireFreshMutePolicy(ctx, hasQuietHours); err != nil {
 					return err
 				}
 				if hasQuietHours && !explicit {
-					if err := current.AudioDestination().CheckUnmuteRetry(ctx, current.Volume); err != nil {
+					if err := current.AudioDestination().CheckUnmuteRetry(ctx, current.policyVolume); err != nil {
 						return err
 					}
 				}

@@ -290,9 +290,9 @@ type fakeSetup struct {
 // TestDirectedCastQueueOnFakeDevices has the real one's.
 var fakeLoad = lg.RealLoad().Scaled(0.5)
 
-func fakeTV(t *testing.T, wol bool, load lg.Load) *lg.Sim {
+func fakeTV(t *testing.T, wol bool, load lg.Load, fault string) *lg.Sim {
 	t.Helper()
-	s, err := lg.Start(lg.Options{Host: contract.Loopback(t, lg.Ports...), DLNA: true, WOL: wol, LoadTransition: load})
+	s, err := lg.Start(lg.Options{Host: contract.Loopback(t, lg.Ports...), DLNA: true, WOL: wol, LoadTransition: load, PlayFault: fault})
 	check(t, err)
 	t.Cleanup(func() { check(t, s.Close()) })
 	return s
@@ -330,9 +330,15 @@ func setupFakeNamed(t *testing.T, name string) *fakeSetup {
 // setupFakeLoading is setupFakeNamed with TVs that load a video as load says.
 func setupFakeLoading(t *testing.T, name string, load lg.Load) *fakeSetup {
 	t.Helper()
+	return setupFakePlaying(t, name, load, "")
+}
+
+// setupFakePlaying is setupFakeLoading with TVs that do this with a Play (lg.Options.PlayFault).
+func setupFakePlaying(t *testing.T, name string, load lg.Load, fault string) *fakeSetup {
+	t.Helper()
 	requireSynthetic(t)
 	h := contract.New(t)
-	tv, other := fakeTV(t, true, load), fakeTV(t, false, load)
+	tv, other := fakeTV(t, true, load, fault), fakeTV(t, false, load, fault)
 	check(t, other.Set(map[string]any{"volume": 33}))
 	speaker, err := sonos.Start(sonos.Options{Host: contract.Loopback(t, sonos.DefaultPort), Name: "Den"})
 	check(t, err)

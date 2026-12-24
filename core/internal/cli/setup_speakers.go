@@ -3,31 +3,140 @@ package cli
 import (
 	"context"
 	"fmt"
+	"net"
+	"net/netip"
 	"os"
 	"slices"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/eyadsibai/rimokon/core/internal/py"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 	"github.com/eyadsibai/rimokon/core/internal/shared/discover"
+	"github.com/eyadsibai/rimokon/core/internal/shared/netdial"
 )
+
+// lookUpHost and speakerLookupTime, for all the names together, are changed by tests.
+var (
+	lookUpHost        = netdial.LookupIPAddr
+	speakerLookupTime = 2 * time.Second
+)
+
+// savedHosts are the addresses now of the host names speakers are saved by. A search finds a
+// speaker by its address, so without them one saved by name would look like another.
+type savedHosts map[string][]string
+
+// speakerHosts looks up the names the speakers in s are saved by: only those of a kind that was
+// found, and none with discovery off, as a name may be asked of the whole network.
+func speakerHosts(ctx context.Context, s *config.Dict, found []discover.Device) savedHosts {
+	if discover.Off() {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, speakerLookupTime)
+	defer cancel()
+	var (
+		hosts = savedHosts{}
+		asked = map[string]bool{}
+		mu    sync.Mutex
+		wg    sync.WaitGroup
+	)
+	_, speakers := config.Speakers(s)
+	for _, sp := range speakers {
+		host := sp.Value("host")
+		if _, err := netip.ParseAddr(host); err == nil || host == "" || asked[host] ||
+			!slices.ContainsFunc(found, func(d discover.Device) bool { return d.Kind == speakerKind(sp) }) {
+			continue
+		}
+		asked[host] = true
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			ips, err := lookUpHost(ctx, host)
+			if err != nil {
+				return
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			for _, ip := range ips {
+				hosts[host] = append(hosts[host], addressText(ip))
+			}
+		}()
+	}
+	wg.Wait()
+	return hosts
+}
+
+// addressText is ip as a search writes it.
+func addressText(ip net.IPAddr) string {
+	a, _ := netip.AddrFromSlice(ip.IP)
+	return a.Unmap().String()
+}
+
+// is says whether a speaker saved with host is at address.
+func (h savedHosts) is(host, address string) bool {
+	return host == address || slices.Contains(h[host], address)
+}
+
+// in says whether a speaker saved with host is d, or in the group d stands for.
+func (h savedHosts) in(host string, d discover.Device) bool {
+	return d.AtAddress(host) || slices.ContainsFunc(h[host], d.AtAddress)
+}
+
+// speakerKind is a saved speaker's kind: a Sonos when none is saved, as for its commands.
+func speakerKind(sp *config.Dict) string { return or(sp.Value("kind"), "sonos") }
 
 // A missing speaker may be asleep or hidden by a firewall. Its saved
 // settings (including any TV link) still belong to the user.
-func (b *beam) reportMissingSpeakers(s *config.Dict, found []discover.Device, want string) {
+func (b *beam) reportMissingSpeakers(s *config.Dict, hosts savedHosts, found []discover.Device, want string) {
 	names, speakers := config.Speakers(s)
 	for _, name := range names {
 		sp := speakers[name]
 		host := sp.Value("host")
-		if want != "" && host != want {
+		if want != "" && !hosts.is(host, want) {
 			continue
 		}
 		if !slices.ContainsFunc(found, func(d discover.Device) bool {
-			return isSpeaker(d) && d.Kind == sp.Value("kind") && d.AtAddress(host)
+			return isSpeaker(d) && d.Kind == speakerKind(sp) && hosts.in(host, d)
 		}) {
 			fmt.Fprintf(b.stdout, "saved speaker '%s' wasn't found; keeping it\n", discover.Clean(name))
 		}
 	}
+}
+
+// nameGroupedRooms names the rooms a search found but lists only as a group, which setup doesn't
+// offer: nobody should think that they weren't found.
+func (b *beam) nameGroupedRooms(found []discover.Device, setUpAs func(discover.Device) string) {
+	for _, d := range found {
+		rooms := groupedRooms(d)
+		if len(rooms) == 0 {
+			continue
+		}
+		group := d.Name
+		if known := setUpAs(d); known != "" {
+			group = discover.Clean(known) // so the one listed for the group isn't offered either
+			rooms = append([]discover.Member{{IP: d.IP, Name: d.Name}}, rooms...)
+		}
+		var list []string
+		add := ""
+		for _, m := range rooms {
+			if setUpAs(discover.Device{IP: m.IP, Kind: d.Kind}) == "" {
+				list, add = append(list, m.Name+" ("+m.IP+")"), m.IP
+			}
+		}
+		which := "it"
+		if len(list) > 1 {
+			which, add = "one", "<its address>"
+		}
+		if len(list) > 0 {
+			fmt.Fprintf(b.stdout, "also found, grouped with %s: %s. To add %s: rimokon setup %s\n", group, strings.Join(list, ", "), which, add)
+		}
+	}
+}
+
+// groupedRooms are the other rooms in the group d stands for.
+func groupedRooms(d discover.Device) []discover.Member {
+	return slices.DeleteFunc(slices.Clone(d.Members), func(m discover.Member) bool { return m.Bonded })
 }
 
 // saveSpeakers saves the speakers found that aren't yet, each named after its room.
