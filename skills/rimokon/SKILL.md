@@ -106,7 +106,7 @@ These change more than the TV in front of the user, need a person, or can't be u
 
 - `rimokon forget NAME`: removes a TV, its pairing key and its sleep timer.
 - `rimokon discover`: searches the network for TVs and speakers, once, for at most twelve seconds. If another search is running it ends with exit code 1 and no list: try again when that one is done. Don't run it when `RIMOKON_NO_DISCOVERY` is set or `disabled = true` is under `[discovery]`.
-- `rimokon firewall` and `rimokon firewall remove`: change the firewall, with sudo.
+- `rimokon firewall` and `rimokon firewall remove`: change the firewall, with sudo. The wireless screen's ports are only offered in a terminal, so the user runs it for those.
 - `rimokon setup`, `rimokon pair`, `rimokon tv adb setup|pair|connect|off`, `rimokon screen setup|pair`: pairing and the TV's developer settings, so the user runs them. `rimokon screen setup` is the wireless screen's one-time setup: it checks Sunshine, Moonlight on the TV, LG's Developer Mode and the pairing, says what to do next, and pairs (`rimokon screen pair`: the user types the PIN the TV shows, and Sunshine's login). If `rimokon screen on` says Moonlight isn't installed or paired, tell the user to run `rimokon screen setup`.
 - `rimokon library add` asks for a password or token, so the user runs it; `rimokon library remove NAME` forgets a server and its token.
 - `rimokon use NAME`, `rimokon link NAME`: change the saved default TV or speaker. For a one-off, use `-t` / `-s` instead.
