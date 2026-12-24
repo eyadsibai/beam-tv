@@ -108,6 +108,16 @@ var (
 // Linux reads the cache directly, with ip and arp as a fallback. On macOS and
 // BSD, arp may drop leading zeros. "" if unknown.
 func MAC(host string) string {
+	return neighbour(host, time.Time{})
+}
+
+// MACWithin limits the combined time spent on external neighbour tools.
+// Only inspect the cached entry for this already connected peer.
+func MACWithin(host string, budget time.Duration) string {
+	return neighbour(host, time.Now().Add(budget))
+}
+
+func neighbour(host string, deadline time.Time) string {
 	if mac, found := nativeMAC(host); found {
 		return mac
 	}
@@ -115,7 +125,14 @@ func MAC(host string) string {
 		cmd []string
 		pat *regexp.Regexp
 	}{{[]string{"ip", "neigh", "show", host}, ipNeigh}, {[]string{"arp", "-n", host}, arpN}} {
-		out, ok := output(5*time.Second, c.cmd[0], c.cmd[1:]...)
+		timeout := 5 * time.Second
+		if !deadline.IsZero() {
+			timeout = time.Until(deadline)
+			if timeout <= 0 {
+				return ""
+			}
+		}
+		out, ok := output(timeout, c.cmd[0], c.cmd[1:]...)
 		if !ok {
 			continue
 		}

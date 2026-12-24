@@ -135,7 +135,7 @@ func (d *Driver) lightScreen(ctx context.Context) bool {
 }
 
 // Host is the TV's address as a connection finds it (beam tv host): LGTV_HOST, else the
-// saved one while it answers, else mDNS's when it's this TV, else the saved one.
+// configured one if it answers, or a matching TV found by mDNS.
 func (d *Driver) Host(ctx context.Context) (string, error) { return d.conf.findHost() }
 
 // Off says the TV set up (or LGTV_HOST) doesn't take a connection on its port (the one
@@ -147,10 +147,16 @@ func (d *Driver) Connect(ctx context.Context, mode device.PairMode) (device.Sess
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	host, err := d.conf.findHost()
-	if err != nil {
-		return nil, err
-	}
+	var session device.Session
+	err := d.conf.withHost(ctx, func(host string) error {
+		var err error
+		session, err = d.connectAt(ctx, host, mode)
+		return err
+	})
+	return session, err
+}
+
+func (d *Driver) connectAt(ctx context.Context, host string, mode device.PairMode) (device.Session, error) {
 	tv := &TV{began: time.Now(), conf: d.conf, host: host, port: d.port, forcePair: mode == device.PairAgain, say: d.Stderr}
 	tv.audioSettings.Prime()
 	if mode == device.PairNever {
