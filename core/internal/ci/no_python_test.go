@@ -276,7 +276,7 @@ func TestRepositoryHasNoPython(t *testing.T) {
 		{"core/internal/contract/home.go", `"PYTHONDONTWRITEBYTECODE"`},
 		{"core/internal/sim/simtest/simtest.go", "RIMOKON_PYTHON_SIM"},
 		{"core/internal/sim/cast/parity_test.go", "RIMOKON_PYTHON_CAST_SIM"},
-		{"core/internal/dlna/dlna_test.go", "RIMOKON_TEST_MIME_ORACLE"},
+		{"core/internal/dlna/mime_test.go", "RIMOKON_TEST_MIME_ORACLE"},
 	} {
 		if strings.Contains(packagingRead(t, filepath.Join(root, check.path)), check.token) {
 			t.Errorf("%s retains retired interpreter mechanism %q", check.path, check.token)

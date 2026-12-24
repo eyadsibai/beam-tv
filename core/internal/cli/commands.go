@@ -14,9 +14,9 @@ import (
 	"time"
 
 	"github.com/eyadsibai/rimokon/core/internal/device"
-	"github.com/eyadsibai/rimokon/core/internal/dlna"
 	"github.com/eyadsibai/rimokon/core/internal/py"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/shared/dlna"
 	"github.com/eyadsibai/rimokon/core/internal/shared/keypress"
 	"github.com/eyadsibai/rimokon/core/internal/shared/naming"
 	"github.com/eyadsibai/rimokon/core/internal/sleeptimer"
@@ -304,7 +304,7 @@ func (c *command) vol(ctx context.Context, args []string) int {
 		return 2
 	}
 	if v.toolVol && !(len(args) == 0 || len(args) == 1 && py.IsDigits(args[0])) {
-		if err := dlna.CheckPort(); err != nil {
+		if _, err := dlna.Port(); err != nil {
 			v.say(c.stderr, err)
 			return 1
 		}

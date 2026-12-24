@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/eyadsibai/rimokon/core/internal/shared/dlna"
 	simdlna "github.com/eyadsibai/rimokon/core/internal/sim/dlna"
 )
 
@@ -28,7 +29,7 @@ func TestCastGivesPlayLongerThanAnLGHoldsIt(t *testing.T) {
 	defer func() { play, stdout = was, wasOut }()
 	stdout = io.Discard
 	given := make(chan time.Duration, 1)
-	play = func(_ context.Context, _ string, wait time.Duration) error { given <- wait; return nil }
+	play = func(_ *dlna.Player, _ context.Context, wait time.Duration) error { given <- wait; return nil }
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

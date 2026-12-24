@@ -23,7 +23,7 @@ func init() {
 }
 
 // Looking the TV's name up ends with findTime, and when the cast is cancelled.
-func TestLocalIPForEnds(t *testing.T) {
+func TestFacingEnds(t *testing.T) {
 	t.Setenv("PATH", t.TempDir()) // no getent to ask
 	silentDNS.Store(true)
 	was := findTime
@@ -33,7 +33,7 @@ func TestLocalIPForEnds(t *testing.T) {
 	}
 	check := func(what string, ctx context.Context) {
 		start := time.Now()
-		if ip, err := localIPFor(ctx, "den.test"); err == nil {
+		if ip, err := Facing(ctx, "den.test"); err == nil {
 			t.Errorf("%s: %s", what, ip)
 		}
 		if took := time.Since(start); took < 150*time.Millisecond || took > 2*time.Second {
@@ -46,7 +46,7 @@ func TestLocalIPForEnds(t *testing.T) {
 	findTime = 200 * time.Millisecond
 	check("out of time", context.Background())
 	silentDNS.Store(false)
-	if ip, err := localIPFor(context.Background(), "127.0.0.1"); ip != "127.0.0.1" || err != nil {
+	if ip, err := Facing(context.Background(), "127.0.0.1"); ip != "127.0.0.1" || err != nil {
 		t.Errorf("%s, %v", ip, err)
 	}
 }

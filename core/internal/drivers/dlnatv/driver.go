@@ -1,5 +1,5 @@
 // Package dlnatv is the driver for a TV set up for casting only (kind dlna: any DLNA/UPnP
-// renderer), over internal/dlna. It's a port of the bash beam's function for it (dlna_tv),
+// renderer), over shared/dlna. It's a port of the bash beam's function for it (dlna_tv),
 // which ran the dlna tool: status, vol, mute, unmute and host, said as it said them.
 // Everything else such a TV can't do, which beam words as that function did (the dlna voice
 // in cli); beam cast is the caster's.
@@ -11,8 +11,8 @@ import (
 	"strings"
 
 	"github.com/eyadsibai/rimokon/core/internal/device"
-	"github.com/eyadsibai/rimokon/core/internal/dlna"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/shared/dlna"
 	"github.com/eyadsibai/rimokon/core/internal/shared/textfmt"
 )
 

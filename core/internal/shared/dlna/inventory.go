@@ -20,7 +20,7 @@ type Inventory struct {
 // services are read independently so one absent service cannot hide the other.
 func ReadInventory(ctx context.Context, host string) Inventory {
 	var out Inventory
-	port, err := readPort()
+	port, err := Port()
 	if err != nil || host == "" {
 		return out
 	}

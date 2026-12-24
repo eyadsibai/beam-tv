@@ -13,8 +13,8 @@ import (
 	"time"
 
 	"github.com/eyadsibai/rimokon/core/internal/caster/recent"
-	"github.com/eyadsibai/rimokon/core/internal/dlna"
 	"github.com/eyadsibai/rimokon/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/shared/dlna"
 	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
 )
 

@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/eyadsibai/rimokon/core/internal/dlna"
+	"github.com/eyadsibai/rimokon/core/internal/shared/dlna"
 )
 
 // refusedJump is what beam cast says, with exit 1, when the TV refuses a jump (#782).
