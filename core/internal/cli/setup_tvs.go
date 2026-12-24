@@ -107,15 +107,32 @@ func (b *beam) setUpTV(ctx context.Context, d discover.Device, as string, taken 
 	if err != nil {
 		return "", err
 	}
+	var replacementMAC string
 	isNew := name == ""
 	if isNew {
-		if name, err = b.askName(ctx, d, taken); err != nil {
+		if name, replacementMAC, err = b.askName(ctx, d, taken); err != nil {
 			return "", err
 		}
 	}
-	err = b.orPutBack(ctx, name, d.IP, isNew, func() error { return b.saveTV(d, name) }, func() error {
+	err = b.orPutBack(ctx, name, d.IP, isNew, func() error {
+		if replacementMAC != "" {
+			return config.SetTVFields(d.Kind, name, "", config.Field{Key: "mac", Value: replacementMAC})
+		}
+		return b.saveTV(d, name)
+	}, func() error {
 		b.current(name)
 		fmt.Fprintf(b.stderr, "setting up %s (%s) as %s\n", d.Name, d.IP, name)
+		if replacementMAC != "" {
+			// Pair afresh. The previous LG's key must not go to its replacement.
+			c := b.openTV(name)
+			if c == nil {
+				return b.quit("couldn't open %s; run rimokon setup again", d.Name)
+			}
+			if code := c.pair(ctx, nil); code != 0 {
+				return exitCode(code)
+			}
+			return nil
+		}
 		return b.pairNew(ctx, d, name)
 	})
 	if err != nil {
