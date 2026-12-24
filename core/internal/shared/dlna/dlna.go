@@ -16,6 +16,7 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/device"
 	"github.com/eyadsibai/rimokon/core/internal/py"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/shared/keypress"
 	"github.com/eyadsibai/rimokon/core/internal/shared/netdial"
 )
 
@@ -459,11 +460,26 @@ func clampVolume(v int64) int {
 	return int(max(0, min(100, v)))
 }
 
-func setVolume(ctx context.Context, host string, level, port int) error {
-	_, err := call(ctx, host, RC, "SetVolume", []arg{{"InstanceID", "0"}, {"Channel", "Master"},
-		{"DesiredVolume", strconv.Itoa(level)}}, port)
+func setVolume(ctx context.Context, host string, level, port int) (err error) {
+	ctx, cancel := keypress.Until(ctx)
+	defer cancel()
+	defer func() {
+		if err != nil && errors.Is(context.Cause(ctx), keypress.ErrLate) {
+			err = keypress.ErrLate
+		}
+	}()
+	ctrl, err := findService(ctx, host, RC, port)
+	if err != nil {
+		return err
+	}
+	// Of all the requests a remote's volume key makes, this one changes something
+	_, err = soap(context.WithValue(ctx, changes{}, true), ctrl, RC, "SetVolume", []arg{{"InstanceID", "0"}, {"Channel", "Master"},
+		{"DesiredVolume", strconv.Itoa(level)}}, 10*time.Second)
 	return err
 }
+
+// changes, in a request's context, says that a key's press must not send it late (keypress.Once).
+type changes struct{}
 
 func setMute(ctx context.Context, host string, on bool, port int) error {
 	v := "0"

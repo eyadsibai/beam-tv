@@ -73,6 +73,7 @@ type Press struct {
 	made  time.Time
 	timer *time.Timer
 	state state
+	gone  chan struct{} // closes when it's late
 }
 
 type state int
@@ -87,7 +88,7 @@ const (
 // At is a press made then. It's said to be dropped once it's late, unless it was handed over (Go) or
 // Done by then.
 func (p *Presses) At(what string, made time.Time) *Press {
-	k := &Press{of: p, what: what, made: made}
+	k := &Press{of: p, what: what, made: made, gone: make(chan struct{})}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	k.timer = time.AfterFunc(max(0, p.wait-time.Since(made)), k.expire)
@@ -124,6 +125,7 @@ func (k *Press) expire() {
 // made before they were last told is part of what they were told about.
 func (k *Press) drop() (tell func()) {
 	k.state = late
+	close(k.gone)
 	p := k.of
 	if p.ended || k.made.Before(p.said) || !p.sent && time.Since(p.said) < again {
 		return func() {}
@@ -191,6 +193,36 @@ func Go(ctx context.Context) error {
 	k.state, k.of.sent = sent, true
 	k.of.mu.Unlock()
 	return nil
+}
+
+// IsPress says whether ctx is a press's.
+func IsPress(ctx context.Context) bool {
+	k, _ := ctx.Value(pressKey{}).(*Press)
+	return k != nil
+}
+
+// Until is ctx, done also once its press is too late (its cause is ErrLate then): for a wait before Go.
+func Until(ctx context.Context) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithCancelCause(ctx)
+	if k, _ := ctx.Value(pressKey{}).(*Press); k != nil {
+		go func() {
+			select {
+			case <-k.gone:
+				cancel(ErrLate)
+			case <-ctx.Done():
+			}
+		}()
+	}
+	return ctx, func() { cancel(nil) }
+}
+
+// Now is a press made now by ctx's remote, nil when it has none.
+func Now(ctx context.Context, what string) *Press {
+	p, _ := ctx.Value(pressesKey{}).(*Presses)
+	if p == nil {
+		return nil
+	}
+	return p.At(what, time.Now())
 }
 
 // Opening says that a connection is being opened, until opened is called.

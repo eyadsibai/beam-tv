@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/eyadsibai/rimokon/core/internal/shared/keypress"
 	"github.com/eyadsibai/rimokon/core/internal/shared/pbwire"
 )
 
@@ -98,6 +99,7 @@ func (e Event) RefusedLink() bool {
 // text to send it. Its methods may be called from any goroutine.
 type Remote struct {
 	conn         net.Conn
+	link         *keypress.Link // what's on its way on conn
 	idle         time.Duration
 	writeTimeout time.Duration // how long a message may take to go (the step timeout)
 	on           func(Event)
@@ -159,7 +161,7 @@ func (c *Client) Connect(ctx context.Context, addr string, on func(Event)) (*Rem
 
 // newRemote starts a Remote's reader on conn.
 func newRemote(conn net.Conn, idle, write time.Duration, on func(Event)) *Remote {
-	r := &Remote{conn: conn, idle: idle, writeTimeout: write, on: on, done: make(chan struct{}), startedCh: make(chan struct{}),
+	r := &Remote{conn: conn, link: keypress.NewLink(conn), idle: idle, writeTimeout: write, on: on, done: make(chan struct{}), startedCh: make(chan struct{}),
 		st: State{Features: ClientFeatures}}
 	go r.read()
 	return r
@@ -208,6 +210,9 @@ func (r *Remote) State() State {
 
 // Done is closed when the connection is over; Err then says why.
 func (r *Remote) Done() <-chan struct{} { return r.done }
+
+// Link is asked before a remote's key or text goes out.
+func (r *Remote) Link() *keypress.Link { return r.link }
 
 // Err is why the connection ended (ErrClosed, ErrIdle, or what reading failed with), or
 // nil while it's open.
@@ -282,6 +287,7 @@ func (r *Remote) send(msg []byte) error {
 	if _, err := r.conn.Write(pbwire.AppendFrame(nil, msg)); err != nil {
 		// a write that failed (or half went) leaves the stream unusable: end it, so Done
 		// says so
+		r.link.End()
 		r.conn.Close()
 		return fmt.Errorf("%w: %v", ErrClosed, err)
 	}
@@ -304,6 +310,7 @@ func (r *Remote) read() {
 		r.mu.Lock()
 		r.err = err
 		r.mu.Unlock()
+		r.link.End()
 		r.conn.Close()
 		close(r.done)
 	}()
