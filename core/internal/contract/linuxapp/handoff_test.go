@@ -497,7 +497,9 @@ func TestHandoffInvalidRequestDoesNotChangeSelection(t *testing.T) {
 	for _, request := range []string{
 		"null", "[]", `{"v":2,"id":"bad","window":"remote","device":{"type":"tv","name":"bedroom"}}`,
 		`{"v":1,"id":"bad","window":"other","device":{"type":"tv","name":"bedroom"}}`,
-		`{"v":1,"id":"bad","window":"remote","device":{"type":"speaker","name":"bedroom"}}`,
+		`{"v":1,"id":"bad","window":"remote","device":{"type":"lamp","name":"bedroom"}}`,
+		`{"v":1,"id":"bad","window":"cast","device":{"type":"speaker","name":"bedroom"}}`,
+		`{"v":1,"id":"bad","window":"remote","device":{"type":"speaker","name":""}}`,
 		`{"v":1,"id":"bad","window":"remote","device":{"type":"tv","name":"=bedroom"}}`,
 	} {
 		reply, err := s.ipc("request", request)
