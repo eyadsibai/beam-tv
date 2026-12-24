@@ -1,0 +1,674 @@
+a TV that's silent: config: config
+  lg samsung androidtv chromecast dlna cec toaster:
+    ✓ config: 1 TV, 0 speakers
+a TV that's silent: config: commands go to
+  lg samsung androidtv chromecast dlna cec toaster:
+    ✓ commands go to: box
+a TV that's silent: tv box: paired
+  lg samsung androidtv:
+    ✗ paired: no pairing key saved on this computer  → with the TV on, confirm its address, then: rimokon -t box pair   (accept the prompt on the TV)
+a TV that's silent: tv box: answers
+  lg samsung androidtv:
+    ✗ answers: 192.0.2.10 doesn't answer: can't tell whether it's off, asleep, at a new address, or blocked by the network or a firewall; no MAC address saved, so Rimokon can't wake it  → turn the TV on; check its network and current address, then rimokon setup
+  chromecast:
+    ! answers: 192.0.2.10 doesn't answer: can't tell whether it's off, asleep, at a new address, or blocked by the network or a firewall  → turn its TV on; check the TV's network and current address; rimokon setup if it changed
+  dlna:
+    - answers: 192.0.2.10: a casting-only TV is checked when you cast
+a TV that's silent: tv box: route
+  lg samsung androidtv chromecast dlna toaster:
+    - route: not checked: ip isn't installed
+a TV that's silent: casting: cast service
+  lg samsung androidtv chromecast dlna cec toaster:
+    ✓ cast service: not running; it starts with the next cast
+a TV that's silent: casting: firewall
+  lg samsung androidtv chromecast dlna cec toaster:
+    ✓ firewall: no firewall service is running that Rimokon knows (ufw, firewalld, nftables, iptables)
+a TV that's silent: screen: sunshine
+  lg androidtv:
+    ✓ sunshine
+a TV that's silent: screen: hyprland
+  lg androidtv:
+    ✓ hyprland: installed, so extend and mirror both work
+a TV that's silent: screen: developer mode on box
+  lg:
+    ! developer mode on box: no Developer Mode token saved, so Rimokon can't renew the session automatically; when it runs out, the TV removes Moonlight  → rimokon -t box devmode fetch
+a TV that's silent: screen: moonlight on the TV
+  lg androidtv:
+    - moonlight on the TV: the doctor doesn't ask the TV  → rimokon screen setup   (checks Moonlight and the pairing, and pairs)
+a TV that's silent, with a MAC address: config: config
+  lg samsung androidtv chromecast dlna cec toaster:
+    ✓ config: 1 TV, 0 speakers
+a TV that's silent, with a MAC address: config: commands go to
+  lg samsung androidtv chromecast dlna cec toaster:
+    ✓ commands go to: box
+a TV that's silent, with a MAC address: tv box: paired
+  lg samsung androidtv:
+    ✗ paired: no pairing key saved on this computer  → with the TV on, confirm its address, then: rimokon -t box pair   (accept the prompt on the TV)
+a TV that's silent, with a MAC address: tv box: answers
+  lg samsung androidtv:
+    ! answers: 192.0.2.10 doesn't answer: can't tell whether it's off, asleep, at a new address, or blocked by the network or a firewall  → if it's asleep, rimokon -t box tv on; if it's on, check its network and address; rimokon setup if it changed
+  chromecast:
+    ! answers: 192.0.2.10 doesn't answer: can't tell whether it's off, asleep, at a new address, or blocked by the network or a firewall  → turn its TV on; check the TV's network and current address; rimokon setup if it changed
+  dlna:
+    - answers: 192.0.2.10: a casting-only TV is checked when you cast
+a TV that's silent, with a MAC address: tv box: route
+  lg samsung androidtv chromecast dlna toaster:
+    - route: not checked: ip isn't installed
+a TV that's silent, with a MAC address: casting: cast service
+  lg samsung androidtv chromecast dlna cec toaster:
+    ✓ cast service: not running; it starts with the next cast
+a TV that's silent, with a MAC address: casting: firewall
+  lg samsung androidtv chromecast dlna cec toaster:
+    ✓ firewall: no firewall service is running that Rimokon knows (ufw, firewalld, nftables, iptables)
+a TV that's silent, with a MAC address: screen: sunshine
+  lg androidtv:
+    ✓ sunshine
+a TV that's silent, with a MAC address: screen: hyprland
+  lg androidtv:
+    ✓ hyprland: installed, so extend and mirror both work
+a TV that's silent, with a MAC address: screen: developer mode on box
+  lg:
+    ! developer mode on box: no Developer Mode token saved, so Rimokon can't renew the session automatically; when it runs out, the TV removes Moonlight  → rimokon -t box devmode fetch
+a TV that's silent, with a MAC address: screen: moonlight on the TV
+  lg androidtv:
+    - moonlight on the TV: the doctor doesn't ask the TV  → rimokon screen setup   (checks Moonlight and the pairing, and pairs)
+a TV that's on: config: config
+  lg samsung androidtv chromecast dlna cec toaster:
+    ✓ config: 1 TV, 0 speakers
+a TV that's on: config: commands go to
+  lg samsung androidtv chromecast dlna cec toaster:
+    ✓ commands go to: box
+a TV that's on: tv box: paired
+  lg samsung androidtv:
+    ✗ paired: no pairing key saved on this computer  → with the TV on, confirm its address, then: rimokon -t box pair   (accept the prompt on the TV)
+a TV that's on: tv box: answers
+  lg samsung androidtv chromecast:
+    ✓ answers: 192.0.2.10 accepts a TCP connection; device identity not checked
+  dlna:
+    - answers: 192.0.2.10: a casting-only TV is checked when you cast
+a TV that's on: tv box: can be woken
+  lg samsung androidtv:
+    ! can be woken: no MAC address saved, so `rimokon tv on` can't wake it from standby  → run rimokon setup while the TV is on
+a TV that's on: tv box: route
+  lg samsung androidtv chromecast dlna toaster:
+    - route: not checked: ip isn't installed
+a TV that's on: casting: cast service
+  lg samsung androidtv chromecast dlna cec toaster:
+    ✓ cast service: not running; it starts with the next cast
+a TV that's on: casting: firewall
+  lg samsung androidtv chromecast dlna cec toaster:
+    ✓ firewall: no firewall service is running that Rimokon knows (ufw, firewalld, nftables, iptables)
+a TV that's on: screen: sunshine
+  lg androidtv:
+    ✓ sunshine
+a TV that's on: screen: hyprland
+  lg androidtv:
+    ✓ hyprland: installed, so extend and mirror both work
+a TV that's on: screen: developer mode on box
+  lg:
+    ! developer mode on box: no Developer Mode token saved, so Rimokon can't renew the session automatically; when it runs out, the TV removes Moonlight  → rimokon -t box devmode fetch
+a TV that's on: screen: moonlight on the TV
+  lg androidtv:
+    - moonlight on the TV: the doctor doesn't ask the TV  → rimokon screen setup   (checks Moonlight and the pairing, and pairs)
+a TV that's on, paired: config: config
+  lg samsung androidtv chromecast dlna cec toaster:
+    ✓ config: 1 TV, 0 speakers
+a TV that's on, paired: config: commands go to
+  lg samsung androidtv chromecast dlna cec toaster:
+    ✓ commands go to: box
+a TV that's on, paired: tv box: paired
+  lg samsung androidtv:
+    ✓ paired: local pairing key file present; TV acceptance not checked; if the TV refuses it, confirm its address, then: rimokon -t box pair
+a TV that's on, paired: tv box: answers
+  lg samsung androidtv chromecast:
+    ✓ answers: 192.0.2.10 accepts a TCP connection; device identity not checked
+  dlna:
+    - answers: 192.0.2.10: a casting-only TV is checked when you cast
+a TV that's on, paired: tv box: can be woken
+  lg samsung androidtv:
+    ! can be woken: no MAC address saved, so `rimokon tv on` can't wake it from standby  → run rimokon setup while the TV is on
+a TV that's on, paired: tv box: route
+  lg samsung androidtv chromecast dlna toaster:
+    - route: not checked: ip isn't installed
+a TV that's on, paired: casting: cast service
+  lg samsung androidtv chromecast dlna cec toaster:
+    ✓ cast service: not running; it starts with the next cast
+a TV that's on, paired: casting: firewall
+  lg samsung androidtv chromecast dlna cec toaster:
+    ✓ firewall: no firewall service is running that Rimokon knows (ufw, firewalld, nftables, iptables)
+a TV that's on, paired: screen: sunshine
+  lg androidtv:
+    ✓ sunshine
+a TV that's on, paired: screen: hyprland
+  lg androidtv:
+    ✓ hyprland: installed, so extend and mirror both work
+a TV that's on, paired: screen: developer mode on box
+  lg:
+    ! developer mode on box: no Developer Mode token saved, so Rimokon can't renew the session automatically; when it runs out, the TV removes Moonlight  → rimokon -t box devmode fetch
+a TV that's on, paired: screen: moonlight on the TV
+  lg androidtv:
+    - moonlight on the TV: the doctor doesn't ask the TV  → rimokon screen setup   (checks Moonlight and the pairing, and pairs)
+a TV with no address: config: config
+  lg samsung androidtv chromecast dlna cec toaster:
+    ✓ config: 1 TV, 0 speakers
+a TV with no address: config: commands go to
+  lg samsung androidtv chromecast dlna cec toaster:
+    ✓ commands go to: box
+a TV with no address: config: box
+  lg samsung androidtv chromecast dlna cec:
+    ✗ box: no address  → rimokon setup
+  toaster:
+    ✗ box: unknown kind '<kind>'  → use lg, samsung, androidtv, chromecast, dlna or cec
+a TV with no address: casting: cast service
+  lg samsung androidtv chromecast dlna cec toaster:
+    ✓ cast service: not running; it starts with the next cast
+a TV with no address: casting: firewall
+  lg samsung androidtv chromecast dlna cec toaster:
+    ✓ firewall: no firewall service is running that Rimokon knows (ufw, firewalld, nftables, iptables)
+a TV with no address: screen: sunshine
+  lg androidtv:
+    ✓ sunshine
+a TV with no address: screen: hyprland
+  lg androidtv:
+    ✓ hyprland: installed, so extend and mirror both work
+a TV with no address: screen: developer mode on box
+  lg:
+    ! developer mode on box: no Developer Mode token saved, so Rimokon can't renew the session automatically; when it runs out, the TV removes Moonlight  → rimokon -t box devmode fetch
+a TV with no address: screen: moonlight on the TV
+  lg androidtv:
+    - moonlight on the TV: the doctor doesn't ask the TV  → rimokon screen setup   (checks Moonlight and the pairing, and pairs)
+a TV with a cast field: config: config
+  lg samsung androidtv chromecast dlna cec toaster:
+    ✓ config: 1 TV, 0 speakers
+a TV with a cast field: config: commands go to
+  lg samsung androidtv chromecast dlna cec toaster:
+    ✓ commands go to: box
+a TV with a cast field: config: box
+  lg samsung chromecast dlna cec:
+    ! box: the cast field is ignored on a <kind> TV (only androidtv takes it)  → remove cast from [tv.box] or set cast = "no" there
+  toaster:
+    ✗ box: unknown kind '<kind>'  → use lg, samsung, androidtv, chromecast, dlna or cec
+a TV with a cast field: tv box: paired
+  lg samsung androidtv:
+    ✗ paired: no pairing key saved on this computer  → with the TV on, confirm its address, then: rimokon -t box pair   (accept the prompt on the TV)
+a TV with a cast field: tv box: answers
+  lg samsung androidtv chromecast:
+    ✓ answers: 192.0.2.10 accepts a TCP connection; device identity not checked
+  dlna:
+    - answers: 192.0.2.10: a casting-only TV is checked when you cast
+a TV with a cast field: tv box: can be woken
+  lg samsung androidtv:
+    ! can be woken: no MAC address saved, so `rimokon tv on` can't wake it from standby  → run rimokon setup while the TV is on
+a TV with a cast field: tv box: route
+  lg samsung androidtv chromecast dlna toaster:
+    - route: not checked: ip isn't installed
+a TV with a cast field: casting: cast service
+  lg samsung androidtv chromecast dlna cec toaster:
+    ✓ cast service: not running; it starts with the next cast
+a TV with a cast field: casting: firewall
+  lg samsung androidtv chromecast dlna cec toaster:
+    ✓ firewall: no firewall service is running that Rimokon knows (ufw, firewalld, nftables, iptables)
+a TV with a cast field: screen: sunshine
+  lg androidtv:
+    ✓ sunshine
+a TV with a cast field: screen: hyprland
+  lg androidtv:
+    ✓ hyprland: installed, so extend and mirror both work
+a TV with a cast field: screen: developer mode on box
+  lg:
+    ! developer mode on box: no Developer Mode token saved, so Rimokon can't renew the session automatically; when it runs out, the TV removes Moonlight  → rimokon -t box devmode fetch
+a TV with a cast field: screen: moonlight on the TV
+  lg androidtv:
+    - moonlight on the TV: the doctor doesn't ask the TV  → rimokon screen setup   (checks Moonlight and the pairing, and pairs)
+a TV with its own port, the only one open: config: config
+  lg samsung androidtv chromecast dlna cec toaster:
+    ✓ config: 1 TV, 0 speakers
+a TV with its own port, the only one open: config: commands go to
+  lg samsung androidtv chromecast dlna cec toaster:
+    ✓ commands go to: box
+a TV with its own port, the only one open: tv box: paired
+  lg samsung androidtv:
+    ✗ paired: no pairing key saved on this computer  → with the TV on, confirm its address, then: rimokon -t box pair   (accept the prompt on the TV)
+a TV with its own port, the only one open: tv box: answers
+  lg samsung:
+    ✗ answers: 192.0.2.10 doesn't answer: can't tell whether it's off, asleep, at a new address, or blocked by the network or a firewall; no MAC address saved, so Rimokon can't wake it  → turn the TV on; check its network and current address, then rimokon setup
+  androidtv:
+    ✓ answers: 192.0.2.10 accepts a TCP connection; device identity not checked
+  chromecast:
+    ! answers: 192.0.2.10 doesn't answer: can't tell whether it's off, asleep, at a new address, or blocked by the network or a firewall  → turn its TV on; check the TV's network and current address; rimokon setup if it changed
+  dlna:
+    - answers: 192.0.2.10: a casting-only TV is checked when you cast
+a TV with its own port, the only one open: tv box: route
+  lg samsung androidtv chromecast dlna toaster:
+    - route: not checked: ip isn't installed
+a TV with its own port, the only one open: casting: cast service
+  lg samsung androidtv chromecast dlna cec toaster:
+    ✓ cast service: not running; it starts with the next cast
+a TV with its own port, the only one open: casting: firewall
+  lg samsung androidtv chromecast dlna cec toaster:
+    ✓ firewall: no firewall service is running that Rimokon knows (ufw, firewalld, nftables, iptables)
+a TV with its own port, the only one open: screen: sunshine
+  lg androidtv:
+    ✓ sunshine
+a TV with its own port, the only one open: screen: hyprland
+  lg androidtv:
+    ✓ hyprland: installed, so extend and mirror both work
+a TV with its own port, the only one open: screen: developer mode on box
+  lg:
+    ! developer mode on box: no Developer Mode token saved, so Rimokon can't renew the session automatically; when it runs out, the TV removes Moonlight  → rimokon -t box devmode fetch
+a TV with its own port, the only one open: screen: moonlight on the TV
+  lg androidtv:
+    - moonlight on the TV: the doctor doesn't ask the TV  → rimokon screen setup   (checks Moonlight and the pairing, and pairs)
+a TV with network debugging: config: config
+  lg samsung androidtv chromecast dlna cec toaster:
+    ✓ config: 1 TV, 0 speakers
+a TV with network debugging: config: commands go to
+  lg samsung androidtv chromecast dlna cec toaster:
+    ✓ commands go to: box
+a TV with network debugging: tv box: paired
+  lg samsung androidtv:
+    ✗ paired: no pairing key saved on this computer  → with the TV on, confirm its address, then: rimokon -t box pair   (accept the prompt on the TV)
+a TV with network debugging: tv box: answers
+  lg samsung androidtv chromecast:
+    ✓ answers: 192.0.2.10 accepts a TCP connection; device identity not checked
+  dlna:
+    - answers: 192.0.2.10: a casting-only TV is checked when you cast
+a TV with network debugging: tv box: can be woken
+  lg samsung androidtv:
+    ! can be woken: no MAC address saved, so `rimokon tv on` can't wake it from standby  → run rimokon setup while the TV is on
+a TV with network debugging: tv box: route
+  lg samsung androidtv chromecast dlna toaster:
+    - route: not checked: ip isn't installed
+a TV with network debugging: casting: cast service
+  lg samsung androidtv chromecast dlna cec toaster:
+    ✓ cast service: not running; it starts with the next cast
+a TV with network debugging: casting: firewall
+  lg samsung androidtv chromecast dlna cec toaster:
+    ✓ firewall: no firewall service is running that Rimokon knows (ufw, firewalld, nftables, iptables)
+a TV with network debugging: screen: sunshine
+  lg androidtv:
+    ✓ sunshine
+a TV with network debugging: screen: hyprland
+  lg androidtv:
+    ✓ hyprland: installed, so extend and mirror both work
+a TV with network debugging: screen: developer mode on box
+  lg:
+    ! developer mode on box: no Developer Mode token saved, so Rimokon can't renew the session automatically; when it runs out, the TV removes Moonlight  → rimokon -t box devmode fetch
+a TV with network debugging: screen: moonlight on the TV
+  lg androidtv:
+    - moonlight on the TV: the doctor doesn't ask the TV  → rimokon screen setup   (checks Moonlight and the pairing, and pairs)
+a TV, a firewall and a route: config: config
+  lg samsung androidtv chromecast dlna cec toaster:
+    ✓ config: 1 TV, 0 speakers
+a TV, a firewall and a route: config: commands go to
+  lg samsung androidtv chromecast dlna cec toaster:
+    ✓ commands go to: box
+a TV, a firewall and a route: tv box: paired
+  lg samsung androidtv:
+    ✗ paired: no pairing key saved on this computer  → with the TV on, confirm its address, then: rimokon -t box pair   (accept the prompt on the TV)
+a TV, a firewall and a route: tv box: answers
+  lg samsung androidtv chromecast:
+    ✓ answers: 192.0.2.10 accepts a TCP connection; device identity not checked
+  dlna:
+    - answers: 192.0.2.10: a casting-only TV is checked when you cast
+a TV, a firewall and a route: tv box: can be woken
+  lg samsung androidtv:
+    ! can be woken: no MAC address saved, so `rimokon tv on` can't wake it from standby  → run rimokon setup while the TV is on
+a TV, a firewall and a route: tv box: route
+  lg samsung androidtv chromecast dlna toaster:
+    ✓ route: through wlan0, in the TV's own network
+a TV, a firewall and a route: casting: cast service
+  lg samsung androidtv chromecast dlna cec toaster:
+    ✓ cast service: not running; it starts with the next cast
+a TV, a firewall and a route: casting: firewall lets box in
+  lg samsung androidtv chromecast dlna toaster:
+    ✗ firewall lets box in: ufw blocks 192.0.2.10 from fetching what's cast (port 8765)  → rimokon -t box firewall
+a TV, a firewall and a route: screen: sunshine
+  lg androidtv:
+    ✓ sunshine
+a TV, a firewall and a route: screen: hyprland
+  lg androidtv:
+    ✓ hyprland: installed, so extend and mirror both work
+a TV, a firewall and a route: screen: developer mode on box
+  lg:
+    ! developer mode on box: no Developer Mode token saved, so Rimokon can't renew the session automatically; when it runs out, the TV removes Moonlight  → rimokon -t box devmode fetch
+a TV, a firewall and a route: screen: firewall lets box in
+  lg androidtv:
+    ✗ firewall lets box in: ufw blocks 192.0.2.10 from Sunshine (TCP 47984, 47989, 48010 and UDP 47998 to 48000)  → rimokon -t box firewall
+a TV, a firewall and a route: screen: moonlight on the TV
+  lg androidtv:
+    - moonlight on the TV: the doctor doesn't ask the TV  → rimokon screen setup   (checks Moonlight and the pairing, and pairs)
+one of two TVs, and a firewall: config: config
+  lg samsung androidtv chromecast dlna cec toaster:
+    ✓ config: 2 TVs, 0 speakers
+one of two TVs, and a firewall: config: commands go to
+  lg samsung androidtv chromecast dlna cec toaster:
+    ✓ commands go to: box
+one of two TVs, and a firewall: tv box: paired
+  lg samsung androidtv:
+    ✗ paired: no pairing key saved on this computer  → with the TV on, confirm its address, then: rimokon -t box pair   (accept the prompt on the TV)
+one of two TVs, and a firewall: tv box: answers
+  lg samsung androidtv chromecast:
+    ✓ answers: 192.0.2.10 accepts a TCP connection; device identity not checked
+  dlna:
+    - answers: 192.0.2.10: a casting-only TV is checked when you cast
+one of two TVs, and a firewall: tv box: can be woken
+  lg samsung androidtv:
+    ! can be woken: no MAC address saved, so `rimokon tv on` can't wake it from standby  → run rimokon setup while the TV is on
+one of two TVs, and a firewall: tv box: route
+  lg samsung androidtv chromecast dlna toaster:
+    - route: not checked: ip isn't installed
+one of two TVs, and a firewall: casting: cast service
+  lg samsung androidtv chromecast dlna cec toaster:
+    ✓ cast service: not running; it starts with the next cast
+one of two TVs, and a firewall: casting: firewall lets box in
+  lg samsung androidtv chromecast dlna toaster:
+    ✗ firewall lets box in: ufw blocks 192.0.2.10 from fetching what's cast (port 8765)  → rimokon -t box firewall
+one of two TVs, and a firewall: casting: firewall lets other in
+  lg samsung androidtv chromecast dlna cec toaster:
+    ✗ firewall lets other in: ufw blocks 192.0.2.11 from fetching what's cast (port 8765)  → rimokon -t other firewall
+one of two TVs, and a firewall: screen: sunshine
+  lg androidtv:
+    ✓ sunshine
+one of two TVs, and a firewall: screen: hyprland
+  lg androidtv:
+    ✓ hyprland: installed, so extend and mirror both work
+one of two TVs, and a firewall: screen: developer mode on box
+  lg:
+    ! developer mode on box: no Developer Mode token saved, so Rimokon can't renew the session automatically; when it runs out, the TV removes Moonlight  → rimokon -t box devmode fetch
+one of two TVs, and a firewall: screen: firewall lets box in
+  lg androidtv:
+    ✗ firewall lets box in: ufw blocks 192.0.2.10 from Sunshine (TCP 47984, 47989, 48010 and UDP 47998 to 48000)  → rimokon -t box firewall
+one of two TVs, and a firewall: screen: moonlight on the TV
+  lg androidtv:
+    - moonlight on the TV: the doctor doesn't ask the TV  → rimokon screen setup   (checks Moonlight and the pairing, and pairs)
+a TV whose port, as learned, isn't one: config: config
+  lg samsung androidtv chromecast dlna cec toaster:
+    ✓ config: 1 TV, 0 speakers
+a TV whose port, as learned, isn't one: config: commands go to
+  lg samsung androidtv chromecast dlna cec toaster:
+    ✓ commands go to: box
+a TV whose port, as learned, isn't one: tv box: paired
+  lg samsung androidtv:
+    ✗ paired: no pairing key saved on this computer  → with the TV on, confirm its address, then: rimokon -t box pair   (accept the prompt on the TV)
+a TV whose port, as learned, isn't one: tv box: answers
+  lg samsung chromecast:
+    ✓ answers: 192.0.2.10 accepts a TCP connection; device identity not checked
+  androidtv:
+    - answers: its api_port field isn't a port number (see config)
+  dlna:
+    - answers: 192.0.2.10: a casting-only TV is checked when you cast
+a TV whose port, as learned, isn't one: tv box: can be woken
+  lg samsung:
+    ! can be woken: no MAC address saved, so `rimokon tv on` can't wake it from standby  → run rimokon setup while the TV is on
+a TV whose port, as learned, isn't one: tv box: route
+  lg samsung androidtv chromecast dlna toaster:
+    - route: not checked: ip isn't installed
+a TV whose port, as learned, isn't one: casting: cast service
+  lg samsung androidtv chromecast dlna cec toaster:
+    ✓ cast service: not running; it starts with the next cast
+a TV whose port, as learned, isn't one: casting: firewall
+  lg samsung androidtv chromecast dlna cec toaster:
+    ✓ firewall: no firewall service is running that Rimokon knows (ufw, firewalld, nftables, iptables)
+a TV whose port, as learned, isn't one: screen: sunshine
+  lg androidtv:
+    ✓ sunshine
+a TV whose port, as learned, isn't one: screen: hyprland
+  lg androidtv:
+    ✓ hyprland: installed, so extend and mirror both work
+a TV whose port, as learned, isn't one: screen: developer mode on box
+  lg:
+    ! developer mode on box: no Developer Mode token saved, so Rimokon can't renew the session automatically; when it runs out, the TV removes Moonlight  → rimokon -t box devmode fetch
+a TV whose port, as learned, isn't one: screen: moonlight on the TV
+  lg androidtv:
+    - moonlight on the TV: the doctor doesn't ask the TV  → rimokon screen setup   (checks Moonlight and the pairing, and pairs)
+a TV, and another firewall than ufw: config: config
+  lg samsung androidtv chromecast dlna cec toaster:
+    ✓ config: 1 TV, 0 speakers
+a TV, and another firewall than ufw: config: commands go to
+  lg samsung androidtv chromecast dlna cec toaster:
+    ✓ commands go to: box
+a TV, and another firewall than ufw: tv box: paired
+  lg samsung androidtv:
+    ✗ paired: no pairing key saved on this computer  → with the TV on, confirm its address, then: rimokon -t box pair   (accept the prompt on the TV)
+a TV, and another firewall than ufw: tv box: answers
+  lg samsung androidtv chromecast:
+    ✓ answers: 192.0.2.10 accepts a TCP connection; device identity not checked
+  dlna:
+    - answers: 192.0.2.10: a casting-only TV is checked when you cast
+a TV, and another firewall than ufw: tv box: can be woken
+  lg samsung androidtv:
+    ! can be woken: no MAC address saved, so `rimokon tv on` can't wake it from standby  → run rimokon setup while the TV is on
+a TV, and another firewall than ufw: tv box: route
+  lg samsung androidtv chromecast dlna toaster:
+    - route: not checked: ip isn't installed
+a TV, and another firewall than ufw: casting: cast service
+  lg samsung androidtv chromecast dlna cec toaster:
+    ✓ cast service: not running; it starts with the next cast
+a TV, and another firewall than ufw: casting: firewall
+  lg androidtv:
+    - firewall: not checked: firewalld is running, and Rimokon only reads ufw's rules; casting needs TCP and UDP 8765 from the TV, and the wireless screen TCP 47984, 47989, 48010 and UDP 47998 to 48000
+  samsung chromecast dlna toaster:
+    - firewall: not checked: firewalld is running, and Rimokon only reads ufw's rules; casting needs TCP and UDP 8765 from the TV
+  cec:
+    - firewall: not checked: firewalld is running, and Rimokon only reads ufw's rules
+a TV, and another firewall than ufw: screen: sunshine
+  lg androidtv:
+    ✓ sunshine
+a TV, and another firewall than ufw: screen: hyprland
+  lg androidtv:
+    ✓ hyprland: installed, so extend and mirror both work
+a TV, and another firewall than ufw: screen: developer mode on box
+  lg:
+    ! developer mode on box: no Developer Mode token saved, so Rimokon can't renew the session automatically; when it runs out, the TV removes Moonlight  → rimokon -t box devmode fetch
+a TV, and another firewall than ufw: screen: moonlight on the TV
+  lg androidtv:
+    - moonlight on the TV: the doctor doesn't ask the TV  → rimokon screen setup   (checks Moonlight and the pairing, and pairs)
+a TV, a firewall and any port to cast from: config: config
+  lg samsung androidtv chromecast dlna cec toaster:
+    ✓ config: 1 TV, 0 speakers
+a TV, a firewall and any port to cast from: config: commands go to
+  lg samsung androidtv chromecast dlna cec toaster:
+    ✓ commands go to: box
+a TV, a firewall and any port to cast from: tv box: paired
+  lg samsung androidtv:
+    ✗ paired: no pairing key saved on this computer  → with the TV on, confirm its address, then: rimokon -t box pair   (accept the prompt on the TV)
+a TV, a firewall and any port to cast from: tv box: answers
+  lg samsung androidtv chromecast:
+    ✓ answers: 192.0.2.10 accepts a TCP connection; device identity not checked
+  dlna:
+    - answers: 192.0.2.10: a casting-only TV is checked when you cast
+a TV, a firewall and any port to cast from: tv box: can be woken
+  lg samsung androidtv:
+    ! can be woken: no MAC address saved, so `rimokon tv on` can't wake it from standby  → run rimokon setup while the TV is on
+a TV, a firewall and any port to cast from: tv box: route
+  lg samsung androidtv chromecast dlna toaster:
+    - route: not checked: ip isn't installed
+a TV, a firewall and any port to cast from: casting: cast service
+  lg samsung androidtv chromecast dlna cec toaster:
+    ✓ cast service: not running; it starts with the next cast
+a TV, a firewall and any port to cast from: casting: firewall
+  lg samsung androidtv chromecast dlna toaster:
+    ! firewall: ufw is running. A firewall rule can't follow a randomly selected casting port. Firewall reachability was not assessed  → set cast.dlna_port in config.toml (or DLNA_PORT if it is unset there) to a fixed port such as 8765
+a TV, a firewall and any port to cast from: screen: sunshine
+  lg androidtv:
+    ✓ sunshine
+a TV, a firewall and any port to cast from: screen: hyprland
+  lg androidtv:
+    ✓ hyprland: installed, so extend and mirror both work
+a TV, a firewall and any port to cast from: screen: developer mode on box
+  lg:
+    ! developer mode on box: no Developer Mode token saved, so Rimokon can't renew the session automatically; when it runs out, the TV removes Moonlight  → rimokon -t box devmode fetch
+a TV, a firewall and any port to cast from: screen: moonlight on the TV
+  lg androidtv:
+    - moonlight on the TV: the doctor doesn't ask the TV  → rimokon screen setup   (checks Moonlight and the pairing, and pairs)
+a TV that's silent: screen: wireless screen
+  samsung chromecast dlna cec toaster:
+    - wireless screen: needs an LG or Android TV
+a TV that's silent, with a MAC address: screen: wireless screen
+  samsung chromecast dlna cec toaster:
+    - wireless screen: needs an LG or Android TV
+a TV that's on: screen: wireless screen
+  samsung chromecast dlna cec toaster:
+    - wireless screen: needs an LG or Android TV
+a TV that's on, paired: screen: wireless screen
+  samsung chromecast dlna cec toaster:
+    - wireless screen: needs an LG or Android TV
+a TV with no address: screen: wireless screen
+  samsung chromecast dlna cec toaster:
+    - wireless screen: needs an LG or Android TV
+a TV with a cast field: screen: wireless screen
+  samsung chromecast dlna cec toaster:
+    - wireless screen: needs an LG or Android TV
+a TV with its own port, the only one open: screen: wireless screen
+  samsung chromecast dlna cec toaster:
+    - wireless screen: needs an LG or Android TV
+a TV with network debugging: screen: wireless screen
+  samsung chromecast dlna cec toaster:
+    - wireless screen: needs an LG or Android TV
+a TV, a firewall and a route: screen: wireless screen
+  samsung chromecast dlna cec toaster:
+    - wireless screen: needs an LG or Android TV
+one of two TVs, and a firewall: screen: wireless screen
+  samsung chromecast dlna cec toaster:
+    - wireless screen: needs an LG or Android TV
+a TV whose port, as learned, isn't one: screen: wireless screen
+  samsung chromecast dlna cec toaster:
+    - wireless screen: needs an LG or Android TV
+a TV, and another firewall than ufw: screen: wireless screen
+  samsung chromecast dlna cec toaster:
+    - wireless screen: needs an LG or Android TV
+a TV, a firewall and any port to cast from: screen: wireless screen
+  samsung chromecast dlna cec toaster:
+    - wireless screen: needs an LG or Android TV
+a TV with its own port, the only one open: tv box: can be woken
+  androidtv:
+    ! can be woken: no MAC address saved, so `rimokon tv on` can't wake it from standby  → run rimokon setup while the TV is on
+a TV with network debugging: tv box: network debugging
+  androidtv:
+    ✓ network debugging: adb installed; rimokon -t box tv adb status checks the TV
+a TV whose port, as learned, isn't one: config: box
+  androidtv:
+    ✗ box: api_port = 70000 isn't a port number, so rimokon won't connect  → set tv.box.api_port to a port from 1 to 65535 in <home>/config/beam/config.toml
+  toaster:
+    ✗ box: unknown kind '<kind>'  → use lg, samsung, androidtv, chromecast, dlna or cec
+a TV that's silent: tv box: <kind>-client
+  cec:
+    ✓ <kind>-client
+a TV that's silent: tv box: adapter
+  cec:
+    - adapter: 192.0.2.10: checked when it's used
+a TV that's silent, with a MAC address: tv box: <kind>-client
+  cec:
+    ✓ <kind>-client
+a TV that's silent, with a MAC address: tv box: adapter
+  cec:
+    - adapter: 192.0.2.10: checked when it's used
+a TV that's on: tv box: <kind>-client
+  cec:
+    ✓ <kind>-client
+a TV that's on: tv box: adapter
+  cec:
+    - adapter: 192.0.2.10: checked when it's used
+a TV that's on, paired: tv box: <kind>-client
+  cec:
+    ✓ <kind>-client
+a TV that's on, paired: tv box: adapter
+  cec:
+    - adapter: 192.0.2.10: checked when it's used
+a TV with no address: tv box: <kind>-client
+  cec:
+    ✓ <kind>-client
+a TV with no address: tv box: adapter
+  cec:
+    ! adapter: no /dev/<kind>* or USB-CEC adapter found  → plug the adapter in (or the HDMI cable, for a graphics card with CEC); rimokon adapters lists them
+a TV with a cast field: tv box: <kind>-client
+  cec:
+    ✓ <kind>-client
+a TV with a cast field: tv box: adapter
+  cec:
+    - adapter: 192.0.2.10: checked when it's used
+a TV with its own port, the only one open: tv box: <kind>-client
+  cec:
+    ✓ <kind>-client
+a TV with its own port, the only one open: tv box: adapter
+  cec:
+    - adapter: 192.0.2.10: checked when it's used
+a TV with network debugging: tv box: <kind>-client
+  cec:
+    ✓ <kind>-client
+a TV with network debugging: tv box: adapter
+  cec:
+    - adapter: 192.0.2.10: checked when it's used
+a TV, a firewall and a route: tv box: <kind>-client
+  cec:
+    ✓ <kind>-client
+a TV, a firewall and a route: tv box: adapter
+  cec:
+    - adapter: 192.0.2.10: checked when it's used
+one of two TVs, and a firewall: tv box: <kind>-client
+  cec:
+    ✓ <kind>-client
+one of two TVs, and a firewall: tv box: adapter
+  cec:
+    - adapter: 192.0.2.10: checked when it's used
+a TV whose port, as learned, isn't one: tv box: <kind>-client
+  cec:
+    ✓ <kind>-client
+a TV whose port, as learned, isn't one: tv box: adapter
+  cec:
+    - adapter: 192.0.2.10: checked when it's used
+a TV, and another firewall than ufw: tv box: <kind>-client
+  cec:
+    ✓ <kind>-client
+a TV, and another firewall than ufw: tv box: adapter
+  cec:
+    - adapter: 192.0.2.10: checked when it's used
+a TV, a firewall and any port to cast from: tv box: <kind>-client
+  cec:
+    ✓ <kind>-client
+a TV, a firewall and any port to cast from: tv box: adapter
+  cec:
+    - adapter: 192.0.2.10: checked when it's used
+a TV that's silent: config: box
+  toaster:
+    ✗ box: unknown kind '<kind>'  → use lg, samsung, androidtv, chromecast, dlna or cec
+a TV that's silent, with a MAC address: config: box
+  toaster:
+    ✗ box: unknown kind '<kind>'  → use lg, samsung, androidtv, chromecast, dlna or cec
+a TV that's on: config: box
+  toaster:
+    ✗ box: unknown kind '<kind>'  → use lg, samsung, androidtv, chromecast, dlna or cec
+a TV that's on, paired: config: box
+  toaster:
+    ✗ box: unknown kind '<kind>'  → use lg, samsung, androidtv, chromecast, dlna or cec
+a TV with its own port, the only one open: config: box
+  toaster:
+    ✗ box: unknown kind '<kind>'  → use lg, samsung, androidtv, chromecast, dlna or cec
+a TV with network debugging: config: box
+  toaster:
+    ✗ box: unknown kind '<kind>'  → use lg, samsung, androidtv, chromecast, dlna or cec
+a TV, a firewall and a route: config: box
+  toaster:
+    ✗ box: unknown kind '<kind>'  → use lg, samsung, androidtv, chromecast, dlna or cec
+one of two TVs, and a firewall: config: box
+  toaster:
+    ✗ box: unknown kind '<kind>'  → use lg, samsung, androidtv, chromecast, dlna or cec
+a TV, and another firewall than ufw: config: box
+  toaster:
+    ✗ box: unknown kind '<kind>'  → use lg, samsung, androidtv, chromecast, dlna or cec
+a TV, a firewall and any port to cast from: config: box
+  toaster:
+    ✗ box: unknown kind '<kind>'  → use lg, samsung, androidtv, chromecast, dlna or cec
+a speaker that's on: config: a TV
+  sonos heos musiccast:
+    ✗ a TV: no TV set up in <home>/config/beam/config.toml  → rimokon setup
+a speaker that's on: speaker box: answers
+  sonos heos musiccast:
+    ✓ answers: 192.0.2.10 (<kind>)
+a speaker that's silent: config: a TV
+  sonos heos musiccast:
+    ✗ a TV: no TV set up in <home>/config/beam/config.toml  → rimokon setup
+a speaker that's silent: speaker box: answers
+  sonos heos musiccast:
+    ✗ answers: 192.0.2.10 doesn't answer  → check it's on this network; rimokon setup finds a new address
