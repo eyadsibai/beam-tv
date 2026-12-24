@@ -1,0 +1,52 @@
+name: Hosted schedule trial
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'core/internal/schedule/**'
+      - 'core/internal/cli/schedule*.go'
+      - 'core/internal/cli/settings.go'
+      - 'core/internal/shared/config/move*.go'
+      - 'core/internal/shared/naming/**'
+      - 'core/internal/ci/schedule_workflow_test.go'
+      - '.github/workflows/schedules.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hosted-schedules-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  schedules:
+    if: github.repository == 'eyadsibai/rimokon' && (github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      BEAM_NO_DISCOVERY: "1"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version: '1.27.5'
+          cache: false
+      - name: Build the executable the timer will invoke
+        working-directory: core
+        run: CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/rimokon" ./cmd/rimokon
+      - name: Test the user timer against a loopback TV
+        working-directory: core
+        shell: bash
+        env:
+          RIMOKON_SCHEDULE_TRIAL: "1"
+          RIMOKON_TRIAL_RUNNER: ${{ runner.environment }}
+        run: |
+          set -euo pipefail
+          test -z "$(gofmt -l internal/schedule/hosted*go)"
+          go vet -tags=hosted_schedules ./internal/schedule
+          log="$RUNNER_TEMP/schedules.log"
+          go test -race -tags=hosted_schedules -count=1 -timeout=8m -v ./internal/schedule -run '^TestHostedSchedules$' 2>&1 | tee "$log"
+          grep -Eq '^--- PASS: TestHostedSchedules \(' "$log"
