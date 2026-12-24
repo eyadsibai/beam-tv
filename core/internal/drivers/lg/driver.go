@@ -20,7 +20,9 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/shared/ws"
 )
 
-func init() { device.Register("lg", device.Kind{New: New, PairWords: pairWords}) }
+func init() {
+	device.Register("lg", device.Kind{New: New, PairWords: pairWords, Searched: true, WakeOnLAN: true, Ports: []int{3001, 3000}})
+}
 
 // Driver is an LG webOS TV, as set up (or, with none set up, the one LGTV_HOST or mDNS
 // finds).

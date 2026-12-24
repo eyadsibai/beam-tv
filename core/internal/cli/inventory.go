@@ -114,7 +114,7 @@ func (r *inventoryRow) askTV(ctx context.Context, d *config.Dict) {
 	r.Speaker = config.LinkedSpeaker(d)
 	conf := tvConfig(r.ID, d)
 	conf.Kind = r.Kind
-	if conf.Kind == "" || conf.Host == "" && conf.Kind != "cec" {
+	if conf.Kind == "" || conf.Host == "" && !device.About(conf.Kind).NoNetwork {
 		return // Never fall back to an unspecified device or discovery.
 	}
 	drv, err := device.Open(conf)

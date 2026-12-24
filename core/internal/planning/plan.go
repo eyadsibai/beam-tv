@@ -145,7 +145,7 @@ func SpeakerChoice(want string, tv, settings *config.Dict) (*config.Dict, string
 // StandaloneSpeaker chooses the first speaker in a speaker-only home, for
 // the same unqualified status and audio operations as ordinary dispatch.
 func StandaloneSpeaker(snapshot config.DispatchSettings, wantTV, wantSp string, tv, sp *config.Dict) *config.Dict {
-	if tv != nil || wantTV != "" || snapshot.Values.Value("BEAM_TV") != "" || sp != nil || wantSp != "" || ValueAfterExport(snapshot, config.AddressVariable("lg")) != "" {
+	if tv != nil || wantTV != "" || snapshot.Values.Value("BEAM_TV") != "" || sp != nil || wantSp != "" || ValueAfterExport(snapshot, config.AddressVariable(config.DefaultKind)) != "" {
 		return nil
 	}
 	names, all := config.Speakers(snapshot.Values)

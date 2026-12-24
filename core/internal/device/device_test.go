@@ -98,12 +98,12 @@ type fakeSpeaker struct {
 func (f fakeSpeaker) Info() Info { return Info{Kind: f.c.Kind, Name: f.c.Name, Host: f.c.Host} }
 
 func TestSpeakerRegistry(t *testing.T) {
-	RegisterSpeaker("test-spk", func(c SpeakerConfig) (Speaker, error) {
+	RegisterSpeaker("test-spk", SpeakerKind{New: func(c SpeakerConfig) (Speaker, error) {
 		if c.Field("port") == "bad" {
 			return nil, errors.New("bad port")
 		}
 		return fakeSpeaker{c: c}, nil
-	})
+	}})
 	t.Cleanup(func() {
 		speakers.forget("test-spk")
 	})
@@ -138,7 +138,7 @@ func TestSpeakerRegistry(t *testing.T) {
 			t.Errorf("a second speaker driver for a kind: %v", got)
 		}
 	}()
-	RegisterSpeaker("test-spk", func(SpeakerConfig) (Speaker, error) { return nil, nil })
+	RegisterSpeaker("test-spk", SpeakerKind{})
 }
 
 func TestPlayingJSONAndClock(t *testing.T) {

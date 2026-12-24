@@ -497,7 +497,7 @@ with no address: cast --plan --all
     none of the selected TVs can take a video
 with no address: somewhere to ask for it
   invented:
-    true
+    false
 with no address: firewall
   invented:
     exit 1

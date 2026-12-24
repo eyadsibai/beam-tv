@@ -23,13 +23,6 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/shared/pair"
 )
 
-// tvPorts are the ports each kind of TV answers on while it's on (any one will do).
-var tvPorts = map[string][]int{"lg": {3001, 3000}, "samsung": {8002, 8001}, "androidtv": {6466}, "chromecast": {8009}}
-
-// speakerPorts are the port each kind of speaker is controlled on: Sonos's UPnP, the HEOS
-// CLI, MusicCast's HTTP.
-var speakerPorts = map[string]int{"sonos": 1400, "heos": 1255, "musiccast": 80}
-
 // house is what's set up.
 type house struct {
 	settings      *config.Dict
@@ -66,24 +59,25 @@ func port(v string) (n int, ok bool) {
 	return n, n > 0 && n < 65536
 }
 
-// portsOf are the ports to try a TV on: its kind's, or an Android TV's api_port= (an
+// portsOf are the ports to try a TV on: its kind's, or the one its own field says (an
 // emulator's). ok is false when that isn't a port, so there's nothing right to try.
 func portsOf(tv *config.Dict) (ports []int, ok bool) {
-	if tv.Value("kind") == "androidtv" {
-		if p, ok := port(tv.Value("api_port")); !ok {
+	kind := device.About(tv.Value("kind"))
+	if len(kind.PortFields) > 0 {
+		if p, ok := port(tv.Value(kind.PortFields[0])); !ok {
 			return nil, false
 		} else if p > 0 {
 			return []int{p}, true
 		}
 	}
-	return tvPorts[tv.Value("kind")], true
+	return kind.Ports, true
 }
 
 // speakerPort is the port to ask a speaker on: its port=, else its kind's. 0 when port= isn't
 // one (as the speakers' drivers read it) or the kind is unknown: checkConfig says which.
 func speakerPort(sp *config.Dict) int {
-	def, known := speakerPorts[sp.Value("kind")]
-	if !known {
+	def := device.AboutSpeaker(sp.Value("kind")).Port
+	if def == 0 {
 		return 0
 	}
 	c := device.SpeakerConfig{Fields: map[string]string{"port": sp.Value("port")}}
@@ -154,7 +148,7 @@ func (d *Doctor) checkConfig(r *Report) house {
 	for _, sp := range h.speakers {
 		name := sp.Value("name")
 		switch {
-		case speakerPorts[sp.Value("kind")] == 0:
+		case !device.HasSpeaker(sp.Value("kind")):
 			r.add("config", Fail, "speaker "+name, "unknown kind "+py.Repr(sp.Value("kind")), "use "+config.OneOf(config.OwnSpeakerKinds))
 		case sp.Value("host") == "":
 			r.add("config", Fail, "speaker "+name, "no address", "rimokon setup")
@@ -188,20 +182,18 @@ func checkTVLine(r *Report, tv *config.Dict, h house) {
 		r.add("config", Warn, name, "no kind, so it's taken for an LG TV",
 			"write kind = \"lg\" in [tv."+name+"] in "+config.ConfigFile()+", or its own: "+config.OneOf(config.OwnKinds[1:]))
 	}
-	switch _, known := tvPorts[kind]; {
-	case !known && kind != "dlna" && kind != "cec":
+	switch {
+	case !device.Has(kind):
 		r.add("config", Fail, name, "unknown kind "+py.Repr(kind), "use "+config.OneOf(config.OwnKinds))
 	case tv.Value("host") == "":
 		r.add("config", Fail, name, "no address", "rimokon setup")
 	case kind != "androidtv" && config.CastOn(tv.Value("cast")):
 		r.add("config", Warn, name, "the cast field is ignored on a "+kind+" TV (only androidtv takes it)", "remove cast from [tv."+name+"] or set cast = \"no\" there")
 	}
-	if kind == "androidtv" {
-		for _, key := range []string{"api_port", "pair_port"} {
-			if _, ok := port(tv.Value(key)); !ok {
-				r.add("config", Fail, name, key+" = "+tv.Value(key)+" isn't a port number, so rimokon won't connect",
-					"set tv."+name+"."+key+" to a port from 1 to 65535 in "+config.ConfigFile())
-			}
+	for _, key := range device.About(kind).PortFields {
+		if _, ok := port(tv.Value(key)); !ok {
+			r.add("config", Fail, name, key+" = "+tv.Value(key)+" isn't a port number, so rimokon won't connect",
+				"set tv."+name+"."+key+" to a port from 1 to 65535 in "+config.ConfigFile())
 		}
 	}
 	linked := config.LinkedSpeaker(tv)
@@ -311,11 +303,12 @@ func (d *Doctor) knockOnAll(ctx context.Context, h house) map[address]portReply 
 func (d *Doctor) checkTV(ctx context.Context, r *Report, tv *config.Dict, answered map[address]portReply) {
 	name, kind, host := tv.Value("name"), tv.Value("kind"), tv.Value("host")
 	group := "tv " + name
-	if kind == "cec" {
+	about := device.About(kind)
+	if about.NoNetwork {
 		d.checkCEC(r, group, cmp.Or(host, "auto"))
 		return
 	}
-	if host == "" || tvPorts[kind] == nil && kind != "dlna" {
+	if host == "" || !device.Has(kind) {
 		return // checkConfig said what's wrong
 	}
 	ports, portsOK := portsOf(tv)
@@ -350,12 +343,12 @@ func (d *Doctor) checkTV(ctx context.Context, r *Report, tv *config.Dict, answer
 				installhint.ADB.Hint())
 		}
 	}
-	if kind == "dlna" {
+	if len(about.Ports) == 0 {
 		r.add(group, Skip, "answers", host+": a casting-only TV is checked when you cast", "")
 		return
 	}
 	if !portsOK {
-		r.add(group, Skip, "answers", "its api_port field isn't a port number (see config)", "")
+		r.add(group, Skip, "answers", "its "+about.PortFields[0]+" field isn't a port number (see config)", "")
 		return
 	}
 	on := false
@@ -391,19 +384,18 @@ func (d *Doctor) checkTV(ctx context.Context, r *Report, tv *config.Dict, answer
 	default:
 		r.add(group, OK, "answers", host+" accepts a TCP connection; device identity not checked", "")
 	}
-	if kind != "chromecast" && !mac {
+	if about.WakeOnLAN && !mac {
 		r.add(group, Warn, "can be woken", "no MAC address saved, so `rimokon tv on` can't wake it from standby",
 			"run rimokon setup while the TV is on")
 	}
 }
 
-// notReady is why a Samsung TV that answers can't be controlled: it says it's in standby, or its
-// remote's port refuses while the one that says what it is answers. That one is asked once, only to
-// read (#758). PairUnknown is nothing known.
+// notReady is why a TV that answers can't be controlled, for a kind that says what it is on a port
+// of its own (Samsung): it says it's in standby, or its remote's port refuses while that one answers.
+// That one is asked once, only to read (#758). PairUnknown is nothing known.
 func (d *Doctor) notReady(ctx context.Context, tv *config.Dict, answered map[address]portReply) device.PairCause {
-	const info, remote = 8001, 8002
-	host := tv.Value("host")
-	if tv.Value("kind") != "samsung" || !answered[address{host, info}].open {
+	kind, host := device.About(tv.Value("kind")), tv.Value("host")
+	if kind.InfoPort == 0 || !answered[address{host, kind.InfoPort}].open {
 		return device.PairUnknown
 	}
 	ctx, stop := context.WithTimeout(ctx, knock)
@@ -411,7 +403,7 @@ func (d *Doctor) notReady(ctx context.Context, tv *config.Dict, answered map[add
 	switch {
 	case d.InStandby != nil && d.InStandby(ctx, tv):
 		return device.PairStandby
-	case failedPort(answered[address{host, remote}].err) == refusedPort:
+	case failedPort(answered[address{host, kind.Ports[0]}].err) == refusedPort:
 		return device.PairPortShut
 	}
 	return device.PairUnknown
@@ -509,7 +501,8 @@ func unreachableTV(name, kind, host string, mac bool, why portFailure) (Status, 
 		return Fail, "TCP connection to " + host + " was denied", "check network permissions or firewall rules for TV control"
 	}
 	status, fix := Fail, "turn the TV on; check its network and current address, then rimokon setup"
-	if kind == "chromecast" {
+	wakes := device.About(kind).WakeOnLAN
+	if !wakes {
 		status, fix = Warn, "turn its TV on; check the TV's network and current address; rimokon setup if it changed"
 	} else if mac {
 		status, fix = Warn, "if it's asleep, rimokon -t "+name+" tv on; if it's on, check its network and address; rimokon setup if it changed"
@@ -521,7 +514,7 @@ func unreachableTV(name, kind, host string, mac bool, why portFailure) (Status, 
 	if why == refusedPort {
 		detail = host + ": TCP connection refused; a control service or firewall may be rejecting it"
 	}
-	if !mac && kind != "chromecast" {
+	if !mac && wakes {
 		detail += "; no MAC address saved, so Rimokon can't wake it"
 	}
 	return status, detail, fix
@@ -530,7 +523,7 @@ func unreachableTV(name, kind, host string, mac bool, why portFailure) (Status, 
 func checkSpeakers(r *Report, speakers []*config.Dict, answered map[address]portReply) {
 	for _, sp := range speakers {
 		host, p := sp.Value("host"), speakerPort(sp)
-		if host == "" || p == 0 || speakerPorts[sp.Value("kind")] == 0 {
+		if host == "" || p == 0 {
 			continue // checkConfig said what's wrong
 		}
 		if answered[address{host, p}].open {

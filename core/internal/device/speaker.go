@@ -88,11 +88,25 @@ type SonosCommander interface {
 // use (a bad port, say).
 type SpeakerFactory func(SpeakerConfig) (Speaker, error)
 
-var speakers = newRegistry[SpeakerFactory]("speaker drivers")
+// SpeakerKind is what Rimokon knows of a kind of speaker without opening one, as Kind is of a TV.
+type SpeakerKind struct {
+	New  SpeakerFactory
+	Port int // the one it's controlled on, unless its port field says another
+}
 
-// RegisterSpeaker makes kind's speaker driver known. Each driver registers itself once,
-// from init.
-func RegisterSpeaker(kind string, f SpeakerFactory) { speakers.register(kind, f) }
+var speakers = newRegistry[SpeakerKind]("speaker drivers")
+
+// RegisterSpeaker makes a kind of speaker known. Its driver does, once, from init.
+func RegisterSpeaker(kind string, k SpeakerKind) { speakers.register(kind, k) }
+
+// AboutSpeaker is what's known of a kind of speaker: nothing, for one that has no driver.
+func AboutSpeaker(kind string) SpeakerKind {
+	k, ok := speakers.lookup(kind)
+	if !ok {
+		notLinked(kind, config.OwnSpeakerKinds)
+	}
+	return k
+}
 
 // HasSpeaker says whether kind of speaker has a driver.
 func HasSpeaker(kind string) bool {
@@ -109,9 +123,9 @@ func SpeakerKinds() []string { return speakers.kinds() }
 // OpenSpeaker is the speaker as set up: an Error of kind ErrCantDo when its kind has no
 // driver, or the driver's own error.
 func OpenSpeaker(c SpeakerConfig) (Speaker, error) {
-	f, ok := speakers.lookup(c.Kind)
+	k, ok := speakers.lookup(c.Kind)
 	if !ok {
 		return nil, Errorf(ErrCantDo, fmt.Sprintf("no driver for %s speakers (%s)", c.Kind, c.Name))
 	}
-	return f(c)
+	return k.New(c)
 }

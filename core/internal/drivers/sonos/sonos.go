@@ -16,7 +16,9 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/py"
 )
 
-func init() { device.RegisterSpeaker("sonos", New) }
+func init() { device.RegisterSpeaker("sonos", device.SpeakerKind{New: New, Port: defaultPort}) }
+
+const defaultPort = 1400 // UPnP
 
 // Speaker is one Sonos. It implements device.Speaker and device.SonosCommander.
 type Speaker struct {
@@ -30,7 +32,7 @@ type Speaker struct {
 func Port() (int, error) {
 	v := os.Getenv("BEAM_SONOS_PORT")
 	if v == "" {
-		return 1400, nil
+		return defaultPort, nil
 	}
 	n, err := strconv.Atoi(py.Strip(v))
 	if err != nil || n < 0 || n > 65535 {

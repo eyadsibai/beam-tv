@@ -18,7 +18,7 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/shared/textfmt"
 )
 
-func init() { device.Register("cec", device.Kind{New: New}) }
+func init() { device.Register("cec", device.Kind{New: New, NoNetwork: true}) }
 
 // Driver is a TV over HDMI-CEC, as set up: BEAM_TV_<name>="cec <adapter> [addr=<0-14>]".
 type Driver struct {

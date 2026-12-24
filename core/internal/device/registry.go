@@ -64,6 +64,23 @@ func (r *registry[F]) forget(kind string) {
 type Kind struct {
 	New       Factory
 	PairWords PairWords // why pairing failed, for the causes it can tell
+
+	// NoNetwork is a TV reached by a cable (HDMI-CEC): it has no address, takes no cast, and no
+	// firewall or route is in its way. Its host is an adapter.
+	NoNetwork bool
+	// Searched is a TV that its driver looks for when no address is set.
+	Searched bool
+	// WakeOnLAN is a TV that's woken by its MAC address (its driver is a Waker).
+	WakeOnLAN bool
+
+	// Ports are those it's controlled on, the main one first: one that takes a connection is a TV
+	// that's on. With none, whether it answers is only seen when it's cast to.
+	Ports []int
+	// PortFields are the settings that say other ports; the first one's is instead of Ports.
+	PortFields []string
+	// InfoPort is one of Ports that says what the TV is, and answers when the main one doesn't: 0
+	// for a TV without such a port.
+	InfoPort int
 }
 
 var tvs = newRegistry[Kind]("drivers")
